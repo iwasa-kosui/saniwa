@@ -64,7 +64,7 @@ module session {
   pure val maxAgeChoices: Set[Option_Duration] = Set(Option_Duration_None, Option_Duration_Some(0), Option_Duration_Some(1))
   pure val hintChoices: Set[Option_AccountId] = Set(Option_AccountId_None, Option_AccountId_Some("a1"), Option_AccountId_Some("a2"))
   pure val uriChoices: Set[RedirectUri] = Set("uri_callback", "uri_callback_slash", "uri_attacker")
-  pure val promptChoices: Set[PromptParam] = Set("prompt_empty", "prompt_none", "prompt_login", "prompt_consent", "prompt_select_account", "prompt_create", "prompt_none_login", "prompt_create_login", "prompt_login_consent", "prompt_select_account_login", "prompt_unknown", "prompt_double_space", "prompt_upper")
+  pure val promptChoices: Set[PromptParam] = Set("prompt_empty", "prompt_none", "prompt_login", "prompt_consent", "prompt_select_account", "prompt_create", "prompt_none_login", "prompt_create_login", "prompt_login_consent", "prompt_select_account_login", "prompt_select_account_login_consent", "prompt_unknown", "prompt_double_space", "prompt_upper")
   pure val verifierChoices: Set[CodeVerifier] = Set("verifier_rfc", "verifier_a", "verifier_b")
   pure val scenarioChoices: Set[int] = Set(0, 1, 2, 3)
   
@@ -88,7 +88,7 @@ module session {
   // Quint 向けの抽象で置換 (具体定義は DSL に保持)
   // 出典: OpenID Connect Core 1.0 3.1.2.1 (SHOULD) prompt の値に応じて login / consent / select_account の画面を表示する
   // 出典: OpenID Connect Core 1.0 3.1.2.2 (MUST) 認可リクエストを検証し、不正なら拒否する
-  pure def parsePrompt(raw: PromptParam): Result_Set_Prompt_PromptError = if ((raw == "prompt_empty")) Result_Set_Prompt_PromptError_Ok(Set()) else if ((raw == "prompt_none")) Result_Set_Prompt_PromptError_Ok(Set(Prompt_None)) else if ((raw == "prompt_login")) Result_Set_Prompt_PromptError_Ok(Set(Prompt_Login)) else if ((raw == "prompt_consent")) Result_Set_Prompt_PromptError_Ok(Set(Prompt_Consent)) else if ((raw == "prompt_select_account")) Result_Set_Prompt_PromptError_Ok(Set(Prompt_SelectAccount)) else if ((raw == "prompt_create")) Result_Set_Prompt_PromptError_Ok(Set(Prompt_Create)) else if ((raw == "prompt_none_login")) Result_Set_Prompt_PromptError_Ok(Set(Prompt_None, Prompt_Login)) else if ((raw == "prompt_create_login")) Result_Set_Prompt_PromptError_Ok(Set(Prompt_Create, Prompt_Login)) else if ((raw == "prompt_login_consent")) Result_Set_Prompt_PromptError_Ok(Set(Prompt_Login, Prompt_Consent)) else if ((raw == "prompt_select_account_login")) Result_Set_Prompt_PromptError_Ok(Set(Prompt_SelectAccount, Prompt_Login)) else if ((raw == "prompt_unknown")) Result_Set_Prompt_PromptError_Err(PromptError_UnknownValue) else if ((raw == "prompt_double_space")) Result_Set_Prompt_PromptError_Err(PromptError_UnknownValue) else if ((raw == "prompt_upper")) Result_Set_Prompt_PromptError_Err(PromptError_UnknownValue) else Result_Set_Prompt_PromptError_Err(PromptError_UnknownValue)
+  pure def parsePrompt(raw: PromptParam): Result_Set_Prompt_PromptError = if ((raw == "prompt_empty")) Result_Set_Prompt_PromptError_Ok(Set()) else if ((raw == "prompt_none")) Result_Set_Prompt_PromptError_Ok(Set(Prompt_None)) else if ((raw == "prompt_login")) Result_Set_Prompt_PromptError_Ok(Set(Prompt_Login)) else if ((raw == "prompt_consent")) Result_Set_Prompt_PromptError_Ok(Set(Prompt_Consent)) else if ((raw == "prompt_select_account")) Result_Set_Prompt_PromptError_Ok(Set(Prompt_SelectAccount)) else if ((raw == "prompt_create")) Result_Set_Prompt_PromptError_Ok(Set(Prompt_Create)) else if ((raw == "prompt_none_login")) Result_Set_Prompt_PromptError_Ok(Set(Prompt_None, Prompt_Login)) else if ((raw == "prompt_create_login")) Result_Set_Prompt_PromptError_Ok(Set(Prompt_Create, Prompt_Login)) else if ((raw == "prompt_login_consent")) Result_Set_Prompt_PromptError_Ok(Set(Prompt_Login, Prompt_Consent)) else if ((raw == "prompt_select_account_login")) Result_Set_Prompt_PromptError_Ok(Set(Prompt_SelectAccount, Prompt_Login)) else if ((raw == "prompt_select_account_login_consent")) Result_Set_Prompt_PromptError_Ok(Set(Prompt_SelectAccount, Prompt_Login, Prompt_Consent)) else if ((raw == "prompt_unknown")) Result_Set_Prompt_PromptError_Err(PromptError_UnknownValue) else if ((raw == "prompt_double_space")) Result_Set_Prompt_PromptError_Err(PromptError_UnknownValue) else if ((raw == "prompt_upper")) Result_Set_Prompt_PromptError_Err(PromptError_UnknownValue) else Result_Set_Prompt_PromptError_Err(PromptError_UnknownValue)
   
   // none または create を他の値と併用していないか判定する
   // 出典: OpenID Connect Core 1.0 3.1.2.1 (強さの語なし) prompt=none と他の値の併用はエラーとする
@@ -1115,5 +1115,23 @@ module session {
         | Failure_Redirected(error) => (error == RedirectError_InvalidRequest)
         | Failure_NotRedirected(_) => false
       }
+  })))
+  
+  // prompt=select_account login consent でコードを発行できる
+  val reachSelectLoginConsent = issuances.exists(issuance => (requests.get(issuance.request).prompts == Set(Prompt_SelectAccount, Prompt_Login, Prompt_Consent)))
+  
+  // max_age と id_token_hint を同時に指定したリクエストでコードを発行できる
+  val reachMaxAgeHint = issuances.exists(issuance => match requests.get(issuance.request).maxAge {
+    | Option_Duration_Some(_) => match requests.get(issuance.request).idTokenHint {
+        | Option_AccountId_Some(_) => true
+        | Option_AccountId_None => false
+      }
+    | Option_Duration_None => false
+  })
+  
+  // prompt=login と id_token_hint を同時に指定したリクエストでコードを発行できる
+  val reachLoginHint = issuances.exists(issuance => ((requests.get(issuance.request).prompts == Set(Prompt_Login)) and (match requests.get(issuance.request).idTokenHint {
+    | Option_AccountId_Some(_) => true
+    | Option_AccountId_None => false
   })))
 }

@@ -720,7 +720,7 @@ const renderScopes = (m: Module): readonly string[] => {
     lines.push(`- 到達確認: ${sc.reaches.join("、")}`);
     lines.push(`- 変異: ${sc.mutants.length === 0 ? "なし" : sc.mutants.join("、")}`, "");
   }
-  lines.push("## scope の分割で検査から外れる組み合わせ", "");
+  lines.push("## scope の値の絞り込みで検査から外れるもの (判定に影響する)", "");
   lines.push("- 値の組み合わせ: 各 scope は、その scope が選ぶ値の直積だけを探索する。異なる scope の値をまたぐ組み合わせは、どの scope でも探索していない。");
   lines.push("- 個数: アカウント、ブラウザ、クライアント、リクエスト、コード、トークンの個数は、どの scope でも有限である。個数を増やした場合の振る舞いは検査していない。");
   for (const c of m.consts.filter((x) => x.role === "choice" && x.value.kind === "setLit")) {

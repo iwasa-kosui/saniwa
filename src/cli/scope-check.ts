@@ -4,12 +4,17 @@ import path from "node:path";
 import { sessionModule } from "../../models/session/index.ts";
 import { mutants } from "../../models/session/mutants.ts";
 import { check } from "../check/check.ts";
+import type { ConeTarget } from "../cone/cone.ts";
+import { planScope } from "../cone/plan.ts";
+import { reduceModule } from "../cone/reduce.ts";
 import { defineScope } from "../dsl/core.ts";
 import { emitQuint } from "../emit/quint/emit.ts";
 import type { Module, ScopeDef } from "../ir/ir.ts";
+import { Ident } from "../ir/name.ts";
 import { describePipelineError } from "../pipeline.ts";
 import { applyScope } from "../scope/apply.ts";
 import { auditScopes } from "../scope/audit.ts";
+import { compareOutcomes, describeComparison } from "./compare.ts";
 import { checkOutDir } from "./paths.ts";
 import { Result } from "../result.ts";
 import { runQuint } from "./quint.ts";
@@ -22,6 +27,7 @@ export type ScopeCheckOptions = {
   readonly settings: TlcSettings;
   readonly mutants: boolean;
   readonly waitMs: number;
+  readonly cone: ConeMode;
 };
 
 const universeScope = (m: Module): ScopeDef =>
@@ -59,22 +65,26 @@ export const describeOutcome = (o: TlcOutcome): string => {
 
 type Build = { readonly file: string } | { readonly error: string };
 
+export type ConeMode = "reduced" | "full" | "compare";
+
 const build = async (
   m: Module,
   scope: ScopeDef,
   dir: string,
-  invariants: readonly string[],
-  reaches: readonly string[],
+  target: ConeTarget,
+  reduce: boolean,
 ): Promise<Build> => {
   const checked = check(m);
   if (!checked.ok) return { error: describePipelineError({ stage: "check", errors: checked.error }) };
   const scoped = applyScope(checked.value, scope);
-  const target = {
+  const filtered: Module = {
     ...scoped,
-    invariants: scoped.invariants.filter((i) => invariants.includes(i.name)),
-    reaches: scoped.reaches.filter((r) => reaches.includes(r.name)),
+    invariants: scoped.invariants.filter((i) => target.invariants.includes(i.name)),
+    reaches: scoped.reaches.filter((r) => target.reaches.includes(r.name)),
   };
-  const emitted = emitQuint(target, [`検査範囲 ${scope.name}: ${scope.summary}`]);
+  const reduction = reduce ? reduceModule(scoped, target) : Result.ok({ module: filtered, vars: filtered.vars.map((v) => v.name) });
+  if (!reduction.ok) return { error: describePipelineError({ stage: "cone", error: reduction.error }) };
+  const emitted = emitQuint(reduction.value.module, [`検査範囲 ${scope.name}: ${scope.summary}`]);
   if (!emitted.ok) return { error: describePipelineError({ stage: "emit", errors: emitted.error }) };
   fs.mkdirSync(dir, { recursive: true });
   const file = path.join(dir, "session.qnt");
@@ -87,13 +97,13 @@ export const measureScope = async (
   m: Module,
   scope: ScopeDef,
   id: string,
-  invariants: readonly string[],
-  reaches: readonly string[],
+  target: ConeTarget,
+  reduce: boolean,
   property: TlcProperty,
   settings: TlcSettings,
   configFile: string,
 ): Promise<Result<ScopeReachRun, string>> => {
-  const built = await build(m, scope, path.join(checkOutDir, "tlc", scope.name, id), invariants, reaches);
+  const built = await build(m, scope, path.join(checkOutDir, "tlc", scope.name, reduce ? id : `full-${id}`), target, reduce);
   if ("error" in built) return Result.err(built.error);
   const run = await runQuintTlc(built.file, property, settings, configFile);
   const leftovers = await stopLeftovers(run.group === undefined ? [] : [run.group]);
@@ -110,11 +120,29 @@ export const runScopeReach = async (
 ): Promise<Result<ScopeReachRun, string>> => {
   const scope = sessionModule.scopes.find((s) => s.name === scopeName);
   if (scope === undefined) return Result.err(`検査範囲 ${scopeName} がありません`);
+  const reachName = Ident.parse(reach);
+  if (!reachName.ok) return Result.err(reachName.error.text);
   const idle = await waitUntilIdle(waitMs, say);
   if (!idle.ok) return Result.err(idle.error);
   const configFile = writeQuintTlcConfig(settings);
-  return measureScope(sessionModule, scope, `reach-${reach}`, [], [reach], { kind: "observation", name: reach }, settings, configFile);
+  const target: ConeTarget = { invariants: [], reaches: [reachName.value] };
+  return measureScope(sessionModule, scope, `reach-${reach}`, target, true, { kind: "observation", name: reach }, settings, configFile);
 };
+
+type Subject = {
+  readonly label: string;
+  readonly module: Module;
+  readonly scope: ScopeDef;
+  readonly id: string;
+  readonly target: ConeTarget;
+  readonly property: TlcProperty;
+  readonly expect: "holds" | "observed" | "violated";
+};
+
+const meets = (expect: Subject["expect"], o: TlcOutcome): boolean =>
+  expect === "holds" ? o.kind === "exhausted" || o.kind === "partial"
+  : expect === "observed" ? o.kind === "observed"
+  : o.kind === "violated";
 
 export const runScopeChecks = async (options: ScopeCheckOptions): Promise<number> => {
   const say = (line: string): void => console.log(line);
@@ -127,6 +155,12 @@ export const runScopeChecks = async (options: ScopeCheckOptions): Promise<number
   const problems = auditScopes(sessionModule, mutants);
   for (const p of problems) fail(p);
 
+  const checked = check(sessionModule);
+  if (!checked.ok) {
+    say(describePipelineError({ stage: "check", errors: checked.error }));
+    return 2;
+  }
+
   const idle = await waitUntilIdle(options.waitMs, say);
   if (!idle.ok) {
     say(idle.error);
@@ -134,6 +168,7 @@ export const runScopeChecks = async (options: ScopeCheckOptions): Promise<number
   }
   const configFile = writeQuintTlcConfig(options.settings);
   say(`TLC の設定: ワーカー ${options.settings.workers}、ヒープ ${options.settings.maxHeap}、1 回あたりの時間の上限 ${seconds(options.settings.timeLimit)}`);
+  say(`縮約: ${options.cone === "reduced" ? "影響錐で縮約したモデルを検査する" : options.cone === "full" ? "縮約しないモデルを検査する" : "縮約ありと縮約なしの両方を検査し、判定を比較する"}`);
 
   for (const left of findTlcTmpLeftovers(os.tmpdir())) {
     say(`一時フォルダに TLC の作業フォルダが残っています。削除しません: ${left.path} (${mebibytes(left.bytes)})`);
@@ -146,61 +181,94 @@ export const runScopeChecks = async (options: ScopeCheckOptions): Promise<number
     return 2;
   }
 
-  const report = async (
-    label: string,
-    module: Module,
-    scope: ScopeDef,
-    id: string,
-    invariants: readonly string[],
-    reaches: readonly string[],
-    property: TlcProperty,
-    expect: "holds" | "observed" | "violated",
-  ): Promise<void> => {
-    const measured = await measureScope(module, scope, id, invariants, reaches, property, options.settings, configFile);
-    if (!measured.ok) {
-      fail(`${scope.name} ${label}: ${measured.error}`);
-      return;
+  const modes: readonly boolean[] = options.cone === "reduced" ? [true] : options.cone === "full" ? [false] : [true, false];
+
+  const report = async (subject: Subject): Promise<void> => {
+    const runs: { readonly reduce: boolean; readonly run: ScopeReachRun }[] = [];
+    for (const reduce of modes) {
+      const measured = await measureScope(subject.module, subject.scope, subject.id, subject.target, reduce, subject.property, options.settings, configFile);
+      if (!measured.ok) {
+        fail(`${subject.scope.name} ${subject.label}: ${measured.error}`);
+        return;
+      }
+      for (const problem of measured.value.problems) fail(`${subject.scope.name} ${subject.label}: ${problem}`);
+      runs.push({ reduce, run: measured.value });
     }
-    for (const problem of measured.value.problems) fail(`${scope.name} ${label}: ${problem}`);
-    const o = measured.value.outcome;
-    say(`  ${label}: ${describeOutcome(o)} (${seconds(measured.value.milliseconds)})`);
-    const good =
-      expect === "holds" ? o.kind === "exhausted" || o.kind === "partial"
-      : expect === "observed" ? o.kind === "observed"
-      : o.kind === "violated";
-    if (!good) fail(`${scope.name} ${label}: 期待した結果ではありません`);
+    const [first, second] = runs;
+    if (first === undefined) return;
+    if (second === undefined) {
+      say(`  ${subject.label}: ${describeOutcome(first.run.outcome)} (${seconds(first.run.milliseconds)})`);
+    } else {
+      say(`  ${subject.label}`);
+      for (const r of runs) say(`    ${r.reduce ? "縮約あり" : "縮約なし"}: ${describeOutcome(r.run.outcome)} (${seconds(r.run.milliseconds)})`);
+      const reducedRun = runs.find((r) => r.reduce);
+      const fullRun = runs.find((r) => !r.reduce);
+      if (reducedRun !== undefined && fullRun !== undefined) {
+        const compared = compareOutcomes(reducedRun.run.outcome, fullRun.run.outcome);
+        say(`    比較: ${describeComparison(compared)}`);
+        if (compared.kind !== "match") fail(`${subject.scope.name} ${subject.label}: 縮約の前後の判定を比較できません。${describeComparison(compared)}`);
+      }
+    }
+    for (const r of runs) {
+      if (!meets(subject.expect, r.run.outcome)) fail(`${subject.scope.name} ${subject.label}: 期待した結果ではありません (${r.reduce ? "縮約あり" : "縮約なし"})`);
+    }
   };
 
   for (const scope of selected) {
     say("");
     say(`検査範囲 ${scope.name}: ${scope.summary}`);
-    await report(
-      `不変条件 ${scope.invariants.join("、")}`,
-      sessionModule,
-      scope,
-      "invariants",
-      scope.invariants,
-      [],
-      { kind: "invariant", name: "allInvariants" },
-      "holds",
-    );
-    for (const r of scope.reaches) {
-      await report(`到達確認 ${r}`, sessionModule, scope, `reach-${r}`, [], [r], { kind: "observation", name: r }, "observed");
+    const groups = planScope(applyScope(checked.value, scope), scope);
+    if (!groups.ok) {
+      fail(`${scope.name}: ${describePipelineError({ stage: "cone", error: groups.error })}`);
+      continue;
+    }
+    for (const [index, group] of groups.value.entries()) {
+      const { reduction } = group;
+      if (options.cone !== "full") {
+        say(`  ${groups.value.length === 1 ? "" : `グループ ${index + 1}、`}縮約: 状態変数 ${reduction.vars.length + reduction.removed.vars.length} 個のうち ${reduction.vars.length} 個を残す。除く状態変数: ${reduction.removed.vars.length === 0 ? "なし" : reduction.removed.vars.join("、")}`);
+      }
+      const target: ConeTarget = { invariants: group.invariants, reaches: group.reaches };
+      if (group.invariants.length > 0) {
+        await report({
+          label: `不変条件 ${group.invariants.join("、")}`,
+          module: sessionModule,
+          scope,
+          id: `group${index + 1}-invariants`,
+          target,
+          property: { kind: "invariant", name: "allInvariants" },
+          expect: "holds",
+        });
+      }
+      for (const r of group.reaches) {
+        await report({
+          label: `到達確認 ${r}`,
+          module: sessionModule,
+          scope,
+          id: `group${index + 1}-reach-${r}`,
+          target,
+          property: { kind: "observation", name: r },
+          expect: "observed",
+        });
+      }
     }
     if (options.mutants) {
       for (const name of scope.mutants) {
         const mutant = mutants.find((x) => x.name === name);
         if (mutant === undefined) continue;
-        await report(
-          `変異 ${name} (不変条件 ${mutant.target})`,
-          mutant.apply(sessionModule),
+        const targetName = Ident.parse(mutant.target);
+        if (!targetName.ok) {
+          fail(`${scope.name} 変異 ${name}: ${targetName.error.text}`);
+          continue;
+        }
+        await report({
+          label: `変異 ${name} (不変条件 ${mutant.target})`,
+          module: mutant.apply(sessionModule),
           scope,
-          `mutant-${name}`,
-          [mutant.target],
-          [],
-          { kind: "invariant", name: "allInvariants" },
-          "violated",
-        );
+          id: `mutant-${name}`,
+          target: { invariants: [targetName.value], reaches: [] },
+          property: { kind: "invariant", name: "allInvariants" },
+          expect: "violated",
+        });
       }
     }
   }

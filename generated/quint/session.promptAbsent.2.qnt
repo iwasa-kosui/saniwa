@@ -1,14 +1,13 @@
 module session {
-  // 検査範囲 idTokenHint: id_token_hint と複数アカウント。ヒントと異なるアカウントではコードを発行しない
+  // 検査範囲 promptAbsent: prompt の指定なし。未認証なら認証し、同意が無ければ同意を求め、ログイン済みが複数なら選択を求める。操作の途中のログアウトと取り消しを含む
+  // 対象: 不変条件 なし。到達確認 reachCancelled
+  // 影響錐の縮約で除いた状態変数: tokens、events、issuances、grants、replayed
   type AccountId = str
   type BrowserId = str
   type ClientId = str
   type RequestId = str
   type CodeId = str
-  type TokenId = str
   type RedirectUri = str
-  type CodeVerifier = str
-  type CodeChallenge = str
   type PromptParam = str
   type Duration = int
   type Prompt = | Prompt_None | Prompt_Login | Prompt_Consent | Prompt_SelectAccount | Prompt_Create
@@ -18,57 +17,42 @@ module session {
   type PromptError = | PromptError_UnknownValue
   type Refusal = | Refusal_WrongBrowser | Refusal_NotPending | Refusal_NotNextOperation | Refusal_NotLoggedIn | Refusal_UnknownAccount | Refusal_AlreadyRegistered | Refusal_AccountMismatch
   type Failure = | Failure_Redirected(RedirectError) | Failure_NotRedirected(NoRedirectReason)
-  type CodeState = | CodeState_Issued | CodeState_Used(TokenId)
-  type TokenState = | TokenState_Active | TokenState_Revoked
   type Authentication = { account: AccountId, at: int }
   type PendingState = { selected: Option_AccountId, done: Set[Operation], authenticated: Option_Authentication }
   type RequestState = | RequestState_Pending(PendingState) | RequestState_Issued(CodeId) | RequestState_Failed(Failure)
   type Consent = { account: AccountId, client: ClientId }
-  type AuthRequest = { browser: BrowserId, client: ClientId, redirectUri: RedirectUri, prompts: Set[Prompt], maxAge: Option_Duration, idTokenHint: Option_AccountId, codeChallenge: CodeChallenge, state: RequestState }
-  type StartParams = { browser: BrowserId, client: ClientId, redirectUri: RedirectUri, prompt: PromptParam, maxAge: Option_Duration, idTokenHint: Option_AccountId, codeChallenge: CodeChallenge }
-  type Code = { account: AccountId, client: ClientId, redirectUri: RedirectUri, codeChallenge: CodeChallenge, authTime: int, expiresAt: int, state: CodeState }
-  type Token = { code: CodeId, account: AccountId, client: ClientId, state: TokenState }
+  type AuthRequest = { browser: BrowserId, client: ClientId, prompts: Set[Prompt], maxAge: Option_Duration, idTokenHint: Option_AccountId, state: RequestState }
+  type StartParams = { browser: BrowserId, client: ClientId, redirectUri: RedirectUri, prompt: PromptParam, maxAge: Option_Duration, idTokenHint: Option_AccountId }
+  type Code = { present: bool }
   type Context = { accounts: Set[AccountId], session: (AccountId -> int), consents: Set[Consent] }
   type Advance = { context: Context, request: AuthRequest }
   type Started = { request: AuthRequest, code: Option_Code }
   type Decision = | Decision_NeedsOperation(Operation) | Decision_Ready(AccountId)
   type Authorization = | Authorization_Waiting(PendingState) | Authorization_Granted(Code) | Authorization_Rejected(Failure)
-  type Event = { kind: Operation, request: RequestId, browser: BrowserId, account: AccountId, replacedExpired: bool }
   type Cancellation = { request: RequestId, browser: BrowserId }
-  type Issuance = { request: RequestId, account: AccountId, code: CodeId, authTime: int, at: int, hadSession: bool, authenticatedAt: Option_Int }
-  type Grant = { code: CodeId, token: TokenId, client: ClientId, redirectUri: RedirectUri, verifier: CodeVerifier, at: int }
   type Option_AccountId = | Option_AccountId_Some(AccountId) | Option_AccountId_None
   type Option_Authentication = | Option_Authentication_Some(Authentication) | Option_Authentication_None
   type Option_Code = | Option_Code_Some(Code) | Option_Code_None
   type Option_Duration = | Option_Duration_Some(Duration) | Option_Duration_None
-  type Option_Int = | Option_Int_Some(int) | Option_Int_None
   type Option_NoRedirectReason = | Option_NoRedirectReason_Some(NoRedirectReason) | Option_NoRedirectReason_None
   type Result_Advance_Refusal = | Result_Advance_Refusal_Ok(Advance) | Result_Advance_Refusal_Err(Refusal)
+  type Result_AuthRequest_Refusal = | Result_AuthRequest_Refusal_Ok(AuthRequest) | Result_AuthRequest_Refusal_Err(Refusal)
   type Result_PendingState_Refusal = | Result_PendingState_Refusal_Ok(PendingState) | Result_PendingState_Refusal_Err(Refusal)
   type Result_Set_Prompt_PromptError = | Result_Set_Prompt_PromptError_Ok(Set[Prompt]) | Result_Set_Prompt_PromptError_Err(PromptError)
   type Result_Started_Refusal = | Result_Started_Refusal_Ok(Started) | Result_Started_Refusal_Err(Refusal)
-  pure val codeLifetime: Duration = 2
   pure val registeredRedirects: (ClientId -> Set[RedirectUri]) = Map(("c1", Set("uri_callback")), ("c2", Set("uri_callback_slash")))
   pure val initialPending: PendingState = { selected: Option_AccountId_None, done: Set(), authenticated: Option_Authentication_None }
   pure val accountIds: Set[AccountId] = Set("a1", "a2")
-  pure val browserIds: Set[BrowserId] = Set("b1")
-  pure val clientCandidates: Set[ClientId] = Set("c1")
+  pure val browserIds: Set[BrowserId] = Set("b1", "b2")
+  pure val clientCandidates: Set[ClientId] = Set("c1", "c2")
   pure val requestIds: Set[RequestId] = Set("q1", "q2")
   pure val codeIds: Set[CodeId] = Set("k1", "k2")
-  pure val tokenIds: Set[TokenId] = Set("t1")
   pure val maxTime: int = 1
   pure val maxAgeChoices: Set[Option_Duration] = Set(Option_Duration_None)
-  pure val hintChoices: Set[Option_AccountId] = Set(Option_AccountId_None, Option_AccountId_Some("a1"), Option_AccountId_Some("a2"))
-  pure val uriChoices: Set[RedirectUri] = Set("uri_callback")
+  pure val hintChoices: Set[Option_AccountId] = Set(Option_AccountId_None)
+  pure val uriChoices: Set[RedirectUri] = Set("uri_callback", "uri_callback_slash")
   pure val promptChoices: Set[PromptParam] = Set("prompt_empty")
-  pure val verifierChoices: Set[CodeVerifier] = Set("verifier_rfc")
-  pure val scenarioChoices: Set[int] = Set(1, 2, 3)
-  
-  // S256 の code_challenge を code_verifier から計算する
-  // Quint 向けの抽象で置換 (具体定義は DSL に保持)
-  // 出典: RFC 7636 4.2 (強さの語なし) S256 は code_challenge = BASE64URL(SHA256(ASCII(code_verifier)))
-  // 出典: RFC 7636 4.6 (MUST) code_verifier から code_challenge を計算して照合し、一致しなければ invalid_grant を返す
-  pure def s256Challenge(verifier: CodeVerifier): CodeChallenge = if ((verifier == "verifier_rfc")) "challenge_rfc" else if ((verifier == "verifier_a")) "challenge_a" else "challenge_b"
+  pure val scenarioChoices: Set[int] = Set(0, 1, 2, 3)
   
   // redirect_uri が文字列として完全一致するか判定する
   // 出典: RFC 9700 2.1 (MUST) redirect_uri は登録値と文字列として完全一致したときだけ受理する。正規化も前方一致も行わない。ネイティブアプリの localhost のポート番号だけは規格上の例外だが、このモデルでは扱わない
@@ -84,7 +68,7 @@ module session {
   // Quint 向けの抽象で置換 (具体定義は DSL に保持)
   // 出典: OpenID Connect Core 1.0 3.1.2.1 (SHOULD) prompt の値に応じて login / consent / select_account の画面を表示する
   // 出典: OpenID Connect Core 1.0 3.1.2.2 (MUST) 認可リクエストを検証し、不正なら拒否する
-  pure def parsePrompt(raw: PromptParam): Result_Set_Prompt_PromptError = if ((raw == "prompt_empty")) Result_Set_Prompt_PromptError_Ok(Set()) else if ((raw == "prompt_none")) Result_Set_Prompt_PromptError_Ok(Set(Prompt_None)) else if ((raw == "prompt_login")) Result_Set_Prompt_PromptError_Ok(Set(Prompt_Login)) else if ((raw == "prompt_consent")) Result_Set_Prompt_PromptError_Ok(Set(Prompt_Consent)) else if ((raw == "prompt_select_account")) Result_Set_Prompt_PromptError_Ok(Set(Prompt_SelectAccount)) else if ((raw == "prompt_create")) Result_Set_Prompt_PromptError_Ok(Set(Prompt_Create)) else if ((raw == "prompt_none_login")) Result_Set_Prompt_PromptError_Ok(Set(Prompt_None, Prompt_Login)) else if ((raw == "prompt_create_login")) Result_Set_Prompt_PromptError_Ok(Set(Prompt_Create, Prompt_Login)) else if ((raw == "prompt_login_consent")) Result_Set_Prompt_PromptError_Ok(Set(Prompt_Login, Prompt_Consent)) else if ((raw == "prompt_select_account_login")) Result_Set_Prompt_PromptError_Ok(Set(Prompt_SelectAccount, Prompt_Login)) else if ((raw == "prompt_unknown")) Result_Set_Prompt_PromptError_Err(PromptError_UnknownValue) else if ((raw == "prompt_double_space")) Result_Set_Prompt_PromptError_Err(PromptError_UnknownValue) else if ((raw == "prompt_upper")) Result_Set_Prompt_PromptError_Err(PromptError_UnknownValue) else Result_Set_Prompt_PromptError_Err(PromptError_UnknownValue)
+  pure def parsePrompt(raw: PromptParam): Result_Set_Prompt_PromptError = if ((raw == "prompt_empty")) Result_Set_Prompt_PromptError_Ok(Set()) else if ((raw == "prompt_none")) Result_Set_Prompt_PromptError_Ok(Set(Prompt_None)) else if ((raw == "prompt_login")) Result_Set_Prompt_PromptError_Ok(Set(Prompt_Login)) else if ((raw == "prompt_consent")) Result_Set_Prompt_PromptError_Ok(Set(Prompt_Consent)) else if ((raw == "prompt_select_account")) Result_Set_Prompt_PromptError_Ok(Set(Prompt_SelectAccount)) else if ((raw == "prompt_create")) Result_Set_Prompt_PromptError_Ok(Set(Prompt_Create)) else if ((raw == "prompt_none_login")) Result_Set_Prompt_PromptError_Ok(Set(Prompt_None, Prompt_Login)) else if ((raw == "prompt_create_login")) Result_Set_Prompt_PromptError_Ok(Set(Prompt_Create, Prompt_Login)) else if ((raw == "prompt_login_consent")) Result_Set_Prompt_PromptError_Ok(Set(Prompt_Login, Prompt_Consent)) else if ((raw == "prompt_select_account_login")) Result_Set_Prompt_PromptError_Ok(Set(Prompt_SelectAccount, Prompt_Login)) else if ((raw == "prompt_select_account_login_consent")) Result_Set_Prompt_PromptError_Ok(Set(Prompt_SelectAccount, Prompt_Login, Prompt_Consent)) else if ((raw == "prompt_unknown")) Result_Set_Prompt_PromptError_Err(PromptError_UnknownValue) else if ((raw == "prompt_double_space")) Result_Set_Prompt_PromptError_Err(PromptError_UnknownValue) else if ((raw == "prompt_upper")) Result_Set_Prompt_PromptError_Err(PromptError_UnknownValue) else Result_Set_Prompt_PromptError_Err(PromptError_UnknownValue)
   
   // none または create を他の値と併用していないか判定する
   // 出典: OpenID Connect Core 1.0 3.1.2.1 (強さの語なし) prompt=none と他の値の併用はエラーとする
@@ -215,16 +199,13 @@ module session {
   // 出典: OpenID Connect Core 1.0 3.1.2.3 (MUST) prompt=none のとき、利用者が認証済みでなければエラーを返し、利用者に操作を求めない
   pure def errorFor(operation: Operation): RedirectError = if ((operation == Operation_SelectAccount)) RedirectError_AccountSelectionRequired else if ((operation == Operation_Login)) RedirectError_LoginRequired else if ((operation == Operation_Consent)) RedirectError_ConsentRequired else RedirectError_InvalidRequest
   
-  // アカウントの最後の認証時刻を返す。ログインしていなければ現在時刻を返す
-  pure def authTimeOf(session: (AccountId -> int), account: AccountId, now: int): int = if (session.keys().contains(account)) session.get(account) else now
-  
   // 必要な操作が残っていなければコードを発行し、prompt=none で操作が必要なら失敗にし、それ以外は操作待ちにする
   // 出典: OpenID Connect Core 1.0 3.1.2.1 (MUST) prompt=none では画面を表示せず、実行できなければエラーを返す
   // 出典: OpenID Connect Core 1.0 3.1.2.3 (MUST) prompt=none のとき、利用者が認証済みでなければエラーを返し、利用者に操作を求めない
   // 出典: OpenID Connect Core 1.0 3.1.2.6 (強さの語なし) login_required / account_selection_required / consent_required などのエラーコード
   // 出典: RFC 7636 4.4 (MUST) code_challenge を認可コードに紐づけて保持する
   pure def authorize(req: AuthRequest, pending: PendingState, ctx: Context, now: int): Authorization = match nextOperation(req, pending, ctx, now) {
-    | Decision_Ready(account) => Authorization_Granted({ account: account, client: req.client, redirectUri: req.redirectUri, codeChallenge: req.codeChallenge, authTime: authTimeOf(ctx.session, account, now), expiresAt: (now + codeLifetime), state: CodeState_Issued })
+    | Decision_Ready(account) => Authorization_Granted({ present: true })
     | Decision_NeedsOperation(operation) => if (req.prompts.contains(Prompt_None)) Authorization_Rejected(Failure_Redirected(errorFor(operation))) else Authorization_Waiting(pending)
   }
   
@@ -234,11 +215,11 @@ module session {
   // 出典: OpenID Connect Core 1.0 3.1.2.2 (MUST) 認可リクエストを検証し、不正なら拒否する
   // 出典: OpenID Connect Core 1.0 3.1.2.1 (MUST) prompt=none では画面を表示せず、実行できなければエラーを返す
   pure def startRequest(params: StartParams, ctx: Context, now: int, codeId: CodeId): Started = match checkDestination(params.client, params.redirectUri) {
-    | Option_NoRedirectReason_Some(reason) => { request: { browser: params.browser, client: params.client, redirectUri: params.redirectUri, prompts: Set(), maxAge: params.maxAge, idTokenHint: params.idTokenHint, codeChallenge: params.codeChallenge, state: RequestState_Failed(Failure_NotRedirected(reason)) }, code: Option_Code_None }
+    | Option_NoRedirectReason_Some(reason) => { request: { browser: params.browser, client: params.client, prompts: Set(), maxAge: params.maxAge, idTokenHint: params.idTokenHint, state: RequestState_Failed(Failure_NotRedirected(reason)) }, code: Option_Code_None }
     | Option_NoRedirectReason_None => match parsePrompt(params.prompt) {
-        | Result_Set_Prompt_PromptError_Err(_) => { request: { browser: params.browser, client: params.client, redirectUri: params.redirectUri, prompts: Set(), maxAge: params.maxAge, idTokenHint: params.idTokenHint, codeChallenge: params.codeChallenge, state: RequestState_Failed(Failure_Redirected(RedirectError_InvalidRequest)) }, code: Option_Code_None }
-        | Result_Set_Prompt_PromptError_Ok(prompts) => if (hasPromptConflict(prompts)) { request: { browser: params.browser, client: params.client, redirectUri: params.redirectUri, prompts: prompts, maxAge: params.maxAge, idTokenHint: params.idTokenHint, codeChallenge: params.codeChallenge, state: RequestState_Failed(Failure_Redirected(RedirectError_InvalidRequest)) }, code: Option_Code_None } else {
-            val base = { browser: params.browser, client: params.client, redirectUri: params.redirectUri, prompts: prompts, maxAge: params.maxAge, idTokenHint: params.idTokenHint, codeChallenge: params.codeChallenge, state: RequestState_Pending(initialPending) }
+        | Result_Set_Prompt_PromptError_Err(_) => { request: { browser: params.browser, client: params.client, prompts: Set(), maxAge: params.maxAge, idTokenHint: params.idTokenHint, state: RequestState_Failed(Failure_Redirected(RedirectError_InvalidRequest)) }, code: Option_Code_None }
+        | Result_Set_Prompt_PromptError_Ok(prompts) => if (hasPromptConflict(prompts)) { request: { browser: params.browser, client: params.client, prompts: prompts, maxAge: params.maxAge, idTokenHint: params.idTokenHint, state: RequestState_Failed(Failure_Redirected(RedirectError_InvalidRequest)) }, code: Option_Code_None } else {
+            val base = { browser: params.browser, client: params.client, prompts: prompts, maxAge: params.maxAge, idTokenHint: params.idTokenHint, state: RequestState_Pending(initialPending) }
             match authorize(base, initialPending, ctx, now) {
               | Authorization_Waiting(pending) => { request: base.with("state", RequestState_Pending(pending)), code: Option_Code_None }
               | Authorization_Granted(code) => { request: base.with("state", RequestState_Issued(codeId)), code: Option_Code_Some(code) }
@@ -311,6 +292,15 @@ module session {
       }
   }
   
+  // 利用者が操作を取り消す。access_denied で失敗にする
+  // 出典: RFC 6749 4.1.2.1 (MUST) invalid_request と access_denied のエラーを返す
+  // 出典: saniwa 設計判断 開始元ブラウザ (設計判断) 操作はリクエストを開始したブラウザからだけ受け付ける
+  pure def cancelRequest(req: AuthRequest, actor: BrowserId): Result_AuthRequest_Refusal = if (not(originMatches(actor, req))) Result_AuthRequest_Refusal_Err(Refusal_WrongBrowser) else match req.state {
+    | RequestState_Pending(_) => Result_AuthRequest_Refusal_Ok(req.with("state", RequestState_Failed(Failure_Redirected(RedirectError_AccessDenied))))
+    | RequestState_Issued(_) => Result_AuthRequest_Refusal_Err(Refusal_NotPending)
+    | RequestState_Failed(_) => Result_AuthRequest_Refusal_Err(Refusal_NotPending)
+  }
+  
   // 必要な操作が済んだリクエストにコードを発行する。ログアウトや認証の期限切れで操作が必要ならコードを発行しない
   // 出典: OpenID Connect Core 1.0 3.1.2.1 (MUST) prompt=none では画面を表示せず、実行できなければエラーを返す
   // 出典: OpenID Connect Core 1.0 3.1.2.1 (MUST) max_age を超えた認証は再認証を試みる
@@ -329,48 +319,13 @@ module session {
   // 出典: saniwa 設計判断 操作順序 (設計判断) 操作の順序は create、select_account、login、consent とする。確認した節（Core 3.1.2.1 から 3.1.2.3 と prompt=create の仕様）に順序の規定が見当たらないため、saniwa が決めた
   pure def logoutAccount(session: (AccountId -> int), account: AccountId): (AccountId -> int) = session.keys().exclude(Set(account)).mapBy(kept => session.get(kept))
   
-  // リクエストの状態から完了した操作の集合を取り出す
-  pure def doneOf(state: RequestState): Set[Operation] = match state {
-    | RequestState_Pending(pending) => pending.done
-    | RequestState_Issued(_) => Set()
-    | RequestState_Failed(_) => Set()
-  }
-  
-  // リクエストの状態から、リクエスト内の認証の記録を取り出す
-  pure def authenticatedOf(state: RequestState): Option_Authentication = match state {
-    | RequestState_Pending(pending) => pending.authenticated
-    | RequestState_Issued(_) => Option_Authentication_None
-    | RequestState_Failed(_) => Option_Authentication_None
-  }
-  
-  // 操作の前後の差から、起きた操作の事実を検査用の履歴として作る。ログインの事実には、操作の前に max_age を超えた認証があったかも記録する
-  pure def eventsOf(request: RequestId, actor: BrowserId, before: AuthRequest, after: AuthRequest, session: (AccountId -> int), now: int): Set[Event] = match after.state {
-    | RequestState_Pending(pending) => match pending.selected {
-        | Option_AccountId_Some(account) => pending.done.exclude(doneOf(before.state)).map(operation => { kind: operation, request: request, browser: actor, account: account, replacedExpired: ((operation == Operation_Login) and expiredAuth(account, session, before.maxAge, now)) })
-        | Option_AccountId_None => Set()
-      }
-    | RequestState_Issued(_) => Set()
-    | RequestState_Failed(_) => Set()
-  }
-  
-  // コードの発行を検査用の履歴として記録する。発行時点でログインしていたかと、リクエスト内の認証の時刻も記録する
-  pure def issuanceOf(request: RequestId, code: Code, codeId: CodeId, session: (AccountId -> int), now: int, authenticated: Option_Authentication): Issuance = { request: request, account: code.account, code: codeId, authTime: code.authTime, at: now, hadSession: session.keys().contains(code.account), authenticatedAt: match authenticationFor(authenticated, code.account) {
-    | Option_Authentication_Some(record) => Option_Int_Some(record.at)
-    | Option_Authentication_None => Option_Int_None
-  } }
-  
   var accounts: Set[AccountId]
   var sessions: (BrowserId -> (AccountId -> int))
   var consents: Set[Consent]
   var requests: (RequestId -> AuthRequest)
   var codes: (CodeId -> Code)
-  var tokens: (TokenId -> Token)
   var clock: int
-  var events: Set[Event]
   var cancellations: Set[Cancellation]
-  var issuances: Set[Issuance]
-  var grants: Set[Grant]
-  var replayed: Set[CodeId]
   
   action init = {
     nondet scenario = scenarioChoices.oneOf()
@@ -380,13 +335,8 @@ module session {
       consents' = if ((scenario == 1)) Set({ account: "a1", client: "c1" }) else if ((scenario == 2)) Set({ account: "a1", client: "c1" }, { account: "a2", client: "c1" }) else Set(),
       requests' = Map(),
       codes' = Map(),
-      tokens' = Map(),
       clock' = 0,
-      events' = Set(),
       cancellations' = Set(),
-      issuances' = Set(),
-      grants' = Set(),
-      replayed' = Set(),
     }
   }
   
@@ -400,12 +350,7 @@ module session {
       consents' = consents,
       requests' = requests,
       codes' = codes,
-      tokens' = tokens,
-      events' = events,
       cancellations' = cancellations,
-      issuances' = issuances,
-      grants' = grants,
-      replayed' = replayed,
     }
   }
   
@@ -418,40 +363,28 @@ module session {
     nondet raw = promptChoices.oneOf()
     nondet maxAge = maxAgeChoices.oneOf()
     nondet hint = hintChoices.oneOf()
-    nondet verifier = verifierChoices.oneOf()
-    val challenge = s256Challenge(verifier)
     nondet codeId = codeIds.oneOf()
     val ctx = { accounts: accounts, session: sessions.get(browser), consents: consents }
-    val started = startRequest({ browser: browser, client: client, redirectUri: uri, prompt: raw, maxAge: maxAge, idTokenHint: hint, codeChallenge: challenge }, ctx, clock, codeId)
+    val started = startRequest({ browser: browser, client: client, redirectUri: uri, prompt: raw, maxAge: maxAge, idTokenHint: hint }, ctx, clock, codeId)
     all {
       requests' = requests.put(rid, started.request),
       match started.code {
         | Option_Code_Some(code) => all {
           not(codes.keys().contains(codeId)),
           codes' = codes.put(codeId, code),
-          issuances' = issuances.union(Set(issuanceOf(rid, code, codeId, ctx.session, clock, Option_Authentication_None))),
           accounts' = accounts,
           sessions' = sessions,
           consents' = consents,
-          tokens' = tokens,
           clock' = clock,
-          events' = events,
           cancellations' = cancellations,
-          grants' = grants,
-          replayed' = replayed,
         }
         | Option_Code_None => all {
           accounts' = accounts,
           sessions' = sessions,
           consents' = consents,
           codes' = codes,
-          tokens' = tokens,
           clock' = clock,
-          events' = events,
           cancellations' = cancellations,
-          issuances' = issuances,
-          grants' = grants,
-          replayed' = replayed,
         }
       },
     }
@@ -471,14 +404,9 @@ module session {
           sessions' = sessions.put(req.browser, advance.context.session),
           consents' = advance.context.consents,
           accounts' = advance.context.accounts,
-          events' = events.union(eventsOf(rid, actor, req, advance.request, sessions.get(req.browser), clock)),
           codes' = codes,
-          tokens' = tokens,
           clock' = clock,
           cancellations' = cancellations,
-          issuances' = issuances,
-          grants' = grants,
-          replayed' = replayed,
         }
         | Result_Advance_Refusal_Err(_) => all {
           false,
@@ -487,13 +415,8 @@ module session {
           consents' = consents,
           requests' = requests,
           codes' = codes,
-          tokens' = tokens,
           clock' = clock,
-          events' = events,
           cancellations' = cancellations,
-          issuances' = issuances,
-          grants' = grants,
-          replayed' = replayed,
         }
       },
     }
@@ -513,14 +436,9 @@ module session {
           sessions' = sessions.put(req.browser, advance.context.session),
           consents' = advance.context.consents,
           accounts' = advance.context.accounts,
-          events' = events.union(eventsOf(rid, actor, req, advance.request, sessions.get(req.browser), clock)),
           codes' = codes,
-          tokens' = tokens,
           clock' = clock,
           cancellations' = cancellations,
-          issuances' = issuances,
-          grants' = grants,
-          replayed' = replayed,
         }
         | Result_Advance_Refusal_Err(_) => all {
           false,
@@ -529,13 +447,8 @@ module session {
           consents' = consents,
           requests' = requests,
           codes' = codes,
-          tokens' = tokens,
           clock' = clock,
-          events' = events,
           cancellations' = cancellations,
-          issuances' = issuances,
-          grants' = grants,
-          replayed' = replayed,
         }
       },
     }
@@ -554,14 +467,9 @@ module session {
           sessions' = sessions.put(req.browser, advance.context.session),
           consents' = advance.context.consents,
           accounts' = advance.context.accounts,
-          events' = events.union(eventsOf(rid, actor, req, advance.request, sessions.get(req.browser), clock)),
           codes' = codes,
-          tokens' = tokens,
           clock' = clock,
           cancellations' = cancellations,
-          issuances' = issuances,
-          grants' = grants,
-          replayed' = replayed,
         }
         | Result_Advance_Refusal_Err(_) => all {
           false,
@@ -570,13 +478,38 @@ module session {
           consents' = consents,
           requests' = requests,
           codes' = codes,
-          tokens' = tokens,
           clock' = clock,
-          events' = events,
           cancellations' = cancellations,
-          issuances' = issuances,
-          grants' = grants,
-          replayed' = replayed,
+        }
+      },
+    }
+  }
+  
+  // ブラウザが操作を取り消す
+  action cancelAction = {
+    nondet rid = requests.keys().oneOf()
+    nondet actor = browserIds.oneOf()
+    val req = requests.get(rid)
+    all {
+      match cancelRequest(req, actor) {
+        | Result_AuthRequest_Refusal_Ok(cancelled) => all {
+          requests' = requests.put(rid, cancelled),
+          cancellations' = cancellations.union(Set({ request: rid, browser: actor })),
+          accounts' = accounts,
+          sessions' = sessions,
+          consents' = consents,
+          codes' = codes,
+          clock' = clock,
+        }
+        | Result_AuthRequest_Refusal_Err(_) => all {
+          false,
+          accounts' = accounts,
+          sessions' = sessions,
+          consents' = consents,
+          requests' = requests,
+          codes' = codes,
+          clock' = clock,
+          cancellations' = cancellations,
         }
       },
     }
@@ -596,16 +529,11 @@ module session {
               not(codes.keys().contains(codeId)),
               requests' = requests.put(rid, completed.request),
               codes' = codes.put(codeId, code),
-              issuances' = issuances.union(Set(issuanceOf(rid, code, codeId, ctx.session, clock, authenticatedOf(req.state)))),
               accounts' = accounts,
               sessions' = sessions,
               consents' = consents,
-              tokens' = tokens,
               clock' = clock,
-              events' = events,
               cancellations' = cancellations,
-              grants' = grants,
-              replayed' = replayed,
             }
             | Option_Code_None => all {
               false,
@@ -614,13 +542,8 @@ module session {
               consents' = consents,
               requests' = requests,
               codes' = codes,
-              tokens' = tokens,
               clock' = clock,
-              events' = events,
               cancellations' = cancellations,
-              issuances' = issuances,
-              grants' = grants,
-              replayed' = replayed,
             }
           },
         }
@@ -631,13 +554,8 @@ module session {
           consents' = consents,
           requests' = requests,
           codes' = codes,
-          tokens' = tokens,
           clock' = clock,
-          events' = events,
           cancellations' = cancellations,
-          issuances' = issuances,
-          grants' = grants,
-          replayed' = replayed,
         }
       },
     }
@@ -654,13 +572,8 @@ module session {
       consents' = consents,
       requests' = requests,
       codes' = codes,
-      tokens' = tokens,
       clock' = clock,
-      events' = events,
       cancellations' = cancellations,
-      issuances' = issuances,
-      grants' = grants,
-      replayed' = replayed,
     }
   }
   
@@ -670,49 +583,11 @@ module session {
     selectAccountAction,
     loginAction,
     consentAction,
+    cancelAction,
     completeAction,
     logoutAction,
   }
   
-  // 必要な同意なしにコードを発行しない。発行したアカウントとクライアントの組の同意が記録されている
-  // 出典: OpenID Connect Core 1.0 3.1.2.6 (強さの語なし) login_required / account_selection_required / consent_required などのエラーコード
-  // 出典: saniwa 設計判断 同意必須 (設計判断) 同意が無ければ prompt が無くても同意を必須とする
-  val consentRequired = issuances.forall(issuance => consents.contains({ account: issuance.account, client: requests.get(issuance.request).client }))
-  
-  // id_token_hint と異なるアカウントにコードを発行しない
-  // 出典: OpenID Connect Core 1.0 3.1.2.1 (MUST) id_token_hint の利用者が認証済みでなければ login_required などのエラーを返す。Core 1.0 errata set 2 で MUST になった。errata set 1 までは SHOULD だった
-  // 出典: OpenID Connect Core 1.0 3.1.2.2 (MUST) id_token_hint または sub の要求で指定された利用者と異なる利用者のトークンを返さない
-  val hintHonored = issuances.forall(issuance => match requests.get(issuance.request).idTokenHint {
-    | Option_AccountId_Some(hinted) => (issuance.account == hinted)
-    | Option_AccountId_None => true
-  })
-  
-  // 発行時点で、対象アカウントが開始元のブラウザにログインしている
-  // 出典: saniwa 設計判断 途中のログアウト (設計判断) 操作の途中でログアウトされたら発行せず、再認証が必要な状態に戻る
-  val sessionAtIssuance = issuances.forall(issuance => issuance.hadSession)
-  
-  val allInvariants = and {
-    consentRequired,
-    hintHonored,
-    sessionAtIssuance,
-  }
-  
-  // id_token_hint を指定したリクエストでコードを発行できる
-  val reachHint = issuances.exists(issuance => match requests.get(issuance.request).idTokenHint {
-    | Option_AccountId_Some(_) => true
-    | Option_AccountId_None => false
-  })
-  
-  // id_token_hint と異なるアカウントがログインし、prompt=none ではないリクエストが login_required で失敗する
-  val reachHintMismatch = requests.keys().exists(request => match requests.get(request).idTokenHint {
-    | Option_AccountId_Some(hinted) => ((not(requests.get(request).prompts.contains(Prompt_None)) and sessions.get(requests.get(request).browser).keys().exists(account => (account != hinted))) and (match requests.get(request).state {
-        | RequestState_Pending(_) => false
-        | RequestState_Issued(_) => false
-        | RequestState_Failed(failure) => match failure {
-            | Failure_Redirected(error) => (error == RedirectError_LoginRequired)
-            | Failure_NotRedirected(_) => false
-          }
-      }))
-    | Option_AccountId_None => false
-  })
+  // 操作の取り消しでリクエストが失敗する
+  val reachCancelled = (cancellations.size() > 0)
 }

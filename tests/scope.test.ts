@@ -11,7 +11,7 @@ import { int, setLit } from "../src/dsl/core.ts";
 import type { Module, ScopeDef } from "../src/ir/ir.ts";
 import { Ident } from "../src/ir/name.ts";
 import { CodeVerifier } from "../models/session/types.ts";
-import { generateScopeQuint } from "../src/pipeline.ts";
+import { generateScopeQuints } from "../src/pipeline.ts";
 import { applyScope } from "../src/scope/apply.ts";
 import { auditScopes } from "../src/scope/audit.ts";
 
@@ -29,15 +29,21 @@ describe("検査範囲", () => {
   });
 
   it("scope ごとの生成物は決定的で、コミット済みの generated/quint と一致する", () => {
+    const expected = new Set<string>(["session.qnt"]);
     for (const scope of sessionModule.scopes) {
-      const a = generateScopeQuint(sessionModule, scope);
-      const b = generateScopeQuint(sessionModule, scope);
+      const a = generateScopeQuints(sessionModule, scope);
+      const b = generateScopeQuints(sessionModule, scope);
       expect(a.ok && b.ok, scope.name).toBe(true);
       if (a.ok && b.ok) {
-        expect(a.value.source, scope.name).toBe(b.value.source);
-        expect(fs.readFileSync(path.join(generatedDir, scopeFileName(scope.name)), "utf8"), scope.name).toBe(a.value.source);
+        expect(a.value.map((g) => g.output.source), scope.name).toEqual(b.value.map((g) => g.output.source));
+        for (const g of a.value) {
+          const name = scopeFileName(scope.name, g.suffix);
+          expected.add(name);
+          expect(fs.readFileSync(path.join(generatedDir, name), "utf8"), name).toBe(g.output.source);
+        }
       }
     }
+    expect(fs.readdirSync(generatedDir).filter((n) => n.endsWith(".qnt")).sort()).toEqual([...expected].sort());
   });
 
   it("scope の値は、モデル全体の値の集合に含まれる", () => {
@@ -48,12 +54,14 @@ describe("検査範囲", () => {
   });
 
   it("scope の不変条件は、規則と不変条件の定義を共有する", () => {
-    const base = generateScopeQuint(sessionModule, sessionModule.scopes[0] ?? never());
-    const other = generateScopeQuint(sessionModule, sessionModule.scopes[1] ?? never());
+    const base = generateScopeQuints(sessionModule, sessionModule.scopes[1] ?? never());
+    const other = generateScopeQuints(sessionModule, sessionModule.scopes[2] ?? never());
     expect(base.ok && other.ok).toBe(true);
     if (base.ok && other.ok) {
       const defs = (s: string, name: string): string | undefined => s.split("\n").find((l) => l.startsWith(`  pure def ${name}(`));
-      expect(defs(base.value.source, "authorize")).toBe(defs(other.value.source, "authorize"));
+      const first = base.value[0] ?? never();
+      const second = other.value[0] ?? never();
+      expect(defs(first.output.source, "authorize")).toBe(defs(second.output.source, "authorize"));
     }
   });
 });

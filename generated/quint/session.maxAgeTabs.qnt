@@ -1,14 +1,13 @@
 module session {
   // 検査範囲 maxAgeTabs: 同じブラウザの2つのタブが max_age=0 で、同じアカウントがそれぞれでログインする。一方のログインが認証時刻を進めても、他方のログインを無効にせず、再ログインなしで両方が発行できる
+  // 対象: 不変条件 maxAgeHonored、maxAgeZeroAuthenticated、consentRequired、sessionAtIssuance。到達確認 reachMaxAgeZeroTabs
+  // 影響錐の縮約で除いた状態変数: tokens、cancellations、grants、replayed
   type AccountId = str
   type BrowserId = str
   type ClientId = str
   type RequestId = str
   type CodeId = str
-  type TokenId = str
   type RedirectUri = str
-  type CodeVerifier = str
-  type CodeChallenge = str
   type PromptParam = str
   type Duration = int
   type Prompt = | Prompt_None | Prompt_Login | Prompt_Consent | Prompt_SelectAccount | Prompt_Create
@@ -18,25 +17,20 @@ module session {
   type PromptError = | PromptError_UnknownValue
   type Refusal = | Refusal_WrongBrowser | Refusal_NotPending | Refusal_NotNextOperation | Refusal_NotLoggedIn | Refusal_UnknownAccount | Refusal_AlreadyRegistered | Refusal_AccountMismatch
   type Failure = | Failure_Redirected(RedirectError) | Failure_NotRedirected(NoRedirectReason)
-  type CodeState = | CodeState_Issued | CodeState_Used(TokenId)
-  type TokenState = | TokenState_Active | TokenState_Revoked
   type Authentication = { account: AccountId, at: int }
   type PendingState = { selected: Option_AccountId, done: Set[Operation], authenticated: Option_Authentication }
   type RequestState = | RequestState_Pending(PendingState) | RequestState_Issued(CodeId) | RequestState_Failed(Failure)
   type Consent = { account: AccountId, client: ClientId }
-  type AuthRequest = { browser: BrowserId, client: ClientId, redirectUri: RedirectUri, prompts: Set[Prompt], maxAge: Option_Duration, idTokenHint: Option_AccountId, codeChallenge: CodeChallenge, state: RequestState }
-  type StartParams = { browser: BrowserId, client: ClientId, redirectUri: RedirectUri, prompt: PromptParam, maxAge: Option_Duration, idTokenHint: Option_AccountId, codeChallenge: CodeChallenge }
-  type Code = { account: AccountId, client: ClientId, redirectUri: RedirectUri, codeChallenge: CodeChallenge, authTime: int, expiresAt: int, state: CodeState }
-  type Token = { code: CodeId, account: AccountId, client: ClientId, state: TokenState }
+  type AuthRequest = { browser: BrowserId, client: ClientId, prompts: Set[Prompt], maxAge: Option_Duration, idTokenHint: Option_AccountId, state: RequestState }
+  type StartParams = { browser: BrowserId, client: ClientId, redirectUri: RedirectUri, prompt: PromptParam, maxAge: Option_Duration, idTokenHint: Option_AccountId }
+  type Code = { account: AccountId, authTime: int }
   type Context = { accounts: Set[AccountId], session: (AccountId -> int), consents: Set[Consent] }
   type Advance = { context: Context, request: AuthRequest }
   type Started = { request: AuthRequest, code: Option_Code }
   type Decision = | Decision_NeedsOperation(Operation) | Decision_Ready(AccountId)
   type Authorization = | Authorization_Waiting(PendingState) | Authorization_Granted(Code) | Authorization_Rejected(Failure)
-  type Event = { kind: Operation, request: RequestId, browser: BrowserId, account: AccountId, replacedExpired: bool }
-  type Cancellation = { request: RequestId, browser: BrowserId }
-  type Issuance = { request: RequestId, account: AccountId, code: CodeId, authTime: int, at: int, hadSession: bool, authenticatedAt: Option_Int }
-  type Grant = { code: CodeId, token: TokenId, client: ClientId, redirectUri: RedirectUri, verifier: CodeVerifier, at: int }
+  type Event = { kind: Operation, request: RequestId, account: AccountId }
+  type Issuance = { request: RequestId, account: AccountId, authTime: int, at: int, hadSession: bool, authenticatedAt: Option_Int }
   type Option_AccountId = | Option_AccountId_Some(AccountId) | Option_AccountId_None
   type Option_Authentication = | Option_Authentication_Some(Authentication) | Option_Authentication_None
   type Option_Code = | Option_Code_Some(Code) | Option_Code_None
@@ -47,7 +41,6 @@ module session {
   type Result_PendingState_Refusal = | Result_PendingState_Refusal_Ok(PendingState) | Result_PendingState_Refusal_Err(Refusal)
   type Result_Set_Prompt_PromptError = | Result_Set_Prompt_PromptError_Ok(Set[Prompt]) | Result_Set_Prompt_PromptError_Err(PromptError)
   type Result_Started_Refusal = | Result_Started_Refusal_Ok(Started) | Result_Started_Refusal_Err(Refusal)
-  pure val codeLifetime: Duration = 2
   pure val registeredRedirects: (ClientId -> Set[RedirectUri]) = Map(("c1", Set("uri_callback")), ("c2", Set("uri_callback_slash")))
   pure val initialPending: PendingState = { selected: Option_AccountId_None, done: Set(), authenticated: Option_Authentication_None }
   pure val accountIds: Set[AccountId] = Set("a1")
@@ -55,20 +48,12 @@ module session {
   pure val clientCandidates: Set[ClientId] = Set("c1")
   pure val requestIds: Set[RequestId] = Set("q1", "q2")
   pure val codeIds: Set[CodeId] = Set("k1", "k2")
-  pure val tokenIds: Set[TokenId] = Set("t1")
   pure val maxTime: int = 2
   pure val maxAgeChoices: Set[Option_Duration] = Set(Option_Duration_Some(0))
   pure val hintChoices: Set[Option_AccountId] = Set(Option_AccountId_None)
   pure val uriChoices: Set[RedirectUri] = Set("uri_callback")
   pure val promptChoices: Set[PromptParam] = Set("prompt_empty")
-  pure val verifierChoices: Set[CodeVerifier] = Set("verifier_rfc")
   pure val scenarioChoices: Set[int] = Set(0, 1)
-  
-  // S256 の code_challenge を code_verifier から計算する
-  // Quint 向けの抽象で置換 (具体定義は DSL に保持)
-  // 出典: RFC 7636 4.2 (強さの語なし) S256 は code_challenge = BASE64URL(SHA256(ASCII(code_verifier)))
-  // 出典: RFC 7636 4.6 (MUST) code_verifier から code_challenge を計算して照合し、一致しなければ invalid_grant を返す
-  pure def s256Challenge(verifier: CodeVerifier): CodeChallenge = if ((verifier == "verifier_rfc")) "challenge_rfc" else if ((verifier == "verifier_a")) "challenge_a" else "challenge_b"
   
   // redirect_uri が文字列として完全一致するか判定する
   // 出典: RFC 9700 2.1 (MUST) redirect_uri は登録値と文字列として完全一致したときだけ受理する。正規化も前方一致も行わない。ネイティブアプリの localhost のポート番号だけは規格上の例外だが、このモデルでは扱わない
@@ -84,7 +69,7 @@ module session {
   // Quint 向けの抽象で置換 (具体定義は DSL に保持)
   // 出典: OpenID Connect Core 1.0 3.1.2.1 (SHOULD) prompt の値に応じて login / consent / select_account の画面を表示する
   // 出典: OpenID Connect Core 1.0 3.1.2.2 (MUST) 認可リクエストを検証し、不正なら拒否する
-  pure def parsePrompt(raw: PromptParam): Result_Set_Prompt_PromptError = if ((raw == "prompt_empty")) Result_Set_Prompt_PromptError_Ok(Set()) else if ((raw == "prompt_none")) Result_Set_Prompt_PromptError_Ok(Set(Prompt_None)) else if ((raw == "prompt_login")) Result_Set_Prompt_PromptError_Ok(Set(Prompt_Login)) else if ((raw == "prompt_consent")) Result_Set_Prompt_PromptError_Ok(Set(Prompt_Consent)) else if ((raw == "prompt_select_account")) Result_Set_Prompt_PromptError_Ok(Set(Prompt_SelectAccount)) else if ((raw == "prompt_create")) Result_Set_Prompt_PromptError_Ok(Set(Prompt_Create)) else if ((raw == "prompt_none_login")) Result_Set_Prompt_PromptError_Ok(Set(Prompt_None, Prompt_Login)) else if ((raw == "prompt_create_login")) Result_Set_Prompt_PromptError_Ok(Set(Prompt_Create, Prompt_Login)) else if ((raw == "prompt_login_consent")) Result_Set_Prompt_PromptError_Ok(Set(Prompt_Login, Prompt_Consent)) else if ((raw == "prompt_select_account_login")) Result_Set_Prompt_PromptError_Ok(Set(Prompt_SelectAccount, Prompt_Login)) else if ((raw == "prompt_unknown")) Result_Set_Prompt_PromptError_Err(PromptError_UnknownValue) else if ((raw == "prompt_double_space")) Result_Set_Prompt_PromptError_Err(PromptError_UnknownValue) else if ((raw == "prompt_upper")) Result_Set_Prompt_PromptError_Err(PromptError_UnknownValue) else Result_Set_Prompt_PromptError_Err(PromptError_UnknownValue)
+  pure def parsePrompt(raw: PromptParam): Result_Set_Prompt_PromptError = if ((raw == "prompt_empty")) Result_Set_Prompt_PromptError_Ok(Set()) else if ((raw == "prompt_none")) Result_Set_Prompt_PromptError_Ok(Set(Prompt_None)) else if ((raw == "prompt_login")) Result_Set_Prompt_PromptError_Ok(Set(Prompt_Login)) else if ((raw == "prompt_consent")) Result_Set_Prompt_PromptError_Ok(Set(Prompt_Consent)) else if ((raw == "prompt_select_account")) Result_Set_Prompt_PromptError_Ok(Set(Prompt_SelectAccount)) else if ((raw == "prompt_create")) Result_Set_Prompt_PromptError_Ok(Set(Prompt_Create)) else if ((raw == "prompt_none_login")) Result_Set_Prompt_PromptError_Ok(Set(Prompt_None, Prompt_Login)) else if ((raw == "prompt_create_login")) Result_Set_Prompt_PromptError_Ok(Set(Prompt_Create, Prompt_Login)) else if ((raw == "prompt_login_consent")) Result_Set_Prompt_PromptError_Ok(Set(Prompt_Login, Prompt_Consent)) else if ((raw == "prompt_select_account_login")) Result_Set_Prompt_PromptError_Ok(Set(Prompt_SelectAccount, Prompt_Login)) else if ((raw == "prompt_select_account_login_consent")) Result_Set_Prompt_PromptError_Ok(Set(Prompt_SelectAccount, Prompt_Login, Prompt_Consent)) else if ((raw == "prompt_unknown")) Result_Set_Prompt_PromptError_Err(PromptError_UnknownValue) else if ((raw == "prompt_double_space")) Result_Set_Prompt_PromptError_Err(PromptError_UnknownValue) else if ((raw == "prompt_upper")) Result_Set_Prompt_PromptError_Err(PromptError_UnknownValue) else Result_Set_Prompt_PromptError_Err(PromptError_UnknownValue)
   
   // none または create を他の値と併用していないか判定する
   // 出典: OpenID Connect Core 1.0 3.1.2.1 (強さの語なし) prompt=none と他の値の併用はエラーとする
@@ -224,7 +209,7 @@ module session {
   // 出典: OpenID Connect Core 1.0 3.1.2.6 (強さの語なし) login_required / account_selection_required / consent_required などのエラーコード
   // 出典: RFC 7636 4.4 (MUST) code_challenge を認可コードに紐づけて保持する
   pure def authorize(req: AuthRequest, pending: PendingState, ctx: Context, now: int): Authorization = match nextOperation(req, pending, ctx, now) {
-    | Decision_Ready(account) => Authorization_Granted({ account: account, client: req.client, redirectUri: req.redirectUri, codeChallenge: req.codeChallenge, authTime: authTimeOf(ctx.session, account, now), expiresAt: (now + codeLifetime), state: CodeState_Issued })
+    | Decision_Ready(account) => Authorization_Granted({ account: account, authTime: authTimeOf(ctx.session, account, now) })
     | Decision_NeedsOperation(operation) => if (req.prompts.contains(Prompt_None)) Authorization_Rejected(Failure_Redirected(errorFor(operation))) else Authorization_Waiting(pending)
   }
   
@@ -234,11 +219,11 @@ module session {
   // 出典: OpenID Connect Core 1.0 3.1.2.2 (MUST) 認可リクエストを検証し、不正なら拒否する
   // 出典: OpenID Connect Core 1.0 3.1.2.1 (MUST) prompt=none では画面を表示せず、実行できなければエラーを返す
   pure def startRequest(params: StartParams, ctx: Context, now: int, codeId: CodeId): Started = match checkDestination(params.client, params.redirectUri) {
-    | Option_NoRedirectReason_Some(reason) => { request: { browser: params.browser, client: params.client, redirectUri: params.redirectUri, prompts: Set(), maxAge: params.maxAge, idTokenHint: params.idTokenHint, codeChallenge: params.codeChallenge, state: RequestState_Failed(Failure_NotRedirected(reason)) }, code: Option_Code_None }
+    | Option_NoRedirectReason_Some(reason) => { request: { browser: params.browser, client: params.client, prompts: Set(), maxAge: params.maxAge, idTokenHint: params.idTokenHint, state: RequestState_Failed(Failure_NotRedirected(reason)) }, code: Option_Code_None }
     | Option_NoRedirectReason_None => match parsePrompt(params.prompt) {
-        | Result_Set_Prompt_PromptError_Err(_) => { request: { browser: params.browser, client: params.client, redirectUri: params.redirectUri, prompts: Set(), maxAge: params.maxAge, idTokenHint: params.idTokenHint, codeChallenge: params.codeChallenge, state: RequestState_Failed(Failure_Redirected(RedirectError_InvalidRequest)) }, code: Option_Code_None }
-        | Result_Set_Prompt_PromptError_Ok(prompts) => if (hasPromptConflict(prompts)) { request: { browser: params.browser, client: params.client, redirectUri: params.redirectUri, prompts: prompts, maxAge: params.maxAge, idTokenHint: params.idTokenHint, codeChallenge: params.codeChallenge, state: RequestState_Failed(Failure_Redirected(RedirectError_InvalidRequest)) }, code: Option_Code_None } else {
-            val base = { browser: params.browser, client: params.client, redirectUri: params.redirectUri, prompts: prompts, maxAge: params.maxAge, idTokenHint: params.idTokenHint, codeChallenge: params.codeChallenge, state: RequestState_Pending(initialPending) }
+        | Result_Set_Prompt_PromptError_Err(_) => { request: { browser: params.browser, client: params.client, prompts: Set(), maxAge: params.maxAge, idTokenHint: params.idTokenHint, state: RequestState_Failed(Failure_Redirected(RedirectError_InvalidRequest)) }, code: Option_Code_None }
+        | Result_Set_Prompt_PromptError_Ok(prompts) => if (hasPromptConflict(prompts)) { request: { browser: params.browser, client: params.client, prompts: prompts, maxAge: params.maxAge, idTokenHint: params.idTokenHint, state: RequestState_Failed(Failure_Redirected(RedirectError_InvalidRequest)) }, code: Option_Code_None } else {
+            val base = { browser: params.browser, client: params.client, prompts: prompts, maxAge: params.maxAge, idTokenHint: params.idTokenHint, state: RequestState_Pending(initialPending) }
             match authorize(base, initialPending, ctx, now) {
               | Authorization_Waiting(pending) => { request: base.with("state", RequestState_Pending(pending)), code: Option_Code_None }
               | Authorization_Granted(code) => { request: base.with("state", RequestState_Issued(codeId)), code: Option_Code_Some(code) }
@@ -337,7 +322,7 @@ module session {
   // 操作の前後の差から、起きた操作の事実を検査用の履歴として作る。ログインの事実には、操作の前に max_age を超えた認証があったかも記録する
   pure def eventsOf(request: RequestId, actor: BrowserId, before: AuthRequest, after: AuthRequest, session: (AccountId -> int), now: int): Set[Event] = match after.state {
     | RequestState_Pending(pending) => match pending.selected {
-        | Option_AccountId_Some(account) => pending.done.exclude(doneOf(before.state)).map(operation => { kind: operation, request: request, browser: actor, account: account, replacedExpired: ((operation == Operation_Login) and expiredAuth(account, session, before.maxAge, now)) })
+        | Option_AccountId_Some(account) => pending.done.exclude(doneOf(before.state)).map(operation => { kind: operation, request: request, account: account })
         | Option_AccountId_None => Set()
       }
     | RequestState_Issued(_) => Set()
@@ -345,7 +330,7 @@ module session {
   }
   
   // コードの発行を検査用の履歴として記録する。発行時点でログインしていたかと、リクエスト内の認証の時刻も記録する
-  pure def issuanceOf(request: RequestId, code: Code, codeId: CodeId, session: (AccountId -> int), now: int, authenticated: Option_Authentication): Issuance = { request: request, account: code.account, code: codeId, authTime: code.authTime, at: now, hadSession: session.keys().contains(code.account), authenticatedAt: match authenticationFor(authenticated, code.account) {
+  pure def issuanceOf(request: RequestId, code: Code, codeId: CodeId, session: (AccountId -> int), now: int, authenticated: Option_Authentication): Issuance = { request: request, account: code.account, authTime: code.authTime, at: now, hadSession: session.keys().contains(code.account), authenticatedAt: match authenticationFor(authenticated, code.account) {
     | Option_Authentication_Some(record) => Option_Int_Some(record.at)
     | Option_Authentication_None => Option_Int_None
   } }
@@ -355,13 +340,9 @@ module session {
   var consents: Set[Consent]
   var requests: (RequestId -> AuthRequest)
   var codes: (CodeId -> Code)
-  var tokens: (TokenId -> Token)
   var clock: int
   var events: Set[Event]
-  var cancellations: Set[Cancellation]
   var issuances: Set[Issuance]
-  var grants: Set[Grant]
-  var replayed: Set[CodeId]
   
   action init = {
     nondet scenario = scenarioChoices.oneOf()
@@ -371,13 +352,9 @@ module session {
       consents' = if ((scenario == 1)) Set({ account: "a1", client: "c1" }) else if ((scenario == 2)) Set({ account: "a1", client: "c1" }, { account: "a2", client: "c1" }) else Set(),
       requests' = Map(),
       codes' = Map(),
-      tokens' = Map(),
       clock' = 0,
       events' = Set(),
-      cancellations' = Set(),
       issuances' = Set(),
-      grants' = Set(),
-      replayed' = Set(),
     }
   }
   
@@ -391,12 +368,8 @@ module session {
       consents' = consents,
       requests' = requests,
       codes' = codes,
-      tokens' = tokens,
       events' = events,
-      cancellations' = cancellations,
       issuances' = issuances,
-      grants' = grants,
-      replayed' = replayed,
     }
   }
   
@@ -409,11 +382,9 @@ module session {
     nondet raw = promptChoices.oneOf()
     nondet maxAge = maxAgeChoices.oneOf()
     nondet hint = hintChoices.oneOf()
-    nondet verifier = verifierChoices.oneOf()
-    val challenge = s256Challenge(verifier)
     nondet codeId = codeIds.oneOf()
     val ctx = { accounts: accounts, session: sessions.get(browser), consents: consents }
-    val started = startRequest({ browser: browser, client: client, redirectUri: uri, prompt: raw, maxAge: maxAge, idTokenHint: hint, codeChallenge: challenge }, ctx, clock, codeId)
+    val started = startRequest({ browser: browser, client: client, redirectUri: uri, prompt: raw, maxAge: maxAge, idTokenHint: hint }, ctx, clock, codeId)
     all {
       requests' = requests.put(rid, started.request),
       match started.code {
@@ -424,25 +395,17 @@ module session {
           accounts' = accounts,
           sessions' = sessions,
           consents' = consents,
-          tokens' = tokens,
           clock' = clock,
           events' = events,
-          cancellations' = cancellations,
-          grants' = grants,
-          replayed' = replayed,
         }
         | Option_Code_None => all {
           accounts' = accounts,
           sessions' = sessions,
           consents' = consents,
           codes' = codes,
-          tokens' = tokens,
           clock' = clock,
           events' = events,
-          cancellations' = cancellations,
           issuances' = issuances,
-          grants' = grants,
-          replayed' = replayed,
         }
       },
     }
@@ -464,12 +427,8 @@ module session {
           accounts' = advance.context.accounts,
           events' = events.union(eventsOf(rid, actor, req, advance.request, sessions.get(req.browser), clock)),
           codes' = codes,
-          tokens' = tokens,
           clock' = clock,
-          cancellations' = cancellations,
           issuances' = issuances,
-          grants' = grants,
-          replayed' = replayed,
         }
         | Result_Advance_Refusal_Err(_) => all {
           false,
@@ -478,13 +437,9 @@ module session {
           consents' = consents,
           requests' = requests,
           codes' = codes,
-          tokens' = tokens,
           clock' = clock,
           events' = events,
-          cancellations' = cancellations,
           issuances' = issuances,
-          grants' = grants,
-          replayed' = replayed,
         }
       },
     }
@@ -505,12 +460,8 @@ module session {
           accounts' = advance.context.accounts,
           events' = events.union(eventsOf(rid, actor, req, advance.request, sessions.get(req.browser), clock)),
           codes' = codes,
-          tokens' = tokens,
           clock' = clock,
-          cancellations' = cancellations,
           issuances' = issuances,
-          grants' = grants,
-          replayed' = replayed,
         }
         | Result_Advance_Refusal_Err(_) => all {
           false,
@@ -519,13 +470,9 @@ module session {
           consents' = consents,
           requests' = requests,
           codes' = codes,
-          tokens' = tokens,
           clock' = clock,
           events' = events,
-          cancellations' = cancellations,
           issuances' = issuances,
-          grants' = grants,
-          replayed' = replayed,
         }
       },
     }
@@ -549,12 +496,8 @@ module session {
               accounts' = accounts,
               sessions' = sessions,
               consents' = consents,
-              tokens' = tokens,
               clock' = clock,
               events' = events,
-              cancellations' = cancellations,
-              grants' = grants,
-              replayed' = replayed,
             }
             | Option_Code_None => all {
               false,
@@ -563,13 +506,9 @@ module session {
               consents' = consents,
               requests' = requests,
               codes' = codes,
-              tokens' = tokens,
               clock' = clock,
               events' = events,
-              cancellations' = cancellations,
               issuances' = issuances,
-              grants' = grants,
-              replayed' = replayed,
             }
           },
         }
@@ -580,13 +519,9 @@ module session {
           consents' = consents,
           requests' = requests,
           codes' = codes,
-          tokens' = tokens,
           clock' = clock,
           events' = events,
-          cancellations' = cancellations,
           issuances' = issuances,
-          grants' = grants,
-          replayed' = replayed,
         }
       },
     }
@@ -603,13 +538,9 @@ module session {
       consents' = consents,
       requests' = requests,
       codes' = codes,
-      tokens' = tokens,
       clock' = clock,
       events' = events,
-      cancellations' = cancellations,
       issuances' = issuances,
-      grants' = grants,
-      replayed' = replayed,
     }
   }
   

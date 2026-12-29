@@ -4,13 +4,14 @@ import { reachDepths, sessionModule } from "../../models/session/index.ts";
 import { mutants } from "../../models/session/mutants.ts";
 import type { Module } from "../ir/ir.ts";
 import type { Mutation } from "../mutate/mutate.ts";
-import { describePipelineError, generateQuint, generateScopeQuint } from "../pipeline.ts";
+import { describePipelineError, generateQuint, generateScopeQuints } from "../pipeline.ts";
 import { Result as Outcome } from "../result.ts";
 import { checkOutDir, generatedDir, scopeFileName } from "./paths.ts";
 import { runQuint, verdictOf } from "./quint.ts";
 import { judgeRandomReach, resolveDeferredReach } from "./reach.ts";
 import type { QuintRun, Verdict } from "./quint.ts";
 import { describeOutcome, runScopeReach } from "./scope-check.ts";
+import type { ConeMode } from "./scope-check.ts";
 import type { TlcSettings } from "./tlc.ts";
 
 export type CheckOptions = {
@@ -68,6 +69,14 @@ export const tlcOnlyConflict = (args: readonly string[]): Outcome<void, string> 
   args.includes("--tlc") && args.includes("--only")
     ? Outcome.err("--only は --tlc では使えません。検査範囲を絞るには --scope を指定してください")
     : Outcome.ok(undefined);
+
+export const parseConeMode = (args: readonly string[]): Outcome<ConeMode, string> => {
+  const compare = args.includes("--compare-cone");
+  const full = args.includes("--no-cone");
+  if (compare && full) return Outcome.err("--compare-cone と --no-cone は同時に指定できません");
+  if ((compare || full) && !args.includes("--tlc")) return Outcome.err("--compare-cone と --no-cone は --tlc と一緒に指定してください");
+  return Outcome.ok(compare ? "compare" : full ? "full" : "reduced");
+};
 
 export const parseOnly = (args: readonly string[]): Outcome<string | undefined, string> => {
   const i = args.indexOf("--only");
@@ -132,18 +141,29 @@ export const runChecks = async (options: CheckOptions): Promise<number> => {
     say("生成物: generated/quint/session.qnt は再生成した内容と一致");
   }
 
+  const expectedFiles = new Set<string>(["session.qnt"]);
   for (const scope of sessionModule.scopes) {
-    const scoped = generateScopeQuint(sessionModule, scope);
-    const file = path.join(generatedDir, scopeFileName(scope.name));
-    if (!scoped.ok) fail(describePipelineError(scoped.error));
-    else if (!fs.existsSync(file) || fs.readFileSync(file, "utf8") !== scoped.value.source) {
-      fail(`generated/quint/${scopeFileName(scope.name)} が DSL から再生成した内容と異なります。gen を実行してください`);
-    } else {
-      const typechecked = await runQuint(["typecheck", file], { timeoutMs: options.timeoutMs });
-      if (typechecked.status !== 0) fail(`quint typecheck ${scopeFileName(scope.name)}: ${typechecked.output}`);
+    const scoped = generateScopeQuints(sessionModule, scope);
+    if (!scoped.ok) {
+      fail(describePipelineError(scoped.error));
+      continue;
+    }
+    for (const generated of scoped.value) {
+      const name = scopeFileName(scope.name, generated.suffix);
+      const file = path.join(generatedDir, name);
+      expectedFiles.add(name);
+      if (!fs.existsSync(file) || fs.readFileSync(file, "utf8") !== generated.output.source) {
+        fail(`generated/quint/${name} が DSL から再生成した内容と異なります。gen を実行してください`);
+      } else {
+        const typechecked = await runQuint(["typecheck", file], { timeoutMs: options.timeoutMs });
+        if (typechecked.status !== 0) fail(`quint typecheck ${name}: ${typechecked.output}`);
+      }
     }
   }
-  say(`生成物: 検査範囲 ${sessionModule.scopes.length} 個の Quint を検査した`);
+  for (const name of fs.readdirSync(generatedDir)) {
+    if (name.endsWith(".qnt") && !expectedFiles.has(name)) fail(`generated/quint/${name} は DSL から生成されない古いファイルです。gen を実行してください`);
+  }
+  say(`生成物: 検査範囲 ${sessionModule.scopes.length} 個の Quint ${expectedFiles.size - 1} ファイルを検査した`);
 
   const typecheck = await runQuint(["typecheck", written.file], { timeoutMs: options.timeoutMs });
   if (typecheck.status !== 0) {

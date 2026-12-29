@@ -2,9 +2,10 @@ import fs from "node:fs";
 import path from "node:path";
 import { sessionModule } from "../../models/session/index.ts";
 import { Result } from "../result.ts";
-import { describePipelineError, generateQuint, generateScopeQuint } from "../pipeline.ts";
-import { parseOnly, runChecks, tlcOnlyConflict } from "./check.ts";
+import { describePipelineError, generateQuint, generateReport, generateScopeQuints } from "../pipeline.ts";
+import { parseConeMode, parseOnly, runChecks, tlcOnlyConflict } from "./check.ts";
 import { runScopeChecks } from "./scope-check.ts";
+import type { ConeMode } from "./scope-check.ts";
 import { defaultTlcSettings, mergeTlcSettings, parseTlcConfig, TimeLimitMs } from "./tlc.ts";
 import type { TlcSettings } from "./tlc.ts";
 import { generatedDir, scopeFileName } from "./paths.ts";
@@ -23,19 +24,35 @@ const gen = (): number => {
     console.error(describePipelineError(result.error));
     return 1;
   }
+  const report = generateReport(sessionModule);
+  if (!report.ok) {
+    console.error(describePipelineError(report.error));
+    return 1;
+  }
   fs.mkdirSync(generatedDir, { recursive: true });
   fs.writeFileSync(path.join(generatedDir, "session.qnt"), result.value.source);
-  fs.writeFileSync(path.join(generatedDir, "session.unchecked.md"), result.value.uncheckedReport);
+  fs.writeFileSync(path.join(generatedDir, "session.unchecked.md"), report.value);
   console.log(`生成しました: ${path.join(generatedDir, "session.qnt")}`);
+  const expected = new Set<string>(["session.qnt"]);
   for (const scope of sessionModule.scopes) {
-    const scoped = generateScopeQuint(sessionModule, scope);
+    const scoped = generateScopeQuints(sessionModule, scope);
     if (!scoped.ok) {
       console.error(describePipelineError(scoped.error));
       return 1;
     }
-    const file = path.join(generatedDir, scopeFileName(scope.name));
-    fs.writeFileSync(file, scoped.value.source);
-    console.log(`生成しました: ${file}`);
+    for (const generated of scoped.value) {
+      const name = scopeFileName(scope.name, generated.suffix);
+      const file = path.join(generatedDir, name);
+      expected.add(name);
+      fs.writeFileSync(file, generated.output.source);
+      console.log(`生成しました: ${file}`);
+    }
+  }
+  for (const name of fs.readdirSync(generatedDir)) {
+    if (name.endsWith(".qnt") && !expected.has(name)) {
+      fs.rmSync(path.join(generatedDir, name));
+      console.log(`削除しました: ${path.join(generatedDir, name)}`);
+    }
   }
   return 0;
 };
@@ -62,8 +79,9 @@ const tlcSettings = (): Result<TlcSettings, string> => {
   return limit.ok ? Result.ok({ ...withFile, timeLimit: limit.value }) : limit;
 };
 
-const checkWithTlc = async (settings: TlcSettings): Promise<number> =>
+const checkWithTlc = async (settings: TlcSettings, cone: ConeMode): Promise<number> =>
   runScopeChecks({
+    cone,
     scope: stringOption("--scope"),
     settings,
     mutants: args.includes("--mutants"),
@@ -81,7 +99,12 @@ const check = async (): Promise<number> => {
     console.error(settings.error);
     return 2;
   }
-  if (args.includes("--tlc")) return checkWithTlc(settings.value);
+  const cone = parseConeMode(args);
+  if (!cone.ok) {
+    console.error(cone.error);
+    return 2;
+  }
+  if (args.includes("--tlc")) return checkWithTlc(settings.value, cone.value);
   const only = parseOnly(args);
   if (!only.ok) {
     console.error(only.error);

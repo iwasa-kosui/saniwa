@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { spawn, spawnSync } from "node:child_process";
-import { parseOnly, selectChecks, tlcOnlyConflict } from "../src/cli/check.ts";
+import { parseConeMode, parseOnly, selectChecks, tlcOnlyConflict } from "../src/cli/check.ts";
 import {
   guardSignals,
   ownedProcesses,
@@ -458,5 +458,23 @@ describe("端末を閉じたときの検査のプロセス", () => {
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("縮約の指定", () => {
+  it("指定がなければ縮約したモデルを検査する", () => {
+    expect(parseConeMode(["check", "--tlc"])).toEqual({ ok: true, value: "reduced" });
+    expect(parseConeMode(["check"])).toEqual({ ok: true, value: "reduced" });
+  });
+
+  it("--compare-cone は縮約の前後を比較し、--no-cone は縮約しない", () => {
+    expect(parseConeMode(["check", "--tlc", "--compare-cone"])).toEqual({ ok: true, value: "compare" });
+    expect(parseConeMode(["check", "--tlc", "--no-cone"])).toEqual({ ok: true, value: "full" });
+  });
+
+  it("両方の指定と、--tlc の無い指定を拒否する", () => {
+    expect(parseConeMode(["check", "--tlc", "--compare-cone", "--no-cone"]).ok).toBe(false);
+    expect(parseConeMode(["check", "--compare-cone"]).ok).toBe(false);
+    expect(parseConeMode(["check", "--no-cone"]).ok).toBe(false);
   });
 });
