@@ -1,0 +1,915 @@
+import type {
+  ActionBranch,
+  ActionDef,
+  ActionStep,
+  Binding,
+  Charset,
+  ConstDef,
+  Document,
+  Expr,
+  ExternDecl,
+  FieldDecl,
+  FnAbstraction,
+  FnDef,
+  FnRole,
+  InitAssign,
+  InvariantDef,
+  Level,
+  MapEntry,
+  MatchBranch,
+  Module,
+  Param,
+  ReachDef,
+  Representative,
+  ScopeDef,
+  ScopeValue,
+  Source,
+  TypeAbstraction,
+  TypeDecl,
+  VarDecl,
+  VariantDecl,
+} from "../ir/ir.ts";
+import { Ty } from "../ir/ir.ts";
+import { Ident, IdValue, RuntimeKey, SectionRef, TypeName, VariantName } from "../ir/name.ts";
+import type { NameError } from "../ir/name.ts";
+import type { Result } from "../result.ts";
+
+export class ModelDefinitionError extends Error {}
+
+const unwrap = <T>(r: Result<T, NameError>): T => {
+  if (!r.ok) throw new ModelDefinitionError(`${r.error.category}が不正です: ${r.error.text}`);
+  return r.value;
+};
+
+const ident = (s: string): Ident => unwrap(Ident.parse(s));
+const typeName = (s: string): TypeName => unwrap(TypeName.parse(s));
+const variantName = (s: string): VariantName => unwrap(VariantName.parse(s));
+
+export interface BoolD { readonly tag: "bool" }
+export interface IntD { readonly tag: "int" }
+export interface UnitD { readonly tag: "unit" }
+export interface IdD<N extends string> { readonly tag: "id"; readonly name: N }
+export interface EnumD<N extends string, M extends string> { readonly tag: "enum"; readonly name: N; readonly members: M }
+export interface RecD<N extends string, F> { readonly tag: "record"; readonly name: N; readonly fields: F }
+export interface SumD<N extends string, V> { readonly tag: "sum"; readonly name: N; readonly cases: V }
+export interface StrD<N extends string> { readonly tag: "string"; readonly name: N }
+export interface BytesD<N extends string> { readonly tag: "bytes"; readonly name: N }
+export interface UriD<N extends string> { readonly tag: "uri"; readonly name: N }
+export interface DurD<N extends string> { readonly tag: "duration"; readonly name: N }
+export interface SetD<E> { readonly tag: "set"; readonly elem: E }
+export interface ListD<E> { readonly tag: "list"; readonly elem: E }
+export interface MapD<K, V> { readonly tag: "map"; readonly key: K; readonly value: V }
+export interface OptD<I> { readonly tag: "option"; readonly inner: I }
+export interface ResD<O, E> { readonly tag: "result"; readonly ok: O; readonly err: E }
+
+export type Raw =
+  | { readonly kind: "scalar" }
+  | { readonly kind: "unit" }
+  | { readonly kind: "enum"; readonly name: TypeName }
+  | { readonly kind: "record"; readonly name: TypeName; readonly fields: ReadonlyMap<string, RawT> }
+  | { readonly kind: "sum"; readonly name: TypeName; readonly cases: ReadonlyMap<string, RawT> }
+  | { readonly kind: "set"; readonly elem: RawT }
+  | { readonly kind: "list"; readonly elem: RawT }
+  | { readonly kind: "map"; readonly key: RawT; readonly value: RawT }
+  | { readonly kind: "option"; readonly inner: RawT }
+  | { readonly kind: "result"; readonly ok: RawT; readonly err: RawT };
+
+export interface RawT {
+  readonly ty: Ty;
+  readonly raw: Raw;
+}
+
+export class T<D> implements RawT {
+  readonly _d?: D;
+  readonly ty: Ty;
+  readonly raw: Raw;
+  constructor(ty: Ty, raw: Raw) {
+    this.ty = ty;
+    this.raw = raw;
+  }
+}
+
+export class NamedT<D> extends T<D> implements Declared {
+  readonly decl: TypeDecl;
+  readonly name: TypeName;
+  constructor(decl: TypeDecl, name: TypeName, raw: Raw) {
+    super(Ty.named(name), raw);
+    this.decl = decl;
+    this.name = name;
+  }
+}
+
+export interface Declared {
+  readonly decl: TypeDecl;
+}
+
+const unreachable = (what: string): never => {
+  throw new ModelDefinitionError(`DSL の内部の型情報が一致しません: ${what}`);
+};
+
+const rawSet = (t: RawT): RawT => (t.raw.kind === "set" ? t.raw.elem : unreachable("Set ではありません"));
+const rawList = (t: RawT): RawT => (t.raw.kind === "list" ? t.raw.elem : unreachable("List ではありません"));
+const rawMap = (t: RawT): { readonly key: RawT; readonly value: RawT } =>
+  t.raw.kind === "map" ? t.raw : unreachable("Map ではありません");
+const rawField = (t: RawT, name: string): RawT => {
+  if (t.raw.kind !== "record") return unreachable("レコードではありません");
+  return t.raw.fields.get(name) ?? unreachable(`フィールド ${name} がありません`);
+};
+
+export const boolT = new T<BoolD>(Ty.bool, { kind: "scalar" });
+export const intT = new T<IntD>(Ty.int, { kind: "scalar" });
+export const unitT = new T<UnitD>(Ty.bool, { kind: "unit" });
+
+type ArmOf<I, R> = { readonly binder: string; readonly fn: (x: X<I>) => R };
+export const arm = <I, R>(binder: string, fn: (x: X<I>) => R): ArmOf<I, R> => ({ binder, fn });
+
+export class X<D> {
+  readonly _d?: D;
+  readonly expr: Expr;
+  readonly t: RawT;
+  constructor(expr: Expr, t: RawT) {
+    this.expr = expr;
+    this.t = t;
+  }
+
+  and(this: X<BoolD>, other: X<BoolD>): X<BoolD> {
+    return new X<BoolD>({ kind: "binary", op: "and", left: this.expr, right: other.expr }, boolT);
+  }
+  or(this: X<BoolD>, other: X<BoolD>): X<BoolD> {
+    return new X<BoolD>({ kind: "binary", op: "or", left: this.expr, right: other.expr }, boolT);
+  }
+  implies(this: X<BoolD>, other: X<BoolD>): X<BoolD> {
+    return new X<BoolD>({ kind: "binary", op: "implies", left: this.expr, right: other.expr }, boolT);
+  }
+  not(this: X<BoolD>): X<BoolD> {
+    return new X<BoolD>({ kind: "not", operand: this.expr }, boolT);
+  }
+  eq(other: X<D>): X<BoolD> {
+    return new X<BoolD>({ kind: "binary", op: "eq", left: this.expr, right: other.expr }, boolT);
+  }
+  neq(other: X<D>): X<BoolD> {
+    return new X<BoolD>({ kind: "binary", op: "neq", left: this.expr, right: other.expr }, boolT);
+  }
+  add(this: X<IntD>, other: X<IntD>): X<IntD> {
+    return new X<IntD>({ kind: "binary", op: "add", left: this.expr, right: other.expr }, intT);
+  }
+  sub(this: X<IntD>, other: X<IntD>): X<IntD> {
+    return new X<IntD>({ kind: "binary", op: "sub", left: this.expr, right: other.expr }, intT);
+  }
+  lt(this: X<IntD>, other: X<IntD>): X<BoolD> {
+    return new X<BoolD>({ kind: "binary", op: "lt", left: this.expr, right: other.expr }, boolT);
+  }
+  le(this: X<IntD>, other: X<IntD>): X<BoolD> {
+    return new X<BoolD>({ kind: "binary", op: "le", left: this.expr, right: other.expr }, boolT);
+  }
+  gt(this: X<IntD>, other: X<IntD>): X<BoolD> {
+    return new X<BoolD>({ kind: "binary", op: "gt", left: this.expr, right: other.expr }, boolT);
+  }
+  ge(this: X<IntD>, other: X<IntD>): X<BoolD> {
+    return new X<BoolD>({ kind: "binary", op: "ge", left: this.expr, right: other.expr }, boolT);
+  }
+
+  get<F, K extends keyof F & string>(this: X<RecD<string, F>>, key: K): X<F[K]> {
+    return new X<F[K]>({ kind: "field", target: this.expr, name: ident(key) }, rawField(this.t, key));
+  }
+  with<N extends string, F>(this: X<RecD<N, F>>, updates: { readonly [K in keyof F]?: X<F[K]> }): X<RecD<N, F>> {
+    const fields = Object.entries(updates).flatMap(([name, value]) =>
+      value instanceof X ? [{ name: ident(name), value: value.expr }] : []);
+    return new X<RecD<N, F>>({ kind: "with", target: this.expr, updates: fields }, this.t);
+  }
+
+  contains<E>(this: X<SetD<E>>, item: X<E>): X<BoolD> {
+    return new X<BoolD>({ kind: "contains", set: this.expr, item: item.expr }, boolT);
+  }
+  union<E>(this: X<SetD<E>>, other: X<SetD<E>>): X<SetD<E>> {
+    return new X<SetD<E>>({ kind: "union", left: this.expr, right: other.expr }, this.t);
+  }
+  exclude<E>(this: X<SetD<E>>, other: X<SetD<E>>): X<SetD<E>> {
+    return new X<SetD<E>>({ kind: "exclude", left: this.expr, right: other.expr }, this.t);
+  }
+  size<E>(this: X<SetD<E>>): X<IntD> {
+    return new X<IntD>({ kind: "size", set: this.expr }, intT);
+  }
+  filter<E>(this: X<SetD<E>>, param: string, f: (x: X<E>) => X<BoolD>): X<SetD<E>> {
+    const p = ident(param);
+    const body = f(new X<E>({ kind: "ref", name: p }, rawSet(this.t)));
+    return new X<SetD<E>>({ kind: "quantify", op: "filter", set: this.expr, param: p, body: body.expr }, this.t);
+  }
+  exists<E>(this: X<SetD<E>>, param: string, f: (x: X<E>) => X<BoolD>): X<BoolD> {
+    const p = ident(param);
+    const body = f(new X<E>({ kind: "ref", name: p }, rawSet(this.t)));
+    return new X<BoolD>({ kind: "quantify", op: "exists", set: this.expr, param: p, body: body.expr }, boolT);
+  }
+  forall<E>(this: X<SetD<E>>, param: string, f: (x: X<E>) => X<BoolD>): X<BoolD> {
+    const p = ident(param);
+    const body = f(new X<E>({ kind: "ref", name: p }, rawSet(this.t)));
+    return new X<BoolD>({ kind: "quantify", op: "forall", set: this.expr, param: p, body: body.expr }, boolT);
+  }
+  map<E, R>(this: X<SetD<E>>, param: string, f: (x: X<E>) => X<R>): X<SetD<R>> {
+    const p = ident(param);
+    const body = f(new X<E>({ kind: "ref", name: p }, rawSet(this.t)));
+    return new X<SetD<R>>(
+      { kind: "quantify", op: "mapSet", set: this.expr, param: p, body: body.expr },
+      new T<SetD<R>>(Ty.set(body.t.ty), { kind: "set", elem: body.t }),
+    );
+  }
+  fold<E, A>(this: X<SetD<E>>, init: X<A>, acc: string, param: string, f: (acc: X<A>, x: X<E>) => X<A>): X<A> {
+    const a = ident(acc);
+    const p = ident(param);
+    const body = f(new X<A>({ kind: "ref", name: a }, init.t), new X<E>({ kind: "ref", name: p }, rawSet(this.t)));
+    return new X<A>({ kind: "fold", set: this.expr, init: init.expr, acc: a, param: p, body: body.expr }, init.t);
+  }
+  mapBy<E, R>(this: X<SetD<E>>, param: string, f: (x: X<E>) => X<R>): X<MapD<E, R>> {
+    const p = ident(param);
+    const body = f(new X<E>({ kind: "ref", name: p }, rawSet(this.t)));
+    return new X<MapD<E, R>>(
+      { kind: "mapBy", set: this.expr, param: p, body: body.expr },
+      new T<MapD<E, R>>(Ty.map(rawSet(this.t).ty, body.t.ty), { kind: "map", key: rawSet(this.t), value: body.t }),
+    );
+  }
+
+  listFold<E, A>(this: X<ListD<E>>, init: X<A>, acc: string, param: string, f: (acc: X<A>, x: X<E>) => X<A>): X<A> {
+    const a = ident(acc);
+    const p = ident(param);
+    const body = f(new X<A>({ kind: "ref", name: a }, init.t), new X<E>({ kind: "ref", name: p }, rawList(this.t)));
+    return new X<A>({ kind: "listFold", list: this.expr, init: init.expr, acc: a, param: p, body: body.expr }, init.t);
+  }
+
+  at<K, V>(this: X<MapD<K, V>>, key: X<K>): X<V> {
+    return new X<V>({ kind: "mapGet", map: this.expr, key: key.expr }, rawMap(this.t).value);
+  }
+  put<K, V>(this: X<MapD<K, V>>, key: X<K>, value: X<V>): X<MapD<K, V>> {
+    return new X<MapD<K, V>>({ kind: "mapPut", map: this.expr, key: key.expr, value: value.expr }, this.t);
+  }
+  keys<K, V>(this: X<MapD<K, V>>): X<SetD<K>> {
+    const key = rawMap(this.t).key;
+    return new X<SetD<K>>({ kind: "mapKeys", map: this.expr }, new T<SetD<K>>(Ty.set(key.ty), { kind: "set", elem: key }));
+  }
+  has<K, V>(this: X<MapD<K, V>>, key: X<K>): X<BoolD> {
+    return this.keys().contains(key);
+  }
+}
+
+export const bool = (value: boolean): X<BoolD> => new X<BoolD>({ kind: "bool", value }, boolT);
+export const int = (value: number): X<IntD> => new X<IntD>({ kind: "int", value }, intT);
+export const ifElse = <R>(cond: X<BoolD>, whenTrue: X<R>, whenFalse: X<R>): X<R> =>
+  new X<R>({ kind: "if", cond: cond.expr, whenTrue: whenTrue.expr, whenFalse: whenFalse.expr }, whenTrue.t);
+export const letIn = <A, R>(name: string, value: X<A>, f: (x: X<A>) => X<R>): X<R> => {
+  const n = ident(name);
+  const body = f(new X<A>({ kind: "ref", name: n }, value.t));
+  return new X<R>({ kind: "let", name: n, value: value.expr, body: body.expr }, body.t);
+};
+export const all = (...conds: readonly X<BoolD>[]): X<BoolD> =>
+  conds.reduce((acc, c) => acc.and(c), bool(true));
+export const any = (...conds: readonly X<BoolD>[]): X<BoolD> =>
+  conds.reduce((acc, c) => acc.or(c), bool(false));
+
+export const setOf = <E>(elem: T<E>): T<SetD<E>> => new T<SetD<E>>(Ty.set(elem.ty), { kind: "set", elem });
+export const listOf = <E>(elem: T<E>): T<ListD<E>> => new T<ListD<E>>(Ty.list(elem.ty), { kind: "list", elem });
+export const mapOf = <K, V>(key: T<K>, value: T<V>): T<MapD<K, V>> =>
+  new T<MapD<K, V>>(Ty.map(key.ty, value.ty), { kind: "map", key, value });
+export const optionOf = <I>(inner: T<I>): T<OptD<I>> =>
+  new T<OptD<I>>(Ty.option(inner.ty), { kind: "option", inner });
+export const resultOf = <O, E>(okT: T<O>, errT: T<E>): T<ResD<O, E>> =>
+  new T<ResD<O, E>>(Ty.result(okT.ty, errT.ty), { kind: "result", ok: okT, err: errT });
+
+export const setLit = <E>(elem: T<E>, ...items: readonly X<E>[]): X<SetD<E>> =>
+  new X<SetD<E>>({ kind: "setLit", elem: elem.ty, items: items.map((i) => i.expr) }, setOf(elem));
+export const listLit = <E>(elem: T<E>, ...items: readonly X<E>[]): X<ListD<E>> =>
+  new X<ListD<E>>({ kind: "listLit", elem: elem.ty, items: items.map((i) => i.expr) }, listOf(elem));
+export const mapLit = <K, V>(key: T<K>, value: T<V>, entries: readonly (readonly [X<K>, X<V>])[]): X<MapD<K, V>> => {
+  const es: MapEntry[] = entries.map(([k, v]) => ({ key: k.expr, value: v.expr }));
+  return new X<MapD<K, V>>({ kind: "mapLit", key: key.ty, value: value.ty, entries: es }, mapOf(key, value));
+};
+export const some = <I>(value: X<I>): X<OptD<I>> =>
+  new X<OptD<I>>(
+    { kind: "some", value: value.expr, inner: value.t.ty },
+    new T<OptD<I>>(Ty.option(value.t.ty), { kind: "option", inner: value.t }),
+  );
+export const none = <I>(inner: T<I>): X<OptD<I>> => new X<OptD<I>>({ kind: "none", inner: inner.ty }, optionOf(inner));
+export const ok = <O, E>(value: X<O>, errT: T<E>): X<ResD<O, E>> =>
+  new X<ResD<O, E>>(
+    { kind: "ok", value: value.expr, okTy: value.t.ty, errTy: errT.ty },
+    new T<ResD<O, E>>(Ty.result(value.t.ty, errT.ty), { kind: "result", ok: value.t, err: errT }),
+  );
+export const err = <O, E>(okT: T<O>, value: X<E>): X<ResD<O, E>> =>
+  new X<ResD<O, E>>(
+    { kind: "err", value: value.expr, okTy: okT.ty, errTy: value.t.ty },
+    new T<ResD<O, E>>(Ty.result(okT.ty, value.t.ty), { kind: "result", ok: okT, err: value.t }),
+  );
+
+export class IdType<N extends string> extends NamedT<IdD<N>> {
+  lit(value: string): X<IdD<N>> {
+    return new X<IdD<N>>({ kind: "idLit", type: this.name, value: unwrap(IdValue.parse(value)) }, this);
+  }
+  representatives(): X<SetD<IdD<N>>> {
+    return new X<SetD<IdD<N>>>({ kind: "representatives", type: this.name }, setOf(this));
+  }
+}
+
+export const defineId = <const N extends string>(name: N): IdType<N> => {
+  const n = typeName(name);
+  return new IdType<N>({ kind: "id", name: n }, n, { kind: "scalar" });
+};
+
+export class EnumType<N extends string, M extends string> extends NamedT<EnumD<N, M>> {
+  of(member: M): X<EnumD<N, M>> {
+    return new X<EnumD<N, M>>({ kind: "enumLit", type: this.name, member: variantName(member) }, this);
+  }
+}
+
+export const defineEnum = <const N extends string, const M extends string>(
+  name: N,
+  members: readonly M[],
+): EnumType<N, M> => {
+  const n = typeName(name);
+  return new EnumType<N, M>({ kind: "enum", name: n, members: members.map(variantName) }, n, { kind: "enum", name: n });
+};
+
+export class RecordType<N extends string, F> extends NamedT<RecD<N, F>> {
+  readonly order: readonly string[];
+  constructor(decl: TypeDecl, name: TypeName, raw: Raw, order: readonly string[]) {
+    super(decl, name, raw);
+    this.order = order;
+  }
+  make(values: { readonly [K in keyof F]: X<F[K]> }): X<RecD<N, F>> {
+    const provided = new Map(Object.entries(values));
+    const fields = this.order.map((name) => {
+      const v = provided.get(name);
+      if (!(v instanceof X)) return unreachable(`フィールド ${name} の値がありません`);
+      return { name: ident(name), value: v.expr };
+    });
+    return new X<RecD<N, F>>({ kind: "record", type: this.name, fields }, this);
+  }
+}
+
+const isRawT = (x: unknown): x is RawT => typeof x === "object" && x !== null && "ty" in x && "raw" in x;
+
+const rawEntries = (o: { readonly [s: string]: unknown }): readonly (readonly [string, RawT])[] =>
+  Object.entries(o).flatMap(([k, v]): (readonly [string, RawT])[] => (isRawT(v) ? [[k, v]] : []));
+
+export const defineRecord = <const N extends string, F>(
+  name: N,
+  fields: { readonly [K in keyof F]: T<F[K]> },
+): RecordType<N, F> => {
+  const n = typeName(name);
+  const entries = rawEntries(fields);
+  const decls: FieldDecl[] = entries.map(([k, t]) => ({ name: ident(k), ty: t.ty }));
+  return new RecordType<N, F>(
+    { kind: "record", name: n, fields: decls },
+    n,
+    { kind: "record", name: n, fields: new Map(entries) },
+    entries.map(([k]) => k),
+  );
+};
+
+export class SumType<N extends string, V> extends NamedT<SumD<N, V>> {
+  of<K extends keyof V & string>(key: K, ...payload: V[K] extends UnitD ? [] : [X<V[K]>]): X<SumD<N, V>> {
+    const first: unknown = payload[0];
+    return new X<SumD<N, V>>(
+      first instanceof X
+        ? { kind: "variant", type: this.name, name: variantName(key), payload: first.expr }
+        : { kind: "variant", type: this.name, name: variantName(key) },
+      this,
+    );
+  }
+}
+
+export const defineSum = <const N extends string, V>(
+  name: N,
+  cases: { readonly [K in keyof V]: T<V[K]> },
+): SumType<N, V> => {
+  const n = typeName(name);
+  const entries = rawEntries(cases);
+  const variants: VariantDecl[] = entries.map(([k, t]) =>
+    t.raw.kind === "unit" ? { name: variantName(k) } : { name: variantName(k), payload: t.ty });
+  return new SumType<N, V>({ kind: "sum", name: n, variants }, n, { kind: "sum", name: n, cases: new Map(entries) });
+};
+
+export class StringType<N extends string> extends NamedT<StrD<N>> {
+  lit(value: string): X<StrD<N>> {
+    return new X<StrD<N>>({ kind: "strLit", type: this.name, value }, this);
+  }
+  representatives(): X<SetD<StrD<N>>> {
+    return new X<SetD<StrD<N>>>({ kind: "representatives", type: this.name }, setOf(this));
+  }
+}
+
+export const defineString = <const N extends string>(
+  name: N,
+  constraint: {
+    readonly charset: Charset;
+    readonly minLength?: number;
+    readonly maxLength?: number;
+    readonly sources?: readonly Source[];
+  },
+): StringType<N> => {
+  const n = typeName(name);
+  return new StringType<N>({ kind: "string", name: n, ...constraint }, n, { kind: "scalar" });
+};
+
+export class BytesType<N extends string> extends NamedT<BytesD<N>> {}
+
+export const defineBytes = <const N extends string>(
+  name: N,
+  constraint: { readonly length?: number; readonly sources?: readonly Source[] },
+): BytesType<N> => {
+  const n = typeName(name);
+  return new BytesType<N>({ kind: "bytes", name: n, ...constraint }, n, { kind: "scalar" });
+};
+
+export class UriType<N extends string> extends NamedT<UriD<N>> {
+  lit(value: string): X<UriD<N>> {
+    return new X<UriD<N>>({ kind: "strLit", type: this.name, value }, this);
+  }
+  representatives(): X<SetD<UriD<N>>> {
+    return new X<SetD<UriD<N>>>({ kind: "representatives", type: this.name }, setOf(this));
+  }
+}
+
+export const defineUri = <const N extends string>(
+  name: N,
+  constraint: { readonly schemes: readonly string[]; readonly sources?: readonly Source[] },
+): UriType<N> => {
+  const n = typeName(name);
+  return new UriType<N>({ kind: "uri", name: n, schemes: constraint.schemes }, n, { kind: "scalar" });
+};
+
+export class DurationType<N extends string> extends NamedT<DurD<N>> {
+  seconds(value: number): X<DurD<N>> {
+    return new X<DurD<N>>({ kind: "durationLit", type: this.name, seconds: value }, this);
+  }
+}
+
+export const defineDuration = <const N extends string>(
+  name: N,
+  constraint: { readonly min?: number; readonly max?: number; readonly sources?: readonly Source[] },
+): DurationType<N> => {
+  const n = typeName(name);
+  return new DurationType<N>({ kind: "duration", name: n, unit: "seconds", ...constraint }, n, { kind: "scalar" });
+};
+
+export const durationSeconds = <N extends string>(value: X<DurD<N>>): X<IntD> =>
+  new X<IntD>({ kind: "durationSeconds", value: value.expr }, intT);
+
+export const split = <A extends string, B extends string>(
+  value: X<StrD<A>>,
+  separator: string,
+  into: StringType<B>,
+): X<ListD<StrD<B>>> => new X<ListD<StrD<B>>>({ kind: "split", value: value.expr, separator, into: into.name }, listOf(into));
+
+type SumCases<V, R> = {
+  readonly [K in keyof V]: V[K] extends UnitD ? () => R : ArmOf<V[K], R> | (() => R);
+};
+
+interface RawX {
+  readonly expr: Expr;
+  readonly t: RawT;
+}
+
+interface RawArm {
+  readonly binder: string;
+  fn(v: RawX): unknown;
+}
+
+type RawCase = (() => unknown) | RawArm;
+
+const isThunk = (x: unknown): x is () => unknown => typeof x === "function";
+const isArm = (x: unknown): x is RawArm =>
+  typeof x === "object" && x !== null && "binder" in x && "fn" in x && typeof x.fn === "function";
+
+const caseEntries = (cases: Readonly<Record<string, unknown>>): readonly (readonly [string, RawCase])[] =>
+  Object.entries(cases).map(([k, v]): readonly [string, RawCase] => {
+    if (isThunk(v) || isArm(v)) return [k, v];
+    return unreachable(`match の腕 ${k} の形が不正です`);
+  });
+
+const payloadRaw = (scrut: RawT, variant: string): RawT | undefined => {
+  switch (scrut.raw.kind) {
+    case "option":
+      return variant === "Some" ? scrut.raw.inner : undefined;
+    case "result":
+      return variant === "Ok" ? scrut.raw.ok : scrut.raw.err;
+    case "sum": {
+      const p = scrut.raw.cases.get(variant);
+      return p === undefined || p.raw.kind === "unit" ? undefined : p;
+    }
+    default:
+      return undefined;
+  }
+};
+
+const buildExprBranches = (
+  scrut: RawT,
+  cases: Readonly<Record<string, unknown>>,
+): { readonly branches: MatchBranch[]; readonly result: RawT | undefined } => {
+  let result: RawT | undefined;
+  const branches: MatchBranch[] = caseEntries(cases).map(([variant, c]) => {
+    if (isThunk(c)) {
+      const body = c();
+      if (body instanceof X) result = result ?? body.t;
+      const e = body instanceof X ? body.expr : unreachable("match の腕が式を返していません");
+      return { variant: variantName(variant), body: e };
+    }
+    const p = payloadRaw(scrut, variant) ?? unreachable(`${variant} に値がありません`);
+    const body = c.fn(new X<unknown>({ kind: "ref", name: ident(c.binder) }, p));
+    if (body instanceof X) result = result ?? body.t;
+    const e = body instanceof X ? body.expr : unreachable("match の腕が式を返していません");
+    return { variant: variantName(variant), binder: ident(c.binder), body: e };
+  });
+  return { branches, result };
+};
+
+const matchExpr = <R>(scrut: RawT, scrutExpr: Expr, cases: Readonly<Record<string, unknown>>): X<R> => {
+  const { branches, result } = buildExprBranches(scrut, cases);
+  return new X<R>(
+    { kind: "match", scrutinee: scrutExpr, scrutineeTy: scrut.ty, branches },
+    result ?? unreachable("match に腕がありません"),
+  );
+};
+
+export const matchOption = <I, R>(
+  x: X<OptD<I>>,
+  cases: { readonly Some: ArmOf<I, X<R>> | (() => X<R>); readonly None: () => X<R> },
+): X<R> => matchExpr<R>(x.t, x.expr, cases);
+
+export const matchResult = <O, E, R>(
+  x: X<ResD<O, E>>,
+  cases: { readonly Ok: ArmOf<O, X<R>> | (() => X<R>); readonly Err: ArmOf<E, X<R>> | (() => X<R>) },
+): X<R> => matchExpr<R>(x.t, x.expr, cases);
+
+export const matchSum = <N extends string, V, R>(x: X<SumD<N, V>>, cases: SumCases<V, X<R>>): X<R> =>
+  matchExpr<R>(x.t, x.expr, cases);
+
+export const matchEnum = <N extends string, M extends string, R>(
+  x: X<EnumD<N, M>>,
+  cases: { readonly [K in M]: () => X<R> },
+): X<R> => matchExpr<R>(x.t, x.expr, cases);
+
+export const spec = (document: Exclude<Document, "saniwa 設計判断">, section: string, level: Exclude<Level, "設計判断">, note: string): Source => ({
+  document,
+  section: unwrap(SectionRef.parse(section)),
+  level,
+  note,
+});
+export const design = (section: string, note: string): Source => ({
+  document: "saniwa 設計判断",
+  section: unwrap(SectionRef.parse(section)),
+  level: "設計判断",
+  note,
+});
+
+export class StateVar<D> extends X<D> {
+  readonly decl: VarDecl;
+  constructor(decl: VarDecl, t: RawT) {
+    super({ kind: "ref", name: decl.name }, t);
+    this.decl = decl;
+  }
+}
+export const stateVar = <D>(name: string, t: T<D>): StateVar<D> => new StateVar<D>({ name: ident(name), ty: t.ty }, t);
+
+export type ConstHandle<D> = X<D> & { readonly def: ConstDef };
+const constDef = (name: string, role: ConstDef["role"], t: RawT, value: Expr): ConstDef => ({
+  name: ident(name),
+  ty: t.ty,
+  value,
+  role,
+});
+export const constant = <D>(name: string, t: T<D>, value: X<NoInfer<D>>): ConstHandle<D> => {
+  const def = constDef(name, "fixed", t, value.expr);
+  return Object.assign(new X<D>({ kind: "ref", name: def.name }, t), { def });
+};
+export const choice = <D>(name: string, t: T<D>, value: X<NoInfer<D>>): ConstHandle<D> => {
+  const def = constDef(name, "choice", t, value.expr);
+  return Object.assign(new X<D>({ kind: "ref", name: def.name }, t), { def });
+};
+
+export interface FnSpec {
+  readonly name: string;
+  readonly role: FnRole;
+  readonly summary: string;
+  readonly sources: readonly Source[];
+}
+
+export type P<A> = readonly [name: string, t: T<A>];
+
+interface FnCore<R> {
+  readonly def: FnDef;
+  readonly name: Ident;
+  readonly returnsT: T<R>;
+  readonly paramsT: readonly RawT[];
+}
+const callOf = <R>(core: FnCore<R>, args: readonly RawX[]): X<R> =>
+  new X<R>({ kind: "call", fn: core.name, args: args.map((a) => a.expr) }, core.returnsT);
+
+const makeFn = <R>(
+  s: FnSpec,
+  params: readonly (readonly [string, RawT])[],
+  ret: T<R>,
+  body: (...args: RawX[]) => RawX,
+): FnCore<R> => {
+  const ps: Param[] = params.map(([n, t]) => ({ name: ident(n), ty: t.ty }));
+  const args = params.map(([n, t]): RawX => ({ expr: { kind: "ref", name: ident(n) }, t }));
+  const result = body(...args);
+  return {
+    def: { name: ident(s.name), role: s.role, summary: s.summary, params: ps, returns: ret.ty, body: result.expr, sources: s.sources },
+    name: ident(s.name),
+    returnsT: ret,
+    paramsT: params.map(([, t]) => t),
+  };
+};
+
+export interface Fn0<R> extends FnCore<R> { call(): X<R> }
+export interface Fn1<A, R> extends FnCore<R> { call(a: X<A>): X<R> }
+export interface Fn2<A, B, R> extends FnCore<R> { call(a: X<A>, b: X<B>): X<R> }
+export interface Fn3<A, B, C, R> extends FnCore<R> { call(a: X<A>, b: X<B>, c: X<C>): X<R> }
+export interface Fn4<A, B, C, D, R> extends FnCore<R> { call(a: X<A>, b: X<B>, c: X<C>, d: X<D>): X<R> }
+export interface Fn5<A, B, C, D, E, R> extends FnCore<R> {
+  call(a: X<A>, b: X<B>, c: X<C>, d: X<D>, e: X<E>): X<R>;
+}
+export interface Fn6<A, B, C, D, E, F, R> extends FnCore<R> {
+  call(a: X<A>, b: X<B>, c: X<C>, d: X<D>, e: X<E>, f: X<F>): X<R>;
+}
+
+export const fn0 = <R>(s: FnSpec, ret: T<R>, body: () => X<R>): Fn0<R> => {
+  const core = makeFn(s, [], ret, () => body());
+  return { ...core, call: () => callOf(core, []) };
+};
+export const fn1 = <A, R>(s: FnSpec, p1: P<A>, ret: T<R>, body: (a: X<A>) => X<R>): Fn1<A, R> => {
+  const core = makeFn(s, [p1], ret, (a) => body(argOf<A>(a, p1[1])));
+  return { ...core, call: (a) => callOf(core, [a]) };
+};
+export const fn2 = <A, B, R>(s: FnSpec, p1: P<A>, p2: P<B>, ret: T<R>, body: (a: X<A>, b: X<B>) => X<R>): Fn2<A, B, R> => {
+  const core = makeFn(s, [p1, p2], ret, (a, b) => body(argOf<A>(a, p1[1]), argOf<B>(b, p2[1])));
+  return { ...core, call: (a, b) => callOf(core, [a, b]) };
+};
+export const fn3 = <A, B, C, R>(
+  s: FnSpec, p1: P<A>, p2: P<B>, p3: P<C>, ret: T<R>, body: (a: X<A>, b: X<B>, c: X<C>) => X<R>,
+): Fn3<A, B, C, R> => {
+  const core = makeFn(s, [p1, p2, p3], ret, (a, b, c) => body(argOf<A>(a, p1[1]), argOf<B>(b, p2[1]), argOf<C>(c, p3[1])));
+  return { ...core, call: (a, b, c) => callOf(core, [a, b, c]) };
+};
+export const fn4 = <A, B, C, D, R>(
+  s: FnSpec, p1: P<A>, p2: P<B>, p3: P<C>, p4: P<D>, ret: T<R>,
+  body: (a: X<A>, b: X<B>, c: X<C>, d: X<D>) => X<R>,
+): Fn4<A, B, C, D, R> => {
+  const core = makeFn(s, [p1, p2, p3, p4], ret, (a, b, c, d) =>
+    body(argOf<A>(a, p1[1]), argOf<B>(b, p2[1]), argOf<C>(c, p3[1]), argOf<D>(d, p4[1])));
+  return { ...core, call: (a, b, c, d) => callOf(core, [a, b, c, d]) };
+};
+export const fn5 = <A, B, C, D, E, R>(
+  s: FnSpec, p1: P<A>, p2: P<B>, p3: P<C>, p4: P<D>, p5: P<E>, ret: T<R>,
+  body: (a: X<A>, b: X<B>, c: X<C>, d: X<D>, e: X<E>) => X<R>,
+): Fn5<A, B, C, D, E, R> => {
+  const core = makeFn(s, [p1, p2, p3, p4, p5], ret, (a, b, c, d, e) =>
+    body(argOf<A>(a, p1[1]), argOf<B>(b, p2[1]), argOf<C>(c, p3[1]), argOf<D>(d, p4[1]), argOf<E>(e, p5[1])));
+  return { ...core, call: (a, b, c, d, e) => callOf(core, [a, b, c, d, e]) };
+};
+export const fn6 = <A, B, C, D, E, F, R>(
+  s: FnSpec, p1: P<A>, p2: P<B>, p3: P<C>, p4: P<D>, p5: P<E>, p6: P<F>, ret: T<R>,
+  body: (a: X<A>, b: X<B>, c: X<C>, d: X<D>, e: X<E>, f: X<F>) => X<R>,
+): Fn6<A, B, C, D, E, F, R> => {
+  const core = makeFn(s, [p1, p2, p3, p4, p5, p6], ret, (a, b, c, d, e, f) =>
+    body(argOf<A>(a, p1[1]), argOf<B>(b, p2[1]), argOf<C>(c, p3[1]), argOf<D>(d, p4[1]), argOf<E>(e, p5[1]), argOf<F>(f, p6[1])));
+  return { ...core, call: (a, b, c, d, e, f) => callOf(core, [a, b, c, d, e, f]) };
+};
+
+const argOf = <A>(a: RawX | undefined, t: RawT): X<A> =>
+  new X<A>((a ?? unreachable("引数が足りません")).expr, t);
+
+export interface ExternSpec {
+  readonly name: string;
+  readonly summary: string;
+  readonly runtime: string;
+  readonly sources: readonly Source[];
+}
+
+export interface ExternHandle<R> {
+  readonly decl: ExternDecl;
+  readonly name: Ident;
+  readonly resultT: T<R>;
+}
+
+const makeExtern = <R>(s: ExternSpec, params: readonly (readonly [string, RawT])[], ret: RawT, failure: RawT | undefined, resultT: T<R>): ExternHandle<R> => {
+  const base = {
+    name: ident(s.name),
+    summary: s.summary,
+    params: params.map(([n, t]): Param => ({ name: ident(n), ty: t.ty })),
+    returns: ret.ty,
+    runtime: unwrap(RuntimeKey.parse(s.runtime)),
+    sources: s.sources,
+  };
+  const decl: ExternDecl = failure === undefined ? base : { ...base, failure: failure.ty };
+  return { decl, name: decl.name, resultT };
+};
+
+export interface Ext1<A, R> extends ExternHandle<R> { call(a: X<A>): X<R> }
+export interface Ext2<A, B, R> extends ExternHandle<R> { call(a: X<A>, b: X<B>): X<R> }
+
+const extCall = <R>(h: ExternHandle<R>, args: readonly RawX[]): X<R> =>
+  new X<R>({ kind: "call", fn: h.name, args: args.map((a) => a.expr) }, h.resultT);
+
+export const extern1 = <A, R>(s: ExternSpec, p1: P<A>, ret: T<R>): Ext1<A, R> => {
+  const h = makeExtern(s, [p1], ret, undefined, ret);
+  return { ...h, call: (a) => extCall(h, [a]) };
+};
+export const extern1Failing = <A, R, E>(s: ExternSpec, p1: P<A>, ret: T<R>, failure: T<E>): Ext1<A, ResD<R, E>> => {
+  const result = resultOf(ret, failure);
+  const h = makeExtern(s, [p1], ret, failure, result);
+  return { ...h, call: (a) => extCall(h, [a]) };
+};
+export const extern2 = <A, B, R>(s: ExternSpec, p1: P<A>, p2: P<B>, ret: T<R>): Ext2<A, B, R> => {
+  const h = makeExtern(s, [p1, p2], ret, undefined, ret);
+  return { ...h, call: (a, b) => extCall(h, [a, b]) };
+};
+
+export type ActionBody = { readonly binds: readonly Binding[]; readonly steps: readonly ActionStep[] };
+
+export const pick = <E>(name: string, from: X<SetD<E>>, k: (x: X<E>) => ActionBody): ActionBody => {
+  const n = ident(name);
+  const rest = k(new X<E>({ kind: "ref", name: n }, rawSet(from.t)));
+  return { binds: [{ kind: "pick", name: n, from: from.expr }, ...rest.binds], steps: rest.steps };
+};
+export const bind = <A>(name: string, value: X<A>, k: (x: X<A>) => ActionBody): ActionBody => {
+  const n = ident(name);
+  const rest = k(new X<A>({ kind: "ref", name: n }, value.t));
+  return { binds: [{ kind: "let", name: n, value: value.expr }, ...rest.binds], steps: rest.steps };
+};
+export const steps = (...s: readonly ActionStep[]): ActionBody => ({ binds: [], steps: s });
+
+export const guard = (cond: X<BoolD>): ActionStep => ({ kind: "require", cond: cond.expr });
+export const assign = <D>(v: StateVar<D>, value: X<NoInfer<D>>): ActionStep => ({
+  kind: "assign",
+  variable: v.decl.name,
+  value: value.expr,
+});
+
+const buildStepBranches = (
+  scrut: RawT,
+  cases: Readonly<Record<string, unknown>>,
+): ActionBranch[] =>
+  caseEntries(cases).map(([variant, c]) => {
+    if (isThunk(c)) {
+      return { variant: variantName(variant), steps: stepsOf(c()) };
+    }
+    const p = payloadRaw(scrut, variant) ?? unreachable(`${variant} に値がありません`);
+    const body = c.fn(new X<unknown>({ kind: "ref", name: ident(c.binder) }, p));
+    return { variant: variantName(variant), binder: ident(c.binder), steps: stepsOf(body) };
+  });
+
+const isStep = (x: unknown): x is ActionStep =>
+  typeof x === "object" && x !== null && "kind" in x && (x.kind === "require" || x.kind === "assign" || x.kind === "match");
+
+const isStepList = (x: unknown): x is readonly ActionStep[] => Array.isArray(x) && x.every(isStep);
+
+const stepsOf = (x: unknown): readonly ActionStep[] =>
+  isStepList(x) ? x : unreachable("アクションの腕がステップの列を返していません");
+
+export const stepMatchOption = <I>(
+  x: X<OptD<I>>,
+  cases: { readonly Some: ArmOf<I, readonly ActionStep[]> | (() => readonly ActionStep[]); readonly None: () => readonly ActionStep[] },
+): ActionStep => ({ kind: "match", scrutinee: x.expr, scrutineeTy: x.t.ty, branches: buildStepBranches(x.t, cases) });
+
+export const stepMatchResult = <O, E>(
+  x: X<ResD<O, E>>,
+  cases: {
+    readonly Ok: ArmOf<O, readonly ActionStep[]> | (() => readonly ActionStep[]);
+    readonly Err: ArmOf<E, readonly ActionStep[]> | (() => readonly ActionStep[]);
+  },
+): ActionStep => ({ kind: "match", scrutinee: x.expr, scrutineeTy: x.t.ty, branches: buildStepBranches(x.t, cases) });
+
+export const stepMatchSum = <N extends string, V>(x: X<SumD<N, V>>, cases: SumCases<V, readonly ActionStep[]>): ActionStep => ({
+  kind: "match",
+  scrutinee: x.expr,
+  scrutineeTy: x.t.ty,
+  branches: buildStepBranches(x.t, cases),
+});
+
+export const action = (name: string, summary: string, body: ActionBody): ActionDef => ({
+  name: ident(name),
+  summary,
+  binds: body.binds,
+  steps: body.steps,
+});
+
+export const initial = <D>(v: StateVar<D>, value: X<NoInfer<D>>): ActionStep => assign(v, value);
+
+export const invariant = (name: string, summary: string, sources: readonly Source[], formula: X<BoolD>): InvariantDef => ({
+  name: ident(name),
+  summary,
+  formula: formula.expr,
+  sources,
+});
+
+export const reach = (name: string, summary: string, formula: X<BoolD>): ReachDef => ({
+  name: ident(name),
+  summary,
+  formula: formula.expr,
+});
+
+export const abstractRepresentatives = (
+  type: NamedT<unknown>,
+  representatives: readonly (readonly [label: string, value: string])[],
+  excluded: readonly string[],
+): TypeAbstraction => ({
+  kind: "representatives",
+  concrete: type.name,
+  representatives: representatives.map(([label, value]): Representative => ({ label: unwrap(IdValue.parse(label)), value })),
+  excluded,
+});
+
+export const abstractInteger = (type: NamedT<unknown>, excluded: readonly string[]): TypeAbstraction => ({
+  kind: "integer",
+  concrete: type.name,
+  excluded,
+});
+
+const abstractionOf = <R>(core: FnCore<R>, excluded: readonly string[], body: RawX): FnAbstraction => ({
+  fn: core.name,
+  params: core.def.params,
+  returns: core.def.returns,
+  body: body.expr,
+  excluded,
+});
+
+const argsOf = (f: FnCore<unknown>): readonly RawX[] =>
+  f.def.params.map((p, i): RawX => ({ expr: { kind: "ref", name: p.name }, t: f.paramsT[i] ?? unreachable("引数の型") }));
+
+export const abstractFn1 = <A, R>(f: Fn1<A, R>, excluded: readonly string[], body: (a: X<A>) => X<R>): FnAbstraction => {
+  const [a] = argsOf(f);
+  return abstractionOf(f, excluded, body(argOf<A>(a, f.paramsT[0] ?? unreachable("引数の型"))));
+};
+export const abstractFn2 = <A, B, R>(
+  f: Fn2<A, B, R>, excluded: readonly string[], body: (a: X<A>, b: X<B>) => X<R>,
+): FnAbstraction => {
+  const [a, b] = argsOf(f);
+  return abstractionOf(f, excluded, body(
+    argOf<A>(a, f.paramsT[0] ?? unreachable("引数の型")),
+    argOf<B>(b, f.paramsT[1] ?? unreachable("引数の型")),
+  ));
+};
+
+export const scopeValue = <D>(handle: ConstHandle<D>, value: X<NoInfer<D>>): ScopeValue => ({
+  name: handle.def.name,
+  value: value.expr,
+});
+
+export interface ScopeSpec {
+  readonly name: string;
+  readonly summary: string;
+  readonly values: readonly ScopeValue[];
+  readonly actions: readonly ActionDef[];
+  readonly invariants: readonly InvariantDef[];
+  readonly reaches: readonly ReachDef[];
+  readonly mutants: readonly string[];
+  readonly excluded: readonly string[];
+}
+
+export const defineScope = (s: ScopeSpec): ScopeDef => ({
+  name: ident(s.name),
+  summary: s.summary,
+  values: s.values,
+  actions: s.actions.map((a) => a.name),
+  invariants: s.invariants.map((i) => i.name),
+  reaches: s.reaches.map((r) => r.name),
+  mutants: s.mutants.map(ident),
+  excluded: s.excluded,
+});
+
+export interface ModuleSpec {
+  readonly name: string;
+  readonly types: readonly Declared[];
+  readonly externs: readonly { readonly decl: ExternDecl }[];
+  readonly consts: readonly { readonly def: ConstDef }[];
+  readonly fns: readonly { readonly def: FnDef }[];
+  readonly vars: readonly { readonly decl: VarDecl }[];
+  readonly init: ActionBody;
+  readonly actions: readonly ActionDef[];
+  readonly invariants: readonly InvariantDef[];
+  readonly reaches: readonly ReachDef[];
+  readonly typeAbstractions: readonly TypeAbstraction[];
+  readonly fnAbstractions: readonly FnAbstraction[];
+  readonly scopes: readonly ScopeDef[];
+}
+
+export const defineModule = (s: ModuleSpec): Module => ({
+  name: ident(s.name),
+  types: s.types.map((t) => t.decl),
+  externs: s.externs.map((e) => e.decl),
+  consts: s.consts.map((c) => c.def),
+  fns: s.fns.map((f) => f.def),
+  vars: s.vars.map((v) => v.decl),
+  init: {
+    binds: s.init.binds,
+    assigns: s.init.steps.map((step): InitAssign =>
+      step.kind === "assign"
+        ? { variable: step.variable, value: step.value }
+        : unreachable("init には代入だけを書けます")),
+  },
+  actions: s.actions,
+  invariants: s.invariants,
+  reaches: s.reaches,
+  typeAbstractions: s.typeAbstractions,
+  fnAbstractions: s.fnAbstractions,
+  scopes: s.scopes,
+});

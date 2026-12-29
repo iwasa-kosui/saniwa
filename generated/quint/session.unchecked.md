@@ -1,0 +1,363 @@
+# session: モデル検査から外れた内容
+
+Quint の検査は、次の抽象を前提にしている。抽象で置き換えた具体定義の内容は、モデル検査では確認していない。
+
+## 確認した範囲
+
+- accountIds: 2 個の値の集合から選ぶ
+- browserIds: 2 個の値の集合から選ぶ
+- clientCandidates: 3 個の値の集合から選ぶ
+- requestIds: 2 個の値の集合から選ぶ
+- codeIds: 2 個の値の集合から選ぶ
+- tokenIds: 3 個の値の集合から選ぶ
+- maxAgeChoices: 3 個の値の集合から選ぶ
+- hintChoices: 3 個の値の集合から選ぶ
+- uriChoices: 3 個の値の集合から選ぶ
+- promptChoices: 13 個の値の集合から選ぶ
+- verifierChoices: 3 個の値の集合から選ぶ
+- scenarioChoices: 4 個の値の集合から選ぶ
+- 時刻: 0 から maxTime までの整数。期間は秒を論理時刻の目盛りとして扱う
+
+## 型の抽象
+
+- RedirectUri: URI 型 (スキーム https、フラグメントなし)を代表値 3 個 (uri_callback、uri_callback_slash、uri_attacker) に抽象。代表値以外の値と、型の制約 (長さ・文字集合・形式) の検査は範囲外。URI の正規化 (大文字小文字、パーセントエンコード、既定ポート) を伴う比較は検査していない。完全一致だけを扱う。
+- CodeVerifier: 文字列型 (文字集合 unreserved、長さ 43 以上、長さ 128 以下、制約の出典 RFC 7636 4.1 (強さの語なし))を代表値 3 個 (verifier_rfc、verifier_a、verifier_b) に抽象。代表値以外の値と、型の制約 (長さ・文字集合・形式) の検査は範囲外。code_verifier の形式の検査 (長さ 43 から 128、文字集合) は境界での検証として扱い、モデル検査では確認していない。
+- CodeChallenge: 文字列型 (文字集合 base64url、長さ 43 以上、長さ 43 以下)を代表値 3 個 (challenge_rfc、challenge_a、challenge_b) に抽象。代表値以外の値と、型の制約 (長さ・文字集合・形式) の検査は範囲外。code_challenge の形式の検査は、モデル検査では確認していない。
+- PromptParam: 文字列型 (文字集合 ascii、長さ 64 以下)を代表値 13 個 (prompt_empty、prompt_none、prompt_login、prompt_consent、prompt_select_account、prompt_create、prompt_none_login、prompt_create_login、prompt_login_consent、prompt_select_account_login、prompt_unknown、prompt_double_space、prompt_upper) に抽象。代表値以外の値と、型の制約 (長さ・文字集合・形式) の検査は範囲外。prompt の文字列は、代表値以外の文字列と長さの上限をモデル検査では確認していない。
+- Duration: 期間型 (単位 seconds)を整数に抽象。単位の換算と値の範囲の検査は範囲外。期間の単位の換算と上限 (86400 秒) の検査は範囲外。モデルでは秒を論理時刻の目盛りとして扱う。
+
+## 関数の抽象
+
+- s256Challenge: 具体定義 (S256 の code_challenge を code_verifier から計算する) を、代表値の間の対応を表す抽象本体に置換。外部関数 asciiBytes、sha256、base64url の計算は検査していない。SHA-256 と base64url の計算の正しさは確認していない。代表値の対応表が具体定義と一致することは、モデル検査の外で検証する。 代表値以外の code_verifier は存在しないものとして扱う。
+- parsePrompt: 具体定義 (prompt を空白区切りで分解し、未知の値があれば拒否する) を、代表値の間の対応を表す抽象本体に置換。具体定義が呼ぶ関数 promptOfTokenは検査していない。空白区切りの分解の一般的な振る舞い (任意の長さと並び) は確認していない。代表値の入力だけを確認する。 代表値の対応表が具体定義と一致することは、モデル検査の外で検証する。
+
+## 検査範囲 (scope)
+
+各 scope は、純粋関数と不変条件の定義を共有する。scope ごとに変えるのは、非決定的に選ぶ値の集合、有効にするアクション、対象の不変条件、到達確認である。
+
+### promptNone
+
+prompt=none。画面を表示せず、操作が必要ならエラーを返す。認証済みか未認証か、max_age と時刻の経過、id_token_hint と複数アカウントを組み合わせる
+
+- accountIds: a1、a2
+- browserIds: b1、b2
+- clientCandidates: c1、c2
+- requestIds: q1、q2
+- codeIds: k1、k2
+- tokenIds: t1
+- maxTime: 2
+- maxAgeChoices: なし、0 秒、1 秒
+- hintChoices: なし、a1、a2
+- uriChoices: uri_callback、uri_callback_slash
+- promptChoices: prompt_none
+- verifierChoices: verifier_rfc
+- scenarioChoices: 0、1、2、3
+- 有効なアクション: tick、startRequestAction、logoutAction
+- 対象の不変条件: nonePendingNever、consentRequired、maxAgeHonored、maxAgeZeroAuthenticated、hintHonored、sessionAtIssuance
+- 到達確認: reachNone、reachMaxAge
+- 変異: pendingForNone
+
+### promptLogin
+
+prompt=login。認証済みでも、そのリクエスト内で再認証する。操作の途中のログアウトと取り消しを含む
+
+- accountIds: a1、a2
+- browserIds: b1、b2
+- clientCandidates: c1、c2
+- requestIds: q1、q2
+- codeIds: k1、k2
+- tokenIds: t1
+- maxTime: 1
+- maxAgeChoices: なし
+- hintChoices: なし
+- uriChoices: uri_callback、uri_callback_slash
+- promptChoices: prompt_login
+- verifierChoices: verifier_rfc
+- scenarioChoices: 0、1、2、3
+- 有効なアクション: tick、startRequestAction、loginAction、consentAction、completeAction、cancelAction、logoutAction
+- 対象の不変条件: loginPromptHonored、consentRequired、sessionAtIssuance
+- 到達確認: reachLogin、reachCancelled、reachLogoutMidway
+- 変異: skipLoginPrompt
+
+### promptConsent
+
+prompt=consent。既存の同意があっても、そのリクエスト内で同意する。操作の途中のログアウトと取り消しを含む
+
+- accountIds: a1、a2
+- browserIds: b1、b2
+- clientCandidates: c1、c2
+- requestIds: q1、q2
+- codeIds: k1、k2
+- tokenIds: t1
+- maxTime: 1
+- maxAgeChoices: なし
+- hintChoices: なし
+- uriChoices: uri_callback、uri_callback_slash
+- promptChoices: prompt_consent
+- verifierChoices: verifier_rfc
+- scenarioChoices: 0、1、2、3
+- 有効なアクション: tick、startRequestAction、loginAction、consentAction、completeAction、cancelAction、logoutAction
+- 対象の不変条件: consentPromptHonored、consentRequired、sessionAtIssuance
+- 到達確認: reachConsent、reachCancelled、reachLogoutMidway
+- 変異: skipConsentPrompt
+
+### promptSelectAccount
+
+prompt=select_account。ログイン済みのアカウントを、そのリクエスト内で選択する。操作の途中のログアウトと取り消しを含む
+
+- accountIds: a1、a2
+- browserIds: b1、b2
+- clientCandidates: c1、c2
+- requestIds: q1、q2
+- codeIds: k1、k2
+- tokenIds: t1
+- maxTime: 1
+- maxAgeChoices: なし
+- hintChoices: なし
+- uriChoices: uri_callback、uri_callback_slash
+- promptChoices: prompt_select_account
+- verifierChoices: verifier_rfc
+- scenarioChoices: 0、1、2、3
+- 有効なアクション: tick、startRequestAction、selectAccountAction、loginAction、consentAction、completeAction、cancelAction、logoutAction
+- 対象の不変条件: selectPromptHonored、consentRequired、sessionAtIssuance
+- 到達確認: reachSelectAccount、reachCancelled、reachLogoutMidway
+- 変異: skipSelectPrompt
+
+### promptCreate
+
+prompt=create。そのリクエスト内で新規登録し、登録したアカウントだけにコードを発行する。操作の途中のログアウトと取り消しを含む
+
+- accountIds: a1、a2
+- browserIds: b1、b2
+- clientCandidates: c1、c2
+- requestIds: q1、q2
+- codeIds: k1、k2
+- tokenIds: t1
+- maxTime: 1
+- maxAgeChoices: なし
+- hintChoices: なし
+- uriChoices: uri_callback、uri_callback_slash
+- promptChoices: prompt_create
+- verifierChoices: verifier_rfc
+- scenarioChoices: 0、1、2
+- 有効なアクション: tick、startRequestAction、registerAction、loginAction、consentAction、completeAction、cancelAction、logoutAction
+- 対象の不変条件: createPromptHonored、consentRequired、sessionAtIssuance
+- 到達確認: reachCreate、reachCancelled、reachLogoutMidway
+- 変異: skipCreate
+
+### promptAbsent
+
+prompt の指定なし。未認証なら認証し、同意が無ければ同意を求め、ログイン済みが複数なら選択を求める。操作の途中のログアウトと取り消しを含む
+
+- accountIds: a1、a2
+- browserIds: b1、b2
+- clientCandidates: c1、c2
+- requestIds: q1、q2
+- codeIds: k1、k2
+- tokenIds: t1
+- maxTime: 1
+- maxAgeChoices: なし
+- hintChoices: なし
+- uriChoices: uri_callback、uri_callback_slash
+- promptChoices: prompt_empty
+- verifierChoices: verifier_rfc
+- scenarioChoices: 0、1、2、3
+- 有効なアクション: tick、startRequestAction、selectAccountAction、loginAction、consentAction、completeAction、cancelAction、logoutAction
+- 対象の不変条件: consentRequired、sessionAtIssuance、hintHonored
+- 到達確認: reachNoPrompt、reachCancelled、reachLogoutMidway
+- 変異: skipConsentCheck、ignoreLogout
+
+### promptCombination
+
+許される prompt の併用。login と consent、select_account と login
+
+- accountIds: a1、a2
+- browserIds: b1、b2
+- clientCandidates: c1、c2
+- requestIds: q1、q2
+- codeIds: k1、k2
+- tokenIds: t1
+- maxTime: 1
+- maxAgeChoices: なし
+- hintChoices: なし
+- uriChoices: uri_callback、uri_callback_slash
+- promptChoices: prompt_login_consent、prompt_select_account_login
+- verifierChoices: verifier_rfc
+- scenarioChoices: 1、2、3
+- 有効なアクション: tick、startRequestAction、selectAccountAction、loginAction、consentAction、completeAction、cancelAction
+- 対象の不変条件: loginPromptHonored、consentPromptHonored、selectPromptHonored、consentRequired
+- 到達確認: reachLoginConsent、reachSelectLogin
+- 変異: なし
+
+### maxAge
+
+max_age と時刻の経過。max_age=0 は prompt=login と同じ扱いになる
+
+- accountIds: a1、a2
+- browserIds: b1
+- clientCandidates: c1
+- requestIds: q1、q2
+- codeIds: k1、k2
+- tokenIds: t1
+- maxTime: 3
+- maxAgeChoices: なし、0 秒、1 秒
+- hintChoices: なし
+- uriChoices: uri_callback
+- promptChoices: prompt_empty
+- verifierChoices: verifier_rfc
+- scenarioChoices: 1、2
+- 有効なアクション: tick、startRequestAction、loginAction、completeAction、logoutAction
+- 対象の不変条件: maxAgeHonored、maxAgeZeroAuthenticated、consentRequired、sessionAtIssuance
+- 到達確認: reachMaxAge、reachMaxAgeStale、reachMaxAgeZero
+- 変異: skipMaxAge、maxAgeZeroIgnored
+
+### idTokenHint
+
+id_token_hint と複数アカウント。ヒントと異なるアカウントではコードを発行しない
+
+- accountIds: a1、a2
+- browserIds: b1
+- clientCandidates: c1
+- requestIds: q1、q2
+- codeIds: k1、k2
+- tokenIds: t1
+- maxTime: 1
+- maxAgeChoices: なし
+- hintChoices: なし、a1、a2
+- uriChoices: uri_callback
+- promptChoices: prompt_empty
+- verifierChoices: verifier_rfc
+- scenarioChoices: 1、2、3
+- 有効なアクション: tick、startRequestAction、selectAccountAction、loginAction、consentAction、completeAction、logoutAction
+- 対象の不変条件: hintHonored、consentRequired、sessionAtIssuance
+- 到達確認: reachHint、reachHintMismatch
+- 変異: ignoreHint
+
+### concurrentRequests
+
+同じブラウザの2つのリクエストの並行。別のタブでの認証が、他のリクエストの prompt=login を満たさない
+
+- accountIds: a1、a2
+- browserIds: b1、b2
+- clientCandidates: c1、c2
+- requestIds: q1、q2
+- codeIds: k1、k2
+- tokenIds: t1
+- maxTime: 1
+- maxAgeChoices: なし
+- hintChoices: なし
+- uriChoices: uri_callback、uri_callback_slash
+- promptChoices: prompt_login、prompt_empty
+- verifierChoices: verifier_rfc
+- scenarioChoices: 0、1
+- 有効なアクション: tick、startRequestAction、loginAction、consentAction、completeAction、logoutAction
+- 対象の不変条件: loginPromptHonored、consentRequired、sessionAtIssuance
+- 到達確認: reachTwoRequests、reachLogin
+- 変異: なし
+
+### foreignBrowser
+
+開始元と異なるブラウザからの操作。認証、同意、取り消しはリクエストを開始したブラウザからだけ受け付ける
+
+- accountIds: a1、a2
+- browserIds: b1、b2
+- clientCandidates: c1、c2
+- requestIds: q1、q2
+- codeIds: k1、k2
+- tokenIds: t1
+- maxTime: 1
+- maxAgeChoices: なし
+- hintChoices: なし
+- uriChoices: uri_callback、uri_callback_slash
+- promptChoices: prompt_login、prompt_empty
+- verifierChoices: verifier_rfc
+- scenarioChoices: 0、1
+- 有効なアクション: tick、startRequestAction、loginAction、consentAction、completeAction、cancelAction、logoutAction
+- 対象の不変条件: foreignBrowserDenied、loginPromptHonored、consentRequired、sessionAtIssuance
+- 到達確認: reachLogin、reachCancelled
+- 変異: acceptForeignBrowser
+
+### exchangeBinding
+
+コードの交換。client_id、redirect_uri、code_verifier、有効期限が、コードに束縛した値と一致しない交換を拒否する
+
+- accountIds: a1、a2
+- browserIds: b1
+- clientCandidates: c1、c2
+- requestIds: q1、q2
+- codeIds: k1、k2
+- tokenIds: t1、t2、t3
+- maxTime: 3
+- maxAgeChoices: なし
+- hintChoices: なし
+- uriChoices: uri_callback、uri_callback_slash
+- promptChoices: prompt_empty
+- verifierChoices: verifier_rfc、verifier_a、verifier_b
+- scenarioChoices: 1、2
+- 有効なアクション: tick、startRequestAction、exchangeAction
+- 対象の不変条件: exchangeBound、singleExchange
+- 到達確認: reachExchange、reachCodeExpired
+- 変異: ignoreClientBinding、ignoreRedirectBinding、ignoreVerifier、ignoreExpiry
+
+### exchangeReplay
+
+コードの再提示と失効。使用済みコードの再提示を拒否し、発行済みのトークンを失効させる
+
+- accountIds: a1、a2
+- browserIds: b1
+- clientCandidates: c1、c2
+- requestIds: q1、q2
+- codeIds: k1、k2
+- tokenIds: t1、t2、t3
+- maxTime: 2
+- maxAgeChoices: なし
+- hintChoices: なし
+- uriChoices: uri_callback、uri_callback_slash
+- promptChoices: prompt_empty
+- verifierChoices: verifier_rfc、verifier_a
+- scenarioChoices: 1、2
+- 有効なアクション: tick、startRequestAction、exchangeAction
+- 対象の不変条件: singleExchange、replayRevokesTokens
+- 到達確認: reachExchange、reachReplayRevoked
+- 変異: allowCodeReuse、keepTokensOnReplay
+
+### invalidRequest
+
+不正なリクエストの受付の判定。値の組み合わせを広く取り、深さは1とする。未登録のクライアントと redirect_uri、prompt の未知の値と併用、max_age、id_token_hint を含む
+
+- accountIds: a1、a2
+- browserIds: b1、b2
+- clientCandidates: c1、c2、cx
+- requestIds: q1
+- codeIds: k1
+- tokenIds: t1
+- maxTime: 0
+- maxAgeChoices: なし、0 秒、1 秒
+- hintChoices: なし、a1、a2
+- uriChoices: uri_callback、uri_callback_slash、uri_attacker
+- promptChoices: prompt_empty、prompt_none、prompt_login、prompt_consent、prompt_select_account、prompt_create、prompt_none_login、prompt_create_login、prompt_login_consent、prompt_select_account_login、prompt_unknown、prompt_double_space、prompt_upper
+- verifierChoices: verifier_rfc、verifier_a、verifier_b
+- scenarioChoices: 0、1、2、3
+- 有効なアクション: startRequestAction
+- 対象の不変条件: conflictRejected、invalidDestinationNotRedirected、nonePendingNever、consentRequired、hintHonored、maxAgeHonored、sessionAtIssuance
+- 到達確認: reachNoRedirect、reachConflictRejected
+- 変異: acceptConflict、looseRedirectMatch
+
+## scope の分割で検査から外れる組み合わせ
+
+- 値の組み合わせ: 各 scope は、その scope が選ぶ値の直積だけを探索する。異なる scope の値をまたぐ組み合わせは、どの scope でも探索していない。
+- 個数: アカウント、ブラウザ、クライアント、リクエスト、コード、トークンの個数は、どの scope でも有限である。個数を増やした場合の振る舞いは検査していない。
+- promptNone: prompt=none と他の値の併用は invalidRequest で扱う。コードの交換は扱わない。ブラウザとクライアントは2個、リクエストは2個までを選ぶ
+- promptLogin: max_age と id_token_hint は選ばない。コードの交換は扱わない。ブラウザとクライアントは2個、リクエストは2個、時刻は 0 から 1 までを選ぶ。他の prompt との併用は promptCombination と invalidRequest で扱う
+- promptConsent: max_age と id_token_hint は選ばない。コードの交換は扱わない。ブラウザとクライアントは2個、リクエストは2個、時刻は 0 から 1 までを選ぶ。他の prompt との併用は promptCombination と invalidRequest で扱う
+- promptSelectAccount: max_age と id_token_hint は選ばない。コードの交換は扱わない。ブラウザとクライアントは2個、リクエストは2個、時刻は 0 から 1 までを選ぶ。他の prompt との併用は promptCombination と invalidRequest で扱う
+- promptCreate: max_age と id_token_hint は選ばない。コードの交換は扱わない。ブラウザとクライアントは2個、リクエストは2個、時刻は 0 から 1 までを選ぶ。他の prompt との併用は promptCombination と invalidRequest で扱う
+- promptAbsent: max_age と id_token_hint は選ばない。コードの交換は扱わない。ブラウザとクライアントは2個、リクエストは2個、時刻は 0 から 1 までを選ぶ。他の prompt との併用は promptCombination と invalidRequest で扱う
+- promptCombination: login と select_account と consent の3つの併用、create を含む併用は扱わない。禁止された併用は invalidRequest で扱う。max_age と id_token_hint は選ばない
+- maxAge: max_age と他の prompt の組み合わせ、id_token_hint は選ばない。時刻は 0 から 3 まで、max_age は なし、0 秒、1 秒を選ぶ。ブラウザは1個である
+- idTokenHint: id_token_hint と他の prompt、max_age の組み合わせは選ばない。ブラウザとクライアントは1個、リクエストは2個、時刻は 0 から 1 までを選ぶ
+- concurrentRequests: 3つ以上のリクエストは扱わない。max_age と id_token_hint は選ばない
+- foreignBrowser: max_age と id_token_hint は選ばない。ブラウザは2個、リクエストは2個までを選ぶ
+- exchangeBinding: コードの発行までの操作 (認証、同意、選択) は扱わない。初期状態でログインと同意が済んでいる。攻撃者の redirect_uri は選ばない
+- exchangeReplay: 束縛した値の不一致は exchangeBinding で扱う。コードの発行までの操作は扱わない。攻撃者の redirect_uri と3つ目の code_verifier は選ばない
+- invalidRequest: リクエストの開始の1手だけを探索する。開始後の操作と、2つ目のリクエストは扱わない
