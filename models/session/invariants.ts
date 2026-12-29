@@ -329,6 +329,30 @@ export const reachMaxAgeZeroConsent = reach(
             .and(event.get("account").eq(issuance.get("account")))),
       )),
 );
+export const reachMaxAgeZeroTabs = reach(
+  "reachMaxAgeZeroTabs",
+  "同じブラウザの2つのリクエストが max_age=0 で、同じアカウントが時刻を変えて両方でログインし、別のタブのログインが認証時刻を進めた後、時刻が進んでも、再ログインなしで両方がコードを発行できる",
+  issuances.exists("first", (first) =>
+    issuances.exists("second", (second) =>
+      matchOption(first.get("authenticatedAt"), {
+        Some: arm("firstLogin", (firstLogin) =>
+          matchOption(second.get("authenticatedAt"), {
+            Some: arm("secondLogin", (secondLogin) =>
+              first.get("request").neq(second.get("request"))
+                .and(first.get("account").eq(second.get("account")))
+                .and(requests.at(first.get("request")).get("browser").eq(requests.at(second.get("request")).get("browser")))
+                .and(requests.at(first.get("request")).get("maxAge").eq(some(Duration.seconds(0))))
+                .and(requests.at(second.get("request")).get("maxAge").eq(some(Duration.seconds(0))))
+                .and(firstLogin.lt(first.get("authTime")))
+                .and(first.get("authTime").eq(secondLogin))
+                .and(second.get("authTime").eq(secondLogin))
+                .and(first.get("at").gt(first.get("authTime")))
+                .and(second.get("at").gt(second.get("authTime")))),
+            None: () => bool(false),
+          })),
+        None: () => bool(false),
+      }))),
+);
 export const reachHint = reach(
   "reachHint",
   "id_token_hint を指定したリクエストでコードを発行できる",
@@ -416,6 +440,6 @@ export const invariants = [
 export const reaches = [
   reachNone, reachLogin, reachConsent, reachSelectAccount, reachCreate, reachNoPrompt, reachExchange,
   reachReplayRevoked, reachNoRedirect, reachLoginConsent, reachSelectLogin, reachMaxAge, reachMaxAgeStale,
-  reachMaxAgeZero, reachMaxAgeZeroConsent, reachHint, reachHintMismatch, reachTwoRequests, reachCancelled, reachLogoutMidway, reachCodeExpired,
+  reachMaxAgeZero, reachMaxAgeZeroConsent, reachMaxAgeZeroTabs, reachHint, reachHintMismatch, reachTwoRequests, reachCancelled, reachLogoutMidway, reachCodeExpired,
   reachConflictRejected,
 ] as const;

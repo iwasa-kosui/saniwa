@@ -33,12 +33,13 @@ module session {
   type Authorization = | Authorization_Waiting(PendingState) | Authorization_Granted(Code) | Authorization_Rejected(Failure)
   type Event = { kind: Operation, request: RequestId, browser: BrowserId, account: AccountId, replacedExpired: bool }
   type Cancellation = { request: RequestId, browser: BrowserId }
-  type Issuance = { request: RequestId, account: AccountId, code: CodeId, authTime: int, at: int, hadSession: bool }
+  type Issuance = { request: RequestId, account: AccountId, code: CodeId, authTime: int, at: int, hadSession: bool, authenticatedAt: Option_Int }
   type Grant = { code: CodeId, token: TokenId, client: ClientId, redirectUri: RedirectUri, verifier: CodeVerifier, at: int }
   type Option_AccountId = | Option_AccountId_Some(AccountId) | Option_AccountId_None
   type Option_Authentication = | Option_Authentication_Some(Authentication) | Option_Authentication_None
   type Option_Code = | Option_Code_Some(Code) | Option_Code_None
   type Option_Duration = | Option_Duration_Some(Duration) | Option_Duration_None
+  type Option_Int = | Option_Int_Some(int) | Option_Int_None
   type Option_NoRedirectReason = | Option_NoRedirectReason_Some(NoRedirectReason) | Option_NoRedirectReason_None
   type Result_Set_Prompt_PromptError = | Result_Set_Prompt_PromptError_Ok(Set[Prompt]) | Result_Set_Prompt_PromptError_Err(PromptError)
   pure val codeLifetime: Duration = 2
@@ -134,10 +135,10 @@ module session {
     | Option_Duration_None => false
   }
   
-  // アカウントがこのリクエスト内で認証し、その認証がブラウザのログインに残っているか判定する
+  // アカウントがこのリクエスト内で認証し、ブラウザのログインの認証時刻がその記録の時刻以上か判定する
   // 出典: saniwa 設計判断 max_age再認証 (設計判断) そのリクエスト内で対象アカウントのログインが完了していれば、max_age を満たしたとみなす。確認した節 (Core 3.1.2.1) に、操作の途中で経過した時間の扱いの規定が見当たらなかったため、saniwa が決めた
   pure def authenticatedInRequest(authenticated: Option_Authentication, account: AccountId, session: (AccountId -> int)): bool = match authenticated {
-    | Option_Authentication_Some(record) => if (((record.account == account) and session.keys().contains(account))) (session.get(account) == record.at) else false
+    | Option_Authentication_Some(record) => if (((record.account == account) and session.keys().contains(account))) (session.get(account) >= record.at) else false
     | Option_Authentication_None => false
   }
   
@@ -234,8 +235,17 @@ module session {
       }
   }
   
-  // コードの発行を検査用の履歴として記録する。発行時点でログインしていたかも記録する
-  pure def issuanceOf(request: RequestId, code: Code, codeId: CodeId, session: (AccountId -> int), now: int): Issuance = { request: request, account: code.account, code: codeId, authTime: code.authTime, at: now, hadSession: session.keys().contains(code.account) }
+  // 認証の記録のうち、指定したアカウントのものだけを残す
+  pure def authenticationFor(authenticated: Option_Authentication, account: AccountId): Option_Authentication = match authenticated {
+    | Option_Authentication_Some(record) => if ((record.account == account)) Option_Authentication_Some(record) else Option_Authentication_None
+    | Option_Authentication_None => Option_Authentication_None
+  }
+  
+  // コードの発行を検査用の履歴として記録する。発行時点でログインしていたかと、リクエスト内の認証の時刻も記録する
+  pure def issuanceOf(request: RequestId, code: Code, codeId: CodeId, session: (AccountId -> int), now: int, authenticated: Option_Authentication): Issuance = { request: request, account: code.account, code: codeId, authTime: code.authTime, at: now, hadSession: session.keys().contains(code.account), authenticatedAt: match authenticationFor(authenticated, code.account) {
+    | Option_Authentication_Some(record) => Option_Int_Some(record.at)
+    | Option_Authentication_None => Option_Int_None
+  } }
   
   var accounts: Set[AccountId]
   var sessions: (BrowserId -> (AccountId -> int))
@@ -288,7 +298,7 @@ module session {
         | Option_Code_Some(code) => all {
           not(codes.keys().contains(codeId)),
           codes' = codes.put(codeId, code),
-          issuances' = issuances.union(Set(issuanceOf(rid, code, codeId, ctx.session, clock))),
+          issuances' = issuances.union(Set(issuanceOf(rid, code, codeId, ctx.session, clock, Option_Authentication_None))),
           accounts' = accounts,
           sessions' = sessions,
           consents' = consents,

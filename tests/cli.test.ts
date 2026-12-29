@@ -3,16 +3,29 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { parseOnly, validateOnly } from "../src/cli/check.ts";
+import { spawn, spawnSync } from "node:child_process";
+import { parseOnly, selectChecks, tlcOnlyConflict } from "../src/cli/check.ts";
 import {
   guardSignals,
   ownedProcesses,
   parseProcessTable,
+  readProcessTable,
   runGrouped,
   signalGroup,
   signalProcess,
 } from "../src/cli/process.ts";
-import { outcomeOf, findTlcTmpLeftovers, makeRunTmp, removeRunTmp, stopTargets } from "../src/cli/tlc.ts";
+import type { ProcessReader, ProcessRow } from "../src/cli/process.ts";
+import { Result } from "../src/result.ts";
+import {
+  checkerProcesses,
+  outcomeOf,
+  findTlcTmpLeftovers,
+  makeRunTmp,
+  removeRunTmp,
+  stopLeftovers,
+  stopTargets,
+  waitUntilIdle,
+} from "../src/cli/tlc.ts";
 
 const exhaustedStats = "162 states generated, 97 distinct states found, 0 states left on queue.\nThe depth of the complete state graph search is 7.";
 const progress = "Progress(3) at 2026-12-30 01:39:10: 44,269,719 states generated (8,439,308 s/min), 5,584,834 distinct states found (1,064,778 ds/min), 5,581,047 states left on queue.";
@@ -110,13 +123,14 @@ describe("シグナルの送信", () => {
 });
 
 describe("中断と終了のシグナル", () => {
-  it("SIGINT と SIGTERM で、子を止めてから終了コードを渡して終了する", () => {
+  it("SIGINT と SIGTERM と SIGHUP で、子を止めてから終了コードを渡して終了する", () => {
     const target = new EventEmitter();
     const calls: string[] = [];
     const dispose = guardSignals(target, () => calls.push("stop"), (code) => calls.push(`exit ${code}`));
     target.emit("SIGINT");
     target.emit("SIGTERM");
-    expect(calls).toEqual(["stop", "exit 130", "stop", "exit 143"]);
+    target.emit("SIGHUP");
+    expect(calls).toEqual(["stop", "exit 130", "stop", "exit 143", "stop", "exit 129"]);
     dispose();
   });
 
@@ -125,9 +139,11 @@ describe("中断と終了のシグナル", () => {
     const dispose = guardSignals(target, () => undefined, () => undefined);
     expect(target.listenerCount("SIGINT")).toBe(1);
     expect(target.listenerCount("SIGTERM")).toBe(1);
+    expect(target.listenerCount("SIGHUP")).toBe(1);
     dispose();
     expect(target.listenerCount("SIGINT")).toBe(0);
     expect(target.listenerCount("SIGTERM")).toBe(0);
+    expect(target.listenerCount("SIGHUP")).toBe(0);
   });
 });
 
@@ -228,23 +244,100 @@ describe("TLC の一時フォルダ", () => {
   });
 });
 
-describe("--only の検証", () => {
-  const known = ["reachA", "skipMaxAge"];
+describe("--only による検査の選択", () => {
+  const reaches = ["reachA", "reachB"];
+  const mutants = ["skipMaxAge", "skipOther"];
+  const off = { verifyReach: false, mutants: false };
+  const withMutants = { verifyReach: false, mutants: true };
 
-  it("到達確認と変異の名前を受け付ける", () => {
-    expect(validateOnly("reachA", known)).toEqual({ ok: true, value: "reachA" });
-    expect(validateOnly("skipMaxAge", known)).toEqual({ ok: true, value: "skipMaxAge" });
-    expect(validateOnly(undefined, known)).toEqual({ ok: true, value: undefined });
+  it("--only が無ければ、有効な検査の種類のすべてを選ぶ", () => {
+    expect(selectChecks(undefined, off, reaches, mutants)).toEqual({ ok: true, value: { reaches, mutants: [] } });
+    expect(selectChecks(undefined, withMutants, reaches, mutants)).toEqual({ ok: true, value: { reaches, mutants } });
   });
 
-  it("どれにも一致しない名前は、候補を示して拒否する", () => {
-    const r = validateOnly("reachMissing", known);
+  it("到達確認の名前は、到達確認だけを選ぶ", () => {
+    expect(selectChecks("reachA", off, reaches, mutants)).toEqual({ ok: true, value: { reaches: ["reachA"], mutants: [] } });
+    expect(selectChecks("reachA", { verifyReach: true, mutants: false }, reaches, mutants)).toEqual({
+      ok: true,
+      value: { reaches: ["reachA"], mutants: [] },
+    });
+  });
+
+  it("変異の名前は、変異の検査が有効なときだけ受け付け、その変異だけを選ぶ", () => {
+    expect(selectChecks("skipMaxAge", withMutants, reaches, mutants)).toEqual({
+      ok: true,
+      value: { reaches: [], mutants: ["skipMaxAge"] },
+    });
+  });
+
+  it("変異の検査が有効でないときの変異の名前は、何も検査せずに成功させず、拒否する", () => {
+    const r = selectChecks("skipMaxAge", off, reaches, mutants);
+    expect(r.ok).toBe(false);
+    if (!r.ok) {
+      expect(r.error).toContain("skipMaxAge");
+      expect(r.error).toContain("--mutants");
+    }
+    expect(selectChecks("skipMaxAge", { verifyReach: true, mutants: false }, reaches, mutants).ok).toBe(false);
+  });
+
+  it("変異の検査が有効なときの到達確認の名前は、変異を1つも実行しないため拒否する", () => {
+    const r = selectChecks("reachA", withMutants, reaches, mutants);
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.error).toContain("変異");
+  });
+
+  it("到達確認の検証が有効なときの変異の名前は、到達確認を1つも実行しないため拒否する", () => {
+    expect(selectChecks("skipMaxAge", { verifyReach: true, mutants: true }, reaches, mutants).ok).toBe(false);
+  });
+
+  it("どれにも一致しない名前は、有効な検査の種類の候補を示して拒否する", () => {
+    const r = selectChecks("reachMissing", withMutants, reaches, mutants);
     expect(r.ok).toBe(false);
     if (!r.ok) {
       expect(r.error).toContain("reachMissing");
       expect(r.error).toContain("reachA");
       expect(r.error).toContain("skipMaxAge");
     }
+    const narrow = selectChecks("reachMissing", off, reaches, mutants);
+    expect(narrow.ok).toBe(false);
+    if (!narrow.ok) expect(narrow.error).not.toContain("skipMaxAge");
+  });
+});
+
+describe("--tlc と --only の併用", () => {
+  it("--only を --tlc と一緒に指定したら拒否する", () => {
+    const r = tlcOnlyConflict(["check", "--tlc", "--only", "reachA"]);
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.error).toContain("--scope");
+    expect(tlcOnlyConflict(["check", "--tlc", "--only"]).ok).toBe(false);
+  });
+
+  it("--only が無いか、--tlc が無ければ拒否しない", () => {
+    expect(tlcOnlyConflict(["check", "--tlc", "--scope", "maxAge"]).ok).toBe(true);
+    expect(tlcOnlyConflict(["check", "--only", "reachA"]).ok).toBe(true);
+  });
+});
+
+const main = path.join(import.meta.dirname, "..", "src", "cli", "main.ts");
+
+describe("check コマンドの終了コード", () => {
+  const exitOf = (...args: readonly string[]) => spawnSync("node", [main, "check", ...args], { encoding: "utf8", timeout: 60_000 });
+
+  it("変異の検査を有効にせずに変異の名前を指定したら、終了コード 2 で失敗にする", () => {
+    const r = exitOf("--only", "skipMaxAge");
+    expect(r.status).toBe(2);
+    expect(`${r.stdout}${r.stderr}`).toContain("skipMaxAge");
+  });
+
+  it("到達確認の名前と --mutants を指定したら、終了コード 2 で失敗にする", () => {
+    expect(exitOf("--only", "reachMaxAge", "--mutants").status).toBe(2);
+    expect(exitOf("--only", "reachMaxAge", "--mutants-verify").status).toBe(2);
+  });
+
+  it("--tlc と --only を指定したら、検査を始めず終了コード 2 で失敗にする", () => {
+    const r = exitOf("--tlc", "--only", "reachMaxAge");
+    expect(r.status).toBe(2);
+    expect(`${r.stdout}${r.stderr}`).toContain("--scope");
   });
 });
 
@@ -260,5 +353,110 @@ describe("--only の引数の読み取り", () => {
   it("名前が無い指定は、何も絞り込まずに成功させず、拒否する", () => {
     expect(parseOnly(["check", "--only"]).ok).toBe(false);
     expect(parseOnly(["check", "--only", "--mutants"]).ok).toBe(false);
+  });
+});
+
+
+describe("プロセスの一覧の読み取り", () => {
+  it("一覧が大きくても、取得に失敗しない", () => {
+    const rows = 200_000;
+    const source = { command: "sh", args: ["-c", `yes '1 1 1 java tlc2.TLC' | head -n ${rows}`] };
+    const r = readProcessTable(source);
+    expect(r.ok).toBe(true);
+    if (r.ok) expect(r.value).toHaveLength(rows);
+  });
+
+  it("コマンドが失敗したら、理由を添えて失敗にする", () => {
+    const failed = readProcessTable({ command: "sh", args: ["-c", "echo broken 1>&2; exit 3"] });
+    expect(failed.ok).toBe(false);
+    if (!failed.ok) expect(failed.error).toContain("プロセスの一覧");
+    expect(readProcessTable({ command: "saniwa-no-such-command", args: [] }).ok).toBe(false);
+  });
+});
+
+describe("他の検査の確認と後片付けでの一覧の取得の失敗", () => {
+  const unreadable: ProcessReader = () => Result.err("ps が失敗しました");
+  const readable = (...rows: readonly ProcessRow[]): ProcessReader => () => Result.ok(rows);
+
+  it("一覧を読めなければ、他の検査が無いとみなさず、失敗を返す", () => {
+    const r = checkerProcesses(unreadable);
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.error).toContain("ps が失敗しました");
+  });
+
+  it("一覧を読めたら、検査のプロセスの pid を返す", () => {
+    const rows = parseProcessTable("  7   1   7 java -cp tla2tools tlc2.TLC\n  8   1   8 node other.js");
+    expect(checkerProcesses(readable(...rows))).toEqual({ ok: true, value: [7] });
+  });
+
+  it("一覧を読めなければ、待たずに、検査を始めない理由を返す", async () => {
+    const lines: string[] = [];
+    const r = await waitUntilIdle(0, (line) => lines.push(line), unreadable);
+    expect(r.ok).toBe(false);
+    if (!r.ok) {
+      expect(r.error).toContain("検査を開始しません");
+      expect(r.error).toContain("ps が失敗しました");
+    }
+    expect(lines).toEqual([]);
+  });
+
+  it("他の検査が無ければ、すぐに成功する", async () => {
+    expect(await waitUntilIdle(0, () => undefined, readable())).toEqual({ ok: true, value: undefined });
+  });
+
+  it("後片付けで一覧を読めなければ、検査が残った可能性を示して失敗を返す", async () => {
+    const r = await stopLeftovers([], unreadable);
+    expect(r.ok).toBe(false);
+    if (!r.ok) {
+      expect(r.error).toContain("残っている可能性");
+      expect(r.error).toContain("ps が失敗しました");
+    }
+  });
+
+  it("止めた後の再確認で一覧を読めなければ、検査が残った可能性を示して失敗を返す", async () => {
+    const gone = 2 ** 22 - 5;
+    const rows = parseProcessTable(`  ${gone}   ${process.pid}   ${gone} java -cp tla2tools tlc2.TLC`);
+    const reads = [readable(...rows), unreadable];
+    const read = () => (reads.shift() ?? unreadable)();
+    const r = await stopLeftovers([], read);
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.error).toContain("残っている可能性");
+  });
+
+  it("残った検査が無ければ、成功する", async () => {
+    expect(await stopLeftovers([], readable())).toEqual({ ok: true, value: undefined });
+  });
+});
+
+describe("端末を閉じたときの検査のプロセス", () => {
+  const fixture = path.join(import.meta.dirname, "fixtures", "hangup-run.ts");
+
+  it("SIGHUP を受けたら、子のプロセスグループを止めて終了コード 129 で終了する", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "saniwa-hup-"));
+    const pidFile = path.join(dir, "child.pid");
+    try {
+      const runner = spawn("node", [fixture, pidFile], { stdio: "ignore" });
+      const exited = new Promise<number | null>((resolve) => runner.on("exit", (code) => resolve(code)));
+      const childPid = await new Promise<number>((resolve, reject) => {
+        const started = Date.now();
+        const poll = setInterval(() => {
+          const text = fs.existsSync(pidFile) ? fs.readFileSync(pidFile, "utf8").trim() : "";
+          const pid = Number.parseInt(text, 10);
+          if (Number.isInteger(pid)) {
+            clearInterval(poll);
+            resolve(pid);
+          } else if (Date.now() - started > 20_000) {
+            clearInterval(poll);
+            reject(new Error("子のプロセスが起動しません"));
+          }
+        }, 50);
+      });
+      expect(alive(childPid)).toBe(true);
+      runner.kill("SIGHUP");
+      expect(await exited).toBe(129);
+      expect(await waitUntilGone(childPid)).toBe(true);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

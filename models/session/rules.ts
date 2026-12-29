@@ -329,7 +329,7 @@ export const expiredAuth = fn4(
 );
 
 export const authenticatedInRequest = fn3(
-  rule("authenticatedInRequest", "アカウントがこのリクエスト内で認証し、その認証がブラウザのログインに残っているか判定する", [designMaxAgeReauth]),
+  rule("authenticatedInRequest", "アカウントがこのリクエスト内で認証し、ブラウザのログインの認証時刻がその記録の時刻以上か判定する", [designMaxAgeReauth]),
   param("authenticated", optionOf(Authentication)),
   param("account", AccountId),
   param("session", mapOf(AccountId, intT)),
@@ -339,7 +339,7 @@ export const authenticatedInRequest = fn3(
       Some: arm("record", (record) =>
         ifElse(
           record.get("account").eq(account).and(session.has(account)),
-          session.at(account).eq(record.get("at")),
+          session.at(account).ge(record.get("at")),
           bool(false),
         )),
       None: () => bool(false),
@@ -796,6 +796,18 @@ export const doneOf = fn1(
     }),
 );
 
+export const authenticatedOf = fn1(
+  helper("authenticatedOf", "リクエストの状態から、リクエスト内の認証の記録を取り出す"),
+  param("state", RequestState),
+  optionOf(Authentication),
+  (state) =>
+    matchSum(state, {
+      Pending: arm("pending", (pending) => pending.get("authenticated")),
+      Issued: () => none(Authentication),
+      Failed: () => none(Authentication),
+    }),
+);
+
 export const eventsOf = fn6(
   helper("eventsOf", "操作の前後の差から、起きた操作の事実を検査用の履歴として作る。ログインの事実には、操作の前に max_age を超えた認証があったかも記録する"),
   param("request", RequestId),
@@ -825,15 +837,16 @@ export const eventsOf = fn6(
     }),
 );
 
-export const issuanceOf = fn5(
-  helper("issuanceOf", "コードの発行を検査用の履歴として記録する。発行時点でログインしていたかも記録する"),
+export const issuanceOf = fn6(
+  helper("issuanceOf", "コードの発行を検査用の履歴として記録する。発行時点でログインしていたかと、リクエスト内の認証の時刻も記録する"),
   param("request", RequestId),
   param("code", Code),
   param("codeId", CodeId),
   param("session", mapOf(AccountId, intT)),
   param("now", intT),
+  param("authenticated", optionOf(Authentication)),
   Issuance,
-  (request, code, codeId, session, now) =>
+  (request, code, codeId, session, now, authenticated) =>
     Issuance.make({
       request,
       account: code.get("account"),
@@ -841,6 +854,10 @@ export const issuanceOf = fn5(
       authTime: code.get("authTime"),
       at: now,
       hadSession: session.has(code.get("account")),
+      authenticatedAt: matchOption(authenticationFor.call(authenticated, code.get("account")), {
+        Some: arm("record", (record) => some(record.get("at"))),
+        None: () => none(intT),
+      }),
     }),
 );
 
@@ -965,7 +982,7 @@ export const ruleFns = [
   hintMismatch, candidates, soleCandidate, needsCreate, needsSelect, promptedLogin, sessionMissing, expiredAuth,
   authenticatedInRequest, authStale, needsLogin, consentPrompted, consentMissing, needsConsent, nextOperation, errorFor, authTimeOf, authorize,
   startRequest, originMatches, acceptOperation, settle, authenticationFor, selectAccount, loginAccount, giveConsent, registerAccount,
-  cancelRequest, completeRequest, logoutAccount, doneOf, eventsOf, issuanceOf, isUsed, replayDetected, clientMatches,
+  cancelRequest, completeRequest, logoutAccount, doneOf, authenticatedOf, eventsOf, issuanceOf, isUsed, replayDetected, clientMatches,
   redirectMatches, verifierMatches, notExpired, exchangeCode, revokeTokensOf, grantOf,
 ] as const;
 

@@ -14,7 +14,7 @@ import {
   setOf,
   unitT,
 } from "../../src/dsl/core.ts";
-import { pkceVerifierFormat, rfcRedirectFragment, rfcRedirectTls } from "./sources.ts";
+import { designRedirectHttps, pkceVerifierFormat, rfcRedirectFragment, rfcRedirectTls } from "./sources.ts";
 
 export const AccountId = defineId("AccountId");
 export const BrowserId = defineId("BrowserId");
@@ -23,7 +23,7 @@ export const RequestId = defineId("RequestId");
 export const CodeId = defineId("CodeId");
 export const TokenId = defineId("TokenId");
 
-export const RedirectUri = defineUri("RedirectUri", { schemes: ["https"], sources: [rfcRedirectFragment, rfcRedirectTls] });
+export const RedirectUri = defineUri("RedirectUri", { schemes: ["https"], sources: [rfcRedirectFragment, rfcRedirectTls, designRedirectHttps] });
 export const CodeVerifier = defineString("CodeVerifier", {
   charset: "unreserved",
   minLength: 43,
@@ -146,6 +146,7 @@ export const Issuance = defineRecord("Issuance", {
   authTime: intT,
   at: intT,
   hadSession: boolT,
+  authenticatedAt: optionOf(intT),
 });
 export const Grant = defineRecord("Grant", {
   code: CodeId,

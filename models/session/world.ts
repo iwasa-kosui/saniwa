@@ -27,6 +27,7 @@ import {
 import type { ActionStep } from "../../src/ir/ir.ts";
 import { promptTable, redirectRepresentatives, verifierRepresentatives } from "./abstractions.ts";
 import {
+  authenticatedOf,
   cancelRequest,
   completeRequest,
   exchangeCode,
@@ -48,6 +49,7 @@ import {
   Advance,
   Code as CodeType,
   AuthRequest,
+  Authentication,
   BrowserId,
   Cancellation,
   ClientId,
@@ -230,7 +232,7 @@ export const startRequestAction = action(
           Some: arm("code", (code) => [
             guard(codes.has(codeId).not()),
             assign(codes, codes.put(codeId, code)),
-            assign(issuances, issuances.union(setLit(Issuance, issuanceOf.call(rid, code, codeId, ctx.get("session"), clock)))),
+            assign(issuances, issuances.union(setLit(Issuance, issuanceOf.call(rid, code, codeId, ctx.get("session"), clock, none(Authentication))))),
           ]),
           None: () => [],
         }),
@@ -333,7 +335,10 @@ export const completeAction = action(
               guard(codes.has(codeId).not()),
               assign(requests, requests.put(rid, done.get("request"))),
               assign(codes, codes.put(codeId, code)),
-              assign(issuances, issuances.union(setLit(Issuance, issuanceOf.call(rid, code, codeId, ctx.get("session"), clock)))),
+              assign(
+                issuances,
+                issuances.union(setLit(Issuance, issuanceOf.call(rid, code, codeId, ctx.get("session"), clock, authenticatedOf.call(req.get("state"))))),
+              ),
             ]),
             None: refuse,
           }),

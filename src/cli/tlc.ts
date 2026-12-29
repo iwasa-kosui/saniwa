@@ -5,7 +5,7 @@ import type { Brand } from "../ir/name.ts";
 import { Result } from "../result.ts";
 import { checkOutDir, quintBin, tlcTmpRoot } from "./paths.ts";
 import { guardSignals, ownedProcesses, readProcessTable, signalGroup, signalProcess } from "./process.ts";
-import type { OwnedScope, ProcessRow } from "./process.ts";
+import type { OwnedScope, ProcessReader, ProcessRow } from "./process.ts";
 
 export type TlcWorkers = Brand<number, "TlcWorkers">;
 export type MaxHeap = Brand<string, "MaxHeap">;
@@ -149,9 +149,9 @@ const progressGraceMs = 15_000;
 
 const checkerPattern = /(^|\/)java\s.*(tlc2\.TLC|apalache\.jar|tla2tools)/u;
 
-export const checkerProcesses = (): readonly number[] => {
-  const table = readProcessTable();
-  return table.ok ? table.value.filter((p) => checkerPattern.test(p.command)).map((p) => p.pid) : [];
+export const checkerProcesses = (read: ProcessReader = readProcessTable): Result<readonly number[], string> => {
+  const table = read();
+  return table.ok ? Result.ok(table.value.filter((p) => checkerPattern.test(p.command)).map((p) => p.pid)) : table;
 };
 
 export const stopTargets = (table: readonly ProcessRow[], scope: OwnedScope): readonly ProcessRow[] =>
@@ -159,30 +159,45 @@ export const stopTargets = (table: readonly ProcessRow[], scope: OwnedScope): re
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
-export const waitUntilIdle = async (waitMs: number, say: (line: string) => void): Promise<Result<void, string>> => {
+export const waitUntilIdle = async (
+  waitMs: number,
+  say: (line: string) => void,
+  read: ProcessReader = readProcessTable,
+): Promise<Result<void, string>> => {
   const started = Date.now();
   let announced = false;
   for (;;) {
-    const others = checkerProcesses();
-    if (others.length === 0) return Result.ok(undefined);
-    if (!announced) say(`他の検査 (プロセス ${others.join("、")}) が動いています。終わるまで待ちます`);
+    const others = checkerProcesses(read);
+    if (!others.ok) return Result.err(`他の検査が動いているか確認できないため、検査を開始しません: ${others.error}`);
+    if (others.value.length === 0) return Result.ok(undefined);
+    if (!announced) say(`他の検査 (プロセス ${others.value.join("、")}) が動いています。終わるまで待ちます`);
     announced = true;
     if (Date.now() - started > waitMs) return Result.err("他の検査が終わらないため、検査を開始しません");
     await sleep(5000);
   }
 };
 
-const ownedCheckers = (groups: readonly number[]): readonly number[] => {
-  const table = readProcessTable();
-  return table.ok ? stopTargets(table.value, { root: process.pid, groups }).map((p) => p.pid) : [];
+const ownedCheckers = (groups: readonly number[], read: ProcessReader): Result<readonly number[], string> => {
+  const table = read();
+  return table.ok ? Result.ok(stopTargets(table.value, { root: process.pid, groups }).map((p) => p.pid)) : table;
 };
 
-export const stopLeftovers = async (groups: readonly number[]): Promise<void> => {
-  const leftovers = ownedCheckers(groups);
-  for (const pid of leftovers) signalProcess(pid, "SIGTERM");
-  if (leftovers.length === 0) return;
+const mayRemain = (reason: string): Result<void, string> =>
+  Result.err(`検査のプロセスが残っている可能性があります。後片付けのためのプロセスの一覧を読めません: ${reason}`);
+
+export const stopLeftovers = async (
+  groups: readonly number[],
+  read: ProcessReader = readProcessTable,
+): Promise<Result<void, string>> => {
+  const leftovers = ownedCheckers(groups, read);
+  if (!leftovers.ok) return mayRemain(leftovers.error);
+  for (const pid of leftovers.value) signalProcess(pid, "SIGTERM");
+  if (leftovers.value.length === 0) return Result.ok(undefined);
   await sleep(1500);
-  for (const pid of ownedCheckers(groups).filter((p) => leftovers.includes(p))) signalProcess(pid, "SIGKILL");
+  const remaining = ownedCheckers(groups, read);
+  if (!remaining.ok) return mayRemain(remaining.error);
+  for (const pid of remaining.value.filter((p) => leftovers.value.includes(p))) signalProcess(pid, "SIGKILL");
+  return Result.ok(undefined);
 };
 
 export type RunTmp = Brand<string, "RunTmp">;

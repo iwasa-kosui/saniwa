@@ -136,6 +136,9 @@ const evaluate = (m: Module, externs: ExternImplementations, e: Expr, env: Env):
     case "binary": {
       const l = go(e.left);
       if (!l.ok) return l;
+      if (e.op === "and" && l.value !== true) return Result.ok(false);
+      if (e.op === "or" && l.value === true) return Result.ok(true);
+      if (e.op === "implies" && l.value !== true) return Result.ok(true);
       const r = go(e.right);
       if (!r.ok) return r;
       switch (e.op) {

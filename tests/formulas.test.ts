@@ -40,9 +40,15 @@ const holds = (name: string, world: World): boolean => {
   return r.value === true;
 };
 
-const requestOf = (fields: { readonly prompts?: Value; readonly maxAge?: Value; readonly idTokenHint?: Value; readonly state?: Value }): Value =>
+const requestOf = (fields: {
+  readonly browser?: string;
+  readonly prompts?: Value;
+  readonly maxAge?: Value;
+  readonly idTokenHint?: Value;
+  readonly state?: Value;
+}): Value =>
   record({
-    browser: "b1",
+    browser: fields.browser ?? "b1",
     client: "c1",
     redirectUri: "https://client.example/callback",
     prompts: fields.prompts ?? set(),
@@ -55,8 +61,8 @@ const requestOf = (fields: { readonly prompts?: Value; readonly maxAge?: Value; 
 const eventOf = (kind: string, request: string, account: string, replacedExpired = false): Value =>
   record({ kind: tag(kind), request, browser: "b1", account, replacedExpired });
 
-const issuanceOf = (request: string, account: string, authTime: number, at: number): Value =>
-  record({ request, account, code: "k1", authTime, at, hadSession: true });
+const issuanceOf = (request: string, account: string, authTime: number, at: number, authenticatedAt: Value = none): Value =>
+  record({ request, account, code: "k1", authTime, at, hadSession: true, authenticatedAt });
 
 const duration = (seconds: number): Value => some(seconds);
 
@@ -182,5 +188,70 @@ describe("到達確認 reachMaxAgeZeroConsent", () => {
 
   it("同意していなければ到達としない", () => {
     expect(holds("reachMaxAgeZeroConsent", world(set(eventOf("Login", "q1", "a1")), 1, 3))).toBe(false);
+  });
+});
+
+describe("到達確認 reachMaxAgeZeroTabs", () => {
+  const zero = duration(0);
+  const issued = (request: string, authTime: number, at: number, authenticatedAt: Value, account = "a1"): Value =>
+    issuanceOf(request, account, authTime, at, authenticatedAt);
+  const world = (
+    first: Value,
+    second: Value,
+    overrides: { readonly secondRequest?: Value } = {},
+  ): World => ({
+    requests: map(
+      ["q1", requestOf({ maxAge: zero })],
+      ["q2", overrides.secondRequest ?? requestOf({ maxAge: zero })],
+    ),
+    issuances: set(first, second),
+  });
+  const reached = world(issued("q1", 1, 2, some(0)), issued("q2", 1, 2, some(1)));
+
+  it("別のタブのログインが認証時刻を進め、時刻が進んだ後に、再ログインなしで両方が発行すれば到達とする", () => {
+    expect(holds("reachMaxAgeZeroTabs", reached)).toBe(true);
+  });
+
+  it("どちらの発行も、認証時刻が自分のログインの時刻と同じなら、別のタブのログインに救われていないため到達としない", () => {
+    expect(holds("reachMaxAgeZeroTabs", world(issued("q1", 2, 3, some(2)), issued("q2", 2, 3, some(2))))).toBe(false);
+  });
+
+  it("先にログインしたタブが後から再ログインしても、後のログインが認証時刻を進めたタブに救われた発行があれば到達とする", () => {
+    expect(holds("reachMaxAgeZeroTabs", world(issued("q1", 2, 3, some(2)), issued("q2", 2, 3, some(1))))).toBe(true);
+  });
+
+  it("2つのログインの時刻が同じなら、認証時刻のずれが無いため到達としない", () => {
+    expect(holds("reachMaxAgeZeroTabs", world(issued("q1", 1, 2, some(1)), issued("q2", 1, 2, some(1))))).toBe(false);
+  });
+
+  it("認証時刻が後のログインの時刻と異なれば、第三の認証が入っているため到達としない", () => {
+    expect(holds("reachMaxAgeZeroTabs", world(issued("q1", 2, 3, some(0)), issued("q2", 2, 3, some(1))))).toBe(false);
+  });
+
+  it("発行が認証時刻と同じ時刻なら、時刻が進んでいないため到達としない", () => {
+    expect(holds("reachMaxAgeZeroTabs", world(issued("q1", 1, 1, some(0)), issued("q2", 1, 2, some(1))))).toBe(false);
+    expect(holds("reachMaxAgeZeroTabs", world(issued("q1", 1, 2, some(0)), issued("q2", 1, 1, some(1))))).toBe(false);
+  });
+
+  it("どちらかの発行にリクエスト内の認証が無ければ到達としない", () => {
+    expect(holds("reachMaxAgeZeroTabs", world(issued("q1", 1, 2, none), issued("q2", 1, 2, some(1))))).toBe(false);
+    expect(holds("reachMaxAgeZeroTabs", world(issued("q1", 1, 2, some(0)), issued("q2", 1, 2, none)))).toBe(false);
+  });
+
+  it("発行したアカウントが異なれば到達としない", () => {
+    expect(holds("reachMaxAgeZeroTabs", world(issued("q1", 1, 2, some(0)), issued("q2", 1, 2, some(1), "a2")))).toBe(false);
+  });
+
+  it("リクエストを開始したブラウザが異なれば到達としない", () => {
+    expect(holds("reachMaxAgeZeroTabs", { ...reached, requests: map(["q1", requestOf({ maxAge: zero })], ["q2", requestOf({ maxAge: zero, browser: "b2" })]) })).toBe(false);
+  });
+
+  it("どちらかが max_age=0 でなければ到達としない", () => {
+    expect(holds("reachMaxAgeZeroTabs", world(issued("q1", 1, 2, some(0)), issued("q2", 1, 2, some(1)), { secondRequest: requestOf({ maxAge: duration(1) }) }))).toBe(false);
+    expect(holds("reachMaxAgeZeroTabs", world(issued("q1", 1, 2, some(0)), issued("q2", 1, 2, some(1)), { secondRequest: requestOf({}) }))).toBe(false);
+  });
+
+  it("発行が1つだけなら到達としない", () => {
+    expect(holds("reachMaxAgeZeroTabs", { ...reached, issuances: set(issued("q1", 1, 2, some(0))) })).toBe(false);
   });
 });

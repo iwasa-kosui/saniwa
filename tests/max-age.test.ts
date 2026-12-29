@@ -53,9 +53,16 @@ describe("max_age の判定: リクエスト内の認証で満たす", () => {
     expect(stale(sessionOf([a1, 0]), limit(1), 3, authentication(a2, 0))).toBe(true);
   });
 
-  it("認証の記録の後に、ブラウザのログインが別の認証で置き換わっていれば、満たしたことにしない", () => {
-    expect(stale(sessionOf([a1, 2]), limit(1), 5, authentication(a1, 0))).toBe(true);
-    expect(stale(sessionOf([a1, 2]), limit(1), 3, authentication(a1, 0))).toBe(false);
+  it("認証の記録の後に、別のタブで同じアカウントがログインし直しても、満たしたままとする", () => {
+    expect(stale(sessionOf([a1, 2]), limit(1), 5, authentication(a1, 0))).toBe(false);
+    expect(stale(sessionOf([a1, 2]), limit(0), 5, authentication(a1, 0))).toBe(false);
+    expect(evaluate("authenticatedInRequest", [authentication(a1, 0), a1, sessionOf([a1, 0])])).toBe(true);
+    expect(evaluate("authenticatedInRequest", [authentication(a1, 0), a1, sessionOf([a1, 2])])).toBe(true);
+  });
+
+  it("セッションの認証時刻が記録の時刻より古ければ、満たしたことにしない", () => {
+    expect(evaluate("authenticatedInRequest", [authentication(a1, 2), a1, sessionOf([a1, 1])])).toBe(false);
+    expect(stale(sessionOf([a1, 1]), limit(1), 5, authentication(a1, 2))).toBe(true);
   });
 
   it("ログアウトでセッションが無ければ、記録があっても満たしたことにしない", () => {
@@ -107,6 +114,18 @@ describe("max_age の判定: 次に必要な操作", () => {
     const req = requestOf(limit(1), set(), pending);
     expect(decide(req, contextOf(sessionOf([a1, 0]), set(consent)), 1)).toEqual(withPayload("Ready", a1));
     expect(decide(req, contextOf(sessionOf([a1, 0]), set(consent)), 3)).toEqual(needs("Login"));
+  });
+
+  it("max_age=0 の別のタブで同じアカウントがログインし直しても、再びログインを求めず、同意を求める", () => {
+    const pending = pendingOf(some(a1), set(tag("Login")), authentication(a1, 0));
+    const req = requestOf(limit(0), set(), pending);
+    expect(decide(req, contextOf(sessionOf([a1, 2]), set()), 3)).toEqual(needs("Consent"));
+  });
+
+  it("max_age=0 の別のタブで同じアカウントがログインし直した後も、ログインと同意が済めば発行できる", () => {
+    const pending = pendingOf(some(a1), set(tag("Login"), tag("Consent")), authentication(a1, 0));
+    const req = requestOf(limit(0), set(), pending);
+    expect(decide(req, contextOf(sessionOf([a1, 2]), set(consent)), 3)).toEqual(withPayload("Ready", a1));
   });
 
   it("途中でログアウトされたら、完了の記録があっても再びログインを求める", () => {
@@ -170,5 +189,26 @@ describe("max_age の判定: 認証の記録の作成", () => {
     expect(fieldOf(pendingAfter(advanceOf(switched)), "authenticated")).toEqual(none);
     const same = evaluate("selectAccount", [req, "b1", a1, ctx, 1]);
     expect(fieldOf(pendingAfter(advanceOf(same)), "authenticated")).toEqual(authentication(a1, 0));
+  });
+});
+
+describe("max_age の判定: 発行の履歴", () => {
+  const code = (account: string): Value => record({ account, client: "c1", redirectUri: "https://client.example/callback", codeChallenge: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM", authTime: 4, expiresAt: 9, state: tag("Issued") });
+  const issuanceFor = (authenticated: Value, account = a1): Value => evaluate("issuanceOf", ["q1", code(account), "k1", sessionOf([account, 4]), 5, authenticated]);
+
+  it("リクエスト内の認証の時刻を、発行の履歴に記録する", () => {
+    expect(fieldOf(issuanceFor(authentication(a1, 2)), "authenticatedAt")).toEqual(some(2));
+  });
+
+  it("リクエスト内の認証が無いか、発行したアカウントと異なる認証なら、記録しない", () => {
+    expect(fieldOf(issuanceFor(none), "authenticatedAt")).toEqual(none);
+    expect(fieldOf(issuanceFor(authentication(a2, 2)), "authenticatedAt")).toEqual(none);
+  });
+
+  it("操作待ちのリクエストの状態から、認証の記録を取り出す", () => {
+    const pending = record({ selected: some(a1), done: set(tag("Login")), authenticated: authentication(a1, 3) });
+    expect(evaluate("authenticatedOf", [withPayload("Pending", pending)])).toEqual(authentication(a1, 3));
+    expect(evaluate("authenticatedOf", [withPayload("Issued", "k1")])).toEqual(none);
+    expect(evaluate("authenticatedOf", [withPayload("Failed", withPayload("Redirected", tag("AccessDenied")))])).toEqual(none);
   });
 });

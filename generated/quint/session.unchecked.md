@@ -20,7 +20,7 @@ Quint の検査は、次の抽象を前提にしている。抽象で置き換�
 
 ## 型の抽象
 
-- RedirectUri: URI 型 (スキーム https、フラグメントなし、制約の出典 RFC 6749 3.1.2 (MUST)、RFC 6749 3.1.2.1 (SHOULD))を代表値 3 個 (uri_callback、uri_callback_slash、uri_attacker) に抽象。代表値以外の値と、型の制約 (長さ・文字集合・形式) の検査は範囲外。URI の正規化 (大文字小文字、パーセントエンコード、既定ポート) を伴う比較は検査していない。完全一致だけを扱う。
+- RedirectUri: URI 型 (スキーム https、フラグメントなし、制約の出典 RFC 6749 3.1.2 (MUST)、RFC 6749 3.1.2.1 (SHOULD)、saniwa 設計判断 リダイレクトのスキーム (設計判断))を代表値 3 個 (uri_callback、uri_callback_slash、uri_attacker) に抽象。代表値以外の値と、型の制約 (長さ・文字集合・形式) の検査は範囲外。URI の正規化 (大文字小文字、パーセントエンコード、既定ポート) を伴う比較は検査していない。完全一致だけを扱う。
 - CodeVerifier: 文字列型 (文字集合 unreserved、長さ 43 以上、長さ 128 以下、制約の出典 RFC 7636 4.1 (強さの語なし))を代表値 3 個 (verifier_rfc、verifier_a、verifier_b) に抽象。代表値以外の値と、型の制約 (長さ・文字集合・形式) の検査は範囲外。code_verifier の形式の検査 (長さ 43 から 128、文字集合) は境界での検証として扱い、モデル検査では確認していない。
 - CodeChallenge: 文字列型 (文字集合 base64url、長さ 43 以上、長さ 43 以下)を代表値 3 個 (challenge_rfc、challenge_a、challenge_b) に抽象。代表値以外の値と、型の制約 (長さ・文字集合・形式) の検査は範囲外。code_challenge の形式の検査は、モデル検査では確認していない。
 - PromptParam: 文字列型 (文字集合 ascii、長さ 64 以下)を代表値 13 個 (prompt_empty、prompt_none、prompt_login、prompt_consent、prompt_select_account、prompt_create、prompt_none_login、prompt_create_login、prompt_login_consent、prompt_select_account_login、prompt_unknown、prompt_double_space、prompt_upper) に抽象。代表値以外の値と、型の制約 (長さ・文字集合・形式) の検査は範囲外。prompt の文字列は、代表値以外の文字列と長さの上限をモデル検査では確認していない。
@@ -211,6 +211,28 @@ max_age と時刻の経過。max_age=0 は prompt=login と同じ扱いになる
 - 到達確認: reachMaxAge、reachMaxAgeStale、reachMaxAgeZero、reachMaxAgeZeroConsent
 - 変異: skipMaxAge、maxAgeZeroIgnored
 
+### maxAgeTabs
+
+同じブラウザの2つのタブが max_age=0 で、同じアカウントがそれぞれでログインする。一方のログインが認証時刻を進めても、他方のログインを無効にせず、再ログインなしで両方が発行できる
+
+- accountIds: a1
+- browserIds: b1
+- clientCandidates: c1
+- requestIds: q1、q2
+- codeIds: k1、k2
+- tokenIds: t1
+- maxTime: 2
+- maxAgeChoices: 0 秒
+- hintChoices: なし
+- uriChoices: uri_callback
+- promptChoices: prompt_empty
+- verifierChoices: verifier_rfc
+- scenarioChoices: 0、1
+- 有効なアクション: tick、startRequestAction、loginAction、consentAction、completeAction、logoutAction
+- 対象の不変条件: maxAgeHonored、maxAgeZeroAuthenticated、consentRequired、sessionAtIssuance
+- 到達確認: reachMaxAgeZeroTabs
+- 変異: なし
+
 ### idTokenHint
 
 id_token_hint と複数アカウント。ヒントと異なるアカウントではコードを発行しない
@@ -355,6 +377,7 @@ id_token_hint と複数アカウント。ヒントと異なるアカウントで
 - promptAbsent: max_age と id_token_hint は選ばない。コードの交換は扱わない。ブラウザとクライアントは2個、リクエストは2個、時刻は 0 から 1 までを選ぶ。他の prompt との併用は promptCombination と invalidRequest で扱う
 - promptCombination: login と select_account と consent の3つの併用、create を含む併用は扱わない。禁止された併用は invalidRequest で扱う。max_age と id_token_hint は選ばない
 - maxAge: max_age と他の prompt の組み合わせ、id_token_hint は選ばない。時刻は 0 から 3 まで、max_age は なし、0 秒、1 秒を選ぶ。ブラウザは1個である
+- maxAgeTabs: アカウント、ブラウザ、クライアントは1個、max_age は 0 秒だけを選ぶ。max_age と他の prompt の組み合わせ、id_token_hint は選ばない。時刻は 0 から 2 までである
 - idTokenHint: id_token_hint と他の prompt、max_age の組み合わせは選ばない。ブラウザとクライアントは1個、リクエストは2個、時刻は 0 から 1 までを選ぶ
 - concurrentRequests: 3つ以上のリクエストは扱わない。max_age と id_token_hint は選ばない
 - foreignBrowser: max_age と id_token_hint は選ばない。ブラウザは2個、リクエストは2個までを選ぶ

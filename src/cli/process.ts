@@ -22,10 +22,19 @@ export type RunOutput = {
   readonly timedOut: boolean;
 };
 
+export type StopSignal = "SIGINT" | "SIGTERM" | "SIGHUP";
+
 export type SignalTarget = {
-  on(event: "SIGINT" | "SIGTERM", listener: () => void): unknown;
-  off(event: "SIGINT" | "SIGTERM", listener: () => void): unknown;
+  on(event: StopSignal, listener: () => void): unknown;
+  off(event: StopSignal, listener: () => void): unknown;
 };
+
+export type ProcessSource = {
+  readonly command: string;
+  readonly args: readonly string[];
+};
+
+export type ProcessReader = () => Result<readonly ProcessRow[], string>;
 
 const rowPattern = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(.*)$/u;
 
@@ -40,9 +49,15 @@ export const parseProcessTable = (text: string): readonly ProcessRow[] =>
     return [{ pid, ppid, pgid, command }];
   });
 
-export const readProcessTable = (): Result<readonly ProcessRow[], string> => {
-  const r = spawnSync("ps", ["-axo", "pid=,ppid=,pgid=,command="], { encoding: "utf8" });
-  return r.status === 0 ? Result.ok(parseProcessTable(r.stdout)) : Result.err("ps でプロセスの一覧を読めません");
+const psSource: ProcessSource = { command: "ps", args: ["-axo", "pid=,ppid=,pgid=,command="] };
+
+const processTableMaxBuffer = 256 * 1024 * 1024;
+
+export const readProcessTable = (source: ProcessSource = psSource): Result<readonly ProcessRow[], string> => {
+  const r = spawnSync(source.command, [...source.args], { encoding: "utf8", maxBuffer: processTableMaxBuffer });
+  if (r.status === 0) return Result.ok(parseProcessTable(r.stdout));
+  const reason = r.error?.message ?? (r.stderr.trim() === "" ? `終了状態 ${r.status}` : r.stderr.trim());
+  return Result.err(`${source.command} でプロセスの一覧を読めません: ${reason}`);
 };
 
 const descendantPids = (table: readonly ProcessRow[], root: number): ReadonlySet<number> => {
@@ -85,11 +100,17 @@ export const guardSignals = (
     stop();
     exit(143);
   };
+  const onHangup = (): void => {
+    stop();
+    exit(129);
+  };
   target.on("SIGINT", onInterrupt);
   target.on("SIGTERM", onTerminate);
+  target.on("SIGHUP", onHangup);
   return () => {
     target.off("SIGINT", onInterrupt);
     target.off("SIGTERM", onTerminate);
+    target.off("SIGHUP", onHangup);
   };
 };
 

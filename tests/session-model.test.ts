@@ -87,6 +87,19 @@ describe("具体定義の保持", () => {
     const uri = sessionModule.types.find((t) => t.name === "RedirectUri");
     expect(uri).toMatchObject({ kind: "uri", schemes: ["https"] });
   });
+
+  it("https だけを許す制約は条文ではなく設計判断として記録し、条文の要約は規格が https 以外を禁じていないと述べる", () => {
+    const uri = sessionModule.types.find((t) => t.name === "RedirectUri");
+    const sources = uri?.kind === "uri" ? (uri.sources ?? []) : [];
+    const design = sources.filter((x) => x.level === "設計判断");
+    expect(design.map((x) => x.document)).toEqual(["saniwa 設計判断"]);
+    expect(design[0]?.note).toContain("https だけを許す");
+    const tls = sources.find((x) => x.document === "RFC 6749" && x.section === "3.1.2.1");
+    expect(tls?.level).toBe("SHOULD");
+    expect(tls?.note).toContain("機微な認証情報が開かれたネットワーク上を送られるとき");
+    expect(tls?.note).toContain("規格は https 以外のスキームを禁じていない");
+    expect(tls?.note).not.toContain("モデルは https だけを許す");
+  });
 });
 
 describe("抽象が具体定義と一致する", () => {

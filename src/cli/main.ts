@@ -1,10 +1,12 @@
 import fs from "node:fs";
 import path from "node:path";
 import { sessionModule } from "../../models/session/index.ts";
+import { Result } from "../result.ts";
 import { describePipelineError, generateQuint, generateScopeQuint } from "../pipeline.ts";
-import { parseOnly, runChecks } from "./check.ts";
+import { parseOnly, runChecks, tlcOnlyConflict } from "./check.ts";
 import { runScopeChecks } from "./scope-check.ts";
 import { defaultTlcSettings, mergeTlcSettings, parseTlcConfig, TimeLimitMs } from "./tlc.ts";
+import type { TlcSettings } from "./tlc.ts";
 import { generatedDir, scopeFileName } from "./paths.ts";
 
 const args = process.argv.slice(2);
@@ -49,55 +51,60 @@ const stringOption = (name: string): string | undefined => {
   return i < 0 ? undefined : args[i + 1];
 };
 
-const checkWithTlc = async (): Promise<number> => {
+const tlcSettings = (): Result<TlcSettings, string> => {
   const base = defaultTlcSettings();
-  if (!base.ok) {
-    console.error(base.error);
-    return 2;
-  }
+  if (!base.ok) return base;
   const configPath = stringOption("--tlc-config");
   const file = configPath === undefined ? undefined : parseTlcConfig(fs.readFileSync(configPath, "utf8"));
-  if (file !== undefined && !file.ok) {
-    console.error(file.error);
-    return 2;
-  }
+  if (file !== undefined && !file.ok) return file;
   const withFile = file === undefined || !file.ok ? base.value : mergeTlcSettings(base.value, file.value);
   const limit = TimeLimitMs.parse(numberOption("--tlc-timeout", 60) * 1000);
-  if (!limit.ok) {
-    console.error(limit.error);
+  return limit.ok ? Result.ok({ ...withFile, timeLimit: limit.value }) : limit;
+};
+
+const checkWithTlc = async (settings: TlcSettings): Promise<number> =>
+  runScopeChecks({
+    scope: stringOption("--scope"),
+    settings,
+    mutants: args.includes("--mutants"),
+    waitMs: numberOption("--wait", 600) * 1000,
+  });
+
+const check = async (): Promise<number> => {
+  const conflict = tlcOnlyConflict(args);
+  if (!conflict.ok) {
+    console.error(conflict.error);
     return 2;
   }
-  return runScopeChecks({
-    scope: stringOption("--scope"),
-    settings: { ...withFile, timeLimit: limit.value },
+  const settings = tlcSettings();
+  if (!settings.ok) {
+    console.error(settings.error);
+    return 2;
+  }
+  if (args.includes("--tlc")) return checkWithTlc(settings.value);
+  const only = parseOnly(args);
+  if (!only.ok) {
+    console.error(only.error);
+    return 2;
+  }
+  return runChecks({
+    verify: args.includes("--verify"),
+    verifyReach: args.includes("--verify-reach"),
     mutants: args.includes("--mutants"),
+    mutantsByVerify: args.includes("--mutants-verify"),
+    steps: numberOption("--steps", 2),
+    samples: numberOption("--samples", 3000),
+    runSteps: numberOption("--run-steps", 15),
+    timeoutMs: numberOption("--timeout", 280) * 1000,
+    only: only.value,
+    tlc: settings.value,
     waitMs: numberOption("--wait", 600) * 1000,
   });
 };
 
 switch (command) {
   case "check":
-    if (args.includes("--tlc")) {
-      process.exitCode = await checkWithTlc();
-      break;
-    }
-    const only = parseOnly(args);
-    if (!only.ok) {
-      console.error(only.error);
-      process.exitCode = 2;
-      break;
-    }
-    process.exitCode = await runChecks({
-      verify: args.includes("--verify"),
-      verifyReach: args.includes("--verify-reach"),
-      mutants: args.includes("--mutants"),
-      mutantsByVerify: args.includes("--mutants-verify"),
-      steps: numberOption("--steps", 2),
-      samples: numberOption("--samples", 3000),
-      runSteps: numberOption("--run-steps", 15),
-      timeoutMs: numberOption("--timeout", 280) * 1000,
-      only: only.value,
-    });
+    process.exitCode = await check();
     break;
   case "gen":
     process.exitCode = gen();

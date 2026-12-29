@@ -13,6 +13,7 @@ import { auditScopes } from "../scope/audit.ts";
 import { checkOutDir } from "./paths.ts";
 import { Result } from "../result.ts";
 import { runQuint } from "./quint.ts";
+import type { ScopeReachRun } from "./reach.ts";
 import { findTlcTmpLeftovers, runQuintTlc, stopLeftovers, waitUntilIdle, writeQuintTlcConfig } from "./tlc.ts";
 import type { TlcOutcome, TlcProperty, TlcSettings } from "./tlc.ts";
 
@@ -82,11 +83,37 @@ const build = async (
   return typecheck.status === 0 ? { file } : { error: `quint typecheck: ${typecheck.output}` };
 };
 
-type Measured = {
-  readonly outcome: TlcOutcome;
-  readonly milliseconds: number;
-  readonly group: number | undefined;
-  readonly cleanup: Result<void, string>;
+export const measureScope = async (
+  m: Module,
+  scope: ScopeDef,
+  id: string,
+  invariants: readonly string[],
+  reaches: readonly string[],
+  property: TlcProperty,
+  settings: TlcSettings,
+  configFile: string,
+): Promise<Result<ScopeReachRun, string>> => {
+  const built = await build(m, scope, path.join(checkOutDir, "tlc", scope.name, id), invariants, reaches);
+  if ("error" in built) return Result.err(built.error);
+  const run = await runQuintTlc(built.file, property, settings, configFile);
+  const leftovers = await stopLeftovers(run.group === undefined ? [] : [run.group]);
+  const problems = [run.cleanup, leftovers].flatMap((r) => (r.ok ? [] : [r.error]));
+  return Result.ok({ outcome: run.outcome, milliseconds: run.milliseconds, problems });
+};
+
+export const runScopeReach = async (
+  scopeName: string,
+  reach: string,
+  settings: TlcSettings,
+  waitMs: number,
+  say: (line: string) => void,
+): Promise<Result<ScopeReachRun, string>> => {
+  const scope = sessionModule.scopes.find((s) => s.name === scopeName);
+  if (scope === undefined) return Result.err(`検査範囲 ${scopeName} がありません`);
+  const idle = await waitUntilIdle(waitMs, say);
+  if (!idle.ok) return Result.err(idle.error);
+  const configFile = writeQuintTlcConfig(settings);
+  return measureScope(sessionModule, scope, `reach-${reach}`, [], [reach], { kind: "observation", name: reach }, settings, configFile);
 };
 
 export const runScopeChecks = async (options: ScopeCheckOptions): Promise<number> => {
@@ -129,16 +156,14 @@ export const runScopeChecks = async (options: ScopeCheckOptions): Promise<number
     property: TlcProperty,
     expect: "holds" | "observed" | "violated",
   ): Promise<void> => {
-    const built = await build(module, scope, path.join(checkOutDir, "tlc", scope.name, id), invariants, reaches);
-    if ("error" in built) {
-      fail(`${scope.name} ${label}: ${built.error}`);
+    const measured = await measureScope(module, scope, id, invariants, reaches, property, options.settings, configFile);
+    if (!measured.ok) {
+      fail(`${scope.name} ${label}: ${measured.error}`);
       return;
     }
-    const run: Measured = await runQuintTlc(built.file, property, options.settings, configFile);
-    await stopLeftovers(run.group === undefined ? [] : [run.group]);
-    if (!run.cleanup.ok) fail(`${scope.name} ${label}: ${run.cleanup.error}`);
-    const o = run.outcome;
-    say(`  ${label}: ${describeOutcome(o)} (${seconds(run.milliseconds)})`);
+    for (const problem of measured.value.problems) fail(`${scope.name} ${label}: ${problem}`);
+    const o = measured.value.outcome;
+    say(`  ${label}: ${describeOutcome(o)} (${seconds(measured.value.milliseconds)})`);
     const good =
       expect === "holds" ? o.kind === "exhausted" || o.kind === "partial"
       : expect === "observed" ? o.kind === "observed"
@@ -179,6 +204,7 @@ export const runScopeChecks = async (options: ScopeCheckOptions): Promise<number
       }
     }
   }
-  await stopLeftovers([]);
+  const remaining = await stopLeftovers([]);
+  if (!remaining.ok) fail(remaining.error);
   return failures === 0 ? 0 : 1;
 };

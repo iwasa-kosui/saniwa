@@ -3,14 +3,15 @@ import path from "node:path";
 import { reachDepths, sessionModule } from "../../models/session/index.ts";
 import { mutants } from "../../models/session/mutants.ts";
 import type { Module } from "../ir/ir.ts";
-import type { Brand } from "../ir/name.ts";
 import type { Mutation } from "../mutate/mutate.ts";
 import { describePipelineError, generateQuint, generateScopeQuint } from "../pipeline.ts";
 import { Result as Outcome } from "../result.ts";
 import { checkOutDir, generatedDir, scopeFileName } from "./paths.ts";
 import { runQuint, verdictOf } from "./quint.ts";
-import { judgeRandomReach } from "./reach.ts";
+import { judgeRandomReach, resolveDeferredReach } from "./reach.ts";
 import type { QuintRun, Verdict } from "./quint.ts";
+import { describeOutcome, runScopeReach } from "./scope-check.ts";
+import type { TlcSettings } from "./tlc.ts";
 
 export type CheckOptions = {
   readonly verify: boolean;
@@ -22,18 +23,51 @@ export type CheckOptions = {
   readonly runSteps: number;
   readonly timeoutMs: number;
   readonly only: string | undefined;
+  readonly tlc: TlcSettings;
+  readonly waitMs: number;
 };
 
-export type OnlyName = Brand<string, "OnlyName">;
-
-const isKnown = (s: string, known: readonly string[]): s is OnlyName => known.includes(s);
-
-export const validateOnly = (only: string | undefined, known: readonly string[]): Outcome<OnlyName | undefined, string> => {
-  if (only === undefined) return Outcome.ok(undefined);
-  return isKnown(only, known)
-    ? Outcome.ok(only)
-    : Outcome.err(`--only ${only} に一致する到達確認も変異もありません。指定できる名前: ${known.join("、")}`);
+export type CheckSelection = {
+  readonly reaches: readonly string[];
+  readonly mutants: readonly string[];
 };
+
+export type SelectionFlags = {
+  readonly verifyReach: boolean;
+  readonly mutants: boolean;
+};
+
+export const selectChecks = (
+  only: string | undefined,
+  flags: SelectionFlags,
+  reachNames: readonly string[],
+  mutantNames: readonly string[],
+): Outcome<CheckSelection, string> => {
+  const enabledMutants = flags.mutants ? mutantNames : [];
+  if (only === undefined) return Outcome.ok({ reaches: reachNames, mutants: enabledMutants });
+  const known = [...reachNames, ...enabledMutants];
+  if (!known.includes(only)) {
+    return mutantNames.includes(only)
+      ? Outcome.err(`--only ${only} は変異の名前です。変異は --mutants か --mutants-verify を付けたときだけ検査します`)
+      : Outcome.err(`--only ${only} に一致する検査がありません。指定できる名前: ${known.join("、")}`);
+  }
+  const selection: CheckSelection = {
+    reaches: reachNames.filter((n) => n === only),
+    mutants: enabledMutants.filter((n) => n === only),
+  };
+  if (flags.mutants && selection.mutants.length === 0) {
+    return Outcome.err(`--only ${only} は到達確認の名前で、--mutants か --mutants-verify を付けても変異を1つも実行しません`);
+  }
+  if (flags.verifyReach && selection.reaches.length === 0) {
+    return Outcome.err(`--only ${only} は変異の名前で、--verify-reach を付けても到達確認を1つも実行しません`);
+  }
+  return Outcome.ok(selection);
+};
+
+export const tlcOnlyConflict = (args: readonly string[]): Outcome<void, string> =>
+  args.includes("--tlc") && args.includes("--only")
+    ? Outcome.err("--only は --tlc では使えません。検査範囲を絞るには --scope を指定してください")
+    : Outcome.ok(undefined);
 
 export const parseOnly = (args: readonly string[]): Outcome<string | undefined, string> => {
   const i = args.indexOf("--only");
@@ -44,7 +78,9 @@ export const parseOnly = (args: readonly string[]): Outcome<string | undefined, 
     : Outcome.ok(value);
 };
 
-const seconds = (r: QuintRun): string => `${(r.milliseconds / 1000).toFixed(1)} 秒`;
+const secondsOf = (ms: number): string => `${(ms / 1000).toFixed(1)} 秒`;
+
+const seconds = (r: QuintRun): string => secondsOf(r.milliseconds);
 
 const writeModel = (dir: string, m: Module): Result<string> => {
   const g = generateQuint(m);
@@ -73,7 +109,12 @@ export const runChecks = async (options: CheckOptions): Promise<number> => {
     console.log(`失敗: ${line}`);
   };
 
-  const selection = validateOnly(options.only, [...sessionModule.reaches.map((r) => r.name), ...mutants.map((m) => m.name)]);
+  const selection = selectChecks(
+    options.only,
+    { verifyReach: options.verifyReach, mutants: options.mutants || options.mutantsByVerify },
+    sessionModule.reaches.map((r) => r.name),
+    mutants.map((m) => m.name),
+  );
   if (!selection.ok) {
     fail(selection.error);
     return 2;
@@ -111,9 +152,7 @@ export const runChecks = async (options: CheckOptions): Promise<number> => {
   }
   say(`quint typecheck: 成功 (${seconds(typecheck)})`);
 
-  const only = (name: string): boolean => selection.value === undefined || selection.value === name;
   const invariantNames = sessionModule.invariants.map((i) => i.name);
-  const reachNames = sessionModule.reaches.map((r) => r.name);
 
   const randomRun = await runQuint(
     ["run", written.file, "--invariant", "allInvariants", "--max-steps", String(options.runSteps), "--max-samples", String(options.samples), "--seed", "1"],
@@ -123,7 +162,7 @@ export const runChecks = async (options: CheckOptions): Promise<number> => {
   say(`quint run (不変条件 ${invariantNames.length} 個、最大 ${options.runSteps} ステップ、${options.samples} 試行): ${label[randomVerdict]} (${seconds(randomRun)})`);
   if (randomVerdict !== "holds") fail(`quint run で不変条件が成立しません\n${randomRun.output}`);
 
-  for (const name of reachNames.filter(only)) {
+  for (const name of selection.value.reaches) {
     const r = await runQuint(
       ["run", written.file, "--no-invariant", "--observation", name, "--max-steps", String(options.runSteps), "--max-samples", String(options.samples), "--seed", "1"],
       { timeoutMs: options.timeoutMs },
@@ -131,11 +170,23 @@ export const runChecks = async (options: CheckOptions): Promise<number> => {
     const judged = judgeRandomReach(name, r, sessionModule.scopes);
     if (judged.ok) {
       const j = judged.value;
-      say(
-        j.kind === "reached"
-          ? `到達確認 ${name} (quint run): 到達 (${seconds(r)})`
-          : `到達確認 ${name} (quint run): ランダム実行では未到達。到達できるかは TLC の検査範囲 ${j.scopes.join("、")} で判定する (${seconds(r)})`,
-      );
+      if (j.kind === "reached") {
+        say(`到達確認 ${name} (quint run): 到達 (${seconds(r)})`);
+      } else {
+        say(`到達確認 ${name} (quint run): ランダム実行では未到達。TLC の検査範囲 ${j.scopes.join("、")} で1つずつ判定する (${seconds(r)})`);
+        const reports = await resolveDeferredReach(j.scopes, (scope) => runScopeReach(scope, name, options.tlc, options.waitMs, say));
+        for (const report of reports) {
+          if (report.kind === "not-run") {
+            say(`  到達確認 ${name} (TLC、検査範囲 ${report.scope}): 実行できず`);
+            fail(`${name} を検査範囲 ${report.scope} の TLC で判定できません: ${report.message}`);
+            continue;
+          }
+          say(`  到達確認 ${name} (TLC、検査範囲 ${report.scope}): ${describeOutcome(report.run.outcome)} (${secondsOf(report.run.milliseconds)})`);
+          for (const problem of report.run.problems) fail(`${name} (検査範囲 ${report.scope}): ${problem}`);
+          if (report.verdict === "unreached") fail(`${name} は検査範囲 ${report.scope} の TLC で到達しません`);
+          if (report.verdict === "undetermined") fail(`${name} は検査範囲 ${report.scope} の TLC で到達を判定できていません`);
+        }
+      }
     } else if (judged.error.kind === "unassigned") {
       say(`到達確認 ${name} (quint run): 到達せず (${seconds(r)})`);
       fail(`${name} にランダム実行で到達できず、どの検査範囲にも割り当てられていません`);
@@ -146,7 +197,7 @@ export const runChecks = async (options: CheckOptions): Promise<number> => {
   }
 
   if (options.verifyReach) {
-    for (const name of reachNames.filter(only)) {
+    for (const name of selection.value.reaches) {
       const depth = reachDepths[name];
       if (depth === undefined) {
         say(`到達確認 ${name} (quint verify): 未実行。必要なステップ数が、1回の検査の時間の目安を超えるため`);
@@ -169,13 +220,13 @@ export const runChecks = async (options: CheckOptions): Promise<number> => {
     if (verdict !== "holds") fail(`quint verify で不変条件が成立しません\n${v.output}`);
   }
 
-  if (options.mutants || options.mutantsByVerify) failures += await runMutants(options, say);
+  if (options.mutants || options.mutantsByVerify) failures += await runMutants(options, selection.value.mutants, say);
   return failures === 0 ? 0 : 1;
 };
 
-const runMutants = async (options: CheckOptions, say: (s: string) => void): Promise<number> => {
+const runMutants = async (options: CheckOptions, names: readonly string[], say: (s: string) => void): Promise<number> => {
   let undetected = 0;
-  const selected: readonly Mutation[] = mutants.filter((m) => options.only === undefined || options.only === m.name);
+  const selected: readonly Mutation[] = mutants.filter((m) => names.includes(m.name));
   for (const mutant of selected) {
     const dir = path.join(checkOutDir, "mutants", mutant.name);
     const mutated = mutant.apply(sessionModule);

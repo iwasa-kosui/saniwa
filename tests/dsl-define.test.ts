@@ -20,9 +20,10 @@ describe("型の定義が出典を保持する", () => {
     expect(defineUri("Plain", { schemes: ["https"] }).decl).not.toHaveProperty("sources");
   });
 
-  it("RedirectUri は RFC 6749 の出典を持つ", () => {
+  it("RedirectUri は RFC 6749 の出典と、https だけを許す設計判断の出典を持つ", () => {
     const sources = RedirectUri.decl.kind === "uri" ? (RedirectUri.decl.sources ?? []) : [];
-    expect(sources.length).toBeGreaterThan(0);
-    expect(sources.every((s) => s.document === "RFC 6749")).toBe(true);
+    expect(sources.filter((s) => s.document === "RFC 6749")).toHaveLength(2);
+    expect(sources.filter((s) => s.document === "saniwa 設計判断")).toHaveLength(1);
+    expect(sources.every((s) => s.document === "RFC 6749" || s.document === "saniwa 設計判断")).toBe(true);
   });
 });

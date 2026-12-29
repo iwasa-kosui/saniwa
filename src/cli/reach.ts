@@ -1,4 +1,5 @@
 import { Result } from "../result.ts";
+import type { TlcOutcome } from "./tlc.ts";
 
 export type RandomReachOutput = {
   readonly output: string;
@@ -43,3 +44,42 @@ export const judgeRandomReach = (
     }
   }
 };
+
+export type ScopeReachVerdict = "reached" | "unreached" | "undetermined";
+
+export const judgeScopeReach = (outcome: TlcOutcome): ScopeReachVerdict => {
+  switch (outcome.kind) {
+    case "observed":
+      return "reached";
+    case "unobserved":
+      return "unreached";
+    case "exhausted":
+    case "partial":
+    case "violated":
+    case "error":
+      return "undetermined";
+  }
+};
+
+export type ScopeReachRun = {
+  readonly outcome: TlcOutcome;
+  readonly milliseconds: number;
+  readonly problems: readonly string[];
+};
+
+export type ScopeReachReport =
+  | { readonly kind: "judged"; readonly scope: string; readonly verdict: ScopeReachVerdict; readonly run: ScopeReachRun }
+  | { readonly kind: "not-run"; readonly scope: string; readonly message: string };
+
+export const resolveDeferredReach = (
+  scopes: readonly string[],
+  run: (scope: string) => Promise<Result<ScopeReachRun, string>>,
+): Promise<readonly ScopeReachReport[]> =>
+  scopes.reduce<Promise<readonly ScopeReachReport[]>>(async (previous, scope) => {
+    const done = await previous;
+    const r = await run(scope);
+    const report: ScopeReachReport = r.ok
+      ? { kind: "judged", scope, verdict: judgeScopeReach(r.value.outcome), run: r.value }
+      : { kind: "not-run", scope, message: r.error };
+    return [...done, report];
+  }, Promise.resolve([]));

@@ -18,12 +18,13 @@ export const rfcCodeReuse = spec("RFC 6749", "4.1.2", "MUST", "使用済みの�
 export const rfcCodeRevoke = spec("RFC 6749", "4.1.2", "SHOULD", "再提示されたコードから発行済みのトークンを失効させる");
 export const rfcExchange = spec("RFC 6749", "4.1.3", "MUST", "コード交換の client_id は、コード発行時の値と一致する。redirect_uri の一致は、認可リクエストに含まれていた場合に求められる");
 export const rfcRedirectFragment = spec("RFC 6749", "3.1.2", "MUST", "リダイレクトエンドポイントの URI にフラグメントを含めない");
-export const rfcRedirectTls = spec("RFC 6749", "3.1.2.1", "SHOULD", "response type が code か token のとき、リダイレクトエンドポイントに TLS の利用を求める。モデルは https だけを許す");
+export const rfcRedirectTls = spec("RFC 6749", "3.1.2.1", "SHOULD", "response type が code か token のとき、または機微な認証情報が開かれたネットワーク上を送られるとき、リダイレクトエンドポイントに TLS の利用を求める。規格は https 以外のスキームを禁じていない");
 export const pkceBinding = spec("RFC 7636", "4.4", "MUST", "code_challenge を認可コードに紐づけて保持する");
 export const pkceVerify = spec("RFC 7636", "4.6", "MUST", "code_verifier から code_challenge を計算して照合し、一致しなければ invalid_grant を返す");
 export const pkceS256 = spec("RFC 7636", "4.2", "強さの語なし", "S256 は code_challenge = BASE64URL(SHA256(ASCII(code_verifier)))");
 export const pkceVerifierFormat = spec("RFC 7636", "4.1", "強さの語なし", "code_verifier は43から128文字の unreserved 文字である");
 export const designOrder = design("操作順序", "操作の順序は create、select_account、login、consent とする。確認した節（Core 3.1.2.1 から 3.1.2.3 と prompt=create の仕様）に順序の規定が見当たらないため、saniwa が決めた");
+export const designRedirectHttps = design("リダイレクトのスキーム", "リダイレクトエンドポイントの URI には https だけを許す。RFC 6749 3.1.2.1 は TLS の利用を求めるが https 以外のスキームを禁じていないため、saniwa が決めた");
 export const designCreateConflict = design("create併用", "create と他の値の併用は規格では非推奨にとどまるが、saniwa は invalid_request で拒否する");
 export const designBrowser = design("開始元ブラウザ", "操作はリクエストを開始したブラウザからだけ受け付ける");
 export const rfc9700RedirectExact = spec("RFC 9700", "2.1", "MUST", "redirect_uri は登録値と文字列として完全一致したときだけ受理する。正規化も前方一致も行わない。ネイティブアプリの localhost のポート番号だけは規格上の例外だが、このモデルでは扱わない");

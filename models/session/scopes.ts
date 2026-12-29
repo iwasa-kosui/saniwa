@@ -29,6 +29,7 @@ import {
   reachMaxAgeStale,
   reachMaxAgeZero,
   reachMaxAgeZeroConsent,
+  reachMaxAgeZeroTabs,
   reachNone,
   reachNoPrompt,
   reachNoRedirect,
@@ -278,6 +279,24 @@ export const maxAge = defineScope({
   excluded: ["max_age と他の prompt の組み合わせ、id_token_hint は選ばない。時刻は 0 から 3 まで、max_age は なし、0 秒、1 秒を選ぶ。ブラウザは1個である"],
 });
 
+export const maxAgeTabs = defineScope({
+  name: "maxAgeTabs",
+  summary: "同じブラウザの2つのタブが max_age=0 で、同じアカウントがそれぞれでログインする。一方のログインが認証時刻を進めても、他方のログインを無効にせず、再ログインなしで両方が発行できる",
+  values: valuesOf({
+    ...base,
+    requests: 2,
+    codes: 2,
+    maxTime: 2,
+    maxAges: [0],
+    scenarios: [0, 1],
+  }),
+  actions: [tick, startRequestAction, loginAction, consentAction, completeAction, logoutAction],
+  invariants: [maxAgeHonored, maxAgeZeroAuthenticated, consentRequired, sessionAtIssuance],
+  reaches: [reachMaxAgeZeroTabs],
+  mutants: [],
+  excluded: ["アカウント、ブラウザ、クライアントは1個、max_age は 0 秒だけを選ぶ。max_age と他の prompt の組み合わせ、id_token_hint は選ばない。時刻は 0 から 2 までである"],
+});
+
 export const idTokenHint = defineScope({
   name: "idTokenHint",
   summary: "id_token_hint と複数アカウント。ヒントと異なるアカウントではコードを発行しない",
@@ -394,5 +413,5 @@ export const invalidRequest = defineScope({
 
 export const scopes = [
   promptNone, promptLogin, promptConsent, promptSelectAccount, promptCreate, promptAbsent, promptCombination,
-  maxAge, idTokenHint, concurrentRequests, foreignBrowser, exchangeBinding, exchangeReplay, invalidRequest,
+  maxAge, maxAgeTabs, idTokenHint, concurrentRequests, foreignBrowser, exchangeBinding, exchangeReplay, invalidRequest,
 ] as const;
