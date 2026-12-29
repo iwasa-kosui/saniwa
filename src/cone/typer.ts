@@ -59,6 +59,8 @@ const typeOf = (typer: Typer, e: Expr, env: TypeEnv): TyType | undefined => {
     }
     case "with":
       return go(e.target);
+    case "constraint":
+      return Ty.bool;
     case "some":
     case "none":
       return Ty.option(e.inner);

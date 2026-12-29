@@ -7,9 +7,12 @@ const mapEntries = (entries: readonly MapEntry[], f: (e: Expr) => Expr): MapEntr
   entries.map((x) => ({ key: f(x.key), value: f(x.value) }));
 
 const mapBranches = (branches: readonly MatchBranch[], f: (e: Expr) => Expr): MatchBranch[] =>
-  branches.map((b) => (b.binder === undefined
-    ? { variant: b.variant, body: f(b.body) }
-    : { variant: b.variant, binder: b.binder, body: f(b.body) }));
+  branches.map((b) => ({
+    variant: b.variant,
+    ...(b.binder === undefined ? {} : { binder: b.binder }),
+    body: f(b.body),
+    ...(b.constraint === undefined ? {} : { constraint: b.constraint }),
+  }));
 
 export const mapChildren = (e: Expr, f: (child: Expr) => Expr): Expr => {
   switch (e.kind) {
@@ -41,6 +44,8 @@ export const mapChildren = (e: Expr, f: (child: Expr) => Expr): Expr => {
       return { kind: e.kind, value: f(e.value), okTy: e.okTy, errTy: e.errTy };
     case "err":
       return { kind: e.kind, value: f(e.value), okTy: e.okTy, errTy: e.errTy };
+    case "constraint":
+      return { kind: e.kind, constraint: e.constraint, body: f(e.body) };
     case "not":
       return { kind: e.kind, operand: f(e.operand) };
     case "binary":
@@ -48,7 +53,13 @@ export const mapChildren = (e: Expr, f: (child: Expr) => Expr): Expr => {
     case "if":
       return { kind: e.kind, cond: f(e.cond), whenTrue: f(e.whenTrue), whenFalse: f(e.whenFalse) };
     case "match":
-      return { kind: e.kind, scrutinee: f(e.scrutinee), scrutineeTy: e.scrutineeTy, branches: mapBranches(e.branches, f) };
+      return {
+        kind: e.kind,
+        scrutinee: f(e.scrutinee),
+        scrutineeTy: e.scrutineeTy,
+        branches: mapBranches(e.branches, f),
+        ...(e.constraint === undefined ? {} : { constraint: e.constraint }),
+      };
     case "let":
       return { kind: e.kind, name: e.name, value: f(e.value), body: f(e.body) };
     case "call":

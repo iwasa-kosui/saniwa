@@ -9,6 +9,7 @@ import {
   boolT,
   choice,
   constant,
+  constraint,
   defineModule,
   fn1,
   guard,
@@ -23,12 +24,12 @@ import {
   setLit,
   setOf,
   some,
-  spec,
   stateVar,
   stepMatchOption,
   steps,
 } from "../src/dsl/core.ts";
 import type { ActionDef } from "../src/ir/ir.ts";
+import { testConstraint, testProvenance } from "./fixtures/provenance.ts";
 import { check } from "../src/check/check.ts";
 import { Cone } from "../src/cone/cone.ts";
 import { bindingExpr, Definitions, stepExprs } from "../src/cone/definitions.ts";
@@ -46,8 +47,6 @@ const must = <T>(r: { readonly ok: true; readonly value: T } | { readonly ok: fa
 const ident = (s: string): Ident => must(Ident.parse(s));
 const names = (xs: readonly { readonly name: Ident }[]): readonly string[] => xs.map((x) => x.name);
 
-const source = spec("RFC 6749", "3.1.2", "MUST", "試験用の出典");
-
 const a = stateVar("a", intT);
 const b = stateVar("b", intT);
 const c = stateVar("c", intT);
@@ -59,17 +58,17 @@ const opt = stateVar("opt", optionOf(intT));
 const opt2 = stateVar("opt2", optionOf(intT));
 const flag = stateVar("flag", boolT);
 
-const limit = constant("limit", intT, int(3));
-const unusedConst = constant("unusedConst", intT, int(9));
+const limit = constant("limit", intT, int(3), testConstraint("limit"));
+const unusedConst = constant("unusedConst", intT, int(9), testConstraint("unusedConst"));
 const choices = choice("choices", setOf(intT), setLit(intT, int(1), int(2)));
 const noChoices = choice("noChoices", setOf(intT), setLit(intT));
-const altLimit = constant("altLimit", intT, int(5));
+const altLimit = constant("altLimit", intT, int(5), testConstraint("altLimit"));
 
-const bump = fn1({ name: "bump", role: "helper", summary: "上限を足す", sources: [] }, ["x", intT], intT, (x) => x.add(limit));
-const outer = fn1({ name: "outer", role: "helper", summary: "bump を呼ぶ", sources: [] }, ["x", intT], intT, (x) => bump.call(x));
-const unusedFn = fn1({ name: "unusedFn", role: "helper", summary: "どこからも呼ばれない", sources: [] }, ["x", intT], intT, (x) => x.add(unusedConst));
-const alt = fn1({ name: "alt", role: "helper", summary: "抽象本体から呼ばれる", sources: [] }, ["x", intT], intT, (x) => x.add(altLimit));
-const abstracted = fn1({ name: "abstracted", role: "helper", summary: "抽象で置換される", sources: [] }, ["x", intT], intT, (x) => x);
+const bump = fn1({ name: "bump", summary: "上限を足す" }, ["x", intT], intT, (x) => x.add(limit));
+const outer = fn1({ name: "outer", summary: "bump を呼ぶ" }, ["x", intT], intT, (x) => bump.call(x));
+const unusedFn = fn1({ name: "unusedFn", summary: "どこからも呼ばれない" }, ["x", intT], intT, (x) => x.add(unusedConst));
+const alt = fn1({ name: "alt", summary: "抽象本体から呼ばれる" }, ["x", intT], intT, (x) => x.add(altLimit));
+const abstracted = fn1({ name: "abstracted", summary: "抽象で置換される" }, ["x", intT], intT, (x) => x);
 
 const allVars = [a, b, c, d, g, floor, pool, opt, opt2, flag];
 
@@ -89,6 +88,7 @@ const initialization = steps(
 const moduleOf = (actions: readonly ActionDef[]): Module =>
   defineModule({
     name: "tiny",
+    ...testProvenance,
     types: [],
     externs: [],
     consts: [limit, unusedConst, choices, noChoices, altLimit],
@@ -97,13 +97,13 @@ const moduleOf = (actions: readonly ActionDef[]): Module =>
     init: initialization,
     actions,
     invariants: [
-      invariant("onlyA", "a だけを読む", [source], a.le(int(100))),
-      invariant("viaFn", "関数を通して a を読む", [source], outer.call(a).le(int(100))),
-      invariant("flagged", "flag を読む", [source], flag),
+      invariant("onlyA", testConstraint("onlyA"), a.le(int(100))),
+      invariant("viaFn", testConstraint("viaFn"), outer.call(a).le(int(100))),
+      invariant("flagged", testConstraint("flagged"), flag),
     ],
     reaches: [reach("reachC", "c を読む", c.gt(int(1)))],
     typeAbstractions: [],
-    fnAbstractions: [abstractFn1(abstracted, ["検査用"], (x) => alt.call(x))],
+    fnAbstractions: [abstractFn1(abstracted, ["検査用"], testConstraint("abstracted"), (x) => alt.call(x))],
     scopes: [],
   });
 
@@ -359,9 +359,10 @@ describe("影響錐: 錐の中の変数を変えるアクションが無い場�
 
   it("補ったアクションの名前は、状態変数、定数、不変条件、到達確認の名前とも衝突する名前を避ける", () => {
     const stutterVar = stateVar("stutter", intT);
-    const stutterConst = constant("stutter1", intT, int(1));
+    const stutterConst = constant("stutter1", intT, int(1), testConstraint("stutter1"));
     const m = defineModule({
       name: "names",
+    ...testProvenance,
       types: [],
       externs: [],
       consts: [stutterConst],
@@ -370,8 +371,8 @@ describe("影響錐: 錐の中の変数を変えるアクションが無い場�
       init: steps(initial(stutterVar, int(0)), initial(d, int(0))),
       actions: [onlyD],
       invariants: [
-        invariant("stutter2", "stutter を読む", [source], stutterVar.le(stutterConst)),
-        invariant("stutter3", "stutter を読む", [source], stutterVar.le(int(5))),
+        invariant("stutter2", testConstraint("stutter2"), stutterVar.le(stutterConst)),
+        invariant("stutter3", testConstraint("stutter3"), stutterVar.le(int(5))),
       ],
       reaches: [reach("stutter4", "stutter を読む", stutterVar.gt(int(1)))],
       typeAbstractions: [],
@@ -406,6 +407,7 @@ describe("影響錐: 対象の指定", () => {
   it("状態変数を読まない式を拒否する", () => {
     const m = defineModule({
       name: "constantOnly",
+    ...testProvenance,
       types: [],
       externs: [],
       consts: [],
@@ -413,7 +415,7 @@ describe("影響錐: 対象の指定", () => {
       vars: [a],
       init: { binds: [], steps: [initial(a, int(0))] },
       actions: [incA],
-      invariants: [invariant("trivial", "常に真", [source], int(1).le(int(2)))],
+      invariants: [invariant("trivial", testConstraint("trivial"), int(1).le(int(2)))],
       reaches: [],
       typeAbstractions: [],
       fnAbstractions: [],
@@ -444,11 +446,60 @@ describe("影響錐: セッションのモデル", () => {
         }
         const formulas = [...r.module.invariants.map((i) => i.formula), ...r.module.reaches.map((x) => x.formula)];
         expect([...Definitions.uses(defs, formulas).vars].filter((v) => !cone.has(v)), label).toEqual([]);
-        const rechecked = check(r.module);
+        const rechecked = check(r.module, { coverage: false });
         expect(rechecked.ok ? [] : rechecked.error, label).toEqual([]);
         expect(emitQuint(r.module).ok, label).toBe(true);
         expect(JSON.stringify(reduced(r.module, target).module), label).toBe(JSON.stringify(r.module));
       }
     }
+  });
+});
+
+describe("影響錐: 制約の式", () => {
+  const gate = fn1({ name: "gate", summary: "上限以下か判定する" }, ["n", intT], boolT, (n) => constraint(testConstraint("gate"), n.le(limit)));
+  const constrained = defineModule({
+    name: "constrained",
+    ...testProvenance,
+    types: [],
+    externs: [],
+    consts: [limit, unusedConst],
+    fns: [gate],
+    vars: [a, b, d],
+    init: steps(initial(a, int(0)), initial(b, int(0)), initial(d, int(0))),
+    actions: [
+      action("incA", "a を増やす", steps(assign(a, a.add(int(1))))),
+      action("incB", "b を増やす", steps(assign(b, b.add(int(1))))),
+      action("incD", "d を増やす", steps(assign(d, d.add(int(1))))),
+    ],
+    invariants: [
+      invariant("readsB", testConstraint("readsB"), constraint(testConstraint("readsBInside"), b.ge(int(0)))),
+      invariant("readsAViaFn", testConstraint("readsAViaFn"), gate.call(a)),
+    ],
+    reaches: [],
+    typeAbstractions: [],
+    fnAbstractions: [],
+    scopes: [],
+  });
+
+  it("制約の中の式が読む状態変数だけを錐に含める", () => {
+    const r = reduced(constrained, targetOf(["readsB"]));
+    expect(keptVars(r)).toEqual(["b"]);
+    expect(names(r.module.actions)).toEqual(["incB"]);
+  });
+
+  it("制約を持つ関数が読む定数と関数を残し、制約の式は縮約の前後で変わらない", () => {
+    const r = reduced(constrained, targetOf(["readsAViaFn"]));
+    expect(keptVars(r)).toEqual(["a"]);
+    expect(names(r.module.consts)).toEqual(["limit"]);
+    expect(names(r.module.fns)).toEqual(["gate"]);
+    expect(JSON.stringify(r.module.fns)).toBe(JSON.stringify(constrained.fns));
+    const checked = check(r.module, { coverage: false });
+    expect(checked.ok ? [] : checked.error).toEqual([]);
+  });
+
+  it("縮約した結果の Quint は、制約の式を中の式として出力する", () => {
+    const r = reduced(constrained, targetOf(["readsAViaFn"]));
+    const emitted = emitQuint(r.module);
+    expect(emitted.ok && emitted.value.source).toContain("pure def gate(n: int): bool = (n <= limit)");
   });
 });

@@ -1,6 +1,9 @@
 import { defineModule } from "../../src/dsl/core.ts";
 import { fnAbstractions, typeAbstractions } from "./abstractions.ts";
+import { decisions } from "./decisions.ts";
+import { documents } from "./documents.ts";
 import { invariants, reaches } from "./invariants.ts";
+import { requirements } from "./requirements.ts";
 import {
   codeLifetime,
   externs,
@@ -8,12 +11,19 @@ import {
   registeredRedirects,
   ruleFns,
 } from "./rules.ts";
+import { notAppliedRequirements } from "./notapplied.ts";
 import { scopes } from "./scopes.ts";
 import { allTypes } from "./types.ts";
+import { unaddressedRequirements } from "./unaddressed.ts";
 import { actions, consts as universeConsts, initialization, stateVars } from "./world.ts";
 
 export const sessionModule = defineModule({
   name: "session",
+  documents,
+  requirements,
+  decisions,
+  unaddressed: unaddressedRequirements,
+  notApplied: notAppliedRequirements,
   types: allTypes,
   externs,
   consts: [codeLifetime, registeredRedirects, initialPending, ...universeConsts],

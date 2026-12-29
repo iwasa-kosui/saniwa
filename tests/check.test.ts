@@ -47,27 +47,6 @@ describe("静的検査", () => {
     expect(kindsOf(withBody("hintMismatch", partial))).toContain("nonExhaustiveMatch");
   });
 
-  it("条文の参照が無い規則を検出する", () => {
-    expect(kindsOf(withFn("uriExactMatch", (f) => ({ ...f, sources: [] })))).toContain("missingSource");
-    const noSourceInvariant: Module = {
-      ...sessionModule,
-      invariants: sessionModule.invariants.map((i, n) => (n === 0 ? { ...i, sources: [] } : i)),
-    };
-    expect(kindsOf(noSourceInvariant)).toContain("missingSource");
-  });
-
-  it("補助の関数は出典が無くてよい", () => {
-    expect(kindsOf(withFn("soleCandidate", (f) => ({ ...f, sources: [] })))).toEqual([]);
-  });
-
-  it("設計判断の出典は saniwa の文書にだけ記録できる", () => {
-    const bad = withFn("uriExactMatch", (f) => ({
-      ...f,
-      sources: f.sources.map((s) => ({ ...s, document: "RFC 6749" as const, level: "設計判断" as const })),
-    }));
-    expect(kindsOf(bad)).toContain("invalidSource");
-  });
-
   it("純粋関数が状態変数を参照することを検出する", () => {
     expect(kindsOf(withBody("authTimeOf", { kind: "ref", name: ident("clock") }))).toContain("impureReference");
   });
@@ -123,7 +102,7 @@ describe("静的検査", () => {
           returns: Ty.named(typeName("Digest")),
           failure: Ty.named(typeName("PromptError")),
           runtime: must(RuntimeKey.parse("std.sign")),
-          sources: sessionModule.externs[0]?.sources ?? [],
+          constraint: sessionModule.externs[0]?.constraint ?? must({ ok: false, error: "外部関数がありません" }),
         },
       ],
     };
@@ -247,7 +226,10 @@ describe("初期値の式", () => {
 });
 
 describe("整数と期間のリテラル", () => {
-  const literalKinds = (e: Expr): readonly CheckErrorKind[] => kindsOf(withBody("authTimeOf", e));
+  const literalKinds = (e: Expr): readonly CheckErrorKind[] => {
+    const r = check(withBody("authTimeOf", e), { coverage: false });
+    return r.ok ? [] : r.error.map((x) => x.kind);
+  };
 
   it("小数の整数リテラルを検出する", () => {
     expect(literalKinds({ kind: "int", value: 1.5 })).toContain("invalidLiteral");

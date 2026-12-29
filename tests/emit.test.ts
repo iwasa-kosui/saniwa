@@ -3,6 +3,7 @@ import { emitQuint } from "../src/emit/quint/emit.ts";
 import { Ty } from "../src/ir/ir.ts";
 import type { ActionDef, Expr, FnAbstraction, FnDef, InvariantDef, Module, ReachDef } from "../src/ir/ir.ts";
 import { Ident, IdValue, TypeName, VariantName } from "../src/ir/name.ts";
+import { testMeta } from "./fixtures/provenance.ts";
 
 const must = <T>(r: { readonly ok: true; readonly value: T } | { readonly ok: false; readonly error: unknown }): T => {
   if (!r.ok) throw new Error(`名前が不正です: ${JSON.stringify(r.error)}`);
@@ -21,6 +22,11 @@ const intSet = (...items: readonly number[]): Expr => ({ kind: "setLit", elem: T
 
 const empty: Module = {
   name: ident("tiny"),
+  documents: [],
+  requirements: [],
+  decisions: [],
+  unaddressed: [],
+  notApplied: [],
   types: [],
   externs: [],
   consts: [],
@@ -35,7 +41,7 @@ const empty: Module = {
   scopes: [],
 };
 
-const invariantOf = (formula: Expr): InvariantDef => ({ name: ident("inv"), summary: "検査", formula, sources: [] });
+const invariantOf = (formula: Expr): InvariantDef => ({ name: ident("inv"), constraint: testMeta("inv"), formula });
 const reachOf = (formula: Expr): ReachDef => ({ name: ident("reachInv"), summary: "到達", formula });
 const withInvariant = (formula: Expr): Module => ({ ...empty, invariants: [invariantOf(formula)] });
 
@@ -180,9 +186,9 @@ describe("Quint で表せない式の検査", () => {
     }
   });
 
-  const fnOf = (name: string, body: Expr): FnDef => ({ name: ident(name), role: "helper", summary: "関数", params: [], returns: Ty.int, body, sources: [] });
+  const fnOf = (name: string, body: Expr): FnDef => ({ name: ident(name), summary: "関数", params: [], returns: Ty.int, body });
   const callOf = (name: string): Expr => ({ kind: "call", fn: ident(name), args: [] });
-  const abstractionOf = (fn: string, body: Expr): FnAbstraction => ({ fn: ident(fn), params: [], returns: Ty.int, body, excluded: [] });
+  const abstractionOf = (fn: string, body: Expr): FnAbstraction => ({ fn: ident(fn), params: [], returns: Ty.int, body, excluded: [], constraint: testMeta("abstraction") });
 
   it("関数の抽象の本体を検査する", () => {
     for (const [, e] of unrepresentable) {
@@ -231,7 +237,7 @@ describe("ID 型の代表値", () => {
       ...empty,
       types: [{ kind: "string", name: typeName("PromptParam"), charset: "ascii" }],
       typeAbstractions: [
-        { kind: "representatives", concrete: typeName("PromptParam"), representatives: [{ label: must(IdValue.parse("prompt_empty")), value: "" }], excluded: [] },
+        { kind: "representatives", concrete: typeName("PromptParam"), representatives: [{ label: must(IdValue.parse("prompt_empty")), value: "" }], excluded: [], constraint: testMeta("representatives") },
       ],
       invariants: [invariantOf({ kind: "quantify", op: "forall", set: { kind: "representatives", type: typeName("PromptParam") }, param: ident("p"), body: tru })],
     };

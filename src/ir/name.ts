@@ -20,6 +20,8 @@ const identPattern = /^[a-z][A-Za-z0-9]*$/u;
 const valuePattern = /^[a-z][a-z0-9_]*$/u;
 const sectionPattern = /^\S+$/u;
 const runtimeKeyPattern = /^[a-z][a-z0-9.]*$/u;
+const documentIdPattern = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/u;
+const provenanceIdPattern = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*(?:\/[a-z0-9]+(?:-[a-z0-9]+)*)+$/u;
 
 const invalid = (category: string, text: string): Result<never, NameError> =>
   Result.err({ kind: "invalidName", category, text });
@@ -59,4 +61,29 @@ const isRuntimeKey = (s: string): s is RuntimeKey => runtimeKeyPattern.test(s);
 export const RuntimeKey = {
   parse: (s: string): Result<RuntimeKey, NameError> =>
     isRuntimeKey(s) ? Result.ok(s) : invalid("実行時ライブラリの鍵", s),
+};
+
+export type DocumentId = Brand<string, "DocumentId">;
+const isDocumentId = (s: string): s is DocumentId => documentIdPattern.test(s);
+export const DocumentId = {
+  parse: (s: string): Result<DocumentId, NameError> => (isDocumentId(s) ? Result.ok(s) : invalid("文書の識別子", s)),
+};
+
+export type RequirementId = Brand<string, "RequirementId">;
+const isRequirementId = (s: string): s is RequirementId => provenanceIdPattern.test(s);
+export const RequirementId = {
+  parse: (s: string): Result<RequirementId, NameError> => (isRequirementId(s) ? Result.ok(s) : invalid("要求の識別子", s)),
+  documentOf: (id: RequirementId): string => id.slice(0, id.indexOf("/")),
+};
+
+export type DecisionId = Brand<string, "DecisionId">;
+const isDecisionId = (s: string): s is DecisionId => provenanceIdPattern.test(s);
+export const DecisionId = {
+  parse: (s: string): Result<DecisionId, NameError> => (isDecisionId(s) ? Result.ok(s) : invalid("設計判断の識別子", s)),
+};
+
+export type ConstraintId = Brand<string, "ConstraintId">;
+const isConstraintId = (s: string): s is ConstraintId => provenanceIdPattern.test(s);
+export const ConstraintId = {
+  parse: (s: string): Result<ConstraintId, NameError> => (isConstraintId(s) ? Result.ok(s) : invalid("制約の識別子", s)),
 };

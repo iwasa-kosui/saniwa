@@ -1,5 +1,5 @@
 import { check } from "./check/check.ts";
-import type { CheckError } from "./check/check.ts";
+import type { CheckError, CheckOptions } from "./check/check.ts";
 import { describeConeError } from "./cone/describe.ts";
 import { groupFileSuffix, planScope } from "./cone/plan.ts";
 import type { ScopeGroup } from "./cone/plan.ts";
@@ -33,8 +33,8 @@ const planScopes = (checked: Module): Result<readonly ScopePlan[], ReduceError> 
   return Result.ok(plans);
 };
 
-export const generateQuint = (m: Module): Result<QuintOutput, PipelineError> => {
-  const checked = check(m);
+export const generateQuint = (m: Module, options?: CheckOptions): Result<QuintOutput, PipelineError> => {
+  const checked = check(m, options);
   if (!checked.ok) return Result.err({ stage: "check", errors: checked.error });
   const emitted = emitQuint(checked.value);
   if (!emitted.ok) return Result.err({ stage: "emit", errors: emitted.error });

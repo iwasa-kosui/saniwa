@@ -5,12 +5,13 @@ import type {
   FnAbstraction,
   Module,
   Param,
-  Source,
   Ty as TyType,
   TypeDecl,
 } from "../ir/ir.ts";
 import { Ty } from "../ir/ir.ts";
 import { Result } from "../result.ts";
+import { analyzeJudgement } from "./judgement.ts";
+import { checkProvenance } from "./provenance.ts";
 
 export type CheckErrorKind =
   | "duplicateName"
@@ -19,7 +20,11 @@ export type CheckErrorKind =
   | "arity"
   | "nonExhaustiveMatch"
   | "missingSource"
+  | "missingReason"
   | "invalidSource"
+  | "hiddenJudgement"
+  | "unaddressedRequirement"
+  | "unreferencedRequirement"
   | "impureReference"
   | "invalidActionStructure"
   | "invalidInit"
@@ -72,7 +77,9 @@ export const describeConstraintViolation = (decl: TypeDecl, value: string): stri
   }
 };
 
-export const check = (m: Module): Result<Module, readonly CheckError[]> => {
+export type CheckOptions = { readonly coverage: boolean };
+
+export const check = (m: Module, options: CheckOptions = { coverage: true }): Result<Module, readonly CheckError[]> => {
   const errors: CheckError[] = [];
   const fail = (kind: CheckErrorKind, location: string, message: string): void => {
     errors.push({ kind, location, message });
@@ -157,13 +164,6 @@ export const check = (m: Module): Result<Module, readonly CheckError[]> => {
   const declOf = (t: TyType): TypeDecl | undefined => (t.kind === "named" ? types.get(t.name) : undefined);
   const isStringKind = (t: TyType): boolean => declOf(t)?.kind === "string";
 
-  const checkSource = (s: Source, location: string): void => {
-    if (s.note.trim() === "") fail("invalidSource", location, "出典の説明が空です");
-    if ((s.level === "設計判断") !== (s.document === "saniwa 設計判断")) {
-      fail("invalidSource", location, "設計判断は文書 saniwa 設計判断 の出典としてのみ記録できます");
-    }
-  };
-
   const showTy = Ty.show;
   const expect = (actual: TyType | undefined, expected: TyType, location: string, what: string): void => {
     if (actual !== undefined && !Ty.equals(actual, expected)) {
@@ -179,8 +179,6 @@ export const check = (m: Module): Result<Module, readonly CheckError[]> => {
     for (const p of e.params) validTy(p.ty, `外部関数 ${e.name}.${p.name}`);
     validTy(e.returns, `外部関数 ${e.name}`);
     if (e.failure !== undefined) validTy(e.failure, `外部関数 ${e.name}`);
-    if (e.sources.length === 0) fail("missingSource", `外部関数 ${e.name}`, "出典がありません");
-    e.sources.forEach((s) => checkSource(s, `外部関数 ${e.name}`));
     fnSigs.set(e.name, { params: e.params, returns: signatureOfExtern(e), index: -1 });
   }
 
@@ -360,6 +358,10 @@ export const check = (m: Module): Result<Module, readonly CheckError[]> => {
         expect(go(e.value), e.errTy, location, "err の注釈");
         validTy(e.okTy, location);
         return Ty.result(e.okTy, e.errTy);
+      }
+      case "constraint": {
+        expect(go(e.body), Ty.bool, location, `制約 ${e.constraint.id} の式`);
+        return Ty.bool;
       }
       case "not": {
         expect(go(e.operand), Ty.bool, location, "not の引数");
@@ -593,8 +595,7 @@ export const check = (m: Module): Result<Module, readonly CheckError[]> => {
     const allowed = new Set([...m.externs.map((x) => x.name), ...m.fns.slice(0, index).map((x) => x.name)]);
     const scope = new Map(f.params.map((p): [string, TyType] => [p.name, p.ty]));
     expect(infer(f.body, scope, "pure", loc, allowed), f.returns, loc, "戻り値");
-    if (f.role === "rule" && f.sources.length === 0) fail("missingSource", loc, "規則に条文の出典がありません");
-    f.sources.forEach((s) => checkSource(s, loc));
+    if (f.exception !== undefined && f.exception.reason.trim() === "") fail("missingReason", loc, "判断の例外に理由がありません");
   });
 
   for (const v of m.vars) {
@@ -679,8 +680,6 @@ export const check = (m: Module): Result<Module, readonly CheckError[]> => {
     const loc = `不変条件 ${i.name}`;
     claim(i.name, "不変条件");
     expect(infer(i.formula, new Map(), "state", loc, undefined), Ty.bool, loc, "式");
-    if (i.sources.length === 0) fail("missingSource", loc, "不変条件に条文の出典がありません");
-    i.sources.forEach((s) => checkSource(s, loc));
   }
   for (const r of m.reaches) {
     const loc = `到達確認 ${r.name}`;
@@ -726,12 +725,6 @@ export const check = (m: Module): Result<Module, readonly CheckError[]> => {
     if (sc.actions.length === 0) fail("invalidScope", loc, "有効にするアクションがありません");
     if (sc.invariants.length === 0) fail("invalidScope", loc, "対象の不変条件がありません");
     if (sc.reaches.length === 0) fail("invalidScope", loc, "到達確認がありません");
-  }
-
-  for (const t of m.types) {
-    if (t.kind !== "id" && t.kind !== "enum" && t.kind !== "record" && t.kind !== "sum") {
-      (t.sources ?? []).forEach((s) => checkSource(s, `型 ${t.name}`));
-    }
   }
 
   const abstractedTypes = new Set<string>();
@@ -783,6 +776,9 @@ export const check = (m: Module): Result<Module, readonly CheckError[]> => {
     abstractedFns.add(a.fn);
     checkAbstraction(a);
   }
+
+  checkProvenance(m, fail, options.coverage);
+  if (options.coverage) for (const p of analyzeJudgement(m).problems) fail("hiddenJudgement", `関数 ${p.fn}`, p.message);
 
   return errors.length === 0 ? Result.ok(m) : Result.err(errors);
 };

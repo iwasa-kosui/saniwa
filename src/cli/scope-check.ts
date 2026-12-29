@@ -75,7 +75,7 @@ const build = async (
   target: ConeTarget,
   reduce: boolean,
 ): Promise<Build> => {
-  const checked = check(m);
+  const checked = check(m, { coverage: false });
   if (!checked.ok) return { error: describePipelineError({ stage: "check", errors: checked.error }) };
   const scoped = applyScope(checked.value, scope);
   const filtered: Module = {

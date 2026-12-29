@@ -1,42 +1,23 @@
 import {
+  applies,
   arm,
   bool,
+  byDecision,
   durationSeconds,
   int,
   invariant,
   matchOption,
   matchSum,
+  partial,
   reach,
   setLit,
   some,
+  stricter,
 } from "../../src/dsl/core.ts";
-import type { Source } from "../../src/ir/ir.ts";
+import type { ConstraintSpec } from "../../src/dsl/core.ts";
+import * as dc from "./decisions.ts";
+import * as rq from "./requirements.ts";
 import { registeredRedirects, s256Challenge } from "./rules.ts";
-import {
-  coreErrors,
-  coreHint,
-  coreHintSubject,
-  coreMaxAge,
-  coreNoneCombination,
-  corePromptDisplay,
-  corePromptLogin,
-  corePromptNone,
-  corePromptNoneError,
-  coreTokenValidation,
-  designBrowser,
-  designConsentRequired,
-  designCreateAuth,
-  designCreateConflict,
-  designLogout,
-  designMaxAgeReauth,
-  coreMaxAgeZero,
-  pkceVerify,
-  registrationCreate,
-  rfcCodeReuse,
-  rfcCodeRevoke,
-  rfcExchange,
-  rfcRedirectError,
-} from "./sources.ts";
 import { Consent, Duration, Operation, Prompt, RedirectError, TokenState } from "./types.ts";
 import {
   cancellations,
@@ -52,16 +33,10 @@ import {
   tokens,
 } from "./world.ts";
 
-const promptHonored = (
-  name: string,
-  summary: string,
-  prompt: "Login" | "SelectAccount" | "Consent" | "Create",
-  sources: readonly Source[],
-) =>
+const promptHonored = (name: string, spec: ConstraintSpec, prompt: "Login" | "SelectAccount" | "Consent" | "Create") =>
   invariant(
     name,
-    summary,
-    sources,
+    spec,
     issuances.forall("issuance", (issuance) =>
       requests.at(issuance.get("request")).get("prompts").contains(Prompt.of(prompt)).implies(
         events.exists("event", (event) =>
@@ -73,8 +48,11 @@ const promptHonored = (
 
 export const consentRequired = invariant(
   "consentRequired",
-  "必要な同意なしにコードを発行しない。発行したアカウントとクライアントの組の同意が記録されている",
-  [coreErrors, designConsentRequired],
+  {
+    id: "session/invariant/consent-required",
+    title: "必要な同意なしにコードを発行しない。発行したアカウントとクライアントの組の同意が記録されている",
+    basis: [byDecision(dc.consentRequiredDecision)],
+  },
   issuances.forall("issuance", (issuance) =>
     consents.contains(Consent.make({
       account: issuance.get("account"),
@@ -84,47 +62,79 @@ export const consentRequired = invariant(
 
 export const loginPromptHonored = promptHonored(
   "loginPromptHonored",
-  "prompt=login のとき、そのリクエスト内の認証なしにコードを発行しない",
+  {
+    id: "session/invariant/login-prompt-honored",
+    title: "prompt=login のとき、そのリクエスト内の認証なしにコードを発行しない",
+    basis: [applies(rq.corePromptLogin), stricter(rq.corePromptDisplayLogin, "SHOULD を必ず適用する。")],
+  },
   "Login",
-  [corePromptDisplay, corePromptLogin],
 );
 export const selectPromptHonored = promptHonored(
   "selectPromptHonored",
-  "prompt=select_account のとき、そのリクエスト内の選択なしにコードを発行しない",
+  {
+    id: "session/invariant/select-prompt-honored",
+    title: "prompt=select_account のとき、そのリクエスト内の選択なしにコードを発行しない",
+    basis: [stricter(rq.corePromptDisplaySelectAccount, "SHOULD を必ず適用する。")],
+  },
   "SelectAccount",
-  [corePromptDisplay],
 );
 export const consentPromptHonored = promptHonored(
   "consentPromptHonored",
-  "prompt=consent のとき、そのリクエスト内の同意なしにコードを発行しない",
+  {
+    id: "session/invariant/consent-prompt-honored",
+    title: "prompt=consent のとき、そのリクエスト内の同意なしにコードを発行しない",
+    basis: [stricter(rq.corePromptDisplayConsent, "SHOULD を必ず適用する。")],
+  },
   "Consent",
-  [corePromptDisplay],
 );
 export const createPromptHonored = promptHonored(
   "createPromptHonored",
-  "prompt=create のとき、そのリクエスト内で登録したアカウント以外にコードを発行しない",
+  {
+    id: "session/invariant/create-prompt-honored",
+    title: "prompt=create のとき、そのリクエスト内で登録したアカウント以外にコードを発行しない",
+    basis: [
+      stricter(rq.registrationCreate, "クライアントが要求してよいというだけの記述に対して、prompt=create を受けたら登録を必ず求める。"),
+      byDecision(dc.createAuthenticates),
+    ],
+  },
   "Create",
-  [registrationCreate, designCreateAuth],
 );
 
 export const nonePendingNever = invariant(
   "nonePendingNever",
-  "prompt=none のリクエストが操作待ちにならない",
-  [corePromptNone, corePromptNoneError],
+  {
+    id: "session/invariant/none-never-pending",
+    title: "prompt=none のリクエストは操作待ちにならず、失敗するときは操作の取り消しではなくエラーコードを返す",
+    basis: [
+      applies(rq.corePromptNone),
+      partial(
+        rq.corePromptNoneError,
+        "失敗するときに、利用者の取り消しの access_denied ではなくエラーコードを返すことまでを確認する。操作が必要だったリクエストが失敗になることは、確認しない。",
+      ),
+      applies(rq.corePromptNoneNoInteraction),
+    ],
+  },
   requests.keys().forall("request", (rid) =>
     requests.at(rid).get("prompts").contains(Prompt.of("None")).implies(
       matchSum(requests.at(rid).get("state"), {
         Pending: () => bool(false),
         Issued: () => bool(true),
-        Failed: () => bool(true),
+        Failed: arm("failure", (failure) =>
+          matchSum(failure, {
+            Redirected: arm("error", (error) => error.neq(RedirectError.of("AccessDenied"))),
+            NotRedirected: () => bool(true),
+          })),
       }),
     )),
 );
 
 export const maxAgeHonored = invariant(
   "maxAgeHonored",
-  "発行時点の認証からの経過時間が max_age を超えないか、そのリクエスト内で対象アカウントが認証した",
-  [coreMaxAge, designMaxAgeReauth],
+  {
+    id: "session/invariant/max-age-honored",
+    title: "発行時点の認証からの経過時間が max_age を超えないか、そのリクエスト内で対象アカウントが認証した",
+    basis: [applies(rq.coreMaxAge), byDecision(dc.maxAgeReauth)],
+  },
   issuances.forall("issuance", (issuance) =>
     matchOption(requests.at(issuance.get("request")).get("maxAge"), {
       Some: arm("limit", (limit) =>
@@ -140,8 +150,15 @@ export const maxAgeHonored = invariant(
 
 export const hintHonored = invariant(
   "hintHonored",
-  "id_token_hint と異なるアカウントにコードを発行しない",
-  [coreHint, coreHintSubject],
+  {
+    id: "session/invariant/hint-honored",
+    title: "id_token_hint と異なるアカウントにコードを発行しない",
+    basis: [
+      applies(rq.coreHint),
+      partial(rq.coreSubOtherUser, "sub の指定は無く、id_token_hint の利用者を sub が指す利用者として扱う。"),
+      partial(rq.coreSubPositiveOnly, "sub の指定は無く、id_token_hint の利用者を sub が指す利用者として扱う。"),
+    ],
+  },
   issuances.forall("issuance", (issuance) =>
     matchOption(requests.at(issuance.get("request")).get("idTokenHint"), {
       Some: arm("hinted", (hinted) => issuance.get("account").eq(hinted)),
@@ -151,31 +168,51 @@ export const hintHonored = invariant(
 
 export const sessionAtIssuance = invariant(
   "sessionAtIssuance",
-  "発行時点で、対象アカウントが開始元のブラウザにログインしている",
-  [designLogout],
+  {
+    id: "session/invariant/session-at-issuance",
+    title: "発行時点で、対象アカウントが開始元のブラウザにログインしている",
+    basis: [
+      partial(rq.coreAuthenticateCases, "利用者が未認証の場合だけを扱う。prompt=login の場合は別の不変条件が扱う。"),
+      byDecision(dc.logoutMidway),
+    ],
+  },
   issuances.forall("issuance", (issuance) => issuance.get("hadSession")),
 );
 
 export const foreignBrowserDenied = invariant(
   "foreignBrowserDenied",
-  "開始元と異なるブラウザの操作で、リクエストが進まない",
-  [designBrowser],
+  {
+    id: "session/invariant/foreign-browser-denied",
+    title: "開始元と異なるブラウザの操作で、リクエストが進まない",
+    basis: [byDecision(dc.sameBrowser)],
+  },
   events.forall("event", (event) => event.get("browser").eq(requests.at(event.get("request")).get("browser")))
     .and(cancellations.forall("cancellation", (c) => c.get("browser").eq(requests.at(c.get("request")).get("browser")))),
 );
 
 export const singleExchange = invariant(
   "singleExchange",
-  "1つのコードの交換は最大1回成功する",
-  [rfcCodeReuse],
+  {
+    id: "session/invariant/single-exchange",
+    title: "1つのコードの交換は最大1回成功する",
+    basis: [
+      applies(rq.rfcCodeReuse),
+      applies(rq.coreTokenValidationCodeUnused),
+      partial(rq.rfcExchangeCodeValid, "有効性のうち、使用済みでないことだけを扱う。"),
+      partial(rq.coreTokenValidationCodeValid, "有効性のうち、使用済みでないことだけを扱う。"),
+    ],
+  },
   grants.forall("first", (first) =>
     grants.forall("second", (second) => first.get("code").eq(second.get("code")).implies(first.get("token").eq(second.get("token"))))),
 );
 
 export const replayRevokesTokens = invariant(
   "replayRevokesTokens",
-  "再提示されたコードのトークンは有効でない",
-  [rfcCodeRevoke],
+  {
+    id: "session/invariant/replay-revokes-tokens",
+    title: "再提示されたコードのトークンは有効でない",
+    basis: [stricter(rq.rfcCodeRevoke, "SHOULD を必ず適用する。可能な場合に限る条件を設けない。")],
+  },
   tokens.keys().forall("tokenId", (tokenId) =>
     replayed.contains(tokens.at(tokenId).get("code")).implies(
       tokens.at(tokenId).get("state").eq(TokenState.of("Revoked")),
@@ -184,8 +221,22 @@ export const replayRevokesTokens = invariant(
 
 export const exchangeBound = invariant(
   "exchangeBound",
-  "束縛した値と一致しない交換は成功しない。client_id、redirect_uri、code_verifier、有効期限を照合する",
-  [rfcExchange, pkceVerify, coreTokenValidation],
+  {
+    id: "session/invariant/exchange-bound",
+    title: "束縛した値と一致しない交換は成功しない。client_id、redirect_uri、code_verifier、有効期限を照合する",
+    basis: [
+      partial(rq.rfcExchangeClientId, "コードが発行された client_id との一致だけを扱う。クライアント認証がモデルに無いため、認証されたクライアントへの発行かは確認しない。"),
+      partial(rq.coreTokenValidationCodeIssuedToClient, "コードが発行された client_id との一致だけを扱う。クライアント認証がモデルに無いため、認証されたクライアントへの発行かは確認しない。"),
+      partial(rq.rfcExchangeRedirectUri, "値の一致だけを扱う。モデルの交換は redirect_uri を必ず持つため、欠落の検査は無い。"),
+      applies(rq.coreTokenValidationRedirectUri),
+      applies(rq.rfcCodeBound),
+      applies(rq.pkceVerify),
+      partial(rq.pkceBinding, "code_challenge の保持と照合だけを扱う。code_challenge_method を保持せず、S256 だけを扱う。"),
+      applies(rq.rfcCodeExpire),
+      partial(rq.rfcExchangeCodeValid, "有効性のうち、有効期限内であることだけを扱う。"),
+      partial(rq.coreTokenValidationCodeValid, "有効性のうち、有効期限内であることだけを扱う。"),
+    ],
+  },
   grants.forall("grant", (grant) =>
     grant.get("client").eq(codes.at(grant.get("code")).get("client"))
       .and(grant.get("redirectUri").eq(codes.at(grant.get("code")).get("redirectUri")))
@@ -195,8 +246,11 @@ export const exchangeBound = invariant(
 
 export const maxAgeZeroAuthenticated = invariant(
   "maxAgeZeroAuthenticated",
-  "max_age=0 のとき、そのリクエスト内の認証なしにコードを発行しない",
-  [coreMaxAgeZero],
+  {
+    id: "session/invariant/max-age-zero-authenticated",
+    title: "max_age=0 のとき、そのリクエスト内の認証なしにコードを発行しない",
+    basis: [applies(rq.coreMaxAgeZero)],
+  },
   issuances.forall("issuance", (issuance) =>
     matchOption(requests.at(issuance.get("request")).get("maxAge"), {
       Some: arm("limit", (limit) =>
@@ -212,8 +266,15 @@ export const maxAgeZeroAuthenticated = invariant(
 
 export const conflictRejected = invariant(
   "conflictRejected",
-  "none または create を他の値と併用したリクエストは、操作待ちにもコード発行済みにもならない",
-  [coreNoneCombination, designCreateConflict],
+  {
+    id: "session/invariant/conflict-rejected",
+    title: "none または create を他の値と併用したリクエストは、操作待ちにもコード発行済みにもならない",
+    basis: [
+      applies(rq.coreNoneCombination),
+      partial(rq.coreRequestValidationError, "検証で見つけるエラーのうち、prompt の値の併用だけを扱う。"),
+      stricter(rq.registrationCreateCombination, "併用しないことが推奨されるにとどまる要求を必須として扱い、併用を拒否する。"),
+    ],
+  },
   requests.keys().forall("request", (rid) =>
     requests.at(rid).get("prompts").contains(Prompt.of("None"))
       .or(requests.at(rid).get("prompts").contains(Prompt.of("Create")))
@@ -229,8 +290,18 @@ export const conflictRejected = invariant(
 
 export const invalidDestinationNotRedirected = invariant(
   "invalidDestinationNotRedirected",
-  "client_id か redirect_uri が不正なリクエストは、リダイレクトを伴わない失敗になる",
-  [rfcRedirectError],
+  {
+    id: "session/invariant/invalid-destination-not-redirected",
+    title: "client_id か redirect_uri が不正なリクエストは、リダイレクトを伴わない失敗になる",
+    basis: [
+      partial(rq.rfcRedirectErrorNoRedirect, "client_id と redirect_uri が登録値と一致しない場合だけを扱う。欠落と、形式が不正な場合は、入力に含まれない。"),
+      stricter(rq.rfc9700RedirectExact, "ネイティブアプリの localhost の redirect_uri の例外を設けず、例外なく完全一致にする。"),
+      applies(rq.rfc9700ExactEqual),
+      applies(rq.coreRedirectUriExact),
+      stricter(rq.rfcRegistrationRequired, "登録を求める対象をすべてのクライアントにする。クライアントの種別が未実装のため。"),
+      partial(rq.coreRequestValidation, "client_id と redirect_uri だけを検証する。"),
+    ],
+  },
   requests.keys().forall("request", (rid) =>
     registeredRedirects.keys().contains(requests.at(rid).get("client")).not()
       .or(registeredRedirects.at(requests.at(rid).get("client")).contains(requests.at(rid).get("redirectUri")).not())

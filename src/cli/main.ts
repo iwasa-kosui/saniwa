@@ -1,6 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { sessionModule } from "../../models/session/index.ts";
+import { mutants } from "../../models/session/mutants.ts";
+import { check as checkModule } from "../check/check.ts";
 import { Result } from "../result.ts";
 import { describePipelineError, generateQuint, generateReport, generateScopeQuints } from "../pipeline.ts";
 import { parseConeMode, parseOnly, runChecks, tlcOnlyConflict } from "./check.ts";
@@ -8,7 +10,8 @@ import { runScopeChecks } from "./scope-check.ts";
 import type { ConeMode } from "./scope-check.ts";
 import { defaultTlcSettings, mergeTlcSettings, parseTlcConfig, TimeLimitMs } from "./tlc.ts";
 import type { TlcSettings } from "./tlc.ts";
-import { generatedDir, scopeFileName } from "./paths.ts";
+import { buildTrace, renderTraceJson, renderTraceMarkdown } from "../trace/trace.ts";
+import { generatedDir, scopeFileName, traceDir } from "./paths.ts";
 
 const args = process.argv.slice(2);
 const command = args[0];
@@ -54,6 +57,17 @@ const gen = (): number => {
       console.log(`削除しました: ${path.join(generatedDir, name)}`);
     }
   }
+  const checked = checkModule(sessionModule);
+  if (!checked.ok) {
+    console.error(describePipelineError({ stage: "check", errors: checked.error }));
+    return 1;
+  }
+  const trace = buildTrace(checked.value, mutants);
+  fs.mkdirSync(traceDir, { recursive: true });
+  fs.writeFileSync(path.join(traceDir, "session.json"), renderTraceJson(trace));
+  fs.writeFileSync(path.join(traceDir, "session.md"), renderTraceMarkdown(trace));
+  console.log(`生成しました: ${path.join(traceDir, "session.json")}`);
+  console.log(`生成しました: ${path.join(traceDir, "session.md")}`);
   return 0;
 };
 
