@@ -1,8 +1,7 @@
 import { createHash } from "node:crypto";
 import { requirementCoverage } from "../check/provenance.ts";
 import { analyzeJudgement } from "../check/judgement.ts";
-import { collectConstraints, isApplied } from "../ir/constraints.ts";
-import type { ConstraintUse } from "../ir/constraints.ts";
+import { collectConstraints, constraintEntries, isInvariant } from "../ir/constraints.ts";
 import type { Module } from "../ir/ir.ts";
 import { Basis, Requirement } from "../ir/provenance.ts";
 import type { ConstraintKind } from "../ir/provenance.ts";
@@ -40,6 +39,7 @@ export type Trace = {
     readonly condition: string;
     readonly leadIn: { readonly id: string; readonly keyword: string; readonly quote: string } | null;
     readonly items: readonly string[];
+    readonly checkedByItems: boolean;
     readonly notApplied: string | null;
     readonly constraints: readonly string[];
     readonly notCountedConstraints: readonly string[];
@@ -93,16 +93,11 @@ const basisOf = (basis: Basis): readonly TraceBasis[] =>
       : { kind: "requirement", id: b.id, treatment: b.treatment.kind, reason: b.treatment.reason };
   });
 
-const uniqueUses = (uses: readonly ConstraintUse[]): readonly ConstraintUse[] => {
-  const seen = new Map<string, ConstraintUse>();
-  for (const u of uses) if (!seen.has(u.meta.id)) seen.set(u.meta.id, u);
-  return [...seen.values()];
-};
-
 export const buildTrace = (m: Module, mutants: readonly MutantRef[]): Trace => {
-  const uses = uniqueUses(collectConstraints(m));
-  const invariantUses = uses.filter((u) => u.kind === "invariant");
-  const constraintUses = uses.filter((u) => u.kind !== "invariant");
+  const uses = collectConstraints(m);
+  const entries = constraintEntries(uses);
+  const invariantUses = entries.filter((e) => isInvariant(e.use));
+  const constraintUses = entries.filter((e) => !isInvariant(e.use));
   const invariantByName = new Map(m.invariants.map((i) => [i.name as string, i]));
 
   const mutantsOf = (invariantName: string): readonly string[] =>
@@ -123,7 +118,6 @@ export const buildTrace = (m: Module, mutants: readonly MutantRef[]): Trace => {
       const covered = requirementCoverage(uses, r.id);
       const invariantIds = covered.invariants.map((u) => u.meta.id);
       const lead = m.requirements.find((x) => x.id === r.leadIn);
-      const refersTo = (u: ConstraintUse): boolean => Basis.requirementIds(u.meta.basis).some((id) => id === r.id);
       return {
         id: r.id,
         title: r.title,
@@ -138,9 +132,10 @@ export const buildTrace = (m: Module, mutants: readonly MutantRef[]): Trace => {
         condition: r.condition,
         leadIn: lead === undefined ? null : { id: lead.id as string, keyword: lead.keyword, quote: lead.quote },
         items: sorted(m.requirements.filter((x) => x.leadIn === r.id).map((x) => x.id)),
+        checkedByItems: Requirement.checkedByItems(m.requirements, r),
         notApplied: m.notApplied.find((n) => n.requirement === r.id)?.reason ?? null,
         constraints: sorted(covered.constraints.map((u) => u.meta.id)),
-        notCountedConstraints: sorted(constraintUses.filter((u) => refersTo(u) && !isApplied(u)).map((u) => u.meta.id)),
+        notCountedConstraints: sorted(covered.notCounted.map((u) => u.meta.id)),
         invariants: sorted(invariantIds),
         mutants: invariantMutants(invariantIds),
       };
@@ -150,16 +145,16 @@ export const buildTrace = (m: Module, mutants: readonly MutantRef[]): Trace => {
       title: d.title,
       reason: d.reason,
       relates: sorted(d.relates),
-      constraints: sorted(constraintUses.filter((u) => u.meta.basis.some((b) => b.kind === "decision" && b.id === d.id)).map((u) => u.meta.id)),
-      invariants: sorted(invariantUses.filter((u) => u.meta.basis.some((b) => b.kind === "decision" && b.id === d.id)).map((u) => u.meta.id)),
+      constraints: sorted(constraintUses.filter((e) => e.use.meta.basis.some((b) => b.kind === "decision" && b.id === d.id)).map((e) => e.use.meta.id)),
+      invariants: sorted(invariantUses.filter((e) => e.use.meta.basis.some((b) => b.kind === "decision" && b.id === d.id)).map((e) => e.use.meta.id)),
     }))),
-    constraints: byId(constraintUses.map((u) => ({
-      id: u.meta.id,
-      title: u.meta.title,
-      kind: u.kind,
-      host: u.host,
-      applied: isApplied(u),
-      basis: basisOf(u.meta.basis),
+    constraints: byId(constraintUses.map((e) => ({
+      id: e.use.meta.id,
+      title: e.use.meta.title,
+      kind: e.use.kind,
+      host: e.use.host,
+      applied: e.applied,
+      basis: basisOf(e.use.meta.basis),
     }))),
     invariants: byId(m.invariants.map((i) => ({
       id: i.constraint.id,
@@ -245,7 +240,9 @@ export const renderTraceMarkdown = (t: Trace): string => {
         lines.push(`- 強さが掛かる元の文 (saniwa の読み): ${r.leadIn.id}。元の文の語: ${r.leadIn.keyword}。この項目自体の語: ${r.keyword}`);
         lines.push(`  - 元の文の引用: ${r.leadIn.quote}`);
       }
-      if (r.items.length > 0) lines.push(`- 強さが掛かる項目: ${r.items.join("、")}。この要求自体の検査は、各項目で行う`);
+      if (r.items.length > 0) {
+        lines.push(`- 強さが掛かる項目: ${r.items.join("、")}。${r.checkedByItems ? "この要求自体の検査は、各項目で行う" : "検査の対象になる項目が無いため、この要求自体を検査する"}`);
+      }
       lines.push(`- 節: ${r.section} ${r.url}`);
       lines.push(`- 引用: ${r.quote} (${r.quoteVerified ? "原文を取得して照合した" : "未照合"})`);
       const gap = unaddressed.get(r.id);

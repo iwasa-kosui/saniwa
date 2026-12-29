@@ -1,7 +1,7 @@
 # session: 規格の要求と制約の対応
 
 - 形式: saniwa-trace/1
-- ハッシュ: sha256:f6aaf529ccbc0bf1a9ae93ae39ce605dad497b4613345cdfa79d59767c15952c
+- ハッシュ: sha256:97e3aa4d639000ac81b3b69f7952f3fc97582eb81db2e5bd32e71165f5b1b52c
 - 要求 80 件、設計判断 27 件、制約 91 件、不変条件 16 件、変異 19 件
 - 引用は、原文を取得して照合した結果を quoteVerified に記録している
 

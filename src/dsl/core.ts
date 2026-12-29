@@ -129,8 +129,9 @@ export const boolT = new T<BoolD>(Ty.bool, { kind: "scalar" });
 export const intT = new T<IntD>(Ty.int, { kind: "scalar" });
 export const unitT = new T<UnitD>(Ty.bool, { kind: "unit" });
 
+type PlainArm<I, R> = { readonly binder: string; readonly fn: (x: X<I>) => R; readonly constraint?: never };
 type ArmOf<I, R> = { readonly binder: string; readonly fn: (x: X<I>) => R; readonly constraint?: ConstraintSpec };
-export const arm = <I, R>(binder: string, fn: (x: X<I>) => R): ArmOf<I, R> => ({ binder, fn });
+export const arm = <I, R>(binder: string, fn: (x: X<I>) => R): PlainArm<I, R> => ({ binder, fn });
 
 export interface JustifiedThunk<R> {
   readonly thunk: () => R;
@@ -507,6 +508,12 @@ export const split = <A extends string, B extends string>(
 
 type SumCases<V, R> = {
   readonly [K in keyof V]: V[K] extends UnitD ? (() => R) | JustifiedThunk<R> : ArmOf<V[K], R> | (() => R) | JustifiedThunk<R>;
+};
+
+type StepSumCases<V> = {
+  readonly [K in keyof V]: V[K] extends UnitD
+    ? () => readonly ActionStep[]
+    : PlainArm<V[K], readonly ActionStep[]> | (() => readonly ActionStep[]);
 };
 
 interface RawX {
@@ -943,7 +950,7 @@ const buildStepBranches = (
     if (isThunk(c)) {
       return { variant: variantName(variant), steps: stepsOf(c()) };
     }
-    if (isJustifiedThunk(c)) return unreachable("アクションの腕には根拠を付けられません");
+    if (isJustifiedThunk(c) || c.constraint !== undefined) return unreachable("アクションの腕には根拠を付けられません");
     const p = payloadRaw(scrut, variant) ?? unreachable(`${variant} に値がありません`);
     const body = c.fn(new X<unknown>({ kind: "ref", name: ident(c.binder) }, p));
     return { variant: variantName(variant), binder: ident(c.binder), steps: stepsOf(body) };
@@ -959,18 +966,18 @@ const stepsOf = (x: unknown): readonly ActionStep[] =>
 
 export const stepMatchOption = <I>(
   x: X<OptD<I>>,
-  cases: { readonly Some: ArmOf<I, readonly ActionStep[]> | (() => readonly ActionStep[]); readonly None: () => readonly ActionStep[] },
+  cases: { readonly Some: PlainArm<I, readonly ActionStep[]> | (() => readonly ActionStep[]); readonly None: () => readonly ActionStep[] },
 ): ActionStep => ({ kind: "match", scrutinee: x.expr, scrutineeTy: x.t.ty, branches: buildStepBranches(x.t, cases) });
 
 export const stepMatchResult = <O, E>(
   x: X<ResD<O, E>>,
   cases: {
-    readonly Ok: ArmOf<O, readonly ActionStep[]> | (() => readonly ActionStep[]);
-    readonly Err: ArmOf<E, readonly ActionStep[]> | (() => readonly ActionStep[]);
+    readonly Ok: PlainArm<O, readonly ActionStep[]> | (() => readonly ActionStep[]);
+    readonly Err: PlainArm<E, readonly ActionStep[]> | (() => readonly ActionStep[]);
   },
 ): ActionStep => ({ kind: "match", scrutinee: x.expr, scrutineeTy: x.t.ty, branches: buildStepBranches(x.t, cases) });
 
-export const stepMatchSum = <N extends string, V>(x: X<SumD<N, V>>, cases: SumCases<V, readonly ActionStep[]>): ActionStep => ({
+export const stepMatchSum = <N extends string, V>(x: X<SumD<N, V>>, cases: StepSumCases<V>): ActionStep => ({
   kind: "match",
   scrutinee: x.expr,
   scrutineeTy: x.t.ty,

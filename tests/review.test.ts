@@ -149,7 +149,7 @@ describe("制約を見つけた場所", () => {
     const plain = fn1(fnSpec("plain"), ["n", intT], intT, (n) => n);
     const abstraction = abstractFn1(plain, ["範囲外"], testConstraint("abstraction"), (n) =>
       ifElse(constraint(opSpec("in-abstraction"), n.gt(int(0))), n, int(0)));
-    const m = withOp({ fns: [plain], fnAbstractions: [abstraction], invariants: [invariantOf("opInv")], unaddressed: [lacksConstraint], notApplied: [] });
+    const m = withOp({ fns: [plain], fnAbstractions: [abstraction], invariants: [invariantOf("opInv")], unaddressed: [lacksConstraint] });
     expect(kindsOf(m)).toEqual([]);
   });
 

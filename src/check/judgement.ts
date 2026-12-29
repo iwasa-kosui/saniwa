@@ -26,7 +26,65 @@ const isAtomicJudgement = (e: Expr): boolean => {
   }
 };
 
-const isPassThrough = (e: Expr): boolean => e.kind === "ref" || e.kind === "field";
+type Received = ReadonlySet<Ident>;
+
+type Scoped = { readonly expr: Expr; readonly received: Received };
+
+const isDerivedFrom = (e: Expr, name: Ident | undefined): boolean => {
+  switch (e.kind) {
+    case "ref":
+      return name !== undefined && e.name === name;
+    case "field":
+      return isDerivedFrom(e.target, name);
+    default:
+      return false;
+  }
+};
+
+const isReceived = (e: Expr, received: Received): boolean => {
+  switch (e.kind) {
+    case "ref":
+      return received.has(e.name);
+    case "field":
+      return isReceived(e.target, received);
+    default:
+      return false;
+  }
+};
+
+const bound = (received: Received, name: Ident, value: boolean): Received => {
+  const next = new Set(received);
+  if (value) next.add(name);
+  else next.delete(name);
+  return next;
+};
+
+const armReceived = (received: Received, b: MatchBranch): Received =>
+  b.binder === undefined ? received : bound(received, b.binder, true);
+
+const scopedChildren = (e: Expr, received: Received): readonly Scoped[] => {
+  const here = (expr: Expr): Scoped => ({ expr, received });
+  switch (e.kind) {
+    case "let":
+      return [here(e.value), { expr: e.body, received: bound(received, e.name, isReceived(e.value, received)) }];
+    case "match":
+      return [here(e.scrutinee), ...e.branches.map((b): Scoped => ({ expr: b.body, received: armReceived(received, b) }))];
+    case "quantify":
+    case "mapBy":
+      return [here(e.set), { expr: e.body, received: bound(received, e.param, false) }];
+    case "fold":
+      return [here(e.set), here(e.init), { expr: e.body, received: bound(bound(received, e.acc, false), e.param, false) }];
+    case "listFold":
+      return [here(e.list), here(e.init), { expr: e.body, received: bound(bound(received, e.acc, false), e.param, false) }];
+    default:
+      return children(e).map(here);
+  }
+};
+
+const walkScoped = (e: Expr, received: Received, visit: (e: Expr, received: Received) => void): void => {
+  visit(e, received);
+  for (const c of scopedChildren(e, received)) walkScoped(c.expr, c.received, visit);
+};
 
 const hasConstraint = (e: Expr): boolean => {
   let found = false;
@@ -49,15 +107,11 @@ type ArmClass = "extract" | "neutral" | "propagate" | "substantive";
 
 const isExtraction = (e: Expr, binder: Ident | undefined): boolean => {
   switch (e.kind) {
-    case "ref":
-      return binder !== undefined && e.name === binder;
-    case "field":
-      return isExtraction(e.target, binder);
     case "some":
     case "ok":
       return isExtraction(e.value, binder);
     default:
-      return false;
+      return isDerivedFrom(e, binder);
   }
 };
 
@@ -76,7 +130,7 @@ const isNeutral = (e: Expr): boolean => {
 };
 
 const classOf = (b: MatchBranch): ArmClass => {
-  if (b.body.kind === "err" && isPassThrough(b.body.value)) return "propagate";
+  if (b.body.kind === "err" && isDerivedFrom(b.body.value, b.binder)) return "propagate";
   if (isNeutral(b.body)) return "neutral";
   if (isExtraction(b.body, b.binder)) return "extract";
   return "substantive";
@@ -126,26 +180,31 @@ const describe = (e: Expr): string => {
   }
 };
 
-type Walk = { readonly covered: boolean; readonly decided: boolean };
+type Walk = { readonly covered: boolean; readonly decided: boolean; readonly received: Received };
 
 export const analyzeJudgement = (m: Module): JudgementReport => {
   const fns = new Map<Ident, FnDef>(m.fns.map((f): [Ident, FnDef] => [f.name, f]));
   const decls = new Map<string, TypeDecl>(m.types.map((t): [string, TypeDecl] => [t.name, t]));
+  const paramsOf = (f: FnDef): Received => new Set(f.params.map((p) => p.name));
 
-  const createsFailure = (e: Expr): boolean => {
+  const createsFailure = (e: Expr, received: Received): boolean => {
     switch (e.kind) {
       case "err":
-        return !isPassThrough(e.value);
+        return !isReceived(e.value, received);
+      case "enumLit": {
+        const d = decls.get(e.type);
+        return d?.kind === "enum" && d.failureReason === true;
+      }
       case "variant": {
         const d = decls.get(e.type);
         return (
           d?.kind === "sum" &&
-          (d.failures ?? []).some((v) => v === e.name) &&
-          (e.payload === undefined || !isPassThrough(e.payload))
+          (d.failureReason === true || (d.failures ?? []).some((v) => v === e.name)) &&
+          (e.payload === undefined || !isReceived(e.payload, received))
         );
       }
       case "some": {
-        if (isPassThrough(e.value) || e.inner.kind !== "named") return false;
+        if (isReceived(e.value, received) || e.inner.kind !== "named") return false;
         const d = decls.get(e.inner.name);
         return (d?.kind === "enum" || d?.kind === "sum") && d.failureReason === true;
       }
@@ -154,10 +213,10 @@ export const analyzeJudgement = (m: Module): JudgementReport => {
     }
   };
 
-  const containsJudgement = (e: Expr): boolean => {
+  const containsJudgement = (f: FnDef): boolean => {
     let found = false;
-    walkExpr(e, (x) => {
-      if (x.kind === "if" || x.kind === "constraint" || isAtomicJudgement(x) || createsFailure(x) || isSelection(x)) found = true;
+    walkScoped(f.body, paramsOf(f), (x, received) => {
+      if (x.kind === "if" || x.kind === "constraint" || isAtomicJudgement(x) || createsFailure(x, received) || isSelection(x)) found = true;
     });
     return found;
   };
@@ -174,9 +233,10 @@ export const analyzeJudgement = (m: Module): JudgementReport => {
     }
   }
 
+  const carriesOrConstant = (cond: Expr): boolean => cond.kind === "bool" || carries(cond);
+
   const carries = (cond: Expr): boolean => {
     switch (cond.kind) {
-      case "bool":
       case "constraint":
         return true;
       case "call":
@@ -184,7 +244,12 @@ export const analyzeJudgement = (m: Module): JudgementReport => {
       case "not":
         return carries(cond.operand);
       case "binary":
-        return combinatorOps.has(cond.op) && carries(cond.left) && carries(cond.right);
+        return (
+          combinatorOps.has(cond.op) &&
+          carriesOrConstant(cond.left) &&
+          carriesOrConstant(cond.right) &&
+          (carries(cond.left) || carries(cond.right))
+        );
       default:
         return false;
     }
@@ -216,19 +281,19 @@ export const analyzeJudgement = (m: Module): JudgementReport => {
     (e.constraint !== undefined ||
       e.branches.every((b) => classOf(b) !== "substantive" || b.constraint !== undefined || decides(b.body)));
 
-  const uncoveredIn = (body: Expr): readonly string[] => {
+  const uncoveredIn = (f: FnDef): readonly string[] => {
     const found: string[] = [];
     const go = (e: Expr, w: Walk): void => {
       switch (e.kind) {
         case "constraint":
-          go(e.body, { covered: true, decided: true });
+          go(e.body, { ...w, covered: true, decided: true });
           return;
         case "if": {
           const decided = w.covered || carries(e.cond);
           if (!decided) found.push("if の条件が制約を含まず、制約を呼んでもいません");
           go(e.cond, w);
-          go(e.whenTrue, { covered: w.covered, decided });
-          go(e.whenFalse, { covered: w.covered, decided });
+          go(e.whenTrue, { ...w, decided });
+          go(e.whenFalse, { ...w, decided });
           return;
         }
         case "match": {
@@ -237,20 +302,24 @@ export const analyzeJudgement = (m: Module): JudgementReport => {
           }
           go(e.scrutinee, w);
           for (const b of e.branches) {
-            go(b.body, { covered: w.covered, decided: w.covered || e.constraint !== undefined || b.constraint !== undefined });
+            go(b.body, {
+              covered: w.covered,
+              decided: w.covered || e.constraint !== undefined || b.constraint !== undefined,
+              received: armReceived(w.received, b),
+            });
           }
           return;
         }
         default:
-          if (createsFailure(e) && !w.covered && !w.decided) {
+          if (createsFailure(e, w.received) && !w.covered && !w.decided) {
             found.push("失敗の作成が、その失敗を直接決める条件か分岐に根拠を持っていません");
           } else if (isAtomicJudgement(e) && !w.covered) {
             found.push(`${describe(e)} が制約の外にあります`);
           }
-          for (const c of children(e)) go(c, w);
+          for (const c of scopedChildren(e, w.received)) go(c.expr, { ...w, received: c.received });
       }
     };
-    go(body, { covered: false, decided: false });
+    go(f.body, { covered: false, decided: false, received: paramsOf(f) });
     return found;
   };
 
@@ -261,7 +330,7 @@ export const analyzeJudgement = (m: Module): JudgementReport => {
       if (judgementFns.has(f.name)) continue;
       if (
         mentionsJudgementTy(f.returns, decls) ||
-        containsJudgement(f.body) ||
+        containsJudgement(f) ||
         callsOf(f.body).some((c) => judgementFns.has(c))
       ) {
         judgementFns.add(f.name);
@@ -275,7 +344,7 @@ export const analyzeJudgement = (m: Module): JudgementReport => {
   for (const f of m.fns) {
     const own: string[] = [];
     if (judgementFns.has(f.name)) {
-      own.push(...uncoveredIn(f.body));
+      own.push(...uncoveredIn(f));
       if (mentionsJudgementTy(f.returns, decls) && !hasConstraint(f.body) && !callsOf(f.body).some((c) => holders.has(c) && fns.has(c))) {
         own.push("真偽か失敗を返す関数が、制約を含まず、制約を持つ関数も呼んでいません");
       }

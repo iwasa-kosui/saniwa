@@ -1,7 +1,7 @@
 {
   "format": "saniwa-trace/1",
   "module": "session",
-  "hash": "sha256:f6aaf529ccbc0bf1a9ae93ae39ce605dad497b4613345cdfa79d59767c15952c",
+  "hash": "sha256:97e3aa4d639000ac81b3b69f7952f3fc97582eb81db2e5bd32e71165f5b1b52c",
   "documents": [
     {
       "id": "oidc-core",
@@ -79,6 +79,7 @@
       "condition": "検証中にエラーを検出したとき",
       "leadIn": null,
       "items": [],
+      "checkedByItems": false,
       "notApplied": null,
       "constraints": [
         "session/prompt/create-alone",
@@ -107,6 +108,7 @@
       "condition": "sub を指定した要求。別の利用者に有効なセッションがあっても適用 (原文は「even if they have an active session」と読める。この句は取得結果から)",
       "leadIn": null,
       "items": [],
+      "checkedByItems": false,
       "notApplied": null,
       "constraints": [
         "session/hint/subject-mismatch"
@@ -133,6 +135,7 @@
       "condition": "ID Token に対して sub が特定の値で要求されたとき",
       "leadIn": null,
       "items": [],
+      "checkedByItems": false,
       "notApplied": null,
       "constraints": [
         "session/hint/subject-mismatch"
@@ -159,6 +162,7 @@
       "condition": "認可リクエストを受け取ったとき",
       "leadIn": null,
       "items": [],
+      "checkedByItems": false,
       "notApplied": null,
       "constraints": [
         "session/destination/known-client",
@@ -187,6 +191,7 @@
       "condition": "リスト項目の場合 (利用者が未認証、または prompt=login)",
       "leadIn": null,
       "items": [],
+      "checkedByItems": false,
       "notApplied": null,
       "constraints": [
         "session/authentication/target-not-logged-in"
@@ -213,6 +218,7 @@
       "condition": "prompt=login",
       "leadIn": null,
       "items": [],
+      "checkedByItems": false,
       "notApplied": null,
       "constraints": [
         "session/prompt-login/pending"
@@ -239,6 +245,7 @@
       "condition": "prompt=none",
       "leadIn": null,
       "items": [],
+      "checkedByItems": false,
       "notApplied": null,
       "constraints": [
         "session/error-code/login-required",
@@ -266,6 +273,7 @@
       "condition": "リスト項目の場合 (prompt=none)",
       "leadIn": null,
       "items": [],
+      "checkedByItems": false,
       "notApplied": null,
       "constraints": [
         "session/prompt-none/no-waiting"
@@ -292,6 +300,7 @@
       "condition": "account_selection_required の定義",
       "leadIn": null,
       "items": [],
+      "checkedByItems": false,
       "notApplied": null,
       "constraints": [
         "session/prompt-select-account/ambiguous-target"
@@ -314,6 +323,7 @@
       "condition": "account_selection_required の定義",
       "leadIn": null,
       "items": [],
+      "checkedByItems": false,
       "notApplied": null,
       "constraints": [
         "session/error-code/account-selection-required",
@@ -337,6 +347,7 @@
       "condition": "prompt=none で、画面表示なしには完了できないとき。interaction_required、login_required、account_selection_required、consent_required の各定義に同じ文がある",
       "leadIn": null,
       "items": [],
+      "checkedByItems": false,
       "notApplied": null,
       "constraints": [
         "session/error-code/account-selection-required",
@@ -361,6 +372,7 @@
       "condition": "id_token_hint の利用者が、すでにログイン済みでも、このリクエストでログインしたのでもないとき",
       "leadIn": null,
       "items": [],
+      "checkedByItems": false,
       "notApplied": null,
       "constraints": [
         "session/hint/subject-mismatch"
@@ -387,6 +399,7 @@
       "condition": "max_age を使うとき",
       "leadIn": null,
       "items": [],
+      "checkedByItems": false,
       "notApplied": null,
       "constraints": [
         "session/auth-time/recorded"
@@ -409,6 +422,7 @@
       "condition": "max_age を指定され、前回の能動的な認証からの経過時間がその値を超えるとき",
       "leadIn": null,
       "items": [],
+      "checkedByItems": false,
       "notApplied": null,
       "constraints": [
         "session/max-age/expired",
@@ -436,6 +450,7 @@
       "condition": "max_age=0",
       "leadIn": null,
       "items": [],
+      "checkedByItems": false,
       "notApplied": null,
       "constraints": [
         "session/max-age/zero-is-login"
@@ -462,6 +477,7 @@
       "condition": "prompt=consent",
       "leadIn": null,
       "items": [],
+      "checkedByItems": false,
       "notApplied": null,
       "constraints": [
         "session/prompt-consent/pending",
@@ -489,6 +505,7 @@
       "condition": "prompt=consent で同意を得られないとき",
       "leadIn": null,
       "items": [],
+      "checkedByItems": false,
       "notApplied": null,
       "constraints": [
         "session/cancel/access-denied"
@@ -511,6 +528,7 @@
       "condition": "prompt=login",
       "leadIn": null,
       "items": [],
+      "checkedByItems": false,
       "notApplied": null,
       "constraints": [
         "session/prompt-login/pending",
@@ -538,6 +556,7 @@
       "condition": "prompt=login で再認証できないとき",
       "leadIn": null,
       "items": [],
+      "checkedByItems": false,
       "notApplied": null,
       "constraints": [
         "session/cancel/access-denied",
@@ -561,6 +580,7 @@
       "condition": "prompt に none と他の値を併用したとき",
       "leadIn": null,
       "items": [],
+      "checkedByItems": false,
       "notApplied": null,
       "constraints": [
         "session/prompt/none-alone"
@@ -587,6 +607,7 @@
       "condition": "prompt=none",
       "leadIn": null,
       "items": [],
+      "checkedByItems": false,
       "notApplied": null,
       "constraints": [
         "session/prompt-none/no-waiting"
@@ -609,6 +630,7 @@
       "condition": "prompt=none",
       "leadIn": null,
       "items": [],
+      "checkedByItems": false,
       "notApplied": null,
       "constraints": [
         "session/prompt-none/no-waiting",
@@ -636,6 +658,7 @@
       "condition": "prompt=select_account",
       "leadIn": null,
       "items": [],
+      "checkedByItems": false,
       "notApplied": null,
       "constraints": [
         "session/prompt-select-account/pending",
@@ -664,6 +687,7 @@
       "condition": "prompt=select_account で利用者がアカウントを選択しなかったとき",
       "leadIn": null,
       "items": [],
+      "checkedByItems": false,
       "notApplied": null,
       "constraints": [
         "session/cancel/access-denied"
@@ -686,6 +710,7 @@
       "condition": "未定義の prompt 値を受け取ったとき",
       "leadIn": null,
       "items": [],
+      "checkedByItems": false,
       "notApplied": null,
       "constraints": [
         "session/prompt/unknown-value-rejected",
@@ -709,6 +734,7 @@
       "condition": "なし。文は『with the matching performed as described in Section 6.2.1 of [RFC3986] (Simple String Comparison)』と続くと見られる (この続きは未照合)",
       "leadIn": null,
       "items": [],
+      "checkedByItems": false,
       "notApplied": null,
       "constraints": [
         "session/destination/registered-uri",
@@ -736,6 +762,7 @@
       "condition": "Authorization Code Flow (原文は「When using this flow」)",
       "leadIn": null,
       "items": [],
+      "checkedByItems": false,
       "notApplied": null,
       "constraints": [
         "session/redirect-uri/scheme-and-fragment"
@@ -758,6 +785,7 @@
       "condition": "認可リクエストの redirect_uri パラメーター",
       "leadIn": null,
       "items": [],
+      "checkedByItems": false,
       "notApplied": "RP が主体である。モデルの認可リクエストは redirect_uri を必ず持つ。",
       "constraints": [],
       "notCountedConstraints": [],
@@ -782,6 +810,7 @@
         "quote": "The Authorization Server MUST validate the Token Request as follows:"
       },
       "items": [],
+      "checkedByItems": false,
       "notApplied": null,
       "constraints": [],
       "notCountedConstraints": [],
@@ -802,6 +831,7 @@
       "condition": "クライアントが Confidential Client のとき",
       "leadIn": null,
       "items": [],
+      "checkedByItems": false,
       "notApplied": "RP が主体で、OP の動作ではない。モデルにクライアント認証が無い。",
       "constraints": [],
       "notCountedConstraints": [],
@@ -826,6 +856,7 @@
         "quote": "The Authorization Server MUST validate the Token Request as follows:"
       },
       "items": [],
+      "checkedByItems": false,
       "notApplied": null,
       "constraints": [
         "session/exchange/client-id-match"
@@ -859,6 +890,7 @@
         "quote": "The Authorization Server MUST validate the Token Request as follows:"
       },
       "items": [],
+      "checkedByItems": false,
       "notApplied": null,
       "constraints": [
         "session/code/replay-denied"
@@ -889,6 +921,7 @@
         "quote": "The Authorization Server MUST validate the Token Request as follows:"
       },
       "items": [],
+      "checkedByItems": false,
       "notApplied": null,
       "constraints": [
         "session/code/replay-denied",
@@ -925,6 +958,7 @@
         "quote": "The Authorization Server MUST validate the Token Request as follows:"
       },
       "items": [],
+      "checkedByItems": false,
       "notApplied": null,
       "constraints": [],
       "notCountedConstraints": [],
@@ -949,6 +983,7 @@
         "quote": "The Authorization Server MUST validate the Token Request as follows:"
       },
       "items": [],
+      "checkedByItems": false,
       "notApplied": null,
       "constraints": [
         "session/exchange/redirect-uri-match"
@@ -978,6 +1013,7 @@
       "condition": "redirect_uri が未指定で、登録された redirect_uri が 1 つだけのとき",
       "leadIn": null,
       "items": [],
+      "checkedByItems": false,
       "notApplied": "MAY で、モデルの交換は redirect_uri を必ず持つため、未指定の場合を扱わない。",
       "constraints": [],
       "notCountedConstraints": [],
@@ -1005,6 +1041,7 @@
         "oidc-core/token-request/oidc-request",
         "oidc-core/token-request/redirect-uri"
       ],
+      "checkedByItems": true,
       "notApplied": null,
       "constraints": [],
       "notCountedConstraints": [],
@@ -1025,6 +1062,7 @@
       "condition": "OP への認可リクエストで",
       "leadIn": null,
       "items": [],
+      "checkedByItems": false,
       "notApplied": null,
       "constraints": [
         "session/prompt-create/pending",
@@ -1052,6 +1090,7 @@
       "condition": "create と他の prompt 値を併用するとき",
       "leadIn": null,
       "items": [],
+      "checkedByItems": false,
       "notApplied": null,
       "constraints": [
         "session/prompt/create-alone"
@@ -1078,6 +1117,7 @@
       "condition": "認可コード",
       "leadIn": null,
       "items": [],
+      "checkedByItems": false,
       "notApplied": null,
       "constraints": [
         "session/exchange/client-id-match",
@@ -1108,6 +1148,7 @@
       "condition": "認可コードを発行したとき",
       "leadIn": null,
       "items": [],
+      "checkedByItems": false,
       "notApplied": null,
       "constraints": [
         "session/code/lifetime",
@@ -1138,6 +1179,7 @@
       "condition": "認可コードの有効期間",
       "leadIn": null,
       "items": [],
+      "checkedByItems": false,
       "notApplied": null,
       "constraints": [
         "session/code/lifetime"
@@ -1160,6 +1202,7 @@
       "condition": "認可コードが2回以上使われたとき",
       "leadIn": null,
       "items": [],
+      "checkedByItems": false,
       "notApplied": null,
       "constraints": [
         "session/code/replay-denied",
@@ -1187,6 +1230,7 @@
       "condition": "認可コードが2回以上使われたとき。可能な場合 (when possible)",
       "leadIn": null,
       "items": [],
+      "checkedByItems": false,
       "notApplied": null,
       "constraints": [
         "session/code/revoke-tokens"
@@ -1213,6 +1257,7 @@
       "condition": "access_denied の定義",
       "leadIn": null,
       "items": [],
+      "checkedByItems": false,
       "notApplied": null,
       "constraints": [
         "session/cancel/access-denied"
@@ -1235,6 +1280,7 @@
       "condition": "エラーレスポンスの error パラメーター",
       "leadIn": null,
       "items": [],
+      "checkedByItems": false,
       "notApplied": null,
       "constraints": [],
       "notCountedConstraints": [],
@@ -1255,6 +1301,7 @@
       "condition": "invalid_request の定義",
       "leadIn": null,
       "items": [],
+      "checkedByItems": false,
       "notApplied": null,
       "constraints": [
         "session/start/prompt-rejected"
@@ -1277,6 +1324,7 @@
       "condition": "なし",
       "leadIn": null,
       "items": [],
+      "checkedByItems": false,
       "notApplied": null,
       "constraints": [
         "session/redirect-uri/scheme-and-fragment"
@@ -1299,6 +1347,7 @@
       "condition": "public client と、implicit を使う confidential client",
       "leadIn": null,
       "items": [],
+      "checkedByItems": false,
       "notApplied": null,
       "constraints": [
         "session/registration/redirect-uris"
@@ -1325,6 +1374,7 @@
       "condition": "response type が \"code\" か \"token\" のとき、または、リダイレクトが機微な認証情報を開かれたネットワーク上で送るとき",
       "leadIn": null,
       "items": [],
+      "checkedByItems": false,
       "notApplied": null,
       "constraints": [
         "session/redirect-uri/scheme-and-fragment"
@@ -1347,6 +1397,7 @@
       "condition": "TLS を使えないとき。リダイレクトの前に警告する",
       "leadIn": null,
       "items": [],
+      "checkedByItems": false,
       "notApplied": "SHOULD で OP が主体だが、TLS を使えないときの警告は、画面の表示であり、ヘッドレスなモデルの範囲外である。redirect_uri は型の制約で https だけに限る。",
       "constraints": [],
       "notCountedConstraints": [],
@@ -1367,6 +1418,7 @@
       "condition": "同上",
       "leadIn": null,
       "items": [],
+      "checkedByItems": false,
       "notApplied": "SHOULD で OP が主体だが、資源所有者にエラーを知らせる画面の表示は、画面を持たないヘッドレスなモデルの範囲外である。リダイレクトを伴わない失敗は、失敗の状態として呼び出し側に返す。",
       "constraints": [],
       "notCountedConstraints": [],
@@ -1387,6 +1439,7 @@
       "condition": "redirect_uri が欠落・不正・不一致のとき、または client_id が欠落・不正のとき",
       "leadIn": null,
       "items": [],
+      "checkedByItems": false,
       "notApplied": null,
       "constraints": [
         "session/destination/known-client",
@@ -1415,6 +1468,7 @@
       "condition": "機密クライアント、またはクライアント認証情報を発行されたクライアントが、トークンエンドポイントへリクエストするとき",
       "leadIn": null,
       "items": [],
+      "checkedByItems": false,
       "notApplied": "クライアントが主体で、OP の動作ではない。モデルにクライアント認証が無い。",
       "constraints": [],
       "notCountedConstraints": [],
@@ -1435,6 +1489,7 @@
       "condition": "invalid_client の定義",
       "leadIn": null,
       "items": [],
+      "checkedByItems": false,
       "notApplied": "invalid_client の定義であり、クライアント認証がモデルに無いため、このエラーを返す処理が無い。",
       "constraints": [],
       "notCountedConstraints": [],
@@ -1455,6 +1510,7 @@
       "condition": "invalid_client のとき",
       "leadIn": null,
       "items": [],
+      "checkedByItems": false,
       "notApplied": "MAY で、HTTP の応答がモデルに無いため、401 を返す処理が無い。",
       "constraints": [],
       "notCountedConstraints": [],
@@ -1475,6 +1531,7 @@
       "condition": "invalid_client で、クライアントが Authorization リクエストヘッダーフィールドで認証を試みたとき",
       "leadIn": null,
       "items": [],
+      "checkedByItems": false,
       "notApplied": null,
       "constraints": [],
       "notCountedConstraints": [],
@@ -1495,6 +1552,7 @@
       "condition": "invalid_grant の定義",
       "leadIn": null,
       "items": [],
+      "checkedByItems": false,
       "notApplied": null,
       "constraints": [
         "session/exchange/client-id-match",
@@ -1523,6 +1581,7 @@
         "quote": "The authorization server MUST:"
       },
       "items": [],
+      "checkedByItems": false,
       "notApplied": null,
       "constraints": [],
       "notCountedConstraints": [],
@@ -1547,6 +1606,7 @@
         "quote": "The authorization server MUST:"
       },
       "items": [],
+      "checkedByItems": false,
       "notApplied": null,
       "constraints": [
         "session/exchange/client-id-match"
@@ -1580,6 +1640,7 @@
         "quote": "The authorization server MUST:"
       },
       "items": [],
+      "checkedByItems": false,
       "notApplied": null,
       "constraints": [
         "session/code/replay-denied",
@@ -1618,6 +1679,7 @@
         "rfc6749/token-request/redirect-uri-match",
         "rfc6749/token-request/require-client-auth"
       ],
+      "checkedByItems": true,
       "notApplied": null,
       "constraints": [],
       "notCountedConstraints": [],
@@ -1642,6 +1704,7 @@
         "quote": "The authorization server MUST:"
       },
       "items": [],
+      "checkedByItems": false,
       "notApplied": null,
       "constraints": [
         "session/exchange/redirect-uri-match"
@@ -1675,6 +1738,7 @@
         "quote": "The authorization server MUST:"
       },
       "items": [],
+      "checkedByItems": false,
       "notApplied": null,
       "constraints": [],
       "notCountedConstraints": [],
@@ -1695,6 +1759,7 @@
       "condition": "code_challenge_method パラメーター (認可リクエスト)",
       "leadIn": null,
       "items": [],
+      "checkedByItems": false,
       "notApplied": "OPTIONAL で RP が主体である。モデルは code_challenge_method を持たず、S256 だけを扱う。",
       "constraints": [],
       "notCountedConstraints": [],
@@ -1715,6 +1780,7 @@
       "condition": "PKCE に対応するサーバーが、要求された変換方法に対応しないとき",
       "leadIn": null,
       "items": [],
+      "checkedByItems": false,
       "notApplied": null,
       "constraints": [],
       "notCountedConstraints": [],
@@ -1735,6 +1801,7 @@
       "condition": "認可レスポンスで認可コードを発行するとき",
       "leadIn": null,
       "items": [],
+      "checkedByItems": false,
       "notApplied": null,
       "constraints": [],
       "notCountedConstraints": [],
@@ -1762,6 +1829,7 @@
       "condition": "サーバーが公開クライアントに PKCE を要求し、クライアントがリクエストに code_challenge を送らなかったとき",
       "leadIn": null,
       "items": [],
+      "checkedByItems": false,
       "notApplied": null,
       "constraints": [],
       "notCountedConstraints": [],
@@ -1782,6 +1850,7 @@
       "condition": "なし",
       "leadIn": null,
       "items": [],
+      "checkedByItems": false,
       "notApplied": null,
       "constraints": [],
       "notCountedConstraints": [],
@@ -1802,6 +1871,7 @@
       "condition": "code_challenge パラメーター (認可リクエスト)",
       "leadIn": null,
       "items": [],
+      "checkedByItems": false,
       "notApplied": "RP が主体である。モデルの認可リクエストは code_challenge を必ず持つ。",
       "constraints": [],
       "notCountedConstraints": [],
@@ -1822,6 +1892,7 @@
       "condition": "なし (NOTE 内)",
       "leadIn": null,
       "items": [],
+      "checkedByItems": false,
       "notApplied": "SHOULD で RP が主体である。code_verifier の生成はモデルに無く、代表値だけで検査する。",
       "constraints": [],
       "notCountedConstraints": [],
@@ -1842,6 +1913,7 @@
       "condition": "なし",
       "leadIn": null,
       "items": [],
+      "checkedByItems": false,
       "notApplied": null,
       "constraints": [
         "session/code-verifier/format"
@@ -1866,6 +1938,7 @@
       "condition": "S256 を使えるとき",
       "leadIn": null,
       "items": [],
+      "checkedByItems": false,
       "notApplied": "RP が主体である。モデルのクライアントは S256 の code_challenge だけを送る。",
       "constraints": [],
       "notCountedConstraints": [],
@@ -1886,6 +1959,7 @@
       "condition": "code_challenge_method が S256 のとき",
       "leadIn": null,
       "items": [],
+      "checkedByItems": false,
       "notApplied": null,
       "constraints": [
         "session/code-challenge/format",
@@ -1916,6 +1990,7 @@
       "condition": "値が等しいとき",
       "leadIn": null,
       "items": [],
+      "checkedByItems": false,
       "notApplied": null,
       "constraints": [
         "session/exchange/verifier-match"
@@ -1938,6 +2013,7 @@
       "condition": "code_verifier から計算した値が、保持した code_challenge と等しくないとき",
       "leadIn": null,
       "items": [],
+      "checkedByItems": false,
       "notApplied": null,
       "constraints": [
         "session/exchange/verifier-match"
@@ -1967,6 +2043,7 @@
       "condition": "なし",
       "leadIn": null,
       "items": [],
+      "checkedByItems": false,
       "notApplied": null,
       "constraints": [
         "session/redirect-uri/scheme-and-fragment"
@@ -1989,6 +2066,7 @@
       "condition": "登録済み URI と認可リクエストの URI の比較",
       "leadIn": null,
       "items": [],
+      "checkedByItems": false,
       "notApplied": null,
       "constraints": [
         "session/redirect-uri/exact-match"
@@ -2015,6 +2093,7 @@
       "condition": "クライアントの redirection URI を登録済みの URI と比較するとき。例外はネイティブアプリの localhost URI のポート番号 (4.1.3 を参照)",
       "leadIn": null,
       "items": [],
+      "checkedByItems": false,
       "notApplied": null,
       "constraints": [
         "session/redirect-uri/exact-match"
@@ -2043,6 +2122,7 @@
       "condition": "http スキームの redirection URI。例外は loopback interface redirection を使うネイティブクライアント (RFC 8252 の 7.3)",
       "leadIn": null,
       "items": [],
+      "checkedByItems": false,
       "notApplied": null,
       "constraints": [
         "session/redirect-uri/scheme-and-fragment"

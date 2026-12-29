@@ -1,4 +1,4 @@
-import { collectConstraints, isApplied } from "../ir/constraints.ts";
+import { collectConstraints, constraintEntries, isCounted, isInvariant } from "../ir/constraints.ts";
 import type { ConstraintUse } from "../ir/constraints.ts";
 import type { Module } from "../ir/ir.ts";
 import { Basis, Requirement } from "../ir/provenance.ts";
@@ -19,12 +19,18 @@ export const lackOf = (hasConstraint: boolean, hasInvariant: boolean): Lack | un
 export const requirementCoverage = (
   uses: readonly ConstraintUse[],
   id: string,
-): { readonly constraints: readonly ConstraintUse[]; readonly invariants: readonly ConstraintUse[] } => {
+): {
+  readonly constraints: readonly ConstraintUse[];
+  readonly invariants: readonly ConstraintUse[];
+  readonly notCounted: readonly ConstraintUse[];
+} => {
   const refers = (u: ConstraintUse): boolean => Basis.requirementIds(u.meta.basis).some((r) => r === id);
   const related = uses.filter(refers);
+  const entries = constraintEntries(related.filter((u) => !isInvariant(u)));
   return {
-    constraints: related.filter(isApplied),
-    invariants: related.filter((u) => u.kind === "invariant"),
+    constraints: entries.filter((e) => e.applied).map((e) => e.use),
+    invariants: related.filter(isInvariant),
+    notCounted: entries.filter((e) => !e.applied).map((e) => e.use),
   };
 };
 
@@ -161,7 +167,7 @@ export const checkProvenance = (m: Module, fail: Fail, coverage: boolean): void 
     if (unaddressed.has(n.requirement)) fail("duplicateName", loc, "未対応の一覧にも載っています");
   }
 
-  const referenced = new Set(uses.flatMap((u) => Basis.requirementIds(u.meta.basis)));
+  const referenced = new Set(uses.filter(isCounted).flatMap((u) => Basis.requirementIds(u.meta.basis)));
   for (const r of m.requirements) {
     const loc = `要求 ${r.id} (${r.keyword})`;
     const reason = notApplied.get(r.id);

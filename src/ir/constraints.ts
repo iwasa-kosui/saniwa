@@ -25,6 +25,22 @@ const appliedSites: ReadonlySet<ConstraintSite> = new Set<ConstraintSite>(["rule
 export const isApplied = (u: ConstraintUse): boolean =>
   u.kind !== "invariant" && u.kind !== "typeAbstraction" && u.kind !== "fnAbstraction" && appliedSites.has(u.site);
 
+export const isInvariant = (u: ConstraintUse): boolean => u.kind === "invariant";
+
+export const isCounted = (u: ConstraintUse): boolean => isApplied(u) || isInvariant(u);
+
+export type ConstraintEntry = { readonly use: ConstraintUse; readonly applied: boolean };
+
+export const constraintEntries = (uses: readonly ConstraintUse[]): readonly ConstraintEntry[] => {
+  const byId = new Map<string, ConstraintEntry>();
+  for (const u of uses) {
+    const known = byId.get(u.meta.id);
+    if (known === undefined) byId.set(u.meta.id, { use: u, applied: isApplied(u) });
+    else if (!known.applied && isApplied(u)) byId.set(u.meta.id, { use: u, applied: true });
+  }
+  return [...byId.values()];
+};
+
 const stepExprs = (steps: readonly ActionStep[]): readonly Expr[] =>
   steps.flatMap((s): readonly Expr[] => {
     switch (s.kind) {

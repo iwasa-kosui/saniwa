@@ -80,16 +80,28 @@ const effectiveKeyword = (all: readonly RequirementDef[], r: RequirementDef): Ke
   return current.keyword;
 };
 
+const isOwnTarget = (all: readonly RequirementDef[], r: RequirementDef): boolean =>
+  (r.subject === "OP" || r.subject === "明示なし") && Keyword.obligationOf(effectiveKeyword(all, r)) === "必須";
+
+const needsAddressingAmong = (all: readonly RequirementDef[], r: RequirementDef, ancestors: ReadonlySet<string>): boolean =>
+  !ancestors.has(r.id) && isOwnTarget(all, r) && !itemsChecked(all, r, new Set([...ancestors, r.id]));
+
+const itemsChecked = (all: readonly RequirementDef[], r: RequirementDef, ancestors: ReadonlySet<string>): boolean =>
+  all.some(
+    (x) =>
+      x.leadIn === r.id &&
+      !ancestors.has(x.id) &&
+      (needsAddressingAmong(all, x, ancestors) || itemsChecked(all, x, new Set([...ancestors, x.id]))),
+  );
+
 export const Requirement = {
   obligationOf: (r: RequirementDef): Obligation => Keyword.obligationOf(r.keyword),
   effectiveKeyword,
   effectiveObligation: (all: readonly RequirementDef[], r: RequirementDef): Obligation =>
     Keyword.obligationOf(effectiveKeyword(all, r)),
   isLeadIn: (all: readonly RequirementDef[], r: RequirementDef): boolean => all.some((x) => x.leadIn === r.id),
-  needsAddressing: (all: readonly RequirementDef[], r: RequirementDef): boolean =>
-    (r.subject === "OP" || r.subject === "明示なし") &&
-    Keyword.obligationOf(effectiveKeyword(all, r)) === "必須" &&
-    !all.some((x) => x.leadIn === r.id),
+  checkedByItems: (all: readonly RequirementDef[], r: RequirementDef): boolean => itemsChecked(all, r, new Set([r.id])),
+  needsAddressing: (all: readonly RequirementDef[], r: RequirementDef): boolean => needsAddressingAmong(all, r, new Set()),
 };
 
 export type DecisionDef = {
