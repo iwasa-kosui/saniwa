@@ -175,7 +175,7 @@ export const checkProvenance = (m: Module, fail: Fail, coverage: boolean): void 
       fail("unreferencedRequirement", loc, "制約か不変条件が参照しているため、適用しない要求の一覧から外してください");
     }
     const exempt =
-      unaddressed.has(r.id) || Requirement.isLeadIn(m.requirements, r) || Requirement.needsAddressing(m.requirements, r);
+      unaddressed.has(r.id) || Requirement.checkedByItems(m.requirements, r) || Requirement.needsAddressing(m.requirements, r);
     if (reason === undefined && !referenced.has(r.id) && !exempt) {
       fail("unreferencedRequirement", loc, "どの制約も不変条件も未対応の一覧も参照していません。対応を足すか、理由つきで適用しない要求の一覧に載せてください");
     }

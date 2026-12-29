@@ -99,7 +99,6 @@ export const Requirement = {
   effectiveKeyword,
   effectiveObligation: (all: readonly RequirementDef[], r: RequirementDef): Obligation =>
     Keyword.obligationOf(effectiveKeyword(all, r)),
-  isLeadIn: (all: readonly RequirementDef[], r: RequirementDef): boolean => all.some((x) => x.leadIn === r.id),
   checkedByItems: (all: readonly RequirementDef[], r: RequirementDef): boolean => itemsChecked(all, r, new Set([r.id])),
   needsAddressing: (all: readonly RequirementDef[], r: RequirementDef): boolean => needsAddressingAmong(all, r, new Set()),
 };

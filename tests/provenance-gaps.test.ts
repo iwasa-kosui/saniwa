@@ -281,6 +281,31 @@ describe("箇条書きの前の文は、検査の対象になる項目が1つ以
     expect(renderTraceMarkdown(buildTrace(own, []))).not.toContain("この要求自体の検査は、各項目で行う");
   });
 
+  it("項目がすべて検査の対象外で、前の文も対象外なら、前の文を参照されていない要求として拒否する", () => {
+    const rpLead = requirementOf("list/rp-lead-only", { keyword: "MUST", subject: "RP" });
+    const rpItem = requirementOf("list/rp-lead-item", { keyword: "語なし", subject: "RP", leadIn: rpLead });
+    const rp = probe([], { requirements: [testRequirement, rpLead, rpItem], notApplied: [notApplied(rpItem, "RP が主体のため")] });
+    expect(kindsOf(rp)).toContain("unreferencedRequirement");
+    expect(check(rp).ok).toBe(false);
+    const shouldLead = requirementOf("list/should-lead", { keyword: "SHOULD", subject: "OP" });
+    const shouldItem = requirementOf("list/should-item", { keyword: "語なし", subject: "OP", leadIn: shouldLead });
+    const should = probe([], {
+      requirements: [testRequirement, shouldLead, shouldItem],
+      notApplied: [notApplied(shouldItem, "SHOULD のため")],
+    });
+    expect(kindsOf(should)).toContain("unreferencedRequirement");
+    const listed = probe([], {
+      requirements: [testRequirement, shouldLead, shouldItem],
+      notApplied: [notApplied(shouldLead, "SHOULD のため"), notApplied(shouldItem, "SHOULD のため")],
+    });
+    expect(kindsOf(listed)).toEqual([]);
+  });
+
+  it("項目を検査する前の文は、参照されていなくても、参照されていない要求として拒否しない", () => {
+    const m = withList([itemOp, itemRp], { notApplied: [notApplied(itemRp, "RP が主体のため")], unaddressed: [unaddressed(itemOp, "制約と不変条件", "理由")] });
+    expect(kindsOf(m)).toEqual([]);
+  });
+
   it("モデルの前の文は、規格の箇条書きのすべての項目を登録している", () => {
     const itemsOf = (id: string): number => sessionModule.requirements.filter((r) => r.leadIn === id).length;
     expect(itemsOf("rfc6749/token-request/lead-in")).toBe(5);
