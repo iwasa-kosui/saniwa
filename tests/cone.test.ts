@@ -357,6 +357,34 @@ describe("影響錐: 錐の中の変数を変えるアクションが無い場�
     expect(m.actions.map((x) => x.name)).not.toContain(added[0]);
   });
 
+  it("補ったアクションの名前は、状態変数、定数、不変条件、到達確認の名前とも衝突する名前を避ける", () => {
+    const stutterVar = stateVar("stutter", intT);
+    const stutterConst = constant("stutter1", intT, int(1));
+    const m = defineModule({
+      name: "names",
+      types: [],
+      externs: [],
+      consts: [stutterConst],
+      fns: [],
+      vars: [stutterVar, d],
+      init: steps(initial(stutterVar, int(0)), initial(d, int(0))),
+      actions: [onlyD],
+      invariants: [
+        invariant("stutter2", "stutter を読む", [source], stutterVar.le(stutterConst)),
+        invariant("stutter3", "stutter を読む", [source], stutterVar.le(int(5))),
+      ],
+      reaches: [reach("stutter4", "stutter を読む", stutterVar.gt(int(1)))],
+      typeAbstractions: [],
+      fnAbstractions: [],
+      scopes: [],
+    });
+    const r = reduced(m, targetOf(["stutter2", "stutter3"], ["stutter4"]));
+    const added = stutterOf(r).map((x) => x.name);
+    expect(added).toEqual(["stutter5"]);
+    const checked = check(r.module);
+    expect(checked.ok ? [] : checked.error).toEqual([]);
+  });
+
   it("補ったアクションがあっても、縮約をもう一度行っても変わらない", () => {
     const r = reduced(moduleOf([onlyD]), targetOf(["onlyA"]));
     expect(JSON.stringify(reduced(r.module, targetOf(["onlyA"])).module)).toBe(JSON.stringify(r.module));

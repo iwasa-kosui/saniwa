@@ -73,13 +73,28 @@ const planAction = (d: Definitions, a: ActionDef, cone: ReadonlySet<Ident>): Act
 };
 
 const stutterBase = "stutter";
+const generatedNames: readonly string[] = ["init", "step", "allInvariants"];
+
+const topLevelNames = (m: Module): ReadonlySet<string> =>
+  new Set<string>([
+    ...generatedNames,
+    ...m.types.map((t) => t.name),
+    ...m.externs.map((e) => e.name),
+    ...m.consts.map((c) => c.name),
+    ...m.fns.map((f) => f.name),
+    ...m.vars.map((v) => v.name),
+    ...m.actions.map((a) => a.name),
+    ...m.invariants.map((i) => i.name),
+    ...m.reaches.map((r) => r.name),
+  ]);
 
 const stutterAction = (m: Module): Result<ActionDef, ConeError> => {
   const existing = m.actions.find((a) => a.steps.length === 0 && a.binds.length === 0);
   if (existing !== undefined) return Result.ok(existing);
-  for (let n = 0; n <= m.actions.length; n += 1) {
+  const taken = topLevelNames(m);
+  for (let n = 0; n <= taken.size; n += 1) {
     const text = n === 0 ? stutterBase : `${stutterBase}${n}`;
-    if (m.actions.some((a) => a.name === text)) continue;
+    if (taken.has(text)) continue;
     const name = Ident.parse(text);
     if (!name.ok) return Result.err({ kind: "invalidName", text: name.error.text });
     return Result.ok({ name: name.value, summary: "錐の中の状態変数を変えない (縮約で他のアクションがすべて除かれたときに補う)", binds: [], steps: [] });
