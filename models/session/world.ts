@@ -186,7 +186,7 @@ const applyAdvance = (rid: RequestIdX, req: AuthRequestX, adv: AdvanceX, actor: 
   assign(sessions, sessions.put(req.get("browser"), adv.get("context").get("session"))),
   assign(consents, adv.get("context").get("consents")),
   assign(accounts, adv.get("context").get("accounts")),
-  assign(events, events.union(eventsOf.call(rid, actor, req, adv.get("request")))),
+  assign(events, events.union(eventsOf.call(rid, actor, req, adv.get("request"), sessions.at(req.get("browser")), clock))),
 ];
 
 const refuse = (): readonly ActionStep[] => [guard(bool(false))];

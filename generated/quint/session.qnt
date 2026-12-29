@@ -20,7 +20,8 @@ module session {
   type ExchangeError = | ExchangeError_InvalidGrant | ExchangeError_CodeReplayed
   type CodeState = | CodeState_Issued | CodeState_Used(TokenId)
   type TokenState = | TokenState_Active | TokenState_Revoked
-  type PendingState = { selected: Option_AccountId, done: Set[Operation] }
+  type Authentication = { account: AccountId, at: int }
+  type PendingState = { selected: Option_AccountId, done: Set[Operation], authenticated: Option_Authentication }
   type RequestState = | RequestState_Pending(PendingState) | RequestState_Issued(CodeId) | RequestState_Failed(Failure)
   type Consent = { account: AccountId, client: ClientId }
   type AuthRequest = { browser: BrowserId, client: ClientId, redirectUri: RedirectUri, prompts: Set[Prompt], maxAge: Option_Duration, idTokenHint: Option_AccountId, codeChallenge: CodeChallenge, state: RequestState }
@@ -34,11 +35,12 @@ module session {
   type ExchangeInput = { client: ClientId, redirectUri: RedirectUri, verifier: CodeVerifier }
   type Decision = | Decision_NeedsOperation(Operation) | Decision_Ready(AccountId)
   type Authorization = | Authorization_Waiting(PendingState) | Authorization_Granted(Code) | Authorization_Rejected(Failure)
-  type Event = { kind: Operation, request: RequestId, browser: BrowserId, account: AccountId }
+  type Event = { kind: Operation, request: RequestId, browser: BrowserId, account: AccountId, replacedExpired: bool }
   type Cancellation = { request: RequestId, browser: BrowserId }
   type Issuance = { request: RequestId, account: AccountId, code: CodeId, authTime: int, at: int, hadSession: bool }
   type Grant = { code: CodeId, token: TokenId, client: ClientId, redirectUri: RedirectUri, verifier: CodeVerifier, at: int }
   type Option_AccountId = | Option_AccountId_Some(AccountId) | Option_AccountId_None
+  type Option_Authentication = | Option_Authentication_Some(Authentication) | Option_Authentication_None
   type Option_Code = | Option_Code_Some(Code) | Option_Code_None
   type Option_Duration = | Option_Duration_Some(Duration) | Option_Duration_None
   type Option_NoRedirectReason = | Option_NoRedirectReason_Some(NoRedirectReason) | Option_NoRedirectReason_None
@@ -50,7 +52,7 @@ module session {
   type Result_Started_Refusal = | Result_Started_Refusal_Ok(Started) | Result_Started_Refusal_Err(Refusal)
   pure val codeLifetime: Duration = 2
   pure val registeredRedirects: (ClientId -> Set[RedirectUri]) = Map(("c1", Set("uri_callback")), ("c2", Set("uri_callback_slash")))
-  pure val initialPending: PendingState = { selected: Option_AccountId_None, done: Set() }
+  pure val initialPending: PendingState = { selected: Option_AccountId_None, done: Set(), authenticated: Option_Authentication_None }
   pure val accountIds: Set[AccountId] = Set("a1", "a2")
   pure val browserIds: Set[BrowserId] = Set("b1", "b2")
   pure val clientCandidates: Set[ClientId] = Set("c1", "c2", "cx")
@@ -142,21 +144,34 @@ module session {
     | Option_AccountId_None => true
   }
   
-  // 最後の認証からの経過時間が max_age を超えているか判定する
+  // アカウントの最後の認証からの経過時間が max_age を超えているか判定する
   // 出典: OpenID Connect Core 1.0 3.1.2.1 (MUST) max_age を超えた認証は再認証を試みる
-  pure def authStale(target: Option_AccountId, session: (AccountId -> int), maxAge: Option_Duration, now: int): bool = match maxAge {
-    | Option_Duration_Some(limit) => match target {
-        | Option_AccountId_Some(account) => if (session.keys().contains(account)) ((now - session.get(account)) > limit) else false
-        | Option_AccountId_None => false
-      }
+  pure def expiredAuth(account: AccountId, session: (AccountId -> int), maxAge: Option_Duration, now: int): bool = match maxAge {
+    | Option_Duration_Some(limit) => if (session.keys().contains(account)) ((now - session.get(account)) > limit) else false
     | Option_Duration_None => false
+  }
+  
+  // アカウントがこのリクエスト内で認証し、その認証がブラウザのログインに残っているか判定する
+  // 出典: saniwa 設計判断 max_age再認証 (設計判断) そのリクエスト内で対象アカウントのログインが完了していれば、max_age を満たしたとみなす。確認した節 (Core 3.1.2.1) に、操作の途中で経過した時間の扱いの規定が見当たらなかったため、saniwa が決めた
+  pure def authenticatedInRequest(authenticated: Option_Authentication, account: AccountId, session: (AccountId -> int)): bool = match authenticated {
+    | Option_Authentication_Some(record) => if (((record.account == account) and session.keys().contains(account))) (session.get(account) == record.at) else false
+    | Option_Authentication_None => false
+  }
+  
+  // 最後の認証からの経過時間が max_age を超え、かつこのリクエスト内で認証していないか判定する
+  // 出典: OpenID Connect Core 1.0 3.1.2.1 (MUST) max_age を超えた認証は再認証を試みる
+  // 出典: saniwa 設計判断 max_age再認証 (設計判断) そのリクエスト内で対象アカウントのログインが完了していれば、max_age を満たしたとみなす。確認した節 (Core 3.1.2.1) に、操作の途中で経過した時間の扱いの規定が見当たらなかったため、saniwa が決めた
+  pure def authStale(target: Option_AccountId, session: (AccountId -> int), maxAge: Option_Duration, now: int, authenticated: Option_Authentication): bool = match target {
+    | Option_AccountId_Some(account) => (expiredAuth(account, session, maxAge, now) and not(authenticatedInRequest(authenticated, account, session)))
+    | Option_AccountId_None => false
   }
   
   // 認証が必要か判定する
   // 出典: OpenID Connect Core 1.0 3.1.2.1 (SHOULD) prompt の値に応じて login / consent / select_account の画面を表示する
   // 出典: OpenID Connect Core 1.0 3.1.2.1 (MUST) max_age を超えた認証は再認証を試みる
   // 出典: OpenID Connect Core 1.0 3.1.2.6 (強さの語なし) login_required / account_selection_required / consent_required などのエラーコード
-  pure def needsLogin(prompts: Set[Prompt], done: Set[Operation], target: Option_AccountId, session: (AccountId -> int), maxAge: Option_Duration, now: int): bool = ((promptedLogin(prompts, done) or sessionMissing(target, session.keys())) or authStale(target, session, maxAge, now))
+  // 出典: saniwa 設計判断 max_age再認証 (設計判断) そのリクエスト内で対象アカウントのログインが完了していれば、max_age を満たしたとみなす。確認した節 (Core 3.1.2.1) に、操作の途中で経過した時間の扱いの規定が見当たらなかったため、saniwa が決めた
+  pure def needsLogin(prompts: Set[Prompt], pending: PendingState, target: Option_AccountId, session: (AccountId -> int), maxAge: Option_Duration, now: int): bool = ((promptedLogin(prompts, pending.done) or sessionMissing(target, session.keys())) or authStale(target, session, maxAge, now, pending.authenticated))
   
   // prompt=consent のリクエスト内の同意が未実施か判定する
   // 出典: OpenID Connect Core 1.0 3.1.2.1 (SHOULD) prompt の値に応じて login / consent / select_account の画面を表示する
@@ -187,7 +202,7 @@ module session {
           val pool = candidates(req.idTokenHint, pending.selected, loggedIn)
           {
             val target = soleCandidate(pool)
-            if (needsCreate(prompts, done)) Decision_NeedsOperation(Operation_Create) else if (needsSelect(prompts, done, pool, loggedIn)) Decision_NeedsOperation(Operation_SelectAccount) else if (needsLogin(prompts, done, target, ctx.session, req.maxAge, now)) Decision_NeedsOperation(Operation_Login) else if (needsConsent(prompts, done, ctx.consents, target, req.client)) Decision_NeedsOperation(Operation_Consent) else match target {
+            if (needsCreate(prompts, done)) Decision_NeedsOperation(Operation_Create) else if (needsSelect(prompts, done, pool, loggedIn)) Decision_NeedsOperation(Operation_SelectAccount) else if (needsLogin(prompts, pending, target, ctx.session, req.maxAge, now)) Decision_NeedsOperation(Operation_Login) else if (needsConsent(prompts, done, ctx.consents, target, req.client)) Decision_NeedsOperation(Operation_Consent) else match target {
               | Option_AccountId_Some(account) => Decision_Ready(account)
               | Option_AccountId_None => Decision_NeedsOperation(Operation_Login)
             }
@@ -253,30 +268,38 @@ module session {
   }
   
   // 操作の結果を反映する。id_token_hint と異なるアカウントなら login_required で失敗にする
-  pure def settle(req: AuthRequest, ctx: Context, account: AccountId, done: Set[Operation]): Advance = { context: ctx, request: req.with("state", if (hintMismatch(req.idTokenHint, account)) RequestState_Failed(Failure_Redirected(RedirectError_LoginRequired)) else RequestState_Pending({ selected: Option_AccountId_Some(account), done: done })) }
+  pure def settle(req: AuthRequest, ctx: Context, account: AccountId, done: Set[Operation], authenticated: Option_Authentication): Advance = { context: ctx, request: req.with("state", if (hintMismatch(req.idTokenHint, account)) RequestState_Failed(Failure_Redirected(RedirectError_LoginRequired)) else RequestState_Pending({ selected: Option_AccountId_Some(account), done: done, authenticated: authenticated })) }
   
-  // ログイン済みのアカウントを選択する
-  // 出典: OpenID Connect Core 1.0 3.1.2.1 (SHOULD) prompt の値に応じて login / consent / select_account の画面を表示する
-  // 出典: saniwa 設計判断 操作順序 (設計判断) 操作の順序は create、select_account、login、consent とする。確認した節（Core 3.1.2.1 から 3.1.2.3 と prompt=create の仕様）に順序の規定が見当たらないため、saniwa が決めた
-  pure def selectAccount(req: AuthRequest, actor: BrowserId, account: AccountId, ctx: Context, now: int): Result_Advance_Refusal = match acceptOperation(req, actor, ctx, now, Operation_SelectAccount) {
-    | Result_PendingState_Refusal_Err(refusal) => Result_Advance_Refusal_Err(refusal)
-    | Result_PendingState_Refusal_Ok(pending) => if (ctx.session.keys().contains(account)) Result_Advance_Refusal_Ok(settle(req, ctx, account, pending.done.union(Set(Operation_SelectAccount)))) else Result_Advance_Refusal_Err(Refusal_NotLoggedIn)
+  // 認証の記録のうち、指定したアカウントのものだけを残す
+  pure def authenticationFor(authenticated: Option_Authentication, account: AccountId): Option_Authentication = match authenticated {
+    | Option_Authentication_Some(record) => if ((record.account == account)) Option_Authentication_Some(record) else Option_Authentication_None
+    | Option_Authentication_None => Option_Authentication_None
   }
   
-  // リクエスト内で再認証する。選択済みのアカウントがあればそのアカウントだけが認証できる
+  // ログイン済みのアカウントを選択する。別のアカウントを選び直したら、以前の認証の記録を残さない
+  // 出典: OpenID Connect Core 1.0 3.1.2.1 (SHOULD) prompt の値に応じて login / consent / select_account の画面を表示する
+  // 出典: saniwa 設計判断 操作順序 (設計判断) 操作の順序は create、select_account、login、consent とする。確認した節（Core 3.1.2.1 から 3.1.2.3 と prompt=create の仕様）に順序の規定が見当たらないため、saniwa が決めた
+  // 出典: saniwa 設計判断 max_age再認証 (設計判断) そのリクエスト内で対象アカウントのログインが完了していれば、max_age を満たしたとみなす。確認した節 (Core 3.1.2.1) に、操作の途中で経過した時間の扱いの規定が見当たらなかったため、saniwa が決めた
+  pure def selectAccount(req: AuthRequest, actor: BrowserId, account: AccountId, ctx: Context, now: int): Result_Advance_Refusal = match acceptOperation(req, actor, ctx, now, Operation_SelectAccount) {
+    | Result_PendingState_Refusal_Err(refusal) => Result_Advance_Refusal_Err(refusal)
+    | Result_PendingState_Refusal_Ok(pending) => if (ctx.session.keys().contains(account)) Result_Advance_Refusal_Ok(settle(req, ctx, account, pending.done.union(Set(Operation_SelectAccount)), authenticationFor(pending.authenticated, account))) else Result_Advance_Refusal_Err(Refusal_NotLoggedIn)
+  }
+  
+  // リクエスト内で再認証する。選択済みのアカウントがあればそのアカウントだけが認証できる。認証したアカウントと時刻を記録する
   // 出典: OpenID Connect Core 1.0 3.1.2.1 (SHOULD) prompt の値に応じて login / consent / select_account の画面を表示する
   // 出典: OpenID Connect Core 1.0 3.1.2.1 (MUST) max_age を超えた認証は再認証を試みる
+  // 出典: saniwa 設計判断 max_age再認証 (設計判断) そのリクエスト内で対象アカウントのログインが完了していれば、max_age を満たしたとみなす。確認した節 (Core 3.1.2.1) に、操作の途中で経過した時間の扱いの規定が見当たらなかったため、saniwa が決めた
   pure def loginAccount(req: AuthRequest, actor: BrowserId, account: AccountId, ctx: Context, now: int): Result_Advance_Refusal = match acceptOperation(req, actor, ctx, now, Operation_Login) {
     | Result_PendingState_Refusal_Err(refusal) => Result_Advance_Refusal_Err(refusal)
     | Result_PendingState_Refusal_Ok(pending) => if (not(ctx.accounts.contains(account))) Result_Advance_Refusal_Err(Refusal_UnknownAccount) else match pending.selected {
         | Option_AccountId_Some(chosen) => if ((chosen != account)) Result_Advance_Refusal_Err(Refusal_AccountMismatch) else Result_Advance_Refusal_Ok(settle(req, ctx.with("session", ctx.session.put(account, now)), account, pending.done.union(Set(Operation_Login)).union(match pending.selected {
             | Option_AccountId_Some(_) => Set()
             | Option_AccountId_None => Set(Operation_SelectAccount)
-          })))
+          }), Option_Authentication_Some({ account: account, at: now })))
         | Option_AccountId_None => Result_Advance_Refusal_Ok(settle(req, ctx.with("session", ctx.session.put(account, now)), account, pending.done.union(Set(Operation_Login)).union(match pending.selected {
             | Option_AccountId_Some(_) => Set()
             | Option_AccountId_None => Set(Operation_SelectAccount)
-          })))
+          }), Option_Authentication_Some({ account: account, at: now })))
       }
   }
   
@@ -286,17 +309,18 @@ module session {
   pure def giveConsent(req: AuthRequest, actor: BrowserId, ctx: Context, now: int): Result_Advance_Refusal = match acceptOperation(req, actor, ctx, now, Operation_Consent) {
     | Result_PendingState_Refusal_Err(refusal) => Result_Advance_Refusal_Err(refusal)
     | Result_PendingState_Refusal_Ok(pending) => match soleCandidate(candidates(req.idTokenHint, pending.selected, ctx.session.keys())) {
-        | Option_AccountId_Some(account) => Result_Advance_Refusal_Ok(settle(req, ctx.with("consents", ctx.consents.union(Set({ account: account, client: req.client }))), account, pending.done.union(Set(Operation_Consent))))
+        | Option_AccountId_Some(account) => Result_Advance_Refusal_Ok(settle(req, ctx.with("consents", ctx.consents.union(Set({ account: account, client: req.client }))), account, pending.done.union(Set(Operation_Consent)), pending.authenticated))
         | Option_AccountId_None => Result_Advance_Refusal_Err(Refusal_NotNextOperation)
       }
   }
   
-  // アカウントを新規登録し、そのアカウントでログインした状態にする。登録は認証を兼ねる
+  // アカウントを新規登録し、そのアカウントでログインした状態にする。登録は認証を兼ね、ログインと同じ認証の記録を残す
   // 出典: Initiating User Registration via OpenID Connect 1.0 4 (MAY) クライアントが prompt=create を指定してよいという文である。OP が登録の画面を表示することに強さの語は無い
   // 出典: saniwa 設計判断 登録は認証 (設計判断) create は登録したアカウントでログインした状態にする。登録は認証を兼ねるが、同意は別に必要とする
+  // 出典: saniwa 設計判断 max_age再認証 (設計判断) そのリクエスト内で対象アカウントのログインが完了していれば、max_age を満たしたとみなす。確認した節 (Core 3.1.2.1) に、操作の途中で経過した時間の扱いの規定が見当たらなかったため、saniwa が決めた
   pure def registerAccount(req: AuthRequest, actor: BrowserId, account: AccountId, ctx: Context, now: int): Result_Advance_Refusal = match acceptOperation(req, actor, ctx, now, Operation_Create) {
     | Result_PendingState_Refusal_Err(refusal) => Result_Advance_Refusal_Err(refusal)
-    | Result_PendingState_Refusal_Ok(pending) => if (ctx.accounts.contains(account)) Result_Advance_Refusal_Err(Refusal_AlreadyRegistered) else Result_Advance_Refusal_Ok(settle(req, ctx.with("accounts", ctx.accounts.union(Set(account))).with("session", ctx.session.put(account, now)), account, pending.done.union(Set(Operation_Create, Operation_Login))))
+    | Result_PendingState_Refusal_Ok(pending) => if (ctx.accounts.contains(account)) Result_Advance_Refusal_Err(Refusal_AlreadyRegistered) else Result_Advance_Refusal_Ok(settle(req, ctx.with("accounts", ctx.accounts.union(Set(account))).with("session", ctx.session.put(account, now)), account, pending.done.union(Set(Operation_Create, Operation_Login)), Option_Authentication_Some({ account: account, at: now })))
   }
   
   // 利用者が操作を取り消す。access_denied で失敗にする
@@ -333,10 +357,10 @@ module session {
     | RequestState_Failed(_) => Set()
   }
   
-  // 操作の前後の差から、起きた操作の事実を検査用の履歴として作る
-  pure def eventsOf(request: RequestId, actor: BrowserId, before: AuthRequest, after: AuthRequest): Set[Event] = match after.state {
+  // 操作の前後の差から、起きた操作の事実を検査用の履歴として作る。ログインの事実には、操作の前に max_age を超えた認証があったかも記録する
+  pure def eventsOf(request: RequestId, actor: BrowserId, before: AuthRequest, after: AuthRequest, session: (AccountId -> int), now: int): Set[Event] = match after.state {
     | RequestState_Pending(pending) => match pending.selected {
-        | Option_AccountId_Some(account) => pending.done.exclude(doneOf(before.state)).map(operation => { kind: operation, request: request, browser: actor, account: account })
+        | Option_AccountId_Some(account) => pending.done.exclude(doneOf(before.state)).map(operation => { kind: operation, request: request, browser: actor, account: account, replacedExpired: ((operation == Operation_Login) and expiredAuth(account, session, before.maxAge, now)) })
         | Option_AccountId_None => Set()
       }
     | RequestState_Issued(_) => Set()
@@ -502,7 +526,7 @@ module session {
           sessions' = sessions.put(req.browser, advance.context.session),
           consents' = advance.context.consents,
           accounts' = advance.context.accounts,
-          events' = events.union(eventsOf(rid, actor, req, advance.request)),
+          events' = events.union(eventsOf(rid, actor, req, advance.request, sessions.get(req.browser), clock)),
           codes' = codes,
           tokens' = tokens,
           clock' = clock,
@@ -544,7 +568,7 @@ module session {
           sessions' = sessions.put(req.browser, advance.context.session),
           consents' = advance.context.consents,
           accounts' = advance.context.accounts,
-          events' = events.union(eventsOf(rid, actor, req, advance.request)),
+          events' = events.union(eventsOf(rid, actor, req, advance.request, sessions.get(req.browser), clock)),
           codes' = codes,
           tokens' = tokens,
           clock' = clock,
@@ -585,7 +609,7 @@ module session {
           sessions' = sessions.put(req.browser, advance.context.session),
           consents' = advance.context.consents,
           accounts' = advance.context.accounts,
-          events' = events.union(eventsOf(rid, actor, req, advance.request)),
+          events' = events.union(eventsOf(rid, actor, req, advance.request, sessions.get(req.browser), clock)),
           codes' = codes,
           tokens' = tokens,
           clock' = clock,
@@ -627,7 +651,7 @@ module session {
           sessions' = sessions.put(req.browser, advance.context.session),
           consents' = advance.context.consents,
           accounts' = advance.context.accounts,
-          events' = events.union(eventsOf(rid, actor, req, advance.request)),
+          events' = events.union(eventsOf(rid, actor, req, advance.request, sessions.get(req.browser), clock)),
           codes' = codes,
           tokens' = tokens,
           clock' = clock,
@@ -877,16 +901,17 @@ module session {
   // prompt=none のリクエストが操作待ちにならない
   // 出典: OpenID Connect Core 1.0 3.1.2.1 (MUST) prompt=none では画面を表示せず、実行できなければエラーを返す
   // 出典: OpenID Connect Core 1.0 3.1.2.3 (MUST) prompt=none のとき、利用者が認証済みでなければエラーを返し、利用者に操作を求めない
-  val nonePendingNever = requests.keys().forall(request => (requests.get(request).prompts.contains(Prompt_None) implies match requests.get(request).state {
+  val nonePendingNever = requests.keys().forall(request => (requests.get(request).prompts.contains(Prompt_None) implies (match requests.get(request).state {
     | RequestState_Pending(_) => false
     | RequestState_Issued(_) => true
     | RequestState_Failed(_) => true
-  }))
+  })))
   
-  // 発行時点の認証からの経過時間が max_age を超えない
+  // 発行時点の認証からの経過時間が max_age を超えないか、そのリクエスト内で対象アカウントが認証した
   // 出典: OpenID Connect Core 1.0 3.1.2.1 (MUST) max_age を超えた認証は再認証を試みる
+  // 出典: saniwa 設計判断 max_age再認証 (設計判断) そのリクエスト内で対象アカウントのログインが完了していれば、max_age を満たしたとみなす。確認した節 (Core 3.1.2.1) に、操作の途中で経過した時間の扱いの規定が見当たらなかったため、saniwa が決めた
   val maxAgeHonored = issuances.forall(issuance => match requests.get(issuance.request).maxAge {
-    | Option_Duration_Some(limit) => ((issuance.at - issuance.authTime) <= limit)
+    | Option_Duration_Some(limit) => (((issuance.at - issuance.authTime) <= limit) or events.exists(event => (((event.kind == Operation_Login) and (event.request == issuance.request)) and (event.account == issuance.account))))
     | Option_Duration_None => true
   })
   
@@ -930,22 +955,22 @@ module session {
   // none または create を他の値と併用したリクエストは、操作待ちにもコード発行済みにもならない
   // 出典: OpenID Connect Core 1.0 3.1.2.1 (強さの語なし) prompt=none と他の値の併用はエラーとする
   // 出典: saniwa 設計判断 create併用 (設計判断) create と他の値の併用は規格では非推奨にとどまるが、saniwa は invalid_request で拒否する
-  val conflictRejected = requests.keys().forall(request => (((requests.get(request).prompts.contains(Prompt_None) or requests.get(request).prompts.contains(Prompt_Create)) and (requests.get(request).prompts.size() > 1)) implies match requests.get(request).state {
+  val conflictRejected = requests.keys().forall(request => (((requests.get(request).prompts.contains(Prompt_None) or requests.get(request).prompts.contains(Prompt_Create)) and (requests.get(request).prompts.size() > 1)) implies (match requests.get(request).state {
     | RequestState_Pending(_) => false
     | RequestState_Issued(_) => false
     | RequestState_Failed(_) => true
-  }))
+  })))
   
   // client_id か redirect_uri が不正なリクエストは、リダイレクトを伴わない失敗になる
   // 出典: RFC 6749 4.1.2.1 (MUST) redirect_uri か client_id が不正なときは、利用者をリダイレクトしない
-  val invalidDestinationNotRedirected = requests.keys().forall(request => ((not(registeredRedirects.keys().contains(requests.get(request).client)) or not(registeredRedirects.get(requests.get(request).client).contains(requests.get(request).redirectUri))) implies match requests.get(request).state {
+  val invalidDestinationNotRedirected = requests.keys().forall(request => ((not(registeredRedirects.keys().contains(requests.get(request).client)) or not(registeredRedirects.get(requests.get(request).client).contains(requests.get(request).redirectUri))) implies (match requests.get(request).state {
     | RequestState_Pending(_) => false
     | RequestState_Issued(_) => false
     | RequestState_Failed(failure) => match failure {
         | Failure_Redirected(_) => false
         | Failure_NotRedirected(_) => true
       }
-  }))
+  })))
   
   val allInvariants = and {
     consentRequired,
@@ -988,7 +1013,7 @@ module session {
   val reachExchange = (grants.size() > 0)
   
   // コードの再提示でトークンが失効する
-  val reachReplayRevoked = ((replayed.size() > 0) and tokens.keys().exists(tokenId => (tokens.get(tokenId).state == TokenState_Revoked)))
+  val reachReplayRevoked = tokens.keys().exists(tokenId => ((tokens.get(tokenId).state == TokenState_Revoked) and replayed.contains(tokens.get(tokenId).code)))
   
   // リダイレクトを伴わない失敗に到達する
   val reachNoRedirect = requests.keys().exists(request => match requests.get(request).state {
@@ -1012,11 +1037,14 @@ module session {
     | Option_Duration_None => false
   })
   
-  // max_age を超えた認証が再認証を求め、再認証してコードを発行できる
-  val reachMaxAgeStale = issuances.exists(issuance => ((requests.get(issuance.request).maxAge == Option_Duration_Some(1)) and events.exists(event => ((event.kind == Operation_Login) and (event.request == issuance.request)))))
+  // max_age を超えた以前の認証があるとき、再認証でそれを置き換えてコードを発行できる
+  val reachMaxAgeStale = issuances.exists(issuance => ((requests.get(issuance.request).maxAge == Option_Duration_Some(1)) and events.exists(event => ((((event.kind == Operation_Login) and (event.request == issuance.request)) and (event.account == issuance.account)) and event.replacedExpired))))
   
   // max_age=0 のリクエストでコードを発行できる
   val reachMaxAgeZero = issuances.exists(issuance => (requests.get(issuance.request).maxAge == Option_Duration_Some(0)))
+  
+  // max_age=0 のリクエストで、ログインの後に時刻が進み、同意して、コードを発行できる
+  val reachMaxAgeZeroConsent = issuances.exists(issuance => ((((requests.get(issuance.request).maxAge == Option_Duration_Some(0)) and (issuance.at > issuance.authTime)) and events.exists(event => (((event.kind == Operation_Login) and (event.request == issuance.request)) and (event.account == issuance.account)))) and events.exists(event => (((event.kind == Operation_Consent) and (event.request == issuance.request)) and (event.account == issuance.account)))))
   
   // id_token_hint を指定したリクエストでコードを発行できる
   val reachHint = issuances.exists(issuance => match requests.get(issuance.request).idTokenHint {
@@ -1024,16 +1052,16 @@ module session {
     | Option_AccountId_None => false
   })
   
-  // id_token_hint と異なるアカウントの認証が login_required で失敗する
+  // id_token_hint と異なるアカウントがログインし、prompt=none ではないリクエストが login_required で失敗する
   val reachHintMismatch = requests.keys().exists(request => match requests.get(request).idTokenHint {
-    | Option_AccountId_Some(_) => match requests.get(request).state {
+    | Option_AccountId_Some(hinted) => ((not(requests.get(request).prompts.contains(Prompt_None)) and sessions.get(requests.get(request).browser).keys().exists(account => (account != hinted))) and (match requests.get(request).state {
         | RequestState_Pending(_) => false
         | RequestState_Issued(_) => false
         | RequestState_Failed(failure) => match failure {
             | Failure_Redirected(error) => (error == RedirectError_LoginRequired)
             | Failure_NotRedirected(_) => false
           }
-      }
+      }))
     | Option_AccountId_None => false
   })
   
@@ -1060,12 +1088,12 @@ module session {
   })
   
   // 併用できない prompt のリクエストが失敗する
-  val reachConflictRejected = requests.keys().exists(request => ((requests.get(request).prompts.size() > 1) and match requests.get(request).state {
+  val reachConflictRejected = requests.keys().exists(request => ((requests.get(request).prompts.size() > 1) and (match requests.get(request).state {
     | RequestState_Pending(_) => false
     | RequestState_Issued(_) => false
     | RequestState_Failed(failure) => match failure {
         | Failure_Redirected(error) => (error == RedirectError_InvalidRequest)
         | Failure_NotRedirected(_) => false
       }
-  }))
+  })))
 }

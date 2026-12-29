@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { sessionModule } from "../../models/session/index.ts";
 import { describePipelineError, generateQuint, generateScopeQuint } from "../pipeline.ts";
-import { runChecks } from "./check.ts";
+import { parseOnly, runChecks } from "./check.ts";
 import { runScopeChecks } from "./scope-check.ts";
 import { defaultTlcSettings, mergeTlcSettings, parseTlcConfig, TimeLimitMs } from "./tlc.ts";
 import { generatedDir, scopeFileName } from "./paths.ts";
@@ -44,11 +44,6 @@ const numberOption = (name: string, fallback: number): number => {
   return Number.isInteger(n) ? n : fallback;
 };
 
-const onlyOption = (): string | undefined => {
-  const i = args.indexOf("--only");
-  return i < 0 ? undefined : args[i + 1];
-};
-
 const stringOption = (name: string): string | undefined => {
   const i = args.indexOf(name);
   return i < 0 ? undefined : args[i + 1];
@@ -86,7 +81,13 @@ switch (command) {
       process.exitCode = await checkWithTlc();
       break;
     }
-    process.exitCode = runChecks({
+    const only = parseOnly(args);
+    if (!only.ok) {
+      console.error(only.error);
+      process.exitCode = 2;
+      break;
+    }
+    process.exitCode = await runChecks({
       verify: args.includes("--verify"),
       verifyReach: args.includes("--verify-reach"),
       mutants: args.includes("--mutants"),
@@ -95,7 +96,7 @@ switch (command) {
       samples: numberOption("--samples", 3000),
       runSteps: numberOption("--run-steps", 15),
       timeoutMs: numberOption("--timeout", 280) * 1000,
-      only: onlyOption(),
+      only: only.value,
     });
     break;
   case "gen":

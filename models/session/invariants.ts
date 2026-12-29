@@ -28,6 +28,7 @@ import {
   designCreateAuth,
   designCreateConflict,
   designLogout,
+  designMaxAgeReauth,
   coreMaxAgeZero,
   pkceVerify,
   registrationCreate,
@@ -122,11 +123,17 @@ export const nonePendingNever = invariant(
 
 export const maxAgeHonored = invariant(
   "maxAgeHonored",
-  "発行時点の認証からの経過時間が max_age を超えない",
-  [coreMaxAge],
+  "発行時点の認証からの経過時間が max_age を超えないか、そのリクエスト内で対象アカウントが認証した",
+  [coreMaxAge, designMaxAgeReauth],
   issuances.forall("issuance", (issuance) =>
     matchOption(requests.at(issuance.get("request")).get("maxAge"), {
-      Some: arm("limit", (limit) => issuance.get("at").sub(issuance.get("authTime")).le(durationSeconds(limit))),
+      Some: arm("limit", (limit) =>
+        issuance.get("at").sub(issuance.get("authTime")).le(durationSeconds(limit)).or(
+          events.exists("event", (event) =>
+            event.get("kind").eq(Operation.of("Login"))
+              .and(event.get("request").eq(issuance.get("request")))
+              .and(event.get("account").eq(issuance.get("account")))),
+        )),
       None: () => bool(true),
     })),
 );
@@ -258,9 +265,9 @@ export const reachExchange = reach("reachExchange", "コードの交換が成功
 export const reachReplayRevoked = reach(
   "reachReplayRevoked",
   "コードの再提示でトークンが失効する",
-  replayed.size().gt(int(0)).and(
-    tokens.keys().exists("tokenId", (tokenId) => tokens.at(tokenId).get("state").eq(TokenState.of("Revoked"))),
-  ),
+  tokens.keys().exists("tokenId", (tokenId) =>
+    tokens.at(tokenId).get("state").eq(TokenState.of("Revoked"))
+      .and(replayed.contains(tokens.at(tokenId).get("code")))),
 );
 export const reachNoRedirect = reach(
   "reachNoRedirect",
@@ -287,11 +294,14 @@ export const reachMaxAge = reach(
 );
 export const reachMaxAgeStale = reach(
   "reachMaxAgeStale",
-  "max_age を超えた認証が再認証を求め、再認証してコードを発行できる",
+  "max_age を超えた以前の認証があるとき、再認証でそれを置き換えてコードを発行できる",
   issuances.exists("issuance", (issuance) =>
     requests.at(issuance.get("request")).get("maxAge").eq(some(Duration.seconds(1))).and(
       events.exists("event", (event) =>
-        event.get("kind").eq(Operation.of("Login")).and(event.get("request").eq(issuance.get("request")))),
+        event.get("kind").eq(Operation.of("Login"))
+          .and(event.get("request").eq(issuance.get("request")))
+          .and(event.get("account").eq(issuance.get("account")))
+          .and(event.get("replacedExpired"))),
     )),
 );
 export const reachMaxAgeZero = reach(
@@ -299,6 +309,25 @@ export const reachMaxAgeZero = reach(
   "max_age=0 のリクエストでコードを発行できる",
   issuances.exists("issuance", (issuance) =>
     requests.at(issuance.get("request")).get("maxAge").eq(some(Duration.seconds(0)))),
+);
+export const reachMaxAgeZeroConsent = reach(
+  "reachMaxAgeZeroConsent",
+  "max_age=0 のリクエストで、ログインの後に時刻が進み、同意して、コードを発行できる",
+  issuances.exists("issuance", (issuance) =>
+    requests.at(issuance.get("request")).get("maxAge").eq(some(Duration.seconds(0)))
+      .and(issuance.get("at").gt(issuance.get("authTime")))
+      .and(
+        events.exists("event", (event) =>
+          event.get("kind").eq(Operation.of("Login"))
+            .and(event.get("request").eq(issuance.get("request")))
+            .and(event.get("account").eq(issuance.get("account")))),
+      )
+      .and(
+        events.exists("event", (event) =>
+          event.get("kind").eq(Operation.of("Consent"))
+            .and(event.get("request").eq(issuance.get("request")))
+            .and(event.get("account").eq(issuance.get("account")))),
+      )),
 );
 export const reachHint = reach(
   "reachHint",
@@ -311,19 +340,23 @@ export const reachHint = reach(
 );
 export const reachHintMismatch = reach(
   "reachHintMismatch",
-  "id_token_hint と異なるアカウントの認証が login_required で失敗する",
+  "id_token_hint と異なるアカウントがログインし、prompt=none ではないリクエストが login_required で失敗する",
   requests.keys().exists("request", (rid) =>
     matchOption(requests.at(rid).get("idTokenHint"), {
-      Some: () =>
-        matchSum(requests.at(rid).get("state"), {
-          Pending: () => bool(false),
-          Issued: () => bool(false),
-          Failed: arm("failure", (failure) =>
-            matchSum(failure, {
-              Redirected: arm("error", (error) => error.eq(RedirectError.of("LoginRequired"))),
-              NotRedirected: () => bool(false),
-            })),
-        }),
+      Some: arm("hinted", (hinted) =>
+        requests.at(rid).get("prompts").contains(Prompt.of("None")).not()
+          .and(sessions.at(requests.at(rid).get("browser")).keys().exists("account", (account) => account.neq(hinted)))
+          .and(
+            matchSum(requests.at(rid).get("state"), {
+              Pending: () => bool(false),
+              Issued: () => bool(false),
+              Failed: arm("failure", (failure) =>
+                matchSum(failure, {
+                  Redirected: arm("error", (error) => error.eq(RedirectError.of("LoginRequired"))),
+                  NotRedirected: () => bool(false),
+                })),
+            }),
+          )),
       None: () => bool(false),
     })),
 );
@@ -383,6 +416,6 @@ export const invariants = [
 export const reaches = [
   reachNone, reachLogin, reachConsent, reachSelectAccount, reachCreate, reachNoPrompt, reachExchange,
   reachReplayRevoked, reachNoRedirect, reachLoginConsent, reachSelectLogin, reachMaxAge, reachMaxAgeStale,
-  reachMaxAgeZero, reachHint, reachHintMismatch, reachTwoRequests, reachCancelled, reachLogoutMidway, reachCodeExpired,
+  reachMaxAgeZero, reachMaxAgeZeroConsent, reachHint, reachHintMismatch, reachTwoRequests, reachCancelled, reachLogoutMidway, reachCodeExpired,
   reachConflictRejected,
 ] as const;

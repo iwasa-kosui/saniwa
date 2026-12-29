@@ -36,7 +36,7 @@ export type CheckError = {
 };
 
 type Scope = ReadonlyMap<string, TyType>;
-type Mode = "pure" | "state";
+type Mode = "pure" | "state" | "init";
 
 const charsetPatterns: Readonly<Record<Charset, RegExp>> = {
   ascii: /^[\x20-\x7e]*$/u,
@@ -90,6 +90,11 @@ export const check = (m: Module): Result<Module, readonly CheckError[]> => {
     if (values.has(name)) fail("duplicateName", `${what} ${name}`, "値の名前空間で名前が重複しています");
     values.add(name);
   };
+  const constNames: ReadonlySet<string> = new Set(m.consts.map((c) => c.name));
+  const varNames: ReadonlySet<string> = new Set(m.vars.map((v) => v.name));
+  const overlapsOuter = (name: string, scope: ReadonlySet<string> | ReadonlyMap<string, unknown>): boolean =>
+    scope.has(name) || constNames.has(name) || varNames.has(name);
+  const overlapMessage = (name: string): string => `名前 ${name} が外側の束縛、定数、状態変数のいずれかと重なっています`;
 
   const validTy = (t: TyType, location: string): boolean => {
     switch (t.kind) {
@@ -233,13 +238,15 @@ export const check = (m: Module): Result<Module, readonly CheckError[]> => {
     const extend = (s: Scope, name: string, t: TyType | undefined): Scope =>
       t === undefined ? s : new Map([...s, [name, t]]);
     const bound = (name: string, s: Scope): void => {
-      if (s.has(name)) fail("duplicateName", location, `名前 ${name} が外側の束縛を隠しています`);
+      if (overlapsOuter(name, s)) fail("duplicateName", location, overlapMessage(name));
     };
     switch (e.kind) {
       case "bool":
         return Ty.bool;
-      case "int":
+      case "int": {
+        if (!Number.isSafeInteger(e.value)) fail("invalidLiteral", location, `整数リテラル ${e.value} は安全な整数の範囲の整数ではありません`);
         return Ty.int;
+      }
       case "idLit": {
         if (types.get(e.type)?.kind !== "id") fail("typeMismatch", location, `型 ${e.type} は ID 型ではありません`);
         return Ty.named(e.type);
@@ -261,6 +268,7 @@ export const check = (m: Module): Result<Module, readonly CheckError[]> => {
       }
       case "durationLit": {
         const d = types.get(e.type);
+        if (!Number.isSafeInteger(e.seconds)) fail("invalidLiteral", location, `期間リテラル ${e.seconds} 秒は安全な整数の範囲の整数ではありません`);
         if (d?.kind !== "duration") fail("typeMismatch", location, `型 ${e.type} は期間型ではありません`);
         else if ((d.min !== undefined && e.seconds < d.min) || (d.max !== undefined && e.seconds > d.max)) {
           fail("invalidLiteral", location, `期間 ${e.seconds} 秒が型 ${e.type} の範囲外です`);
@@ -275,7 +283,8 @@ export const check = (m: Module): Result<Module, readonly CheckError[]> => {
       case "ref": {
         const t = scope.get(e.name) ?? consts.get(e.name) ?? (mode === "state" ? vars.get(e.name) : undefined);
         if (t === undefined) {
-          if (vars.has(e.name)) fail("impureReference", location, `純粋な式が状態変数 ${e.name} を参照しています`);
+          if (vars.has(e.name) && mode === "init") fail("invalidInit", location, `初期値の式が状態変数 ${e.name} を参照しています`);
+          else if (vars.has(e.name)) fail("impureReference", location, `純粋な式が状態変数 ${e.name} を参照しています`);
           else fail("undefinedReference", location, `名前 ${e.name} が定義されていません`);
         }
         return t;
@@ -596,13 +605,13 @@ export const check = (m: Module): Result<Module, readonly CheckError[]> => {
   const initialized = new Set<string>();
   let initScope: Scope = new Map();
   for (const b of m.init.binds) {
-    if (initScope.has(b.name)) fail("duplicateName", "init", `名前 ${b.name} が重複しています`);
+    if (overlapsOuter(b.name, initScope)) fail("duplicateName", "init", overlapMessage(b.name));
     if (b.kind === "pick") {
-      const ft = infer(b.from, initScope, "state", "init", undefined);
+      const ft = infer(b.from, initScope, "init", "init", undefined);
       if (ft !== undefined && ft.kind !== "set") fail("typeMismatch", "init", "pick の対象が Set ではありません");
       else if (ft !== undefined) initScope = new Map([...initScope, [b.name, ft.elem]]);
     } else {
-      const vt = infer(b.value, initScope, "state", "init", undefined);
+      const vt = infer(b.value, initScope, "init", "init", undefined);
       if (vt !== undefined) initScope = new Map([...initScope, [b.name, vt]]);
     }
   }
@@ -611,7 +620,7 @@ export const check = (m: Module): Result<Module, readonly CheckError[]> => {
     if (t === undefined) fail("undefinedReference", "init", `状態変数 ${i.variable} がありません`);
     if (initialized.has(i.variable)) fail("invalidInit", "init", `状態変数 ${i.variable} が複数回初期化されています`);
     initialized.add(i.variable);
-    const vt = infer(i.value, initScope, "state", `init ${i.variable}`, undefined);
+    const vt = infer(i.value, initScope, "init", `init ${i.variable}`, undefined);
     if (t !== undefined) expect(vt, t, `init ${i.variable}`, "初期値");
   }
   for (const v of vars.keys()) if (!initialized.has(v)) fail("invalidInit", "init", `状態変数 ${v} が初期化されていません`);
@@ -637,6 +646,7 @@ export const check = (m: Module): Result<Module, readonly CheckError[]> => {
           const st = infer(s.scrutinee, scope, "state", location, undefined);
           const variants = st === undefined ? undefined : checkBranches(st, s.scrutineeTy, s.branches, location);
           for (const b of s.branches) {
+            if (b.binder !== undefined && overlapsOuter(b.binder, scope)) fail("duplicateName", location, overlapMessage(b.binder));
             const payload = variants?.get(b.variant);
             const inner = b.binder !== undefined && payload !== undefined ? new Map([...scope, [b.binder, payload]]) : scope;
             checkSteps(b.steps, inner, seen, location);
@@ -652,7 +662,7 @@ export const check = (m: Module): Result<Module, readonly CheckError[]> => {
     claim(a.name, "アクション");
     let scope: Scope = new Map();
     for (const b of a.binds) {
-      if (scope.has(b.name)) fail("duplicateName", loc, `名前 ${b.name} が重複しています`);
+      if (overlapsOuter(b.name, scope)) fail("duplicateName", loc, overlapMessage(b.name));
       if (b.kind === "pick") {
         const ft = infer(b.from, scope, "state", loc, undefined);
         if (ft !== undefined && ft.kind !== "set") fail("typeMismatch", loc, "pick の対象が Set ではありません");

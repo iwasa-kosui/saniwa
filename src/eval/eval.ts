@@ -9,6 +9,8 @@ export type Value =
   | Uint8Array
   | { readonly kind: "list"; readonly items: readonly Value[] }
   | { readonly kind: "set"; readonly items: readonly Value[] }
+  | { readonly kind: "record"; readonly fields: Readonly<Record<string, Value>> }
+  | { readonly kind: "map"; readonly entries: readonly (readonly [Value, Value])[] }
   | { readonly kind: "variant"; readonly tag: string; readonly payload?: Value };
 
 export type EvalError = { readonly message: string };
@@ -21,6 +23,8 @@ export const key = (v: Value): string => {
   if (typeof v === "object" && "kind" in v) {
     if (v.kind === "list") return `[${v.items.map(key).join(",")}]`;
     if (v.kind === "set") return `{${v.items.map(key).sort().join(",")}}`;
+    if (v.kind === "record") return `<${Object.entries(v.fields).map(([k, x]) => `${k}:${key(x)}`).sort().join(",")}>`;
+    if (v.kind === "map") return `[${v.entries.map(([k, x]) => `${key(k)}=>${key(x)}`).sort().join(",")}]`;
     return v.payload === undefined ? v.tag : `${v.tag}(${key(v.payload)})`;
   }
   if (v instanceof Uint8Array) return `0x${Buffer.from(v).toString("hex")}`;
@@ -46,6 +50,15 @@ export const referenceExterns: ExternImplementations = {
 
 type Env = ReadonlyMap<string, Value>;
 
+const itemsOf = (v: Value | undefined): readonly Value[] | undefined =>
+  typeof v === "object" && "kind" in v && v.kind === "set" ? v.items : undefined;
+const entriesOf = (v: Value | undefined): readonly (readonly [Value, Value])[] | undefined =>
+  typeof v === "object" && "kind" in v && v.kind === "map" ? v.entries : undefined;
+const fieldsOf = (v: Value | undefined): Readonly<Record<string, Value>> | undefined =>
+  typeof v === "object" && "kind" in v && v.kind === "record" ? v.fields : undefined;
+const numbers = (l: Value, r: Value): readonly [number, number] | undefined =>
+  typeof l === "number" && typeof r === "number" ? [l, r] : undefined;
+
 export const evaluateFn = (
   m: Module,
   externs: ExternImplementations,
@@ -59,6 +72,13 @@ export const evaluateFn = (
   return evaluate(m, externs, body ?? fn.body, env);
 };
 
+export const evaluateExpr = (
+  m: Module,
+  externs: ExternImplementations,
+  e: Expr,
+  bindings: ReadonlyMap<string, Value>,
+): Result<Value, EvalError> => evaluate(m, externs, e, bindings);
+
 const evaluate = (m: Module, externs: ExternImplementations, e: Expr, env: Env): Result<Value, EvalError> => {
   const go = (x: Expr, scope: Env = env): Result<Value, EvalError> => evaluate(m, externs, x, scope);
   const many = (xs: readonly Expr[]): Result<readonly Value[], EvalError> => Result.collect(xs.map((x) => go(x)));
@@ -68,6 +88,33 @@ const evaluate = (m: Module, externs: ExternImplementations, e: Expr, env: Env):
       return Result.ok(e.value);
     case "strLit":
       return Result.ok(e.value);
+    case "durationLit":
+      return Result.ok(e.seconds);
+    case "durationSeconds":
+      return go(e.value);
+    case "field":
+      return Result.andThen(go(e.target), (t) => {
+        const found = fieldsOf(t)?.[e.name];
+        return found === undefined ? fail(`フィールド ${e.name} がありません`) : Result.ok(found);
+      });
+    case "record":
+      return Result.map(many(e.fields.map((f) => f.value)), (values): Value => ({
+        kind: "record",
+        fields: Object.fromEntries(e.fields.map((f, i): [string, Value] => [f.name, values[i] ?? false])),
+      }));
+    case "with":
+      return Result.andThen(go(e.target), (t) => {
+        const fields = fieldsOf(t);
+        if (fields === undefined) return fail("with の対象がレコードではありません");
+        return Result.map(many(e.updates.map((u) => u.value)), (values): Value => ({
+          kind: "record",
+          fields: { ...fields, ...Object.fromEntries(e.updates.map((u, i): [string, Value] => [u.name, values[i] ?? false])) },
+        }));
+      });
+    case "variant":
+      return e.payload === undefined
+        ? Result.ok({ kind: "variant", tag: e.name } satisfies Value)
+        : Result.map(go(e.payload), (payload): Value => ({ kind: "variant", tag: e.name, payload }));
     case "enumLit":
       return Result.ok({ kind: "variant", tag: e.member });
     case "idLit":
@@ -100,8 +147,26 @@ const evaluate = (m: Module, externs: ExternImplementations, e: Expr, env: Env):
           return Result.ok(l.value === true && r.value === true);
         case "or":
           return Result.ok(l.value === true || r.value === true);
-        default:
-          return fail(`演算 ${e.op} は未対応です`);
+        case "implies":
+          return Result.ok(l.value !== true || r.value === true);
+        default: {
+          const n = numbers(l.value, r.value);
+          if (n === undefined) return fail(`演算 ${e.op} の対象が整数ではありません`);
+          switch (e.op) {
+            case "add":
+              return Result.ok(n[0] + n[1]);
+            case "sub":
+              return Result.ok(n[0] - n[1]);
+            case "lt":
+              return Result.ok(n[0] < n[1]);
+            case "le":
+              return Result.ok(n[0] <= n[1]);
+            case "gt":
+              return Result.ok(n[0] > n[1]);
+            default:
+              return Result.ok(n[0] >= n[1]);
+          }
+        }
       }
     }
     case "if":
@@ -154,6 +219,84 @@ const evaluate = (m: Module, externs: ExternImplementations, e: Expr, env: Env):
           acc = next.value;
         }
         return Result.ok(acc);
+      });
+    case "contains":
+      return Result.andThen(go(e.set), (s) =>
+        Result.map(go(e.item), (item) => (itemsOf(s) ?? []).some((x) => key(x) === key(item))));
+    case "size":
+      return Result.andThen(go(e.set), (s) => {
+        const items = itemsOf(s);
+        return items === undefined ? fail("size の対象が集合ではありません") : Result.ok(items.length);
+      });
+    case "exclude":
+      return Result.andThen(go(e.left), (l) =>
+        Result.andThen(go(e.right), (r) => {
+          const left = itemsOf(l);
+          const right = itemsOf(r);
+          if (left === undefined || right === undefined) return fail("exclude の対象が集合ではありません");
+          return Result.ok({ kind: "set", items: left.filter((x) => !right.some((y) => key(x) === key(y))) } satisfies Value);
+        }));
+    case "quantify":
+      return Result.andThen(go(e.set), (s): Result<Value, EvalError> => {
+        const items = itemsOf(s);
+        if (items === undefined) return fail("量化の対象が集合ではありません");
+        const results = Result.collect(items.map((item) => go(e.body, new Map([...env, [e.param, item]]))));
+        if (!results.ok) return results;
+        switch (e.op) {
+          case "exists":
+            return Result.ok(results.value.some((v) => v === true));
+          case "forall":
+            return Result.ok(results.value.every((v) => v === true));
+          case "filter":
+            return Result.ok({ kind: "set", items: items.filter((_, i) => results.value[i] === true) } satisfies Value);
+          case "mapSet":
+            return Result.ok({ kind: "set", items: dedupe(results.value) } satisfies Value);
+        }
+      });
+    case "fold":
+      return Result.andThen(go(e.set), (s) => {
+        const items = itemsOf(s);
+        if (items === undefined) return fail("fold の対象が集合ではありません");
+        const init = go(e.init);
+        if (!init.ok) return init;
+        let acc: Value = init.value;
+        for (const item of items) {
+          const next = go(e.body, new Map([...env, [e.acc, acc], [e.param, item]]));
+          if (!next.ok) return next;
+          acc = next.value;
+        }
+        return Result.ok(acc);
+      });
+    case "mapLit":
+      return Result.map(many(e.entries.flatMap((en) => [en.key, en.value])), (values): Value => ({
+        kind: "map",
+        entries: e.entries.map((_, i): readonly [Value, Value] => [values[2 * i] ?? false, values[2 * i + 1] ?? false]),
+      }));
+    case "mapKeys":
+      return Result.andThen(go(e.map), (m) => {
+        const entries = entriesOf(m);
+        return entries === undefined ? fail("mapKeys の対象が Map ではありません") : Result.ok({ kind: "set", items: entries.map(([k]) => k) } satisfies Value);
+      });
+    case "mapGet":
+      return Result.andThen(go(e.map), (m) =>
+        Result.andThen(go(e.key), (k) => {
+          const found = entriesOf(m)?.find(([x]) => key(x) === key(k));
+          return found === undefined ? fail("Map にキーがありません") : Result.ok(found[1]);
+        }));
+    case "mapPut":
+      return Result.andThen(go(e.map), (m) =>
+        Result.andThen(go(e.key), (k) =>
+          Result.andThen(go(e.value), (v) => {
+            const entries = entriesOf(m);
+            if (entries === undefined) return fail("mapPut の対象が Map ではありません");
+            return Result.ok({ kind: "map", entries: [...entries.filter(([x]) => key(x) !== key(k)), [k, v]] } satisfies Value);
+          })));
+    case "mapBy":
+      return Result.andThen(go(e.set), (s) => {
+        const items = itemsOf(s);
+        if (items === undefined) return fail("mapBy の対象が集合ではありません");
+        const values = Result.collect(items.map((item) => go(e.body, new Map([...env, [e.param, item]]))));
+        return Result.map(values, (vs): Value => ({ kind: "map", entries: items.map((item, i): readonly [Value, Value] => [item, vs[i] ?? false]) }));
       });
     default:
       return fail(`式 ${e.kind} は未対応です`);

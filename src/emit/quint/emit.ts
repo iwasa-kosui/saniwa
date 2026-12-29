@@ -1,5 +1,6 @@
 import type {
   ActionStep,
+  Binding,
   Expr,
   FnAbstraction,
   FnDef,
@@ -18,6 +19,23 @@ export type UncheckedItem = {
   readonly category: "型の抽象" | "関数の抽象";
   readonly target: string;
   readonly text: string;
+};
+
+type UnrepresentableKind = "split" | "listFold" | "listLit";
+type Origin = "root" | "fnBody" | "abstractionBody";
+type OwnedExpr = { readonly owner: string; readonly origin: Origin; readonly expr: Expr };
+
+const unrepresentableText = (kind: UnrepresentableKind): string => (kind === "split" ? "文字列の分割" : "列の式");
+
+const remedyOf = (origin: Origin): string => {
+  switch (origin) {
+    case "fnBody":
+      return "この関数の Quint 向けの抽象 (関数の抽象) の宣言が必要です";
+    case "abstractionBody":
+      return "関数の抽象の本体は Quint で表せる式で書いてください";
+    case "root":
+      return "定数、初期状態、アクション、不変条件、到達確認の式には書けません。関数に切り出し、その関数に Quint 向けの抽象 (関数の抽象) を宣言してください";
+  }
 };
 
 export type QuintOutput = {
@@ -127,25 +145,21 @@ export const emitQuint = (m: Module, header: readonly string[] = []): Result<Qui
       }
     });
 
-  const rootExprs: Expr[] = [
-    ...m.consts.map((c) => c.value),
-    ...m.init.binds.map((b) => (b.kind === "pick" ? b.from : b.value)),
-    ...m.init.assigns.map((i) => i.value),
-    ...m.actions.flatMap((a) => [
-      ...a.binds.map((b) => (b.kind === "pick" ? b.from : b.value)),
-      ...stepExprs(a.steps),
-    ]),
-    ...m.invariants.map((i) => i.formula),
-    ...m.reaches.map((r) => r.formula),
+  const bindExprs = (binds: readonly Binding[]): readonly Expr[] => binds.map((b) => (b.kind === "pick" ? b.from : b.value));
+  const owned = (owner: string, origin: Origin, exprs: readonly Expr[]): readonly OwnedExpr[] =>
+    exprs.map((expr) => ({ owner, origin, expr }));
+
+  const rootExprs: readonly OwnedExpr[] = [
+    ...m.consts.flatMap((c) => owned(`定数 ${c.name}`, "root", [c.value])),
+    ...owned("初期状態", "root", [...bindExprs(m.init.binds), ...m.init.assigns.map((i) => i.value)]),
+    ...m.actions.flatMap((a) => owned(`アクション ${a.name}`, "root", [...bindExprs(a.binds), ...stepExprs(a.steps)])),
+    ...m.invariants.flatMap((i) => owned(`不変条件 ${i.name}`, "root", [i.formula])),
+    ...m.reaches.flatMap((r) => owned(`到達確認 ${r.name}`, "root", [r.formula])),
   ];
 
   const emittedFns = new Set<string>();
-  const exprsByOwner: { readonly owner: string; readonly expr: Expr; readonly concrete: boolean }[] = [];
-  const queue: { readonly owner: string; readonly expr: Expr; readonly concrete: boolean }[] = rootExprs.map((expr) => ({
-    owner: "モデルの状態遷移・不変条件",
-    expr,
-    concrete: false,
-  }));
+  const exprsByOwner: OwnedExpr[] = [];
+  const queue: OwnedExpr[] = [...rootExprs];
   while (queue.length > 0) {
     const item = queue.shift();
     if (item === undefined) break;
@@ -161,18 +175,16 @@ export const emitQuint = (m: Module, header: readonly string[] = []): Result<Qui
           const f = fnDefs.get(e.fn);
           if (f === undefined) return;
           const abs = fnAbs.get(e.fn);
-          queue.push({ owner: `関数 ${e.fn}`, expr: abs?.body ?? f.body, concrete: abs === undefined });
+          queue.push({ owner: `関数 ${e.fn}`, origin: abs === undefined ? "fnBody" : "abstractionBody", expr: abs?.body ?? f.body });
         }
       }
     });
   }
 
   for (const item of exprsByOwner) {
-    if (!item.concrete) continue;
     walkExpr(item.expr, (e) => {
       if (e.kind === "split" || e.kind === "listFold" || e.kind === "listLit") {
-        const what = e.kind === "split" ? "文字列の分割" : "列の式";
-        fail(item.owner, `${what}は Quint に直接写せません。この関数の Quint 向けの抽象 (関数の抽象) の宣言が必要です`);
+        fail(item.owner, `${unrepresentableText(e.kind)}は Quint に直接写せません。${remedyOf(item.origin)}`);
       }
     });
   }
@@ -251,8 +263,13 @@ export const emitQuint = (m: Module, header: readonly string[] = []): Result<Qui
           fail(`型 ${e.type}`, `リテラル ${JSON.stringify(e.value)} に対応する代表値が宣言されていません (${item.owner})`);
         }
       }
-      if (e.kind === "representatives" && typeAbs.get(e.type)?.kind !== "representatives" && typeDecls.get(e.type)?.kind !== "id") {
-        fail(`型 ${e.type}`, "代表値の集合を参照していますが、代表値への抽象が宣言されていません");
+      if (e.kind === "representatives" && typeAbs.get(e.type)?.kind !== "representatives") {
+        fail(
+          `型 ${e.type}`,
+          typeDecls.get(e.type)?.kind === "id"
+            ? "ID 型の代表値の集合は Quint に定義がありません。ID の集合は、非決定的に選ぶ値の定数として宣言してください"
+            : "代表値の集合を参照していますが、代表値への抽象が宣言されていません",
+        );
       }
     });
   }
@@ -289,17 +306,21 @@ export const emitQuint = (m: Module, header: readonly string[] = []): Result<Qui
   const pad = (n: number): string => "  ".repeat(n);
   const quote = (s: string): string => JSON.stringify(s);
 
+  const unrepresentable = (kind: UnrepresentableKind): string => {
+    fail(`式 ${kind}`, `${unrepresentableText(kind)}は Quint に直接写せません`);
+    return "";
+  };
+
   const atomic = (e: Expr, level: number): string => {
-    const s = emitExpr(e, level);
     switch (e.kind) {
       case "match":
       case "let":
       case "if":
-      case "not":
+        return `(${emitExpr(e, level)})`;
       case "durationSeconds":
-        return `(${s})`;
+        return atomic(e.value, level);
       default:
-        return s;
+        return emitExpr(e, level);
     }
   };
 
@@ -321,7 +342,7 @@ export const emitQuint = (m: Module, header: readonly string[] = []): Result<Qui
         return quote(rep?.label ?? e.value);
       }
       case "durationLit":
-        return String(e.seconds);
+        return e.seconds < 0 ? `(${e.seconds})` : String(e.seconds);
       case "durationSeconds":
         return emitExpr(e.value, level);
       case "ref":
@@ -347,7 +368,7 @@ export const emitQuint = (m: Module, header: readonly string[] = []): Result<Qui
       case "not":
         return `not(${emitExpr(e.operand, level)})`;
       case "binary":
-        return `(${emitExpr(e.left, level)} ${binaryOps[e.op]} ${emitExpr(e.right, level)})`;
+        return `(${atomic(e.left, level)} ${binaryOps[e.op]} ${atomic(e.right, level)})`;
       case "if":
         return `if (${emitExpr(e.cond, level)}) ${emitExpr(e.whenTrue, level)} else ${emitExpr(e.whenFalse, level)}`;
       case "match": {
@@ -356,7 +377,7 @@ export const emitQuint = (m: Module, header: readonly string[] = []): Result<Qui
           const binder = b.binder === undefined ? (hasPayload(e.scrutineeTy, b.variant) ? "(_)" : "") : `(${b.binder})`;
           return `${head}${binder} => ${emitExpr(b.body, level + 2)}`;
         });
-        return `match ${emitExpr(e.scrutinee, level)} {\n${arms.join("\n")}\n${pad(level)}}`;
+        return `match ${atomic(e.scrutinee, level)} {\n${arms.join("\n")}\n${pad(level)}}`;
       }
       case "let":
         return `{\n${pad(level + 1)}val ${e.name} = ${emitExpr(e.value, level + 1)}\n${pad(level + 1)}${emitExpr(e.body, level + 1)}\n${pad(level)}}`;
@@ -393,7 +414,7 @@ export const emitQuint = (m: Module, header: readonly string[] = []): Result<Qui
       case "split":
       case "listFold":
       case "listLit":
-        return "/* 到達しない */";
+        return unrepresentable(e.kind);
     }
   };
 
@@ -511,7 +532,7 @@ export const emitQuint = (m: Module, header: readonly string[] = []): Result<Qui
             const binder = b.binder === undefined ? (hasPayload(s.scrutineeTy, b.variant) ? "(_)" : "") : `(${b.binder})`;
             return `${pad(level + 2)}| ${armName(s.scrutineeTy, b.variant)}${binder} => ${emitBlock(b.steps, assigned, level + 2)}`;
           });
-          lines.push(`${pad(level + 1)}match ${emitExpr(s.scrutinee, level + 1)} {\n${arms.join("\n")}\n${pad(level + 1)}},`);
+          lines.push(`${pad(level + 1)}match ${atomic(s.scrutinee, level + 1)} {\n${arms.join("\n")}\n${pad(level + 1)}},`);
           break;
         }
       }
@@ -569,6 +590,8 @@ export const emitQuint = (m: Module, header: readonly string[] = []): Result<Qui
     line(1, `val ${r.name} = ${emitExpr(r.formula, 1)}`);
   }
   line(0, "}");
+
+  if (errors.length > 0) return Result.err(errors);
 
   const unchecked = describeUnchecked(m, emittedFns, usedTypeNames, fnDefs, typeDecls);
   return Result.ok({ source: `${out.join("\n")}\n`, unchecked, uncheckedReport: renderUnchecked(m, unchecked) });

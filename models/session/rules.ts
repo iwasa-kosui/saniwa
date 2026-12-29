@@ -37,6 +37,7 @@ import {
   Advance,
   AsciiBytes,
   AuthRequest,
+  Authentication,
   Authorization,
   BrowserId,
   CodeChallenge,
@@ -104,6 +105,7 @@ import {
   designCreateAuth,
   designSelectRequired,
   designConsentRequired,
+  designMaxAgeReauth,
 } from "./sources.ts";
 
 const param = <A>(name: string, t: T<A>): P<A> => [name, t];
@@ -122,7 +124,7 @@ export const registeredRedirects = constant(
 export const initialPending = constant(
   "initialPending",
   PendingState,
-  PendingState.make({ selected: none(AccountId), done: setLit(Operation) }),
+  PendingState.make({ selected: none(AccountId), done: setLit(Operation), authenticated: none(Authentication) }),
 );
 
 export const asciiBytes = extern1(
@@ -307,42 +309,73 @@ export const sessionMissing = fn2(
     }),
 );
 
-export const authStale = fn4(
-  rule("authStale", "最後の認証からの経過時間が max_age を超えているか判定する", [coreMaxAge]),
-  param("target", optionOf(AccountId)),
+export const expiredAuth = fn4(
+  rule("expiredAuth", "アカウントの最後の認証からの経過時間が max_age を超えているか判定する", [coreMaxAge]),
+  param("account", AccountId),
   param("session", mapOf(AccountId, intT)),
   param("maxAge", optionOf(Duration)),
   param("now", intT),
   boolT,
-  (target, session, maxAge, now) =>
+  (account, session, maxAge, now) =>
     matchOption(maxAge, {
       Some: arm("limit", (limit) =>
-        matchOption(target, {
-          Some: arm("account", (account) =>
-            ifElse(
-              session.has(account),
-              now.sub(session.at(account)).gt(durationSeconds(limit)),
-              bool(false),
-            )),
-          None: () => bool(false),
-        })),
+        ifElse(
+          session.has(account),
+          now.sub(session.at(account)).gt(durationSeconds(limit)),
+          bool(false),
+        )),
+      None: () => bool(false),
+    }),
+);
+
+export const authenticatedInRequest = fn3(
+  rule("authenticatedInRequest", "アカウントがこのリクエスト内で認証し、その認証がブラウザのログインに残っているか判定する", [designMaxAgeReauth]),
+  param("authenticated", optionOf(Authentication)),
+  param("account", AccountId),
+  param("session", mapOf(AccountId, intT)),
+  boolT,
+  (authenticated, account, session) =>
+    matchOption(authenticated, {
+      Some: arm("record", (record) =>
+        ifElse(
+          record.get("account").eq(account).and(session.has(account)),
+          session.at(account).eq(record.get("at")),
+          bool(false),
+        )),
+      None: () => bool(false),
+    }),
+);
+
+export const authStale = fn5(
+  rule("authStale", "最後の認証からの経過時間が max_age を超え、かつこのリクエスト内で認証していないか判定する", [coreMaxAge, designMaxAgeReauth]),
+  param("target", optionOf(AccountId)),
+  param("session", mapOf(AccountId, intT)),
+  param("maxAge", optionOf(Duration)),
+  param("now", intT),
+  param("authenticated", optionOf(Authentication)),
+  boolT,
+  (target, session, maxAge, now, authenticated) =>
+    matchOption(target, {
+      Some: arm("account", (account) =>
+        expiredAuth.call(account, session, maxAge, now)
+          .and(authenticatedInRequest.call(authenticated, account, session).not())),
       None: () => bool(false),
     }),
 );
 
 export const needsLogin = fn6(
-  rule("needsLogin", "認証が必要か判定する", [corePromptDisplay, coreMaxAge, coreErrors]),
+  rule("needsLogin", "認証が必要か判定する", [corePromptDisplay, coreMaxAge, coreErrors, designMaxAgeReauth]),
   param("prompts", setOf(Prompt)),
-  param("done", setOf(Operation)),
+  param("pending", PendingState),
   param("target", optionOf(AccountId)),
   param("session", mapOf(AccountId, intT)),
   param("maxAge", optionOf(Duration)),
   param("now", intT),
   boolT,
-  (prompts, done, target, session, maxAge, now) =>
-    promptedLogin.call(prompts, done)
+  (prompts, pending, target, session, maxAge, now) =>
+    promptedLogin.call(prompts, pending.get("done"))
       .or(sessionMissing.call(target, session.keys()))
-      .or(authStale.call(target, session, maxAge, now)),
+      .or(authStale.call(target, session, maxAge, now, pending.get("authenticated"))),
 );
 
 export const consentPrompted = fn2(
@@ -393,7 +426,7 @@ export const nextOperation = fn4(
     letIn("target", soleCandidate.call(pool), (target) =>
       ifElse(needsCreate.call(prompts, done), Decision.of("NeedsOperation", Operation.of("Create")),
       ifElse(needsSelect.call(prompts, done, pool, loggedIn), Decision.of("NeedsOperation", Operation.of("SelectAccount")),
-      ifElse(needsLogin.call(prompts, done, target, ctx.get("session"), req.get("maxAge"), now), Decision.of("NeedsOperation", Operation.of("Login")),
+      ifElse(needsLogin.call(prompts, pending, target, ctx.get("session"), req.get("maxAge"), now), Decision.of("NeedsOperation", Operation.of("Login")),
       ifElse(
         needsConsent.call(prompts, done, ctx.get("consents"), target, req.get("client")),
         Decision.of("NeedsOperation", Operation.of("Consent")),
@@ -540,28 +573,41 @@ export const acceptOperation = fn5(
     ),
 );
 
-export const settle = fn4(
+export const settle = fn5(
   helper("settle", "操作の結果を反映する。id_token_hint と異なるアカウントなら login_required で失敗にする"),
   param("req", AuthRequest),
   param("ctx", Context),
   param("account", AccountId),
   param("done", setOf(Operation)),
+  param("authenticated", optionOf(Authentication)),
   Advance,
-  (req, ctx, account, done) =>
+  (req, ctx, account, done, authenticated) =>
     Advance.make({
       context: ctx,
       request: req.with({
         state: ifElse(
           hintMismatch.call(req.get("idTokenHint"), account),
           RequestState.of("Failed", Failure.of("Redirected", RedirectError.of("LoginRequired"))),
-          RequestState.of("Pending", PendingState.make({ selected: some(account), done })),
+          RequestState.of("Pending", PendingState.make({ selected: some(account), done, authenticated })),
         ),
       }),
     }),
 );
 
+export const authenticationFor = fn2(
+  helper("authenticationFor", "認証の記録のうち、指定したアカウントのものだけを残す"),
+  param("authenticated", optionOf(Authentication)),
+  param("account", AccountId),
+  optionOf(Authentication),
+  (authenticated, account) =>
+    matchOption(authenticated, {
+      Some: arm("record", (record) => ifElse(record.get("account").eq(account), some(record), none(Authentication))),
+      None: () => none(Authentication),
+    }),
+);
+
 export const selectAccount = fn5(
-  rule("selectAccount", "ログイン済みのアカウントを選択する", [corePromptDisplay, designOrder]),
+  rule("selectAccount", "ログイン済みのアカウントを選択する。別のアカウントを選び直したら、以前の認証の記録を残さない", [corePromptDisplay, designOrder, designMaxAgeReauth]),
   param("req", AuthRequest),
   param("actor", BrowserId),
   param("account", AccountId),
@@ -574,14 +620,23 @@ export const selectAccount = fn5(
       Ok: arm("pending", (pending) =>
         ifElse(
           ctx.get("session").has(account),
-          ok(settle.call(req, ctx, account, pending.get("done").union(setLit(Operation, Operation.of("SelectAccount")))), Refusal),
+          ok(
+            settle.call(
+              req,
+              ctx,
+              account,
+              pending.get("done").union(setLit(Operation, Operation.of("SelectAccount"))),
+              authenticationFor.call(pending.get("authenticated"), account),
+            ),
+            Refusal,
+          ),
           err(Advance, Refusal.of("NotLoggedIn")),
         )),
     }),
 );
 
 export const loginAccount = fn5(
-  rule("loginAccount", "リクエスト内で再認証する。選択済みのアカウントがあればそのアカウントだけが認証できる", [corePromptDisplay, coreMaxAge]),
+  rule("loginAccount", "リクエスト内で再認証する。選択済みのアカウントがあればそのアカウントだけが認証できる。認証したアカウントと時刻を記録する", [corePromptDisplay, coreMaxAge, designMaxAgeReauth]),
   param("req", AuthRequest),
   param("actor", BrowserId),
   param("account", AccountId),
@@ -602,6 +657,7 @@ export const loginAccount = fn5(
               None: () => setLit(Operation, Operation.of("SelectAccount")),
             }),
           ),
+          some(Authentication.make({ account, at: now })),
         );
         return ifElse(
           ctx.get("accounts").contains(account).not(),
@@ -639,6 +695,7 @@ export const giveConsent = fn4(
                   }),
                   account,
                   pending.get("done").union(setLit(Operation, Operation.of("Consent"))),
+                  pending.get("authenticated"),
                 ),
                 Refusal,
               )),
@@ -649,7 +706,7 @@ export const giveConsent = fn4(
 );
 
 export const registerAccount = fn5(
-  rule("registerAccount", "アカウントを新規登録し、そのアカウントでログインした状態にする。登録は認証を兼ねる", [registrationCreate, designCreateAuth]),
+  rule("registerAccount", "アカウントを新規登録し、そのアカウントでログインした状態にする。登録は認証を兼ね、ログインと同じ認証の記録を残す", [registrationCreate, designCreateAuth, designMaxAgeReauth]),
   param("req", AuthRequest),
   param("actor", BrowserId),
   param("account", AccountId),
@@ -672,6 +729,7 @@ export const registerAccount = fn5(
               }),
               account,
               pending.get("done").union(setLit(Operation, Operation.of("Create"), Operation.of("Login"))),
+              some(Authentication.make({ account, at: now })),
             ),
             Refusal,
           ),
@@ -738,20 +796,28 @@ export const doneOf = fn1(
     }),
 );
 
-export const eventsOf = fn4(
-  helper("eventsOf", "操作の前後の差から、起きた操作の事実を検査用の履歴として作る"),
+export const eventsOf = fn6(
+  helper("eventsOf", "操作の前後の差から、起きた操作の事実を検査用の履歴として作る。ログインの事実には、操作の前に max_age を超えた認証があったかも記録する"),
   param("request", RequestId),
   param("actor", BrowserId),
   param("before", AuthRequest),
   param("after", AuthRequest),
+  param("session", mapOf(AccountId, intT)),
+  param("now", intT),
   setOf(Event),
-  (request, actor, before, after) =>
+  (request, actor, before, after, session, now) =>
     matchSum(after.get("state"), {
       Pending: arm("pending", (pending) =>
         matchOption(pending.get("selected"), {
           Some: arm("account", (account) =>
             pending.get("done").exclude(doneOf.call(before.get("state"))).map("operation", (operation) =>
-              Event.make({ kind: operation, request, browser: actor, account }))),
+              Event.make({
+                kind: operation,
+                request,
+                browser: actor,
+                account,
+                replacedExpired: operation.eq(Operation.of("Login")).and(expiredAuth.call(account, session, before.get("maxAge"), now)),
+              }))),
           None: () => setLit(Event),
         })),
       Issued: () => setLit(Event),
@@ -896,9 +962,9 @@ export const grantOf = fn4(
 
 export const ruleFns = [
   s256Challenge, uriExactMatch, checkDestination, promptOfToken, parsePrompt, hasPromptConflict, effectivePrompts,
-  hintMismatch, candidates, soleCandidate, needsCreate, needsSelect, promptedLogin, sessionMissing, authStale,
-  needsLogin, consentPrompted, consentMissing, needsConsent, nextOperation, errorFor, authTimeOf, authorize,
-  startRequest, originMatches, acceptOperation, settle, selectAccount, loginAccount, giveConsent, registerAccount,
+  hintMismatch, candidates, soleCandidate, needsCreate, needsSelect, promptedLogin, sessionMissing, expiredAuth,
+  authenticatedInRequest, authStale, needsLogin, consentPrompted, consentMissing, needsConsent, nextOperation, errorFor, authTimeOf, authorize,
+  startRequest, originMatches, acceptOperation, settle, authenticationFor, selectAccount, loginAccount, giveConsent, registerAccount,
   cancelRequest, completeRequest, logoutAccount, doneOf, eventsOf, issuanceOf, isUsed, replayDetected, clientMatches,
   redirectMatches, verifierMatches, notExpired, exchangeCode, revokeTokensOf, grantOf,
 ] as const;

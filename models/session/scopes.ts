@@ -28,6 +28,7 @@ import {
   reachMaxAge,
   reachMaxAgeStale,
   reachMaxAgeZero,
+  reachMaxAgeZeroConsent,
   reachNone,
   reachNoPrompt,
   reachNoRedirect,
@@ -260,7 +261,7 @@ export const promptCombination = defineScope({
 
 export const maxAge = defineScope({
   name: "maxAge",
-  summary: "max_age と時刻の経過。max_age=0 は prompt=login と同じ扱いになる",
+  summary: "max_age と時刻の経過。max_age=0 は prompt=login と同じ扱いになる。ログインの後に時刻が進んでも、そのリクエスト内の認証で max_age を満たし、同意を経て発行できる",
   values: valuesOf({
     ...base,
     accounts: ["a1", "a2"],
@@ -268,11 +269,11 @@ export const maxAge = defineScope({
     codes: 2,
     maxTime: 3,
     maxAges: [undefined, 0, 1],
-    scenarios: [1, 2],
+    scenarios: [0, 1, 2],
   }),
-  actions: [tick, startRequestAction, loginAction, completeAction, logoutAction],
+  actions: [tick, startRequestAction, loginAction, consentAction, completeAction, logoutAction],
   invariants: [maxAgeHonored, maxAgeZeroAuthenticated, consentRequired, sessionAtIssuance],
-  reaches: [reachMaxAge, reachMaxAgeStale, reachMaxAgeZero],
+  reaches: [reachMaxAge, reachMaxAgeStale, reachMaxAgeZero, reachMaxAgeZeroConsent],
   mutants: ["skipMaxAge", "maxAgeZeroIgnored"],
   excluded: ["max_age と他の prompt の組み合わせ、id_token_hint は選ばない。時刻は 0 から 3 まで、max_age は なし、0 秒、1 秒を選ぶ。ブラウザは1個である"],
 });

@@ -14,7 +14,7 @@ import {
   setOf,
   unitT,
 } from "../../src/dsl/core.ts";
-import { pkceVerifierFormat } from "./sources.ts";
+import { pkceVerifierFormat, rfcRedirectFragment, rfcRedirectTls } from "./sources.ts";
 
 export const AccountId = defineId("AccountId");
 export const BrowserId = defineId("BrowserId");
@@ -23,7 +23,7 @@ export const RequestId = defineId("RequestId");
 export const CodeId = defineId("CodeId");
 export const TokenId = defineId("TokenId");
 
-export const RedirectUri = defineUri("RedirectUri", { schemes: ["https"] });
+export const RedirectUri = defineUri("RedirectUri", { schemes: ["https"], sources: [rfcRedirectFragment, rfcRedirectTls] });
 export const CodeVerifier = defineString("CodeVerifier", {
   charset: "unreserved",
   minLength: 43,
@@ -63,9 +63,12 @@ export const ExchangeError = defineSum("ExchangeError", { InvalidGrant: unitT, C
 export const CodeState = defineSum("CodeState", { Issued: unitT, Used: TokenId });
 export const TokenState = defineSum("TokenState", { Active: unitT, Revoked: unitT });
 
+export const Authentication = defineRecord("Authentication", { account: AccountId, at: intT });
+
 export const PendingState = defineRecord("PendingState", {
   selected: optionOf(AccountId),
   done: setOf(Operation),
+  authenticated: optionOf(Authentication),
 });
 
 export const RequestState = defineSum("RequestState", { Pending: PendingState, Issued: CodeId, Failed: Failure });
@@ -133,6 +136,7 @@ export const Event = defineRecord("Event", {
   request: RequestId,
   browser: BrowserId,
   account: AccountId,
+  replacedExpired: boolT,
 });
 export const Cancellation = defineRecord("Cancellation", { request: RequestId, browser: BrowserId });
 export const Issuance = defineRecord("Issuance", {
@@ -157,6 +161,6 @@ export const allTypes = [
   RedirectUri, CodeVerifier, CodeChallenge, PromptParam, PromptToken, AsciiBytes, Digest, Duration,
   Prompt, Operation, RedirectError, NoRedirectReason, PromptError, Refusal,
   Failure, ExchangeError, CodeState, TokenState,
-  PendingState, RequestState, Consent, AuthRequest, StartParams, Code, Token, Context, Advance, Started, Granted,
+  Authentication, PendingState, RequestState, Consent, AuthRequest, StartParams, Code, Token, Context, Advance, Started, Granted,
   ExchangeInput, Decision, Authorization, Event, Cancellation, Issuance, Grant,
 ] as const;

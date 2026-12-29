@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { sessionModule } from "../../models/session/index.ts";
 import { mutants } from "../../models/session/mutants.ts";
@@ -10,8 +11,9 @@ import { describePipelineError } from "../pipeline.ts";
 import { applyScope } from "../scope/apply.ts";
 import { auditScopes } from "../scope/audit.ts";
 import { checkOutDir } from "./paths.ts";
+import { Result } from "../result.ts";
 import { runQuint } from "./quint.ts";
-import { checkerProcesses, runQuintTlc, stopLeftovers, waitUntilIdle, writeQuintTlcConfig } from "./tlc.ts";
+import { findTlcTmpLeftovers, runQuintTlc, stopLeftovers, waitUntilIdle, writeQuintTlcConfig } from "./tlc.ts";
 import type { TlcOutcome, TlcProperty, TlcSettings } from "./tlc.ts";
 
 export type ScopeCheckOptions = {
@@ -35,6 +37,7 @@ const universeScope = (m: Module): ScopeDef =>
 
 const seconds = (ms: number): string => `${(ms / 1000).toFixed(1)} 秒`;
 const count = (n: number): string => n.toLocaleString("en-US");
+const mebibytes = (bytes: number): string => `${(bytes / 1024 / 1024).toFixed(1)} MiB`;
 
 export const describeOutcome = (o: TlcOutcome): string => {
   switch (o.kind) {
@@ -55,13 +58,13 @@ export const describeOutcome = (o: TlcOutcome): string => {
 
 type Build = { readonly file: string } | { readonly error: string };
 
-const build = (
+const build = async (
   m: Module,
   scope: ScopeDef,
   dir: string,
   invariants: readonly string[],
   reaches: readonly string[],
-): Build => {
+): Promise<Build> => {
   const checked = check(m);
   if (!checked.ok) return { error: describePipelineError({ stage: "check", errors: checked.error }) };
   const scoped = applyScope(checked.value, scope);
@@ -75,11 +78,16 @@ const build = (
   fs.mkdirSync(dir, { recursive: true });
   const file = path.join(dir, "session.qnt");
   fs.writeFileSync(file, emitted.value.source);
-  const typecheck = runQuint(["typecheck", file], { timeoutMs: 120_000 });
+  const typecheck = await runQuint(["typecheck", file], { timeoutMs: 120_000 });
   return typecheck.status === 0 ? { file } : { error: `quint typecheck: ${typecheck.output}` };
 };
 
-type Measured = { readonly outcome: TlcOutcome; readonly milliseconds: number };
+type Measured = {
+  readonly outcome: TlcOutcome;
+  readonly milliseconds: number;
+  readonly group: number | undefined;
+  readonly cleanup: Result<void, string>;
+};
 
 export const runScopeChecks = async (options: ScopeCheckOptions): Promise<number> => {
   const say = (line: string): void => console.log(line);
@@ -97,9 +105,12 @@ export const runScopeChecks = async (options: ScopeCheckOptions): Promise<number
     say(idle.error);
     return 2;
   }
-  const known = new Set(checkerProcesses());
   const configFile = writeQuintTlcConfig(options.settings);
   say(`TLC の設定: ワーカー ${options.settings.workers}、ヒープ ${options.settings.maxHeap}、1 回あたりの時間の上限 ${seconds(options.settings.timeLimit)}`);
+
+  for (const left of findTlcTmpLeftovers(os.tmpdir())) {
+    say(`一時フォルダに TLC の作業フォルダが残っています。削除しません: ${left.path} (${mebibytes(left.bytes)})`);
+  }
 
   const all = options.scope === "whole" ? [universeScope(sessionModule)] : sessionModule.scopes;
   const selected = all.filter((s) => options.scope === undefined || s.name === options.scope);
@@ -118,12 +129,14 @@ export const runScopeChecks = async (options: ScopeCheckOptions): Promise<number
     property: TlcProperty,
     expect: "holds" | "observed" | "violated",
   ): Promise<void> => {
-    const built = build(module, scope, path.join(checkOutDir, "tlc", scope.name, id), invariants, reaches);
+    const built = await build(module, scope, path.join(checkOutDir, "tlc", scope.name, id), invariants, reaches);
     if ("error" in built) {
       fail(`${scope.name} ${label}: ${built.error}`);
       return;
     }
     const run: Measured = await runQuintTlc(built.file, property, options.settings, configFile);
+    await stopLeftovers(run.group === undefined ? [] : [run.group]);
+    if (!run.cleanup.ok) fail(`${scope.name} ${label}: ${run.cleanup.error}`);
     const o = run.outcome;
     say(`  ${label}: ${describeOutcome(o)} (${seconds(run.milliseconds)})`);
     const good =
@@ -165,8 +178,7 @@ export const runScopeChecks = async (options: ScopeCheckOptions): Promise<number
         );
       }
     }
-    await stopLeftovers(known);
   }
-  await stopLeftovers(known);
+  await stopLeftovers([]);
   return failures === 0 ? 0 : 1;
 };

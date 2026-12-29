@@ -17,6 +17,8 @@ export const rfcErrorCodes = spec("RFC 6749", "4.1.2.1", "MUST", "invalid_reques
 export const rfcCodeReuse = spec("RFC 6749", "4.1.2", "MUST", "使用済みの認可コードの再提示を拒否する");
 export const rfcCodeRevoke = spec("RFC 6749", "4.1.2", "SHOULD", "再提示されたコードから発行済みのトークンを失効させる");
 export const rfcExchange = spec("RFC 6749", "4.1.3", "MUST", "コード交換の client_id は、コード発行時の値と一致する。redirect_uri の一致は、認可リクエストに含まれていた場合に求められる");
+export const rfcRedirectFragment = spec("RFC 6749", "3.1.2", "MUST", "リダイレクトエンドポイントの URI にフラグメントを含めない");
+export const rfcRedirectTls = spec("RFC 6749", "3.1.2.1", "SHOULD", "response type が code か token のとき、リダイレクトエンドポイントに TLS の利用を求める。モデルは https だけを許す");
 export const pkceBinding = spec("RFC 7636", "4.4", "MUST", "code_challenge を認可コードに紐づけて保持する");
 export const pkceVerify = spec("RFC 7636", "4.6", "MUST", "code_verifier から code_challenge を計算して照合し、一致しなければ invalid_grant を返す");
 export const pkceS256 = spec("RFC 7636", "4.2", "強さの語なし", "S256 は code_challenge = BASE64URL(SHA256(ASCII(code_verifier)))");
@@ -29,5 +31,7 @@ export const coreMaxAgeZero = spec("OpenID Connect Core 1.0", "3.1.2.1", "強さ
 export const designCreateAuth = design("登録は認証", "create は登録したアカウントでログインした状態にする。登録は認証を兼ねるが、同意は別に必要とする");
 export const designSelectRequired = design("選択必須", "ログイン済みが複数あり対象が決まらないとき、prompt が無くても選択を必須とする");
 export const designConsentRequired = design("同意必須", "同意が無ければ prompt が無くても同意を必須とする");
+
+export const designMaxAgeReauth = design("max_age再認証", "そのリクエスト内で対象アカウントのログインが完了していれば、max_age を満たしたとみなす。確認した節 (Core 3.1.2.1) に、操作の途中で経過した時間の扱いの規定が見当たらなかったため、saniwa が決めた");
 
 export const designLogout = design("途中のログアウト", "操作の途中でログアウトされたら発行せず、再認証が必要な状態に戻る");

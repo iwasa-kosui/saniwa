@@ -1,41 +1,14 @@
-import { spawnSync } from "node:child_process";
 import { quintBin } from "./paths.ts";
+import { runGrouped } from "./process.ts";
+import type { RunOutput } from "./process.ts";
 
-export type QuintRun = {
-  readonly status: number | null;
-  readonly output: string;
-  readonly milliseconds: number;
-  readonly timedOut: boolean;
-};
+export type QuintRun = RunOutput;
 
-const apalachePids = (): readonly number[] => {
-  const r = spawnSync("pgrep", ["-f", "apalache.jar"], { encoding: "utf8" });
-  return r.stdout
-    .split("\n")
-    .map((x) => Number.parseInt(x, 10))
-    .filter((x) => Number.isInteger(x));
-};
-
-export const runQuint = (args: readonly string[], options: { readonly timeoutMs: number }): QuintRun => {
-  const before = new Set(apalachePids());
-  const started = Date.now();
-  const r = spawnSync(quintBin, [...args], {
-    encoding: "utf8",
-    timeout: options.timeoutMs,
-    killSignal: "SIGKILL",
-    maxBuffer: 256 * 1024 * 1024,
+export const runQuint = (args: readonly string[], options: { readonly timeoutMs: number }): Promise<QuintRun> =>
+  runGrouped(quintBin, args, {
+    timeoutMs: options.timeoutMs,
     env: { ...process.env, JAVA_TOOL_OPTIONS: "-Xmx4g" },
   });
-  for (const pid of apalachePids()) {
-    if (!before.has(pid)) process.kill(pid, "SIGKILL");
-  }
-  return {
-    status: r.status,
-    output: `${r.stdout}${r.stderr}`,
-    milliseconds: Date.now() - started,
-    timedOut: r.error !== undefined && "code" in r.error && r.error.code === "ETIMEDOUT",
-  };
-};
 
 export type Verdict = "holds" | "violated" | "unreached" | "error" | "timeout";
 

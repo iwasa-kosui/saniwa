@@ -1,9 +1,11 @@
-import { spawn, spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import type { Brand } from "../ir/name.ts";
 import { Result } from "../result.ts";
-import { checkOutDir, quintBin } from "./paths.ts";
+import { checkOutDir, quintBin, tlcTmpRoot } from "./paths.ts";
+import { guardSignals, ownedProcesses, readProcessTable, signalGroup, signalProcess } from "./process.ts";
+import type { OwnedScope, ProcessRow } from "./process.ts";
 
 export type TlcWorkers = Brand<number, "TlcWorkers">;
 export type MaxHeap = Brand<string, "MaxHeap">;
@@ -99,11 +101,18 @@ export type TlcOutcome =
   | { readonly kind: "unobserved"; readonly generated: number; readonly distinct: number; readonly depth: number }
   | { readonly kind: "error"; readonly message: string };
 
-export type TlcRun = { readonly outcome: TlcOutcome; readonly milliseconds: number };
+export type TlcRun = {
+  readonly outcome: TlcOutcome;
+  readonly milliseconds: number;
+  readonly group: number | undefined;
+  readonly cleanup: Result<void, string>;
+};
 
 const toCount = (s: string | undefined): number => Number.parseInt((s ?? "0").replaceAll(",", ""), 10);
 
 const lastMatch = (text: string, pattern: RegExp): RegExpExecArray | undefined => [...text.matchAll(pattern)].at(-1);
+
+const violationLine = /Invariant (\S+) is violated/u;
 
 export const outcomeOf = (output: string, timedOut: boolean): TlcOutcome => {
   const final = lastMatch(output, /(\d[\d,]*) states generated, (\d[\d,]*) distinct states found, (\d[\d,]*) states left on queue/gu);
@@ -112,6 +121,17 @@ export const outcomeOf = (output: string, timedOut: boolean): TlcOutcome => {
     final === undefined || complete === null
       ? { kind: "error", message: "TLC の探索結果の状態数を読み取れません" }
       : { kind: "exhausted", generated: toCount(final[1]), distinct: toCount(final[2]), depth: toCount(complete[1]) };
+  const violatedName = violationLine.exec(output)?.[1];
+  const observationHit = violatedName !== undefined && /noObservation\d+/u.test(violatedName);
+  if (output.includes("[violation]") || (violatedName !== undefined && !observationHit)) {
+    return { kind: "violated", invariant: violatedName };
+  }
+  if (output.includes("[observed]") || observationHit) return { kind: "observed" };
+  if (output.includes("No reachable state satisfies")) {
+    const o = exhausted();
+    return o.kind === "exhausted" ? { ...o, kind: "unobserved" } : o;
+  }
+  if (output.includes("[ok]")) return exhausted();
   if (timedOut) {
     const progress = lastMatch(output, /Progress\((\d+)\) at \S+ \S+: ([\d,]+) states generated.*?, ([\d,]+) distinct states found/gu);
     if (progress === undefined) return { kind: "error", message: "時間切れまでに TLC の進捗が出力されませんでした" };
@@ -122,16 +142,6 @@ export const outcomeOf = (output: string, timedOut: boolean): TlcOutcome => {
       depth: Math.max(1, toCount(progress[1]) - 1),
     };
   }
-  if (output.includes("[observed]")) return { kind: "observed" };
-  if (output.includes("[violation]")) {
-    const named = /Invariant (\S+) is violated/u.exec(output);
-    return { kind: "violated", invariant: named?.[1] };
-  }
-  if (output.includes("No reachable state satisfies")) {
-    const o = exhausted();
-    return o.kind === "exhausted" ? { ...o, kind: "unobserved" } : o;
-  }
-  if (output.includes("[ok]")) return exhausted();
   return { kind: "error", message: output.split("\n").filter((l) => l.trim() !== "").slice(-8).join("\n") };
 };
 
@@ -140,15 +150,12 @@ const progressGraceMs = 15_000;
 const checkerPattern = /(^|\/)java\s.*(tlc2\.TLC|apalache\.jar|tla2tools)/u;
 
 export const checkerProcesses = (): readonly number[] => {
-  const r = spawnSync("ps", ["-axo", "pid=,command="], { encoding: "utf8" });
-  return r.stdout.split("\n").flatMap((line) => {
-    const m = /^\s*(\d+)\s+(.*)$/u.exec(line);
-    const pid = m?.[1];
-    const command = m?.[2];
-    if (pid === undefined || command === undefined || !checkerPattern.test(command)) return [];
-    return [Number.parseInt(pid, 10)];
-  });
+  const table = readProcessTable();
+  return table.ok ? table.value.filter((p) => checkerPattern.test(p.command)).map((p) => p.pid) : [];
 };
+
+export const stopTargets = (table: readonly ProcessRow[], scope: OwnedScope): readonly ProcessRow[] =>
+  ownedProcesses(table, scope).filter((p) => checkerPattern.test(p.command));
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -165,55 +172,112 @@ export const waitUntilIdle = async (waitMs: number, say: (line: string) => void)
   }
 };
 
-const signalGroup = (pid: number, signal: NodeJS.Signals): void => {
-  try {
-    process.kill(-pid, signal);
-  } catch {
-    return;
-  }
+const ownedCheckers = (groups: readonly number[]): readonly number[] => {
+  const table = readProcessTable();
+  return table.ok ? stopTargets(table.value, { root: process.pid, groups }).map((p) => p.pid) : [];
 };
 
-const signalProcess = (pid: number, signal: NodeJS.Signals): void => {
-  try {
-    process.kill(pid, signal);
-  } catch {
-    return;
-  }
-};
-
-export const stopLeftovers = async (known: ReadonlySet<number>): Promise<void> => {
-  const leftovers = checkerProcesses().filter((p) => !known.has(p));
+export const stopLeftovers = async (groups: readonly number[]): Promise<void> => {
+  const leftovers = ownedCheckers(groups);
   for (const pid of leftovers) signalProcess(pid, "SIGTERM");
   if (leftovers.length === 0) return;
   await sleep(1500);
-  for (const pid of checkerProcesses().filter((p) => leftovers.includes(p))) signalProcess(pid, "SIGKILL");
+  for (const pid of ownedCheckers(groups).filter((p) => leftovers.includes(p))) signalProcess(pid, "SIGKILL");
+};
+
+export type RunTmp = Brand<string, "RunTmp">;
+
+const runTmpPrefix = "run-";
+const isRunTmp = (s: string): s is RunTmp => path.basename(s).startsWith(runTmpPrefix);
+
+export const makeRunTmp = (root: string): Result<RunTmp, string> => {
+  try {
+    fs.mkdirSync(root, { recursive: true });
+    const dir = fs.mkdtempSync(path.join(root, runTmpPrefix));
+    return isRunTmp(dir) ? Result.ok(dir) : Result.err(`一時フォルダの名前が想定と異なります: ${dir}`);
+  } catch (e) {
+    return Result.err(`一時フォルダを作れません: ${e instanceof Error ? e.message : String(e)}`);
+  }
+};
+
+export const removeRunTmp = (root: string, dir: string): Result<void, string> => {
+  const resolved = path.resolve(dir);
+  if (path.dirname(resolved) !== path.resolve(root) || !isRunTmp(resolved)) {
+    return Result.err(`この実行で作った一時フォルダではないため消しません: ${dir}`);
+  }
+  try {
+    fs.rmSync(resolved, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    return Result.ok(undefined);
+  } catch (e) {
+    return Result.err(`一時フォルダを消せません: ${resolved} (${e instanceof Error ? e.message : String(e)})`);
+  }
+};
+
+export type TmpLeftover = { readonly path: string; readonly bytes: number };
+
+const bytesUnder = (target: string): number => {
+  try {
+    const stat = fs.lstatSync(target);
+    if (stat.isDirectory()) return fs.readdirSync(target).reduce((sum, name) => sum + bytesUnder(path.join(target, name)), 0);
+    return stat.isFile() ? stat.size : 0;
+  } catch {
+    return 0;
+  }
+};
+
+export const findTlcTmpLeftovers = (dir: string): readonly TmpLeftover[] => {
+  try {
+    return fs
+      .readdirSync(dir, { withFileTypes: true })
+      .filter((d) => d.isDirectory() && d.name.startsWith("quint-tlc-"))
+      .map((d) => ({ path: path.join(dir, d.name), bytes: bytesUnder(path.join(dir, d.name)) }));
+  } catch {
+    return [];
+  }
 };
 
 export const runQuintTlc = (file: string, property: TlcProperty, settings: TlcSettings, configFile: string): Promise<TlcRun> =>
   new Promise((resolve) => {
     const started = Date.now();
+    const tmp = makeRunTmp(tlcTmpRoot);
+    if (!tmp.ok) {
+      resolve({ outcome: { kind: "error", message: tmp.error }, milliseconds: 0, group: undefined, cleanup: Result.ok(undefined) });
+      return;
+    }
     const propertyArgs =
       property.kind === "invariant" ? ["--invariant", property.name] : ["--no-invariant", "--observation", property.name];
     const child = spawn(quintBin, ["verify", file, "--backend=tlc", "--tlc-config", configFile, ...propertyArgs, "--verbosity=3"], {
       detached: true,
       stdio: ["ignore", "pipe", "pipe"],
+      env: { ...process.env, TMPDIR: tmp.value },
     });
+    const group = child.pid;
     let output = "";
     let timedOut = false;
     let tlcTimer: NodeJS.Timeout | undefined;
+    const killGroup = (signal: NodeJS.Signals): void => {
+      if (group !== undefined) signalGroup(group, signal);
+    };
     const stop = (): void => {
       timedOut = true;
-      if (child.pid !== undefined) signalGroup(child.pid, "SIGTERM");
-      const pid = child.pid;
-      setTimeout(() => {
-        if (pid !== undefined) signalGroup(pid, "SIGKILL");
-      }, 3000).unref();
+      killGroup("SIGTERM");
+      setTimeout(() => killGroup("SIGKILL"), 3000).unref();
     };
     const hardTimer = setTimeout(stop, settings.timeLimit + 120_000);
+    const release = guardSignals(
+      process,
+      () => killGroup("SIGKILL"),
+      (code) => {
+        removeRunTmp(tlcTmpRoot, tmp.value);
+        process.exit(code);
+      },
+    );
     const finish = (outcome: TlcOutcome): void => {
       clearTimeout(hardTimer);
       if (tlcTimer !== undefined) clearTimeout(tlcTimer);
-      resolve({ outcome, milliseconds: Date.now() - started });
+      killGroup("SIGKILL");
+      release();
+      resolve({ outcome, milliseconds: Date.now() - started, group, cleanup: removeRunTmp(tlcTmpRoot, tmp.value) });
     };
     const stopWhenProgressSeen = (waitedMs: number): void => {
       if (output.includes("Progress(") || waitedMs >= progressGraceMs) stop();
@@ -228,5 +292,6 @@ export const runQuintTlc = (file: string, property: TlcProperty, settings: TlcSe
     child.stdout.on("data", onData);
     child.stderr.on("data", onData);
     child.on("error", (e) => finish({ kind: "error", message: e.message }));
+    child.on("exit", () => killGroup("SIGKILL"));
     child.on("close", () => finish(outcomeOf(output, timedOut)));
   });

@@ -432,7 +432,7 @@ export const defineUri = <const N extends string>(
   constraint: { readonly schemes: readonly string[]; readonly sources?: readonly Source[] },
 ): UriType<N> => {
   const n = typeName(name);
-  return new UriType<N>({ kind: "uri", name: n, schemes: constraint.schemes }, n, { kind: "scalar" });
+  return new UriType<N>({ kind: "uri", name: n, ...constraint }, n, { kind: "scalar" });
 };
 
 export class DurationType<N extends string> extends NamedT<DurD<N>> {

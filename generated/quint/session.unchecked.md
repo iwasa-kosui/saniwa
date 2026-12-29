@@ -20,7 +20,7 @@ Quint の検査は、次の抽象を前提にしている。抽象で置き換�
 
 ## 型の抽象
 
-- RedirectUri: URI 型 (スキーム https、フラグメントなし)を代表値 3 個 (uri_callback、uri_callback_slash、uri_attacker) に抽象。代表値以外の値と、型の制約 (長さ・文字集合・形式) の検査は範囲外。URI の正規化 (大文字小文字、パーセントエンコード、既定ポート) を伴う比較は検査していない。完全一致だけを扱う。
+- RedirectUri: URI 型 (スキーム https、フラグメントなし、制約の出典 RFC 6749 3.1.2 (MUST)、RFC 6749 3.1.2.1 (SHOULD))を代表値 3 個 (uri_callback、uri_callback_slash、uri_attacker) に抽象。代表値以外の値と、型の制約 (長さ・文字集合・形式) の検査は範囲外。URI の正規化 (大文字小文字、パーセントエンコード、既定ポート) を伴う比較は検査していない。完全一致だけを扱う。
 - CodeVerifier: 文字列型 (文字集合 unreserved、長さ 43 以上、長さ 128 以下、制約の出典 RFC 7636 4.1 (強さの語なし))を代表値 3 個 (verifier_rfc、verifier_a、verifier_b) に抽象。代表値以外の値と、型の制約 (長さ・文字集合・形式) の検査は範囲外。code_verifier の形式の検査 (長さ 43 から 128、文字集合) は境界での検証として扱い、モデル検査では確認していない。
 - CodeChallenge: 文字列型 (文字集合 base64url、長さ 43 以上、長さ 43 以下)を代表値 3 個 (challenge_rfc、challenge_a、challenge_b) に抽象。代表値以外の値と、型の制約 (長さ・文字集合・形式) の検査は範囲外。code_challenge の形式の検査は、モデル検査では確認していない。
 - PromptParam: 文字列型 (文字集合 ascii、長さ 64 以下)を代表値 13 個 (prompt_empty、prompt_none、prompt_login、prompt_consent、prompt_select_account、prompt_create、prompt_none_login、prompt_create_login、prompt_login_consent、prompt_select_account_login、prompt_unknown、prompt_double_space、prompt_upper) に抽象。代表値以外の値と、型の制約 (長さ・文字集合・形式) の検査は範囲外。prompt の文字列は、代表値以外の文字列と長さの上限をモデル検査では確認していない。
@@ -191,7 +191,7 @@ prompt の指定なし。未認証なら認証し、同意が無ければ同意�
 
 ### maxAge
 
-max_age と時刻の経過。max_age=0 は prompt=login と同じ扱いになる
+max_age と時刻の経過。max_age=0 は prompt=login と同じ扱いになる。ログインの後に時刻が進んでも、そのリクエスト内の認証で max_age を満たし、同意を経て発行できる
 
 - accountIds: a1、a2
 - browserIds: b1
@@ -205,10 +205,10 @@ max_age と時刻の経過。max_age=0 は prompt=login と同じ扱いになる
 - uriChoices: uri_callback
 - promptChoices: prompt_empty
 - verifierChoices: verifier_rfc
-- scenarioChoices: 1、2
-- 有効なアクション: tick、startRequestAction、loginAction、completeAction、logoutAction
+- scenarioChoices: 0、1、2
+- 有効なアクション: tick、startRequestAction、loginAction、consentAction、completeAction、logoutAction
 - 対象の不変条件: maxAgeHonored、maxAgeZeroAuthenticated、consentRequired、sessionAtIssuance
-- 到達確認: reachMaxAge、reachMaxAgeStale、reachMaxAgeZero
+- 到達確認: reachMaxAge、reachMaxAgeStale、reachMaxAgeZero、reachMaxAgeZeroConsent
 - 変異: skipMaxAge、maxAgeZeroIgnored
 
 ### idTokenHint
