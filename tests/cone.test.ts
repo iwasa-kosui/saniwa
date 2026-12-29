@@ -329,6 +329,45 @@ describe("影響錐: 錐の外だけを除く", () => {
   });
 });
 
+describe("影響錐: 錐の中の変数を変えるアクションが無い場合", () => {
+  const onlyD = action("onlyD", "d だけを変える", steps(assign(d, d.add(int(1)))));
+  const stutterOf = (r: Reduction): readonly ActionDef[] => r.module.actions.filter((x) => x.steps.length === 0);
+
+  it("錐の中の変数を変えないアクションを 1 つ補い、アクションが空にならない", () => {
+    const r = reduced(moduleOf([onlyD]), targetOf(["onlyA"]));
+    expect(r.module.actions).toHaveLength(1);
+    expect(stutterOf(r)).toHaveLength(1);
+    expect(r.removed.actions).toEqual(["onlyD"]);
+  });
+
+  it("補ったアクションを含めて、静的検査を通り、Quint の step が空にならない", () => {
+    const r = reduced(moduleOf([onlyD]), targetOf(["onlyA"]));
+    const checked = check(r.module);
+    expect(checked.ok ? [] : checked.error).toEqual([]);
+    const emitted = emitQuint(r.module);
+    expect(emitted.ok ? emitted.value.source : "").not.toMatch(/action step = any \{\s*\}/u);
+  });
+
+  it("補ったアクションの名前は、元のアクションの名前と衝突しない", () => {
+    const named = (n: string): ActionDef => action(n, "d だけを変える", steps(assign(d, d.add(int(1)))));
+    const m = moduleOf([named("stutter"), named("stutter1")]);
+    const r = reduced(m, targetOf(["onlyA"]));
+    const added = stutterOf(r).map((x) => x.name);
+    expect(added).toHaveLength(1);
+    expect(m.actions.map((x) => x.name)).not.toContain(added[0]);
+  });
+
+  it("補ったアクションがあっても、縮約をもう一度行っても変わらない", () => {
+    const r = reduced(moduleOf([onlyD]), targetOf(["onlyA"]));
+    expect(JSON.stringify(reduced(r.module, targetOf(["onlyA"])).module)).toBe(JSON.stringify(r.module));
+  });
+
+  it("錐の中の変数を変えるアクションがあれば、アクションを補わない", () => {
+    const r = reduced(moduleOf([onlyD, incA]), targetOf(["onlyA"]));
+    expect(names(r.module.actions)).toEqual(["incA"]);
+  });
+});
+
 describe("影響錐: 対象の指定", () => {
   it("存在しない不変条件と到達確認を拒否する", () => {
     const m = moduleOf([incA]);

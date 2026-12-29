@@ -1,5 +1,5 @@
 import type { ActionBranch, ActionDef, ActionStep, Expr, Module } from "../ir/ir.ts";
-import type { Ident } from "../ir/name.ts";
+import { Ident } from "../ir/name.ts";
 import { Result } from "../result.ts";
 import { bindingExpr, Definitions, stepExprs } from "./definitions.ts";
 
@@ -11,7 +11,8 @@ export type ConeTarget = {
 export type ConeError =
   | { readonly kind: "unknownInvariant"; readonly name: Ident }
   | { readonly kind: "unknownReach"; readonly name: Ident }
-  | { readonly kind: "emptyCone" };
+  | { readonly kind: "emptyCone" }
+  | { readonly kind: "invalidName"; readonly text: string };
 
 export type Removed = {
   readonly vars: readonly Ident[];
@@ -71,6 +72,21 @@ const planAction = (d: Definitions, a: ActionDef, cone: ReadonlySet<Ident>): Act
   return { action: { name: a.name, summary: a.summary, binds, steps }, reads };
 };
 
+const stutterBase = "stutter";
+
+const stutterAction = (m: Module): Result<ActionDef, ConeError> => {
+  const existing = m.actions.find((a) => a.steps.length === 0 && a.binds.length === 0);
+  if (existing !== undefined) return Result.ok(existing);
+  for (let n = 0; n <= m.actions.length; n += 1) {
+    const text = n === 0 ? stutterBase : `${stutterBase}${n}`;
+    if (m.actions.some((a) => a.name === text)) continue;
+    const name = Ident.parse(text);
+    if (!name.ok) return Result.err({ kind: "invalidName", text: name.error.text });
+    return Result.ok({ name: name.value, summary: "錐の中の状態変数を変えない (縮約で他のアクションがすべて除かれたときに補う)", binds: [], steps: [] });
+  }
+  return Result.err({ kind: "invalidName", text: stutterBase });
+};
+
 const targetFormulas = (m: Module, target: ConeTarget): Result<readonly Expr[], ConeError> => {
   const formulas: Expr[] = [];
   for (const name of target.invariants) {
@@ -116,10 +132,13 @@ const reduce = (m: Module, target: ConeTarget): Result<Reduction, ConeError> => 
   const cone = closeOver(d, m, Definitions.uses(d, formulas.value).vars);
   if (cone.size === 0) return Result.err({ kind: "emptyCone" });
 
-  const plans = m.actions.flatMap((a) => {
+  const planned = m.actions.flatMap((a) => {
     const plan = planAction(d, a, cone);
     return plan === undefined ? [] : [plan.action];
   });
+  const stutter = planned.length === 0 ? stutterAction(m) : Result.ok(undefined);
+  if (!stutter.ok) return stutter;
+  const plans = stutter.value === undefined ? planned : [stutter.value];
   const assigns = m.init.assigns.filter((i) => cone.has(i.variable));
   const initBinds = Definitions.keepBindings(d, m.init.binds, assigns.map((i) => i.value));
 

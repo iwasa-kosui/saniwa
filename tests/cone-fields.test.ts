@@ -248,6 +248,55 @@ describe("レコードの項目の縮約", () => {
   });
 });
 
+describe("レコードの項目の縮約: 仮の項目の名前", () => {
+  const Flagged = defineRecord("Flagged", { present: intT, extra: intT });
+  const flagged = stateVar("flagged", mapOf(Key, Flagged));
+  const putFlagged = action(
+    "putFlagged",
+    "flagged に値を入れる",
+    pick("k", keyChoices, (k) => steps(assign(flagged, flagged.put(k, Flagged.make({ present: side, extra: other }))))),
+  );
+  const updateFlagged = action(
+    "updateFlagged",
+    "flagged の値の present を更新する",
+    pick("k", keyChoices, (k) => steps(assign(flagged, flagged.put(k, flagged.at(k).with({ present: other }))))),
+  );
+  const flaggedKeys = invariant("flaggedKeys", "flagged のキーだけを読む", [source], flagged.keys().size().le(int(2)));
+  const moduleWithFlagged = defineModule({
+    name: "flagged",
+    types: [Key, Flagged],
+    externs: [],
+    consts: [keyChoices],
+    fns: [],
+    vars: [flagged, side, other],
+    init: steps(initial(flagged, mapLit(Key, Flagged, [])), initial(side, int(0)), initial(other, int(0))),
+    actions: [putFlagged, updateFlagged, bumpSide, bumpOther],
+    invariants: [flaggedKeys],
+    reaches: [],
+    typeAbstractions: [],
+    fnAbstractions: [],
+    scopes: [],
+  });
+
+  it("元の項目と同じ名前の項目があっても、仮の項目が衝突せず、型の合うモデルになる", () => {
+    const r = reduced(moduleWithFlagged, "flaggedKeys");
+    expect(recordFields(r, "Flagged")).toHaveLength(1);
+    expect(r.vars).toEqual(["flagged"]);
+    wellFormed(r);
+  });
+
+  it("元の項目と同じ名前の項目があるとき、仮の項目の名前は元の項目の名前と異なる", () => {
+    const r = reduced(moduleWithFlagged, "flaggedKeys");
+    expect(recordFields(r, "Flagged")).not.toContain("present");
+    expect(recordFields(r, "Flagged")).not.toContain("extra");
+  });
+
+  it("仮の項目を持つモジュールを縮約をもう一度行っても変わらない", () => {
+    const r = reduced(moduleWithFlagged, "flaggedKeys");
+    expect(JSON.stringify(reduced(r.module, "flaggedKeys").module)).toBe(JSON.stringify(r.module));
+  });
+});
+
 describe("レコードの項目の縮約: セッションのモデル", () => {
   const checked = must(check(sessionModule));
 

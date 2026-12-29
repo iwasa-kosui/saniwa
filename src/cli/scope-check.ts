@@ -7,6 +7,7 @@ import { check } from "../check/check.ts";
 import type { ConeTarget } from "../cone/cone.ts";
 import { planScope } from "../cone/plan.ts";
 import { reduceModule } from "../cone/reduce.ts";
+import type { Reduced, ReduceError } from "../cone/reduce.ts";
 import { defineScope } from "../dsl/core.ts";
 import { emitQuint } from "../emit/quint/emit.ts";
 import type { Module, ScopeDef } from "../ir/ir.ts";
@@ -129,6 +130,22 @@ export const runScopeReach = async (
   return measureScope(sessionModule, scope, `reach-${reach}`, target, true, { kind: "observation", name: reach }, settings, configFile);
 };
 
+export type CheckGroup = {
+  readonly invariants: readonly Ident[];
+  readonly reaches: readonly Ident[];
+  readonly reduction: Reduced | undefined;
+};
+
+type ScopePlanner = (scoped: Module, scope: ScopeDef) => Result<readonly CheckGroup[], ReduceError>;
+
+export const checkGroups = (
+  mode: ConeMode,
+  scoped: Module,
+  scope: ScopeDef,
+  plan: ScopePlanner = planScope,
+): Result<readonly CheckGroup[], ReduceError> =>
+  mode === "full" ? Result.ok([{ invariants: scope.invariants, reaches: scope.reaches, reduction: undefined }]) : plan(scoped, scope);
+
 type Subject = {
   readonly label: string;
   readonly module: Module;
@@ -217,14 +234,14 @@ export const runScopeChecks = async (options: ScopeCheckOptions): Promise<number
   for (const scope of selected) {
     say("");
     say(`検査範囲 ${scope.name}: ${scope.summary}`);
-    const groups = planScope(applyScope(checked.value, scope), scope);
+    const groups = checkGroups(options.cone, applyScope(checked.value, scope), scope);
     if (!groups.ok) {
       fail(`${scope.name}: ${describePipelineError({ stage: "cone", error: groups.error })}`);
       continue;
     }
     for (const [index, group] of groups.value.entries()) {
       const { reduction } = group;
-      if (options.cone !== "full") {
+      if (reduction !== undefined) {
         say(`  ${groups.value.length === 1 ? "" : `グループ ${index + 1}、`}縮約: 状態変数 ${reduction.vars.length + reduction.removed.vars.length} 個のうち ${reduction.vars.length} 個を残す。除く状態変数: ${reduction.removed.vars.length === 0 ? "なし" : reduction.removed.vars.join("、")}`);
       }
       const target: ConeTarget = { invariants: group.invariants, reaches: group.reaches };

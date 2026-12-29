@@ -215,9 +215,18 @@ const analyze = (m: Module, typer: Typer): Result<Analysis, FieldError> => {
   return problem === undefined ? Result.ok({ demand, used }) : Result.err({ kind: "untyped", where: problem });
 };
 
-const placeholderOf = (): Result<FieldDecl, FieldError> => {
-  const name = Ident.parse("present");
-  return name.ok ? Result.ok({ name: name.value, ty: Ty.bool }) : Result.err({ kind: "invalidName", text: name.error.text });
+const placeholderBase = "present";
+
+const placeholderOf = (fields: readonly FieldDecl[]): Result<FieldDecl, FieldError> => {
+  const only = fields.length === 1 ? fields[0] : undefined;
+  if (only !== undefined && only.ty.kind === "bool") return Result.ok({ name: only.name, ty: Ty.bool });
+  for (let n = 0; n <= fields.length; n += 1) {
+    const text = n === 0 ? placeholderBase : `${placeholderBase}${n}`;
+    if (fields.some((f) => f.name === text)) continue;
+    const name = Ident.parse(text);
+    return name.ok ? Result.ok({ name: name.value, ty: Ty.bool }) : Result.err({ kind: "invalidName", text: name.error.text });
+  }
+  return Result.err({ kind: "invalidName", text: placeholderBase });
 };
 
 const reduceFields = (m: Module): Result<Module, FieldError> => {
@@ -225,21 +234,27 @@ const reduceFields = (m: Module): Result<Module, FieldError> => {
   const analyzed = analyze(m, typer);
   if (!analyzed.ok) return analyzed;
   const { demand, used } = analyzed.value;
-  const placeholder = placeholderOf();
-  if (!placeholder.ok) return placeholder;
 
-  const liveFields = (d: TypeDecl & { readonly kind: "record" }): readonly FieldDecl[] => {
-    const wanted = demand.get(d.name);
-    const kept = d.fields.filter((f) => wanted?.has(f.name) ?? false);
-    return kept.length === 0 ? [placeholder.value] : kept;
-  };
-
-  const types = m.types.map((d): TypeDecl => (d.kind === "record" && used.has(d.name) ? { ...d, fields: liveFields(d) } : d));
-  const decls = new Map(types.map((d): [TypeName, TypeDecl] => [d.name, d]));
+  const reducible = (type: TypeName): boolean => used.has(type);
+  const isWanted = (type: TypeName, field: Ident): boolean => demand.get(type)?.has(field) ?? false;
   const isLive = (type: TypeName, field: Ident): boolean => {
-    const d = decls.get(type);
-    return d?.kind === "record" ? d.fields.some((f) => f.name === field) : true;
+    const d = typer.decls.get(type);
+    return d?.kind === "record" && reducible(type) ? isWanted(type, field) : true;
   };
+
+  const placeholders = new Map<TypeName, FieldDecl>();
+  for (const d of m.types) {
+    if (d.kind !== "record" || !reducible(d.name) || d.fields.some((f) => isWanted(d.name, f.name))) continue;
+    const placeholder = placeholderOf(d.fields);
+    if (!placeholder.ok) return placeholder;
+    placeholders.set(d.name, placeholder.value);
+  }
+
+  const types = m.types.map((d): TypeDecl => {
+    if (d.kind !== "record" || !reducible(d.name)) return d;
+    const placeholder = placeholders.get(d.name);
+    return { ...d, fields: placeholder === undefined ? d.fields.filter((f) => isWanted(d.name, f.name)) : [placeholder] };
+  });
 
   const rewrite = (e: Expr, env: TypeEnv): Expr => {
     const envs = childEnvs(typer, e, env);
@@ -251,10 +266,11 @@ const reduceFields = (m: Module): Result<Module, FieldError> => {
     });
     switch (mapped.kind) {
       case "record": {
-        const d = decls.get(mapped.type);
-        if (d?.kind !== "record" || !used.has(d.name)) return mapped;
-        const kept = mapped.fields.filter((f) => isLive(mapped.type, f.name));
-        return { ...mapped, fields: kept.length === 0 ? [{ name: placeholder.value.name, value: { kind: "bool", value: true } }] : kept };
+        const d = typer.decls.get(mapped.type);
+        if (d?.kind !== "record" || !reducible(d.name)) return mapped;
+        const placeholder = placeholders.get(d.name);
+        if (placeholder !== undefined) return { ...mapped, fields: [{ name: placeholder.name, value: { kind: "bool", value: true } }] };
+        return { ...mapped, fields: mapped.fields.filter((f) => isLive(mapped.type, f.name)) };
       }
       case "with": {
         const t = Typer.typeOf(typer, e.kind === "with" ? e.target : e, env);
