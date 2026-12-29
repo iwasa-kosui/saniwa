@@ -70,41 +70,51 @@ module session {
   
   // S256 の code_challenge を code_verifier から計算する
   // Quint 向けの抽象で置換 (具体定義は DSL に保持)
-  // 出典: RFC 7636 4.2 (強さの語なし) S256 は code_challenge = BASE64URL(SHA256(ASCII(code_verifier)))
-  // 出典: RFC 7636 4.6 (MUST) code_verifier から code_challenge を計算して照合し、一致しなければ invalid_grant を返す
   pure def s256Challenge(verifier: CodeVerifier): CodeChallenge = if ((verifier == "verifier_rfc")) "challenge_rfc" else if ((verifier == "verifier_a")) "challenge_a" else "challenge_b"
   
   // redirect_uri が文字列として完全一致するか判定する
-  // 出典: RFC 9700 2.1 (MUST) redirect_uri は登録値と文字列として完全一致したときだけ受理する。正規化も前方一致も行わない。ネイティブアプリの localhost のポート番号だけは規格上の例外だが、このモデルでは扱わない
-  // 出典: RFC 6749 4.1.3 (MUST) コード交換の client_id は、コード発行時の値と一致する。redirect_uri の一致は、認可リクエストに含まれていた場合に求められる
+  // 制約 session/redirect-uri/exact-match: redirect_uri は文字列として完全に一致する
+  //   出典: rfc9700/redirect-uri/exact-match RFC 9700 2.1 (MUST)
+  //   出典: rfc9700/redirect-uri/exact-equal RFC 9700 4.1.3 (MUST)
+  //   出典: oidc-core/redirect-uri/exact-match OpenID Connect Core 1.0 3.1.2.1 (MUST)
   pure def uriExactMatch(left: RedirectUri, right: RedirectUri): bool = (left == right)
   
   // client_id と redirect_uri が登録済みか検証し、不正ならリダイレクトしない失敗の理由を返す
-  // 出典: RFC 6749 4.1.2.1 (MUST) redirect_uri か client_id が不正なときは、利用者をリダイレクトしない
-  // 出典: OpenID Connect Core 1.0 3.1.2.2 (MUST) 認可リクエストを検証し、不正なら拒否する
+  // 制約 session/destination/known-client: client_id が登録済みでなければ、リダイレクトしない
+  //   出典: rfc6749/redirect-error/no-automatic-redirect RFC 6749 4.1.2.1 (MUST NOT)
+  //   出典: oidc-core/auth-request/validate OpenID Connect Core 1.0 3.1.2.2 (MUST)
+  // 制約 session/destination/registered-uri: redirect_uri が登録値のいずれかと一致しなければ、リダイレクトしない
+  //   出典: rfc6749/redirect-error/no-automatic-redirect RFC 6749 4.1.2.1 (MUST NOT)
+  //   出典: oidc-core/redirect-uri/exact-match OpenID Connect Core 1.0 3.1.2.1 (MUST)
+  //   出典: oidc-core/auth-request/validate OpenID Connect Core 1.0 3.1.2.2 (MUST)
   pure def checkDestination(client: ClientId, uri: RedirectUri): Option_NoRedirectReason = if (not(registeredRedirects.keys().contains(client))) Option_NoRedirectReason_Some(NoRedirectReason_UnknownClient) else if (registeredRedirects.get(client).exists(registered => uriExactMatch(registered, uri))) Option_NoRedirectReason_None else Option_NoRedirectReason_Some(NoRedirectReason_MismatchedRedirectUri)
   
   // prompt を空白区切りで分解し、未知の値があれば拒否する
   // Quint 向けの抽象で置換 (具体定義は DSL に保持)
-  // 出典: OpenID Connect Core 1.0 3.1.2.1 (SHOULD) prompt の値に応じて login / consent / select_account の画面を表示する
-  // 出典: OpenID Connect Core 1.0 3.1.2.2 (MUST) 認可リクエストを検証し、不正なら拒否する
   pure def parsePrompt(raw: PromptParam): Result_Set_Prompt_PromptError = if ((raw == "prompt_empty")) Result_Set_Prompt_PromptError_Ok(Set()) else if ((raw == "prompt_none")) Result_Set_Prompt_PromptError_Ok(Set(Prompt_None)) else if ((raw == "prompt_login")) Result_Set_Prompt_PromptError_Ok(Set(Prompt_Login)) else if ((raw == "prompt_consent")) Result_Set_Prompt_PromptError_Ok(Set(Prompt_Consent)) else if ((raw == "prompt_select_account")) Result_Set_Prompt_PromptError_Ok(Set(Prompt_SelectAccount)) else if ((raw == "prompt_create")) Result_Set_Prompt_PromptError_Ok(Set(Prompt_Create)) else if ((raw == "prompt_none_login")) Result_Set_Prompt_PromptError_Ok(Set(Prompt_None, Prompt_Login)) else if ((raw == "prompt_create_login")) Result_Set_Prompt_PromptError_Ok(Set(Prompt_Create, Prompt_Login)) else if ((raw == "prompt_login_consent")) Result_Set_Prompt_PromptError_Ok(Set(Prompt_Login, Prompt_Consent)) else if ((raw == "prompt_select_account_login")) Result_Set_Prompt_PromptError_Ok(Set(Prompt_SelectAccount, Prompt_Login)) else if ((raw == "prompt_select_account_login_consent")) Result_Set_Prompt_PromptError_Ok(Set(Prompt_SelectAccount, Prompt_Login, Prompt_Consent)) else if ((raw == "prompt_unknown")) Result_Set_Prompt_PromptError_Err(PromptError_UnknownValue) else if ((raw == "prompt_double_space")) Result_Set_Prompt_PromptError_Err(PromptError_UnknownValue) else if ((raw == "prompt_upper")) Result_Set_Prompt_PromptError_Err(PromptError_UnknownValue) else Result_Set_Prompt_PromptError_Err(PromptError_UnknownValue)
   
   // none または create を他の値と併用していないか判定する
-  // 出典: OpenID Connect Core 1.0 3.1.2.1 (強さの語なし) prompt=none と他の値の併用はエラーとする
-  // 出典: saniwa 設計判断 create併用 (設計判断) create と他の値の併用は規格では非推奨にとどまるが、saniwa は invalid_request で拒否する
+  // 制約 session/prompt/none-alone: none を他の値と併用したらエラーにする
+  //   出典: oidc-core/prompt-none/combination-error OpenID Connect Core 1.0 3.1.2.1 (語なし)
+  //   出典: oidc-core/auth-request/error-response OpenID Connect Core 1.0 3.1.2.2 (MUST)
+  // 制約 session/prompt/create-alone: create を他の値と併用したらエラーにする
+  //   出典: oidc-prompt-create/prompt-create/no-combination Initiating User Registration via OpenID Connect 1.0 4 (RECOMMENDED)
+  //   出典: oidc-core/auth-request/error-response OpenID Connect Core 1.0 3.1.2.2 (MUST)
   pure def hasPromptConflict(prompts: Set[Prompt]): bool = ((prompts.contains(Prompt_None) and (prompts.size() > 1)) or (prompts.contains(Prompt_Create) and (prompts.size() > 1)))
   
   // max_age=0 を prompt=login と同じ扱いにした prompt の集合を返す
-  // 出典: OpenID Connect Core 1.0 3.1.2.1 (強さの語なし) max_age=0 は prompt=login と同等である。原文がそう述べている
+  // 制約 session/max-age/zero-is-login: max_age=0 を prompt=login と同じ扱いにする
+  //   出典: oidc-core/max-age/zero-is-login OpenID Connect Core 1.0 3.1.2.1 (語なし)
   pure def effectivePrompts(prompts: Set[Prompt], maxAge: Option_Duration): Set[Prompt] = match maxAge {
     | Option_Duration_Some(limit) => if ((limit == 0)) prompts.union(Set(Prompt_Login)) else prompts
     | Option_Duration_None => prompts
   }
   
   // id_token_hint のアカウントと異なるか判定する
-  // 出典: OpenID Connect Core 1.0 3.1.2.1 (MUST) id_token_hint の利用者が認証済みでなければ login_required などのエラーを返す。Core 1.0 errata set 2 で MUST になった。errata set 1 までは SHOULD だった
-  // 出典: OpenID Connect Core 1.0 3.1.2.2 (MUST) id_token_hint または sub の要求で指定された利用者と異なる利用者のトークンを返さない
+  // 制約 session/hint/subject-mismatch: id_token_hint の利用者と異なるアカウントには肯定応答を返さない
+  //   出典: oidc-core/id-token-hint/error-if-other-user OpenID Connect Core 1.0 3.1.2.1 (MUST)
+  //   出典: oidc-core/auth-request/sub-other-user OpenID Connect Core 1.0 3.1.2.2 (MUST NOT)
+  //   出典: oidc-core/auth-request/sub-positive-only OpenID Connect Core 1.0 3.1.2.2 (MUST)
   pure def hintMismatch(hint: Option_AccountId, account: AccountId): bool = match hint {
     | Option_AccountId_Some(hinted) => (hinted != account)
     | Option_AccountId_None => false
@@ -120,79 +130,91 @@ module session {
   }
   
   // 候補がちょうど1つのときだけ、そのアカウントを返す
+  // 制約 session/target/sole-candidate: 対象アカウントは、候補がちょうど1つのときだけ決まる
+  //   出典: saniwa/account-selection/required-when-ambiguous 設計判断
   pure def soleCandidate(pool: Set[AccountId]): Option_AccountId = if ((pool.size() == 1)) pool.fold(Option_AccountId_None, (found, account) => Option_AccountId_Some(account)) else Option_AccountId_None
   
   // prompt=create が未実施か判定する
-  // 出典: Initiating User Registration via OpenID Connect 1.0 4 (MAY) クライアントが prompt=create を指定してよいという文である。OP が登録の画面を表示することに強さの語は無い
+  // 制約 session/prompt-create/pending: prompt=create のリクエスト内の登録が未実施なら、登録を求める
+  //   出典: oidc-prompt-create/prompt-create/client-may-request Initiating User Registration via OpenID Connect 1.0 4 (MAY)
   pure def needsCreate(prompts: Set[Prompt], done: Set[Operation]): bool = (prompts.contains(Prompt_Create) and not(done.contains(Operation_Create)))
   
   // アカウントの選択が必要か判定する
-  // 出典: OpenID Connect Core 1.0 3.1.2.1 (SHOULD) prompt の値に応じて login / consent / select_account の画面を表示する
-  // 出典: OpenID Connect Core 1.0 3.1.2.6 (強さの語なし) login_required / account_selection_required / consent_required などのエラーコード
-  // 出典: saniwa 設計判断 選択必須 (設計判断) ログイン済みが複数あり対象が決まらないとき、prompt が無くても選択を必須とする
+  // 制約 session/prompt-select-account/pending: prompt=select_account のリクエスト内の選択が未実施で、ログイン済みのアカウントがあるなら、選択を求める
+  //   出典: oidc-core/prompt-select-account/ask OpenID Connect Core 1.0 3.1.2.1 (SHOULD)
+  // 制約 session/prompt-select-account/ambiguous-target: 候補が複数で対象が決まらないなら、prompt が無くても選択を求める
+  //   出典: saniwa/account-selection/required-when-ambiguous 設計判断
+  //   出典: oidc-core/error-code/account-selection-required OpenID Connect Core 1.0 3.1.2.6 (REQUIRED)
   pure def needsSelect(prompts: Set[Prompt], done: Set[Operation], pool: Set[AccountId], loggedIn: Set[AccountId]): bool = (((prompts.contains(Prompt_SelectAccount) and not(done.contains(Operation_SelectAccount))) and (loggedIn.size() > 0)) or (pool.size() > 1))
   
   // prompt=login のリクエスト内の認証が未実施か判定する
-  // 出典: OpenID Connect Core 1.0 3.1.2.1 (SHOULD) prompt の値に応じて login / consent / select_account の画面を表示する
-  // 出典: OpenID Connect Core 1.0 3.1.2.3 (MUST) prompt=login のときは、認証済みでも再認証する
+  // 制約 session/prompt-login/pending: prompt=login のリクエスト内の認証が未実施なら、認証済みでも再認証を求める
+  //   出典: oidc-core/authenticate/prompt-login-always OpenID Connect Core 1.0 3.1.2.3 (MUST)
+  //   出典: oidc-core/prompt-login/ask OpenID Connect Core 1.0 3.1.2.1 (SHOULD)
   pure def promptedLogin(prompts: Set[Prompt], done: Set[Operation]): bool = (prompts.contains(Prompt_Login) and not(done.contains(Operation_Login)))
   
   // 対象アカウントが開始元のブラウザにログインしていないか判定する
-  // 出典: OpenID Connect Core 1.0 3.1.2.6 (強さの語なし) login_required / account_selection_required / consent_required などのエラーコード
-  // 出典: saniwa 設計判断 操作順序 (設計判断) 操作の順序は create、select_account、login、consent とする。確認した節（Core 3.1.2.1 から 3.1.2.3 と prompt=create の仕様）に順序の規定が見当たらないため、saniwa が決めた
+  // 制約 session/authentication/target-not-logged-in: 対象アカウントがログインしていなければ、認証を試みる
+  //   出典: oidc-core/authenticate/attempt-cases OpenID Connect Core 1.0 3.1.2.3 (MUST)
   pure def sessionMissing(target: Option_AccountId, loggedIn: Set[AccountId]): bool = match target {
     | Option_AccountId_Some(account) => not(loggedIn.contains(account))
     | Option_AccountId_None => true
   }
   
   // アカウントの最後の認証からの経過時間が max_age を超えているか判定する
-  // 出典: OpenID Connect Core 1.0 3.1.2.1 (MUST) max_age を超えた認証は再認証を試みる
+  // 制約 session/max-age/has-authentication: アカウントの最後の認証の記録がある
+  //   出典: oidc-core/max-age/reauthenticate OpenID Connect Core 1.0 3.1.2.1 (MUST)
+  // 制約 session/max-age/expired: 最後の認証からの経過時間が max_age を超えたら、再認証を試みる
+  //   出典: oidc-core/max-age/reauthenticate OpenID Connect Core 1.0 3.1.2.1 (MUST)
   pure def expiredAuth(account: AccountId, session: (AccountId -> int), maxAge: Option_Duration, now: int): bool = match maxAge {
     | Option_Duration_Some(limit) => if (session.keys().contains(account)) ((now - session.get(account)) > limit) else false
     | Option_Duration_None => false
   }
   
   // アカウントがこのリクエスト内で認証し、ブラウザのログインの認証時刻がその記録の時刻以上か判定する
-  // 出典: saniwa 設計判断 max_age再認証 (設計判断) そのリクエスト内で対象アカウントのログインが完了していれば、max_age を満たしたとみなす。確認した節 (Core 3.1.2.1) に、操作の途中で経過した時間の扱いの規定が見当たらなかったため、saniwa が決めた
+  // 制約 session/max-age/request-login-recorded: このリクエスト内で認証した記録のアカウントが対象で、ブラウザにログインしている
+  //   出典: saniwa/max-age/reauth-within-request 設計判断
+  // 制約 session/max-age/login-not-older: ブラウザのログインの認証時刻が、このリクエスト内の認証の時刻以上である
+  //   出典: saniwa/max-age/reauth-within-request 設計判断
   pure def authenticatedInRequest(authenticated: Option_Authentication, account: AccountId, session: (AccountId -> int)): bool = match authenticated {
     | Option_Authentication_Some(record) => if (((record.account == account) and session.keys().contains(account))) (session.get(account) >= record.at) else false
     | Option_Authentication_None => false
   }
   
   // 最後の認証からの経過時間が max_age を超え、かつこのリクエスト内で認証していないか判定する
-  // 出典: OpenID Connect Core 1.0 3.1.2.1 (MUST) max_age を超えた認証は再認証を試みる
-  // 出典: saniwa 設計判断 max_age再認証 (設計判断) そのリクエスト内で対象アカウントのログインが完了していれば、max_age を満たしたとみなす。確認した節 (Core 3.1.2.1) に、操作の途中で経過した時間の扱いの規定が見当たらなかったため、saniwa が決めた
   pure def authStale(target: Option_AccountId, session: (AccountId -> int), maxAge: Option_Duration, now: int, authenticated: Option_Authentication): bool = match target {
     | Option_AccountId_Some(account) => (expiredAuth(account, session, maxAge, now) and not(authenticatedInRequest(authenticated, account, session)))
     | Option_AccountId_None => false
   }
   
   // 認証が必要か判定する
-  // 出典: OpenID Connect Core 1.0 3.1.2.1 (SHOULD) prompt の値に応じて login / consent / select_account の画面を表示する
-  // 出典: OpenID Connect Core 1.0 3.1.2.1 (MUST) max_age を超えた認証は再認証を試みる
-  // 出典: OpenID Connect Core 1.0 3.1.2.6 (強さの語なし) login_required / account_selection_required / consent_required などのエラーコード
-  // 出典: saniwa 設計判断 max_age再認証 (設計判断) そのリクエスト内で対象アカウントのログインが完了していれば、max_age を満たしたとみなす。確認した節 (Core 3.1.2.1) に、操作の途中で経過した時間の扱いの規定が見当たらなかったため、saniwa が決めた
   pure def needsLogin(prompts: Set[Prompt], pending: PendingState, target: Option_AccountId, session: (AccountId -> int), maxAge: Option_Duration, now: int): bool = ((promptedLogin(prompts, pending.done) or sessionMissing(target, session.keys())) or authStale(target, session, maxAge, now, pending.authenticated))
   
   // prompt=consent のリクエスト内の同意が未実施か判定する
-  // 出典: OpenID Connect Core 1.0 3.1.2.1 (SHOULD) prompt の値に応じて login / consent / select_account の画面を表示する
+  // 制約 session/prompt-consent/pending: prompt=consent のリクエスト内の同意が未実施なら、同意を求める
+  //   出典: oidc-core/prompt-consent/ask OpenID Connect Core 1.0 3.1.2.1 (SHOULD)
   pure def consentPrompted(prompts: Set[Prompt], done: Set[Operation]): bool = (prompts.contains(Prompt_Consent) and not(done.contains(Operation_Consent)))
   
   // 対象アカウントとクライアントの組に既存の同意が無いか判定する
-  // 出典: OpenID Connect Core 1.0 3.1.2.6 (強さの語なし) login_required / account_selection_required / consent_required などのエラーコード
-  // 出典: saniwa 設計判断 同意必須 (設計判断) 同意が無ければ prompt が無くても同意を必須とする
+  // 制約 session/consent/missing: 対象アカウントとクライアントの組の同意が無ければ、prompt が無くても同意を求める
+  //   出典: saniwa/consent/required-without-record 設計判断
   pure def consentMissing(consents: Set[Consent], target: Option_AccountId, client: ClientId): bool = match target {
     | Option_AccountId_Some(account) => not(consents.contains({ account: account, client: client }))
     | Option_AccountId_None => true
   }
   
   // 同意が必要か判定する
-  // 出典: OpenID Connect Core 1.0 3.1.2.1 (SHOULD) prompt の値に応じて login / consent / select_account の画面を表示する
-  // 出典: OpenID Connect Core 1.0 3.1.2.6 (強さの語なし) login_required / account_selection_required / consent_required などのエラーコード
   pure def needsConsent(prompts: Set[Prompt], done: Set[Operation], consents: Set[Consent], target: Option_AccountId, client: ClientId): bool = (consentPrompted(prompts, done) or consentMissing(consents, target, client))
   
   // 次に必要な操作を、状態から導出する。順序は create、select_account、login、consent
-  // 出典: saniwa 設計判断 操作順序 (設計判断) 操作の順序は create、select_account、login、consent とする。確認した節（Core 3.1.2.1 から 3.1.2.3 と prompt=create の仕様）に順序の規定が見当たらないため、saniwa が決めた
+  // 制約 session/operation-order/create: create を最初に判定する
+  //   出典: saniwa/operation/order 設計判断
+  // 制約 session/operation-order/select-account: create の次に select_account を判定する
+  //   出典: saniwa/operation/order 設計判断
+  // 制約 session/operation-order/login: select_account の次に login を判定する
+  //   出典: saniwa/operation/order 設計判断
+  // 制約 session/operation-order/consent: login の次に consent を判定する
+  //   出典: saniwa/operation/order 設計判断
   pure def nextOperation(req: AuthRequest, pending: PendingState, ctx: Context, now: int): Decision = {
     val prompts = effectivePrompts(req.prompts, req.maxAge)
     {
@@ -214,29 +236,32 @@ module session {
   }
   
   // 実行できない操作に対応するエラーコードを返す
-  // 出典: OpenID Connect Core 1.0 3.1.2.6 (強さの語なし) login_required / account_selection_required / consent_required などのエラーコード
-  // 出典: OpenID Connect Core 1.0 3.1.2.1 (MUST) prompt=none では画面を表示せず、実行できなければエラーを返す
-  // 出典: OpenID Connect Core 1.0 3.1.2.3 (MUST) prompt=none のとき、利用者が認証済みでなければエラーを返し、利用者に操作を求めない
+  // 制約 session/error-code/account-selection-required: 選択を得られないときは account_selection_required を返す
+  //   出典: oidc-core/prompt-select-account/error-if-cannot OpenID Connect Core 1.0 3.1.2.1 (MUST)
+  //   出典: oidc-core/error-code/account-selection-required OpenID Connect Core 1.0 3.1.2.6 (REQUIRED)
+  // 制約 session/error-code/login-required: 再認証できないときは login_required を返す
+  //   出典: oidc-core/prompt-login/error-if-cannot OpenID Connect Core 1.0 3.1.2.1 (MUST)
+  //   出典: oidc-core/authenticate/prompt-none-error OpenID Connect Core 1.0 3.1.2.3 (MUST)
+  // 制約 session/error-code/consent-required: 同意を得られないときは consent_required を返す
+  //   出典: oidc-core/prompt-consent/error-if-cannot OpenID Connect Core 1.0 3.1.2.1 (MUST)
   pure def errorFor(operation: Operation): RedirectError = if ((operation == Operation_SelectAccount)) RedirectError_AccountSelectionRequired else if ((operation == Operation_Login)) RedirectError_LoginRequired else if ((operation == Operation_Consent)) RedirectError_ConsentRequired else RedirectError_InvalidRequest
   
   // アカウントの最後の認証時刻を返す。ログインしていなければ現在時刻を返す
+  // 制約 session/auth-time/recorded: 最後の認証の時刻を認可コードに記録する
+  //   出典: oidc-core/max-age/auth-time-claim OpenID Connect Core 1.0 3.1.2.1 (MUST)
   pure def authTimeOf(session: (AccountId -> int), account: AccountId, now: int): int = if (session.keys().contains(account)) session.get(account) else now
   
   // 必要な操作が残っていなければコードを発行し、prompt=none で操作が必要なら失敗にし、それ以外は操作待ちにする
-  // 出典: OpenID Connect Core 1.0 3.1.2.1 (MUST) prompt=none では画面を表示せず、実行できなければエラーを返す
-  // 出典: OpenID Connect Core 1.0 3.1.2.3 (MUST) prompt=none のとき、利用者が認証済みでなければエラーを返し、利用者に操作を求めない
-  // 出典: OpenID Connect Core 1.0 3.1.2.6 (強さの語なし) login_required / account_selection_required / consent_required などのエラーコード
-  // 出典: RFC 7636 4.4 (MUST) code_challenge を認可コードに紐づけて保持する
+  // 制約 session/prompt-none/no-waiting: prompt=none のときは画面を表示せず、操作が必要ならエラーで拒否する
+  //   出典: oidc-core/prompt-none/no-ui OpenID Connect Core 1.0 3.1.2.1 (MUST NOT)
+  //   出典: oidc-core/authenticate/prompt-none-error OpenID Connect Core 1.0 3.1.2.3 (MUST)
+  //   出典: oidc-core/authenticate/prompt-none-no-interaction OpenID Connect Core 1.0 3.1.2.3 (MUST NOT)
   pure def authorize(req: AuthRequest, pending: PendingState, ctx: Context, now: int): Authorization = match nextOperation(req, pending, ctx, now) {
     | Decision_Ready(account) => Authorization_Granted({ account: account, client: req.client, redirectUri: req.redirectUri, codeChallenge: req.codeChallenge, authTime: authTimeOf(ctx.session, account, now), expiresAt: (now + codeLifetime), state: CodeState_Issued })
     | Decision_NeedsOperation(operation) => if (req.prompts.contains(Prompt_None)) Authorization_Rejected(Failure_Redirected(errorFor(operation))) else Authorization_Waiting(pending)
   }
   
   // 認可リクエストを検証して開始する。宛先の誤りはリダイレクトを伴わない失敗にする
-  // 出典: RFC 6749 4.1.2.1 (MUST) redirect_uri か client_id が不正なときは、利用者をリダイレクトしない
-  // 出典: RFC 6749 4.1.2.1 (MUST) invalid_request と access_denied のエラーを返す
-  // 出典: OpenID Connect Core 1.0 3.1.2.2 (MUST) 認可リクエストを検証し、不正なら拒否する
-  // 出典: OpenID Connect Core 1.0 3.1.2.1 (MUST) prompt=none では画面を表示せず、実行できなければエラーを返す
   pure def startRequest(params: StartParams, ctx: Context, now: int, codeId: CodeId): Started = match checkDestination(params.client, params.redirectUri) {
     | Option_NoRedirectReason_Some(reason) => { request: { browser: params.browser, client: params.client, redirectUri: params.redirectUri, prompts: Set(), maxAge: params.maxAge, idTokenHint: params.idTokenHint, codeChallenge: params.codeChallenge, state: RequestState_Failed(Failure_NotRedirected(reason)) }, code: Option_Code_None }
     | Option_NoRedirectReason_None => match parsePrompt(params.prompt) {
@@ -253,12 +278,13 @@ module session {
   }
   
   // 操作したブラウザがリクエストを開始したブラウザか判定する
-  // 出典: saniwa 設計判断 開始元ブラウザ (設計判断) 操作はリクエストを開始したブラウザからだけ受け付ける
+  // 制約 session/request/same-browser: 操作は、リクエストを開始したブラウザからだけ受け付ける
+  //   出典: saniwa/request/same-browser 設計判断
   pure def originMatches(actor: BrowserId, req: AuthRequest): bool = (actor == req.browser)
   
   // 操作を受け付けられるか判定する。開始元のブラウザで、操作待ちで、次に必要な操作と一致するときだけ受け付ける
-  // 出典: saniwa 設計判断 開始元ブラウザ (設計判断) 操作はリクエストを開始したブラウザからだけ受け付ける
-  // 出典: saniwa 設計判断 操作順序 (設計判断) 操作の順序は create、select_account、login、consent とする。確認した節（Core 3.1.2.1 から 3.1.2.3 と prompt=create の仕様）に順序の規定が見当たらないため、saniwa が決めた
+  // 制約 session/operation/next-only: 次に必要な操作と一致する操作だけを受け付ける
+  //   出典: saniwa/operation/order 設計判断
   pure def acceptOperation(req: AuthRequest, actor: BrowserId, ctx: Context, now: int, operation: Operation): Result_PendingState_Refusal = if (not(originMatches(actor, req))) Result_PendingState_Refusal_Err(Refusal_WrongBrowser) else match req.state {
     | RequestState_Pending(pending) => match nextOperation(req, pending, ctx, now) {
         | Decision_NeedsOperation(following) => if ((following == operation)) Result_PendingState_Refusal_Ok(pending) else Result_PendingState_Refusal_Err(Refusal_NotNextOperation)
@@ -272,24 +298,26 @@ module session {
   pure def settle(req: AuthRequest, ctx: Context, account: AccountId, done: Set[Operation], authenticated: Option_Authentication): Advance = { context: ctx, request: req.with("state", if (hintMismatch(req.idTokenHint, account)) RequestState_Failed(Failure_Redirected(RedirectError_LoginRequired)) else RequestState_Pending({ selected: Option_AccountId_Some(account), done: done, authenticated: authenticated })) }
   
   // 認証の記録のうち、指定したアカウントのものだけを残す
+  // 制約 session/max-age/record-of-account: リクエスト内の認証の記録は、対象アカウントのものだけを残す
+  //   出典: saniwa/max-age/reauth-within-request 設計判断
   pure def authenticationFor(authenticated: Option_Authentication, account: AccountId): Option_Authentication = match authenticated {
     | Option_Authentication_Some(record) => if ((record.account == account)) Option_Authentication_Some(record) else Option_Authentication_None
     | Option_Authentication_None => Option_Authentication_None
   }
   
   // ログイン済みのアカウントを選択する。別のアカウントを選び直したら、以前の認証の記録を残さない
-  // 出典: OpenID Connect Core 1.0 3.1.2.1 (SHOULD) prompt の値に応じて login / consent / select_account の画面を表示する
-  // 出典: saniwa 設計判断 操作順序 (設計判断) 操作の順序は create、select_account、login、consent とする。確認した節（Core 3.1.2.1 から 3.1.2.3 と prompt=create の仕様）に順序の規定が見当たらないため、saniwa が決めた
-  // 出典: saniwa 設計判断 max_age再認証 (設計判断) そのリクエスト内で対象アカウントのログインが完了していれば、max_age を満たしたとみなす。確認した節 (Core 3.1.2.1) に、操作の途中で経過した時間の扱いの規定が見当たらなかったため、saniwa が決めた
+  // 制約 session/select-account/logged-in: 選択できるのは、開始元のブラウザにログイン済みのアカウントだけである
+  //   出典: oidc-core/prompt-select-account/ask OpenID Connect Core 1.0 3.1.2.1 (SHOULD)
   pure def selectAccount(req: AuthRequest, actor: BrowserId, account: AccountId, ctx: Context, now: int): Result_Advance_Refusal = match acceptOperation(req, actor, ctx, now, Operation_SelectAccount) {
     | Result_PendingState_Refusal_Err(refusal) => Result_Advance_Refusal_Err(refusal)
     | Result_PendingState_Refusal_Ok(pending) => if (ctx.session.keys().contains(account)) Result_Advance_Refusal_Ok(settle(req, ctx, account, pending.done.union(Set(Operation_SelectAccount)), authenticationFor(pending.authenticated, account))) else Result_Advance_Refusal_Err(Refusal_NotLoggedIn)
   }
   
   // リクエスト内で再認証する。選択済みのアカウントがあればそのアカウントだけが認証できる。認証したアカウントと時刻を記録する
-  // 出典: OpenID Connect Core 1.0 3.1.2.1 (SHOULD) prompt の値に応じて login / consent / select_account の画面を表示する
-  // 出典: OpenID Connect Core 1.0 3.1.2.1 (MUST) max_age を超えた認証は再認証を試みる
-  // 出典: saniwa 設計判断 max_age再認証 (設計判断) そのリクエスト内で対象アカウントのログインが完了していれば、max_age を満たしたとみなす。確認した節 (Core 3.1.2.1) に、操作の途中で経過した時間の扱いの規定が見当たらなかったため、saniwa が決めた
+  // 制約 session/login/known-account: 登録済みのアカウントだけが認証できる
+  //   出典: saniwa/login/known-account-only 設計判断
+  // 制約 session/login/selected-account: 選択済みのアカウントがあれば、そのアカウントだけが認証できる
+  //   出典: saniwa/login/selected-account-only 設計判断
   pure def loginAccount(req: AuthRequest, actor: BrowserId, account: AccountId, ctx: Context, now: int): Result_Advance_Refusal = match acceptOperation(req, actor, ctx, now, Operation_Login) {
     | Result_PendingState_Refusal_Err(refusal) => Result_Advance_Refusal_Err(refusal)
     | Result_PendingState_Refusal_Ok(pending) => if (not(ctx.accounts.contains(account))) Result_Advance_Refusal_Err(Refusal_UnknownAccount) else match pending.selected {
@@ -305,8 +333,6 @@ module session {
   }
   
   // 対象アカウントとクライアントの組の同意を、このリクエスト内で与える
-  // 出典: OpenID Connect Core 1.0 3.1.2.1 (SHOULD) prompt の値に応じて login / consent / select_account の画面を表示する
-  // 出典: saniwa 設計判断 同意必須 (設計判断) 同意が無ければ prompt が無くても同意を必須とする
   pure def giveConsent(req: AuthRequest, actor: BrowserId, ctx: Context, now: int): Result_Advance_Refusal = match acceptOperation(req, actor, ctx, now, Operation_Consent) {
     | Result_PendingState_Refusal_Err(refusal) => Result_Advance_Refusal_Err(refusal)
     | Result_PendingState_Refusal_Ok(pending) => match soleCandidate(candidates(req.idTokenHint, pending.selected, ctx.session.keys())) {
@@ -316,17 +342,14 @@ module session {
   }
   
   // アカウントを新規登録し、そのアカウントでログインした状態にする。登録は認証を兼ね、ログインと同じ認証の記録を残す
-  // 出典: Initiating User Registration via OpenID Connect 1.0 4 (MAY) クライアントが prompt=create を指定してよいという文である。OP が登録の画面を表示することに強さの語は無い
-  // 出典: saniwa 設計判断 登録は認証 (設計判断) create は登録したアカウントでログインした状態にする。登録は認証を兼ねるが、同意は別に必要とする
-  // 出典: saniwa 設計判断 max_age再認証 (設計判断) そのリクエスト内で対象アカウントのログインが完了していれば、max_age を満たしたとみなす。確認した節 (Core 3.1.2.1) に、操作の途中で経過した時間の扱いの規定が見当たらなかったため、saniwa が決めた
+  // 制約 session/registration/new-account: 登録済みのアカウントは再登録しない
+  //   出典: saniwa/prompt-create/no-duplicate-account 設計判断
   pure def registerAccount(req: AuthRequest, actor: BrowserId, account: AccountId, ctx: Context, now: int): Result_Advance_Refusal = match acceptOperation(req, actor, ctx, now, Operation_Create) {
     | Result_PendingState_Refusal_Err(refusal) => Result_Advance_Refusal_Err(refusal)
     | Result_PendingState_Refusal_Ok(pending) => if (ctx.accounts.contains(account)) Result_Advance_Refusal_Err(Refusal_AlreadyRegistered) else Result_Advance_Refusal_Ok(settle(req, ctx.with("accounts", ctx.accounts.union(Set(account))).with("session", ctx.session.put(account, now)), account, pending.done.union(Set(Operation_Create, Operation_Login)), Option_Authentication_Some({ account: account, at: now })))
   }
   
   // 利用者が操作を取り消す。access_denied で失敗にする
-  // 出典: RFC 6749 4.1.2.1 (MUST) invalid_request と access_denied のエラーを返す
-  // 出典: saniwa 設計判断 開始元ブラウザ (設計判断) 操作はリクエストを開始したブラウザからだけ受け付ける
   pure def cancelRequest(req: AuthRequest, actor: BrowserId): Result_AuthRequest_Refusal = if (not(originMatches(actor, req))) Result_AuthRequest_Refusal_Err(Refusal_WrongBrowser) else match req.state {
     | RequestState_Pending(_) => Result_AuthRequest_Refusal_Ok(req.with("state", RequestState_Failed(Failure_Redirected(RedirectError_AccessDenied))))
     | RequestState_Issued(_) => Result_AuthRequest_Refusal_Err(Refusal_NotPending)
@@ -334,9 +357,6 @@ module session {
   }
   
   // 必要な操作が済んだリクエストにコードを発行する。ログアウトや認証の期限切れで操作が必要ならコードを発行しない
-  // 出典: OpenID Connect Core 1.0 3.1.2.1 (MUST) prompt=none では画面を表示せず、実行できなければエラーを返す
-  // 出典: OpenID Connect Core 1.0 3.1.2.1 (MUST) max_age を超えた認証は再認証を試みる
-  // 出典: RFC 7636 4.4 (MUST) code_challenge を認可コードに紐づけて保持する
   pure def completeRequest(req: AuthRequest, ctx: Context, now: int, codeId: CodeId): Result_Started_Refusal = match req.state {
     | RequestState_Pending(pending) => match authorize(req, pending, ctx, now) {
         | Authorization_Granted(code) => Result_Started_Refusal_Ok({ request: req.with("state", RequestState_Issued(codeId)), code: Option_Code_Some(code) })
@@ -348,7 +368,6 @@ module session {
   }
   
   // ブラウザのログインセッションからアカウントを外す
-  // 出典: saniwa 設計判断 操作順序 (設計判断) 操作の順序は create、select_account、login、consent とする。確認した節（Core 3.1.2.1 から 3.1.2.3 と prompt=create の仕様）に順序の規定が見当たらないため、saniwa が決めた
   pure def logoutAccount(session: (AccountId -> int), account: AccountId): (AccountId -> int) = session.keys().exclude(Set(account)).mapBy(kept => session.get(kept))
   
   // リクエストの状態から完了した操作の集合を取り出す
@@ -382,44 +401,49 @@ module session {
   } }
   
   // コードが使用済みか、状態から読み取る
+  // 制約 session/code/used-state: 認可コードの使用済みは、コードの状態から読み取る
+  //   出典: rfc6749/code/reuse-denied RFC 6749 4.1.2 (MUST)
   pure def isUsed(code: Code): bool = match code.state {
     | CodeState_Issued => false
     | CodeState_Used(_) => true
   }
   
   // 使用済みコードの再提示か判定する
-  // 出典: RFC 6749 4.1.2 (MUST) 使用済みの認可コードの再提示を拒否する
+  // 制約 session/code/replay-denied: 使用済みの認可コードの再提示を拒否する
+  //   出典: rfc6749/code/reuse-denied RFC 6749 4.1.2 (MUST)
   pure def replayDetected(code: Code): bool = isUsed(code)
   
   // 交換の client_id がコードに束縛した値と一致するか判定する
-  // 出典: RFC 6749 4.1.3 (MUST) コード交換の client_id は、コード発行時の値と一致する。redirect_uri の一致は、認可リクエストに含まれていた場合に求められる
-  // 出典: OpenID Connect Core 1.0 3.1.3.2 (MUST) トークンリクエストを検証する
+  // 制約 session/exchange/client-id-match: 交換の client_id は、コードの発行先の値と一致する
+  //   出典: rfc6749/token-request/client-id-match RFC 6749 4.1.3 (MUST)
+  //   出典: oidc-core/token-request/validate OpenID Connect Core 1.0 3.1.3.2 (MUST)
   pure def clientMatches(code: Code, client: ClientId): bool = (code.client == client)
   
   // 交換の redirect_uri がコードに束縛した値と完全一致するか判定する
-  // 出典: RFC 6749 4.1.3 (MUST) コード交換の client_id は、コード発行時の値と一致する。redirect_uri の一致は、認可リクエストに含まれていた場合に求められる
-  // 出典: OpenID Connect Core 1.0 3.1.3.2 (MUST) トークンリクエストを検証する
+  // 制約 session/exchange/redirect-uri-match: 交換の redirect_uri は、認可リクエストの値と一致する
+  //   出典: rfc6749/token-request/redirect-uri-match RFC 6749 4.1.3 (MUST)
+  //   出典: oidc-core/token-request/validate OpenID Connect Core 1.0 3.1.3.2 (MUST)
   pure def redirectMatches(code: Code, uri: RedirectUri): bool = uriExactMatch(code.redirectUri, uri)
   
   // code_verifier から計算した S256 の code_challenge が、コードに束縛した値と一致するか判定する
-  // 出典: RFC 7636 4.6 (MUST) code_verifier から code_challenge を計算して照合し、一致しなければ invalid_grant を返す
-  // 出典: RFC 7636 4.2 (強さの語なし) S256 は code_challenge = BASE64URL(SHA256(ASCII(code_verifier)))
+  // 制約 session/exchange/verifier-match: code_verifier から計算した code_challenge が、保持した値と一致しなければ invalid_grant を返す
+  //   出典: rfc7636/verify/invalid-grant RFC 7636 4.6 (MUST)
+  //   出典: rfc7636/verify/continue RFC 7636 4.6 (MUST)
+  //   出典: rfc7636/s256/definition RFC 7636 4.2 (語なし)
+  //   出典: oidc-core/token-request/validate OpenID Connect Core 1.0 3.1.3.2 (MUST)
   pure def verifierMatches(code: Code, verifier: CodeVerifier): bool = (s256Challenge(verifier) == code.codeChallenge)
   
   // コードが有効期限内か判定する
-  // 出典: RFC 6749 4.1.2 (MUST) 使用済みの認可コードの再提示を拒否する
-  // 出典: OpenID Connect Core 1.0 3.1.3.2 (MUST) トークンリクエストを検証する
+  // 制約 session/exchange/not-expired: 有効期限を過ぎた認可コードは交換できない
+  //   出典: saniwa/code/lifetime 設計判断
   pure def notExpired(code: Code, now: int): bool = (now < code.expiresAt)
   
   // コードを交換する。束縛した値がすべて一致したときだけ成功し、使用済みコードの再提示は拒否する
-  // 出典: RFC 6749 4.1.2 (MUST) 使用済みの認可コードの再提示を拒否する
-  // 出典: RFC 6749 4.1.3 (MUST) コード交換の client_id は、コード発行時の値と一致する。redirect_uri の一致は、認可リクエストに含まれていた場合に求められる
-  // 出典: RFC 7636 4.6 (MUST) code_verifier から code_challenge を計算して照合し、一致しなければ invalid_grant を返す
-  // 出典: OpenID Connect Core 1.0 3.1.3.2 (MUST) トークンリクエストを検証する
   pure def exchangeCode(code: Code, input: ExchangeInput, now: int, tokenId: TokenId, codeId: CodeId): Result_Granted_ExchangeError = if (replayDetected(code)) Result_Granted_ExchangeError_Err(ExchangeError_CodeReplayed) else if ((((clientMatches(code, input.client) and redirectMatches(code, input.redirectUri)) and verifierMatches(code, input.verifier)) and notExpired(code, now))) Result_Granted_ExchangeError_Ok({ code: code.with("state", CodeState_Used(tokenId)), token: { code: codeId, account: code.account, client: code.client, state: TokenState_Active } }) else Result_Granted_ExchangeError_Err(ExchangeError_InvalidGrant)
   
   // コードから発行したトークンをすべて失効させる
-  // 出典: RFC 6749 4.1.2 (SHOULD) 再提示されたコードから発行済みのトークンを失効させる
+  // 制約 session/code/revoke-tokens: 再提示されたコードから発行したトークンを失効させる
+  //   出典: rfc6749/code/revoke-tokens-on-reuse RFC 6749 4.1.2 (SHOULD)
   pure def revokeTokensOf(tokens: (TokenId -> Token), codeId: CodeId): (TokenId -> Token) = tokens.keys().mapBy(tokenId => if ((tokens.get(tokenId).code == codeId)) tokens.get(tokenId).with("state", TokenState_Revoked) else tokens.get(tokenId))
   
   // コードの交換の成功を検査用の履歴として記録する
@@ -886,94 +910,105 @@ module session {
     exchangeAction,
   }
   
-  // 必要な同意なしにコードを発行しない。発行したアカウントとクライアントの組の同意が記録されている
-  // 出典: OpenID Connect Core 1.0 3.1.2.6 (強さの語なし) login_required / account_selection_required / consent_required などのエラーコード
-  // 出典: saniwa 設計判断 同意必須 (設計判断) 同意が無ければ prompt が無くても同意を必須とする
+  // 制約 session/invariant/consent-required: 必要な同意なしにコードを発行しない。発行したアカウントとクライアントの組の同意が記録されている
+  //   出典: saniwa/consent/required-without-record 設計判断
   val consentRequired = issuances.forall(issuance => consents.contains({ account: issuance.account, client: requests.get(issuance.request).client }))
   
-  // prompt=login のとき、そのリクエスト内の認証なしにコードを発行しない
-  // 出典: OpenID Connect Core 1.0 3.1.2.1 (SHOULD) prompt の値に応じて login / consent / select_account の画面を表示する
-  // 出典: OpenID Connect Core 1.0 3.1.2.3 (MUST) prompt=login のときは、認証済みでも再認証する
+  // 制約 session/invariant/login-prompt-honored: prompt=login のとき、そのリクエスト内の認証なしにコードを発行しない
+  //   出典: oidc-core/authenticate/prompt-login-always OpenID Connect Core 1.0 3.1.2.3 (MUST)
+  //   出典: oidc-core/prompt-login/ask OpenID Connect Core 1.0 3.1.2.1 (SHOULD)
   val loginPromptHonored = issuances.forall(issuance => (requests.get(issuance.request).prompts.contains(Prompt_Login) implies events.exists(event => (((event.kind == Operation_Login) and (event.request == issuance.request)) and (event.account == issuance.account)))))
   
-  // prompt=select_account のとき、そのリクエスト内の選択なしにコードを発行しない
-  // 出典: OpenID Connect Core 1.0 3.1.2.1 (SHOULD) prompt の値に応じて login / consent / select_account の画面を表示する
+  // 制約 session/invariant/select-prompt-honored: prompt=select_account のとき、そのリクエスト内の選択なしにコードを発行しない
+  //   出典: oidc-core/prompt-select-account/ask OpenID Connect Core 1.0 3.1.2.1 (SHOULD)
   val selectPromptHonored = issuances.forall(issuance => (requests.get(issuance.request).prompts.contains(Prompt_SelectAccount) implies events.exists(event => (((event.kind == Operation_SelectAccount) and (event.request == issuance.request)) and (event.account == issuance.account)))))
   
-  // prompt=consent のとき、そのリクエスト内の同意なしにコードを発行しない
-  // 出典: OpenID Connect Core 1.0 3.1.2.1 (SHOULD) prompt の値に応じて login / consent / select_account の画面を表示する
+  // 制約 session/invariant/consent-prompt-honored: prompt=consent のとき、そのリクエスト内の同意なしにコードを発行しない
+  //   出典: oidc-core/prompt-consent/ask OpenID Connect Core 1.0 3.1.2.1 (SHOULD)
   val consentPromptHonored = issuances.forall(issuance => (requests.get(issuance.request).prompts.contains(Prompt_Consent) implies events.exists(event => (((event.kind == Operation_Consent) and (event.request == issuance.request)) and (event.account == issuance.account)))))
   
-  // prompt=create のとき、そのリクエスト内で登録したアカウント以外にコードを発行しない
-  // 出典: Initiating User Registration via OpenID Connect 1.0 4 (MAY) クライアントが prompt=create を指定してよいという文である。OP が登録の画面を表示することに強さの語は無い
-  // 出典: saniwa 設計判断 登録は認証 (設計判断) create は登録したアカウントでログインした状態にする。登録は認証を兼ねるが、同意は別に必要とする
+  // 制約 session/invariant/create-prompt-honored: prompt=create のとき、そのリクエスト内で登録したアカウント以外にコードを発行しない
+  //   出典: oidc-prompt-create/prompt-create/client-may-request Initiating User Registration via OpenID Connect 1.0 4 (MAY)
+  //   出典: saniwa/prompt-create/registration-authenticates 設計判断
   val createPromptHonored = issuances.forall(issuance => (requests.get(issuance.request).prompts.contains(Prompt_Create) implies events.exists(event => (((event.kind == Operation_Create) and (event.request == issuance.request)) and (event.account == issuance.account)))))
   
-  // prompt=none のリクエストが操作待ちにならない
-  // 出典: OpenID Connect Core 1.0 3.1.2.1 (MUST) prompt=none では画面を表示せず、実行できなければエラーを返す
-  // 出典: OpenID Connect Core 1.0 3.1.2.3 (MUST) prompt=none のとき、利用者が認証済みでなければエラーを返し、利用者に操作を求めない
+  // 制約 session/invariant/none-never-pending: prompt=none のリクエストが操作待ちにならない
+  //   出典: oidc-core/prompt-none/no-ui OpenID Connect Core 1.0 3.1.2.1 (MUST NOT)
+  //   出典: oidc-core/authenticate/prompt-none-error OpenID Connect Core 1.0 3.1.2.3 (MUST)
+  //   出典: oidc-core/authenticate/prompt-none-no-interaction OpenID Connect Core 1.0 3.1.2.3 (MUST NOT)
   val nonePendingNever = requests.keys().forall(request => (requests.get(request).prompts.contains(Prompt_None) implies (match requests.get(request).state {
     | RequestState_Pending(_) => false
     | RequestState_Issued(_) => true
     | RequestState_Failed(_) => true
   })))
   
-  // 発行時点の認証からの経過時間が max_age を超えないか、そのリクエスト内で対象アカウントが認証した
-  // 出典: OpenID Connect Core 1.0 3.1.2.1 (MUST) max_age を超えた認証は再認証を試みる
-  // 出典: saniwa 設計判断 max_age再認証 (設計判断) そのリクエスト内で対象アカウントのログインが完了していれば、max_age を満たしたとみなす。確認した節 (Core 3.1.2.1) に、操作の途中で経過した時間の扱いの規定が見当たらなかったため、saniwa が決めた
+  // 制約 session/invariant/max-age-honored: 発行時点の認証からの経過時間が max_age を超えないか、そのリクエスト内で対象アカウントが認証した
+  //   出典: oidc-core/max-age/reauthenticate OpenID Connect Core 1.0 3.1.2.1 (MUST)
+  //   出典: saniwa/max-age/reauth-within-request 設計判断
   val maxAgeHonored = issuances.forall(issuance => match requests.get(issuance.request).maxAge {
     | Option_Duration_Some(limit) => (((issuance.at - issuance.authTime) <= limit) or events.exists(event => (((event.kind == Operation_Login) and (event.request == issuance.request)) and (event.account == issuance.account))))
     | Option_Duration_None => true
   })
   
-  // id_token_hint と異なるアカウントにコードを発行しない
-  // 出典: OpenID Connect Core 1.0 3.1.2.1 (MUST) id_token_hint の利用者が認証済みでなければ login_required などのエラーを返す。Core 1.0 errata set 2 で MUST になった。errata set 1 までは SHOULD だった
-  // 出典: OpenID Connect Core 1.0 3.1.2.2 (MUST) id_token_hint または sub の要求で指定された利用者と異なる利用者のトークンを返さない
+  // 制約 session/invariant/hint-honored: id_token_hint と異なるアカウントにコードを発行しない
+  //   出典: oidc-core/id-token-hint/error-if-other-user OpenID Connect Core 1.0 3.1.2.1 (MUST)
+  //   出典: oidc-core/auth-request/sub-other-user OpenID Connect Core 1.0 3.1.2.2 (MUST NOT)
+  //   出典: oidc-core/auth-request/sub-positive-only OpenID Connect Core 1.0 3.1.2.2 (MUST)
   val hintHonored = issuances.forall(issuance => match requests.get(issuance.request).idTokenHint {
     | Option_AccountId_Some(hinted) => (issuance.account == hinted)
     | Option_AccountId_None => true
   })
   
-  // 発行時点で、対象アカウントが開始元のブラウザにログインしている
-  // 出典: saniwa 設計判断 途中のログアウト (設計判断) 操作の途中でログアウトされたら発行せず、再認証が必要な状態に戻る
+  // 制約 session/invariant/session-at-issuance: 発行時点で、対象アカウントが開始元のブラウザにログインしている
+  //   出典: oidc-core/authenticate/attempt-cases OpenID Connect Core 1.0 3.1.2.3 (MUST)
+  //   出典: saniwa/request/logout-midway 設計判断
   val sessionAtIssuance = issuances.forall(issuance => issuance.hadSession)
   
-  // 開始元と異なるブラウザの操作で、リクエストが進まない
-  // 出典: saniwa 設計判断 開始元ブラウザ (設計判断) 操作はリクエストを開始したブラウザからだけ受け付ける
+  // 制約 session/invariant/foreign-browser-denied: 開始元と異なるブラウザの操作で、リクエストが進まない
+  //   出典: saniwa/request/same-browser 設計判断
   val foreignBrowserDenied = (events.forall(event => (event.browser == requests.get(event.request).browser)) and cancellations.forall(cancellation => (cancellation.browser == requests.get(cancellation.request).browser)))
   
-  // 1つのコードの交換は最大1回成功する
-  // 出典: RFC 6749 4.1.2 (MUST) 使用済みの認可コードの再提示を拒否する
+  // 制約 session/invariant/single-exchange: 1つのコードの交換は最大1回成功する
+  //   出典: rfc6749/code/reuse-denied RFC 6749 4.1.2 (MUST)
   val singleExchange = grants.forall(first => grants.forall(second => ((first.code == second.code) implies (first.token == second.token))))
   
-  // 再提示されたコードのトークンは有効でない
-  // 出典: RFC 6749 4.1.2 (SHOULD) 再提示されたコードから発行済みのトークンを失効させる
+  // 制約 session/invariant/replay-revokes-tokens: 再提示されたコードのトークンは有効でない
+  //   出典: rfc6749/code/revoke-tokens-on-reuse RFC 6749 4.1.2 (SHOULD)
   val replayRevokesTokens = tokens.keys().forall(tokenId => (replayed.contains(tokens.get(tokenId).code) implies (tokens.get(tokenId).state == TokenState_Revoked)))
   
-  // 束縛した値と一致しない交換は成功しない。client_id、redirect_uri、code_verifier、有効期限を照合する
-  // 出典: RFC 6749 4.1.3 (MUST) コード交換の client_id は、コード発行時の値と一致する。redirect_uri の一致は、認可リクエストに含まれていた場合に求められる
-  // 出典: RFC 7636 4.6 (MUST) code_verifier から code_challenge を計算して照合し、一致しなければ invalid_grant を返す
-  // 出典: OpenID Connect Core 1.0 3.1.3.2 (MUST) トークンリクエストを検証する
+  // 制約 session/invariant/exchange-bound: 束縛した値と一致しない交換は成功しない。client_id、redirect_uri、code_verifier、有効期限を照合する
+  //   出典: rfc6749/token-request/client-id-match RFC 6749 4.1.3 (MUST)
+  //   出典: rfc6749/token-request/redirect-uri-match RFC 6749 4.1.3 (MUST)
+  //   出典: rfc7636/verify/invalid-grant RFC 7636 4.6 (MUST)
+  //   出典: rfc7636/code-challenge/bind-to-code RFC 7636 4.4 (MUST)
+  //   出典: oidc-core/token-request/validate OpenID Connect Core 1.0 3.1.3.2 (MUST)
+  //   出典: saniwa/code/lifetime 設計判断
   val exchangeBound = grants.forall(grant => ((((grant.client == codes.get(grant.code).client) and (grant.redirectUri == codes.get(grant.code).redirectUri)) and (s256Challenge(grant.verifier) == codes.get(grant.code).codeChallenge)) and (grant.at < codes.get(grant.code).expiresAt)))
   
-  // max_age=0 のとき、そのリクエスト内の認証なしにコードを発行しない
-  // 出典: OpenID Connect Core 1.0 3.1.2.1 (強さの語なし) max_age=0 は prompt=login と同等である。原文がそう述べている
+  // 制約 session/invariant/max-age-zero-authenticated: max_age=0 のとき、そのリクエスト内の認証なしにコードを発行しない
+  //   出典: oidc-core/max-age/zero-is-login OpenID Connect Core 1.0 3.1.2.1 (語なし)
   val maxAgeZeroAuthenticated = issuances.forall(issuance => match requests.get(issuance.request).maxAge {
     | Option_Duration_Some(limit) => ((limit == 0) implies events.exists(event => (((event.kind == Operation_Login) and (event.request == issuance.request)) and (event.account == issuance.account))))
     | Option_Duration_None => true
   })
   
-  // none または create を他の値と併用したリクエストは、操作待ちにもコード発行済みにもならない
-  // 出典: OpenID Connect Core 1.0 3.1.2.1 (強さの語なし) prompt=none と他の値の併用はエラーとする
-  // 出典: saniwa 設計判断 create併用 (設計判断) create と他の値の併用は規格では非推奨にとどまるが、saniwa は invalid_request で拒否する
+  // 制約 session/invariant/conflict-rejected: none または create を他の値と併用したリクエストは、操作待ちにもコード発行済みにもならない
+  //   出典: oidc-core/prompt-none/combination-error OpenID Connect Core 1.0 3.1.2.1 (語なし)
+  //   出典: oidc-core/auth-request/error-response OpenID Connect Core 1.0 3.1.2.2 (MUST)
+  //   出典: oidc-prompt-create/prompt-create/no-combination Initiating User Registration via OpenID Connect 1.0 4 (RECOMMENDED)
   val conflictRejected = requests.keys().forall(request => (((requests.get(request).prompts.contains(Prompt_None) or requests.get(request).prompts.contains(Prompt_Create)) and (requests.get(request).prompts.size() > 1)) implies (match requests.get(request).state {
     | RequestState_Pending(_) => false
     | RequestState_Issued(_) => false
     | RequestState_Failed(_) => true
   })))
   
-  // client_id か redirect_uri が不正なリクエストは、リダイレクトを伴わない失敗になる
-  // 出典: RFC 6749 4.1.2.1 (MUST) redirect_uri か client_id が不正なときは、利用者をリダイレクトしない
+  // 制約 session/invariant/invalid-destination-not-redirected: client_id か redirect_uri が不正なリクエストは、リダイレクトを伴わない失敗になる
+  //   出典: rfc6749/redirect-error/no-automatic-redirect RFC 6749 4.1.2.1 (MUST NOT)
+  //   出典: rfc9700/redirect-uri/exact-match RFC 9700 2.1 (MUST)
+  //   出典: rfc9700/redirect-uri/exact-equal RFC 9700 4.1.3 (MUST)
+  //   出典: oidc-core/redirect-uri/exact-match OpenID Connect Core 1.0 3.1.2.1 (MUST)
+  //   出典: rfc6749/redirect-endpoint/registration-required RFC 6749 3.1.2.2 (MUST)
+  //   出典: oidc-core/auth-request/validate OpenID Connect Core 1.0 3.1.2.2 (MUST)
   val invalidDestinationNotRedirected = requests.keys().forall(request => ((not(registeredRedirects.keys().contains(requests.get(request).client)) or not(registeredRedirects.get(requests.get(request).client).contains(requests.get(request).redirectUri))) implies (match requests.get(request).state {
     | RequestState_Pending(_) => false
     | RequestState_Issued(_) => false

@@ -6,6 +6,7 @@ import { mutants } from "../models/session/mutants.ts";
 import { check } from "../src/check/check.ts";
 import { referenceExterns, evaluateFn, key } from "../src/eval/eval.ts";
 import type { Value } from "../src/eval/eval.ts";
+import { collectConstraints } from "../src/ir/constraints.ts";
 import type { Expr, Module } from "../src/ir/ir.ts";
 import { walkExpr } from "../src/ir/transform.ts";
 import { generateQuint, generateReport } from "../src/pipeline.ts";
@@ -37,14 +38,14 @@ describe("セッションのモデル", () => {
     expect(r.ok ? [] : r.error).toEqual([]);
   });
 
-  it("すべての不変条件と、規則の関数に出典がある", () => {
-    for (const i of sessionModule.invariants) expect(i.sources.length, i.name).toBeGreaterThan(0);
-    for (const f of sessionModule.fns.filter((x) => x.role === "rule")) expect(f.sources.length, f.name).toBeGreaterThan(0);
+  it("すべての不変条件に根拠がある", () => {
+    for (const i of sessionModule.invariants) expect(i.constraint.basis.length, i.name).toBeGreaterThan(0);
   });
 
   it("操作の順序は条文ではなく設計判断として記録する", () => {
-    const f = sessionModule.fns.find((x) => x.name === "nextOperation");
-    expect(f?.sources.map((s) => [s.document, s.level])).toEqual([["saniwa 設計判断", "設計判断"]]);
+    const order = collectConstraints(sessionModule).filter((u) => u.meta.id.startsWith("session/operation-order/"));
+    expect(order).toHaveLength(4);
+    for (const u of order) expect(u.meta.basis.map((b) => [b.kind, b.id])).toEqual([["decision", "saniwa/operation/order"]]);
   });
 
   it("生成物は決定的で、コミット済みの generated/quint と一致する", () => {
@@ -80,7 +81,8 @@ describe("具体定義の保持", () => {
 
   it("redirect_uri の照合は完全一致として中間表現に残る", () => {
     const body = fnBody(sessionModule, "uriExactMatch");
-    expect(body.kind === "binary" && body.op).toBe("eq");
+    const inner = body.kind === "constraint" ? body.body : body;
+    expect(inner.kind === "binary" && inner.op).toBe("eq");
   });
 
   it("文字列型の制約を中間表現に保持する", () => {
@@ -90,17 +92,17 @@ describe("具体定義の保持", () => {
     expect(uri).toMatchObject({ kind: "uri", schemes: ["https"] });
   });
 
-  it("https だけを許す制約は条文ではなく設計判断として記録し、条文の要約は規格が https 以外を禁じていないと述べる", () => {
+  it("http を許さない制約は RFC 9700 の要求を根拠にして厳しくする扱いとし、独自スキームを許さない制約は設計判断とする", () => {
     const uri = sessionModule.types.find((t) => t.name === "RedirectUri");
-    const sources = uri?.kind === "uri" ? (uri.sources ?? []) : [];
-    const design = sources.filter((x) => x.level === "設計判断");
-    expect(design.map((x) => x.document)).toEqual(["saniwa 設計判断"]);
-    expect(design[0]?.note).toContain("https だけを許す");
-    const tls = sources.find((x) => x.document === "RFC 6749" && x.section === "3.1.2.1");
-    expect(tls?.level).toBe("SHOULD");
-    expect(tls?.note).toContain("機微な認証情報が開かれたネットワーク上を送られるとき");
-    expect(tls?.note).toContain("規格は https 以外のスキームを禁じていない");
-    expect(tls?.note).not.toContain("モデルは https だけを許す");
+    const basis = uri?.kind === "uri" ? (uri.constraint?.basis ?? []) : [];
+    const http = basis.find((b) => b.id === "rfc9700/redirect-uri/no-http");
+    expect(http?.kind === "requirement" && http.treatment.kind).toBe("stricter");
+    const requirement = sessionModule.requirements.find((r) => r.id === "rfc9700/redirect-uri/no-http");
+    expect(requirement?.keyword).toBe("MUST NOT");
+    expect(basis.filter((b) => b.kind === "decision").map((b) => b.id)).toEqual(["saniwa/redirect-uri/no-custom-scheme"]);
+    const tls = basis.find((b) => b.id === "rfc6749/redirect-endpoint/tls");
+    expect(tls?.kind === "requirement" && tls.treatment.kind).toBe("stricter");
+    expect(sessionModule.requirements.find((r) => r.id === "rfc6749/redirect-endpoint/tls")?.keyword).toBe("SHOULD");
   });
 });
 
@@ -235,7 +237,7 @@ describe("変異", () => {
     const base = generated(sessionModule).source;
     for (const mutant of mutants) {
       const mutated = mutant.apply(sessionModule);
-      const r = generateQuint(mutated);
+      const r = generateQuint(mutated, { coverage: false });
       expect(r.ok, mutant.name).toBe(true);
       if (r.ok) expect(r.value.source, mutant.name).not.toBe(base);
     }

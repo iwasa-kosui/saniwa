@@ -20,11 +20,11 @@ Quint の検査は、次の抽象を前提にしている。抽象で置き換�
 
 ## 型の抽象
 
-- RedirectUri: URI 型 (スキーム https、フラグメントなし、制約の出典 RFC 6749 3.1.2 (MUST)、RFC 6749 3.1.2.1 (SHOULD)、saniwa 設計判断 リダイレクトのスキーム (設計判断))を代表値 3 個 (uri_callback、uri_callback_slash、uri_attacker) に抽象。代表値以外の値と、型の制約 (長さ・文字集合・形式) の検査は範囲外。URI の正規化 (大文字小文字、パーセントエンコード、既定ポート) を伴う比較は検査していない。完全一致だけを扱う。
-- CodeVerifier: 文字列型 (文字集合 unreserved、長さ 43 以上、長さ 128 以下、制約の出典 RFC 7636 4.1 (強さの語なし))を代表値 3 個 (verifier_rfc、verifier_a、verifier_b) に抽象。代表値以外の値と、型の制約 (長さ・文字集合・形式) の検査は範囲外。code_verifier の形式の検査 (長さ 43 から 128、文字集合) は境界での検証として扱い、モデル検査では確認していない。
-- CodeChallenge: 文字列型 (文字集合 base64url、長さ 43 以上、長さ 43 以下)を代表値 3 個 (challenge_rfc、challenge_a、challenge_b) に抽象。代表値以外の値と、型の制約 (長さ・文字集合・形式) の検査は範囲外。code_challenge の形式の検査は、モデル検査では確認していない。
-- PromptParam: 文字列型 (文字集合 ascii、長さ 64 以下)を代表値 14 個 (prompt_empty、prompt_none、prompt_login、prompt_consent、prompt_select_account、prompt_create、prompt_none_login、prompt_create_login、prompt_login_consent、prompt_select_account_login、prompt_select_account_login_consent、prompt_unknown、prompt_double_space、prompt_upper) に抽象。代表値以外の値と、型の制約 (長さ・文字集合・形式) の検査は範囲外。prompt の文字列は、代表値以外の文字列と長さの上限をモデル検査では確認していない。
-- Duration: 期間型 (単位 seconds)を整数に抽象。単位の換算と値の範囲の検査は範囲外。期間の単位の換算と上限 (86400 秒) の検査は範囲外。モデルでは秒を論理時刻の目盛りとして扱う。
+- RedirectUri: URI 型 (スキーム https、フラグメントなし、制約 session/redirect-uri/scheme-and-fragment の根拠 rfc6749/redirect-endpoint/no-fragment、rfc9700/redirect-uri/no-http、rfc6749/redirect-endpoint/tls、oidc-core/redirect-uri/https、rfc9700/authorization-response/no-unencrypted、saniwa/redirect-uri/no-custom-scheme)を代表値 3 個 (uri_callback、uri_callback_slash、uri_attacker) に抽象。代表値以外の値と、型の制約 (長さ・文字集合・形式) の検査は範囲外。URI の正規化 (大文字小文字、パーセントエンコード、既定ポート) を伴う比較は検査していない。完全一致だけを扱う。
+- CodeVerifier: 文字列型 (文字集合 unreserved、長さ 43 以上、長さ 128 以下、制約 session/code-verifier/format の根拠 rfc7636/code-verifier/format)を代表値 3 個 (verifier_rfc、verifier_a、verifier_b) に抽象。代表値以外の値と、型の制約 (長さ・文字集合・形式) の検査は範囲外。code_verifier の形式の検査 (長さ 43 から 128、文字集合) は境界での検証として扱い、モデル検査では確認していない。
+- CodeChallenge: 文字列型 (文字集合 base64url、長さ 43 以上、長さ 43 以下、制約 session/code-challenge/format の根拠 rfc7636/s256/definition)を代表値 3 個 (challenge_rfc、challenge_a、challenge_b) に抽象。代表値以外の値と、型の制約 (長さ・文字集合・形式) の検査は範囲外。code_challenge の形式の検査は、モデル検査では確認していない。
+- PromptParam: 文字列型 (文字集合 ascii、長さ 64 以下、制約 session/prompt-param/format の根拠 saniwa/prompt/length-bound)を代表値 14 個 (prompt_empty、prompt_none、prompt_login、prompt_consent、prompt_select_account、prompt_create、prompt_none_login、prompt_create_login、prompt_login_consent、prompt_select_account_login、prompt_select_account_login_consent、prompt_unknown、prompt_double_space、prompt_upper) に抽象。代表値以外の値と、型の制約 (長さ・文字集合・形式) の検査は範囲外。prompt の文字列は、代表値以外の文字列と長さの上限をモデル検査では確認していない。
+- Duration: 期間型 (単位 seconds、制約 session/duration/range の根拠 saniwa/duration/range)を整数に抽象。単位の換算と値の範囲の検査は範囲外。期間の単位の換算と上限 (86400 秒) の検査は範囲外。モデルでは秒を論理時刻の目盛りとして扱う。
 
 ## 関数の抽象
 

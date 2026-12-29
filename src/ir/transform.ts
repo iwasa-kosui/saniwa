@@ -41,6 +41,8 @@ export const mapChildren = (e: Expr, f: (child: Expr) => Expr): Expr => {
       return { kind: e.kind, value: f(e.value), okTy: e.okTy, errTy: e.errTy };
     case "err":
       return { kind: e.kind, value: f(e.value), okTy: e.okTy, errTy: e.errTy };
+    case "constraint":
+      return { kind: e.kind, constraint: e.constraint, body: f(e.body) };
     case "not":
       return { kind: e.kind, operand: f(e.operand) };
     case "binary":

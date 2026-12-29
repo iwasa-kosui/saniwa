@@ -1,21 +1,12 @@
-import type { Ident, IdValue, RuntimeKey, SectionRef, TypeName, VariantName } from "./name.ts";
-
-export type Document =
-  | "OpenID Connect Core 1.0"
-  | "Initiating User Registration via OpenID Connect 1.0"
-  | "RFC 6749"
-  | "RFC 7636"
-  | "RFC 9700"
-  | "saniwa 設計判断";
-
-export type Level = "MUST" | "SHOULD" | "MAY" | "強さの語なし" | "設計判断";
-
-export type Source = {
-  readonly document: Document;
-  readonly section: SectionRef;
-  readonly level: Level;
-  readonly note: string;
-};
+import type { Ident, IdValue, RuntimeKey, TypeName, VariantName } from "./name.ts";
+import type {
+  ConstraintMeta,
+  DecisionDef,
+  DocumentDef,
+  JudgementException,
+  RequirementDef,
+  UnaddressedDef,
+} from "./provenance.ts";
 
 export type Ty =
   | { readonly kind: "bool" }
@@ -43,17 +34,17 @@ export type TypeDecl =
       readonly charset: Charset;
       readonly minLength?: number;
       readonly maxLength?: number;
-      readonly sources?: readonly Source[];
+      readonly constraint?: ConstraintMeta;
     }
-  | { readonly kind: "bytes"; readonly name: TypeName; readonly length?: number; readonly sources?: readonly Source[] }
-  | { readonly kind: "uri"; readonly name: TypeName; readonly schemes: readonly string[]; readonly sources?: readonly Source[] }
+  | { readonly kind: "bytes"; readonly name: TypeName; readonly length?: number; readonly constraint?: ConstraintMeta }
+  | { readonly kind: "uri"; readonly name: TypeName; readonly schemes: readonly string[]; readonly constraint?: ConstraintMeta }
   | {
       readonly kind: "duration";
       readonly name: TypeName;
       readonly unit: "seconds";
       readonly min?: number;
       readonly max?: number;
-      readonly sources?: readonly Source[];
+      readonly constraint?: ConstraintMeta;
     };
 
 export type BinaryOp = "and" | "or" | "implies" | "eq" | "neq" | "lt" | "le" | "gt" | "ge" | "add" | "sub";
@@ -83,6 +74,7 @@ export type Expr =
   | { readonly kind: "none"; readonly inner: Ty }
   | { readonly kind: "ok"; readonly value: Expr; readonly okTy: Ty; readonly errTy: Ty }
   | { readonly kind: "err"; readonly value: Expr; readonly okTy: Ty; readonly errTy: Ty }
+  | { readonly kind: "constraint"; readonly constraint: ConstraintMeta; readonly body: Expr }
   | { readonly kind: "not"; readonly operand: Expr }
   | { readonly kind: "binary"; readonly op: BinaryOp; readonly left: Expr; readonly right: Expr }
   | { readonly kind: "if"; readonly cond: Expr; readonly whenTrue: Expr; readonly whenFalse: Expr }
@@ -130,16 +122,13 @@ export type MapEntry = { readonly key: Expr; readonly value: Expr };
 
 export type Param = { readonly name: Ident; readonly ty: Ty };
 
-export type FnRole = "rule" | "helper";
-
 export type FnDef = {
   readonly name: Ident;
-  readonly role: FnRole;
   readonly summary: string;
   readonly params: readonly Param[];
   readonly returns: Ty;
   readonly body: Expr;
-  readonly sources: readonly Source[];
+  readonly exception?: JudgementException;
 };
 
 export type ExternDecl = {
@@ -149,11 +138,17 @@ export type ExternDecl = {
   readonly returns: Ty;
   readonly failure?: Ty;
   readonly runtime: RuntimeKey;
-  readonly sources: readonly Source[];
+  readonly constraint: ConstraintMeta;
 };
 
 export type ConstRole = "fixed" | "choice";
-export type ConstDef = { readonly name: Ident; readonly ty: Ty; readonly value: Expr; readonly role: ConstRole };
+export type ConstDef = {
+  readonly name: Ident;
+  readonly ty: Ty;
+  readonly value: Expr;
+  readonly role: ConstRole;
+  readonly constraint?: ConstraintMeta;
+};
 export type VarDecl = { readonly name: Ident; readonly ty: Ty };
 export type InitAssign = { readonly variable: Ident; readonly value: Expr };
 export type InitDef = { readonly binds: readonly Binding[]; readonly assigns: readonly InitAssign[] };
@@ -183,9 +178,8 @@ export type ActionDef = {
 
 export type InvariantDef = {
   readonly name: Ident;
-  readonly summary: string;
+  readonly constraint: ConstraintMeta;
   readonly formula: Expr;
-  readonly sources: readonly Source[];
 };
 
 export type ReachDef = {
@@ -215,8 +209,14 @@ export type TypeAbstraction =
       readonly concrete: TypeName;
       readonly representatives: readonly Representative[];
       readonly excluded: readonly string[];
+      readonly constraint: ConstraintMeta;
     }
-  | { readonly kind: "integer"; readonly concrete: TypeName; readonly excluded: readonly string[] };
+  | {
+      readonly kind: "integer";
+      readonly concrete: TypeName;
+      readonly excluded: readonly string[];
+      readonly constraint: ConstraintMeta;
+    };
 
 export type FnAbstraction = {
   readonly fn: Ident;
@@ -224,10 +224,15 @@ export type FnAbstraction = {
   readonly returns: Ty;
   readonly body: Expr;
   readonly excluded: readonly string[];
+  readonly constraint: ConstraintMeta;
 };
 
 export type Module = {
   readonly name: Ident;
+  readonly documents: readonly DocumentDef[];
+  readonly requirements: readonly RequirementDef[];
+  readonly decisions: readonly DecisionDef[];
+  readonly unaddressed: readonly UnaddressedDef[];
   readonly types: readonly TypeDecl[];
   readonly externs: readonly ExternDecl[];
   readonly consts: readonly ConstDef[];

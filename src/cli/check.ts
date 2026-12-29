@@ -91,8 +91,8 @@ const secondsOf = (ms: number): string => `${(ms / 1000).toFixed(1)} 秒`;
 
 const seconds = (r: QuintRun): string => secondsOf(r.milliseconds);
 
-const writeModel = (dir: string, m: Module): Result<string> => {
-  const g = generateQuint(m);
+const writeModel = (dir: string, m: Module, coverage: boolean): Result<string> => {
+  const g = generateQuint(m, { coverage });
   if (!g.ok) return { ok: false, message: describePipelineError(g.error) };
   fs.mkdirSync(dir, { recursive: true });
   const file = path.join(dir, `${m.name}.qnt`);
@@ -129,7 +129,7 @@ export const runChecks = async (options: CheckOptions): Promise<number> => {
     return 2;
   }
 
-  const written = writeModel(path.join(checkOutDir, "session"), sessionModule);
+  const written = writeModel(path.join(checkOutDir, "session"), sessionModule, true);
   if (!written.ok) {
     fail(written.message);
     return 1;
@@ -250,7 +250,7 @@ const runMutants = async (options: CheckOptions, names: readonly string[], say: 
   for (const mutant of selected) {
     const dir = path.join(checkOutDir, "mutants", mutant.name);
     const mutated = mutant.apply(sessionModule);
-    const written = writeModel(dir, mutated);
+    const written = writeModel(dir, mutated, false);
     if (!written.ok) {
       say(`変異 ${mutant.name}: 生成に失敗 ${written.message}`);
       undetected += 1;

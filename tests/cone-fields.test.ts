@@ -19,11 +19,11 @@ import {
   pick,
   setLit,
   setOf,
-  spec,
   stateVar,
   steps,
   unitT,
 } from "../src/dsl/core.ts";
+import { testConstraint, testProvenance } from "./fixtures/provenance.ts";
 import { check } from "../src/check/check.ts";
 import { reduceModule } from "../src/cone/reduce.ts";
 import type { Reduced } from "../src/cone/reduce.ts";
@@ -38,8 +38,6 @@ const must = <T>(r: { readonly ok: true; readonly value: T } | { readonly ok: fa
   return r.value;
 };
 const ident = (s: string): Ident => must(Ident.parse(s));
-
-const source = spec("RFC 6749", "3.1.2", "MUST", "試験用の出典");
 
 const Key = defineId("Key");
 const Rec = defineRecord("Rec", { a: intT, b: intT, c: intT });
@@ -56,7 +54,7 @@ const wrapped = stateVar("wrapped", Wrapped);
 const keyChoices = choice("keyChoices", setOf(Key), setLit(Key, Key.lit("k1"), Key.lit("k2")));
 const sample = Rec.make({ a: int(0), b: int(0), c: int(0) });
 
-const readA = fn1({ name: "readA", role: "helper", summary: "a を読む", sources: [] }, ["r", Rec], intT, (r) => r.get("a"));
+const readA = fn1({ name: "readA", summary: "a を読む" }, ["r", Rec], intT, (r) => r.get("a"));
 
 const initialization = steps(
   initial(store, mapLit(Key, Rec, [])),
@@ -86,6 +84,7 @@ const wrap = action("wrap", "wrapped に Left を入れる", steps(assign(wrappe
 const moduleOf = (actions: readonly ActionDef[], invariants: readonly InvariantDef[]): Module =>
   defineModule({
     name: "records",
+    ...testProvenance,
     types: [Key, Rec, Entry, Wrapped],
     externs: [],
     consts: [keyChoices],
@@ -113,25 +112,23 @@ const wellFormed = (r: Reduced): void => {
   expect(emitQuint(r.module).ok).toBe(true);
 };
 
-const readsA = invariant("readsA", "a だけを読む", [source], store.keys().forall("k", (k) => store.at(k).get("a").ge(int(0))));
-const comparesWhole = invariant("comparesWhole", "レコード全体を比較する", [source], store.at(Key.lit("k1")).eq(store.at(Key.lit("k2"))));
-const readsViaFn = invariant("readsViaFn", "関数を通して a を読む", [source], store.keys().forall("k", (k) => readA.call(store.at(k)).ge(int(0))));
-const entriesExist = invariant("entriesExist", "log を存在量化で読む", [source], log.exists("e", (e) => e.get("v").ge(int(0))));
-const entriesCounted = invariant("entriesCounted", "log の要素数を数える", [source], log.size().le(int(10)));
+const readsA = invariant("readsA", testConstraint("readsA"), store.keys().forall("k", (k) => store.at(k).get("a").ge(int(0))));
+const comparesWhole = invariant("comparesWhole", testConstraint("comparesWhole"), store.at(Key.lit("k1")).eq(store.at(Key.lit("k2"))));
+const readsViaFn = invariant("readsViaFn", testConstraint("readsViaFn"), store.keys().forall("k", (k) => readA.call(store.at(k)).ge(int(0))));
+const entriesExist = invariant("entriesExist", testConstraint("entriesExist"), log.exists("e", (e) => e.get("v").ge(int(0))));
+const entriesCounted = invariant("entriesCounted", testConstraint("entriesCounted"), log.size().le(int(10)));
 const entriesContain = invariant(
   "entriesContain",
-  "log に特定の要素があるか調べる",
-  [source],
+  testConstraint("entriesContain"),
   log.contains(Entry.make({ k: Key.lit("k1"), v: int(0), noise: int(0) })),
 );
-const keyedByRecord = invariant("keyedByRecord", "レコードをキーに持つ Map を読む", [source], byRec.keys().forall("r", (r) => r.get("a").ge(int(0))));
+const keyedByRecord = invariant("keyedByRecord", testConstraint("keyedByRecord"), byRec.keys().forall("r", (r) => r.get("a").ge(int(0))));
 const readsWrapped = invariant(
   "readsWrapped",
-  "直和型の中のレコードを読む",
-  [source],
+  testConstraint("readsWrapped"),
   matchSum(wrapped, { Left: arm("r", (r) => r.get("a").ge(int(0))), Right: () => int(1).ge(int(0)) }),
 );
-const readsKeys = invariant("readsKeys", "store のキーだけを読む", [source], store.keys().size().le(int(2)));
+const readsKeys = invariant("readsKeys", testConstraint("readsKeys"), store.keys().size().le(int(2)));
 
 describe("レコードの項目の縮約", () => {
   it("読まない項目を除き、その項目の式が読む状態変数も除く", () => {
@@ -261,9 +258,10 @@ describe("レコードの項目の縮約: 仮の項目の名前", () => {
     "flagged の値の present を更新する",
     pick("k", keyChoices, (k) => steps(assign(flagged, flagged.put(k, flagged.at(k).with({ present: other }))))),
   );
-  const flaggedKeys = invariant("flaggedKeys", "flagged のキーだけを読む", [source], flagged.keys().size().le(int(2)));
+  const flaggedKeys = invariant("flaggedKeys", testConstraint("flaggedKeys"), flagged.keys().size().le(int(2)));
   const moduleWithFlagged = defineModule({
     name: "flagged",
+    ...testProvenance,
     types: [Key, Flagged],
     externs: [],
     consts: [keyChoices],
@@ -310,7 +308,7 @@ describe("レコードの項目の縮約: セッションのモデル", () => {
       for (const t of targets) {
         const label = `${scope.name} ${[...t.invariants, ...t.reaches].join("、")}`;
         const r = must(reduceModule(scoped, t));
-        const rechecked = check(r.module);
+        const rechecked = check(r.module, { coverage: false });
         expect(rechecked.ok ? [] : rechecked.error, label).toEqual([]);
         expect(emitQuint(r.module).ok, label).toBe(true);
         expect(JSON.stringify(must(reduceModule(r.module, t)).module), label).toBe(JSON.stringify(r.module));

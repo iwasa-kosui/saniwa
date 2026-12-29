@@ -18,13 +18,16 @@ export const mutants: readonly Mutation[] = [
     name: "skipSelectPrompt",
     target: "selectPromptHonored",
     summary: "prompt=select_account でも選択を求めない。候補が複数のときだけ選択を求める",
-    apply: (m) =>
-      replaceCalls(m, "needsSelect", (args) => ({
-        kind: "binary",
-        op: "gt",
-        left: { kind: "size", set: args[2] ?? constantFalse },
-        right: { kind: "int", value: 1 },
-      })),
+    apply: (m) => {
+      const callee = m.fns.find((f) => f.name === "needsSelect")?.name;
+      return callee === undefined
+        ? m
+        : replaceCalls(m, "needsSelect", (args) => ({
+            kind: "call",
+            fn: callee,
+            args: [{ kind: "exclude", left: args[0] ?? constantFalse, right: args[0] ?? constantFalse }, ...args.slice(1)],
+          }));
+    },
   },
   stub("skipConsentPrompt", "consentPromptHonored", "prompt=consent でもリクエスト内の同意を求めない", "consentPrompted", () => constantFalse),
   stub("skipCreate", "createPromptHonored", "prompt=create でも登録を求めない", "needsCreate", () => constantFalse),

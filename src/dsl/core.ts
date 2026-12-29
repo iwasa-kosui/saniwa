@@ -5,16 +5,13 @@ import type {
   Binding,
   Charset,
   ConstDef,
-  Document,
   Expr,
   ExternDecl,
   FieldDecl,
   FnAbstraction,
   FnDef,
-  FnRole,
   InitAssign,
   InvariantDef,
-  Level,
   MapEntry,
   MatchBranch,
   Module,
@@ -23,15 +20,26 @@ import type {
   Representative,
   ScopeDef,
   ScopeValue,
-  Source,
   TypeAbstraction,
   TypeDecl,
   VarDecl,
   VariantDecl,
 } from "../ir/ir.ts";
 import { Ty } from "../ir/ir.ts";
-import { Ident, IdValue, RuntimeKey, SectionRef, TypeName, VariantName } from "../ir/name.ts";
+import { ConstraintId, DecisionId, DocumentId, Ident, IdValue, RequirementId, RuntimeKey, SectionRef, TypeName, VariantName } from "../ir/name.ts";
 import type { NameError } from "../ir/name.ts";
+import type {
+  Basis,
+  BasisItem,
+  ConstraintMeta,
+  DecisionDef,
+  DocumentDef,
+  Keyword,
+  Lack,
+  RequirementDef,
+  Subject,
+  UnaddressedDef,
+} from "../ir/provenance.ts";
 import type { Result } from "../result.ts";
 
 export class ModelDefinitionError extends Error {}
@@ -401,21 +409,23 @@ export const defineString = <const N extends string>(
     readonly charset: Charset;
     readonly minLength?: number;
     readonly maxLength?: number;
-    readonly sources?: readonly Source[];
+    readonly constraint: ConstraintSpec;
   },
 ): StringType<N> => {
   const n = typeName(name);
-  return new StringType<N>({ kind: "string", name: n, ...constraint }, n, { kind: "scalar" });
+  const { constraint: spec, ...rest } = constraint;
+  return new StringType<N>({ kind: "string", name: n, ...rest, constraint: metaOf(spec) }, n, { kind: "scalar" });
 };
 
 export class BytesType<N extends string> extends NamedT<BytesD<N>> {}
 
 export const defineBytes = <const N extends string>(
   name: N,
-  constraint: { readonly length?: number; readonly sources?: readonly Source[] },
+  constraint: { readonly length?: number; readonly constraint?: ConstraintSpec },
 ): BytesType<N> => {
   const n = typeName(name);
-  return new BytesType<N>({ kind: "bytes", name: n, ...constraint }, n, { kind: "scalar" });
+  const { constraint: spec, ...rest } = constraint;
+  return new BytesType<N>({ kind: "bytes", name: n, ...rest, ...(spec === undefined ? {} : { constraint: metaOf(spec) }) }, n, { kind: "scalar" });
 };
 
 export class UriType<N extends string> extends NamedT<UriD<N>> {
@@ -429,10 +439,11 @@ export class UriType<N extends string> extends NamedT<UriD<N>> {
 
 export const defineUri = <const N extends string>(
   name: N,
-  constraint: { readonly schemes: readonly string[]; readonly sources?: readonly Source[] },
+  constraint: { readonly schemes: readonly string[]; readonly constraint: ConstraintSpec },
 ): UriType<N> => {
   const n = typeName(name);
-  return new UriType<N>({ kind: "uri", name: n, ...constraint }, n, { kind: "scalar" });
+  const { constraint: spec, ...rest } = constraint;
+  return new UriType<N>({ kind: "uri", name: n, ...rest, constraint: metaOf(spec) }, n, { kind: "scalar" });
 };
 
 export class DurationType<N extends string> extends NamedT<DurD<N>> {
@@ -443,10 +454,15 @@ export class DurationType<N extends string> extends NamedT<DurD<N>> {
 
 export const defineDuration = <const N extends string>(
   name: N,
-  constraint: { readonly min?: number; readonly max?: number; readonly sources?: readonly Source[] },
+  constraint: { readonly min?: number; readonly max?: number; readonly constraint?: ConstraintSpec },
 ): DurationType<N> => {
   const n = typeName(name);
-  return new DurationType<N>({ kind: "duration", name: n, unit: "seconds", ...constraint }, n, { kind: "scalar" });
+  const { constraint: spec, ...rest } = constraint;
+  return new DurationType<N>(
+    { kind: "duration", name: n, unit: "seconds", ...rest, ...(spec === undefined ? {} : { constraint: metaOf(spec) }) },
+    n,
+    { kind: "scalar" },
+  );
 };
 
 export const durationSeconds = <N extends string>(value: X<DurD<N>>): X<IntD> =>
@@ -546,17 +562,126 @@ export const matchEnum = <N extends string, M extends string, R>(
   cases: { readonly [K in M]: () => X<R> },
 ): X<R> => matchExpr<R>(x.t, x.expr, cases);
 
-export const spec = (document: Exclude<Document, "saniwa 設計判断">, section: string, level: Exclude<Level, "設計判断">, note: string): Source => ({
-  document,
-  section: unwrap(SectionRef.parse(section)),
-  level,
-  note,
+export interface DocumentSpec {
+  readonly id: string;
+  readonly title: string;
+  readonly version: string;
+  readonly url: string;
+  readonly keywordNotice: {
+    readonly section: string;
+    readonly url: string;
+    readonly quote: string;
+    readonly quoteVerified: boolean;
+  };
+}
+
+export interface DocumentHandle {
+  readonly def: DocumentDef;
+}
+
+export const defineDocument = (s: DocumentSpec): DocumentHandle => ({
+  def: {
+    id: unwrap(DocumentId.parse(s.id)),
+    title: s.title,
+    version: s.version,
+    url: s.url,
+    keywordNotice: {
+      section: unwrap(SectionRef.parse(s.keywordNotice.section)),
+      url: s.keywordNotice.url,
+      quote: s.keywordNotice.quote,
+      quoteVerified: s.keywordNotice.quoteVerified,
+    },
+  },
 });
-export const design = (section: string, note: string): Source => ({
-  document: "saniwa 設計判断",
-  section: unwrap(SectionRef.parse(section)),
-  level: "設計判断",
-  note,
+
+export interface RequirementSpec {
+  readonly id: string;
+  readonly title: string;
+  readonly document: DocumentHandle;
+  readonly section: string;
+  readonly url: string;
+  readonly keyword: Keyword;
+  readonly quote: string;
+  readonly quoteVerified: boolean;
+  readonly subject: Subject;
+  readonly condition: string;
+}
+
+export interface RequirementHandle {
+  readonly def: RequirementDef;
+}
+
+export const defineRequirement = (s: RequirementSpec): RequirementHandle => ({
+  def: {
+    id: unwrap(RequirementId.parse(s.id)),
+    title: s.title,
+    document: s.document.def.id,
+    section: unwrap(SectionRef.parse(s.section)),
+    url: s.url,
+    keyword: s.keyword,
+    quote: s.quote,
+    quoteVerified: s.quoteVerified,
+    subject: s.subject,
+    condition: s.condition,
+  },
+});
+
+export interface DecisionSpec {
+  readonly id: string;
+  readonly title: string;
+  readonly reason: string;
+  readonly relates?: readonly RequirementHandle[];
+}
+
+export interface DecisionHandle {
+  readonly def: DecisionDef;
+}
+
+export const defineDecision = (s: DecisionSpec): DecisionHandle => ({
+  def: {
+    id: unwrap(DecisionId.parse(s.id)),
+    title: s.title,
+    reason: s.reason,
+    relates: (s.relates ?? []).map((r) => r.def.id),
+  },
+});
+
+export const applies = (r: RequirementHandle): BasisItem => ({
+  kind: "requirement",
+  id: r.def.id,
+  treatment: { kind: "asRequired" },
+});
+export const stricter = (r: RequirementHandle, reason: string): BasisItem => ({
+  kind: "requirement",
+  id: r.def.id,
+  treatment: { kind: "stricter", reason },
+});
+export const partial = (r: RequirementHandle, reason: string): BasisItem => ({
+  kind: "requirement",
+  id: r.def.id,
+  treatment: { kind: "partial", reason },
+});
+export const byDecision = (d: DecisionHandle): BasisItem => ({ kind: "decision", id: d.def.id });
+
+export interface ConstraintSpec {
+  readonly id: string;
+  readonly title: string;
+  readonly basis: Basis;
+}
+
+const metaOf = (s: ConstraintSpec): ConstraintMeta => ({
+  id: unwrap(ConstraintId.parse(s.id)),
+  title: s.title,
+  basis: s.basis,
+});
+
+export const constraint = (s: ConstraintSpec, condition: X<BoolD>): X<BoolD> =>
+  new X<BoolD>({ kind: "constraint", constraint: metaOf(s), body: condition.expr }, boolT);
+
+export const unaddressed = (requirement: RequirementHandle, lacks: Lack, reason: string): UnaddressedDef => ({
+  requirement: requirement.def.id,
+  lacks,
+  reason,
 });
 
 export class StateVar<D> extends X<D> {
@@ -569,14 +694,15 @@ export class StateVar<D> extends X<D> {
 export const stateVar = <D>(name: string, t: T<D>): StateVar<D> => new StateVar<D>({ name: ident(name), ty: t.ty }, t);
 
 export type ConstHandle<D> = X<D> & { readonly def: ConstDef };
-const constDef = (name: string, role: ConstDef["role"], t: RawT, value: Expr): ConstDef => ({
+const constDef = (name: string, role: ConstDef["role"], t: RawT, value: Expr, spec?: ConstraintSpec): ConstDef => ({
   name: ident(name),
   ty: t.ty,
   value,
   role,
+  ...(spec === undefined ? {} : { constraint: metaOf(spec) }),
 });
-export const constant = <D>(name: string, t: T<D>, value: X<NoInfer<D>>): ConstHandle<D> => {
-  const def = constDef(name, "fixed", t, value.expr);
+export const constant = <D>(name: string, t: T<D>, value: X<NoInfer<D>>, spec: ConstraintSpec): ConstHandle<D> => {
+  const def = constDef(name, "fixed", t, value.expr, spec);
   return Object.assign(new X<D>({ kind: "ref", name: def.name }, t), { def });
 };
 export const choice = <D>(name: string, t: T<D>, value: X<NoInfer<D>>): ConstHandle<D> => {
@@ -586,9 +712,8 @@ export const choice = <D>(name: string, t: T<D>, value: X<NoInfer<D>>): ConstHan
 
 export interface FnSpec {
   readonly name: string;
-  readonly role: FnRole;
   readonly summary: string;
-  readonly sources: readonly Source[];
+  readonly exception?: string;
 }
 
 export type P<A> = readonly [name: string, t: T<A>];
@@ -612,7 +737,14 @@ const makeFn = <R>(
   const args = params.map(([n, t]): RawX => ({ expr: { kind: "ref", name: ident(n) }, t }));
   const result = body(...args);
   return {
-    def: { name: ident(s.name), role: s.role, summary: s.summary, params: ps, returns: ret.ty, body: result.expr, sources: s.sources },
+    def: {
+      name: ident(s.name),
+      summary: s.summary,
+      params: ps,
+      returns: ret.ty,
+      body: result.expr,
+      ...(s.exception === undefined ? {} : { exception: { reason: s.exception } }),
+    },
     name: ident(s.name),
     returnsT: ret,
     paramsT: params.map(([, t]) => t),
@@ -681,7 +813,7 @@ export interface ExternSpec {
   readonly name: string;
   readonly summary: string;
   readonly runtime: string;
-  readonly sources: readonly Source[];
+  readonly constraint: ConstraintSpec;
 }
 
 export interface ExternHandle<R> {
@@ -697,7 +829,7 @@ const makeExtern = <R>(s: ExternSpec, params: readonly (readonly [string, RawT])
     params: params.map(([n, t]): Param => ({ name: ident(n), ty: t.ty })),
     returns: ret.ty,
     runtime: unwrap(RuntimeKey.parse(s.runtime)),
-    sources: s.sources,
+    constraint: metaOf(s.constraint),
   };
   const decl: ExternDecl = failure === undefined ? base : { ...base, failure: failure.ty };
   return { decl, name: decl.name, resultT };
@@ -794,11 +926,10 @@ export const action = (name: string, summary: string, body: ActionBody): ActionD
 
 export const initial = <D>(v: StateVar<D>, value: X<NoInfer<D>>): ActionStep => assign(v, value);
 
-export const invariant = (name: string, summary: string, sources: readonly Source[], formula: X<BoolD>): InvariantDef => ({
+export const invariant = (name: string, spec: ConstraintSpec, formula: X<BoolD>): InvariantDef => ({
   name: ident(name),
-  summary,
+  constraint: metaOf(spec),
   formula: formula.expr,
-  sources,
 });
 
 export const reach = (name: string, summary: string, formula: X<BoolD>): ReachDef => ({
@@ -811,39 +942,45 @@ export const abstractRepresentatives = (
   type: NamedT<unknown>,
   representatives: readonly (readonly [label: string, value: string])[],
   excluded: readonly string[],
+  spec: ConstraintSpec,
 ): TypeAbstraction => ({
   kind: "representatives",
   concrete: type.name,
   representatives: representatives.map(([label, value]): Representative => ({ label: unwrap(IdValue.parse(label)), value })),
   excluded,
+  constraint: metaOf(spec),
 });
 
-export const abstractInteger = (type: NamedT<unknown>, excluded: readonly string[]): TypeAbstraction => ({
+export const abstractInteger = (type: NamedT<unknown>, excluded: readonly string[], spec: ConstraintSpec): TypeAbstraction => ({
   kind: "integer",
   concrete: type.name,
   excluded,
+  constraint: metaOf(spec),
 });
 
-const abstractionOf = <R>(core: FnCore<R>, excluded: readonly string[], body: RawX): FnAbstraction => ({
+const abstractionOf = <R>(core: FnCore<R>, excluded: readonly string[], spec: ConstraintSpec, body: RawX): FnAbstraction => ({
   fn: core.name,
   params: core.def.params,
   returns: core.def.returns,
   body: body.expr,
   excluded,
+  constraint: metaOf(spec),
 });
 
 const argsOf = (f: FnCore<unknown>): readonly RawX[] =>
   f.def.params.map((p, i): RawX => ({ expr: { kind: "ref", name: p.name }, t: f.paramsT[i] ?? unreachable("引数の型") }));
 
-export const abstractFn1 = <A, R>(f: Fn1<A, R>, excluded: readonly string[], body: (a: X<A>) => X<R>): FnAbstraction => {
+export const abstractFn1 = <A, R>(
+  f: Fn1<A, R>, excluded: readonly string[], spec: ConstraintSpec, body: (a: X<A>) => X<R>,
+): FnAbstraction => {
   const [a] = argsOf(f);
-  return abstractionOf(f, excluded, body(argOf<A>(a, f.paramsT[0] ?? unreachable("引数の型"))));
+  return abstractionOf(f, excluded, spec, body(argOf<A>(a, f.paramsT[0] ?? unreachable("引数の型"))));
 };
 export const abstractFn2 = <A, B, R>(
-  f: Fn2<A, B, R>, excluded: readonly string[], body: (a: X<A>, b: X<B>) => X<R>,
+  f: Fn2<A, B, R>, excluded: readonly string[], spec: ConstraintSpec, body: (a: X<A>, b: X<B>) => X<R>,
 ): FnAbstraction => {
   const [a, b] = argsOf(f);
-  return abstractionOf(f, excluded, body(
+  return abstractionOf(f, excluded, spec, body(
     argOf<A>(a, f.paramsT[0] ?? unreachable("引数の型")),
     argOf<B>(b, f.paramsT[1] ?? unreachable("引数の型")),
   ));
@@ -878,6 +1015,10 @@ export const defineScope = (s: ScopeSpec): ScopeDef => ({
 
 export interface ModuleSpec {
   readonly name: string;
+  readonly documents: readonly DocumentHandle[];
+  readonly requirements: readonly RequirementHandle[];
+  readonly decisions: readonly DecisionHandle[];
+  readonly unaddressed: readonly UnaddressedDef[];
   readonly types: readonly Declared[];
   readonly externs: readonly { readonly decl: ExternDecl }[];
   readonly consts: readonly { readonly def: ConstDef }[];
@@ -894,6 +1035,10 @@ export interface ModuleSpec {
 
 export const defineModule = (s: ModuleSpec): Module => ({
   name: ident(s.name),
+  documents: s.documents.map((d) => d.def),
+  requirements: s.requirements.map((r) => r.def),
+  decisions: s.decisions.map((d) => d.def),
+  unaddressed: s.unaddressed,
   types: s.types.map((t) => t.decl),
   externs: s.externs.map((e) => e.decl),
   consts: s.consts.map((c) => c.def),

@@ -1,0 +1,279 @@
+import { createHash } from "node:crypto";
+import { requirementCoverage } from "../check/provenance.ts";
+import { analyzeJudgement } from "../check/judgement.ts";
+import { collectConstraints } from "../ir/constraints.ts";
+import type { ConstraintUse } from "../ir/constraints.ts";
+import type { Module } from "../ir/ir.ts";
+import { Basis, Requirement } from "../ir/provenance.ts";
+import type { ConstraintKind } from "../ir/provenance.ts";
+
+export const traceFormat = "saniwa-trace/1";
+
+export type MutantRef = { readonly name: string; readonly target: string; readonly summary: string };
+
+export type TraceBasis =
+  | { readonly kind: "requirement"; readonly id: string; readonly treatment: "asRequired" | "stricter" | "partial"; readonly reason?: string }
+  | { readonly kind: "decision"; readonly id: string };
+
+export type Trace = {
+  readonly format: string;
+  readonly module: string;
+  readonly hash: string;
+  readonly documents: readonly {
+    readonly id: string;
+    readonly title: string;
+    readonly version: string;
+    readonly url: string;
+    readonly keywordNotice: { readonly section: string; readonly url: string; readonly quote: string; readonly quoteVerified: boolean };
+  }[];
+  readonly requirements: readonly {
+    readonly id: string;
+    readonly title: string;
+    readonly document: string;
+    readonly section: string;
+    readonly url: string;
+    readonly keyword: string;
+    readonly obligation: string;
+    readonly quote: string;
+    readonly quoteVerified: boolean;
+    readonly subject: string;
+    readonly condition: string;
+    readonly constraints: readonly string[];
+    readonly invariants: readonly string[];
+    readonly mutants: readonly string[];
+  }[];
+  readonly decisions: readonly {
+    readonly id: string;
+    readonly title: string;
+    readonly reason: string;
+    readonly relates: readonly string[];
+    readonly constraints: readonly string[];
+    readonly invariants: readonly string[];
+  }[];
+  readonly constraints: readonly {
+    readonly id: string;
+    readonly title: string;
+    readonly kind: ConstraintKind;
+    readonly host: string;
+    readonly basis: readonly TraceBasis[];
+  }[];
+  readonly invariants: readonly {
+    readonly id: string;
+    readonly name: string;
+    readonly title: string;
+    readonly basis: readonly TraceBasis[];
+    readonly mutants: readonly string[];
+  }[];
+  readonly mutants: readonly {
+    readonly name: string;
+    readonly invariant: string;
+    readonly invariantId: string;
+    readonly summary: string;
+  }[];
+  readonly unaddressed: readonly { readonly requirement: string; readonly lacks: string; readonly reason: string }[];
+  readonly judgementExceptions: readonly { readonly function: string; readonly reason: string }[];
+};
+
+const byId = <T extends { readonly id: string }>(items: readonly T[]): readonly T[] =>
+  [...items].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+
+const sorted = (items: readonly string[]): readonly string[] => [...new Set(items)].sort();
+
+const basisOf = (basis: Basis): readonly TraceBasis[] =>
+  basis.map((b): TraceBasis => {
+    if (b.kind === "decision") return { kind: "decision", id: b.id };
+    return b.treatment.kind === "asRequired"
+      ? { kind: "requirement", id: b.id, treatment: "asRequired" }
+      : { kind: "requirement", id: b.id, treatment: b.treatment.kind, reason: b.treatment.reason };
+  });
+
+const uniqueUses = (uses: readonly ConstraintUse[]): readonly ConstraintUse[] => {
+  const seen = new Map<string, ConstraintUse>();
+  for (const u of uses) if (!seen.has(u.meta.id)) seen.set(u.meta.id, u);
+  return [...seen.values()];
+};
+
+export const buildTrace = (m: Module, mutants: readonly MutantRef[]): Trace => {
+  const uses = uniqueUses(collectConstraints(m));
+  const invariantUses = uses.filter((u) => u.kind === "invariant");
+  const constraintUses = uses.filter((u) => u.kind !== "invariant");
+  const invariantByName = new Map(m.invariants.map((i) => [i.name as string, i]));
+
+  const mutantsOf = (invariantName: string): readonly string[] =>
+    mutants.filter((x) => x.target === invariantName).map((x) => x.name);
+
+  const invariantMutants = (ids: readonly string[]): readonly string[] =>
+    sorted(m.invariants.filter((i) => ids.includes(i.constraint.id)).flatMap((i) => mutantsOf(i.name)));
+
+  const body = {
+    documents: byId(m.documents.map((d) => ({
+      id: d.id,
+      title: d.title,
+      version: d.version,
+      url: d.url,
+      keywordNotice: { ...d.keywordNotice },
+    }))),
+    requirements: byId(m.requirements.map((r) => {
+      const covered = requirementCoverage(uses, r.id);
+      const invariantIds = covered.invariants.map((u) => u.meta.id);
+      return {
+        id: r.id,
+        title: r.title,
+        document: r.document,
+        section: r.section,
+        url: r.url,
+        keyword: r.keyword,
+        obligation: Requirement.obligationOf(r),
+        quote: r.quote,
+        quoteVerified: r.quoteVerified,
+        subject: r.subject,
+        condition: r.condition,
+        constraints: sorted(
+          constraintUses.filter((u) => Basis.requirementIds(u.meta.basis).some((id) => id === r.id)).map((u) => u.meta.id),
+        ),
+        invariants: sorted(invariantIds),
+        mutants: invariantMutants(invariantIds),
+      };
+    })),
+    decisions: byId(m.decisions.map((d) => ({
+      id: d.id,
+      title: d.title,
+      reason: d.reason,
+      relates: sorted(d.relates),
+      constraints: sorted(constraintUses.filter((u) => u.meta.basis.some((b) => b.kind === "decision" && b.id === d.id)).map((u) => u.meta.id)),
+      invariants: sorted(invariantUses.filter((u) => u.meta.basis.some((b) => b.kind === "decision" && b.id === d.id)).map((u) => u.meta.id)),
+    }))),
+    constraints: byId(constraintUses.map((u) => ({
+      id: u.meta.id,
+      title: u.meta.title,
+      kind: u.kind,
+      host: u.host,
+      basis: basisOf(u.meta.basis),
+    }))),
+    invariants: byId(m.invariants.map((i) => ({
+      id: i.constraint.id,
+      name: i.name,
+      title: i.constraint.title,
+      basis: basisOf(i.constraint.basis),
+      mutants: sorted(mutantsOf(i.name)),
+    }))),
+    mutants: [...mutants]
+      .map((x) => ({
+        name: x.name,
+        invariant: x.target,
+        invariantId: invariantByName.get(x.target)?.constraint.id ?? "",
+        summary: x.summary,
+      }))
+      .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)),
+    unaddressed: [...m.unaddressed]
+      .map((u) => ({ requirement: u.requirement as string, lacks: u.lacks as string, reason: u.reason }))
+      .sort((a, b) => (a.requirement < b.requirement ? -1 : a.requirement > b.requirement ? 1 : 0)),
+    judgementExceptions: analyzeJudgement(m).exceptions
+      .map((e) => ({ function: e.fn as string, reason: e.reason }))
+      .sort((a, b) => (a.function < b.function ? -1 : a.function > b.function ? 1 : 0)),
+  };
+  const hash = `sha256:${createHash("sha256").update(JSON.stringify({ format: traceFormat, module: m.name, ...body })).digest("hex")}`;
+  return { format: traceFormat, module: m.name, hash, ...body };
+};
+
+export const renderTraceJson = (t: Trace): string => `${JSON.stringify(t, null, 2)}\n`;
+
+const treatmentText = (b: TraceBasis): string => {
+  if (b.kind === "decision") return "設計判断";
+  switch (b.treatment) {
+    case "asRequired":
+      return "要求どおりに適用する";
+    case "stricter":
+      return `要求より厳しくする。理由: ${b.reason ?? ""}`;
+    case "partial":
+      return `要求の一部だけを適用する。理由: ${b.reason ?? ""}`;
+  }
+};
+
+const kindText: Readonly<Record<ConstraintKind, string>> = {
+  condition: "条件",
+  type: "型の制約",
+  constant: "定数",
+  computation: "外部の計算",
+  typeAbstraction: "型の抽象 (Quint 向け)",
+  fnAbstraction: "関数の抽象 (Quint 向け)",
+  invariant: "不変条件",
+};
+
+const treatmentFor = (basis: readonly TraceBasis[], id: string): string => {
+  const found = basis.find((b) => b.id === id);
+  return found === undefined ? "" : treatmentText(found);
+};
+
+export const renderTraceMarkdown = (t: Trace): string => {
+  const lines: string[] = [];
+  const constraints = new Map(t.constraints.map((c) => [c.id, c]));
+  const invariants = new Map(t.invariants.map((i) => [i.id, i]));
+  const unaddressed = new Map(t.unaddressed.map((u) => [u.requirement, u]));
+
+  lines.push(`# ${t.module}: 規格の要求と制約の対応`, "");
+  lines.push(`- 形式: ${t.format}`, `- ハッシュ: ${t.hash}`);
+  lines.push(`- 要求 ${t.requirements.length} 件、設計判断 ${t.decisions.length} 件、制約 ${t.constraints.length} 件、不変条件 ${t.invariants.length} 件、変異 ${t.mutants.length} 件`);
+  lines.push("- 引用は、原文を取得して照合した結果を quoteVerified に記録している", "");
+
+  lines.push("## 要求", "");
+  for (const doc of t.documents) {
+    lines.push(`### ${doc.title}`, "");
+    lines.push(`- 識別子: ${doc.id}`, `- 版: ${doc.version}`, `- URL: ${doc.url}`);
+    lines.push(`- 強さの語の解釈の宣言: 節 ${doc.keywordNotice.section} ${doc.keywordNotice.url}`);
+    lines.push(`  - 引用: ${doc.keywordNotice.quote} (${doc.keywordNotice.quoteVerified ? "原文を取得して照合した" : "未照合"})`, "");
+    for (const r of t.requirements.filter((x) => x.document === doc.id)) {
+      lines.push(`#### ${r.id}: ${r.title}`, "");
+      lines.push(`- 強さ: ${r.keyword} (${r.obligation})`, `- 主体: ${r.subject}`, `- 条件: ${r.condition}`);
+      lines.push(`- 節: ${r.section} ${r.url}`);
+      lines.push(`- 引用: ${r.quote} (${r.quoteVerified ? "原文を取得して照合した" : "未照合"})`);
+      const gap = unaddressed.get(r.id);
+      if (gap !== undefined) lines.push(`- 未対応: ${gap.lacks}が無い。理由: ${gap.reason}`);
+      lines.push("- 適用する制約:");
+      if (r.constraints.length === 0) lines.push("  - なし");
+      for (const id of r.constraints) {
+        const c = constraints.get(id);
+        if (c !== undefined) lines.push(`  - ${c.id} ${c.title} [${kindText[c.kind]}、${c.host}]。${treatmentFor(c.basis, r.id)}`);
+      }
+      lines.push("- 確認する不変条件:");
+      if (r.invariants.length === 0) lines.push("  - なし");
+      for (const id of r.invariants) {
+        const i = invariants.get(id);
+        if (i !== undefined) lines.push(`  - ${i.id} ${i.title} [${i.name}]。${treatmentFor(i.basis, r.id)}`);
+      }
+      lines.push("- 検出する変異:");
+      if (r.mutants.length === 0) lines.push("  - なし");
+      for (const name of r.mutants) {
+        const x = t.mutants.find((y) => y.name === name);
+        if (x !== undefined) lines.push(`  - ${x.name}: ${x.summary} (不変条件 ${x.invariant})`);
+      }
+      lines.push("");
+    }
+  }
+
+  lines.push("## 設計判断", "");
+  for (const d of t.decisions) {
+    lines.push(`### ${d.id}: ${d.title}`, "", `- 理由: ${d.reason}`);
+    if (d.relates.length > 0) lines.push(`- 関係する要求: ${d.relates.join("、")}`);
+    lines.push("- 根拠にする制約:");
+    if (d.constraints.length === 0) lines.push("  - なし");
+    for (const id of d.constraints) lines.push(`  - ${id} ${constraints.get(id)?.title ?? ""}`);
+    lines.push("- 根拠にする不変条件:");
+    if (d.invariants.length === 0) lines.push("  - なし");
+    for (const id of d.invariants) lines.push(`  - ${id} ${invariants.get(id)?.title ?? ""}`);
+    lines.push("");
+  }
+
+  lines.push("## 未対応の一覧", "");
+  lines.push("OP が主体で必須の要求のうち、適用する制約か確認する不変条件が無いものを、理由つきで載せる。", "");
+  if (t.unaddressed.length === 0) lines.push("なし", "");
+  for (const u of t.unaddressed) lines.push(`- ${u.requirement}: ${u.lacks}が無い。${u.reason}`);
+  lines.push("");
+
+  lines.push("## 判断の例外の一覧", "");
+  lines.push("制約の外に判断を持つ関数を、理由つきで許した一覧。", "");
+  if (t.judgementExceptions.length === 0) lines.push("なし", "");
+  for (const e of t.judgementExceptions) lines.push(`- ${e.function}: ${e.reason}`);
+  lines.push("");
+  return `${lines.join("\n").trimEnd()}\n`;
+};

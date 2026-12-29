@@ -103,10 +103,10 @@ describe("検査範囲の静的検査", () => {
   });
 });
 
-describe("型の制約の出典", () => {
-  it("code_verifier の長さと文字集合に RFC 7636 の出典を持つ", () => {
+describe("型の制約の根拠", () => {
+  it("code_verifier の長さと文字集合に、RFC 7636 の形式の要求を根拠として持つ", () => {
     const verifier = sessionModule.types.find((t) => t.name === "CodeVerifier");
-    expect(verifier?.kind === "string" && verifier.sources?.map((s) => [s.document, s.section])).toEqual([["RFC 7636", "4.1"]]);
+    expect(verifier?.kind === "string" && verifier.constraint?.basis.map((b) => b.id)).toEqual(["rfc7636/code-verifier/format"]);
   });
 });
 

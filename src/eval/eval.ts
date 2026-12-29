@@ -131,6 +131,8 @@ const evaluate = (m: Module, externs: ExternImplementations, e: Expr, env: Env):
       return Result.map(go(e.value), (payload): Value => ({ kind: "variant", tag: "Ok", payload }));
     case "err":
       return Result.map(go(e.value), (payload): Value => ({ kind: "variant", tag: "Err", payload }));
+    case "constraint":
+      return go(e.body);
     case "not":
       return Result.andThen(go(e.operand), (v) => (typeof v === "boolean" ? Result.ok(!v) : fail("not の対象が真偽ではありません")));
     case "binary": {

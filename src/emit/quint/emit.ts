@@ -5,11 +5,11 @@ import type {
   FnAbstraction,
   FnDef,
   Module,
-  Source,
   Ty as TyType,
   TypeAbstraction,
   TypeDecl,
 } from "../../ir/ir.ts";
+import type { BasisItem, ConstraintMeta } from "../../ir/provenance.ts";
 import { walkExpr } from "../../ir/transform.ts";
 import { Result } from "../../result.ts";
 
@@ -65,7 +65,27 @@ const mangle = (t: TyType): string => {
   }
 };
 
-const sourceLine = (s: Source): string => `${s.document} ${s.section} (${s.level})`;
+const basisLine = (m: Module, item: BasisItem): string => {
+  if (item.kind === "decision") return `${item.id} 設計判断`;
+  const requirement = m.requirements.find((r) => r.id === item.id);
+  const document = m.documents.find((d) => d.id === requirement?.document);
+  return requirement === undefined
+    ? item.id
+    : `${item.id} ${document?.title ?? requirement.document} ${requirement.section} (${requirement.keyword})`;
+};
+
+const constraintLines = (m: Module, meta: ConstraintMeta): readonly string[] => [
+  `制約 ${meta.id}: ${meta.title}`,
+  ...meta.basis.map((b) => `  出典: ${basisLine(m, b)}`),
+];
+
+const constraintsIn = (e: Expr): readonly ConstraintMeta[] => {
+  const found = new Map<string, ConstraintMeta>();
+  walkExpr(e, (x) => {
+    if (x.kind === "constraint" && !found.has(x.constraint.id)) found.set(x.constraint.id, x.constraint);
+  });
+  return [...found.values()];
+};
 
 const binaryOps = {
   and: "and",
@@ -319,6 +339,8 @@ export const emitQuint = (m: Module, header: readonly string[] = []): Result<Qui
         return `(${emitExpr(e, level)})`;
       case "durationSeconds":
         return atomic(e.value, level);
+      case "constraint":
+        return atomic(e.body, level);
       default:
         return emitExpr(e, level);
     }
@@ -345,6 +367,8 @@ export const emitQuint = (m: Module, header: readonly string[] = []): Result<Qui
         return e.seconds < 0 ? `(${e.seconds})` : String(e.seconds);
       case "durationSeconds":
         return emitExpr(e.value, level);
+      case "constraint":
+        return emitExpr(e.body, level);
       case "ref":
         return e.name;
       case "field":
@@ -503,7 +527,7 @@ export const emitQuint = (m: Module, header: readonly string[] = []): Result<Qui
     line(1, "");
     line(1, `// ${f.summary}`);
     if (abs !== undefined) line(1, "// Quint 向けの抽象で置換 (具体定義は DSL に保持)");
-    for (const s of f.sources) line(1, `// 出典: ${sourceLine(s)} ${s.note}`);
+    for (const meta of constraintsIn(f.body)) for (const text of constraintLines(m, meta)) line(1, `// ${text}`);
     const params = f.params.map((p) => `${p.name}: ${emitTy(p.ty)}`).join(", ");
     line(1, `pure def ${f.name}(${params}): ${emitTy(f.returns)} = ${emitExpr(abs?.body ?? f.body, 1)}`);
   }
@@ -574,8 +598,7 @@ export const emitQuint = (m: Module, header: readonly string[] = []): Result<Qui
 
   for (const i of m.invariants) {
     line(1, "");
-    line(1, `// ${i.summary}`);
-    for (const s of i.sources) line(1, `// 出典: ${sourceLine(s)} ${s.note}`);
+    for (const text of constraintLines(m, i.constraint)) line(1, `// ${text}`);
     line(1, `val ${i.name} = ${emitExpr(i.formula, 1)}`);
   }
   if (m.invariants.length > 0) {
@@ -598,8 +621,8 @@ export const emitQuint = (m: Module, header: readonly string[] = []): Result<Qui
 };
 
 const describeOrigins = (d: TypeDecl): string => {
-  const sources = d.kind === "string" || d.kind === "uri" || d.kind === "bytes" || d.kind === "duration" ? (d.sources ?? []) : [];
-  return sources.length === 0 ? "" : `、制約の出典 ${sources.map(sourceLine).join("、")}`;
+  const meta = d.kind === "string" || d.kind === "uri" || d.kind === "bytes" || d.kind === "duration" ? d.constraint : undefined;
+  return meta === undefined ? "" : `、制約 ${meta.id} の根拠 ${meta.basis.map((b) => b.id).join("、")}`;
 };
 
 const describeConstraint = (d: TypeDecl): string => {
