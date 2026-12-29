@@ -8,7 +8,7 @@ import { referenceExterns, evaluateFn, key } from "../src/eval/eval.ts";
 import type { Value } from "../src/eval/eval.ts";
 import type { Expr, Module } from "../src/ir/ir.ts";
 import { walkExpr } from "../src/ir/transform.ts";
-import { generateQuint } from "../src/pipeline.ts";
+import { generateQuint, generateReport } from "../src/pipeline.ts";
 import { generatedDir } from "../src/cli/paths.ts";
 
 const callsOf = (e: Expr): string[] => {
@@ -52,7 +52,9 @@ describe("セッションのモデル", () => {
     const b = generated(sessionModule);
     expect(a.source).toBe(b.source);
     expect(fs.readFileSync(path.join(generatedDir, "session.qnt"), "utf8")).toBe(a.source);
-    expect(fs.readFileSync(path.join(generatedDir, "session.unchecked.md"), "utf8")).toBe(a.uncheckedReport);
+    const report = generateReport(sessionModule);
+    expect(report.ok).toBe(true);
+    expect(fs.readFileSync(path.join(generatedDir, "session.unchecked.md"), "utf8")).toBe(report.ok ? report.value : "");
   });
 });
 
@@ -213,6 +215,18 @@ describe("検査から外れた内容の一覧", () => {
     expect(uncheckedReport).toContain("## 型の抽象");
     expect(uncheckedReport).toContain("## 関数の抽象");
     expect(uncheckedReport).toContain("- s256Challenge:");
+  });
+
+  it("縮約で除いたものと、scope の値の絞り込みで検査から外れるものを、別の節に分けて書く", () => {
+    const report = generateReport(sessionModule);
+    const text = report.ok ? report.value : "";
+    const narrowed = text.indexOf("## scope の値の絞り込みで検査から外れるもの (判定に影響する)");
+    const reduced = text.indexOf("## 影響錐の縮約で除いたもの (判定に影響しない)");
+    expect(narrowed).toBeGreaterThan(-1);
+    expect(reduced).toBeGreaterThan(narrowed);
+    expect(text.slice(narrowed, reduced)).not.toContain("除いた状態変数");
+    expect(text.slice(reduced)).toContain("除いた状態変数");
+    for (const scope of sessionModule.scopes) expect(text.slice(reduced), scope.name).toContain(`### ${scope.name}`);
   });
 });
 

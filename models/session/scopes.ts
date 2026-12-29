@@ -25,7 +25,9 @@ import {
   reachLogin,
   reachLoginConsent,
   reachLogoutMidway,
+  reachLoginHint,
   reachMaxAge,
+  reachMaxAgeHint,
   reachMaxAgeStale,
   reachMaxAgeZero,
   reachMaxAgeZeroConsent,
@@ -36,6 +38,7 @@ import {
   reachReplayRevoked,
   reachSelectAccount,
   reachSelectLogin,
+  reachSelectLoginConsent,
   reachTwoRequests,
   replayRevokesTokens,
   selectPromptHonored,
@@ -185,7 +188,24 @@ export const promptLogin = defineScope({
   invariants: [loginPromptHonored, consentRequired, sessionAtIssuance],
   reaches: [reachLogin, reachCancelled, reachLogoutMidway],
   mutants: ["skipLoginPrompt"],
-  excluded: ["max_age と id_token_hint は選ばない。コードの交換は扱わない。ブラウザとクライアントは2個、リクエストは2個、時刻は 0 から 1 までを選ぶ。他の prompt との併用は promptCombination と invalidRequest で扱う"],
+  excluded: ["max_age と id_token_hint は選ばない。id_token_hint との併用は promptLoginHint で扱う。コードの交換は扱わない。ブラウザとクライアントは2個、リクエストは2個、時刻は 0 から 1 までを選ぶ。他の prompt との併用は promptCombination と invalidRequest で扱う"],
+});
+
+export const promptLoginHint = defineScope({
+  name: "promptLoginHint",
+  summary: "prompt=login と id_token_hint の同時使用。ヒントのアカウントと異なるアカウントのログインと、ヒントのアカウントの再認証を含む",
+  values: valuesOf({
+    ...wide,
+    browsers: ["b1"],
+    maxTime: 2,
+    hints: [undefined, "a1", "a2"],
+    prompts: ["login"],
+  }),
+  actions: [tick, startRequestAction, loginAction, consentAction, completeAction, cancelAction, logoutAction],
+  invariants: [loginPromptHonored, hintHonored, consentRequired, sessionAtIssuance],
+  reaches: [reachLoginHint, reachHintMismatch],
+  mutants: ["ignoreHint", "skipLoginPrompt"],
+  excluded: ["max_age は選ばない。コードの交換は扱わない。ブラウザは1個、リクエストは2個、時刻は 0 から 2 までを選ぶ。他の prompt との併用は選ばない"],
 });
 
 export const promptConsent = defineScope({
@@ -247,17 +267,17 @@ export const promptAbsent = defineScope({
 
 export const promptCombination = defineScope({
   name: "promptCombination",
-  summary: "許される prompt の併用。login と consent、select_account と login",
+  summary: "許される prompt の併用。login と consent、select_account と login、select_account と login と consent",
   values: valuesOf({
     ...wide,
     scenarios: [1, 2, 3],
-    prompts: ["login consent", "select_account login"],
+    prompts: ["login consent", "select_account login", "select_account login consent"],
   }),
   actions: [tick, startRequestAction, selectAccountAction, loginAction, consentAction, completeAction, cancelAction],
   invariants: [loginPromptHonored, consentPromptHonored, selectPromptHonored, consentRequired],
-  reaches: [reachLoginConsent, reachSelectLogin],
+  reaches: [reachLoginConsent, reachSelectLogin, reachSelectLoginConsent],
   mutants: [],
-  excluded: ["login と select_account と consent の3つの併用、create を含む併用は扱わない。禁止された併用は invalidRequest で扱う。max_age と id_token_hint は選ばない"],
+  excluded: ["create を含む併用は扱わない。禁止された併用は invalidRequest で扱う。max_age と id_token_hint は選ばない"],
 });
 
 export const maxAge = defineScope({
@@ -299,20 +319,41 @@ export const maxAgeTabs = defineScope({
 
 export const idTokenHint = defineScope({
   name: "idTokenHint",
-  summary: "id_token_hint と複数アカウント。ヒントと異なるアカウントではコードを発行しない",
+  summary: "id_token_hint と複数アカウント。ヒントと異なるアカウントではコードを発行しない。max_age と時刻の経過を同時に指定する",
   values: valuesOf({
     ...wide,
     browsers: ["b1"],
     clients: ["c1"],
     uris: ["uri_callback"],
+    maxAges: [undefined, 0, 1],
     hints: [undefined, "a1", "a2"],
     scenarios: [1, 2, 3],
   }),
   actions: [tick, startRequestAction, selectAccountAction, loginAction, consentAction, completeAction, logoutAction],
-  invariants: [hintHonored, consentRequired, sessionAtIssuance],
-  reaches: [reachHint, reachHintMismatch],
-  mutants: ["ignoreHint"],
-  excluded: ["id_token_hint と他の prompt、max_age の組み合わせは選ばない。ブラウザとクライアントは1個、リクエストは2個、時刻は 0 から 1 までを選ぶ"],
+  invariants: [hintHonored, maxAgeHonored, maxAgeZeroAuthenticated, consentRequired, sessionAtIssuance],
+  reaches: [reachHint, reachHintMismatch, reachMaxAgeHint],
+  mutants: ["ignoreHint", "maxAgeZeroIgnored"],
+  excluded: ["id_token_hint と他の prompt の組み合わせは選ばない。時刻は 0 から 1 までのため、max_age が 1 秒のときの期限切れは選ばない (max_age が 0 秒のときの期限切れは選ぶ)。max_age が 1 秒のときの期限切れと id_token_hint の組み合わせは maxAgeHint で扱う。ブラウザとクライアントは1個、リクエストは2個を選ぶ"],
+});
+
+export const maxAgeHint = defineScope({
+  name: "maxAgeHint",
+  summary: "max_age=1 と id_token_hint の同時使用と時刻の経過。max_age を超えた認証と、ヒントのアカウントと異なるアカウントのログインを組み合わせる",
+  values: valuesOf({
+    ...wide,
+    browsers: ["b1"],
+    clients: ["c1"],
+    uris: ["uri_callback"],
+    maxTime: 3,
+    maxAges: [1],
+    hints: [undefined, "a1", "a2"],
+    scenarios: [1, 2, 3],
+  }),
+  actions: [tick, startRequestAction, selectAccountAction, loginAction, consentAction, completeAction, logoutAction],
+  invariants: [hintHonored, maxAgeHonored, consentRequired, sessionAtIssuance],
+  reaches: [reachMaxAgeHint, reachMaxAgeStale],
+  mutants: ["skipMaxAge"],
+  excluded: ["max_age なしと max_age が 0 秒のときの id_token_hint との組み合わせは idTokenHint で扱う。id_token_hint と他の prompt の組み合わせは選ばない。ブラウザとクライアントは1個、リクエストは2個、時刻は 0 から 3 までを選ぶ"],
 });
 
 export const concurrentRequests = defineScope({
@@ -412,6 +453,6 @@ export const invalidRequest = defineScope({
 });
 
 export const scopes = [
-  promptNone, promptLogin, promptConsent, promptSelectAccount, promptCreate, promptAbsent, promptCombination,
-  maxAge, maxAgeTabs, idTokenHint, concurrentRequests, foreignBrowser, exchangeBinding, exchangeReplay, invalidRequest,
+  promptNone, promptLogin, promptLoginHint, promptConsent, promptSelectAccount, promptCreate, promptAbsent, promptCombination,
+  maxAge, maxAgeTabs, idTokenHint, maxAgeHint, concurrentRequests, foreignBrowser, exchangeBinding, exchangeReplay, invalidRequest,
 ] as const;

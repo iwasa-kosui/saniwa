@@ -40,6 +40,7 @@ export const promptTable = [
   ["prompt_create_login", "create login", ["Create", "Login"]],
   ["prompt_login_consent", "login consent", ["Login", "Consent"]],
   ["prompt_select_account_login", "select_account login", ["SelectAccount", "Login"]],
+  ["prompt_select_account_login_consent", "select_account login consent", ["SelectAccount", "Login", "Consent"]],
   ["prompt_unknown", "bogus", undefined],
   ["prompt_double_space", "login  consent", undefined],
   ["prompt_upper", "LOGIN", undefined],

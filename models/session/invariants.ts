@@ -384,6 +384,35 @@ export const reachHintMismatch = reach(
       None: () => bool(false),
     })),
 );
+export const reachSelectLoginConsent = issuedWith(
+  "reachSelectLoginConsent",
+  "prompt=select_account login consent でコードを発行できる",
+  ["SelectAccount", "Login", "Consent"],
+);
+export const reachMaxAgeHint = reach(
+  "reachMaxAgeHint",
+  "max_age と id_token_hint を同時に指定したリクエストでコードを発行できる",
+  issuances.exists("issuance", (issuance) =>
+    matchOption(requests.at(issuance.get("request")).get("maxAge"), {
+      Some: () =>
+        matchOption(requests.at(issuance.get("request")).get("idTokenHint"), {
+          Some: () => bool(true),
+          None: () => bool(false),
+        }),
+      None: () => bool(false),
+    })),
+);
+export const reachLoginHint = reach(
+  "reachLoginHint",
+  "prompt=login と id_token_hint を同時に指定したリクエストでコードを発行できる",
+  issuances.exists("issuance", (issuance) =>
+    requests.at(issuance.get("request")).get("prompts").eq(setLit(Prompt, Prompt.of("Login"))).and(
+      matchOption(requests.at(issuance.get("request")).get("idTokenHint"), {
+        Some: () => bool(true),
+        None: () => bool(false),
+      }),
+    )),
+);
 export const reachTwoRequests = reach(
   "reachTwoRequests",
   "2つのリクエストがそれぞれコードを発行する",
@@ -441,5 +470,5 @@ export const reaches = [
   reachNone, reachLogin, reachConsent, reachSelectAccount, reachCreate, reachNoPrompt, reachExchange,
   reachReplayRevoked, reachNoRedirect, reachLoginConsent, reachSelectLogin, reachMaxAge, reachMaxAgeStale,
   reachMaxAgeZero, reachMaxAgeZeroConsent, reachMaxAgeZeroTabs, reachHint, reachHintMismatch, reachTwoRequests, reachCancelled, reachLogoutMidway, reachCodeExpired,
-  reachConflictRejected,
+  reachConflictRejected, reachSelectLoginConsent, reachMaxAgeHint, reachLoginHint,
 ] as const;

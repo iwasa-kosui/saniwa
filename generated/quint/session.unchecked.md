@@ -13,7 +13,7 @@ Quint の検査は、次の抽象を前提にしている。抽象で置き換�
 - maxAgeChoices: 3 個の値の集合から選ぶ
 - hintChoices: 3 個の値の集合から選ぶ
 - uriChoices: 3 個の値の集合から選ぶ
-- promptChoices: 13 個の値の集合から選ぶ
+- promptChoices: 14 個の値の集合から選ぶ
 - verifierChoices: 3 個の値の集合から選ぶ
 - scenarioChoices: 4 個の値の集合から選ぶ
 - 時刻: 0 から maxTime までの整数。期間は秒を論理時刻の目盛りとして扱う
@@ -23,7 +23,7 @@ Quint の検査は、次の抽象を前提にしている。抽象で置き換�
 - RedirectUri: URI 型 (スキーム https、フラグメントなし、制約の出典 RFC 6749 3.1.2 (MUST)、RFC 6749 3.1.2.1 (SHOULD)、saniwa 設計判断 リダイレクトのスキーム (設計判断))を代表値 3 個 (uri_callback、uri_callback_slash、uri_attacker) に抽象。代表値以外の値と、型の制約 (長さ・文字集合・形式) の検査は範囲外。URI の正規化 (大文字小文字、パーセントエンコード、既定ポート) を伴う比較は検査していない。完全一致だけを扱う。
 - CodeVerifier: 文字列型 (文字集合 unreserved、長さ 43 以上、長さ 128 以下、制約の出典 RFC 7636 4.1 (強さの語なし))を代表値 3 個 (verifier_rfc、verifier_a、verifier_b) に抽象。代表値以外の値と、型の制約 (長さ・文字集合・形式) の検査は範囲外。code_verifier の形式の検査 (長さ 43 から 128、文字集合) は境界での検証として扱い、モデル検査では確認していない。
 - CodeChallenge: 文字列型 (文字集合 base64url、長さ 43 以上、長さ 43 以下)を代表値 3 個 (challenge_rfc、challenge_a、challenge_b) に抽象。代表値以外の値と、型の制約 (長さ・文字集合・形式) の検査は範囲外。code_challenge の形式の検査は、モデル検査では確認していない。
-- PromptParam: 文字列型 (文字集合 ascii、長さ 64 以下)を代表値 13 個 (prompt_empty、prompt_none、prompt_login、prompt_consent、prompt_select_account、prompt_create、prompt_none_login、prompt_create_login、prompt_login_consent、prompt_select_account_login、prompt_unknown、prompt_double_space、prompt_upper) に抽象。代表値以外の値と、型の制約 (長さ・文字集合・形式) の検査は範囲外。prompt の文字列は、代表値以外の文字列と長さの上限をモデル検査では確認していない。
+- PromptParam: 文字列型 (文字集合 ascii、長さ 64 以下)を代表値 14 個 (prompt_empty、prompt_none、prompt_login、prompt_consent、prompt_select_account、prompt_create、prompt_none_login、prompt_create_login、prompt_login_consent、prompt_select_account_login、prompt_select_account_login_consent、prompt_unknown、prompt_double_space、prompt_upper) に抽象。代表値以外の値と、型の制約 (長さ・文字集合・形式) の検査は範囲外。prompt の文字列は、代表値以外の文字列と長さの上限をモデル検査では確認していない。
 - Duration: 期間型 (単位 seconds)を整数に抽象。単位の換算と値の範囲の検査は範囲外。期間の単位の換算と上限 (86400 秒) の検査は範囲外。モデルでは秒を論理時刻の目盛りとして扱う。
 
 ## 関数の抽象
@@ -78,6 +78,28 @@ prompt=login。認証済みでも、そのリクエスト内で再認証する�
 - 対象の不変条件: loginPromptHonored、consentRequired、sessionAtIssuance
 - 到達確認: reachLogin、reachCancelled、reachLogoutMidway
 - 変異: skipLoginPrompt
+
+### promptLoginHint
+
+prompt=login と id_token_hint の同時使用。ヒントのアカウントと異なるアカウントのログインと、ヒントのアカウントの再認証を含む
+
+- accountIds: a1、a2
+- browserIds: b1
+- clientCandidates: c1、c2
+- requestIds: q1、q2
+- codeIds: k1、k2
+- tokenIds: t1
+- maxTime: 2
+- maxAgeChoices: なし
+- hintChoices: なし、a1、a2
+- uriChoices: uri_callback、uri_callback_slash
+- promptChoices: prompt_login
+- verifierChoices: verifier_rfc
+- scenarioChoices: 0、1、2、3
+- 有効なアクション: tick、startRequestAction、loginAction、consentAction、completeAction、cancelAction、logoutAction
+- 対象の不変条件: loginPromptHonored、hintHonored、consentRequired、sessionAtIssuance
+- 到達確認: reachLoginHint、reachHintMismatch
+- 変異: ignoreHint、skipLoginPrompt
 
 ### promptConsent
 
@@ -169,7 +191,7 @@ prompt の指定なし。未認証なら認証し、同意が無ければ同意�
 
 ### promptCombination
 
-許される prompt の併用。login と consent、select_account と login
+許される prompt の併用。login と consent、select_account と login、select_account と login と consent
 
 - accountIds: a1、a2
 - browserIds: b1、b2
@@ -181,12 +203,12 @@ prompt の指定なし。未認証なら認証し、同意が無ければ同意�
 - maxAgeChoices: なし
 - hintChoices: なし
 - uriChoices: uri_callback、uri_callback_slash
-- promptChoices: prompt_login_consent、prompt_select_account_login
+- promptChoices: prompt_login_consent、prompt_select_account_login、prompt_select_account_login_consent
 - verifierChoices: verifier_rfc
 - scenarioChoices: 1、2、3
 - 有効なアクション: tick、startRequestAction、selectAccountAction、loginAction、consentAction、completeAction、cancelAction
 - 対象の不変条件: loginPromptHonored、consentPromptHonored、selectPromptHonored、consentRequired
-- 到達確認: reachLoginConsent、reachSelectLogin
+- 到達確認: reachLoginConsent、reachSelectLogin、reachSelectLoginConsent
 - 変異: なし
 
 ### maxAge
@@ -235,7 +257,7 @@ max_age と時刻の経過。max_age=0 は prompt=login と同じ扱いになる
 
 ### idTokenHint
 
-id_token_hint と複数アカウント。ヒントと異なるアカウントではコードを発行しない
+id_token_hint と複数アカウント。ヒントと異なるアカウントではコードを発行しない。max_age と時刻の経過を同時に指定する
 
 - accountIds: a1、a2
 - browserIds: b1
@@ -244,16 +266,38 @@ id_token_hint と複数アカウント。ヒントと異なるアカウントで
 - codeIds: k1、k2
 - tokenIds: t1
 - maxTime: 1
-- maxAgeChoices: なし
+- maxAgeChoices: なし、0 秒、1 秒
 - hintChoices: なし、a1、a2
 - uriChoices: uri_callback
 - promptChoices: prompt_empty
 - verifierChoices: verifier_rfc
 - scenarioChoices: 1、2、3
 - 有効なアクション: tick、startRequestAction、selectAccountAction、loginAction、consentAction、completeAction、logoutAction
-- 対象の不変条件: hintHonored、consentRequired、sessionAtIssuance
-- 到達確認: reachHint、reachHintMismatch
-- 変異: ignoreHint
+- 対象の不変条件: hintHonored、maxAgeHonored、maxAgeZeroAuthenticated、consentRequired、sessionAtIssuance
+- 到達確認: reachHint、reachHintMismatch、reachMaxAgeHint
+- 変異: ignoreHint、maxAgeZeroIgnored
+
+### maxAgeHint
+
+max_age=1 と id_token_hint の同時使用と時刻の経過。max_age を超えた認証と、ヒントのアカウントと異なるアカウントのログインを組み合わせる
+
+- accountIds: a1、a2
+- browserIds: b1
+- clientCandidates: c1
+- requestIds: q1、q2
+- codeIds: k1、k2
+- tokenIds: t1
+- maxTime: 3
+- maxAgeChoices: 1 秒
+- hintChoices: なし、a1、a2
+- uriChoices: uri_callback
+- promptChoices: prompt_empty
+- verifierChoices: verifier_rfc
+- scenarioChoices: 1、2、3
+- 有効なアクション: tick、startRequestAction、selectAccountAction、loginAction、consentAction、completeAction、logoutAction
+- 対象の不変条件: hintHonored、maxAgeHonored、consentRequired、sessionAtIssuance
+- 到達確認: reachMaxAgeHint、reachMaxAgeStale
+- 変異: skipMaxAge
 
 ### concurrentRequests
 
@@ -357,7 +401,7 @@ id_token_hint と複数アカウント。ヒントと異なるアカウントで
 - maxAgeChoices: なし、0 秒、1 秒
 - hintChoices: なし、a1、a2
 - uriChoices: uri_callback、uri_callback_slash、uri_attacker
-- promptChoices: prompt_empty、prompt_none、prompt_login、prompt_consent、prompt_select_account、prompt_create、prompt_none_login、prompt_create_login、prompt_login_consent、prompt_select_account_login、prompt_unknown、prompt_double_space、prompt_upper
+- promptChoices: prompt_empty、prompt_none、prompt_login、prompt_consent、prompt_select_account、prompt_create、prompt_none_login、prompt_create_login、prompt_login_consent、prompt_select_account_login、prompt_select_account_login_consent、prompt_unknown、prompt_double_space、prompt_upper
 - verifierChoices: verifier_rfc、verifier_a、verifier_b
 - scenarioChoices: 0、1、2、3
 - 有効なアクション: startRequestAction
@@ -365,22 +409,363 @@ id_token_hint と複数アカウント。ヒントと異なるアカウントで
 - 到達確認: reachNoRedirect、reachConflictRejected
 - 変異: acceptConflict、looseRedirectMatch
 
-## scope の分割で検査から外れる組み合わせ
+## scope の値の絞り込みで検査から外れるもの (判定に影響する)
 
 - 値の組み合わせ: 各 scope は、その scope が選ぶ値の直積だけを探索する。異なる scope の値をまたぐ組み合わせは、どの scope でも探索していない。
 - 個数: アカウント、ブラウザ、クライアント、リクエスト、コード、トークンの個数は、どの scope でも有限である。個数を増やした場合の振る舞いは検査していない。
 - promptNone: prompt=none と他の値の併用は invalidRequest で扱う。コードの交換は扱わない。ブラウザとクライアントは2個、リクエストは2個までを選ぶ
-- promptLogin: max_age と id_token_hint は選ばない。コードの交換は扱わない。ブラウザとクライアントは2個、リクエストは2個、時刻は 0 から 1 までを選ぶ。他の prompt との併用は promptCombination と invalidRequest で扱う
+- promptLogin: max_age と id_token_hint は選ばない。id_token_hint との併用は promptLoginHint で扱う。コードの交換は扱わない。ブラウザとクライアントは2個、リクエストは2個、時刻は 0 から 1 までを選ぶ。他の prompt との併用は promptCombination と invalidRequest で扱う
+- promptLoginHint: max_age は選ばない。コードの交換は扱わない。ブラウザは1個、リクエストは2個、時刻は 0 から 2 までを選ぶ。他の prompt との併用は選ばない
 - promptConsent: max_age と id_token_hint は選ばない。コードの交換は扱わない。ブラウザとクライアントは2個、リクエストは2個、時刻は 0 から 1 までを選ぶ。他の prompt との併用は promptCombination と invalidRequest で扱う
 - promptSelectAccount: max_age と id_token_hint は選ばない。コードの交換は扱わない。ブラウザとクライアントは2個、リクエストは2個、時刻は 0 から 1 までを選ぶ。他の prompt との併用は promptCombination と invalidRequest で扱う
 - promptCreate: max_age と id_token_hint は選ばない。コードの交換は扱わない。ブラウザとクライアントは2個、リクエストは2個、時刻は 0 から 1 までを選ぶ。他の prompt との併用は promptCombination と invalidRequest で扱う
 - promptAbsent: max_age と id_token_hint は選ばない。コードの交換は扱わない。ブラウザとクライアントは2個、リクエストは2個、時刻は 0 から 1 までを選ぶ。他の prompt との併用は promptCombination と invalidRequest で扱う
-- promptCombination: login と select_account と consent の3つの併用、create を含む併用は扱わない。禁止された併用は invalidRequest で扱う。max_age と id_token_hint は選ばない
+- promptCombination: create を含む併用は扱わない。禁止された併用は invalidRequest で扱う。max_age と id_token_hint は選ばない
 - maxAge: max_age と他の prompt の組み合わせ、id_token_hint は選ばない。時刻は 0 から 3 まで、max_age は なし、0 秒、1 秒を選ぶ。ブラウザは1個である
 - maxAgeTabs: アカウント、ブラウザ、クライアントは1個、max_age は 0 秒だけを選ぶ。max_age と他の prompt の組み合わせ、id_token_hint は選ばない。時刻は 0 から 2 までである
-- idTokenHint: id_token_hint と他の prompt、max_age の組み合わせは選ばない。ブラウザとクライアントは1個、リクエストは2個、時刻は 0 から 1 までを選ぶ
+- idTokenHint: id_token_hint と他の prompt の組み合わせは選ばない。時刻は 0 から 1 までのため、max_age が 1 秒のときの期限切れは選ばない (max_age が 0 秒のときの期限切れは選ぶ)。max_age が 1 秒のときの期限切れと id_token_hint の組み合わせは maxAgeHint で扱う。ブラウザとクライアントは1個、リクエストは2個を選ぶ
+- maxAgeHint: max_age なしと max_age が 0 秒のときの id_token_hint との組み合わせは idTokenHint で扱う。id_token_hint と他の prompt の組み合わせは選ばない。ブラウザとクライアントは1個、リクエストは2個、時刻は 0 から 3 までを選ぶ
 - concurrentRequests: 3つ以上のリクエストは扱わない。max_age と id_token_hint は選ばない
 - foreignBrowser: max_age と id_token_hint は選ばない。ブラウザは2個、リクエストは2個までを選ぶ
 - exchangeBinding: コードの発行までの操作 (認証、同意、選択) は扱わない。初期状態でログインと同意が済んでいる。攻撃者の redirect_uri は選ばない
 - exchangeReplay: 束縛した値の不一致は exchangeBinding で扱う。コードの発行までの操作は扱わない。攻撃者の redirect_uri と3つ目の code_verifier は選ばない
 - invalidRequest: リクエストの開始の1手だけを探索する。開始後の操作と、2つ目のリクエストは扱わない
+
+## 影響錐の縮約で除いたもの (判定に影響しない)
+
+scope ごとに、不変条件と到達確認を影響錐が近いものにまとめ、まとめた対象の判定に影響しない要素を、検査用の Quint から除く。値の集合は絞らないので、値の組み合わせは失われない。全体のモデル session.qnt は縮約しない。
+
+除くのは、対象の式が読まない状態変数と、その状態変数への代入、錐の中の状態変数を変えないアクション、使われなくなった選択、束縛、定数、関数である。錐の中の状態変数を変えるアクションのガードが読む状態変数は、除かずに錐へ加える。選択は、空の集合から選ぶと実行できなくなるため、定数の集合から選び、空でないと分かるものだけを除く。
+
+状態変数の中のレコードは、縮約後の式のどこからも読まれず、その値が読まれる項目の値にも影響しない項目を除く。レコード全体を比較する型、Set の要素の数や有無を調べる型、Map のキーになる型の項目は、同一性に関わるため除かない。すべての項目が不要になったレコードは、常に true の項目 present を 1 個だけ持たせる。
+
+### promptNone
+
+- 生成物: session.promptNone.1.qnt
+  - 対象の不変条件: consentRequired、maxAgeHonored、maxAgeZeroAuthenticated、hintHonored、sessionAtIssuance
+  - 対象の到達確認: reachNone、reachMaxAge
+  - 残した状態変数: sessions、consents、requests、codes、clock、events、issuances
+  - 除いた状態変数: accounts、tokens、cancellations、grants、replayed
+  - 除いたアクション: なし
+  - 除いた定数: codeLifetime、tokenIds、verifierChoices
+  - 除いた関数: s256Challenge、hintMismatch、originMatches、acceptOperation、settle、authenticationFor、selectAccount、loginAccount、giveConsent、registerAccount、cancelRequest、completeRequest、doneOf、authenticatedOf、eventsOf、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf
+  - 除いた選択と束縛: 2 個 (除いたアクションのものを含む)
+  - 除いたレコードの項目: AuthRequest の browser、redirectUri、codeChallenge、state、StartParams の browser、codeChallenge、Code の client、redirectUri、codeChallenge、expiresAt、state、Context の accounts、Event の browser、replacedExpired、Issuance の code、authenticatedAt
+- 生成物: session.promptNone.2.qnt
+  - 対象の不変条件: nonePendingNever
+  - 対象の到達確認: なし
+  - 残した状態変数: sessions、consents、requests、codes、clock
+  - 除いた状態変数: accounts、tokens、events、cancellations、issuances、grants、replayed
+  - 除いたアクション: なし
+  - 除いた定数: codeLifetime、tokenIds、verifierChoices
+  - 除いた関数: s256Challenge、hintMismatch、authTimeOf、originMatches、acceptOperation、settle、authenticationFor、selectAccount、loginAccount、giveConsent、registerAccount、cancelRequest、completeRequest、doneOf、authenticatedOf、eventsOf、issuanceOf、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf
+  - 除いた選択と束縛: 2 個 (除いたアクションのものを含む)
+  - 除いたレコードの項目: AuthRequest の browser、redirectUri、codeChallenge、StartParams の browser、codeChallenge、Code の account、client、redirectUri、codeChallenge、authTime、expiresAt、state、Context の accounts
+
+### promptLogin
+
+- 生成物: session.promptLogin.1.qnt
+  - 対象の不変条件: loginPromptHonored、consentRequired、sessionAtIssuance
+  - 対象の到達確認: reachLogin
+  - 残した状態変数: accounts、sessions、consents、requests、codes、clock、events、issuances
+  - 除いた状態変数: tokens、cancellations、grants、replayed
+  - 除いたアクション: なし
+  - 除いた定数: codeLifetime、tokenIds、verifierChoices
+  - 除いた関数: s256Challenge、authTimeOf、authenticationFor、selectAccount、registerAccount、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf
+  - 除いた選択と束縛: 2 個 (除いたアクションのものを含む)
+  - 除いたレコードの項目: AuthRequest の redirectUri、codeChallenge、StartParams の codeChallenge、Code の client、redirectUri、codeChallenge、authTime、expiresAt、state、Event の browser、replacedExpired、Issuance の code、authTime、at、authenticatedAt
+- 生成物: session.promptLogin.2.qnt
+  - 対象の不変条件: なし
+  - 対象の到達確認: reachCancelled、reachLogoutMidway
+  - 残した状態変数: accounts、sessions、consents、requests、codes、clock、cancellations
+  - 除いた状態変数: tokens、events、issuances、grants、replayed
+  - 除いたアクション: なし
+  - 除いた定数: codeLifetime、tokenIds、verifierChoices
+  - 除いた関数: s256Challenge、authTimeOf、authenticationFor、selectAccount、registerAccount、doneOf、authenticatedOf、eventsOf、issuanceOf、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf
+  - 除いた選択と束縛: 2 個 (除いたアクションのものを含む)
+  - 除いたレコードの項目: AuthRequest の redirectUri、codeChallenge、StartParams の codeChallenge、Code の account、client、redirectUri、codeChallenge、authTime、expiresAt、state
+
+### promptLoginHint
+
+- 生成物: session.promptLoginHint.1.qnt
+  - 対象の不変条件: loginPromptHonored、hintHonored、consentRequired、sessionAtIssuance
+  - 対象の到達確認: reachLoginHint
+  - 残した状態変数: accounts、sessions、consents、requests、codes、clock、events、issuances
+  - 除いた状態変数: tokens、cancellations、grants、replayed
+  - 除いたアクション: なし
+  - 除いた定数: codeLifetime、tokenIds、verifierChoices
+  - 除いた関数: s256Challenge、authTimeOf、authenticationFor、selectAccount、registerAccount、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf
+  - 除いた選択と束縛: 2 個 (除いたアクションのものを含む)
+  - 除いたレコードの項目: AuthRequest の redirectUri、codeChallenge、StartParams の codeChallenge、Code の client、redirectUri、codeChallenge、authTime、expiresAt、state、Event の browser、replacedExpired、Issuance の code、authTime、at、authenticatedAt
+- 生成物: session.promptLoginHint.2.qnt
+  - 対象の不変条件: なし
+  - 対象の到達確認: reachHintMismatch
+  - 残した状態変数: accounts、sessions、consents、requests、codes、clock
+  - 除いた状態変数: tokens、events、cancellations、issuances、grants、replayed
+  - 除いたアクション: なし
+  - 除いた定数: codeLifetime、tokenIds、verifierChoices
+  - 除いた関数: s256Challenge、authTimeOf、authenticationFor、selectAccount、registerAccount、doneOf、authenticatedOf、eventsOf、issuanceOf、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf
+  - 除いた選択と束縛: 2 個 (除いたアクションのものを含む)
+  - 除いたレコードの項目: AuthRequest の redirectUri、codeChallenge、StartParams の codeChallenge、Code の account、client、redirectUri、codeChallenge、authTime、expiresAt、state
+
+### promptConsent
+
+- 生成物: session.promptConsent.1.qnt
+  - 対象の不変条件: consentPromptHonored、consentRequired、sessionAtIssuance
+  - 対象の到達確認: reachConsent
+  - 残した状態変数: accounts、sessions、consents、requests、codes、clock、events、issuances
+  - 除いた状態変数: tokens、cancellations、grants、replayed
+  - 除いたアクション: なし
+  - 除いた定数: codeLifetime、tokenIds、verifierChoices
+  - 除いた関数: s256Challenge、authTimeOf、authenticationFor、selectAccount、registerAccount、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf
+  - 除いた選択と束縛: 2 個 (除いたアクションのものを含む)
+  - 除いたレコードの項目: AuthRequest の redirectUri、codeChallenge、StartParams の codeChallenge、Code の client、redirectUri、codeChallenge、authTime、expiresAt、state、Event の browser、replacedExpired、Issuance の code、authTime、at、authenticatedAt
+- 生成物: session.promptConsent.2.qnt
+  - 対象の不変条件: なし
+  - 対象の到達確認: reachCancelled、reachLogoutMidway
+  - 残した状態変数: accounts、sessions、consents、requests、codes、clock、cancellations
+  - 除いた状態変数: tokens、events、issuances、grants、replayed
+  - 除いたアクション: なし
+  - 除いた定数: codeLifetime、tokenIds、verifierChoices
+  - 除いた関数: s256Challenge、authTimeOf、authenticationFor、selectAccount、registerAccount、doneOf、authenticatedOf、eventsOf、issuanceOf、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf
+  - 除いた選択と束縛: 2 個 (除いたアクションのものを含む)
+  - 除いたレコードの項目: AuthRequest の redirectUri、codeChallenge、StartParams の codeChallenge、Code の account、client、redirectUri、codeChallenge、authTime、expiresAt、state
+
+### promptSelectAccount
+
+- 生成物: session.promptSelectAccount.1.qnt
+  - 対象の不変条件: selectPromptHonored、consentRequired、sessionAtIssuance
+  - 対象の到達確認: reachSelectAccount
+  - 残した状態変数: accounts、sessions、consents、requests、codes、clock、events、issuances
+  - 除いた状態変数: tokens、cancellations、grants、replayed
+  - 除いたアクション: なし
+  - 除いた定数: codeLifetime、tokenIds、verifierChoices
+  - 除いた関数: s256Challenge、authTimeOf、registerAccount、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf
+  - 除いた選択と束縛: 2 個 (除いたアクションのものを含む)
+  - 除いたレコードの項目: AuthRequest の redirectUri、codeChallenge、StartParams の codeChallenge、Code の client、redirectUri、codeChallenge、authTime、expiresAt、state、Event の browser、replacedExpired、Issuance の code、authTime、at、authenticatedAt
+- 生成物: session.promptSelectAccount.2.qnt
+  - 対象の不変条件: なし
+  - 対象の到達確認: reachCancelled、reachLogoutMidway
+  - 残した状態変数: accounts、sessions、consents、requests、codes、clock、cancellations
+  - 除いた状態変数: tokens、events、issuances、grants、replayed
+  - 除いたアクション: なし
+  - 除いた定数: codeLifetime、tokenIds、verifierChoices
+  - 除いた関数: s256Challenge、authTimeOf、registerAccount、doneOf、authenticatedOf、eventsOf、issuanceOf、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf
+  - 除いた選択と束縛: 2 個 (除いたアクションのものを含む)
+  - 除いたレコードの項目: AuthRequest の redirectUri、codeChallenge、StartParams の codeChallenge、Code の account、client、redirectUri、codeChallenge、authTime、expiresAt、state
+
+### promptCreate
+
+- 生成物: session.promptCreate.1.qnt
+  - 対象の不変条件: createPromptHonored、consentRequired、sessionAtIssuance
+  - 対象の到達確認: reachCreate
+  - 残した状態変数: accounts、sessions、consents、requests、codes、clock、events、issuances
+  - 除いた状態変数: tokens、cancellations、grants、replayed
+  - 除いたアクション: なし
+  - 除いた定数: codeLifetime、tokenIds、verifierChoices
+  - 除いた関数: s256Challenge、authTimeOf、authenticationFor、selectAccount、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf
+  - 除いた選択と束縛: 2 個 (除いたアクションのものを含む)
+  - 除いたレコードの項目: AuthRequest の redirectUri、codeChallenge、StartParams の codeChallenge、Code の client、redirectUri、codeChallenge、authTime、expiresAt、state、Event の browser、replacedExpired、Issuance の code、authTime、at、authenticatedAt
+- 生成物: session.promptCreate.2.qnt
+  - 対象の不変条件: なし
+  - 対象の到達確認: reachCancelled、reachLogoutMidway
+  - 残した状態変数: accounts、sessions、consents、requests、codes、clock、cancellations
+  - 除いた状態変数: tokens、events、issuances、grants、replayed
+  - 除いたアクション: なし
+  - 除いた定数: codeLifetime、tokenIds、verifierChoices
+  - 除いた関数: s256Challenge、authTimeOf、authenticationFor、selectAccount、doneOf、authenticatedOf、eventsOf、issuanceOf、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf
+  - 除いた選択と束縛: 2 個 (除いたアクションのものを含む)
+  - 除いたレコードの項目: AuthRequest の redirectUri、codeChallenge、StartParams の codeChallenge、Code の account、client、redirectUri、codeChallenge、authTime、expiresAt、state
+
+### promptAbsent
+
+- 生成物: session.promptAbsent.1.qnt
+  - 対象の不変条件: consentRequired、sessionAtIssuance、hintHonored
+  - 対象の到達確認: reachNoPrompt、reachLogoutMidway
+  - 残した状態変数: accounts、sessions、consents、requests、codes、clock、issuances
+  - 除いた状態変数: tokens、events、cancellations、grants、replayed
+  - 除いたアクション: なし
+  - 除いた定数: codeLifetime、tokenIds、verifierChoices
+  - 除いた関数: s256Challenge、authTimeOf、registerAccount、doneOf、eventsOf、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf
+  - 除いた選択と束縛: 2 個 (除いたアクションのものを含む)
+  - 除いたレコードの項目: AuthRequest の redirectUri、codeChallenge、StartParams の codeChallenge、Code の client、redirectUri、codeChallenge、authTime、expiresAt、state、Issuance の code、authTime、at、authenticatedAt
+- 生成物: session.promptAbsent.2.qnt
+  - 対象の不変条件: なし
+  - 対象の到達確認: reachCancelled
+  - 残した状態変数: accounts、sessions、consents、requests、codes、clock、cancellations
+  - 除いた状態変数: tokens、events、issuances、grants、replayed
+  - 除いたアクション: なし
+  - 除いた定数: codeLifetime、tokenIds、verifierChoices
+  - 除いた関数: s256Challenge、authTimeOf、registerAccount、doneOf、authenticatedOf、eventsOf、issuanceOf、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf
+  - 除いた選択と束縛: 2 個 (除いたアクションのものを含む)
+  - 除いたレコードの項目: AuthRequest の redirectUri、codeChallenge、StartParams の codeChallenge、Code の account、client、redirectUri、codeChallenge、authTime、expiresAt、state
+
+### promptCombination
+
+- 生成物: session.promptCombination.qnt
+  - 対象の不変条件: loginPromptHonored、consentPromptHonored、selectPromptHonored、consentRequired
+  - 対象の到達確認: reachLoginConsent、reachSelectLogin、reachSelectLoginConsent
+  - 残した状態変数: accounts、sessions、consents、requests、codes、clock、events、issuances
+  - 除いた状態変数: tokens、cancellations、grants、replayed
+  - 除いたアクション: なし
+  - 除いた定数: codeLifetime、tokenIds、verifierChoices
+  - 除いた関数: s256Challenge、authTimeOf、registerAccount、logoutAccount、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf
+  - 除いた選択と束縛: 2 個 (除いたアクションのものを含む)
+  - 除いたレコードの項目: AuthRequest の redirectUri、codeChallenge、StartParams の codeChallenge、Code の client、redirectUri、codeChallenge、authTime、expiresAt、state、Event の browser、replacedExpired、Issuance の code、authTime、at、hadSession、authenticatedAt
+
+### maxAge
+
+- 生成物: session.maxAge.qnt
+  - 対象の不変条件: maxAgeHonored、maxAgeZeroAuthenticated、consentRequired、sessionAtIssuance
+  - 対象の到達確認: reachMaxAge、reachMaxAgeStale、reachMaxAgeZero、reachMaxAgeZeroConsent
+  - 残した状態変数: accounts、sessions、consents、requests、codes、clock、events、issuances
+  - 除いた状態変数: tokens、cancellations、grants、replayed
+  - 除いたアクション: なし
+  - 除いた定数: codeLifetime、tokenIds、verifierChoices
+  - 除いた関数: s256Challenge、authenticationFor、selectAccount、registerAccount、cancelRequest、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf
+  - 除いた選択と束縛: 2 個 (除いたアクションのものを含む)
+  - 除いたレコードの項目: AuthRequest の redirectUri、codeChallenge、StartParams の codeChallenge、Code の client、redirectUri、codeChallenge、expiresAt、state、Event の browser、Issuance の code、authenticatedAt
+
+### maxAgeTabs
+
+- 生成物: session.maxAgeTabs.qnt
+  - 対象の不変条件: maxAgeHonored、maxAgeZeroAuthenticated、consentRequired、sessionAtIssuance
+  - 対象の到達確認: reachMaxAgeZeroTabs
+  - 残した状態変数: accounts、sessions、consents、requests、codes、clock、events、issuances
+  - 除いた状態変数: tokens、cancellations、grants、replayed
+  - 除いたアクション: なし
+  - 除いた定数: codeLifetime、tokenIds、verifierChoices
+  - 除いた関数: s256Challenge、selectAccount、registerAccount、cancelRequest、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf
+  - 除いた選択と束縛: 2 個 (除いたアクションのものを含む)
+  - 除いたレコードの項目: AuthRequest の redirectUri、codeChallenge、StartParams の codeChallenge、Code の client、redirectUri、codeChallenge、expiresAt、state、Event の browser、replacedExpired、Issuance の code
+
+### idTokenHint
+
+- 生成物: session.idTokenHint.1.qnt
+  - 対象の不変条件: hintHonored、maxAgeHonored、maxAgeZeroAuthenticated、consentRequired、sessionAtIssuance
+  - 対象の到達確認: reachHint、reachMaxAgeHint
+  - 残した状態変数: accounts、sessions、consents、requests、codes、clock、events、issuances
+  - 除いた状態変数: tokens、cancellations、grants、replayed
+  - 除いたアクション: なし
+  - 除いた定数: codeLifetime、tokenIds、verifierChoices
+  - 除いた関数: s256Challenge、registerAccount、cancelRequest、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf
+  - 除いた選択と束縛: 2 個 (除いたアクションのものを含む)
+  - 除いたレコードの項目: AuthRequest の redirectUri、codeChallenge、StartParams の codeChallenge、Code の client、redirectUri、codeChallenge、expiresAt、state、Event の browser、replacedExpired、Issuance の code、authenticatedAt
+- 生成物: session.idTokenHint.2.qnt
+  - 対象の不変条件: なし
+  - 対象の到達確認: reachHintMismatch
+  - 残した状態変数: accounts、sessions、consents、requests、codes、clock
+  - 除いた状態変数: tokens、events、cancellations、issuances、grants、replayed
+  - 除いたアクション: なし
+  - 除いた定数: codeLifetime、tokenIds、verifierChoices
+  - 除いた関数: s256Challenge、authTimeOf、registerAccount、cancelRequest、doneOf、authenticatedOf、eventsOf、issuanceOf、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf
+  - 除いた選択と束縛: 2 個 (除いたアクションのものを含む)
+  - 除いたレコードの項目: AuthRequest の redirectUri、codeChallenge、StartParams の codeChallenge、Code の account、client、redirectUri、codeChallenge、authTime、expiresAt、state
+
+### maxAgeHint
+
+- 生成物: session.maxAgeHint.qnt
+  - 対象の不変条件: hintHonored、maxAgeHonored、consentRequired、sessionAtIssuance
+  - 対象の到達確認: reachMaxAgeHint、reachMaxAgeStale
+  - 残した状態変数: accounts、sessions、consents、requests、codes、clock、events、issuances
+  - 除いた状態変数: tokens、cancellations、grants、replayed
+  - 除いたアクション: なし
+  - 除いた定数: codeLifetime、tokenIds、verifierChoices
+  - 除いた関数: s256Challenge、registerAccount、cancelRequest、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf
+  - 除いた選択と束縛: 2 個 (除いたアクションのものを含む)
+  - 除いたレコードの項目: AuthRequest の redirectUri、codeChallenge、StartParams の codeChallenge、Code の client、redirectUri、codeChallenge、expiresAt、state、Event の browser、Issuance の code、authenticatedAt
+
+### concurrentRequests
+
+- 生成物: session.concurrentRequests.qnt
+  - 対象の不変条件: loginPromptHonored、consentRequired、sessionAtIssuance
+  - 対象の到達確認: reachTwoRequests、reachLogin
+  - 残した状態変数: accounts、sessions、consents、requests、codes、clock、events、issuances
+  - 除いた状態変数: tokens、cancellations、grants、replayed
+  - 除いたアクション: なし
+  - 除いた定数: codeLifetime、tokenIds、verifierChoices
+  - 除いた関数: s256Challenge、authTimeOf、authenticationFor、selectAccount、registerAccount、cancelRequest、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf
+  - 除いた選択と束縛: 2 個 (除いたアクションのものを含む)
+  - 除いたレコードの項目: AuthRequest の redirectUri、codeChallenge、StartParams の codeChallenge、Code の client、redirectUri、codeChallenge、authTime、expiresAt、state、Event の browser、replacedExpired、Issuance の code、authTime、at、authenticatedAt
+
+### foreignBrowser
+
+- 生成物: session.foreignBrowser.1.qnt
+  - 対象の不変条件: foreignBrowserDenied
+  - 対象の到達確認: reachCancelled
+  - 残した状態変数: accounts、sessions、consents、requests、codes、clock、events、cancellations
+  - 除いた状態変数: tokens、issuances、grants、replayed
+  - 除いたアクション: なし
+  - 除いた定数: codeLifetime、tokenIds、verifierChoices
+  - 除いた関数: s256Challenge、authTimeOf、authenticationFor、selectAccount、registerAccount、authenticatedOf、issuanceOf、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf
+  - 除いた選択と束縛: 2 個 (除いたアクションのものを含む)
+  - 除いたレコードの項目: AuthRequest の redirectUri、codeChallenge、StartParams の codeChallenge、Code の account、client、redirectUri、codeChallenge、authTime、expiresAt、state、Event の kind、account、replacedExpired
+- 生成物: session.foreignBrowser.2.qnt
+  - 対象の不変条件: loginPromptHonored、consentRequired、sessionAtIssuance
+  - 対象の到達確認: reachLogin
+  - 残した状態変数: accounts、sessions、consents、requests、codes、clock、events、issuances
+  - 除いた状態変数: tokens、cancellations、grants、replayed
+  - 除いたアクション: なし
+  - 除いた定数: codeLifetime、tokenIds、verifierChoices
+  - 除いた関数: s256Challenge、authTimeOf、authenticationFor、selectAccount、registerAccount、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf
+  - 除いた選択と束縛: 2 個 (除いたアクションのものを含む)
+  - 除いたレコードの項目: AuthRequest の redirectUri、codeChallenge、StartParams の codeChallenge、Code の client、redirectUri、codeChallenge、authTime、expiresAt、state、Event の browser、replacedExpired、Issuance の code、authTime、at、authenticatedAt
+
+### exchangeBinding
+
+- 生成物: session.exchangeBinding.qnt
+  - 対象の不変条件: exchangeBound、singleExchange
+  - 対象の到達確認: reachExchange、reachCodeExpired
+  - 残した状態変数: sessions、consents、requests、codes、tokens、clock、grants
+  - 除いた状態変数: accounts、events、cancellations、issuances、replayed
+  - 除いたアクション: なし
+  - 除いた定数: accountIds
+  - 除いた関数: hintMismatch、authTimeOf、originMatches、acceptOperation、settle、authenticationFor、selectAccount、loginAccount、giveConsent、registerAccount、cancelRequest、completeRequest、logoutAccount、doneOf、authenticatedOf、eventsOf、issuanceOf
+  - 除いた選択と束縛: 0 個 (除いたアクションのものを含む)
+  - 除いたレコードの項目: AuthRequest の browser、state、StartParams の browser、Code の account、authTime、Token の account、client、state、Context の accounts
+
+### exchangeReplay
+
+- 生成物: session.exchangeReplay.1.qnt
+  - 対象の不変条件: singleExchange
+  - 対象の到達確認: reachExchange
+  - 残した状態変数: sessions、consents、requests、codes、tokens、clock、grants
+  - 除いた状態変数: accounts、events、cancellations、issuances、replayed
+  - 除いたアクション: なし
+  - 除いた定数: accountIds
+  - 除いた関数: hintMismatch、authTimeOf、originMatches、acceptOperation、settle、authenticationFor、selectAccount、loginAccount、giveConsent、registerAccount、cancelRequest、completeRequest、logoutAccount、doneOf、authenticatedOf、eventsOf、issuanceOf
+  - 除いた選択と束縛: 0 個 (除いたアクションのものを含む)
+  - 除いたレコードの項目: AuthRequest の browser、state、StartParams の browser、Code の account、authTime、Token の account、client、state、Context の accounts
+- 生成物: session.exchangeReplay.2.qnt
+  - 対象の不変条件: replayRevokesTokens
+  - 対象の到達確認: reachReplayRevoked
+  - 残した状態変数: sessions、consents、requests、codes、tokens、clock、replayed
+  - 除いた状態変数: accounts、events、cancellations、issuances、grants
+  - 除いたアクション: なし
+  - 除いた定数: accountIds
+  - 除いた関数: hintMismatch、authTimeOf、originMatches、acceptOperation、settle、authenticationFor、selectAccount、loginAccount、giveConsent、registerAccount、cancelRequest、completeRequest、logoutAccount、doneOf、authenticatedOf、eventsOf、issuanceOf、grantOf
+  - 除いた選択と束縛: 0 個 (除いたアクションのものを含む)
+  - 除いたレコードの項目: AuthRequest の browser、state、StartParams の browser、Code の account、authTime、Token の account、client、Context の accounts
+
+### invalidRequest
+
+- 生成物: session.invalidRequest.1.qnt
+  - 対象の不変条件: consentRequired、hintHonored、maxAgeHonored、sessionAtIssuance
+  - 対象の到達確認: なし
+  - 残した状態変数: sessions、consents、requests、codes、clock、events、issuances
+  - 除いた状態変数: accounts、tokens、cancellations、grants、replayed
+  - 除いたアクション: なし
+  - 除いた定数: codeLifetime、accountIds、tokenIds、maxTime、verifierChoices
+  - 除いた関数: s256Challenge、hintMismatch、originMatches、acceptOperation、settle、authenticationFor、selectAccount、loginAccount、giveConsent、registerAccount、cancelRequest、completeRequest、logoutAccount、doneOf、authenticatedOf、eventsOf、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf
+  - 除いた選択と束縛: 2 個 (除いたアクションのものを含む)
+  - 除いたレコードの項目: AuthRequest の browser、redirectUri、codeChallenge、state、StartParams の browser、codeChallenge、Code の client、redirectUri、codeChallenge、expiresAt、state、Context の accounts、Event の browser、replacedExpired、Issuance の code、authenticatedAt
+- 生成物: session.invalidRequest.2.qnt
+  - 対象の不変条件: conflictRejected、invalidDestinationNotRedirected、nonePendingNever
+  - 対象の到達確認: reachNoRedirect、reachConflictRejected
+  - 残した状態変数: sessions、consents、requests、codes、clock
+  - 除いた状態変数: accounts、tokens、events、cancellations、issuances、grants、replayed
+  - 除いたアクション: なし
+  - 除いた定数: codeLifetime、accountIds、tokenIds、maxTime、verifierChoices
+  - 除いた関数: s256Challenge、hintMismatch、authTimeOf、originMatches、acceptOperation、settle、authenticationFor、selectAccount、loginAccount、giveConsent、registerAccount、cancelRequest、completeRequest、logoutAccount、doneOf、authenticatedOf、eventsOf、issuanceOf、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf
+  - 除いた選択と束縛: 2 個 (除いたアクションのものを含む)
+  - 除いたレコードの項目: AuthRequest の browser、codeChallenge、StartParams の browser、codeChallenge、Code の account、client、redirectUri、codeChallenge、authTime、expiresAt、state、Context の accounts
