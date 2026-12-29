@@ -104,15 +104,26 @@ export const nonePendingNever = invariant(
   "nonePendingNever",
   {
     id: "session/invariant/none-never-pending",
-    title: "prompt=none のリクエストが操作待ちにならない",
-    basis: [applies(rq.corePromptNone), applies(rq.corePromptNoneError), applies(rq.corePromptNoneNoInteraction)],
+    title: "prompt=none のリクエストは操作待ちにならず、失敗するときは操作の取り消しではなくエラーコードを返す",
+    basis: [
+      applies(rq.corePromptNone),
+      partial(
+        rq.corePromptNoneError,
+        "失敗するときに、利用者の取り消しの access_denied ではなくエラーコードを返すことまでを確認する。操作が必要だったリクエストが失敗になることは、確認しない。",
+      ),
+      applies(rq.corePromptNoneNoInteraction),
+    ],
   },
   requests.keys().forall("request", (rid) =>
     requests.at(rid).get("prompts").contains(Prompt.of("None")).implies(
       matchSum(requests.at(rid).get("state"), {
         Pending: () => bool(false),
         Issued: () => bool(true),
-        Failed: () => bool(true),
+        Failed: arm("failure", (failure) =>
+          matchSum(failure, {
+            Redirected: arm("error", (error) => error.neq(RedirectError.of("AccessDenied"))),
+            NotRedirected: () => bool(true),
+          })),
       }),
     )),
 );
@@ -142,7 +153,11 @@ export const hintHonored = invariant(
   {
     id: "session/invariant/hint-honored",
     title: "id_token_hint と異なるアカウントにコードを発行しない",
-    basis: [applies(rq.coreHint), applies(rq.coreSubOtherUser), applies(rq.coreSubPositiveOnly)],
+    basis: [
+      applies(rq.coreHint),
+      partial(rq.coreSubOtherUser, "sub の指定は無く、id_token_hint の利用者を sub が指す利用者として扱う。"),
+      partial(rq.coreSubPositiveOnly, "sub の指定は無く、id_token_hint の利用者を sub が指す利用者として扱う。"),
+    ],
   },
   issuances.forall("issuance", (issuance) =>
     matchOption(requests.at(issuance.get("request")).get("idTokenHint"), {
@@ -156,7 +171,10 @@ export const sessionAtIssuance = invariant(
   {
     id: "session/invariant/session-at-issuance",
     title: "発行時点で、対象アカウントが開始元のブラウザにログインしている",
-    basis: [applies(rq.coreAuthenticateCases), byDecision(dc.logoutMidway)],
+    basis: [
+      partial(rq.coreAuthenticateCases, "利用者が未認証の場合だけを扱う。prompt=login の場合は別の不変条件が扱う。"),
+      byDecision(dc.logoutMidway),
+    ],
   },
   issuances.forall("issuance", (issuance) => issuance.get("hadSession")),
 );
@@ -177,7 +195,12 @@ export const singleExchange = invariant(
   {
     id: "session/invariant/single-exchange",
     title: "1つのコードの交換は最大1回成功する",
-    basis: [applies(rq.rfcCodeReuse)],
+    basis: [
+      applies(rq.rfcCodeReuse),
+      applies(rq.coreTokenValidationCodeUnused),
+      partial(rq.rfcExchangeCodeValid, "有効性のうち、使用済みでないことだけを扱う。"),
+      partial(rq.coreTokenValidationCodeValid, "有効性のうち、使用済みでないことだけを扱う。"),
+    ],
   },
   grants.forall("first", (first) =>
     grants.forall("second", (second) => first.get("code").eq(second.get("code")).implies(first.get("token").eq(second.get("token"))))),
@@ -202,12 +225,16 @@ export const exchangeBound = invariant(
     id: "session/invariant/exchange-bound",
     title: "束縛した値と一致しない交換は成功しない。client_id、redirect_uri、code_verifier、有効期限を照合する",
     basis: [
-      applies(rq.rfcExchangeClientId),
-      applies(rq.rfcExchangeRedirectUri),
+      partial(rq.rfcExchangeClientId, "コードが発行された client_id との一致だけを扱う。クライアント認証がモデルに無いため、認証されたクライアントへの発行かは確認しない。"),
+      partial(rq.coreTokenValidationCodeIssuedToClient, "コードが発行された client_id との一致だけを扱う。クライアント認証がモデルに無いため、認証されたクライアントへの発行かは確認しない。"),
+      partial(rq.rfcExchangeRedirectUri, "値の一致だけを扱う。モデルの交換は redirect_uri を必ず持つため、欠落の検査は無い。"),
+      applies(rq.coreTokenValidationRedirectUri),
+      applies(rq.rfcCodeBound),
       applies(rq.pkceVerify),
-      applies(rq.pkceBinding),
-      applies(rq.coreTokenValidation),
-      byDecision(dc.codeLifetimeDecision),
+      partial(rq.pkceBinding, "code_challenge の保持と照合だけを扱う。code_challenge_method を保持せず、S256 だけを扱う。"),
+      applies(rq.rfcCodeExpire),
+      partial(rq.rfcExchangeCodeValid, "有効性のうち、有効期限内であることだけを扱う。"),
+      partial(rq.coreTokenValidationCodeValid, "有効性のうち、有効期限内であることだけを扱う。"),
     ],
   },
   grants.forall("grant", (grant) =>
@@ -244,7 +271,7 @@ export const conflictRejected = invariant(
     title: "none または create を他の値と併用したリクエストは、操作待ちにもコード発行済みにもならない",
     basis: [
       applies(rq.coreNoneCombination),
-      applies(rq.coreRequestValidationError),
+      partial(rq.coreRequestValidationError, "検証で見つけるエラーのうち、prompt の値の併用だけを扱う。"),
       stricter(rq.registrationCreateCombination, "併用しないことが推奨されるにとどまる要求を必須として扱い、併用を拒否する。"),
     ],
   },
@@ -267,7 +294,7 @@ export const invalidDestinationNotRedirected = invariant(
     id: "session/invariant/invalid-destination-not-redirected",
     title: "client_id か redirect_uri が不正なリクエストは、リダイレクトを伴わない失敗になる",
     basis: [
-      applies(rq.rfcRedirectErrorNoRedirect),
+      partial(rq.rfcRedirectErrorNoRedirect, "client_id と redirect_uri が登録値と一致しない場合だけを扱う。欠落と、形式が不正な場合は、入力に含まれない。"),
       stricter(rq.rfc9700RedirectExact, "ネイティブアプリの localhost の redirect_uri の例外を設けず、例外なく完全一致にする。"),
       applies(rq.rfc9700ExactEqual),
       applies(rq.coreRedirectUriExact),

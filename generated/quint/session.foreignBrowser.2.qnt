@@ -74,6 +74,9 @@ module session {
   
   // prompt を空白区切りで分解し、未知の値があれば拒否する
   // Quint 向けの抽象で置換 (具体定義は DSL に保持)
+  // 制約 session/prompt/unknown-value-rejected: 理解できない prompt の値は、無視せずエラーにする
+  //   出典: oidc-core/prompt/unknown-value OpenID Connect Core 1.0 3.1.2.1 (MAY)
+  //   出典: saniwa/prompt/reject-unknown-value 設計判断
   pure def parsePrompt(raw: PromptParam): Result_Set_Prompt_PromptError = if ((raw == "prompt_empty")) Result_Set_Prompt_PromptError_Ok(Set()) else if ((raw == "prompt_none")) Result_Set_Prompt_PromptError_Ok(Set(Prompt_None)) else if ((raw == "prompt_login")) Result_Set_Prompt_PromptError_Ok(Set(Prompt_Login)) else if ((raw == "prompt_consent")) Result_Set_Prompt_PromptError_Ok(Set(Prompt_Consent)) else if ((raw == "prompt_select_account")) Result_Set_Prompt_PromptError_Ok(Set(Prompt_SelectAccount)) else if ((raw == "prompt_create")) Result_Set_Prompt_PromptError_Ok(Set(Prompt_Create)) else if ((raw == "prompt_none_login")) Result_Set_Prompt_PromptError_Ok(Set(Prompt_None, Prompt_Login)) else if ((raw == "prompt_create_login")) Result_Set_Prompt_PromptError_Ok(Set(Prompt_Create, Prompt_Login)) else if ((raw == "prompt_login_consent")) Result_Set_Prompt_PromptError_Ok(Set(Prompt_Login, Prompt_Consent)) else if ((raw == "prompt_select_account_login")) Result_Set_Prompt_PromptError_Ok(Set(Prompt_SelectAccount, Prompt_Login)) else if ((raw == "prompt_select_account_login_consent")) Result_Set_Prompt_PromptError_Ok(Set(Prompt_SelectAccount, Prompt_Login, Prompt_Consent)) else if ((raw == "prompt_unknown")) Result_Set_Prompt_PromptError_Err(PromptError_UnknownValue) else if ((raw == "prompt_double_space")) Result_Set_Prompt_PromptError_Err(PromptError_UnknownValue) else if ((raw == "prompt_upper")) Result_Set_Prompt_PromptError_Err(PromptError_UnknownValue) else Result_Set_Prompt_PromptError_Err(PromptError_UnknownValue)
   
   // none または create を他の値と併用していないか判定する
@@ -86,6 +89,8 @@ module session {
   pure def hasPromptConflict(prompts: Set[Prompt]): bool = ((prompts.contains(Prompt_None) and (prompts.size() > 1)) or (prompts.contains(Prompt_Create) and (prompts.size() > 1)))
   
   // max_age=0 を prompt=login と同じ扱いにした prompt の集合を返す
+  // 制約 session/max-age/absent-keeps-prompts: max_age が無ければ、prompt を変えない
+  //   出典: saniwa/parameter/absent-not-applied 設計判断
   // 制約 session/max-age/zero-is-login: max_age=0 を prompt=login と同じ扱いにする
   //   出典: oidc-core/max-age/zero-is-login OpenID Connect Core 1.0 3.1.2.1 (語なし)
   pure def effectivePrompts(prompts: Set[Prompt], maxAge: Option_Duration): Set[Prompt] = match maxAge {
@@ -94,16 +99,23 @@ module session {
   }
   
   // id_token_hint のアカウントと異なるか判定する
+  // 制約 session/hint/absent-no-mismatch: id_token_hint が無ければ、不一致としない
+  //   出典: saniwa/parameter/absent-not-applied 設計判断
   // 制約 session/hint/subject-mismatch: id_token_hint の利用者と異なるアカウントには肯定応答を返さない
   //   出典: oidc-core/id-token-hint/error-if-other-user OpenID Connect Core 1.0 3.1.2.1 (MUST)
   //   出典: oidc-core/auth-request/sub-other-user OpenID Connect Core 1.0 3.1.2.2 (MUST NOT)
   //   出典: oidc-core/auth-request/sub-positive-only OpenID Connect Core 1.0 3.1.2.2 (MUST)
+  //   出典: oidc-core/prompt-login/error-if-cannot OpenID Connect Core 1.0 3.1.2.1 (MUST)
   pure def hintMismatch(hint: Option_AccountId, account: AccountId): bool = match hint {
     | Option_AccountId_Some(hinted) => (hinted != account)
     | Option_AccountId_None => false
   }
   
   // 対象アカウントの候補を、選択済み、id_token_hint、ログイン済みの順に決める
+  // 制約 session/target/candidates-selected-first: 選択済みのアカウントがあれば、それだけを候補にする
+  //   出典: saniwa/target/candidate-priority 設計判断
+  // 制約 session/target/candidates-hint-before-logged-in: 選択済みが無ければ、id_token_hint のアカウントをログイン済みのアカウントより先に候補にする
+  //   出典: saniwa/target/candidate-priority 設計判断
   pure def candidates(hint: Option_AccountId, selected: Option_AccountId, loggedIn: Set[AccountId]): Set[AccountId] = match selected {
     | Option_AccountId_Some(chosen) => Set(chosen)
     | Option_AccountId_None => match hint {
@@ -128,6 +140,7 @@ module session {
   // 制約 session/prompt-select-account/ambiguous-target: 候補が複数で対象が決まらないなら、prompt が無くても選択を求める
   //   出典: saniwa/account-selection/required-when-ambiguous 設計判断
   //   出典: oidc-core/error-code/account-selection-required OpenID Connect Core 1.0 3.1.2.6 (REQUIRED)
+  //   出典: oidc-core/error-code/account-selection-multiple-accounts OpenID Connect Core 1.0 3.1.2.6 (MAY)
   pure def needsSelect(prompts: Set[Prompt], done: Set[Operation], pool: Set[AccountId], loggedIn: Set[AccountId]): bool = (((prompts.contains(Prompt_SelectAccount) and not(done.contains(Operation_SelectAccount))) and (loggedIn.size() > 0)) or (pool.size() > 1))
   
   // prompt=login のリクエスト内の認証が未実施か判定する
@@ -137,6 +150,8 @@ module session {
   pure def promptedLogin(prompts: Set[Prompt], done: Set[Operation]): bool = (prompts.contains(Prompt_Login) and not(done.contains(Operation_Login)))
   
   // 対象アカウントが開始元のブラウザにログインしていないか判定する
+  // 制約 session/authentication/undetermined-needs-login: 対象アカウントが決まらなければ、認証が必要とする
+  //   出典: saniwa/target/undetermined-needs-login 設計判断
   // 制約 session/authentication/target-not-logged-in: 対象アカウントがログインしていなければ、認証を試みる
   //   出典: oidc-core/authenticate/attempt-cases OpenID Connect Core 1.0 3.1.2.3 (MUST)
   pure def sessionMissing(target: Option_AccountId, loggedIn: Set[AccountId]): bool = match target {
@@ -145,6 +160,8 @@ module session {
   }
   
   // アカウントの最後の認証からの経過時間が max_age を超えているか判定する
+  // 制約 session/max-age/absent-not-expired: max_age が無ければ、期限切れとしない
+  //   出典: saniwa/parameter/absent-not-applied 設計判断
   // 制約 session/max-age/has-authentication: アカウントの最後の認証の記録がある
   //   出典: oidc-core/max-age/reauthenticate OpenID Connect Core 1.0 3.1.2.1 (MUST)
   // 制約 session/max-age/expired: 最後の認証からの経過時間が max_age を超えたら、再認証を試みる
@@ -155,6 +172,8 @@ module session {
   }
   
   // アカウントがこのリクエスト内で認証し、ブラウザのログインの認証時刻がその記録の時刻以上か判定する
+  // 制約 session/max-age/no-request-authentication: リクエスト内の認証の記録が無ければ、認証していないとする
+  //   出典: saniwa/max-age/reauth-within-request 設計判断
   // 制約 session/max-age/request-login-recorded: このリクエスト内で認証した記録のアカウントが対象で、ブラウザにログインしている
   //   出典: saniwa/max-age/reauth-within-request 設計判断
   // 制約 session/max-age/login-not-older: ブラウザのログインの認証時刻が、このリクエスト内の認証の時刻以上である
@@ -165,6 +184,8 @@ module session {
   }
   
   // 最後の認証からの経過時間が max_age を超え、かつこのリクエスト内で認証していないか判定する
+  // 制約 session/max-age/no-target-not-stale: 対象アカウントが決まらなければ、期限切れの判定をしない
+  //   出典: saniwa/target/undetermined-needs-login 設計判断
   pure def authStale(target: Option_AccountId, session: (AccountId -> int), maxAge: Option_Duration, now: int, authenticated: Option_Authentication): bool = match target {
     | Option_AccountId_Some(account) => (expiredAuth(account, session, maxAge, now) and not(authenticatedInRequest(authenticated, account, session)))
     | Option_AccountId_None => false
@@ -179,6 +200,8 @@ module session {
   pure def consentPrompted(prompts: Set[Prompt], done: Set[Operation]): bool = (prompts.contains(Prompt_Consent) and not(done.contains(Operation_Consent)))
   
   // 対象アカウントとクライアントの組に既存の同意が無いか判定する
+  // 制約 session/consent/undetermined-needs-consent: 対象アカウントが決まらなければ、同意が必要とする
+  //   出典: saniwa/target/undetermined-needs-login 設計判断
   // 制約 session/consent/missing: 対象アカウントとクライアントの組の同意が無ければ、prompt が無くても同意を求める
   //   出典: saniwa/consent/required-without-record 設計判断
   pure def consentMissing(consents: Set[Consent], target: Option_AccountId, client: ClientId): bool = match target {
@@ -198,6 +221,9 @@ module session {
   //   出典: saniwa/operation/order 設計判断
   // 制約 session/operation-order/consent: login の次に consent を判定する
   //   出典: saniwa/operation/order 設計判断
+  // 制約 session/target/ready-or-login: 必要な操作が無く対象アカウントが決まっていれば準備完了とし、決まっていなければ認証を求める
+  //   出典: saniwa/operation/order 設計判断
+  //   出典: saniwa/target/undetermined-needs-login 設計判断
   pure def nextOperation(req: AuthRequest, pending: PendingState, ctx: Context, now: int): Decision = {
     val prompts = effectivePrompts(req.prompts, req.maxAge)
     {
@@ -218,28 +244,41 @@ module session {
     }
   }
   
-  // 実行できない操作に対応するエラーコードを返す
-  // 制約 session/error-code/account-selection-required: 選択を得られないときは account_selection_required を返す
-  //   出典: oidc-core/prompt-select-account/error-if-cannot OpenID Connect Core 1.0 3.1.2.1 (MUST)
+  // prompt=none のときに、画面なしでは実行できない操作に対応するエラーコードを返す
+  // 制約 session/error-code/account-selection-required: prompt=none で選択が必要なときは account_selection_required を返す
+  //   出典: oidc-core/error-code/none-may-return OpenID Connect Core 1.0 3.1.2.6 (MAY)
   //   出典: oidc-core/error-code/account-selection-required OpenID Connect Core 1.0 3.1.2.6 (REQUIRED)
-  // 制約 session/error-code/login-required: 再認証できないときは login_required を返す
-  //   出典: oidc-core/prompt-login/error-if-cannot OpenID Connect Core 1.0 3.1.2.1 (MUST)
+  // 制約 session/error-code/login-required: prompt=none で認証が必要なときは login_required を返す
   //   出典: oidc-core/authenticate/prompt-none-error OpenID Connect Core 1.0 3.1.2.3 (MUST)
-  // 制約 session/error-code/consent-required: 同意を得られないときは consent_required を返す
-  //   出典: oidc-core/prompt-consent/error-if-cannot OpenID Connect Core 1.0 3.1.2.1 (MUST)
+  //   出典: oidc-core/error-code/none-may-return OpenID Connect Core 1.0 3.1.2.6 (MAY)
+  // 制約 session/error-code/consent-required: prompt=none で同意が必要なときは consent_required を返す
+  //   出典: oidc-core/error-code/none-may-return OpenID Connect Core 1.0 3.1.2.6 (MAY)
   pure def errorFor(operation: Operation): RedirectError = if ((operation == Operation_SelectAccount)) RedirectError_AccountSelectionRequired else if ((operation == Operation_Login)) RedirectError_LoginRequired else if ((operation == Operation_Consent)) RedirectError_ConsentRequired else RedirectError_InvalidRequest
   
   // 必要な操作が残っていなければコードを発行し、prompt=none で操作が必要なら失敗にし、それ以外は操作待ちにする
+  // 制約 session/authorize/grant-when-ready: 必要な操作が残っていなければ、コードを発行する
+  //   出典: saniwa/authorize/grant-when-ready 設計判断
   // 制約 session/prompt-none/no-waiting: prompt=none のときは画面を表示せず、操作が必要ならエラーで拒否する
   //   出典: oidc-core/prompt-none/no-ui OpenID Connect Core 1.0 3.1.2.1 (MUST NOT)
   //   出典: oidc-core/authenticate/prompt-none-error OpenID Connect Core 1.0 3.1.2.3 (MUST)
   //   出典: oidc-core/authenticate/prompt-none-no-interaction OpenID Connect Core 1.0 3.1.2.3 (MUST NOT)
+  //   出典: oidc-core/prompt-none/error-sentence OpenID Connect Core 1.0 3.1.2.1 (語なし)
   pure def authorize(req: AuthRequest, pending: PendingState, ctx: Context, now: int): Authorization = match nextOperation(req, pending, ctx, now) {
     | Decision_Ready(account) => Authorization_Granted({ account: account })
     | Decision_NeedsOperation(operation) => if (req.prompts.contains(Prompt_None)) Authorization_Rejected(Failure_Redirected(errorFor(operation))) else Authorization_Waiting(pending)
   }
   
   // 認可リクエストを検証して開始する。宛先の誤りはリダイレクトを伴わない失敗にする
+  // 制約 session/start/destination-rejected: 宛先が不正なリクエストは、リダイレクトを伴わない失敗にする
+  //   出典: rfc6749/redirect-error/no-automatic-redirect RFC 6749 4.1.2.1 (MUST NOT)
+  //   出典: oidc-core/auth-request/validate OpenID Connect Core 1.0 3.1.2.2 (MUST)
+  // 制約 session/start/prompt-rejected: prompt を分解できなければ、invalid_request の失敗にする
+  //   出典: oidc-core/prompt/unknown-value OpenID Connect Core 1.0 3.1.2.1 (MAY)
+  //   出典: rfc6749/error-response/invalid-request RFC 6749 4.1.2.1 (語なし)
+  //   出典: oidc-core/auth-request/error-response OpenID Connect Core 1.0 3.1.2.2 (MUST)
+  //   出典: saniwa/prompt/reject-unknown-value 設計判断
+  // 制約 session/start/authorization-outcome: 認可の結果を、リクエストの状態に対応づける
+  //   出典: saniwa/request/authorization-outcome 設計判断
   pure def startRequest(params: StartParams, ctx: Context, now: int, codeId: CodeId): Started = match checkDestination(params.client, params.redirectUri) {
     | Option_NoRedirectReason_Some(reason) => { request: { browser: params.browser, client: params.client, prompts: Set(), maxAge: params.maxAge, idTokenHint: params.idTokenHint, state: RequestState_Failed(Failure_NotRedirected(reason)) }, code: Option_Code_None }
     | Option_NoRedirectReason_None => match parsePrompt(params.prompt) {
@@ -261,6 +300,10 @@ module session {
   pure def originMatches(actor: BrowserId, req: AuthRequest): bool = (actor == req.browser)
   
   // 操作を受け付けられるか判定する。開始元のブラウザで、操作待ちで、次に必要な操作と一致するときだけ受け付ける
+  // 制約 session/operation/pending-only: 操作は、操作待ちのリクエストだけが受け付ける
+  //   出典: saniwa/request/pending-only 設計判断
+  // 制約 session/operation/none-when-ready: 必要な操作が残っていなければ、操作を受け付けない
+  //   出典: saniwa/operation/order 設計判断
   // 制約 session/operation/next-only: 次に必要な操作と一致する操作だけを受け付ける
   //   出典: saniwa/operation/order 設計判断
   pure def acceptOperation(req: AuthRequest, actor: BrowserId, ctx: Context, now: int, operation: Operation): Result_PendingState_Refusal = if (not(originMatches(actor, req))) Result_PendingState_Refusal_Err(Refusal_WrongBrowser) else match req.state {
@@ -278,8 +321,12 @@ module session {
   // リクエスト内で再認証する。選択済みのアカウントがあればそのアカウントだけが認証できる。認証したアカウントと時刻を記録する
   // 制約 session/login/known-account: 登録済みのアカウントだけが認証できる
   //   出典: saniwa/login/known-account-only 設計判断
+  // 制約 session/login/no-selection-any-account: 選択済みのアカウントが無ければ、登録済みのどのアカウントも認証できる
+  //   出典: saniwa/login/selected-account-only 設計判断
   // 制約 session/login/selected-account: 選択済みのアカウントがあれば、そのアカウントだけが認証できる
   //   出典: saniwa/login/selected-account-only 設計判断
+  // 制約 session/login/selects-account: 選択済みのアカウントが無いままログインしたら、選択も済んだものとする
+  //   出典: saniwa/login/selects-account 設計判断
   pure def loginAccount(req: AuthRequest, actor: BrowserId, account: AccountId, ctx: Context, now: int): Result_Advance_Refusal = match acceptOperation(req, actor, ctx, now, Operation_Login) {
     | Result_PendingState_Refusal_Err(refusal) => Result_Advance_Refusal_Err(refusal)
     | Result_PendingState_Refusal_Ok(pending) => if (not(ctx.accounts.contains(account))) Result_Advance_Refusal_Err(Refusal_UnknownAccount) else match pending.selected {
@@ -295,6 +342,8 @@ module session {
   }
   
   // 対象アカウントとクライアントの組の同意を、このリクエスト内で与える
+  // 制約 session/consent/target-required: 対象アカウントが決まらないうちは、同意を受け付けない
+  //   出典: saniwa/operation/order 設計判断
   pure def giveConsent(req: AuthRequest, actor: BrowserId, ctx: Context, now: int): Result_Advance_Refusal = match acceptOperation(req, actor, ctx, now, Operation_Consent) {
     | Result_PendingState_Refusal_Err(refusal) => Result_Advance_Refusal_Err(refusal)
     | Result_PendingState_Refusal_Ok(pending) => match soleCandidate(candidates(req.idTokenHint, pending.selected, ctx.session.keys())) {
@@ -304,6 +353,14 @@ module session {
   }
   
   // 利用者が操作を取り消す。access_denied で失敗にする
+  // 制約 session/cancel/pending-only: 取り消せるのは、操作待ちのリクエストだけである
+  //   出典: saniwa/request/pending-only 設計判断
+  // 制約 session/cancel/access-denied: 利用者が取り消したら、access_denied で失敗にする
+  //   出典: oidc-core/prompt-login/error-if-cannot OpenID Connect Core 1.0 3.1.2.1 (MUST)
+  //   出典: oidc-core/prompt-consent/error-if-cannot OpenID Connect Core 1.0 3.1.2.1 (MUST)
+  //   出典: oidc-core/prompt-select-account/error-if-cannot OpenID Connect Core 1.0 3.1.2.1 (MUST)
+  //   出典: rfc6749/error-response/access-denied RFC 6749 4.1.2.1 (語なし)
+  //   出典: saniwa/cancel/access-denied 設計判断
   pure def cancelRequest(req: AuthRequest, actor: BrowserId): Result_AuthRequest_Refusal = if (not(originMatches(actor, req))) Result_AuthRequest_Refusal_Err(Refusal_WrongBrowser) else match req.state {
     | RequestState_Pending(_) => Result_AuthRequest_Refusal_Ok(req.with("state", RequestState_Failed(Failure_Redirected(RedirectError_AccessDenied))))
     | RequestState_Issued(_) => Result_AuthRequest_Refusal_Err(Refusal_NotPending)
@@ -311,6 +368,10 @@ module session {
   }
   
   // 必要な操作が済んだリクエストにコードを発行する。ログアウトや認証の期限切れで操作が必要ならコードを発行しない
+  // 制約 session/complete/pending-only: 発行を完了できるのは、操作待ちのリクエストだけである
+  //   出典: saniwa/request/pending-only 設計判断
+  // 制約 session/complete/grant-only-when-ready: 必要な操作が残っていなければコードを発行し、残っていれば発行しない
+  //   出典: saniwa/authorize/grant-when-ready 設計判断
   pure def completeRequest(req: AuthRequest, ctx: Context, now: int, codeId: CodeId): Result_Started_Refusal = match req.state {
     | RequestState_Pending(pending) => match authorize(req, pending, ctx, now) {
         | Authorization_Granted(code) => Result_Started_Refusal_Ok({ request: req.with("state", RequestState_Issued(codeId)), code: Option_Code_Some(code) })

@@ -83,6 +83,12 @@ const constraintsIn = (e: Expr): readonly ConstraintMeta[] => {
   const found = new Map<string, ConstraintMeta>();
   walkExpr(e, (x) => {
     if (x.kind === "constraint" && !found.has(x.constraint.id)) found.set(x.constraint.id, x.constraint);
+    if (x.kind === "match") {
+      if (x.constraint !== undefined && !found.has(x.constraint.id)) found.set(x.constraint.id, x.constraint);
+      for (const b of x.branches) {
+        if (b.constraint !== undefined && !found.has(b.constraint.id)) found.set(b.constraint.id, b.constraint);
+      }
+    }
   });
   return [...found.values()];
 };

@@ -26,6 +26,7 @@ const empty: Module = {
   requirements: [],
   decisions: [],
   unaddressed: [],
+  notApplied: [],
   types: [],
   externs: [],
   consts: [],

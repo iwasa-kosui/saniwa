@@ -4,6 +4,7 @@ import type {
   DecisionDef,
   DocumentDef,
   JudgementException,
+  NotAppliedDef,
   RequirementDef,
   UnaddressedDef,
 } from "./provenance.ts";
@@ -25,9 +26,15 @@ export type VariantDecl = { readonly name: VariantName; readonly payload?: Ty };
 
 export type TypeDecl =
   | { readonly kind: "id"; readonly name: TypeName }
-  | { readonly kind: "enum"; readonly name: TypeName; readonly members: readonly VariantName[] }
+  | { readonly kind: "enum"; readonly name: TypeName; readonly members: readonly VariantName[]; readonly failureReason?: true }
   | { readonly kind: "record"; readonly name: TypeName; readonly fields: readonly FieldDecl[] }
-  | { readonly kind: "sum"; readonly name: TypeName; readonly variants: readonly VariantDecl[] }
+  | {
+      readonly kind: "sum";
+      readonly name: TypeName;
+      readonly variants: readonly VariantDecl[];
+      readonly failures?: readonly VariantName[];
+      readonly failureReason?: true;
+    }
   | {
       readonly kind: "string";
       readonly name: TypeName;
@@ -55,6 +62,7 @@ export type MatchBranch = {
   readonly variant: VariantName;
   readonly binder?: Ident;
   readonly body: Expr;
+  readonly constraint?: ConstraintMeta;
 };
 
 export type Expr =
@@ -78,7 +86,13 @@ export type Expr =
   | { readonly kind: "not"; readonly operand: Expr }
   | { readonly kind: "binary"; readonly op: BinaryOp; readonly left: Expr; readonly right: Expr }
   | { readonly kind: "if"; readonly cond: Expr; readonly whenTrue: Expr; readonly whenFalse: Expr }
-  | { readonly kind: "match"; readonly scrutinee: Expr; readonly scrutineeTy: Ty; readonly branches: readonly MatchBranch[] }
+  | {
+      readonly kind: "match";
+      readonly scrutinee: Expr;
+      readonly scrutineeTy: Ty;
+      readonly branches: readonly MatchBranch[];
+      readonly constraint?: ConstraintMeta;
+    }
   | { readonly kind: "let"; readonly name: Ident; readonly value: Expr; readonly body: Expr }
   | { readonly kind: "call"; readonly fn: Ident; readonly args: readonly Expr[] }
   | { readonly kind: "setLit"; readonly elem: Ty; readonly items: readonly Expr[] }
@@ -233,6 +247,7 @@ export type Module = {
   readonly requirements: readonly RequirementDef[];
   readonly decisions: readonly DecisionDef[];
   readonly unaddressed: readonly UnaddressedDef[];
+  readonly notApplied: readonly NotAppliedDef[];
   readonly types: readonly TypeDecl[];
   readonly externs: readonly ExternDecl[];
   readonly consts: readonly ConstDef[];

@@ -1,8 +1,8 @@
-import { collectConstraints } from "../ir/constraints.ts";
+import { collectConstraints, isApplied } from "../ir/constraints.ts";
 import type { ConstraintUse } from "../ir/constraints.ts";
 import type { Module } from "../ir/ir.ts";
 import { Basis, Requirement } from "../ir/provenance.ts";
-import type { ConstraintMeta, Lack } from "../ir/provenance.ts";
+import type { ConstraintKind, ConstraintMeta, Lack, RequirementDef } from "../ir/provenance.ts";
 import type { CheckErrorKind } from "./check.ts";
 
 type Fail = (kind: CheckErrorKind, location: string, message: string) => void;
@@ -23,10 +23,15 @@ export const requirementCoverage = (
   const refers = (u: ConstraintUse): boolean => Basis.requirementIds(u.meta.basis).some((r) => r === id);
   const related = uses.filter(refers);
   return {
-    constraints: related.filter((u) => u.kind !== "invariant" && u.kind !== "typeAbstraction" && u.kind !== "fnAbstraction"),
+    constraints: related.filter(isApplied),
     invariants: related.filter((u) => u.kind === "invariant"),
   };
 };
+
+const repeatableKinds: ReadonlySet<ConstraintKind> = new Set<ConstraintKind>(["condition", "branch", "match"]);
+
+const repeatable = (a: ConstraintUse, b: ConstraintUse): boolean =>
+  a.kind === b.kind && repeatableKinds.has(a.kind) && JSON.stringify(a.meta) === JSON.stringify(b.meta);
 
 export const checkProvenance = (m: Module, fail: Fail, coverage: boolean): void => {
   const documents = new Map(m.documents.map((d) => [d.id as string, d]));
@@ -41,6 +46,18 @@ export const checkProvenance = (m: Module, fail: Fail, coverage: boolean): void 
 
   const known = new Set<string>();
   const requirements = new Map(m.requirements.map((r) => [r.id as string, r]));
+  const hasLeadCycle = (r: RequirementDef): boolean => {
+    const visited = new Set<string>([r.id]);
+    let current = r;
+    while (current.leadIn !== undefined) {
+      if (visited.has(current.leadIn)) return true;
+      visited.add(current.leadIn);
+      const next = requirements.get(current.leadIn);
+      if (next === undefined) return false;
+      current = next;
+    }
+    return false;
+  };
   for (const r of m.requirements) {
     const loc = `要求 ${r.id}`;
     if (known.has(r.id)) fail("duplicateName", loc, "要求の識別子が重複しています");
@@ -49,6 +66,13 @@ export const checkProvenance = (m: Module, fail: Fail, coverage: boolean): void 
     if (!r.id.startsWith(`${r.document}/`)) fail("invalidSource", loc, `識別子は文書の識別子 ${r.document} と / で始まらなければなりません`);
     if (blank(r.title) || blank(r.quote) || blank(r.url) || blank(r.condition)) {
       fail("invalidSource", loc, "名称、引用、URL、条件のいずれかが空です");
+    }
+    if (r.leadIn !== undefined) {
+      const lead = m.requirements.find((x) => x.id === r.leadIn);
+      if (lead === undefined) fail("undefinedReference", loc, `強さが掛かる元の要求 ${r.leadIn} が宣言されていません`);
+      else if (lead.document !== r.document) fail("invalidSource", loc, `強さが掛かる元の要求 ${r.leadIn} は、同じ文書の要求でなければなりません`);
+      if (r.keyword !== "語なし") fail("invalidSource", loc, "強さの語を持つ要求には、強さが掛かる元の要求を指定できません");
+      if (hasLeadCycle(r)) fail("invalidSource", loc, "強さが掛かる元の要求の参照が循環しています");
     }
   }
 
@@ -84,7 +108,7 @@ export const checkProvenance = (m: Module, fail: Fail, coverage: boolean): void 
     if (previous === undefined) {
       seen.set(u.meta.id, u);
       checkMeta(u.meta, u.host);
-    } else if (previous.kind !== "condition" || u.kind !== "condition" || JSON.stringify(previous.meta) !== JSON.stringify(u.meta)) {
+    } else if (!repeatable(previous, u)) {
       fail("duplicateName", `制約 ${u.meta.id}`, `制約の識別子が重複しています (${previous.host} と ${u.host})`);
     }
   }
@@ -115,11 +139,44 @@ export const checkProvenance = (m: Module, fail: Fail, coverage: boolean): void 
     if (unaddressed.has(u.requirement)) fail("duplicateName", loc, "同じ要求が複数回載っています");
     unaddressed.set(u.requirement, u.lacks);
     if (blank(u.reason)) fail("missingReason", loc, "未対応の理由がありません");
-    if (!Requirement.isMandatoryForOp(r)) fail("invalidSource", loc, "OP が主体で必須の要求ではないため、未対応の一覧に載せられません");
+    if (!Requirement.needsAddressing(m.requirements, r)) {
+      fail("invalidSource", loc, "OP が主体か主体が明示されていない必須の要求ではないため、未対応の一覧に載せられません");
+    }
+  }
+
+  const notApplied = new Map<string, string>();
+  for (const n of m.notApplied) {
+    const loc = `適用しない要求の一覧 ${n.requirement}`;
+    const r = requirements.get(n.requirement);
+    if (r === undefined) {
+      fail("undefinedReference", loc, "要求が宣言されていません");
+      continue;
+    }
+    if (notApplied.has(n.requirement)) fail("duplicateName", loc, "同じ要求が複数回載っています");
+    notApplied.set(n.requirement, n.reason);
+    if (blank(n.reason)) fail("missingReason", loc, "適用しない理由がありません");
+    if (Requirement.needsAddressing(m.requirements, r)) {
+      fail("invalidSource", loc, "OP が主体か主体が明示されていない必須の要求は、適用しない要求の一覧に載せられません。制約と不変条件を足すか、未対応の一覧に載せてください");
+    }
+    if (unaddressed.has(n.requirement)) fail("duplicateName", loc, "未対応の一覧にも載っています");
+  }
+
+  const referenced = new Set(uses.flatMap((u) => Basis.requirementIds(u.meta.basis)));
+  for (const r of m.requirements) {
+    const loc = `要求 ${r.id} (${r.keyword})`;
+    const reason = notApplied.get(r.id);
+    if (reason !== undefined && referenced.has(r.id)) {
+      fail("unreferencedRequirement", loc, "制約か不変条件が参照しているため、適用しない要求の一覧から外してください");
+    }
+    const exempt =
+      unaddressed.has(r.id) || Requirement.isLeadIn(m.requirements, r) || Requirement.needsAddressing(m.requirements, r);
+    if (reason === undefined && !referenced.has(r.id) && !exempt) {
+      fail("unreferencedRequirement", loc, "どの制約も不変条件も未対応の一覧も参照していません。対応を足すか、理由つきで適用しない要求の一覧に載せてください");
+    }
   }
 
   for (const r of m.requirements) {
-    if (!Requirement.isMandatoryForOp(r)) continue;
+    if (!Requirement.needsAddressing(m.requirements, r)) continue;
     const covered = requirementCoverage(uses, r.id);
     const lack = lackOf(covered.constraints.length > 0, covered.invariants.length > 0);
     const listed = unaddressed.get(r.id);
@@ -127,7 +184,7 @@ export const checkProvenance = (m: Module, fail: Fail, coverage: boolean): void 
     if (lack === undefined) {
       if (listed !== undefined) fail("unaddressedRequirement", loc, `適用する制約と確認する不変条件が揃っているため、未対応の一覧から外してください`);
     } else if (listed === undefined) {
-      fail("unaddressedRequirement", loc, `OP が主体で必須の要求に、${lack}がありません。対応を足すか、理由つきで未対応の一覧に載せてください`);
+      fail("unaddressedRequirement", loc, `OP が主体か主体が明示されていない必須の要求に、${lack}がありません。対応を足すか、理由つきで未対応の一覧に載せてください`);
     } else if (listed !== lack) {
       fail("unaddressedRequirement", loc, `未対応の一覧は「${listed}」がないとしていますが、実際にないのは「${lack}」です`);
     }

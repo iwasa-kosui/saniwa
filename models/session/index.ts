@@ -11,6 +11,7 @@ import {
   registeredRedirects,
   ruleFns,
 } from "./rules.ts";
+import { notAppliedRequirements } from "./notapplied.ts";
 import { scopes } from "./scopes.ts";
 import { allTypes } from "./types.ts";
 import { unaddressedRequirements } from "./unaddressed.ts";
@@ -22,6 +23,7 @@ export const sessionModule = defineModule({
   requirements,
   decisions,
   unaddressed: unaddressedRequirements,
+  notApplied: notAppliedRequirements,
   types: allTypes,
   externs,
   consts: [codeLifetime, registeredRedirects, initialPending, ...universeConsts],

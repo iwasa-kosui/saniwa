@@ -29,6 +29,7 @@ export const testProvenance = {
   requirements: [testRequirement],
   decisions: [],
   unaddressed: [],
+  notApplied: [],
 } as const;
 
 const kebab = (name: string): string => name.replace(/[A-Z0-9]/gu, (c) => `-${c.toLowerCase()}`);

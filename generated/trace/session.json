@@ -1,7 +1,7 @@
 {
   "format": "saniwa-trace/1",
   "module": "session",
-  "hash": "sha256:7a410b55a0ae164c005b9957baf51de8e4f62be1442f0b16b2966c6f62d24147",
+  "hash": "sha256:f6aaf529ccbc0bf1a9ae93ae39ce605dad497b4613345cdfa79d59767c15952c",
   "documents": [
     {
       "id": "oidc-core",
@@ -77,10 +77,15 @@
       "quoteVerified": true,
       "subject": "OP",
       "condition": "検証中にエラーを検出したとき",
+      "leadIn": null,
+      "items": [],
+      "notApplied": null,
       "constraints": [
         "session/prompt/create-alone",
-        "session/prompt/none-alone"
+        "session/prompt/none-alone",
+        "session/start/prompt-rejected"
       ],
+      "notCountedConstraints": [],
       "invariants": [
         "session/invariant/conflict-rejected"
       ],
@@ -100,9 +105,13 @@
       "quoteVerified": true,
       "subject": "OP",
       "condition": "sub を指定した要求。別の利用者に有効なセッションがあっても適用 (原文は「even if they have an active session」と読める。この句は取得結果から)",
+      "leadIn": null,
+      "items": [],
+      "notApplied": null,
       "constraints": [
         "session/hint/subject-mismatch"
       ],
+      "notCountedConstraints": [],
       "invariants": [
         "session/invariant/hint-honored"
       ],
@@ -122,9 +131,13 @@
       "quoteVerified": true,
       "subject": "OP",
       "condition": "ID Token に対して sub が特定の値で要求されたとき",
+      "leadIn": null,
+      "items": [],
+      "notApplied": null,
       "constraints": [
         "session/hint/subject-mismatch"
       ],
+      "notCountedConstraints": [],
       "invariants": [
         "session/invariant/hint-honored"
       ],
@@ -144,10 +157,15 @@
       "quoteVerified": true,
       "subject": "OP",
       "condition": "認可リクエストを受け取ったとき",
+      "leadIn": null,
+      "items": [],
+      "notApplied": null,
       "constraints": [
         "session/destination/known-client",
-        "session/destination/registered-uri"
+        "session/destination/registered-uri",
+        "session/start/destination-rejected"
       ],
+      "notCountedConstraints": [],
       "invariants": [
         "session/invariant/invalid-destination-not-redirected"
       ],
@@ -167,9 +185,13 @@
       "quoteVerified": true,
       "subject": "OP",
       "condition": "リスト項目の場合 (利用者が未認証、または prompt=login)",
+      "leadIn": null,
+      "items": [],
+      "notApplied": null,
       "constraints": [
         "session/authentication/target-not-logged-in"
       ],
+      "notCountedConstraints": [],
       "invariants": [
         "session/invariant/session-at-issuance"
       ],
@@ -189,9 +211,13 @@
       "quoteVerified": true,
       "subject": "OP",
       "condition": "prompt=login",
+      "leadIn": null,
+      "items": [],
+      "notApplied": null,
       "constraints": [
         "session/prompt-login/pending"
       ],
+      "notCountedConstraints": [],
       "invariants": [
         "session/invariant/login-prompt-honored"
       ],
@@ -211,10 +237,14 @@
       "quoteVerified": true,
       "subject": "OP",
       "condition": "prompt=none",
+      "leadIn": null,
+      "items": [],
+      "notApplied": null,
       "constraints": [
         "session/error-code/login-required",
         "session/prompt-none/no-waiting"
       ],
+      "notCountedConstraints": [],
       "invariants": [
         "session/invariant/none-never-pending"
       ],
@@ -234,9 +264,13 @@
       "quoteVerified": true,
       "subject": "OP",
       "condition": "リスト項目の場合 (prompt=none)",
+      "leadIn": null,
+      "items": [],
+      "notApplied": null,
       "constraints": [
         "session/prompt-none/no-waiting"
       ],
+      "notCountedConstraints": [],
       "invariants": [
         "session/invariant/none-never-pending"
       ],
@@ -256,7 +290,13 @@
       "quoteVerified": true,
       "subject": "利用者",
       "condition": "account_selection_required の定義",
-      "constraints": [],
+      "leadIn": null,
+      "items": [],
+      "notApplied": null,
+      "constraints": [
+        "session/prompt-select-account/ambiguous-target"
+      ],
+      "notCountedConstraints": [],
       "invariants": [],
       "mutants": []
     },
@@ -272,10 +312,14 @@
       "quoteVerified": true,
       "subject": "利用者",
       "condition": "account_selection_required の定義",
+      "leadIn": null,
+      "items": [],
+      "notApplied": null,
       "constraints": [
         "session/error-code/account-selection-required",
         "session/prompt-select-account/ambiguous-target"
       ],
+      "notCountedConstraints": [],
       "invariants": [],
       "mutants": []
     },
@@ -291,7 +335,15 @@
       "quoteVerified": true,
       "subject": "OP",
       "condition": "prompt=none で、画面表示なしには完了できないとき。interaction_required、login_required、account_selection_required、consent_required の各定義に同じ文がある",
-      "constraints": [],
+      "leadIn": null,
+      "items": [],
+      "notApplied": null,
+      "constraints": [
+        "session/error-code/account-selection-required",
+        "session/error-code/consent-required",
+        "session/error-code/login-required"
+      ],
+      "notCountedConstraints": [],
       "invariants": [],
       "mutants": []
     },
@@ -307,9 +359,13 @@
       "quoteVerified": true,
       "subject": "OP",
       "condition": "id_token_hint の利用者が、すでにログイン済みでも、このリクエストでログインしたのでもないとき",
+      "leadIn": null,
+      "items": [],
+      "notApplied": null,
       "constraints": [
         "session/hint/subject-mismatch"
       ],
+      "notCountedConstraints": [],
       "invariants": [
         "session/invariant/hint-honored"
       ],
@@ -329,9 +385,13 @@
       "quoteVerified": true,
       "subject": "OP",
       "condition": "max_age を使うとき",
+      "leadIn": null,
+      "items": [],
+      "notApplied": null,
       "constraints": [
         "session/auth-time/recorded"
       ],
+      "notCountedConstraints": [],
       "invariants": [],
       "mutants": []
     },
@@ -347,10 +407,14 @@
       "quoteVerified": true,
       "subject": "OP",
       "condition": "max_age を指定され、前回の能動的な認証からの経過時間がその値を超えるとき",
+      "leadIn": null,
+      "items": [],
+      "notApplied": null,
       "constraints": [
         "session/max-age/expired",
         "session/max-age/has-authentication"
       ],
+      "notCountedConstraints": [],
       "invariants": [
         "session/invariant/max-age-honored"
       ],
@@ -370,9 +434,13 @@
       "quoteVerified": true,
       "subject": "明示なし",
       "condition": "max_age=0",
+      "leadIn": null,
+      "items": [],
+      "notApplied": null,
       "constraints": [
         "session/max-age/zero-is-login"
       ],
+      "notCountedConstraints": [],
       "invariants": [
         "session/invariant/max-age-zero-authenticated"
       ],
@@ -392,10 +460,14 @@
       "quoteVerified": true,
       "subject": "OP",
       "condition": "prompt=consent",
+      "leadIn": null,
+      "items": [],
+      "notApplied": null,
       "constraints": [
         "session/prompt-consent/pending",
         "session/prompt/value-consent"
       ],
+      "notCountedConstraints": [],
       "invariants": [
         "session/invariant/consent-prompt-honored"
       ],
@@ -415,9 +487,13 @@
       "quoteVerified": true,
       "subject": "OP",
       "condition": "prompt=consent で同意を得られないとき",
+      "leadIn": null,
+      "items": [],
+      "notApplied": null,
       "constraints": [
-        "session/error-code/consent-required"
+        "session/cancel/access-denied"
       ],
+      "notCountedConstraints": [],
       "invariants": [],
       "mutants": []
     },
@@ -433,10 +509,14 @@
       "quoteVerified": true,
       "subject": "OP",
       "condition": "prompt=login",
+      "leadIn": null,
+      "items": [],
+      "notApplied": null,
       "constraints": [
         "session/prompt-login/pending",
         "session/prompt/value-login"
       ],
+      "notCountedConstraints": [],
       "invariants": [
         "session/invariant/login-prompt-honored"
       ],
@@ -456,9 +536,14 @@
       "quoteVerified": true,
       "subject": "OP",
       "condition": "prompt=login で再認証できないとき",
+      "leadIn": null,
+      "items": [],
+      "notApplied": null,
       "constraints": [
-        "session/error-code/login-required"
+        "session/cancel/access-denied",
+        "session/hint/subject-mismatch"
       ],
+      "notCountedConstraints": [],
       "invariants": [],
       "mutants": []
     },
@@ -474,9 +559,13 @@
       "quoteVerified": true,
       "subject": "明示なし",
       "condition": "prompt に none と他の値を併用したとき",
+      "leadIn": null,
+      "items": [],
+      "notApplied": null,
       "constraints": [
         "session/prompt/none-alone"
       ],
+      "notCountedConstraints": [],
       "invariants": [
         "session/invariant/conflict-rejected"
       ],
@@ -496,7 +585,13 @@
       "quoteVerified": true,
       "subject": "明示なし",
       "condition": "prompt=none",
-      "constraints": [],
+      "leadIn": null,
+      "items": [],
+      "notApplied": null,
+      "constraints": [
+        "session/prompt-none/no-waiting"
+      ],
+      "notCountedConstraints": [],
       "invariants": [],
       "mutants": []
     },
@@ -512,10 +607,14 @@
       "quoteVerified": true,
       "subject": "OP",
       "condition": "prompt=none",
+      "leadIn": null,
+      "items": [],
+      "notApplied": null,
       "constraints": [
         "session/prompt-none/no-waiting",
         "session/prompt/value-none"
       ],
+      "notCountedConstraints": [],
       "invariants": [
         "session/invariant/none-never-pending"
       ],
@@ -535,11 +634,15 @@
       "quoteVerified": true,
       "subject": "OP",
       "condition": "prompt=select_account",
+      "leadIn": null,
+      "items": [],
+      "notApplied": null,
       "constraints": [
         "session/prompt-select-account/pending",
         "session/prompt/value-select-account",
         "session/select-account/logged-in"
       ],
+      "notCountedConstraints": [],
       "invariants": [
         "session/invariant/select-prompt-honored"
       ],
@@ -559,9 +662,13 @@
       "quoteVerified": true,
       "subject": "OP",
       "condition": "prompt=select_account で利用者がアカウントを選択しなかったとき",
+      "leadIn": null,
+      "items": [],
+      "notApplied": null,
       "constraints": [
-        "session/error-code/account-selection-required"
+        "session/cancel/access-denied"
       ],
+      "notCountedConstraints": [],
       "invariants": [],
       "mutants": []
     },
@@ -577,7 +684,14 @@
       "quoteVerified": true,
       "subject": "OP",
       "condition": "未定義の prompt 値を受け取ったとき",
-      "constraints": [],
+      "leadIn": null,
+      "items": [],
+      "notApplied": null,
+      "constraints": [
+        "session/prompt/unknown-value-rejected",
+        "session/start/prompt-rejected"
+      ],
+      "notCountedConstraints": [],
       "invariants": [],
       "mutants": []
     },
@@ -593,10 +707,14 @@
       "quoteVerified": true,
       "subject": "明示なし",
       "condition": "なし。文は『with the matching performed as described in Section 6.2.1 of [RFC3986] (Simple String Comparison)』と続くと見られる (この続きは未照合)",
+      "leadIn": null,
+      "items": [],
+      "notApplied": null,
       "constraints": [
         "session/destination/registered-uri",
         "session/redirect-uri/exact-match"
       ],
+      "notCountedConstraints": [],
       "invariants": [
         "session/invariant/invalid-destination-not-redirected"
       ],
@@ -616,9 +734,13 @@
       "quoteVerified": true,
       "subject": "明示なし",
       "condition": "Authorization Code Flow (原文は「When using this flow」)",
+      "leadIn": null,
+      "items": [],
+      "notApplied": null,
       "constraints": [
         "session/redirect-uri/scheme-and-fragment"
       ],
+      "notCountedConstraints": [],
       "invariants": [],
       "mutants": []
     },
@@ -634,7 +756,231 @@
       "quoteVerified": true,
       "subject": "RP",
       "condition": "認可リクエストの redirect_uri パラメーター",
+      "leadIn": null,
+      "items": [],
+      "notApplied": "RP が主体である。モデルの認可リクエストは redirect_uri を必ず持つ。",
       "constraints": [],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "mutants": []
+    },
+    {
+      "id": "oidc-core/token-request/client-auth",
+      "title": "クライアント認証情報を発行されたクライアントを認証する",
+      "document": "oidc-core",
+      "section": "3.1.3.2",
+      "url": "https://openid.net/specs/openid-connect-core-1_0.html#TokenRequestValidation",
+      "keyword": "語なし",
+      "obligation": "必須",
+      "quote": "Authenticate the Client if it was issued Client Credentials or if it uses another Client Authentication method",
+      "quoteVerified": true,
+      "subject": "OP",
+      "condition": "クライアント認証情報を発行されたとき、または別のクライアント認証の方法を使うとき。リスト項目 (1 つ目)",
+      "leadIn": {
+        "id": "oidc-core/token-request/validate",
+        "keyword": "MUST",
+        "quote": "The Authorization Server MUST validate the Token Request as follows:"
+      },
+      "items": [],
+      "notApplied": null,
+      "constraints": [],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "mutants": []
+    },
+    {
+      "id": "oidc-core/token-request/client-must-authenticate",
+      "title": "機密クライアントはトークンエンドポイントで認証する",
+      "document": "oidc-core",
+      "section": "3.1.3.1",
+      "url": "https://openid.net/specs/openid-connect-core-1_0.html#TokenRequest",
+      "keyword": "MUST",
+      "obligation": "必須",
+      "quote": "If the Client is a Confidential Client, then it MUST authenticate to the Token Endpoint using the authentication method",
+      "quoteVerified": true,
+      "subject": "RP",
+      "condition": "クライアントが Confidential Client のとき",
+      "leadIn": null,
+      "items": [],
+      "notApplied": "RP が主体で、OP の動作ではない。モデルにクライアント認証が無い。",
+      "constraints": [],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "mutants": []
+    },
+    {
+      "id": "oidc-core/token-request/code-issued-to-client",
+      "title": "認可コードが認証されたクライアントに発行されたことを確認する",
+      "document": "oidc-core",
+      "section": "3.1.3.2",
+      "url": "https://openid.net/specs/openid-connect-core-1_0.html#TokenRequestValidation",
+      "keyword": "語なし",
+      "obligation": "必須",
+      "quote": "Ensure the Authorization Code was issued to the authenticated Client.",
+      "quoteVerified": true,
+      "subject": "OP",
+      "condition": "リスト項目 (2 つ目)",
+      "leadIn": {
+        "id": "oidc-core/token-request/validate",
+        "keyword": "MUST",
+        "quote": "The Authorization Server MUST validate the Token Request as follows:"
+      },
+      "items": [],
+      "notApplied": null,
+      "constraints": [
+        "session/exchange/client-id-match"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [
+        "session/invariant/exchange-bound"
+      ],
+      "mutants": [
+        "ignoreClientBinding",
+        "ignoreExpiry",
+        "ignoreRedirectBinding",
+        "ignoreVerifier"
+      ]
+    },
+    {
+      "id": "oidc-core/token-request/code-unused",
+      "title": "可能なら認可コードが以前に使われていないことを確認する",
+      "document": "oidc-core",
+      "section": "3.1.3.2",
+      "url": "https://openid.net/specs/openid-connect-core-1_0.html#TokenRequestValidation",
+      "keyword": "語なし",
+      "obligation": "必須",
+      "quote": "If possible, verify that the Authorization Code has not been previously used.",
+      "quoteVerified": true,
+      "subject": "OP",
+      "condition": "可能な場合 (If possible)。リスト項目 (4 つ目)",
+      "leadIn": {
+        "id": "oidc-core/token-request/validate",
+        "keyword": "MUST",
+        "quote": "The Authorization Server MUST validate the Token Request as follows:"
+      },
+      "items": [],
+      "notApplied": null,
+      "constraints": [
+        "session/code/replay-denied"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [
+        "session/invariant/single-exchange"
+      ],
+      "mutants": [
+        "allowCodeReuse"
+      ]
+    },
+    {
+      "id": "oidc-core/token-request/code-valid",
+      "title": "認可コードが有効であることを確認する",
+      "document": "oidc-core",
+      "section": "3.1.3.2",
+      "url": "https://openid.net/specs/openid-connect-core-1_0.html#TokenRequestValidation",
+      "keyword": "語なし",
+      "obligation": "必須",
+      "quote": "Verify that the Authorization Code is valid.",
+      "quoteVerified": true,
+      "subject": "OP",
+      "condition": "リスト項目 (3 つ目)",
+      "leadIn": {
+        "id": "oidc-core/token-request/validate",
+        "keyword": "MUST",
+        "quote": "The Authorization Server MUST validate the Token Request as follows:"
+      },
+      "items": [],
+      "notApplied": null,
+      "constraints": [
+        "session/code/replay-denied",
+        "session/exchange/not-expired"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [
+        "session/invariant/exchange-bound",
+        "session/invariant/single-exchange"
+      ],
+      "mutants": [
+        "allowCodeReuse",
+        "ignoreClientBinding",
+        "ignoreExpiry",
+        "ignoreRedirectBinding",
+        "ignoreVerifier"
+      ]
+    },
+    {
+      "id": "oidc-core/token-request/oidc-request",
+      "title": "認可コードが OpenID Connect の認証リクエストに対して発行されたことを確認する",
+      "document": "oidc-core",
+      "section": "3.1.3.2",
+      "url": "https://openid.net/specs/openid-connect-core-1_0.html#TokenRequestValidation",
+      "keyword": "語なし",
+      "obligation": "必須",
+      "quote": "Verify that the Authorization Code used was issued in response to an OpenID Connect Authentication Request",
+      "quoteVerified": true,
+      "subject": "OP",
+      "condition": "リスト項目 (6 つ目)",
+      "leadIn": {
+        "id": "oidc-core/token-request/validate",
+        "keyword": "MUST",
+        "quote": "The Authorization Server MUST validate the Token Request as follows:"
+      },
+      "items": [],
+      "notApplied": null,
+      "constraints": [],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "mutants": []
+    },
+    {
+      "id": "oidc-core/token-request/redirect-uri",
+      "title": "redirect_uri が認可リクエストの値と同一であることを確認する",
+      "document": "oidc-core",
+      "section": "3.1.3.2",
+      "url": "https://openid.net/specs/openid-connect-core-1_0.html#TokenRequestValidation",
+      "keyword": "語なし",
+      "obligation": "必須",
+      "quote": "Ensure that the redirect_uri parameter value is identical to the redirect_uri parameter value",
+      "quoteVerified": true,
+      "subject": "OP",
+      "condition": "リスト項目 (5 つ目)",
+      "leadIn": {
+        "id": "oidc-core/token-request/validate",
+        "keyword": "MUST",
+        "quote": "The Authorization Server MUST validate the Token Request as follows:"
+      },
+      "items": [],
+      "notApplied": null,
+      "constraints": [
+        "session/exchange/redirect-uri-match"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [
+        "session/invariant/exchange-bound"
+      ],
+      "mutants": [
+        "ignoreClientBinding",
+        "ignoreExpiry",
+        "ignoreRedirectBinding",
+        "ignoreVerifier"
+      ]
+    },
+    {
+      "id": "oidc-core/token-request/redirect-uri-omitted",
+      "title": "redirect_uri が未指定のときはエラーにしても続行してもよい",
+      "document": "oidc-core",
+      "section": "3.1.3.2",
+      "url": "https://openid.net/specs/openid-connect-core-1_0.html#TokenRequestValidation",
+      "keyword": "MAY",
+      "obligation": "任意",
+      "quote": "the Authorization Server MAY return an error (since the Client should have included the parameter)",
+      "quoteVerified": true,
+      "subject": "OP",
+      "condition": "redirect_uri が未指定で、登録された redirect_uri が 1 つだけのとき",
+      "leadIn": null,
+      "items": [],
+      "notApplied": "MAY で、モデルの交換は redirect_uri を必ず持つため、未指定の場合を扱わない。",
+      "constraints": [],
+      "notCountedConstraints": [],
       "invariants": [],
       "mutants": []
     },
@@ -650,20 +996,20 @@
       "quoteVerified": true,
       "subject": "OP",
       "condition": "トークンリクエストを受け取ったとき",
-      "constraints": [
-        "session/exchange/client-id-match",
-        "session/exchange/redirect-uri-match",
-        "session/exchange/verifier-match"
+      "leadIn": null,
+      "items": [
+        "oidc-core/token-request/client-auth",
+        "oidc-core/token-request/code-issued-to-client",
+        "oidc-core/token-request/code-unused",
+        "oidc-core/token-request/code-valid",
+        "oidc-core/token-request/oidc-request",
+        "oidc-core/token-request/redirect-uri"
       ],
-      "invariants": [
-        "session/invariant/exchange-bound"
-      ],
-      "mutants": [
-        "ignoreClientBinding",
-        "ignoreExpiry",
-        "ignoreRedirectBinding",
-        "ignoreVerifier"
-      ]
+      "notApplied": null,
+      "constraints": [],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "mutants": []
     },
     {
       "id": "oidc-prompt-create/prompt-create/client-may-request",
@@ -677,10 +1023,14 @@
       "quoteVerified": true,
       "subject": "RP",
       "condition": "OP への認可リクエストで",
+      "leadIn": null,
+      "items": [],
+      "notApplied": null,
       "constraints": [
         "session/prompt-create/pending",
         "session/prompt/value-create"
       ],
+      "notCountedConstraints": [],
       "invariants": [
         "session/invariant/create-prompt-honored"
       ],
@@ -700,15 +1050,101 @@
       "quoteVerified": true,
       "subject": "明示なし",
       "condition": "create と他の prompt 値を併用するとき",
+      "leadIn": null,
+      "items": [],
+      "notApplied": null,
       "constraints": [
         "session/prompt/create-alone"
       ],
+      "notCountedConstraints": [],
       "invariants": [
         "session/invariant/conflict-rejected"
       ],
       "mutants": [
         "acceptConflict"
       ]
+    },
+    {
+      "id": "rfc6749/code/bound-to-client-and-redirect",
+      "title": "認可コードはクライアント識別子とリダイレクト URI に束縛される",
+      "document": "rfc6749",
+      "section": "4.1.2",
+      "url": "https://www.rfc-editor.org/rfc/rfc6749.html#section-4.1.2",
+      "keyword": "語なし",
+      "obligation": "記述",
+      "quote": "The authorization code is bound to the client identifier and redirection URI.",
+      "quoteVerified": true,
+      "subject": "明示なし",
+      "condition": "認可コード",
+      "leadIn": null,
+      "items": [],
+      "notApplied": null,
+      "constraints": [
+        "session/exchange/client-id-match",
+        "session/exchange/redirect-uri-match"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [
+        "session/invariant/exchange-bound"
+      ],
+      "mutants": [
+        "ignoreClientBinding",
+        "ignoreExpiry",
+        "ignoreRedirectBinding",
+        "ignoreVerifier"
+      ]
+    },
+    {
+      "id": "rfc6749/code/expire-shortly",
+      "title": "認可コードを発行後まもなく失効させる",
+      "document": "rfc6749",
+      "section": "4.1.2",
+      "url": "https://www.rfc-editor.org/rfc/rfc6749.html#section-4.1.2",
+      "keyword": "MUST",
+      "obligation": "必須",
+      "quote": "The authorization code MUST expire shortly after it is issued to mitigate the risk of leaks.",
+      "quoteVerified": true,
+      "subject": "明示なし",
+      "condition": "認可コードを発行したとき",
+      "leadIn": null,
+      "items": [],
+      "notApplied": null,
+      "constraints": [
+        "session/code/lifetime",
+        "session/exchange/not-expired"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [
+        "session/invariant/exchange-bound"
+      ],
+      "mutants": [
+        "ignoreClientBinding",
+        "ignoreExpiry",
+        "ignoreRedirectBinding",
+        "ignoreVerifier"
+      ]
+    },
+    {
+      "id": "rfc6749/code/max-lifetime",
+      "title": "認可コードの有効期間は最長10分を推奨する",
+      "document": "rfc6749",
+      "section": "4.1.2",
+      "url": "https://www.rfc-editor.org/rfc/rfc6749.html#section-4.1.2",
+      "keyword": "RECOMMENDED",
+      "obligation": "推奨",
+      "quote": "A maximum authorization code lifetime of 10 minutes is RECOMMENDED.",
+      "quoteVerified": true,
+      "subject": "明示なし",
+      "condition": "認可コードの有効期間",
+      "leadIn": null,
+      "items": [],
+      "notApplied": null,
+      "constraints": [
+        "session/code/lifetime"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "mutants": []
     },
     {
       "id": "rfc6749/code/reuse-denied",
@@ -722,10 +1158,14 @@
       "quoteVerified": true,
       "subject": "OP",
       "condition": "認可コードが2回以上使われたとき",
+      "leadIn": null,
+      "items": [],
+      "notApplied": null,
       "constraints": [
         "session/code/replay-denied",
         "session/code/used-state"
       ],
+      "notCountedConstraints": [],
       "invariants": [
         "session/invariant/single-exchange"
       ],
@@ -745,9 +1185,13 @@
       "quoteVerified": true,
       "subject": "OP",
       "condition": "認可コードが2回以上使われたとき。可能な場合 (when possible)",
+      "leadIn": null,
+      "items": [],
+      "notApplied": null,
       "constraints": [
         "session/code/revoke-tokens"
       ],
+      "notCountedConstraints": [],
       "invariants": [
         "session/invariant/replay-revokes-tokens"
       ],
@@ -767,7 +1211,13 @@
       "quoteVerified": true,
       "subject": "明示なし",
       "condition": "access_denied の定義",
-      "constraints": [],
+      "leadIn": null,
+      "items": [],
+      "notApplied": null,
+      "constraints": [
+        "session/cancel/access-denied"
+      ],
+      "notCountedConstraints": [],
       "invariants": [],
       "mutants": []
     },
@@ -783,7 +1233,11 @@
       "quoteVerified": true,
       "subject": "明示なし",
       "condition": "エラーレスポンスの error パラメーター",
+      "leadIn": null,
+      "items": [],
+      "notApplied": null,
       "constraints": [],
+      "notCountedConstraints": [],
       "invariants": [],
       "mutants": []
     },
@@ -799,7 +1253,13 @@
       "quoteVerified": true,
       "subject": "明示なし",
       "condition": "invalid_request の定義",
-      "constraints": [],
+      "leadIn": null,
+      "items": [],
+      "notApplied": null,
+      "constraints": [
+        "session/start/prompt-rejected"
+      ],
+      "notCountedConstraints": [],
       "invariants": [],
       "mutants": []
     },
@@ -815,9 +1275,13 @@
       "quoteVerified": true,
       "subject": "明示なし",
       "condition": "なし",
+      "leadIn": null,
+      "items": [],
+      "notApplied": null,
       "constraints": [
         "session/redirect-uri/scheme-and-fragment"
       ],
+      "notCountedConstraints": [],
       "invariants": [],
       "mutants": []
     },
@@ -833,9 +1297,13 @@
       "quoteVerified": true,
       "subject": "OP",
       "condition": "public client と、implicit を使う confidential client",
+      "leadIn": null,
+      "items": [],
+      "notApplied": null,
       "constraints": [
         "session/registration/redirect-uris"
       ],
+      "notCountedConstraints": [],
       "invariants": [
         "session/invariant/invalid-destination-not-redirected"
       ],
@@ -855,9 +1323,13 @@
       "quoteVerified": true,
       "subject": "明示なし",
       "condition": "response type が \"code\" か \"token\" のとき、または、リダイレクトが機微な認証情報を開かれたネットワーク上で送るとき",
+      "leadIn": null,
+      "items": [],
+      "notApplied": null,
       "constraints": [
         "session/redirect-uri/scheme-and-fragment"
       ],
+      "notCountedConstraints": [],
       "invariants": [],
       "mutants": []
     },
@@ -873,7 +1345,11 @@
       "quoteVerified": true,
       "subject": "OP",
       "condition": "TLS を使えないとき。リダイレクトの前に警告する",
+      "leadIn": null,
+      "items": [],
+      "notApplied": "SHOULD で OP が主体だが、TLS を使えないときの警告は、画面の表示であり、ヘッドレスなモデルの範囲外である。redirect_uri は型の制約で https だけに限る。",
       "constraints": [],
+      "notCountedConstraints": [],
       "invariants": [],
       "mutants": []
     },
@@ -889,7 +1365,11 @@
       "quoteVerified": true,
       "subject": "OP",
       "condition": "同上",
+      "leadIn": null,
+      "items": [],
+      "notApplied": "SHOULD で OP が主体だが、資源所有者にエラーを知らせる画面の表示は、画面を持たないヘッドレスなモデルの範囲外である。リダイレクトを伴わない失敗は、失敗の状態として呼び出し側に返す。",
       "constraints": [],
+      "notCountedConstraints": [],
       "invariants": [],
       "mutants": []
     },
@@ -905,10 +1385,15 @@
       "quoteVerified": true,
       "subject": "OP",
       "condition": "redirect_uri が欠落・不正・不一致のとき、または client_id が欠落・不正のとき",
+      "leadIn": null,
+      "items": [],
+      "notApplied": null,
       "constraints": [
         "session/destination/known-client",
-        "session/destination/registered-uri"
+        "session/destination/registered-uri",
+        "session/start/destination-rejected"
       ],
+      "notCountedConstraints": [],
       "invariants": [
         "session/invariant/invalid-destination-not-redirected"
       ],
@@ -917,20 +1402,156 @@
       ]
     },
     {
+      "id": "rfc6749/token-endpoint/client-authenticate",
+      "title": "機密クライアントなどはトークンエンドポイントで認証する",
+      "document": "rfc6749",
+      "section": "3.2.1",
+      "url": "https://www.rfc-editor.org/rfc/rfc6749.html#section-3.2.1",
+      "keyword": "MUST",
+      "obligation": "必須",
+      "quote": "Confidential clients or other clients issued client credentials MUST authenticate with the authorization server as",
+      "quoteVerified": true,
+      "subject": "RP",
+      "condition": "機密クライアント、またはクライアント認証情報を発行されたクライアントが、トークンエンドポイントへリクエストするとき",
+      "leadIn": null,
+      "items": [],
+      "notApplied": "クライアントが主体で、OP の動作ではない。モデルにクライアント認証が無い。",
+      "constraints": [],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "mutants": []
+    },
+    {
+      "id": "rfc6749/token-error/invalid-client",
+      "title": "invalid_client の定義",
+      "document": "rfc6749",
+      "section": "5.2",
+      "url": "https://www.rfc-editor.org/rfc/rfc6749.html#section-5.2",
+      "keyword": "語なし",
+      "obligation": "記述",
+      "quote": "Client authentication failed (e.g., unknown client, no client authentication included,",
+      "quoteVerified": true,
+      "subject": "明示なし",
+      "condition": "invalid_client の定義",
+      "leadIn": null,
+      "items": [],
+      "notApplied": "invalid_client の定義であり、クライアント認証がモデルに無いため、このエラーを返す処理が無い。",
+      "constraints": [],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "mutants": []
+    },
+    {
+      "id": "rfc6749/token-error/invalid-client-401-may",
+      "title": "invalid_client で HTTP 401 を返してよい",
+      "document": "rfc6749",
+      "section": "5.2",
+      "url": "https://www.rfc-editor.org/rfc/rfc6749.html#section-5.2",
+      "keyword": "MAY",
+      "obligation": "任意",
+      "quote": "The authorization server MAY return an HTTP 401 (Unauthorized) status code to indicate",
+      "quoteVerified": true,
+      "subject": "OP",
+      "condition": "invalid_client のとき",
+      "leadIn": null,
+      "items": [],
+      "notApplied": "MAY で、HTTP の応答がモデルに無いため、401 を返す処理が無い。",
+      "constraints": [],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "mutants": []
+    },
+    {
+      "id": "rfc6749/token-error/invalid-client-401-must",
+      "title": "Authorization ヘッダーで認証を試みたクライアントに HTTP 401 を返す",
+      "document": "rfc6749",
+      "section": "5.2",
+      "url": "https://www.rfc-editor.org/rfc/rfc6749.html#section-5.2",
+      "keyword": "MUST",
+      "obligation": "必須",
+      "quote": "the authorization server MUST respond with an HTTP 401 (Unauthorized) status code",
+      "quoteVerified": true,
+      "subject": "OP",
+      "condition": "invalid_client で、クライアントが Authorization リクエストヘッダーフィールドで認証を試みたとき",
+      "leadIn": null,
+      "items": [],
+      "notApplied": null,
+      "constraints": [],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "mutants": []
+    },
+    {
+      "id": "rfc6749/token-error/invalid-grant",
+      "title": "invalid_grant の定義",
+      "document": "rfc6749",
+      "section": "5.2",
+      "url": "https://www.rfc-editor.org/rfc/rfc6749.html#section-5.2",
+      "keyword": "語なし",
+      "obligation": "記述",
+      "quote": "is invalid, expired, revoked, does not match the redirection URI used in the authorization request,",
+      "quoteVerified": true,
+      "subject": "明示なし",
+      "condition": "invalid_grant の定義",
+      "leadIn": null,
+      "items": [],
+      "notApplied": null,
+      "constraints": [
+        "session/exchange/client-id-match",
+        "session/exchange/not-expired",
+        "session/exchange/redirect-uri-match"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "mutants": []
+    },
+    {
+      "id": "rfc6749/token-request/authenticate-client",
+      "title": "クライアント認証が含まれていれば認証する",
+      "document": "rfc6749",
+      "section": "4.1.3",
+      "url": "https://www.rfc-editor.org/rfc/rfc6749.html#section-4.1.3",
+      "keyword": "語なし",
+      "obligation": "必須",
+      "quote": "authenticate the client if client authentication is included,",
+      "quoteVerified": true,
+      "subject": "OP",
+      "condition": "クライアント認証が含まれているとき。リスト項目 (2 つ目)",
+      "leadIn": {
+        "id": "rfc6749/token-request/lead-in",
+        "keyword": "MUST",
+        "quote": "The authorization server MUST:"
+      },
+      "items": [],
+      "notApplied": null,
+      "constraints": [],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "mutants": []
+    },
+    {
       "id": "rfc6749/token-request/client-id-match",
       "title": "コードの発行先の client_id を確認する",
       "document": "rfc6749",
       "section": "4.1.3",
       "url": "https://www.rfc-editor.org/rfc/rfc6749.html#section-4.1.3",
-      "keyword": "MUST",
+      "keyword": "語なし",
       "obligation": "必須",
-      "quote": "The authorization server MUST:",
+      "quote": "ensure that the authorization code was issued to the authenticated confidential client, or if the client is public, ensure that the code was issued to \"client_id\" in the request",
       "quoteVerified": true,
       "subject": "OP",
-      "condition": "アクセストークンリクエストを受け取ったとき。リスト項目: 「ensure that the authorization code was issued to the authenticated confidential client, or if the client is public, ensure that the code was issued to \"client_id\" in the request」",
+      "condition": "アクセストークンリクエストを受け取ったとき。リスト項目",
+      "leadIn": {
+        "id": "rfc6749/token-request/lead-in",
+        "keyword": "MUST",
+        "quote": "The authorization server MUST:"
+      },
+      "items": [],
+      "notApplied": null,
       "constraints": [
         "session/exchange/client-id-match"
       ],
+      "notCountedConstraints": [],
       "invariants": [
         "session/invariant/exchange-bound"
       ],
@@ -942,8 +1563,44 @@
       ]
     },
     {
-      "id": "rfc6749/token-request/redirect-uri-match",
-      "title": "redirect_uri が認可リクエストの値と一致することを確認する",
+      "id": "rfc6749/token-request/code-valid",
+      "title": "認可コードが有効であることを確認する",
+      "document": "rfc6749",
+      "section": "4.1.3",
+      "url": "https://www.rfc-editor.org/rfc/rfc6749.html#section-4.1.3",
+      "keyword": "語なし",
+      "obligation": "必須",
+      "quote": "verify that the authorization code is valid, and",
+      "quoteVerified": true,
+      "subject": "OP",
+      "condition": "アクセストークンリクエストを受け取ったとき。リスト項目 (4 つ目)",
+      "leadIn": {
+        "id": "rfc6749/token-request/lead-in",
+        "keyword": "MUST",
+        "quote": "The authorization server MUST:"
+      },
+      "items": [],
+      "notApplied": null,
+      "constraints": [
+        "session/code/replay-denied",
+        "session/exchange/not-expired"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [
+        "session/invariant/exchange-bound",
+        "session/invariant/single-exchange"
+      ],
+      "mutants": [
+        "allowCodeReuse",
+        "ignoreClientBinding",
+        "ignoreExpiry",
+        "ignoreRedirectBinding",
+        "ignoreVerifier"
+      ]
+    },
+    {
+      "id": "rfc6749/token-request/lead-in",
+      "title": "アクセストークンリクエストで次の項目を行う (リスト冒頭)",
       "document": "rfc6749",
       "section": "4.1.3",
       "url": "https://www.rfc-editor.org/rfc/rfc6749.html#section-4.1.3",
@@ -952,10 +1609,44 @@
       "quote": "The authorization server MUST:",
       "quoteVerified": true,
       "subject": "OP",
-      "condition": "アクセストークンリクエストを受け取ったとき。リスト項目: 「ensure that the \"redirect_uri\" parameter is present if the \"redirect_uri\" parameter was included in the initial authorization request as described in Section 4.1.1, and if included ensure that their values are identical」",
+      "condition": "アクセストークンリクエストを受け取ったとき",
+      "leadIn": null,
+      "items": [
+        "rfc6749/token-request/authenticate-client",
+        "rfc6749/token-request/client-id-match",
+        "rfc6749/token-request/code-valid",
+        "rfc6749/token-request/redirect-uri-match",
+        "rfc6749/token-request/require-client-auth"
+      ],
+      "notApplied": null,
+      "constraints": [],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "mutants": []
+    },
+    {
+      "id": "rfc6749/token-request/redirect-uri-match",
+      "title": "redirect_uri が認可リクエストの値と一致することを確認する",
+      "document": "rfc6749",
+      "section": "4.1.3",
+      "url": "https://www.rfc-editor.org/rfc/rfc6749.html#section-4.1.3",
+      "keyword": "語なし",
+      "obligation": "必須",
+      "quote": "ensure that the \"redirect_uri\" parameter is present if the \"redirect_uri\" parameter was included in the initial authorization request as described in Section 4.1.1, and if included ensure that their values are identical",
+      "quoteVerified": true,
+      "subject": "OP",
+      "condition": "アクセストークンリクエストを受け取ったとき。リスト項目",
+      "leadIn": {
+        "id": "rfc6749/token-request/lead-in",
+        "keyword": "MUST",
+        "quote": "The authorization server MUST:"
+      },
+      "items": [],
+      "notApplied": null,
       "constraints": [
         "session/exchange/redirect-uri-match"
       ],
+      "notCountedConstraints": [],
       "invariants": [
         "session/invariant/exchange-bound"
       ],
@@ -965,6 +1656,70 @@
         "ignoreRedirectBinding",
         "ignoreVerifier"
       ]
+    },
+    {
+      "id": "rfc6749/token-request/require-client-auth",
+      "title": "機密クライアントなどにクライアント認証を求める",
+      "document": "rfc6749",
+      "section": "4.1.3",
+      "url": "https://www.rfc-editor.org/rfc/rfc6749.html#section-4.1.3",
+      "keyword": "語なし",
+      "obligation": "必須",
+      "quote": "require client authentication for confidential clients or for any client that was issued client credentials",
+      "quoteVerified": true,
+      "subject": "OP",
+      "condition": "機密クライアント、または認証情報を発行されたクライアント。リスト項目 (1 つ目)",
+      "leadIn": {
+        "id": "rfc6749/token-request/lead-in",
+        "keyword": "MUST",
+        "quote": "The authorization server MUST:"
+      },
+      "items": [],
+      "notApplied": null,
+      "constraints": [],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "mutants": []
+    },
+    {
+      "id": "rfc7636/code-challenge-method/default",
+      "title": "code_challenge_method は省略でき、既定は plain",
+      "document": "rfc7636",
+      "section": "4.3",
+      "url": "https://www.rfc-editor.org/rfc/rfc7636.html#section-4.3",
+      "keyword": "OPTIONAL",
+      "obligation": "任意",
+      "quote": "OPTIONAL, defaults to \"plain\" if not present in the request.",
+      "quoteVerified": true,
+      "subject": "RP",
+      "condition": "code_challenge_method パラメーター (認可リクエスト)",
+      "leadIn": null,
+      "items": [],
+      "notApplied": "OPTIONAL で RP が主体である。モデルは code_challenge_method を持たず、S256 だけを扱う。",
+      "constraints": [],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "mutants": []
+    },
+    {
+      "id": "rfc7636/code-challenge-method/unsupported-error",
+      "title": "対応しない変換方法には invalid_request を返す",
+      "document": "rfc7636",
+      "section": "4.4.1",
+      "url": "https://www.rfc-editor.org/rfc/rfc7636.html#section-4.4.1",
+      "keyword": "MUST",
+      "obligation": "必須",
+      "quote": "the authorization endpoint MUST return the authorization error response with \"error\" value set to \"invalid_request\".",
+      "quoteVerified": true,
+      "subject": "OP",
+      "condition": "PKCE に対応するサーバーが、要求された変換方法に対応しないとき",
+      "leadIn": null,
+      "items": [],
+      "notApplied": null,
+      "constraints": [],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "mutants": []
     },
     {
       "id": "rfc7636/code-challenge/bind-to-code",
@@ -978,7 +1733,11 @@
       "quoteVerified": true,
       "subject": "OP",
       "condition": "認可レスポンスで認可コードを発行するとき",
+      "leadIn": null,
+      "items": [],
+      "notApplied": null,
       "constraints": [],
+      "notCountedConstraints": [],
       "invariants": [
         "session/invariant/exchange-bound"
       ],
@@ -988,6 +1747,26 @@
         "ignoreRedirectBinding",
         "ignoreVerifier"
       ]
+    },
+    {
+      "id": "rfc7636/code-challenge/missing-error",
+      "title": "PKCE を要求するときに code_challenge が無ければ invalid_request を返す",
+      "document": "rfc7636",
+      "section": "4.4.1",
+      "url": "https://www.rfc-editor.org/rfc/rfc7636.html#section-4.4.1",
+      "keyword": "MUST",
+      "obligation": "必須",
+      "quote": "the authorization endpoint MUST return the authorization error response with the \"error\" value set to \"invalid_request\".",
+      "quoteVerified": true,
+      "subject": "OP",
+      "condition": "サーバーが公開クライアントに PKCE を要求し、クライアントがリクエストに code_challenge を送らなかったとき",
+      "leadIn": null,
+      "items": [],
+      "notApplied": null,
+      "constraints": [],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "mutants": []
     },
     {
       "id": "rfc7636/code-challenge/no-expose",
@@ -1001,7 +1780,31 @@
       "quoteVerified": true,
       "subject": "OP",
       "condition": "なし",
+      "leadIn": null,
+      "items": [],
+      "notApplied": null,
       "constraints": [],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "mutants": []
+    },
+    {
+      "id": "rfc7636/code-challenge/required",
+      "title": "認可リクエストに code_challenge を含める",
+      "document": "rfc7636",
+      "section": "4.3",
+      "url": "https://www.rfc-editor.org/rfc/rfc7636.html#section-4.3",
+      "keyword": "REQUIRED",
+      "obligation": "必須",
+      "quote": "REQUIRED. Code challenge.",
+      "quoteVerified": true,
+      "subject": "RP",
+      "condition": "code_challenge パラメーター (認可リクエスト)",
+      "leadIn": null,
+      "items": [],
+      "notApplied": "RP が主体である。モデルの認可リクエストは code_challenge を必ず持つ。",
+      "constraints": [],
+      "notCountedConstraints": [],
       "invariants": [],
       "mutants": []
     },
@@ -1017,7 +1820,11 @@
       "quoteVerified": true,
       "subject": "RP",
       "condition": "なし (NOTE 内)",
+      "leadIn": null,
+      "items": [],
+      "notApplied": "SHOULD で RP が主体である。code_verifier の生成はモデルに無く、代表値だけで検査する。",
       "constraints": [],
+      "notCountedConstraints": [],
       "invariants": [],
       "mutants": []
     },
@@ -1033,8 +1840,13 @@
       "quoteVerified": true,
       "subject": "明示なし",
       "condition": "なし",
+      "leadIn": null,
+      "items": [],
+      "notApplied": null,
       "constraints": [
-        "session/code-verifier/format",
+        "session/code-verifier/format"
+      ],
+      "notCountedConstraints": [
         "session/model/code-verifier-representatives"
       ],
       "invariants": [],
@@ -1052,7 +1864,11 @@
       "quoteVerified": true,
       "subject": "RP",
       "condition": "S256 を使えるとき",
+      "leadIn": null,
+      "items": [],
+      "notApplied": "RP が主体である。モデルのクライアントは S256 の code_challenge だけを送る。",
       "constraints": [],
+      "notCountedConstraints": [],
       "invariants": [],
       "mutants": []
     },
@@ -1068,15 +1884,20 @@
       "quoteVerified": true,
       "subject": "明示なし",
       "condition": "code_challenge_method が S256 のとき",
+      "leadIn": null,
+      "items": [],
+      "notApplied": null,
       "constraints": [
         "session/code-challenge/format",
         "session/digest/length",
         "session/exchange/verifier-match",
-        "session/model/code-challenge-representatives",
-        "session/model/s256-table",
         "session/s256/ascii",
         "session/s256/base64url",
         "session/s256/sha256"
+      ],
+      "notCountedConstraints": [
+        "session/model/code-challenge-representatives",
+        "session/model/s256-table"
       ],
       "invariants": [],
       "mutants": []
@@ -1093,9 +1914,13 @@
       "quoteVerified": true,
       "subject": "OP",
       "condition": "値が等しいとき",
+      "leadIn": null,
+      "items": [],
+      "notApplied": null,
       "constraints": [
         "session/exchange/verifier-match"
       ],
+      "notCountedConstraints": [],
       "invariants": [],
       "mutants": []
     },
@@ -1111,9 +1936,13 @@
       "quoteVerified": true,
       "subject": "OP",
       "condition": "code_verifier から計算した値が、保持した code_challenge と等しくないとき",
+      "leadIn": null,
+      "items": [],
+      "notApplied": null,
       "constraints": [
         "session/exchange/verifier-match"
       ],
+      "notCountedConstraints": [],
       "invariants": [
         "session/invariant/exchange-bound"
       ],
@@ -1136,9 +1965,13 @@
       "quoteVerified": true,
       "subject": "明示なし",
       "condition": "なし",
+      "leadIn": null,
+      "items": [],
+      "notApplied": null,
       "constraints": [
         "session/redirect-uri/scheme-and-fragment"
       ],
+      "notCountedConstraints": [],
       "invariants": [],
       "mutants": []
     },
@@ -1154,9 +1987,13 @@
       "quoteVerified": true,
       "subject": "OP",
       "condition": "登録済み URI と認可リクエストの URI の比較",
+      "leadIn": null,
+      "items": [],
+      "notApplied": null,
       "constraints": [
         "session/redirect-uri/exact-match"
       ],
+      "notCountedConstraints": [],
       "invariants": [
         "session/invariant/invalid-destination-not-redirected"
       ],
@@ -1176,9 +2013,14 @@
       "quoteVerified": true,
       "subject": "OP",
       "condition": "クライアントの redirection URI を登録済みの URI と比較するとき。例外はネイティブアプリの localhost URI のポート番号 (4.1.3 を参照)",
+      "leadIn": null,
+      "items": [],
+      "notApplied": null,
       "constraints": [
-        "session/model/redirect-uri-representatives",
         "session/redirect-uri/exact-match"
+      ],
+      "notCountedConstraints": [
+        "session/model/redirect-uri-representatives"
       ],
       "invariants": [
         "session/invariant/invalid-destination-not-redirected"
@@ -1199,9 +2041,13 @@
       "quoteVerified": true,
       "subject": "OP",
       "condition": "http スキームの redirection URI。例外は loopback interface redirection を使うネイティブクライアント (RFC 8252 の 7.3)",
+      "leadIn": null,
+      "items": [],
+      "notApplied": null,
       "constraints": [
         "session/redirect-uri/scheme-and-fragment"
       ],
+      "notCountedConstraints": [],
       "invariants": [],
       "mutants": []
     }
@@ -1221,17 +2067,43 @@
       "invariants": []
     },
     {
-      "id": "saniwa/code/lifetime",
-      "title": "認可コードの有効期間を2秒とする",
-      "reason": "認可コードの有効期間を定める要求は、取得した要求のデータに含まれない。モデル検査の論理時刻で期限切れに到達できるよう、2秒 (論理時刻の2目盛り) と決めた。",
+      "id": "saniwa/authorize/grant-when-ready",
+      "title": "必要な操作が残っていなければコードを発行する",
+      "reason": "必要な操作が残っていなければコードを発行し、操作が残っていれば発行しない。ログアウトや認証の期限切れで操作が必要になったときに、発行せず操作待ちに戻す扱いも含む。この条件を定める規定は、確認した節に見当たらないため、saniwa が決めた。",
       "relates": [],
       "constraints": [
-        "session/code/lifetime",
-        "session/exchange/not-expired"
+        "session/authorize/grant-when-ready",
+        "session/complete/grant-only-when-ready"
       ],
-      "invariants": [
-        "session/invariant/exchange-bound"
-      ]
+      "invariants": []
+    },
+    {
+      "id": "saniwa/cancel/access-denied",
+      "title": "利用者が取り消したら access_denied を返す",
+      "reason": "再認証、同意、選択を得られないときに返すエラーとして、Core 3.1.2.1 は login_required、consent_required、account_selection_required を typically と例示するだけで、特定のコードを義務づけない。利用者が操作を取り消したときは、RFC 6749 4.1.2.1 が資源所有者が要求を拒否したときのコードと定める access_denied を返すと、saniwa が決めた。",
+      "relates": [
+        "oidc-core/prompt-consent/error-if-cannot",
+        "oidc-core/prompt-login/error-if-cannot",
+        "oidc-core/prompt-select-account/error-if-cannot",
+        "rfc6749/error-response/access-denied"
+      ],
+      "constraints": [
+        "session/cancel/access-denied"
+      ],
+      "invariants": []
+    },
+    {
+      "id": "saniwa/code/lifetime",
+      "title": "認可コードの有効期間を2秒とする",
+      "reason": "規格は、認可コードを短時間で失効させること (RFC 6749 4.1.2) と、最長10分を推奨することだけを定め、具体的な値は定めない。モデル検査の論理時刻で期限切れに到達できるよう、10分以下の値として2秒 (論理時刻の2目盛り) と決めた。",
+      "relates": [
+        "rfc6749/code/expire-shortly",
+        "rfc6749/code/max-lifetime"
+      ],
+      "constraints": [
+        "session/code/lifetime"
+      ],
+      "invariants": []
     },
     {
       "id": "saniwa/consent/required-without-record",
@@ -1273,7 +2145,20 @@
       "reason": "選択済みのアカウント以外の認証を扱う規定は、確認した節に見当たらないため、saniwa は拒否すると決めた。",
       "relates": [],
       "constraints": [
+        "session/login/no-selection-any-account",
         "session/login/selected-account"
+      ],
+      "invariants": []
+    },
+    {
+      "id": "saniwa/login/selects-account",
+      "title": "選択済みのアカウントが無いままログインしたら、選択も済んだものとする",
+      "reason": "選択済みのアカウントが無いままログインしたときは、ログインしたアカウントを選択済みとして扱い、選択の操作も済んだことにする。ログインと選択の関係を定める規定は、確認した節に見当たらないため、saniwa が決めた。",
+      "relates": [
+        "oidc-core/prompt-select-account/ask"
+      ],
+      "constraints": [
+        "session/login/selects-account"
       ],
       "invariants": []
     },
@@ -1286,6 +2171,7 @@
       ],
       "constraints": [
         "session/max-age/login-not-older",
+        "session/max-age/no-request-authentication",
         "session/max-age/record-of-account",
         "session/max-age/request-login-recorded"
       ],
@@ -1324,11 +2210,29 @@
         "oidc-prompt-create/prompt-create/client-may-request"
       ],
       "constraints": [
+        "session/consent/target-required",
         "session/operation-order/consent",
         "session/operation-order/create",
         "session/operation-order/login",
         "session/operation-order/select-account",
-        "session/operation/next-only"
+        "session/operation/next-only",
+        "session/operation/none-when-ready",
+        "session/target/ready-or-login"
+      ],
+      "invariants": []
+    },
+    {
+      "id": "saniwa/parameter/absent-not-applied",
+      "title": "省略できるパラメーターが無いときは、それに基づく規則を適用しない",
+      "reason": "max_age や id_token_hint など省略できるパラメーターが無いときは、そのパラメーターに基づく規則を適用しない。規格は、パラメーターが指定された場合の挙動だけを定めているため。",
+      "relates": [
+        "oidc-core/id-token-hint/error-if-other-user",
+        "oidc-core/max-age/reauthenticate"
+      ],
+      "constraints": [
+        "session/hint/absent-no-mismatch",
+        "session/max-age/absent-keeps-prompts",
+        "session/max-age/absent-not-expired"
       ],
       "invariants": []
     },
@@ -1368,6 +2272,19 @@
       "invariants": []
     },
     {
+      "id": "saniwa/prompt/reject-unknown-value",
+      "title": "理解できない prompt の値はエラーにする",
+      "reason": "Core 3.1.2.1 は、理解できない prompt の値に対して、エラーを返すか無視するかを MAY で選ばせている。無視すると、利用者が求めた画面の動作が黙って落ちるため、saniwa はエラー (invalid_request) を返すと決めた。",
+      "relates": [
+        "oidc-core/prompt/unknown-value"
+      ],
+      "constraints": [
+        "session/prompt/unknown-value-rejected",
+        "session/start/prompt-rejected"
+      ],
+      "invariants": []
+    },
+    {
       "id": "saniwa/redirect-uri/no-custom-scheme",
       "title": "独自スキームの redirect_uri を許さない",
       "reason": "独自スキームの redirect_uri を禁じる要求は、取得した要求に無い。クライアントの種別 (ウェブとネイティブ) が未実装のため、saniwa は今のところ独自スキームを例外なく許さない。",
@@ -1386,6 +2303,16 @@
       "relates": [],
       "constraints": [
         "session/registration/redirect-uris"
+      ],
+      "invariants": []
+    },
+    {
+      "id": "saniwa/request/authorization-outcome",
+      "title": "認可の結果をリクエストの状態に対応づける",
+      "reason": "認可の結果のうち、操作待ちは操作待ちの状態に、発行はコードの発行済みの状態に、拒否は失敗の状態に対応づける。結果と状態の対応を定める規定は、確認した節に見当たらないため、saniwa が決めた。",
+      "relates": [],
+      "constraints": [
+        "session/start/authorization-outcome"
       ],
       "invariants": []
     },
@@ -1410,6 +2337,18 @@
       ]
     },
     {
+      "id": "saniwa/request/pending-only",
+      "title": "操作の受け付け、取り消し、発行の完了は、操作待ちのリクエストだけに許す",
+      "reason": "発行済みか失敗のリクエストを、操作、取り消し、発行の完了で進める規定は、確認した節に見当たらない。saniwa は、操作待ちのリクエストだけを進めると決めた。",
+      "relates": [],
+      "constraints": [
+        "session/cancel/pending-only",
+        "session/complete/pending-only",
+        "session/operation/pending-only"
+      ],
+      "invariants": []
+    },
+    {
       "id": "saniwa/request/same-browser",
       "title": "開始元のブラウザだけが操作できる",
       "reason": "操作をリクエストを開始したブラウザに限る規定は、確認した節に見当たらない。別のブラウザの操作でリクエストが進まないよう、saniwa が決めた。",
@@ -1420,6 +2359,33 @@
       "invariants": [
         "session/invariant/foreign-browser-denied"
       ]
+    },
+    {
+      "id": "saniwa/target/candidate-priority",
+      "title": "対象アカウントの候補を、選択済み、id_token_hint、ログイン済みの順に決める",
+      "reason": "対象アカウントの候補は、選択済みのアカウントがあればそれだけ、無ければ id_token_hint のアカウント、それも無ければログイン済みのアカウントとする。候補の優先順位を定める規定は、確認した節に見当たらないため、saniwa が決めた。",
+      "relates": [
+        "oidc-core/id-token-hint/error-if-other-user",
+        "oidc-core/prompt-select-account/ask"
+      ],
+      "constraints": [
+        "session/target/candidates-hint-before-logged-in",
+        "session/target/candidates-selected-first"
+      ],
+      "invariants": []
+    },
+    {
+      "id": "saniwa/target/undetermined-needs-login",
+      "title": "対象アカウントが決まらないときは、認証と同意が必要な状態として扱う",
+      "reason": "対象アカウントが決まっていないときは、認証も同意も必要な状態として扱い、次に必要な操作は認証とする。対象が決まらない状態の扱いは、確認した節に見当たらないため、saniwa が決めた。",
+      "relates": [],
+      "constraints": [
+        "session/authentication/undetermined-needs-login",
+        "session/consent/undetermined-needs-consent",
+        "session/max-age/no-target-not-stale",
+        "session/target/ready-or-login"
+      ],
+      "invariants": []
     }
   ],
   "constraints": [
@@ -1428,6 +2394,7 @@
       "title": "最後の認証の時刻を認可コードに記録する",
       "kind": "condition",
       "host": "関数 authTimeOf",
+      "applied": true,
       "basis": [
         {
           "kind": "requirement",
@@ -1442,11 +2409,88 @@
       "title": "対象アカウントがログインしていなければ、認証を試みる",
       "kind": "condition",
       "host": "関数 sessionMissing",
+      "applied": true,
       "basis": [
         {
           "kind": "requirement",
           "id": "oidc-core/authenticate/attempt-cases",
+          "treatment": "partial",
+          "reason": "利用者が未認証の場合だけを扱う。prompt=login の場合は別の制約が扱う。"
+        }
+      ]
+    },
+    {
+      "id": "session/authentication/undetermined-needs-login",
+      "title": "対象アカウントが決まらなければ、認証が必要とする",
+      "kind": "branch",
+      "host": "関数 sessionMissing",
+      "applied": true,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/target/undetermined-needs-login"
+        }
+      ]
+    },
+    {
+      "id": "session/authorize/grant-when-ready",
+      "title": "必要な操作が残っていなければ、コードを発行する",
+      "kind": "branch",
+      "host": "関数 authorize",
+      "applied": true,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/authorize/grant-when-ready"
+        }
+      ]
+    },
+    {
+      "id": "session/cancel/access-denied",
+      "title": "利用者が取り消したら、access_denied で失敗にする",
+      "kind": "branch",
+      "host": "関数 cancelRequest",
+      "applied": true,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "oidc-core/prompt-login/error-if-cannot",
+          "treatment": "partial",
+          "reason": "利用者が操作を取り消した場合だけを扱う。規格は login_required などを typically と例示するだけで特定のコードを義務づけないため、取り消しには access_denied を返す。"
+        },
+        {
+          "kind": "requirement",
+          "id": "oidc-core/prompt-consent/error-if-cannot",
+          "treatment": "partial",
+          "reason": "利用者が操作を取り消した場合だけを扱う。規格は login_required などを typically と例示するだけで特定のコードを義務づけないため、取り消しには access_denied を返す。"
+        },
+        {
+          "kind": "requirement",
+          "id": "oidc-core/prompt-select-account/error-if-cannot",
+          "treatment": "partial",
+          "reason": "利用者が操作を取り消した場合だけを扱う。規格は login_required などを typically と例示するだけで特定のコードを義務づけないため、取り消しには access_denied を返す。"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc6749/error-response/access-denied",
           "treatment": "asRequired"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/cancel/access-denied"
+        }
+      ]
+    },
+    {
+      "id": "session/cancel/pending-only",
+      "title": "取り消せるのは、操作待ちのリクエストだけである",
+      "kind": "match",
+      "host": "関数 cancelRequest",
+      "applied": true,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/request/pending-only"
         }
       ]
     },
@@ -1455,11 +2499,13 @@
       "title": "code_challenge は SHA-256 の base64url で43文字である",
       "kind": "type",
       "host": "型 CodeChallenge",
+      "applied": true,
       "basis": [
         {
           "kind": "requirement",
           "id": "rfc7636/s256/definition",
-          "treatment": "asRequired"
+          "treatment": "partial",
+          "reason": "計算結果の形式 (長さと文字集合) だけを扱う。計算そのものは外部関数が扱う。"
         }
       ]
     },
@@ -1468,6 +2514,7 @@
       "title": "code_verifier は43から128文字の unreserved 文字である",
       "kind": "type",
       "host": "型 CodeVerifier",
+      "applied": true,
       "basis": [
         {
           "kind": "requirement",
@@ -1478,10 +2525,21 @@
     },
     {
       "id": "session/code/lifetime",
-      "title": "認可コードの有効期間を2秒とする",
+      "title": "認可コードの有効期間を、最長10分以下の2秒とする",
       "kind": "constant",
       "host": "定数 codeLifetime",
+      "applied": true,
       "basis": [
+        {
+          "kind": "requirement",
+          "id": "rfc6749/code/expire-shortly",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc6749/code/max-lifetime",
+          "treatment": "asRequired"
+        },
         {
           "kind": "decision",
           "id": "saniwa/code/lifetime"
@@ -1493,11 +2551,29 @@
       "title": "使用済みの認可コードの再提示を拒否する",
       "kind": "condition",
       "host": "関数 replayDetected",
+      "applied": true,
       "basis": [
         {
           "kind": "requirement",
           "id": "rfc6749/code/reuse-denied",
           "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "oidc-core/token-request/code-unused",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc6749/token-request/code-valid",
+          "treatment": "partial",
+          "reason": "有効性のうち、使用済みでないことだけを扱う。"
+        },
+        {
+          "kind": "requirement",
+          "id": "oidc-core/token-request/code-valid",
+          "treatment": "partial",
+          "reason": "有効性のうち、使用済みでないことだけを扱う。"
         }
       ]
     },
@@ -1506,6 +2582,7 @@
       "title": "再提示されたコードから発行したトークンを失効させる",
       "kind": "condition",
       "host": "関数 revokeTokensOf",
+      "applied": true,
       "basis": [
         {
           "kind": "requirement",
@@ -1520,11 +2597,39 @@
       "title": "認可コードの使用済みは、コードの状態から読み取る",
       "kind": "condition",
       "host": "関数 isUsed",
+      "applied": true,
       "basis": [
         {
           "kind": "requirement",
           "id": "rfc6749/code/reuse-denied",
-          "treatment": "asRequired"
+          "treatment": "partial",
+          "reason": "使用済みかの判定だけを扱う。再提示の拒否は replayDetected と exchangeCode が扱う。"
+        }
+      ]
+    },
+    {
+      "id": "session/complete/grant-only-when-ready",
+      "title": "必要な操作が残っていなければコードを発行し、残っていれば発行しない",
+      "kind": "match",
+      "host": "関数 completeRequest",
+      "applied": true,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/authorize/grant-when-ready"
+        }
+      ]
+    },
+    {
+      "id": "session/complete/pending-only",
+      "title": "発行を完了できるのは、操作待ちのリクエストだけである",
+      "kind": "match",
+      "host": "関数 completeRequest",
+      "applied": true,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/request/pending-only"
         }
       ]
     },
@@ -1533,6 +2638,7 @@
       "title": "対象アカウントとクライアントの組の同意が無ければ、prompt が無くても同意を求める",
       "kind": "condition",
       "host": "関数 consentMissing",
+      "applied": true,
       "basis": [
         {
           "kind": "decision",
@@ -1541,15 +2647,43 @@
       ]
     },
     {
+      "id": "session/consent/target-required",
+      "title": "対象アカウントが決まらないうちは、同意を受け付けない",
+      "kind": "match",
+      "host": "関数 giveConsent",
+      "applied": true,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/operation/order"
+        }
+      ]
+    },
+    {
+      "id": "session/consent/undetermined-needs-consent",
+      "title": "対象アカウントが決まらなければ、同意が必要とする",
+      "kind": "branch",
+      "host": "関数 consentMissing",
+      "applied": true,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/target/undetermined-needs-login"
+        }
+      ]
+    },
+    {
       "id": "session/destination/known-client",
       "title": "client_id が登録済みでなければ、リダイレクトしない",
       "kind": "condition",
       "host": "関数 checkDestination",
+      "applied": true,
       "basis": [
         {
           "kind": "requirement",
           "id": "rfc6749/redirect-error/no-automatic-redirect",
-          "treatment": "asRequired"
+          "treatment": "partial",
+          "reason": "client_id と redirect_uri が登録値と一致しない場合だけを扱う。欠落と、形式が不正な場合は、入力に含まれない。"
         },
         {
           "kind": "requirement",
@@ -1564,11 +2698,13 @@
       "title": "redirect_uri が登録値のいずれかと一致しなければ、リダイレクトしない",
       "kind": "condition",
       "host": "関数 checkDestination",
+      "applied": true,
       "basis": [
         {
           "kind": "requirement",
           "id": "rfc6749/redirect-error/no-automatic-redirect",
-          "treatment": "asRequired"
+          "treatment": "partial",
+          "reason": "client_id と redirect_uri が登録値と一致しない場合だけを扱う。欠落と、形式が不正な場合は、入力に含まれない。"
         },
         {
           "kind": "requirement",
@@ -1588,11 +2724,13 @@
       "title": "ダイジェストは SHA-256 の32バイトである",
       "kind": "type",
       "host": "型 Digest",
+      "applied": true,
       "basis": [
         {
           "kind": "requirement",
           "id": "rfc7636/s256/definition",
-          "treatment": "asRequired"
+          "treatment": "partial",
+          "reason": "ダイジェストの長さだけを扱う。計算そのものは外部関数が扱う。"
         }
       ]
     },
@@ -1601,6 +2739,7 @@
       "title": "期間は0秒以上86400秒以下である",
       "kind": "type",
       "host": "型 Duration",
+      "applied": true,
       "basis": [
         {
           "kind": "decision",
@@ -1610,13 +2749,14 @@
     },
     {
       "id": "session/error-code/account-selection-required",
-      "title": "選択を得られないときは account_selection_required を返す",
+      "title": "prompt=none で選択が必要なときは account_selection_required を返す",
       "kind": "condition",
       "host": "関数 errorFor",
+      "applied": true,
       "basis": [
         {
           "kind": "requirement",
-          "id": "oidc-core/prompt-select-account/error-if-cannot",
+          "id": "oidc-core/error-code/none-may-return",
           "treatment": "asRequired"
         },
         {
@@ -1628,31 +2768,33 @@
     },
     {
       "id": "session/error-code/consent-required",
-      "title": "同意を得られないときは consent_required を返す",
+      "title": "prompt=none で同意が必要なときは consent_required を返す",
       "kind": "condition",
       "host": "関数 errorFor",
+      "applied": true,
       "basis": [
         {
           "kind": "requirement",
-          "id": "oidc-core/prompt-consent/error-if-cannot",
+          "id": "oidc-core/error-code/none-may-return",
           "treatment": "asRequired"
         }
       ]
     },
     {
       "id": "session/error-code/login-required",
-      "title": "再認証できないときは login_required を返す",
+      "title": "prompt=none で認証が必要なときは login_required を返す",
       "kind": "condition",
       "host": "関数 errorFor",
+      "applied": true,
       "basis": [
         {
           "kind": "requirement",
-          "id": "oidc-core/prompt-login/error-if-cannot",
+          "id": "oidc-core/authenticate/prompt-none-error",
           "treatment": "asRequired"
         },
         {
           "kind": "requirement",
-          "id": "oidc-core/authenticate/prompt-none-error",
+          "id": "oidc-core/error-code/none-may-return",
           "treatment": "asRequired"
         }
       ]
@@ -1662,16 +2804,31 @@
       "title": "交換の client_id は、コードの発行先の値と一致する",
       "kind": "condition",
       "host": "関数 clientMatches",
+      "applied": true,
       "basis": [
         {
           "kind": "requirement",
           "id": "rfc6749/token-request/client-id-match",
-          "treatment": "asRequired"
+          "treatment": "partial",
+          "reason": "コードが発行された client_id との一致だけを扱う。クライアント認証がモデルに無いため、認証されたクライアントへの発行かは確認しない。"
         },
         {
           "kind": "requirement",
-          "id": "oidc-core/token-request/validate",
-          "treatment": "asRequired"
+          "id": "oidc-core/token-request/code-issued-to-client",
+          "treatment": "partial",
+          "reason": "コードが発行された client_id との一致だけを扱う。クライアント認証がモデルに無いため、認証されたクライアントへの発行かは確認しない。"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc6749/code/bound-to-client-and-redirect",
+          "treatment": "partial",
+          "reason": "クライアント識別子への束縛だけを扱う。リダイレクト URI への束縛は redirectMatches が扱う。"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc6749/token-error/invalid-grant",
+          "treatment": "partial",
+          "reason": "invalid_grant を返す場合のうち、この不一致だけを扱う。コードが無効な場合と失効済みの場合は扱わない。"
         }
       ]
     },
@@ -1680,10 +2837,30 @@
       "title": "有効期限を過ぎた認可コードは交換できない",
       "kind": "condition",
       "host": "関数 notExpired",
+      "applied": true,
       "basis": [
         {
-          "kind": "decision",
-          "id": "saniwa/code/lifetime"
+          "kind": "requirement",
+          "id": "rfc6749/code/expire-shortly",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc6749/token-request/code-valid",
+          "treatment": "partial",
+          "reason": "有効性のうち、有効期限内であることだけを扱う。"
+        },
+        {
+          "kind": "requirement",
+          "id": "oidc-core/token-request/code-valid",
+          "treatment": "partial",
+          "reason": "有効性のうち、有効期限内であることだけを扱う。"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc6749/token-error/invalid-grant",
+          "treatment": "partial",
+          "reason": "invalid_grant を返す場合のうち、この不一致だけを扱う。コードが無効な場合と失効済みの場合は扱わない。"
         }
       ]
     },
@@ -1692,16 +2869,30 @@
       "title": "交換の redirect_uri は、認可リクエストの値と一致する",
       "kind": "condition",
       "host": "関数 redirectMatches",
+      "applied": true,
       "basis": [
         {
           "kind": "requirement",
           "id": "rfc6749/token-request/redirect-uri-match",
+          "treatment": "partial",
+          "reason": "値の一致だけを扱う。モデルの交換は redirect_uri を必ず持つため、欠落の検査は無い。"
+        },
+        {
+          "kind": "requirement",
+          "id": "oidc-core/token-request/redirect-uri",
           "treatment": "asRequired"
         },
         {
           "kind": "requirement",
-          "id": "oidc-core/token-request/validate",
-          "treatment": "asRequired"
+          "id": "rfc6749/code/bound-to-client-and-redirect",
+          "treatment": "partial",
+          "reason": "リダイレクト URI への束縛だけを扱う。クライアント識別子への束縛は clientMatches が扱う。"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc6749/token-error/invalid-grant",
+          "treatment": "partial",
+          "reason": "invalid_grant を返す場合のうち、この不一致だけを扱う。コードが無効な場合と失効済みの場合は扱わない。"
         }
       ]
     },
@@ -1710,6 +2901,7 @@
       "title": "code_verifier から計算した code_challenge が、保持した値と一致しなければ invalid_grant を返す",
       "kind": "condition",
       "host": "関数 verifierMatches",
+      "applied": true,
       "basis": [
         {
           "kind": "requirement",
@@ -1725,11 +2917,19 @@
           "kind": "requirement",
           "id": "rfc7636/s256/definition",
           "treatment": "asRequired"
-        },
+        }
+      ]
+    },
+    {
+      "id": "session/hint/absent-no-mismatch",
+      "title": "id_token_hint が無ければ、不一致としない",
+      "kind": "branch",
+      "host": "関数 hintMismatch",
+      "applied": true,
+      "basis": [
         {
-          "kind": "requirement",
-          "id": "oidc-core/token-request/validate",
-          "treatment": "asRequired"
+          "kind": "decision",
+          "id": "saniwa/parameter/absent-not-applied"
         }
       ]
     },
@@ -1738,6 +2938,7 @@
       "title": "id_token_hint の利用者と異なるアカウントには肯定応答を返さない",
       "kind": "condition",
       "host": "関数 hintMismatch",
+      "applied": true,
       "basis": [
         {
           "kind": "requirement",
@@ -1747,12 +2948,20 @@
         {
           "kind": "requirement",
           "id": "oidc-core/auth-request/sub-other-user",
-          "treatment": "asRequired"
+          "treatment": "partial",
+          "reason": "sub の指定は無く、id_token_hint の利用者を sub が指す利用者として扱う。"
         },
         {
           "kind": "requirement",
           "id": "oidc-core/auth-request/sub-positive-only",
-          "treatment": "asRequired"
+          "treatment": "partial",
+          "reason": "sub の指定は無く、id_token_hint の利用者を sub が指す利用者として扱う。"
+        },
+        {
+          "kind": "requirement",
+          "id": "oidc-core/prompt-login/error-if-cannot",
+          "treatment": "partial",
+          "reason": "id_token_hint の利用者でログインできず、別のアカウントでログインした場合だけを扱う。利用者が操作を取り消した場合は、取り消しの処理が扱う。"
         }
       ]
     },
@@ -1761,6 +2970,7 @@
       "title": "登録済みのアカウントだけが認証できる",
       "kind": "condition",
       "host": "関数 loginAccount",
+      "applied": true,
       "basis": [
         {
           "kind": "decision",
@@ -1769,10 +2979,11 @@
       ]
     },
     {
-      "id": "session/login/selected-account",
-      "title": "選択済みのアカウントがあれば、そのアカウントだけが認証できる",
-      "kind": "condition",
+      "id": "session/login/no-selection-any-account",
+      "title": "選択済みのアカウントが無ければ、登録済みのどのアカウントも認証できる",
+      "kind": "branch",
       "host": "関数 loginAccount",
+      "applied": true,
       "basis": [
         {
           "kind": "decision",
@@ -1781,10 +2992,63 @@
       ]
     },
     {
+      "id": "session/login/selected-account",
+      "title": "選択済みのアカウントがあれば、そのアカウントだけが認証できる",
+      "kind": "condition",
+      "host": "関数 loginAccount",
+      "applied": true,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/login/selected-account-only"
+        }
+      ]
+    },
+    {
+      "id": "session/login/selects-account",
+      "title": "選択済みのアカウントが無いままログインしたら、選択も済んだものとする",
+      "kind": "branch",
+      "host": "関数 loginAccount",
+      "applied": true,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/login/selects-account"
+        }
+      ]
+    },
+    {
+      "id": "session/max-age/absent-keeps-prompts",
+      "title": "max_age が無ければ、prompt を変えない",
+      "kind": "branch",
+      "host": "関数 effectivePrompts",
+      "applied": true,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/parameter/absent-not-applied"
+        }
+      ]
+    },
+    {
+      "id": "session/max-age/absent-not-expired",
+      "title": "max_age が無ければ、期限切れとしない",
+      "kind": "branch",
+      "host": "関数 expiredAuth",
+      "applied": true,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/parameter/absent-not-applied"
+        }
+      ]
+    },
+    {
       "id": "session/max-age/expired",
       "title": "最後の認証からの経過時間が max_age を超えたら、再認証を試みる",
       "kind": "condition",
       "host": "関数 expiredAuth",
+      "applied": true,
       "basis": [
         {
           "kind": "requirement",
@@ -1798,11 +3062,13 @@
       "title": "アカウントの最後の認証の記録がある",
       "kind": "condition",
       "host": "関数 expiredAuth",
+      "applied": true,
       "basis": [
         {
           "kind": "requirement",
           "id": "oidc-core/max-age/reauthenticate",
-          "treatment": "asRequired"
+          "treatment": "partial",
+          "reason": "経過時間を測れる認証の記録があるときだけを扱う。"
         }
       ]
     },
@@ -1811,6 +3077,7 @@
       "title": "ブラウザのログインの認証時刻が、このリクエスト内の認証の時刻以上である",
       "kind": "condition",
       "host": "関数 authenticatedInRequest",
+      "applied": true,
       "basis": [
         {
           "kind": "decision",
@@ -1819,10 +3086,37 @@
       ]
     },
     {
+      "id": "session/max-age/no-request-authentication",
+      "title": "リクエスト内の認証の記録が無ければ、認証していないとする",
+      "kind": "branch",
+      "host": "関数 authenticatedInRequest",
+      "applied": true,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/max-age/reauth-within-request"
+        }
+      ]
+    },
+    {
+      "id": "session/max-age/no-target-not-stale",
+      "title": "対象アカウントが決まらなければ、期限切れの判定をしない",
+      "kind": "branch",
+      "host": "関数 authStale",
+      "applied": true,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/target/undetermined-needs-login"
+        }
+      ]
+    },
+    {
       "id": "session/max-age/record-of-account",
       "title": "リクエスト内の認証の記録は、対象アカウントのものだけを残す",
       "kind": "condition",
       "host": "関数 authenticationFor",
+      "applied": true,
       "basis": [
         {
           "kind": "decision",
@@ -1835,6 +3129,7 @@
       "title": "このリクエスト内で認証した記録のアカウントが対象で、ブラウザにログインしている",
       "kind": "condition",
       "host": "関数 authenticatedInRequest",
+      "applied": true,
       "basis": [
         {
           "kind": "decision",
@@ -1847,6 +3142,7 @@
       "title": "max_age=0 を prompt=login と同じ扱いにする",
       "kind": "condition",
       "host": "関数 effectivePrompts",
+      "applied": true,
       "basis": [
         {
           "kind": "requirement",
@@ -1860,6 +3156,7 @@
       "title": "code_challenge を代表値で検査する",
       "kind": "typeAbstraction",
       "host": "型の抽象 CodeChallenge",
+      "applied": false,
       "basis": [
         {
           "kind": "requirement",
@@ -1874,6 +3171,7 @@
       "title": "code_verifier を代表値で検査する",
       "kind": "typeAbstraction",
       "host": "型の抽象 CodeVerifier",
+      "applied": false,
       "basis": [
         {
           "kind": "requirement",
@@ -1888,6 +3186,7 @@
       "title": "期間を整数の論理時刻で扱う",
       "kind": "typeAbstraction",
       "host": "型の抽象 Duration",
+      "applied": false,
       "basis": [
         {
           "kind": "decision",
@@ -1900,6 +3199,7 @@
       "title": "prompt の文字列を代表値で検査する",
       "kind": "typeAbstraction",
       "host": "型の抽象 PromptParam",
+      "applied": false,
       "basis": [
         {
           "kind": "decision",
@@ -1912,6 +3212,7 @@
       "title": "prompt の分解を代表値の対応表に置き換える",
       "kind": "fnAbstraction",
       "host": "関数の抽象 parsePrompt",
+      "applied": false,
       "basis": [
         {
           "kind": "decision",
@@ -1924,6 +3225,7 @@
       "title": "redirect_uri を3つの代表値で検査する",
       "kind": "typeAbstraction",
       "host": "型の抽象 RedirectUri",
+      "applied": false,
       "basis": [
         {
           "kind": "requirement",
@@ -1938,6 +3240,7 @@
       "title": "S256 の計算を代表値の対応表に置き換える",
       "kind": "fnAbstraction",
       "host": "関数の抽象 s256Challenge",
+      "applied": false,
       "basis": [
         {
           "kind": "requirement",
@@ -1952,6 +3255,7 @@
       "title": "login の次に consent を判定する",
       "kind": "condition",
       "host": "関数 nextOperation",
+      "applied": true,
       "basis": [
         {
           "kind": "decision",
@@ -1964,6 +3268,7 @@
       "title": "create を最初に判定する",
       "kind": "condition",
       "host": "関数 nextOperation",
+      "applied": true,
       "basis": [
         {
           "kind": "decision",
@@ -1976,6 +3281,7 @@
       "title": "select_account の次に login を判定する",
       "kind": "condition",
       "host": "関数 nextOperation",
+      "applied": true,
       "basis": [
         {
           "kind": "decision",
@@ -1988,6 +3294,7 @@
       "title": "create の次に select_account を判定する",
       "kind": "condition",
       "host": "関数 nextOperation",
+      "applied": true,
       "basis": [
         {
           "kind": "decision",
@@ -2000,6 +3307,7 @@
       "title": "次に必要な操作と一致する操作だけを受け付ける",
       "kind": "condition",
       "host": "関数 acceptOperation",
+      "applied": true,
       "basis": [
         {
           "kind": "decision",
@@ -2008,10 +3316,37 @@
       ]
     },
     {
+      "id": "session/operation/none-when-ready",
+      "title": "必要な操作が残っていなければ、操作を受け付けない",
+      "kind": "branch",
+      "host": "関数 acceptOperation",
+      "applied": true,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/operation/order"
+        }
+      ]
+    },
+    {
+      "id": "session/operation/pending-only",
+      "title": "操作は、操作待ちのリクエストだけが受け付ける",
+      "kind": "match",
+      "host": "関数 acceptOperation",
+      "applied": true,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/request/pending-only"
+        }
+      ]
+    },
+    {
       "id": "session/prompt-consent/pending",
       "title": "prompt=consent のリクエスト内の同意が未実施なら、同意を求める",
       "kind": "condition",
       "host": "関数 consentPrompted",
+      "applied": true,
       "basis": [
         {
           "kind": "requirement",
@@ -2026,6 +3361,7 @@
       "title": "prompt=create のリクエスト内の登録が未実施なら、登録を求める",
       "kind": "condition",
       "host": "関数 needsCreate",
+      "applied": true,
       "basis": [
         {
           "kind": "requirement",
@@ -2040,6 +3376,7 @@
       "title": "prompt=login のリクエスト内の認証が未実施なら、認証済みでも再認証を求める",
       "kind": "condition",
       "host": "関数 promptedLogin",
+      "applied": true,
       "basis": [
         {
           "kind": "requirement",
@@ -2059,6 +3396,7 @@
       "title": "prompt=none のときは画面を表示せず、操作が必要ならエラーで拒否する",
       "kind": "condition",
       "host": "関数 authorize",
+      "applied": true,
       "basis": [
         {
           "kind": "requirement",
@@ -2074,6 +3412,12 @@
           "kind": "requirement",
           "id": "oidc-core/authenticate/prompt-none-no-interaction",
           "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "oidc-core/prompt-none/error-sentence",
+          "treatment": "partial",
+          "reason": "利用者が未認証の場合と、同意が無い場合にエラーを返す。クライアントに事前設定された同意が無い場合と、その他の処理の条件は扱わない。"
         }
       ]
     },
@@ -2082,6 +3426,7 @@
       "title": "prompt の文字列は ASCII で64文字以下である",
       "kind": "type",
       "host": "型 PromptParam",
+      "applied": true,
       "basis": [
         {
           "kind": "decision",
@@ -2094,6 +3439,7 @@
       "title": "候補が複数で対象が決まらないなら、prompt が無くても選択を求める",
       "kind": "condition",
       "host": "関数 needsSelect",
+      "applied": true,
       "basis": [
         {
           "kind": "decision",
@@ -2103,6 +3449,11 @@
           "kind": "requirement",
           "id": "oidc-core/error-code/account-selection-required",
           "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "oidc-core/error-code/account-selection-multiple-accounts",
+          "treatment": "asRequired"
         }
       ]
     },
@@ -2111,6 +3462,7 @@
       "title": "prompt=select_account のリクエスト内の選択が未実施で、ログイン済みのアカウントがあるなら、選択を求める",
       "kind": "condition",
       "host": "関数 needsSelect",
+      "applied": true,
       "basis": [
         {
           "kind": "requirement",
@@ -2125,6 +3477,7 @@
       "title": "prompt の1つの値は ASCII で16文字以下である",
       "kind": "type",
       "host": "型 PromptToken",
+      "applied": true,
       "basis": [
         {
           "kind": "decision",
@@ -2137,6 +3490,7 @@
       "title": "create を他の値と併用したらエラーにする",
       "kind": "condition",
       "host": "関数 hasPromptConflict",
+      "applied": true,
       "basis": [
         {
           "kind": "requirement",
@@ -2147,7 +3501,8 @@
         {
           "kind": "requirement",
           "id": "oidc-core/auth-request/error-response",
-          "treatment": "asRequired"
+          "treatment": "partial",
+          "reason": "検証で見つけるエラーのうち、prompt の値の併用だけを扱う。"
         }
       ]
     },
@@ -2156,6 +3511,7 @@
       "title": "none を他の値と併用したらエラーにする",
       "kind": "condition",
       "host": "関数 hasPromptConflict",
+      "applied": true,
       "basis": [
         {
           "kind": "requirement",
@@ -2165,7 +3521,26 @@
         {
           "kind": "requirement",
           "id": "oidc-core/auth-request/error-response",
+          "treatment": "partial",
+          "reason": "検証で見つけるエラーのうち、prompt の値の併用だけを扱う。"
+        }
+      ]
+    },
+    {
+      "id": "session/prompt/unknown-value-rejected",
+      "title": "理解できない prompt の値は、無視せずエラーにする",
+      "kind": "match",
+      "host": "関数 parsePrompt",
+      "applied": true,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "oidc-core/prompt/unknown-value",
           "treatment": "asRequired"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/prompt/reject-unknown-value"
         }
       ]
     },
@@ -2174,11 +3549,13 @@
       "title": "consent を prompt=consent として解釈する",
       "kind": "condition",
       "host": "関数 promptOfToken",
+      "applied": true,
       "basis": [
         {
           "kind": "requirement",
           "id": "oidc-core/prompt-consent/ask",
-          "treatment": "asRequired"
+          "treatment": "partial",
+          "reason": "prompt の値の文字列を列挙値に変換するだけで、その値に対する動作は別の制約が扱う。"
         }
       ]
     },
@@ -2187,11 +3564,13 @@
       "title": "create を prompt=create として解釈する",
       "kind": "condition",
       "host": "関数 promptOfToken",
+      "applied": true,
       "basis": [
         {
           "kind": "requirement",
           "id": "oidc-prompt-create/prompt-create/client-may-request",
-          "treatment": "asRequired"
+          "treatment": "partial",
+          "reason": "prompt の値の文字列を列挙値に変換するだけで、その値に対する動作は別の制約が扱う。"
         }
       ]
     },
@@ -2200,11 +3579,13 @@
       "title": "login を prompt=login として解釈する",
       "kind": "condition",
       "host": "関数 promptOfToken",
+      "applied": true,
       "basis": [
         {
           "kind": "requirement",
           "id": "oidc-core/prompt-login/ask",
-          "treatment": "asRequired"
+          "treatment": "partial",
+          "reason": "prompt の値の文字列を列挙値に変換するだけで、その値に対する動作は別の制約が扱う。"
         }
       ]
     },
@@ -2213,11 +3594,13 @@
       "title": "none を prompt=none として解釈する",
       "kind": "condition",
       "host": "関数 promptOfToken",
+      "applied": true,
       "basis": [
         {
           "kind": "requirement",
           "id": "oidc-core/prompt-none/no-ui",
-          "treatment": "asRequired"
+          "treatment": "partial",
+          "reason": "prompt の値の文字列を列挙値に変換するだけで、その値に対する動作は別の制約が扱う。"
         }
       ]
     },
@@ -2226,11 +3609,13 @@
       "title": "select_account を prompt=select_account として解釈する",
       "kind": "condition",
       "host": "関数 promptOfToken",
+      "applied": true,
       "basis": [
         {
           "kind": "requirement",
           "id": "oidc-core/prompt-select-account/ask",
-          "treatment": "asRequired"
+          "treatment": "partial",
+          "reason": "prompt の値の文字列を列挙値に変換するだけで、その値に対する動作は別の制約が扱う。"
         }
       ]
     },
@@ -2239,6 +3624,7 @@
       "title": "redirect_uri は文字列として完全に一致する",
       "kind": "condition",
       "host": "関数 uriExactMatch",
+      "applied": true,
       "basis": [
         {
           "kind": "requirement",
@@ -2263,6 +3649,7 @@
       "title": "redirect_uri は https のスキームで、フラグメントを含まない",
       "kind": "type",
       "host": "型 RedirectUri",
+      "applied": true,
       "basis": [
         {
           "kind": "requirement",
@@ -2304,6 +3691,7 @@
       "title": "登録済みのアカウントは再登録しない",
       "kind": "condition",
       "host": "関数 registerAccount",
+      "applied": true,
       "basis": [
         {
           "kind": "decision",
@@ -2316,6 +3704,7 @@
       "title": "クライアントごとに登録済みの redirect_uri を固定する",
       "kind": "constant",
       "host": "定数 registeredRedirects",
+      "applied": true,
       "basis": [
         {
           "kind": "requirement",
@@ -2334,6 +3723,7 @@
       "title": "リクエストの開始時は操作も選択も無い状態とする",
       "kind": "constant",
       "host": "定数 initialPending",
+      "applied": true,
       "basis": [
         {
           "kind": "decision",
@@ -2346,6 +3736,7 @@
       "title": "操作は、リクエストを開始したブラウザからだけ受け付ける",
       "kind": "condition",
       "host": "関数 originMatches",
+      "applied": true,
       "basis": [
         {
           "kind": "decision",
@@ -2358,6 +3749,7 @@
       "title": "code_verifier を ASCII のバイト列にする",
       "kind": "computation",
       "host": "外部関数 asciiBytes",
+      "applied": true,
       "basis": [
         {
           "kind": "requirement",
@@ -2371,6 +3763,7 @@
       "title": "ダイジェストをパディングなしの base64url にする",
       "kind": "computation",
       "host": "外部関数 base64url",
+      "applied": true,
       "basis": [
         {
           "kind": "requirement",
@@ -2384,6 +3777,7 @@
       "title": "バイト列の SHA-256 を計算する",
       "kind": "computation",
       "host": "外部関数 sha256",
+      "applied": true,
       "basis": [
         {
           "kind": "requirement",
@@ -2397,6 +3791,7 @@
       "title": "選択できるのは、開始元のブラウザにログイン済みのアカウントだけである",
       "kind": "condition",
       "host": "関数 selectAccount",
+      "applied": true,
       "basis": [
         {
           "kind": "requirement",
@@ -2407,10 +3802,118 @@
       ]
     },
     {
+      "id": "session/start/authorization-outcome",
+      "title": "認可の結果を、リクエストの状態に対応づける",
+      "kind": "match",
+      "host": "関数 startRequest",
+      "applied": true,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/request/authorization-outcome"
+        }
+      ]
+    },
+    {
+      "id": "session/start/destination-rejected",
+      "title": "宛先が不正なリクエストは、リダイレクトを伴わない失敗にする",
+      "kind": "branch",
+      "host": "関数 startRequest",
+      "applied": true,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "rfc6749/redirect-error/no-automatic-redirect",
+          "treatment": "partial",
+          "reason": "client_id と redirect_uri が登録値と一致しない場合だけを扱う。欠落と、形式が不正な場合は、入力に含まれない。"
+        },
+        {
+          "kind": "requirement",
+          "id": "oidc-core/auth-request/validate",
+          "treatment": "partial",
+          "reason": "client_id と redirect_uri だけを検証する。他のパラメーターの検証は未対応。"
+        }
+      ]
+    },
+    {
+      "id": "session/start/prompt-rejected",
+      "title": "prompt を分解できなければ、invalid_request の失敗にする",
+      "kind": "branch",
+      "host": "関数 startRequest",
+      "applied": true,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "oidc-core/prompt/unknown-value",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc6749/error-response/invalid-request",
+          "treatment": "partial",
+          "reason": "invalid_request の定義のうち、不正なパラメーターの値だけを扱う。"
+        },
+        {
+          "kind": "requirement",
+          "id": "oidc-core/auth-request/error-response",
+          "treatment": "partial",
+          "reason": "検証で見つけるエラーのうち、理解できない prompt の値だけを扱う。"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/prompt/reject-unknown-value"
+        }
+      ]
+    },
+    {
+      "id": "session/target/candidates-hint-before-logged-in",
+      "title": "選択済みが無ければ、id_token_hint のアカウントをログイン済みのアカウントより先に候補にする",
+      "kind": "match",
+      "host": "関数 candidates",
+      "applied": true,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/target/candidate-priority"
+        }
+      ]
+    },
+    {
+      "id": "session/target/candidates-selected-first",
+      "title": "選択済みのアカウントがあれば、それだけを候補にする",
+      "kind": "match",
+      "host": "関数 candidates",
+      "applied": true,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/target/candidate-priority"
+        }
+      ]
+    },
+    {
+      "id": "session/target/ready-or-login",
+      "title": "必要な操作が無く対象アカウントが決まっていれば準備完了とし、決まっていなければ認証を求める",
+      "kind": "match",
+      "host": "関数 nextOperation",
+      "applied": true,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/operation/order"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/target/undetermined-needs-login"
+        }
+      ]
+    },
+    {
       "id": "session/target/sole-candidate",
       "title": "対象アカウントは、候補がちょうど1つのときだけ決まる",
       "kind": "condition",
       "host": "関数 soleCandidate",
+      "applied": true,
       "basis": [
         {
           "kind": "decision",
@@ -2433,7 +3936,8 @@
         {
           "kind": "requirement",
           "id": "oidc-core/auth-request/error-response",
-          "treatment": "asRequired"
+          "treatment": "partial",
+          "reason": "検証で見つけるエラーのうち、prompt の値の併用だけを扱う。"
         },
         {
           "kind": "requirement",
@@ -2504,11 +4008,29 @@
         {
           "kind": "requirement",
           "id": "rfc6749/token-request/client-id-match",
-          "treatment": "asRequired"
+          "treatment": "partial",
+          "reason": "コードが発行された client_id との一致だけを扱う。クライアント認証がモデルに無いため、認証されたクライアントへの発行かは確認しない。"
+        },
+        {
+          "kind": "requirement",
+          "id": "oidc-core/token-request/code-issued-to-client",
+          "treatment": "partial",
+          "reason": "コードが発行された client_id との一致だけを扱う。クライアント認証がモデルに無いため、認証されたクライアントへの発行かは確認しない。"
         },
         {
           "kind": "requirement",
           "id": "rfc6749/token-request/redirect-uri-match",
+          "treatment": "partial",
+          "reason": "値の一致だけを扱う。モデルの交換は redirect_uri を必ず持つため、欠落の検査は無い。"
+        },
+        {
+          "kind": "requirement",
+          "id": "oidc-core/token-request/redirect-uri",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc6749/code/bound-to-client-and-redirect",
           "treatment": "asRequired"
         },
         {
@@ -2519,16 +4041,25 @@
         {
           "kind": "requirement",
           "id": "rfc7636/code-challenge/bind-to-code",
+          "treatment": "partial",
+          "reason": "code_challenge の保持と照合だけを扱う。code_challenge_method を保持せず、S256 だけを扱う。"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc6749/code/expire-shortly",
           "treatment": "asRequired"
         },
         {
           "kind": "requirement",
-          "id": "oidc-core/token-request/validate",
-          "treatment": "asRequired"
+          "id": "rfc6749/token-request/code-valid",
+          "treatment": "partial",
+          "reason": "有効性のうち、有効期限内であることだけを扱う。"
         },
         {
-          "kind": "decision",
-          "id": "saniwa/code/lifetime"
+          "kind": "requirement",
+          "id": "oidc-core/token-request/code-valid",
+          "treatment": "partial",
+          "reason": "有効性のうち、有効期限内であることだけを扱う。"
         }
       ],
       "mutants": [
@@ -2565,12 +4096,14 @@
         {
           "kind": "requirement",
           "id": "oidc-core/auth-request/sub-other-user",
-          "treatment": "asRequired"
+          "treatment": "partial",
+          "reason": "sub の指定は無く、id_token_hint の利用者を sub が指す利用者として扱う。"
         },
         {
           "kind": "requirement",
           "id": "oidc-core/auth-request/sub-positive-only",
-          "treatment": "asRequired"
+          "treatment": "partial",
+          "reason": "sub の指定は無く、id_token_hint の利用者を sub が指す利用者として扱う。"
         }
       ],
       "mutants": [
@@ -2585,7 +4118,8 @@
         {
           "kind": "requirement",
           "id": "rfc6749/redirect-error/no-automatic-redirect",
-          "treatment": "asRequired"
+          "treatment": "partial",
+          "reason": "client_id と redirect_uri が登録値と一致しない場合だけを扱う。欠落と、形式が不正な場合は、入力に含まれない。"
         },
         {
           "kind": "requirement",
@@ -2678,7 +4212,7 @@
     {
       "id": "session/invariant/none-never-pending",
       "name": "nonePendingNever",
-      "title": "prompt=none のリクエストが操作待ちにならない",
+      "title": "prompt=none のリクエストは操作待ちにならず、失敗するときは操作の取り消しではなくエラーコードを返す",
       "basis": [
         {
           "kind": "requirement",
@@ -2688,7 +4222,8 @@
         {
           "kind": "requirement",
           "id": "oidc-core/authenticate/prompt-none-error",
-          "treatment": "asRequired"
+          "treatment": "partial",
+          "reason": "失敗するときに、利用者の取り消しの access_denied ではなくエラーコードを返すことまでを確認する。操作が必要だったリクエストが失敗になることは、確認しない。"
         },
         {
           "kind": "requirement",
@@ -2740,7 +4275,8 @@
         {
           "kind": "requirement",
           "id": "oidc-core/authenticate/attempt-cases",
-          "treatment": "asRequired"
+          "treatment": "partial",
+          "reason": "利用者が未認証の場合だけを扱う。prompt=login の場合は別の不変条件が扱う。"
         },
         {
           "kind": "decision",
@@ -2760,6 +4296,23 @@
           "kind": "requirement",
           "id": "rfc6749/code/reuse-denied",
           "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "oidc-core/token-request/code-unused",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc6749/token-request/code-valid",
+          "treatment": "partial",
+          "reason": "有効性のうち、使用済みでないことだけを扱う。"
+        },
+        {
+          "kind": "requirement",
+          "id": "oidc-core/token-request/code-valid",
+          "treatment": "partial",
+          "reason": "有効性のうち、使用済みでないことだけを扱う。"
         }
       ],
       "mutants": [
@@ -2892,22 +4445,67 @@
     {
       "requirement": "oidc-core/prompt-consent/error-if-cannot",
       "lacks": "不変条件",
-      "reason": "prompt=consent は prompt=none と併用できないため、同意を得られない場合に当たるのは利用者が操作を取り消したときだけである。同意を得られないことを表す不変条件は無い。"
+      "reason": "同意を得られない場合のうち、利用者の取り消しだけを access_denied で失敗にする (cancelRequest)。prompt=consent は prompt=none と併用できず、この併用は invalid_request で拒否する。取り消しで失敗することを確認する不変条件は無く、到達確認 (reachCancelled) で到達できることだけを確認する。"
     },
     {
       "requirement": "oidc-core/prompt-login/error-if-cannot",
       "lacks": "不変条件",
-      "reason": "prompt=login は prompt=none と併用できないため、再認証できない場合に当たるのは利用者が操作を取り消したときだけである。再認証できないことを表す不変条件は無い。"
+      "reason": "再認証できない場合のうち、利用者の取り消しは access_denied で失敗にし (cancelRequest)、id_token_hint と異なるアカウントでのログインは login_required で失敗にする (hintMismatch と settle)。prompt=login は prompt=none と併用できず、この併用は invalid_request で拒否する。これらの失敗を確認する不変条件は無く、到達確認 (reachCancelled、reachHintMismatch、reachConflictRejected) で到達できることだけを確認する。"
     },
     {
       "requirement": "oidc-core/prompt-select-account/error-if-cannot",
       "lacks": "不変条件",
-      "reason": "prompt=select_account は prompt=none と併用できないため、選択を得られない場合に当たるのは利用者が操作を取り消したときだけである。選択を得られないことを表す不変条件は無い。"
+      "reason": "選択を得られない場合のうち、利用者の取り消しだけを access_denied で失敗にする (cancelRequest)。prompt=select_account は prompt=none と併用できず、この併用は invalid_request で拒否する。取り消しで失敗することを確認する不変条件は無く、到達確認 (reachCancelled) で到達できることだけを確認する。"
+    },
+    {
+      "requirement": "oidc-core/token-request/client-auth",
+      "lacks": "制約と不変条件",
+      "reason": "モデルにクライアント認証情報とクライアント認証の方法が無いため、クライアントを認証する制約も、確認する不変条件も無い。"
+    },
+    {
+      "requirement": "oidc-core/token-request/oidc-request",
+      "lacks": "制約と不変条件",
+      "reason": "モデルのコードは、認可リクエストが OpenID Connect の認証リクエストか OAuth 2.0 の認可リクエストかを区別しない。ID Token も生成しないため、OpenID Connect の認証リクエストに対して発行されたコードかを確認する制約も不変条件も無い。"
+    },
+    {
+      "requirement": "rfc6749/error-response/error-code",
+      "lacks": "制約と不変条件",
+      "reason": "エラーコードは RedirectError の列挙値で表す。エラー応答の error パラメーターとしての必須と、ASCII の1つのコードであることは、モデルに応答の形式が無いため、制約も不変条件も無い。"
+    },
+    {
+      "requirement": "rfc6749/redirect-endpoint/no-fragment",
+      "lacks": "不変条件",
+      "reason": "フラグメントを含まないことは、redirect_uri の型の制約で保証する。モデル検査の代表値にフラグメントを含む値が無く、不変条件では確認していない。"
+    },
+    {
+      "requirement": "rfc6749/token-error/invalid-client-401-must",
+      "lacks": "制約と不変条件",
+      "reason": "モデルに HTTP の応答とクライアント認証が無いため、401 と WWW-Authenticate を返す制約も、確認する不変条件も無い。"
+    },
+    {
+      "requirement": "rfc6749/token-request/authenticate-client",
+      "lacks": "制約と不変条件",
+      "reason": "モデルにクライアント認証が無いため、クライアントを認証する制約も、確認する不変条件も無い。"
+    },
+    {
+      "requirement": "rfc6749/token-request/require-client-auth",
+      "lacks": "制約と不変条件",
+      "reason": "モデルにクライアントの種別 (機密クライアントと公開クライアント) とクライアント認証情報が無いため、クライアント認証を求める制約も、確認する不変条件も無い。"
+    },
+    {
+      "requirement": "rfc7636/code-challenge-method/unsupported-error",
+      "lacks": "制約と不変条件",
+      "reason": "モデルは code_challenge_method を持たず、S256 だけを扱う。対応しない変換方法を要求する入力が無いため、invalid_request を返す制約も、確認する不変条件も無い。"
     },
     {
       "requirement": "rfc7636/code-challenge/bind-to-code",
       "lacks": "制約",
-      "reason": "code_challenge を認可コードに紐づけることは、認可コードの作成時のフィールドの代入で、条件を持たない。紐づけを制約として書けないため、制約は無い。交換で照合する不変条件が、紐づけの欠落を間接的に検出する。"
+      "reason": "code_challenge を認可コードに紐づけることは、認可コードの作成時のフィールドの代入で、条件を持たない。紐づけを制約として書けないため、制約は無い。code_challenge_method は保持せず、S256 だけを扱う。交換で照合する不変条件 (exchangeBound) が、code_challenge の紐づけの欠落を間接的に検出する。"
+    },
+    {
+      "requirement": "rfc7636/code-challenge/missing-error",
+      "lacks": "制約と不変条件",
+      "reason": "モデルの認可リクエストは code_challenge を必ず持ち、省略する入力が無い。公開クライアントに PKCE を要求するサーバーの設定もモデルに無いため、code_challenge が無いときにエラーを返す制約も、確認する不変条件も無い。"
     },
     {
       "requirement": "rfc7636/code-challenge/no-expose",
@@ -2920,16 +4518,67 @@
       "reason": "一致したときに交換が続行することは、成功の経路に到達できること (到達確認 reachExchange) で確認する。到達確認は不変条件ではないため、確認する不変条件は無い。"
     },
     {
+      "requirement": "rfc9700/authorization-response/no-unencrypted",
+      "lacks": "不変条件",
+      "reason": "認可レスポンスの送信はモデルに無い。宛先の redirect_uri が https であることを型の制約で保証するだけで、暗号化なしの接続で送らないことは、不変条件では確認していない。"
+    },
+    {
       "requirement": "rfc9700/redirect-uri/no-http",
       "lacks": "不変条件",
       "reason": "http スキームを許さないことは、redirect_uri の型の制約で保証する。モデル検査の代表値に http の値が無く、不変条件では確認していない。"
     }
   ],
-  "judgementExceptions": [
+  "notApplied": [
     {
-      "function": "completeRequest",
-      "reason": "リクエストの状態が Pending でないときの拒否は、状態の直和型の分岐で決まり、条件式を持たない。発行するかどうかの条件は authorize が持つ。"
+      "requirement": "oidc-core/redirect-uri/required",
+      "reason": "RP が主体である。モデルの認可リクエストは redirect_uri を必ず持つ。"
     },
+    {
+      "requirement": "oidc-core/token-request/client-must-authenticate",
+      "reason": "RP が主体で、OP の動作ではない。モデルにクライアント認証が無い。"
+    },
+    {
+      "requirement": "oidc-core/token-request/redirect-uri-omitted",
+      "reason": "MAY で、モデルの交換は redirect_uri を必ず持つため、未指定の場合を扱わない。"
+    },
+    {
+      "requirement": "rfc6749/redirect-endpoint/warn-without-tls",
+      "reason": "SHOULD で OP が主体だが、TLS を使えないときの警告は、画面の表示であり、ヘッドレスなモデルの範囲外である。redirect_uri は型の制約で https だけに限る。"
+    },
+    {
+      "requirement": "rfc6749/redirect-error/inform-owner",
+      "reason": "SHOULD で OP が主体だが、資源所有者にエラーを知らせる画面の表示は、画面を持たないヘッドレスなモデルの範囲外である。リダイレクトを伴わない失敗は、失敗の状態として呼び出し側に返す。"
+    },
+    {
+      "requirement": "rfc6749/token-endpoint/client-authenticate",
+      "reason": "クライアントが主体で、OP の動作ではない。モデルにクライアント認証が無い。"
+    },
+    {
+      "requirement": "rfc6749/token-error/invalid-client",
+      "reason": "invalid_client の定義であり、クライアント認証がモデルに無いため、このエラーを返す処理が無い。"
+    },
+    {
+      "requirement": "rfc6749/token-error/invalid-client-401-may",
+      "reason": "MAY で、HTTP の応答がモデルに無いため、401 を返す処理が無い。"
+    },
+    {
+      "requirement": "rfc7636/code-challenge-method/default",
+      "reason": "OPTIONAL で RP が主体である。モデルは code_challenge_method を持たず、S256 だけを扱う。"
+    },
+    {
+      "requirement": "rfc7636/code-challenge/required",
+      "reason": "RP が主体である。モデルの認可リクエストは code_challenge を必ず持つ。"
+    },
+    {
+      "requirement": "rfc7636/code-verifier/entropy",
+      "reason": "SHOULD で RP が主体である。code_verifier の生成はモデルに無く、代表値だけで検査する。"
+    },
+    {
+      "requirement": "rfc7636/s256/client-must-use",
+      "reason": "RP が主体である。モデルのクライアントは S256 の code_challenge だけを送る。"
+    }
+  ],
+  "judgementExceptions": [
     {
       "function": "eventsOf",
       "reason": "検査用の履歴の記録で、不変条件が参照する観測値を作る。履歴の値は規格の条件ではなく、操作の可否は決めない。"

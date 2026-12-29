@@ -33,6 +33,7 @@ import {
   stateVar,
   steps,
   stricter,
+  notApplied,
   unaddressed,
 } from "../src/dsl/core.ts";
 import type { FnSpec } from "../src/dsl/core.ts";
@@ -91,19 +92,25 @@ describe("強さの語と強制の度合い", () => {
     ]);
   });
 
-  it("OP が主体で必須の要求だけが、未対応の検査の対象になる", () => {
-    const op = (keyword: (typeof keywords)[number], subject: "OP" | "RP") => ({ ...testRequirement.def, keyword, subject });
-    expect(Requirement.isMandatoryForOp(op("MUST NOT", "OP"))).toBe(true);
-    expect(Requirement.isMandatoryForOp(op("SHALL", "OP"))).toBe(true);
-    expect(Requirement.isMandatoryForOp(op("SHOULD", "OP"))).toBe(false);
-    expect(Requirement.isMandatoryForOp(op("MUST", "RP"))).toBe(false);
+  it("OP が主体か主体が明示されていない必須の要求だけが、未対応の検査の対象になる", () => {
+    const op = (keyword: (typeof keywords)[number], subject: "OP" | "RP" | "明示なし" | "利用者") => ({ ...testRequirement.def, keyword, subject });
+    const needs = (r: ReturnType<typeof op>) => Requirement.needsAddressing([r], r);
+    expect(needs(op("MUST NOT", "OP"))).toBe(true);
+    expect(needs(op("SHALL", "OP"))).toBe(true);
+    expect(needs(op("SHOULD", "OP"))).toBe(false);
+    expect(needs(op("MUST", "RP"))).toBe(false);
+    expect(needs(op("MUST", "利用者"))).toBe(false);
+    expect(needs(op("MUST", "明示なし"))).toBe(true);
+    expect(needs(op("REQUIRED", "明示なし"))).toBe(true);
+    expect(needs(op("語なし", "明示なし"))).toBe(false);
+    expect(needs(op("MAY", "明示なし"))).toBe(false);
   });
 });
 
 describe("識別子", () => {
   it("要求の識別子は小文字の英数字、ハイフン、スラッシュで、文書の識別子から始まる", () => {
     const bad = (id: string) =>
-      expect(() => defineRequirement({ ...testRequirement.def, id, document: defineDocument({ ...docSpec }) })).toThrow(ModelDefinitionError);
+      expect(() => defineRequirement({ ...reqSpec, id })).toThrow(ModelDefinitionError);
     bad("Upper/case");
     bad("no-slash");
     bad("test-doc/3.1.2.1/section-number");
@@ -243,7 +250,7 @@ describe("静的検査: 補助関数に隠した判断", () => {
   });
 
   it("セッションのモデルの例外は、検査用の履歴と状態の分岐に限る", () => {
-    expect(analyzeJudgement(sessionModule).exceptions.map((e) => e.fn).sort()).toEqual(["completeRequest", "eventsOf", "issuanceOf"]);
+    expect(analyzeJudgement(sessionModule).exceptions.map((e) => e.fn).sort()).toEqual(["eventsOf", "issuanceOf"]);
   });
 });
 
@@ -253,7 +260,11 @@ describe("静的検査: 未対応の必須の要求", () => {
   const opInvariant = invariant("opInv", { id: "test/op-invariant", title: "OP の不変条件", basis: [applies(opMust)] }, x.ge(int(0)));
   const withOp = (extra: Partial<Parameters<typeof defineModule>[0]>): Module =>
     probe([], { requirements: [testRequirement, opMust], ...extra });
-  const covered = { consts: [constant("k", intT, int(1), opConstraint)], invariants: [opInvariant] };
+  const covered = {
+    consts: [constant("k", intT, int(1), opConstraint)],
+    invariants: [opInvariant],
+    notApplied: [notApplied(testRequirement, "RP が主体のため")],
+  };
 
   it("適用する制約も確認する不変条件も無い要求を拒否する", () => {
     expect(kindsOf(withOp({}))).toContain("unaddressedRequirement");
@@ -295,7 +306,7 @@ describe("静的検査: 未対応の必須の要求", () => {
   it("未対応の一覧に載せた要求は、すべて OP が主体で必須の要求である", () => {
     for (const u of sessionModule.unaddressed) {
       const r = sessionModule.requirements.find((y) => y.id === u.requirement);
-      expect(r !== undefined && Requirement.isMandatoryForOp(r), u.requirement).toBe(true);
+      expect(r !== undefined && Requirement.needsAddressing(sessionModule.requirements, r), u.requirement).toBe(true);
     }
   });
 });

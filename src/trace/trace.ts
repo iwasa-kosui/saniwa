@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { requirementCoverage } from "../check/provenance.ts";
 import { analyzeJudgement } from "../check/judgement.ts";
-import { collectConstraints } from "../ir/constraints.ts";
+import { collectConstraints, isApplied } from "../ir/constraints.ts";
 import type { ConstraintUse } from "../ir/constraints.ts";
 import type { Module } from "../ir/ir.ts";
 import { Basis, Requirement } from "../ir/provenance.ts";
@@ -38,7 +38,11 @@ export type Trace = {
     readonly quoteVerified: boolean;
     readonly subject: string;
     readonly condition: string;
+    readonly leadIn: { readonly id: string; readonly keyword: string; readonly quote: string } | null;
+    readonly items: readonly string[];
+    readonly notApplied: string | null;
     readonly constraints: readonly string[];
+    readonly notCountedConstraints: readonly string[];
     readonly invariants: readonly string[];
     readonly mutants: readonly string[];
   }[];
@@ -55,6 +59,7 @@ export type Trace = {
     readonly title: string;
     readonly kind: ConstraintKind;
     readonly host: string;
+    readonly applied: boolean;
     readonly basis: readonly TraceBasis[];
   }[];
   readonly invariants: readonly {
@@ -71,6 +76,7 @@ export type Trace = {
     readonly summary: string;
   }[];
   readonly unaddressed: readonly { readonly requirement: string; readonly lacks: string; readonly reason: string }[];
+  readonly notApplied: readonly { readonly requirement: string; readonly reason: string }[];
   readonly judgementExceptions: readonly { readonly function: string; readonly reason: string }[];
 };
 
@@ -116,6 +122,8 @@ export const buildTrace = (m: Module, mutants: readonly MutantRef[]): Trace => {
     requirements: byId(m.requirements.map((r) => {
       const covered = requirementCoverage(uses, r.id);
       const invariantIds = covered.invariants.map((u) => u.meta.id);
+      const lead = m.requirements.find((x) => x.id === r.leadIn);
+      const refersTo = (u: ConstraintUse): boolean => Basis.requirementIds(u.meta.basis).some((id) => id === r.id);
       return {
         id: r.id,
         title: r.title,
@@ -123,14 +131,16 @@ export const buildTrace = (m: Module, mutants: readonly MutantRef[]): Trace => {
         section: r.section,
         url: r.url,
         keyword: r.keyword,
-        obligation: Requirement.obligationOf(r),
+        obligation: Requirement.effectiveObligation(m.requirements, r),
         quote: r.quote,
         quoteVerified: r.quoteVerified,
         subject: r.subject,
         condition: r.condition,
-        constraints: sorted(
-          constraintUses.filter((u) => Basis.requirementIds(u.meta.basis).some((id) => id === r.id)).map((u) => u.meta.id),
-        ),
+        leadIn: lead === undefined ? null : { id: lead.id as string, keyword: lead.keyword, quote: lead.quote },
+        items: sorted(m.requirements.filter((x) => x.leadIn === r.id).map((x) => x.id)),
+        notApplied: m.notApplied.find((n) => n.requirement === r.id)?.reason ?? null,
+        constraints: sorted(covered.constraints.map((u) => u.meta.id)),
+        notCountedConstraints: sorted(constraintUses.filter((u) => refersTo(u) && !isApplied(u)).map((u) => u.meta.id)),
         invariants: sorted(invariantIds),
         mutants: invariantMutants(invariantIds),
       };
@@ -148,6 +158,7 @@ export const buildTrace = (m: Module, mutants: readonly MutantRef[]): Trace => {
       title: u.meta.title,
       kind: u.kind,
       host: u.host,
+      applied: isApplied(u),
       basis: basisOf(u.meta.basis),
     }))),
     invariants: byId(m.invariants.map((i) => ({
@@ -167,6 +178,9 @@ export const buildTrace = (m: Module, mutants: readonly MutantRef[]): Trace => {
       .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)),
     unaddressed: [...m.unaddressed]
       .map((u) => ({ requirement: u.requirement as string, lacks: u.lacks as string, reason: u.reason }))
+      .sort((a, b) => (a.requirement < b.requirement ? -1 : a.requirement > b.requirement ? 1 : 0)),
+    notApplied: [...m.notApplied]
+      .map((n) => ({ requirement: n.requirement as string, reason: n.reason }))
       .sort((a, b) => (a.requirement < b.requirement ? -1 : a.requirement > b.requirement ? 1 : 0)),
     judgementExceptions: analyzeJudgement(m).exceptions
       .map((e) => ({ function: e.fn as string, reason: e.reason }))
@@ -192,6 +206,8 @@ const treatmentText = (b: TraceBasis): string => {
 
 const kindText: Readonly<Record<ConstraintKind, string>> = {
   condition: "条件",
+  branch: "分岐の腕",
+  match: "match 全体",
   type: "型の制約",
   constant: "定数",
   computation: "外部の計算",
@@ -225,15 +241,28 @@ export const renderTraceMarkdown = (t: Trace): string => {
     for (const r of t.requirements.filter((x) => x.document === doc.id)) {
       lines.push(`#### ${r.id}: ${r.title}`, "");
       lines.push(`- 強さ: ${r.keyword} (${r.obligation})`, `- 主体: ${r.subject}`, `- 条件: ${r.condition}`);
+      if (r.leadIn !== null) {
+        lines.push(`- 強さが掛かる元の文 (saniwa の読み): ${r.leadIn.id}。元の文の語: ${r.leadIn.keyword}。この項目自体の語: ${r.keyword}`);
+        lines.push(`  - 元の文の引用: ${r.leadIn.quote}`);
+      }
+      if (r.items.length > 0) lines.push(`- 強さが掛かる項目: ${r.items.join("、")}。この要求自体の検査は、各項目で行う`);
       lines.push(`- 節: ${r.section} ${r.url}`);
       lines.push(`- 引用: ${r.quote} (${r.quoteVerified ? "原文を取得して照合した" : "未照合"})`);
       const gap = unaddressed.get(r.id);
       if (gap !== undefined) lines.push(`- 未対応: ${gap.lacks}が無い。理由: ${gap.reason}`);
+      if (r.notApplied !== null) lines.push(`- 適用しない。理由: ${r.notApplied}`);
       lines.push("- 適用する制約:");
       if (r.constraints.length === 0) lines.push("  - なし");
       for (const id of r.constraints) {
         const c = constraints.get(id);
         if (c !== undefined) lines.push(`  - ${c.id} ${c.title} [${kindText[c.kind]}、${c.host}]。${treatmentFor(c.basis, r.id)}`);
+      }
+      if (r.notCountedConstraints.length > 0) {
+        lines.push("- 適用とみなさない制約 (Quint 用の抽象と、不変条件・到達確認・初期状態の式の中の条件):");
+        for (const id of r.notCountedConstraints) {
+          const c = constraints.get(id);
+          if (c !== undefined) lines.push(`  - ${c.id} ${c.title} [${kindText[c.kind]}、${c.host}]。${treatmentFor(c.basis, r.id)}`);
+        }
       }
       lines.push("- 確認する不変条件:");
       if (r.invariants.length === 0) lines.push("  - なし");
@@ -265,9 +294,15 @@ export const renderTraceMarkdown = (t: Trace): string => {
   }
 
   lines.push("## 未対応の一覧", "");
-  lines.push("OP が主体で必須の要求のうち、適用する制約か確認する不変条件が無いものを、理由つきで載せる。", "");
+  lines.push("OP が主体か主体が明示されていない必須の要求のうち、適用する制約か確認する不変条件が無いものを、理由つきで載せる。", "");
   if (t.unaddressed.length === 0) lines.push("なし", "");
   for (const u of t.unaddressed) lines.push(`- ${u.requirement}: ${u.lacks}が無い。${u.reason}`);
+  lines.push("");
+
+  lines.push("## 適用しない要求の一覧", "");
+  lines.push("OP が主体でない要求と、任意の要求のうち、どの制約も不変条件も参照しないものを、理由つきで載せる。", "");
+  if (t.notApplied.length === 0) lines.push("なし", "");
+  for (const n of t.notApplied) lines.push(`- ${n.requirement}: ${n.reason}`);
   lines.push("");
 
   lines.push("## 判断の例外の一覧", "");

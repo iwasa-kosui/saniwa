@@ -1,6 +1,7 @@
 import {
   applies,
   arm,
+  because,
   bool,
   boolT,
   byDecision,
@@ -89,8 +90,8 @@ const exceptional = (name: string, summary: string, exception: string): FnSpec =
 
 export const codeLifetime = constant("codeLifetime", Duration, Duration.seconds(2), {
   id: "session/code/lifetime",
-  title: "認可コードの有効期間を2秒とする",
-  basis: [byDecision(dec.codeLifetimeDecision)],
+  title: "認可コードの有効期間を、最長10分以下の2秒とする",
+  basis: [applies(rq.rfcCodeExpire), applies(rq.rfcCodeLifetime), byDecision(dec.codeLifetimeDecision)],
 });
 export const registeredRedirects = constant(
   "registeredRedirects",
@@ -184,6 +185,9 @@ export const uriExactMatch = fn2(
 );
 
 
+const noRedirectPartial =
+  "client_id と redirect_uri が登録値と一致しない場合だけを扱う。欠落と、形式が不正な場合は、入力に含まれない。";
+
 export const checkDestination = fn2(
   spec("checkDestination", "client_id と redirect_uri が登録済みか検証し、不正ならリダイレクトしない失敗の理由を返す"),
   param("client", ClientId),
@@ -196,7 +200,7 @@ export const checkDestination = fn2(
           id: "session/destination/known-client",
           title: "client_id が登録済みでなければ、リダイレクトしない",
           basis: [
-            applies(rq.rfcRedirectErrorNoRedirect),
+            partial(rq.rfcRedirectErrorNoRedirect, noRedirectPartial),
             partial(rq.coreRequestValidation, "client_id と redirect_uri だけを検証する。他のパラメーターの検証は未対応。"),
           ],
         },
@@ -209,7 +213,7 @@ export const checkDestination = fn2(
             id: "session/destination/registered-uri",
             title: "redirect_uri が登録値のいずれかと一致しなければ、リダイレクトしない",
             basis: [
-              applies(rq.rfcRedirectErrorNoRedirect),
+              partial(rq.rfcRedirectErrorNoRedirect, noRedirectPartial),
               applies(rq.coreRedirectUriExact),
               partial(rq.coreRequestValidation, "client_id と redirect_uri だけを検証する。他のパラメーターの検証は未対応。"),
             ],
@@ -222,6 +226,8 @@ export const checkDestination = fn2(
     ),
 );
 
+const valueOnly = "prompt の値の文字列を列挙値に変換するだけで、その値に対する動作は別の制約が扱う。";
+
 export const promptOfToken = fn1(
   spec("promptOfToken", "prompt の値の文字列を列挙値へ変換する。大文字小文字を区別する"),
   param("token", PromptToken),
@@ -229,7 +235,11 @@ export const promptOfToken = fn1(
   (token) =>
     ifElse(
       constraint(
-        { id: "session/prompt/value-none", title: "none を prompt=none として解釈する", basis: [applies(rq.corePromptNone)] },
+        {
+          id: "session/prompt/value-none",
+          title: "none を prompt=none として解釈する",
+          basis: [partial(rq.corePromptNone, valueOnly)],
+        },
         token.eq(PromptToken.lit("none")),
       ),
       some(Prompt.of("None")),
@@ -238,7 +248,7 @@ export const promptOfToken = fn1(
         {
           id: "session/prompt/value-login",
           title: "login を prompt=login として解釈する",
-          basis: [applies(rq.corePromptDisplayLogin)],
+          basis: [partial(rq.corePromptDisplayLogin, valueOnly)],
         },
         token.eq(PromptToken.lit("login")),
       ),
@@ -248,7 +258,7 @@ export const promptOfToken = fn1(
         {
           id: "session/prompt/value-consent",
           title: "consent を prompt=consent として解釈する",
-          basis: [applies(rq.corePromptDisplayConsent)],
+          basis: [partial(rq.corePromptDisplayConsent, valueOnly)],
         },
         token.eq(PromptToken.lit("consent")),
       ),
@@ -258,7 +268,7 @@ export const promptOfToken = fn1(
         {
           id: "session/prompt/value-select-account",
           title: "select_account を prompt=select_account として解釈する",
-          basis: [applies(rq.corePromptDisplaySelectAccount)],
+          basis: [partial(rq.corePromptDisplaySelectAccount, valueOnly)],
         },
         token.eq(PromptToken.lit("select_account")),
       ),
@@ -268,7 +278,7 @@ export const promptOfToken = fn1(
         {
           id: "session/prompt/value-create",
           title: "create を prompt=create として解釈する",
-          basis: [applies(rq.registrationCreate)],
+          basis: [partial(rq.registrationCreate, valueOnly)],
         },
         token.eq(PromptToken.lit("create")),
       ),
@@ -285,13 +295,23 @@ export const parsePrompt = fn1(
     split(raw, " ", PromptToken).listFold(ok(setLit(Prompt), PromptError), "acc", "token", (acc, token) =>
       matchResult(acc, {
         Ok: arm("found", (found) =>
-          matchOption(promptOfToken.call(token), {
-            Some: arm("value", (value) => ok(found.union(setLit(Prompt, value)), PromptError)),
-            None: () => err(setOf(Prompt), PromptError.of("UnknownValue")),
-          })),
+          matchOption(
+            promptOfToken.call(token),
+            {
+              Some: arm("value", (value) => ok(found.union(setLit(Prompt, value)), PromptError)),
+              None: () => err(setOf(Prompt), PromptError.of("UnknownValue")),
+            },
+            {
+              id: "session/prompt/unknown-value-rejected",
+              title: "理解できない prompt の値は、無視せずエラーにする",
+              basis: [applies(rq.corePromptUnknownValue), byDecision(dec.rejectUnknownPrompt)],
+            },
+          )),
         Err: arm("failure", (failure) => err(setOf(Prompt), failure)),
       })),
 );
+
+const conflictOnly = "検証で見つけるエラーのうち、prompt の値の併用だけを扱う。";
 
 export const hasPromptConflict = fn1(
   spec("hasPromptConflict", "none または create を他の値と併用していないか判定する"),
@@ -302,7 +322,7 @@ export const hasPromptConflict = fn1(
       {
         id: "session/prompt/none-alone",
         title: "none を他の値と併用したらエラーにする",
-        basis: [applies(rq.coreNoneCombination), applies(rq.coreRequestValidationError)],
+        basis: [applies(rq.coreNoneCombination), partial(rq.coreRequestValidationError, conflictOnly)],
       },
       prompts.contains(Prompt.of("None")).and(prompts.size().gt(int(1))),
     ).or(
@@ -315,7 +335,7 @@ export const hasPromptConflict = fn1(
               rq.registrationCreateCombination,
               "併用しないことが推奨されるにとどまる要求を必須として扱い、併用を invalid_request で拒否する。",
             ),
-            applies(rq.coreRequestValidationError),
+            partial(rq.coreRequestValidationError, conflictOnly),
           ],
         },
         prompts.contains(Prompt.of("Create")).and(prompts.size().gt(int(1))),
@@ -343,9 +363,14 @@ export const effectivePrompts = fn2(
           prompts.union(setLit(Prompt, Prompt.of("Login"))),
           prompts,
         )),
-      None: () => prompts,
+      None: because(
+        { id: "session/max-age/absent-keeps-prompts", title: "max_age が無ければ、prompt を変えない", basis: [byDecision(dec.absentParameter)] },
+        () => prompts,
+      ),
     }),
 );
+
+const hintAsSub = "sub の指定は無く、id_token_hint の利用者を sub が指す利用者として扱う。";
 
 export const hintMismatch = fn2(
   spec("hintMismatch", "id_token_hint のアカウントと異なるか判定する"),
@@ -359,11 +384,22 @@ export const hintMismatch = fn2(
           {
             id: "session/hint/subject-mismatch",
             title: "id_token_hint の利用者と異なるアカウントには肯定応答を返さない",
-            basis: [applies(rq.coreHint), applies(rq.coreSubOtherUser), applies(rq.coreSubPositiveOnly)],
+            basis: [
+              applies(rq.coreHint),
+              partial(rq.coreSubOtherUser, hintAsSub),
+              partial(rq.coreSubPositiveOnly, hintAsSub),
+              partial(
+                rq.corePromptLoginCannot,
+                "id_token_hint の利用者でログインできず、別のアカウントでログインした場合だけを扱う。利用者が操作を取り消した場合は、取り消しの処理が扱う。",
+              ),
+            ],
           },
           hinted.neq(account),
         )),
-      None: () => bool(false),
+      None: because(
+        { id: "session/hint/absent-no-mismatch", title: "id_token_hint が無ければ、不一致としない", basis: [byDecision(dec.absentParameter)] },
+        () => bool(false),
+      ),
     }),
 );
 
@@ -374,14 +410,30 @@ export const candidates = fn3(
   param("loggedIn", setOf(AccountId)),
   setOf(AccountId),
   (hint, selected, loggedIn) =>
-    matchOption(selected, {
-      Some: arm("chosen", (chosen) => setLit(AccountId, chosen)),
-      None: () =>
-        matchOption(hint, {
-          Some: arm("hinted", (hinted) => setLit(AccountId, hinted)),
-          None: () => loggedIn,
-        }),
-    }),
+    matchOption(
+      selected,
+      {
+        Some: arm("chosen", (chosen) => setLit(AccountId, chosen)),
+        None: () =>
+          matchOption(
+            hint,
+            {
+              Some: arm("hinted", (hinted) => setLit(AccountId, hinted)),
+              None: () => loggedIn,
+            },
+            {
+              id: "session/target/candidates-hint-before-logged-in",
+              title: "選択済みが無ければ、id_token_hint のアカウントをログイン済みのアカウントより先に候補にする",
+              basis: [byDecision(dec.candidatePriority)],
+            },
+          ),
+      },
+      {
+        id: "session/target/candidates-selected-first",
+        title: "選択済みのアカウントがあれば、それだけを候補にする",
+        basis: [byDecision(dec.candidatePriority)],
+      },
+    ),
 );
 
 export const soleCandidate = fn1(
@@ -446,7 +498,11 @@ export const needsSelect = fn4(
         {
           id: "session/prompt-select-account/ambiguous-target",
           title: "候補が複数で対象が決まらないなら、prompt が無くても選択を求める",
-          basis: [byDecision(dec.selectRequired), applies(rq.coreErrorsAccountSelectionRequired)],
+          basis: [
+            byDecision(dec.selectRequired),
+            applies(rq.coreErrorsAccountSelectionRequired),
+            applies(rq.coreErrorsAccountSelectionMay),
+          ],
         },
         pool.size().gt(int(1)),
       ),
@@ -481,11 +537,14 @@ export const sessionMissing = fn2(
           {
             id: "session/authentication/target-not-logged-in",
             title: "対象アカウントがログインしていなければ、認証を試みる",
-            basis: [applies(rq.coreAuthenticateCases)],
+            basis: [partial(rq.coreAuthenticateCases, "利用者が未認証の場合だけを扱う。prompt=login の場合は別の制約が扱う。")],
           },
           loggedIn.contains(account).not(),
         )),
-      None: () => bool(true),
+      None: because(
+        { id: "session/authentication/undetermined-needs-login", title: "対象アカウントが決まらなければ、認証が必要とする", basis: [byDecision(dec.undeterminedTarget)] },
+        () => bool(true),
+      ),
     }),
 );
 
@@ -504,7 +563,7 @@ export const expiredAuth = fn4(
             {
               id: "session/max-age/has-authentication",
               title: "アカウントの最後の認証の記録がある",
-              basis: [applies(rq.coreMaxAge)],
+              basis: [partial(rq.coreMaxAge, "経過時間を測れる認証の記録があるときだけを扱う。")],
             },
             session.has(account),
           ),
@@ -518,7 +577,10 @@ export const expiredAuth = fn4(
           ),
           bool(false),
         )),
-      None: () => bool(false),
+      None: because(
+        { id: "session/max-age/absent-not-expired", title: "max_age が無ければ、期限切れとしない", basis: [byDecision(dec.absentParameter)] },
+        () => bool(false),
+      ),
     }),
 );
 
@@ -550,7 +612,10 @@ export const authenticatedInRequest = fn3(
           ),
           bool(false),
         )),
-      None: () => bool(false),
+      None: because(
+        { id: "session/max-age/no-request-authentication", title: "リクエスト内の認証の記録が無ければ、認証していないとする", basis: [byDecision(dec.maxAgeReauth)] },
+        () => bool(false),
+      ),
     }),
 );
 
@@ -567,7 +632,10 @@ export const authStale = fn5(
       Some: arm("account", (account) =>
         expiredAuth.call(account, session, maxAge, now)
           .and(authenticatedInRequest.call(authenticated, account, session).not())),
-      None: () => bool(false),
+      None: because(
+        { id: "session/max-age/no-target-not-stale", title: "対象アカウントが決まらなければ、期限切れの判定をしない", basis: [byDecision(dec.undeterminedTarget)] },
+        () => bool(false),
+      ),
     }),
 );
 
@@ -619,7 +687,10 @@ export const consentMissing = fn3(
           },
           consents.contains(Consent.make({ account, client })).not(),
         )),
-      None: () => bool(true),
+      None: because(
+        { id: "session/consent/undetermined-needs-consent", title: "対象アカウントが決まらなければ、同意が必要とする", basis: [byDecision(dec.undeterminedTarget)] },
+        () => bool(true),
+      ),
     }),
 );
 
@@ -672,15 +743,23 @@ export const nextOperation = fn4(
           needsConsent.call(prompts, done, ctx.get("consents"), target, req.get("client")),
         ),
         Decision.of("NeedsOperation", Operation.of("Consent")),
-        matchOption(target, {
-          Some: arm("account", (account) => Decision.of("Ready", account)),
-          None: () => Decision.of("NeedsOperation", Operation.of("Login")),
-        }),
+        matchOption(
+          target,
+          {
+            Some: arm("account", (account) => Decision.of("Ready", account)),
+            None: () => Decision.of("NeedsOperation", Operation.of("Login")),
+          },
+          {
+            id: "session/target/ready-or-login",
+            title: "必要な操作が無く対象アカウントが決まっていれば準備完了とし、決まっていなければ認証を求める",
+            basis: [byDecision(dec.operationOrder), byDecision(dec.undeterminedTarget)],
+          },
+        ),
       ))))))))),
 );
 
 export const errorFor = fn1(
-  spec("errorFor", "実行できない操作に対応するエラーコードを返す"),
+  spec("errorFor", "prompt=none のときに、画面なしでは実行できない操作に対応するエラーコードを返す"),
   param("operation", Operation),
   RedirectError,
   (operation) =>
@@ -688,8 +767,8 @@ export const errorFor = fn1(
       constraint(
         {
           id: "session/error-code/account-selection-required",
-          title: "選択を得られないときは account_selection_required を返す",
-          basis: [applies(rq.corePromptSelectAccountCannot), applies(rq.coreErrorsAccountSelectionRequired)],
+          title: "prompt=none で選択が必要なときは account_selection_required を返す",
+          basis: [applies(rq.coreErrorsMay), applies(rq.coreErrorsAccountSelectionRequired)],
         },
         operation.eq(Operation.of("SelectAccount")),
       ),
@@ -698,8 +777,8 @@ export const errorFor = fn1(
       constraint(
         {
           id: "session/error-code/login-required",
-          title: "再認証できないときは login_required を返す",
-          basis: [applies(rq.corePromptLoginCannot), applies(rq.corePromptNoneError)],
+          title: "prompt=none で認証が必要なときは login_required を返す",
+          basis: [applies(rq.corePromptNoneError), applies(rq.coreErrorsMay)],
         },
         operation.eq(Operation.of("Login")),
       ),
@@ -708,8 +787,8 @@ export const errorFor = fn1(
       constraint(
         {
           id: "session/error-code/consent-required",
-          title: "同意を得られないときは consent_required を返す",
-          basis: [applies(rq.corePromptConsentCannot)],
+          title: "prompt=none で同意が必要なときは consent_required を返す",
+          basis: [applies(rq.coreErrorsMay)],
         },
         operation.eq(Operation.of("Consent")),
       ),
@@ -749,26 +828,37 @@ export const authorize = fn4(
   Authorization,
   (req, pending, ctx, now) =>
     matchSum(nextOperation.call(req, pending, ctx, now), {
-      Ready: arm("account", (account) =>
-        Authorization.of(
-          "Granted",
-          Code.make({
-            account,
-            client: req.get("client"),
-            redirectUri: req.get("redirectUri"),
-            codeChallenge: req.get("codeChallenge"),
-            authTime: authTimeOf.call(ctx.get("session"), account, now),
-            expiresAt: now.add(durationSeconds(codeLifetime)),
-            state: CodeState.of("Issued"),
-          }),
-        )),
+      Ready: because(
+        { id: "session/authorize/grant-when-ready", title: "必要な操作が残っていなければ、コードを発行する", basis: [byDecision(dec.grantWhenReady)] },
+        arm("account", (account) =>
+          Authorization.of(
+            "Granted",
+            Code.make({
+              account,
+              client: req.get("client"),
+              redirectUri: req.get("redirectUri"),
+              codeChallenge: req.get("codeChallenge"),
+              authTime: authTimeOf.call(ctx.get("session"), account, now),
+              expiresAt: now.add(durationSeconds(codeLifetime)),
+              state: CodeState.of("Issued"),
+            }),
+          )),
+      ),
       NeedsOperation: arm("operation", (operation) =>
         ifElse(
           constraint(
             {
               id: "session/prompt-none/no-waiting",
               title: "prompt=none のときは画面を表示せず、操作が必要ならエラーで拒否する",
-              basis: [applies(rq.corePromptNone), applies(rq.corePromptNoneError), applies(rq.corePromptNoneNoInteraction)],
+              basis: [
+                applies(rq.corePromptNone),
+                applies(rq.corePromptNoneError),
+                applies(rq.corePromptNoneNoInteraction),
+                partial(
+                  rq.corePromptNoneErrorSentence,
+                  "利用者が未認証の場合と、同意が無い場合にエラーを返す。クライアントに事前設定された同意が無い場合と、その他の処理の条件は扱わない。",
+                ),
+              ],
             },
             req.get("prompts").contains(Prompt.of("None")),
           ),
@@ -807,23 +897,53 @@ export const startRequest = fn4(
     const failed = (prompts: PromptsX, failure: FailureX) =>
       Started.make({ request: requestOf(prompts, RequestState.of("Failed", failure)), code: none(Code) });
     return matchOption(checkDestination.call(params.get("client"), params.get("redirectUri")), {
-      Some: arm("reason", (reason) => failed(setLit(Prompt), Failure.of("NotRedirected", reason))),
+      Some: because(
+        {
+          id: "session/start/destination-rejected",
+          title: "宛先が不正なリクエストは、リダイレクトを伴わない失敗にする",
+          basis: [
+            partial(rq.rfcRedirectErrorNoRedirect, noRedirectPartial),
+            partial(rq.coreRequestValidation, "client_id と redirect_uri だけを検証する。他のパラメーターの検証は未対応。"),
+          ],
+        },
+        arm("reason", (reason) => failed(setLit(Prompt), Failure.of("NotRedirected", reason))),
+      ),
       None: () =>
         matchResult(parsePrompt.call(params.get("prompt")), {
-          Err: () => failed(setLit(Prompt), Failure.of("Redirected", RedirectError.of("InvalidRequest"))),
+          Err: because(
+            {
+              id: "session/start/prompt-rejected",
+              title: "prompt を分解できなければ、invalid_request の失敗にする",
+              basis: [
+                applies(rq.corePromptUnknownValue),
+                partial(rq.rfcInvalidRequest, "invalid_request の定義のうち、不正なパラメーターの値だけを扱う。"),
+                partial(rq.coreRequestValidationError, "検証で見つけるエラーのうち、理解できない prompt の値だけを扱う。"),
+                byDecision(dec.rejectUnknownPrompt),
+              ],
+            },
+            () => failed(setLit(Prompt), Failure.of("Redirected", RedirectError.of("InvalidRequest"))),
+          ),
           Ok: arm("prompts", (prompts) =>
             ifElse(
               hasPromptConflict.call(prompts),
               failed(prompts, Failure.of("Redirected", RedirectError.of("InvalidRequest"))),
               letIn("base", requestOf(prompts, RequestState.of("Pending", initialPending)), (base) =>
-                matchSum(authorize.call(base, initialPending, ctx, now), {
-                  Waiting: arm("pending", (pending) =>
-                    Started.make({ request: base.with({ state: RequestState.of("Pending", pending) }), code: none(Code) })),
-                  Granted: arm("code", (code) =>
-                    Started.make({ request: base.with({ state: RequestState.of("Issued", codeId) }), code: some(code) })),
-                  Rejected: arm("failure", (failure) =>
-                    Started.make({ request: base.with({ state: RequestState.of("Failed", failure) }), code: none(Code) })),
-                })),
+                matchSum(
+                  authorize.call(base, initialPending, ctx, now),
+                  {
+                    Waiting: arm("pending", (pending) =>
+                      Started.make({ request: base.with({ state: RequestState.of("Pending", pending) }), code: none(Code) })),
+                    Granted: arm("code", (code) =>
+                      Started.make({ request: base.with({ state: RequestState.of("Issued", codeId) }), code: some(code) })),
+                    Rejected: arm("failure", (failure) =>
+                      Started.make({ request: base.with({ state: RequestState.of("Failed", failure) }), code: none(Code) })),
+                  },
+                  {
+                    id: "session/start/authorization-outcome",
+                    title: "認可の結果を、リクエストの状態に対応づける",
+                    basis: [byDecision(dec.authorizationOutcome)],
+                  },
+                )),
             )),
         }),
     });
@@ -858,27 +978,38 @@ export const acceptOperation = fn5(
     ifElse(
       originMatches.call(actor, req).not(),
       err(PendingState, Refusal.of("WrongBrowser")),
-      matchSum(req.get("state"), {
-        Pending: arm("pending", (pending) =>
-          matchSum(nextOperation.call(req, pending, ctx, now), {
-            NeedsOperation: arm("following", (following) =>
-              ifElse(
-                constraint(
-                  {
-                    id: "session/operation/next-only",
-                    title: "次に必要な操作と一致する操作だけを受け付ける",
-                    basis: [byDecision(dec.operationOrder)],
-                  },
-                  following.eq(operation),
-                ),
-                ok(pending, Refusal),
-                err(PendingState, Refusal.of("NotNextOperation")),
-              )),
-            Ready: () => err(PendingState, Refusal.of("NotNextOperation")),
-          })),
-        Issued: () => err(PendingState, Refusal.of("NotPending")),
-        Failed: () => err(PendingState, Refusal.of("NotPending")),
-      }),
+      matchSum(
+        req.get("state"),
+        {
+          Pending: arm("pending", (pending) =>
+            matchSum(nextOperation.call(req, pending, ctx, now), {
+              NeedsOperation: arm("following", (following) =>
+                ifElse(
+                  constraint(
+                    {
+                      id: "session/operation/next-only",
+                      title: "次に必要な操作と一致する操作だけを受け付ける",
+                      basis: [byDecision(dec.operationOrder)],
+                    },
+                    following.eq(operation),
+                  ),
+                  ok(pending, Refusal),
+                  err(PendingState, Refusal.of("NotNextOperation")),
+                )),
+              Ready: because(
+                { id: "session/operation/none-when-ready", title: "必要な操作が残っていなければ、操作を受け付けない", basis: [byDecision(dec.operationOrder)] },
+                () => err(PendingState, Refusal.of("NotNextOperation")),
+              ),
+            })),
+          Issued: () => err(PendingState, Refusal.of("NotPending")),
+          Failed: () => err(PendingState, Refusal.of("NotPending")),
+        },
+        {
+          id: "session/operation/pending-only",
+          title: "操作は、操作待ちのリクエストだけが受け付ける",
+          basis: [byDecision(dec.pendingOnly)],
+        },
+      ),
     ),
 );
 
@@ -987,7 +1118,14 @@ export const loginAccount = fn5(
           pending.get("done").union(setLit(Operation, Operation.of("Login"))).union(
             matchOption(pending.get("selected"), {
               Some: () => setLit(Operation),
-              None: () => setLit(Operation, Operation.of("SelectAccount")),
+              None: because(
+                {
+                  id: "session/login/selects-account",
+                  title: "選択済みのアカウントが無いままログインしたら、選択も済んだものとする",
+                  basis: [byDecision(dec.loginSelectsAccount)],
+                },
+                () => setLit(Operation, Operation.of("SelectAccount")),
+              ),
             }),
           ),
           some(Authentication.make({ account, at: now })),
@@ -1016,7 +1154,14 @@ export const loginAccount = fn5(
                 err(Advance, Refusal.of("AccountMismatch")),
                 ok(reauthenticated, Refusal),
               )),
-            None: () => ok(reauthenticated, Refusal),
+            None: because(
+              {
+                id: "session/login/no-selection-any-account",
+                title: "選択済みのアカウントが無ければ、登録済みのどのアカウントも認証できる",
+                basis: [byDecision(dec.selectedAccountOnly)],
+              },
+              () => ok(reauthenticated, Refusal),
+            ),
           }),
         );
       }),
@@ -1051,6 +1196,11 @@ export const giveConsent = fn4(
                 Refusal,
               )),
             None: () => err(Advance, Refusal.of("NotNextOperation")),
+          },
+          {
+            id: "session/consent/target-required",
+            title: "対象アカウントが決まらないうちは、同意を受け付けない",
+            basis: [byDecision(dec.operationOrder)],
           },
         )),
     }),
@@ -1095,6 +1245,9 @@ export const registerAccount = fn5(
     }),
 );
 
+const cancelOnly =
+  "利用者が操作を取り消した場合だけを扱う。規格は login_required などを typically と例示するだけで特定のコードを義務づけないため、取り消しには access_denied を返す。";
+
 export const cancelRequest = fn2(
   spec("cancelRequest", "利用者が操作を取り消す。access_denied で失敗にする"),
   param("req", AuthRequest),
@@ -1104,38 +1257,71 @@ export const cancelRequest = fn2(
     ifElse(
       originMatches.call(actor, req).not(),
       err(AuthRequest, Refusal.of("WrongBrowser")),
-      matchSum(req.get("state"), {
-        Pending: () =>
-          ok(req.with({ state: RequestState.of("Failed", Failure.of("Redirected", RedirectError.of("AccessDenied"))) }), Refusal),
-        Issued: () => err(AuthRequest, Refusal.of("NotPending")),
-        Failed: () => err(AuthRequest, Refusal.of("NotPending")),
-      }),
+      matchSum(
+        req.get("state"),
+        {
+          Pending: because(
+            {
+              id: "session/cancel/access-denied",
+              title: "利用者が取り消したら、access_denied で失敗にする",
+              basis: [
+                partial(rq.corePromptLoginCannot, cancelOnly),
+                partial(rq.corePromptConsentCannot, cancelOnly),
+                partial(rq.corePromptSelectAccountCannot, cancelOnly),
+                applies(rq.rfcAccessDenied),
+                byDecision(dec.cancelAccessDenied),
+              ],
+            },
+            () =>
+              ok(req.with({ state: RequestState.of("Failed", Failure.of("Redirected", RedirectError.of("AccessDenied"))) }), Refusal),
+          ),
+          Issued: () => err(AuthRequest, Refusal.of("NotPending")),
+          Failed: () => err(AuthRequest, Refusal.of("NotPending")),
+        },
+        {
+          id: "session/cancel/pending-only",
+          title: "取り消せるのは、操作待ちのリクエストだけである",
+          basis: [byDecision(dec.pendingOnly)],
+        },
+      ),
     ),
 );
 
 export const completeRequest = fn4(
-  exceptional(
-    "completeRequest",
-    "必要な操作が済んだリクエストにコードを発行する。ログアウトや認証の期限切れで操作が必要ならコードを発行しない",
-    "リクエストの状態が Pending でないときの拒否は、状態の直和型の分岐で決まり、条件式を持たない。発行するかどうかの条件は authorize が持つ。",
-  ),
+  spec("completeRequest", "必要な操作が済んだリクエストにコードを発行する。ログアウトや認証の期限切れで操作が必要ならコードを発行しない"),
   param("req", AuthRequest),
   param("ctx", Context),
   param("now", intT),
   param("codeId", CodeId),
   resultOf(Started, Refusal),
   (req, ctx, now, codeId) =>
-    matchSum(req.get("state"), {
-      Pending: arm("pending", (pending) =>
-        matchSum(authorize.call(req, pending, ctx, now), {
-          Granted: arm("code", (code) =>
-            ok(Started.make({ request: req.with({ state: RequestState.of("Issued", codeId) }), code: some(code) }), Refusal)),
-          Waiting: () => err(Started, Refusal.of("NotNextOperation")),
-          Rejected: () => err(Started, Refusal.of("NotNextOperation")),
-        })),
-      Issued: () => err(Started, Refusal.of("NotPending")),
-      Failed: () => err(Started, Refusal.of("NotPending")),
-    }),
+    matchSum(
+      req.get("state"),
+      {
+        Pending: arm("pending", (pending) =>
+          matchSum(
+            authorize.call(req, pending, ctx, now),
+            {
+              Granted: arm("code", (code) =>
+                ok(Started.make({ request: req.with({ state: RequestState.of("Issued", codeId) }), code: some(code) }), Refusal)),
+              Waiting: () => err(Started, Refusal.of("NotNextOperation")),
+              Rejected: () => err(Started, Refusal.of("NotNextOperation")),
+            },
+            {
+              id: "session/complete/grant-only-when-ready",
+              title: "必要な操作が残っていなければコードを発行し、残っていれば発行しない",
+              basis: [byDecision(dec.grantWhenReady)],
+            },
+          )),
+        Issued: () => err(Started, Refusal.of("NotPending")),
+        Failed: () => err(Started, Refusal.of("NotPending")),
+      },
+      {
+        id: "session/complete/pending-only",
+        title: "発行を完了できるのは、操作待ちのリクエストだけである",
+        basis: [byDecision(dec.pendingOnly)],
+      },
+    ),
 );
 
 export const logoutAccount = fn2(
@@ -1240,7 +1426,7 @@ export const isUsed = fn1(
       {
         id: "session/code/used-state",
         title: "認可コードの使用済みは、コードの状態から読み取る",
-        basis: [applies(rq.rfcCodeReuse)],
+        basis: [partial(rq.rfcCodeReuse, "使用済みかの判定だけを扱う。再提示の拒否は replayDetected と exchangeCode が扱う。")],
       },
       matchSum(code.get("state"), {
         Issued: () => bool(false),
@@ -1258,11 +1444,21 @@ export const replayDetected = fn1(
       {
         id: "session/code/replay-denied",
         title: "使用済みの認可コードの再提示を拒否する",
-        basis: [applies(rq.rfcCodeReuse)],
+        basis: [
+          applies(rq.rfcCodeReuse),
+          applies(rq.coreTokenValidationCodeUnused),
+          partial(rq.rfcExchangeCodeValid, "有効性のうち、使用済みでないことだけを扱う。"),
+          partial(rq.coreTokenValidationCodeValid, "有効性のうち、使用済みでないことだけを扱う。"),
+        ],
       },
       isUsed.call(code),
     ),
 );
+
+const clientAuthMissing =
+  "コードが発行された client_id との一致だけを扱う。クライアント認証がモデルに無いため、認証されたクライアントへの発行かは確認しない。";
+const invalidGrantPartial =
+  "invalid_grant を返す場合のうち、この不一致だけを扱う。コードが無効な場合と失効済みの場合は扱わない。";
 
 export const clientMatches = fn2(
   spec("clientMatches", "交換の client_id がコードに束縛した値と一致するか判定する"),
@@ -1274,7 +1470,12 @@ export const clientMatches = fn2(
       {
         id: "session/exchange/client-id-match",
         title: "交換の client_id は、コードの発行先の値と一致する",
-        basis: [applies(rq.rfcExchangeClientId), applies(rq.coreTokenValidation)],
+        basis: [
+          partial(rq.rfcExchangeClientId, clientAuthMissing),
+          partial(rq.coreTokenValidationCodeIssuedToClient, clientAuthMissing),
+          partial(rq.rfcCodeBound, "クライアント識別子への束縛だけを扱う。リダイレクト URI への束縛は redirectMatches が扱う。"),
+          partial(rq.rfcInvalidGrant, invalidGrantPartial),
+        ],
       },
       code.get("client").eq(client),
     ),
@@ -1290,7 +1491,12 @@ export const redirectMatches = fn2(
       {
         id: "session/exchange/redirect-uri-match",
         title: "交換の redirect_uri は、認可リクエストの値と一致する",
-        basis: [applies(rq.rfcExchangeRedirectUri), applies(rq.coreTokenValidation)],
+        basis: [
+          partial(rq.rfcExchangeRedirectUri, "値の一致だけを扱う。モデルの交換は redirect_uri を必ず持つため、欠落の検査は無い。"),
+          applies(rq.coreTokenValidationRedirectUri),
+          partial(rq.rfcCodeBound, "リダイレクト URI への束縛だけを扱う。クライアント識別子への束縛は clientMatches が扱う。"),
+          partial(rq.rfcInvalidGrant, invalidGrantPartial),
+        ],
       },
       uriExactMatch.call(code.get("redirectUri"), uri),
     ),
@@ -1306,7 +1512,7 @@ export const verifierMatches = fn2(
       {
         id: "session/exchange/verifier-match",
         title: "code_verifier から計算した code_challenge が、保持した値と一致しなければ invalid_grant を返す",
-        basis: [applies(rq.pkceVerify), applies(rq.pkceVerifyContinue), applies(rq.pkceS256), applies(rq.coreTokenValidation)],
+        basis: [applies(rq.pkceVerify), applies(rq.pkceVerifyContinue), applies(rq.pkceS256)],
       },
       s256Challenge.call(verifier).eq(code.get("codeChallenge")),
     ),
@@ -1322,7 +1528,12 @@ export const notExpired = fn2(
       {
         id: "session/exchange/not-expired",
         title: "有効期限を過ぎた認可コードは交換できない",
-        basis: [byDecision(dec.codeLifetimeDecision)],
+        basis: [
+          applies(rq.rfcCodeExpire),
+          partial(rq.rfcExchangeCodeValid, "有効性のうち、有効期限内であることだけを扱う。"),
+          partial(rq.coreTokenValidationCodeValid, "有効性のうち、有効期限内であることだけを扱う。"),
+          partial(rq.rfcInvalidGrant, invalidGrantPartial),
+        ],
       },
       now.lt(code.get("expiresAt")),
     ),

@@ -36,6 +36,7 @@ import type {
   DocumentDef,
   Keyword,
   Lack,
+  NotAppliedDef,
   RequirementDef,
   Subject,
   UnaddressedDef,
@@ -128,8 +129,22 @@ export const boolT = new T<BoolD>(Ty.bool, { kind: "scalar" });
 export const intT = new T<IntD>(Ty.int, { kind: "scalar" });
 export const unitT = new T<UnitD>(Ty.bool, { kind: "unit" });
 
-type ArmOf<I, R> = { readonly binder: string; readonly fn: (x: X<I>) => R };
+type ArmOf<I, R> = { readonly binder: string; readonly fn: (x: X<I>) => R; readonly constraint?: ConstraintSpec };
 export const arm = <I, R>(binder: string, fn: (x: X<I>) => R): ArmOf<I, R> => ({ binder, fn });
+
+export interface JustifiedThunk<R> {
+  readonly thunk: () => R;
+  readonly constraint: ConstraintSpec;
+}
+
+const isJustifiedThunk = (x: unknown): x is JustifiedThunk<unknown> =>
+  typeof x === "object" && x !== null && "thunk" in x && "constraint" in x && typeof x.thunk === "function";
+
+export function because<I, R>(spec: ConstraintSpec, a: ArmOf<I, R>): ArmOf<I, R>;
+export function because<R>(spec: ConstraintSpec, a: () => R): JustifiedThunk<R>;
+export function because<I, R>(spec: ConstraintSpec, a: ArmOf<I, R> | (() => R)): ArmOf<I, R> | JustifiedThunk<R> {
+  return typeof a === "function" ? { thunk: a, constraint: spec } : { ...a, constraint: spec };
+}
 
 export class X<D> {
   readonly _d?: D;
@@ -329,9 +344,14 @@ export class EnumType<N extends string, M extends string> extends NamedT<EnumD<N
 export const defineEnum = <const N extends string, const M extends string>(
   name: N,
   members: readonly M[],
+  options: { readonly failureReason?: true } = {},
 ): EnumType<N, M> => {
   const n = typeName(name);
-  return new EnumType<N, M>({ kind: "enum", name: n, members: members.map(variantName) }, n, { kind: "enum", name: n });
+  return new EnumType<N, M>(
+    { kind: "enum", name: n, members: members.map(variantName), ...(options.failureReason === undefined ? {} : { failureReason: true }) },
+    n,
+    { kind: "enum", name: n },
+  );
 };
 
 export class RecordType<N extends string, F> extends NamedT<RecD<N, F>> {
@@ -386,12 +406,23 @@ export class SumType<N extends string, V> extends NamedT<SumD<N, V>> {
 export const defineSum = <const N extends string, V>(
   name: N,
   cases: { readonly [K in keyof V]: T<V[K]> },
+  options: { readonly failures?: readonly (keyof V & string)[]; readonly failureReason?: true } = {},
 ): SumType<N, V> => {
   const n = typeName(name);
   const entries = rawEntries(cases);
   const variants: VariantDecl[] = entries.map(([k, t]) =>
     t.raw.kind === "unit" ? { name: variantName(k) } : { name: variantName(k), payload: t.ty });
-  return new SumType<N, V>({ kind: "sum", name: n, variants }, n, { kind: "sum", name: n, cases: new Map(entries) });
+  return new SumType<N, V>(
+    {
+      kind: "sum",
+      name: n,
+      variants,
+      ...(options.failures === undefined ? {} : { failures: options.failures.map(variantName) }),
+      ...(options.failureReason === undefined ? {} : { failureReason: true }),
+    },
+    n,
+    { kind: "sum", name: n, cases: new Map(entries) },
+  );
 };
 
 export class StringType<N extends string> extends NamedT<StrD<N>> {
@@ -475,7 +506,7 @@ export const split = <A extends string, B extends string>(
 ): X<ListD<StrD<B>>> => new X<ListD<StrD<B>>>({ kind: "split", value: value.expr, separator, into: into.name }, listOf(into));
 
 type SumCases<V, R> = {
-  readonly [K in keyof V]: V[K] extends UnitD ? () => R : ArmOf<V[K], R> | (() => R);
+  readonly [K in keyof V]: V[K] extends UnitD ? (() => R) | JustifiedThunk<R> : ArmOf<V[K], R> | (() => R) | JustifiedThunk<R>;
 };
 
 interface RawX {
@@ -486,9 +517,10 @@ interface RawX {
 interface RawArm {
   readonly binder: string;
   fn(v: RawX): unknown;
+  readonly constraint?: ConstraintSpec;
 }
 
-type RawCase = (() => unknown) | RawArm;
+type RawCase = (() => unknown) | RawArm | JustifiedThunk<unknown>;
 
 const isThunk = (x: unknown): x is () => unknown => typeof x === "function";
 const isArm = (x: unknown): x is RawArm =>
@@ -496,9 +528,12 @@ const isArm = (x: unknown): x is RawArm =>
 
 const caseEntries = (cases: Readonly<Record<string, unknown>>): readonly (readonly [string, RawCase])[] =>
   Object.entries(cases).map(([k, v]): readonly [string, RawCase] => {
-    if (isThunk(v) || isArm(v)) return [k, v];
+    if (isThunk(v) || isArm(v) || isJustifiedThunk(v)) return [k, v];
     return unreachable(`match の腕 ${k} の形が不正です`);
   });
+
+const specOf = (c: RawCase): ConstraintSpec | undefined =>
+  typeof c === "function" ? undefined : c.constraint;
 
 const payloadRaw = (scrut: RawT, variant: string): RawT | undefined => {
   switch (scrut.raw.kind) {
@@ -521,46 +556,63 @@ const buildExprBranches = (
 ): { readonly branches: MatchBranch[]; readonly result: RawT | undefined } => {
   let result: RawT | undefined;
   const branches: MatchBranch[] = caseEntries(cases).map(([variant, c]) => {
-    if (isThunk(c)) {
-      const body = c();
+    const spec = specOf(c);
+    const justification = spec === undefined ? {} : { constraint: metaOf(spec) };
+    if (isThunk(c) || isJustifiedThunk(c)) {
+      const body = isThunk(c) ? c() : c.thunk();
       if (body instanceof X) result = result ?? body.t;
       const e = body instanceof X ? body.expr : unreachable("match の腕が式を返していません");
-      return { variant: variantName(variant), body: e };
+      return { variant: variantName(variant), body: e, ...justification };
     }
     const p = payloadRaw(scrut, variant) ?? unreachable(`${variant} に値がありません`);
     const body = c.fn(new X<unknown>({ kind: "ref", name: ident(c.binder) }, p));
     if (body instanceof X) result = result ?? body.t;
     const e = body instanceof X ? body.expr : unreachable("match の腕が式を返していません");
-    return { variant: variantName(variant), binder: ident(c.binder), body: e };
+    return { variant: variantName(variant), binder: ident(c.binder), body: e, ...justification };
   });
   return { branches, result };
 };
 
-const matchExpr = <R>(scrut: RawT, scrutExpr: Expr, cases: Readonly<Record<string, unknown>>): X<R> => {
+const matchExpr = <R>(scrut: RawT, scrutExpr: Expr, cases: Readonly<Record<string, unknown>>, whole?: ConstraintSpec): X<R> => {
   const { branches, result } = buildExprBranches(scrut, cases);
   return new X<R>(
-    { kind: "match", scrutinee: scrutExpr, scrutineeTy: scrut.ty, branches },
+    {
+      kind: "match",
+      scrutinee: scrutExpr,
+      scrutineeTy: scrut.ty,
+      branches,
+      ...(whole === undefined ? {} : { constraint: metaOf(whole) }),
+    },
     result ?? unreachable("match に腕がありません"),
   );
 };
 
 export const matchOption = <I, R>(
   x: X<OptD<I>>,
-  cases: { readonly Some: ArmOf<I, X<R>> | (() => X<R>); readonly None: () => X<R> },
-): X<R> => matchExpr<R>(x.t, x.expr, cases);
+  cases: {
+    readonly Some: ArmOf<I, X<R>> | (() => X<R>) | JustifiedThunk<X<R>>;
+    readonly None: (() => X<R>) | JustifiedThunk<X<R>>;
+  },
+  whole?: ConstraintSpec,
+): X<R> => matchExpr<R>(x.t, x.expr, cases, whole);
 
 export const matchResult = <O, E, R>(
   x: X<ResD<O, E>>,
-  cases: { readonly Ok: ArmOf<O, X<R>> | (() => X<R>); readonly Err: ArmOf<E, X<R>> | (() => X<R>) },
-): X<R> => matchExpr<R>(x.t, x.expr, cases);
+  cases: {
+    readonly Ok: ArmOf<O, X<R>> | (() => X<R>) | JustifiedThunk<X<R>>;
+    readonly Err: ArmOf<E, X<R>> | (() => X<R>) | JustifiedThunk<X<R>>;
+  },
+  whole?: ConstraintSpec,
+): X<R> => matchExpr<R>(x.t, x.expr, cases, whole);
 
-export const matchSum = <N extends string, V, R>(x: X<SumD<N, V>>, cases: SumCases<V, X<R>>): X<R> =>
-  matchExpr<R>(x.t, x.expr, cases);
+export const matchSum = <N extends string, V, R>(x: X<SumD<N, V>>, cases: SumCases<V, X<R>>, whole?: ConstraintSpec): X<R> =>
+  matchExpr<R>(x.t, x.expr, cases, whole);
 
 export const matchEnum = <N extends string, M extends string, R>(
   x: X<EnumD<N, M>>,
-  cases: { readonly [K in M]: () => X<R> },
-): X<R> => matchExpr<R>(x.t, x.expr, cases);
+  cases: { readonly [K in M]: (() => X<R>) | JustifiedThunk<X<R>> },
+  whole?: ConstraintSpec,
+): X<R> => matchExpr<R>(x.t, x.expr, cases, whole);
 
 export interface DocumentSpec {
   readonly id: string;
@@ -605,6 +657,7 @@ export interface RequirementSpec {
   readonly quoteVerified: boolean;
   readonly subject: Subject;
   readonly condition: string;
+  readonly leadIn?: RequirementHandle;
 }
 
 export interface RequirementHandle {
@@ -623,6 +676,7 @@ export const defineRequirement = (s: RequirementSpec): RequirementHandle => ({
     quoteVerified: s.quoteVerified,
     subject: s.subject,
     condition: s.condition,
+    ...(s.leadIn === undefined ? {} : { leadIn: s.leadIn.def.id }),
   },
 });
 
@@ -681,6 +735,11 @@ export const constraint = (s: ConstraintSpec, condition: X<BoolD>): X<BoolD> =>
 export const unaddressed = (requirement: RequirementHandle, lacks: Lack, reason: string): UnaddressedDef => ({
   requirement: requirement.def.id,
   lacks,
+  reason,
+});
+
+export const notApplied = (requirement: RequirementHandle, reason: string): NotAppliedDef => ({
+  requirement: requirement.def.id,
   reason,
 });
 
@@ -884,6 +943,7 @@ const buildStepBranches = (
     if (isThunk(c)) {
       return { variant: variantName(variant), steps: stepsOf(c()) };
     }
+    if (isJustifiedThunk(c)) return unreachable("アクションの腕には根拠を付けられません");
     const p = payloadRaw(scrut, variant) ?? unreachable(`${variant} に値がありません`);
     const body = c.fn(new X<unknown>({ kind: "ref", name: ident(c.binder) }, p));
     return { variant: variantName(variant), binder: ident(c.binder), steps: stepsOf(body) };
@@ -1019,6 +1079,7 @@ export interface ModuleSpec {
   readonly requirements: readonly RequirementHandle[];
   readonly decisions: readonly DecisionHandle[];
   readonly unaddressed: readonly UnaddressedDef[];
+  readonly notApplied: readonly NotAppliedDef[];
   readonly types: readonly Declared[];
   readonly externs: readonly { readonly decl: ExternDecl }[];
   readonly consts: readonly { readonly def: ConstDef }[];
@@ -1039,6 +1100,7 @@ export const defineModule = (s: ModuleSpec): Module => ({
   requirements: s.requirements.map((r) => r.def),
   decisions: s.decisions.map((d) => d.def),
   unaddressed: s.unaddressed,
+  notApplied: s.notApplied,
   types: s.types.map((t) => t.decl),
   externs: s.externs.map((e) => e.decl),
   consts: s.consts.map((c) => c.def),

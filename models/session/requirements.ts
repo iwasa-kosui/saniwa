@@ -456,9 +456,9 @@ export const rfcCodeRevoke = defineRequirement({
   condition: "認可コードが2回以上使われたとき。可能な場合 (when possible)",
 });
 
-export const rfcExchangeClientId = defineRequirement({
-  id: "rfc6749/token-request/client-id-match",
-  title: "コードの発行先の client_id を確認する",
+export const rfcExchangeLeadIn = defineRequirement({
+  id: "rfc6749/token-request/lead-in",
+  title: "アクセストークンリクエストで次の項目を行う (リスト冒頭)",
   document: rfc6749,
   section: "4.1.3",
   url: "https://www.rfc-editor.org/rfc/rfc6749.html#section-4.1.3",
@@ -466,7 +466,21 @@ export const rfcExchangeClientId = defineRequirement({
   quote: "The authorization server MUST:",
   quoteVerified: true,
   subject: "OP",
-  condition: "アクセストークンリクエストを受け取ったとき。リスト項目: 「ensure that the authorization code was issued to the authenticated confidential client, or if the client is public, ensure that the code was issued to \"client_id\" in the request」",
+  condition: "アクセストークンリクエストを受け取ったとき",
+});
+
+export const rfcExchangeClientId = defineRequirement({
+  id: "rfc6749/token-request/client-id-match",
+  title: "コードの発行先の client_id を確認する",
+  document: rfc6749,
+  section: "4.1.3",
+  url: "https://www.rfc-editor.org/rfc/rfc6749.html#section-4.1.3",
+  keyword: "語なし",
+  quote: "ensure that the authorization code was issued to the authenticated confidential client, or if the client is public, ensure that the code was issued to \"client_id\" in the request",
+  quoteVerified: true,
+  subject: "OP",
+  condition: "アクセストークンリクエストを受け取ったとき。リスト項目",
+  leadIn: rfcExchangeLeadIn,
 });
 
 export const rfcExchangeRedirectUri = defineRequirement({
@@ -475,11 +489,12 @@ export const rfcExchangeRedirectUri = defineRequirement({
   document: rfc6749,
   section: "4.1.3",
   url: "https://www.rfc-editor.org/rfc/rfc6749.html#section-4.1.3",
-  keyword: "MUST",
-  quote: "The authorization server MUST:",
+  keyword: "語なし",
+  quote: "ensure that the \"redirect_uri\" parameter is present if the \"redirect_uri\" parameter was included in the initial authorization request as described in Section 4.1.1, and if included ensure that their values are identical",
   quoteVerified: true,
   subject: "OP",
-  condition: "アクセストークンリクエストを受け取ったとき。リスト項目: 「ensure that the \"redirect_uri\" parameter is present if the \"redirect_uri\" parameter was included in the initial authorization request as described in Section 4.1.1, and if included ensure that their values are identical」",
+  condition: "アクセストークンリクエストを受け取ったとき。リスト項目",
+  leadIn: rfcExchangeLeadIn,
 });
 
 export const rfcRedirectFragment = defineRequirement({
@@ -729,6 +744,314 @@ export const coreRedirectUriHttps = defineRequirement({
   condition: "Authorization Code Flow (原文は「When using this flow」)",
 });
 
+export const rfcCodeExpire = defineRequirement({
+  id: "rfc6749/code/expire-shortly",
+  title: "認可コードを発行後まもなく失効させる",
+  document: rfc6749,
+  section: "4.1.2",
+  url: "https://www.rfc-editor.org/rfc/rfc6749.html#section-4.1.2",
+  keyword: "MUST",
+  quote: "The authorization code MUST expire shortly after it is issued to mitigate the risk of leaks.",
+  quoteVerified: true,
+  subject: "明示なし",
+  condition: "認可コードを発行したとき",
+});
+
+export const rfcCodeLifetime = defineRequirement({
+  id: "rfc6749/code/max-lifetime",
+  title: "認可コードの有効期間は最長10分を推奨する",
+  document: rfc6749,
+  section: "4.1.2",
+  url: "https://www.rfc-editor.org/rfc/rfc6749.html#section-4.1.2",
+  keyword: "RECOMMENDED",
+  quote: "A maximum authorization code lifetime of 10 minutes is RECOMMENDED.",
+  quoteVerified: true,
+  subject: "明示なし",
+  condition: "認可コードの有効期間",
+});
+
+export const rfcCodeBound = defineRequirement({
+  id: "rfc6749/code/bound-to-client-and-redirect",
+  title: "認可コードはクライアント識別子とリダイレクト URI に束縛される",
+  document: rfc6749,
+  section: "4.1.2",
+  url: "https://www.rfc-editor.org/rfc/rfc6749.html#section-4.1.2",
+  keyword: "語なし",
+  quote: "The authorization code is bound to the client identifier and redirection URI.",
+  quoteVerified: true,
+  subject: "明示なし",
+  condition: "認可コード",
+});
+
+export const rfcTokenClientAuth = defineRequirement({
+  id: "rfc6749/token-endpoint/client-authenticate",
+  title: "機密クライアントなどはトークンエンドポイントで認証する",
+  document: rfc6749,
+  section: "3.2.1",
+  url: "https://www.rfc-editor.org/rfc/rfc6749.html#section-3.2.1",
+  keyword: "MUST",
+  quote: "Confidential clients or other clients issued client credentials MUST authenticate with the authorization server as",
+  quoteVerified: true,
+  subject: "RP",
+  condition: "機密クライアント、またはクライアント認証情報を発行されたクライアントが、トークンエンドポイントへリクエストするとき",
+});
+
+export const rfcExchangeRequireClientAuth = defineRequirement({
+  id: "rfc6749/token-request/require-client-auth",
+  title: "機密クライアントなどにクライアント認証を求める",
+  document: rfc6749,
+  section: "4.1.3",
+  url: "https://www.rfc-editor.org/rfc/rfc6749.html#section-4.1.3",
+  keyword: "語なし",
+  quote: "require client authentication for confidential clients or for any client that was issued client credentials",
+  quoteVerified: true,
+  subject: "OP",
+  condition: "機密クライアント、または認証情報を発行されたクライアント。リスト項目 (1 つ目)",
+  leadIn: rfcExchangeLeadIn,
+});
+
+export const rfcExchangeAuthenticateClient = defineRequirement({
+  id: "rfc6749/token-request/authenticate-client",
+  title: "クライアント認証が含まれていれば認証する",
+  document: rfc6749,
+  section: "4.1.3",
+  url: "https://www.rfc-editor.org/rfc/rfc6749.html#section-4.1.3",
+  keyword: "語なし",
+  quote: "authenticate the client if client authentication is included,",
+  quoteVerified: true,
+  subject: "OP",
+  condition: "クライアント認証が含まれているとき。リスト項目 (2 つ目)",
+  leadIn: rfcExchangeLeadIn,
+});
+
+export const rfcExchangeCodeValid = defineRequirement({
+  id: "rfc6749/token-request/code-valid",
+  title: "認可コードが有効であることを確認する",
+  document: rfc6749,
+  section: "4.1.3",
+  url: "https://www.rfc-editor.org/rfc/rfc6749.html#section-4.1.3",
+  keyword: "語なし",
+  quote: "verify that the authorization code is valid, and",
+  quoteVerified: true,
+  subject: "OP",
+  condition: "アクセストークンリクエストを受け取ったとき。リスト項目 (4 つ目)",
+  leadIn: rfcExchangeLeadIn,
+});
+
+export const rfcInvalidClient = defineRequirement({
+  id: "rfc6749/token-error/invalid-client",
+  title: "invalid_client の定義",
+  document: rfc6749,
+  section: "5.2",
+  url: "https://www.rfc-editor.org/rfc/rfc6749.html#section-5.2",
+  keyword: "語なし",
+  quote: "Client authentication failed (e.g., unknown client, no client authentication included,",
+  quoteVerified: true,
+  subject: "明示なし",
+  condition: "invalid_client の定義",
+});
+
+export const rfcInvalidClient401May = defineRequirement({
+  id: "rfc6749/token-error/invalid-client-401-may",
+  title: "invalid_client で HTTP 401 を返してよい",
+  document: rfc6749,
+  section: "5.2",
+  url: "https://www.rfc-editor.org/rfc/rfc6749.html#section-5.2",
+  keyword: "MAY",
+  quote: "The authorization server MAY return an HTTP 401 (Unauthorized) status code to indicate",
+  quoteVerified: true,
+  subject: "OP",
+  condition: "invalid_client のとき",
+});
+
+export const rfcInvalidClient401Must = defineRequirement({
+  id: "rfc6749/token-error/invalid-client-401-must",
+  title: "Authorization ヘッダーで認証を試みたクライアントに HTTP 401 を返す",
+  document: rfc6749,
+  section: "5.2",
+  url: "https://www.rfc-editor.org/rfc/rfc6749.html#section-5.2",
+  keyword: "MUST",
+  quote: "the authorization server MUST respond with an HTTP 401 (Unauthorized) status code",
+  quoteVerified: true,
+  subject: "OP",
+  condition: "invalid_client で、クライアントが Authorization リクエストヘッダーフィールドで認証を試みたとき",
+});
+
+export const rfcInvalidGrant = defineRequirement({
+  id: "rfc6749/token-error/invalid-grant",
+  title: "invalid_grant の定義",
+  document: rfc6749,
+  section: "5.2",
+  url: "https://www.rfc-editor.org/rfc/rfc6749.html#section-5.2",
+  keyword: "語なし",
+  quote: "is invalid, expired, revoked, does not match the redirection URI used in the authorization request,",
+  quoteVerified: true,
+  subject: "明示なし",
+  condition: "invalid_grant の定義",
+});
+
+export const coreTokenValidationClientAuth = defineRequirement({
+  id: "oidc-core/token-request/client-auth",
+  title: "クライアント認証情報を発行されたクライアントを認証する",
+  document: oidcCore,
+  section: "3.1.3.2",
+  url: "https://openid.net/specs/openid-connect-core-1_0.html#TokenRequestValidation",
+  keyword: "語なし",
+  quote: "Authenticate the Client if it was issued Client Credentials or if it uses another Client Authentication method",
+  quoteVerified: true,
+  subject: "OP",
+  condition: "クライアント認証情報を発行されたとき、または別のクライアント認証の方法を使うとき。リスト項目 (1 つ目)",
+  leadIn: coreTokenValidation,
+});
+
+export const coreTokenValidationCodeIssuedToClient = defineRequirement({
+  id: "oidc-core/token-request/code-issued-to-client",
+  title: "認可コードが認証されたクライアントに発行されたことを確認する",
+  document: oidcCore,
+  section: "3.1.3.2",
+  url: "https://openid.net/specs/openid-connect-core-1_0.html#TokenRequestValidation",
+  keyword: "語なし",
+  quote: "Ensure the Authorization Code was issued to the authenticated Client.",
+  quoteVerified: true,
+  subject: "OP",
+  condition: "リスト項目 (2 つ目)",
+  leadIn: coreTokenValidation,
+});
+
+export const coreTokenValidationCodeValid = defineRequirement({
+  id: "oidc-core/token-request/code-valid",
+  title: "認可コードが有効であることを確認する",
+  document: oidcCore,
+  section: "3.1.3.2",
+  url: "https://openid.net/specs/openid-connect-core-1_0.html#TokenRequestValidation",
+  keyword: "語なし",
+  quote: "Verify that the Authorization Code is valid.",
+  quoteVerified: true,
+  subject: "OP",
+  condition: "リスト項目 (3 つ目)",
+  leadIn: coreTokenValidation,
+});
+
+export const coreTokenValidationCodeUnused = defineRequirement({
+  id: "oidc-core/token-request/code-unused",
+  title: "可能なら認可コードが以前に使われていないことを確認する",
+  document: oidcCore,
+  section: "3.1.3.2",
+  url: "https://openid.net/specs/openid-connect-core-1_0.html#TokenRequestValidation",
+  keyword: "語なし",
+  quote: "If possible, verify that the Authorization Code has not been previously used.",
+  quoteVerified: true,
+  subject: "OP",
+  condition: "可能な場合 (If possible)。リスト項目 (4 つ目)",
+  leadIn: coreTokenValidation,
+});
+
+export const coreTokenValidationRedirectUri = defineRequirement({
+  id: "oidc-core/token-request/redirect-uri",
+  title: "redirect_uri が認可リクエストの値と同一であることを確認する",
+  document: oidcCore,
+  section: "3.1.3.2",
+  url: "https://openid.net/specs/openid-connect-core-1_0.html#TokenRequestValidation",
+  keyword: "語なし",
+  quote: "Ensure that the redirect_uri parameter value is identical to the redirect_uri parameter value",
+  quoteVerified: true,
+  subject: "OP",
+  condition: "リスト項目 (5 つ目)",
+  leadIn: coreTokenValidation,
+});
+
+export const coreTokenValidationRedirectUriOmitted = defineRequirement({
+  id: "oidc-core/token-request/redirect-uri-omitted",
+  title: "redirect_uri が未指定のときはエラーにしても続行してもよい",
+  document: oidcCore,
+  section: "3.1.3.2",
+  url: "https://openid.net/specs/openid-connect-core-1_0.html#TokenRequestValidation",
+  keyword: "MAY",
+  quote: "the Authorization Server MAY return an error (since the Client should have included the parameter)",
+  quoteVerified: true,
+  subject: "OP",
+  condition: "redirect_uri が未指定で、登録された redirect_uri が 1 つだけのとき",
+});
+
+export const coreTokenValidationOidcRequest = defineRequirement({
+  id: "oidc-core/token-request/oidc-request",
+  title: "認可コードが OpenID Connect の認証リクエストに対して発行されたことを確認する",
+  document: oidcCore,
+  section: "3.1.3.2",
+  url: "https://openid.net/specs/openid-connect-core-1_0.html#TokenRequestValidation",
+  keyword: "語なし",
+  quote: "Verify that the Authorization Code used was issued in response to an OpenID Connect Authentication Request",
+  quoteVerified: true,
+  subject: "OP",
+  condition: "リスト項目 (6 つ目)",
+  leadIn: coreTokenValidation,
+});
+
+export const coreTokenRequestClientAuth = defineRequirement({
+  id: "oidc-core/token-request/client-must-authenticate",
+  title: "機密クライアントはトークンエンドポイントで認証する",
+  document: oidcCore,
+  section: "3.1.3.1",
+  url: "https://openid.net/specs/openid-connect-core-1_0.html#TokenRequest",
+  keyword: "MUST",
+  quote: "If the Client is a Confidential Client, then it MUST authenticate to the Token Endpoint using the authentication method",
+  quoteVerified: true,
+  subject: "RP",
+  condition: "クライアントが Confidential Client のとき",
+});
+
+export const pkceMethodDefault = defineRequirement({
+  id: "rfc7636/code-challenge-method/default",
+  title: "code_challenge_method は省略でき、既定は plain",
+  document: rfc7636,
+  section: "4.3",
+  url: "https://www.rfc-editor.org/rfc/rfc7636.html#section-4.3",
+  keyword: "OPTIONAL",
+  quote: "OPTIONAL, defaults to \"plain\" if not present in the request.",
+  quoteVerified: true,
+  subject: "RP",
+  condition: "code_challenge_method パラメーター (認可リクエスト)",
+});
+
+export const pkceChallengeRequired = defineRequirement({
+  id: "rfc7636/code-challenge/required",
+  title: "認可リクエストに code_challenge を含める",
+  document: rfc7636,
+  section: "4.3",
+  url: "https://www.rfc-editor.org/rfc/rfc7636.html#section-4.3",
+  keyword: "REQUIRED",
+  quote: "REQUIRED. Code challenge.",
+  quoteVerified: true,
+  subject: "RP",
+  condition: "code_challenge パラメーター (認可リクエスト)",
+});
+
+export const pkceMissingChallenge = defineRequirement({
+  id: "rfc7636/code-challenge/missing-error",
+  title: "PKCE を要求するときに code_challenge が無ければ invalid_request を返す",
+  document: rfc7636,
+  section: "4.4.1",
+  url: "https://www.rfc-editor.org/rfc/rfc7636.html#section-4.4.1",
+  keyword: "MUST",
+  quote: "the authorization endpoint MUST return the authorization error response with the \"error\" value set to \"invalid_request\".",
+  quoteVerified: true,
+  subject: "OP",
+  condition: "サーバーが公開クライアントに PKCE を要求し、クライアントがリクエストに code_challenge を送らなかったとき",
+});
+
+export const pkceUnsupportedTransform = defineRequirement({
+  id: "rfc7636/code-challenge-method/unsupported-error",
+  title: "対応しない変換方法には invalid_request を返す",
+  document: rfc7636,
+  section: "4.4.1",
+  url: "https://www.rfc-editor.org/rfc/rfc7636.html#section-4.4.1",
+  keyword: "MUST",
+  quote: "the authorization endpoint MUST return the authorization error response with \"error\" value set to \"invalid_request\".",
+  quoteVerified: true,
+  subject: "OP",
+  condition: "PKCE に対応するサーバーが、要求された変換方法に対応しないとき",
+});
+
 export const requirements = [
   coreRequestValidation,
   coreRequestValidationError,
@@ -786,4 +1109,28 @@ export const requirements = [
   coreRedirectUriRequired,
   coreRedirectUriExact,
   coreRedirectUriHttps,
+  rfcExchangeLeadIn,
+  rfcCodeExpire,
+  rfcCodeLifetime,
+  rfcCodeBound,
+  rfcTokenClientAuth,
+  rfcExchangeRequireClientAuth,
+  rfcExchangeAuthenticateClient,
+  rfcExchangeCodeValid,
+  rfcInvalidClient,
+  rfcInvalidClient401May,
+  rfcInvalidClient401Must,
+  rfcInvalidGrant,
+  coreTokenValidationClientAuth,
+  coreTokenValidationCodeIssuedToClient,
+  coreTokenValidationCodeValid,
+  coreTokenValidationCodeUnused,
+  coreTokenValidationRedirectUri,
+  coreTokenValidationRedirectUriOmitted,
+  coreTokenValidationOidcRequest,
+  coreTokenRequestClientAuth,
+  pkceMethodDefault,
+  pkceChallengeRequired,
+  pkceMissingChallenge,
+  pkceUnsupportedTransform,
 ] as const;

@@ -1,9 +1,17 @@
 import { defineDecision } from "../../src/dsl/core.ts";
 import {
+  coreHint,
   coreMaxAge,
+  corePromptConsentCannot,
   corePromptDisplayConsent,
   corePromptDisplaySelectAccount,
+  corePromptLoginCannot,
+  corePromptSelectAccountCannot,
+  corePromptUnknownValue,
   registrationCreate,
+  rfcAccessDenied,
+  rfcCodeExpire,
+  rfcCodeLifetime,
   rfcRedirectTls,
 } from "./requirements.ts";
 
@@ -91,7 +99,8 @@ export const codeLifetimeDecision = defineDecision({
   id: "saniwa/code/lifetime",
   title: "認可コードの有効期間を2秒とする",
   reason:
-    "認可コードの有効期間を定める要求は、取得した要求のデータに含まれない。モデル検査の論理時刻で期限切れに到達できるよう、2秒 (論理時刻の2目盛り) と決めた。",
+    "規格は、認可コードを短時間で失効させること (RFC 6749 4.1.2) と、最長10分を推奨することだけを定め、具体的な値は定めない。モデル検査の論理時刻で期限切れに到達できるよう、10分以下の値として2秒 (論理時刻の2目盛り) と決めた。",
+  relates: [rfcCodeExpire, rfcCodeLifetime],
 });
 
 export const fixedRedirectUris = defineDecision({
@@ -131,6 +140,74 @@ export const logicalTime = defineDecision({
   reason: "Quint では期間を整数として扱う。秒の単位の換算と値の範囲は検査しない。",
 });
 
+export const cancelAccessDenied = defineDecision({
+  id: "saniwa/cancel/access-denied",
+  title: "利用者が取り消したら access_denied を返す",
+  reason:
+    "再認証、同意、選択を得られないときに返すエラーとして、Core 3.1.2.1 は login_required、consent_required、account_selection_required を typically と例示するだけで、特定のコードを義務づけない。利用者が操作を取り消したときは、RFC 6749 4.1.2.1 が資源所有者が要求を拒否したときのコードと定める access_denied を返すと、saniwa が決めた。",
+  relates: [corePromptLoginCannot, corePromptConsentCannot, corePromptSelectAccountCannot, rfcAccessDenied],
+});
+
+export const rejectUnknownPrompt = defineDecision({
+  id: "saniwa/prompt/reject-unknown-value",
+  title: "理解できない prompt の値はエラーにする",
+  reason:
+    "Core 3.1.2.1 は、理解できない prompt の値に対して、エラーを返すか無視するかを MAY で選ばせている。無視すると、利用者が求めた画面の動作が黙って落ちるため、saniwa はエラー (invalid_request) を返すと決めた。",
+  relates: [corePromptUnknownValue],
+});
+
+export const pendingOnly = defineDecision({
+  id: "saniwa/request/pending-only",
+  title: "操作の受け付け、取り消し、発行の完了は、操作待ちのリクエストだけに許す",
+  reason:
+    "発行済みか失敗のリクエストを、操作、取り消し、発行の完了で進める規定は、確認した節に見当たらない。saniwa は、操作待ちのリクエストだけを進めると決めた。",
+});
+
+export const grantWhenReady = defineDecision({
+  id: "saniwa/authorize/grant-when-ready",
+  title: "必要な操作が残っていなければコードを発行する",
+  reason:
+    "必要な操作が残っていなければコードを発行し、操作が残っていれば発行しない。ログアウトや認証の期限切れで操作が必要になったときに、発行せず操作待ちに戻す扱いも含む。この条件を定める規定は、確認した節に見当たらないため、saniwa が決めた。",
+});
+
+export const authorizationOutcome = defineDecision({
+  id: "saniwa/request/authorization-outcome",
+  title: "認可の結果をリクエストの状態に対応づける",
+  reason:
+    "認可の結果のうち、操作待ちは操作待ちの状態に、発行はコードの発行済みの状態に、拒否は失敗の状態に対応づける。結果と状態の対応を定める規定は、確認した節に見当たらないため、saniwa が決めた。",
+});
+
+export const candidatePriority = defineDecision({
+  id: "saniwa/target/candidate-priority",
+  title: "対象アカウントの候補を、選択済み、id_token_hint、ログイン済みの順に決める",
+  reason:
+    "対象アカウントの候補は、選択済みのアカウントがあればそれだけ、無ければ id_token_hint のアカウント、それも無ければログイン済みのアカウントとする。候補の優先順位を定める規定は、確認した節に見当たらないため、saniwa が決めた。",
+  relates: [coreHint, corePromptDisplaySelectAccount],
+});
+
+export const absentParameter = defineDecision({
+  id: "saniwa/parameter/absent-not-applied",
+  title: "省略できるパラメーターが無いときは、それに基づく規則を適用しない",
+  reason:
+    "max_age や id_token_hint など省略できるパラメーターが無いときは、そのパラメーターに基づく規則を適用しない。規格は、パラメーターが指定された場合の挙動だけを定めているため。",
+  relates: [coreMaxAge, coreHint],
+});
+
+export const undeterminedTarget = defineDecision({
+  id: "saniwa/target/undetermined-needs-login",
+  title: "対象アカウントが決まらないときは、認証と同意が必要な状態として扱う",
+  reason:
+    "対象アカウントが決まっていないときは、認証も同意も必要な状態として扱い、次に必要な操作は認証とする。対象が決まらない状態の扱いは、確認した節に見当たらないため、saniwa が決めた。",
+});
+
+export const loginSelectsAccount = defineDecision({
+  id: "saniwa/login/selects-account",
+  title: "選択済みのアカウントが無いままログインしたら、選択も済んだものとする",
+  reason:
+    "選択済みのアカウントが無いままログインしたときは、ログインしたアカウントを選択済みとして扱い、選択の操作も済んだことにする。ログインと選択の関係を定める規定は、確認した節に見当たらないため、saniwa が決めた。",
+  relates: [corePromptDisplaySelectAccount],
+});
+
 export const decisions = [
   operationOrder,
   noCustomScheme,
@@ -150,4 +227,13 @@ export const decisions = [
   promptBounds,
   promptRepresentatives,
   logicalTime,
+  cancelAccessDenied,
+  rejectUnknownPrompt,
+  pendingOnly,
+  grantWhenReady,
+  authorizationOutcome,
+  candidatePriority,
+  absentParameter,
+  undeterminedTarget,
+  loginSelectsAccount,
 ] as const;

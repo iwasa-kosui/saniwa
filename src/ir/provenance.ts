@@ -65,11 +65,31 @@ export type RequirementDef = {
   readonly quoteVerified: boolean;
   readonly subject: Subject;
   readonly condition: string;
+  readonly leadIn?: RequirementId;
+};
+
+const effectiveKeyword = (all: readonly RequirementDef[], r: RequirementDef): Keyword => {
+  const visited = new Set<string>([r.id]);
+  let current = r;
+  while (current.leadIn !== undefined) {
+    const next = all.find((x) => x.id === current.leadIn);
+    if (next === undefined || visited.has(next.id)) return current.keyword;
+    visited.add(next.id);
+    current = next;
+  }
+  return current.keyword;
 };
 
 export const Requirement = {
   obligationOf: (r: RequirementDef): Obligation => Keyword.obligationOf(r.keyword),
-  isMandatoryForOp: (r: RequirementDef): boolean => r.subject === "OP" && Keyword.obligationOf(r.keyword) === "必須",
+  effectiveKeyword,
+  effectiveObligation: (all: readonly RequirementDef[], r: RequirementDef): Obligation =>
+    Keyword.obligationOf(effectiveKeyword(all, r)),
+  isLeadIn: (all: readonly RequirementDef[], r: RequirementDef): boolean => all.some((x) => x.leadIn === r.id),
+  needsAddressing: (all: readonly RequirementDef[], r: RequirementDef): boolean =>
+    (r.subject === "OP" || r.subject === "明示なし") &&
+    Keyword.obligationOf(effectiveKeyword(all, r)) === "必須" &&
+    !all.some((x) => x.leadIn === r.id),
 };
 
 export type DecisionDef = {
@@ -97,7 +117,16 @@ export const Basis = {
     basis.flatMap((b): readonly DecisionId[] => (b.kind === "decision" ? [b.id] : [])),
 };
 
-export type ConstraintKind = "condition" | "type" | "constant" | "computation" | "typeAbstraction" | "fnAbstraction" | "invariant";
+export type ConstraintKind =
+  | "condition"
+  | "branch"
+  | "match"
+  | "type"
+  | "constant"
+  | "computation"
+  | "typeAbstraction"
+  | "fnAbstraction"
+  | "invariant";
 
 export type ConstraintMeta = {
   readonly id: ConstraintId;
@@ -110,6 +139,11 @@ export type Lack = "制約" | "不変条件" | "制約と不変条件";
 export type UnaddressedDef = {
   readonly requirement: RequirementId;
   readonly lacks: Lack;
+  readonly reason: string;
+};
+
+export type NotAppliedDef = {
+  readonly requirement: RequirementId;
   readonly reason: string;
 };
 

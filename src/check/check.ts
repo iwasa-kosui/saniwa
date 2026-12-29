@@ -24,6 +24,7 @@ export type CheckErrorKind =
   | "invalidSource"
   | "hiddenJudgement"
   | "unaddressedRequirement"
+  | "unreferencedRequirement"
   | "impureReference"
   | "invalidActionStructure"
   | "invalidInit"

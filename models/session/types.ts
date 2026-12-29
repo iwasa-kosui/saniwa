@@ -70,7 +70,7 @@ export const CodeChallenge = defineString("CodeChallenge", {
   constraint: {
     id: "session/code-challenge/format",
     title: "code_challenge は SHA-256 の base64url で43文字である",
-    basis: [applies(pkceS256)],
+    basis: [partial(pkceS256, "計算結果の形式 (長さと文字集合) だけを扱う。計算そのものは外部関数が扱う。")],
   },
 });
 export const PromptParam = defineString("PromptParam", {
@@ -97,7 +97,7 @@ export const Digest = defineBytes("Digest", {
   constraint: {
     id: "session/digest/length",
     title: "ダイジェストは SHA-256 の32バイトである",
-    basis: [applies(pkceS256)],
+    basis: [partial(pkceS256, "ダイジェストの長さだけを扱う。計算そのものは外部関数が扱う。")],
   },
 });
 export const Duration = defineDuration("Duration", {
@@ -119,7 +119,7 @@ export const RedirectError = defineEnum("RedirectError", [
   "ConsentRequired",
   "AccessDenied",
 ]);
-export const NoRedirectReason = defineEnum("NoRedirectReason", ["UnknownClient", "MismatchedRedirectUri"]);
+export const NoRedirectReason = defineEnum("NoRedirectReason", ["UnknownClient", "MismatchedRedirectUri"], { failureReason: true });
 export const PromptError = defineEnum("PromptError", ["UnknownValue"]);
 export const Refusal = defineEnum("Refusal", [
   "WrongBrowser",
@@ -144,7 +144,7 @@ export const PendingState = defineRecord("PendingState", {
   authenticated: optionOf(Authentication),
 });
 
-export const RequestState = defineSum("RequestState", { Pending: PendingState, Issued: CodeId, Failed: Failure });
+export const RequestState = defineSum("RequestState", { Pending: PendingState, Issued: CodeId, Failed: Failure }, { failures: ["Failed"] });
 
 export const Consent = defineRecord("Consent", { account: AccountId, client: ClientId });
 
@@ -202,7 +202,11 @@ export const ExchangeInput = defineRecord("ExchangeInput", {
 });
 
 export const Decision = defineSum("Decision", { NeedsOperation: Operation, Ready: AccountId });
-export const Authorization = defineSum("Authorization", { Waiting: PendingState, Granted: Code, Rejected: Failure });
+export const Authorization = defineSum(
+  "Authorization",
+  { Waiting: PendingState, Granted: Code, Rejected: Failure },
+  { failures: ["Rejected"] },
+);
 
 export const Event = defineRecord("Event", {
   kind: Operation,
