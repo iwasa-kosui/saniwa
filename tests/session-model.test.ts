@@ -1,0 +1,234 @@
+import fs from "node:fs";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+import { sessionModule } from "../models/session/index.ts";
+import { mutants } from "../models/session/mutants.ts";
+import { check } from "../src/check/check.ts";
+import { referenceExterns, evaluateFn, key } from "../src/eval/eval.ts";
+import type { Value } from "../src/eval/eval.ts";
+import type { Expr, Module } from "../src/ir/ir.ts";
+import { walkExpr } from "../src/ir/transform.ts";
+import { generateQuint } from "../src/pipeline.ts";
+import { generatedDir } from "../src/cli/paths.ts";
+
+const callsOf = (e: Expr): string[] => {
+  const found: string[] = [];
+  walkExpr(e, (x) => {
+    if (x.kind === "call") found.push(x.fn);
+  });
+  return found;
+};
+
+const fnBody = (m: Module, name: string): Expr => {
+  const f = m.fns.find((x) => x.name === name);
+  if (f === undefined) throw new Error(`関数 ${name} がありません`);
+  return f.body;
+};
+
+const generated = (m: Module) => {
+  const r = generateQuint(m);
+  if (!r.ok) throw new Error(JSON.stringify(r.error));
+  return r.value;
+};
+
+describe("セッションのモデル", () => {
+  it("静的検査を通る", () => {
+    const r = check(sessionModule);
+    expect(r.ok ? [] : r.error).toEqual([]);
+  });
+
+  it("すべての不変条件と、規則の関数に出典がある", () => {
+    for (const i of sessionModule.invariants) expect(i.sources.length, i.name).toBeGreaterThan(0);
+    for (const f of sessionModule.fns.filter((x) => x.role === "rule")) expect(f.sources.length, f.name).toBeGreaterThan(0);
+  });
+
+  it("操作の順序は条文ではなく設計判断として記録する", () => {
+    const f = sessionModule.fns.find((x) => x.name === "nextOperation");
+    expect(f?.sources.map((s) => [s.document, s.level])).toEqual([["saniwa 設計判断", "設計判断"]]);
+  });
+
+  it("生成物は決定的で、コミット済みの generated/quint と一致する", () => {
+    const a = generated(sessionModule);
+    const b = generated(sessionModule);
+    expect(a.source).toBe(b.source);
+    expect(fs.readFileSync(path.join(generatedDir, "session.qnt"), "utf8")).toBe(a.source);
+    expect(fs.readFileSync(path.join(generatedDir, "session.unchecked.md"), "utf8")).toBe(a.uncheckedReport);
+  });
+});
+
+describe("具体定義の保持", () => {
+  it("S256 は BASE64URL(SHA256(ASCII(code_verifier))) の合成として中間表現に残る", () => {
+    const body = fnBody(sessionModule, "s256Challenge");
+    expect(callsOf(body)).toEqual(["base64url", "sha256", "asciiBytes"]);
+    const externs = sessionModule.externs.map((x) => [x.name, x.runtime]);
+    expect(externs).toEqual([["asciiBytes", "std.ascii"], ["sha256", "std.sha256"], ["base64url", "std.base64url"]]);
+  });
+
+  it("prompt の分解は空白区切りの列の畳み込みとして中間表現に残る", () => {
+    const kinds: string[] = [];
+    walkExpr(fnBody(sessionModule, "parsePrompt"), (e) => kinds.push(e.kind));
+    expect(kinds).toContain("split");
+    expect(kinds).toContain("listFold");
+    const split = [] as string[];
+    walkExpr(fnBody(sessionModule, "parsePrompt"), (e) => {
+      if (e.kind === "split") split.push(e.separator);
+    });
+    expect(split).toEqual([" "]);
+  });
+
+  it("redirect_uri の照合は完全一致として中間表現に残る", () => {
+    const body = fnBody(sessionModule, "uriExactMatch");
+    expect(body.kind === "binary" && body.op).toBe("eq");
+  });
+
+  it("文字列型の制約を中間表現に保持する", () => {
+    const verifier = sessionModule.types.find((t) => t.name === "CodeVerifier");
+    expect(verifier).toMatchObject({ kind: "string", charset: "unreserved", minLength: 43, maxLength: 128 });
+    const uri = sessionModule.types.find((t) => t.name === "RedirectUri");
+    expect(uri).toMatchObject({ kind: "uri", schemes: ["https"] });
+  });
+
+  it("https だけを許す制約は条文ではなく設計判断として記録し、条文の要約は規格が https 以外を禁じていないと述べる", () => {
+    const uri = sessionModule.types.find((t) => t.name === "RedirectUri");
+    const sources = uri?.kind === "uri" ? (uri.sources ?? []) : [];
+    const design = sources.filter((x) => x.level === "設計判断");
+    expect(design.map((x) => x.document)).toEqual(["saniwa 設計判断"]);
+    expect(design[0]?.note).toContain("https だけを許す");
+    const tls = sources.find((x) => x.document === "RFC 6749" && x.section === "3.1.2.1");
+    expect(tls?.level).toBe("SHOULD");
+    expect(tls?.note).toContain("機微な認証情報が開かれたネットワーク上を送られるとき");
+    expect(tls?.note).toContain("規格は https 以外のスキームを禁じていない");
+    expect(tls?.note).not.toContain("モデルは https だけを許す");
+  });
+});
+
+describe("抽象が具体定義と一致する", () => {
+  const abstractionBody = (name: string): Expr => {
+    const a = sessionModule.fnAbstractions.find((x) => x.fn === name);
+    if (a === undefined) throw new Error(`抽象 ${name} がありません`);
+    return a.body;
+  };
+  const repsOf = (type: string) => {
+    const a = sessionModule.typeAbstractions.find((x) => x.concrete === type);
+    return a?.kind === "representatives" ? a.representatives : [];
+  };
+
+  it("S256 の対応表が、参照実装の計算と一致する", () => {
+    for (const rep of repsOf("CodeVerifier")) {
+      const concrete = evaluateFn(sessionModule, referenceExterns, "s256Challenge", [rep.value]);
+      const abstract = evaluateFn(sessionModule, referenceExterns, "s256Challenge", [rep.value], abstractionBody("s256Challenge"));
+      expect(concrete.ok && abstract.ok, rep.label).toBe(true);
+      if (concrete.ok && abstract.ok) {
+        expect(key(abstract.value), rep.label).toBe(key(concrete.value));
+        expect(repsOf("CodeChallenge").some((c) => c.value === concrete.value)).toBe(true);
+      }
+    }
+  });
+
+  it("RFC 7636 の付録の組が S256 の計算と一致する", () => {
+    const r = evaluateFn(sessionModule, referenceExterns, "s256Challenge", ["dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"]);
+    expect(r.ok && r.value).toBe("E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM");
+  });
+
+  it("prompt の対応表が、具体定義の分解と一致する", () => {
+    for (const rep of repsOf("PromptParam")) {
+      const concrete = evaluateFn(sessionModule, referenceExterns, "parsePrompt", [rep.value]);
+      const abstract = evaluateFn(sessionModule, referenceExterns, "parsePrompt", [rep.value], abstractionBody("parsePrompt"));
+      expect(concrete.ok && abstract.ok, rep.label).toBe(true);
+      if (concrete.ok && abstract.ok) expect(key(abstract.value), rep.label).toBe(key(concrete.value));
+    }
+  });
+
+  it("prompt の分解は未知の値と、大文字小文字の違いと、連続した空白を拒否する", () => {
+    const failing: Value[] = ["bogus", "LOGIN", "login  consent", " login", "login "];
+    for (const raw of failing) {
+      const r = evaluateFn(sessionModule, referenceExterns, "parsePrompt", [raw]);
+      expect(r.ok && typeof r.value === "object" && "tag" in r.value && r.value.tag, String(raw)).toBe("Err");
+    }
+  });
+});
+
+describe("抽象の宣言が無いときの Quint の生成", () => {
+  const without = (m: Module, f: (m: Module) => Module) => generateQuint(f(m));
+
+  it("S256 の関数の抽象が無ければ、外部関数の名前を示して失敗する", () => {
+    const r = without(sessionModule, (m) => ({ ...m, fnAbstractions: m.fnAbstractions.filter((a) => a.fn !== "s256Challenge") }));
+    expect(r.ok).toBe(false);
+    if (!r.ok && r.error.stage === "emit") {
+      const targets = r.error.errors.map((e) => e.target);
+      expect(targets).toContain("外部関数 asciiBytes");
+      expect(targets).toContain("外部関数 sha256");
+      expect(targets).toContain("外部関数 base64url");
+      expect(r.error.errors.every((e) => e.reason.length > 0)).toBe(true);
+    }
+  });
+
+  it("prompt の関数の抽象が無ければ、分解の式を持つ関数の名前を示して失敗する", () => {
+    const r = without(sessionModule, (m) => ({ ...m, fnAbstractions: m.fnAbstractions.filter((a) => a.fn !== "parsePrompt") }));
+    expect(r.ok).toBe(false);
+    if (!r.ok && r.error.stage === "emit") {
+      expect(r.error.errors.map((e) => e.target)).toContain("関数 parsePrompt");
+    }
+  });
+
+  it("型の抽象が無ければ、型の名前を示して失敗する", () => {
+    for (const type of ["RedirectUri", "CodeVerifier", "CodeChallenge", "PromptParam", "Duration"]) {
+      const r = without(sessionModule, (m) => ({ ...m, typeAbstractions: m.typeAbstractions.filter((a) => a.concrete !== type) }));
+      expect(r.ok, type).toBe(false);
+      if (!r.ok && r.error.stage === "emit") expect(r.error.errors.map((e) => e.target), type).toContain(`型 ${type}`);
+    }
+  });
+
+  it("代表値に無い文字列リテラルがあれば失敗する", () => {
+    const r = without(sessionModule, (m) => ({
+      ...m,
+      typeAbstractions: m.typeAbstractions.map((a) =>
+        a.kind === "representatives" && a.concrete === "RedirectUri"
+          ? { ...a, representatives: a.representatives.filter((x) => x.label !== "uri_callback_slash") }
+          : a),
+    }));
+    expect(r.ok).toBe(false);
+  });
+});
+
+describe("検査から外れた内容の一覧", () => {
+  const { unchecked, uncheckedReport } = generated(sessionModule);
+
+  it("関数の抽象ごとに、置換した具体定義と計算を挙げる", () => {
+    const s256 = unchecked.find((u) => u.category === "関数の抽象" && u.target === "s256Challenge");
+    expect(s256?.text).toContain("外部関数 asciiBytes、sha256、base64url");
+    const prompt = unchecked.find((u) => u.category === "関数の抽象" && u.target === "parsePrompt");
+    expect(prompt?.text).toContain("promptOfToken");
+  });
+
+  it("型の抽象ごとに、代表値の数と範囲外の内容を挙げる", () => {
+    const uri = unchecked.find((u) => u.category === "型の抽象" && u.target === "RedirectUri");
+    expect(uri?.text).toContain("代表値 3 個");
+    expect(uri?.text).toContain("正規化");
+    const verifier = unchecked.find((u) => u.category === "型の抽象" && u.target === "CodeVerifier");
+    expect(verifier?.text).toContain("長さ 43 から 128");
+  });
+
+  it("一覧を Markdown に出力する", () => {
+    expect(uncheckedReport).toContain("## 型の抽象");
+    expect(uncheckedReport).toContain("## 関数の抽象");
+    expect(uncheckedReport).toContain("- s256Challenge:");
+  });
+});
+
+describe("変異", () => {
+  it("すべての変異は静的検査と生成を通り、生成物が変わる", () => {
+    const base = generated(sessionModule).source;
+    for (const mutant of mutants) {
+      const mutated = mutant.apply(sessionModule);
+      const r = generateQuint(mutated);
+      expect(r.ok, mutant.name).toBe(true);
+      if (r.ok) expect(r.value.source, mutant.name).not.toBe(base);
+    }
+  });
+
+  it("すべての不変条件に、対応する変異がある", () => {
+    const targets = new Set(mutants.map((m) => m.target));
+    for (const i of sessionModule.invariants) expect(targets.has(i.name), i.name).toBe(true);
+  });
+});

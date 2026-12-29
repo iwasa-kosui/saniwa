@@ -1,0 +1,295 @@
+import type { Ident, IdValue, RuntimeKey, SectionRef, TypeName, VariantName } from "./name.ts";
+
+export type Document =
+  | "OpenID Connect Core 1.0"
+  | "Initiating User Registration via OpenID Connect 1.0"
+  | "RFC 6749"
+  | "RFC 7636"
+  | "RFC 9700"
+  | "saniwa 設計判断";
+
+export type Level = "MUST" | "SHOULD" | "MAY" | "強さの語なし" | "設計判断";
+
+export type Source = {
+  readonly document: Document;
+  readonly section: SectionRef;
+  readonly level: Level;
+  readonly note: string;
+};
+
+export type Ty =
+  | { readonly kind: "bool" }
+  | { readonly kind: "int" }
+  | { readonly kind: "named"; readonly name: TypeName }
+  | { readonly kind: "set"; readonly elem: Ty }
+  | { readonly kind: "list"; readonly elem: Ty }
+  | { readonly kind: "map"; readonly key: Ty; readonly value: Ty }
+  | { readonly kind: "option"; readonly inner: Ty }
+  | { readonly kind: "result"; readonly ok: Ty; readonly err: Ty };
+
+export type Charset = "ascii" | "base64url" | "unreserved";
+
+export type FieldDecl = { readonly name: Ident; readonly ty: Ty };
+export type VariantDecl = { readonly name: VariantName; readonly payload?: Ty };
+
+export type TypeDecl =
+  | { readonly kind: "id"; readonly name: TypeName }
+  | { readonly kind: "enum"; readonly name: TypeName; readonly members: readonly VariantName[] }
+  | { readonly kind: "record"; readonly name: TypeName; readonly fields: readonly FieldDecl[] }
+  | { readonly kind: "sum"; readonly name: TypeName; readonly variants: readonly VariantDecl[] }
+  | {
+      readonly kind: "string";
+      readonly name: TypeName;
+      readonly charset: Charset;
+      readonly minLength?: number;
+      readonly maxLength?: number;
+      readonly sources?: readonly Source[];
+    }
+  | { readonly kind: "bytes"; readonly name: TypeName; readonly length?: number; readonly sources?: readonly Source[] }
+  | { readonly kind: "uri"; readonly name: TypeName; readonly schemes: readonly string[]; readonly sources?: readonly Source[] }
+  | {
+      readonly kind: "duration";
+      readonly name: TypeName;
+      readonly unit: "seconds";
+      readonly min?: number;
+      readonly max?: number;
+      readonly sources?: readonly Source[];
+    };
+
+export type BinaryOp = "and" | "or" | "implies" | "eq" | "neq" | "lt" | "le" | "gt" | "ge" | "add" | "sub";
+export type QuantifierOp = "filter" | "exists" | "forall" | "mapSet";
+
+export type FieldInit = { readonly name: Ident; readonly value: Expr };
+export type MatchBranch = {
+  readonly variant: VariantName;
+  readonly binder?: Ident;
+  readonly body: Expr;
+};
+
+export type Expr =
+  | { readonly kind: "bool"; readonly value: boolean }
+  | { readonly kind: "int"; readonly value: number }
+  | { readonly kind: "idLit"; readonly type: TypeName; readonly value: IdValue }
+  | { readonly kind: "enumLit"; readonly type: TypeName; readonly member: VariantName }
+  | { readonly kind: "strLit"; readonly type: TypeName; readonly value: string }
+  | { readonly kind: "durationLit"; readonly type: TypeName; readonly seconds: number }
+  | { readonly kind: "durationSeconds"; readonly value: Expr }
+  | { readonly kind: "ref"; readonly name: Ident }
+  | { readonly kind: "field"; readonly target: Expr; readonly name: Ident }
+  | { readonly kind: "record"; readonly type: TypeName; readonly fields: readonly FieldInit[] }
+  | { readonly kind: "with"; readonly target: Expr; readonly updates: readonly FieldInit[] }
+  | { readonly kind: "variant"; readonly type: TypeName; readonly name: VariantName; readonly payload?: Expr }
+  | { readonly kind: "some"; readonly value: Expr; readonly inner: Ty }
+  | { readonly kind: "none"; readonly inner: Ty }
+  | { readonly kind: "ok"; readonly value: Expr; readonly okTy: Ty; readonly errTy: Ty }
+  | { readonly kind: "err"; readonly value: Expr; readonly okTy: Ty; readonly errTy: Ty }
+  | { readonly kind: "not"; readonly operand: Expr }
+  | { readonly kind: "binary"; readonly op: BinaryOp; readonly left: Expr; readonly right: Expr }
+  | { readonly kind: "if"; readonly cond: Expr; readonly whenTrue: Expr; readonly whenFalse: Expr }
+  | { readonly kind: "match"; readonly scrutinee: Expr; readonly scrutineeTy: Ty; readonly branches: readonly MatchBranch[] }
+  | { readonly kind: "let"; readonly name: Ident; readonly value: Expr; readonly body: Expr }
+  | { readonly kind: "call"; readonly fn: Ident; readonly args: readonly Expr[] }
+  | { readonly kind: "setLit"; readonly elem: Ty; readonly items: readonly Expr[] }
+  | { readonly kind: "contains"; readonly set: Expr; readonly item: Expr }
+  | { readonly kind: "union"; readonly left: Expr; readonly right: Expr }
+  | { readonly kind: "exclude"; readonly left: Expr; readonly right: Expr }
+  | { readonly kind: "size"; readonly set: Expr }
+  | {
+      readonly kind: "quantify";
+      readonly op: QuantifierOp;
+      readonly set: Expr;
+      readonly param: Ident;
+      readonly body: Expr;
+    }
+  | {
+      readonly kind: "fold";
+      readonly set: Expr;
+      readonly init: Expr;
+      readonly acc: Ident;
+      readonly param: Ident;
+      readonly body: Expr;
+    }
+  | { readonly kind: "listLit"; readonly elem: Ty; readonly items: readonly Expr[] }
+  | { readonly kind: "split"; readonly value: Expr; readonly separator: string; readonly into: TypeName }
+  | {
+      readonly kind: "listFold";
+      readonly list: Expr;
+      readonly init: Expr;
+      readonly acc: Ident;
+      readonly param: Ident;
+      readonly body: Expr;
+    }
+  | { readonly kind: "mapLit"; readonly key: Ty; readonly value: Ty; readonly entries: readonly MapEntry[] }
+  | { readonly kind: "mapBy"; readonly set: Expr; readonly param: Ident; readonly body: Expr }
+  | { readonly kind: "mapGet"; readonly map: Expr; readonly key: Expr }
+  | { readonly kind: "mapPut"; readonly map: Expr; readonly key: Expr; readonly value: Expr }
+  | { readonly kind: "mapKeys"; readonly map: Expr }
+  | { readonly kind: "representatives"; readonly type: TypeName };
+
+export type MapEntry = { readonly key: Expr; readonly value: Expr };
+
+export type Param = { readonly name: Ident; readonly ty: Ty };
+
+export type FnRole = "rule" | "helper";
+
+export type FnDef = {
+  readonly name: Ident;
+  readonly role: FnRole;
+  readonly summary: string;
+  readonly params: readonly Param[];
+  readonly returns: Ty;
+  readonly body: Expr;
+  readonly sources: readonly Source[];
+};
+
+export type ExternDecl = {
+  readonly name: Ident;
+  readonly summary: string;
+  readonly params: readonly Param[];
+  readonly returns: Ty;
+  readonly failure?: Ty;
+  readonly runtime: RuntimeKey;
+  readonly sources: readonly Source[];
+};
+
+export type ConstRole = "fixed" | "choice";
+export type ConstDef = { readonly name: Ident; readonly ty: Ty; readonly value: Expr; readonly role: ConstRole };
+export type VarDecl = { readonly name: Ident; readonly ty: Ty };
+export type InitAssign = { readonly variable: Ident; readonly value: Expr };
+export type InitDef = { readonly binds: readonly Binding[]; readonly assigns: readonly InitAssign[] };
+
+export type Binding =
+  | { readonly kind: "pick"; readonly name: Ident; readonly from: Expr }
+  | { readonly kind: "let"; readonly name: Ident; readonly value: Expr };
+
+export type ActionBranch = { readonly variant: VariantName; readonly binder?: Ident; readonly steps: readonly ActionStep[] };
+
+export type ActionStep =
+  | { readonly kind: "require"; readonly cond: Expr }
+  | { readonly kind: "assign"; readonly variable: Ident; readonly value: Expr }
+  | {
+      readonly kind: "match";
+      readonly scrutinee: Expr;
+      readonly scrutineeTy: Ty;
+      readonly branches: readonly ActionBranch[];
+    };
+
+export type ActionDef = {
+  readonly name: Ident;
+  readonly summary: string;
+  readonly binds: readonly Binding[];
+  readonly steps: readonly ActionStep[];
+};
+
+export type InvariantDef = {
+  readonly name: Ident;
+  readonly summary: string;
+  readonly formula: Expr;
+  readonly sources: readonly Source[];
+};
+
+export type ReachDef = {
+  readonly name: Ident;
+  readonly summary: string;
+  readonly formula: Expr;
+};
+
+export type ScopeValue = { readonly name: Ident; readonly value: Expr };
+
+export type ScopeDef = {
+  readonly name: Ident;
+  readonly summary: string;
+  readonly values: readonly ScopeValue[];
+  readonly actions: readonly Ident[];
+  readonly invariants: readonly Ident[];
+  readonly reaches: readonly Ident[];
+  readonly mutants: readonly Ident[];
+  readonly excluded: readonly string[];
+};
+
+export type Representative = { readonly label: IdValue; readonly value: string };
+
+export type TypeAbstraction =
+  | {
+      readonly kind: "representatives";
+      readonly concrete: TypeName;
+      readonly representatives: readonly Representative[];
+      readonly excluded: readonly string[];
+    }
+  | { readonly kind: "integer"; readonly concrete: TypeName; readonly excluded: readonly string[] };
+
+export type FnAbstraction = {
+  readonly fn: Ident;
+  readonly params: readonly Param[];
+  readonly returns: Ty;
+  readonly body: Expr;
+  readonly excluded: readonly string[];
+};
+
+export type Module = {
+  readonly name: Ident;
+  readonly types: readonly TypeDecl[];
+  readonly externs: readonly ExternDecl[];
+  readonly consts: readonly ConstDef[];
+  readonly fns: readonly FnDef[];
+  readonly vars: readonly VarDecl[];
+  readonly init: InitDef;
+  readonly actions: readonly ActionDef[];
+  readonly invariants: readonly InvariantDef[];
+  readonly reaches: readonly ReachDef[];
+  readonly typeAbstractions: readonly TypeAbstraction[];
+  readonly fnAbstractions: readonly FnAbstraction[];
+  readonly scopes: readonly ScopeDef[];
+};
+
+const boolTy: Ty = { kind: "bool" };
+const intTy: Ty = { kind: "int" };
+
+export const Ty = {
+  bool: boolTy,
+  int: intTy,
+  named: (name: TypeName): Ty => ({ kind: "named", name }),
+  set: (elem: Ty): Ty => ({ kind: "set", elem }),
+  list: (elem: Ty): Ty => ({ kind: "list", elem }),
+  map: (key: Ty, value: Ty): Ty => ({ kind: "map", key, value }),
+  option: (inner: Ty): Ty => ({ kind: "option", inner }),
+  result: (ok: Ty, err: Ty): Ty => ({ kind: "result", ok, err }),
+  equals: (a: Ty, b: Ty): boolean => {
+    switch (a.kind) {
+      case "bool":
+      case "int":
+        return a.kind === b.kind;
+      case "named":
+        return b.kind === "named" && a.name === b.name;
+      case "set":
+      case "list":
+        return b.kind === a.kind && Ty.equals(a.elem, b.elem);
+      case "map":
+        return b.kind === "map" && Ty.equals(a.key, b.key) && Ty.equals(a.value, b.value);
+      case "option":
+        return b.kind === "option" && Ty.equals(a.inner, b.inner);
+      case "result":
+        return b.kind === "result" && Ty.equals(a.ok, b.ok) && Ty.equals(a.err, b.err);
+    }
+  },
+  show: (t: Ty): string => {
+    switch (t.kind) {
+      case "bool":
+        return "Bool";
+      case "int":
+        return "Int";
+      case "named":
+        return t.name;
+      case "set":
+        return `Set[${Ty.show(t.elem)}]`;
+      case "list":
+        return `List[${Ty.show(t.elem)}]`;
+      case "map":
+        return `Map[${Ty.show(t.key)}, ${Ty.show(t.value)}]`;
+      case "option":
+        return `Option[${Ty.show(t.inner)}]`;
+      case "result":
+        return `Result[${Ty.show(t.ok)}, ${Ty.show(t.err)}]`;
+    }
+  },
+};

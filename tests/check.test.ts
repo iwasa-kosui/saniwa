@@ -1,0 +1,273 @@
+import { describe, expect, it } from "vitest";
+import { sessionModule } from "../models/session/index.ts";
+import { check } from "../src/check/check.ts";
+import type { CheckErrorKind } from "../src/check/check.ts";
+import { Ty } from "../src/ir/ir.ts";
+import type { ActionDef, ActionStep, Expr, FnDef, Module } from "../src/ir/ir.ts";
+import { Ident, IdValue, RuntimeKey, TypeName } from "../src/ir/name.ts";
+
+const must = <T>(r: { readonly ok: true; readonly value: T } | { readonly ok: false; readonly error: unknown }): T => {
+  if (!r.ok) throw new Error(`名前が不正です: ${JSON.stringify(r.error)}`);
+  return r.value;
+};
+const ident = (s: string) => must(Ident.parse(s));
+const typeName = (s: string) => must(TypeName.parse(s));
+
+const withFn = (name: string, f: (fn: FnDef) => FnDef): Module => ({
+  ...sessionModule,
+  fns: sessionModule.fns.map((x) => (x.name === name ? f(x) : x)),
+});
+
+const kindsOf = (m: Module): readonly CheckErrorKind[] => {
+  const r = check(m);
+  return r.ok ? [] : r.error.map((e) => e.kind);
+};
+
+const withBody = (name: string, body: Expr): Module => withFn(name, (f) => ({ ...f, body }));
+
+describe("静的検査", () => {
+  it("未定義の参照を検出する", () => {
+    expect(kindsOf(withBody("uriExactMatch", { kind: "ref", name: ident("missing") }))).toContain("undefinedReference");
+    expect(kindsOf(withBody("uriExactMatch", { kind: "call", fn: ident("missingFn"), args: [] }))).toContain("undefinedReference");
+  });
+
+  it("型の不一致を検出する", () => {
+    expect(kindsOf(withBody("uriExactMatch", { kind: "int", value: 1 }))).toContain("typeMismatch");
+  });
+
+  it("引数の個数の誤りを検出する", () => {
+    const body: Expr = { kind: "call", fn: ident("hasPromptConflict"), args: [] };
+    expect(kindsOf(withBody("uriExactMatch", body))).toContain("arity");
+  });
+
+  it("match の網羅漏れを検出する", () => {
+    const fn = sessionModule.fns.find((x) => x.name === "hintMismatch");
+    if (fn?.body.kind !== "match") throw new Error("hintMismatch は match であるはずです");
+    const partial: Expr = { ...fn.body, branches: fn.body.branches.filter((b) => b.variant !== "None") };
+    expect(kindsOf(withBody("hintMismatch", partial))).toContain("nonExhaustiveMatch");
+  });
+
+  it("条文の参照が無い規則を検出する", () => {
+    expect(kindsOf(withFn("uriExactMatch", (f) => ({ ...f, sources: [] })))).toContain("missingSource");
+    const noSourceInvariant: Module = {
+      ...sessionModule,
+      invariants: sessionModule.invariants.map((i, n) => (n === 0 ? { ...i, sources: [] } : i)),
+    };
+    expect(kindsOf(noSourceInvariant)).toContain("missingSource");
+  });
+
+  it("補助の関数は出典が無くてよい", () => {
+    expect(kindsOf(withFn("soleCandidate", (f) => ({ ...f, sources: [] })))).toEqual([]);
+  });
+
+  it("設計判断の出典は saniwa の文書にだけ記録できる", () => {
+    const bad = withFn("uriExactMatch", (f) => ({
+      ...f,
+      sources: f.sources.map((s) => ({ ...s, document: "RFC 6749" as const, level: "設計判断" as const })),
+    }));
+    expect(kindsOf(bad)).toContain("invalidSource");
+  });
+
+  it("純粋関数が状態変数を参照することを検出する", () => {
+    expect(kindsOf(withBody("authTimeOf", { kind: "ref", name: ident("clock") }))).toContain("impureReference");
+  });
+
+  it("定義より後の関数の呼び出しを検出する", () => {
+    const body: Expr = { kind: "call", fn: ident("exchangeCode"), args: [] };
+    expect(kindsOf(withBody("uriExactMatch", body))).toContain("callOrder");
+  });
+
+  it("文字列型の制約に反するリテラルを検出する", () => {
+    const body: Expr = {
+      kind: "binary",
+      op: "eq",
+      left: { kind: "strLit", type: typeName("CodeVerifier"), value: "short" },
+      right: { kind: "strLit", type: typeName("CodeVerifier"), value: "short" },
+    };
+    expect(kindsOf(withBody("uriExactMatch", body))).toContain("invalidLiteral");
+  });
+
+  it("制約に反する代表値を検出する", () => {
+    const bad: Module = {
+      ...sessionModule,
+      typeAbstractions: sessionModule.typeAbstractions.map((a) =>
+        a.kind === "representatives" && a.concrete === "RedirectUri"
+          ? { ...a, representatives: [...a.representatives, { label: must(IdValue.parse("uri_http")), value: "http://client.example/callback" }] }
+          : a),
+    };
+    expect(kindsOf(bad)).toContain("invalidAbstraction");
+  });
+
+  it("関数の抽象の型が具体定義と異なれば検出する", () => {
+    const bad: Module = {
+      ...sessionModule,
+      fnAbstractions: sessionModule.fnAbstractions.map((a) => (a.fn === "s256Challenge" ? { ...a, returns: Ty.bool } : a)),
+    };
+    expect(kindsOf(bad)).toContain("invalidAbstraction");
+  });
+
+  it("名前の重複を検出する", () => {
+    const dup: Module = { ...sessionModule, fns: [...sessionModule.fns, ...sessionModule.fns.slice(0, 1)] };
+    expect(kindsOf(dup)).toContain("duplicateName");
+  });
+
+  it("失敗の型を持つ外部関数の呼び出しは Result の型になる", () => {
+    const ext: Module = {
+      ...sessionModule,
+      externs: [
+        ...sessionModule.externs,
+        {
+          name: ident("signJws"),
+          summary: "署名する",
+          params: [{ name: ident("input"), ty: Ty.named(typeName("AsciiBytes")) }],
+          returns: Ty.named(typeName("Digest")),
+          failure: Ty.named(typeName("PromptError")),
+          runtime: must(RuntimeKey.parse("std.sign")),
+          sources: sessionModule.externs[0]?.sources ?? [],
+        },
+      ],
+    };
+    const call: Expr = { kind: "call", fn: ident("signJws"), args: [{ kind: "ref", name: ident("input") }] };
+    const wrapped: Module = {
+      ...ext,
+      fns: ext.fns.map((f) =>
+        f.name === "uriExactMatch"
+          ? {
+              ...f,
+              returns: Ty.result(Ty.named(typeName("Digest")), Ty.named(typeName("PromptError"))),
+              params: [{ name: ident("input"), ty: Ty.named(typeName("AsciiBytes")) }],
+              body: call,
+            }
+          : f),
+    };
+    expect(kindsOf({ ...wrapped, fns: wrapped.fns.filter((f) => !["checkDestination", "redirectMatches"].includes(f.name)) }).filter((k) => k === "typeMismatch")).toEqual([]);
+  });
+});
+
+const withAction = (name: string, f: (a: ActionDef) => ActionDef): Module => ({
+  ...sessionModule,
+  actions: sessionModule.actions.map((x) => (x.name === name ? f(x) : x)),
+});
+
+const renameBinders = (steps: readonly ActionStep[], to: string): readonly ActionStep[] =>
+  steps.map((s): ActionStep =>
+    s.kind === "match"
+      ? {
+          ...s,
+          branches: s.branches.map((b) =>
+            b.binder === undefined ? { ...b, steps: renameBinders(b.steps, to) } : { ...b, binder: ident(to), steps: renameBinders(b.steps, to) }),
+        }
+      : s);
+
+const int1: Expr = { kind: "int", value: 1 };
+
+describe("束縛の名前の重なり", () => {
+  it("アクションの束縛が状態変数と重なれば検出する", () => {
+    const m = withAction("tick", (a) => ({ ...a, binds: [{ kind: "let", name: ident("clock"), value: int1 }] }));
+    expect(kindsOf(m)).toContain("duplicateName");
+  });
+
+  it("アクションの束縛が定数と重なれば検出する", () => {
+    const m = withAction("tick", (a) => ({ ...a, binds: [{ kind: "pick", name: ident("accountIds"), from: { kind: "setLit", elem: Ty.int, items: [int1] } }] }));
+    expect(kindsOf(m)).toContain("duplicateName");
+  });
+
+  it("アクションの束縛が外側の束縛と重なれば検出する", () => {
+    const m = withAction("tick", (a) => ({
+      ...a,
+      binds: [
+        { kind: "let", name: ident("first"), value: int1 },
+        { kind: "let", name: ident("first"), value: int1 },
+      ],
+    }));
+    expect(kindsOf(m)).toContain("duplicateName");
+  });
+
+  it("アクション内の match の変数が状態変数、定数、外側の束縛と重なれば検出する", () => {
+    for (const to of ["clock", "maxTime", "rid"]) {
+      const m = withAction("completeAction", (a) => ({ ...a, steps: renameBinders(a.steps, to) }));
+      expect(kindsOf(m), to).toContain("duplicateName");
+    }
+  });
+
+  it("式の match の変数が状態変数または定数と重なれば検出する", () => {
+    for (const to of ["clock", "maxTime"]) {
+      const fn = sessionModule.fns.find((x) => x.name === "hintMismatch");
+      if (fn?.body.kind !== "match") throw new Error("hintMismatch は match であるはずです");
+      const renamed: Expr = { ...fn.body, branches: fn.body.branches.map((b) => (b.binder === undefined ? b : { ...b, binder: ident(to) })) };
+      expect(kindsOf(withBody("hintMismatch", renamed)), to).toContain("duplicateName");
+    }
+  });
+
+  it("式の let と量化の変数が状態変数と重なれば検出する", () => {
+    const letBody: Expr = { kind: "let", name: ident("clock"), value: int1, body: int1 };
+    expect(kindsOf(withBody("authTimeOf", letBody))).toContain("duplicateName");
+    const quantified: Module = {
+      ...sessionModule,
+      invariants: sessionModule.invariants.map((i, n) =>
+        n === 0
+          ? { ...i, formula: { kind: "quantify", op: "forall", set: { kind: "ref", name: ident("events") }, param: ident("requests"), body: { kind: "bool", value: true } } }
+          : i),
+    };
+    expect(kindsOf(quantified)).toContain("duplicateName");
+  });
+
+  it("初期状態の束縛が状態変数と重なれば検出する", () => {
+    const m: Module = { ...sessionModule, init: { ...sessionModule.init, binds: [...sessionModule.init.binds, { kind: "let", name: ident("clock"), value: int1 }] } };
+    expect(kindsOf(m)).toContain("duplicateName");
+  });
+});
+
+describe("初期値の式", () => {
+  const withInitValue = (variable: string, value: Expr): Module => ({
+    ...sessionModule,
+    init: { ...sessionModule.init, assigns: sessionModule.init.assigns.map((i) => (i.variable === variable ? { ...i, value } : i)) },
+  });
+
+  it("他の状態変数を参照すれば検出する", () => {
+    expect(kindsOf(withInitValue("accounts", { kind: "ref", name: ident("accounts") }))).toContain("invalidInit");
+    const viaBinding: Module = {
+      ...sessionModule,
+      init: {
+        ...sessionModule.init,
+        binds: [...sessionModule.init.binds, { kind: "let", name: ident("snapshot"), value: { kind: "ref", name: ident("consents") } }],
+      },
+    };
+    expect(kindsOf(viaBinding)).toContain("invalidInit");
+  });
+
+  it("代表値の集合は参照できる", () => {
+    const reps: Expr = { kind: "representatives", type: typeName("AccountId") };
+    expect(kindsOf(withInitValue("accounts", reps))).toEqual([]);
+  });
+
+  it("定数は参照できる", () => {
+    expect(kindsOf(withInitValue("clock", { kind: "ref", name: ident("maxTime") }))).toEqual([]);
+  });
+});
+
+describe("整数と期間のリテラル", () => {
+  const literalKinds = (e: Expr): readonly CheckErrorKind[] => kindsOf(withBody("authTimeOf", e));
+
+  it("小数の整数リテラルを検出する", () => {
+    expect(literalKinds({ kind: "int", value: 1.5 })).toContain("invalidLiteral");
+  });
+
+  it("安全な整数の範囲外の整数リテラルを検出する", () => {
+    expect(literalKinds({ kind: "int", value: Number.MAX_SAFE_INTEGER + 1 })).toContain("invalidLiteral");
+    expect(literalKinds({ kind: "int", value: Number.NaN })).toContain("invalidLiteral");
+    expect(literalKinds({ kind: "int", value: Number.POSITIVE_INFINITY })).toContain("invalidLiteral");
+  });
+
+  it("安全な整数の範囲内の整数リテラルは通す", () => {
+    expect(literalKinds({ kind: "int", value: Number.MAX_SAFE_INTEGER })).toEqual([]);
+    expect(literalKinds({ kind: "int", value: -3 })).toEqual([]);
+  });
+
+  it("小数と範囲外の期間リテラルを検出する", () => {
+    const duration = (seconds: number): Expr => ({ kind: "durationSeconds", value: { kind: "durationLit", type: typeName("Duration"), seconds } });
+    expect(literalKinds(duration(0.5))).toContain("invalidLiteral");
+    expect(literalKinds(duration(Number.NaN))).toContain("invalidLiteral");
+    expect(literalKinds(duration(10))).toEqual([]);
+  });
+});

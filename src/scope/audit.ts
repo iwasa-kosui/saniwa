@@ -1,0 +1,24 @@
+import type { Module } from "../ir/ir.ts";
+
+export type MutantRef = { readonly name: string; readonly target: string };
+
+export const auditScopes = (m: Module, mutants: readonly MutantRef[]): readonly string[] => {
+  const problems: string[] = [];
+  const known = new Map(mutants.map((x): [string, MutantRef] => [x.name, x]));
+  for (const sc of m.scopes) {
+    for (const name of sc.mutants) {
+      const mutant = known.get(name);
+      if (mutant === undefined) problems.push(`検査範囲 ${sc.name}: 変異 ${name} が定義されていません`);
+      else if (!sc.invariants.some((n) => n === mutant.target)) {
+        problems.push(`検査範囲 ${sc.name}: 変異 ${name} の対象の不変条件 ${mutant.target} が含まれていません`);
+      }
+    }
+  }
+  for (const x of mutants) {
+    if (!m.scopes.some((sc) => sc.mutants.some((n) => n === x.name))) problems.push(`変異 ${x.name} を担当する検査範囲がありません`);
+  }
+  for (const i of m.invariants) {
+    if (!m.scopes.some((sc) => sc.invariants.includes(i.name))) problems.push(`不変条件 ${i.name} を対象にする検査範囲がありません`);
+  }
+  return problems;
+};

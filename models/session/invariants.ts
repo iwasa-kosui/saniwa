@@ -1,0 +1,445 @@
+import {
+  arm,
+  bool,
+  durationSeconds,
+  int,
+  invariant,
+  matchOption,
+  matchSum,
+  reach,
+  setLit,
+  some,
+} from "../../src/dsl/core.ts";
+import type { Source } from "../../src/ir/ir.ts";
+import { registeredRedirects, s256Challenge } from "./rules.ts";
+import {
+  coreErrors,
+  coreHint,
+  coreHintSubject,
+  coreMaxAge,
+  coreNoneCombination,
+  corePromptDisplay,
+  corePromptLogin,
+  corePromptNone,
+  corePromptNoneError,
+  coreTokenValidation,
+  designBrowser,
+  designConsentRequired,
+  designCreateAuth,
+  designCreateConflict,
+  designLogout,
+  designMaxAgeReauth,
+  coreMaxAgeZero,
+  pkceVerify,
+  registrationCreate,
+  rfcCodeReuse,
+  rfcCodeRevoke,
+  rfcExchange,
+  rfcRedirectError,
+} from "./sources.ts";
+import { Consent, Duration, Operation, Prompt, RedirectError, TokenState } from "./types.ts";
+import {
+  cancellations,
+  clock,
+  codes,
+  consents,
+  events,
+  grants,
+  issuances,
+  replayed,
+  requests,
+  sessions,
+  tokens,
+} from "./world.ts";
+
+const promptHonored = (
+  name: string,
+  summary: string,
+  prompt: "Login" | "SelectAccount" | "Consent" | "Create",
+  sources: readonly Source[],
+) =>
+  invariant(
+    name,
+    summary,
+    sources,
+    issuances.forall("issuance", (issuance) =>
+      requests.at(issuance.get("request")).get("prompts").contains(Prompt.of(prompt)).implies(
+        events.exists("event", (event) =>
+          event.get("kind").eq(Operation.of(prompt))
+            .and(event.get("request").eq(issuance.get("request")))
+            .and(event.get("account").eq(issuance.get("account")))),
+      )),
+  );
+
+export const consentRequired = invariant(
+  "consentRequired",
+  "必要な同意なしにコードを発行しない。発行したアカウントとクライアントの組の同意が記録されている",
+  [coreErrors, designConsentRequired],
+  issuances.forall("issuance", (issuance) =>
+    consents.contains(Consent.make({
+      account: issuance.get("account"),
+      client: requests.at(issuance.get("request")).get("client"),
+    }))),
+);
+
+export const loginPromptHonored = promptHonored(
+  "loginPromptHonored",
+  "prompt=login のとき、そのリクエスト内の認証なしにコードを発行しない",
+  "Login",
+  [corePromptDisplay, corePromptLogin],
+);
+export const selectPromptHonored = promptHonored(
+  "selectPromptHonored",
+  "prompt=select_account のとき、そのリクエスト内の選択なしにコードを発行しない",
+  "SelectAccount",
+  [corePromptDisplay],
+);
+export const consentPromptHonored = promptHonored(
+  "consentPromptHonored",
+  "prompt=consent のとき、そのリクエスト内の同意なしにコードを発行しない",
+  "Consent",
+  [corePromptDisplay],
+);
+export const createPromptHonored = promptHonored(
+  "createPromptHonored",
+  "prompt=create のとき、そのリクエスト内で登録したアカウント以外にコードを発行しない",
+  "Create",
+  [registrationCreate, designCreateAuth],
+);
+
+export const nonePendingNever = invariant(
+  "nonePendingNever",
+  "prompt=none のリクエストが操作待ちにならない",
+  [corePromptNone, corePromptNoneError],
+  requests.keys().forall("request", (rid) =>
+    requests.at(rid).get("prompts").contains(Prompt.of("None")).implies(
+      matchSum(requests.at(rid).get("state"), {
+        Pending: () => bool(false),
+        Issued: () => bool(true),
+        Failed: () => bool(true),
+      }),
+    )),
+);
+
+export const maxAgeHonored = invariant(
+  "maxAgeHonored",
+  "発行時点の認証からの経過時間が max_age を超えないか、そのリクエスト内で対象アカウントが認証した",
+  [coreMaxAge, designMaxAgeReauth],
+  issuances.forall("issuance", (issuance) =>
+    matchOption(requests.at(issuance.get("request")).get("maxAge"), {
+      Some: arm("limit", (limit) =>
+        issuance.get("at").sub(issuance.get("authTime")).le(durationSeconds(limit)).or(
+          events.exists("event", (event) =>
+            event.get("kind").eq(Operation.of("Login"))
+              .and(event.get("request").eq(issuance.get("request")))
+              .and(event.get("account").eq(issuance.get("account")))),
+        )),
+      None: () => bool(true),
+    })),
+);
+
+export const hintHonored = invariant(
+  "hintHonored",
+  "id_token_hint と異なるアカウントにコードを発行しない",
+  [coreHint, coreHintSubject],
+  issuances.forall("issuance", (issuance) =>
+    matchOption(requests.at(issuance.get("request")).get("idTokenHint"), {
+      Some: arm("hinted", (hinted) => issuance.get("account").eq(hinted)),
+      None: () => bool(true),
+    })),
+);
+
+export const sessionAtIssuance = invariant(
+  "sessionAtIssuance",
+  "発行時点で、対象アカウントが開始元のブラウザにログインしている",
+  [designLogout],
+  issuances.forall("issuance", (issuance) => issuance.get("hadSession")),
+);
+
+export const foreignBrowserDenied = invariant(
+  "foreignBrowserDenied",
+  "開始元と異なるブラウザの操作で、リクエストが進まない",
+  [designBrowser],
+  events.forall("event", (event) => event.get("browser").eq(requests.at(event.get("request")).get("browser")))
+    .and(cancellations.forall("cancellation", (c) => c.get("browser").eq(requests.at(c.get("request")).get("browser")))),
+);
+
+export const singleExchange = invariant(
+  "singleExchange",
+  "1つのコードの交換は最大1回成功する",
+  [rfcCodeReuse],
+  grants.forall("first", (first) =>
+    grants.forall("second", (second) => first.get("code").eq(second.get("code")).implies(first.get("token").eq(second.get("token"))))),
+);
+
+export const replayRevokesTokens = invariant(
+  "replayRevokesTokens",
+  "再提示されたコードのトークンは有効でない",
+  [rfcCodeRevoke],
+  tokens.keys().forall("tokenId", (tokenId) =>
+    replayed.contains(tokens.at(tokenId).get("code")).implies(
+      tokens.at(tokenId).get("state").eq(TokenState.of("Revoked")),
+    )),
+);
+
+export const exchangeBound = invariant(
+  "exchangeBound",
+  "束縛した値と一致しない交換は成功しない。client_id、redirect_uri、code_verifier、有効期限を照合する",
+  [rfcExchange, pkceVerify, coreTokenValidation],
+  grants.forall("grant", (grant) =>
+    grant.get("client").eq(codes.at(grant.get("code")).get("client"))
+      .and(grant.get("redirectUri").eq(codes.at(grant.get("code")).get("redirectUri")))
+      .and(s256Challenge.call(grant.get("verifier")).eq(codes.at(grant.get("code")).get("codeChallenge")))
+      .and(grant.get("at").lt(codes.at(grant.get("code")).get("expiresAt")))),
+);
+
+export const maxAgeZeroAuthenticated = invariant(
+  "maxAgeZeroAuthenticated",
+  "max_age=0 のとき、そのリクエスト内の認証なしにコードを発行しない",
+  [coreMaxAgeZero],
+  issuances.forall("issuance", (issuance) =>
+    matchOption(requests.at(issuance.get("request")).get("maxAge"), {
+      Some: arm("limit", (limit) =>
+        durationSeconds(limit).eq(int(0)).implies(
+          events.exists("event", (event) =>
+            event.get("kind").eq(Operation.of("Login"))
+              .and(event.get("request").eq(issuance.get("request")))
+              .and(event.get("account").eq(issuance.get("account")))),
+        )),
+      None: () => bool(true),
+    })),
+);
+
+export const conflictRejected = invariant(
+  "conflictRejected",
+  "none または create を他の値と併用したリクエストは、操作待ちにもコード発行済みにもならない",
+  [coreNoneCombination, designCreateConflict],
+  requests.keys().forall("request", (rid) =>
+    requests.at(rid).get("prompts").contains(Prompt.of("None"))
+      .or(requests.at(rid).get("prompts").contains(Prompt.of("Create")))
+      .and(requests.at(rid).get("prompts").size().gt(int(1)))
+      .implies(
+        matchSum(requests.at(rid).get("state"), {
+          Pending: () => bool(false),
+          Issued: () => bool(false),
+          Failed: () => bool(true),
+        }),
+      )),
+);
+
+export const invalidDestinationNotRedirected = invariant(
+  "invalidDestinationNotRedirected",
+  "client_id か redirect_uri が不正なリクエストは、リダイレクトを伴わない失敗になる",
+  [rfcRedirectError],
+  requests.keys().forall("request", (rid) =>
+    registeredRedirects.keys().contains(requests.at(rid).get("client")).not()
+      .or(registeredRedirects.at(requests.at(rid).get("client")).contains(requests.at(rid).get("redirectUri")).not())
+      .implies(
+        matchSum(requests.at(rid).get("state"), {
+          Pending: () => bool(false),
+          Issued: () => bool(false),
+          Failed: arm("failure", (failure) =>
+            matchSum(failure, {
+              Redirected: () => bool(false),
+              NotRedirected: () => bool(true),
+            })),
+        }),
+      )),
+);
+
+const issuedWith = (name: string, summary: string, prompts: readonly ("None" | "Login" | "Consent" | "SelectAccount" | "Create")[]) =>
+  reach(
+    name,
+    summary,
+    issuances.exists("issuance", (issuance) =>
+      requests.at(issuance.get("request")).get("prompts").eq(setLit(Prompt, ...prompts.map((p) => Prompt.of(p))))),
+  );
+
+export const reachNone = issuedWith("reachNone", "prompt=none でコードを発行できる", ["None"]);
+export const reachLogin = issuedWith("reachLogin", "prompt=login でコードを発行できる", ["Login"]);
+export const reachConsent = issuedWith("reachConsent", "prompt=consent でコードを発行できる", ["Consent"]);
+export const reachSelectAccount = issuedWith("reachSelectAccount", "prompt=select_account でコードを発行できる", ["SelectAccount"]);
+export const reachCreate = issuedWith("reachCreate", "prompt=create でコードを発行できる", ["Create"]);
+export const reachNoPrompt = issuedWith("reachNoPrompt", "prompt が無くてコードを発行できる", []);
+export const reachExchange = reach("reachExchange", "コードの交換が成功する", grants.size().gt(int(0)));
+export const reachReplayRevoked = reach(
+  "reachReplayRevoked",
+  "コードの再提示でトークンが失効する",
+  tokens.keys().exists("tokenId", (tokenId) =>
+    tokens.at(tokenId).get("state").eq(TokenState.of("Revoked"))
+      .and(replayed.contains(tokens.at(tokenId).get("code")))),
+);
+export const reachNoRedirect = reach(
+  "reachNoRedirect",
+  "リダイレクトを伴わない失敗に到達する",
+  requests.keys().exists("request", (rid) =>
+    matchSum(requests.at(rid).get("state"), {
+      Pending: () => bool(false),
+      Issued: () => bool(false),
+      Failed: arm("failure", (failure) =>
+        matchSum(failure, { Redirected: () => bool(false), NotRedirected: () => bool(true) })),
+    })),
+);
+
+export const reachLoginConsent = issuedWith("reachLoginConsent", "prompt=login consent でコードを発行できる", ["Login", "Consent"]);
+export const reachSelectLogin = issuedWith("reachSelectLogin", "prompt=select_account login でコードを発行できる", ["SelectAccount", "Login"]);
+export const reachMaxAge = reach(
+  "reachMaxAge",
+  "max_age を指定したリクエストでコードを発行できる",
+  issuances.exists("issuance", (issuance) =>
+    matchOption(requests.at(issuance.get("request")).get("maxAge"), {
+      Some: () => bool(true),
+      None: () => bool(false),
+    })),
+);
+export const reachMaxAgeStale = reach(
+  "reachMaxAgeStale",
+  "max_age を超えた以前の認証があるとき、再認証でそれを置き換えてコードを発行できる",
+  issuances.exists("issuance", (issuance) =>
+    requests.at(issuance.get("request")).get("maxAge").eq(some(Duration.seconds(1))).and(
+      events.exists("event", (event) =>
+        event.get("kind").eq(Operation.of("Login"))
+          .and(event.get("request").eq(issuance.get("request")))
+          .and(event.get("account").eq(issuance.get("account")))
+          .and(event.get("replacedExpired"))),
+    )),
+);
+export const reachMaxAgeZero = reach(
+  "reachMaxAgeZero",
+  "max_age=0 のリクエストでコードを発行できる",
+  issuances.exists("issuance", (issuance) =>
+    requests.at(issuance.get("request")).get("maxAge").eq(some(Duration.seconds(0)))),
+);
+export const reachMaxAgeZeroConsent = reach(
+  "reachMaxAgeZeroConsent",
+  "max_age=0 のリクエストで、ログインの後に時刻が進み、同意して、コードを発行できる",
+  issuances.exists("issuance", (issuance) =>
+    requests.at(issuance.get("request")).get("maxAge").eq(some(Duration.seconds(0)))
+      .and(issuance.get("at").gt(issuance.get("authTime")))
+      .and(
+        events.exists("event", (event) =>
+          event.get("kind").eq(Operation.of("Login"))
+            .and(event.get("request").eq(issuance.get("request")))
+            .and(event.get("account").eq(issuance.get("account")))),
+      )
+      .and(
+        events.exists("event", (event) =>
+          event.get("kind").eq(Operation.of("Consent"))
+            .and(event.get("request").eq(issuance.get("request")))
+            .and(event.get("account").eq(issuance.get("account")))),
+      )),
+);
+export const reachMaxAgeZeroTabs = reach(
+  "reachMaxAgeZeroTabs",
+  "同じブラウザの2つのリクエストが max_age=0 で、同じアカウントが時刻を変えて両方でログインし、別のタブのログインが認証時刻を進めた後、時刻が進んでも、再ログインなしで両方がコードを発行できる",
+  issuances.exists("first", (first) =>
+    issuances.exists("second", (second) =>
+      matchOption(first.get("authenticatedAt"), {
+        Some: arm("firstLogin", (firstLogin) =>
+          matchOption(second.get("authenticatedAt"), {
+            Some: arm("secondLogin", (secondLogin) =>
+              first.get("request").neq(second.get("request"))
+                .and(first.get("account").eq(second.get("account")))
+                .and(requests.at(first.get("request")).get("browser").eq(requests.at(second.get("request")).get("browser")))
+                .and(requests.at(first.get("request")).get("maxAge").eq(some(Duration.seconds(0))))
+                .and(requests.at(second.get("request")).get("maxAge").eq(some(Duration.seconds(0))))
+                .and(firstLogin.lt(first.get("authTime")))
+                .and(first.get("authTime").eq(secondLogin))
+                .and(second.get("authTime").eq(secondLogin))
+                .and(first.get("at").gt(first.get("authTime")))
+                .and(second.get("at").gt(second.get("authTime")))),
+            None: () => bool(false),
+          })),
+        None: () => bool(false),
+      }))),
+);
+export const reachHint = reach(
+  "reachHint",
+  "id_token_hint を指定したリクエストでコードを発行できる",
+  issuances.exists("issuance", (issuance) =>
+    matchOption(requests.at(issuance.get("request")).get("idTokenHint"), {
+      Some: () => bool(true),
+      None: () => bool(false),
+    })),
+);
+export const reachHintMismatch = reach(
+  "reachHintMismatch",
+  "id_token_hint と異なるアカウントがログインし、prompt=none ではないリクエストが login_required で失敗する",
+  requests.keys().exists("request", (rid) =>
+    matchOption(requests.at(rid).get("idTokenHint"), {
+      Some: arm("hinted", (hinted) =>
+        requests.at(rid).get("prompts").contains(Prompt.of("None")).not()
+          .and(sessions.at(requests.at(rid).get("browser")).keys().exists("account", (account) => account.neq(hinted)))
+          .and(
+            matchSum(requests.at(rid).get("state"), {
+              Pending: () => bool(false),
+              Issued: () => bool(false),
+              Failed: arm("failure", (failure) =>
+                matchSum(failure, {
+                  Redirected: arm("error", (error) => error.eq(RedirectError.of("LoginRequired"))),
+                  NotRedirected: () => bool(false),
+                })),
+            }),
+          )),
+      None: () => bool(false),
+    })),
+);
+export const reachTwoRequests = reach(
+  "reachTwoRequests",
+  "2つのリクエストがそれぞれコードを発行する",
+  issuances.exists("first", (first) =>
+    issuances.exists("second", (second) => first.get("request").neq(second.get("request")))),
+);
+export const reachCancelled = reach("reachCancelled", "操作の取り消しでリクエストが失敗する", cancellations.size().gt(int(0)));
+export const reachLogoutMidway = reach(
+  "reachLogoutMidway",
+  "操作の途中のログアウトで、選択済みのアカウントがログインしていない操作待ちになる",
+  requests.keys().exists("request", (rid) =>
+    matchSum(requests.at(rid).get("state"), {
+      Pending: arm("pending", (pending) =>
+        matchOption(pending.get("selected"), {
+          Some: arm("account", (account) => sessions.at(requests.at(rid).get("browser")).has(account).not()),
+          None: () => bool(false),
+        })),
+      Issued: () => bool(false),
+      Failed: () => bool(false),
+    })),
+);
+export const reachCodeExpired = reach(
+  "reachCodeExpired",
+  "未使用のコードが有効期限を過ぎる",
+  codes.keys().exists("codeId", (codeId) =>
+    matchSum(codes.at(codeId).get("state"), {
+      Issued: () => clock.ge(codes.at(codeId).get("expiresAt")),
+      Used: () => bool(false),
+    })),
+);
+export const reachConflictRejected = reach(
+  "reachConflictRejected",
+  "併用できない prompt のリクエストが失敗する",
+  requests.keys().exists("request", (rid) =>
+    requests.at(rid).get("prompts").size().gt(int(1)).and(
+      matchSum(requests.at(rid).get("state"), {
+        Pending: () => bool(false),
+        Issued: () => bool(false),
+        Failed: arm("failure", (failure) =>
+          matchSum(failure, {
+            Redirected: arm("error", (error) => error.eq(RedirectError.of("InvalidRequest"))),
+            NotRedirected: () => bool(false),
+          })),
+      }),
+    )),
+);
+
+export const invariants = [
+  consentRequired, loginPromptHonored, selectPromptHonored, consentPromptHonored, createPromptHonored,
+  nonePendingNever, maxAgeHonored, hintHonored, sessionAtIssuance, foreignBrowserDenied, singleExchange,
+  replayRevokesTokens, exchangeBound, maxAgeZeroAuthenticated, conflictRejected, invalidDestinationNotRedirected,
+] as const;
+
+export const reaches = [
+  reachNone, reachLogin, reachConsent, reachSelectAccount, reachCreate, reachNoPrompt, reachExchange,
+  reachReplayRevoked, reachNoRedirect, reachLoginConsent, reachSelectLogin, reachMaxAge, reachMaxAgeStale,
+  reachMaxAgeZero, reachMaxAgeZeroConsent, reachMaxAgeZeroTabs, reachHint, reachHintMismatch, reachTwoRequests, reachCancelled, reachLogoutMidway, reachCodeExpired,
+  reachConflictRejected,
+] as const;
