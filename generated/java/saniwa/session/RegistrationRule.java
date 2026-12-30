@@ -1,0 +1,15 @@
+// DSL から生成した。手で編集しない。DSL を変更し、pnpm gen で再生成する。
+package saniwa.session;
+
+public enum RegistrationRule {
+  REDIRECT_URIS_PRESENT,
+  NATIVE_PUBLIC_CLIENT,
+  URI_INTERPRETABLE,
+  NO_FRAGMENT,
+  NO_USERINFO,
+  WEB_NO_HTTP,
+  WEB_NO_CUSTOM_SCHEME,
+  NATIVE_HTTP_LOOPBACK_ONLY,
+  NATIVE_SCHEME_HAS_PERIOD,
+  NATIVE_LOCALHOST_WARNED
+}

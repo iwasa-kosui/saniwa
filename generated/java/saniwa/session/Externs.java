@@ -1,0 +1,19 @@
+// DSL から生成した。手で編集しない。DSL を変更し、pnpm gen で再生成する。
+package saniwa.session;
+
+import saniwa.runtime.Result;
+
+/** 配備ごとに実装を渡す外部関数 */
+public interface Externs {
+  /** 文字列を ASCII のバイト列に変換する (std.ascii) */
+  AsciiBytes asciiBytes(CodeVerifier text);
+
+  /** SHA-256 のダイジェストを計算する (std.sha256) */
+  Digest sha256(AsciiBytes input);
+
+  /** パディングなしの base64url に符号化する (std.base64url) */
+  CodeChallenge base64url(Digest digest);
+
+  /** redirect_uri を、スキーム、権限部の有無、userinfo、ホスト、ポート、パス、クエリ、フラグメントに分ける。構文に合わないか、ホストがパーセントエンコードを含むか、スキームかホストに大文字を含むか、ホストが末尾のドットで終わるか、http と https でホストが無ければ、失敗を返す (std.uri.parse)。契約のテストベクター: tests/vectors/uri-interpretation.json */
+  Result<UriParts, UriError> interpretUri(RedirectUri uri);
+}
