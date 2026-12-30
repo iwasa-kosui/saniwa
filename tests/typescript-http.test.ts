@@ -208,6 +208,16 @@ describe.each(Object.keys(stores))("ソケット越しの認可コードフロ�
   });
 });
 
+describe("node:http への接続", () => {
+  it("204 の応答には Content-Length を付けない", async () => {
+    const server = createServer(nodeListener(async () => ({ status: 204, headers: [], body: "" })));
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    cleanups.push(() => new Promise<void>((resolve) => void server.close(() => resolve())));
+    const response = await fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/`);
+    expect([response.status, response.headers.get("content-length")]).toEqual([204, null]);
+  });
+});
+
 const memoryOp = async (config: Partial<s.Config> = {}, errors: unknown[] = []): Promise<Op> => opOf(memoryStore(withAlice(emptyState({ settings }))), config, errors);
 
 describe("認可エンドポイント", () => {

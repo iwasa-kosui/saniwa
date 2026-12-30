@@ -22,6 +22,7 @@ import { splitUri } from "../src/eval/uri.ts";
 import { Ty } from "../src/ir/ir.ts";
 import type { Expr, FnDef, Module } from "../src/ir/ir.ts";
 import { Ident, TypeName, VariantName } from "../src/ir/name.ts";
+import { describeHttp } from "./support/java/http.ts";
 import { scenarioOf } from "./support/scenario.ts";
 import { synthetic, syntheticCases } from "./support/synthetic.ts";
 import { generatorOf, toTypeScript } from "./support/typescript.ts";
@@ -33,7 +34,7 @@ import { plainParameters } from "./support/parameters.ts";
 vi.setConfig({ testTimeout: 60_000 });
 
 const javaDir = path.join(repoRoot, "generated", "java");
-const harnessSources = ["Harness.java", "InMemoryEntryDb.java", "SqliteBridge.java", "StandardScenarios.java", "StorageScenarios.java", "StubDatabase.java"].map((name) => path.join(import.meta.dirname, "support", "java", name));
+const harnessSources = ["Harness.java", "HttpScenarios.java", "InMemoryEntryDb.java", "OpServer.java", "SqliteBridge.java", "StandardScenarios.java", "StorageScenarios.java", "StubDatabase.java"].map((name) => path.join(import.meta.dirname, "support", "java", name));
 const dir = path.join(checkOutDir, `java-${process.pid}`);
 const classes = path.join(dir, "classes");
 afterAll(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -556,6 +557,8 @@ describe("要素ごとの保存先", () => {
     for (const db of [java, other, fresh, typescript]) db.close();
   });
 });
+
+describeHttp({ ask, classes, dir });
 
 describe("制約つきの型", () => {
   type Probe = { readonly type: string; readonly input: Wire | null; readonly ok: boolean };

@@ -1,8 +1,8 @@
 // DSL から生成した。手で編集しない。DSL を変更し、pnpm gen で再生成する。
 package saniwa.session;
 
+import saniwa.json.Json;
 import saniwa.storage.Codec;
-import saniwa.storage.Json;
 import saniwa.storage.StoredValueException;
 
 /** 状態に現れる型の値と、保存する JSON の変換 */
