@@ -3,7 +3,7 @@ import type { FnSpec, P, T } from "../../src/dsl/core.ts";
 import * as dec from "./decisions.ts";
 import { registeredClients } from "./redirect-uri.ts";
 import * as rq from "./requirements.ts";
-import { ClientAuthentication, ClientCredentials, ClientId } from "./types.ts";
+import { ClientAuthentication, ClientCredentials, ClientId, OpSettings, PkceRequirement } from "./types.ts";
 
 const param = <A>(name: string, t: T<A>): P<A> => [name, t];
 const spec = (name: string, summary: string): FnSpec => ({ name, summary });
@@ -97,4 +97,37 @@ export const clientAuthenticated = fn2(
     ),
 );
 
-export const clientAuthFns = [credentialsMatch, clientAuthenticated] as const;
+export const pkceRequired = fn2(
+  spec("pkceRequired", "OP の設定とクライアントの種別から、認可リクエストに code_challenge を必須とするか判定する"),
+  param("settings", OpSettings),
+  param("authentication", ClientAuthentication),
+  boolT,
+  (settings, authentication) =>
+    constraint(
+      {
+        id: "session/pkce/public-required",
+        title: "公開クライアントには、設定によらず PKCE を必須とする",
+        basis: [
+          partial(rq.rfc9700PublicPkce, "クライアントの義務を、OP が code_challenge の無いリクエストを拒否することで強制する。"),
+          byDecision(dec.clientTypeFromAuthentication),
+          byDecision(dec.pkceSetting),
+        ],
+      },
+      authentication.eq(ClientAuthentication.of("NoAuthentication")),
+    ).or(
+      constraint(
+        {
+          id: "session/pkce/all-required",
+          title: "設定がすべてのクライアントを対象とするなら、機密クライアントにも PKCE を必須とする",
+          basis: [
+            stricter(rq.rfc9700ConfidentialPkce, "RECOMMENDED を、設定で選んだときに必須とする。"),
+            byDecision(dec.pkceSetting),
+            byDecision(dec.pkceByDefault),
+          ],
+        },
+        settings.get("pkce").eq(PkceRequirement.of("AllClients")),
+      ),
+    ),
+);
+
+export const clientAuthFns = [credentialsMatch, clientAuthenticated, pkceRequired] as const;

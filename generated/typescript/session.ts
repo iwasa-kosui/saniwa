@@ -185,7 +185,7 @@ export type AuthRequest = $.Brand<{
   readonly prompts: $.ValueSet<Prompt>;
   readonly maxAge: $.Option<Duration>;
   readonly idTokenHint: $.Option<AccountId>;
-  readonly codeChallenge: CodeChallenge;
+  readonly codeChallenge: $.Option<CodeChallenge>;
   readonly state: RequestState;
 }, "AuthRequest">;
 export const AuthRequest = {
@@ -209,7 +209,7 @@ export type StartParams = $.Brand<{
   readonly prompt: PromptParam;
   readonly maxAge: $.Option<Duration>;
   readonly idTokenHint: $.Option<AccountId>;
-  readonly codeChallenge: CodeChallenge;
+  readonly codeChallenge: $.Option<CodeChallenge>;
 }, "StartParams">;
 export const StartParams = {
   of: (fields: $.Fields<StartParams>): StartParams =>
@@ -228,7 +228,7 @@ export type Code = $.Brand<{
   readonly account: AccountId;
   readonly client: ClientId;
   readonly redirectUri: RedirectUri;
-  readonly codeChallenge: CodeChallenge;
+  readonly codeChallenge: $.Option<CodeChallenge>;
   readonly authTime: $.Int;
   readonly expiresAt: $.Int;
   readonly state: CodeState;
@@ -298,7 +298,7 @@ export type ExchangeInput = $.Brand<{
   readonly client: ClientId;
   readonly credentials: ClientCredentials;
   readonly redirectUri: RedirectUri;
-  readonly verifier: CodeVerifier;
+  readonly verifier: $.Option<CodeVerifier>;
 }, "ExchangeInput">;
 export const ExchangeInput = {
   of: (fields: $.Fields<ExchangeInput>): ExchangeInput =>
@@ -398,6 +398,17 @@ export const UriParts = {
       query: fields.query,
       fragment: fields.fragment
     } as UriParts),
+};
+
+export type PkceRequirement = "PublicClients" | "AllClients";
+export const PkceRequirement = { PublicClients: "PublicClients", AllClients: "AllClients" } as const;
+
+export type OpSettings = $.Brand<{
+  readonly pkce: PkceRequirement;
+}, "OpSettings">;
+export const OpSettings = {
+  of: (fields: $.Fields<OpSettings>): OpSettings =>
+    ({ pkce: fields.pkce } as OpSettings),
 };
 
 /** session/client-secret/format: client_secret は1文字以上256文字以下の ASCII の文字列である */
@@ -913,6 +924,12 @@ export const create = (externs: Externs, config: Config) => {
     return false;
   };
 
+  /** OP の設定とクライアントの種別から、認可リクエストに code_challenge を必須とするか判定する */
+  const pkceRequired = (settings: OpSettings, authentication: ClientAuthentication): boolean => {
+    return (/* session/pkce/public-required */ ($.equals(authentication, ClientAuthentication.NoAuthentication))) ||
+      (/* session/pkce/all-required */ (settings.pkce === PkceRequirement.AllClients));
+  };
+
   /** client_id と redirect_uri が登録済みか検証し、不正ならリダイレクトしない失敗の理由を返す */
   const checkDestination = (client: ClientId, uri: RedirectUri): $.Option<NoRedirectReason> => {
     // session/destination/known-client: client_id が登録済みでなければ、リダイレクトしない
@@ -1306,7 +1323,13 @@ export const create = (externs: Externs, config: Config) => {
   };
 
   /** 認可リクエストを検証して開始する。宛先の誤りはリダイレクトを伴わない失敗にする */
-  const startRequest = (params: StartParams, ctx: Context, now: $.Int, codeId: CodeId): Started => {
+  const startRequest = (
+    params: StartParams,
+    ctx: Context,
+    now: $.Int,
+    codeId: CodeId,
+    settings: OpSettings
+  ): Started => {
     const $1 = checkDestination(params.client, params.redirectUri);
     switch ($1.kind) {
       case "Some": {
@@ -1348,6 +1371,23 @@ export const create = (externs: Externs, config: Config) => {
           case "Ok": {
             const prompts = $2.value;
             if (hasPromptConflict(prompts)) {
+              return Started.of({
+                request: AuthRequest.of({
+                  browser: params.browser,
+                  client: params.client,
+                  redirectUri: params.redirectUri,
+                  prompts: prompts,
+                  maxAge: params.maxAge,
+                  idTokenHint: params.idTokenHint,
+                  codeChallenge: params.codeChallenge,
+                  state: RequestState.Failed(Failure.Redirected(RedirectError.InvalidRequest))
+                }),
+                code: $.none<Code>()
+              });
+            }
+            // session/start/pkce-missing: PKCE が必須のクライアントのリクエストに code_challenge が無ければ、invalid_request の失敗にする
+            if (($.equals(params.codeChallenge, $.none<CodeChallenge>())) &&
+              pkceRequired(settings, registeredClients.get(params.client).authentication)) {
               return Started.of({
                 request: AuthRequest.of({
                   browser: params.browser,
@@ -1773,10 +1813,28 @@ export const create = (externs: Externs, config: Config) => {
     return uriExactMatch(code.redirectUri, uri);
   };
 
-  /** code_verifier から計算した S256 の code_challenge が、コードに束縛した値と一致するか判定する */
-  const verifierMatches = (code: Code, verifier: CodeVerifier): boolean => {
-    // session/exchange/verifier-match: code_verifier から計算した code_challenge が、保持した値と一致しなければ invalid_grant を返す
-    return s256Challenge(verifier) === code.codeChallenge;
+  /** code_verifier の有無と、計算した S256 の code_challenge が、コードに束縛した値と一致するか判定する */
+  const verifierMatches = (code: Code, verifier: $.Option<CodeVerifier>): boolean => {
+    const $1 = code.codeChallenge;
+    switch ($1.kind) {
+      case "Some": {
+        const challenge = $1.value;
+        // session/exchange/verifier-match: code_verifier が無いか、計算した code_challenge が保持した値と一致しなければ invalid_grant を返す
+        switch (verifier.kind) {
+          case "Some": {
+            const presented = verifier.value;
+            return s256Challenge(presented) === challenge;
+          }
+          case "None": {
+            return false;
+          }
+        }
+      }
+      case "None": {
+        // session/exchange/no-pkce-downgrade: code_challenge の無い認可リクエストで発行したコードは、code_verifier を付けた交換を拒否する
+        return $.equals(verifier, $.none<CodeVerifier>());
+      }
+    }
   };
 
   /** コードが有効期限内か判定する */
@@ -1838,6 +1896,7 @@ export const create = (externs: Externs, config: Config) => {
     registrationFindings,
     credentialsMatch,
     clientAuthenticated,
+    pkceRequired,
     checkDestination,
     promptOfToken,
     parsePrompt,

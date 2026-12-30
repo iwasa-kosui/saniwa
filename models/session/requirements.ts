@@ -1702,6 +1702,84 @@ export const rfc8252SharedSecretPublic = defineRequirement({
   condition: "ネイティブアプリに、静的に含まれる共有の秘密を求めるとき",
 });
 
+export const rfc9700PublicPkce = defineRequirement({
+  id: "rfc9700/pkce/public-clients",
+  title: "公開クライアントは PKCE を使う",
+  document: rfc9700,
+  section: "2.1.1",
+  url: "https://www.rfc-editor.org/rfc/rfc9700.html#section-2.1.1",
+  keyword: "MUST",
+  quote: "Public clients MUST use PKCE",
+  quoteVerified: true,
+  subject: "RP",
+  condition: "公開クライアントが認可コードを使うとき",
+});
+
+export const rfc9700ConfidentialPkce = defineRequirement({
+  id: "rfc9700/pkce/confidential-clients",
+  title: "機密クライアントにも PKCE を推奨する",
+  document: rfc9700,
+  section: "2.1.1",
+  url: "https://www.rfc-editor.org/rfc/rfc9700.html#section-2.1.1",
+  keyword: "RECOMMENDED",
+  quote: "For confidential clients, the use of PKCE [RFC7636] is RECOMMENDED",
+  quoteVerified: true,
+  subject: "RP",
+  condition: "機密クライアントが認可コードを使うとき",
+});
+
+export const rfc9700PkceSupport = defineRequirement({
+  id: "rfc9700/pkce/support",
+  title: "PKCE に対応する",
+  document: rfc9700,
+  section: "2.1.1",
+  url: "https://www.rfc-editor.org/rfc/rfc9700.html#section-2.1.1",
+  keyword: "MUST",
+  quote: "Authorization servers MUST support PKCE",
+  quoteVerified: true,
+  subject: "OP",
+  condition: "なし",
+});
+
+export const rfc9700PkceEnforce = defineRequirement({
+  id: "rfc9700/pkce/enforce-verifier",
+  title: "code_challenge があれば code_verifier の正しい使用を強制する",
+  document: rfc9700,
+  section: "2.1.1",
+  url: "https://www.rfc-editor.org/rfc/rfc9700.html#section-2.1.1",
+  keyword: "MUST",
+  quote: "the authorization server MUST enforce the correct usage of code_verifier at the token endpoint",
+  quoteVerified: true,
+  subject: "OP",
+  condition: "クライアントが有効な code_challenge を認可リクエストで送ったとき",
+});
+
+export const rfc9700PkceDowngrade = defineRequirement({
+  id: "rfc9700/pkce/downgrade",
+  title: "code_challenge が無かったコードに、code_verifier を付けた交換を拒否する",
+  document: rfc9700,
+  section: "2.1.1",
+  url: "https://www.rfc-editor.org/rfc/rfc9700.html#section-2.1.1",
+  keyword: "MUST",
+  quote: "accepted only if a code_challenge parameter was present in the authorization request",
+  quoteVerified: true,
+  subject: "OP",
+  condition: "トークンリクエストが code_verifier を含むとき",
+});
+
+export const rfc9700PkceDetect = defineRequirement({
+  id: "rfc9700/pkce/detect-support",
+  title: "PKCE への対応を検出する手段を提供する",
+  document: rfc9700,
+  section: "2.1.1",
+  url: "https://www.rfc-editor.org/rfc/rfc9700.html#section-2.1.1",
+  keyword: "MUST",
+  quote: "Authorization servers MUST provide a way to detect their support for PKCE",
+  quoteVerified: true,
+  subject: "OP",
+  condition: "なし",
+});
+
 export const requirements = [
   coreRequestValidation,
   coreRequestValidationError,
@@ -1833,4 +1911,10 @@ export const requirements = [
   rfc9700ClientAuth,
   rfc8252NoSharedSecret,
   rfc8252SharedSecretPublic,
+  rfc9700PublicPkce,
+  rfc9700ConfidentialPkce,
+  rfc9700PkceSupport,
+  rfc9700PkceEnforce,
+  rfc9700PkceDowngrade,
+  rfc9700PkceDetect,
 ] as const;

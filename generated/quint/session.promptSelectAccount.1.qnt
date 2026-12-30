@@ -8,6 +8,8 @@ module session {
   type RequestId = str
   type CodeId = str
   type RedirectUri = str
+  type CodeVerifier = str
+  type CodeChallenge = str
   type PromptParam = str
   type Duration = int
   type Prompt = | Prompt_None | Prompt_Login | Prompt_Consent | Prompt_SelectAccount | Prompt_Create
@@ -22,7 +24,7 @@ module session {
   type RequestState = | RequestState_Pending(PendingState) | RequestState_Issued(CodeId) | RequestState_Failed(Failure)
   type Consent = { account: AccountId, client: ClientId }
   type AuthRequest = { browser: BrowserId, client: ClientId, prompts: Set[Prompt], maxAge: Option_Duration, idTokenHint: Option_AccountId, state: RequestState }
-  type StartParams = { browser: BrowserId, client: ClientId, redirectUri: RedirectUri, prompt: PromptParam, maxAge: Option_Duration, idTokenHint: Option_AccountId }
+  type StartParams = { browser: BrowserId, client: ClientId, redirectUri: RedirectUri, prompt: PromptParam, maxAge: Option_Duration, idTokenHint: Option_AccountId, codeChallenge: Option_CodeChallenge }
   type Code = { account: AccountId }
   type Context = { accounts: Set[AccountId], session: (AccountId -> int), consents: Set[Consent] }
   type Advance = { context: Context, request: AuthRequest }
@@ -40,11 +42,17 @@ module session {
   type UriUserinfo = str
   type UriFragment = str
   type UriParts = { scheme: UriScheme, hasAuthority: bool, userinfo: Option_UriUserinfo, host: UriHost, path: UriPath, query: Option_UriQuery, fragment: Option_UriFragment }
-  type ClientRegistration = { applicationType: Option_ApplicationType, redirectUris: Set[RedirectUri] }
+  type PkceRequirement = | PkceRequirement_PublicClients | PkceRequirement_AllClients
+  type OpSettings = { pkce: PkceRequirement }
+  type ClientSecret = str
+  type ClientAuthentication = | ClientAuthentication_NoAuthentication | ClientAuthentication_SecretBasic(ClientSecret) | ClientAuthentication_SecretPost(ClientSecret)
+  type ClientRegistration = { applicationType: Option_ApplicationType, redirectUris: Set[RedirectUri], authentication: ClientAuthentication }
   type Option_AccountId = | Option_AccountId_Some(AccountId) | Option_AccountId_None
   type Option_ApplicationType = | Option_ApplicationType_Some(ApplicationType) | Option_ApplicationType_None
   type Option_Authentication = | Option_Authentication_Some(Authentication) | Option_Authentication_None
   type Option_Code = | Option_Code_Some(Code) | Option_Code_None
+  type Option_CodeChallenge = | Option_CodeChallenge_Some(CodeChallenge) | Option_CodeChallenge_None
+  type Option_CodeVerifier = | Option_CodeVerifier_Some(CodeVerifier) | Option_CodeVerifier_None
   type Option_Duration = | Option_Duration_Some(Duration) | Option_Duration_None
   type Option_NoRedirectReason = | Option_NoRedirectReason_Some(NoRedirectReason) | Option_NoRedirectReason_None
   type Option_UriFragment = | Option_UriFragment_Some(UriFragment) | Option_UriFragment_None
@@ -56,7 +64,7 @@ module session {
   type Result_Set_Prompt_PromptError = | Result_Set_Prompt_PromptError_Ok(Set[Prompt]) | Result_Set_Prompt_PromptError_Err(PromptError)
   type Result_Started_Refusal = | Result_Started_Refusal_Ok(Started) | Result_Started_Refusal_Err(Refusal)
   type Result_UriParts_UriError = | Result_UriParts_UriError_Ok(UriParts) | Result_UriParts_UriError_Err(UriError)
-  pure val registeredClients: (ClientId -> ClientRegistration) = Map(("c1", { applicationType: Option_ApplicationType_None, redirectUris: Set("uri_callback") }), ("c2", { applicationType: Option_ApplicationType_Some(ApplicationType_Web), redirectUris: Set("uri_callback_slash") }), ("c3", { applicationType: Option_ApplicationType_Some(ApplicationType_Native), redirectUris: Set("uri_custom", "uri_loopback", "uri_web_loopback") }), ("c4", { applicationType: Option_ApplicationType_Some(ApplicationType_Web), redirectUris: Set("uri_web_loopback") }))
+  pure val registeredClients: (ClientId -> ClientRegistration) = Map(("c1", { applicationType: Option_ApplicationType_None, redirectUris: Set("uri_callback"), authentication: ClientAuthentication_SecretBasic("secret_1") }), ("c2", { applicationType: Option_ApplicationType_Some(ApplicationType_Web), redirectUris: Set("uri_callback_slash"), authentication: ClientAuthentication_SecretPost("secret_2") }), ("c3", { applicationType: Option_ApplicationType_Some(ApplicationType_Native), redirectUris: Set("uri_custom", "uri_loopback", "uri_web_loopback"), authentication: ClientAuthentication_NoAuthentication }), ("c4", { applicationType: Option_ApplicationType_Some(ApplicationType_Web), redirectUris: Set("uri_web_loopback"), authentication: ClientAuthentication_NoAuthentication }))
   pure val loopbackHosts: Set[UriHost] = Set("host_v4", "host_v6", "host_localhost")
   pure val initialPending: PendingState = { selected: Option_AccountId_None, done: Set(), authenticated: Option_Authentication_None }
   pure val accountIds: Set[AccountId] = Set("a1", "a2")
@@ -69,7 +77,13 @@ module session {
   pure val hintChoices: Set[Option_AccountId] = Set(Option_AccountId_None)
   pure val uriChoices: Set[RedirectUri] = Set("uri_callback", "uri_callback_slash")
   pure val promptChoices: Set[PromptParam] = Set("prompt_select_account")
+  pure val verifierChoices: Set[Option_CodeVerifier] = Set(Option_CodeVerifier_Some("verifier_rfc"))
+  pure val pkceChoices: Set[PkceRequirement] = Set(PkceRequirement_AllClients)
   pure val scenarioChoices: Set[int] = Set(0, 1, 2, 3)
+  
+  // S256 の code_challenge を code_verifier から計算する
+  // Quint 向けの抽象で置換 (具体定義は DSL に保持)
+  pure def s256Challenge(verifier: CodeVerifier): CodeChallenge = if ((verifier == "verifier_rfc")) "challenge_rfc" else if ((verifier == "verifier_a")) "challenge_a" else "challenge_b"
   
   // redirect_uri が文字列として完全一致するか判定する
   // 制約 session/redirect-uri/exact-match: redirect_uri は文字列として完全に一致する
@@ -140,6 +154,17 @@ module session {
   //   出典: saniwa/redirect-uri/localhost-port-exception 設計判断
   //   出典: saniwa/redirect-uri/loopback-exception-http-only 設計判断
   pure def redirectUriMatches(applicationType: ApplicationType, registered: RedirectUri, requested: RedirectUri): bool = (uriExactMatch(registered, requested) or ((((applicationType == ApplicationType_Native) and isHttpLoopbackUri(registered)) and isHttpLoopbackUri(requested)) and redirectUriEqualExceptPort(registered, requested)))
+  
+  // OP の設定とクライアントの種別から、認可リクエストに code_challenge を必須とするか判定する
+  // 制約 session/pkce/public-required: 公開クライアントには、設定によらず PKCE を必須とする
+  //   出典: rfc9700/pkce/public-clients RFC 9700 2.1.1 (MUST)
+  //   出典: saniwa/client/type-from-authentication 設計判断
+  //   出典: saniwa/settings/pkce-requirement 設計判断
+  // 制約 session/pkce/all-required: 設定がすべてのクライアントを対象とするなら、機密クライアントにも PKCE を必須とする
+  //   出典: rfc9700/pkce/confidential-clients RFC 9700 2.1.1 (RECOMMENDED)
+  //   出典: saniwa/settings/pkce-requirement 設計判断
+  //   出典: saniwa/settings/pkce-all-clients 設計判断
+  pure def pkceRequired(settings: OpSettings, authentication: ClientAuthentication): bool = ((authentication == ClientAuthentication_NoAuthentication) or (settings.pkce == PkceRequirement_AllClients))
   
   // client_id と redirect_uri が登録済みか検証し、不正ならリダイレクトしない失敗の理由を返す
   // 制約 session/destination/known-client: client_id が登録済みでなければ、リダイレクトしない
@@ -356,13 +381,17 @@ module session {
   //   出典: rfc6749/error-response/invalid-request RFC 6749 4.1.2.1 (語なし)
   //   出典: oidc-core/auth-request/error-response OpenID Connect Core 1.0 3.1.2.2 (MUST)
   //   出典: saniwa/prompt/reject-unknown-value 設計判断
+  // 制約 session/start/pkce-missing: PKCE が必須のクライアントのリクエストに code_challenge が無ければ、invalid_request の失敗にする
+  //   出典: rfc7636/code-challenge/missing-error RFC 7636 4.4.1 (MUST)
+  //   出典: rfc6749/error-response/invalid-request RFC 6749 4.1.2.1 (語なし)
+  //   出典: saniwa/settings/pkce-requirement 設計判断
   // 制約 session/start/authorization-outcome: 認可の結果を、リクエストの状態に対応づける
   //   出典: saniwa/request/authorization-outcome 設計判断
-  pure def startRequest(params: StartParams, ctx: Context, now: int, codeId: CodeId): Started = match checkDestination(params.client, params.redirectUri) {
+  pure def startRequest(params: StartParams, ctx: Context, now: int, codeId: CodeId, settings: OpSettings): Started = match checkDestination(params.client, params.redirectUri) {
     | Option_NoRedirectReason_Some(reason) => { request: { browser: params.browser, client: params.client, prompts: Set(), maxAge: params.maxAge, idTokenHint: params.idTokenHint, state: RequestState_Failed(Failure_NotRedirected(reason)) }, code: Option_Code_None }
     | Option_NoRedirectReason_None => match parsePrompt(params.prompt) {
         | Result_Set_Prompt_PromptError_Err(_) => { request: { browser: params.browser, client: params.client, prompts: Set(), maxAge: params.maxAge, idTokenHint: params.idTokenHint, state: RequestState_Failed(Failure_Redirected(RedirectError_InvalidRequest)) }, code: Option_Code_None }
-        | Result_Set_Prompt_PromptError_Ok(prompts) => if (hasPromptConflict(prompts)) { request: { browser: params.browser, client: params.client, prompts: prompts, maxAge: params.maxAge, idTokenHint: params.idTokenHint, state: RequestState_Failed(Failure_Redirected(RedirectError_InvalidRequest)) }, code: Option_Code_None } else {
+        | Result_Set_Prompt_PromptError_Ok(prompts) => if (hasPromptConflict(prompts)) { request: { browser: params.browser, client: params.client, prompts: prompts, maxAge: params.maxAge, idTokenHint: params.idTokenHint, state: RequestState_Failed(Failure_Redirected(RedirectError_InvalidRequest)) }, code: Option_Code_None } else if (((params.codeChallenge == Option_CodeChallenge_None) and pkceRequired(settings, registeredClients.get(params.client).authentication))) { request: { browser: params.browser, client: params.client, prompts: prompts, maxAge: params.maxAge, idTokenHint: params.idTokenHint, state: RequestState_Failed(Failure_Redirected(RedirectError_InvalidRequest)) }, code: Option_Code_None } else {
             val base = { browser: params.browser, client: params.client, prompts: prompts, maxAge: params.maxAge, idTokenHint: params.idTokenHint, state: RequestState_Pending(initialPending) }
             match authorize(base, initialPending, ctx, now) {
               | Authorization_Waiting(pending) => { request: base.with("state", RequestState_Pending(pending)), code: Option_Code_None }
@@ -515,9 +544,11 @@ module session {
   var clock: int
   var events: Set[Event]
   var issuances: Set[Issuance]
+  var settings: OpSettings
   
   action init = {
     nondet scenario = scenarioChoices.oneOf()
+    nondet pkce = pkceChoices.oneOf()
     all {
       accounts' = if ((scenario >= 2)) Set("a1", "a2") else Set("a1"),
       sessions' = browserIds.mapBy(browser => if (((browser == "b1") and (scenario >= 1))) if ((scenario == 2)) Map(("a1", 0), ("a2", 0)) else Map(("a1", 0)) else Map()),
@@ -527,6 +558,7 @@ module session {
       clock' = 0,
       events' = Set(),
       issuances' = Set(),
+      settings' = { pkce: pkce },
     }
   }
   
@@ -542,6 +574,7 @@ module session {
       codes' = codes,
       events' = events,
       issuances' = issuances,
+      settings' = settings,
     }
   }
   
@@ -554,9 +587,14 @@ module session {
     nondet raw = promptChoices.oneOf()
     nondet maxAge = maxAgeChoices.oneOf()
     nondet hint = hintChoices.oneOf()
+    nondet verifier = verifierChoices.oneOf()
+    val challenge = match verifier {
+      | Option_CodeVerifier_Some(value) => Option_CodeChallenge_Some(s256Challenge(value))
+      | Option_CodeVerifier_None => Option_CodeChallenge_None
+    }
     nondet codeId = codeIds.oneOf()
     val ctx = { accounts: accounts, session: sessions.get(browser), consents: consents }
-    val started = startRequest({ browser: browser, client: client, redirectUri: uri, prompt: raw, maxAge: maxAge, idTokenHint: hint }, ctx, clock, codeId)
+    val started = startRequest({ browser: browser, client: client, redirectUri: uri, prompt: raw, maxAge: maxAge, idTokenHint: hint, codeChallenge: challenge }, ctx, clock, codeId, settings)
     all {
       requests' = requests.put(rid, started.request),
       match started.code {
@@ -569,6 +607,7 @@ module session {
           consents' = consents,
           clock' = clock,
           events' = events,
+          settings' = settings,
         }
         | Option_Code_None => all {
           accounts' = accounts,
@@ -578,6 +617,7 @@ module session {
           clock' = clock,
           events' = events,
           issuances' = issuances,
+          settings' = settings,
         }
       },
     }
@@ -601,6 +641,7 @@ module session {
           codes' = codes,
           clock' = clock,
           issuances' = issuances,
+          settings' = settings,
         }
         | Result_Advance_Refusal_Err(_) => all {
           false,
@@ -612,6 +653,7 @@ module session {
           clock' = clock,
           events' = events,
           issuances' = issuances,
+          settings' = settings,
         }
       },
     }
@@ -635,6 +677,7 @@ module session {
           codes' = codes,
           clock' = clock,
           issuances' = issuances,
+          settings' = settings,
         }
         | Result_Advance_Refusal_Err(_) => all {
           false,
@@ -646,6 +689,7 @@ module session {
           clock' = clock,
           events' = events,
           issuances' = issuances,
+          settings' = settings,
         }
       },
     }
@@ -668,6 +712,7 @@ module session {
           codes' = codes,
           clock' = clock,
           issuances' = issuances,
+          settings' = settings,
         }
         | Result_Advance_Refusal_Err(_) => all {
           false,
@@ -679,6 +724,7 @@ module session {
           clock' = clock,
           events' = events,
           issuances' = issuances,
+          settings' = settings,
         }
       },
     }
@@ -700,6 +746,7 @@ module session {
           clock' = clock,
           events' = events,
           issuances' = issuances,
+          settings' = settings,
         }
         | Result_AuthRequest_Refusal_Err(_) => all {
           false,
@@ -711,6 +758,7 @@ module session {
           clock' = clock,
           events' = events,
           issuances' = issuances,
+          settings' = settings,
         }
       },
     }
@@ -736,6 +784,7 @@ module session {
               consents' = consents,
               clock' = clock,
               events' = events,
+              settings' = settings,
             }
             | Option_Code_None => all {
               false,
@@ -747,6 +796,7 @@ module session {
               clock' = clock,
               events' = events,
               issuances' = issuances,
+              settings' = settings,
             }
           },
         }
@@ -760,6 +810,7 @@ module session {
           clock' = clock,
           events' = events,
           issuances' = issuances,
+          settings' = settings,
         }
       },
     }
@@ -779,6 +830,7 @@ module session {
       clock' = clock,
       events' = events,
       issuances' = issuances,
+      settings' = settings,
     }
   }
   

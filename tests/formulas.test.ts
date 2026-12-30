@@ -54,7 +54,7 @@ const requestOf = (fields: {
     prompts: fields.prompts ?? set(),
     maxAge: fields.maxAge ?? none,
     idTokenHint: fields.idTokenHint ?? none,
-    codeChallenge: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
+    codeChallenge: { kind: "variant", tag: "Some", payload: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM" },
     state: fields.state ?? withPayload("Issued", "k1"),
   });
 

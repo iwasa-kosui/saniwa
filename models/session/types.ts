@@ -188,6 +188,9 @@ export const registrationKit = defineRuleKit(
   "RegistrationFindings",
 );
 
+export const PkceRequirement = defineEnum("PkceRequirement", ["PublicClients", "AllClients"]);
+export const OpSettings = defineRecord("OpSettings", { pkce: PkceRequirement });
+
 export const Authentication = defineRecord("Authentication", { account: AccountId, at: intT });
 
 export const PendingState = defineRecord("PendingState", {
@@ -207,7 +210,7 @@ export const AuthRequest = defineRecord("AuthRequest", {
   prompts: setOf(Prompt),
   maxAge: optionOf(Duration),
   idTokenHint: optionOf(AccountId),
-  codeChallenge: CodeChallenge,
+  codeChallenge: optionOf(CodeChallenge),
   state: RequestState,
 });
 
@@ -218,14 +221,14 @@ export const StartParams = defineRecord("StartParams", {
   prompt: PromptParam,
   maxAge: optionOf(Duration),
   idTokenHint: optionOf(AccountId),
-  codeChallenge: CodeChallenge,
+  codeChallenge: optionOf(CodeChallenge),
 });
 
 export const Code = defineRecord("Code", {
   account: AccountId,
   client: ClientId,
   redirectUri: RedirectUri,
-  codeChallenge: CodeChallenge,
+  codeChallenge: optionOf(CodeChallenge),
   authTime: intT,
   expiresAt: intT,
   state: CodeState,
@@ -251,7 +254,7 @@ export const ExchangeInput = defineRecord("ExchangeInput", {
   client: ClientId,
   credentials: ClientCredentials,
   redirectUri: RedirectUri,
-  verifier: CodeVerifier,
+  verifier: optionOf(CodeVerifier),
 });
 
 export const Decision = defineSum("Decision", { NeedsOperation: Operation, Ready: AccountId });
@@ -284,7 +287,7 @@ export const Grant = defineRecord("Grant", {
   client: ClientId,
   credentials: ClientCredentials,
   redirectUri: RedirectUri,
-  verifier: CodeVerifier,
+  verifier: optionOf(CodeVerifier),
   at: intT,
 });
 
@@ -296,6 +299,6 @@ export const allTypes = [
   Authentication, PendingState, RequestState, Consent, AuthRequest, StartParams, Code, Token, Context, Advance, Started, Granted,
   ExchangeInput, Decision, Authorization, Event, Cancellation, Issuance, Grant,
   ApplicationType, UriError, UriScheme, UriHost, UriPath, UriQuery, UriUserinfo, UriPort, UriFragment, SchemeLabel, HostLabel, UriParts,
-  ClientSecret, ClientAuthentication, ClientCredentials, ClientRegistration,
+  PkceRequirement, OpSettings, ClientSecret, ClientAuthentication, ClientCredentials, ClientRegistration,
   ...registrationKit.types,
 ] as const;

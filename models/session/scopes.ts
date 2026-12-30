@@ -15,6 +15,7 @@ import {
   maxAgeHonored,
   maxAgeZeroAuthenticated,
   nonePendingNever,
+  pkceEnforced,
   portVariesOnlyForNativeLoopback,
   reachBasicExchange,
   reachCancelled,
@@ -24,6 +25,7 @@ import {
   reachCreate,
   reachCustomScheme,
   reachExchange,
+  reachExchangeWithoutPkce,
   reachHint,
   reachHintMismatch,
   reachLogin,
@@ -40,6 +42,7 @@ import {
   reachNone,
   reachNoPrompt,
   reachNoRedirect,
+  reachPkceMissing,
   reachPostExchange,
   reachPublicExchange,
   reachReplayRevoked,
@@ -55,7 +58,7 @@ import {
   singleExchange,
   webSecureScheme,
 } from "./invariants.ts";
-import { AccountId, BrowserId, ClientCredentials, ClientId, ClientSecret, CodeId, CodeVerifier, Duration, PromptParam, RedirectUri, RequestId, TokenId } from "./types.ts";
+import { AccountId, BrowserId, ClientCredentials, ClientId, ClientSecret, CodeId, CodeVerifier, Duration, PkceRequirement, PromptParam, RedirectUri, RequestId, TokenId } from "./types.ts";
 import {
   accountIds,
   browserIds,
@@ -71,6 +74,7 @@ import {
   logoutAction,
   maxAgeChoices,
   maxTime,
+  pkceChoices,
   promptChoices,
   registerAction,
   requestIds,
@@ -101,8 +105,9 @@ type Choices = {
   readonly hints: readonly (string | undefined)[];
   readonly uris: readonly UriLabel[];
   readonly prompts: readonly PromptValue[];
-  readonly verifiers: readonly VerifierLabel[];
+  readonly verifiers: readonly (VerifierLabel | undefined)[];
   readonly credentials: readonly CredentialChoice[];
+  readonly pkce: readonly ("PublicClients" | "AllClients")[];
   readonly scenarios: readonly number[];
 };
 
@@ -146,9 +151,13 @@ const valuesOf = (c: Choices) => [
   scopeValue(promptChoices, setLit(PromptParam, ...c.prompts.map((p) => PromptParam.lit(p)))),
   scopeValue(
     verifierChoices,
-    setLit(CodeVerifier, ...c.verifiers.map((v) => CodeVerifier.lit(concreteOf(verifierRepresentatives, v)))),
+    setLit(
+      optionOf(CodeVerifier),
+      ...c.verifiers.map((v) => (v === undefined ? none(CodeVerifier) : some(CodeVerifier.lit(concreteOf(verifierRepresentatives, v))))),
+    ),
   ),
   scopeValue(credentialChoices, setLit(ClientCredentials, ...c.credentials.map(credentialsOf))),
+  scopeValue(pkceChoices, setLit(PkceRequirement, ...c.pkce.map((p) => PkceRequirement.of(p)))),
   scopeValue(scenarioChoices, setLit(intT, ...c.scenarios.map((n) => int(n)))),
 ];
 
@@ -166,6 +175,7 @@ const base: Choices = {
   prompts: [""],
   verifiers: ["verifier_rfc"],
   credentials: ["none"],
+  pkce: ["AllClients"],
   scenarios: [1],
 };
 
@@ -546,8 +556,33 @@ export const clientAuthentication = defineScope({
   ],
 });
 
+export const pkceSettings = defineScope({
+  name: "pkceSettings",
+  summary:
+    "PKCE を必須とする対象の設定。code_challenge の欠落、code_verifier の欠落、code_challenge の無いコードに code_verifier を付けた交換を、機密クライアントと公開クライアントで組み合わせる",
+  values: valuesOf({
+    ...base,
+    clients: ["c1", "c4"],
+    requests: 2,
+    codes: 2,
+    tokens: 2,
+    uris: ["uri_callback", "uri_web_loopback"],
+    verifiers: [undefined, "verifier_rfc", "verifier_a"],
+    credentials: ["none", ["basic", "secret_1"]],
+    pkce: ["PublicClients", "AllClients"],
+    scenarios: [0, 4],
+  }),
+  actions: [startRequestAction, exchangeAction],
+  invariants: [pkceEnforced, exchangeBound],
+  reaches: [reachExchangeWithoutPkce, reachPkceMissing, reachPublicExchange],
+  mutants: ["acceptMissingChallenge", "publicPkceOptional", "acceptMissingVerifier", "acceptPkceDowngrade"],
+  excluded: [
+    "クライアントは client_secret_basic (c1) と公開 (c4) の2個、リクエストは2個を選ぶ。OP の設定は開始時に決まり、途中で変わらない。認証と同意の操作は扱わない。code_challenge_method は扱わない",
+  ],
+});
+
 export const scopes = [
   promptNone, promptLogin, promptLoginHint, promptConsent, promptSelectAccount, promptCreate, promptAbsent, promptCombination,
   maxAge, maxAgeTabs, idTokenHint, maxAgeHint, concurrentRequests, foreignBrowser, exchangeBinding, exchangeReplay, invalidRequest,
-  redirectUriMatch, redirectUriExchange, clientAuthentication,
+  redirectUriMatch, redirectUriExchange, clientAuthentication, pkceSettings,
 ] as const;

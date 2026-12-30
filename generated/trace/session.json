@@ -1,7 +1,7 @@
 {
   "format": "saniwa-trace/2",
   "module": "session",
-  "hash": "sha256:5961ce984a6597ee8fc0f22cd6160b6a70c6433d3983a4963c55c11ff88e44d5",
+  "hash": "sha256:65097c83443a8487b3508c1d6e915b62105487568985c1ff59cc2d508abac8e6",
   "documents": [
     {
       "id": "oidc-core",
@@ -1034,6 +1034,8 @@
         "session/invariant/exchange-bound"
       ],
       "mutants": [
+        "acceptMissingVerifier",
+        "acceptPkceDowngrade",
         "exchangePortDifference",
         "ignoreClientBinding",
         "ignoreExpiry",
@@ -1102,6 +1104,8 @@
         "session/invariant/single-exchange"
       ],
       "mutants": [
+        "acceptMissingVerifier",
+        "acceptPkceDowngrade",
         "allowCodeReuse",
         "exchangePortDifference",
         "ignoreClientBinding",
@@ -1163,6 +1167,8 @@
         "session/invariant/exchange-bound"
       ],
       "mutants": [
+        "acceptMissingVerifier",
+        "acceptPkceDowngrade",
         "exchangePortDifference",
         "ignoreClientBinding",
         "ignoreExpiry",
@@ -1820,6 +1826,8 @@
         "session/invariant/exchange-bound"
       ],
       "mutants": [
+        "acceptMissingVerifier",
+        "acceptPkceDowngrade",
         "exchangePortDifference",
         "ignoreClientBinding",
         "ignoreExpiry",
@@ -1852,6 +1860,8 @@
         "session/invariant/exchange-bound"
       ],
       "mutants": [
+        "acceptMissingVerifier",
+        "acceptPkceDowngrade",
         "exchangePortDifference",
         "ignoreClientBinding",
         "ignoreExpiry",
@@ -1998,6 +2008,7 @@
       "checkedByItems": false,
       "notApplied": null,
       "constraints": [
+        "session/start/pkce-missing",
         "session/start/prompt-rejected"
       ],
       "notCountedConstraints": [],
@@ -2376,6 +2387,8 @@
         "session/invariant/exchange-bound"
       ],
       "mutants": [
+        "acceptMissingVerifier",
+        "acceptPkceDowngrade",
         "exchangePortDifference",
         "ignoreClientBinding",
         "ignoreExpiry",
@@ -2413,6 +2426,8 @@
         "session/invariant/single-exchange"
       ],
       "mutants": [
+        "acceptMissingVerifier",
+        "acceptPkceDowngrade",
         "allowCodeReuse",
         "exchangePortDifference",
         "ignoreClientBinding",
@@ -2476,6 +2491,8 @@
         "session/invariant/exchange-bound"
       ],
       "mutants": [
+        "acceptMissingVerifier",
+        "acceptPkceDowngrade",
         "exchangePortDifference",
         "ignoreClientBinding",
         "ignoreExpiry",
@@ -2580,6 +2597,8 @@
         "session/invariant/exchange-bound"
       ],
       "mutants": [
+        "acceptMissingVerifier",
+        "acceptPkceDowngrade",
         "exchangePortDifference",
         "ignoreClientBinding",
         "ignoreExpiry",
@@ -2603,10 +2622,17 @@
       "items": [],
       "checkedByItems": false,
       "notApplied": null,
-      "constraints": [],
+      "constraints": [
+        "session/start/pkce-missing"
+      ],
       "notCountedConstraints": [],
-      "invariants": [],
-      "mutants": []
+      "invariants": [
+        "session/invariant/pkce-enforced"
+      ],
+      "mutants": [
+        "acceptMissingChallenge",
+        "publicPkceOptional"
+      ]
     },
     {
       "id": "rfc7636/code-challenge/no-expose",
@@ -2644,7 +2670,7 @@
       "leadIn": null,
       "items": [],
       "checkedByItems": false,
-      "notApplied": "RP が主体である。モデルの認可リクエストは code_challenge を必ず持つ。",
+      "notApplied": "RP が主体である。OP が code_challenge の無いリクエストを拒否する条件は、rfc7636/code-challenge/missing-error と設定が扱う。",
       "constraints": [],
       "notCountedConstraints": [],
       "invariants": [],
@@ -2711,7 +2737,7 @@
       "leadIn": null,
       "items": [],
       "checkedByItems": false,
-      "notApplied": "RP が主体である。モデルのクライアントは S256 の code_challenge だけを送る。",
+      "notApplied": "RP が主体である。モデルのクライアントは、code_challenge を送るときは S256 だけを使う。",
       "constraints": [],
       "notCountedConstraints": [],
       "invariants": [],
@@ -2795,6 +2821,8 @@
         "session/invariant/exchange-bound"
       ],
       "mutants": [
+        "acceptMissingVerifier",
+        "acceptPkceDowngrade",
         "exchangePortDifference",
         "ignoreClientBinding",
         "ignoreExpiry",
@@ -3336,6 +3364,167 @@
       "mutants": []
     },
     {
+      "id": "rfc9700/pkce/confidential-clients",
+      "title": "機密クライアントにも PKCE を推奨する",
+      "document": "rfc9700",
+      "section": "2.1.1",
+      "url": "https://www.rfc-editor.org/rfc/rfc9700.html#section-2.1.1",
+      "keyword": "RECOMMENDED",
+      "obligation": "推奨",
+      "quote": "For confidential clients, the use of PKCE [RFC7636] is RECOMMENDED",
+      "quoteVerified": true,
+      "subject": "RP",
+      "condition": "機密クライアントが認可コードを使うとき",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/pkce/all-required"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "mutants": []
+    },
+    {
+      "id": "rfc9700/pkce/detect-support",
+      "title": "PKCE への対応を検出する手段を提供する",
+      "document": "rfc9700",
+      "section": "2.1.1",
+      "url": "https://www.rfc-editor.org/rfc/rfc9700.html#section-2.1.1",
+      "keyword": "MUST",
+      "obligation": "必須",
+      "quote": "Authorization servers MUST provide a way to detect their support for PKCE",
+      "quoteVerified": true,
+      "subject": "OP",
+      "condition": "なし",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "mutants": []
+    },
+    {
+      "id": "rfc9700/pkce/downgrade",
+      "title": "code_challenge が無かったコードに、code_verifier を付けた交換を拒否する",
+      "document": "rfc9700",
+      "section": "2.1.1",
+      "url": "https://www.rfc-editor.org/rfc/rfc9700.html#section-2.1.1",
+      "keyword": "MUST",
+      "obligation": "必須",
+      "quote": "accepted only if a code_challenge parameter was present in the authorization request",
+      "quoteVerified": true,
+      "subject": "OP",
+      "condition": "トークンリクエストが code_verifier を含むとき",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/exchange/no-pkce-downgrade"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [
+        "session/invariant/exchange-bound"
+      ],
+      "mutants": [
+        "acceptMissingVerifier",
+        "acceptPkceDowngrade",
+        "exchangePortDifference",
+        "ignoreClientBinding",
+        "ignoreExpiry",
+        "ignoreRedirectBinding",
+        "ignoreVerifier"
+      ]
+    },
+    {
+      "id": "rfc9700/pkce/enforce-verifier",
+      "title": "code_challenge があれば code_verifier の正しい使用を強制する",
+      "document": "rfc9700",
+      "section": "2.1.1",
+      "url": "https://www.rfc-editor.org/rfc/rfc9700.html#section-2.1.1",
+      "keyword": "MUST",
+      "obligation": "必須",
+      "quote": "the authorization server MUST enforce the correct usage of code_verifier at the token endpoint",
+      "quoteVerified": true,
+      "subject": "OP",
+      "condition": "クライアントが有効な code_challenge を認可リクエストで送ったとき",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/exchange/verifier-match"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [
+        "session/invariant/exchange-bound"
+      ],
+      "mutants": [
+        "acceptMissingVerifier",
+        "acceptPkceDowngrade",
+        "exchangePortDifference",
+        "ignoreClientBinding",
+        "ignoreExpiry",
+        "ignoreRedirectBinding",
+        "ignoreVerifier"
+      ]
+    },
+    {
+      "id": "rfc9700/pkce/public-clients",
+      "title": "公開クライアントは PKCE を使う",
+      "document": "rfc9700",
+      "section": "2.1.1",
+      "url": "https://www.rfc-editor.org/rfc/rfc9700.html#section-2.1.1",
+      "keyword": "MUST",
+      "obligation": "必須",
+      "quote": "Public clients MUST use PKCE",
+      "quoteVerified": true,
+      "subject": "RP",
+      "condition": "公開クライアントが認可コードを使うとき",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/pkce/public-required"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [
+        "session/invariant/pkce-enforced"
+      ],
+      "mutants": [
+        "acceptMissingChallenge",
+        "publicPkceOptional"
+      ]
+    },
+    {
+      "id": "rfc9700/pkce/support",
+      "title": "PKCE に対応する",
+      "document": "rfc9700",
+      "section": "2.1.1",
+      "url": "https://www.rfc-editor.org/rfc/rfc9700.html#section-2.1.1",
+      "keyword": "MUST",
+      "obligation": "必須",
+      "quote": "Authorization servers MUST support PKCE",
+      "quoteVerified": true,
+      "subject": "OP",
+      "condition": "なし",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/exchange/verifier-match"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "mutants": []
+    },
+    {
       "id": "rfc9700/redirect-uri/exact-equal",
       "title": "登録済みの URI と認可リクエストの URI が等しいことを確認する",
       "document": "rfc9700",
@@ -3585,6 +3774,7 @@
       ],
       "constraints": [
         "session/client-auth/public",
+        "session/pkce/public-required",
         "session/registration/clients"
       ],
       "invariants": []
@@ -4113,6 +4303,36 @@
       ],
       "invariants": [
         "session/invariant/foreign-browser-denied"
+      ]
+    },
+    {
+      "id": "saniwa/settings/pkce-all-clients",
+      "title": "PKCE は、すべてのクライアントに必須とする設定を基本にする",
+      "reason": "機密クライアントでも、PKCE は認可コードの差し込みを防ぐ。緩い設定は、明示的に選んだときだけ使う。",
+      "relates": [
+        "rfc9700/pkce/confidential-clients"
+      ],
+      "constraints": [
+        "session/pkce/all-required"
+      ],
+      "invariants": []
+    },
+    {
+      "id": "saniwa/settings/pkce-requirement",
+      "title": "PKCE を必須にする対象を、すべてのクライアントか、公開クライアントだけかから選ぶ",
+      "reason": "公開クライアントに PKCE を必須にしない設定は設けない。RFC 9700 が公開クライアントに PKCE を義務づけており、緩める設定があると誤って無効にできてしまう。機密クライアントには推奨にとどまるため、PKCE に対応していない既存のクライアントを受け入れられるように、OP の設定で選べるようにする。",
+      "relates": [
+        "rfc7636/code-challenge/missing-error",
+        "rfc9700/pkce/confidential-clients",
+        "rfc9700/pkce/public-clients"
+      ],
+      "constraints": [
+        "session/pkce/all-required",
+        "session/pkce/public-required",
+        "session/start/pkce-missing"
+      ],
+      "invariants": [
+        "session/invariant/pkce-enforced"
       ]
     },
     {
@@ -4806,6 +5026,21 @@
       ]
     },
     {
+      "id": "session/exchange/no-pkce-downgrade",
+      "title": "code_challenge の無い認可リクエストで発行したコードは、code_verifier を付けた交換を拒否する",
+      "kind": "condition",
+      "host": "関数 verifierMatches",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "rfc9700/pkce/downgrade",
+          "treatment": "asRequired"
+        }
+      ]
+    },
+    {
       "id": "session/exchange/not-expired",
       "title": "有効期限を過ぎた認可コードは交換できない",
       "kind": "condition",
@@ -4873,7 +5108,7 @@
     },
     {
       "id": "session/exchange/verifier-match",
-      "title": "code_verifier から計算した code_challenge が、保持した値と一致しなければ invalid_grant を返す",
+      "title": "code_verifier が無いか、計算した code_challenge が保持した値と一致しなければ invalid_grant を返す",
       "kind": "condition",
       "host": "関数 verifierMatches",
       "applied": true,
@@ -4892,6 +5127,16 @@
         {
           "kind": "requirement",
           "id": "rfc7636/s256/definition",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc9700/pkce/enforce-verifier",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc9700/pkce/support",
           "treatment": "asRequired"
         }
       ]
@@ -5498,6 +5743,54 @@
         {
           "kind": "decision",
           "id": "saniwa/request/pending-only"
+        }
+      ]
+    },
+    {
+      "id": "session/pkce/all-required",
+      "title": "設定がすべてのクライアントを対象とするなら、機密クライアントにも PKCE を必須とする",
+      "kind": "condition",
+      "host": "関数 pkceRequired",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "rfc9700/pkce/confidential-clients",
+          "treatment": "stricter",
+          "reason": "RECOMMENDED を、設定で選んだときに必須とする。"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/settings/pkce-requirement"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/settings/pkce-all-clients"
+        }
+      ]
+    },
+    {
+      "id": "session/pkce/public-required",
+      "title": "公開クライアントには、設定によらず PKCE を必須とする",
+      "kind": "condition",
+      "host": "関数 pkceRequired",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "rfc9700/pkce/public-clients",
+          "treatment": "partial",
+          "reason": "クライアントの義務を、OP が code_challenge の無いリクエストを拒否することで強制する。"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/client/type-from-authentication"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/settings/pkce-requirement"
         }
       ]
     },
@@ -6671,6 +6964,31 @@
       ]
     },
     {
+      "id": "session/start/pkce-missing",
+      "title": "PKCE が必須のクライアントのリクエストに code_challenge が無ければ、invalid_request の失敗にする",
+      "kind": "condition",
+      "host": "関数 startRequest",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "rfc7636/code-challenge/missing-error",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc6749/error-response/invalid-request",
+          "treatment": "partial",
+          "reason": "invalid_request の定義のうち、必須のパラメーターの欠落だけを扱う。"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/settings/pkce-requirement"
+        }
+      ]
+    },
+    {
       "id": "session/start/prompt-rejected",
       "title": "prompt を分解できなければ、invalid_request の失敗にする",
       "kind": "branch",
@@ -7108,6 +7426,16 @@
         },
         {
           "kind": "requirement",
+          "id": "rfc9700/pkce/enforce-verifier",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc9700/pkce/downgrade",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
           "id": "rfc7636/code-challenge/bind-to-code",
           "treatment": "partial",
           "reason": "code_challenge の保持と照合だけを扱う。code_challenge_method を保持せず、S256 だけを扱う。"
@@ -7131,6 +7459,8 @@
         }
       ],
       "mutants": [
+        "acceptMissingVerifier",
+        "acceptPkceDowngrade",
         "exchangePortDifference",
         "ignoreClientBinding",
         "ignoreExpiry",
@@ -7348,6 +7678,32 @@
       ],
       "mutants": [
         "pendingForNone"
+      ]
+    },
+    {
+      "id": "session/invariant/pkce-enforced",
+      "name": "pkceEnforced",
+      "title": "PKCE が必須のクライアントに、code_challenge なしで操作を求めず、コードも発行しない",
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "rfc7636/code-challenge/missing-error",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc9700/pkce/public-clients",
+          "treatment": "partial",
+          "reason": "クライアントの義務を、OP が拒否することで強制する。"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/settings/pkce-requirement"
+        }
+      ],
+      "mutants": [
+        "acceptMissingChallenge",
+        "publicPkceOptional"
       ]
     },
     {
@@ -7607,6 +7963,24 @@
       "summary": "開始元と異なるブラウザの操作も受け付ける"
     },
     {
+      "name": "acceptMissingChallenge",
+      "invariant": "pkceEnforced",
+      "invariantId": "session/invariant/pkce-enforced",
+      "summary": "code_challenge が無くても、リクエストを拒否しない"
+    },
+    {
+      "name": "acceptMissingVerifier",
+      "invariant": "exchangeBound",
+      "invariantId": "session/invariant/exchange-bound",
+      "summary": "code_challenge があるコードを、code_verifier なしで交換できる"
+    },
+    {
+      "name": "acceptPkceDowngrade",
+      "invariant": "exchangeBound",
+      "invariantId": "session/invariant/exchange-bound",
+      "summary": "code_challenge の無いコードを、code_verifier を付けて交換できる"
+    },
+    {
       "name": "allowCodeReuse",
       "invariant": "singleExchange",
       "invariantId": "session/invariant/single-exchange",
@@ -7707,6 +8081,12 @@
       "invariant": "nonePendingNever",
       "invariantId": "session/invariant/none-never-pending",
       "summary": "prompt=none でも操作が必要なら操作待ちにする"
+    },
+    {
+      "name": "publicPkceOptional",
+      "invariant": "pkceEnforced",
+      "invariantId": "session/invariant/pkce-enforced",
+      "summary": "公開クライアントの PKCE も、設定によって省略できる"
     },
     {
       "name": "registerWebHttp",
@@ -7836,11 +8216,6 @@
       "reason": "code_challenge を認可コードに紐づけることは、認可コードの作成時のフィールドの代入で、条件を持たない。紐づけを制約として書けないため、制約は無い。code_challenge_method は保持せず、S256 だけを扱う。交換で照合する不変条件 (exchangeBound) が、code_challenge の紐づけの欠落を間接的に検出する。"
     },
     {
-      "requirement": "rfc7636/code-challenge/missing-error",
-      "lacks": "制約と不変条件",
-      "reason": "モデルの認可リクエストは code_challenge を必ず持ち、省略する入力が無い。公開クライアントに PKCE を要求するサーバーの設定もモデルに無いため、code_challenge が無いときにエラーを返す制約も、確認する不変条件も無い。"
-    },
-    {
       "requirement": "rfc7636/code-challenge/no-expose",
       "lacks": "制約と不変条件",
       "reason": "code_challenge を他者が取り出せる形でクライアントのリクエストに含めないことは、モデルに通信の経路と第三者が無いため、扱っていない。"
@@ -7854,6 +8229,16 @@
       "requirement": "rfc8252/client-auth/shared-secret-as-public",
       "lacks": "不変条件",
       "reason": "ネイティブクライアントの認証情報は、登録時の規則 (registrationFindings) で拒否する。モデル検査の不変条件では確認していない。"
+    },
+    {
+      "requirement": "rfc9700/pkce/detect-support",
+      "lacks": "制約と不変条件",
+      "reason": "OP のメタデータ (code_challenge_methods_supported) を返す処理がモデルに無いため、制約も、確認する不変条件も無い。"
+    },
+    {
+      "requirement": "rfc9700/pkce/support",
+      "lacks": "不変条件",
+      "reason": "PKCE を使った交換が成功することは、到達確認 (reachExchange) で確認する。到達確認は不変条件ではないため、確認する不変条件は無い。"
     }
   ],
   "notApplied": [
@@ -7903,7 +8288,7 @@
     },
     {
       "requirement": "rfc7636/code-challenge/required",
-      "reason": "RP が主体である。モデルの認可リクエストは code_challenge を必ず持つ。"
+      "reason": "RP が主体である。OP が code_challenge の無いリクエストを拒否する条件は、rfc7636/code-challenge/missing-error と設定が扱う。"
     },
     {
       "requirement": "rfc7636/code-verifier/entropy",
@@ -7911,7 +8296,7 @@
     },
     {
       "requirement": "rfc7636/s256/client-must-use",
-      "reason": "RP が主体である。モデルのクライアントは S256 の code_challenge だけを送る。"
+      "reason": "RP が主体である。モデルのクライアントは、code_challenge を送るときは S256 だけを使う。"
     },
     {
       "requirement": "rfc8252/loopback/bind-both",

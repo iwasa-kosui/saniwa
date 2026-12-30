@@ -64,6 +64,7 @@ import {
   Issuance,
   NoRedirectReason,
   Operation,
+  OpSettings,
   PendingState,
   Prompt,
   PromptError,
@@ -80,7 +81,7 @@ import {
   TokenId,
   TokenState,
 } from "./types.ts";
-import { clientAuthenticated, clientAuthFns } from "./client-auth.ts";
+import { clientAuthenticated, clientAuthFns, pkceRequired } from "./client-auth.ts";
 import * as dec from "./decisions.ts";
 import { effectiveApplicationType, interpretUri, redirectUriFns, redirectUriMatches, registeredClients, uriExactMatch } from "./redirect-uri.ts";
 import * as rq from "./requirements.ts";
@@ -834,14 +835,15 @@ type FailureX = typeof exampleFailure;
 const exampleState = RequestState.of("Failed", exampleFailure);
 type RequestStateX = typeof exampleState;
 
-export const startRequest = fn4(
+export const startRequest = fn5(
   spec("startRequest", "認可リクエストを検証して開始する。宛先の誤りはリダイレクトを伴わない失敗にする"),
   param("params", StartParams),
   param("ctx", Context),
   param("now", intT),
   param("codeId", CodeId),
+  param("settings", OpSettings),
   Started,
-  (params, ctx, now, codeId) => {
+  (params, ctx, now, codeId, settings) => {
     const requestOf = (prompts: PromptsX, state: RequestStateX) =>
       AuthRequest.make({
         browser: params.get("browser"),
@@ -886,23 +888,39 @@ export const startRequest = fn4(
             ifElse(
               hasPromptConflict.call(prompts),
               failed(prompts, Failure.of("Redirected", RedirectError.of("InvalidRequest"))),
-              letIn("base", requestOf(prompts, RequestState.of("Pending", initialPending)), (base) =>
-                matchSum(
-                  authorize.call(base, initialPending, ctx, now),
+              ifElse(
+                constraint(
                   {
-                    Waiting: arm("pending", (pending) =>
-                      Started.make({ request: base.with({ state: RequestState.of("Pending", pending) }), code: none(Code) })),
-                    Granted: arm("code", (code) =>
-                      Started.make({ request: base.with({ state: RequestState.of("Issued", codeId) }), code: some(code) })),
-                    Rejected: arm("failure", (failure) =>
-                      Started.make({ request: base.with({ state: RequestState.of("Failed", failure) }), code: none(Code) })),
+                    id: "session/start/pkce-missing",
+                    title: "PKCE が必須のクライアントのリクエストに code_challenge が無ければ、invalid_request の失敗にする",
+                    basis: [
+                      applies(rq.pkceMissingChallenge),
+                      partial(rq.rfcInvalidRequest, "invalid_request の定義のうち、必須のパラメーターの欠落だけを扱う。"),
+                      byDecision(dec.pkceSetting),
+                    ],
                   },
-                  {
-                    id: "session/start/authorization-outcome",
-                    title: "認可の結果を、リクエストの状態に対応づける",
-                    basis: [byDecision(dec.authorizationOutcome)],
-                  },
-                )),
+                  params.get("codeChallenge").eq(none(CodeChallenge))
+                    .and(pkceRequired.call(settings, registeredClients.at(params.get("client")).get("authentication"))),
+                ),
+                failed(prompts, Failure.of("Redirected", RedirectError.of("InvalidRequest"))),
+                letIn("base", requestOf(prompts, RequestState.of("Pending", initialPending)), (base) =>
+                  matchSum(
+                    authorize.call(base, initialPending, ctx, now),
+                    {
+                      Waiting: arm("pending", (pending) =>
+                        Started.make({ request: base.with({ state: RequestState.of("Pending", pending) }), code: none(Code) })),
+                      Granted: arm("code", (code) =>
+                        Started.make({ request: base.with({ state: RequestState.of("Issued", codeId) }), code: some(code) })),
+                      Rejected: arm("failure", (failure) =>
+                        Started.make({ request: base.with({ state: RequestState.of("Failed", failure) }), code: none(Code) })),
+                    },
+                    {
+                      id: "session/start/authorization-outcome",
+                      title: "認可の結果を、リクエストの状態に対応づける",
+                      basis: [byDecision(dec.authorizationOutcome)],
+                    },
+                  )),
+              ),
             )),
         }),
     });
@@ -1461,19 +1479,34 @@ export const redirectMatches = fn2(
 );
 
 export const verifierMatches = fn2(
-  spec("verifierMatches", "code_verifier から計算した S256 の code_challenge が、コードに束縛した値と一致するか判定する"),
+  spec("verifierMatches", "code_verifier の有無と、計算した S256 の code_challenge が、コードに束縛した値と一致するか判定する"),
   param("code", Code),
-  param("verifier", CodeVerifier),
+  param("verifier", optionOf(CodeVerifier)),
   boolT,
   (code, verifier) =>
-    constraint(
-      {
-        id: "session/exchange/verifier-match",
-        title: "code_verifier から計算した code_challenge が、保持した値と一致しなければ invalid_grant を返す",
-        basis: [applies(rq.pkceVerify), applies(rq.pkceVerifyContinue), applies(rq.pkceS256)],
-      },
-      s256Challenge.call(verifier).eq(code.get("codeChallenge")),
-    ),
+    matchOption(code.get("codeChallenge"), {
+      Some: arm("challenge", (challenge) =>
+        constraint(
+          {
+            id: "session/exchange/verifier-match",
+            title: "code_verifier が無いか、計算した code_challenge が保持した値と一致しなければ invalid_grant を返す",
+            basis: [applies(rq.pkceVerify), applies(rq.pkceVerifyContinue), applies(rq.pkceS256), applies(rq.rfc9700PkceEnforce), applies(rq.rfc9700PkceSupport)],
+          },
+          matchOption(verifier, {
+            Some: arm("presented", (presented) => s256Challenge.call(presented).eq(challenge)),
+            None: () => bool(false),
+          }),
+        )),
+      None: () =>
+        constraint(
+          {
+            id: "session/exchange/no-pkce-downgrade",
+            title: "code_challenge の無い認可リクエストで発行したコードは、code_verifier を付けた交換を拒否する",
+            basis: [applies(rq.rfc9700PkceDowngrade)],
+          },
+          verifier.eq(none(CodeVerifier)),
+        ),
+    }),
 );
 
 export const notExpired = fn2(

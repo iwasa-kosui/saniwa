@@ -1,8 +1,8 @@
 # session: 規格の要求と制約の対応
 
 - 形式: saniwa-trace/2
-- ハッシュ: sha256:5961ce984a6597ee8fc0f22cd6160b6a70c6433d3983a4963c55c11ff88e44d5
-- 要求 130 件、設計判断 51 件、制約 136 件、不変条件 21 件、変異 29 件
+- ハッシュ: sha256:65097c83443a8487b3508c1d6e915b62105487568985c1ff59cc2d508abac8e6
+- 要求 136 件、設計判断 53 件、制約 140 件、不変条件 22 件、変異 33 件
 - 引用は、原文を取得して照合した結果を quoteVerified に記録している
 
 ## 要求
@@ -541,6 +541,8 @@
 - 確認する不変条件:
   - session/invariant/exchange-bound 束縛した値と一致しない交換は成功しない。client_id、redirect_uri、code_verifier、有効期限を照合する [exchangeBound]。要求の一部だけを適用する。理由: コードが発行された client_id との一致だけを扱う。クライアント認証は grantAuthenticated が確認する。
 - 検出する変異:
+  - acceptMissingVerifier: code_challenge があるコードを、code_verifier なしで交換できる (不変条件 exchangeBound)
+  - acceptPkceDowngrade: code_challenge の無いコードを、code_verifier を付けて交換できる (不変条件 exchangeBound)
   - exchangePortDifference: コードの交換で、認可リクエストの redirect_uri とポートだけが異なる値を許す (不変条件 exchangeBound)
   - ignoreClientBinding: 交換の client_id の一致を照合しない (不変条件 exchangeBound)
   - ignoreExpiry: コードの有効期限を照合しない (不変条件 exchangeBound)
@@ -579,6 +581,8 @@
   - session/invariant/exchange-bound 束縛した値と一致しない交換は成功しない。client_id、redirect_uri、code_verifier、有効期限を照合する [exchangeBound]。要求の一部だけを適用する。理由: 有効性のうち、有効期限内であることだけを扱う。
   - session/invariant/single-exchange 1つのコードの交換は最大1回成功する [singleExchange]。要求の一部だけを適用する。理由: 有効性のうち、使用済みでないことだけを扱う。
 - 検出する変異:
+  - acceptMissingVerifier: code_challenge があるコードを、code_verifier なしで交換できる (不変条件 exchangeBound)
+  - acceptPkceDowngrade: code_challenge の無いコードを、code_verifier を付けて交換できる (不変条件 exchangeBound)
   - allowCodeReuse: 使用済みコードの再提示を拒否しない (不変条件 singleExchange)
   - exchangePortDifference: コードの交換で、認可リクエストの redirect_uri とポートだけが異なる値を許す (不変条件 exchangeBound)
   - ignoreClientBinding: 交換の client_id の一致を照合しない (不変条件 exchangeBound)
@@ -617,6 +621,8 @@
 - 確認する不変条件:
   - session/invariant/exchange-bound 束縛した値と一致しない交換は成功しない。client_id、redirect_uri、code_verifier、有効期限を照合する [exchangeBound]。要求どおりに適用する
 - 検出する変異:
+  - acceptMissingVerifier: code_challenge があるコードを、code_verifier なしで交換できる (不変条件 exchangeBound)
+  - acceptPkceDowngrade: code_challenge の無いコードを、code_verifier を付けて交換できる (不変条件 exchangeBound)
   - exchangePortDifference: コードの交換で、認可リクエストの redirect_uri とポートだけが異なる値を許す (不変条件 exchangeBound)
   - ignoreClientBinding: 交換の client_id の一致を照合しない (不変条件 exchangeBound)
   - ignoreExpiry: コードの有効期限を照合しない (不変条件 exchangeBound)
@@ -1047,6 +1053,8 @@
 - 確認する不変条件:
   - session/invariant/exchange-bound 束縛した値と一致しない交換は成功しない。client_id、redirect_uri、code_verifier、有効期限を照合する [exchangeBound]。要求どおりに適用する
 - 検出する変異:
+  - acceptMissingVerifier: code_challenge があるコードを、code_verifier なしで交換できる (不変条件 exchangeBound)
+  - acceptPkceDowngrade: code_challenge の無いコードを、code_verifier を付けて交換できる (不変条件 exchangeBound)
   - exchangePortDifference: コードの交換で、認可リクエストの redirect_uri とポートだけが異なる値を許す (不変条件 exchangeBound)
   - ignoreClientBinding: 交換の client_id の一致を照合しない (不変条件 exchangeBound)
   - ignoreExpiry: コードの有効期限を照合しない (不変条件 exchangeBound)
@@ -1066,6 +1074,8 @@
 - 確認する不変条件:
   - session/invariant/exchange-bound 束縛した値と一致しない交換は成功しない。client_id、redirect_uri、code_verifier、有効期限を照合する [exchangeBound]。要求どおりに適用する
 - 検出する変異:
+  - acceptMissingVerifier: code_challenge があるコードを、code_verifier なしで交換できる (不変条件 exchangeBound)
+  - acceptPkceDowngrade: code_challenge の無いコードを、code_verifier を付けて交換できる (不変条件 exchangeBound)
   - exchangePortDifference: コードの交換で、認可リクエストの redirect_uri とポートだけが異なる値を許す (不変条件 exchangeBound)
   - ignoreClientBinding: 交換の client_id の一致を照合しない (不変条件 exchangeBound)
   - ignoreExpiry: コードの有効期限を照合しない (不変条件 exchangeBound)
@@ -1152,6 +1162,7 @@
 - 節: 4.1.2.1 https://www.rfc-editor.org/rfc/rfc6749.html#section-4.1.2.1
 - 引用: The request is missing a required parameter, includes an invalid parameter value, (原文を取得して照合した)
 - 適用する制約:
+  - session/start/pkce-missing PKCE が必須のクライアントのリクエストに code_challenge が無ければ、invalid_request の失敗にする [条件、関数 startRequest]。要求の一部だけを適用する。理由: invalid_request の定義のうち、必須のパラメーターの欠落だけを扱う。
   - session/start/prompt-rejected prompt を分解できなければ、invalid_request の失敗にする [分岐の腕、関数 startRequest]。要求の一部だけを適用する。理由: invalid_request の定義のうち、不正なパラメーターの値だけを扱う。
 - 確認する不変条件:
   - なし
@@ -1391,6 +1402,8 @@
 - 確認する不変条件:
   - session/invariant/exchange-bound 束縛した値と一致しない交換は成功しない。client_id、redirect_uri、code_verifier、有効期限を照合する [exchangeBound]。要求の一部だけを適用する。理由: コードが発行された client_id との一致だけを扱う。クライアント認証は grantAuthenticated が確認する。
 - 検出する変異:
+  - acceptMissingVerifier: code_challenge があるコードを、code_verifier なしで交換できる (不変条件 exchangeBound)
+  - acceptPkceDowngrade: code_challenge の無いコードを、code_verifier を付けて交換できる (不変条件 exchangeBound)
   - exchangePortDifference: コードの交換で、認可リクエストの redirect_uri とポートだけが異なる値を許す (不変条件 exchangeBound)
   - ignoreClientBinding: 交換の client_id の一致を照合しない (不変条件 exchangeBound)
   - ignoreExpiry: コードの有効期限を照合しない (不変条件 exchangeBound)
@@ -1413,6 +1426,8 @@
   - session/invariant/exchange-bound 束縛した値と一致しない交換は成功しない。client_id、redirect_uri、code_verifier、有効期限を照合する [exchangeBound]。要求の一部だけを適用する。理由: 有効性のうち、有効期限内であることだけを扱う。
   - session/invariant/single-exchange 1つのコードの交換は最大1回成功する [singleExchange]。要求の一部だけを適用する。理由: 有効性のうち、使用済みでないことだけを扱う。
 - 検出する変異:
+  - acceptMissingVerifier: code_challenge があるコードを、code_verifier なしで交換できる (不変条件 exchangeBound)
+  - acceptPkceDowngrade: code_challenge の無いコードを、code_verifier を付けて交換できる (不変条件 exchangeBound)
   - allowCodeReuse: 使用済みコードの再提示を拒否しない (不変条件 singleExchange)
   - exchangePortDifference: コードの交換で、認可リクエストの redirect_uri とポートだけが異なる値を許す (不変条件 exchangeBound)
   - ignoreClientBinding: 交換の client_id の一致を照合しない (不変条件 exchangeBound)
@@ -1449,6 +1464,8 @@
 - 確認する不変条件:
   - session/invariant/exchange-bound 束縛した値と一致しない交換は成功しない。client_id、redirect_uri、code_verifier、有効期限を照合する [exchangeBound]。要求の一部だけを適用する。理由: 値の一致だけを扱う。モデルの交換は redirect_uri を必ず持つため、欠落の検査は無い。
 - 検出する変異:
+  - acceptMissingVerifier: code_challenge があるコードを、code_verifier なしで交換できる (不変条件 exchangeBound)
+  - acceptPkceDowngrade: code_challenge の無いコードを、code_verifier を付けて交換できる (不変条件 exchangeBound)
   - exchangePortDifference: コードの交換で、認可リクエストの redirect_uri とポートだけが異なる値を許す (不変条件 exchangeBound)
   - ignoreClientBinding: 交換の client_id の一致を照合しない (不変条件 exchangeBound)
   - ignoreExpiry: コードの有効期限を照合しない (不変条件 exchangeBound)
@@ -1524,6 +1541,8 @@
 - 確認する不変条件:
   - session/invariant/exchange-bound 束縛した値と一致しない交換は成功しない。client_id、redirect_uri、code_verifier、有効期限を照合する [exchangeBound]。要求の一部だけを適用する。理由: code_challenge の保持と照合だけを扱う。code_challenge_method を保持せず、S256 だけを扱う。
 - 検出する変異:
+  - acceptMissingVerifier: code_challenge があるコードを、code_verifier なしで交換できる (不変条件 exchangeBound)
+  - acceptPkceDowngrade: code_challenge の無いコードを、code_verifier を付けて交換できる (不変条件 exchangeBound)
   - exchangePortDifference: コードの交換で、認可リクエストの redirect_uri とポートだけが異なる値を許す (不変条件 exchangeBound)
   - ignoreClientBinding: 交換の client_id の一致を照合しない (不変条件 exchangeBound)
   - ignoreExpiry: コードの有効期限を照合しない (不変条件 exchangeBound)
@@ -1537,13 +1556,13 @@
 - 条件: サーバーが公開クライアントに PKCE を要求し、クライアントがリクエストに code_challenge を送らなかったとき
 - 節: 4.4.1 https://www.rfc-editor.org/rfc/rfc7636.html#section-4.4.1
 - 引用: the authorization endpoint MUST return the authorization error response with the "error" value set to "invalid_request". (原文を取得して照合した)
-- 未対応: 制約と不変条件が無い。理由: モデルの認可リクエストは code_challenge を必ず持ち、省略する入力が無い。公開クライアントに PKCE を要求するサーバーの設定もモデルに無いため、code_challenge が無いときにエラーを返す制約も、確認する不変条件も無い。
 - 適用する制約:
-  - なし
+  - session/start/pkce-missing PKCE が必須のクライアントのリクエストに code_challenge が無ければ、invalid_request の失敗にする [条件、関数 startRequest]。要求どおりに適用する
 - 確認する不変条件:
-  - なし
+  - session/invariant/pkce-enforced PKCE が必須のクライアントに、code_challenge なしで操作を求めず、コードも発行しない [pkceEnforced]。要求どおりに適用する
 - 検出する変異:
-  - なし
+  - acceptMissingChallenge: code_challenge が無くても、リクエストを拒否しない (不変条件 pkceEnforced)
+  - publicPkceOptional: 公開クライアントの PKCE も、設定によって省略できる (不変条件 pkceEnforced)
 
 #### rfc7636/code-challenge/no-expose: code_challenge を他者が取り出せる形で含めない
 
@@ -1567,7 +1586,7 @@
 - 条件: code_challenge パラメーター (認可リクエスト)
 - 節: 4.3 https://www.rfc-editor.org/rfc/rfc7636.html#section-4.3
 - 引用: REQUIRED. Code challenge. (原文を取得して照合した)
-- 適用しない。理由: RP が主体である。モデルの認可リクエストは code_challenge を必ず持つ。
+- 適用しない。理由: RP が主体である。OP が code_challenge の無いリクエストを拒否する条件は、rfc7636/code-challenge/missing-error と設定が扱う。
 - 適用する制約:
   - なし
 - 確認する不変条件:
@@ -1613,7 +1632,7 @@
 - 条件: S256 を使えるとき
 - 節: 4.2 https://www.rfc-editor.org/rfc/rfc7636.html#section-4.2
 - 引用: If the client is capable of using "S256", it MUST use "S256" (原文を取得して照合した)
-- 適用しない。理由: RP が主体である。モデルのクライアントは S256 の code_challenge だけを送る。
+- 適用しない。理由: RP が主体である。モデルのクライアントは、code_challenge を送るときは S256 だけを使う。
 - 適用する制約:
   - なし
 - 確認する不変条件:
@@ -1631,7 +1650,7 @@
 - 適用する制約:
   - session/code-challenge/format code_challenge は SHA-256 の base64url で43文字である [型の制約、型 CodeChallenge]。要求の一部だけを適用する。理由: 計算結果の形式 (長さと文字集合) だけを扱う。計算そのものは外部関数が扱う。
   - session/digest/length ダイジェストは SHA-256 の32バイトである [型の制約、型 Digest]。要求の一部だけを適用する。理由: ダイジェストの長さだけを扱う。計算そのものは外部関数が扱う。
-  - session/exchange/verifier-match code_verifier から計算した code_challenge が、保持した値と一致しなければ invalid_grant を返す [条件、関数 verifierMatches]。要求どおりに適用する
+  - session/exchange/verifier-match code_verifier が無いか、計算した code_challenge が保持した値と一致しなければ invalid_grant を返す [条件、関数 verifierMatches]。要求どおりに適用する
   - session/s256/ascii code_verifier を ASCII のバイト列にする [外部の計算、外部関数 asciiBytes]。要求どおりに適用する
   - session/s256/base64url ダイジェストをパディングなしの base64url にする [外部の計算、外部関数 base64url]。要求どおりに適用する
   - session/s256/sha256 バイト列の SHA-256 を計算する [外部の計算、外部関数 sha256]。要求どおりに適用する
@@ -1652,7 +1671,7 @@
 - 引用: If the values are equal, the token endpoint MUST continue processing as normal (原文を取得して照合した)
 - 未対応: 不変条件が無い。理由: 一致したときに交換が続行することは、成功の経路に到達できること (到達確認 reachExchange) で確認する。到達確認は不変条件ではないため、確認する不変条件は無い。
 - 適用する制約:
-  - session/exchange/verifier-match code_verifier から計算した code_challenge が、保持した値と一致しなければ invalid_grant を返す [条件、関数 verifierMatches]。要求どおりに適用する
+  - session/exchange/verifier-match code_verifier が無いか、計算した code_challenge が保持した値と一致しなければ invalid_grant を返す [条件、関数 verifierMatches]。要求どおりに適用する
 - 確認する不変条件:
   - なし
 - 検出する変異:
@@ -1666,10 +1685,12 @@
 - 節: 4.6 https://www.rfc-editor.org/rfc/rfc7636.html#section-4.6
 - 引用: an error response indicating "invalid_grant" as described in Section 5.2 of [RFC6749] MUST be returned (原文を取得して照合した)
 - 適用する制約:
-  - session/exchange/verifier-match code_verifier から計算した code_challenge が、保持した値と一致しなければ invalid_grant を返す [条件、関数 verifierMatches]。要求どおりに適用する
+  - session/exchange/verifier-match code_verifier が無いか、計算した code_challenge が保持した値と一致しなければ invalid_grant を返す [条件、関数 verifierMatches]。要求どおりに適用する
 - 確認する不変条件:
   - session/invariant/exchange-bound 束縛した値と一致しない交換は成功しない。client_id、redirect_uri、code_verifier、有効期限を照合する [exchangeBound]。要求どおりに適用する
 - 検出する変異:
+  - acceptMissingVerifier: code_challenge があるコードを、code_verifier なしで交換できる (不変条件 exchangeBound)
+  - acceptPkceDowngrade: code_challenge の無いコードを、code_verifier を付けて交換できる (不変条件 exchangeBound)
   - exchangePortDifference: コードの交換で、認可リクエストの redirect_uri とポートだけが異なる値を許す (不変条件 exchangeBound)
   - ignoreClientBinding: 交換の client_id の一致を照合しない (不変条件 exchangeBound)
   - ignoreExpiry: コードの有効期限を照合しない (不変条件 exchangeBound)
@@ -2027,6 +2048,105 @@
 - 検出する変異:
   - なし
 
+#### rfc9700/pkce/confidential-clients: 機密クライアントにも PKCE を推奨する
+
+- 強さ: RECOMMENDED (推奨)
+- 主体: RP
+- 条件: 機密クライアントが認可コードを使うとき
+- 節: 2.1.1 https://www.rfc-editor.org/rfc/rfc9700.html#section-2.1.1
+- 引用: For confidential clients, the use of PKCE [RFC7636] is RECOMMENDED (原文を取得して照合した)
+- 適用する制約:
+  - session/pkce/all-required 設定がすべてのクライアントを対象とするなら、機密クライアントにも PKCE を必須とする [条件、関数 pkceRequired]。要求より厳しくする。理由: RECOMMENDED を、設定で選んだときに必須とする。
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
+
+#### rfc9700/pkce/detect-support: PKCE への対応を検出する手段を提供する
+
+- 強さ: MUST (必須)
+- 主体: OP
+- 条件: なし
+- 節: 2.1.1 https://www.rfc-editor.org/rfc/rfc9700.html#section-2.1.1
+- 引用: Authorization servers MUST provide a way to detect their support for PKCE (原文を取得して照合した)
+- 未対応: 制約と不変条件が無い。理由: OP のメタデータ (code_challenge_methods_supported) を返す処理がモデルに無いため、制約も、確認する不変条件も無い。
+- 適用する制約:
+  - なし
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
+
+#### rfc9700/pkce/downgrade: code_challenge が無かったコードに、code_verifier を付けた交換を拒否する
+
+- 強さ: MUST (必須)
+- 主体: OP
+- 条件: トークンリクエストが code_verifier を含むとき
+- 節: 2.1.1 https://www.rfc-editor.org/rfc/rfc9700.html#section-2.1.1
+- 引用: accepted only if a code_challenge parameter was present in the authorization request (原文を取得して照合した)
+- 適用する制約:
+  - session/exchange/no-pkce-downgrade code_challenge の無い認可リクエストで発行したコードは、code_verifier を付けた交換を拒否する [条件、関数 verifierMatches]。要求どおりに適用する
+- 確認する不変条件:
+  - session/invariant/exchange-bound 束縛した値と一致しない交換は成功しない。client_id、redirect_uri、code_verifier、有効期限を照合する [exchangeBound]。要求どおりに適用する
+- 検出する変異:
+  - acceptMissingVerifier: code_challenge があるコードを、code_verifier なしで交換できる (不変条件 exchangeBound)
+  - acceptPkceDowngrade: code_challenge の無いコードを、code_verifier を付けて交換できる (不変条件 exchangeBound)
+  - exchangePortDifference: コードの交換で、認可リクエストの redirect_uri とポートだけが異なる値を許す (不変条件 exchangeBound)
+  - ignoreClientBinding: 交換の client_id の一致を照合しない (不変条件 exchangeBound)
+  - ignoreExpiry: コードの有効期限を照合しない (不変条件 exchangeBound)
+  - ignoreRedirectBinding: 交換の redirect_uri の一致を照合しない (不変条件 exchangeBound)
+  - ignoreVerifier: 交換の code_verifier を照合しない (不変条件 exchangeBound)
+
+#### rfc9700/pkce/enforce-verifier: code_challenge があれば code_verifier の正しい使用を強制する
+
+- 強さ: MUST (必須)
+- 主体: OP
+- 条件: クライアントが有効な code_challenge を認可リクエストで送ったとき
+- 節: 2.1.1 https://www.rfc-editor.org/rfc/rfc9700.html#section-2.1.1
+- 引用: the authorization server MUST enforce the correct usage of code_verifier at the token endpoint (原文を取得して照合した)
+- 適用する制約:
+  - session/exchange/verifier-match code_verifier が無いか、計算した code_challenge が保持した値と一致しなければ invalid_grant を返す [条件、関数 verifierMatches]。要求どおりに適用する
+- 確認する不変条件:
+  - session/invariant/exchange-bound 束縛した値と一致しない交換は成功しない。client_id、redirect_uri、code_verifier、有効期限を照合する [exchangeBound]。要求どおりに適用する
+- 検出する変異:
+  - acceptMissingVerifier: code_challenge があるコードを、code_verifier なしで交換できる (不変条件 exchangeBound)
+  - acceptPkceDowngrade: code_challenge の無いコードを、code_verifier を付けて交換できる (不変条件 exchangeBound)
+  - exchangePortDifference: コードの交換で、認可リクエストの redirect_uri とポートだけが異なる値を許す (不変条件 exchangeBound)
+  - ignoreClientBinding: 交換の client_id の一致を照合しない (不変条件 exchangeBound)
+  - ignoreExpiry: コードの有効期限を照合しない (不変条件 exchangeBound)
+  - ignoreRedirectBinding: 交換の redirect_uri の一致を照合しない (不変条件 exchangeBound)
+  - ignoreVerifier: 交換の code_verifier を照合しない (不変条件 exchangeBound)
+
+#### rfc9700/pkce/public-clients: 公開クライアントは PKCE を使う
+
+- 強さ: MUST (必須)
+- 主体: RP
+- 条件: 公開クライアントが認可コードを使うとき
+- 節: 2.1.1 https://www.rfc-editor.org/rfc/rfc9700.html#section-2.1.1
+- 引用: Public clients MUST use PKCE (原文を取得して照合した)
+- 適用する制約:
+  - session/pkce/public-required 公開クライアントには、設定によらず PKCE を必須とする [条件、関数 pkceRequired]。要求の一部だけを適用する。理由: クライアントの義務を、OP が code_challenge の無いリクエストを拒否することで強制する。
+- 確認する不変条件:
+  - session/invariant/pkce-enforced PKCE が必須のクライアントに、code_challenge なしで操作を求めず、コードも発行しない [pkceEnforced]。要求の一部だけを適用する。理由: クライアントの義務を、OP が拒否することで強制する。
+- 検出する変異:
+  - acceptMissingChallenge: code_challenge が無くても、リクエストを拒否しない (不変条件 pkceEnforced)
+  - publicPkceOptional: 公開クライアントの PKCE も、設定によって省略できる (不変条件 pkceEnforced)
+
+#### rfc9700/pkce/support: PKCE に対応する
+
+- 強さ: MUST (必須)
+- 主体: OP
+- 条件: なし
+- 節: 2.1.1 https://www.rfc-editor.org/rfc/rfc9700.html#section-2.1.1
+- 引用: Authorization servers MUST support PKCE (原文を取得して照合した)
+- 未対応: 不変条件が無い。理由: PKCE を使った交換が成功することは、到達確認 (reachExchange) で確認する。到達確認は不変条件ではないため、確認する不変条件は無い。
+- 適用する制約:
+  - session/exchange/verifier-match code_verifier が無いか、計算した code_challenge が保持した値と一致しなければ invalid_grant を返す [条件、関数 verifierMatches]。要求どおりに適用する
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
+
 #### rfc9700/redirect-uri/exact-equal: 登録済みの URI と認可リクエストの URI が等しいことを確認する
 
 - 強さ: MUST (必須)
@@ -2189,6 +2309,7 @@
 - 関係する要求: rfc8252/registration/record-client-type
 - 根拠にする制約:
   - session/client-auth/public 公開クライアントは、認証情報を付けない場合だけ受け付ける
+  - session/pkce/public-required 公開クライアントには、設定によらず PKCE を必須とする
   - session/registration/clients クライアントごとに application_type、登録済みの redirect_uri、認証の方法を固定する
 - 根拠にする不変条件:
   - なし
@@ -2578,6 +2699,26 @@
 - 根拠にする不変条件:
   - session/invariant/foreign-browser-denied 開始元と異なるブラウザの操作で、リクエストが進まない
 
+### saniwa/settings/pkce-all-clients: PKCE は、すべてのクライアントに必須とする設定を基本にする
+
+- 理由: 機密クライアントでも、PKCE は認可コードの差し込みを防ぐ。緩い設定は、明示的に選んだときだけ使う。
+- 関係する要求: rfc9700/pkce/confidential-clients
+- 根拠にする制約:
+  - session/pkce/all-required 設定がすべてのクライアントを対象とするなら、機密クライアントにも PKCE を必須とする
+- 根拠にする不変条件:
+  - なし
+
+### saniwa/settings/pkce-requirement: PKCE を必須にする対象を、すべてのクライアントか、公開クライアントだけかから選ぶ
+
+- 理由: 公開クライアントに PKCE を必須にしない設定は設けない。RFC 9700 が公開クライアントに PKCE を義務づけており、緩める設定があると誤って無効にできてしまう。機密クライアントには推奨にとどまるため、PKCE に対応していない既存のクライアントを受け入れられるように、OP の設定で選べるようにする。
+- 関係する要求: rfc7636/code-challenge/missing-error、rfc9700/pkce/confidential-clients、rfc9700/pkce/public-clients
+- 根拠にする制約:
+  - session/pkce/all-required 設定がすべてのクライアントを対象とするなら、機密クライアントにも PKCE を必須とする
+  - session/pkce/public-required 公開クライアントには、設定によらず PKCE を必須とする
+  - session/start/pkce-missing PKCE が必須のクライアントのリクエストに code_challenge が無ければ、invalid_request の失敗にする
+- 根拠にする不変条件:
+  - session/invariant/pkce-enforced PKCE が必須のクライアントに、code_challenge なしで操作を求めず、コードも発行しない
+
 ### saniwa/target/candidate-priority: 対象アカウントの候補を、選択済み、id_token_hint、ログイン済みの順に決める
 
 - 理由: 対象アカウントの候補は、選択済みのアカウントがあればそれだけ、無ければ id_token_hint のアカウント、それも無ければログイン済みのアカウントとする。候補の優先順位を定める規定は、確認した節に見当たらないため、saniwa が決めた。
@@ -2651,10 +2792,11 @@ OP が主体か主体が明示されていない必須の要求のうち、適�
 - rfc6749/token-error/invalid-client-401-must: 制約と不変条件が無い。クライアント認証の失敗は invalid_client で表すが、モデルに HTTP の応答が無いため、401 と WWW-Authenticate を返す制約も、確認する不変条件も無い。
 - rfc7636/code-challenge-method/unsupported-error: 制約と不変条件が無い。モデルは code_challenge_method を持たず、S256 だけを扱う。対応しない変換方法を要求する入力が無いため、invalid_request を返す制約も、確認する不変条件も無い。
 - rfc7636/code-challenge/bind-to-code: 制約が無い。code_challenge を認可コードに紐づけることは、認可コードの作成時のフィールドの代入で、条件を持たない。紐づけを制約として書けないため、制約は無い。code_challenge_method は保持せず、S256 だけを扱う。交換で照合する不変条件 (exchangeBound) が、code_challenge の紐づけの欠落を間接的に検出する。
-- rfc7636/code-challenge/missing-error: 制約と不変条件が無い。モデルの認可リクエストは code_challenge を必ず持ち、省略する入力が無い。公開クライアントに PKCE を要求するサーバーの設定もモデルに無いため、code_challenge が無いときにエラーを返す制約も、確認する不変条件も無い。
 - rfc7636/code-challenge/no-expose: 制約と不変条件が無い。code_challenge を他者が取り出せる形でクライアントのリクエストに含めないことは、モデルに通信の経路と第三者が無いため、扱っていない。
 - rfc7636/verify/continue: 不変条件が無い。一致したときに交換が続行することは、成功の経路に到達できること (到達確認 reachExchange) で確認する。到達確認は不変条件ではないため、確認する不変条件は無い。
 - rfc8252/client-auth/shared-secret-as-public: 不変条件が無い。ネイティブクライアントの認証情報は、登録時の規則 (registrationFindings) で拒否する。モデル検査の不変条件では確認していない。
+- rfc9700/pkce/detect-support: 制約と不変条件が無い。OP のメタデータ (code_challenge_methods_supported) を返す処理がモデルに無いため、制約も、確認する不変条件も無い。
+- rfc9700/pkce/support: 不変条件が無い。PKCE を使った交換が成功することは、到達確認 (reachExchange) で確認する。到達確認は不変条件ではないため、確認する不変条件は無い。
 
 ## 適用しない要求の一覧
 
@@ -2671,9 +2813,9 @@ OP が主体でない要求と、任意の要求のうち、どの制約も不�
 - rfc6749/token-endpoint/unauthenticated-client-id: RP が主体である。モデルの交換は client_id を必ず持つ。
 - rfc6749/token-error/invalid-client-401-may: MAY で、HTTP の応答がモデルに無いため、401 を返す処理が無い。
 - rfc7636/code-challenge-method/default: OPTIONAL で RP が主体である。モデルは code_challenge_method を持たず、S256 だけを扱う。
-- rfc7636/code-challenge/required: RP が主体である。モデルの認可リクエストは code_challenge を必ず持つ。
+- rfc7636/code-challenge/required: RP が主体である。OP が code_challenge の無いリクエストを拒否する条件は、rfc7636/code-challenge/missing-error と設定が扱う。
 - rfc7636/code-verifier/entropy: SHOULD で RP が主体である。code_verifier の生成はモデルに無く、代表値だけで検査する。
-- rfc7636/s256/client-must-use: RP が主体である。モデルのクライアントは S256 の code_challenge だけを送る。
+- rfc7636/s256/client-must-use: RP が主体である。モデルのクライアントは、code_challenge を送るときは S256 だけを使う。
 - rfc8252/loopback/bind-both: RECOMMENDED で RP が主体である。ループバックへの束縛はクライアントの動作で、OP の動作ではない。
 - rfc8252/loopback/ip-version: SHOULD NOT で RP が主体である。クライアントが IP のバージョンを仮定しないことはクライアントの動作で、OP の動作ではない。
 - rfc8252/loopback/listen-only-loopback: 語なしで RP が主体である。ループバックのインターフェースだけで待ち受けることはクライアントの動作で、OP の動作ではない。

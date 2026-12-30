@@ -32,11 +32,11 @@ export const notAppliedRequirements = [
   ),
   notApplied(
     rq.pkceChallengeRequired,
-    "RP が主体である。モデルの認可リクエストは code_challenge を必ず持つ。",
+    "RP が主体である。OP が code_challenge の無いリクエストを拒否する条件は、rfc7636/code-challenge/missing-error と設定が扱う。",
   ),
   notApplied(
     rq.pkceS256Required,
-    "RP が主体である。モデルのクライアントは S256 の code_challenge だけを送る。",
+    "RP が主体である。モデルのクライアントは、code_challenge を送るときは S256 だけを使う。",
   ),
   notApplied(
     rq.pkceVerifierEntropy,

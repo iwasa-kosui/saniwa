@@ -298,21 +298,19 @@ describe("レコードの項目の縮約: 仮の項目の名前", () => {
 describe("レコードの項目の縮約: セッションのモデル", () => {
   const checked = must(check(sessionModule));
 
-  it("縮約した結果が静的検査を通り、Quint を生成でき、再縮約しても変わらない", () => {
-    for (const scope of sessionModule.scopes) {
-      const scoped = applyScope(checked, scope);
-      const targets = [
-        ...scope.invariants.map((i) => ({ invariants: [i], reaches: [] })),
-        ...scope.reaches.map((r) => ({ invariants: [], reaches: [r] })),
-      ];
-      for (const t of targets) {
-        const label = `${scope.name} ${[...t.invariants, ...t.reaches].join("、")}`;
-        const r = must(reduceModule(scoped, t));
-        const rechecked = check(r.module, { coverage: false });
-        expect(rechecked.ok ? [] : rechecked.error, label).toEqual([]);
-        expect(emitQuint(r.module).ok, label).toBe(true);
-        expect(JSON.stringify(must(reduceModule(r.module, t)).module), label).toBe(JSON.stringify(r.module));
-      }
+  it.each(sessionModule.scopes.map((s) => [s.name, s] as const))("%s: 縮約した結果が静的検査を通り、Quint を生成でき、再縮約しても変わらない", (_name, scope) => {
+    const scoped = applyScope(checked, scope);
+    const targets = [
+      ...scope.invariants.map((i) => ({ invariants: [i], reaches: [] })),
+      ...scope.reaches.map((r) => ({ invariants: [], reaches: [r] })),
+    ];
+    for (const t of targets) {
+      const label = `${scope.name} ${[...t.invariants, ...t.reaches].join("、")}`;
+      const r = must(reduceModule(scoped, t));
+      const rechecked = check(r.module, { coverage: false });
+      expect(rechecked.ok ? [] : rechecked.error, label).toEqual([]);
+      expect(emitQuint(r.module).ok, label).toBe(true);
+      expect(JSON.stringify(must(reduceModule(r.module, t)).module), label).toBe(JSON.stringify(r.module));
     }
   });
 

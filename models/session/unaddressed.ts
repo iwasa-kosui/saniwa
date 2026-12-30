@@ -58,11 +58,6 @@ export const unaddressedRequirements = [
     "クライアント認証の失敗は invalid_client で表すが、モデルに HTTP の応答が無いため、401 と WWW-Authenticate を返す制約も、確認する不変条件も無い。",
   ),
   unaddressed(
-    rq.pkceMissingChallenge,
-    "制約と不変条件",
-    "モデルの認可リクエストは code_challenge を必ず持ち、省略する入力が無い。公開クライアントに PKCE を要求するサーバーの設定もモデルに無いため、code_challenge が無いときにエラーを返す制約も、確認する不変条件も無い。",
-  ),
-  unaddressed(
     rq.pkceUnsupportedTransform,
     "制約と不変条件",
     "モデルは code_challenge_method を持たず、S256 だけを扱う。対応しない変換方法を要求する入力が無いため、invalid_request を返す制約も、確認する不変条件も無い。",
@@ -86,5 +81,15 @@ export const unaddressedRequirements = [
     rq.rfc8252SharedSecretPublic,
     "不変条件",
     "ネイティブクライアントの認証情報は、登録時の規則 (registrationFindings) で拒否する。モデル検査の不変条件では確認していない。",
+  ),
+  unaddressed(
+    rq.rfc9700PkceSupport,
+    "不変条件",
+    "PKCE を使った交換が成功することは、到達確認 (reachExchange) で確認する。到達確認は不変条件ではないため、確認する不変条件は無い。",
+  ),
+  unaddressed(
+    rq.rfc9700PkceDetect,
+    "制約と不変条件",
+    "OP のメタデータ (code_challenge_methods_supported) を返す処理がモデルに無いため、制約も、確認する不変条件も無い。",
   ),
 ] as const;

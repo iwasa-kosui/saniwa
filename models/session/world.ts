@@ -11,6 +11,7 @@ import {
   intT,
   mapLit,
   mapOf,
+  matchOption,
   none,
   optionOf,
   pick,
@@ -53,6 +54,7 @@ import {
   Authentication,
   BrowserId,
   Cancellation,
+  CodeChallenge,
   ClientCredentials,
   ClientId,
   ClientSecret,
@@ -65,6 +67,8 @@ import {
   ExchangeInput,
   Grant,
   Issuance,
+  OpSettings,
+  PkceRequirement,
   PromptParam,
   RedirectUri,
   RequestId,
@@ -105,8 +109,17 @@ export const promptChoices = choice(
 );
 export const verifierChoices = choice(
   "verifierChoices",
-  setOf(CodeVerifier),
-  setLit(CodeVerifier, ...verifierRepresentatives.map(([, value]) => CodeVerifier.lit(value))),
+  setOf(optionOf(CodeVerifier)),
+  setLit(
+    optionOf(CodeVerifier),
+    none(CodeVerifier),
+    ...verifierRepresentatives.map(([, value]) => some(CodeVerifier.lit(value))),
+  ),
+);
+export const pkceChoices = choice(
+  "pkceChoices",
+  setOf(PkceRequirement),
+  setLit(PkceRequirement, PkceRequirement.of("PublicClients"), PkceRequirement.of("AllClients")),
 );
 export const credentialChoices = choice(
   "credentialChoices",
@@ -141,8 +154,9 @@ export const cancellations = stateVar("cancellations", setOf(Cancellation));
 export const issuances = stateVar("issuances", setOf(Issuance));
 export const grants = stateVar("grants", setOf(Grant));
 export const replayed = stateVar("replayed", setOf(CodeId));
+export const settings = stateVar("settings", OpSettings);
 
-export const stateVars = [accounts, sessions, consents, requests, codes, tokens, clock, events, cancellations, issuances, grants, replayed] as const;
+export const stateVars = [accounts, sessions, consents, requests, codes, tokens, clock, events, cancellations, issuances, grants, replayed, settings] as const;
 
 const a1 = AccountId.lit("a1");
 const a2 = AccountId.lit("a2");
@@ -150,6 +164,7 @@ const c1 = ClientId.lit("c1");
 const emptySession = mapLit(AccountId, intT, []);
 
 export const initialization = pick("scenario", scenarioChoices, (scenario) =>
+  pick("pkce", pkceChoices, (pkce) =>
   steps(
     initial(accounts, ifElse(scenario.ge(int(2)), setLit(AccountId, a1, a2), setLit(AccountId, a1))),
     initial(
@@ -196,7 +211,8 @@ export const initialization = pick("scenario", scenarioChoices, (scenario) =>
     initial(issuances, setLit(Issuance)),
     initial(grants, setLit(Grant)),
     initial(replayed, setLit(CodeId)),
-  ));
+    initial(settings, OpSettings.make({ pkce })),
+  )));
 
 type AuthRequestX = ReturnType<typeof AuthRequest.make>;
 type AdvanceX = ReturnType<typeof Advance.make>;
@@ -229,7 +245,7 @@ export const startRequestAction = action(
   pick("maxAge", maxAgeChoices, (maxAge) =>
   pick("hint", hintChoices, (hint) =>
   pick("verifier", verifierChoices, (verifier) =>
-  bind("challenge", s256Challenge.call(verifier), (challenge) =>
+  bind("challenge", matchOption(verifier, { Some: arm("value", (value) => some(s256Challenge.call(value))), None: () => none(CodeChallenge) }), (challenge) =>
   pick("codeId", codeIds, (codeId) =>
   bind("ctx", Context.make({ accounts, session: sessions.at(browser), consents }), (ctx) =>
   bind(
@@ -247,6 +263,7 @@ export const startRequestAction = action(
       ctx,
       clock,
       codeId,
+      settings,
     ),
     (started) =>
       steps(
@@ -428,5 +445,5 @@ export const actions = [
 
 export const consts = [
   accountIds, browserIds, clientCandidates, requestIds, codeIds, tokenIds, maxTime, maxAgeChoices, hintChoices,
-  uriChoices, promptChoices, verifierChoices, credentialChoices, scenarioChoices,
+  uriChoices, promptChoices, verifierChoices, credentialChoices, pkceChoices, scenarioChoices,
 ] as const;

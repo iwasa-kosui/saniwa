@@ -52,13 +52,13 @@ describe("コードの交換とクライアント認証の順序", () => {
       account: "a1",
       client: "c1",
       redirectUri: uri,
-      codeChallenge: run("s256Challenge", [verifier]),
+      codeChallenge: tag("Some", run("s256Challenge", [verifier])),
       authTime: 0,
       expiresAt: 2,
       state,
     });
   const exchange = (state: Value, client: string, credentials: Value) => {
-    const r = run("exchangeCode", [code(state), record({ client, credentials, redirectUri: uri, verifier }), 0, "t2", "k1"]);
+    const r = run("exchangeCode", [code(state), record({ client, credentials, redirectUri: uri, verifier: tag("Some", verifier) }), 0, "t2", "k1"]);
     if (typeof r !== "object" || !("tag" in r)) throw new Error("Result ではありません");
     return r.tag === "Ok" ? "Ok" : key(r.payload ?? false);
   };
@@ -105,5 +105,59 @@ describe("登録時の規則: ネイティブクライアントの認証情報",
       const f = evaluateRuleSet(sessionModule, referenceExterns, "registrationFindings", [registration]);
       expect(f.ok && f.value.violations, String(id)).toEqual([]);
     }
+  });
+});
+
+describe("PKCE の設定", () => {
+  const uri = "https://client.example/callback";
+  const verifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
+  const other = "A".repeat(43);
+  const challenge = tag("Some", run("s256Challenge", [verifier]));
+  const settings = (pkce: string) => record({ pkce: tag(pkce) });
+  const required = (pkce: string, authentication: Value) => run("pkceRequired", [settings(pkce), authentication]);
+
+  it("公開クライアントには常に必須で、機密クライアントには設定で選ぶ", () => {
+    for (const pkce of ["PublicClients", "AllClients"]) expect(required(pkce, tag("NoAuthentication")), pkce).toBe(true);
+    for (const method of ["SecretBasic", "SecretPost"]) {
+      expect(required("AllClients", tag(method, secret1))).toBe(true);
+      expect(required("PublicClients", tag(method, secret1))).toBe(false);
+    }
+  });
+
+  const start = (client: string, redirectUri: string, codeChallenge: Value, pkce: string): string => {
+    const params = record({ browser: "b1", client, redirectUri, prompt: "none", maxAge: tag("None"), idTokenHint: tag("None"), codeChallenge });
+    const ctx = record({
+      accounts: { kind: "set", items: ["a1"] },
+      session: { kind: "map", entries: [["a1", 0]] },
+      consents: { kind: "set", items: [record({ account: "a1", client })] },
+    });
+    const started = run("startRequest", [params, ctx, 0, "k1", settings(pkce)]);
+    if (typeof started !== "object" || !("kind" in started) || started.kind !== "record") throw new Error("レコードではありません");
+    const request = started.fields["request"];
+    if (typeof request !== "object" || !("kind" in request) || request.kind !== "record") throw new Error("レコードではありません");
+    return key(request.fields["state"] ?? false);
+  };
+  const issued = key(tag("Issued", "k1"));
+  const invalidRequest = key(tag("Failed", tag("Redirected", tag("InvalidRequest"))));
+
+  it("必須なのに code_challenge が無いリクエストは invalid_request になる", () => {
+    const publicUri = "https://127.0.0.1:8443/callback";
+    expect(start("c1", uri, tag("None"), "AllClients")).toBe(invalidRequest);
+    expect(start("c1", uri, tag("None"), "PublicClients")).toBe(issued);
+    expect(start("c4", publicUri, tag("None"), "PublicClients")).toBe(invalidRequest);
+    expect(start("c4", publicUri, challenge, "PublicClients")).toBe(issued);
+  });
+
+  it("code_challenge と code_verifier は、両方あって一致するか、両方無いときだけ受け付ける", () => {
+    const matches = (codeChallenge: Value, presented: Value) =>
+      run("verifierMatches", [
+        record({ account: "a1", client: "c1", redirectUri: uri, codeChallenge, authTime: 0, expiresAt: 2, state: tag("Issued") }),
+        presented,
+      ]);
+    expect(matches(challenge, tag("Some", verifier))).toBe(true);
+    expect(matches(challenge, tag("Some", other))).toBe(false);
+    expect(matches(challenge, tag("None"))).toBe(false);
+    expect(matches(tag("None"), tag("Some", verifier))).toBe(false);
+    expect(matches(tag("None"), tag("None"))).toBe(true);
   });
 });

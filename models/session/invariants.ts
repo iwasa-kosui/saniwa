@@ -9,6 +9,7 @@ import {
   matchOption,
   matchResult,
   matchSum,
+  none,
   partial,
   reach,
   setLit,
@@ -20,7 +21,7 @@ import * as dc from "./decisions.ts";
 import * as rq from "./requirements.ts";
 import { effectiveApplicationType, loopbackHosts, parseRedirectUri, registeredClients } from "./redirect-uri.ts";
 import { s256Challenge } from "./rules.ts";
-import { ApplicationType, ClientCredentials, ClientId, Consent, Duration, Operation, Prompt, RedirectError, RedirectUri, TokenState, UriParts, UriScheme } from "./types.ts";
+import { ApplicationType, ClientAuthentication, ClientCredentials, ClientId, CodeChallenge, CodeVerifier, Consent, Duration, Operation, PkceRequirement, Prompt, RedirectError, RedirectUri, TokenState, UriParts, UriScheme } from "./types.ts";
 import {
   cancellations,
   clock,
@@ -32,6 +33,7 @@ import {
   replayed,
   requests,
   sessions,
+  settings,
   tokens,
 } from "./world.ts";
 
@@ -236,6 +238,8 @@ export const exchangeBound = invariant(
       applies(rq.coreTokenValidationRedirectUri),
       applies(rq.rfcCodeBound),
       applies(rq.pkceVerify),
+      applies(rq.rfc9700PkceEnforce),
+      applies(rq.rfc9700PkceDowngrade),
       partial(rq.pkceBinding, "code_challenge の保持と照合だけを扱う。code_challenge_method を保持せず、S256 だけを扱う。"),
       applies(rq.rfcCodeExpire),
       partial(rq.rfcExchangeCodeValid, "有効性のうち、有効期限内であることだけを扱う。"),
@@ -245,7 +249,12 @@ export const exchangeBound = invariant(
   grants.forall("grant", (grant) =>
     grant.get("client").eq(codes.at(grant.get("code")).get("client"))
       .and(grant.get("redirectUri").eq(codes.at(grant.get("code")).get("redirectUri")))
-      .and(s256Challenge.call(grant.get("verifier")).eq(codes.at(grant.get("code")).get("codeChallenge")))
+      .and(
+        matchOption(grant.get("verifier"), {
+          Some: arm("presented", (presented) => codes.at(grant.get("code")).get("codeChallenge").eq(some(s256Challenge.call(presented)))),
+          None: () => codes.at(grant.get("code")).get("codeChallenge").eq(none(CodeChallenge)),
+        }),
+      )
       .and(grant.get("at").lt(codes.at(grant.get("code")).get("expiresAt")))),
 );
 
@@ -273,6 +282,31 @@ export const grantAuthenticated = invariant(
           SecretPost: arm("postSecret", (secret) => ClientCredentials.of("PostCredentials", secret)),
         }),
       ),
+    )),
+);
+
+const pkceOptional = (client: ReturnType<typeof ClientId.lit>) =>
+  registeredClients.at(client).get("authentication").neq(ClientAuthentication.of("NoAuthentication"))
+    .and(settings.get("pkce").eq(PkceRequirement.of("PublicClients")));
+
+export const pkceEnforced = invariant(
+  "pkceEnforced",
+  {
+    id: "session/invariant/pkce-enforced",
+    title: "PKCE が必須のクライアントに、code_challenge なしで操作を求めず、コードも発行しない",
+    basis: [
+      applies(rq.pkceMissingChallenge),
+      partial(rq.rfc9700PublicPkce, "クライアントの義務を、OP が拒否することで強制する。"),
+      byDecision(dc.pkceSetting),
+    ],
+  },
+  requests.keys().forall("request", (rid) =>
+    requests.at(rid).get("codeChallenge").eq(none(CodeChallenge)).implies(
+      matchSum(requests.at(rid).get("state"), {
+        Pending: () => pkceOptional(requests.at(rid).get("client")),
+        Issued: () => pkceOptional(requests.at(rid).get("client")),
+        Failed: () => bool(true),
+      }),
     )),
 );
 
@@ -508,6 +542,27 @@ const exchangedWith = (name: string, summary: string, variant: "NoCredentials" |
 export const reachPublicExchange = exchangedWith("reachPublicExchange", "公開クライアントが認証情報なしでコードを交換できる", "NoCredentials");
 export const reachBasicExchange = exchangedWith("reachBasicExchange", "client_secret_basic で認証したクライアントがコードを交換できる", "BasicCredentials");
 export const reachPostExchange = exchangedWith("reachPostExchange", "client_secret_post で認証したクライアントがコードを交換できる", "PostCredentials");
+export const reachExchangeWithoutPkce = reach(
+  "reachExchangeWithoutPkce",
+  "機密クライアントが、設定で許されたときに、PKCE なしでコードを交換できる",
+  grants.exists("grant", (grant) => grant.get("verifier").eq(none(CodeVerifier))),
+);
+export const reachPkceMissing = reach(
+  "reachPkceMissing",
+  "code_challenge が無いリクエストが invalid_request で失敗する",
+  requests.keys().exists("request", (rid) =>
+    requests.at(rid).get("codeChallenge").eq(none(CodeChallenge)).and(
+      matchSum(requests.at(rid).get("state"), {
+        Pending: () => bool(false),
+        Issued: () => bool(false),
+        Failed: arm("failure", (failure) =>
+          matchSum(failure, {
+            Redirected: arm("error", (error) => error.eq(RedirectError.of("InvalidRequest"))),
+            NotRedirected: () => bool(false),
+          })),
+      }),
+    )),
+);
 export const reachReplayRevoked = reach(
   "reachReplayRevoked",
   "コードの再提示でトークンが失効する",
@@ -732,6 +787,7 @@ export const invariants = [
   nonePendingNever, maxAgeHonored, hintHonored, sessionAtIssuance, foreignBrowserDenied, singleExchange,
   replayRevokesTokens, exchangeBound, maxAgeZeroAuthenticated, conflictRejected, invalidDestinationNotRedirected,
   redirectUriAllowed, webSecureScheme, portVariesOnlyForNativeLoopback, grantAuthenticated, revokedOnlyByAuthenticated,
+  pkceEnforced,
 ] as const;
 
 export const reaches = [
@@ -739,5 +795,5 @@ export const reaches = [
   reachReplayRevoked, reachNoRedirect, reachLoginConsent, reachSelectLogin, reachMaxAge, reachMaxAgeStale,
   reachMaxAgeZero, reachMaxAgeZeroConsent, reachMaxAgeZeroTabs, reachHint, reachHintMismatch, reachTwoRequests, reachCancelled, reachLogoutMidway, reachCodeExpired,
   reachConflictRejected, reachSelectLoginConsent, reachMaxAgeHint, reachLoginHint, reachCustomScheme, reachLoopbackPortExchange,
-  reachPublicExchange, reachBasicExchange, reachPostExchange,
+  reachPublicExchange, reachBasicExchange, reachPostExchange, reachExchangeWithoutPkce, reachPkceMissing,
 ] as const;

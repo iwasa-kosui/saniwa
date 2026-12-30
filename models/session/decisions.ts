@@ -34,6 +34,9 @@ import {
   rfc9110UserinfoRecipient,
   rfc9110UserinfoSender,
   rfcRedirectTls,
+  pkceMissingChallenge,
+  rfc9700ConfidentialPkce,
+  rfc9700PublicPkce,
   coreTokenRequestClientAuth,
   rfc8252NativeRegistered,
   rfc8252NoSharedSecret,
@@ -422,6 +425,21 @@ export const clientRepresentatives = defineDecision({
     "照合は等価比較だけなので、一致する値と一致しない値があれば判定の分岐をすべて通る。",
 });
 
+export const pkceSetting = defineDecision({
+  id: "saniwa/settings/pkce-requirement",
+  title: "PKCE を必須にする対象を、すべてのクライアントか、公開クライアントだけかから選ぶ",
+  reason:
+    "公開クライアントに PKCE を必須にしない設定は設けない。RFC 9700 が公開クライアントに PKCE を義務づけており、緩める設定があると誤って無効にできてしまう。機密クライアントには推奨にとどまるため、PKCE に対応していない既存のクライアントを受け入れられるように、OP の設定で選べるようにする。",
+  relates: [rfc9700PublicPkce, rfc9700ConfidentialPkce, pkceMissingChallenge],
+});
+
+export const pkceByDefault = defineDecision({
+  id: "saniwa/settings/pkce-all-clients",
+  title: "PKCE は、すべてのクライアントに必須とする設定を基本にする",
+  reason: "機密クライアントでも、PKCE は認可コードの差し込みを防ぐ。緩い設定は、明示的に選んだときだけ使う。",
+  relates: [rfc9700ConfidentialPkce],
+});
+
 export const decisions = [
   operationOrder,
   noCustomScheme,
@@ -474,4 +492,6 @@ export const decisions = [
   nativePublicOnly,
   secretEquality,
   clientRepresentatives,
+  pkceSetting,
+  pkceByDefault,
 ] as const;

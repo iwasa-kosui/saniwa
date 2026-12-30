@@ -155,4 +155,30 @@ export const mutants: readonly Mutation[] = [
           ? { ...e.whenTrue, whenFalse: { ...e, whenTrue: e.whenTrue.whenFalse } }
           : e),
   },
+  stub("acceptMissingChallenge", "pkceEnforced", "code_challenge が無くても、リクエストを拒否しない", "pkceRequired", () => constantFalse),
+  {
+    name: "publicPkceOptional",
+    target: "pkceEnforced",
+    summary: "公開クライアントの PKCE も、設定によって省略できる",
+    apply: (m) =>
+      rewriteFnBody(m, "pkceRequired", (e) =>
+        e.kind === "binary" && e.op === "eq" && e.right.kind === "variant" && e.right.name === "NoAuthentication" ? constantFalse : e),
+  },
+  {
+    name: "acceptMissingVerifier",
+    target: "exchangeBound",
+    summary: "code_challenge があるコードを、code_verifier なしで交換できる",
+    apply: (m) =>
+      rewriteFnBody(m, "verifierMatches", (e) =>
+        e.kind === "match"
+          ? { ...e, branches: e.branches.map((b) => (b.variant === "None" && b.body.kind === "bool" ? { ...b, body: constantTrue } : b)) }
+          : e),
+  },
+  {
+    name: "acceptPkceDowngrade",
+    target: "exchangeBound",
+    summary: "code_challenge の無いコードを、code_verifier を付けて交換できる",
+    apply: (m) =>
+      rewriteFnBody(m, "verifierMatches", (e) => (e.kind === "binary" && e.op === "eq" && e.right.kind === "none" ? constantTrue : e)),
+  },
 ];
