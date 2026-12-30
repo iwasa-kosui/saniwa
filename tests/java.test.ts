@@ -1,8 +1,13 @@
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { afterAll, describe, expect, it, vi } from "vitest";
-import { RedirectUri as TypeScriptRedirectUri } from "../generated/typescript/session.ts";
+import * as typescriptRuntime from "../generated/typescript/runtime.ts";
+import * as session from "../generated/typescript/session.ts";
+import { sqliteDb } from "../generated/typescript/sqlite.ts";
+import { createProvider, standardPlugins } from "../generated/typescript/standard.ts";
+import { entryStore, seed, tables as typescriptTables } from "../generated/typescript/storage.ts";
 import { sessionModule } from "../models/session/index.ts";
 import { mutants } from "../models/session/mutants.ts";
 import { describeConstraintViolation } from "../src/check/check.ts";
@@ -19,14 +24,15 @@ import type { Expr, FnDef, Module } from "../src/ir/ir.ts";
 import { Ident, TypeName, VariantName } from "../src/ir/name.ts";
 import { scenarioOf } from "./support/scenario.ts";
 import { synthetic, syntheticCases } from "./support/synthetic.ts";
-import { casesOf, expectedKeys, failed, requestLines, responseKeys } from "./support/wire.ts";
+import { generatorOf, toTypeScript } from "./support/typescript.ts";
+import { casesOf, expectedKeys, failed, requestLines, responseKeys, toWire } from "./support/wire.ts";
 import type { Case, Wire } from "./support/wire.ts";
 
 // javac と java を起動するので、既定の5秒より長く待つ
 vi.setConfig({ testTimeout: 60_000 });
 
 const javaDir = path.join(repoRoot, "generated", "java");
-const harnessSources = ["Harness.java", "StandardScenarios.java"].map((name) => path.join(import.meta.dirname, "support", "java", name));
+const harnessSources = ["Harness.java", "InMemoryEntryDb.java", "SqliteBridge.java", "StandardScenarios.java", "StorageScenarios.java", "StubDatabase.java"].map((name) => path.join(import.meta.dirname, "support", "java", name));
 const dir = path.join(checkOutDir, `java-${process.pid}`);
 const classes = path.join(dir, "classes");
 afterAll(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -83,8 +89,8 @@ const vectors: {
 } = JSON.parse(
   fs.readFileSync(path.join(import.meta.dirname, "vectors", "uri-interpretation.json"), "utf8"),
 );
-const accepted = vectors.vectors.map((v) => v.input).filter((x) => TypeScriptRedirectUri.parse(x).kind === "Ok");
-const rejected = vectors.vectors.map((v) => v.input).filter((x) => TypeScriptRedirectUri.parse(x).kind === "Err");
+const accepted = vectors.vectors.map((v) => v.input).filter((x) => session.RedirectUri.parse(x).kind === "Ok");
+const rejected = vectors.vectors.map((v) => v.input).filter((x) => session.RedirectUri.parse(x).kind === "Err");
 const vectorCases = accepted.flatMap((input): readonly Case[] => [
   { fn: "parseRedirectUri", args: [input] },
   ...["Web", "Native"].map((tag): Case => ({ fn: "redirectUriFindings", args: [{ kind: "variant", tag }, input] })),
@@ -245,10 +251,10 @@ describe("差分テストの感度", () => {
   const healthy = [...expectedKeys(model, subset.slice(0, subset.length - others.length)), ...otherResults];
 
   const breakages: readonly (readonly [string, string, string, string])[] = [
-    ["集合が参照の同一性で比較する", "ValueSet", "return items.contains(Valid.value(item, \"item\"));", "return items.stream().anyMatch(x -> x == item);"],
-    ["和集合が右側を捨てる", "ValueSet", "joined.addAll(other.items);", ""],
-    ["差集合が何も除かない", "ValueSet", "kept.removeAll(other.items);", ""],
-    ["集合の畳み込みが最後の要素を飛ばす", "ValueSet", "for (T item : items) result", "for (T item : items.stream().limit(Math.max(0, items.size() - 1)).toList()) result"],
+    ["集合が参照の同一性で比較する", "ValueSet", "return items.contains(Valid.value(item, \"item\"))", "return items.stream().anyMatch(x -> x == item)"],
+    ["和集合が右側を捨てる", "ValueSet", "joined.addAll(added);", ""],
+    ["差集合が何も除かない", "ValueSet", "kept.removeAll(excluded);", ""],
+    ["集合の畳み込みが最後の要素を飛ばす", "ValueSet", "for (T item : all()) result", "for (T item : all().stream().limit(Math.max(0, all().size() - 1)).toList()) result"],
     ["列の畳み込みが最後の要素を飛ばす", "ValueList", "for (T item : items) result", "for (T item : items.stream().limit(Math.max(0, items.size() - 1)).toList()) result"],
     ["文字列の分割が最後の要素を捨てる", "ValueList", "parts.add(wrap.apply(text.substring(start)));", ""],
     ["秘密を長さだけで比較する", "Secrets", "return MessageDigest", "return left.length() == right.length() || MessageDigest"],
@@ -367,6 +373,189 @@ describe("標準プラグインと実行層", () => {
   });
 });
 
+describe("要素ごとの保存先", () => {
+  const scenarios: readonly (readonly [string, string])[] = [
+    ["random", "操作の列をランダムに実行しても、状態を丸ごと持つ保存先と、結果も状態も一致する"],
+    ["randomJdbc", "JDBC を通しても、状態を丸ごと持つ保存先と、結果も状態も一致する"],
+    ["minimal", "どの操作も、表をまるごと読まず、変わった要素だけを書く"],
+    ["reopened", "開き直しても、発行したコードを交換でき、再提示を検出する"],
+    ["concurrent", "10個のスレッドが同じコードを同時に交換しても、成功は1回だけになる"],
+    ["concurrentJdbc", "JDBC の接続が衝突しても、成功は1回だけになる"],
+    ["rollback", "途中で失敗すれば、書き込みをすべて取り消し、次の操作を続けられる"],
+    ["retry", "JDBC の衝突だけを、上限の回数までやり直す"],
+    ["malformed", "壊れた値を読まずに失敗する"],
+    ["partial", "一部だけを読み込んだ集合と Map は、読み込んでいない要素を無いと答えない"],
+    ["replaced", "新しく作った集合と Map は、表の全体を置き換える"],
+  ];
+  const nothing = key({ kind: "list", items: [] });
+  const found = orCleanUp(() => ask(scenarios.map(([name]) => ({ fn: "$storage", args: [name] }))));
+  it.each(scenarios.map(([, title], i) => [title, i] as const))("%s", (_title, i) => {
+    expect(found[i]).toBe(nothing);
+  });
+
+  type TableName = keyof typeof typescriptTables;
+  type AnyCodec = { readonly encode: (value: unknown) => unknown };
+  const names = Object.keys(typescriptTables) as readonly TableName[];
+  const stateType = model.types.find((t) => t.name === "SessionState");
+  type Stored = { readonly table: TableName; readonly part: "key" | "value"; readonly value: Value; readonly text: string };
+  const storedOf = (table: TableName, part: "key" | "value", ty: Ty, value: Value): Stored => {
+    const t = typescriptTables[table];
+    const codec = (t.kind === "set" ? t.item : t[part]) as unknown as AnyCodec;
+    return { table, part, value, text: JSON.stringify(codec.encode(toTypeScript(model, typescriptRuntime, ty, value))) };
+  };
+  const partsOf = (table: TableName): readonly (readonly ["key" | "value", Ty])[] => {
+    const field = stateType?.kind === "record" ? stateType.fields.find((f) => f.name === table) : undefined;
+    if (field?.ty.kind === "set") return [["key", field.ty.elem]];
+    if (field?.ty.kind === "map") return [["key", field.ty.key], ["value", field.ty.value]];
+    throw new Error(`状態変数 ${table} がありません`);
+  };
+  // 引用符、制御文字、サロゲート、並べ替えの順が符号位置と UTF-16 で異なる文字
+  const odd = ["a", "a\"b", "a\\", "/", "\b\f\n\r\t\u0000\u001f\u007f", "é", "あ", "\u2028\u2029", "\uff5e", "😀", "\ud800", "\udc00x", "\udc00\ud800", "\ufeff", " ", "10", "9"];
+  const stored: readonly Stored[] = [
+    ...names.flatMap((table, i) =>
+      partsOf(table).flatMap(([part, ty], j) => {
+        const g = generatorOf(model, 7000 + i * 2 + j);
+        return Array.from({ length: 300 }, () => {
+          const [value] = g.tuple([ty]);
+          if (value === undefined) throw new Error("値がありません");
+          return storedOf(table, part, ty, value);
+        });
+      })),
+    ...partsOf("sessions").flatMap(([part, ty]) =>
+      part === "key"
+        ? odd.map((x) => storedOf("sessions", part, ty, x))
+        : [storedOf("sessions", part, ty, { kind: "map", entries: odd.map((x, i) => [x, i % 2 === 0 ? Number.MAX_SAFE_INTEGER : -i] as const) })]),
+  ];
+
+  it("TypeScript の変換と、同じ文字列を作る", () => {
+    expect(names).toHaveLength(6);
+    expect(new Set(stored.map((x) => x.text)).size).toBeGreaterThan(500);
+    expect(ask(stored.map((x) => ({ fn: "$write", args: [x.table, x.part, toWire(x.value)] })))).toEqual(stored.map((x) => key(x.text)));
+  });
+
+  it("TypeScript の変換が作った文字列を、元の値に読む", () => {
+    expect(ask(stored.map((x) => ({ fn: "$read", args: [x.table, x.part, x.text] })))).toEqual(stored.map((x) => key(x.value)));
+  });
+
+  it("宣言した型の値として正しくない文字列を拒否する", () => {
+    const token = '{"code":"k","account":"a","client":"c1","state":["Active"]}';
+    const code = '{"account":"a","client":"c1","redirectUri":"https://a/","codeChallenge":[],"authTime":0,"expiresAt":1,"state":["Issued"]}';
+    const pending = (done: string): string =>
+      `{"browser":"b","client":"c1","redirectUri":"https://a/","prompts":[],"maxAge":[],"idTokenHint":[],"codeChallenge":[],"state":["Pending",{"selected":[],"done":${done},"authenticated":[]}]}`;
+    const accepts: readonly (readonly [TableName, "key" | "value", string])[] = [
+      ["tokens", "value", token], ["codes", "value", code], ["requests", "value", pending('["Consent","Login"]')], ["sessions", "value", '[["a",1],["b",2]]'], ["accounts", "key", '"a"'],
+    ];
+    const rejects: readonly (readonly [TableName, "key" | "value", string])[] = [
+      ...["", "a", '"a', '"a"x', '""', "1", "null", "true", "[]", "{}", ' "a"', '"a" ', '"\\u0061"', '"\\x"', '"\\u00g0"', '"\\u００６１"', '"\n"', '"\\/"', "[".repeat(100_000)].map((x) => ["accounts", "key", x] as const),
+      ...[
+        token.slice(0, -1), token.replace('"code":"k",', ""), token.replace('"k"', '""'), token.replace('"k"', "1"), token.replace("{", '{"code":"k",'), token.replace("}", ',"extra":1}'),
+        token.replace('"code":"k","account":"a"', '"account":"a","code":"k"'), token.replace("Active", "Unknown"), token.replace('["Active"]', "[]"), token.replace('["Active"]', '["Active",1]'),
+        token.replace('["Active"]', '"Active"'), token.replace('["Active"]', "[1]"), token.replace(",", ", "), `[${token}]`,
+      ].map((x) => ["tokens", "value", x] as const),
+      ...['"0"', "0.5", "1.0", "1e3", "-0", "01", "+1", "-", "9007199254740992", "-9007199254740992", "99999999999999999999", "[0]"].map((x) => ["codes", "value", code.replace('"authTime":0', `"authTime":${x}`)] as const),
+      ...['["a"]', '["a".repeat(43)]', `["${"a".repeat(43)}","${"a".repeat(43)}"]`, "null"].map((x) => ["codes", "value", code.replace('"codeChallenge":[]', `"codeChallenge":${x}`)] as const),
+      ["codes", "value", code.replace("https://a/", "/a")],
+      ...['["Login","Consent"]', '["Login","Login"]', '["login"]', '"Login"', "[1]"].map((x) => ["requests", "value", pending(x)] as const),
+      ...['[["b",2],["a",1]]', '[["a",1],["a",1]]', '[["a",1],["a",2]]', '[["a"]]', '[["a",1,2]]', '["a",1]', '{"a":1}'].map((x) => ["sessions", "value", x] as const),
+    ];
+    const answers = ask([...accepts, ...rejects].map((args) => ({ fn: "$read", args })));
+    expect([...accepts, ...rejects].filter((_, i) => (answers[i] !== failed) !== i < accepts.length)).toEqual([]);
+  });
+
+  const settings = session.OpSettings.of({ pkce: session.PkceRequirement.AllClients });
+  const [client, browser, account] = [session.ClientId.from("c1"), session.BrowserId.from("browser"), session.AccountId.from("alice")];
+  const uri = session.RedirectUri.from("https://client.example/callback");
+  const location = (name: string): string => path.join(dir, name);
+  const providerOf = (db: ReturnType<typeof sqliteDb>) => {
+    const store = entryStore(db, { settings });
+    const provider = createProvider({ ...standardPlugins(store), clock: () => typescriptRuntime.int(1_000) }, { ...session.modelConfig, codeLifetime: session.Duration.from(60) });
+    return { store, provider };
+  };
+
+  const presented = {
+    client, uri, credentials: session.ClientCredentials.BasicCredentials(session.ClientSecret.from("secret-of-client-1")),
+    verifier: typescriptRuntime.some(session.CodeVerifier.from("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk")),
+  };
+  const issued = async (db: ReturnType<typeof sqliteDb>) => {
+    const { store, provider } = providerOf(db);
+    await seed(store, (state) => session.SessionState.of({ ...state, accounts: state.accounts.union(typescriptRuntime.ValueSet.of(account)) }));
+    const { params: { rid } } = await provider.startRequestAction({
+      browser, client, uri, raw: session.PromptParam.from(""), maxAge: typescriptRuntime.none(), hint: typescriptRuntime.none(),
+      challenge: typescriptRuntime.some(session.CodeChallenge.from("E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM")),
+    });
+    await provider.loginAction({ rid, actor: browser, account });
+    await provider.consentAction({ rid, actor: browser });
+    const { params: { codeId } } = await provider.completeAction({ rid });
+    return { provider, codeId };
+  };
+
+  it("実物の SQLite でも同じ結果になり、TypeScript とデータベースを共有できる", async () => {
+    const shared = location("shared-code.db");
+    const db = sqliteDb(shared);
+    const { provider, codeId } = await issued(db);
+    const script = path.join(import.meta.dirname, "support", "sqlite-bridge.ts");
+    expect(ask([{ fn: "$sqlite", args: [process.execPath, script, location("java.db"), shared, codeId] }])).toEqual([nothing]);
+    // Java が交換したコードの再提示を、TypeScript が検出し、Java が発行したトークンを失効させる
+    const again = await provider.exchangeAction({ codeId, ...presented });
+    expect(again.outcome.kind).toBe("AppliedWithError");
+    expect((await db.transaction((tx) => tx.readAll("tokens"))).map(([, text]) => text.includes('"state":["Revoked"]'))).toEqual([true]);
+    db.close();
+  });
+
+  it("TypeScript が発行したコードを Java で、Java が発行したコードを TypeScript で交換できる", async () => {
+    const db = sqliteDb(":memory:");
+    const { codeId } = await issued(db);
+    const rows = await db.transaction(async (tx) => {
+      const all: (readonly [string, string, string])[] = [];
+      for (const name of names) for (const [k, v] of await tx.readAll(name)) all.push([name, k, v]);
+      return all;
+    });
+    db.close();
+    expect(rows.map(([name]) => name)).toContain("codes");
+    expect(ask([{ fn: "$exchangeRows", args: [rows, codeId] }])).toEqual([nothing]);
+
+    const [line = ""] = respond(`${JSON.stringify({ fn: "$issuedRows", args: [] })}\n`).split("\n");
+    const written: { readonly ok: { readonly list: readonly (string | { readonly list: readonly [string, string, string] })[] } } = JSON.parse(line);
+    const other = sqliteDb(":memory:");
+    await other.transaction(async (tx) => {
+      for (const row of written.ok.list) if (typeof row !== "string") await tx.write(...row.list);
+    });
+    const code = session.CodeId.from(written.ok.list.at(-1));
+    const exchange = () => providerOf(other).provider.exchangeAction({ codeId: code, ...presented });
+    expect((await exchange()).outcome.kind).toBe("Applied");
+    expect((await exchange()).outcome.kind).toBe("AppliedWithError");
+    other.close();
+  });
+
+  it("SQLite の SQL が、TypeScript の作った表で動き、初めに書き込みの権利を取る", async () => {
+    const [line = ""] = respond(`${JSON.stringify({ fn: "$sql", args: [] })}\n`).split("\n");
+    const { ok }: { readonly ok: { readonly list: readonly string[] } } = JSON.parse(line);
+    const [create = "", upsert = "", read = "", readAll = "", remove = "", begin = ""] = ok.list;
+    expect(ok.list).toHaveLength(6);
+    const typescript = sqliteDb(location("shared.db"));
+    await typescript.transaction((tx) => tx.write("codes", '"a"', "1"));
+    const java = new DatabaseSync(location("shared.db"));
+    const other = new DatabaseSync(location("shared.db"));
+    java.exec(create);
+    java.exec("BEGIN");
+    java.exec(begin);
+    expect(() => other.exec("BEGIN IMMEDIATE")).toThrow(/locked/u);
+    expect(java.prepare(read).get("codes", '"a"')).toEqual({ value: "1" });
+    for (const value of ["2", "3"]) java.prepare(upsert).run("codes", '"b"', value);
+    java.prepare(remove).run("codes", '"a"');
+    expect(java.prepare(readAll).all("codes")).toEqual([{ key: '"b"', value: "3" }]);
+    java.exec("COMMIT");
+    expect(await typescript.transaction((tx) => tx.readAll("codes"))).toEqual([['"b"', "3"]]);
+
+    // 自分で作る表も、TypeScript の表と同じ構成になる
+    const fresh = new DatabaseSync(":memory:");
+    fresh.exec(create);
+    const layout = (db: DatabaseSync) => [db.prepare("PRAGMA table_info(entries)").all(), db.prepare("SELECT wr, strict FROM pragma_table_list WHERE name = 'entries'").all()];
+    expect(layout(fresh)).toEqual(layout(other));
+    for (const db of [java, other, fresh, typescript]) db.close();
+  });
+});
+
 describe("制約つきの型", () => {
   type Probe = { readonly type: string; readonly input: Wire | null; readonly ok: boolean };
   const probes = (type: string, ok: boolean, inputs: readonly (Wire | null)[]): readonly Probe[] => inputs.map((input) => ({ type, input, ok }));
@@ -436,6 +625,14 @@ describe("生成できないもの", () => {
     expect(reasons(withExtern((x) => ({ ...x, params: x.params.map((p) => ({ ...p, ty: Ty.set(Ty.int) })) })))).toContain("外部関数 sha256: 引数 input を、標準の部品に渡せる値に変換できません");
   });
 
+  it("秘密の値か、変換できない値を状態に置けば失敗する", () => {
+    const changed = (change: (t: Module["types"][number]) => Module["types"][number]): Module => ({ ...sessionModule, types: sessionModule.types.map((t) => (t.name === "TokenId" ? change(t) : t)) });
+    const withSecret = sessionModule.types.map((t) =>
+      t.name === "Token" && t.kind === "record" ? { ...t, fields: [...t.fields, { name: ident("password"), ty: Ty.named(named(TypeName.parse("ClientSecret"))) }] } : t);
+    expect(reasons({ ...sessionModule, types: withSecret })).toContain("型 ClientSecret: 秘密の値は、平文で保存できないため、状態に置けません");
+    expect(reasons(changed((t) => ({ kind: "bytes", name: t.name, length: 2 })))).toContain("型 TokenId: 状態に保存する値に変換できません");
+  });
+
   it("標準の時計から与えられない環境の状態変数があれば失敗する", () => {
     const vars = sessionModule.vars.map((v) => (v.name === "clock" ? { ...v, ty: { kind: "bool" as const } } : v));
     expect(reasons({ ...sessionModule, vars })).toContain("状態変数 clock: 標準の時計から与えられるのは、整数の状態変数だけです");
@@ -450,7 +647,7 @@ describe("生成できないもの", () => {
     expect(reasons(renamedType("Consent", "Externs"))).toContain("型 Externs: 生成物が使う名前と重なっています");
     expect(reasons(renamedType("Consent", "SessionProvider"))).toContain("型 SessionProvider: 生成物が使う名前と重なっています");
     expect(reasons(renamedType("Consent", "ValueSet"))).toContain("型 ValueSet: 生成物が使う名前と重なっています");
-    for (const name of ["Store", "SessionService", "StandardExterns", "Supplier"]) expect(reasons(renamedType("Consent", name))).toContain(`型 ${name}: 生成物が使う名前と重なっています`);
+    for (const name of ["EntryStore", "StateTables", "Codec", "Store", "SessionService", "StandardExterns", "Supplier"]) expect(reasons(renamedType("Consent", name))).toContain(`型 ${name}: 生成物が使う名前と重なっています`);
     expect(reasons(renamedType("uriExactMatch", "Switch"))).toBe("");
     const renamedFn = (to: string): Module => JSON.parse(JSON.stringify(sessionModule), (_, v: unknown) => (v === "uriExactMatch" ? ident(to) : v));
     expect(reasons(renamedFn("switch"))).toContain("名前 switch: Java の予約語");

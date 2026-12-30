@@ -23,13 +23,11 @@ type Input = {
   readonly fail: (target: string, reason: string) => string;
 };
 
-export type StandardOutput = {
-  readonly names: readonly string[];
-  readonly files: ReadonlyMap<string, (file: File) => Doc>;
-};
+/** 生成する型の名前と、そのファイルの中身 */
+export type Additions = readonly (readonly [name: string, build: (file: File) => Doc])[];
 
 // 標準プラグインと実行層。操作の無いモデルには、外部関数の実装だけを作る
-export const emitStandard = ({ lowered: l, typer, externs, externReturns, provider, fail }: Input): StandardOutput => {
+export const emitStandard = ({ lowered: l, typer, externs, externReturns, provider, fail }: Input): Additions => {
   const declOf = (t: Ty) => (t.kind === "named" ? typer.decls.get(t.name) : undefined);
   const declNamed = (name: string) => l.module.types.find((t) => t.name === name);
   const call = (fn: Doc, args: readonly Doc[]): Doc => [fn, Doc.list("(", args, ")")];
@@ -106,8 +104,7 @@ export const emitStandard = ({ lowered: l, typer, externs, externReturns, provid
     members(externs.map((x) => externMethod(x, file))),
   ];
 
-  const files = new Map([["StandardExterns", externsFile]]);
-  if (l.operations.length === 0) return { names: [...files.keys()], files };
+  if (l.operations.length === 0) return [["StandardExterns", externsFile]];
 
   const service = `${provider.replace(/Provider$/u, "")}Service`;
   const state = l.stateType;
@@ -136,6 +133,13 @@ export const emitStandard = ({ lowered: l, typer, externs, externReturns, provid
           Doc.hard,
         ),
         `<T> T update(${file.library("Function")}<${state}, Update<T>> run);`,
+      ],
+      [
+        "/** 運用者が用意する値 (利用者のアカウントなど) を加える */",
+        [
+          `default void seed(${file.library("UnaryOperator")}<${state}> change) `,
+          Doc.block([`update(state -> new Update<>(${file.library("Option")}.some(change.apply(state)), true));`]),
+        ],
       ],
       [
         "/** 保存する状態と、update の呼び出し元に返す値 */",
@@ -295,6 +299,12 @@ export const emitStandard = ({ lowered: l, typer, externs, externReturns, provid
     ];
   };
 
-  files.set("Store", storeFile).set("MemoryStore", memoryStoreFile).set("Plugins", pluginsFile).set("Executed", executedFile).set(service, serviceFile);
-  return { names: [...files.keys()], files };
+  return [
+    ["StandardExterns", externsFile],
+    ["Store", storeFile],
+    ["MemoryStore", memoryStoreFile],
+    ["Plugins", pluginsFile],
+    ["Executed", executedFile],
+    [service, serviceFile],
+  ];
 };

@@ -46,13 +46,13 @@ import saniwa.std.StandardFunctions;
 
 /** 標準プラグインと実行層を通した筋書き。成り立たなかった条件を返す。 */
 final class StandardScenarios {
-  private static final CodeVerifier VERIFIER = CodeVerifier.of("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk");
-  private static final CodeChallenge CHALLENGE = CodeChallenge.of("E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"); // RFC 7636 Appendix B
-  private static final RedirectUri URI = RedirectUri.of("https://client.example/callback");
-  private static final ClientId CLIENT = ClientId.of("c1");
-  private static final BrowserId BROWSER = BrowserId.of("browser");
-  private static final AccountId ACCOUNT = AccountId.of("alice");
-  private static final ClientCredentials SECRET = new ClientCredentials.BasicCredentials(ClientSecret.of("secret-of-client-1"));
+  static final CodeVerifier VERIFIER = CodeVerifier.of("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk");
+  static final CodeChallenge CHALLENGE = CodeChallenge.of("E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"); // RFC 7636 Appendix B
+  static final RedirectUri URI = RedirectUri.of("https://client.example/callback");
+  static final ClientId CLIENT = ClientId.of("c1");
+  static final BrowserId BROWSER = BrowserId.of("browser");
+  static final AccountId ACCOUNT = AccountId.of("alice");
+  static final ClientCredentials SECRET = new ClientCredentials.BasicCredentials(ClientSecret.of("secret-of-client-1"));
 
   private final List<String> failures = new ArrayList<>();
   private final AtomicLong now = new AtomicLong(1_000);
