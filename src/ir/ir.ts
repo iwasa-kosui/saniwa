@@ -38,6 +38,8 @@ export type TypeDecl =
   | {
       readonly kind: "string";
       readonly name: TypeName;
+      // 秘密。実装では、比較にかかる時間から値を推測されないように比較し、ログや例外に値を出さない
+      readonly secret?: true;
       readonly charset: Charset;
       readonly minLength?: number;
       readonly maxLength?: number;
@@ -236,6 +238,9 @@ export type RuleDecl = {
   readonly gated: boolean;
 };
 
+// 配備ごとに渡す設定値が満たす条件。関数が false を返す値では、実装を起動させない
+export type ConfigRule = { readonly const: Ident; readonly fn: Ident };
+
 export type RuleSetDef = {
   readonly fn: Ident;
   readonly ids: TypeName;
@@ -281,6 +286,7 @@ export type Module = {
   readonly fns: readonly FnDef[];
   readonly publicFns: readonly Ident[];
   readonly ruleSets: readonly RuleSetDef[];
+  readonly configRules: readonly ConfigRule[];
   readonly vars: readonly VarDecl[];
   readonly init: InitDef;
   readonly actions: readonly ActionDef[];

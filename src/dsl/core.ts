@@ -4,6 +4,7 @@ import type {
   ActionStep,
   Binding,
   Charset,
+  ConfigRule,
   ConstDef,
   Expr,
   ExternContract,
@@ -446,6 +447,7 @@ export const defineString = <const N extends string>(
     readonly charset: Charset;
     readonly minLength?: number;
     readonly maxLength?: number;
+    readonly secret?: true;
     readonly constraint: ConstraintSpec;
   },
 ): StringType<N> => {
@@ -1124,6 +1126,7 @@ export interface ModuleSpec {
   readonly fns: readonly { readonly def: FnDef }[];
   readonly publicFns?: readonly { readonly name: Ident }[];
   readonly ruleSets?: readonly { readonly ruleSet: RuleSetDef }[];
+  readonly configRules?: readonly ConfigRule[];
   readonly vars: readonly { readonly decl: VarDecl }[];
   readonly init: ActionBody;
   readonly actions: readonly ActionDef[];
@@ -1133,6 +1136,9 @@ export interface ModuleSpec {
   readonly fnAbstractions: readonly FnAbstraction[];
   readonly scopes: readonly ScopeDef[];
 }
+
+// 設定値が満たす条件を宣言する
+export const configRule = <D>(value: ConstHandle<D>, fn: Fn1<D, BoolD>): ConfigRule => ({ const: value.def.name, fn: fn.name });
 
 export const defineModule = (s: ModuleSpec): Module => ({
   name: ident(s.name),
@@ -1145,7 +1151,8 @@ export const defineModule = (s: ModuleSpec): Module => ({
   externs: s.externs.map((e) => e.decl),
   consts: s.consts.map((c) => c.def),
   fns: s.fns.map((f) => f.def),
-  publicFns: (s.publicFns ?? []).map((f) => f.name),
+  publicFns: [...(s.publicFns ?? []).map((f) => f.name), ...(s.configRules ?? []).map((r) => r.fn)],
+  configRules: s.configRules ?? [],
   ruleSets: (s.ruleSets ?? []).map((r) => r.ruleSet),
   vars: s.vars.map((v) => v.decl),
   init: {

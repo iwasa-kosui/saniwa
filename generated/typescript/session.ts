@@ -416,8 +416,8 @@ export const OpSettings = {
 };
 
 /** session/client-secret/format: client_secret は1文字以上256文字以下の ASCII の文字列である */
-export type ClientSecret = $.Brand<string, "ClientSecret">;
-export const ClientSecret = $.stringType<ClientSecret>("ClientSecret", { charset: "ascii", minLength: 1, maxLength: 256 });
+export type ClientSecret = $.Brand<$.Secret, "ClientSecret">;
+export const ClientSecret = $.secretType<ClientSecret>("ClientSecret", { charset: "ascii", minLength: 1, maxLength: 256 });
 
 export type ClientAuthentication =
   | { readonly kind: "NoAuthentication" }
@@ -832,7 +832,7 @@ export const modelConfig: Config = {
       ClientRegistration.of({
         applicationType: $.none<ApplicationType>(),
         redirectUris: $.ValueSet.of<RedirectUri>("https://client.example/callback" as RedirectUri),
-        authentication: ClientAuthentication.SecretBasic("secret-of-client-1" as ClientSecret)
+        authentication: ClientAuthentication.SecretBasic(ClientSecret.from("secret-of-client-1"))
       })
     ],
     [
@@ -840,7 +840,7 @@ export const modelConfig: Config = {
       ClientRegistration.of({
         applicationType: $.some<ApplicationType>(ApplicationType.Web),
         redirectUris: $.ValueSet.of<RedirectUri>("https://client.example/callback/" as RedirectUri),
-        authentication: ClientAuthentication.SecretPost("secret-of-client-2" as ClientSecret)
+        authentication: ClientAuthentication.SecretPost(ClientSecret.from("secret-of-client-2"))
       })
     ],
     [
@@ -872,6 +872,12 @@ export const create = (externs: Externs, config: Config) => {
   /** S256 の code_challenge を code_verifier から計算する */
   const s256Challenge = (verifier: CodeVerifier): CodeChallenge => {
     return externs.base64url(externs.sha256(externs.asciiBytes(verifier)));
+  };
+
+  /** 設定で渡す認可コードの有効期間が、許す範囲にあるか判定する */
+  const codeLifetimeAllowed = (lifetime: Duration): boolean => {
+    // session/config/code-lifetime: 認可コードの有効期間は、1秒以上10分以下とする
+    return ($.seconds(lifetime) > $.int(0)) && ($.seconds(lifetime) <= $.int(600));
   };
 
   /** redirect_uri が文字列として完全一致するか判定する */
@@ -1089,7 +1095,7 @@ export const create = (externs: Externs, config: Config) => {
           : $.ValueSet.of<RegistrationRule>(RegistrationRule.RedirectUrisPresent)).union(
           (/* session/registration/native-public-client */ (!(effectiveApplicationType(registration.applicationType) ===
             ApplicationType.Native) ||
-            ($.equals(registration.authentication, ClientAuthentication.NoAuthentication))))
+            ($.isKind(registration.authentication, "NoAuthentication"))))
             ? $.ValueSet.of<RegistrationRule>()
             : $.ValueSet.of<RegistrationRule>(RegistrationRule.NativePublicClient)
         ),
@@ -1110,12 +1116,18 @@ export const create = (externs: Externs, config: Config) => {
     );
   };
 
+  /** 設定で渡すすべてのクライアントが、登録時の規則に適合するか判定する */
+  const registeredClientsAllowed = (clients: $.ValueMap<ClientId, ClientRegistration>): boolean => {
+    // session/config/registered-clients: 登録時の規則に反するクライアントを、設定で受け付けない
+    return clients.keys().every((id) => registrationFindings(clients.get(id)).violations.size === $.int(0));
+  };
+
   /** 提示された認証情報が、登録した認証の方法と client_secret に一致するか判定する */
   const credentialsMatch = (registered: ClientAuthentication, presented: ClientCredentials): boolean => {
     switch (registered.kind) {
       case "NoAuthentication": {
         // session/client-auth/public: 公開クライアントは、認証情報を付けない場合だけ受け付ける
-        return $.equals(presented, ClientCredentials.NoCredentials);
+        return $.isKind(presented, "NoCredentials");
       }
       case "SecretBasic": {
         const basicSecret = registered.value;
@@ -1126,7 +1138,7 @@ export const create = (externs: Externs, config: Config) => {
           }
           case "BasicCredentials": {
             const basic = presented.value;
-            return basic === basicSecret;
+            return basic.sameAs(basicSecret);
           }
           case "PostCredentials": {
             return false;
@@ -1145,7 +1157,7 @@ export const create = (externs: Externs, config: Config) => {
           }
           case "PostCredentials": {
             const post = presented.value;
-            return post === postSecret;
+            return post.sameAs(postSecret);
           }
         }
       }
@@ -1163,7 +1175,7 @@ export const create = (externs: Externs, config: Config) => {
 
   /** OP の設定とクライアントの種別から、認可リクエストに code_challenge を必須とするか判定する */
   const pkceRequired = (settings: OpSettings, authentication: ClientAuthentication): boolean => {
-    return (/* session/pkce/public-required */ ($.equals(authentication, ClientAuthentication.NoAuthentication))) ||
+    return (/* session/pkce/public-required */ ($.isKind(authentication, "NoAuthentication"))) ||
       (/* session/pkce/all-required */ (settings.pkce === PkceRequirement.AllClients));
   };
 
@@ -2433,8 +2445,11 @@ export const create = (externs: Externs, config: Config) => {
     }
   };
 
+  $.requireConfig("codeLifetime", codeLifetimeAllowed(codeLifetime));
+  $.requireConfig("registeredClients", registeredClientsAllowed(registeredClients));
   return {
     s256Challenge,
+    codeLifetimeAllowed,
     uriExactMatch,
     parseRedirectUri,
     schemeLabelCount,
@@ -2447,6 +2462,7 @@ export const create = (externs: Externs, config: Config) => {
     mergeFindings,
     redirectUriFindings,
     registrationFindings,
+    registeredClientsAllowed,
     credentialsMatch,
     clientAuthenticated,
     pkceRequired,

@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { inspect } from "node:util";
 import { pathToFileURL } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
 import * as session from "../generated/typescript/session.ts";
@@ -170,7 +171,14 @@ describe("差分テストの感度", () => {
     fs.writeFileSync(path.join(target, "session.ts"), source);
     const rt: Runtime = await import(pathToFileURL(path.join(target, "runtime.ts")).href);
     const module: Loaded = await import(pathToFileURL(path.join(target, "session.ts")).href);
-    const broken = instantiate(rt, module);
+    // 設定の検査が故障を先に見つけ、起動できないこともある
+    let broken: Implementation;
+    try {
+      broken = instantiate(rt, module);
+    } catch (e) {
+      expect(String(e)).toContain("条件に反しています");
+      return;
+    }
     const detected = functions.filter((name) =>
       (inputs.get(name) ?? []).slice(0, 300).some((args, i) => actual(rt, broken, name, args) !== results.get(name)?.[i]));
     expect(detected.length).toBeGreaterThan(0);
@@ -238,6 +246,47 @@ describe("制約つきの型", () => {
   });
 });
 
+describe("設定値の検証", () => {
+  const externs = adaptExterns(model, runtime, referenceExterns) as unknown as session.Externs;
+  const start = (config: Partial<session.Config>) => () => session.create(externs, { ...session.modelConfig, ...config });
+
+  it("認可コードの有効期間は、1秒以上10分以下だけを受け付ける", () => {
+    for (const ok of [1, 600]) expect(start({ codeLifetime: session.Duration.from(ok) }), String(ok)).not.toThrow();
+    for (const bad of [0, 601, 86400]) expect(start({ codeLifetime: session.Duration.from(bad) }), String(bad)).toThrow("設定 codeLifetime が条件に反しています");
+  });
+
+  it("登録時の規則に反するクライアントが1つでもあれば起動しない", () => {
+    const [first] = session.modelConfig.registeredClients;
+    if (first === undefined) throw new Error("クライアントがありません");
+    const withUri = (uri: string) => ({
+      registeredClients: session.modelConfig.registeredClients.put(
+        session.ClientId.from("added"),
+        session.ClientRegistration.of({ ...first[1], redirectUris: runtime.ValueSet.of(session.RedirectUri.from(uri)) }),
+      ),
+    });
+    expect(start(withUri("https://other.example/callback"))).not.toThrow();
+    for (const bad of ["https://other.example/callback#x", "http://other.example/callback"]) expect(start(withUri(bad)), bad).toThrow("設定 registeredClients");
+  });
+});
+
+describe("秘密の型", () => {
+  const secret = session.ClientSecret.from("secret-of-client-1");
+
+  it("文字列、JSON、console の出力に値を出さない", () => {
+    const credentials = session.ClientCredentials.BasicCredentials(secret);
+    for (const shown of [String(secret), `${secret}`, JSON.stringify(credentials), inspect(credentials), inspect(session.modelConfig, { depth: 9 })]) expect(shown).not.toContain("secret-of");
+    expect(secret.reveal()).toBe("secret-of-client-1");
+    expect(() => session.ClientSecret.from("秘密")).toThrow(/^(?!.*秘密の)ClientSecret: 文字集合/u);
+  });
+
+  it("値が同じときだけ一致し、含む値をまとめて比較すれば失敗する", () => {
+    const same = (x: string) => session.ClientSecret.from(x).sameAs(secret);
+    expect(same("secret-of-client-1")).toBe(true);
+    for (const x of ["secret-of-client-2", "Secret-of-client-1", "secret-of-client-", "secret-of-client-11", "s"]) expect(same(x), x).toBe(false);
+    expect(() => runtime.equals(secret, secret)).toThrow("まとめて比較できません");
+  });
+});
+
 describe("生成できないもの", () => {
   const ident = (s: string): Ident => {
     const r = Ident.parse(s);
@@ -263,6 +312,16 @@ describe("生成できないもの", () => {
   it("モデルに無い設定の名前と、規則の定義の欠落で失敗する", () => {
     expect(reasons(sessionModule, ["missing"])).toContain("設定 missing");
     expect(reasons({ ...sessionModule, ruleSets: sessionModule.ruleSets.slice(1) })).toMatch(/規則 RegistrationRule\.\w+: 定義が 0 件/u);
+  });
+
+  it("秘密を含む値をまとめて比較するか、集合の要素にすれば失敗する", () => {
+    const target = fnOf(sessionModule, "credentialsMatch");
+    const [registered] = target.params;
+    if (registered === undefined) throw new Error("引数がありません");
+    const value: Expr = { kind: "ref", name: registered.name };
+    expect(reasons(withBody("credentialsMatch", { kind: "binary", op: "eq", left: value, right: value }))).toContain("秘密を含む値を、まとめて比較しています");
+    const set: Expr = { kind: "setLit", elem: registered.ty, items: [value] };
+    expect(reasons(withBody("credentialsMatch", { kind: "contains", set, item: value }))).toContain("集合の要素か Map のキー");
   });
 
   it("標準の部品が無い外部関数があれば失敗する", () => {

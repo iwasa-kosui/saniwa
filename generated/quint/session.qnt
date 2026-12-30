@@ -101,6 +101,13 @@ module session {
   // Quint 向けの抽象で置換 (具体定義は DSL に保持)
   pure def s256Challenge(verifier: CodeVerifier): CodeChallenge = if ((verifier == "verifier_rfc")) "challenge_rfc" else if ((verifier == "verifier_a")) "challenge_a" else "challenge_b"
   
+  // 設定で渡す認可コードの有効期間が、許す範囲にあるか判定する
+  // 制約 session/config/code-lifetime: 認可コードの有効期間は、1秒以上10分以下とする
+  //   出典: rfc6749/code/expire-shortly RFC 6749 4.1.2 (MUST)
+  //   出典: rfc6749/code/max-lifetime RFC 6749 4.1.2 (RECOMMENDED)
+  //   出典: saniwa/config/checked-at-start 設計判断
+  pure def codeLifetimeAllowed(lifetime: Duration): bool = ((lifetime > 0) and (lifetime <= 600))
+  
   // redirect_uri が文字列として完全一致するか判定する
   // 制約 session/redirect-uri/exact-match: redirect_uri は文字列として完全に一致する
   //   出典: rfc9700/redirect-uri/exact-match RFC 9700 2.1 (MUST)
@@ -245,6 +252,11 @@ module session {
   //   出典: rfc8252/client-auth/shared-secret-as-public RFC 8252 8.5 (MUST)
   //   出典: saniwa/client/native-public-only 設計判断
   pure def registrationFindings(registration: ClientRegistration): RegistrationFindings = mergeFindings({ violations: (if ((registration.redirectUris.size() > 0)) Set() else Set(RegistrationRule_RedirectUrisPresent)).union(if (((effectiveApplicationType(registration.applicationType) == ApplicationType_Native) implies (registration.authentication == ClientAuthentication_NoAuthentication))) Set() else Set(RegistrationRule_NativePublicClient)), warnings: Set(), unevaluated: Set() }, registration.redirectUris.fold({ violations: Set(), warnings: Set(), unevaluated: Set() }, (found, uri) => mergeFindings(found, redirectUriFindings(effectiveApplicationType(registration.applicationType), uri))))
+  
+  // 設定で渡すすべてのクライアントが、登録時の規則に適合するか判定する
+  // 制約 session/config/registered-clients: 登録時の規則に反するクライアントを、設定で受け付けない
+  //   出典: saniwa/config/checked-at-start 設計判断
+  pure def registeredClientsAllowed(clients: (ClientId -> ClientRegistration)): bool = clients.keys().forall(id => (registrationFindings(clients.get(id)).violations.size() == 0))
   
   // 提示された認証情報が、登録した認証の方法と client_secret に一致するか判定する
   // 制約 session/client-auth/public: 公開クライアントは、認証情報を付けない場合だけ受け付ける
