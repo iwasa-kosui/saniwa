@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"regexp"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -84,17 +85,27 @@ func TestRandomIDsAndClock(t *testing.T) {
 
 type flow struct {
 	t        *testing.T
-	store    *standard.MemoryStore
+	store    *standard.MemoryStore // newFlowOn で作れば nil
 	provider *standard.Provider
 	now      int64
 }
 
+var opSettings = session.OpSettings{Pkce: session.PkceRequirementAllClients}
+
 func newFlow(t *testing.T) *flow {
 	t.Helper()
-	initial := standard.EmptyState(session.OpSettings{Pkce: session.PkceRequirementAllClients})
+	initial := standard.EmptyState(opSettings)
 	initial.Accounts = value.SetOf(account("alice"))
-	f := &flow{t: t, store: standard.NewMemoryStore(initial), now: 1000}
-	plugins := standard.NewPlugins(f.store)
+	store := standard.NewMemoryStore(initial)
+	f := newFlowOn(t, store)
+	f.store = store
+	return f
+}
+
+func newFlowOn(t *testing.T, store standard.Store) *flow {
+	t.Helper()
+	f := &flow{t: t, now: 1000}
+	plugins := standard.NewPlugins(store)
 	plugins.Clock = func() value.Int { return value.IntOf(f.now) }
 	config := session.ModelConfig()
 	config.CodeLifetime = value.Must(session.ParseDuration(60))
@@ -145,15 +156,14 @@ func TestFirstTimeBrowserExchangesCode(t *testing.T) {
 	}
 }
 
-func TestConcurrentExchangesApplyOnce(t *testing.T) {
-	f := newFlow(t)
-	code := f.issue()
-	const count = 10
-	results := make([]exchanged, count)
-	failures := make([]error, count)
+// exchangeAtOnce は、同じコードを同時に交換し、成功が1回だけで、残りが再提示として扱われることを確かめる。
+func exchangeAtOnce(t *testing.T, code session.CodeId, flows []*flow) {
+	t.Helper()
+	results := make([]exchanged, len(flows))
+	failures := make([]error, len(flows))
 	start := make(chan struct{})
 	var running sync.WaitGroup
-	for i := range count {
+	for i, f := range flows {
 		running.Add(1)
 		go func() {
 			defer running.Done()
@@ -175,9 +185,14 @@ func TestConcurrentExchangesApplyOnce(t *testing.T) {
 			replayed++
 		}
 	}
-	if applied != 1 || replayed != count-1 {
+	if applied != 1 || replayed != len(flows)-1 {
 		t.Errorf("成功が %d 回、再提示の検出が %d 回あります", applied, replayed)
 	}
+}
+
+func TestConcurrentExchangesApplyOnce(t *testing.T) {
+	f := newFlow(t)
+	exchangeAtOnce(t, f.issue(), slices.Repeat([]*flow{f}, 10))
 	tokens := f.store.Current().Tokens
 	if tokens.Len() != 1 {
 		t.Fatalf("トークンが %d 件あります", tokens.Len())
