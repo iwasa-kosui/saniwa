@@ -18,8 +18,10 @@ import { Ty } from "../src/ir/ir.ts";
 import type { BinaryOp, Expr, FnDef, Module, Ty as TyType, TypeDecl } from "../src/ir/ir.ts";
 import { Ident, TypeName, VariantName } from "../src/ir/name.ts";
 import { testMeta } from "./fixtures/provenance.ts";
-import { buildHarness, conversionsOf, externTable, testStandard } from "./support/rust.ts";
+import { buildHarness, conversionsOf, externTable, httpServer, testStandard } from "./support/rust.ts";
 import type { Harness } from "./support/rust.ts";
+import { httpKeys, httpScenarios, observeHttp, referenceServer } from "./support/http-cases.ts";
+import type { HttpStep, Observed } from "./support/http-cases.ts";
 import { exchangeShared, writeShared } from "./support/rust-shared.ts";
 import { scenarioOf } from "./support/scenario.ts";
 import { casesOf, expectedKeys, failed, requestLines, responseKeys } from "./support/wire.ts";
@@ -426,6 +428,32 @@ describe("標準プラグインと実行層", () => {
     malformed_stored_values_are_rejected: "壊れた値を読まずに失敗する",
     encodes_exactly_like_typescript: "保存する文字列が、TypeScript の実装と完全に一致する",
     shares_a_file_with_typescript: "TypeScript が書いた SQLite のファイルを読む",
+    a_code_flow_runs_from_discovery_to_the_id_token: "ソケット越しに、メタデータの取得から、ID Token の署名の検証まで通る",
+    a_known_browser_gets_a_code_without_a_screen: "2回目の認可リクエストは、画面を出さずにコードを返す。Cookie を読めないか、ログアウトしていれば返さない",
+    a_large_body_is_refused: "本文が上限を超えれば 413 を返す",
+    an_unknown_destination_is_never_redirected_to: "client_id か redirect_uri が無いか、重複するか、登録と違えば、リダイレクトしない",
+    wrong_parameters_return_the_matching_error: "認可リクエストのパラメーターの誤りを、対応するエラーで返す",
+    repeated_and_unreadable_parameters_are_refused: "重複したパラメーターと、読めないパラメーターを拒否する",
+    unknown_and_empty_parameters_are_ignored: "知らないパラメーターと値の無いパラメーターを無視し、上限を超える max_age も受け付ける",
+    the_query_of_the_redirect_uri_is_kept: "redirect_uri にあるクエリを残す",
+    a_posted_request_becomes_a_get: "POST の認可リクエストは、同じパラメーターの GET に変える",
+    an_id_token_hint_names_the_expected_account: "id_token_hint のアカウントと異なるログインを拒否し、ほかの鍵で署名した値を拒否する",
+    only_the_browser_that_started_can_act: "画面の操作は、認可リクエストを始めたブラウザだけが行える",
+    accounts_can_be_registered_and_selected: "画面から、アカウントの登録と選択を行える",
+    every_client_authentication_failure_is_invalid_client: "クライアントの認証の失敗は、どの方法でも 401 と invalid_client にする",
+    malformed_token_requests_are_refused: "トークンリクエストの形式の誤りと、対応しない grant_type を拒否する",
+    basic_credentials_are_form_decoded: "Basic の識別子と秘密を、form の符号化で復号する",
+    authorization_is_read_like_the_reference: "2つ目の Authorization と、Base64 の余った文字を、TypeScript の実装と同じく無視する",
+    failures_reveal_neither_secrets_nor_reasons: "失敗の応答と記録に、秘密も理由も出さない",
+    unknown_paths_and_methods_are_refused_without_details: "知らないパスには 404 を、対応しないメソッドには 405 を返す",
+    a_raw_target_keeps_the_number_sign: "リクエストターゲットに # があれば、残したまま読む",
+    a_broken_handler_becomes_an_internal_server_error: "応答を作る処理が panic するか、送れない応答を返せば、500 を返して記録する",
+    published_keys_have_no_private_values: "公開する鍵の組に、秘密の値を含めない",
+    a_retired_key_still_verifies: "鍵を替えても、前の鍵で署名した ID Token を検証できる",
+    tampered_tokens_are_refused: "改ざんした JWT と、alg や crit を変えた JWT を拒否する",
+    unusable_keys_are_refused: "短い鍵、RSA でない鍵、公開鍵では起動しない。壊れた公開鍵を読まない",
+    the_metadata_path_follows_the_issuer: "発行者とエンドポイントにパスがあれば、メタデータのパスもそれに従う",
+    an_inconsistent_setup_does_not_start: "パスが重なるエンドポイントと、公開しないアルゴリズムでは起動しない",
   };
 
   it.each(Object.entries(titles).map(([name, title]) => [title, name] as const))("%s", (_title, name) => {
@@ -435,6 +463,23 @@ describe("標準プラグインと実行層", () => {
   it("Rust が書いた SQLite のファイルを、TypeScript が読み、互いの再提示を検出する", async () => {
     expect(await exchangeShared(shared, "rust")).toEqual(["Applied", "AppliedWithError"]);
     expect(await exchangeShared(shared, "typescript")).toEqual(["AppliedWithError", "AppliedWithError"]);
+  });
+
+  it("生のリクエストの表に、TypeScript のサーバーと同じ状態コード、ヘッダー、本文を返す", async () => {
+    const keys = httpKeys();
+    const [reference, rust] = [await referenceServer(keys), await httpServer(path.join(workDir, "standard"), keys)];
+    try {
+      // hyper は、構文に反する # とその後を、リクエストターゲットから捨てる。プラグインに渡ったときの扱いは、Rust の試験で確かめる
+      const isDropped = (step: HttpStep): boolean => step.target.includes("#");
+      const scenarios = httpScenarios.map((x) => ({ ...x, steps: x.steps.filter((given) => !isDropped(given)) }));
+      expect(httpScenarios.flatMap((x) => x.steps.filter(isDropped)).map((x) => x.name)).toEqual(["# を残す", "無いパス /jwks#x"]);
+      // hyper は、RFC 9110 Section 8.6 に従い、204 に Content-Length を付けない
+      const withoutLength = (seen: Readonly<Record<string, Observed>>) =>
+        Object.fromEntries(Object.entries(seen).map(([name, x]) => [name, x.status === 204 ? { ...x, headers: x.headers.filter((h) => h !== "content-length: 0") } : x]));
+      expect(withoutLength(await observeHttp(rust.port, keys, scenarios))).toEqual(withoutLength(await observeHttp(reference.port, keys, scenarios)));
+    } finally {
+      await Promise.all([reference.close(), rust.close()]);
+    }
   });
 
   it("警告が無く、ここに挙げた試験だけがすべて成功する", () => {

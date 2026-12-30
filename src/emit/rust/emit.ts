@@ -661,7 +661,7 @@ export const emitRust = (model: Module, options: RustOptions): Result<RustOutput
     ["Cargo.lock", standard.value.lock],
     ["Cargo.toml", `[workspace]\nmembers = ["standard"]\n\n[package]\nname = "${crate}"\nversion = "0.1.0"\nedition = "2024"\nrust-version = "1.85"\npublish = false\n`],
     ["rustfmt.toml", `max_width = ${Layout.maxWidth}\nuse_small_heuristics = "Max"\n`],
-    ["src/lib.rs", `//! DSL から生成した OpenID Provider の規則。手で編集しない。DSL を変更し、pnpm gen で再生成する。\n#![forbid(unsafe_code)]\n// 畳み込みは、DSL に書いたとおり、最後の要素まで続ける\n#![allow(clippy::manual_try_fold)]\n// 操作の結果は1つずつ返し、多くを並べて持つことはないので、構成子の大きさの差を許す\n#![allow(clippy::large_enum_variant)]\n\n${["collections", "runtime", module].toSorted().map((x) => `pub mod ${x};\n`).join("")}`],
+    ["src/lib.rs", `//! DSL から生成した OpenID Provider の規則。手で編集しない。DSL を変更し、pnpm gen で再生成する。\n#![forbid(unsafe_code)]\n// 畳み込みと場合分けは、DSL に書いた形のまま出力する\n#![allow(clippy::manual_map, clippy::manual_try_fold, clippy::unnecessary_fold)]\n// 操作の結果は1つずつ返し、多くを並べて持つことはないので、構成子の大きさの差を許す\n#![allow(clippy::large_enum_variant)]\n\n${["collections", "runtime", module].toSorted().map((x) => `pub mod ${x};\n`).join("")}`],
     ...fixedSources.map((file) => [`src/${file}`, fs.readFileSync(new URL(`./${file}`, import.meta.url), "utf8")] as const),
     [`src/${module}.rs`, source],
     ...standard.value.files,

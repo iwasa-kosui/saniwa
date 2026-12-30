@@ -1,5 +1,6 @@
 // 標準プラグインと実行層。暗号と乱数のクレートに依存するので、規則とは別のクレートにする
 import fs from "node:fs";
+import path from "node:path";
 import { Typer } from "../../cone/typer.ts";
 import { Ty } from "../../ir/ir.ts";
 import type { ExternDecl, Ty as TyType } from "../../ir/ir.ts";
@@ -51,7 +52,9 @@ const parts: Readonly<Record<string, Part>> = {
 };
 
 // 規則のクレートの名前だけを置き換えて使うファイル
-const fixedSources = ["entries.rs", "parts.rs", "sqlite.rs"];
+const fixedSources = ["entries.rs", "parts.rs", "sqlite.rs"].map((file) => new URL(`./${file}`, import.meta.url));
+// HTTP と署名のプラグイン。このモデルの規則を呼び出すので、機能を選んだときだけコンパイルする
+const plugins = ["http.rs", "jose.rs", "rs256.rs", "server.rs"].map((file) => new URL(`../../plugins/rust/${file}`, import.meta.url));
 const dependenciesLock = new URL("./dependencies.lock", import.meta.url);
 
 const capitalized = (s: string): string => `${s.charAt(0).toUpperCase()}${s.slice(1)}`;
@@ -343,17 +346,27 @@ pub fn new(plugins: Plugins<E, C, I, S>, config: model::Config) -> Result<Self, 
   if (errors.length > 0) return Result.err(errors);
 
   const name = `${o.crate}-standard`;
-  const own = (crate: string, dependencies: readonly string[]): string =>
-    `[[package]]\nname = "${crate}"\nversion = "0.1.0"${dependencies.length === 0 ? "" : `\ndependencies = [\n${dependencies.toSorted().map((d) => ` "${d}",\n`).join("")}]`}`;
-  const packages = [
-    ...fs.readFileSync(dependenciesLock, "utf8").trim().split("\n\n"),
-    own(o.crate, []),
-    own(name, ["base64", "getrandom", "rusqlite", o.crate, "serde_json", "sha2"]),
-  ];
   const nameOf = (entry: string): string => /name = "([^"]*)"/u.exec(entry)?.[1] ?? "";
+  const locked = fs.readFileSync(dependenciesLock, "utf8").trim().split("\n\n");
+  // Cargo.lock は、複数の版があるクレートだけに版を付ける。標準プラグインは、そのうち最も新しい版を使う
+  const lockedName = (crate: string): string => {
+    const versions = locked.filter((entry) => nameOf(entry) === crate).map((entry) => /version = "([^"]*)"/u.exec(entry)?.[1] ?? "");
+    return versions.length > 1 ? `${crate} ${versions.at(-1)}` : crate;
+  };
+  const own = (crate: string, dependencies: readonly string[]): string =>
+    `[[package]]\nname = "${crate}"\nversion = "0.1.0"${dependencies.length === 0 ? "" : `\ndependencies = [\n${dependencies.toSorted().map((d) => ` "${lockedName(d)}",\n`).join("")}]`}`;
+  const packages = [
+    ...locked,
+    own(o.crate, []),
+    own(name, ["base64", "getrandom", "http-body-util", "hyper", "hyper-util", "ring", "rusqlite", "rustls-pki-types", o.crate, "serde_json", "sha2", "tokio"]),
+  ];
+  const feature = (feature: string, module: string): readonly string[] => [`#[cfg(feature = "${feature}")]`, `pub mod ${module};`];
   const source = [
     `//! ${l.module.name}: DSL から生成した標準プラグインと実行層。手で編集しない。DSL を変更し、pnpm gen で再生成する。\n\n#![forbid(unsafe_code)]`,
-    `pub mod entries;\npub mod parts;\n#[cfg(feature = "sqlite")]\npub mod sqlite;\npub mod storage;`,
+    [
+      "pub mod entries;", ...feature("http", "http"), ...feature("http", "jose"), "pub mod parts;",
+      ...feature("rs256", "rs256"), ...feature("server", "server"), ...feature("sqlite", "sqlite"), "pub mod storage;",
+    ].join("\n"),
     [
       importsOf(`${crateName}::runtime`, imported),
       `use ${crateName}::${rustName(l.module.name)} as model;`,
@@ -366,11 +379,41 @@ pub fn new(plugins: Plugins<E, C, I, S>, config: model::Config) -> Result<Self, 
     files: new Map([
       [
         "standard/Cargo.toml",
-        `[package]\nname = "${name}"\nversion = "0.1.0"\nedition = "2024"\nrust-version = "1.89"\npublish = false\n\n[features]\n# SQLite を同梱してビルドするので、C のコンパイラーが要る\nsqlite = ["dep:rusqlite"]\n\n[dependencies]\nbase64 = { version = "0.23", default-features = false, features = ["alloc"] }\ngetrandom = "0.4"\nrusqlite = { version = "0.44", default-features = false, features = ["bundled", "cache"], optional = true }\n${o.crate} = { path = ".." }\nserde_json = "1"\nsha2 = { version = "0.11", default-features = false }\n`,
+        `[package]
+name = "${name}"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.89"
+publish = false
+
+[features]
+# OpenID Provider のエンドポイント
+http = []
+# 手元の RSA の鍵による署名。C のコンパイラーが要る
+rs256 = ["http", "dep:ring", "dep:rustls-pki-types"]
+# エンドポイントを、hyper の HTTP/1.1 のサーバーにつなぐ
+server = ["http", "dep:http-body-util", "dep:hyper", "dep:hyper-util", "dep:tokio"]
+# SQLite を同梱してビルドするので、C のコンパイラーが要る
+sqlite = ["dep:rusqlite"]
+
+[dependencies]
+base64 = { version = "0.23", default-features = false, features = ["alloc"] }
+getrandom = "0.4"
+http-body-util = { version = "0.1", optional = true }
+hyper = { version = "1", default-features = false, features = ["http1", "server"], optional = true }
+hyper-util = { version = "0.1", default-features = false, features = ["tokio"], optional = true }
+ring = { version = "0.17", default-features = false, features = ["alloc"], optional = true }
+rusqlite = { version = "0.44", default-features = false, features = ["bundled", "cache"], optional = true }
+rustls-pki-types = { version = "1", default-features = false, features = ["alloc"], optional = true }
+${o.crate} = { path = ".." }
+serde_json = "1"
+sha2 = { version = "0.11", default-features = false }
+tokio = { version = "1", default-features = false, features = ["net", "rt", "time"], optional = true }
+`,
       ],
       ["standard/src/lib.rs", `${source}\n`],
       ["standard/src/storage.rs", storage.value],
-      ...fixedSources.map((file) => [`standard/src/${file}`, fs.readFileSync(new URL(`./${file}`, import.meta.url), "utf8").replaceAll("saniwa_core::", `${crateName}::`)] as const),
+      ...[...fixedSources, ...plugins].map((url) => [`standard/src/${path.basename(url.pathname)}`, fs.readFileSync(url, "utf8").replaceAll("saniwa_core::", `${crateName}::`)] as const),
     ]),
     lock: `# This file is automatically @generated by Cargo.\n# It is not intended for manual editing.\nversion = 4\n\n${packages.toSorted((a, b) => (nameOf(a) < nameOf(b) ? -1 : 1)).join("\n\n")}\n`,
   });

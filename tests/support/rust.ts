@@ -1,4 +1,5 @@
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
 import fs from "node:fs";
 import path from "node:path";
 import { quote, rustConstName, rustName } from "../../src/emit/rust/source.ts";
@@ -6,6 +7,7 @@ import { referenceExterns } from "../../src/eval/eval.ts";
 import type { Value } from "../../src/eval/eval.ts";
 import type { Module, Ty, TypeDecl } from "../../src/ir/ir.ts";
 import { walkExpr } from "../../src/ir/transform.ts";
+import type { HttpKeys } from "./http-cases.ts";
 import { toWire } from "./wire.ts";
 import type { Case, Wire } from "./wire.ts";
 
@@ -152,7 +154,8 @@ const cargoRun = (args: readonly string[], cwd: string, target: string, offline:
   const r = spawnSync("cargo", args, {
     cwd,
     encoding: "utf8",
-    env: { ...process.env, CARGO_TARGET_DIR: target, CARGO_BUILD_JOBS: process.env["CARGO_BUILD_JOBS"] ?? "2", CARGO_NET_OFFLINE: String(offline), CARGO_TERM_COLOR: "never", ...variables },
+    // 使い捨てのビルドなので、デバッグ情報と差分ビルドの記録を作らない
+    env: { ...process.env, CARGO_PROFILE_DEV_DEBUG: "0", CARGO_INCREMENTAL: "0", CARGO_TARGET_DIR: target, CARGO_BUILD_JOBS: process.env["CARGO_BUILD_JOBS"] ?? "2", CARGO_NET_OFFLINE: String(offline), CARGO_TERM_COLOR: "never", ...variables },
   });
   if (r.error !== undefined) throw new Error(`cargo を実行できません。Rust のツールチェーンを入れてください: ${r.error.message}`);
   return r;
@@ -188,6 +191,8 @@ export const testStandard = (dir: string, files: ReadonlyMap<string, string>, ve
     [path.join(tests, "main.rs"), fs.readFileSync(path.join(import.meta.dirname, "rust-standard.rs"), "utf8")],
     [path.join(tests, "vectors.rs"), vectorsSource(vectors)],
     [path.join("standard", "tests", "storage.rs"), fs.readFileSync(path.join(import.meta.dirname, "rust-storage.rs"), "utf8")],
+    [path.join("standard", "tests", "http.rs"), fs.readFileSync(path.join(import.meta.dirname, "rust-http.rs"), "utf8")],
+    [path.join("standard", "examples", "http-server.rs"), fs.readFileSync(path.join(import.meta.dirname, "rust-http-server.rs"), "utf8")],
   ]);
   for (const [name, content] of sources) {
     fs.mkdirSync(path.dirname(path.join(dir, name)), { recursive: true });
@@ -198,6 +203,26 @@ export const testStandard = (dir: string, files: ReadonlyMap<string, string>, ve
   const plain = cargoRun(["check", "--package", "saniwa-session-standard", "--lib", "--locked"], dir, target, false);
   const r = cargoRun(["test", "--workspace", "--all-features", "--locked", "--no-fail-fast"], dir, target, false, { SANIWA_SHARED: shared });
   return { status: plain.status === 0 ? r.status : plain.status, log: `${plain.stderr}${r.stderr}${r.stdout}` };
+};
+
+/** testStandard がビルドした、HTTP の適合検査を受けるサーバー */
+export const httpServer = async (dir: string, keys: HttpKeys): Promise<{ readonly port: number; readonly close: () => Promise<void> }> => {
+  const [current, retired] = [path.join(dir, "current.pem"), path.join(dir, "retired.pem")];
+  fs.writeFileSync(current, keys.current);
+  fs.writeFileSync(retired, keys.retired);
+  const child = spawn(path.join(dir, "target", "debug", "examples", "http-server"), [], {
+    stdio: ["pipe", "pipe", "inherit"], env: { ...process.env, SANIWA_HTTP_KEY: current, SANIWA_HTTP_RETIRED: retired },
+  });
+  const exited = once(child, "exit");
+  const line = await Promise.race([once(child.stdout, "data").then(String), exited.then(() => "")]);
+  if (!/^[0-9]+\n$/u.test(line)) throw new Error(`サーバーを起動できません: ${line}`);
+  return {
+    port: Number(line),
+    close: async () => {
+      child.stdin.end();
+      await exited;
+    },
+  };
 };
 
 export type Harness = {

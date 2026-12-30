@@ -3,7 +3,15 @@
 #![forbid(unsafe_code)]
 
 pub mod entries;
+#[cfg(feature = "http")]
+pub mod http;
+#[cfg(feature = "http")]
+pub mod jose;
 pub mod parts;
+#[cfg(feature = "rs256")]
+pub mod rs256;
+#[cfg(feature = "server")]
+pub mod server;
 #[cfg(feature = "sqlite")]
 pub mod sqlite;
 pub mod storage;

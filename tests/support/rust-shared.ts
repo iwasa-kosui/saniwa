@@ -1,3 +1,5 @@
+import { createPublicKey, generateKeyPairSync } from "node:crypto";
+import type { KeyObject } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import * as $ from "../../generated/typescript/runtime.ts";
@@ -58,9 +60,28 @@ const codecLines = (m: Module, stateType: TypeName): string => {
   }).join("");
 };
 
+const writeKeys = (dir: string): void => {
+  fs.mkdirSync(dir, { recursive: true });
+  const rsa = (modulusLength: number): KeyObject => generateKeyPairSync("rsa", { modulusLength }).privateKey;
+  const pem = (key: KeyObject): string => String(key.export({ type: key.type === "private" ? "pkcs8" : "spki", format: "pem" }));
+  const [current, other, short, ec] = [rsa(2048), rsa(3072), rsa(1024), generateKeyPairSync("ec", { namedCurve: "P-256" }).privateKey];
+  const files = {
+    "current.pem": pem(current),
+    "other.pem": pem(other),
+    "other.jwk": JSON.stringify(createPublicKey(other).export({ format: "jwk" })),
+    "public.pem": pem(createPublicKey(current)),
+    "pkcs1.pem": String(current.export({ type: "pkcs1", format: "pem" })),
+    "short.pem": pem(short),
+    "short-public.pem": pem(createPublicKey(short)),
+    "ec.pem": pem(ec),
+    "ec-public.pem": pem(createPublicKey(ec)),
+  };
+  for (const [name, content] of Object.entries(files)) fs.writeFileSync(path.join(dir, name), content);
+};
+
 /** Rust の試験が読む、TypeScript の実装が書いたファイルを置く */
 export const writeShared = async (dir: string, m: Module, stateType: TypeName): Promise<void> => {
-  fs.mkdirSync(dir, { recursive: true });
+  writeKeys(path.join(dir, "keys"));
   fs.writeFileSync(path.join(dir, "codec.tsv"), codecLines(m, stateType));
   const db = sqliteDb(path.join(dir, "typescript.db"));
   try {
