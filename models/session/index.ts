@@ -1,12 +1,13 @@
-import { defineModule } from "../../src/dsl/core.ts";
+import { configRule, defineModule } from "../../src/dsl/core.ts";
 import { fnAbstractions, typeAbstractions } from "./abstractions.ts";
 import { decisions } from "./decisions.ts";
 import { documents } from "./documents.ts";
 import { invariants, reaches } from "./invariants.ts";
-import { loopbackHosts, redirectUriFindings, registeredClients, registrationFindings } from "./redirect-uri.ts";
+import { loopbackHosts, redirectUriFindings, registeredClients, registeredClientsAllowed, registrationFindings } from "./redirect-uri.ts";
 import { requirements } from "./requirements.ts";
 import {
   codeLifetime,
+  codeLifetimeAllowed,
   externs,
   initialPending,
   ruleFns,
@@ -30,6 +31,7 @@ export const sessionModule = defineModule({
   fns: ruleFns,
   publicFns: [registrationFindings],
   ruleSets: [redirectUriFindings, registrationFindings],
+  configRules: [configRule(codeLifetime, codeLifetimeAllowed), configRule(registeredClients, registeredClientsAllowed)],
   vars: stateVars,
   init: initialization,
   actions,

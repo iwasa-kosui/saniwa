@@ -1,8 +1,8 @@
 # session: 規格の要求と制約の対応
 
 - 形式: saniwa-trace/2
-- ハッシュ: sha256:65097c83443a8487b3508c1d6e915b62105487568985c1ff59cc2d508abac8e6
-- 要求 136 件、設計判断 53 件、制約 140 件、不変条件 22 件、変異 33 件
+- ハッシュ: sha256:be04e1236eecbd3d8a77c2fd3d392ffeec736e3360bb8f16b30b857f5e5fb97b
+- 要求 136 件、設計判断 54 件、制約 142 件、不変条件 22 件、変異 33 件
 - 引用は、原文を取得して照合した結果を quoteVerified に記録している
 
 ## 要求
@@ -1070,6 +1070,7 @@
 - 引用: The authorization code MUST expire shortly after it is issued to mitigate the risk of leaks. (原文を取得して照合した)
 - 適用する制約:
   - session/code/lifetime 認可コードの有効期間を、最長10分以下の2秒とする [定数、定数 codeLifetime]。要求どおりに適用する
+  - session/config/code-lifetime 認可コードの有効期間は、1秒以上10分以下とする [条件、関数 codeLifetimeAllowed]。要求どおりに適用する
   - session/exchange/not-expired 有効期限を過ぎた認可コードは交換できない [条件、関数 notExpired]。要求どおりに適用する
 - 確認する不変条件:
   - session/invariant/exchange-bound 束縛した値と一致しない交換は成功しない。client_id、redirect_uri、code_verifier、有効期限を照合する [exchangeBound]。要求どおりに適用する
@@ -1091,6 +1092,7 @@
 - 引用: A maximum authorization code lifetime of 10 minutes is RECOMMENDED. (原文を取得して照合した)
 - 適用する制約:
   - session/code/lifetime 認可コードの有効期間を、最長10分以下の2秒とする [定数、定数 codeLifetime]。要求どおりに適用する
+  - session/config/code-lifetime 認可コードの有効期間は、1秒以上10分以下とする [条件、関数 codeLifetimeAllowed]。要求より厳しくする。理由: RECOMMENDED の上限を、超えれば起動しない上限とする。
 - 確認する不変条件:
   - なし
 - 検出する変異:
@@ -2277,7 +2279,7 @@
 
 ### saniwa/client-secret/equality: client_secret を文字列の等価比較で照合する
 
-- 理由: モデルは、登録した client_secret と提示された値を、文字列の等価比較で照合する。秘密を平文で保存しない方法と、比較にかかる時間から秘密を推測されない比較は、モデルでも生成した実装でも、まだ扱っていない。
+- 理由: モデルは、登録した client_secret と提示された値を、文字列の等価比較で照合する。client_secret は秘密の型と宣言し、生成した実装では、最初に異なる文字の位置によって比較の時間が変わらないようにし、ログや例外に値を出さない。長さは比較の時間から分かる。秘密を平文で保存しない方法は、まだ扱っていない。
 - 根拠にする制約:
   - session/client-auth/basic client_secret_basic のクライアントは、HTTP Basic で送った client_secret が一致する場合だけ受け付ける
   - session/client-auth/post client_secret_post のクライアントは、リクエスト本文で送った client_secret が一致する場合だけ受け付ける
@@ -2320,6 +2322,15 @@
 - 関係する要求: rfc6749/code/expire-shortly、rfc6749/code/max-lifetime
 - 根拠にする制約:
   - session/code/lifetime 認可コードの有効期間を、最長10分以下の2秒とする
+- 根拠にする不変条件:
+  - なし
+
+### saniwa/config/checked-at-start: 設定値が条件に反すれば、OP を起動させない
+
+- 理由: 登録済みのクライアントとコードの有効期間は、配備ごとに設定で渡す。規格の規則はこれらの値が正しいことを前提にする。規則に反する値で動かすと、検査した性質が成り立たないため、起動のときに確かめて拒否する。
+- 根拠にする制約:
+  - session/config/code-lifetime 認可コードの有効期間は、1秒以上10分以下とする
+  - session/config/registered-clients 登録時の規則に反するクライアントを、設定で受け付けない
 - 根拠にする不変条件:
   - なし
 
@@ -2771,6 +2782,8 @@
 どのアクション、定数、不変条件からも呼ばれない関数の中の制約は、適用済みと数えない。モデルの外から呼ぶ関数は、公開する関数として宣言し、宣言したものは数える。
 
 - 公開する関数:
+  - codeLifetimeAllowed
+  - registeredClientsAllowed
   - registrationFindings
 - 数えなくなった制約:
   - なし

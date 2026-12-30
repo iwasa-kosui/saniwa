@@ -101,6 +101,13 @@ module session {
   // Quint 向けの抽象で置換 (具体定義は DSL に保持)
   pure def s256Challenge(verifier: CodeVerifier): CodeChallenge = if ((verifier == "verifier_rfc")) "challenge_rfc" else if ((verifier == "verifier_a")) "challenge_a" else "challenge_b"
   
+  // 設定で渡す認可コードの有効期間が、許す範囲にあるか判定する
+  // 制約 session/config/code-lifetime: 認可コードの有効期間は、1秒以上10分以下とする
+  //   出典: rfc6749/code/expire-shortly RFC 6749 4.1.2 (MUST)
+  //   出典: rfc6749/code/max-lifetime RFC 6749 4.1.2 (RECOMMENDED)
+  //   出典: saniwa/config/checked-at-start 設計判断
+  pure def codeLifetimeAllowed(lifetime: Duration): bool = ((lifetime > 0) and (lifetime <= 600))
+  
   // redirect_uri が文字列として完全一致するか判定する
   // 制約 session/redirect-uri/exact-match: redirect_uri は文字列として完全に一致する
   //   出典: rfc9700/redirect-uri/exact-match RFC 9700 2.1 (MUST)
@@ -245,6 +252,11 @@ module session {
   //   出典: rfc8252/client-auth/shared-secret-as-public RFC 8252 8.5 (MUST)
   //   出典: saniwa/client/native-public-only 設計判断
   pure def registrationFindings(registration: ClientRegistration): RegistrationFindings = mergeFindings({ violations: (if ((registration.redirectUris.size() > 0)) Set() else Set(RegistrationRule_RedirectUrisPresent)).union(if (((effectiveApplicationType(registration.applicationType) == ApplicationType_Native) implies (registration.authentication == ClientAuthentication_NoAuthentication))) Set() else Set(RegistrationRule_NativePublicClient)), warnings: Set(), unevaluated: Set() }, registration.redirectUris.fold({ violations: Set(), warnings: Set(), unevaluated: Set() }, (found, uri) => mergeFindings(found, redirectUriFindings(effectiveApplicationType(registration.applicationType), uri))))
+  
+  // 設定で渡すすべてのクライアントが、登録時の規則に適合するか判定する
+  // 制約 session/config/registered-clients: 登録時の規則に反するクライアントを、設定で受け付けない
+  //   出典: saniwa/config/checked-at-start 設計判断
+  pure def registeredClientsAllowed(clients: (ClientId -> ClientRegistration)): bool = clients.keys().forall(id => (registrationFindings(clients.get(id)).violations.size() == 0))
   
   // 提示された認証情報が、登録した認証の方法と client_secret に一致するか判定する
   // 制約 session/client-auth/public: 公開クライアントは、認証情報を付けない場合だけ受け付ける
@@ -827,7 +839,7 @@ module session {
       | Option_CodeVerifier_None => Option_CodeChallenge_None
     }).oneOf()
     nondet codeId = codeIds.oneOf()
-    val ctx = { accounts: accounts, session: sessions.get(browser), consents: consents }
+    val ctx = { accounts: accounts, session: if (sessions.keys().contains(browser)) sessions.get(browser) else Map(), consents: consents }
     val started = startRequest({ browser: browser, client: client, redirectUri: uri, prompt: raw, maxAge: maxAge, idTokenHint: hint, codeChallenge: challenge }, ctx, clock, codeId, settings)
     all {
       requests' = requests.put(rid, started.request),
@@ -871,7 +883,7 @@ module session {
     nondet actor = browserIds.oneOf()
     nondet account = accountIds.oneOf()
     val req = requests.get(rid)
-    val ctx = { accounts: accounts, session: sessions.get(req.browser), consents: consents }
+    val ctx = { accounts: accounts, session: if (sessions.keys().contains(req.browser)) sessions.get(req.browser) else Map(), consents: consents }
     all {
       match selectAccount(req, actor, account, ctx, clock) {
         | Result_Advance_Refusal_Ok(advance) => all {
@@ -879,7 +891,7 @@ module session {
           sessions' = sessions.put(req.browser, advance.context.session),
           consents' = advance.context.consents,
           accounts' = advance.context.accounts,
-          events' = events.union(eventsOf(rid, actor, req, advance.request, sessions.get(req.browser), clock)),
+          events' = events.union(eventsOf(rid, actor, req, advance.request, if (sessions.keys().contains(req.browser)) sessions.get(req.browser) else Map(), clock)),
           codes' = codes,
           tokens' = tokens,
           clock' = clock,
@@ -915,7 +927,7 @@ module session {
     nondet actor = browserIds.oneOf()
     nondet account = accountIds.oneOf()
     val req = requests.get(rid)
-    val ctx = { accounts: accounts, session: sessions.get(req.browser), consents: consents }
+    val ctx = { accounts: accounts, session: if (sessions.keys().contains(req.browser)) sessions.get(req.browser) else Map(), consents: consents }
     all {
       match loginAccount(req, actor, account, ctx, clock) {
         | Result_Advance_Refusal_Ok(advance) => all {
@@ -923,7 +935,7 @@ module session {
           sessions' = sessions.put(req.browser, advance.context.session),
           consents' = advance.context.consents,
           accounts' = advance.context.accounts,
-          events' = events.union(eventsOf(rid, actor, req, advance.request, sessions.get(req.browser), clock)),
+          events' = events.union(eventsOf(rid, actor, req, advance.request, if (sessions.keys().contains(req.browser)) sessions.get(req.browser) else Map(), clock)),
           codes' = codes,
           tokens' = tokens,
           clock' = clock,
@@ -958,7 +970,7 @@ module session {
     nondet rid = requests.keys().oneOf()
     nondet actor = browserIds.oneOf()
     val req = requests.get(rid)
-    val ctx = { accounts: accounts, session: sessions.get(req.browser), consents: consents }
+    val ctx = { accounts: accounts, session: if (sessions.keys().contains(req.browser)) sessions.get(req.browser) else Map(), consents: consents }
     all {
       match giveConsent(req, actor, ctx, clock) {
         | Result_Advance_Refusal_Ok(advance) => all {
@@ -966,7 +978,7 @@ module session {
           sessions' = sessions.put(req.browser, advance.context.session),
           consents' = advance.context.consents,
           accounts' = advance.context.accounts,
-          events' = events.union(eventsOf(rid, actor, req, advance.request, sessions.get(req.browser), clock)),
+          events' = events.union(eventsOf(rid, actor, req, advance.request, if (sessions.keys().contains(req.browser)) sessions.get(req.browser) else Map(), clock)),
           codes' = codes,
           tokens' = tokens,
           clock' = clock,
@@ -1002,7 +1014,7 @@ module session {
     nondet actor = browserIds.oneOf()
     nondet account = accountIds.oneOf()
     val req = requests.get(rid)
-    val ctx = { accounts: accounts, session: sessions.get(req.browser), consents: consents }
+    val ctx = { accounts: accounts, session: if (sessions.keys().contains(req.browser)) sessions.get(req.browser) else Map(), consents: consents }
     all {
       match registerAccount(req, actor, account, ctx, clock) {
         | Result_Advance_Refusal_Ok(advance) => all {
@@ -1010,7 +1022,7 @@ module session {
           sessions' = sessions.put(req.browser, advance.context.session),
           consents' = advance.context.consents,
           accounts' = advance.context.accounts,
-          events' = events.union(eventsOf(rid, actor, req, advance.request, sessions.get(req.browser), clock)),
+          events' = events.union(eventsOf(rid, actor, req, advance.request, if (sessions.keys().contains(req.browser)) sessions.get(req.browser) else Map(), clock)),
           codes' = codes,
           tokens' = tokens,
           clock' = clock,
@@ -1087,7 +1099,7 @@ module session {
     nondet rid = requests.keys().oneOf()
     nondet codeId = codeIds.oneOf()
     val req = requests.get(rid)
-    val ctx = { accounts: accounts, session: sessions.get(req.browser), consents: consents }
+    val ctx = { accounts: accounts, session: if (sessions.keys().contains(req.browser)) sessions.get(req.browser) else Map(), consents: consents }
     all {
       match completeRequest(req, ctx, clock, codeId) {
         | Result_Started_Refusal_Ok(completed) => all {
