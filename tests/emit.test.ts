@@ -31,6 +31,8 @@ const empty: Module = {
   externs: [],
   consts: [],
   fns: [],
+  publicFns: [],
+  ruleSets: [],
   vars: [{ name: ident("x"), ty: Ty.int }],
   init: { binds: [], assigns: [{ variable: ident("x"), value: lit(0) }] },
   actions: [],

@@ -7,6 +7,7 @@ import {
   int,
   invariant,
   matchOption,
+  matchResult,
   matchSum,
   partial,
   reach,
@@ -17,8 +18,9 @@ import {
 import type { ConstraintSpec } from "../../src/dsl/core.ts";
 import * as dc from "./decisions.ts";
 import * as rq from "./requirements.ts";
-import { registeredRedirects, s256Challenge } from "./rules.ts";
-import { Consent, Duration, Operation, Prompt, RedirectError, TokenState } from "./types.ts";
+import { effectiveApplicationType, loopbackHosts, parseRedirectUri, registeredClients } from "./redirect-uri.ts";
+import { s256Challenge } from "./rules.ts";
+import { ApplicationType, ClientId, Consent, Duration, Operation, Prompt, RedirectError, RedirectUri, TokenState, UriParts, UriScheme } from "./types.ts";
 import {
   cancellations,
   clock,
@@ -288,6 +290,120 @@ export const conflictRejected = invariant(
       )),
 );
 
+type ClientX = ReturnType<typeof ClientId.lit>;
+type UriX = ReturnType<typeof RedirectUri.lit>;
+type PartsX = ReturnType<typeof UriParts.make>;
+
+const partsEqualExceptPort = (r: PartsX, u: PartsX) =>
+  r.get("scheme").eq(u.get("scheme"))
+    .and(r.get("host").eq(u.get("host")))
+    .and(r.get("path").eq(u.get("path")))
+    .and(r.get("query").eq(u.get("query")));
+
+const withParts = (registered: UriX, requested: UriX, whenParsed: (r: PartsX, u: PartsX) => ReturnType<typeof bool>, otherwise: boolean) =>
+  matchResult(parseRedirectUri.call(registered), {
+    Ok: arm("registeredParts", (r) =>
+      matchResult(parseRedirectUri.call(requested), {
+        Ok: arm("requestedParts", (u) => whenParsed(r, u)),
+        Err: () => bool(otherwise),
+      })),
+    Err: () => bool(otherwise),
+  });
+
+const isNativeClient = (client: ClientX) =>
+  effectiveApplicationType.call(registeredClients.at(client).get("applicationType")).eq(ApplicationType.of("Native"));
+
+const allowedByRegistration = (client: ClientX, uri: UriX) =>
+  registeredClients.keys().contains(client).and(
+    registeredClients.at(client).get("redirectUris").exists("registered", (registered) =>
+      withParts(
+        registered,
+        uri,
+        (r, u) =>
+          partsEqualExceptPort(r, u).and(
+            r.get("port").eq(u.get("port")).or(isNativeClient(client).and(loopbackHosts.contains(r.get("host")))),
+          ),
+        false,
+      )),
+  );
+
+export const redirectUriAllowed = invariant(
+  "redirectUriAllowed",
+  {
+    id: "session/invariant/redirect-uri-allowed",
+    title:
+      "発行したコードの redirect_uri は、クライアントの登録済みの redirect_uri のどれかと、部品がすべて一致する。ポートの違いは、ネイティブクライアントのループバックだけが許される",
+    basis: [
+      applies(rq.rfc9700ExactEqual),
+      partial(rq.rfc9700RedirectExact, "例外を含む照合の結果を、登録内容と部品から確認する。"),
+      applies(rq.rfc9700PortException),
+      applies(rq.rfc8252LoopbackPort),
+      applies(rq.rfc8252RegisterCompleteRedirectUri),
+      applies(rq.coreRedirectUriExact),
+      applies(rq.dcrRedirectUrisExact),
+      partial(rq.rfc8252RecordClientType, "登録した application_type を使って照合の結果を判定することだけを扱う。"),
+      partial(rq.rfc8252ClaimedHttpsRegistration, "登録した application_type を使って照合の結果を判定することだけを扱う。"),
+    ],
+  },
+  codes.keys().forall("codeId", (codeId) =>
+    allowedByRegistration(codes.at(codeId).get("client"), codes.at(codeId).get("redirectUri"))),
+);
+
+export const webSecureScheme = invariant(
+  "webSecureScheme",
+  {
+    id: "session/invariant/web-secure-scheme",
+    title: "web のクライアントに、https 以外のスキーム (http と独自スキーム) の redirect_uri でコードを発行しない",
+    basis: [
+      applies(rq.rfc9700NoHttpRedirect),
+      partial(rq.dcrVerifyConstraints, "登録済みの redirect_uri のうち、スキームの制約を確認する。"),
+      stricter(rq.coreRedirectUriHttps, "SHOULD を例外なく適用し、web クライアントに https だけを許す。"),
+      partial(rq.rfc9700NoUnencrypted, "認可レスポンスの宛先が https であることだけを確認する。応答の送信はモデルに無い。"),
+      byDecision(dc.noCustomScheme),
+    ],
+  },
+  codes.keys().forall("codeId", (codeId) =>
+    registeredClients.keys().contains(codes.at(codeId).get("client"))
+      .and(
+        effectiveApplicationType
+          .call(registeredClients.at(codes.at(codeId).get("client")).get("applicationType"))
+          .eq(ApplicationType.of("Web")),
+      )
+      .implies(
+        matchResult(parseRedirectUri.call(codes.at(codeId).get("redirectUri")), {
+          Ok: arm("parts", (parts) => parts.get("scheme").eq(UriScheme.lit("https"))),
+          Err: () => bool(false),
+        }),
+      )),
+);
+
+export const portVariesOnlyForNativeLoopback = invariant(
+  "portVariesOnlyForNativeLoopback",
+  {
+    id: "session/invariant/port-varies-only-native-loopback",
+    title: "発行したコードの redirect_uri が、登録済みの redirect_uri とポートだけ異なるのは、ネイティブクライアントのループバックのときだけである",
+    basis: [
+      applies(rq.rfc9700PortException),
+      applies(rq.rfc8252LoopbackExactExceptPort),
+      applies(rq.rfc8252LoopbackPort),
+      byDecision(dc.localhostPortException),
+    ],
+  },
+  codes.keys().forall("codeId", (codeId) =>
+    registeredClients.keys().contains(codes.at(codeId).get("client")).implies(
+      registeredClients.at(codes.at(codeId).get("client")).get("redirectUris").forall("registered", (registered) =>
+        withParts(
+          registered,
+          codes.at(codeId).get("redirectUri"),
+          (r, u) =>
+            partsEqualExceptPort(r, u)
+              .and(r.get("port").neq(u.get("port")))
+              .implies(isNativeClient(codes.at(codeId).get("client")).and(loopbackHosts.contains(r.get("host")))),
+          true,
+        )),
+    )),
+);
+
 export const invalidDestinationNotRedirected = invariant(
   "invalidDestinationNotRedirected",
   {
@@ -295,27 +411,25 @@ export const invalidDestinationNotRedirected = invariant(
     title: "client_id か redirect_uri が不正なリクエストは、リダイレクトを伴わない失敗になる",
     basis: [
       partial(rq.rfcRedirectErrorNoRedirect, "client_id と redirect_uri が登録値と一致しない場合だけを扱う。欠落と、形式が不正な場合は、入力に含まれない。"),
-      stricter(rq.rfc9700RedirectExact, "ネイティブアプリの localhost の redirect_uri の例外を設けず、例外なく完全一致にする。"),
+      partial(rq.rfc9700RedirectExact, "例外を含む照合の結果を、登録内容と部品から確認する。"),
       applies(rq.rfc9700ExactEqual),
       applies(rq.coreRedirectUriExact),
-      stricter(rq.rfcRegistrationRequired, "登録を求める対象をすべてのクライアントにする。クライアントの種別が未実装のため。"),
+      stricter(rq.rfcRegistrationRequired, "登録を求める対象をすべてのクライアントにする。client type (機密か公開か) はモデルに無い。"),
       partial(rq.coreRequestValidation, "client_id と redirect_uri だけを検証する。"),
     ],
   },
   requests.keys().forall("request", (rid) =>
-    registeredRedirects.keys().contains(requests.at(rid).get("client")).not()
-      .or(registeredRedirects.at(requests.at(rid).get("client")).contains(requests.at(rid).get("redirectUri")).not())
-      .implies(
-        matchSum(requests.at(rid).get("state"), {
-          Pending: () => bool(false),
-          Issued: () => bool(false),
-          Failed: arm("failure", (failure) =>
-            matchSum(failure, {
-              Redirected: () => bool(false),
-              NotRedirected: () => bool(true),
-            })),
-        }),
-      )),
+    allowedByRegistration(requests.at(rid).get("client"), requests.at(rid).get("redirectUri")).not().implies(
+      matchSum(requests.at(rid).get("state"), {
+        Pending: () => bool(false),
+        Issued: () => bool(false),
+        Failed: arm("failure", (failure) =>
+          matchSum(failure, {
+            Redirected: () => bool(false),
+            NotRedirected: () => bool(true),
+          })),
+      }),
+    )),
 );
 
 const issuedWith = (name: string, summary: string, prompts: readonly ("None" | "Login" | "Consent" | "SelectAccount" | "Create")[]) =>
@@ -484,6 +598,27 @@ export const reachLoginHint = reach(
       }),
     )),
 );
+export const reachCustomScheme = reach(
+  "reachCustomScheme",
+  "ネイティブクライアントの独自スキームの redirect_uri でコードを発行できる",
+  codes.keys().exists("codeId", (codeId) =>
+    matchResult(parseRedirectUri.call(codes.at(codeId).get("redirectUri")), {
+      Ok: arm("parts", (parts) => parts.get("scheme").eq(UriScheme.lit("com.example.app"))),
+      Err: () => bool(false),
+    })),
+);
+export const reachLoopbackPortExchange = reach(
+  "reachLoopbackPortExchange",
+  "ネイティブクライアントのループバックで、登録と異なるポートの redirect_uri を使い、コードの発行から交換まで成功する",
+  grants.exists("grant", (grant) =>
+    registeredClients.at(grant.get("client")).get("redirectUris").exists("registered", (registered) =>
+      withParts(
+        registered,
+        grant.get("redirectUri"),
+        (r, u) => partsEqualExceptPort(r, u).and(r.get("port").neq(u.get("port"))),
+        false,
+      ))),
+);
 export const reachTwoRequests = reach(
   "reachTwoRequests",
   "2つのリクエストがそれぞれコードを発行する",
@@ -535,11 +670,12 @@ export const invariants = [
   consentRequired, loginPromptHonored, selectPromptHonored, consentPromptHonored, createPromptHonored,
   nonePendingNever, maxAgeHonored, hintHonored, sessionAtIssuance, foreignBrowserDenied, singleExchange,
   replayRevokesTokens, exchangeBound, maxAgeZeroAuthenticated, conflictRejected, invalidDestinationNotRedirected,
+  redirectUriAllowed, webSecureScheme, portVariesOnlyForNativeLoopback,
 ] as const;
 
 export const reaches = [
   reachNone, reachLogin, reachConsent, reachSelectAccount, reachCreate, reachNoPrompt, reachExchange,
   reachReplayRevoked, reachNoRedirect, reachLoginConsent, reachSelectLogin, reachMaxAge, reachMaxAgeStale,
   reachMaxAgeZero, reachMaxAgeZeroConsent, reachMaxAgeZeroTabs, reachHint, reachHintMismatch, reachTwoRequests, reachCancelled, reachLogoutMidway, reachCodeExpired,
-  reachConflictRejected, reachSelectLoginConsent, reachMaxAgeHint, reachLoginHint,
+  reachConflictRejected, reachSelectLoginConsent, reachMaxAgeHint, reachLoginHint, reachCustomScheme, reachLoopbackPortExchange,
 ] as const;

@@ -19,7 +19,6 @@ import {
   int,
   intT,
   letIn,
-  mapLit,
   mapOf,
   matchOption,
   matchResult,
@@ -82,6 +81,7 @@ import {
   TokenState,
 } from "./types.ts";
 import * as dec from "./decisions.ts";
+import { effectiveApplicationType, interpretUri, redirectUriFns, redirectUriMatches, registeredClients, uriExactMatch } from "./redirect-uri.ts";
 import * as rq from "./requirements.ts";
 
 const param = <A>(name: string, t: T<A>): P<A> => [name, t];
@@ -93,25 +93,6 @@ export const codeLifetime = constant("codeLifetime", Duration, Duration.seconds(
   title: "認可コードの有効期間を、最長10分以下の2秒とする",
   basis: [applies(rq.rfcCodeExpire), applies(rq.rfcCodeLifetime), byDecision(dec.codeLifetimeDecision)],
 });
-export const registeredRedirects = constant(
-  "registeredRedirects",
-  mapOf(ClientId, setOf(RedirectUri)),
-  mapLit(ClientId, setOf(RedirectUri), [
-    [ClientId.lit("c1"), setLit(RedirectUri, RedirectUri.lit("https://client.example/callback"))],
-    [ClientId.lit("c2"), setLit(RedirectUri, RedirectUri.lit("https://client.example/callback/"))],
-  ]),
-  {
-    id: "session/registration/redirect-uris",
-    title: "クライアントごとに登録済みの redirect_uri を固定する",
-    basis: [
-      stricter(
-        rq.rfcRegistrationRequired,
-        "登録を求める対象を公開クライアントなどに絞らず、すべてのクライアントに登録を求める。クライアントの種別が未実装のため。",
-      ),
-      byDecision(dec.fixedRedirectUris),
-    ],
-  },
-);
 export const initialPending = constant(
   "initialPending",
   PendingState,
@@ -161,30 +142,6 @@ export const s256Challenge = fn1(
   (verifier) => base64url.call(sha256.call(asciiBytes.call(verifier))),
 );
 
-export const uriExactMatch = fn2(
-  spec("uriExactMatch", "redirect_uri が文字列として完全一致するか判定する"),
-  param("left", RedirectUri),
-  param("right", RedirectUri),
-  boolT,
-  (left, right) =>
-    constraint(
-      {
-        id: "session/redirect-uri/exact-match",
-        title: "redirect_uri は文字列として完全に一致する",
-        basis: [
-          stricter(
-            rq.rfc9700RedirectExact,
-            "ネイティブアプリの localhost の redirect_uri でポート番号だけを変えてよい例外を設けず、例外なく完全一致にする。クライアントの種別が未実装のため。",
-          ),
-          applies(rq.rfc9700ExactEqual),
-          applies(rq.coreRedirectUriExact),
-        ],
-      },
-      left.eq(right),
-    ),
-);
-
-
 const noRedirectPartial =
   "client_id と redirect_uri が登録値と一致しない場合だけを扱う。欠落と、形式が不正な場合は、入力に含まれない。";
 
@@ -204,7 +161,7 @@ export const checkDestination = fn2(
             partial(rq.coreRequestValidation, "client_id と redirect_uri だけを検証する。他のパラメーターの検証は未対応。"),
           ],
         },
-        registeredRedirects.keys().contains(client).not(),
+        registeredClients.keys().contains(client).not(),
       ),
       some(NoRedirectReason.of("UnknownClient")),
       ifElse(
@@ -218,7 +175,8 @@ export const checkDestination = fn2(
               partial(rq.coreRequestValidation, "client_id と redirect_uri だけを検証する。他のパラメーターの検証は未対応。"),
             ],
           },
-          registeredRedirects.at(client).exists("registered", (registered) => uriExactMatch.call(registered, uri)),
+          registeredClients.at(client).get("redirectUris").exists("registered", (registered) =>
+            redirectUriMatches.call(effectiveApplicationType.call(registeredClients.at(client).get("applicationType")), registered, uri)),
         ),
         none(NoRedirectReason),
         some(NoRedirectReason.of("MismatchedRedirectUri")),
@@ -1613,7 +1571,7 @@ export const grantOf = fn4(
 );
 
 export const ruleFns = [
-  s256Challenge, uriExactMatch, checkDestination, promptOfToken, parsePrompt, hasPromptConflict, effectivePrompts,
+  s256Challenge, ...redirectUriFns, checkDestination, promptOfToken, parsePrompt, hasPromptConflict, effectivePrompts,
   hintMismatch, candidates, soleCandidate, needsCreate, needsSelect, promptedLogin, sessionMissing, expiredAuth,
   authenticatedInRequest, authStale, needsLogin, consentPrompted, consentMissing, needsConsent, nextOperation, errorFor, authTimeOf, authorize,
   startRequest, originMatches, acceptOperation, settle, authenticationFor, selectAccount, loginAccount, giveConsent, registerAccount,
@@ -1621,4 +1579,4 @@ export const ruleFns = [
   redirectMatches, verifierMatches, notExpired, exchangeCode, revokeTokensOf, grantOf,
 ] as const;
 
-export const externs = [asciiBytes, sha256, base64url] as const;
+export const externs = [asciiBytes, sha256, base64url, interpretUri] as const;

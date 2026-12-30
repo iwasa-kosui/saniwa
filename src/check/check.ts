@@ -12,6 +12,7 @@ import { Ty } from "../ir/ir.ts";
 import { Result } from "../result.ts";
 import { analyzeJudgement } from "./judgement.ts";
 import { checkProvenance } from "./provenance.ts";
+import { checkRules } from "./rules.ts";
 
 export type CheckErrorKind =
   | "duplicateName"
@@ -32,6 +33,7 @@ export type CheckErrorKind =
   | "invalidConstraint"
   | "invalidAbstraction"
   | "invalidScope"
+  | "invalidRule"
   | "callOrder";
 
 export type CheckError = {
@@ -61,8 +63,7 @@ export const describeConstraintViolation = (decl: TypeDecl, value: string): stri
       const parsed = URL.parse(value);
       if (parsed === null) return "URI として解釈できません";
       const scheme = parsed.protocol.replace(/:$/u, "");
-      if (!decl.schemes.includes(scheme)) return `スキーム ${scheme} は許可されていません`;
-      if (value.includes("#")) return "フラグメントを含められません";
+      if (decl.schemes !== undefined && !decl.schemes.includes(scheme)) return `スキーム ${scheme} は許可されていません`;
       return undefined;
     }
     case "bytes": {
@@ -777,6 +778,7 @@ export const check = (m: Module, options: CheckOptions = { coverage: true }): Re
     checkAbstraction(a);
   }
 
+  checkRules(m, fail);
   checkProvenance(m, fail, options.coverage);
   if (options.coverage) for (const p of analyzeJudgement(m).problems) fail("hiddenJudgement", `関数 ${p.fn}`, p.message);
 

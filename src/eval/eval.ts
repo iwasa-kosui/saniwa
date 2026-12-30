@@ -13,7 +13,7 @@ export type Value =
   | { readonly kind: "map"; readonly entries: readonly (readonly [Value, Value])[] }
   | { readonly kind: "variant"; readonly tag: string; readonly payload?: Value };
 
-export type EvalError = { readonly message: string };
+export type EvalError = { readonly message: string; readonly failure?: Value };
 
 export type ExternImplementations = Readonly<Record<string, (args: readonly Value[]) => Result<Value, EvalError>>>;
 
@@ -39,6 +39,35 @@ const dedupe = (items: readonly Value[]): readonly Value[] => {
 
 const base64url = (b: Uint8Array): string => Buffer.from(b).toString("base64url");
 
+const variantOf = (tag: string, payload?: Value): Value =>
+  payload === undefined ? { kind: "variant", tag } : { kind: "variant", tag, payload };
+
+const noneValue: Value = variantOf("None");
+const someValue = (payload: Value): Value => variantOf("Some", payload);
+
+const uriFailure = (tag: "Unparseable" | "NotCanonical"): Result<never, EvalError> =>
+  Result.err({ message: tag, failure: variantOf(tag) });
+
+const interpretUri = (text: Value | undefined): Result<Value, EvalError> => {
+  if (typeof text !== "string") return fail("文字列ではありません");
+  const u = URL.parse(text);
+  if (u === null) return uriFailure("Unparseable");
+  if (u.href !== text) return uriFailure("NotCanonical");
+  const beforeFragment = text.split("#", 1)[0] ?? text;
+  return Result.ok({
+    kind: "record",
+    fields: {
+      scheme: u.protocol.slice(0, -1),
+      host: u.hostname,
+      port: u.port === "" ? noneValue : someValue(Number(u.port)),
+      path: u.pathname,
+      query: beforeFragment.includes("?") ? someValue(u.search.slice(1)) : noneValue,
+      userinfo: u.username !== "" || u.password !== "",
+      fragment: text.includes("#"),
+    },
+  });
+};
+
 export const referenceExterns: ExternImplementations = {
   "std.ascii": ([text]) =>
     typeof text === "string" && [...text].every((c) => c.charCodeAt(0) < 128) ? Result.ok(new Uint8Array(Buffer.from(text, "ascii"))) : fail("ASCII ではありません"),
@@ -46,6 +75,7 @@ export const referenceExterns: ExternImplementations = {
     input instanceof Uint8Array ? Result.ok(new Uint8Array(createHash("sha256").update(input).digest())) : fail("バイト列ではありません"),
   "std.base64url": ([digest]) =>
     digest instanceof Uint8Array ? Result.ok(base64url(digest)) : fail("バイト列ではありません"),
+  "std.uri.parse": ([text]) => interpretUri(text),
 };
 
 type Env = ReadonlyMap<string, Value>;
@@ -121,7 +151,9 @@ const evaluate = (m: Module, externs: ExternImplementations, e: Expr, env: Env):
       return Result.ok(e.value);
     case "ref": {
       const v = env.get(e.name);
-      return v === undefined ? fail(`名前 ${e.name} が未束縛です`) : Result.ok(v);
+      if (v !== undefined) return Result.ok(v);
+      const constant = m.consts.find((c) => c.name === e.name);
+      return constant === undefined ? fail(`名前 ${e.name} が未束縛です`) : evaluate(m, externs, constant.value, new Map());
     }
     case "some":
       return Result.map(go(e.value), (payload): Value => ({ kind: "variant", tag: "Some", payload }));
@@ -195,7 +227,9 @@ const evaluate = (m: Module, externs: ExternImplementations, e: Expr, env: Env):
         if (impl === undefined) return fail(`外部関数 ${e.fn} の実行時の実装がありません`);
         const r = impl(args.value);
         if (extern.failure === undefined) return r;
-        return r.ok ? Result.ok({ kind: "variant", tag: "Ok", payload: r.value }) : Result.ok({ kind: "variant", tag: "Err", payload: r.error.message });
+        return r.ok
+          ? Result.ok({ kind: "variant", tag: "Ok", payload: r.value })
+          : Result.ok({ kind: "variant", tag: "Err", payload: r.error.failure ?? r.error.message });
       }
       return evaluateFn(m, externs, e.fn, args.value);
     }

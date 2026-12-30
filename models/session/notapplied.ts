@@ -50,4 +50,24 @@ export const notAppliedRequirements = [
     rq.coreRedirectUriRequired,
     "RP が主体である。モデルの認可リクエストは redirect_uri を必ず持つ。",
   ),
+  notApplied(
+    rq.rfc8252LoopbackIpVersion,
+    "SHOULD NOT で RP が主体である。クライアントが IP のバージョンを仮定しないことはクライアントの動作で、OP の動作ではない。",
+  ),
+  notApplied(
+    rq.rfc8252LoopbackBind,
+    "RECOMMENDED で RP が主体である。ループバックへの束縛はクライアントの動作で、OP の動作ではない。",
+  ),
+  notApplied(
+    rq.rfc8252LoopbackListen,
+    "語なしで RP が主体である。ループバックのインターフェースだけで待ち受けることはクライアントの動作で、OP の動作ではない。",
+  ),
+  notApplied(
+    rq.rfc8252PlatformInfo,
+    "MAY で OP が主体だが、OS 固有の識別情報の登録はモデルに無い。",
+  ),
+  notApplied(
+    rq.dcrWebNoLocalhost,
+    "Implicit Grant を使う web クライアントに限る要求で、RP が主体である。モデルにグラント種別が無いため適用しない。web クライアントのホスト名の localhost は、設計判断により制限しない。",
+  ),
 ] as const;

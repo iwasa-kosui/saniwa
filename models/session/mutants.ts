@@ -1,4 +1,5 @@
 import type { Expr } from "../../src/ir/ir.ts";
+import { rewriteExpr } from "../../src/ir/transform.ts";
 import { constantFalse, constantTrue, replaceCalls, rewriteFnBody } from "../../src/mutate/mutate.ts";
 import type { Mutation } from "../../src/mutate/mutate.ts";
 
@@ -9,6 +10,15 @@ const stub = (name: string, target: string, summary: string, fn: string, replace
   target,
   summary,
   apply: (m) => replaceCalls(m, fn, replacement),
+});
+
+const dropPartComparison = (name: string, part: string, summary: string, target: string): Mutation => ({
+  name,
+  target,
+  summary,
+  apply: (m) =>
+    rewriteFnBody(m, "uriPartsEqualExceptPort", (e) =>
+      e.kind === "binary" && e.op === "eq" && e.left.kind === "field" && e.left.name === part ? constantTrue : e),
 });
 
 export const mutants: readonly Mutation[] = [
@@ -52,4 +62,43 @@ export const mutants: readonly Mutation[] = [
   stub("maxAgeZeroIgnored", "maxAgeZeroAuthenticated", "max_age=0 を prompt=login と同じ扱いにしない", "effectivePrompts", first),
   stub("acceptConflict", "conflictRejected", "none や create と他の値の併用を拒否しない", "hasPromptConflict", () => constantFalse),
   stub("looseRedirectMatch", "invalidDestinationNotRedirected", "redirect_uri が登録値と異なっていても受理する", "uriExactMatch", () => constantTrue),
+  {
+    name: "webPortException",
+    target: "portVariesOnlyForNativeLoopback",
+    summary: "ポート番号だけを無視する例外を、ネイティブクライアントに限らず web のクライアントにも適用する",
+    apply: (m) =>
+      rewriteFnBody(m, "redirectUriMatches", (e) =>
+        e.kind === "binary" && e.op === "eq" && e.right.kind === "enumLit" && e.right.member === "Native" ? constantTrue : e),
+  },
+  dropPartComparison("ignoreHostDifference", "host", "ポート以外の照合で、ホストの違いを無視する", "redirectUriAllowed"),
+  dropPartComparison("ignorePathDifference", "path", "ポート以外の照合で、パスの違いを無視する", "redirectUriAllowed"),
+  {
+    name: "exchangePortDifference",
+    target: "exchangeBound",
+    summary: "コードの交換で、認可リクエストの redirect_uri とポートだけが異なる値を許す",
+    apply: (m) => {
+      const callee = m.fns.find((f) => f.name === "redirectUriEqualExceptPort")?.name;
+      return callee === undefined
+        ? m
+        : rewriteFnBody(m, "redirectMatches", (e) => (e.kind === "call" && e.fn === "uriExactMatch" ? { ...e, fn: callee } : e));
+    },
+  },
+  {
+    name: "registerWebHttp",
+    target: "webSecureScheme",
+    summary: "登録時の規則を通らない登録として、web のクライアントに http の redirect_uri が登録されている",
+    apply: (m) => ({
+      ...m,
+      consts: m.consts.map((c) =>
+        c.name === "registeredClients"
+          ? {
+              ...c,
+              value: rewriteExpr(c.value, (e) =>
+                e.kind === "setLit" && e.items.some((i) => i.kind === "strLit" && i.value === "https://client.example/callback")
+                  ? { ...e, items: [...e.items, ...e.items.flatMap((i): Expr[] => (i.kind === "strLit" ? [{ ...i, value: "http://client.example/callback" }] : []))] }
+                  : e),
+            }
+          : c),
+    }),
+  },
 ];

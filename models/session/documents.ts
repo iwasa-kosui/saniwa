@@ -65,4 +65,30 @@ export const rfc9700 = defineDocument({
   },
 });
 
-export const documents = [oidcCore, oidcPromptCreate, rfc6749, rfc7636, rfc9700] as const;
+export const rfc8252 = defineDocument({
+  id: "rfc8252",
+  title: "RFC 8252",
+  version: "RFC 8252",
+  url: "https://www.rfc-editor.org/rfc/rfc8252.html",
+  keywordNotice: {
+    section: "未確認",
+    url: "https://www.rfc-editor.org/rfc/rfc8252.html",
+    quote: "強さの語の解釈の宣言は、取得したデータに無い。未確認",
+    quoteVerified: false,
+  },
+});
+
+export const oidcDcr = defineDocument({
+  id: "oidc-dcr",
+  title: "OpenID Connect Dynamic Client Registration 1.0",
+  version: "errata set 2 (2023-12-15)",
+  url: "https://openid.net/specs/openid-connect-registration-1_0.html",
+  keywordNotice: {
+    section: "未確認",
+    url: "https://openid.net/specs/openid-connect-registration-1_0.html",
+    quote: "強さの語の解釈の宣言は、取得したデータに無い。未確認",
+    quoteVerified: false,
+  },
+});
+
+export const documents = [oidcCore, oidcPromptCreate, rfc6749, rfc7636, rfc9700, rfc8252, oidcDcr] as const;

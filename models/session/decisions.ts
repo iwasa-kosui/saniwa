@@ -1,6 +1,11 @@
 import { defineDecision } from "../../src/dsl/core.ts";
 import {
   coreHint,
+  coreRedirectUriAlternateScheme,
+  coreRedirectUriHttpConfidential,
+  coreRedirectUriNativeHttp,
+  dcrNativeSchemes,
+  dcrWebHttps,
   coreMaxAge,
   corePromptConsentCannot,
   corePromptDisplayConsent,
@@ -9,6 +14,12 @@ import {
   corePromptSelectAccountCannot,
   corePromptUnknownValue,
   registrationCreate,
+  rfc8252ClaimedHttpsPrefer,
+  rfc8252LocalhostDiscouraged,
+  rfc8252LoopbackPort,
+  rfc9700NoHttpRedirect,
+  rfc9700PortException,
+  rfc9700RedirectExact,
   rfcAccessDenied,
   rfcCodeExpire,
   rfcCodeLifetime,
@@ -25,10 +36,78 @@ export const operationOrder = defineDecision({
 
 export const noCustomScheme = defineDecision({
   id: "saniwa/redirect-uri/no-custom-scheme",
-  title: "独自スキームの redirect_uri を許さない",
+  title: "web クライアントには独自スキームの redirect_uri を許さない",
   reason:
-    "独自スキームの redirect_uri を禁じる要求は、取得した要求に無い。クライアントの種別 (ウェブとネイティブ) が未実装のため、saniwa は今のところ独自スキームを例外なく許さない。",
-  relates: [rfcRedirectTls],
+    "web クライアントが独自スキームの redirect_uri を登録することを禁じる要求は、取得した要求に無い。OpenID Connect Core 1.0 の 3.1.2.1 は別のスキームの使用を MAY で許し、OpenID Connect Dynamic Client Registration 1.0 の 2 は Implicit Grant を使う web クライアントに https だけを求める。独自スキームは端末上のアプリへ制御を戻すための仕組みであり、web クライアントは https のエンドポイントを使える。saniwa は、web クライアントには https だけを許し、独自スキームはネイティブクライアントにだけ許すと決めた。",
+  relates: [coreRedirectUriAlternateScheme, dcrWebHttps, rfcRedirectTls],
+});
+
+export const followRfc9700Http = defineDecision({
+  id: "saniwa/redirect-uri/http-follow-rfc9700",
+  title: "http の redirect_uri は、より厳しい RFC 9700 に従って許さない",
+  reason:
+    "OpenID Connect Core 1.0 の 3.1.2.1 は、機密クライアントに、OP が許せば http の redirect_uri を MAY で認める。RFC 9700 の 2.6 は、ネイティブクライアントのループバックを除いて、http スキームの redirect_uri を許すことを MUST NOT で禁じる。2つは食い違う。saniwa は、より厳しい RFC 9700 に従い、機密クライアントにも http を許さない。",
+  relates: [coreRedirectUriHttpConfidential, rfc9700NoHttpRedirect],
+});
+
+export const nativeAllowsHttps = defineDecision({
+  id: "saniwa/redirect-uri/native-allows-https",
+  title: "ネイティブクライアントにも https の redirect_uri を許す",
+  reason:
+    "OpenID Connect Dynamic Client Registration 1.0 の 2 は、ネイティブクライアントが登録できる redirect_uri を、独自スキームか http のループバックと書き、https を含まない。RFC 8252 の 7.2 は、claimed https スキームの URI を、可能なら他の方法より使うことを勧める。この食い違いについて、saniwa は、https の redirect_uri をネイティブクライアントにも許すと決めた。",
+  relates: [dcrNativeSchemes, rfc8252ClaimedHttpsPrefer],
+});
+
+export const localhostPortException = defineDecision({
+  id: "saniwa/redirect-uri/localhost-port-exception",
+  title: "localhost にもポート番号の例外を適用する",
+  reason:
+    "RFC 9700 の 2.1 と 4.1.3 は、ポート番号を無視してよい対象を localhost の URI と書き、RFC 8252 の 7.3 は、任意のポートを許す対象を loopback IP の redirect URI と書く。saniwa は、この2つを合わせて、ネイティブクライアントの loopback の IP リテラル (127.0.0.1、[::1]) と localhost のどれにも、ポート番号の例外を適用すると読む。ポートの有無の違いも、ポートの違いとして扱う。",
+  relates: [rfc9700RedirectExact, rfc9700PortException, rfc8252LoopbackPort, rfc8252LocalhostDiscouraged],
+});
+
+export const localhostWarned = defineDecision({
+  id: "saniwa/redirect-uri/localhost-allowed-with-warning",
+  title: "ネイティブクライアントの localhost を許し、警告として集める",
+  reason:
+    "RFC 8252 の 8.3 は localhost の使用を NOT RECOMMENDED とし、OpenID Connect Core 1.0 の 3.1.2.1 と OpenID Connect Dynamic Client Registration 1.0 の 2 は localhost を明示的に認める。推奨しないが認められているため、saniwa は登録を拒否せず、違反と区別した警告として集める。",
+  relates: [rfc8252LocalhostDiscouraged, coreRedirectUriNativeHttp, dcrNativeSchemes],
+});
+
+export const noUserinfo = defineDecision({
+  id: "saniwa/redirect-uri/no-userinfo",
+  title: "userinfo を含む redirect_uri を許さない",
+  reason:
+    "userinfo (user:password@ の部分) を含む URI は、ホストを読み誤らせるために使える (例は http://127.0.0.1@attacker.example/ で、ホストは attacker.example になる)。取得した要求に userinfo の扱いを定めるものは無いため、saniwa は、登録時に userinfo を含む URI を拒否し、照合では userinfo を含む URI を一致とみなさない。",
+});
+
+export const absoluteUriOnly = defineDecision({
+  id: "saniwa/redirect-uri/absolute-only",
+  title: "redirect_uri は絶対 URI として解釈できる文字列に限る",
+  reason:
+    "redirect_uri を絶対 URI に限る要求は、取得した要求に無い。saniwa は、絶対 URI として解釈できない文字列の登録を拒否すると決めた。",
+});
+
+export const canonicalUri = defineDecision({
+  id: "saniwa/redirect-uri/canonical-text",
+  title: "解釈した結果が元の文字列と一致する redirect_uri だけを解釈できるものとする",
+  reason:
+    "URI を部品に分けて比べると、大文字小文字、パーセントエンコード、既定のポート、IPv6 の別表記の正規化で、元の文字列が異なる URI が同じ部品になる。ポート以外が元の文字列として一致することを保証するため、saniwa は、解釈した結果を元の形に組み立て直すと元の文字列に一致する URI だけを、解釈できる URI とする。一致しない URI は、解釈できない URI として扱い、登録を拒否し、例外による照合の対象にしない。",
+});
+
+export const uriParts = defineDecision({
+  id: "saniwa/redirect-uri/parts",
+  title: "redirect_uri をスキーム、ホスト、ポート、パス、クエリに分けて判定する",
+  reason:
+    "redirect_uri の規則は、文字列の前方一致や正規表現で判定せず、解釈した部品 (スキーム、ホスト、ポート、パス、クエリ) で判定する。解釈は外部関数に委ね、失敗を返せるものとする。",
+});
+
+export const applicationTypeSeparate = defineDecision({
+  id: "saniwa/client/application-type-not-client-type",
+  title: "application_type を client type と混ぜない",
+  reason:
+    "application_type (web、native) は、クライアントのアプリの種類である。RFC 6749 の機密クライアントと公開クライアントの区別 (client type) とは別の概念である。ネイティブアプリは公開クライアントに分類されるが、2つを同じ値で表すと、公開クライアントの web アプリや、インスタンスごとの秘密を払い出されたネイティブアプリを表せない。saniwa は2つを混ぜず、application_type だけをモデルに持つ。",
+  relates: [dcrNativeSchemes],
 });
 
 export const sameBrowser = defineDecision({
@@ -104,10 +183,17 @@ export const codeLifetimeDecision = defineDecision({
 });
 
 export const fixedRedirectUris = defineDecision({
-  id: "saniwa/registration/fixed-redirect-uris",
-  title: "登録済みの redirect_uri を検査用の固定値とする",
+  id: "saniwa/registration/fixed-clients",
+  title: "登録済みのクライアントを検査用の固定値とする",
   reason:
-    "クライアント c1 には https://client.example/callback を、c2 にはその末尾にスラッシュを足した値を登録する。末尾のスラッシュだけが違う値を、完全一致の検査が区別できるようにするため、saniwa が決めた。",
+    "クライアント c1 は application_type を省略し (web になる)、https://client.example/callback を登録する。c2 は web で、その末尾にスラッシュを足した値を登録する。c3 はネイティブで、独自スキームの com.example.app:/callback と http://127.0.0.1:8080/callback を登録する。c4 は web で、https://127.0.0.1:8443/callback を登録する。末尾のスラッシュだけが違う値、独自スキーム、ループバックのポートだけが違う値、web のクライアントの loopback のホストを、完全一致の検査が区別できるようにするため、saniwa が決めた。",
+});
+
+export const uriPartsRepresentatives = defineDecision({
+  id: "saniwa/model/uri-parts-representatives",
+  title: "redirect_uri の解釈を代表の値と部品の対応表で検査する",
+  reason:
+    "Quint は URI の解釈を直接表せないため、検査には代表の redirect_uri と、その部品 (スキーム、ホスト、ポート、パス、クエリ) の対応表を使う。対応表が参照実装の解釈と一致することは、モデル検査の外で検証する。",
 });
 
 export const initialRequestState = defineDecision({
@@ -211,6 +297,16 @@ export const loginSelectsAccount = defineDecision({
 export const decisions = [
   operationOrder,
   noCustomScheme,
+  followRfc9700Http,
+  nativeAllowsHttps,
+  localhostPortException,
+  localhostWarned,
+  noUserinfo,
+  absoluteUriOnly,
+  canonicalUri,
+  uriParts,
+  applicationTypeSeparate,
+  uriPartsRepresentatives,
   sameBrowser,
   createAuthenticates,
   noDuplicateAccount,

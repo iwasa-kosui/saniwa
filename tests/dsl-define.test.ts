@@ -23,13 +23,10 @@ describe("型の定義が制約の根拠を保持する", () => {
     expect(defineDuration("PlainSpan", {}).decl).not.toHaveProperty("constraint");
   });
 
-  it("RedirectUri の根拠は、要求を厳しくして適用する扱いと設計判断を区別する", () => {
+  it("RedirectUri の型は、スキームを制限せず、根拠を設計判断にする", () => {
+    expect(RedirectUri.decl).toMatchObject({ kind: "uri" });
+    expect(RedirectUri.decl).not.toHaveProperty("schemes");
     const basis = RedirectUri.decl.kind === "uri" ? (RedirectUri.decl.constraint?.basis ?? []) : [];
-    const requirements = basis.flatMap((b) => (b.kind === "requirement" ? [b] : []));
-    const noHttp = requirements.find((b) => b.id === "rfc9700/redirect-uri/no-http");
-    expect(noHttp?.treatment.kind).toBe("stricter");
-    expect(noHttp?.treatment.kind === "stricter" && noHttp.treatment.reason).toContain("クライアントの種別");
-    expect(requirements.find((b) => b.id === "rfc6749/redirect-endpoint/no-fragment")?.treatment.kind).toBe("asRequired");
-    expect(basis.filter((b) => b.kind === "decision").map((b) => b.id)).toEqual(["saniwa/redirect-uri/no-custom-scheme"]);
+    expect(basis.map((b) => [b.kind, b.id])).toEqual([["decision", "saniwa/redirect-uri/absolute-only"]]);
   });
 });

@@ -14,11 +14,13 @@ import {
   maxAgeHonored,
   maxAgeZeroAuthenticated,
   nonePendingNever,
+  portVariesOnlyForNativeLoopback,
   reachCancelled,
   reachCodeExpired,
   reachConflictRejected,
   reachConsent,
   reachCreate,
+  reachCustomScheme,
   reachExchange,
   reachHint,
   reachHintMismatch,
@@ -26,6 +28,7 @@ import {
   reachLoginConsent,
   reachLogoutMidway,
   reachLoginHint,
+  reachLoopbackPortExchange,
   reachMaxAge,
   reachMaxAgeHint,
   reachMaxAgeStale,
@@ -40,10 +43,12 @@ import {
   reachSelectLogin,
   reachSelectLoginConsent,
   reachTwoRequests,
+  redirectUriAllowed,
   replayRevokesTokens,
   selectPromptHonored,
   sessionAtIssuance,
   singleExchange,
+  webSecureScheme,
 } from "./invariants.ts";
 import { AccountId, BrowserId, ClientId, CodeId, CodeVerifier, Duration, PromptParam, RedirectUri, RequestId, TokenId } from "./types.ts";
 import {
@@ -452,7 +457,56 @@ export const invalidRequest = defineScope({
   excluded: ["リクエストの開始の1手だけを探索する。開始後の操作と、2つ目のリクエストは扱わない"],
 });
 
+export const redirectUriMatch = defineScope({
+  name: "redirectUriMatch",
+  summary:
+    "redirect_uri の照合。登録済みの URI との完全一致と、ネイティブクライアントのループバックでポートだけが異なる場合を許す。スキーム、ホスト、パスの違いと、web のクライアントのポートの違いは拒否する",
+  values: valuesOf({
+    ...base,
+    clients: ["c1", "c3", "c4"],
+    uris: [
+      "uri_callback",
+      "uri_http",
+      "uri_custom",
+      "uri_loopback",
+      "uri_loopback_port",
+      "uri_loopback_path",
+      "uri_loopback_host",
+      "uri_web_loopback",
+      "uri_web_loopback_port",
+    ],
+    scenarios: [4],
+  }),
+  actions: [startRequestAction],
+  invariants: [redirectUriAllowed, webSecureScheme, portVariesOnlyForNativeLoopback, invalidDestinationNotRedirected],
+  reaches: [reachCustomScheme],
+  mutants: ["webPortException", "ignoreHostDifference", "ignorePathDifference", "registerWebHttp"],
+  excluded: [
+    "リクエストの開始の1手だけを探索する。コードの交換は redirectUriExchange で扱う。クライアントは web (c1 と c4) とネイティブ (c3) の3個、リクエストは1個、redirect_uri は11個の代表値のうち9個を選ぶ。クエリ、userinfo、フラグメント、大文字小文字、パーセントエンコード、ホストの接尾辞、IPv6 の別表記を含む URI は代表値に無い。これらの照合は、評価器の単体テストで確認する",
+  ],
+});
+
+export const redirectUriExchange = defineScope({
+  name: "redirectUriExchange",
+  summary:
+    "ネイティブクライアントのループバックで、登録と異なるポートの redirect_uri を使って発行したコードを、同じ URI で交換できる。交換では、認可リクエストの URI とポートまで完全に一致する値だけを受け付ける",
+  values: valuesOf({
+    ...base,
+    clients: ["c3"],
+    uris: ["uri_loopback", "uri_loopback_port", "uri_custom"],
+    scenarios: [4],
+  }),
+  actions: [startRequestAction, exchangeAction],
+  invariants: [exchangeBound, singleExchange, redirectUriAllowed],
+  reaches: [reachLoopbackPortExchange],
+  mutants: ["exchangePortDifference"],
+  excluded: [
+    "クライアントはネイティブの c3 の1個、リクエストは1個、redirect_uri は3個の代表値を選ぶ。認可コードの有効期限と再提示は exchangeBinding と exchangeReplay で扱う",
+  ],
+});
+
 export const scopes = [
   promptNone, promptLogin, promptLoginHint, promptConsent, promptSelectAccount, promptCreate, promptAbsent, promptCombination,
   maxAge, maxAgeTabs, idTokenHint, maxAgeHint, concurrentRequests, foreignBrowser, exchangeBinding, exchangeReplay, invalidRequest,
+  redirectUriMatch, redirectUriExchange,
 ] as const;

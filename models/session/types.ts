@@ -1,5 +1,4 @@
 import {
-  applies,
   boolT,
   byDecision,
   defineBytes,
@@ -7,6 +6,7 @@ import {
   defineEnum,
   defineId,
   defineRecord,
+  defineRuleKit,
   defineString,
   defineSum,
   defineUri,
@@ -15,19 +15,11 @@ import {
   optionOf,
   partial,
   setOf,
-  stricter,
   unitT,
+  applies,
 } from "../../src/dsl/core.ts";
-import { durationRange, noCustomScheme, promptBounds } from "./decisions.ts";
-import {
-  coreRedirectUriHttps,
-  pkceS256,
-  pkceVerifierFormat,
-  rfc9700NoHttpRedirect,
-  rfc9700NoUnencrypted,
-  rfcRedirectFragment,
-  rfcRedirectTls,
-} from "./requirements.ts";
+import { absoluteUriOnly, durationRange, promptBounds, uriParts } from "./decisions.ts";
+import { pkceS256, pkceVerifierFormat } from "./requirements.ts";
 
 export const AccountId = defineId("AccountId");
 export const BrowserId = defineId("BrowserId");
@@ -36,21 +28,11 @@ export const RequestId = defineId("RequestId");
 export const CodeId = defineId("CodeId");
 export const TokenId = defineId("TokenId");
 
-const clientTypeUnimplemented = "クライアントの種別 (ウェブとネイティブ) が未実装のため、ループバックを使うネイティブクライアントの例外を設けず、例外なく拒否する。";
-
 export const RedirectUri = defineUri("RedirectUri", {
-  schemes: ["https"],
   constraint: {
-    id: "session/redirect-uri/scheme-and-fragment",
-    title: "redirect_uri は https のスキームで、フラグメントを含まない",
-    basis: [
-      applies(rfcRedirectFragment),
-      stricter(rfc9700NoHttpRedirect, clientTypeUnimplemented),
-      stricter(rfcRedirectTls, "SHOULD を例外なく適用し、https 以外のスキームを許さない。"),
-      stricter(coreRedirectUriHttps, "SHOULD を例外なく適用し、https 以外のスキームを許さない。"),
-      partial(rfc9700NoUnencrypted, "認可レスポンスの宛先が https であることだけを保証する。応答の送信はモデルに無い。"),
-      byDecision(noCustomScheme),
-    ],
+    id: "session/redirect-uri/absolute",
+    title: "redirect_uri は、絶対 URI として解釈できる文字列である",
+    basis: [byDecision(absoluteUriOnly)],
   },
 });
 export const CodeVerifier = defineString("CodeVerifier", {
@@ -110,6 +92,14 @@ export const Duration = defineDuration("Duration", {
   },
 });
 
+const uriPart = (id: string, title: string) => ({ charset: "ascii" as const, constraint: { id, title, basis: [byDecision(uriParts)] as const } });
+
+export const UriScheme = defineString("UriScheme", uriPart("session/uri-parts/scheme", "URI のスキームは ASCII の文字列である"));
+export const UriHost = defineString("UriHost", uriPart("session/uri-parts/host", "URI のホストは ASCII の文字列である"));
+export const UriPath = defineString("UriPath", uriPart("session/uri-parts/path", "URI のパスは ASCII の文字列である"));
+export const UriQuery = defineString("UriQuery", uriPart("session/uri-parts/query", "URI のクエリは ASCII の文字列である"));
+export const SchemeLabel = defineString("SchemeLabel", uriPart("session/uri-parts/scheme-label", "スキームを区切った要素は ASCII の文字列である"));
+
 export const Prompt = defineEnum("Prompt", ["None", "Login", "Consent", "SelectAccount", "Create"]);
 export const Operation = defineEnum("Operation", ["Create", "SelectAccount", "Login", "Consent"]);
 export const RedirectError = defineEnum("RedirectError", [
@@ -135,6 +125,40 @@ export const Failure = defineSum("Failure", { Redirected: RedirectError, NotRedi
 export const ExchangeError = defineSum("ExchangeError", { InvalidGrant: unitT, CodeReplayed: unitT });
 export const CodeState = defineSum("CodeState", { Issued: unitT, Used: TokenId });
 export const TokenState = defineSum("TokenState", { Active: unitT, Revoked: unitT });
+
+export const ApplicationType = defineEnum("ApplicationType", ["Web", "Native"]);
+export const UriError = defineEnum("UriError", ["Unparseable", "NotCanonical"]);
+
+export const UriParts = defineRecord("UriParts", {
+  scheme: UriScheme,
+  host: UriHost,
+  port: optionOf(intT),
+  path: UriPath,
+  query: optionOf(UriQuery),
+  userinfo: boolT,
+  fragment: boolT,
+});
+
+export const ClientRegistration = defineRecord("ClientRegistration", {
+  applicationType: optionOf(ApplicationType),
+  redirectUris: setOf(RedirectUri),
+});
+
+export const registrationKit = defineRuleKit(
+  "RegistrationRule",
+  [
+    "RedirectUrisPresent",
+    "UriInterpretable",
+    "NoFragment",
+    "NoUserinfo",
+    "WebNoHttp",
+    "WebNoCustomScheme",
+    "NativeHttpLoopbackOnly",
+    "NativeSchemeHasPeriod",
+    "NativeLocalhostWarned",
+  ] as const,
+  "RegistrationFindings",
+);
 
 export const Authentication = defineRecord("Authentication", { account: AccountId, at: intT });
 
@@ -241,4 +265,6 @@ export const allTypes = [
   Failure, ExchangeError, CodeState, TokenState,
   Authentication, PendingState, RequestState, Consent, AuthRequest, StartParams, Code, Token, Context, Advance, Started, Granted,
   ExchangeInput, Decision, Authorization, Event, Cancellation, Issuance, Grant,
+  ApplicationType, UriError, UriScheme, UriHost, UriPath, UriQuery, SchemeLabel, UriParts, ClientRegistration,
+  ...registrationKit.types,
 ] as const;

@@ -183,7 +183,7 @@ describe("静的検査: 出典の無い制約と理由の無い扱い", () => {
   });
 
   it("制約を持たない型の制約と、根拠を持たない定数を拒否する", () => {
-    const uri = sessionModule.types.map((t) => (t.kind === "uri" ? { kind: t.kind, name: t.name, schemes: t.schemes } : t));
+    const uri = sessionModule.types.map((t) => (t.kind === "uri" ? { kind: t.kind, name: t.name } : t));
     expect(kindsOf({ ...sessionModule, types: uri })).toContain("missingSource");
     const consts = sessionModule.consts.map((c) => (c.role === "fixed" ? { name: c.name, ty: c.ty, value: c.value, role: c.role } : c));
     expect(kindsOf({ ...sessionModule, consts })).toContain("missingSource");
@@ -335,11 +335,24 @@ describe("セッションのモデルの要求", () => {
     expect(find("rfc7636/code-challenge/no-expose")?.keyword).toBe("MUST NOT");
   });
 
-  it("引用は原文を取得して照合したものだけで、画面外のネイティブとクライアント登録の要求は含まない", () => {
+  it("引用は原文を取得して照合したものだけで、RFC 8252 と Dynamic Client Registration の要求を含む", () => {
     expect(sessionModule.requirements.every((r) => r.quoteVerified)).toBe(true);
-    expect(sessionModule.requirements.some((r) => r.document === "rfc8252")).toBe(false);
+    expect(sessionModule.requirements.filter((r) => r.document === "rfc8252")).toHaveLength(15);
+    expect(sessionModule.requirements.filter((r) => r.document === "oidc-dcr")).toHaveLength(9);
     expect(sessionModule.requirements.filter((r) => r.id === "rfc9700/redirect-uri/no-http")).toHaveLength(1);
-    expect(sessionModule.documents.map((d) => d.id).sort()).toEqual(["oidc-core", "oidc-prompt-create", "rfc6749", "rfc7636", "rfc9700"]);
+    expect(sessionModule.documents.map((d) => d.id).sort()).toEqual([
+      "oidc-core",
+      "oidc-dcr",
+      "oidc-prompt-create",
+      "rfc6749",
+      "rfc7636",
+      "rfc8252",
+      "rfc9700",
+    ]);
+  });
+
+  it("強さの語の解釈の宣言が取得したデータに無い文書は、未照合として記録する", () => {
+    expect(sessionModule.documents.filter((d) => !d.keywordNotice.quoteVerified).map((d) => d.id).sort()).toEqual(["oidc-dcr", "rfc8252"]);
   });
 
   it("すべての変異の対象の不変条件は、要求か設計判断を根拠に持つ", () => {
@@ -361,7 +374,7 @@ describe("trace", () => {
   });
 
   it("形式の版と、内容から計算したハッシュを持ち、日時を持たない", () => {
-    expect(trace.format).toBe("saniwa-trace/1");
+    expect(trace.format).toBe("saniwa-trace/2");
     const { hash, ...rest } = trace;
     const { format, module, ...body } = rest;
     const expected = createHash("sha256").update(JSON.stringify({ format, module, ...body })).digest("hex");
@@ -377,8 +390,9 @@ describe("trace", () => {
     expect(r?.constraints).toContain("session/prompt-none/no-waiting");
     expect(r?.invariants).toContain("session/invariant/none-never-pending");
     expect(r?.mutants).toContain("pendingForNone");
-    const stricterBasis = trace.constraints.find((c) => c.id === "session/redirect-uri/scheme-and-fragment")?.basis;
-    expect(stricterBasis?.find((b) => b.id === "rfc9700/redirect-uri/no-http")).toMatchObject({ treatment: "stricter" });
+    const stricterBasis = trace.constraints.find((c) => c.id === "session/registration/web-no-http")?.basis;
+    expect(stricterBasis?.find((b) => b.id === "oidc-core/redirect-uri/http-confidential")).toMatchObject({ treatment: "stricter" });
+    expect(stricterBasis?.find((b) => b.id === "rfc9700/redirect-uri/no-http")).toMatchObject({ treatment: "asRequired" });
   });
 
   it("未対応の一覧と判断の例外の一覧を含む", () => {

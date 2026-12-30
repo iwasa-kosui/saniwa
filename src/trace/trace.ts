@@ -6,13 +6,21 @@ import type { Module } from "../ir/ir.ts";
 import { Basis, Requirement } from "../ir/provenance.ts";
 import type { ConstraintKind } from "../ir/provenance.ts";
 
-export const traceFormat = "saniwa-trace/1";
+export const traceFormat = "saniwa-trace/2";
 
 export type MutantRef = { readonly name: string; readonly target: string; readonly summary: string };
 
 export type TraceBasis =
   | { readonly kind: "requirement"; readonly id: string; readonly treatment: "asRequired" | "stricter" | "partial"; readonly reason?: string }
   | { readonly kind: "decision"; readonly id: string };
+
+export type TraceRule = {
+  readonly function: string;
+  readonly member: string;
+  readonly severity: "violation" | "warning";
+  readonly field: string;
+  readonly gated: boolean;
+};
 
 export type Trace = {
   readonly format: string;
@@ -60,7 +68,28 @@ export type Trace = {
     readonly kind: ConstraintKind;
     readonly host: string;
     readonly applied: boolean;
+    readonly rule: TraceRule | null;
     readonly basis: readonly TraceBasis[];
+  }[];
+  readonly publicFunctions: readonly string[];
+  readonly uncountedConstraints: readonly {
+    readonly id: string;
+    readonly title: string;
+    readonly host: string;
+  }[];
+  readonly ruleSets: readonly {
+    readonly function: string;
+    readonly ids: string;
+    readonly findings: string;
+    readonly gate: string | null;
+    readonly rules: readonly {
+      readonly member: string;
+      readonly constraint: string;
+      readonly title: string;
+      readonly field: string;
+      readonly severity: "violation" | "warning";
+      readonly gated: boolean;
+    }[];
   }[];
   readonly invariants: readonly {
     readonly id: string;
@@ -99,6 +128,13 @@ export const buildTrace = (m: Module, mutants: readonly MutantRef[]): Trace => {
   const invariantUses = entries.filter((e) => isInvariant(e.use));
   const constraintUses = entries.filter((e) => !isInvariant(e.use));
   const invariantByName = new Map(m.invariants.map((i) => [i.name as string, i]));
+  const ruleOf = new Map(
+    m.ruleSets.flatMap((rs) =>
+      rs.rules.map((r): [string, TraceRule] => [
+        r.constraint.id,
+        { function: rs.fn, member: r.member, severity: r.severity, field: r.field, gated: r.gated },
+      ])),
+  );
 
   const mutantsOf = (invariantName: string): readonly string[] =>
     mutants.filter((x) => x.target === invariantName).map((x) => x.name);
@@ -154,8 +190,35 @@ export const buildTrace = (m: Module, mutants: readonly MutantRef[]): Trace => {
       kind: e.use.kind,
       host: e.use.host,
       applied: e.applied,
+      rule: ruleOf.get(e.use.meta.id) ?? null,
       basis: basisOf(e.use.meta.basis),
     }))),
+    publicFunctions: sorted(m.publicFns),
+    uncountedConstraints: byId(
+      constraintUses
+        .filter((e) => !e.applied && uses.some((u) => u.meta.id === e.use.meta.id && u.site === "unreached"))
+        .map((e) => ({
+          id: e.use.meta.id,
+          title: e.use.meta.title,
+          host: uses.find((u) => u.meta.id === e.use.meta.id && u.site === "unreached")?.host ?? e.use.host,
+        })),
+    ),
+    ruleSets: [...m.ruleSets]
+      .map((rs) => ({
+        function: rs.fn as string,
+        ids: rs.ids as string,
+        findings: rs.findings as string,
+        gate: rs.gate ?? null,
+        rules: rs.rules.map((r) => ({
+          member: r.member as string,
+          constraint: r.constraint.id as string,
+          title: r.constraint.title,
+          field: r.field as string,
+          severity: r.severity,
+          gated: r.gated,
+        })),
+      }))
+      .sort((a, b) => (a.function < b.function ? -1 : a.function > b.function ? 1 : 0)),
     invariants: byId(m.invariants.map((i) => ({
       id: i.constraint.id,
       name: i.name,
@@ -255,7 +318,7 @@ export const renderTraceMarkdown = (t: Trace): string => {
         if (c !== undefined) lines.push(`  - ${c.id} ${c.title} [${kindText[c.kind]}、${c.host}]。${treatmentFor(c.basis, r.id)}`);
       }
       if (r.notCountedConstraints.length > 0) {
-        lines.push("- 適用とみなさない制約 (Quint 用の抽象と、不変条件・到達確認・初期状態の式の中の条件):");
+        lines.push("- 適用とみなさない制約 (Quint 用の抽象、不変条件・到達確認・初期状態の式の中の条件、どこからも呼ばれない関数の中の制約):");
         for (const id of r.notCountedConstraints) {
           const c = constraints.get(id);
           if (c !== undefined) lines.push(`  - ${c.id} ${c.title} [${kindText[c.kind]}、${c.host}]。${treatmentFor(c.basis, r.id)}`);
@@ -289,6 +352,28 @@ export const renderTraceMarkdown = (t: Trace): string => {
     for (const id of d.invariants) lines.push(`  - ${id} ${invariants.get(id)?.title ?? ""}`);
     lines.push("");
   }
+
+  lines.push("## 違反と警告を集める規則", "");
+  lines.push("規則ごとに、制約の識別子、対象の項目、違反か警告かを示す。違反の値は制約の識別子で表し、名称と根拠は制約の定義から引く。前提の規則が成り立たないとき、その前提に依存する規則は「評価できない」として集め、成立にも違反にもしない。", "");
+  if (t.ruleSets.length === 0) lines.push("なし", "");
+  for (const rs of t.ruleSets) {
+    lines.push(`### ${rs.function}`, "", `- 規則の識別子の型: ${rs.ids}`, `- 集まりの型: ${rs.findings}`, `- 前提の規則: ${rs.gate ?? "なし"}`);
+    for (const r of rs.rules) {
+      const severity = r.severity === "violation" ? "違反" : "警告";
+      lines.push(`  - ${r.constraint} ${r.title} [${r.member}、対象の項目 ${r.field}、${severity}${r.gated ? "、前提に依存" : ""}]`);
+    }
+    lines.push("");
+  }
+
+  lines.push("## モデルの外から呼ぶ関数と数えない制約", "");
+  lines.push("どのアクション、定数、不変条件からも呼ばれない関数の中の制約は、適用済みと数えない。モデルの外から呼ぶ関数は、公開する関数として宣言し、宣言したものは数える。", "");
+  lines.push("- 公開する関数:");
+  if (t.publicFunctions.length === 0) lines.push("  - なし");
+  for (const f of t.publicFunctions) lines.push(`  - ${f}`);
+  lines.push("- 数えなくなった制約:");
+  if (t.uncountedConstraints.length === 0) lines.push("  - なし");
+  for (const c of t.uncountedConstraints) lines.push(`  - ${c.id} ${c.title} [${c.host}]`);
+  lines.push("");
 
   lines.push("## 未対応の一覧", "");
   lines.push("OP が主体か主体が明示されていない必須の要求のうち、適用する制約か確認する不変条件が無いものを、理由つきで載せる。", "");

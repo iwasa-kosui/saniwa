@@ -2,18 +2,39 @@ import {
   abstractFn1,
   abstractInteger,
   abstractRepresentatives,
+  bool,
   byDecision,
   err,
   ifElse,
+  int,
+  intT,
+  ModelDefinitionError,
+  none,
   ok,
   partial,
   setLit,
   setOf,
+  some,
 } from "../../src/dsl/core.ts";
-import { logicalTime, promptRepresentatives } from "./decisions.ts";
+import { logicalTime, promptRepresentatives, uriPartsRepresentatives } from "./decisions.ts";
+import { parseRedirectUri, schemeLabelCount } from "./redirect-uri.ts";
 import { pkceS256, pkceVerifierFormat, rfc9700RedirectExact } from "./requirements.ts";
 import { parsePrompt, s256Challenge } from "./rules.ts";
-import { CodeChallenge, CodeVerifier, Duration, Prompt, PromptError, PromptParam, RedirectUri } from "./types.ts";
+import {
+  CodeChallenge,
+  CodeVerifier,
+  Duration,
+  Prompt,
+  PromptError,
+  PromptParam,
+  RedirectUri,
+  UriError,
+  UriHost,
+  UriParts,
+  UriPath,
+  UriQuery,
+  UriScheme,
+} from "./types.ts";
 
 export const verifierRepresentatives = [
   ["verifier_rfc", "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"],
@@ -25,7 +46,65 @@ export const redirectRepresentatives = [
   ["uri_callback", "https://client.example/callback"],
   ["uri_callback_slash", "https://client.example/callback/"],
   ["uri_attacker", "https://attacker.example/callback"],
+  ["uri_http", "http://client.example/callback"],
+  ["uri_custom", "com.example.app:/callback"],
+  ["uri_loopback", "http://127.0.0.1:8080/callback"],
+  ["uri_loopback_port", "http://127.0.0.1:9090/callback"],
+  ["uri_loopback_path", "http://127.0.0.1:8080/other"],
+  ["uri_loopback_host", "http://localhost:8080/callback"],
+  ["uri_web_loopback", "https://127.0.0.1:8443/callback"],
+  ["uri_web_loopback_port", "https://127.0.0.1:9443/callback"],
 ] as const;
+
+type UriLabel = (typeof redirectRepresentatives)[number][0];
+
+export const uriPartsTable: readonly (readonly [UriLabel, {
+  readonly scheme: string;
+  readonly host: string;
+  readonly port: number | undefined;
+  readonly path: string;
+}])[] = [
+  ["uri_callback", { scheme: "https", host: "client.example", port: undefined, path: "/callback" }],
+  ["uri_callback_slash", { scheme: "https", host: "client.example", port: undefined, path: "/callback/" }],
+  ["uri_attacker", { scheme: "https", host: "attacker.example", port: undefined, path: "/callback" }],
+  ["uri_http", { scheme: "http", host: "client.example", port: undefined, path: "/callback" }],
+  ["uri_custom", { scheme: "com.example.app", host: "", port: undefined, path: "/callback" }],
+  ["uri_loopback", { scheme: "http", host: "127.0.0.1", port: 8080, path: "/callback" }],
+  ["uri_loopback_port", { scheme: "http", host: "127.0.0.1", port: 9090, path: "/callback" }],
+  ["uri_loopback_path", { scheme: "http", host: "127.0.0.1", port: 8080, path: "/other" }],
+  ["uri_loopback_host", { scheme: "http", host: "localhost", port: 8080, path: "/callback" }],
+  ["uri_web_loopback", { scheme: "https", host: "127.0.0.1", port: 8443, path: "/callback" }],
+  ["uri_web_loopback_port", { scheme: "https", host: "127.0.0.1", port: 9443, path: "/callback" }],
+];
+
+export const schemeRepresentatives = [
+  ["scheme_https", "https"],
+  ["scheme_http", "http"],
+  ["scheme_custom", "com.example.app"],
+] as const;
+
+export const hostRepresentatives = [
+  ["host_client", "client.example"],
+  ["host_attacker", "attacker.example"],
+  ["host_none", ""],
+  ["host_v4", "127.0.0.1"],
+  ["host_v6", "[::1]"],
+  ["host_localhost", "localhost"],
+] as const;
+
+export const pathRepresentatives = [
+  ["path_callback", "/callback"],
+  ["path_callback_slash", "/callback/"],
+  ["path_other", "/other"],
+] as const;
+
+export const queryRepresentatives = [["query_state", "state=1"]] as const;
+
+const uriValueOf = (label: UriLabel): string => {
+  const found = redirectRepresentatives.find(([l]) => l === label);
+  if (found === undefined) throw new ModelDefinitionError(`代表値 ${label} がありません`);
+  return found[1];
+};
 
 export const challengeRepresentatives = [
   ["challenge_rfc", "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"],
@@ -54,11 +133,53 @@ export const typeAbstractions = [
   abstractRepresentatives(
     RedirectUri,
     redirectRepresentatives.map(([label, value]) => [label, value] as const),
-    ["URI の正規化 (大文字小文字、パーセントエンコード、既定ポート) を伴う比較は検査していない。完全一致だけを扱う。"],
+    [
+      "解釈できない URI と、解釈した結果が元の文字列と一致しない URI (大文字小文字、パーセントエンコード、既定のポート、IPv6 の別表記、userinfo、フラグメント) は代表値に無く、検査していない。完全一致と、ポート以外の部品の一致だけを扱う。",
+    ],
     {
       id: "session/model/redirect-uri-representatives",
-      title: "redirect_uri を3つの代表値で検査する",
-      basis: [partial(rfc9700RedirectExact, "完全一致の判定を、3つの代表値の同一性と相違で確認する。")],
+      title: "redirect_uri を11個の代表値で検査する",
+      basis: [partial(rfc9700RedirectExact, "完全一致と、ポート番号だけを無視する照合の判定を、11個の代表値の同一性と相違で確認する。")],
+    },
+  ),
+  abstractRepresentatives(
+    UriScheme,
+    schemeRepresentatives.map(([label, value]) => [label, value] as const),
+    ["スキームは3つの代表値だけを扱う。大文字小文字の違いと、他のスキームは検査していない。"],
+    {
+      id: "session/model/uri-scheme-representatives",
+      title: "URI のスキームを代表値で検査する",
+      basis: [byDecision(uriPartsRepresentatives)],
+    },
+  ),
+  abstractRepresentatives(
+    UriHost,
+    hostRepresentatives.map(([label, value]) => [label, value] as const),
+    ["ホストは6つの代表値だけを扱う。大文字小文字の違いと、ホストの接尾辞だけが異なる値と、IPv6 の別表記は検査していない。"],
+    {
+      id: "session/model/uri-host-representatives",
+      title: "URI のホストを代表値で検査する",
+      basis: [byDecision(uriPartsRepresentatives)],
+    },
+  ),
+  abstractRepresentatives(
+    UriPath,
+    pathRepresentatives.map(([label, value]) => [label, value] as const),
+    ["パスは3つの代表値だけを扱う。パーセントエンコードの違いと、ドット区間を含む値は検査していない。"],
+    {
+      id: "session/model/uri-path-representatives",
+      title: "URI のパスを代表値で検査する",
+      basis: [byDecision(uriPartsRepresentatives)],
+    },
+  ),
+  abstractRepresentatives(
+    UriQuery,
+    queryRepresentatives.map(([label, value]) => [label, value] as const),
+    ["クエリを持つ代表の URI は無い。クエリの違いは検査していない。"],
+    {
+      id: "session/model/uri-query-representatives",
+      title: "URI のクエリを代表値で検査する",
+      basis: [byDecision(uriPartsRepresentatives)],
     },
   ),
   abstractRepresentatives(
@@ -143,6 +264,54 @@ export const fnAbstractions = [
             rest,
           ),
         err(setOf(Prompt), PromptError.of("UnknownValue")),
+      ),
+  ),
+  abstractFn1(
+    parseRedirectUri,
+    [
+      "URI の解釈の一般的な振る舞いは確認していない。代表の URI の入力だけを確認する。解釈の失敗は、代表値に無い入力だけで起きるため、検査していない。",
+      "代表の URI と部品の対応表が参照実装の解釈と一致することは、モデル検査の外で検証する。",
+    ],
+    {
+      id: "session/model/uri-parse-table",
+      title: "redirect_uri の解釈を、代表の URI と部品の対応表に置き換える",
+      basis: [byDecision(uriPartsRepresentatives)],
+    },
+    (uri) =>
+      uriPartsTable.reduceRight(
+        (rest, [label, parts]) =>
+          ifElse(
+            uri.eq(RedirectUri.lit(uriValueOf(label))),
+            ok(
+              UriParts.make({
+                scheme: UriScheme.lit(parts.scheme),
+                host: UriHost.lit(parts.host),
+                port: parts.port === undefined ? none(intT) : some(int(parts.port)),
+                path: UriPath.lit(parts.path),
+                query: none(UriQuery),
+                userinfo: bool(false),
+                fragment: bool(false),
+              }),
+              UriError,
+            ),
+            rest,
+          ),
+        err(UriParts, UriError.of("Unparseable")),
+      ),
+  ),
+  abstractFn1(
+    schemeLabelCount,
+    ["スキームの代表値の入力だけを確認する。代表値の対応表が具体定義と一致することは、モデル検査の外で検証する。"],
+    {
+      id: "session/model/scheme-label-count-table",
+      title: "スキームの要素の数を、代表値の対応表に置き換える",
+      basis: [byDecision(uriPartsRepresentatives)],
+    },
+    (scheme) =>
+      ifElse(
+        scheme.eq(UriScheme.lit("com.example.app")),
+        int(3),
+        ifElse(scheme.eq(UriScheme.lit("https")).or(scheme.eq(UriScheme.lit("http"))), int(1), int(0)),
       ),
   ),
 ];

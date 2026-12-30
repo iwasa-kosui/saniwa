@@ -196,7 +196,7 @@ describe("参照済みとみなす制約は、適用する制約と不変条件�
 
   it("適用する制約か不変条件から参照される要求は、参照済みとみなす", () => {
     const rule = fn1(fnSpec("rule"), ["n", intT], boolT, (n) => constraint(otherSpec, n.gt(int(1))));
-    expect(kindsOf(withOther({ fns: [rule] }))).toEqual([]);
+    expect(kindsOf(withOther({ fns: [rule], publicFns: [rule] }))).toEqual([]);
     const inv = withOther({ invariants: [invariant("inv", testConstraint("inv"), x.ge(int(0))), invariant("otherInv", otherSpec, x.ge(int(0)))] });
     expect(kindsOf(inv)).toEqual([]);
   });
@@ -208,7 +208,7 @@ describe("参照済みとみなす制約は、適用する制約と不変条件�
     const initial0 = withOther({ notApplied: listed, init: steps(initial(x, ifElse(constraint(otherSpec, bool(true)), int(0), int(1)))) });
     expect(kindsOf(initial0)).toEqual([]);
     const rule = fn1(fnSpec("rule"), ["n", intT], boolT, (n) => constraint(otherSpec, n.gt(int(1))));
-    expect(kindsOf(withOther({ notApplied: listed, fns: [rule] }))).toContain("unreferencedRequirement");
+    expect(kindsOf(withOther({ notApplied: listed, fns: [rule], publicFns: [rule] }))).toContain("unreferencedRequirement");
   });
 });
 
