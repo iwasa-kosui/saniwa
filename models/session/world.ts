@@ -28,7 +28,7 @@ import {
   action,
 } from "../../src/dsl/core.ts";
 import type { ActionStep } from "../../src/ir/ir.ts";
-import { challengeMethodRepresentatives, nonceRepresentatives, promptTable, redirectRepresentatives, responseTypeRepresentatives, scopeTable, secretRepresentatives, verifierRepresentatives } from "./abstractions.ts";
+import { challengeMethodRepresentatives, clientStateRepresentatives, nonceRepresentatives, promptTable, redirectRepresentatives, responseTypeRepresentatives, scopeTable, secretRepresentatives, verifierRepresentatives } from "./abstractions.ts";
 import { clientAuthenticated } from "./client-auth.ts";
 import {
   authenticatedOf,
@@ -61,6 +61,7 @@ import {
   ClientCredentials,
   ClientId,
   ClientSecret,
+  ClientState,
   CodeId,
   CodeVerifier,
   Consent,
@@ -155,6 +156,11 @@ export const nonceChoices = choice(
   setLit(optionOf(Nonce), none(Nonce), ...nonceRepresentatives.map(([, value]) => some(Nonce.lit(value)))),
 );
 
+export const clientStateChoices = choice(
+  "clientStateChoices",
+  setOf(optionOf(ClientState)),
+  setLit(optionOf(ClientState), none(ClientState), ...clientStateRepresentatives.map(([, value]) => some(ClientState.lit(value)))),
+);
 export const responseTypeChoices = choice("responseTypeChoices", setOf(ResponseTypeParam), setLit(ResponseTypeParam, ...responseTypeRepresentatives.map(([, value]) => ResponseTypeParam.lit(value))));
 export const scopeChoices = choice("scopeChoices", setOf(ScopeParam), setLit(ScopeParam, ...scopeTable.map(([, value]) => ScopeParam.lit(value))));
 export const challengeMethodChoices = choice("challengeMethodChoices", setOf(ChallengeMethodParam), setLit(ChallengeMethodParam, ...challengeMethodRepresentatives.map(([, value]) => ChallengeMethodParam.lit(value))));
@@ -273,6 +279,7 @@ export const startRequestAction = action(
   pick("challenge", verifierChoices.map("verifier", (verifier) =>
     matchOption(verifier, { Some: arm("value", (value) => some(s256Challenge.call(value))), None: () => none(CodeChallenge) })), (challenge) =>
   pick("nonce", nonceChoices, (nonce) =>
+  pick("clientState", clientStateChoices, (clientState) =>
   pick("challengeMethod", challengeMethodChoices, (challengeMethod) =>
   pick("responseType", responseTypeChoices, (responseType) =>
   pick("scope", scopeChoices, (scope) =>
@@ -292,6 +299,7 @@ export const startRequestAction = action(
       codeChallenge: challenge,
       challengeMethod,
       nonce,
+      clientState,
       responseType,
       scope,
       requestObject,
@@ -311,7 +319,7 @@ export const startRequestAction = action(
           None: () => [],
         }),
       ),
-  )))))))))))))))))),
+  ))))))))))))))))))),
 );
 
 export const selectAccountAction = action(
@@ -479,6 +487,6 @@ export const actions = [
 
 export const consts = [
   accountIds, browserIds, clientCandidates, requestIds, codeIds, tokenIds, maxTime, maxAgeChoices, hintChoices,
-  uriChoices, promptChoices, verifierChoices, credentialChoices, pkceChoices, scenarioChoices, nonceChoices,
+  uriChoices, promptChoices, verifierChoices, credentialChoices, pkceChoices, scenarioChoices, nonceChoices, clientStateChoices,
   responseTypeChoices, scopeChoices, challengeMethodChoices, requestObjectChoices, malformedChoices,
 ] as const;

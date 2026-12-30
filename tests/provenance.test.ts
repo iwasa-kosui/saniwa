@@ -358,12 +358,15 @@ describe("セッションのモデルの要求", () => {
     expect(sessionModule.documents.map((d) => d.id).sort()).toEqual([
       "oidc-core",
       "oidc-dcr",
+      "oidc-discovery",
       "oidc-prompt-create",
       "rfc3986",
       "rfc6749",
       "rfc7636",
       "rfc8252",
+      "rfc8414",
       "rfc9110",
+      "rfc9207",
       "rfc9700",
     ]);
   });

@@ -18,8 +18,13 @@ import {
   unitT,
   applies,
 } from "../../src/dsl/core.ts";
-import { clientSecretBounds, durationRange, parameterBounds, promptBounds, serverUris, uriParts } from "./decisions.ts";
-import { pkceS256, pkceVerifierFormat, rfc6749RedirectAbsolute } from "./requirements.ts";
+import { clientSecretBounds, durationRange, parameterBounds, promptBounds, serverUris, uriParts,
+  metadataByRule,
+  responseAsData,
+} from "./decisions.ts";
+import { pkceS256, pkceVerifierFormat, rfc6749RedirectAbsolute,
+  rfcErrorCodes,
+} from "./requirements.ts";
 
 export const AccountId = defineId("AccountId");
 export const BrowserId = defineId("BrowserId");
@@ -194,6 +199,57 @@ export const Refusal = defineEnum("Refusal", [
   "AccountMismatch",
 ]);
 
+export const ClientState = defineString("ClientState", {
+  charset: "ascii",
+  minLength: 1,
+  maxLength: 2048,
+  constraint: {
+    id: "session/client-state/format",
+    title: "認可リクエストの state は1文字以上2048文字以下の ASCII の文字列である",
+    basis: [byDecision(parameterBounds)],
+  },
+});
+export const ErrorCode = defineString("ErrorCode", {
+  charset: "ascii",
+  minLength: 1,
+  maxLength: 64,
+  constraint: {
+    id: "session/error-code/format",
+    title: "エラーコードは1文字以上64文字以下の ASCII の文字列である",
+    basis: [applies(rfcErrorCodes)],
+  },
+});
+export const HeaderValue = defineString("HeaderValue", {
+  charset: "ascii",
+  minLength: 1,
+  maxLength: 256,
+  constraint: {
+    id: "session/header-value/format",
+    title: "応答のヘッダーの値は1文字以上256文字以下の ASCII の文字列である",
+    basis: [byDecision(responseAsData)],
+  },
+});
+export const GrantTypeParam = defineString("GrantTypeParam", {
+  charset: "ascii",
+  maxLength: 256,
+  constraint: {
+    id: "session/grant-type/format",
+    title: "grant_type は256文字以下の ASCII の文字列である。空文字列は、パラメーターが無いことを表す",
+    basis: [byDecision(parameterBounds)],
+  },
+});
+export const MetadataValue = defineString("MetadataValue", {
+  charset: "ascii",
+  minLength: 1,
+  maxLength: 64,
+  constraint: {
+    id: "session/metadata-value/format",
+    title: "メタデータの値は1文字以上64文字以下の ASCII の文字列である",
+    basis: [byDecision(metadataByRule)],
+  },
+});
+export const TokenError = defineEnum("TokenError", ["InvalidRequest", "InvalidClient", "InvalidGrant", "UnsupportedGrantType"]);
+
 export const Failure = defineSum("Failure", { Redirected: RedirectError, NotRedirected: NoRedirectReason });
 export const ExchangeError = defineSum("ExchangeError", { InvalidClient: unitT, InvalidGrant: unitT, CodeReplayed: unitT });
 export const CodeState = defineSum("CodeState", { Issued: unitT, Used: TokenId });
@@ -271,6 +327,7 @@ export const AuthRequest = defineRecord("AuthRequest", {
   idTokenHint: optionOf(AccountId),
   codeChallenge: optionOf(CodeChallenge),
   nonce: optionOf(Nonce),
+  clientState: optionOf(ClientState),
   state: RequestState,
 });
 
@@ -284,6 +341,7 @@ export const StartParams = defineRecord("StartParams", {
   codeChallenge: optionOf(CodeChallenge),
   challengeMethod: ChallengeMethodParam,
   nonce: optionOf(Nonce),
+  clientState: optionOf(ClientState),
   responseType: ResponseTypeParam,
   scope: ScopeParam,
   requestObject: RequestObjectUse,
@@ -369,6 +427,67 @@ export const Grant = defineRecord("Grant", {
   at: intT,
 });
 
+export const AuthorizationResult = defineSum("AuthorizationResult", { CodeIssued: CodeId, ErrorReturned: ErrorCode });
+export const AuthorizationRedirect = defineRecord("AuthorizationRedirect", {
+  status: intT,
+  destination: RedirectUri,
+  result: AuthorizationResult,
+  clientState: optionOf(ClientState),
+  issuer: ServerUri,
+});
+export const ErrorPage = defineRecord("ErrorPage", { status: intT, reason: NoRedirectReason });
+export const AuthorizationResponse = defineSum("AuthorizationResponse", {
+  Interact: PendingState,
+  Redirect: AuthorizationRedirect,
+  ShowError: ErrorPage,
+});
+
+export const TokenParams = defineRecord("TokenParams", {
+  malformed: boolT,
+  grantType: GrantTypeParam,
+  code: optionOf(CodeId),
+  redirectUri: optionOf(RedirectUri),
+  verifier: optionOf(CodeVerifier),
+  client: optionOf(ClientId),
+  credentials: ClientCredentials,
+});
+export const TokenRequest = defineRecord("TokenRequest", { code: CodeId, input: ExchangeInput });
+export const TokenResponse = defineRecord("TokenResponse", {
+  status: intT,
+  accessToken: TokenId,
+  tokenType: HeaderValue,
+  scope: ScopeToken,
+  cacheControl: HeaderValue,
+  pragma: HeaderValue,
+});
+export const TokenErrorResponse = defineRecord("TokenErrorResponse", {
+  status: intT,
+  error: ErrorCode,
+  challenge: optionOf(HeaderValue),
+  cacheControl: HeaderValue,
+  pragma: HeaderValue,
+});
+
+export const Endpoints = defineRecord("Endpoints", { authorization: ServerUri, token: ServerUri, jwks: ServerUri });
+export const ProviderMetadata = defineRecord("ProviderMetadata", {
+  issuer: ServerUri,
+  authorizationEndpoint: ServerUri,
+  tokenEndpoint: ServerUri,
+  jwksUri: ServerUri,
+  scopesSupported: setOf(ScopeToken),
+  responseTypesSupported: setOf(ResponseTypeParam),
+  responseModesSupported: setOf(MetadataValue),
+  grantTypesSupported: setOf(GrantTypeParam),
+  subjectTypesSupported: setOf(MetadataValue),
+  idTokenSigningAlgValuesSupported: setOf(MetadataValue),
+  tokenEndpointAuthMethodsSupported: setOf(MetadataValue),
+  codeChallengeMethodsSupported: setOf(ChallengeMethodParam),
+  promptValuesSupported: setOf(MetadataValue),
+  requestParameterSupported: boolT,
+  requestUriParameterSupported: boolT,
+  authorizationResponseIssParameterSupported: boolT,
+});
+
 export const allTypes = [
   AccountId, BrowserId, ClientId, RequestId, CodeId, TokenId,
   RedirectUri, CodeVerifier, CodeChallenge, PromptParam, PromptToken, AsciiBytes, Digest, Duration,
@@ -379,5 +498,7 @@ export const allTypes = [
   ApplicationType, UriError, UriScheme, UriHost, UriPath, UriQuery, UriUserinfo, UriPort, UriFragment, SchemeLabel, HostLabel, UriParts,
   PkceRequirement, OpSettings, ClientSecret, ClientAuthentication, ClientCredentials, ClientRegistration,
   Nonce, ServerUri, IdTokenClaims, ScopeParam, ScopeToken, ResponseTypeParam, ChallengeMethodParam, RequestObjectUse,
+  ClientState, ErrorCode, HeaderValue, GrantTypeParam, MetadataValue, TokenError, AuthorizationResult, AuthorizationRedirect, ErrorPage, AuthorizationResponse,
+  TokenParams, TokenRequest, TokenResponse, TokenErrorResponse, Endpoints, ProviderMetadata,
   ...registrationKit.types,
 ] as const;

@@ -56,6 +56,13 @@ import {
   pkceUnsupportedTransform,
   rfcParameterOnce,
   rfcInvalidRequest,
+  rfc9207Iss,
+  rfc9207MetadataSupport,
+  rfcRedirectErrorInform,
+  rfcInvalidClient401Must,
+  rfcInvalidClient401May,
+  rfcTokenScope,
+  discoveryRequestUriDefault,
 } from "./requirements.ts";
 
 export const operationOrder = defineDecision({
@@ -540,6 +547,63 @@ export const parameterOrder = defineDecision({
   reason: "誤りが2つ以上あるとき、どのエラーを返すかを規格は定めない。いつも同じエラーを返すために順序を決める。宛先は、これらより先に確かめる。",
 });
 
+export const issuerInResponse = defineDecision({
+  id: "saniwa/response/iss",
+  title: "すべての認可応答に iss を付け、RFC 9207 に対応する",
+  reason:
+    "複数の OP を使うクライアントが、応答を返した OP を確かめられるようにする。成功と失敗のどちらにも付ける。iss を知らないクライアントは無視するため、付けて困ることは無い。",
+  relates: [rfc9207Iss, rfc9207MetadataSupport],
+});
+
+export const responseAsData = defineDecision({
+  id: "saniwa/response/as-data",
+  title: "HTTP の応答は、状態コードとヘッダーと値を持つレコードとして、規則が決める",
+  reason:
+    "どの言語の実装も同じ応答を返すように、状態コード、エラーコード、ヘッダーの値を DSL に置く。プラグインは、レコードを HTTP の文字列に書き出すだけで、条件を持たない。",
+});
+
+export const errorPageStatus = defineDecision({
+  id: "saniwa/response/error-page",
+  title: "リダイレクトできない認可リクエストには、HTTP 400 を返す",
+  reason: "クライアントか宛先を信頼できないため、利用者のブラウザに直接返す。状態コードを規格は定めない。client_id か redirect_uri が無いか重複したときも、同じ応答を返す。",
+  relates: [rfcRedirectErrorInform],
+});
+
+export const invalidClientAlways401 = defineDecision({
+  id: "saniwa/token-endpoint/invalid-client-401",
+  title: "invalid_client には、認証の方法によらず HTTP 401 を返す",
+  reason:
+    "401 が必須なのは Authorization ヘッダーで認証を試みたときだけで、ほかの方法では任意である。場合を分けず、いつも 401 と Basic の WWW-Authenticate を返す。",
+  relates: [rfcInvalidClient401Must, rfcInvalidClient401May],
+});
+
+export const tokenRequestOrder = defineDecision({
+  id: "saniwa/token-endpoint/check-order",
+  title: "トークンリクエストは、形式、grant_type、クライアントの認証、code と redirect_uri の順に確かめる",
+  reason:
+    "誤りが2つ以上あるとき、どのエラーを返すかを規格は定めない。コードについての情報は、クライアントを認証した後にだけ返す。",
+});
+
+export const grantedScope = defineDecision({
+  id: "saniwa/token-response/scope",
+  title: "トークン応答の scope は、いつも openid とする",
+  reason: "理解しない scope を無視するため、与える scope は要求と異なりうる。場合を分けず、いつも応答に含める。",
+  relates: [rfcTokenScope],
+});
+
+export const metadataByRule = defineDecision({
+  id: "saniwa/discovery/by-rule",
+  title: "メタデータは、設定と、検証に使う定数から作る",
+  reason: "公開する内容と実際の動作が食い違わないようにする。省略すると true とみなされる項目と、対応しない機能は、false を明示する。",
+  relates: [discoveryRequestUriDefault],
+});
+
+export const distinctEndpoints = defineDecision({
+  id: "saniwa/discovery/distinct-endpoints",
+  title: "エンドポイントの URL は、互いに異なる",
+  reason: "同じ URL を2つの用途に使うと、リクエストをどちらで処理するか決まらない。",
+});
+
 export const decisions = [
   operationOrder,
   noCustomScheme,
@@ -606,4 +670,12 @@ export const decisions = [
   s256Only,
   malformedParameters,
   parameterOrder,
+  issuerInResponse,
+  responseAsData,
+  errorPageStatus,
+  invalidClientAlways401,
+  tokenRequestOrder,
+  grantedScope,
+  metadataByRule,
+  distinctEndpoints,
 ] as const;

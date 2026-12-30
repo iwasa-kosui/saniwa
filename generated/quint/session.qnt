@@ -24,8 +24,8 @@ module session {
   type PendingState = { selected: Option_AccountId, done: Set[Operation], authenticated: Option_Authentication }
   type RequestState = | RequestState_Pending(PendingState) | RequestState_Issued(CodeId) | RequestState_Failed(Failure)
   type Consent = { account: AccountId, client: ClientId }
-  type AuthRequest = { browser: BrowserId, client: ClientId, redirectUri: RedirectUri, prompts: Set[Prompt], maxAge: Option_Duration, idTokenHint: Option_AccountId, codeChallenge: Option_CodeChallenge, nonce: Option_Nonce, state: RequestState }
-  type StartParams = { browser: BrowserId, client: ClientId, redirectUri: RedirectUri, prompt: PromptParam, maxAge: Option_Duration, idTokenHint: Option_AccountId, codeChallenge: Option_CodeChallenge, challengeMethod: ChallengeMethodParam, nonce: Option_Nonce, responseType: ResponseTypeParam, scope: ScopeParam, requestObject: RequestObjectUse, malformed: bool }
+  type AuthRequest = { browser: BrowserId, client: ClientId, redirectUri: RedirectUri, prompts: Set[Prompt], maxAge: Option_Duration, idTokenHint: Option_AccountId, codeChallenge: Option_CodeChallenge, nonce: Option_Nonce, clientState: Option_ClientState, state: RequestState }
+  type StartParams = { browser: BrowserId, client: ClientId, redirectUri: RedirectUri, prompt: PromptParam, maxAge: Option_Duration, idTokenHint: Option_AccountId, codeChallenge: Option_CodeChallenge, challengeMethod: ChallengeMethodParam, nonce: Option_Nonce, clientState: Option_ClientState, responseType: ResponseTypeParam, scope: ScopeParam, requestObject: RequestObjectUse, malformed: bool }
   type Code = { account: AccountId, client: ClientId, redirectUri: RedirectUri, codeChallenge: Option_CodeChallenge, nonce: Option_Nonce, authTime: int, expiresAt: int, state: CodeState }
   type Token = { code: CodeId, account: AccountId, client: ClientId, idToken: IdTokenClaims, state: TokenState }
   type Context = { accounts: Set[AccountId], session: (AccountId -> int), consents: Set[Consent] }
@@ -59,22 +59,45 @@ module session {
   type ServerUri = str
   type IdTokenClaims = { issuer: ServerUri, subject: AccountId, audience: ClientId, expiresAt: int, issuedAt: int, authTime: int, nonce: Option_Nonce }
   type ScopeParam = str
+  type ScopeToken = str
   type ResponseTypeParam = str
   type ChallengeMethodParam = str
   type RequestObjectUse = | RequestObjectUse_Absent | RequestObjectUse_Request | RequestObjectUse_RequestUri
+  type ClientState = str
+  type ErrorCode = str
+  type HeaderValue = str
+  type GrantTypeParam = str
+  type MetadataValue = str
+  type TokenError = | TokenError_InvalidRequest | TokenError_InvalidClient | TokenError_InvalidGrant | TokenError_UnsupportedGrantType
+  type AuthorizationResult = | AuthorizationResult_CodeIssued(CodeId) | AuthorizationResult_ErrorReturned(ErrorCode)
+  type AuthorizationRedirect = { status: int, destination: RedirectUri, result: AuthorizationResult, clientState: Option_ClientState, issuer: ServerUri }
+  type ErrorPage = { status: int, reason: NoRedirectReason }
+  type AuthorizationResponse = | AuthorizationResponse_Interact(PendingState) | AuthorizationResponse_Redirect(AuthorizationRedirect) | AuthorizationResponse_ShowError(ErrorPage)
+  type TokenParams = { malformed: bool, grantType: GrantTypeParam, code: Option_CodeId, redirectUri: Option_RedirectUri, verifier: Option_CodeVerifier, client: Option_ClientId, credentials: ClientCredentials }
+  type TokenRequest = { code: CodeId, input: ExchangeInput }
+  type TokenResponse = { status: int, accessToken: TokenId, tokenType: HeaderValue, scope: ScopeToken, cacheControl: HeaderValue, pragma: HeaderValue }
+  type TokenErrorResponse = { status: int, error: ErrorCode, challenge: Option_HeaderValue, cacheControl: HeaderValue, pragma: HeaderValue }
+  type Endpoints = { authorization: ServerUri, token: ServerUri, jwks: ServerUri }
+  type ProviderMetadata = { issuer: ServerUri, authorizationEndpoint: ServerUri, tokenEndpoint: ServerUri, jwksUri: ServerUri, scopesSupported: Set[ScopeToken], responseTypesSupported: Set[ResponseTypeParam], responseModesSupported: Set[MetadataValue], grantTypesSupported: Set[GrantTypeParam], subjectTypesSupported: Set[MetadataValue], idTokenSigningAlgValuesSupported: Set[MetadataValue], tokenEndpointAuthMethodsSupported: Set[MetadataValue], codeChallengeMethodsSupported: Set[ChallengeMethodParam], promptValuesSupported: Set[MetadataValue], requestParameterSupported: bool, requestUriParameterSupported: bool, authorizationResponseIssParameterSupported: bool }
   type RegistrationRule = | RegistrationRule_RedirectUrisPresent | RegistrationRule_NativePublicClient | RegistrationRule_UriInterpretable | RegistrationRule_NoFragment | RegistrationRule_NoUserinfo | RegistrationRule_WebNoHttp | RegistrationRule_WebNoCustomScheme | RegistrationRule_NativeHttpLoopbackOnly | RegistrationRule_NativeSchemeHasPeriod | RegistrationRule_NativeLocalhostWarned
   type RegistrationFindings = { violations: Set[RegistrationRule], warnings: Set[RegistrationRule], unevaluated: Set[RegistrationRule] }
   type Option_AccountId = | Option_AccountId_Some(AccountId) | Option_AccountId_None
   type Option_ApplicationType = | Option_ApplicationType_Some(ApplicationType) | Option_ApplicationType_None
   type Option_Authentication = | Option_Authentication_Some(Authentication) | Option_Authentication_None
+  type Option_ClientId = | Option_ClientId_Some(ClientId) | Option_ClientId_None
+  type Option_ClientState = | Option_ClientState_Some(ClientState) | Option_ClientState_None
   type Option_Code = | Option_Code_Some(Code) | Option_Code_None
   type Option_CodeChallenge = | Option_CodeChallenge_Some(CodeChallenge) | Option_CodeChallenge_None
+  type Option_CodeId = | Option_CodeId_Some(CodeId) | Option_CodeId_None
   type Option_CodeVerifier = | Option_CodeVerifier_Some(CodeVerifier) | Option_CodeVerifier_None
   type Option_Duration = | Option_Duration_Some(Duration) | Option_Duration_None
+  type Option_ExchangeError = | Option_ExchangeError_Some(ExchangeError) | Option_ExchangeError_None
+  type Option_HeaderValue = | Option_HeaderValue_Some(HeaderValue) | Option_HeaderValue_None
   type Option_Int = | Option_Int_Some(int) | Option_Int_None
   type Option_NoRedirectReason = | Option_NoRedirectReason_Some(NoRedirectReason) | Option_NoRedirectReason_None
   type Option_Nonce = | Option_Nonce_Some(Nonce) | Option_Nonce_None
   type Option_RedirectError = | Option_RedirectError_Some(RedirectError) | Option_RedirectError_None
+  type Option_RedirectUri = | Option_RedirectUri_Some(RedirectUri) | Option_RedirectUri_None
   type Option_UriFragment = | Option_UriFragment_Some(UriFragment) | Option_UriFragment_None
   type Option_UriPort = | Option_UriPort_Some(UriPort) | Option_UriPort_None
   type Option_UriQuery = | Option_UriQuery_Some(UriQuery) | Option_UriQuery_None
@@ -85,6 +108,7 @@ module session {
   type Result_PendingState_Refusal = | Result_PendingState_Refusal_Ok(PendingState) | Result_PendingState_Refusal_Err(Refusal)
   type Result_Set_Prompt_PromptError = | Result_Set_Prompt_PromptError_Ok(Set[Prompt]) | Result_Set_Prompt_PromptError_Err(PromptError)
   type Result_Started_Refusal = | Result_Started_Refusal_Ok(Started) | Result_Started_Refusal_Err(Refusal)
+  type Result_TokenRequest_TokenError = | Result_TokenRequest_TokenError_Ok(TokenRequest) | Result_TokenRequest_TokenError_Err(TokenError)
   type Result_UriParts_UriError = | Result_UriParts_UriError_Ok(UriParts) | Result_UriParts_UriError_Err(UriError)
   pure val codeLifetime: Duration = 2
   pure val issuer: ServerUri = "server_issuer"
@@ -92,6 +116,23 @@ module session {
   pure val registeredClients: (ClientId -> ClientRegistration) = Map(("c1", { applicationType: Option_ApplicationType_None, redirectUris: Set("uri_callback"), authentication: ClientAuthentication_SecretBasic("secret_1") }), ("c2", { applicationType: Option_ApplicationType_Some(ApplicationType_Web), redirectUris: Set("uri_callback_slash"), authentication: ClientAuthentication_SecretPost("secret_2") }), ("c3", { applicationType: Option_ApplicationType_Some(ApplicationType_Native), redirectUris: Set("uri_custom", "uri_loopback", "uri_web_loopback"), authentication: ClientAuthentication_NoAuthentication }), ("c4", { applicationType: Option_ApplicationType_Some(ApplicationType_Web), redirectUris: Set("uri_web_loopback"), authentication: ClientAuthentication_NoAuthentication }))
   pure val loopbackHosts: Set[UriHost] = Set("host_v4", "host_v6", "host_localhost")
   pure val initialPending: PendingState = { selected: Option_AccountId_None, done: Set(), authenticated: Option_Authentication_None }
+  pure val supportedResponseTypes: Set[ResponseTypeParam] = Set("response_type_code")
+  pure val supportedChallengeMethods: Set[ChallengeMethodParam] = Set("method_s256")
+  pure val supportedScopes: Set[ScopeToken] = Set("scope_token_openid")
+  pure val redirectStatus: int = 303
+  pure val successStatus: int = 200
+  pure val badRequestStatus: int = 400
+  pure val unauthorizedStatus: int = 401
+  pure val clientChallenge: HeaderValue = "header_basic"
+  pure val noStore: HeaderValue = "header_no_store"
+  pure val noCache: HeaderValue = "header_no_cache"
+  pure val bearer: HeaderValue = "header_bearer"
+  pure val grantedScope: ScopeToken = "scope_token_openid"
+  pure val supportedGrantTypes: Set[GrantTypeParam] = Set("grant_type_code")
+  pure val signingAlgorithms: Set[MetadataValue] = Set("metadata_rs256")
+  pure val issInResponseSupported: bool = true
+  pure val requestObjectSupported: bool = false
+  pure val endpoints: Endpoints = { authorization: "server_authorize", token: "server_token", jwks: "server_jwks" }
   pure val accountIds: Set[AccountId] = Set("a1", "a2")
   pure val browserIds: Set[BrowserId] = Set("b1", "b2")
   pure val clientCandidates: Set[ClientId] = Set("c1", "c2", "cx", "c3", "c4")
@@ -108,6 +149,7 @@ module session {
   pure val pkceChoices: Set[PkceRequirement] = Set(PkceRequirement_PublicClients, PkceRequirement_AllClients)
   pure val scenarioChoices: Set[int] = Set(0, 1, 2, 3, 4)
   pure val nonceChoices: Set[Option_Nonce] = Set(Option_Nonce_None, Option_Nonce_Some("nonce_1"), Option_Nonce_Some("nonce_2"))
+  pure val clientStateChoices: Set[Option_ClientState] = Set(Option_ClientState_None, Option_ClientState_Some("client_state_1"), Option_ClientState_Some("client_state_2"))
   pure val responseTypeChoices: Set[ResponseTypeParam] = Set("response_type_code", "response_type_empty", "response_type_token")
   pure val scopeChoices: Set[ScopeParam] = Set("scope_openid", "scope_openid_profile", "scope_empty", "scope_profile", "scope_similar")
   pure val challengeMethodChoices: Set[ChallengeMethodParam] = Set("method_s256", "method_empty", "method_plain")
@@ -344,6 +386,7 @@ module session {
   // 設定で渡す発行者の識別子が、https の URL で、クエリもフラグメントも userinfo も含まないか判定する
   // 制約 session/config/issuer: 発行者の識別子は https の URL で、クエリもフラグメントも userinfo も含まない
   //   出典: oidc-core/id-token/iss-url OpenID Connect Core 1.0 2 (語なし)
+  //   出典: rfc9207/iss/https-url RFC 9207 2 (MUST)
   //   出典: saniwa/config/checked-at-start 設計判断
   //   出典: saniwa/config/server-uris 設計判断
   pure def issuerAllowed(uri: ServerUri): bool = plainHttpsUri(uri)
@@ -380,7 +423,7 @@ module session {
   //   出典: rfc7636/code-challenge-method/unsupported-error RFC 7636 4.4.1 (MUST)
   //   出典: rfc7636/code-challenge-method/default RFC 7636 4.3 (OPTIONAL)
   //   出典: saniwa/pkce/s256-only 設計判断
-  pure def challengeMethodSupported(params: StartParams): bool = ((params.codeChallenge == Option_CodeChallenge_None) or (params.challengeMethod == "method_s256"))
+  pure def challengeMethodSupported(params: StartParams): bool = ((params.codeChallenge == Option_CodeChallenge_None) or supportedChallengeMethods.contains(params.challengeMethod))
   
   // 宛先と prompt 以外のパラメーターを検証し、受け付けられなければ、リダイレクトで返すエラーを返す
   // 制約 session/parameter/malformed: 形式に合わないか重複したパラメーターがあれば、invalid_request の失敗にする
@@ -402,7 +445,7 @@ module session {
   // 制約 session/parameter/scope-openid: scope に openid が無ければ、invalid_scope の失敗にする
   //   出典: rfc6749/error-response/invalid-scope RFC 6749 4.1.2.1 (語なし)
   //   出典: saniwa/scope/openid-only 設計判断
-  pure def parameterError(params: StartParams): Option_RedirectError = if (params.malformed) Option_RedirectError_Some(RedirectError_InvalidRequest) else if ((params.requestObject == RequestObjectUse_Request)) Option_RedirectError_Some(RedirectError_RequestNotSupported) else if ((params.requestObject == RequestObjectUse_RequestUri)) Option_RedirectError_Some(RedirectError_RequestUriNotSupported) else if ((params.responseType == "response_type_empty")) Option_RedirectError_Some(RedirectError_InvalidRequest) else if ((params.responseType != "response_type_code")) Option_RedirectError_Some(RedirectError_UnsupportedResponseType) else if (not(includesOpenid(params.scope))) Option_RedirectError_Some(RedirectError_InvalidScope) else if (challengeMethodSupported(params)) Option_RedirectError_None else Option_RedirectError_Some(RedirectError_InvalidRequest)
+  pure def parameterError(params: StartParams): Option_RedirectError = if (params.malformed) Option_RedirectError_Some(RedirectError_InvalidRequest) else if ((params.requestObject == RequestObjectUse_Request)) Option_RedirectError_Some(RedirectError_RequestNotSupported) else if ((params.requestObject == RequestObjectUse_RequestUri)) Option_RedirectError_Some(RedirectError_RequestUriNotSupported) else if ((params.responseType == "response_type_empty")) Option_RedirectError_Some(RedirectError_InvalidRequest) else if (not(supportedResponseTypes.contains(params.responseType))) Option_RedirectError_Some(RedirectError_UnsupportedResponseType) else if (not(includesOpenid(params.scope))) Option_RedirectError_Some(RedirectError_InvalidScope) else if (challengeMethodSupported(params)) Option_RedirectError_None else Option_RedirectError_Some(RedirectError_InvalidRequest)
   
   // client_id と redirect_uri が登録済みか検証し、不正ならリダイレクトしない失敗の理由を返す
   // 制約 session/destination/known-client: client_id が登録済みでなければ、リダイレクトしない
@@ -636,13 +679,13 @@ module session {
   // 制約 session/start/authorization-outcome: 認可の結果を、リクエストの状態に対応づける
   //   出典: saniwa/request/authorization-outcome 設計判断
   pure def startRequest(params: StartParams, ctx: Context, now: int, codeId: CodeId, settings: OpSettings): Started = match checkDestination(params.client, params.redirectUri) {
-    | Option_NoRedirectReason_Some(reason) => { request: { browser: params.browser, client: params.client, redirectUri: params.redirectUri, prompts: Set(), maxAge: params.maxAge, idTokenHint: params.idTokenHint, codeChallenge: params.codeChallenge, nonce: params.nonce, state: RequestState_Failed(Failure_NotRedirected(reason)) }, code: Option_Code_None }
+    | Option_NoRedirectReason_Some(reason) => { request: { browser: params.browser, client: params.client, redirectUri: params.redirectUri, prompts: Set(), maxAge: params.maxAge, idTokenHint: params.idTokenHint, codeChallenge: params.codeChallenge, nonce: params.nonce, clientState: params.clientState, state: RequestState_Failed(Failure_NotRedirected(reason)) }, code: Option_Code_None }
     | Option_NoRedirectReason_None => match parameterError(params) {
-        | Option_RedirectError_Some(error) => { request: { browser: params.browser, client: params.client, redirectUri: params.redirectUri, prompts: Set(), maxAge: params.maxAge, idTokenHint: params.idTokenHint, codeChallenge: params.codeChallenge, nonce: params.nonce, state: RequestState_Failed(Failure_Redirected(error)) }, code: Option_Code_None }
+        | Option_RedirectError_Some(error) => { request: { browser: params.browser, client: params.client, redirectUri: params.redirectUri, prompts: Set(), maxAge: params.maxAge, idTokenHint: params.idTokenHint, codeChallenge: params.codeChallenge, nonce: params.nonce, clientState: params.clientState, state: RequestState_Failed(Failure_Redirected(error)) }, code: Option_Code_None }
         | Option_RedirectError_None => match parsePrompt(params.prompt) {
-            | Result_Set_Prompt_PromptError_Err(_) => { request: { browser: params.browser, client: params.client, redirectUri: params.redirectUri, prompts: Set(), maxAge: params.maxAge, idTokenHint: params.idTokenHint, codeChallenge: params.codeChallenge, nonce: params.nonce, state: RequestState_Failed(Failure_Redirected(RedirectError_InvalidRequest)) }, code: Option_Code_None }
-            | Result_Set_Prompt_PromptError_Ok(prompts) => if (hasPromptConflict(prompts)) { request: { browser: params.browser, client: params.client, redirectUri: params.redirectUri, prompts: prompts, maxAge: params.maxAge, idTokenHint: params.idTokenHint, codeChallenge: params.codeChallenge, nonce: params.nonce, state: RequestState_Failed(Failure_Redirected(RedirectError_InvalidRequest)) }, code: Option_Code_None } else if (((params.codeChallenge == Option_CodeChallenge_None) and pkceRequired(settings, registeredClients.get(params.client).authentication))) { request: { browser: params.browser, client: params.client, redirectUri: params.redirectUri, prompts: prompts, maxAge: params.maxAge, idTokenHint: params.idTokenHint, codeChallenge: params.codeChallenge, nonce: params.nonce, state: RequestState_Failed(Failure_Redirected(RedirectError_InvalidRequest)) }, code: Option_Code_None } else {
-                val base = { browser: params.browser, client: params.client, redirectUri: params.redirectUri, prompts: prompts, maxAge: params.maxAge, idTokenHint: params.idTokenHint, codeChallenge: params.codeChallenge, nonce: params.nonce, state: RequestState_Pending(initialPending) }
+            | Result_Set_Prompt_PromptError_Err(_) => { request: { browser: params.browser, client: params.client, redirectUri: params.redirectUri, prompts: Set(), maxAge: params.maxAge, idTokenHint: params.idTokenHint, codeChallenge: params.codeChallenge, nonce: params.nonce, clientState: params.clientState, state: RequestState_Failed(Failure_Redirected(RedirectError_InvalidRequest)) }, code: Option_Code_None }
+            | Result_Set_Prompt_PromptError_Ok(prompts) => if (hasPromptConflict(prompts)) { request: { browser: params.browser, client: params.client, redirectUri: params.redirectUri, prompts: prompts, maxAge: params.maxAge, idTokenHint: params.idTokenHint, codeChallenge: params.codeChallenge, nonce: params.nonce, clientState: params.clientState, state: RequestState_Failed(Failure_Redirected(RedirectError_InvalidRequest)) }, code: Option_Code_None } else if (((params.codeChallenge == Option_CodeChallenge_None) and pkceRequired(settings, registeredClients.get(params.client).authentication))) { request: { browser: params.browser, client: params.client, redirectUri: params.redirectUri, prompts: prompts, maxAge: params.maxAge, idTokenHint: params.idTokenHint, codeChallenge: params.codeChallenge, nonce: params.nonce, clientState: params.clientState, state: RequestState_Failed(Failure_Redirected(RedirectError_InvalidRequest)) }, code: Option_Code_None } else {
+                val base = { browser: params.browser, client: params.client, redirectUri: params.redirectUri, prompts: prompts, maxAge: params.maxAge, idTokenHint: params.idTokenHint, codeChallenge: params.codeChallenge, nonce: params.nonce, clientState: params.clientState, state: RequestState_Pending(initialPending) }
                 match authorize(base, initialPending, ctx, now) {
                   | Authorization_Waiting(pending) => { request: base.with("state", RequestState_Pending(pending)), code: Option_Code_None }
                   | Authorization_Granted(code) => { request: base.with("state", RequestState_Issued(codeId)), code: Option_Code_Some(code) }
@@ -880,6 +923,131 @@ module session {
   // コードの交換の成功を検査用の履歴として記録する
   pure def grantOf(codeId: CodeId, input: ExchangeInput, tokenId: TokenId, now: int): Grant = { code: codeId, token: tokenId, client: input.client, credentials: input.credentials, redirectUri: input.redirectUri, verifier: input.verifier, at: now }
   
+  // 設定で渡すエンドポイントが、互いに異なる https の URL で、クエリもフラグメントも userinfo も含まないか判定する
+  // 制約 session/config/endpoints: エンドポイントは互いに異なる https の URL で、クエリもフラグメントも userinfo も含まない
+  //   出典: oidc-discovery/metadata/authorization-endpoint-https OpenID Connect Discovery 1.0 3 (MUST)
+  //   出典: oidc-discovery/metadata/token-endpoint-https OpenID Connect Discovery 1.0 3 (MUST)
+  //   出典: oidc-discovery/metadata/jwks-uri-https OpenID Connect Discovery 1.0 3 (MUST)
+  //   出典: saniwa/config/server-uris 設計判断
+  //   出典: saniwa/discovery/distinct-endpoints 設計判断
+  //   出典: saniwa/config/checked-at-start 設計判断
+  pure def endpointsAllowed(given: Endpoints): bool = (((((plainHttpsUri(given.authorization) and plainHttpsUri(given.token)) and plainHttpsUri(given.jwks)) and (given.authorization != given.token)) and (given.authorization != given.jwks)) and (given.token != given.jwks))
+  
+  // リダイレクトで返すエラーを、error パラメーターの値にする
+  // 制約 session/http/authorization-error-code: 認可応答の error は、規格が定める1つのコードとする
+  //   出典: rfc6749/error-response/error-code RFC 6749 4.1.2.1 (REQUIRED)
+  //   出典: rfc6749/error-response/unsupported-response-type RFC 6749 4.1.2.1 (語なし)
+  //   出典: rfc6749/error-response/invalid-scope RFC 6749 4.1.2.1 (語なし)
+  //   出典: oidc-core/request-object/request-not-supported OpenID Connect Core 1.0 6.1 (MUST)
+  //   出典: oidc-core/request-object/request-uri-not-supported OpenID Connect Core 1.0 6.2 (MUST)
+  pure def errorCodeOf(error: RedirectError): ErrorCode = match error {
+    | RedirectError_InvalidRequest => "error_invalid_request"
+    | RedirectError_LoginRequired => "error_login_required"
+    | RedirectError_AccountSelectionRequired => "error_account_selection_required"
+    | RedirectError_ConsentRequired => "error_consent_required"
+    | RedirectError_AccessDenied => "error_access_denied"
+    | RedirectError_UnsupportedResponseType => "error_unsupported_response_type"
+    | RedirectError_InvalidScope => "error_invalid_scope"
+    | RedirectError_RequestNotSupported => "error_request_not_supported"
+    | RedirectError_RequestUriNotSupported => "error_request_uri_not_supported"
+  }
+  
+  // 認可リクエストの state を、変えずに応答の state とする
+  // 制約 session/http/state-echo: 認可リクエストに state があれば、同じ値を応答に含める
+  //   出典: rfc6749/authorization-response/state RFC 6749 4.1.2 (REQUIRED)
+  pure def echoedState(req: AuthRequest): Option_ClientState = match req.clientState {
+    | Option_ClientState_Some(value) => Option_ClientState_Some(value)
+    | Option_ClientState_None => Option_ClientState_None
+  }
+  
+  // 認可の結果を、検証した宛先へのリダイレクトにする
+  pure def redirectOf(req: AuthRequest, result: AuthorizationResult): AuthorizationRedirect = { status: redirectStatus, destination: req.redirectUri, result: result, clientState: echoedState(req), issuer: issuer }
+  
+  // 宛先を信頼できない認可リクエストへの、リダイレクトを伴わない応答を作る
+  pure def errorPage(reason: NoRedirectReason): ErrorPage = { status: badRequestStatus, reason: reason }
+  
+  // 認可リクエストの状態から、ブラウザに返す応答を決める。操作待ちなら、画面を出すことを求める
+  // 制約 session/http/authorization-response: 操作待ちなら画面を求め、コードを発行したか失敗したら、その結果をブラウザに返す
+  //   出典: saniwa/response/as-data 設計判断
+  // 制約 session/http/redirect-error: 宛先を検証した後の失敗は、エラーをリダイレクトで返す
+  //   出典: rfc6749/error-response/error-code RFC 6749 4.1.2.1 (REQUIRED)
+  //   出典: saniwa/response/as-data 設計判断
+  // 制約 session/http/no-redirect: 宛先を信頼できない失敗は、リダイレクトせずに返す
+  //   出典: rfc6749/redirect-error/no-automatic-redirect RFC 6749 4.1.2.1 (MUST NOT)
+  //   出典: saniwa/response/error-page 設計判断
+  pure def authorizationResponse(req: AuthRequest): AuthorizationResponse = match req.state {
+    | RequestState_Pending(pending) => AuthorizationResponse_Interact(pending)
+    | RequestState_Issued(codeId) => AuthorizationResponse_Redirect(redirectOf(req, AuthorizationResult_CodeIssued(codeId)))
+    | RequestState_Failed(failure) => match failure {
+        | Failure_Redirected(error) => AuthorizationResponse_Redirect(redirectOf(req, AuthorizationResult_ErrorReturned(errorCodeOf(error))))
+        | Failure_NotRedirected(reason) => AuthorizationResponse_ShowError(errorPage(reason))
+      }
+  }
+  
+  // トークンリクエストのパラメーターとクライアントの認証を確かめ、コードの交換の入力にする
+  // 制約 session/token-request/malformed: 形式の誤り、パラメーターの重複、2つ以上の認証の方法は、invalid_request の失敗にする
+  //   出典: rfc6749/token-error/invalid-request RFC 6749 5.2 (語なし)
+  //   出典: saniwa/token-endpoint/check-order 設計判断
+  // 制約 session/token-request/grant-type: 対応しない grant_type は、unsupported_grant_type の失敗にする
+  //   出典: rfc6749/token-error/unsupported-grant-type RFC 6749 5.2 (語なし)
+  // 制約 session/token-request/client-missing: クライアントを特定できなければ、invalid_client の失敗にする
+  //   出典: rfc6749/token-error/invalid-client RFC 6749 5.2 (語なし)
+  //   出典: saniwa/token-endpoint/check-order 設計判断
+  // 制約 session/token-request/client-authenticated: クライアントを認証できなければ、code を調べる前に invalid_client の失敗にする
+  //   出典: rfc6749/token-request/require-client-auth RFC 6749 4.1.3 (語なし)
+  //   出典: rfc6749/token-error/invalid-client RFC 6749 5.2 (語なし)
+  //   出典: saniwa/exchange/authenticate-before-code 設計判断
+  // 制約 session/token-request/code-missing: code が無ければ、invalid_request の失敗にする
+  //   出典: rfc6749/token-error/invalid-request RFC 6749 5.2 (語なし)
+  // 制約 session/token-request/redirect-uri-missing: redirect_uri が無ければ、invalid_request の失敗にする
+  //   出典: rfc6749/token-error/invalid-request RFC 6749 5.2 (語なし)
+  //   出典: rfc6749/token-request/redirect-uri-match RFC 6749 4.1.3 (語なし)
+  pure def checkTokenRequest(params: TokenParams): Result_TokenRequest_TokenError = if ((params.malformed or (params.grantType == "grant_type_empty"))) Result_TokenRequest_TokenError_Err(TokenError_InvalidRequest) else if (supportedGrantTypes.contains(params.grantType)) match params.client {
+    | Option_ClientId_Some(client) => if (clientAuthenticated(client, params.credentials)) match params.code {
+        | Option_CodeId_Some(code) => match params.redirectUri {
+            | Option_RedirectUri_Some(uri) => Result_TokenRequest_TokenError_Ok({ code: code, input: { client: client, credentials: params.credentials, redirectUri: uri, verifier: params.verifier } })
+            | Option_RedirectUri_None => Result_TokenRequest_TokenError_Err(TokenError_InvalidRequest)
+          }
+        | Option_CodeId_None => Result_TokenRequest_TokenError_Err(TokenError_InvalidRequest)
+      } else Result_TokenRequest_TokenError_Err(TokenError_InvalidClient)
+    | Option_ClientId_None => Result_TokenRequest_TokenError_Err(TokenError_InvalidClient)
+  } else Result_TokenRequest_TokenError_Err(TokenError_UnsupportedGrantType)
+  
+  // コードの交換の失敗を、トークンエンドポイントのエラーにする。該当するコードが無ければ None を渡す
+  // 制約 session/http/unknown-code: 存在しないコードは、無効なコードと同じ invalid_grant とする
+  //   出典: rfc6749/token-error/invalid-grant RFC 6749 5.2 (語なし)
+  // 制約 session/http/exchange-error: 認証の失敗は invalid_client とし、無効なコードと使用済みのコードは区別せず invalid_grant とする
+  //   出典: rfc6749/token-error/invalid-client RFC 6749 5.2 (語なし)
+  //   出典: rfc6749/token-error/invalid-grant RFC 6749 5.2 (語なし)
+  pure def tokenErrorOf(failure: Option_ExchangeError): TokenError = match failure {
+    | Option_ExchangeError_Some(reason) => match reason {
+        | ExchangeError_InvalidClient => TokenError_InvalidClient
+        | ExchangeError_InvalidGrant => TokenError_InvalidGrant
+        | ExchangeError_CodeReplayed => TokenError_InvalidGrant
+      }
+    | Option_ExchangeError_None => TokenError_InvalidGrant
+  }
+  
+  // トークンエンドポイントのエラーを、状態コードとヘッダーを持つ応答にする
+  // 制約 session/http/token-error: トークンエンドポイントのエラーは HTTP 400 とし、invalid_client だけを HTTP 401 と WWW-Authenticate で返す
+  //   出典: rfc6749/token-error/status RFC 6749 5.2 (語なし)
+  //   出典: rfc6749/token-error/invalid-client-401-must RFC 6749 5.2 (MUST)
+  //   出典: rfc6749/token-error/invalid-client-401-may RFC 6749 5.2 (MAY)
+  //   出典: rfc9110/authentication/www-authenticate RFC 9110 11.6.1 (MUST)
+  //   出典: saniwa/token-endpoint/invalid-client-401 設計判断
+  pure def tokenErrorResponse(error: TokenError): TokenErrorResponse = match error {
+    | TokenError_InvalidRequest => { status: badRequestStatus, error: "error_invalid_request", challenge: Option_HeaderValue_None, cacheControl: noStore, pragma: noCache }
+    | TokenError_InvalidClient => { status: unauthorizedStatus, error: "error_invalid_client", challenge: Option_HeaderValue_Some(clientChallenge), cacheControl: noStore, pragma: noCache }
+    | TokenError_InvalidGrant => { status: badRequestStatus, error: "error_invalid_grant", challenge: Option_HeaderValue_None, cacheControl: noStore, pragma: noCache }
+    | TokenError_UnsupportedGrantType => { status: badRequestStatus, error: "error_unsupported_grant_type", challenge: Option_HeaderValue_None, cacheControl: noStore, pragma: noCache }
+  }
+  
+  // 成功したトークン応答のうち、ID Token の署名を除く部分を作る
+  pure def tokenResponse(tokenId: TokenId): TokenResponse = { status: successStatus, accessToken: tokenId, tokenType: bearer, scope: grantedScope, cacheControl: noStore, pragma: noCache }
+  
+  // OP のメタデータを、設定と、検証に使う定数から作る
+  pure val providerMetadata: ProviderMetadata = { issuer: issuer, authorizationEndpoint: endpoints.authorization, tokenEndpoint: endpoints.token, jwksUri: endpoints.jwks, scopesSupported: supportedScopes, responseTypesSupported: supportedResponseTypes, responseModesSupported: Set("metadata_query"), grantTypesSupported: supportedGrantTypes, subjectTypesSupported: Set("metadata_public"), idTokenSigningAlgValuesSupported: signingAlgorithms, tokenEndpointAuthMethodsSupported: Set("metadata_client_secret_basic", "metadata_client_secret_post", "metadata_none"), codeChallengeMethodsSupported: supportedChallengeMethods, promptValuesSupported: Set("metadata_none", "metadata_login", "metadata_consent", "metadata_select_account", "metadata_create"), requestParameterSupported: requestObjectSupported, requestUriParameterSupported: requestObjectSupported, authorizationResponseIssParameterSupported: issInResponseSupported }
+  
   var accounts: Set[AccountId]
   var sessions: (BrowserId -> (AccountId -> int))
   var consents: Set[Consent]
@@ -951,6 +1119,7 @@ module session {
       | Option_CodeVerifier_None => Option_CodeChallenge_None
     }).oneOf()
     nondet nonce = nonceChoices.oneOf()
+    nondet clientState = clientStateChoices.oneOf()
     nondet challengeMethod = challengeMethodChoices.oneOf()
     nondet responseType = responseTypeChoices.oneOf()
     nondet scope = scopeChoices.oneOf()
@@ -958,7 +1127,7 @@ module session {
     nondet malformed = malformedChoices.oneOf()
     nondet codeId = codeIds.oneOf()
     val ctx = { accounts: accounts, session: if (sessions.keys().contains(browser)) sessions.get(browser) else Map(), consents: consents }
-    val submitted = { browser: browser, client: client, redirectUri: uri, prompt: raw, maxAge: maxAge, idTokenHint: hint, codeChallenge: challenge, challengeMethod: challengeMethod, nonce: nonce, responseType: responseType, scope: scope, requestObject: requestObject, malformed: malformed }
+    val submitted = { browser: browser, client: client, redirectUri: uri, prompt: raw, maxAge: maxAge, idTokenHint: hint, codeChallenge: challenge, challengeMethod: challengeMethod, nonce: nonce, clientState: clientState, responseType: responseType, scope: scope, requestObject: requestObject, malformed: malformed }
     val started = startRequest(submitted, ctx, clock, codeId, settings)
     all {
       submissions' = submissions.put(rid, submitted),
@@ -1650,6 +1819,70 @@ module session {
       }
   })
   
+  // 制約 session/invariant/authorization-response: リダイレクトの応答は、登録と一致した宛先に HTTP 303 で返し、発行者と、リクエストと同じ state と、コードかエラーの一方を持つ。宛先を信頼できない失敗は、リダイレクトしない
+  //   出典: rfc6749/authorization-response/state RFC 6749 4.1.2 (REQUIRED)
+  //   出典: rfc6749/error-response/error-code RFC 6749 4.1.2.1 (REQUIRED)
+  //   出典: rfc6749/redirect-error/no-automatic-redirect RFC 6749 4.1.2.1 (MUST NOT)
+  //   出典: rfc9207/iss/included RFC 9207 2 (MUST)
+  //   出典: rfc9700/redirect/no-307 RFC 9700 4.12 (MUST NOT)
+  //   出典: rfc9700/redirect/use-303 RFC 9700 4.12 (SHOULD)
+  //   出典: saniwa/response/iss 設計判断
+  //   出典: saniwa/response/error-page 設計判断
+  //   出典: saniwa/response/as-data 設計判断
+  val authorizationResponseBound = requests.keys().forall(request => match authorizationResponse(requests.get(request)) {
+    | AuthorizationResponse_Interact(waiting) => (requests.get(request).state == RequestState_Pending(waiting))
+    | AuthorizationResponse_Redirect(redirect) => (((((redirect.destination == submissions.get(request).redirectUri) and (redirect.status == 303)) and (redirect.clientState == submissions.get(request).clientState)) and (redirect.issuer == issuer)) and (match redirect.result {
+        | AuthorizationResult_CodeIssued(issued) => issuances.exists(issuance => ((issuance.request == request) and (issuance.code == issued)))
+        | AuthorizationResult_ErrorReturned(returned) => ((((((((((requests.get(request).state == RequestState_Failed(Failure_Redirected(RedirectError_InvalidRequest))) and (returned == "error_invalid_request")) or ((requests.get(request).state == RequestState_Failed(Failure_Redirected(RedirectError_LoginRequired))) and (returned == "error_login_required"))) or ((requests.get(request).state == RequestState_Failed(Failure_Redirected(RedirectError_AccountSelectionRequired))) and (returned == "error_account_selection_required"))) or ((requests.get(request).state == RequestState_Failed(Failure_Redirected(RedirectError_ConsentRequired))) and (returned == "error_consent_required"))) or ((requests.get(request).state == RequestState_Failed(Failure_Redirected(RedirectError_AccessDenied))) and (returned == "error_access_denied"))) or ((requests.get(request).state == RequestState_Failed(Failure_Redirected(RedirectError_UnsupportedResponseType))) and (returned == "error_unsupported_response_type"))) or ((requests.get(request).state == RequestState_Failed(Failure_Redirected(RedirectError_InvalidScope))) and (returned == "error_invalid_scope"))) or ((requests.get(request).state == RequestState_Failed(Failure_Redirected(RedirectError_RequestNotSupported))) and (returned == "error_request_not_supported"))) or ((requests.get(request).state == RequestState_Failed(Failure_Redirected(RedirectError_RequestUriNotSupported))) and (returned == "error_request_uri_not_supported")))
+      }))
+    | AuthorizationResponse_ShowError(page) => ((page.status == 400) and (requests.get(request).state == RequestState_Failed(Failure_NotRedirected(page.reason))))
+  })
+  
+  // 制約 session/invariant/token-endpoint-responses: コードを交換できなければ、認証の失敗は HTTP 401 と invalid_client と Basic の WWW-Authenticate で、ほかは HTTP 400 と invalid_grant で返す。どの応答もキャッシュさせない
+  //   出典: rfc6749/token-error/invalid-client-401-must RFC 6749 5.2 (MUST)
+  //   出典: rfc6749/token-error/invalid-client-401-may RFC 6749 5.2 (MAY)
+  //   出典: rfc9110/authentication/www-authenticate RFC 9110 11.6.1 (MUST)
+  //   出典: rfc6749/token-error/status RFC 6749 5.2 (語なし)
+  //   出典: rfc6749/token-response/no-store RFC 6749 5.1 (MUST)
+  //   出典: oidc-core/token-response/no-store OpenID Connect Core 1.0 3.1.3.3 (MUST)
+  //   出典: oidc-core/token-response/token-type OpenID Connect Core 1.0 3.1.3.3 (MUST)
+  //   出典: rfc6749/token-response/scope RFC 6749 5.1 (REQUIRED)
+  //   出典: saniwa/token-endpoint/invalid-client-401 設計判断
+  //   出典: saniwa/token-response/scope 設計判断
+  val tokenEndpointResponses = codes.keys().forall(code => clientCandidates.forall(client => credentialChoices.forall(credentials => verifierChoices.forall(verifier => match exchangeCode(codes.get(code), { client: client, credentials: credentials, redirectUri: codes.get(code).redirectUri, verifier: verifier }, clock, "t1", code) {
+    | Result_Granted_ExchangeError_Ok(_) => ((((tokenResponse("t1").status == 200) and (tokenResponse("t1").tokenType == "header_bearer")) and (tokenResponse("t1").scope == "scope_token_openid")) and ((tokenResponse("t1").cacheControl == "header_no_store") and (tokenResponse("t1").pragma == "header_no_cache")))
+    | Result_Granted_ExchangeError_Err(failure) => (((tokenErrorResponse(tokenErrorOf(Option_ExchangeError_Some(failure))).cacheControl == "header_no_store") and (tokenErrorResponse(tokenErrorOf(Option_ExchangeError_Some(failure))).pragma == "header_no_cache")) and (if (clientAuthenticated(client, credentials)) (((tokenErrorResponse(tokenErrorOf(Option_ExchangeError_Some(failure))).status == 400) and (tokenErrorResponse(tokenErrorOf(Option_ExchangeError_Some(failure))).error == "error_invalid_grant")) and (tokenErrorResponse(tokenErrorOf(Option_ExchangeError_Some(failure))).challenge == Option_HeaderValue_None)) else (((tokenErrorResponse(tokenErrorOf(Option_ExchangeError_Some(failure))).status == 401) and (tokenErrorResponse(tokenErrorOf(Option_ExchangeError_Some(failure))).error == "error_invalid_client")) and (tokenErrorResponse(tokenErrorOf(Option_ExchangeError_Some(failure))).challenge == Option_HeaderValue_Some("header_basic")))))
+  }))))
+  
+  // 制約 session/invariant/token-request-checked: コードを調べるのは、形式が正しく、grant_type が authorization_code で、クライアントを認証でき、code と redirect_uri があるトークンリクエストだけである。認証の失敗は、ほかの誤りが無ければ invalid_client になる
+  //   出典: rfc6749/token-error/invalid-request RFC 6749 5.2 (語なし)
+  //   出典: rfc6749/token-error/unsupported-grant-type RFC 6749 5.2 (語なし)
+  //   出典: rfc6749/token-request/require-client-auth RFC 6749 4.1.3 (語なし)
+  //   出典: rfc6749/token-error/invalid-client RFC 6749 5.2 (語なし)
+  //   出典: saniwa/token-endpoint/check-order 設計判断
+  val tokenRequestChecked = codes.keys().forall(code => Set(false, true).forall(malformed => Set("grant_type_code", "grant_type_empty", "grant_type_refresh").forall(grantType => clientCandidates.forall(client => credentialChoices.forall(credentials => Set(false, true).forall(complete => match checkTokenRequest({ malformed: malformed, grantType: grantType, code: Option_CodeId_Some(code), redirectUri: if (complete) Option_RedirectUri_Some(codes.get(code).redirectUri) else Option_RedirectUri_None, verifier: Option_CodeVerifier_None, client: Option_ClientId_Some(client), credentials: credentials }) {
+    | Result_TokenRequest_TokenError_Ok(request) => (((((((not(malformed) and (grantType != "grant_type_empty")) and (grantType == "grant_type_code")) and complete) and clientAuthenticated(client, credentials)) and (request.code == code)) and (request.input.client == client)) and (request.input.redirectUri == codes.get(code).redirectUri))
+    | Result_TokenRequest_TokenError_Err(failure) => ((((failure == TokenError_UnsupportedGrantType) == ((not(malformed) and (grantType != "grant_type_empty")) and not((grantType == "grant_type_code")))) and ((failure == TokenError_InvalidClient) == (((not(malformed) and (grantType != "grant_type_empty")) and (grantType == "grant_type_code")) and not(clientAuthenticated(client, credentials))))) and (failure != TokenError_InvalidGrant))
+  }))))))
+  
+  // 制約 session/invariant/metadata-consistent: メタデータの issuer は、発行した ID Token の iss と認可応答の iss に一致する。操作待ちかコード発行済みのリクエストが使う response_type と code_challenge_method は、メタデータにある
+  //   出典: oidc-discovery/metadata/issuer-identical OpenID Connect Discovery 1.0 3 (MUST)
+  //   出典: oidc-discovery/metadata/scope-openid OpenID Connect Discovery 1.0 3 (MUST)
+  //   出典: oidc-discovery/metadata/rs256 OpenID Connect Discovery 1.0 3 (MUST)
+  //   出典: rfc9207/metadata/issuer-identical RFC 9207 2.3 (MUST)
+  //   出典: rfc9207/metadata/iss-supported RFC 9207 2.3 (MUST)
+  //   出典: rfc9700/pkce/detect-support RFC 9700 2.1.1 (MUST)
+  //   出典: rfc8414/metadata/code-challenge-methods RFC 8414 2 (OPTIONAL)
+  //   出典: saniwa/discovery/by-rule 設計判断
+  val metadataConsistent = (grants.forall(grant => (tokens.get(grant.token).idToken.issuer == providerMetadata.issuer)) and requests.keys().forall(request => match authorizationResponse(requests.get(request)) {
+    | AuthorizationResponse_Interact(_) => (((providerMetadata.responseTypesSupported.contains(submissions.get(request).responseType) and ((submissions.get(request).codeChallenge == Option_CodeChallenge_None) or providerMetadata.codeChallengeMethodsSupported.contains(submissions.get(request).challengeMethod))) and providerMetadata.scopesSupported.contains("scope_token_openid")) and providerMetadata.idTokenSigningAlgValuesSupported.contains("metadata_rs256"))
+    | AuthorizationResponse_Redirect(redirect) => (((redirect.issuer == providerMetadata.issuer) and providerMetadata.authorizationResponseIssParameterSupported) and (match redirect.result {
+        | AuthorizationResult_CodeIssued(_) => (((providerMetadata.responseTypesSupported.contains(submissions.get(request).responseType) and ((submissions.get(request).codeChallenge == Option_CodeChallenge_None) or providerMetadata.codeChallengeMethodsSupported.contains(submissions.get(request).challengeMethod))) and providerMetadata.scopesSupported.contains("scope_token_openid")) and providerMetadata.idTokenSigningAlgValuesSupported.contains("metadata_rs256"))
+        | AuthorizationResult_ErrorReturned(_) => true
+      }))
+    | AuthorizationResponse_ShowError(_) => true
+  }))
+  
   val allInvariants = and {
     consentRequired,
     loginPromptHonored,
@@ -1675,6 +1908,10 @@ module session {
     pkceEnforced,
     idTokenBound,
     unsupportedParametersRejected,
+    authorizationResponseBound,
+    tokenEndpointResponses,
+    tokenRequestChecked,
+    metadataConsistent,
   }
   
   // prompt=none でコードを発行できる
@@ -1870,4 +2107,24 @@ module session {
   
   // openid の無いリクエストが invalid_scope で失敗する
   val reachNonOidcRejected = requests.keys().exists(request => (requests.get(request).state == RequestState_Failed(Failure_Redirected(RedirectError_InvalidScope))))
+  
+  // state を含む応答で、認可コードを返せる
+  val reachStateReturned = requests.keys().exists(request => match authorizationResponse(requests.get(request)) {
+    | AuthorizationResponse_Interact(_) => false
+    | AuthorizationResponse_Redirect(redirect) => ((redirect.clientState == Option_ClientState_Some("client_state_1")) and (match redirect.result {
+        | AuthorizationResult_CodeIssued(_) => true
+        | AuthorizationResult_ErrorReturned(_) => false
+      }))
+    | AuthorizationResponse_ShowError(_) => false
+  })
+  
+  // state を含む応答で、エラーを返せる
+  val reachErrorWithState = requests.keys().exists(request => match authorizationResponse(requests.get(request)) {
+    | AuthorizationResponse_Interact(_) => false
+    | AuthorizationResponse_Redirect(redirect) => ((redirect.clientState == Option_ClientState_Some("client_state_1")) and (match redirect.result {
+        | AuthorizationResult_CodeIssued(_) => false
+        | AuthorizationResult_ErrorReturned(_) => true
+      }))
+    | AuthorizationResponse_ShowError(_) => false
+  })
 }

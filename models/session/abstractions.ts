@@ -24,6 +24,11 @@ import { parsePrompt, s256Challenge } from "./rules.ts";
 import {
   ChallengeMethodParam,
   ClientSecret,
+  ClientState,
+  ErrorCode,
+  GrantTypeParam,
+  HeaderValue,
+  MetadataValue,
   CodeChallenge,
   CodeVerifier,
   Duration,
@@ -81,6 +86,52 @@ export const challengeMethodRepresentatives = [
   ["method_s256", "S256"],
   ["method_empty", ""],
   ["method_plain", "plain"],
+] as const;
+
+export const clientStateRepresentatives = [
+  ["client_state_1","af0ifjsldkj"],
+  ["client_state_2","xyz ?&=%"],
+] as const;
+
+export const errorCodeRepresentatives = [
+  ["error_invalid_request","invalid_request"],
+  ["error_login_required","login_required"],
+  ["error_account_selection_required","account_selection_required"],
+  ["error_consent_required","consent_required"],
+  ["error_access_denied","access_denied"],
+  ["error_unsupported_response_type","unsupported_response_type"],
+  ["error_invalid_scope","invalid_scope"],
+  ["error_request_not_supported","request_not_supported"],
+  ["error_request_uri_not_supported","request_uri_not_supported"],
+  ["error_invalid_client","invalid_client"],
+  ["error_invalid_grant","invalid_grant"],
+  ["error_unsupported_grant_type","unsupported_grant_type"],
+] as const;
+
+export const headerRepresentatives = [
+  ["header_basic","Basic realm=\"op\", charset=\"UTF-8\""],
+  ["header_no_store","no-store"],
+  ["header_no_cache","no-cache"],
+  ["header_bearer","Bearer"],
+] as const;
+
+export const grantTypeRepresentatives = [
+  ["grant_type_code","authorization_code"],
+  ["grant_type_empty",""],
+  ["grant_type_refresh","refresh_token"],
+] as const;
+
+export const metadataRepresentatives = [
+  ["metadata_query","query"],
+  ["metadata_public","public"],
+  ["metadata_rs256","RS256"],
+  ["metadata_client_secret_basic","client_secret_basic"],
+  ["metadata_client_secret_post","client_secret_post"],
+  ["metadata_none","none"],
+  ["metadata_login","login"],
+  ["metadata_consent","consent"],
+  ["metadata_select_account","select_account"],
+  ["metadata_create","create"],
 ] as const;
 
 export const serverUriRepresentatives = [
@@ -371,6 +422,56 @@ export const typeAbstractions = [
     {
       id: "session/model/challenge-method-representatives",
       title: "code_challenge_method を代表値で検査する",
+      basis: [byDecision(oidcRepresentatives)],
+    },
+  ),
+  abstractRepresentatives(
+    ClientState,
+    clientStateRepresentatives,
+    ["認可リクエストの state は2つの代表値だけを扱う。長さの上限と、クエリへの符号化は検査していない。"],
+    {
+      id: "session/model/client-state-representatives",
+      title: "認可リクエストの state を代表値で検査する",
+      basis: [byDecision(oidcRepresentatives)],
+    },
+  ),
+  abstractRepresentatives(
+    ErrorCode,
+    errorCodeRepresentatives,
+    ["エラーコードは、規則が返す値だけを扱う。"],
+    {
+      id: "session/model/error-code-representatives",
+      title: "エラーコードを代表値で検査する",
+      basis: [byDecision(oidcRepresentatives)],
+    },
+  ),
+  abstractRepresentatives(
+    HeaderValue,
+    headerRepresentatives,
+    ["応答のヘッダーの値は、規則が返す値だけを扱う。"],
+    {
+      id: "session/model/header-value-representatives",
+      title: "応答のヘッダーの値を代表値で検査する",
+      basis: [byDecision(oidcRepresentatives)],
+    },
+  ),
+  abstractRepresentatives(
+    GrantTypeParam,
+    grantTypeRepresentatives,
+    ["grant_type は3つの代表値だけを扱う。"],
+    {
+      id: "session/model/grant-type-representatives",
+      title: "grant_type を代表値で検査する",
+      basis: [byDecision(oidcRepresentatives)],
+    },
+  ),
+  abstractRepresentatives(
+    MetadataValue,
+    metadataRepresentatives,
+    ["メタデータの値は、規則が返す値だけを扱う。"],
+    {
+      id: "session/model/metadata-value-representatives",
+      title: "メタデータの値を代表値で検査する",
       basis: [byDecision(oidcRepresentatives)],
     },
   ),

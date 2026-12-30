@@ -1,6 +1,6 @@
 import { bool, boolT, defineScope, int, intT, ModelDefinitionError, none, optionOf, scopeValue, setLit, some } from "../../src/dsl/core.ts";
 import type { IdType } from "../../src/dsl/core.ts";
-import { challengeMethodRepresentatives, nonceRepresentatives, promptTable, redirectRepresentatives, responseTypeRepresentatives, scopeTable, secretRepresentatives, verifierRepresentatives } from "./abstractions.ts";
+import { challengeMethodRepresentatives, clientStateRepresentatives, nonceRepresentatives, promptTable, redirectRepresentatives, responseTypeRepresentatives, scopeTable, secretRepresentatives, verifierRepresentatives } from "./abstractions.ts";
 import {
   conflictRejected,
   consentPromptHonored,
@@ -44,10 +44,12 @@ import {
   reachMaxAgeZeroTabs,
   reachNone,
   reachNoPrompt,
+  reachErrorWithState,
   reachNonOidcRejected,
   reachNoRedirect,
   reachPkceMissing,
   reachPlainRejected,
+  reachStateReturned,
   reachPostExchange,
   reachPublicExchange,
   reachReplayRevoked,
@@ -60,16 +62,21 @@ import {
   revokedOnlyByAuthenticated,
   selectPromptHonored,
   sessionAtIssuance,
+  authorizationResponseBound,
+  metadataConsistent,
   singleExchange,
+  tokenEndpointResponses,
+  tokenRequestChecked,
   unsupportedParametersRejected,
   webSecureScheme,
 } from "./invariants.ts";
-import { AccountId, BrowserId, ChallengeMethodParam, ClientCredentials, ClientId, ClientSecret, CodeId, CodeVerifier, Duration, Nonce, PkceRequirement, PromptParam, RedirectUri, RequestId, RequestObjectUse, ResponseTypeParam, ScopeParam, TokenId } from "./types.ts";
+import { AccountId, BrowserId, ChallengeMethodParam, ClientState, ClientCredentials, ClientId, ClientSecret, CodeId, CodeVerifier, Duration, Nonce, PkceRequirement, PromptParam, RedirectUri, RequestId, RequestObjectUse, ResponseTypeParam, ScopeParam, TokenId } from "./types.ts";
 import {
   accountIds,
   browserIds,
   cancelAction,
   challengeMethodChoices,
+  clientStateChoices,
   clientCandidates,
   codeIds,
   completeAction,
@@ -122,6 +129,7 @@ type Choices = {
   readonly credentials: readonly CredentialChoice[];
   readonly pkce: readonly ("PublicClients" | "AllClients")[];
   readonly nonces: readonly (NonceLabel | undefined)[];
+  readonly clientStates: readonly ((typeof clientStateRepresentatives)[number][1] | undefined)[];
   readonly responseTypes: readonly (typeof responseTypeRepresentatives)[number][1][];
   readonly scopes: readonly (typeof scopeTable)[number][1][];
   readonly challengeMethods: readonly (typeof challengeMethodRepresentatives)[number][1][];
@@ -181,6 +189,7 @@ const valuesOf = (c: Choices) => [
     nonceChoices,
     setLit(optionOf(Nonce), ...c.nonces.map((n) => (n === undefined ? none(Nonce) : some(Nonce.lit(concreteOf(nonceRepresentatives, n)))))),
   ),
+  scopeValue(clientStateChoices, setLit(optionOf(ClientState), ...c.clientStates.map((v) => (v === undefined ? none(ClientState) : some(ClientState.lit(v)))))),
   scopeValue(responseTypeChoices, setLit(ResponseTypeParam, ...c.responseTypes.map((v) => ResponseTypeParam.lit(v)))),
   scopeValue(scopeChoices, setLit(ScopeParam, ...c.scopes.map((v) => ScopeParam.lit(v)))),
   scopeValue(challengeMethodChoices, setLit(ChallengeMethodParam, ...c.challengeMethods.map((v) => ChallengeMethodParam.lit(v)))),
@@ -205,6 +214,7 @@ const base: Choices = {
   credentials: ["none"],
   pkce: ["AllClients"],
   nonces: [undefined],
+  clientStates: [undefined],
   responseTypes: ["code"],
   scopes: ["openid"],
   challengeMethods: ["S256"],
@@ -668,8 +678,52 @@ export const requestParameters = defineScope({
   ],
 });
 
+export const authorizationResponses = defineScope({
+  name: "authorizationResponses",
+  summary: "認可エンドポイントの応答とメタデータ。操作待ち、コードの発行、リダイレクトで返す失敗、リダイレクトしない失敗と、state の有無を組み合わせる。深さは1とする",
+  values: valuesOf({
+    ...base,
+    clients: ["c1", "cx"],
+    uris: ["uri_callback", "uri_attacker"],
+    prompts: ["", "none", "login", "none login", "bogus"],
+    verifiers: [undefined, "verifier_rfc"],
+    clientStates: [undefined, "af0ifjsldkj", "xyz ?&=%"],
+    responseTypes: ["code", "token"],
+    scopes: ["openid", ""],
+    requestObjects: ["Absent", "Request", "RequestUri"],
+    scenarios: [0, 1, 3],
+  }),
+  actions: [startRequestAction],
+  invariants: [authorizationResponseBound, metadataConsistent],
+  reaches: [reachStateReturned, reachErrorWithState],
+  mutants: ["dropClientState", "redirectWith307", "wrongResponseIssuer", "hideIssuerSupport", "redirectUntrusted"],
+  excluded: [
+    "リクエストの開始の1手だけを探索する。操作の後の応答は、同じ規則を使うが、ここでは確認していない。クエリへの符号化は HTTP のプラグインの試験で確認する。access_denied と account_selection_required の応答は、ここでは選ばない",
+  ],
+});
+
+export const tokenResponses = defineScope({
+  name: "tokenResponses",
+  summary:
+    "トークンエンドポイントの応答。到達するコードの状態ごとに、クライアント、認証情報、code_verifier、grant_type、形式の誤り、パラメーターの欠落をすべて組み合わせて、規則を直接確かめる",
+  values: valuesOf({
+    ...base,
+    clients: ["c1", "c3", "cx"],
+    uris: ["uri_callback", "uri_custom"],
+    verifiers: [undefined, "verifier_rfc"],
+    credentials: ["none", ["basic", "secret_1"], ["post", "secret_1"], ["basic", "secret_2"]],
+    maxTime: 2,
+    scenarios: [4],
+  }),
+  actions: [tick, startRequestAction, exchangeAction],
+  invariants: [tokenEndpointResponses, tokenRequestChecked, metadataConsistent],
+  reaches: [reachPublicExchange, reachBasicExchange],
+  mutants: ["invalidClientAs400", "dropChallenge", "cacheableTokens", "skipTokenClientAuth", "acceptAnyGrantType", "wrongMetadataIssuer"],
+  excluded: ["client_id の無いトークンリクエストと、該当するコードの無い交換は、評価器の単体テストで確認する。JSON への書き出しと ID Token の署名は扱わない"],
+});
+
 export const scopes = [
   promptNone, promptLogin, promptLoginHint, promptConsent, promptSelectAccount, promptCreate, promptAbsent, promptCombination,
   maxAge, maxAgeTabs, idTokenHint, maxAgeHint, concurrentRequests, foreignBrowser, exchangeBinding, exchangeReplay, invalidRequest,
-  redirectUriMatch, redirectUriExchange, clientAuthentication, pkceSettings, idToken, requestParameters,
+  redirectUriMatch, redirectUriExchange, clientAuthentication, pkceSettings, idToken, requestParameters, authorizationResponses, tokenResponses,
 ] as const;

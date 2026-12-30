@@ -1,8 +1,9 @@
-import type { Expr } from "../../src/ir/ir.ts";
+import { int, none } from "../../src/dsl/core.ts";
+import type { Expr, Module } from "../../src/ir/ir.ts";
 import { rewriteExpr } from "../../src/ir/transform.ts";
 import { constantFalse, constantTrue, replaceCalls, rewriteFnBody } from "../../src/mutate/mutate.ts";
 import type { Mutation } from "../../src/mutate/mutate.ts";
-import { Nonce } from "./types.ts";
+import { AuthorizationRedirect, AuthorizationResponse, AuthorizationResult, ClientState, ErrorCode, HeaderValue, Nonce, RedirectUri, ServerUri } from "./types.ts";
 
 const first = (args: readonly Expr[]): Expr => args[0] ?? constantFalse;
 
@@ -29,7 +30,67 @@ const ignoreCheck = (name: string, summary: string, id: string): Mutation => ({
   apply: (m) => rewriteFnBody(m, "parameterError", (e) => (e.kind === "constraint" && e.constraint.id === id ? constantFalse : e)),
 });
 
+const changeConst = (name: string, target: string, summary: string, constant: string, value: (m: Module) => Expr): Mutation => ({
+  name,
+  target,
+  summary,
+  apply: (m) => ({ ...m, consts: m.consts.map((c) => (c.name === constant ? { ...c, value: value(m) } : c)) }),
+});
+
+const changeField = (name: string, target: string, summary: string, fn: string, field: string, value: Expr): Mutation => ({
+  name,
+  target,
+  summary,
+  apply: (m) =>
+    rewriteFnBody(m, fn, (e) => (e.kind === "record" ? { ...e, fields: e.fields.map((f) => (f.name === field ? { ...f, value } : f)) } : e)),
+});
+
 export const mutants: readonly Mutation[] = [
+  stub("dropClientState", "authorizationResponseBound", "認可応答に state を含めない", "echoedState", () => none(ClientState).expr),
+  changeConst("redirectWith307", "authorizationResponseBound", "認可応答を HTTP 307 で返す", "redirectStatus", () => int(307).expr),
+  changeField("wrongResponseIssuer", "authorizationResponseBound", "認可応答の iss に、発行者ではない URL を入れる", "redirectOf", "issuer", ServerUri.lit("https://op.example/token").expr),
+  changeConst("hideIssuerSupport", "metadataConsistent", "iss への対応を、メタデータで否定する", "issInResponseSupported", () => constantFalse),
+  {
+    name: "redirectUntrusted",
+    target: "authorizationResponseBound",
+    summary: "宛先を信頼できない失敗を、リダイレクトで返す",
+    apply: (m) =>
+      rewriteFnBody(m, "authorizationResponse", (e) =>
+        e.kind === "variant" && e.name === "ShowError"
+          ? AuthorizationResponse.of(
+              "Redirect",
+              AuthorizationRedirect.make({
+                status: int(303),
+                destination: RedirectUri.lit("https://attacker.example/callback"),
+                result: AuthorizationResult.of("ErrorReturned", ErrorCode.lit("invalid_request")),
+                clientState: none(ClientState),
+                issuer: ServerUri.lit("https://op.example"),
+              }),
+            ).expr
+          : e),
+  },
+  changeConst("invalidClientAs400", "tokenEndpointResponses", "クライアントの認証の失敗を HTTP 400 で返す", "unauthorizedStatus", () => int(400).expr),
+  {
+    name: "dropChallenge",
+    target: "tokenEndpointResponses",
+    summary: "HTTP 401 の応答に WWW-Authenticate を付けない",
+    apply: (m) => rewriteFnBody(m, "tokenErrorResponse", (e) => (e.kind === "some" ? none(HeaderValue).expr : e)),
+  },
+  changeConst("cacheableTokens", "tokenEndpointResponses", "トークン応答の Cache-Control を no-cache にする", "noStore", () => HeaderValue.lit("no-cache").expr),
+  {
+    name: "skipTokenClientAuth",
+    target: "tokenRequestChecked",
+    summary: "トークンリクエストの検証で、クライアントを認証しない",
+    apply: (m) => rewriteFnBody(m, "checkTokenRequest", (e) => (e.kind === "call" && e.fn === "clientAuthenticated" ? constantTrue : e)),
+  },
+  {
+    name: "acceptAnyGrantType",
+    target: "tokenRequestChecked",
+    summary: "authorization_code 以外の grant_type を受け付ける",
+    apply: (m) =>
+      rewriteFnBody(m, "checkTokenRequest", (e) => (e.kind === "constraint" && e.constraint.id === "session/token-request/grant-type" ? constantTrue : e)),
+  },
+  changeField("wrongMetadataIssuer", "metadataConsistent", "メタデータの issuer を、ID Token の iss と異なる値にする", "providerMetadata", "issuer", ServerUri.lit("https://op.example/token").expr),
   stub("acceptPlain", "unsupportedParametersRejected", "code_challenge_method が plain か無くても、リクエストを受け付ける", "challengeMethodSupported", () => constantTrue),
   stub("acceptNonOidc", "unsupportedParametersRejected", "scope に openid が無くても、リクエストを受け付ける", "includesOpenid", () => constantTrue),
   ignoreCheck("acceptMalformed", "形式に合わないか重複したパラメーターがあっても、リクエストを受け付ける", "session/parameter/malformed"),

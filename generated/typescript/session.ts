@@ -199,6 +199,7 @@ export type AuthRequest = $.Brand<{
   readonly idTokenHint: $.Option<AccountId>;
   readonly codeChallenge: $.Option<CodeChallenge>;
   readonly nonce: $.Option<Nonce>;
+  readonly clientState: $.Option<ClientState>;
   readonly state: RequestState;
 }, "AuthRequest">;
 export const AuthRequest = {
@@ -212,6 +213,7 @@ export const AuthRequest = {
       idTokenHint: fields.idTokenHint,
       codeChallenge: fields.codeChallenge,
       nonce: fields.nonce,
+      clientState: fields.clientState,
       state: fields.state
     } as AuthRequest),
 };
@@ -226,6 +228,7 @@ export type StartParams = $.Brand<{
   readonly codeChallenge: $.Option<CodeChallenge>;
   readonly challengeMethod: ChallengeMethodParam;
   readonly nonce: $.Option<Nonce>;
+  readonly clientState: $.Option<ClientState>;
   readonly responseType: ResponseTypeParam;
   readonly scope: ScopeParam;
   readonly requestObject: RequestObjectUse;
@@ -243,6 +246,7 @@ export const StartParams = {
       codeChallenge: fields.codeChallenge,
       challengeMethod: fields.challengeMethod,
       nonce: fields.nonce,
+      clientState: fields.clientState,
       responseType: fields.responseType,
       scope: fields.scope,
       requestObject: fields.requestObject,
@@ -533,6 +537,198 @@ export const ChallengeMethodParam = $.stringType<ChallengeMethodParam>("Challeng
 export type RequestObjectUse = "Absent" | "Request" | "RequestUri";
 export const RequestObjectUse = { Absent: "Absent", Request: "Request", RequestUri: "RequestUri" } as const;
 
+/** session/client-state/format: 認可リクエストの state は1文字以上2048文字以下の ASCII の文字列である */
+export type ClientState = $.Brand<string, "ClientState">;
+export const ClientState = $.stringType<ClientState>("ClientState", { charset: "ascii", minLength: 1, maxLength: 2048 });
+
+/** session/error-code/format: エラーコードは1文字以上64文字以下の ASCII の文字列である */
+export type ErrorCode = $.Brand<string, "ErrorCode">;
+export const ErrorCode = $.stringType<ErrorCode>("ErrorCode", { charset: "ascii", minLength: 1, maxLength: 64 });
+
+/** session/header-value/format: 応答のヘッダーの値は1文字以上256文字以下の ASCII の文字列である */
+export type HeaderValue = $.Brand<string, "HeaderValue">;
+export const HeaderValue = $.stringType<HeaderValue>("HeaderValue", { charset: "ascii", minLength: 1, maxLength: 256 });
+
+/** session/grant-type/format: grant_type は256文字以下の ASCII の文字列である。空文字列は、パラメーターが無いことを表す */
+export type GrantTypeParam = $.Brand<string, "GrantTypeParam">;
+export const GrantTypeParam = $.stringType<GrantTypeParam>("GrantTypeParam", { charset: "ascii", maxLength: 256 });
+
+/** session/metadata-value/format: メタデータの値は1文字以上64文字以下の ASCII の文字列である */
+export type MetadataValue = $.Brand<string, "MetadataValue">;
+export const MetadataValue = $.stringType<MetadataValue>("MetadataValue", { charset: "ascii", minLength: 1, maxLength: 64 });
+
+export type TokenError = "InvalidRequest" | "InvalidClient" | "InvalidGrant" | "UnsupportedGrantType";
+export const TokenError = {
+  InvalidRequest: "InvalidRequest",
+  InvalidClient: "InvalidClient",
+  InvalidGrant: "InvalidGrant",
+  UnsupportedGrantType: "UnsupportedGrantType"
+} as const;
+
+export type AuthorizationResult =
+  | { readonly kind: "CodeIssued"; readonly value: CodeId }
+  | { readonly kind: "ErrorReturned"; readonly value: ErrorCode };
+export const AuthorizationResult = {
+  CodeIssued: (value: CodeId): AuthorizationResult => ({ kind: "CodeIssued", value }),
+  ErrorReturned: (value: ErrorCode): AuthorizationResult => ({ kind: "ErrorReturned", value }),
+};
+
+export type AuthorizationRedirect = $.Brand<{
+  readonly status: $.Int;
+  readonly destination: RedirectUri;
+  readonly result: AuthorizationResult;
+  readonly clientState: $.Option<ClientState>;
+  readonly issuer: ServerUri;
+}, "AuthorizationRedirect">;
+export const AuthorizationRedirect = {
+  of: (fields: $.Fields<AuthorizationRedirect>): AuthorizationRedirect =>
+    ({
+      status: fields.status,
+      destination: fields.destination,
+      result: fields.result,
+      clientState: fields.clientState,
+      issuer: fields.issuer
+    } as AuthorizationRedirect),
+};
+
+export type ErrorPage = $.Brand<{
+  readonly status: $.Int;
+  readonly reason: NoRedirectReason;
+}, "ErrorPage">;
+export const ErrorPage = {
+  of: (fields: $.Fields<ErrorPage>): ErrorPage =>
+    ({ status: fields.status, reason: fields.reason } as ErrorPage),
+};
+
+export type AuthorizationResponse =
+  | { readonly kind: "Interact"; readonly value: PendingState }
+  | { readonly kind: "Redirect"; readonly value: AuthorizationRedirect }
+  | { readonly kind: "ShowError"; readonly value: ErrorPage };
+export const AuthorizationResponse = {
+  Interact: (value: PendingState): AuthorizationResponse => ({ kind: "Interact", value }),
+  Redirect: (value: AuthorizationRedirect): AuthorizationResponse => ({ kind: "Redirect", value }),
+  ShowError: (value: ErrorPage): AuthorizationResponse => ({ kind: "ShowError", value }),
+};
+
+export type TokenParams = $.Brand<{
+  readonly malformed: boolean;
+  readonly grantType: GrantTypeParam;
+  readonly code: $.Option<CodeId>;
+  readonly redirectUri: $.Option<RedirectUri>;
+  readonly verifier: $.Option<CodeVerifier>;
+  readonly client: $.Option<ClientId>;
+  readonly credentials: ClientCredentials;
+}, "TokenParams">;
+export const TokenParams = {
+  of: (fields: $.Fields<TokenParams>): TokenParams =>
+    ({
+      malformed: fields.malformed,
+      grantType: fields.grantType,
+      code: fields.code,
+      redirectUri: fields.redirectUri,
+      verifier: fields.verifier,
+      client: fields.client,
+      credentials: fields.credentials
+    } as TokenParams),
+};
+
+export type TokenRequest = $.Brand<{
+  readonly code: CodeId;
+  readonly input: ExchangeInput;
+}, "TokenRequest">;
+export const TokenRequest = {
+  of: (fields: $.Fields<TokenRequest>): TokenRequest =>
+    ({ code: fields.code, input: fields.input } as TokenRequest),
+};
+
+export type TokenResponse = $.Brand<{
+  readonly status: $.Int;
+  readonly accessToken: TokenId;
+  readonly tokenType: HeaderValue;
+  readonly scope: ScopeToken;
+  readonly cacheControl: HeaderValue;
+  readonly pragma: HeaderValue;
+}, "TokenResponse">;
+export const TokenResponse = {
+  of: (fields: $.Fields<TokenResponse>): TokenResponse =>
+    ({
+      status: fields.status,
+      accessToken: fields.accessToken,
+      tokenType: fields.tokenType,
+      scope: fields.scope,
+      cacheControl: fields.cacheControl,
+      pragma: fields.pragma
+    } as TokenResponse),
+};
+
+export type TokenErrorResponse = $.Brand<{
+  readonly status: $.Int;
+  readonly error: ErrorCode;
+  readonly challenge: $.Option<HeaderValue>;
+  readonly cacheControl: HeaderValue;
+  readonly pragma: HeaderValue;
+}, "TokenErrorResponse">;
+export const TokenErrorResponse = {
+  of: (fields: $.Fields<TokenErrorResponse>): TokenErrorResponse =>
+    ({
+      status: fields.status,
+      error: fields.error,
+      challenge: fields.challenge,
+      cacheControl: fields.cacheControl,
+      pragma: fields.pragma
+    } as TokenErrorResponse),
+};
+
+export type Endpoints = $.Brand<{
+  readonly authorization: ServerUri;
+  readonly token: ServerUri;
+  readonly jwks: ServerUri;
+}, "Endpoints">;
+export const Endpoints = {
+  of: (fields: $.Fields<Endpoints>): Endpoints =>
+    ({ authorization: fields.authorization, token: fields.token, jwks: fields.jwks } as Endpoints),
+};
+
+export type ProviderMetadata = $.Brand<{
+  readonly issuer: ServerUri;
+  readonly authorizationEndpoint: ServerUri;
+  readonly tokenEndpoint: ServerUri;
+  readonly jwksUri: ServerUri;
+  readonly scopesSupported: $.ValueSet<ScopeToken>;
+  readonly responseTypesSupported: $.ValueSet<ResponseTypeParam>;
+  readonly responseModesSupported: $.ValueSet<MetadataValue>;
+  readonly grantTypesSupported: $.ValueSet<GrantTypeParam>;
+  readonly subjectTypesSupported: $.ValueSet<MetadataValue>;
+  readonly idTokenSigningAlgValuesSupported: $.ValueSet<MetadataValue>;
+  readonly tokenEndpointAuthMethodsSupported: $.ValueSet<MetadataValue>;
+  readonly codeChallengeMethodsSupported: $.ValueSet<ChallengeMethodParam>;
+  readonly promptValuesSupported: $.ValueSet<MetadataValue>;
+  readonly requestParameterSupported: boolean;
+  readonly requestUriParameterSupported: boolean;
+  readonly authorizationResponseIssParameterSupported: boolean;
+}, "ProviderMetadata">;
+export const ProviderMetadata = {
+  of: (fields: $.Fields<ProviderMetadata>): ProviderMetadata =>
+    ({
+      issuer: fields.issuer,
+      authorizationEndpoint: fields.authorizationEndpoint,
+      tokenEndpoint: fields.tokenEndpoint,
+      jwksUri: fields.jwksUri,
+      scopesSupported: fields.scopesSupported,
+      responseTypesSupported: fields.responseTypesSupported,
+      responseModesSupported: fields.responseModesSupported,
+      grantTypesSupported: fields.grantTypesSupported,
+      subjectTypesSupported: fields.subjectTypesSupported,
+      idTokenSigningAlgValuesSupported: fields.idTokenSigningAlgValuesSupported,
+      tokenEndpointAuthMethodsSupported: fields.tokenEndpointAuthMethodsSupported,
+      codeChallengeMethodsSupported: fields.codeChallengeMethodsSupported,
+      promptValuesSupported: fields.promptValuesSupported,
+      requestParameterSupported: fields.requestParameterSupported,
+      requestUriParameterSupported: fields.requestUriParameterSupported,
+      authorizationResponseIssParameterSupported: fields.authorizationResponseIssParameterSupported
+    } as ProviderMetadata),
+};
+
 export type RegistrationRule =
   "RedirectUrisPresent"
   | "NativePublicClient"
@@ -605,6 +801,7 @@ export type StartRequestActionInput = $.Brand<{
   readonly hint: $.Option<AccountId>;
   readonly challenge: $.Option<CodeChallenge>;
   readonly nonce: $.Option<Nonce>;
+  readonly clientState: $.Option<ClientState>;
   readonly challengeMethod: ChallengeMethodParam;
   readonly responseType: ResponseTypeParam;
   readonly scope: ScopeParam;
@@ -624,6 +821,7 @@ export const StartRequestActionInput = {
       hint: fields.hint,
       challenge: fields.challenge,
       nonce: fields.nonce,
+      clientState: fields.clientState,
       challengeMethod: fields.challengeMethod,
       responseType: fields.responseType,
       scope: fields.scope,
@@ -895,6 +1093,60 @@ export const initialPending: PendingState = PendingState.of({
   authenticated: $.none<Authentication>()
 });
 
+/** session/support/response-types: 対応する response_type を code だけとする */
+export const supportedResponseTypes: $.ValueSet<ResponseTypeParam> = $.ValueSet.of<ResponseTypeParam>(
+  "code" as ResponseTypeParam
+);
+
+/** session/support/challenge-methods: 対応する code_challenge_method を S256 だけとし、メタデータで公開する */
+export const supportedChallengeMethods: $.ValueSet<ChallengeMethodParam> = $.ValueSet.of<ChallengeMethodParam>(
+  "S256" as ChallengeMethodParam
+);
+
+/** session/support/scopes: 対応する scope を openid だけとし、メタデータで公開する */
+export const supportedScopes: $.ValueSet<ScopeToken> = $.ValueSet.of<ScopeToken>("openid" as ScopeToken);
+
+/** session/http/redirect-status: 認可応答のリダイレクトには HTTP 303 を使う */
+export const redirectStatus: $.Int = $.int(303);
+
+/** session/http/success-status: 成功したトークン応答には HTTP 200 を使う */
+export const successStatus: $.Int = $.int(200);
+
+/** session/http/bad-request-status: リダイレクトできない認可リクエストと、トークンエンドポイントのエラーには HTTP 400 を使う */
+export const badRequestStatus: $.Int = $.int(400);
+
+/** session/http/unauthorized-status: クライアントの認証の失敗には HTTP 401 を使う */
+export const unauthorizedStatus: $.Int = $.int(401);
+
+/** session/http/client-challenge: 401 の応答に、Basic の WWW-Authenticate を付ける */
+export const clientChallenge: HeaderValue = "Basic realm=\"op\", charset=\"UTF-8\"" as HeaderValue;
+
+/** session/http/no-store: トークンエンドポイントの応答をキャッシュさせない */
+export const noStore: HeaderValue = "no-store" as HeaderValue;
+
+/** session/http/no-cache: トークンエンドポイントの応答に、HTTP/1.0 のためのキャッシュの禁止も付ける */
+export const noCache: HeaderValue = "no-cache" as HeaderValue;
+
+/** session/http/token-type: アクセストークンの種類を Bearer とする */
+export const bearer: HeaderValue = "Bearer" as HeaderValue;
+
+/** session/http/granted-scope: トークン応答の scope を openid とする */
+export const grantedScope: ScopeToken = "openid" as ScopeToken;
+
+/** session/support/grant-types: 対応する grant_type を authorization_code だけとする */
+export const supportedGrantTypes: $.ValueSet<GrantTypeParam> = $.ValueSet.of<GrantTypeParam>(
+  "authorization_code" as GrantTypeParam
+);
+
+/** session/support/signing-algorithms: ID Token の署名のアルゴリズムを RS256 だけとする */
+export const signingAlgorithms: $.ValueSet<MetadataValue> = $.ValueSet.of<MetadataValue>("RS256" as MetadataValue);
+
+/** session/support/iss-parameter: 認可応答の iss への対応を、メタデータで示す */
+export const issInResponseSupported: boolean = true;
+
+/** session/support/request-object: request と request_uri に対応しないことを、メタデータで明示する */
+export const requestObjectSupported: boolean = false;
+
 /** 配備ごとに実装を渡す外部関数 */
 export type Externs = {
   /** 文字列を ASCII のバイト列に変換する (std.ascii) */
@@ -919,6 +1171,8 @@ export type Config = {
   readonly idTokenLifetime: Duration;
   /** session/registration/clients: クライアントごとに application_type、登録済みの redirect_uri、認証の方法を固定する */
   readonly registeredClients: $.ValueMap<ClientId, ClientRegistration>;
+  /** session/config/endpoints-value: エンドポイントの URL を、配備ごとに決める */
+  readonly endpoints: Endpoints;
 };
 
 /** モデル検査で使う設定。本番では使わない */
@@ -964,10 +1218,15 @@ export const modelConfig: Config = {
       })
     ]
   ),
+  endpoints: Endpoints.of({
+    authorization: "https://op.example/authorize" as ServerUri,
+    token: "https://op.example/token" as ServerUri,
+    jwks: "https://op.example/jwks" as ServerUri
+  }),
 };
 
 export const create = (externs: Externs, config: Config) => {
-  const { codeLifetime, issuer, idTokenLifetime, registeredClients } = config;
+  const { codeLifetime, issuer, idTokenLifetime, registeredClients, endpoints } = config;
 
   /** S256 の code_challenge を code_verifier から計算する */
   const s256Challenge = (verifier: CodeVerifier): CodeChallenge => {
@@ -1365,7 +1624,7 @@ export const create = (externs: Externs, config: Config) => {
   const challengeMethodSupported = (params: StartParams): boolean => {
     // session/pkce/method-supported: code_challenge があれば、code_challenge_method は S256 でなければならない。省略は plain を意味するため受け付けない
     return ($.equals(params.codeChallenge, $.none<CodeChallenge>())) ||
-      (params.challengeMethod === ("S256" as ChallengeMethodParam));
+      supportedChallengeMethods.has(params.challengeMethod);
   };
 
   /** 宛先と prompt 以外のパラメーターを検証し、受け付けられなければ、リダイレクトで返すエラーを返す */
@@ -1387,7 +1646,7 @@ export const create = (externs: Externs, config: Config) => {
       return $.some<RedirectError>(RedirectError.InvalidRequest);
     }
     // session/parameter/response-type-code: response_type が code でなければ、unsupported_response_type の失敗にする
-    if (params.responseType !== ("code" as ResponseTypeParam)) {
+    if (!supportedResponseTypes.has(params.responseType)) {
       return $.some<RedirectError>(RedirectError.UnsupportedResponseType);
     }
     // session/parameter/scope-openid: scope に openid が無ければ、invalid_scope の失敗にする
@@ -1816,6 +2075,7 @@ export const create = (externs: Externs, config: Config) => {
             idTokenHint: params.idTokenHint,
             codeChallenge: params.codeChallenge,
             nonce: params.nonce,
+            clientState: params.clientState,
             state: RequestState.Failed(Failure.NotRedirected(reason))
           }),
           code: $.none<Code>()
@@ -1837,6 +2097,7 @@ export const create = (externs: Externs, config: Config) => {
                 idTokenHint: params.idTokenHint,
                 codeChallenge: params.codeChallenge,
                 nonce: params.nonce,
+                clientState: params.clientState,
                 state: RequestState.Failed(Failure.Redirected(error))
               }),
               code: $.none<Code>()
@@ -1857,6 +2118,7 @@ export const create = (externs: Externs, config: Config) => {
                     idTokenHint: params.idTokenHint,
                     codeChallenge: params.codeChallenge,
                     nonce: params.nonce,
+                    clientState: params.clientState,
                     state: RequestState.Failed(Failure.Redirected(RedirectError.InvalidRequest))
                   }),
                   code: $.none<Code>()
@@ -1875,6 +2137,7 @@ export const create = (externs: Externs, config: Config) => {
                       idTokenHint: params.idTokenHint,
                       codeChallenge: params.codeChallenge,
                       nonce: params.nonce,
+                      clientState: params.clientState,
                       state: RequestState.Failed(Failure.Redirected(RedirectError.InvalidRequest))
                     }),
                     code: $.none<Code>()
@@ -1893,6 +2156,7 @@ export const create = (externs: Externs, config: Config) => {
                       idTokenHint: params.idTokenHint,
                       codeChallenge: params.codeChallenge,
                       nonce: params.nonce,
+                      clientState: params.clientState,
                       state: RequestState.Failed(Failure.Redirected(RedirectError.InvalidRequest))
                     }),
                     code: $.none<Code>()
@@ -1907,6 +2171,7 @@ export const create = (externs: Externs, config: Config) => {
                   idTokenHint: params.idTokenHint,
                   codeChallenge: params.codeChallenge,
                   nonce: params.nonce,
+                  clientState: params.clientState,
                   state: RequestState.Pending(initialPending)
                 });
                 // session/start/authorization-outcome: 認可の結果を、リクエストの状態に対応づける
@@ -2395,6 +2660,282 @@ export const create = (externs: Externs, config: Config) => {
     }
   };
 
+  /** 設定で渡すエンドポイントが、互いに異なる https の URL で、クエリもフラグメントも userinfo も含まないか判定する */
+  const endpointsAllowed = (given: Endpoints): boolean => {
+    // session/config/endpoints: エンドポイントは互いに異なる https の URL で、クエリもフラグメントも userinfo も含まない
+    return ((((plainHttpsUri(given.authorization) && plainHttpsUri(given.token)) && plainHttpsUri(given.jwks)) &&
+      (given.authorization !== given.token)) &&
+      (given.authorization !== given.jwks)) &&
+      (given.token !== given.jwks);
+  };
+
+  /** リダイレクトで返すエラーを、error パラメーターの値にする */
+  const errorCodeOf = (error: RedirectError): ErrorCode => {
+    // session/http/authorization-error-code: 認可応答の error は、規格が定める1つのコードとする
+    switch (error) {
+      case "InvalidRequest": {
+        return "invalid_request" as ErrorCode;
+      }
+      case "LoginRequired": {
+        return "login_required" as ErrorCode;
+      }
+      case "AccountSelectionRequired": {
+        return "account_selection_required" as ErrorCode;
+      }
+      case "ConsentRequired": {
+        return "consent_required" as ErrorCode;
+      }
+      case "AccessDenied": {
+        return "access_denied" as ErrorCode;
+      }
+      case "UnsupportedResponseType": {
+        return "unsupported_response_type" as ErrorCode;
+      }
+      case "InvalidScope": {
+        return "invalid_scope" as ErrorCode;
+      }
+      case "RequestNotSupported": {
+        return "request_not_supported" as ErrorCode;
+      }
+      case "RequestUriNotSupported": {
+        return "request_uri_not_supported" as ErrorCode;
+      }
+    }
+  };
+
+  /** 認可リクエストの state を、変えずに応答の state とする */
+  const echoedState = (req: AuthRequest): $.Option<ClientState> => {
+    const $1 = req.clientState;
+    switch ($1.kind) {
+      case "Some": {
+        // session/http/state-echo: 認可リクエストに state があれば、同じ値を応答に含める
+        const value = $1.value;
+        return $.some<ClientState>(value);
+      }
+      case "None": {
+        return $.none<ClientState>();
+      }
+    }
+  };
+
+  /** 認可の結果を、検証した宛先へのリダイレクトにする */
+  const redirectOf = (req: AuthRequest, result: AuthorizationResult): AuthorizationRedirect => {
+    return AuthorizationRedirect.of({
+      status: redirectStatus,
+      destination: req.redirectUri,
+      result: result,
+      clientState: echoedState(req),
+      issuer: issuer
+    });
+  };
+
+  /** 宛先を信頼できない認可リクエストへの、リダイレクトを伴わない応答を作る */
+  const errorPage = (reason: NoRedirectReason): ErrorPage => {
+    return ErrorPage.of({ status: badRequestStatus, reason: reason });
+  };
+
+  /** 認可リクエストの状態から、ブラウザに返す応答を決める。操作待ちなら、画面を出すことを求める */
+  const authorizationResponse = (req: AuthRequest): AuthorizationResponse => {
+    // session/http/authorization-response: 操作待ちなら画面を求め、コードを発行したか失敗したら、その結果をブラウザに返す
+    const $1 = req.state;
+    switch ($1.kind) {
+      case "Pending": {
+        const pending = $1.value;
+        return AuthorizationResponse.Interact(pending);
+      }
+      case "Issued": {
+        const codeId = $1.value;
+        return AuthorizationResponse.Redirect(redirectOf(req, AuthorizationResult.CodeIssued(codeId)));
+      }
+      case "Failed": {
+        const failure = $1.value;
+        switch (failure.kind) {
+          case "Redirected": {
+            // session/http/redirect-error: 宛先を検証した後の失敗は、エラーをリダイレクトで返す
+            const error = failure.value;
+            return AuthorizationResponse.Redirect(
+              redirectOf(req, AuthorizationResult.ErrorReturned(errorCodeOf(error)))
+            );
+          }
+          case "NotRedirected": {
+            // session/http/no-redirect: 宛先を信頼できない失敗は、リダイレクトせずに返す
+            const reason = failure.value;
+            return AuthorizationResponse.ShowError(errorPage(reason));
+          }
+        }
+      }
+    }
+  };
+
+  /** トークンリクエストのパラメーターとクライアントの認証を確かめ、コードの交換の入力にする */
+  const checkTokenRequest = (params: TokenParams): $.Result<TokenRequest, TokenError> => {
+    // session/token-request/malformed: 形式の誤り、パラメーターの重複、2つ以上の認証の方法は、invalid_request の失敗にする
+    if (params.malformed || (params.grantType === ("" as GrantTypeParam))) {
+      return $.err<TokenRequest, TokenError>(TokenError.InvalidRequest);
+    }
+    // session/token-request/grant-type: 対応しない grant_type は、unsupported_grant_type の失敗にする
+    if (supportedGrantTypes.has(params.grantType)) {
+      const $1 = params.client;
+      switch ($1.kind) {
+        case "Some": {
+          const client = $1.value;
+          // session/token-request/client-authenticated: クライアントを認証できなければ、code を調べる前に invalid_client の失敗にする
+          if (clientAuthenticated(client, params.credentials)) {
+            // session/token-request/code-missing: code が無ければ、invalid_request の失敗にする
+            const $2 = params.code;
+            switch ($2.kind) {
+              case "Some": {
+                const code = $2.value;
+                // session/token-request/redirect-uri-missing: redirect_uri が無ければ、invalid_request の失敗にする
+                const $3 = params.redirectUri;
+                switch ($3.kind) {
+                  case "Some": {
+                    const uri = $3.value;
+                    return $.ok<TokenRequest, TokenError>(
+                      TokenRequest.of({
+                        code: code,
+                        input: ExchangeInput.of({
+                          client: client,
+                          credentials: params.credentials,
+                          redirectUri: uri,
+                          verifier: params.verifier
+                        })
+                      })
+                    );
+                  }
+                  case "None": {
+                    return $.err<TokenRequest, TokenError>(TokenError.InvalidRequest);
+                  }
+                }
+              }
+              case "None": {
+                return $.err<TokenRequest, TokenError>(TokenError.InvalidRequest);
+              }
+            }
+          }
+          return $.err<TokenRequest, TokenError>(TokenError.InvalidClient);
+        }
+        case "None": {
+          // session/token-request/client-missing: クライアントを特定できなければ、invalid_client の失敗にする
+          return $.err<TokenRequest, TokenError>(TokenError.InvalidClient);
+        }
+      }
+    }
+    return $.err<TokenRequest, TokenError>(TokenError.UnsupportedGrantType);
+  };
+
+  /** コードの交換の失敗を、トークンエンドポイントのエラーにする。該当するコードが無ければ None を渡す */
+  const tokenErrorOf = (failure: $.Option<ExchangeError>): TokenError => {
+    switch (failure.kind) {
+      case "Some": {
+        const reason = failure.value;
+        // session/http/exchange-error: 認証の失敗は invalid_client とし、無効なコードと使用済みのコードは区別せず invalid_grant とする
+        switch (reason.kind) {
+          case "InvalidClient": {
+            return TokenError.InvalidClient;
+          }
+          case "InvalidGrant": {
+            return TokenError.InvalidGrant;
+          }
+          case "CodeReplayed": {
+            return TokenError.InvalidGrant;
+          }
+        }
+      }
+      case "None": {
+        // session/http/unknown-code: 存在しないコードは、無効なコードと同じ invalid_grant とする
+        return TokenError.InvalidGrant;
+      }
+    }
+  };
+
+  /** トークンエンドポイントのエラーを、状態コードとヘッダーを持つ応答にする */
+  const tokenErrorResponse = (error: TokenError): TokenErrorResponse => {
+    // session/http/token-error: トークンエンドポイントのエラーは HTTP 400 とし、invalid_client だけを HTTP 401 と WWW-Authenticate で返す
+    switch (error) {
+      case "InvalidRequest": {
+        return TokenErrorResponse.of({
+          status: badRequestStatus,
+          error: "invalid_request" as ErrorCode,
+          challenge: $.none<HeaderValue>(),
+          cacheControl: noStore,
+          pragma: noCache
+        });
+      }
+      case "InvalidClient": {
+        return TokenErrorResponse.of({
+          status: unauthorizedStatus,
+          error: "invalid_client" as ErrorCode,
+          challenge: $.some<HeaderValue>(clientChallenge),
+          cacheControl: noStore,
+          pragma: noCache
+        });
+      }
+      case "InvalidGrant": {
+        return TokenErrorResponse.of({
+          status: badRequestStatus,
+          error: "invalid_grant" as ErrorCode,
+          challenge: $.none<HeaderValue>(),
+          cacheControl: noStore,
+          pragma: noCache
+        });
+      }
+      case "UnsupportedGrantType": {
+        return TokenErrorResponse.of({
+          status: badRequestStatus,
+          error: "unsupported_grant_type" as ErrorCode,
+          challenge: $.none<HeaderValue>(),
+          cacheControl: noStore,
+          pragma: noCache
+        });
+      }
+    }
+  };
+
+  /** 成功したトークン応答のうち、ID Token の署名を除く部分を作る */
+  const tokenResponse = (tokenId: TokenId): TokenResponse => {
+    return TokenResponse.of({
+      status: successStatus,
+      accessToken: tokenId,
+      tokenType: bearer,
+      scope: grantedScope,
+      cacheControl: noStore,
+      pragma: noCache
+    });
+  };
+
+  /** OP のメタデータを、設定と、検証に使う定数から作る */
+  const providerMetadata = (): ProviderMetadata => {
+    return ProviderMetadata.of({
+      issuer: issuer,
+      authorizationEndpoint: endpoints.authorization,
+      tokenEndpoint: endpoints.token,
+      jwksUri: endpoints.jwks,
+      scopesSupported: supportedScopes,
+      responseTypesSupported: supportedResponseTypes,
+      responseModesSupported: $.ValueSet.of<MetadataValue>("query" as MetadataValue),
+      grantTypesSupported: supportedGrantTypes,
+      subjectTypesSupported: $.ValueSet.of<MetadataValue>("public" as MetadataValue),
+      idTokenSigningAlgValuesSupported: signingAlgorithms,
+      tokenEndpointAuthMethodsSupported: $.ValueSet.of<MetadataValue>(
+        "client_secret_basic" as MetadataValue,
+        "client_secret_post" as MetadataValue,
+        "none" as MetadataValue
+      ),
+      codeChallengeMethodsSupported: supportedChallengeMethods,
+      promptValuesSupported: $.ValueSet.of<MetadataValue>(
+        "none" as MetadataValue,
+        "login" as MetadataValue,
+        "consent" as MetadataValue,
+        "select_account" as MetadataValue,
+        "create" as MetadataValue
+      ),
+      requestParameterSupported: requestObjectSupported,
+      requestUriParameterSupported: requestObjectSupported,
+      authorizationResponseIssParameterSupported: issInResponseSupported
+    });
+  };
+
   /** 利用者のブラウザが認可リクエストを開始する。不正な client_id、redirect_uri、prompt を含む */
   const startRequestAction = (state: SessionState, params: StartRequestActionInput): StartRequestActionOutcome => {
     if (state.requests.keys().has(params.rid)) {
@@ -2417,6 +2958,7 @@ export const create = (externs: Externs, config: Config) => {
       codeChallenge: params.challenge,
       challengeMethod: params.challengeMethod,
       nonce: params.nonce,
+      clientState: params.clientState,
       responseType: params.responseType,
       scope: params.scope,
       requestObject: params.requestObject,
@@ -2716,6 +3258,7 @@ export const create = (externs: Externs, config: Config) => {
   $.requireConfig("registeredClients", registeredClientsAllowed(registeredClients));
   $.requireConfig("issuer", issuerAllowed(issuer));
   $.requireConfig("idTokenLifetime", idTokenLifetimeAllowed(idTokenLifetime));
+  $.requireConfig("endpoints", endpointsAllowed(endpoints));
   return {
     s256Challenge,
     codeLifetimeAllowed,
@@ -2787,6 +3330,17 @@ export const create = (externs: Externs, config: Config) => {
     notExpired,
     exchangeCode,
     revokeTokensOf,
+    endpointsAllowed,
+    errorCodeOf,
+    echoedState,
+    redirectOf,
+    errorPage,
+    authorizationResponse,
+    checkTokenRequest,
+    tokenErrorOf,
+    tokenErrorResponse,
+    tokenResponse,
+    providerMetadata,
     startRequestAction,
     selectAccountAction,
     loginAction,

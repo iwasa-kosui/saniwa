@@ -5,7 +5,7 @@ import { check } from "../src/check/check.ts";
 import { collectConstraints, isApplied } from "../src/ir/constraints.ts";
 import type { ConstraintUse } from "../src/ir/constraints.ts";
 import { Requirement } from "../src/ir/provenance.ts";
-import type { BasisItem, UnaddressedDef } from "../src/ir/provenance.ts";
+import type { BasisItem } from "../src/ir/provenance.ts";
 
 const uses = collectConstraints(sessionModule);
 const useOf = (id: string): ConstraintUse | undefined => uses.find((u) => u.meta.id === id);
@@ -88,16 +88,6 @@ describe("セッションのモデル: 箇条書きの項目と元の文", () =>
     expect(leads.size).toBeGreaterThan(0);
     for (const u of uses) {
       for (const id of requirementIdsIn(u.meta.basis)) expect(leads.has(id), `${u.meta.id} ${id}`).toBe(false);
-    }
-  });
-
-  it("クライアント認証の HTTP の応答は、未対応の一覧に理由つきで載せる", () => {
-    const listed = new Map<string, UnaddressedDef>(sessionModule.unaddressed.map((u): [string, UnaddressedDef] => [u.requirement, u]));
-    for (const id of [
-      "rfc6749/token-error/invalid-client-401-must",
-    ]) {
-      expect(listed.get(id), id).toBeDefined();
-      expect(listed.get(id)?.reason.length, id).toBeGreaterThan(10);
     }
   });
 });

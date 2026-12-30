@@ -27,6 +27,8 @@ const codeChallengeCodec = e.scalar<s.CodeChallenge>(s.CodeChallenge);
 
 const nonceCodec = e.scalar<s.Nonce>(s.Nonce);
 
+const clientStateCodec = e.scalar<s.ClientState>(s.ClientState);
+
 const operationCodec = e.oneOf<s.Operation>(s.Operation);
 
 const authenticationCodec = e.record<s.Authentication>(s.Authentication, {
@@ -66,6 +68,7 @@ const authRequestCodec = e.record<s.AuthRequest>(s.AuthRequest, {
   idTokenHint: e.option(accountIdCodec),
   codeChallenge: e.option(codeChallengeCodec),
   nonce: e.option(nonceCodec),
+  clientState: e.option(clientStateCodec),
   state: requestStateCodec,
 });
 

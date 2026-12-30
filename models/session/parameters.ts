@@ -1,8 +1,26 @@
-import { applies, bool, boolT, byDecision, constraint, fn1, ifElse, none, optionOf, partial, some, split, stricter } from "../../src/dsl/core.ts";
+import { applies, bool, boolT, byDecision, constant, constraint, fn1, ifElse, none, optionOf, partial, setLit, setOf, some, split, stricter } from "../../src/dsl/core.ts";
 import type { FnSpec, P, T } from "../../src/dsl/core.ts";
 import * as dec from "./decisions.ts";
 import * as rq from "./requirements.ts";
 import { ChallengeMethodParam, CodeChallenge, RedirectError, RequestObjectUse, ResponseTypeParam, ScopeParam, ScopeToken, StartParams } from "./types.ts";
+
+export const supportedResponseTypes = constant("supportedResponseTypes", setOf(ResponseTypeParam), setLit(ResponseTypeParam, ResponseTypeParam.lit("code")), {
+  id: "session/support/response-types",
+  title: "対応する response_type を code だけとする",
+  basis: [applies(rq.rfcUnsupportedResponseType), byDecision(dec.metadataByRule)],
+});
+
+export const supportedChallengeMethods = constant("supportedChallengeMethods", setOf(ChallengeMethodParam), setLit(ChallengeMethodParam, ChallengeMethodParam.lit("S256")), {
+  id: "session/support/challenge-methods",
+  title: "対応する code_challenge_method を S256 だけとし、メタデータで公開する",
+  basis: [applies(rq.rfc9700PkceDetect), applies(rq.rfc8414ChallengeMethods), byDecision(dec.s256Only), byDecision(dec.metadataByRule)],
+});
+
+export const supportedScopes = constant("supportedScopes", setOf(ScopeToken), setLit(ScopeToken, ScopeToken.lit("openid")), {
+  id: "session/support/scopes",
+  title: "対応する scope を openid だけとし、メタデータで公開する",
+  basis: [applies(rq.discoveryScopeOpenid), byDecision(dec.openidOnly), byDecision(dec.metadataByRule)],
+});
 
 const param = <A>(name: string, t: T<A>): P<A> => [name, t];
 const spec = (name: string, summary: string): FnSpec => ({ name, summary });
@@ -41,7 +59,7 @@ export const challengeMethodSupported = fn1(
         title: "code_challenge があれば、code_challenge_method は S256 でなければならない。省略は plain を意味するため受け付けない",
         basis: [applies(rq.pkceUnsupportedTransform), applies(rq.pkceMethodDefault), byDecision(dec.s256Only)],
       },
-      params.get("codeChallenge").eq(none(CodeChallenge)).or(params.get("challengeMethod").eq(ChallengeMethodParam.lit("S256"))),
+      params.get("codeChallenge").eq(none(CodeChallenge)).or(supportedChallengeMethods.contains(params.get("challengeMethod"))),
     ),
 );
 
@@ -113,7 +131,7 @@ export const parameterError = fn1(
             applies(rq.rfcUnsupportedResponseType),
           ],
         },
-        params.get("responseType").neq(ResponseTypeParam.lit("code")),
+        supportedResponseTypes.contains(params.get("responseType")).not(),
       ),
       some(RedirectError.of("UnsupportedResponseType")),
     ifElse(
@@ -135,5 +153,7 @@ export const parameterError = fn1(
       some(RedirectError.of("InvalidRequest")),
     ))))))),
 );
+
+export const parameterConsts = [supportedResponseTypes, supportedChallengeMethods, supportedScopes] as const;
 
 export const parameterFns = [includesOpenid, challengeMethodSupported, parameterError] as const;

@@ -133,6 +133,15 @@ describe("その他の位置の括弧", () => {
   });
 });
 
+describe("引数の無い関数", () => {
+  it("値として定義し、括弧を付けずに参照する", () => {
+    const answer: FnDef = { name: ident("answer"), summary: "答え", params: [], returns: Ty.int, body: lit(42) };
+    const source = emitted({ ...withInvariant(binary("eq", ref("x"), { kind: "call", fn: ident("answer"), args: [] })), fns: [answer] });
+    expect(lineOf(source, "pure val answer")).toBe("pure val answer: int = 42");
+    expect(lineOf(source, "val inv")).toBe("val inv = (x == answer)");
+  });
+});
+
 describe("Quint で表せない式の検査", () => {
   const unrepresentable: readonly (readonly [string, Expr])[] = [
     ["文字列の分割", splitExpr],

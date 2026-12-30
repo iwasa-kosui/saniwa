@@ -1,8 +1,8 @@
 # session: 規格の要求と制約の対応
 
 - 形式: saniwa-trace/3
-- ハッシュ: sha256:aab3e60009575f852957c9946aa9632d68310b681c32e996d2a2e7b91e15681a
-- 要求 157 件、設計判断 65 件、制約 174 件、不変条件 24 件、変異 40 件
+- ハッシュ: sha256:793e21069e3153a8c81710689ce0d068dbce930da95e4bb6f50b58e944314d87
+- 要求 187 件、設計判断 73 件、制約 216 件、不変条件 28 件、変異 51 件
 - 引用は、原文を取得して照合した結果を quoteVerified に記録している
 
 ## 要求
@@ -132,6 +132,21 @@
   - session/invariant/none-never-pending prompt=none のリクエストは操作待ちにならず、失敗するときは操作の取り消しではなくエラーコードを返す [nonePendingNever]。要求どおりに適用する
 - 検出する変異:
   - pendingForNone: prompt=none でも操作が必要なら操作待ちにする (不変条件 nonePendingNever)
+
+#### oidc-core/authorization-endpoint/get-and-post: 認可エンドポイントで GET と POST を受け付ける
+
+- 強さ: MUST (必須)
+- 主体: OP
+- 条件: 認可エンドポイント
+- 節: 3.1.2.1 https://openid.net/specs/openid-connect-core-1_0.html#AuthRequest
+- 引用: Authorization Servers MUST support the use of the HTTP GET and POST methods (原文を取得して照合した)
+- 未対応: 制約と不変条件が無い。理由: HTTP のメソッドはモデルに無い。HTTP のプラグインが GET と POST を受け付け、試験で確認する。
+- 適用する制約:
+  - なし
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
 
 #### oidc-core/client-auth/default-basic: 認証の方法を登録しなければ client_secret_basic とする
 
@@ -683,6 +698,7 @@
 - 節: 6.1 https://openid.net/specs/openid-connect-core-1_0.html#RequestObject
 - 引用: Should an OP not support this parameter and an RP uses it, the OP MUST return the request_not_supported error. (原文を取得して照合した)
 - 適用する制約:
+  - session/http/authorization-error-code 認可応答の error は、規格が定める1つのコードとする [match 全体、関数 errorCodeOf]。要求どおりに適用する
   - session/parameter/request-object request パラメーターがあれば、request_not_supported の失敗にする [条件、関数 parameterError]。要求どおりに適用する
 - 確認する不変条件:
   - session/invariant/unsupported-parameters-rejected 形式に合わないか重複したパラメーター、request、request_uri、code 以外の response_type、openid の無い scope、S256 以外の code_challenge_method を含むリクエストは、操作待ちにもコード発行済みにもならず、対応するエラーで失敗する [unsupportedParametersRejected]。要求どおりに適用する
@@ -701,6 +717,7 @@
 - 節: 6.2 https://openid.net/specs/openid-connect-core-1_0.html#RequestUriParameter
 - 引用: Should an OP not support this parameter and an RP uses it, the OP MUST return the request_uri_not_supported error. (原文を取得して照合した)
 - 適用する制約:
+  - session/http/authorization-error-code 認可応答の error は、規格が定める1つのコードとする [match 全体、関数 errorCodeOf]。要求どおりに適用する
   - session/parameter/request-uri request_uri パラメーターがあれば、request_uri_not_supported の失敗にする [条件、関数 parameterError]。要求どおりに適用する
 - 確認する不変条件:
   - session/invariant/unsupported-parameters-rejected 形式に合わないか重複したパラメーター、request、request_uri、code 以外の response_type、openid の無い scope、S256 以外の code_challenge_method を含むリクエストは、操作待ちにもコード発行済みにもならず、対応するエラーで失敗する [unsupportedParametersRejected]。要求どおりに適用する
@@ -886,7 +903,7 @@
 - 条件: redirect_uri が未指定で、登録された redirect_uri が 1 つだけのとき
 - 節: 3.1.3.2 https://openid.net/specs/openid-connect-core-1_0.html#TokenRequestValidation
 - 引用: the Authorization Server MAY return an error (since the Client should have included the parameter) (原文を取得して照合した)
-- 適用しない。理由: MAY で、モデルの交換は redirect_uri を必ず持つため、未指定の場合を扱わない。
+- 適用しない。理由: MAY で、redirect_uri の無い交換を受け付けない。checkTokenRequest が invalid_request で拒否する。
 - 適用する制約:
   - なし
 - 確認する不変条件:
@@ -908,6 +925,53 @@
   - なし
 - 検出する変異:
   - なし
+
+#### oidc-core/token-response/id-token: トークン応答に ID Token を含める
+
+- 強さ: MUST (必須)
+- 主体: 明示なし
+- 条件: 成功したトークン応答
+- 節: 3.1.3.3 https://openid.net/specs/openid-connect-core-1_0.html#TokenResponse
+- 引用: the following parameters MUST be included in the response: (原文を取得して照合した)
+- 未対応: 制約と不変条件が無い。理由: ID Token の内容は交換の規則が必ず作り、トークンに持たせる。署名した文字列を id_token として応答に含めることは、HTTP のプラグインが行うため、制約も不変条件も無い。
+- 適用する制約:
+  - なし
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
+
+#### oidc-core/token-response/no-store: 秘密を含むトークン応答をキャッシュさせない
+
+- 強さ: MUST (必須)
+- 主体: 明示なし
+- 条件: トークンや秘密を含むトークン応答
+- 節: 3.1.3.3 https://openid.net/specs/openid-connect-core-1_0.html#TokenResponse
+- 引用: All Token Responses that contain tokens, secrets, or other sensitive information MUST include the following HTTP response header fields and values: (原文を取得して照合した)
+- 適用する制約:
+  - session/http/no-store トークンエンドポイントの応答をキャッシュさせない [定数、定数 noStore]。要求どおりに適用する
+- 確認する不変条件:
+  - session/invariant/token-endpoint-responses コードを交換できなければ、認証の失敗は HTTP 401 と invalid_client と Basic の WWW-Authenticate で、ほかは HTTP 400 と invalid_grant で返す。どの応答もキャッシュさせない [tokenEndpointResponses]。要求どおりに適用する
+- 検出する変異:
+  - cacheableTokens: トークン応答の Cache-Control を no-cache にする (不変条件 tokenEndpointResponses)
+  - dropChallenge: HTTP 401 の応答に WWW-Authenticate を付けない (不変条件 tokenEndpointResponses)
+  - invalidClientAs400: クライアントの認証の失敗を HTTP 400 で返す (不変条件 tokenEndpointResponses)
+
+#### oidc-core/token-response/token-type: token_type を Bearer とする
+
+- 強さ: MUST (必須)
+- 主体: 明示なし
+- 条件: 成功したトークン応答で、クライアントと別の種類を取り決めていないとき
+- 節: 3.1.3.3 https://openid.net/specs/openid-connect-core-1_0.html#TokenResponse
+- 引用: response parameter value MUST be Bearer (原文を取得して照合した)
+- 適用する制約:
+  - session/http/token-type アクセストークンの種類を Bearer とする [定数、定数 bearer]。要求どおりに適用する
+- 確認する不変条件:
+  - session/invariant/token-endpoint-responses コードを交換できなければ、認証の失敗は HTTP 401 と invalid_client と Basic の WWW-Authenticate で、ほかは HTTP 400 と invalid_grant で返す。どの応答もキャッシュさせない [tokenEndpointResponses]。要求どおりに適用する
+- 検出する変異:
+  - cacheableTokens: トークン応答の Cache-Control を no-cache にする (不変条件 tokenEndpointResponses)
+  - dropChallenge: HTTP 401 の応答に WWW-Authenticate を付けない (不変条件 tokenEndpointResponses)
+  - invalidClientAs400: クライアントの認証の失敗を HTTP 400 で返す (不変条件 tokenEndpointResponses)
 
 ### OpenID Connect Dynamic Client Registration 1.0
 
@@ -1042,6 +1106,148 @@
 - 引用: REQUIRED. Array of Redirection URI values used by the Client (原文を取得して照合した)
 - 適用する制約:
   - session/registration/redirect-uris-present redirect_uri を1つ以上登録する [条件、関数 registrationFindings]。要求どおりに適用する
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
+
+### OpenID Connect Discovery 1.0
+
+- 識別子: oidc-discovery
+- 版: errata set 2 (2023-12-15)
+- URL: https://openid.net/specs/openid-connect-discovery-1_0.html
+- 強さの語の解釈の宣言: 節 1.1 https://openid.net/specs/openid-connect-discovery-1_0.html#rnc
+  - 引用: document are to be interpreted as described in RFC 2119 (原文を取得して照合した)
+
+#### oidc-discovery/configuration/json: メタデータを application/json で返す
+
+- 強さ: MUST (必須)
+- 主体: 明示なし
+- 条件: /.well-known/openid-configuration
+- 節: 4 https://openid.net/specs/openid-connect-discovery-1_0.html#ProviderConfig
+- 引用: MUST point to a JSON document compliant with this specification and MUST be returned using the application/json content type. (原文を取得して照合した)
+- 未対応: 制約と不変条件が無い。理由: メタデータの内容は規則 (providerMetadata) が決める。JSON への書き出しと Content-Type は HTTP のプラグインが行うため、制約も不変条件も無い。
+- 適用する制約:
+  - なし
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
+
+#### oidc-discovery/metadata/authorization-endpoint-https: 認可エンドポイントを https とする
+
+- 強さ: MUST (必須)
+- 主体: 明示なし
+- 条件: authorization_endpoint
+- 節: 3 https://openid.net/specs/openid-connect-discovery-1_0.html#ProviderMetadata
+- 引用: This URL MUST use the https scheme and MAY contain port, path, and query parameter components. token_endpoint (原文を取得して照合した)
+- 未対応: 不変条件が無い。理由: 設定の規則 (endpointsAllowed) で、起動時に確認する。設定の値は状態に無いため、不変条件は無い。
+- 適用する制約:
+  - session/config/endpoints エンドポイントは互いに異なる https の URL で、クエリもフラグメントも userinfo も含まない [条件、関数 endpointsAllowed]。要求どおりに適用する
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
+
+#### oidc-discovery/metadata/issuer-identical: メタデータの issuer を、ID Token の iss と同じ値にする
+
+- 強さ: MUST (必須)
+- 主体: 明示なし
+- 条件: issuer
+- 節: 3 https://openid.net/specs/openid-connect-discovery-1_0.html#ProviderMetadata
+- 引用: This also MUST be identical to the iss Claim value in ID Tokens issued from this Issuer. (原文を取得して照合した)
+- 適用する制約:
+  - session/config/issuer-value 発行者の識別子を、配備ごとに1つ決める [定数、定数 issuer]。要求どおりに適用する
+- 確認する不変条件:
+  - session/invariant/metadata-consistent メタデータの issuer は、発行した ID Token の iss と認可応答の iss に一致する。操作待ちかコード発行済みのリクエストが使う response_type と code_challenge_method は、メタデータにある [metadataConsistent]。要求どおりに適用する
+- 検出する変異:
+  - hideIssuerSupport: iss への対応を、メタデータで否定する (不変条件 metadataConsistent)
+  - wrongMetadataIssuer: メタデータの issuer を、ID Token の iss と異なる値にする (不変条件 metadataConsistent)
+
+#### oidc-discovery/metadata/jwks-no-private-key: JWK Set に秘密の鍵を含めない
+
+- 強さ: MUST NOT (必須)
+- 主体: 明示なし
+- 条件: jwks_uri の JWK Set
+- 節: 3 https://openid.net/specs/openid-connect-discovery-1_0.html#ProviderMetadata
+- 引用: The JWK Set MUST NOT contain private or symmetric key values. (原文を取得して照合した)
+- 未対応: 制約と不変条件が無い。理由: 鍵はプラグインが持ち、モデルに無い。公開する JWK Set の内容は、プラグインの試験で確認する。
+- 適用する制約:
+  - なし
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
+
+#### oidc-discovery/metadata/jwks-uri-https: jwks_uri を https とする
+
+- 強さ: MUST (必須)
+- 主体: 明示なし
+- 条件: jwks_uri
+- 節: 3 https://openid.net/specs/openid-connect-discovery-1_0.html#ProviderMetadata
+- 引用: document, which MUST use the https scheme. This contains the signing key(s) (原文を取得して照合した)
+- 未対応: 不変条件が無い。理由: 設定の規則 (endpointsAllowed) で、起動時に確認する。設定の値は状態に無いため、不変条件は無い。
+- 適用する制約:
+  - session/config/endpoints エンドポイントは互いに異なる https の URL で、クエリもフラグメントも userinfo も含まない [条件、関数 endpointsAllowed]。要求どおりに適用する
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
+
+#### oidc-discovery/metadata/request-uri-default: request_uri_parameter_supported の既定値は true である
+
+- 強さ: 語なし (記述)
+- 主体: 明示なし
+- 条件: request_uri_parameter_supported を省略したとき
+- 節: 3 https://openid.net/specs/openid-connect-discovery-1_0.html#ProviderMetadata
+- 引用: If omitted, the default value is true. (原文を取得して照合した)
+- 適用する制約:
+  - session/support/request-object request と request_uri に対応しないことを、メタデータで明示する [定数、定数 requestObjectSupported]。要求どおりに適用する
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
+
+#### oidc-discovery/metadata/rs256: ID Token の署名のアルゴリズムに RS256 を含める
+
+- 強さ: MUST (必須)
+- 主体: 明示なし
+- 条件: id_token_signing_alg_values_supported
+- 節: 3 https://openid.net/specs/openid-connect-discovery-1_0.html#ProviderMetadata
+- 引用: The algorithm RS256 MUST be included. (原文を取得して照合した)
+- 適用する制約:
+  - session/support/signing-algorithms ID Token の署名のアルゴリズムを RS256 だけとする [定数、定数 signingAlgorithms]。要求どおりに適用する
+- 確認する不変条件:
+  - session/invariant/metadata-consistent メタデータの issuer は、発行した ID Token の iss と認可応答の iss に一致する。操作待ちかコード発行済みのリクエストが使う response_type と code_challenge_method は、メタデータにある [metadataConsistent]。要求どおりに適用する
+- 検出する変異:
+  - hideIssuerSupport: iss への対応を、メタデータで否定する (不変条件 metadataConsistent)
+  - wrongMetadataIssuer: メタデータの issuer を、ID Token の iss と異なる値にする (不変条件 metadataConsistent)
+
+#### oidc-discovery/metadata/scope-openid: openid の scope に対応する
+
+- 強さ: MUST (必須)
+- 主体: OP
+- 条件: scopes_supported
+- 節: 3 https://openid.net/specs/openid-connect-discovery-1_0.html#ProviderMetadata
+- 引用: The server MUST support the openid scope value. (原文を取得して照合した)
+- 適用する制約:
+  - session/support/scopes 対応する scope を openid だけとし、メタデータで公開する [定数、定数 supportedScopes]。要求どおりに適用する
+- 確認する不変条件:
+  - session/invariant/metadata-consistent メタデータの issuer は、発行した ID Token の iss と認可応答の iss に一致する。操作待ちかコード発行済みのリクエストが使う response_type と code_challenge_method は、メタデータにある [metadataConsistent]。要求どおりに適用する
+- 検出する変異:
+  - hideIssuerSupport: iss への対応を、メタデータで否定する (不変条件 metadataConsistent)
+  - wrongMetadataIssuer: メタデータの issuer を、ID Token の iss と異なる値にする (不変条件 metadataConsistent)
+
+#### oidc-discovery/metadata/token-endpoint-https: トークンエンドポイントを https とする
+
+- 強さ: MUST (必須)
+- 主体: 明示なし
+- 条件: token_endpoint
+- 節: 3 https://openid.net/specs/openid-connect-discovery-1_0.html#ProviderMetadata
+- 引用: This is REQUIRED unless only the Implicit Flow is used. This URL MUST use the https scheme (原文を取得して照合した)
+- 未対応: 不変条件が無い。理由: 設定の規則 (endpointsAllowed) で、起動時に確認する。設定の値は状態に無いため、不変条件は無い。
+- 適用する制約:
+  - session/config/endpoints エンドポイントは互いに異なる https の URL で、クエリもフラグメントも userinfo も含まない [条件、関数 endpointsAllowed]。要求どおりに適用する
 - 確認する不変条件:
   - なし
 - 検出する変異:
@@ -1217,6 +1423,23 @@
   - acceptUnknownResponseType: code 以外の response_type を受け付ける (不変条件 unsupportedParametersRejected)
   - ignoreRequestObject: request パラメーターを無視して、リクエストを受け付ける (不変条件 unsupportedParametersRejected)
 
+#### rfc6749/authorization-response/state: リクエストの state を、応答にそのまま含める
+
+- 強さ: REQUIRED (必須)
+- 主体: 明示なし
+- 条件: 認可リクエストに state があったときの、成功と失敗の応答 (4.1.2.1 に同じ文がある)
+- 節: 4.1.2 https://www.rfc-editor.org/rfc/rfc6749.html#section-4.1.2
+- 引用: REQUIRED if the "state" parameter was present in the client authorization request. The exact value received from the client. (原文を取得して照合した)
+- 適用する制約:
+  - session/http/state-echo 認可リクエストに state があれば、同じ値を応答に含める [分岐の腕、関数 echoedState]。要求どおりに適用する
+- 確認する不変条件:
+  - session/invariant/authorization-response リダイレクトの応答は、登録と一致した宛先に HTTP 303 で返し、発行者と、リクエストと同じ state と、コードかエラーの一方を持つ。宛先を信頼できない失敗は、リダイレクトしない [authorizationResponseBound]。要求どおりに適用する
+- 検出する変異:
+  - dropClientState: 認可応答に state を含めない (不変条件 authorizationResponseBound)
+  - redirectUntrusted: 宛先を信頼できない失敗を、リダイレクトで返す (不変条件 authorizationResponseBound)
+  - redirectWith307: 認可応答を HTTP 307 で返す (不変条件 authorizationResponseBound)
+  - wrongResponseIssuer: 認可応答の iss に、発行者ではない URL を入れる (不変条件 authorizationResponseBound)
+
 #### rfc6749/client-auth/public-not-relied: 公開クライアントの認証を、クライアントの識別の根拠にしない
 
 - 強さ: MUST NOT (必須)
@@ -1240,7 +1463,7 @@
 - 条件: リクエストごと
 - 節: 2.3 https://www.rfc-editor.org/rfc/rfc6749.html#section-2.3
 - 引用: The client MUST NOT use more than one authentication method in each request. (原文を取得して照合した)
-- 適用しない。理由: RP が主体である。モデルの交換は認証情報を1つだけ持ち、複数の方法を同時に使う入力を表せない。複数の方法を含むリクエストに invalid_request を返す処理は、HTTP のリクエストの解釈がモデルに無いため扱わない。
+- 適用しない。理由: RP が主体である。2つの方法を使うリクエストは、HTTP のプラグインが形式の誤りとして規則に渡し、checkTokenRequest が invalid_request で拒否する。
 - 適用する制約:
   - なし
 - 確認する不変条件:
@@ -1432,13 +1655,17 @@
 - 条件: エラーレスポンスの error パラメーター
 - 節: 4.1.2.1 https://www.rfc-editor.org/rfc/rfc6749.html#section-4.1.2.1
 - 引用: REQUIRED. A single ASCII [USASCII] error code from the following: (原文を取得して照合した)
-- 未対応: 制約と不変条件が無い。理由: エラーコードは RedirectError の列挙値で表す。エラー応答の error パラメーターとしての必須と、ASCII の1つのコードであることは、モデルに応答の形式が無いため、制約も不変条件も無い。
 - 適用する制約:
-  - なし
+  - session/error-code/format エラーコードは1文字以上64文字以下の ASCII の文字列である [型の制約、型 ErrorCode]。要求どおりに適用する
+  - session/http/authorization-error-code 認可応答の error は、規格が定める1つのコードとする [match 全体、関数 errorCodeOf]。要求どおりに適用する
+  - session/http/redirect-error 宛先を検証した後の失敗は、エラーをリダイレクトで返す [分岐の腕、関数 authorizationResponse]。要求どおりに適用する
 - 確認する不変条件:
-  - なし
+  - session/invariant/authorization-response リダイレクトの応答は、登録と一致した宛先に HTTP 303 で返し、発行者と、リクエストと同じ state と、コードかエラーの一方を持つ。宛先を信頼できない失敗は、リダイレクトしない [authorizationResponseBound]。要求どおりに適用する
 - 検出する変異:
-  - なし
+  - dropClientState: 認可応答に state を含めない (不変条件 authorizationResponseBound)
+  - redirectUntrusted: 宛先を信頼できない失敗を、リダイレクトで返す (不変条件 authorizationResponseBound)
+  - redirectWith307: 認可応答を HTTP 307 で返す (不変条件 authorizationResponseBound)
+  - wrongResponseIssuer: 認可応答の iss に、発行者ではない URL を入れる (不変条件 authorizationResponseBound)
 
 #### rfc6749/error-response/invalid-request: invalid_request の定義
 
@@ -1465,6 +1692,7 @@
 - 節: 4.1.2.1 https://www.rfc-editor.org/rfc/rfc6749.html#section-4.1.2.1
 - 引用: The requested scope is invalid, unknown, or malformed. (原文を取得して照合した)
 - 適用する制約:
+  - session/http/authorization-error-code 認可応答の error は、規格が定める1つのコードとする [match 全体、関数 errorCodeOf]。要求どおりに適用する
   - session/parameter/scope-openid scope に openid が無ければ、invalid_scope の失敗にする [条件、関数 parameterError]。要求どおりに適用する
 - 確認する不変条件:
   - session/invariant/unsupported-parameters-rejected 形式に合わないか重複したパラメーター、request、request_uri、code 以外の response_type、openid の無い scope、S256 以外の code_challenge_method を含むリクエストは、操作待ちにもコード発行済みにもならず、対応するエラーで失敗する [unsupportedParametersRejected]。要求どおりに適用する
@@ -1483,7 +1711,9 @@
 - 節: 4.1.2.1 https://www.rfc-editor.org/rfc/rfc6749.html#section-4.1.2.1
 - 引用: The authorization server does not support obtaining an authorization code using this method. (原文を取得して照合した)
 - 適用する制約:
+  - session/http/authorization-error-code 認可応答の error は、規格が定める1つのコードとする [match 全体、関数 errorCodeOf]。要求どおりに適用する
   - session/parameter/response-type-code response_type が code でなければ、unsupported_response_type の失敗にする [条件、関数 parameterError]。要求どおりに適用する
+  - session/support/response-types 対応する response_type を code だけとする [定数、定数 supportedResponseTypes]。要求どおりに適用する
 - 確認する不変条件:
   - session/invariant/unsupported-parameters-rejected 形式に合わないか重複したパラメーター、request、request_uri、code 以外の response_type、openid の無い scope、S256 以外の code_challenge_method を含むリクエストは、操作待ちにもコード発行済みにもならず、対応するエラーで失敗する [unsupportedParametersRejected]。要求どおりに適用する
 - 検出する変異:
@@ -1593,11 +1823,32 @@
 - 適用する制約:
   - session/destination/known-client client_id が登録済みでなければ、リダイレクトしない [条件、関数 checkDestination]。要求の一部だけを適用する。理由: client_id と redirect_uri が登録値と一致しない場合だけを扱う。欠落と、形式が不正な場合は、入力に含まれない。
   - session/destination/registered-uri redirect_uri が登録値のいずれかと一致しなければ、リダイレクトしない [条件、関数 checkDestination]。要求の一部だけを適用する。理由: client_id と redirect_uri が登録値と一致しない場合だけを扱う。欠落と、形式が不正な場合は、入力に含まれない。
+  - session/http/no-redirect 宛先を信頼できない失敗は、リダイレクトせずに返す [分岐の腕、関数 authorizationResponse]。要求どおりに適用する
   - session/start/destination-rejected 宛先が不正なリクエストは、リダイレクトを伴わない失敗にする [分岐の腕、関数 startRequest]。要求の一部だけを適用する。理由: client_id と redirect_uri が登録値と一致しない場合だけを扱う。欠落と、形式が不正な場合は、入力に含まれない。
 - 確認する不変条件:
+  - session/invariant/authorization-response リダイレクトの応答は、登録と一致した宛先に HTTP 303 で返し、発行者と、リクエストと同じ state と、コードかエラーの一方を持つ。宛先を信頼できない失敗は、リダイレクトしない [authorizationResponseBound]。要求どおりに適用する
   - session/invariant/invalid-destination-not-redirected client_id か redirect_uri が不正なリクエストは、リダイレクトを伴わない失敗になる [invalidDestinationNotRedirected]。要求の一部だけを適用する。理由: client_id と redirect_uri が登録値と一致しない場合だけを扱う。欠落と、形式が不正な場合は、入力に含まれない。
 - 検出する変異:
+  - dropClientState: 認可応答に state を含めない (不変条件 authorizationResponseBound)
   - looseRedirectMatch: redirect_uri が登録値と異なっていても受理する (不変条件 invalidDestinationNotRedirected)
+  - redirectUntrusted: 宛先を信頼できない失敗を、リダイレクトで返す (不変条件 authorizationResponseBound)
+  - redirectWith307: 認可応答を HTTP 307 で返す (不変条件 authorizationResponseBound)
+  - wrongResponseIssuer: 認可応答の iss に、発行者ではない URL を入れる (不変条件 authorizationResponseBound)
+
+#### rfc6749/redirect-uri/query-retained: redirect_uri にあるクエリを残して、応答のパラメーターを加える
+
+- 強さ: MUST (必須)
+- 主体: 明示なし
+- 条件: redirect_uri がクエリを含むとき
+- 節: 3.1.2 https://www.rfc-editor.org/rfc/rfc6749.html#section-3.1.2
+- 引用: which MUST be retained when adding additional query parameters. (原文を取得して照合した)
+- 未対応: 制約と不変条件が無い。理由: 規則は、登録と一致した redirect_uri をそのまま宛先として返す。応答のパラメーターをクエリに加える処理は HTTP のプラグインが行うため、制約も不変条件も無い。
+- 適用する制約:
+  - なし
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
 
 #### rfc6749/response-type/missing-or-unknown: response_type が無いか理解できなければエラー応答を返す
 
@@ -1660,10 +1911,14 @@
   - session/client-auth/known-client 登録済みでないクライアントは、認証に失敗とする [条件、関数 clientAuthenticated]。要求の一部だけを適用する。理由: 認証に失敗したことの判定だけを扱う。invalid_client を返すのは exchangeCode である。
   - session/client-auth/post client_secret_post のクライアントは、リクエスト本文で送った client_secret が一致する場合だけ受け付ける [条件、関数 credentialsMatch]。要求の一部だけを適用する。理由: 認証に失敗したことの判定だけを扱う。invalid_client を返すのは exchangeCode である。
   - session/exchange/client-authenticated 認可コードを調べる前にクライアントを認証し、失敗したら invalid_client を返す [条件、関数 exchangeCode]。要求どおりに適用する
+  - session/http/exchange-error 認証の失敗は invalid_client とし、無効なコードと使用済みのコードは区別せず invalid_grant とする [match 全体、関数 tokenErrorOf]。要求どおりに適用する
+  - session/token-request/client-authenticated クライアントを認証できなければ、code を調べる前に invalid_client の失敗にする [条件、関数 checkTokenRequest]。要求どおりに適用する
+  - session/token-request/client-missing クライアントを特定できなければ、invalid_client の失敗にする [分岐の腕、関数 checkTokenRequest]。要求どおりに適用する
 - 確認する不変条件:
-  - なし
+  - session/invariant/token-request-checked コードを調べるのは、形式が正しく、grant_type が authorization_code で、クライアントを認証でき、code と redirect_uri があるトークンリクエストだけである。認証の失敗は、ほかの誤りが無ければ invalid_client になる [tokenRequestChecked]。要求どおりに適用する
 - 検出する変異:
-  - なし
+  - acceptAnyGrantType: authorization_code 以外の grant_type を受け付ける (不変条件 tokenRequestChecked)
+  - skipTokenClientAuth: トークンリクエストの検証で、クライアントを認証しない (不変条件 tokenRequestChecked)
 
 #### rfc6749/token-error/invalid-client-401-may: invalid_client で HTTP 401 を返してよい
 
@@ -1672,13 +1927,15 @@
 - 条件: invalid_client のとき
 - 節: 5.2 https://www.rfc-editor.org/rfc/rfc6749.html#section-5.2
 - 引用: The authorization server MAY return an HTTP 401 (Unauthorized) status code to indicate (原文を取得して照合した)
-- 適用しない。理由: MAY で、HTTP の応答がモデルに無いため、401 を返す処理が無い。
 - 適用する制約:
-  - なし
+  - session/http/token-error トークンエンドポイントのエラーは HTTP 400 とし、invalid_client だけを HTTP 401 と WWW-Authenticate で返す [match 全体、関数 tokenErrorResponse]。要求どおりに適用する
+  - session/http/unauthorized-status クライアントの認証の失敗には HTTP 401 を使う [定数、定数 unauthorizedStatus]。要求どおりに適用する
 - 確認する不変条件:
-  - なし
+  - session/invariant/token-endpoint-responses コードを交換できなければ、認証の失敗は HTTP 401 と invalid_client と Basic の WWW-Authenticate で、ほかは HTTP 400 と invalid_grant で返す。どの応答もキャッシュさせない [tokenEndpointResponses]。要求どおりに適用する
 - 検出する変異:
-  - なし
+  - cacheableTokens: トークン応答の Cache-Control を no-cache にする (不変条件 tokenEndpointResponses)
+  - dropChallenge: HTTP 401 の応答に WWW-Authenticate を付けない (不変条件 tokenEndpointResponses)
+  - invalidClientAs400: クライアントの認証の失敗を HTTP 400 で返す (不変条件 tokenEndpointResponses)
 
 #### rfc6749/token-error/invalid-client-401-must: Authorization ヘッダーで認証を試みたクライアントに HTTP 401 を返す
 
@@ -1687,13 +1944,16 @@
 - 条件: invalid_client で、クライアントが Authorization リクエストヘッダーフィールドで認証を試みたとき
 - 節: 5.2 https://www.rfc-editor.org/rfc/rfc6749.html#section-5.2
 - 引用: the authorization server MUST respond with an HTTP 401 (Unauthorized) status code (原文を取得して照合した)
-- 未対応: 制約と不変条件が無い。理由: クライアント認証の失敗は invalid_client で表すが、モデルに HTTP の応答が無いため、401 と WWW-Authenticate を返す制約も、確認する不変条件も無い。
 - 適用する制約:
-  - なし
+  - session/http/client-challenge 401 の応答に、Basic の WWW-Authenticate を付ける [定数、定数 clientChallenge]。要求どおりに適用する
+  - session/http/token-error トークンエンドポイントのエラーは HTTP 400 とし、invalid_client だけを HTTP 401 と WWW-Authenticate で返す [match 全体、関数 tokenErrorResponse]。要求どおりに適用する
+  - session/http/unauthorized-status クライアントの認証の失敗には HTTP 401 を使う [定数、定数 unauthorizedStatus]。要求どおりに適用する
 - 確認する不変条件:
-  - なし
+  - session/invariant/token-endpoint-responses コードを交換できなければ、認証の失敗は HTTP 401 と invalid_client と Basic の WWW-Authenticate で、ほかは HTTP 400 と invalid_grant で返す。どの応答もキャッシュさせない [tokenEndpointResponses]。要求どおりに適用する
 - 検出する変異:
-  - なし
+  - cacheableTokens: トークン応答の Cache-Control を no-cache にする (不変条件 tokenEndpointResponses)
+  - dropChallenge: HTTP 401 の応答に WWW-Authenticate を付けない (不変条件 tokenEndpointResponses)
+  - invalidClientAs400: クライアントの認証の失敗を HTTP 400 で返す (不変条件 tokenEndpointResponses)
 
 #### rfc6749/token-error/invalid-grant: invalid_grant の定義
 
@@ -1706,10 +1966,62 @@
   - session/exchange/client-id-match 交換の client_id は、コードの発行先の値と一致する [条件、関数 clientMatches]。要求の一部だけを適用する。理由: invalid_grant を返す場合のうち、この不一致だけを扱う。コードが無効な場合と失効済みの場合は扱わない。
   - session/exchange/not-expired 有効期限を過ぎた認可コードは交換できない [条件、関数 notExpired]。要求の一部だけを適用する。理由: invalid_grant を返す場合のうち、この不一致だけを扱う。コードが無効な場合と失効済みの場合は扱わない。
   - session/exchange/redirect-uri-match 交換の redirect_uri は、認可リクエストの値と一致する [条件、関数 redirectMatches]。要求の一部だけを適用する。理由: invalid_grant を返す場合のうち、この不一致だけを扱う。コードが無効な場合と失効済みの場合は扱わない。
+  - session/http/exchange-error 認証の失敗は invalid_client とし、無効なコードと使用済みのコードは区別せず invalid_grant とする [match 全体、関数 tokenErrorOf]。要求どおりに適用する
+  - session/http/unknown-code 存在しないコードは、無効なコードと同じ invalid_grant とする [分岐の腕、関数 tokenErrorOf]。要求どおりに適用する
 - 確認する不変条件:
   - なし
 - 検出する変異:
   - なし
+
+#### rfc6749/token-error/invalid-request: トークンエンドポイントの invalid_request の定義
+
+- 強さ: 語なし (記述)
+- 主体: 明示なし
+- 条件: invalid_request の定義
+- 節: 5.2 https://www.rfc-editor.org/rfc/rfc6749.html#section-5.2
+- 引用: repeats a parameter, includes multiple credentials, utilizes more than one mechanism for authenticating the client, or is otherwise malformed. (原文を取得して照合した)
+- 適用する制約:
+  - session/token-request/code-missing code が無ければ、invalid_request の失敗にする [match 全体、関数 checkTokenRequest]。要求どおりに適用する
+  - session/token-request/malformed 形式の誤り、パラメーターの重複、2つ以上の認証の方法は、invalid_request の失敗にする [条件、関数 checkTokenRequest]。要求どおりに適用する
+  - session/token-request/redirect-uri-missing redirect_uri が無ければ、invalid_request の失敗にする [match 全体、関数 checkTokenRequest]。要求どおりに適用する
+- 確認する不変条件:
+  - session/invariant/token-request-checked コードを調べるのは、形式が正しく、grant_type が authorization_code で、クライアントを認証でき、code と redirect_uri があるトークンリクエストだけである。認証の失敗は、ほかの誤りが無ければ invalid_client になる [tokenRequestChecked]。要求どおりに適用する
+- 検出する変異:
+  - acceptAnyGrantType: authorization_code 以外の grant_type を受け付ける (不変条件 tokenRequestChecked)
+  - skipTokenClientAuth: トークンリクエストの検証で、クライアントを認証しない (不変条件 tokenRequestChecked)
+
+#### rfc6749/token-error/status: トークンエンドポイントのエラーを HTTP 400 で返す
+
+- 強さ: 語なし (記述)
+- 主体: OP
+- 条件: トークンエンドポイントのエラー応答
+- 節: 5.2 https://www.rfc-editor.org/rfc/rfc6749.html#section-5.2
+- 引用: The authorization server responds with an HTTP 400 (Bad Request) status code (unless specified otherwise) (原文を取得して照合した)
+- 適用する制約:
+  - session/http/bad-request-status リダイレクトできない認可リクエストと、トークンエンドポイントのエラーには HTTP 400 を使う [定数、定数 badRequestStatus]。要求どおりに適用する
+  - session/http/token-error トークンエンドポイントのエラーは HTTP 400 とし、invalid_client だけを HTTP 401 と WWW-Authenticate で返す [match 全体、関数 tokenErrorResponse]。要求どおりに適用する
+- 確認する不変条件:
+  - session/invariant/token-endpoint-responses コードを交換できなければ、認証の失敗は HTTP 401 と invalid_client と Basic の WWW-Authenticate で、ほかは HTTP 400 と invalid_grant で返す。どの応答もキャッシュさせない [tokenEndpointResponses]。要求どおりに適用する
+- 検出する変異:
+  - cacheableTokens: トークン応答の Cache-Control を no-cache にする (不変条件 tokenEndpointResponses)
+  - dropChallenge: HTTP 401 の応答に WWW-Authenticate を付けない (不変条件 tokenEndpointResponses)
+  - invalidClientAs400: クライアントの認証の失敗を HTTP 400 で返す (不変条件 tokenEndpointResponses)
+
+#### rfc6749/token-error/unsupported-grant-type: unsupported_grant_type の定義
+
+- 強さ: 語なし (記述)
+- 主体: 明示なし
+- 条件: unsupported_grant_type の定義
+- 節: 5.2 https://www.rfc-editor.org/rfc/rfc6749.html#section-5.2
+- 引用: The authorization grant type is not supported by the authorization server. (原文を取得して照合した)
+- 適用する制約:
+  - session/support/grant-types 対応する grant_type を authorization_code だけとする [定数、定数 supportedGrantTypes]。要求どおりに適用する
+  - session/token-request/grant-type 対応しない grant_type は、unsupported_grant_type の失敗にする [条件、関数 checkTokenRequest]。要求どおりに適用する
+- 確認する不変条件:
+  - session/invariant/token-request-checked コードを調べるのは、形式が正しく、grant_type が authorization_code で、クライアントを認証でき、code と redirect_uri があるトークンリクエストだけである。認証の失敗は、ほかの誤りが無ければ invalid_client になる [tokenRequestChecked]。要求どおりに適用する
+- 検出する変異:
+  - acceptAnyGrantType: authorization_code 以外の grant_type を受け付ける (不変条件 tokenRequestChecked)
+  - skipTokenClientAuth: トークンリクエストの検証で、クライアントを認証しない (不変条件 tokenRequestChecked)
 
 #### rfc6749/token-request/authenticate-client: クライアント認証が含まれていれば認証する
 
@@ -1778,6 +2090,21 @@
   - ignoreRedirectBinding: 交換の redirect_uri の一致を照合しない (不変条件 exchangeBound)
   - ignoreVerifier: 交換の code_verifier を照合しない (不変条件 exchangeBound)
 
+#### rfc6749/token-request/grant-type: grant_type を authorization_code とする
+
+- 強さ: REQUIRED (必須)
+- 主体: RP
+- 条件: 認可コードの交換
+- 節: 4.1.3 https://www.rfc-editor.org/rfc/rfc6749.html#section-4.1.3
+- 引用: REQUIRED. Value MUST be set to "authorization_code". (原文を取得して照合した)
+- 適用しない。理由: RP が主体である。authorization_code 以外の grant_type は、checkTokenRequest が unsupported_grant_type で拒否する。
+- 適用する制約:
+  - なし
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
+
 #### rfc6749/token-request/lead-in: アクセストークンリクエストで次の項目を行う (リスト冒頭)
 
 - 強さ: MUST (必須)
@@ -1803,9 +2130,10 @@
 - 節: 4.1.3 https://www.rfc-editor.org/rfc/rfc6749.html#section-4.1.3
 - 引用: ensure that the "redirect_uri" parameter is present if the "redirect_uri" parameter was included in the initial authorization request as described in Section 4.1.1, and if included ensure that their values are identical (原文を取得して照合した)
 - 適用する制約:
-  - session/exchange/redirect-uri-match 交換の redirect_uri は、認可リクエストの値と一致する [条件、関数 redirectMatches]。要求の一部だけを適用する。理由: 値の一致だけを扱う。モデルの交換は redirect_uri を必ず持つため、欠落の検査は無い。
+  - session/exchange/redirect-uri-match 交換の redirect_uri は、認可リクエストの値と一致する [条件、関数 redirectMatches]。要求の一部だけを適用する。理由: 値の一致だけを扱う。欠落は checkTokenRequest が扱う。
+  - session/token-request/redirect-uri-missing redirect_uri が無ければ、invalid_request の失敗にする [match 全体、関数 checkTokenRequest]。要求の一部だけを適用する。理由: 欠落だけを扱う。値の一致は redirectMatches が扱う。
 - 確認する不変条件:
-  - session/invariant/exchange-bound 束縛した値と一致しない交換は成功しない。client_id、redirect_uri、code_verifier、有効期限を照合する [exchangeBound]。要求の一部だけを適用する。理由: 値の一致だけを扱う。モデルの交換は redirect_uri を必ず持つため、欠落の検査は無い。
+  - session/invariant/exchange-bound 束縛した値と一致しない交換は成功しない。client_id、redirect_uri、code_verifier、有効期限を照合する [exchangeBound]。要求の一部だけを適用する。理由: 値の一致だけを扱う。欠落は checkTokenRequest が扱う。
 - 検出する変異:
   - acceptMissingVerifier: code_challenge があるコードを、code_verifier なしで交換できる (不変条件 exchangeBound)
   - acceptPkceDowngrade: code_challenge の無いコードを、code_verifier を付けて交換できる (不変条件 exchangeBound)
@@ -1826,12 +2154,64 @@
 - 引用: require client authentication for confidential clients or for any client that was issued client credentials (原文を取得して照合した)
 - 適用する制約:
   - session/exchange/client-authenticated 認可コードを調べる前にクライアントを認証し、失敗したら invalid_client を返す [条件、関数 exchangeCode]。要求どおりに適用する
+  - session/token-request/client-authenticated クライアントを認証できなければ、code を調べる前に invalid_client の失敗にする [条件、関数 checkTokenRequest]。要求どおりに適用する
 - 確認する不変条件:
   - session/invariant/grant-authenticated 登録した方法と client_secret で認証した機密クライアントか、認証情報を付けない公開クライアントだけが、コードを交換できる [grantAuthenticated]。要求どおりに適用する
+  - session/invariant/token-request-checked コードを調べるのは、形式が正しく、grant_type が authorization_code で、クライアントを認証でき、code と redirect_uri があるトークンリクエストだけである。認証の失敗は、ほかの誤りが無ければ invalid_client になる [tokenRequestChecked]。要求どおりに適用する
 - 検出する変異:
+  - acceptAnyGrantType: authorization_code 以外の grant_type を受け付ける (不変条件 tokenRequestChecked)
   - ignoreAuthenticationMethod: client_secret が一致すれば、登録と異なる認証の方法も受け付ける (不変条件 grantAuthenticated)
   - ignoreClientSecret: 認証の方法だけを確認し、client_secret の値を照合しない (不変条件 grantAuthenticated)
   - skipClientAuthentication: クライアント認証の結果を確認しない (不変条件 grantAuthenticated)
+  - skipTokenClientAuth: トークンリクエストの検証で、クライアントを認証しない (不変条件 tokenRequestChecked)
+
+#### rfc6749/token-response/expires-in: アクセストークンの有効期間を知らせる
+
+- 強さ: RECOMMENDED (推奨)
+- 主体: 明示なし
+- 条件: 成功したトークン応答
+- 節: 5.1 https://www.rfc-editor.org/rfc/rfc6749.html#section-5.1
+- 引用: RECOMMENDED. The lifetime in seconds of the access token. (原文を取得して照合した)
+- 適用しない。理由: RECOMMENDED だが、アクセストークンの有効期限がモデルに無いため、expires_in を返さない。
+- 適用する制約:
+  - なし
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
+
+#### rfc6749/token-response/no-store: 秘密を含む応答に Cache-Control と Pragma を付ける
+
+- 強さ: MUST (必須)
+- 主体: OP
+- 条件: トークン、認証情報、秘密の情報を含む応答
+- 節: 5.1 https://www.rfc-editor.org/rfc/rfc6749.html#section-5.1
+- 引用: The authorization server MUST include the HTTP "Cache-Control" response header field [RFC2616] with a value of "no-store" in any response containing tokens, credentials, or other sensitive information, as well as the "Pragma" response header field [RFC2616] with a value of "no-cache". (原文を取得して照合した)
+- 適用する制約:
+  - session/http/no-cache トークンエンドポイントの応答に、HTTP/1.0 のためのキャッシュの禁止も付ける [定数、定数 noCache]。要求どおりに適用する
+  - session/http/no-store トークンエンドポイントの応答をキャッシュさせない [定数、定数 noStore]。要求どおりに適用する
+- 確認する不変条件:
+  - session/invariant/token-endpoint-responses コードを交換できなければ、認証の失敗は HTTP 401 と invalid_client と Basic の WWW-Authenticate で、ほかは HTTP 400 と invalid_grant で返す。どの応答もキャッシュさせない [tokenEndpointResponses]。要求どおりに適用する
+- 検出する変異:
+  - cacheableTokens: トークン応答の Cache-Control を no-cache にする (不変条件 tokenEndpointResponses)
+  - dropChallenge: HTTP 401 の応答に WWW-Authenticate を付けない (不変条件 tokenEndpointResponses)
+  - invalidClientAs400: クライアントの認証の失敗を HTTP 400 で返す (不変条件 tokenEndpointResponses)
+
+#### rfc6749/token-response/scope: 要求と異なる scope を与えたら、応答の scope で知らせる
+
+- 強さ: REQUIRED (必須)
+- 主体: 明示なし
+- 条件: 成功したトークン応答
+- 節: 5.1 https://www.rfc-editor.org/rfc/rfc6749.html#section-5.1
+- 引用: OPTIONAL, if identical to the scope requested by the client; otherwise, REQUIRED. (原文を取得して照合した)
+- 適用する制約:
+  - session/http/granted-scope トークン応答の scope を openid とする [定数、定数 grantedScope]。要求どおりに適用する
+- 確認する不変条件:
+  - session/invariant/token-endpoint-responses コードを交換できなければ、認証の失敗は HTTP 401 と invalid_client と Basic の WWW-Authenticate で、ほかは HTTP 400 と invalid_grant で返す。どの応答もキャッシュさせない [tokenEndpointResponses]。要求どおりに適用する
+- 検出する変異:
+  - cacheableTokens: トークン応答の Cache-Control を no-cache にする (不変条件 tokenEndpointResponses)
+  - dropChallenge: HTTP 401 の応答に WWW-Authenticate を付けない (不変条件 tokenEndpointResponses)
+  - invalidClientAs400: クライアントの認証の失敗を HTTP 400 で返す (不変条件 tokenEndpointResponses)
 
 ### RFC 7636
 
@@ -2307,6 +2687,29 @@
 - 検出する変異:
   - なし
 
+### RFC 8414
+
+- 識別子: rfc8414
+- 版: RFC 8414
+- URL: https://www.rfc-editor.org/rfc/rfc8414.html
+- 強さの語の解釈の宣言: 節 1.1 https://www.rfc-editor.org/rfc/rfc8414.html#section-1.1
+  - 引用: when, and only when, they appear in all capitals, as shown here. (原文を取得して照合した)
+
+#### rfc8414/metadata/code-challenge-methods: 対応する code_challenge_method を公開する
+
+- 強さ: OPTIONAL (任意)
+- 主体: 明示なし
+- 条件: メタデータ
+- 節: 2 https://www.rfc-editor.org/rfc/rfc8414.html#section-2
+- 引用: OPTIONAL. JSON array containing a list of Proof Key for Code Exchange (PKCE) [RFC7636] code challenge methods supported by this authorization server. (原文を取得して照合した)
+- 適用する制約:
+  - session/support/challenge-methods 対応する code_challenge_method を S256 だけとし、メタデータで公開する [定数、定数 supportedChallengeMethods]。要求どおりに適用する
+- 確認する不変条件:
+  - session/invariant/metadata-consistent メタデータの issuer は、発行した ID Token の iss と認可応答の iss に一致する。操作待ちかコード発行済みのリクエストが使う response_type と code_challenge_method は、メタデータにある [metadataConsistent]。要求どおりに適用する
+- 検出する変異:
+  - hideIssuerSupport: iss への対応を、メタデータで否定する (不変条件 metadataConsistent)
+  - wrongMetadataIssuer: メタデータの issuer を、ID Token の iss と異なる値にする (不変条件 metadataConsistent)
+
 ### RFC 9110
 
 - 識別子: rfc9110
@@ -2314,6 +2717,23 @@
 - URL: https://www.rfc-editor.org/rfc/rfc9110.html
 - 強さの語の解釈の宣言: 節 2.2 https://www.rfc-editor.org/rfc/rfc9110.html#section-2.2
   - 引用: when, and only when, they appear in all capitals, as shown here. (原文を取得して照合した)
+
+#### rfc9110/authentication/www-authenticate: 401 の応答に WWW-Authenticate を付ける
+
+- 強さ: MUST (必須)
+- 主体: OP
+- 条件: 401 を返すとき
+- 節: 11.6.1 https://www.rfc-editor.org/rfc/rfc9110.html#section-11.6.1
+- 引用: A server generating a 401 (Unauthorized) response MUST send a WWW-Authenticate header field containing at least one challenge. (原文を取得して照合した)
+- 適用する制約:
+  - session/http/client-challenge 401 の応答に、Basic の WWW-Authenticate を付ける [定数、定数 clientChallenge]。要求どおりに適用する
+  - session/http/token-error トークンエンドポイントのエラーは HTTP 400 とし、invalid_client だけを HTTP 401 と WWW-Authenticate で返す [match 全体、関数 tokenErrorResponse]。要求どおりに適用する
+- 確認する不変条件:
+  - session/invariant/token-endpoint-responses コードを交換できなければ、認証の失敗は HTTP 401 と invalid_client と Basic の WWW-Authenticate で、ほかは HTTP 400 と invalid_grant で返す。どの応答もキャッシュさせない [tokenEndpointResponses]。要求どおりに適用する
+- 検出する変異:
+  - cacheableTokens: トークン応答の Cache-Control を no-cache にする (不変条件 tokenEndpointResponses)
+  - dropChallenge: HTTP 401 の応答に WWW-Authenticate を付けない (不変条件 tokenEndpointResponses)
+  - invalidClientAs400: クライアントの認証の失敗を HTTP 400 で返す (不変条件 tokenEndpointResponses)
 
 #### rfc9110/userinfo/recipient-treat-as-error: 受信者は userinfo の存在を誤りとして扱う
 
@@ -2357,6 +2777,76 @@
   - なし
 - 検出する変異:
   - なし
+
+### RFC 9207
+
+- 識別子: rfc9207
+- 版: RFC 9207
+- URL: https://www.rfc-editor.org/rfc/rfc9207.html
+- 強さの語の解釈の宣言: 節 1.1 https://www.rfc-editor.org/rfc/rfc9207.html#section-1.1
+  - 引用: when, and only when, they appear in all capitals, as shown here. (原文を取得して照合した)
+
+#### rfc9207/iss/https-url: iss を、クエリとフラグメントを含まない https の URL とする
+
+- 強さ: MUST (必須)
+- 主体: 明示なし
+- 条件: 認可応答の iss
+- 節: 2 https://www.rfc-editor.org/rfc/rfc9207.html#section-2
+- 引用: Its value MUST be a URL that uses the "https" scheme without any query or fragment components. (原文を取得して照合した)
+- 未対応: 不変条件が無い。理由: 設定の規則 (issuerAllowed) で、起動時に確認する。設定の値は状態に無いため、不変条件は無い。
+- 適用する制約:
+  - session/config/issuer 発行者の識別子は https の URL で、クエリもフラグメントも userinfo も含まない [条件、関数 issuerAllowed]。要求どおりに適用する
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
+
+#### rfc9207/iss/included: 認可応答に iss を含める
+
+- 強さ: MUST (必須)
+- 主体: OP
+- 条件: 成功と失敗の認可応答
+- 節: 2 https://www.rfc-editor.org/rfc/rfc9207.html#section-2
+- 引用: an authorization server supporting this specification MUST indicate its identity by including the iss parameter in the response. (原文を取得して照合した)
+- 適用する制約:
+  - session/config/issuer-value 発行者の識別子を、配備ごとに1つ決める [定数、定数 issuer]。要求どおりに適用する
+- 確認する不変条件:
+  - session/invariant/authorization-response リダイレクトの応答は、登録と一致した宛先に HTTP 303 で返し、発行者と、リクエストと同じ state と、コードかエラーの一方を持つ。宛先を信頼できない失敗は、リダイレクトしない [authorizationResponseBound]。要求どおりに適用する
+- 検出する変異:
+  - dropClientState: 認可応答に state を含めない (不変条件 authorizationResponseBound)
+  - redirectUntrusted: 宛先を信頼できない失敗を、リダイレクトで返す (不変条件 authorizationResponseBound)
+  - redirectWith307: 認可応答を HTTP 307 で返す (不変条件 authorizationResponseBound)
+  - wrongResponseIssuer: 認可応答の iss に、発行者ではない URL を入れる (不変条件 authorizationResponseBound)
+
+#### rfc9207/metadata/iss-supported: iss への対応をメタデータで示す
+
+- 強さ: MUST (必須)
+- 主体: OP
+- 条件: メタデータを公開するとき
+- 節: 2.3 https://www.rfc-editor.org/rfc/rfc9207.html#section-2.3
+- 引用: The server MUST indicate its support for the iss parameter by setting the metadata parameter authorization_response_iss_parameter_supported, defined in Section 3, to true. (原文を取得して照合した)
+- 適用する制約:
+  - session/support/iss-parameter 認可応答の iss への対応を、メタデータで示す [定数、定数 issInResponseSupported]。要求どおりに適用する
+- 確認する不変条件:
+  - session/invariant/metadata-consistent メタデータの issuer は、発行した ID Token の iss と認可応答の iss に一致する。操作待ちかコード発行済みのリクエストが使う response_type と code_challenge_method は、メタデータにある [metadataConsistent]。要求どおりに適用する
+- 検出する変異:
+  - hideIssuerSupport: iss への対応を、メタデータで否定する (不変条件 metadataConsistent)
+  - wrongMetadataIssuer: メタデータの issuer を、ID Token の iss と異なる値にする (不変条件 metadataConsistent)
+
+#### rfc9207/metadata/issuer-identical: メタデータの issuer を、iss と同じ値にする
+
+- 強さ: MUST (必須)
+- 主体: 明示なし
+- 条件: メタデータを公開するとき
+- 節: 2.3 https://www.rfc-editor.org/rfc/rfc9207.html#section-2.3
+- 引用: issuer MUST be identical to the iss parameter's value. (原文を取得して照合した)
+- 適用する制約:
+  - session/config/issuer-value 発行者の識別子を、配備ごとに1つ決める [定数、定数 issuer]。要求どおりに適用する
+- 確認する不変条件:
+  - session/invariant/metadata-consistent メタデータの issuer は、発行した ID Token の iss と認可応答の iss に一致する。操作待ちかコード発行済みのリクエストが使う response_type と code_challenge_method は、メタデータにある [metadataConsistent]。要求どおりに適用する
+- 検出する変異:
+  - hideIssuerSupport: iss への対応を、メタデータで否定する (不変条件 metadataConsistent)
+  - wrongMetadataIssuer: メタデータの issuer を、ID Token の iss と異なる値にする (不変条件 metadataConsistent)
 
 ### RFC 9700
 
@@ -2415,13 +2905,13 @@
 - 条件: なし
 - 節: 2.1.1 https://www.rfc-editor.org/rfc/rfc9700.html#section-2.1.1
 - 引用: Authorization servers MUST provide a way to detect their support for PKCE (原文を取得して照合した)
-- 未対応: 制約と不変条件が無い。理由: OP のメタデータ (code_challenge_methods_supported) を返す処理がモデルに無いため、制約も、確認する不変条件も無い。
 - 適用する制約:
-  - なし
+  - session/support/challenge-methods 対応する code_challenge_method を S256 だけとし、メタデータで公開する [定数、定数 supportedChallengeMethods]。要求どおりに適用する
 - 確認する不変条件:
-  - なし
+  - session/invariant/metadata-consistent メタデータの issuer は、発行した ID Token の iss と認可応答の iss に一致する。操作待ちかコード発行済みのリクエストが使う response_type と code_challenge_method は、メタデータにある [metadataConsistent]。要求どおりに適用する
 - 検出する変異:
-  - なし
+  - hideIssuerSupport: iss への対応を、メタデータで否定する (不変条件 metadataConsistent)
+  - wrongMetadataIssuer: メタデータの issuer を、ID Token の iss と異なる値にする (不変条件 metadataConsistent)
 
 #### rfc9700/pkce/downgrade: code_challenge が無かったコードに、code_verifier を付けた交換を拒否する
 
@@ -2565,6 +3055,40 @@
 - 検出する変異:
   - registerWebHttp: 登録時の規則を通らない登録として、web のクライアントに http の redirect_uri が登録されている (不変条件 webSecureScheme)
 
+#### rfc9700/redirect/no-307: 認可の応答で HTTP 307 を使わない
+
+- 強さ: MUST NOT (必須)
+- 主体: OP
+- 条件: 利用者の認証情報を含みうるリクエストをリダイレクトするとき
+- 節: 4.12 https://www.rfc-editor.org/rfc/rfc9700.html#section-4.12
+- 引用: Authorization servers that redirect a request that potentially contains the user's credentials therefore MUST NOT use the HTTP 307 status code for redirection. (原文を取得して照合した)
+- 適用する制約:
+  - session/http/redirect-status 認可応答のリダイレクトには HTTP 303 を使う [定数、定数 redirectStatus]。要求どおりに適用する
+- 確認する不変条件:
+  - session/invariant/authorization-response リダイレクトの応答は、登録と一致した宛先に HTTP 303 で返し、発行者と、リクエストと同じ state と、コードかエラーの一方を持つ。宛先を信頼できない失敗は、リダイレクトしない [authorizationResponseBound]。要求どおりに適用する
+- 検出する変異:
+  - dropClientState: 認可応答に state を含めない (不変条件 authorizationResponseBound)
+  - redirectUntrusted: 宛先を信頼できない失敗を、リダイレクトで返す (不変条件 authorizationResponseBound)
+  - redirectWith307: 認可応答を HTTP 307 で返す (不変条件 authorizationResponseBound)
+  - wrongResponseIssuer: 認可応答の iss に、発行者ではない URL を入れる (不変条件 authorizationResponseBound)
+
+#### rfc9700/redirect/use-303: 認可の応答で HTTP 303 を使う
+
+- 強さ: SHOULD (推奨)
+- 主体: OP
+- 条件: 利用者の認証情報を含みうるリクエストをリダイレクトするとき
+- 節: 4.12 https://www.rfc-editor.org/rfc/rfc9700.html#section-4.12
+- 引用: server SHOULD use HTTP status code 303 (See Other). (原文を取得して照合した)
+- 適用する制約:
+  - session/http/redirect-status 認可応答のリダイレクトには HTTP 303 を使う [定数、定数 redirectStatus]。要求どおりに適用する
+- 確認する不変条件:
+  - session/invariant/authorization-response リダイレクトの応答は、登録と一致した宛先に HTTP 303 で返し、発行者と、リクエストと同じ state と、コードかエラーの一方を持つ。宛先を信頼できない失敗は、リダイレクトしない [authorizationResponseBound]。要求どおりに適用する
+- 検出する変異:
+  - dropClientState: 認可応答に state を含めない (不変条件 authorizationResponseBound)
+  - redirectUntrusted: 宛先を信頼できない失敗を、リダイレクトで返す (不変条件 authorizationResponseBound)
+  - redirectWith307: 認可応答を HTTP 307 で返す (不変条件 authorizationResponseBound)
+  - wrongResponseIssuer: 認可応答の iss に、発行者ではない URL を入れる (不変条件 authorizationResponseBound)
+
 ## 設計判断
 
 ### saniwa/account-selection/required-when-ambiguous: 対象が決まらないとき選択を必須とする
@@ -2675,6 +3199,7 @@
 - 理由: 登録済みのクライアントとコードの有効期間は、配備ごとに設定で渡す。規格の規則はこれらの値が正しいことを前提にする。規則に反する値で動かすと、検査した性質が成り立たないため、起動のときに確かめて拒否する。
 - 根拠にする制約:
   - session/config/code-lifetime 認可コードの有効期間は、1秒以上10分以下とする
+  - session/config/endpoints エンドポイントは互いに異なる https の URL で、クエリもフラグメントも userinfo も含まない
   - session/config/id-token-lifetime ID Token の有効期間は、1秒以上とする
   - session/config/issuer 発行者の識別子は https の URL で、クエリもフラグメントも userinfo も含まない
   - session/config/registered-clients 登録時の規則に反するクライアントを、設定で受け付けない
@@ -2686,6 +3211,8 @@
 - 理由: 発行者の識別子とエンドポイントの URL は配備ごとに異なる。URL の文字列を組み立てる規則は持たず、完成した URL を渡す。https で、userinfo とフラグメントを含まないことを、起動のときに確かめる。
 - 関係する要求: oidc-core/id-token/iss-url
 - 根拠にする制約:
+  - session/config/endpoints エンドポイントは互いに異なる https の URL で、クエリもフラグメントも userinfo も含まない
+  - session/config/endpoints-value エンドポイントの URL を、配備ごとに決める
   - session/config/issuer 発行者の識別子は https の URL で、クエリもフラグメントも userinfo も含まない
   - session/config/issuer-value 発行者の識別子を、配備ごとに1つ決める
   - session/server-uri/absolute 発行者の識別子とエンドポイントは、絶対 URI として解釈できる文字列である
@@ -2703,6 +3230,29 @@
 - 根拠にする不変条件:
   - session/invariant/consent-required 必要な同意なしにコードを発行しない。発行したアカウントとクライアントの組の同意が記録されている
 
+### saniwa/discovery/by-rule: メタデータは、設定と、検証に使う定数から作る
+
+- 理由: 公開する内容と実際の動作が食い違わないようにする。省略すると true とみなされる項目と、対応しない機能は、false を明示する。
+- 関係する要求: oidc-discovery/metadata/request-uri-default
+- 根拠にする制約:
+  - session/metadata-value/format メタデータの値は1文字以上64文字以下の ASCII の文字列である
+  - session/support/challenge-methods 対応する code_challenge_method を S256 だけとし、メタデータで公開する
+  - session/support/grant-types 対応する grant_type を authorization_code だけとする
+  - session/support/request-object request と request_uri に対応しないことを、メタデータで明示する
+  - session/support/response-types 対応する response_type を code だけとする
+  - session/support/scopes 対応する scope を openid だけとし、メタデータで公開する
+  - session/support/signing-algorithms ID Token の署名のアルゴリズムを RS256 だけとする
+- 根拠にする不変条件:
+  - session/invariant/metadata-consistent メタデータの issuer は、発行した ID Token の iss と認可応答の iss に一致する。操作待ちかコード発行済みのリクエストが使う response_type と code_challenge_method は、メタデータにある
+
+### saniwa/discovery/distinct-endpoints: エンドポイントの URL は、互いに異なる
+
+- 理由: 同じ URL を2つの用途に使うと、リクエストをどちらで処理するか決まらない。
+- 根拠にする制約:
+  - session/config/endpoints エンドポイントは互いに異なる https の URL で、クエリもフラグメントも userinfo も含まない
+- 根拠にする不変条件:
+  - なし
+
 ### saniwa/duration/range: 期間の範囲を0秒から86400秒とする
 
 - 理由: max_age と有効期間の範囲を定める要求は取得したデータに無い。モデルでは期間を有限の秒数にするため、0秒以上86400秒以下 (1日) と決めた。
@@ -2717,6 +3267,7 @@
 - 関係する要求: rfc6749/code/revoke-tokens-on-reuse
 - 根拠にする制約:
   - session/exchange/client-authenticated 認可コードを調べる前にクライアントを認証し、失敗したら invalid_client を返す
+  - session/token-request/client-authenticated クライアントを認証できなければ、code を調べる前に invalid_client の失敗にする
 - 根拠にする不変条件:
   - session/invariant/replay-revokes-tokens 認証に成功したクライアントが再提示したコードのトークンは有効でない
   - session/invariant/revoked-only-by-authenticated クライアント認証に失敗したコードの再提示で、トークンを失効させない
@@ -2807,6 +3358,11 @@
 - 理由: 規則は、これらの文字列を等価比較するか、そのまま写すだけである。一致する値と一致しない値があれば、判定の分岐をすべて通る。
 - 根拠にする制約:
   - session/model/challenge-method-representatives code_challenge_method を代表値で検査する
+  - session/model/client-state-representatives 認可リクエストの state を代表値で検査する
+  - session/model/error-code-representatives エラーコードを代表値で検査する
+  - session/model/grant-type-representatives grant_type を代表値で検査する
+  - session/model/header-value-representatives 応答のヘッダーの値を代表値で検査する
+  - session/model/metadata-value-representatives メタデータの値を代表値で検査する
   - session/model/nonce-representatives nonce を代表値で検査する
   - session/model/response-type-representatives response_type を代表値で検査する
   - session/model/scope-openid-table scope に openid があるかの判定を、代表値の対応表に置き換える
@@ -2876,6 +3432,8 @@
 - 関係する要求: oidc-core/id-token/nonce
 - 根拠にする制約:
   - session/challenge-method/format code_challenge_method は64文字以下の ASCII の文字列である。空文字列は、パラメーターが無いことを表す
+  - session/client-state/format 認可リクエストの state は1文字以上2048文字以下の ASCII の文字列である
+  - session/grant-type/format grant_type は256文字以下の ASCII の文字列である。空文字列は、パラメーターが無いことを表す
   - session/nonce/format nonce は1文字以上512文字以下の ASCII の文字列である
   - session/response-type/format response_type は64文字以下の ASCII の文字列である。空文字列は、パラメーターが無いことを表す
   - session/scope-param/format scope は1024文字以下の ASCII の文字列である。空文字列は、パラメーターが無いことを表す
@@ -2907,6 +3465,7 @@
 - 関係する要求: rfc7636/code-challenge-method/default、rfc7636/code-challenge-method/unsupported-error
 - 根拠にする制約:
   - session/pkce/method-supported code_challenge があれば、code_challenge_method は S256 でなければならない。省略は plain を意味するため受け付けない
+  - session/support/challenge-methods 対応する code_challenge_method を S256 だけとし、メタデータで公開する
 - 根拠にする不変条件:
   - session/invariant/unsupported-parameters-rejected 形式に合わないか重複したパラメーター、request、request_uri、code 以外の response_type、openid の無い scope、S256 以外の code_challenge_method を含むリクエストは、操作待ちにもコード発行済みにもならず、対応するエラーで失敗する
 
@@ -3155,6 +3714,37 @@
 - 根拠にする不変条件:
   - session/invariant/foreign-browser-denied 開始元と異なるブラウザの操作で、リクエストが進まない
 
+### saniwa/response/as-data: HTTP の応答は、状態コードとヘッダーと値を持つレコードとして、規則が決める
+
+- 理由: どの言語の実装も同じ応答を返すように、状態コード、エラーコード、ヘッダーの値を DSL に置く。プラグインは、レコードを HTTP の文字列に書き出すだけで、条件を持たない。
+- 根拠にする制約:
+  - session/header-value/format 応答のヘッダーの値は1文字以上256文字以下の ASCII の文字列である
+  - session/http/authorization-response 操作待ちなら画面を求め、コードを発行したか失敗したら、その結果をブラウザに返す
+  - session/http/redirect-error 宛先を検証した後の失敗は、エラーをリダイレクトで返す
+  - session/http/success-status 成功したトークン応答には HTTP 200 を使う
+- 根拠にする不変条件:
+  - session/invariant/authorization-response リダイレクトの応答は、登録と一致した宛先に HTTP 303 で返し、発行者と、リクエストと同じ state と、コードかエラーの一方を持つ。宛先を信頼できない失敗は、リダイレクトしない
+
+### saniwa/response/error-page: リダイレクトできない認可リクエストには、HTTP 400 を返す
+
+- 理由: クライアントか宛先を信頼できないため、利用者のブラウザに直接返す。状態コードを規格は定めない。client_id か redirect_uri が無いか重複したときも、同じ応答を返す。
+- 関係する要求: rfc6749/redirect-error/inform-owner
+- 根拠にする制約:
+  - session/http/bad-request-status リダイレクトできない認可リクエストと、トークンエンドポイントのエラーには HTTP 400 を使う
+  - session/http/no-redirect 宛先を信頼できない失敗は、リダイレクトせずに返す
+- 根拠にする不変条件:
+  - session/invariant/authorization-response リダイレクトの応答は、登録と一致した宛先に HTTP 303 で返し、発行者と、リクエストと同じ state と、コードかエラーの一方を持つ。宛先を信頼できない失敗は、リダイレクトしない
+
+### saniwa/response/iss: すべての認可応答に iss を付け、RFC 9207 に対応する
+
+- 理由: 複数の OP を使うクライアントが、応答を返した OP を確かめられるようにする。成功と失敗のどちらにも付ける。iss を知らないクライアントは無視するため、付けて困ることは無い。
+- 関係する要求: rfc9207/iss/included、rfc9207/metadata/iss-supported
+- 根拠にする制約:
+  - session/config/issuer-value 発行者の識別子を、配備ごとに1つ決める
+  - session/support/iss-parameter 認可応答の iss への対応を、メタデータで示す
+- 根拠にする不変条件:
+  - session/invariant/authorization-response リダイレクトの応答は、登録と一致した宛先に HTTP 303 で返し、発行者と、リクエストと同じ state と、コードかエラーの一方を持つ。宛先を信頼できない失敗は、リダイレクトしない
+
 ### saniwa/scope/openid-only: openid を含まない認可リクエストは、invalid_scope で拒否する
 
 - 理由: scope に openid が無いときの動作を、Core は定めない。ID Token を返さない OAuth 2.0 の認可リクエストは扱わず、拒否する。発行したすべてのコードが、認証リクエストに対するものになる。openid 以外の値は理解しないため、無視する。
@@ -3162,6 +3752,7 @@
 - 根拠にする制約:
   - session/parameter/scope-openid scope に openid が無ければ、invalid_scope の失敗にする
   - session/scope/openid 認可リクエストの scope は openid を含む。理解しない値は無視する
+  - session/support/scopes 対応する scope を openid だけとし、メタデータで公開する
 - 根拠にする不変条件:
   - session/invariant/unsupported-parameters-rejected 形式に合わないか重複したパラメーター、request、request_uri、code 以外の response_type、openid の無い scope、S256 以外の code_challenge_method を含むリクエストは、操作待ちにもコード発行済みにもならず、対応するエラーで失敗する
 
@@ -3206,6 +3797,34 @@
 - 根拠にする不変条件:
   - なし
 
+### saniwa/token-endpoint/check-order: トークンリクエストは、形式、grant_type、クライアントの認証、code と redirect_uri の順に確かめる
+
+- 理由: 誤りが2つ以上あるとき、どのエラーを返すかを規格は定めない。コードについての情報は、クライアントを認証した後にだけ返す。
+- 根拠にする制約:
+  - session/token-request/client-missing クライアントを特定できなければ、invalid_client の失敗にする
+  - session/token-request/malformed 形式の誤り、パラメーターの重複、2つ以上の認証の方法は、invalid_request の失敗にする
+- 根拠にする不変条件:
+  - session/invariant/token-request-checked コードを調べるのは、形式が正しく、grant_type が authorization_code で、クライアントを認証でき、code と redirect_uri があるトークンリクエストだけである。認証の失敗は、ほかの誤りが無ければ invalid_client になる
+
+### saniwa/token-endpoint/invalid-client-401: invalid_client には、認証の方法によらず HTTP 401 を返す
+
+- 理由: 401 が必須なのは Authorization ヘッダーで認証を試みたときだけで、ほかの方法では任意である。場合を分けず、いつも 401 と Basic の WWW-Authenticate を返す。
+- 関係する要求: rfc6749/token-error/invalid-client-401-may、rfc6749/token-error/invalid-client-401-must
+- 根拠にする制約:
+  - session/http/token-error トークンエンドポイントのエラーは HTTP 400 とし、invalid_client だけを HTTP 401 と WWW-Authenticate で返す
+  - session/http/unauthorized-status クライアントの認証の失敗には HTTP 401 を使う
+- 根拠にする不変条件:
+  - session/invariant/token-endpoint-responses コードを交換できなければ、認証の失敗は HTTP 401 と invalid_client と Basic の WWW-Authenticate で、ほかは HTTP 400 と invalid_grant で返す。どの応答もキャッシュさせない
+
+### saniwa/token-response/scope: トークン応答の scope は、いつも openid とする
+
+- 理由: 理解しない scope を無視するため、与える scope は要求と異なりうる。場合を分けず、いつも応答に含める。
+- 関係する要求: rfc6749/token-response/scope
+- 根拠にする制約:
+  - session/http/granted-scope トークン応答の scope を openid とする
+- 根拠にする不変条件:
+  - session/invariant/token-endpoint-responses コードを交換できなければ、認証の失敗は HTTP 401 と invalid_client と Basic の WWW-Authenticate で、ほかは HTTP 400 と invalid_grant で返す。どの応答もキャッシュさせない
+
 ### saniwa/token/of-code: コードから発行したトークンは、使用済みのコードに記録した識別子で特定する
 
 - 理由: 1つのコードからはトークンを最大1つ発行するため、すべてのトークンを調べる必要がない。すべてを調べると、再提示のたびにトークンの総数に比例した読み出しが起きる。すべてのトークンを対象に、失効していることを不変条件 replayRevokesTokens で確認する。
@@ -3247,11 +3866,19 @@
 どのアクション、定数、不変条件からも呼ばれない関数の中の制約は、適用済みと数えない。モデルの外から呼ぶ関数は、公開する関数として宣言し、宣言したものは数える。
 
 - 公開する関数:
+  - authorizationResponse
+  - checkTokenRequest
   - codeLifetimeAllowed
+  - endpointsAllowed
+  - errorPage
   - idTokenLifetimeAllowed
   - issuerAllowed
+  - providerMetadata
   - registeredClientsAllowed
   - registrationFindings
+  - tokenErrorOf
+  - tokenErrorResponse
+  - tokenResponse
 - 数えなくなった制約:
   - なし
 
@@ -3259,6 +3886,7 @@
 
 OP が主体か主体が明示されていない必須の要求のうち、適用する制約が無いか、確認する不変条件も到達確認も無いものを、理由つきで載せる。
 
+- oidc-core/authorization-endpoint/get-and-post: 制約と不変条件が無い。HTTP のメソッドはモデルに無い。HTTP のプラグインが GET と POST を受け付け、試験で確認する。
 - oidc-core/id-token/aud: 制約が無い。aud は、コードが持つ client_id の代入で、条件を持たないため、制約は無い。交換したクライアントとの一致を、不変条件 (idTokenBound) で確認する。
 - oidc-core/id-token/iat: 制約が無い。iat は、交換の時刻の代入で、条件を持たないため、制約は無い。交換の時刻との一致を、不変条件 (idTokenBound) で確認する。
 - oidc-core/id-token/signed: 制約と不変条件が無い。署名はプラグインが行う。モデルは ID Token の内容までを扱い、署名した文字列を持たないため、制約も不変条件も無い。
@@ -3268,16 +3896,21 @@ OP が主体か主体が明示されていない必須の要求のうち、適�
 - oidc-core/prompt-consent/error-if-cannot: 不変条件が無い。同意を得られない場合のうち、利用者の取り消しだけを access_denied で失敗にする (cancelRequest)。prompt=consent は prompt=none と併用できず、この併用は invalid_request で拒否する。取り消しで失敗することを確認する不変条件は無く、到達確認 (reachCancelled) で到達できることだけを確認する。
 - oidc-core/prompt-login/error-if-cannot: 不変条件が無い。再認証できない場合のうち、利用者の取り消しは access_denied で失敗にし (cancelRequest)、id_token_hint と異なるアカウントでのログインは login_required で失敗にする (hintMismatch と settle)。prompt=login は prompt=none と併用できず、この併用は invalid_request で拒否する。これらの失敗を確認する不変条件は無く、到達確認 (reachCancelled、reachHintMismatch、reachConflictRejected) で到達できることだけを確認する。
 - oidc-core/prompt-select-account/error-if-cannot: 不変条件が無い。選択を得られない場合のうち、利用者の取り消しだけを access_denied で失敗にする (cancelRequest)。prompt=select_account は prompt=none と併用できず、この併用は invalid_request で拒否する。取り消しで失敗することを確認する不変条件は無く、到達確認 (reachCancelled) で到達できることだけを確認する。
+- oidc-core/token-response/id-token: 制約と不変条件が無い。ID Token の内容は交換の規則が必ず作り、トークンに持たせる。署名した文字列を id_token として応答に含めることは、HTTP のプラグインが行うため、制約も不変条件も無い。
+- oidc-discovery/configuration/json: 制約と不変条件が無い。メタデータの内容は規則 (providerMetadata) が決める。JSON への書き出しと Content-Type は HTTP のプラグインが行うため、制約も不変条件も無い。
+- oidc-discovery/metadata/authorization-endpoint-https: 不変条件が無い。設定の規則 (endpointsAllowed) で、起動時に確認する。設定の値は状態に無いため、不変条件は無い。
+- oidc-discovery/metadata/jwks-no-private-key: 制約と不変条件が無い。鍵はプラグインが持ち、モデルに無い。公開する JWK Set の内容は、プラグインの試験で確認する。
+- oidc-discovery/metadata/jwks-uri-https: 不変条件が無い。設定の規則 (endpointsAllowed) で、起動時に確認する。設定の値は状態に無いため、不変条件は無い。
+- oidc-discovery/metadata/token-endpoint-https: 不変条件が無い。設定の規則 (endpointsAllowed) で、起動時に確認する。設定の値は状態に無いため、不変条件は無い。
 - rfc6749/authorization-endpoint/empty-as-omitted: 不変条件が無い。response_type と scope は、空の値を無いものとして扱う (parameterError)。ほかのパラメーターの空の値は、HTTP のプラグインが規則に渡す前に除く。パラメーター全体について空の値を検査する不変条件は無い。
 - rfc6749/client-password/brute-force: 制約と不変条件が無い。モデルに認証の失敗の回数が無いため、総当たりを防ぐ制約も、確認する不変条件も無い。
 - rfc6749/client-password/tls: 制約と不変条件が無い。モデルに通信の経路が無いため、TLS を求める制約も、確認する不変条件も無い。
-- rfc6749/error-response/error-code: 制約と不変条件が無い。エラーコードは RedirectError の列挙値で表す。エラー応答の error パラメーターとしての必須と、ASCII の1つのコードであることは、モデルに応答の形式が無いため、制約も不変条件も無い。
 - rfc6749/redirect-endpoint/no-fragment: 不変条件が無い。フラグメントを含まないことは、登録時の規則 (registrationFindings) で確認する。モデルの検査の代表値にフラグメントを含む値は無く、モデル検査の不変条件では確認していない。
-- rfc6749/token-error/invalid-client-401-must: 制約と不変条件が無い。クライアント認証の失敗は invalid_client で表すが、モデルに HTTP の応答が無いため、401 と WWW-Authenticate を返す制約も、確認する不変条件も無い。
+- rfc6749/redirect-uri/query-retained: 制約と不変条件が無い。規則は、登録と一致した redirect_uri をそのまま宛先として返す。応答のパラメーターをクエリに加える処理は HTTP のプラグインが行うため、制約も不変条件も無い。
 - rfc7636/code-challenge/bind-to-code: 制約が無い。code_challenge を認可コードに紐づけることは、認可コードの作成時のフィールドの代入で、条件を持たない。紐づけを制約として書けないため、制約は無い。code_challenge_method は保持せず、S256 だけを扱う。交換で照合する不変条件 (exchangeBound) が、code_challenge の紐づけの欠落を間接的に検出する。
 - rfc7636/code-challenge/no-expose: 制約と不変条件が無い。code_challenge を他者が取り出せる形でクライアントのリクエストに含めないことは、モデルに通信の経路と第三者が無いため、扱っていない。
 - rfc8252/client-auth/shared-secret-as-public: 不変条件が無い。ネイティブクライアントの認証情報は、登録時の規則 (registrationFindings) で拒否する。モデル検査の不変条件では確認していない。
-- rfc9700/pkce/detect-support: 制約と不変条件が無い。OP のメタデータ (code_challenge_methods_supported) を返す処理がモデルに無いため、制約も、確認する不変条件も無い。
+- rfc9207/iss/https-url: 不変条件が無い。設定の規則 (issuerAllowed) で、起動時に確認する。設定の値は状態に無いため、不変条件は無い。
 
 ## 適用しない要求の一覧
 
@@ -3285,14 +3918,15 @@ OP が主体でない要求と、任意の要求のうち、どの制約も不�
 
 - oidc-core/client-auth/default-basic: 登録の入力で認証の方法を省略した場合の既定値である。モデルの登録内容は認証の方法を必ず持ち、省略を表さない。
 - oidc-core/redirect-uri/required: RP が主体である。モデルの認可リクエストは redirect_uri を必ず持つ。
-- oidc-core/token-request/redirect-uri-omitted: MAY で、モデルの交換は redirect_uri を必ず持つため、未指定の場合を扱わない。
+- oidc-core/token-request/redirect-uri-omitted: MAY で、redirect_uri の無い交換を受け付けない。checkTokenRequest が invalid_request で拒否する。
 - oidc-dcr/application-type/web-no-localhost: Implicit Grant を使う web クライアントに限る要求で、RP が主体である。モデルにグラント種別が無いため適用しない。web クライアントのホスト名の localhost は、設計判断により制限しない。
-- rfc6749/client-auth/single-method: RP が主体である。モデルの交換は認証情報を1つだけ持ち、複数の方法を同時に使う入力を表せない。複数の方法を含むリクエストに invalid_request を返す処理は、HTTP のリクエストの解釈がモデルに無いため扱わない。
+- rfc6749/client-auth/single-method: RP が主体である。2つの方法を使うリクエストは、HTTP のプラグインが形式の誤りとして規則に渡し、checkTokenRequest が invalid_request で拒否する。
 - rfc6749/redirect-endpoint/warn-without-tls: SHOULD で OP が主体だが、TLS を使えないときの警告は、画面の表示であり、ヘッドレスなモデルの範囲外である。redirect_uri は型の制約で https だけに限る。
 - rfc6749/redirect-error/inform-owner: SHOULD で OP が主体だが、資源所有者にエラーを知らせる画面の表示は、画面を持たないヘッドレスなモデルの範囲外である。リダイレクトを伴わない失敗は、失敗の状態として呼び出し側に返す。
 - rfc6749/token-endpoint/client-authenticate: クライアントが主体で、OP の動作ではない。OP が認証を求めることは、rfc6749/token-request/require-client-auth で扱う。
 - rfc6749/token-endpoint/unauthenticated-client-id: RP が主体である。モデルの交換は client_id を必ず持つ。
-- rfc6749/token-error/invalid-client-401-may: MAY で、HTTP の応答がモデルに無いため、401 を返す処理が無い。
+- rfc6749/token-request/grant-type: RP が主体である。authorization_code 以外の grant_type は、checkTokenRequest が unsupported_grant_type で拒否する。
+- rfc6749/token-response/expires-in: RECOMMENDED だが、アクセストークンの有効期限がモデルに無いため、expires_in を返さない。
 - rfc7636/code-challenge/required: RP が主体である。OP が code_challenge の無いリクエストを拒否する条件は、rfc7636/code-challenge/missing-error と設定が扱う。
 - rfc7636/code-verifier/entropy: SHOULD で RP が主体である。code_verifier の生成はモデルに無く、代表値だけで検査する。
 - rfc7636/s256/client-must-use: RP が主体である。モデルのクライアントは、code_challenge を送るときは S256 だけを使う。

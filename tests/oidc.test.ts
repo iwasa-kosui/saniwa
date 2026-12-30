@@ -54,7 +54,7 @@ describe("認可リクエストのパラメーターの検証", () => {
   const params = (changed: Readonly<Record<string, Value>>): Value =>
     record({
       browser: "b1", client: "c1", redirectUri: "https://client.example/callback", prompt: "", maxAge: none, idTokenHint: none,
-      codeChallenge: some("E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"), challengeMethod: "S256", nonce: none,
+      codeChallenge: some("E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"), challengeMethod: "S256", nonce: none, clientState: none,
       responseType: "code", scope: "openid", requestObject: tag("Absent"), malformed: false, ...changed,
     });
   const errorOf = (changed: Readonly<Record<string, Value>>): string => key(run("parameterError", params(changed)));
@@ -74,5 +74,53 @@ describe("認可リクエストのパラメーターの検証", () => {
     expect(errorOf({ requestObject: tag("Request") })).toBe(expected("RequestNotSupported"));
     expect(errorOf({ requestObject: tag("RequestUri") })).toBe(expected("RequestUriNotSupported"));
     expect(errorOf({ malformed: true, requestObject: tag("Request"), responseType: "token" })).toBe(expected("InvalidRequest"));
+  });
+});
+
+describe("トークンエンドポイントの規則", () => {
+  const uri = "https://client.example/callback";
+  const secret = tag("BasicCredentials", "secret-of-client-1");
+  const check = (changed: Readonly<Record<string, Value>>): string =>
+    key(run("checkTokenRequest", record({
+      malformed: false, grantType: "authorization_code", code: some("k1"), redirectUri: some(uri), verifier: none, client: some("c1"), credentials: secret, ...changed,
+    })));
+  const rejected = (name: string): string => key(tag("Err", tag(name)));
+
+  it("検証に通れば、コードの交換の入力にする", () => {
+    expect(check({})).toBe(key(tag("Ok", record({ code: "k1", input: record({ client: "c1", credentials: secret, redirectUri: uri, verifier: none }) }))));
+  });
+
+  it("誤りごとに、決めた順序でエラーを返す", () => {
+    expect(check({ malformed: true, client: none })).toBe(rejected("InvalidRequest"));
+    expect(check({ grantType: "", client: none })).toBe(rejected("InvalidRequest"));
+    expect(check({ grantType: "refresh_token", client: none })).toBe(rejected("UnsupportedGrantType"));
+    expect(check({ client: none })).toBe(rejected("InvalidClient"));
+    expect(check({ client: some("cx"), code: none })).toBe(rejected("InvalidClient"));
+    expect(check({ credentials: tag("NoCredentials") })).toBe(rejected("InvalidClient"));
+    expect(check({ code: none })).toBe(rejected("InvalidRequest"));
+    expect(check({ redirectUri: none })).toBe(rejected("InvalidRequest"));
+  });
+
+  it("該当するコードが無い交換は、無効なコードと同じ応答にする", () => {
+    for (const failure of [none, some(tag("InvalidGrant")), some(tag("CodeReplayed"))]) expect(key(run("tokenErrorOf", failure))).toBe(key(tag("InvalidGrant")));
+  });
+});
+
+describe("メタデータ", () => {
+  const metadata = run("providerMetadata");
+  const itemsOf = (name: string): readonly Value[] => {
+    const found = typeof metadata === "object" && "kind" in metadata && metadata.kind === "record" ? metadata.fields[name] : undefined;
+    if (typeof found !== "object" || !("kind" in found) || found.kind !== "set") throw new Error(name);
+    return found.items;
+  };
+
+  it("公開する prompt の値は、prompt の解釈が受け付ける値と一致する", () => {
+    const accepted = ["none", "login", "consent", "select_account", "create", "LOGIN", "bogus"].filter((x) => key(run("promptOfToken", x)) !== key(none));
+    expect([...itemsOf("promptValuesSupported")].sort()).toEqual([...accepted].sort());
+  });
+
+  it("公開する認証の方法は、登録できる認証の方法と同じ数である", () => {
+    const declared = sessionModule.types.find((t) => t.name === "ClientAuthentication");
+    expect(itemsOf("tokenEndpointAuthMethodsSupported")).toHaveLength(declared?.kind === "sum" ? declared.variants.length : 0);
   });
 });

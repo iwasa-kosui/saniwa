@@ -1,5 +1,5 @@
 import { defineRequirement } from "../../src/dsl/core.ts";
-import { oidcCore, oidcDcr, oidcPromptCreate, rfc3986, rfc6749, rfc7636, rfc8252, rfc9110, rfc9700 } from "./documents.ts";
+import { oidcCore, oidcDcr, oidcPromptCreate, rfc3986, rfc6749, rfc7636, rfc8252, rfc9110, rfc9700, oidcDiscovery, rfc8414, rfc9207 } from "./documents.ts";
 
 export const coreRequestValidation = defineRequirement({
   id: "oidc-core/auth-request/validate",
@@ -2053,6 +2053,396 @@ export const rfcParameterEmpty = defineRequirement({
   condition: "値の無いパラメーターを受け取ったとき",
 });
 
+export const coreTokenResponseIdToken = defineRequirement({
+  id: "oidc-core/token-response/id-token",
+  title: "トークン応答に ID Token を含める",
+  document: oidcCore,
+  section: "3.1.3.3",
+  url: "https://openid.net/specs/openid-connect-core-1_0.html#TokenResponse",
+  keyword: "MUST",
+  quote: "the following parameters MUST be included in the response:",
+  quoteVerified: true,
+  subject: "明示なし",
+  condition: "成功したトークン応答",
+});
+
+export const coreTokenTypeBearer = defineRequirement({
+  id: "oidc-core/token-response/token-type",
+  title: "token_type を Bearer とする",
+  document: oidcCore,
+  section: "3.1.3.3",
+  url: "https://openid.net/specs/openid-connect-core-1_0.html#TokenResponse",
+  keyword: "MUST",
+  quote: "response parameter value MUST be Bearer",
+  quoteVerified: true,
+  subject: "明示なし",
+  condition: "成功したトークン応答で、クライアントと別の種類を取り決めていないとき",
+});
+
+export const coreTokenResponseNoStore = defineRequirement({
+  id: "oidc-core/token-response/no-store",
+  title: "秘密を含むトークン応答をキャッシュさせない",
+  document: oidcCore,
+  section: "3.1.3.3",
+  url: "https://openid.net/specs/openid-connect-core-1_0.html#TokenResponse",
+  keyword: "MUST",
+  quote: "All Token Responses that contain tokens, secrets, or other sensitive information MUST include the following HTTP response header fields and values:",
+  quoteVerified: true,
+  subject: "明示なし",
+  condition: "トークンや秘密を含むトークン応答",
+});
+
+export const coreAuthorizationGetPost = defineRequirement({
+  id: "oidc-core/authorization-endpoint/get-and-post",
+  title: "認可エンドポイントで GET と POST を受け付ける",
+  document: oidcCore,
+  section: "3.1.2.1",
+  url: "https://openid.net/specs/openid-connect-core-1_0.html#AuthRequest",
+  keyword: "MUST",
+  quote: "Authorization Servers MUST support the use of the HTTP GET and POST methods",
+  quoteVerified: true,
+  subject: "OP",
+  condition: "認可エンドポイント",
+});
+
+export const rfcResponseState = defineRequirement({
+  id: "rfc6749/authorization-response/state",
+  title: "リクエストの state を、応答にそのまま含める",
+  document: rfc6749,
+  section: "4.1.2",
+  url: "https://www.rfc-editor.org/rfc/rfc6749.html#section-4.1.2",
+  keyword: "REQUIRED",
+  quote: "REQUIRED if the \"state\" parameter was present in the client authorization request. The exact value received from the client.",
+  quoteVerified: true,
+  subject: "明示なし",
+  condition: "認可リクエストに state があったときの、成功と失敗の応答 (4.1.2.1 に同じ文がある)",
+});
+
+export const rfcRedirectQueryRetained = defineRequirement({
+  id: "rfc6749/redirect-uri/query-retained",
+  title: "redirect_uri にあるクエリを残して、応答のパラメーターを加える",
+  document: rfc6749,
+  section: "3.1.2",
+  url: "https://www.rfc-editor.org/rfc/rfc6749.html#section-3.1.2",
+  keyword: "MUST",
+  quote: "which MUST be retained when adding additional query parameters.",
+  quoteVerified: true,
+  subject: "明示なし",
+  condition: "redirect_uri がクエリを含むとき",
+});
+
+export const rfcTokenNoStore = defineRequirement({
+  id: "rfc6749/token-response/no-store",
+  title: "秘密を含む応答に Cache-Control と Pragma を付ける",
+  document: rfc6749,
+  section: "5.1",
+  url: "https://www.rfc-editor.org/rfc/rfc6749.html#section-5.1",
+  keyword: "MUST",
+  quote: "The authorization server MUST include the HTTP \"Cache-Control\" response header field [RFC2616] with a value of \"no-store\" in any response containing tokens, credentials, or other sensitive information, as well as the \"Pragma\" response header field [RFC2616] with a value of \"no-cache\".",
+  quoteVerified: true,
+  subject: "OP",
+  condition: "トークン、認証情報、秘密の情報を含む応答",
+});
+
+export const rfcTokenScope = defineRequirement({
+  id: "rfc6749/token-response/scope",
+  title: "要求と異なる scope を与えたら、応答の scope で知らせる",
+  document: rfc6749,
+  section: "5.1",
+  url: "https://www.rfc-editor.org/rfc/rfc6749.html#section-5.1",
+  keyword: "REQUIRED",
+  quote: "OPTIONAL, if identical to the scope requested by the client; otherwise, REQUIRED.",
+  quoteVerified: true,
+  subject: "明示なし",
+  condition: "成功したトークン応答",
+});
+
+export const rfcTokenExpiresIn = defineRequirement({
+  id: "rfc6749/token-response/expires-in",
+  title: "アクセストークンの有効期間を知らせる",
+  document: rfc6749,
+  section: "5.1",
+  url: "https://www.rfc-editor.org/rfc/rfc6749.html#section-5.1",
+  keyword: "RECOMMENDED",
+  quote: "RECOMMENDED. The lifetime in seconds of the access token.",
+  quoteVerified: true,
+  subject: "明示なし",
+  condition: "成功したトークン応答",
+});
+
+export const rfcTokenErrorStatus = defineRequirement({
+  id: "rfc6749/token-error/status",
+  title: "トークンエンドポイントのエラーを HTTP 400 で返す",
+  document: rfc6749,
+  section: "5.2",
+  url: "https://www.rfc-editor.org/rfc/rfc6749.html#section-5.2",
+  keyword: "語なし",
+  quote: "The authorization server responds with an HTTP 400 (Bad Request) status code (unless specified otherwise)",
+  quoteVerified: true,
+  subject: "OP",
+  condition: "トークンエンドポイントのエラー応答",
+});
+
+export const rfcTokenInvalidRequest = defineRequirement({
+  id: "rfc6749/token-error/invalid-request",
+  title: "トークンエンドポイントの invalid_request の定義",
+  document: rfc6749,
+  section: "5.2",
+  url: "https://www.rfc-editor.org/rfc/rfc6749.html#section-5.2",
+  keyword: "語なし",
+  quote: "repeats a parameter, includes multiple credentials, utilizes more than one mechanism for authenticating the client, or is otherwise malformed.",
+  quoteVerified: true,
+  subject: "明示なし",
+  condition: "invalid_request の定義",
+});
+
+export const rfcUnsupportedGrantType = defineRequirement({
+  id: "rfc6749/token-error/unsupported-grant-type",
+  title: "unsupported_grant_type の定義",
+  document: rfc6749,
+  section: "5.2",
+  url: "https://www.rfc-editor.org/rfc/rfc6749.html#section-5.2",
+  keyword: "語なし",
+  quote: "The authorization grant type is not supported by the authorization server.",
+  quoteVerified: true,
+  subject: "明示なし",
+  condition: "unsupported_grant_type の定義",
+});
+
+export const rfcGrantTypeCode = defineRequirement({
+  id: "rfc6749/token-request/grant-type",
+  title: "grant_type を authorization_code とする",
+  document: rfc6749,
+  section: "4.1.3",
+  url: "https://www.rfc-editor.org/rfc/rfc6749.html#section-4.1.3",
+  keyword: "REQUIRED",
+  quote: "REQUIRED. Value MUST be set to \"authorization_code\".",
+  quoteVerified: true,
+  subject: "RP",
+  condition: "認可コードの交換",
+});
+
+export const rfc9110Unauthorized = defineRequirement({
+  id: "rfc9110/authentication/www-authenticate",
+  title: "401 の応答に WWW-Authenticate を付ける",
+  document: rfc9110,
+  section: "11.6.1",
+  url: "https://www.rfc-editor.org/rfc/rfc9110.html#section-11.6.1",
+  keyword: "MUST",
+  quote: "A server generating a 401 (Unauthorized) response MUST send a WWW-Authenticate header field containing at least one challenge.",
+  quoteVerified: true,
+  subject: "OP",
+  condition: "401 を返すとき",
+});
+
+export const rfc9207Iss = defineRequirement({
+  id: "rfc9207/iss/included",
+  title: "認可応答に iss を含める",
+  document: rfc9207,
+  section: "2",
+  url: "https://www.rfc-editor.org/rfc/rfc9207.html#section-2",
+  keyword: "MUST",
+  quote: "an authorization server supporting this specification MUST indicate its identity by including the iss parameter in the response.",
+  quoteVerified: true,
+  subject: "OP",
+  condition: "成功と失敗の認可応答",
+});
+
+export const rfc9207IssUrl = defineRequirement({
+  id: "rfc9207/iss/https-url",
+  title: "iss を、クエリとフラグメントを含まない https の URL とする",
+  document: rfc9207,
+  section: "2",
+  url: "https://www.rfc-editor.org/rfc/rfc9207.html#section-2",
+  keyword: "MUST",
+  quote: "Its value MUST be a URL that uses the \"https\" scheme without any query or fragment components.",
+  quoteVerified: true,
+  subject: "明示なし",
+  condition: "認可応答の iss",
+});
+
+export const rfc9207MetadataIssuer = defineRequirement({
+  id: "rfc9207/metadata/issuer-identical",
+  title: "メタデータの issuer を、iss と同じ値にする",
+  document: rfc9207,
+  section: "2.3",
+  url: "https://www.rfc-editor.org/rfc/rfc9207.html#section-2.3",
+  keyword: "MUST",
+  quote: "issuer MUST be identical to the iss parameter's value.",
+  quoteVerified: true,
+  subject: "明示なし",
+  condition: "メタデータを公開するとき",
+});
+
+export const rfc9207MetadataSupport = defineRequirement({
+  id: "rfc9207/metadata/iss-supported",
+  title: "iss への対応をメタデータで示す",
+  document: rfc9207,
+  section: "2.3",
+  url: "https://www.rfc-editor.org/rfc/rfc9207.html#section-2.3",
+  keyword: "MUST",
+  quote: "The server MUST indicate its support for the iss parameter by setting the metadata parameter authorization_response_iss_parameter_supported, defined in Section 3, to true.",
+  quoteVerified: true,
+  subject: "OP",
+  condition: "メタデータを公開するとき",
+});
+
+export const rfc9700No307 = defineRequirement({
+  id: "rfc9700/redirect/no-307",
+  title: "認可の応答で HTTP 307 を使わない",
+  document: rfc9700,
+  section: "4.12",
+  url: "https://www.rfc-editor.org/rfc/rfc9700.html#section-4.12",
+  keyword: "MUST NOT",
+  quote: "Authorization servers that redirect a request that potentially contains the user's credentials therefore MUST NOT use the HTTP 307 status code for redirection.",
+  quoteVerified: true,
+  subject: "OP",
+  condition: "利用者の認証情報を含みうるリクエストをリダイレクトするとき",
+});
+
+export const rfc9700Use303 = defineRequirement({
+  id: "rfc9700/redirect/use-303",
+  title: "認可の応答で HTTP 303 を使う",
+  document: rfc9700,
+  section: "4.12",
+  url: "https://www.rfc-editor.org/rfc/rfc9700.html#section-4.12",
+  keyword: "SHOULD",
+  quote: "server SHOULD use HTTP status code 303 (See Other).",
+  quoteVerified: true,
+  subject: "OP",
+  condition: "利用者の認証情報を含みうるリクエストをリダイレクトするとき",
+});
+
+export const rfc8414ChallengeMethods = defineRequirement({
+  id: "rfc8414/metadata/code-challenge-methods",
+  title: "対応する code_challenge_method を公開する",
+  document: rfc8414,
+  section: "2",
+  url: "https://www.rfc-editor.org/rfc/rfc8414.html#section-2",
+  keyword: "OPTIONAL",
+  quote: "OPTIONAL. JSON array containing a list of Proof Key for Code Exchange (PKCE) [RFC7636] code challenge methods supported by this authorization server.",
+  quoteVerified: true,
+  subject: "明示なし",
+  condition: "メタデータ",
+});
+
+export const discoveryIssuer = defineRequirement({
+  id: "oidc-discovery/metadata/issuer-identical",
+  title: "メタデータの issuer を、ID Token の iss と同じ値にする",
+  document: oidcDiscovery,
+  section: "3",
+  url: "https://openid.net/specs/openid-connect-discovery-1_0.html#ProviderMetadata",
+  keyword: "MUST",
+  quote: "This also MUST be identical to the iss Claim value in ID Tokens issued from this Issuer.",
+  quoteVerified: true,
+  subject: "明示なし",
+  condition: "issuer",
+});
+
+export const discoveryAuthorizationHttps = defineRequirement({
+  id: "oidc-discovery/metadata/authorization-endpoint-https",
+  title: "認可エンドポイントを https とする",
+  document: oidcDiscovery,
+  section: "3",
+  url: "https://openid.net/specs/openid-connect-discovery-1_0.html#ProviderMetadata",
+  keyword: "MUST",
+  quote: "This URL MUST use the https scheme and MAY contain port, path, and query parameter components. token_endpoint",
+  quoteVerified: true,
+  subject: "明示なし",
+  condition: "authorization_endpoint",
+});
+
+export const discoveryTokenHttps = defineRequirement({
+  id: "oidc-discovery/metadata/token-endpoint-https",
+  title: "トークンエンドポイントを https とする",
+  document: oidcDiscovery,
+  section: "3",
+  url: "https://openid.net/specs/openid-connect-discovery-1_0.html#ProviderMetadata",
+  keyword: "MUST",
+  quote: "This is REQUIRED unless only the Implicit Flow is used. This URL MUST use the https scheme",
+  quoteVerified: true,
+  subject: "明示なし",
+  condition: "token_endpoint",
+});
+
+export const discoveryJwksHttps = defineRequirement({
+  id: "oidc-discovery/metadata/jwks-uri-https",
+  title: "jwks_uri を https とする",
+  document: oidcDiscovery,
+  section: "3",
+  url: "https://openid.net/specs/openid-connect-discovery-1_0.html#ProviderMetadata",
+  keyword: "MUST",
+  quote: "document, which MUST use the https scheme. This contains the signing key(s)",
+  quoteVerified: true,
+  subject: "明示なし",
+  condition: "jwks_uri",
+});
+
+export const discoveryJwksNoPrivate = defineRequirement({
+  id: "oidc-discovery/metadata/jwks-no-private-key",
+  title: "JWK Set に秘密の鍵を含めない",
+  document: oidcDiscovery,
+  section: "3",
+  url: "https://openid.net/specs/openid-connect-discovery-1_0.html#ProviderMetadata",
+  keyword: "MUST NOT",
+  quote: "The JWK Set MUST NOT contain private or symmetric key values.",
+  quoteVerified: true,
+  subject: "明示なし",
+  condition: "jwks_uri の JWK Set",
+});
+
+export const discoveryScopeOpenid = defineRequirement({
+  id: "oidc-discovery/metadata/scope-openid",
+  title: "openid の scope に対応する",
+  document: oidcDiscovery,
+  section: "3",
+  url: "https://openid.net/specs/openid-connect-discovery-1_0.html#ProviderMetadata",
+  keyword: "MUST",
+  quote: "The server MUST support the openid scope value.",
+  quoteVerified: true,
+  subject: "OP",
+  condition: "scopes_supported",
+});
+
+export const discoveryRs256 = defineRequirement({
+  id: "oidc-discovery/metadata/rs256",
+  title: "ID Token の署名のアルゴリズムに RS256 を含める",
+  document: oidcDiscovery,
+  section: "3",
+  url: "https://openid.net/specs/openid-connect-discovery-1_0.html#ProviderMetadata",
+  keyword: "MUST",
+  quote: "The algorithm RS256 MUST be included.",
+  quoteVerified: true,
+  subject: "明示なし",
+  condition: "id_token_signing_alg_values_supported",
+});
+
+export const discoveryRequestUriDefault = defineRequirement({
+  id: "oidc-discovery/metadata/request-uri-default",
+  title: "request_uri_parameter_supported の既定値は true である",
+  document: oidcDiscovery,
+  section: "3",
+  url: "https://openid.net/specs/openid-connect-discovery-1_0.html#ProviderMetadata",
+  keyword: "語なし",
+  quote: "If omitted, the default value is true.",
+  quoteVerified: true,
+  subject: "明示なし",
+  condition: "request_uri_parameter_supported を省略したとき",
+});
+
+export const discoveryJson = defineRequirement({
+  id: "oidc-discovery/configuration/json",
+  title: "メタデータを application/json で返す",
+  document: oidcDiscovery,
+  section: "4",
+  url: "https://openid.net/specs/openid-connect-discovery-1_0.html#ProviderConfig",
+  keyword: "MUST",
+  quote: "MUST point to a JSON document compliant with this specification and MUST be returned using the application/json content type.",
+  quoteVerified: true,
+  subject: "明示なし",
+  condition: "/.well-known/openid-configuration",
+});
+
 export const requirements = [
   coreRequestValidation,
   coreRequestValidationError,
@@ -2211,4 +2601,34 @@ export const requirements = [
   rfcInvalidScope,
   rfcParameterOnce,
   rfcParameterEmpty,
+  coreTokenResponseIdToken,
+  coreTokenTypeBearer,
+  coreTokenResponseNoStore,
+  coreAuthorizationGetPost,
+  rfcResponseState,
+  rfcRedirectQueryRetained,
+  rfcTokenNoStore,
+  rfcTokenScope,
+  rfcTokenExpiresIn,
+  rfcTokenErrorStatus,
+  rfcTokenInvalidRequest,
+  rfcUnsupportedGrantType,
+  rfcGrantTypeCode,
+  rfc9110Unauthorized,
+  rfc9207Iss,
+  rfc9207IssUrl,
+  rfc9207MetadataIssuer,
+  rfc9207MetadataSupport,
+  rfc9700No307,
+  rfc9700Use303,
+  rfc8414ChallengeMethods,
+  discoveryIssuer,
+  discoveryAuthorizationHttps,
+  discoveryTokenHttps,
+  discoveryJwksHttps,
+  discoveryJwksNoPrivate,
+  discoveryScopeOpenid,
+  discoveryRs256,
+  discoveryRequestUriDefault,
+  discoveryJson,
 ] as const;

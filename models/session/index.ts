@@ -2,9 +2,11 @@ import { configRule, defineModule } from "../../src/dsl/core.ts";
 import { fnAbstractions, typeAbstractions } from "./abstractions.ts";
 import { decisions } from "./decisions.ts";
 import { documents } from "./documents.ts";
+import { endpoints, endpointsAllowed, httpConsts, httpPublicFns } from "./http.ts";
 import { idTokenLifetime, idTokenLifetimeAllowed, issuer, issuerAllowed } from "./id-token.ts";
 import { invariants, reaches } from "./invariants.ts";
 import { loopbackHosts, redirectUriFindings, registeredClients, registeredClientsAllowed, registrationFindings } from "./redirect-uri.ts";
+import { parameterConsts } from "./parameters.ts";
 import { requirements } from "./requirements.ts";
 import {
   codeLifetime,
@@ -28,15 +30,16 @@ export const sessionModule = defineModule({
   notApplied: notAppliedRequirements,
   types: allTypes,
   externs,
-  consts: [codeLifetime, issuer, idTokenLifetime, registeredClients, loopbackHosts, initialPending, ...universeConsts],
+  consts: [codeLifetime, issuer, idTokenLifetime, registeredClients, loopbackHosts, initialPending, ...parameterConsts, ...httpConsts, ...universeConsts],
   fns: ruleFns,
-  publicFns: [registrationFindings],
+  publicFns: [registrationFindings, ...httpPublicFns],
   ruleSets: [redirectUriFindings, registrationFindings],
   configRules: [
     configRule(codeLifetime, codeLifetimeAllowed),
     configRule(registeredClients, registeredClientsAllowed),
     configRule(issuer, issuerAllowed),
     configRule(idTokenLifetime, idTokenLifetimeAllowed),
+    configRule(endpoints, endpointsAllowed),
   ],
   vars: stateVars,
   init: initialization,
@@ -62,6 +65,8 @@ export const reachDepths: Readonly<Record<string, number>> = {
   reachExchangeWithoutPkce: 2,
   reachPkceMissing: 1,
   reachPlainRejected: 1,
+  reachStateReturned: 1,
+  reachErrorWithState: 1,
   reachNonOidcRejected: 1,
 };
 

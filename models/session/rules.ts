@@ -86,6 +86,7 @@ import * as dec from "./decisions.ts";
 import { effectiveApplicationType, interpretUri, redirectUriFns, redirectUriMatches, registeredClients, uriExactMatch } from "./redirect-uri.ts";
 import { idTokenClaimsOf, idTokenFns, interpretServerUri } from "./id-token.ts";
 import { parameterError, parameterFns } from "./parameters.ts";
+import { httpFns } from "./http.ts";
 import * as rq from "./requirements.ts";
 
 const param = <A>(name: string, t: T<A>): P<A> => [name, t];
@@ -876,6 +877,7 @@ export const startRequest = fn5(
         maxAge: params.get("maxAge"),
         idTokenHint: params.get("idTokenHint"),
         codeChallenge: params.get("codeChallenge"),
+        clientState: params.get("clientState"),
         nonce: params.get("nonce"),
         state,
       });
@@ -1506,7 +1508,7 @@ export const redirectMatches = fn2(
         id: "session/exchange/redirect-uri-match",
         title: "交換の redirect_uri は、認可リクエストの値と一致する",
         basis: [
-          partial(rq.rfcExchangeRedirectUri, "値の一致だけを扱う。モデルの交換は redirect_uri を必ず持つため、欠落の検査は無い。"),
+          partial(rq.rfcExchangeRedirectUri, "値の一致だけを扱う。欠落は checkTokenRequest が扱う。"),
           applies(rq.coreTokenValidationRedirectUri),
           partial(rq.rfcCodeBound, "リダイレクト URI への束縛だけを扱う。クライアント識別子への束縛は clientMatches が扱う。"),
           partial(rq.rfcInvalidGrant, invalidGrantPartial),
@@ -1677,7 +1679,7 @@ export const ruleFns = [
   authenticatedInRequest, authStale, needsLogin, consentPrompted, consentMissing, needsConsent, nextOperation, errorFor, authTimeOf, authorize,
   startRequest, originMatches, acceptOperation, settle, authenticationFor, selectAccount, loginAccount, giveConsent, registerAccount,
   cancelRequest, completeRequest, logoutAccount, doneOf, authenticatedOf, eventsOf, issuanceOf, isUsed, replayDetected, clientMatches,
-  redirectMatches, verifierMatches, notExpired, exchangeCode, revokeTokensOf, grantOf,
+  redirectMatches, verifierMatches, notExpired, exchangeCode, revokeTokensOf, grantOf, ...httpFns,
 ] as const;
 
 export const externs = [asciiBytes, sha256, base64url, interpretUri, interpretServerUri] as const;

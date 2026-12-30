@@ -1,7 +1,7 @@
 {
   "format": "saniwa-trace/3",
   "module": "session",
-  "hash": "sha256:aab3e60009575f852957c9946aa9632d68310b681c32e996d2a2e7b91e15681a",
+  "hash": "sha256:793e21069e3153a8c81710689ce0d068dbce930da95e4bb6f50b58e944314d87",
   "documents": [
     {
       "id": "oidc-core",
@@ -26,6 +26,19 @@
         "section": "1.1",
         "url": "https://openid.net/specs/openid-connect-registration-1_0.html#rnc",
         "quote": "in this document are to be interpreted as described in RFC 2119",
+        "quoteVerified": true
+      }
+    },
+    {
+      "id": "oidc-discovery",
+      "title": "OpenID Connect Discovery 1.0",
+      "version": "errata set 2 (2023-12-15)",
+      "url": "https://openid.net/specs/openid-connect-discovery-1_0.html",
+      "keywordNotice": {
+        "kind": "declared",
+        "section": "1.1",
+        "url": "https://openid.net/specs/openid-connect-discovery-1_0.html#rnc",
+        "quote": "document are to be interpreted as described in RFC 2119",
         "quoteVerified": true
       }
     },
@@ -93,6 +106,19 @@
       }
     },
     {
+      "id": "rfc8414",
+      "title": "RFC 8414",
+      "version": "RFC 8414",
+      "url": "https://www.rfc-editor.org/rfc/rfc8414.html",
+      "keywordNotice": {
+        "kind": "declared",
+        "section": "1.1",
+        "url": "https://www.rfc-editor.org/rfc/rfc8414.html#section-1.1",
+        "quote": "when, and only when, they appear in all capitals, as shown here.",
+        "quoteVerified": true
+      }
+    },
+    {
       "id": "rfc9110",
       "title": "RFC 9110",
       "version": "RFC 9110",
@@ -101,6 +127,19 @@
         "kind": "declared",
         "section": "2.2",
         "url": "https://www.rfc-editor.org/rfc/rfc9110.html#section-2.2",
+        "quote": "when, and only when, they appear in all capitals, as shown here.",
+        "quoteVerified": true
+      }
+    },
+    {
+      "id": "rfc9207",
+      "title": "RFC 9207",
+      "version": "RFC 9207",
+      "url": "https://www.rfc-editor.org/rfc/rfc9207.html",
+      "keywordNotice": {
+        "kind": "declared",
+        "section": "1.1",
+        "url": "https://www.rfc-editor.org/rfc/rfc9207.html#section-1.1",
         "quote": "when, and only when, they appear in all capitals, as shown here.",
         "quoteVerified": true
       }
@@ -349,6 +388,28 @@
       "mutants": [
         "pendingForNone"
       ]
+    },
+    {
+      "id": "oidc-core/authorization-endpoint/get-and-post",
+      "title": "認可エンドポイントで GET と POST を受け付ける",
+      "document": "oidc-core",
+      "section": "3.1.2.1",
+      "url": "https://openid.net/specs/openid-connect-core-1_0.html#AuthRequest",
+      "keyword": "MUST",
+      "obligation": "必須",
+      "quote": "Authorization Servers MUST support the use of the HTTP GET and POST methods",
+      "quoteVerified": true,
+      "subject": "OP",
+      "condition": "認可エンドポイント",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "reaches": [],
+      "mutants": []
     },
     {
       "id": "oidc-core/client-auth/default-basic",
@@ -1318,6 +1379,7 @@
       "checkedByItems": false,
       "notApplied": null,
       "constraints": [
+        "session/http/authorization-error-code",
         "session/parameter/request-object"
       ],
       "notCountedConstraints": [],
@@ -1350,6 +1412,7 @@
       "checkedByItems": false,
       "notApplied": null,
       "constraints": [
+        "session/http/authorization-error-code",
         "session/parameter/request-uri"
       ],
       "notCountedConstraints": [],
@@ -1674,7 +1737,7 @@
       "leadIn": null,
       "items": [],
       "checkedByItems": false,
-      "notApplied": "MAY で、モデルの交換は redirect_uri を必ず持つため、未指定の場合を扱わない。",
+      "notApplied": "MAY で、redirect_uri の無い交換を受け付けない。checkTokenRequest が invalid_request で拒否する。",
       "constraints": [],
       "notCountedConstraints": [],
       "invariants": [],
@@ -1709,6 +1772,88 @@
       "invariants": [],
       "reaches": [],
       "mutants": []
+    },
+    {
+      "id": "oidc-core/token-response/id-token",
+      "title": "トークン応答に ID Token を含める",
+      "document": "oidc-core",
+      "section": "3.1.3.3",
+      "url": "https://openid.net/specs/openid-connect-core-1_0.html#TokenResponse",
+      "keyword": "MUST",
+      "obligation": "必須",
+      "quote": "the following parameters MUST be included in the response:",
+      "quoteVerified": true,
+      "subject": "明示なし",
+      "condition": "成功したトークン応答",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "reaches": [],
+      "mutants": []
+    },
+    {
+      "id": "oidc-core/token-response/no-store",
+      "title": "秘密を含むトークン応答をキャッシュさせない",
+      "document": "oidc-core",
+      "section": "3.1.3.3",
+      "url": "https://openid.net/specs/openid-connect-core-1_0.html#TokenResponse",
+      "keyword": "MUST",
+      "obligation": "必須",
+      "quote": "All Token Responses that contain tokens, secrets, or other sensitive information MUST include the following HTTP response header fields and values:",
+      "quoteVerified": true,
+      "subject": "明示なし",
+      "condition": "トークンや秘密を含むトークン応答",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/http/no-store"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [
+        "session/invariant/token-endpoint-responses"
+      ],
+      "reaches": [],
+      "mutants": [
+        "cacheableTokens",
+        "dropChallenge",
+        "invalidClientAs400"
+      ]
+    },
+    {
+      "id": "oidc-core/token-response/token-type",
+      "title": "token_type を Bearer とする",
+      "document": "oidc-core",
+      "section": "3.1.3.3",
+      "url": "https://openid.net/specs/openid-connect-core-1_0.html#TokenResponse",
+      "keyword": "MUST",
+      "obligation": "必須",
+      "quote": "response parameter value MUST be Bearer",
+      "quoteVerified": true,
+      "subject": "明示なし",
+      "condition": "成功したトークン応答で、クライアントと別の種類を取り決めていないとき",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/http/token-type"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [
+        "session/invariant/token-endpoint-responses"
+      ],
+      "reaches": [],
+      "mutants": [
+        "cacheableTokens",
+        "dropChallenge",
+        "invalidClientAs400"
+      ]
     },
     {
       "id": "oidc-dcr/application-type/default-web",
@@ -1929,6 +2074,233 @@
       "notApplied": null,
       "constraints": [
         "session/registration/redirect-uris-present"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "reaches": [],
+      "mutants": []
+    },
+    {
+      "id": "oidc-discovery/configuration/json",
+      "title": "メタデータを application/json で返す",
+      "document": "oidc-discovery",
+      "section": "4",
+      "url": "https://openid.net/specs/openid-connect-discovery-1_0.html#ProviderConfig",
+      "keyword": "MUST",
+      "obligation": "必須",
+      "quote": "MUST point to a JSON document compliant with this specification and MUST be returned using the application/json content type.",
+      "quoteVerified": true,
+      "subject": "明示なし",
+      "condition": "/.well-known/openid-configuration",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "reaches": [],
+      "mutants": []
+    },
+    {
+      "id": "oidc-discovery/metadata/authorization-endpoint-https",
+      "title": "認可エンドポイントを https とする",
+      "document": "oidc-discovery",
+      "section": "3",
+      "url": "https://openid.net/specs/openid-connect-discovery-1_0.html#ProviderMetadata",
+      "keyword": "MUST",
+      "obligation": "必須",
+      "quote": "This URL MUST use the https scheme and MAY contain port, path, and query parameter components. token_endpoint",
+      "quoteVerified": true,
+      "subject": "明示なし",
+      "condition": "authorization_endpoint",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/config/endpoints"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "reaches": [],
+      "mutants": []
+    },
+    {
+      "id": "oidc-discovery/metadata/issuer-identical",
+      "title": "メタデータの issuer を、ID Token の iss と同じ値にする",
+      "document": "oidc-discovery",
+      "section": "3",
+      "url": "https://openid.net/specs/openid-connect-discovery-1_0.html#ProviderMetadata",
+      "keyword": "MUST",
+      "obligation": "必須",
+      "quote": "This also MUST be identical to the iss Claim value in ID Tokens issued from this Issuer.",
+      "quoteVerified": true,
+      "subject": "明示なし",
+      "condition": "issuer",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/config/issuer-value"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [
+        "session/invariant/metadata-consistent"
+      ],
+      "reaches": [],
+      "mutants": [
+        "hideIssuerSupport",
+        "wrongMetadataIssuer"
+      ]
+    },
+    {
+      "id": "oidc-discovery/metadata/jwks-no-private-key",
+      "title": "JWK Set に秘密の鍵を含めない",
+      "document": "oidc-discovery",
+      "section": "3",
+      "url": "https://openid.net/specs/openid-connect-discovery-1_0.html#ProviderMetadata",
+      "keyword": "MUST NOT",
+      "obligation": "必須",
+      "quote": "The JWK Set MUST NOT contain private or symmetric key values.",
+      "quoteVerified": true,
+      "subject": "明示なし",
+      "condition": "jwks_uri の JWK Set",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "reaches": [],
+      "mutants": []
+    },
+    {
+      "id": "oidc-discovery/metadata/jwks-uri-https",
+      "title": "jwks_uri を https とする",
+      "document": "oidc-discovery",
+      "section": "3",
+      "url": "https://openid.net/specs/openid-connect-discovery-1_0.html#ProviderMetadata",
+      "keyword": "MUST",
+      "obligation": "必須",
+      "quote": "document, which MUST use the https scheme. This contains the signing key(s)",
+      "quoteVerified": true,
+      "subject": "明示なし",
+      "condition": "jwks_uri",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/config/endpoints"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "reaches": [],
+      "mutants": []
+    },
+    {
+      "id": "oidc-discovery/metadata/request-uri-default",
+      "title": "request_uri_parameter_supported の既定値は true である",
+      "document": "oidc-discovery",
+      "section": "3",
+      "url": "https://openid.net/specs/openid-connect-discovery-1_0.html#ProviderMetadata",
+      "keyword": "語なし",
+      "obligation": "記述",
+      "quote": "If omitted, the default value is true.",
+      "quoteVerified": true,
+      "subject": "明示なし",
+      "condition": "request_uri_parameter_supported を省略したとき",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/support/request-object"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "reaches": [],
+      "mutants": []
+    },
+    {
+      "id": "oidc-discovery/metadata/rs256",
+      "title": "ID Token の署名のアルゴリズムに RS256 を含める",
+      "document": "oidc-discovery",
+      "section": "3",
+      "url": "https://openid.net/specs/openid-connect-discovery-1_0.html#ProviderMetadata",
+      "keyword": "MUST",
+      "obligation": "必須",
+      "quote": "The algorithm RS256 MUST be included.",
+      "quoteVerified": true,
+      "subject": "明示なし",
+      "condition": "id_token_signing_alg_values_supported",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/support/signing-algorithms"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [
+        "session/invariant/metadata-consistent"
+      ],
+      "reaches": [],
+      "mutants": [
+        "hideIssuerSupport",
+        "wrongMetadataIssuer"
+      ]
+    },
+    {
+      "id": "oidc-discovery/metadata/scope-openid",
+      "title": "openid の scope に対応する",
+      "document": "oidc-discovery",
+      "section": "3",
+      "url": "https://openid.net/specs/openid-connect-discovery-1_0.html#ProviderMetadata",
+      "keyword": "MUST",
+      "obligation": "必須",
+      "quote": "The server MUST support the openid scope value.",
+      "quoteVerified": true,
+      "subject": "OP",
+      "condition": "scopes_supported",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/support/scopes"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [
+        "session/invariant/metadata-consistent"
+      ],
+      "reaches": [],
+      "mutants": [
+        "hideIssuerSupport",
+        "wrongMetadataIssuer"
+      ]
+    },
+    {
+      "id": "oidc-discovery/metadata/token-endpoint-https",
+      "title": "トークンエンドポイントを https とする",
+      "document": "oidc-discovery",
+      "section": "3",
+      "url": "https://openid.net/specs/openid-connect-discovery-1_0.html#ProviderMetadata",
+      "keyword": "MUST",
+      "obligation": "必須",
+      "quote": "This is REQUIRED unless only the Implicit Flow is used. This URL MUST use the https scheme",
+      "quoteVerified": true,
+      "subject": "明示なし",
+      "condition": "token_endpoint",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/config/endpoints"
       ],
       "notCountedConstraints": [],
       "invariants": [],
@@ -2193,6 +2565,37 @@
       ]
     },
     {
+      "id": "rfc6749/authorization-response/state",
+      "title": "リクエストの state を、応答にそのまま含める",
+      "document": "rfc6749",
+      "section": "4.1.2",
+      "url": "https://www.rfc-editor.org/rfc/rfc6749.html#section-4.1.2",
+      "keyword": "REQUIRED",
+      "obligation": "必須",
+      "quote": "REQUIRED if the \"state\" parameter was present in the client authorization request. The exact value received from the client.",
+      "quoteVerified": true,
+      "subject": "明示なし",
+      "condition": "認可リクエストに state があったときの、成功と失敗の応答 (4.1.2.1 に同じ文がある)",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/http/state-echo"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [
+        "session/invariant/authorization-response"
+      ],
+      "reaches": [],
+      "mutants": [
+        "dropClientState",
+        "redirectUntrusted",
+        "redirectWith307",
+        "wrongResponseIssuer"
+      ]
+    },
+    {
       "id": "rfc6749/client-auth/public-not-relied",
       "title": "公開クライアントの認証を、クライアントの識別の根拠にしない",
       "document": "rfc6749",
@@ -2237,7 +2640,7 @@
       "leadIn": null,
       "items": [],
       "checkedByItems": false,
-      "notApplied": "RP が主体である。モデルの交換は認証情報を1つだけ持ち、複数の方法を同時に使う入力を表せない。複数の方法を含むリクエストに invalid_request を返す処理は、HTTP のリクエストの解釈がモデルに無いため扱わない。",
+      "notApplied": "RP が主体である。2つの方法を使うリクエストは、HTTP のプラグインが形式の誤りとして規則に渡し、checkTokenRequest が invalid_request で拒否する。",
       "constraints": [],
       "notCountedConstraints": [],
       "invariants": [],
@@ -2565,11 +2968,22 @@
       "items": [],
       "checkedByItems": false,
       "notApplied": null,
-      "constraints": [],
+      "constraints": [
+        "session/error-code/format",
+        "session/http/authorization-error-code",
+        "session/http/redirect-error"
+      ],
       "notCountedConstraints": [],
-      "invariants": [],
+      "invariants": [
+        "session/invariant/authorization-response"
+      ],
       "reaches": [],
-      "mutants": []
+      "mutants": [
+        "dropClientState",
+        "redirectUntrusted",
+        "redirectWith307",
+        "wrongResponseIssuer"
+      ]
     },
     {
       "id": "rfc6749/error-response/invalid-request",
@@ -2615,6 +3029,7 @@
       "checkedByItems": false,
       "notApplied": null,
       "constraints": [
+        "session/http/authorization-error-code",
         "session/parameter/scope-openid"
       ],
       "notCountedConstraints": [],
@@ -2647,7 +3062,9 @@
       "checkedByItems": false,
       "notApplied": null,
       "constraints": [
-        "session/parameter/response-type-code"
+        "session/http/authorization-error-code",
+        "session/parameter/response-type-code",
+        "session/support/response-types"
       ],
       "notCountedConstraints": [],
       "invariants": [
@@ -2832,16 +3249,44 @@
       "constraints": [
         "session/destination/known-client",
         "session/destination/registered-uri",
+        "session/http/no-redirect",
         "session/start/destination-rejected"
       ],
       "notCountedConstraints": [],
       "invariants": [
+        "session/invariant/authorization-response",
         "session/invariant/invalid-destination-not-redirected"
       ],
       "reaches": [],
       "mutants": [
-        "looseRedirectMatch"
+        "dropClientState",
+        "looseRedirectMatch",
+        "redirectUntrusted",
+        "redirectWith307",
+        "wrongResponseIssuer"
       ]
+    },
+    {
+      "id": "rfc6749/redirect-uri/query-retained",
+      "title": "redirect_uri にあるクエリを残して、応答のパラメーターを加える",
+      "document": "rfc6749",
+      "section": "3.1.2",
+      "url": "https://www.rfc-editor.org/rfc/rfc6749.html#section-3.1.2",
+      "keyword": "MUST",
+      "obligation": "必須",
+      "quote": "which MUST be retained when adding additional query parameters.",
+      "quoteVerified": true,
+      "subject": "明示なし",
+      "condition": "redirect_uri がクエリを含むとき",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "reaches": [],
+      "mutants": []
     },
     {
       "id": "rfc6749/response-type/missing-or-unknown",
@@ -2940,12 +3385,20 @@
         "session/client-auth/basic",
         "session/client-auth/known-client",
         "session/client-auth/post",
-        "session/exchange/client-authenticated"
+        "session/exchange/client-authenticated",
+        "session/http/exchange-error",
+        "session/token-request/client-authenticated",
+        "session/token-request/client-missing"
       ],
       "notCountedConstraints": [],
-      "invariants": [],
+      "invariants": [
+        "session/invariant/token-request-checked"
+      ],
       "reaches": [],
-      "mutants": []
+      "mutants": [
+        "acceptAnyGrantType",
+        "skipTokenClientAuth"
+      ]
     },
     {
       "id": "rfc6749/token-error/invalid-client-401-may",
@@ -2962,12 +3415,21 @@
       "leadIn": null,
       "items": [],
       "checkedByItems": false,
-      "notApplied": "MAY で、HTTP の応答がモデルに無いため、401 を返す処理が無い。",
-      "constraints": [],
+      "notApplied": null,
+      "constraints": [
+        "session/http/token-error",
+        "session/http/unauthorized-status"
+      ],
       "notCountedConstraints": [],
-      "invariants": [],
+      "invariants": [
+        "session/invariant/token-endpoint-responses"
+      ],
       "reaches": [],
-      "mutants": []
+      "mutants": [
+        "cacheableTokens",
+        "dropChallenge",
+        "invalidClientAs400"
+      ]
     },
     {
       "id": "rfc6749/token-error/invalid-client-401-must",
@@ -2985,11 +3447,21 @@
       "items": [],
       "checkedByItems": false,
       "notApplied": null,
-      "constraints": [],
+      "constraints": [
+        "session/http/client-challenge",
+        "session/http/token-error",
+        "session/http/unauthorized-status"
+      ],
       "notCountedConstraints": [],
-      "invariants": [],
+      "invariants": [
+        "session/invariant/token-endpoint-responses"
+      ],
       "reaches": [],
-      "mutants": []
+      "mutants": [
+        "cacheableTokens",
+        "dropChallenge",
+        "invalidClientAs400"
+      ]
     },
     {
       "id": "rfc6749/token-error/invalid-grant",
@@ -3010,12 +3482,106 @@
       "constraints": [
         "session/exchange/client-id-match",
         "session/exchange/not-expired",
-        "session/exchange/redirect-uri-match"
+        "session/exchange/redirect-uri-match",
+        "session/http/exchange-error",
+        "session/http/unknown-code"
       ],
       "notCountedConstraints": [],
       "invariants": [],
       "reaches": [],
       "mutants": []
+    },
+    {
+      "id": "rfc6749/token-error/invalid-request",
+      "title": "トークンエンドポイントの invalid_request の定義",
+      "document": "rfc6749",
+      "section": "5.2",
+      "url": "https://www.rfc-editor.org/rfc/rfc6749.html#section-5.2",
+      "keyword": "語なし",
+      "obligation": "記述",
+      "quote": "repeats a parameter, includes multiple credentials, utilizes more than one mechanism for authenticating the client, or is otherwise malformed.",
+      "quoteVerified": true,
+      "subject": "明示なし",
+      "condition": "invalid_request の定義",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/token-request/code-missing",
+        "session/token-request/malformed",
+        "session/token-request/redirect-uri-missing"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [
+        "session/invariant/token-request-checked"
+      ],
+      "reaches": [],
+      "mutants": [
+        "acceptAnyGrantType",
+        "skipTokenClientAuth"
+      ]
+    },
+    {
+      "id": "rfc6749/token-error/status",
+      "title": "トークンエンドポイントのエラーを HTTP 400 で返す",
+      "document": "rfc6749",
+      "section": "5.2",
+      "url": "https://www.rfc-editor.org/rfc/rfc6749.html#section-5.2",
+      "keyword": "語なし",
+      "obligation": "記述",
+      "quote": "The authorization server responds with an HTTP 400 (Bad Request) status code (unless specified otherwise)",
+      "quoteVerified": true,
+      "subject": "OP",
+      "condition": "トークンエンドポイントのエラー応答",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/http/bad-request-status",
+        "session/http/token-error"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [
+        "session/invariant/token-endpoint-responses"
+      ],
+      "reaches": [],
+      "mutants": [
+        "cacheableTokens",
+        "dropChallenge",
+        "invalidClientAs400"
+      ]
+    },
+    {
+      "id": "rfc6749/token-error/unsupported-grant-type",
+      "title": "unsupported_grant_type の定義",
+      "document": "rfc6749",
+      "section": "5.2",
+      "url": "https://www.rfc-editor.org/rfc/rfc6749.html#section-5.2",
+      "keyword": "語なし",
+      "obligation": "記述",
+      "quote": "The authorization grant type is not supported by the authorization server.",
+      "quoteVerified": true,
+      "subject": "明示なし",
+      "condition": "unsupported_grant_type の定義",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/support/grant-types",
+        "session/token-request/grant-type"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [
+        "session/invariant/token-request-checked"
+      ],
+      "reaches": [],
+      "mutants": [
+        "acceptAnyGrantType",
+        "skipTokenClientAuth"
+      ]
     },
     {
       "id": "rfc6749/token-request/authenticate-client",
@@ -3133,6 +3699,28 @@
       ]
     },
     {
+      "id": "rfc6749/token-request/grant-type",
+      "title": "grant_type を authorization_code とする",
+      "document": "rfc6749",
+      "section": "4.1.3",
+      "url": "https://www.rfc-editor.org/rfc/rfc6749.html#section-4.1.3",
+      "keyword": "REQUIRED",
+      "obligation": "必須",
+      "quote": "REQUIRED. Value MUST be set to \"authorization_code\".",
+      "quoteVerified": true,
+      "subject": "RP",
+      "condition": "認可コードの交換",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": "RP が主体である。authorization_code 以外の grant_type は、checkTokenRequest が unsupported_grant_type で拒否する。",
+      "constraints": [],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "reaches": [],
+      "mutants": []
+    },
+    {
       "id": "rfc6749/token-request/lead-in",
       "title": "アクセストークンリクエストで次の項目を行う (リスト冒頭)",
       "document": "rfc6749",
@@ -3181,7 +3769,8 @@
       "checkedByItems": false,
       "notApplied": null,
       "constraints": [
-        "session/exchange/redirect-uri-match"
+        "session/exchange/redirect-uri-match",
+        "session/token-request/redirect-uri-missing"
       ],
       "notCountedConstraints": [],
       "invariants": [
@@ -3219,17 +3808,104 @@
       "checkedByItems": false,
       "notApplied": null,
       "constraints": [
-        "session/exchange/client-authenticated"
+        "session/exchange/client-authenticated",
+        "session/token-request/client-authenticated"
       ],
       "notCountedConstraints": [],
       "invariants": [
-        "session/invariant/grant-authenticated"
+        "session/invariant/grant-authenticated",
+        "session/invariant/token-request-checked"
       ],
       "reaches": [],
       "mutants": [
+        "acceptAnyGrantType",
         "ignoreAuthenticationMethod",
         "ignoreClientSecret",
-        "skipClientAuthentication"
+        "skipClientAuthentication",
+        "skipTokenClientAuth"
+      ]
+    },
+    {
+      "id": "rfc6749/token-response/expires-in",
+      "title": "アクセストークンの有効期間を知らせる",
+      "document": "rfc6749",
+      "section": "5.1",
+      "url": "https://www.rfc-editor.org/rfc/rfc6749.html#section-5.1",
+      "keyword": "RECOMMENDED",
+      "obligation": "推奨",
+      "quote": "RECOMMENDED. The lifetime in seconds of the access token.",
+      "quoteVerified": true,
+      "subject": "明示なし",
+      "condition": "成功したトークン応答",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": "RECOMMENDED だが、アクセストークンの有効期限がモデルに無いため、expires_in を返さない。",
+      "constraints": [],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "reaches": [],
+      "mutants": []
+    },
+    {
+      "id": "rfc6749/token-response/no-store",
+      "title": "秘密を含む応答に Cache-Control と Pragma を付ける",
+      "document": "rfc6749",
+      "section": "5.1",
+      "url": "https://www.rfc-editor.org/rfc/rfc6749.html#section-5.1",
+      "keyword": "MUST",
+      "obligation": "必須",
+      "quote": "The authorization server MUST include the HTTP \"Cache-Control\" response header field [RFC2616] with a value of \"no-store\" in any response containing tokens, credentials, or other sensitive information, as well as the \"Pragma\" response header field [RFC2616] with a value of \"no-cache\".",
+      "quoteVerified": true,
+      "subject": "OP",
+      "condition": "トークン、認証情報、秘密の情報を含む応答",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/http/no-cache",
+        "session/http/no-store"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [
+        "session/invariant/token-endpoint-responses"
+      ],
+      "reaches": [],
+      "mutants": [
+        "cacheableTokens",
+        "dropChallenge",
+        "invalidClientAs400"
+      ]
+    },
+    {
+      "id": "rfc6749/token-response/scope",
+      "title": "要求と異なる scope を与えたら、応答の scope で知らせる",
+      "document": "rfc6749",
+      "section": "5.1",
+      "url": "https://www.rfc-editor.org/rfc/rfc6749.html#section-5.1",
+      "keyword": "REQUIRED",
+      "obligation": "必須",
+      "quote": "OPTIONAL, if identical to the scope requested by the client; otherwise, REQUIRED.",
+      "quoteVerified": true,
+      "subject": "明示なし",
+      "condition": "成功したトークン応答",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/http/granted-scope"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [
+        "session/invariant/token-endpoint-responses"
+      ],
+      "reaches": [],
+      "mutants": [
+        "cacheableTokens",
+        "dropChallenge",
+        "invalidClientAs400"
       ]
     },
     {
@@ -3993,6 +4669,66 @@
       "mutants": []
     },
     {
+      "id": "rfc8414/metadata/code-challenge-methods",
+      "title": "対応する code_challenge_method を公開する",
+      "document": "rfc8414",
+      "section": "2",
+      "url": "https://www.rfc-editor.org/rfc/rfc8414.html#section-2",
+      "keyword": "OPTIONAL",
+      "obligation": "任意",
+      "quote": "OPTIONAL. JSON array containing a list of Proof Key for Code Exchange (PKCE) [RFC7636] code challenge methods supported by this authorization server.",
+      "quoteVerified": true,
+      "subject": "明示なし",
+      "condition": "メタデータ",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/support/challenge-methods"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [
+        "session/invariant/metadata-consistent"
+      ],
+      "reaches": [],
+      "mutants": [
+        "hideIssuerSupport",
+        "wrongMetadataIssuer"
+      ]
+    },
+    {
+      "id": "rfc9110/authentication/www-authenticate",
+      "title": "401 の応答に WWW-Authenticate を付ける",
+      "document": "rfc9110",
+      "section": "11.6.1",
+      "url": "https://www.rfc-editor.org/rfc/rfc9110.html#section-11.6.1",
+      "keyword": "MUST",
+      "obligation": "必須",
+      "quote": "A server generating a 401 (Unauthorized) response MUST send a WWW-Authenticate header field containing at least one challenge.",
+      "quoteVerified": true,
+      "subject": "OP",
+      "condition": "401 を返すとき",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/http/client-challenge",
+        "session/http/token-error"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [
+        "session/invariant/token-endpoint-responses"
+      ],
+      "reaches": [],
+      "mutants": [
+        "cacheableTokens",
+        "dropChallenge",
+        "invalidClientAs400"
+      ]
+    },
+    {
       "id": "rfc9110/userinfo/recipient-treat-as-error",
       "title": "受信者は userinfo の存在を誤りとして扱う",
       "document": "rfc9110",
@@ -4061,6 +4797,119 @@
       "invariants": [],
       "reaches": [],
       "mutants": []
+    },
+    {
+      "id": "rfc9207/iss/https-url",
+      "title": "iss を、クエリとフラグメントを含まない https の URL とする",
+      "document": "rfc9207",
+      "section": "2",
+      "url": "https://www.rfc-editor.org/rfc/rfc9207.html#section-2",
+      "keyword": "MUST",
+      "obligation": "必須",
+      "quote": "Its value MUST be a URL that uses the \"https\" scheme without any query or fragment components.",
+      "quoteVerified": true,
+      "subject": "明示なし",
+      "condition": "認可応答の iss",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/config/issuer"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "reaches": [],
+      "mutants": []
+    },
+    {
+      "id": "rfc9207/iss/included",
+      "title": "認可応答に iss を含める",
+      "document": "rfc9207",
+      "section": "2",
+      "url": "https://www.rfc-editor.org/rfc/rfc9207.html#section-2",
+      "keyword": "MUST",
+      "obligation": "必須",
+      "quote": "an authorization server supporting this specification MUST indicate its identity by including the iss parameter in the response.",
+      "quoteVerified": true,
+      "subject": "OP",
+      "condition": "成功と失敗の認可応答",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/config/issuer-value"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [
+        "session/invariant/authorization-response"
+      ],
+      "reaches": [],
+      "mutants": [
+        "dropClientState",
+        "redirectUntrusted",
+        "redirectWith307",
+        "wrongResponseIssuer"
+      ]
+    },
+    {
+      "id": "rfc9207/metadata/iss-supported",
+      "title": "iss への対応をメタデータで示す",
+      "document": "rfc9207",
+      "section": "2.3",
+      "url": "https://www.rfc-editor.org/rfc/rfc9207.html#section-2.3",
+      "keyword": "MUST",
+      "obligation": "必須",
+      "quote": "The server MUST indicate its support for the iss parameter by setting the metadata parameter authorization_response_iss_parameter_supported, defined in Section 3, to true.",
+      "quoteVerified": true,
+      "subject": "OP",
+      "condition": "メタデータを公開するとき",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/support/iss-parameter"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [
+        "session/invariant/metadata-consistent"
+      ],
+      "reaches": [],
+      "mutants": [
+        "hideIssuerSupport",
+        "wrongMetadataIssuer"
+      ]
+    },
+    {
+      "id": "rfc9207/metadata/issuer-identical",
+      "title": "メタデータの issuer を、iss と同じ値にする",
+      "document": "rfc9207",
+      "section": "2.3",
+      "url": "https://www.rfc-editor.org/rfc/rfc9207.html#section-2.3",
+      "keyword": "MUST",
+      "obligation": "必須",
+      "quote": "issuer MUST be identical to the iss parameter's value.",
+      "quoteVerified": true,
+      "subject": "明示なし",
+      "condition": "メタデータを公開するとき",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/config/issuer-value"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [
+        "session/invariant/metadata-consistent"
+      ],
+      "reaches": [],
+      "mutants": [
+        "hideIssuerSupport",
+        "wrongMetadataIssuer"
+      ]
     },
     {
       "id": "rfc9700/authorization-response/no-unencrypted",
@@ -4154,11 +5003,18 @@
       "items": [],
       "checkedByItems": false,
       "notApplied": null,
-      "constraints": [],
+      "constraints": [
+        "session/support/challenge-methods"
+      ],
       "notCountedConstraints": [],
-      "invariants": [],
+      "invariants": [
+        "session/invariant/metadata-consistent"
+      ],
       "reaches": [],
-      "mutants": []
+      "mutants": [
+        "hideIssuerSupport",
+        "wrongMetadataIssuer"
+      ]
     },
     {
       "id": "rfc9700/pkce/downgrade",
@@ -4413,6 +5269,68 @@
       "mutants": [
         "registerWebHttp"
       ]
+    },
+    {
+      "id": "rfc9700/redirect/no-307",
+      "title": "認可の応答で HTTP 307 を使わない",
+      "document": "rfc9700",
+      "section": "4.12",
+      "url": "https://www.rfc-editor.org/rfc/rfc9700.html#section-4.12",
+      "keyword": "MUST NOT",
+      "obligation": "必須",
+      "quote": "Authorization servers that redirect a request that potentially contains the user's credentials therefore MUST NOT use the HTTP 307 status code for redirection.",
+      "quoteVerified": true,
+      "subject": "OP",
+      "condition": "利用者の認証情報を含みうるリクエストをリダイレクトするとき",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/http/redirect-status"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [
+        "session/invariant/authorization-response"
+      ],
+      "reaches": [],
+      "mutants": [
+        "dropClientState",
+        "redirectUntrusted",
+        "redirectWith307",
+        "wrongResponseIssuer"
+      ]
+    },
+    {
+      "id": "rfc9700/redirect/use-303",
+      "title": "認可の応答で HTTP 303 を使う",
+      "document": "rfc9700",
+      "section": "4.12",
+      "url": "https://www.rfc-editor.org/rfc/rfc9700.html#section-4.12",
+      "keyword": "SHOULD",
+      "obligation": "推奨",
+      "quote": "server SHOULD use HTTP status code 303 (See Other).",
+      "quoteVerified": true,
+      "subject": "OP",
+      "condition": "利用者の認証情報を含みうるリクエストをリダイレクトするとき",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/http/redirect-status"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [
+        "session/invariant/authorization-response"
+      ],
+      "reaches": [],
+      "mutants": [
+        "dropClientState",
+        "redirectUntrusted",
+        "redirectWith307",
+        "wrongResponseIssuer"
+      ]
     }
   ],
   "decisions": [
@@ -4566,6 +5484,7 @@
       "relates": [],
       "constraints": [
         "session/config/code-lifetime",
+        "session/config/endpoints",
         "session/config/id-token-lifetime",
         "session/config/issuer",
         "session/config/registered-clients"
@@ -4580,6 +5499,8 @@
         "oidc-core/id-token/iss-url"
       ],
       "constraints": [
+        "session/config/endpoints",
+        "session/config/endpoints-value",
         "session/config/issuer",
         "session/config/issuer-value",
         "session/server-uri/absolute",
@@ -4603,6 +5524,36 @@
       ]
     },
     {
+      "id": "saniwa/discovery/by-rule",
+      "title": "メタデータは、設定と、検証に使う定数から作る",
+      "reason": "公開する内容と実際の動作が食い違わないようにする。省略すると true とみなされる項目と、対応しない機能は、false を明示する。",
+      "relates": [
+        "oidc-discovery/metadata/request-uri-default"
+      ],
+      "constraints": [
+        "session/metadata-value/format",
+        "session/support/challenge-methods",
+        "session/support/grant-types",
+        "session/support/request-object",
+        "session/support/response-types",
+        "session/support/scopes",
+        "session/support/signing-algorithms"
+      ],
+      "invariants": [
+        "session/invariant/metadata-consistent"
+      ]
+    },
+    {
+      "id": "saniwa/discovery/distinct-endpoints",
+      "title": "エンドポイントの URL は、互いに異なる",
+      "reason": "同じ URL を2つの用途に使うと、リクエストをどちらで処理するか決まらない。",
+      "relates": [],
+      "constraints": [
+        "session/config/endpoints"
+      ],
+      "invariants": []
+    },
+    {
       "id": "saniwa/duration/range",
       "title": "期間の範囲を0秒から86400秒とする",
       "reason": "max_age と有効期間の範囲を定める要求は取得したデータに無い。モデルでは期間を有限の秒数にするため、0秒以上86400秒以下 (1日) と決めた。",
@@ -4620,7 +5571,8 @@
         "rfc6749/code/revoke-tokens-on-reuse"
       ],
       "constraints": [
-        "session/exchange/client-authenticated"
+        "session/exchange/client-authenticated",
+        "session/token-request/client-authenticated"
       ],
       "invariants": [
         "session/invariant/replay-revokes-tokens",
@@ -4742,6 +5694,11 @@
       "relates": [],
       "constraints": [
         "session/model/challenge-method-representatives",
+        "session/model/client-state-representatives",
+        "session/model/error-code-representatives",
+        "session/model/grant-type-representatives",
+        "session/model/header-value-representatives",
+        "session/model/metadata-value-representatives",
         "session/model/nonce-representatives",
         "session/model/response-type-representatives",
         "session/model/scope-openid-table",
@@ -4827,6 +5784,8 @@
       ],
       "constraints": [
         "session/challenge-method/format",
+        "session/client-state/format",
+        "session/grant-type/format",
         "session/nonce/format",
         "session/response-type/format",
         "session/scope-param/format",
@@ -4871,7 +5830,8 @@
         "rfc7636/code-challenge-method/unsupported-error"
       ],
       "constraints": [
-        "session/pkce/method-supported"
+        "session/pkce/method-supported",
+        "session/support/challenge-methods"
       ],
       "invariants": [
         "session/invariant/unsupported-parameters-rejected"
@@ -5219,6 +6179,52 @@
       ]
     },
     {
+      "id": "saniwa/response/as-data",
+      "title": "HTTP の応答は、状態コードとヘッダーと値を持つレコードとして、規則が決める",
+      "reason": "どの言語の実装も同じ応答を返すように、状態コード、エラーコード、ヘッダーの値を DSL に置く。プラグインは、レコードを HTTP の文字列に書き出すだけで、条件を持たない。",
+      "relates": [],
+      "constraints": [
+        "session/header-value/format",
+        "session/http/authorization-response",
+        "session/http/redirect-error",
+        "session/http/success-status"
+      ],
+      "invariants": [
+        "session/invariant/authorization-response"
+      ]
+    },
+    {
+      "id": "saniwa/response/error-page",
+      "title": "リダイレクトできない認可リクエストには、HTTP 400 を返す",
+      "reason": "クライアントか宛先を信頼できないため、利用者のブラウザに直接返す。状態コードを規格は定めない。client_id か redirect_uri が無いか重複したときも、同じ応答を返す。",
+      "relates": [
+        "rfc6749/redirect-error/inform-owner"
+      ],
+      "constraints": [
+        "session/http/bad-request-status",
+        "session/http/no-redirect"
+      ],
+      "invariants": [
+        "session/invariant/authorization-response"
+      ]
+    },
+    {
+      "id": "saniwa/response/iss",
+      "title": "すべての認可応答に iss を付け、RFC 9207 に対応する",
+      "reason": "複数の OP を使うクライアントが、応答を返した OP を確かめられるようにする。成功と失敗のどちらにも付ける。iss を知らないクライアントは無視するため、付けて困ることは無い。",
+      "relates": [
+        "rfc9207/iss/included",
+        "rfc9207/metadata/iss-supported"
+      ],
+      "constraints": [
+        "session/config/issuer-value",
+        "session/support/iss-parameter"
+      ],
+      "invariants": [
+        "session/invariant/authorization-response"
+      ]
+    },
+    {
       "id": "saniwa/scope/openid-only",
       "title": "openid を含まない認可リクエストは、invalid_scope で拒否する",
       "reason": "scope に openid が無いときの動作を、Core は定めない。ID Token を返さない OAuth 2.0 の認可リクエストは扱わず、拒否する。発行したすべてのコードが、認証リクエストに対するものになる。openid 以外の値は理解しないため、無視する。",
@@ -5229,7 +6235,8 @@
       ],
       "constraints": [
         "session/parameter/scope-openid",
-        "session/scope/openid"
+        "session/scope/openid",
+        "session/support/scopes"
       ],
       "invariants": [
         "session/invariant/unsupported-parameters-rejected"
@@ -5291,6 +6298,49 @@
         "session/target/ready-or-login"
       ],
       "invariants": []
+    },
+    {
+      "id": "saniwa/token-endpoint/check-order",
+      "title": "トークンリクエストは、形式、grant_type、クライアントの認証、code と redirect_uri の順に確かめる",
+      "reason": "誤りが2つ以上あるとき、どのエラーを返すかを規格は定めない。コードについての情報は、クライアントを認証した後にだけ返す。",
+      "relates": [],
+      "constraints": [
+        "session/token-request/client-missing",
+        "session/token-request/malformed"
+      ],
+      "invariants": [
+        "session/invariant/token-request-checked"
+      ]
+    },
+    {
+      "id": "saniwa/token-endpoint/invalid-client-401",
+      "title": "invalid_client には、認証の方法によらず HTTP 401 を返す",
+      "reason": "401 が必須なのは Authorization ヘッダーで認証を試みたときだけで、ほかの方法では任意である。場合を分けず、いつも 401 と Basic の WWW-Authenticate を返す。",
+      "relates": [
+        "rfc6749/token-error/invalid-client-401-may",
+        "rfc6749/token-error/invalid-client-401-must"
+      ],
+      "constraints": [
+        "session/http/token-error",
+        "session/http/unauthorized-status"
+      ],
+      "invariants": [
+        "session/invariant/token-endpoint-responses"
+      ]
+    },
+    {
+      "id": "saniwa/token-response/scope",
+      "title": "トークン応答の scope は、いつも openid とする",
+      "reason": "理解しない scope を無視するため、与える scope は要求と異なりうる。場合を分けず、いつも応答に含める。",
+      "relates": [
+        "rfc6749/token-response/scope"
+      ],
+      "constraints": [
+        "session/http/granted-scope"
+      ],
+      "invariants": [
+        "session/invariant/token-endpoint-responses"
+      ]
     },
     {
       "id": "saniwa/token/of-code",
@@ -5591,6 +6641,20 @@
       ]
     },
     {
+      "id": "session/client-state/format",
+      "title": "認可リクエストの state は1文字以上2048文字以下の ASCII の文字列である",
+      "kind": "type",
+      "host": "型 ClientState",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/parameter/bounds"
+        }
+      ]
+    },
+    {
       "id": "session/code-challenge/format",
       "title": "code_challenge は SHA-256 の base64url で43文字である",
       "kind": "type",
@@ -5781,6 +6845,57 @@
       ]
     },
     {
+      "id": "session/config/endpoints",
+      "title": "エンドポイントは互いに異なる https の URL で、クエリもフラグメントも userinfo も含まない",
+      "kind": "condition",
+      "host": "関数 endpointsAllowed",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "oidc-discovery/metadata/authorization-endpoint-https",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "oidc-discovery/metadata/token-endpoint-https",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "oidc-discovery/metadata/jwks-uri-https",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/config/server-uris"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/discovery/distinct-endpoints"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/config/checked-at-start"
+        }
+      ]
+    },
+    {
+      "id": "session/config/endpoints-value",
+      "title": "エンドポイントの URL を、配備ごとに決める",
+      "kind": "constant",
+      "host": "定数 endpoints",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/config/server-uris"
+        }
+      ]
+    },
+    {
       "id": "session/config/id-token-lifetime",
       "title": "ID Token の有効期間は、1秒以上とする",
       "kind": "condition",
@@ -5812,6 +6927,11 @@
           "treatment": "asRequired"
         },
         {
+          "kind": "requirement",
+          "id": "rfc9207/iss/https-url",
+          "treatment": "asRequired"
+        },
+        {
           "kind": "decision",
           "id": "saniwa/config/checked-at-start"
         },
@@ -5833,6 +6953,25 @@
           "kind": "requirement",
           "id": "oidc-core/id-token/iss",
           "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc9207/iss/included",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc9207/metadata/issuer-identical",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "oidc-discovery/metadata/issuer-identical",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/response/iss"
         },
         {
           "kind": "decision",
@@ -6011,6 +7150,21 @@
       ]
     },
     {
+      "id": "session/error-code/format",
+      "title": "エラーコードは1文字以上64文字以下の ASCII の文字列である",
+      "kind": "type",
+      "host": "型 ErrorCode",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "rfc6749/error-response/error-code",
+          "treatment": "asRequired"
+        }
+      ]
+    },
+    {
       "id": "session/error-code/login-required",
       "title": "prompt=none で認証が必要なときは login_required を返す",
       "kind": "condition",
@@ -6169,7 +7323,7 @@
           "kind": "requirement",
           "id": "rfc6749/token-request/redirect-uri-match",
           "treatment": "partial",
-          "reason": "値の一致だけを扱う。モデルの交換は redirect_uri を必ず持つため、欠落の検査は無い。"
+          "reason": "値の一致だけを扱う。欠落は checkTokenRequest が扱う。"
         },
         {
           "kind": "requirement",
@@ -6226,6 +7380,34 @@
       ]
     },
     {
+      "id": "session/grant-type/format",
+      "title": "grant_type は256文字以下の ASCII の文字列である。空文字列は、パラメーターが無いことを表す",
+      "kind": "type",
+      "host": "型 GrantTypeParam",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/parameter/bounds"
+        }
+      ]
+    },
+    {
+      "id": "session/header-value/format",
+      "title": "応答のヘッダーの値は1文字以上256文字以下の ASCII の文字列である",
+      "kind": "type",
+      "host": "型 HeaderValue",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/response/as-data"
+        }
+      ]
+    },
+    {
       "id": "session/hint/absent-no-mismatch",
       "title": "id_token_hint が無ければ、不一致としない",
       "kind": "branch",
@@ -6269,6 +7451,343 @@
           "id": "oidc-core/prompt-login/error-if-cannot",
           "treatment": "partial",
           "reason": "id_token_hint の利用者でログインできず、別のアカウントでログインした場合だけを扱う。利用者が操作を取り消した場合は、取り消しの処理が扱う。"
+        }
+      ]
+    },
+    {
+      "id": "session/http/authorization-error-code",
+      "title": "認可応答の error は、規格が定める1つのコードとする",
+      "kind": "match",
+      "host": "関数 errorCodeOf",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "rfc6749/error-response/error-code",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc6749/error-response/unsupported-response-type",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc6749/error-response/invalid-scope",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "oidc-core/request-object/request-not-supported",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "oidc-core/request-object/request-uri-not-supported",
+          "treatment": "asRequired"
+        }
+      ]
+    },
+    {
+      "id": "session/http/authorization-response",
+      "title": "操作待ちなら画面を求め、コードを発行したか失敗したら、その結果をブラウザに返す",
+      "kind": "match",
+      "host": "関数 authorizationResponse",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/response/as-data"
+        }
+      ]
+    },
+    {
+      "id": "session/http/bad-request-status",
+      "title": "リダイレクトできない認可リクエストと、トークンエンドポイントのエラーには HTTP 400 を使う",
+      "kind": "constant",
+      "host": "定数 badRequestStatus",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "rfc6749/token-error/status",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/response/error-page"
+        }
+      ]
+    },
+    {
+      "id": "session/http/client-challenge",
+      "title": "401 の応答に、Basic の WWW-Authenticate を付ける",
+      "kind": "constant",
+      "host": "定数 clientChallenge",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "rfc6749/token-error/invalid-client-401-must",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc9110/authentication/www-authenticate",
+          "treatment": "asRequired"
+        }
+      ]
+    },
+    {
+      "id": "session/http/exchange-error",
+      "title": "認証の失敗は invalid_client とし、無効なコードと使用済みのコードは区別せず invalid_grant とする",
+      "kind": "match",
+      "host": "関数 tokenErrorOf",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "rfc6749/token-error/invalid-client",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc6749/token-error/invalid-grant",
+          "treatment": "asRequired"
+        }
+      ]
+    },
+    {
+      "id": "session/http/granted-scope",
+      "title": "トークン応答の scope を openid とする",
+      "kind": "constant",
+      "host": "定数 grantedScope",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "rfc6749/token-response/scope",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/token-response/scope"
+        }
+      ]
+    },
+    {
+      "id": "session/http/no-cache",
+      "title": "トークンエンドポイントの応答に、HTTP/1.0 のためのキャッシュの禁止も付ける",
+      "kind": "constant",
+      "host": "定数 noCache",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "rfc6749/token-response/no-store",
+          "treatment": "asRequired"
+        }
+      ]
+    },
+    {
+      "id": "session/http/no-redirect",
+      "title": "宛先を信頼できない失敗は、リダイレクトせずに返す",
+      "kind": "branch",
+      "host": "関数 authorizationResponse",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "rfc6749/redirect-error/no-automatic-redirect",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/response/error-page"
+        }
+      ]
+    },
+    {
+      "id": "session/http/no-store",
+      "title": "トークンエンドポイントの応答をキャッシュさせない",
+      "kind": "constant",
+      "host": "定数 noStore",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "oidc-core/token-response/no-store",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc6749/token-response/no-store",
+          "treatment": "asRequired"
+        }
+      ]
+    },
+    {
+      "id": "session/http/redirect-error",
+      "title": "宛先を検証した後の失敗は、エラーをリダイレクトで返す",
+      "kind": "branch",
+      "host": "関数 authorizationResponse",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "rfc6749/error-response/error-code",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/response/as-data"
+        }
+      ]
+    },
+    {
+      "id": "session/http/redirect-status",
+      "title": "認可応答のリダイレクトには HTTP 303 を使う",
+      "kind": "constant",
+      "host": "定数 redirectStatus",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "rfc9700/redirect/no-307",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc9700/redirect/use-303",
+          "treatment": "asRequired"
+        }
+      ]
+    },
+    {
+      "id": "session/http/state-echo",
+      "title": "認可リクエストに state があれば、同じ値を応答に含める",
+      "kind": "branch",
+      "host": "関数 echoedState",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "rfc6749/authorization-response/state",
+          "treatment": "asRequired"
+        }
+      ]
+    },
+    {
+      "id": "session/http/success-status",
+      "title": "成功したトークン応答には HTTP 200 を使う",
+      "kind": "constant",
+      "host": "定数 successStatus",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/response/as-data"
+        }
+      ]
+    },
+    {
+      "id": "session/http/token-error",
+      "title": "トークンエンドポイントのエラーは HTTP 400 とし、invalid_client だけを HTTP 401 と WWW-Authenticate で返す",
+      "kind": "match",
+      "host": "関数 tokenErrorResponse",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "rfc6749/token-error/status",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc6749/token-error/invalid-client-401-must",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc6749/token-error/invalid-client-401-may",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc9110/authentication/www-authenticate",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/token-endpoint/invalid-client-401"
+        }
+      ]
+    },
+    {
+      "id": "session/http/token-type",
+      "title": "アクセストークンの種類を Bearer とする",
+      "kind": "constant",
+      "host": "定数 bearer",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "oidc-core/token-response/token-type",
+          "treatment": "asRequired"
+        }
+      ]
+    },
+    {
+      "id": "session/http/unauthorized-status",
+      "title": "クライアントの認証の失敗には HTTP 401 を使う",
+      "kind": "constant",
+      "host": "定数 unauthorizedStatus",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "rfc6749/token-error/invalid-client-401-must",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc6749/token-error/invalid-client-401-may",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/token-endpoint/invalid-client-401"
+        }
+      ]
+    },
+    {
+      "id": "session/http/unknown-code",
+      "title": "存在しないコードは、無効なコードと同じ invalid_grant とする",
+      "kind": "branch",
+      "host": "関数 tokenErrorOf",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "rfc6749/token-error/invalid-grant",
+          "treatment": "asRequired"
         }
       ]
     },
@@ -6512,6 +8031,20 @@
       ]
     },
     {
+      "id": "session/metadata-value/format",
+      "title": "メタデータの値は1文字以上64文字以下の ASCII の文字列である",
+      "kind": "type",
+      "host": "型 MetadataValue",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/discovery/by-rule"
+        }
+      ]
+    },
+    {
       "id": "session/model/challenge-method-representatives",
       "title": "code_challenge_method を代表値で検査する",
       "kind": "typeAbstraction",
@@ -6536,6 +8069,20 @@
         {
           "kind": "decision",
           "id": "saniwa/model/client-secret-representatives"
+        }
+      ]
+    },
+    {
+      "id": "session/model/client-state-representatives",
+      "title": "認可リクエストの state を代表値で検査する",
+      "kind": "typeAbstraction",
+      "host": "型の抽象 ClientState",
+      "applied": false,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/model/oidc-representatives"
         }
       ]
     },
@@ -6586,6 +8133,48 @@
       ]
     },
     {
+      "id": "session/model/error-code-representatives",
+      "title": "エラーコードを代表値で検査する",
+      "kind": "typeAbstraction",
+      "host": "型の抽象 ErrorCode",
+      "applied": false,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/model/oidc-representatives"
+        }
+      ]
+    },
+    {
+      "id": "session/model/grant-type-representatives",
+      "title": "grant_type を代表値で検査する",
+      "kind": "typeAbstraction",
+      "host": "型の抽象 GrantTypeParam",
+      "applied": false,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/model/oidc-representatives"
+        }
+      ]
+    },
+    {
+      "id": "session/model/header-value-representatives",
+      "title": "応答のヘッダーの値を代表値で検査する",
+      "kind": "typeAbstraction",
+      "host": "型の抽象 HeaderValue",
+      "applied": false,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/model/oidc-representatives"
+        }
+      ]
+    },
+    {
       "id": "session/model/localhost-name-table",
       "title": "localhost の名前の判定を、ホストの代表値の対応表に置き換える",
       "kind": "fnAbstraction",
@@ -6596,6 +8185,20 @@
         {
           "kind": "decision",
           "id": "saniwa/model/uri-parts-representatives"
+        }
+      ]
+    },
+    {
+      "id": "session/model/metadata-value-representatives",
+      "title": "メタデータの値を代表値で検査する",
+      "kind": "typeAbstraction",
+      "host": "型の抽象 MetadataValue",
+      "applied": false,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/model/oidc-representatives"
         }
       ]
     },
@@ -8576,6 +10179,152 @@
       ]
     },
     {
+      "id": "session/support/challenge-methods",
+      "title": "対応する code_challenge_method を S256 だけとし、メタデータで公開する",
+      "kind": "constant",
+      "host": "定数 supportedChallengeMethods",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "rfc9700/pkce/detect-support",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc8414/metadata/code-challenge-methods",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/pkce/s256-only"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/discovery/by-rule"
+        }
+      ]
+    },
+    {
+      "id": "session/support/grant-types",
+      "title": "対応する grant_type を authorization_code だけとする",
+      "kind": "constant",
+      "host": "定数 supportedGrantTypes",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "rfc6749/token-error/unsupported-grant-type",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/discovery/by-rule"
+        }
+      ]
+    },
+    {
+      "id": "session/support/iss-parameter",
+      "title": "認可応答の iss への対応を、メタデータで示す",
+      "kind": "constant",
+      "host": "定数 issInResponseSupported",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "rfc9207/metadata/iss-supported",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/response/iss"
+        }
+      ]
+    },
+    {
+      "id": "session/support/request-object",
+      "title": "request と request_uri に対応しないことを、メタデータで明示する",
+      "kind": "constant",
+      "host": "定数 requestObjectSupported",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "oidc-discovery/metadata/request-uri-default",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/discovery/by-rule"
+        }
+      ]
+    },
+    {
+      "id": "session/support/response-types",
+      "title": "対応する response_type を code だけとする",
+      "kind": "constant",
+      "host": "定数 supportedResponseTypes",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "rfc6749/error-response/unsupported-response-type",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/discovery/by-rule"
+        }
+      ]
+    },
+    {
+      "id": "session/support/scopes",
+      "title": "対応する scope を openid だけとし、メタデータで公開する",
+      "kind": "constant",
+      "host": "定数 supportedScopes",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "oidc-discovery/metadata/scope-openid",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/scope/openid-only"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/discovery/by-rule"
+        }
+      ]
+    },
+    {
+      "id": "session/support/signing-algorithms",
+      "title": "ID Token の署名のアルゴリズムを RS256 だけとする",
+      "kind": "constant",
+      "host": "定数 signingAlgorithms",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "oidc-discovery/metadata/rs256",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/discovery/by-rule"
+        }
+      ]
+    },
+    {
       "id": "session/target/candidates-hint-before-logged-in",
       "title": "選択済みが無ければ、id_token_hint のアカウントをログイン済みのアカウントより先に候補にする",
       "kind": "match",
@@ -8632,6 +10381,119 @@
         {
           "kind": "decision",
           "id": "saniwa/account-selection/required-when-ambiguous"
+        }
+      ]
+    },
+    {
+      "id": "session/token-request/client-authenticated",
+      "title": "クライアントを認証できなければ、code を調べる前に invalid_client の失敗にする",
+      "kind": "condition",
+      "host": "関数 checkTokenRequest",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "rfc6749/token-request/require-client-auth",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc6749/token-error/invalid-client",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/exchange/authenticate-before-code"
+        }
+      ]
+    },
+    {
+      "id": "session/token-request/client-missing",
+      "title": "クライアントを特定できなければ、invalid_client の失敗にする",
+      "kind": "branch",
+      "host": "関数 checkTokenRequest",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "rfc6749/token-error/invalid-client",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/token-endpoint/check-order"
+        }
+      ]
+    },
+    {
+      "id": "session/token-request/code-missing",
+      "title": "code が無ければ、invalid_request の失敗にする",
+      "kind": "match",
+      "host": "関数 checkTokenRequest",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "rfc6749/token-error/invalid-request",
+          "treatment": "asRequired"
+        }
+      ]
+    },
+    {
+      "id": "session/token-request/grant-type",
+      "title": "対応しない grant_type は、unsupported_grant_type の失敗にする",
+      "kind": "condition",
+      "host": "関数 checkTokenRequest",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "rfc6749/token-error/unsupported-grant-type",
+          "treatment": "asRequired"
+        }
+      ]
+    },
+    {
+      "id": "session/token-request/malformed",
+      "title": "形式の誤り、パラメーターの重複、2つ以上の認証の方法は、invalid_request の失敗にする",
+      "kind": "condition",
+      "host": "関数 checkTokenRequest",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "rfc6749/token-error/invalid-request",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/token-endpoint/check-order"
+        }
+      ]
+    },
+    {
+      "id": "session/token-request/redirect-uri-missing",
+      "title": "redirect_uri が無ければ、invalid_request の失敗にする",
+      "kind": "match",
+      "host": "関数 checkTokenRequest",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "rfc6749/token-error/invalid-request",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc6749/token-request/redirect-uri-match",
+          "treatment": "partial",
+          "reason": "欠落だけを扱う。値の一致は redirectMatches が扱う。"
         }
       ]
     },
@@ -8763,11 +10625,19 @@
     }
   ],
   "publicFunctions": [
+    "authorizationResponse",
+    "checkTokenRequest",
     "codeLifetimeAllowed",
+    "endpointsAllowed",
+    "errorPage",
     "idTokenLifetimeAllowed",
     "issuerAllowed",
+    "providerMetadata",
     "registeredClientsAllowed",
-    "registrationFindings"
+    "registrationFindings",
+    "tokenErrorOf",
+    "tokenErrorResponse",
+    "tokenResponse"
   ],
   "uncountedConstraints": [],
   "ruleSets": [
@@ -8870,6 +10740,61 @@
   ],
   "invariants": [
     {
+      "id": "session/invariant/authorization-response",
+      "name": "authorizationResponseBound",
+      "title": "リダイレクトの応答は、登録と一致した宛先に HTTP 303 で返し、発行者と、リクエストと同じ state と、コードかエラーの一方を持つ。宛先を信頼できない失敗は、リダイレクトしない",
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "rfc6749/authorization-response/state",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc6749/error-response/error-code",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc6749/redirect-error/no-automatic-redirect",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc9207/iss/included",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc9700/redirect/no-307",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc9700/redirect/use-303",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/response/iss"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/response/error-page"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/response/as-data"
+        }
+      ],
+      "mutants": [
+        "dropClientState",
+        "redirectUntrusted",
+        "redirectWith307",
+        "wrongResponseIssuer"
+      ]
+    },
+    {
       "id": "session/invariant/conflict-rejected",
       "name": "conflictRejected",
       "title": "none または create を他の値と併用したリクエストは、操作待ちにもコード発行済みにもならない",
@@ -8967,7 +10892,7 @@
           "kind": "requirement",
           "id": "rfc6749/token-request/redirect-uri-match",
           "treatment": "partial",
-          "reason": "値の一致だけを扱う。モデルの交換は redirect_uri を必ず持つため、欠落の検査は無い。"
+          "reason": "値の一致だけを扱う。欠落は checkTokenRequest が扱う。"
         },
         {
           "kind": "requirement",
@@ -9279,6 +11204,56 @@
       ]
     },
     {
+      "id": "session/invariant/metadata-consistent",
+      "name": "metadataConsistent",
+      "title": "メタデータの issuer は、発行した ID Token の iss と認可応答の iss に一致する。操作待ちかコード発行済みのリクエストが使う response_type と code_challenge_method は、メタデータにある",
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "oidc-discovery/metadata/issuer-identical",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "oidc-discovery/metadata/scope-openid",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "oidc-discovery/metadata/rs256",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc9207/metadata/issuer-identical",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc9207/metadata/iss-supported",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc9700/pkce/detect-support",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc8414/metadata/code-challenge-methods",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/discovery/by-rule"
+        }
+      ],
+      "mutants": [
+        "hideIssuerSupport",
+        "wrongMetadataIssuer"
+      ]
+    },
+    {
       "id": "session/invariant/none-never-pending",
       "name": "nonePendingNever",
       "title": "prompt=none のリクエストは操作待ちにならず、失敗するときは操作の取り消しではなくエラーコードを返す",
@@ -9536,6 +11511,101 @@
       ]
     },
     {
+      "id": "session/invariant/token-endpoint-responses",
+      "name": "tokenEndpointResponses",
+      "title": "コードを交換できなければ、認証の失敗は HTTP 401 と invalid_client と Basic の WWW-Authenticate で、ほかは HTTP 400 と invalid_grant で返す。どの応答もキャッシュさせない",
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "rfc6749/token-error/invalid-client-401-must",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc6749/token-error/invalid-client-401-may",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc9110/authentication/www-authenticate",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc6749/token-error/status",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc6749/token-response/no-store",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "oidc-core/token-response/no-store",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "oidc-core/token-response/token-type",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc6749/token-response/scope",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/token-endpoint/invalid-client-401"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/token-response/scope"
+        }
+      ],
+      "mutants": [
+        "cacheableTokens",
+        "dropChallenge",
+        "invalidClientAs400"
+      ]
+    },
+    {
+      "id": "session/invariant/token-request-checked",
+      "name": "tokenRequestChecked",
+      "title": "コードを調べるのは、形式が正しく、grant_type が authorization_code で、クライアントを認証でき、code と redirect_uri があるトークンリクエストだけである。認証の失敗は、ほかの誤りが無ければ invalid_client になる",
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "rfc6749/token-error/invalid-request",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc6749/token-error/unsupported-grant-type",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc6749/token-request/require-client-auth",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc6749/token-error/invalid-client",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/token-endpoint/check-order"
+        }
+      ],
+      "mutants": [
+        "acceptAnyGrantType",
+        "skipTokenClientAuth"
+      ]
+    },
+    {
       "id": "session/invariant/unsupported-parameters-rejected",
       "name": "unsupportedParametersRejected",
       "title": "形式に合わないか重複したパラメーター、request、request_uri、code 以外の response_type、openid の無い scope、S256 以外の code_challenge_method を含むリクエストは、操作待ちにもコード発行済みにもならず、対応するエラーで失敗する",
@@ -9645,6 +11715,12 @@
   ],
   "mutants": [
     {
+      "name": "acceptAnyGrantType",
+      "invariant": "tokenRequestChecked",
+      "invariantId": "session/invariant/token-request-checked",
+      "summary": "authorization_code 以外の grant_type を受け付ける"
+    },
+    {
       "name": "acceptConflict",
       "invariant": "conflictRejected",
       "invariantId": "session/invariant/conflict-rejected",
@@ -9711,6 +11787,24 @@
       "summary": "ID Token の auth_time を、認証の時刻ではなく交換の時刻にする"
     },
     {
+      "name": "cacheableTokens",
+      "invariant": "tokenEndpointResponses",
+      "invariantId": "session/invariant/token-endpoint-responses",
+      "summary": "トークン応答の Cache-Control を no-cache にする"
+    },
+    {
+      "name": "dropChallenge",
+      "invariant": "tokenEndpointResponses",
+      "invariantId": "session/invariant/token-endpoint-responses",
+      "summary": "HTTP 401 の応答に WWW-Authenticate を付けない"
+    },
+    {
+      "name": "dropClientState",
+      "invariant": "authorizationResponseBound",
+      "invariantId": "session/invariant/authorization-response",
+      "summary": "認可応答に state を含めない"
+    },
+    {
       "name": "dropNonce",
       "invariant": "idTokenBound",
       "invariantId": "session/invariant/id-token-bound",
@@ -9721,6 +11815,12 @@
       "invariant": "exchangeBound",
       "invariantId": "session/invariant/exchange-bound",
       "summary": "コードの交換で、認可リクエストの redirect_uri とポートだけが異なる値を許す"
+    },
+    {
+      "name": "hideIssuerSupport",
+      "invariant": "metadataConsistent",
+      "invariantId": "session/invariant/metadata-consistent",
+      "summary": "iss への対応を、メタデータで否定する"
     },
     {
       "name": "ignoreAuthenticationMethod",
@@ -9789,6 +11889,12 @@
       "summary": "交換の code_verifier を照合しない"
     },
     {
+      "name": "invalidClientAs400",
+      "invariant": "tokenEndpointResponses",
+      "invariantId": "session/invariant/token-endpoint-responses",
+      "summary": "クライアントの認証の失敗を HTTP 400 で返す"
+    },
+    {
       "name": "keepTokensOnReplay",
       "invariant": "replayRevokesTokens",
       "invariantId": "session/invariant/replay-revokes-tokens",
@@ -9823,6 +11929,18 @@
       "invariant": "pkceEnforced",
       "invariantId": "session/invariant/pkce-enforced",
       "summary": "公開クライアントの PKCE も、設定によって省略できる"
+    },
+    {
+      "name": "redirectUntrusted",
+      "invariant": "authorizationResponseBound",
+      "invariantId": "session/invariant/authorization-response",
+      "summary": "宛先を信頼できない失敗を、リダイレクトで返す"
+    },
+    {
+      "name": "redirectWith307",
+      "invariant": "authorizationResponseBound",
+      "invariantId": "session/invariant/authorization-response",
+      "summary": "認可応答を HTTP 307 で返す"
     },
     {
       "name": "registerWebHttp",
@@ -9879,13 +11997,36 @@
       "summary": "prompt=select_account でも選択を求めない。候補が複数のときだけ選択を求める"
     },
     {
+      "name": "skipTokenClientAuth",
+      "invariant": "tokenRequestChecked",
+      "invariantId": "session/invariant/token-request-checked",
+      "summary": "トークンリクエストの検証で、クライアントを認証しない"
+    },
+    {
       "name": "webPortException",
       "invariant": "portVariesOnlyForNativeLoopback",
       "invariantId": "session/invariant/port-varies-only-native-loopback",
       "summary": "ポート番号だけを無視する例外を、ネイティブクライアントに限らず web のクライアントにも適用する。登録時の規則を通らない登録として、web のクライアントに http のループバックの redirect_uri が登録されている"
+    },
+    {
+      "name": "wrongMetadataIssuer",
+      "invariant": "metadataConsistent",
+      "invariantId": "session/invariant/metadata-consistent",
+      "summary": "メタデータの issuer を、ID Token の iss と異なる値にする"
+    },
+    {
+      "name": "wrongResponseIssuer",
+      "invariant": "authorizationResponseBound",
+      "invariantId": "session/invariant/authorization-response",
+      "summary": "認可応答の iss に、発行者ではない URL を入れる"
     }
   ],
   "unaddressed": [
+    {
+      "requirement": "oidc-core/authorization-endpoint/get-and-post",
+      "lacks": "制約と不変条件",
+      "reason": "HTTP のメソッドはモデルに無い。HTTP のプラグインが GET と POST を受け付け、試験で確認する。"
+    },
     {
       "requirement": "oidc-core/id-token/aud",
       "lacks": "制約",
@@ -9932,6 +12073,36 @@
       "reason": "選択を得られない場合のうち、利用者の取り消しだけを access_denied で失敗にする (cancelRequest)。prompt=select_account は prompt=none と併用できず、この併用は invalid_request で拒否する。取り消しで失敗することを確認する不変条件は無く、到達確認 (reachCancelled) で到達できることだけを確認する。"
     },
     {
+      "requirement": "oidc-core/token-response/id-token",
+      "lacks": "制約と不変条件",
+      "reason": "ID Token の内容は交換の規則が必ず作り、トークンに持たせる。署名した文字列を id_token として応答に含めることは、HTTP のプラグインが行うため、制約も不変条件も無い。"
+    },
+    {
+      "requirement": "oidc-discovery/configuration/json",
+      "lacks": "制約と不変条件",
+      "reason": "メタデータの内容は規則 (providerMetadata) が決める。JSON への書き出しと Content-Type は HTTP のプラグインが行うため、制約も不変条件も無い。"
+    },
+    {
+      "requirement": "oidc-discovery/metadata/authorization-endpoint-https",
+      "lacks": "不変条件",
+      "reason": "設定の規則 (endpointsAllowed) で、起動時に確認する。設定の値は状態に無いため、不変条件は無い。"
+    },
+    {
+      "requirement": "oidc-discovery/metadata/jwks-no-private-key",
+      "lacks": "制約と不変条件",
+      "reason": "鍵はプラグインが持ち、モデルに無い。公開する JWK Set の内容は、プラグインの試験で確認する。"
+    },
+    {
+      "requirement": "oidc-discovery/metadata/jwks-uri-https",
+      "lacks": "不変条件",
+      "reason": "設定の規則 (endpointsAllowed) で、起動時に確認する。設定の値は状態に無いため、不変条件は無い。"
+    },
+    {
+      "requirement": "oidc-discovery/metadata/token-endpoint-https",
+      "lacks": "不変条件",
+      "reason": "設定の規則 (endpointsAllowed) で、起動時に確認する。設定の値は状態に無いため、不変条件は無い。"
+    },
+    {
       "requirement": "rfc6749/authorization-endpoint/empty-as-omitted",
       "lacks": "不変条件",
       "reason": "response_type と scope は、空の値を無いものとして扱う (parameterError)。ほかのパラメーターの空の値は、HTTP のプラグインが規則に渡す前に除く。パラメーター全体について空の値を検査する不変条件は無い。"
@@ -9947,19 +12118,14 @@
       "reason": "モデルに通信の経路が無いため、TLS を求める制約も、確認する不変条件も無い。"
     },
     {
-      "requirement": "rfc6749/error-response/error-code",
-      "lacks": "制約と不変条件",
-      "reason": "エラーコードは RedirectError の列挙値で表す。エラー応答の error パラメーターとしての必須と、ASCII の1つのコードであることは、モデルに応答の形式が無いため、制約も不変条件も無い。"
-    },
-    {
       "requirement": "rfc6749/redirect-endpoint/no-fragment",
       "lacks": "不変条件",
       "reason": "フラグメントを含まないことは、登録時の規則 (registrationFindings) で確認する。モデルの検査の代表値にフラグメントを含む値は無く、モデル検査の不変条件では確認していない。"
     },
     {
-      "requirement": "rfc6749/token-error/invalid-client-401-must",
+      "requirement": "rfc6749/redirect-uri/query-retained",
       "lacks": "制約と不変条件",
-      "reason": "クライアント認証の失敗は invalid_client で表すが、モデルに HTTP の応答が無いため、401 と WWW-Authenticate を返す制約も、確認する不変条件も無い。"
+      "reason": "規則は、登録と一致した redirect_uri をそのまま宛先として返す。応答のパラメーターをクエリに加える処理は HTTP のプラグインが行うため、制約も不変条件も無い。"
     },
     {
       "requirement": "rfc7636/code-challenge/bind-to-code",
@@ -9977,9 +12143,9 @@
       "reason": "ネイティブクライアントの認証情報は、登録時の規則 (registrationFindings) で拒否する。モデル検査の不変条件では確認していない。"
     },
     {
-      "requirement": "rfc9700/pkce/detect-support",
-      "lacks": "制約と不変条件",
-      "reason": "OP のメタデータ (code_challenge_methods_supported) を返す処理がモデルに無いため、制約も、確認する不変条件も無い。"
+      "requirement": "rfc9207/iss/https-url",
+      "lacks": "不変条件",
+      "reason": "設定の規則 (issuerAllowed) で、起動時に確認する。設定の値は状態に無いため、不変条件は無い。"
     }
   ],
   "notApplied": [
@@ -9993,7 +12159,7 @@
     },
     {
       "requirement": "oidc-core/token-request/redirect-uri-omitted",
-      "reason": "MAY で、モデルの交換は redirect_uri を必ず持つため、未指定の場合を扱わない。"
+      "reason": "MAY で、redirect_uri の無い交換を受け付けない。checkTokenRequest が invalid_request で拒否する。"
     },
     {
       "requirement": "oidc-dcr/application-type/web-no-localhost",
@@ -10001,7 +12167,7 @@
     },
     {
       "requirement": "rfc6749/client-auth/single-method",
-      "reason": "RP が主体である。モデルの交換は認証情報を1つだけ持ち、複数の方法を同時に使う入力を表せない。複数の方法を含むリクエストに invalid_request を返す処理は、HTTP のリクエストの解釈がモデルに無いため扱わない。"
+      "reason": "RP が主体である。2つの方法を使うリクエストは、HTTP のプラグインが形式の誤りとして規則に渡し、checkTokenRequest が invalid_request で拒否する。"
     },
     {
       "requirement": "rfc6749/redirect-endpoint/warn-without-tls",
@@ -10020,8 +12186,12 @@
       "reason": "RP が主体である。モデルの交換は client_id を必ず持つ。"
     },
     {
-      "requirement": "rfc6749/token-error/invalid-client-401-may",
-      "reason": "MAY で、HTTP の応答がモデルに無いため、401 を返す処理が無い。"
+      "requirement": "rfc6749/token-request/grant-type",
+      "reason": "RP が主体である。authorization_code 以外の grant_type は、checkTokenRequest が unsupported_grant_type で拒否する。"
+    },
+    {
+      "requirement": "rfc6749/token-response/expires-in",
+      "reason": "RECOMMENDED だが、アクセストークンの有効期限がモデルに無いため、expires_in を返さない。"
     },
     {
       "requirement": "rfc7636/code-challenge/required",

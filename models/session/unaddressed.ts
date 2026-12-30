@@ -33,16 +33,6 @@ export const unaddressedRequirements = [
     "フラグメントを含まないことは、登録時の規則 (registrationFindings) で確認する。モデルの検査の代表値にフラグメントを含む値は無く、モデル検査の不変条件では確認していない。",
   ),
   unaddressed(
-    rq.rfcErrorCodes,
-    "制約と不変条件",
-    "エラーコードは RedirectError の列挙値で表す。エラー応答の error パラメーターとしての必須と、ASCII の1つのコードであることは、モデルに応答の形式が無いため、制約も不変条件も無い。",
-  ),
-  unaddressed(
-    rq.rfcInvalidClient401Must,
-    "制約と不変条件",
-    "クライアント認証の失敗は invalid_client で表すが、モデルに HTTP の応答が無いため、401 と WWW-Authenticate を返す制約も、確認する不変条件も無い。",
-  ),
-  unaddressed(
     rq.rfcPasswordTls,
     "制約と不変条件",
     "モデルに通信の経路が無いため、TLS を求める制約も、確認する不変条件も無い。",
@@ -56,11 +46,6 @@ export const unaddressedRequirements = [
     rq.rfc8252SharedSecretPublic,
     "不変条件",
     "ネイティブクライアントの認証情報は、登録時の規則 (registrationFindings) で拒否する。モデル検査の不変条件では確認していない。",
-  ),
-  unaddressed(
-    rq.rfc9700PkceDetect,
-    "制約と不変条件",
-    "OP のメタデータ (code_challenge_methods_supported) を返す処理がモデルに無いため、制約も、確認する不変条件も無い。",
   ),
   unaddressed(
     rq.coreIdTokenSub,
@@ -96,5 +81,50 @@ export const unaddressedRequirements = [
     rq.rfcParameterEmpty,
     "不変条件",
     "response_type と scope は、空の値を無いものとして扱う (parameterError)。ほかのパラメーターの空の値は、HTTP のプラグインが規則に渡す前に除く。パラメーター全体について空の値を検査する不変条件は無い。",
+  ),
+  unaddressed(
+    rq.coreTokenResponseIdToken,
+    "制約と不変条件",
+    "ID Token の内容は交換の規則が必ず作り、トークンに持たせる。署名した文字列を id_token として応答に含めることは、HTTP のプラグインが行うため、制約も不変条件も無い。",
+  ),
+  unaddressed(
+    rq.coreAuthorizationGetPost,
+    "制約と不変条件",
+    "HTTP のメソッドはモデルに無い。HTTP のプラグインが GET と POST を受け付け、試験で確認する。",
+  ),
+  unaddressed(
+    rq.rfcRedirectQueryRetained,
+    "制約と不変条件",
+    "規則は、登録と一致した redirect_uri をそのまま宛先として返す。応答のパラメーターをクエリに加える処理は HTTP のプラグインが行うため、制約も不変条件も無い。",
+  ),
+  unaddressed(
+    rq.discoveryAuthorizationHttps,
+    "不変条件",
+    "設定の規則 (endpointsAllowed) で、起動時に確認する。設定の値は状態に無いため、不変条件は無い。",
+  ),
+  unaddressed(
+    rq.discoveryTokenHttps,
+    "不変条件",
+    "設定の規則 (endpointsAllowed) で、起動時に確認する。設定の値は状態に無いため、不変条件は無い。",
+  ),
+  unaddressed(
+    rq.discoveryJwksHttps,
+    "不変条件",
+    "設定の規則 (endpointsAllowed) で、起動時に確認する。設定の値は状態に無いため、不変条件は無い。",
+  ),
+  unaddressed(
+    rq.discoveryJwksNoPrivate,
+    "制約と不変条件",
+    "鍵はプラグインが持ち、モデルに無い。公開する JWK Set の内容は、プラグインの試験で確認する。",
+  ),
+  unaddressed(
+    rq.discoveryJson,
+    "制約と不変条件",
+    "メタデータの内容は規則 (providerMetadata) が決める。JSON への書き出しと Content-Type は HTTP のプラグインが行うため、制約も不変条件も無い。",
+  ),
+  unaddressed(
+    rq.rfc9207IssUrl,
+    "不変条件",
+    "設定の規則 (issuerAllowed) で、起動時に確認する。設定の値は状態に無いため、不変条件は無い。",
   ),
 ] as const;

@@ -19,12 +19,8 @@ export const notAppliedRequirements = [
     "クライアントが主体で、OP の動作ではない。OP が認証を求めることは、rfc6749/token-request/require-client-auth で扱う。",
   ),
   notApplied(
-    rq.rfcInvalidClient401May,
-    "MAY で、HTTP の応答がモデルに無いため、401 を返す処理が無い。",
-  ),
-  notApplied(
     rq.coreTokenValidationRedirectUriOmitted,
-    "MAY で、モデルの交換は redirect_uri を必ず持つため、未指定の場合を扱わない。",
+    "MAY で、redirect_uri の無い交換を受け付けない。checkTokenRequest が invalid_request で拒否する。",
   ),
   notApplied(
     rq.pkceChallengeRequired,
@@ -64,7 +60,7 @@ export const notAppliedRequirements = [
   ),
   notApplied(
     rq.rfcSingleAuthMethod,
-    "RP が主体である。モデルの交換は認証情報を1つだけ持ち、複数の方法を同時に使う入力を表せない。複数の方法を含むリクエストに invalid_request を返す処理は、HTTP のリクエストの解釈がモデルに無いため扱わない。",
+    "RP が主体である。2つの方法を使うリクエストは、HTTP のプラグインが形式の誤りとして規則に渡し、checkTokenRequest が invalid_request で拒否する。",
   ),
   notApplied(
     rq.rfcUnauthenticatedClientId,
@@ -73,5 +69,13 @@ export const notAppliedRequirements = [
   notApplied(
     rq.coreClientAuthDefault,
     "登録の入力で認証の方法を省略した場合の既定値である。モデルの登録内容は認証の方法を必ず持ち、省略を表さない。",
+  ),
+  notApplied(
+    rq.rfcTokenExpiresIn,
+    "RECOMMENDED だが、アクセストークンの有効期限がモデルに無いため、expires_in を返さない。",
+  ),
+  notApplied(
+    rq.rfcGrantTypeCode,
+    "RP が主体である。authorization_code 以外の grant_type は、checkTokenRequest が unsupported_grant_type で拒否する。",
   ),
 ] as const;

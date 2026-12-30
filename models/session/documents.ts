@@ -117,4 +117,43 @@ export const rfc9110 = defineDocument({
   },
 });
 
-export const documents = [oidcCore, oidcPromptCreate, rfc6749, rfc7636, rfc9700, rfc8252, oidcDcr, rfc3986, rfc9110] as const;
+export const oidcDiscovery = defineDocument({
+  id: "oidc-discovery",
+  title: "OpenID Connect Discovery 1.0",
+  version: "errata set 2 (2023-12-15)",
+  url: "https://openid.net/specs/openid-connect-discovery-1_0.html",
+  keywordNotice: {
+    section: "1.1",
+    url: "https://openid.net/specs/openid-connect-discovery-1_0.html#rnc",
+    quote: "document are to be interpreted as described in RFC 2119",
+    quoteVerified: true,
+  },
+});
+
+export const rfc9207 = defineDocument({
+  id: "rfc9207",
+  title: "RFC 9207",
+  version: "RFC 9207",
+  url: "https://www.rfc-editor.org/rfc/rfc9207.html",
+  keywordNotice: {
+    section: "1.1",
+    url: "https://www.rfc-editor.org/rfc/rfc9207.html#section-1.1",
+    quote: "when, and only when, they appear in all capitals, as shown here.",
+    quoteVerified: true,
+  },
+});
+
+export const rfc8414 = defineDocument({
+  id: "rfc8414",
+  title: "RFC 8414",
+  version: "RFC 8414",
+  url: "https://www.rfc-editor.org/rfc/rfc8414.html",
+  keywordNotice: {
+    section: "1.1",
+    url: "https://www.rfc-editor.org/rfc/rfc8414.html#section-1.1",
+    quote: "when, and only when, they appear in all capitals, as shown here.",
+    quoteVerified: true,
+  },
+});
+
+export const documents = [oidcCore, oidcPromptCreate, rfc6749, rfc7636, rfc9700, rfc8252, oidcDcr, rfc3986, rfc9110, oidcDiscovery, rfc9207, rfc8414] as const;

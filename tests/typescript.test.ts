@@ -105,7 +105,7 @@ describe("参照の評価器との差分テスト", () => {
     const expected = (inputs.get(name) ?? []).map((args) => reference(model, name, args));
     expect(results.get(name)).toEqual(expected);
     expect(expected.filter((x) => x !== failed).length, "評価に成功した入力").toBeGreaterThan(samples / 4);
-    expect(new Set(expected).size, "結果の種類").toBeGreaterThan(1);
+    if (fnOf(model, name).params.length > 0) expect(new Set(expected).size, "結果の種類").toBeGreaterThan(1);
   });
 
   it("埋め込んだ定数と設定の値が、モデルの定数と一致する", () => {
@@ -256,6 +256,17 @@ describe("設定値の検証", () => {
   it("認可コードの有効期間は、1秒以上10分以下だけを受け付ける", () => {
     for (const ok of [1, 600]) expect(start({ codeLifetime: session.Duration.from(ok) }), String(ok)).not.toThrow();
     for (const bad of [0, 601, 86400]) expect(start({ codeLifetime: session.Duration.from(bad) }), String(bad)).toThrow("設定 codeLifetime が条件に反しています");
+  });
+
+  it("発行者とエンドポイントは、クエリなどを含まない https の URL だけを受け付ける", () => {
+    const uri = session.ServerUri.from;
+    const at = (changed: Partial<runtime.Fields<session.Endpoints>>) => ({ endpoints: session.Endpoints.of({ ...session.modelConfig.endpoints, ...changed }) });
+    expect(start({ issuer: uri("https://login.example/tenant") })).not.toThrow();
+    for (const bad of ["http://op.example", "https://op.example?x", "https://op.example#x"]) expect(start({ issuer: uri(bad) }), bad).toThrow("設定 issuer が条件に反しています");
+    expect(start(at({ token: uri("https://api.example/token") }))).not.toThrow();
+    expect(start(at({ token: uri("http://op.example/token") }))).toThrow("設定 endpoints が条件に反しています");
+    expect(start(at({ token: session.modelConfig.endpoints.authorization }))).toThrow("設定 endpoints が条件に反しています");
+    expect(start({ idTokenLifetime: session.Duration.from(0) })).toThrow("設定 idTokenLifetime が条件に反しています");
   });
 
   it("登録時の規則に反するクライアントが1つでもあれば起動しない", () => {

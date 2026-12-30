@@ -10,7 +10,14 @@ const spec = (name: string, summary: string): FnSpec => ({ name, summary });
 export const issuer = constant("issuer", ServerUri, ServerUri.lit("https://op.example"), {
   id: "session/config/issuer-value",
   title: "発行者の識別子を、配備ごとに1つ決める",
-  basis: [applies(rq.coreIdTokenIss), byDecision(dec.serverUris)],
+  basis: [
+    applies(rq.coreIdTokenIss),
+    applies(rq.rfc9207Iss),
+    applies(rq.rfc9207MetadataIssuer),
+    applies(rq.discoveryIssuer),
+    byDecision(dec.issuerInResponse),
+    byDecision(dec.serverUris),
+  ],
 });
 
 export const idTokenLifetime = constant("idTokenLifetime", Duration, Duration.seconds(3600), {
@@ -86,7 +93,7 @@ export const issuerAllowed = fn1(
       {
         id: "session/config/issuer",
         title: "発行者の識別子は https の URL で、クエリもフラグメントも userinfo も含まない",
-        basis: [applies(rq.coreIdTokenIssUrl), byDecision(dec.configChecked), byDecision(dec.serverUris)],
+        basis: [applies(rq.coreIdTokenIssUrl), applies(rq.rfc9207IssUrl), byDecision(dec.configChecked), byDecision(dec.serverUris)],
       },
       plainHttpsUri.call(uri),
     ),
