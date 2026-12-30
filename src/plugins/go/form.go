@@ -166,7 +166,7 @@ func latin1(text string) string {
 	return string(runes)
 }
 
-// repaired は、UTF-8 でないバイト列を置換文字にする。置換文字は、値の形式の検査で拒否される。
+// repaired は、UTF-8 でないバイト列を置換文字にする。ASCII に限る値は形式の検査で拒否され、code などの識別子は登録の無い値として扱われる。
 // 途中で終わる文字は、WHATWG の Encoding Standard のとおり、途中までのバイトをまとめて1つの置換文字にする。
 func repaired(input []byte) string {
 	if utf8.Valid(input) {

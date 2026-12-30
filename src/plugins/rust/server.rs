@@ -71,6 +71,11 @@ where
     F: Fn(&HttpRequest) -> HttpResponse + Send + Sync + 'static,
 {
     let (head, body) = request.into_parts();
+    let target = head.uri.to_string();
+    // RFC 3986 Section 2: URI は ASCII の文字だけで書く。hyper は、符号化していない UTF-8 も通す
+    if !target.is_ascii() {
+        return Ok(closing(400, "Bad Request"));
+    }
     let body = match timeout(options.body_timeout, read_body(body, options.max_body_bytes)).await {
         Ok(Ok(Some(body))) => body,
         Ok(Ok(None)) => return Ok(closing(413, "Content Too Large")),
@@ -79,9 +84,10 @@ where
     };
     let request = HttpRequest {
         method: head.method.as_str().to_owned(),
-        target: head.uri.to_string(),
+        target,
         headers: headers_of(&head.headers),
-        // UTF-8 でないバイト列は置換文字になり、値の形式の検査で拒否される
+        // UTF-8 でないバイト列は置換文字になる。ASCII に限る値は形式の検査で拒否され、
+        // code などの識別子は登録の無い値として扱われる
         body: String::from_utf8_lossy(&body).into_owned(),
     };
     let converted = match spawn_blocking(move || handle(&request)).await {
