@@ -1,0 +1,2393 @@
+//! session: DSL から生成した OpenID Provider の規則。手で編集しない。DSL を変更し、pnpm gen で再生成する。
+//!
+//! 関数とフィールドの名前は、DSL の名前の大文字を、下線と小文字に置き換えたものである。
+//! 検査用の履歴だけに使う関数は含まない: doneOf、authenticatedOf、eventsOf、issuanceOf、grantOf
+//! 環境が起こすので含まないアクション: tick
+
+use crate::runtime::{
+    Charset, Int, Map, ParseError, RuleDefinition, RuleSeverity, Set, check_bytes, check_id, check_seconds,
+    check_string, check_uri, literal, split,
+};
+use std::sync::LazyLock;
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct AccountId(String);
+
+impl AccountId {
+    pub fn parse(text: impl Into<String>) -> Result<Self, ParseError> {
+        check_id("AccountId", text.into()).map(Self)
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct BrowserId(String);
+
+impl BrowserId {
+    pub fn parse(text: impl Into<String>) -> Result<Self, ParseError> {
+        check_id("BrowserId", text.into()).map(Self)
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct ClientId(String);
+
+impl ClientId {
+    pub fn parse(text: impl Into<String>) -> Result<Self, ParseError> {
+        check_id("ClientId", text.into()).map(Self)
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct RequestId(String);
+
+impl RequestId {
+    pub fn parse(text: impl Into<String>) -> Result<Self, ParseError> {
+        check_id("RequestId", text.into()).map(Self)
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct CodeId(String);
+
+impl CodeId {
+    pub fn parse(text: impl Into<String>) -> Result<Self, ParseError> {
+        check_id("CodeId", text.into()).map(Self)
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct TokenId(String);
+
+impl TokenId {
+    pub fn parse(text: impl Into<String>) -> Result<Self, ParseError> {
+        check_id("TokenId", text.into()).map(Self)
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+/// session/redirect-uri/absolute: redirect_uri は、絶対 URI として解釈できる文字列である
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct RedirectUri(String);
+
+impl RedirectUri {
+    pub fn parse(text: impl Into<String>) -> Result<Self, ParseError> {
+        check_uri("RedirectUri", text.into(), None).map(Self)
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+/// session/code-verifier/format: code_verifier は43から128文字の unreserved 文字である
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct CodeVerifier(String);
+
+impl CodeVerifier {
+    pub fn parse(text: impl Into<String>) -> Result<Self, ParseError> {
+        check_string("CodeVerifier", text.into(), Charset::Unreserved, Some(43), Some(128)).map(Self)
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+/// session/code-challenge/format: code_challenge は SHA-256 の base64url で43文字である
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct CodeChallenge(String);
+
+impl CodeChallenge {
+    pub fn parse(text: impl Into<String>) -> Result<Self, ParseError> {
+        check_string("CodeChallenge", text.into(), Charset::Base64Url, Some(43), Some(43)).map(Self)
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+/// session/prompt-param/format: prompt の文字列は ASCII で64文字以下である
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct PromptParam(String);
+
+impl PromptParam {
+    pub fn parse(text: impl Into<String>) -> Result<Self, ParseError> {
+        check_string("PromptParam", text.into(), Charset::Ascii, None, Some(64)).map(Self)
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+/// session/prompt-token/format: prompt の1つの値は ASCII で16文字以下である
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct PromptToken(String);
+
+impl PromptToken {
+    pub fn parse(text: impl Into<String>) -> Result<Self, ParseError> {
+        check_string("PromptToken", text.into(), Charset::Ascii, None, Some(16)).map(Self)
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct AsciiBytes(Vec<u8>);
+
+impl AsciiBytes {
+    pub fn parse(bytes: impl Into<Vec<u8>>) -> Result<Self, ParseError> {
+        check_bytes("AsciiBytes", bytes.into(), None).map(Self)
+    }
+
+    pub fn as_bytes(&self) -> &[u8] {
+        &self.0
+    }
+}
+
+/// session/digest/length: ダイジェストは SHA-256 の32バイトである
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Digest(Vec<u8>);
+
+impl Digest {
+    pub fn parse(bytes: impl Into<Vec<u8>>) -> Result<Self, ParseError> {
+        check_bytes("Digest", bytes.into(), Some(32)).map(Self)
+    }
+
+    pub fn as_bytes(&self) -> &[u8] {
+        &self.0
+    }
+}
+
+/// session/duration/range: 期間は0秒以上86400秒以下である
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Duration(Int);
+
+impl Duration {
+    pub fn parse(seconds: i64) -> Result<Self, ParseError> {
+        check_seconds("Duration", seconds, Some(0), Some(86_400)).map(Self)
+    }
+
+    pub fn seconds(self) -> Int {
+        self.0
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Prompt {
+    None,
+    Login,
+    Consent,
+    SelectAccount,
+    Create,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Operation {
+    Create,
+    SelectAccount,
+    Login,
+    Consent,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum RedirectError {
+    InvalidRequest,
+    LoginRequired,
+    AccountSelectionRequired,
+    ConsentRequired,
+    AccessDenied,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum NoRedirectReason {
+    UnknownClient,
+    MismatchedRedirectUri,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum PromptError {
+    UnknownValue,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Refusal {
+    WrongBrowser,
+    NotPending,
+    NotNextOperation,
+    NotLoggedIn,
+    UnknownAccount,
+    AlreadyRegistered,
+    AccountMismatch,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Failure {
+    Redirected(RedirectError),
+    NotRedirected(NoRedirectReason),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum ExchangeError {
+    InvalidClient,
+    InvalidGrant,
+    CodeReplayed,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum CodeState {
+    Issued,
+    Used(TokenId),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum TokenState {
+    Active,
+    Revoked,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Authentication {
+    pub account: AccountId,
+    pub at: Int,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct PendingState {
+    pub selected: Option<AccountId>,
+    pub done: Set<Operation>,
+    pub authenticated: Option<Authentication>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum RequestState {
+    Pending(PendingState),
+    Issued(CodeId),
+    Failed(Failure),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Consent {
+    pub account: AccountId,
+    pub client: ClientId,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct AuthRequest {
+    pub browser: BrowserId,
+    pub client: ClientId,
+    pub redirect_uri: RedirectUri,
+    pub prompts: Set<Prompt>,
+    pub max_age: Option<Duration>,
+    pub id_token_hint: Option<AccountId>,
+    pub code_challenge: Option<CodeChallenge>,
+    pub state: RequestState,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct StartParams {
+    pub browser: BrowserId,
+    pub client: ClientId,
+    pub redirect_uri: RedirectUri,
+    pub prompt: PromptParam,
+    pub max_age: Option<Duration>,
+    pub id_token_hint: Option<AccountId>,
+    pub code_challenge: Option<CodeChallenge>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Code {
+    pub account: AccountId,
+    pub client: ClientId,
+    pub redirect_uri: RedirectUri,
+    pub code_challenge: Option<CodeChallenge>,
+    pub auth_time: Int,
+    pub expires_at: Int,
+    pub state: CodeState,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Token {
+    pub code: CodeId,
+    pub account: AccountId,
+    pub client: ClientId,
+    pub state: TokenState,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Context {
+    pub accounts: Set<AccountId>,
+    pub session: Map<AccountId, Int>,
+    pub consents: Set<Consent>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Advance {
+    pub context: Context,
+    pub request: AuthRequest,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Started {
+    pub request: AuthRequest,
+    pub code: Option<Code>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Granted {
+    pub code: Code,
+    pub token: Token,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct ExchangeInput {
+    pub client: ClientId,
+    pub credentials: ClientCredentials,
+    pub redirect_uri: RedirectUri,
+    pub verifier: Option<CodeVerifier>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Decision {
+    NeedsOperation(Operation),
+    Ready(AccountId),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Authorization {
+    Waiting(PendingState),
+    Granted(Code),
+    Rejected(Failure),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum ApplicationType {
+    Web,
+    Native,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum UriError {
+    Unparseable,
+    PercentEncodedHost,
+    NotLowercase,
+    TrailingDotHost,
+    MissingHost,
+}
+
+/// session/uri-parts/scheme: URI のスキームは ASCII の文字列である
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct UriScheme(String);
+
+impl UriScheme {
+    pub fn parse(text: impl Into<String>) -> Result<Self, ParseError> {
+        check_string("UriScheme", text.into(), Charset::Ascii, None, None).map(Self)
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+/// session/uri-parts/host: URI のホストは ASCII の文字列である
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct UriHost(String);
+
+impl UriHost {
+    pub fn parse(text: impl Into<String>) -> Result<Self, ParseError> {
+        check_string("UriHost", text.into(), Charset::Ascii, None, None).map(Self)
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+/// session/uri-parts/path: URI のパスは ASCII の文字列である
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct UriPath(String);
+
+impl UriPath {
+    pub fn parse(text: impl Into<String>) -> Result<Self, ParseError> {
+        check_string("UriPath", text.into(), Charset::Ascii, None, None).map(Self)
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+/// session/uri-parts/query: URI のクエリは ASCII の文字列である
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct UriQuery(String);
+
+impl UriQuery {
+    pub fn parse(text: impl Into<String>) -> Result<Self, ParseError> {
+        check_string("UriQuery", text.into(), Charset::Ascii, None, None).map(Self)
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+/// session/uri-parts/userinfo: URI の userinfo は ASCII の文字列である
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct UriUserinfo(String);
+
+impl UriUserinfo {
+    pub fn parse(text: impl Into<String>) -> Result<Self, ParseError> {
+        check_string("UriUserinfo", text.into(), Charset::Ascii, None, None).map(Self)
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+/// session/uri-parts/port: URI のポートは ASCII の文字列である
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct UriPort(String);
+
+impl UriPort {
+    pub fn parse(text: impl Into<String>) -> Result<Self, ParseError> {
+        check_string("UriPort", text.into(), Charset::Ascii, None, None).map(Self)
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+/// session/uri-parts/fragment: URI のフラグメントは ASCII の文字列である
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct UriFragment(String);
+
+impl UriFragment {
+    pub fn parse(text: impl Into<String>) -> Result<Self, ParseError> {
+        check_string("UriFragment", text.into(), Charset::Ascii, None, None).map(Self)
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+/// session/uri-parts/scheme-label: スキームを区切った要素は ASCII の文字列である
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct SchemeLabel(String);
+
+impl SchemeLabel {
+    pub fn parse(text: impl Into<String>) -> Result<Self, ParseError> {
+        check_string("SchemeLabel", text.into(), Charset::Ascii, None, None).map(Self)
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+/// session/uri-parts/host-label: ホストを区切った要素は ASCII の文字列である
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct HostLabel(String);
+
+impl HostLabel {
+    pub fn parse(text: impl Into<String>) -> Result<Self, ParseError> {
+        check_string("HostLabel", text.into(), Charset::Ascii, None, None).map(Self)
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct UriParts {
+    pub scheme: UriScheme,
+    pub has_authority: bool,
+    pub userinfo: Option<UriUserinfo>,
+    pub host: UriHost,
+    pub port: Option<UriPort>,
+    pub path: UriPath,
+    pub query: Option<UriQuery>,
+    pub fragment: Option<UriFragment>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum PkceRequirement {
+    PublicClients,
+    AllClients,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct OpSettings {
+    pub pkce: PkceRequirement,
+}
+
+/// session/client-secret/format: client_secret は1文字以上256文字以下の ASCII の文字列である
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct ClientSecret(String);
+
+impl ClientSecret {
+    pub fn parse(text: impl Into<String>) -> Result<Self, ParseError> {
+        check_string("ClientSecret", text.into(), Charset::Ascii, Some(1), Some(256)).map(Self)
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum ClientAuthentication {
+    NoAuthentication,
+    SecretBasic(ClientSecret),
+    SecretPost(ClientSecret),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum ClientCredentials {
+    NoCredentials,
+    BasicCredentials(ClientSecret),
+    PostCredentials(ClientSecret),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct ClientRegistration {
+    pub application_type: Option<ApplicationType>,
+    pub redirect_uris: Set<RedirectUri>,
+    pub authentication: ClientAuthentication,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum RegistrationRule {
+    RedirectUrisPresent,
+    NativePublicClient,
+    UriInterpretable,
+    NoFragment,
+    NoUserinfo,
+    WebNoHttp,
+    WebNoCustomScheme,
+    NativeHttpLoopbackOnly,
+    NativeSchemeHasPeriod,
+    NativeLocalhostWarned,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct RegistrationFindings {
+    pub violations: Set<RegistrationRule>,
+    pub warnings: Set<RegistrationRule>,
+    pub unevaluated: Set<RegistrationRule>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct SessionState {
+    pub accounts: Set<AccountId>,
+    pub sessions: Map<BrowserId, Map<AccountId, Int>>,
+    pub consents: Set<Consent>,
+    pub requests: Map<RequestId, AuthRequest>,
+    pub codes: Map<CodeId, Code>,
+    pub tokens: Map<TokenId, Token>,
+    pub clock: Int,
+    pub settings: OpSettings,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct StartRequestActionInput {
+    pub rid: RequestId,
+    pub browser: BrowserId,
+    pub client: ClientId,
+    pub uri: RedirectUri,
+    pub raw: PromptParam,
+    pub max_age: Option<Duration>,
+    pub hint: Option<AccountId>,
+    pub challenge: Option<CodeChallenge>,
+    pub code_id: CodeId,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum StartRequestActionOutcome {
+    Applied(SessionState),
+    NotApplicable,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct SelectAccountActionInput {
+    pub rid: RequestId,
+    pub actor: BrowserId,
+    pub account: AccountId,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum SelectAccountActionOutcome {
+    Applied(SessionState),
+    Refused(Refusal),
+    NotApplicable,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct LoginActionInput {
+    pub rid: RequestId,
+    pub actor: BrowserId,
+    pub account: AccountId,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum LoginActionOutcome {
+    Applied(SessionState),
+    Refused(Refusal),
+    NotApplicable,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct ConsentActionInput {
+    pub rid: RequestId,
+    pub actor: BrowserId,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum ConsentActionOutcome {
+    Applied(SessionState),
+    Refused(Refusal),
+    NotApplicable,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct RegisterActionInput {
+    pub rid: RequestId,
+    pub actor: BrowserId,
+    pub account: AccountId,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum RegisterActionOutcome {
+    Applied(SessionState),
+    Refused(Refusal),
+    NotApplicable,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct CancelActionInput {
+    pub rid: RequestId,
+    pub actor: BrowserId,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum CancelActionOutcome {
+    Applied(SessionState),
+    Refused(Refusal),
+    NotApplicable,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct CompleteActionInput {
+    pub rid: RequestId,
+    pub code_id: CodeId,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum CompleteActionOutcome {
+    Applied(SessionState),
+    Refused(Refusal),
+    NotApplicable,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct LogoutActionInput {
+    pub browser: BrowserId,
+    pub account: AccountId,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum LogoutActionOutcome {
+    Applied(SessionState),
+    NotApplicable,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct ExchangeActionInput {
+    pub code_id: CodeId,
+    pub client: ClientId,
+    pub credentials: ClientCredentials,
+    pub uri: RedirectUri,
+    pub verifier: Option<CodeVerifier>,
+    pub token_id: TokenId,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct ExchangeActionFailure {
+    pub state: SessionState,
+    pub error: ExchangeError,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum ExchangeActionOutcome {
+    Applied(SessionState),
+    AppliedWithError(ExchangeActionFailure),
+    Refused(ExchangeError),
+    NotApplicable,
+}
+
+impl RegistrationRule {
+    /// 規則の制約と重さ
+    pub const fn definition(self) -> RuleDefinition {
+        match self {
+            Self::RedirectUrisPresent => RuleDefinition {
+                constraint: "session/registration/redirect-uris-present",
+                title: "redirect_uri を1つ以上登録する",
+                field: "redirectUris",
+                severity: RuleSeverity::Violation,
+            },
+            Self::NativePublicClient => RuleDefinition {
+                constraint: "session/registration/native-public-client",
+                title: "ネイティブクライアントは、認証情報を登録しない",
+                field: "authentication",
+                severity: RuleSeverity::Violation,
+            },
+            Self::UriInterpretable => RuleDefinition {
+                constraint: "session/registration/uri-interpretable",
+                title: "redirect_uri は、絶対 URI として解釈でき、スキームとホストが小文字で、http と https ではホストを持つ",
+                field: "redirectUris",
+                severity: RuleSeverity::Violation,
+            },
+            Self::NoFragment => RuleDefinition {
+                constraint: "session/registration/no-fragment",
+                title: "redirect_uri はフラグメントを含まない",
+                field: "redirectUris",
+                severity: RuleSeverity::Violation,
+            },
+            Self::NoUserinfo => RuleDefinition {
+                constraint: "session/registration/no-userinfo",
+                title: "redirect_uri は userinfo を含まない",
+                field: "redirectUris",
+                severity: RuleSeverity::Violation,
+            },
+            Self::WebNoHttp => RuleDefinition {
+                constraint: "session/registration/web-no-http",
+                title: "web クライアントは http の redirect_uri を登録しない",
+                field: "redirectUris",
+                severity: RuleSeverity::Violation,
+            },
+            Self::WebNoCustomScheme => RuleDefinition {
+                constraint: "session/registration/web-no-custom-scheme",
+                title: "web クライアントは独自スキームの redirect_uri を登録しない",
+                field: "redirectUris",
+                severity: RuleSeverity::Violation,
+            },
+            Self::NativeHttpLoopbackOnly => RuleDefinition {
+                constraint: "session/registration/native-http-loopback-only",
+                title: "ネイティブクライアントの http の redirect_uri は、ループバックのホストに限る",
+                field: "redirectUris",
+                severity: RuleSeverity::Violation,
+            },
+            Self::NativeSchemeHasPeriod => RuleDefinition {
+                constraint: "session/registration/native-scheme-has-period",
+                title: "ネイティブクライアントの独自スキームは、ピリオドを含む",
+                field: "redirectUris",
+                severity: RuleSeverity::Violation,
+            },
+            Self::NativeLocalhostWarned => RuleDefinition {
+                constraint: "session/registration/native-localhost-warned",
+                title: "ネイティブクライアントの redirect_uri は、localhost か、末尾の要素が localhost の名前をホストにしない。推奨されないが許す",
+                field: "redirectUris",
+                severity: RuleSeverity::Warning,
+            },
+        }
+    }
+}
+
+/// session/redirect-uri/loopback-hosts: ループバックのホストは 127.0.0.1、\[::1\]、localhost とする
+#[doc(alias = "loopbackHosts")]
+pub static LOOPBACK_HOSTS: LazyLock<Set<UriHost>> = LazyLock::new(|| {
+    Set::from([
+        literal(UriHost::parse("127.0.0.1")),
+        literal(UriHost::parse("[::1]")),
+        literal(UriHost::parse("localhost")),
+    ])
+});
+
+/// session/request/initial-state: リクエストの開始時は操作も選択も無い状態とする
+#[doc(alias = "initialPending")]
+pub static INITIAL_PENDING: LazyLock<PendingState> =
+    LazyLock::new(|| PendingState { selected: None, done: Set::new(), authenticated: None });
+
+/// 配備ごとに実装を渡す外部関数
+pub trait Externs {
+    /// 文字列を ASCII のバイト列に変換する (std.ascii)
+    #[doc(alias = "asciiBytes")]
+    fn ascii_bytes(&self, text: &CodeVerifier) -> AsciiBytes;
+
+    /// SHA-256 のダイジェストを計算する (std.sha256)
+    fn sha256(&self, input: &AsciiBytes) -> Digest;
+
+    /// パディングなしの base64url に符号化する (std.base64url)
+    fn base64url(&self, digest: &Digest) -> CodeChallenge;
+
+    /// redirect_uri を、スキーム、権限部の有無、userinfo、ホスト、ポート、パス、クエリ、フラグメントに分ける。構文に合わないか、ホストがパーセントエンコードを含むか、スキームかホストに大文字を含むか、ホストが末尾のドットで終わるか、http と https でホストが無ければ、失敗を返す (std.uri.parse)。契約のテストベクター: tests/vectors/uri-interpretation.json
+    #[doc(alias = "interpretUri")]
+    fn interpret_uri(&self, uri: &RedirectUri) -> Result<UriParts, UriError>;
+}
+
+/// 配備ごとに値を渡す設定
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Config {
+    /// session/code/lifetime: 認可コードの有効期間を、最長10分以下の2秒とする
+    pub code_lifetime: Duration,
+    /// session/registration/clients: クライアントごとに application_type、登録済みの redirect_uri、認証の方法を固定する
+    pub registered_clients: Map<ClientId, ClientRegistration>,
+}
+
+impl Config {
+    /// モデル検査で使う設定。本番では使わない
+    pub fn model_checking() -> Self {
+        Self {
+            code_lifetime: literal(Duration::parse(2)),
+            registered_clients: literal(Map::parse([
+                (
+                    literal(ClientId::parse("c1")),
+                    ClientRegistration {
+                        application_type: None,
+                        redirect_uris: Set::from([literal(RedirectUri::parse("https://client.example/callback"))]),
+                        authentication: ClientAuthentication::SecretBasic(literal(ClientSecret::parse(
+                            "secret-of-client-1",
+                        ))),
+                    },
+                ),
+                (
+                    literal(ClientId::parse("c2")),
+                    ClientRegistration {
+                        application_type: Some(ApplicationType::Web),
+                        redirect_uris: Set::from([literal(RedirectUri::parse("https://client.example/callback/"))]),
+                        authentication: ClientAuthentication::SecretPost(literal(ClientSecret::parse(
+                            "secret-of-client-2",
+                        ))),
+                    },
+                ),
+                (
+                    literal(ClientId::parse("c3")),
+                    ClientRegistration {
+                        application_type: Some(ApplicationType::Native),
+                        redirect_uris: Set::from([
+                            literal(RedirectUri::parse("com.example.app:/callback")),
+                            literal(RedirectUri::parse("http://127.0.0.1:8080/callback")),
+                            literal(RedirectUri::parse("https://127.0.0.1:8443/callback")),
+                        ]),
+                        authentication: ClientAuthentication::NoAuthentication,
+                    },
+                ),
+                (
+                    literal(ClientId::parse("c4")),
+                    ClientRegistration {
+                        application_type: Some(ApplicationType::Web),
+                        redirect_uris: Set::from([literal(RedirectUri::parse("https://127.0.0.1:8443/callback"))]),
+                        authentication: ClientAuthentication::NoAuthentication,
+                    },
+                ),
+            ])),
+        }
+    }
+}
+
+/// 外部関数と設定を束ねた、規則と状態遷移。どの関数も、引数から結果を計算するだけで、状態を持たない
+#[derive(Clone, Debug)]
+pub struct Rules<E> {
+    pub externs: E,
+    pub config: Config,
+}
+
+impl<E: Externs> Rules<E> {
+    pub const fn new(externs: E, config: Config) -> Self {
+        Self { externs, config }
+    }
+
+    /// S256 の code_challenge を code_verifier から計算する
+    #[doc(alias = "s256Challenge")]
+    pub fn s256_challenge(&self, verifier: &CodeVerifier) -> CodeChallenge {
+        self.externs.base64url(&self.externs.sha256(&self.externs.ascii_bytes(verifier)))
+    }
+
+    /// redirect_uri が文字列として完全一致するか判定する
+    #[doc(alias = "uriExactMatch")]
+    pub fn uri_exact_match(&self, left: &RedirectUri, right: &RedirectUri) -> bool {
+        // session/redirect-uri/exact-match: redirect_uri は文字列として完全に一致する
+        left == right
+    }
+
+    /// redirect_uri を部品に分ける。解釈できなければ失敗を返す
+    #[doc(alias = "parseRedirectUri")]
+    pub fn parse_redirect_uri(&self, uri: &RedirectUri) -> Result<UriParts, UriError> {
+        // session/redirect-uri/interpretation: 解釈できない redirect_uri は、失敗として返す
+        match self.externs.interpret_uri(uri) {
+            Ok(parts) => Ok(parts),
+            Err(failure) => Err(failure),
+        }
+    }
+
+    /// スキームをピリオドで区切った要素の数を返す
+    #[doc(alias = "schemeLabelCount")]
+    pub fn scheme_label_count(&self, scheme: &UriScheme) -> Int {
+        split(scheme.as_str(), ".", SchemeLabel).iter().fold(Int::new(0), |count, _label| count + Int::new(1))
+    }
+
+    /// ホストをピリオドで区切った最後の要素が localhost か判定する
+    #[doc(alias = "isLocalhostName")]
+    pub fn is_localhost_name(&self, host: &UriHost) -> bool {
+        split(host.as_str(), ".", HostLabel).iter().fold(false, |_found, label| {
+            // session/redirect-uri/localhost-name: ホストの最後の要素が localhost である
+            label.as_str() == "localhost"
+        })
+    }
+
+    /// 登録内容の application_type を返す。省略されていれば web とする
+    #[doc(alias = "effectiveApplicationType")]
+    pub fn effective_application_type(&self, declared: Option<ApplicationType>) -> ApplicationType {
+        match declared {
+            Some(declared_type) => declared_type,
+            None => {
+                // session/registration/application-type-default: application_type が省略されていれば web とする
+                ApplicationType::Web
+            }
+        }
+    }
+
+    /// redirect_uri のスキームが http で、ホストがループバックのホストか判定する
+    #[doc(alias = "isHttpLoopbackUri")]
+    pub fn is_http_loopback_uri(&self, uri: &RedirectUri) -> bool {
+        match self.parse_redirect_uri(uri) {
+            Ok(parts) => {
+                // session/redirect-uri/http-loopback: redirect_uri のスキームが http で、ホストが、ループバックのホストである
+                parts.scheme.as_str() == "http" && LOOPBACK_HOSTS.contains(&parts.host)
+            }
+            Err(_) => {
+                // session/redirect-uri/unparseable-no-match: 解釈できない redirect_uri は、ループバックにも、ポート以外が一致するものにも当たらない
+                false
+            }
+        }
+    }
+
+    /// 2つの URI の部品が、ポート以外すべて一致し、どちらも userinfo とフラグメントを含まないか判定する
+    #[doc(alias = "uriPartsEqualExceptPort")]
+    pub fn uri_parts_equal_except_port(&self, left: &UriParts, right: &UriParts) -> bool {
+        // session/redirect-uri/equal-except-port: ポート以外の部品がすべて一致し、userinfo もフラグメントも含まない
+        left.scheme == right.scheme
+            && left.has_authority == right.has_authority
+            && left.host == right.host
+            && left.path == right.path
+            && left.query == right.query
+            && left.userinfo.is_none()
+            && right.userinfo.is_none()
+            && left.fragment.is_none()
+            && right.fragment.is_none()
+    }
+
+    /// 2つの redirect_uri が、ポート以外の元の文字列として一致するか判定する。どちらかが解釈できなければ一致としない
+    #[doc(alias = "redirectUriEqualExceptPort")]
+    pub fn redirect_uri_equal_except_port(&self, left: &RedirectUri, right: &RedirectUri) -> bool {
+        match self.parse_redirect_uri(left) {
+            Ok(left_parts) => match self.parse_redirect_uri(right) {
+                Ok(right_parts) => self.uri_parts_equal_except_port(&left_parts, &right_parts),
+                Err(_) => {
+                    // session/redirect-uri/unparseable-no-match: 解釈できない redirect_uri は、ループバックにも、ポート以外が一致するものにも当たらない
+                    false
+                }
+            },
+            Err(_) => {
+                // session/redirect-uri/unparseable-no-match: 解釈できない redirect_uri は、ループバックにも、ポート以外が一致するものにも当たらない
+                false
+            }
+        }
+    }
+
+    /// 認可リクエストの redirect_uri が、登録済みの redirect_uri に一致するか判定する。登録済みの値との完全一致か、ネイティブクライアントの http のループバックでポートだけが異なる場合に一致とする
+    #[doc(alias = "redirectUriMatches")]
+    pub fn redirect_uri_matches(
+        &self,
+        application_type: ApplicationType,
+        registered: &RedirectUri,
+        requested: &RedirectUri,
+    ) -> bool {
+        self.uri_exact_match(registered, requested)
+            // session/redirect-uri/loopback-port-exception: ネイティブクライアントの http のループバックの redirect_uri は、ポート番号だけを無視して一致とする
+            || (application_type == ApplicationType::Native
+                && self.is_http_loopback_uri(registered)
+                && self.is_http_loopback_uri(requested)
+                && self.redirect_uri_equal_except_port(registered, requested))
+    }
+
+    /// 違反、警告、評価できない規則の3つの集合を、それぞれ和集合にする
+    #[doc(alias = "mergeFindings")]
+    pub fn merge_findings(&self, left: &RegistrationFindings, right: &RegistrationFindings) -> RegistrationFindings {
+        RegistrationFindings {
+            violations: left.violations.union(&right.violations),
+            warnings: left.warnings.union(&right.warnings),
+            unevaluated: left.unevaluated.union(&right.unevaluated),
+        }
+    }
+
+    /// クライアントの種別を踏まえ、登録する1つの redirect_uri が反する規則を、違反と警告と評価できない規則に分けて集める
+    #[doc(alias = "redirectUriFindings")]
+    pub fn redirect_uri_findings(&self, application_type: ApplicationType, uri: &RedirectUri) -> RegistrationFindings {
+        // session/registration/uri-interpretable: redirect_uri は、絶対 URI として解釈でき、スキームとホストが小文字で、http と https ではホストを持つ
+        match self.parse_redirect_uri(uri) {
+            Ok(parts) => RegistrationFindings {
+                violations: Set::union_all([
+                    // session/registration/no-fragment: redirect_uri はフラグメントを含まない
+                    if parts.fragment.is_none() { Set::new() } else { Set::from([RegistrationRule::NoFragment]) },
+                    // session/registration/no-userinfo: redirect_uri は userinfo を含まない
+                    if parts.userinfo.is_none() { Set::new() } else { Set::from([RegistrationRule::NoUserinfo]) },
+                    // session/registration/web-no-http: web クライアントは http の redirect_uri を登録しない
+                    if application_type != ApplicationType::Web || parts.scheme.as_str() != "http" {
+                        Set::new()
+                    } else {
+                        Set::from([RegistrationRule::WebNoHttp])
+                    },
+                    // session/registration/web-no-custom-scheme: web クライアントは独自スキームの redirect_uri を登録しない
+                    if application_type != ApplicationType::Web
+                        || (parts.scheme.as_str() == "https" || parts.scheme.as_str() == "http")
+                    {
+                        Set::new()
+                    } else {
+                        Set::from([RegistrationRule::WebNoCustomScheme])
+                    },
+                    // session/registration/native-http-loopback-only: ネイティブクライアントの http の redirect_uri は、ループバックのホストに限る
+                    if application_type != ApplicationType::Native
+                        || (parts.scheme.as_str() != "http" || LOOPBACK_HOSTS.contains(&parts.host))
+                    {
+                        Set::new()
+                    } else {
+                        Set::from([RegistrationRule::NativeHttpLoopbackOnly])
+                    },
+                    // session/registration/native-scheme-has-period: ネイティブクライアントの独自スキームは、ピリオドを含む
+                    if application_type != ApplicationType::Native
+                        || (parts.scheme.as_str() == "https"
+                            || parts.scheme.as_str() == "http"
+                            || self.scheme_label_count(&parts.scheme) > Int::new(1))
+                    {
+                        Set::new()
+                    } else {
+                        Set::from([RegistrationRule::NativeSchemeHasPeriod])
+                    },
+                ]),
+                // session/registration/native-localhost-warned: ネイティブクライアントの redirect_uri は、localhost か、末尾の要素が localhost の名前をホストにしない。推奨されないが許す
+                warnings: if application_type != ApplicationType::Native || !self.is_localhost_name(&parts.host) {
+                    Set::new()
+                } else {
+                    Set::from([RegistrationRule::NativeLocalhostWarned])
+                },
+                unevaluated: Set::new(),
+            },
+            Err(_) => RegistrationFindings {
+                violations: Set::from([RegistrationRule::UriInterpretable]),
+                warnings: Set::new(),
+                unevaluated: Set::union_all([
+                    Set::from([RegistrationRule::NoFragment]),
+                    Set::from([RegistrationRule::NoUserinfo]),
+                    // session/registration/web-no-http: web クライアントは http の redirect_uri を登録しない
+                    if application_type == ApplicationType::Web {
+                        Set::from([RegistrationRule::WebNoHttp])
+                    } else {
+                        Set::new()
+                    },
+                    // session/registration/web-no-custom-scheme: web クライアントは独自スキームの redirect_uri を登録しない
+                    if application_type == ApplicationType::Web {
+                        Set::from([RegistrationRule::WebNoCustomScheme])
+                    } else {
+                        Set::new()
+                    },
+                    // session/registration/native-http-loopback-only: ネイティブクライアントの http の redirect_uri は、ループバックのホストに限る
+                    if application_type == ApplicationType::Native {
+                        Set::from([RegistrationRule::NativeHttpLoopbackOnly])
+                    } else {
+                        Set::new()
+                    },
+                    // session/registration/native-scheme-has-period: ネイティブクライアントの独自スキームは、ピリオドを含む
+                    if application_type == ApplicationType::Native {
+                        Set::from([RegistrationRule::NativeSchemeHasPeriod])
+                    } else {
+                        Set::new()
+                    },
+                    // session/registration/native-localhost-warned: ネイティブクライアントの redirect_uri は、localhost か、末尾の要素が localhost の名前をホストにしない。推奨されないが許す
+                    if application_type == ApplicationType::Native {
+                        Set::from([RegistrationRule::NativeLocalhostWarned])
+                    } else {
+                        Set::new()
+                    },
+                ]),
+            },
+        }
+    }
+
+    /// クライアントの登録内容から、反する規則を、違反と警告と評価できない規則に分けて集める。違反が空なら適合とする
+    #[doc(alias = "registrationFindings")]
+    pub fn registration_findings(&self, registration: &ClientRegistration) -> RegistrationFindings {
+        self.merge_findings(
+            &RegistrationFindings {
+                violations: Set::union_all([
+                    // session/registration/redirect-uris-present: redirect_uri を1つ以上登録する
+                    if registration.redirect_uris.size() > Int::new(0) {
+                        Set::new()
+                    } else {
+                        Set::from([RegistrationRule::RedirectUrisPresent])
+                    },
+                    // session/registration/native-public-client: ネイティブクライアントは、認証情報を登録しない
+                    if self.effective_application_type(registration.application_type) != ApplicationType::Native
+                        || registration.authentication == ClientAuthentication::NoAuthentication
+                    {
+                        Set::new()
+                    } else {
+                        Set::from([RegistrationRule::NativePublicClient])
+                    },
+                ]),
+                warnings: Set::new(),
+                unevaluated: Set::new(),
+            },
+            &registration.redirect_uris.iter().fold(
+                RegistrationFindings { violations: Set::new(), warnings: Set::new(), unevaluated: Set::new() },
+                |found, uri| {
+                    self.merge_findings(
+                        &found,
+                        &self
+                            .redirect_uri_findings(self.effective_application_type(registration.application_type), uri),
+                    )
+                },
+            ),
+        )
+    }
+
+    /// 提示された認証情報が、登録した認証の方法と client_secret に一致するか判定する
+    #[doc(alias = "credentialsMatch")]
+    pub fn credentials_match(&self, registered: &ClientAuthentication, presented: &ClientCredentials) -> bool {
+        match registered {
+            ClientAuthentication::NoAuthentication => {
+                // session/client-auth/public: 公開クライアントは、認証情報を付けない場合だけ受け付ける
+                *presented == ClientCredentials::NoCredentials
+            }
+            ClientAuthentication::SecretBasic(basic_secret) => {
+                // session/client-auth/basic: client_secret_basic のクライアントは、HTTP Basic で送った client_secret が一致する場合だけ受け付ける
+                match presented {
+                    ClientCredentials::NoCredentials => false,
+                    ClientCredentials::BasicCredentials(basic) => basic == basic_secret,
+                    ClientCredentials::PostCredentials(_) => false,
+                }
+            }
+            ClientAuthentication::SecretPost(post_secret) => {
+                // session/client-auth/post: client_secret_post のクライアントは、リクエスト本文で送った client_secret が一致する場合だけ受け付ける
+                match presented {
+                    ClientCredentials::NoCredentials => false,
+                    ClientCredentials::BasicCredentials(_) => false,
+                    ClientCredentials::PostCredentials(post) => post == post_secret,
+                }
+            }
+        }
+    }
+
+    /// トークンエンドポイントのクライアントが登録済みで、認証情報が登録内容に一致するか判定する
+    #[doc(alias = "clientAuthenticated")]
+    pub fn client_authenticated(&self, client: &ClientId, credentials: &ClientCredentials) -> bool {
+        // session/client-auth/known-client: 登録済みでないクライアントは、認証に失敗とする
+        if self.config.registered_clients.contains_key(client) {
+            self.credentials_match(&self.config.registered_clients[client].authentication, credentials)
+        } else {
+            false
+        }
+    }
+
+    /// OP の設定とクライアントの種別から、認可リクエストに code_challenge を必須とするか判定する
+    #[doc(alias = "pkceRequired")]
+    pub fn pkce_required(&self, settings: &OpSettings, authentication: &ClientAuthentication) -> bool {
+        // session/pkce/public-required: 公開クライアントには、設定によらず PKCE を必須とする
+        *authentication == ClientAuthentication::NoAuthentication
+            // session/pkce/all-required: 設定がすべてのクライアントを対象とするなら、機密クライアントにも PKCE を必須とする
+            || settings.pkce == PkceRequirement::AllClients
+    }
+
+    /// client_id と redirect_uri が登録済みか検証し、不正ならリダイレクトしない失敗の理由を返す
+    #[doc(alias = "checkDestination")]
+    pub fn check_destination(&self, client: &ClientId, uri: &RedirectUri) -> Option<NoRedirectReason> {
+        // session/destination/known-client: client_id が登録済みでなければ、リダイレクトしない
+        if !self.config.registered_clients.contains_key(client) {
+            return Some(NoRedirectReason::UnknownClient);
+        }
+        // session/destination/registered-uri: redirect_uri が登録値のいずれかと一致しなければ、リダイレクトしない
+        if self.config.registered_clients[client].redirect_uris.iter().any(|registered| {
+            self.redirect_uri_matches(
+                self.effective_application_type(self.config.registered_clients[client].application_type),
+                registered,
+                uri,
+            )
+        }) {
+            None
+        } else {
+            Some(NoRedirectReason::MismatchedRedirectUri)
+        }
+    }
+
+    /// prompt の値の文字列を列挙値へ変換する。大文字小文字を区別する
+    #[doc(alias = "promptOfToken")]
+    pub fn prompt_of_token(&self, token: &PromptToken) -> Option<Prompt> {
+        // session/prompt/value-none: none を prompt=none として解釈する
+        if token.as_str() == "none" {
+            return Some(Prompt::None);
+        }
+        // session/prompt/value-login: login を prompt=login として解釈する
+        if token.as_str() == "login" {
+            return Some(Prompt::Login);
+        }
+        // session/prompt/value-consent: consent を prompt=consent として解釈する
+        if token.as_str() == "consent" {
+            return Some(Prompt::Consent);
+        }
+        // session/prompt/value-select-account: select_account を prompt=select_account として解釈する
+        if token.as_str() == "select_account" {
+            return Some(Prompt::SelectAccount);
+        }
+        // session/prompt/value-create: create を prompt=create として解釈する
+        if token.as_str() == "create" { Some(Prompt::Create) } else { None }
+    }
+
+    /// prompt を空白区切りで分解し、未知の値があれば拒否する
+    #[doc(alias = "parsePrompt")]
+    pub fn parse_prompt(&self, raw: &PromptParam) -> Result<Set<Prompt>, PromptError> {
+        split(raw.as_str(), " ", PromptToken).iter().fold(Ok::<Set<Prompt>, PromptError>(Set::new()), |acc, token| {
+            match acc {
+                Ok(found) => {
+                    // session/prompt/unknown-value-rejected: 理解できない prompt の値は、無視せずエラーにする
+                    match self.prompt_of_token(token) {
+                        Some(value) => Ok(found.union(&Set::from([value]))),
+                        None => Err(PromptError::UnknownValue),
+                    }
+                }
+                Err(failure) => Err(failure),
+            }
+        })
+    }
+
+    /// none または create を他の値と併用していないか判定する
+    #[doc(alias = "hasPromptConflict")]
+    pub fn has_prompt_conflict(&self, prompts: &Set<Prompt>) -> bool {
+        // session/prompt/none-alone: none を他の値と併用したらエラーにする
+        (prompts.contains(&Prompt::None) && prompts.size() > Int::new(1))
+            // session/prompt/create-alone: create を他の値と併用したらエラーにする
+            || (prompts.contains(&Prompt::Create) && prompts.size() > Int::new(1))
+    }
+
+    /// max_age=0 を prompt=login と同じ扱いにした prompt の集合を返す
+    #[doc(alias = "effectivePrompts")]
+    pub fn effective_prompts(&self, prompts: &Set<Prompt>, max_age: Option<Duration>) -> Set<Prompt> {
+        match max_age {
+            Some(limit) => {
+                // session/max-age/zero-is-login: max_age=0 を prompt=login と同じ扱いにする
+                if limit.seconds() == Int::new(0) {
+                    prompts.union(&Set::from([Prompt::Login]))
+                } else {
+                    prompts.clone()
+                }
+            }
+            None => {
+                // session/max-age/absent-keeps-prompts: max_age が無ければ、prompt を変えない
+                prompts.clone()
+            }
+        }
+    }
+
+    /// id_token_hint のアカウントと異なるか判定する
+    #[doc(alias = "hintMismatch")]
+    pub fn hint_mismatch(&self, hint: &Option<AccountId>, account: &AccountId) -> bool {
+        match hint {
+            Some(hinted) => {
+                // session/hint/subject-mismatch: id_token_hint の利用者と異なるアカウントには肯定応答を返さない
+                hinted != account
+            }
+            None => {
+                // session/hint/absent-no-mismatch: id_token_hint が無ければ、不一致としない
+                false
+            }
+        }
+    }
+
+    /// 対象アカウントの候補を、選択済み、id_token_hint、ログイン済みの順に決める
+    pub fn candidates(
+        &self,
+        hint: &Option<AccountId>,
+        selected: &Option<AccountId>,
+        logged_in: &Set<AccountId>,
+    ) -> Set<AccountId> {
+        // session/target/candidates-selected-first: 選択済みのアカウントがあれば、それだけを候補にする
+        match selected {
+            Some(chosen) => Set::from([chosen.clone()]),
+            None => {
+                // session/target/candidates-hint-before-logged-in: 選択済みが無ければ、id_token_hint のアカウントをログイン済みのアカウントより先に候補にする
+                match hint {
+                    Some(hinted) => Set::from([hinted.clone()]),
+                    None => logged_in.clone(),
+                }
+            }
+        }
+    }
+
+    /// 候補がちょうど1つのときだけ、そのアカウントを返す
+    #[doc(alias = "soleCandidate")]
+    pub fn sole_candidate(&self, pool: &Set<AccountId>) -> Option<AccountId> {
+        // session/target/sole-candidate: 対象アカウントは、候補がちょうど1つのときだけ決まる
+        if pool.size() == Int::new(1) {
+            pool.iter().fold(None::<AccountId>, |_found, account| Some(account.clone()))
+        } else {
+            None
+        }
+    }
+
+    /// prompt=create が未実施か判定する
+    #[doc(alias = "needsCreate")]
+    pub fn needs_create(&self, prompts: &Set<Prompt>, done: &Set<Operation>) -> bool {
+        // session/prompt-create/pending: prompt=create のリクエスト内の登録が未実施なら、登録を求める
+        prompts.contains(&Prompt::Create) && !done.contains(&Operation::Create)
+    }
+
+    /// アカウントの選択が必要か判定する
+    #[doc(alias = "needsSelect")]
+    pub fn needs_select(
+        &self,
+        prompts: &Set<Prompt>,
+        done: &Set<Operation>,
+        pool: &Set<AccountId>,
+        logged_in: &Set<AccountId>,
+    ) -> bool {
+        // session/prompt-select-account/pending: prompt=select_account のリクエスト内の選択が未実施で、ログイン済みのアカウントがあるなら、選択を求める
+        (prompts.contains(&Prompt::SelectAccount)
+            && !done.contains(&Operation::SelectAccount)
+            && logged_in.size() > Int::new(0))
+            // session/prompt-select-account/ambiguous-target: 候補が複数で対象が決まらないなら、prompt が無くても選択を求める
+            || pool.size() > Int::new(1)
+    }
+
+    /// prompt=login のリクエスト内の認証が未実施か判定する
+    #[doc(alias = "promptedLogin")]
+    pub fn prompted_login(&self, prompts: &Set<Prompt>, done: &Set<Operation>) -> bool {
+        // session/prompt-login/pending: prompt=login のリクエスト内の認証が未実施なら、認証済みでも再認証を求める
+        prompts.contains(&Prompt::Login) && !done.contains(&Operation::Login)
+    }
+
+    /// 対象アカウントが開始元のブラウザにログインしていないか判定する
+    #[doc(alias = "sessionMissing")]
+    pub fn session_missing(&self, target: &Option<AccountId>, logged_in: &Set<AccountId>) -> bool {
+        match target {
+            Some(account) => {
+                // session/authentication/target-not-logged-in: 対象アカウントがログインしていなければ、認証を試みる
+                !logged_in.contains(account)
+            }
+            None => {
+                // session/authentication/undetermined-needs-login: 対象アカウントが決まらなければ、認証が必要とする
+                true
+            }
+        }
+    }
+
+    /// アカウントの最後の認証からの経過時間が max_age を超えているか判定する
+    #[doc(alias = "expiredAuth")]
+    pub fn expired_auth(
+        &self,
+        account: &AccountId,
+        session: &Map<AccountId, Int>,
+        max_age: Option<Duration>,
+        now: Int,
+    ) -> bool {
+        match max_age {
+            Some(limit) => {
+                // session/max-age/has-authentication: アカウントの最後の認証の記録がある
+                if session.contains_key(account) {
+                    // session/max-age/expired: 最後の認証からの経過時間が max_age を超えたら、再認証を試みる
+                    (now - session[account]) > limit.seconds()
+                } else {
+                    false
+                }
+            }
+            None => {
+                // session/max-age/absent-not-expired: max_age が無ければ、期限切れとしない
+                false
+            }
+        }
+    }
+
+    /// アカウントがこのリクエスト内で認証し、ブラウザのログインの認証時刻がその記録の時刻以上か判定する
+    #[doc(alias = "authenticatedInRequest")]
+    pub fn authenticated_in_request(
+        &self,
+        authenticated: &Option<Authentication>,
+        account: &AccountId,
+        session: &Map<AccountId, Int>,
+    ) -> bool {
+        match authenticated {
+            Some(record) => {
+                // session/max-age/request-login-recorded: このリクエスト内で認証した記録のアカウントが対象で、ブラウザにログインしている
+                if record.account == *account && session.contains_key(account) {
+                    // session/max-age/login-not-older: ブラウザのログインの認証時刻が、このリクエスト内の認証の時刻以上である
+                    session[account] >= record.at
+                } else {
+                    false
+                }
+            }
+            None => {
+                // session/max-age/no-request-authentication: リクエスト内の認証の記録が無ければ、認証していないとする
+                false
+            }
+        }
+    }
+
+    /// 最後の認証からの経過時間が max_age を超え、かつこのリクエスト内で認証していないか判定する
+    #[doc(alias = "authStale")]
+    pub fn auth_stale(
+        &self,
+        target: &Option<AccountId>,
+        session: &Map<AccountId, Int>,
+        max_age: Option<Duration>,
+        now: Int,
+        authenticated: &Option<Authentication>,
+    ) -> bool {
+        match target {
+            Some(account) => {
+                self.expired_auth(account, session, max_age, now)
+                    && !self.authenticated_in_request(authenticated, account, session)
+            }
+            None => {
+                // session/max-age/no-target-not-stale: 対象アカウントが決まらなければ、期限切れの判定をしない
+                false
+            }
+        }
+    }
+
+    /// 認証が必要か判定する
+    #[doc(alias = "needsLogin")]
+    pub fn needs_login(
+        &self,
+        prompts: &Set<Prompt>,
+        pending: &PendingState,
+        target: &Option<AccountId>,
+        session: &Map<AccountId, Int>,
+        max_age: Option<Duration>,
+        now: Int,
+    ) -> bool {
+        self.prompted_login(prompts, &pending.done)
+            || self.session_missing(target, &session.keys())
+            || self.auth_stale(target, session, max_age, now, &pending.authenticated)
+    }
+
+    /// prompt=consent のリクエスト内の同意が未実施か判定する
+    #[doc(alias = "consentPrompted")]
+    pub fn consent_prompted(&self, prompts: &Set<Prompt>, done: &Set<Operation>) -> bool {
+        // session/prompt-consent/pending: prompt=consent のリクエスト内の同意が未実施なら、同意を求める
+        prompts.contains(&Prompt::Consent) && !done.contains(&Operation::Consent)
+    }
+
+    /// 対象アカウントとクライアントの組に既存の同意が無いか判定する
+    #[doc(alias = "consentMissing")]
+    pub fn consent_missing(&self, consents: &Set<Consent>, target: &Option<AccountId>, client: &ClientId) -> bool {
+        match target {
+            Some(account) => {
+                // session/consent/missing: 対象アカウントとクライアントの組の同意が無ければ、prompt が無くても同意を求める
+                !consents.contains(&Consent { account: account.clone(), client: client.clone() })
+            }
+            None => {
+                // session/consent/undetermined-needs-consent: 対象アカウントが決まらなければ、同意が必要とする
+                true
+            }
+        }
+    }
+
+    /// 同意が必要か判定する
+    #[doc(alias = "needsConsent")]
+    pub fn needs_consent(
+        &self,
+        prompts: &Set<Prompt>,
+        done: &Set<Operation>,
+        consents: &Set<Consent>,
+        target: &Option<AccountId>,
+        client: &ClientId,
+    ) -> bool {
+        self.consent_prompted(prompts, done) || self.consent_missing(consents, target, client)
+    }
+
+    /// 次に必要な操作を、状態から導出する。順序は create、select_account、login、consent
+    #[doc(alias = "nextOperation")]
+    pub fn next_operation(&self, req: &AuthRequest, pending: &PendingState, ctx: &Context, now: Int) -> Decision {
+        let prompts = self.effective_prompts(&req.prompts, req.max_age);
+        let done = &pending.done;
+        let logged_in = ctx.session.keys();
+        let pool = self.candidates(&req.id_token_hint, &pending.selected, &logged_in);
+        let target = self.sole_candidate(&pool);
+        // session/operation-order/create: create を最初に判定する
+        if self.needs_create(&prompts, done) {
+            return Decision::NeedsOperation(Operation::Create);
+        }
+        // session/operation-order/select-account: create の次に select_account を判定する
+        if self.needs_select(&prompts, done, &pool, &logged_in) {
+            return Decision::NeedsOperation(Operation::SelectAccount);
+        }
+        // session/operation-order/login: select_account の次に login を判定する
+        if self.needs_login(&prompts, pending, &target, &ctx.session, req.max_age, now) {
+            return Decision::NeedsOperation(Operation::Login);
+        }
+        // session/operation-order/consent: login の次に consent を判定する
+        if self.needs_consent(&prompts, done, &ctx.consents, &target, &req.client) {
+            return Decision::NeedsOperation(Operation::Consent);
+        }
+        // session/target/ready-or-login: 必要な操作が無く対象アカウントが決まっていれば準備完了とし、決まっていなければ認証を求める
+        match &target {
+            Some(account) => Decision::Ready(account.clone()),
+            None => Decision::NeedsOperation(Operation::Login),
+        }
+    }
+
+    /// prompt=none のときに、画面なしでは実行できない操作に対応するエラーコードを返す
+    #[doc(alias = "errorFor")]
+    pub fn error_for(&self, operation: Operation) -> RedirectError {
+        // session/error-code/account-selection-required: prompt=none で選択が必要なときは account_selection_required を返す
+        if operation == Operation::SelectAccount {
+            return RedirectError::AccountSelectionRequired;
+        }
+        // session/error-code/login-required: prompt=none で認証が必要なときは login_required を返す
+        if operation == Operation::Login {
+            return RedirectError::LoginRequired;
+        }
+        // session/error-code/consent-required: prompt=none で同意が必要なときは consent_required を返す
+        if operation == Operation::Consent { RedirectError::ConsentRequired } else { RedirectError::InvalidRequest }
+    }
+
+    /// アカウントの最後の認証時刻を返す。ログインしていなければ現在時刻を返す
+    #[doc(alias = "authTimeOf")]
+    pub fn auth_time_of(&self, session: &Map<AccountId, Int>, account: &AccountId, now: Int) -> Int {
+        // session/auth-time/recorded: 最後の認証の時刻を認可コードに記録する
+        if session.contains_key(account) { session[account] } else { now }
+    }
+
+    /// 必要な操作が残っていなければコードを発行し、prompt=none で操作が必要なら失敗にし、それ以外は操作待ちにする
+    pub fn authorize(&self, req: &AuthRequest, pending: &PendingState, ctx: &Context, now: Int) -> Authorization {
+        match self.next_operation(req, pending, ctx, now) {
+            Decision::Ready(account) => {
+                // session/authorize/grant-when-ready: 必要な操作が残っていなければ、コードを発行する
+                Authorization::Granted(Code {
+                    account: account.clone(),
+                    client: req.client.clone(),
+                    redirect_uri: req.redirect_uri.clone(),
+                    code_challenge: req.code_challenge.clone(),
+                    auth_time: self.auth_time_of(&ctx.session, &account, now),
+                    expires_at: now + self.config.code_lifetime.seconds(),
+                    state: CodeState::Issued,
+                })
+            }
+            Decision::NeedsOperation(operation) => {
+                // session/prompt-none/no-waiting: prompt=none のときは画面を表示せず、操作が必要ならエラーで拒否する
+                if req.prompts.contains(&Prompt::None) {
+                    Authorization::Rejected(Failure::Redirected(self.error_for(operation)))
+                } else {
+                    Authorization::Waiting(pending.clone())
+                }
+            }
+        }
+    }
+
+    /// 認可リクエストを検証して開始する。宛先の誤りはリダイレクトを伴わない失敗にする
+    #[doc(alias = "startRequest")]
+    pub fn start_request(
+        &self,
+        params: &StartParams,
+        ctx: &Context,
+        now: Int,
+        code_id: &CodeId,
+        settings: &OpSettings,
+    ) -> Started {
+        match self.check_destination(&params.client, &params.redirect_uri) {
+            Some(reason) => {
+                // session/start/destination-rejected: 宛先が不正なリクエストは、リダイレクトを伴わない失敗にする
+                Started {
+                    request: AuthRequest {
+                        browser: params.browser.clone(),
+                        client: params.client.clone(),
+                        redirect_uri: params.redirect_uri.clone(),
+                        prompts: Set::new(),
+                        max_age: params.max_age,
+                        id_token_hint: params.id_token_hint.clone(),
+                        code_challenge: params.code_challenge.clone(),
+                        state: RequestState::Failed(Failure::NotRedirected(reason)),
+                    },
+                    code: None,
+                }
+            }
+            None => match self.parse_prompt(&params.prompt) {
+                Err(_) => {
+                    // session/start/prompt-rejected: prompt を分解できなければ、invalid_request の失敗にする
+                    Started {
+                        request: AuthRequest {
+                            browser: params.browser.clone(),
+                            client: params.client.clone(),
+                            redirect_uri: params.redirect_uri.clone(),
+                            prompts: Set::new(),
+                            max_age: params.max_age,
+                            id_token_hint: params.id_token_hint.clone(),
+                            code_challenge: params.code_challenge.clone(),
+                            state: RequestState::Failed(Failure::Redirected(RedirectError::InvalidRequest)),
+                        },
+                        code: None,
+                    }
+                }
+                Ok(prompts) => {
+                    if self.has_prompt_conflict(&prompts) {
+                        return Started {
+                            request: AuthRequest {
+                                browser: params.browser.clone(),
+                                client: params.client.clone(),
+                                redirect_uri: params.redirect_uri.clone(),
+                                prompts: prompts.clone(),
+                                max_age: params.max_age,
+                                id_token_hint: params.id_token_hint.clone(),
+                                code_challenge: params.code_challenge.clone(),
+                                state: RequestState::Failed(Failure::Redirected(RedirectError::InvalidRequest)),
+                            },
+                            code: None,
+                        };
+                    }
+                    // session/start/pkce-missing: PKCE が必須のクライアントのリクエストに code_challenge が無ければ、invalid_request の失敗にする
+                    if params.code_challenge.is_none()
+                        && self.pkce_required(settings, &self.config.registered_clients[&params.client].authentication)
+                    {
+                        return Started {
+                            request: AuthRequest {
+                                browser: params.browser.clone(),
+                                client: params.client.clone(),
+                                redirect_uri: params.redirect_uri.clone(),
+                                prompts: prompts.clone(),
+                                max_age: params.max_age,
+                                id_token_hint: params.id_token_hint.clone(),
+                                code_challenge: params.code_challenge.clone(),
+                                state: RequestState::Failed(Failure::Redirected(RedirectError::InvalidRequest)),
+                            },
+                            code: None,
+                        };
+                    }
+                    let base = AuthRequest {
+                        browser: params.browser.clone(),
+                        client: params.client.clone(),
+                        redirect_uri: params.redirect_uri.clone(),
+                        prompts: prompts.clone(),
+                        max_age: params.max_age,
+                        id_token_hint: params.id_token_hint.clone(),
+                        code_challenge: params.code_challenge.clone(),
+                        state: RequestState::Pending(INITIAL_PENDING.clone()),
+                    };
+                    // session/start/authorization-outcome: 認可の結果を、リクエストの状態に対応づける
+                    match self.authorize(&base, &INITIAL_PENDING, ctx, now) {
+                        Authorization::Waiting(pending) => Started {
+                            request: AuthRequest { state: RequestState::Pending(pending), ..base.clone() },
+                            code: None,
+                        },
+                        Authorization::Granted(code) => Started {
+                            request: AuthRequest { state: RequestState::Issued(code_id.clone()), ..base.clone() },
+                            code: Some(code),
+                        },
+                        Authorization::Rejected(failure) => Started {
+                            request: AuthRequest { state: RequestState::Failed(failure), ..base.clone() },
+                            code: None,
+                        },
+                    }
+                }
+            },
+        }
+    }
+
+    /// 操作したブラウザがリクエストを開始したブラウザか判定する
+    #[doc(alias = "originMatches")]
+    pub fn origin_matches(&self, actor: &BrowserId, req: &AuthRequest) -> bool {
+        // session/request/same-browser: 操作は、リクエストを開始したブラウザからだけ受け付ける
+        *actor == req.browser
+    }
+
+    /// 操作を受け付けられるか判定する。開始元のブラウザで、操作待ちで、次に必要な操作と一致するときだけ受け付ける
+    #[doc(alias = "acceptOperation")]
+    pub fn accept_operation(
+        &self,
+        req: &AuthRequest,
+        actor: &BrowserId,
+        ctx: &Context,
+        now: Int,
+        operation: Operation,
+    ) -> Result<PendingState, Refusal> {
+        if !self.origin_matches(actor, req) {
+            return Err(Refusal::WrongBrowser);
+        }
+        // session/operation/pending-only: 操作は、操作待ちのリクエストだけが受け付ける
+        match &req.state {
+            RequestState::Pending(pending) => match self.next_operation(req, pending, ctx, now) {
+                Decision::NeedsOperation(following) => {
+                    // session/operation/next-only: 次に必要な操作と一致する操作だけを受け付ける
+                    if following == operation { Ok(pending.clone()) } else { Err(Refusal::NotNextOperation) }
+                }
+                Decision::Ready(_) => {
+                    // session/operation/none-when-ready: 必要な操作が残っていなければ、操作を受け付けない
+                    Err(Refusal::NotNextOperation)
+                }
+            },
+            RequestState::Issued(_) => Err(Refusal::NotPending),
+            RequestState::Failed(_) => Err(Refusal::NotPending),
+        }
+    }
+
+    /// 操作の結果を反映する。id_token_hint と異なるアカウントなら login_required で失敗にする
+    pub fn settle(
+        &self,
+        req: &AuthRequest,
+        ctx: &Context,
+        account: &AccountId,
+        done: &Set<Operation>,
+        authenticated: &Option<Authentication>,
+    ) -> Advance {
+        Advance {
+            context: ctx.clone(),
+            request: AuthRequest {
+                state: if self.hint_mismatch(&req.id_token_hint, account) {
+                    RequestState::Failed(Failure::Redirected(RedirectError::LoginRequired))
+                } else {
+                    RequestState::Pending(PendingState {
+                        selected: Some(account.clone()),
+                        done: done.clone(),
+                        authenticated: authenticated.clone(),
+                    })
+                },
+                ..req.clone()
+            },
+        }
+    }
+
+    /// 認証の記録のうち、指定したアカウントのものだけを残す
+    #[doc(alias = "authenticationFor")]
+    pub fn authentication_for(
+        &self,
+        authenticated: &Option<Authentication>,
+        account: &AccountId,
+    ) -> Option<Authentication> {
+        match authenticated {
+            Some(record) => {
+                // session/max-age/record-of-account: リクエスト内の認証の記録は、対象アカウントのものだけを残す
+                if record.account == *account { Some(record.clone()) } else { None }
+            }
+            None => None,
+        }
+    }
+
+    /// ログイン済みのアカウントを選択する。別のアカウントを選び直したら、以前の認証の記録を残さない
+    #[doc(alias = "selectAccount")]
+    pub fn select_account(
+        &self,
+        req: &AuthRequest,
+        actor: &BrowserId,
+        account: &AccountId,
+        ctx: &Context,
+        now: Int,
+    ) -> Result<Advance, Refusal> {
+        match self.accept_operation(req, actor, ctx, now, Operation::SelectAccount) {
+            Err(refusal) => Err(refusal),
+            Ok(pending) => {
+                // session/select-account/logged-in: 選択できるのは、開始元のブラウザにログイン済みのアカウントだけである
+                if ctx.session.contains_key(account) {
+                    Ok(self.settle(
+                        req,
+                        ctx,
+                        account,
+                        &pending.done.union(&Set::from([Operation::SelectAccount])),
+                        &self.authentication_for(&pending.authenticated, account),
+                    ))
+                } else {
+                    Err(Refusal::NotLoggedIn)
+                }
+            }
+        }
+    }
+
+    /// リクエスト内で再認証する。選択済みのアカウントがあればそのアカウントだけが認証できる。認証したアカウントと時刻を記録する
+    #[doc(alias = "loginAccount")]
+    pub fn login_account(
+        &self,
+        req: &AuthRequest,
+        actor: &BrowserId,
+        account: &AccountId,
+        ctx: &Context,
+        now: Int,
+    ) -> Result<Advance, Refusal> {
+        match self.accept_operation(req, actor, ctx, now, Operation::Login) {
+            Err(refusal) => Err(refusal),
+            Ok(pending) => {
+                // session/login/known-account: 登録済みのアカウントだけが認証できる
+                if !ctx.accounts.contains(account) {
+                    return Err(Refusal::UnknownAccount);
+                }
+                match &pending.selected {
+                    Some(chosen) => {
+                        // session/login/selected-account: 選択済みのアカウントがあれば、そのアカウントだけが認証できる
+                        if chosen != account {
+                            Err(Refusal::AccountMismatch)
+                        } else {
+                            Ok(self.settle(
+                                req,
+                                &Context { session: ctx.session.put(account.clone(), now), ..ctx.clone() },
+                                account,
+                                &Set::union_all([
+                                    pending.done,
+                                    Set::from([Operation::Login]),
+                                    match &pending.selected {
+                                        Some(_) => Set::new(),
+                                        None => {
+                                            // session/login/selects-account: 選択済みのアカウントが無いままログインしたら、選択も済んだものとする
+                                            Set::from([Operation::SelectAccount])
+                                        }
+                                    },
+                                ]),
+                                &Some(Authentication { account: account.clone(), at: now }),
+                            ))
+                        }
+                    }
+                    None => {
+                        // session/login/no-selection-any-account: 選択済みのアカウントが無ければ、登録済みのどのアカウントも認証できる
+                        Ok(self.settle(
+                            req,
+                            &Context { session: ctx.session.put(account.clone(), now), ..ctx.clone() },
+                            account,
+                            &Set::union_all([
+                                pending.done,
+                                Set::from([Operation::Login]),
+                                match &pending.selected {
+                                    Some(_) => Set::new(),
+                                    None => {
+                                        // session/login/selects-account: 選択済みのアカウントが無いままログインしたら、選択も済んだものとする
+                                        Set::from([Operation::SelectAccount])
+                                    }
+                                },
+                            ]),
+                            &Some(Authentication { account: account.clone(), at: now }),
+                        ))
+                    }
+                }
+            }
+        }
+    }
+
+    /// 対象アカウントとクライアントの組の同意を、このリクエスト内で与える
+    #[doc(alias = "giveConsent")]
+    pub fn give_consent(
+        &self,
+        req: &AuthRequest,
+        actor: &BrowserId,
+        ctx: &Context,
+        now: Int,
+    ) -> Result<Advance, Refusal> {
+        match self.accept_operation(req, actor, ctx, now, Operation::Consent) {
+            Err(refusal) => Err(refusal),
+            Ok(pending) => {
+                // session/consent/target-required: 対象アカウントが決まらないうちは、同意を受け付けない
+                match self.sole_candidate(&self.candidates(&req.id_token_hint, &pending.selected, &ctx.session.keys()))
+                {
+                    Some(account) => Ok(self.settle(
+                        req,
+                        &Context {
+                            consents: ctx
+                                .consents
+                                .union(&Set::from([Consent { account: account.clone(), client: req.client.clone() }])),
+                            ..ctx.clone()
+                        },
+                        &account,
+                        &pending.done.union(&Set::from([Operation::Consent])),
+                        &pending.authenticated,
+                    )),
+                    None => Err(Refusal::NotNextOperation),
+                }
+            }
+        }
+    }
+
+    /// アカウントを新規登録し、そのアカウントでログインした状態にする。登録は認証を兼ね、ログインと同じ認証の記録を残す
+    #[doc(alias = "registerAccount")]
+    pub fn register_account(
+        &self,
+        req: &AuthRequest,
+        actor: &BrowserId,
+        account: &AccountId,
+        ctx: &Context,
+        now: Int,
+    ) -> Result<Advance, Refusal> {
+        match self.accept_operation(req, actor, ctx, now, Operation::Create) {
+            Err(refusal) => Err(refusal),
+            Ok(pending) => {
+                // session/registration/new-account: 登録済みのアカウントは再登録しない
+                if ctx.accounts.contains(account) {
+                    Err(Refusal::AlreadyRegistered)
+                } else {
+                    Ok(self.settle(
+                        req,
+                        &Context {
+                            accounts: ctx.accounts.union(&Set::from([account.clone()])),
+                            session: ctx.session.put(account.clone(), now),
+                            ..ctx.clone()
+                        },
+                        account,
+                        &pending.done.union(&Set::from([Operation::Create, Operation::Login])),
+                        &Some(Authentication { account: account.clone(), at: now }),
+                    ))
+                }
+            }
+        }
+    }
+
+    /// 利用者が操作を取り消す。access_denied で失敗にする
+    #[doc(alias = "cancelRequest")]
+    pub fn cancel_request(&self, req: &AuthRequest, actor: &BrowserId) -> Result<AuthRequest, Refusal> {
+        if !self.origin_matches(actor, req) {
+            return Err(Refusal::WrongBrowser);
+        }
+        // session/cancel/pending-only: 取り消せるのは、操作待ちのリクエストだけである
+        match &req.state {
+            RequestState::Pending(_) => {
+                // session/cancel/access-denied: 利用者が取り消したら、access_denied で失敗にする
+                Ok(AuthRequest {
+                    state: RequestState::Failed(Failure::Redirected(RedirectError::AccessDenied)),
+                    ..req.clone()
+                })
+            }
+            RequestState::Issued(_) => Err(Refusal::NotPending),
+            RequestState::Failed(_) => Err(Refusal::NotPending),
+        }
+    }
+
+    /// 必要な操作が済んだリクエストにコードを発行する。ログアウトや認証の期限切れで操作が必要ならコードを発行しない
+    #[doc(alias = "completeRequest")]
+    pub fn complete_request(
+        &self,
+        req: &AuthRequest,
+        ctx: &Context,
+        now: Int,
+        code_id: &CodeId,
+    ) -> Result<Started, Refusal> {
+        // session/complete/pending-only: 発行を完了できるのは、操作待ちのリクエストだけである
+        match &req.state {
+            RequestState::Pending(pending) => {
+                // session/complete/grant-only-when-ready: 必要な操作が残っていなければコードを発行し、残っていれば発行しない
+                match self.authorize(req, pending, ctx, now) {
+                    Authorization::Granted(code) => Ok(Started {
+                        request: AuthRequest { state: RequestState::Issued(code_id.clone()), ..req.clone() },
+                        code: Some(code),
+                    }),
+                    Authorization::Waiting(_) => Err(Refusal::NotNextOperation),
+                    Authorization::Rejected(_) => Err(Refusal::NotNextOperation),
+                }
+            }
+            RequestState::Issued(_) => Err(Refusal::NotPending),
+            RequestState::Failed(_) => Err(Refusal::NotPending),
+        }
+    }
+
+    /// ブラウザのログインセッションからアカウントを外す
+    #[doc(alias = "logoutAccount")]
+    pub fn logout_account(&self, session: &Map<AccountId, Int>, account: &AccountId) -> Map<AccountId, Int> {
+        session.keys().exclude(&Set::from([account.clone()])).to_map(|kept| session[kept])
+    }
+
+    /// コードが使用済みか、状態から読み取る
+    #[doc(alias = "isUsed")]
+    pub fn is_used(&self, code: &Code) -> bool {
+        // session/code/used-state: 認可コードの使用済みは、コードの状態から読み取る
+        match &code.state {
+            CodeState::Issued => false,
+            CodeState::Used(_) => true,
+        }
+    }
+
+    /// 使用済みコードの再提示か判定する
+    #[doc(alias = "replayDetected")]
+    pub fn replay_detected(&self, code: &Code) -> bool {
+        // session/code/replay-denied: 使用済みの認可コードの再提示を拒否する
+        self.is_used(code)
+    }
+
+    /// 交換の client_id がコードに束縛した値と一致するか判定する
+    #[doc(alias = "clientMatches")]
+    pub fn client_matches(&self, code: &Code, client: &ClientId) -> bool {
+        // session/exchange/client-id-match: 交換の client_id は、コードの発行先の値と一致する
+        code.client == *client
+    }
+
+    /// 交換の redirect_uri がコードに束縛した値と完全一致するか判定する
+    #[doc(alias = "redirectMatches")]
+    pub fn redirect_matches(&self, code: &Code, uri: &RedirectUri) -> bool {
+        // session/exchange/redirect-uri-match: 交換の redirect_uri は、認可リクエストの値と一致する
+        self.uri_exact_match(&code.redirect_uri, uri)
+    }
+
+    /// code_verifier の有無と、計算した S256 の code_challenge が、コードに束縛した値と一致するか判定する
+    #[doc(alias = "verifierMatches")]
+    pub fn verifier_matches(&self, code: &Code, verifier: &Option<CodeVerifier>) -> bool {
+        match &code.code_challenge {
+            Some(challenge) => {
+                // session/exchange/verifier-match: code_verifier が無いか、計算した code_challenge が保持した値と一致しなければ invalid_grant を返す
+                match verifier {
+                    Some(presented) => self.s256_challenge(presented) == *challenge,
+                    None => false,
+                }
+            }
+            None => {
+                // session/exchange/no-pkce-downgrade: code_challenge の無い認可リクエストで発行したコードは、code_verifier を付けた交換を拒否する
+                verifier.is_none()
+            }
+        }
+    }
+
+    /// コードが有効期限内か判定する
+    #[doc(alias = "notExpired")]
+    pub fn not_expired(&self, code: &Code, now: Int) -> bool {
+        // session/exchange/not-expired: 有効期限を過ぎた認可コードは交換できない
+        now < code.expires_at
+    }
+
+    /// クライアントを認証してからコードを交換する。束縛した値がすべて一致したときだけ成功し、使用済みコードの再提示は拒否する
+    #[doc(alias = "exchangeCode")]
+    pub fn exchange_code(
+        &self,
+        code: &Code,
+        input: &ExchangeInput,
+        now: Int,
+        token_id: &TokenId,
+        code_id: &CodeId,
+    ) -> Result<Granted, ExchangeError> {
+        // session/exchange/client-authenticated: 認可コードを調べる前にクライアントを認証し、失敗したら invalid_client を返す
+        if self.client_authenticated(&input.client, &input.credentials) {
+            if self.replay_detected(code) {
+                return Err(ExchangeError::CodeReplayed);
+            }
+            if self.client_matches(code, &input.client)
+                && self.redirect_matches(code, &input.redirect_uri)
+                && self.verifier_matches(code, &input.verifier)
+                && self.not_expired(code, now)
+            {
+                Ok(Granted {
+                    code: Code { state: CodeState::Used(token_id.clone()), ..code.clone() },
+                    token: Token {
+                        code: code_id.clone(),
+                        account: code.account.clone(),
+                        client: code.client.clone(),
+                        state: TokenState::Active,
+                    },
+                })
+            } else {
+                Err(ExchangeError::InvalidGrant)
+            }
+        } else {
+            Err(ExchangeError::InvalidClient)
+        }
+    }
+
+    /// コードから発行したトークンをすべて失効させる
+    #[doc(alias = "revokeTokensOf")]
+    pub fn revoke_tokens_of(&self, tokens: &Map<TokenId, Token>, code_id: &CodeId) -> Map<TokenId, Token> {
+        tokens.keys().to_map(|token_id| {
+            // session/code/revoke-tokens: 再提示されたコードから発行したトークンを失効させる
+            if tokens[token_id].code == *code_id {
+                Token { state: TokenState::Revoked, ..tokens[token_id].clone() }
+            } else {
+                tokens[token_id].clone()
+            }
+        })
+    }
+
+    /// 利用者のブラウザが認可リクエストを開始する。不正な client_id、redirect_uri、prompt を含む
+    #[doc(alias = "startRequestAction")]
+    pub fn start_request_action(
+        &self,
+        state: &SessionState,
+        params: &StartRequestActionInput,
+    ) -> StartRequestActionOutcome {
+        if state.requests.contains_key(&params.rid) {
+            return StartRequestActionOutcome::NotApplicable;
+        }
+        if !state.sessions.contains_key(&params.browser) {
+            return StartRequestActionOutcome::NotApplicable;
+        }
+        let ctx = Context {
+            accounts: state.accounts.clone(),
+            session: state.sessions[&params.browser].clone(),
+            consents: state.consents.clone(),
+        };
+        let started = self.start_request(
+            &StartParams {
+                browser: params.browser.clone(),
+                client: params.client.clone(),
+                redirect_uri: params.uri.clone(),
+                prompt: params.raw.clone(),
+                max_age: params.max_age,
+                id_token_hint: params.hint.clone(),
+                code_challenge: params.challenge.clone(),
+            },
+            &ctx,
+            state.clock,
+            &params.code_id,
+            &state.settings,
+        );
+        match started.code {
+            Some(code) => {
+                if state.codes.contains_key(&params.code_id) {
+                    StartRequestActionOutcome::NotApplicable
+                } else {
+                    StartRequestActionOutcome::Applied(SessionState {
+                        requests: state.requests.put(params.rid.clone(), started.request),
+                        codes: state.codes.put(params.code_id.clone(), code),
+                        ..state.clone()
+                    })
+                }
+            }
+            None => StartRequestActionOutcome::Applied(SessionState {
+                requests: state.requests.put(params.rid.clone(), started.request),
+                ..state.clone()
+            }),
+        }
+    }
+
+    /// ブラウザがログイン済みのアカウントを選択する。開始元と異なるブラウザの操作を含む
+    #[doc(alias = "selectAccountAction")]
+    pub fn select_account_action(
+        &self,
+        state: &SessionState,
+        params: &SelectAccountActionInput,
+    ) -> SelectAccountActionOutcome {
+        if !state.requests.contains_key(&params.rid) {
+            return SelectAccountActionOutcome::NotApplicable;
+        }
+        let req = &state.requests[&params.rid];
+        if !state.sessions.contains_key(&req.browser) {
+            return SelectAccountActionOutcome::NotApplicable;
+        }
+        let ctx = Context {
+            accounts: state.accounts.clone(),
+            session: state.sessions[&req.browser].clone(),
+            consents: state.consents.clone(),
+        };
+        match self.select_account(req, &params.actor, &params.account, &ctx, state.clock) {
+            Ok(advance) => SelectAccountActionOutcome::Applied(SessionState {
+                requests: state.requests.put(params.rid.clone(), advance.request),
+                sessions: state.sessions.put(req.browser.clone(), advance.context.session),
+                consents: advance.context.consents,
+                accounts: advance.context.accounts,
+                ..state.clone()
+            }),
+            Err(error) => SelectAccountActionOutcome::Refused(error),
+        }
+    }
+
+    /// ブラウザがリクエスト内で認証する
+    #[doc(alias = "loginAction")]
+    pub fn login_action(&self, state: &SessionState, params: &LoginActionInput) -> LoginActionOutcome {
+        if !state.requests.contains_key(&params.rid) {
+            return LoginActionOutcome::NotApplicable;
+        }
+        let req = &state.requests[&params.rid];
+        if !state.sessions.contains_key(&req.browser) {
+            return LoginActionOutcome::NotApplicable;
+        }
+        let ctx = Context {
+            accounts: state.accounts.clone(),
+            session: state.sessions[&req.browser].clone(),
+            consents: state.consents.clone(),
+        };
+        match self.login_account(req, &params.actor, &params.account, &ctx, state.clock) {
+            Ok(advance) => LoginActionOutcome::Applied(SessionState {
+                requests: state.requests.put(params.rid.clone(), advance.request),
+                sessions: state.sessions.put(req.browser.clone(), advance.context.session),
+                consents: advance.context.consents,
+                accounts: advance.context.accounts,
+                ..state.clone()
+            }),
+            Err(error) => LoginActionOutcome::Refused(error),
+        }
+    }
+
+    /// ブラウザがリクエスト内で同意する
+    #[doc(alias = "consentAction")]
+    pub fn consent_action(&self, state: &SessionState, params: &ConsentActionInput) -> ConsentActionOutcome {
+        if !state.requests.contains_key(&params.rid) {
+            return ConsentActionOutcome::NotApplicable;
+        }
+        let req = &state.requests[&params.rid];
+        if !state.sessions.contains_key(&req.browser) {
+            return ConsentActionOutcome::NotApplicable;
+        }
+        let ctx = Context {
+            accounts: state.accounts.clone(),
+            session: state.sessions[&req.browser].clone(),
+            consents: state.consents.clone(),
+        };
+        match self.give_consent(req, &params.actor, &ctx, state.clock) {
+            Ok(advance) => ConsentActionOutcome::Applied(SessionState {
+                requests: state.requests.put(params.rid.clone(), advance.request),
+                sessions: state.sessions.put(req.browser.clone(), advance.context.session),
+                consents: advance.context.consents,
+                accounts: advance.context.accounts,
+                ..state.clone()
+            }),
+            Err(error) => ConsentActionOutcome::Refused(error),
+        }
+    }
+
+    /// ブラウザがアカウントを新規登録する
+    #[doc(alias = "registerAction")]
+    pub fn register_action(&self, state: &SessionState, params: &RegisterActionInput) -> RegisterActionOutcome {
+        if !state.requests.contains_key(&params.rid) {
+            return RegisterActionOutcome::NotApplicable;
+        }
+        let req = &state.requests[&params.rid];
+        if !state.sessions.contains_key(&req.browser) {
+            return RegisterActionOutcome::NotApplicable;
+        }
+        let ctx = Context {
+            accounts: state.accounts.clone(),
+            session: state.sessions[&req.browser].clone(),
+            consents: state.consents.clone(),
+        };
+        match self.register_account(req, &params.actor, &params.account, &ctx, state.clock) {
+            Ok(advance) => RegisterActionOutcome::Applied(SessionState {
+                requests: state.requests.put(params.rid.clone(), advance.request),
+                sessions: state.sessions.put(req.browser.clone(), advance.context.session),
+                consents: advance.context.consents,
+                accounts: advance.context.accounts,
+                ..state.clone()
+            }),
+            Err(error) => RegisterActionOutcome::Refused(error),
+        }
+    }
+
+    /// ブラウザが操作を取り消す
+    #[doc(alias = "cancelAction")]
+    pub fn cancel_action(&self, state: &SessionState, params: &CancelActionInput) -> CancelActionOutcome {
+        if !state.requests.contains_key(&params.rid) {
+            return CancelActionOutcome::NotApplicable;
+        }
+        let req = &state.requests[&params.rid];
+        match self.cancel_request(req, &params.actor) {
+            Ok(cancelled) => CancelActionOutcome::Applied(SessionState {
+                requests: state.requests.put(params.rid.clone(), cancelled),
+                ..state.clone()
+            }),
+            Err(error) => CancelActionOutcome::Refused(error),
+        }
+    }
+
+    /// 必要な操作が済んだリクエストにコードの発行を完了する
+    #[doc(alias = "completeAction")]
+    pub fn complete_action(&self, state: &SessionState, params: &CompleteActionInput) -> CompleteActionOutcome {
+        if !state.requests.contains_key(&params.rid) {
+            return CompleteActionOutcome::NotApplicable;
+        }
+        let req = &state.requests[&params.rid];
+        if !state.sessions.contains_key(&req.browser) {
+            return CompleteActionOutcome::NotApplicable;
+        }
+        let ctx = Context {
+            accounts: state.accounts.clone(),
+            session: state.sessions[&req.browser].clone(),
+            consents: state.consents.clone(),
+        };
+        match self.complete_request(req, &ctx, state.clock, &params.code_id) {
+            Ok(completed) => match completed.code {
+                Some(code) => {
+                    if state.codes.contains_key(&params.code_id) {
+                        CompleteActionOutcome::NotApplicable
+                    } else {
+                        CompleteActionOutcome::Applied(SessionState {
+                            requests: state.requests.put(params.rid.clone(), completed.request),
+                            codes: state.codes.put(params.code_id.clone(), code),
+                            ..state.clone()
+                        })
+                    }
+                }
+                None => CompleteActionOutcome::NotApplicable,
+            },
+            Err(error) => CompleteActionOutcome::Refused(error),
+        }
+    }
+
+    /// ブラウザのアカウントがログアウトする。操作の途中を含む
+    #[doc(alias = "logoutAction")]
+    pub fn logout_action(&self, state: &SessionState, params: &LogoutActionInput) -> LogoutActionOutcome {
+        if !state.sessions.contains_key(&params.browser) {
+            return LogoutActionOutcome::NotApplicable;
+        }
+        if !state.sessions[&params.browser].contains_key(&params.account) {
+            LogoutActionOutcome::NotApplicable
+        } else {
+            LogoutActionOutcome::Applied(SessionState {
+                sessions: state.sessions.put(
+                    params.browser.clone(),
+                    self.logout_account(&state.sessions[&params.browser], &params.account),
+                ),
+                ..state.clone()
+            })
+        }
+    }
+
+    /// クライアントがコードを交換する。認証の失敗、束縛した値と一致しない値、使用済みコードの再提示を含む
+    #[doc(alias = "exchangeAction")]
+    pub fn exchange_action(&self, state: &SessionState, params: &ExchangeActionInput) -> ExchangeActionOutcome {
+        if !state.codes.contains_key(&params.code_id) {
+            return ExchangeActionOutcome::NotApplicable;
+        }
+        let code = &state.codes[&params.code_id];
+        let input = ExchangeInput {
+            client: params.client.clone(),
+            credentials: params.credentials.clone(),
+            redirect_uri: params.uri.clone(),
+            verifier: params.verifier.clone(),
+        };
+        match self.exchange_code(code, &input, state.clock, &params.token_id, &params.code_id) {
+            Ok(granted) => {
+                if state.tokens.contains_key(&params.token_id) {
+                    ExchangeActionOutcome::NotApplicable
+                } else {
+                    ExchangeActionOutcome::Applied(SessionState {
+                        codes: state.codes.put(params.code_id.clone(), granted.code),
+                        tokens: state.tokens.put(params.token_id.clone(), granted.token),
+                        ..state.clone()
+                    })
+                }
+            }
+            Err(failure) => match failure {
+                ExchangeError::InvalidClient => ExchangeActionOutcome::Refused(failure),
+                ExchangeError::InvalidGrant => ExchangeActionOutcome::Refused(failure),
+                ExchangeError::CodeReplayed => ExchangeActionOutcome::AppliedWithError(ExchangeActionFailure {
+                    state: SessionState {
+                        tokens: self.revoke_tokens_of(&state.tokens, &params.code_id),
+                        ..state.clone()
+                    },
+                    error: failure,
+                }),
+            },
+        }
+    }
+}
