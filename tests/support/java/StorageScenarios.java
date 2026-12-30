@@ -1,5 +1,3 @@
-import java.lang.reflect.Proxy;
-import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -19,7 +17,6 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
-import javax.sql.DataSource;
 import saniwa.runtime.EntrySource;
 import saniwa.runtime.NotLoadedException;
 import saniwa.runtime.Option;
@@ -83,24 +80,29 @@ final class StorageScenarios {
     return scenario.failures;
   }
 
-  /** 実物のデータベースで実行する。表は空でなければならない。 */
-  static List<String> runOn(String url, String dialect) {
+  /** 実物の SQLite で実行し、最後に、ほかの言語が発行したコードを交換する。 */
+  static List<String> runOnSqlite(String node, String script, String location, String sharedLocation, String sharedCode) {
     StorageScenarios scenario = new StorageScenarios();
-    JdbcEntryDb db = connected(url, dialect);
-    db.createTable();
-    scenario.concurrent(db);
-    scenario.reopened(db);
-    EntryStore store = new EntryStore(db, SETTINGS);
-    store.seed(state -> SessionService.emptyState(SETTINGS));
-    scenario.random(db, 1_000);
-    return scenario.failures;
-  }
+    try (SqliteBridge bridge = new SqliteBridge(node, script, location); SqliteBridge shared = new SqliteBridge(node, script, sharedLocation)) {
+      JdbcEntryDb db = new JdbcEntryDb(bridge.dataSource(), JdbcDialect.SQLITE);
+      db.createTable();
+      Runnable clear = () -> new EntryStore(db, SETTINGS).seed(state -> SessionService.emptyState(SETTINGS));
+      scenario.concurrent(db);
+      clear.run();
+      scenario.reopened(db);
+      clear.run();
+      scenario.random(db, 300);
+      scenario.rejects("途中の失敗を、そのまま伝える", ArithmeticException.class, () -> db.transaction(tx -> {
+        tx.write("codes", "\"a\"", "\"b\"");
+        throw new ArithmeticException();
+      }));
+      scenario.check("書き込みを取り消す", db.transaction(tx -> tx.read("codes", "\"a\"")).equals(Option.none()));
 
-  /** ほかの言語が発行したコードを交換する。 */
-  static List<String> exchangeOn(String url, String dialect, String code) {
-    StorageScenarios scenario = new StorageScenarios();
-    SessionService service = scenario.service(new EntryStore(connected(url, dialect), SETTINGS));
-    scenario.check("交換できる", exchange(service, CodeId.of(code)) instanceof ExchangeActionOutcome.Applied);
+      EntryDb other = new JdbcEntryDb(shared.dataSource(), JdbcDialect.SQLITE);
+      scenario.now.set(1_000);
+      ExchangeActionOutcome outcome = exchange(scenario.service(new EntryStore(other, SETTINGS)), CodeId.of(sharedCode));
+      scenario.check("ほかの言語が発行したコードを交換できる", outcome instanceof ExchangeActionOutcome.Applied);
+    }
     return scenario.failures;
   }
 
@@ -126,14 +128,6 @@ final class StorageScenarios {
     scenario.check("交換できる", exchange(service, CodeId.of(code)) instanceof ExchangeActionOutcome.Applied);
     scenario.check("再提示を検出する", exchange(service, CodeId.of(code)) instanceof ExchangeActionOutcome.AppliedWithError);
     return scenario.failures;
-  }
-
-  private static JdbcEntryDb connected(String url, String dialect) {
-    DataSource source = (DataSource) Proxy.newProxyInstance(StorageScenarios.class.getClassLoader(), new Class<?>[] {DataSource.class}, (self, method, args) -> {
-      if (!method.getName().equals("getConnection")) throw new AssertionError("使わないはずのメソッドです: " + method);
-      return DriverManager.getConnection(url);
-    });
-    return new JdbcEntryDb(source, dialect.equals("sqlite") ? JdbcDialect.SQLITE : JdbcDialect.POSTGRESQL);
   }
 
   private static JdbcEntryDb jdbc(StubDatabase stub) {
@@ -465,6 +459,9 @@ final class StorageScenarios {
     check("新しく作った集合で、表の全体を置き換える", db.dump().get("accounts").keySet().equals(Set.of("\"alice\"", "\"carol\"")));
     check("空の Map で、表を空にする", !db.dump().containsKey("tokens"));
     check("同じ内容なら、変えない", db.dump().get("codes").size() == 1);
+    BrowserId other = BrowserId.of("other");
+    store.seed(state -> state.withSessions(ValueMap.ofEntries(Map.entry(other, ValueMap.ofEntries(Map.entry(BOB, 1L))))));
+    check("読み込んでいなかった古いキーも消す", db.dump().get("sessions").equals(Map.of("\"other\"", "[[\"bob\",1]]")));
     db.takeLog();
     store.seed(state -> state.withAccounts(state.accounts().exclude(ValueSet.of(carol, BOB))));
     checkLog("除く要素", db, List.of("remove accounts", "remove accounts"));

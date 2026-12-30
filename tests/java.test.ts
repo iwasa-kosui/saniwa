@@ -32,7 +32,7 @@ import type { Case, Wire } from "./support/wire.ts";
 vi.setConfig({ testTimeout: 60_000 });
 
 const javaDir = path.join(repoRoot, "generated", "java");
-const harnessSources = ["Harness.java", "InMemoryEntryDb.java", "StandardScenarios.java", "StorageScenarios.java", "StubDatabase.java"].map((name) => path.join(import.meta.dirname, "support", "java", name));
+const harnessSources = ["Harness.java", "InMemoryEntryDb.java", "SqliteBridge.java", "StandardScenarios.java", "StorageScenarios.java", "StubDatabase.java"].map((name) => path.join(import.meta.dirname, "support", "java", name));
 const dir = path.join(checkOutDir, `java-${process.pid}`);
 const classes = path.join(dir, "classes");
 afterAll(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -472,8 +472,11 @@ describe("要素ごとの保存先", () => {
     return { store, provider };
   };
 
-  it("TypeScript が発行したコードを Java で、Java が発行したコードを TypeScript で交換できる", async () => {
-    const db = sqliteDb(":memory:");
+  const presented = {
+    client, uri, credentials: session.ClientCredentials.BasicCredentials(session.ClientSecret.from("secret-of-client-1")),
+    verifier: typescriptRuntime.some(session.CodeVerifier.from("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk")),
+  };
+  const issued = async (db: ReturnType<typeof sqliteDb>) => {
     const { store, provider } = providerOf(db);
     await seed(store, (state) => session.SessionState.of({ ...state, accounts: state.accounts.union(typescriptRuntime.ValueSet.of(account)) }));
     const { params: { rid } } = await provider.startRequestAction({
@@ -483,6 +486,25 @@ describe("要素ごとの保存先", () => {
     await provider.loginAction({ rid, actor: browser, account });
     await provider.consentAction({ rid, actor: browser });
     const { params: { codeId } } = await provider.completeAction({ rid });
+    return { provider, codeId };
+  };
+
+  it("実物の SQLite でも同じ結果になり、TypeScript とデータベースを共有できる", async () => {
+    const shared = location("shared-code.db");
+    const db = sqliteDb(shared);
+    const { provider, codeId } = await issued(db);
+    const script = path.join(import.meta.dirname, "support", "sqlite-bridge.ts");
+    expect(ask([{ fn: "$sqlite", args: [process.execPath, script, location("java.db"), shared, codeId] }])).toEqual([nothing]);
+    // Java が交換したコードの再提示を、TypeScript が検出し、Java が発行したトークンを失効させる
+    const again = await provider.exchangeAction({ codeId, ...presented });
+    expect(again.outcome.kind).toBe("AppliedWithError");
+    expect((await db.transaction((tx) => tx.readAll("tokens"))).map(([, text]) => text.includes('"state":["Revoked"]'))).toEqual([true]);
+    db.close();
+  });
+
+  it("TypeScript が発行したコードを Java で、Java が発行したコードを TypeScript で交換できる", async () => {
+    const db = sqliteDb(":memory:");
+    const { codeId } = await issued(db);
     const rows = await db.transaction(async (tx) => {
       const all: (readonly [string, string, string])[] = [];
       for (const name of names) for (const [k, v] of await tx.readAll(name)) all.push([name, k, v]);
@@ -493,17 +515,13 @@ describe("要素ごとの保存先", () => {
     expect(ask([{ fn: "$exchangeRows", args: [rows, codeId] }])).toEqual([nothing]);
 
     const [line = ""] = respond(`${JSON.stringify({ fn: "$issuedRows", args: [] })}\n`).split("\n");
-    const issued: { readonly ok: { readonly list: readonly (string | { readonly list: readonly [string, string, string] })[] } } = JSON.parse(line);
+    const written: { readonly ok: { readonly list: readonly (string | { readonly list: readonly [string, string, string] })[] } } = JSON.parse(line);
     const other = sqliteDb(":memory:");
     await other.transaction(async (tx) => {
-      for (const row of issued.ok.list) if (typeof row !== "string") await tx.write(...row.list);
+      for (const row of written.ok.list) if (typeof row !== "string") await tx.write(...row.list);
     });
-    const code = session.CodeId.from(issued.ok.list.at(-1));
-    const exchange = () =>
-      providerOf(other).provider.exchangeAction({
-        codeId: code, client, uri, credentials: session.ClientCredentials.BasicCredentials(session.ClientSecret.from("secret-of-client-1")),
-        verifier: typescriptRuntime.some(session.CodeVerifier.from("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk")),
-      });
+    const code = session.CodeId.from(written.ok.list.at(-1));
+    const exchange = () => providerOf(other).provider.exchangeAction({ codeId: code, ...presented });
     expect((await exchange()).outcome.kind).toBe("Applied");
     expect((await exchange()).outcome.kind).toBe("AppliedWithError");
     other.close();

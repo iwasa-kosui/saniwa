@@ -109,8 +109,10 @@ public final class Harness {
       case "$uri" -> ok(encode(StandardFunctions.parseUri((String) args.get(0))));
       case "$scenario" -> ok(list(StandardScenarios.run((String) args.get(0))));
       case "$storage" -> ok(list(StorageScenarios.run((String) args.get(0))));
-      case "$jdbc" -> ok(list(StorageScenarios.runOn((String) args.get(0), (String) args.get(1))));
-      case "$jdbcExchange" -> ok(list(StorageScenarios.exchangeOn((String) args.get(0), (String) args.get(1), (String) args.get(2))));
+      case "$sqlite" -> {
+        List<String> given = args.stream().map(String.class::cast).toList();
+        yield ok(list(StorageScenarios.runOnSqlite(given.get(0), given.get(1), given.get(2), given.get(3), given.get(4))));
+      }
       case "$issuedRows" -> ok(Map.of("list", StorageScenarios.issuedRows()));
       case "$exchangeRows" -> ok(list(StorageScenarios.exchangeRows(array(args.get(0)).stream().map(Harness::array).toList(), (String) args.get(1))));
       case "$sql" -> ok(list(sql()));
@@ -366,12 +368,12 @@ public final class Harness {
   }
 
   @SuppressWarnings("unchecked")
-  private static Map<String, Object> object(Object json) {
+  static Map<String, Object> object(Object json) {
     return (Map<String, Object>) Objects.requireNonNull(json);
   }
 
   @SuppressWarnings("unchecked")
-  private static List<Object> array(Object json) {
+  static List<Object> array(Object json) {
     return (List<Object>) Objects.requireNonNull(json);
   }
 
@@ -550,7 +552,7 @@ public final class Harness {
   }
 
   /** 値を Map、List、String、Long、Boolean、null で表す、小さな JSON の読み書き。 */
-  private static final class Json {
+  static final class Json {
     private final String text;
     private int position = 0;
 
