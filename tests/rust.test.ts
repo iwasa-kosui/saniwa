@@ -21,7 +21,7 @@ import { testMeta } from "./fixtures/provenance.ts";
 import { buildHarness, conversionsOf, externTable, httpServer, testStandard } from "./support/rust.ts";
 import type { Harness } from "./support/rust.ts";
 import { httpKeys, httpScenarios, observeHttp, referenceServer } from "./support/http-cases.ts";
-import type { HttpStep, Observed } from "./support/http-cases.ts";
+import type { HttpStep } from "./support/http-cases.ts";
 import { exchangeShared, writeShared } from "./support/rust-shared.ts";
 import { scenarioOf } from "./support/scenario.ts";
 import { casesOf, expectedKeys, failed, requestLines, responseKeys } from "./support/wire.ts";
@@ -473,10 +473,7 @@ describe("標準プラグインと実行層", () => {
       const isDropped = (step: HttpStep): boolean => step.target.includes("#");
       const scenarios = httpScenarios.map((x) => ({ ...x, steps: x.steps.filter((given) => !isDropped(given)) }));
       expect(httpScenarios.flatMap((x) => x.steps.filter(isDropped)).map((x) => x.name)).toEqual(["# を残す", "無いパス /jwks#x"]);
-      // hyper は、RFC 9110 Section 8.6 に従い、204 に Content-Length を付けない
-      const withoutLength = (seen: Readonly<Record<string, Observed>>) =>
-        Object.fromEntries(Object.entries(seen).map(([name, x]) => [name, x.status === 204 ? { ...x, headers: x.headers.filter((h) => h !== "content-length: 0") } : x]));
-      expect(withoutLength(await observeHttp(rust.port, keys, scenarios))).toEqual(withoutLength(await observeHttp(reference.port, keys, scenarios)));
+      expect(await observeHttp(rust.port, keys, scenarios)).toEqual(await observeHttp(reference.port, keys, scenarios));
     } finally {
       await Promise.all([reference.close(), rust.close()]);
     }
