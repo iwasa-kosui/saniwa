@@ -27,7 +27,7 @@ module session {
   type AuthRequest = { client: ClientId, redirectUri: RedirectUri, prompts: Set[Prompt], maxAge: Option_Duration, idTokenHint: Option_AccountId, codeChallenge: Option_CodeChallenge }
   type StartParams = { client: ClientId, redirectUri: RedirectUri, prompt: PromptParam, maxAge: Option_Duration, idTokenHint: Option_AccountId, codeChallenge: Option_CodeChallenge }
   type Code = { client: ClientId, redirectUri: RedirectUri, codeChallenge: Option_CodeChallenge, expiresAt: int, state: CodeState }
-  type Token = { code: CodeId }
+  type Token = { present: bool }
   type Context = { session: (AccountId -> int), consents: Set[Consent] }
   type Started = { request: AuthRequest, code: Option_Code }
   type Granted = { code: Code, token: Token }
@@ -497,12 +497,18 @@ module session {
   //   出典: rfc6749/token-error/invalid-client RFC 6749 5.2 (語なし)
   //   出典: rfc9700/client-auth/enforce RFC 9700 2.5 (SHOULD)
   //   出典: saniwa/exchange/authenticate-before-code 設計判断
-  pure def exchangeCode(code: Code, input: ExchangeInput, now: int, tokenId: TokenId, codeId: CodeId): Result_Granted_ExchangeError = if (clientAuthenticated(input.client, input.credentials)) if (replayDetected(code)) Result_Granted_ExchangeError_Err(ExchangeError_CodeReplayed) else if ((((clientMatches(code, input.client) and redirectMatches(code, input.redirectUri)) and verifierMatches(code, input.verifier)) and notExpired(code, now))) Result_Granted_ExchangeError_Ok({ code: code.with("state", CodeState_Used(tokenId)), token: { code: codeId } }) else Result_Granted_ExchangeError_Err(ExchangeError_InvalidGrant) else Result_Granted_ExchangeError_Err(ExchangeError_InvalidClient)
+  pure def exchangeCode(code: Code, input: ExchangeInput, now: int, tokenId: TokenId, codeId: CodeId): Result_Granted_ExchangeError = if (clientAuthenticated(input.client, input.credentials)) if (replayDetected(code)) Result_Granted_ExchangeError_Err(ExchangeError_CodeReplayed) else if ((((clientMatches(code, input.client) and redirectMatches(code, input.redirectUri)) and verifierMatches(code, input.verifier)) and notExpired(code, now))) Result_Granted_ExchangeError_Ok({ code: code.with("state", CodeState_Used(tokenId)), token: { present: true } }) else Result_Granted_ExchangeError_Err(ExchangeError_InvalidGrant) else Result_Granted_ExchangeError_Err(ExchangeError_InvalidClient)
   
-  // コードから発行したトークンをすべて失効させる
+  // コードから発行したトークンを失効させる
+  // 制約 session/code/no-token-before-use: 使用済みでないコードから発行したトークンは無い
+  //   出典: saniwa/token/of-code 設計判断
   // 制約 session/code/revoke-tokens: 再提示されたコードから発行したトークンを失効させる
   //   出典: rfc6749/code/revoke-tokens-on-reuse RFC 6749 4.1.2 (SHOULD)
-  pure def revokeTokensOf(tokens: (TokenId -> Token), codeId: CodeId): (TokenId -> Token) = tokens.keys().mapBy(tokenId => if ((tokens.get(tokenId).code == codeId)) tokens.get(tokenId) else tokens.get(tokenId))
+  //   出典: saniwa/token/of-code 設計判断
+  pure def revokeTokensOf(tokens: (TokenId -> Token), code: Code): (TokenId -> Token) = match code.state {
+    | CodeState_Issued => tokens
+    | CodeState_Used(tokenId) => if (tokens.keys().contains(tokenId)) tokens.put(tokenId, tokens.get(tokenId)) else tokens
+  }
   
   // コードの交換の成功を検査用の履歴として記録する
   pure def grantOf(codeId: CodeId, input: ExchangeInput, tokenId: TokenId, now: int): Grant = { code: codeId, token: tokenId, client: input.client, credentials: input.credentials, redirectUri: input.redirectUri, verifier: input.verifier, at: now }
@@ -636,7 +642,7 @@ module session {
               settings' = settings,
             }
             | ExchangeError_CodeReplayed => all {
-              tokens' = revokeTokensOf(tokens, codeId),
+              tokens' = revokeTokensOf(tokens, code),
               sessions' = sessions,
               consents' = consents,
               requests' = requests,

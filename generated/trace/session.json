@@ -1,7 +1,7 @@
 {
   "format": "saniwa-trace/3",
   "module": "session",
-  "hash": "sha256:6af66269e665cc6fdc7eb2f499eb176f0b34fab4530eae8d0c6127a0e2f458b9",
+  "hash": "sha256:a934d8cc55c81cdd295914c3739e692ea5d11420b3a47e2b73dbcec5a2b64064",
   "documents": [
     {
       "id": "oidc-core",
@@ -4528,6 +4528,19 @@
         "session/target/ready-or-login"
       ],
       "invariants": []
+    },
+    {
+      "id": "saniwa/token/of-code",
+      "title": "コードから発行したトークンは、使用済みのコードに記録した識別子で特定する",
+      "reason": "1つのコードからはトークンを最大1つ発行するため、すべてのトークンを調べる必要がない。すべてを調べると、再提示のたびにトークンの総数に比例した読み出しが起きる。すべてのトークンを対象に、失効していることを不変条件 replayRevokesTokens で確認する。",
+      "relates": [
+        "rfc6749/code/revoke-tokens-on-reuse"
+      ],
+      "constraints": [
+        "session/code/no-token-before-use",
+        "session/code/revoke-tokens"
+      ],
+      "invariants": []
     }
   ],
   "constraints": [
@@ -4846,6 +4859,20 @@
       ]
     },
     {
+      "id": "session/code/no-token-before-use",
+      "title": "使用済みでないコードから発行したトークンは無い",
+      "kind": "branch",
+      "host": "関数 revokeTokensOf",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/token/of-code"
+        }
+      ]
+    },
+    {
       "id": "session/code/replay-denied",
       "title": "使用済みの認可コードの再提示を拒否する",
       "kind": "condition",
@@ -4889,7 +4916,11 @@
           "kind": "requirement",
           "id": "rfc6749/code/revoke-tokens-on-reuse",
           "treatment": "stricter",
-          "reason": "SHOULD を必ず適用する。可能な場合に限る条件を設けず、すべて失効させる。"
+          "reason": "SHOULD を必ず適用する。可能な場合に限る条件を設けない。"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/token/of-code"
         }
       ]
     },
