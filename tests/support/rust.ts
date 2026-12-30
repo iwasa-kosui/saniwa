@@ -148,11 +148,11 @@ export const externTable = (m: Module, cases: readonly Case[]): string => {
   return [...lines].join("");
 };
 
-const cargoRun = (args: readonly string[], cwd: string, target: string, offline: boolean) => {
+const cargoRun = (args: readonly string[], cwd: string, target: string, offline: boolean, variables: Readonly<Record<string, string>> = {}) => {
   const r = spawnSync("cargo", args, {
     cwd,
     encoding: "utf8",
-    env: { ...process.env, CARGO_TARGET_DIR: target, CARGO_BUILD_JOBS: process.env["CARGO_BUILD_JOBS"] ?? "2", CARGO_NET_OFFLINE: String(offline), CARGO_TERM_COLOR: "never" },
+    env: { ...process.env, CARGO_TARGET_DIR: target, CARGO_BUILD_JOBS: process.env["CARGO_BUILD_JOBS"] ?? "2", CARGO_NET_OFFLINE: String(offline), CARGO_TERM_COLOR: "never", ...variables },
   });
   if (r.error !== undefined) throw new Error(`cargo を実行できません。Rust のツールチェーンを入れてください: ${r.error.message}`);
   return r;
@@ -179,26 +179,32 @@ const vectorsSource = (vectors: readonly UriVector[]): string => {
   return `use saniwa_session_standard::parts::{UriFailure, UriParts};\n\npub const VECTORS: &[(&str, Result<UriParts<'static>, UriFailure>)] = &[\n${lines}];\n`;
 };
 
-// 標準プラグインの試験を、生成物の複製の中で実行する。クレートの版は、生成した Cargo.lock に従う
-export const testStandard = (dir: string, files: ReadonlyMap<string, string>, vectors: readonly UriVector[]): { readonly status: number | null; readonly log: string } => {
+// 標準プラグインの試験を、生成物の複製の中で実行する。クレートの版は、生成した Cargo.lock に従う。
+// shared は、TypeScript の実装とファイルをやり取りするディレクトリ
+export const testStandard = (dir: string, files: ReadonlyMap<string, string>, vectors: readonly UriVector[], shared: string): { readonly status: number | null; readonly log: string } => {
   const tests = path.join("standard", "tests", "standard");
   const sources = new Map([
     ...files,
     [path.join(tests, "main.rs"), fs.readFileSync(path.join(import.meta.dirname, "rust-standard.rs"), "utf8")],
     [path.join(tests, "vectors.rs"), vectorsSource(vectors)],
+    [path.join("standard", "tests", "storage.rs"), fs.readFileSync(path.join(import.meta.dirname, "rust-storage.rs"), "utf8")],
   ]);
   for (const [name, content] of sources) {
     fs.mkdirSync(path.dirname(path.join(dir, name)), { recursive: true });
     fs.writeFileSync(path.join(dir, name), content);
   }
-  const r = cargoRun(["test", "--workspace", "--locked", "--no-fail-fast"], dir, path.join(dir, "target"), false);
-  return { status: r.status, log: `${r.stderr}${r.stdout}` };
+  const target = path.join(dir, "target");
+  // SQLite を使わない既定の構成も、コンパイルできることを確かめる
+  const plain = cargoRun(["check", "--package", "saniwa-session-standard", "--lib", "--locked"], dir, target, false);
+  const r = cargoRun(["test", "--workspace", "--all-features", "--locked", "--no-fail-fast"], dir, target, false, { SANIWA_SHARED: shared });
+  return { status: plain.status === 0 ? r.status : plain.status, log: `${plain.stderr}${r.stderr}${r.stdout}` };
 };
 
 export type Harness = {
   // コンパイラの出力
   readonly log: string;
-  readonly run: (input: string, fault?: number) => string;
+  // lazy なら、引数の集合と Map を、参照した要素だけを読み込むものにする
+  readonly run: (input: string, fault?: number, lazy?: boolean) => string;
 };
 
 const manifest = (crate: string): string =>
@@ -215,8 +221,8 @@ export const buildHarness = (dir: string, crate: string, conversions: string, pr
   const log = cargo(["build", "--offline"], dir, target);
   return {
     log,
-    run: (input, fault = 0) => {
-      const r = spawnSync(path.join(target, "debug", "harness"), [], { input: prelude + input, encoding: "utf8", maxBuffer: 2 ** 30, env: { ...process.env, SANIWA_FAULT: String(fault) } });
+    run: (input, fault = 0, lazy = false) => {
+      const r = spawnSync(path.join(target, "debug", "harness"), [], { input: prelude + input, encoding: "utf8", maxBuffer: 2 ** 30, env: { ...process.env, SANIWA_FAULT: String(fault), SANIWA_LAZY: String(lazy) } });
       if (r.error !== undefined) throw r.error;
       if (r.status !== 0) throw new Error(`試験用のプログラムが失敗しました (${r.status}): ${r.stderr.slice(0, 2000)}`);
       return r.stdout;

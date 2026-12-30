@@ -3,10 +3,11 @@
 mod conversions;
 
 use conversions::{dispatch, rules};
-use saniwa_session::runtime::{Int, Map, Set};
+use saniwa_session::runtime::{Int, Map, Set, Source};
 use std::collections::BTreeMap;
 use std::io::{self, BufWriter, Read, Write};
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::LazyLock;
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Json {
@@ -202,9 +203,28 @@ fn joined<'a, T: Wire + 'a>(items: impl IntoIterator<Item = &'a T>) -> String {
     items.into_iter().map(Wire::write).collect::<Vec<_>>().join(",")
 }
 
-impl<T: Wire + Ord> Wire for Set<T> {
+/// 参照した要素だけを渡す読み込み元
+struct Lazy<K, V>(BTreeMap<K, V>);
+
+impl<K: Ord + Clone + Send + Sync, V: Clone + Send + Sync> Source<K, V> for Lazy<K, V> {
+    fn read(&self, key: &K) -> Option<V> {
+        self.0.get(key).cloned()
+    }
+
+    fn read_all(&self) -> BTreeMap<K, V> {
+        self.0.clone()
+    }
+}
+
+fn is_lazy() -> bool {
+    static LAZY: LazyLock<bool> = LazyLock::new(|| std::env::var("SANIWA_LAZY").is_ok_and(|value| value == "true"));
+    *LAZY
+}
+
+impl<T: Wire + Ord + Clone + Send + Sync + 'static> Wire for Set<T> {
     fn read(json: &Json) -> Self {
-        json.get("set").items().iter().map(T::read).collect()
+        let items = json.get("set").items().iter().map(T::read);
+        if is_lazy() { Set::partial(Lazy(items.map(|item| (item, ())).collect())) } else { items.collect() }
     }
 
     fn write(&self) -> String {
@@ -222,10 +242,10 @@ impl<T: Wire> Wire for Vec<T> {
     }
 }
 
-impl<K: Wire + Ord, V: Wire> Wire for Map<K, V> {
+impl<K: Wire + Ord + Clone + Send + Sync + 'static, V: Wire + Clone + Send + Sync + 'static> Wire for Map<K, V> {
     fn read(json: &Json) -> Self {
         let entries = json.get("map").items().iter().map(|entry| (K::read(&entry.items()[0]), V::read(&entry.items()[1])));
-        Map::parse(entries).expect("Map が不正です")
+        if is_lazy() { Map::partial(Lazy(entries.collect())) } else { Map::parse(entries).expect("Map が不正です") }
     }
 
     fn write(&self) -> String {

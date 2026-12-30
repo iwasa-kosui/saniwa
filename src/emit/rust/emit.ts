@@ -26,7 +26,7 @@ export type RustOutput = {
   readonly operations: readonly string[];
 };
 
-const runtimeSource = new URL("./runtime.rs", import.meta.url);
+const fixedSources = ["collections.rs", "runtime.rs"];
 
 // 生成物が参照する標準ライブラリの型と、生成物が自分で宣言する型
 const takenTypes: readonly string[] = [
@@ -591,7 +591,7 @@ export const emitRust = (model: Module, options: RustOptions): Result<RustOutput
     if (names.includes("Self")) fail(`型 ${t.name}`, "構成子 Self は、Rust の予約語と重なっています");
   }
   for (const f of m.fns) if (["new", "config"].includes(f.name)) fail(`名前 ${f.name}`, "生成物が使う名前と重なっています");
-  if ((m.name as string) === "runtime") fail(`モジュール ${m.name}`, "ランタイムの名前と重なっています");
+  if (["collections", "runtime"].includes(m.name)) fail(`モジュール ${m.name}`, "ランタイムの名前と重なっています");
   for (const name of options.configurable) {
     if (constDefs.get(name)?.role !== "fixed") fail(`設定 ${name}`, "モデルに、値を固定した定数としての宣言がありません");
   }
@@ -661,8 +661,8 @@ export const emitRust = (model: Module, options: RustOptions): Result<RustOutput
     ["Cargo.lock", standard.value.lock],
     ["Cargo.toml", `[workspace]\nmembers = ["standard"]\n\n[package]\nname = "${crate}"\nversion = "0.1.0"\nedition = "2024"\nrust-version = "1.85"\npublish = false\n`],
     ["rustfmt.toml", `max_width = ${Layout.maxWidth}\nuse_small_heuristics = "Max"\n`],
-    ["src/lib.rs", `//! DSL から生成した OpenID Provider の規則。手で編集しない。DSL を変更し、pnpm gen で再生成する。\n#![forbid(unsafe_code)]\n// 畳み込みは、DSL に書いたとおり、最後の要素まで続ける\n#![allow(clippy::manual_try_fold)]\n\npub mod runtime;\npub mod ${module};\n`],
-    ["src/runtime.rs", fs.readFileSync(runtimeSource, "utf8")],
+    ["src/lib.rs", `//! DSL から生成した OpenID Provider の規則。手で編集しない。DSL を変更し、pnpm gen で再生成する。\n#![forbid(unsafe_code)]\n// 畳み込みは、DSL に書いたとおり、最後の要素まで続ける\n#![allow(clippy::manual_try_fold)]\n// 操作の結果は1つずつ返し、多くを並べて持つことはないので、構成子の大きさの差を許す\n#![allow(clippy::large_enum_variant)]\n\n${["collections", "runtime", module].toSorted().map((x) => `pub mod ${x};\n`).join("")}`],
+    ...fixedSources.map((file) => [`src/${file}`, fs.readFileSync(new URL(`./${file}`, import.meta.url), "utf8")] as const),
     [`src/${module}.rs`, source],
     ...standard.value.files,
   ]);

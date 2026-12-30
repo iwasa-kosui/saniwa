@@ -1,9 +1,9 @@
 //! 生成した規則が使う型と関数。値はすべて不変で、集合と Map は内容で比較する。
 
-use std::collections::{BTreeMap, BTreeSet, btree_map, btree_set};
+pub use crate::collections::{Map, Set, Source};
 use std::fmt;
 use std::hint::black_box;
-use std::ops::{Add, Index, Sub};
+use std::ops::{Add, Sub};
 
 /// 値が型の制約に反したことを表す。秘密を含みうるので、値そのものは持たない
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -13,7 +13,7 @@ pub struct ParseError {
 }
 
 impl ParseError {
-    fn new(type_name: &'static str, reason: impl Into<String>) -> Self {
+    pub(crate) fn new(type_name: &'static str, reason: impl Into<String>) -> Self {
         Self { type_name, reason: reason.into() }
     }
 }
@@ -262,190 +262,4 @@ pub fn split<T>(text: &str, separator: &str, wrap: impl Fn(String) -> T) -> Vec<
         return Vec::new();
     }
     text.split(separator).map(|part| wrap(part.to_owned())).collect()
-}
-
-/// 不変の集合
-#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct Set<T>(BTreeSet<T>);
-
-impl<T: Ord> Set<T> {
-    pub const fn new() -> Self {
-        Self(BTreeSet::new())
-    }
-
-    pub fn iter(&self) -> btree_set::Iter<'_, T> {
-        self.0.iter()
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
-    }
-
-    /// 要素の数
-    pub fn size(&self) -> Int {
-        size_of(self.0.len())
-    }
-
-    pub fn contains(&self, item: &T) -> bool {
-        self.0.contains(item)
-    }
-}
-
-impl<T: Ord + Clone> Set<T> {
-    pub fn union(&self, other: &Self) -> Self {
-        Self(self.0.union(&other.0).cloned().collect())
-    }
-
-    /// すべての集合の和集合
-    pub fn union_all<const N: usize>(sets: [Self; N]) -> Self {
-        sets.into_iter().fold(Self::new(), |found, set| found.union(&set))
-    }
-
-    /// `other` に含まれない要素だけを残す
-    pub fn exclude(&self, other: &Self) -> Self {
-        Self(self.0.difference(&other.0).cloned().collect())
-    }
-
-    pub fn filter(&self, keep: impl Fn(&T) -> bool) -> Self {
-        Self(self.0.iter().filter(|item| keep(item)).cloned().collect())
-    }
-
-    pub fn map<U: Ord>(&self, f: impl Fn(&T) -> U) -> Set<U> {
-        self.0.iter().map(f).collect()
-    }
-
-    /// 各要素をキーとし、`f` の結果を値とする Map
-    pub fn to_map<V>(&self, f: impl Fn(&T) -> V) -> Map<T, V> {
-        Map(self.0.iter().map(|item| (item.clone(), f(item))).collect())
-    }
-}
-
-impl<T: Ord> Default for Set<T> {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl<T: fmt::Debug> fmt::Debug for Set<T> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.0.fmt(f)
-    }
-}
-
-impl<T: Ord, const N: usize> From<[T; N]> for Set<T> {
-    fn from(items: [T; N]) -> Self {
-        Self(BTreeSet::from(items))
-    }
-}
-
-impl<T: Ord> FromIterator<T> for Set<T> {
-    fn from_iter<I: IntoIterator<Item = T>>(items: I) -> Self {
-        Self(items.into_iter().collect())
-    }
-}
-
-impl<'a, T> IntoIterator for &'a Set<T> {
-    type Item = &'a T;
-    type IntoIter = btree_set::Iter<'a, T>;
-
-    fn into_iter(self) -> Self::IntoIter {
-        self.0.iter()
-    }
-}
-
-/// 不変の Map。`map[&key]` は、キーが無ければ panic する
-#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct Map<K, V>(BTreeMap<K, V>);
-
-impl<K: Ord, V> Map<K, V> {
-    pub const fn new() -> Self {
-        Self(BTreeMap::new())
-    }
-
-    /// キーと値の組から作る。キーが重複していれば失敗する
-    pub fn parse(entries: impl IntoIterator<Item = (K, V)>) -> Result<Self, ParseError> {
-        let mut found = BTreeMap::new();
-        for (key, value) in entries {
-            if found.insert(key, value).is_some() {
-                return Err(ParseError::new("Map", "キーが重複しています"));
-            }
-        }
-        Ok(Self(found))
-    }
-
-    pub fn iter(&self) -> btree_map::Iter<'_, K, V> {
-        self.0.iter()
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
-    }
-
-    /// 組の数
-    pub fn size(&self) -> Int {
-        size_of(self.0.len())
-    }
-
-    pub fn contains_key(&self, key: &K) -> bool {
-        self.0.contains_key(key)
-    }
-
-    pub fn get(&self, key: &K) -> Option<&V> {
-        self.0.get(key)
-    }
-}
-
-impl<K: Ord + Clone, V: Clone> Map<K, V> {
-    pub fn keys(&self) -> Set<K> {
-        self.0.keys().cloned().collect()
-    }
-
-    /// `key` の値を `value` にした、新しい Map
-    pub fn put(&self, key: K, value: V) -> Self {
-        let mut next = self.0.clone();
-        next.insert(key, value);
-        Self(next)
-    }
-}
-
-impl<K: Ord, V> Default for Map<K, V> {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl<K: fmt::Debug, V: fmt::Debug> fmt::Debug for Map<K, V> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.0.fmt(f)
-    }
-}
-
-impl<K: Ord, V> Index<&K> for Map<K, V> {
-    type Output = V;
-
-    /// # Panics
-    ///
-    /// キーが無ければ panic する
-    fn index(&self, key: &K) -> &V {
-        match self.0.get(key) {
-            Some(value) => value,
-            None => panic!("Map にキーがありません"),
-        }
-    }
-}
-
-impl<'a, K, V> IntoIterator for &'a Map<K, V> {
-    type Item = (&'a K, &'a V);
-    type IntoIter = btree_map::Iter<'a, K, V>;
-
-    fn into_iter(self) -> Self::IntoIter {
-        self.0.iter()
-    }
-}
-
-fn size_of(length: usize) -> Int {
-    match i64::try_from(length) {
-        Ok(length) => Int::new(length),
-        Err(_) => panic!("要素が多すぎます"),
-    }
 }

@@ -2,7 +2,11 @@
 
 #![forbid(unsafe_code)]
 
+pub mod entries;
 pub mod parts;
+#[cfg(feature = "sqlite")]
+pub mod sqlite;
+pub mod storage;
 
 use saniwa_session::runtime::{ConfigError, Int, Map, ParseError, Set};
 use saniwa_session::session as model;

@@ -11,14 +11,16 @@ import { checkOutDir, repoRoot } from "../src/cli/paths.ts";
 import { lowerActions } from "../src/emit/implementation/lower.ts";
 import { reachableOf } from "../src/emit/implementation/reachable.ts";
 import { emitRust } from "../src/emit/rust/emit.ts";
+import { emitStorage } from "../src/emit/rust/storage.ts";
 import { evaluateExpr, key, referenceExterns } from "../src/eval/eval.ts";
 import type { Value } from "../src/eval/eval.ts";
 import { Ty } from "../src/ir/ir.ts";
-import type { BinaryOp, Expr, FnDef, Module, Ty as TyType } from "../src/ir/ir.ts";
+import type { BinaryOp, Expr, FnDef, Module, Ty as TyType, TypeDecl } from "../src/ir/ir.ts";
 import { Ident, TypeName, VariantName } from "../src/ir/name.ts";
 import { testMeta } from "./fixtures/provenance.ts";
 import { buildHarness, conversionsOf, externTable, testStandard } from "./support/rust.ts";
 import type { Harness } from "./support/rust.ts";
+import { exchangeShared, writeShared } from "./support/rust-shared.ts";
 import { scenarioOf } from "./support/scenario.ts";
 import { casesOf, expectedKeys, failed, requestLines, responseKeys } from "./support/wire.ts";
 import type { Case } from "./support/wire.ts";
@@ -262,8 +264,7 @@ describe("差分テストの感度", () => {
   const extras = extraFns();
   const extended: Module = { ...sessionModule, fns: [...sessionModule.fns, ...extras], publicFns: [...sessionModule.publicFns, ...extras.map((f) => f.name)] };
   const lowered = implementationOf(extended);
-  // 参照の評価器は列のリテラルを評価できないので、期待する値を直接書いて比べる
-  const extraNames = extras.map((f) => f.name as string).filter((name) => name !== "extraListLiteral");
+  const extraNames = extras.map((f) => f.name as string);
   const extraCases = casesOf(lowered, extraNames, 300);
   const fewCases = [...casesOf(model, functions, 200), ...scenarioOf(model)];
   const all = [...fewCases, ...extraCases];
@@ -271,17 +272,17 @@ describe("差分テストの感度", () => {
   const input = externTable(lowered, all) + requestLines(all);
 
   // 故障を実行時に選べるようにして、1回のビルドですべて試す
-  const breakages: readonly (readonly [string, "runtime" | "session", string, (n: number) => string])[] = [
-    ["和集合が右側を捨てる", "runtime", "self.0.union(&other.0)", (n) => `self.0.union(if fault(${n}) { &self.0 } else { &other.0 })`],
-    ["差集合が何も除かない", "runtime", "self.0.difference(&other.0).cloned().collect()", (n) => `self.0.iter().filter(|x| fault(${n}) || !other.0.contains(*x)).cloned().collect()`],
+  const breakages: readonly (readonly [string, "collections" | "runtime" | "session", string, (n: number) => string])[] = [
+    ["和集合が右側を捨てる", "collections", "self.0.changed(other.iter().map(|item| (item.clone(), Some(()))))", (n) => `self.0.changed(if crate::runtime::fault(${n}) { self } else { other }.iter().map(|item| (item.clone(), Some(()))))`],
+    ["差集合が何も除かない", "collections", "self.0.changed(other.iter().map(|item| (item.clone(), None)))", (n) => `self.0.changed(other.iter().take(if crate::runtime::fault(${n}) { 0 } else { usize::MAX }).map(|item| (item.clone(), None)))`],
     ["列の畳み込みが最初の要素を飛ばす", "session", 'split(raw.as_str(), " ", PromptToken).iter()', (n) => `split(raw.as_str(), " ", PromptToken).iter().skip(usize::from(crate::runtime::fault(${n})))`],
     ["集合の畳み込みが最初の要素を飛ばす", "session", "registration.redirect_uris.iter()", (n) => `registration.redirect_uris.iter().skip(usize::from(crate::runtime::fault(${n})))`],
     ["文字列の分割が最初の要素だけを返す", "runtime", "text.split(separator)", (n) => `text.split(separator).take(if fault(${n}) { 1 } else { usize::MAX })`],
     ["加算を間違える", "runtime", "Self::new(self.0 + other.0)", (n) => `Self::new(self.0 + other.0 + i64::from(fault(${n})))`],
-    ["Map への追加が既存の値を残す", "runtime", "next.insert(key, value);", (n) => `if !(fault(${n}) && next.contains_key(&key)) { next.insert(key, value); }`],
-    ["Map が値を取り違える", "runtime", "match self.0.get(key) {", (n) => `match if fault(${n}) { self.0.values().next() } else { self.0.get(key) } {`],
-    ["Map が無いキーに気づかない", "runtime", "Some(value) => value,\n            None =>", (n) => `Some(value) => value,\n            None if fault(${n}) && !self.0.is_empty() => &self.0[self.0.keys().next().unwrap()],\n            None =>`],
-    ["集合が要素の有無を取り違える", "runtime", "self.0.contains(item)", (n) => `self.0.contains(item) || (fault(${n}) && !self.0.is_empty())`],
+    ["Map への追加が既存の値を残す", "collections", "Self(self.0.changed([(key, Some(value))]))", (n) => `if crate::runtime::fault(${n}) && self.contains_key(&key) { self.clone() } else { Self(self.0.changed([(key, Some(value))])) }`],
+    ["Map が値を取り違える", "collections", "match self.get(key) {", (n) => `match if crate::runtime::fault(${n}) { self.iter().next().map(|(_, value)| value) } else { self.get(key) } {`],
+    ["Map が無いキーに気づかない", "collections", 'None => panic!("Map にキーがありません"),', (n) => `None if crate::runtime::fault(${n}) && !self.is_empty() => self.iter().next().unwrap().1,\n            None => panic!("Map にキーがありません"),`],
+    ["集合が要素の有無を取り違える", "collections", "self.0.find(item).is_some()", (n) => `self.0.find(item).is_some() || (crate::runtime::fault(${n}) && !self.is_empty())`],
   ];
   const faultSource = '\npub fn fault(number: usize) -> bool {\n    static CHOSEN: std::sync::LazyLock<Option<String>> = std::sync::LazyLock::new(|| std::env::var("SANIWA_FAULT").ok());\n    CHOSEN.as_deref() == Some(number.to_string().as_str())\n}\n';
 
@@ -300,19 +301,15 @@ describe("差分テストの感度", () => {
       fs.mkdirSync(path.dirname(path.join(crate, name)), { recursive: true });
       fs.writeFileSync(path.join(crate, name), content);
     }
-    breakable = harnessFor("breakable", crate, lowered, [...functions, ...extraNames, "extraListLiteral"]);
+    breakable = harnessFor("breakable", crate, lowered, [...functions, ...extraNames]);
   }, buildTimeout);
-
-  it("列のリテラルを、書いた順の列にする", () => {
-    const found = responseKeys(breakable.run(requestLines([{ fn: "extraListLiteral", args: ["a"] }])));
-    expect(found).toEqual([key({ kind: "list", items: ["a", "localhost", "a"] })]);
-  });
 
   it("故障を選ばなければ、認可の規則に現れない式を含めて、参照の評価器と一致する", () => {
     const found = responseKeys(breakable.run(input));
     for (const name of [...functions, ...extraNames]) expect(onlyOf(name, found, all), name).toEqual(onlyOf(name, allExpected, all));
     for (const name of extraNames) expect(new Set(onlyOf(name, allExpected, all)).size, name).toBeGreaterThan(1);
     expect(breakable.log).not.toContain("warning");
+    expect(responseKeys(breakable.run(input, 0, true)), "参照した要素だけを読み込む集合と Map").toEqual(allExpected);
   });
 
   it.each(breakages.map(([label], i) => [label, i + 1] as const))("ランタイムの故障を検出する: %s", (label, fault) => {
@@ -396,9 +393,11 @@ describe("制約つきの型", () => {
 
 describe("標準プラグインと実行層", () => {
   let result: ReturnType<typeof testStandard>;
-  beforeAll(() => {
+  const shared = path.join(workDir, "shared");
+  beforeAll(async () => {
+    await writeShared(shared, model, typeName("SessionState"));
     const parsed: { readonly vectors: Parameters<typeof testStandard>[2] } = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, "vectors", "uri-interpretation.json"), "utf8"));
-    result = testStandard(path.join(workDir, "standard"), files, parsed.vectors);
+    result = testStandard(path.join(workDir, "standard"), files, parsed.vectors, shared);
   }, buildTimeout);
 
   const titles: Readonly<Record<string, string>> = {
@@ -414,10 +413,28 @@ describe("標準プラグインと実行層", () => {
     secrets_are_never_printed: "秘密の値を、デバッグの出力とエラーに出さない",
     secrets_are_equal_only_when_every_character_matches: "秘密は、すべての文字が同じときだけ一致する",
     types_with_secrets_have_no_order: "秘密を含む型は順序を持たず、集合の要素にできない",
+    partial_collections_behave_like_whole_ones: "参照した要素だけを読み込む集合と Map は、全体を持つものと同じ結果になる",
+    long_chains_of_entries_are_freed_without_recursion: "多くの要素を1つずつ読み込んでも、解放でスタックを使い切らない",
+    random_operations_match_the_memory_store: "操作の列をランダムに実行しても、状態を丸ごと持つ保存先と、結果も状態も一致する",
+    only_the_referenced_entries_are_read_and_written: "どの操作も、表をまるごと読まず、変わった要素だけを書く",
+    failures_roll_back_every_write: "読み書きのどこで失敗しても、失敗を返して書き込みをすべて取り消し、次の操作を続けられる",
+    a_panic_rolls_back_and_releases_the_connection: "規則の途中で panic しても、書き込みを取り消し、接続を返す",
+    replacing_a_whole_table_removes_the_other_entries: "表をまるごと置き換えれば、残さない要素を除く",
+    a_state_kept_after_the_operation_refuses_new_reads: "操作の後に残した状態で、読み込んでいない要素を参照すれば、無いと答えずに失敗する",
+    a_state_kept_from_a_failed_operation_does_not_hold_the_connection: "失敗した操作の状態が残っていても、接続を占有しない",
+    concurrent_exchanges_in_a_file_apply_only_once: "10のスレッドが、1つか2つの接続から同じコードを同時に交換しても、成功は1回だけになる",
+    malformed_stored_values_are_rejected: "壊れた値を読まずに失敗する",
+    encodes_exactly_like_typescript: "保存する文字列が、TypeScript の実装と完全に一致する",
+    shares_a_file_with_typescript: "TypeScript が書いた SQLite のファイルを読む",
   };
 
   it.each(Object.entries(titles).map(([name, title]) => [title, name] as const))("%s", (_title, name) => {
     expect(result.log).toContain(`test ${name} ... ok`);
+  });
+
+  it("Rust が書いた SQLite のファイルを、TypeScript が読み、互いの再提示を検出する", async () => {
+    expect(await exchangeShared(shared, "rust")).toEqual(["Applied", "AppliedWithError"]);
+    expect(await exchangeShared(shared, "typescript")).toEqual(["AppliedWithError", "AppliedWithError"]);
   });
 
   it("警告が無く、ここに挙げた試験だけがすべて成功する", () => {
@@ -471,6 +488,22 @@ describe("生成できないもの", () => {
     const secrets = Ty.set(Ty.named(typeName("ClientSecret")));
     const consts = sessionModule.consts.map((c) => (c.name === "codeLifetime" ? { ...c, ty: secrets, value: { kind: "setLit", elem: secrets.kind === "set" ? secrets.elem : secrets, items: [] } satisfies Expr } : c));
     expect(reasons({ ...sessionModule, consts })).toContain("型 ClientSecret: 秘密を含む値を、集合の要素か Map のキーにしています");
+  });
+
+  it("保存できない値を状態に置くか、表に置かない状態変数を操作が変えれば失敗する", () => {
+    // 状態にある型を秘密にすると、保存より前の検査でも失敗するので、保存の定義だけを作る
+    const lowered = lowerActions(sessionModule, implementationOptions);
+    if (!lowered.ok) throw new Error("変換に失敗しました");
+    const types = lowered.value.module.types.map((t): TypeDecl => (t.name === "CodeChallenge" && t.kind === "string" ? { ...t, secret: true } : t));
+    const secret = emitStorage({ ...lowered.value, module: { ...lowered.value.module, types } }, { crateName: "saniwa_session" });
+    expect(secret.ok ? [] : secret.error.map((e) => e.reason)).toEqual(["秘密の値は、平文で保存できないため、状態に置けません"]);
+    const listed: Module = { ...sessionModule, types: sessionModule.types.map((t) => (t.name === "Consent" && t.kind === "record" ? { ...t, fields: [...t.fields, { name: ident("words"), ty: Ty.list(Ty.int) }] } : t)) };
+    expect(reasons(listed)).toContain("型 List[Int]: 状態に保存する値に変換できません");
+    const changed: Module = {
+      ...sessionModule,
+      actions: sessionModule.actions.map((a) => (a.name === "logoutAction" ? { ...a, steps: [...a.steps, { kind: "assign", variable: ident("settings"), value: { kind: "ref", name: ident("settings") } }] } : a)),
+    };
+    expect(reasons(changed)).toContain("状態変数 settings: 操作 logoutAction が変えるので、集合か Map にしなければ保存できません");
   });
 
   it("標準の部品が無いか、宣言した型に合わない外部関数があれば失敗する", () => {
