@@ -1,13 +1,14 @@
-package saniwa.storage;
+package saniwa.json;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Matcher;
 
-/** 保存した値に現れる JSON だけを読む。空白、小数、指数、null は、書かないので拒否する。 */
+/** RFC 8259 の JSON を読む。 */
 final class JsonParser {
-  // 壊れた値で、再帰が深くなりすぎないようにする
+  // 信頼できない値で、再帰が深くなりすぎないようにする
   private static final int MAX_DEPTH = 100;
 
   private final String text;
@@ -20,53 +21,55 @@ final class JsonParser {
   static Json parse(String text) {
     JsonParser parser = new JsonParser(text);
     Json value = parser.value(0);
+    parser.skipSpace();
     if (parser.position != text.length()) throw parser.malformed();
     return value;
   }
 
   private Json value(int depth) {
     if (depth > MAX_DEPTH) throw malformed();
+    skipSpace();
     if (take("{")) return fields(depth);
     if (take("[")) return items(depth);
     if (take("\"")) return Json.text(string());
     if (take("true")) return Json.bool(true);
     if (take("false")) return Json.bool(false);
-    return integer();
+    if (take("null")) return new Json.Null();
+    return number();
   }
 
   private Json fields(int depth) {
     Map<String, Json> found = new LinkedHashMap<>();
-    if (take("}")) return new Json.Fields(found);
+    if (takeAfterSpace("}")) return new Json.Fields(found);
     do {
       expect("\"");
       String name = string();
       expect(":");
-      if (found.put(name, value(depth + 1)) != null) throw malformed();
-    } while (take(","));
+      found.put(name, value(depth + 1));
+    } while (takeAfterSpace(","));
     expect("}");
     return new Json.Fields(found);
   }
 
   private Json items(int depth) {
     List<Json> found = new ArrayList<>();
-    if (take("]")) return new Json.Items(found);
+    if (takeAfterSpace("]")) return new Json.Items(found);
     do {
       found.add(value(depth + 1));
-    } while (take(","));
+    } while (takeAfterSpace(","));
     expect("]");
     return new Json.Items(found);
   }
 
-  private Json integer() {
-    int start = position;
-    take("-");
-    int digits = position;
-    while (position < text.length() && text.charAt(position) >= '0' && text.charAt(position) <= '9') position += 1;
-    if (digits == position || (text.charAt(digits) == '0' && position > digits + 1)) throw malformed();
+  private Json number() {
+    Matcher matcher = Json.Decimal.NUMBER.matcher(text).region(position, text.length());
+    if (!matcher.lookingAt()) throw malformed();
+    position = matcher.end();
+    String literal = matcher.group();
     try {
-      return Json.integer(Long.parseLong(text.substring(start, position)));
+      return Json.integer(Long.parseLong(literal));
     } catch (NumberFormatException e) {
-      throw malformed();
+      return new Json.Decimal(literal);
     }
   }
 
@@ -111,6 +114,15 @@ final class JsonParser {
     return text.charAt(position - 1);
   }
 
+  private void skipSpace() {
+    while (position < text.length() && " \t\n\r".indexOf(text.charAt(position)) >= 0) position += 1;
+  }
+
+  private boolean takeAfterSpace(String token) {
+    skipSpace();
+    return take(token);
+  }
+
   private boolean take(String token) {
     if (!text.startsWith(token, position)) return false;
     position += token.length();
@@ -118,10 +130,10 @@ final class JsonParser {
   }
 
   private void expect(String token) {
-    if (!take(token)) throw malformed();
+    if (!takeAfterSpace(token)) throw malformed();
   }
 
-  private StoredValueException malformed() {
-    return new StoredValueException("JSON が " + position + " 文字目で壊れています");
+  private JsonException malformed() {
+    return new JsonException("JSON が " + position + " 文字目で壊れています");
   }
 }
