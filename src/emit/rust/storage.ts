@@ -107,7 +107,7 @@ export const emitStorage = (l: Lowered, o: { readonly crateName: string }): Resu
     }
   };
 
-  const body = (n: Node, level: number): string => Layout.write(n, level, level, 0).replaceAll(`\n${" ".repeat(level - 4)}`, "\n");
+  const body = (n: Node, level: number, end = ""): string => `${Layout.write(n, level, level, end.length).replaceAll(`\n${" ".repeat(level - 4)}`, "\n")}${end}`;
   const codec = (d: TypeDecl): string => {
     const bodies = bodiesOf(d);
     if (bodies === undefined) return "";
@@ -115,7 +115,7 @@ export const emitStorage = (l: Lowered, o: { readonly crateName: string }): Resu
     return braced(
       `impl Codec for model::${d.name}`,
       [
-        `fn write(&self, out: &mut String) {\n    ${body(bodies.write, 8)}${bodies.end}\n}`,
+        `fn write(&self, out: &mut String) {\n    ${body(bodies.write, 8, bodies.end)}\n}`,
         `fn read(stored: &Value) -> Result<Self, Malformed> {\n${fields}    ${body(bodies.read, 8)}\n}`,
       ],
       "\n\n",

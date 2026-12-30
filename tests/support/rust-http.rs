@@ -25,7 +25,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 const VERIFIER: &str = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"; // RFC 7636 Appendix B
 const CHALLENGE: &str = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM";
 const CALLBACK: &str = "https://client.example/callback";
-const SECRET: &str = "secret-of-client-1";
+const SECRET: &str = "secret-of-client-1-abcdefghijklmnopqrstuvwx";
 const FORM: (&str, &str) = ("Content-Type", "application/x-www-form-urlencoded");
 
 fn key_text(name: &str) -> String {
@@ -54,12 +54,18 @@ fn with_alice(state: &SessionState) -> SessionState {
 }
 
 fn config() -> Config {
-    Config { code_lifetime: Duration::parse(60).unwrap(), ..Config::model_checking() }
+    Config {
+        code_lifetime: Duration::parse(60).unwrap(),
+        access_token_lifetime: Duration::parse(600).unwrap(),
+        ..Config::model_checking()
+    }
 }
 
 #[derive(Default)]
 struct Screen {
     errors: Arc<Mutex<Vec<String>>>,
+    /// `claims` に渡った、アカウントとクレームの名前
+    asked: Arc<Mutex<Vec<String>>>,
 }
 
 impl Host for Screen {
@@ -68,6 +74,19 @@ impl Host for Screen {
         let shown = json!({ "requestId": interaction.request_id.as_str(), "operation": operation });
         Ok(HttpResponse { status: 200, headers: vec![], body: shown.to_string() }
             .with("Content-Type", "application/json"))
+    }
+
+    /// bob はもう無く、carol の属性は読めない
+    fn claims(&self, account: &AccountId, names: &Set<ClaimName>) -> Result<Option<Claims>, BoxError> {
+        let names: Vec<&str> = names.iter().map(ClaimName::as_str).collect();
+        self.asked.lock().unwrap().push(format!("{} {}", account.as_str(), names.join(",")));
+        match account.as_str() {
+            "alice" => Ok(json!({ "sub": "mallory", "name": "Alice", "nickname": "", "email": "alice@example.com" })
+                .as_object()
+                .cloned()),
+            "bob" => Ok(None),
+            _ => Err("接続先 ldap.internal に失敗".into()),
+        }
     }
 
     fn on_error(&self, error: BoxError) {
@@ -117,6 +136,7 @@ struct Site {
     op: Arc<dyn Op>,
     address: SocketAddr,
     errors: Arc<Mutex<Vec<String>>>,
+    asked: Arc<Mutex<Vec<String>>>,
 }
 
 fn listen(
@@ -141,7 +161,7 @@ where
     S: Store<Error: Into<BoxError>> + Send + Sync + 'static,
 {
     let screen = Screen::default();
-    let errors = Arc::clone(&screen.errors);
+    let (errors, asked) = (Arc::clone(&screen.errors), Arc::clone(&screen.asked));
     let signer = Box::new(self::signer("current.pem"));
     let op: Arc<dyn Op> = Arc::new(OpenIdProvider::new(standard_plugins(store), config, signer, Box::new(screen))?);
     let served = Arc::clone(&op);
@@ -162,7 +182,7 @@ where
         }
     };
     let address = listen(app, Arc::clone(&errors));
-    Ok(Site { op, address, errors })
+    Ok(Site { op, address, errors, asked })
 }
 
 /// メモリと、要素ごとの保存先の両方で実行する
@@ -230,6 +250,10 @@ impl Site {
         }
         assert_eq!(response.status, 303, "{}", response.body);
         (response, cookie)
+    }
+
+    fn user_info(&self, access_token: &str) -> HttpResponse {
+        self.send("GET", "/userinfo", &[("Authorization", &format!("Bearer {access_token}"))], "")
     }
 
     fn issue(&self) -> String {
@@ -355,7 +379,13 @@ fn a_code_flow_runs_from_discovery_to_the_id_token() {
             "authorization_endpoint": "https://op.example/authorize",
             "token_endpoint": "https://op.example/token",
             "jwks_uri": "https://op.example/jwks",
-            "scopes_supported": ["openid"],
+            "userinfo_endpoint": "https://op.example/userinfo",
+            "scopes_supported": ["address", "email", "openid", "phone", "profile"],
+            "claims_supported": [
+                "address", "birthdate", "email", "email_verified", "family_name", "gender", "given_name", "locale",
+                "middle_name", "name", "nickname", "phone_number", "phone_number_verified", "picture",
+                "preferred_username", "profile", "sub", "updated_at", "website", "zoneinfo",
+            ],
             "response_types_supported": ["code"],
             "response_modes_supported": ["query"],
             "grant_types_supported": ["authorization_code"],
@@ -396,8 +426,12 @@ fn a_code_flow_runs_from_discovery_to_the_id_token() {
         assert_eq!(header(&exchanged, "pragma"), Some("no-cache"));
         let tokens = json_of(&exchanged);
         let names: Vec<&String> = tokens.as_object().unwrap().keys().collect();
-        assert_eq!(names, ["access_token", "id_token", "scope", "token_type"]);
-        assert_eq!((&tokens["token_type"], &tokens["scope"]), (&json!("Bearer"), &json!("openid")));
+        assert_eq!(names, ["access_token", "expires_in", "id_token", "scope", "token_type"]);
+        assert_eq!((&tokens["token_type"], &tokens["scope"]), (&json!("Bearer"), &json!("openid profile")));
+        assert_eq!(tokens["expires_in"], 600);
+        let profile = site.user_info(tokens["access_token"].as_str().unwrap());
+        assert_eq!((profile.status, profile.body.as_str()), (200, r#"{"sub":"alice","name":"Alice"}"#));
+        assert_eq!(header(&profile, "cache-control"), Some("no-store"));
 
         // 検証は、実装の verify を使わず、公開された鍵だけで行う
         let keys = json_of(&site.get("/jwks"));
@@ -671,6 +705,9 @@ fn every_client_authentication_failure_is_invalid_client() {
             (None, exchange_body(&code, &[])),
             (None, exchange_body(&code, &[("client_id", Some("c1"))])),
             (None, exchange_body(&code, &[("client_id", Some("c1")), ("client_secret", Some(SECRET))])),
+            // 形式に合わない値も、誤った値と同じに扱う
+            (None, exchange_body(&code, &[("client_id", Some("c1")), ("client_secret", Some("x"))])),
+            (None, exchange_body(&code, &[("client_id", Some("c2")), ("client_secret", Some("x"))])),
         ];
         for (authorization, body) in &failures {
             let response = site.token(authorization.as_deref(), body);
@@ -699,7 +736,8 @@ fn malformed_token_requests_are_refused() {
             (changed(&[("code", None)]), "invalid_request"),
             (changed(&[("grant_type", None)]), "invalid_request"),
             (changed(&[("grant_type", Some("refresh_token"))]), "unsupported_grant_type"),
-            (exchange_body("unknown", &[]), "invalid_grant"),
+            (exchange_body(&"u".repeat(43), &[]), "invalid_grant"),
+            (exchange_body("unknown", &[]), "invalid_request"),
             (changed(&[("code_verifier", Some(&wrong_verifier))]), "invalid_grant"),
             (changed(&[("code_verifier", None)]), "invalid_grant"),
             (changed(&[("redirect_uri", Some(&other_uri))]), "invalid_grant"),
@@ -719,11 +757,14 @@ fn malformed_token_requests_are_refused() {
 #[test]
 fn basic_credentials_are_form_decoded() {
     for_each_store(|open| {
-        let (client, password) = ("c:1 é", "p%:+ w");
-        let secret = ClientAuthentication::SecretBasic(id(ClientSecret::parse, password));
+        let client = "c:1 é";
+        let created = create_client_secret(&standard_plugins(MemoryStore::new(empty_state(settings()))));
+        let password = created.secret.reveal();
+        let secret = ClientAuthentication::SecretBasic(created.digest);
         let site = open(with_client(client, |first| ClientRegistration { authentication: secret.clone(), ..first }));
         let code = parameter(&site.sign_in(&[("client_id", Some(client))]).0, "code").unwrap();
-        let encoded = STANDARD.encode(format!("{}:{}", encode(client).replace("%20", "+"), encode(password)));
+        let escaped = format!("%{:02x}{}", password.as_bytes()[0], encode(&password[1..]));
+        let encoded = STANDARD.encode(format!("{}:{}", encode(client).replace("%20", "+"), escaped));
         // Node.js の実装と同じく、パディングの無い値も読む
         let authorization = format!("bASIC  {}", encoded.trim_end_matches('='));
         assert_eq!(site.token(Some(&authorization), &exchange_body(&code, &[])).status, 200);
@@ -736,7 +777,8 @@ fn authorization_is_read_like_the_reference() {
         let site = open(config());
         let authorization = basic("c1", SECRET);
         // Node.js は、2つ目の Authorization を無視し、Base64 の余った1文字を捨てる
-        let plain = STANDARD.encode(format!("c1:{SECRET}"));
+        let plain = STANDARD.encode(format!("c1:%73{}", &SECRET[1..]));
+        assert!(!plain.ends_with('='));
         assert_eq!(plain.len() % 4, 0);
         let extra = format!("Basic {plain}A");
         for headers in [
@@ -747,6 +789,83 @@ fn authorization_is_read_like_the_reference() {
             assert_eq!(response.status, 200, "{headers:?}");
         }
     });
+}
+
+/// 指定したアカウントを登録し、アクセストークンを得る
+fn token_of(site: &Site, account: &str, scope: &str) -> String {
+    let first = site.authorize(&[("prompt", Some("create")), ("scope", Some(scope))]);
+    let (cookie, rid) = (cookie_of(&first), request_id_of(&first));
+    responded(site.op.register(&at(&cookie), &rid, id(AccountId::parse, account)));
+    let done = responded(site.op.consent(&at(&cookie), &rid));
+    let body = exchange_body(&parameter(&done, "code").unwrap(), &[]);
+    json_of(&site.token(Some(&basic("c1", SECRET)), &body))["access_token"].as_str().unwrap().to_owned()
+}
+
+#[test]
+fn the_host_provides_only_the_consented_claims() {
+    for_each_store(|open| {
+        let site = open(config());
+        let bodies = |scope| {
+            let (response, _) = site.sign_in(&[("scope", Some(scope))]);
+            let body = exchange_body(&parameter(&response, "code").unwrap(), &[]);
+            let tokens = json_of(&site.token(Some(&basic("c1", SECRET)), &body));
+            site.user_info(tokens["access_token"].as_str().unwrap()).body
+        };
+        assert_eq!(bodies("openid"), r#"{"sub":"alice"}"#);
+        assert_eq!(bodies("openid email"), r#"{"sub":"alice","email":"alice@example.com"}"#);
+        assert_eq!(*site.asked.lock().unwrap(), ["alice ", "alice email,email_verified"]);
+
+        let gone = site.user_info(&token_of(&site, "bob", "openid"));
+        assert_eq!((gone.status, gone.body.as_str()), (401, ""));
+        assert!(header(&gone, "www-authenticate").unwrap().contains(r#"error="invalid_token""#));
+        assert!(site.errors.lock().unwrap().is_empty());
+        let failed = site.user_info(&token_of(&site, "carol", "openid"));
+        assert_eq!((failed.status, failed.body.as_str()), (500, "Internal Server Error"));
+        assert_eq!(header(&failed, "cache-control"), Some("no-store"));
+        assert_eq!(*site.errors.lock().unwrap(), ["接続先 ldap.internal に失敗"]);
+        // 使えないアクセストークンでは、アプリケーションに尋ねない
+        let asked = site.asked.lock().unwrap().len();
+        assert_eq!(site.user_info(&"u".repeat(43)).status, 401);
+        assert_eq!(site.asked.lock().unwrap().len(), asked);
+    });
+}
+
+#[test]
+fn stored_values_have_no_plain_secrets() {
+    let directory = PathBuf::from(std::env::var("SANIWA_SHARED").unwrap()).join("plain");
+    fs::create_dir(&directory).unwrap();
+    let store = EntryStore::new(SqliteDb::open(directory.join("op.db")).unwrap(), settings());
+    seed(&store, with_alice).unwrap();
+    let site = site_of(store, config()).unwrap();
+    let (response, cookie) = site.sign_in(&[]);
+    let code = parameter(&response, "code").unwrap();
+    let exchanged = json_of(&site.token(Some(&basic("c1", SECRET)), &exchange_body(&code, &[])));
+    let access_token = exchanged["access_token"].as_str().unwrap();
+    let plain = [&code, access_token, cookie.split_once('=').unwrap().1, SECRET];
+    assert!(plain.iter().all(|value| value.len() == 43));
+    // 保存した値を読まれても、その値では認証できない
+    assert_eq!(site.user_info(&parts::digest(access_token)).status, 401);
+    assert_eq!(site.token(Some(&basic("c1", &parts::digest(SECRET))), &exchange_body(&code, &[])).status, 401);
+    assert_eq!(site.user_info(access_token).status, 200);
+    // 保存先のファイルを、書き込みの途中の記録も含めて、そのまま読む
+    let mut stored = format!("{:?}", config());
+    for file in fs::read_dir(&directory).unwrap() {
+        stored.push_str(&String::from_utf8_lossy(&fs::read(file.unwrap().path()).unwrap()));
+    }
+    for value in plain {
+        assert!(stored.contains(&parts::digest(value)), "ダイジェストがありません");
+        assert!(!stored.contains(value), "平文があります");
+    }
+}
+
+#[test]
+fn a_new_client_secret_is_registered_by_its_digest() {
+    let plugins = standard_plugins(MemoryStore::new(empty_state(settings())));
+    let (first, second) = (create_client_secret(&plugins), create_client_secret(&plugins));
+    assert_eq!(first.secret.reveal().len(), 43);
+    assert_eq!(first.digest.as_str(), parts::digest(first.secret.reveal()));
+    assert_ne!(first.secret, second.secret);
+    assert!(!format!("{first:?}").contains(first.secret.reveal()));
 }
 
 struct BrokenStore;
@@ -764,14 +883,14 @@ fn failures_reveal_neither_secrets_nor_reasons() {
     for_each_store(|open| {
         let site = open(config());
         let code = site.issue();
-        let wrong = "wrong-secret-value";
+        let wrong = &"wrong-secret-value".repeat(3)[..43];
         let response = site.token(Some(&basic("c1", wrong)), &exchange_body(&code, &[]));
         assert_eq!(response.body, r#"{"error":"invalid_client"}"#);
         assert!(!format!("{:?}", response.headers).contains(wrong));
         assert!(site.errors.lock().unwrap().is_empty());
     });
     let broken = site_of(BrokenStore, config()).unwrap();
-    let failed = broken.token(Some(&basic("c1", SECRET)), &exchange_body("code", &[]));
+    let failed = broken.token(Some(&basic("c1", SECRET)), &exchange_body(&"u".repeat(43), &[]));
     assert_eq!((failed.status, failed.body.as_str()), (500, "Internal Server Error"));
     assert_eq!(header(&failed, "cache-control"), Some("no-store"));
     assert_eq!(*broken.errors.lock().unwrap(), ["接続先 db.internal に失敗"]);
@@ -923,7 +1042,12 @@ fn unusable_keys_are_refused() {
 fn the_metadata_path_follows_the_issuer() {
     for_each_store(|open| {
         let uri = |path: &str| id(ServerUri::parse, &format!("https://login.example/tenant{path}"));
-        let endpoints = Endpoints { authorization: uri("/authorize"), token: uri("/x/%2E./token"), jwks: uri("/jwks") };
+        let endpoints = Endpoints {
+            authorization: uri("/authorize"),
+            token: uri("/x/%2E./token"),
+            user_info: uri("/userinfo"),
+            jwks: uri("/jwks"),
+        };
         for issuer in ["", "/"] {
             let site = open(Config { issuer: uri(issuer), endpoints: endpoints.clone(), ..config() });
             let response = json_of(&site.get("/tenant/.well-known/openid-configuration"));
@@ -931,6 +1055,7 @@ fn the_metadata_path_follows_the_issuer() {
             assert_eq!(response["authorization_endpoint"], "https://login.example/tenant/authorize");
             assert_eq!(site.get("/.well-known/openid-configuration").status, 404);
             assert_eq!(site.get("/tenant/token").status, 405);
+            assert_eq!((site.get("/tenant/userinfo").status, site.get("/userinfo").status), (401, 404));
         }
     });
 }
@@ -959,12 +1084,14 @@ fn an_inconsistent_setup_does_not_start() {
     let endpoints = |authorization: &str, token: &str| Endpoints {
         authorization: uri(authorization),
         token: uri(token),
+        user_info: uri("https://a.example/userinfo"),
         jwks: uri("https://a.example/y"),
     };
     for endpoints in [
         endpoints("https://a.example/x", "https://b.example/x"),
         endpoints("https://a.example/x", "https://op.example/.well-known/openid-configuration"),
         endpoints("https://a.example/z/../x", "https://b.example/x"),
+        endpoints("https://a.example/x", "https://b.example/userinfo"),
     ] {
         assert_eq!(site_of(store(), Config { endpoints, ..config() }).err(), Some(SetupError::DuplicatePaths));
     }

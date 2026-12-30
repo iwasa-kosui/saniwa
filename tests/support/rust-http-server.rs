@@ -7,11 +7,11 @@ use saniwa_session_standard::jose::BoxError;
 use saniwa_session_standard::rs256::{Rs256Signer, RsaPrivateKey, RsaPublicKey};
 use saniwa_session_standard::server::{ServerOptions, serve};
 use saniwa_session_standard::{MemoryStore, Plugins, StandardExterns, empty_state};
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::fs;
 use std::io::Read;
-use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicI64, Ordering};
 use std::thread;
 
 struct Screen;
@@ -30,6 +30,27 @@ impl Host for Screen {
         let fields: Vec<String> = shown.iter().map(|(name, value)| format!("\"{name}\":{value}")).collect();
         let response = HttpResponse { status: 200, headers: vec![], body: format!("{{{}}}", fields.join(",")) };
         Ok(response.with("Content-Type", "application/json"))
+    }
+
+    fn claims(&self, account: &AccountId, _: &Set<ClaimName>) -> Result<Option<Claims>, BoxError> {
+        if account.as_str() != "alice" {
+            return Ok(None);
+        }
+        let Value::Object(claims) = json!({
+            "sub": "mallory",
+            "internal": "x",
+            "name": "Alice \u{1f600} <a>&\u{2028}",
+            "nickname": "",
+            "gender": null,
+            "updated_at": 1_700_000_000,
+            "email": "alice@example.com",
+            "email_verified": false,
+            "address": { "country": "JP", "locality": "Tokyo" },
+            "phone_number": "+81 3 0000 0000",
+        }) else {
+            return Err("クレームがオブジェクトではありません".into());
+        };
+        Ok(Some(claims))
     }
 
     fn on_error(&self, error: BoxError) {
@@ -60,11 +81,20 @@ fn make(name: &str) -> Op {
     let pem = |name| fs::read_to_string(std::env::var(name).unwrap()).unwrap();
     let current = RsaPrivateKey::from_pem(&pem("SANIWA_HTTP_KEY")).unwrap();
     let retired = RsaPublicKey::from_pem(&pem("SANIWA_HTTP_RETIRED")).unwrap();
-    let mut config = Config { code_lifetime: Duration::parse(60).unwrap(), ..Config::model_checking() };
+    let mut config = Config {
+        code_lifetime: Duration::parse(60).unwrap(),
+        access_token_lifetime: Duration::parse(120).unwrap(),
+        ..Config::model_checking()
+    };
     if name == "tenant" {
         let uri = |path: &str| ServerUri::parse(format!("https://login.example/tenant{path}")).unwrap();
         config.issuer = uri("");
-        config.endpoints = Endpoints { authorization: uri("/authorize"), token: uri("/token"), jwks: uri("/jwks") };
+        config.endpoints = Endpoints {
+            authorization: uri("/authorize"),
+            token: uri("/token"),
+            user_info: uri("/userinfo"),
+            jwks: uri("/jwks"),
+        };
     }
     let mut state = empty_state(OpSettings { pkce: PkceRequirement::AllClients });
     state.accounts = Set::from([account("alice")]);

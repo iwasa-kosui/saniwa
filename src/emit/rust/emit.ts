@@ -494,12 +494,14 @@ export const emitRust = (model: Module, options: RustOptions): Result<RustOutput
     const [name, ty] = input;
     const [accessorName, accessorType, accessorBody] = accessor;
     const self = accessorType.startsWith("&") ? "&self" : "self";
+    const wrapped = isSecretDecl(d) ? link(text(checked), { name: "map", args: [text("Secret::new")] }) : text(checked);
+    const parsed = link(wrapped, { name: "map", args: [text("Self")] });
     return [
       `${derives(d)}\npub struct ${d.name}(${inner});`,
       braced(
         `impl ${d.name}`,
         [
-          `pub fn parse(${name}: ${ty}) -> Result<Self, ${rt("ParseError")}> {\n    ${checked}.map(Self)\n}`,
+          `pub fn parse(${name}: ${ty}) -> Result<Self, ${rt("ParseError")}> {\n    ${Layout.write(parsed, 8, 8, 0).replace(/\n {4}/gu, "\n")}\n}`,
           `pub fn ${accessorName}(${self}) -> ${accessorType} {\n    ${accessorBody}\n}`,
         ],
         "\n\n",
@@ -509,7 +511,7 @@ export const emitRust = (model: Module, options: RustOptions): Result<RustOutput
 
   const textType = (d: TypeDecl & { readonly kind: "id" | "string" | "uri" }, checked: string): string =>
     isSecretDecl(d)
-      ? newtype(d, rt("Secret"), ["text", "impl Into<String>"], `${checked}.map(Secret::new)`, [accessorOf(d), "&str", "self.0.reveal()"])
+      ? newtype(d, rt("Secret"), ["text", "impl Into<String>"], checked, [accessorOf(d), "&str", "self.0.reveal()"])
       : newtype(d, "String", ["text", "impl Into<String>"], checked, [accessorOf(d), "&str", "&self.0"]);
 
   const typeDecl = (d: TypeDecl): string => {
