@@ -3,6 +3,10 @@ import * as rq from "./requirements.ts";
 
 export const notAppliedRequirements = [
   notApplied(
+    rq.rfc9110UserinfoSender,
+    "主体が送信者で、OP への要求ではない。OP は redirect_uri を受け取る側であり、登録と照合で userinfo を拒否する。この拒否は、userinfo を拒否する設計判断が扱う。",
+  ),
+  notApplied(
     rq.rfcRedirectErrorInform,
     "SHOULD で OP が主体だが、資源所有者にエラーを知らせる画面の表示は、画面を持たないヘッドレスなモデルの範囲外である。リダイレクトを伴わない失敗は、失敗の状態として呼び出し側に返す。",
   ),

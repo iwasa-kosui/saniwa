@@ -23,10 +23,10 @@ describe("型の定義が制約の根拠を保持する", () => {
     expect(defineDuration("PlainSpan", {}).decl).not.toHaveProperty("constraint");
   });
 
-  it("RedirectUri の型は、スキームを制限せず、根拠を設計判断にする", () => {
+  it("RedirectUri の型は、スキームを制限せず、根拠を RFC 6749 の絶対 URI の要求にする", () => {
     expect(RedirectUri.decl).toMatchObject({ kind: "uri" });
     expect(RedirectUri.decl).not.toHaveProperty("schemes");
     const basis = RedirectUri.decl.kind === "uri" ? (RedirectUri.decl.constraint?.basis ?? []) : [];
-    expect(basis.map((b) => [b.kind, b.id])).toEqual([["decision", "saniwa/redirect-uri/absolute-only"]]);
+    expect(basis.map((b) => [b.kind, b.id])).toEqual([["requirement", "rfc6749/redirect-endpoint/absolute-uri"]]);
   });
 });

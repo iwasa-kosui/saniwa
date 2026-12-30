@@ -71,10 +71,10 @@ export const rfc8252 = defineDocument({
   version: "RFC 8252",
   url: "https://www.rfc-editor.org/rfc/rfc8252.html",
   keywordNotice: {
-    section: "未確認",
-    url: "https://www.rfc-editor.org/rfc/rfc8252.html",
-    quote: "強さの語の解釈の宣言は、取得したデータに無い。未確認",
-    quoteVerified: false,
+    section: "2",
+    url: "https://www.rfc-editor.org/rfc/rfc8252.html#section-2",
+    quote: "BCP 14 [RFC2119] [RFC8174] when, and only when, they appear in all capitals, as shown here.",
+    quoteVerified: true,
   },
 });
 
@@ -84,11 +84,37 @@ export const oidcDcr = defineDocument({
   version: "errata set 2 (2023-12-15)",
   url: "https://openid.net/specs/openid-connect-registration-1_0.html",
   keywordNotice: {
-    section: "未確認",
-    url: "https://openid.net/specs/openid-connect-registration-1_0.html",
-    quote: "強さの語の解釈の宣言は、取得したデータに無い。未確認",
-    quoteVerified: false,
+    section: "1.1",
+    url: "https://openid.net/specs/openid-connect-registration-1_0.html#rnc",
+    quote: "in this document are to be interpreted as described in RFC 2119",
+    quoteVerified: true,
   },
 });
 
-export const documents = [oidcCore, oidcPromptCreate, rfc6749, rfc7636, rfc9700, rfc8252, oidcDcr] as const;
+export const rfc3986 = defineDocument({
+  id: "rfc3986",
+  title: "RFC 3986",
+  version: "RFC 3986",
+  url: "https://www.rfc-editor.org/rfc/rfc3986.html",
+  keywordNotice: {
+    undeclared: {
+      url: "https://www.rfc-editor.org/rfc/rfc3986.html",
+      note: "全文を確認し、強さの語を RFC 2119 で解釈するという宣言は無い。小文字の must と should は、強さの語として扱わない",
+    },
+  },
+});
+
+export const rfc9110 = defineDocument({
+  id: "rfc9110",
+  title: "RFC 9110",
+  version: "RFC 9110",
+  url: "https://www.rfc-editor.org/rfc/rfc9110.html",
+  keywordNotice: {
+    section: "2.2",
+    url: "https://www.rfc-editor.org/rfc/rfc9110.html#section-2.2",
+    quote: "when, and only when, they appear in all capitals, as shown here.",
+    quoteVerified: true,
+  },
+});
+
+export const documents = [oidcCore, oidcPromptCreate, rfc6749, rfc7636, rfc9700, rfc8252, oidcDcr, rfc3986, rfc9110] as const;

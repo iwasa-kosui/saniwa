@@ -1,8 +1,8 @@
 # session: 規格の要求と制約の対応
 
 - 形式: saniwa-trace/2
-- ハッシュ: sha256:1a7444eb430d142d7c246ac6fe80b6b1746eecefdcb0e58a8a3e9327a60a8d5d
-- 要求 108 件、設計判断 37 件、制約 119 件、不変条件 19 件、変異 24 件
+- ハッシュ: sha256:67f61708cfdb79a93e9f8e9fe14d0c52baabe9283fe55ca34200e2a69142d471
+- 要求 118 件、設計判断 40 件、制約 125 件、不変条件 19 件、変異 25 件
 - 引用は、原文を取得して照合した結果を quoteVerified に記録している
 
 ## 要求
@@ -412,7 +412,7 @@
   - session/redirect-uri/exact-match redirect_uri は文字列として完全に一致する [条件、関数 uriExactMatch]。要求どおりに適用する
 - 確認する不変条件:
   - session/invariant/invalid-destination-not-redirected client_id か redirect_uri が不正なリクエストは、リダイレクトを伴わない失敗になる [invalidDestinationNotRedirected]。要求どおりに適用する
-  - session/invariant/redirect-uri-allowed 発行したコードの redirect_uri は、クライアントの登録済みの redirect_uri のどれかと、部品がすべて一致する。ポートの違いは、ネイティブクライアントのループバックだけが許される [redirectUriAllowed]。要求どおりに適用する
+  - session/invariant/redirect-uri-allowed 発行したコードの redirect_uri は、クライアントの登録済みの redirect_uri のどれかと、部品がすべて一致する。ポートの違いは、ネイティブクライアントの http のループバックだけが許される [redirectUriAllowed]。要求どおりに適用する
 - 検出する変異:
   - ignoreHostDifference: ポート以外の照合で、ホストの違いを無視する (不変条件 redirectUriAllowed)
   - ignorePathDifference: ポート以外の照合で、パスの違いを無視する (不変条件 redirectUriAllowed)
@@ -454,7 +454,7 @@
 - 節: 3.1.2.1 https://openid.net/specs/openid-connect-core-1_0.html#AuthRequest
 - 引用: Also, if the Client is a native application, it MAY use the http scheme with localhost (原文を取得して照合した)
 - 適用する制約:
-  - session/redirect-uri/loopback-host redirect_uri のホストが、ループバックのホストである [条件、関数 isLoopbackUri]。要求どおりに適用する
+  - session/redirect-uri/http-loopback redirect_uri のスキームが http で、ホストが、ループバックのホストである [条件、関数 isHttpLoopbackUri]。要求どおりに適用する
   - session/redirect-uri/loopback-hosts ループバックのホストは 127.0.0.1、[::1]、localhost とする [定数、定数 loopbackHosts]。要求どおりに適用する
   - session/registration/native-http-loopback-only ネイティブクライアントの http の redirect_uri は、ループバックのホストに限る [条件、関数 redirectUriFindings]。要求の一部だけを適用する。理由: http を許すホストを、localhost と loopback の IP リテラルに限る点だけを扱う。
 - 確認する不変条件:
@@ -640,8 +640,8 @@
 - 識別子: oidc-dcr
 - 版: errata set 2 (2023-12-15)
 - URL: https://openid.net/specs/openid-connect-registration-1_0.html
-- 強さの語の解釈の宣言: 節 未確認 https://openid.net/specs/openid-connect-registration-1_0.html
-  - 引用: 強さの語の解釈の宣言は、取得したデータに無い。未確認 (未照合)
+- 強さの語の解釈の宣言: 節 1.1 https://openid.net/specs/openid-connect-registration-1_0.html#rnc
+  - 引用: in this document are to be interpreted as described in RFC 2119 (原文を取得して照合した)
 
 #### oidc-dcr/application-type/default-web: application_type を省略したときの既定は web とする
 
@@ -709,7 +709,7 @@
 - 引用: The Authorization Server MUST verify that all the registered redirect_uris conform to these constraints (原文を取得して照合した)
 - 適用する制約:
   - session/registration/no-fragment redirect_uri はフラグメントを含まない [条件、関数 redirectUriFindings]。要求どおりに適用する
-  - session/registration/uri-interpretable redirect_uri は、絶対 URI として解釈でき、解釈した結果が元の文字列と一致する [match 全体、関数 redirectUriFindings]。要求の一部だけを適用する。理由: 登録する redirect_uri を判定できる形に解釈できることだけを扱う。
+  - session/registration/uri-interpretable redirect_uri は、絶対 URI として解釈でき、スキームとホストが小文字で、http と https ではホストを持つ [match 全体、関数 redirectUriFindings]。要求の一部だけを適用する。理由: 登録する redirect_uri を判定できる形に解釈できることだけを扱う。
 - 確認する不変条件:
   - session/invariant/web-secure-scheme web のクライアントに、https 以外のスキーム (http と独自スキーム) の redirect_uri でコードを発行しない [webSecureScheme]。要求の一部だけを適用する。理由: 登録済みの redirect_uri のうち、スキームの制約を確認する。
 - 検出する変異:
@@ -754,7 +754,7 @@
 - 適用する制約:
   - session/redirect-uri/exact-match redirect_uri は文字列として完全に一致する [条件、関数 uriExactMatch]。要求どおりに適用する
 - 確認する不変条件:
-  - session/invariant/redirect-uri-allowed 発行したコードの redirect_uri は、クライアントの登録済みの redirect_uri のどれかと、部品がすべて一致する。ポートの違いは、ネイティブクライアントのループバックだけが許される [redirectUriAllowed]。要求どおりに適用する
+  - session/invariant/redirect-uri-allowed 発行したコードの redirect_uri は、クライアントの登録済みの redirect_uri のどれかと、部品がすべて一致する。ポートの違いは、ネイティブクライアントの http のループバックだけが許される [redirectUriAllowed]。要求どおりに適用する
 - 検出する変異:
   - ignoreHostDifference: ポート以外の照合で、ホストの違いを無視する (不変条件 redirectUriAllowed)
   - ignorePathDifference: ポート以外の照合で、パスの違いを無視する (不変条件 redirectUriAllowed)
@@ -809,6 +809,98 @@
   - session/invariant/conflict-rejected none または create を他の値と併用したリクエストは、操作待ちにもコード発行済みにもならない [conflictRejected]。要求より厳しくする。理由: 併用しないことが推奨されるにとどまる要求を必須として扱い、併用を拒否する。
 - 検出する変異:
   - acceptConflict: none や create と他の値の併用を拒否しない (不変条件 conflictRejected)
+
+### RFC 3986
+
+- 識別子: rfc3986
+- 版: RFC 3986
+- URL: https://www.rfc-editor.org/rfc/rfc3986.html
+- 強さの語の解釈の宣言: 宣言なし https://www.rfc-editor.org/rfc/rfc3986.html
+  - 確認結果: 全文を確認し、強さの語を RFC 2119 で解釈するという宣言は無い。小文字の must と should は、強さの語として扱わない
+
+#### rfc3986/comparison/simple-string-codepoint: 文字列の比較はコードポイントごとに行う
+
+- 強さ: 語なし (記述)
+- 主体: その他
+- 条件: 文字ごとの比較を行うとき (Simple String Comparison)
+- 節: 6.2.1 https://www.rfc-editor.org/rfc/rfc3986.html#section-6.2.1
+- 引用: In practical terms, character-by-character comparisons should be done codepoint-by-codepoint (原文を取得して照合した)
+- 適用する制約:
+  - session/redirect-uri/exact-match redirect_uri は文字列として完全に一致する [条件、関数 uriExactMatch]。要求の一部だけを適用する。理由: 文字列の等価判定だけを扱う。比較の単位は、実行時の言語の文字列の等価比較に委ねる。
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
+
+#### rfc3986/comparison/simple-string-identical: 文字列として同一の URI は同等である
+
+- 強さ: 語なし (記述)
+- 主体: その他
+- 条件: 2つの URI を文字列として比べるとき (Simple String Comparison)
+- 節: 6.2.1 https://www.rfc-editor.org/rfc/rfc3986.html#section-6.2.1
+- 引用: If two URIs, when considered as character strings, are identical, then it is safe to conclude that they are equivalent. (原文を取得して照合した)
+- 適用する制約:
+  - session/redirect-uri/exact-match redirect_uri は文字列として完全に一致する [条件、関数 uriExactMatch]。要求どおりに適用する
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
+
+#### rfc3986/host/case-insensitive: ホストは大文字小文字を区別しない
+
+- 強さ: 語なし (記述)
+- 主体: その他
+- 条件: なし
+- 節: 3.2.2 https://www.rfc-editor.org/rfc/rfc3986.html#section-3.2.2
+- 引用: The host subcomponent is case-insensitive. (原文を取得して照合した)
+- 適用する制約:
+  - session/registration/uri-interpretable redirect_uri は、絶対 URI として解釈でき、スキームとホストが小文字で、http と https ではホストを持つ [match 全体、関数 redirectUriFindings]。要求より厳しくする。理由: 大文字小文字を区別しない扱いを採らない。大文字を含むホストを、小文字のホストと同じ送り先とみなさず、登録で拒否し、照合では文字列として区別する。
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
+
+#### rfc3986/host/lowercase-producers: ホストの登録名と16進アドレスは小文字で生成する
+
+- 強さ: 語なし (記述)
+- 主体: その他
+- 条件: ホストの登録名と16進アドレスを生成・正規化するとき
+- 節: 3.2.2 https://www.rfc-editor.org/rfc/rfc3986.html#section-3.2.2
+- 引用: Although host is case-insensitive, producers and normalizers should use lowercase for registered names and hexadecimal (原文を取得して照合した)
+- 適用する制約:
+  - session/registration/uri-interpretable redirect_uri は、絶対 URI として解釈でき、スキームとホストが小文字で、http と https ではホストを持つ [match 全体、関数 redirectUriFindings]。要求の一部だけを適用する。理由: 小文字を使うことを、大文字を含むホストの拒否として扱う。生成と正規化はしない。
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
+
+#### rfc3986/scheme/lowercase-canonical: スキームの正規形は小文字である
+
+- 強さ: 語なし (記述)
+- 主体: その他
+- 条件: スキームを定める文書
+- 節: 3.1 https://www.rfc-editor.org/rfc/rfc3986.html#section-3.1
+- 引用: the canonical form is lowercase and documents that specify schemes must do so with lowercase letters. (原文を取得して照合した)
+- 適用する制約:
+  - session/registration/uri-interpretable redirect_uri は、絶対 URI として解釈でき、スキームとホストが小文字で、http と https ではホストを持つ [match 全体、関数 redirectUriFindings]。要求の一部だけを適用する。理由: スキームの正規形が小文字であることに合わせ、小文字のスキームだけを受け入れる。スキームを定める文書への要求は扱わない。
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
+
+#### rfc3986/userinfo/user-password-deprecated: userinfo の user:password 形式は非推奨である
+
+- 強さ: 語なし (記述)
+- 主体: その他
+- 条件: userinfo に user:password 形式を使うとき
+- 節: 3.2.1 https://www.rfc-editor.org/rfc/rfc3986.html#section-3.2.1
+- 引用: Use of the format "user:password" in the userinfo field is deprecated. (原文を取得して照合した)
+- 適用する制約:
+  - session/registration/no-userinfo redirect_uri は userinfo を含まない [条件、関数 redirectUriFindings]。要求より厳しくする。理由: user:password の形式だけでなく、userinfo そのものを拒否する。
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
 
 ### RFC 6749
 
@@ -941,6 +1033,23 @@
   - なし
 - 検出する変異:
   - なし
+
+#### rfc6749/redirect-endpoint/absolute-uri: リダイレクトエンドポイントの URI は絶対 URI とする
+
+- 強さ: MUST (必須)
+- 主体: 明示なし
+- 条件: なし
+- 節: 3.1.2 https://www.rfc-editor.org/rfc/rfc6749.html#section-3.1.2
+- 引用: The redirection endpoint URI MUST be an absolute URI as defined by [RFC3986] Section 4.3. (原文を取得して照合した)
+- 適用する制約:
+  - session/redirect-uri/absolute redirect_uri は、絶対 URI として解釈できる文字列である [型の制約、型 RedirectUri]。要求の一部だけを適用する。理由: スキームを持つ URI の構文だけを扱う。フラグメントを含まない点は、登録時の規則が扱う。
+  - session/redirect-uri/interpretation 解釈できない redirect_uri は、失敗として返す [match 全体、関数 parseRedirectUri]。要求の一部だけを適用する。理由: スキームを持つ URI の構文に合わない文字列を、失敗として返すことだけを扱う。フラグメントを含まない点は、登録時の規則が扱う。
+  - session/registration/uri-interpretable redirect_uri は、絶対 URI として解釈でき、スキームとホストが小文字で、http と https ではホストを持つ [match 全体、関数 redirectUriFindings]。要求の一部だけを適用する。理由: スキームを持つ URI の構文に合うことだけを扱う。フラグメントを含まない点は、NoFragment の規則が扱う。
+- 確認する不変条件:
+  - session/invariant/redirect-uri-allowed 発行したコードの redirect_uri は、クライアントの登録済みの redirect_uri のどれかと、部品がすべて一致する。ポートの違いは、ネイティブクライアントの http のループバックだけが許される [redirectUriAllowed]。要求の一部だけを適用する。理由: 発行したコードの redirect_uri が、絶対 URI として解釈できることだけを、登録済みの URI との部品の一致を通じて確認する。
+- 検出する変異:
+  - ignoreHostDifference: ポート以外の照合で、ホストの違いを無視する (不変条件 redirectUriAllowed)
+  - ignorePathDifference: ポート以外の照合で、パスの違いを無視する (不変条件 redirectUriAllowed)
 
 #### rfc6749/redirect-endpoint/no-fragment: リダイレクトエンドポイントにフラグメントを含めない
 
@@ -1427,8 +1536,8 @@
 - 識別子: rfc8252
 - 版: RFC 8252
 - URL: https://www.rfc-editor.org/rfc/rfc8252.html
-- 強さの語の解釈の宣言: 節 未確認 https://www.rfc-editor.org/rfc/rfc8252.html
-  - 引用: 強さの語の解釈の宣言は、取得したデータに無い。未確認 (未照合)
+- 強さの語の解釈の宣言: 節 2 https://www.rfc-editor.org/rfc/rfc8252.html#section-2
+  - 引用: BCP 14 [RFC2119] [RFC8174] when, and only when, they appear in all capitals, as shown here. (原文を取得して照合した)
 
 #### rfc8252/claimed-https/prefer: 可能なら claimed https を使う
 
@@ -1454,7 +1563,7 @@
 - 適用する制約:
   - session/registration/clients クライアントごとに application_type と登録済みの redirect_uri を固定する [定数、定数 registeredClients]。要求の一部だけを適用する。理由: 登録内容に application_type を記録することだけを扱う。
 - 確認する不変条件:
-  - session/invariant/redirect-uri-allowed 発行したコードの redirect_uri は、クライアントの登録済みの redirect_uri のどれかと、部品がすべて一致する。ポートの違いは、ネイティブクライアントのループバックだけが許される [redirectUriAllowed]。要求の一部だけを適用する。理由: 登録した application_type を使って照合の結果を判定することだけを扱う。
+  - session/invariant/redirect-uri-allowed 発行したコードの redirect_uri は、クライアントの登録済みの redirect_uri のどれかと、部品がすべて一致する。ポートの違いは、ネイティブクライアントの http のループバックだけが許される [redirectUriAllowed]。要求の一部だけを適用する。理由: 登録した application_type を使って照合の結果を判定することだけを扱う。
 - 検出する変異:
   - ignoreHostDifference: ポート以外の照合で、ホストの違いを無視する (不変条件 redirectUriAllowed)
   - ignorePathDifference: ポート以外の照合で、パスの違いを無視する (不変条件 redirectUriAllowed)
@@ -1467,16 +1576,17 @@
 - 節: 7.3 https://www.rfc-editor.org/rfc/rfc8252.html#section-7.3
 - 引用: The authorization server MUST allow any port to be specified at the time of the request for loopback IP redirect URIs (原文を取得して照合した)
 - 適用する制約:
-  - session/redirect-uri/loopback-host redirect_uri のホストが、ループバックのホストである [条件、関数 isLoopbackUri]。要求の一部だけを適用する。理由: loopback IP の IP リテラルを扱う。localhost は設計判断による。
+  - session/redirect-uri/http-loopback redirect_uri のスキームが http で、ホストが、ループバックのホストである [条件、関数 isHttpLoopbackUri]。要求の一部だけを適用する。理由: loopback IP の IP リテラルを扱う。localhost は設計判断による。
   - session/redirect-uri/loopback-hosts ループバックのホストは 127.0.0.1、[::1]、localhost とする [定数、定数 loopbackHosts]。要求の一部だけを適用する。理由: loopback IP の IP リテラルを扱う。localhost は設計判断による。
-  - session/redirect-uri/loopback-port-exception ネイティブクライアントのループバックの redirect_uri は、ポート番号だけを無視して一致とする [条件、関数 redirectUriMatches]。要求どおりに適用する
+  - session/redirect-uri/loopback-port-exception ネイティブクライアントの http のループバックの redirect_uri は、ポート番号だけを無視して一致とする [条件、関数 redirectUriMatches]。要求どおりに適用する
 - 確認する不変条件:
-  - session/invariant/port-varies-only-native-loopback 発行したコードの redirect_uri が、登録済みの redirect_uri とポートだけ異なるのは、ネイティブクライアントのループバックのときだけである [portVariesOnlyForNativeLoopback]。要求どおりに適用する
-  - session/invariant/redirect-uri-allowed 発行したコードの redirect_uri は、クライアントの登録済みの redirect_uri のどれかと、部品がすべて一致する。ポートの違いは、ネイティブクライアントのループバックだけが許される [redirectUriAllowed]。要求どおりに適用する
+  - session/invariant/port-varies-only-native-loopback 発行したコードの redirect_uri が、登録済みの redirect_uri とポートだけ異なるのは、ネイティブクライアントの http のループバックのときだけである [portVariesOnlyForNativeLoopback]。要求どおりに適用する
+  - session/invariant/redirect-uri-allowed 発行したコードの redirect_uri は、クライアントの登録済みの redirect_uri のどれかと、部品がすべて一致する。ポートの違いは、ネイティブクライアントの http のループバックだけが許される [redirectUriAllowed]。要求どおりに適用する
 - 検出する変異:
   - ignoreHostDifference: ポート以外の照合で、ホストの違いを無視する (不変条件 redirectUriAllowed)
   - ignorePathDifference: ポート以外の照合で、パスの違いを無視する (不変条件 redirectUriAllowed)
-  - webPortException: ポート番号だけを無視する例外を、ネイティブクライアントに限らず web のクライアントにも適用する (不変条件 portVariesOnlyForNativeLoopback)
+  - loopbackAnyScheme: ポート番号だけを無視する例外を、http に限らず、スキームに関係なくホストがループバックの URI に適用する (不変条件 portVariesOnlyForNativeLoopback)
+  - webPortException: ポート番号だけを無視する例外を、ネイティブクライアントに限らず web のクライアントにも適用する。登録時の規則を通らない登録として、web のクライアントに http のループバックの redirect_uri が登録されている (不変条件 portVariesOnlyForNativeLoopback)
 
 #### rfc8252/loopback/bind-both: クライアントは IPv4 と IPv6 の両方でループバックへの束縛を試みる
 
@@ -1574,9 +1684,9 @@
 - 引用: Authorization servers MUST require clients to register their complete redirect URI (including the path component) (原文を取得して照合した)
 - 適用する制約:
   - session/redirect-uri/exact-match redirect_uri は文字列として完全に一致する [条件、関数 uriExactMatch]。要求の一部だけを適用する。理由: 完全一致の判定だけを扱う。ループバックの例外は redirectUriMatches が扱う。
-  - session/redirect-uri/loopback-port-exception ネイティブクライアントのループバックの redirect_uri は、ポート番号だけを無視して一致とする [条件、関数 redirectUriMatches]。要求の一部だけを適用する。理由: ループバックの例外の対象だけを扱う。
+  - session/redirect-uri/loopback-port-exception ネイティブクライアントの http のループバックの redirect_uri は、ポート番号だけを無視して一致とする [条件、関数 redirectUriMatches]。要求の一部だけを適用する。理由: ループバックの例外の対象だけを扱う。
 - 確認する不変条件:
-  - session/invariant/redirect-uri-allowed 発行したコードの redirect_uri は、クライアントの登録済みの redirect_uri のどれかと、部品がすべて一致する。ポートの違いは、ネイティブクライアントのループバックだけが許される [redirectUriAllowed]。要求どおりに適用する
+  - session/invariant/redirect-uri-allowed 発行したコードの redirect_uri は、クライアントの登録済みの redirect_uri のどれかと、部品がすべて一致する。ポートの違いは、ネイティブクライアントの http のループバックだけが許される [redirectUriAllowed]。要求どおりに適用する
 - 検出する変異:
   - ignoreHostDifference: ポート以外の照合で、ホストの違いを無視する (不変条件 redirectUriAllowed)
   - ignorePathDifference: ポート以外の照合で、パスの違いを無視する (不変条件 redirectUriAllowed)
@@ -1605,9 +1715,10 @@
 - 適用する制約:
   - session/redirect-uri/equal-except-port ポート以外の部品がすべて一致し、userinfo もフラグメントも含まない [条件、関数 uriPartsEqualExceptPort]。要求どおりに適用する
 - 確認する不変条件:
-  - session/invariant/port-varies-only-native-loopback 発行したコードの redirect_uri が、登録済みの redirect_uri とポートだけ異なるのは、ネイティブクライアントのループバックのときだけである [portVariesOnlyForNativeLoopback]。要求どおりに適用する
+  - session/invariant/port-varies-only-native-loopback 発行したコードの redirect_uri が、登録済みの redirect_uri とポートだけ異なるのは、ネイティブクライアントの http のループバックのときだけである [portVariesOnlyForNativeLoopback]。要求どおりに適用する
 - 検出する変異:
-  - webPortException: ポート番号だけを無視する例外を、ネイティブクライアントに限らず web のクライアントにも適用する (不変条件 portVariesOnlyForNativeLoopback)
+  - loopbackAnyScheme: ポート番号だけを無視する例外を、http に限らず、スキームに関係なくホストがループバックの URI に適用する (不変条件 portVariesOnlyForNativeLoopback)
+  - webPortException: ポート番号だけを無視する例外を、ネイティブクライアントに限らず web のクライアントにも適用する。登録時の規則を通らない登録として、web のクライアントに http のループバックの redirect_uri が登録されている (不変条件 portVariesOnlyForNativeLoopback)
 
 #### rfc8252/registration/platform-info: OS 固有の識別情報の登録を求めてよい
 
@@ -1634,7 +1745,7 @@
 - 適用する制約:
   - session/registration/clients クライアントごとに application_type と登録済みの redirect_uri を固定する [定数、定数 registeredClients]。要求どおりに適用する
 - 確認する不変条件:
-  - session/invariant/redirect-uri-allowed 発行したコードの redirect_uri は、クライアントの登録済みの redirect_uri のどれかと、部品がすべて一致する。ポートの違いは、ネイティブクライアントのループバックだけが許される [redirectUriAllowed]。要求の一部だけを適用する。理由: 登録した application_type を使って照合の結果を判定することだけを扱う。
+  - session/invariant/redirect-uri-allowed 発行したコードの redirect_uri は、クライアントの登録済みの redirect_uri のどれかと、部品がすべて一致する。ポートの違いは、ネイティブクライアントの http のループバックだけが許される [redirectUriAllowed]。要求の一部だけを適用する。理由: 登録した application_type を使って照合の結果を判定することだけを扱う。
 - 検出する変異:
   - ignoreHostDifference: ポート以外の照合で、ホストの違いを無視する (不変条件 redirectUriAllowed)
   - ignorePathDifference: ポート以外の照合で、パスの違いを無視する (不変条件 redirectUriAllowed)
@@ -1648,6 +1759,57 @@
 - 引用: any private-use URI scheme that doesn't contain a period character (".") SHOULD be rejected (原文を取得して照合した)
 - 適用する制約:
   - session/registration/native-scheme-has-period ネイティブクライアントの独自スキームは、ピリオドを含む [条件、関数 redirectUriFindings]。要求より厳しくする。理由: SHOULD を必ず適用し、ピリオドを含まない独自スキームを例外なく拒否する。
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
+
+### RFC 9110
+
+- 識別子: rfc9110
+- 版: RFC 9110
+- URL: https://www.rfc-editor.org/rfc/rfc9110.html
+- 強さの語の解釈の宣言: 節 2.2 https://www.rfc-editor.org/rfc/rfc9110.html#section-2.2
+  - 引用: when, and only when, they appear in all capitals, as shown here. (原文を取得して照合した)
+
+#### rfc9110/userinfo/recipient-treat-as-error: 受信者は userinfo の存在を誤りとして扱う
+
+- 強さ: SHOULD (推奨)
+- 主体: その他
+- 条件: 信頼できない出所の http / https の URI 参照を使う前
+- 節: 4.2.4 https://www.rfc-editor.org/rfc/rfc9110.html#section-4.2.4
+- 引用: a recipient SHOULD parse for userinfo and treat its presence as an error; (原文を取得して照合した)
+- 適用する制約:
+  - session/registration/no-userinfo redirect_uri は userinfo を含まない [条件、関数 redirectUriFindings]。要求より厳しくする。理由: http と https に限らず、すべてのスキームの URI で、信頼できない出所かを問わず、userinfo を誤りとして扱う。SHOULD を例外なく適用する。
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
+
+#### rfc9110/userinfo/sender-must-not-generate: 送信者は http と https の URI に userinfo を生成しない
+
+- 強さ: MUST NOT (必須)
+- 主体: その他
+- 条件: http / https の URI 参照をメッセージ内で生成するとき
+- 節: 4.2.4 https://www.rfc-editor.org/rfc/rfc9110.html#section-4.2.4
+- 引用: A sender MUST NOT generate the userinfo subcomponent (and its "@" delimiter) when an "http" or "https" URI reference (原文を取得して照合した)
+- 適用しない。理由: 主体が送信者で、OP への要求ではない。OP は redirect_uri を受け取る側であり、登録と照合で userinfo を拒否する。この拒否は、userinfo を拒否する設計判断が扱う。
+- 適用する制約:
+  - なし
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
+
+#### rfc9110/userinfo/user-password-deprecated: http と https の URI の user:password 形式は非推奨である
+
+- 強さ: 語なし (記述)
+- 主体: その他
+- 条件: http / https の URI の userinfo に user:password 形式を使うとき
+- 節: 4.2.4 https://www.rfc-editor.org/rfc/rfc9110.html#section-4.2.4
+- 引用: the use of the format "user:password" is deprecated. (原文を取得して照合した)
+- 適用する制約:
+  - session/registration/no-userinfo redirect_uri は userinfo を含まない [条件、関数 redirectUriFindings]。要求より厳しくする。理由: user:password の形式だけでなく、userinfo そのものを拒否する。
 - 確認する不変条件:
   - なし
 - 検出する変異:
@@ -1686,7 +1848,7 @@
   - session/redirect-uri/exact-match redirect_uri は文字列として完全に一致する [条件、関数 uriExactMatch]。要求どおりに適用する
 - 確認する不変条件:
   - session/invariant/invalid-destination-not-redirected client_id か redirect_uri が不正なリクエストは、リダイレクトを伴わない失敗になる [invalidDestinationNotRedirected]。要求どおりに適用する
-  - session/invariant/redirect-uri-allowed 発行したコードの redirect_uri は、クライアントの登録済みの redirect_uri のどれかと、部品がすべて一致する。ポートの違いは、ネイティブクライアントのループバックだけが許される [redirectUriAllowed]。要求どおりに適用する
+  - session/invariant/redirect-uri-allowed 発行したコードの redirect_uri は、クライアントの登録済みの redirect_uri のどれかと、部品がすべて一致する。ポートの違いは、ネイティブクライアントの http のループバックだけが許される [redirectUriAllowed]。要求どおりに適用する
 - 検出する変異:
   - ignoreHostDifference: ポート以外の照合で、ホストの違いを無視する (不変条件 redirectUriAllowed)
   - ignorePathDifference: ポート以外の照合で、パスの違いを無視する (不変条件 redirectUriAllowed)
@@ -1701,12 +1863,12 @@
 - 引用: authorization servers MUST utilize exact string matching except for port numbers in localhost redirection URIs (原文を取得して照合した)
 - 適用する制約:
   - session/redirect-uri/exact-match redirect_uri は文字列として完全に一致する [条件、関数 uriExactMatch]。要求の一部だけを適用する。理由: ポート番号の例外を除く完全一致を扱う。例外は redirectUriMatches が扱う。
-  - session/redirect-uri/loopback-port-exception ネイティブクライアントのループバックの redirect_uri は、ポート番号だけを無視して一致とする [条件、関数 redirectUriMatches]。要求の一部だけを適用する。理由: 例外の対象だけを扱う。例外を除く完全一致は uriExactMatch が扱う。
+  - session/redirect-uri/loopback-port-exception ネイティブクライアントの http のループバックの redirect_uri は、ポート番号だけを無視して一致とする [条件、関数 redirectUriMatches]。要求の一部だけを適用する。理由: 例外の対象だけを扱う。例外を除く完全一致は uriExactMatch が扱う。
 - 適用とみなさない制約 (Quint 用の抽象、不変条件・到達確認・初期状態の式の中の条件、どこからも呼ばれない関数の中の制約):
   - session/model/redirect-uri-representatives redirect_uri を11個の代表値で検査する [型の抽象 (Quint 向け)、型の抽象 RedirectUri]。要求の一部だけを適用する。理由: 完全一致と、ポート番号だけを無視する照合の判定を、11個の代表値の同一性と相違で確認する。
 - 確認する不変条件:
   - session/invariant/invalid-destination-not-redirected client_id か redirect_uri が不正なリクエストは、リダイレクトを伴わない失敗になる [invalidDestinationNotRedirected]。要求の一部だけを適用する。理由: 例外を含む照合の結果を、登録内容と部品から確認する。
-  - session/invariant/redirect-uri-allowed 発行したコードの redirect_uri は、クライアントの登録済みの redirect_uri のどれかと、部品がすべて一致する。ポートの違いは、ネイティブクライアントのループバックだけが許される [redirectUriAllowed]。要求の一部だけを適用する。理由: 例外を含む照合の結果を、登録内容と部品から確認する。
+  - session/invariant/redirect-uri-allowed 発行したコードの redirect_uri は、クライアントの登録済みの redirect_uri のどれかと、部品がすべて一致する。ポートの違いは、ネイティブクライアントの http のループバックだけが許される [redirectUriAllowed]。要求の一部だけを適用する。理由: 例外を含む照合の結果を、登録内容と部品から確認する。
 - 検出する変異:
   - ignoreHostDifference: ポート以外の照合で、ホストの違いを無視する (不変条件 redirectUriAllowed)
   - ignorePathDifference: ポート以外の照合で、パスの違いを無視する (不変条件 redirectUriAllowed)
@@ -1721,14 +1883,15 @@
 - 引用: the authorization server MUST allow variable port numbers as described in Section 7.3 (原文を取得して照合した)
 - 適用する制約:
   - session/redirect-uri/equal-except-port ポート以外の部品がすべて一致し、userinfo もフラグメントも含まない [条件、関数 uriPartsEqualExceptPort]。要求の一部だけを適用する。理由: ポート以外が一致することだけを扱う。ポートを無視してよい対象は redirectUriMatches が決める。
-  - session/redirect-uri/loopback-port-exception ネイティブクライアントのループバックの redirect_uri は、ポート番号だけを無視して一致とする [条件、関数 redirectUriMatches]。要求どおりに適用する
+  - session/redirect-uri/loopback-port-exception ネイティブクライアントの http のループバックの redirect_uri は、ポート番号だけを無視して一致とする [条件、関数 redirectUriMatches]。要求どおりに適用する
 - 確認する不変条件:
-  - session/invariant/port-varies-only-native-loopback 発行したコードの redirect_uri が、登録済みの redirect_uri とポートだけ異なるのは、ネイティブクライアントのループバックのときだけである [portVariesOnlyForNativeLoopback]。要求どおりに適用する
-  - session/invariant/redirect-uri-allowed 発行したコードの redirect_uri は、クライアントの登録済みの redirect_uri のどれかと、部品がすべて一致する。ポートの違いは、ネイティブクライアントのループバックだけが許される [redirectUriAllowed]。要求どおりに適用する
+  - session/invariant/port-varies-only-native-loopback 発行したコードの redirect_uri が、登録済みの redirect_uri とポートだけ異なるのは、ネイティブクライアントの http のループバックのときだけである [portVariesOnlyForNativeLoopback]。要求どおりに適用する
+  - session/invariant/redirect-uri-allowed 発行したコードの redirect_uri は、クライアントの登録済みの redirect_uri のどれかと、部品がすべて一致する。ポートの違いは、ネイティブクライアントの http のループバックだけが許される [redirectUriAllowed]。要求どおりに適用する
 - 検出する変異:
   - ignoreHostDifference: ポート以外の照合で、ホストの違いを無視する (不変条件 redirectUriAllowed)
   - ignorePathDifference: ポート以外の照合で、パスの違いを無視する (不変条件 redirectUriAllowed)
-  - webPortException: ポート番号だけを無視する例外を、ネイティブクライアントに限らず web のクライアントにも適用する (不変条件 portVariesOnlyForNativeLoopback)
+  - loopbackAnyScheme: ポート番号だけを無視する例外を、http に限らず、スキームに関係なくホストがループバックの URI に適用する (不変条件 portVariesOnlyForNativeLoopback)
+  - webPortException: ポート番号だけを無視する例外を、ネイティブクライアントに限らず web のクライアントにも適用する。登録時の規則を通らない登録として、web のクライアントに http のループバックの redirect_uri が登録されている (不変条件 portVariesOnlyForNativeLoopback)
 
 #### rfc9700/redirect-uri/no-http: http スキームの redirect_uri を許さない
 
@@ -1871,11 +2034,14 @@
 - 理由: Quint は URI の解釈を直接表せないため、検査には代表の redirect_uri と、その部品 (スキーム、ホスト、ポート、パス、クエリ) の対応表を使う。対応表が参照実装の解釈と一致することは、モデル検査の外で検証する。
 - 根拠にする制約:
   - session/model/scheme-label-count-table スキームの要素の数を、代表値の対応表に置き換える
+  - session/model/uri-fragment-representatives URI のフラグメントを代表値で検査する
   - session/model/uri-host-representatives URI のホストを代表値で検査する
   - session/model/uri-parse-table redirect_uri の解釈を、代表の URI と部品の対応表に置き換える
   - session/model/uri-path-representatives URI のパスを代表値で検査する
+  - session/model/uri-port-representatives URI のポートを代表値で検査する
   - session/model/uri-query-representatives URI のクエリを代表値で検査する
   - session/model/uri-scheme-representatives URI のスキームを代表値で検査する
+  - session/model/uri-userinfo-representatives URI の userinfo を代表値で検査する
 - 根拠にする不変条件:
   - なし
 
@@ -1943,34 +2109,21 @@
 - 根拠にする不変条件:
   - なし
 
-### saniwa/redirect-uri/absolute-only: redirect_uri は絶対 URI として解釈できる文字列に限る
-
-- 理由: redirect_uri を絶対 URI に限る要求は、取得した要求に無い。saniwa は、絶対 URI として解釈できない文字列の登録を拒否すると決めた。
-- 根拠にする制約:
-  - session/redirect-uri/absolute redirect_uri は、絶対 URI として解釈できる文字列である
-  - session/redirect-uri/interpretation 解釈できない redirect_uri は、失敗として返す
-  - session/registration/uri-interpretable redirect_uri は、絶対 URI として解釈でき、解釈した結果が元の文字列と一致する
-- 根拠にする不変条件:
-  - なし
-
-### saniwa/redirect-uri/canonical-text: 解釈した結果が元の文字列と一致する redirect_uri だけを解釈できるものとする
-
-- 理由: URI を部品に分けて比べると、大文字小文字、パーセントエンコード、既定のポート、IPv6 の別表記の正規化で、元の文字列が異なる URI が同じ部品になる。ポート以外が元の文字列として一致することを保証するため、saniwa は、解釈した結果を元の形に組み立て直すと元の文字列に一致する URI だけを、解釈できる URI とする。一致しない URI は、解釈できない URI として扱い、登録を拒否し、例外による照合の対象にしない。
-- 根拠にする制約:
-  - session/redirect-uri/equal-except-port ポート以外の部品がすべて一致し、userinfo もフラグメントも含まない
-  - session/redirect-uri/interpret redirect_uri を部品に分ける。元の文字列と一致しない解釈は失敗とする
-  - session/redirect-uri/interpretation 解釈できない redirect_uri は、失敗として返す
-  - session/redirect-uri/unparseable-no-match 解釈できない redirect_uri は、ループバックにも、ポート以外が一致するものにも当たらない
-  - session/registration/uri-interpretable redirect_uri は、絶対 URI として解釈でき、解釈した結果が元の文字列と一致する
-- 根拠にする不変条件:
-  - なし
-
 ### saniwa/redirect-uri/http-follow-rfc9700: http の redirect_uri は、より厳しい RFC 9700 に従って許さない
 
 - 理由: OpenID Connect Core 1.0 の 3.1.2.1 は、機密クライアントに、OP が許せば http の redirect_uri を MAY で認める。RFC 9700 の 2.6 は、ネイティブクライアントのループバックを除いて、http スキームの redirect_uri を許すことを MUST NOT で禁じる。2つは食い違う。saniwa は、より厳しい RFC 9700 に従い、機密クライアントにも http を許さない。
 - 関係する要求: oidc-core/redirect-uri/http-confidential、rfc9700/redirect-uri/no-http
 - 根拠にする制約:
   - session/registration/web-no-http web クライアントは http の redirect_uri を登録しない
+- 根拠にする不変条件:
+  - なし
+
+### saniwa/redirect-uri/http-requires-host: http と https の redirect_uri は、権限部とホストを持つものに限る
+
+- 理由: https:/callback や https:///callback は、RFC 3986 の構文では正しい URI である。しかし http と https の URI は、権限部のホストが送り先を決める。ホストが無いと、ループバックの判定とポートの照合の対象が定まらず、利用者のブラウザが別の送り先に読み替える恐れがある。saniwa は、http と https で権限部かホストが無い URI を、解釈できない URI として拒否する。独自スキームは、権限部やホストが無くてもよい。
+- 根拠にする制約:
+  - session/redirect-uri/interpret redirect_uri を元の文字列の部分文字列に分ける。構文に合わない文字列と、小文字でないスキームとホストと、ホストの無い http は失敗とする
+  - session/registration/uri-interpretable redirect_uri は、絶対 URI として解釈でき、スキームとホストが小文字で、http と https ではホストを持つ
 - 根拠にする不変条件:
   - なし
 
@@ -1985,14 +2138,45 @@
 
 ### saniwa/redirect-uri/localhost-port-exception: localhost にもポート番号の例外を適用する
 
-- 理由: RFC 9700 の 2.1 と 4.1.3 は、ポート番号を無視してよい対象を localhost の URI と書き、RFC 8252 の 7.3 は、任意のポートを許す対象を loopback IP の redirect URI と書く。saniwa は、この2つを合わせて、ネイティブクライアントの loopback の IP リテラル (127.0.0.1、[::1]) と localhost のどれにも、ポート番号の例外を適用すると読む。ポートの有無の違いも、ポートの違いとして扱う。
+- 理由: RFC 9700 の 2.1 と 4.1.3 は、ポート番号を無視してよい対象を localhost の URI と書き、RFC 8252 の 7.3 は、任意のポートを許す対象を loopback IP の redirect URI と書く。saniwa は、この2つを合わせて、ネイティブクライアントの http の redirect_uri で、ホストが loopback の IP リテラル (127.0.0.1、[::1]) か localhost のどれかであるものに、ポート番号の例外を適用すると読む。ポートの有無の違いも、ポートの違いとして扱う。スキームを限る理由は、ポートの例外を http のループバックだけに適用する判断が扱う。
 - 関係する要求: rfc8252/loopback/any-port、rfc8252/loopback/localhost-discouraged、rfc9700/redirect-uri/exact-match、rfc9700/redirect-uri/localhost-port
 - 根拠にする制約:
-  - session/redirect-uri/loopback-host redirect_uri のホストが、ループバックのホストである
+  - session/redirect-uri/http-loopback redirect_uri のスキームが http で、ホストが、ループバックのホストである
   - session/redirect-uri/loopback-hosts ループバックのホストは 127.0.0.1、[::1]、localhost とする
-  - session/redirect-uri/loopback-port-exception ネイティブクライアントのループバックの redirect_uri は、ポート番号だけを無視して一致とする
+  - session/redirect-uri/loopback-port-exception ネイティブクライアントの http のループバックの redirect_uri は、ポート番号だけを無視して一致とする
 - 根拠にする不変条件:
-  - session/invariant/port-varies-only-native-loopback 発行したコードの redirect_uri が、登録済みの redirect_uri とポートだけ異なるのは、ネイティブクライアントのループバックのときだけである
+  - session/invariant/port-varies-only-native-loopback 発行したコードの redirect_uri が、登録済みの redirect_uri とポートだけ異なるのは、ネイティブクライアントの http のループバックのときだけである
+
+### saniwa/redirect-uri/loopback-exception-http-only: ポートの例外は、登録側と要求側の両方が http のループバックのときだけ適用する
+
+- 理由: RFC 8252 の 7.3 が任意のポートを許す loopback interface redirection は、http のリダイレクトである。ホストだけを見る判定は、https://127.0.0.1:8443/callback のようなネイティブクライアントの https の登録に、ポートの例外を広げてしまう。saniwa は、ポートの例外を、application_type が native で、登録側と要求側の両方のスキームが http で、ホストがループバックのときだけ適用する。登録時の規則は、https と独自スキームのホストがループバックでも、登録を拒否しない。これらは通常の URI として、ポートまで完全一致で照合する。登録を拒否しないのは、web クライアントが https://127.0.0.1:8443/callback を使う開発の構成と、独自スキームの権限部の使い方を、取得した要求に、これらを禁じるものが無いためである。
+- 関係する要求: rfc8252/loopback/any-port、rfc8252/registration/loopback-exact-except-port、rfc9700/redirect-uri/localhost-port、rfc9700/redirect-uri/no-http
+- 根拠にする制約:
+  - session/redirect-uri/http-loopback redirect_uri のスキームが http で、ホストが、ループバックのホストである
+  - session/redirect-uri/loopback-port-exception ネイティブクライアントの http のループバックの redirect_uri は、ポート番号だけを無視して一致とする
+- 根拠にする不変条件:
+  - session/invariant/port-varies-only-native-loopback 発行したコードの redirect_uri が、登録済みの redirect_uri とポートだけ異なるのは、ネイティブクライアントの http のループバックのときだけである
+  - session/invariant/redirect-uri-allowed 発行したコードの redirect_uri は、クライアントの登録済みの redirect_uri のどれかと、部品がすべて一致する。ポートの違いは、ネイティブクライアントの http のループバックだけが許される
+
+### saniwa/redirect-uri/loopback-literal-hosts: ループバックは 127.0.0.1、[::1]、localhost の表記に限り、別表記は扱わない
+
+- 理由: 127.1、2130706433、0x7f.0.0.1 などの IPv4 の別表記と、0:0:0:0:0:0:0:1 や ::ffff:127.0.0.1 などの IPv6 の別表記は、ブラウザが 127.0.0.1 や ::1 と解釈する場合がある。しかし RFC 3986 の構文では、IPv4 の別表記は登録名で、元の文字列は 127.0.0.1 と異なる。saniwa は正規化しないため、これらをループバックとして扱わず、ポートの例外の対象にしない。ネイティブクライアントが http で登録すると、ループバック以外の http として拒否する。
+- 関係する要求: rfc3986/comparison/simple-string-identical、rfc8252/loopback/any-port
+- 根拠にする制約:
+  - session/redirect-uri/http-loopback redirect_uri のスキームが http で、ホストが、ループバックのホストである
+  - session/redirect-uri/loopback-hosts ループバックのホストは 127.0.0.1、[::1]、localhost とする
+- 根拠にする不変条件:
+  - なし
+
+### saniwa/redirect-uri/lowercase-scheme-and-host: 大文字を含むスキームとホストの redirect_uri を登録で拒否する
+
+- 理由: RFC 3986 は、スキームとホストが大文字小文字を区別せず、正規形は小文字で、生成する側は小文字を使うべきだとする。照合は文字列で行うため、大文字を含む表記は、同じ送り先を指す小文字の表記と一致しない。saniwa は大文字を小文字に正規化しない。大文字を含む表記を登録できると、同じ送り先を指す2つの登録が別の値として並び、一致しない要求が登録済みのクライアントから出る。このため、スキームかホストに ASCII の大文字を含む URI は、登録で拒否する。パーセントエンコードの16進数 (%4A など) は、RFC 3986 が大文字を勧めるため対象にしない。パスとクエリの大文字も対象にしない。構文として正しい URI の解釈の失敗とは別の失敗の種類として返し、後続の規則は小文字のスキームとホストだけを比べればよいものとする。
+- 関係する要求: rfc3986/host/case-insensitive、rfc3986/host/lowercase-producers、rfc3986/scheme/lowercase-canonical
+- 根拠にする制約:
+  - session/redirect-uri/interpret redirect_uri を元の文字列の部分文字列に分ける。構文に合わない文字列と、小文字でないスキームとホストと、ホストの無い http は失敗とする
+  - session/registration/uri-interpretable redirect_uri は、絶対 URI として解釈でき、スキームとホストが小文字で、http と https ではホストを持つ
+- 根拠にする不変条件:
+  - なし
 
 ### saniwa/redirect-uri/native-allows-https: ネイティブクライアントにも https の redirect_uri を許す
 
@@ -2014,29 +2198,46 @@
 
 ### saniwa/redirect-uri/no-userinfo: userinfo を含む redirect_uri を許さない
 
-- 理由: userinfo (user:password@ の部分) を含む URI は、ホストを読み誤らせるために使える (例は http://127.0.0.1@attacker.example/ で、ホストは attacker.example になる)。取得した要求に userinfo の扱いを定めるものは無いため、saniwa は、登録時に userinfo を含む URI を拒否し、照合では userinfo を含む URI を一致とみなさない。
+- 理由: userinfo (user:password@ の部分) を含む URI は、ホストを読み誤らせるために使える (例は http://127.0.0.1@attacker.example/ で、ホストは attacker.example になる)。RFC 3986 の 3.2.1 と RFC 9110 の 4.2.4 は、userinfo の user:password の形式を deprecated とする。RFC 9110 の 4.2.4 は、http と https の URI を生成する送信者に userinfo を MUST NOT で禁じ、受信者に userinfo の存在を誤りとして扱うことを SHOULD で求める。送信者への禁止は OP に課す要求ではないが、受信者への要求は、OP が redirect_uri を受け取る立場に当てはまる。saniwa は、登録時に userinfo を含む URI を拒否し、照合では userinfo を含む URI を一致とみなさない。
+- 関係する要求: rfc3986/userinfo/user-password-deprecated、rfc9110/userinfo/recipient-treat-as-error、rfc9110/userinfo/sender-must-not-generate、rfc9110/userinfo/user-password-deprecated
 - 根拠にする制約:
   - session/redirect-uri/equal-except-port ポート以外の部品がすべて一致し、userinfo もフラグメントも含まない
   - session/registration/no-userinfo redirect_uri は userinfo を含まない
 - 根拠にする不変条件:
   - なし
 
-### saniwa/redirect-uri/parts: redirect_uri をスキーム、ホスト、ポート、パス、クエリに分けて判定する
+### saniwa/redirect-uri/parts: redirect_uri を権限部の有無、userinfo、ホスト、ポート、パス、クエリ、フラグメントに分けて判定する
 
-- 理由: redirect_uri の規則は、文字列の前方一致や正規表現で判定せず、解釈した部品 (スキーム、ホスト、ポート、パス、クエリ) で判定する。解釈は外部関数に委ね、失敗を返せるものとする。
+- 理由: redirect_uri の規則は、文字列の前方一致や正規表現で判定せず、解釈した部品 (スキーム、権限部の有無、userinfo、ホスト、ポート、パス、クエリ、フラグメント) で判定する。解釈は外部関数に委ね、失敗を返せるものとする。
 - 根拠にする制約:
-  - session/redirect-uri/interpret redirect_uri を部品に分ける。元の文字列と一致しない解釈は失敗とする
+  - session/redirect-uri/interpret redirect_uri を元の文字列の部分文字列に分ける。構文に合わない文字列と、小文字でないスキームとホストと、ホストの無い http は失敗とする
+  - session/uri-parts/fragment URI のフラグメントは ASCII の文字列である
   - session/uri-parts/host URI のホストは ASCII の文字列である
   - session/uri-parts/path URI のパスは ASCII の文字列である
+  - session/uri-parts/port URI のポートは ASCII の文字列である
   - session/uri-parts/query URI のクエリは ASCII の文字列である
   - session/uri-parts/scheme URI のスキームは ASCII の文字列である
   - session/uri-parts/scheme-label スキームを区切った要素は ASCII の文字列である
+  - session/uri-parts/userinfo URI の userinfo は ASCII の文字列である
+- 根拠にする不変条件:
+  - なし
+
+### saniwa/redirect-uri/verbatim-text: redirect_uri を正規化せず、元の文字列の部分文字列に分ける
+
+- 理由: RFC 3986 の 6.2.1 は、2つの URI が文字列として同一なら同等と結論してよいとし、文字ごとの比較をコードポイントごとに行うよう勧める。逆に、文字列が異なる URI が同等かは、正規化の規則に依存する。URI を部品に分けて比べるとき、正規化 (大文字小文字、パーセントエンコード、既定のポートの省略、パスのドットの除去、IP の別表記の統一) を行うと、元の文字列が異なる URI が同じ部品になり、完全一致の規則が崩れる。saniwa は正規化せず、各部品を元の文字列の部分文字列とし、部品を組み立て直すと元の文字列に戻るものとする。構文に合う URI は、パスの無い URI、既定のポートを明示した URI、クエリにアポストロフィを含む URI も含めて、解釈できる。別の表記の URI は、別の文字列として一致しない。
+- 関係する要求: rfc3986/comparison/simple-string-codepoint、rfc3986/comparison/simple-string-identical
+- 根拠にする制約:
+  - session/redirect-uri/equal-except-port ポート以外の部品がすべて一致し、userinfo もフラグメントも含まない
+  - session/redirect-uri/interpret redirect_uri を元の文字列の部分文字列に分ける。構文に合わない文字列と、小文字でないスキームとホストと、ホストの無い http は失敗とする
+  - session/redirect-uri/interpretation 解釈できない redirect_uri は、失敗として返す
+  - session/redirect-uri/unparseable-no-match 解釈できない redirect_uri は、ループバックにも、ポート以外が一致するものにも当たらない
+  - session/registration/uri-interpretable redirect_uri は、絶対 URI として解釈でき、スキームとホストが小文字で、http と https ではホストを持つ
 - 根拠にする不変条件:
   - なし
 
 ### saniwa/registration/fixed-clients: 登録済みのクライアントを検査用の固定値とする
 
-- 理由: クライアント c1 は application_type を省略し (web になる)、https://client.example/callback を登録する。c2 は web で、その末尾にスラッシュを足した値を登録する。c3 はネイティブで、独自スキームの com.example.app:/callback と http://127.0.0.1:8080/callback を登録する。c4 は web で、https://127.0.0.1:8443/callback を登録する。末尾のスラッシュだけが違う値、独自スキーム、ループバックのポートだけが違う値、web のクライアントの loopback のホストを、完全一致の検査が区別できるようにするため、saniwa が決めた。
+- 理由: クライアント c1 は application_type を省略し (web になる)、https://client.example/callback を登録する。c2 は web で、その末尾にスラッシュを足した値を登録する。c3 はネイティブで、独自スキームの com.example.app:/callback と http://127.0.0.1:8080/callback と https://127.0.0.1:8443/callback を登録する。c4 は web で、https://127.0.0.1:8443/callback を登録する。末尾のスラッシュだけが違う値、独自スキーム、ループバックのポートだけが違う値、web のクライアントの loopback のホストと、ネイティブクライアントの https の loopback のホスト (ポートの例外の対象にならない) を、完全一致の検査が区別できるようにするため、saniwa が決めた。
 - 根拠にする制約:
   - session/registration/clients クライアントごとに application_type と登録済みの redirect_uri を固定する
 - 根拠にする不変条件:
@@ -2114,7 +2315,7 @@
 - 規則の識別子の型: RegistrationRule
 - 集まりの型: RegistrationFindings
 - 前提の規則: UriInterpretable
-  - session/registration/uri-interpretable redirect_uri は、絶対 URI として解釈でき、解釈した結果が元の文字列と一致する [UriInterpretable、対象の項目 redirectUris、違反]
+  - session/registration/uri-interpretable redirect_uri は、絶対 URI として解釈でき、スキームとホストが小文字で、http と https ではホストを持つ [UriInterpretable、対象の項目 redirectUris、違反]
   - session/registration/no-fragment redirect_uri はフラグメントを含まない [NoFragment、対象の項目 redirectUris、違反、前提に依存]
   - session/registration/no-userinfo redirect_uri は userinfo を含まない [NoUserinfo、対象の項目 redirectUris、違反、前提に依存]
   - session/registration/web-no-http web クライアントは http の redirect_uri を登録しない [WebNoHttp、対象の項目 redirectUris、違反、前提に依存]
@@ -2181,6 +2382,7 @@ OP が主体でない要求と、任意の要求のうち、どの制約も不�
 - rfc8252/loopback/ip-version: SHOULD NOT で RP が主体である。クライアントが IP のバージョンを仮定しないことはクライアントの動作で、OP の動作ではない。
 - rfc8252/loopback/listen-only-loopback: 語なしで RP が主体である。ループバックのインターフェースだけで待ち受けることはクライアントの動作で、OP の動作ではない。
 - rfc8252/registration/platform-info: MAY で OP が主体だが、OS 固有の識別情報の登録はモデルに無い。
+- rfc9110/userinfo/sender-must-not-generate: 主体が送信者で、OP への要求ではない。OP は redirect_uri を受け取る側であり、登録と照合で userinfo を拒否する。この拒否は、userinfo を拒否する設計判断が扱う。
 
 ## 判断の例外の一覧
 

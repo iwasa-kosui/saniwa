@@ -4,7 +4,7 @@ import { analyzeJudgement } from "../check/judgement.ts";
 import { collectConstraints, constraintEntries, isInvariant } from "../ir/constraints.ts";
 import type { Module } from "../ir/ir.ts";
 import { Basis, Requirement } from "../ir/provenance.ts";
-import type { ConstraintKind } from "../ir/provenance.ts";
+import type { ConstraintKind, KeywordNotice } from "../ir/provenance.ts";
 
 export const traceFormat = "saniwa-trace/2";
 
@@ -31,7 +31,7 @@ export type Trace = {
     readonly title: string;
     readonly version: string;
     readonly url: string;
-    readonly keywordNotice: { readonly section: string; readonly url: string; readonly quote: string; readonly quoteVerified: boolean };
+    readonly keywordNotice: KeywordNotice;
   }[];
   readonly requirements: readonly {
     readonly id: string;
@@ -294,8 +294,13 @@ export const renderTraceMarkdown = (t: Trace): string => {
   for (const doc of t.documents) {
     lines.push(`### ${doc.title}`, "");
     lines.push(`- 識別子: ${doc.id}`, `- 版: ${doc.version}`, `- URL: ${doc.url}`);
-    lines.push(`- 強さの語の解釈の宣言: 節 ${doc.keywordNotice.section} ${doc.keywordNotice.url}`);
-    lines.push(`  - 引用: ${doc.keywordNotice.quote} (${doc.keywordNotice.quoteVerified ? "原文を取得して照合した" : "未照合"})`, "");
+    if (doc.keywordNotice.kind === "declared") {
+      lines.push(`- 強さの語の解釈の宣言: 節 ${doc.keywordNotice.section} ${doc.keywordNotice.url}`);
+      lines.push(`  - 引用: ${doc.keywordNotice.quote} (${doc.keywordNotice.quoteVerified ? "原文を取得して照合した" : "未照合"})`, "");
+    } else {
+      lines.push(`- 強さの語の解釈の宣言: 宣言なし ${doc.keywordNotice.url}`);
+      lines.push(`  - 確認結果: ${doc.keywordNotice.note}`, "");
+    }
     for (const r of t.requirements.filter((x) => x.document === doc.id)) {
       lines.push(`#### ${r.id}: ${r.title}`, "");
       lines.push(`- 強さ: ${r.keyword} (${r.obligation})`, `- 主体: ${r.subject}`, `- 条件: ${r.condition}`);

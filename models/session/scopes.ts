@@ -480,7 +480,7 @@ export const redirectUriMatch = defineScope({
   actions: [startRequestAction],
   invariants: [redirectUriAllowed, webSecureScheme, portVariesOnlyForNativeLoopback, invalidDestinationNotRedirected],
   reaches: [reachCustomScheme],
-  mutants: ["webPortException", "ignoreHostDifference", "ignorePathDifference", "registerWebHttp"],
+  mutants: ["webPortException", "loopbackAnyScheme", "ignoreHostDifference", "ignorePathDifference", "registerWebHttp"],
   excluded: [
     "リクエストの開始の1手だけを探索する。コードの交換は redirectUriExchange で扱う。クライアントは web (c1 と c4) とネイティブ (c3) の3個、リクエストは1個、redirect_uri は11個の代表値のうち9個を選ぶ。クエリ、userinfo、フラグメント、大文字小文字、パーセントエンコード、ホストの接尾辞、IPv6 の別表記を含む URI は代表値に無い。これらの照合は、評価器の単体テストで確認する",
   ],

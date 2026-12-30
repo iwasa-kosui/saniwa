@@ -1,5 +1,5 @@
 import { defineRequirement } from "../../src/dsl/core.ts";
-import { oidcCore, oidcDcr, oidcPromptCreate, rfc6749, rfc7636, rfc8252, rfc9700 } from "./documents.ts";
+import { oidcCore, oidcDcr, oidcPromptCreate, rfc3986, rfc6749, rfc7636, rfc8252, rfc9110, rfc9700 } from "./documents.ts";
 
 export const coreRequestValidation = defineRequirement({
   id: "oidc-core/auth-request/validate",
@@ -1416,6 +1416,136 @@ export const coreRedirectUriAlternateScheme = defineRequirement({
   condition: "なし",
 });
 
+export const rfc6749RedirectAbsolute = defineRequirement({
+  id: "rfc6749/redirect-endpoint/absolute-uri",
+  title: "リダイレクトエンドポイントの URI は絶対 URI とする",
+  document: rfc6749,
+  section: "3.1.2",
+  url: "https://www.rfc-editor.org/rfc/rfc6749.html#section-3.1.2",
+  keyword: "MUST",
+  quote: "The redirection endpoint URI MUST be an absolute URI as defined by [RFC3986] Section 4.3.",
+  quoteVerified: true,
+  subject: "明示なし",
+  condition: "なし",
+});
+
+export const rfc3986UserinfoDeprecated = defineRequirement({
+  id: "rfc3986/userinfo/user-password-deprecated",
+  title: "userinfo の user:password 形式は非推奨である",
+  document: rfc3986,
+  section: "3.2.1",
+  url: "https://www.rfc-editor.org/rfc/rfc3986.html#section-3.2.1",
+  keyword: "語なし",
+  quote: "Use of the format \"user:password\" in the userinfo field is deprecated.",
+  quoteVerified: true,
+  subject: "その他",
+  condition: "userinfo に user:password 形式を使うとき",
+});
+
+export const rfc3986SchemeLowercase = defineRequirement({
+  id: "rfc3986/scheme/lowercase-canonical",
+  title: "スキームの正規形は小文字である",
+  document: rfc3986,
+  section: "3.1",
+  url: "https://www.rfc-editor.org/rfc/rfc3986.html#section-3.1",
+  keyword: "語なし",
+  quote: "the canonical form is lowercase and documents that specify schemes must do so with lowercase letters.",
+  quoteVerified: true,
+  subject: "その他",
+  condition: "スキームを定める文書",
+});
+
+export const rfc3986HostCaseInsensitive = defineRequirement({
+  id: "rfc3986/host/case-insensitive",
+  title: "ホストは大文字小文字を区別しない",
+  document: rfc3986,
+  section: "3.2.2",
+  url: "https://www.rfc-editor.org/rfc/rfc3986.html#section-3.2.2",
+  keyword: "語なし",
+  quote: "The host subcomponent is case-insensitive.",
+  quoteVerified: true,
+  subject: "その他",
+  condition: "なし",
+});
+
+export const rfc3986HostLowercase = defineRequirement({
+  id: "rfc3986/host/lowercase-producers",
+  title: "ホストの登録名と16進アドレスは小文字で生成する",
+  document: rfc3986,
+  section: "3.2.2",
+  url: "https://www.rfc-editor.org/rfc/rfc3986.html#section-3.2.2",
+  keyword: "語なし",
+  quote: "Although host is case-insensitive, producers and normalizers should use lowercase for registered names and hexadecimal",
+  quoteVerified: true,
+  subject: "その他",
+  condition: "ホストの登録名と16進アドレスを生成・正規化するとき",
+});
+
+export const rfc3986SimpleStringIdentical = defineRequirement({
+  id: "rfc3986/comparison/simple-string-identical",
+  title: "文字列として同一の URI は同等である",
+  document: rfc3986,
+  section: "6.2.1",
+  url: "https://www.rfc-editor.org/rfc/rfc3986.html#section-6.2.1",
+  keyword: "語なし",
+  quote: "If two URIs, when considered as character strings, are identical, then it is safe to conclude that they are equivalent.",
+  quoteVerified: true,
+  subject: "その他",
+  condition: "2つの URI を文字列として比べるとき (Simple String Comparison)",
+});
+
+export const rfc3986SimpleStringCodepoint = defineRequirement({
+  id: "rfc3986/comparison/simple-string-codepoint",
+  title: "文字列の比較はコードポイントごとに行う",
+  document: rfc3986,
+  section: "6.2.1",
+  url: "https://www.rfc-editor.org/rfc/rfc3986.html#section-6.2.1",
+  keyword: "語なし",
+  quote: "In practical terms, character-by-character comparisons should be done codepoint-by-codepoint",
+  quoteVerified: true,
+  subject: "その他",
+  condition: "文字ごとの比較を行うとき (Simple String Comparison)",
+});
+
+export const rfc9110UserinfoDeprecated = defineRequirement({
+  id: "rfc9110/userinfo/user-password-deprecated",
+  title: "http と https の URI の user:password 形式は非推奨である",
+  document: rfc9110,
+  section: "4.2.4",
+  url: "https://www.rfc-editor.org/rfc/rfc9110.html#section-4.2.4",
+  keyword: "語なし",
+  quote: "the use of the format \"user:password\" is deprecated.",
+  quoteVerified: true,
+  subject: "その他",
+  condition: "http / https の URI の userinfo に user:password 形式を使うとき",
+});
+
+export const rfc9110UserinfoSender = defineRequirement({
+  id: "rfc9110/userinfo/sender-must-not-generate",
+  title: "送信者は http と https の URI に userinfo を生成しない",
+  document: rfc9110,
+  section: "4.2.4",
+  url: "https://www.rfc-editor.org/rfc/rfc9110.html#section-4.2.4",
+  keyword: "MUST NOT",
+  quote: "A sender MUST NOT generate the userinfo subcomponent (and its \"@\" delimiter) when an \"http\" or \"https\" URI reference",
+  quoteVerified: true,
+  subject: "その他",
+  condition: "http / https の URI 参照をメッセージ内で生成するとき",
+});
+
+export const rfc9110UserinfoRecipient = defineRequirement({
+  id: "rfc9110/userinfo/recipient-treat-as-error",
+  title: "受信者は userinfo の存在を誤りとして扱う",
+  document: rfc9110,
+  section: "4.2.4",
+  url: "https://www.rfc-editor.org/rfc/rfc9110.html#section-4.2.4",
+  keyword: "SHOULD",
+  quote: "a recipient SHOULD parse for userinfo and treat its presence as an error;",
+  quoteVerified: true,
+  subject: "その他",
+  condition: "信頼できない出所の http / https の URI 参照を使う前",
+});
+
 export const requirements = [
   coreRequestValidation,
   coreRequestValidationError,
@@ -1525,4 +1655,14 @@ export const requirements = [
   coreRedirectUriHttpConfidential,
   coreRedirectUriNativeHttp,
   coreRedirectUriAlternateScheme,
+  rfc6749RedirectAbsolute,
+  rfc3986UserinfoDeprecated,
+  rfc3986SchemeLowercase,
+  rfc3986HostCaseInsensitive,
+  rfc3986HostLowercase,
+  rfc3986SimpleStringIdentical,
+  rfc3986SimpleStringCodepoint,
+  rfc9110UserinfoDeprecated,
+  rfc9110UserinfoSender,
+  rfc9110UserinfoRecipient,
 ] as const;

@@ -296,6 +296,7 @@ type PartsX = ReturnType<typeof UriParts.make>;
 
 const partsEqualExceptPort = (r: PartsX, u: PartsX) =>
   r.get("scheme").eq(u.get("scheme"))
+    .and(r.get("hasAuthority").eq(u.get("hasAuthority")))
     .and(r.get("host").eq(u.get("host")))
     .and(r.get("path").eq(u.get("path")))
     .and(r.get("query").eq(u.get("query")));
@@ -310,6 +311,8 @@ const withParts = (registered: UriX, requested: UriX, whenParsed: (r: PartsX, u:
     Err: () => bool(otherwise),
   });
 
+const isHttpLoopback = (p: PartsX) => p.get("scheme").eq(UriScheme.lit("http")).and(loopbackHosts.contains(p.get("host")));
+
 const isNativeClient = (client: ClientX) =>
   effectiveApplicationType.call(registeredClients.at(client).get("applicationType")).eq(ApplicationType.of("Native"));
 
@@ -321,7 +324,7 @@ const allowedByRegistration = (client: ClientX, uri: UriX) =>
         uri,
         (r, u) =>
           partsEqualExceptPort(r, u).and(
-            r.get("port").eq(u.get("port")).or(isNativeClient(client).and(loopbackHosts.contains(r.get("host")))),
+            r.get("port").eq(u.get("port")).or(isNativeClient(client).and(isHttpLoopback(r)).and(isHttpLoopback(u))),
           ),
         false,
       )),
@@ -332,7 +335,7 @@ export const redirectUriAllowed = invariant(
   {
     id: "session/invariant/redirect-uri-allowed",
     title:
-      "発行したコードの redirect_uri は、クライアントの登録済みの redirect_uri のどれかと、部品がすべて一致する。ポートの違いは、ネイティブクライアントのループバックだけが許される",
+      "発行したコードの redirect_uri は、クライアントの登録済みの redirect_uri のどれかと、部品がすべて一致する。ポートの違いは、ネイティブクライアントの http のループバックだけが許される",
     basis: [
       applies(rq.rfc9700ExactEqual),
       partial(rq.rfc9700RedirectExact, "例外を含む照合の結果を、登録内容と部品から確認する。"),
@@ -341,6 +344,8 @@ export const redirectUriAllowed = invariant(
       applies(rq.rfc8252RegisterCompleteRedirectUri),
       applies(rq.coreRedirectUriExact),
       applies(rq.dcrRedirectUrisExact),
+      partial(rq.rfc6749RedirectAbsolute, "発行したコードの redirect_uri が、絶対 URI として解釈できることだけを、登録済みの URI との部品の一致を通じて確認する。"),
+      byDecision(dc.loopbackExceptionHttpOnly),
       partial(rq.rfc8252RecordClientType, "登録した application_type を使って照合の結果を判定することだけを扱う。"),
       partial(rq.rfc8252ClaimedHttpsRegistration, "登録した application_type を使って照合の結果を判定することだけを扱う。"),
     ],
@@ -381,12 +386,13 @@ export const portVariesOnlyForNativeLoopback = invariant(
   "portVariesOnlyForNativeLoopback",
   {
     id: "session/invariant/port-varies-only-native-loopback",
-    title: "発行したコードの redirect_uri が、登録済みの redirect_uri とポートだけ異なるのは、ネイティブクライアントのループバックのときだけである",
+    title: "発行したコードの redirect_uri が、登録済みの redirect_uri とポートだけ異なるのは、ネイティブクライアントの http のループバックのときだけである",
     basis: [
       applies(rq.rfc9700PortException),
       applies(rq.rfc8252LoopbackExactExceptPort),
       applies(rq.rfc8252LoopbackPort),
       byDecision(dc.localhostPortException),
+      byDecision(dc.loopbackExceptionHttpOnly),
     ],
   },
   codes.keys().forall("codeId", (codeId) =>
@@ -398,7 +404,7 @@ export const portVariesOnlyForNativeLoopback = invariant(
           (r, u) =>
             partsEqualExceptPort(r, u)
               .and(r.get("port").neq(u.get("port")))
-              .implies(isNativeClient(codes.at(codeId).get("client")).and(loopbackHosts.contains(r.get("host")))),
+              .implies(isNativeClient(codes.at(codeId).get("client")).and(isHttpLoopback(r)).and(isHttpLoopback(u))),
           true,
         )),
     )),

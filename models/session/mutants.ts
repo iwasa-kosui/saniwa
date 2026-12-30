@@ -65,10 +65,33 @@ export const mutants: readonly Mutation[] = [
   {
     name: "webPortException",
     target: "portVariesOnlyForNativeLoopback",
-    summary: "ポート番号だけを無視する例外を、ネイティブクライアントに限らず web のクライアントにも適用する",
+    summary:
+      "ポート番号だけを無視する例外を、ネイティブクライアントに限らず web のクライアントにも適用する。登録時の規則を通らない登録として、web のクライアントに http のループバックの redirect_uri が登録されている",
+    apply: (m) => {
+      const excepted = rewriteFnBody(m, "redirectUriMatches", (e) =>
+        e.kind === "binary" && e.op === "eq" && e.right.kind === "enumLit" && e.right.member === "Native" ? constantTrue : e);
+      return {
+        ...excepted,
+        consts: excepted.consts.map((c) =>
+          c.name === "registeredClients"
+            ? {
+                ...c,
+                value: rewriteExpr(c.value, (e) =>
+                  e.kind === "setLit" && e.items.length === 1 && e.items.every((i) => i.kind === "strLit" && i.value === "https://127.0.0.1:8443/callback")
+                    ? { ...e, items: [...e.items, ...e.items.flatMap((i): Expr[] => (i.kind === "strLit" ? [{ ...i, value: "http://127.0.0.1:8080/callback" }] : []))] }
+                    : e),
+              }
+            : c),
+      };
+    },
+  },
+  {
+    name: "loopbackAnyScheme",
+    target: "portVariesOnlyForNativeLoopback",
+    summary: "ポート番号だけを無視する例外を、http に限らず、スキームに関係なくホストがループバックの URI に適用する",
     apply: (m) =>
-      rewriteFnBody(m, "redirectUriMatches", (e) =>
-        e.kind === "binary" && e.op === "eq" && e.right.kind === "enumLit" && e.right.member === "Native" ? constantTrue : e),
+      rewriteFnBody(m, "isHttpLoopbackUri", (e) =>
+        e.kind === "binary" && e.op === "eq" && e.left.kind === "field" && e.left.name === "scheme" ? constantTrue : e),
   },
   dropPartComparison("ignoreHostDifference", "host", "ポート以外の照合で、ホストの違いを無視する", "redirectUriAllowed"),
   dropPartComparison("ignorePathDifference", "path", "ポート以外の照合で、パスの違いを無視する", "redirectUriAllowed"),

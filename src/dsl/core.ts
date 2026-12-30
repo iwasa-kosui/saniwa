@@ -6,6 +6,7 @@ import type {
   Charset,
   ConstDef,
   Expr,
+  ExternContract,
   ExternDecl,
   FieldDecl,
   FnAbstraction,
@@ -29,7 +30,7 @@ import type {
   VariantDecl,
 } from "../ir/ir.ts";
 import { Ty } from "../ir/ir.ts";
-import { ConstraintId, DecisionId, DocumentId, Ident, IdValue, RequirementId, RuntimeKey, SectionRef, TypeName, VariantName } from "../ir/name.ts";
+import { ConstraintId, ContractClauseId, DecisionId, DocumentId, Ident, IdValue, RequirementId, RuntimeKey, SectionRef, TypeName, VariantName, VectorFile } from "../ir/name.ts";
 import type { NameError } from "../ir/name.ts";
 import type {
   Basis,
@@ -38,6 +39,7 @@ import type {
   DecisionDef,
   DocumentDef,
   Keyword,
+  KeywordNotice,
   Lack,
   NotAppliedDef,
   RequirementDef,
@@ -629,17 +631,28 @@ export interface DocumentSpec {
   readonly title: string;
   readonly version: string;
   readonly url: string;
-  readonly keywordNotice: {
-    readonly section: string;
-    readonly url: string;
-    readonly quote: string;
-    readonly quoteVerified: boolean;
-  };
+  readonly keywordNotice: DeclaredNoticeSpec | UndeclaredNoticeSpec;
+}
+
+export interface DeclaredNoticeSpec {
+  readonly section: string;
+  readonly url: string;
+  readonly quote: string;
+  readonly quoteVerified: boolean;
+}
+
+export interface UndeclaredNoticeSpec {
+  readonly undeclared: { readonly url: string; readonly note: string };
 }
 
 export interface DocumentHandle {
   readonly def: DocumentDef;
 }
+
+const noticeOf = (n: DeclaredNoticeSpec | UndeclaredNoticeSpec): KeywordNotice =>
+  "undeclared" in n
+    ? { kind: "none", url: n.undeclared.url, note: n.undeclared.note }
+    : { kind: "declared", section: unwrap(SectionRef.parse(n.section)), url: n.url, quote: n.quote, quoteVerified: n.quoteVerified };
 
 export const defineDocument = (s: DocumentSpec): DocumentHandle => ({
   def: {
@@ -647,12 +660,7 @@ export const defineDocument = (s: DocumentSpec): DocumentHandle => ({
     title: s.title,
     version: s.version,
     url: s.url,
-    keywordNotice: {
-      section: unwrap(SectionRef.parse(s.keywordNotice.section)),
-      url: s.keywordNotice.url,
-      quote: s.keywordNotice.quote,
-      quoteVerified: s.keywordNotice.quoteVerified,
-    },
+    keywordNotice: noticeOf(s.keywordNotice),
   },
 });
 
@@ -878,12 +886,23 @@ export const fn6 = <A, B, C, D, E, F, R>(
 const argOf = <A>(a: RawX | undefined, t: RawT): X<A> =>
   new X<A>((a ?? unreachable("引数が足りません")).expr, t);
 
+export interface ExternContractSpec {
+  readonly clauses: readonly { readonly id: string; readonly text: string }[];
+  readonly vectors: string;
+}
+
 export interface ExternSpec {
   readonly name: string;
   readonly summary: string;
   readonly runtime: string;
   readonly constraint: ConstraintSpec;
+  readonly contract?: ExternContractSpec;
 }
+
+const contractOf = (c: ExternContractSpec): ExternContract => ({
+  clauses: c.clauses.map((x) => ({ id: unwrap(ContractClauseId.parse(x.id)), text: x.text })),
+  vectors: unwrap(VectorFile.parse(c.vectors)),
+});
 
 export interface ExternHandle<R> {
   readonly decl: ExternDecl;
@@ -899,6 +918,7 @@ const makeExtern = <R>(s: ExternSpec, params: readonly (readonly [string, RawT])
     returns: ret.ty,
     runtime: unwrap(RuntimeKey.parse(s.runtime)),
     constraint: metaOf(s.constraint),
+    ...(s.contract === undefined ? {} : { contract: contractOf(s.contract) }),
   };
   const decl: ExternDecl = failure === undefined ? base : { ...base, failure: failure.ty };
   return { decl, name: decl.name, resultT };

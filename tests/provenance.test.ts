@@ -344,15 +344,19 @@ describe("セッションのモデルの要求", () => {
       "oidc-core",
       "oidc-dcr",
       "oidc-prompt-create",
+      "rfc3986",
       "rfc6749",
       "rfc7636",
       "rfc8252",
+      "rfc9110",
       "rfc9700",
     ]);
   });
 
-  it("強さの語の解釈の宣言が取得したデータに無い文書は、未照合として記録する", () => {
-    expect(sessionModule.documents.filter((d) => !d.keywordNotice.quoteVerified).map((d) => d.id).sort()).toEqual(["oidc-dcr", "rfc8252"]);
+  it("強さの語の解釈の宣言を持つ文書は、すべて照合済みで、宣言の無い文書は宣言なしと記録する", () => {
+    const declared = sessionModule.documents.flatMap((d) => (d.keywordNotice.kind === "declared" ? [d] : []));
+    expect(declared.filter((d) => d.keywordNotice.kind === "declared" && !d.keywordNotice.quoteVerified)).toEqual([]);
+    expect(sessionModule.documents.filter((d) => d.keywordNotice.kind === "none").map((d) => d.id)).toEqual(["rfc3986"]);
   });
 
   it("すべての変異の対象の不変条件は、要求か設計判断を根拠に持つ", () => {

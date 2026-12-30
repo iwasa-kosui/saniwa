@@ -45,8 +45,11 @@ export const checkProvenance = (m: Module, fail: Fail, coverage: boolean): void 
   for (const d of m.documents) {
     const loc = `文書 ${d.id}`;
     if (blank(d.title) || blank(d.version) || blank(d.url)) fail("invalidSource", loc, "名称、版、URL のいずれかが空です");
-    if (blank(d.keywordNotice.quote) || blank(d.keywordNotice.url)) {
+    if (d.keywordNotice.kind === "declared" && (blank(d.keywordNotice.quote) || blank(d.keywordNotice.url))) {
       fail("invalidSource", loc, "強さの語の解釈を宣言した節の引用か URL が空です");
+    }
+    if (d.keywordNotice.kind === "none" && (blank(d.keywordNotice.note) || blank(d.keywordNotice.url))) {
+      fail("invalidSource", loc, "強さの語の解釈の宣言が無いことの確認結果か URL が空です");
     }
   }
 
@@ -68,7 +71,11 @@ export const checkProvenance = (m: Module, fail: Fail, coverage: boolean): void 
     const loc = `要求 ${r.id}`;
     if (known.has(r.id)) fail("duplicateName", loc, "要求の識別子が重複しています");
     known.add(r.id);
-    if (!documents.has(r.document)) fail("undefinedReference", loc, `文書 ${r.document} が宣言されていません`);
+    const source = documents.get(r.document);
+    if (source === undefined) fail("undefinedReference", loc, `文書 ${r.document} が宣言されていません`);
+    else if (source.keywordNotice.kind === "none" && r.keyword !== "語なし") {
+      fail("invalidSource", loc, `文書 ${r.document} は強さの語の解釈を宣言していないため、強さの語を持つ要求を置けません`);
+    }
     if (!r.id.startsWith(`${r.document}/`)) fail("invalidSource", loc, `識別子は文書の識別子 ${r.document} と / で始まらなければなりません`);
     if (blank(r.title) || blank(r.quote) || blank(r.url) || blank(r.condition)) {
       fail("invalidSource", loc, "名称、引用、URL、条件のいずれかが空です");

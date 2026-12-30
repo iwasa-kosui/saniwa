@@ -21,10 +21,13 @@ Quint の検査は、次の抽象を前提にしている。抽象で置き換�
 
 ## 型の抽象
 
-- RedirectUri: URI 型 (スキームの制限なし、制約 session/redirect-uri/absolute の根拠 saniwa/redirect-uri/absolute-only)を代表値 11 個 (uri_callback、uri_callback_slash、uri_attacker、uri_http、uri_custom、uri_loopback、uri_loopback_port、uri_loopback_path、uri_loopback_host、uri_web_loopback、uri_web_loopback_port) に抽象。代表値以外の値と、型の制約 (長さ・文字集合・形式) の検査は範囲外。解釈できない URI と、解釈した結果が元の文字列と一致しない URI (大文字小文字、パーセントエンコード、既定のポート、IPv6 の別表記、userinfo、フラグメント) は代表値に無く、検査していない。完全一致と、ポート以外の部品の一致だけを扱う。
+- RedirectUri: URI 型 (スキームの制限なし、制約 session/redirect-uri/absolute の根拠 rfc6749/redirect-endpoint/absolute-uri)を代表値 11 個 (uri_callback、uri_callback_slash、uri_attacker、uri_http、uri_custom、uri_loopback、uri_loopback_port、uri_loopback_path、uri_loopback_host、uri_web_loopback、uri_web_loopback_port) に抽象。代表値以外の値と、型の制約 (長さ・文字集合・形式) の検査は範囲外。解釈できない URI (構文に合わない文字列、大文字を含むスキームとホスト、ホストの無い http) と、別表記の URI (大文字小文字、パーセントエンコード、既定のポートの明示、パスの無い URI、IPv6 の別表記) と、userinfo とフラグメントを含む URI は代表値に無く、検査していない。完全一致と、ポート以外の部品の一致だけを扱う。
 - UriScheme: 文字列型 (文字集合 ascii、制約 session/uri-parts/scheme の根拠 saniwa/redirect-uri/parts)を代表値 3 個 (scheme_https、scheme_http、scheme_custom) に抽象。代表値以外の値と、型の制約 (長さ・文字集合・形式) の検査は範囲外。スキームは3つの代表値だけを扱う。大文字小文字の違いと、他のスキームは検査していない。
 - UriHost: 文字列型 (文字集合 ascii、制約 session/uri-parts/host の根拠 saniwa/redirect-uri/parts)を代表値 6 個 (host_client、host_attacker、host_none、host_v4、host_v6、host_localhost) に抽象。代表値以外の値と、型の制約 (長さ・文字集合・形式) の検査は範囲外。ホストは6つの代表値だけを扱う。大文字小文字の違いと、ホストの接尾辞だけが異なる値と、IPv6 の別表記は検査していない。
 - UriPath: 文字列型 (文字集合 ascii、制約 session/uri-parts/path の根拠 saniwa/redirect-uri/parts)を代表値 3 個 (path_callback、path_callback_slash、path_other) に抽象。代表値以外の値と、型の制約 (長さ・文字集合・形式) の検査は範囲外。パスは3つの代表値だけを扱う。パーセントエンコードの違いと、ドット区間を含む値は検査していない。
+- UriPort: 文字列型 (文字集合 ascii、制約 session/uri-parts/port の根拠 saniwa/redirect-uri/parts)を代表値 4 個 (port_8080、port_9090、port_8443、port_9443) に抽象。代表値以外の値と、型の制約 (長さ・文字集合・形式) の検査は範囲外。ポートは4つの代表値だけを扱う。既定のポートの明示と、先頭に0を持つ値は検査していない。
+- UriUserinfo: 文字列型 (文字集合 ascii、制約 session/uri-parts/userinfo の根拠 saniwa/redirect-uri/parts)を代表値 1 個 (userinfo_user) に抽象。代表値以外の値と、型の制約 (長さ・文字集合・形式) の検査は範囲外。userinfo を持つ代表の URI は無い。userinfo の違いは検査していない。
+- UriFragment: 文字列型 (文字集合 ascii、制約 session/uri-parts/fragment の根拠 saniwa/redirect-uri/parts)を代表値 1 個 (fragment_frag) に抽象。代表値以外の値と、型の制約 (長さ・文字集合・形式) の検査は範囲外。フラグメントを持つ代表の URI は無い。フラグメントの違いは検査していない。
 - UriQuery: 文字列型 (文字集合 ascii、制約 session/uri-parts/query の根拠 saniwa/redirect-uri/parts)を代表値 1 個 (query_state) に抽象。代表値以外の値と、型の制約 (長さ・文字集合・形式) の検査は範囲外。クエリを持つ代表の URI は無い。クエリの違いは検査していない。
 - CodeVerifier: 文字列型 (文字集合 unreserved、長さ 43 以上、長さ 128 以下、制約 session/code-verifier/format の根拠 rfc7636/code-verifier/format)を代表値 3 個 (verifier_rfc、verifier_a、verifier_b) に抽象。代表値以外の値と、型の制約 (長さ・文字集合・形式) の検査は範囲外。code_verifier の形式の検査 (長さ 43 から 128、文字集合) は境界での検証として扱い、モデル検査では確認していない。
 - CodeChallenge: 文字列型 (文字集合 base64url、長さ 43 以上、長さ 43 以下、制約 session/code-challenge/format の根拠 rfc7636/s256/definition)を代表値 3 個 (challenge_rfc、challenge_a、challenge_b) に抽象。代表値以外の値と、型の制約 (長さ・文字集合・形式) の検査は範囲外。code_challenge の形式の検査は、モデル検査では確認していない。
@@ -436,7 +439,7 @@ redirect_uri の照合。登録済みの URI との完全一致と、ネイテ�
 - 有効なアクション: startRequestAction
 - 対象の不変条件: redirectUriAllowed、webSecureScheme、portVariesOnlyForNativeLoopback、invalidDestinationNotRedirected
 - 到達確認: reachCustomScheme
-- 変異: webPortException、ignoreHostDifference、ignorePathDifference、registerWebHttp
+- 変異: webPortException、loopbackAnyScheme、ignoreHostDifference、ignorePathDifference、registerWebHttp
 
 ### redirectUriExchange
 

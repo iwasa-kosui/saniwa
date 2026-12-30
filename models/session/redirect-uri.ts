@@ -44,8 +44,10 @@ import {
   SchemeLabel,
   UriError,
   UriHost,
+  UriFragment,
   UriParts,
   UriScheme,
+  UriUserinfo,
 } from "./types.ts";
 
 const param = <A>(name: string, t: T<A>): P<A> => [name, t];
@@ -78,7 +80,12 @@ export const registeredClients = constant(
       ClientId.lit("c3"),
       ClientRegistration.make({
         applicationType: some(ApplicationType.of("Native")),
-        redirectUris: setLit(RedirectUri, RedirectUri.lit("com.example.app:/callback"), RedirectUri.lit("http://127.0.0.1:8080/callback")),
+        redirectUris: setLit(
+          RedirectUri,
+          RedirectUri.lit("com.example.app:/callback"),
+          RedirectUri.lit("http://127.0.0.1:8080/callback"),
+          RedirectUri.lit("https://127.0.0.1:8443/callback"),
+        ),
       }),
     ],
     [
@@ -118,6 +125,7 @@ export const loopbackHosts = constant(
       partial(rq.dcrNativeSchemes, "loopback URL のホスト名だけを扱う。スキームは別の規則が扱う。"),
       partial(rq.rfc8252LoopbackPort, "loopback IP の IP リテラルを扱う。localhost は設計判断による。"),
       byDecision(dec.localhostPortException),
+      byDecision(dec.loopbackLiteralHosts),
     ],
   },
 );
@@ -138,6 +146,8 @@ export const uriExactMatch = fn2(
           applies(rq.coreRedirectUriExact),
           applies(rq.dcrRedirectUrisExact),
           partial(rq.rfc8252RegisterCompleteRedirectUri, "完全一致の判定だけを扱う。ループバックの例外は redirectUriMatches が扱う。"),
+          applies(rq.rfc3986SimpleStringIdentical),
+          partial(rq.rfc3986SimpleStringCodepoint, "文字列の等価判定だけを扱う。比較の単位は、実行時の言語の文字列の等価比較に委ねる。"),
         ],
       },
       left.eq(right),
@@ -148,12 +158,70 @@ export const interpretUri = extern1Failing(
   {
     name: "interpretUri",
     summary:
-      "redirect_uri をスキーム、ホスト、ポート、パス、クエリに分ける。解釈できないか、解釈した結果を元の形に組み立て直しても元の文字列に一致しなければ失敗を返す",
+      "redirect_uri を、スキーム、権限部の有無、userinfo、ホスト、ポート、パス、クエリ、フラグメントに分ける。構文に合わないか、スキームかホストに大文字を含むか、http と https でホストが無ければ、失敗を返す",
     runtime: "std.uri.parse",
     constraint: {
       id: "session/redirect-uri/interpret",
-      title: "redirect_uri を部品に分ける。元の文字列と一致しない解釈は失敗とする",
-      basis: [byDecision(dec.uriParts), byDecision(dec.canonicalUri)],
+      title: "redirect_uri を元の文字列の部分文字列に分ける。構文に合わない文字列と、小文字でないスキームとホストと、ホストの無い http は失敗とする",
+      basis: [
+        byDecision(dec.uriParts),
+        byDecision(dec.verbatimUri),
+        byDecision(dec.lowercaseSchemeAndHost),
+        byDecision(dec.httpRequiresHost),
+      ],
+    },
+    contract: {
+      vectors: "tests/vectors/uri-interpretation.json",
+      clauses: [
+        {
+          id: "syntax",
+          text: "入力は RFC 3986 の URI の構文 (scheme \":\" hier-part [\"?\" query] [\"#\" fragment]) に従う。従わなければ Unparseable を返す。スキームは ALPHA で始まり、ALPHA、DIGIT、+、-、. が続く。使える文字は、unreserved (英数字と -._~)、sub-delims (!$&'()*+,;=)、: と @ と / と ?、パーセントエンコードだけである。空白、制御文字、DEL、逆スラッシュ、二重引用符、< > ^ ` { | }、ASCII 以外の文字、角括弧 (IP リテラルの外) を含めば Unparseable を返す。空文字列と、スキームの無い相対参照も Unparseable を返す。",
+        },
+        {
+          id: "percent-encoding",
+          text: "% の後に16進数が2桁続かない入力は、スキーム以外のどの部品にあっても、Unparseable を返す。パーセントエンコードの16進数は、大文字と小文字のどちらも受け入れ、変えない。パーセントエンコードを復号しない。",
+        },
+        {
+          id: "verbatim",
+          text: "各部品は入力の部分文字列とする。正規化しない。大文字小文字、パーセントエンコード、既定のポートの明示、パスのドット、パスの無い URI、IPv4 と IPv6 の別表記を、入力のまま返す。部品を scheme、\":\"、権限部 (\"//\"、userinfo と \"@\"、ホスト、\":\" とポート)、パス、\"?\" とクエリ、\"#\" とフラグメントの順に並べると、入力に一致する。",
+        },
+        {
+          id: "authority",
+          text: "スキームの後の部分が // で始まれば、権限部があるとし (hasAuthority は真)、次の / か ? か # か入力の終わりまでを権限部とする。// で始まらなければ、権限部が無いとし (hasAuthority は偽)、userinfo は None、ホストは空文字列、ポートは None とし、残りをパスとする。権限部があってホストが空の URI (file:///x) は、権限部が無い URI (a:/x) と区別する。",
+        },
+        {
+          id: "userinfo",
+          text: "権限部に @ があれば、@ より前を userinfo (Some) とし、空文字列も Some とする。@ が無ければ None とする。@ が2つ以上あるか、userinfo に使えない文字を含めば Unparseable を返す。userinfo を拒否するかは、この関数の外の規則が決める。",
+        },
+        {
+          id: "host-name",
+          text: "角括弧で始まらないホストは、unreserved、sub-delims、パーセントエンコードだけから成る登録名とし、空でもよい。IPv4 の別表記 (127.1、2130706433、0x7f.0.0.1、127.000.000.001) は登録名として扱い、変えない。ホストとポートは最初の : で分ける。: が2つ以上あれば Unparseable を返す。",
+        },
+        {
+          id: "host-literal",
+          text: "[ で始まるホストは、対応する ] までを IP リテラルとし、角括弧を含めてホストとする。中身は RFC 3986 の IPv6address (:: による省略は1回まで、16進数は1桁から4桁、末尾に IPv4address を置ける) か IPvFuture でなければならない。違えば、] の後に : 以外の文字が続く場合も、Unparseable を返す。ゾーン ID は受け入れない。IPv6 の別表記 (0:0:0:0:0:0:0:1、::0001) は、変えずに返す。",
+        },
+        {
+          id: "port",
+          text: "ホストの後に : があれば、その後ろをポートとする。ポートは1桁以上の10進数で、値が0以上65535以下でなければならない。: の後ろが空、数字以外を含む、符号や 0x を含む、65535 を超える場合は、Unparseable を返す。先頭の0は残す。: が無ければ None とする。",
+        },
+        {
+          id: "query-fragment",
+          text: "最初の # より後ろをフラグメントとし、その前の最初の ? より後ろをクエリとする。? や # が無ければ None、あって後ろが空なら Some の空文字列とし、空と無しを区別する。クエリとフラグメントに使える文字は、pchar と / と ? である。フラグメントに # を含めば Unparseable を返す。",
+        },
+        {
+          id: "lowercase",
+          text: "スキームかホストに ASCII の大文字を含めば NotLowercase を返す。IPv6 の16進数と IPvFuture の v も対象とする。パーセントエンコードの16進数 (%4A など) は対象にしない。パス、クエリ、フラグメント、userinfo の大文字は対象にしない。大文字を小文字に変えない。",
+        },
+        {
+          id: "http-host",
+          text: "スキームが http か https のとき、権限部が無いか、ホストが空であれば MissingHost を返す。他のスキームは、権限部やホストが無くてもよい。",
+        },
+        {
+          id: "failure-order",
+          text: "複数の失敗が当てはまるときは、Unparseable、NotLowercase、MissingHost の順に優先して返す。構文に合わない入力には、他の2つを返さない。",
+        },
+      ],
     },
   },
   param("uri", RedirectUri),
@@ -175,7 +243,10 @@ export const parseRedirectUri = fn1(
       {
         id: "session/redirect-uri/interpretation",
         title: "解釈できない redirect_uri は、失敗として返す",
-        basis: [byDecision(dec.absoluteUriOnly), byDecision(dec.canonicalUri)],
+        basis: [
+          partial(rq.rfc6749RedirectAbsolute, "スキームを持つ URI の構文に合わない文字列を、失敗として返すことだけを扱う。フラグメントを含まない点は、登録時の規則が扱う。"),
+          byDecision(dec.verbatimUri),
+        ],
       },
     ),
 );
@@ -208,11 +279,11 @@ export const effectiveApplicationType = fn1(
 const unparseableNoMatch: ConstraintSpec = {
   id: "session/redirect-uri/unparseable-no-match",
   title: "解釈できない redirect_uri は、ループバックにも、ポート以外が一致するものにも当たらない",
-  basis: [byDecision(dec.canonicalUri)],
+  basis: [byDecision(dec.verbatimUri)],
 };
 
-export const isLoopbackUri = fn1(
-  spec("isLoopbackUri", "redirect_uri のホストがループバックのホストか判定する"),
+export const isHttpLoopbackUri = fn1(
+  spec("isHttpLoopbackUri", "redirect_uri のスキームが http で、ホストがループバックのホストか判定する"),
   param("uri", RedirectUri),
   boolT,
   (uri) =>
@@ -220,15 +291,17 @@ export const isLoopbackUri = fn1(
       Ok: arm("parts", (parts) =>
         constraint(
           {
-            id: "session/redirect-uri/loopback-host",
-            title: "redirect_uri のホストが、ループバックのホストである",
+            id: "session/redirect-uri/http-loopback",
+            title: "redirect_uri のスキームが http で、ホストが、ループバックのホストである",
             basis: [
               applies(rq.coreRedirectUriNativeHttp),
               partial(rq.rfc8252LoopbackPort, "loopback IP の IP リテラルを扱う。localhost は設計判断による。"),
               byDecision(dec.localhostPortException),
+              byDecision(dec.loopbackExceptionHttpOnly),
+              byDecision(dec.loopbackLiteralHosts),
             ],
           },
-          loopbackHosts.contains(parts.get("host")),
+          parts.get("scheme").eq(http).and(loopbackHosts.contains(parts.get("host"))),
         )),
       Err: because(unparseableNoMatch, () => bool(false)),
     }),
@@ -248,17 +321,18 @@ export const uriPartsEqualExceptPort = fn2(
           applies(rq.rfc8252LoopbackExactExceptPort),
           partial(rq.rfc9700PortException, "ポート以外が一致することだけを扱う。ポートを無視してよい対象は redirectUriMatches が決める。"),
           byDecision(dec.noUserinfo),
-          byDecision(dec.canonicalUri),
+          byDecision(dec.verbatimUri),
         ],
       },
       left.get("scheme").eq(right.get("scheme"))
+        .and(left.get("hasAuthority").eq(right.get("hasAuthority")))
         .and(left.get("host").eq(right.get("host")))
         .and(left.get("path").eq(right.get("path")))
         .and(left.get("query").eq(right.get("query")))
-        .and(left.get("userinfo").not())
-        .and(right.get("userinfo").not())
-        .and(left.get("fragment").not())
-        .and(right.get("fragment").not()),
+        .and(left.get("userinfo").eq(none(UriUserinfo)))
+        .and(right.get("userinfo").eq(none(UriUserinfo)))
+        .and(left.get("fragment").eq(none(UriFragment)))
+        .and(right.get("fragment").eq(none(UriFragment))),
     ),
 );
 
@@ -281,7 +355,7 @@ export const redirectUriEqualExceptPort = fn2(
 export const redirectUriMatches = fn3(
   spec(
     "redirectUriMatches",
-    "認可リクエストの redirect_uri が、登録済みの redirect_uri に一致するか判定する。登録済みの値との完全一致か、ネイティブクライアントのループバックでポートだけが異なる場合に一致とする",
+    "認可リクエストの redirect_uri が、登録済みの redirect_uri に一致するか判定する。登録済みの値との完全一致か、ネイティブクライアントの http のループバックでポートだけが異なる場合に一致とする",
   ),
   param("applicationType", ApplicationType),
   param("registered", RedirectUri),
@@ -292,17 +366,19 @@ export const redirectUriMatches = fn3(
       constraint(
         {
           id: "session/redirect-uri/loopback-port-exception",
-          title: "ネイティブクライアントのループバックの redirect_uri は、ポート番号だけを無視して一致とする",
+          title: "ネイティブクライアントの http のループバックの redirect_uri は、ポート番号だけを無視して一致とする",
           basis: [
             applies(rq.rfc9700PortException),
             applies(rq.rfc8252LoopbackPort),
             partial(rq.rfc9700RedirectExact, "例外の対象だけを扱う。例外を除く完全一致は uriExactMatch が扱う。"),
             partial(rq.rfc8252RegisterCompleteRedirectUri, "ループバックの例外の対象だけを扱う。"),
             byDecision(dec.localhostPortException),
+            byDecision(dec.loopbackExceptionHttpOnly),
           ],
         },
         applicationType.eq(native)
-          .and(isLoopbackUri.call(registered))
+          .and(isHttpLoopbackUri.call(registered))
+          .and(isHttpLoopbackUri.call(requested))
           .and(redirectUriEqualExceptPort.call(registered, requested)),
       ),
     ),
@@ -334,11 +410,16 @@ export const redirectUriFindings = ruleFn2(
         member: "UriInterpretable",
         constraint: {
           id: "session/registration/uri-interpretable",
-          title: "redirect_uri は、絶対 URI として解釈でき、解釈した結果が元の文字列と一致する",
+          title: "redirect_uri は、絶対 URI として解釈でき、スキームとホストが小文字で、http と https ではホストを持つ",
           basis: [
-            byDecision(dec.absoluteUriOnly),
-            byDecision(dec.canonicalUri),
+            partial(rq.rfc6749RedirectAbsolute, "スキームを持つ URI の構文に合うことだけを扱う。フラグメントを含まない点は、NoFragment の規則が扱う。"),
+            byDecision(dec.verbatimUri),
+            byDecision(dec.lowercaseSchemeAndHost),
+            byDecision(dec.httpRequiresHost),
             partial(rq.dcrVerifyConstraints, "登録する redirect_uri を判定できる形に解釈できることだけを扱う。"),
+            partial(rq.rfc3986SchemeLowercase, "スキームの正規形が小文字であることに合わせ、小文字のスキームだけを受け入れる。スキームを定める文書への要求は扱わない。"),
+            stricter(rq.rfc3986HostCaseInsensitive, "大文字小文字を区別しない扱いを採らない。大文字を含むホストを、小文字のホストと同じ送り先とみなさず、登録で拒否し、照合では文字列として区別する。"),
+            partial(rq.rfc3986HostLowercase, "小文字を使うことを、大文字を含むホストの拒否として扱う。生成と正規化はしない。"),
           ],
         },
         field: "redirectUris",
@@ -353,18 +434,23 @@ export const redirectUriFindings = ruleFn2(
             },
             field: "redirectUris",
             severity: "violation",
-            holds: parts.get("fragment").not(),
+            holds: parts.get("fragment").eq(none(UriFragment)),
           },
           {
             member: "NoUserinfo",
             constraint: {
               id: "session/registration/no-userinfo",
               title: "redirect_uri は userinfo を含まない",
-              basis: [byDecision(dec.noUserinfo)],
+              basis: [
+                byDecision(dec.noUserinfo),
+                stricter(rq.rfc9110UserinfoRecipient, "http と https に限らず、すべてのスキームの URI で、信頼できない出所かを問わず、userinfo を誤りとして扱う。SHOULD を例外なく適用する。"),
+                stricter(rq.rfc3986UserinfoDeprecated, "user:password の形式だけでなく、userinfo そのものを拒否する。"),
+                stricter(rq.rfc9110UserinfoDeprecated, "user:password の形式だけでなく、userinfo そのものを拒否する。"),
+              ],
             },
             field: "redirectUris",
             severity: "violation",
-            holds: parts.get("userinfo").not(),
+            holds: parts.get("userinfo").eq(none(UriUserinfo)),
           },
           {
             member: "WebNoHttp",
@@ -494,7 +580,7 @@ export const redirectUriFns = [
   parseRedirectUri,
   schemeLabelCount,
   effectiveApplicationType,
-  isLoopbackUri,
+  isHttpLoopbackUri,
   uriPartsEqualExceptPort,
   redirectUriEqualExceptPort,
   redirectUriMatches,

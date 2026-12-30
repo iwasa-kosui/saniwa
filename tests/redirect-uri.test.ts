@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { redirectRepresentatives, schemeRepresentatives, uriPartsTable } from "../models/session/abstractions.ts";
 import { sessionModule } from "../models/session/index.ts";
+import { mutants } from "../models/session/mutants.ts";
 import { evaluateExpr, evaluateFn, key, referenceExterns } from "../src/eval/eval.ts";
 import type { Value } from "../src/eval/eval.ts";
 import { evaluateRuleSet, Findings, RuleDefinitions } from "../src/eval/findings.ts";
@@ -118,19 +119,90 @@ describe("登録時の規則: クライアントの種別と URI のスキーム
     );
   });
 
-  it("解釈後の表記が元の文字列と一致しない URI は、解釈できない URI として扱う", () => {
+  it("スキームかホストに大文字を含む URI は、登録で拒否する。正規化はしない", () => {
     for (const uri of [
       "HTTPS://client.example/callback",
+      "Https://client.example/callback",
       "https://CLIENT.example/callback",
-      "https://client.example:443/callback",
-      "https://client.example",
-      "http://[0:0:0:0:0:0:0:1]:8080/callback",
-      "https://client.example/a/../callback",
+      "https://client.Example/callback",
+      "https://client.example.COM:8443/callback",
     ]) {
       const f = findingsOf("Web", [uri]);
       expect(f.violations, uri).toEqual([reg("uri-interpretable")]);
       expect(f.unevaluated.length, uri).toBeGreaterThan(0);
     }
+    expect(findingsOf("Native", ["COM.EXAMPLE.APP:/callback"]).violations).toEqual([reg("uri-interpretable")]);
+    expect(findingsOf("Native", ["http://LOCALHOST:8080/callback"]).violations).toEqual([reg("uri-interpretable")]);
+  });
+
+  it("パス、クエリ、パーセントエンコードの16進数の大文字は、拒否しない", () => {
+    expect(findingsOf("Web", ["https://client.example/Callback?A=1"]).violations).toEqual([]);
+    expect(findingsOf("Web", ["https://client.example/a%2Fb"]).violations).toEqual([]);
+    expect(findingsOf("Web", ["https://%4Alient.example/callback"]).violations).toEqual([]);
+  });
+
+  it("元の文字列のまま解釈できる正しい URI は、拒否しない", () => {
+    for (const uri of [
+      "https://client.example",
+      "https://client.example:443/callback",
+      "https://client.example/a/../callback",
+      "https://client.example/callback?a='b'",
+      "https://client.example//callback",
+    ]) {
+      expect(findingsOf("Web", [uri]), uri).toEqual({ violations: [], warnings: [], unevaluated: [] });
+    }
+  });
+
+  it("native は、既定のポートを明示した http のループバックと、任意のポートを登録できる", () => {
+    for (const uri of ["http://127.0.0.1:80/callback", "http://127.0.0.1:65535/callback", "http://[::1]:80/callback", "http://127.0.0.1/callback"]) {
+      expect(findingsOf("Native", [uri]), uri).toEqual({ violations: [], warnings: [], unevaluated: [] });
+    }
+  });
+
+  it("構文に合わない文字列は、解釈できない URI として拒否する", () => {
+    for (const uri of [
+      "https://client.example/call back",
+      "https://client.example\\callback",
+      "https://client.example/%zz",
+      "https://client.example:/callback",
+      "https://client.example:65536/callback",
+      "https://client.example/call\tback",
+      "https://client.example/\u0000",
+      "https://cli\u00ebnt.example/callback",
+    ]) {
+      expect(findingsOf("Web", [uri]).violations, uri).toEqual([reg("uri-interpretable")]);
+    }
+  });
+
+  it("http と https は、権限部かホストが無い URI を拒否する", () => {
+    for (const uri of ["https:/callback", "https:callback", "https:///callback", "https://:8443/callback", "http://"]) {
+      expect(findingsOf("Web", [uri]).violations, uri).toEqual([reg("uri-interpretable")]);
+    }
+    expect(findingsOf("Native", ["http:///callback"]).violations).toEqual([reg("uri-interpretable")]);
+  });
+
+  it("native の http は、ループバックの別表記を拒否する", () => {
+    for (const uri of [
+      "http://127.1:8080/callback",
+      "http://2130706433:8080/callback",
+      "http://0x7f.0.0.1:8080/callback",
+      "http://0177.0.0.1:8080/callback",
+      "http://127.000.000.001:8080/callback",
+      "http://[0:0:0:0:0:0:0:1]:8080/callback",
+      "http://[::0001]:8080/callback",
+      "http://[::ffff:127.0.0.1]:8080/callback",
+      "http://127.0.0.1.attacker.example:8080/callback",
+    ]) {
+      expect(findingsOf("Native", [uri]).violations, uri).toEqual([reg("native-http-loopback-only")]);
+    }
+  });
+
+  it("https と独自スキームは、ホストがループバックでも登録できる。ポートの例外の対象にはならない", () => {
+    for (const declared of ["Web", "Native"] as const) {
+      expect(findingsOf(declared, ["https://127.0.0.1:8443/callback"]).violations, declared).toEqual([]);
+    }
+    expect(findingsOf("Native", ["com.example.app://127.0.0.1:8080/callback"])).toEqual({ violations: [], warnings: [], unevaluated: [] });
+    expect(findingsOf("Native", ["https://localhost:8443/callback"]).violations).toEqual([]);
   });
 
   it("redirect_uri を1つも登録しない登録は、違反とする", () => {
@@ -225,6 +297,33 @@ describe("照合の規則: 具体的な文字列", () => {
     expect(matches("Native", loopback, loopback)).toBe(true);
     expect(matches("Native", "http://[::1]:8080/callback", "http://[::1]:9090/callback")).toBe(true);
     expect(matches("Native", "http://localhost:8080/callback", "http://localhost:9090/callback")).toBe(true);
+  });
+
+  it("native のループバックは、既定のポートを明示した URI も、任意のポートの URI と一致とする", () => {
+    expect(matches("Native", "http://127.0.0.1:80/callback", "http://127.0.0.1:9090/callback")).toBe(true);
+    expect(matches("Native", loopback, "http://127.0.0.1:80/callback")).toBe(true);
+    expect(matches("Native", "http://127.0.0.1:80/callback", "http://127.0.0.1:80/callback")).toBe(true);
+  });
+
+  it("ポートの例外は、登録側と要求側の両方が http のループバックのときだけ適用する", () => {
+    expect(matches("Native", "https://127.0.0.1:8443/callback", "https://127.0.0.1:9443/callback")).toBe(false);
+    expect(matches("Native", "https://localhost:8443/callback", "https://localhost:9443/callback")).toBe(false);
+    expect(matches("Native", "https://[::1]:8443/callback", "https://[::1]:9443/callback")).toBe(false);
+    expect(matches("Native", "https://127.0.0.1:8443/callback", "https://127.0.0.1/callback")).toBe(false);
+    expect(matches("Native", "com.example.app://127.0.0.1:8080/callback", "com.example.app://127.0.0.1:9090/callback")).toBe(false);
+    expect(matches("Native", "com.example.app://localhost:8080/callback", "com.example.app://localhost:9090/callback")).toBe(false);
+    expect(matches("Native", "https://127.0.0.1:8443/callback", "https://127.0.0.1:8443/callback")).toBe(true);
+    expect(matches("Native", loopback, "https://127.0.0.1:9090/callback")).toBe(false);
+    expect(matches("Native", "https://127.0.0.1:8080/callback", "http://127.0.0.1:9090/callback")).toBe(false);
+  });
+
+  it("ループバックの別表記は、ブラウザが 127.0.0.1 と解釈しても、ポートの例外の対象にしない", () => {
+    expect(matches("Native", "http://127.1:8080/callback", "http://127.1:9090/callback")).toBe(false);
+    expect(matches("Native", "http://2130706433:8080/callback", "http://2130706433:9090/callback")).toBe(false);
+    expect(matches("Native", "http://0x7f.0.0.1:8080/callback", "http://0x7f.0.0.1:9090/callback")).toBe(false);
+    expect(matches("Native", "http://[0:0:0:0:0:0:0:1]:8080/callback", "http://[0:0:0:0:0:0:0:1]:9090/callback")).toBe(false);
+    expect(matches("Native", "http://[::ffff:127.0.0.1]:8080/callback", "http://[::ffff:127.0.0.1]:9090/callback")).toBe(false);
+    expect(matches("Native", "http://127.1:8080/callback", "http://127.1:8080/callback")).toBe(true);
   });
 
   it("native のループバックは、ポートの有無の違いもポートの違いとして許す", () => {
@@ -340,16 +439,17 @@ describe("照合の規則: 具体的な文字列", () => {
 
 describe("照合の規則: 代表の URI の全組み合わせで、部品から求めた判定と一致する", () => {
   const partsOf = (value: string) => {
-    const u = URL.parse(value);
-    if (u === null) throw new Error(`解釈できません: ${value}`);
-    return { scheme: u.protocol, host: u.hostname, port: u.port, path: u.pathname, search: u.search };
+    const m = /^([a-z.]+):(?:\/\/([^/:]*)(?::([0-9]+))?)?(\/[^?#]*)(\?[^#]*)?$/u.exec(value);
+    if (m === null) throw new Error(`代表の URI の形式ではありません: ${value}`);
+    return { scheme: m[1] ?? "", host: m[2] ?? "", port: m[3] ?? "", path: m[4] ?? "", search: m[5] ?? "" };
   };
   const loopbackHosts = ["127.0.0.1", "[::1]", "localhost"];
   const oracle = (type: "Web" | "Native", registered: string, requested: string): boolean => {
     const r = partsOf(registered);
     const u = partsOf(requested);
     const same = r.scheme === u.scheme && r.host === u.host && r.path === u.path && r.search === u.search;
-    return same && (r.port === u.port || (type === "Native" && loopbackHosts.includes(r.host)));
+    const httpLoopback = (p: { scheme: string; host: string }) => p.scheme === "http" && loopbackHosts.includes(p.host);
+    return same && (r.port === u.port || (type === "Native" && httpLoopback(r) && httpLoopback(u)));
   };
 
   it("web と native のどちらでも、判定が一致する", () => {
@@ -364,69 +464,87 @@ describe("照合の規則: 代表の URI の全組み合わせで、部品から
   });
 });
 
+const fieldsOfOk = (parts: Value): Readonly<Record<string, Value>> => {
+  if (typeof parts !== "object" || !("tag" in parts) || parts.tag !== "Ok" || parts.payload === undefined || typeof parts.payload !== "object" || !("fields" in parts.payload)) {
+    throw new Error("解釈に失敗しました");
+  }
+  return parts.payload.fields;
+};
+
+const textOf = (option: Value | undefined): string | undefined =>
+  typeof option === "object" && "payload" in option && typeof option.payload === "string" ? option.payload : undefined;
+
+const rebuild = (f: Readonly<Record<string, Value>>): string => {
+  const userinfo = textOf(f.userinfo);
+  const port = textOf(f.port);
+  const query = textOf(f.query);
+  const fragment = textOf(f.fragment);
+  const authority = f.hasAuthority === true ? `//${userinfo === undefined ? "" : `${userinfo}@`}${String(f.host)}${port === undefined ? "" : `:${port}`}` : "";
+  return `${String(f.scheme)}:${authority}${String(f.path)}${query === undefined ? "" : `?${query}`}${fragment === undefined ? "" : `#${fragment}`}`;
+};
+
 describe("URI の解釈", () => {
   const parse = (uri: string): Value => {
     const r = evaluateFn(sessionModule, referenceExterns, "parseRedirectUri", [uri]);
     if (!r.ok) throw new Error(r.error.message);
     return r.value;
   };
+  const parts = (over: Readonly<Record<string, Value>>): Value =>
+    tag(
+      "Ok",
+      record({
+        scheme: "https",
+        hasAuthority: true,
+        userinfo: tag("None"),
+        host: "client.example",
+        port: tag("None"),
+        path: "/cb",
+        query: tag("None"),
+        fragment: tag("None"),
+        ...over,
+      }),
+    );
 
-  it("スキーム、ホスト、ポート、パス、クエリに分ける", () => {
+  it("スキーム、権限部の有無、userinfo、ホスト、ポート、パス、クエリ、フラグメントに分ける", () => {
     expect(parse("http://127.0.0.1:8080/callback?a=1")).toEqual(
-      tag(
-        "Ok",
-        record({
-          scheme: "http",
-          host: "127.0.0.1",
-          port: tag("Some", 8080),
-          path: "/callback",
-          query: tag("Some", "a=1"),
-          userinfo: false,
-          fragment: false,
-        }),
-      ),
+      parts({ scheme: "http", host: "127.0.0.1", port: tag("Some", "8080"), path: "/callback", query: tag("Some", "a=1") }),
     );
     expect(parse("com.example.app:/callback")).toEqual(
-      tag(
-        "Ok",
-        record({ scheme: "com.example.app", host: "", port: tag("None"), path: "/callback", query: tag("None"), userinfo: false, fragment: false }),
-      ),
+      parts({ scheme: "com.example.app", hasAuthority: false, host: "", path: "/callback" }),
     );
-    expect(parse("http://[::1]/cb")).toEqual(
-      tag("Ok", record({ scheme: "http", host: "[::1]", port: tag("None"), path: "/cb", query: tag("None"), userinfo: false, fragment: false })),
+    expect(parse("http://[::1]/cb")).toEqual(parts({ scheme: "http", host: "[::1]" }));
+    expect(parse("https://u:p@client.example/cb#f")).toEqual(
+      parts({ userinfo: tag("Some", "u:p"), fragment: tag("Some", "f") }),
     );
   });
 
-  it("解釈できない文字列と、元の文字列と一致しない解釈を、失敗の種類を分けて返す", () => {
+  it("構文に合わない文字列と、小文字でないスキームとホストと、ホストの無い http を、失敗の種類を分けて返す", () => {
     expect(parse("/relative")).toEqual(tag("Err", tag("Unparseable")));
     expect(parse("http://127.0.0.1:99999/cb")).toEqual(tag("Err", tag("Unparseable")));
-    expect(parse("HTTP://127.0.0.1/cb")).toEqual(tag("Err", tag("NotCanonical")));
-    expect(parse("http://[0:0:0:0:0:0:0:1]/cb")).toEqual(tag("Err", tag("NotCanonical")));
-    expect(parse("https://client.example")).toEqual(tag("Err", tag("NotCanonical")));
+    expect(parse("HTTP://127.0.0.1/cb")).toEqual(tag("Err", tag("NotLowercase")));
+    expect(parse("http://[::FFFF]/cb")).toEqual(tag("Err", tag("NotLowercase")));
+    expect(parse("https:/cb")).toEqual(tag("Err", tag("MissingHost")));
   });
 
-  it("空のクエリと空のフラグメントも、部品に残る", () => {
-    const withEmptyQuery = parse("https://client.example/cb?");
-    expect(withEmptyQuery).toEqual(
-      tag("Ok", record({ scheme: "https", host: "client.example", port: tag("None"), path: "/cb", query: tag("Some", ""), userinfo: false, fragment: false })),
-    );
-    const withEmptyFragment = parse("https://client.example/cb#");
-    expect(withEmptyFragment).toMatchObject({ payload: { fields: { fragment: true } } });
+  it("正規化しない。パスの無い URI、既定のポートの明示、別表記の IPv6 は、そのまま部品に残る", () => {
+    expect(parse("https://client.example")).toEqual(parts({ path: "" }));
+    expect(parse("https://client.example:443/cb")).toEqual(parts({ port: tag("Some", "443") }));
+    expect(parse("http://[0:0:0:0:0:0:0:1]/cb")).toEqual(parts({ scheme: "http", host: "[0:0:0:0:0:0:0:1]" }));
+  });
+
+  it("空のクエリと空のフラグメントを、無いものと区別して部品に残す", () => {
+    expect(parse("https://client.example/cb?")).toEqual(parts({ query: tag("Some", "") }));
+    expect(parse("https://client.example/cb#")).toEqual(parts({ fragment: tag("Some", "") }));
+    expect(parse("https://client.example/cb")).toEqual(parts({}));
+  });
+
+  it("権限部の無い URI と、ホストが空の権限部を持つ URI を区別する", () => {
+    expect(parse("com.example.app:/cb")).toEqual(parts({ scheme: "com.example.app", hasAuthority: false, host: "" }));
+    expect(parse("com.example.app:///cb")).toEqual(parts({ scheme: "com.example.app", hasAuthority: true, host: "" }));
   });
 
   it("部品を元の形に組み立て直すと、元の文字列に一致する", () => {
-    for (const [, value] of redirectRepresentatives) {
-      const parts = parse(value);
-      if (typeof parts !== "object" || !("tag" in parts) || parts.payload === undefined || typeof parts.payload !== "object" || !("fields" in parts.payload)) {
-        throw new Error(`解釈に失敗しました: ${value}`);
-      }
-      const f = parts.payload.fields;
-      const port = f.port;
-      const query = f.query;
-      const authority = f.host === "" ? "" : `//${String(f.host)}${typeof port === "object" && "payload" in port ? `:${String(port.payload)}` : ""}`;
-      const q = typeof query === "object" && "payload" in query ? `?${String(query.payload)}` : "";
-      expect(`${String(f.scheme)}:${authority}${String(f.path)}${q}`, value).toBe(value);
-    }
+    for (const [, value] of redirectRepresentatives) expect(rebuild(fieldsOfOk(parse(value))), value).toBe(value);
   });
 });
 
@@ -492,30 +610,16 @@ describe("ポート以外が元の文字列として一致することの保証"
     return typeof r.value === "object" && "tag" in r.value && r.value.tag === "Ok" ? r.value.payload : undefined;
   };
 
-  const rebuilt = (parts: Value): string => {
-    if (typeof parts !== "object" || !("fields" in parts)) throw new Error("レコードではありません");
-    const f = parts.fields;
-    const port = f.port;
-    const query = f.query;
-    const userinfo = f.userinfo === true ? "user@" : "";
-    const portText = typeof port === "object" && "payload" in port ? `:${String(port.payload)}` : "";
-    const queryText = typeof query === "object" && "payload" in query ? `?${String(query.payload)}` : "";
-    const fragment = f.fragment === true ? "#" : "";
-    return `${String(f.scheme)}://${userinfo}${String(f.host)}${portText}${String(f.path)}${queryText}${fragment}`;
-  };
-
-  it("解釈できた URI は、部品を元の形に組み立て直すと、元の文字列に一致する。userinfo とフラグメントの中身を除く", () => {
+  it("解釈できた URI は、部品を元の形に組み立て直すと、元の文字列に一致する", () => {
     let interpreted = 0;
     for (const uri of corpus) {
-      const parts = parsed(uri);
-      if (parts === undefined) continue;
+      const p = parsed(uri);
+      if (p === undefined) continue;
       interpreted += 1;
-      const withoutUserinfo = uri.replace("user@", "");
-      const withoutFragment = withoutUserinfo.replace(/#.*$/u, "");
-      const original = rebuilt(parts);
-      expect(original.replace("user@", "").replace(/#$/u, ""), uri).toBe(withoutFragment);
+      if (typeof p !== "object" || !("fields" in p)) throw new Error("レコードではありません");
+      expect(rebuild(p.fields), uri).toBe(uri);
     }
-    expect(interpreted).toBeGreaterThan(100);
+    expect(interpreted).toBeGreaterThan(300);
     expect(interpreted).toBeLessThan(corpus.length);
   });
 
@@ -545,5 +649,60 @@ describe("ポート以外が元の文字列として一致することの保証"
         expect(r.ok && r.value, `${a} と ${b}`).toBe(false);
       }
     }
+  });
+});
+
+describe("ポートの例外をスキームに関係なく適用する変異", () => {
+  const mutant = mutants.find((m) => m.name === "loopbackAnyScheme");
+  const mutatedMatches = (registered: string, requested: string): boolean => {
+    if (mutant === undefined) throw new Error("変異 loopbackAnyScheme がありません");
+    const r = evaluateFn(mutant.apply(sessionModule), referenceExterns, "redirectUriMatches", [tag("Native"), registered, requested]);
+    if (!r.ok) throw new Error(r.error.message);
+    return r.value === true;
+  };
+
+  it("検出する不変条件と、検査範囲を持つ", () => {
+    expect(mutant?.target).toBe("portVariesOnlyForNativeLoopback");
+    expect(sessionModule.scopes.some((s) => s.mutants.some((m) => m === "loopbackAnyScheme"))).toBe(true);
+  });
+
+  it("変異すると、https と独自スキームのループバックでも、ポートの違いを一致とする", () => {
+    expect(mutatedMatches("https://127.0.0.1:8443/callback", "https://127.0.0.1:9443/callback")).toBe(true);
+    expect(mutatedMatches("com.example.app://127.0.0.1:8080/callback", "com.example.app://127.0.0.1:9090/callback")).toBe(true);
+    expect(matches("Native", "https://127.0.0.1:8443/callback", "https://127.0.0.1:9443/callback")).toBe(false);
+  });
+
+  it("変異しても、ループバック以外のホストは、ポートの違いを一致としない", () => {
+    expect(mutatedMatches("https://client.example:8443/callback", "https://client.example:9443/callback")).toBe(false);
+  });
+
+  it("モデルの native のクライアントは、https のループバックの redirect_uri を登録し、変異を検出できる", () => {
+    const registered = sessionModule.consts.find((c) => c.name === "registeredClients");
+    if (registered === undefined) throw new Error("registeredClients がありません");
+    expect(JSON.stringify(registered.value)).toContain("https://127.0.0.1:8443/callback");
+    const scope = sessionModule.scopes.find((s) => s.name === "redirectUriMatch");
+    expect(JSON.stringify(scope?.values)).toContain("https://127.0.0.1:9443/callback");
+  });
+});
+
+describe("ポートの例外を web にも適用する変異", () => {
+  const mutant = mutants.find((m) => m.name === "webPortException");
+  const mutatedMatches = (type: "Web" | "Native", registered: string, requested: string): boolean => {
+    if (mutant === undefined) throw new Error("変異 webPortException がありません");
+    const r = evaluateFn(mutant.apply(sessionModule), referenceExterns, "redirectUriMatches", [tag(type), registered, requested]);
+    if (!r.ok) throw new Error(r.error.message);
+    return r.value === true;
+  };
+
+  it("変異すると、web のクライアントでも、http のループバックはポートの違いを一致とする", () => {
+    expect(mutatedMatches("Web", "http://127.0.0.1:8080/callback", "http://127.0.0.1:9090/callback")).toBe(true);
+    expect(matches("Web", "http://127.0.0.1:8080/callback", "http://127.0.0.1:9090/callback")).toBe(false);
+  });
+
+  it("変異しても、https のループバックは、ポートの違いを一致としない。変異が検出されるには、web のクライアントの http のループバックの登録が要る", () => {
+    expect(mutatedMatches("Web", "https://127.0.0.1:8443/callback", "https://127.0.0.1:9443/callback")).toBe(false);
+    const registered = mutant?.apply(sessionModule).consts.find((c) => c.name === "registeredClients");
+    expect(JSON.stringify(registered?.value)).toContain("http://127.0.0.1:8080/callback");
+    expect(JSON.stringify(sessionModule.consts.find((c) => c.name === "registeredClients")?.value).split("http://127.0.0.1:8080/callback").length).toBe(2);
   });
 });

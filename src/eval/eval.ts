@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { Expr, Module } from "../ir/ir.ts";
 import { Result } from "../result.ts";
+import { splitUri } from "./uri.ts";
 
 export type Value =
   | boolean
@@ -45,25 +46,24 @@ const variantOf = (tag: string, payload?: Value): Value =>
 const noneValue: Value = variantOf("None");
 const someValue = (payload: Value): Value => variantOf("Some", payload);
 
-const uriFailure = (tag: "Unparseable" | "NotCanonical"): Result<never, EvalError> =>
-  Result.err({ message: tag, failure: variantOf(tag) });
+const optionOf = (text: string | undefined): Value => (text === undefined ? noneValue : someValue(text));
 
 const interpretUri = (text: Value | undefined): Result<Value, EvalError> => {
   if (typeof text !== "string") return fail("文字列ではありません");
-  const u = URL.parse(text);
-  if (u === null) return uriFailure("Unparseable");
-  if (u.href !== text) return uriFailure("NotCanonical");
-  const beforeFragment = text.split("#", 1)[0] ?? text;
+  const split = splitUri(text);
+  if (!split.ok) return Result.err({ message: split.error, failure: variantOf(split.error) });
+  const c = split.value;
   return Result.ok({
     kind: "record",
     fields: {
-      scheme: u.protocol.slice(0, -1),
-      host: u.hostname,
-      port: u.port === "" ? noneValue : someValue(Number(u.port)),
-      path: u.pathname,
-      query: beforeFragment.includes("?") ? someValue(u.search.slice(1)) : noneValue,
-      userinfo: u.username !== "" || u.password !== "",
-      fragment: text.includes("#"),
+      scheme: c.scheme,
+      hasAuthority: c.hasAuthority,
+      userinfo: optionOf(c.userinfo),
+      host: c.host,
+      port: optionOf(c.port),
+      path: c.path,
+      query: optionOf(c.query),
+      fragment: optionOf(c.fragment),
     },
   });
 };

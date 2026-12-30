@@ -7,7 +7,6 @@ import {
   err,
   ifElse,
   int,
-  intT,
   ModelDefinitionError,
   none,
   ok,
@@ -30,10 +29,13 @@ import {
   RedirectUri,
   UriError,
   UriHost,
+  UriFragment,
   UriParts,
   UriPath,
+  UriPort,
   UriQuery,
   UriScheme,
+  UriUserinfo,
 } from "./types.ts";
 
 export const verifierRepresentatives = [
@@ -60,21 +62,22 @@ type UriLabel = (typeof redirectRepresentatives)[number][0];
 
 export const uriPartsTable: readonly (readonly [UriLabel, {
   readonly scheme: string;
+  readonly hasAuthority: boolean;
   readonly host: string;
-  readonly port: number | undefined;
+  readonly port: string | undefined;
   readonly path: string;
 }])[] = [
-  ["uri_callback", { scheme: "https", host: "client.example", port: undefined, path: "/callback" }],
-  ["uri_callback_slash", { scheme: "https", host: "client.example", port: undefined, path: "/callback/" }],
-  ["uri_attacker", { scheme: "https", host: "attacker.example", port: undefined, path: "/callback" }],
-  ["uri_http", { scheme: "http", host: "client.example", port: undefined, path: "/callback" }],
-  ["uri_custom", { scheme: "com.example.app", host: "", port: undefined, path: "/callback" }],
-  ["uri_loopback", { scheme: "http", host: "127.0.0.1", port: 8080, path: "/callback" }],
-  ["uri_loopback_port", { scheme: "http", host: "127.0.0.1", port: 9090, path: "/callback" }],
-  ["uri_loopback_path", { scheme: "http", host: "127.0.0.1", port: 8080, path: "/other" }],
-  ["uri_loopback_host", { scheme: "http", host: "localhost", port: 8080, path: "/callback" }],
-  ["uri_web_loopback", { scheme: "https", host: "127.0.0.1", port: 8443, path: "/callback" }],
-  ["uri_web_loopback_port", { scheme: "https", host: "127.0.0.1", port: 9443, path: "/callback" }],
+  ["uri_callback", { scheme: "https", hasAuthority: true, host: "client.example", port: undefined, path: "/callback" }],
+  ["uri_callback_slash", { scheme: "https", hasAuthority: true, host: "client.example", port: undefined, path: "/callback/" }],
+  ["uri_attacker", { scheme: "https", hasAuthority: true, host: "attacker.example", port: undefined, path: "/callback" }],
+  ["uri_http", { scheme: "http", hasAuthority: true, host: "client.example", port: undefined, path: "/callback" }],
+  ["uri_custom", { scheme: "com.example.app", hasAuthority: false, host: "", port: undefined, path: "/callback" }],
+  ["uri_loopback", { scheme: "http", hasAuthority: true, host: "127.0.0.1", port: "8080", path: "/callback" }],
+  ["uri_loopback_port", { scheme: "http", hasAuthority: true, host: "127.0.0.1", port: "9090", path: "/callback" }],
+  ["uri_loopback_path", { scheme: "http", hasAuthority: true, host: "127.0.0.1", port: "8080", path: "/other" }],
+  ["uri_loopback_host", { scheme: "http", hasAuthority: true, host: "localhost", port: "8080", path: "/callback" }],
+  ["uri_web_loopback", { scheme: "https", hasAuthority: true, host: "127.0.0.1", port: "8443", path: "/callback" }],
+  ["uri_web_loopback_port", { scheme: "https", hasAuthority: true, host: "127.0.0.1", port: "9443", path: "/callback" }],
 ];
 
 export const schemeRepresentatives = [
@@ -97,6 +100,17 @@ export const pathRepresentatives = [
   ["path_callback_slash", "/callback/"],
   ["path_other", "/other"],
 ] as const;
+
+export const portRepresentatives = [
+  ["port_8080", "8080"],
+  ["port_9090", "9090"],
+  ["port_8443", "8443"],
+  ["port_9443", "9443"],
+] as const;
+
+export const userinfoRepresentatives = [["userinfo_user", "user"]] as const;
+
+export const fragmentRepresentatives = [["fragment_frag", "frag"]] as const;
 
 export const queryRepresentatives = [["query_state", "state=1"]] as const;
 
@@ -134,7 +148,7 @@ export const typeAbstractions = [
     RedirectUri,
     redirectRepresentatives.map(([label, value]) => [label, value] as const),
     [
-      "解釈できない URI と、解釈した結果が元の文字列と一致しない URI (大文字小文字、パーセントエンコード、既定のポート、IPv6 の別表記、userinfo、フラグメント) は代表値に無く、検査していない。完全一致と、ポート以外の部品の一致だけを扱う。",
+      "解釈できない URI (構文に合わない文字列、大文字を含むスキームとホスト、ホストの無い http) と、別表記の URI (大文字小文字、パーセントエンコード、既定のポートの明示、パスの無い URI、IPv6 の別表記) と、userinfo とフラグメントを含む URI は代表値に無く、検査していない。完全一致と、ポート以外の部品の一致だけを扱う。",
     ],
     {
       id: "session/model/redirect-uri-representatives",
@@ -169,6 +183,36 @@ export const typeAbstractions = [
     {
       id: "session/model/uri-path-representatives",
       title: "URI のパスを代表値で検査する",
+      basis: [byDecision(uriPartsRepresentatives)],
+    },
+  ),
+  abstractRepresentatives(
+    UriPort,
+    portRepresentatives.map(([label, value]) => [label, value] as const),
+    ["ポートは4つの代表値だけを扱う。既定のポートの明示と、先頭に0を持つ値は検査していない。"],
+    {
+      id: "session/model/uri-port-representatives",
+      title: "URI のポートを代表値で検査する",
+      basis: [byDecision(uriPartsRepresentatives)],
+    },
+  ),
+  abstractRepresentatives(
+    UriUserinfo,
+    userinfoRepresentatives.map(([label, value]) => [label, value] as const),
+    ["userinfo を持つ代表の URI は無い。userinfo の違いは検査していない。"],
+    {
+      id: "session/model/uri-userinfo-representatives",
+      title: "URI の userinfo を代表値で検査する",
+      basis: [byDecision(uriPartsRepresentatives)],
+    },
+  ),
+  abstractRepresentatives(
+    UriFragment,
+    fragmentRepresentatives.map(([label, value]) => [label, value] as const),
+    ["フラグメントを持つ代表の URI は無い。フラグメントの違いは検査していない。"],
+    {
+      id: "session/model/uri-fragment-representatives",
+      title: "URI のフラグメントを代表値で検査する",
       basis: [byDecision(uriPartsRepresentatives)],
     },
   ),
@@ -285,12 +329,13 @@ export const fnAbstractions = [
             ok(
               UriParts.make({
                 scheme: UriScheme.lit(parts.scheme),
+                hasAuthority: bool(parts.hasAuthority),
+                userinfo: none(UriUserinfo),
                 host: UriHost.lit(parts.host),
-                port: parts.port === undefined ? none(intT) : some(int(parts.port)),
+                port: parts.port === undefined ? none(UriPort) : some(UriPort.lit(parts.port)),
                 path: UriPath.lit(parts.path),
                 query: none(UriQuery),
-                userinfo: bool(false),
-                fragment: bool(false),
+                fragment: none(UriFragment),
               }),
               UriError,
             ),

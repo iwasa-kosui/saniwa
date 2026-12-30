@@ -18,8 +18,8 @@ import {
   unitT,
   applies,
 } from "../../src/dsl/core.ts";
-import { absoluteUriOnly, durationRange, promptBounds, uriParts } from "./decisions.ts";
-import { pkceS256, pkceVerifierFormat } from "./requirements.ts";
+import { durationRange, promptBounds, uriParts } from "./decisions.ts";
+import { pkceS256, pkceVerifierFormat, rfc6749RedirectAbsolute } from "./requirements.ts";
 
 export const AccountId = defineId("AccountId");
 export const BrowserId = defineId("BrowserId");
@@ -32,7 +32,7 @@ export const RedirectUri = defineUri("RedirectUri", {
   constraint: {
     id: "session/redirect-uri/absolute",
     title: "redirect_uri は、絶対 URI として解釈できる文字列である",
-    basis: [byDecision(absoluteUriOnly)],
+    basis: [partial(rfc6749RedirectAbsolute, "スキームを持つ URI の構文だけを扱う。フラグメントを含まない点は、登録時の規則が扱う。")],
   },
 });
 export const CodeVerifier = defineString("CodeVerifier", {
@@ -98,6 +98,9 @@ export const UriScheme = defineString("UriScheme", uriPart("session/uri-parts/sc
 export const UriHost = defineString("UriHost", uriPart("session/uri-parts/host", "URI のホストは ASCII の文字列である"));
 export const UriPath = defineString("UriPath", uriPart("session/uri-parts/path", "URI のパスは ASCII の文字列である"));
 export const UriQuery = defineString("UriQuery", uriPart("session/uri-parts/query", "URI のクエリは ASCII の文字列である"));
+export const UriUserinfo = defineString("UriUserinfo", uriPart("session/uri-parts/userinfo", "URI の userinfo は ASCII の文字列である"));
+export const UriPort = defineString("UriPort", uriPart("session/uri-parts/port", "URI のポートは ASCII の文字列である"));
+export const UriFragment = defineString("UriFragment", uriPart("session/uri-parts/fragment", "URI のフラグメントは ASCII の文字列である"));
 export const SchemeLabel = defineString("SchemeLabel", uriPart("session/uri-parts/scheme-label", "スキームを区切った要素は ASCII の文字列である"));
 
 export const Prompt = defineEnum("Prompt", ["None", "Login", "Consent", "SelectAccount", "Create"]);
@@ -127,16 +130,17 @@ export const CodeState = defineSum("CodeState", { Issued: unitT, Used: TokenId }
 export const TokenState = defineSum("TokenState", { Active: unitT, Revoked: unitT });
 
 export const ApplicationType = defineEnum("ApplicationType", ["Web", "Native"]);
-export const UriError = defineEnum("UriError", ["Unparseable", "NotCanonical"]);
+export const UriError = defineEnum("UriError", ["Unparseable", "NotLowercase", "MissingHost"]);
 
 export const UriParts = defineRecord("UriParts", {
   scheme: UriScheme,
+  hasAuthority: boolT,
+  userinfo: optionOf(UriUserinfo),
   host: UriHost,
-  port: optionOf(intT),
+  port: optionOf(UriPort),
   path: UriPath,
   query: optionOf(UriQuery),
-  userinfo: boolT,
-  fragment: boolT,
+  fragment: optionOf(UriFragment),
 });
 
 export const ClientRegistration = defineRecord("ClientRegistration", {
@@ -265,6 +269,6 @@ export const allTypes = [
   Failure, ExchangeError, CodeState, TokenState,
   Authentication, PendingState, RequestState, Consent, AuthRequest, StartParams, Code, Token, Context, Advance, Started, Granted,
   ExchangeInput, Decision, Authorization, Event, Cancellation, Issuance, Grant,
-  ApplicationType, UriError, UriScheme, UriHost, UriPath, UriQuery, SchemeLabel, UriParts, ClientRegistration,
+  ApplicationType, UriError, UriScheme, UriHost, UriPath, UriQuery, UriUserinfo, UriPort, UriFragment, SchemeLabel, UriParts, ClientRegistration,
   ...registrationKit.types,
 ] as const;

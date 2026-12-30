@@ -37,14 +37,17 @@ export const Keyword = {
   obligationOf: (keyword: Keyword): Obligation => obligations[keyword],
 };
 
-export type Subject = "OP" | "RP" | "利用者" | "明示なし";
+export type Subject = "OP" | "RP" | "利用者" | "明示なし" | "その他";
 
-export type KeywordNotice = {
-  readonly section: SectionRef;
-  readonly url: string;
-  readonly quote: string;
-  readonly quoteVerified: boolean;
-};
+export type KeywordNotice =
+  | {
+      readonly kind: "declared";
+      readonly section: SectionRef;
+      readonly url: string;
+      readonly quote: string;
+      readonly quoteVerified: boolean;
+    }
+  | { readonly kind: "none"; readonly url: string; readonly note: string };
 
 export type DocumentDef = {
   readonly id: DocumentId;

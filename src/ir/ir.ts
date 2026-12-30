@@ -1,4 +1,4 @@
-import type { Ident, IdValue, RuntimeKey, TypeName, VariantName } from "./name.ts";
+import type { ContractClauseId, Ident, IdValue, RuntimeKey, TypeName, VariantName, VectorFile } from "./name.ts";
 import type {
   ConstraintMeta,
   DecisionDef,
@@ -145,6 +145,13 @@ export type FnDef = {
   readonly exception?: JudgementException;
 };
 
+export type ExternClause = { readonly id: ContractClauseId; readonly text: string };
+
+export type ExternContract = {
+  readonly clauses: readonly ExternClause[];
+  readonly vectors: VectorFile;
+};
+
 export type ExternDecl = {
   readonly name: Ident;
   readonly summary: string;
@@ -153,6 +160,7 @@ export type ExternDecl = {
   readonly failure?: Ty;
   readonly runtime: RuntimeKey;
   readonly constraint: ConstraintMeta;
+  readonly contract?: ExternContract;
 };
 
 export type ConstRole = "fixed" | "choice";

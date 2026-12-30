@@ -28,24 +28,29 @@ module session {
   type Decision = | Decision_NeedsOperation(Operation) | Decision_Ready(AccountId)
   type Authorization = | Authorization_Waiting(PendingState) | Authorization_Granted(Code) | Authorization_Rejected(Failure)
   type ApplicationType = | ApplicationType_Web | ApplicationType_Native
-  type UriError = | UriError_Unparseable | UriError_NotCanonical
+  type UriError = | UriError_Unparseable | UriError_NotLowercase | UriError_MissingHost
   type UriScheme = str
   type UriHost = str
   type UriPath = str
   type UriQuery = str
-  type UriParts = { scheme: UriScheme, host: UriHost, port: Option_Int, path: UriPath, query: Option_UriQuery, userinfo: bool, fragment: bool }
+  type UriUserinfo = str
+  type UriPort = str
+  type UriFragment = str
+  type UriParts = { scheme: UriScheme, hasAuthority: bool, userinfo: Option_UriUserinfo, host: UriHost, port: Option_UriPort, path: UriPath, query: Option_UriQuery, fragment: Option_UriFragment }
   type ClientRegistration = { applicationType: Option_ApplicationType, redirectUris: Set[RedirectUri] }
   type Option_AccountId = | Option_AccountId_Some(AccountId) | Option_AccountId_None
   type Option_ApplicationType = | Option_ApplicationType_Some(ApplicationType) | Option_ApplicationType_None
   type Option_Authentication = | Option_Authentication_Some(Authentication) | Option_Authentication_None
   type Option_Code = | Option_Code_Some(Code) | Option_Code_None
   type Option_Duration = | Option_Duration_Some(Duration) | Option_Duration_None
-  type Option_Int = | Option_Int_Some(int) | Option_Int_None
   type Option_NoRedirectReason = | Option_NoRedirectReason_Some(NoRedirectReason) | Option_NoRedirectReason_None
+  type Option_UriFragment = | Option_UriFragment_Some(UriFragment) | Option_UriFragment_None
+  type Option_UriPort = | Option_UriPort_Some(UriPort) | Option_UriPort_None
   type Option_UriQuery = | Option_UriQuery_Some(UriQuery) | Option_UriQuery_None
+  type Option_UriUserinfo = | Option_UriUserinfo_Some(UriUserinfo) | Option_UriUserinfo_None
   type Result_Set_Prompt_PromptError = | Result_Set_Prompt_PromptError_Ok(Set[Prompt]) | Result_Set_Prompt_PromptError_Err(PromptError)
   type Result_UriParts_UriError = | Result_UriParts_UriError_Ok(UriParts) | Result_UriParts_UriError_Err(UriError)
-  pure val registeredClients: (ClientId -> ClientRegistration) = Map(("c1", { applicationType: Option_ApplicationType_None, redirectUris: Set("uri_callback") }), ("c2", { applicationType: Option_ApplicationType_Some(ApplicationType_Web), redirectUris: Set("uri_callback_slash") }), ("c3", { applicationType: Option_ApplicationType_Some(ApplicationType_Native), redirectUris: Set("uri_custom", "uri_loopback") }), ("c4", { applicationType: Option_ApplicationType_Some(ApplicationType_Web), redirectUris: Set("uri_web_loopback") }))
+  pure val registeredClients: (ClientId -> ClientRegistration) = Map(("c1", { applicationType: Option_ApplicationType_None, redirectUris: Set("uri_callback") }), ("c2", { applicationType: Option_ApplicationType_Some(ApplicationType_Web), redirectUris: Set("uri_callback_slash") }), ("c3", { applicationType: Option_ApplicationType_Some(ApplicationType_Native), redirectUris: Set("uri_custom", "uri_loopback", "uri_web_loopback") }), ("c4", { applicationType: Option_ApplicationType_Some(ApplicationType_Web), redirectUris: Set("uri_web_loopback") }))
   pure val loopbackHosts: Set[UriHost] = Set("host_v4", "host_v6", "host_localhost")
   pure val initialPending: PendingState = { selected: Option_AccountId_None, done: Set(), authenticated: Option_Authentication_None }
   pure val browserIds: Set[BrowserId] = Set("b1")
@@ -65,14 +70,16 @@ module session {
   //   出典: oidc-core/redirect-uri/exact-match OpenID Connect Core 1.0 3.1.2.1 (MUST)
   //   出典: oidc-dcr/redirect-uris/exact-match OpenID Connect Dynamic Client Registration 1.0 2 (MUST)
   //   出典: rfc8252/registration/complete-redirect-uri RFC 8252 8.4 (MUST)
+  //   出典: rfc3986/comparison/simple-string-identical RFC 3986 6.2.1 (語なし)
+  //   出典: rfc3986/comparison/simple-string-codepoint RFC 3986 6.2.1 (語なし)
   pure def uriExactMatch(left: RedirectUri, right: RedirectUri): bool = (left == right)
   
   // redirect_uri を部品に分ける。解釈できなければ失敗を返す
   // Quint 向けの抽象で置換 (具体定義は DSL に保持)
   // 制約 session/redirect-uri/interpretation: 解釈できない redirect_uri は、失敗として返す
-  //   出典: saniwa/redirect-uri/absolute-only 設計判断
-  //   出典: saniwa/redirect-uri/canonical-text 設計判断
-  pure def parseRedirectUri(uri: RedirectUri): Result_UriParts_UriError = if ((uri == "uri_callback")) Result_UriParts_UriError_Ok({ scheme: "scheme_https", host: "host_client", port: Option_Int_None, path: "path_callback", query: Option_UriQuery_None, userinfo: false, fragment: false }) else if ((uri == "uri_callback_slash")) Result_UriParts_UriError_Ok({ scheme: "scheme_https", host: "host_client", port: Option_Int_None, path: "path_callback_slash", query: Option_UriQuery_None, userinfo: false, fragment: false }) else if ((uri == "uri_attacker")) Result_UriParts_UriError_Ok({ scheme: "scheme_https", host: "host_attacker", port: Option_Int_None, path: "path_callback", query: Option_UriQuery_None, userinfo: false, fragment: false }) else if ((uri == "uri_http")) Result_UriParts_UriError_Ok({ scheme: "scheme_http", host: "host_client", port: Option_Int_None, path: "path_callback", query: Option_UriQuery_None, userinfo: false, fragment: false }) else if ((uri == "uri_custom")) Result_UriParts_UriError_Ok({ scheme: "scheme_custom", host: "host_none", port: Option_Int_None, path: "path_callback", query: Option_UriQuery_None, userinfo: false, fragment: false }) else if ((uri == "uri_loopback")) Result_UriParts_UriError_Ok({ scheme: "scheme_http", host: "host_v4", port: Option_Int_Some(8080), path: "path_callback", query: Option_UriQuery_None, userinfo: false, fragment: false }) else if ((uri == "uri_loopback_port")) Result_UriParts_UriError_Ok({ scheme: "scheme_http", host: "host_v4", port: Option_Int_Some(9090), path: "path_callback", query: Option_UriQuery_None, userinfo: false, fragment: false }) else if ((uri == "uri_loopback_path")) Result_UriParts_UriError_Ok({ scheme: "scheme_http", host: "host_v4", port: Option_Int_Some(8080), path: "path_other", query: Option_UriQuery_None, userinfo: false, fragment: false }) else if ((uri == "uri_loopback_host")) Result_UriParts_UriError_Ok({ scheme: "scheme_http", host: "host_localhost", port: Option_Int_Some(8080), path: "path_callback", query: Option_UriQuery_None, userinfo: false, fragment: false }) else if ((uri == "uri_web_loopback")) Result_UriParts_UriError_Ok({ scheme: "scheme_https", host: "host_v4", port: Option_Int_Some(8443), path: "path_callback", query: Option_UriQuery_None, userinfo: false, fragment: false }) else if ((uri == "uri_web_loopback_port")) Result_UriParts_UriError_Ok({ scheme: "scheme_https", host: "host_v4", port: Option_Int_Some(9443), path: "path_callback", query: Option_UriQuery_None, userinfo: false, fragment: false }) else Result_UriParts_UriError_Err(UriError_Unparseable)
+  //   出典: rfc6749/redirect-endpoint/absolute-uri RFC 6749 3.1.2 (MUST)
+  //   出典: saniwa/redirect-uri/verbatim-text 設計判断
+  pure def parseRedirectUri(uri: RedirectUri): Result_UriParts_UriError = if ((uri == "uri_callback")) Result_UriParts_UriError_Ok({ scheme: "scheme_https", hasAuthority: true, userinfo: Option_UriUserinfo_None, host: "host_client", port: Option_UriPort_None, path: "path_callback", query: Option_UriQuery_None, fragment: Option_UriFragment_None }) else if ((uri == "uri_callback_slash")) Result_UriParts_UriError_Ok({ scheme: "scheme_https", hasAuthority: true, userinfo: Option_UriUserinfo_None, host: "host_client", port: Option_UriPort_None, path: "path_callback_slash", query: Option_UriQuery_None, fragment: Option_UriFragment_None }) else if ((uri == "uri_attacker")) Result_UriParts_UriError_Ok({ scheme: "scheme_https", hasAuthority: true, userinfo: Option_UriUserinfo_None, host: "host_attacker", port: Option_UriPort_None, path: "path_callback", query: Option_UriQuery_None, fragment: Option_UriFragment_None }) else if ((uri == "uri_http")) Result_UriParts_UriError_Ok({ scheme: "scheme_http", hasAuthority: true, userinfo: Option_UriUserinfo_None, host: "host_client", port: Option_UriPort_None, path: "path_callback", query: Option_UriQuery_None, fragment: Option_UriFragment_None }) else if ((uri == "uri_custom")) Result_UriParts_UriError_Ok({ scheme: "scheme_custom", hasAuthority: false, userinfo: Option_UriUserinfo_None, host: "host_none", port: Option_UriPort_None, path: "path_callback", query: Option_UriQuery_None, fragment: Option_UriFragment_None }) else if ((uri == "uri_loopback")) Result_UriParts_UriError_Ok({ scheme: "scheme_http", hasAuthority: true, userinfo: Option_UriUserinfo_None, host: "host_v4", port: Option_UriPort_Some("port_8080"), path: "path_callback", query: Option_UriQuery_None, fragment: Option_UriFragment_None }) else if ((uri == "uri_loopback_port")) Result_UriParts_UriError_Ok({ scheme: "scheme_http", hasAuthority: true, userinfo: Option_UriUserinfo_None, host: "host_v4", port: Option_UriPort_Some("port_9090"), path: "path_callback", query: Option_UriQuery_None, fragment: Option_UriFragment_None }) else if ((uri == "uri_loopback_path")) Result_UriParts_UriError_Ok({ scheme: "scheme_http", hasAuthority: true, userinfo: Option_UriUserinfo_None, host: "host_v4", port: Option_UriPort_Some("port_8080"), path: "path_other", query: Option_UriQuery_None, fragment: Option_UriFragment_None }) else if ((uri == "uri_loopback_host")) Result_UriParts_UriError_Ok({ scheme: "scheme_http", hasAuthority: true, userinfo: Option_UriUserinfo_None, host: "host_localhost", port: Option_UriPort_Some("port_8080"), path: "path_callback", query: Option_UriQuery_None, fragment: Option_UriFragment_None }) else if ((uri == "uri_web_loopback")) Result_UriParts_UriError_Ok({ scheme: "scheme_https", hasAuthority: true, userinfo: Option_UriUserinfo_None, host: "host_v4", port: Option_UriPort_Some("port_8443"), path: "path_callback", query: Option_UriQuery_None, fragment: Option_UriFragment_None }) else if ((uri == "uri_web_loopback_port")) Result_UriParts_UriError_Ok({ scheme: "scheme_https", hasAuthority: true, userinfo: Option_UriUserinfo_None, host: "host_v4", port: Option_UriPort_Some("port_9443"), path: "path_callback", query: Option_UriQuery_None, fragment: Option_UriFragment_None }) else Result_UriParts_UriError_Err(UriError_Unparseable)
   
   // 登録内容の application_type を返す。省略されていれば web とする
   // 制約 session/registration/application-type-default: application_type が省略されていれば web とする
@@ -83,15 +90,17 @@ module session {
     | Option_ApplicationType_None => ApplicationType_Web
   }
   
-  // redirect_uri のホストがループバックのホストか判定する
+  // redirect_uri のスキームが http で、ホストがループバックのホストか判定する
   // 制約 session/redirect-uri/unparseable-no-match: 解釈できない redirect_uri は、ループバックにも、ポート以外が一致するものにも当たらない
-  //   出典: saniwa/redirect-uri/canonical-text 設計判断
-  // 制約 session/redirect-uri/loopback-host: redirect_uri のホストが、ループバックのホストである
+  //   出典: saniwa/redirect-uri/verbatim-text 設計判断
+  // 制約 session/redirect-uri/http-loopback: redirect_uri のスキームが http で、ホストが、ループバックのホストである
   //   出典: oidc-core/redirect-uri/native-http OpenID Connect Core 1.0 3.1.2.1 (MAY)
   //   出典: rfc8252/loopback/any-port RFC 8252 7.3 (MUST)
   //   出典: saniwa/redirect-uri/localhost-port-exception 設計判断
-  pure def isLoopbackUri(uri: RedirectUri): bool = match parseRedirectUri(uri) {
-    | Result_UriParts_UriError_Ok(parts) => loopbackHosts.contains(parts.host)
+  //   出典: saniwa/redirect-uri/loopback-exception-http-only 設計判断
+  //   出典: saniwa/redirect-uri/loopback-literal-hosts 設計判断
+  pure def isHttpLoopbackUri(uri: RedirectUri): bool = match parseRedirectUri(uri) {
+    | Result_UriParts_UriError_Ok(parts) => ((parts.scheme == "scheme_http") and loopbackHosts.contains(parts.host))
     | Result_UriParts_UriError_Err(_) => false
   }
   
@@ -100,12 +109,12 @@ module session {
   //   出典: rfc8252/registration/loopback-exact-except-port RFC 8252 8.4 (語なし)
   //   出典: rfc9700/redirect-uri/localhost-port RFC 9700 4.1.3 (MUST)
   //   出典: saniwa/redirect-uri/no-userinfo 設計判断
-  //   出典: saniwa/redirect-uri/canonical-text 設計判断
-  pure def uriPartsEqualExceptPort(left: UriParts, right: UriParts): bool = ((((((((left.scheme == right.scheme) and (left.host == right.host)) and (left.path == right.path)) and (left.query == right.query)) and not(left.userinfo)) and not(right.userinfo)) and not(left.fragment)) and not(right.fragment))
+  //   出典: saniwa/redirect-uri/verbatim-text 設計判断
+  pure def uriPartsEqualExceptPort(left: UriParts, right: UriParts): bool = (((((((((left.scheme == right.scheme) and (left.hasAuthority == right.hasAuthority)) and (left.host == right.host)) and (left.path == right.path)) and (left.query == right.query)) and (left.userinfo == Option_UriUserinfo_None)) and (right.userinfo == Option_UriUserinfo_None)) and (left.fragment == Option_UriFragment_None)) and (right.fragment == Option_UriFragment_None))
   
   // 2つの redirect_uri が、ポート以外の元の文字列として一致するか判定する。どちらかが解釈できなければ一致としない
   // 制約 session/redirect-uri/unparseable-no-match: 解釈できない redirect_uri は、ループバックにも、ポート以外が一致するものにも当たらない
-  //   出典: saniwa/redirect-uri/canonical-text 設計判断
+  //   出典: saniwa/redirect-uri/verbatim-text 設計判断
   pure def redirectUriEqualExceptPort(left: RedirectUri, right: RedirectUri): bool = match parseRedirectUri(left) {
     | Result_UriParts_UriError_Ok(leftParts) => match parseRedirectUri(right) {
         | Result_UriParts_UriError_Ok(rightParts) => uriPartsEqualExceptPort(leftParts, rightParts)
@@ -114,14 +123,15 @@ module session {
     | Result_UriParts_UriError_Err(_) => false
   }
   
-  // 認可リクエストの redirect_uri が、登録済みの redirect_uri に一致するか判定する。登録済みの値との完全一致か、ネイティブクライアントのループバックでポートだけが異なる場合に一致とする
-  // 制約 session/redirect-uri/loopback-port-exception: ネイティブクライアントのループバックの redirect_uri は、ポート番号だけを無視して一致とする
+  // 認可リクエストの redirect_uri が、登録済みの redirect_uri に一致するか判定する。登録済みの値との完全一致か、ネイティブクライアントの http のループバックでポートだけが異なる場合に一致とする
+  // 制約 session/redirect-uri/loopback-port-exception: ネイティブクライアントの http のループバックの redirect_uri は、ポート番号だけを無視して一致とする
   //   出典: rfc9700/redirect-uri/localhost-port RFC 9700 4.1.3 (MUST)
   //   出典: rfc8252/loopback/any-port RFC 8252 7.3 (MUST)
   //   出典: rfc9700/redirect-uri/exact-match RFC 9700 2.1 (MUST)
   //   出典: rfc8252/registration/complete-redirect-uri RFC 8252 8.4 (MUST)
   //   出典: saniwa/redirect-uri/localhost-port-exception 設計判断
-  pure def redirectUriMatches(applicationType: ApplicationType, registered: RedirectUri, requested: RedirectUri): bool = (uriExactMatch(registered, requested) or (((applicationType == ApplicationType_Native) and isLoopbackUri(registered)) and redirectUriEqualExceptPort(registered, requested)))
+  //   出典: saniwa/redirect-uri/loopback-exception-http-only 設計判断
+  pure def redirectUriMatches(applicationType: ApplicationType, registered: RedirectUri, requested: RedirectUri): bool = (uriExactMatch(registered, requested) or ((((applicationType == ApplicationType_Native) and isHttpLoopbackUri(registered)) and isHttpLoopbackUri(requested)) and redirectUriEqualExceptPort(registered, requested)))
   
   // client_id と redirect_uri が登録済みか検証し、不正ならリダイレクトしない失敗の理由を返す
   // 制約 session/destination/known-client: client_id が登録済みでなければ、リダイレクトしない
@@ -404,7 +414,7 @@ module session {
   //   出典: oidc-core/auth-request/validate OpenID Connect Core 1.0 3.1.2.2 (MUST)
   val invalidDestinationNotRedirected = requests.keys().forall(request => (not((registeredClients.keys().contains(requests.get(request).client) and registeredClients.get(requests.get(request).client).redirectUris.exists(registered => match parseRedirectUri(registered) {
     | Result_UriParts_UriError_Ok(registeredParts) => match parseRedirectUri(requests.get(request).redirectUri) {
-        | Result_UriParts_UriError_Ok(requestedParts) => (((((registeredParts.scheme == requestedParts.scheme) and (registeredParts.host == requestedParts.host)) and (registeredParts.path == requestedParts.path)) and (registeredParts.query == requestedParts.query)) and ((registeredParts.port == requestedParts.port) or ((effectiveApplicationType(registeredClients.get(requests.get(request).client).applicationType) == ApplicationType_Native) and loopbackHosts.contains(registeredParts.host))))
+        | Result_UriParts_UriError_Ok(requestedParts) => ((((((registeredParts.scheme == requestedParts.scheme) and (registeredParts.hasAuthority == requestedParts.hasAuthority)) and (registeredParts.host == requestedParts.host)) and (registeredParts.path == requestedParts.path)) and (registeredParts.query == requestedParts.query)) and ((registeredParts.port == requestedParts.port) or (((effectiveApplicationType(registeredClients.get(requests.get(request).client).applicationType) == ApplicationType_Native) and ((registeredParts.scheme == "scheme_http") and loopbackHosts.contains(registeredParts.host))) and ((requestedParts.scheme == "scheme_http") and loopbackHosts.contains(requestedParts.host)))))
         | Result_UriParts_UriError_Err(_) => false
       }
     | Result_UriParts_UriError_Err(_) => false
@@ -417,7 +427,7 @@ module session {
       }
   })))
   
-  // 制約 session/invariant/redirect-uri-allowed: 発行したコードの redirect_uri は、クライアントの登録済みの redirect_uri のどれかと、部品がすべて一致する。ポートの違いは、ネイティブクライアントのループバックだけが許される
+  // 制約 session/invariant/redirect-uri-allowed: 発行したコードの redirect_uri は、クライアントの登録済みの redirect_uri のどれかと、部品がすべて一致する。ポートの違いは、ネイティブクライアントの http のループバックだけが許される
   //   出典: rfc9700/redirect-uri/exact-equal RFC 9700 4.1.3 (MUST)
   //   出典: rfc9700/redirect-uri/exact-match RFC 9700 2.1 (MUST)
   //   出典: rfc9700/redirect-uri/localhost-port RFC 9700 4.1.3 (MUST)
@@ -425,11 +435,13 @@ module session {
   //   出典: rfc8252/registration/complete-redirect-uri RFC 8252 8.4 (MUST)
   //   出典: oidc-core/redirect-uri/exact-match OpenID Connect Core 1.0 3.1.2.1 (MUST)
   //   出典: oidc-dcr/redirect-uris/exact-match OpenID Connect Dynamic Client Registration 1.0 2 (MUST)
+  //   出典: rfc6749/redirect-endpoint/absolute-uri RFC 6749 3.1.2 (MUST)
+  //   出典: saniwa/redirect-uri/loopback-exception-http-only 設計判断
   //   出典: rfc8252/registration/record-client-type RFC 8252 8.4 (MUST)
   //   出典: rfc8252/claimed-https/record-client-type RFC 8252 7.2 (REQUIRED)
   val redirectUriAllowed = codes.keys().forall(codeId => (registeredClients.keys().contains(codes.get(codeId).client) and registeredClients.get(codes.get(codeId).client).redirectUris.exists(registered => match parseRedirectUri(registered) {
     | Result_UriParts_UriError_Ok(registeredParts) => match parseRedirectUri(codes.get(codeId).redirectUri) {
-        | Result_UriParts_UriError_Ok(requestedParts) => (((((registeredParts.scheme == requestedParts.scheme) and (registeredParts.host == requestedParts.host)) and (registeredParts.path == requestedParts.path)) and (registeredParts.query == requestedParts.query)) and ((registeredParts.port == requestedParts.port) or ((effectiveApplicationType(registeredClients.get(codes.get(codeId).client).applicationType) == ApplicationType_Native) and loopbackHosts.contains(registeredParts.host))))
+        | Result_UriParts_UriError_Ok(requestedParts) => ((((((registeredParts.scheme == requestedParts.scheme) and (registeredParts.hasAuthority == requestedParts.hasAuthority)) and (registeredParts.host == requestedParts.host)) and (registeredParts.path == requestedParts.path)) and (registeredParts.query == requestedParts.query)) and ((registeredParts.port == requestedParts.port) or (((effectiveApplicationType(registeredClients.get(codes.get(codeId).client).applicationType) == ApplicationType_Native) and ((registeredParts.scheme == "scheme_http") and loopbackHosts.contains(registeredParts.host))) and ((requestedParts.scheme == "scheme_http") and loopbackHosts.contains(requestedParts.host)))))
         | Result_UriParts_UriError_Err(_) => false
       }
     | Result_UriParts_UriError_Err(_) => false
@@ -446,14 +458,15 @@ module session {
     | Result_UriParts_UriError_Err(_) => false
   })))
   
-  // 制約 session/invariant/port-varies-only-native-loopback: 発行したコードの redirect_uri が、登録済みの redirect_uri とポートだけ異なるのは、ネイティブクライアントのループバックのときだけである
+  // 制約 session/invariant/port-varies-only-native-loopback: 発行したコードの redirect_uri が、登録済みの redirect_uri とポートだけ異なるのは、ネイティブクライアントの http のループバックのときだけである
   //   出典: rfc9700/redirect-uri/localhost-port RFC 9700 4.1.3 (MUST)
   //   出典: rfc8252/registration/loopback-exact-except-port RFC 8252 8.4 (語なし)
   //   出典: rfc8252/loopback/any-port RFC 8252 7.3 (MUST)
   //   出典: saniwa/redirect-uri/localhost-port-exception 設計判断
+  //   出典: saniwa/redirect-uri/loopback-exception-http-only 設計判断
   val portVariesOnlyForNativeLoopback = codes.keys().forall(codeId => (registeredClients.keys().contains(codes.get(codeId).client) implies registeredClients.get(codes.get(codeId).client).redirectUris.forall(registered => match parseRedirectUri(registered) {
     | Result_UriParts_UriError_Ok(registeredParts) => match parseRedirectUri(codes.get(codeId).redirectUri) {
-        | Result_UriParts_UriError_Ok(requestedParts) => ((((((registeredParts.scheme == requestedParts.scheme) and (registeredParts.host == requestedParts.host)) and (registeredParts.path == requestedParts.path)) and (registeredParts.query == requestedParts.query)) and (registeredParts.port != requestedParts.port)) implies ((effectiveApplicationType(registeredClients.get(codes.get(codeId).client).applicationType) == ApplicationType_Native) and loopbackHosts.contains(registeredParts.host)))
+        | Result_UriParts_UriError_Ok(requestedParts) => (((((((registeredParts.scheme == requestedParts.scheme) and (registeredParts.hasAuthority == requestedParts.hasAuthority)) and (registeredParts.host == requestedParts.host)) and (registeredParts.path == requestedParts.path)) and (registeredParts.query == requestedParts.query)) and (registeredParts.port != requestedParts.port)) implies (((effectiveApplicationType(registeredClients.get(codes.get(codeId).client).applicationType) == ApplicationType_Native) and ((registeredParts.scheme == "scheme_http") and loopbackHosts.contains(registeredParts.host))) and ((requestedParts.scheme == "scheme_http") and loopbackHosts.contains(requestedParts.host))))
         | Result_UriParts_UriError_Err(_) => true
       }
     | Result_UriParts_UriError_Err(_) => true

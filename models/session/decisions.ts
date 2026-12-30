@@ -23,6 +23,16 @@ import {
   rfcAccessDenied,
   rfcCodeExpire,
   rfcCodeLifetime,
+  rfc3986HostCaseInsensitive,
+  rfc3986HostLowercase,
+  rfc3986SchemeLowercase,
+  rfc3986SimpleStringCodepoint,
+  rfc3986SimpleStringIdentical,
+  rfc3986UserinfoDeprecated,
+  rfc8252LoopbackExactExceptPort,
+  rfc9110UserinfoDeprecated,
+  rfc9110UserinfoRecipient,
+  rfc9110UserinfoSender,
   rfcRedirectTls,
 } from "./requirements.ts";
 
@@ -62,7 +72,7 @@ export const localhostPortException = defineDecision({
   id: "saniwa/redirect-uri/localhost-port-exception",
   title: "localhost にもポート番号の例外を適用する",
   reason:
-    "RFC 9700 の 2.1 と 4.1.3 は、ポート番号を無視してよい対象を localhost の URI と書き、RFC 8252 の 7.3 は、任意のポートを許す対象を loopback IP の redirect URI と書く。saniwa は、この2つを合わせて、ネイティブクライアントの loopback の IP リテラル (127.0.0.1、[::1]) と localhost のどれにも、ポート番号の例外を適用すると読む。ポートの有無の違いも、ポートの違いとして扱う。",
+    "RFC 9700 の 2.1 と 4.1.3 は、ポート番号を無視してよい対象を localhost の URI と書き、RFC 8252 の 7.3 は、任意のポートを許す対象を loopback IP の redirect URI と書く。saniwa は、この2つを合わせて、ネイティブクライアントの http の redirect_uri で、ホストが loopback の IP リテラル (127.0.0.1、[::1]) か localhost のどれかであるものに、ポート番号の例外を適用すると読む。ポートの有無の違いも、ポートの違いとして扱う。スキームを限る理由は、ポートの例外を http のループバックだけに適用する判断が扱う。",
   relates: [rfc9700RedirectExact, rfc9700PortException, rfc8252LoopbackPort, rfc8252LocalhostDiscouraged],
 });
 
@@ -78,28 +88,54 @@ export const noUserinfo = defineDecision({
   id: "saniwa/redirect-uri/no-userinfo",
   title: "userinfo を含む redirect_uri を許さない",
   reason:
-    "userinfo (user:password@ の部分) を含む URI は、ホストを読み誤らせるために使える (例は http://127.0.0.1@attacker.example/ で、ホストは attacker.example になる)。取得した要求に userinfo の扱いを定めるものは無いため、saniwa は、登録時に userinfo を含む URI を拒否し、照合では userinfo を含む URI を一致とみなさない。",
+    "userinfo (user:password@ の部分) を含む URI は、ホストを読み誤らせるために使える (例は http://127.0.0.1@attacker.example/ で、ホストは attacker.example になる)。RFC 3986 の 3.2.1 と RFC 9110 の 4.2.4 は、userinfo の user:password の形式を deprecated とする。RFC 9110 の 4.2.4 は、http と https の URI を生成する送信者に userinfo を MUST NOT で禁じ、受信者に userinfo の存在を誤りとして扱うことを SHOULD で求める。送信者への禁止は OP に課す要求ではないが、受信者への要求は、OP が redirect_uri を受け取る立場に当てはまる。saniwa は、登録時に userinfo を含む URI を拒否し、照合では userinfo を含む URI を一致とみなさない。",
+  relates: [rfc3986UserinfoDeprecated, rfc9110UserinfoDeprecated, rfc9110UserinfoSender, rfc9110UserinfoRecipient],
 });
 
-export const absoluteUriOnly = defineDecision({
-  id: "saniwa/redirect-uri/absolute-only",
-  title: "redirect_uri は絶対 URI として解釈できる文字列に限る",
+export const verbatimUri = defineDecision({
+  id: "saniwa/redirect-uri/verbatim-text",
+  title: "redirect_uri を正規化せず、元の文字列の部分文字列に分ける",
   reason:
-    "redirect_uri を絶対 URI に限る要求は、取得した要求に無い。saniwa は、絶対 URI として解釈できない文字列の登録を拒否すると決めた。",
+    "RFC 3986 の 6.2.1 は、2つの URI が文字列として同一なら同等と結論してよいとし、文字ごとの比較をコードポイントごとに行うよう勧める。逆に、文字列が異なる URI が同等かは、正規化の規則に依存する。URI を部品に分けて比べるとき、正規化 (大文字小文字、パーセントエンコード、既定のポートの省略、パスのドットの除去、IP の別表記の統一) を行うと、元の文字列が異なる URI が同じ部品になり、完全一致の規則が崩れる。saniwa は正規化せず、各部品を元の文字列の部分文字列とし、部品を組み立て直すと元の文字列に戻るものとする。構文に合う URI は、パスの無い URI、既定のポートを明示した URI、クエリにアポストロフィを含む URI も含めて、解釈できる。別の表記の URI は、別の文字列として一致しない。",
+  relates: [rfc3986SimpleStringIdentical, rfc3986SimpleStringCodepoint],
 });
 
-export const canonicalUri = defineDecision({
-  id: "saniwa/redirect-uri/canonical-text",
-  title: "解釈した結果が元の文字列と一致する redirect_uri だけを解釈できるものとする",
+export const lowercaseSchemeAndHost = defineDecision({
+  id: "saniwa/redirect-uri/lowercase-scheme-and-host",
+  title: "大文字を含むスキームとホストの redirect_uri を登録で拒否する",
   reason:
-    "URI を部品に分けて比べると、大文字小文字、パーセントエンコード、既定のポート、IPv6 の別表記の正規化で、元の文字列が異なる URI が同じ部品になる。ポート以外が元の文字列として一致することを保証するため、saniwa は、解釈した結果を元の形に組み立て直すと元の文字列に一致する URI だけを、解釈できる URI とする。一致しない URI は、解釈できない URI として扱い、登録を拒否し、例外による照合の対象にしない。",
+    "RFC 3986 は、スキームとホストが大文字小文字を区別せず、正規形は小文字で、生成する側は小文字を使うべきだとする。照合は文字列で行うため、大文字を含む表記は、同じ送り先を指す小文字の表記と一致しない。saniwa は大文字を小文字に正規化しない。大文字を含む表記を登録できると、同じ送り先を指す2つの登録が別の値として並び、一致しない要求が登録済みのクライアントから出る。このため、スキームかホストに ASCII の大文字を含む URI は、登録で拒否する。パーセントエンコードの16進数 (%4A など) は、RFC 3986 が大文字を勧めるため対象にしない。パスとクエリの大文字も対象にしない。構文として正しい URI の解釈の失敗とは別の失敗の種類として返し、後続の規則は小文字のスキームとホストだけを比べればよいものとする。",
+  relates: [rfc3986SchemeLowercase, rfc3986HostCaseInsensitive, rfc3986HostLowercase],
+});
+
+export const httpRequiresHost = defineDecision({
+  id: "saniwa/redirect-uri/http-requires-host",
+  title: "http と https の redirect_uri は、権限部とホストを持つものに限る",
+  reason:
+    "https:/callback や https:///callback は、RFC 3986 の構文では正しい URI である。しかし http と https の URI は、権限部のホストが送り先を決める。ホストが無いと、ループバックの判定とポートの照合の対象が定まらず、利用者のブラウザが別の送り先に読み替える恐れがある。saniwa は、http と https で権限部かホストが無い URI を、解釈できない URI として拒否する。独自スキームは、権限部やホストが無くてもよい。",
+});
+
+export const loopbackLiteralHosts = defineDecision({
+  id: "saniwa/redirect-uri/loopback-literal-hosts",
+  title: "ループバックは 127.0.0.1、[::1]、localhost の表記に限り、別表記は扱わない",
+  reason:
+    "127.1、2130706433、0x7f.0.0.1 などの IPv4 の別表記と、0:0:0:0:0:0:0:1 や ::ffff:127.0.0.1 などの IPv6 の別表記は、ブラウザが 127.0.0.1 や ::1 と解釈する場合がある。しかし RFC 3986 の構文では、IPv4 の別表記は登録名で、元の文字列は 127.0.0.1 と異なる。saniwa は正規化しないため、これらをループバックとして扱わず、ポートの例外の対象にしない。ネイティブクライアントが http で登録すると、ループバック以外の http として拒否する。",
+  relates: [rfc8252LoopbackPort, rfc3986SimpleStringIdentical],
+});
+
+export const loopbackExceptionHttpOnly = defineDecision({
+  id: "saniwa/redirect-uri/loopback-exception-http-only",
+  title: "ポートの例外は、登録側と要求側の両方が http のループバックのときだけ適用する",
+  reason:
+    "RFC 8252 の 7.3 が任意のポートを許す loopback interface redirection は、http のリダイレクトである。ホストだけを見る判定は、https://127.0.0.1:8443/callback のようなネイティブクライアントの https の登録に、ポートの例外を広げてしまう。saniwa は、ポートの例外を、application_type が native で、登録側と要求側の両方のスキームが http で、ホストがループバックのときだけ適用する。登録時の規則は、https と独自スキームのホストがループバックでも、登録を拒否しない。これらは通常の URI として、ポートまで完全一致で照合する。登録を拒否しないのは、web クライアントが https://127.0.0.1:8443/callback を使う開発の構成と、独自スキームの権限部の使い方を、取得した要求に、これらを禁じるものが無いためである。",
+  relates: [rfc8252LoopbackPort, rfc8252LoopbackExactExceptPort, rfc9700PortException, rfc9700NoHttpRedirect],
 });
 
 export const uriParts = defineDecision({
   id: "saniwa/redirect-uri/parts",
-  title: "redirect_uri をスキーム、ホスト、ポート、パス、クエリに分けて判定する",
+  title: "redirect_uri を権限部の有無、userinfo、ホスト、ポート、パス、クエリ、フラグメントに分けて判定する",
   reason:
-    "redirect_uri の規則は、文字列の前方一致や正規表現で判定せず、解釈した部品 (スキーム、ホスト、ポート、パス、クエリ) で判定する。解釈は外部関数に委ね、失敗を返せるものとする。",
+    "redirect_uri の規則は、文字列の前方一致や正規表現で判定せず、解釈した部品 (スキーム、権限部の有無、userinfo、ホスト、ポート、パス、クエリ、フラグメント) で判定する。解釈は外部関数に委ね、失敗を返せるものとする。",
 });
 
 export const applicationTypeSeparate = defineDecision({
@@ -186,7 +222,7 @@ export const fixedRedirectUris = defineDecision({
   id: "saniwa/registration/fixed-clients",
   title: "登録済みのクライアントを検査用の固定値とする",
   reason:
-    "クライアント c1 は application_type を省略し (web になる)、https://client.example/callback を登録する。c2 は web で、その末尾にスラッシュを足した値を登録する。c3 はネイティブで、独自スキームの com.example.app:/callback と http://127.0.0.1:8080/callback を登録する。c4 は web で、https://127.0.0.1:8443/callback を登録する。末尾のスラッシュだけが違う値、独自スキーム、ループバックのポートだけが違う値、web のクライアントの loopback のホストを、完全一致の検査が区別できるようにするため、saniwa が決めた。",
+    "クライアント c1 は application_type を省略し (web になる)、https://client.example/callback を登録する。c2 は web で、その末尾にスラッシュを足した値を登録する。c3 はネイティブで、独自スキームの com.example.app:/callback と http://127.0.0.1:8080/callback と https://127.0.0.1:8443/callback を登録する。c4 は web で、https://127.0.0.1:8443/callback を登録する。末尾のスラッシュだけが違う値、独自スキーム、ループバックのポートだけが違う値、web のクライアントの loopback のホストと、ネイティブクライアントの https の loopback のホスト (ポートの例外の対象にならない) を、完全一致の検査が区別できるようにするため、saniwa が決めた。",
 });
 
 export const uriPartsRepresentatives = defineDecision({
@@ -302,8 +338,11 @@ export const decisions = [
   localhostPortException,
   localhostWarned,
   noUserinfo,
-  absoluteUriOnly,
-  canonicalUri,
+  verbatimUri,
+  lowercaseSchemeAndHost,
+  httpRequiresHost,
+  loopbackLiteralHosts,
+  loopbackExceptionHttpOnly,
   uriParts,
   applicationTypeSeparate,
   uriPartsRepresentatives,

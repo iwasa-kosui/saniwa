@@ -21,6 +21,8 @@ const valuePattern = /^[a-z][a-z0-9_]*$/u;
 const sectionPattern = /^\S+$/u;
 const runtimeKeyPattern = /^[a-z][a-z0-9.]*$/u;
 const documentIdPattern = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/u;
+const contractClausePattern = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/u;
+const vectorFilePattern = /^[a-z0-9][a-z0-9_-]*(?:\/[a-z0-9][a-z0-9_.-]*)+\.json$/u;
 const provenanceIdPattern = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*(?:\/[a-z0-9]+(?:-[a-z0-9]+)*)+$/u;
 
 const invalid = (category: string, text: string): Result<never, NameError> =>
@@ -86,4 +88,16 @@ export type ConstraintId = Brand<string, "ConstraintId">;
 const isConstraintId = (s: string): s is ConstraintId => provenanceIdPattern.test(s);
 export const ConstraintId = {
   parse: (s: string): Result<ConstraintId, NameError> => (isConstraintId(s) ? Result.ok(s) : invalid("制約の識別子", s)),
+};
+
+export type ContractClauseId = Brand<string, "ContractClauseId">;
+const isContractClauseId = (s: string): s is ContractClauseId => contractClausePattern.test(s);
+export const ContractClauseId = {
+  parse: (s: string): Result<ContractClauseId, NameError> => (isContractClauseId(s) ? Result.ok(s) : invalid("契約の条項の識別子", s)),
+};
+
+export type VectorFile = Brand<string, "VectorFile">;
+const isVectorFile = (s: string): s is VectorFile => vectorFilePattern.test(s);
+export const VectorFile = {
+  parse: (s: string): Result<VectorFile, NameError> => (isVectorFile(s) ? Result.ok(s) : invalid("テストベクターのファイル", s)),
 };
