@@ -1077,18 +1077,20 @@ public final class SessionProvider {
     return Result.err(new ExchangeError.InvalidClient());
   }
 
-  /** コードから発行したトークンをすべて失効させる */
-  public ValueMap<TokenId, Token> revokeTokensOf(ValueMap<TokenId, Token> tokens, CodeId codeId) {
-    Valid.all(tokens, codeId);
-    return tokens.keys().associateWith(
-      tokenId -> {
+  /** コードから発行したトークンを失効させる */
+  public ValueMap<TokenId, Token> revokeTokensOf(ValueMap<TokenId, Token> tokens, Code code) {
+    Valid.all(tokens, code);
+    return switch (code.state()) {
+      // session/code/no-token-before-use: 使用済みでないコードから発行したトークンは無い
+      case CodeState.Issued() -> tokens;
+      case CodeState.Used(var tokenId) -> {
         // session/code/revoke-tokens: 再提示されたコードから発行したトークンを失効させる
-        if (tokens.get(tokenId).code().equals(codeId)) {
-          return tokens.get(tokenId).withState(new TokenState.Revoked());
+        if (tokens.containsKey(tokenId)) {
+          yield tokens.put(tokenId, tokens.get(tokenId).withState(new TokenState.Revoked()));
         }
-        return tokens.get(tokenId);
+        yield tokens;
       }
-    );
+    };
   }
 
   /** 利用者のブラウザが認可リクエストを開始する。不正な client_id、redirect_uri、prompt を含む */
@@ -1297,7 +1299,7 @@ public final class SessionProvider {
         case ExchangeError.InvalidClient() -> new ExchangeActionOutcome.Refused(failure);
         case ExchangeError.InvalidGrant() -> new ExchangeActionOutcome.Refused(failure);
         case ExchangeError.CodeReplayed() -> new ExchangeActionOutcome.AppliedWithError(
-          new ExchangeActionFailure(state.withTokens(revokeTokensOf(state.tokens(), params.codeId())), failure)
+          new ExchangeActionFailure(state.withTokens(revokeTokensOf(state.tokens(), code)), failure)
         );
       };
     };
