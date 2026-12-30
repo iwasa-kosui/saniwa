@@ -1546,6 +1546,162 @@ export const rfc9110UserinfoRecipient = defineRequirement({
   condition: "信頼できない出所の http / https の URI 参照を使う前",
 });
 
+export const rfcClientIdNotAlone = defineRequirement({
+  id: "rfc6749/client-id/not-alone",
+  title: "client_id だけではクライアント認証としない",
+  document: rfc6749,
+  section: "2.2",
+  url: "https://www.rfc-editor.org/rfc/rfc6749.html#section-2.2",
+  keyword: "MUST NOT",
+  quote: "it is exposed to the resource owner and MUST NOT be used alone for client authentication",
+  quoteVerified: true,
+  subject: "明示なし",
+  condition: "クライアント識別子を扱うとき",
+});
+
+export const rfcPublicAuthNotRelied = defineRequirement({
+  id: "rfc6749/client-auth/public-not-relied",
+  title: "公開クライアントの認証を、クライアントの識別の根拠にしない",
+  document: rfc6749,
+  section: "2.3",
+  url: "https://www.rfc-editor.org/rfc/rfc6749.html#section-2.3",
+  keyword: "MUST NOT",
+  quote: "the authorization server MUST NOT rely on public client authentication for the purpose of identifying the client",
+  quoteVerified: true,
+  subject: "OP",
+  condition: "公開クライアントに認証の方法を設けたとき",
+});
+
+export const rfcSingleAuthMethod = defineRequirement({
+  id: "rfc6749/client-auth/single-method",
+  title: "1つのリクエストで複数の認証の方法を使わない",
+  document: rfc6749,
+  section: "2.3",
+  url: "https://www.rfc-editor.org/rfc/rfc6749.html#section-2.3",
+  keyword: "MUST NOT",
+  quote: "The client MUST NOT use more than one authentication method in each request.",
+  quoteVerified: true,
+  subject: "RP",
+  condition: "リクエストごと",
+});
+
+export const rfcBasicSupported = defineRequirement({
+  id: "rfc6749/client-password/basic-supported",
+  title: "クライアントのパスワードの認証に HTTP Basic を提供する",
+  document: rfc6749,
+  section: "2.3.1",
+  url: "https://www.rfc-editor.org/rfc/rfc6749.html#section-2.3.1",
+  keyword: "MUST",
+  quote: "The authorization server MUST support the HTTP Basic authentication scheme for authenticating clients that were issued a client password.",
+  quoteVerified: true,
+  subject: "OP",
+  condition: "クライアントのパスワードを発行したとき",
+});
+
+export const rfcBodyCredentials = defineRequirement({
+  id: "rfc6749/client-password/request-body",
+  title: "リクエスト本文の認証情報を受け付けてよい",
+  document: rfc6749,
+  section: "2.3.1",
+  url: "https://www.rfc-editor.org/rfc/rfc6749.html#section-2.3.1",
+  keyword: "MAY",
+  quote: "the authorization server MAY support including the client credentials in the request-body",
+  quoteVerified: true,
+  subject: "OP",
+  condition: "クライアントのパスワードを発行したとき",
+});
+
+export const rfcPasswordTls = defineRequirement({
+  id: "rfc6749/client-password/tls",
+  title: "パスワードによる認証に TLS を求める",
+  document: rfc6749,
+  section: "2.3.1",
+  url: "https://www.rfc-editor.org/rfc/rfc6749.html#section-2.3.1",
+  keyword: "MUST",
+  quote: "The authorization server MUST require the use of TLS",
+  quoteVerified: true,
+  subject: "OP",
+  condition: "パスワードによる認証を使うリクエストを送るとき",
+});
+
+export const rfcPasswordBruteForce = defineRequirement({
+  id: "rfc6749/client-password/brute-force",
+  title: "パスワードによる認証のエンドポイントを総当たりから守る",
+  document: rfc6749,
+  section: "2.3.1",
+  url: "https://www.rfc-editor.org/rfc/rfc6749.html#section-2.3.1",
+  keyword: "MUST",
+  quote: "the authorization server MUST protect any endpoint utilizing it against brute force attacks",
+  quoteVerified: true,
+  subject: "OP",
+  condition: "パスワードによる認証を使うエンドポイント",
+});
+
+export const rfcUnauthenticatedClientId = defineRequirement({
+  id: "rfc6749/token-endpoint/unauthenticated-client-id",
+  title: "認証しないクライアントは client_id を送る",
+  document: rfc6749,
+  section: "3.2.1",
+  url: "https://www.rfc-editor.org/rfc/rfc6749.html#section-3.2.1",
+  keyword: "MUST",
+  quote: "unauthenticated client MUST send its \"client_id\" to prevent itself",
+  quoteVerified: true,
+  subject: "RP",
+  condition: "authorization_code のトークンリクエストで、クライアントが認証しないとき",
+});
+
+export const coreClientAuthDefault = defineRequirement({
+  id: "oidc-core/client-auth/default-basic",
+  title: "認証の方法を登録しなければ client_secret_basic とする",
+  document: oidcCore,
+  section: "9",
+  url: "https://openid.net/specs/openid-connect-core-1_0.html#ClientAuthentication",
+  keyword: "語なし",
+  quote: "If no method is registered, the default method is client_secret_basic",
+  quoteVerified: true,
+  subject: "明示なし",
+  condition: "クライアントが認証の方法を登録しなかったとき",
+});
+
+export const rfc9700ClientAuth = defineRequirement({
+  id: "rfc9700/client-auth/enforce",
+  title: "可能ならクライアント認証を強制する",
+  document: rfc9700,
+  section: "2.5",
+  url: "https://www.rfc-editor.org/rfc/rfc9700.html#section-2.5",
+  keyword: "SHOULD",
+  quote: "Authorization servers SHOULD enforce client authentication if it is feasible",
+  quoteVerified: true,
+  subject: "OP",
+  condition: "認証情報の発行か登録の手順を設け、機密性を保てるとき",
+});
+
+export const rfc8252NoSharedSecret = defineRequirement({
+  id: "rfc8252/client-auth/no-shared-secret",
+  title: "ネイティブアプリに共有の秘密による認証を求めない",
+  document: rfc8252,
+  section: "8.5",
+  url: "https://www.rfc-editor.org/rfc/rfc8252.html#section-8.5",
+  keyword: "NOT RECOMMENDED",
+  quote: "NOT RECOMMENDED for authorization servers to require client authentication of public native apps clients using a shared secret",
+  quoteVerified: true,
+  subject: "OP",
+  condition: "公開クライアントであるネイティブアプリ",
+});
+
+export const rfc8252SharedSecretPublic = defineRequirement({
+  id: "rfc8252/client-auth/shared-secret-as-public",
+  title: "共有の秘密を持つネイティブアプリを公開クライアントとして扱う",
+  document: rfc8252,
+  section: "8.5",
+  url: "https://www.rfc-editor.org/rfc/rfc8252.html#section-8.5",
+  keyword: "MUST",
+  quote: "secret for native app clients MUST treat the client as a public client",
+  quoteVerified: true,
+  subject: "OP",
+  condition: "ネイティブアプリに、静的に含まれる共有の秘密を求めるとき",
+});
+
 export const requirements = [
   coreRequestValidation,
   coreRequestValidationError,
@@ -1665,4 +1821,16 @@ export const requirements = [
   rfc9110UserinfoDeprecated,
   rfc9110UserinfoSender,
   rfc9110UserinfoRecipient,
+  rfcClientIdNotAlone,
+  rfcPublicAuthNotRelied,
+  rfcSingleAuthMethod,
+  rfcBasicSupported,
+  rfcBodyCredentials,
+  rfcPasswordTls,
+  rfcPasswordBruteForce,
+  rfcUnauthenticatedClientId,
+  coreClientAuthDefault,
+  rfc9700ClientAuth,
+  rfc8252NoSharedSecret,
+  rfc8252SharedSecretPublic,
 ] as const;

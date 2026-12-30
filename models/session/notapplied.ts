@@ -16,15 +16,7 @@ export const notAppliedRequirements = [
   ),
   notApplied(
     rq.rfcTokenClientAuth,
-    "クライアントが主体で、OP の動作ではない。モデルにクライアント認証が無い。",
-  ),
-  notApplied(
-    rq.coreTokenRequestClientAuth,
-    "RP が主体で、OP の動作ではない。モデルにクライアント認証が無い。",
-  ),
-  notApplied(
-    rq.rfcInvalidClient,
-    "invalid_client の定義であり、クライアント認証がモデルに無いため、このエラーを返す処理が無い。",
+    "クライアントが主体で、OP の動作ではない。OP が認証を求めることは、rfc6749/token-request/require-client-auth で扱う。",
   ),
   notApplied(
     rq.rfcInvalidClient401May,
@@ -73,5 +65,17 @@ export const notAppliedRequirements = [
   notApplied(
     rq.dcrWebNoLocalhost,
     "Implicit Grant を使う web クライアントに限る要求で、RP が主体である。モデルにグラント種別が無いため適用しない。web クライアントのホスト名の localhost は、設計判断により制限しない。",
+  ),
+  notApplied(
+    rq.rfcSingleAuthMethod,
+    "RP が主体である。モデルの交換は認証情報を1つだけ持ち、複数の方法を同時に使う入力を表せない。複数の方法を含むリクエストに invalid_request を返す処理は、HTTP のリクエストの解釈がモデルに無いため扱わない。",
+  ),
+  notApplied(
+    rq.rfcUnauthenticatedClientId,
+    "RP が主体である。モデルの交換は client_id を必ず持つ。",
+  ),
+  notApplied(
+    rq.coreClientAuthDefault,
+    "登録の入力で認証の方法を省略した場合の既定値である。モデルの登録内容は認証の方法を必ず持ち、省略を表さない。",
   ),
 ] as const;

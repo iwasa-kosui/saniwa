@@ -91,12 +91,10 @@ describe("セッションのモデル: 箇条書きの項目と元の文", () =>
     }
   });
 
-  it("クライアント認証と OpenID Connect の認証リクエストに対するコードの確認は、未対応の一覧に理由つきで載せる", () => {
+  it("クライアント認証の HTTP の応答と、OpenID Connect の認証リクエストに対するコードの確認は、未対応の一覧に理由つきで載せる", () => {
     const listed = new Map<string, UnaddressedDef>(sessionModule.unaddressed.map((u): [string, UnaddressedDef] => [u.requirement, u]));
     for (const id of [
-      "rfc6749/token-request/require-client-auth",
-      "rfc6749/token-request/authenticate-client",
-      "oidc-core/token-request/client-auth",
+      "rfc6749/token-error/invalid-client-401-must",
       "oidc-core/token-request/oidc-request",
     ]) {
       expect(listed.get(id), id).toBeDefined();

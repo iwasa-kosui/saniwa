@@ -25,7 +25,8 @@ import {
   action,
 } from "../../src/dsl/core.ts";
 import type { ActionStep } from "../../src/ir/ir.ts";
-import { promptTable, redirectRepresentatives, verifierRepresentatives } from "./abstractions.ts";
+import { promptTable, redirectRepresentatives, secretRepresentatives, verifierRepresentatives } from "./abstractions.ts";
+import { clientAuthenticated } from "./client-auth.ts";
 import {
   authenticatedOf,
   cancelRequest,
@@ -52,7 +53,9 @@ import {
   Authentication,
   BrowserId,
   Cancellation,
+  ClientCredentials,
   ClientId,
+  ClientSecret,
   CodeId,
   CodeVerifier,
   Consent,
@@ -104,6 +107,16 @@ export const verifierChoices = choice(
   "verifierChoices",
   setOf(CodeVerifier),
   setLit(CodeVerifier, ...verifierRepresentatives.map(([, value]) => CodeVerifier.lit(value))),
+);
+export const credentialChoices = choice(
+  "credentialChoices",
+  setOf(ClientCredentials),
+  setLit(
+    ClientCredentials,
+    ClientCredentials.of("NoCredentials"),
+    ...secretRepresentatives.map(([, value]) => ClientCredentials.of("BasicCredentials", ClientSecret.lit(value))),
+    ...secretRepresentatives.map(([, value]) => ClientCredentials.of("PostCredentials", ClientSecret.lit(value))),
+  ),
 );
 export const scenarioChoices = choice(
   "scenarioChoices",
@@ -165,6 +178,7 @@ export const initialization = pick("scenario", scenarioChoices, (scenario) =>
             setLit(
               Consent,
               Consent.make({ account: a1, client: c1 }),
+              Consent.make({ account: a1, client: ClientId.lit("c2") }),
               Consent.make({ account: a1, client: ClientId.lit("c3") }),
               Consent.make({ account: a1, client: ClientId.lit("c4") }),
             ),
@@ -370,16 +384,17 @@ export const logoutAction = action(
 
 export const exchangeAction = action(
   "exchangeAction",
-  "クライアントがコードを交換する。束縛した値と一致しない値と、使用済みコードの再提示を含む",
+  "クライアントがコードを交換する。認証の失敗、束縛した値と一致しない値、使用済みコードの再提示を含む",
   pick("codeId", codes.keys(), (codeId) =>
   pick("client", clientCandidates, (client) =>
+  pick("credentials", credentialChoices, (credentials) =>
   pick("uri", uriChoices, (uri) =>
   pick("verifier", verifierChoices, (verifier) =>
   pick("tokenId", tokenIds, (tokenId) =>
   bind("code", codes.at(codeId), (code) =>
-  bind("input", ExchangeInput.make({ client, redirectUri: uri, verifier }), (input) =>
+  bind("input", ExchangeInput.make({ client, credentials, redirectUri: uri, verifier }), (input) =>
     steps(
-      assign(replayed, ifElse(isUsed.call(code), replayed.union(setLit(CodeId, codeId)), replayed)),
+      assign(replayed, ifElse(isUsed.call(code).and(clientAuthenticated.call(client, credentials)), replayed.union(setLit(CodeId, codeId)), replayed)),
       stepMatchResult(exchangeCode.call(code, input, clock, tokenId, codeId), {
         Ok: arm("granted", (granted) => [
           guard(tokens.has(tokenId).not()),
@@ -389,12 +404,13 @@ export const exchangeAction = action(
         ]),
         Err: arm("failure", (failure) => [
           stepMatchSum(failure, {
+            InvalidClient: refuse,
             InvalidGrant: refuse,
             CodeReplayed: () => [assign(tokens, revokeTokensOf.call(tokens, codeId))],
           }),
         ]),
       }),
-    )))))))),
+    ))))))))),
 );
 
 export const actions = [
@@ -412,5 +428,5 @@ export const actions = [
 
 export const consts = [
   accountIds, browserIds, clientCandidates, requestIds, codeIds, tokenIds, maxTime, maxAgeChoices, hintChoices,
-  uriChoices, promptChoices, verifierChoices, scenarioChoices,
+  uriChoices, promptChoices, verifierChoices, credentialChoices, scenarioChoices,
 ] as const;

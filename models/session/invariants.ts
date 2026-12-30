@@ -20,7 +20,7 @@ import * as dc from "./decisions.ts";
 import * as rq from "./requirements.ts";
 import { effectiveApplicationType, loopbackHosts, parseRedirectUri, registeredClients } from "./redirect-uri.ts";
 import { s256Challenge } from "./rules.ts";
-import { ApplicationType, ClientId, Consent, Duration, Operation, Prompt, RedirectError, RedirectUri, TokenState, UriParts, UriScheme } from "./types.ts";
+import { ApplicationType, ClientCredentials, ClientId, Consent, Duration, Operation, Prompt, RedirectError, RedirectUri, TokenState, UriParts, UriScheme } from "./types.ts";
 import {
   cancellations,
   clock,
@@ -212,8 +212,11 @@ export const replayRevokesTokens = invariant(
   "replayRevokesTokens",
   {
     id: "session/invariant/replay-revokes-tokens",
-    title: "再提示されたコードのトークンは有効でない",
-    basis: [stricter(rq.rfcCodeRevoke, "SHOULD を必ず適用する。可能な場合に限る条件を設けない。")],
+    title: "認証に成功したクライアントが再提示したコードのトークンは有効でない",
+    basis: [
+      partial(rq.rfcCodeRevoke, "クライアント認証に成功した再提示だけを扱い、その場合は必ず失効させる。認証に失敗した再提示では失効させない。"),
+      byDecision(dc.authenticateBeforeCode),
+    ],
   },
   tokens.keys().forall("tokenId", (tokenId) =>
     replayed.contains(tokens.at(tokenId).get("code")).implies(
@@ -227,8 +230,8 @@ export const exchangeBound = invariant(
     id: "session/invariant/exchange-bound",
     title: "束縛した値と一致しない交換は成功しない。client_id、redirect_uri、code_verifier、有効期限を照合する",
     basis: [
-      partial(rq.rfcExchangeClientId, "コードが発行された client_id との一致だけを扱う。クライアント認証がモデルに無いため、認証されたクライアントへの発行かは確認しない。"),
-      partial(rq.coreTokenValidationCodeIssuedToClient, "コードが発行された client_id との一致だけを扱う。クライアント認証がモデルに無いため、認証されたクライアントへの発行かは確認しない。"),
+      partial(rq.rfcExchangeClientId, "コードが発行された client_id との一致だけを扱う。クライアント認証は grantAuthenticated が確認する。"),
+      partial(rq.coreTokenValidationCodeIssuedToClient, "コードが発行された client_id との一致だけを扱う。クライアント認証は grantAuthenticated が確認する。"),
       partial(rq.rfcExchangeRedirectUri, "値の一致だけを扱う。モデルの交換は redirect_uri を必ず持つため、欠落の検査は無い。"),
       applies(rq.coreTokenValidationRedirectUri),
       applies(rq.rfcCodeBound),
@@ -244,6 +247,44 @@ export const exchangeBound = invariant(
       .and(grant.get("redirectUri").eq(codes.at(grant.get("code")).get("redirectUri")))
       .and(s256Challenge.call(grant.get("verifier")).eq(codes.at(grant.get("code")).get("codeChallenge")))
       .and(grant.get("at").lt(codes.at(grant.get("code")).get("expiresAt")))),
+);
+
+export const grantAuthenticated = invariant(
+  "grantAuthenticated",
+  {
+    id: "session/invariant/grant-authenticated",
+    title: "登録した方法と client_secret で認証した機密クライアントか、認証情報を付けない公開クライアントだけが、コードを交換できる",
+    basis: [
+      applies(rq.rfcExchangeRequireClientAuth),
+      applies(rq.rfcExchangeAuthenticateClient),
+      applies(rq.coreTokenValidationClientAuth),
+      applies(rq.rfcClientIdNotAlone),
+      stricter(rq.rfcPublicAuthNotRelied, "公開クライアントには認証の方法を設けない。"),
+      byDecision(dc.registeredMethodOnly),
+      byDecision(dc.publicWithoutCredentials),
+    ],
+  },
+  grants.forall("grant", (grant) =>
+    registeredClients.keys().contains(grant.get("client")).and(
+      grant.get("credentials").eq(
+        matchSum(registeredClients.at(grant.get("client")).get("authentication"), {
+          NoAuthentication: () => ClientCredentials.of("NoCredentials"),
+          SecretBasic: arm("basicSecret", (secret) => ClientCredentials.of("BasicCredentials", secret)),
+          SecretPost: arm("postSecret", (secret) => ClientCredentials.of("PostCredentials", secret)),
+        }),
+      ),
+    )),
+);
+
+export const revokedOnlyByAuthenticated = invariant(
+  "revokedOnlyByAuthenticated",
+  {
+    id: "session/invariant/revoked-only-by-authenticated",
+    title: "クライアント認証に失敗したコードの再提示で、トークンを失効させない",
+    basis: [byDecision(dc.authenticateBeforeCode)],
+  },
+  tokens.keys().forall("tokenId", (tokenId) =>
+    tokens.at(tokenId).get("state").eq(TokenState.of("Revoked")).implies(replayed.contains(tokens.at(tokenId).get("code")))),
 );
 
 export const maxAgeZeroAuthenticated = invariant(
@@ -420,7 +461,7 @@ export const invalidDestinationNotRedirected = invariant(
       partial(rq.rfc9700RedirectExact, "例外を含む照合の結果を、登録内容と部品から確認する。"),
       applies(rq.rfc9700ExactEqual),
       applies(rq.coreRedirectUriExact),
-      stricter(rq.rfcRegistrationRequired, "登録を求める対象をすべてのクライアントにする。client type (機密か公開か) はモデルに無い。"),
+      stricter(rq.rfcRegistrationRequired, "登録を求める対象をすべてのクライアントにする。"),
       partial(rq.coreRequestValidation, "client_id と redirect_uri だけを検証する。"),
     ],
   },
@@ -453,6 +494,20 @@ export const reachSelectAccount = issuedWith("reachSelectAccount", "prompt=selec
 export const reachCreate = issuedWith("reachCreate", "prompt=create でコードを発行できる", ["Create"]);
 export const reachNoPrompt = issuedWith("reachNoPrompt", "prompt が無くてコードを発行できる", []);
 export const reachExchange = reach("reachExchange", "コードの交換が成功する", grants.size().gt(int(0)));
+const exchangedWith = (name: string, summary: string, variant: "NoCredentials" | "BasicCredentials" | "PostCredentials") =>
+  reach(
+    name,
+    summary,
+    grants.exists("grant", (grant) =>
+      matchSum(grant.get("credentials"), {
+        NoCredentials: () => bool(variant === "NoCredentials"),
+        BasicCredentials: () => bool(variant === "BasicCredentials"),
+        PostCredentials: () => bool(variant === "PostCredentials"),
+      })),
+  );
+export const reachPublicExchange = exchangedWith("reachPublicExchange", "公開クライアントが認証情報なしでコードを交換できる", "NoCredentials");
+export const reachBasicExchange = exchangedWith("reachBasicExchange", "client_secret_basic で認証したクライアントがコードを交換できる", "BasicCredentials");
+export const reachPostExchange = exchangedWith("reachPostExchange", "client_secret_post で認証したクライアントがコードを交換できる", "PostCredentials");
 export const reachReplayRevoked = reach(
   "reachReplayRevoked",
   "コードの再提示でトークンが失効する",
@@ -676,7 +731,7 @@ export const invariants = [
   consentRequired, loginPromptHonored, selectPromptHonored, consentPromptHonored, createPromptHonored,
   nonePendingNever, maxAgeHonored, hintHonored, sessionAtIssuance, foreignBrowserDenied, singleExchange,
   replayRevokesTokens, exchangeBound, maxAgeZeroAuthenticated, conflictRejected, invalidDestinationNotRedirected,
-  redirectUriAllowed, webSecureScheme, portVariesOnlyForNativeLoopback,
+  redirectUriAllowed, webSecureScheme, portVariesOnlyForNativeLoopback, grantAuthenticated, revokedOnlyByAuthenticated,
 ] as const;
 
 export const reaches = [
@@ -684,4 +739,5 @@ export const reaches = [
   reachReplayRevoked, reachNoRedirect, reachLoginConsent, reachSelectLogin, reachMaxAge, reachMaxAgeStale,
   reachMaxAgeZero, reachMaxAgeZeroConsent, reachMaxAgeZeroTabs, reachHint, reachHintMismatch, reachTwoRequests, reachCancelled, reachLogoutMidway, reachCodeExpired,
   reachConflictRejected, reachSelectLoginConsent, reachMaxAgeHint, reachLoginHint, reachCustomScheme, reachLoopbackPortExchange,
+  reachPublicExchange, reachBasicExchange, reachPostExchange,
 ] as const;

@@ -47,6 +47,9 @@ export const reachDepths: Readonly<Record<string, number>> = {
   reachExchange: 2,
   reachCustomScheme: 1,
   reachLoopbackPortExchange: 2,
+  reachPublicExchange: 2,
+  reachBasicExchange: 2,
+  reachPostExchange: 2,
 };
 
 export const reachesWithoutDepth: readonly string[] = [

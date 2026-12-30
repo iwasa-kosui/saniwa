@@ -1,8 +1,8 @@
 # session: 規格の要求と制約の対応
 
 - 形式: saniwa-trace/2
-- ハッシュ: sha256:2c7f0abe86961f36bb7fbf0ad80a33a014c30e7b3740c59d4646c5a1274db7d1
-- 要求 118 件、設計判断 43 件、制約 128 件、不変条件 19 件、変異 25 件
+- ハッシュ: sha256:5961ce984a6597ee8fc0f22cd6160b6a70c6433d3983a4963c55c11ff88e44d5
+- 要求 130 件、設計判断 51 件、制約 136 件、不変条件 21 件、変異 29 件
 - 引用は、原文を取得して照合した結果を quoteVerified に記録している
 
 ## 要求
@@ -131,6 +131,21 @@
   - session/invariant/none-never-pending prompt=none のリクエストは操作待ちにならず、失敗するときは操作の取り消しではなくエラーコードを返す [nonePendingNever]。要求どおりに適用する
 - 検出する変異:
   - pendingForNone: prompt=none でも操作が必要なら操作待ちにする (不変条件 nonePendingNever)
+
+#### oidc-core/client-auth/default-basic: 認証の方法を登録しなければ client_secret_basic とする
+
+- 強さ: 語なし (記述)
+- 主体: 明示なし
+- 条件: クライアントが認証の方法を登録しなかったとき
+- 節: 9 https://openid.net/specs/openid-connect-core-1_0.html#ClientAuthentication
+- 引用: If no method is registered, the default method is client_secret_basic (原文を取得して照合した)
+- 適用しない。理由: 登録の入力で認証の方法を省略した場合の既定値である。モデルの登録内容は認証の方法を必ず持ち、省略を表さない。
+- 適用する制約:
+  - なし
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
 
 #### oidc-core/error-code/account-selection-multiple-accounts: 利用者が複数のアカウントで認証済みのことがある
 
@@ -486,13 +501,16 @@
   - 元の文の引用: The Authorization Server MUST validate the Token Request as follows:
 - 節: 3.1.3.2 https://openid.net/specs/openid-connect-core-1_0.html#TokenRequestValidation
 - 引用: Authenticate the Client if it was issued Client Credentials or if it uses another Client Authentication method (原文を取得して照合した)
-- 未対応: 制約と不変条件が無い。理由: モデルにクライアント認証情報とクライアント認証の方法が無いため、クライアントを認証する制約も、確認する不変条件も無い。
 - 適用する制約:
-  - なし
+  - session/client-auth/basic client_secret_basic のクライアントは、HTTP Basic で送った client_secret が一致する場合だけ受け付ける [条件、関数 credentialsMatch]。要求の一部だけを適用する。理由: client_secret_basic を登録したクライアントだけを扱う。
+  - session/client-auth/post client_secret_post のクライアントは、リクエスト本文で送った client_secret が一致する場合だけ受け付ける [条件、関数 credentialsMatch]。要求の一部だけを適用する。理由: client_secret_post を登録したクライアントだけを扱う。
+  - session/exchange/client-authenticated 認可コードを調べる前にクライアントを認証し、失敗したら invalid_client を返す [条件、関数 exchangeCode]。要求どおりに適用する
 - 確認する不変条件:
-  - なし
+  - session/invariant/grant-authenticated 登録した方法と client_secret で認証した機密クライアントか、認証情報を付けない公開クライアントだけが、コードを交換できる [grantAuthenticated]。要求どおりに適用する
 - 検出する変異:
-  - なし
+  - ignoreAuthenticationMethod: client_secret が一致すれば、登録と異なる認証の方法も受け付ける (不変条件 grantAuthenticated)
+  - ignoreClientSecret: 認証の方法だけを確認し、client_secret の値を照合しない (不変条件 grantAuthenticated)
+  - skipClientAuthentication: クライアント認証の結果を確認しない (不変条件 grantAuthenticated)
 
 #### oidc-core/token-request/client-must-authenticate: 機密クライアントはトークンエンドポイントで認証する
 
@@ -501,9 +519,9 @@
 - 条件: クライアントが Confidential Client のとき
 - 節: 3.1.3.1 https://openid.net/specs/openid-connect-core-1_0.html#TokenRequest
 - 引用: If the Client is a Confidential Client, then it MUST authenticate to the Token Endpoint using the authentication method (原文を取得して照合した)
-- 適用しない。理由: RP が主体で、OP の動作ではない。モデルにクライアント認証が無い。
 - 適用する制約:
-  - なし
+  - session/client-auth/basic client_secret_basic のクライアントは、HTTP Basic で送った client_secret が一致する場合だけ受け付ける [条件、関数 credentialsMatch]。要求の一部だけを適用する。理由: client_secret_basic を登録したクライアントだけを扱う。
+  - session/client-auth/post client_secret_post のクライアントは、リクエスト本文で送った client_secret が一致する場合だけ受け付ける [条件、関数 credentialsMatch]。要求の一部だけを適用する。理由: client_secret_post を登録したクライアントだけを扱う。
 - 確認する不変条件:
   - なし
 - 検出する変異:
@@ -519,9 +537,9 @@
 - 節: 3.1.3.2 https://openid.net/specs/openid-connect-core-1_0.html#TokenRequestValidation
 - 引用: Ensure the Authorization Code was issued to the authenticated Client. (原文を取得して照合した)
 - 適用する制約:
-  - session/exchange/client-id-match 交換の client_id は、コードの発行先の値と一致する [条件、関数 clientMatches]。要求の一部だけを適用する。理由: コードが発行された client_id との一致だけを扱う。クライアント認証がモデルに無いため、認証されたクライアントへの発行かは確認しない。
+  - session/exchange/client-id-match 交換の client_id は、コードの発行先の値と一致する [条件、関数 clientMatches]。要求の一部だけを適用する。理由: コードが発行された client_id との一致だけを扱う。その client_id のクライアントを認証することは clientAuthenticated が扱う。
 - 確認する不変条件:
-  - session/invariant/exchange-bound 束縛した値と一致しない交換は成功しない。client_id、redirect_uri、code_verifier、有効期限を照合する [exchangeBound]。要求の一部だけを適用する。理由: コードが発行された client_id との一致だけを扱う。クライアント認証がモデルに無いため、認証されたクライアントへの発行かは確認しない。
+  - session/invariant/exchange-bound 束縛した値と一致しない交換は成功しない。client_id、redirect_uri、code_verifier、有効期限を照合する [exchangeBound]。要求の一部だけを適用する。理由: コードが発行された client_id との一致だけを扱う。クライアント認証は grantAuthenticated が確認する。
 - 検出する変異:
   - exchangePortDifference: コードの交換で、認可リクエストの redirect_uri とポートだけが異なる値を許す (不変条件 exchangeBound)
   - ignoreClientBinding: 交換の client_id の一致を照合しない (不変条件 exchangeBound)
@@ -910,6 +928,112 @@
 - 強さの語の解釈の宣言: 節 1.9 https://www.rfc-editor.org/rfc/rfc6749.html#section-1.9
   - 引用: are to be interpreted as described in [RFC2119] (原文を取得して照合した)
 
+#### rfc6749/client-auth/public-not-relied: 公開クライアントの認証を、クライアントの識別の根拠にしない
+
+- 強さ: MUST NOT (必須)
+- 主体: OP
+- 条件: 公開クライアントに認証の方法を設けたとき
+- 節: 2.3 https://www.rfc-editor.org/rfc/rfc6749.html#section-2.3
+- 引用: the authorization server MUST NOT rely on public client authentication for the purpose of identifying the client (原文を取得して照合した)
+- 適用する制約:
+  - session/client-auth/public 公開クライアントは、認証情報を付けない場合だけ受け付ける [条件、関数 credentialsMatch]。要求より厳しくする。理由: 公開クライアントには認証の方法を設けず、提示された認証情報を識別の根拠にもしない。
+- 確認する不変条件:
+  - session/invariant/grant-authenticated 登録した方法と client_secret で認証した機密クライアントか、認証情報を付けない公開クライアントだけが、コードを交換できる [grantAuthenticated]。要求より厳しくする。理由: 公開クライアントには認証の方法を設けない。
+- 検出する変異:
+  - ignoreAuthenticationMethod: client_secret が一致すれば、登録と異なる認証の方法も受け付ける (不変条件 grantAuthenticated)
+  - ignoreClientSecret: 認証の方法だけを確認し、client_secret の値を照合しない (不変条件 grantAuthenticated)
+  - skipClientAuthentication: クライアント認証の結果を確認しない (不変条件 grantAuthenticated)
+
+#### rfc6749/client-auth/single-method: 1つのリクエストで複数の認証の方法を使わない
+
+- 強さ: MUST NOT (必須)
+- 主体: RP
+- 条件: リクエストごと
+- 節: 2.3 https://www.rfc-editor.org/rfc/rfc6749.html#section-2.3
+- 引用: The client MUST NOT use more than one authentication method in each request. (原文を取得して照合した)
+- 適用しない。理由: RP が主体である。モデルの交換は認証情報を1つだけ持ち、複数の方法を同時に使う入力を表せない。複数の方法を含むリクエストに invalid_request を返す処理は、HTTP のリクエストの解釈がモデルに無いため扱わない。
+- 適用する制約:
+  - なし
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
+
+#### rfc6749/client-id/not-alone: client_id だけではクライアント認証としない
+
+- 強さ: MUST NOT (必須)
+- 主体: 明示なし
+- 条件: クライアント識別子を扱うとき
+- 節: 2.2 https://www.rfc-editor.org/rfc/rfc6749.html#section-2.2
+- 引用: it is exposed to the resource owner and MUST NOT be used alone for client authentication (原文を取得して照合した)
+- 適用する制約:
+  - session/exchange/client-authenticated 認可コードを調べる前にクライアントを認証し、失敗したら invalid_client を返す [条件、関数 exchangeCode]。要求どおりに適用する
+- 確認する不変条件:
+  - session/invariant/grant-authenticated 登録した方法と client_secret で認証した機密クライアントか、認証情報を付けない公開クライアントだけが、コードを交換できる [grantAuthenticated]。要求どおりに適用する
+- 検出する変異:
+  - ignoreAuthenticationMethod: client_secret が一致すれば、登録と異なる認証の方法も受け付ける (不変条件 grantAuthenticated)
+  - ignoreClientSecret: 認証の方法だけを確認し、client_secret の値を照合しない (不変条件 grantAuthenticated)
+  - skipClientAuthentication: クライアント認証の結果を確認しない (不変条件 grantAuthenticated)
+
+#### rfc6749/client-password/basic-supported: クライアントのパスワードの認証に HTTP Basic を提供する
+
+- 強さ: MUST (必須)
+- 主体: OP
+- 条件: クライアントのパスワードを発行したとき
+- 節: 2.3.1 https://www.rfc-editor.org/rfc/rfc6749.html#section-2.3.1
+- 引用: The authorization server MUST support the HTTP Basic authentication scheme for authenticating clients that were issued a client password. (原文を取得して照合した)
+- 未対応: 不変条件が無い。理由: HTTP Basic で認証した交換が成功することは、到達確認 (reachBasicExchange) で確認する。到達確認は不変条件ではないため、確認する不変条件は無い。Authorization ヘッダーの復号は扱わない。
+- 適用する制約:
+  - session/client-auth/basic client_secret_basic のクライアントは、HTTP Basic で送った client_secret が一致する場合だけ受け付ける [条件、関数 credentialsMatch]。要求どおりに適用する
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
+
+#### rfc6749/client-password/brute-force: パスワードによる認証のエンドポイントを総当たりから守る
+
+- 強さ: MUST (必須)
+- 主体: OP
+- 条件: パスワードによる認証を使うエンドポイント
+- 節: 2.3.1 https://www.rfc-editor.org/rfc/rfc6749.html#section-2.3.1
+- 引用: the authorization server MUST protect any endpoint utilizing it against brute force attacks (原文を取得して照合した)
+- 未対応: 制約と不変条件が無い。理由: モデルに認証の失敗の回数が無いため、総当たりを防ぐ制約も、確認する不変条件も無い。
+- 適用する制約:
+  - なし
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
+
+#### rfc6749/client-password/request-body: リクエスト本文の認証情報を受け付けてよい
+
+- 強さ: MAY (任意)
+- 主体: OP
+- 条件: クライアントのパスワードを発行したとき
+- 節: 2.3.1 https://www.rfc-editor.org/rfc/rfc6749.html#section-2.3.1
+- 引用: the authorization server MAY support including the client credentials in the request-body (原文を取得して照合した)
+- 適用する制約:
+  - session/client-auth/post client_secret_post のクライアントは、リクエスト本文で送った client_secret が一致する場合だけ受け付ける [条件、関数 credentialsMatch]。要求どおりに適用する
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
+
+#### rfc6749/client-password/tls: パスワードによる認証に TLS を求める
+
+- 強さ: MUST (必須)
+- 主体: OP
+- 条件: パスワードによる認証を使うリクエストを送るとき
+- 節: 2.3.1 https://www.rfc-editor.org/rfc/rfc6749.html#section-2.3.1
+- 引用: The authorization server MUST require the use of TLS (原文を取得して照合した)
+- 未対応: 制約と不変条件が無い。理由: モデルに通信の経路が無いため、TLS を求める制約も、確認する不変条件も無い。
+- 適用する制約:
+  - なし
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
+
 #### rfc6749/code/bound-to-client-and-redirect: 認可コードはクライアント識別子とリダイレクト URI に束縛される
 
 - 強さ: 語なし (記述)
@@ -987,7 +1111,7 @@
 - 適用する制約:
   - session/code/revoke-tokens 再提示されたコードから発行したトークンを失効させる [条件、関数 revokeTokensOf]。要求より厳しくする。理由: SHOULD を必ず適用する。可能な場合に限る条件を設けず、すべて失効させる。
 - 確認する不変条件:
-  - session/invariant/replay-revokes-tokens 再提示されたコードのトークンは有効でない [replayRevokesTokens]。要求より厳しくする。理由: SHOULD を必ず適用する。可能な場合に限る条件を設けない。
+  - session/invariant/replay-revokes-tokens 認証に成功したクライアントが再提示したコードのトークンは有効でない [replayRevokesTokens]。要求の一部だけを適用する。理由: クライアント認証に成功した再提示だけを扱い、その場合は必ず失効させる。認証に失敗した再提示では失効させない。
 - 検出する変異:
   - keepTokensOnReplay: 再提示でもトークンを失効させない (不変条件 replayRevokesTokens)
 
@@ -1074,9 +1198,9 @@
 - 節: 3.1.2.2 https://www.rfc-editor.org/rfc/rfc6749.html#section-3.1.2.2
 - 引用: The authorization server MUST require the following clients to register their redirection endpoint (原文を取得して照合した)
 - 適用する制約:
-  - session/registration/clients クライアントごとに application_type と登録済みの redirect_uri を固定する [定数、定数 registeredClients]。要求より厳しくする。理由: 登録を求める対象を公開クライアントなどに絞らず、すべてのクライアントに redirect_uri の登録を求める。client type (機密か公開か) はモデルに無く、application_type は別の概念として扱う。
+  - session/registration/clients クライアントごとに application_type、登録済みの redirect_uri、認証の方法を固定する [定数、定数 registeredClients]。要求より厳しくする。理由: 登録を求める対象を公開クライアントなどに絞らず、すべてのクライアントに redirect_uri の登録を求める。
 - 確認する不変条件:
-  - session/invariant/invalid-destination-not-redirected client_id か redirect_uri が不正なリクエストは、リダイレクトを伴わない失敗になる [invalidDestinationNotRedirected]。要求より厳しくする。理由: 登録を求める対象をすべてのクライアントにする。client type (機密か公開か) はモデルに無い。
+  - session/invariant/invalid-destination-not-redirected client_id か redirect_uri が不正なリクエストは、リダイレクトを伴わない失敗になる [invalidDestinationNotRedirected]。要求より厳しくする。理由: 登録を求める対象をすべてのクライアントにする。
 - 検出する変異:
   - looseRedirectMatch: redirect_uri が登録値と異なっていても受理する (不変条件 invalidDestinationNotRedirected)
 
@@ -1147,7 +1271,22 @@
 - 条件: 機密クライアント、またはクライアント認証情報を発行されたクライアントが、トークンエンドポイントへリクエストするとき
 - 節: 3.2.1 https://www.rfc-editor.org/rfc/rfc6749.html#section-3.2.1
 - 引用: Confidential clients or other clients issued client credentials MUST authenticate with the authorization server as (原文を取得して照合した)
-- 適用しない。理由: クライアントが主体で、OP の動作ではない。モデルにクライアント認証が無い。
+- 適用しない。理由: クライアントが主体で、OP の動作ではない。OP が認証を求めることは、rfc6749/token-request/require-client-auth で扱う。
+- 適用する制約:
+  - なし
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
+
+#### rfc6749/token-endpoint/unauthenticated-client-id: 認証しないクライアントは client_id を送る
+
+- 強さ: MUST (必須)
+- 主体: RP
+- 条件: authorization_code のトークンリクエストで、クライアントが認証しないとき
+- 節: 3.2.1 https://www.rfc-editor.org/rfc/rfc6749.html#section-3.2.1
+- 引用: unauthenticated client MUST send its "client_id" to prevent itself (原文を取得して照合した)
+- 適用しない。理由: RP が主体である。モデルの交換は client_id を必ず持つ。
 - 適用する制約:
   - なし
 - 確認する不変条件:
@@ -1162,9 +1301,11 @@
 - 条件: invalid_client の定義
 - 節: 5.2 https://www.rfc-editor.org/rfc/rfc6749.html#section-5.2
 - 引用: Client authentication failed (e.g., unknown client, no client authentication included, (原文を取得して照合した)
-- 適用しない。理由: invalid_client の定義であり、クライアント認証がモデルに無いため、このエラーを返す処理が無い。
 - 適用する制約:
-  - なし
+  - session/client-auth/basic client_secret_basic のクライアントは、HTTP Basic で送った client_secret が一致する場合だけ受け付ける [条件、関数 credentialsMatch]。要求の一部だけを適用する。理由: 認証に失敗したことの判定だけを扱う。invalid_client を返すのは exchangeCode である。
+  - session/client-auth/known-client 登録済みでないクライアントは、認証に失敗とする [条件、関数 clientAuthenticated]。要求の一部だけを適用する。理由: 認証に失敗したことの判定だけを扱う。invalid_client を返すのは exchangeCode である。
+  - session/client-auth/post client_secret_post のクライアントは、リクエスト本文で送った client_secret が一致する場合だけ受け付ける [条件、関数 credentialsMatch]。要求の一部だけを適用する。理由: 認証に失敗したことの判定だけを扱う。invalid_client を返すのは exchangeCode である。
+  - session/exchange/client-authenticated 認可コードを調べる前にクライアントを認証し、失敗したら invalid_client を返す [条件、関数 exchangeCode]。要求どおりに適用する
 - 確認する不変条件:
   - なし
 - 検出する変異:
@@ -1192,7 +1333,7 @@
 - 条件: invalid_client で、クライアントが Authorization リクエストヘッダーフィールドで認証を試みたとき
 - 節: 5.2 https://www.rfc-editor.org/rfc/rfc6749.html#section-5.2
 - 引用: the authorization server MUST respond with an HTTP 401 (Unauthorized) status code (原文を取得して照合した)
-- 未対応: 制約と不変条件が無い。理由: モデルに HTTP の応答とクライアント認証が無いため、401 と WWW-Authenticate を返す制約も、確認する不変条件も無い。
+- 未対応: 制約と不変条件が無い。理由: クライアント認証の失敗は invalid_client で表すが、モデルに HTTP の応答が無いため、401 と WWW-Authenticate を返す制約も、確認する不変条件も無い。
 - 適用する制約:
   - なし
 - 確認する不変条件:
@@ -1225,13 +1366,16 @@
   - 元の文の引用: The authorization server MUST:
 - 節: 4.1.3 https://www.rfc-editor.org/rfc/rfc6749.html#section-4.1.3
 - 引用: authenticate the client if client authentication is included, (原文を取得して照合した)
-- 未対応: 制約と不変条件が無い。理由: モデルにクライアント認証が無いため、クライアントを認証する制約も、確認する不変条件も無い。
 - 適用する制約:
-  - なし
+  - session/client-auth/basic client_secret_basic のクライアントは、HTTP Basic で送った client_secret が一致する場合だけ受け付ける [条件、関数 credentialsMatch]。要求の一部だけを適用する。理由: client_secret_basic を登録したクライアントだけを扱う。
+  - session/client-auth/post client_secret_post のクライアントは、リクエスト本文で送った client_secret が一致する場合だけ受け付ける [条件、関数 credentialsMatch]。要求の一部だけを適用する。理由: client_secret_post を登録したクライアントだけを扱う。
+  - session/exchange/client-authenticated 認可コードを調べる前にクライアントを認証し、失敗したら invalid_client を返す [条件、関数 exchangeCode]。要求どおりに適用する
 - 確認する不変条件:
-  - なし
+  - session/invariant/grant-authenticated 登録した方法と client_secret で認証した機密クライアントか、認証情報を付けない公開クライアントだけが、コードを交換できる [grantAuthenticated]。要求どおりに適用する
 - 検出する変異:
-  - なし
+  - ignoreAuthenticationMethod: client_secret が一致すれば、登録と異なる認証の方法も受け付ける (不変条件 grantAuthenticated)
+  - ignoreClientSecret: 認証の方法だけを確認し、client_secret の値を照合しない (不変条件 grantAuthenticated)
+  - skipClientAuthentication: クライアント認証の結果を確認しない (不変条件 grantAuthenticated)
 
 #### rfc6749/token-request/client-id-match: コードの発行先の client_id を確認する
 
@@ -1243,9 +1387,9 @@
 - 節: 4.1.3 https://www.rfc-editor.org/rfc/rfc6749.html#section-4.1.3
 - 引用: ensure that the authorization code was issued to the authenticated confidential client, or if the client is public, ensure that the code was issued to "client_id" in the request (原文を取得して照合した)
 - 適用する制約:
-  - session/exchange/client-id-match 交換の client_id は、コードの発行先の値と一致する [条件、関数 clientMatches]。要求の一部だけを適用する。理由: コードが発行された client_id との一致だけを扱う。クライアント認証がモデルに無いため、認証されたクライアントへの発行かは確認しない。
+  - session/exchange/client-id-match 交換の client_id は、コードの発行先の値と一致する [条件、関数 clientMatches]。要求の一部だけを適用する。理由: コードが発行された client_id との一致だけを扱う。その client_id のクライアントを認証することは clientAuthenticated が扱う。
 - 確認する不変条件:
-  - session/invariant/exchange-bound 束縛した値と一致しない交換は成功しない。client_id、redirect_uri、code_verifier、有効期限を照合する [exchangeBound]。要求の一部だけを適用する。理由: コードが発行された client_id との一致だけを扱う。クライアント認証がモデルに無いため、認証されたクライアントへの発行かは確認しない。
+  - session/invariant/exchange-bound 束縛した値と一致しない交換は成功しない。client_id、redirect_uri、code_verifier、有効期限を照合する [exchangeBound]。要求の一部だけを適用する。理由: コードが発行された client_id との一致だけを扱う。クライアント認証は grantAuthenticated が確認する。
 - 検出する変異:
   - exchangePortDifference: コードの交換で、認可リクエストの redirect_uri とポートだけが異なる値を許す (不変条件 exchangeBound)
   - ignoreClientBinding: 交換の client_id の一致を照合しない (不変条件 exchangeBound)
@@ -1320,13 +1464,14 @@
   - 元の文の引用: The authorization server MUST:
 - 節: 4.1.3 https://www.rfc-editor.org/rfc/rfc6749.html#section-4.1.3
 - 引用: require client authentication for confidential clients or for any client that was issued client credentials (原文を取得して照合した)
-- 未対応: 制約と不変条件が無い。理由: モデルにクライアントの種別 (機密クライアントと公開クライアント) とクライアント認証情報が無いため、クライアント認証を求める制約も、確認する不変条件も無い。
 - 適用する制約:
-  - なし
+  - session/exchange/client-authenticated 認可コードを調べる前にクライアントを認証し、失敗したら invalid_client を返す [条件、関数 exchangeCode]。要求どおりに適用する
 - 確認する不変条件:
-  - なし
+  - session/invariant/grant-authenticated 登録した方法と client_secret で認証した機密クライアントか、認証情報を付けない公開クライアントだけが、コードを交換できる [grantAuthenticated]。要求どおりに適用する
 - 検出する変異:
-  - なし
+  - ignoreAuthenticationMethod: client_secret が一致すれば、登録と異なる認証の方法も受け付ける (不変条件 grantAuthenticated)
+  - ignoreClientSecret: 認証の方法だけを確認し、client_secret の値を照合しない (不変条件 grantAuthenticated)
+  - skipClientAuthentication: クライアント認証の結果を確認しない (不変条件 grantAuthenticated)
 
 ### RFC 7636
 
@@ -1561,12 +1706,41 @@
 - 節: 7.2 https://www.rfc-editor.org/rfc/rfc8252.html#section-7.2
 - 引用: it is REQUIRED in Section 8.4 that the client type be recorded during client registration (原文を取得して照合した)
 - 適用する制約:
-  - session/registration/clients クライアントごとに application_type と登録済みの redirect_uri を固定する [定数、定数 registeredClients]。要求の一部だけを適用する。理由: 登録内容に application_type を記録することだけを扱う。
+  - session/registration/clients クライアントごとに application_type、登録済みの redirect_uri、認証の方法を固定する [定数、定数 registeredClients]。要求の一部だけを適用する。理由: 登録内容に application_type を記録することだけを扱う。
 - 確認する不変条件:
   - session/invariant/redirect-uri-allowed 発行したコードの redirect_uri は、クライアントの登録済みの redirect_uri のどれかと、部品がすべて一致する。ポートの違いは、ネイティブクライアントの http のループバックだけが許される [redirectUriAllowed]。要求の一部だけを適用する。理由: 登録した application_type を使って照合の結果を判定することだけを扱う。
 - 検出する変異:
   - ignoreHostDifference: ポート以外の照合で、ホストの違いを無視する (不変条件 redirectUriAllowed)
   - ignorePathDifference: ポート以外の照合で、パスの違いを無視する (不変条件 redirectUriAllowed)
+
+#### rfc8252/client-auth/no-shared-secret: ネイティブアプリに共有の秘密による認証を求めない
+
+- 強さ: NOT RECOMMENDED (推奨)
+- 主体: OP
+- 条件: 公開クライアントであるネイティブアプリ
+- 節: 8.5 https://www.rfc-editor.org/rfc/rfc8252.html#section-8.5
+- 引用: NOT RECOMMENDED for authorization servers to require client authentication of public native apps clients using a shared secret (原文を取得して照合した)
+- 適用する制約:
+  - session/registration/native-public-client ネイティブクライアントは、認証情報を登録しない [条件、関数 registrationFindings]。要求より厳しくする。理由: NOT RECOMMENDED を例外なく適用し、共有の秘密による認証を拒否する。
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
+
+#### rfc8252/client-auth/shared-secret-as-public: 共有の秘密を持つネイティブアプリを公開クライアントとして扱う
+
+- 強さ: MUST (必須)
+- 主体: OP
+- 条件: ネイティブアプリに、静的に含まれる共有の秘密を求めるとき
+- 節: 8.5 https://www.rfc-editor.org/rfc/rfc8252.html#section-8.5
+- 引用: secret for native app clients MUST treat the client as a public client (原文を取得して照合した)
+- 未対応: 不変条件が無い。理由: ネイティブクライアントの認証情報は、登録時の規則 (registrationFindings) で拒否する。モデル検査の不変条件では確認していない。
+- 適用する制約:
+  - session/registration/native-public-client ネイティブクライアントは、認証情報を登録しない [条件、関数 registrationFindings]。要求より厳しくする。理由: 共有の秘密を持つネイティブクライアントを公開クライアントとして扱う代わりに、登録を拒否する。
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
 
 #### rfc8252/loopback/any-port: ループバックの redirect URI で任意のポートを許す
 
@@ -1656,7 +1830,8 @@
 - 節: 8.4 https://www.rfc-editor.org/rfc/rfc8252.html#section-8.4
 - 引用: they MUST be registered with the authorization server as such (原文を取得して照合した)
 - 適用する制約:
-  - session/registration/clients クライアントごとに application_type と登録済みの redirect_uri を固定する [定数、定数 registeredClients]。要求の一部だけを適用する。理由: ネイティブクライアントの登録内容に application_type の native を記録することだけを扱う。公開クライアントへの分類は扱わない。
+  - session/registration/clients クライアントごとに application_type、登録済みの redirect_uri、認証の方法を固定する [定数、定数 registeredClients]。要求の一部だけを適用する。理由: ネイティブクライアントの登録内容に application_type の native を記録することだけを扱う。公開クライアントへの分類は、認証情報の登録を拒否する規則が扱う。
+  - session/registration/native-public-client ネイティブクライアントは、認証情報を登録しない [条件、関数 registrationFindings]。要求より厳しくする。理由: インスタンスごとの秘密を払い出す場合の例外を設けず、すべてのネイティブクライアントを公開クライアントに限る。
 - 確認する不変条件:
   - なし
 - 検出する変異:
@@ -1744,7 +1919,7 @@
 - 節: 8.4 https://www.rfc-editor.org/rfc/rfc8252.html#section-8.4
 - 引用: Authorization servers MUST record the client type in the client registration details (原文を取得して照合した)
 - 適用する制約:
-  - session/registration/clients クライアントごとに application_type と登録済みの redirect_uri を固定する [定数、定数 registeredClients]。要求どおりに適用する
+  - session/registration/clients クライアントごとに application_type、登録済みの redirect_uri、認証の方法を固定する [定数、定数 registeredClients]。要求どおりに適用する
 - 確認する不変条件:
   - session/invariant/redirect-uri-allowed 発行したコードの redirect_uri は、クライアントの登録済みの redirect_uri のどれかと、部品がすべて一致する。ポートの違いは、ネイティブクライアントの http のループバックだけが許される [redirectUriAllowed]。要求の一部だけを適用する。理由: 登録した application_type を使って照合の結果を判定することだけを扱う。
 - 検出する変異:
@@ -1837,6 +2012,20 @@
   - session/invariant/web-secure-scheme web のクライアントに、https 以外のスキーム (http と独自スキーム) の redirect_uri でコードを発行しない [webSecureScheme]。要求の一部だけを適用する。理由: 認可レスポンスの宛先が https であることだけを確認する。応答の送信はモデルに無い。
 - 検出する変異:
   - registerWebHttp: 登録時の規則を通らない登録として、web のクライアントに http の redirect_uri が登録されている (不変条件 webSecureScheme)
+
+#### rfc9700/client-auth/enforce: 可能ならクライアント認証を強制する
+
+- 強さ: SHOULD (推奨)
+- 主体: OP
+- 条件: 認証情報の発行か登録の手順を設け、機密性を保てるとき
+- 節: 2.5 https://www.rfc-editor.org/rfc/rfc9700.html#section-2.5
+- 引用: Authorization servers SHOULD enforce client authentication if it is feasible (原文を取得して照合した)
+- 適用する制約:
+  - session/exchange/client-authenticated 認可コードを調べる前にクライアントを認証し、失敗したら invalid_client を返す [条件、関数 exchangeCode]。要求より厳しくする。理由: SHOULD を例外なく適用し、認証情報を登録したクライアントすべてに認証を求める。
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
 
 #### rfc9700/redirect-uri/exact-equal: 登録済みの URI と認可リクエストの URI が等しいことを確認する
 
@@ -1939,13 +2128,68 @@
 - 根拠にする不変条件:
   - なし
 
+### saniwa/client-auth/public-without-credentials: 公開クライアントの認証情報を受け付けない
+
+- 理由: 公開クライアントが認証情報を付けたリクエストは invalid_client で拒否する。検証できない認証情報を無視して続けると、認証に成功したとクライアントに誤解させる。
+- 関係する要求: rfc6749/client-auth/public-not-relied
+- 根拠にする制約:
+  - session/client-auth/public 公開クライアントは、認証情報を付けない場合だけ受け付ける
+- 根拠にする不変条件:
+  - session/invariant/grant-authenticated 登録した方法と client_secret で認証した機密クライアントか、認証情報を付けない公開クライアントだけが、コードを交換できる
+
+### saniwa/client-auth/registered-method-only: 登録した認証の方法だけを受け付ける
+
+- 理由: 認証の方法は、クライアントごとに1つだけ登録する。client_secret が正しくても、登録と異なる方法で送られたら拒否する。登録に無い方法を受け付けると、リクエスト本文に秘密を載せるような、クライアントが選んでいない弱い送り方を許してしまう。
+- 関係する要求: oidc-core/token-request/client-must-authenticate、rfc6749/client-password/request-body
+- 根拠にする制約:
+  - session/client-auth/basic client_secret_basic のクライアントは、HTTP Basic で送った client_secret が一致する場合だけ受け付ける
+  - session/client-auth/post client_secret_post のクライアントは、リクエスト本文で送った client_secret が一致する場合だけ受け付ける
+- 根拠にする不変条件:
+  - session/invariant/grant-authenticated 登録した方法と client_secret で認証した機密クライアントか、認証情報を付けない公開クライアントだけが、コードを交換できる
+
+### saniwa/client-secret/bounds: client_secret の長さと文字を制限する
+
+- 理由: client_secret は1文字以上256文字以下の ASCII の文字列とする。上限は、過大な入力を比較の前に拒否するために置く。RFC 6749 は空の client_secret を許すが、空の値は秘密にならないため拒否する。この制約は推測のしにくさを保証しない。十分な乱数から生成することは、クライアントを登録する側の責任とする。
+- 根拠にする制約:
+  - session/client-secret/format client_secret は1文字以上256文字以下の ASCII の文字列である
+- 根拠にする不変条件:
+  - なし
+
+### saniwa/client-secret/equality: client_secret を文字列の等価比較で照合する
+
+- 理由: モデルは、登録した client_secret と提示された値を、文字列の等価比較で照合する。秘密を平文で保存しない方法と、比較にかかる時間から秘密を推測されない比較は、モデルでも生成した実装でも、まだ扱っていない。
+- 根拠にする制約:
+  - session/client-auth/basic client_secret_basic のクライアントは、HTTP Basic で送った client_secret が一致する場合だけ受け付ける
+  - session/client-auth/post client_secret_post のクライアントは、リクエスト本文で送った client_secret が一致する場合だけ受け付ける
+- 根拠にする不変条件:
+  - なし
+
 ### saniwa/client/application-type-not-client-type: application_type を client type と混ぜない
 
-- 理由: application_type (web、native) は、クライアントのアプリの種類である。RFC 6749 の機密クライアントと公開クライアントの区別 (client type) とは別の概念である。ネイティブアプリは公開クライアントに分類されるが、2つを同じ値で表すと、公開クライアントの web アプリや、インスタンスごとの秘密を払い出されたネイティブアプリを表せない。saniwa は2つを混ぜず、application_type だけをモデルに持つ。
+- 理由: application_type (web、native) は、クライアントのアプリの種類である。RFC 6749 の機密クライアントと公開クライアントの区別 (client type) とは別の概念である。ネイティブアプリは公開クライアントに分類されるが、2つを同じ値で表すと、公開クライアントの web アプリや、インスタンスごとの秘密を払い出されたネイティブアプリを表せない。saniwa は2つを混ぜず、client type は登録した認証の方法で表す。
 - 関係する要求: oidc-dcr/application-type/native-schemes
 - 根拠にする制約:
   - session/registration/application-type-default application_type が省略されていれば web とする
-  - session/registration/clients クライアントごとに application_type と登録済みの redirect_uri を固定する
+  - session/registration/clients クライアントごとに application_type、登録済みの redirect_uri、認証の方法を固定する
+- 根拠にする不変条件:
+  - なし
+
+### saniwa/client/native-public-only: ネイティブクライアントの認証情報の登録を拒否する
+
+- 理由: アプリに含めて配布した秘密は、利用者が取り出せる。インスタンスごとの秘密を払い出す仕組みは saniwa に無く、配布した共有の秘密と区別できないため、ネイティブクライアントには認証情報の登録を許さない。Dynamic Client Registration を扱うときに見直す。
+- 関係する要求: rfc8252/client-auth/no-shared-secret、rfc8252/native/registered-as-native
+- 根拠にする制約:
+  - session/registration/native-public-client ネイティブクライアントは、認証情報を登録しない
+- 根拠にする不変条件:
+  - なし
+
+### saniwa/client/type-from-authentication: クライアントの種別を、登録した認証の方法で表す
+
+- 理由: 認証情報を登録したクライアントを機密クライアント、登録していないクライアントを公開クライアントとして扱う。種別と認証の方法を別々に登録すると、認証情報を持たない機密クライアントのような矛盾した登録を表せてしまう。
+- 関係する要求: rfc8252/registration/record-client-type
+- 根拠にする制約:
+  - session/client-auth/public 公開クライアントは、認証情報を付けない場合だけ受け付ける
+  - session/registration/clients クライアントごとに application_type、登録済みの redirect_uri、認証の方法を固定する
 - 根拠にする不変条件:
   - なし
 
@@ -1974,6 +2218,16 @@
   - session/duration/range 期間は0秒以上86400秒以下である
 - 根拠にする不変条件:
   - なし
+
+### saniwa/exchange/authenticate-before-code: 認可コードを調べる前にクライアントを認証する
+
+- 理由: クライアント認証に失敗したリクエストは、認可コードの状態を調べずに拒否し、発行済みのトークンも失効させない。使用済みのコードを知るだけの第三者が、機密クライアントのトークンを失効させることを防ぐ。公開クライアントは認証しないため、この保護を受けない。
+- 関係する要求: rfc6749/code/revoke-tokens-on-reuse
+- 根拠にする制約:
+  - session/exchange/client-authenticated 認可コードを調べる前にクライアントを認証し、失敗したら invalid_client を返す
+- 根拠にする不変条件:
+  - session/invariant/replay-revokes-tokens 認証に成功したクライアントが再提示したコードのトークンは有効でない
+  - session/invariant/revoked-only-by-authenticated クライアント認証に失敗したコードの再提示で、トークンを失効させない
 
 ### saniwa/login/known-account-only: 登録済みのアカウントだけがログインできる
 
@@ -2012,6 +2266,14 @@
   - session/max-age/request-login-recorded このリクエスト内で認証した記録のアカウントが対象で、ブラウザにログインしている
 - 根拠にする不変条件:
   - session/invariant/max-age-honored 発行時点の認証からの経過時間が max_age を超えないか、そのリクエスト内で対象アカウントが認証した
+
+### saniwa/model/client-secret-representatives: client_secret を2つの代表値で検査する
+
+- 理由: 照合は等価比較だけなので、一致する値と一致しない値があれば判定の分岐をすべて通る。
+- 根拠にする制約:
+  - session/model/client-secret-representatives client_secret を代表値で検査する
+- 根拠にする不変条件:
+  - なし
 
 ### saniwa/model/logical-time: 期間を論理時刻の目盛りとして扱う
 
@@ -2270,7 +2532,7 @@
 
 - 理由: クライアント c1 は application_type を省略し (web になる)、https://client.example/callback を登録する。c2 は web で、その末尾にスラッシュを足した値を登録する。c3 はネイティブで、独自スキームの com.example.app:/callback と http://127.0.0.1:8080/callback と https://127.0.0.1:8443/callback を登録する。c4 は web で、https://127.0.0.1:8443/callback を登録する。末尾のスラッシュだけが違う値、独自スキーム、ループバックのポートだけが違う値、web のクライアントの loopback のホストと、ネイティブクライアントの https の loopback のホスト (ポートの例外の対象にならない) を、完全一致の検査が区別できるようにするため、saniwa が決めた。
 - 根拠にする制約:
-  - session/registration/clients クライアントごとに application_type と登録済みの redirect_uri を固定する
+  - session/registration/clients クライアントごとに application_type、登録済みの redirect_uri、認証の方法を固定する
 - 根拠にする不変条件:
   - なし
 
@@ -2361,6 +2623,7 @@
 - 集まりの型: RegistrationFindings
 - 前提の規則: なし
   - session/registration/redirect-uris-present redirect_uri を1つ以上登録する [RedirectUrisPresent、対象の項目 redirectUris、違反]
+  - session/registration/native-public-client ネイティブクライアントは、認証情報を登録しない [NativePublicClient、対象の項目 authentication、違反]
 
 ## モデルの外から呼ぶ関数と数えない制約
 
@@ -2379,31 +2642,33 @@ OP が主体か主体が明示されていない必須の要求のうち、適�
 - oidc-core/prompt-consent/error-if-cannot: 不変条件が無い。同意を得られない場合のうち、利用者の取り消しだけを access_denied で失敗にする (cancelRequest)。prompt=consent は prompt=none と併用できず、この併用は invalid_request で拒否する。取り消しで失敗することを確認する不変条件は無く、到達確認 (reachCancelled) で到達できることだけを確認する。
 - oidc-core/prompt-login/error-if-cannot: 不変条件が無い。再認証できない場合のうち、利用者の取り消しは access_denied で失敗にし (cancelRequest)、id_token_hint と異なるアカウントでのログインは login_required で失敗にする (hintMismatch と settle)。prompt=login は prompt=none と併用できず、この併用は invalid_request で拒否する。これらの失敗を確認する不変条件は無く、到達確認 (reachCancelled、reachHintMismatch、reachConflictRejected) で到達できることだけを確認する。
 - oidc-core/prompt-select-account/error-if-cannot: 不変条件が無い。選択を得られない場合のうち、利用者の取り消しだけを access_denied で失敗にする (cancelRequest)。prompt=select_account は prompt=none と併用できず、この併用は invalid_request で拒否する。取り消しで失敗することを確認する不変条件は無く、到達確認 (reachCancelled) で到達できることだけを確認する。
-- oidc-core/token-request/client-auth: 制約と不変条件が無い。モデルにクライアント認証情報とクライアント認証の方法が無いため、クライアントを認証する制約も、確認する不変条件も無い。
 - oidc-core/token-request/oidc-request: 制約と不変条件が無い。モデルのコードは、認可リクエストが OpenID Connect の認証リクエストか OAuth 2.0 の認可リクエストかを区別しない。ID Token も生成しないため、OpenID Connect の認証リクエストに対して発行されたコードかを確認する制約も不変条件も無い。
+- rfc6749/client-password/basic-supported: 不変条件が無い。HTTP Basic で認証した交換が成功することは、到達確認 (reachBasicExchange) で確認する。到達確認は不変条件ではないため、確認する不変条件は無い。Authorization ヘッダーの復号は扱わない。
+- rfc6749/client-password/brute-force: 制約と不変条件が無い。モデルに認証の失敗の回数が無いため、総当たりを防ぐ制約も、確認する不変条件も無い。
+- rfc6749/client-password/tls: 制約と不変条件が無い。モデルに通信の経路が無いため、TLS を求める制約も、確認する不変条件も無い。
 - rfc6749/error-response/error-code: 制約と不変条件が無い。エラーコードは RedirectError の列挙値で表す。エラー応答の error パラメーターとしての必須と、ASCII の1つのコードであることは、モデルに応答の形式が無いため、制約も不変条件も無い。
 - rfc6749/redirect-endpoint/no-fragment: 不変条件が無い。フラグメントを含まないことは、登録時の規則 (registrationFindings) で確認する。モデルの検査の代表値にフラグメントを含む値は無く、モデル検査の不変条件では確認していない。
-- rfc6749/token-error/invalid-client-401-must: 制約と不変条件が無い。モデルに HTTP の応答とクライアント認証が無いため、401 と WWW-Authenticate を返す制約も、確認する不変条件も無い。
-- rfc6749/token-request/authenticate-client: 制約と不変条件が無い。モデルにクライアント認証が無いため、クライアントを認証する制約も、確認する不変条件も無い。
-- rfc6749/token-request/require-client-auth: 制約と不変条件が無い。モデルにクライアントの種別 (機密クライアントと公開クライアント) とクライアント認証情報が無いため、クライアント認証を求める制約も、確認する不変条件も無い。
+- rfc6749/token-error/invalid-client-401-must: 制約と不変条件が無い。クライアント認証の失敗は invalid_client で表すが、モデルに HTTP の応答が無いため、401 と WWW-Authenticate を返す制約も、確認する不変条件も無い。
 - rfc7636/code-challenge-method/unsupported-error: 制約と不変条件が無い。モデルは code_challenge_method を持たず、S256 だけを扱う。対応しない変換方法を要求する入力が無いため、invalid_request を返す制約も、確認する不変条件も無い。
 - rfc7636/code-challenge/bind-to-code: 制約が無い。code_challenge を認可コードに紐づけることは、認可コードの作成時のフィールドの代入で、条件を持たない。紐づけを制約として書けないため、制約は無い。code_challenge_method は保持せず、S256 だけを扱う。交換で照合する不変条件 (exchangeBound) が、code_challenge の紐づけの欠落を間接的に検出する。
 - rfc7636/code-challenge/missing-error: 制約と不変条件が無い。モデルの認可リクエストは code_challenge を必ず持ち、省略する入力が無い。公開クライアントに PKCE を要求するサーバーの設定もモデルに無いため、code_challenge が無いときにエラーを返す制約も、確認する不変条件も無い。
 - rfc7636/code-challenge/no-expose: 制約と不変条件が無い。code_challenge を他者が取り出せる形でクライアントのリクエストに含めないことは、モデルに通信の経路と第三者が無いため、扱っていない。
 - rfc7636/verify/continue: 不変条件が無い。一致したときに交換が続行することは、成功の経路に到達できること (到達確認 reachExchange) で確認する。到達確認は不変条件ではないため、確認する不変条件は無い。
+- rfc8252/client-auth/shared-secret-as-public: 不変条件が無い。ネイティブクライアントの認証情報は、登録時の規則 (registrationFindings) で拒否する。モデル検査の不変条件では確認していない。
 
 ## 適用しない要求の一覧
 
 OP が主体でない要求と、任意の要求のうち、どの制約も不変条件も参照しないものを、理由つきで載せる。
 
+- oidc-core/client-auth/default-basic: 登録の入力で認証の方法を省略した場合の既定値である。モデルの登録内容は認証の方法を必ず持ち、省略を表さない。
 - oidc-core/redirect-uri/required: RP が主体である。モデルの認可リクエストは redirect_uri を必ず持つ。
-- oidc-core/token-request/client-must-authenticate: RP が主体で、OP の動作ではない。モデルにクライアント認証が無い。
 - oidc-core/token-request/redirect-uri-omitted: MAY で、モデルの交換は redirect_uri を必ず持つため、未指定の場合を扱わない。
 - oidc-dcr/application-type/web-no-localhost: Implicit Grant を使う web クライアントに限る要求で、RP が主体である。モデルにグラント種別が無いため適用しない。web クライアントのホスト名の localhost は、設計判断により制限しない。
+- rfc6749/client-auth/single-method: RP が主体である。モデルの交換は認証情報を1つだけ持ち、複数の方法を同時に使う入力を表せない。複数の方法を含むリクエストに invalid_request を返す処理は、HTTP のリクエストの解釈がモデルに無いため扱わない。
 - rfc6749/redirect-endpoint/warn-without-tls: SHOULD で OP が主体だが、TLS を使えないときの警告は、画面の表示であり、ヘッドレスなモデルの範囲外である。redirect_uri は型の制約で https だけに限る。
 - rfc6749/redirect-error/inform-owner: SHOULD で OP が主体だが、資源所有者にエラーを知らせる画面の表示は、画面を持たないヘッドレスなモデルの範囲外である。リダイレクトを伴わない失敗は、失敗の状態として呼び出し側に返す。
-- rfc6749/token-endpoint/client-authenticate: クライアントが主体で、OP の動作ではない。モデルにクライアント認証が無い。
-- rfc6749/token-error/invalid-client: invalid_client の定義であり、クライアント認証がモデルに無いため、このエラーを返す処理が無い。
+- rfc6749/token-endpoint/client-authenticate: クライアントが主体で、OP の動作ではない。OP が認証を求めることは、rfc6749/token-request/require-client-auth で扱う。
+- rfc6749/token-endpoint/unauthenticated-client-id: RP が主体である。モデルの交換は client_id を必ず持つ。
 - rfc6749/token-error/invalid-client-401-may: MAY で、HTTP の応答がモデルに無いため、401 を返す処理が無い。
 - rfc7636/code-challenge-method/default: OPTIONAL で RP が主体である。モデルは code_challenge_method を持たず、S256 だけを扱う。
 - rfc7636/code-challenge/required: RP が主体である。モデルの認可リクエストは code_challenge を必ず持つ。

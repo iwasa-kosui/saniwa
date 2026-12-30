@@ -1,6 +1,6 @@
 import { defineScope, int, intT, ModelDefinitionError, none, optionOf, scopeValue, setLit, some } from "../../src/dsl/core.ts";
 import type { IdType } from "../../src/dsl/core.ts";
-import { promptTable, redirectRepresentatives, verifierRepresentatives } from "./abstractions.ts";
+import { promptTable, redirectRepresentatives, secretRepresentatives, verifierRepresentatives } from "./abstractions.ts";
 import {
   conflictRejected,
   consentPromptHonored,
@@ -8,6 +8,7 @@ import {
   createPromptHonored,
   exchangeBound,
   foreignBrowserDenied,
+  grantAuthenticated,
   hintHonored,
   invalidDestinationNotRedirected,
   loginPromptHonored,
@@ -15,6 +16,7 @@ import {
   maxAgeZeroAuthenticated,
   nonePendingNever,
   portVariesOnlyForNativeLoopback,
+  reachBasicExchange,
   reachCancelled,
   reachCodeExpired,
   reachConflictRejected,
@@ -38,6 +40,8 @@ import {
   reachNone,
   reachNoPrompt,
   reachNoRedirect,
+  reachPostExchange,
+  reachPublicExchange,
   reachReplayRevoked,
   reachSelectAccount,
   reachSelectLogin,
@@ -45,12 +49,13 @@ import {
   reachTwoRequests,
   redirectUriAllowed,
   replayRevokesTokens,
+  revokedOnlyByAuthenticated,
   selectPromptHonored,
   sessionAtIssuance,
   singleExchange,
   webSecureScheme,
 } from "./invariants.ts";
-import { AccountId, BrowserId, ClientId, CodeId, CodeVerifier, Duration, PromptParam, RedirectUri, RequestId, TokenId } from "./types.ts";
+import { AccountId, BrowserId, ClientCredentials, ClientId, ClientSecret, CodeId, CodeVerifier, Duration, PromptParam, RedirectUri, RequestId, TokenId } from "./types.ts";
 import {
   accountIds,
   browserIds,
@@ -59,6 +64,7 @@ import {
   codeIds,
   completeAction,
   consentAction,
+  credentialChoices,
   exchangeAction,
   hintChoices,
   loginAction,
@@ -79,6 +85,8 @@ import {
 
 type UriLabel = (typeof redirectRepresentatives)[number][0];
 type VerifierLabel = (typeof verifierRepresentatives)[number][0];
+type SecretLabel = (typeof secretRepresentatives)[number][0];
+type CredentialChoice = "none" | readonly ["basic" | "post", SecretLabel];
 type PromptValue = (typeof promptTable)[number][1];
 
 type Choices = {
@@ -94,6 +102,7 @@ type Choices = {
   readonly uris: readonly UriLabel[];
   readonly prompts: readonly PromptValue[];
   readonly verifiers: readonly VerifierLabel[];
+  readonly credentials: readonly CredentialChoice[];
   readonly scenarios: readonly number[];
 };
 
@@ -111,6 +120,11 @@ const concreteOf = <L extends string>(table: readonly (readonly [L, string])[], 
 
 const durationChoice = optionOf(Duration);
 const hintChoice = optionOf(AccountId);
+
+const credentialsOf = (c: CredentialChoice) =>
+  c === "none"
+    ? ClientCredentials.of("NoCredentials")
+    : ClientCredentials.of(c[0] === "basic" ? "BasicCredentials" : "PostCredentials", ClientSecret.lit(concreteOf(secretRepresentatives, c[1])));
 
 const valuesOf = (c: Choices) => [
   scopeValue(accountIds, idSet(AccountId, c.accounts)),
@@ -134,6 +148,7 @@ const valuesOf = (c: Choices) => [
     verifierChoices,
     setLit(CodeVerifier, ...c.verifiers.map((v) => CodeVerifier.lit(concreteOf(verifierRepresentatives, v)))),
   ),
+  scopeValue(credentialChoices, setLit(ClientCredentials, ...c.credentials.map(credentialsOf))),
   scopeValue(scenarioChoices, setLit(intT, ...c.scenarios.map((n) => int(n)))),
 ];
 
@@ -150,6 +165,7 @@ const base: Choices = {
   uris: ["uri_callback"],
   prompts: [""],
   verifiers: ["verifier_rfc"],
+  credentials: ["none"],
   scenarios: [1],
 };
 
@@ -404,13 +420,14 @@ export const exchangeBinding = defineScope({
     maxTime: 3,
     uris: ["uri_callback", "uri_callback_slash"],
     verifiers: ["verifier_rfc", "verifier_a", "verifier_b"],
+    credentials: [["basic", "secret_1"], ["post", "secret_2"]],
     scenarios: [1, 2],
   }),
   actions: [tick, startRequestAction, exchangeAction],
   invariants: [exchangeBound, singleExchange],
   reaches: [reachExchange, reachCodeExpired],
   mutants: ["ignoreClientBinding", "ignoreRedirectBinding", "ignoreVerifier", "ignoreExpiry"],
-  excluded: ["コードの発行までの操作 (認証、同意、選択) は扱わない。初期状態でログインと同意が済んでいる。攻撃者の redirect_uri は選ばない"],
+  excluded: ["認証情報は、各クライアントの正しい値だけを選ぶ。認証の失敗は clientAuthentication で扱う。コードの発行までの操作 (認証、同意、選択) は扱わない。初期状態でログインと同意が済んでいる。攻撃者の redirect_uri は選ばない"],
 });
 
 export const exchangeReplay = defineScope({
@@ -426,13 +443,14 @@ export const exchangeReplay = defineScope({
     maxTime: 2,
     uris: ["uri_callback", "uri_callback_slash"],
     verifiers: ["verifier_rfc", "verifier_a"],
+    credentials: [["basic", "secret_1"], ["post", "secret_2"]],
     scenarios: [1, 2],
   }),
   actions: [tick, startRequestAction, exchangeAction],
   invariants: [singleExchange, replayRevokesTokens],
   reaches: [reachExchange, reachReplayRevoked],
   mutants: ["allowCodeReuse", "keepTokensOnReplay"],
-  excluded: ["束縛した値の不一致は exchangeBinding で扱う。コードの発行までの操作は扱わない。攻撃者の redirect_uri と3つ目の code_verifier は選ばない"],
+  excluded: ["認証情報は、各クライアントの正しい値だけを選ぶ。認証の失敗は clientAuthentication で扱う。束縛した値の不一致は exchangeBinding で扱う。コードの発行までの操作は扱わない。攻撃者の redirect_uri と3つ目の code_verifier は選ばない"],
 });
 
 export const invalidRequest = defineScope({
@@ -505,8 +523,31 @@ export const redirectUriExchange = defineScope({
   ],
 });
 
+export const clientAuthentication = defineScope({
+  name: "clientAuthentication",
+  summary:
+    "コードの交換のクライアント認証。機密クライアントの正しい認証、認証情報の欠落、誤った client_secret、登録と異なる方法、公開クライアントの認証情報、未登録のクライアントと、認証に失敗した再提示を含む",
+  values: valuesOf({
+    ...base,
+    clients: ["c1", "c2", "c4", "cx"],
+    requests: 2,
+    codes: 2,
+    tokens: 2,
+    uris: ["uri_callback", "uri_callback_slash", "uri_web_loopback"],
+    credentials: ["none", ["basic", "secret_1"], ["basic", "secret_2"], ["post", "secret_1"], ["post", "secret_2"]],
+    scenarios: [4],
+  }),
+  actions: [startRequestAction, exchangeAction],
+  invariants: [grantAuthenticated, revokedOnlyByAuthenticated, replayRevokesTokens, exchangeBound, singleExchange],
+  reaches: [reachPublicExchange, reachBasicExchange, reachPostExchange, reachReplayRevoked],
+  mutants: ["skipClientAuthentication", "ignoreClientSecret", "ignoreAuthenticationMethod", "replayBeforeAuthentication"],
+  excluded: [
+    "クライアントは client_secret_basic (c1)、client_secret_post (c2)、公開 (c4)、未登録 (cx) の4個、リクエストは2個、code_verifier は1個を選ぶ。時刻は進めない。ネイティブクライアントの交換は redirectUriExchange で扱う",
+  ],
+});
+
 export const scopes = [
   promptNone, promptLogin, promptLoginHint, promptConsent, promptSelectAccount, promptCreate, promptAbsent, promptCombination,
   maxAge, maxAgeTabs, idTokenHint, maxAgeHint, concurrentRequests, foreignBrowser, exchangeBinding, exchangeReplay, invalidRequest,
-  redirectUriMatch, redirectUriExchange,
+  redirectUriMatch, redirectUriExchange, clientAuthentication,
 ] as const;

@@ -48,21 +48,6 @@ export const unaddressedRequirements = [
     "エラーコードは RedirectError の列挙値で表す。エラー応答の error パラメーターとしての必須と、ASCII の1つのコードであることは、モデルに応答の形式が無いため、制約も不変条件も無い。",
   ),
   unaddressed(
-    rq.rfcExchangeRequireClientAuth,
-    "制約と不変条件",
-    "モデルにクライアントの種別 (機密クライアントと公開クライアント) とクライアント認証情報が無いため、クライアント認証を求める制約も、確認する不変条件も無い。",
-  ),
-  unaddressed(
-    rq.rfcExchangeAuthenticateClient,
-    "制約と不変条件",
-    "モデルにクライアント認証が無いため、クライアントを認証する制約も、確認する不変条件も無い。",
-  ),
-  unaddressed(
-    rq.coreTokenValidationClientAuth,
-    "制約と不変条件",
-    "モデルにクライアント認証情報とクライアント認証の方法が無いため、クライアントを認証する制約も、確認する不変条件も無い。",
-  ),
-  unaddressed(
     rq.coreTokenValidationOidcRequest,
     "制約と不変条件",
     "モデルのコードは、認可リクエストが OpenID Connect の認証リクエストか OAuth 2.0 の認可リクエストかを区別しない。ID Token も生成しないため、OpenID Connect の認証リクエストに対して発行されたコードかを確認する制約も不変条件も無い。",
@@ -70,7 +55,7 @@ export const unaddressedRequirements = [
   unaddressed(
     rq.rfcInvalidClient401Must,
     "制約と不変条件",
-    "モデルに HTTP の応答とクライアント認証が無いため、401 と WWW-Authenticate を返す制約も、確認する不変条件も無い。",
+    "クライアント認証の失敗は invalid_client で表すが、モデルに HTTP の応答が無いため、401 と WWW-Authenticate を返す制約も、確認する不変条件も無い。",
   ),
   unaddressed(
     rq.pkceMissingChallenge,
@@ -81,5 +66,25 @@ export const unaddressedRequirements = [
     rq.pkceUnsupportedTransform,
     "制約と不変条件",
     "モデルは code_challenge_method を持たず、S256 だけを扱う。対応しない変換方法を要求する入力が無いため、invalid_request を返す制約も、確認する不変条件も無い。",
+  ),
+  unaddressed(
+    rq.rfcBasicSupported,
+    "不変条件",
+    "HTTP Basic で認証した交換が成功することは、到達確認 (reachBasicExchange) で確認する。到達確認は不変条件ではないため、確認する不変条件は無い。Authorization ヘッダーの復号は扱わない。",
+  ),
+  unaddressed(
+    rq.rfcPasswordTls,
+    "制約と不変条件",
+    "モデルに通信の経路が無いため、TLS を求める制約も、確認する不変条件も無い。",
+  ),
+  unaddressed(
+    rq.rfcPasswordBruteForce,
+    "制約と不変条件",
+    "モデルに認証の失敗の回数が無いため、総当たりを防ぐ制約も、確認する不変条件も無い。",
+  ),
+  unaddressed(
+    rq.rfc8252SharedSecretPublic,
+    "不変条件",
+    "ネイティブクライアントの認証情報は、登録時の規則 (registrationFindings) で拒否する。モデル検査の不変条件では確認していない。",
   ),
 ] as const;

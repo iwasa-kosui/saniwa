@@ -18,6 +18,7 @@ const registration = (declared: Declared, uris: readonly string[]): Value =>
   record({
     applicationType: declared === undefined ? tag("None") : tag("Some", tag(declared)),
     redirectUris: set(...uris),
+    authentication: tag("NoAuthentication"),
   });
 
 const findingsOf = (declared: Declared, uris: readonly string[]) => {

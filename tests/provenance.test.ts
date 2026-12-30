@@ -337,7 +337,7 @@ describe("セッションのモデルの要求", () => {
 
   it("引用は原文を取得して照合したものだけで、RFC 8252 と Dynamic Client Registration の要求を含む", () => {
     expect(sessionModule.requirements.every((r) => r.quoteVerified)).toBe(true);
-    expect(sessionModule.requirements.filter((r) => r.document === "rfc8252")).toHaveLength(15);
+    expect(sessionModule.requirements.filter((r) => r.document === "rfc8252")).toHaveLength(17);
     expect(sessionModule.requirements.filter((r) => r.document === "oidc-dcr")).toHaveLength(9);
     expect(sessionModule.requirements.filter((r) => r.id === "rfc9700/redirect-uri/no-http")).toHaveLength(1);
     expect(sessionModule.documents.map((d) => d.id).sort()).toEqual([

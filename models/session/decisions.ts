@@ -34,6 +34,13 @@ import {
   rfc9110UserinfoRecipient,
   rfc9110UserinfoSender,
   rfcRedirectTls,
+  coreTokenRequestClientAuth,
+  rfc8252NativeRegistered,
+  rfc8252NoSharedSecret,
+  rfc8252RecordClientType,
+  rfcBodyCredentials,
+  rfcCodeRevoke,
+  rfcPublicAuthNotRelied,
 } from "./requirements.ts";
 
 export const operationOrder = defineDecision({
@@ -166,7 +173,7 @@ export const applicationTypeSeparate = defineDecision({
   id: "saniwa/client/application-type-not-client-type",
   title: "application_type を client type と混ぜない",
   reason:
-    "application_type (web、native) は、クライアントのアプリの種類である。RFC 6749 の機密クライアントと公開クライアントの区別 (client type) とは別の概念である。ネイティブアプリは公開クライアントに分類されるが、2つを同じ値で表すと、公開クライアントの web アプリや、インスタンスごとの秘密を払い出されたネイティブアプリを表せない。saniwa は2つを混ぜず、application_type だけをモデルに持つ。",
+    "application_type (web、native) は、クライアントのアプリの種類である。RFC 6749 の機密クライアントと公開クライアントの区別 (client type) とは別の概念である。ネイティブアプリは公開クライアントに分類されるが、2つを同じ値で表すと、公開クライアントの web アプリや、インスタンスごとの秘密を払い出されたネイティブアプリを表せない。saniwa は2つを混ぜず、client type は登録した認証の方法で表す。",
   relates: [dcrNativeSchemes],
 });
 
@@ -354,6 +361,67 @@ export const loginSelectsAccount = defineDecision({
   relates: [corePromptDisplaySelectAccount],
 });
 
+export const clientSecretBounds = defineDecision({
+  id: "saniwa/client-secret/bounds",
+  title: "client_secret の長さと文字を制限する",
+  reason:
+    "client_secret は1文字以上256文字以下の ASCII の文字列とする。上限は、過大な入力を比較の前に拒否するために置く。RFC 6749 は空の client_secret を許すが、空の値は秘密にならないため拒否する。この制約は推測のしにくさを保証しない。十分な乱数から生成することは、クライアントを登録する側の責任とする。",
+});
+
+export const clientTypeFromAuthentication = defineDecision({
+  id: "saniwa/client/type-from-authentication",
+  title: "クライアントの種別を、登録した認証の方法で表す",
+  reason:
+    "認証情報を登録したクライアントを機密クライアント、登録していないクライアントを公開クライアントとして扱う。種別と認証の方法を別々に登録すると、認証情報を持たない機密クライアントのような矛盾した登録を表せてしまう。",
+  relates: [rfc8252RecordClientType],
+});
+
+export const registeredMethodOnly = defineDecision({
+  id: "saniwa/client-auth/registered-method-only",
+  title: "登録した認証の方法だけを受け付ける",
+  reason:
+    "認証の方法は、クライアントごとに1つだけ登録する。client_secret が正しくても、登録と異なる方法で送られたら拒否する。登録に無い方法を受け付けると、リクエスト本文に秘密を載せるような、クライアントが選んでいない弱い送り方を許してしまう。",
+  relates: [coreTokenRequestClientAuth, rfcBodyCredentials],
+});
+
+export const publicWithoutCredentials = defineDecision({
+  id: "saniwa/client-auth/public-without-credentials",
+  title: "公開クライアントの認証情報を受け付けない",
+  reason:
+    "公開クライアントが認証情報を付けたリクエストは invalid_client で拒否する。検証できない認証情報を無視して続けると、認証に成功したとクライアントに誤解させる。",
+  relates: [rfcPublicAuthNotRelied],
+});
+
+export const authenticateBeforeCode = defineDecision({
+  id: "saniwa/exchange/authenticate-before-code",
+  title: "認可コードを調べる前にクライアントを認証する",
+  reason:
+    "クライアント認証に失敗したリクエストは、認可コードの状態を調べずに拒否し、発行済みのトークンも失効させない。使用済みのコードを知るだけの第三者が、機密クライアントのトークンを失効させることを防ぐ。公開クライアントは認証しないため、この保護を受けない。",
+  relates: [rfcCodeRevoke],
+});
+
+export const nativePublicOnly = defineDecision({
+  id: "saniwa/client/native-public-only",
+  title: "ネイティブクライアントの認証情報の登録を拒否する",
+  reason:
+    "アプリに含めて配布した秘密は、利用者が取り出せる。インスタンスごとの秘密を払い出す仕組みは saniwa に無く、配布した共有の秘密と区別できないため、ネイティブクライアントには認証情報の登録を許さない。Dynamic Client Registration を扱うときに見直す。",
+  relates: [rfc8252NativeRegistered, rfc8252NoSharedSecret],
+});
+
+export const secretEquality = defineDecision({
+  id: "saniwa/client-secret/equality",
+  title: "client_secret を文字列の等価比較で照合する",
+  reason:
+    "モデルは、登録した client_secret と提示された値を、文字列の等価比較で照合する。秘密を平文で保存しない方法と、比較にかかる時間から秘密を推測されない比較は、モデルでも生成した実装でも、まだ扱っていない。",
+});
+
+export const clientRepresentatives = defineDecision({
+  id: "saniwa/model/client-secret-representatives",
+  title: "client_secret を2つの代表値で検査する",
+  reason:
+    "照合は等価比較だけなので、一致する値と一致しない値があれば判定の分岐をすべて通る。",
+});
+
 export const decisions = [
   operationOrder,
   noCustomScheme,
@@ -398,4 +466,12 @@ export const decisions = [
   absentParameter,
   undeterminedTarget,
   loginSelectsAccount,
+  clientSecretBounds,
+  clientTypeFromAuthentication,
+  registeredMethodOnly,
+  publicWithoutCredentials,
+  authenticateBeforeCode,
+  nativePublicOnly,
+  secretEquality,
+  clientRepresentatives,
 ] as const;

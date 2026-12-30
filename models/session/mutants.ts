@@ -124,4 +124,35 @@ export const mutants: readonly Mutation[] = [
           : c),
     }),
   },
+  stub("skipClientAuthentication", "grantAuthenticated", "クライアント認証の結果を確認しない", "clientAuthenticated", () => constantTrue),
+  {
+    name: "ignoreClientSecret",
+    target: "grantAuthenticated",
+    summary: "認証の方法だけを確認し、client_secret の値を照合しない",
+    apply: (m) =>
+      rewriteFnBody(m, "credentialsMatch", (e) => (e.kind === "binary" && e.op === "eq" && e.right.kind === "ref" ? constantTrue : e)),
+  },
+  {
+    name: "ignoreAuthenticationMethod",
+    target: "grantAuthenticated",
+    summary: "client_secret が一致すれば、登録と異なる認証の方法も受け付ける",
+    apply: (m) =>
+      rewriteFnBody(m, "credentialsMatch", (e) => {
+        if (e.kind !== "match") return e;
+        const compared = e.branches.find((b) => b.body.kind === "binary" && b.body.op === "eq" && b.body.right.kind === "ref");
+        return compared === undefined
+          ? e
+          : { ...e, branches: e.branches.map((b) => (b.variant === "NoCredentials" ? b : { ...compared, variant: b.variant })) };
+      }),
+  },
+  {
+    name: "replayBeforeAuthentication",
+    target: "revokedOnlyByAuthenticated",
+    summary: "クライアントを認証する前に使用済みコードの再提示を調べ、認証に失敗した再提示でもトークンを失効させる",
+    apply: (m) =>
+      rewriteFnBody(m, "exchangeCode", (e) =>
+        e.kind === "if" && e.cond.kind === "constraint" && e.whenTrue.kind === "if"
+          ? { ...e.whenTrue, whenFalse: { ...e, whenTrue: e.whenTrue.whenFalse } }
+          : e),
+  },
 ];

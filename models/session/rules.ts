@@ -80,6 +80,7 @@ import {
   TokenId,
   TokenState,
 } from "./types.ts";
+import { clientAuthenticated, clientAuthFns } from "./client-auth.ts";
 import * as dec from "./decisions.ts";
 import { effectiveApplicationType, interpretUri, redirectUriFns, redirectUriMatches, registeredClients, uriExactMatch } from "./redirect-uri.ts";
 import * as rq from "./requirements.ts";
@@ -1413,8 +1414,7 @@ export const replayDetected = fn1(
     ),
 );
 
-const clientAuthMissing =
-  "コードが発行された client_id との一致だけを扱う。クライアント認証がモデルに無いため、認証されたクライアントへの発行かは確認しない。";
+const clientIdOnly = "コードが発行された client_id との一致だけを扱う。その client_id のクライアントを認証することは clientAuthenticated が扱う。";
 const invalidGrantPartial =
   "invalid_grant を返す場合のうち、この不一致だけを扱う。コードが無効な場合と失効済みの場合は扱わない。";
 
@@ -1429,8 +1429,8 @@ export const clientMatches = fn2(
         id: "session/exchange/client-id-match",
         title: "交換の client_id は、コードの発行先の値と一致する",
         basis: [
-          partial(rq.rfcExchangeClientId, clientAuthMissing),
-          partial(rq.coreTokenValidationCodeIssuedToClient, clientAuthMissing),
+          partial(rq.rfcExchangeClientId, clientIdOnly),
+          partial(rq.coreTokenValidationCodeIssuedToClient, clientIdOnly),
           partial(rq.rfcCodeBound, "クライアント識別子への束縛だけを扱う。リダイレクト URI への束縛は redirectMatches が扱う。"),
           partial(rq.rfcInvalidGrant, invalidGrantPartial),
         ],
@@ -1498,7 +1498,7 @@ export const notExpired = fn2(
 );
 
 export const exchangeCode = fn5(
-  spec("exchangeCode", "コードを交換する。束縛した値がすべて一致したときだけ成功し、使用済みコードの再提示は拒否する"),
+  spec("exchangeCode", "クライアントを認証してからコードを交換する。束縛した値がすべて一致したときだけ成功し、使用済みコードの再提示は拒否する"),
   param("code", Code),
   param("input", ExchangeInput),
   param("now", intT),
@@ -1507,27 +1507,46 @@ export const exchangeCode = fn5(
   resultOf(Granted, ExchangeError),
   (code, input, now, tokenId, codeId) =>
     ifElse(
-      replayDetected.call(code),
-      err(Granted, ExchangeError.of("CodeReplayed")),
-      ifElse(
-        clientMatches.call(code, input.get("client"))
-          .and(redirectMatches.call(code, input.get("redirectUri")))
-          .and(verifierMatches.call(code, input.get("verifier")))
-          .and(notExpired.call(code, now)),
-        ok(
-          Granted.make({
-            code: code.with({ state: CodeState.of("Used", tokenId) }),
-            token: Token.make({
-              code: codeId,
-              account: code.get("account"),
-              client: code.get("client"),
-              state: TokenState.of("Active"),
-            }),
-          }),
-          ExchangeError,
-        ),
-        err(Granted, ExchangeError.of("InvalidGrant")),
+      constraint(
+        {
+          id: "session/exchange/client-authenticated",
+          title: "認可コードを調べる前にクライアントを認証し、失敗したら invalid_client を返す",
+          basis: [
+            applies(rq.rfcExchangeRequireClientAuth),
+            applies(rq.rfcExchangeAuthenticateClient),
+            applies(rq.coreTokenValidationClientAuth),
+            applies(rq.rfcClientIdNotAlone),
+            applies(rq.rfcInvalidClient),
+            stricter(rq.rfc9700ClientAuth, "SHOULD を例外なく適用し、認証情報を登録したクライアントすべてに認証を求める。"),
+            byDecision(dec.authenticateBeforeCode),
+          ],
+        },
+        clientAuthenticated.call(input.get("client"), input.get("credentials")),
       ),
+      ifElse(
+        replayDetected.call(code),
+        err(Granted, ExchangeError.of("CodeReplayed")),
+        ifElse(
+          clientMatches.call(code, input.get("client"))
+            .and(redirectMatches.call(code, input.get("redirectUri")))
+            .and(verifierMatches.call(code, input.get("verifier")))
+            .and(notExpired.call(code, now)),
+          ok(
+            Granted.make({
+              code: code.with({ state: CodeState.of("Used", tokenId) }),
+              token: Token.make({
+                code: codeId,
+                account: code.get("account"),
+                client: code.get("client"),
+                state: TokenState.of("Active"),
+              }),
+            }),
+            ExchangeError,
+          ),
+          err(Granted, ExchangeError.of("InvalidGrant")),
+        ),
+      ),
+      err(Granted, ExchangeError.of("InvalidClient")),
     ),
 );
 
@@ -1564,6 +1583,7 @@ export const grantOf = fn4(
       code: codeId,
       token: tokenId,
       client: input.get("client"),
+      credentials: input.get("credentials"),
       redirectUri: input.get("redirectUri"),
       verifier: input.get("verifier"),
       at: now,
@@ -1571,7 +1591,7 @@ export const grantOf = fn4(
 );
 
 export const ruleFns = [
-  s256Challenge, ...redirectUriFns, checkDestination, promptOfToken, parsePrompt, hasPromptConflict, effectivePrompts,
+  s256Challenge, ...redirectUriFns, ...clientAuthFns, checkDestination, promptOfToken, parsePrompt, hasPromptConflict, effectivePrompts,
   hintMismatch, candidates, soleCandidate, needsCreate, needsSelect, promptedLogin, sessionMissing, expiredAuth,
   authenticatedInRequest, authStale, needsLogin, consentPrompted, consentMissing, needsConsent, nextOperation, errorFor, authTimeOf, authorize,
   startRequest, originMatches, acceptOperation, settle, authenticationFor, selectAccount, loginAccount, giveConsent, registerAccount,

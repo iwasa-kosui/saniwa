@@ -15,11 +15,12 @@ import {
   setOf,
   some,
 } from "../../src/dsl/core.ts";
-import { logicalTime, promptRepresentatives, uriPartsRepresentatives } from "./decisions.ts";
+import { clientRepresentatives, logicalTime, promptRepresentatives, uriPartsRepresentatives } from "./decisions.ts";
 import { isLocalhostName, parseRedirectUri, schemeLabelCount } from "./redirect-uri.ts";
 import { pkceS256, pkceVerifierFormat, rfc9700RedirectExact } from "./requirements.ts";
 import { parsePrompt, s256Challenge } from "./rules.ts";
 import {
+  ClientSecret,
   CodeChallenge,
   CodeVerifier,
   Duration,
@@ -42,6 +43,11 @@ export const verifierRepresentatives = [
   ["verifier_rfc", "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"],
   ["verifier_a", "A".repeat(43)],
   ["verifier_b", "B-._~".repeat(9)],
+] as const;
+
+export const secretRepresentatives = [
+  ["secret_1", "secret-of-client-1"],
+  ["secret_2", "secret-of-client-2"],
 ] as const;
 
 export const redirectRepresentatives = [
@@ -224,6 +230,16 @@ export const typeAbstractions = [
       id: "session/model/uri-query-representatives",
       title: "URI のクエリを代表値で検査する",
       basis: [byDecision(uriPartsRepresentatives)],
+    },
+  ),
+  abstractRepresentatives(
+    ClientSecret,
+    secretRepresentatives,
+    ["client_secret は2つの代表値だけを扱う。長さの上限と文字集合、秘密の保存の方法、比較にかかる時間は検査していない。"],
+    {
+      id: "session/model/client-secret-representatives",
+      title: "client_secret を代表値で検査する",
+      basis: [byDecision(clientRepresentatives)],
     },
   ),
   abstractRepresentatives(

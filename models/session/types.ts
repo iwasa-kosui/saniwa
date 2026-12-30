@@ -18,7 +18,7 @@ import {
   unitT,
   applies,
 } from "../../src/dsl/core.ts";
-import { durationRange, promptBounds, uriParts } from "./decisions.ts";
+import { clientSecretBounds, durationRange, promptBounds, uriParts } from "./decisions.ts";
 import { pkceS256, pkceVerifierFormat, rfc6749RedirectAbsolute } from "./requirements.ts";
 
 export const AccountId = defineId("AccountId");
@@ -71,6 +71,16 @@ export const PromptToken = defineString("PromptToken", {
     id: "session/prompt-token/format",
     title: "prompt の1つの値は ASCII で16文字以下である",
     basis: [byDecision(promptBounds)],
+  },
+});
+export const ClientSecret = defineString("ClientSecret", {
+  charset: "ascii",
+  minLength: 1,
+  maxLength: 256,
+  constraint: {
+    id: "session/client-secret/format",
+    title: "client_secret は1文字以上256文字以下の ASCII の文字列である",
+    basis: [byDecision(clientSecretBounds)],
   },
 });
 export const AsciiBytes = defineBytes("AsciiBytes", {});
@@ -126,7 +136,7 @@ export const Refusal = defineEnum("Refusal", [
 ]);
 
 export const Failure = defineSum("Failure", { Redirected: RedirectError, NotRedirected: NoRedirectReason });
-export const ExchangeError = defineSum("ExchangeError", { InvalidGrant: unitT, CodeReplayed: unitT });
+export const ExchangeError = defineSum("ExchangeError", { InvalidClient: unitT, InvalidGrant: unitT, CodeReplayed: unitT });
 export const CodeState = defineSum("CodeState", { Issued: unitT, Used: TokenId });
 export const TokenState = defineSum("TokenState", { Active: unitT, Revoked: unitT });
 
@@ -144,15 +154,28 @@ export const UriParts = defineRecord("UriParts", {
   fragment: optionOf(UriFragment),
 });
 
+export const ClientAuthentication = defineSum("ClientAuthentication", {
+  NoAuthentication: unitT,
+  SecretBasic: ClientSecret,
+  SecretPost: ClientSecret,
+});
+export const ClientCredentials = defineSum("ClientCredentials", {
+  NoCredentials: unitT,
+  BasicCredentials: ClientSecret,
+  PostCredentials: ClientSecret,
+});
+
 export const ClientRegistration = defineRecord("ClientRegistration", {
   applicationType: optionOf(ApplicationType),
   redirectUris: setOf(RedirectUri),
+  authentication: ClientAuthentication,
 });
 
 export const registrationKit = defineRuleKit(
   "RegistrationRule",
   [
     "RedirectUrisPresent",
+    "NativePublicClient",
     "UriInterpretable",
     "NoFragment",
     "NoUserinfo",
@@ -226,6 +249,7 @@ export const Started = defineRecord("Started", { request: AuthRequest, code: opt
 export const Granted = defineRecord("Granted", { code: Code, token: Token });
 export const ExchangeInput = defineRecord("ExchangeInput", {
   client: ClientId,
+  credentials: ClientCredentials,
   redirectUri: RedirectUri,
   verifier: CodeVerifier,
 });
@@ -258,6 +282,7 @@ export const Grant = defineRecord("Grant", {
   code: CodeId,
   token: TokenId,
   client: ClientId,
+  credentials: ClientCredentials,
   redirectUri: RedirectUri,
   verifier: CodeVerifier,
   at: intT,
@@ -270,6 +295,7 @@ export const allTypes = [
   Failure, ExchangeError, CodeState, TokenState,
   Authentication, PendingState, RequestState, Consent, AuthRequest, StartParams, Code, Token, Context, Advance, Started, Granted,
   ExchangeInput, Decision, Authorization, Event, Cancellation, Issuance, Grant,
-  ApplicationType, UriError, UriScheme, UriHost, UriPath, UriQuery, UriUserinfo, UriPort, UriFragment, SchemeLabel, HostLabel, UriParts, ClientRegistration,
+  ApplicationType, UriError, UriScheme, UriHost, UriPath, UriQuery, UriUserinfo, UriPort, UriFragment, SchemeLabel, HostLabel, UriParts,
+  ClientSecret, ClientAuthentication, ClientCredentials, ClientRegistration,
   ...registrationKit.types,
 ] as const;
