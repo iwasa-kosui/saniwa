@@ -1,0 +1,286 @@
+import fs from "node:fs";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
+import { afterAll, describe, expect, it } from "vitest";
+import * as session from "../generated/typescript/session.ts";
+import * as runtime from "../generated/typescript/runtime.ts";
+import { sessionModule } from "../models/session/index.ts";
+import { mutants } from "../models/session/mutants.ts";
+import { describeConstraintViolation } from "../src/check/check.ts";
+import { configurableConsts, genTypeScript } from "../src/cli/gen-typescript.ts";
+import { checkOutDir, typescriptDir, typescriptRuntime } from "../src/cli/paths.ts";
+import { emitTypeScript } from "../src/emit/typescript/emit.ts";
+import { evaluateExpr, evaluateFn, key, referenceExterns } from "../src/eval/eval.ts";
+import type { Value } from "../src/eval/eval.ts";
+import type { Expr, FnDef, Module } from "../src/ir/ir.ts";
+import { Ident } from "../src/ir/name.ts";
+import { adaptExterns, fromTypeScript, generatorOf, toTypeScript } from "./support/typescript.ts";
+import type { Runtime } from "./support/typescript.ts";
+
+const emitted = (m: Module, configurable: readonly string[] = configurableConsts) => emitTypeScript(m, { configurable });
+const output = emitted(sessionModule);
+if (!output.ok) throw new Error(JSON.stringify(output.error));
+const { functions, omittedFunctions, source } = output.value;
+
+type Implementation = Readonly<Record<string, unknown>>;
+type Loaded = { readonly create: unknown; readonly modelConfig: unknown };
+
+const instantiate = (rt: Runtime, module: Loaded): Implementation => {
+  if (typeof module.create !== "function") throw new Error("create がありません");
+  return module.create(adaptExterns(sessionModule, rt, referenceExterns), module.modelConfig);
+};
+const generated = instantiate(runtime, session);
+
+const fnOf = (m: Module, name: string): FnDef => {
+  const fn = m.fns.find((f) => f.name === name);
+  if (fn === undefined) throw new Error(`関数 ${name} がありません`);
+  return fn;
+};
+
+const failed = "評価の失敗";
+
+const reference = (m: Module, name: string, args: readonly Value[]): string => {
+  const r = evaluateFn(m, referenceExterns, name, args);
+  return r.ok ? key(r.value) : failed;
+};
+
+const actual = (rt: Runtime, impl: Implementation, name: string, args: readonly Value[]): string => {
+  const fn = fnOf(sessionModule, name);
+  const f = impl[name];
+  if (typeof f !== "function") throw new Error(`生成した関数 ${name} がありません`);
+  try {
+    return key(fromTypeScript(sessionModule, fn.returns, f(...fn.params.map((p, i) => toTypeScript(sessionModule, rt, p.ty, args[i] ?? false)))));
+  } catch {
+    return failed;
+  }
+};
+
+const samples = 1000;
+const inputsOf = (name: string, index: number, count = samples): readonly (readonly Value[])[] => {
+  const g = generatorOf(sessionModule, 1000 + index);
+  const { params } = fnOf(sessionModule, name);
+  return Array.from({ length: count }, () => g.tuple(params.map((p) => p.ty)));
+};
+const inputs = new Map(functions.map((name, i) => [name, inputsOf(name, i)]));
+const results = new Map(functions.map((name) => [name, (inputs.get(name) ?? []).map((args) => actual(runtime, generated, name, args))]));
+
+describe("TypeScript の生成物", () => {
+  it("コミット済みの generated/typescript と一致する", () => {
+    expect(fs.readFileSync(path.join(typescriptDir, "session.ts"), "utf8")).toBe(source);
+    expect(fs.readFileSync(path.join(typescriptDir, "runtime.ts"), "utf8")).toBe(fs.readFileSync(typescriptRuntime, "utf8"));
+    expect(fs.readdirSync(typescriptDir).sort()).toEqual(["runtime.ts", "session.ts"]);
+  });
+
+  it("検査用の履歴だけに使う関数を除き、すべての関数を含む", () => {
+    expect(omittedFunctions).toEqual(["doneOf", "authenticatedOf", "eventsOf", "issuanceOf", "grantOf"]);
+    expect([...functions, ...omittedFunctions].sort()).toEqual(sessionModule.fns.map((f) => f.name as string).sort());
+    expect(Object.keys(generated).sort()).toEqual([...functions].sort());
+  });
+
+  it("規則の識別子ごとに、制約と重さを持つ", () => {
+    expect(session.RegistrationRuleDefinitions.NoFragment).toMatchObject({ constraint: "session/registration/no-fragment", severity: "violation" });
+    expect(session.RegistrationRuleDefinitions.NativeLocalhostWarned.severity).toBe("warning");
+  });
+});
+
+describe("参照の評価器との差分テスト", () => {
+  it.each(functions)("%s は、参照の評価器と同じ結果を返す", (name) => {
+    const expected = (inputs.get(name) ?? []).map((args) => reference(sessionModule, name, args));
+    expect(results.get(name)).toEqual(expected);
+    expect(expected.filter((x) => x !== failed).length, "評価に成功した入力").toBeGreaterThan(samples / 4);
+    expect(new Set(expected).size, "結果の種類").toBeGreaterThan(1);
+  });
+
+  it("埋め込んだ定数と設定の値が、モデルの定数と一致する", () => {
+    const values: Readonly<Record<string, unknown>> = { ...session, ...session.modelConfig };
+    const fixed = sessionModule.consts.filter((c) => c.role === "fixed");
+    expect(fixed.length).toBeGreaterThan(0);
+    for (const c of fixed) {
+      const r = evaluateExpr(sessionModule, referenceExterns, c.value, new Map());
+      if (!r.ok) throw new Error(r.error.message);
+      expect(key(fromTypeScript(sessionModule, c.ty, values[c.name])), c.name).toBe(key(r.value));
+    }
+  });
+
+  it("URI のテストベクターで、登録時の規則と解釈の結果が一致する", () => {
+    const parsed: { readonly vectors: readonly { readonly input: string }[] } = JSON.parse(
+      fs.readFileSync(path.join(import.meta.dirname, "vectors", "uri-interpretation.json"), "utf8"),
+    );
+    expect(parsed.vectors.length).toBeGreaterThan(100);
+    for (const { input } of parsed.vectors) {
+      expect(actual(runtime, generated, "parseRedirectUri", [input]), input).toBe(reference(sessionModule, "parseRedirectUri", [input]));
+      for (const tag of ["Web", "Native"]) {
+        const args: readonly Value[] = [{ kind: "variant", tag }, input];
+        expect(actual(runtime, generated, "redirectUriFindings", args), input).toBe(reference(sessionModule, "redirectUriFindings", args));
+      }
+    }
+  });
+});
+
+describe("差分テストの感度", () => {
+  const changedIn = (mutated: Module): readonly string[] =>
+    JSON.stringify(mutated.consts) === JSON.stringify(sessionModule.consts)
+      ? functions.filter((name) => JSON.stringify(fnOf(mutated, name)) !== JSON.stringify(fnOf(sessionModule, name)))
+      : functions;
+  const inFunctions = mutants.map((x) => [x.name, x.apply(sessionModule)] as const).filter(([, mutated]) => changedIn(mutated).length > 0);
+
+  it("アクションだけを変える変異を除き、すべての変異を対象にする", () => {
+    const names = inFunctions.map(([name]) => name);
+    expect(mutants.map((x) => x.name).filter((name) => !names.includes(name))).toEqual(["keepTokensOnReplay"]);
+  });
+
+  it.each(inFunctions)("モデルの変異 %s を、差分として検出する", (_name, mutated) => {
+    const detected = changedIn(mutated).filter((name) =>
+      (inputs.get(name) ?? []).some((args, i) => reference(mutated, name, args) !== results.get(name)?.[i]));
+    expect(detected.length).toBeGreaterThan(0);
+  });
+
+  const dir = path.join(checkOutDir, `typescript-${process.pid}`);
+  afterAll(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+  const breakages: readonly (readonly [string, string, string])[] = [
+    ["集合が参照の同一性で比較する", "return this.#items.has(keyOf(item));", "return [...this].includes(item);"],
+    ["和集合が右側を捨てる", "new Map([...this.#items, ...other.#items])", "new Map([...this.#items])"],
+    ["差集合が何も除かない", "([k]) => !other.#items.has(k)", "() => true"],
+    ["構造の比較がフィールドの値を見ない", "`${JSON.stringify(k)}:${keyOf(x)}`", "JSON.stringify(k)"],
+    ["Map が値を取り違える", "return found[1];\n", "return [...this][0]?.[1] ?? found[1];\n"],
+    ["文字列の分割が最初の要素だけを返す", "text.split(separator) as", "text.split(separator).slice(0, 1) as"],
+    ["畳み込みが最後の要素を飛ばす", "for (const item of this) acc", "for (const item of [...this].slice(0, -1)) acc"],
+    ["加算を間違える", "int(a + b)", "int(a + b + 1)"],
+  ];
+
+  it.each(breakages)("ランタイムの故障を検出する: %s", async (label, before, after) => {
+    const original = fs.readFileSync(typescriptRuntime, "utf8");
+    expect(original.split(before)).toHaveLength(2);
+    const target = path.join(dir, String(breakages.findIndex(([l]) => l === label)));
+    fs.mkdirSync(target, { recursive: true });
+    fs.writeFileSync(path.join(target, "runtime.ts"), original.replace(before, () => after));
+    fs.writeFileSync(path.join(target, "session.ts"), source);
+    const rt: Runtime = await import(pathToFileURL(path.join(target, "runtime.ts")).href);
+    const module: Loaded = await import(pathToFileURL(path.join(target, "session.ts")).href);
+    const broken = instantiate(rt, module);
+    const detected = functions.filter((name) =>
+      (inputs.get(name) ?? []).slice(0, 300).some((args, i) => actual(rt, broken, name, args) !== results.get(name)?.[i]));
+    expect(detected.length).toBeGreaterThan(0);
+  });
+});
+
+describe("値の等価性", () => {
+  const { ValueMap, ValueSet, int } = runtime;
+  const consent = (account: string) => session.Consent.of({ account: session.AccountId.from(account), client: session.ClientId.from("c1") });
+
+  it("レコードを、参照ではなく値で比較する", () => {
+    expect(ValueSet.of(consent("a1")).has(consent("a1"))).toBe(true);
+    expect(ValueSet.of(consent("a1"), consent("a1"), consent("a2")).size).toBe(2);
+    expect(ValueMap.of([consent("a1"), 1]).get(consent("a1"))).toBe(1);
+  });
+
+  it("レコードを作るとき、宣言に無いフィールドを落とす", () => {
+    const row = { account: session.AccountId.from("a1"), client: session.ClientId.from("c1"), createdAt: 1 };
+    expect(ValueSet.of(consent("a1")).has(session.Consent.of(row))).toBe(true);
+  });
+
+  it("構成子と、入れ子の集合と、バイト列を値で比較する", () => {
+    expect(runtime.equals(session.CodeState.Used(session.TokenId.from("t1")), session.CodeState.Used(session.TokenId.from("t1")))).toBe(true);
+    expect(runtime.equals(session.CodeState.Used(session.TokenId.from("t1")), session.CodeState.Issued)).toBe(false);
+    expect(runtime.equals(ValueSet.of(ValueSet.of(1, 2)), ValueSet.of(ValueSet.of(2, 1)))).toBe(true);
+    expect(runtime.equals(new Uint8Array([1, 2]), new Uint8Array([1, 2]))).toBe(true);
+    expect(runtime.equals(new Uint8Array([1, 2]), new Uint8Array([1, 3]))).toBe(false);
+  });
+
+  it("区切り文字を含む文字列を取り違えず、重複したキーと存在しないキーを拒否する", () => {
+    expect(runtime.equals(ValueSet.of('a","b'), ValueSet.of("a", "b"))).toBe(false);
+    expect(() => ValueMap.of(["a", 1], ["a", 2])).toThrow("重複");
+    expect(() => ValueMap.of(["a", 1]).get("b")).toThrow("キーがありません");
+    expect(() => int(0.5)).toThrow(RangeError);
+  });
+});
+
+describe("制約つきの型", () => {
+  it("文字列の型は、静的検査と同じ値だけを受け入れる", () => {
+    const candidates = ["", "a", "a".repeat(16), "a".repeat(17), "A-_".repeat(15), "a".repeat(43), "a".repeat(44), "a".repeat(64), "a".repeat(65), "~".repeat(43), "a".repeat(128), "a".repeat(129), "あ", "a\n", "\x7f", "a b"];
+    const parsers: Readonly<Record<string, unknown>> = session;
+    const checked = sessionModule.types.filter((d) => d.kind === "string" && d.name in parsers);
+    expect(checked.length).toBeGreaterThan(5);
+    for (const d of checked) {
+      const parser = parsers[d.name];
+      if (typeof parser !== "object" || parser === null || !("parse" in parser) || typeof parser.parse !== "function") throw new Error(`${d.name} に parse がありません`);
+      for (const c of candidates) expect(parser.parse(c).kind, `${d.name} ${JSON.stringify(c)}`).toBe(describeConstraintViolation(d, c) === undefined ? "Ok" : "Err");
+    }
+  });
+
+  it("URI、期間、バイト列、整数、ID の不正な値を拒否する", () => {
+    for (const ok of ["https://client.example/callback", "com.example.app:/callback", "http://[::1]:80/a?b=%20#c"]) expect(session.RedirectUri.parse(ok).kind, ok).toBe("Ok");
+    for (const bad of ["", "/callback", "1a:/x", "https://a/ b", "https://a/%zz", "https://あ/", 1, null]) expect(session.RedirectUri.parse(bad).kind, String(bad)).toBe("Err");
+    for (const bad of [-1, 86401, 0.5, Number.NaN, "1"]) expect(session.Duration.parse(bad).kind, String(bad)).toBe("Err");
+    expect(session.Digest.parse(new Uint8Array(31)).kind).toBe("Err");
+    expect(session.Digest.parse(new Uint8Array(32)).kind).toBe("Ok");
+    expect(runtime.Int.parse(Number.NaN).kind).toBe("Err");
+    expect(session.ClientId.parse("").kind).toBe("Err");
+  });
+
+  it("モデルにある URI のリテラルをすべて受け入れる", () => {
+    for (const registration of session.modelConfig.registeredClients) {
+      for (const uri of registration[1].redirectUris) expect(session.RedirectUri.parse(uri).kind).toBe("Ok");
+    }
+  });
+});
+
+describe("生成できないもの", () => {
+  const ident = (s: string): Ident => {
+    const r = Ident.parse(s);
+    if (!r.ok) throw new Error(s);
+    return r.value;
+  };
+  const withBody = (name: string, body: Expr): Module => ({ ...sessionModule, fns: sessionModule.fns.map((f) => (f.name === name ? { ...f, body } : f)) });
+  const reasons = (m: Module, configurable?: readonly string[]): string => {
+    const r = emitted(m, configurable);
+    return r.ok ? "" : r.error.map((e) => `${e.target}: ${e.reason}`).join("\n");
+  };
+
+  it("検査だけで使う代表値と、検査のために選ぶ定数と、状態変数を参照すれば失敗する", () => {
+    const uri = sessionModule.types.find((t) => t.name === "RedirectUri");
+    if (uri === undefined) throw new Error("RedirectUri がありません");
+    const exists: Expr = { kind: "quantify", op: "exists", set: { kind: "representatives", type: uri.name }, param: ident("candidate"), body: { kind: "bool", value: true } };
+    expect(reasons(withBody("uriExactMatch", exists))).toContain("関数 uriExactMatch: 型 RedirectUri の代表値の集合");
+    const ref = (name: string): Expr => ({ kind: "binary", op: "eq", left: { kind: "ref", name: ident(name) }, right: { kind: "int", value: 1 } });
+    expect(reasons(withBody("uriExactMatch", ref("maxTime")))).toContain("定数 maxTime");
+    expect(reasons(withBody("uriExactMatch", ref("clock")))).toContain("名前 clock を参照できません");
+  });
+
+  it("モデルに無い設定の名前と、規則の定義の欠落で失敗する", () => {
+    expect(reasons(sessionModule, ["missing"])).toContain("設定 missing");
+    expect(reasons({ ...sessionModule, ruleSets: sessionModule.ruleSets.slice(1) })).toMatch(/規則 RegistrationRule\.\w+: 定義が 0 件/u);
+  });
+
+  it("失敗したときは、既存の生成物を変えない", () => {
+    const dir = path.join(checkOutDir, `typescript-kept-${process.pid}`);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, "session.ts"), "既存");
+    const r = genTypeScript({ ...sessionModule, fns: [] }, dir);
+    expect(r.ok).toBe(false);
+    expect(fs.readFileSync(path.join(dir, "session.ts"), "utf8")).toBe("既存");
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+});
+
+describe("名前の衝突", () => {
+  it("予約語、関数名と同じ局所名、入れ子の同名の束縛を、別の名前にする", () => {
+    const target = fnOf(sessionModule, "uriExactMatch");
+    const [left, right] = target.params;
+    if (left === undefined || right === undefined) throw new Error("引数がありません");
+    const rename = (n: string): Ident => {
+      const r = Ident.parse(n);
+      if (!r.ok) throw new Error(n);
+      return r.value;
+    };
+    const [a, b] = [rename("new"), rename("candidates")];
+    const body: Expr = { kind: "let", name: a, value: { kind: "ref", name: a }, body: { kind: "binary", op: "eq", left: { kind: "ref", name: a }, right: { kind: "ref", name: b } } };
+    const r = emitted({
+      ...sessionModule,
+      fns: sessionModule.fns.map((f) => (f.name === "uriExactMatch" ? { ...f, params: [{ ...left, name: a }, { ...right, name: b }], body } : f)),
+    });
+    if (!r.ok) throw new Error(JSON.stringify(r.error));
+    expect(r.value.source).toContain("const uriExactMatch = (new_2: RedirectUri, candidates_2: RedirectUri): boolean => {\n    const new_3 = new_2;\n    return new_3 === candidates_2;");
+  });
+});

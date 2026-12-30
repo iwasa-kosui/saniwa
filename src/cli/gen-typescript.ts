@@ -1,0 +1,21 @@
+import fs from "node:fs";
+import path from "node:path";
+import type { Module } from "../ir/ir.ts";
+import { describePipelineError, generateTypeScript } from "../pipeline.ts";
+import { Result } from "../result.ts";
+import { typescriptDir, typescriptRuntime } from "./paths.ts";
+
+export const configurableConsts = ["registeredClients", "codeLifetime"] as const;
+
+export const genTypeScript = (m: Module, dir: string = typescriptDir): Result<readonly string[], string> => {
+  const generated = generateTypeScript(m, { configurable: configurableConsts });
+  if (!generated.ok) return Result.err(describePipelineError(generated.error));
+  const files = [
+    ["runtime.ts", fs.readFileSync(typescriptRuntime, "utf8")],
+    [`${m.name}.ts`, generated.value.source],
+  ] as const;
+  fs.rmSync(dir, { recursive: true, force: true });
+  fs.mkdirSync(dir, { recursive: true });
+  for (const [name, source] of files) fs.writeFileSync(path.join(dir, name), source);
+  return Result.ok(files.map(([name]) => path.join(dir, name)));
+};

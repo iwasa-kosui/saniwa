@@ -11,17 +11,13 @@ import type { ConeMode } from "./scope-check.ts";
 import { defaultTlcSettings, mergeTlcSettings, parseTlcConfig, TimeLimitMs } from "./tlc.ts";
 import type { TlcSettings } from "./tlc.ts";
 import { buildTrace, renderTraceJson, renderTraceMarkdown } from "../trace/trace.ts";
+import { genTypeScript } from "./gen-typescript.ts";
 import { generatedDir, scopeFileName, traceDir } from "./paths.ts";
 
 const args = process.argv.slice(2);
 const command = args[0];
 
-const gen = (): number => {
-  const target = args[args.indexOf("--target") + 1];
-  if (target !== "quint") {
-    console.error("対応している生成先は quint だけです。例: gen --target quint");
-    return 2;
-  }
+const genQuint = (): number => {
   const result = generateQuint(sessionModule);
   if (!result.ok) {
     console.error(describePipelineError(result.error));
@@ -68,6 +64,36 @@ const gen = (): number => {
   fs.writeFileSync(path.join(traceDir, "session.md"), renderTraceMarkdown(trace));
   console.log(`生成しました: ${path.join(traceDir, "session.json")}`);
   console.log(`生成しました: ${path.join(traceDir, "session.md")}`);
+  return 0;
+};
+
+const genTs = (): number => {
+  const written = genTypeScript(sessionModule);
+  if (!written.ok) {
+    console.error(written.error);
+    return 1;
+  }
+  for (const file of written.value) console.log(`生成しました: ${file}`);
+  return 0;
+};
+
+const generators: ReadonlyMap<string, () => number> = new Map([
+  ["quint", genQuint],
+  ["typescript", genTs],
+]);
+
+const gen = (): number => {
+  const index = args.indexOf("--target");
+  const targets = index < 0 ? [...generators.keys()] : [args[index + 1] ?? ""];
+  for (const target of targets) {
+    const generator = generators.get(target);
+    if (generator === undefined) {
+      console.error(`対応している生成先は ${[...generators.keys()].join(" と ")} です。例: gen --target typescript。--target を省くと、すべてを生成します`);
+      return 2;
+    }
+    const code = generator();
+    if (code !== 0) return code;
+  }
   return 0;
 };
 
@@ -147,6 +173,6 @@ switch (command) {
     process.exitCode = gen();
     break;
   default:
-    console.error("使い方: gen --target quint | check");
+    console.error("使い方: gen [--target quint | typescript] | check");
     process.exitCode = 2;
 }

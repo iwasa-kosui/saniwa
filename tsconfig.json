@@ -18,5 +18,5 @@
     "skipLibCheck": true,
     "types": ["node"]
   },
-  "include": ["src", "tests", "models"]
+  "include": ["src", "tests", "models", "generated/typescript"]
 }

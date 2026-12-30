@@ -8,10 +8,10 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "lint": "oxlint src tests models",
+    "lint": "oxlint src tests models generated/typescript",
     "test": "vitest run",
     "check": "node src/cli/main.ts check",
-    "gen": "node src/cli/main.ts gen --target quint"
+    "gen": "node src/cli/main.ts gen"
   },
   "devDependencies": {
     "@informalsystems/quint": "0.35.1",

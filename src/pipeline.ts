@@ -8,6 +8,8 @@ import { renderConeReport } from "./cone/report.ts";
 import type { ScopePlan } from "./cone/report.ts";
 import { emitQuint } from "./emit/quint/emit.ts";
 import type { GenerationError, QuintOutput } from "./emit/quint/emit.ts";
+import { emitTypeScript } from "./emit/typescript/emit.ts";
+import type { TypeScriptError, TypeScriptOptions, TypeScriptOutput } from "./emit/typescript/emit.ts";
 import type { Module, ScopeDef } from "./ir/ir.ts";
 import { Result } from "./result.ts";
 import { applyScope } from "./scope/apply.ts";
@@ -15,7 +17,8 @@ import { applyScope } from "./scope/apply.ts";
 export type PipelineError =
   | { readonly stage: "check"; readonly errors: readonly CheckError[] }
   | { readonly stage: "cone"; readonly error: ReduceError }
-  | { readonly stage: "emit"; readonly errors: readonly GenerationError[] };
+  | { readonly stage: "emit"; readonly errors: readonly GenerationError[] }
+  | { readonly stage: "emitTypeScript"; readonly errors: readonly TypeScriptError[] };
 
 export type ScopeQuint = {
   readonly suffix: string;
@@ -39,6 +42,13 @@ export const generateQuint = (m: Module, options?: CheckOptions): Result<QuintOu
   const emitted = emitQuint(checked.value);
   if (!emitted.ok) return Result.err({ stage: "emit", errors: emitted.error });
   return Result.ok(emitted.value);
+};
+
+export const generateTypeScript = (m: Module, options: TypeScriptOptions): Result<TypeScriptOutput, PipelineError> => {
+  const checked = check(m);
+  if (!checked.ok) return Result.err({ stage: "check", errors: checked.error });
+  const emitted = emitTypeScript(checked.value, options);
+  return emitted.ok ? emitted : Result.err({ stage: "emitTypeScript", errors: emitted.error });
 };
 
 export const generateReport = (m: Module): Result<string, PipelineError> => {
@@ -79,5 +89,7 @@ export const describePipelineError = (e: PipelineError): string => {
       return `影響錐の縮約に失敗しました。${describeConeError(e.error)}`;
     case "emit":
       return ["Quint の生成に失敗しました。", ...e.errors.map((x) => `- ${x.target}: ${x.reason}`)].join("\n");
+    case "emitTypeScript":
+      return ["TypeScript の生成に失敗しました。", ...e.errors.map((x) => `- ${x.target}: ${x.reason}`)].join("\n");
   }
 };
