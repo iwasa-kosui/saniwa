@@ -1,0 +1,376 @@
+// DSL から生成した。手で編集しない。DSL を変更し、pnpm gen で再生成する。
+package saniwa.session;
+
+import java.util.Objects;
+import saniwa.runtime.ValueSet;
+
+public record ProviderMetadata(
+  ServerUri issuer,
+  ServerUri authorizationEndpoint,
+  ServerUri tokenEndpoint,
+  ServerUri jwksUri,
+  ValueSet<ScopeToken> scopesSupported,
+  ValueSet<ResponseTypeParam> responseTypesSupported,
+  ValueSet<MetadataValue> responseModesSupported,
+  ValueSet<GrantTypeParam> grantTypesSupported,
+  ValueSet<MetadataValue> subjectTypesSupported,
+  ValueSet<MetadataValue> idTokenSigningAlgValuesSupported,
+  ValueSet<MetadataValue> tokenEndpointAuthMethodsSupported,
+  ValueSet<ChallengeMethodParam> codeChallengeMethodsSupported,
+  ValueSet<MetadataValue> promptValuesSupported,
+  boolean requestParameterSupported,
+  boolean requestUriParameterSupported,
+  boolean authorizationResponseIssParameterSupported
+) {
+  public ProviderMetadata {
+    Objects.requireNonNull(issuer, "issuer");
+    Objects.requireNonNull(authorizationEndpoint, "authorizationEndpoint");
+    Objects.requireNonNull(tokenEndpoint, "tokenEndpoint");
+    Objects.requireNonNull(jwksUri, "jwksUri");
+    Objects.requireNonNull(scopesSupported, "scopesSupported");
+    Objects.requireNonNull(responseTypesSupported, "responseTypesSupported");
+    Objects.requireNonNull(responseModesSupported, "responseModesSupported");
+    Objects.requireNonNull(grantTypesSupported, "grantTypesSupported");
+    Objects.requireNonNull(subjectTypesSupported, "subjectTypesSupported");
+    Objects.requireNonNull(idTokenSigningAlgValuesSupported, "idTokenSigningAlgValuesSupported");
+    Objects.requireNonNull(tokenEndpointAuthMethodsSupported, "tokenEndpointAuthMethodsSupported");
+    Objects.requireNonNull(codeChallengeMethodsSupported, "codeChallengeMethodsSupported");
+    Objects.requireNonNull(promptValuesSupported, "promptValuesSupported");
+  }
+
+  public ProviderMetadata withIssuer(ServerUri issuer) {
+    return new ProviderMetadata(
+      issuer,
+      authorizationEndpoint,
+      tokenEndpoint,
+      jwksUri,
+      scopesSupported,
+      responseTypesSupported,
+      responseModesSupported,
+      grantTypesSupported,
+      subjectTypesSupported,
+      idTokenSigningAlgValuesSupported,
+      tokenEndpointAuthMethodsSupported,
+      codeChallengeMethodsSupported,
+      promptValuesSupported,
+      requestParameterSupported,
+      requestUriParameterSupported,
+      authorizationResponseIssParameterSupported
+    );
+  }
+
+  public ProviderMetadata withAuthorizationEndpoint(ServerUri authorizationEndpoint) {
+    return new ProviderMetadata(
+      issuer,
+      authorizationEndpoint,
+      tokenEndpoint,
+      jwksUri,
+      scopesSupported,
+      responseTypesSupported,
+      responseModesSupported,
+      grantTypesSupported,
+      subjectTypesSupported,
+      idTokenSigningAlgValuesSupported,
+      tokenEndpointAuthMethodsSupported,
+      codeChallengeMethodsSupported,
+      promptValuesSupported,
+      requestParameterSupported,
+      requestUriParameterSupported,
+      authorizationResponseIssParameterSupported
+    );
+  }
+
+  public ProviderMetadata withTokenEndpoint(ServerUri tokenEndpoint) {
+    return new ProviderMetadata(
+      issuer,
+      authorizationEndpoint,
+      tokenEndpoint,
+      jwksUri,
+      scopesSupported,
+      responseTypesSupported,
+      responseModesSupported,
+      grantTypesSupported,
+      subjectTypesSupported,
+      idTokenSigningAlgValuesSupported,
+      tokenEndpointAuthMethodsSupported,
+      codeChallengeMethodsSupported,
+      promptValuesSupported,
+      requestParameterSupported,
+      requestUriParameterSupported,
+      authorizationResponseIssParameterSupported
+    );
+  }
+
+  public ProviderMetadata withJwksUri(ServerUri jwksUri) {
+    return new ProviderMetadata(
+      issuer,
+      authorizationEndpoint,
+      tokenEndpoint,
+      jwksUri,
+      scopesSupported,
+      responseTypesSupported,
+      responseModesSupported,
+      grantTypesSupported,
+      subjectTypesSupported,
+      idTokenSigningAlgValuesSupported,
+      tokenEndpointAuthMethodsSupported,
+      codeChallengeMethodsSupported,
+      promptValuesSupported,
+      requestParameterSupported,
+      requestUriParameterSupported,
+      authorizationResponseIssParameterSupported
+    );
+  }
+
+  public ProviderMetadata withScopesSupported(ValueSet<ScopeToken> scopesSupported) {
+    return new ProviderMetadata(
+      issuer,
+      authorizationEndpoint,
+      tokenEndpoint,
+      jwksUri,
+      scopesSupported,
+      responseTypesSupported,
+      responseModesSupported,
+      grantTypesSupported,
+      subjectTypesSupported,
+      idTokenSigningAlgValuesSupported,
+      tokenEndpointAuthMethodsSupported,
+      codeChallengeMethodsSupported,
+      promptValuesSupported,
+      requestParameterSupported,
+      requestUriParameterSupported,
+      authorizationResponseIssParameterSupported
+    );
+  }
+
+  public ProviderMetadata withResponseTypesSupported(ValueSet<ResponseTypeParam> responseTypesSupported) {
+    return new ProviderMetadata(
+      issuer,
+      authorizationEndpoint,
+      tokenEndpoint,
+      jwksUri,
+      scopesSupported,
+      responseTypesSupported,
+      responseModesSupported,
+      grantTypesSupported,
+      subjectTypesSupported,
+      idTokenSigningAlgValuesSupported,
+      tokenEndpointAuthMethodsSupported,
+      codeChallengeMethodsSupported,
+      promptValuesSupported,
+      requestParameterSupported,
+      requestUriParameterSupported,
+      authorizationResponseIssParameterSupported
+    );
+  }
+
+  public ProviderMetadata withResponseModesSupported(ValueSet<MetadataValue> responseModesSupported) {
+    return new ProviderMetadata(
+      issuer,
+      authorizationEndpoint,
+      tokenEndpoint,
+      jwksUri,
+      scopesSupported,
+      responseTypesSupported,
+      responseModesSupported,
+      grantTypesSupported,
+      subjectTypesSupported,
+      idTokenSigningAlgValuesSupported,
+      tokenEndpointAuthMethodsSupported,
+      codeChallengeMethodsSupported,
+      promptValuesSupported,
+      requestParameterSupported,
+      requestUriParameterSupported,
+      authorizationResponseIssParameterSupported
+    );
+  }
+
+  public ProviderMetadata withGrantTypesSupported(ValueSet<GrantTypeParam> grantTypesSupported) {
+    return new ProviderMetadata(
+      issuer,
+      authorizationEndpoint,
+      tokenEndpoint,
+      jwksUri,
+      scopesSupported,
+      responseTypesSupported,
+      responseModesSupported,
+      grantTypesSupported,
+      subjectTypesSupported,
+      idTokenSigningAlgValuesSupported,
+      tokenEndpointAuthMethodsSupported,
+      codeChallengeMethodsSupported,
+      promptValuesSupported,
+      requestParameterSupported,
+      requestUriParameterSupported,
+      authorizationResponseIssParameterSupported
+    );
+  }
+
+  public ProviderMetadata withSubjectTypesSupported(ValueSet<MetadataValue> subjectTypesSupported) {
+    return new ProviderMetadata(
+      issuer,
+      authorizationEndpoint,
+      tokenEndpoint,
+      jwksUri,
+      scopesSupported,
+      responseTypesSupported,
+      responseModesSupported,
+      grantTypesSupported,
+      subjectTypesSupported,
+      idTokenSigningAlgValuesSupported,
+      tokenEndpointAuthMethodsSupported,
+      codeChallengeMethodsSupported,
+      promptValuesSupported,
+      requestParameterSupported,
+      requestUriParameterSupported,
+      authorizationResponseIssParameterSupported
+    );
+  }
+
+  public ProviderMetadata withIdTokenSigningAlgValuesSupported(ValueSet<MetadataValue> idTokenSigningAlgValuesSupported) {
+    return new ProviderMetadata(
+      issuer,
+      authorizationEndpoint,
+      tokenEndpoint,
+      jwksUri,
+      scopesSupported,
+      responseTypesSupported,
+      responseModesSupported,
+      grantTypesSupported,
+      subjectTypesSupported,
+      idTokenSigningAlgValuesSupported,
+      tokenEndpointAuthMethodsSupported,
+      codeChallengeMethodsSupported,
+      promptValuesSupported,
+      requestParameterSupported,
+      requestUriParameterSupported,
+      authorizationResponseIssParameterSupported
+    );
+  }
+
+  public ProviderMetadata withTokenEndpointAuthMethodsSupported(ValueSet<MetadataValue> tokenEndpointAuthMethodsSupported) {
+    return new ProviderMetadata(
+      issuer,
+      authorizationEndpoint,
+      tokenEndpoint,
+      jwksUri,
+      scopesSupported,
+      responseTypesSupported,
+      responseModesSupported,
+      grantTypesSupported,
+      subjectTypesSupported,
+      idTokenSigningAlgValuesSupported,
+      tokenEndpointAuthMethodsSupported,
+      codeChallengeMethodsSupported,
+      promptValuesSupported,
+      requestParameterSupported,
+      requestUriParameterSupported,
+      authorizationResponseIssParameterSupported
+    );
+  }
+
+  public ProviderMetadata withCodeChallengeMethodsSupported(ValueSet<ChallengeMethodParam> codeChallengeMethodsSupported) {
+    return new ProviderMetadata(
+      issuer,
+      authorizationEndpoint,
+      tokenEndpoint,
+      jwksUri,
+      scopesSupported,
+      responseTypesSupported,
+      responseModesSupported,
+      grantTypesSupported,
+      subjectTypesSupported,
+      idTokenSigningAlgValuesSupported,
+      tokenEndpointAuthMethodsSupported,
+      codeChallengeMethodsSupported,
+      promptValuesSupported,
+      requestParameterSupported,
+      requestUriParameterSupported,
+      authorizationResponseIssParameterSupported
+    );
+  }
+
+  public ProviderMetadata withPromptValuesSupported(ValueSet<MetadataValue> promptValuesSupported) {
+    return new ProviderMetadata(
+      issuer,
+      authorizationEndpoint,
+      tokenEndpoint,
+      jwksUri,
+      scopesSupported,
+      responseTypesSupported,
+      responseModesSupported,
+      grantTypesSupported,
+      subjectTypesSupported,
+      idTokenSigningAlgValuesSupported,
+      tokenEndpointAuthMethodsSupported,
+      codeChallengeMethodsSupported,
+      promptValuesSupported,
+      requestParameterSupported,
+      requestUriParameterSupported,
+      authorizationResponseIssParameterSupported
+    );
+  }
+
+  public ProviderMetadata withRequestParameterSupported(boolean requestParameterSupported) {
+    return new ProviderMetadata(
+      issuer,
+      authorizationEndpoint,
+      tokenEndpoint,
+      jwksUri,
+      scopesSupported,
+      responseTypesSupported,
+      responseModesSupported,
+      grantTypesSupported,
+      subjectTypesSupported,
+      idTokenSigningAlgValuesSupported,
+      tokenEndpointAuthMethodsSupported,
+      codeChallengeMethodsSupported,
+      promptValuesSupported,
+      requestParameterSupported,
+      requestUriParameterSupported,
+      authorizationResponseIssParameterSupported
+    );
+  }
+
+  public ProviderMetadata withRequestUriParameterSupported(boolean requestUriParameterSupported) {
+    return new ProviderMetadata(
+      issuer,
+      authorizationEndpoint,
+      tokenEndpoint,
+      jwksUri,
+      scopesSupported,
+      responseTypesSupported,
+      responseModesSupported,
+      grantTypesSupported,
+      subjectTypesSupported,
+      idTokenSigningAlgValuesSupported,
+      tokenEndpointAuthMethodsSupported,
+      codeChallengeMethodsSupported,
+      promptValuesSupported,
+      requestParameterSupported,
+      requestUriParameterSupported,
+      authorizationResponseIssParameterSupported
+    );
+  }
+
+  public ProviderMetadata withAuthorizationResponseIssParameterSupported(boolean authorizationResponseIssParameterSupported) {
+    return new ProviderMetadata(
+      issuer,
+      authorizationEndpoint,
+      tokenEndpoint,
+      jwksUri,
+      scopesSupported,
+      responseTypesSupported,
+      responseModesSupported,
+      grantTypesSupported,
+      subjectTypesSupported,
+      idTokenSigningAlgValuesSupported,
+      tokenEndpointAuthMethodsSupported,
+      codeChallengeMethodsSupported,
+      promptValuesSupported,
+      requestParameterSupported,
+      requestUriParameterSupported,
+      authorizationResponseIssParameterSupported
+    );
+  }
+}

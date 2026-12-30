@@ -161,7 +161,9 @@ export const generatorOf = (m: Module, seed: number): Generator => {
   // 代表の URI だけでは、クエリの有無とスキームの違いで結果が分かれない
   for (const d of m.types) {
     const [sample] = pools.get(d.name) ?? [];
-    if (d.kind === "uri" && sample !== undefined) for (const x of [`${sample}?query=1`, "http://plain.example/path"]) pool(d.name, x);
+    if (d.kind !== "uri" || sample === undefined) continue;
+    pool(d.name, `${sample}?query=1`);
+    if (d.schemes === undefined || d.schemes.includes("http")) pool(d.name, "http://plain.example/path");
   }
 
   // どれか1つの誤りで拒否されると、後の規則まで進む入力がほとんど出ない。受け付ける値を多めに選ぶ

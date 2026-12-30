@@ -1,0 +1,85 @@
+// DSL から生成した。手で編集しない。DSL を変更し、pnpm gen で再生成する。
+package saniwa.session;
+
+import java.util.Map;
+import java.util.Objects;
+import saniwa.runtime.Option;
+import saniwa.runtime.ValueMap;
+import saniwa.runtime.ValueSet;
+
+/**
+ * 配備ごとに値を渡す設定。
+ *
+ * @param codeLifetime session/code/lifetime: 認可コードの有効期間を、最長10分以下の2秒とする
+ * @param issuer session/config/issuer-value: 発行者の識別子を、配備ごとに1つ決める
+ * @param idTokenLifetime session/id-token/lifetime: ID Token の有効期間を1時間とする
+ * @param registeredClients session/registration/clients: クライアントごとに application_type、登録済みの redirect_uri、認証の方法を固定する
+ * @param endpoints session/config/endpoints-value: エンドポイントの URL を、配備ごとに決める
+ */
+public record Config(
+  Duration codeLifetime,
+  ServerUri issuer,
+  Duration idTokenLifetime,
+  ValueMap<ClientId, ClientRegistration> registeredClients,
+  Endpoints endpoints
+) {
+  public Config {
+    Objects.requireNonNull(codeLifetime, "codeLifetime");
+    Objects.requireNonNull(issuer, "issuer");
+    Objects.requireNonNull(idTokenLifetime, "idTokenLifetime");
+    Objects.requireNonNull(registeredClients, "registeredClients");
+    Objects.requireNonNull(endpoints, "endpoints");
+  }
+
+  /** モデル検査で使う設定。本番では使わない */
+  public static Config forModelChecking() {
+    return new Config(
+      Duration.of(2L),
+      ServerUri.of("https://op.example"),
+      Duration.of(3600L),
+      ValueMap.ofEntries(
+        Map.entry(
+          ClientId.of("c1"),
+          new ClientRegistration(
+            Option.none(),
+            ValueSet.of(RedirectUri.of("https://client.example/callback")),
+            new ClientAuthentication.SecretBasic(ClientSecret.of("secret-of-client-1"))
+          )
+        ),
+        Map.entry(
+          ClientId.of("c2"),
+          new ClientRegistration(
+            Option.some(ApplicationType.WEB),
+            ValueSet.of(RedirectUri.of("https://client.example/callback/")),
+            new ClientAuthentication.SecretPost(ClientSecret.of("secret-of-client-2"))
+          )
+        ),
+        Map.entry(
+          ClientId.of("c3"),
+          new ClientRegistration(
+            Option.some(ApplicationType.NATIVE),
+            ValueSet.of(
+              RedirectUri.of("com.example.app:/callback"),
+              RedirectUri.of("http://127.0.0.1:8080/callback"),
+              RedirectUri.of("https://127.0.0.1:8443/callback")
+            ),
+            new ClientAuthentication.NoAuthentication()
+          )
+        ),
+        Map.entry(
+          ClientId.of("c4"),
+          new ClientRegistration(
+            Option.some(ApplicationType.WEB),
+            ValueSet.of(RedirectUri.of("https://127.0.0.1:8443/callback")),
+            new ClientAuthentication.NoAuthentication()
+          )
+        )
+      ),
+      new Endpoints(
+        ServerUri.of("https://op.example/authorize"),
+        ServerUri.of("https://op.example/token"),
+        ServerUri.of("https://op.example/jwks")
+      )
+    );
+  }
+}

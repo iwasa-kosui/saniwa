@@ -28,7 +28,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
       - run: pnpm lint
-      - run: pnpm test
+      - run: pnpm test --exclude '**/{go,rust,java}.test.ts'
       - run: pnpm gen
       - name: Verify generated files are up to date
         run: |
@@ -50,3 +50,36 @@ jobs:
           for f in "${files[@]}"; do
             pnpm exec quint typecheck "$f"
           done
+
+  # 生成した実装を、その言語のコンパイラーで検査し、参照の評価器と比べる
+  implementation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - language: go
+            setup: |
+              echo "GOTOOLCHAIN=go1.27.5" >> "$GITHUB_ENV"
+              go version
+          - language: java
+            setup: |
+              echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+              echo "$JAVA_HOME_21_X64/bin" >> "$GITHUB_PATH"
+          - language: rust
+            setup: |
+              rustup toolchain install 1.100.1 --profile minimal --component rustfmt
+              rustup default 1.100.1
+    name: implementation (${{ matrix.language }})
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: ${{ matrix.setup }}
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test ${{ matrix.language }}.test.ts

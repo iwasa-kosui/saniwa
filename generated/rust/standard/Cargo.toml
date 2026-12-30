@@ -1,0 +1,18 @@
+[package]
+name = "saniwa-session-standard"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.89"
+publish = false
+
+[features]
+# SQLite を同梱してビルドするので、C のコンパイラーが要る
+sqlite = ["dep:rusqlite"]
+
+[dependencies]
+base64 = { version = "0.23", default-features = false, features = ["alloc"] }
+getrandom = "0.4"
+rusqlite = { version = "0.44", default-features = false, features = ["bundled", "cache"], optional = true }
+saniwa-session = { path = ".." }
+serde_json = "1"
+sha2 = { version = "0.11", default-features = false }

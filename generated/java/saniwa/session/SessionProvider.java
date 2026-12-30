@@ -1,0 +1,1728 @@
+// DSL から生成した。手で編集しない。DSL を変更し、pnpm gen で再生成する。
+package saniwa.session;
+
+import java.util.Objects;
+import saniwa.runtime.Ints;
+import saniwa.runtime.Option;
+import saniwa.runtime.Result;
+import saniwa.runtime.Setting;
+import saniwa.runtime.Valid;
+import saniwa.runtime.ValueList;
+import saniwa.runtime.ValueMap;
+import saniwa.runtime.ValueSet;
+
+/**
+ * session の OpenID Provider の規則と状態遷移。
+ *
+ * <p>検査用の履歴だけに使う関数は含まない: doneOf、authenticatedOf、eventsOf、issuanceOf、grantOf
+ *
+ * <p>環境が起こすので含まないアクション: tick
+ */
+public final class SessionProvider {
+  /** session/redirect-uri/loopback-hosts: ループバックのホストは 127.0.0.1、[::1]、localhost とする */
+  public static final ValueSet<UriHost> LOOPBACK_HOSTS =
+    ValueSet.of(UriHost.of("127.0.0.1"), UriHost.of("[::1]"), UriHost.of("localhost"));
+
+  /** session/request/initial-state: リクエストの開始時は操作も選択も無い状態とする */
+  public static final PendingState INITIAL_PENDING =
+    new PendingState(Option.none(), ValueSet.of(), Option.none());
+
+  /** session/support/response-types: 対応する response_type を code だけとする */
+  public static final ValueSet<ResponseTypeParam> SUPPORTED_RESPONSE_TYPES =
+    ValueSet.of(ResponseTypeParam.of("code"));
+
+  /** session/support/challenge-methods: 対応する code_challenge_method を S256 だけとし、メタデータで公開する */
+  public static final ValueSet<ChallengeMethodParam> SUPPORTED_CHALLENGE_METHODS =
+    ValueSet.of(ChallengeMethodParam.of("S256"));
+
+  /** session/support/scopes: 対応する scope を openid だけとし、メタデータで公開する */
+  public static final ValueSet<ScopeToken> SUPPORTED_SCOPES =
+    ValueSet.of(ScopeToken.of("openid"));
+
+  /** session/http/redirect-status: 認可応答のリダイレクトには HTTP 303 を使う */
+  public static final long REDIRECT_STATUS =
+    303L;
+
+  /** session/http/success-status: 成功したトークン応答には HTTP 200 を使う */
+  public static final long SUCCESS_STATUS =
+    200L;
+
+  /** session/http/bad-request-status: リダイレクトできない認可リクエストと、トークンエンドポイントのエラーには HTTP 400 を使う */
+  public static final long BAD_REQUEST_STATUS =
+    400L;
+
+  /** session/http/unauthorized-status: クライアントの認証の失敗には HTTP 401 を使う */
+  public static final long UNAUTHORIZED_STATUS =
+    401L;
+
+  /** session/http/client-challenge: 401 の応答に、Basic の WWW-Authenticate を付ける */
+  public static final HeaderValue CLIENT_CHALLENGE =
+    HeaderValue.of("Basic realm=\"op\", charset=\"UTF-8\"");
+
+  /** session/http/no-store: トークンエンドポイントの応答をキャッシュさせない */
+  public static final HeaderValue NO_STORE =
+    HeaderValue.of("no-store");
+
+  /** session/http/no-cache: トークンエンドポイントの応答に、HTTP/1.0 のためのキャッシュの禁止も付ける */
+  public static final HeaderValue NO_CACHE =
+    HeaderValue.of("no-cache");
+
+  /** session/http/token-type: アクセストークンの種類を Bearer とする */
+  public static final HeaderValue BEARER =
+    HeaderValue.of("Bearer");
+
+  /** session/http/granted-scope: トークン応答の scope を openid とする */
+  public static final ScopeToken GRANTED_SCOPE =
+    ScopeToken.of("openid");
+
+  /** session/support/grant-types: 対応する grant_type を authorization_code だけとする */
+  public static final ValueSet<GrantTypeParam> SUPPORTED_GRANT_TYPES =
+    ValueSet.of(GrantTypeParam.of("authorization_code"));
+
+  /** session/support/signing-algorithms: ID Token の署名のアルゴリズムを RS256 だけとする */
+  public static final ValueSet<MetadataValue> SIGNING_ALGORITHMS =
+    ValueSet.of(MetadataValue.of("RS256"));
+
+  /** session/support/iss-parameter: 認可応答の iss への対応を、メタデータで示す */
+  public static final boolean ISS_IN_RESPONSE_SUPPORTED =
+    true;
+
+  /** session/support/request-object: request と request_uri に対応しないことを、メタデータで明示する */
+  public static final boolean REQUEST_OBJECT_SUPPORTED =
+    false;
+
+  private final Externs externs;
+  private final Config config;
+
+  /** 設定値が条件に反すれば、設定の名前を示す例外を投げる。 */
+  public SessionProvider(Externs externs, Config config) {
+    this.externs = Objects.requireNonNull(externs, "externs");
+    this.config = Objects.requireNonNull(config, "config");
+    Setting.require("codeLifetime", codeLifetimeAllowed(config.codeLifetime()));
+    Setting.require("registeredClients", registeredClientsAllowed(config.registeredClients()));
+    Setting.require("issuer", issuerAllowed(config.issuer()));
+    Setting.require("idTokenLifetime", idTokenLifetimeAllowed(config.idTokenLifetime()));
+    Setting.require("endpoints", endpointsAllowed(config.endpoints()));
+  }
+
+  /** S256 の code_challenge を code_verifier から計算する */
+  public CodeChallenge s256Challenge(CodeVerifier verifier) {
+    Valid.all(verifier);
+    return base64url(sha256(asciiBytes(verifier)));
+  }
+
+  /** 設定で渡す認可コードの有効期間が、許す範囲にあるか判定する */
+  public boolean codeLifetimeAllowed(Duration lifetime) {
+    Valid.all(lifetime);
+    // session/config/code-lifetime: 認可コードの有効期間は、1秒以上10分以下とする
+    return lifetime.seconds() > 0L && lifetime.seconds() <= 600L;
+  }
+
+  /** redirect_uri が文字列として完全一致するか判定する */
+  public boolean uriExactMatch(RedirectUri left, RedirectUri right) {
+    Valid.all(left, right);
+    // session/redirect-uri/exact-match: redirect_uri は文字列として完全に一致する
+    return left.equals(right);
+  }
+
+  /** redirect_uri を部品に分ける。解釈できなければ失敗を返す */
+  public Result<UriParts, UriError> parseRedirectUri(RedirectUri uri) {
+    Valid.all(uri);
+    // session/redirect-uri/interpretation: 解釈できない redirect_uri は、失敗として返す
+    return switch (interpretUri(uri)) {
+      case Result.Ok(var parts) -> Result.ok(parts);
+      case Result.Err(var failure) -> Result.err(failure);
+    };
+  }
+
+  /** スキームをピリオドで区切った要素の数を返す */
+  public long schemeLabelCount(UriScheme scheme) {
+    Valid.all(scheme);
+    return ValueList.<SchemeLabel>split(scheme.value(), ".", SchemeLabel::fromSplit).<Long>fold(
+      0L,
+      (count, label) -> Ints.add(count, 1L)
+    );
+  }
+
+  /** ホストをピリオドで区切った最後の要素が localhost か判定する */
+  public boolean isLocalhostName(UriHost host) {
+    Valid.all(host);
+    return ValueList.<HostLabel>split(host.value(), ".", HostLabel::fromSplit).<Boolean>fold(
+      false,
+      (found, label) -> /* session/redirect-uri/localhost-name */ label.equals(HostLabel.of("localhost"))
+    );
+  }
+
+  /** 登録内容の application_type を返す。省略されていれば web とする */
+  public ApplicationType effectiveApplicationType(Option<ApplicationType> declared) {
+    Valid.all(declared);
+    return switch (declared) {
+      case Option.Some(var declaredType) -> declaredType;
+      // session/registration/application-type-default: application_type が省略されていれば web とする
+      case Option.None() -> ApplicationType.WEB;
+    };
+  }
+
+  /** redirect_uri のスキームが http で、ホストがループバックのホストか判定する */
+  public boolean isHttpLoopbackUri(RedirectUri uri) {
+    Valid.all(uri);
+    return switch (parseRedirectUri(uri)) {
+      // session/redirect-uri/http-loopback: redirect_uri のスキームが http で、ホストが、ループバックのホストである
+      case Result.Ok(var parts) -> parts.scheme().equals(UriScheme.of("http")) && LOOPBACK_HOSTS.contains(parts.host());
+      // session/redirect-uri/unparseable-no-match: 解釈できない redirect_uri は、ループバックにも、ポート以外が一致するものにも当たらない
+      case Result.Err(var ignored) -> false;
+    };
+  }
+
+  /** 2つの URI の部品が、ポート以外すべて一致し、どちらも userinfo とフラグメントを含まないか判定する */
+  public boolean uriPartsEqualExceptPort(UriParts left, UriParts right) {
+    Valid.all(left, right);
+    // session/redirect-uri/equal-except-port: ポート以外の部品がすべて一致し、userinfo もフラグメントも含まない
+    return left.scheme().equals(right.scheme()) && left.hasAuthority() == right.hasAuthority()
+      && left.host().equals(right.host())
+      && left.path().equals(right.path())
+      && left.query().equals(right.query())
+      && left.userinfo().equals(Option.<UriUserinfo>none())
+      && right.userinfo().equals(Option.<UriUserinfo>none())
+      && left.fragment().equals(Option.<UriFragment>none())
+      && right.fragment().equals(Option.<UriFragment>none());
+  }
+
+  /** 2つの redirect_uri が、ポート以外の元の文字列として一致するか判定する。どちらかが解釈できなければ一致としない */
+  public boolean redirectUriEqualExceptPort(RedirectUri left, RedirectUri right) {
+    Valid.all(left, right);
+    return switch (parseRedirectUri(left)) {
+      case Result.Ok(var leftParts) -> switch (parseRedirectUri(right)) {
+        case Result.Ok(var rightParts) -> uriPartsEqualExceptPort(leftParts, rightParts);
+        // session/redirect-uri/unparseable-no-match: 解釈できない redirect_uri は、ループバックにも、ポート以外が一致するものにも当たらない
+        case Result.Err(var ignored) -> false;
+      };
+      // session/redirect-uri/unparseable-no-match: 解釈できない redirect_uri は、ループバックにも、ポート以外が一致するものにも当たらない
+      case Result.Err(var ignored) -> false;
+    };
+  }
+
+  /** 認可リクエストの redirect_uri が、登録済みの redirect_uri に一致するか判定する。登録済みの値との完全一致か、ネイティブクライアントの http のループバックでポートだけが異なる場合に一致とする */
+  public boolean redirectUriMatches(ApplicationType applicationType, RedirectUri registered, RedirectUri requested) {
+    Valid.all(applicationType, registered, requested);
+    return uriExactMatch(registered, requested)
+      || /* session/redirect-uri/loopback-port-exception */ (applicationType == ApplicationType.NATIVE
+        && isHttpLoopbackUri(registered)
+        && isHttpLoopbackUri(requested)
+        && redirectUriEqualExceptPort(registered, requested));
+  }
+
+  /** 違反、警告、評価できない規則の3つの集合を、それぞれ和集合にする */
+  public RegistrationFindings mergeFindings(RegistrationFindings left, RegistrationFindings right) {
+    Valid.all(left, right);
+    return new RegistrationFindings(
+      left.violations().union(right.violations()),
+      left.warnings().union(right.warnings()),
+      left.unevaluated().union(right.unevaluated())
+    );
+  }
+
+  /** クライアントの種別を踏まえ、登録する1つの redirect_uri が反する規則を、違反と警告と評価できない規則に分けて集める */
+  public RegistrationFindings redirectUriFindings(ApplicationType applicationType, RedirectUri uri) {
+    Valid.all(applicationType, uri);
+    // session/registration/uri-interpretable: redirect_uri は、絶対 URI として解釈でき、スキームとホストが小文字で、http と https ではホストを持つ
+    return switch (parseRedirectUri(uri)) {
+      case Result.Ok(var parts) -> new RegistrationFindings(
+        (/* session/registration/no-fragment */ parts.fragment().equals(Option.<UriFragment>none())
+          ? ValueSet.<RegistrationRule>of()
+          : ValueSet.<RegistrationRule>of(RegistrationRule.NO_FRAGMENT)).union(
+          /* session/registration/no-userinfo */ parts.userinfo().equals(Option.<UriUserinfo>none())
+            ? ValueSet.of()
+            : ValueSet.of(RegistrationRule.NO_USERINFO)
+        ).union(
+          /* session/registration/web-no-http */ (!(applicationType == ApplicationType.WEB)
+            || !parts.scheme().equals(UriScheme.of("http")))
+            ? ValueSet.of()
+            : ValueSet.of(RegistrationRule.WEB_NO_HTTP)
+        ).union(
+          /* session/registration/web-no-custom-scheme */ (!(applicationType == ApplicationType.WEB)
+            || parts.scheme().equals(UriScheme.of("https")) || parts.scheme().equals(UriScheme.of("http")))
+            ? ValueSet.of()
+            : ValueSet.of(RegistrationRule.WEB_NO_CUSTOM_SCHEME)
+        ).union(
+          /* session/registration/native-http-loopback-only */ (!(applicationType == ApplicationType.NATIVE)
+            || !parts.scheme().equals(UriScheme.of("http")) || LOOPBACK_HOSTS.contains(parts.host()))
+            ? ValueSet.of()
+            : ValueSet.of(RegistrationRule.NATIVE_HTTP_LOOPBACK_ONLY)
+        ).union(
+          /* session/registration/native-scheme-has-period */ (!(applicationType == ApplicationType.NATIVE)
+            || parts.scheme().equals(UriScheme.of("https")) || parts.scheme().equals(UriScheme.of("http"))
+              || schemeLabelCount(parts.scheme()) > 1L)
+            ? ValueSet.of()
+            : ValueSet.of(RegistrationRule.NATIVE_SCHEME_HAS_PERIOD)
+        ),
+        /* session/registration/native-localhost-warned */ (!(applicationType == ApplicationType.NATIVE)
+          || !isLocalhostName(parts.host()))
+          ? ValueSet.of()
+          : ValueSet.of(RegistrationRule.NATIVE_LOCALHOST_WARNED),
+        ValueSet.of()
+      );
+      case Result.Err(var ignored) -> new RegistrationFindings(
+        ValueSet.of(RegistrationRule.URI_INTERPRETABLE),
+        ValueSet.of(),
+        ValueSet.<RegistrationRule>of(RegistrationRule.NO_FRAGMENT).union(
+          ValueSet.of(RegistrationRule.NO_USERINFO)
+        ).union(
+          /* session/registration/web-no-http */ (applicationType == ApplicationType.WEB)
+            ? ValueSet.of(RegistrationRule.WEB_NO_HTTP)
+            : ValueSet.of()
+        ).union(
+          /* session/registration/web-no-custom-scheme */ (applicationType == ApplicationType.WEB)
+            ? ValueSet.of(RegistrationRule.WEB_NO_CUSTOM_SCHEME)
+            : ValueSet.of()
+        ).union(
+          /* session/registration/native-http-loopback-only */ (applicationType == ApplicationType.NATIVE)
+            ? ValueSet.of(RegistrationRule.NATIVE_HTTP_LOOPBACK_ONLY)
+            : ValueSet.of()
+        ).union(
+          /* session/registration/native-scheme-has-period */ (applicationType == ApplicationType.NATIVE)
+            ? ValueSet.of(RegistrationRule.NATIVE_SCHEME_HAS_PERIOD)
+            : ValueSet.of()
+        ).union(
+          /* session/registration/native-localhost-warned */ (applicationType == ApplicationType.NATIVE)
+            ? ValueSet.of(RegistrationRule.NATIVE_LOCALHOST_WARNED)
+            : ValueSet.of()
+        )
+      );
+    };
+  }
+
+  /** クライアントの登録内容から、反する規則を、違反と警告と評価できない規則に分けて集める。違反が空なら適合とする */
+  public RegistrationFindings registrationFindings(ClientRegistration registration) {
+    Valid.all(registration);
+    return mergeFindings(
+      new RegistrationFindings(
+        (/* session/registration/redirect-uris-present */ (registration.redirectUris().size() > 0L)
+          ? ValueSet.<RegistrationRule>of()
+          : ValueSet.<RegistrationRule>of(RegistrationRule.REDIRECT_URIS_PRESENT)).union(
+          /* session/registration/native-public-client */ (!(effectiveApplicationType(registration.applicationType())
+            == ApplicationType.NATIVE)
+            || registration.authentication().equals(new ClientAuthentication.NoAuthentication()))
+            ? ValueSet.of()
+            : ValueSet.of(RegistrationRule.NATIVE_PUBLIC_CLIENT)
+        ),
+        ValueSet.of(),
+        ValueSet.of()
+      ),
+      registration.redirectUris().<RegistrationFindings>fold(
+        new RegistrationFindings(ValueSet.of(), ValueSet.of(), ValueSet.of()),
+        (found, uri) -> mergeFindings(
+          found,
+          redirectUriFindings(effectiveApplicationType(registration.applicationType()), uri)
+        )
+      )
+    );
+  }
+
+  /** 設定で渡すすべてのクライアントが、登録時の規則に適合するか判定する */
+  public boolean registeredClientsAllowed(ValueMap<ClientId, ClientRegistration> clients) {
+    Valid.all(clients);
+    // session/config/registered-clients: 登録時の規則に反するクライアントを、設定で受け付けない
+    return clients.keys().allMatch(id -> registrationFindings(clients.get(id)).violations().size() == 0L);
+  }
+
+  /** 提示された認証情報が、登録した認証の方法と client_secret に一致するか判定する */
+  public boolean credentialsMatch(ClientAuthentication registered, ClientCredentials presented) {
+    Valid.all(registered, presented);
+    return switch (registered) {
+      // session/client-auth/public: 公開クライアントは、認証情報を付けない場合だけ受け付ける
+      case ClientAuthentication.NoAuthentication() -> presented.equals(new ClientCredentials.NoCredentials());
+      // session/client-auth/basic: client_secret_basic のクライアントは、HTTP Basic で送った client_secret が一致する場合だけ受け付ける
+      case ClientAuthentication.SecretBasic(var basicSecret) -> switch (presented) {
+        case ClientCredentials.NoCredentials() -> false;
+        case ClientCredentials.BasicCredentials(var basic) -> basic.equals(basicSecret);
+        case ClientCredentials.PostCredentials(var ignored) -> false;
+      };
+      // session/client-auth/post: client_secret_post のクライアントは、リクエスト本文で送った client_secret が一致する場合だけ受け付ける
+      case ClientAuthentication.SecretPost(var postSecret) -> switch (presented) {
+        case ClientCredentials.NoCredentials() -> false;
+        case ClientCredentials.BasicCredentials(var ignored) -> false;
+        case ClientCredentials.PostCredentials(var post) -> post.equals(postSecret);
+      };
+    };
+  }
+
+  /** トークンエンドポイントのクライアントが登録済みで、認証情報が登録内容に一致するか判定する */
+  public boolean clientAuthenticated(ClientId client, ClientCredentials credentials) {
+    Valid.all(client, credentials);
+    // session/client-auth/known-client: 登録済みでないクライアントは、認証に失敗とする
+    if (config.registeredClients().containsKey(client)) {
+      return credentialsMatch(config.registeredClients().get(client).authentication(), credentials);
+    }
+    return false;
+  }
+
+  /** OP の設定とクライアントの種別から、認可リクエストに code_challenge を必須とするか判定する */
+  public boolean pkceRequired(OpSettings settings, ClientAuthentication authentication) {
+    Valid.all(settings, authentication);
+    return /* session/pkce/public-required */ authentication.equals(new ClientAuthentication.NoAuthentication())
+      || /* session/pkce/all-required */ (settings.pkce() == PkceRequirement.ALL_CLIENTS);
+  }
+
+  /** 発行者の識別子かエンドポイントの URI を部品に分ける。解釈できなければ失敗を返す */
+  public Result<UriParts, UriError> parseServerUri(ServerUri uri) {
+    Valid.all(uri);
+    // session/server-uri/interpretation: 解釈できない発行者の識別子とエンドポイントは、失敗として返す
+    return switch (interpretServerUri(uri)) {
+      case Result.Ok(var parts) -> Result.ok(parts);
+      case Result.Err(var failure) -> Result.err(failure);
+    };
+  }
+
+  /** https の URL で、クエリもフラグメントも userinfo も含まないか判定する */
+  public boolean plainHttpsUri(ServerUri uri) {
+    Valid.all(uri);
+    // session/server-uri/plain-https: 発行者の識別子とエンドポイントは https の URL で、クエリもフラグメントも userinfo も含まない
+    return switch (parseServerUri(uri)) {
+      case Result.Ok(var parts) -> parts.scheme().equals(UriScheme.of("https"))
+        && parts.query().equals(Option.<UriQuery>none())
+        && parts.fragment().equals(Option.<UriFragment>none())
+        && parts.userinfo().equals(Option.<UriUserinfo>none());
+      case Result.Err(var ignored) -> false;
+    };
+  }
+
+  /** 設定で渡す発行者の識別子が、https の URL で、クエリもフラグメントも userinfo も含まないか判定する */
+  public boolean issuerAllowed(ServerUri uri) {
+    Valid.all(uri);
+    // session/config/issuer: 発行者の識別子は https の URL で、クエリもフラグメントも userinfo も含まない
+    return plainHttpsUri(uri);
+  }
+
+  /** 設定で渡す ID Token の有効期間が、許す範囲にあるか判定する */
+  public boolean idTokenLifetimeAllowed(Duration lifetime) {
+    Valid.all(lifetime);
+    // session/config/id-token-lifetime: ID Token の有効期間は、1秒以上とする
+    return lifetime.seconds() > 0L;
+  }
+
+  /** 認証リクエストの nonce を、変えずに ID Token の nonce とする */
+  public Option<Nonce> nonceClaimOf(Code code) {
+    Valid.all(code);
+    return switch (code.nonce()) {
+      // session/id-token/nonce: 認証リクエストに nonce があれば、同じ値を ID Token に含める
+      case Option.Some(var value) -> Option.some(value);
+      case Option.None() -> Option.none();
+    };
+  }
+
+  /** 交換するコードと現在時刻から、ID Token の内容を作る */
+  public IdTokenClaims idTokenClaimsOf(Code code, long now) {
+    Valid.all(code, now);
+    return new IdTokenClaims(
+      config.issuer(),
+      code.account(),
+      code.client(),
+      Ints.add(now, config.idTokenLifetime().seconds()),
+      now,
+      code.authTime(),
+      nonceClaimOf(code)
+    );
+  }
+
+  /** scope の空白で区切った値に openid があるか判定する。大文字小文字を区別し、ほかの値は無視する */
+  public boolean includesOpenid(ScopeParam scope) {
+    Valid.all(scope);
+    return ValueList.<ScopeToken>split(scope.value(), " ", ScopeToken::fromSplit).<Boolean>fold(
+      false,
+      (found, token) -> found || /* session/scope/openid */ token.equals(ScopeToken.of("openid"))
+    );
+  }
+
+  /** code_challenge があるとき、変換の方法が S256 か判定する。方法が無ければ plain を意味するため、対応しない */
+  public boolean challengeMethodSupported(StartParams params) {
+    Valid.all(params);
+    // session/pkce/method-supported: code_challenge があれば、code_challenge_method は S256 でなければならない。省略は plain を意味するため受け付けない
+    return params.codeChallenge().equals(Option.<CodeChallenge>none())
+      || SUPPORTED_CHALLENGE_METHODS.contains(params.challengeMethod());
+  }
+
+  /** 宛先と prompt 以外のパラメーターを検証し、受け付けられなければ、リダイレクトで返すエラーを返す */
+  public Option<RedirectError> parameterError(StartParams params) {
+    Valid.all(params);
+    // session/parameter/malformed: 形式に合わないか重複したパラメーターがあれば、invalid_request の失敗にする
+    if (params.malformed()) {
+      return Option.some(RedirectError.INVALID_REQUEST);
+    }
+    // session/parameter/request-object: request パラメーターがあれば、request_not_supported の失敗にする
+    if (params.requestObject() == RequestObjectUse.REQUEST) {
+      return Option.some(RedirectError.REQUEST_NOT_SUPPORTED);
+    }
+    // session/parameter/request-uri: request_uri パラメーターがあれば、request_uri_not_supported の失敗にする
+    if (params.requestObject() == RequestObjectUse.REQUEST_URI) {
+      return Option.some(RedirectError.REQUEST_URI_NOT_SUPPORTED);
+    }
+    // session/parameter/response-type-missing: response_type が無ければ、invalid_request の失敗にする
+    if (params.responseType().equals(ResponseTypeParam.of(""))) {
+      return Option.some(RedirectError.INVALID_REQUEST);
+    }
+    // session/parameter/response-type-code: response_type が code でなければ、unsupported_response_type の失敗にする
+    if (!SUPPORTED_RESPONSE_TYPES.contains(params.responseType())) {
+      return Option.some(RedirectError.UNSUPPORTED_RESPONSE_TYPE);
+    }
+    // session/parameter/scope-openid: scope に openid が無ければ、invalid_scope の失敗にする
+    if (!includesOpenid(params.scope())) {
+      return Option.some(RedirectError.INVALID_SCOPE);
+    }
+    if (challengeMethodSupported(params)) {
+      return Option.none();
+    }
+    return Option.some(RedirectError.INVALID_REQUEST);
+  }
+
+  /** client_id と redirect_uri が登録済みか検証し、不正ならリダイレクトしない失敗の理由を返す */
+  public Option<NoRedirectReason> checkDestination(ClientId client, RedirectUri uri) {
+    Valid.all(client, uri);
+    // session/destination/known-client: client_id が登録済みでなければ、リダイレクトしない
+    if (!config.registeredClients().containsKey(client)) {
+      return Option.some(NoRedirectReason.UNKNOWN_CLIENT);
+    }
+    // session/destination/registered-uri: redirect_uri が登録値のいずれかと一致しなければ、リダイレクトしない
+    if (config.registeredClients().get(client).redirectUris().anyMatch(
+      registered -> redirectUriMatches(
+        effectiveApplicationType(config.registeredClients().get(client).applicationType()),
+        registered,
+        uri
+      )
+    )) {
+      return Option.none();
+    }
+    return Option.some(NoRedirectReason.MISMATCHED_REDIRECT_URI);
+  }
+
+  /** prompt の値の文字列を列挙値へ変換する。大文字小文字を区別する */
+  public Option<Prompt> promptOfToken(PromptToken token) {
+    Valid.all(token);
+    // session/prompt/value-none: none を prompt=none として解釈する
+    if (token.equals(PromptToken.of("none"))) {
+      return Option.some(Prompt.NONE);
+    }
+    // session/prompt/value-login: login を prompt=login として解釈する
+    if (token.equals(PromptToken.of("login"))) {
+      return Option.some(Prompt.LOGIN);
+    }
+    // session/prompt/value-consent: consent を prompt=consent として解釈する
+    if (token.equals(PromptToken.of("consent"))) {
+      return Option.some(Prompt.CONSENT);
+    }
+    // session/prompt/value-select-account: select_account を prompt=select_account として解釈する
+    if (token.equals(PromptToken.of("select_account"))) {
+      return Option.some(Prompt.SELECT_ACCOUNT);
+    }
+    // session/prompt/value-create: create を prompt=create として解釈する
+    if (token.equals(PromptToken.of("create"))) {
+      return Option.some(Prompt.CREATE);
+    }
+    return Option.none();
+  }
+
+  /** prompt を空白区切りで分解し、未知の値があれば拒否する */
+  public Result<ValueSet<Prompt>, PromptError> parsePrompt(PromptParam raw) {
+    Valid.all(raw);
+    return ValueList.<PromptToken>split(
+      raw.value(),
+      " ",
+      PromptToken::fromSplit
+    ).<Result<ValueSet<Prompt>, PromptError>>fold(
+      Result.ok(ValueSet.of()),
+      (acc, token) -> switch (acc) {
+        // session/prompt/unknown-value-rejected: 理解できない prompt の値は、無視せずエラーにする
+        case Result.Ok(var found) -> switch (promptOfToken(token)) {
+          case Option.Some(var value) -> Result.ok(found.union(ValueSet.of(value)));
+          case Option.None() -> Result.err(PromptError.UNKNOWN_VALUE);
+        };
+        case Result.Err(var failure) -> Result.err(failure);
+      }
+    );
+  }
+
+  /** none または create を他の値と併用していないか判定する */
+  public boolean hasPromptConflict(ValueSet<Prompt> prompts) {
+    Valid.all(prompts);
+    return /* session/prompt/none-alone */ (prompts.contains(Prompt.NONE) && prompts.size() > 1L)
+      || /* session/prompt/create-alone */ (prompts.contains(Prompt.CREATE) && prompts.size() > 1L);
+  }
+
+  /** max_age=0 を prompt=login と同じ扱いにした prompt の集合を返す */
+  public ValueSet<Prompt> effectivePrompts(ValueSet<Prompt> prompts, Option<Duration> maxAge) {
+    Valid.all(prompts, maxAge);
+    return switch (maxAge) {
+      case Option.Some(var limit) -> {
+        // session/max-age/zero-is-login: max_age=0 を prompt=login と同じ扱いにする
+        if (limit.seconds() == 0L) {
+          yield prompts.union(ValueSet.of(Prompt.LOGIN));
+        }
+        yield prompts;
+      }
+      // session/max-age/absent-keeps-prompts: max_age が無ければ、prompt を変えない
+      case Option.None() -> prompts;
+    };
+  }
+
+  /** id_token_hint のアカウントと異なるか判定する */
+  public boolean hintMismatch(Option<AccountId> hint, AccountId account) {
+    Valid.all(hint, account);
+    return switch (hint) {
+      // session/hint/subject-mismatch: id_token_hint の利用者と異なるアカウントには肯定応答を返さない
+      case Option.Some(var hinted) -> !hinted.equals(account);
+      // session/hint/absent-no-mismatch: id_token_hint が無ければ、不一致としない
+      case Option.None() -> false;
+    };
+  }
+
+  /** 対象アカウントの候補を、選択済み、id_token_hint、ログイン済みの順に決める */
+  public ValueSet<AccountId> candidates(
+    Option<AccountId> hint,
+    Option<AccountId> selected,
+    ValueSet<AccountId> loggedIn
+  ) {
+    Valid.all(hint, selected, loggedIn);
+    // session/target/candidates-selected-first: 選択済みのアカウントがあれば、それだけを候補にする
+    return switch (selected) {
+      case Option.Some(var chosen) -> ValueSet.of(chosen);
+      // session/target/candidates-hint-before-logged-in: 選択済みが無ければ、id_token_hint のアカウントをログイン済みのアカウントより先に候補にする
+      case Option.None() -> switch (hint) {
+        case Option.Some(var hinted) -> ValueSet.of(hinted);
+        case Option.None() -> loggedIn;
+      };
+    };
+  }
+
+  /** 候補がちょうど1つのときだけ、そのアカウントを返す */
+  public Option<AccountId> soleCandidate(ValueSet<AccountId> pool) {
+    Valid.all(pool);
+    // session/target/sole-candidate: 対象アカウントは、候補がちょうど1つのときだけ決まる
+    if (pool.size() == 1L) {
+      return pool.<Option<AccountId>>fold(Option.none(), (found, account) -> Option.some(account));
+    }
+    return Option.none();
+  }
+
+  /** prompt=create が未実施か判定する */
+  public boolean needsCreate(ValueSet<Prompt> prompts, ValueSet<Operation> done) {
+    Valid.all(prompts, done);
+    // session/prompt-create/pending: prompt=create のリクエスト内の登録が未実施なら、登録を求める
+    return prompts.contains(Prompt.CREATE) && !done.contains(Operation.CREATE);
+  }
+
+  /** アカウントの選択が必要か判定する */
+  public boolean needsSelect(
+    ValueSet<Prompt> prompts,
+    ValueSet<Operation> done,
+    ValueSet<AccountId> pool,
+    ValueSet<AccountId> loggedIn
+  ) {
+    Valid.all(prompts, done, pool, loggedIn);
+    return /* session/prompt-select-account/pending */ (prompts.contains(Prompt.SELECT_ACCOUNT)
+      && !done.contains(Operation.SELECT_ACCOUNT)
+      && loggedIn.size() > 0L)
+      || /* session/prompt-select-account/ambiguous-target */ (pool.size() > 1L);
+  }
+
+  /** prompt=login のリクエスト内の認証が未実施か判定する */
+  public boolean promptedLogin(ValueSet<Prompt> prompts, ValueSet<Operation> done) {
+    Valid.all(prompts, done);
+    // session/prompt-login/pending: prompt=login のリクエスト内の認証が未実施なら、認証済みでも再認証を求める
+    return prompts.contains(Prompt.LOGIN) && !done.contains(Operation.LOGIN);
+  }
+
+  /** 対象アカウントが開始元のブラウザにログインしていないか判定する */
+  public boolean sessionMissing(Option<AccountId> target, ValueSet<AccountId> loggedIn) {
+    Valid.all(target, loggedIn);
+    return switch (target) {
+      // session/authentication/target-not-logged-in: 対象アカウントがログインしていなければ、認証を試みる
+      case Option.Some(var account) -> !loggedIn.contains(account);
+      // session/authentication/undetermined-needs-login: 対象アカウントが決まらなければ、認証が必要とする
+      case Option.None() -> true;
+    };
+  }
+
+  /** アカウントの最後の認証からの経過時間が max_age を超えているか判定する */
+  public boolean expiredAuth(AccountId account, ValueMap<AccountId, Long> session, Option<Duration> maxAge, long now) {
+    Valid.all(account, session, maxAge, now);
+    return switch (maxAge) {
+      case Option.Some(var limit) -> {
+        // session/max-age/has-authentication: アカウントの最後の認証の記録がある
+        if (session.containsKey(account)) {
+          // session/max-age/expired: 最後の認証からの経過時間が max_age を超えたら、再認証を試みる
+          yield Ints.sub(now, session.get(account)) > limit.seconds();
+        }
+        yield false;
+      }
+      // session/max-age/absent-not-expired: max_age が無ければ、期限切れとしない
+      case Option.None() -> false;
+    };
+  }
+
+  /** アカウントがこのリクエスト内で認証し、ブラウザのログインの認証時刻がその記録の時刻以上か判定する */
+  public boolean authenticatedInRequest(
+    Option<Authentication> authenticated,
+    AccountId account,
+    ValueMap<AccountId, Long> session
+  ) {
+    Valid.all(authenticated, account, session);
+    return switch (authenticated) {
+      case Option.Some(var record) -> {
+        // session/max-age/request-login-recorded: このリクエスト内で認証した記録のアカウントが対象で、ブラウザにログインしている
+        if (record.account().equals(account) && session.containsKey(account)) {
+          // session/max-age/login-not-older: ブラウザのログインの認証時刻が、このリクエスト内の認証の時刻以上である
+          yield session.get(account) >= record.at();
+        }
+        yield false;
+      }
+      // session/max-age/no-request-authentication: リクエスト内の認証の記録が無ければ、認証していないとする
+      case Option.None() -> false;
+    };
+  }
+
+  /** 最後の認証からの経過時間が max_age を超え、かつこのリクエスト内で認証していないか判定する */
+  public boolean authStale(
+    Option<AccountId> target,
+    ValueMap<AccountId, Long> session,
+    Option<Duration> maxAge,
+    long now,
+    Option<Authentication> authenticated
+  ) {
+    Valid.all(target, session, maxAge, now, authenticated);
+    return switch (target) {
+      case Option.Some(var account) -> expiredAuth(account, session, maxAge, now)
+        && !authenticatedInRequest(authenticated, account, session);
+      // session/max-age/no-target-not-stale: 対象アカウントが決まらなければ、期限切れの判定をしない
+      case Option.None() -> false;
+    };
+  }
+
+  /** 認証が必要か判定する */
+  public boolean needsLogin(
+    ValueSet<Prompt> prompts,
+    PendingState pending,
+    Option<AccountId> target,
+    ValueMap<AccountId, Long> session,
+    Option<Duration> maxAge,
+    long now
+  ) {
+    Valid.all(prompts, pending, target, session, maxAge, now);
+    return promptedLogin(prompts, pending.done()) || sessionMissing(target, session.keys())
+      || authStale(target, session, maxAge, now, pending.authenticated());
+  }
+
+  /** prompt=consent のリクエスト内の同意が未実施か判定する */
+  public boolean consentPrompted(ValueSet<Prompt> prompts, ValueSet<Operation> done) {
+    Valid.all(prompts, done);
+    // session/prompt-consent/pending: prompt=consent のリクエスト内の同意が未実施なら、同意を求める
+    return prompts.contains(Prompt.CONSENT) && !done.contains(Operation.CONSENT);
+  }
+
+  /** 対象アカウントとクライアントの組に既存の同意が無いか判定する */
+  public boolean consentMissing(ValueSet<Consent> consents, Option<AccountId> target, ClientId client) {
+    Valid.all(consents, target, client);
+    return switch (target) {
+      // session/consent/missing: 対象アカウントとクライアントの組の同意が無ければ、prompt が無くても同意を求める
+      case Option.Some(var account) -> !consents.contains(new Consent(account, client));
+      // session/consent/undetermined-needs-consent: 対象アカウントが決まらなければ、同意が必要とする
+      case Option.None() -> true;
+    };
+  }
+
+  /** 同意が必要か判定する */
+  public boolean needsConsent(
+    ValueSet<Prompt> prompts,
+    ValueSet<Operation> done,
+    ValueSet<Consent> consents,
+    Option<AccountId> target,
+    ClientId client
+  ) {
+    Valid.all(prompts, done, consents, target, client);
+    return consentPrompted(prompts, done) || consentMissing(consents, target, client);
+  }
+
+  /** 次に必要な操作を、状態から導出する。順序は create、select_account、login、consent */
+  public Decision nextOperation(AuthRequest req, PendingState pending, Context ctx, long now) {
+    Valid.all(req, pending, ctx, now);
+    ValueSet<Prompt> prompts = effectivePrompts(req.prompts(), req.maxAge());
+    ValueSet<Operation> done = pending.done();
+    ValueSet<AccountId> loggedIn = ctx.session().keys();
+    ValueSet<AccountId> pool = candidates(req.idTokenHint(), pending.selected(), loggedIn);
+    Option<AccountId> target = soleCandidate(pool);
+    // session/operation-order/create: create を最初に判定する
+    if (needsCreate(prompts, done)) {
+      return new Decision.NeedsOperation(Operation.CREATE);
+    }
+    // session/operation-order/select-account: create の次に select_account を判定する
+    if (needsSelect(prompts, done, pool, loggedIn)) {
+      return new Decision.NeedsOperation(Operation.SELECT_ACCOUNT);
+    }
+    // session/operation-order/login: select_account の次に login を判定する
+    if (needsLogin(prompts, pending, target, ctx.session(), req.maxAge(), now)) {
+      return new Decision.NeedsOperation(Operation.LOGIN);
+    }
+    // session/operation-order/consent: login の次に consent を判定する
+    if (needsConsent(prompts, done, ctx.consents(), target, req.client())) {
+      return new Decision.NeedsOperation(Operation.CONSENT);
+    }
+    // session/target/ready-or-login: 必要な操作が無く対象アカウントが決まっていれば準備完了とし、決まっていなければ認証を求める
+    return switch (target) {
+      case Option.Some(var account) -> new Decision.Ready(account);
+      case Option.None() -> new Decision.NeedsOperation(Operation.LOGIN);
+    };
+  }
+
+  /** prompt=none のときに、画面なしでは実行できない操作に対応するエラーコードを返す */
+  public RedirectError errorFor(Operation operation) {
+    Valid.all(operation);
+    // session/error-code/account-selection-required: prompt=none で選択が必要なときは account_selection_required を返す
+    if (operation == Operation.SELECT_ACCOUNT) {
+      return RedirectError.ACCOUNT_SELECTION_REQUIRED;
+    }
+    // session/error-code/login-required: prompt=none で認証が必要なときは login_required を返す
+    if (operation == Operation.LOGIN) {
+      return RedirectError.LOGIN_REQUIRED;
+    }
+    // session/error-code/consent-required: prompt=none で同意が必要なときは consent_required を返す
+    if (operation == Operation.CONSENT) {
+      return RedirectError.CONSENT_REQUIRED;
+    }
+    return RedirectError.INVALID_REQUEST;
+  }
+
+  /** アカウントの最後の認証時刻を返す。ログインしていなければ現在時刻を返す */
+  public long authTimeOf(ValueMap<AccountId, Long> session, AccountId account, long now) {
+    Valid.all(session, account, now);
+    // session/auth-time/recorded: 最後の認証の時刻を認可コードに記録する
+    if (session.containsKey(account)) {
+      return session.get(account);
+    }
+    return now;
+  }
+
+  /** 必要な操作が残っていなければコードを発行し、prompt=none で操作が必要なら失敗にし、それ以外は操作待ちにする */
+  public Authorization authorize(AuthRequest req, PendingState pending, Context ctx, long now) {
+    Valid.all(req, pending, ctx, now);
+    return switch (nextOperation(req, pending, ctx, now)) {
+      // session/authorize/grant-when-ready: 必要な操作が残っていなければ、コードを発行する
+      case Decision.Ready(var account) -> new Authorization.Granted(
+        new Code(
+          account,
+          req.client(),
+          req.redirectUri(),
+          req.codeChallenge(),
+          req.nonce(),
+          authTimeOf(ctx.session(), account, now),
+          Ints.add(now, config.codeLifetime().seconds()),
+          new CodeState.Issued()
+        )
+      );
+      case Decision.NeedsOperation(var operation) -> {
+        // session/prompt-none/no-waiting: prompt=none のときは画面を表示せず、操作が必要ならエラーで拒否する
+        if (req.prompts().contains(Prompt.NONE)) {
+          yield new Authorization.Rejected(new Failure.Redirected(errorFor(operation)));
+        }
+        yield new Authorization.Waiting(pending);
+      }
+    };
+  }
+
+  /** 認可リクエストを検証して開始する。宛先の誤りはリダイレクトを伴わない失敗にする */
+  public Started startRequest(StartParams params, Context ctx, long now, CodeId codeId, OpSettings settings) {
+    Valid.all(params, ctx, now, codeId, settings);
+    return switch (checkDestination(params.client(), params.redirectUri())) {
+      // session/start/destination-rejected: 宛先が不正なリクエストは、リダイレクトを伴わない失敗にする
+      case Option.Some(var reason) -> new Started(
+        new AuthRequest(
+          params.browser(),
+          params.client(),
+          params.redirectUri(),
+          ValueSet.of(),
+          params.maxAge(),
+          params.idTokenHint(),
+          params.codeChallenge(),
+          params.nonce(),
+          params.clientState(),
+          new RequestState.Failed(new Failure.NotRedirected(reason))
+        ),
+        Option.none()
+      );
+      case Option.None() -> switch (parameterError(params)) {
+        // session/start/parameter-rejected: 宛先が正しく、ほかのパラメーターを受け付けられなければ、そのエラーをリダイレクトで返す失敗にする
+        case Option.Some(var error) -> new Started(
+          new AuthRequest(
+            params.browser(),
+            params.client(),
+            params.redirectUri(),
+            ValueSet.of(),
+            params.maxAge(),
+            params.idTokenHint(),
+            params.codeChallenge(),
+            params.nonce(),
+            params.clientState(),
+            new RequestState.Failed(new Failure.Redirected(error))
+          ),
+          Option.none()
+        );
+        case Option.None() -> switch (parsePrompt(params.prompt())) {
+          // session/start/prompt-rejected: prompt を分解できなければ、invalid_request の失敗にする
+          case Result.Err(var ignored) -> new Started(
+            new AuthRequest(
+              params.browser(),
+              params.client(),
+              params.redirectUri(),
+              ValueSet.of(),
+              params.maxAge(),
+              params.idTokenHint(),
+              params.codeChallenge(),
+              params.nonce(),
+              params.clientState(),
+              new RequestState.Failed(new Failure.Redirected(RedirectError.INVALID_REQUEST))
+            ),
+            Option.none()
+          );
+          case Result.Ok(var prompts) -> {
+            if (hasPromptConflict(prompts)) {
+              yield new Started(
+                new AuthRequest(
+                  params.browser(),
+                  params.client(),
+                  params.redirectUri(),
+                  prompts,
+                  params.maxAge(),
+                  params.idTokenHint(),
+                  params.codeChallenge(),
+                  params.nonce(),
+                  params.clientState(),
+                  new RequestState.Failed(new Failure.Redirected(RedirectError.INVALID_REQUEST))
+                ),
+                Option.none()
+              );
+            }
+            // session/start/pkce-missing: PKCE が必須のクライアントのリクエストに code_challenge が無ければ、invalid_request の失敗にする
+            if (params.codeChallenge().equals(Option.<CodeChallenge>none())
+              && pkceRequired(settings, config.registeredClients().get(params.client()).authentication())) {
+              yield new Started(
+                new AuthRequest(
+                  params.browser(),
+                  params.client(),
+                  params.redirectUri(),
+                  prompts,
+                  params.maxAge(),
+                  params.idTokenHint(),
+                  params.codeChallenge(),
+                  params.nonce(),
+                  params.clientState(),
+                  new RequestState.Failed(new Failure.Redirected(RedirectError.INVALID_REQUEST))
+                ),
+                Option.none()
+              );
+            }
+            AuthRequest base = new AuthRequest(
+              params.browser(),
+              params.client(),
+              params.redirectUri(),
+              prompts,
+              params.maxAge(),
+              params.idTokenHint(),
+              params.codeChallenge(),
+              params.nonce(),
+              params.clientState(),
+              new RequestState.Pending(INITIAL_PENDING)
+            );
+            // session/start/authorization-outcome: 認可の結果を、リクエストの状態に対応づける
+            yield switch (authorize(base, INITIAL_PENDING, ctx, now)) {
+              case Authorization.Waiting(var pending) -> new Started(
+                base.withState(new RequestState.Pending(pending)),
+                Option.none()
+              );
+              case Authorization.Granted(var code) -> new Started(
+                base.withState(new RequestState.Issued(codeId)),
+                Option.some(code)
+              );
+              case Authorization.Rejected(var failure) -> new Started(
+                base.withState(new RequestState.Failed(failure)),
+                Option.none()
+              );
+            };
+          }
+        };
+      };
+    };
+  }
+
+  /** 操作したブラウザがリクエストを開始したブラウザか判定する */
+  public boolean originMatches(BrowserId actor, AuthRequest req) {
+    Valid.all(actor, req);
+    // session/request/same-browser: 操作は、リクエストを開始したブラウザからだけ受け付ける
+    return actor.equals(req.browser());
+  }
+
+  /** 操作を受け付けられるか判定する。開始元のブラウザで、操作待ちで、次に必要な操作と一致するときだけ受け付ける */
+  public Result<PendingState, Refusal> acceptOperation(
+    AuthRequest req,
+    BrowserId actor,
+    Context ctx,
+    long now,
+    Operation operation
+  ) {
+    Valid.all(req, actor, ctx, now, operation);
+    if (!originMatches(actor, req)) {
+      return Result.err(Refusal.WRONG_BROWSER);
+    }
+    // session/operation/pending-only: 操作は、操作待ちのリクエストだけが受け付ける
+    return switch (req.state()) {
+      case RequestState.Pending(var pending) -> switch (nextOperation(req, pending, ctx, now)) {
+        case Decision.NeedsOperation(var following) -> {
+          // session/operation/next-only: 次に必要な操作と一致する操作だけを受け付ける
+          if (following == operation) {
+            yield Result.ok(pending);
+          }
+          yield Result.err(Refusal.NOT_NEXT_OPERATION);
+        }
+        // session/operation/none-when-ready: 必要な操作が残っていなければ、操作を受け付けない
+        case Decision.Ready(var ignored) -> Result.err(Refusal.NOT_NEXT_OPERATION);
+      };
+      case RequestState.Issued(var ignored) -> Result.err(Refusal.NOT_PENDING);
+      case RequestState.Failed(var ignored) -> Result.err(Refusal.NOT_PENDING);
+    };
+  }
+
+  /** 操作の結果を反映する。id_token_hint と異なるアカウントなら login_required で失敗にする */
+  public Advance settle(
+    AuthRequest req,
+    Context ctx,
+    AccountId account,
+    ValueSet<Operation> done,
+    Option<Authentication> authenticated
+  ) {
+    Valid.all(req, ctx, account, done, authenticated);
+    return new Advance(
+      ctx,
+      req.withState(
+        hintMismatch(req.idTokenHint(), account)
+          ? new RequestState.Failed(new Failure.Redirected(RedirectError.LOGIN_REQUIRED))
+          : new RequestState.Pending(new PendingState(Option.some(account), done, authenticated))
+      )
+    );
+  }
+
+  /** 認証の記録のうち、指定したアカウントのものだけを残す */
+  public Option<Authentication> authenticationFor(Option<Authentication> authenticated, AccountId account) {
+    Valid.all(authenticated, account);
+    return switch (authenticated) {
+      case Option.Some(var record) -> {
+        // session/max-age/record-of-account: リクエスト内の認証の記録は、対象アカウントのものだけを残す
+        if (record.account().equals(account)) {
+          yield Option.some(record);
+        }
+        yield Option.none();
+      }
+      case Option.None() -> Option.none();
+    };
+  }
+
+  /** ログイン済みのアカウントを選択する。別のアカウントを選び直したら、以前の認証の記録を残さない */
+  public Result<Advance, Refusal> selectAccount(
+    AuthRequest req,
+    BrowserId actor,
+    AccountId account,
+    Context ctx,
+    long now
+  ) {
+    Valid.all(req, actor, account, ctx, now);
+    return switch (acceptOperation(req, actor, ctx, now, Operation.SELECT_ACCOUNT)) {
+      case Result.Err(var refusal) -> Result.err(refusal);
+      case Result.Ok(var pending) -> {
+        // session/select-account/logged-in: 選択できるのは、開始元のブラウザにログイン済みのアカウントだけである
+        if (ctx.session().containsKey(account)) {
+          yield Result.ok(
+            settle(
+              req,
+              ctx,
+              account,
+              pending.done().union(ValueSet.of(Operation.SELECT_ACCOUNT)),
+              authenticationFor(pending.authenticated(), account)
+            )
+          );
+        }
+        yield Result.err(Refusal.NOT_LOGGED_IN);
+      }
+    };
+  }
+
+  /** リクエスト内で再認証する。選択済みのアカウントがあればそのアカウントだけが認証できる。認証したアカウントと時刻を記録する */
+  public Result<Advance, Refusal> loginAccount(
+    AuthRequest req,
+    BrowserId actor,
+    AccountId account,
+    Context ctx,
+    long now
+  ) {
+    Valid.all(req, actor, account, ctx, now);
+    return switch (acceptOperation(req, actor, ctx, now, Operation.LOGIN)) {
+      case Result.Err(var refusal) -> Result.err(refusal);
+      case Result.Ok(var pending) -> {
+        // session/login/known-account: 登録済みのアカウントだけが認証できる
+        if (!ctx.accounts().contains(account)) {
+          yield Result.err(Refusal.UNKNOWN_ACCOUNT);
+        }
+        yield switch (pending.selected()) {
+          case Option.Some(var chosen) -> {
+            // session/login/selected-account: 選択済みのアカウントがあれば、そのアカウントだけが認証できる
+            if (!chosen.equals(account)) {
+              yield Result.err(Refusal.ACCOUNT_MISMATCH);
+            }
+            yield Result.ok(
+              settle(
+                req,
+                ctx.withSession(ctx.session().put(account, now)),
+                account,
+                pending.done().union(ValueSet.of(Operation.LOGIN)).union(
+                  switch (pending.selected()) {
+                    case Option.Some(var ignored) -> ValueSet.of();
+                    // session/login/selects-account: 選択済みのアカウントが無いままログインしたら、選択も済んだものとする
+                    case Option.None() -> ValueSet.of(Operation.SELECT_ACCOUNT);
+                  }
+                ),
+                Option.some(new Authentication(account, now))
+              )
+            );
+          }
+          // session/login/no-selection-any-account: 選択済みのアカウントが無ければ、登録済みのどのアカウントも認証できる
+          case Option.None() -> Result.ok(
+            settle(
+              req,
+              ctx.withSession(ctx.session().put(account, now)),
+              account,
+              pending.done().union(ValueSet.of(Operation.LOGIN)).union(
+                switch (pending.selected()) {
+                  case Option.Some(var ignored) -> ValueSet.of();
+                  // session/login/selects-account: 選択済みのアカウントが無いままログインしたら、選択も済んだものとする
+                  case Option.None() -> ValueSet.of(Operation.SELECT_ACCOUNT);
+                }
+              ),
+              Option.some(new Authentication(account, now))
+            )
+          );
+        };
+      }
+    };
+  }
+
+  /** 対象アカウントとクライアントの組の同意を、このリクエスト内で与える */
+  public Result<Advance, Refusal> giveConsent(AuthRequest req, BrowserId actor, Context ctx, long now) {
+    Valid.all(req, actor, ctx, now);
+    return switch (acceptOperation(req, actor, ctx, now, Operation.CONSENT)) {
+      case Result.Err(var refusal) -> Result.err(refusal);
+      // session/consent/target-required: 対象アカウントが決まらないうちは、同意を受け付けない
+      case Result.Ok(var pending) -> switch (soleCandidate(
+        candidates(req.idTokenHint(), pending.selected(), ctx.session().keys())
+      )) {
+        case Option.Some(var account) -> Result.ok(
+          settle(
+            req,
+            ctx.withConsents(ctx.consents().union(ValueSet.of(new Consent(account, req.client())))),
+            account,
+            pending.done().union(ValueSet.of(Operation.CONSENT)),
+            pending.authenticated()
+          )
+        );
+        case Option.None() -> Result.err(Refusal.NOT_NEXT_OPERATION);
+      };
+    };
+  }
+
+  /** アカウントを新規登録し、そのアカウントでログインした状態にする。登録は認証を兼ね、ログインと同じ認証の記録を残す */
+  public Result<Advance, Refusal> registerAccount(
+    AuthRequest req,
+    BrowserId actor,
+    AccountId account,
+    Context ctx,
+    long now
+  ) {
+    Valid.all(req, actor, account, ctx, now);
+    return switch (acceptOperation(req, actor, ctx, now, Operation.CREATE)) {
+      case Result.Err(var refusal) -> Result.err(refusal);
+      case Result.Ok(var pending) -> {
+        // session/registration/new-account: 登録済みのアカウントは再登録しない
+        if (ctx.accounts().contains(account)) {
+          yield Result.err(Refusal.ALREADY_REGISTERED);
+        }
+        yield Result.ok(
+          settle(
+            req,
+            ctx.withAccounts(ctx.accounts().union(ValueSet.of(account))).withSession(ctx.session().put(account, now)),
+            account,
+            pending.done().union(ValueSet.of(Operation.CREATE, Operation.LOGIN)),
+            Option.some(new Authentication(account, now))
+          )
+        );
+      }
+    };
+  }
+
+  /** 利用者が操作を取り消す。access_denied で失敗にする */
+  public Result<AuthRequest, Refusal> cancelRequest(AuthRequest req, BrowserId actor) {
+    Valid.all(req, actor);
+    if (!originMatches(actor, req)) {
+      return Result.err(Refusal.WRONG_BROWSER);
+    }
+    // session/cancel/pending-only: 取り消せるのは、操作待ちのリクエストだけである
+    return switch (req.state()) {
+      // session/cancel/access-denied: 利用者が取り消したら、access_denied で失敗にする
+      case RequestState.Pending(var ignored) -> Result.ok(
+        req.withState(new RequestState.Failed(new Failure.Redirected(RedirectError.ACCESS_DENIED)))
+      );
+      case RequestState.Issued(var ignored) -> Result.err(Refusal.NOT_PENDING);
+      case RequestState.Failed(var ignored) -> Result.err(Refusal.NOT_PENDING);
+    };
+  }
+
+  /** 必要な操作が済んだリクエストにコードを発行する。ログアウトや認証の期限切れで操作が必要ならコードを発行しない */
+  public Result<Started, Refusal> completeRequest(AuthRequest req, Context ctx, long now, CodeId codeId) {
+    Valid.all(req, ctx, now, codeId);
+    // session/complete/pending-only: 発行を完了できるのは、操作待ちのリクエストだけである
+    return switch (req.state()) {
+      // session/complete/grant-only-when-ready: 必要な操作が残っていなければコードを発行し、残っていれば発行しない
+      case RequestState.Pending(var pending) -> switch (authorize(req, pending, ctx, now)) {
+        case Authorization.Granted(var code) -> Result.ok(
+          new Started(req.withState(new RequestState.Issued(codeId)), Option.some(code))
+        );
+        case Authorization.Waiting(var ignored) -> Result.err(Refusal.NOT_NEXT_OPERATION);
+        case Authorization.Rejected(var ignored) -> Result.err(Refusal.NOT_NEXT_OPERATION);
+      };
+      case RequestState.Issued(var ignored) -> Result.err(Refusal.NOT_PENDING);
+      case RequestState.Failed(var ignored) -> Result.err(Refusal.NOT_PENDING);
+    };
+  }
+
+  /** ブラウザのログインセッションからアカウントを外す */
+  public ValueMap<AccountId, Long> logoutAccount(ValueMap<AccountId, Long> session, AccountId account) {
+    Valid.all(session, account);
+    return session.keys().exclude(ValueSet.of(account)).associateWith(kept -> session.get(kept));
+  }
+
+  /** コードが使用済みか、状態から読み取る */
+  public boolean isUsed(Code code) {
+    Valid.all(code);
+    // session/code/used-state: 認可コードの使用済みは、コードの状態から読み取る
+    return switch (code.state()) {
+      case CodeState.Issued() -> false;
+      case CodeState.Used(var ignored) -> true;
+    };
+  }
+
+  /** 使用済みコードの再提示か判定する */
+  public boolean replayDetected(Code code) {
+    Valid.all(code);
+    // session/code/replay-denied: 使用済みの認可コードの再提示を拒否する
+    return isUsed(code);
+  }
+
+  /** 交換の client_id がコードに束縛した値と一致するか判定する */
+  public boolean clientMatches(Code code, ClientId client) {
+    Valid.all(code, client);
+    // session/exchange/client-id-match: 交換の client_id は、コードの発行先の値と一致する
+    return code.client().equals(client);
+  }
+
+  /** 交換の redirect_uri がコードに束縛した値と完全一致するか判定する */
+  public boolean redirectMatches(Code code, RedirectUri uri) {
+    Valid.all(code, uri);
+    // session/exchange/redirect-uri-match: 交換の redirect_uri は、認可リクエストの値と一致する
+    return uriExactMatch(code.redirectUri(), uri);
+  }
+
+  /** code_verifier の有無と、計算した S256 の code_challenge が、コードに束縛した値と一致するか判定する */
+  public boolean verifierMatches(Code code, Option<CodeVerifier> verifier) {
+    Valid.all(code, verifier);
+    return switch (code.codeChallenge()) {
+      // session/exchange/verifier-match: code_verifier が無いか、計算した code_challenge が保持した値と一致しなければ invalid_grant を返す
+      case Option.Some(var challenge) -> switch (verifier) {
+        case Option.Some(var presented) -> s256Challenge(presented).equals(challenge);
+        case Option.None() -> false;
+      };
+      // session/exchange/no-pkce-downgrade: code_challenge の無い認可リクエストで発行したコードは、code_verifier を付けた交換を拒否する
+      case Option.None() -> verifier.equals(Option.<CodeVerifier>none());
+    };
+  }
+
+  /** コードが有効期限内か判定する */
+  public boolean notExpired(Code code, long now) {
+    Valid.all(code, now);
+    // session/exchange/not-expired: 有効期限を過ぎた認可コードは交換できない
+    return now < code.expiresAt();
+  }
+
+  /** クライアントを認証してからコードを交換する。束縛した値がすべて一致したときだけ成功し、使用済みコードの再提示は拒否する */
+  public Result<Granted, ExchangeError> exchangeCode(
+    Code code,
+    ExchangeInput input,
+    long now,
+    TokenId tokenId,
+    CodeId codeId
+  ) {
+    Valid.all(code, input, now, tokenId, codeId);
+    // session/exchange/client-authenticated: 認可コードを調べる前にクライアントを認証し、失敗したら invalid_client を返す
+    if (clientAuthenticated(input.client(), input.credentials())) {
+      if (replayDetected(code)) {
+        return Result.err(new ExchangeError.CodeReplayed());
+      }
+      if (clientMatches(code, input.client()) && redirectMatches(code, input.redirectUri())
+        && verifierMatches(code, input.verifier())
+        && notExpired(code, now)) {
+        return Result.ok(
+          new Granted(
+            code.withState(new CodeState.Used(tokenId)),
+            new Token(codeId, code.account(), code.client(), idTokenClaimsOf(code, now), new TokenState.Active())
+          )
+        );
+      }
+      return Result.err(new ExchangeError.InvalidGrant());
+    }
+    return Result.err(new ExchangeError.InvalidClient());
+  }
+
+  /** コードから発行したトークンを失効させる */
+  public ValueMap<TokenId, Token> revokeTokensOf(ValueMap<TokenId, Token> tokens, Code code) {
+    Valid.all(tokens, code);
+    return switch (code.state()) {
+      // session/code/no-token-before-use: 使用済みでないコードから発行したトークンは無い
+      case CodeState.Issued() -> tokens;
+      case CodeState.Used(var tokenId) -> {
+        // session/code/revoke-tokens: 再提示されたコードから発行したトークンを失効させる
+        if (tokens.containsKey(tokenId)) {
+          yield tokens.put(tokenId, tokens.get(tokenId).withState(new TokenState.Revoked()));
+        }
+        yield tokens;
+      }
+    };
+  }
+
+  /** 設定で渡すエンドポイントが、互いに異なる https の URL で、クエリもフラグメントも userinfo も含まないか判定する */
+  public boolean endpointsAllowed(Endpoints given) {
+    Valid.all(given);
+    // session/config/endpoints: エンドポイントは互いに異なる https の URL で、クエリもフラグメントも userinfo も含まない
+    return plainHttpsUri(given.authorization()) && plainHttpsUri(given.token()) && plainHttpsUri(given.jwks())
+      && !given.authorization().equals(given.token())
+      && !given.authorization().equals(given.jwks())
+      && !given.token().equals(given.jwks());
+  }
+
+  /** リダイレクトで返すエラーを、error パラメーターの値にする */
+  public ErrorCode errorCodeOf(RedirectError error) {
+    Valid.all(error);
+    // session/http/authorization-error-code: 認可応答の error は、規格が定める1つのコードとする
+    return switch (error) {
+      case INVALID_REQUEST -> ErrorCode.of("invalid_request");
+      case LOGIN_REQUIRED -> ErrorCode.of("login_required");
+      case ACCOUNT_SELECTION_REQUIRED -> ErrorCode.of("account_selection_required");
+      case CONSENT_REQUIRED -> ErrorCode.of("consent_required");
+      case ACCESS_DENIED -> ErrorCode.of("access_denied");
+      case UNSUPPORTED_RESPONSE_TYPE -> ErrorCode.of("unsupported_response_type");
+      case INVALID_SCOPE -> ErrorCode.of("invalid_scope");
+      case REQUEST_NOT_SUPPORTED -> ErrorCode.of("request_not_supported");
+      case REQUEST_URI_NOT_SUPPORTED -> ErrorCode.of("request_uri_not_supported");
+    };
+  }
+
+  /** 認可リクエストの state を、変えずに応答の state とする */
+  public Option<ClientState> echoedState(AuthRequest req) {
+    Valid.all(req);
+    return switch (req.clientState()) {
+      // session/http/state-echo: 認可リクエストに state があれば、同じ値を応答に含める
+      case Option.Some(var value) -> Option.some(value);
+      case Option.None() -> Option.none();
+    };
+  }
+
+  /** 認可の結果を、検証した宛先へのリダイレクトにする */
+  public AuthorizationRedirect redirectOf(AuthRequest req, AuthorizationResult result) {
+    Valid.all(req, result);
+    return new AuthorizationRedirect(REDIRECT_STATUS, req.redirectUri(), result, echoedState(req), config.issuer());
+  }
+
+  /** 宛先を信頼できない認可リクエストへの、リダイレクトを伴わない応答を作る */
+  public ErrorPage errorPage(NoRedirectReason reason) {
+    Valid.all(reason);
+    return new ErrorPage(BAD_REQUEST_STATUS, reason);
+  }
+
+  /** 認可リクエストの状態から、ブラウザに返す応答を決める。操作待ちなら、画面を出すことを求める */
+  public AuthorizationResponse authorizationResponse(AuthRequest req) {
+    Valid.all(req);
+    // session/http/authorization-response: 操作待ちなら画面を求め、コードを発行したか失敗したら、その結果をブラウザに返す
+    return switch (req.state()) {
+      case RequestState.Pending(var pending) -> new AuthorizationResponse.Interact(pending);
+      case RequestState.Issued(var codeId) -> new AuthorizationResponse.Redirect(
+        redirectOf(req, new AuthorizationResult.CodeIssued(codeId))
+      );
+      case RequestState.Failed(var failure) -> switch (failure) {
+        // session/http/redirect-error: 宛先を検証した後の失敗は、エラーをリダイレクトで返す
+        case Failure.Redirected(var error) -> new AuthorizationResponse.Redirect(
+          redirectOf(req, new AuthorizationResult.ErrorReturned(errorCodeOf(error)))
+        );
+        // session/http/no-redirect: 宛先を信頼できない失敗は、リダイレクトせずに返す
+        case Failure.NotRedirected(var reason) -> new AuthorizationResponse.ShowError(errorPage(reason));
+      };
+    };
+  }
+
+  /** トークンリクエストのパラメーターとクライアントの認証を確かめ、コードの交換の入力にする */
+  public Result<TokenRequest, TokenError> checkTokenRequest(TokenParams params) {
+    Valid.all(params);
+    // session/token-request/malformed: 形式の誤り、パラメーターの重複、2つ以上の認証の方法は、invalid_request の失敗にする
+    if (params.malformed() || params.grantType().equals(GrantTypeParam.of(""))) {
+      return Result.err(TokenError.INVALID_REQUEST);
+    }
+    // session/token-request/grant-type: 対応しない grant_type は、unsupported_grant_type の失敗にする
+    if (SUPPORTED_GRANT_TYPES.contains(params.grantType())) {
+      return switch (params.client()) {
+        case Option.Some(var client) -> {
+          // session/token-request/client-authenticated: クライアントを認証できなければ、code を調べる前に invalid_client の失敗にする
+          if (clientAuthenticated(client, params.credentials())) {
+            // session/token-request/code-missing: code が無ければ、invalid_request の失敗にする
+            yield switch (params.code()) {
+              // session/token-request/redirect-uri-missing: redirect_uri が無ければ、invalid_request の失敗にする
+              case Option.Some(var code) -> switch (params.redirectUri()) {
+                case Option.Some(var uri) -> Result.ok(
+                  new TokenRequest(code, new ExchangeInput(client, params.credentials(), uri, params.verifier()))
+                );
+                case Option.None() -> Result.err(TokenError.INVALID_REQUEST);
+              };
+              case Option.None() -> Result.err(TokenError.INVALID_REQUEST);
+            };
+          }
+          yield Result.err(TokenError.INVALID_CLIENT);
+        }
+        // session/token-request/client-missing: クライアントを特定できなければ、invalid_client の失敗にする
+        case Option.None() -> Result.err(TokenError.INVALID_CLIENT);
+      };
+    }
+    return Result.err(TokenError.UNSUPPORTED_GRANT_TYPE);
+  }
+
+  /** コードの交換の失敗を、トークンエンドポイントのエラーにする。該当するコードが無ければ None を渡す */
+  public TokenError tokenErrorOf(Option<ExchangeError> failure) {
+    Valid.all(failure);
+    return switch (failure) {
+      // session/http/exchange-error: 認証の失敗は invalid_client とし、無効なコードと使用済みのコードは区別せず invalid_grant とする
+      case Option.Some(var reason) -> switch (reason) {
+        case ExchangeError.InvalidClient() -> TokenError.INVALID_CLIENT;
+        case ExchangeError.InvalidGrant() -> TokenError.INVALID_GRANT;
+        case ExchangeError.CodeReplayed() -> TokenError.INVALID_GRANT;
+      };
+      // session/http/unknown-code: 存在しないコードは、無効なコードと同じ invalid_grant とする
+      case Option.None() -> TokenError.INVALID_GRANT;
+    };
+  }
+
+  /** トークンエンドポイントのエラーを、状態コードとヘッダーを持つ応答にする */
+  public TokenErrorResponse tokenErrorResponse(TokenError error) {
+    Valid.all(error);
+    // session/http/token-error: トークンエンドポイントのエラーは HTTP 400 とし、invalid_client だけを HTTP 401 と WWW-Authenticate で返す
+    return switch (error) {
+      case INVALID_REQUEST -> new TokenErrorResponse(
+        BAD_REQUEST_STATUS,
+        ErrorCode.of("invalid_request"),
+        Option.none(),
+        NO_STORE,
+        NO_CACHE
+      );
+      case INVALID_CLIENT -> new TokenErrorResponse(
+        UNAUTHORIZED_STATUS,
+        ErrorCode.of("invalid_client"),
+        Option.some(CLIENT_CHALLENGE),
+        NO_STORE,
+        NO_CACHE
+      );
+      case INVALID_GRANT -> new TokenErrorResponse(
+        BAD_REQUEST_STATUS,
+        ErrorCode.of("invalid_grant"),
+        Option.none(),
+        NO_STORE,
+        NO_CACHE
+      );
+      case UNSUPPORTED_GRANT_TYPE -> new TokenErrorResponse(
+        BAD_REQUEST_STATUS,
+        ErrorCode.of("unsupported_grant_type"),
+        Option.none(),
+        NO_STORE,
+        NO_CACHE
+      );
+    };
+  }
+
+  /** 成功したトークン応答のうち、ID Token の署名を除く部分を作る */
+  public TokenResponse tokenResponse(TokenId tokenId) {
+    Valid.all(tokenId);
+    return new TokenResponse(SUCCESS_STATUS, tokenId, BEARER, GRANTED_SCOPE, NO_STORE, NO_CACHE);
+  }
+
+  /** OP のメタデータを、設定と、検証に使う定数から作る */
+  public ProviderMetadata providerMetadata() {
+    return new ProviderMetadata(
+      config.issuer(),
+      config.endpoints().authorization(),
+      config.endpoints().token(),
+      config.endpoints().jwks(),
+      SUPPORTED_SCOPES,
+      SUPPORTED_RESPONSE_TYPES,
+      ValueSet.of(MetadataValue.of("query")),
+      SUPPORTED_GRANT_TYPES,
+      ValueSet.of(MetadataValue.of("public")),
+      SIGNING_ALGORITHMS,
+      ValueSet.of(
+        MetadataValue.of("client_secret_basic"),
+        MetadataValue.of("client_secret_post"),
+        MetadataValue.of("none")
+      ),
+      SUPPORTED_CHALLENGE_METHODS,
+      ValueSet.of(
+        MetadataValue.of("none"),
+        MetadataValue.of("login"),
+        MetadataValue.of("consent"),
+        MetadataValue.of("select_account"),
+        MetadataValue.of("create")
+      ),
+      REQUEST_OBJECT_SUPPORTED,
+      REQUEST_OBJECT_SUPPORTED,
+      ISS_IN_RESPONSE_SUPPORTED
+    );
+  }
+
+  /** 利用者のブラウザが認可リクエストを開始する。不正な client_id、redirect_uri、prompt を含む */
+  public StartRequestActionOutcome startRequestAction(SessionState state, StartRequestActionInput params) {
+    Valid.all(state, params);
+    if (state.requests().containsKey(params.rid())) {
+      return new StartRequestActionOutcome.NotApplicable();
+    }
+    Context ctx = new Context(
+      state.accounts(),
+      state.sessions().containsKey(params.browser()) ? state.sessions().get(params.browser()) : ValueMap.ofEntries(),
+      state.consents()
+    );
+    StartParams submitted = new StartParams(
+      params.browser(),
+      params.client(),
+      params.uri(),
+      params.raw(),
+      params.maxAge(),
+      params.hint(),
+      params.challenge(),
+      params.challengeMethod(),
+      params.nonce(),
+      params.clientState(),
+      params.responseType(),
+      params.scope(),
+      params.requestObject(),
+      params.malformed()
+    );
+    Started started = startRequest(submitted, ctx, state.clock(), params.codeId(), state.settings());
+    return switch (started.code()) {
+      case Option.Some(var code) -> state.codes().containsKey(params.codeId())
+        ? new StartRequestActionOutcome.NotApplicable()
+        : new StartRequestActionOutcome.Applied(
+          state.withRequests(state.requests().put(params.rid(), started.request())).withCodes(
+            state.codes().put(params.codeId(), code)
+          )
+        );
+      case Option.None() -> new StartRequestActionOutcome.Applied(
+        state.withRequests(state.requests().put(params.rid(), started.request()))
+      );
+    };
+  }
+
+  /** ブラウザがログイン済みのアカウントを選択する。開始元と異なるブラウザの操作を含む */
+  public SelectAccountActionOutcome selectAccountAction(SessionState state, SelectAccountActionInput params) {
+    Valid.all(state, params);
+    if (!state.requests().containsKey(params.rid())) {
+      return new SelectAccountActionOutcome.NotApplicable();
+    }
+    AuthRequest req = state.requests().get(params.rid());
+    Context ctx = new Context(
+      state.accounts(),
+      state.sessions().containsKey(req.browser()) ? state.sessions().get(req.browser()) : ValueMap.ofEntries(),
+      state.consents()
+    );
+    return switch (selectAccount(req, params.actor(), params.account(), ctx, state.clock())) {
+      case Result.Ok(var advance) -> new SelectAccountActionOutcome.Applied(
+        state.withRequests(state.requests().put(params.rid(), advance.request())).withSessions(
+          state.sessions().put(req.browser(), advance.context().session())
+        ).withConsents(advance.context().consents()).withAccounts(advance.context().accounts())
+      );
+      case Result.Err(var error) -> new SelectAccountActionOutcome.Refused(error);
+    };
+  }
+
+  /** ブラウザがリクエスト内で認証する */
+  public LoginActionOutcome loginAction(SessionState state, LoginActionInput params) {
+    Valid.all(state, params);
+    if (!state.requests().containsKey(params.rid())) {
+      return new LoginActionOutcome.NotApplicable();
+    }
+    AuthRequest req = state.requests().get(params.rid());
+    Context ctx = new Context(
+      state.accounts(),
+      state.sessions().containsKey(req.browser()) ? state.sessions().get(req.browser()) : ValueMap.ofEntries(),
+      state.consents()
+    );
+    return switch (loginAccount(req, params.actor(), params.account(), ctx, state.clock())) {
+      case Result.Ok(var advance) -> new LoginActionOutcome.Applied(
+        state.withRequests(state.requests().put(params.rid(), advance.request())).withSessions(
+          state.sessions().put(req.browser(), advance.context().session())
+        ).withConsents(advance.context().consents()).withAccounts(advance.context().accounts())
+      );
+      case Result.Err(var error) -> new LoginActionOutcome.Refused(error);
+    };
+  }
+
+  /** ブラウザがリクエスト内で同意する */
+  public ConsentActionOutcome consentAction(SessionState state, ConsentActionInput params) {
+    Valid.all(state, params);
+    if (!state.requests().containsKey(params.rid())) {
+      return new ConsentActionOutcome.NotApplicable();
+    }
+    AuthRequest req = state.requests().get(params.rid());
+    Context ctx = new Context(
+      state.accounts(),
+      state.sessions().containsKey(req.browser()) ? state.sessions().get(req.browser()) : ValueMap.ofEntries(),
+      state.consents()
+    );
+    return switch (giveConsent(req, params.actor(), ctx, state.clock())) {
+      case Result.Ok(var advance) -> new ConsentActionOutcome.Applied(
+        state.withRequests(state.requests().put(params.rid(), advance.request())).withSessions(
+          state.sessions().put(req.browser(), advance.context().session())
+        ).withConsents(advance.context().consents()).withAccounts(advance.context().accounts())
+      );
+      case Result.Err(var error) -> new ConsentActionOutcome.Refused(error);
+    };
+  }
+
+  /** ブラウザがアカウントを新規登録する */
+  public RegisterActionOutcome registerAction(SessionState state, RegisterActionInput params) {
+    Valid.all(state, params);
+    if (!state.requests().containsKey(params.rid())) {
+      return new RegisterActionOutcome.NotApplicable();
+    }
+    AuthRequest req = state.requests().get(params.rid());
+    Context ctx = new Context(
+      state.accounts(),
+      state.sessions().containsKey(req.browser()) ? state.sessions().get(req.browser()) : ValueMap.ofEntries(),
+      state.consents()
+    );
+    return switch (registerAccount(req, params.actor(), params.account(), ctx, state.clock())) {
+      case Result.Ok(var advance) -> new RegisterActionOutcome.Applied(
+        state.withRequests(state.requests().put(params.rid(), advance.request())).withSessions(
+          state.sessions().put(req.browser(), advance.context().session())
+        ).withConsents(advance.context().consents()).withAccounts(advance.context().accounts())
+      );
+      case Result.Err(var error) -> new RegisterActionOutcome.Refused(error);
+    };
+  }
+
+  /** ブラウザが操作を取り消す */
+  public CancelActionOutcome cancelAction(SessionState state, CancelActionInput params) {
+    Valid.all(state, params);
+    if (!state.requests().containsKey(params.rid())) {
+      return new CancelActionOutcome.NotApplicable();
+    }
+    AuthRequest req = state.requests().get(params.rid());
+    return switch (cancelRequest(req, params.actor())) {
+      case Result.Ok(var cancelled) -> new CancelActionOutcome.Applied(
+        state.withRequests(state.requests().put(params.rid(), cancelled))
+      );
+      case Result.Err(var error) -> new CancelActionOutcome.Refused(error);
+    };
+  }
+
+  /** 必要な操作が済んだリクエストにコードの発行を完了する */
+  public CompleteActionOutcome completeAction(SessionState state, CompleteActionInput params) {
+    Valid.all(state, params);
+    if (!state.requests().containsKey(params.rid())) {
+      return new CompleteActionOutcome.NotApplicable();
+    }
+    AuthRequest req = state.requests().get(params.rid());
+    Context ctx = new Context(
+      state.accounts(),
+      state.sessions().containsKey(req.browser()) ? state.sessions().get(req.browser()) : ValueMap.ofEntries(),
+      state.consents()
+    );
+    return switch (completeRequest(req, ctx, state.clock(), params.codeId())) {
+      case Result.Ok(var completed) -> switch (completed.code()) {
+        case Option.Some(var code) -> state.codes().containsKey(params.codeId())
+          ? new CompleteActionOutcome.NotApplicable()
+          : new CompleteActionOutcome.Applied(
+            state.withRequests(state.requests().put(params.rid(), completed.request())).withCodes(
+              state.codes().put(params.codeId(), code)
+            )
+          );
+        case Option.None() -> new CompleteActionOutcome.NotApplicable();
+      };
+      case Result.Err(var error) -> new CompleteActionOutcome.Refused(error);
+    };
+  }
+
+  /** ブラウザのアカウントがログアウトする。操作の途中を含む */
+  public LogoutActionOutcome logoutAction(SessionState state, LogoutActionInput params) {
+    Valid.all(state, params);
+    if (!state.sessions().containsKey(params.browser())) {
+      return new LogoutActionOutcome.NotApplicable();
+    }
+    if (!state.sessions().get(params.browser()).containsKey(params.account())) {
+      return new LogoutActionOutcome.NotApplicable();
+    }
+    return new LogoutActionOutcome.Applied(
+      state.withSessions(
+        state.sessions().put(params.browser(), logoutAccount(state.sessions().get(params.browser()), params.account()))
+      )
+    );
+  }
+
+  /** クライアントがコードを交換する。認証の失敗、束縛した値と一致しない値、使用済みコードの再提示を含む */
+  public ExchangeActionOutcome exchangeAction(SessionState state, ExchangeActionInput params) {
+    Valid.all(state, params);
+    if (!state.codes().containsKey(params.codeId())) {
+      return new ExchangeActionOutcome.NotApplicable();
+    }
+    Code code = state.codes().get(params.codeId());
+    ExchangeInput input = new ExchangeInput(params.client(), params.credentials(), params.uri(), params.verifier());
+    return switch (exchangeCode(code, input, state.clock(), params.tokenId(), params.codeId())) {
+      case Result.Ok(var granted) -> state.tokens().containsKey(params.tokenId())
+        ? new ExchangeActionOutcome.NotApplicable()
+        : new ExchangeActionOutcome.Applied(
+          state.withCodes(state.codes().put(params.codeId(), granted.code())).withTokens(
+            state.tokens().put(params.tokenId(), granted.token())
+          )
+        );
+      case Result.Err(var failure) -> switch (failure) {
+        case ExchangeError.InvalidClient() -> new ExchangeActionOutcome.Refused(failure);
+        case ExchangeError.InvalidGrant() -> new ExchangeActionOutcome.Refused(failure);
+        case ExchangeError.CodeReplayed() -> new ExchangeActionOutcome.AppliedWithError(
+          new ExchangeActionFailure(state.withTokens(revokeTokensOf(state.tokens(), code)), failure)
+        );
+      };
+    };
+  }
+
+  private AsciiBytes asciiBytes(CodeVerifier text) {
+    return Objects.requireNonNull(externs.asciiBytes(text), "asciiBytes");
+  }
+
+  private Digest sha256(AsciiBytes input) {
+    return Objects.requireNonNull(externs.sha256(input), "sha256");
+  }
+
+  private CodeChallenge base64url(Digest digest) {
+    return Objects.requireNonNull(externs.base64url(digest), "base64url");
+  }
+
+  private Result<UriParts, UriError> interpretUri(RedirectUri uri) {
+    return Objects.requireNonNull(externs.interpretUri(uri), "interpretUri");
+  }
+
+  private Result<UriParts, UriError> interpretServerUri(ServerUri uri) {
+    return Objects.requireNonNull(externs.interpretServerUri(uri), "interpretServerUri");
+  }
+}
