@@ -3,6 +3,7 @@ import type { FieldDecl, Ty, TypeDecl } from "../../ir/ir.ts";
 import type { TypeName } from "../../ir/name.ts";
 import { Doc } from "../doc.ts";
 import type { Lowered } from "../implementation/lower.ts";
+import { unsavedVars } from "../implementation/unsaved.ts";
 import { constantName, isPrimitive, members, quote } from "./names.ts";
 import type { File } from "./names.ts";
 import type { Additions } from "./standard.ts";
@@ -23,6 +24,7 @@ export const emitStorage = ({ lowered: l, typer, service, fail }: Input): Additi
   const stateDecl = typer.decls.get(state);
   const fields = stateDecl?.kind === "record" ? stateDecl.fields : [];
   const stored = fields.filter((f) => f.ty.kind === "set" || f.ty.kind === "map");
+  for (const { target, reason } of unsavedVars(l)) fail(target, reason);
   if (stored.length === 0) return [];
   const given = fields.filter((f) => !stored.includes(f) && !l.environmentVars.includes(f.name));
   const call = (fn: Doc, args: readonly Doc[]): Doc => [fn, Doc.list("(", args, ")")];

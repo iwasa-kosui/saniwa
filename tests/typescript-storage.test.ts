@@ -10,6 +10,7 @@ import { createProvider, emptyState, memoryStore, standardPlugins } from "../gen
 import type { Store } from "../generated/typescript/standard.ts";
 import { entryStore, seed, tables } from "../generated/typescript/storage.ts";
 import { emitGo } from "../src/emit/go/emit.ts";
+import { emitJava } from "../src/emit/java/emit.ts";
 import { emitRust } from "../src/emit/rust/emit.ts";
 import { emitTypeScript } from "../src/emit/typescript/emit.ts";
 import { emitStorage } from "../src/emit/typescript/storage.ts";
@@ -261,7 +262,7 @@ describe("保存できない状態", () => {
       ...sessionModule,
       actions: sessionModule.actions.map((a) => (a.name === "logoutAction" ? { ...a, steps: [...a.steps, { kind: "assign", variable: settings, value: { kind: "ref", name: settings } }] } : a)),
     };
-    for (const emit of [emitTypeScript, emitGo, emitRust]) {
+    for (const emit of [emitTypeScript, emitGo, emitJava, emitRust]) {
       const r = emit(changed, implementationOptions);
       expect(r.ok ? [] : r.error).toContainEqual({ target: "状態変数 settings", reason: "操作 logoutAction が変えるので、集合か Map にしなければ保存できません" });
     }
