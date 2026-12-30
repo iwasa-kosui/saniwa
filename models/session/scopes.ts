@@ -1,6 +1,6 @@
-import { defineScope, int, intT, ModelDefinitionError, none, optionOf, scopeValue, setLit, some } from "../../src/dsl/core.ts";
+import { bool, boolT, defineScope, int, intT, ModelDefinitionError, none, optionOf, scopeValue, setLit, some } from "../../src/dsl/core.ts";
 import type { IdType } from "../../src/dsl/core.ts";
-import { nonceRepresentatives, promptTable, redirectRepresentatives, secretRepresentatives, verifierRepresentatives } from "./abstractions.ts";
+import { challengeMethodRepresentatives, nonceRepresentatives, promptTable, redirectRepresentatives, responseTypeRepresentatives, scopeTable, secretRepresentatives, verifierRepresentatives } from "./abstractions.ts";
 import {
   conflictRejected,
   consentPromptHonored,
@@ -44,8 +44,10 @@ import {
   reachMaxAgeZeroTabs,
   reachNone,
   reachNoPrompt,
+  reachNonOidcRejected,
   reachNoRedirect,
   reachPkceMissing,
+  reachPlainRejected,
   reachPostExchange,
   reachPublicExchange,
   reachReplayRevoked,
@@ -59,13 +61,15 @@ import {
   selectPromptHonored,
   sessionAtIssuance,
   singleExchange,
+  unsupportedParametersRejected,
   webSecureScheme,
 } from "./invariants.ts";
-import { AccountId, BrowserId, ClientCredentials, ClientId, ClientSecret, CodeId, CodeVerifier, Duration, Nonce, PkceRequirement, PromptParam, RedirectUri, RequestId, TokenId } from "./types.ts";
+import { AccountId, BrowserId, ChallengeMethodParam, ClientCredentials, ClientId, ClientSecret, CodeId, CodeVerifier, Duration, Nonce, PkceRequirement, PromptParam, RedirectUri, RequestId, RequestObjectUse, ResponseTypeParam, ScopeParam, TokenId } from "./types.ts";
 import {
   accountIds,
   browserIds,
   cancelAction,
+  challengeMethodChoices,
   clientCandidates,
   codeIds,
   completeAction,
@@ -76,13 +80,17 @@ import {
   loginAction,
   logoutAction,
   maxAgeChoices,
+  malformedChoices,
   maxTime,
   nonceChoices,
   pkceChoices,
   promptChoices,
   registerAction,
   requestIds,
+  requestObjectChoices,
+  responseTypeChoices,
   scenarioChoices,
+  scopeChoices,
   selectAccountAction,
   startRequestAction,
   tick,
@@ -114,6 +122,11 @@ type Choices = {
   readonly credentials: readonly CredentialChoice[];
   readonly pkce: readonly ("PublicClients" | "AllClients")[];
   readonly nonces: readonly (NonceLabel | undefined)[];
+  readonly responseTypes: readonly (typeof responseTypeRepresentatives)[number][1][];
+  readonly scopes: readonly (typeof scopeTable)[number][1][];
+  readonly challengeMethods: readonly (typeof challengeMethodRepresentatives)[number][1][];
+  readonly requestObjects: readonly ("Absent" | "Request" | "RequestUri")[];
+  readonly malformed: readonly boolean[];
   readonly scenarios: readonly number[];
 };
 
@@ -168,6 +181,11 @@ const valuesOf = (c: Choices) => [
     nonceChoices,
     setLit(optionOf(Nonce), ...c.nonces.map((n) => (n === undefined ? none(Nonce) : some(Nonce.lit(concreteOf(nonceRepresentatives, n)))))),
   ),
+  scopeValue(responseTypeChoices, setLit(ResponseTypeParam, ...c.responseTypes.map((v) => ResponseTypeParam.lit(v)))),
+  scopeValue(scopeChoices, setLit(ScopeParam, ...c.scopes.map((v) => ScopeParam.lit(v)))),
+  scopeValue(challengeMethodChoices, setLit(ChallengeMethodParam, ...c.challengeMethods.map((v) => ChallengeMethodParam.lit(v)))),
+  scopeValue(requestObjectChoices, setLit(RequestObjectUse, ...c.requestObjects.map((v) => RequestObjectUse.of(v)))),
+  scopeValue(malformedChoices, setLit(boolT, ...c.malformed.map((v) => bool(v)))),
   scopeValue(scenarioChoices, setLit(intT, ...c.scenarios.map((n) => int(n)))),
 ];
 
@@ -187,6 +205,11 @@ const base: Choices = {
   credentials: ["none"],
   pkce: ["AllClients"],
   nonces: [undefined],
+  responseTypes: ["code"],
+  scopes: ["openid"],
+  challengeMethods: ["S256"],
+  requestObjects: ["Absent"],
+  malformed: [false],
   scenarios: [1],
 };
 
@@ -588,7 +611,7 @@ export const pkceSettings = defineScope({
   reaches: [reachExchangeWithoutPkce, reachPkceMissing, reachPublicExchange],
   mutants: ["acceptMissingChallenge", "publicPkceOptional", "acceptMissingVerifier", "acceptPkceDowngrade"],
   excluded: [
-    "クライアントは client_secret_basic (c1) と公開 (c4) の2個、リクエストは2個を選ぶ。OP の設定は開始時に決まり、途中で変わらない。認証と同意の操作は扱わない。code_challenge_method は扱わない",
+    "クライアントは client_secret_basic (c1) と公開 (c4) の2個、リクエストは2個を選ぶ。OP の設定は開始時に決まり、途中で変わらない。認証と同意の操作は扱わない。code_challenge_method は S256 だけを選び、ほかの値は requestParameters で扱う",
   ],
 });
 
@@ -619,8 +642,34 @@ export const idToken = defineScope({
   ],
 });
 
+export const requestParameters = defineScope({
+  name: "requestParameters",
+  summary:
+    "宛先と prompt 以外のパラメーターの検証。形式の誤りと重複、request と request_uri、response_type、scope、code_challenge_method を組み合わせる。深さは1とする",
+  values: valuesOf({
+    ...base,
+    uris: ["uri_callback", "uri_attacker"],
+    prompts: ["", "none"],
+    verifiers: [undefined, "verifier_rfc"],
+    pkce: ["PublicClients", "AllClients"],
+    responseTypes: ["", "code", "token"],
+    scopes: ["openid", "openid profile", "", "profile", "openid2 OpenID"],
+    challengeMethods: ["", "plain", "S256"],
+    requestObjects: ["Absent", "Request", "RequestUri"],
+    malformed: [false, true],
+    scenarios: [0, 1],
+  }),
+  actions: [startRequestAction],
+  invariants: [unsupportedParametersRejected, pkceEnforced, invalidDestinationNotRedirected],
+  reaches: [reachPlainRejected, reachNonOidcRejected],
+  mutants: ["acceptPlain", "acceptNonOidc", "acceptMalformed", "acceptUnknownResponseType", "ignoreRequestObject"],
+  excluded: [
+    "リクエストの開始の1手だけを探索する。値の形式の検査と重複の検出は、HTTP のプラグインの試験で確認し、ここでは検出した結果だけを選ぶ。max_age と id_token_hint は選ばない",
+  ],
+});
+
 export const scopes = [
   promptNone, promptLogin, promptLoginHint, promptConsent, promptSelectAccount, promptCreate, promptAbsent, promptCombination,
   maxAge, maxAgeTabs, idTokenHint, maxAgeHint, concurrentRequests, foreignBrowser, exchangeBinding, exchangeReplay, invalidRequest,
-  redirectUriMatch, redirectUriExchange, clientAuthentication, pkceSettings, idToken,
+  redirectUriMatch, redirectUriExchange, clientAuthentication, pkceSettings, idToken, requestParameters,
 ] as const;

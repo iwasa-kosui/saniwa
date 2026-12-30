@@ -74,13 +74,21 @@ export type RedirectError =
   | "LoginRequired"
   | "AccountSelectionRequired"
   | "ConsentRequired"
-  | "AccessDenied";
+  | "AccessDenied"
+  | "UnsupportedResponseType"
+  | "InvalidScope"
+  | "RequestNotSupported"
+  | "RequestUriNotSupported";
 export const RedirectError = {
   InvalidRequest: "InvalidRequest",
   LoginRequired: "LoginRequired",
   AccountSelectionRequired: "AccountSelectionRequired",
   ConsentRequired: "ConsentRequired",
-  AccessDenied: "AccessDenied"
+  AccessDenied: "AccessDenied",
+  UnsupportedResponseType: "UnsupportedResponseType",
+  InvalidScope: "InvalidScope",
+  RequestNotSupported: "RequestNotSupported",
+  RequestUriNotSupported: "RequestUriNotSupported"
 } as const;
 
 export type NoRedirectReason = "UnknownClient" | "MismatchedRedirectUri";
@@ -216,7 +224,12 @@ export type StartParams = $.Brand<{
   readonly maxAge: $.Option<Duration>;
   readonly idTokenHint: $.Option<AccountId>;
   readonly codeChallenge: $.Option<CodeChallenge>;
+  readonly challengeMethod: ChallengeMethodParam;
   readonly nonce: $.Option<Nonce>;
+  readonly responseType: ResponseTypeParam;
+  readonly scope: ScopeParam;
+  readonly requestObject: RequestObjectUse;
+  readonly malformed: boolean;
 }, "StartParams">;
 export const StartParams = {
   of: (fields: $.Fields<StartParams>): StartParams =>
@@ -228,7 +241,12 @@ export const StartParams = {
       maxAge: fields.maxAge,
       idTokenHint: fields.idTokenHint,
       codeChallenge: fields.codeChallenge,
-      nonce: fields.nonce
+      challengeMethod: fields.challengeMethod,
+      nonce: fields.nonce,
+      responseType: fields.responseType,
+      scope: fields.scope,
+      requestObject: fields.requestObject,
+      malformed: fields.malformed
     } as StartParams),
 };
 
@@ -496,6 +514,25 @@ export const IdTokenClaims = {
     } as IdTokenClaims),
 };
 
+/** session/scope-param/format: scope は1024文字以下の ASCII の文字列である。空文字列は、パラメーターが無いことを表す */
+export type ScopeParam = $.Brand<string, "ScopeParam">;
+export const ScopeParam = $.stringType<ScopeParam>("ScopeParam", { charset: "ascii", maxLength: 1024 });
+
+/** session/scope-token/format: scope の1つの値は1024文字以下の ASCII の文字列である */
+export type ScopeToken = $.Brand<string, "ScopeToken">;
+export const ScopeToken = $.stringType<ScopeToken>("ScopeToken", { charset: "ascii", maxLength: 1024 });
+
+/** session/response-type/format: response_type は64文字以下の ASCII の文字列である。空文字列は、パラメーターが無いことを表す */
+export type ResponseTypeParam = $.Brand<string, "ResponseTypeParam">;
+export const ResponseTypeParam = $.stringType<ResponseTypeParam>("ResponseTypeParam", { charset: "ascii", maxLength: 64 });
+
+/** session/challenge-method/format: code_challenge_method は64文字以下の ASCII の文字列である。空文字列は、パラメーターが無いことを表す */
+export type ChallengeMethodParam = $.Brand<string, "ChallengeMethodParam">;
+export const ChallengeMethodParam = $.stringType<ChallengeMethodParam>("ChallengeMethodParam", { charset: "ascii", maxLength: 64 });
+
+export type RequestObjectUse = "Absent" | "Request" | "RequestUri";
+export const RequestObjectUse = { Absent: "Absent", Request: "Request", RequestUri: "RequestUri" } as const;
+
 export type RegistrationRule =
   "RedirectUrisPresent"
   | "NativePublicClient"
@@ -568,6 +605,11 @@ export type StartRequestActionInput = $.Brand<{
   readonly hint: $.Option<AccountId>;
   readonly challenge: $.Option<CodeChallenge>;
   readonly nonce: $.Option<Nonce>;
+  readonly challengeMethod: ChallengeMethodParam;
+  readonly responseType: ResponseTypeParam;
+  readonly scope: ScopeParam;
+  readonly requestObject: RequestObjectUse;
+  readonly malformed: boolean;
   readonly codeId: CodeId;
 }, "StartRequestActionInput">;
 export const StartRequestActionInput = {
@@ -582,6 +624,11 @@ export const StartRequestActionInput = {
       hint: fields.hint,
       challenge: fields.challenge,
       nonce: fields.nonce,
+      challengeMethod: fields.challengeMethod,
+      responseType: fields.responseType,
+      scope: fields.scope,
+      requestObject: fields.requestObject,
+      malformed: fields.malformed,
       codeId: fields.codeId
     } as StartRequestActionInput),
 };
@@ -1305,6 +1352,54 @@ export const create = (externs: Externs, config: Config) => {
     });
   };
 
+  /** scope の空白で区切った値に openid があるか判定する。大文字小文字を区別し、ほかの値は無視する */
+  const includesOpenid = (scope: ScopeParam): boolean => {
+    return $.foldList<boolean, ScopeToken>(
+      $.split<ScopeToken>(scope, " "),
+      false,
+      (found, token) => found || (/* session/scope/openid */ (token === ("openid" as ScopeToken)))
+    );
+  };
+
+  /** code_challenge があるとき、変換の方法が S256 か判定する。方法が無ければ plain を意味するため、対応しない */
+  const challengeMethodSupported = (params: StartParams): boolean => {
+    // session/pkce/method-supported: code_challenge があれば、code_challenge_method は S256 でなければならない。省略は plain を意味するため受け付けない
+    return ($.equals(params.codeChallenge, $.none<CodeChallenge>())) ||
+      (params.challengeMethod === ("S256" as ChallengeMethodParam));
+  };
+
+  /** 宛先と prompt 以外のパラメーターを検証し、受け付けられなければ、リダイレクトで返すエラーを返す */
+  const parameterError = (params: StartParams): $.Option<RedirectError> => {
+    // session/parameter/malformed: 形式に合わないか重複したパラメーターがあれば、invalid_request の失敗にする
+    if (params.malformed) {
+      return $.some<RedirectError>(RedirectError.InvalidRequest);
+    }
+    // session/parameter/request-object: request パラメーターがあれば、request_not_supported の失敗にする
+    if (params.requestObject === RequestObjectUse.Request) {
+      return $.some<RedirectError>(RedirectError.RequestNotSupported);
+    }
+    // session/parameter/request-uri: request_uri パラメーターがあれば、request_uri_not_supported の失敗にする
+    if (params.requestObject === RequestObjectUse.RequestUri) {
+      return $.some<RedirectError>(RedirectError.RequestUriNotSupported);
+    }
+    // session/parameter/response-type-missing: response_type が無ければ、invalid_request の失敗にする
+    if (params.responseType === ("" as ResponseTypeParam)) {
+      return $.some<RedirectError>(RedirectError.InvalidRequest);
+    }
+    // session/parameter/response-type-code: response_type が code でなければ、unsupported_response_type の失敗にする
+    if (params.responseType !== ("code" as ResponseTypeParam)) {
+      return $.some<RedirectError>(RedirectError.UnsupportedResponseType);
+    }
+    // session/parameter/scope-openid: scope に openid が無ければ、invalid_scope の失敗にする
+    if (!includesOpenid(params.scope)) {
+      return $.some<RedirectError>(RedirectError.InvalidScope);
+    }
+    if (challengeMethodSupported(params)) {
+      return $.none<RedirectError>();
+    }
+    return $.some<RedirectError>(RedirectError.InvalidRequest);
+  };
+
   /** client_id と redirect_uri が登録済みか検証し、不正ならリダイレクトしない失敗の理由を返す */
   const checkDestination = (client: ClientId, uri: RedirectUri): $.Option<NoRedirectReason> => {
     // session/destination/known-client: client_id が登録済みでなければ、リダイレクトしない
@@ -1727,10 +1822,11 @@ export const create = (externs: Externs, config: Config) => {
         });
       }
       case "None": {
-        const $2 = parsePrompt(params.prompt);
+        const $2 = parameterError(params);
         switch ($2.kind) {
-          case "Err": {
-            // session/start/prompt-rejected: prompt を分解できなければ、invalid_request の失敗にする
+          case "Some": {
+            // session/start/parameter-rejected: 宛先が正しく、ほかのパラメーターを受け付けられなければ、そのエラーをリダイレクトで返す失敗にする
+            const error = $2.value;
             return Started.of({
               request: AuthRequest.of({
                 browser: params.browser,
@@ -1741,81 +1837,103 @@ export const create = (externs: Externs, config: Config) => {
                 idTokenHint: params.idTokenHint,
                 codeChallenge: params.codeChallenge,
                 nonce: params.nonce,
-                state: RequestState.Failed(Failure.Redirected(RedirectError.InvalidRequest))
+                state: RequestState.Failed(Failure.Redirected(error))
               }),
               code: $.none<Code>()
             });
           }
-          case "Ok": {
-            const prompts = $2.value;
-            if (hasPromptConflict(prompts)) {
-              return Started.of({
-                request: AuthRequest.of({
-                  browser: params.browser,
-                  client: params.client,
-                  redirectUri: params.redirectUri,
-                  prompts: prompts,
-                  maxAge: params.maxAge,
-                  idTokenHint: params.idTokenHint,
-                  codeChallenge: params.codeChallenge,
-                  nonce: params.nonce,
-                  state: RequestState.Failed(Failure.Redirected(RedirectError.InvalidRequest))
-                }),
-                code: $.none<Code>()
-              });
-            }
-            // session/start/pkce-missing: PKCE が必須のクライアントのリクエストに code_challenge が無ければ、invalid_request の失敗にする
-            if (($.equals(params.codeChallenge, $.none<CodeChallenge>())) &&
-              pkceRequired(settings, registeredClients.get(params.client).authentication)) {
-              return Started.of({
-                request: AuthRequest.of({
-                  browser: params.browser,
-                  client: params.client,
-                  redirectUri: params.redirectUri,
-                  prompts: prompts,
-                  maxAge: params.maxAge,
-                  idTokenHint: params.idTokenHint,
-                  codeChallenge: params.codeChallenge,
-                  nonce: params.nonce,
-                  state: RequestState.Failed(Failure.Redirected(RedirectError.InvalidRequest))
-                }),
-                code: $.none<Code>()
-              });
-            }
-            const base = AuthRequest.of({
-              browser: params.browser,
-              client: params.client,
-              redirectUri: params.redirectUri,
-              prompts: prompts,
-              maxAge: params.maxAge,
-              idTokenHint: params.idTokenHint,
-              codeChallenge: params.codeChallenge,
-              nonce: params.nonce,
-              state: RequestState.Pending(initialPending)
-            });
-            // session/start/authorization-outcome: 認可の結果を、リクエストの状態に対応づける
-            const $3 = authorize(base, initialPending, ctx, now);
+          case "None": {
+            const $3 = parsePrompt(params.prompt);
             switch ($3.kind) {
-              case "Waiting": {
-                const pending = $3.value;
+              case "Err": {
+                // session/start/prompt-rejected: prompt を分解できなければ、invalid_request の失敗にする
                 return Started.of({
-                  request: AuthRequest.of({ ...base, state: RequestState.Pending(pending) }),
+                  request: AuthRequest.of({
+                    browser: params.browser,
+                    client: params.client,
+                    redirectUri: params.redirectUri,
+                    prompts: $.ValueSet.of<Prompt>(),
+                    maxAge: params.maxAge,
+                    idTokenHint: params.idTokenHint,
+                    codeChallenge: params.codeChallenge,
+                    nonce: params.nonce,
+                    state: RequestState.Failed(Failure.Redirected(RedirectError.InvalidRequest))
+                  }),
                   code: $.none<Code>()
                 });
               }
-              case "Granted": {
-                const code = $3.value;
-                return Started.of({
-                  request: AuthRequest.of({ ...base, state: RequestState.Issued(codeId) }),
-                  code: $.some<Code>(code)
+              case "Ok": {
+                const prompts = $3.value;
+                if (hasPromptConflict(prompts)) {
+                  return Started.of({
+                    request: AuthRequest.of({
+                      browser: params.browser,
+                      client: params.client,
+                      redirectUri: params.redirectUri,
+                      prompts: prompts,
+                      maxAge: params.maxAge,
+                      idTokenHint: params.idTokenHint,
+                      codeChallenge: params.codeChallenge,
+                      nonce: params.nonce,
+                      state: RequestState.Failed(Failure.Redirected(RedirectError.InvalidRequest))
+                    }),
+                    code: $.none<Code>()
+                  });
+                }
+                // session/start/pkce-missing: PKCE が必須のクライアントのリクエストに code_challenge が無ければ、invalid_request の失敗にする
+                if (($.equals(params.codeChallenge, $.none<CodeChallenge>())) &&
+                  pkceRequired(settings, registeredClients.get(params.client).authentication)) {
+                  return Started.of({
+                    request: AuthRequest.of({
+                      browser: params.browser,
+                      client: params.client,
+                      redirectUri: params.redirectUri,
+                      prompts: prompts,
+                      maxAge: params.maxAge,
+                      idTokenHint: params.idTokenHint,
+                      codeChallenge: params.codeChallenge,
+                      nonce: params.nonce,
+                      state: RequestState.Failed(Failure.Redirected(RedirectError.InvalidRequest))
+                    }),
+                    code: $.none<Code>()
+                  });
+                }
+                const base = AuthRequest.of({
+                  browser: params.browser,
+                  client: params.client,
+                  redirectUri: params.redirectUri,
+                  prompts: prompts,
+                  maxAge: params.maxAge,
+                  idTokenHint: params.idTokenHint,
+                  codeChallenge: params.codeChallenge,
+                  nonce: params.nonce,
+                  state: RequestState.Pending(initialPending)
                 });
-              }
-              case "Rejected": {
-                const failure = $3.value;
-                return Started.of({
-                  request: AuthRequest.of({ ...base, state: RequestState.Failed(failure) }),
-                  code: $.none<Code>()
-                });
+                // session/start/authorization-outcome: 認可の結果を、リクエストの状態に対応づける
+                const $4 = authorize(base, initialPending, ctx, now);
+                switch ($4.kind) {
+                  case "Waiting": {
+                    const pending = $4.value;
+                    return Started.of({
+                      request: AuthRequest.of({ ...base, state: RequestState.Pending(pending) }),
+                      code: $.none<Code>()
+                    });
+                  }
+                  case "Granted": {
+                    const code = $4.value;
+                    return Started.of({
+                      request: AuthRequest.of({ ...base, state: RequestState.Issued(codeId) }),
+                      code: $.some<Code>(code)
+                    });
+                  }
+                  case "Rejected": {
+                    const failure = $4.value;
+                    return Started.of({
+                      request: AuthRequest.of({ ...base, state: RequestState.Failed(failure) }),
+                      code: $.none<Code>()
+                    });
+                  }
+                }
               }
             }
           }
@@ -2289,22 +2407,22 @@ export const create = (externs: Externs, config: Config) => {
         : $.ValueMap.of<AccountId, $.Int>(),
       consents: state.consents
     });
-    const started = startRequest(
-      StartParams.of({
-        browser: params.browser,
-        client: params.client,
-        redirectUri: params.uri,
-        prompt: params.raw,
-        maxAge: params.maxAge,
-        idTokenHint: params.hint,
-        codeChallenge: params.challenge,
-        nonce: params.nonce
-      }),
-      ctx,
-      state.clock,
-      params.codeId,
-      state.settings
-    );
+    const submitted = StartParams.of({
+      browser: params.browser,
+      client: params.client,
+      redirectUri: params.uri,
+      prompt: params.raw,
+      maxAge: params.maxAge,
+      idTokenHint: params.hint,
+      codeChallenge: params.challenge,
+      challengeMethod: params.challengeMethod,
+      nonce: params.nonce,
+      responseType: params.responseType,
+      scope: params.scope,
+      requestObject: params.requestObject,
+      malformed: params.malformed
+    });
+    const started = startRequest(submitted, ctx, state.clock, params.codeId, state.settings);
     const $1 = started.code;
     switch ($1.kind) {
       case "Some": {
@@ -2623,6 +2741,9 @@ export const create = (externs: Externs, config: Config) => {
     idTokenLifetimeAllowed,
     nonceClaimOf,
     idTokenClaimsOf,
+    includesOpenid,
+    challengeMethodSupported,
+    parameterError,
     checkDestination,
     promptOfToken,
     parsePrompt,

@@ -3,6 +3,7 @@ import {
   assign,
   bind,
   bool,
+  boolT,
   choice,
   generated,
   guard,
@@ -27,7 +28,7 @@ import {
   action,
 } from "../../src/dsl/core.ts";
 import type { ActionStep } from "../../src/ir/ir.ts";
-import { nonceRepresentatives, promptTable, redirectRepresentatives, secretRepresentatives, verifierRepresentatives } from "./abstractions.ts";
+import { challengeMethodRepresentatives, nonceRepresentatives, promptTable, redirectRepresentatives, responseTypeRepresentatives, scopeTable, secretRepresentatives, verifierRepresentatives } from "./abstractions.ts";
 import { clientAuthenticated } from "./client-auth.ts";
 import {
   authenticatedOf,
@@ -55,6 +56,7 @@ import {
   Authentication,
   BrowserId,
   Cancellation,
+  ChallengeMethodParam,
   CodeChallenge,
   ClientCredentials,
   ClientId,
@@ -74,6 +76,9 @@ import {
   PromptParam,
   RedirectUri,
   RequestId,
+  RequestObjectUse,
+  ResponseTypeParam,
+  ScopeParam,
   StartParams,
   Token,
   TokenId,
@@ -150,6 +155,16 @@ export const nonceChoices = choice(
   setLit(optionOf(Nonce), none(Nonce), ...nonceRepresentatives.map(([, value]) => some(Nonce.lit(value)))),
 );
 
+export const responseTypeChoices = choice("responseTypeChoices", setOf(ResponseTypeParam), setLit(ResponseTypeParam, ...responseTypeRepresentatives.map(([, value]) => ResponseTypeParam.lit(value))));
+export const scopeChoices = choice("scopeChoices", setOf(ScopeParam), setLit(ScopeParam, ...scopeTable.map(([, value]) => ScopeParam.lit(value))));
+export const challengeMethodChoices = choice("challengeMethodChoices", setOf(ChallengeMethodParam), setLit(ChallengeMethodParam, ...challengeMethodRepresentatives.map(([, value]) => ChallengeMethodParam.lit(value))));
+export const requestObjectChoices = choice(
+  "requestObjectChoices",
+  setOf(RequestObjectUse),
+  setLit(RequestObjectUse, RequestObjectUse.of("Absent"), RequestObjectUse.of("Request"), RequestObjectUse.of("RequestUri")),
+);
+export const malformedChoices = choice("malformedChoices", setOf(boolT), setLit(boolT, bool(false), bool(true)));
+
 export const accounts = stateVar("accounts", setOf(AccountId));
 export const sessions = stateVar("sessions", mapOf(BrowserId, mapOf(AccountId, intT)));
 export const consents = stateVar("consents", setOf(Consent));
@@ -163,8 +178,9 @@ export const issuances = stateVar("issuances", setOf(Issuance));
 export const grants = stateVar("grants", setOf(Grant));
 export const replayed = stateVar("replayed", setOf(CodeId));
 export const settings = stateVar("settings", OpSettings);
+export const submissions = stateVar("submissions", mapOf(RequestId, StartParams));
 
-export const stateVars = [accounts, sessions, consents, requests, codes, tokens, clock, events, cancellations, issuances, grants, replayed, settings] as const;
+export const stateVars = [accounts, sessions, consents, requests, codes, tokens, clock, events, cancellations, issuances, grants, replayed, settings, submissions] as const;
 
 const a1 = AccountId.lit("a1");
 const a2 = AccountId.lit("a2");
@@ -220,6 +236,7 @@ export const initialization = pick("scenario", scenarioChoices, (scenario) =>
     initial(grants, setLit(Grant)),
     initial(replayed, setLit(CodeId)),
     initial(settings, OpSettings.make({ pkce })),
+    initial(submissions, mapLit(RequestId, StartParams, [])),
   )));
 
 type AuthRequestX = ReturnType<typeof AuthRequest.make>;
@@ -256,28 +273,34 @@ export const startRequestAction = action(
   pick("challenge", verifierChoices.map("verifier", (verifier) =>
     matchOption(verifier, { Some: arm("value", (value) => some(s256Challenge.call(value))), None: () => none(CodeChallenge) })), (challenge) =>
   pick("nonce", nonceChoices, (nonce) =>
+  pick("challengeMethod", challengeMethodChoices, (challengeMethod) =>
+  pick("responseType", responseTypeChoices, (responseType) =>
+  pick("scope", scopeChoices, (scope) =>
+  pick("requestObject", requestObjectChoices, (requestObject) =>
+  pick("malformed", malformedChoices, (malformed) =>
   generated("codeId", codeIds, (codeId) =>
   bind("ctx", contextOf(browser), (ctx) =>
   bind(
-    "started",
-    startRequest.call(
-      StartParams.make({
-        browser,
-        client,
-        redirectUri: uri,
-        prompt: raw,
-        maxAge,
-        idTokenHint: hint,
-        codeChallenge: challenge,
-        nonce,
-      }),
-      ctx,
-      clock,
-      codeId,
-      settings,
-    ),
-    (started) =>
+    "submitted",
+    StartParams.make({
+      browser,
+      client,
+      redirectUri: uri,
+      prompt: raw,
+      maxAge,
+      idTokenHint: hint,
+      codeChallenge: challenge,
+      challengeMethod,
+      nonce,
+      responseType,
+      scope,
+      requestObject,
+      malformed,
+    }),
+    (submitted) =>
+  bind("started", startRequest.call(submitted, ctx, clock, codeId, settings), (started) =>
       steps(
+        assign(submissions, submissions.put(rid, submitted)),
         assign(requests, requests.put(rid, started.get("request"))),
         stepMatchOption(started.get("code"), {
           Some: arm("code", (code) => [
@@ -288,7 +311,7 @@ export const startRequestAction = action(
           None: () => [],
         }),
       ),
-  )))))))))))),
+  )))))))))))))))))),
 );
 
 export const selectAccountAction = action(
@@ -457,4 +480,5 @@ export const actions = [
 export const consts = [
   accountIds, browserIds, clientCandidates, requestIds, codeIds, tokenIds, maxTime, maxAgeChoices, hintChoices,
   uriChoices, promptChoices, verifierChoices, credentialChoices, pkceChoices, scenarioChoices, nonceChoices,
+  responseTypeChoices, scopeChoices, challengeMethodChoices, requestObjectChoices, malformedChoices,
 ] as const;

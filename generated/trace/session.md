@@ -1,8 +1,8 @@
 # session: 規格の要求と制約の対応
 
 - 形式: saniwa-trace/3
-- ハッシュ: sha256:be829926abab09e726185bf44b2201b5112a07d28b132fe2bc4af15d952b4016
-- 要求 148 件、設計判断 61 件、制約 156 件、不変条件 23 件、変異 35 件
+- ハッシュ: sha256:aab3e60009575f852957c9946aa9632d68310b681c32e996d2a2e7b91e15681a
+- 要求 157 件、設計判断 65 件、制約 174 件、不変条件 24 件、変異 40 件
 - 引用は、原文を取得して照合した結果を quoteVerified に記録している
 
 ## 要求
@@ -25,6 +25,7 @@
 - 適用する制約:
   - session/prompt/create-alone create を他の値と併用したらエラーにする [条件、関数 hasPromptConflict]。要求の一部だけを適用する。理由: 検証で見つけるエラーのうち、prompt の値の併用だけを扱う。
   - session/prompt/none-alone none を他の値と併用したらエラーにする [条件、関数 hasPromptConflict]。要求の一部だけを適用する。理由: 検証で見つけるエラーのうち、prompt の値の併用だけを扱う。
+  - session/start/parameter-rejected 宛先が正しく、ほかのパラメーターを受け付けられなければ、そのエラーをリダイレクトで返す失敗にする [分岐の腕、関数 startRequest]。要求の一部だけを適用する。理由: 検証で見つけるエラーのうち、形式、response_type、scope、request、request_uri、code_challenge_method の誤りだけを扱う。
   - session/start/prompt-rejected prompt を分解できなければ、invalid_request の失敗にする [分岐の腕、関数 startRequest]。要求の一部だけを適用する。理由: 検証で見つけるエラーのうち、理解できない prompt の値だけを扱う。
 - 確認する不変条件:
   - session/invariant/conflict-rejected none または create を他の値と併用したリクエストは、操作待ちにもコード発行済みにもならない [conflictRejected]。要求の一部だけを適用する。理由: 検証で見つけるエラーのうち、prompt の値の併用だけを扱う。
@@ -674,6 +675,70 @@
 - 検出する変異:
   - なし
 
+#### oidc-core/request-object/request-not-supported: request パラメーターに対応しなければ request_not_supported を返す
+
+- 強さ: MUST (必須)
+- 主体: OP
+- 条件: 対応しない request パラメーターを受け取ったとき
+- 節: 6.1 https://openid.net/specs/openid-connect-core-1_0.html#RequestObject
+- 引用: Should an OP not support this parameter and an RP uses it, the OP MUST return the request_not_supported error. (原文を取得して照合した)
+- 適用する制約:
+  - session/parameter/request-object request パラメーターがあれば、request_not_supported の失敗にする [条件、関数 parameterError]。要求どおりに適用する
+- 確認する不変条件:
+  - session/invariant/unsupported-parameters-rejected 形式に合わないか重複したパラメーター、request、request_uri、code 以外の response_type、openid の無い scope、S256 以外の code_challenge_method を含むリクエストは、操作待ちにもコード発行済みにもならず、対応するエラーで失敗する [unsupportedParametersRejected]。要求どおりに適用する
+- 検出する変異:
+  - acceptMalformed: 形式に合わないか重複したパラメーターがあっても、リクエストを受け付ける (不変条件 unsupportedParametersRejected)
+  - acceptNonOidc: scope に openid が無くても、リクエストを受け付ける (不変条件 unsupportedParametersRejected)
+  - acceptPlain: code_challenge_method が plain か無くても、リクエストを受け付ける (不変条件 unsupportedParametersRejected)
+  - acceptUnknownResponseType: code 以外の response_type を受け付ける (不変条件 unsupportedParametersRejected)
+  - ignoreRequestObject: request パラメーターを無視して、リクエストを受け付ける (不変条件 unsupportedParametersRejected)
+
+#### oidc-core/request-object/request-uri-not-supported: request_uri パラメーターに対応しなければ request_uri_not_supported を返す
+
+- 強さ: MUST (必須)
+- 主体: OP
+- 条件: 対応しない request_uri パラメーターを受け取ったとき
+- 節: 6.2 https://openid.net/specs/openid-connect-core-1_0.html#RequestUriParameter
+- 引用: Should an OP not support this parameter and an RP uses it, the OP MUST return the request_uri_not_supported error. (原文を取得して照合した)
+- 適用する制約:
+  - session/parameter/request-uri request_uri パラメーターがあれば、request_uri_not_supported の失敗にする [条件、関数 parameterError]。要求どおりに適用する
+- 確認する不変条件:
+  - session/invariant/unsupported-parameters-rejected 形式に合わないか重複したパラメーター、request、request_uri、code 以外の response_type、openid の無い scope、S256 以外の code_challenge_method を含むリクエストは、操作待ちにもコード発行済みにもならず、対応するエラーで失敗する [unsupportedParametersRejected]。要求どおりに適用する
+- 検出する変異:
+  - acceptMalformed: 形式に合わないか重複したパラメーターがあっても、リクエストを受け付ける (不変条件 unsupportedParametersRejected)
+  - acceptNonOidc: scope に openid が無くても、リクエストを受け付ける (不変条件 unsupportedParametersRejected)
+  - acceptPlain: code_challenge_method が plain か無くても、リクエストを受け付ける (不変条件 unsupportedParametersRejected)
+  - acceptUnknownResponseType: code 以外の response_type を受け付ける (不変条件 unsupportedParametersRejected)
+  - ignoreRequestObject: request パラメーターを無視して、リクエストを受け付ける (不変条件 unsupportedParametersRejected)
+
+#### oidc-core/scope/openid: 認証リクエストに openid の scope を含める
+
+- 強さ: MUST (必須)
+- 主体: RP
+- 条件: 認証リクエストを送るとき
+- 節: 3.1.2.1 https://openid.net/specs/openid-connect-core-1_0.html#AuthRequest
+- 引用: OpenID Connect requests MUST contain the openid scope value. (原文を取得して照合した)
+- 適用する制約:
+  - session/scope/openid 認可リクエストの scope は openid を含む。理解しない値は無視する [条件、関数 includesOpenid]。要求より厳しくする。理由: RP の義務を、OP が拒否することで強制する。
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
+
+#### oidc-core/scope/unknown-ignored: 理解しない scope の値を無視する
+
+- 強さ: SHOULD (推奨)
+- 主体: 明示なし
+- 条件: 理解しない scope の値を受け取ったとき
+- 節: 3.1.2.1 https://openid.net/specs/openid-connect-core-1_0.html#AuthRequest
+- 引用: Scope values used that are not understood by an implementation SHOULD be ignored. (原文を取得して照合した)
+- 適用する制約:
+  - session/scope/openid 認可リクエストの scope は openid を含む。理解しない値は無視する [条件、関数 includesOpenid]。要求どおりに適用する
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
+
 #### oidc-core/token-request/client-auth: クライアント認証情報を発行されたクライアントを認証する
 
 - 強さ: 語なし (必須)
@@ -781,13 +846,16 @@
   - 元の文の引用: The Authorization Server MUST validate the Token Request as follows:
 - 節: 3.1.3.2 https://openid.net/specs/openid-connect-core-1_0.html#TokenRequestValidation
 - 引用: Verify that the Authorization Code used was issued in response to an OpenID Connect Authentication Request (原文を取得して照合した)
-- 未対応: 制約と不変条件が無い。理由: モデルのコードは、認可リクエストが OpenID Connect の認証リクエストか OAuth 2.0 の認可リクエストかを区別しない。ID Token も生成しないため、OpenID Connect の認証リクエストに対して発行されたコードかを確認する制約も不変条件も無い。
 - 適用する制約:
-  - なし
+  - session/scope/openid 認可リクエストの scope は openid を含む。理解しない値は無視する [条件、関数 includesOpenid]。要求どおりに適用する
 - 確認する不変条件:
-  - なし
+  - session/invariant/unsupported-parameters-rejected 形式に合わないか重複したパラメーター、request、request_uri、code 以外の response_type、openid の無い scope、S256 以外の code_challenge_method を含むリクエストは、操作待ちにもコード発行済みにもならず、対応するエラーで失敗する [unsupportedParametersRejected]。要求どおりに適用する
 - 検出する変異:
-  - なし
+  - acceptMalformed: 形式に合わないか重複したパラメーターがあっても、リクエストを受け付ける (不変条件 unsupportedParametersRejected)
+  - acceptNonOidc: scope に openid が無くても、リクエストを受け付ける (不変条件 unsupportedParametersRejected)
+  - acceptPlain: code_challenge_method が plain か無くても、リクエストを受け付ける (不変条件 unsupportedParametersRejected)
+  - acceptUnknownResponseType: code 以外の response_type を受け付ける (不変条件 unsupportedParametersRejected)
+  - ignoreRequestObject: request パラメーターを無視して、リクエストを受け付ける (不変条件 unsupportedParametersRejected)
 
 #### oidc-core/token-request/redirect-uri: redirect_uri が認可リクエストの値と同一であることを確認する
 
@@ -1116,6 +1184,39 @@
 - 強さの語の解釈の宣言: 節 1.9 https://www.rfc-editor.org/rfc/rfc6749.html#section-1.9
   - 引用: are to be interpreted as described in [RFC2119] (原文を取得して照合した)
 
+#### rfc6749/authorization-endpoint/empty-as-omitted: 値の無いパラメーターを、無いものとして扱う
+
+- 強さ: MUST (必須)
+- 主体: 明示なし
+- 条件: 値の無いパラメーターを受け取ったとき
+- 節: 3.1 https://www.rfc-editor.org/rfc/rfc6749.html#section-3.1
+- 引用: Parameters sent without a value MUST be treated as if they were omitted from the request. (原文を取得して照合した)
+- 未対応: 不変条件が無い。理由: response_type と scope は、空の値を無いものとして扱う (parameterError)。ほかのパラメーターの空の値は、HTTP のプラグインが規則に渡す前に除く。パラメーター全体について空の値を検査する不変条件は無い。
+- 適用する制約:
+  - session/parameter/response-type-missing response_type が無ければ、invalid_request の失敗にする [条件、関数 parameterError]。要求の一部だけを適用する。理由: response_type の空の値だけを扱う。
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
+
+#### rfc6749/authorization-endpoint/parameter-once: パラメーターを2回以上含めない
+
+- 強さ: MUST NOT (必須)
+- 主体: 明示なし
+- 条件: 認可エンドポイントのリクエストと応答
+- 節: 3.1 https://www.rfc-editor.org/rfc/rfc6749.html#section-3.1
+- 引用: Request and response parameters MUST NOT be included more than once. (原文を取得して照合した)
+- 適用する制約:
+  - session/parameter/malformed 形式に合わないか重複したパラメーターがあれば、invalid_request の失敗にする [条件、関数 parameterError]。要求どおりに適用する
+- 確認する不変条件:
+  - session/invariant/unsupported-parameters-rejected 形式に合わないか重複したパラメーター、request、request_uri、code 以外の response_type、openid の無い scope、S256 以外の code_challenge_method を含むリクエストは、操作待ちにもコード発行済みにもならず、対応するエラーで失敗する [unsupportedParametersRejected]。要求どおりに適用する
+- 検出する変異:
+  - acceptMalformed: 形式に合わないか重複したパラメーターがあっても、リクエストを受け付ける (不変条件 unsupportedParametersRejected)
+  - acceptNonOidc: scope に openid が無くても、リクエストを受け付ける (不変条件 unsupportedParametersRejected)
+  - acceptPlain: code_challenge_method が plain か無くても、リクエストを受け付ける (不変条件 unsupportedParametersRejected)
+  - acceptUnknownResponseType: code 以外の response_type を受け付ける (不変条件 unsupportedParametersRejected)
+  - ignoreRequestObject: request パラメーターを無視して、リクエストを受け付ける (不変条件 unsupportedParametersRejected)
+
 #### rfc6749/client-auth/public-not-relied: 公開クライアントの認証を、クライアントの識別の根拠にしない
 
 - 強さ: MUST NOT (必須)
@@ -1347,12 +1448,50 @@
 - 節: 4.1.2.1 https://www.rfc-editor.org/rfc/rfc6749.html#section-4.1.2.1
 - 引用: The request is missing a required parameter, includes an invalid parameter value, (原文を取得して照合した)
 - 適用する制約:
+  - session/parameter/malformed 形式に合わないか重複したパラメーターがあれば、invalid_request の失敗にする [条件、関数 parameterError]。要求の一部だけを適用する。理由: invalid_request の定義のうち、不正な値と、パラメーターの重複だけを扱う。
+  - session/parameter/response-type-missing response_type が無ければ、invalid_request の失敗にする [条件、関数 parameterError]。要求の一部だけを適用する。理由: invalid_request の定義のうち、必須のパラメーターの欠落だけを扱う。
   - session/start/pkce-missing PKCE が必須のクライアントのリクエストに code_challenge が無ければ、invalid_request の失敗にする [条件、関数 startRequest]。要求の一部だけを適用する。理由: invalid_request の定義のうち、必須のパラメーターの欠落だけを扱う。
   - session/start/prompt-rejected prompt を分解できなければ、invalid_request の失敗にする [分岐の腕、関数 startRequest]。要求の一部だけを適用する。理由: invalid_request の定義のうち、不正なパラメーターの値だけを扱う。
 - 確認する不変条件:
   - なし
 - 検出する変異:
   - なし
+
+#### rfc6749/error-response/invalid-scope: invalid_scope の定義
+
+- 強さ: 語なし (記述)
+- 主体: 明示なし
+- 条件: invalid_scope の定義
+- 節: 4.1.2.1 https://www.rfc-editor.org/rfc/rfc6749.html#section-4.1.2.1
+- 引用: The requested scope is invalid, unknown, or malformed. (原文を取得して照合した)
+- 適用する制約:
+  - session/parameter/scope-openid scope に openid が無ければ、invalid_scope の失敗にする [条件、関数 parameterError]。要求どおりに適用する
+- 確認する不変条件:
+  - session/invariant/unsupported-parameters-rejected 形式に合わないか重複したパラメーター、request、request_uri、code 以外の response_type、openid の無い scope、S256 以外の code_challenge_method を含むリクエストは、操作待ちにもコード発行済みにもならず、対応するエラーで失敗する [unsupportedParametersRejected]。要求どおりに適用する
+- 検出する変異:
+  - acceptMalformed: 形式に合わないか重複したパラメーターがあっても、リクエストを受け付ける (不変条件 unsupportedParametersRejected)
+  - acceptNonOidc: scope に openid が無くても、リクエストを受け付ける (不変条件 unsupportedParametersRejected)
+  - acceptPlain: code_challenge_method が plain か無くても、リクエストを受け付ける (不変条件 unsupportedParametersRejected)
+  - acceptUnknownResponseType: code 以外の response_type を受け付ける (不変条件 unsupportedParametersRejected)
+  - ignoreRequestObject: request パラメーターを無視して、リクエストを受け付ける (不変条件 unsupportedParametersRejected)
+
+#### rfc6749/error-response/unsupported-response-type: unsupported_response_type の定義
+
+- 強さ: 語なし (記述)
+- 主体: 明示なし
+- 条件: unsupported_response_type の定義
+- 節: 4.1.2.1 https://www.rfc-editor.org/rfc/rfc6749.html#section-4.1.2.1
+- 引用: The authorization server does not support obtaining an authorization code using this method. (原文を取得して照合した)
+- 適用する制約:
+  - session/parameter/response-type-code response_type が code でなければ、unsupported_response_type の失敗にする [条件、関数 parameterError]。要求どおりに適用する
+- 確認する不変条件:
+  - session/invariant/unsupported-parameters-rejected 形式に合わないか重複したパラメーター、request、request_uri、code 以外の response_type、openid の無い scope、S256 以外の code_challenge_method を含むリクエストは、操作待ちにもコード発行済みにもならず、対応するエラーで失敗する [unsupportedParametersRejected]。要求どおりに適用する
+- 検出する変異:
+  - acceptMalformed: 形式に合わないか重複したパラメーターがあっても、リクエストを受け付ける (不変条件 unsupportedParametersRejected)
+  - acceptNonOidc: scope に openid が無くても、リクエストを受け付ける (不変条件 unsupportedParametersRejected)
+  - acceptPlain: code_challenge_method が plain か無くても、リクエストを受け付ける (不変条件 unsupportedParametersRejected)
+  - acceptUnknownResponseType: code 以外の response_type を受け付ける (不変条件 unsupportedParametersRejected)
+  - ignoreRequestObject: request パラメーターを無視して、リクエストを受け付ける (不変条件 unsupportedParametersRejected)
 
 #### rfc6749/redirect-endpoint/absolute-uri: リダイレクトエンドポイントの URI は絶対 URI とする
 
@@ -1459,6 +1598,25 @@
   - session/invariant/invalid-destination-not-redirected client_id か redirect_uri が不正なリクエストは、リダイレクトを伴わない失敗になる [invalidDestinationNotRedirected]。要求の一部だけを適用する。理由: client_id と redirect_uri が登録値と一致しない場合だけを扱う。欠落と、形式が不正な場合は、入力に含まれない。
 - 検出する変異:
   - looseRedirectMatch: redirect_uri が登録値と異なっていても受理する (不変条件 invalidDestinationNotRedirected)
+
+#### rfc6749/response-type/missing-or-unknown: response_type が無いか理解できなければエラー応答を返す
+
+- 強さ: MUST (必須)
+- 主体: OP
+- 条件: response_type が無いか理解できないとき
+- 節: 3.1.1 https://www.rfc-editor.org/rfc/rfc6749.html#section-3.1.1
+- 引用: If an authorization request is missing the "response_type" parameter, or if the response type is not understood, the authorization server MUST return an error response as described in Section 4.1.2.1. (原文を取得して照合した)
+- 適用する制約:
+  - session/parameter/response-type-code response_type が code でなければ、unsupported_response_type の失敗にする [条件、関数 parameterError]。要求の一部だけを適用する。理由: response_type を理解できない場合だけを扱う。
+  - session/parameter/response-type-missing response_type が無ければ、invalid_request の失敗にする [条件、関数 parameterError]。要求の一部だけを適用する。理由: response_type が無い場合だけを扱う。
+- 確認する不変条件:
+  - session/invariant/unsupported-parameters-rejected 形式に合わないか重複したパラメーター、request、request_uri、code 以外の response_type、openid の無い scope、S256 以外の code_challenge_method を含むリクエストは、操作待ちにもコード発行済みにもならず、対応するエラーで失敗する [unsupportedParametersRejected]。要求どおりに適用する
+- 検出する変異:
+  - acceptMalformed: 形式に合わないか重複したパラメーターがあっても、リクエストを受け付ける (不変条件 unsupportedParametersRejected)
+  - acceptNonOidc: scope に openid が無くても、リクエストを受け付ける (不変条件 unsupportedParametersRejected)
+  - acceptPlain: code_challenge_method が plain か無くても、リクエストを受け付ける (不変条件 unsupportedParametersRejected)
+  - acceptUnknownResponseType: code 以外の response_type を受け付ける (不変条件 unsupportedParametersRejected)
+  - ignoreRequestObject: request パラメーターを無視して、リクエストを受け付ける (不変条件 unsupportedParametersRejected)
 
 #### rfc6749/token-endpoint/client-authenticate: 機密クライアントなどはトークンエンドポイントで認証する
 
@@ -1690,9 +1848,8 @@
 - 条件: code_challenge_method パラメーター (認可リクエスト)
 - 節: 4.3 https://www.rfc-editor.org/rfc/rfc7636.html#section-4.3
 - 引用: OPTIONAL, defaults to "plain" if not present in the request. (原文を取得して照合した)
-- 適用しない。理由: OPTIONAL で RP が主体である。モデルは code_challenge_method を持たず、S256 だけを扱う。
 - 適用する制約:
-  - なし
+  - session/pkce/method-supported code_challenge があれば、code_challenge_method は S256 でなければならない。省略は plain を意味するため受け付けない [条件、関数 challengeMethodSupported]。要求どおりに適用する
 - 確認する不変条件:
   - なし
 - 検出する変異:
@@ -1705,13 +1862,16 @@
 - 条件: PKCE に対応するサーバーが、要求された変換方法に対応しないとき
 - 節: 4.4.1 https://www.rfc-editor.org/rfc/rfc7636.html#section-4.4.1
 - 引用: the authorization endpoint MUST return the authorization error response with "error" value set to "invalid_request". (原文を取得して照合した)
-- 未対応: 制約と不変条件が無い。理由: モデルは code_challenge_method を持たず、S256 だけを扱う。対応しない変換方法を要求する入力が無いため、invalid_request を返す制約も、確認する不変条件も無い。
 - 適用する制約:
-  - なし
+  - session/pkce/method-supported code_challenge があれば、code_challenge_method は S256 でなければならない。省略は plain を意味するため受け付けない [条件、関数 challengeMethodSupported]。要求どおりに適用する
 - 確認する不変条件:
-  - なし
+  - session/invariant/unsupported-parameters-rejected 形式に合わないか重複したパラメーター、request、request_uri、code 以外の response_type、openid の無い scope、S256 以外の code_challenge_method を含むリクエストは、操作待ちにもコード発行済みにもならず、対応するエラーで失敗する [unsupportedParametersRejected]。要求どおりに適用する
 - 検出する変異:
-  - なし
+  - acceptMalformed: 形式に合わないか重複したパラメーターがあっても、リクエストを受け付ける (不変条件 unsupportedParametersRejected)
+  - acceptNonOidc: scope に openid が無くても、リクエストを受け付ける (不変条件 unsupportedParametersRejected)
+  - acceptPlain: code_challenge_method が plain か無くても、リクエストを受け付ける (不変条件 unsupportedParametersRejected)
+  - acceptUnknownResponseType: code 以外の response_type を受け付ける (不変条件 unsupportedParametersRejected)
+  - ignoreRequestObject: request パラメーターを無視して、リクエストを受け付ける (不変条件 unsupportedParametersRejected)
 
 #### rfc7636/code-challenge/bind-to-code: code_challenge を認可コードに紐づける
 
@@ -2646,7 +2806,12 @@
 
 - 理由: 規則は、これらの文字列を等価比較するか、そのまま写すだけである。一致する値と一致しない値があれば、判定の分岐をすべて通る。
 - 根拠にする制約:
+  - session/model/challenge-method-representatives code_challenge_method を代表値で検査する
   - session/model/nonce-representatives nonce を代表値で検査する
+  - session/model/response-type-representatives response_type を代表値で検査する
+  - session/model/scope-openid-table scope に openid があるかの判定を、代表値の対応表に置き換える
+  - session/model/scope-param-representatives scope を代表値で検査する
+  - session/model/scope-token-representatives scope の1つの値を代表値で検査する
   - session/model/server-uri-parse-table 発行者の識別子とエンドポイントの解釈を、既定の設定の URI と部品の対応表に置き換える
   - session/model/server-uri-representatives 発行者の識別子とエンドポイントを代表値で検査する
 - 根拠にする不変条件:
@@ -2705,14 +2870,45 @@
 - 根拠にする不変条件:
   - なし
 
-### saniwa/parameter/bounds: nonce は1文字以上512文字以下の ASCII とする
+### saniwa/parameter/bounds: nonce、scope、response_type、code_challenge_method の長さに上限を設ける
 
-- 理由: 保存する値の大きさに上限を設ける。規格は nonce の長さの上限を定めない。空の値は、パラメーターが無いものとして扱う。
+- 理由: 読み込む値と保存する値の大きさに上限を設ける。規格は長さの上限を定めない。文字は ASCII に限る。上限を超える値は、形式に合わないパラメーターとして扱う。空の値は、パラメーターが無いものとして扱う。
 - 関係する要求: oidc-core/id-token/nonce
 - 根拠にする制約:
+  - session/challenge-method/format code_challenge_method は64文字以下の ASCII の文字列である。空文字列は、パラメーターが無いことを表す
   - session/nonce/format nonce は1文字以上512文字以下の ASCII の文字列である
+  - session/response-type/format response_type は64文字以下の ASCII の文字列である。空文字列は、パラメーターが無いことを表す
+  - session/scope-param/format scope は1024文字以下の ASCII の文字列である。空文字列は、パラメーターが無いことを表す
+  - session/scope-token/format scope の1つの値は1024文字以下の ASCII の文字列である
 - 根拠にする不変条件:
   - なし
+
+### saniwa/parameter/check-order: パラメーターは、形式、request と request_uri、response_type、scope、code_challenge_method の順に確かめる
+
+- 理由: 誤りが2つ以上あるとき、どのエラーを返すかを規格は定めない。いつも同じエラーを返すために順序を決める。宛先は、これらより先に確かめる。
+- 根拠にする制約:
+  - session/parameter/malformed 形式に合わないか重複したパラメーターがあれば、invalid_request の失敗にする
+  - session/start/parameter-rejected 宛先が正しく、ほかのパラメーターを受け付けられなければ、そのエラーをリダイレクトで返す失敗にする
+- 根拠にする不変条件:
+  - session/invariant/unsupported-parameters-rejected 形式に合わないか重複したパラメーター、request、request_uri、code 以外の response_type、openid の無い scope、S256 以外の code_challenge_method を含むリクエストは、操作待ちにもコード発行済みにもならず、対応するエラーで失敗する
+
+### saniwa/parameter/malformed: 形式に合わないパラメーターと重複したパラメーターは、invalid_request で拒否する
+
+- 理由: HTTP のリクエストを読む側は、値を規則の型に変換できないか、同じ名前のパラメーターが2つ以上あれば、その事実だけを規則に渡す。リダイレクトしてエラーを返せるかは宛先の検証で決まるため、規則が判定する。
+- 関係する要求: rfc6749/authorization-endpoint/parameter-once、rfc6749/error-response/invalid-request
+- 根拠にする制約:
+  - session/parameter/malformed 形式に合わないか重複したパラメーターがあれば、invalid_request の失敗にする
+- 根拠にする不変条件:
+  - session/invariant/unsupported-parameters-rejected 形式に合わないか重複したパラメーター、request、request_uri、code 以外の response_type、openid の無い scope、S256 以外の code_challenge_method を含むリクエストは、操作待ちにもコード発行済みにもならず、対応するエラーで失敗する
+
+### saniwa/pkce/s256-only: code_challenge_method は S256 だけに対応し、省略も拒否する
+
+- 理由: plain は、認可リクエストを読める攻撃者から認可コードを守れない。省略は plain を意味するため、code_challenge があって方法が無いリクエストも、対応しない方法の要求として invalid_request で拒否する。code_challenge が無ければ、方法だけがあっても無視する。
+- 関係する要求: rfc7636/code-challenge-method/default、rfc7636/code-challenge-method/unsupported-error
+- 根拠にする制約:
+  - session/pkce/method-supported code_challenge があれば、code_challenge_method は S256 でなければならない。省略は plain を意味するため受け付けない
+- 根拠にする不変条件:
+  - session/invariant/unsupported-parameters-rejected 形式に合わないか重複したパラメーター、request、request_uri、code 以外の response_type、openid の無い scope、S256 以外の code_challenge_method を含むリクエストは、操作待ちにもコード発行済みにもならず、対応するエラーで失敗する
 
 ### saniwa/prompt-create/no-duplicate-account: 登録済みのアカウントを再登録しない
 
@@ -2959,6 +3155,16 @@
 - 根拠にする不変条件:
   - session/invariant/foreign-browser-denied 開始元と異なるブラウザの操作で、リクエストが進まない
 
+### saniwa/scope/openid-only: openid を含まない認可リクエストは、invalid_scope で拒否する
+
+- 理由: scope に openid が無いときの動作を、Core は定めない。ID Token を返さない OAuth 2.0 の認可リクエストは扱わず、拒否する。発行したすべてのコードが、認証リクエストに対するものになる。openid 以外の値は理解しないため、無視する。
+- 関係する要求: oidc-core/scope/openid、oidc-core/scope/unknown-ignored、oidc-core/token-request/oidc-request
+- 根拠にする制約:
+  - session/parameter/scope-openid scope に openid が無ければ、invalid_scope の失敗にする
+  - session/scope/openid 認可リクエストの scope は openid を含む。理解しない値は無視する
+- 根拠にする不変条件:
+  - session/invariant/unsupported-parameters-rejected 形式に合わないか重複したパラメーター、request、request_uri、code 以外の response_type、openid の無い scope、S256 以外の code_challenge_method を含むリクエストは、操作待ちにもコード発行済みにもならず、対応するエラーで失敗する
+
 ### saniwa/settings/pkce-all-clients: PKCE は、すべてのクライアントに必須とする設定を基本にする
 
 - 理由: 機密クライアントでも、PKCE は認可コードの差し込みを防ぐ。緩い設定は、明示的に選んだときだけ使う。
@@ -3062,13 +3268,12 @@ OP が主体か主体が明示されていない必須の要求のうち、適�
 - oidc-core/prompt-consent/error-if-cannot: 不変条件が無い。同意を得られない場合のうち、利用者の取り消しだけを access_denied で失敗にする (cancelRequest)。prompt=consent は prompt=none と併用できず、この併用は invalid_request で拒否する。取り消しで失敗することを確認する不変条件は無く、到達確認 (reachCancelled) で到達できることだけを確認する。
 - oidc-core/prompt-login/error-if-cannot: 不変条件が無い。再認証できない場合のうち、利用者の取り消しは access_denied で失敗にし (cancelRequest)、id_token_hint と異なるアカウントでのログインは login_required で失敗にする (hintMismatch と settle)。prompt=login は prompt=none と併用できず、この併用は invalid_request で拒否する。これらの失敗を確認する不変条件は無く、到達確認 (reachCancelled、reachHintMismatch、reachConflictRejected) で到達できることだけを確認する。
 - oidc-core/prompt-select-account/error-if-cannot: 不変条件が無い。選択を得られない場合のうち、利用者の取り消しだけを access_denied で失敗にする (cancelRequest)。prompt=select_account は prompt=none と併用できず、この併用は invalid_request で拒否する。取り消しで失敗することを確認する不変条件は無く、到達確認 (reachCancelled) で到達できることだけを確認する。
-- oidc-core/token-request/oidc-request: 制約と不変条件が無い。モデルのコードは、認可リクエストが OpenID Connect の認証リクエストか OAuth 2.0 の認可リクエストかを区別しない。ID Token も生成しないため、OpenID Connect の認証リクエストに対して発行されたコードかを確認する制約も不変条件も無い。
+- rfc6749/authorization-endpoint/empty-as-omitted: 不変条件が無い。response_type と scope は、空の値を無いものとして扱う (parameterError)。ほかのパラメーターの空の値は、HTTP のプラグインが規則に渡す前に除く。パラメーター全体について空の値を検査する不変条件は無い。
 - rfc6749/client-password/brute-force: 制約と不変条件が無い。モデルに認証の失敗の回数が無いため、総当たりを防ぐ制約も、確認する不変条件も無い。
 - rfc6749/client-password/tls: 制約と不変条件が無い。モデルに通信の経路が無いため、TLS を求める制約も、確認する不変条件も無い。
 - rfc6749/error-response/error-code: 制約と不変条件が無い。エラーコードは RedirectError の列挙値で表す。エラー応答の error パラメーターとしての必須と、ASCII の1つのコードであることは、モデルに応答の形式が無いため、制約も不変条件も無い。
 - rfc6749/redirect-endpoint/no-fragment: 不変条件が無い。フラグメントを含まないことは、登録時の規則 (registrationFindings) で確認する。モデルの検査の代表値にフラグメントを含む値は無く、モデル検査の不変条件では確認していない。
 - rfc6749/token-error/invalid-client-401-must: 制約と不変条件が無い。クライアント認証の失敗は invalid_client で表すが、モデルに HTTP の応答が無いため、401 と WWW-Authenticate を返す制約も、確認する不変条件も無い。
-- rfc7636/code-challenge-method/unsupported-error: 制約と不変条件が無い。モデルは code_challenge_method を持たず、S256 だけを扱う。対応しない変換方法を要求する入力が無いため、invalid_request を返す制約も、確認する不変条件も無い。
 - rfc7636/code-challenge/bind-to-code: 制約が無い。code_challenge を認可コードに紐づけることは、認可コードの作成時のフィールドの代入で、条件を持たない。紐づけを制約として書けないため、制約は無い。code_challenge_method は保持せず、S256 だけを扱う。交換で照合する不変条件 (exchangeBound) が、code_challenge の紐づけの欠落を間接的に検出する。
 - rfc7636/code-challenge/no-expose: 制約と不変条件が無い。code_challenge を他者が取り出せる形でクライアントのリクエストに含めないことは、モデルに通信の経路と第三者が無いため、扱っていない。
 - rfc8252/client-auth/shared-secret-as-public: 不変条件が無い。ネイティブクライアントの認証情報は、登録時の規則 (registrationFindings) で拒否する。モデル検査の不変条件では確認していない。
@@ -3088,7 +3293,6 @@ OP が主体でない要求と、任意の要求のうち、どの制約も不�
 - rfc6749/token-endpoint/client-authenticate: クライアントが主体で、OP の動作ではない。OP が認証を求めることは、rfc6749/token-request/require-client-auth で扱う。
 - rfc6749/token-endpoint/unauthenticated-client-id: RP が主体である。モデルの交換は client_id を必ず持つ。
 - rfc6749/token-error/invalid-client-401-may: MAY で、HTTP の応答がモデルに無いため、401 を返す処理が無い。
-- rfc7636/code-challenge-method/default: OPTIONAL で RP が主体である。モデルは code_challenge_method を持たず、S256 だけを扱う。
 - rfc7636/code-challenge/required: RP が主体である。OP が code_challenge の無いリクエストを拒否する条件は、rfc7636/code-challenge/missing-error と設定が扱う。
 - rfc7636/code-verifier/entropy: SHOULD で RP が主体である。code_verifier の生成はモデルに無く、代表値だけで検査する。
 - rfc7636/s256/client-must-use: RP が主体である。モデルのクライアントは、code_challenge を送るときは S256 だけを使う。

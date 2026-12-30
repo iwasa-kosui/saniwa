@@ -17,10 +17,12 @@ import {
 } from "../../src/dsl/core.ts";
 import { clientRepresentatives, logicalTime, oidcRepresentatives, promptRepresentatives, uriPartsRepresentatives } from "./decisions.ts";
 import { parseServerUri } from "./id-token.ts";
+import { includesOpenid } from "./parameters.ts";
 import { isLocalhostName, parseRedirectUri, schemeLabelCount } from "./redirect-uri.ts";
 import { pkceS256, pkceVerifierFormat, rfc9700RedirectExact } from "./requirements.ts";
 import { parsePrompt, s256Challenge } from "./rules.ts";
 import {
+  ChallengeMethodParam,
   ClientSecret,
   CodeChallenge,
   CodeVerifier,
@@ -30,6 +32,9 @@ import {
   PromptError,
   PromptParam,
   RedirectUri,
+  ResponseTypeParam,
+  ScopeParam,
+  ScopeToken,
   ServerUri,
   UriError,
   UriHost,
@@ -56,6 +61,26 @@ export const secretRepresentatives = [
 export const nonceRepresentatives = [
   ["nonce_1", "n-0S6_WzA2Mj"],
   ["nonce_2", "n-other"],
+] as const;
+
+export const scopeTable = [
+  ["scope_openid", "openid", true],
+  ["scope_openid_profile", "openid profile", true],
+  ["scope_empty", "", false],
+  ["scope_profile", "profile", false],
+  ["scope_similar", "openid2 OpenID", false],
+] as const;
+
+export const responseTypeRepresentatives = [
+  ["response_type_code", "code"],
+  ["response_type_empty", ""],
+  ["response_type_token", "token"],
+] as const;
+
+export const challengeMethodRepresentatives = [
+  ["method_s256", "S256"],
+  ["method_empty", ""],
+  ["method_plain", "plain"],
 ] as const;
 
 export const serverUriRepresentatives = [
@@ -310,6 +335,46 @@ export const typeAbstractions = [
     },
   ),
   abstractRepresentatives(
+    ScopeParam,
+    scopeTable.map(([label, value]) => [label, value] as const),
+    ["scope は5つの代表値だけを扱う。長さの上限と、連続する空白は検査していない。"],
+    {
+      id: "session/model/scope-param-representatives",
+      title: "scope を代表値で検査する",
+      basis: [byDecision(oidcRepresentatives)],
+    },
+  ),
+  abstractRepresentatives(
+    ScopeToken,
+    [["scope_token_openid", "openid"]],
+    ["scope の1つの値は openid だけを扱う。区切った結果は、対応表で検査する。"],
+    {
+      id: "session/model/scope-token-representatives",
+      title: "scope の1つの値を代表値で検査する",
+      basis: [byDecision(oidcRepresentatives)],
+    },
+  ),
+  abstractRepresentatives(
+    ResponseTypeParam,
+    responseTypeRepresentatives,
+    ["response_type は3つの代表値だけを扱う。複数の値を空白で区切った response_type は検査していない。"],
+    {
+      id: "session/model/response-type-representatives",
+      title: "response_type を代表値で検査する",
+      basis: [byDecision(oidcRepresentatives)],
+    },
+  ),
+  abstractRepresentatives(
+    ChallengeMethodParam,
+    challengeMethodRepresentatives,
+    ["code_challenge_method は3つの代表値だけを扱う。"],
+    {
+      id: "session/model/challenge-method-representatives",
+      title: "code_challenge_method を代表値で検査する",
+      basis: [byDecision(oidcRepresentatives)],
+    },
+  ),
+  abstractRepresentatives(
     ServerUri,
     serverUriRepresentatives,
     ["発行者の識別子とエンドポイントは、既定の設定の値だけを扱う。設定の規則に反する値は、評価器の単体テストで確認する。"],
@@ -406,6 +471,16 @@ export const fnAbstractions = [
           ),
         err(UriParts, UriError.of("Unparseable")),
       ),
+  ),
+  abstractFn1(
+    includesOpenid,
+    ["空白区切りの分解の一般的な振る舞いは確認していない。代表値の入力だけを確認する。", "代表値の対応表が具体定義と一致することは、モデル検査の外で検証する。"],
+    {
+      id: "session/model/scope-openid-table",
+      title: "scope に openid があるかの判定を、代表値の対応表に置き換える",
+      basis: [byDecision(oidcRepresentatives)],
+    },
+    (scope) => scope.eq(ScopeParam.lit("openid")).or(scope.eq(ScopeParam.lit("openid profile"))),
   ),
   abstractFn1(
     parseServerUri,

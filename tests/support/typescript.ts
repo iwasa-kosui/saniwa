@@ -164,10 +164,20 @@ export const generatorOf = (m: Module, seed: number): Generator => {
     if (d.kind === "uri" && sample !== undefined) for (const x of [`${sample}?query=1`, "http://plain.example/path"]) pool(d.name, x);
   }
 
+  // どれか1つの誤りで拒否されると、後の規則まで進む入力がほとんど出ない。受け付ける値を多めに選ぶ
+  const preferred: Readonly<Record<string, Value>> = {
+    ResponseTypeParam: "code",
+    ScopeParam: "openid",
+    ChallengeMethodParam: "S256",
+    RequestObjectUse: variant("Absent"),
+  };
+
   // 独立に選ぶと、複数の項目が一致する入力がほとんど出ない。1組の入力の中で、同じ型の値を使い回す
   const recent = new Map<string, Value[]>();
   const value = (t: Ty): Value => {
     if (t.kind !== "named") return fresh(t);
+    const usual = preferred[t.name];
+    if (usual !== undefined && next() < 0.75) return usual;
     const seen = recent.get(t.name) ?? [];
     const v = seen.length > 0 && next() < 0.6 ? varied(t, choose(seen, t.name)) : fresh(t);
     recent.set(t.name, [...seen, v]);

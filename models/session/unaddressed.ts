@@ -38,19 +38,9 @@ export const unaddressedRequirements = [
     "エラーコードは RedirectError の列挙値で表す。エラー応答の error パラメーターとしての必須と、ASCII の1つのコードであることは、モデルに応答の形式が無いため、制約も不変条件も無い。",
   ),
   unaddressed(
-    rq.coreTokenValidationOidcRequest,
-    "制約と不変条件",
-    "モデルのコードは、認可リクエストが OpenID Connect の認証リクエストか OAuth 2.0 の認可リクエストかを区別しない。ID Token も生成しないため、OpenID Connect の認証リクエストに対して発行されたコードかを確認する制約も不変条件も無い。",
-  ),
-  unaddressed(
     rq.rfcInvalidClient401Must,
     "制約と不変条件",
     "クライアント認証の失敗は invalid_client で表すが、モデルに HTTP の応答が無いため、401 と WWW-Authenticate を返す制約も、確認する不変条件も無い。",
-  ),
-  unaddressed(
-    rq.pkceUnsupportedTransform,
-    "制約と不変条件",
-    "モデルは code_challenge_method を持たず、S256 だけを扱う。対応しない変換方法を要求する入力が無いため、invalid_request を返す制約も、確認する不変条件も無い。",
   ),
   unaddressed(
     rq.rfcPasswordTls,
@@ -101,5 +91,10 @@ export const unaddressedRequirements = [
     rq.coreIdTokenRs256,
     "制約と不変条件",
     "署名はプラグインが行うため、署名のアルゴリズムを定める制約も不変条件も無い。",
+  ),
+  unaddressed(
+    rq.rfcParameterEmpty,
+    "不変条件",
+    "response_type と scope は、空の値を無いものとして扱う (parameterError)。ほかのパラメーターの空の値は、HTTP のプラグインが規則に渡す前に除く。パラメーター全体について空の値を検査する不変条件は無い。",
   ),
 ] as const;

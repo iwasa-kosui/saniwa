@@ -43,7 +43,7 @@ export const scenarioOf = (m: Module): readonly ScenarioStep[] => {
     if (v.tag === "Applied") state = v.payload;
     if (v.tag === "AppliedWithError") state = field(v.payload, "state");
   };
-  const start = { browser: "b1", client: "c1", uri, raw: "", maxAge: none, hint: none, nonce: some("n-0S6_WzA2Mj"), codeId: "k1" };
+  const start = { browser: "b1", client: "c1", uri, raw: "", maxAge: none, hint: none, nonce: some("n-0S6_WzA2Mj"), challengeMethod: "S256", responseType: "code", scope: "openid", requestObject: tag("Absent"), malformed: false, codeId: "k1" };
   const exchange = { codeId: "k1", client: "c1", credentials: tag("BasicCredentials", "secret-of-client-1"), uri, verifier: some(verifier), tokenId: "t1" };
 
   step("認可リクエストを始める", "startRequestAction", { ...start, rid: "r1", challenge: some(challenge) }, "Applied");
@@ -57,5 +57,7 @@ export const scenarioOf = (m: Module): readonly ScenarioStep[] => {
   step("コードを交換する", "exchangeAction", exchange, "Applied");
   step("コードを再び提示する", "exchangeAction", { ...exchange, tokenId: "t2" }, "AppliedWithError");
   step("ログアウトする", "logoutAction", { browser: "b1", account: "a1" }, "Applied");
+  step("none を他の値と併用したリクエストは、失敗として記録する", "startRequestAction", { ...start, rid: "r2", raw: "none login", challenge: some(challenge) }, "Applied");
+  step("plain の code_challenge_method は、失敗として記録する", "startRequestAction", { ...start, rid: "r3", challenge: some(challenge), challengeMethod: "plain" }, "Applied");
   return steps;
 };

@@ -1,7 +1,7 @@
 {
   "format": "saniwa-trace/3",
   "module": "session",
-  "hash": "sha256:be829926abab09e726185bf44b2201b5112a07d28b132fe2bc4af15d952b4016",
+  "hash": "sha256:aab3e60009575f852957c9946aa9632d68310b681c32e996d2a2e7b91e15681a",
   "documents": [
     {
       "id": "oidc-core",
@@ -139,6 +139,7 @@
       "constraints": [
         "session/prompt/create-alone",
         "session/prompt/none-alone",
+        "session/start/parameter-rejected",
         "session/start/prompt-rejected"
       ],
       "notCountedConstraints": [],
@@ -1301,6 +1302,118 @@
       "mutants": []
     },
     {
+      "id": "oidc-core/request-object/request-not-supported",
+      "title": "request パラメーターに対応しなければ request_not_supported を返す",
+      "document": "oidc-core",
+      "section": "6.1",
+      "url": "https://openid.net/specs/openid-connect-core-1_0.html#RequestObject",
+      "keyword": "MUST",
+      "obligation": "必須",
+      "quote": "Should an OP not support this parameter and an RP uses it, the OP MUST return the request_not_supported error.",
+      "quoteVerified": true,
+      "subject": "OP",
+      "condition": "対応しない request パラメーターを受け取ったとき",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/parameter/request-object"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [
+        "session/invariant/unsupported-parameters-rejected"
+      ],
+      "reaches": [],
+      "mutants": [
+        "acceptMalformed",
+        "acceptNonOidc",
+        "acceptPlain",
+        "acceptUnknownResponseType",
+        "ignoreRequestObject"
+      ]
+    },
+    {
+      "id": "oidc-core/request-object/request-uri-not-supported",
+      "title": "request_uri パラメーターに対応しなければ request_uri_not_supported を返す",
+      "document": "oidc-core",
+      "section": "6.2",
+      "url": "https://openid.net/specs/openid-connect-core-1_0.html#RequestUriParameter",
+      "keyword": "MUST",
+      "obligation": "必須",
+      "quote": "Should an OP not support this parameter and an RP uses it, the OP MUST return the request_uri_not_supported error.",
+      "quoteVerified": true,
+      "subject": "OP",
+      "condition": "対応しない request_uri パラメーターを受け取ったとき",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/parameter/request-uri"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [
+        "session/invariant/unsupported-parameters-rejected"
+      ],
+      "reaches": [],
+      "mutants": [
+        "acceptMalformed",
+        "acceptNonOidc",
+        "acceptPlain",
+        "acceptUnknownResponseType",
+        "ignoreRequestObject"
+      ]
+    },
+    {
+      "id": "oidc-core/scope/openid",
+      "title": "認証リクエストに openid の scope を含める",
+      "document": "oidc-core",
+      "section": "3.1.2.1",
+      "url": "https://openid.net/specs/openid-connect-core-1_0.html#AuthRequest",
+      "keyword": "MUST",
+      "obligation": "必須",
+      "quote": "OpenID Connect requests MUST contain the openid scope value.",
+      "quoteVerified": true,
+      "subject": "RP",
+      "condition": "認証リクエストを送るとき",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/scope/openid"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "reaches": [],
+      "mutants": []
+    },
+    {
+      "id": "oidc-core/scope/unknown-ignored",
+      "title": "理解しない scope の値を無視する",
+      "document": "oidc-core",
+      "section": "3.1.2.1",
+      "url": "https://openid.net/specs/openid-connect-core-1_0.html#AuthRequest",
+      "keyword": "SHOULD",
+      "obligation": "推奨",
+      "quote": "Scope values used that are not understood by an implementation SHOULD be ignored.",
+      "quoteVerified": true,
+      "subject": "明示なし",
+      "condition": "理解しない scope の値を受け取ったとき",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/scope/openid"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "reaches": [],
+      "mutants": []
+    },
+    {
       "id": "oidc-core/token-request/client-auth",
       "title": "クライアント認証情報を発行されたクライアントを認証する",
       "document": "oidc-core",
@@ -1492,11 +1605,21 @@
       "items": [],
       "checkedByItems": false,
       "notApplied": null,
-      "constraints": [],
+      "constraints": [
+        "session/scope/openid"
+      ],
       "notCountedConstraints": [],
-      "invariants": [],
+      "invariants": [
+        "session/invariant/unsupported-parameters-rejected"
+      ],
       "reaches": [],
-      "mutants": []
+      "mutants": [
+        "acceptMalformed",
+        "acceptNonOidc",
+        "acceptPlain",
+        "acceptUnknownResponseType",
+        "ignoreRequestObject"
+      ]
     },
     {
       "id": "oidc-core/token-request/redirect-uri",
@@ -2014,6 +2137,62 @@
       "mutants": []
     },
     {
+      "id": "rfc6749/authorization-endpoint/empty-as-omitted",
+      "title": "値の無いパラメーターを、無いものとして扱う",
+      "document": "rfc6749",
+      "section": "3.1",
+      "url": "https://www.rfc-editor.org/rfc/rfc6749.html#section-3.1",
+      "keyword": "MUST",
+      "obligation": "必須",
+      "quote": "Parameters sent without a value MUST be treated as if they were omitted from the request.",
+      "quoteVerified": true,
+      "subject": "明示なし",
+      "condition": "値の無いパラメーターを受け取ったとき",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/parameter/response-type-missing"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "reaches": [],
+      "mutants": []
+    },
+    {
+      "id": "rfc6749/authorization-endpoint/parameter-once",
+      "title": "パラメーターを2回以上含めない",
+      "document": "rfc6749",
+      "section": "3.1",
+      "url": "https://www.rfc-editor.org/rfc/rfc6749.html#section-3.1",
+      "keyword": "MUST NOT",
+      "obligation": "必須",
+      "quote": "Request and response parameters MUST NOT be included more than once.",
+      "quoteVerified": true,
+      "subject": "明示なし",
+      "condition": "認可エンドポイントのリクエストと応答",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/parameter/malformed"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [
+        "session/invariant/unsupported-parameters-rejected"
+      ],
+      "reaches": [],
+      "mutants": [
+        "acceptMalformed",
+        "acceptNonOidc",
+        "acceptPlain",
+        "acceptUnknownResponseType",
+        "ignoreRequestObject"
+      ]
+    },
+    {
       "id": "rfc6749/client-auth/public-not-relied",
       "title": "公開クライアントの認証を、クライアントの識別の根拠にしない",
       "document": "rfc6749",
@@ -2409,6 +2588,8 @@
       "checkedByItems": false,
       "notApplied": null,
       "constraints": [
+        "session/parameter/malformed",
+        "session/parameter/response-type-missing",
         "session/start/pkce-missing",
         "session/start/prompt-rejected"
       ],
@@ -2416,6 +2597,70 @@
       "invariants": [],
       "reaches": [],
       "mutants": []
+    },
+    {
+      "id": "rfc6749/error-response/invalid-scope",
+      "title": "invalid_scope の定義",
+      "document": "rfc6749",
+      "section": "4.1.2.1",
+      "url": "https://www.rfc-editor.org/rfc/rfc6749.html#section-4.1.2.1",
+      "keyword": "語なし",
+      "obligation": "記述",
+      "quote": "The requested scope is invalid, unknown, or malformed.",
+      "quoteVerified": true,
+      "subject": "明示なし",
+      "condition": "invalid_scope の定義",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/parameter/scope-openid"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [
+        "session/invariant/unsupported-parameters-rejected"
+      ],
+      "reaches": [],
+      "mutants": [
+        "acceptMalformed",
+        "acceptNonOidc",
+        "acceptPlain",
+        "acceptUnknownResponseType",
+        "ignoreRequestObject"
+      ]
+    },
+    {
+      "id": "rfc6749/error-response/unsupported-response-type",
+      "title": "unsupported_response_type の定義",
+      "document": "rfc6749",
+      "section": "4.1.2.1",
+      "url": "https://www.rfc-editor.org/rfc/rfc6749.html#section-4.1.2.1",
+      "keyword": "語なし",
+      "obligation": "記述",
+      "quote": "The authorization server does not support obtaining an authorization code using this method.",
+      "quoteVerified": true,
+      "subject": "明示なし",
+      "condition": "unsupported_response_type の定義",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/parameter/response-type-code"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [
+        "session/invariant/unsupported-parameters-rejected"
+      ],
+      "reaches": [],
+      "mutants": [
+        "acceptMalformed",
+        "acceptNonOidc",
+        "acceptPlain",
+        "acceptUnknownResponseType",
+        "ignoreRequestObject"
+      ]
     },
     {
       "id": "rfc6749/redirect-endpoint/absolute-uri",
@@ -2596,6 +2841,39 @@
       "reaches": [],
       "mutants": [
         "looseRedirectMatch"
+      ]
+    },
+    {
+      "id": "rfc6749/response-type/missing-or-unknown",
+      "title": "response_type が無いか理解できなければエラー応答を返す",
+      "document": "rfc6749",
+      "section": "3.1.1",
+      "url": "https://www.rfc-editor.org/rfc/rfc6749.html#section-3.1.1",
+      "keyword": "MUST",
+      "obligation": "必須",
+      "quote": "If an authorization request is missing the \"response_type\" parameter, or if the response type is not understood, the authorization server MUST return an error response as described in Section 4.1.2.1.",
+      "quoteVerified": true,
+      "subject": "OP",
+      "condition": "response_type が無いか理解できないとき",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/parameter/response-type-code",
+        "session/parameter/response-type-missing"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [
+        "session/invariant/unsupported-parameters-rejected"
+      ],
+      "reaches": [],
+      "mutants": [
+        "acceptMalformed",
+        "acceptNonOidc",
+        "acceptPlain",
+        "acceptUnknownResponseType",
+        "ignoreRequestObject"
       ]
     },
     {
@@ -2969,8 +3247,10 @@
       "leadIn": null,
       "items": [],
       "checkedByItems": false,
-      "notApplied": "OPTIONAL で RP が主体である。モデルは code_challenge_method を持たず、S256 だけを扱う。",
-      "constraints": [],
+      "notApplied": null,
+      "constraints": [
+        "session/pkce/method-supported"
+      ],
       "notCountedConstraints": [],
       "invariants": [],
       "reaches": [],
@@ -2992,11 +3272,21 @@
       "items": [],
       "checkedByItems": false,
       "notApplied": null,
-      "constraints": [],
+      "constraints": [
+        "session/pkce/method-supported"
+      ],
       "notCountedConstraints": [],
-      "invariants": [],
+      "invariants": [
+        "session/invariant/unsupported-parameters-rejected"
+      ],
       "reaches": [],
-      "mutants": []
+      "mutants": [
+        "acceptMalformed",
+        "acceptNonOidc",
+        "acceptPlain",
+        "acceptUnknownResponseType",
+        "ignoreRequestObject"
+      ]
     },
     {
       "id": "rfc7636/code-challenge/bind-to-code",
@@ -4451,7 +4741,12 @@
       "reason": "規則は、これらの文字列を等価比較するか、そのまま写すだけである。一致する値と一致しない値があれば、判定の分岐をすべて通る。",
       "relates": [],
       "constraints": [
+        "session/model/challenge-method-representatives",
         "session/model/nonce-representatives",
+        "session/model/response-type-representatives",
+        "session/model/scope-openid-table",
+        "session/model/scope-param-representatives",
+        "session/model/scope-token-representatives",
         "session/model/server-uri-parse-table",
         "session/model/server-uri-representatives"
       ],
@@ -4525,15 +4820,62 @@
     },
     {
       "id": "saniwa/parameter/bounds",
-      "title": "nonce は1文字以上512文字以下の ASCII とする",
-      "reason": "保存する値の大きさに上限を設ける。規格は nonce の長さの上限を定めない。空の値は、パラメーターが無いものとして扱う。",
+      "title": "nonce、scope、response_type、code_challenge_method の長さに上限を設ける",
+      "reason": "読み込む値と保存する値の大きさに上限を設ける。規格は長さの上限を定めない。文字は ASCII に限る。上限を超える値は、形式に合わないパラメーターとして扱う。空の値は、パラメーターが無いものとして扱う。",
       "relates": [
         "oidc-core/id-token/nonce"
       ],
       "constraints": [
-        "session/nonce/format"
+        "session/challenge-method/format",
+        "session/nonce/format",
+        "session/response-type/format",
+        "session/scope-param/format",
+        "session/scope-token/format"
       ],
       "invariants": []
+    },
+    {
+      "id": "saniwa/parameter/check-order",
+      "title": "パラメーターは、形式、request と request_uri、response_type、scope、code_challenge_method の順に確かめる",
+      "reason": "誤りが2つ以上あるとき、どのエラーを返すかを規格は定めない。いつも同じエラーを返すために順序を決める。宛先は、これらより先に確かめる。",
+      "relates": [],
+      "constraints": [
+        "session/parameter/malformed",
+        "session/start/parameter-rejected"
+      ],
+      "invariants": [
+        "session/invariant/unsupported-parameters-rejected"
+      ]
+    },
+    {
+      "id": "saniwa/parameter/malformed",
+      "title": "形式に合わないパラメーターと重複したパラメーターは、invalid_request で拒否する",
+      "reason": "HTTP のリクエストを読む側は、値を規則の型に変換できないか、同じ名前のパラメーターが2つ以上あれば、その事実だけを規則に渡す。リダイレクトしてエラーを返せるかは宛先の検証で決まるため、規則が判定する。",
+      "relates": [
+        "rfc6749/authorization-endpoint/parameter-once",
+        "rfc6749/error-response/invalid-request"
+      ],
+      "constraints": [
+        "session/parameter/malformed"
+      ],
+      "invariants": [
+        "session/invariant/unsupported-parameters-rejected"
+      ]
+    },
+    {
+      "id": "saniwa/pkce/s256-only",
+      "title": "code_challenge_method は S256 だけに対応し、省略も拒否する",
+      "reason": "plain は、認可リクエストを読める攻撃者から認可コードを守れない。省略は plain を意味するため、code_challenge があって方法が無いリクエストも、対応しない方法の要求として invalid_request で拒否する。code_challenge が無ければ、方法だけがあっても無視する。",
+      "relates": [
+        "rfc7636/code-challenge-method/default",
+        "rfc7636/code-challenge-method/unsupported-error"
+      ],
+      "constraints": [
+        "session/pkce/method-supported"
+      ],
+      "invariants": [
+        "session/invariant/unsupported-parameters-rejected"
+      ]
     },
     {
       "id": "saniwa/prompt-create/no-duplicate-account",
@@ -4877,6 +5219,23 @@
       ]
     },
     {
+      "id": "saniwa/scope/openid-only",
+      "title": "openid を含まない認可リクエストは、invalid_scope で拒否する",
+      "reason": "scope に openid が無いときの動作を、Core は定めない。ID Token を返さない OAuth 2.0 の認可リクエストは扱わず、拒否する。発行したすべてのコードが、認証リクエストに対するものになる。openid 以外の値は理解しないため、無視する。",
+      "relates": [
+        "oidc-core/scope/openid",
+        "oidc-core/scope/unknown-ignored",
+        "oidc-core/token-request/oidc-request"
+      ],
+      "constraints": [
+        "session/parameter/scope-openid",
+        "session/scope/openid"
+      ],
+      "invariants": [
+        "session/invariant/unsupported-parameters-rejected"
+      ]
+    },
+    {
       "id": "saniwa/settings/pkce-all-clients",
       "title": "PKCE は、すべてのクライアントに必須とする設定を基本にする",
       "reason": "機密クライアントでも、PKCE は認可コードの差し込みを防ぐ。緩い設定は、明示的に選んだときだけ使う。",
@@ -5066,6 +5425,20 @@
         {
           "kind": "decision",
           "id": "saniwa/request/pending-only"
+        }
+      ]
+    },
+    {
+      "id": "session/challenge-method/format",
+      "title": "code_challenge_method は64文字以下の ASCII の文字列である。空文字列は、パラメーターが無いことを表す",
+      "kind": "type",
+      "host": "型 ChallengeMethodParam",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/parameter/bounds"
         }
       ]
     },
@@ -6139,6 +6512,20 @@
       ]
     },
     {
+      "id": "session/model/challenge-method-representatives",
+      "title": "code_challenge_method を代表値で検査する",
+      "kind": "typeAbstraction",
+      "host": "型の抽象 ChallengeMethodParam",
+      "applied": false,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/model/oidc-representatives"
+        }
+      ]
+    },
+    {
       "id": "session/model/client-secret-representatives",
       "title": "client_secret を代表値で検査する",
       "kind": "typeAbstraction",
@@ -6271,6 +6658,20 @@
       ]
     },
     {
+      "id": "session/model/response-type-representatives",
+      "title": "response_type を代表値で検査する",
+      "kind": "typeAbstraction",
+      "host": "型の抽象 ResponseTypeParam",
+      "applied": false,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/model/oidc-representatives"
+        }
+      ]
+    },
+    {
       "id": "session/model/s256-table",
       "title": "S256 の計算を代表値の対応表に置き換える",
       "kind": "fnAbstraction",
@@ -6297,6 +6698,48 @@
         {
           "kind": "decision",
           "id": "saniwa/model/uri-parts-representatives"
+        }
+      ]
+    },
+    {
+      "id": "session/model/scope-openid-table",
+      "title": "scope に openid があるかの判定を、代表値の対応表に置き換える",
+      "kind": "fnAbstraction",
+      "host": "関数の抽象 includesOpenid",
+      "applied": false,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/model/oidc-representatives"
+        }
+      ]
+    },
+    {
+      "id": "session/model/scope-param-representatives",
+      "title": "scope を代表値で検査する",
+      "kind": "typeAbstraction",
+      "host": "型の抽象 ScopeParam",
+      "applied": false,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/model/oidc-representatives"
+        }
+      ]
+    },
+    {
+      "id": "session/model/scope-token-representatives",
+      "title": "scope の1つの値を代表値で検査する",
+      "kind": "typeAbstraction",
+      "host": "型の抽象 ScopeToken",
+      "applied": false,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/model/oidc-representatives"
         }
       ]
     },
@@ -6553,6 +6996,133 @@
       ]
     },
     {
+      "id": "session/parameter/malformed",
+      "title": "形式に合わないか重複したパラメーターがあれば、invalid_request の失敗にする",
+      "kind": "condition",
+      "host": "関数 parameterError",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "rfc6749/authorization-endpoint/parameter-once",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc6749/error-response/invalid-request",
+          "treatment": "partial",
+          "reason": "invalid_request の定義のうち、不正な値と、パラメーターの重複だけを扱う。"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/parameter/malformed"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/parameter/check-order"
+        }
+      ]
+    },
+    {
+      "id": "session/parameter/request-object",
+      "title": "request パラメーターがあれば、request_not_supported の失敗にする",
+      "kind": "condition",
+      "host": "関数 parameterError",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "oidc-core/request-object/request-not-supported",
+          "treatment": "asRequired"
+        }
+      ]
+    },
+    {
+      "id": "session/parameter/request-uri",
+      "title": "request_uri パラメーターがあれば、request_uri_not_supported の失敗にする",
+      "kind": "condition",
+      "host": "関数 parameterError",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "oidc-core/request-object/request-uri-not-supported",
+          "treatment": "asRequired"
+        }
+      ]
+    },
+    {
+      "id": "session/parameter/response-type-code",
+      "title": "response_type が code でなければ、unsupported_response_type の失敗にする",
+      "kind": "condition",
+      "host": "関数 parameterError",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "rfc6749/response-type/missing-or-unknown",
+          "treatment": "partial",
+          "reason": "response_type を理解できない場合だけを扱う。"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc6749/error-response/unsupported-response-type",
+          "treatment": "asRequired"
+        }
+      ]
+    },
+    {
+      "id": "session/parameter/response-type-missing",
+      "title": "response_type が無ければ、invalid_request の失敗にする",
+      "kind": "condition",
+      "host": "関数 parameterError",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "rfc6749/response-type/missing-or-unknown",
+          "treatment": "partial",
+          "reason": "response_type が無い場合だけを扱う。"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc6749/error-response/invalid-request",
+          "treatment": "partial",
+          "reason": "invalid_request の定義のうち、必須のパラメーターの欠落だけを扱う。"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc6749/authorization-endpoint/empty-as-omitted",
+          "treatment": "partial",
+          "reason": "response_type の空の値だけを扱う。"
+        }
+      ]
+    },
+    {
+      "id": "session/parameter/scope-openid",
+      "title": "scope に openid が無ければ、invalid_scope の失敗にする",
+      "kind": "condition",
+      "host": "関数 parameterError",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "rfc6749/error-response/invalid-scope",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/scope/openid-only"
+        }
+      ]
+    },
+    {
       "id": "session/pkce/all-required",
       "title": "設定がすべてのクライアントを対象とするなら、機密クライアントにも PKCE を必須とする",
       "kind": "condition",
@@ -6573,6 +7143,30 @@
         {
           "kind": "decision",
           "id": "saniwa/settings/pkce-all-clients"
+        }
+      ]
+    },
+    {
+      "id": "session/pkce/method-supported",
+      "title": "code_challenge があれば、code_challenge_method は S256 でなければならない。省略は plain を意味するため受け付けない",
+      "kind": "condition",
+      "host": "関数 challengeMethodSupported",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "rfc7636/code-challenge-method/unsupported-error",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc7636/code-challenge-method/default",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/pkce/s256-only"
         }
       ]
     },
@@ -7673,6 +8267,20 @@
       ]
     },
     {
+      "id": "session/response-type/format",
+      "title": "response_type は64文字以下の ASCII の文字列である。空文字列は、パラメーターが無いことを表す",
+      "kind": "type",
+      "host": "型 ResponseTypeParam",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/parameter/bounds"
+        }
+      ]
+    },
+    {
       "id": "session/s256/ascii",
       "title": "code_verifier を ASCII のバイト列にする",
       "kind": "computation",
@@ -7714,6 +8322,64 @@
           "kind": "requirement",
           "id": "rfc7636/s256/definition",
           "treatment": "asRequired"
+        }
+      ]
+    },
+    {
+      "id": "session/scope-param/format",
+      "title": "scope は1024文字以下の ASCII の文字列である。空文字列は、パラメーターが無いことを表す",
+      "kind": "type",
+      "host": "型 ScopeParam",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/parameter/bounds"
+        }
+      ]
+    },
+    {
+      "id": "session/scope-token/format",
+      "title": "scope の1つの値は1024文字以下の ASCII の文字列である",
+      "kind": "type",
+      "host": "型 ScopeToken",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/parameter/bounds"
+        }
+      ]
+    },
+    {
+      "id": "session/scope/openid",
+      "title": "認可リクエストの scope は openid を含む。理解しない値は無視する",
+      "kind": "condition",
+      "host": "関数 includesOpenid",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "oidc-core/scope/openid",
+          "treatment": "stricter",
+          "reason": "RP の義務を、OP が拒否することで強制する。"
+        },
+        {
+          "kind": "requirement",
+          "id": "oidc-core/scope/unknown-ignored",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "oidc-core/token-request/oidc-request",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/scope/openid-only"
         }
       ]
     },
@@ -7830,6 +8496,26 @@
           "id": "oidc-core/auth-request/validate",
           "treatment": "partial",
           "reason": "client_id と redirect_uri だけを検証する。他のパラメーターの検証は未対応。"
+        }
+      ]
+    },
+    {
+      "id": "session/start/parameter-rejected",
+      "title": "宛先が正しく、ほかのパラメーターを受け付けられなければ、そのエラーをリダイレクトで返す失敗にする",
+      "kind": "branch",
+      "host": "関数 startRequest",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "oidc-core/auth-request/error-response",
+          "treatment": "partial",
+          "reason": "検証で見つけるエラーのうち、形式、response_type、scope、request、request_uri、code_challenge_method の誤りだけを扱う。"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/parameter/check-order"
         }
       ]
     },
@@ -8850,6 +9536,76 @@
       ]
     },
     {
+      "id": "session/invariant/unsupported-parameters-rejected",
+      "name": "unsupportedParametersRejected",
+      "title": "形式に合わないか重複したパラメーター、request、request_uri、code 以外の response_type、openid の無い scope、S256 以外の code_challenge_method を含むリクエストは、操作待ちにもコード発行済みにもならず、対応するエラーで失敗する",
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "rfc6749/authorization-endpoint/parameter-once",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "oidc-core/request-object/request-not-supported",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "oidc-core/request-object/request-uri-not-supported",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc6749/response-type/missing-or-unknown",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc6749/error-response/unsupported-response-type",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc6749/error-response/invalid-scope",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "oidc-core/token-request/oidc-request",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc7636/code-challenge-method/unsupported-error",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/scope/openid-only"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/pkce/s256-only"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/parameter/malformed"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/parameter/check-order"
+        }
+      ],
+      "mutants": [
+        "acceptMalformed",
+        "acceptNonOidc",
+        "acceptPlain",
+        "acceptUnknownResponseType",
+        "ignoreRequestObject"
+      ]
+    },
+    {
       "id": "session/invariant/web-secure-scheme",
       "name": "webSecureScheme",
       "title": "web のクライアントに、https 以外のスキーム (http と独自スキーム) の redirect_uri でコードを発行しない",
@@ -8901,6 +9657,12 @@
       "summary": "開始元と異なるブラウザの操作も受け付ける"
     },
     {
+      "name": "acceptMalformed",
+      "invariant": "unsupportedParametersRejected",
+      "invariantId": "session/invariant/unsupported-parameters-rejected",
+      "summary": "形式に合わないか重複したパラメーターがあっても、リクエストを受け付ける"
+    },
+    {
       "name": "acceptMissingChallenge",
       "invariant": "pkceEnforced",
       "invariantId": "session/invariant/pkce-enforced",
@@ -8913,10 +9675,28 @@
       "summary": "code_challenge があるコードを、code_verifier なしで交換できる"
     },
     {
+      "name": "acceptNonOidc",
+      "invariant": "unsupportedParametersRejected",
+      "invariantId": "session/invariant/unsupported-parameters-rejected",
+      "summary": "scope に openid が無くても、リクエストを受け付ける"
+    },
+    {
       "name": "acceptPkceDowngrade",
       "invariant": "exchangeBound",
       "invariantId": "session/invariant/exchange-bound",
       "summary": "code_challenge の無いコードを、code_verifier を付けて交換できる"
+    },
+    {
+      "name": "acceptPlain",
+      "invariant": "unsupportedParametersRejected",
+      "invariantId": "session/invariant/unsupported-parameters-rejected",
+      "summary": "code_challenge_method が plain か無くても、リクエストを受け付ける"
+    },
+    {
+      "name": "acceptUnknownResponseType",
+      "invariant": "unsupportedParametersRejected",
+      "invariantId": "session/invariant/unsupported-parameters-rejected",
+      "summary": "code 以外の response_type を受け付ける"
     },
     {
       "name": "allowCodeReuse",
@@ -8995,6 +9775,12 @@
       "invariant": "exchangeBound",
       "invariantId": "session/invariant/exchange-bound",
       "summary": "交換の redirect_uri の一致を照合しない"
+    },
+    {
+      "name": "ignoreRequestObject",
+      "invariant": "unsupportedParametersRejected",
+      "invariantId": "session/invariant/unsupported-parameters-rejected",
+      "summary": "request パラメーターを無視して、リクエストを受け付ける"
     },
     {
       "name": "ignoreVerifier",
@@ -9146,9 +9932,9 @@
       "reason": "選択を得られない場合のうち、利用者の取り消しだけを access_denied で失敗にする (cancelRequest)。prompt=select_account は prompt=none と併用できず、この併用は invalid_request で拒否する。取り消しで失敗することを確認する不変条件は無く、到達確認 (reachCancelled) で到達できることだけを確認する。"
     },
     {
-      "requirement": "oidc-core/token-request/oidc-request",
-      "lacks": "制約と不変条件",
-      "reason": "モデルのコードは、認可リクエストが OpenID Connect の認証リクエストか OAuth 2.0 の認可リクエストかを区別しない。ID Token も生成しないため、OpenID Connect の認証リクエストに対して発行されたコードかを確認する制約も不変条件も無い。"
+      "requirement": "rfc6749/authorization-endpoint/empty-as-omitted",
+      "lacks": "不変条件",
+      "reason": "response_type と scope は、空の値を無いものとして扱う (parameterError)。ほかのパラメーターの空の値は、HTTP のプラグインが規則に渡す前に除く。パラメーター全体について空の値を検査する不変条件は無い。"
     },
     {
       "requirement": "rfc6749/client-password/brute-force",
@@ -9174,11 +9960,6 @@
       "requirement": "rfc6749/token-error/invalid-client-401-must",
       "lacks": "制約と不変条件",
       "reason": "クライアント認証の失敗は invalid_client で表すが、モデルに HTTP の応答が無いため、401 と WWW-Authenticate を返す制約も、確認する不変条件も無い。"
-    },
-    {
-      "requirement": "rfc7636/code-challenge-method/unsupported-error",
-      "lacks": "制約と不変条件",
-      "reason": "モデルは code_challenge_method を持たず、S256 だけを扱う。対応しない変換方法を要求する入力が無いため、invalid_request を返す制約も、確認する不変条件も無い。"
     },
     {
       "requirement": "rfc7636/code-challenge/bind-to-code",
@@ -9241,10 +10022,6 @@
     {
       "requirement": "rfc6749/token-error/invalid-client-401-may",
       "reason": "MAY で、HTTP の応答がモデルに無いため、401 を返す処理が無い。"
-    },
-    {
-      "requirement": "rfc7636/code-challenge-method/default",
-      "reason": "OPTIONAL で RP が主体である。モデルは code_challenge_method を持たず、S256 だけを扱う。"
     },
     {
       "requirement": "rfc7636/code-challenge/required",

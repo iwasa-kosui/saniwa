@@ -27,10 +27,6 @@ export const notAppliedRequirements = [
     "MAY で、モデルの交換は redirect_uri を必ず持つため、未指定の場合を扱わない。",
   ),
   notApplied(
-    rq.pkceMethodDefault,
-    "OPTIONAL で RP が主体である。モデルは code_challenge_method を持たず、S256 だけを扱う。",
-  ),
-  notApplied(
     rq.pkceChallengeRequired,
     "RP が主体である。OP が code_challenge の無いリクエストを拒否する条件は、rfc7636/code-challenge/missing-error と設定が扱う。",
   ),

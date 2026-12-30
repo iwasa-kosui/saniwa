@@ -49,6 +49,13 @@ import {
   coreIdTokenIssUrl,
   coreIdTokenNonce,
   coreMaxAgeAuthTime,
+  coreScopeOpenid,
+  coreScopeUnknownIgnored,
+  coreTokenValidationOidcRequest,
+  pkceMethodDefault,
+  pkceUnsupportedTransform,
+  rfcParameterOnce,
+  rfcInvalidRequest,
 } from "./requirements.ts";
 
 export const operationOrder = defineDecision({
@@ -492,8 +499,8 @@ export const serverUris = defineDecision({
 
 export const parameterBounds = defineDecision({
   id: "saniwa/parameter/bounds",
-  title: "nonce は1文字以上512文字以下の ASCII とする",
-  reason: "保存する値の大きさに上限を設ける。規格は nonce の長さの上限を定めない。空の値は、パラメーターが無いものとして扱う。",
+  title: "nonce、scope、response_type、code_challenge_method の長さに上限を設ける",
+  reason: "読み込む値と保存する値の大きさに上限を設ける。規格は長さの上限を定めない。文字は ASCII に限る。上限を超える値は、形式に合わないパラメーターとして扱う。空の値は、パラメーターが無いものとして扱う。",
   relates: [coreIdTokenNonce],
 });
 
@@ -501,6 +508,36 @@ export const oidcRepresentatives = defineDecision({
   id: "saniwa/model/oidc-representatives",
   title: "ID Token と HTTP の応答に使う文字列を、代表値で検査する",
   reason: "規則は、これらの文字列を等価比較するか、そのまま写すだけである。一致する値と一致しない値があれば、判定の分岐をすべて通る。",
+});
+
+export const openidOnly = defineDecision({
+  id: "saniwa/scope/openid-only",
+  title: "openid を含まない認可リクエストは、invalid_scope で拒否する",
+  reason:
+    "scope に openid が無いときの動作を、Core は定めない。ID Token を返さない OAuth 2.0 の認可リクエストは扱わず、拒否する。発行したすべてのコードが、認証リクエストに対するものになる。openid 以外の値は理解しないため、無視する。",
+  relates: [coreScopeOpenid, coreScopeUnknownIgnored, coreTokenValidationOidcRequest],
+});
+
+export const s256Only = defineDecision({
+  id: "saniwa/pkce/s256-only",
+  title: "code_challenge_method は S256 だけに対応し、省略も拒否する",
+  reason:
+    "plain は、認可リクエストを読める攻撃者から認可コードを守れない。省略は plain を意味するため、code_challenge があって方法が無いリクエストも、対応しない方法の要求として invalid_request で拒否する。code_challenge が無ければ、方法だけがあっても無視する。",
+  relates: [pkceMethodDefault, pkceUnsupportedTransform],
+});
+
+export const malformedParameters = defineDecision({
+  id: "saniwa/parameter/malformed",
+  title: "形式に合わないパラメーターと重複したパラメーターは、invalid_request で拒否する",
+  reason:
+    "HTTP のリクエストを読む側は、値を規則の型に変換できないか、同じ名前のパラメーターが2つ以上あれば、その事実だけを規則に渡す。リダイレクトしてエラーを返せるかは宛先の検証で決まるため、規則が判定する。",
+  relates: [rfcParameterOnce, rfcInvalidRequest],
+});
+
+export const parameterOrder = defineDecision({
+  id: "saniwa/parameter/check-order",
+  title: "パラメーターは、形式、request と request_uri、response_type、scope、code_challenge_method の順に確かめる",
+  reason: "誤りが2つ以上あるとき、どのエラーを返すかを規格は定めない。いつも同じエラーを返すために順序を決める。宛先は、これらより先に確かめる。",
 });
 
 export const decisions = [
@@ -565,4 +602,8 @@ export const decisions = [
   serverUris,
   parameterBounds,
   oidcRepresentatives,
+  openidOnly,
+  s256Only,
+  malformedParameters,
+  parameterOrder,
 ] as const;

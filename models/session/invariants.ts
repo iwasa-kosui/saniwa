@@ -24,7 +24,7 @@ import * as rq from "./requirements.ts";
 import { effectiveApplicationType, loopbackHosts, parseRedirectUri, registeredClients } from "./redirect-uri.ts";
 import { idTokenLifetime, issuer } from "./id-token.ts";
 import { s256Challenge } from "./rules.ts";
-import { ApplicationType, ClientAuthentication, ClientCredentials, ClientId, CodeChallenge, CodeVerifier, Consent, Duration, Nonce, Operation, PkceRequirement, Prompt, RedirectError, RedirectUri, TokenState, UriParts, UriScheme } from "./types.ts";
+import { ApplicationType, ChallengeMethodParam, ClientAuthentication, ClientCredentials, ClientId, CodeChallenge, CodeVerifier, Consent, Duration, Failure, Nonce, Operation, PkceRequirement, Prompt, RedirectError, RedirectUri, RequestId, RequestObjectUse, RequestState, ResponseTypeParam, ScopeParam, TokenState, UriParts, UriScheme } from "./types.ts";
 import {
   cancellations,
   clock,
@@ -37,6 +37,7 @@ import {
   requests,
   sessions,
   settings,
+  submissions,
   tokens,
 } from "./world.ts";
 
@@ -286,6 +287,81 @@ export const grantAuthenticated = invariant(
         }),
       ),
     )),
+);
+
+type RequestX = ReturnType<typeof RequestId.lit>;
+const lacksOpenid = (rid: RequestX) =>
+  setLit(ScopeParam, ScopeParam.lit("openid"), ScopeParam.lit("openid profile")).contains(submissions.at(rid).get("scope")).not();
+const lacksS256 = (rid: RequestX) =>
+  submissions.at(rid).get("codeChallenge").neq(none(CodeChallenge)).and(submissions.at(rid).get("challengeMethod").neq(ChallengeMethodParam.lit("S256")));
+
+export const unsupportedParametersRejected = invariant(
+  "unsupportedParametersRejected",
+  {
+    id: "session/invariant/unsupported-parameters-rejected",
+    title:
+      "形式に合わないか重複したパラメーター、request、request_uri、code 以外の response_type、openid の無い scope、S256 以外の code_challenge_method を含むリクエストは、操作待ちにもコード発行済みにもならず、対応するエラーで失敗する",
+    basis: [
+      applies(rq.rfcParameterOnce),
+      applies(rq.coreRequestNotSupported),
+      applies(rq.coreRequestUriNotSupported),
+      applies(rq.rfcResponseTypeError),
+      applies(rq.rfcUnsupportedResponseType),
+      applies(rq.rfcInvalidScope),
+      applies(rq.coreTokenValidationOidcRequest),
+      applies(rq.pkceUnsupportedTransform),
+      byDecision(dc.openidOnly),
+      byDecision(dc.s256Only),
+      byDecision(dc.malformedParameters),
+      byDecision(dc.parameterOrder),
+    ],
+  },
+  requests.keys().forall("request", (rid) => {
+    const given = submissions.at(rid);
+    const wellFormed = given.get("malformed").not();
+    const uses = (use: "Absent" | "Request" | "RequestUri") => given.get("requestObject").eq(RequestObjectUse.of(use));
+    const accepted = wellFormed
+      .and(uses("Absent"))
+      .and(given.get("responseType").eq(ResponseTypeParam.lit("code")))
+      .and(lacksOpenid(rid).not())
+      .and(lacksS256(rid).not());
+    return matchSum(requests.at(rid).get("state"), {
+      Pending: () => accepted,
+      Issued: () => accepted,
+      Failed: arm("failure", (failure) =>
+        matchSum(failure, {
+          NotRedirected: () => bool(true),
+          Redirected: arm("error", (error) =>
+            error.eq(RedirectError.of("RequestNotSupported")).eq(wellFormed.and(uses("Request")))
+              .and(error.eq(RedirectError.of("RequestUriNotSupported")).eq(wellFormed.and(uses("RequestUri"))))
+              .and(error.eq(RedirectError.of("UnsupportedResponseType")).implies(given.get("responseType").eq(ResponseTypeParam.lit("token"))))
+              .and(error.eq(RedirectError.of("InvalidScope")).implies(lacksOpenid(rid)))
+              .and(
+                given.get("malformed").or(lacksS256(rid).and(uses("Absent")).and(lacksOpenid(rid).not()).and(given.get("responseType").eq(ResponseTypeParam.lit("code"))))
+                  .implies(error.eq(RedirectError.of("InvalidRequest"))),
+              )),
+        })),
+    });
+  }),
+);
+
+const redirectedWith = (rid: RequestX, error: "InvalidRequest" | "InvalidScope") =>
+  requests.at(rid).get("state").eq(RequestState.of("Failed", Failure.of("Redirected", RedirectError.of(error))));
+
+export const reachPlainRejected = reach(
+  "reachPlainRejected",
+  "code_challenge_method を省略したことだけを理由に、リクエストが invalid_request で失敗する",
+  requests.keys().exists("request", (rid) =>
+    submissions.at(rid).get("challengeMethod").eq(ChallengeMethodParam.lit(""))
+      .and(submissions.at(rid).get("codeChallenge").neq(none(CodeChallenge)))
+      .and(submissions.at(rid).get("malformed").not())
+      .and(submissions.at(rid).get("responseType").eq(ResponseTypeParam.lit("code")))
+      .and(redirectedWith(rid, "InvalidRequest"))),
+);
+export const reachNonOidcRejected = reach(
+  "reachNonOidcRejected",
+  "openid の無いリクエストが invalid_scope で失敗する",
+  requests.keys().exists("request", (rid) => redirectedWith(rid, "InvalidScope")),
 );
 
 export const idTokenBound = invariant(
@@ -841,7 +917,7 @@ export const invariants = [
   nonePendingNever, maxAgeHonored, hintHonored, sessionAtIssuance, foreignBrowserDenied, singleExchange,
   replayRevokesTokens, exchangeBound, maxAgeZeroAuthenticated, conflictRejected, invalidDestinationNotRedirected,
   redirectUriAllowed, webSecureScheme, portVariesOnlyForNativeLoopback, grantAuthenticated, revokedOnlyByAuthenticated,
-  pkceEnforced, idTokenBound,
+  pkceEnforced, idTokenBound, unsupportedParametersRejected,
 ] as const;
 
 export const reaches = [
@@ -849,5 +925,5 @@ export const reaches = [
   reachReplayRevoked, reachNoRedirect, reachLoginConsent, reachSelectLogin, reachMaxAge, reachMaxAgeStale,
   reachMaxAgeZero, reachMaxAgeZeroConsent, reachMaxAgeZeroTabs, reachHint, reachHintMismatch, reachTwoRequests, reachCancelled, reachLogoutMidway, reachCodeExpired,
   reachConflictRejected, reachSelectLoginConsent, reachMaxAgeHint, reachLoginHint, reachCustomScheme, reachLoopbackPortExchange,
-  reachPublicExchange, reachBasicExchange, reachPostExchange, reachExchangeWithoutPkce, reachPkceMissing, reachIdTokenNonce,
+  reachPublicExchange, reachBasicExchange, reachPostExchange, reachExchangeWithoutPkce, reachPkceMissing, reachIdTokenNonce, reachPlainRejected, reachNonOidcRejected,
 ] as const;

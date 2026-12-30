@@ -1936,6 +1936,123 @@ export const coreIdTokenRs256 = defineRequirement({
   condition: "ID Token に署名しない登録だけを許す OP を除く",
 });
 
+export const coreScopeOpenid = defineRequirement({
+  id: "oidc-core/scope/openid",
+  title: "認証リクエストに openid の scope を含める",
+  document: oidcCore,
+  section: "3.1.2.1",
+  url: "https://openid.net/specs/openid-connect-core-1_0.html#AuthRequest",
+  keyword: "MUST",
+  quote: "OpenID Connect requests MUST contain the openid scope value.",
+  quoteVerified: true,
+  subject: "RP",
+  condition: "認証リクエストを送るとき",
+});
+
+export const coreScopeUnknownIgnored = defineRequirement({
+  id: "oidc-core/scope/unknown-ignored",
+  title: "理解しない scope の値を無視する",
+  document: oidcCore,
+  section: "3.1.2.1",
+  url: "https://openid.net/specs/openid-connect-core-1_0.html#AuthRequest",
+  keyword: "SHOULD",
+  quote: "Scope values used that are not understood by an implementation SHOULD be ignored.",
+  quoteVerified: true,
+  subject: "明示なし",
+  condition: "理解しない scope の値を受け取ったとき",
+});
+
+export const coreRequestNotSupported = defineRequirement({
+  id: "oidc-core/request-object/request-not-supported",
+  title: "request パラメーターに対応しなければ request_not_supported を返す",
+  document: oidcCore,
+  section: "6.1",
+  url: "https://openid.net/specs/openid-connect-core-1_0.html#RequestObject",
+  keyword: "MUST",
+  quote: "Should an OP not support this parameter and an RP uses it, the OP MUST return the request_not_supported error.",
+  quoteVerified: true,
+  subject: "OP",
+  condition: "対応しない request パラメーターを受け取ったとき",
+});
+
+export const coreRequestUriNotSupported = defineRequirement({
+  id: "oidc-core/request-object/request-uri-not-supported",
+  title: "request_uri パラメーターに対応しなければ request_uri_not_supported を返す",
+  document: oidcCore,
+  section: "6.2",
+  url: "https://openid.net/specs/openid-connect-core-1_0.html#RequestUriParameter",
+  keyword: "MUST",
+  quote: "Should an OP not support this parameter and an RP uses it, the OP MUST return the request_uri_not_supported error.",
+  quoteVerified: true,
+  subject: "OP",
+  condition: "対応しない request_uri パラメーターを受け取ったとき",
+});
+
+export const rfcResponseTypeError = defineRequirement({
+  id: "rfc6749/response-type/missing-or-unknown",
+  title: "response_type が無いか理解できなければエラー応答を返す",
+  document: rfc6749,
+  section: "3.1.1",
+  url: "https://www.rfc-editor.org/rfc/rfc6749.html#section-3.1.1",
+  keyword: "MUST",
+  quote: "If an authorization request is missing the \"response_type\" parameter, or if the response type is not understood, the authorization server MUST return an error response as described in Section 4.1.2.1.",
+  quoteVerified: true,
+  subject: "OP",
+  condition: "response_type が無いか理解できないとき",
+});
+
+export const rfcUnsupportedResponseType = defineRequirement({
+  id: "rfc6749/error-response/unsupported-response-type",
+  title: "unsupported_response_type の定義",
+  document: rfc6749,
+  section: "4.1.2.1",
+  url: "https://www.rfc-editor.org/rfc/rfc6749.html#section-4.1.2.1",
+  keyword: "語なし",
+  quote: "The authorization server does not support obtaining an authorization code using this method.",
+  quoteVerified: true,
+  subject: "明示なし",
+  condition: "unsupported_response_type の定義",
+});
+
+export const rfcInvalidScope = defineRequirement({
+  id: "rfc6749/error-response/invalid-scope",
+  title: "invalid_scope の定義",
+  document: rfc6749,
+  section: "4.1.2.1",
+  url: "https://www.rfc-editor.org/rfc/rfc6749.html#section-4.1.2.1",
+  keyword: "語なし",
+  quote: "The requested scope is invalid, unknown, or malformed.",
+  quoteVerified: true,
+  subject: "明示なし",
+  condition: "invalid_scope の定義",
+});
+
+export const rfcParameterOnce = defineRequirement({
+  id: "rfc6749/authorization-endpoint/parameter-once",
+  title: "パラメーターを2回以上含めない",
+  document: rfc6749,
+  section: "3.1",
+  url: "https://www.rfc-editor.org/rfc/rfc6749.html#section-3.1",
+  keyword: "MUST NOT",
+  quote: "Request and response parameters MUST NOT be included more than once.",
+  quoteVerified: true,
+  subject: "明示なし",
+  condition: "認可エンドポイントのリクエストと応答",
+});
+
+export const rfcParameterEmpty = defineRequirement({
+  id: "rfc6749/authorization-endpoint/empty-as-omitted",
+  title: "値の無いパラメーターを、無いものとして扱う",
+  document: rfc6749,
+  section: "3.1",
+  url: "https://www.rfc-editor.org/rfc/rfc6749.html#section-3.1",
+  keyword: "MUST",
+  quote: "Parameters sent without a value MUST be treated as if they were omitted from the request.",
+  quoteVerified: true,
+  subject: "明示なし",
+  condition: "値の無いパラメーターを受け取ったとき",
+});
+
 export const requirements = [
   coreRequestValidation,
   coreRequestValidationError,
@@ -2085,4 +2202,13 @@ export const requirements = [
   coreIdTokenNonceUntouched,
   coreIdTokenSigned,
   coreIdTokenRs256,
+  coreScopeOpenid,
+  coreScopeUnknownIgnored,
+  coreRequestNotSupported,
+  coreRequestUriNotSupported,
+  rfcResponseTypeError,
+  rfcUnsupportedResponseType,
+  rfcInvalidScope,
+  rfcParameterOnce,
+  rfcParameterEmpty,
 ] as const;

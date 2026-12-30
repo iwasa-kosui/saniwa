@@ -85,6 +85,7 @@ import { clientAuthenticated, clientAuthFns, pkceRequired } from "./client-auth.
 import * as dec from "./decisions.ts";
 import { effectiveApplicationType, interpretUri, redirectUriFns, redirectUriMatches, registeredClients, uriExactMatch } from "./redirect-uri.ts";
 import { idTokenClaimsOf, idTokenFns, interpretServerUri } from "./id-token.ts";
+import { parameterError, parameterFns } from "./parameters.ts";
 import * as rq from "./requirements.ts";
 
 const param = <A>(name: string, t: T<A>): P<A> => [name, t];
@@ -893,6 +894,19 @@ export const startRequest = fn5(
         arm("reason", (reason) => failed(setLit(Prompt), Failure.of("NotRedirected", reason))),
       ),
       None: () =>
+        matchOption(parameterError.call(params), {
+        Some: because(
+          {
+            id: "session/start/parameter-rejected",
+            title: "宛先が正しく、ほかのパラメーターを受け付けられなければ、そのエラーをリダイレクトで返す失敗にする",
+            basis: [
+              partial(rq.coreRequestValidationError, "検証で見つけるエラーのうち、形式、response_type、scope、request、request_uri、code_challenge_method の誤りだけを扱う。"),
+              byDecision(dec.parameterOrder),
+            ],
+          },
+          arm("error", (error) => failed(setLit(Prompt), Failure.of("Redirected", error))),
+        ),
+        None: () =>
         matchResult(parsePrompt.call(params.get("prompt")), {
           Err: because(
             {
@@ -945,6 +959,7 @@ export const startRequest = fn5(
                   )),
               ),
             )),
+        }),
         }),
     });
   },
@@ -1657,7 +1672,7 @@ export const grantOf = fn4(
 );
 
 export const ruleFns = [
-  s256Challenge, codeLifetimeAllowed, ...redirectUriFns, ...clientAuthFns, ...idTokenFns, checkDestination, promptOfToken, parsePrompt, hasPromptConflict, effectivePrompts,
+  s256Challenge, codeLifetimeAllowed, ...redirectUriFns, ...clientAuthFns, ...idTokenFns, ...parameterFns, checkDestination, promptOfToken, parsePrompt, hasPromptConflict, effectivePrompts,
   hintMismatch, candidates, soleCandidate, needsCreate, needsSelect, promptedLogin, sessionMissing, expiredAuth,
   authenticatedInRequest, authStale, needsLogin, consentPrompted, consentMissing, needsConsent, nextOperation, errorFor, authTimeOf, authorize,
   startRequest, originMatches, acceptOperation, settle, authenticationFor, selectAccount, loginAccount, giveConsent, registerAccount,

@@ -94,6 +94,43 @@ export const Nonce = defineString("Nonce", {
     basis: [byDecision(parameterBounds)],
   },
 });
+export const ScopeParam = defineString("ScopeParam", {
+  charset: "ascii",
+  maxLength: 1024,
+  constraint: {
+    id: "session/scope-param/format",
+    title: "scope は1024文字以下の ASCII の文字列である。空文字列は、パラメーターが無いことを表す",
+    basis: [byDecision(parameterBounds)],
+  },
+});
+export const ScopeToken = defineString("ScopeToken", {
+  charset: "ascii",
+  maxLength: 1024,
+  constraint: {
+    id: "session/scope-token/format",
+    title: "scope の1つの値は1024文字以下の ASCII の文字列である",
+    basis: [byDecision(parameterBounds)],
+  },
+});
+export const ResponseTypeParam = defineString("ResponseTypeParam", {
+  charset: "ascii",
+  maxLength: 64,
+  constraint: {
+    id: "session/response-type/format",
+    title: "response_type は64文字以下の ASCII の文字列である。空文字列は、パラメーターが無いことを表す",
+    basis: [byDecision(parameterBounds)],
+  },
+});
+export const ChallengeMethodParam = defineString("ChallengeMethodParam", {
+  charset: "ascii",
+  maxLength: 64,
+  constraint: {
+    id: "session/challenge-method/format",
+    title: "code_challenge_method は64文字以下の ASCII の文字列である。空文字列は、パラメーターが無いことを表す",
+    basis: [byDecision(parameterBounds)],
+  },
+});
+export const RequestObjectUse = defineEnum("RequestObjectUse", ["Absent", "Request", "RequestUri"]);
 export const ServerUri = defineUri("ServerUri", {
   constraint: {
     id: "session/server-uri/absolute",
@@ -140,6 +177,10 @@ export const RedirectError = defineEnum("RedirectError", [
   "AccountSelectionRequired",
   "ConsentRequired",
   "AccessDenied",
+  "UnsupportedResponseType",
+  "InvalidScope",
+  "RequestNotSupported",
+  "RequestUriNotSupported",
 ]);
 export const NoRedirectReason = defineEnum("NoRedirectReason", ["UnknownClient", "MismatchedRedirectUri"], { failureReason: true });
 export const PromptError = defineEnum("PromptError", ["UnknownValue"]);
@@ -241,7 +282,12 @@ export const StartParams = defineRecord("StartParams", {
   maxAge: optionOf(Duration),
   idTokenHint: optionOf(AccountId),
   codeChallenge: optionOf(CodeChallenge),
+  challengeMethod: ChallengeMethodParam,
   nonce: optionOf(Nonce),
+  responseType: ResponseTypeParam,
+  scope: ScopeParam,
+  requestObject: RequestObjectUse,
+  malformed: boolT,
 });
 
 export const Code = defineRecord("Code", {
@@ -332,6 +378,6 @@ export const allTypes = [
   ExchangeInput, Decision, Authorization, Event, Cancellation, Issuance, Grant,
   ApplicationType, UriError, UriScheme, UriHost, UriPath, UriQuery, UriUserinfo, UriPort, UriFragment, SchemeLabel, HostLabel, UriParts,
   PkceRequirement, OpSettings, ClientSecret, ClientAuthentication, ClientCredentials, ClientRegistration,
-  Nonce, ServerUri, IdTokenClaims,
+  Nonce, ServerUri, IdTokenClaims, ScopeParam, ScopeToken, ResponseTypeParam, ChallengeMethodParam, RequestObjectUse,
   ...registrationKit.types,
 ] as const;

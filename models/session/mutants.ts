@@ -22,7 +22,19 @@ const dropPartComparison = (name: string, part: string, summary: string, target:
       e.kind === "binary" && e.op === "eq" && e.left.kind === "field" && e.left.name === part ? constantTrue : e),
 });
 
+const ignoreCheck = (name: string, summary: string, id: string): Mutation => ({
+  name,
+  target: "unsupportedParametersRejected",
+  summary,
+  apply: (m) => rewriteFnBody(m, "parameterError", (e) => (e.kind === "constraint" && e.constraint.id === id ? constantFalse : e)),
+});
+
 export const mutants: readonly Mutation[] = [
+  stub("acceptPlain", "unsupportedParametersRejected", "code_challenge_method が plain か無くても、リクエストを受け付ける", "challengeMethodSupported", () => constantTrue),
+  stub("acceptNonOidc", "unsupportedParametersRejected", "scope に openid が無くても、リクエストを受け付ける", "includesOpenid", () => constantTrue),
+  ignoreCheck("acceptMalformed", "形式に合わないか重複したパラメーターがあっても、リクエストを受け付ける", "session/parameter/malformed"),
+  ignoreCheck("acceptUnknownResponseType", "code 以外の response_type を受け付ける", "session/parameter/response-type-code"),
+  ignoreCheck("ignoreRequestObject", "request パラメーターを無視して、リクエストを受け付ける", "session/parameter/request-object"),
   {
     name: "dropNonce",
     target: "idTokenBound",
