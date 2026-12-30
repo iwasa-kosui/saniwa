@@ -328,6 +328,7 @@ describe("差分テストの感度", () => {
   });
 
   // 故障ごとにビルドすると遅い。すべての故障を条件つきで埋め込み、環境変数で1つを選ぶ
+  // 秘密どうしの比較は、モデルの規則に現れない。「モデルに現れない式」の試験で故障を確かめる
   const breakages: readonly (readonly [string, string, (broken: string) => string])[] = [
     ["集合が要素を見つけない", "_, found := s.loaded().items[key]", (b) => `_, found := s.loaded().items[key]\n\tfound = found && !${b}`],
     ["和集合が右側を捨てる", "found.putAll(added)", (b) => `if !${b} {\n\t\tfound.putAll(added)\n\t}`],
@@ -337,7 +338,6 @@ describe("差分テストの感度", () => {
     ["文字列の分割が最初の要素だけを返す", "parts := strings.Split(text.String(), separator)\n", (b) => `parts := strings.Split(text.String(), separator)\n\tif ${b} {\n\t\tparts = parts[:1]\n\t}\n`],
     ["集合の畳み込みが途中の結果を忘れる", "range set.All() {\n\t\tresult =", (b) => `range set.All() {\n\t\tif ${b} {\n\t\t\tresult = init\n\t\t}\n\t\tresult =`],
     ["列の畳み込みが途中の結果を忘れる", "range list.All() {\n\t\tresult =", (b) => `range list.All() {\n\t\tif ${b} {\n\t\t\tresult = init\n\t\t}\n\t\tresult =`],
-    ["秘密の比較が常に一致する", "subtle.ConstantTimeCompare(left[:], right[:]) == 1", (b) => `(subtle.ConstantTimeCompare(left[:], right[:]) == 1 || ${b})`],
     ["構成子の判定が常に成り立つ", "return matched\n", (b) => `return matched || ${b}\n`],
     ["加算を間違える", "i.Int64() + other.Int64()", (b) => `i.Int64() + other.Int64() + map[bool]int64{true: 1}[${b}]`],
   ];
@@ -480,13 +480,14 @@ describe("合成したモジュールの生成", () => {
   const int = (value: number): Expr => ({ kind: "int", value });
   const ref = (name: string): Expr => ({ kind: "ref", name: ident(name) });
   const bin = (op: Extract<Expr, { readonly kind: "binary" }>["op"], left: Expr, right: Expr): Expr => ({ kind: "binary", op, left, right });
-  const types: readonly TypeDecl[] = sessionModule.types.filter((t) => t.name === "CodeState" || t.name === "TokenId");
+  const types: readonly TypeDecl[] = sessionModule.types.filter((t) => ["CodeState", "TokenId", "ClientSecret"].includes(t.name));
   const stateType = typeName("CodeState");
   const issued = variantName("Issued");
   const usedState = variantName("Used");
   const state: Expr = { kind: "variant", type: stateType, name: issued };
   const intTy = { kind: "int" } as const;
   const boolTy = { kind: "bool" } as const;
+  const secretTy = { kind: "named", name: typeName("ClientSecret") } as const;
   const stateTy = { kind: "named", name: stateType } as const;
   const fn = (name: string, params: FnDef["params"], returns: FnDef["returns"], body: Expr): FnDef => ({ name: ident(name), summary: "確認用", params, returns, body });
 
@@ -522,6 +523,7 @@ describe("合成したモジュールの生成", () => {
     fn("maps", [{ name: ident("n"), ty: intTy }], intTy, {
       kind: "mapGet", map: { kind: "mapLit", key: boolTy, value: intTy, entries: [{ key: { kind: "bool", value: true }, value: ref("n") }] }, key: bin("eq", ref("n"), int(1)),
     }),
+    fn("sameSecret", [{ name: ident("a"), ty: secretTy }, { name: ident("b"), ty: secretTy }], boolTy, bin("eq", ref("a"), ref("b"))),
     fn("results", [{ name: ident("r"), ty: { kind: "result", ok: stateTy, err: intTy } }], { kind: "result", ok: intTy, err: stateTy }, {
       kind: "match", scrutinee: ref("r"), scrutineeTy: { kind: "result", ok: stateTy, err: intTy },
       branches: [
@@ -539,7 +541,9 @@ describe("合成したモジュールの生成", () => {
     const r = emitGo(small, { configurable: [], environment: [] });
     if (!r.ok) throw new Error(JSON.stringify(r.error));
     const dir = path.join(root, "synthetic");
-    const requested = casesOf(small, r.value.functions, 200);
+    // 生成器が作る秘密は1種類なので、異なる秘密の組を足す
+    const secrets = ["a".repeat(43), `${"a".repeat(42)}b`, "a".repeat(44)];
+    const requested = [...casesOf(small, r.value.functions, 200), ...secrets.flatMap((x) => secrets.map((y) => ({ fn: "sameSecret", args: [x, y] })))];
     const declared = r.value.files.get("session/types.go") ?? "";
     const binary = buildHarness(dir, r.value.files, harnessSource({ model: small, functions: r.value.functions, configurable: [] }, declared));
     expect(runTool("gofmt", ["-l", "value", "session"], dir)).toBe("");
@@ -548,5 +552,14 @@ describe("合成したモジュールの生成", () => {
     const actual = responseKeys(runTool(binary, [], dir, requestLines(requested)));
     expect(actual).toEqual(expected);
     expect(actual).toContain(failed);
+
+    // 秘密の比較が常に一致する故障を、検出できる
+    const runtime = r.value.files.get("value/value.go") ?? "";
+    const comparison = "subtle.ConstantTimeCompare(left[:], right[:]) == 1";
+    expect(runtime.split(comparison)).toHaveLength(2);
+    const broken = new Map([...r.value.files, ["value/value.go", runtime.replace(comparison, `(${comparison} || true)`)]]);
+    const brokenBinary = buildHarness(path.join(root, "synthetic-broken"), broken, harnessSource({ model: small, functions: r.value.functions, configurable: [] }, declared));
+    const wrong = responseKeys(runTool(brokenBinary, [], dir, requestLines(requested)));
+    expect([...new Set(requested.filter((_, i) => wrong[i] !== expected[i]).map((c) => c.fn))]).toEqual(["sameSecret"]);
   }, 120_000);
 });

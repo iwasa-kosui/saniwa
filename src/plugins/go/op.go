@@ -34,7 +34,7 @@ const (
 
 var (
 	formTypePattern = regexp.MustCompile(`^(?i:application/x-www-form-urlencoded) *(?:;|$)`)
-	browserPattern  = regexp.MustCompile(`^[A-Za-z0-9_-]{43}$`)
+	bearerPattern   = regexp.MustCompile(`(?is)^bearer(?: +(.*))?$`)
 	digitsPattern   = regexp.MustCompile(`^[0-9]+$`)
 )
 
@@ -82,6 +82,10 @@ type Host struct {
 	// Interact は、操作の画面を返す。画面から操作の結果を受け取ったら、Login などの操作を呼ぶ。
 	// 画面のフォームには、CSRF を防ぐ値を Host が付ける。
 	Interact func(ctx context.Context, interaction Interaction) (Response, error)
+	// Claims は、UserInfo で返すクレームの値を渡す。names は、利用者が同意した範囲のクレームである。ほかの名前の値は、渡しても返さない。
+	// 値の無いクレームは省く。JSON にすると null か空文字列になる値も、無いものとする。
+	// アカウントがもう無ければ found を false にする。アクセストークンは使えなくなる。
+	Claims func(ctx context.Context, account session.AccountId, names value.Set[session.ClaimName]) (claims map[string]any, found bool, err error)
 	// ShowError は、リダイレクトできない失敗の画面を返す。nil なら、文字だけの応答を返す。
 	ShowError func(page session.ErrorPage) Response
 	// OnError は、予期しない失敗を記録する。利用者には理由を返さない。並行に呼ばれる。
@@ -110,6 +114,15 @@ type Options struct {
 	MaxBodyBytes int64
 }
 
+// CreateClientSecret は、新しい client_secret を作る。secret は、クライアントに1回だけ渡す。登録には digest を使う。
+func CreateClientSecret(plugins standard.Plugins) (secret session.ClientSecret, digest session.SecretDigest, err error) {
+	secret, err = session.ParseClientSecret(plugins.NewID())
+	if err != nil {
+		return session.ClientSecret{}, session.SecretDigest{}, err
+	}
+	return secret, plugins.Externs.DigestClientSecret(secret), nil
+}
+
 // Reason は、操作を拒否した理由である。session.Refusal の値か、UnknownRequest である。
 type Reason string
 
@@ -130,7 +143,7 @@ func (Refused) isActed()   {}
 
 type endpoint func(r *http.Request, query, body string) (Response, error)
 
-// Provider は、認可、トークン、JWK Set、メタデータのエンドポイントである。ほかのパスには 404 を返す。New で作る。
+// Provider は、認可、トークン、UserInfo、JWK Set、メタデータのエンドポイントである。ほかのパスには 404 を返す。New で作る。
 type Provider struct {
 	options  Options
 	core     *session.Provider
@@ -140,7 +153,7 @@ type Provider struct {
 
 // New は、設定が条件に反すればエラーを返す。プラグインに書き忘れがあれば panic する。
 func New(options Options) (*Provider, error) {
-	if options.Signer == nil || options.Host.Interact == nil {
+	if options.Signer == nil || options.Host.Interact == nil || options.Host.Claims == nil {
 		panic("プラグインが足りません")
 	}
 	if options.MaxBodyBytes < 0 {
@@ -170,6 +183,7 @@ func New(options Options) (*Provider, error) {
 	}{
 		{authorizationPath, p.authorizationEndpoint(authorizationPath)},
 		{pathOf(metadata.TokenEndpoint), p.tokenEndpoint},
+		{pathOf(metadata.UserinfoEndpoint), p.userInfoEndpoint},
 		{pathOf(metadata.JwksUri), published(func() any { return options.Signer.JWKS() })},
 		{strings.TrimSuffix(pathOf(metadata.Issuer), "/") + discoverySuffix, published(func() any { return metadataOf(metadata) })},
 	} {
@@ -266,17 +280,18 @@ func isForm(r *http.Request) bool {
 	return formTypePattern.MatchString(contentType)
 }
 
-func browserOf(r *http.Request) (session.BrowserId, bool) {
+// browserOf は、Cookie の値を秘密とし、保存する状態に渡すダイジェストだけを返す。
+func (p *Provider) browserOf(r *http.Request) (session.BrowserId, bool) {
 	for _, pair := range strings.Split(latin1(strings.Join(r.Header["Cookie"], "; ")), ";") {
 		name, id, found := strings.Cut(strings.Trim(pair, " \t\n\v\f\r\u00a0"), "=")
 		if !found || name != browserCookie {
 			continue
 		}
-		if !browserPattern.MatchString(id) {
+		secret, err := session.ParseBrowserSecret(id)
+		if err != nil {
 			return session.BrowserId{}, false
 		}
-		browser, err := session.ParseBrowserId(id)
-		return browser, err == nil
+		return p.core.BrowserIdOf(secret), true
 	}
 	return session.BrowserId{}, false
 }
@@ -292,7 +307,7 @@ func redirectResponse(redirect session.AuthorizationRedirect) Response {
 	parameters := []parameter{}
 	switch result := redirect.Result.(type) {
 	case session.AuthorizationResultCodeIssued:
-		parameters = append(parameters, parameter{"code", result.Value.String()})
+		parameters = append(parameters, parameter{"code", result.Value.Reveal()})
 	case session.AuthorizationResultErrorReturned:
 		parameters = append(parameters, parameter{"error", result.Value.String()})
 	default:
@@ -315,7 +330,7 @@ type view struct {
 	next     session.Decision // 操作待ちでなければ nil
 }
 
-func (p *Provider) viewOf(ctx context.Context, requestID session.RequestId) (view, error) {
+func (p *Provider) viewOf(ctx context.Context, requestID session.RequestId, issued value.Option[session.AuthorizationCode]) (view, error) {
 	var seen view
 	found := false
 	err := p.options.Plugins.Store.Update(ctx, func(state session.SessionState) (session.SessionState, bool) {
@@ -324,7 +339,7 @@ func (p *Provider) viewOf(ctx context.Context, requestID session.RequestId) (vie
 			return state, false
 		}
 		request := state.Requests.Get(requestID)
-		response := p.core.AuthorizationResponse(request)
+		response := p.core.AuthorizationResponse(request, issued)
 		var next session.Decision
 		if interact, ok := response.(session.AuthorizationResponseInteract); ok {
 			loggedIn := value.MapOf[session.AccountId, value.Int]()
@@ -344,10 +359,11 @@ func (p *Provider) viewOf(ctx context.Context, requestID session.RequestId) (vie
 }
 
 // advance は、操作が残っていれば画面を、終わっていれば認可応答を返す。
-func (p *Provider) advance(ctx context.Context, requestID session.RequestId) (Response, error) {
+// 認可コードは保存しないため、発行した操作の入力から issued に渡し、この場でだけ返す。
+func (p *Provider) advance(ctx context.Context, requestID session.RequestId, issued value.Option[session.AuthorizationCode]) (Response, error) {
 	// コードの発行の直前に認証が古くなれば、発行は拒否され、もう一度操作を求める
 	for range 3 {
-		seen, err := p.viewOf(ctx, requestID)
+		seen, err := p.viewOf(ctx, requestID, issued)
 		if err != nil {
 			return Response{}, err
 		}
@@ -363,8 +379,12 @@ func (p *Provider) advance(ctx context.Context, requestID session.RequestId) (Re
 		default:
 			panic(value.Unexpected(response))
 		}
-		if _, err := p.provider.CompleteAction(ctx, standard.CompleteActionInput{Rid: requestID}); err != nil {
+		completed, err := p.provider.CompleteAction(ctx, standard.CompleteActionInput{Rid: requestID})
+		if err != nil {
 			return Response{}, err
+		}
+		if value.Is[session.CompleteActionOutcomeApplied](completed.Outcome) {
+			issued = value.Some(completed.Params.AuthorizationCode)
 		}
 	}
 	return Response{}, errors.New("認可リクエストを完了できません")
@@ -449,22 +469,23 @@ func (p *Provider) authorize(r *http.Request, query string) (Response, error) {
 	f := parseForm(query)
 	client, ok := read(f, "client_id", session.ParseClientId).Get()
 	if !ok {
-		return p.showError(p.core.ErrorPage(session.NoRedirectReasonUnknownClient)), nil
+		return p.showError(p.core.ErrorPage(session.PageReasonUnknownClient)), nil
 	}
 	uri, ok := read(f, "redirect_uri", session.ParseRedirectUri).Get()
 	if !ok {
-		return p.showError(p.core.ErrorPage(session.NoRedirectReasonMismatchedRedirectUri)), nil
+		return p.showError(p.core.ErrorPage(session.PageReasonMismatchedRedirectUri)), nil
 	}
 	if mode, ok := f.raw("response_mode"); ok && mode != "query" {
 		f.malformed = true
 	}
-	browser, known := browserOf(r)
+	browser, known := p.browserOf(r)
+	var created session.BrowserSecret // known なら使わない
 	if !known {
-		created, err := session.ParseBrowserId(p.options.Plugins.NewID())
+		secret, err := session.ParseBrowserSecret(p.options.Plugins.NewID())
 		if err != nil {
 			return Response{}, err
 		}
-		browser = created
+		created, browser = secret, p.core.BrowserIdOf(secret)
 	}
 	input := standard.StartRequestActionInput{
 		Browser:         browser,
@@ -490,11 +511,11 @@ func (p *Provider) authorize(r *http.Request, query string) (Response, error) {
 	if !value.Is[session.StartRequestActionOutcomeApplied](started.Outcome) {
 		return Response{}, errors.New("認可リクエストを開始できません")
 	}
-	response, err := p.advance(r.Context(), started.Params.Rid)
+	response, err := p.advance(r.Context(), started.Params.Rid, value.Some(started.Params.AuthorizationCode))
 	if err != nil || known {
 		return response, err
 	}
-	return response.with("Set-Cookie", browserCookie+"="+browser.String()+"; Path=/; Secure; HttpOnly; SameSite=Lax"), nil
+	return response.with("Set-Cookie", browserCookie+"="+created.Reveal()+"; Path=/; Secure; HttpOnly; SameSite=Lax"), nil
 }
 
 func (p *Provider) tokenError(reason session.TokenError) (Response, error) {
@@ -525,7 +546,7 @@ func (p *Provider) tokenEndpoint(r *http.Request, _, body string) (Response, err
 		Client:      client.client,
 		Credentials: client.credentials,
 		GrantType:   readOrEmpty(f, "grant_type", session.ParseGrantTypeParam),
-		Code:        read(f, "code", session.ParseCodeId),
+		Code:        read(f, "code", session.ParseAuthorizationCode),
 		RedirectUri: read(f, "redirect_uri", session.ParseRedirectUri),
 		Verifier:    read(f, "code_verifier", session.ParseCodeVerifier),
 	}
@@ -549,24 +570,26 @@ func (p *Provider) tokenEndpoint(r *http.Request, _, body string) (Response, err
 	case session.ExchangeActionOutcomeAppliedWithError:
 		return p.tokenError(p.core.TokenErrorOf(value.Some(outcome.Value.Error)))
 	case session.ExchangeActionOutcomeApplied:
-		return p.issued(r.Context(), exchanged.Params.TokenId, outcome.Value.Tokens.Get(exchanged.Params.TokenId))
+		accessToken := exchanged.Params.AccessToken
+		return p.issued(r.Context(), accessToken, outcome.Value.Tokens.Get(p.core.TokenIdOf(accessToken)), outcome.Value.Clock)
 	default:
 		panic(value.Unexpected(outcome))
 	}
 }
 
-func (p *Provider) issued(ctx context.Context, tokenID session.TokenId, token session.Token) (Response, error) {
+func (p *Provider) issued(ctx context.Context, accessToken session.AccessToken, token session.Token, now value.Int) (Response, error) {
 	idToken, err := p.options.Signer.Sign(ctx, claimsOf(token.IdToken))
 	if err != nil {
 		return Response{}, err
 	}
-	r := p.core.TokenResponse(tokenID)
+	r := p.core.TokenResponse(accessToken, token, now)
 	response, err := jsonOf(statusOf(r.Status), struct {
 		AccessToken string `json:"access_token"`
 		TokenType   string `json:"token_type"`
+		ExpiresIn   int64  `json:"expires_in"`
 		Scope       string `json:"scope"`
 		IDToken     string `json:"id_token"`
-	}{r.AccessToken.String(), r.TokenType.String(), r.Scope.String(), idToken})
+	}{r.AccessToken.Reveal(), r.TokenType.String(), r.ExpiresIn.Int64(), strings.Join(sorted(r.Scope), " "), idToken})
 	if err != nil {
 		return Response{}, err
 	}
@@ -585,6 +608,125 @@ func published(item func() any) endpoint {
 		}
 		return response.with("Access-Control-Allow-Origin", "*"), nil
 	}
+}
+
+// shared は、Cookie を使わないので、どのオリジンにも応答を読ませる。
+func shared(r Response) Response {
+	return r.with("Access-Control-Allow-Origin", "*").with("Access-Control-Expose-Headers", "WWW-Authenticate")
+}
+
+func (p *Provider) bearerError(reason session.BearerError) Response {
+	r := p.core.BearerErrorResponse(reason)
+	return shared(Response{Status: statusOf(r.Status), Header: http.Header{
+		"Www-Authenticate": {r.Challenge.String()},
+		"Cache-Control":    {r.CacheControl.String()},
+	}})
+}
+
+// bearerOf は、Authorization ヘッダーが Bearer なら、続く値を返す。ほかの方式は、アクセストークンの無いリクエストとして扱う。
+func bearerOf(r *http.Request) (string, bool) {
+	authorization, _ := firstHeader(r, "Authorization")
+	found := bearerPattern.FindStringSubmatch(authorization)
+	if found == nil {
+		return "", false
+	}
+	return found[1], true
+}
+
+func presentedOf(r *http.Request, query, body string) session.BearerParams {
+	if r.Method != http.MethodPost || !isForm(r) {
+		body = ""
+	}
+	f := parseForm(body)
+	text, inHeader := bearerOf(r)
+	params := session.BearerParams{
+		Malformed: f.malformed || parseForm(query).has("access_token") || inHeader && f.has("access_token"),
+		Token:     session.PresentedTokenNoToken{},
+	}
+	given := inHeader
+	if !inHeader {
+		text, given = f.raw("access_token")
+	}
+	if !given {
+		return params
+	}
+	if token, err := session.ParseAccessToken(text); err == nil {
+		params.Token = session.PresentedTokenReadableToken{Value: token}
+	} else {
+		params.Token = session.PresentedTokenUnreadableToken{}
+	}
+	return params
+}
+
+func (p *Provider) userInfoEndpoint(r *http.Request, query, body string) (Response, error) {
+	switch r.Method {
+	case http.MethodOptions:
+		return Response{Status: http.StatusNoContent, Header: http.Header{
+			"Access-Control-Allow-Origin":  {"*"},
+			"Access-Control-Allow-Methods": {"GET, POST"},
+			"Access-Control-Allow-Headers": {"Authorization, Content-Type"},
+		}}, nil
+	case http.MethodGet, http.MethodPost:
+		return p.userInfo(r, query, body)
+	default:
+		return notAllowed("GET, POST, OPTIONS")
+	}
+}
+
+func (p *Provider) userInfo(r *http.Request, query, body string) (Response, error) {
+	tokenID, reason, ok := p.core.CheckBearerRequest(presentedOf(r, query, body)).Get()
+	if !ok {
+		return p.bearerError(reason), nil
+	}
+	found := value.None[session.Token]()
+	if err := p.options.Plugins.Store.Update(r.Context(), func(state session.SessionState) (session.SessionState, bool) {
+		found = value.None[session.Token]()
+		if state.Tokens.Has(tokenID) {
+			found = value.Some(state.Tokens.Get(tokenID))
+		}
+		return state, false
+	}); err != nil {
+		return Response{}, err
+	}
+	info, reason, ok := p.core.UserInfo(found, p.options.Plugins.Clock()).Get()
+	if !ok {
+		return p.bearerError(reason), nil
+	}
+	claims, exists, err := p.options.Host.Claims(r.Context(), info.Subject, info.Claims)
+	if err != nil {
+		return Response{}, err
+	}
+	if !exists {
+		return p.bearerError(session.BearerErrorInvalidToken), nil
+	}
+	released, err := releasedOf(info, claims)
+	if err != nil {
+		return Response{}, err
+	}
+	return shared(Response{Status: statusOf(info.Status), Header: http.Header{
+		"Content-Type":  {"application/json"},
+		"Cache-Control": {info.CacheControl.String()},
+	}, Body: released}), nil
+}
+
+// releasedOf は、sub を先頭に、ほかのクレームを名前の順に並べた JSON を返す。同意した範囲に無い値と、値の無いクレームは含めない。
+func releasedOf(info session.UserInfo, claims map[string]any) ([]byte, error) {
+	subject, err := jose.Marshal(info.Subject.String())
+	if err != nil {
+		return nil, err
+	}
+	body := append([]byte(`{"sub":`), subject...)
+	for _, name := range sorted(info.Claims) {
+		text, err := jose.Marshal(claims[name])
+		if err != nil {
+			return nil, fmt.Errorf("クレーム %s を JSON にできません: %w", name, err)
+		}
+		if string(text) == "null" || string(text) == `""` {
+			continue
+		}
+		body = append(append(body, `,"`+name+`":`...), text...)
+	}
+	return append(body, '}'), nil
 }
 
 type idTokenClaims struct {
@@ -613,8 +755,10 @@ type providerMetadata struct {
 	Issuer                                     string   `json:"issuer"`
 	AuthorizationEndpoint                      string   `json:"authorization_endpoint"`
 	TokenEndpoint                              string   `json:"token_endpoint"`
+	UserinfoEndpoint                           string   `json:"userinfo_endpoint"`
 	JwksURI                                    string   `json:"jwks_uri"`
 	ScopesSupported                            []string `json:"scopes_supported"`
+	ClaimsSupported                            []string `json:"claims_supported"`
 	ResponseTypesSupported                     []string `json:"response_types_supported"`
 	ResponseModesSupported                     []string `json:"response_modes_supported"`
 	GrantTypesSupported                        []string `json:"grant_types_supported"`
@@ -633,7 +777,9 @@ func metadataOf(m session.ProviderMetadata) providerMetadata {
 		Issuer:                                     m.Issuer.String(),
 		AuthorizationEndpoint:                      m.AuthorizationEndpoint.String(),
 		TokenEndpoint:                              m.TokenEndpoint.String(),
+		UserinfoEndpoint:                           m.UserinfoEndpoint.String(),
 		JwksURI:                                    m.JwksUri.String(),
+		ClaimsSupported:                            sorted(m.ClaimsSupported),
 		ScopesSupported:                            sorted(m.ScopesSupported),
 		ResponseTypesSupported:                     sorted(m.ResponseTypesSupported),
 		ResponseModesSupported:                     sorted(m.ResponseModesSupported),
@@ -705,7 +851,7 @@ func refusalOf(outcome any) (Reason, bool) {
 }
 
 func act[P, O any](p *Provider, r *http.Request, requestID string, run func(context.Context, session.RequestId, session.BrowserId) (standard.Executed[P, O], error)) (Acted, error) {
-	actor, ok := browserOf(r)
+	actor, ok := p.browserOf(r)
 	if !ok {
 		return Refused{Reason(session.RefusalWrongBrowser)}, nil
 	}
@@ -720,7 +866,7 @@ func act[P, O any](p *Provider, r *http.Request, requestID string, run func(cont
 	if reason, refused := refusalOf(executed.Outcome); refused {
 		return Refused{reason}, nil
 	}
-	response, err := p.advance(r.Context(), rid)
+	response, err := p.advance(r.Context(), rid, value.None[session.AuthorizationCode]())
 	if err != nil {
 		return nil, err
 	}
@@ -767,7 +913,7 @@ func (p *Provider) Cancel(r *http.Request, requestID string) (Acted, error) {
 
 // Logout は、このブラウザのアカウントをログアウトする。ブラウザが分からなければ、何もしない。
 func (p *Provider) Logout(r *http.Request, account session.AccountId) error {
-	browser, ok := browserOf(r)
+	browser, ok := p.browserOf(r)
 	if !ok {
 		return nil
 	}

@@ -13,13 +13,14 @@ import (
 
 	"github.com/iwasa-kosui/saniwa/generated/go/session"
 	"github.com/iwasa-kosui/saniwa/generated/go/standard"
+	"github.com/iwasa-kosui/saniwa/generated/go/std"
 	"github.com/iwasa-kosui/saniwa/generated/go/value"
 )
 
 func account(id string) session.AccountId { return value.Must(session.ParseAccountId(id)) }
 func client(id string) session.ClientId   { return value.Must(session.ParseClientId(id)) }
 func consent(id string) session.Consent {
-	return session.Consent{Account: account(id), Client: client("c1")}
+	return session.Consent{Account: account(id), Client: client("c1"), Scope: value.Must(session.ParseScopeToken("openid"))}
 }
 
 func mustPanic(t *testing.T, reason string, run func()) {
@@ -63,8 +64,9 @@ func TestStructuralEquality(t *testing.T) {
 	if value.Equal(value.SetOf(account(`a","b`)), value.SetOf(account("a"), account("b"))) {
 		t.Error("区切り文字を含む文字列を取り違えています")
 	}
-	joined := session.Consent{Account: account("a1c"), Client: client("1")}
-	if value.Equal(joined, session.Consent{Account: account("a1"), Client: client("c1")}) {
+	joined := consent("a1c")
+	joined.Client = client("1")
+	if value.Equal(joined, consent("a1")) {
 		t.Error("隣り合うフィールドの境目を取り違えています")
 	}
 	if value.Equal(value.ListOf(true, false), value.ListOf(false, true)) {
@@ -130,7 +132,7 @@ func TestZeroValuesPanic(t *testing.T) {
 	mustPanic(t, "宣言に無い値です", func() { p.IsUsed(session.Code{}) })
 	mustPanic(t, "宣言に無い値です", func() { p.CredentialsMatch(nil, session.ClientCredentialsNoCredentials{}) })
 	mustPanic(t, "宣言に無い値です", func() {
-		p.PkceRequired(session.OpSettings{}, session.ClientAuthenticationSecretBasic{Value: value.Must(session.ParseClientSecret("s"))})
+		p.PkceRequired(session.OpSettings{}, session.ClientAuthenticationSecretBasic{Value: value.Must(session.ParseSecretDigest(std.Digest("s")))})
 	})
 	mustPanic(t, "比較できない値です", func() { p.PkceRequired(session.OpSettings{}, nil) })
 	mustPanic(t, "宣言に無い値です", func() { session.RegistrationRule("").Definition() })
@@ -213,6 +215,19 @@ func TestConfigIsChecked(t *testing.T) {
 	for _, seconds := range []int64{0, 601, 86400} {
 		refused(lifetime(seconds), "codeLifetime")
 	}
+	accessible := func(seconds int64) session.Config {
+		config := session.ModelConfig()
+		config.AccessTokenLifetime = value.Must(session.ParseDuration(seconds))
+		return config
+	}
+	for _, seconds := range []int64{1, 3600} {
+		if err := start(accessible(seconds)); err != nil {
+			t.Error(err)
+		}
+	}
+	for _, seconds := range []int64{0, 3601} {
+		refused(accessible(seconds), "accessTokenLifetime")
+	}
 
 	withURI := func(uri string) session.Config {
 		config := session.ModelConfig()
@@ -232,7 +247,7 @@ func TestConfigIsChecked(t *testing.T) {
 func secret(text string) session.ClientSecret { return value.Must(session.ParseClientSecret(text)) }
 
 func TestSecretsAreNotShown(t *testing.T) {
-	const content = "secret-of-client-1"
+	const content = registeredSecret
 	hidden := secret(content)
 	basic := session.ClientCredentialsBasicCredentials{Value: hidden}
 	type private struct{ hidden session.ClientSecret }
@@ -284,11 +299,11 @@ func TestSecretsAreNotShown(t *testing.T) {
 }
 
 func TestSecretsAreComparedOnlyDirectly(t *testing.T) {
-	hidden := secret("secret-of-client-1")
-	if !hidden.SameAs(secret("secret-of-client-1")) {
+	hidden := secret(registeredSecret + "1")
+	if !hidden.SameAs(secret(registeredSecret + "1")) {
 		t.Error("同じ秘密が一致しません")
 	}
-	for _, other := range []string{"secret-of-client-2", "Secret-of-client-1", "secret-of-client-", "secret-of-client-11", "s"} {
+	for _, other := range []string{registeredSecret, registeredSecret + "11", registeredSecret + "2", "S" + registeredSecret[1:] + "1", wrongSecret} {
 		if hidden.SameAs(secret(other)) {
 			t.Errorf("異なる秘密が一致します: %s", other)
 		}

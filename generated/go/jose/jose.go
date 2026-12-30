@@ -149,7 +149,28 @@ func Marshal(item any) ([]byte, error) {
 	if err := encoder.Encode(item); err != nil {
 		return nil, err
 	}
-	return bytes.TrimSuffix(text.Bytes(), []byte("\n")), nil
+	return unescaped(bytes.TrimSuffix(text.Bytes(), []byte("\n"))), nil
+}
+
+// unescaped は、encoding/json がいつも置き換える U+2028 と U+2029 を、元の文字に戻す。JSON では、どちらの書き方も同じ値を表す。
+func unescaped(text []byte) []byte {
+	result := make([]byte, 0, len(text))
+	for len(text) > 0 {
+		size := 1
+		if text[0] == '\\' {
+			size = 2 // 逆斜線そのものを表す \\ の後ろを、置き換えの始まりと読み違えない
+		}
+		switch {
+		case bytes.HasPrefix(text, []byte(`\u2028`)):
+			result, size = append(result, "\u2028"...), 6
+		case bytes.HasPrefix(text, []byte(`\u2029`)):
+			result, size = append(result, "\u2029"...), 6
+		default:
+			result = append(result, text[:size]...)
+		}
+		text = text[size:]
+	}
+	return result
 }
 
 func encode(input []byte) string { return base64.RawURLEncoding.EncodeToString(input) }

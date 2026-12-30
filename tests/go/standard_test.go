@@ -7,6 +7,7 @@ import (
 	"os"
 	"regexp"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -142,7 +143,7 @@ func (f *flow) issue() session.CodeId {
 		!value.Is[session.CompleteActionOutcomeApplied](done.Outcome) {
 		f.t.Fatalf("コードを発行できません: %T %T %T", login.Outcome, consented.Outcome, done.Outcome)
 	}
-	return done.Params.CodeId
+	return standard.Externs{}.DigestCode(done.Params.AuthorizationCode)
 }
 
 type exchanged = standard.Executed[session.ExchangeActionInput, session.ExchangeActionOutcome]
@@ -154,7 +155,10 @@ func (f *flow) exchange(ctx context.Context, code session.CodeId, clientSecret s
 	})
 }
 
-const registeredSecret = "secret-of-client-1"
+const registeredSecret = "secret-of-client-1-abcdefghijklmnopqrstuvwx"
+
+// wrongSecret は、形式には合うが、登録していない秘密である。
+var wrongSecret = strings.Repeat("w", 43)
 
 func TestFirstTimeBrowserExchangesCode(t *testing.T) {
 	f := newFlow(t)
@@ -162,7 +166,7 @@ func TestFirstTimeBrowserExchangesCode(t *testing.T) {
 	if !value.Is[session.ExchangeActionOutcomeApplied](result.Outcome) {
 		t.Fatalf("コードを交換できません: %+v", result.Outcome)
 	}
-	token := f.store.Current().Tokens.Get(result.Params.TokenId)
+	token := f.store.Current().Tokens.Get(standard.Externs{}.DigestToken(result.Params.AccessToken))
 	if !value.Equal(token.Account, account("alice")) || !value.Equal(token.Client, client("c1")) || !value.Is[session.TokenStateActive](token.State) {
 		t.Errorf("発行したトークンが違います: %+v", token)
 	}
@@ -220,7 +224,7 @@ func TestFailedOperationsKeepState(t *testing.T) {
 	f := newFlow(t)
 	code := f.issue()
 	before := f.store.Current()
-	wrong := value.Must(f.exchange(context.Background(), code, "wrong"))
+	wrong := value.Must(f.exchange(context.Background(), code, wrongSecret))
 	if !value.Equal[session.ExchangeActionOutcome](wrong.Outcome, session.ExchangeActionOutcomeRefused{Value: session.ExchangeErrorInvalidClient{}}) {
 		t.Errorf("誤った秘密の結果が違います: %+v", wrong.Outcome)
 	}
