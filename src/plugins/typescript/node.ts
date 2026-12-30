@@ -24,7 +24,9 @@ const readBody = async (request: IncomingMessage, limit: number): Promise<Buffer
 const send = (response: ServerResponse, given: HttpResponse, close = false): void => {
   const body = Buffer.from(given.body, "utf8");
   const headers = given.headers.flatMap(([name, value]) => [name, value]);
-  response.writeHead(given.status, [...headers, "Content-Length", String(body.length), ...(close ? ["Connection", "close"] : [])]);
+  // RFC 9110 Section 8.6: 204 の応答には Content-Length を付けない
+  const length = given.status === 204 ? [] : ["Content-Length", String(body.length)];
+  response.writeHead(given.status, [...headers, ...length, ...(close ? ["Connection", "close"] : [])]);
   response.end(body);
 };
 
@@ -36,7 +38,7 @@ export const nodeListener = (handle: (request: HttpRequest) => Promise<HttpRespo
     const headers = Object.fromEntries(
       Object.entries(request.headers).flatMap(([name, value]) => (value === undefined ? [] : [[name, Array.isArray(value) ? value.join(", ") : value]])),
     );
-    // UTF-8 でないバイト列は置換文字になり、値の形式の検査で拒否される
+    // UTF-8 でないバイト列は置換文字になる。ASCII に限る値は形式の検査で拒否され、code などの識別子は登録の無い値として扱われる
     send(response, await handle({ method: request.method ?? "", target: request.url ?? "", headers, body: bytes.toString("utf8") }));
   };
   return (request, response) => {

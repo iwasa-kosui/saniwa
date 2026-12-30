@@ -10,7 +10,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { rs256Signer } from "../../../generated/typescript/jose.ts";
 import { key } from "../../../src/eval/eval.ts";
 import { callback, httpKeys, httpScenarios, observeHttp, referenceServer } from "../http-cases.ts";
-import type { HttpScenario, HttpStep, Observed } from "../http-cases.ts";
+import type { HttpScenario, HttpStep } from "../http-cases.ts";
 
 type Given = {
   readonly ask: (requests: readonly { readonly fn: string; readonly args: readonly unknown[] }[]) => readonly string[];
@@ -48,10 +48,6 @@ const deliverable = (step: HttpStep): HttpStep => {
   return step.front !== true && changed ? { ...step, target: targetPath(step.target), headers } : step;
 };
 const deliverableScenarios: readonly HttpScenario[] = httpScenarios.map((x) => ({ ...x, steps: x.steps.map(deliverable) }));
-
-// RFC 9110 Section 8.6: 204 の応答に Content-Length を付けてはならない。基準の実装は付け、JDK は付けない
-const comparable = (seen: Readonly<Record<string, Observed>>): Readonly<Record<string, Observed>> =>
-  Object.fromEntries(Object.entries(seen).map(([name, x]) => [name, x.status === 204 ? { ...x, headers: x.headers.filter((h) => !h.startsWith("content-length")) } : x]));
 
 export const describeHttp = ({ ask, classes, dir }: Given): void => {
   const keys = httpKeys();
@@ -364,8 +360,8 @@ export const describeHttp = ({ ask, classes, dir }: Given): void => {
       it("同じ生のリクエストに、TypeScript の実装と同じ応答を返す", async () => {
         const reference = await referenceServer(keys);
         try {
-          const expected = comparable(await observeHttp(reference.port, keys));
-          expect(comparable(await observeHttp(portOf(name), keys, deliverableScenarios))).toEqual(expected);
+          const expected = await observeHttp(reference.port, keys);
+          expect(await observeHttp(portOf(name), keys, deliverableScenarios)).toEqual(expected);
         } finally {
           await reference.close();
         }
