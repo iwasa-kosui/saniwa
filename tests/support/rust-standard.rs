@@ -17,6 +17,7 @@ use vectors::VECTORS;
 // RFC 7636 Appendix B
 const VERIFIER: &str = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
 const CHALLENGE: &str = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM";
+const SECRET: &str = "secret-of-client-1-abcdefghijklmnopqrstuvwx";
 
 fn uri(text: &str) -> RedirectUri {
     RedirectUri::parse(text).unwrap()
@@ -27,7 +28,7 @@ fn secret(text: &str) -> ClientSecret {
 }
 
 fn credentials() -> ClientCredentials {
-    ClientCredentials::BasicCredentials(secret("secret-of-client-1"))
+    ClientCredentials::BasicCredentials(secret(SECRET))
 }
 
 fn config(code_lifetime: i64) -> Config {
@@ -106,7 +107,7 @@ impl<C: Fn() -> Int> Op<TestProvider<C>> {
         assert!(matches!(consent.outcome, ConsentActionOutcome::Applied(_)), "{:?}", consent.outcome);
         let Ok(done) = self.provider.complete_action(CompleteActionParams { rid });
         assert!(matches!(done.outcome, CompleteActionOutcome::Applied(_)), "{:?}", done.outcome);
-        done.params.code_id
+        StandardExterns.digest_code(&done.params.authorization_code)
     }
 }
 
@@ -163,7 +164,7 @@ fn a_new_browser_gets_an_active_token() {
     let Ok(Executed { params, outcome }) = op.provider.exchange_action(exchange(&op.issue(), credentials()));
     assert!(matches!(outcome, ExchangeActionOutcome::Applied(_)), "{outcome:?}");
     let state = op.store.current();
-    let token = &state.tokens[&params.token_id];
+    let token = &state.tokens[&StandardExterns.digest_token(&params.access_token)];
     assert_eq!((&token.account, &token.client, &token.state), (&account(), &client(), &TokenState::Active));
 }
 
@@ -194,7 +195,7 @@ fn failed_operations_keep_the_state() {
     let code = op.issue();
     let before = op.store.current();
     op.now.fetch_add(1, Ordering::SeqCst);
-    let wrong = ClientCredentials::BasicCredentials(secret("wrong"));
+    let wrong = ClientCredentials::BasicCredentials(secret(&"w".repeat(43)));
     let Ok(wrong) = op.provider.exchange_action(exchange(&code, wrong));
     assert_eq!(wrong.outcome, ExchangeActionOutcome::Refused(ExchangeError::InvalidClient));
     let Ok(unknown) = op.provider.exchange_action(exchange(&CodeId::parse("unknown").unwrap(), credentials()));
@@ -233,6 +234,18 @@ fn invalid_configurations_are_rejected() {
     for refused in [0, 601, 86_400] {
         assert_eq!(start(config(refused)), Err(ConfigError { setting: "codeLifetime" }), "{refused}");
     }
+    let with_token_lifetime =
+        |seconds| Config { access_token_lifetime: Duration::parse(seconds).unwrap(), ..config(60) };
+    for allowed in [1, 3_600] {
+        assert_eq!(start(with_token_lifetime(allowed)), Ok(()), "{allowed}");
+    }
+    for refused in [0, 3_601] {
+        assert_eq!(
+            start(with_token_lifetime(refused)),
+            Err(ConfigError { setting: "accessTokenLifetime" }),
+            "{refused}"
+        );
+    }
     let with_uri = |text: &str| {
         let base = Config::model_checking();
         let (_, first) = base.registered_clients.iter().next().unwrap();
@@ -253,30 +266,43 @@ fn invalid_configurations_are_rejected() {
 fn secrets_are_never_printed() {
     let shown = [
         format!("{:?}", credentials()),
-        format!("{:#?}", Config::model_checking()),
-        format!("{:?}", Rules::new(StandardExterns, Config::model_checking()).unwrap()),
         format!("{:?}", exchange(&CodeId::parse("k1").unwrap(), credentials())),
+        format!("{:?}", AuthorizationCode::parse(SECRET).unwrap()),
+        format!("{:#?}", PresentedToken::ReadableToken(AccessToken::parse(SECRET).unwrap())),
+        format!("{:?}", BrowserSecret::parse(SECRET).unwrap()),
     ];
     for text in shown {
         assert!(text.contains("[秘密]") && !text.contains("secret-of"), "{text}");
     }
-    assert_eq!(secret("secret-of-client-1").reveal(), "secret-of-client-1");
+    // 設定は、秘密の値を持たず、ダイジェストだけを持つ
+    let digest = StandardExterns.digest_client_secret(&secret(SECRET));
+    for text in [
+        format!("{:#?}", Config::model_checking()),
+        format!("{:?}", Rules::new(StandardExterns, Config::model_checking()).unwrap()),
+    ] {
+        assert!(text.contains(digest.as_str()) && !text.contains("secret-of"), "{text}");
+    }
+    assert_eq!(secret(SECRET).reveal(), SECRET);
     let refused = ClientSecret::parse("値が漏れる").unwrap_err();
     assert!(!format!("{refused} {refused:?}").contains("値が漏れる"));
 }
 
 #[test]
 fn secrets_are_equal_only_when_every_character_matches() {
-    let text = "secret-of-client-1";
+    let text = SECRET;
     assert_eq!(secret(text), secret(text));
     for at in 0..text.len() {
         let mut changed = text.as_bytes().to_vec();
-        changed[at] ^= 1;
+        changed[at] = if changed[at] == b'A' { b'B' } else { b'A' };
         assert_ne!(secret(text), secret(&String::from_utf8(changed).unwrap()), "{at}");
     }
-    for other in ["secret-of-client-", "secret-of-client-11", "s"] {
+    for other in [&format!("{text}x"), &format!("{text}{text}"), "secret-of-client-2-abcdefghijklmnopqrstuvwx"] {
         assert_ne!(secret(text), secret(other));
         assert_ne!(secret(other), secret(text));
+    }
+    // 短い値は、型を作れない
+    for short in [&text[1..], "s", ""] {
+        assert!(ClientSecret::parse(short).is_err(), "{short}");
     }
 }
 
@@ -296,8 +322,14 @@ fn types_with_secrets_have_no_order() {
         assert!(Ordered::<ClientId>::IS_ORDERED && Ordered::<AuthRequest>::IS_ORDERED);
         assert!(!Ordered::<ClientSecret>::IS_ORDERED);
         assert!(!Ordered::<ClientCredentials>::IS_ORDERED);
-        assert!(!Ordered::<ClientAuthentication>::IS_ORDERED);
-        assert!(!Ordered::<ClientRegistration>::IS_ORDERED);
+        assert!(!Ordered::<AuthorizationCode>::IS_ORDERED);
+        assert!(!Ordered::<AccessToken>::IS_ORDERED);
+        assert!(!Ordered::<BrowserSecret>::IS_ORDERED);
+        assert!(!Ordered::<BearerParams>::IS_ORDERED);
+        assert!(!Ordered::<StartRequestActionInput>::IS_ORDERED);
+        assert!(!Ordered::<CompleteActionInput>::IS_ORDERED);
         assert!(!Ordered::<ExchangeActionInput>::IS_ORDERED);
+        // 保存する状態と設定は、秘密を含まない
+        assert!(Ordered::<SessionState>::IS_ORDERED && Ordered::<ClientRegistration>::IS_ORDERED);
     }
 }

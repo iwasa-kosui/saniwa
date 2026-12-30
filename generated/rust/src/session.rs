@@ -896,7 +896,9 @@ pub struct AuthorizationCode(Secret);
 
 impl AuthorizationCode {
     pub fn parse(text: impl Into<String>) -> Result<Self, ParseError> {
-        check_string("AuthorizationCode", text.into(), Charset::Base64Url, Some(43), Some(43)).map(Secret::new).map(Self)
+        check_string("AuthorizationCode", text.into(), Charset::Base64Url, Some(43), Some(43))
+            .map(Secret::new)
+            .map(Self)
     }
 
     pub fn reveal(&self) -> &str {

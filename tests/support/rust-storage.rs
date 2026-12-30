@@ -76,7 +76,10 @@ fn exchange_params(code_id: &CodeId) -> ExchangeActionParams {
     ExchangeActionParams {
         code_id: code_id.clone(),
         client: id(ClientId::parse, "c1"),
-        credentials: ClientCredentials::BasicCredentials(id(ClientSecret::parse, "secret-of-client-1")),
+        credentials: ClientCredentials::BasicCredentials(id(
+            ClientSecret::parse,
+            "secret-of-client-1-abcdefghijklmnopqrstuvwx",
+        )),
         uri: id(RedirectUri::parse, "https://client.example/callback"),
         verifier: Some(id(CodeVerifier::parse, VERIFIER)),
     }
@@ -105,7 +108,7 @@ where
     assert_eq!(tag(&provider.consent_action(consent).unwrap().outcome), "Applied");
     let done = provider.complete_action(CompleteActionParams { rid }).unwrap();
     assert_eq!(tag(&done.outcome), "Applied");
-    done.params.code_id
+    StandardExterns.digest_code(&done.params.authorization_code)
 }
 
 fn dump(db: &impl EntryDb<Error: Debug>) -> Vec<String> {
@@ -237,7 +240,8 @@ where
     macro_rules! seen {
         ($done:expr, $rid:ident, $code:ident) => {{
             let done = $done.unwrap();
-            (format!("{:?} {}", done.params, tag(&done.outcome)), Some(done.params.$rid), Some(done.params.$code))
+            let code = StandardExterns.digest_code(&done.params.$code);
+            (format!("{:?} {}", done.params, tag(&done.outcome)), Some(done.params.$rid), Some(code))
         }};
         ($done:expr) => {{
             let done = $done.unwrap();
@@ -245,13 +249,13 @@ where
         }};
     }
     match step {
-        Step::Start(params) => seen!(provider.start_request_action(params), rid, code_id),
+        Step::Start(params) => seen!(provider.start_request_action(params), rid, authorization_code),
         Step::Login(params) => seen!(provider.login_action(params)),
         Step::Select(params) => seen!(provider.select_account_action(params)),
         Step::Register(params) => seen!(provider.register_action(params)),
         Step::Consent(params) => seen!(provider.consent_action(params)),
         Step::Cancel(params) => seen!(provider.cancel_action(params)),
-        Step::Complete(params) => seen!(provider.complete_action(params), rid, code_id),
+        Step::Complete(params) => seen!(provider.complete_action(params), rid, authorization_code),
         Step::Logout(params) => seen!(provider.logout_action(params)),
         Step::Exchange(params) => seen!(provider.exchange_action(params)),
     }
@@ -263,7 +267,7 @@ fn counting_provider<S: Store>(
 ) -> Provider<StandardExterns, impl Fn() -> Int, impl Fn() -> String, S> {
     let (now, made) = (Arc::clone(now), AtomicUsize::new(0));
     let clock = move || Int::new(now.load(Ordering::SeqCst));
-    let new_id = move || format!("id-{}", made.fetch_add(1, Ordering::SeqCst));
+    let new_id = move || format!("id-{:040}", made.fetch_add(1, Ordering::SeqCst));
     Provider::new(Plugins { externs: StandardExterns, clock, new_id, store }, config()).unwrap()
 }
 

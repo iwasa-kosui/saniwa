@@ -372,11 +372,11 @@ describe("制約つきの型", () => {
     const state: Value = { kind: "variant", tag: "Issued", payload: "k1" };
     const none: Value = { kind: "variant", tag: "None" };
     const empty: Value = { kind: "set", items: [] };
-    const req: Value = { kind: "record", fields: { browser: "b1", client: "c1", redirectUri: "a:", prompts: empty, maxAge: none, idTokenHint: none, codeChallenge: none, nonce: none, clientState: none, state } };
+    const req: Value = { kind: "record", fields: { browser: "b1", client: "c1", redirectUri: "a:", scopes: { kind: "set", items: ["openid"] }, prompts: empty, maxAge: none, idTokenHint: none, codeChallenge: none, nonce: none, clientState: none, state } };
     const pending: Value = { kind: "record", fields: { selected: { kind: "variant", tag: "Some", payload: "a1" }, done: empty, authenticated: none } };
     const ctx: Value = {
       kind: "record",
-      fields: { accounts: empty, session: { kind: "map", entries: [["a1", 0]] }, consents: { kind: "set", items: [{ kind: "record", fields: { account: "a1", client: "c1" } }] } },
+      fields: { accounts: empty, session: { kind: "map", entries: [["a1", 0]] }, consents: { kind: "set", items: [{ kind: "record", fields: { account: "a1", client: "c1", scope: "openid" } }] } },
     };
     // code の有効期限は now に2秒を足した時刻になる
     const at = (now: number): string => harness.run(requestLines([{ fn: "authorize", args: [req, pending, ctx, now] }]));
@@ -444,6 +444,9 @@ describe("標準プラグインと実行層", () => {
     malformed_token_requests_are_refused: "トークンリクエストの形式の誤りと、対応しない grant_type を拒否する",
     basic_credentials_are_form_decoded: "Basic の識別子と秘密を、form の符号化で復号する",
     authorization_is_read_like_the_reference: "2つ目の Authorization と、Base64 の余った文字を、TypeScript の実装と同じく無視する",
+    the_host_provides_only_the_consented_claims: "UserInfo は、同意した範囲のクレームだけを host に求めて返す。アカウントが無ければ 401 を、読めなければ 500 を返す",
+    stored_values_have_no_plain_secrets: "認可コード、アクセストークン、Cookie の値、client_secret を、平文で残さない",
+    a_new_client_secret_is_registered_by_its_digest: "新しい client_secret は毎回異なり、登録に使うダイジェストが付く",
     failures_reveal_neither_secrets_nor_reasons: "失敗の応答と記録に、秘密も理由も出さない",
     unknown_paths_and_methods_are_refused_without_details: "知らないパスには 404 を、対応しないメソッドには 405 を返す",
     a_raw_target_keeps_the_number_sign: "リクエストターゲットに # があれば、残したまま読む",

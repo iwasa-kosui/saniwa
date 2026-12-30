@@ -9,7 +9,7 @@ use crate::{
 use base64::Engine;
 use base64::alphabet::STANDARD;
 use base64::engine::{DecodePaddingMode, GeneralPurpose, GeneralPurposeConfig};
-use saniwa_core::runtime::{ConfigError, Int, Map, ParseError};
+use saniwa_core::runtime::{ConfigError, Int, Map, ParseError, Set};
 use saniwa_core::session as model;
 use serde_json::Value;
 use std::fmt;
@@ -71,10 +71,17 @@ pub struct Interaction {
     pub request: model::AuthRequest,
 }
 
+/// UserInfo で返すクレームの、名前と値
+pub type Claims = serde_json::Map<String, Value>;
+
 pub trait Host: Send + Sync {
     /// 操作の画面を返す。画面から操作の結果を受け取ったら、`login` などの操作を呼ぶ。
     /// 画面のフォームには、CSRF を防ぐ値を host が付ける
     fn interact(&self, interaction: Interaction) -> Result<HttpResponse, BoxError>;
+
+    /// UserInfo で返すクレームの値を渡す。`names` は、利用者が同意した範囲のクレームである。ほかの名前の値は、渡しても返さない。
+    /// 値の無いクレームは省く。アカウントがもう無ければ `None` を返す。アクセストークンは使えなくなる
+    fn claims(&self, account: &model::AccountId, names: &Set<model::ClaimName>) -> Result<Option<Claims>, BoxError>;
 
     /// リダイレクトできない失敗の画面。`None` なら、文字だけの応答を返す
     fn show_error(&self, _page: &model::ErrorPage) -> Option<HttpResponse> {
@@ -116,6 +123,23 @@ impl fmt::Display for SetupError {
 }
 
 impl std::error::Error for SetupError {}
+
+/// 新しい `client_secret`。`secret` は、クライアントに1回だけ渡す。登録には `digest` を使う
+#[derive(Clone, Debug)]
+pub struct NewClientSecret {
+    pub secret: model::ClientSecret,
+    pub digest: model::SecretDigest,
+}
+
+pub fn create_client_secret<E, C, I, S>(plugins: &Plugins<E, C, I, S>) -> NewClientSecret
+where
+    E: model::Externs,
+    I: Fn() -> String,
+{
+    let secret = converted(model::ClientSecret::parse((plugins.new_id)()));
+    let digest = plugins.externs.digest_client_secret(&secret);
+    NewClientSecret { secret, digest }
+}
 
 const BROWSER_COOKIE: &str = "__Host-op_browser";
 const MAX_AGE_LIMIT: i64 = 86_400;
@@ -188,6 +212,11 @@ impl Form {
         }
     }
 
+    /// 値を読めないか、値が無いか、重複していても、名前があれば真とする
+    fn has(&self, name: &str) -> bool {
+        self.values.iter().any(|(found, _)| found == name)
+    }
+
     fn read<T>(&mut self, name: &str, parse: fn(String) -> Result<T, ParseError>) -> Option<T> {
         let parsed = parse(self.raw(name)?.to_owned());
         self.malformed |= parsed.is_err();
@@ -221,15 +250,18 @@ fn basic_client(header: &str) -> Option<(model::ClientId, model::ClientSecret)> 
 
 fn client_of(authorization: Option<&str>, form: &mut Form) -> (Option<model::ClientId>, model::ClientCredentials) {
     let id = form.read("client_id", model::ClientId::parse);
-    let secret = form.read("client_secret", model::ClientSecret::parse);
+    let given = form.raw("client_secret");
     let Some(authorization) = authorization else {
-        let credentials =
-            secret.map_or(model::ClientCredentials::NoCredentials, model::ClientCredentials::PostCredentials);
-        return (id, credentials);
+        return match given.map(model::ClientSecret::parse) {
+            None => (id, model::ClientCredentials::NoCredentials),
+            Some(Ok(secret)) => (id, model::ClientCredentials::PostCredentials(secret)),
+            // 形式に合わない client_secret は、誤った client_secret と同じに扱う
+            Some(Err(_)) => (None, model::ClientCredentials::NoCredentials),
+        };
     };
     let basic = basic_client(authorization);
     let is_other = |(client, _): &(model::ClientId, _)| id.as_ref().is_some_and(|id| id != client);
-    form.malformed |= secret.is_some() || basic.as_ref().is_some_and(is_other);
+    form.malformed |= given.is_some() || basic.as_ref().is_some_and(is_other);
     match basic {
         Some((client, secret)) => (Some(client), model::ClientCredentials::BasicCredentials(secret)),
         None => (None, model::ClientCredentials::NoCredentials),
@@ -252,7 +284,7 @@ fn status_of(status: Int) -> u16 {
 
 fn redirect_response(redirect: &model::AuthorizationRedirect) -> HttpResponse {
     let mut parameters = vec![match &redirect.result {
-        model::AuthorizationResult::CodeIssued(code) => ("code", code.as_str()),
+        model::AuthorizationResult::CodeIssued(code) => ("code", code.reveal()),
         model::AuthorizationResult::ErrorReturned(error) => ("error", error.as_str()),
     }];
     parameters.extend(redirect.client_state.as_ref().map(|state| ("state", state.as_str())));
@@ -263,18 +295,24 @@ fn redirect_response(redirect: &model::AuthorizationRedirect) -> HttpResponse {
         .with("Referrer-Policy", "no-referrer")
 }
 
+fn sorted<'a, T: 'a>(values: impl Iterator<Item = &'a T>, text: fn(&T) -> &str) -> Vec<&'a str> {
+    let mut values: Vec<&str> = values.map(text).collect();
+    values.sort_unstable();
+    values
+}
+
 fn metadata_json(metadata: &model::ProviderMetadata) -> String {
-    fn list<'a, T: Ord + Clone + 'a>(values: impl Iterator<Item = &'a T>, text: fn(&T) -> &str) -> Value {
-        let mut values: Vec<&str> = values.map(text).collect();
-        values.sort_unstable();
-        values.into()
+    fn list<'a, T: 'a>(values: impl Iterator<Item = &'a T>, text: fn(&T) -> &str) -> Value {
+        sorted(values, text).into()
     }
     object(&[
         ("issuer", metadata.issuer.as_str().into()),
         ("authorization_endpoint", metadata.authorization_endpoint.as_str().into()),
         ("token_endpoint", metadata.token_endpoint.as_str().into()),
+        ("userinfo_endpoint", metadata.userinfo_endpoint.as_str().into()),
         ("jwks_uri", metadata.jwks_uri.as_str().into()),
         ("scopes_supported", list(metadata.scopes_supported.iter(), model::ScopeToken::as_str)),
+        ("claims_supported", list(metadata.claims_supported.iter(), model::ClaimName::as_str)),
         ("response_types_supported", list(metadata.response_types_supported.iter(), model::ResponseTypeParam::as_str)),
         ("response_modes_supported", list(metadata.response_modes_supported.iter(), model::MetadataValue::as_str)),
         ("grant_types_supported", list(metadata.grant_types_supported.iter(), model::GrantTypeParam::as_str)),
@@ -323,12 +361,43 @@ fn not_allowed(allow: &str) -> HttpResponse {
     HttpResponse::text(405, "Method Not Allowed").with("Allow", allow)
 }
 
-fn browser_of(request: &HttpRequest) -> Option<model::BrowserId> {
+/// Cookie を使わないので、どのオリジンにも応答を読ませる
+fn shared(response: HttpResponse) -> HttpResponse {
+    response.with("Access-Control-Allow-Origin", "*").with("Access-Control-Expose-Headers", "WWW-Authenticate")
+}
+
+fn preflight() -> HttpResponse {
+    HttpResponse { status: 204, headers: vec![], body: String::new() }
+        .with("Access-Control-Allow-Origin", "*")
+        .with("Access-Control-Allow-Methods", "GET, POST")
+        .with("Access-Control-Allow-Headers", "Authorization, Content-Type")
+}
+
+/// `Authorization` が Bearer なら、続く値を返す。ほかの方式は、アクセストークンの無いリクエストとして扱う
+fn bearer_of(authorization: &str) -> Option<&str> {
+    let (scheme, value) = authorization.split_once(' ').unwrap_or((authorization, ""));
+    scheme.eq_ignore_ascii_case("bearer").then(|| value.trim_start_matches(' '))
+}
+
+fn presented_of(request: &HttpRequest, query: &str) -> model::BearerParams {
+    let form = Form::of(if request.method == "POST" && request.has_form() { &request.body } else { "" });
+    let in_header = request.header("authorization").and_then(bearer_of);
+    let is_repeated = in_header.is_some() && form.has("access_token");
+    let malformed = form.malformed || Form::of(query).has("access_token") || is_repeated;
+    let token = match in_header.or_else(|| form.raw("access_token")).map(model::AccessToken::parse) {
+        None => model::PresentedToken::NoToken,
+        Some(Ok(token)) => model::PresentedToken::ReadableToken(token),
+        Some(Err(_)) => model::PresentedToken::UnreadableToken,
+    };
+    model::BearerParams { malformed, token }
+}
+
+/// Cookie の値は秘密とし、保存する状態にはダイジェストだけを渡す
+fn browser_secret_of(request: &HttpRequest) -> Option<model::BrowserSecret> {
     let is_space = |c: char| c.is_whitespace() && c != '\u{85}';
     let cookies = request.header("cookie")?.split(';').map(|cookie| cookie.trim_matches(is_space));
     let found = cookies.filter_map(|cookie| cookie.strip_prefix(BROWSER_COOKIE)?.strip_prefix('=')).next()?;
-    let is_valid = found.len() == 43 && found.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"_-".contains(&byte));
-    is_valid.then(|| converted(model::BrowserId::parse(found)))
+    model::BrowserSecret::parse(found).ok()
 }
 
 /// リクエストが使う形のパス。クライアントは、送る前に `.` と `..` を取り除く
@@ -391,6 +460,7 @@ enum View {
 struct Paths {
     authorization: String,
     token: String,
+    user_info: String,
     jwks: String,
     discovery: String,
 }
@@ -425,10 +495,11 @@ where
         let paths = Paths {
             authorization: path_of(&metadata.authorization_endpoint),
             token: path_of(&metadata.token_endpoint),
+            user_info: path_of(&metadata.userinfo_endpoint),
             jwks: path_of(&metadata.jwks_uri),
             discovery: format!("{}/.well-known/openid-configuration", issuer.strip_suffix('/').unwrap_or(&issuer)),
         };
-        let mut all = [&paths.authorization, &paths.token, &paths.jwks, &paths.discovery];
+        let mut all = [&paths.authorization, &paths.token, &paths.user_info, &paths.jwks, &paths.discovery];
         all.sort_unstable();
         if all.windows(2).any(|pair| pair[0] == pair[1]) {
             return Err(SetupError::DuplicatePaths);
@@ -436,7 +507,7 @@ where
         Ok(Self { provider, signer, host, paths })
     }
 
-    /// 認可、トークン、JWK Set、メタデータのエンドポイント。ほかのパスには 404 を返す
+    /// 認可、トークン、UserInfo、JWK Set、メタデータのエンドポイント。ほかのパスには 404 を返す
     pub fn handle(&self, request: &HttpRequest) -> HttpResponse {
         self.route(request).unwrap_or_else(|error| {
             self.host.on_error(error);
@@ -455,6 +526,12 @@ where
             }
         } else if path == self.paths.token {
             if method == "POST" { self.token(request) } else { Ok(not_allowed("POST")) }
+        } else if path == self.paths.user_info {
+            match method {
+                "OPTIONS" => Ok(preflight()),
+                "GET" | "POST" => self.user_info(request, query),
+                _ => Ok(not_allowed("GET, POST, OPTIONS")),
+            }
         } else if path != self.paths.jwks && path != self.paths.discovery {
             Ok(HttpResponse::text(404, "Not Found"))
         } else if method != "GET" {
@@ -485,11 +562,19 @@ where
         })
     }
 
-    fn view(&self, request_id: &model::RequestId) -> Result<Option<View>, BoxError> {
+    fn browser_of(&self, request: &HttpRequest) -> Option<model::BrowserId> {
+        browser_secret_of(request).map(|secret| self.provider.rules.browser_id_of(&secret))
+    }
+
+    fn view(
+        &self,
+        request_id: &model::RequestId,
+        issued: &Option<model::AuthorizationCode>,
+    ) -> Result<Option<View>, BoxError> {
         let rules = &self.provider.rules;
         let view = self.provider.store.update(|state| {
             let Some(request) = state.requests.get(request_id) else { return (None, None) };
-            let view = match rules.authorization_response(request) {
+            let view = match rules.authorization_response(request, issued) {
                 model::AuthorizationResponse::Redirect(redirect) => View::Redirect(redirect),
                 model::AuthorizationResponse::ShowError(page) => View::ShowError(page),
                 model::AuthorizationResponse::Interact(pending) => {
@@ -513,17 +598,26 @@ where
         view.map_err(Into::into)
     }
 
-    /// 操作が残っていれば画面を、終わっていれば認可応答を返す
-    fn advance(&self, request_id: &model::RequestId) -> Result<HttpResponse, BoxError> {
+    /// 操作が残っていれば画面を、終わっていれば認可応答を返す。
+    /// 認可コードは保存しないため、発行した操作の入力から渡し、この場でだけ返す
+    fn advance(
+        &self,
+        request_id: &model::RequestId,
+        started: Option<model::AuthorizationCode>,
+    ) -> Result<HttpResponse, BoxError> {
+        let mut issued = started;
         // コードの発行の直前に認証が古くなれば、発行は拒否され、もう一度操作を求める
         for _ in 0..3 {
-            match self.view(request_id)?.ok_or("認可リクエストがありません")? {
+            match self.view(request_id, &issued)?.ok_or("認可リクエストがありません")? {
                 View::Redirect(redirect) => return Ok(redirect_response(&redirect)),
                 View::ShowError(page) => return Ok(self.show_error(&page)),
                 View::Interact(interaction) => return self.host.interact(*interaction),
                 View::Complete => {
                     let params = CompleteActionParams { rid: request_id.clone() };
-                    self.provider.complete_action(params).map_err(Into::into)?;
+                    let Executed { params, outcome } = self.provider.complete_action(params).map_err(Into::into)?;
+                    if matches!(outcome, model::CompleteActionOutcome::Applied(_)) {
+                        issued = Some(params.authorization_code);
+                    }
                 }
             }
         }
@@ -544,16 +638,21 @@ where
         let mut form = Form::of(query);
         let refuse = |reason| Ok(self.show_error(&self.provider.rules.error_page(reason)));
         let Some(client) = form.read("client_id", model::ClientId::parse) else {
-            return refuse(model::NoRedirectReason::UnknownClient);
+            return refuse(model::PageReason::UnknownClient);
         };
         let Some(uri) = form.read("redirect_uri", model::RedirectUri::parse) else {
-            return refuse(model::NoRedirectReason::MismatchedRedirectUri);
+            return refuse(model::PageReason::MismatchedRedirectUri);
         };
         form.malformed |= form.raw("response_mode").is_some_and(|mode| mode != "query");
-        let known = browser_of(request);
-        let browser = known.clone().unwrap_or_else(|| converted(model::BrowserId::parse((self.provider.new_id)())));
+        let (browser, created) = match self.browser_of(request) {
+            Some(known) => (known, None),
+            None => {
+                let secret = converted(model::BrowserSecret::parse((self.provider.new_id)()));
+                (self.provider.rules.browser_id_of(&secret), Some(secret))
+            }
+        };
         let params = StartRequestActionParams {
-            browser: browser.clone(),
+            browser,
             client,
             uri,
             raw: form.read_or_empty("prompt", model::PromptParam::parse),
@@ -577,12 +676,12 @@ where
         if !matches!(started.outcome, model::StartRequestActionOutcome::Applied(_)) {
             return Err("認可リクエストを開始できません".into());
         }
-        let response = self.advance(&started.params.rid)?;
-        Ok(match known {
-            Some(_) => response,
-            None => response.with(
+        let response = self.advance(&started.params.rid, Some(started.params.authorization_code))?;
+        Ok(match created {
+            None => response,
+            Some(secret) => response.with(
                 "Set-Cookie",
-                format!("{BROWSER_COOKIE}={}; Path=/; Secure; HttpOnly; SameSite=Lax", browser.as_str()),
+                format!("{BROWSER_COOKIE}={}; Path=/; Secure; HttpOnly; SameSite=Lax", secret.reveal()),
             ),
         })
     }
@@ -608,7 +707,7 @@ where
             client,
             credentials,
             grant_type: form.read_or_empty("grant_type", model::GrantTypeParam::parse),
-            code: form.read("code", model::CodeId::parse),
+            code: form.read("code", model::AuthorizationCode::parse),
             redirect_uri: form.read("redirect_uri", model::RedirectUri::parse),
             verifier: form.read("code_verifier", model::CodeVerifier::parse),
             // 上の読み取りをすべて終えてから決める
@@ -636,17 +735,50 @@ where
             }
             model::ExchangeActionOutcome::NotApplicable => return Ok(self.token_error(rules.token_error_of(None))),
         };
-        let id_token = self.signer.sign(&claims_of(&state.tokens[&params.token_id].id_token))?;
-        let issued = rules.token_response(&params.token_id);
+        let granted = &state.tokens[&rules.token_id_of(&params.access_token)];
+        let issued = rules.token_response(&params.access_token, granted, state.clock);
+        let id_token = self.signer.sign(&claims_of(&granted.id_token))?;
         let body = object(&[
-            ("access_token", issued.access_token.as_str().into()),
+            ("access_token", issued.access_token.reveal().into()),
             ("token_type", issued.token_type.as_str().into()),
-            ("scope", issued.scope.as_str().into()),
+            ("expires_in", issued.expires_in.get().into()),
+            ("scope", sorted(issued.scope.iter(), model::ScopeToken::as_str).join(" ").into()),
             ("id_token", id_token.into()),
         ]);
         Ok(HttpResponse::json(status_of(issued.status), body)
             .with("Cache-Control", issued.cache_control.as_str())
             .with("Pragma", issued.pragma.as_str()))
+    }
+
+    fn bearer_error(&self, error: model::BearerError) -> HttpResponse {
+        let found = self.provider.rules.bearer_error_response(error);
+        let response = HttpResponse { status: status_of(found.status), headers: vec![], body: String::new() }
+            .with("WWW-Authenticate", found.challenge.as_str())
+            .with("Cache-Control", found.cache_control.as_str());
+        shared(response)
+    }
+
+    fn user_info(&self, request: &HttpRequest, query: &str) -> Result<HttpResponse, BoxError> {
+        let rules = &self.provider.rules;
+        let token_id = match rules.check_bearer_request(&presented_of(request, query)) {
+            Ok(token_id) => token_id,
+            Err(error) => return Ok(self.bearer_error(error)),
+        };
+        let found = self.provider.store.update(|state| (None, state.tokens.get(&token_id).cloned()));
+        let info = match rules.user_info(&found.map_err(Into::into)?, (self.provider.clock)()) {
+            Ok(info) => info,
+            Err(error) => return Ok(self.bearer_error(error)),
+        };
+        let Some(values) = self.host.claims(&info.subject, &info.claims)? else {
+            return Ok(self.bearer_error(model::BearerError::InvalidToken));
+        };
+        let mut fields = vec![("sub", info.subject.as_str().into())];
+        for name in sorted(info.claims.iter(), model::ClaimName::as_str) {
+            let value = values.get(name).filter(|value| !value.is_null() && value.as_str() != Some(""));
+            fields.extend(value.map(|value| (name, value.clone())));
+        }
+        let response = HttpResponse::json(status_of(info.status), object(&fields));
+        Ok(shared(response.with("Cache-Control", info.cache_control.as_str())))
     }
 
     /// 操作したブラウザは Cookie から決める
@@ -656,7 +788,7 @@ where
         request_id: &str,
         run: impl FnOnce(model::RequestId, model::BrowserId) -> Result<Executed<P, O>, S::Error>,
     ) -> Result<Acted, BoxError> {
-        let Some(actor) = browser_of(request) else {
+        let Some(actor) = self.browser_of(request) else {
             return Ok(Acted::Refused(ActRefusal::Refused(model::Refusal::WrongBrowser)));
         };
         let Ok(rid) = model::RequestId::parse(request_id) else {
@@ -664,7 +796,7 @@ where
         };
         match run(rid.clone(), actor).map_err(Into::into)?.outcome.refusal() {
             Some(reason) => Ok(Acted::Refused(reason)),
-            None => Ok(Acted::Responded(self.advance(&rid)?)),
+            None => Ok(Acted::Responded(self.advance(&rid, None)?)),
         }
     }
 
@@ -710,7 +842,7 @@ where
 
     /// このブラウザのアカウントをログアウトする。操作を求めたブラウザが分からなければ、何もしない
     pub fn logout(&self, request: &HttpRequest, account: model::AccountId) -> Result<(), BoxError> {
-        if let Some(browser) = browser_of(request) {
+        if let Some(browser) = self.browser_of(request) {
             let params = model::LogoutActionInput { browser, account };
             self.provider.logout_action(params).map_err(Into::into)?;
         }

@@ -102,7 +102,11 @@ impl Codec for model::ScopeToken {
 
 impl Codec for model::Consent {
     fn write(&self, out: &mut String) {
-        Record::new(out).field("account", &self.account).field("client", &self.client).field("scope", &self.scope).end();
+        Record::new(out)
+            .field("account", &self.account)
+            .field("client", &self.client)
+            .field("scope", &self.scope)
+            .end();
     }
 
     fn read(stored: &Value) -> Result<Self, Malformed> {
