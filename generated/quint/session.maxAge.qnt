@@ -565,7 +565,7 @@ module session {
       | Option_CodeVerifier_None => Option_CodeChallenge_None
     }).oneOf()
     nondet codeId = codeIds.oneOf()
-    val ctx = { accounts: accounts, session: sessions.get(browser), consents: consents }
+    val ctx = { accounts: accounts, session: if (sessions.keys().contains(browser)) sessions.get(browser) else Map(), consents: consents }
     val started = startRequest({ browser: browser, client: client, redirectUri: uri, prompt: raw, maxAge: maxAge, idTokenHint: hint, codeChallenge: challenge }, ctx, clock, codeId, settings)
     all {
       requests' = requests.put(rid, started.request),
@@ -601,7 +601,7 @@ module session {
     nondet actor = browserIds.oneOf()
     nondet account = accountIds.oneOf()
     val req = requests.get(rid)
-    val ctx = { accounts: accounts, session: sessions.get(req.browser), consents: consents }
+    val ctx = { accounts: accounts, session: if (sessions.keys().contains(req.browser)) sessions.get(req.browser) else Map(), consents: consents }
     all {
       match loginAccount(req, actor, account, ctx, clock) {
         | Result_Advance_Refusal_Ok(advance) => all {
@@ -609,7 +609,7 @@ module session {
           sessions' = sessions.put(req.browser, advance.context.session),
           consents' = advance.context.consents,
           accounts' = advance.context.accounts,
-          events' = events.union(eventsOf(rid, actor, req, advance.request, sessions.get(req.browser), clock)),
+          events' = events.union(eventsOf(rid, actor, req, advance.request, if (sessions.keys().contains(req.browser)) sessions.get(req.browser) else Map(), clock)),
           codes' = codes,
           clock' = clock,
           issuances' = issuances,
@@ -636,7 +636,7 @@ module session {
     nondet rid = requests.keys().oneOf()
     nondet actor = browserIds.oneOf()
     val req = requests.get(rid)
-    val ctx = { accounts: accounts, session: sessions.get(req.browser), consents: consents }
+    val ctx = { accounts: accounts, session: if (sessions.keys().contains(req.browser)) sessions.get(req.browser) else Map(), consents: consents }
     all {
       match giveConsent(req, actor, ctx, clock) {
         | Result_Advance_Refusal_Ok(advance) => all {
@@ -644,7 +644,7 @@ module session {
           sessions' = sessions.put(req.browser, advance.context.session),
           consents' = advance.context.consents,
           accounts' = advance.context.accounts,
-          events' = events.union(eventsOf(rid, actor, req, advance.request, sessions.get(req.browser), clock)),
+          events' = events.union(eventsOf(rid, actor, req, advance.request, if (sessions.keys().contains(req.browser)) sessions.get(req.browser) else Map(), clock)),
           codes' = codes,
           clock' = clock,
           issuances' = issuances,
@@ -671,7 +671,7 @@ module session {
     nondet rid = requests.keys().oneOf()
     nondet codeId = codeIds.oneOf()
     val req = requests.get(rid)
-    val ctx = { accounts: accounts, session: sessions.get(req.browser), consents: consents }
+    val ctx = { accounts: accounts, session: if (sessions.keys().contains(req.browser)) sessions.get(req.browser) else Map(), consents: consents }
     all {
       match completeRequest(req, ctx, clock, codeId) {
         | Result_Started_Refusal_Ok(completed) => all {

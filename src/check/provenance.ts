@@ -99,6 +99,17 @@ export const checkProvenance = (m: Module, fail: Fail, coverage: boolean): void 
     for (const r of d.relates) if (!requirements.has(r)) fail("undefinedReference", loc, `関係する要求 ${r} が宣言されていません`);
   }
 
+  for (const r of m.reaches) {
+    const loc = `到達確認 ${r.name}`;
+    const listed = new Set<string>();
+    for (const e of r.evidence ?? []) {
+      if (!requirements.has(e.requirement)) fail("undefinedReference", loc, `要求 ${e.requirement} が宣言されていません`);
+      if (listed.has(e.requirement)) fail("duplicateName", loc, `要求 ${e.requirement} が複数回載っています`);
+      listed.add(e.requirement);
+      if (blank(e.reason)) fail("missingReason", loc, `要求 ${e.requirement} を到達できることで確認できる理由がありません`);
+    }
+  }
+
   const uses = collectConstraints(m);
   const seen = new Map<string, ConstraintUse>();
   const checkMeta = (meta: ConstraintMeta, host: string): void => {
@@ -174,7 +185,8 @@ export const checkProvenance = (m: Module, fail: Fail, coverage: boolean): void 
     if (unaddressed.has(n.requirement)) fail("duplicateName", loc, "未対応の一覧にも載っています");
   }
 
-  const referenced = new Set(uses.filter(isCounted).flatMap((u) => Basis.requirementIds(u.meta.basis)));
+  const demonstrated = new Set<string>(m.reaches.flatMap((r) => (r.evidence ?? []).map((e) => e.requirement)));
+  const referenced = new Set<string>([...uses.filter(isCounted).flatMap((u) => Basis.requirementIds(u.meta.basis)), ...demonstrated]);
   for (const r of m.requirements) {
     const loc = `要求 ${r.id} (${r.keyword})`;
     const reason = notApplied.get(r.id);
@@ -191,11 +203,11 @@ export const checkProvenance = (m: Module, fail: Fail, coverage: boolean): void 
   for (const r of m.requirements) {
     if (!Requirement.needsAddressing(m.requirements, r)) continue;
     const covered = requirementCoverage(uses, r.id);
-    const lack = lackOf(covered.constraints.length > 0, covered.invariants.length > 0);
+    const lack = lackOf(covered.constraints.length > 0, covered.invariants.length > 0 || demonstrated.has(r.id));
     const listed = unaddressed.get(r.id);
     const loc = `要求 ${r.id} (${r.keyword})`;
     if (lack === undefined) {
-      if (listed !== undefined) fail("unaddressedRequirement", loc, `適用する制約と確認する不変条件が揃っているため、未対応の一覧から外してください`);
+      if (listed !== undefined) fail("unaddressedRequirement", loc, `適用する制約と、確認する不変条件か到達確認が揃っているため、未対応の一覧から外してください`);
     } else if (listed === undefined) {
       fail("unaddressedRequirement", loc, `OP が主体か主体が明示されていない必須の要求に、${lack}がありません。対応を足すか、理由つきで未対応の一覧に載せてください`);
     } else if (listed !== lack) {

@@ -1,8 +1,8 @@
 # session: 規格の要求と制約の対応
 
-- 形式: saniwa-trace/2
-- ハッシュ: sha256:65097c83443a8487b3508c1d6e915b62105487568985c1ff59cc2d508abac8e6
-- 要求 136 件、設計判断 53 件、制約 140 件、不変条件 22 件、変異 33 件
+- 形式: saniwa-trace/3
+- ハッシュ: sha256:6af66269e665cc6fdc7eb2f499eb176f0b34fab4530eae8d0c6127a0e2f458b9
+- 要求 136 件、設計判断 54 件、制約 142 件、不変条件 22 件、変異 33 件
 - 引用は、原文を取得して照合した結果を quoteVerified に記録している
 
 ## 要求
@@ -988,11 +988,12 @@
 - 条件: クライアントのパスワードを発行したとき
 - 節: 2.3.1 https://www.rfc-editor.org/rfc/rfc6749.html#section-2.3.1
 - 引用: The authorization server MUST support the HTTP Basic authentication scheme for authenticating clients that were issued a client password. (原文を取得して照合した)
-- 未対応: 不変条件が無い。理由: HTTP Basic で認証した交換が成功することは、到達確認 (reachBasicExchange) で確認する。到達確認は不変条件ではないため、確認する不変条件は無い。Authorization ヘッダーの復号は扱わない。
 - 適用する制約:
   - session/client-auth/basic client_secret_basic のクライアントは、HTTP Basic で送った client_secret が一致する場合だけ受け付ける [条件、関数 credentialsMatch]。要求どおりに適用する
 - 確認する不変条件:
   - なし
+- 確認する到達確認:
+  - reachBasicExchange client_secret_basic で認証したクライアントがコードを交換できる。HTTP Basic の提供は、その方法で認証した交換が成功できることで確認できる。Authorization ヘッダーの復号は扱わない。
 - 検出する変異:
   - なし
 
@@ -1070,6 +1071,7 @@
 - 引用: The authorization code MUST expire shortly after it is issued to mitigate the risk of leaks. (原文を取得して照合した)
 - 適用する制約:
   - session/code/lifetime 認可コードの有効期間を、最長10分以下の2秒とする [定数、定数 codeLifetime]。要求どおりに適用する
+  - session/config/code-lifetime 認可コードの有効期間は、1秒以上10分以下とする [条件、関数 codeLifetimeAllowed]。要求どおりに適用する
   - session/exchange/not-expired 有効期限を過ぎた認可コードは交換できない [条件、関数 notExpired]。要求どおりに適用する
 - 確認する不変条件:
   - session/invariant/exchange-bound 束縛した値と一致しない交換は成功しない。client_id、redirect_uri、code_verifier、有効期限を照合する [exchangeBound]。要求どおりに適用する
@@ -1091,6 +1093,7 @@
 - 引用: A maximum authorization code lifetime of 10 minutes is RECOMMENDED. (原文を取得して照合した)
 - 適用する制約:
   - session/code/lifetime 認可コードの有効期間を、最長10分以下の2秒とする [定数、定数 codeLifetime]。要求どおりに適用する
+  - session/config/code-lifetime 認可コードの有効期間は、1秒以上10分以下とする [条件、関数 codeLifetimeAllowed]。要求より厳しくする。理由: RECOMMENDED の上限を、超えれば起動しない上限とする。
 - 確認する不変条件:
   - なし
 - 検出する変異:
@@ -1669,11 +1672,12 @@
 - 条件: 値が等しいとき
 - 節: 4.6 https://www.rfc-editor.org/rfc/rfc7636.html#section-4.6
 - 引用: If the values are equal, the token endpoint MUST continue processing as normal (原文を取得して照合した)
-- 未対応: 不変条件が無い。理由: 一致したときに交換が続行することは、成功の経路に到達できること (到達確認 reachExchange) で確認する。到達確認は不変条件ではないため、確認する不変条件は無い。
 - 適用する制約:
   - session/exchange/verifier-match code_verifier が無いか、計算した code_challenge が保持した値と一致しなければ invalid_grant を返す [条件、関数 verifierMatches]。要求どおりに適用する
 - 確認する不変条件:
   - なし
+- 確認する到達確認:
+  - reachPkceExchange code_verifier が一致し、コードの交換が成功する。一致したあとに処理を続けることは、一致した交換が成功まで進めることで確認できる。
 - 検出する変異:
   - なし
 
@@ -2139,11 +2143,12 @@
 - 条件: なし
 - 節: 2.1.1 https://www.rfc-editor.org/rfc/rfc9700.html#section-2.1.1
 - 引用: Authorization servers MUST support PKCE (原文を取得して照合した)
-- 未対応: 不変条件が無い。理由: PKCE を使った交換が成功することは、到達確認 (reachExchange) で確認する。到達確認は不変条件ではないため、確認する不変条件は無い。
 - 適用する制約:
   - session/exchange/verifier-match code_verifier が無いか、計算した code_challenge が保持した値と一致しなければ invalid_grant を返す [条件、関数 verifierMatches]。要求どおりに適用する
 - 確認する不変条件:
   - なし
+- 確認する到達確認:
+  - reachPkceExchange code_verifier が一致し、コードの交換が成功する。PKCE に対応することは、PKCE を使った交換が成功できることで確認できる。
 - 検出する変異:
   - なし
 
@@ -2277,7 +2282,7 @@
 
 ### saniwa/client-secret/equality: client_secret を文字列の等価比較で照合する
 
-- 理由: モデルは、登録した client_secret と提示された値を、文字列の等価比較で照合する。秘密を平文で保存しない方法と、比較にかかる時間から秘密を推測されない比較は、モデルでも生成した実装でも、まだ扱っていない。
+- 理由: モデルは、登録した client_secret と提示された値を、文字列の等価比較で照合する。client_secret は秘密の型と宣言し、生成した実装では、最初に異なる文字の位置によって比較の時間が変わらないようにし、ログや例外に値を出さない。長さは比較の時間から分かる。秘密を平文で保存しない方法は、まだ扱っていない。
 - 根拠にする制約:
   - session/client-auth/basic client_secret_basic のクライアントは、HTTP Basic で送った client_secret が一致する場合だけ受け付ける
   - session/client-auth/post client_secret_post のクライアントは、リクエスト本文で送った client_secret が一致する場合だけ受け付ける
@@ -2320,6 +2325,15 @@
 - 関係する要求: rfc6749/code/expire-shortly、rfc6749/code/max-lifetime
 - 根拠にする制約:
   - session/code/lifetime 認可コードの有効期間を、最長10分以下の2秒とする
+- 根拠にする不変条件:
+  - なし
+
+### saniwa/config/checked-at-start: 設定値が条件に反すれば、OP を起動させない
+
+- 理由: 登録済みのクライアントとコードの有効期間は、配備ごとに設定で渡す。規格の規則はこれらの値が正しいことを前提にする。規則に反する値で動かすと、検査した性質が成り立たないため、起動のときに確かめて拒否する。
+- 根拠にする制約:
+  - session/config/code-lifetime 認可コードの有効期間は、1秒以上10分以下とする
+  - session/config/registered-clients 登録時の規則に反するクライアントを、設定で受け付けない
 - 根拠にする不変条件:
   - なし
 
@@ -2771,20 +2785,21 @@
 どのアクション、定数、不変条件からも呼ばれない関数の中の制約は、適用済みと数えない。モデルの外から呼ぶ関数は、公開する関数として宣言し、宣言したものは数える。
 
 - 公開する関数:
+  - codeLifetimeAllowed
+  - registeredClientsAllowed
   - registrationFindings
 - 数えなくなった制約:
   - なし
 
 ## 未対応の一覧
 
-OP が主体か主体が明示されていない必須の要求のうち、適用する制約か確認する不変条件が無いものを、理由つきで載せる。
+OP が主体か主体が明示されていない必須の要求のうち、適用する制約が無いか、確認する不変条件も到達確認も無いものを、理由つきで載せる。
 
 - oidc-core/max-age/auth-time-claim: 不変条件が無い。ID Token を生成しないため、auth_time が含まれることを確認する不変条件は無い。認可コードに認証時刻を記録することまでを扱う。
 - oidc-core/prompt-consent/error-if-cannot: 不変条件が無い。同意を得られない場合のうち、利用者の取り消しだけを access_denied で失敗にする (cancelRequest)。prompt=consent は prompt=none と併用できず、この併用は invalid_request で拒否する。取り消しで失敗することを確認する不変条件は無く、到達確認 (reachCancelled) で到達できることだけを確認する。
 - oidc-core/prompt-login/error-if-cannot: 不変条件が無い。再認証できない場合のうち、利用者の取り消しは access_denied で失敗にし (cancelRequest)、id_token_hint と異なるアカウントでのログインは login_required で失敗にする (hintMismatch と settle)。prompt=login は prompt=none と併用できず、この併用は invalid_request で拒否する。これらの失敗を確認する不変条件は無く、到達確認 (reachCancelled、reachHintMismatch、reachConflictRejected) で到達できることだけを確認する。
 - oidc-core/prompt-select-account/error-if-cannot: 不変条件が無い。選択を得られない場合のうち、利用者の取り消しだけを access_denied で失敗にする (cancelRequest)。prompt=select_account は prompt=none と併用できず、この併用は invalid_request で拒否する。取り消しで失敗することを確認する不変条件は無く、到達確認 (reachCancelled) で到達できることだけを確認する。
 - oidc-core/token-request/oidc-request: 制約と不変条件が無い。モデルのコードは、認可リクエストが OpenID Connect の認証リクエストか OAuth 2.0 の認可リクエストかを区別しない。ID Token も生成しないため、OpenID Connect の認証リクエストに対して発行されたコードかを確認する制約も不変条件も無い。
-- rfc6749/client-password/basic-supported: 不変条件が無い。HTTP Basic で認証した交換が成功することは、到達確認 (reachBasicExchange) で確認する。到達確認は不変条件ではないため、確認する不変条件は無い。Authorization ヘッダーの復号は扱わない。
 - rfc6749/client-password/brute-force: 制約と不変条件が無い。モデルに認証の失敗の回数が無いため、総当たりを防ぐ制約も、確認する不変条件も無い。
 - rfc6749/client-password/tls: 制約と不変条件が無い。モデルに通信の経路が無いため、TLS を求める制約も、確認する不変条件も無い。
 - rfc6749/error-response/error-code: 制約と不変条件が無い。エラーコードは RedirectError の列挙値で表す。エラー応答の error パラメーターとしての必須と、ASCII の1つのコードであることは、モデルに応答の形式が無いため、制約も不変条件も無い。
@@ -2793,10 +2808,8 @@ OP が主体か主体が明示されていない必須の要求のうち、適�
 - rfc7636/code-challenge-method/unsupported-error: 制約と不変条件が無い。モデルは code_challenge_method を持たず、S256 だけを扱う。対応しない変換方法を要求する入力が無いため、invalid_request を返す制約も、確認する不変条件も無い。
 - rfc7636/code-challenge/bind-to-code: 制約が無い。code_challenge を認可コードに紐づけることは、認可コードの作成時のフィールドの代入で、条件を持たない。紐づけを制約として書けないため、制約は無い。code_challenge_method は保持せず、S256 だけを扱う。交換で照合する不変条件 (exchangeBound) が、code_challenge の紐づけの欠落を間接的に検出する。
 - rfc7636/code-challenge/no-expose: 制約と不変条件が無い。code_challenge を他者が取り出せる形でクライアントのリクエストに含めないことは、モデルに通信の経路と第三者が無いため、扱っていない。
-- rfc7636/verify/continue: 不変条件が無い。一致したときに交換が続行することは、成功の経路に到達できること (到達確認 reachExchange) で確認する。到達確認は不変条件ではないため、確認する不変条件は無い。
 - rfc8252/client-auth/shared-secret-as-public: 不変条件が無い。ネイティブクライアントの認証情報は、登録時の規則 (registrationFindings) で拒否する。モデル検査の不変条件では確認していない。
 - rfc9700/pkce/detect-support: 制約と不変条件が無い。OP のメタデータ (code_challenge_methods_supported) を返す処理がモデルに無いため、制約も、確認する不変条件も無い。
-- rfc9700/pkce/support: 不変条件が無い。PKCE を使った交換が成功することは、到達確認 (reachExchange) で確認する。到達確認は不変条件ではないため、確認する不変条件は無い。
 
 ## 適用しない要求の一覧
 

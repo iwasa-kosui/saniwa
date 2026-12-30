@@ -430,7 +430,7 @@ max_age=1 と id_token_hint の同時使用と時刻の経過。max_age を超�
 - scenarioChoices: 1、2
 - 有効なアクション: tick、startRequestAction、exchangeAction
 - 対象の不変条件: singleExchange、replayRevokesTokens
-- 到達確認: reachExchange、reachReplayRevoked
+- 到達確認: reachExchange、reachPkceExchange、reachReplayRevoked
 - 変異: allowCodeReuse、keepTokensOnReplay
 
 ### invalidRequest
@@ -596,7 +596,7 @@ scope ごとに、不変条件と到達確認を影響錐が近いものにま�
   - 除いた状態変数: accounts、tokens、cancellations、grants、replayed
   - 除いたアクション: なし
   - 除いた定数: codeLifetime、tokenIds、credentialChoices
-  - 除いた関数: schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、credentialsMatch、clientAuthenticated、hintMismatch、originMatches、acceptOperation、settle、authenticationFor、selectAccount、loginAccount、giveConsent、registerAccount、cancelRequest、completeRequest、doneOf、authenticatedOf、eventsOf、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf
+  - 除いた関数: codeLifetimeAllowed、schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、registeredClientsAllowed、credentialsMatch、clientAuthenticated、hintMismatch、originMatches、acceptOperation、settle、authenticationFor、selectAccount、loginAccount、giveConsent、registerAccount、cancelRequest、completeRequest、doneOf、authenticatedOf、eventsOf、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf
   - 除いた選択と束縛: 0 個 (除いたアクションのものを含む)
   - 除いたレコードの項目: AuthRequest の browser、redirectUri、codeChallenge、state、StartParams の browser、Code の client、redirectUri、codeChallenge、expiresAt、state、Context の accounts、Event の browser、replacedExpired、Issuance の code、authenticatedAt、UriParts の port
 - 生成物: session.promptNone.2.qnt
@@ -606,7 +606,7 @@ scope ごとに、不変条件と到達確認を影響錐が近いものにま�
   - 除いた状態変数: accounts、tokens、events、cancellations、issuances、grants、replayed
   - 除いたアクション: なし
   - 除いた定数: codeLifetime、tokenIds、credentialChoices
-  - 除いた関数: schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、credentialsMatch、clientAuthenticated、hintMismatch、authTimeOf、originMatches、acceptOperation、settle、authenticationFor、selectAccount、loginAccount、giveConsent、registerAccount、cancelRequest、completeRequest、doneOf、authenticatedOf、eventsOf、issuanceOf、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf
+  - 除いた関数: codeLifetimeAllowed、schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、registeredClientsAllowed、credentialsMatch、clientAuthenticated、hintMismatch、authTimeOf、originMatches、acceptOperation、settle、authenticationFor、selectAccount、loginAccount、giveConsent、registerAccount、cancelRequest、completeRequest、doneOf、authenticatedOf、eventsOf、issuanceOf、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf
   - 除いた選択と束縛: 0 個 (除いたアクションのものを含む)
   - 除いたレコードの項目: AuthRequest の browser、redirectUri、codeChallenge、StartParams の browser、Code の account、client、redirectUri、codeChallenge、authTime、expiresAt、state、Context の accounts、UriParts の port
 
@@ -619,7 +619,7 @@ scope ごとに、不変条件と到達確認を影響錐が近いものにま�
   - 除いた状態変数: tokens、cancellations、grants、replayed
   - 除いたアクション: なし
   - 除いた定数: codeLifetime、tokenIds、credentialChoices
-  - 除いた関数: schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、credentialsMatch、clientAuthenticated、authTimeOf、authenticationFor、selectAccount、registerAccount、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf
+  - 除いた関数: codeLifetimeAllowed、schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、registeredClientsAllowed、credentialsMatch、clientAuthenticated、authTimeOf、authenticationFor、selectAccount、registerAccount、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf
   - 除いた選択と束縛: 0 個 (除いたアクションのものを含む)
   - 除いたレコードの項目: AuthRequest の redirectUri、codeChallenge、Code の client、redirectUri、codeChallenge、authTime、expiresAt、state、Event の browser、replacedExpired、Issuance の code、authTime、at、authenticatedAt、UriParts の port
 - 生成物: session.promptLogin.2.qnt
@@ -629,7 +629,7 @@ scope ごとに、不変条件と到達確認を影響錐が近いものにま�
   - 除いた状態変数: tokens、events、issuances、grants、replayed
   - 除いたアクション: なし
   - 除いた定数: codeLifetime、tokenIds、credentialChoices
-  - 除いた関数: schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、credentialsMatch、clientAuthenticated、authTimeOf、authenticationFor、selectAccount、registerAccount、doneOf、authenticatedOf、eventsOf、issuanceOf、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf
+  - 除いた関数: codeLifetimeAllowed、schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、registeredClientsAllowed、credentialsMatch、clientAuthenticated、authTimeOf、authenticationFor、selectAccount、registerAccount、doneOf、authenticatedOf、eventsOf、issuanceOf、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf
   - 除いた選択と束縛: 0 個 (除いたアクションのものを含む)
   - 除いたレコードの項目: AuthRequest の redirectUri、codeChallenge、Code の account、client、redirectUri、codeChallenge、authTime、expiresAt、state、UriParts の port
 
@@ -642,7 +642,7 @@ scope ごとに、不変条件と到達確認を影響錐が近いものにま�
   - 除いた状態変数: tokens、cancellations、grants、replayed
   - 除いたアクション: なし
   - 除いた定数: codeLifetime、tokenIds、credentialChoices
-  - 除いた関数: schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、credentialsMatch、clientAuthenticated、authTimeOf、authenticationFor、selectAccount、registerAccount、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf
+  - 除いた関数: codeLifetimeAllowed、schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、registeredClientsAllowed、credentialsMatch、clientAuthenticated、authTimeOf、authenticationFor、selectAccount、registerAccount、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf
   - 除いた選択と束縛: 0 個 (除いたアクションのものを含む)
   - 除いたレコードの項目: AuthRequest の redirectUri、codeChallenge、Code の client、redirectUri、codeChallenge、authTime、expiresAt、state、Event の browser、replacedExpired、Issuance の code、authTime、at、authenticatedAt、UriParts の port
 - 生成物: session.promptLoginHint.2.qnt
@@ -652,7 +652,7 @@ scope ごとに、不変条件と到達確認を影響錐が近いものにま�
   - 除いた状態変数: tokens、events、cancellations、issuances、grants、replayed
   - 除いたアクション: なし
   - 除いた定数: codeLifetime、tokenIds、credentialChoices
-  - 除いた関数: schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、credentialsMatch、clientAuthenticated、authTimeOf、authenticationFor、selectAccount、registerAccount、doneOf、authenticatedOf、eventsOf、issuanceOf、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf
+  - 除いた関数: codeLifetimeAllowed、schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、registeredClientsAllowed、credentialsMatch、clientAuthenticated、authTimeOf、authenticationFor、selectAccount、registerAccount、doneOf、authenticatedOf、eventsOf、issuanceOf、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf
   - 除いた選択と束縛: 0 個 (除いたアクションのものを含む)
   - 除いたレコードの項目: AuthRequest の redirectUri、codeChallenge、Code の account、client、redirectUri、codeChallenge、authTime、expiresAt、state、UriParts の port
 
@@ -665,7 +665,7 @@ scope ごとに、不変条件と到達確認を影響錐が近いものにま�
   - 除いた状態変数: tokens、cancellations、grants、replayed
   - 除いたアクション: なし
   - 除いた定数: codeLifetime、tokenIds、credentialChoices
-  - 除いた関数: schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、credentialsMatch、clientAuthenticated、authTimeOf、authenticationFor、selectAccount、registerAccount、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf
+  - 除いた関数: codeLifetimeAllowed、schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、registeredClientsAllowed、credentialsMatch、clientAuthenticated、authTimeOf、authenticationFor、selectAccount、registerAccount、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf
   - 除いた選択と束縛: 0 個 (除いたアクションのものを含む)
   - 除いたレコードの項目: AuthRequest の redirectUri、codeChallenge、Code の client、redirectUri、codeChallenge、authTime、expiresAt、state、Event の browser、replacedExpired、Issuance の code、authTime、at、authenticatedAt、UriParts の port
 - 生成物: session.promptConsent.2.qnt
@@ -675,7 +675,7 @@ scope ごとに、不変条件と到達確認を影響錐が近いものにま�
   - 除いた状態変数: tokens、events、issuances、grants、replayed
   - 除いたアクション: なし
   - 除いた定数: codeLifetime、tokenIds、credentialChoices
-  - 除いた関数: schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、credentialsMatch、clientAuthenticated、authTimeOf、authenticationFor、selectAccount、registerAccount、doneOf、authenticatedOf、eventsOf、issuanceOf、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf
+  - 除いた関数: codeLifetimeAllowed、schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、registeredClientsAllowed、credentialsMatch、clientAuthenticated、authTimeOf、authenticationFor、selectAccount、registerAccount、doneOf、authenticatedOf、eventsOf、issuanceOf、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf
   - 除いた選択と束縛: 0 個 (除いたアクションのものを含む)
   - 除いたレコードの項目: AuthRequest の redirectUri、codeChallenge、Code の account、client、redirectUri、codeChallenge、authTime、expiresAt、state、UriParts の port
 
@@ -688,7 +688,7 @@ scope ごとに、不変条件と到達確認を影響錐が近いものにま�
   - 除いた状態変数: tokens、cancellations、grants、replayed
   - 除いたアクション: なし
   - 除いた定数: codeLifetime、tokenIds、credentialChoices
-  - 除いた関数: schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、credentialsMatch、clientAuthenticated、authTimeOf、registerAccount、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf
+  - 除いた関数: codeLifetimeAllowed、schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、registeredClientsAllowed、credentialsMatch、clientAuthenticated、authTimeOf、registerAccount、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf
   - 除いた選択と束縛: 0 個 (除いたアクションのものを含む)
   - 除いたレコードの項目: AuthRequest の redirectUri、codeChallenge、Code の client、redirectUri、codeChallenge、authTime、expiresAt、state、Event の browser、replacedExpired、Issuance の code、authTime、at、authenticatedAt、UriParts の port
 - 生成物: session.promptSelectAccount.2.qnt
@@ -698,7 +698,7 @@ scope ごとに、不変条件と到達確認を影響錐が近いものにま�
   - 除いた状態変数: tokens、events、issuances、grants、replayed
   - 除いたアクション: なし
   - 除いた定数: codeLifetime、tokenIds、credentialChoices
-  - 除いた関数: schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、credentialsMatch、clientAuthenticated、authTimeOf、registerAccount、doneOf、authenticatedOf、eventsOf、issuanceOf、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf
+  - 除いた関数: codeLifetimeAllowed、schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、registeredClientsAllowed、credentialsMatch、clientAuthenticated、authTimeOf、registerAccount、doneOf、authenticatedOf、eventsOf、issuanceOf、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf
   - 除いた選択と束縛: 0 個 (除いたアクションのものを含む)
   - 除いたレコードの項目: AuthRequest の redirectUri、codeChallenge、Code の account、client、redirectUri、codeChallenge、authTime、expiresAt、state、UriParts の port
 
@@ -711,7 +711,7 @@ scope ごとに、不変条件と到達確認を影響錐が近いものにま�
   - 除いた状態変数: tokens、cancellations、grants、replayed
   - 除いたアクション: なし
   - 除いた定数: codeLifetime、tokenIds、credentialChoices
-  - 除いた関数: schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、credentialsMatch、clientAuthenticated、authTimeOf、authenticationFor、selectAccount、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf
+  - 除いた関数: codeLifetimeAllowed、schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、registeredClientsAllowed、credentialsMatch、clientAuthenticated、authTimeOf、authenticationFor、selectAccount、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf
   - 除いた選択と束縛: 0 個 (除いたアクションのものを含む)
   - 除いたレコードの項目: AuthRequest の redirectUri、codeChallenge、Code の client、redirectUri、codeChallenge、authTime、expiresAt、state、Event の browser、replacedExpired、Issuance の code、authTime、at、authenticatedAt、UriParts の port
 - 生成物: session.promptCreate.2.qnt
@@ -721,7 +721,7 @@ scope ごとに、不変条件と到達確認を影響錐が近いものにま�
   - 除いた状態変数: tokens、events、issuances、grants、replayed
   - 除いたアクション: なし
   - 除いた定数: codeLifetime、tokenIds、credentialChoices
-  - 除いた関数: schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、credentialsMatch、clientAuthenticated、authTimeOf、authenticationFor、selectAccount、doneOf、authenticatedOf、eventsOf、issuanceOf、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf
+  - 除いた関数: codeLifetimeAllowed、schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、registeredClientsAllowed、credentialsMatch、clientAuthenticated、authTimeOf、authenticationFor、selectAccount、doneOf、authenticatedOf、eventsOf、issuanceOf、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf
   - 除いた選択と束縛: 0 個 (除いたアクションのものを含む)
   - 除いたレコードの項目: AuthRequest の redirectUri、codeChallenge、Code の account、client、redirectUri、codeChallenge、authTime、expiresAt、state、UriParts の port
 
@@ -734,7 +734,7 @@ scope ごとに、不変条件と到達確認を影響錐が近いものにま�
   - 除いた状態変数: tokens、events、cancellations、grants、replayed
   - 除いたアクション: なし
   - 除いた定数: codeLifetime、tokenIds、credentialChoices
-  - 除いた関数: schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、credentialsMatch、clientAuthenticated、authTimeOf、registerAccount、doneOf、eventsOf、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf
+  - 除いた関数: codeLifetimeAllowed、schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、registeredClientsAllowed、credentialsMatch、clientAuthenticated、authTimeOf、registerAccount、doneOf、eventsOf、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf
   - 除いた選択と束縛: 0 個 (除いたアクションのものを含む)
   - 除いたレコードの項目: AuthRequest の redirectUri、codeChallenge、Code の client、redirectUri、codeChallenge、authTime、expiresAt、state、Issuance の code、authTime、at、authenticatedAt、UriParts の port
 - 生成物: session.promptAbsent.2.qnt
@@ -744,7 +744,7 @@ scope ごとに、不変条件と到達確認を影響錐が近いものにま�
   - 除いた状態変数: tokens、events、issuances、grants、replayed
   - 除いたアクション: なし
   - 除いた定数: codeLifetime、tokenIds、credentialChoices
-  - 除いた関数: schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、credentialsMatch、clientAuthenticated、authTimeOf、registerAccount、doneOf、authenticatedOf、eventsOf、issuanceOf、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf
+  - 除いた関数: codeLifetimeAllowed、schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、registeredClientsAllowed、credentialsMatch、clientAuthenticated、authTimeOf、registerAccount、doneOf、authenticatedOf、eventsOf、issuanceOf、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf
   - 除いた選択と束縛: 0 個 (除いたアクションのものを含む)
   - 除いたレコードの項目: AuthRequest の redirectUri、codeChallenge、Code の account、client、redirectUri、codeChallenge、authTime、expiresAt、state、UriParts の port
 
@@ -757,7 +757,7 @@ scope ごとに、不変条件と到達確認を影響錐が近いものにま�
   - 除いた状態変数: tokens、cancellations、grants、replayed
   - 除いたアクション: なし
   - 除いた定数: codeLifetime、tokenIds、credentialChoices
-  - 除いた関数: schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、credentialsMatch、clientAuthenticated、authTimeOf、registerAccount、logoutAccount、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf
+  - 除いた関数: codeLifetimeAllowed、schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、registeredClientsAllowed、credentialsMatch、clientAuthenticated、authTimeOf、registerAccount、logoutAccount、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf
   - 除いた選択と束縛: 0 個 (除いたアクションのものを含む)
   - 除いたレコードの項目: AuthRequest の redirectUri、codeChallenge、Code の client、redirectUri、codeChallenge、authTime、expiresAt、state、Event の browser、replacedExpired、Issuance の code、authTime、at、hadSession、authenticatedAt、UriParts の port
 
@@ -770,7 +770,7 @@ scope ごとに、不変条件と到達確認を影響錐が近いものにま�
   - 除いた状態変数: tokens、cancellations、grants、replayed
   - 除いたアクション: なし
   - 除いた定数: codeLifetime、tokenIds、credentialChoices
-  - 除いた関数: schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、credentialsMatch、clientAuthenticated、authenticationFor、selectAccount、registerAccount、cancelRequest、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf
+  - 除いた関数: codeLifetimeAllowed、schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、registeredClientsAllowed、credentialsMatch、clientAuthenticated、authenticationFor、selectAccount、registerAccount、cancelRequest、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf
   - 除いた選択と束縛: 0 個 (除いたアクションのものを含む)
   - 除いたレコードの項目: AuthRequest の redirectUri、codeChallenge、Code の client、redirectUri、codeChallenge、expiresAt、state、Event の browser、Issuance の code、authenticatedAt、UriParts の port
 
@@ -783,7 +783,7 @@ scope ごとに、不変条件と到達確認を影響錐が近いものにま�
   - 除いた状態変数: tokens、cancellations、grants、replayed
   - 除いたアクション: なし
   - 除いた定数: codeLifetime、tokenIds、credentialChoices
-  - 除いた関数: schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、credentialsMatch、clientAuthenticated、selectAccount、registerAccount、cancelRequest、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf
+  - 除いた関数: codeLifetimeAllowed、schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、registeredClientsAllowed、credentialsMatch、clientAuthenticated、selectAccount、registerAccount、cancelRequest、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf
   - 除いた選択と束縛: 0 個 (除いたアクションのものを含む)
   - 除いたレコードの項目: AuthRequest の redirectUri、codeChallenge、Code の client、redirectUri、codeChallenge、expiresAt、state、Event の browser、replacedExpired、Issuance の code、UriParts の port
 
@@ -796,7 +796,7 @@ scope ごとに、不変条件と到達確認を影響錐が近いものにま�
   - 除いた状態変数: tokens、cancellations、grants、replayed
   - 除いたアクション: なし
   - 除いた定数: codeLifetime、tokenIds、credentialChoices
-  - 除いた関数: schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、credentialsMatch、clientAuthenticated、registerAccount、cancelRequest、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf
+  - 除いた関数: codeLifetimeAllowed、schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、registeredClientsAllowed、credentialsMatch、clientAuthenticated、registerAccount、cancelRequest、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf
   - 除いた選択と束縛: 0 個 (除いたアクションのものを含む)
   - 除いたレコードの項目: AuthRequest の redirectUri、codeChallenge、Code の client、redirectUri、codeChallenge、expiresAt、state、Event の browser、replacedExpired、Issuance の code、authenticatedAt、UriParts の port
 - 生成物: session.idTokenHint.2.qnt
@@ -806,7 +806,7 @@ scope ごとに、不変条件と到達確認を影響錐が近いものにま�
   - 除いた状態変数: tokens、events、cancellations、issuances、grants、replayed
   - 除いたアクション: なし
   - 除いた定数: codeLifetime、tokenIds、credentialChoices
-  - 除いた関数: schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、credentialsMatch、clientAuthenticated、authTimeOf、registerAccount、cancelRequest、doneOf、authenticatedOf、eventsOf、issuanceOf、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf
+  - 除いた関数: codeLifetimeAllowed、schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、registeredClientsAllowed、credentialsMatch、clientAuthenticated、authTimeOf、registerAccount、cancelRequest、doneOf、authenticatedOf、eventsOf、issuanceOf、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf
   - 除いた選択と束縛: 0 個 (除いたアクションのものを含む)
   - 除いたレコードの項目: AuthRequest の redirectUri、codeChallenge、Code の account、client、redirectUri、codeChallenge、authTime、expiresAt、state、UriParts の port
 
@@ -819,7 +819,7 @@ scope ごとに、不変条件と到達確認を影響錐が近いものにま�
   - 除いた状態変数: tokens、cancellations、grants、replayed
   - 除いたアクション: なし
   - 除いた定数: codeLifetime、tokenIds、credentialChoices
-  - 除いた関数: schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、credentialsMatch、clientAuthenticated、registerAccount、cancelRequest、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf
+  - 除いた関数: codeLifetimeAllowed、schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、registeredClientsAllowed、credentialsMatch、clientAuthenticated、registerAccount、cancelRequest、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf
   - 除いた選択と束縛: 0 個 (除いたアクションのものを含む)
   - 除いたレコードの項目: AuthRequest の redirectUri、codeChallenge、Code の client、redirectUri、codeChallenge、expiresAt、state、Event の browser、Issuance の code、authenticatedAt、UriParts の port
 
@@ -832,7 +832,7 @@ scope ごとに、不変条件と到達確認を影響錐が近いものにま�
   - 除いた状態変数: tokens、cancellations、grants、replayed
   - 除いたアクション: なし
   - 除いた定数: codeLifetime、tokenIds、credentialChoices
-  - 除いた関数: schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、credentialsMatch、clientAuthenticated、authTimeOf、authenticationFor、selectAccount、registerAccount、cancelRequest、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf
+  - 除いた関数: codeLifetimeAllowed、schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、registeredClientsAllowed、credentialsMatch、clientAuthenticated、authTimeOf、authenticationFor、selectAccount、registerAccount、cancelRequest、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf
   - 除いた選択と束縛: 0 個 (除いたアクションのものを含む)
   - 除いたレコードの項目: AuthRequest の redirectUri、codeChallenge、Code の client、redirectUri、codeChallenge、authTime、expiresAt、state、Event の browser、replacedExpired、Issuance の code、authTime、at、authenticatedAt、UriParts の port
 
@@ -845,7 +845,7 @@ scope ごとに、不変条件と到達確認を影響錐が近いものにま�
   - 除いた状態変数: tokens、issuances、grants、replayed
   - 除いたアクション: なし
   - 除いた定数: codeLifetime、tokenIds、credentialChoices
-  - 除いた関数: schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、credentialsMatch、clientAuthenticated、authTimeOf、authenticationFor、selectAccount、registerAccount、authenticatedOf、issuanceOf、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf
+  - 除いた関数: codeLifetimeAllowed、schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、registeredClientsAllowed、credentialsMatch、clientAuthenticated、authTimeOf、authenticationFor、selectAccount、registerAccount、authenticatedOf、issuanceOf、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf
   - 除いた選択と束縛: 0 個 (除いたアクションのものを含む)
   - 除いたレコードの項目: AuthRequest の redirectUri、codeChallenge、Code の account、client、redirectUri、codeChallenge、authTime、expiresAt、state、Event の kind、account、replacedExpired、UriParts の port
 - 生成物: session.foreignBrowser.2.qnt
@@ -855,7 +855,7 @@ scope ごとに、不変条件と到達確認を影響錐が近いものにま�
   - 除いた状態変数: tokens、cancellations、grants、replayed
   - 除いたアクション: なし
   - 除いた定数: codeLifetime、tokenIds、credentialChoices
-  - 除いた関数: schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、credentialsMatch、clientAuthenticated、authTimeOf、authenticationFor、selectAccount、registerAccount、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf
+  - 除いた関数: codeLifetimeAllowed、schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、registeredClientsAllowed、credentialsMatch、clientAuthenticated、authTimeOf、authenticationFor、selectAccount、registerAccount、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf
   - 除いた選択と束縛: 0 個 (除いたアクションのものを含む)
   - 除いたレコードの項目: AuthRequest の redirectUri、codeChallenge、Code の client、redirectUri、codeChallenge、authTime、expiresAt、state、Event の browser、replacedExpired、Issuance の code、authTime、at、authenticatedAt、UriParts の port
 
@@ -868,7 +868,7 @@ scope ごとに、不変条件と到達確認を影響錐が近いものにま�
   - 除いた状態変数: accounts、events、cancellations、issuances、replayed
   - 除いたアクション: なし
   - 除いた定数: accountIds
-  - 除いた関数: schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、hintMismatch、authTimeOf、originMatches、acceptOperation、settle、authenticationFor、selectAccount、loginAccount、giveConsent、registerAccount、cancelRequest、completeRequest、logoutAccount、doneOf、authenticatedOf、eventsOf、issuanceOf
+  - 除いた関数: codeLifetimeAllowed、schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、registeredClientsAllowed、hintMismatch、authTimeOf、originMatches、acceptOperation、settle、authenticationFor、selectAccount、loginAccount、giveConsent、registerAccount、cancelRequest、completeRequest、logoutAccount、doneOf、authenticatedOf、eventsOf、issuanceOf
   - 除いた選択と束縛: 0 個 (除いたアクションのものを含む)
   - 除いたレコードの項目: AuthRequest の browser、state、StartParams の browser、Code の account、authTime、Token の account、client、state、Context の accounts、UriParts の port
 
@@ -876,12 +876,12 @@ scope ごとに、不変条件と到達確認を影響錐が近いものにま�
 
 - 生成物: session.exchangeReplay.1.qnt
   - 対象の不変条件: singleExchange
-  - 対象の到達確認: reachExchange
+  - 対象の到達確認: reachExchange、reachPkceExchange
   - 残した状態変数: sessions、consents、requests、codes、tokens、clock、grants、settings
   - 除いた状態変数: accounts、events、cancellations、issuances、replayed
   - 除いたアクション: なし
   - 除いた定数: accountIds
-  - 除いた関数: schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、hintMismatch、authTimeOf、originMatches、acceptOperation、settle、authenticationFor、selectAccount、loginAccount、giveConsent、registerAccount、cancelRequest、completeRequest、logoutAccount、doneOf、authenticatedOf、eventsOf、issuanceOf
+  - 除いた関数: codeLifetimeAllowed、schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、registeredClientsAllowed、hintMismatch、authTimeOf、originMatches、acceptOperation、settle、authenticationFor、selectAccount、loginAccount、giveConsent、registerAccount、cancelRequest、completeRequest、logoutAccount、doneOf、authenticatedOf、eventsOf、issuanceOf
   - 除いた選択と束縛: 0 個 (除いたアクションのものを含む)
   - 除いたレコードの項目: AuthRequest の browser、state、StartParams の browser、Code の account、authTime、Token の account、client、state、Context の accounts、UriParts の port
 - 生成物: session.exchangeReplay.2.qnt
@@ -891,7 +891,7 @@ scope ごとに、不変条件と到達確認を影響錐が近いものにま�
   - 除いた状態変数: accounts、events、cancellations、issuances、grants
   - 除いたアクション: なし
   - 除いた定数: accountIds
-  - 除いた関数: schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、hintMismatch、authTimeOf、originMatches、acceptOperation、settle、authenticationFor、selectAccount、loginAccount、giveConsent、registerAccount、cancelRequest、completeRequest、logoutAccount、doneOf、authenticatedOf、eventsOf、issuanceOf、grantOf
+  - 除いた関数: codeLifetimeAllowed、schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、registeredClientsAllowed、hintMismatch、authTimeOf、originMatches、acceptOperation、settle、authenticationFor、selectAccount、loginAccount、giveConsent、registerAccount、cancelRequest、completeRequest、logoutAccount、doneOf、authenticatedOf、eventsOf、issuanceOf、grantOf
   - 除いた選択と束縛: 0 個 (除いたアクションのものを含む)
   - 除いたレコードの項目: AuthRequest の browser、state、StartParams の browser、Code の account、authTime、Token の account、client、Context の accounts、UriParts の port
 
@@ -904,7 +904,7 @@ scope ごとに、不変条件と到達確認を影響錐が近いものにま�
   - 除いた状態変数: accounts、tokens、cancellations、grants、replayed
   - 除いたアクション: なし
   - 除いた定数: codeLifetime、accountIds、tokenIds、maxTime、credentialChoices
-  - 除いた関数: schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、credentialsMatch、clientAuthenticated、hintMismatch、originMatches、acceptOperation、settle、authenticationFor、selectAccount、loginAccount、giveConsent、registerAccount、cancelRequest、completeRequest、logoutAccount、doneOf、authenticatedOf、eventsOf、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf
+  - 除いた関数: codeLifetimeAllowed、schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、registeredClientsAllowed、credentialsMatch、clientAuthenticated、hintMismatch、originMatches、acceptOperation、settle、authenticationFor、selectAccount、loginAccount、giveConsent、registerAccount、cancelRequest、completeRequest、logoutAccount、doneOf、authenticatedOf、eventsOf、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf
   - 除いた選択と束縛: 0 個 (除いたアクションのものを含む)
   - 除いたレコードの項目: AuthRequest の browser、redirectUri、codeChallenge、state、StartParams の browser、Code の client、redirectUri、codeChallenge、expiresAt、state、Context の accounts、Event の browser、replacedExpired、Issuance の code、authenticatedAt、UriParts の port
 - 生成物: session.invalidRequest.2.qnt
@@ -914,7 +914,7 @@ scope ごとに、不変条件と到達確認を影響錐が近いものにま�
   - 除いた状態変数: accounts、tokens、events、cancellations、issuances、grants、replayed
   - 除いたアクション: なし
   - 除いた定数: codeLifetime、accountIds、tokenIds、maxTime、credentialChoices
-  - 除いた関数: schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、credentialsMatch、clientAuthenticated、hintMismatch、authTimeOf、originMatches、acceptOperation、settle、authenticationFor、selectAccount、loginAccount、giveConsent、registerAccount、cancelRequest、completeRequest、logoutAccount、doneOf、authenticatedOf、eventsOf、issuanceOf、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf
+  - 除いた関数: codeLifetimeAllowed、schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、registeredClientsAllowed、credentialsMatch、clientAuthenticated、hintMismatch、authTimeOf、originMatches、acceptOperation、settle、authenticationFor、selectAccount、loginAccount、giveConsent、registerAccount、cancelRequest、completeRequest、logoutAccount、doneOf、authenticatedOf、eventsOf、issuanceOf、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf
   - 除いた選択と束縛: 0 個 (除いたアクションのものを含む)
   - 除いたレコードの項目: AuthRequest の browser、codeChallenge、StartParams の browser、Code の account、client、redirectUri、codeChallenge、authTime、expiresAt、state、Context の accounts
 
@@ -927,7 +927,7 @@ scope ごとに、不変条件と到達確認を影響錐が近いものにま�
   - 除いた状態変数: accounts、tokens、events、cancellations、issuances、grants、replayed
   - 除いたアクション: なし
   - 除いた定数: codeLifetime、accountIds、tokenIds、maxTime、credentialChoices
-  - 除いた関数: schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、credentialsMatch、clientAuthenticated、hintMismatch、authTimeOf、originMatches、acceptOperation、settle、authenticationFor、selectAccount、loginAccount、giveConsent、registerAccount、cancelRequest、completeRequest、logoutAccount、doneOf、authenticatedOf、eventsOf、issuanceOf、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf
+  - 除いた関数: codeLifetimeAllowed、schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、registeredClientsAllowed、credentialsMatch、clientAuthenticated、hintMismatch、authTimeOf、originMatches、acceptOperation、settle、authenticationFor、selectAccount、loginAccount、giveConsent、registerAccount、cancelRequest、completeRequest、logoutAccount、doneOf、authenticatedOf、eventsOf、issuanceOf、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf
   - 除いた選択と束縛: 0 個 (除いたアクションのものを含む)
   - 除いたレコードの項目: AuthRequest の browser、codeChallenge、StartParams の browser、Code の account、codeChallenge、authTime、expiresAt、state、Context の accounts
 
@@ -940,7 +940,7 @@ scope ごとに、不変条件と到達確認を影響錐が近いものにま�
   - 除いた状態変数: accounts、events、cancellations、issuances、replayed
   - 除いたアクション: なし
   - 除いた定数: accountIds、maxTime
-  - 除いた関数: schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、hintMismatch、authTimeOf、originMatches、acceptOperation、settle、authenticationFor、selectAccount、loginAccount、giveConsent、registerAccount、cancelRequest、completeRequest、logoutAccount、doneOf、authenticatedOf、eventsOf、issuanceOf
+  - 除いた関数: codeLifetimeAllowed、schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、registeredClientsAllowed、hintMismatch、authTimeOf、originMatches、acceptOperation、settle、authenticationFor、selectAccount、loginAccount、giveConsent、registerAccount、cancelRequest、completeRequest、logoutAccount、doneOf、authenticatedOf、eventsOf、issuanceOf
   - 除いた選択と束縛: 0 個 (除いたアクションのものを含む)
   - 除いたレコードの項目: AuthRequest の browser、state、StartParams の browser、Code の account、authTime、Token の account、client、state、Context の accounts、Grant の credentials
 
@@ -953,7 +953,7 @@ scope ごとに、不変条件と到達確認を影響錐が近いものにま�
   - 除いた状態変数: accounts、events、cancellations、issuances、replayed
   - 除いたアクション: なし
   - 除いた定数: accountIds、maxTime
-  - 除いた関数: schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、hintMismatch、authTimeOf、originMatches、acceptOperation、settle、authenticationFor、selectAccount、loginAccount、giveConsent、registerAccount、cancelRequest、completeRequest、logoutAccount、doneOf、authenticatedOf、eventsOf、issuanceOf
+  - 除いた関数: codeLifetimeAllowed、schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、registeredClientsAllowed、hintMismatch、authTimeOf、originMatches、acceptOperation、settle、authenticationFor、selectAccount、loginAccount、giveConsent、registerAccount、cancelRequest、completeRequest、logoutAccount、doneOf、authenticatedOf、eventsOf、issuanceOf
   - 除いた選択と束縛: 0 個 (除いたアクションのものを含む)
   - 除いたレコードの項目: AuthRequest の browser、state、StartParams の browser、Code の account、authTime、Token の account、client、state、Context の accounts、UriParts の port
 - 生成物: session.clientAuthentication.2.qnt
@@ -963,7 +963,7 @@ scope ごとに、不変条件と到達確認を影響錐が近いものにま�
   - 除いた状態変数: accounts、events、cancellations、issuances、grants
   - 除いたアクション: なし
   - 除いた定数: accountIds、maxTime
-  - 除いた関数: schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、hintMismatch、authTimeOf、originMatches、acceptOperation、settle、authenticationFor、selectAccount、loginAccount、giveConsent、registerAccount、cancelRequest、completeRequest、logoutAccount、doneOf、authenticatedOf、eventsOf、issuanceOf、grantOf
+  - 除いた関数: codeLifetimeAllowed、schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、registeredClientsAllowed、hintMismatch、authTimeOf、originMatches、acceptOperation、settle、authenticationFor、selectAccount、loginAccount、giveConsent、registerAccount、cancelRequest、completeRequest、logoutAccount、doneOf、authenticatedOf、eventsOf、issuanceOf、grantOf
   - 除いた選択と束縛: 0 個 (除いたアクションのものを含む)
   - 除いたレコードの項目: AuthRequest の browser、state、StartParams の browser、Code の account、authTime、Token の account、client、Context の accounts、UriParts の port
 
@@ -976,6 +976,6 @@ scope ごとに、不変条件と到達確認を影響錐が近いものにま�
   - 除いた状態変数: accounts、events、cancellations、issuances、replayed
   - 除いたアクション: なし
   - 除いた定数: accountIds、maxTime
-  - 除いた関数: schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、hintMismatch、authTimeOf、originMatches、acceptOperation、settle、authenticationFor、selectAccount、loginAccount、giveConsent、registerAccount、cancelRequest、completeRequest、logoutAccount、doneOf、authenticatedOf、eventsOf、issuanceOf
+  - 除いた関数: codeLifetimeAllowed、schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、registeredClientsAllowed、hintMismatch、authTimeOf、originMatches、acceptOperation、settle、authenticationFor、selectAccount、loginAccount、giveConsent、registerAccount、cancelRequest、completeRequest、logoutAccount、doneOf、authenticatedOf、eventsOf、issuanceOf
   - 除いた選択と束縛: 0 個 (除いたアクションのものを含む)
   - 除いたレコードの項目: AuthRequest の browser、StartParams の browser、Code の account、authTime、Token の account、client、state、Context の accounts、Grant の token、UriParts の port

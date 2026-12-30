@@ -170,6 +170,7 @@ const reduce = (m: Module, target: ConeTarget): Result<Reduction, ConeError> => 
     fns: m.fns.filter((f) => used.fns.has(f.name)),
     publicFns: m.publicFns.filter((name) => used.fns.has(name)),
     ruleSets: m.ruleSets.filter((rs) => used.fns.has(rs.fn)),
+    configRules: m.configRules.filter((r) => used.fns.has(r.fn) && used.consts.has(r.const)),
     vars: m.vars.filter((v) => cone.has(v.name)),
     init: { binds: initBinds, assigns },
     actions: plans,

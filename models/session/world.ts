@@ -4,6 +4,7 @@ import {
   bind,
   bool,
   choice,
+  generated,
   guard,
   ifElse,
   initial,
@@ -219,15 +220,16 @@ type AdvanceX = ReturnType<typeof Advance.make>;
 type BrowserX = ReturnType<typeof BrowserId.lit>;
 type RequestIdX = ReturnType<typeof RequestId.lit>;
 
-const contextOf = (req: AuthRequestX) =>
-  Context.make({ accounts, session: sessions.at(req.get("browser")), consents });
+// 初めて来たブラウザは、どのアカウントでもログインしていないものとして扱う
+const sessionOf = (browser: BrowserX) => ifElse(sessions.has(browser), sessions.at(browser), emptySession);
+const contextOf = (browser: BrowserX) => Context.make({ accounts, session: sessionOf(browser), consents });
 
 const applyAdvance = (rid: RequestIdX, req: AuthRequestX, adv: AdvanceX, actor: BrowserX): readonly ActionStep[] => [
   assign(requests, requests.put(rid, adv.get("request"))),
   assign(sessions, sessions.put(req.get("browser"), adv.get("context").get("session"))),
   assign(consents, adv.get("context").get("consents")),
   assign(accounts, adv.get("context").get("accounts")),
-  assign(events, events.union(eventsOf.call(rid, actor, req, adv.get("request"), sessions.at(req.get("browser")), clock))),
+  assign(events, events.union(eventsOf.call(rid, actor, req, adv.get("request"), sessionOf(req.get("browser")), clock))),
 ];
 
 const refuse = (): readonly ActionStep[] => [guard(bool(false))];
@@ -237,7 +239,7 @@ export const tick = action("tick", "時刻が1進む", steps(guard(clock.lt(maxT
 export const startRequestAction = action(
   "startRequestAction",
   "利用者のブラウザが認可リクエストを開始する。不正な client_id、redirect_uri、prompt を含む",
-  pick("rid", requestIds.exclude(requests.keys()), (rid) =>
+  generated("rid", requestIds.exclude(requests.keys()), (rid) =>
   pick("browser", browserIds, (browser) =>
   pick("client", clientCandidates, (client) =>
   pick("uri", uriChoices, (uri) =>
@@ -246,8 +248,8 @@ export const startRequestAction = action(
   pick("hint", hintChoices, (hint) =>
   pick("challenge", verifierChoices.map("verifier", (verifier) =>
     matchOption(verifier, { Some: arm("value", (value) => some(s256Challenge.call(value))), None: () => none(CodeChallenge) })), (challenge) =>
-  pick("codeId", codeIds, (codeId) =>
-  bind("ctx", Context.make({ accounts, session: sessions.at(browser), consents }), (ctx) =>
+  generated("codeId", codeIds, (codeId) =>
+  bind("ctx", contextOf(browser), (ctx) =>
   bind(
     "started",
     startRequest.call(
@@ -287,7 +289,7 @@ export const selectAccountAction = action(
   pick("actor", browserIds, (actor) =>
   pick("account", accountIds, (account) =>
   bind("req", requests.at(rid), (req) =>
-  bind("ctx", contextOf(req), (ctx) =>
+  bind("ctx", contextOf(req.get("browser")), (ctx) =>
     steps(
       stepMatchResult(selectAccount.call(req, actor, account, ctx, clock), {
         Ok: arm("advance", (adv) => applyAdvance(rid, req, adv, actor)),
@@ -303,7 +305,7 @@ export const loginAction = action(
   pick("actor", browserIds, (actor) =>
   pick("account", accountIds, (account) =>
   bind("req", requests.at(rid), (req) =>
-  bind("ctx", contextOf(req), (ctx) =>
+  bind("ctx", contextOf(req.get("browser")), (ctx) =>
     steps(
       stepMatchResult(loginAccount.call(req, actor, account, ctx, clock), {
         Ok: arm("advance", (adv) => applyAdvance(rid, req, adv, actor)),
@@ -318,7 +320,7 @@ export const consentAction = action(
   pick("rid", requests.keys(), (rid) =>
   pick("actor", browserIds, (actor) =>
   bind("req", requests.at(rid), (req) =>
-  bind("ctx", contextOf(req), (ctx) =>
+  bind("ctx", contextOf(req.get("browser")), (ctx) =>
     steps(
       stepMatchResult(giveConsent.call(req, actor, ctx, clock), {
         Ok: arm("advance", (adv) => applyAdvance(rid, req, adv, actor)),
@@ -334,7 +336,7 @@ export const registerAction = action(
   pick("actor", browserIds, (actor) =>
   pick("account", accountIds, (account) =>
   bind("req", requests.at(rid), (req) =>
-  bind("ctx", contextOf(req), (ctx) =>
+  bind("ctx", contextOf(req.get("browser")), (ctx) =>
     steps(
       stepMatchResult(registerAccount.call(req, actor, account, ctx, clock), {
         Ok: arm("advance", (adv) => applyAdvance(rid, req, adv, actor)),
@@ -364,9 +366,9 @@ export const completeAction = action(
   "completeAction",
   "必要な操作が済んだリクエストにコードの発行を完了する",
   pick("rid", requests.keys(), (rid) =>
-  pick("codeId", codeIds, (codeId) =>
+  generated("codeId", codeIds, (codeId) =>
   bind("req", requests.at(rid), (req) =>
-  bind("ctx", contextOf(req), (ctx) =>
+  bind("ctx", contextOf(req.get("browser")), (ctx) =>
     steps(
       stepMatchResult(completeRequest.call(req, ctx, clock, codeId), {
         Ok: arm("completed", (done) => [
@@ -407,7 +409,7 @@ export const exchangeAction = action(
   pick("credentials", credentialChoices, (credentials) =>
   pick("uri", uriChoices, (uri) =>
   pick("verifier", verifierChoices, (verifier) =>
-  pick("tokenId", tokenIds, (tokenId) =>
+  generated("tokenId", tokenIds, (tokenId) =>
   bind("code", codes.at(codeId), (code) =>
   bind("input", ExchangeInput.make({ client, credentials, redirectUri: uri, verifier }), (input) =>
     steps(

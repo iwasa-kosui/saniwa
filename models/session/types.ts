@@ -74,6 +74,7 @@ export const PromptToken = defineString("PromptToken", {
   },
 });
 export const ClientSecret = defineString("ClientSecret", {
+  secret: true,
   charset: "ascii",
   minLength: 1,
   maxLength: 256,

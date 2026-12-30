@@ -4,14 +4,16 @@ import type { Module } from "../ir/ir.ts";
 import { describePipelineError, generateTypeScript } from "../pipeline.ts";
 import { Result } from "../result.ts";
 import { implementationOptions } from "./options.ts";
-import { typescriptDir, typescriptRuntime } from "./paths.ts";
+import { typescriptDir, typescriptRuntime, typescriptStd } from "./paths.ts";
 
 export const genTypeScript = (m: Module, dir: string = typescriptDir): Result<readonly string[], string> => {
   const generated = generateTypeScript(m, implementationOptions);
   if (!generated.ok) return Result.err(describePipelineError(generated.error));
   const files = [
     ["runtime.ts", fs.readFileSync(typescriptRuntime, "utf8")],
+    ["std.ts", fs.readFileSync(typescriptStd, "utf8")],
     [`${m.name}.ts`, generated.value.source],
+    ["standard.ts", generated.value.standard],
   ] as const;
   fs.rmSync(dir, { recursive: true, force: true });
   fs.mkdirSync(dir, { recursive: true });
