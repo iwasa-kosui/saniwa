@@ -108,12 +108,17 @@ export const entryStore = <S extends object>(
   const save = async (tx: EntryTransaction, name: string, table: SetTable | MapTable, loaded: Loaded, next: unknown): Promise<void> => {
     const present = new Map<string, string>();
     const removed = new Set<string>();
+    // 読み込んだ部分につながらない値で丸ごと置き換えたときは、読み込んでいない古い要素も消す
+    if (!loaded.all && (next as $.ValueSet<unknown> | $.ValueMap<unknown, unknown>).known().complete) {
+      for (const [k, v] of await tx.readAll(name)) loaded.entries.set(k, v);
+      loaded.all = true;
+    }
     if (table.kind === "set") {
       const known = (next as $.ValueSet<unknown>).known();
       for (const x of known.present) present.set(text(table.item, x), "true");
       for (const x of known.absent) removed.add(text(table.item, x));
     } else {
-      for (const [k, v] of (next as $.ValueMap<unknown, unknown>).known()) present.set(text(table.key, k), text(table.value, v));
+      for (const [k, v] of (next as $.ValueMap<unknown, unknown>).known().present) present.set(text(table.key, k), text(table.value, v));
     }
     for (const [k, v] of loaded.entries) if (v !== undefined && !present.has(k)) removed.add(k);
     for (const [k, v] of present) if (loaded.entries.get(k) !== v) await tx.write(name, k, v);

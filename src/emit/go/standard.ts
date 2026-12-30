@@ -6,7 +6,7 @@ import { Result } from "../../result.ts";
 import { Doc } from "../doc.ts";
 import type { Lowered } from "../implementation/lower.ts";
 import { Layout } from "./layout.ts";
-import { comment, exported, goModule, goType, reserved } from "./names.ts";
+import { comment, exported, goModule, goType, localIn } from "./names.ts";
 
 type StandardError = { readonly target: string; readonly reason: string };
 
@@ -52,7 +52,7 @@ export const emitStandard = (l: Lowered, externs: readonly ExternDecl[], package
   };
   const qualifier = `${packageName}.`;
   const qualified = (t: Ty): string => goType(t, qualifier);
-  const local = (name: string): string => (reserved.has(name) || name === packageName || ["parts", "failure"].includes(name) ? `${name}2` : name);
+  const local = localIn([packageName, "parts", "failure"]);
   const declOf = (t: Ty) => (t.kind === "named" ? typer.decls.get(t.name) : undefined);
 
   // 部品に渡すために、制約を確かめた値から素の値を取り出す

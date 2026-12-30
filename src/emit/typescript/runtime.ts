@@ -210,8 +210,8 @@ export class ValueSet<T> {
   }
 
   /** 読み込んだか加えた要素と、無いと分かっているか除いた要素 */
-  known(): { readonly present: readonly T[]; readonly absent: readonly T[] } {
-    return { present: [...this.#items.values()], absent: [...(this.#rest?.absent.values() ?? [])] };
+  known(): { readonly present: readonly T[]; readonly absent: readonly T[]; readonly complete: boolean } {
+    return { present: [...this.#items.values()], absent: [...(this.#rest?.absent.values() ?? [])], complete: this.#rest === undefined };
   }
 
   get size(): Int {
@@ -306,8 +306,8 @@ export class ValueMap<K, V> {
   }
 
   /** 読み込んだか書いたキーと値 */
-  known(): readonly (readonly [K, V])[] {
-    return [...this.#entries.values()];
+  known(): { readonly present: readonly (readonly [K, V])[]; readonly complete: boolean } {
+    return { present: [...this.#entries.values()], complete: this.#rest === undefined };
   }
 
   get size(): Int {

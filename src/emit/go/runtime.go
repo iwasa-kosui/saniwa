@@ -84,7 +84,7 @@ func Is[V any](item Keyed) bool {
 	return matched
 }
 
-// MustBeSet は、値の中にゼロ値が残っていれば panic する。真偽のフィールドの書き忘れは検出できない。
+// MustBeSet は、値の中にゼロ値が残っていれば panic する。一部だけを読み込んだ集合と Map は、読み込んだ分を確かめる。真偽のフィールドの書き忘れは検出できない。
 func MustBeSet(items ...any) {
 	key := Key{checking: true}
 	key.Fields(items...)
@@ -520,8 +520,99 @@ func (t *table[T]) putAll(other *table[T]) {
 	}
 }
 
+// NotLoaded は、一部だけを読み込んだ集合か Map で、まだ読み込んでいない要素を参照したことを表す。
+type NotLoaded struct {
+	// Table は、読み込み元の名前である。
+	Table string
+	// Key は、参照した要素か Map のキーである。Whole が true なら、全体を参照したので、使わない。
+	Key   any
+	Whole bool
+}
+
+// Error は、要素の値を含まない。
+func (e *NotLoaded) Error() string {
+	return "状態変数 " + e.Table + " の、読み込んでいない要素を参照しました"
+}
+
+// Attempt は、run が読み込んでいない要素を参照したら、run を打ち切って、参照した要素を返す。ほかの panic は止めない。
+// 一部だけを読み込んだ値を渡した run は、必ずこの関数を通して呼び出す。
+func Attempt(run func()) (missing *NotLoaded) {
+	defer func() {
+		switch reason := recover().(type) {
+		case nil:
+		case *NotLoaded:
+			missing = reason
+		default:
+			panic(reason)
+		}
+	}()
+	run()
+	return nil
+}
+
+// rest は、読み込んでいない残りである。absent は、無いと分かっている要素を持つ。
+type rest[T any] struct {
+	table  string
+	absent *table[T]
+}
+
+// check は、残りにあるかもしれない要素なら panic する。
+func (r *rest[T]) check(key string, item T) {
+	if r == nil {
+		return
+	}
+	if _, known := r.absent.items[key]; !known {
+		panic(&NotLoaded{Table: r.table, Key: item})
+	}
+}
+
+func (r *rest[T]) checkWhole() {
+	if r != nil {
+		panic(&NotLoaded{Table: r.table, Whole: true})
+	}
+}
+
+// Known は、一部だけを読み込んだ集合か Map から、分かっていることを取り出したものである。
+type Known[P, A any] struct {
+	// Present は、読み込んだか加えたものである。
+	Present []P
+	// Absent は、無いと分かっているか、除いたものである。
+	Absent []A
+	// Table は、残りがある表の名前である。残りが無ければ空である。
+	Table string
+}
+
+func knownOf[P, A any](items *table[P], rest *rest[A]) Known[P, A] {
+	known := Known[P, A]{Present: items.list()}
+	if rest != nil {
+		known.Table, known.Absent = rest.table, rest.absent.list()
+	}
+	return known
+}
+
+func (t *table[T]) list() []T {
+	items := make([]T, len(t.keys))
+	for i, key := range t.keys {
+		items[i] = t.items[key]
+	}
+	return items
+}
+
+func (t *table[T]) without(other *table[T]) *table[T] {
+	found := newTable[T](len(t.keys))
+	for _, key := range t.keys {
+		if _, excluded := other.items[key]; !excluded {
+			found.put(key, t.items[key])
+		}
+	}
+	return found
+}
+
 // Set は、変更できない集合である。要素を構造の等しさで比べ、加えた順に列挙する。
-type Set[T any] struct{ table *table[T] }
+type Set[T any] struct {
+	table *table[T]
+	rest  *rest[T]
+}
 
 // SetOf は、要素から集合を作る。等しい要素は1つにまとめる。
 func SetOf[T any](items ...T) Set[T] {
@@ -529,14 +620,29 @@ func SetOf[T any](items ...T) Set[T] {
 	for _, item := range items {
 		found.put(keyOf(item), item)
 	}
-	return Set[T]{found}
+	return Set[T]{table: found}
 }
 
-func (s Set[T]) entries() *table[T] {
+// PartialSet は、一部だけを読み込んだ集合を作る。absent は、無いと分かっている要素である。
+// どちらにも無い要素か、全体を参照すると、*NotLoaded の値で panic する。無いとは答えない。
+func PartialSet[T any](name string, present, absent []T) Set[T] {
+	return Set[T]{table: SetOf(present...).table, rest: &rest[T]{table: name, absent: SetOf(absent...).table}}
+}
+
+// Known は、分かっている要素を返す。
+func (s Set[T]) Known() Known[T, T] { return knownOf(s.loaded(), s.rest) }
+
+func (s Set[T]) loaded() *table[T] {
 	if s.table == nil {
 		panic(unset("Set"))
 	}
 	return s.table
+}
+
+func (s Set[T]) entries() *table[T] {
+	loaded := s.loaded()
+	s.rest.checkWhole()
+	return loaded
 }
 
 // Len は、要素の数を返す。
@@ -559,28 +665,37 @@ func (s Set[T]) All() iter.Seq[T] {
 
 // Has は、要素を含むか判定する。
 func (s Set[T]) Has(item T) bool {
-	_, found := s.entries().items[keyOf(item)]
+	key := keyOf(item)
+	_, found := s.loaded().items[key]
+	if !found {
+		s.rest.check(key, item)
+	}
 	return found
 }
 
 // Union は和集合を返す。
 func (s Set[T]) Union(other Set[T]) Set[T] {
-	found := newTable[T](s.Len() + other.Len())
-	found.putAll(s.entries())
-	found.putAll(other.entries())
-	return Set[T]{found}
+	added := other.entries()
+	found := newTable[T](len(s.loaded().keys) + len(added.keys))
+	found.putAll(s.loaded())
+	found.putAll(added)
+	if s.rest == nil {
+		return Set[T]{table: found}
+	}
+	return Set[T]{table: found, rest: &rest[T]{table: s.rest.table, absent: s.rest.absent.without(added)}}
 }
 
 // Exclude は、other の要素を除いた集合を返す。
 func (s Set[T]) Exclude(other Set[T]) Set[T] {
 	removed := other.entries()
-	found := newTable[T](s.Len())
-	for _, key := range s.entries().keys {
-		if _, excluded := removed.items[key]; !excluded {
-			found.put(key, s.table.items[key])
-		}
+	found := s.loaded().without(removed)
+	if s.rest == nil {
+		return Set[T]{table: found}
 	}
-	return Set[T]{found}
+	absent := newTable[T](len(s.rest.absent.keys) + len(removed.keys))
+	absent.putAll(s.rest.absent)
+	absent.putAll(removed)
+	return Set[T]{table: found, rest: &rest[T]{table: s.rest.table, absent: absent}}
 }
 
 // Filter は、条件を満たす要素の集合を返す。
@@ -591,7 +706,7 @@ func (s Set[T]) Filter(accepts func(T) bool) Set[T] {
 			found.put(key, item)
 		}
 	}
-	return Set[T]{found}
+	return Set[T]{table: found}
 }
 
 // Exists は、条件を満たす要素があるか判定する。
@@ -616,6 +731,12 @@ func (s Set[T]) ForAll(accepts func(T) bool) bool {
 
 // WriteKey は、比較に使う表現を書き出す。要素の順に依存しない。
 func (s Set[T]) WriteKey(key *Key) {
+	if key.checking {
+		for _, item := range s.loaded().list() {
+			key.item(item)
+		}
+		return
+	}
 	key.count(s.Len())
 	for _, element := range slices.Sorted(slices.Values(s.entries().keys)) {
 		key.text(element)
@@ -629,7 +750,7 @@ func MapSet[T, U any](set Set[T], convert func(T) U) Set[U] {
 		converted := convert(item)
 		found.put(keyOf(converted), converted)
 	}
-	return Set[U]{found}
+	return Set[U]{table: found}
 }
 
 // FoldSet は、要素を加えた順に畳み込む。
@@ -651,7 +772,10 @@ type Entry[K, V any] struct {
 func EntryOf[K, V any](key K, item V) Entry[K, V] { return Entry[K, V]{Key: key, Value: item} }
 
 // Map は、変更できない対応表である。キーを構造の等しさで比べ、加えた順に列挙する。
-type Map[K, V any] struct{ table *table[Entry[K, V]] }
+type Map[K, V any] struct {
+	table *table[Entry[K, V]]
+	rest  *rest[K]
+}
 
 // MapOf は、キーと値の組から Map を作る。キーが重複すれば panic する。
 func MapOf[K, V any](entries ...Entry[K, V]) Map[K, V] {
@@ -663,7 +787,7 @@ func MapOf[K, V any](entries ...Entry[K, V]) Map[K, V] {
 		}
 		found.put(key, entry)
 	}
-	return Map[K, V]{found}
+	return Map[K, V]{table: found}
 }
 
 // MapBy は、集合の要素をキーとし、要素ごとに計算した値を持つ Map を返す。
@@ -673,14 +797,38 @@ func MapBy[K, V any](keys Set[K], valueOf func(K) V) Map[K, V] {
 		item := keys.table.items[key]
 		found.put(key, EntryOf(item, valueOf(item)))
 	}
-	return Map[K, V]{found}
+	return Map[K, V]{table: found}
 }
 
-func (m Map[K, V]) entries() *table[Entry[K, V]] {
+// PartialMap は、一部だけを読み込んだ Map を作る。absent は、無いと分かっているキーである。
+// どちらにも無いキーか、全体を参照すると、*NotLoaded の値で panic する。無いとは答えない。
+func PartialMap[K, V any](name string, present []Entry[K, V], absent []K) Map[K, V] {
+	return Map[K, V]{table: MapOf(present...).table, rest: &rest[K]{table: name, absent: SetOf(absent...).table}}
+}
+
+// Known は、分かっているキーと値を返す。
+func (m Map[K, V]) Known() Known[Entry[K, V], K] { return knownOf(m.loaded(), m.rest) }
+
+func (m Map[K, V]) loaded() *table[Entry[K, V]] {
 	if m.table == nil {
 		panic(unset("Map"))
 	}
 	return m.table
+}
+
+func (m Map[K, V]) entries() *table[Entry[K, V]] {
+	loaded := m.loaded()
+	m.rest.checkWhole()
+	return loaded
+}
+
+func (m Map[K, V]) find(key K) (Entry[K, V], bool) {
+	name := keyOf(key)
+	entry, found := m.loaded().items[name]
+	if !found {
+		m.rest.check(name, key)
+	}
+	return entry, found
 }
 
 // Len は、キーの数を返す。
@@ -700,13 +848,13 @@ func (m Map[K, V]) All() iter.Seq2[K, V] {
 
 // Has は、キーがあるか判定する。
 func (m Map[K, V]) Has(key K) bool {
-	_, found := m.entries().items[keyOf(key)]
+	_, found := m.find(key)
 	return found
 }
 
 // Get は、キーに対応する値を返す。キーが無ければ panic する。
 func (m Map[K, V]) Get(key K) V {
-	entry, found := m.entries().items[keyOf(key)]
+	entry, found := m.find(key)
 	if !found {
 		panic(fmt.Sprintf("Map にキーがありません: %v", key))
 	}
@@ -715,23 +863,35 @@ func (m Map[K, V]) Get(key K) V {
 
 // Put は、キーに値を対応させた Map を返す。元の Map は変わらない。
 func (m Map[K, V]) Put(key K, item V) Map[K, V] {
-	found := newTable[Entry[K, V]](m.Len() + 1)
-	found.putAll(m.entries())
-	found.put(keyOf(key), EntryOf(key, item))
-	return Map[K, V]{found}
+	found := newTable[Entry[K, V]](len(m.loaded().keys) + 1)
+	found.putAll(m.loaded())
+	name := keyOf(key)
+	found.put(name, EntryOf(key, item))
+	if m.rest == nil {
+		return Map[K, V]{table: found}
+	}
+	written := newTable[K](1)
+	written.put(name, key)
+	return Map[K, V]{table: found, rest: &rest[K]{table: m.rest.table, absent: m.rest.absent.without(written)}}
 }
 
 // Keys は、キーの集合を返す。
 func (m Map[K, V]) Keys() Set[K] {
-	found := newTable[K](m.Len())
-	for _, key := range m.entries().keys {
+	found := newTable[K](len(m.loaded().keys))
+	for _, key := range m.loaded().keys {
 		found.put(key, m.table.items[key].Key)
 	}
-	return Set[K]{found}
+	return Set[K]{table: found, rest: m.rest}
 }
 
 // WriteKey は、比較に使う表現を書き出す。キーの順に依存しない。
 func (m Map[K, V]) WriteKey(key *Key) {
+	if key.checking {
+		for _, entry := range m.loaded().list() {
+			key.Fields(entry.Key, entry.Value)
+		}
+		return
+	}
 	key.count(m.Len())
 	for _, name := range slices.Sorted(slices.Values(m.entries().keys)) {
 		key.text(name)
