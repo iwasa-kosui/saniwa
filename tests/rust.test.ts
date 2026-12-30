@@ -17,7 +17,7 @@ import { Ty } from "../src/ir/ir.ts";
 import type { BinaryOp, Expr, FnDef, Module, Ty as TyType } from "../src/ir/ir.ts";
 import { Ident, TypeName, VariantName } from "../src/ir/name.ts";
 import { testMeta } from "./fixtures/provenance.ts";
-import { buildHarness, conversionsOf, externTable } from "./support/rust.ts";
+import { buildHarness, conversionsOf, externTable, testStandard } from "./support/rust.ts";
 import type { Harness } from "./support/rust.ts";
 import { scenarioOf } from "./support/scenario.ts";
 import { casesOf, expectedKeys, failed, requestLines, responseKeys } from "./support/wire.ts";
@@ -44,7 +44,7 @@ const { files, functions, omittedFunctions, operations } = outputOf(sessionModul
 const model = implementationOf(sessionModule);
 const typesOf = (m: Module): readonly string[] => [...reachableOf(m).types];
 const harnessFor = (name: string, crate: string, m: Module, fns: readonly string[]): Harness =>
-  buildHarness(path.join(workDir, name), crate, conversionsOf(m, { functions: fns, types: typesOf(m), configurable: implementationOptions.configurable }));
+  buildHarness(path.join(workDir, name), crate, conversionsOf(m, { functions: fns, types: typesOf(m), configurable: implementationOptions.configurable }), externTable(m, []));
 
 const samples = 1000;
 const cases: readonly Case[] = [...casesOf(model, functions, samples), ...scenarioOf(model)];
@@ -86,7 +86,7 @@ describe("Rust の生成物", () => {
   });
 
   it("rustfmt の形式に合う", () => {
-    const r = spawnSync("cargo", ["fmt", "--check"], { cwd: rustDir, encoding: "utf8" });
+    const r = spawnSync("cargo", ["fmt", "--all", "--check"], { cwd: rustDir, encoding: "utf8" });
     expect(r.error, "rustfmt を実行できません").toBeUndefined();
     expect(`${r.stdout}${r.stderr}`).toBe("");
     expect(r.status).toBe(0);
@@ -394,6 +394,44 @@ describe("制約つきの型", () => {
   });
 });
 
+describe("標準プラグインと実行層", () => {
+  let result: ReturnType<typeof testStandard>;
+  beforeAll(() => {
+    const parsed: { readonly vectors: Parameters<typeof testStandard>[2] } = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, "vectors", "uri-interpretation.json"), "utf8"));
+    result = testStandard(path.join(workDir, "standard"), files, parsed.vectors);
+  }, buildTimeout);
+
+  const titles: Readonly<Record<string, string>> = {
+    computes_the_rfc_7636_challenge: "S256 を、RFC 7636 の例と同じ値に計算する",
+    interprets_every_uri_vector: "URI の解釈が、契約のテストベクターとすべて一致する",
+    makes_unique_ids_and_tells_the_time: "識別子は重複せず、時計は現在の秒を返す",
+    a_new_browser_gets_an_active_token: "初めて来たブラウザが、ログインと同意を経てコードを交換できる",
+    concurrent_exchanges_apply_only_once: "10のスレッドが同じコードを同時に交換しても、成功は1回だけで、再提示がトークンを失効させる",
+    failed_operations_keep_the_state: "失敗した操作は、状態を変えない",
+    expired_codes_are_refused: "時計が進み、有効期間を過ぎたコードは交換できない",
+    a_panic_does_not_break_the_store: "操作の途中で panic しても、保存先は前の状態のまま使える",
+    invalid_configurations_are_rejected: "条件に反する設定値では起動しない",
+    secrets_are_never_printed: "秘密の値を、デバッグの出力とエラーに出さない",
+    secrets_are_equal_only_when_every_character_matches: "秘密は、すべての文字が同じときだけ一致する",
+    types_with_secrets_have_no_order: "秘密を含む型は順序を持たず、集合の要素にできない",
+  };
+
+  it.each(Object.entries(titles).map(([name, title]) => [title, name] as const))("%s", (_title, name) => {
+    expect(result.log).toContain(`test ${name} ... ok`);
+  });
+
+  it("警告が無く、ここに挙げた試験だけがすべて成功する", () => {
+    expect(result.log).not.toContain("warning");
+    expect([...result.log.matchAll(/^test (\w+) \.\.\. /gmu)].map(([, name]) => name).toSorted()).toEqual(Object.keys(titles).toSorted());
+    expect(result.status, result.log).toBe(0);
+  });
+
+  it("規則のクレートは、ほかのクレートに依存しない", () => {
+    expect(files.get("Cargo.toml")).not.toContain("dependencies");
+    expect(files.get("standard/Cargo.toml")).toContain('saniwa-session = { path = ".." }');
+  });
+});
+
 describe("生成できないもの", () => {
   const withBody = (name: string, body: Expr): Module => ({ ...sessionModule, fns: sessionModule.fns.map((f) => (f.name === name ? { ...f, body } : f)) });
   const reasons = (m: Module, configurable?: readonly string[]): string => {
@@ -420,12 +458,36 @@ describe("生成できないもの", () => {
     expect(reasons(withConst({ kind: "ref", name: ident("codeLifetime") }))).toContain("定数 loopbackHosts: 定数の値が、配備ごとに変わる設定 codeLifetime を参照しています");
   });
 
+  it("秘密を含む値をまとめて比較するか、集合の要素にするか、分割すれば失敗する", () => {
+    const target = sessionModule.fns.find((f) => f.name === "credentialsMatch");
+    const [registered] = target?.params ?? [];
+    if (registered === undefined) throw new Error("引数がありません");
+    const value: Expr = { kind: "ref", name: registered.name };
+    expect(reasons(withBody("credentialsMatch", { kind: "binary", op: "eq", left: value, right: value }))).toContain("秘密を含む値を、まとめて比較しています");
+    expect(reasons(withBody("credentialsMatch", { kind: "contains", set: { kind: "setLit", elem: registered.ty, items: [value] }, item: value }))).toContain("集合の要素か Map のキー");
+    const secret: Expr = { kind: "strLit", type: typeName("ClientSecret"), value: "a b" };
+    const split: Expr = { kind: "split", value: secret, separator: " ", into: typeName("HostLabel") };
+    expect(reasons(withBody("credentialsMatch", { kind: "binary", op: "eq", left: split, right: split }))).toContain("関数 credentialsMatch: 秘密の文字列を分割しています");
+    const secrets = Ty.set(Ty.named(typeName("ClientSecret")));
+    const consts = sessionModule.consts.map((c) => (c.name === "codeLifetime" ? { ...c, ty: secrets, value: { kind: "setLit", elem: secrets.kind === "set" ? secrets.elem : secrets, items: [] } satisfies Expr } : c));
+    expect(reasons({ ...sessionModule, consts })).toContain("型 ClientSecret: 秘密を含む値を、集合の要素か Map のキーにしています");
+  });
+
+  it("標準の部品が無いか、宣言した型に合わない外部関数があれば失敗する", () => {
+    const withExtern = (name: string, change: Partial<Module["externs"][number]>): Module => ({ ...sessionModule, externs: sessionModule.externs.map((x) => (x.name === name ? { ...x, ...change } : x)) });
+    const runtime = (s: string) => s as Module["externs"][number]["runtime"];
+    expect(reasons(withExtern("sha256", { runtime: runtime("std.unknown") }))).toContain("外部関数 sha256: 標準の部品 std.unknown がありません");
+    expect(reasons(withExtern("sha256", { runtime: runtime("std.ascii") }))).toContain("外部関数 sha256: 標準の部品 std.ascii に、宣言した引数を渡せません");
+    expect(reasons(withExtern("sha256", { runtime: runtime("std.base64url") }))).toContain("外部関数 sha256: 標準の部品の結果を、宣言した型 Digest に変換できません");
+    expect(reasons(withExtern("asciiBytes", { runtime: runtime("std.uri.parse") }))).toContain("外部関数 asciiBytes: 失敗の有無が、標準の部品と異なります");
+  });
+
   it("型と関数の名前が、生成物の使う名前と重なれば失敗する", () => {
     for (const name of ["Vec", "Rules", "ParseError", "Option"]) {
       expect(reasons({ ...sessionModule, types: [...sessionModule.types, { kind: "id", name: typeName(name) }] }), name).toContain(`型 ${name}: 生成物が使う名前と重なっています`);
     }
     const [first] = sessionModule.fns;
     if (first === undefined) throw new Error("関数がありません");
-    expect(reasons({ ...sessionModule, fns: [...sessionModule.fns, { ...first, name: ident("new") }] })).toContain("名前 new: 生成物が使う名前と重なっています");
+    for (const name of ["new", "config"]) expect(reasons({ ...sessionModule, fns: [...sessionModule.fns, { ...first, name: ident(name) }] })).toContain(`名前 ${name}: 生成物が使う名前と重なっています`);
   });
 });

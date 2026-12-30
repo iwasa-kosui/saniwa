@@ -5,8 +5,8 @@
 //! 環境が起こすので含まないアクション: tick
 
 use crate::runtime::{
-    Charset, Int, Map, ParseError, RuleDefinition, RuleSeverity, Set, check_bytes, check_id, check_seconds,
-    check_string, check_uri, literal, split,
+    Charset, ConfigError, Int, Map, ParseError, RuleDefinition, RuleSeverity, Secret, Set, check_bytes, check_id,
+    check_seconds, check_string, check_uri, literal, split,
 };
 use std::sync::LazyLock;
 
@@ -365,7 +365,8 @@ pub struct Granted {
     pub token: Token,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+/// 秘密を含むので、順序とハッシュを持たない
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ExchangeInput {
     pub client: ClientId,
     pub credentials: ClientCredentials,
@@ -551,34 +552,38 @@ pub struct OpSettings {
 }
 
 /// session/client-secret/format: client_secret は1文字以上256文字以下の ASCII の文字列である
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct ClientSecret(String);
+/// 秘密を含むので、順序とハッシュを持たない
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ClientSecret(Secret);
 
 impl ClientSecret {
     pub fn parse(text: impl Into<String>) -> Result<Self, ParseError> {
-        check_string("ClientSecret", text.into(), Charset::Ascii, Some(1), Some(256)).map(Self)
+        check_string("ClientSecret", text.into(), Charset::Ascii, Some(1), Some(256)).map(Secret::new).map(Self)
     }
 
-    pub fn as_str(&self) -> &str {
-        &self.0
+    pub fn reveal(&self) -> &str {
+        self.0.reveal()
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+/// 秘密を含むので、順序とハッシュを持たない
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ClientAuthentication {
     NoAuthentication,
     SecretBasic(ClientSecret),
     SecretPost(ClientSecret),
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+/// 秘密を含むので、順序とハッシュを持たない
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ClientCredentials {
     NoCredentials,
     BasicCredentials(ClientSecret),
     PostCredentials(ClientSecret),
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+/// 秘密を含むので、順序とハッシュを持たない
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ClientRegistration {
     pub application_type: Option<ApplicationType>,
     pub redirect_uris: Set<RedirectUri>,
@@ -730,7 +735,8 @@ pub enum LogoutActionOutcome {
     NotApplicable,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+/// 秘密を含むので、順序とハッシュを持たない
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ExchangeActionInput {
     pub code_id: CodeId,
     pub client: ClientId,
@@ -914,22 +920,41 @@ impl Config {
     }
 }
 
-/// 外部関数と設定を束ねた、規則と状態遷移。どの関数も、引数から結果を計算するだけで、状態を持たない
+/// 外部関数と、条件を満たす設定を束ねた、規則と状態遷移。どの関数も、引数から結果を計算するだけで、状態を持たない
 #[derive(Clone, Debug)]
 pub struct Rules<E> {
-    pub externs: E,
-    pub config: Config,
+    externs: E,
+    config: Config,
 }
 
 impl<E: Externs> Rules<E> {
-    pub const fn new(externs: E, config: Config) -> Self {
-        Self { externs, config }
+    /// 設定値が条件に反すれば失敗する
+    pub fn new(externs: E, config: Config) -> Result<Self, ConfigError> {
+        let rules = Self { externs, config };
+        if !rules.code_lifetime_allowed(rules.config.code_lifetime) {
+            return Err(ConfigError { setting: "codeLifetime" });
+        }
+        if !rules.registered_clients_allowed(&rules.config.registered_clients) {
+            return Err(ConfigError { setting: "registeredClients" });
+        }
+        Ok(rules)
+    }
+
+    pub const fn config(&self) -> &Config {
+        &self.config
     }
 
     /// S256 の code_challenge を code_verifier から計算する
     #[doc(alias = "s256Challenge")]
     pub fn s256_challenge(&self, verifier: &CodeVerifier) -> CodeChallenge {
         self.externs.base64url(&self.externs.sha256(&self.externs.ascii_bytes(verifier)))
+    }
+
+    /// 設定で渡す認可コードの有効期間が、許す範囲にあるか判定する
+    #[doc(alias = "codeLifetimeAllowed")]
+    pub fn code_lifetime_allowed(&self, lifetime: Duration) -> bool {
+        // session/config/code-lifetime: 認可コードの有効期間は、1秒以上10分以下とする
+        lifetime.seconds() > Int::new(0) && lifetime.seconds() <= Int::new(600)
     }
 
     /// redirect_uri が文字列として完全一致するか判定する
@@ -1157,7 +1182,7 @@ impl<E: Externs> Rules<E> {
                     },
                     // session/registration/native-public-client: ネイティブクライアントは、認証情報を登録しない
                     if self.effective_application_type(registration.application_type) != ApplicationType::Native
-                        || registration.authentication == ClientAuthentication::NoAuthentication
+                        || matches!(registration.authentication, ClientAuthentication::NoAuthentication)
                     {
                         Set::new()
                     } else {
@@ -1180,13 +1205,20 @@ impl<E: Externs> Rules<E> {
         )
     }
 
+    /// 設定で渡すすべてのクライアントが、登録時の規則に適合するか判定する
+    #[doc(alias = "registeredClientsAllowed")]
+    pub fn registered_clients_allowed(&self, clients: &Map<ClientId, ClientRegistration>) -> bool {
+        // session/config/registered-clients: 登録時の規則に反するクライアントを、設定で受け付けない
+        clients.keys().iter().all(|id| self.registration_findings(&clients[id]).violations.size() == Int::new(0))
+    }
+
     /// 提示された認証情報が、登録した認証の方法と client_secret に一致するか判定する
     #[doc(alias = "credentialsMatch")]
     pub fn credentials_match(&self, registered: &ClientAuthentication, presented: &ClientCredentials) -> bool {
         match registered {
             ClientAuthentication::NoAuthentication => {
                 // session/client-auth/public: 公開クライアントは、認証情報を付けない場合だけ受け付ける
-                *presented == ClientCredentials::NoCredentials
+                matches!(presented, ClientCredentials::NoCredentials)
             }
             ClientAuthentication::SecretBasic(basic_secret) => {
                 // session/client-auth/basic: client_secret_basic のクライアントは、HTTP Basic で送った client_secret が一致する場合だけ受け付ける
@@ -1222,7 +1254,7 @@ impl<E: Externs> Rules<E> {
     #[doc(alias = "pkceRequired")]
     pub fn pkce_required(&self, settings: &OpSettings, authentication: &ClientAuthentication) -> bool {
         // session/pkce/public-required: 公開クライアントには、設定によらず PKCE を必須とする
-        *authentication == ClientAuthentication::NoAuthentication
+        matches!(authentication, ClientAuthentication::NoAuthentication)
             // session/pkce/all-required: 設定がすべてのクライアントを対象とするなら、機密クライアントにも PKCE を必須とする
             || settings.pkce == PkceRequirement::AllClients
     }
@@ -2129,12 +2161,13 @@ impl<E: Externs> Rules<E> {
         if state.requests.contains_key(&params.rid) {
             return StartRequestActionOutcome::NotApplicable;
         }
-        if !state.sessions.contains_key(&params.browser) {
-            return StartRequestActionOutcome::NotApplicable;
-        }
         let ctx = Context {
             accounts: state.accounts.clone(),
-            session: state.sessions[&params.browser].clone(),
+            session: if state.sessions.contains_key(&params.browser) {
+                state.sessions[&params.browser].clone()
+            } else {
+                Map::new()
+            },
             consents: state.consents.clone(),
         };
         let started = self.start_request(
@@ -2182,12 +2215,13 @@ impl<E: Externs> Rules<E> {
             return SelectAccountActionOutcome::NotApplicable;
         }
         let req = &state.requests[&params.rid];
-        if !state.sessions.contains_key(&req.browser) {
-            return SelectAccountActionOutcome::NotApplicable;
-        }
         let ctx = Context {
             accounts: state.accounts.clone(),
-            session: state.sessions[&req.browser].clone(),
+            session: if state.sessions.contains_key(&req.browser) {
+                state.sessions[&req.browser].clone()
+            } else {
+                Map::new()
+            },
             consents: state.consents.clone(),
         };
         match self.select_account(req, &params.actor, &params.account, &ctx, state.clock) {
@@ -2209,12 +2243,13 @@ impl<E: Externs> Rules<E> {
             return LoginActionOutcome::NotApplicable;
         }
         let req = &state.requests[&params.rid];
-        if !state.sessions.contains_key(&req.browser) {
-            return LoginActionOutcome::NotApplicable;
-        }
         let ctx = Context {
             accounts: state.accounts.clone(),
-            session: state.sessions[&req.browser].clone(),
+            session: if state.sessions.contains_key(&req.browser) {
+                state.sessions[&req.browser].clone()
+            } else {
+                Map::new()
+            },
             consents: state.consents.clone(),
         };
         match self.login_account(req, &params.actor, &params.account, &ctx, state.clock) {
@@ -2236,12 +2271,13 @@ impl<E: Externs> Rules<E> {
             return ConsentActionOutcome::NotApplicable;
         }
         let req = &state.requests[&params.rid];
-        if !state.sessions.contains_key(&req.browser) {
-            return ConsentActionOutcome::NotApplicable;
-        }
         let ctx = Context {
             accounts: state.accounts.clone(),
-            session: state.sessions[&req.browser].clone(),
+            session: if state.sessions.contains_key(&req.browser) {
+                state.sessions[&req.browser].clone()
+            } else {
+                Map::new()
+            },
             consents: state.consents.clone(),
         };
         match self.give_consent(req, &params.actor, &ctx, state.clock) {
@@ -2263,12 +2299,13 @@ impl<E: Externs> Rules<E> {
             return RegisterActionOutcome::NotApplicable;
         }
         let req = &state.requests[&params.rid];
-        if !state.sessions.contains_key(&req.browser) {
-            return RegisterActionOutcome::NotApplicable;
-        }
         let ctx = Context {
             accounts: state.accounts.clone(),
-            session: state.sessions[&req.browser].clone(),
+            session: if state.sessions.contains_key(&req.browser) {
+                state.sessions[&req.browser].clone()
+            } else {
+                Map::new()
+            },
             consents: state.consents.clone(),
         };
         match self.register_account(req, &params.actor, &params.account, &ctx, state.clock) {
@@ -2306,12 +2343,13 @@ impl<E: Externs> Rules<E> {
             return CompleteActionOutcome::NotApplicable;
         }
         let req = &state.requests[&params.rid];
-        if !state.sessions.contains_key(&req.browser) {
-            return CompleteActionOutcome::NotApplicable;
-        }
         let ctx = Context {
             accounts: state.accounts.clone(),
-            session: state.sessions[&req.browser].clone(),
+            session: if state.sessions.contains_key(&req.browser) {
+                state.sessions[&req.browser].clone()
+            } else {
+                Map::new()
+            },
             consents: state.consents.clone(),
         };
         match self.complete_request(req, &ctx, state.clock, &params.code_id) {

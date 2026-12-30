@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { rustConstName, rustName } from "../../src/emit/rust/emit.ts";
+import { quote, rustConstName, rustName } from "../../src/emit/rust/source.ts";
 import { referenceExterns } from "../../src/eval/eval.ts";
 import type { Value } from "../../src/eval/eval.ts";
 import type { Module, Ty, TypeDecl } from "../../src/ir/ir.ts";
@@ -47,6 +47,7 @@ const byValue = (m: Module, t: Ty): boolean => {
 };
 
 const inputOf: Readonly<Partial<Record<TypeDecl["kind"], string>>> = { id: "json.text()", string: "json.text()", uri: "json.text()", bytes: "json.bytes()", duration: "json.number()" };
+const isSecret = (d: TypeDecl): boolean => d.kind === "string" && d.secret === true;
 const outputOf: Readonly<Partial<Record<TypeDecl["kind"], string>>> = { id: "quoted(self.as_str())", string: "quoted(self.as_str())", uri: "quoted(self.as_str())", bytes: "hex(self.as_bytes())", duration: "self.seconds().to_string()" };
 
 const conversion = (d: TypeDecl): string => {
@@ -71,7 +72,7 @@ const conversion = (d: TypeDecl): string => {
       );
     }
     default:
-      return impl(`Self::parse(${inputOf[d.kind]}).expect("型の制約に反します")`, outputOf[d.kind] ?? "");
+      return impl(`Self::parse(${inputOf[d.kind]}).expect("型の制約に反します")`, isSecret(d) ? "quoted(self.reveal())" : (outputOf[d.kind] ?? ""));
   }
 };
 
@@ -87,7 +88,7 @@ export const conversionsOf = (m: Module, o: HarnessOptions): string => {
   const parses = types.filter((d) => inputOf[d.kind] !== undefined).map((d) => `"${d.name}" => run(|| ${d.name}::parse(${inputOf[d.kind]}).is_ok()),`);
   const consts = m.consts
     .filter((c) => c.role === "fixed")
-    .map((c) => `"${c.name}" => run(|| ${o.configurable.includes(c.name) ? `rules.config.${rustName(c.name)}.clone()` : `${rustConstName(c.name)}.clone()`}),`);
+    .map((c) => `"${c.name}" => run(|| ${o.configurable.includes(c.name) ? `rules.config().${rustName(c.name)}.clone()` : `${rustConstName(c.name)}.clone()`}),`);
   const definitions = [...new Set(m.ruleSets.map((r) => r.ids))].map(
     (ids) => `"${ids}" => { let d = ${ids}::read(json).definition(); format!("[{},{},{},{}]", quoted(d.constraint), quoted(d.title), quoted(d.field), quoted(&format!("{:?}", d.severity))) }`,
   );
@@ -100,10 +101,10 @@ export const conversionsOf = (m: Module, o: HarnessOptions): string => {
   const lookup = (key: string, arms: readonly string[]): string =>
     `    if let Some(name) = request.find("${key}") {\n        let json = request.find("input").unwrap_or(&Json::Null);\n        let _ = json;\n        return match name.text() {\n${arms.map((a) => `            ${a}\n`).join("")}            other => panic!("{other} がありません"),\n        };\n    }\n`;
   return [
-    "use crate::{Json, Table, Wire, hex, quoted, run, tagged};\nuse saniwa_session::runtime::{Int, Map, Set};\nuse saniwa_session::session::*;\n",
+    "use crate::{Json, Table, Wire, hex, quoted, run, tagged};\nuse saniwa_session::runtime::{ConfigError, Int, Map, Set};\nuse saniwa_session::session::*;\n",
     ...types.map(conversion),
     `impl Externs for Table {\n${externs.join("\n")}}\n`,
-    "pub fn rules(table: Table) -> Rules<Table> {\n    Rules::new(table, Config::model_checking())\n}\n",
+    "pub fn rules(table: Table) -> Result<Rules<Table>, ConfigError> {\n    Rules::new(table, Config::model_checking())\n}\n",
     `pub fn dispatch(rules: &Rules<Table>, request: &Json) -> String {\n${lookup("parse", parses)}${lookup("const", consts)}${lookup("definition", definitions)}    let args = request.get("args").items();\n    match request.get("fn").text() {\n${calls.map((c) => `        ${c}\n`).join("")}        other => panic!("関数 {other} がありません"),\n    }\n}\n`,
   ].join("\n");
 };
@@ -147,15 +148,51 @@ export const externTable = (m: Module, cases: readonly Case[]): string => {
   return [...lines].join("");
 };
 
-const cargo = (args: readonly string[], cwd: string, target: string): string => {
+const cargoRun = (args: readonly string[], cwd: string, target: string, offline: boolean) => {
   const r = spawnSync("cargo", args, {
     cwd,
     encoding: "utf8",
-    env: { ...process.env, CARGO_TARGET_DIR: target, CARGO_BUILD_JOBS: process.env["CARGO_BUILD_JOBS"] ?? "2", CARGO_NET_OFFLINE: "true", CARGO_TERM_COLOR: "never" },
+    env: { ...process.env, CARGO_TARGET_DIR: target, CARGO_BUILD_JOBS: process.env["CARGO_BUILD_JOBS"] ?? "2", CARGO_NET_OFFLINE: String(offline), CARGO_TERM_COLOR: "never" },
   });
   if (r.error !== undefined) throw new Error(`cargo を実行できません。Rust のツールチェーンを入れてください: ${r.error.message}`);
+  return r;
+};
+
+const cargo = (args: readonly string[], cwd: string, target: string): string => {
+  const r = cargoRun(args, cwd, target, true);
   if (r.status !== 0) throw new Error(`cargo ${args.join(" ")} が失敗しました:\n${r.stderr}${r.stdout}`);
   return r.stderr;
+};
+
+type UriVector = { readonly input: string; readonly ok?: Readonly<Record<string, string | boolean | null>>; readonly error?: string };
+
+// 契約のテストベクターを、Rust の定数にする
+const vectorsSource = (vectors: readonly UriVector[]): string => {
+  const field = (key: string, v: string | boolean | null, optional: boolean): string =>
+    `${rustName(key)}: ${v === null ? "None" : typeof v === "boolean" ? String(v) : optional ? `Some(${quote(v)})` : quote(v)}`;
+  const optional = ["userinfo", "port", "query", "fragment"];
+  const expected = (v: UriVector): string =>
+    v.ok === undefined
+      ? `Err(UriFailure::${v.error ?? ""})`
+      : `Ok(UriParts { ${Object.entries(v.ok).map(([key, x]) => field(key, x, optional.includes(key))).join(", ")} })`;
+  const lines = vectors.map((v) => `    (${quote(v.input)}, ${expected(v)}),\n`).join("");
+  return `use saniwa_session_standard::parts::{UriFailure, UriParts};\n\npub const VECTORS: &[(&str, Result<UriParts<'static>, UriFailure>)] = &[\n${lines}];\n`;
+};
+
+// 標準プラグインの試験を、生成物の複製の中で実行する。クレートの版は、生成した Cargo.lock に従う
+export const testStandard = (dir: string, files: ReadonlyMap<string, string>, vectors: readonly UriVector[]): { readonly status: number | null; readonly log: string } => {
+  const tests = path.join("standard", "tests", "standard");
+  const sources = new Map([
+    ...files,
+    [path.join(tests, "main.rs"), fs.readFileSync(path.join(import.meta.dirname, "rust-standard.rs"), "utf8")],
+    [path.join(tests, "vectors.rs"), vectorsSource(vectors)],
+  ]);
+  for (const [name, content] of sources) {
+    fs.mkdirSync(path.dirname(path.join(dir, name)), { recursive: true });
+    fs.writeFileSync(path.join(dir, name), content);
+  }
+  const r = cargoRun(["test", "--workspace", "--locked", "--no-fail-fast"], dir, path.join(dir, "target"), false);
+  return { status: r.status, log: `${r.stderr}${r.stdout}` };
 };
 
 export type Harness = {
@@ -168,7 +205,8 @@ const manifest = (crate: string): string =>
   `[package]\nname = "harness"\nversion = "0.0.0"\nedition = "2024"\npublish = false\n\n[dependencies]\nsaniwa-session = { path = ${JSON.stringify(crate)} }\n\n[profile.dev]\nopt-level = 1\ndebug = false\nincremental = false\n\n[workspace]\n`;
 
 // crate を呼び出すプログラムを dir に置き、ビルドする
-export const buildHarness = (dir: string, crate: string, conversions: string): Harness => {
+// prelude は、設定の検査に使う外部関数の表
+export const buildHarness = (dir: string, crate: string, conversions: string, prelude: string): Harness => {
   fs.mkdirSync(path.join(dir, "src"), { recursive: true });
   fs.writeFileSync(path.join(dir, "Cargo.toml"), manifest(crate));
   fs.copyFileSync(path.join(import.meta.dirname, "rust-harness.rs"), path.join(dir, "src", "main.rs"));
@@ -178,7 +216,7 @@ export const buildHarness = (dir: string, crate: string, conversions: string): H
   return {
     log,
     run: (input, fault = 0) => {
-      const r = spawnSync(path.join(target, "debug", "harness"), [], { input, encoding: "utf8", maxBuffer: 2 ** 30, env: { ...process.env, SANIWA_FAULT: String(fault) } });
+      const r = spawnSync(path.join(target, "debug", "harness"), [], { input: prelude + input, encoding: "utf8", maxBuffer: 2 ** 30, env: { ...process.env, SANIWA_FAULT: String(fault) } });
       if (r.error !== undefined) throw r.error;
       if (r.status !== 0) throw new Error(`試験用のプログラムが失敗しました (${r.status}): ${r.stderr.slice(0, 2000)}`);
       return r.stdout;

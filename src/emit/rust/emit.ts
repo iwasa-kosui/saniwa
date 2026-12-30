@@ -11,6 +11,8 @@ import { reachableOf } from "../implementation/reachable.ts";
 import { Layout } from "./layout.ts";
 import type { Block, Node, Statement } from "./layout.ts";
 import { accessOf, isUsed, usesOf } from "./ownership.ts";
+import { accessorOf, alias, braced, comment, doc, importsOf, integer, quote, rustConstName, rustName, signature, snake, typeText } from "./source.ts";
+import { emitStandard } from "./standard.ts";
 
 export type RustError = { readonly target: string; readonly reason: string };
 
@@ -26,35 +28,13 @@ export type RustOutput = {
 
 const runtimeSource = new URL("./runtime.rs", import.meta.url);
 
-const keywords: ReadonlySet<string> = new Set([
-  "abstract", "as", "async", "await", "become", "box", "break", "const", "continue", "crate", "do", "dyn", "else", "enum", "extern",
-  "false", "final", "fn", "for", "gen", "if", "impl", "in", "let", "loop", "macro", "match", "mod", "move", "mut", "override", "priv",
-  "pub", "ref", "return", "self", "static", "struct", "super", "trait", "true", "try", "type", "typeof", "unsafe", "unsized", "use",
-  "virtual", "where", "while", "yield",
-]);
-
 // 生成物が参照する標準ライブラリの型と、生成物が自分で宣言する型
 const takenTypes: readonly string[] = [
-  "Charset", "Clone", "Config", "Err", "Externs", "Into", "LazyLock", "None", "Ok", "Option", "ParseError", "Result", "RuleDefinition",
-  "RuleSeverity", "Rules", "Self", "Some", "String", "Vec",
+  "Charset", "Clone", "Config", "ConfigError", "Err", "Externs", "Into", "LazyLock", "None", "Ok", "Option", "ParseError", "Result", "RuleDefinition",
+  "RuleSeverity", "Rules", "Secret", "Self", "Some", "String", "Vec",
 ];
 
 const charsets: Readonly<Record<Charset, string>> = { ascii: "Ascii", base64url: "Base64Url", unreserved: "Unreserved" };
-
-// DSL の名前は下線を含まないので、異なる名前が同じ名前になることはない
-const snake = (name: string): string => name.replace(/[A-Z]/gu, (c) => `_${c.toLowerCase()}`);
-
-export const rustName = (name: string): string => (keywords.has(snake(name)) ? `${snake(name)}_` : snake(name));
-
-export const rustConstName = (name: string): string => snake(name).toUpperCase();
-
-const comment = (s: string): string => s.replace(/\s+/gu, " ").trim();
-
-const escapes: Readonly<Record<string, string>> = { '"': '\\"', "\\": "\\\\", "\n": "\\n", "\r": "\\r", "\t": "\\t" };
-const quote = (s: string): string =>
-  `"${s.replace(/["\\\p{Cc}\p{Cf}]/gu, (c) => escapes[c] ?? `\\u{${(c.codePointAt(0) ?? 0).toString(16)}}`)}"`;
-
-const integer = (n: number): string => String(n).replace(/\B(?=(?:\d{3})+$)/gu, "_");
 
 const { text, paren, noted, prefix, infix, link, inside } = Layout;
 const call = (callee: string, ...args: readonly Node[]): Node => ({ kind: "call", callee, args });
@@ -109,26 +89,35 @@ export const emitRust = (model: Module, options: RustOptions): Result<RustOutput
     return name;
   };
 
-  const rustType = (t: TyType): string => {
+  const isSecretDecl = (d: TypeDecl | undefined): boolean => d?.kind === "string" && d.secret === true;
+  const isSecret = (t: TyType): boolean => t.kind === "named" && isSecretDecl(typer.decls.get(t.name));
+  // 秘密を含む型は、順序とハッシュを持たない
+  const holdsSecret = (t: TyType): boolean => {
     switch (t.kind) {
       case "bool":
-        return "bool";
       case "int":
-        return rt("Int");
-      case "named":
-        return t.name;
+        return false;
+      case "named": {
+        const d = typer.decls.get(t.name);
+        return isSecretDecl(d) || (d !== undefined && partsOf(d).some(holdsSecret));
+      }
       case "set":
-        return `${rt("Set")}<${rustType(t.elem)}>`;
       case "list":
-        return `Vec<${rustType(t.elem)}>`;
+        return holdsSecret(t.elem);
       case "map":
-        return `${rt("Map")}<${rustType(t.key)}, ${rustType(t.value)}>`;
+        return holdsSecret(t.key) || holdsSecret(t.value);
       case "option":
-        return `Option<${rustType(t.inner)}>`;
+        return holdsSecret(t.inner);
       case "result":
-        return `Result<${rustType(t.ok)}, ${rustType(t.err)}>`;
+        return holdsSecret(t.ok) || holdsSecret(t.err);
     }
   };
+  const partsOf = (d: TypeDecl): readonly TyType[] =>
+    d.kind === "record" ? d.fields.map((f) => f.ty) : d.kind === "sum" ? d.variants.flatMap((v) => v.payload ?? []) : [];
+  const ordered = (t: TyType): void => {
+    if (holdsSecret(t)) fail(`型 ${Ty.show(t)}`, "秘密を含む値を、集合の要素か Map のキーにしています");
+  };
+  const rustType = (t: TyType): string => typeText(t, { runtime: rt, named: (name) => name, ordered });
 
   const isCopyDecl = (d: TypeDecl | undefined): boolean =>
     d?.kind === "enum" || d?.kind === "duration" || (d?.kind === "sum" && d.variants.every((v) => v.payload === undefined));
@@ -316,6 +305,7 @@ export const emitRust = (model: Module, options: RustOptions): Result<RustOutput
         case "listLit":
           return owned(e.items.length === 0 ? call(typed ? "Vec::new" : `Vec::<${rustType(e.elem)}>::new`) : call("Vec::from", array(e.items.map((i) => value(i, env)))));
         case "split":
+          if (isSecret(typeOf(e.value, env))) return owned(fail(target, "秘密の文字列を分割しています"));
           return owned(call(rt("split"), method(receiver(e.value, env), "as_str"), text(quote(e.separator)), text(e.into)));
         case "mapLit": {
           if (e.entries.length === 0) return owned(call(typed ? `${rt("Map")}::new` : `${rt("Map")}::<${rustType(e.key)}, ${rustType(e.value)}>::new`));
@@ -376,8 +366,14 @@ export const emitRust = (model: Module, options: RustOptions): Result<RustOutput
       if (left.kind === "strLit" || left.kind === "idLit") {
         if (right.kind !== "strLit" && right.kind !== "idLit") return equality(op, right, left, env);
       }
+      const isBare = (e: Expr): boolean => e.kind === "variant" && e.payload === undefined;
+      if (isBare(left) && !isBare(right)) return equality(op, right, left, env);
+      if (right.kind === "variant" && right.payload === undefined && holdsSecret(typeOf(right, env))) {
+        const matched = call("matches!", receiver(left, env), text(`${right.type}::${right.name}`));
+        return op === "eq" ? matched : prefix("!", matched);
+      }
       const symbol = comparisons[op] ?? "";
-      if (right.kind === "strLit" || right.kind === "idLit") return infix(symbol, method(receiver(left, env), "as_str"), text(quote(right.value)));
+      if ((right.kind === "strLit" || right.kind === "idLit") && !isSecret(Ty.named(right.type))) return infix(symbol, method(receiver(left, env), "as_str"), text(quote(right.value)));
       return infix(symbol, ...compared(left, right, env));
     };
 
@@ -487,19 +483,10 @@ export const emitRust = (model: Module, options: RustOptions): Result<RustOutput
     return { value, block, params };
   };
 
-  const indented = (lines: readonly string[]): string => lines.map((l) => l.replace(/^(?=.)/gmu, "    ")).join("\n");
-  const braced = (head: string, lines: readonly string[], separator = "\n"): string =>
-    lines.length === 0 ? `${head} {}` : `${head} {\n${lines.map((l) => indented([l])).join(separator)}\n}`;
-  // 角括弧は、rustdoc では項目へのリンクになる
-  const doc = (s: string): string => `/// ${comment(s).replace(/[[\]]/gu, "\\$&")}`;
-  const alias = (name: string): readonly string[] => (rustName(name) === name ? [] : [`#[doc(alias = ${quote(name)})]`]);
-  const signature = (name: string, ps: readonly string[], returns: string, end: string, level: number): string => {
-    const line = `fn ${name}(${ps.join(", ")}) -> ${returns}${end}`;
-    const outer = level + (end === ";" ? 0 : 4);
-    return outer + Layout.width(line) <= Layout.maxWidth ? line : `fn ${name}(\n${indented(ps.map((p) => `${p},`))}\n) -> ${returns}${end}`;
+  const derives = (d: TypeDecl): string => {
+    const secret = holdsSecret(Ty.named(d.name));
+    return `${secret ? "/// 秘密を含むので、順序とハッシュを持たない\n" : ""}#[derive(Clone, ${isCopyDecl(d) ? "Copy, " : ""}Debug, PartialEq, Eq${secret ? "" : ", PartialOrd, Ord, Hash"})]`;
   };
-
-  const derives = (copy: boolean): string => `#[derive(Clone, ${copy ? "Copy, " : ""}Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]`;
 
   const option = (v: number | undefined): string => (v === undefined ? "None" : `Some(${integer(v)})`);
 
@@ -508,7 +495,7 @@ export const emitRust = (model: Module, options: RustOptions): Result<RustOutput
     const [accessorName, accessorType, accessorBody] = accessor;
     const self = accessorType.startsWith("&") ? "&self" : "self";
     return [
-      `${derives(isCopyDecl(d))}\npub struct ${d.name}(${inner});`,
+      `${derives(d)}\npub struct ${d.name}(${inner});`,
       braced(
         `impl ${d.name}`,
         [
@@ -520,7 +507,10 @@ export const emitRust = (model: Module, options: RustOptions): Result<RustOutput
     ].join("\n\n");
   };
 
-  const textType = (d: TypeDecl, checked: string): string => newtype(d, "String", ["text", "impl Into<String>"], checked, ["as_str", "&str", "&self.0"]);
+  const textType = (d: TypeDecl & { readonly kind: "id" | "string" | "uri" }, checked: string): string =>
+    isSecretDecl(d)
+      ? newtype(d, rt("Secret"), ["text", "impl Into<String>"], `${checked}.map(Secret::new)`, [accessorOf(d), "&str", "self.0.reveal()"])
+      : newtype(d, "String", ["text", "impl Into<String>"], checked, [accessorOf(d), "&str", "&self.0"]);
 
   const typeDecl = (d: TypeDecl): string => {
     const note = "constraint" in d && d.constraint !== undefined ? `${doc(noteOf(d.constraint))}\n` : "";
@@ -537,15 +527,15 @@ export const emitRust = (model: Module, options: RustOptions): Result<RustOutput
         return `${note}${textType(d, `${rt("check_uri")}(${name}, text.into(), ${schemes})`)}`;
       }
       case "bytes":
-        return `${note}${newtype(d, "Vec<u8>", ["bytes", "impl Into<Vec<u8>>"], `${rt("check_bytes")}(${name}, bytes.into(), ${option(d.length)})`, ["as_bytes", "&[u8]", "&self.0"])}`;
+        return `${note}${newtype(d, "Vec<u8>", ["bytes", "impl Into<Vec<u8>>"], `${rt("check_bytes")}(${name}, bytes.into(), ${option(d.length)})`, [accessorOf(d), "&[u8]", "&self.0"])}`;
       case "duration":
         return `${note}${newtype(d, rt("Int"), ["seconds", "i64"], `${rt("check_seconds")}(${name}, seconds, ${option(d.min)}, ${option(d.max)})`, ["seconds", "Int", "self.0"])}`;
       case "enum":
-        return `${derives(true)}\n${braced(`pub enum ${d.name}`, d.members.map((x) => `${x},`))}`;
+        return `${derives(d)}\n${braced(`pub enum ${d.name}`, d.members.map((x) => `${x},`))}`;
       case "record":
-        return `${derives(false)}\n${braced(`pub struct ${d.name}`, d.fields.map((f) => `pub ${rustName(f.name)}: ${rustType(f.ty)},`))}`;
+        return `${derives(d)}\n${braced(`pub struct ${d.name}`, d.fields.map((f) => `pub ${rustName(f.name)}: ${rustType(f.ty)},`))}`;
       case "sum":
-        return `${derives(isCopyDecl(d))}\n${braced(`pub enum ${d.name}`, d.variants.map((v) => (v.payload === undefined ? `${v.name},` : `${v.name}(${rustType(v.payload)}),`)))}`;
+        return `${derives(d)}\n${braced(`pub enum ${d.name}`, d.variants.map((v) => (v.payload === undefined ? `${v.name},` : `${v.name}(${rustType(v.payload)}),`)))}`;
     }
   };
 
@@ -600,7 +590,7 @@ export const emitRust = (model: Module, options: RustOptions): Result<RustOutput
     const names: readonly string[] = t.kind === "enum" ? t.members : t.kind === "sum" ? t.variants.map((v) => v.name) : [];
     if (names.includes("Self")) fail(`型 ${t.name}`, "構成子 Self は、Rust の予約語と重なっています");
   }
-  for (const f of m.fns) if ((f.name as string) === "new") fail(`名前 ${f.name}`, "生成物が使う名前と重なっています");
+  for (const f of m.fns) if (["new", "config"].includes(f.name)) fail(`名前 ${f.name}`, "生成物が使う名前と重なっています");
   if ((m.name as string) === "runtime") fail(`モジュール ${m.name}`, "ランタイムの名前と重なっています");
   for (const name of options.configurable) {
     if (constDefs.get(name)?.role !== "fixed") fail(`設定 ${name}`, "モデルに、値を固定した定数としての宣言がありません");
@@ -620,6 +610,17 @@ export const emitRust = (model: Module, options: RustOptions): Result<RustOutput
     return [...constNote(c), ...alias(c.name), `${head}${written};`].join("\n");
   };
 
+  // 設定値が条件に反すれば、規則を作らない
+  const constructor = (): string => {
+    const checked = configured.flatMap((c) => m.configRules.filter((r) => r.const === c.name).map((r) => {
+      const value = `rules.config.${rustName(c.name)}`;
+      return `if !rules.${rustName(r.fn)}(${isCopy(c.ty) ? "" : "&"}${value}) {\n    return Err(${rt("ConfigError")} { setting: ${quote(c.name)} });\n}`;
+    }));
+    const returns = `Result<Self, ${rt("ConfigError")}>`;
+    const body = checked.length === 0 ? ["Ok(Self { externs, config })"] : ["let rules = Self { externs, config };", ...checked, "Ok(rules)"];
+    return `/// 設定値が条件に反すれば失敗する\n${braced(`pub fn new(externs: E, config: Config) -> ${returns}`, body)}`;
+  };
+
   const items: readonly string[] = [
     ...types.map(typeDecl),
     ...ruleDefinitions(),
@@ -635,27 +636,16 @@ export const emitRust = (model: Module, options: RustOptions): Result<RustOutput
       8,
       0,
     )}\n    }\n}`,
-    "/// 外部関数と設定を束ねた、規則と状態遷移。どの関数も、引数から結果を計算するだけで、状態を持たない\n#[derive(Clone, Debug)]\npub struct Rules<E> {\n    pub externs: E,\n    pub config: Config,\n}",
-    braced("impl<E: Externs> Rules<E>", ["pub const fn new(externs: E, config: Config) -> Self {\n    Self { externs, config }\n}", ...fns.map(fnDef)], "\n\n"),
+    "/// 外部関数と、条件を満たす設定を束ねた、規則と状態遷移。どの関数も、引数から結果を計算するだけで、状態を持たない\n#[derive(Clone, Debug)]\npub struct Rules<E> {\n    externs: E,\n    config: Config,\n}",
+    braced("impl<E: Externs> Rules<E>", [constructor(), "pub const fn config(&self) -> &Config {\n    &self.config\n}", ...fns.map(fnDef)], "\n\n"),
   ];
 
-  const importList = (): string => {
-    const names = [...imported].sort(byImportOrder);
-    const line = `use crate::runtime::{${names.join(", ")}};`;
-    if (line.length <= Layout.maxWidth) return line;
-    const lines: string[] = [];
-    for (const name of names) {
-      const last = lines.at(-1);
-      if (last !== undefined && `    ${last} ${name},`.length <= Layout.maxWidth) lines[lines.length - 1] = `${last} ${name},`;
-      else lines.push(`${name},`);
-    }
-    return `use crate::runtime::{\n${indented(lines)}\n};`;
-  };
-
+  const crate = `saniwa-${snake(m.name).replaceAll("_", "-")}`;
+  const standard = emitStandard(lowered.value, { crate, externs, isCopy });
+  if (!standard.ok) return Result.err([...errors, ...standard.error]);
   if (errors.length > 0) return Result.err(errors);
 
   const module = rustName(m.name);
-  const crate = `saniwa-${snake(m.name).replaceAll("_", "-")}`;
   const header = [
     `//! ${m.name}: DSL から生成した OpenID Provider の規則。手で編集しない。DSL を変更し、pnpm gen で再生成する。`,
     "//!",
@@ -663,23 +653,18 @@ export const emitRust = (model: Module, options: RustOptions): Result<RustOutput
     `//! 検査用の履歴だけに使う関数は含まない: ${omitted.length === 0 ? "なし" : omitted.map((f) => f.name).join("、")}`,
     `//! 環境が起こすので含まないアクション: ${environment.length === 0 ? "なし" : environment.join("、")}`,
   ].join("\n");
-  const uses = [...(imported.size === 0 ? [] : [importList()]), ...(embedded.length === 0 ? [] : ["use std::sync::LazyLock;"])].join("\n");
+  const uses = [...(imported.size === 0 ? [] : [importsOf("crate::runtime", imported)]), ...(embedded.length === 0 ? [] : ["use std::sync::LazyLock;"])].join("\n");
   const source = `${[header, ...(uses === "" ? [] : [uses]), ...items].join("\n\n")}\n`;
 
   const files = new Map<string, string>([
     [".gitignore", "/target\n"],
-    ["Cargo.lock", `# This file is automatically @generated by Cargo.\n# It is not intended for manual editing.\nversion = 4\n\n[[package]]\nname = "${crate}"\nversion = "0.1.0"\n`],
-    ["Cargo.toml", `[package]\nname = "${crate}"\nversion = "0.1.0"\nedition = "2024"\nrust-version = "1.85"\npublish = false\n`],
+    ["Cargo.lock", standard.value.lock],
+    ["Cargo.toml", `[workspace]\nmembers = ["standard"]\n\n[package]\nname = "${crate}"\nversion = "0.1.0"\nedition = "2024"\nrust-version = "1.85"\npublish = false\n`],
     ["rustfmt.toml", `max_width = ${Layout.maxWidth}\nuse_small_heuristics = "Max"\n`],
     ["src/lib.rs", `//! DSL から生成した OpenID Provider の規則。手で編集しない。DSL を変更し、pnpm gen で再生成する。\n#![forbid(unsafe_code)]\n// 畳み込みは、DSL に書いたとおり、最後の要素まで続ける\n#![allow(clippy::manual_try_fold)]\n\npub mod runtime;\npub mod ${module};\n`],
     ["src/runtime.rs", fs.readFileSync(runtimeSource, "utf8")],
     [`src/${module}.rs`, source],
+    ...standard.value.files,
   ]);
   return Result.ok({ files, functions: fns.map((f) => f.name), omittedFunctions: omitted.map((f) => f.name), operations });
-};
-
-// rustfmt と同じく、型の名前を先に、関数の名前を後に並べる
-const byImportOrder = (a: string, b: string): number => {
-  const lower = (s: string): number => (/^[a-z]/u.test(s) ? 1 : 0);
-  return lower(a) - lower(b) || (a < b ? -1 : a > b ? 1 : 0);
 };

@@ -2,6 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, btree_map, btree_set};
 use std::fmt;
+use std::hint::black_box;
 use std::ops::{Add, Index, Sub};
 
 /// 値が型の制約に反したことを表す。秘密を含みうるので、値そのものは持たない
@@ -24,6 +25,20 @@ impl fmt::Display for ParseError {
 }
 
 impl std::error::Error for ParseError {}
+
+/// 設定値が条件に反したことを表す。`setting` は DSL での名前である
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ConfigError {
+    pub setting: &'static str,
+}
+
+impl fmt::Display for ConfigError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "設定 {} が条件に反しています", self.setting)
+    }
+}
+
+impl std::error::Error for ConfigError {}
 
 /// DSL に書いたリテラルを取り出す。リテラルの制約は生成の前に検査しているので、失敗は生成器の誤りである
 pub fn literal<T>(parsed: Result<T, ParseError>) -> T {
@@ -109,6 +124,39 @@ impl Charset {
             Self::Base64Url => byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'),
             Self::Unreserved => byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~'),
         }
+    }
+}
+
+/// 秘密の文字列。`Debug` は値を出さない。順序とハッシュを持たないので、集合の要素や Map のキーにはできない
+#[derive(Clone, Eq)]
+pub struct Secret(String);
+
+impl Secret {
+    pub const fn new(text: String) -> Self {
+        Self(text)
+    }
+
+    /// 値を取り出す。取り出した値は、比較の時間やログから漏れうる
+    pub fn reveal(&self) -> &str {
+        &self.0
+    }
+}
+
+/// 最初に異なる文字で止まらない。長さの違いは時間に現れる
+impl PartialEq for Secret {
+    fn eq(&self, other: &Self) -> bool {
+        let (left, right) = (self.0.as_bytes(), other.0.as_bytes());
+        if left.len() != right.len() {
+            return false;
+        }
+        // 途中の結果を最適化から隠し、比較を打ち切る形に書き換えさせない
+        left.iter().zip(right).fold(0, |found, (a, b)| black_box(found | (a ^ b))) == 0
+    }
+}
+
+impl fmt::Debug for Secret {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("[秘密]")
     }
 }
 

@@ -264,7 +264,7 @@ impl<T: Wire, E: Wire> Wire for Result<T, E> {
 }
 
 /// 外部関数の引数と結果の表。参照の評価器の実装で、あらかじめ計算したもの
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub struct Table(BTreeMap<(String, Json), Json>);
 
 impl Table {
@@ -298,11 +298,18 @@ fn main() {
             table.0.insert((name.text().to_owned(), request.get("argument").clone()), request.get("result").clone());
         }
     }
-    let rules = rules(table);
     // 規則の panic だけを静かに受け止める。引数の変換の panic は、下で標準エラーに書いて異常終了する
     std::panic::set_hook(Box::new(|_| {}));
+    let started = catch_unwind(AssertUnwindSafe(|| rules(table)));
     let mut out = BufWriter::new(io::stdout().lock());
-    for request in requests.iter().filter(|request| request.find("extern").is_none()) {
+    let asked = requests.iter().filter(|request| request.find("extern").is_none());
+    // 設定の検査で起動できなければ、すべての依頼に失敗を返す
+    let Ok(Ok(rules)) = started else {
+        let reason = started.map_or_else(|_| "起動の途中で panic しました".to_owned(), |refused| refused.unwrap_err().to_string());
+        asked.for_each(|_| writeln!(out, "{{\"error\":{}}}", quoted(&reason)).expect("標準出力に書けません"));
+        return;
+    };
+    for request in asked {
         match catch_unwind(AssertUnwindSafe(|| dispatch(&rules, request))) {
             Ok(line) => writeln!(out, "{line}").expect("標準出力に書けません"),
             Err(_) => {
