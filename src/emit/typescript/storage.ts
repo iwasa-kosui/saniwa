@@ -3,11 +3,12 @@ import type { Ty, TypeDecl } from "../../ir/ir.ts";
 import type { TypeName } from "../../ir/name.ts";
 import { Result } from "../../result.ts";
 import type { Lowered } from "../implementation/lower.ts";
+import { unsavedVars } from "../implementation/unsaved.ts";
 import type { TypeScriptError } from "./emit.ts";
 
 /** 状態を要素ごとに保存するための、値の変換と表の定義を作る */
 export const emitStorage = (l: Lowered): Result<string, readonly TypeScriptError[]> => {
-  const errors: TypeScriptError[] = [];
+  const errors: TypeScriptError[] = [...unsavedVars(l)];
   const typer = Typer.of(l.module);
   const emitted = new Map<TypeName, string>();
   const order: string[] = [];

@@ -49,7 +49,12 @@ const charsets = {
 } as const;
 
 export const idType = <T>(type: string): Parser<T> =>
-  parserOf(type, (v) => (typeof v !== "string" ? "文字列ではありません" : v === "" ? "空の文字列です" : undefined));
+  parserOf(type, (v) => {
+    if (typeof v !== "string") return "文字列ではありません";
+    if (v === "") return "空の文字列です";
+    // UTF-8 で表せない文字列は、ほかの言語と保存先が同じ値として扱えない
+    return /\p{Surrogate}/u.test(v) ? "対になっていないサロゲートがあります" : undefined;
+  });
 
 export const stringType = <T>(
   type: string,

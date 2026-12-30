@@ -147,13 +147,15 @@ describe("中断と終了のシグナル", () => {
   });
 });
 
+// 終了したが親が回収していないプロセス (ゾンビ) は、動いていないので数えない
 const alive = (pid: number): boolean => {
   try {
     process.kill(pid, 0);
-    return true;
   } catch {
     return false;
   }
+  const state = spawnSync("ps", ["-o", "stat=", "-p", String(pid)], { encoding: "utf8" });
+  return state.status === 0 && !state.stdout.trim().startsWith("Z");
 };
 
 const waitUntilGone = async (pid: number): Promise<boolean> => {

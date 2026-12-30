@@ -3,9 +3,9 @@ import { Typer } from "../../cone/typer.ts";
 import { Ty } from "../../ir/ir.ts";
 import type { Param, Ty as TyType, TypeDecl } from "../../ir/ir.ts";
 import type { TypeName } from "../../ir/name.ts";
-import { walkExpr } from "../../ir/transform.ts";
 import { Result } from "../../result.ts";
 import type { Lowered } from "../implementation/lower.ts";
+import { unsavedVars } from "../implementation/unsaved.ts";
 import type { RustError } from "./emit.ts";
 import { Layout } from "./layout.ts";
 import type { Block, Node } from "./layout.ts";
@@ -129,15 +129,7 @@ export const emitStorage = (l: Lowered, o: { readonly crateName: string }): Resu
   const given = fields.filter((f) => !isTable(f) && !l.environmentVars.includes(f.name));
   for (const f of tables) visit(f.ty);
 
-  // 表に置かない状態変数は、保存先を作るときに渡す値のままなので、操作が変えると失われる
-  for (const name of l.operations) {
-    const fn = l.module.fns.find((f) => f.name === name);
-    if (fn === undefined) continue;
-    walkExpr(fn.body, (e) => {
-      if (e.kind !== "with" || e.target.kind !== "ref" || e.target.name !== fn.params[0]?.name) return;
-      for (const u of e.updates) if (given.some((f) => f.name === u.name)) fail(`状態変数 ${u.name}`, `操作 ${name} が変えるので、集合か Map にしなければ保存できません`);
-    });
-  }
+  errors.push(...unsavedVars(l));
   if (errors.length > 0) return Result.err(errors);
 
   const state = `model::${l.stateType}`;

@@ -4,6 +4,7 @@ import type { TypeName } from "../../ir/name.ts";
 import { Result } from "../../result.ts";
 import { Doc } from "../doc.ts";
 import type { Lowered } from "../implementation/lower.ts";
+import { unsavedVars } from "../implementation/unsaved.ts";
 import { Layout } from "./layout.ts";
 import { exported, goModule, goType, localIn, quote, unexported } from "./names.ts";
 
@@ -13,7 +14,7 @@ type StorageError = { readonly target: string; readonly reason: string };
 export const emitStorage = (l: Lowered): Result<string, readonly StorageError[]> => {
   const packageName = l.module.name;
   const qualifier = `${packageName}.`;
-  const errors: StorageError[] = [];
+  const errors: StorageError[] = [...unsavedVars(l)];
   const typer = Typer.of(l.module);
   const emitted = new Set<TypeName>();
   const codecs: Doc[] = [];

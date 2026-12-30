@@ -9,10 +9,21 @@ import { sqliteDb } from "../generated/typescript/sqlite.ts";
 import { createProvider, emptyState, memoryStore, standardPlugins } from "../generated/typescript/standard.ts";
 import type { Store } from "../generated/typescript/standard.ts";
 import { entryStore, seed, tables } from "../generated/typescript/storage.ts";
+import { emitGo } from "../src/emit/go/emit.ts";
+import { emitRust } from "../src/emit/rust/emit.ts";
+import { emitTypeScript } from "../src/emit/typescript/emit.ts";
 import { emitStorage } from "../src/emit/typescript/storage.ts";
 import { lowerActions } from "../src/emit/implementation/lower.ts";
 import { implementationOptions } from "../src/cli/options.ts";
+import type { Module } from "../src/ir/ir.ts";
+import { Ident } from "../src/ir/name.ts";
 import { sessionModule } from "../models/session/index.ts";
+
+const ident = (text: string): Ident => {
+  const r = Ident.parse(text);
+  if (!r.ok) throw new Error("識別子ではありません");
+  return r.value;
+};
 
 const randomOf = (seed: number) => {
   let a = seed;
@@ -239,6 +250,25 @@ describe("要素ごとの保存先", () => {
     const types = lowered.value.module.types.map((t) => (t.name === "TokenId" ? { kind: "string", name: t.name, secret: true } : t)) as typeof lowered.value.module.types;
     const r = emitStorage({ ...lowered.value, module: { ...lowered.value.module, types } });
     expect(r.ok ? [] : r.error.map((e) => e.reason)).toEqual(["秘密の値は、平文で保存できないため、状態に置けません"]);
+  });
+});
+
+describe("保存できない状態", () => {
+  it("集合でも Map でもない状態変数を操作が変えるモデルは、どの言語でも保存の定義を作れない", () => {
+    const settings = ident("settings");
+    const changed: Module = {
+      ...sessionModule,
+      actions: sessionModule.actions.map((a) => (a.name === "logoutAction" ? { ...a, steps: [...a.steps, { kind: "assign", variable: settings, value: { kind: "ref", name: settings } }] } : a)),
+    };
+    for (const emit of [emitTypeScript, emitGo, emitRust]) {
+      const r = emit(changed, implementationOptions);
+      expect(r.ok ? [] : r.error).toContainEqual({ target: "状態変数 settings", reason: "操作 logoutAction が変えるので、集合か Map にしなければ保存できません" });
+    }
+  });
+
+  it("対になっていないサロゲートを含む識別子を作れない", () => {
+    expect(s.AccountId.from("絵文字😀")).toBe("絵文字😀");
+    for (const text of ["\ud83d", "a\ude00", "\ude00\ud83d"]) expect(() => s.AccountId.from(text)).toThrow("サロゲート");
   });
 });
 
