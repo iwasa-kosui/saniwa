@@ -36,6 +36,15 @@ export const goStorage = {
   "entries/codec.go": path.join(import.meta.dirname, "codec.go"),
   "sqldb/sqldb.go": path.join(import.meta.dirname, "sqldb.go"),
 } as const;
+// session の規則だけにつながる、手で書いたプラグイン。左は生成先の名前
+export const goPlugins = {
+  "jose/jose.go": path.join(import.meta.dirname, "..", "..", "plugins", "go", "jose.go"),
+  "op/form.go": path.join(import.meta.dirname, "..", "..", "plugins", "go", "form.go"),
+  "op/op.go": path.join(import.meta.dirname, "..", "..", "plugins", "go", "op.go"),
+} as const;
+
+const copied = (sources: Readonly<Record<string, string>>): readonly (readonly [string, string])[] =>
+  Object.entries(sources).map(([name, file]) => [name, fs.readFileSync(file, "utf8")]);
 
 const bindersOf = (e: Expr): readonly Ident[] => {
   switch (e.kind) {
@@ -723,9 +732,10 @@ export const emitGo = (model: Module, options: GoOptions): Result<GoOutput, read
       ...(storage.value === undefined
         ? []
         : [
-            ...Object.entries(goStorage).map(([name, file]) => [name, fs.readFileSync(file, "utf8")] as const),
+            ...copied(goStorage),
             ["storage/storage.go", storage.value] as const,
           ]),
+      ...(packageName === "session" ? copied(goPlugins) : []),
     ]),
     functions: fns.map((f) => f.name),
     omittedFunctions: omitted.map((f) => f.name),
