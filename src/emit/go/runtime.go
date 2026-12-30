@@ -1,0 +1,698 @@
+// Package value は、生成した規則が使う、変更できない値を提供する。
+//
+// どの型も、ゼロ値は「まだ値が無い」ことを表す。ゼロ値を読むか、比べるか、集合や Map に入れると panic する。
+// フィールドの書き忘れを、空の集合や時刻0として扱わないためである。
+package value
+
+import (
+	"encoding/binary"
+	"fmt"
+	"iter"
+	"reflect"
+	"regexp"
+	"slices"
+	"strings"
+	"unicode/utf8"
+)
+
+// Keyed は、値の比較に使う表現を持つ型が実装する。同じ型の2つの値は、表現が一致するときだけ等しい。
+type Keyed interface {
+	AppendKey(dst []byte) []byte
+}
+
+func appendKey(dst []byte, item any) []byte {
+	if b, ok := item.(bool); ok {
+		if b {
+			return append(dst, 1)
+		}
+		return append(dst, 0)
+	}
+	keyed, ok := item.(Keyed)
+	if !ok || reflect.TypeOf(item).Kind() == reflect.Pointer {
+		panic(fmt.Sprintf("比較できない値です: %T", item))
+	}
+	return keyed.AppendKey(dst)
+}
+
+func appendText(dst []byte, text string) []byte {
+	return append(binary.AppendUvarint(dst, uint64(len(text))), text...)
+}
+
+func keyOf(item any) string {
+	return string(appendKey(nil, item))
+}
+
+// AppendKeys は、レコードのフィールドの表現を、宣言の順に加える。
+func AppendKeys(dst []byte, fields ...any) []byte {
+	for _, field := range fields {
+		dst = appendKey(dst, field)
+	}
+	return dst
+}
+
+// AppendVariant は、構成子の名前と、持っている値の表現を加える。
+func AppendVariant(dst []byte, name string, payload ...any) []byte {
+	return AppendKeys(appendText(dst, name), payload...)
+}
+
+// Equal は、2つの値の構造が等しいか判定する。
+func Equal[T any](left, right T) bool {
+	return keyOf(left) == keyOf(right)
+}
+
+// MustBeSet は、値の中にゼロ値が残っていれば panic する。真偽のフィールドの書き忘れは検出できない。
+func MustBeSet(items ...any) {
+	AppendKeys(nil, items...)
+}
+
+// Unexpected は、宣言に無い値を受け取ったときの panic の説明を返す。秘密の値を含み得るので、型だけを示す。
+func Unexpected(item any) string {
+	return fmt.Sprintf("宣言に無い値です: %T", item)
+}
+
+func unset(kind string) string {
+	return kind + " の値が設定されていません"
+}
+
+// Int は、絶対値が 2^53 未満の整数である。
+type Int struct {
+	n     int64
+	valid bool
+}
+
+const maxInt = 1<<53 - 1
+
+// ParseInt は、範囲外の整数をエラーにする。
+func ParseInt(n int64) (Int, error) {
+	if n < -maxInt || n > maxInt {
+		return Int{}, &ParseError{Type: "Int", Reason: fmt.Sprintf("安全な整数ではありません: %d", n)}
+	}
+	return Int{n: n, valid: true}, nil
+}
+
+// IntOf は、範囲外の整数なら panic する。
+func IntOf(n int64) Int {
+	return Must(ParseInt(n))
+}
+
+// Int64 は、整数を取り出す。
+func (i Int) Int64() int64 {
+	if !i.valid {
+		panic(unset("Int"))
+	}
+	return i.n
+}
+
+// String は、10進数の表記を返す。
+func (i Int) String() string { return fmt.Sprint(i.Int64()) }
+
+// AppendKey は、比較に使う表現を加える。
+func (i Int) AppendKey(dst []byte) []byte {
+	return binary.BigEndian.AppendUint64(dst, uint64(i.Int64()))
+}
+
+// Add は和を返す。範囲を超えれば panic する。
+func (i Int) Add(other Int) Int { return IntOf(i.Int64() + other.Int64()) }
+
+// Sub は差を返す。範囲を超えれば panic する。
+func (i Int) Sub(other Int) Int { return IntOf(i.Int64() - other.Int64()) }
+
+// Less は、i が other より小さいか判定する。
+func (i Int) Less(other Int) bool { return i.Int64() < other.Int64() }
+
+// LessOrEqual は、i が other 以下か判定する。
+func (i Int) LessOrEqual(other Int) bool { return i.Int64() <= other.Int64() }
+
+// Greater は、i が other より大きいか判定する。
+func (i Int) Greater(other Int) bool { return i.Int64() > other.Int64() }
+
+// GreaterOrEqual は、i が other 以上か判定する。
+func (i Int) GreaterOrEqual(other Int) bool { return i.Int64() >= other.Int64() }
+
+// ParseError は、型の制約に反する値を受け取ったことを表す。
+type ParseError struct {
+	Type   string
+	Reason string
+}
+
+func (e *ParseError) Error() string { return e.Type + ": " + e.Reason }
+
+// Must は、エラーがあれば panic する。値が制約を満たすと分かっているリテラルだけに使う。
+func Must[T any](parsed T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return parsed
+}
+
+// Rule は、値が満たすべき制約である。反していれば理由を返し、満たしていれば空の文字列を返す。
+type Rule[T any] func(T) string
+
+func parse[T any](typeName string, input T, rules []Rule[T]) error {
+	for _, rule := range rules {
+		if reason := rule(input); reason != "" {
+			return &ParseError{Type: typeName, Reason: reason}
+		}
+	}
+	return nil
+}
+
+// Text は、制約を確かめた文字列である。
+type Text struct {
+	s     string
+	valid bool
+}
+
+// ParseText は、制約に反する文字列をエラーにする。
+func ParseText(typeName, text string, rules ...Rule[string]) (Text, error) {
+	if err := parse(typeName, text, rules); err != nil {
+		return Text{}, err
+	}
+	return Text{s: text, valid: true}, nil
+}
+
+func (t Text) String() string {
+	if !t.valid {
+		panic(unset("文字列"))
+	}
+	return t.s
+}
+
+// AppendKey は、比較に使う表現を加える。
+func (t Text) AppendKey(dst []byte) []byte { return appendText(dst, t.String()) }
+
+// NonEmpty は、空の文字列と、UTF-8 でない文字列を拒否する。
+func NonEmpty(text string) string {
+	if text == "" {
+		return "空の文字列です"
+	}
+	if !utf8.ValidString(text) {
+		return "UTF-8 の文字列ではありません"
+	}
+	return ""
+}
+
+func isAlphanumeric(c byte) bool {
+	return 'A' <= c && c <= 'Z' || 'a' <= c && c <= 'z' || '0' <= c && c <= '9'
+}
+
+func isASCII(c byte) bool      { return 0x20 <= c && c <= 0x7e }
+func isBase64URL(c byte) bool  { return isAlphanumeric(c) || c == '-' || c == '_' }
+func isUnreserved(c byte) bool { return isBase64URL(c) || c == '.' || c == '~' }
+
+func consistsOf(name, text string, allowed func(c byte) bool) string {
+	for i := range len(text) {
+		if !allowed(text[i]) {
+			return "文字集合 " + name + " に含まれない文字があります"
+		}
+	}
+	return ""
+}
+
+// ASCII は、表示できる ASCII の文字だけを許す。
+func ASCII(text string) string { return consistsOf("ascii", text, isASCII) }
+
+// Base64URL は、パディングなしの base64url の文字だけを許す。
+func Base64URL(text string) string { return consistsOf("base64url", text, isBase64URL) }
+
+// Unreserved は、RFC 3986 の unreserved の文字だけを許す。
+func Unreserved(text string) string { return consistsOf("unreserved", text, isUnreserved) }
+
+// MinLength は、長さの下限を決める。
+func MinLength(limit int) Rule[string] {
+	return func(text string) string {
+		if len(text) < limit {
+			return fmt.Sprintf("長さが下限 %d 未満です", limit)
+		}
+		return ""
+	}
+}
+
+// MaxLength は、長さの上限を決める。
+func MaxLength(limit int) Rule[string] {
+	return func(text string) string {
+		if len(text) > limit {
+			return fmt.Sprintf("長さが上限 %d を超えています", limit)
+		}
+		return ""
+	}
+}
+
+var uriPattern = regexp.MustCompile(`^([A-Za-z][A-Za-z0-9+\-.]*):(?:[A-Za-z0-9\-._~:/?#[\]@!$&'()*+,;=]|%[0-9A-Fa-f]{2})*$`)
+
+// URI は、スキームを持つ URI だけを許す。
+func URI(text string) string {
+	if !uriPattern.MatchString(text) {
+		return "スキームを持つ URI ではありません"
+	}
+	return ""
+}
+
+// Schemes は、URI のスキームを限定する。
+func Schemes(allowed ...string) Rule[string] {
+	return func(text string) string {
+		scheme, _, _ := strings.Cut(text, ":")
+		if !slices.Contains(allowed, strings.ToLower(scheme)) {
+			return "スキーム " + scheme + " は許可されていません"
+		}
+		return ""
+	}
+}
+
+// Bytes は、変更できないバイト列である。
+type Bytes struct {
+	s     string
+	valid bool
+}
+
+// ParseBytes は、制約に反するバイト列をエラーにする。input は写しを取るので、後から変更しても影響しない。
+func ParseBytes(typeName string, input []byte, rules ...Rule[[]byte]) (Bytes, error) {
+	if err := parse(typeName, input, rules); err != nil {
+		return Bytes{}, err
+	}
+	return Bytes{s: string(input), valid: true}, nil
+}
+
+// Bytes は、バイト列の写しを返す。
+func (b Bytes) Bytes() []byte {
+	if !b.valid {
+		panic(unset("バイト列"))
+	}
+	return []byte(b.s)
+}
+
+// AppendKey は、比較に使う表現を加える。
+func (b Bytes) AppendKey(dst []byte) []byte { return appendText(dst, string(b.Bytes())) }
+
+// ByteLength は、バイト列の長さを決める。
+func ByteLength(length int) Rule[[]byte] {
+	return func(input []byte) string {
+		if len(input) != length {
+			return fmt.Sprintf("長さが %d バイトではありません", length)
+		}
+		return ""
+	}
+}
+
+// ParseSeconds は、制約に反する秒数をエラーにする。
+func ParseSeconds(typeName string, seconds int64, rules ...Rule[int64]) (Int, error) {
+	if err := parse(typeName, seconds, rules); err != nil {
+		return Int{}, err
+	}
+	return ParseInt(seconds)
+}
+
+// MinSeconds は、秒数の下限を決める。
+func MinSeconds(limit int64) Rule[int64] {
+	return func(seconds int64) string {
+		if seconds < limit {
+			return fmt.Sprintf("下限 %d 秒未満です", limit)
+		}
+		return ""
+	}
+}
+
+// MaxSeconds は、秒数の上限を決める。
+func MaxSeconds(limit int64) Rule[int64] {
+	return func(seconds int64) string {
+		if seconds > limit {
+			return fmt.Sprintf("上限 %d 秒を超えています", limit)
+		}
+		return ""
+	}
+}
+
+type presence uint8
+
+const (
+	present presence = iota + 1
+	absent
+)
+
+// Option は、値があるか、無いかを表す。
+type Option[T any] struct {
+	value T
+	state presence
+}
+
+// Some は、値があることを表す。
+func Some[T any](item T) Option[T] { return Option[T]{value: item, state: present} }
+
+// None は、値が無いことを表す。
+func None[T any]() Option[T] { return Option[T]{state: absent} }
+
+// Get は、値と、値があるかを返す。
+func (o Option[T]) Get() (T, bool) {
+	if o.state != present && o.state != absent {
+		panic(unset("Option"))
+	}
+	return o.value, o.state == present
+}
+
+// IsSome は、値があるか判定する。
+func (o Option[T]) IsSome() bool {
+	_, ok := o.Get()
+	return ok
+}
+
+// AppendKey は、比較に使う表現を加える。
+func (o Option[T]) AppendKey(dst []byte) []byte {
+	if item, ok := o.Get(); ok {
+		return appendKey(append(dst, 1), item)
+	}
+	return append(dst, 0)
+}
+
+// Result は、成功か失敗のどちらかを表す。
+type Result[T, E any] struct {
+	value   T
+	failure E
+	state   presence
+}
+
+// Ok は成功を表す。
+func Ok[E, T any](item T) Result[T, E] { return Result[T, E]{value: item, state: present} }
+
+// Err は失敗を表す。
+func Err[T, E any](failure E) Result[T, E] { return Result[T, E]{failure: failure, state: absent} }
+
+// Get は、成功したときの値と、失敗の理由と、成功したかを返す。成功なら失敗の理由は、失敗なら値は、ゼロ値である。
+func (r Result[T, E]) Get() (T, E, bool) {
+	if r.state != present && r.state != absent {
+		panic(unset("Result"))
+	}
+	return r.value, r.failure, r.state == present
+}
+
+// IsOk は、成功したか判定する。
+func (r Result[T, E]) IsOk() bool {
+	_, _, ok := r.Get()
+	return ok
+}
+
+// AppendKey は、比較に使う表現を加える。
+func (r Result[T, E]) AppendKey(dst []byte) []byte {
+	item, failure, ok := r.Get()
+	if ok {
+		return appendKey(append(dst, 1), item)
+	}
+	return appendKey(append(dst, 0), failure)
+}
+
+// table は、加えた順を保つ表である。作り終えてから共有し、共有した後は変更しない。
+type table[T any] struct {
+	keys  []string
+	items map[string]T
+}
+
+func newTable[T any](capacity int) *table[T] {
+	return &table[T]{keys: make([]string, 0, capacity), items: make(map[string]T, capacity)}
+}
+
+func (t *table[T]) put(key string, item T) {
+	if _, found := t.items[key]; !found {
+		t.keys = append(t.keys, key)
+	}
+	t.items[key] = item
+}
+
+func (t *table[T]) putAll(other *table[T]) {
+	for _, key := range other.keys {
+		t.put(key, other.items[key])
+	}
+}
+
+// Set は、変更できない集合である。要素を構造の等しさで比べ、加えた順に列挙する。
+type Set[T any] struct{ table *table[T] }
+
+// SetOf は、要素から集合を作る。等しい要素は1つにまとめる。
+func SetOf[T any](items ...T) Set[T] {
+	found := newTable[T](len(items))
+	for _, item := range items {
+		found.put(keyOf(item), item)
+	}
+	return Set[T]{found}
+}
+
+func (s Set[T]) entries() *table[T] {
+	if s.table == nil {
+		panic(unset("Set"))
+	}
+	return s.table
+}
+
+// Len は、要素の数を返す。
+func (s Set[T]) Len() int { return len(s.entries().keys) }
+
+// Size は、要素の数を、規則で使う整数で返す。
+func (s Set[T]) Size() Int { return IntOf(int64(s.Len())) }
+
+// All は、要素を列挙する。
+func (s Set[T]) All() iter.Seq[T] {
+	entries := s.entries()
+	return func(yield func(T) bool) {
+		for _, key := range entries.keys {
+			if !yield(entries.items[key]) {
+				return
+			}
+		}
+	}
+}
+
+// Has は、要素を含むか判定する。
+func (s Set[T]) Has(item T) bool {
+	_, found := s.entries().items[keyOf(item)]
+	return found
+}
+
+// Union は和集合を返す。
+func (s Set[T]) Union(other Set[T]) Set[T] {
+	found := newTable[T](s.Len() + other.Len())
+	found.putAll(s.entries())
+	found.putAll(other.entries())
+	return Set[T]{found}
+}
+
+// Exclude は、other の要素を除いた集合を返す。
+func (s Set[T]) Exclude(other Set[T]) Set[T] {
+	removed := other.entries()
+	found := newTable[T](s.Len())
+	for _, key := range s.entries().keys {
+		if _, excluded := removed.items[key]; !excluded {
+			found.put(key, s.table.items[key])
+		}
+	}
+	return Set[T]{found}
+}
+
+// Filter は、条件を満たす要素の集合を返す。
+func (s Set[T]) Filter(accepts func(T) bool) Set[T] {
+	found := newTable[T](s.Len())
+	for _, key := range s.entries().keys {
+		if item := s.table.items[key]; accepts(item) {
+			found.put(key, item)
+		}
+	}
+	return Set[T]{found}
+}
+
+// Exists は、条件を満たす要素があるか判定する。
+func (s Set[T]) Exists(accepts func(T) bool) bool {
+	for item := range s.All() {
+		if accepts(item) {
+			return true
+		}
+	}
+	return false
+}
+
+// ForAll は、すべての要素が条件を満たすか判定する。
+func (s Set[T]) ForAll(accepts func(T) bool) bool {
+	for item := range s.All() {
+		if !accepts(item) {
+			return false
+		}
+	}
+	return true
+}
+
+// AppendKey は、比較に使う表現を加える。要素の順に依存しない。
+func (s Set[T]) AppendKey(dst []byte) []byte {
+	keys := slices.Sorted(slices.Values(s.entries().keys))
+	dst = binary.AppendUvarint(dst, uint64(len(keys)))
+	for _, key := range keys {
+		dst = appendText(dst, key)
+	}
+	return dst
+}
+
+// MapSet は、要素を変換した集合を返す。
+func MapSet[T, U any](set Set[T], convert func(T) U) Set[U] {
+	found := newTable[U](set.Len())
+	for item := range set.All() {
+		converted := convert(item)
+		found.put(keyOf(converted), converted)
+	}
+	return Set[U]{found}
+}
+
+// FoldSet は、要素を加えた順に畳み込む。
+func FoldSet[A, T any](set Set[T], init A, step func(A, T) A) A {
+	result := init
+	for item := range set.All() {
+		result = step(result, item)
+	}
+	return result
+}
+
+// Entry は、Map のキーと値の組である。
+type Entry[K, V any] struct {
+	Key   K
+	Value V
+}
+
+// EntryOf は、キーと値の組を作る。
+func EntryOf[K, V any](key K, item V) Entry[K, V] { return Entry[K, V]{Key: key, Value: item} }
+
+// Map は、変更できない対応表である。キーを構造の等しさで比べ、加えた順に列挙する。
+type Map[K, V any] struct{ table *table[Entry[K, V]] }
+
+// MapOf は、キーと値の組から Map を作る。キーが重複すれば panic する。
+func MapOf[K, V any](entries ...Entry[K, V]) Map[K, V] {
+	found := newTable[Entry[K, V]](len(entries))
+	for _, entry := range entries {
+		key := keyOf(entry.Key)
+		if _, duplicated := found.items[key]; duplicated {
+			panic(fmt.Sprintf("Map のキーが重複しています: %v", entry.Key))
+		}
+		found.put(key, entry)
+	}
+	return Map[K, V]{found}
+}
+
+// MapBy は、集合の要素をキーとし、要素ごとに計算した値を持つ Map を返す。
+func MapBy[K, V any](keys Set[K], valueOf func(K) V) Map[K, V] {
+	found := newTable[Entry[K, V]](keys.Len())
+	for _, key := range keys.entries().keys {
+		item := keys.table.items[key]
+		found.put(key, EntryOf(item, valueOf(item)))
+	}
+	return Map[K, V]{found}
+}
+
+func (m Map[K, V]) entries() *table[Entry[K, V]] {
+	if m.table == nil {
+		panic(unset("Map"))
+	}
+	return m.table
+}
+
+// Len は、キーの数を返す。
+func (m Map[K, V]) Len() int { return len(m.entries().keys) }
+
+// All は、キーと値を列挙する。
+func (m Map[K, V]) All() iter.Seq2[K, V] {
+	entries := m.entries()
+	return func(yield func(K, V) bool) {
+		for _, key := range entries.keys {
+			if entry := entries.items[key]; !yield(entry.Key, entry.Value) {
+				return
+			}
+		}
+	}
+}
+
+// Has は、キーがあるか判定する。
+func (m Map[K, V]) Has(key K) bool {
+	_, found := m.entries().items[keyOf(key)]
+	return found
+}
+
+// Get は、キーに対応する値を返す。キーが無ければ panic する。
+func (m Map[K, V]) Get(key K) V {
+	entry, found := m.entries().items[keyOf(key)]
+	if !found {
+		panic(fmt.Sprintf("Map にキーがありません: %v", key))
+	}
+	return entry.Value
+}
+
+// Put は、キーに値を対応させた Map を返す。元の Map は変わらない。
+func (m Map[K, V]) Put(key K, item V) Map[K, V] {
+	found := newTable[Entry[K, V]](m.Len() + 1)
+	found.putAll(m.entries())
+	found.put(keyOf(key), EntryOf(key, item))
+	return Map[K, V]{found}
+}
+
+// Keys は、キーの集合を返す。
+func (m Map[K, V]) Keys() Set[K] {
+	found := newTable[K](m.Len())
+	for _, key := range m.entries().keys {
+		found.put(key, m.table.items[key].Key)
+	}
+	return Set[K]{found}
+}
+
+// AppendKey は、比較に使う表現を加える。キーの順に依存しない。
+func (m Map[K, V]) AppendKey(dst []byte) []byte {
+	keys := slices.Sorted(slices.Values(m.entries().keys))
+	dst = binary.AppendUvarint(dst, uint64(len(keys)))
+	for _, key := range keys {
+		dst = appendKey(appendText(dst, key), m.table.items[key].Value)
+	}
+	return dst
+}
+
+// List は、変更できない列である。
+type List[T any] struct {
+	items []T
+	valid bool
+}
+
+// ListOf は、要素から列を作る。items は写しを取るので、後から変更しても影響しない。
+func ListOf[T any](items ...T) List[T] { return List[T]{items: slices.Clone(items), valid: true} }
+
+func (l List[T]) entries() []T {
+	if !l.valid {
+		panic(unset("List"))
+	}
+	return l.items
+}
+
+// Len は、要素の数を返す。
+func (l List[T]) Len() int { return len(l.entries()) }
+
+// All は、要素を先頭から列挙する。
+func (l List[T]) All() iter.Seq[T] { return slices.Values(l.entries()) }
+
+// AppendKey は、比較に使う表現を加える。
+func (l List[T]) AppendKey(dst []byte) []byte {
+	dst = binary.AppendUvarint(dst, uint64(l.Len()))
+	for item := range l.All() {
+		dst = appendText(dst, keyOf(item))
+	}
+	return dst
+}
+
+// FoldList は、要素を先頭から畳み込む。
+func FoldList[A, T any](list List[T], init A, step func(A, T) A) A {
+	result := init
+	for item := range list.All() {
+		result = step(result, item)
+	}
+	return result
+}
+
+// Split は、文字列を区切る。空の文字列は、空の列にする。区切った要素が into の型の制約を満たすかは確かめない。
+func Split[T any](text Text, separator string, into func(Text) T) List[T] {
+	if text.String() == "" {
+		return ListOf[T]()
+	}
+	parts := strings.Split(text.String(), separator)
+	items := make([]T, len(parts))
+	for i, part := range parts {
+		items[i] = into(Text{s: part, valid: true})
+	}
+	return ListOf(items...)
+}
