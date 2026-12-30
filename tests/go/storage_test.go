@@ -182,7 +182,7 @@ func TestRandomOperationsMatchMemoryStore(t *testing.T) {
 	providerOn := func(store standard.Store) *standard.Provider {
 		plugins, made := standard.NewPlugins(store), 0
 		plugins.Clock = func() value.Int { return value.IntOf(now) }
-		plugins.NewID = func() string { made++; return fmt.Sprintf("id-%d", made) }
+		plugins.NewID = func() string { made++; return fmt.Sprintf("id-%040d", made) }
 		config := session.ModelConfig()
 		config.CodeLifetime = value.Must(session.ParseDuration(60))
 		return value.Must(standard.New(plugins, config))
@@ -264,8 +264,14 @@ func TestRandomOperationsMatchMemoryStore(t *testing.T) {
 		if rid := reflect.ValueOf(params).FieldByName("Rid"); rid.IsValid() {
 			rids = append(rids, rid.Interface().(session.RequestId))
 		}
-		if code := reflect.ValueOf(params).FieldByName("CodeId"); code.IsValid() {
-			codes = append(codes, code.Interface().(session.CodeId))
+		if code := reflect.ValueOf(params).FieldByName("AuthorizationCode"); code.IsValid() {
+			made, got := code.Interface().(session.AuthorizationCode), reflect.ValueOf(gotParams).FieldByName("AuthorizationCode").Interface().(session.AuthorizationCode)
+			if !made.SameAs(got) {
+				t.Fatalf("%d 手目の認可コードが違います", i)
+			}
+			if stored := (standard.Externs{}).DigestCode(made); memory.Current().Codes.Has(stored) {
+				codes = append(codes, stored)
+			}
 		}
 		if len(rids) > 6 {
 			rids = slices.Delete(rids, 1, 2)
@@ -499,7 +505,7 @@ func TestReplacedCollectionsRemoveUnloadedEntries(t *testing.T) {
 }
 
 func TestMalformedEntriesAreRejected(t *testing.T) {
-	const code = `{"account":"alice","client":"c1","redirectUri":"https://client.example/callback","codeChallenge":[],"nonce":[],"authTime":1,"expiresAt":60,"state":["Issued"]}`
+	const code = `{"account":"alice","client":"c1","redirectUri":"https://client.example/callback","codeChallenge":[],"nonce":[],"scopes":["openid"],"authTime":1,"expiresAt":60,"state":["Issued"]}`
 	replaced := func(before, after string) string {
 		t.Helper()
 		if strings.Count(code, before) != 1 {
@@ -517,7 +523,7 @@ func TestMalformedEntriesAreRejected(t *testing.T) {
 	}
 	for name, stored := range map[string]string{
 		"書いたままの値":   code,
-		"順の違うフィールド": `{"state":["Issued"],"expiresAt":60,"authTime":1,"nonce":[],"codeChallenge":[],"redirectUri":"https://client.example/callback","client":"c1","account":"alice"}`,
+		"順の違うフィールド": `{"state":["Issued"],"expiresAt":60,"authTime":1,"scopes":["openid"],"nonce":[],"codeChallenge":[],"redirectUri":"https://client.example/callback","client":"c1","account":"alice"}`,
 	} {
 		if err := load("codes", `"code"`, stored); err != nil {
 			t.Errorf("%s を読めません: %v", name, err)
@@ -550,6 +556,7 @@ func TestMalformedEntriesAreRejected(t *testing.T) {
 		"名前の無い構成子":       {"codes", replaced(`["Issued"]`, `[]`)},
 		"値の余る構成子":        {"codes", replaced(`"Issued"`, `"Issued","t1"`)},
 		"値の足りない構成子":      {"codes", replaced(`"Issued"`, `"Used"`)},
+		"文字列ではない scope":  {"codes", replaced(`["openid"]`, `[1]`)},
 		"集合の値":           {"accounts", "1"},
 		"重複した Map のキー":   {"sessions", `[["alice",1],["alice",2]]`},
 		"組ではない Map の要素":  {"sessions", `[["alice"]]`},
@@ -563,7 +570,7 @@ func TestMalformedEntriesAreRejected(t *testing.T) {
 	for name, row := range map[string]cell{
 		"エスケープの違うキー":   {"accounts", `"\u0061lice"`},
 		"空白を含むキー":      {"accounts", ` "alice"`},
-		"フィールドの順の違うキー": {"consents", `{"client":"c1","account":"alice"}`},
+		"フィールドの順の違うキー": {"consents", `{"client":"c1","account":"alice","scope":"openid"}`},
 		"空の ID のキー":    {"accounts", `""`},
 	} {
 		if err := load(row.table, row.key, "true"); err == nil || !strings.Contains(err.Error(), "保存した値を読めません") {

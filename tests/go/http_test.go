@@ -18,6 +18,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -31,6 +32,7 @@ import (
 	"github.com/iwasa-kosui/saniwa/generated/go/session"
 	"github.com/iwasa-kosui/saniwa/generated/go/sqldb"
 	"github.com/iwasa-kosui/saniwa/generated/go/standard"
+	"github.com/iwasa-kosui/saniwa/generated/go/std"
 	"github.com/iwasa-kosui/saniwa/generated/go/value"
 )
 
@@ -70,10 +72,15 @@ func showScreen(_ context.Context, i op.Interaction) (op.Response, error) {
 	return op.Response{Status: http.StatusOK, Header: http.Header{"Content-Type": {"application/json"}}, Body: body}, err
 }
 
+func aliceClaims(context.Context, session.AccountId, value.Set[session.ClaimName]) (map[string]any, bool, error) {
+	return map[string]any{"name": "Alice"}, true, nil
+}
+
 func newOP(store standard.Store, change func(*op.Options)) (*op.Provider, error) {
 	config := session.ModelConfig()
 	config.CodeLifetime = value.Must(session.ParseDuration(60))
-	options := op.Options{Plugins: standard.NewPlugins(store), Config: config, Signer: signerOf(signingKey()), Host: op.Host{Interact: showScreen}}
+	config.AccessTokenLifetime = value.Must(session.ParseDuration(600))
+	options := op.Options{Plugins: standard.NewPlugins(store), Config: config, Signer: signerOf(signingKey()), Host: op.Host{Interact: showScreen, Claims: aliceClaims}}
 	if change != nil {
 		change(&options)
 	}
@@ -269,8 +276,10 @@ func TestHTTPCodeFlow(t *testing.T) {
 		b := serve(t, store, nil)
 		before := time.Now().Unix()
 		discovery := b.get("/.well-known/openid-configuration", "")
-		const metadata = `{"issuer":"https://op.example","authorization_endpoint":"https://op.example/authorize","token_endpoint":"https://op.example/token",` +
-			`"jwks_uri":"https://op.example/jwks","scopes_supported":["openid"],"response_types_supported":["code"],"response_modes_supported":["query"],` +
+		const metadata = `{"issuer":"https://op.example","authorization_endpoint":"https://op.example/authorize","token_endpoint":"https://op.example/token","userinfo_endpoint":"https://op.example/userinfo",` +
+			`"jwks_uri":"https://op.example/jwks","scopes_supported":["address","email","openid","phone","profile"],` +
+			`"claims_supported":["address","birthdate","email","email_verified","family_name","gender","given_name","locale","middle_name","name","nickname",` +
+			`"phone_number","phone_number_verified","picture","preferred_username","profile","sub","updated_at","website","zoneinfo"],"response_types_supported":["code"],"response_modes_supported":["query"],` +
 			`"grant_types_supported":["authorization_code"],"subject_types_supported":["public"],"id_token_signing_alg_values_supported":["RS256"],` +
 			`"token_endpoint_auth_methods_supported":["client_secret_basic","client_secret_post","none"],"code_challenge_methods_supported":["S256"],` +
 			`"prompt_values_supported":["consent","create","login","none","select_account"],"request_parameter_supported":false,` +
@@ -303,8 +312,13 @@ func TestHTTPCodeFlow(t *testing.T) {
 		exchanged := exchange()
 		tokens := exchanged.json(t)
 		if exchanged.status != http.StatusOK || exchanged.header.Get("Cache-Control") != "no-store" || exchanged.header.Get("Pragma") != "no-cache" ||
-			!slices.Equal(slices.Sorted(maps.Keys(tokens)), []string{"access_token", "id_token", "scope", "token_type"}) || tokens["token_type"] != "Bearer" || tokens["scope"] != "openid" {
+			!slices.Equal(slices.Sorted(maps.Keys(tokens)), []string{"access_token", "expires_in", "id_token", "scope", "token_type"}) || tokens["token_type"] != "Bearer" || tokens["scope"] != "openid profile" || tokens["expires_in"] != 600.0 {
 			t.Fatalf("トークンの応答が違います: %+v", exchanged)
+		}
+
+		profile := b.userInfo(tokens["access_token"].(string))
+		if profile.status != http.StatusOK || profile.body != `{"sub":"alice","name":"Alice"}` || profile.header.Get("Cache-Control") != "no-store" {
+			t.Errorf("UserInfo の応答が違います: %+v", profile)
 		}
 
 		claims := verifyWithPublishedKeys(t, b.get("/jwks", "").body, tokens["id_token"].(string))
@@ -367,7 +381,7 @@ func TestHTTPBodyLimit(t *testing.T) {
 	everyStore(t, func(t *testing.T, store standard.Store) {
 		b := serve(t, store, nil)
 		for size, status := range map[int]int{65_536: http.StatusUnauthorized, 65_537: http.StatusRequestEntityTooLarge, 70_000: http.StatusRequestEntityTooLarge} {
-			body := exchangeBody("x", map[string]string{"x": ""})
+			body := exchangeBody(strings.Repeat("u", 43), map[string]string{"x": ""})
 			body += strings.Repeat("a", size-len(body))
 			if found := b.post("/token", body, nil); found.status != status {
 				t.Errorf("%d バイトの本文: %+v", size, found)
@@ -574,7 +588,7 @@ func TestHTTPTokenRequestErrors(t *testing.T) {
 		{exchangeBody(code, map[string]string{"code": omitted}), "invalid_request"},
 		{exchangeBody(code, map[string]string{"grant_type": omitted}), "invalid_request"},
 		{exchangeBody(code, map[string]string{"grant_type": "refresh_token"}), "unsupported_grant_type"},
-		{exchangeBody("unknown", nil), "invalid_grant"},
+		{exchangeBody(strings.Repeat("u", 43), nil), "invalid_grant"},
 		{exchangeBody(code, map[string]string{"code_verifier": strings.Replace(verifier.String(), "d", "e", 1)}), "invalid_grant"},
 		{exchangeBody(code, map[string]string{"code_verifier": omitted}), "invalid_grant"},
 		{exchangeBody(code, map[string]string{"redirect_uri": callbackURI + "/"}), "invalid_grant"},
@@ -593,17 +607,124 @@ func TestHTTPTokenRequestErrors(t *testing.T) {
 }
 
 func TestHTTPBasicCredentialsAreFormDecoded(t *testing.T) {
-	const id, password = "c:1 é", "p%:+ w"
+	const id = "c:1 é"
+	created, digest, err := op.CreateClientSecret(standard.NewPlugins(aliceStore()))
+	if err != nil {
+		t.Fatal(err)
+	}
 	b := serve(t, aliceStore(), func(options *op.Options) {
 		registered := options.Config.RegisteredClients.Get(client("c1"))
-		registered.Authentication = session.ClientAuthenticationSecretBasic{Value: secret(password)}
+		registered.Authentication = session.ClientAuthenticationSecretBasic{Value: digest}
 		options.Config.RegisteredClients = options.Config.RegisteredClients.Put(client(id), registered)
 	})
 	response, _ := b.signIn(map[string]string{"client_id": id})
-	b.post("/token", exchangeBody(response.parameter("code"), nil), basicAuth(id, "p%: w")).mustFail(t, http.StatusUnauthorized, "invalid_client")
-	// url.QueryEscape は、空白を + にする
-	if found := b.post("/token", exchangeBody(response.parameter("code"), nil), basicAuth(id, password)); found.status != http.StatusOK {
+	b.post("/token", exchangeBody(response.parameter("code"), nil), basicAuth(id, wrongSecret)).mustFail(t, http.StatusUnauthorized, "invalid_client")
+	// url.QueryEscape は、空白を + にする。秘密の最初の1文字も符号化する
+	password := created.Reveal()
+	credentials := basicText(url.QueryEscape(id) + ":" + fmt.Sprintf("%%%02x", password[0]) + password[1:])
+	if found := b.post("/token", exchangeBody(response.parameter("code"), nil), map[string]string{"Authorization": credentials}); found.status != http.StatusOK {
 		t.Errorf("符号化した識別子と秘密で認証できません: %+v", found)
+	}
+}
+
+func (b *browser) userInfo(accessToken string) reply {
+	b.t.Helper()
+	return b.send(http.MethodGet, "/userinfo", "", map[string]string{"Authorization": "Bearer " + accessToken})
+}
+
+func (b *browser) accessToken() string {
+	b.t.Helper()
+	token, _ := b.post("/token", exchangeBody(b.code(), nil), basicAuth("c1", registeredSecret)).json(b.t)["access_token"].(string)
+	return token
+}
+
+func TestCreatedClientSecrets(t *testing.T) {
+	plugins := standard.NewPlugins(aliceStore())
+	seen := map[string]bool{}
+	for range 100 {
+		created, digest, err := op.CreateClientSecret(plugins)
+		if err != nil || len(created.Reveal()) != 43 || seen[created.Reveal()] || digest.String() != std.Digest(created.Reveal()) || digest.String() == created.Reveal() {
+			t.Fatalf("秘密かダイジェストが違います: %s %v", digest, err)
+		}
+		seen[created.Reveal()] = true
+	}
+	plugins.NewID = func() string { return "short" }
+	if _, _, err := op.CreateClientSecret(plugins); err == nil || strings.Contains(err.Error(), "short") {
+		t.Errorf("形式に合わない秘密のエラーが違います: %v", err)
+	}
+}
+
+func TestHTTPUserInfoOutcomes(t *testing.T) {
+	const invalid = `error="invalid_token"`
+	var asked []string
+	claims, found, failure := map[string]any{}, true, error(nil)
+	b := serve(t, aliceStore(), func(options *op.Options) {
+		options.Host.Claims = func(_ context.Context, who session.AccountId, names value.Set[session.ClaimName]) (map[string]any, bool, error) {
+			asked = []string{who.String(), fmt.Sprint(names.Len())}
+			return claims, found, failure
+		}
+	})
+	token := b.accessToken()
+	var missing *string
+	claims = map[string]any{"name": "<é&\u2028\\u2028>", "gender": missing, "nickname": "", "email": "x@example.com", "sub": "mallory", "website": []string{"a"}}
+	if info := b.userInfo(token); info.body != "{\"sub\":\"alice\",\"name\":\"<é&\u2028\\\\u2028>\",\"website\":[\"a\"]}" || !slices.Equal(asked, []string{"alice", "14"}) {
+		t.Errorf("クレームが違います: %+v %v", info, asked)
+	}
+	found = false
+	if info := b.userInfo(token); info.status != http.StatusUnauthorized || !strings.Contains(info.header.Get("Www-Authenticate"), invalid) || info.body != "" {
+		t.Errorf("無くなったアカウント: %+v", info)
+	}
+	found, failure = true, errors.New("接続先 db.internal に失敗")
+	if info := b.userInfo(token); info.status != http.StatusInternalServerError || info.body != "Internal Server Error" || len(b.errors) != 1 {
+		t.Errorf("クレームの失敗: %+v %v", info, b.errors)
+	}
+	failure, claims = nil, map[string]any{"name": func() {}}
+	if info := b.userInfo(token); info.status != http.StatusInternalServerError || len(b.errors) != 2 {
+		t.Errorf("JSON にできないクレーム: %+v %v", info, b.errors)
+	}
+	if info := b.send(http.MethodPut, "/userinfo", "", nil); info.status != http.StatusMethodNotAllowed || info.header.Get("Allow") != "GET, POST, OPTIONS" {
+		t.Errorf("PUT: %+v", info)
+	}
+}
+
+// 保存先のファイルを、そのまま読む
+func TestSecretsAreNotStored(t *testing.T) {
+	directory := t.TempDir()
+	db := sqldb.New(openSQLite(t, filepath.Join(directory, "op.db")), sqldb.SQLite)
+	if err := db.CreateTable(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	b := serve(t, seeded(t, db), nil)
+	response, cookie := b.signIn(nil)
+	code := response.parameter("code")
+	token, _ := b.post("/token", exchangeBody(code, nil), basicAuth("c1", registeredSecret)).json(t)["access_token"].(string)
+	_, browserSecret, _ := strings.Cut(cookie, "=")
+
+	// 保存した値を読まれても、その値では認証できない
+	if found := b.userInfo(std.Digest(token)); found.status != http.StatusUnauthorized {
+		t.Errorf("トークンのダイジェストで UserInfo を読めます: %+v", found)
+	}
+	b.post("/token", exchangeBody(code, nil), basicAuth("c1", std.Digest(registeredSecret))).mustFail(t, http.StatusUnauthorized, "invalid_client")
+
+	config := session.ModelConfig()
+	registered := config.RegisteredClients.Get(client("c1")).Authentication
+	if !value.Equal[session.ClientAuthentication](registered, session.ClientAuthenticationSecretBasic{Value: value.Must(session.ParseSecretDigest(std.Digest(registeredSecret)))}) {
+		t.Errorf("設定が、秘密のダイジェストを持っていません: %+v", registered)
+	}
+	stored := ""
+	for _, file := range value.Must(os.ReadDir(directory)) {
+		stored += string(value.Must(os.ReadFile(filepath.Join(directory, file.Name()))))
+	}
+	if configured := fmt.Sprintf("%+v %#v", config, registered); strings.Contains(stored+configured, registeredSecret) {
+		t.Error("client_secret が、平文で残っています")
+	}
+	for _, digested := range []string{code, token, browserSecret} {
+		if len(digested) != 43 || !strings.Contains(stored, std.Digest(digested)) {
+			t.Errorf("ダイジェストが保存されていません: %d 文字", len(digested))
+		}
+		if strings.Contains(stored, digested) {
+			t.Error("秘密の値が、平文で保存されています")
+		}
 	}
 }
 
@@ -617,7 +738,7 @@ func (s brokenStore) Update(context.Context, func(session.SessionState) (session
 }
 
 func TestHTTPFailuresHideSecretsAndReasons(t *testing.T) {
-	const wrong = "wrong-secret-value"
+	wrong := wrongSecret
 	b := serve(t, aliceStore(), nil)
 	code := b.code()
 	if found := b.post("/token", exchangeBody(code, nil), basicAuth("c1", wrong)); found.body != `{"error":"invalid_client"}` || strings.Contains(fmt.Sprint(found), wrong) {
@@ -777,7 +898,7 @@ func TestHTTPEndpointsFollowTheIssuerPath(t *testing.T) {
 	}
 	b := serve(t, aliceStore(), func(options *op.Options) {
 		options.Config.Issuer = uri("")
-		options.Config.Endpoints = session.Endpoints{Authorization: uri("/authorize"), Token: uri("/x/%2E%2e/./token"), Jwks: uri("/jwks")}
+		options.Config.Endpoints = session.Endpoints{Authorization: uri("/authorize"), Token: uri("/x/%2E%2e/./token"), UserInfo: uri("/userinfo"), Jwks: uri("/jwks")}
 	})
 	metadata := b.get("/tenant/.well-known/openid-configuration", "").json(t)
 	if metadata["issuer"] != "https://login.example/tenant" || metadata["jwks_uri"] != "https://login.example/tenant/jwks" {
@@ -800,7 +921,7 @@ func TestHTTPInvalidOptionsAreRefused(t *testing.T) {
 	uri := func(text string) session.ServerUri { return value.Must(session.ParseServerUri(text)) }
 	for reason, change := range map[string]func(*op.Options){
 		"パスが重なっています": func(o *op.Options) {
-			o.Config.Endpoints = session.Endpoints{Authorization: uri("https://a.example/x"), Token: uri("https://b.example/x"), Jwks: uri("https://a.example/y")}
+			o.Config.Endpoints = session.Endpoints{Authorization: uri("https://a.example/x"), Token: uri("https://b.example/x"), UserInfo: uri("https://a.example/z"), Jwks: uri("https://a.example/y")}
 		},
 		"ES256": func(o *op.Options) { o.Signer = renamedSigner{signerOf(signingKey())} },
 		"上限":    func(o *op.Options) { o.MaxBodyBytes = -1 },
@@ -815,4 +936,5 @@ func TestHTTPInvalidOptionsAreRefused(t *testing.T) {
 	}
 	mustPanic(t, "プラグイン", func() { _, _ = newOP(aliceStore(), func(o *op.Options) { o.Signer = nil }) })
 	mustPanic(t, "プラグイン", func() { _, _ = newOP(aliceStore(), func(o *op.Options) { o.Host.Interact = nil }) })
+	mustPanic(t, "プラグイン", func() { _, _ = newOP(aliceStore(), func(o *op.Options) { o.Host.Claims = nil }) })
 }

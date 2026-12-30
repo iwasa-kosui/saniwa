@@ -56,6 +56,9 @@ func (f *form) raw(name string) (string, bool) {
 	return found[0], true
 }
 
+// has は、値が無いか、重複していても、名前があれば true を返す。
+func (f *form) has(name string) bool { return len(f.values[name]) > 0 }
+
 func read[T any](f *form, name string, parse func(string) (T, error)) value.Option[T] {
 	text, ok := f.raw(name)
 	if !ok {
@@ -116,9 +119,14 @@ func basicClientOf(authorization string) clientInput {
 
 func clientOf(authorization string, given bool, f *form) clientInput {
 	id := read(f, "client_id", session.ParseClientId)
-	secret, posted := read(f, "client_secret", session.ParseClientSecret).Get()
+	text, posted := f.raw("client_secret")
 	if !given {
 		if posted {
+			secret, err := session.ParseClientSecret(text)
+			if err != nil {
+				// 形式に合わない client_secret は、誤った client_secret と同じに扱う
+				return unknownClient()
+			}
 			return clientInput{client: id, credentials: session.ClientCredentialsPostCredentials{Value: secret}}
 		}
 		return clientInput{client: id, credentials: session.ClientCredentialsNoCredentials{}}

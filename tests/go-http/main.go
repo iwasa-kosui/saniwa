@@ -124,6 +124,25 @@ func textOf[T fmt.Stringer](item value.Option[T]) *string {
 	return nil
 }
 
+// claimsOf は、tests/support/http-cases.ts の hostClaims と同じ値を返す。
+func claimsOf(_ context.Context, account session.AccountId, _ value.Set[session.ClaimName]) (map[string]any, bool, error) {
+	if account.String() != "alice" {
+		return nil, false, nil
+	}
+	return map[string]any{
+		"sub":            "mallory",
+		"internal":       "x",
+		"name":           "Alice \U0001f600 <a>&\u2028",
+		"nickname":       "",
+		"gender":         nil,
+		"updated_at":     1_700_000_000,
+		"email":          "alice@example.com",
+		"email_verified": false,
+		"address":        map[string]string{"country": "JP", "locality": "Tokyo"},
+		"phone_number":   "+81 3 0000 0000",
+	}, true, nil
+}
+
 func (s *server) reset(name string) {
 	s.now, s.count = start, 0
 	plugins := standard.NewPlugins(storeOf())
@@ -134,14 +153,15 @@ func (s *server) reset(name string) {
 	}
 	config := session.ModelConfig()
 	config.CodeLifetime = value.Must(session.ParseDuration(60))
+	config.AccessTokenLifetime = value.Must(session.ParseDuration(120))
 	if name == "tenant" {
 		uri := func(path string) session.ServerUri {
 			return value.Must(session.ParseServerUri("https://login.example/tenant" + path))
 		}
 		config.Issuer = uri("")
-		config.Endpoints = session.Endpoints{Authorization: uri("/authorize"), Token: uri("/token"), Jwks: uri("/jwks")}
+		config.Endpoints = session.Endpoints{Authorization: uri("/authorize"), Token: uri("/token"), UserInfo: uri("/userinfo"), Jwks: uri("/jwks")}
 	}
-	s.op = value.Must(op.New(op.Options{Plugins: plugins, Config: config, Signer: s.signer, Host: op.Host{Interact: interact}}))
+	s.op = value.Must(op.New(op.Options{Plugins: plugins, Config: config, Signer: s.signer, Host: op.Host{Interact: interact, Claims: claimsOf}}))
 }
 
 func (s *server) screen(w http.ResponseWriter, r *http.Request, action, requestID, name string) {
