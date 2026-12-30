@@ -1,8 +1,8 @@
 # session: 規格の要求と制約の対応
 
 - 形式: saniwa-trace/3
-- ハッシュ: sha256:6af66269e665cc6fdc7eb2f499eb176f0b34fab4530eae8d0c6127a0e2f458b9
-- 要求 136 件、設計判断 54 件、制約 142 件、不変条件 22 件、変異 33 件
+- ハッシュ: sha256:a934d8cc55c81cdd295914c3739e692ea5d11420b3a47e2b73dbcec5a2b64064
+- 要求 136 件、設計判断 55 件、制約 143 件、不変条件 22 件、変異 33 件
 - 引用は、原文を取得して照合した結果を quoteVerified に記録している
 
 ## 要求
@@ -1122,7 +1122,7 @@
 - 節: 4.1.2 https://www.rfc-editor.org/rfc/rfc6749.html#section-4.1.2
 - 引用: the authorization server MUST deny the request and SHOULD revoke (when possible) all tokens previously issued (原文を取得して照合した)
 - 適用する制約:
-  - session/code/revoke-tokens 再提示されたコードから発行したトークンを失効させる [条件、関数 revokeTokensOf]。要求より厳しくする。理由: SHOULD を必ず適用する。可能な場合に限る条件を設けず、すべて失効させる。
+  - session/code/revoke-tokens 再提示されたコードから発行したトークンを失効させる [条件、関数 revokeTokensOf]。要求より厳しくする。理由: SHOULD を必ず適用する。可能な場合に限る条件を設けない。
 - 確認する不変条件:
   - session/invariant/replay-revokes-tokens 認証に成功したクライアントが再提示したコードのトークンは有効でない [replayRevokesTokens]。要求の一部だけを適用する。理由: クライアント認証に成功した再提示だけを扱い、その場合は必ず失効させる。認証に失敗した再提示では失効させない。
 - 検出する変異:
@@ -2751,6 +2751,16 @@
   - session/consent/undetermined-needs-consent 対象アカウントが決まらなければ、同意が必要とする
   - session/max-age/no-target-not-stale 対象アカウントが決まらなければ、期限切れの判定をしない
   - session/target/ready-or-login 必要な操作が無く対象アカウントが決まっていれば準備完了とし、決まっていなければ認証を求める
+- 根拠にする不変条件:
+  - なし
+
+### saniwa/token/of-code: コードから発行したトークンは、使用済みのコードに記録した識別子で特定する
+
+- 理由: 1つのコードからはトークンを最大1つ発行するため、すべてのトークンを調べる必要がない。すべてを調べると、再提示のたびにトークンの総数に比例した読み出しが起きる。すべてのトークンを対象に、失効していることを不変条件 replayRevokesTokens で確認する。
+- 関係する要求: rfc6749/code/revoke-tokens-on-reuse
+- 根拠にする制約:
+  - session/code/no-token-before-use 使用済みでないコードから発行したトークンは無い
+  - session/code/revoke-tokens 再提示されたコードから発行したトークンを失効させる
 - 根拠にする不変条件:
   - なし
 

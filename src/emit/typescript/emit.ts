@@ -9,6 +9,7 @@ import { Result } from "../../result.ts";
 import { Doc } from "../doc.ts";
 import { lowerActions } from "../implementation/lower.ts";
 import { emitStandard } from "./standard.ts";
+import { emitStorage } from "./storage.ts";
 import { reachableOf } from "../implementation/reachable.ts";
 
 export type TypeScriptError = { readonly target: string; readonly reason: string };
@@ -18,6 +19,7 @@ export type TypeScriptOptions = { readonly configurable: readonly string[]; read
 export type TypeScriptOutput = {
   readonly source: string;
   readonly standard: string;
+  readonly storage: string;
   readonly functions: readonly string[];
   readonly omittedFunctions: readonly string[];
   readonly operations: readonly string[];
@@ -517,7 +519,9 @@ export const emitTypeScript = (model: Module, options: TypeScriptOptions): Resul
   const source = `${Doc.render(Doc.joined(sections, [Doc.hard, Doc.hard]), width)}\n`;
   const standard = emitStandard(lowered.value, externs);
   if (!standard.ok) errors.push(...standard.error);
-  return errors.length > 0 || !standard.ok
+  const storage = emitStorage(lowered.value);
+  if (!storage.ok) errors.push(...storage.error);
+  return errors.length > 0 || !standard.ok || !storage.ok
     ? Result.err(errors)
-    : Result.ok({ source, standard: standard.value, functions: fns.map((f) => f.name), omittedFunctions: omitted.map((f) => f.name), operations });
+    : Result.ok({ source, standard: standard.value, storage: storage.value, functions: fns.map((f) => f.name), omittedFunctions: omitted.map((f) => f.name), operations });
 };

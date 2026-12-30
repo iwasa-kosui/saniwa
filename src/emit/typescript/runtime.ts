@@ -163,11 +163,31 @@ export const requireConfig = (name: string, allowed: boolean): void => {
   if (!allowed) throw new RangeError(`設定 ${name} が条件に反しています`);
 };
 
+/** 一部だけを読み込んだ集合か Map で、まだ読み込んでいない要素を参照した。key が無ければ、全体を参照した */
+export class NotLoaded extends Error {
+  readonly table: string;
+  readonly key: { readonly value: unknown } | undefined;
+
+  constructor(table: string, key?: { readonly value: unknown }) {
+    super(`状態変数 ${table} の、読み込んでいない要素を参照しました`);
+    this.table = table;
+    this.key = key;
+  }
+}
+
+/** 読み込んでいない残り。absent は、無いと分かっている要素 */
+type Rest<T> = { readonly table: string; readonly absent: ReadonlyMap<string, T> };
+
+const without = <T>(items: ReadonlyMap<string, T>, keys: ReadonlyMap<string, unknown>): ReadonlyMap<string, T> =>
+  new Map([...items].filter(([k]) => !keys.has(k)));
+
 export class ValueSet<T> {
   readonly #items: ReadonlyMap<string, T>;
+  readonly #rest: Rest<T> | undefined;
 
-  private constructor(items: ReadonlyMap<string, T>) {
+  private constructor(items: ReadonlyMap<string, T>, rest?: Rest<T>) {
     this.#items = items;
+    this.#rest = rest;
   }
 
   static of<T>(...items: readonly T[]): ValueSet<T> {
@@ -178,28 +198,51 @@ export class ValueSet<T> {
     return new ValueSet(new Map([...items].map((x): [string, T] => [keyOf(x), x])));
   }
 
+  /** 一部だけを読み込んだ集合。読み込んでいない要素を参照すると NotLoaded を投げる */
+  static partial<T>(table: string, present: Iterable<T>, absent: Iterable<T>): ValueSet<T> {
+    const known = (items: Iterable<T>) => new Map([...items].map((x): [string, T] => [keyOf(x), x]));
+    return new ValueSet(known(present), { table, absent: known(absent) });
+  }
+
+  get #all(): ReadonlyMap<string, T> {
+    if (this.#rest !== undefined) throw new NotLoaded(this.#rest.table);
+    return this.#items;
+  }
+
+  /** 読み込んだか加えた要素と、無いと分かっているか除いた要素 */
+  known(): { readonly present: readonly T[]; readonly absent: readonly T[] } {
+    return { present: [...this.#items.values()], absent: [...(this.#rest?.absent.values() ?? [])] };
+  }
+
   get size(): Int {
-    return int(this.#items.size);
+    return int(this.#all.size);
   }
 
   [Symbol.iterator](): Iterator<T> {
-    return this.#items.values();
+    return this.#all.values();
   }
 
   has(item: T): boolean {
-    return this.#items.has(keyOf(item));
+    const k = keyOf(item);
+    if (this.#items.has(k)) return true;
+    if (this.#rest !== undefined && !this.#rest.absent.has(k)) throw new NotLoaded(this.#rest.table, { value: item });
+    return false;
   }
 
   union(other: ValueSet<T>): ValueSet<T> {
-    return new ValueSet(new Map([...this.#items, ...other.#items]));
+    const added = other.#all;
+    const rest = this.#rest === undefined ? undefined : { ...this.#rest, absent: without(this.#rest.absent, added) };
+    return new ValueSet(new Map([...this.#items, ...added]), rest);
   }
 
   exclude(other: ValueSet<T>): ValueSet<T> {
-    return new ValueSet(new Map([...this.#items].filter(([k]) => !other.#items.has(k))));
+    const removed = other.#all;
+    const rest = this.#rest === undefined ? undefined : { ...this.#rest, absent: new Map([...this.#rest.absent, ...removed]) };
+    return new ValueSet(without(this.#items, removed), rest);
   }
 
   filter(f: (item: T) => boolean): ValueSet<T> {
-    return new ValueSet(new Map([...this.#items].filter(([, x]) => f(x))));
+    return new ValueSet(new Map([...this.#all].filter(([, x]) => f(x))));
   }
 
   map<U>(f: (item: T) => U): ValueSet<U> {
@@ -227,49 +270,74 @@ export class ValueSet<T> {
 
 export class ValueMap<K, V> {
   readonly #entries: ReadonlyMap<string, readonly [K, V]>;
+  readonly #rest: Rest<K> | undefined;
 
-  private constructor(entries: ReadonlyMap<string, readonly [K, V]>) {
+  private constructor(entries: ReadonlyMap<string, readonly [K, V]>, rest?: Rest<K>) {
     this.#entries = entries;
+    this.#rest = rest;
   }
 
   static of<K, V>(...entries: readonly (readonly [K, V])[]): ValueMap<K, V> {
     return ValueMap.from(entries);
   }
 
-  static from<K, V>(entries: Iterable<readonly [K, V]>): ValueMap<K, V> {
+  static #index<K, V>(entries: Iterable<readonly [K, V]>): ReadonlyMap<string, readonly [K, V]> {
     const found = new Map<string, readonly [K, V]>();
     for (const entry of entries) {
       const k = keyOf(entry[0]);
       if (found.has(k)) throw new Error(`Map のキーが重複しています: ${k}`);
       found.set(k, entry);
     }
-    return new ValueMap(found);
+    return found;
+  }
+
+  static from<K, V>(entries: Iterable<readonly [K, V]>): ValueMap<K, V> {
+    return new ValueMap(ValueMap.#index(entries));
+  }
+
+  /** 一部だけを読み込んだ Map。読み込んでいないキーを参照すると NotLoaded を投げる */
+  static partial<K, V>(table: string, entries: Iterable<readonly [K, V]>, absent: Iterable<K>): ValueMap<K, V> {
+    return new ValueMap(ValueMap.#index(entries), { table, absent: new Map([...absent].map((k): [string, K] => [keyOf(k), k])) });
+  }
+
+  get #all(): ReadonlyMap<string, readonly [K, V]> {
+    if (this.#rest !== undefined) throw new NotLoaded(this.#rest.table);
+    return this.#entries;
+  }
+
+  /** 読み込んだか書いたキーと値 */
+  known(): readonly (readonly [K, V])[] {
+    return [...this.#entries.values()];
   }
 
   get size(): Int {
-    return int(this.#entries.size);
+    return int(this.#all.size);
   }
 
   [Symbol.iterator](): Iterator<readonly [K, V]> {
-    return this.#entries.values();
+    return this.#all.values();
   }
 
   keys(): ValueSet<K> {
-    return ValueSet.from([...this].map(([k]) => k));
+    const keys = [...this.#entries.values()].map(([k]) => k);
+    return this.#rest === undefined ? ValueSet.from(keys) : ValueSet.partial(this.#rest.table, keys, this.#rest.absent.values());
   }
 
   has(key: K): boolean {
-    return this.#entries.has(keyOf(key));
+    const k = keyOf(key);
+    if (this.#entries.has(k)) return true;
+    if (this.#rest !== undefined && !this.#rest.absent.has(k)) throw new NotLoaded(this.#rest.table, { value: key });
+    return false;
   }
 
   get(key: K): V {
-    const found = this.#entries.get(keyOf(key));
+    const found = this.has(key) ? this.#entries.get(keyOf(key)) : undefined;
     if (found === undefined) throw new Error("Map にキーがありません");
     return found[1];
   }
 
   put(key: K, value: V): ValueMap<K, V> {
-    return new ValueMap(new Map([...this.#entries, [keyOf(key), [key, value]]]));
+    return new ValueMap(new Map([...this.#entries, [keyOf(key), [key, value]]]), this.#rest);
   }
 }
 
