@@ -85,6 +85,26 @@ func (Externs) InterpretServerUri(uri session.ServerUri) value.Result[session.Ur
 	})
 }
 
+// DigestCode: 認可コードのダイジェストを計算する
+func (Externs) DigestCode(text session.AuthorizationCode) session.CodeId {
+	return value.Must(session.ParseCodeId(std.Digest(text.Reveal())))
+}
+
+// DigestToken: アクセストークンのダイジェストを計算する
+func (Externs) DigestToken(text session.AccessToken) session.TokenId {
+	return value.Must(session.ParseTokenId(std.Digest(text.Reveal())))
+}
+
+// DigestBrowser: ブラウザを識別する Cookie の値のダイジェストを計算する
+func (Externs) DigestBrowser(text session.BrowserSecret) session.BrowserId {
+	return value.Must(session.ParseBrowserId(std.Digest(text.Reveal())))
+}
+
+// DigestClientSecret: client_secret のダイジェストを計算する
+func (Externs) DigestClientSecret(text session.ClientSecret) session.SecretDigest {
+	return value.Must(session.ParseSecretDigest(std.Digest(text.Reveal())))
+}
+
 // Store は、状態の保存先である。
 type Store interface {
 	// Update は、読み出しから保存までを、ほかの Update と重ならないように行う。run が false を返せば、何も保存しない。
@@ -239,7 +259,7 @@ func execute[P, O any](ctx context.Context, p *Provider, params P, run func(sess
 	return Executed[P, O]{Params: params, Outcome: outcome}, nil
 }
 
-// StartRequestActionInput は、StartRequestAction の入力のうち、呼び出し側が渡すものである。Rid と CodeId は実行層が作る。
+// StartRequestActionInput は、StartRequestAction の入力のうち、呼び出し側が渡すものである。Rid と AuthorizationCode は実行層が作る。
 type StartRequestActionInput struct {
 	Browser         session.BrowserId
 	Client          session.ClientId
@@ -260,22 +280,22 @@ type StartRequestActionInput struct {
 // StartRequestAction: 利用者のブラウザが認可リクエストを開始する。不正な client_id、redirect_uri、prompt を含む
 func (p *Provider) StartRequestAction(ctx context.Context, input StartRequestActionInput) (Executed[session.StartRequestActionInput, session.StartRequestActionOutcome], error) {
 	params := session.StartRequestActionInput{
-		Browser:         input.Browser,
-		Client:          input.Client,
-		Uri:             input.Uri,
-		Raw:             input.Raw,
-		MaxAge:          input.MaxAge,
-		Hint:            input.Hint,
-		Challenge:       input.Challenge,
-		Nonce:           input.Nonce,
-		ClientState:     input.ClientState,
-		ChallengeMethod: input.ChallengeMethod,
-		ResponseType:    input.ResponseType,
-		Scope:           input.Scope,
-		RequestObject:   input.RequestObject,
-		Malformed:       input.Malformed,
-		Rid:             value.Must(session.ParseRequestId(p.plugins.NewID())),
-		CodeId:          value.Must(session.ParseCodeId(p.plugins.NewID())),
+		Browser:           input.Browser,
+		Client:            input.Client,
+		Uri:               input.Uri,
+		Raw:               input.Raw,
+		MaxAge:            input.MaxAge,
+		Hint:              input.Hint,
+		Challenge:         input.Challenge,
+		Nonce:             input.Nonce,
+		ClientState:       input.ClientState,
+		ChallengeMethod:   input.ChallengeMethod,
+		ResponseType:      input.ResponseType,
+		Scope:             input.Scope,
+		RequestObject:     input.RequestObject,
+		Malformed:         input.Malformed,
+		Rid:               value.Must(session.ParseRequestId(p.plugins.NewID())),
+		AuthorizationCode: value.Must(session.ParseAuthorizationCode(p.plugins.NewID())),
 	}
 	return execute(ctx, p, params, func(state session.SessionState) session.StartRequestActionOutcome {
 		return p.core.StartRequestAction(state, params)
@@ -317,7 +337,7 @@ func (p *Provider) CancelAction(ctx context.Context, params session.CancelAction
 	})
 }
 
-// CompleteActionInput は、CompleteAction の入力のうち、呼び出し側が渡すものである。CodeId は実行層が作る。
+// CompleteActionInput は、CompleteAction の入力のうち、呼び出し側が渡すものである。AuthorizationCode は実行層が作る。
 type CompleteActionInput struct {
 	Rid session.RequestId
 }
@@ -325,8 +345,8 @@ type CompleteActionInput struct {
 // CompleteAction: 必要な操作が済んだリクエストにコードの発行を完了する
 func (p *Provider) CompleteAction(ctx context.Context, input CompleteActionInput) (Executed[session.CompleteActionInput, session.CompleteActionOutcome], error) {
 	params := session.CompleteActionInput{
-		Rid:    input.Rid,
-		CodeId: value.Must(session.ParseCodeId(p.plugins.NewID())),
+		Rid:               input.Rid,
+		AuthorizationCode: value.Must(session.ParseAuthorizationCode(p.plugins.NewID())),
 	}
 	return execute(ctx, p, params, func(state session.SessionState) session.CompleteActionOutcome {
 		return p.core.CompleteAction(state, params)
@@ -340,7 +360,7 @@ func (p *Provider) LogoutAction(ctx context.Context, params session.LogoutAction
 	})
 }
 
-// ExchangeActionInput は、ExchangeAction の入力のうち、呼び出し側が渡すものである。TokenId は実行層が作る。
+// ExchangeActionInput は、ExchangeAction の入力のうち、呼び出し側が渡すものである。AccessToken は実行層が作る。
 type ExchangeActionInput struct {
 	CodeId      session.CodeId
 	Client      session.ClientId
@@ -357,7 +377,7 @@ func (p *Provider) ExchangeAction(ctx context.Context, input ExchangeActionInput
 		Credentials: input.Credentials,
 		Uri:         input.Uri,
 		Verifier:    input.Verifier,
-		TokenId:     value.Must(session.ParseTokenId(p.plugins.NewID())),
+		AccessToken: value.Must(session.ParseAccessToken(p.plugins.NewID())),
 	}
 	return execute(ctx, p, params, func(state session.SessionState) session.ExchangeActionOutcome {
 		return p.core.ExchangeAction(state, params)

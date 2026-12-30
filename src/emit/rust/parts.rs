@@ -21,6 +21,11 @@ pub fn base64url(input: &[u8]) -> String {
     URL_SAFE_NO_PAD.encode(input)
 }
 
+/// 秘密の値の代わりに保存する、SHA-256 のダイジェスト
+pub fn digest(text: &str) -> String {
+    base64url(&sha256(&ascii_bytes(text)))
+}
+
 /// 暗号用の乱数から作る、256ビットの識別子
 ///
 /// # Panics

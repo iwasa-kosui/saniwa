@@ -11,6 +11,7 @@ const parts: Readonly<Record<string, string>> = {
   "std.ascii": "asciiBytes",
   "std.sha256": "sha256",
   "std.base64url": "base64url",
+  "std.digest": "digestOf",
   "std.uri.parse": "parseUri",
 };
 
@@ -50,16 +51,23 @@ export const emitStandard = (l: Lowered, externs: readonly ExternDecl[]): Result
     }
   };
 
+  const isSecret = (t: Ty): boolean => {
+    const d = t.kind === "named" ? typer.decls.get(t.name) : undefined;
+    return d?.kind === "string" && d.secret === true;
+  };
+
   const externOf = (x: ExternDecl): string => {
     const target = `外部関数 ${x.name}`;
     const part = parts[x.runtime];
     if (part === undefined) return fail(target, `標準の部品 ${x.runtime} がありません`);
     const names = x.params.map((p) => p.name).join(", ");
-    if (x.failure === undefined) return `  ${x.name}: (${names}) => ${convert(x.returns, `std.${part}(${names})`, target)},`;
+    // 秘密の値は、部品に渡すときだけ取り出す
+    const args = x.params.map((p) => (isSecret(p.ty) ? `${p.name}.reveal()` : p.name)).join(", ");
+    if (x.failure === undefined) return `  ${x.name}: (${names}) => ${convert(x.returns, `std.${part}(${args})`, target)},`;
     const types = `${qualified(x.returns)}, ${qualified(x.failure)}`;
     return [
       `  ${x.name}: (${names}) => {`,
-      `    const r = std.${part}(${names});`,
+      `    const r = std.${part}(${args});`,
       `    if (r.kind === "Err") return $.err<${types}>(${convert(x.failure, "r.value", target)});`,
       `    return $.ok<${types}>(${convert(x.returns, "r.value", target)});`,
       "  },",

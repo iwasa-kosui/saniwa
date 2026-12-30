@@ -71,8 +71,20 @@ export const notAppliedRequirements = [
     "登録の入力で認証の方法を省略した場合の既定値である。モデルの登録内容は認証の方法を必ず持ち、省略を表さない。",
   ),
   notApplied(
-    rq.rfcTokenExpiresIn,
-    "RECOMMENDED だが、アクセストークンの有効期限がモデルに無いため、expires_in を返さない。",
+    rq.bearerHeader,
+    "RP が主体である。OP は、Authorization ヘッダーのアクセストークンを受け付ける。",
+  ),
+  notApplied(
+    rq.bearerForm,
+    "MAY で RP が主体である。OP は、POST の本文のアクセストークンも受け付ける。",
+  ),
+  notApplied(
+    rq.coreUserInfoCors,
+    "モデルにブラウザの HTTP の処理が無いため、制約が無い。HTTP のプラグインが、UserInfo の応答に Access-Control-Allow-Origin を付け、プラグインの試験で確認する。",
+  ),
+  notApplied(
+    rq.coreUserInfoOmit,
+    "モデルにクレームの値が無いため、制約が無い。HTTP のプラグインが、値の無いクレームを応答から除き、プラグインの試験で確認する。",
   ),
   notApplied(
     rq.rfcGrantTypeCode,

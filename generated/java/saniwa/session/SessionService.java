@@ -66,7 +66,7 @@ public final class SessionService {
         scope,
         requestObject,
         malformed,
-        CodeId.of(plugins.newId().get())
+        AuthorizationCode.of(plugins.newId().get())
       ),
       provider::startRequestAction,
       SessionService::saved
@@ -113,7 +113,7 @@ public final class SessionService {
   /** 必要な操作が済んだリクエストにコードの発行を完了する */
   public Executed<CompleteActionInput, CompleteActionOutcome> completeAction(RequestId rid) {
     return execute(
-      new CompleteActionInput(rid, CodeId.of(plugins.newId().get())),
+      new CompleteActionInput(rid, AuthorizationCode.of(plugins.newId().get())),
       provider::completeAction,
       SessionService::saved
     );
@@ -133,7 +133,7 @@ public final class SessionService {
     Option<CodeVerifier> verifier
   ) {
     return execute(
-      new ExchangeActionInput(codeId, client, credentials, uri, verifier, TokenId.of(plugins.newId().get())),
+      new ExchangeActionInput(codeId, client, credentials, uri, verifier, AccessToken.of(plugins.newId().get())),
       provider::exchangeAction,
       SessionService::saved
     );

@@ -80,7 +80,7 @@ describe("Rust の生成物", () => {
 
   it("検査用の履歴だけに使う関数を除き、すべての関数を含む", () => {
     expect(omittedFunctions).toEqual(["doneOf", "authenticatedOf", "eventsOf", "issuanceOf", "grantOf"]);
-    expect(operations).toEqual(sessionModule.actions.map((x) => x.name as string).filter((name) => name !== "tick"));
+    expect(operations).toEqual(sessionModule.actions.filter((x) => x.attacker !== true).map((x) => x.name as string).filter((name) => name !== "tick"));
     expect([...functions, ...omittedFunctions].toSorted()).toEqual(model.fns.map((f) => f.name as string).toSorted());
   });
 
@@ -519,7 +519,7 @@ describe("生成できないもの", () => {
 
   it("秘密を含む値をまとめて比較するか、集合の要素にするか、分割すれば失敗する", () => {
     const target = sessionModule.fns.find((f) => f.name === "credentialsMatch");
-    const [registered] = target?.params ?? [];
+    const [, registered] = target?.params ?? [];
     if (registered === undefined) throw new Error("引数がありません");
     const value: Expr = { kind: "ref", name: registered.name };
     expect(reasons(withBody("credentialsMatch", { kind: "binary", op: "eq", left: value, right: value }))).toContain("秘密を含む値を、まとめて比較しています");

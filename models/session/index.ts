@@ -1,7 +1,9 @@
 import { configRule, defineModule } from "../../src/dsl/core.ts";
 import { fnAbstractions, typeAbstractions } from "./abstractions.ts";
+import { attackerActions } from "./attacker.ts";
 import { decisions } from "./decisions.ts";
 import { documents } from "./documents.ts";
+import { claimConsts } from "./claims.ts";
 import { endpoints, endpointsAllowed, httpConsts, httpPublicFns } from "./http.ts";
 import { idTokenLifetime, idTokenLifetimeAllowed, issuer, issuerAllowed } from "./id-token.ts";
 import { invariants, reaches } from "./invariants.ts";
@@ -9,6 +11,7 @@ import { loopbackHosts, redirectUriFindings, registeredClients, registeredClient
 import { parameterConsts } from "./parameters.ts";
 import { requirements } from "./requirements.ts";
 import {
+  accessTokenLifetime,
   codeLifetime,
   codeLifetimeAllowed,
   externs,
@@ -18,6 +21,8 @@ import {
 import { notAppliedRequirements } from "./notapplied.ts";
 import { scopes } from "./scopes.ts";
 import { allTypes } from "./types.ts";
+import { accessTokenLifetimeAllowed, userInfoPublicFns } from "./user-info.ts";
+import { browserIdOf, tokenIdOf } from "./secrets.ts";
 import { unaddressedRequirements } from "./unaddressed.ts";
 import { actions, consts as universeConsts, initialization, stateVars } from "./world.ts";
 
@@ -30,12 +35,13 @@ export const sessionModule = defineModule({
   notApplied: notAppliedRequirements,
   types: allTypes,
   externs,
-  consts: [codeLifetime, issuer, idTokenLifetime, registeredClients, loopbackHosts, initialPending, ...parameterConsts, ...httpConsts, ...universeConsts],
+  consts: [codeLifetime, accessTokenLifetime, issuer, idTokenLifetime, registeredClients, loopbackHosts, initialPending, ...parameterConsts, ...claimConsts, ...httpConsts, ...universeConsts],
   fns: ruleFns,
-  publicFns: [registrationFindings, ...httpPublicFns],
+  publicFns: [registrationFindings, ...httpPublicFns, browserIdOf, tokenIdOf, ...userInfoPublicFns],
   ruleSets: [redirectUriFindings, registrationFindings],
   configRules: [
     configRule(codeLifetime, codeLifetimeAllowed),
+    configRule(accessTokenLifetime, accessTokenLifetimeAllowed),
     configRule(registeredClients, registeredClientsAllowed),
     configRule(issuer, issuerAllowed),
     configRule(idTokenLifetime, idTokenLifetimeAllowed),
@@ -43,7 +49,7 @@ export const sessionModule = defineModule({
   ],
   vars: stateVars,
   init: initialization,
-  actions,
+  actions: [...actions, ...attackerActions],
   invariants,
   reaches,
   typeAbstractions,
@@ -68,6 +74,8 @@ export const reachDepths: Readonly<Record<string, number>> = {
   reachStateReturned: 1,
   reachErrorWithState: 1,
   reachNonOidcRejected: 1,
+  reachInjectionWithoutPkce: 4,
+  reachInjectionWithChosenChallenge: 4,
 };
 
 export const reachesWithoutDepth: readonly string[] = [
@@ -94,4 +102,9 @@ export const reachesWithoutDepth: readonly string[] = [
   "reachMaxAgeHint",
   "reachLoginHint",
   "reachIdTokenNonce",
+  "reachUserInfoClaims",
+  "reachTokenExpired",
+  "reachScopeUpgrade",
+  "reachStolenToken",
+  "reachAttackerExchange",
 ];

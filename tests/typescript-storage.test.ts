@@ -6,7 +6,7 @@ import type { EntryDb } from "../generated/typescript/entries.ts";
 import * as $ from "../generated/typescript/runtime.ts";
 import * as s from "../generated/typescript/session.ts";
 import { sqliteDb } from "../generated/typescript/sqlite.ts";
-import { createProvider, emptyState, memoryStore, standardPlugins } from "../generated/typescript/standard.ts";
+import { createProvider, emptyState, memoryStore, standardExterns, standardPlugins } from "../generated/typescript/standard.ts";
 import type { Store } from "../generated/typescript/standard.ts";
 import { entryStore, seed, tables } from "../generated/typescript/storage.ts";
 import { emitGo } from "../src/emit/go/emit.ts";
@@ -43,7 +43,7 @@ const uri = s.RedirectUri.from("https://client.example/callback");
 const client = s.ClientId.from("c1");
 const [alice, bob] = [s.AccountId.from("alice"), s.AccountId.from("bob")];
 const browser = s.BrowserId.from("browser");
-const credentials = s.ClientCredentials.BasicCredentials(s.ClientSecret.from("secret-of-client-1"));
+const credentials = s.ClientCredentials.BasicCredentials(s.ClientSecret.from("secret-of-client-1-abcdefghijklmnopqrstuvwx"));
 const settings = s.OpSettings.of({ pkce: s.PkceRequirement.AllClients });
 const accounts = $.ValueSet.of(alice, bob);
 const withAccounts = (state: s.SessionState) => s.SessionState.of({ ...state, accounts: state.accounts.union(accounts) });
@@ -103,7 +103,7 @@ const issue = async (provider: Provider): Promise<s.CodeId> => {
   await provider.consentAction({ rid, actor: browser });
   const done = await provider.completeAction({ rid });
   expect(done.outcome.kind).toBe("Applied");
-  return done.params.codeId;
+  return standardExterns.digestCode(done.params.authorizationCode);
 };
 const exchange = (provider: Provider, codeId: s.CodeId) => provider.exchangeAction({ codeId, client, credentials, uri, verifier: $.some(verifier) });
 
@@ -122,7 +122,7 @@ describe("要素ごとの保存先", () => {
     const now = { value: 1_000 };
     const counter = () => {
       let n = 0;
-      return () => `id-${(n += 1)}`;
+      return () => `id-${String((n += 1)).padStart(40, "0")}`;
     };
     const pair = [providerOf(memory, now, counter()), providerOf(entries, now, counter())] as const;
     const rids = [s.RequestId.from("unknown")];
@@ -154,7 +154,10 @@ describe("要素ごとの保存先", () => {
       if (expected.outcome.kind === "Refused") expect(actual.outcome).toEqual(expected.outcome);
       kinds.add(expected.outcome.kind);
       if ("rid" in expected.params) rids.push(expected.params.rid as s.RequestId);
-      if ("codeId" in expected.params) codes.push(expected.params.codeId as s.CodeId);
+      if ("authorizationCode" in expected.params) {
+        const code = standardExterns.digestCode(expected.params.authorizationCode as s.AuthorizationCode);
+        if (memory.current().codes.has(code)) codes.push(code);
+      }
       if (rids.length > 6) rids.splice(1, 1);
       if (codes.length > 6) codes.splice(1, 1);
       now.value += choose([0, 0, 1, 20]);

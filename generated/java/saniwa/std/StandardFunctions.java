@@ -32,6 +32,11 @@ public final class StandardFunctions {
     return Base64.getUrlEncoder().withoutPadding().encodeToString(input.toByteArray());
   }
 
+  /** 秘密の値の代わりに保存する、SHA-256 のダイジェスト。 */
+  public static String digest(String text) {
+    return base64url(sha256(asciiBytes(text)));
+  }
+
   /** URI を解釈する。契約は tests/vectors/uri-interpretation.json で確かめる。 */
   public static Result<UriComponents, UriFailure> parseUri(String text) {
     return UriParser.parse(text);

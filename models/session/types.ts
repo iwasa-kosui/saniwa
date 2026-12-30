@@ -21,9 +21,13 @@ import {
 import { clientSecretBounds, durationRange, parameterBounds, promptBounds, serverUris, uriParts,
   metadataByRule,
   responseAsData,
+  storedDigests,
+  unguessableSecrets,
 } from "./decisions.ts";
 import { pkceS256, pkceVerifierFormat, rfc6749RedirectAbsolute,
+  rfcCredentialGuessing,
   rfcErrorCodes,
+  rfcPasswordBruteForce,
 } from "./requirements.ts";
 
 export const AccountId = defineId("AccountId");
@@ -80,13 +84,54 @@ export const PromptToken = defineString("PromptToken", {
 });
 export const ClientSecret = defineString("ClientSecret", {
   secret: true,
-  charset: "ascii",
-  minLength: 1,
+  charset: "base64url",
+  minLength: 43,
   maxLength: 256,
   constraint: {
     id: "session/client-secret/format",
-    title: "client_secret は1文字以上256文字以下の ASCII の文字列である",
-    basis: [byDecision(clientSecretBounds)],
+    title: "client_secret は43文字以上256文字以下の base64url の文字列である",
+    basis: [
+      partial(rfcPasswordBruteForce, "256ビットの乱数から作れる長さを求める。乱数で作ることは、標準のプラグインが行う。"),
+      byDecision(clientSecretBounds),
+      byDecision(unguessableSecrets),
+    ],
+  },
+});
+const issuedSecret = (id: string, title: string) => ({
+  secret: true as const,
+  charset: "base64url" as const,
+  minLength: 43,
+  maxLength: 43,
+  constraint: {
+    id,
+    title,
+    basis: [
+      partial(rfcCredentialGuessing, "256ビットの乱数を表せる長さと文字集合だけを扱う。乱数で作ることは、標準のプラグインが行う。"),
+      byDecision(unguessableSecrets),
+    ] as const,
+  },
+});
+export const AuthorizationCode = defineString("AuthorizationCode", issuedSecret("session/authorization-code/format", "認可コードは、256ビットの値を base64url で表した43文字である"));
+export const AccessToken = defineString("AccessToken", issuedSecret("session/access-token/format", "アクセストークンは、256ビットの値を base64url で表した43文字である"));
+export const BrowserSecret = defineString("BrowserSecret", issuedSecret("session/browser-secret/format", "ブラウザを識別する Cookie の値は、256ビットの値を base64url で表した43文字である"));
+export const SecretDigest = defineString("SecretDigest", {
+  charset: "base64url",
+  minLength: 43,
+  maxLength: 43,
+  constraint: {
+    id: "session/secret-digest/format",
+    title: "client_secret のダイジェストは、SHA-256 の base64url で43文字である",
+    basis: [byDecision(storedDigests)],
+  },
+});
+export const ClaimName = defineString("ClaimName", {
+  charset: "ascii",
+  minLength: 1,
+  maxLength: 64,
+  constraint: {
+    id: "session/claim-name/format",
+    title: "クレームの名前は1文字以上64文字以下の ASCII の文字列である",
+    basis: [byDecision(metadataByRule)],
   },
 });
 export const Nonce = defineString("Nonce", {
@@ -271,8 +316,8 @@ export const UriParts = defineRecord("UriParts", {
 
 export const ClientAuthentication = defineSum("ClientAuthentication", {
   NoAuthentication: unitT,
-  SecretBasic: ClientSecret,
-  SecretPost: ClientSecret,
+  SecretBasic: SecretDigest,
+  SecretPost: SecretDigest,
 });
 export const ClientCredentials = defineSum("ClientCredentials", {
   NoCredentials: unitT,
@@ -316,12 +361,13 @@ export const PendingState = defineRecord("PendingState", {
 
 export const RequestState = defineSum("RequestState", { Pending: PendingState, Issued: CodeId, Failed: Failure }, { failures: ["Failed"] });
 
-export const Consent = defineRecord("Consent", { account: AccountId, client: ClientId });
+export const Consent = defineRecord("Consent", { account: AccountId, client: ClientId, scope: ScopeToken });
 
 export const AuthRequest = defineRecord("AuthRequest", {
   browser: BrowserId,
   client: ClientId,
   redirectUri: RedirectUri,
+  scopes: setOf(ScopeToken),
   prompts: setOf(Prompt),
   maxAge: optionOf(Duration),
   idTokenHint: optionOf(AccountId),
@@ -354,6 +400,7 @@ export const Code = defineRecord("Code", {
   redirectUri: RedirectUri,
   codeChallenge: optionOf(CodeChallenge),
   nonce: optionOf(Nonce),
+  scopes: setOf(ScopeToken),
   authTime: intT,
   expiresAt: intT,
   state: CodeState,
@@ -373,6 +420,8 @@ export const Token = defineRecord("Token", {
   code: CodeId,
   account: AccountId,
   client: ClientId,
+  scopes: setOf(ScopeToken),
+  expiresAt: intT,
   idToken: IdTokenClaims,
   state: TokenState,
 });
@@ -427,7 +476,10 @@ export const Grant = defineRecord("Grant", {
   at: intT,
 });
 
-export const AuthorizationResult = defineSum("AuthorizationResult", { CodeIssued: CodeId, ErrorReturned: ErrorCode });
+/** 注入を含めて、クライアントがコードを交換し、利用者をログインさせた記録。session は、クライアントが応答を待っていた認可リクエスト */
+export const ClientLogin = defineRecord("ClientLogin", { session: RequestId, code: CodeId, account: AccountId });
+
+export const AuthorizationResult = defineSum("AuthorizationResult", { CodeIssued: AuthorizationCode, ErrorReturned: ErrorCode });
 export const AuthorizationRedirect = defineRecord("AuthorizationRedirect", {
   status: intT,
   destination: RedirectUri,
@@ -435,7 +487,8 @@ export const AuthorizationRedirect = defineRecord("AuthorizationRedirect", {
   clientState: optionOf(ClientState),
   issuer: ServerUri,
 });
-export const ErrorPage = defineRecord("ErrorPage", { status: intT, reason: NoRedirectReason });
+export const PageReason = defineEnum("PageReason", ["UnknownClient", "MismatchedRedirectUri", "AlreadyCompleted"]);
+export const ErrorPage = defineRecord("ErrorPage", { status: intT, reason: PageReason });
 export const AuthorizationResponse = defineSum("AuthorizationResponse", {
   Interact: PendingState,
   Redirect: AuthorizationRedirect,
@@ -445,7 +498,7 @@ export const AuthorizationResponse = defineSum("AuthorizationResponse", {
 export const TokenParams = defineRecord("TokenParams", {
   malformed: boolT,
   grantType: GrantTypeParam,
-  code: optionOf(CodeId),
+  code: optionOf(AuthorizationCode),
   redirectUri: optionOf(RedirectUri),
   verifier: optionOf(CodeVerifier),
   client: optionOf(ClientId),
@@ -454,9 +507,10 @@ export const TokenParams = defineRecord("TokenParams", {
 export const TokenRequest = defineRecord("TokenRequest", { code: CodeId, input: ExchangeInput });
 export const TokenResponse = defineRecord("TokenResponse", {
   status: intT,
-  accessToken: TokenId,
+  accessToken: AccessToken,
   tokenType: HeaderValue,
-  scope: ScopeToken,
+  expiresIn: intT,
+  scope: setOf(ScopeToken),
   cacheControl: HeaderValue,
   pragma: HeaderValue,
 });
@@ -468,13 +522,30 @@ export const TokenErrorResponse = defineRecord("TokenErrorResponse", {
   pragma: HeaderValue,
 });
 
-export const Endpoints = defineRecord("Endpoints", { authorization: ServerUri, token: ServerUri, jwks: ServerUri });
+export const BearerError = defineEnum("BearerError", ["Unauthenticated", "InvalidRequest", "InvalidToken"]);
+export const PresentedToken = defineSum("PresentedToken", { NoToken: unitT, UnreadableToken: unitT, ReadableToken: AccessToken });
+export const BearerParams = defineRecord("BearerParams", { malformed: boolT, token: PresentedToken });
+export const UserInfo = defineRecord("UserInfo", {
+  status: intT,
+  subject: AccountId,
+  claims: setOf(ClaimName),
+  cacheControl: HeaderValue,
+});
+export const BearerErrorResponse = defineRecord("BearerErrorResponse", {
+  status: intT,
+  challenge: HeaderValue,
+  cacheControl: HeaderValue,
+});
+
+export const Endpoints = defineRecord("Endpoints", { authorization: ServerUri, token: ServerUri, userInfo: ServerUri, jwks: ServerUri });
 export const ProviderMetadata = defineRecord("ProviderMetadata", {
   issuer: ServerUri,
   authorizationEndpoint: ServerUri,
   tokenEndpoint: ServerUri,
+  userinfoEndpoint: ServerUri,
   jwksUri: ServerUri,
   scopesSupported: setOf(ScopeToken),
+  claimsSupported: setOf(ClaimName),
   responseTypesSupported: setOf(ResponseTypeParam),
   responseModesSupported: setOf(MetadataValue),
   grantTypesSupported: setOf(GrantTypeParam),
@@ -500,5 +571,6 @@ export const allTypes = [
   Nonce, ServerUri, IdTokenClaims, ScopeParam, ScopeToken, ResponseTypeParam, ChallengeMethodParam, RequestObjectUse,
   ClientState, ErrorCode, HeaderValue, GrantTypeParam, MetadataValue, TokenError, AuthorizationResult, AuthorizationRedirect, ErrorPage, AuthorizationResponse,
   TokenParams, TokenRequest, TokenResponse, TokenErrorResponse, Endpoints, ProviderMetadata,
+  AuthorizationCode, AccessToken, BrowserSecret, SecretDigest, ClaimName, PageReason, BearerError, PresentedToken, BearerParams, UserInfo, BearerErrorResponse, ClientLogin,
   ...registrationKit.types,
 ] as const;

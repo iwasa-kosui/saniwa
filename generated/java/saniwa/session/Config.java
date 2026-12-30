@@ -11,6 +11,7 @@ import saniwa.runtime.ValueSet;
  * 配備ごとに値を渡す設定。
  *
  * @param codeLifetime session/code/lifetime: 認可コードの有効期間を、最長10分以下の2秒とする
+ * @param accessTokenLifetime session/access-token/lifetime: アクセストークンの有効期間を、1時間以下の1秒とする
  * @param issuer session/config/issuer-value: 発行者の識別子を、配備ごとに1つ決める
  * @param idTokenLifetime session/id-token/lifetime: ID Token の有効期間を1時間とする
  * @param registeredClients session/registration/clients: クライアントごとに application_type、登録済みの redirect_uri、認証の方法を固定する
@@ -18,6 +19,7 @@ import saniwa.runtime.ValueSet;
  */
 public record Config(
   Duration codeLifetime,
+  Duration accessTokenLifetime,
   ServerUri issuer,
   Duration idTokenLifetime,
   ValueMap<ClientId, ClientRegistration> registeredClients,
@@ -25,6 +27,7 @@ public record Config(
 ) {
   public Config {
     Objects.requireNonNull(codeLifetime, "codeLifetime");
+    Objects.requireNonNull(accessTokenLifetime, "accessTokenLifetime");
     Objects.requireNonNull(issuer, "issuer");
     Objects.requireNonNull(idTokenLifetime, "idTokenLifetime");
     Objects.requireNonNull(registeredClients, "registeredClients");
@@ -35,6 +38,7 @@ public record Config(
   public static Config forModelChecking() {
     return new Config(
       Duration.of(2L),
+      Duration.of(1L),
       ServerUri.of("https://op.example"),
       Duration.of(3600L),
       ValueMap.ofEntries(
@@ -43,7 +47,7 @@ public record Config(
           new ClientRegistration(
             Option.none(),
             ValueSet.of(RedirectUri.of("https://client.example/callback")),
-            new ClientAuthentication.SecretBasic(ClientSecret.of("secret-of-client-1"))
+            new ClientAuthentication.SecretBasic(SecretDigest.of("SEo5Oba9s6cF06CdL5Qqorx0wpXIDpia33J-AUzdFwQ"))
           )
         ),
         Map.entry(
@@ -51,7 +55,7 @@ public record Config(
           new ClientRegistration(
             Option.some(ApplicationType.WEB),
             ValueSet.of(RedirectUri.of("https://client.example/callback/")),
-            new ClientAuthentication.SecretPost(ClientSecret.of("secret-of-client-2"))
+            new ClientAuthentication.SecretPost(SecretDigest.of("vkQFZd9v6QSgA2ovLfLpPJgAY_JFGmmFAZzWD5ZosZ4"))
           )
         ),
         Map.entry(
@@ -78,6 +82,7 @@ public record Config(
       new Endpoints(
         ServerUri.of("https://op.example/authorize"),
         ServerUri.of("https://op.example/token"),
+        ServerUri.of("https://op.example/userinfo"),
         ServerUri.of("https://op.example/jwks")
       )
     );

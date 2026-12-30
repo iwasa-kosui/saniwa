@@ -300,6 +300,7 @@ pub enum RequestState {
 pub struct Consent {
     pub account: AccountId,
     pub client: ClientId,
+    pub scope: ScopeToken,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -307,6 +308,7 @@ pub struct AuthRequest {
     pub browser: BrowserId,
     pub client: ClientId,
     pub redirect_uri: RedirectUri,
+    pub scopes: Set<ScopeToken>,
     pub prompts: Set<Prompt>,
     pub max_age: Option<Duration>,
     pub id_token_hint: Option<AccountId>,
@@ -341,6 +343,7 @@ pub struct Code {
     pub redirect_uri: RedirectUri,
     pub code_challenge: Option<CodeChallenge>,
     pub nonce: Option<Nonce>,
+    pub scopes: Set<ScopeToken>,
     pub auth_time: Int,
     pub expires_at: Int,
     pub state: CodeState,
@@ -351,6 +354,8 @@ pub struct Token {
     pub code: CodeId,
     pub account: AccountId,
     pub client: ClientId,
+    pub scopes: Set<ScopeToken>,
+    pub expires_at: Int,
     pub id_token: IdTokenClaims,
     pub state: TokenState,
 }
@@ -566,14 +571,14 @@ pub struct OpSettings {
     pub pkce: PkceRequirement,
 }
 
-/// session/client-secret/format: client_secret は1文字以上256文字以下の ASCII の文字列である
+/// session/client-secret/format: client_secret は43文字以上256文字以下の base64url の文字列である
 /// 秘密を含むので、順序とハッシュを持たない
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ClientSecret(Secret);
 
 impl ClientSecret {
     pub fn parse(text: impl Into<String>) -> Result<Self, ParseError> {
-        check_string("ClientSecret", text.into(), Charset::Ascii, Some(1), Some(256)).map(Secret::new).map(Self)
+        check_string("ClientSecret", text.into(), Charset::Base64Url, Some(43), Some(256)).map(Secret::new).map(Self)
     }
 
     pub fn reveal(&self) -> &str {
@@ -581,12 +586,11 @@ impl ClientSecret {
     }
 }
 
-/// 秘密を含むので、順序とハッシュを持たない
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum ClientAuthentication {
     NoAuthentication,
-    SecretBasic(ClientSecret),
-    SecretPost(ClientSecret),
+    SecretBasic(SecretDigest),
+    SecretPost(SecretDigest),
 }
 
 /// 秘密を含むので、順序とハッシュを持たない
@@ -597,8 +601,7 @@ pub enum ClientCredentials {
     PostCredentials(ClientSecret),
 }
 
-/// 秘密を含むので、順序とハッシュを持たない
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ClientRegistration {
     pub application_type: Option<ApplicationType>,
     pub redirect_uris: Set<RedirectUri>,
@@ -785,13 +788,15 @@ pub enum TokenError {
     UnsupportedGrantType,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+/// 秘密を含むので、順序とハッシュを持たない
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AuthorizationResult {
-    CodeIssued(CodeId),
+    CodeIssued(AuthorizationCode),
     ErrorReturned(ErrorCode),
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+/// 秘密を含むので、順序とハッシュを持たない
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AuthorizationRedirect {
     pub status: Int,
     pub destination: RedirectUri,
@@ -803,10 +808,11 @@ pub struct AuthorizationRedirect {
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ErrorPage {
     pub status: Int,
-    pub reason: NoRedirectReason,
+    pub reason: PageReason,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+/// 秘密を含むので、順序とハッシュを持たない
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AuthorizationResponse {
     Interact(PendingState),
     Redirect(AuthorizationRedirect),
@@ -818,7 +824,7 @@ pub enum AuthorizationResponse {
 pub struct TokenParams {
     pub malformed: bool,
     pub grant_type: GrantTypeParam,
-    pub code: Option<CodeId>,
+    pub code: Option<AuthorizationCode>,
     pub redirect_uri: Option<RedirectUri>,
     pub verifier: Option<CodeVerifier>,
     pub client: Option<ClientId>,
@@ -832,12 +838,14 @@ pub struct TokenRequest {
     pub input: ExchangeInput,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+/// 秘密を含むので、順序とハッシュを持たない
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TokenResponse {
     pub status: Int,
-    pub access_token: TokenId,
+    pub access_token: AccessToken,
     pub token_type: HeaderValue,
-    pub scope: ScopeToken,
+    pub expires_in: Int,
+    pub scope: Set<ScopeToken>,
     pub cache_control: HeaderValue,
     pub pragma: HeaderValue,
 }
@@ -855,6 +863,7 @@ pub struct TokenErrorResponse {
 pub struct Endpoints {
     pub authorization: ServerUri,
     pub token: ServerUri,
+    pub user_info: ServerUri,
     pub jwks: ServerUri,
 }
 
@@ -863,8 +872,10 @@ pub struct ProviderMetadata {
     pub issuer: ServerUri,
     pub authorization_endpoint: ServerUri,
     pub token_endpoint: ServerUri,
+    pub userinfo_endpoint: ServerUri,
     pub jwks_uri: ServerUri,
     pub scopes_supported: Set<ScopeToken>,
+    pub claims_supported: Set<ClaimName>,
     pub response_types_supported: Set<ResponseTypeParam>,
     pub response_modes_supported: Set<MetadataValue>,
     pub grant_types_supported: Set<GrantTypeParam>,
@@ -876,6 +887,123 @@ pub struct ProviderMetadata {
     pub request_parameter_supported: bool,
     pub request_uri_parameter_supported: bool,
     pub authorization_response_iss_parameter_supported: bool,
+}
+
+/// session/authorization-code/format: 認可コードは、256ビットの値を base64url で表した43文字である
+/// 秘密を含むので、順序とハッシュを持たない
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AuthorizationCode(Secret);
+
+impl AuthorizationCode {
+    pub fn parse(text: impl Into<String>) -> Result<Self, ParseError> {
+        check_string("AuthorizationCode", text.into(), Charset::Base64Url, Some(43), Some(43)).map(Secret::new).map(Self)
+    }
+
+    pub fn reveal(&self) -> &str {
+        self.0.reveal()
+    }
+}
+
+/// session/access-token/format: アクセストークンは、256ビットの値を base64url で表した43文字である
+/// 秘密を含むので、順序とハッシュを持たない
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AccessToken(Secret);
+
+impl AccessToken {
+    pub fn parse(text: impl Into<String>) -> Result<Self, ParseError> {
+        check_string("AccessToken", text.into(), Charset::Base64Url, Some(43), Some(43)).map(Secret::new).map(Self)
+    }
+
+    pub fn reveal(&self) -> &str {
+        self.0.reveal()
+    }
+}
+
+/// session/browser-secret/format: ブラウザを識別する Cookie の値は、256ビットの値を base64url で表した43文字である
+/// 秘密を含むので、順序とハッシュを持たない
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BrowserSecret(Secret);
+
+impl BrowserSecret {
+    pub fn parse(text: impl Into<String>) -> Result<Self, ParseError> {
+        check_string("BrowserSecret", text.into(), Charset::Base64Url, Some(43), Some(43)).map(Secret::new).map(Self)
+    }
+
+    pub fn reveal(&self) -> &str {
+        self.0.reveal()
+    }
+}
+
+/// session/secret-digest/format: client_secret のダイジェストは、SHA-256 の base64url で43文字である
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct SecretDigest(String);
+
+impl SecretDigest {
+    pub fn parse(text: impl Into<String>) -> Result<Self, ParseError> {
+        check_string("SecretDigest", text.into(), Charset::Base64Url, Some(43), Some(43)).map(Self)
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+/// session/claim-name/format: クレームの名前は1文字以上64文字以下の ASCII の文字列である
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct ClaimName(String);
+
+impl ClaimName {
+    pub fn parse(text: impl Into<String>) -> Result<Self, ParseError> {
+        check_string("ClaimName", text.into(), Charset::Ascii, Some(1), Some(64)).map(Self)
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum PageReason {
+    UnknownClient,
+    MismatchedRedirectUri,
+    AlreadyCompleted,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum BearerError {
+    Unauthenticated,
+    InvalidRequest,
+    InvalidToken,
+}
+
+/// 秘密を含むので、順序とハッシュを持たない
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PresentedToken {
+    NoToken,
+    UnreadableToken,
+    ReadableToken(AccessToken),
+}
+
+/// 秘密を含むので、順序とハッシュを持たない
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BearerParams {
+    pub malformed: bool,
+    pub token: PresentedToken,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct UserInfo {
+    pub status: Int,
+    pub subject: AccountId,
+    pub claims: Set<ClaimName>,
+    pub cache_control: HeaderValue,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct BearerErrorResponse {
+    pub status: Int,
+    pub challenge: HeaderValue,
+    pub cache_control: HeaderValue,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -911,7 +1039,8 @@ pub struct SessionState {
     pub settings: OpSettings,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+/// 秘密を含むので、順序とハッシュを持たない
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StartRequestActionInput {
     pub rid: RequestId,
     pub browser: BrowserId,
@@ -928,7 +1057,7 @@ pub struct StartRequestActionInput {
     pub scope: ScopeParam,
     pub request_object: RequestObjectUse,
     pub malformed: bool,
-    pub code_id: CodeId,
+    pub authorization_code: AuthorizationCode,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -1005,10 +1134,11 @@ pub enum CancelActionOutcome {
     NotApplicable,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+/// 秘密を含むので、順序とハッシュを持たない
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CompleteActionInput {
     pub rid: RequestId,
-    pub code_id: CodeId,
+    pub authorization_code: AuthorizationCode,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -1038,7 +1168,7 @@ pub struct ExchangeActionInput {
     pub credentials: ClientCredentials,
     pub uri: RedirectUri,
     pub verifier: Option<CodeVerifier>,
-    pub token_id: TokenId,
+    pub access_token: AccessToken,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -1148,10 +1278,58 @@ pub static SUPPORTED_RESPONSE_TYPES: LazyLock<Set<ResponseTypeParam>> =
 pub static SUPPORTED_CHALLENGE_METHODS: LazyLock<Set<ChallengeMethodParam>> =
     LazyLock::new(|| Set::from([literal(ChallengeMethodParam::parse("S256"))]));
 
-/// session/support/scopes: 対応する scope を openid だけとし、メタデータで公開する
+/// session/support/scopes: 対応する scope を openid、profile、email、address、phone とし、メタデータで公開する
 #[doc(alias = "supportedScopes")]
-pub static SUPPORTED_SCOPES: LazyLock<Set<ScopeToken>> =
-    LazyLock::new(|| Set::from([literal(ScopeToken::parse("openid"))]));
+pub static SUPPORTED_SCOPES: LazyLock<Set<ScopeToken>> = LazyLock::new(|| {
+    Set::from([
+        literal(ScopeToken::parse("openid")),
+        literal(ScopeToken::parse("profile")),
+        literal(ScopeToken::parse("email")),
+        literal(ScopeToken::parse("address")),
+        literal(ScopeToken::parse("phone")),
+    ])
+});
+
+/// session/user-info/profile-claims: profile の scope で返してよいクレームを、Core が定める14個とする
+#[doc(alias = "profileClaims")]
+pub static PROFILE_CLAIMS: LazyLock<Set<ClaimName>> = LazyLock::new(|| {
+    Set::from([
+        literal(ClaimName::parse("name")),
+        literal(ClaimName::parse("family_name")),
+        literal(ClaimName::parse("given_name")),
+        literal(ClaimName::parse("middle_name")),
+        literal(ClaimName::parse("nickname")),
+        literal(ClaimName::parse("preferred_username")),
+        literal(ClaimName::parse("profile")),
+        literal(ClaimName::parse("picture")),
+        literal(ClaimName::parse("website")),
+        literal(ClaimName::parse("gender")),
+        literal(ClaimName::parse("birthdate")),
+        literal(ClaimName::parse("zoneinfo")),
+        literal(ClaimName::parse("locale")),
+        literal(ClaimName::parse("updated_at")),
+    ])
+});
+
+/// session/user-info/email-claims: email の scope で返してよいクレームを、email と email_verified とする
+#[doc(alias = "emailClaims")]
+pub static EMAIL_CLAIMS: LazyLock<Set<ClaimName>> =
+    LazyLock::new(|| Set::from([literal(ClaimName::parse("email")), literal(ClaimName::parse("email_verified"))]));
+
+/// session/user-info/address-claims: address の scope で返してよいクレームを、address とする
+#[doc(alias = "addressClaims")]
+pub static ADDRESS_CLAIMS: LazyLock<Set<ClaimName>> =
+    LazyLock::new(|| Set::from([literal(ClaimName::parse("address"))]));
+
+/// session/user-info/phone-claims: phone の scope で返してよいクレームを、phone_number と phone_number_verified とする
+#[doc(alias = "phoneClaims")]
+pub static PHONE_CLAIMS: LazyLock<Set<ClaimName>> = LazyLock::new(|| {
+    Set::from([literal(ClaimName::parse("phone_number")), literal(ClaimName::parse("phone_number_verified"))])
+});
+
+/// session/user-info/subject-claim: scope によらず返すクレームを sub とし、ほかのクレームと合わせてメタデータで公開する
+#[doc(alias = "subjectClaims")]
+pub static SUBJECT_CLAIMS: LazyLock<Set<ClaimName>> = LazyLock::new(|| Set::from([literal(ClaimName::parse("sub"))]));
 
 /// session/http/redirect-status: 認可応答のリダイレクトには HTTP 303 を使う
 #[doc(alias = "redirectStatus")]
@@ -1184,10 +1362,6 @@ pub static NO_CACHE: LazyLock<HeaderValue> = LazyLock::new(|| literal(HeaderValu
 
 /// session/http/token-type: アクセストークンの種類を Bearer とする
 pub static BEARER: LazyLock<HeaderValue> = LazyLock::new(|| literal(HeaderValue::parse("Bearer")));
-
-/// session/http/granted-scope: トークン応答の scope を openid とする
-#[doc(alias = "grantedScope")]
-pub static GRANTED_SCOPE: LazyLock<ScopeToken> = LazyLock::new(|| literal(ScopeToken::parse("openid")));
 
 /// session/support/grant-types: 対応する grant_type を authorization_code だけとする
 #[doc(alias = "supportedGrantTypes")]
@@ -1226,6 +1400,22 @@ pub trait Externs {
     /// 発行者の識別子とエンドポイントの URI を部品に分ける。契約は redirect_uri の解釈と同じである (std.uri.parse)
     #[doc(alias = "interpretServerUri")]
     fn interpret_server_uri(&self, uri: &ServerUri) -> Result<UriParts, UriError>;
+
+    /// 認可コードのダイジェストを計算する (std.digest)
+    #[doc(alias = "digestCode")]
+    fn digest_code(&self, text: &AuthorizationCode) -> CodeId;
+
+    /// アクセストークンのダイジェストを計算する (std.digest)
+    #[doc(alias = "digestToken")]
+    fn digest_token(&self, text: &AccessToken) -> TokenId;
+
+    /// ブラウザを識別する Cookie の値のダイジェストを計算する (std.digest)
+    #[doc(alias = "digestBrowser")]
+    fn digest_browser(&self, text: &BrowserSecret) -> BrowserId;
+
+    /// client_secret のダイジェストを計算する (std.digest)
+    #[doc(alias = "digestClientSecret")]
+    fn digest_client_secret(&self, text: &ClientSecret) -> SecretDigest;
 }
 
 /// 配備ごとに値を渡す設定
@@ -1233,6 +1423,8 @@ pub trait Externs {
 pub struct Config {
     /// session/code/lifetime: 認可コードの有効期間を、最長10分以下の2秒とする
     pub code_lifetime: Duration,
+    /// session/access-token/lifetime: アクセストークンの有効期間を、1時間以下の1秒とする
+    pub access_token_lifetime: Duration,
     /// session/config/issuer-value: 発行者の識別子を、配備ごとに1つ決める
     pub issuer: ServerUri,
     /// session/id-token/lifetime: ID Token の有効期間を1時間とする
@@ -1248,6 +1440,7 @@ impl Config {
     pub fn model_checking() -> Self {
         Self {
             code_lifetime: literal(Duration::parse(2)),
+            access_token_lifetime: literal(Duration::parse(1)),
             issuer: literal(ServerUri::parse("https://op.example")),
             id_token_lifetime: literal(Duration::parse(3_600)),
             registered_clients: literal(Map::parse([
@@ -1256,8 +1449,8 @@ impl Config {
                     ClientRegistration {
                         application_type: None,
                         redirect_uris: Set::from([literal(RedirectUri::parse("https://client.example/callback"))]),
-                        authentication: ClientAuthentication::SecretBasic(literal(ClientSecret::parse(
-                            "secret-of-client-1",
+                        authentication: ClientAuthentication::SecretBasic(literal(SecretDigest::parse(
+                            "SEo5Oba9s6cF06CdL5Qqorx0wpXIDpia33J-AUzdFwQ",
                         ))),
                     },
                 ),
@@ -1266,8 +1459,8 @@ impl Config {
                     ClientRegistration {
                         application_type: Some(ApplicationType::Web),
                         redirect_uris: Set::from([literal(RedirectUri::parse("https://client.example/callback/"))]),
-                        authentication: ClientAuthentication::SecretPost(literal(ClientSecret::parse(
-                            "secret-of-client-2",
+                        authentication: ClientAuthentication::SecretPost(literal(SecretDigest::parse(
+                            "vkQFZd9v6QSgA2ovLfLpPJgAY_JFGmmFAZzWD5ZosZ4",
                         ))),
                     },
                 ),
@@ -1295,6 +1488,7 @@ impl Config {
             endpoints: Endpoints {
                 authorization: literal(ServerUri::parse("https://op.example/authorize")),
                 token: literal(ServerUri::parse("https://op.example/token")),
+                user_info: literal(ServerUri::parse("https://op.example/userinfo")),
                 jwks: literal(ServerUri::parse("https://op.example/jwks")),
             },
         }
@@ -1314,6 +1508,9 @@ impl<E: Externs> Rules<E> {
         let rules = Self { externs, config };
         if !rules.code_lifetime_allowed(rules.config.code_lifetime) {
             return Err(ConfigError { setting: "codeLifetime" });
+        }
+        if !rules.access_token_lifetime_allowed(rules.config.access_token_lifetime) {
+            return Err(ConfigError { setting: "accessTokenLifetime" });
         }
         if !rules.issuer_allowed(&rules.config.issuer) {
             return Err(ConfigError { setting: "issuer" });
@@ -1345,6 +1542,30 @@ impl<E: Externs> Rules<E> {
     pub fn code_lifetime_allowed(&self, lifetime: Duration) -> bool {
         // session/config/code-lifetime: 認可コードの有効期間は、1秒以上10分以下とする
         lifetime.seconds() > Int::new(0) && lifetime.seconds() <= Int::new(600)
+    }
+
+    /// 認可コードから、保存に使う識別子を求める
+    #[doc(alias = "codeIdOf")]
+    pub fn code_id_of(&self, code: &AuthorizationCode) -> CodeId {
+        self.externs.digest_code(code)
+    }
+
+    /// アクセストークンから、保存に使う識別子を求める
+    #[doc(alias = "tokenIdOf")]
+    pub fn token_id_of(&self, token: &AccessToken) -> TokenId {
+        self.externs.digest_token(token)
+    }
+
+    /// Cookie の値から、ブラウザの識別子を求める
+    #[doc(alias = "browserIdOf")]
+    pub fn browser_id_of(&self, secret: &BrowserSecret) -> BrowserId {
+        self.externs.digest_browser(secret)
+    }
+
+    /// client_secret から、登録に使うダイジェストを求める
+    #[doc(alias = "secretDigestOf")]
+    pub fn secret_digest_of(&self, secret: &ClientSecret) -> SecretDigest {
+        self.externs.digest_client_secret(secret)
     }
 
     /// redirect_uri が文字列として完全一致するか判定する
@@ -1572,7 +1793,7 @@ impl<E: Externs> Rules<E> {
                     },
                     // session/registration/native-public-client: ネイティブクライアントは、認証情報を登録しない
                     if self.effective_application_type(registration.application_type) != ApplicationType::Native
-                        || matches!(registration.authentication, ClientAuthentication::NoAuthentication)
+                        || registration.authentication == ClientAuthentication::NoAuthentication
                     {
                         Set::new()
                     } else {
@@ -1610,20 +1831,20 @@ impl<E: Externs> Rules<E> {
                 // session/client-auth/public: 公開クライアントは、認証情報を付けない場合だけ受け付ける
                 matches!(presented, ClientCredentials::NoCredentials)
             }
-            ClientAuthentication::SecretBasic(basic_secret) => {
+            ClientAuthentication::SecretBasic(basic_digest) => {
                 // session/client-auth/basic: client_secret_basic のクライアントは、HTTP Basic で送った client_secret が一致する場合だけ受け付ける
                 match presented {
                     ClientCredentials::NoCredentials => false,
-                    ClientCredentials::BasicCredentials(basic) => basic == basic_secret,
+                    ClientCredentials::BasicCredentials(basic) => self.secret_digest_of(basic) == *basic_digest,
                     ClientCredentials::PostCredentials(_) => false,
                 }
             }
-            ClientAuthentication::SecretPost(post_secret) => {
+            ClientAuthentication::SecretPost(post_digest) => {
                 // session/client-auth/post: client_secret_post のクライアントは、リクエスト本文で送った client_secret が一致する場合だけ受け付ける
                 match presented {
                     ClientCredentials::NoCredentials => false,
                     ClientCredentials::BasicCredentials(_) => false,
-                    ClientCredentials::PostCredentials(post) => post == post_secret,
+                    ClientCredentials::PostCredentials(post) => self.secret_digest_of(post) == *post_digest,
                 }
             }
         }
@@ -1644,7 +1865,7 @@ impl<E: Externs> Rules<E> {
     #[doc(alias = "pkceRequired")]
     pub fn pkce_required(&self, settings: &OpSettings, authentication: &ClientAuthentication) -> bool {
         // session/pkce/public-required: 公開クライアントには、設定によらず PKCE を必須とする
-        matches!(authentication, ClientAuthentication::NoAuthentication)
+        *authentication == ClientAuthentication::NoAuthentication
             // session/pkce/all-required: 設定がすべてのクライアントを対象とするなら、機密クライアントにも PKCE を必須とする
             || settings.pkce == PkceRequirement::AllClients
     }
@@ -1714,14 +1935,20 @@ impl<E: Externs> Rules<E> {
         }
     }
 
-    /// scope の空白で区切った値に openid があるか判定する。大文字小文字を区別し、ほかの値は無視する
-    #[doc(alias = "includesOpenid")]
-    pub fn includes_openid(&self, scope: &ScopeParam) -> bool {
-        split(scope.as_str(), " ", ScopeToken).iter().fold(false, |found, token| {
-            found
-                // session/scope/openid: 認可リクエストの scope は openid を含む。理解しない値は無視する
-                || token.as_str() == "openid"
+    /// scope の空白で区切った値のうち、対応するものを集める。大文字小文字を区別し、ほかの値は無視する
+    #[doc(alias = "requestedScopes")]
+    pub fn requested_scopes(&self, scope: &ScopeParam) -> Set<ScopeToken> {
+        split(scope.as_str(), " ", ScopeToken).iter().fold(Set::<ScopeToken>::new(), |found, token| {
+            // session/scope/understood: 認可リクエストの scope のうち、理解する値だけを使い、ほかは無視する
+            if SUPPORTED_SCOPES.contains(token) { found.union(&Set::from([token.clone()])) } else { found }
         })
+    }
+
+    /// 求められた scope に openid があるか判定する
+    #[doc(alias = "includesOpenid")]
+    pub fn includes_openid(&self, scopes: &Set<ScopeToken>) -> bool {
+        // session/scope/openid: 認可リクエストの scope は openid を含む
+        scopes.contains(&literal(ScopeToken::parse("openid")))
     }
 
     /// code_challenge があるとき、変換の方法が S256 か判定する。方法が無ければ plain を意味するため、対応しない
@@ -1755,7 +1982,7 @@ impl<E: Externs> Rules<E> {
             return Some(RedirectError::UnsupportedResponseType);
         }
         // session/parameter/scope-openid: scope に openid が無ければ、invalid_scope の失敗にする
-        if !self.includes_openid(&params.scope) {
+        if !self.includes_openid(&self.requested_scopes(&params.scope)) {
             return Some(RedirectError::InvalidScope);
         }
         if self.challenge_method_supported(params) { None } else { Some(RedirectError::InvalidRequest) }
@@ -2038,13 +2265,25 @@ impl<E: Externs> Rules<E> {
         prompts.contains(&Prompt::Consent) && !done.contains(&Operation::Consent)
     }
 
-    /// 対象アカウントとクライアントの組に既存の同意が無いか判定する
+    /// 求められた scope のうち、対象アカウントがクライアントに同意していないものがあるか判定する
     #[doc(alias = "consentMissing")]
-    pub fn consent_missing(&self, consents: &Set<Consent>, target: &Option<AccountId>, client: &ClientId) -> bool {
+    pub fn consent_missing(
+        &self,
+        consents: &Set<Consent>,
+        target: &Option<AccountId>,
+        client: &ClientId,
+        scopes: &Set<ScopeToken>,
+    ) -> bool {
         match target {
             Some(account) => {
-                // session/consent/missing: 対象アカウントとクライアントの組の同意が無ければ、prompt が無くても同意を求める
-                !consents.contains(&Consent { account: account.clone(), client: client.clone() })
+                // session/consent/missing: 求められた scope のどれかに、対象アカウントとクライアントの組の同意が無ければ、prompt が無くても同意を求める
+                !scopes.iter().all(|scope| {
+                    consents.contains(&Consent {
+                        account: account.clone(),
+                        client: client.clone(),
+                        scope: scope.clone(),
+                    })
+                })
             }
             None => {
                 // session/consent/undetermined-needs-consent: 対象アカウントが決まらなければ、同意が必要とする
@@ -2062,8 +2301,9 @@ impl<E: Externs> Rules<E> {
         consents: &Set<Consent>,
         target: &Option<AccountId>,
         client: &ClientId,
+        scopes: &Set<ScopeToken>,
     ) -> bool {
-        self.consent_prompted(prompts, done) || self.consent_missing(consents, target, client)
+        self.consent_prompted(prompts, done) || self.consent_missing(consents, target, client, scopes)
     }
 
     /// 次に必要な操作を、状態から導出する。順序は create、select_account、login、consent
@@ -2087,7 +2327,7 @@ impl<E: Externs> Rules<E> {
             return Decision::NeedsOperation(Operation::Login);
         }
         // session/operation-order/consent: login の次に consent を判定する
-        if self.needs_consent(&prompts, done, &ctx.consents, &target, &req.client) {
+        if self.needs_consent(&prompts, done, &ctx.consents, &target, &req.client, &req.scopes) {
             return Decision::NeedsOperation(Operation::Consent);
         }
         // session/target/ready-or-login: 必要な操作が無く対象アカウントが決まっていれば準備完了とし、決まっていなければ認証を求める
@@ -2130,6 +2370,7 @@ impl<E: Externs> Rules<E> {
                     redirect_uri: req.redirect_uri.clone(),
                     code_challenge: req.code_challenge.clone(),
                     nonce: req.nonce.clone(),
+                    scopes: req.scopes.clone(),
                     auth_time: self.auth_time_of(&ctx.session, &account, now),
                     expires_at: now + self.config.code_lifetime.seconds(),
                     state: CodeState::Issued,
@@ -2164,6 +2405,7 @@ impl<E: Externs> Rules<E> {
                         browser: params.browser.clone(),
                         client: params.client.clone(),
                         redirect_uri: params.redirect_uri.clone(),
+                        scopes: self.requested_scopes(&params.scope),
                         prompts: Set::new(),
                         max_age: params.max_age,
                         id_token_hint: params.id_token_hint.clone(),
@@ -2183,6 +2425,7 @@ impl<E: Externs> Rules<E> {
                             browser: params.browser.clone(),
                             client: params.client.clone(),
                             redirect_uri: params.redirect_uri.clone(),
+                            scopes: self.requested_scopes(&params.scope),
                             prompts: Set::new(),
                             max_age: params.max_age,
                             id_token_hint: params.id_token_hint.clone(),
@@ -2202,6 +2445,7 @@ impl<E: Externs> Rules<E> {
                                 browser: params.browser.clone(),
                                 client: params.client.clone(),
                                 redirect_uri: params.redirect_uri.clone(),
+                                scopes: self.requested_scopes(&params.scope),
                                 prompts: Set::new(),
                                 max_age: params.max_age,
                                 id_token_hint: params.id_token_hint.clone(),
@@ -2220,6 +2464,7 @@ impl<E: Externs> Rules<E> {
                                     browser: params.browser.clone(),
                                     client: params.client.clone(),
                                     redirect_uri: params.redirect_uri.clone(),
+                                    scopes: self.requested_scopes(&params.scope),
                                     prompts: prompts.clone(),
                                     max_age: params.max_age,
                                     id_token_hint: params.id_token_hint.clone(),
@@ -2241,6 +2486,7 @@ impl<E: Externs> Rules<E> {
                                     browser: params.browser.clone(),
                                     client: params.client.clone(),
                                     redirect_uri: params.redirect_uri.clone(),
+                                    scopes: self.requested_scopes(&params.scope),
                                     prompts: prompts.clone(),
                                     max_age: params.max_age,
                                     id_token_hint: params.id_token_hint.clone(),
@@ -2256,6 +2502,7 @@ impl<E: Externs> Rules<E> {
                             browser: params.browser.clone(),
                             client: params.client.clone(),
                             redirect_uri: params.redirect_uri.clone(),
+                            scopes: self.requested_scopes(&params.scope),
                             prompts: prompts.clone(),
                             max_age: params.max_age,
                             id_token_hint: params.id_token_hint.clone(),
@@ -2460,7 +2707,7 @@ impl<E: Externs> Rules<E> {
         }
     }
 
-    /// 対象アカウントとクライアントの組の同意を、このリクエスト内で与える
+    /// 対象アカウントが、クライアントが求めた scope のすべてに、このリクエスト内で同意する
     #[doc(alias = "giveConsent")]
     pub fn give_consent(
         &self,
@@ -2478,9 +2725,11 @@ impl<E: Externs> Rules<E> {
                     Some(account) => Ok(self.settle(
                         req,
                         &Context {
-                            consents: ctx
-                                .consents
-                                .union(&Set::from([Consent { account: account.clone(), client: req.client.clone() }])),
+                            consents: ctx.consents.union(&req.scopes.map(|scope| Consent {
+                                account: account.clone(),
+                                client: req.client.clone(),
+                                scope: scope.clone(),
+                            })),
                             ..ctx.clone()
                         },
                         &account,
@@ -2661,6 +2910,8 @@ impl<E: Externs> Rules<E> {
                         code: code_id.clone(),
                         account: code.account.clone(),
                         client: code.client.clone(),
+                        scopes: code.scopes.clone(),
+                        expires_at: now + self.config.access_token_lifetime.seconds(),
                         id_token: self.id_token_claims_of(code, now),
                         state: TokenState::Active,
                     },
@@ -2698,10 +2949,14 @@ impl<E: Externs> Rules<E> {
         // session/config/endpoints: エンドポイントは互いに異なる https の URL で、クエリもフラグメントも userinfo も含まない
         self.plain_https_uri(&given.authorization)
             && self.plain_https_uri(&given.token)
+            && self.plain_https_uri(&given.user_info)
             && self.plain_https_uri(&given.jwks)
             && given.authorization != given.token
+            && given.authorization != given.user_info
             && given.authorization != given.jwks
+            && given.token != given.user_info
             && given.token != given.jwks
+            && given.user_info != given.jwks
     }
 
     /// リダイレクトで返すエラーを、error パラメーターの値にする
@@ -2747,19 +3002,46 @@ impl<E: Externs> Rules<E> {
 
     /// 宛先を信頼できない認可リクエストへの、リダイレクトを伴わない応答を作る
     #[doc(alias = "errorPage")]
-    pub fn error_page(&self, reason: NoRedirectReason) -> ErrorPage {
+    pub fn error_page(&self, reason: PageReason) -> ErrorPage {
         ErrorPage { status: *BAD_REQUEST_STATUS, reason }
     }
 
-    /// 認可リクエストの状態から、ブラウザに返す応答を決める。操作待ちなら、画面を出すことを求める
+    /// リダイレクトできない失敗の理由を、画面に示す理由にする
+    #[doc(alias = "pageReasonOf")]
+    pub fn page_reason_of(&self, reason: NoRedirectReason) -> PageReason {
+        // session/http/page-reason: リダイレクトできない失敗の理由を、そのまま画面に示す
+        match reason {
+            NoRedirectReason::UnknownClient => PageReason::UnknownClient,
+            NoRedirectReason::MismatchedRedirectUri => PageReason::MismatchedRedirectUri,
+        }
+    }
+
+    /// 認可リクエストの状態から、ブラウザに返す応答を決める。操作待ちなら、画面を出すことを求める。issued には、この操作で発行した認可コードを渡す
     #[doc(alias = "authorizationResponse")]
-    pub fn authorization_response(&self, req: &AuthRequest) -> AuthorizationResponse {
+    pub fn authorization_response(
+        &self,
+        req: &AuthRequest,
+        issued: &Option<AuthorizationCode>,
+    ) -> AuthorizationResponse {
         // session/http/authorization-response: 操作待ちなら画面を求め、コードを発行したか失敗したら、その結果をブラウザに返す
         match &req.state {
             RequestState::Pending(pending) => AuthorizationResponse::Interact(pending.clone()),
-            RequestState::Issued(code_id) => AuthorizationResponse::Redirect(
-                self.redirect_of(req, &AuthorizationResult::CodeIssued(code_id.clone())),
-            ),
+            RequestState::Issued(code_id) => match issued {
+                Some(code) => {
+                    // session/http/issued-code: 返す認可コードは、このリクエストに発行したものに限る
+                    if self.code_id_of(code) == *code_id {
+                        AuthorizationResponse::Redirect(
+                            self.redirect_of(req, &AuthorizationResult::CodeIssued(code.clone())),
+                        )
+                    } else {
+                        AuthorizationResponse::ShowError(self.error_page(PageReason::AlreadyCompleted))
+                    }
+                }
+                None => {
+                    // session/http/already-completed: 発行した操作の応答でなければ、認可コードを返さず、完了したことを示す
+                    AuthorizationResponse::ShowError(self.error_page(PageReason::AlreadyCompleted))
+                }
+            },
             RequestState::Failed(failure) => match failure {
                 Failure::Redirected(error) => {
                     // session/http/redirect-error: 宛先を検証した後の失敗は、エラーをリダイレクトで返す
@@ -2769,7 +3051,7 @@ impl<E: Externs> Rules<E> {
                 }
                 Failure::NotRedirected(reason) => {
                     // session/http/no-redirect: 宛先を信頼できない失敗は、リダイレクトせずに返す
-                    AuthorizationResponse::ShowError(self.error_page(*reason))
+                    AuthorizationResponse::ShowError(self.error_page(self.page_reason_of(*reason)))
                 }
             },
         }
@@ -2794,7 +3076,7 @@ impl<E: Externs> Rules<E> {
                                 // session/token-request/redirect-uri-missing: redirect_uri が無ければ、invalid_request の失敗にする
                                 match &params.redirect_uri {
                                     Some(uri) => Ok(TokenRequest {
-                                        code: code.clone(),
+                                        code: self.code_id_of(code),
                                         input: ExchangeInput {
                                             client: client.clone(),
                                             credentials: params.credentials.clone(),
@@ -2878,12 +3160,13 @@ impl<E: Externs> Rules<E> {
 
     /// 成功したトークン応答のうち、ID Token の署名を除く部分を作る
     #[doc(alias = "tokenResponse")]
-    pub fn token_response(&self, token_id: &TokenId) -> TokenResponse {
+    pub fn token_response(&self, access_token: &AccessToken, token: &Token, now: Int) -> TokenResponse {
         TokenResponse {
             status: *SUCCESS_STATUS,
-            access_token: token_id.clone(),
+            access_token: access_token.clone(),
             token_type: BEARER.clone(),
-            scope: GRANTED_SCOPE.clone(),
+            expires_in: token.expires_at - now,
+            scope: token.scopes.clone(),
             cache_control: NO_STORE.clone(),
             pragma: NO_CACHE.clone(),
         }
@@ -2896,8 +3179,16 @@ impl<E: Externs> Rules<E> {
             issuer: self.config.issuer.clone(),
             authorization_endpoint: self.config.endpoints.authorization.clone(),
             token_endpoint: self.config.endpoints.token.clone(),
+            userinfo_endpoint: self.config.endpoints.user_info.clone(),
             jwks_uri: self.config.endpoints.jwks.clone(),
             scopes_supported: SUPPORTED_SCOPES.clone(),
+            claims_supported: Set::union_all([
+                SUBJECT_CLAIMS.clone(),
+                PROFILE_CLAIMS.clone(),
+                EMAIL_CLAIMS.clone(),
+                ADDRESS_CLAIMS.clone(),
+                PHONE_CLAIMS.clone(),
+            ]),
             response_types_supported: SUPPORTED_RESPONSE_TYPES.clone(),
             response_modes_supported: Set::from([literal(MetadataValue::parse("query"))]),
             grant_types_supported: SUPPORTED_GRANT_TYPES.clone(),
@@ -2922,6 +3213,114 @@ impl<E: Externs> Rules<E> {
         }
     }
 
+    /// アクセストークンが失効していないか判定する
+    #[doc(alias = "tokenActive")]
+    pub fn token_active(&self, token: &Token) -> bool {
+        // session/access-token/not-revoked: 失効したアクセストークンは使えない
+        match token.state {
+            TokenState::Active => true,
+            TokenState::Revoked => false,
+        }
+    }
+
+    /// アクセストークンが有効期限内か判定する
+    #[doc(alias = "tokenFresh")]
+    pub fn token_fresh(&self, token: &Token, now: Int) -> bool {
+        // session/access-token/not-expired: 有効期限を過ぎたアクセストークンは使えない
+        now < token.expires_at
+    }
+
+    /// 同意した scope から、UserInfo で返してよいクレームの名前を決める。sub は含めない
+    #[doc(alias = "releasedClaims")]
+    pub fn released_claims(&self, scopes: &Set<ScopeToken>) -> Set<ClaimName> {
+        Set::union_all([
+            // session/user-info/released-by-profile: profile の scope があるときだけ、対応するクレームを返す
+            if scopes.contains(&literal(ScopeToken::parse("profile"))) { PROFILE_CLAIMS.clone() } else { Set::new() },
+            // session/user-info/released-by-email: email の scope があるときだけ、対応するクレームを返す
+            if scopes.contains(&literal(ScopeToken::parse("email"))) { EMAIL_CLAIMS.clone() } else { Set::new() },
+            // session/user-info/released-by-address: address の scope があるときだけ、対応するクレームを返す
+            if scopes.contains(&literal(ScopeToken::parse("address"))) { ADDRESS_CLAIMS.clone() } else { Set::new() },
+            // session/user-info/released-by-phone: phone の scope があるときだけ、対応するクレームを返す
+            if scopes.contains(&literal(ScopeToken::parse("phone"))) { PHONE_CLAIMS.clone() } else { Set::new() },
+        ])
+    }
+
+    /// UserInfo のリクエストから、アクセストークンの識別子を求める
+    #[doc(alias = "checkBearerRequest")]
+    pub fn check_bearer_request(&self, params: &BearerParams) -> Result<TokenId, BearerError> {
+        // session/bearer/malformed: 2つ以上の方法で送られたアクセストークンと、URL で送られたアクセストークンは、使わずに invalid_request の失敗にする
+        if params.malformed {
+            return Err(BearerError::InvalidRequest);
+        }
+        match &params.token {
+            PresentedToken::NoToken => {
+                // session/bearer/missing: アクセストークンが無ければ、認証されていないリクエストとして扱う
+                Err(BearerError::Unauthenticated)
+            }
+            PresentedToken::UnreadableToken => {
+                // session/bearer/unreadable: 形式に合わないアクセストークンは、invalid_token の失敗にする
+                Err(BearerError::InvalidToken)
+            }
+            PresentedToken::ReadableToken(value) => {
+                // session/bearer/digest: アクセストークンは、ダイジェストで探す
+                Ok(self.token_id_of(value))
+            }
+        }
+    }
+
+    /// アクセストークンが使えるか確かめ、返してよいクレームを決める。該当するトークンが無ければ None を渡す
+    #[doc(alias = "userInfo")]
+    pub fn user_info(&self, found: &Option<Token>, now: Int) -> Result<UserInfo, BearerError> {
+        match found {
+            Some(token) => {
+                if self.token_active(token) && self.token_fresh(token, now) {
+                    Ok(UserInfo {
+                        status: *SUCCESS_STATUS,
+                        subject: token.account.clone(),
+                        claims: self.released_claims(&token.scopes),
+                        cache_control: NO_STORE.clone(),
+                    })
+                } else {
+                    Err(BearerError::InvalidToken)
+                }
+            }
+            None => {
+                // session/user-info/unknown-token: 発行していないアクセストークンは、使えないトークンと同じ invalid_token とする
+                Err(BearerError::InvalidToken)
+            }
+        }
+    }
+
+    /// UserInfo のエラーを、状態コードと WWW-Authenticate を持つ応答にする
+    #[doc(alias = "bearerErrorResponse")]
+    pub fn bearer_error_response(&self, error: BearerError) -> BearerErrorResponse {
+        // session/bearer/error-response: 形式の誤りは HTTP 400、ほかは HTTP 401 とし、どちらも Bearer の WWW-Authenticate を付ける。認証情報が無ければ、エラーコードを付けない
+        match error {
+            BearerError::Unauthenticated => BearerErrorResponse {
+                status: *UNAUTHORIZED_STATUS,
+                challenge: literal(HeaderValue::parse("Bearer realm=\"op\"")),
+                cache_control: NO_STORE.clone(),
+            },
+            BearerError::InvalidRequest => BearerErrorResponse {
+                status: *BAD_REQUEST_STATUS,
+                challenge: literal(HeaderValue::parse("Bearer realm=\"op\", error=\"invalid_request\"")),
+                cache_control: NO_STORE.clone(),
+            },
+            BearerError::InvalidToken => BearerErrorResponse {
+                status: *UNAUTHORIZED_STATUS,
+                challenge: literal(HeaderValue::parse("Bearer realm=\"op\", error=\"invalid_token\"")),
+                cache_control: NO_STORE.clone(),
+            },
+        }
+    }
+
+    /// 設定で渡すアクセストークンの有効期間が、許す範囲にあるか判定する
+    #[doc(alias = "accessTokenLifetimeAllowed")]
+    pub fn access_token_lifetime_allowed(&self, lifetime: Duration) -> bool {
+        // session/config/access-token-lifetime: アクセストークンの有効期間は、1秒以上1時間以下とする
+        lifetime.seconds() > Int::new(0) && lifetime.seconds() <= Int::new(3_600)
+    }
+
     /// 利用者のブラウザが認可リクエストを開始する。不正な client_id、redirect_uri、prompt を含む
     #[doc(alias = "startRequestAction")]
     pub fn start_request_action(
@@ -2932,6 +3331,7 @@ impl<E: Externs> Rules<E> {
         if state.requests.contains_key(&params.rid) {
             return StartRequestActionOutcome::NotApplicable;
         }
+        let code_id = self.code_id_of(&params.authorization_code);
         let ctx = Context {
             accounts: state.accounts.clone(),
             session: if state.sessions.contains_key(&params.browser) {
@@ -2957,15 +3357,15 @@ impl<E: Externs> Rules<E> {
             request_object: params.request_object,
             malformed: params.malformed,
         };
-        let started = self.start_request(&submitted, &ctx, state.clock, &params.code_id, &state.settings);
+        let started = self.start_request(&submitted, &ctx, state.clock, &code_id, &state.settings);
         match started.code {
             Some(code) => {
-                if state.codes.contains_key(&params.code_id) {
+                if state.codes.contains_key(&code_id) {
                     StartRequestActionOutcome::NotApplicable
                 } else {
                     StartRequestActionOutcome::Applied(SessionState {
                         requests: state.requests.put(params.rid.clone(), started.request),
-                        codes: state.codes.put(params.code_id.clone(), code),
+                        codes: state.codes.put(code_id.clone(), code),
                         ..state.clone()
                     })
                 }
@@ -3115,6 +3515,7 @@ impl<E: Externs> Rules<E> {
         if !state.requests.contains_key(&params.rid) {
             return CompleteActionOutcome::NotApplicable;
         }
+        let code_id = self.code_id_of(&params.authorization_code);
         let req = &state.requests[&params.rid];
         let ctx = Context {
             accounts: state.accounts.clone(),
@@ -3125,15 +3526,15 @@ impl<E: Externs> Rules<E> {
             },
             consents: state.consents.clone(),
         };
-        match self.complete_request(req, &ctx, state.clock, &params.code_id) {
+        match self.complete_request(req, &ctx, state.clock, &code_id) {
             Ok(completed) => match completed.code {
                 Some(code) => {
-                    if state.codes.contains_key(&params.code_id) {
+                    if state.codes.contains_key(&code_id) {
                         CompleteActionOutcome::NotApplicable
                     } else {
                         CompleteActionOutcome::Applied(SessionState {
                             requests: state.requests.put(params.rid.clone(), completed.request),
-                            codes: state.codes.put(params.code_id.clone(), code),
+                            codes: state.codes.put(code_id.clone(), code),
                             ..state.clone()
                         })
                     }
@@ -3169,21 +3570,22 @@ impl<E: Externs> Rules<E> {
         if !state.codes.contains_key(&params.code_id) {
             return ExchangeActionOutcome::NotApplicable;
         }
-        let code = &state.codes[&params.code_id];
         let input = ExchangeInput {
             client: params.client.clone(),
             credentials: params.credentials.clone(),
             redirect_uri: params.uri.clone(),
             verifier: params.verifier.clone(),
         };
-        match self.exchange_code(code, &input, state.clock, &params.token_id, &params.code_id) {
+        let token_id = self.token_id_of(&params.access_token);
+        let code = &state.codes[&params.code_id];
+        match self.exchange_code(code, &input, state.clock, &token_id, &params.code_id) {
             Ok(granted) => {
-                if state.tokens.contains_key(&params.token_id) {
+                if state.tokens.contains_key(&token_id) {
                     ExchangeActionOutcome::NotApplicable
                 } else {
                     ExchangeActionOutcome::Applied(SessionState {
                         codes: state.codes.put(params.code_id.clone(), granted.code),
-                        tokens: state.tokens.put(params.token_id.clone(), granted.token),
+                        tokens: state.tokens.put(token_id.clone(), granted.token),
                         ..state.clone()
                     })
                 }

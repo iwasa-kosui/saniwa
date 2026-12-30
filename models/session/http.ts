@@ -1,15 +1,17 @@
 import {
-  applies, arm, because, bool, boolT, byDecision, constant, constraint, err, fn0, fn1, fn2, ifElse, int, intT, matchEnum, matchOption, matchSum, none, ok, optionOf, partial, resultOf, setLit, setOf, some,
+  applies, arm, because, bool, boolT, byDecision, constant, constraint, err, fn0, fn1, fn2, fn3, ifElse, int, intT, matchEnum, matchOption, matchSum, none, ok, optionOf, partial, resultOf, setLit, setOf, some,
 } from "../../src/dsl/core.ts";
 import type { FnSpec, P, T } from "../../src/dsl/core.ts";
+import { addressClaims, emailClaims, phoneClaims, profileClaims, subjectClaims } from "./claims.ts";
 import { clientAuthenticated } from "./client-auth.ts";
 import * as dec from "./decisions.ts";
 import { issuer, plainHttpsUri } from "./id-token.ts";
 import { supportedChallengeMethods, supportedResponseTypes, supportedScopes } from "./parameters.ts";
 import * as rq from "./requirements.ts";
+import { codeIdOf } from "./secrets.ts";
 import {
-  AuthorizationRedirect, AuthorizationResponse, AuthorizationResult, AuthRequest, ClientState, Endpoints, ErrorCode, ErrorPage, ExchangeError, ExchangeInput, GrantTypeParam,
-  HeaderValue, MetadataValue, NoRedirectReason, ProviderMetadata, RedirectError, ScopeToken, ServerUri, TokenError, TokenErrorResponse, TokenId, TokenParams,
+  AccessToken, AuthorizationCode, AuthorizationRedirect, AuthorizationResponse, AuthorizationResult, AuthRequest, ClientState, Endpoints, ErrorCode, ErrorPage, ExchangeError, ExchangeInput, GrantTypeParam,
+  HeaderValue, MetadataValue, NoRedirectReason, PageReason, ProviderMetadata, RedirectError, ServerUri, Token, TokenError, TokenErrorResponse, TokenParams,
   TokenRequest, TokenResponse,
 } from "./types.ts";
 
@@ -56,11 +58,6 @@ export const bearer = constant("bearer", HeaderValue, HeaderValue.lit("Bearer"),
   title: "アクセストークンの種類を Bearer とする",
   basis: [applies(rq.coreTokenTypeBearer)],
 });
-export const grantedScope = constant("grantedScope", ScopeToken, ScopeToken.lit("openid"), {
-  id: "session/http/granted-scope",
-  title: "トークン応答の scope を openid とする",
-  basis: [applies(rq.rfcTokenScope), byDecision(dec.grantedScope)],
-});
 export const supportedGrantTypes = constant("supportedGrantTypes", setOf(GrantTypeParam), setLit(GrantTypeParam, GrantTypeParam.lit("authorization_code")), {
   id: "session/support/grant-types",
   title: "対応する grant_type を authorization_code だけとする",
@@ -87,6 +84,7 @@ export const endpoints = constant(
   Endpoints.make({
     authorization: ServerUri.lit("https://op.example/authorize"),
     token: ServerUri.lit("https://op.example/token"),
+    userInfo: ServerUri.lit("https://op.example/userinfo"),
     jwks: ServerUri.lit("https://op.example/jwks"),
   }),
   {
@@ -108,6 +106,7 @@ export const endpointsAllowed = fn1(
         basis: [
           applies(rq.discoveryAuthorizationHttps),
           applies(rq.discoveryTokenHttps),
+          applies(rq.discoveryUserInfoHttps),
           applies(rq.discoveryJwksHttps),
           byDecision(dec.serverUris),
           byDecision(dec.distinctEndpoints),
@@ -116,10 +115,14 @@ export const endpointsAllowed = fn1(
       },
       plainHttpsUri.call(given.get("authorization"))
         .and(plainHttpsUri.call(given.get("token")))
+        .and(plainHttpsUri.call(given.get("userInfo")))
         .and(plainHttpsUri.call(given.get("jwks")))
         .and(given.get("authorization").neq(given.get("token")))
+        .and(given.get("authorization").neq(given.get("userInfo")))
         .and(given.get("authorization").neq(given.get("jwks")))
-        .and(given.get("token").neq(given.get("jwks"))),
+        .and(given.get("token").neq(given.get("userInfo")))
+        .and(given.get("token").neq(given.get("jwks")))
+        .and(given.get("userInfo").neq(given.get("jwks"))),
     ),
 );
 
@@ -190,19 +193,60 @@ export const redirectOf = fn2(
 
 export const errorPage = fn1(
   spec("errorPage", "宛先を信頼できない認可リクエストへの、リダイレクトを伴わない応答を作る"),
-  param("reason", NoRedirectReason),
+  param("reason", PageReason),
   ErrorPage,
   (reason) => ErrorPage.make({ status: badRequestStatus, reason }),
 );
 
-export const authorizationResponse = fn1(
-  spec("authorizationResponse", "認可リクエストの状態から、ブラウザに返す応答を決める。操作待ちなら、画面を出すことを求める"),
+export const pageReasonOf = fn1(
+  spec("pageReasonOf", "リダイレクトできない失敗の理由を、画面に示す理由にする"),
+  param("reason", NoRedirectReason),
+  PageReason,
+  (reason) =>
+    matchEnum(reason, {
+      UnknownClient: () => PageReason.of("UnknownClient"),
+      MismatchedRedirectUri: () => PageReason.of("MismatchedRedirectUri"),
+    }, {
+      id: "session/http/page-reason",
+      title: "リダイレクトできない失敗の理由を、そのまま画面に示す",
+      basis: [byDecision(dec.errorPageStatus)],
+    }),
+);
+
+export const authorizationResponse = fn2(
+  spec("authorizationResponse", "認可リクエストの状態から、ブラウザに返す応答を決める。操作待ちなら、画面を出すことを求める。issued には、この操作で発行した認可コードを渡す"),
   param("req", AuthRequest),
+  param("issued", optionOf(AuthorizationCode)),
   AuthorizationResponse,
-  (req) =>
+  (req, issued) =>
     matchSum(req.get("state"), {
       Pending: arm("pending", (pending) => AuthorizationResponse.of("Interact", pending)),
-      Issued: arm("codeId", (codeId) => AuthorizationResponse.of("Redirect", redirectOf.call(req, AuthorizationResult.of("CodeIssued", codeId)))),
+      Issued: arm("codeId", (codeId) => {
+        const completed = AuthorizationResponse.of("ShowError", errorPage.call(PageReason.of("AlreadyCompleted")));
+        return matchOption(issued, {
+          Some: arm("code", (code) =>
+            ifElse(
+              constraint(
+                {
+                  id: "session/http/issued-code",
+                  title: "返す認可コードは、このリクエストに発行したものに限る",
+                  basis: [byDecision(dec.codeShownOnce)],
+                },
+                codeIdOf.call(code).eq(codeId),
+              ),
+              AuthorizationResponse.of("Redirect", redirectOf.call(req, AuthorizationResult.of("CodeIssued", code))),
+              completed,
+            )),
+          None: because(
+            {
+              id: "session/http/already-completed",
+              title: "発行した操作の応答でなければ、認可コードを返さず、完了したことを示す",
+              basis: [byDecision(dec.codeShownOnce), byDecision(dec.storedDigests)],
+            },
+            () => completed,
+          ),
+        });
+      }),
       Failed: arm("failure", (failure) =>
         matchSum(failure, {
           Redirected: because(
@@ -219,7 +263,7 @@ export const authorizationResponse = fn1(
               title: "宛先を信頼できない失敗は、リダイレクトせずに返す",
               basis: [applies(rq.rfcRedirectErrorNoRedirect), byDecision(dec.errorPageStatus)],
             },
-            arm("reason", (reason) => AuthorizationResponse.of("ShowError", errorPage.call(reason))),
+            arm("reason", (reason) => AuthorizationResponse.of("ShowError", errorPage.call(pageReasonOf.call(reason)))),
           ),
         })),
     }, {
@@ -274,7 +318,7 @@ export const checkTokenRequest = fn1(
                         Some: arm("uri", (uri) =>
                           ok(
                             TokenRequest.make({
-                              code,
+                              code: codeIdOf.call(code),
                               input: ExchangeInput.make({ client, credentials: params.get("credentials"), redirectUri: uri, verifier: params.get("verifier") }),
                             }),
                             TokenError,
@@ -363,12 +407,22 @@ export const tokenErrorResponse = fn1(
   },
 );
 
-export const tokenResponse = fn1(
+export const tokenResponse = fn3(
   spec("tokenResponse", "成功したトークン応答のうち、ID Token の署名を除く部分を作る"),
-  param("tokenId", TokenId),
+  param("accessToken", AccessToken),
+  param("token", Token),
+  param("now", intT),
   TokenResponse,
-  (tokenId) =>
-    TokenResponse.make({ status: successStatus, accessToken: tokenId, tokenType: bearer, scope: grantedScope, cacheControl: noStore, pragma: noCache }),
+  (accessToken, token, now) =>
+    TokenResponse.make({
+      status: successStatus,
+      accessToken,
+      tokenType: bearer,
+      expiresIn: token.get("expiresAt").sub(now),
+      scope: token.get("scopes"),
+      cacheControl: noStore,
+      pragma: noCache,
+    }),
 );
 
 const metadataValues = (...values: readonly string[]) => setLit(MetadataValue, ...values.map((v) => MetadataValue.lit(v)));
@@ -381,8 +435,10 @@ export const providerMetadata = fn0(
       issuer,
       authorizationEndpoint: endpoints.get("authorization"),
       tokenEndpoint: endpoints.get("token"),
+      userinfoEndpoint: endpoints.get("userInfo"),
       jwksUri: endpoints.get("jwks"),
       scopesSupported: supportedScopes,
+      claimsSupported: subjectClaims.union(profileClaims).union(emailClaims).union(addressClaims).union(phoneClaims),
       responseTypesSupported: supportedResponseTypes,
       responseModesSupported: metadataValues("query"),
       grantTypesSupported: supportedGrantTypes,
@@ -398,12 +454,12 @@ export const providerMetadata = fn0(
 );
 
 export const httpConsts = [
-  redirectStatus, successStatus, badRequestStatus, unauthorizedStatus, clientChallenge, noStore, noCache, bearer, grantedScope, supportedGrantTypes, signingAlgorithms,
+  redirectStatus, successStatus, badRequestStatus, unauthorizedStatus, clientChallenge, noStore, noCache, bearer, supportedGrantTypes, signingAlgorithms,
   issInResponseSupported, requestObjectSupported, endpoints,
 ] as const;
 
 export const httpFns = [
-  endpointsAllowed, errorCodeOf, echoedState, redirectOf, errorPage, authorizationResponse, checkTokenRequest, tokenErrorOf, tokenErrorResponse, tokenResponse, providerMetadata,
+  endpointsAllowed, errorCodeOf, echoedState, redirectOf, errorPage, pageReasonOf, authorizationResponse, checkTokenRequest, tokenErrorOf, tokenErrorResponse, tokenResponse, providerMetadata,
 ] as const;
 
 /** HTTP のプラグインが呼ぶ規則。状態を変える操作からは呼ばない */

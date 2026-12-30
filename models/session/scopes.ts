@@ -1,6 +1,6 @@
 import { bool, boolT, defineScope, int, intT, ModelDefinitionError, none, optionOf, scopeValue, setLit, some } from "../../src/dsl/core.ts";
 import type { IdType } from "../../src/dsl/core.ts";
-import { challengeMethodRepresentatives, clientStateRepresentatives, nonceRepresentatives, promptTable, redirectRepresentatives, responseTypeRepresentatives, scopeTable, secretRepresentatives, verifierRepresentatives } from "./abstractions.ts";
+import { accessTokenRepresentatives, challengeMethodRepresentatives, clientStateRepresentatives, codeRepresentatives, nonceRepresentatives, promptTable, redirectRepresentatives, responseTypeRepresentatives, scopeTable, secretRepresentatives, verifierRepresentatives } from "./abstractions.ts";
 import {
   conflictRejected,
   consentPromptHonored,
@@ -70,7 +70,7 @@ import {
   unsupportedParametersRejected,
   webSecureScheme,
 } from "./invariants.ts";
-import { AccountId, BrowserId, ChallengeMethodParam, ClientState, ClientCredentials, ClientId, ClientSecret, CodeId, CodeVerifier, Duration, Nonce, PkceRequirement, PromptParam, RedirectUri, RequestId, RequestObjectUse, ResponseTypeParam, ScopeParam, TokenId } from "./types.ts";
+import { AccessToken, AccountId, AuthorizationCode, BrowserId, ChallengeMethodParam, ClientState, ClientCredentials, ClientId, ClientSecret, CodeVerifier, Duration, Nonce, PkceRequirement, PromptParam, RedirectUri, RequestId, RequestObjectUse, ResponseTypeParam, ScopeParam } from "./types.ts";
 import {
   accountIds,
   browserIds,
@@ -78,7 +78,7 @@ import {
   challengeMethodChoices,
   clientStateChoices,
   clientCandidates,
-  codeIds,
+  codeValues,
   completeAction,
   consentAction,
   credentialChoices,
@@ -101,10 +101,17 @@ import {
   selectAccountAction,
   startRequestAction,
   tick,
-  tokenIds,
+  tokenValues,
   uriChoices,
   verifierChoices,
+  attackerCredentials,
+  attackerVerifiers,
 } from "./world.ts";
+import { attackerExchangeAction, injectCodeAction, leakResponseAction, leakTokenAction } from "./attacker.ts";
+import {
+  bearerRequestChecked, disclosureLimited, injectionPrevented, reachAttackerExchange, reachInjectionWithChosenChallenge, reachInjectionWithoutPkce, reachScopeUpgrade, reachStolenToken, reachTokenExpired, reachUserInfoClaims,
+  stolenCodeUseless,
+} from "./security.ts";
 
 type UriLabel = (typeof redirectRepresentatives)[number][0];
 type VerifierLabel = (typeof verifierRepresentatives)[number][0];
@@ -163,8 +170,8 @@ const valuesOf = (c: Choices) => [
   scopeValue(browserIds, idSet(BrowserId, c.browsers)),
   scopeValue(clientCandidates, idSet(ClientId, c.clients)),
   scopeValue(requestIds, idSet(RequestId, numbered("q", c.requests))),
-  scopeValue(codeIds, idSet(CodeId, numbered("k", c.codes))),
-  scopeValue(tokenIds, idSet(TokenId, numbered("t", c.tokens))),
+  scopeValue(codeValues, setLit(AuthorizationCode, ...codeRepresentatives.slice(0, c.codes).map(([, value]) => AuthorizationCode.lit(value)))),
+  scopeValue(tokenValues, setLit(AccessToken, ...accessTokenRepresentatives.slice(0, c.tokens).map(([, value]) => AccessToken.lit(value)))),
   scopeValue(maxTime, int(c.maxTime)),
   scopeValue(
     maxAgeChoices,
@@ -195,6 +202,8 @@ const valuesOf = (c: Choices) => [
   scopeValue(challengeMethodChoices, setLit(ChallengeMethodParam, ...c.challengeMethods.map((v) => ChallengeMethodParam.lit(v)))),
   scopeValue(requestObjectChoices, setLit(RequestObjectUse, ...c.requestObjects.map((v) => RequestObjectUse.of(v)))),
   scopeValue(malformedChoices, setLit(boolT, ...c.malformed.map((v) => bool(v)))),
+  scopeValue(attackerVerifiers, setLit(optionOf(CodeVerifier), none(CodeVerifier), some(CodeVerifier.lit(concreteOf(verifierRepresentatives, "verifier_a"))))),
+  scopeValue(attackerCredentials, setLit(ClientCredentials, credentialsOf("none"), credentialsOf(["post", "secret_2"]))),
   scopeValue(scenarioChoices, setLit(intT, ...c.scenarios.map((n) => int(n)))),
 ];
 
@@ -684,6 +693,7 @@ export const authorizationResponses = defineScope({
   values: valuesOf({
     ...base,
     clients: ["c1", "cx"],
+    codes: 2,
     uris: ["uri_callback", "uri_attacker"],
     prompts: ["", "none", "login", "none login", "bogus"],
     verifiers: [undefined, "verifier_rfc"],
@@ -696,7 +706,7 @@ export const authorizationResponses = defineScope({
   actions: [startRequestAction],
   invariants: [authorizationResponseBound, metadataConsistent],
   reaches: [reachStateReturned, reachErrorWithState],
-  mutants: ["dropClientState", "redirectWith307", "wrongResponseIssuer", "hideIssuerSupport", "redirectUntrusted"],
+  mutants: ["dropClientState", "redirectWith307", "wrongResponseIssuer", "hideIssuerSupport", "redirectUntrusted", "revealIssuedCode"],
   excluded: [
     "リクエストの開始の1手だけを探索する。操作の後の応答は、同じ規則を使うが、ここでは確認していない。クエリへの符号化は HTTP のプラグインの試験で確認する。access_denied と account_selection_required の応答は、ここでは選ばない",
   ],
@@ -722,8 +732,102 @@ export const tokenResponses = defineScope({
   excluded: ["client_id の無いトークンリクエストと、該当するコードの無い交換は、評価器の単体テストで確認する。JSON への書き出しと ID Token の署名は扱わない"],
 });
 
+export const accessTokenUse = defineScope({
+  name: "accessTokenUse",
+  summary:
+    "アクセストークンの期限と失効と、UserInfo が返すクレーム。求める scope と同意、時刻の経過、コードの再提示による失効、攻撃者によるアクセストークンの入手を組み合わせる",
+  values: valuesOf({
+    ...base,
+    codes: 1,
+    tokens: 2,
+    maxTime: 2,
+    credentials: [["basic", "secret_1"]],
+    scopes: ["openid", "openid profile", "openid email", "openid address phone"],
+    scenarios: [1],
+  }),
+  actions: [tick, startRequestAction, consentAction, completeAction, exchangeAction, leakTokenAction],
+  invariants: [disclosureLimited, bearerRequestChecked, tokenEndpointResponses, consentRequired],
+  reaches: [reachUserInfoClaims, reachTokenExpired, reachStolenToken],
+  mutants: ["ignoreTokenExpiry", "ignoreTokenRevocation", "releaseAllClaims", "neverExpiringToken", "grantUnrequestedScopes", "acceptQueryToken", "wrongExpiresIn"],
+  excluded: [
+    "アカウント、ブラウザ、クライアント、リクエストは1個とする。アクセストークンの有効期間は1、時刻は 0 から 2 までとする。クレームの値と、アカウントの削除は、HTTP のプラグインの試験で確認する",
+  ],
+});
+
+export const scopeConsent = defineScope({
+  name: "scopeConsent",
+  summary: "scope ごとの同意。同意した範囲と異なる scope を求める2つ目のリクエストで、もう一度同意を求める",
+  values: valuesOf({
+    ...base,
+    requests: 2,
+    codes: 2,
+    scopes: ["openid", "openid profile", "openid email"],
+    prompts: ["", "none"],
+    scenarios: [0, 1, 3],
+  }),
+  actions: [startRequestAction, loginAction, consentAction, completeAction],
+  invariants: [consentRequired],
+  reaches: [reachScopeUpgrade],
+  mutants: ["ignoreScopeConsent", "skipConsentCheck"],
+  excluded: ["アカウント、ブラウザ、クライアントは1個とする。時刻は進めない。一部の scope だけに同意する操作は無い"],
+});
+
+export const stolenCode = defineScope({
+  name: "stolenCode",
+  summary:
+    "攻撃者が認可応答を読み、コードを自分で交換する。被害者のブラウザでは、クライアントが始めたリクエストと、攻撃者が code_challenge を選んだリクエストの両方が起きる。公開クライアント、機密クライアント、攻撃者が運用するクライアントを組み合わせる",
+  values: valuesOf({
+    ...base,
+    accounts: ["a1", "a2"],
+    browsers: ["b1", "b2"],
+    clients: ["c1", "c2", "c4"],
+    requests: 2,
+    codes: 2,
+    tokens: 2,
+    uris: ["uri_callback", "uri_callback_slash", "uri_web_loopback"],
+    verifiers: [undefined, "verifier_rfc", "verifier_a"],
+    pkce: ["PublicClients", "AllClients"],
+    scenarios: [5],
+  }),
+  actions: [startRequestAction, leakResponseAction, attackerExchangeAction],
+  invariants: [stolenCodeUseless],
+  reaches: [reachAttackerExchange],
+  mutants: ["stolenCodeWithoutVerifier", "stolenCodeOfAnotherClient", "stolenCodeWithoutClientAuth"],
+  excluded: [
+    "被害者 (a1、b1) と攻撃者 (a2、b2) はログイン済みで、同意も済んでいる。攻撃者が運用するクライアントは c2 で、攻撃者は c2 の client_secret だけを知っている。時刻は進めない。クライアントの code_verifier は漏れないとする",
+  ],
+});
+
+export const codeInjection = defineScope({
+  name: "codeInjection",
+  summary:
+    "攻撃者が知ったコードを、クライアントが応答を待つセッションに注入する。盗んだコードを攻撃者のセッションに入れる場合と、攻撃者のコードを被害者のセッションに入れる場合を、PKCE の有無と組み合わせる",
+  values: valuesOf({
+    ...base,
+    accounts: ["a1", "a2"],
+    browsers: ["b1", "b2"],
+    clients: ["c1", "c4"],
+    requests: 2,
+    codes: 2,
+    tokens: 2,
+    uris: ["uri_callback", "uri_web_loopback"],
+    verifiers: [undefined, "verifier_rfc", "verifier_b"],
+    credentials: ["none", ["basic", "secret_1"]],
+    pkce: ["PublicClients", "AllClients"],
+    scenarios: [5],
+  }),
+  actions: [startRequestAction, leakResponseAction, injectCodeAction],
+  invariants: [injectionPrevented],
+  reaches: [reachInjectionWithoutPkce, reachInjectionWithChosenChallenge],
+  mutants: ["injectWithoutVerifier"],
+  excluded: [
+    "被害者 (a1、b1) と攻撃者 (a2、b2) はログイン済みで、同意も済んでいる。クライアントは、応答を待つセッションの code_verifier と自分の認証情報で交換する。state と nonce によるクライアント側の検証は、モデルに含めない。時刻は進めない",
+  ],
+});
+
 export const scopes = [
   promptNone, promptLogin, promptLoginHint, promptConsent, promptSelectAccount, promptCreate, promptAbsent, promptCombination,
   maxAge, maxAgeTabs, idTokenHint, maxAgeHint, concurrentRequests, foreignBrowser, exchangeBinding, exchangeReplay, invalidRequest,
   redirectUriMatch, redirectUriExchange, clientAuthentication, pkceSettings, idToken, requestParameters, authorizationResponses, tokenResponses,
+  accessTokenUse, scopeConsent, stolenCode, codeInjection,
 ] as const;

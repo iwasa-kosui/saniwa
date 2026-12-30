@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { digestOf } from "../generated/typescript/std.ts";
 import { sessionModule } from "../models/session/index.ts";
 import { evaluateExpr, evaluateFn, key, referenceExterns } from "../src/eval/eval.ts";
 import type { Value } from "../src/eval/eval.ts";
@@ -8,8 +9,9 @@ const tag = (name: string, payload?: Value): Value =>
   payload === undefined ? { kind: "variant", tag: name } : { kind: "variant", tag: name, payload };
 const record = (fields: Readonly<Record<string, Value>>): Value => ({ kind: "record", fields });
 
-const secret1 = "secret-of-client-1";
-const secret2 = "secret-of-client-2";
+const secret1 = "secret-of-client-1-abcdefghijklmnopqrstuvwx";
+const secret2 = "secret-of-client-2-abcdefghijklmnopqrstuvwx";
+const digest1 = digestOf(secret1);
 const basic = (secret: string) => tag("BasicCredentials", secret);
 const post = (secret: string) => tag("PostCredentials", secret);
 const absent = tag("NoCredentials");
@@ -55,6 +57,7 @@ describe("コードの交換とクライアント認証の順序", () => {
       codeChallenge: tag("Some", run("s256Challenge", [verifier])),
       nonce: tag("None"),
       authTime: 0,
+      scopes: { kind: "set", items: ["openid"] },
       expiresAt: 2,
       state,
     });
@@ -90,9 +93,9 @@ describe("登録時の規則: ネイティブクライアントの認証情報",
 
   it("ネイティブクライアントは認証情報を登録できない。web は登録できる", () => {
     for (const method of ["SecretBasic", "SecretPost"]) {
-      expect(violations(tag("Some", tag("Native")), tag(method, secret1))).toEqual(["session/registration/native-public-client"]);
-      expect(violations(tag("Some", tag("Web")), tag(method, secret1))).toEqual([]);
-      expect(violations(tag("None"), tag(method, secret1))).toEqual([]);
+      expect(violations(tag("Some", tag("Native")), tag(method, digest1))).toEqual(["session/registration/native-public-client"]);
+      expect(violations(tag("Some", tag("Web")), tag(method, digest1))).toEqual([]);
+      expect(violations(tag("None"), tag(method, digest1))).toEqual([]);
     }
     expect(violations(tag("Some", tag("Native")), tag("NoAuthentication"))).toEqual([]);
   });
@@ -120,8 +123,8 @@ describe("PKCE の設定", () => {
   it("公開クライアントには常に必須で、機密クライアントには設定で選ぶ", () => {
     for (const pkce of ["PublicClients", "AllClients"]) expect(required(pkce, tag("NoAuthentication")), pkce).toBe(true);
     for (const method of ["SecretBasic", "SecretPost"]) {
-      expect(required("AllClients", tag(method, secret1))).toBe(true);
-      expect(required("PublicClients", tag(method, secret1))).toBe(false);
+      expect(required("AllClients", tag(method, digest1))).toBe(true);
+      expect(required("PublicClients", tag(method, digest1))).toBe(false);
     }
   });
 
@@ -130,7 +133,7 @@ describe("PKCE の設定", () => {
     const ctx = record({
       accounts: { kind: "set", items: ["a1"] },
       session: { kind: "map", entries: [["a1", 0]] },
-      consents: { kind: "set", items: [record({ account: "a1", client })] },
+      consents: { kind: "set", items: [record({ account: "a1", client, scope: "openid" })] },
     });
     const started = run("startRequest", [params, ctx, 0, "k1", settings(pkce)]);
     if (typeof started !== "object" || !("kind" in started) || started.kind !== "record") throw new Error("レコードではありません");

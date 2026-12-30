@@ -18,12 +18,17 @@ var browserIdCodec = entries.Text(session.ParseBrowserId, session.BrowserId.Stri
 
 var clientIdCodec = entries.Text(session.ParseClientId, session.ClientId.String)
 
+var scopeTokenCodec = entries.Text(session.ParseScopeToken, session.ScopeToken.String)
+
 var consentCodec = entries.Record(
 	entries.Field("account", accountIdCodec, func(r *session.Consent) *session.AccountId {
 		return &r.Account
 	}),
 	entries.Field("client", clientIdCodec, func(r *session.Consent) *session.ClientId {
 		return &r.Client
+	}),
+	entries.Field("scope", scopeTokenCodec, func(r *session.Consent) *session.ScopeToken {
+		return &r.Scope
 	}),
 )
 
@@ -111,6 +116,9 @@ var authRequestCodec = entries.Record(
 	entries.Field("redirectUri", redirectUriCodec, func(r *session.AuthRequest) *session.RedirectUri {
 		return &r.RedirectUri
 	}),
+	entries.Field("scopes", entries.Set(scopeTokenCodec), func(r *session.AuthRequest) *value.Set[session.ScopeToken] {
+		return &r.Scopes
+	}),
 	entries.Field("prompts", entries.Set(promptCodec), func(r *session.AuthRequest) *value.Set[session.Prompt] {
 		return &r.Prompts
 	}),
@@ -160,6 +168,9 @@ var codeCodec = entries.Record(
 	}),
 	entries.Field("nonce", entries.Option(nonceCodec), func(r *session.Code) *value.Option[session.Nonce] {
 		return &r.Nonce
+	}),
+	entries.Field("scopes", entries.Set(scopeTokenCodec), func(r *session.Code) *value.Set[session.ScopeToken] {
+		return &r.Scopes
 	}),
 	entries.Field("authTime", entries.Int, func(r *session.Code) *value.Int {
 		return &r.AuthTime
@@ -212,6 +223,12 @@ var tokenCodec = entries.Record(
 	}),
 	entries.Field("client", clientIdCodec, func(r *session.Token) *session.ClientId {
 		return &r.Client
+	}),
+	entries.Field("scopes", entries.Set(scopeTokenCodec), func(r *session.Token) *value.Set[session.ScopeToken] {
+		return &r.Scopes
+	}),
+	entries.Field("expiresAt", entries.Int, func(r *session.Token) *value.Int {
+		return &r.ExpiresAt
 	}),
 	entries.Field("idToken", idTokenClaimsCodec, func(r *session.Token) *session.IdTokenClaims {
 		return &r.IdToken

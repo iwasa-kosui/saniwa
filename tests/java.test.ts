@@ -6,7 +6,7 @@ import { afterAll, describe, expect, it, vi } from "vitest";
 import * as typescriptRuntime from "../generated/typescript/runtime.ts";
 import * as session from "../generated/typescript/session.ts";
 import { sqliteDb } from "../generated/typescript/sqlite.ts";
-import { createProvider, standardPlugins } from "../generated/typescript/standard.ts";
+import { createProvider, standardExterns, standardPlugins } from "../generated/typescript/standard.ts";
 import { entryStore, seed, tables as typescriptTables } from "../generated/typescript/storage.ts";
 import { sessionModule } from "../models/session/index.ts";
 import { mutants } from "../models/session/mutants.ts";
@@ -171,7 +171,7 @@ describe("Java の生成物", () => {
 
   it("検査用の履歴だけに使う関数を除き、すべての関数を含む", () => {
     expect(omittedFunctions).toEqual(["doneOf", "authenticatedOf", "eventsOf", "issuanceOf", "grantOf"]);
-    expect(operations).toEqual(sessionModule.actions.map((x) => x.name as string).filter((name) => name !== "tick"));
+    expect(operations).toEqual(sessionModule.actions.filter((x) => x.attacker !== true).map((x) => x.name as string).filter((name) => name !== "tick"));
     expect([...functions, ...omittedFunctions].sort()).toEqual(model.fns.map((f) => f.name as string).sort());
     const all: Value = { kind: "list", items: [...functions, ...(other.ok ? other.value.functions : [])].sort() };
     expect(ask([{ fn: "$functions", args: [] }])).toEqual([key(all)]);
@@ -475,7 +475,7 @@ describe("要素ごとの保存先", () => {
   };
 
   const presented = {
-    client, uri, credentials: session.ClientCredentials.BasicCredentials(session.ClientSecret.from("secret-of-client-1")),
+    client, uri, credentials: session.ClientCredentials.BasicCredentials(session.ClientSecret.from("secret-of-client-1-abcdefghijklmnopqrstuvwx")),
     verifier: typescriptRuntime.some(session.CodeVerifier.from("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk")),
   };
   const issued = async (db: ReturnType<typeof sqliteDb>) => {
@@ -487,7 +487,8 @@ describe("要素ごとの保存先", () => {
     });
     await provider.loginAction({ rid, actor: browser, account });
     await provider.consentAction({ rid, actor: browser });
-    const { params: { codeId } } = await provider.completeAction({ rid });
+    const { params: { authorizationCode } } = await provider.completeAction({ rid });
+    const codeId = standardExterns.digestCode(authorizationCode);
     return { provider, codeId };
   };
 

@@ -3,17 +3,17 @@ package saniwa.session;
 
 import java.util.Objects;
 
-public record CompleteActionInput(RequestId rid, CodeId codeId) {
+public record CompleteActionInput(RequestId rid, AuthorizationCode authorizationCode) {
   public CompleteActionInput {
     Objects.requireNonNull(rid, "rid");
-    Objects.requireNonNull(codeId, "codeId");
+    Objects.requireNonNull(authorizationCode, "authorizationCode");
   }
 
   public CompleteActionInput withRid(RequestId rid) {
-    return new CompleteActionInput(rid, codeId);
+    return new CompleteActionInput(rid, authorizationCode);
   }
 
-  public CompleteActionInput withCodeId(CodeId codeId) {
-    return new CompleteActionInput(rid, codeId);
+  public CompleteActionInput withAuthorizationCode(AuthorizationCode authorizationCode) {
+    return new CompleteActionInput(rid, authorizationCode);
   }
 }

@@ -3,6 +3,7 @@ import type { FnSpec, P, T } from "../../src/dsl/core.ts";
 import * as dec from "./decisions.ts";
 import { registeredClients } from "./redirect-uri.ts";
 import * as rq from "./requirements.ts";
+import { secretDigestOf } from "./secrets.ts";
 import { ClientAuthentication, ClientCredentials, ClientId, OpSettings, PkceRequirement } from "./types.ts";
 
 const param = <A>(name: string, t: T<A>): P<A> => [name, t];
@@ -32,7 +33,7 @@ export const credentialsMatch = fn2(
           },
           presented.eq(ClientCredentials.of("NoCredentials")),
         ),
-      SecretBasic: arm("basicSecret", (secret) =>
+      SecretBasic: arm("basicDigest", (digest) =>
         constraint(
           {
             id: "session/client-auth/basic",
@@ -49,11 +50,11 @@ export const credentialsMatch = fn2(
           },
           matchSum(presented, {
             NoCredentials: () => bool(false),
-            BasicCredentials: arm("basic", (value) => value.eq(secret)),
+            BasicCredentials: arm("basic", (value) => secretDigestOf.call(value).eq(digest)),
             PostCredentials: () => bool(false),
           }),
         )),
-      SecretPost: arm("postSecret", (secret) =>
+      SecretPost: arm("postDigest", (digest) =>
         constraint(
           {
             id: "session/client-auth/post",
@@ -71,7 +72,7 @@ export const credentialsMatch = fn2(
           matchSum(presented, {
             NoCredentials: () => bool(false),
             BasicCredentials: () => bool(false),
-            PostCredentials: arm("post", (value) => value.eq(secret)),
+            PostCredentials: arm("post", (value) => secretDigestOf.call(value).eq(digest)),
           }),
         )),
     }),

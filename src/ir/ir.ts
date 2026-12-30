@@ -197,6 +197,8 @@ export type ActionStep =
 export type ActionDef = {
   readonly name: Ident;
   readonly summary: string;
+  // 攻撃者の動作。検査だけに使い、実装には生成しない
+  readonly attacker?: true;
   readonly binds: readonly Binding[];
   readonly steps: readonly ActionStep[];
 };

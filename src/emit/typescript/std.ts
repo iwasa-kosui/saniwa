@@ -12,6 +12,9 @@ export const asciiBytes = (text: string): Uint8Array => {
 export const sha256 = (input: Uint8Array): Uint8Array => new Uint8Array(createHash("sha256").update(input).digest());
 export const base64url = (input: Uint8Array): string => Buffer.from(input).toString("base64url");
 
+/** 秘密の値の代わりに保存する、SHA-256 のダイジェスト */
+export const digestOf = (text: string): string => base64url(sha256(asciiBytes(text)));
+
 /** 暗号用の乱数から作る、256ビットの識別子 */
 export const randomId = (): string => base64url(new Uint8Array(randomBytes(32)));
 

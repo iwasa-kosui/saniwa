@@ -69,7 +69,7 @@ const planAction = (d: Definitions, a: ActionDef, cone: ReadonlySet<Ident>): Act
   const steps = pruneSteps(a.steps, cone);
   const binds = Definitions.keepBindings(d, a.binds, stepExprs(steps));
   const reads = Definitions.uses(d, [...stepExprs(steps), ...binds.map(bindingExpr)]).vars;
-  return { action: { name: a.name, summary: a.summary, binds, steps }, reads };
+  return { action: { ...a, binds, steps }, reads };
 };
 
 const stutterBase = "stutter";

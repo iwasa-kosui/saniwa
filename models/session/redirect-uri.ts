@@ -40,7 +40,7 @@ import {
   ClientAuthentication,
   ClientId,
   ClientRegistration,
-  ClientSecret,
+  SecretDigest,
   RedirectUri,
   registrationKit,
   HostLabel,
@@ -70,7 +70,7 @@ export const registeredClients = constant(
       ClientRegistration.make({
         applicationType: none(ApplicationType),
         redirectUris: setLit(RedirectUri, RedirectUri.lit("https://client.example/callback")),
-        authentication: ClientAuthentication.of("SecretBasic", ClientSecret.lit("secret-of-client-1")),
+        authentication: ClientAuthentication.of("SecretBasic", SecretDigest.lit("SEo5Oba9s6cF06CdL5Qqorx0wpXIDpia33J-AUzdFwQ")),
       }),
     ],
     [
@@ -78,7 +78,7 @@ export const registeredClients = constant(
       ClientRegistration.make({
         applicationType: some(ApplicationType.of("Web")),
         redirectUris: setLit(RedirectUri, RedirectUri.lit("https://client.example/callback/")),
-        authentication: ClientAuthentication.of("SecretPost", ClientSecret.lit("secret-of-client-2")),
+        authentication: ClientAuthentication.of("SecretPost", SecretDigest.lit("vkQFZd9v6QSgA2ovLfLpPJgAY_JFGmmFAZzWD5ZosZ4")),
       }),
     ],
     [

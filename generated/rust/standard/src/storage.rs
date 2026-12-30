@@ -90,14 +90,24 @@ impl Codec for model::ClientId {
     }
 }
 
-impl Codec for model::Consent {
+impl Codec for model::ScopeToken {
     fn write(&self, out: &mut String) {
-        Record::new(out).field("account", &self.account).field("client", &self.client).end();
+        write_text(self.as_str(), out);
     }
 
     fn read(stored: &Value) -> Result<Self, Malformed> {
-        let fields = Fields::of(stored, 2)?;
-        Ok(Self { account: fields.get("account")?, client: fields.get("client")? })
+        Ok(Self::parse(text_of(stored)?)?)
+    }
+}
+
+impl Codec for model::Consent {
+    fn write(&self, out: &mut String) {
+        Record::new(out).field("account", &self.account).field("client", &self.client).field("scope", &self.scope).end();
+    }
+
+    fn read(stored: &Value) -> Result<Self, Malformed> {
+        let fields = Fields::of(stored, 3)?;
+        Ok(Self { account: fields.get("account")?, client: fields.get("client")?, scope: fields.get("scope")? })
     }
 }
 
@@ -347,6 +357,7 @@ impl Codec for model::AuthRequest {
             .field("browser", &self.browser)
             .field("client", &self.client)
             .field("redirectUri", &self.redirect_uri)
+            .field("scopes", &self.scopes)
             .field("prompts", &self.prompts)
             .field("maxAge", &self.max_age)
             .field("idTokenHint", &self.id_token_hint)
@@ -358,11 +369,12 @@ impl Codec for model::AuthRequest {
     }
 
     fn read(stored: &Value) -> Result<Self, Malformed> {
-        let fields = Fields::of(stored, 10)?;
+        let fields = Fields::of(stored, 11)?;
         Ok(Self {
             browser: fields.get("browser")?,
             client: fields.get("client")?,
             redirect_uri: fields.get("redirectUri")?,
+            scopes: fields.get("scopes")?,
             prompts: fields.get("prompts")?,
             max_age: fields.get("maxAge")?,
             id_token_hint: fields.get("idTokenHint")?,
@@ -409,6 +421,7 @@ impl Codec for model::Code {
             .field("redirectUri", &self.redirect_uri)
             .field("codeChallenge", &self.code_challenge)
             .field("nonce", &self.nonce)
+            .field("scopes", &self.scopes)
             .field("authTime", &self.auth_time)
             .field("expiresAt", &self.expires_at)
             .field("state", &self.state)
@@ -416,13 +429,14 @@ impl Codec for model::Code {
     }
 
     fn read(stored: &Value) -> Result<Self, Malformed> {
-        let fields = Fields::of(stored, 8)?;
+        let fields = Fields::of(stored, 9)?;
         Ok(Self {
             account: fields.get("account")?,
             client: fields.get("client")?,
             redirect_uri: fields.get("redirectUri")?,
             code_challenge: fields.get("codeChallenge")?,
             nonce: fields.get("nonce")?,
+            scopes: fields.get("scopes")?,
             auth_time: fields.get("authTime")?,
             expires_at: fields.get("expiresAt")?,
             state: fields.get("state")?,
@@ -490,17 +504,21 @@ impl Codec for model::Token {
             .field("code", &self.code)
             .field("account", &self.account)
             .field("client", &self.client)
+            .field("scopes", &self.scopes)
+            .field("expiresAt", &self.expires_at)
             .field("idToken", &self.id_token)
             .field("state", &self.state)
             .end();
     }
 
     fn read(stored: &Value) -> Result<Self, Malformed> {
-        let fields = Fields::of(stored, 5)?;
+        let fields = Fields::of(stored, 7)?;
         Ok(Self {
             code: fields.get("code")?,
             account: fields.get("account")?,
             client: fields.get("client")?,
+            scopes: fields.get("scopes")?,
+            expires_at: fields.get("expiresAt")?,
             id_token: fields.get("idToken")?,
             state: fields.get("state")?,
         })

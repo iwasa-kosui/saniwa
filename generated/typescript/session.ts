@@ -184,16 +184,18 @@ export const RequestState = {
 export type Consent = $.Brand<{
   readonly account: AccountId;
   readonly client: ClientId;
+  readonly scope: ScopeToken;
 }, "Consent">;
 export const Consent = {
   of: (fields: $.Fields<Consent>): Consent =>
-    ({ account: fields.account, client: fields.client } as Consent),
+    ({ account: fields.account, client: fields.client, scope: fields.scope } as Consent),
 };
 
 export type AuthRequest = $.Brand<{
   readonly browser: BrowserId;
   readonly client: ClientId;
   readonly redirectUri: RedirectUri;
+  readonly scopes: $.ValueSet<ScopeToken>;
   readonly prompts: $.ValueSet<Prompt>;
   readonly maxAge: $.Option<Duration>;
   readonly idTokenHint: $.Option<AccountId>;
@@ -208,6 +210,7 @@ export const AuthRequest = {
       browser: fields.browser,
       client: fields.client,
       redirectUri: fields.redirectUri,
+      scopes: fields.scopes,
       prompts: fields.prompts,
       maxAge: fields.maxAge,
       idTokenHint: fields.idTokenHint,
@@ -260,6 +263,7 @@ export type Code = $.Brand<{
   readonly redirectUri: RedirectUri;
   readonly codeChallenge: $.Option<CodeChallenge>;
   readonly nonce: $.Option<Nonce>;
+  readonly scopes: $.ValueSet<ScopeToken>;
   readonly authTime: $.Int;
   readonly expiresAt: $.Int;
   readonly state: CodeState;
@@ -272,6 +276,7 @@ export const Code = {
       redirectUri: fields.redirectUri,
       codeChallenge: fields.codeChallenge,
       nonce: fields.nonce,
+      scopes: fields.scopes,
       authTime: fields.authTime,
       expiresAt: fields.expiresAt,
       state: fields.state
@@ -282,6 +287,8 @@ export type Token = $.Brand<{
   readonly code: CodeId;
   readonly account: AccountId;
   readonly client: ClientId;
+  readonly scopes: $.ValueSet<ScopeToken>;
+  readonly expiresAt: $.Int;
   readonly idToken: IdTokenClaims;
   readonly state: TokenState;
 }, "Token">;
@@ -291,6 +298,8 @@ export const Token = {
       code: fields.code,
       account: fields.account,
       client: fields.client,
+      scopes: fields.scopes,
+      expiresAt: fields.expiresAt,
       idToken: fields.idToken,
       state: fields.state
     } as Token),
@@ -450,18 +459,18 @@ export const OpSettings = {
     ({ pkce: fields.pkce } as OpSettings),
 };
 
-/** session/client-secret/format: client_secret は1文字以上256文字以下の ASCII の文字列である */
+/** session/client-secret/format: client_secret は43文字以上256文字以下の base64url の文字列である */
 export type ClientSecret = $.Brand<$.Secret, "ClientSecret">;
-export const ClientSecret = $.secretType<ClientSecret>("ClientSecret", { charset: "ascii", minLength: 1, maxLength: 256 });
+export const ClientSecret = $.secretType<ClientSecret>("ClientSecret", { charset: "base64url", minLength: 43, maxLength: 256 });
 
 export type ClientAuthentication =
   | { readonly kind: "NoAuthentication" }
-  | { readonly kind: "SecretBasic"; readonly value: ClientSecret }
-  | { readonly kind: "SecretPost"; readonly value: ClientSecret };
+  | { readonly kind: "SecretBasic"; readonly value: SecretDigest }
+  | { readonly kind: "SecretPost"; readonly value: SecretDigest };
 export const ClientAuthentication = {
   NoAuthentication: { kind: "NoAuthentication" } as ClientAuthentication,
-  SecretBasic: (value: ClientSecret): ClientAuthentication => ({ kind: "SecretBasic", value }),
-  SecretPost: (value: ClientSecret): ClientAuthentication => ({ kind: "SecretPost", value }),
+  SecretBasic: (value: SecretDigest): ClientAuthentication => ({ kind: "SecretBasic", value }),
+  SecretPost: (value: SecretDigest): ClientAuthentication => ({ kind: "SecretPost", value }),
 };
 
 export type ClientCredentials =
@@ -566,10 +575,10 @@ export const TokenError = {
 } as const;
 
 export type AuthorizationResult =
-  | { readonly kind: "CodeIssued"; readonly value: CodeId }
+  | { readonly kind: "CodeIssued"; readonly value: AuthorizationCode }
   | { readonly kind: "ErrorReturned"; readonly value: ErrorCode };
 export const AuthorizationResult = {
-  CodeIssued: (value: CodeId): AuthorizationResult => ({ kind: "CodeIssued", value }),
+  CodeIssued: (value: AuthorizationCode): AuthorizationResult => ({ kind: "CodeIssued", value }),
   ErrorReturned: (value: ErrorCode): AuthorizationResult => ({ kind: "ErrorReturned", value }),
 };
 
@@ -593,7 +602,7 @@ export const AuthorizationRedirect = {
 
 export type ErrorPage = $.Brand<{
   readonly status: $.Int;
-  readonly reason: NoRedirectReason;
+  readonly reason: PageReason;
 }, "ErrorPage">;
 export const ErrorPage = {
   of: (fields: $.Fields<ErrorPage>): ErrorPage =>
@@ -613,7 +622,7 @@ export const AuthorizationResponse = {
 export type TokenParams = $.Brand<{
   readonly malformed: boolean;
   readonly grantType: GrantTypeParam;
-  readonly code: $.Option<CodeId>;
+  readonly code: $.Option<AuthorizationCode>;
   readonly redirectUri: $.Option<RedirectUri>;
   readonly verifier: $.Option<CodeVerifier>;
   readonly client: $.Option<ClientId>;
@@ -643,9 +652,10 @@ export const TokenRequest = {
 
 export type TokenResponse = $.Brand<{
   readonly status: $.Int;
-  readonly accessToken: TokenId;
+  readonly accessToken: AccessToken;
   readonly tokenType: HeaderValue;
-  readonly scope: ScopeToken;
+  readonly expiresIn: $.Int;
+  readonly scope: $.ValueSet<ScopeToken>;
   readonly cacheControl: HeaderValue;
   readonly pragma: HeaderValue;
 }, "TokenResponse">;
@@ -655,6 +665,7 @@ export const TokenResponse = {
       status: fields.status,
       accessToken: fields.accessToken,
       tokenType: fields.tokenType,
+      expiresIn: fields.expiresIn,
       scope: fields.scope,
       cacheControl: fields.cacheControl,
       pragma: fields.pragma
@@ -682,19 +693,27 @@ export const TokenErrorResponse = {
 export type Endpoints = $.Brand<{
   readonly authorization: ServerUri;
   readonly token: ServerUri;
+  readonly userInfo: ServerUri;
   readonly jwks: ServerUri;
 }, "Endpoints">;
 export const Endpoints = {
   of: (fields: $.Fields<Endpoints>): Endpoints =>
-    ({ authorization: fields.authorization, token: fields.token, jwks: fields.jwks } as Endpoints),
+    ({
+      authorization: fields.authorization,
+      token: fields.token,
+      userInfo: fields.userInfo,
+      jwks: fields.jwks
+    } as Endpoints),
 };
 
 export type ProviderMetadata = $.Brand<{
   readonly issuer: ServerUri;
   readonly authorizationEndpoint: ServerUri;
   readonly tokenEndpoint: ServerUri;
+  readonly userinfoEndpoint: ServerUri;
   readonly jwksUri: ServerUri;
   readonly scopesSupported: $.ValueSet<ScopeToken>;
+  readonly claimsSupported: $.ValueSet<ClaimName>;
   readonly responseTypesSupported: $.ValueSet<ResponseTypeParam>;
   readonly responseModesSupported: $.ValueSet<MetadataValue>;
   readonly grantTypesSupported: $.ValueSet<GrantTypeParam>;
@@ -713,8 +732,10 @@ export const ProviderMetadata = {
       issuer: fields.issuer,
       authorizationEndpoint: fields.authorizationEndpoint,
       tokenEndpoint: fields.tokenEndpoint,
+      userinfoEndpoint: fields.userinfoEndpoint,
       jwksUri: fields.jwksUri,
       scopesSupported: fields.scopesSupported,
+      claimsSupported: fields.claimsSupported,
       responseTypesSupported: fields.responseTypesSupported,
       responseModesSupported: fields.responseModesSupported,
       grantTypesSupported: fields.grantTypesSupported,
@@ -727,6 +748,85 @@ export const ProviderMetadata = {
       requestUriParameterSupported: fields.requestUriParameterSupported,
       authorizationResponseIssParameterSupported: fields.authorizationResponseIssParameterSupported
     } as ProviderMetadata),
+};
+
+/** session/authorization-code/format: 認可コードは、256ビットの値を base64url で表した43文字である */
+export type AuthorizationCode = $.Brand<$.Secret, "AuthorizationCode">;
+export const AuthorizationCode = $.secretType<AuthorizationCode>("AuthorizationCode", { charset: "base64url", minLength: 43, maxLength: 43 });
+
+/** session/access-token/format: アクセストークンは、256ビットの値を base64url で表した43文字である */
+export type AccessToken = $.Brand<$.Secret, "AccessToken">;
+export const AccessToken = $.secretType<AccessToken>("AccessToken", { charset: "base64url", minLength: 43, maxLength: 43 });
+
+/** session/browser-secret/format: ブラウザを識別する Cookie の値は、256ビットの値を base64url で表した43文字である */
+export type BrowserSecret = $.Brand<$.Secret, "BrowserSecret">;
+export const BrowserSecret = $.secretType<BrowserSecret>("BrowserSecret", { charset: "base64url", minLength: 43, maxLength: 43 });
+
+/** session/secret-digest/format: client_secret のダイジェストは、SHA-256 の base64url で43文字である */
+export type SecretDigest = $.Brand<string, "SecretDigest">;
+export const SecretDigest = $.stringType<SecretDigest>("SecretDigest", { charset: "base64url", minLength: 43, maxLength: 43 });
+
+/** session/claim-name/format: クレームの名前は1文字以上64文字以下の ASCII の文字列である */
+export type ClaimName = $.Brand<string, "ClaimName">;
+export const ClaimName = $.stringType<ClaimName>("ClaimName", { charset: "ascii", minLength: 1, maxLength: 64 });
+
+export type PageReason = "UnknownClient" | "MismatchedRedirectUri" | "AlreadyCompleted";
+export const PageReason = {
+  UnknownClient: "UnknownClient",
+  MismatchedRedirectUri: "MismatchedRedirectUri",
+  AlreadyCompleted: "AlreadyCompleted"
+} as const;
+
+export type BearerError = "Unauthenticated" | "InvalidRequest" | "InvalidToken";
+export const BearerError = {
+  Unauthenticated: "Unauthenticated",
+  InvalidRequest: "InvalidRequest",
+  InvalidToken: "InvalidToken"
+} as const;
+
+export type PresentedToken =
+  | { readonly kind: "NoToken" }
+  | { readonly kind: "UnreadableToken" }
+  | { readonly kind: "ReadableToken"; readonly value: AccessToken };
+export const PresentedToken = {
+  NoToken: { kind: "NoToken" } as PresentedToken,
+  UnreadableToken: { kind: "UnreadableToken" } as PresentedToken,
+  ReadableToken: (value: AccessToken): PresentedToken => ({ kind: "ReadableToken", value }),
+};
+
+export type BearerParams = $.Brand<{
+  readonly malformed: boolean;
+  readonly token: PresentedToken;
+}, "BearerParams">;
+export const BearerParams = {
+  of: (fields: $.Fields<BearerParams>): BearerParams =>
+    ({ malformed: fields.malformed, token: fields.token } as BearerParams),
+};
+
+export type UserInfo = $.Brand<{
+  readonly status: $.Int;
+  readonly subject: AccountId;
+  readonly claims: $.ValueSet<ClaimName>;
+  readonly cacheControl: HeaderValue;
+}, "UserInfo">;
+export const UserInfo = {
+  of: (fields: $.Fields<UserInfo>): UserInfo =>
+    ({
+      status: fields.status,
+      subject: fields.subject,
+      claims: fields.claims,
+      cacheControl: fields.cacheControl
+    } as UserInfo),
+};
+
+export type BearerErrorResponse = $.Brand<{
+  readonly status: $.Int;
+  readonly challenge: HeaderValue;
+  readonly cacheControl: HeaderValue;
+}, "BearerErrorResponse">;
+export const BearerErrorResponse = {
+  of: (fields: $.Fields<BearerErrorResponse>): BearerErrorResponse =>
+    ({ status: fields.status, challenge: fields.challenge, cacheControl: fields.cacheControl } as BearerErrorResponse),
 };
 
 export type RegistrationRule =
@@ -807,7 +907,7 @@ export type StartRequestActionInput = $.Brand<{
   readonly scope: ScopeParam;
   readonly requestObject: RequestObjectUse;
   readonly malformed: boolean;
-  readonly codeId: CodeId;
+  readonly authorizationCode: AuthorizationCode;
 }, "StartRequestActionInput">;
 export const StartRequestActionInput = {
   of: (fields: $.Fields<StartRequestActionInput>): StartRequestActionInput =>
@@ -827,7 +927,7 @@ export const StartRequestActionInput = {
       scope: fields.scope,
       requestObject: fields.requestObject,
       malformed: fields.malformed,
-      codeId: fields.codeId
+      authorizationCode: fields.authorizationCode
     } as StartRequestActionInput),
 };
 
@@ -939,11 +1039,11 @@ export const CancelActionOutcome = {
 
 export type CompleteActionInput = $.Brand<{
   readonly rid: RequestId;
-  readonly codeId: CodeId;
+  readonly authorizationCode: AuthorizationCode;
 }, "CompleteActionInput">;
 export const CompleteActionInput = {
   of: (fields: $.Fields<CompleteActionInput>): CompleteActionInput =>
-    ({ rid: fields.rid, codeId: fields.codeId } as CompleteActionInput),
+    ({ rid: fields.rid, authorizationCode: fields.authorizationCode } as CompleteActionInput),
 };
 
 export type CompleteActionOutcome =
@@ -979,7 +1079,7 @@ export type ExchangeActionInput = $.Brand<{
   readonly credentials: ClientCredentials;
   readonly uri: RedirectUri;
   readonly verifier: $.Option<CodeVerifier>;
-  readonly tokenId: TokenId;
+  readonly accessToken: AccessToken;
 }, "ExchangeActionInput">;
 export const ExchangeActionInput = {
   of: (fields: $.Fields<ExchangeActionInput>): ExchangeActionInput =>
@@ -989,7 +1089,7 @@ export const ExchangeActionInput = {
       credentials: fields.credentials,
       uri: fields.uri,
       verifier: fields.verifier,
-      tokenId: fields.tokenId
+      accessToken: fields.accessToken
     } as ExchangeActionInput),
 };
 
@@ -1103,8 +1203,50 @@ export const supportedChallengeMethods: $.ValueSet<ChallengeMethodParam> = $.Val
   "S256" as ChallengeMethodParam
 );
 
-/** session/support/scopes: 対応する scope を openid だけとし、メタデータで公開する */
-export const supportedScopes: $.ValueSet<ScopeToken> = $.ValueSet.of<ScopeToken>("openid" as ScopeToken);
+/** session/support/scopes: 対応する scope を openid、profile、email、address、phone とし、メタデータで公開する */
+export const supportedScopes: $.ValueSet<ScopeToken> = $.ValueSet.of<ScopeToken>(
+  "openid" as ScopeToken,
+  "profile" as ScopeToken,
+  "email" as ScopeToken,
+  "address" as ScopeToken,
+  "phone" as ScopeToken
+);
+
+/** session/user-info/profile-claims: profile の scope で返してよいクレームを、Core が定める14個とする */
+export const profileClaims: $.ValueSet<ClaimName> = $.ValueSet.of<ClaimName>(
+  "name" as ClaimName,
+  "family_name" as ClaimName,
+  "given_name" as ClaimName,
+  "middle_name" as ClaimName,
+  "nickname" as ClaimName,
+  "preferred_username" as ClaimName,
+  "profile" as ClaimName,
+  "picture" as ClaimName,
+  "website" as ClaimName,
+  "gender" as ClaimName,
+  "birthdate" as ClaimName,
+  "zoneinfo" as ClaimName,
+  "locale" as ClaimName,
+  "updated_at" as ClaimName
+);
+
+/** session/user-info/email-claims: email の scope で返してよいクレームを、email と email_verified とする */
+export const emailClaims: $.ValueSet<ClaimName> = $.ValueSet.of<ClaimName>(
+  "email" as ClaimName,
+  "email_verified" as ClaimName
+);
+
+/** session/user-info/address-claims: address の scope で返してよいクレームを、address とする */
+export const addressClaims: $.ValueSet<ClaimName> = $.ValueSet.of<ClaimName>("address" as ClaimName);
+
+/** session/user-info/phone-claims: phone の scope で返してよいクレームを、phone_number と phone_number_verified とする */
+export const phoneClaims: $.ValueSet<ClaimName> = $.ValueSet.of<ClaimName>(
+  "phone_number" as ClaimName,
+  "phone_number_verified" as ClaimName
+);
+
+/** session/user-info/subject-claim: scope によらず返すクレームを sub とし、ほかのクレームと合わせてメタデータで公開する */
+export const subjectClaims: $.ValueSet<ClaimName> = $.ValueSet.of<ClaimName>("sub" as ClaimName);
 
 /** session/http/redirect-status: 認可応答のリダイレクトには HTTP 303 を使う */
 export const redirectStatus: $.Int = $.int(303);
@@ -1129,9 +1271,6 @@ export const noCache: HeaderValue = "no-cache" as HeaderValue;
 
 /** session/http/token-type: アクセストークンの種類を Bearer とする */
 export const bearer: HeaderValue = "Bearer" as HeaderValue;
-
-/** session/http/granted-scope: トークン応答の scope を openid とする */
-export const grantedScope: ScopeToken = "openid" as ScopeToken;
 
 /** session/support/grant-types: 対応する grant_type を authorization_code だけとする */
 export const supportedGrantTypes: $.ValueSet<GrantTypeParam> = $.ValueSet.of<GrantTypeParam>(
@@ -1159,12 +1298,22 @@ export type Externs = {
   readonly interpretUri: (uri: RedirectUri) => $.Result<UriParts, UriError>;
   /** 発行者の識別子とエンドポイントの URI を部品に分ける。契約は redirect_uri の解釈と同じである (std.uri.parse) */
   readonly interpretServerUri: (uri: ServerUri) => $.Result<UriParts, UriError>;
+  /** 認可コードのダイジェストを計算する (std.digest) */
+  readonly digestCode: (text: AuthorizationCode) => CodeId;
+  /** アクセストークンのダイジェストを計算する (std.digest) */
+  readonly digestToken: (text: AccessToken) => TokenId;
+  /** ブラウザを識別する Cookie の値のダイジェストを計算する (std.digest) */
+  readonly digestBrowser: (text: BrowserSecret) => BrowserId;
+  /** client_secret のダイジェストを計算する (std.digest) */
+  readonly digestClientSecret: (text: ClientSecret) => SecretDigest;
 };
 
 /** 配備ごとに値を渡す設定 */
 export type Config = {
   /** session/code/lifetime: 認可コードの有効期間を、最長10分以下の2秒とする */
   readonly codeLifetime: Duration;
+  /** session/access-token/lifetime: アクセストークンの有効期間を、1時間以下の1秒とする */
+  readonly accessTokenLifetime: Duration;
   /** session/config/issuer-value: 発行者の識別子を、配備ごとに1つ決める */
   readonly issuer: ServerUri;
   /** session/id-token/lifetime: ID Token の有効期間を1時間とする */
@@ -1178,6 +1327,7 @@ export type Config = {
 /** モデル検査で使う設定。本番では使わない */
 export const modelConfig: Config = {
   codeLifetime: 2 as Duration,
+  accessTokenLifetime: 1 as Duration,
   issuer: "https://op.example" as ServerUri,
   idTokenLifetime: 3600 as Duration,
   registeredClients: $.ValueMap.of<ClientId, ClientRegistration>(
@@ -1186,7 +1336,7 @@ export const modelConfig: Config = {
       ClientRegistration.of({
         applicationType: $.none<ApplicationType>(),
         redirectUris: $.ValueSet.of<RedirectUri>("https://client.example/callback" as RedirectUri),
-        authentication: ClientAuthentication.SecretBasic(ClientSecret.from("secret-of-client-1"))
+        authentication: ClientAuthentication.SecretBasic("SEo5Oba9s6cF06CdL5Qqorx0wpXIDpia33J-AUzdFwQ" as SecretDigest)
       })
     ],
     [
@@ -1194,7 +1344,7 @@ export const modelConfig: Config = {
       ClientRegistration.of({
         applicationType: $.some<ApplicationType>(ApplicationType.Web),
         redirectUris: $.ValueSet.of<RedirectUri>("https://client.example/callback/" as RedirectUri),
-        authentication: ClientAuthentication.SecretPost(ClientSecret.from("secret-of-client-2"))
+        authentication: ClientAuthentication.SecretPost("vkQFZd9v6QSgA2ovLfLpPJgAY_JFGmmFAZzWD5ZosZ4" as SecretDigest)
       })
     ],
     [
@@ -1221,12 +1371,13 @@ export const modelConfig: Config = {
   endpoints: Endpoints.of({
     authorization: "https://op.example/authorize" as ServerUri,
     token: "https://op.example/token" as ServerUri,
+    userInfo: "https://op.example/userinfo" as ServerUri,
     jwks: "https://op.example/jwks" as ServerUri
   }),
 };
 
 export const create = (externs: Externs, config: Config) => {
-  const { codeLifetime, issuer, idTokenLifetime, registeredClients, endpoints } = config;
+  const { codeLifetime, accessTokenLifetime, issuer, idTokenLifetime, registeredClients, endpoints } = config;
 
   /** S256 の code_challenge を code_verifier から計算する */
   const s256Challenge = (verifier: CodeVerifier): CodeChallenge => {
@@ -1237,6 +1388,26 @@ export const create = (externs: Externs, config: Config) => {
   const codeLifetimeAllowed = (lifetime: Duration): boolean => {
     // session/config/code-lifetime: 認可コードの有効期間は、1秒以上10分以下とする
     return ($.seconds(lifetime) > $.int(0)) && ($.seconds(lifetime) <= $.int(600));
+  };
+
+  /** 認可コードから、保存に使う識別子を求める */
+  const codeIdOf = (code: AuthorizationCode): CodeId => {
+    return externs.digestCode(code);
+  };
+
+  /** アクセストークンから、保存に使う識別子を求める */
+  const tokenIdOf = (token: AccessToken): TokenId => {
+    return externs.digestToken(token);
+  };
+
+  /** Cookie の値から、ブラウザの識別子を求める */
+  const browserIdOf = (secret: BrowserSecret): BrowserId => {
+    return externs.digestBrowser(secret);
+  };
+
+  /** client_secret から、登録に使うダイジェストを求める */
+  const secretDigestOf = (secret: ClientSecret): SecretDigest => {
+    return externs.digestClientSecret(secret);
   };
 
   /** redirect_uri が文字列として完全一致するか判定する */
@@ -1489,7 +1660,7 @@ export const create = (externs: Externs, config: Config) => {
         return $.isKind(presented, "NoCredentials");
       }
       case "SecretBasic": {
-        const basicSecret = registered.value;
+        const basicDigest = registered.value;
         // session/client-auth/basic: client_secret_basic のクライアントは、HTTP Basic で送った client_secret が一致する場合だけ受け付ける
         switch (presented.kind) {
           case "NoCredentials": {
@@ -1497,7 +1668,7 @@ export const create = (externs: Externs, config: Config) => {
           }
           case "BasicCredentials": {
             const basic = presented.value;
-            return basic.sameAs(basicSecret);
+            return secretDigestOf(basic) === basicDigest;
           }
           case "PostCredentials": {
             return false;
@@ -1505,7 +1676,7 @@ export const create = (externs: Externs, config: Config) => {
         }
       }
       case "SecretPost": {
-        const postSecret = registered.value;
+        const postDigest = registered.value;
         // session/client-auth/post: client_secret_post のクライアントは、リクエスト本文で送った client_secret が一致する場合だけ受け付ける
         switch (presented.kind) {
           case "NoCredentials": {
@@ -1516,7 +1687,7 @@ export const create = (externs: Externs, config: Config) => {
           }
           case "PostCredentials": {
             const post = presented.value;
-            return post.sameAs(postSecret);
+            return secretDigestOf(post) === postDigest;
           }
         }
       }
@@ -1611,13 +1782,21 @@ export const create = (externs: Externs, config: Config) => {
     });
   };
 
-  /** scope の空白で区切った値に openid があるか判定する。大文字小文字を区別し、ほかの値は無視する */
-  const includesOpenid = (scope: ScopeParam): boolean => {
-    return $.foldList<boolean, ScopeToken>(
+  /** scope の空白で区切った値のうち、対応するものを集める。大文字小文字を区別し、ほかの値は無視する */
+  const requestedScopes = (scope: ScopeParam): $.ValueSet<ScopeToken> => {
+    return $.foldList<$.ValueSet<ScopeToken>, ScopeToken>(
       $.split<ScopeToken>(scope, " "),
-      false,
-      (found, token) => found || (/* session/scope/openid */ (token === ("openid" as ScopeToken)))
+      $.ValueSet.of<ScopeToken>(),
+      (found, token) => (/* session/scope/understood */ supportedScopes.has(token))
+        ? found.union($.ValueSet.of<ScopeToken>(token))
+        : found
     );
+  };
+
+  /** 求められた scope に openid があるか判定する */
+  const includesOpenid = (scopes: $.ValueSet<ScopeToken>): boolean => {
+    // session/scope/openid: 認可リクエストの scope は openid を含む
+    return scopes.has("openid" as ScopeToken);
   };
 
   /** code_challenge があるとき、変換の方法が S256 か判定する。方法が無ければ plain を意味するため、対応しない */
@@ -1650,7 +1829,7 @@ export const create = (externs: Externs, config: Config) => {
       return $.some<RedirectError>(RedirectError.UnsupportedResponseType);
     }
     // session/parameter/scope-openid: scope に openid が無ければ、invalid_scope の失敗にする
-    if (!includesOpenid(params.scope)) {
+    if (!includesOpenid(requestedScopes(params.scope))) {
       return $.some<RedirectError>(RedirectError.InvalidScope);
     }
     if (challengeMethodSupported(params)) {
@@ -1934,13 +2113,18 @@ export const create = (externs: Externs, config: Config) => {
     return prompts.has(Prompt.Consent) && !done.has(Operation.Consent);
   };
 
-  /** 対象アカウントとクライアントの組に既存の同意が無いか判定する */
-  const consentMissing = (consents: $.ValueSet<Consent>, target: $.Option<AccountId>, client: ClientId): boolean => {
+  /** 求められた scope のうち、対象アカウントがクライアントに同意していないものがあるか判定する */
+  const consentMissing = (
+    consents: $.ValueSet<Consent>,
+    target: $.Option<AccountId>,
+    client: ClientId,
+    scopes: $.ValueSet<ScopeToken>
+  ): boolean => {
     switch (target.kind) {
       case "Some": {
         const account = target.value;
-        // session/consent/missing: 対象アカウントとクライアントの組の同意が無ければ、prompt が無くても同意を求める
-        return !consents.has(Consent.of({ account: account, client: client }));
+        // session/consent/missing: 求められた scope のどれかに、対象アカウントとクライアントの組の同意が無ければ、prompt が無くても同意を求める
+        return !scopes.every((scope) => consents.has(Consent.of({ account: account, client: client, scope: scope })));
       }
       case "None": {
         // session/consent/undetermined-needs-consent: 対象アカウントが決まらなければ、同意が必要とする
@@ -1955,9 +2139,10 @@ export const create = (externs: Externs, config: Config) => {
     done: $.ValueSet<Operation>,
     consents: $.ValueSet<Consent>,
     target: $.Option<AccountId>,
-    client: ClientId
+    client: ClientId,
+    scopes: $.ValueSet<ScopeToken>
   ): boolean => {
-    return consentPrompted(prompts, done) || consentMissing(consents, target, client);
+    return consentPrompted(prompts, done) || consentMissing(consents, target, client, scopes);
   };
 
   /** 次に必要な操作を、状態から導出する。順序は create、select_account、login、consent */
@@ -1980,7 +2165,7 @@ export const create = (externs: Externs, config: Config) => {
       return Decision.NeedsOperation(Operation.Login);
     }
     // session/operation-order/consent: login の次に consent を判定する
-    if (needsConsent(prompts, done, ctx.consents, target, req.client)) {
+    if (needsConsent(prompts, done, ctx.consents, target, req.client, req.scopes)) {
       return Decision.NeedsOperation(Operation.Consent);
     }
     // session/target/ready-or-login: 必要な操作が無く対象アカウントが決まっていれば準備完了とし、決まっていなければ認証を求める
@@ -2035,6 +2220,7 @@ export const create = (externs: Externs, config: Config) => {
             redirectUri: req.redirectUri,
             codeChallenge: req.codeChallenge,
             nonce: req.nonce,
+            scopes: req.scopes,
             authTime: authTimeOf(ctx.session, account, now),
             expiresAt: $.add(now, $.seconds(codeLifetime)),
             state: CodeState.Issued
@@ -2070,6 +2256,7 @@ export const create = (externs: Externs, config: Config) => {
             browser: params.browser,
             client: params.client,
             redirectUri: params.redirectUri,
+            scopes: requestedScopes(params.scope),
             prompts: $.ValueSet.of<Prompt>(),
             maxAge: params.maxAge,
             idTokenHint: params.idTokenHint,
@@ -2092,6 +2279,7 @@ export const create = (externs: Externs, config: Config) => {
                 browser: params.browser,
                 client: params.client,
                 redirectUri: params.redirectUri,
+                scopes: requestedScopes(params.scope),
                 prompts: $.ValueSet.of<Prompt>(),
                 maxAge: params.maxAge,
                 idTokenHint: params.idTokenHint,
@@ -2113,6 +2301,7 @@ export const create = (externs: Externs, config: Config) => {
                     browser: params.browser,
                     client: params.client,
                     redirectUri: params.redirectUri,
+                    scopes: requestedScopes(params.scope),
                     prompts: $.ValueSet.of<Prompt>(),
                     maxAge: params.maxAge,
                     idTokenHint: params.idTokenHint,
@@ -2132,6 +2321,7 @@ export const create = (externs: Externs, config: Config) => {
                       browser: params.browser,
                       client: params.client,
                       redirectUri: params.redirectUri,
+                      scopes: requestedScopes(params.scope),
                       prompts: prompts,
                       maxAge: params.maxAge,
                       idTokenHint: params.idTokenHint,
@@ -2151,6 +2341,7 @@ export const create = (externs: Externs, config: Config) => {
                       browser: params.browser,
                       client: params.client,
                       redirectUri: params.redirectUri,
+                      scopes: requestedScopes(params.scope),
                       prompts: prompts,
                       maxAge: params.maxAge,
                       idTokenHint: params.idTokenHint,
@@ -2166,6 +2357,7 @@ export const create = (externs: Externs, config: Config) => {
                   browser: params.browser,
                   client: params.client,
                   redirectUri: params.redirectUri,
+                  scopes: requestedScopes(params.scope),
                   prompts: prompts,
                   maxAge: params.maxAge,
                   idTokenHint: params.idTokenHint,
@@ -2406,7 +2598,7 @@ export const create = (externs: Externs, config: Config) => {
     }
   };
 
-  /** 対象アカウントとクライアントの組の同意を、このリクエスト内で与える */
+  /** 対象アカウントが、クライアントが求めた scope のすべてに、このリクエスト内で同意する */
   const giveConsent = (req: AuthRequest, actor: BrowserId, ctx: Context, now: $.Int): $.Result<Advance, Refusal> => {
     const $1 = acceptOperation(req, actor, ctx, now, Operation.Consent);
     switch ($1.kind) {
@@ -2427,7 +2619,7 @@ export const create = (externs: Externs, config: Config) => {
                 Context.of({
                   ...ctx,
                   consents: ctx.consents.union(
-                    $.ValueSet.of<Consent>(Consent.of({ account: account, client: req.client }))
+                    req.scopes.map((scope) => Consent.of({ account: account, client: req.client, scope: scope }))
                   )
                 }),
                 account,
@@ -2630,6 +2822,8 @@ export const create = (externs: Externs, config: Config) => {
               code: codeId,
               account: code.account,
               client: code.client,
+              scopes: code.scopes,
+              expiresAt: $.add(now, $.seconds(accessTokenLifetime)),
               idToken: idTokenClaimsOf(code, now),
               state: TokenState.Active
             })
@@ -2663,10 +2857,15 @@ export const create = (externs: Externs, config: Config) => {
   /** 設定で渡すエンドポイントが、互いに異なる https の URL で、クエリもフラグメントも userinfo も含まないか判定する */
   const endpointsAllowed = (given: Endpoints): boolean => {
     // session/config/endpoints: エンドポイントは互いに異なる https の URL で、クエリもフラグメントも userinfo も含まない
-    return ((((plainHttpsUri(given.authorization) && plainHttpsUri(given.token)) && plainHttpsUri(given.jwks)) &&
+    return ((((((((plainHttpsUri(given.authorization) && plainHttpsUri(given.token)) &&
+      plainHttpsUri(given.userInfo)) &&
+      plainHttpsUri(given.jwks)) &&
       (given.authorization !== given.token)) &&
+      (given.authorization !== given.userInfo)) &&
       (given.authorization !== given.jwks)) &&
-      (given.token !== given.jwks);
+      (given.token !== given.userInfo)) &&
+      (given.token !== given.jwks)) &&
+      (given.userInfo !== given.jwks);
   };
 
   /** リダイレクトで返すエラーを、error パラメーターの値にする */
@@ -2730,12 +2929,25 @@ export const create = (externs: Externs, config: Config) => {
   };
 
   /** 宛先を信頼できない認可リクエストへの、リダイレクトを伴わない応答を作る */
-  const errorPage = (reason: NoRedirectReason): ErrorPage => {
+  const errorPage = (reason: PageReason): ErrorPage => {
     return ErrorPage.of({ status: badRequestStatus, reason: reason });
   };
 
-  /** 認可リクエストの状態から、ブラウザに返す応答を決める。操作待ちなら、画面を出すことを求める */
-  const authorizationResponse = (req: AuthRequest): AuthorizationResponse => {
+  /** リダイレクトできない失敗の理由を、画面に示す理由にする */
+  const pageReasonOf = (reason: NoRedirectReason): PageReason => {
+    // session/http/page-reason: リダイレクトできない失敗の理由を、そのまま画面に示す
+    switch (reason) {
+      case "UnknownClient": {
+        return PageReason.UnknownClient;
+      }
+      case "MismatchedRedirectUri": {
+        return PageReason.MismatchedRedirectUri;
+      }
+    }
+  };
+
+  /** 認可リクエストの状態から、ブラウザに返す応答を決める。操作待ちなら、画面を出すことを求める。issued には、この操作で発行した認可コードを渡す */
+  const authorizationResponse = (req: AuthRequest, issued: $.Option<AuthorizationCode>): AuthorizationResponse => {
     // session/http/authorization-response: 操作待ちなら画面を求め、コードを発行したか失敗したら、その結果をブラウザに返す
     const $1 = req.state;
     switch ($1.kind) {
@@ -2745,7 +2957,20 @@ export const create = (externs: Externs, config: Config) => {
       }
       case "Issued": {
         const codeId = $1.value;
-        return AuthorizationResponse.Redirect(redirectOf(req, AuthorizationResult.CodeIssued(codeId)));
+        switch (issued.kind) {
+          case "Some": {
+            const code = issued.value;
+            // session/http/issued-code: 返す認可コードは、このリクエストに発行したものに限る
+            if (codeIdOf(code) === codeId) {
+              return AuthorizationResponse.Redirect(redirectOf(req, AuthorizationResult.CodeIssued(code)));
+            }
+            return AuthorizationResponse.ShowError(errorPage(PageReason.AlreadyCompleted));
+          }
+          case "None": {
+            // session/http/already-completed: 発行した操作の応答でなければ、認可コードを返さず、完了したことを示す
+            return AuthorizationResponse.ShowError(errorPage(PageReason.AlreadyCompleted));
+          }
+        }
       }
       case "Failed": {
         const failure = $1.value;
@@ -2760,7 +2985,7 @@ export const create = (externs: Externs, config: Config) => {
           case "NotRedirected": {
             // session/http/no-redirect: 宛先を信頼できない失敗は、リダイレクトせずに返す
             const reason = failure.value;
-            return AuthorizationResponse.ShowError(errorPage(reason));
+            return AuthorizationResponse.ShowError(errorPage(pageReasonOf(reason)));
           }
         }
       }
@@ -2793,7 +3018,7 @@ export const create = (externs: Externs, config: Config) => {
                     const uri = $3.value;
                     return $.ok<TokenRequest, TokenError>(
                       TokenRequest.of({
-                        code: code,
+                        code: codeIdOf(code),
                         input: ExchangeInput.of({
                           client: client,
                           credentials: params.credentials,
@@ -2893,12 +3118,13 @@ export const create = (externs: Externs, config: Config) => {
   };
 
   /** 成功したトークン応答のうち、ID Token の署名を除く部分を作る */
-  const tokenResponse = (tokenId: TokenId): TokenResponse => {
+  const tokenResponse = (accessToken: AccessToken, token: Token, now: $.Int): TokenResponse => {
     return TokenResponse.of({
       status: successStatus,
-      accessToken: tokenId,
+      accessToken: accessToken,
       tokenType: bearer,
-      scope: grantedScope,
+      expiresIn: $.sub(token.expiresAt, now),
+      scope: token.scopes,
       cacheControl: noStore,
       pragma: noCache
     });
@@ -2910,8 +3136,10 @@ export const create = (externs: Externs, config: Config) => {
       issuer: issuer,
       authorizationEndpoint: endpoints.authorization,
       tokenEndpoint: endpoints.token,
+      userinfoEndpoint: endpoints.userInfo,
       jwksUri: endpoints.jwks,
       scopesSupported: supportedScopes,
+      claimsSupported: subjectClaims.union(profileClaims).union(emailClaims).union(addressClaims).union(phoneClaims),
       responseTypesSupported: supportedResponseTypes,
       responseModesSupported: $.ValueSet.of<MetadataValue>("query" as MetadataValue),
       grantTypesSupported: supportedGrantTypes,
@@ -2936,11 +3164,133 @@ export const create = (externs: Externs, config: Config) => {
     });
   };
 
+  /** アクセストークンが失効していないか判定する */
+  const tokenActive = (token: Token): boolean => {
+    // session/access-token/not-revoked: 失効したアクセストークンは使えない
+    const $1 = token.state;
+    switch ($1.kind) {
+      case "Active": {
+        return true;
+      }
+      case "Revoked": {
+        return false;
+      }
+    }
+  };
+
+  /** アクセストークンが有効期限内か判定する */
+  const tokenFresh = (token: Token, now: $.Int): boolean => {
+    // session/access-token/not-expired: 有効期限を過ぎたアクセストークンは使えない
+    return now < token.expiresAt;
+  };
+
+  /** 同意した scope から、UserInfo で返してよいクレームの名前を決める。sub は含めない */
+  const releasedClaims = (scopes: $.ValueSet<ScopeToken>): $.ValueSet<ClaimName> => {
+    return ((/* session/user-info/released-by-profile */ scopes.has("profile" as ScopeToken))
+      ? profileClaims
+      : $.ValueSet.of<ClaimName>()).union(
+      (/* session/user-info/released-by-email */ scopes.has("email" as ScopeToken))
+        ? emailClaims
+        : $.ValueSet.of<ClaimName>()
+    ).union(
+      (/* session/user-info/released-by-address */ scopes.has("address" as ScopeToken))
+        ? addressClaims
+        : $.ValueSet.of<ClaimName>()
+    ).union(
+      (/* session/user-info/released-by-phone */ scopes.has("phone" as ScopeToken))
+        ? phoneClaims
+        : $.ValueSet.of<ClaimName>()
+    );
+  };
+
+  /** UserInfo のリクエストから、アクセストークンの識別子を求める */
+  const checkBearerRequest = (params: BearerParams): $.Result<TokenId, BearerError> => {
+    // session/bearer/malformed: 2つ以上の方法で送られたアクセストークンと、URL で送られたアクセストークンは、使わずに invalid_request の失敗にする
+    if (params.malformed) {
+      return $.err<TokenId, BearerError>(BearerError.InvalidRequest);
+    }
+    const $1 = params.token;
+    switch ($1.kind) {
+      case "NoToken": {
+        // session/bearer/missing: アクセストークンが無ければ、認証されていないリクエストとして扱う
+        return $.err<TokenId, BearerError>(BearerError.Unauthenticated);
+      }
+      case "UnreadableToken": {
+        // session/bearer/unreadable: 形式に合わないアクセストークンは、invalid_token の失敗にする
+        return $.err<TokenId, BearerError>(BearerError.InvalidToken);
+      }
+      case "ReadableToken": {
+        // session/bearer/digest: アクセストークンは、ダイジェストで探す
+        const value = $1.value;
+        return $.ok<TokenId, BearerError>(tokenIdOf(value));
+      }
+    }
+  };
+
+  /** アクセストークンが使えるか確かめ、返してよいクレームを決める。該当するトークンが無ければ None を渡す */
+  const userInfo = (found: $.Option<Token>, now: $.Int): $.Result<UserInfo, BearerError> => {
+    switch (found.kind) {
+      case "Some": {
+        const token = found.value;
+        if (tokenActive(token) && tokenFresh(token, now)) {
+          return $.ok<UserInfo, BearerError>(
+            UserInfo.of({
+              status: successStatus,
+              subject: token.account,
+              claims: releasedClaims(token.scopes),
+              cacheControl: noStore
+            })
+          );
+        }
+        return $.err<UserInfo, BearerError>(BearerError.InvalidToken);
+      }
+      case "None": {
+        // session/user-info/unknown-token: 発行していないアクセストークンは、使えないトークンと同じ invalid_token とする
+        return $.err<UserInfo, BearerError>(BearerError.InvalidToken);
+      }
+    }
+  };
+
+  /** UserInfo のエラーを、状態コードと WWW-Authenticate を持つ応答にする */
+  const bearerErrorResponse = (error: BearerError): BearerErrorResponse => {
+    // session/bearer/error-response: 形式の誤りは HTTP 400、ほかは HTTP 401 とし、どちらも Bearer の WWW-Authenticate を付ける。認証情報が無ければ、エラーコードを付けない
+    switch (error) {
+      case "Unauthenticated": {
+        return BearerErrorResponse.of({
+          status: unauthorizedStatus,
+          challenge: "Bearer realm=\"op\"" as HeaderValue,
+          cacheControl: noStore
+        });
+      }
+      case "InvalidRequest": {
+        return BearerErrorResponse.of({
+          status: badRequestStatus,
+          challenge: "Bearer realm=\"op\", error=\"invalid_request\"" as HeaderValue,
+          cacheControl: noStore
+        });
+      }
+      case "InvalidToken": {
+        return BearerErrorResponse.of({
+          status: unauthorizedStatus,
+          challenge: "Bearer realm=\"op\", error=\"invalid_token\"" as HeaderValue,
+          cacheControl: noStore
+        });
+      }
+    }
+  };
+
+  /** 設定で渡すアクセストークンの有効期間が、許す範囲にあるか判定する */
+  const accessTokenLifetimeAllowed = (lifetime: Duration): boolean => {
+    // session/config/access-token-lifetime: アクセストークンの有効期間は、1秒以上1時間以下とする
+    return ($.seconds(lifetime) > $.int(0)) && ($.seconds(lifetime) <= $.int(3600));
+  };
+
   /** 利用者のブラウザが認可リクエストを開始する。不正な client_id、redirect_uri、prompt を含む */
   const startRequestAction = (state: SessionState, params: StartRequestActionInput): StartRequestActionOutcome => {
     if (state.requests.keys().has(params.rid)) {
       return StartRequestActionOutcome.NotApplicable;
     }
+    const codeId = codeIdOf(params.authorizationCode);
     const ctx = Context.of({
       accounts: state.accounts,
       session: state.sessions.keys().has(params.browser)
@@ -2964,19 +3314,19 @@ export const create = (externs: Externs, config: Config) => {
       requestObject: params.requestObject,
       malformed: params.malformed
     });
-    const started = startRequest(submitted, ctx, state.clock, params.codeId, state.settings);
+    const started = startRequest(submitted, ctx, state.clock, codeId, state.settings);
     const $1 = started.code;
     switch ($1.kind) {
       case "Some": {
         const code = $1.value;
-        if (state.codes.keys().has(params.codeId)) {
+        if (state.codes.keys().has(codeId)) {
           return StartRequestActionOutcome.NotApplicable;
         }
         return StartRequestActionOutcome.Applied(
           SessionState.of({
             ...state,
             requests: state.requests.put(params.rid, started.request),
-            codes: state.codes.put(params.codeId, code)
+            codes: state.codes.put(codeId, code)
           })
         );
       }
@@ -3150,6 +3500,7 @@ export const create = (externs: Externs, config: Config) => {
     if (!state.requests.keys().has(params.rid)) {
       return CompleteActionOutcome.NotApplicable;
     }
+    const codeId = codeIdOf(params.authorizationCode);
     const req = state.requests.get(params.rid);
     const ctx = Context.of({
       accounts: state.accounts,
@@ -3158,7 +3509,7 @@ export const create = (externs: Externs, config: Config) => {
         : $.ValueMap.of<AccountId, $.Int>(),
       consents: state.consents
     });
-    const $1 = completeRequest(req, ctx, state.clock, params.codeId);
+    const $1 = completeRequest(req, ctx, state.clock, codeId);
     switch ($1.kind) {
       case "Ok": {
         const completed = $1.value;
@@ -3166,14 +3517,14 @@ export const create = (externs: Externs, config: Config) => {
         switch ($2.kind) {
           case "Some": {
             const code = $2.value;
-            if (state.codes.keys().has(params.codeId)) {
+            if (state.codes.keys().has(codeId)) {
               return CompleteActionOutcome.NotApplicable;
             }
             return CompleteActionOutcome.Applied(
               SessionState.of({
                 ...state,
                 requests: state.requests.put(params.rid, completed.request),
-                codes: state.codes.put(params.codeId, code)
+                codes: state.codes.put(codeId, code)
               })
             );
           }
@@ -3210,25 +3561,26 @@ export const create = (externs: Externs, config: Config) => {
     if (!state.codes.keys().has(params.codeId)) {
       return ExchangeActionOutcome.NotApplicable;
     }
-    const code = state.codes.get(params.codeId);
     const input = ExchangeInput.of({
       client: params.client,
       credentials: params.credentials,
       redirectUri: params.uri,
       verifier: params.verifier
     });
-    const $1 = exchangeCode(code, input, state.clock, params.tokenId, params.codeId);
+    const tokenId = tokenIdOf(params.accessToken);
+    const code = state.codes.get(params.codeId);
+    const $1 = exchangeCode(code, input, state.clock, tokenId, params.codeId);
     switch ($1.kind) {
       case "Ok": {
         const granted = $1.value;
-        if (state.tokens.keys().has(params.tokenId)) {
+        if (state.tokens.keys().has(tokenId)) {
           return ExchangeActionOutcome.NotApplicable;
         }
         return ExchangeActionOutcome.Applied(
           SessionState.of({
             ...state,
             codes: state.codes.put(params.codeId, granted.code),
-            tokens: state.tokens.put(params.tokenId, granted.token)
+            tokens: state.tokens.put(tokenId, granted.token)
           })
         );
       }
@@ -3255,6 +3607,7 @@ export const create = (externs: Externs, config: Config) => {
   };
 
   $.requireConfig("codeLifetime", codeLifetimeAllowed(codeLifetime));
+  $.requireConfig("accessTokenLifetime", accessTokenLifetimeAllowed(accessTokenLifetime));
   $.requireConfig("registeredClients", registeredClientsAllowed(registeredClients));
   $.requireConfig("issuer", issuerAllowed(issuer));
   $.requireConfig("idTokenLifetime", idTokenLifetimeAllowed(idTokenLifetime));
@@ -3262,6 +3615,10 @@ export const create = (externs: Externs, config: Config) => {
   return {
     s256Challenge,
     codeLifetimeAllowed,
+    codeIdOf,
+    tokenIdOf,
+    browserIdOf,
+    secretDigestOf,
     uriExactMatch,
     parseRedirectUri,
     schemeLabelCount,
@@ -3284,6 +3641,7 @@ export const create = (externs: Externs, config: Config) => {
     idTokenLifetimeAllowed,
     nonceClaimOf,
     idTokenClaimsOf,
+    requestedScopes,
     includesOpenid,
     challengeMethodSupported,
     parameterError,
@@ -3335,12 +3693,20 @@ export const create = (externs: Externs, config: Config) => {
     echoedState,
     redirectOf,
     errorPage,
+    pageReasonOf,
     authorizationResponse,
     checkTokenRequest,
     tokenErrorOf,
     tokenErrorResponse,
     tokenResponse,
     providerMetadata,
+    tokenActive,
+    tokenFresh,
+    releasedClaims,
+    checkBearerRequest,
+    userInfo,
+    bearerErrorResponse,
+    accessTokenLifetimeAllowed,
     startRequestAction,
     selectAccountAction,
     loginAction,

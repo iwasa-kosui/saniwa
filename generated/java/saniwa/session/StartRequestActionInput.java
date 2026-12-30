@@ -20,7 +20,7 @@ public record StartRequestActionInput(
   ScopeParam scope,
   RequestObjectUse requestObject,
   boolean malformed,
-  CodeId codeId
+  AuthorizationCode authorizationCode
 ) {
   public StartRequestActionInput {
     Objects.requireNonNull(rid, "rid");
@@ -37,7 +37,7 @@ public record StartRequestActionInput(
     Objects.requireNonNull(responseType, "responseType");
     Objects.requireNonNull(scope, "scope");
     Objects.requireNonNull(requestObject, "requestObject");
-    Objects.requireNonNull(codeId, "codeId");
+    Objects.requireNonNull(authorizationCode, "authorizationCode");
   }
 
   public StartRequestActionInput withRid(RequestId rid) {
@@ -57,7 +57,7 @@ public record StartRequestActionInput(
       scope,
       requestObject,
       malformed,
-      codeId
+      authorizationCode
     );
   }
 
@@ -78,7 +78,7 @@ public record StartRequestActionInput(
       scope,
       requestObject,
       malformed,
-      codeId
+      authorizationCode
     );
   }
 
@@ -99,7 +99,7 @@ public record StartRequestActionInput(
       scope,
       requestObject,
       malformed,
-      codeId
+      authorizationCode
     );
   }
 
@@ -120,7 +120,7 @@ public record StartRequestActionInput(
       scope,
       requestObject,
       malformed,
-      codeId
+      authorizationCode
     );
   }
 
@@ -141,7 +141,7 @@ public record StartRequestActionInput(
       scope,
       requestObject,
       malformed,
-      codeId
+      authorizationCode
     );
   }
 
@@ -162,7 +162,7 @@ public record StartRequestActionInput(
       scope,
       requestObject,
       malformed,
-      codeId
+      authorizationCode
     );
   }
 
@@ -183,7 +183,7 @@ public record StartRequestActionInput(
       scope,
       requestObject,
       malformed,
-      codeId
+      authorizationCode
     );
   }
 
@@ -204,7 +204,7 @@ public record StartRequestActionInput(
       scope,
       requestObject,
       malformed,
-      codeId
+      authorizationCode
     );
   }
 
@@ -225,7 +225,7 @@ public record StartRequestActionInput(
       scope,
       requestObject,
       malformed,
-      codeId
+      authorizationCode
     );
   }
 
@@ -246,7 +246,7 @@ public record StartRequestActionInput(
       scope,
       requestObject,
       malformed,
-      codeId
+      authorizationCode
     );
   }
 
@@ -267,7 +267,7 @@ public record StartRequestActionInput(
       scope,
       requestObject,
       malformed,
-      codeId
+      authorizationCode
     );
   }
 
@@ -288,7 +288,7 @@ public record StartRequestActionInput(
       scope,
       requestObject,
       malformed,
-      codeId
+      authorizationCode
     );
   }
 
@@ -309,7 +309,7 @@ public record StartRequestActionInput(
       scope,
       requestObject,
       malformed,
-      codeId
+      authorizationCode
     );
   }
 
@@ -330,7 +330,7 @@ public record StartRequestActionInput(
       scope,
       requestObject,
       malformed,
-      codeId
+      authorizationCode
     );
   }
 
@@ -351,11 +351,11 @@ public record StartRequestActionInput(
       scope,
       requestObject,
       malformed,
-      codeId
+      authorizationCode
     );
   }
 
-  public StartRequestActionInput withCodeId(CodeId codeId) {
+  public StartRequestActionInput withAuthorizationCode(AuthorizationCode authorizationCode) {
     return new StartRequestActionInput(
       rid,
       browser,
@@ -372,7 +372,7 @@ public record StartRequestActionInput(
       scope,
       requestObject,
       malformed,
-      codeId
+      authorizationCode
     );
   }
 }

@@ -36,6 +36,10 @@ export const standardExterns: s.Externs = {
       fragment: r.value.fragment.kind === "Some" ? $.some<s.UriFragment>(s.UriFragment.from(r.value.fragment.value)) : $.none<s.UriFragment>(),
     }));
   },
+  digestCode: (text) => s.CodeId.from(std.digestOf(text.reveal())),
+  digestToken: (text) => s.TokenId.from(std.digestOf(text.reveal())),
+  digestBrowser: (text) => s.BrowserId.from(std.digestOf(text.reveal())),
+  digestClientSecret: (text) => s.SecretDigest.from(std.digestOf(text.reveal())),
 };
 
 /** 状態の保存先。update は、読み出しから保存までを、ほかの update と重ならないように行う */
@@ -115,8 +119,8 @@ export const createProvider = (plugins: Plugins, config: s.Config) => {
     });
   return {
     /** 利用者のブラウザが認可リクエストを開始する。不正な client_id、redirect_uri、prompt を含む */
-    startRequestAction: (input: Omit<$.Fields<s.StartRequestActionInput>, "rid" | "codeId">): Promise<Executed<s.StartRequestActionInput, s.StartRequestActionOutcome>> => {
-      const params = s.StartRequestActionInput.of({ ...input, rid: s.RequestId.from(plugins.newId()), codeId: s.CodeId.from(plugins.newId()) });
+    startRequestAction: (input: Omit<$.Fields<s.StartRequestActionInput>, "rid" | "authorizationCode">): Promise<Executed<s.StartRequestActionInput, s.StartRequestActionOutcome>> => {
+      const params = s.StartRequestActionInput.of({ ...input, rid: s.RequestId.from(plugins.newId()), authorizationCode: s.AuthorizationCode.from(plugins.newId()) });
       return execute(params, (state) => core.startRequestAction(state, params));
     },
     /** ブラウザがログイン済みのアカウントを選択する。開始元と異なるブラウザの操作を含む */
@@ -145,8 +149,8 @@ export const createProvider = (plugins: Plugins, config: s.Config) => {
       return execute(params, (state) => core.cancelAction(state, params));
     },
     /** 必要な操作が済んだリクエストにコードの発行を完了する */
-    completeAction: (input: Omit<$.Fields<s.CompleteActionInput>, "codeId">): Promise<Executed<s.CompleteActionInput, s.CompleteActionOutcome>> => {
-      const params = s.CompleteActionInput.of({ ...input, codeId: s.CodeId.from(plugins.newId()) });
+    completeAction: (input: Omit<$.Fields<s.CompleteActionInput>, "authorizationCode">): Promise<Executed<s.CompleteActionInput, s.CompleteActionOutcome>> => {
+      const params = s.CompleteActionInput.of({ ...input, authorizationCode: s.AuthorizationCode.from(plugins.newId()) });
       return execute(params, (state) => core.completeAction(state, params));
     },
     /** ブラウザのアカウントがログアウトする。操作の途中を含む */
@@ -155,8 +159,8 @@ export const createProvider = (plugins: Plugins, config: s.Config) => {
       return execute(params, (state) => core.logoutAction(state, params));
     },
     /** クライアントがコードを交換する。認証の失敗、束縛した値と一致しない値、使用済みコードの再提示を含む */
-    exchangeAction: (input: Omit<$.Fields<s.ExchangeActionInput>, "tokenId">): Promise<Executed<s.ExchangeActionInput, s.ExchangeActionOutcome>> => {
-      const params = s.ExchangeActionInput.of({ ...input, tokenId: s.TokenId.from(plugins.newId()) });
+    exchangeAction: (input: Omit<$.Fields<s.ExchangeActionInput>, "accessToken">): Promise<Executed<s.ExchangeActionInput, s.ExchangeActionOutcome>> => {
+      const params = s.ExchangeActionInput.of({ ...input, accessToken: s.AccessToken.from(plugins.newId()) });
       return execute(params, (state) => core.exchangeAction(state, params));
     },
   };

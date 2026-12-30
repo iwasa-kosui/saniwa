@@ -74,4 +74,24 @@ public final class StandardExterns implements Externs {
       );
     };
   }
+
+  @Override
+  public CodeId digestCode(AuthorizationCode text) {
+    return CodeId.of(StandardFunctions.digest(text.reveal()));
+  }
+
+  @Override
+  public TokenId digestToken(AccessToken text) {
+    return TokenId.of(StandardFunctions.digest(text.reveal()));
+  }
+
+  @Override
+  public BrowserId digestBrowser(BrowserSecret text) {
+    return BrowserId.of(StandardFunctions.digest(text.reveal()));
+  }
+
+  @Override
+  public SecretDigest digestClientSecret(ClientSecret text) {
+    return SecretDigest.of(StandardFunctions.digest(text.reveal()));
+  }
 }

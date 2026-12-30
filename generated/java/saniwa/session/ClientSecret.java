@@ -7,13 +7,13 @@ import saniwa.runtime.ParseError;
 import saniwa.runtime.Result;
 import saniwa.runtime.Secrets;
 
-/** session/client-secret/format: client_secret は1文字以上256文字以下の ASCII の文字列である */
+/** session/client-secret/format: client_secret は43文字以上256文字以下の base64url の文字列である */
 public final class ClientSecret {
   private static final Constraint<String> CONSTRAINT =
     Constraint.of(
       "ClientSecret",
-      Constraint.charset(Charset.ASCII),
-      Constraint.minLength(1),
+      Constraint.charset(Charset.BASE64URL),
+      Constraint.minLength(43),
       Constraint.maxLength(256)
     );
 

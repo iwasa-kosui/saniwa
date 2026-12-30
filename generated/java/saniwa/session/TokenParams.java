@@ -7,7 +7,7 @@ import saniwa.runtime.Option;
 public record TokenParams(
   boolean malformed,
   GrantTypeParam grantType,
-  Option<CodeId> code,
+  Option<AuthorizationCode> code,
   Option<RedirectUri> redirectUri,
   Option<CodeVerifier> verifier,
   Option<ClientId> client,
@@ -30,7 +30,7 @@ public record TokenParams(
     return new TokenParams(malformed, grantType, code, redirectUri, verifier, client, credentials);
   }
 
-  public TokenParams withCode(Option<CodeId> code) {
+  public TokenParams withCode(Option<AuthorizationCode> code) {
     return new TokenParams(malformed, grantType, code, redirectUri, verifier, client, credentials);
   }
 

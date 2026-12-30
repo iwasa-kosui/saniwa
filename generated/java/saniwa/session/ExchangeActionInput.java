@@ -10,7 +10,7 @@ public record ExchangeActionInput(
   ClientCredentials credentials,
   RedirectUri uri,
   Option<CodeVerifier> verifier,
-  TokenId tokenId
+  AccessToken accessToken
 ) {
   public ExchangeActionInput {
     Objects.requireNonNull(codeId, "codeId");
@@ -18,30 +18,30 @@ public record ExchangeActionInput(
     Objects.requireNonNull(credentials, "credentials");
     Objects.requireNonNull(uri, "uri");
     Objects.requireNonNull(verifier, "verifier");
-    Objects.requireNonNull(tokenId, "tokenId");
+    Objects.requireNonNull(accessToken, "accessToken");
   }
 
   public ExchangeActionInput withCodeId(CodeId codeId) {
-    return new ExchangeActionInput(codeId, client, credentials, uri, verifier, tokenId);
+    return new ExchangeActionInput(codeId, client, credentials, uri, verifier, accessToken);
   }
 
   public ExchangeActionInput withClient(ClientId client) {
-    return new ExchangeActionInput(codeId, client, credentials, uri, verifier, tokenId);
+    return new ExchangeActionInput(codeId, client, credentials, uri, verifier, accessToken);
   }
 
   public ExchangeActionInput withCredentials(ClientCredentials credentials) {
-    return new ExchangeActionInput(codeId, client, credentials, uri, verifier, tokenId);
+    return new ExchangeActionInput(codeId, client, credentials, uri, verifier, accessToken);
   }
 
   public ExchangeActionInput withUri(RedirectUri uri) {
-    return new ExchangeActionInput(codeId, client, credentials, uri, verifier, tokenId);
+    return new ExchangeActionInput(codeId, client, credentials, uri, verifier, accessToken);
   }
 
   public ExchangeActionInput withVerifier(Option<CodeVerifier> verifier) {
-    return new ExchangeActionInput(codeId, client, credentials, uri, verifier, tokenId);
+    return new ExchangeActionInput(codeId, client, credentials, uri, verifier, accessToken);
   }
 
-  public ExchangeActionInput withTokenId(TokenId tokenId) {
-    return new ExchangeActionInput(codeId, client, credentials, uri, verifier, tokenId);
+  public ExchangeActionInput withAccessToken(AccessToken accessToken) {
+    return new ExchangeActionInput(codeId, client, credentials, uri, verifier, accessToken);
   }
 }

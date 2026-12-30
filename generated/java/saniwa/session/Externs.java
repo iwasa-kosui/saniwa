@@ -19,4 +19,16 @@ public interface Externs {
 
   /** 発行者の識別子とエンドポイントの URI を部品に分ける。契約は redirect_uri の解釈と同じである (std.uri.parse) */
   Result<UriParts, UriError> interpretServerUri(ServerUri uri);
+
+  /** 認可コードのダイジェストを計算する (std.digest) */
+  CodeId digestCode(AuthorizationCode text);
+
+  /** アクセストークンのダイジェストを計算する (std.digest) */
+  TokenId digestToken(AccessToken text);
+
+  /** ブラウザを識別する Cookie の値のダイジェストを計算する (std.digest) */
+  BrowserId digestBrowser(BrowserSecret text);
+
+  /** client_secret のダイジェストを計算する (std.digest) */
+  SecretDigest digestClientSecret(ClientSecret text);
 }

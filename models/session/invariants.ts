@@ -13,6 +13,7 @@ import {
   matchResult,
   matchSum,
   none,
+  optionOf,
   partial,
   reach,
   setLit,
@@ -27,13 +28,17 @@ import { effectiveApplicationType, loopbackHosts, parseRedirectUri, registeredCl
 import { authorizationResponse, checkTokenRequest, providerMetadata, tokenErrorOf, tokenErrorResponse, tokenResponse } from "./http.ts";
 import { idTokenLifetime, issuer } from "./id-token.ts";
 import { clientAuthenticated } from "./client-auth.ts";
-import { exchangeCode, s256Challenge } from "./rules.ts";
-import { ApplicationType, ChallengeMethodParam, ClientAuthentication, ClientCredentials, ClientId, ClientState, CodeChallenge, CodeVerifier, Consent, Duration, ErrorCode, ExchangeInput, Failure, GrantTypeParam, HeaderValue, MetadataValue, Nonce, Operation, PkceRequirement, Prompt, RedirectError, RedirectUri, RequestId, RequestObjectUse, RequestState, ResponseTypeParam, ScopeParam, ScopeToken, TokenError, TokenId, TokenParams, TokenState, UriParts, UriScheme } from "./types.ts";
+import { accessTokenLifetime, exchangeCode, s256Challenge } from "./rules.ts";
+import { accessTokenRepresentatives } from "./abstractions.ts";
+import { codeIdOf, secretDigestOf } from "./secrets.ts";
+import { securityInvariants, securityReaches } from "./security.ts";
+import { AccessToken, ApplicationType, AuthorizationCode, ChallengeMethodParam, ClientAuthentication, ClientCredentials, ClientId, ClientState, CodeChallenge, CodeVerifier, Consent, Duration, ErrorCode, ExchangeInput, Failure, GrantTypeParam, HeaderValue, MetadataValue, NoRedirectReason, Nonce, Operation, PageReason, PkceRequirement, Prompt, RedirectError, RedirectUri, RequestId, RequestObjectUse, RequestState, ResponseTypeParam, ScopeParam, ScopeToken, TokenError, TokenId, TokenParams, TokenState, UriParts, UriScheme } from "./types.ts";
 import {
   cancellations,
   clientCandidates,
   clock,
   codes,
+  codeValues,
   consents,
   credentialChoices,
   events,
@@ -65,14 +70,16 @@ export const consentRequired = invariant(
   "consentRequired",
   {
     id: "session/invariant/consent-required",
-    title: "必要な同意なしにコードを発行しない。発行したアカウントとクライアントの組の同意が記録されている",
+    title: "必要な同意なしにコードを発行しない。求められた scope のすべてに、発行したアカウントとクライアントの組の同意が記録されている",
     basis: [byDecision(dc.consentRequiredDecision)],
   },
   issuances.forall("issuance", (issuance) =>
-    consents.contains(Consent.make({
-      account: issuance.get("account"),
-      client: requests.at(issuance.get("request")).get("client"),
-    }))),
+    requests.at(issuance.get("request")).get("scopes").forall("scope", (scope) =>
+      consents.contains(Consent.make({
+        account: issuance.get("account"),
+        client: requests.at(issuance.get("request")).get("client"),
+        scope,
+      })))),
 );
 
 export const loginPromptHonored = promptHonored(
@@ -286,13 +293,21 @@ export const grantAuthenticated = invariant(
   },
   grants.forall("grant", (grant) =>
     registeredClients.keys().contains(grant.get("client")).and(
-      grant.get("credentials").eq(
-        matchSum(registeredClients.at(grant.get("client")).get("authentication"), {
-          NoAuthentication: () => ClientCredentials.of("NoCredentials"),
-          SecretBasic: arm("basicSecret", (secret) => ClientCredentials.of("BasicCredentials", secret)),
-          SecretPost: arm("postSecret", (secret) => ClientCredentials.of("PostCredentials", secret)),
-        }),
-      ),
+      matchSum(registeredClients.at(grant.get("client")).get("authentication"), {
+        NoAuthentication: () => grant.get("credentials").eq(ClientCredentials.of("NoCredentials")),
+        SecretBasic: arm("basicDigest", (digest) =>
+          matchSum(grant.get("credentials"), {
+            NoCredentials: () => bool(false),
+            BasicCredentials: arm("basic", (secret) => secretDigestOf.call(secret).eq(digest)),
+            PostCredentials: () => bool(false),
+          })),
+        SecretPost: arm("postDigest", (digest) =>
+          matchSum(grant.get("credentials"), {
+            NoCredentials: () => bool(false),
+            BasicCredentials: () => bool(false),
+            PostCredentials: arm("post", (secret) => secretDigestOf.call(secret).eq(digest)),
+          })),
+      }),
     )),
 );
 
@@ -387,12 +402,15 @@ const failedWith = (rid: RequestX, code: ReturnType<typeof ErrorCode.lit>) =>
     .map(([error, wire]) => requests.at(rid).get("state").eq(RequestState.of("Failed", Failure.of("Redirected", RedirectError.of(error)))).and(code.eq(ErrorCode.lit(wire))))
     .reduce((found, x) => found.or(x));
 
+// 応答を作る操作が、どの認可コードを発行していても、していなくても、同じ条件を満たすことを調べる
+const issuedChoices = codeValues.map("issuedValue", (value) => some(value)).union(setLit(optionOf(AuthorizationCode), none(AuthorizationCode)));
+
 export const authorizationResponseBound = invariant(
   "authorizationResponseBound",
   {
     id: "session/invariant/authorization-response",
     title:
-      "リダイレクトの応答は、登録と一致した宛先に HTTP 303 で返し、発行者と、リクエストと同じ state と、コードかエラーの一方を持つ。宛先を信頼できない失敗は、リダイレクトしない",
+      "リダイレクトの応答は、登録と一致した宛先に HTTP 303 で返し、発行者と、リクエストと同じ state と、コードかエラーの一方を持つ。返すコードは、そのリクエストに発行したものである。宛先を信頼できない失敗は、リダイレクトしない",
     basis: [
       applies(rq.rfcResponseState),
       applies(rq.rfcErrorCodes),
@@ -403,10 +421,11 @@ export const authorizationResponseBound = invariant(
       byDecision(dc.issuerInResponse),
       byDecision(dc.errorPageStatus),
       byDecision(dc.responseAsData),
+      byDecision(dc.codeShownOnce),
     ],
   },
-  requests.keys().forall("request", (rid) =>
-    matchSum(authorizationResponse.call(requests.at(rid)), {
+  requests.keys().forall("request", (rid) => issuedChoices.forall("issuedCode", (issuedCode) =>
+    matchSum(authorizationResponse.call(requests.at(rid), issuedCode), {
       Interact: arm("waiting", (waiting) => requests.at(rid).get("state").eq(RequestState.of("Pending", waiting))),
       Redirect: arm("redirect", (redirect) =>
         redirect.get("destination").eq(submissions.at(rid).get("redirectUri"))
@@ -415,24 +434,41 @@ export const authorizationResponseBound = invariant(
           .and(redirect.get("issuer").eq(issuer))
           .and(matchSum(redirect.get("result"), {
             CodeIssued: arm("issued", (issued) =>
-              issuances.exists("issuance", (issuance) => issuance.get("request").eq(rid).and(issuance.get("code").eq(issued)))),
+              issuances.exists("issuance", (issuance) => issuance.get("request").eq(rid).and(issuance.get("code").eq(codeIdOf.call(issued))))
+                .and(issuedCode.eq(some(issued)))),
             ErrorReturned: arm("returned", (returned) => failedWith(rid, returned)),
           }))),
       ShowError: arm("page", (page) =>
         page.get("status").eq(int(400))
-          .and(requests.at(rid).get("state").eq(RequestState.of("Failed", Failure.of("NotRedirected", page.get("reason")))))),
-    })),
+          .and(matchSum(requests.at(rid).get("state"), {
+            Pending: () => bool(false),
+            Issued: arm("codeId", (codeId) =>
+              page.get("reason").eq(PageReason.of("AlreadyCompleted")).and(matchOption(issuedCode, {
+                Some: arm("other", (other) => codeIdOf.call(other).neq(codeId)),
+                None: () => bool(true),
+              }))),
+            Failed: arm("failure", (failure) =>
+              matchSum(failure, {
+                Redirected: () => bool(false),
+                NotRedirected: arm("reason", (reason) =>
+                  page.get("reason").eq(PageReason.of("UnknownClient")).eq(reason.eq(NoRedirectReason.of("UnknownClient")))
+                    .and(page.get("reason").neq(PageReason.of("AlreadyCompleted")))),
+              })),
+          }))),
+    }))),
 );
 
 const uncached = (cacheControl: ReturnType<typeof HeaderValue.lit>, pragma: ReturnType<typeof HeaderValue.lit>) =>
   cacheControl.eq(HeaderValue.lit("no-store")).and(pragma.eq(HeaderValue.lit("no-cache")));
+
+const firstToken = AccessToken.lit(accessTokenRepresentatives[0][1]);
 
 export const tokenEndpointResponses = invariant(
   "tokenEndpointResponses",
   {
     id: "session/invariant/token-endpoint-responses",
     title:
-      "コードを交換できなければ、認証の失敗は HTTP 401 と invalid_client と Basic の WWW-Authenticate で、ほかは HTTP 400 と invalid_grant で返す。どの応答もキャッシュさせない",
+      "コードを交換できなければ、認証の失敗は HTTP 401 と invalid_client と Basic の WWW-Authenticate で、ほかは HTTP 400 と invalid_grant で返す。成功した応答は、アクセストークンの有効期間と、与えた scope を示す。どの応答もキャッシュさせない",
     basis: [
       applies(rq.rfcInvalidClient401Must),
       applies(rq.rfcInvalidClient401May),
@@ -442,6 +478,7 @@ export const tokenEndpointResponses = invariant(
       applies(rq.coreTokenResponseNoStore),
       applies(rq.coreTokenTypeBearer),
       applies(rq.rfcTokenScope),
+      stricter(rq.rfcTokenExpiresIn, "RECOMMENDED を必ず適用する。"),
       byDecision(dc.invalidClientAlways401),
       byDecision(dc.grantedScope),
     ],
@@ -459,11 +496,15 @@ export const tokenEndpointResponses = invariant(
               code,
             ),
             {
-              Ok: () =>
-                tokenResponse.call(TokenId.lit("t1")).get("status").eq(int(200))
-                  .and(tokenResponse.call(TokenId.lit("t1")).get("tokenType").eq(HeaderValue.lit("Bearer")))
-                  .and(tokenResponse.call(TokenId.lit("t1")).get("scope").eq(ScopeToken.lit("openid")))
-                  .and(uncached(tokenResponse.call(TokenId.lit("t1")).get("cacheControl"), tokenResponse.call(TokenId.lit("t1")).get("pragma"))),
+              Ok: arm("granted", (granted) => {
+                const response = tokenResponse.call(firstToken, granted.get("token"), clock);
+                return response.get("status").eq(int(200))
+                  .and(response.get("accessToken").eq(firstToken))
+                  .and(response.get("tokenType").eq(HeaderValue.lit("Bearer")))
+                  .and(response.get("expiresIn").eq(durationSeconds(accessTokenLifetime)))
+                  .and(response.get("scope").eq(codes.at(code).get("scopes")))
+                  .and(uncached(response.get("cacheControl"), response.get("pragma")));
+              }),
               Err: arm("failure", (failure) => {
                 const response = tokenErrorResponse.call(tokenErrorOf.call(some(failure)));
                 return uncached(response.get("cacheControl"), response.get("pragma")).and(
@@ -493,7 +534,7 @@ export const tokenRequestChecked = invariant(
       byDecision(dc.tokenRequestOrder),
     ],
   },
-  codes.keys().forall("code", (code) =>
+  codeValues.filter("issuedValue", (value) => codes.has(codeIdOf.call(value))).forall("code", (code) =>
     setLit(boolT, bool(false), bool(true)).forall("malformed", (malformed) =>
       setLit(GrantTypeParam, GrantTypeParam.lit("authorization_code"), GrantTypeParam.lit(""), GrantTypeParam.lit("refresh_token")).forall("grantType", (grantType) =>
         clientCandidates.forall("client", (client) =>
@@ -501,7 +542,7 @@ export const tokenRequestChecked = invariant(
             setLit(boolT, bool(false), bool(true)).forall("complete", (complete) => {
               const wellFormed = malformed.not().and(grantType.neq(GrantTypeParam.lit("")));
               const supported = grantType.eq(GrantTypeParam.lit("authorization_code"));
-              const uri = codes.at(code).get("redirectUri");
+              const uri = codes.at(codeIdOf.call(code)).get("redirectUri");
               return matchResult(
                 checkTokenRequest.call(TokenParams.make({
                   malformed, grantType, client: some(client), credentials, verifier: none(CodeVerifier), code: some(code),
@@ -510,7 +551,7 @@ export const tokenRequestChecked = invariant(
                 {
                   Ok: arm("request", (request) =>
                     wellFormed.and(supported).and(complete).and(clientAuthenticated.call(client, credentials))
-                      .and(request.get("code").eq(code))
+                      .and(request.get("code").eq(codeIdOf.call(code)))
                       .and(request.get("input").get("client").eq(client))
                       .and(request.get("input").get("redirectUri").eq(uri))),
                   Err: arm("failure", (failure) =>
@@ -547,20 +588,20 @@ export const metadataConsistent = invariant(
             .or(providerMetadata.call().get("codeChallengeMethodsSupported").contains(submissions.at(rid).get("challengeMethod"))))
           .and(providerMetadata.call().get("scopesSupported").contains(ScopeToken.lit("openid")))
           .and(providerMetadata.call().get("idTokenSigningAlgValuesSupported").contains(MetadataValue.lit("RS256")));
-      return matchSum(authorizationResponse.call(requests.at(rid)), {
+      return issuedChoices.forall("issuedCode", (issuedCode) => matchSum(authorizationResponse.call(requests.at(rid), issuedCode), {
         Interact: announced,
         Redirect: arm("redirect", (redirect) =>
           redirect.get("issuer").eq(providerMetadata.call().get("issuer"))
             .and(providerMetadata.call().get("authorizationResponseIssParameterSupported"))
             .and(matchSum(redirect.get("result"), { CodeIssued: announced, ErrorReturned: () => bool(true) }))),
         ShowError: () => bool(true),
-      });
+      }));
     })),
 );
 
 const respondedWith = (state: ReturnType<typeof ClientState.lit>, result: "CodeIssued" | "ErrorReturned") =>
-  requests.keys().exists("request", (rid) =>
-    matchSum(authorizationResponse.call(requests.at(rid)), {
+  requests.keys().exists("request", (rid) => issuedChoices.exists("issuedCode", (issuedCode) =>
+    matchSum(authorizationResponse.call(requests.at(rid), issuedCode), {
       Interact: () => bool(false),
       Redirect: arm("redirect", (redirect) =>
         redirect.get("clientState").eq(some(state)).and(matchSum(redirect.get("result"), {
@@ -568,7 +609,7 @@ const respondedWith = (state: ReturnType<typeof ClientState.lit>, result: "CodeI
           ErrorReturned: () => bool(result === "ErrorReturned"),
         }))),
       ShowError: () => bool(false),
-    }));
+    })));
 export const reachStateReturned = reach("reachStateReturned", "state を含む応答で、認可コードを返せる", respondedWith(ClientState.lit("af0ifjsldkj"), "CodeIssued"));
 export const reachErrorWithState = reach("reachErrorWithState", "state を含む応答で、エラーを返せる", respondedWith(ClientState.lit("af0ifjsldkj"), "ErrorReturned"));
 
@@ -1126,7 +1167,7 @@ export const invariants = [
   replayRevokesTokens, exchangeBound, maxAgeZeroAuthenticated, conflictRejected, invalidDestinationNotRedirected,
   redirectUriAllowed, webSecureScheme, portVariesOnlyForNativeLoopback, grantAuthenticated, revokedOnlyByAuthenticated,
   pkceEnforced, idTokenBound, unsupportedParametersRejected, authorizationResponseBound,
-  tokenEndpointResponses, tokenRequestChecked, metadataConsistent,
+  tokenEndpointResponses, tokenRequestChecked, metadataConsistent, ...securityInvariants,
 ] as const;
 
 export const reaches = [
@@ -1135,5 +1176,5 @@ export const reaches = [
   reachMaxAgeZero, reachMaxAgeZeroConsent, reachMaxAgeZeroTabs, reachHint, reachHintMismatch, reachTwoRequests, reachCancelled, reachLogoutMidway, reachCodeExpired,
   reachConflictRejected, reachSelectLoginConsent, reachMaxAgeHint, reachLoginHint, reachCustomScheme, reachLoopbackPortExchange,
   reachPublicExchange, reachBasicExchange, reachPostExchange, reachExchangeWithoutPkce, reachPkceMissing, reachIdTokenNonce, reachPlainRejected, reachNonOidcRejected,
-  reachStateReturned, reachErrorWithState,
+  reachStateReturned, reachErrorWithState, ...securityReaches,
 ] as const;

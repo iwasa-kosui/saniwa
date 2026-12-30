@@ -28,7 +28,7 @@ import {
   action,
 } from "../../src/dsl/core.ts";
 import type { ActionStep } from "../../src/ir/ir.ts";
-import { challengeMethodRepresentatives, clientStateRepresentatives, nonceRepresentatives, promptTable, redirectRepresentatives, responseTypeRepresentatives, scopeTable, secretRepresentatives, verifierRepresentatives } from "./abstractions.ts";
+import { accessTokenRepresentatives, challengeMethodRepresentatives, codeRepresentatives, clientStateRepresentatives, nonceRepresentatives, promptTable, redirectRepresentatives, responseTypeRepresentatives, scopeTable, secretRepresentatives, verifierRepresentatives } from "./abstractions.ts";
 import { clientAuthenticated } from "./client-auth.ts";
 import {
   authenticatedOf,
@@ -47,9 +47,13 @@ import {
   s256Challenge,
   selectAccount,
   startRequest,
+  verifierMatches,
 } from "./rules.ts";
+import { codeIdOf, tokenIdOf } from "./secrets.ts";
 import {
+  AccessToken,
   AccountId,
+  AuthorizationCode,
   Advance,
   Code as CodeType,
   AuthRequest,
@@ -60,6 +64,7 @@ import {
   CodeChallenge,
   ClientCredentials,
   ClientId,
+  ClientLogin,
   ClientSecret,
   ClientState,
   CodeId,
@@ -80,6 +85,7 @@ import {
   RequestObjectUse,
   ResponseTypeParam,
   ScopeParam,
+  ScopeToken,
   StartParams,
   Token,
   TokenId,
@@ -93,11 +99,15 @@ export const clientCandidates = choice(
   setLit(ClientId, ClientId.lit("c1"), ClientId.lit("c2"), ClientId.lit("cx"), ClientId.lit("c3"), ClientId.lit("c4")),
 );
 export const requestIds = choice("requestIds", setOf(RequestId), setLit(RequestId, RequestId.lit("q1"), RequestId.lit("q2")));
-export const codeIds = choice("codeIds", setOf(CodeId), setLit(CodeId, CodeId.lit("k1"), CodeId.lit("k2")));
-export const tokenIds = choice(
-  "tokenIds",
-  setOf(TokenId),
-  setLit(TokenId, TokenId.lit("t1"), TokenId.lit("t2"), TokenId.lit("t3")),
+export const codeValues = choice(
+  "codeValues",
+  setOf(AuthorizationCode),
+  setLit(AuthorizationCode, ...codeRepresentatives.map(([, value]) => AuthorizationCode.lit(value))),
+);
+export const tokenValues = choice(
+  "tokenValues",
+  setOf(AccessToken),
+  setLit(AccessToken, ...accessTokenRepresentatives.map(([, value]) => AccessToken.lit(value))),
 );
 export const maxTime = choice("maxTime", intT, int(3));
 export const maxAgeChoices = choice(
@@ -142,7 +152,7 @@ export const credentialChoices = choice(
 export const scenarioChoices = choice(
   "scenarioChoices",
   setOf(intT),
-  setLit(intT, int(0), int(1), int(2), int(3), int(4)),
+  setLit(intT, int(0), int(1), int(2), int(3), int(4), int(5)),
 );
 export const hintChoices = choice(
   "hintChoices",
@@ -171,6 +181,18 @@ export const requestObjectChoices = choice(
 );
 export const malformedChoices = choice("malformedChoices", setOf(boolT), setLit(boolT, bool(false), bool(true)));
 
+// 攻撃者が自分で作った値。盗んで知る値は、攻撃者の知識の状態変数に入る
+export const attackerVerifiers = choice(
+  "attackerVerifiers",
+  setOf(optionOf(CodeVerifier)),
+  setLit(optionOf(CodeVerifier), none(CodeVerifier), some(CodeVerifier.lit(verifierRepresentatives[1][1]))),
+);
+export const attackerCredentials = choice(
+  "attackerCredentials",
+  setOf(ClientCredentials),
+  setLit(ClientCredentials, ClientCredentials.of("NoCredentials"), ClientCredentials.of("PostCredentials", ClientSecret.lit(secretRepresentatives[1][1]))),
+);
+
 export const accounts = stateVar("accounts", setOf(AccountId));
 export const sessions = stateVar("sessions", mapOf(BrowserId, mapOf(AccountId, intT)));
 export const consents = stateVar("consents", setOf(Consent));
@@ -185,13 +207,17 @@ export const grants = stateVar("grants", setOf(Grant));
 export const replayed = stateVar("replayed", setOf(CodeId));
 export const settings = stateVar("settings", OpSettings);
 export const submissions = stateVar("submissions", mapOf(RequestId, StartParams));
+export const knownCodes = stateVar("knownCodes", setOf(AuthorizationCode));
+export const knownTokens = stateVar("knownTokens", setOf(AccessToken));
+export const attackerGrants = stateVar("attackerGrants", setOf(TokenId));
+export const clientLogins = stateVar("clientLogins", setOf(ClientLogin));
 
-export const stateVars = [accounts, sessions, consents, requests, codes, tokens, clock, events, cancellations, issuances, grants, replayed, settings, submissions] as const;
+export const stateVars = [accounts, sessions, consents, requests, codes, tokens, clock, events, cancellations, issuances, grants, replayed, settings, submissions, knownCodes, knownTokens, attackerGrants, clientLogins] as const;
 
 const a1 = AccountId.lit("a1");
 const a2 = AccountId.lit("a2");
-const c1 = ClientId.lit("c1");
 const emptySession = mapLit(AccountId, intT, []);
+const consentOf = (account: typeof a1, client: string) => Consent.make({ account, client: ClientId.lit(client), scope: ScopeToken.lit("openid") });
 
 export const initialization = pick("scenario", scenarioChoices, (scenario) =>
   pick("pkce", pkceChoices, (pkce) =>
@@ -207,27 +233,31 @@ export const initialization = pick("scenario", scenarioChoices, (scenario) =>
             mapLit(AccountId, intT, [[a1, int(0)], [a2, int(0)]]),
             mapLit(AccountId, intT, [[a1, int(0)]]),
           ),
-          emptySession,
+          ifElse(browser.eq(BrowserId.lit("b2")).and(scenario.eq(int(5))), mapLit(AccountId, intT, [[a2, int(0)]]), emptySession),
         )),
     ),
     initial(
       consents,
       ifElse(
         scenario.eq(int(1)),
-        setLit(Consent, Consent.make({ account: a1, client: c1 })),
+        setLit(Consent, consentOf(a1, "c1")),
         ifElse(
           scenario.eq(int(2)),
-          setLit(Consent, Consent.make({ account: a1, client: c1 }), Consent.make({ account: a2, client: c1 })),
+          setLit(Consent, consentOf(a1, "c1"), consentOf(a2, "c1")),
           ifElse(
             scenario.eq(int(4)),
             setLit(
               Consent,
-              Consent.make({ account: a1, client: c1 }),
-              Consent.make({ account: a1, client: ClientId.lit("c2") }),
-              Consent.make({ account: a1, client: ClientId.lit("c3") }),
-              Consent.make({ account: a1, client: ClientId.lit("c4") }),
+              consentOf(a1, "c1"),
+              consentOf(a1, "c2"),
+              consentOf(a1, "c3"),
+              consentOf(a1, "c4"),
             ),
-            setLit(Consent),
+            ifElse(
+              scenario.eq(int(5)),
+              setLit(Consent, ...["c1", "c2", "c4"].flatMap((client) => [consentOf(a1, client), consentOf(a2, client)])),
+              setLit(Consent),
+            ),
           ),
         ),
       ),
@@ -243,6 +273,10 @@ export const initialization = pick("scenario", scenarioChoices, (scenario) =>
     initial(replayed, setLit(CodeId)),
     initial(settings, OpSettings.make({ pkce })),
     initial(submissions, mapLit(RequestId, StartParams, [])),
+    initial(knownCodes, setLit(AuthorizationCode)),
+    initial(knownTokens, setLit(AccessToken)),
+    initial(attackerGrants, setLit(TokenId)),
+    initial(clientLogins, setLit(ClientLogin)),
   )));
 
 type AuthRequestX = ReturnType<typeof AuthRequest.make>;
@@ -266,6 +300,10 @@ const refuse = (): readonly ActionStep[] => [guard(bool(false))];
 
 export const tick = action("tick", "時刻が1進む", steps(guard(clock.lt(maxTime)), assign(clock, clock.add(int(1)))));
 
+/** code_verifier の有無に対応する、認可リクエストの code_challenge */
+export const challengeOf = (verifier: Parameters<typeof verifierMatches.call>[1]) =>
+  matchOption(verifier, { Some: arm("value", (value) => some(s256Challenge.call(value))), None: () => none(CodeChallenge) });
+
 export const startRequestAction = action(
   "startRequestAction",
   "利用者のブラウザが認可リクエストを開始する。不正な client_id、redirect_uri、prompt を含む",
@@ -276,8 +314,7 @@ export const startRequestAction = action(
   pick("raw", promptChoices, (raw) =>
   pick("maxAge", maxAgeChoices, (maxAge) =>
   pick("hint", hintChoices, (hint) =>
-  pick("challenge", verifierChoices.map("verifier", (verifier) =>
-    matchOption(verifier, { Some: arm("value", (value) => some(s256Challenge.call(value))), None: () => none(CodeChallenge) })), (challenge) =>
+  pick("challenge", verifierChoices.map("verifier", (verifier) => challengeOf(verifier)), (challenge) =>
   pick("nonce", nonceChoices, (nonce) =>
   pick("clientState", clientStateChoices, (clientState) =>
   pick("challengeMethod", challengeMethodChoices, (challengeMethod) =>
@@ -285,7 +322,8 @@ export const startRequestAction = action(
   pick("scope", scopeChoices, (scope) =>
   pick("requestObject", requestObjectChoices, (requestObject) =>
   pick("malformed", malformedChoices, (malformed) =>
-  generated("codeId", codeIds, (codeId) =>
+  generated("authorizationCode", codeValues, (authorizationCode) =>
+  bind("codeId", codeIdOf.call(authorizationCode), (codeId) =>
   bind("ctx", contextOf(browser), (ctx) =>
   bind(
     "submitted",
@@ -319,7 +357,7 @@ export const startRequestAction = action(
           None: () => [],
         }),
       ),
-  ))))))))))))))))))),
+  )))))))))))))))))))),
 );
 
 export const selectAccountAction = action(
@@ -406,7 +444,8 @@ export const completeAction = action(
   "completeAction",
   "必要な操作が済んだリクエストにコードの発行を完了する",
   pick("rid", requests.keys(), (rid) =>
-  generated("codeId", codeIds, (codeId) =>
+  generated("authorizationCode", codeValues, (authorizationCode) =>
+  bind("codeId", codeIdOf.call(authorizationCode), (codeId) =>
   bind("req", requests.at(rid), (req) =>
   bind("ctx", contextOf(req.get("browser")), (ctx) =>
     steps(
@@ -427,7 +466,7 @@ export const completeAction = action(
         ]),
         Err: refuse,
       }),
-    ))))),
+    )))))),
 );
 
 export const logoutAction = action(
@@ -441,25 +480,30 @@ export const logoutAction = action(
     ))),
 );
 
-export const exchangeAction = action(
-  "exchangeAction",
-  "クライアントがコードを交換する。認証の失敗、束縛した値と一致しない値、使用済みコードの再提示を含む",
-  pick("codeId", codes.keys(), (codeId) =>
-  pick("client", clientCandidates, (client) =>
-  pick("credentials", credentialChoices, (credentials) =>
-  pick("uri", uriChoices, (uri) =>
-  pick("verifier", verifierChoices, (verifier) =>
-  generated("tokenId", tokenIds, (tokenId) =>
+type InputX = ReturnType<typeof ExchangeInput.make>;
+type CodeIdX = ReturnType<typeof CodeId.lit>;
+type AccessTokenX = ReturnType<typeof AccessToken.lit>;
+
+/** コードの交換。成功したときに、呼び出し側の履歴も記録する */
+export const exchanged = (
+  codeId: CodeIdX,
+  input: InputX,
+  accessToken: AccessTokenX,
+  record: (tokenId: ReturnType<typeof TokenId.lit>) => readonly ActionStep[],
+  conditions: readonly ActionStep[] = [],
+) =>
+  bind("tokenId", tokenIdOf.call(accessToken), (tokenId) =>
   bind("code", codes.at(codeId), (code) =>
-  bind("input", ExchangeInput.make({ client, credentials, redirectUri: uri, verifier }), (input) =>
     steps(
-      assign(replayed, ifElse(isUsed.call(code).and(clientAuthenticated.call(client, credentials)), replayed.union(setLit(CodeId, codeId)), replayed)),
+      ...conditions,
+      assign(replayed, ifElse(isUsed.call(code).and(clientAuthenticated.call(input.get("client"), input.get("credentials"))), replayed.union(setLit(CodeId, codeId)), replayed)),
       stepMatchResult(exchangeCode.call(code, input, clock, tokenId, codeId), {
         Ok: arm("granted", (granted) => [
           guard(tokens.has(tokenId).not()),
           assign(codes, codes.put(codeId, granted.get("code"))),
           assign(tokens, tokens.put(tokenId, granted.get("token"))),
           assign(grants, grants.union(setLit(Grant, grantOf.call(codeId, input, tokenId, clock)))),
+          ...record(tokenId),
         ]),
         Err: arm("failure", (failure) => [
           stepMatchSum(failure, {
@@ -469,7 +513,20 @@ export const exchangeAction = action(
           }),
         ]),
       }),
-    ))))))))),
+    )));
+
+export const exchangeAction = action(
+  "exchangeAction",
+  "クライアントがコードを交換する。認証の失敗、束縛した値と一致しない値、使用済みコードの再提示を含む",
+  pick("codeId", codes.keys(), (codeId) =>
+  pick("client", clientCandidates, (client) =>
+  pick("credentials", credentialChoices, (credentials) =>
+  pick("uri", uriChoices, (uri) =>
+  pick("verifier", verifierChoices, (verifier) =>
+  generated("accessToken", tokenValues, (accessToken) =>
+  bind("input", ExchangeInput.make({ client, credentials, redirectUri: uri, verifier }), (input) =>
+    exchanged(codeId, input, accessToken, () => []),
+  ))))))),
 );
 
 export const actions = [
@@ -486,7 +543,7 @@ export const actions = [
 ] as const;
 
 export const consts = [
-  accountIds, browserIds, clientCandidates, requestIds, codeIds, tokenIds, maxTime, maxAgeChoices, hintChoices,
+  accountIds, browserIds, clientCandidates, requestIds, codeValues, tokenValues, maxTime, maxAgeChoices, hintChoices,
   uriChoices, promptChoices, verifierChoices, credentialChoices, pkceChoices, scenarioChoices, nonceChoices, clientStateChoices,
-  responseTypeChoices, scopeChoices, challengeMethodChoices, requestObjectChoices, malformedChoices,
+  responseTypeChoices, scopeChoices, challengeMethodChoices, requestObjectChoices, malformedChoices, attackerVerifiers, attackerCredentials,
 ] as const;

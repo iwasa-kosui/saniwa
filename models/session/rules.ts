@@ -75,6 +75,7 @@ import {
   Refusal,
   RequestId,
   RequestState,
+  ScopeToken,
   StartParams,
   Started,
   Token,
@@ -85,7 +86,9 @@ import { clientAuthenticated, clientAuthFns, pkceRequired } from "./client-auth.
 import * as dec from "./decisions.ts";
 import { effectiveApplicationType, interpretUri, redirectUriFns, redirectUriMatches, registeredClients, uriExactMatch } from "./redirect-uri.ts";
 import { idTokenClaimsOf, idTokenFns, interpretServerUri } from "./id-token.ts";
-import { parameterError, parameterFns } from "./parameters.ts";
+import { parameterError, parameterFns, requestedScopes } from "./parameters.ts";
+import { secretExterns, secretFns } from "./secrets.ts";
+import { userInfoFns } from "./user-info.ts";
 import { httpFns } from "./http.ts";
 import * as rq from "./requirements.ts";
 
@@ -116,6 +119,11 @@ export const codeLifetimeAllowed = fn1(
       durationSeconds(lifetime).gt(int(0)).and(durationSeconds(lifetime).le(int(600))),
     ),
 );
+export const accessTokenLifetime = constant("accessTokenLifetime", Duration, Duration.seconds(1), {
+  id: "session/access-token/lifetime",
+  title: "アクセストークンの有効期間を、1時間以下の1秒とする",
+  basis: [applies(rq.bearerLifetimeLimited), applies(rq.bearerShortLived), byDecision(dec.accessTokenLifetimeDecision)],
+});
 export const initialPending = constant(
   "initialPending",
   PendingState,
@@ -651,22 +659,23 @@ export const consentPrompted = fn2(
     ),
 );
 
-export const consentMissing = fn3(
-  spec("consentMissing", "対象アカウントとクライアントの組に既存の同意が無いか判定する"),
+export const consentMissing = fn4(
+  spec("consentMissing", "求められた scope のうち、対象アカウントがクライアントに同意していないものがあるか判定する"),
   param("consents", setOf(Consent)),
   param("target", optionOf(AccountId)),
   param("client", ClientId),
+  param("scopes", setOf(ScopeToken)),
   boolT,
-  (consents, target, client) =>
+  (consents, target, client, scopes) =>
     matchOption(target, {
       Some: arm("account", (account) =>
         constraint(
           {
             id: "session/consent/missing",
-            title: "対象アカウントとクライアントの組の同意が無ければ、prompt が無くても同意を求める",
+            title: "求められた scope のどれかに、対象アカウントとクライアントの組の同意が無ければ、prompt が無くても同意を求める",
             basis: [byDecision(dec.consentRequiredDecision)],
           },
-          consents.contains(Consent.make({ account, client })).not(),
+          scopes.forall("scope", (scope) => consents.contains(Consent.make({ account, client, scope }))).not(),
         )),
       None: because(
         { id: "session/consent/undetermined-needs-consent", title: "対象アカウントが決まらなければ、同意が必要とする", basis: [byDecision(dec.undeterminedTarget)] },
@@ -675,16 +684,17 @@ export const consentMissing = fn3(
     }),
 );
 
-export const needsConsent = fn5(
+export const needsConsent = fn6(
   spec("needsConsent", "同意が必要か判定する"),
   param("prompts", setOf(Prompt)),
   param("done", setOf(Operation)),
   param("consents", setOf(Consent)),
   param("target", optionOf(AccountId)),
   param("client", ClientId),
+  param("scopes", setOf(ScopeToken)),
   boolT,
-  (prompts, done, consents, target, client) =>
-    consentPrompted.call(prompts, done).or(consentMissing.call(consents, target, client)),
+  (prompts, done, consents, target, client, scopes) =>
+    consentPrompted.call(prompts, done).or(consentMissing.call(consents, target, client, scopes)),
 );
 
 export const nextOperation = fn4(
@@ -721,7 +731,7 @@ export const nextOperation = fn4(
       ifElse(
         constraint(
           { id: "session/operation-order/consent", title: "login の次に consent を判定する", basis: [byDecision(dec.operationOrder)] },
-          needsConsent.call(prompts, done, ctx.get("consents"), target, req.get("client")),
+          needsConsent.call(prompts, done, ctx.get("consents"), target, req.get("client"), req.get("scopes")),
         ),
         Decision.of("NeedsOperation", Operation.of("Consent")),
         matchOption(
@@ -822,6 +832,7 @@ export const authorize = fn4(
               redirectUri: req.get("redirectUri"),
               codeChallenge: req.get("codeChallenge"),
               nonce: req.get("nonce"),
+              scopes: req.get("scopes"),
               authTime: authTimeOf.call(ctx.get("session"), account, now),
               expiresAt: now.add(durationSeconds(codeLifetime)),
               state: CodeState.of("Issued"),
@@ -873,6 +884,7 @@ export const startRequest = fn5(
         browser: params.get("browser"),
         client: params.get("client"),
         redirectUri: params.get("redirectUri"),
+        scopes: requestedScopes.call(params.get("scope")),
         prompts,
         maxAge: params.get("maxAge"),
         idTokenHint: params.get("idTokenHint"),
@@ -1186,7 +1198,7 @@ export const loginAccount = fn5(
 );
 
 export const giveConsent = fn4(
-  spec("giveConsent", "対象アカウントとクライアントの組の同意を、このリクエスト内で与える"),
+  spec("giveConsent", "対象アカウントが、クライアントが求めた scope のすべてに、このリクエスト内で同意する"),
   param("req", AuthRequest),
   param("actor", BrowserId),
   param("ctx", Context),
@@ -1204,7 +1216,7 @@ export const giveConsent = fn4(
                 settle.call(
                   req,
                   ctx.with({
-                    consents: ctx.get("consents").union(setLit(Consent, Consent.make({ account, client: req.get("client") }))),
+                    consents: ctx.get("consents").union(req.get("scopes").map("scope", (scope) => Consent.make({ account, client: req.get("client"), scope }))),
                   }),
                   account,
                   pending.get("done").union(setLit(Operation, Operation.of("Consent"))),
@@ -1611,6 +1623,8 @@ export const exchangeCode = fn5(
                 code: codeId,
                 account: code.get("account"),
                 client: code.get("client"),
+                scopes: code.get("scopes"),
+                expiresAt: now.add(durationSeconds(accessTokenLifetime)),
                 idToken: idTokenClaimsOf.call(code, now),
                 state: TokenState.of("Active"),
               }),
@@ -1674,12 +1688,12 @@ export const grantOf = fn4(
 );
 
 export const ruleFns = [
-  s256Challenge, codeLifetimeAllowed, ...redirectUriFns, ...clientAuthFns, ...idTokenFns, ...parameterFns, checkDestination, promptOfToken, parsePrompt, hasPromptConflict, effectivePrompts,
+  s256Challenge, codeLifetimeAllowed, ...secretFns, ...redirectUriFns, ...clientAuthFns, ...idTokenFns, ...parameterFns, checkDestination, promptOfToken, parsePrompt, hasPromptConflict, effectivePrompts,
   hintMismatch, candidates, soleCandidate, needsCreate, needsSelect, promptedLogin, sessionMissing, expiredAuth,
   authenticatedInRequest, authStale, needsLogin, consentPrompted, consentMissing, needsConsent, nextOperation, errorFor, authTimeOf, authorize,
   startRequest, originMatches, acceptOperation, settle, authenticationFor, selectAccount, loginAccount, giveConsent, registerAccount,
   cancelRequest, completeRequest, logoutAccount, doneOf, authenticatedOf, eventsOf, issuanceOf, isUsed, replayDetected, clientMatches,
-  redirectMatches, verifierMatches, notExpired, exchangeCode, revokeTokensOf, grantOf, ...httpFns,
+  redirectMatches, verifierMatches, notExpired, exchangeCode, revokeTokensOf, grantOf, ...httpFns, ...userInfoFns,
 ] as const;
 
-export const externs = [asciiBytes, sha256, base64url, interpretUri, interpretServerUri] as const;
+export const externs = [asciiBytes, sha256, base64url, interpretUri, interpretServerUri, ...secretExterns] as const;

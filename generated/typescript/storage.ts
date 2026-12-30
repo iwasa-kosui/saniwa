@@ -10,9 +10,12 @@ const browserIdCodec = e.scalar<s.BrowserId>(s.BrowserId);
 
 const clientIdCodec = e.scalar<s.ClientId>(s.ClientId);
 
+const scopeTokenCodec = e.scalar<s.ScopeToken>(s.ScopeToken);
+
 const consentCodec = e.record<s.Consent>(s.Consent, {
   account: accountIdCodec,
   client: clientIdCodec,
+  scope: scopeTokenCodec,
 });
 
 const requestIdCodec = e.scalar<s.RequestId>(s.RequestId);
@@ -63,6 +66,7 @@ const authRequestCodec = e.record<s.AuthRequest>(s.AuthRequest, {
   browser: browserIdCodec,
   client: clientIdCodec,
   redirectUri: redirectUriCodec,
+  scopes: e.set(scopeTokenCodec),
   prompts: e.set(promptCodec),
   maxAge: e.option(durationCodec),
   idTokenHint: e.option(accountIdCodec),
@@ -85,6 +89,7 @@ const codeCodec = e.record<s.Code>(s.Code, {
   redirectUri: redirectUriCodec,
   codeChallenge: e.option(codeChallengeCodec),
   nonce: e.option(nonceCodec),
+  scopes: e.set(scopeTokenCodec),
   authTime: e.int,
   expiresAt: e.int,
   state: codeStateCodec,
@@ -111,6 +116,8 @@ const tokenCodec = e.record<s.Token>(s.Token, {
   code: codeIdCodec,
   account: accountIdCodec,
   client: clientIdCodec,
+  scopes: e.set(scopeTokenCodec),
+  expiresAt: e.int,
   idToken: idTokenClaimsCodec,
   state: tokenStateCodec,
 });

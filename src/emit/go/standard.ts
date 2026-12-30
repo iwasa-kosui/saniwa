@@ -26,6 +26,7 @@ const parts: Readonly<Record<string, Part>> = {
   "std.ascii": { func: "ASCIIBytes", input: "text", output: "bytes" },
   "std.sha256": { func: "SHA256", input: "bytes", output: "bytes" },
   "std.base64url": { func: "Base64URL", input: "bytes", output: "text" },
+  "std.digest": { func: "Digest", input: "text", output: "text" },
   "std.uri.parse": {
     func: "ParseURI",
     input: "text",

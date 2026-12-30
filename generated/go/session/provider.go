@@ -21,12 +21,22 @@ type Externs interface {
 	InterpretUri(uri RedirectUri) value.Result[UriParts, UriError]
 	// InterpretServerUri: 発行者の識別子とエンドポイントの URI を部品に分ける。契約は redirect_uri の解釈と同じである (std.uri.parse)
 	InterpretServerUri(uri ServerUri) value.Result[UriParts, UriError]
+	// DigestCode: 認可コードのダイジェストを計算する (std.digest)
+	DigestCode(text AuthorizationCode) CodeId
+	// DigestToken: アクセストークンのダイジェストを計算する (std.digest)
+	DigestToken(text AccessToken) TokenId
+	// DigestBrowser: ブラウザを識別する Cookie の値のダイジェストを計算する (std.digest)
+	DigestBrowser(text BrowserSecret) BrowserId
+	// DigestClientSecret: client_secret のダイジェストを計算する (std.digest)
+	DigestClientSecret(text ClientSecret) SecretDigest
 }
 
 // Config は、配備ごとに値を渡す設定である。
 type Config struct {
 	// session/code/lifetime: 認可コードの有効期間を、最長10分以下の2秒とする
 	CodeLifetime Duration
+	// session/access-token/lifetime: アクセストークンの有効期間を、1時間以下の1秒とする
+	AccessTokenLifetime Duration
 	// session/config/issuer-value: 発行者の識別子を、配備ごとに1つ決める
 	Issuer ServerUri
 	// session/id-token/lifetime: ID Token の有効期間を1時間とする
@@ -40,16 +50,19 @@ type Config struct {
 // ModelConfig は、モデル検査で使う設定を返す。本番では使わない。
 func ModelConfig() Config {
 	return Config{
-		CodeLifetime:    value.Must(ParseDuration(2)),
-		Issuer:          value.Must(ParseServerUri("https://op.example")),
-		IdTokenLifetime: value.Must(ParseDuration(3600)),
+		CodeLifetime:        value.Must(ParseDuration(2)),
+		AccessTokenLifetime: value.Must(ParseDuration(1)),
+		Issuer:              value.Must(ParseServerUri("https://op.example")),
+		IdTokenLifetime:     value.Must(ParseDuration(3600)),
 		RegisteredClients: value.MapOf(
 			value.EntryOf(
 				value.Must(ParseClientId("c1")),
 				ClientRegistration{
 					ApplicationType: value.None[ApplicationType](),
 					RedirectUris:    value.SetOf(value.Must(ParseRedirectUri("https://client.example/callback"))),
-					Authentication:  ClientAuthenticationSecretBasic{value.Must(ParseClientSecret("secret-of-client-1"))},
+					Authentication: ClientAuthenticationSecretBasic{
+						value.Must(ParseSecretDigest("SEo5Oba9s6cF06CdL5Qqorx0wpXIDpia33J-AUzdFwQ")),
+					},
 				},
 			),
 			value.EntryOf(
@@ -57,7 +70,9 @@ func ModelConfig() Config {
 				ClientRegistration{
 					ApplicationType: value.Some(ApplicationTypeWeb),
 					RedirectUris:    value.SetOf(value.Must(ParseRedirectUri("https://client.example/callback/"))),
-					Authentication:  ClientAuthenticationSecretPost{value.Must(ParseClientSecret("secret-of-client-2"))},
+					Authentication: ClientAuthenticationSecretPost{
+						value.Must(ParseSecretDigest("vkQFZd9v6QSgA2ovLfLpPJgAY_JFGmmFAZzWD5ZosZ4")),
+					},
 				},
 			),
 			value.EntryOf(
@@ -84,6 +99,7 @@ func ModelConfig() Config {
 		Endpoints: Endpoints{
 			Authorization: value.Must(ParseServerUri("https://op.example/authorize")),
 			Token:         value.Must(ParseServerUri("https://op.example/token")),
+			UserInfo:      value.Must(ParseServerUri("https://op.example/userinfo")),
 			Jwks:          value.Must(ParseServerUri("https://op.example/jwks")),
 		},
 	}
@@ -102,6 +118,7 @@ func New(externs Externs, config Config) (*Provider, error) {
 	}
 	value.MustBeSet(
 		config.CodeLifetime,
+		config.AccessTokenLifetime,
 		config.Issuer,
 		config.IdTokenLifetime,
 		config.RegisteredClients,
@@ -110,6 +127,9 @@ func New(externs Externs, config Config) (*Provider, error) {
 	p := &Provider{externs: externs, config: config}
 	if !p.CodeLifetimeAllowed(config.CodeLifetime) {
 		return nil, &value.ConfigError{Name: "codeLifetime"}
+	}
+	if !p.AccessTokenLifetimeAllowed(config.AccessTokenLifetime) {
+		return nil, &value.ConfigError{Name: "accessTokenLifetime"}
 	}
 	if !p.RegisteredClientsAllowed(config.RegisteredClients) {
 		return nil, &value.ConfigError{Name: "registeredClients"}
@@ -135,6 +155,26 @@ func (p *Provider) S256Challenge(verifier CodeVerifier) CodeChallenge {
 func (p *Provider) CodeLifetimeAllowed(lifetime Duration) bool {
 	// session/config/code-lifetime: 認可コードの有効期間は、1秒以上10分以下とする
 	return lifetime.Seconds().Greater(value.IntOf(0)) && lifetime.Seconds().LessOrEqual(value.IntOf(600))
+}
+
+// CodeIdOf: 認可コードから、保存に使う識別子を求める
+func (p *Provider) CodeIdOf(code AuthorizationCode) CodeId {
+	return p.externs.DigestCode(code)
+}
+
+// TokenIdOf: アクセストークンから、保存に使う識別子を求める
+func (p *Provider) TokenIdOf(token AccessToken) TokenId {
+	return p.externs.DigestToken(token)
+}
+
+// BrowserIdOf: Cookie の値から、ブラウザの識別子を求める
+func (p *Provider) BrowserIdOf(secret BrowserSecret) BrowserId {
+	return p.externs.DigestBrowser(secret)
+}
+
+// SecretDigestOf: client_secret から、登録に使うダイジェストを求める
+func (p *Provider) SecretDigestOf(secret ClientSecret) SecretDigest {
+	return p.externs.DigestClientSecret(secret)
 }
 
 // UriExactMatch: redirect_uri が文字列として完全一致するか判定する
@@ -397,21 +437,21 @@ func (p *Provider) CredentialsMatch(registered ClientAuthentication, presented C
 		// session/client-auth/public: 公開クライアントは、認証情報を付けない場合だけ受け付ける
 		return value.Is[ClientCredentialsNoCredentials](presented)
 	case ClientAuthenticationSecretBasic:
-		basicSecret := registered2.Value
+		basicDigest := registered2.Value
 		// session/client-auth/basic: client_secret_basic のクライアントは、HTTP Basic で送った client_secret が一致する場合だけ受け付ける
 		switch presented2 := presented.(type) {
 		case ClientCredentialsNoCredentials:
 			return false
 		case ClientCredentialsBasicCredentials:
 			basic := presented2.Value
-			return basic.SameAs(basicSecret)
+			return value.Equal(p.SecretDigestOf(basic), basicDigest)
 		case ClientCredentialsPostCredentials:
 			return false
 		default:
 			panic(value.Unexpected(presented2))
 		}
 	case ClientAuthenticationSecretPost:
-		postSecret := registered2.Value
+		postDigest := registered2.Value
 		// session/client-auth/post: client_secret_post のクライアントは、リクエスト本文で送った client_secret が一致する場合だけ受け付ける
 		switch presented3 := presented.(type) {
 		case ClientCredentialsNoCredentials:
@@ -420,7 +460,7 @@ func (p *Provider) CredentialsMatch(registered ClientAuthentication, presented C
 			return false
 		case ClientCredentialsPostCredentials:
 			post := presented3.Value
-			return post.SameAs(postSecret)
+			return value.Equal(p.SecretDigestOf(post), postDigest)
 		default:
 			panic(value.Unexpected(presented3))
 		}
@@ -501,15 +541,25 @@ func (p *Provider) IdTokenClaimsOf(code Code, now value.Int) IdTokenClaims {
 	}
 }
 
-// IncludesOpenid: scope の空白で区切った値に openid があるか判定する。大文字小文字を区別し、ほかの値は無視する
-func (p *Provider) IncludesOpenid(scope ScopeParam) bool {
+// RequestedScopes: scope の空白で区切った値のうち、対応するものを集める。大文字小文字を区別し、ほかの値は無視する
+func (p *Provider) RequestedScopes(scope ScopeParam) value.Set[ScopeToken] {
 	return value.FoldList(
 		value.Split(scope.text, " ", func(text value.Text) ScopeToken { return ScopeToken{text} }),
-		false,
-		func(found bool, token ScopeToken) bool {
-			return found || /* session/scope/openid */ value.Equal(token, value.Must(ParseScopeToken("openid")))
+		value.SetOf[ScopeToken](),
+		func(found value.Set[ScopeToken], token ScopeToken) value.Set[ScopeToken] {
+			// session/scope/understood: 認可リクエストの scope のうち、理解する値だけを使い、ほかは無視する
+			if supportedScopes.Has(token) {
+				return found.Union(value.SetOf(token))
+			}
+			return found
 		},
 	)
+}
+
+// IncludesOpenid: 求められた scope に openid があるか判定する
+func (p *Provider) IncludesOpenid(scopes value.Set[ScopeToken]) bool {
+	// session/scope/openid: 認可リクエストの scope は openid を含む
+	return scopes.Has(value.Must(ParseScopeToken("openid")))
 }
 
 // ChallengeMethodSupported: code_challenge があるとき、変換の方法が S256 か判定する。方法が無ければ plain を意味するため、対応しない
@@ -542,7 +592,7 @@ func (p *Provider) ParameterError(params StartParams) value.Option[RedirectError
 		return value.Some(RedirectErrorUnsupportedResponseType)
 	}
 	// session/parameter/scope-openid: scope に openid が無ければ、invalid_scope の失敗にする
-	if !p.IncludesOpenid(params.Scope) {
+	if !p.IncludesOpenid(p.RequestedScopes(params.Scope)) {
 		return value.Some(RedirectErrorInvalidScope)
 	}
 	if p.ChallengeMethodSupported(params) {
@@ -778,11 +828,18 @@ func (p *Provider) ConsentPrompted(prompts value.Set[Prompt], done value.Set[Ope
 	return prompts.Has(PromptConsent) && !done.Has(OperationConsent)
 }
 
-// ConsentMissing: 対象アカウントとクライアントの組に既存の同意が無いか判定する
-func (p *Provider) ConsentMissing(consents value.Set[Consent], target value.Option[AccountId], client ClientId) bool {
+// ConsentMissing: 求められた scope のうち、対象アカウントがクライアントに同意していないものがあるか判定する
+func (p *Provider) ConsentMissing(
+	consents value.Set[Consent],
+	target value.Option[AccountId],
+	client ClientId,
+	scopes value.Set[ScopeToken],
+) bool {
 	if account, ok := target.Get(); ok {
-		// session/consent/missing: 対象アカウントとクライアントの組の同意が無ければ、prompt が無くても同意を求める
-		return !consents.Has(Consent{Account: account, Client: client})
+		// session/consent/missing: 求められた scope のどれかに、対象アカウントとクライアントの組の同意が無ければ、prompt が無くても同意を求める
+		return !scopes.ForAll(func(scope ScopeToken) bool {
+			return consents.Has(Consent{Account: account, Client: client, Scope: scope})
+		})
 	}
 	// session/consent/undetermined-needs-consent: 対象アカウントが決まらなければ、同意が必要とする
 	return true
@@ -795,8 +852,9 @@ func (p *Provider) NeedsConsent(
 	consents value.Set[Consent],
 	target value.Option[AccountId],
 	client ClientId,
+	scopes value.Set[ScopeToken],
 ) bool {
-	return p.ConsentPrompted(prompts, done) || p.ConsentMissing(consents, target, client)
+	return p.ConsentPrompted(prompts, done) || p.ConsentMissing(consents, target, client, scopes)
 }
 
 // NextOperation: 次に必要な操作を、状態から導出する。順序は create、select_account、login、consent
@@ -819,7 +877,7 @@ func (p *Provider) NextOperation(req AuthRequest, pending PendingState, ctx Cont
 		return DecisionNeedsOperation{OperationLogin}
 	}
 	// session/operation-order/consent: login の次に consent を判定する
-	if p.NeedsConsent(prompts, done, ctx.Consents, target, req.Client) {
+	if p.NeedsConsent(prompts, done, ctx.Consents, target, req.Client, req.Scopes) {
 		return DecisionNeedsOperation{OperationConsent}
 	}
 	// session/target/ready-or-login: 必要な操作が無く対象アカウントが決まっていれば準備完了とし、決まっていなければ認証を求める
@@ -868,6 +926,7 @@ func (p *Provider) Authorize(req AuthRequest, pending PendingState, ctx Context,
 				RedirectUri:   req.RedirectUri,
 				CodeChallenge: req.CodeChallenge,
 				Nonce:         req.Nonce,
+				Scopes:        req.Scopes,
 				AuthTime:      p.AuthTimeOf(ctx.Session, account, now),
 				ExpiresAt:     now.Add(p.config.CodeLifetime.Seconds()),
 				State:         CodeStateIssued{},
@@ -900,6 +959,7 @@ func (p *Provider) StartRequest(
 				Browser:       params.Browser,
 				Client:        params.Client,
 				RedirectUri:   params.RedirectUri,
+				Scopes:        p.RequestedScopes(params.Scope),
 				Prompts:       value.SetOf[Prompt](),
 				MaxAge:        params.MaxAge,
 				IdTokenHint:   params.IdTokenHint,
@@ -918,6 +978,7 @@ func (p *Provider) StartRequest(
 				Browser:       params.Browser,
 				Client:        params.Client,
 				RedirectUri:   params.RedirectUri,
+				Scopes:        p.RequestedScopes(params.Scope),
 				Prompts:       value.SetOf[Prompt](),
 				MaxAge:        params.MaxAge,
 				IdTokenHint:   params.IdTokenHint,
@@ -937,6 +998,7 @@ func (p *Provider) StartRequest(
 				Browser:       params.Browser,
 				Client:        params.Client,
 				RedirectUri:   params.RedirectUri,
+				Scopes:        p.RequestedScopes(params.Scope),
 				Prompts:       value.SetOf[Prompt](),
 				MaxAge:        params.MaxAge,
 				IdTokenHint:   params.IdTokenHint,
@@ -954,6 +1016,7 @@ func (p *Provider) StartRequest(
 				Browser:       params.Browser,
 				Client:        params.Client,
 				RedirectUri:   params.RedirectUri,
+				Scopes:        p.RequestedScopes(params.Scope),
 				Prompts:       prompts,
 				MaxAge:        params.MaxAge,
 				IdTokenHint:   params.IdTokenHint,
@@ -973,6 +1036,7 @@ func (p *Provider) StartRequest(
 				Browser:       params.Browser,
 				Client:        params.Client,
 				RedirectUri:   params.RedirectUri,
+				Scopes:        p.RequestedScopes(params.Scope),
 				Prompts:       prompts,
 				MaxAge:        params.MaxAge,
 				IdTokenHint:   params.IdTokenHint,
@@ -988,6 +1052,7 @@ func (p *Provider) StartRequest(
 		Browser:       params.Browser,
 		Client:        params.Client,
 		RedirectUri:   params.RedirectUri,
+		Scopes:        p.RequestedScopes(params.Scope),
 		Prompts:       prompts,
 		MaxAge:        params.MaxAge,
 		IdTokenHint:   params.IdTokenHint,
@@ -1174,7 +1239,7 @@ func (p *Provider) LoginAccount(
 	)
 }
 
-// GiveConsent: 対象アカウントとクライアントの組の同意を、このリクエスト内で与える
+// GiveConsent: 対象アカウントが、クライアントが求めた scope のすべてに、このリクエスト内で同意する
 func (p *Provider) GiveConsent(
 	req AuthRequest,
 	actor BrowserId,
@@ -1190,7 +1255,13 @@ func (p *Provider) GiveConsent(
 		return value.Ok[Refusal](
 			p.Settle(
 				req,
-				ctx.WithConsents(ctx.Consents.Union(value.SetOf(Consent{Account: account, Client: req.Client}))),
+				ctx.WithConsents(
+					ctx.Consents.Union(
+						value.MapSet(req.Scopes, func(scope ScopeToken) Consent {
+							return Consent{Account: account, Client: req.Client, Scope: scope}
+						}),
+					),
+				),
 				account,
 				pending.Done.Union(value.SetOf(OperationConsent)),
 				pending.Authenticated,
@@ -1360,11 +1431,13 @@ func (p *Provider) ExchangeCode(
 				Granted{
 					Code: code.WithState(CodeStateUsed{tokenId}),
 					Token: Token{
-						Code:    codeId,
-						Account: code.Account,
-						Client:  code.Client,
-						IdToken: p.IdTokenClaimsOf(code, now),
-						State:   TokenStateActive{},
+						Code:      codeId,
+						Account:   code.Account,
+						Client:    code.Client,
+						Scopes:    code.Scopes,
+						ExpiresAt: now.Add(p.config.AccessTokenLifetime.Seconds()),
+						IdToken:   p.IdTokenClaimsOf(code, now),
+						State:     TokenStateActive{},
 					},
 				},
 			)
@@ -1397,10 +1470,14 @@ func (p *Provider) EndpointsAllowed(given Endpoints) bool {
 	// session/config/endpoints: エンドポイントは互いに異なる https の URL で、クエリもフラグメントも userinfo も含まない
 	return p.PlainHttpsUri(given.Authorization) &&
 		p.PlainHttpsUri(given.Token) &&
+		p.PlainHttpsUri(given.UserInfo) &&
 		p.PlainHttpsUri(given.Jwks) &&
 		!value.Equal(given.Authorization, given.Token) &&
+		!value.Equal(given.Authorization, given.UserInfo) &&
 		!value.Equal(given.Authorization, given.Jwks) &&
-		!value.Equal(given.Token, given.Jwks)
+		!value.Equal(given.Token, given.UserInfo) &&
+		!value.Equal(given.Token, given.Jwks) &&
+		!value.Equal(given.UserInfo, given.Jwks)
 }
 
 // ErrorCodeOf: リダイレクトで返すエラーを、error パラメーターの値にする
@@ -1451,12 +1528,28 @@ func (p *Provider) RedirectOf(req AuthRequest, result AuthorizationResult) Autho
 }
 
 // ErrorPage: 宛先を信頼できない認可リクエストへの、リダイレクトを伴わない応答を作る
-func (p *Provider) ErrorPage(reason NoRedirectReason) ErrorPage {
+func (p *Provider) ErrorPage(reason PageReason) ErrorPage {
 	return ErrorPage{Status: badRequestStatus, Reason: reason}
 }
 
-// AuthorizationResponse: 認可リクエストの状態から、ブラウザに返す応答を決める。操作待ちなら、画面を出すことを求める
-func (p *Provider) AuthorizationResponse(req AuthRequest) AuthorizationResponse {
+// PageReasonOf: リダイレクトできない失敗の理由を、画面に示す理由にする
+func (p *Provider) PageReasonOf(reason NoRedirectReason) PageReason {
+	// session/http/page-reason: リダイレクトできない失敗の理由を、そのまま画面に示す
+	switch reason2 := reason; reason2 {
+	case NoRedirectReasonUnknownClient:
+		return PageReasonUnknownClient
+	case NoRedirectReasonMismatchedRedirectUri:
+		return PageReasonMismatchedRedirectUri
+	default:
+		panic(value.Unexpected(reason2))
+	}
+}
+
+// AuthorizationResponse: 認可リクエストの状態から、ブラウザに返す応答を決める。操作待ちなら、画面を出すことを求める。issued には、この操作で発行した認可コードを渡す
+func (p *Provider) AuthorizationResponse(
+	req AuthRequest,
+	issued value.Option[AuthorizationCode],
+) AuthorizationResponse {
 	// session/http/authorization-response: 操作待ちなら画面を求め、コードを発行したか失敗したら、その結果をブラウザに返す
 	switch state := req.State.(type) {
 	case RequestStatePending:
@@ -1464,7 +1557,15 @@ func (p *Provider) AuthorizationResponse(req AuthRequest) AuthorizationResponse 
 		return AuthorizationResponseInteract{pending}
 	case RequestStateIssued:
 		codeId := state.Value
-		return AuthorizationResponseRedirect{p.RedirectOf(req, AuthorizationResultCodeIssued{codeId})}
+		if code, ok := issued.Get(); ok {
+			// session/http/issued-code: 返す認可コードは、このリクエストに発行したものに限る
+			if value.Equal(p.CodeIdOf(code), codeId) {
+				return AuthorizationResponseRedirect{p.RedirectOf(req, AuthorizationResultCodeIssued{code})}
+			}
+			return AuthorizationResponseShowError{p.ErrorPage(PageReasonAlreadyCompleted)}
+		}
+		// session/http/already-completed: 発行した操作の応答でなければ、認可コードを返さず、完了したことを示す
+		return AuthorizationResponseShowError{p.ErrorPage(PageReasonAlreadyCompleted)}
 	case RequestStateFailed:
 		failure := state.Value
 		switch failure2 := failure.(type) {
@@ -1477,7 +1578,7 @@ func (p *Provider) AuthorizationResponse(req AuthRequest) AuthorizationResponse 
 		case FailureNotRedirected:
 			reason := failure2.Value
 			// session/http/no-redirect: 宛先を信頼できない失敗は、リダイレクトせずに返す
-			return AuthorizationResponseShowError{p.ErrorPage(reason)}
+			return AuthorizationResponseShowError{p.ErrorPage(p.PageReasonOf(reason))}
 		default:
 			panic(value.Unexpected(failure2))
 		}
@@ -1503,7 +1604,7 @@ func (p *Provider) CheckTokenRequest(params TokenParams) value.Result[TokenReque
 					if uri, ok := params.RedirectUri.Get(); ok {
 						return value.Ok[TokenError](
 							TokenRequest{
-								Code: code,
+								Code: p.CodeIdOf(code),
 								Input: ExchangeInput{
 									Client:      client,
 									Credentials: params.Credentials,
@@ -1586,12 +1687,13 @@ func (p *Provider) TokenErrorResponse(error2 TokenError) TokenErrorResponse {
 }
 
 // TokenResponse: 成功したトークン応答のうち、ID Token の署名を除く部分を作る
-func (p *Provider) TokenResponse(tokenId TokenId) TokenResponse {
+func (p *Provider) TokenResponse(accessToken AccessToken, token Token, now value.Int) TokenResponse {
 	return TokenResponse{
 		Status:       successStatus,
-		AccessToken:  tokenId,
+		AccessToken:  accessToken,
 		TokenType:    bearer,
-		Scope:        grantedScope,
+		ExpiresIn:    token.ExpiresAt.Sub(now),
+		Scope:        token.Scopes,
 		CacheControl: noStore,
 		Pragma:       noCache,
 	}
@@ -1603,8 +1705,10 @@ func (p *Provider) ProviderMetadata() ProviderMetadata {
 		Issuer:                           p.config.Issuer,
 		AuthorizationEndpoint:            p.config.Endpoints.Authorization,
 		TokenEndpoint:                    p.config.Endpoints.Token,
+		UserinfoEndpoint:                 p.config.Endpoints.UserInfo,
 		JwksUri:                          p.config.Endpoints.Jwks,
 		ScopesSupported:                  supportedScopes,
+		ClaimsSupported:                  subjectClaims.Union(profileClaims).Union(emailClaims).Union(addressClaims).Union(phoneClaims),
 		ResponseTypesSupported:           supportedResponseTypes,
 		ResponseModesSupported:           value.SetOf(value.Must(ParseMetadataValue("query"))),
 		GrantTypesSupported:              supportedGrantTypes,
@@ -1629,12 +1733,135 @@ func (p *Provider) ProviderMetadata() ProviderMetadata {
 	}
 }
 
+// TokenActive: アクセストークンが失効していないか判定する
+func (p *Provider) TokenActive(token Token) bool {
+	// session/access-token/not-revoked: 失効したアクセストークンは使えない
+	switch state := token.State.(type) {
+	case TokenStateActive:
+		return true
+	case TokenStateRevoked:
+		return false
+	default:
+		panic(value.Unexpected(state))
+	}
+}
+
+// TokenFresh: アクセストークンが有効期限内か判定する
+func (p *Provider) TokenFresh(token Token, now value.Int) bool {
+	// session/access-token/not-expired: 有効期限を過ぎたアクセストークンは使えない
+	return now.Less(token.ExpiresAt)
+}
+
+// ReleasedClaims: 同意した scope から、UserInfo で返してよいクレームの名前を決める。sub は含めない
+func (p *Provider) ReleasedClaims(scopes value.Set[ScopeToken]) value.Set[ClaimName] {
+	return func() value.Set[ClaimName] {
+		// session/user-info/released-by-profile: profile の scope があるときだけ、対応するクレームを返す
+		if scopes.Has(value.Must(ParseScopeToken("profile"))) {
+			return profileClaims
+		}
+		return value.SetOf[ClaimName]()
+	}().Union(func() value.Set[ClaimName] {
+		// session/user-info/released-by-email: email の scope があるときだけ、対応するクレームを返す
+		if scopes.Has(value.Must(ParseScopeToken("email"))) {
+			return emailClaims
+		}
+		return value.SetOf[ClaimName]()
+	}()).Union(func() value.Set[ClaimName] {
+		// session/user-info/released-by-address: address の scope があるときだけ、対応するクレームを返す
+		if scopes.Has(value.Must(ParseScopeToken("address"))) {
+			return addressClaims
+		}
+		return value.SetOf[ClaimName]()
+	}()).Union(func() value.Set[ClaimName] {
+		// session/user-info/released-by-phone: phone の scope があるときだけ、対応するクレームを返す
+		if scopes.Has(value.Must(ParseScopeToken("phone"))) {
+			return phoneClaims
+		}
+		return value.SetOf[ClaimName]()
+	}())
+}
+
+// CheckBearerRequest: UserInfo のリクエストから、アクセストークンの識別子を求める
+func (p *Provider) CheckBearerRequest(params BearerParams) value.Result[TokenId, BearerError] {
+	// session/bearer/malformed: 2つ以上の方法で送られたアクセストークンと、URL で送られたアクセストークンは、使わずに invalid_request の失敗にする
+	if params.Malformed {
+		return value.Err[TokenId](BearerErrorInvalidRequest)
+	}
+	switch token := params.Token.(type) {
+	case PresentedTokenNoToken:
+		// session/bearer/missing: アクセストークンが無ければ、認証されていないリクエストとして扱う
+		return value.Err[TokenId](BearerErrorUnauthenticated)
+	case PresentedTokenUnreadableToken:
+		// session/bearer/unreadable: 形式に合わないアクセストークンは、invalid_token の失敗にする
+		return value.Err[TokenId](BearerErrorInvalidToken)
+	case PresentedTokenReadableToken:
+		value2 := token.Value
+		// session/bearer/digest: アクセストークンは、ダイジェストで探す
+		return value.Ok[BearerError](p.TokenIdOf(value2))
+	default:
+		panic(value.Unexpected(token))
+	}
+}
+
+// UserInfo: アクセストークンが使えるか確かめ、返してよいクレームを決める。該当するトークンが無ければ None を渡す
+func (p *Provider) UserInfo(found value.Option[Token], now value.Int) value.Result[UserInfo, BearerError] {
+	if token, ok := found.Get(); ok {
+		if p.TokenActive(token) && p.TokenFresh(token, now) {
+			return value.Ok[BearerError](
+				UserInfo{
+					Status:       successStatus,
+					Subject:      token.Account,
+					Claims:       p.ReleasedClaims(token.Scopes),
+					CacheControl: noStore,
+				},
+			)
+		}
+		return value.Err[UserInfo](BearerErrorInvalidToken)
+	}
+	// session/user-info/unknown-token: 発行していないアクセストークンは、使えないトークンと同じ invalid_token とする
+	return value.Err[UserInfo](BearerErrorInvalidToken)
+}
+
+// BearerErrorResponse: UserInfo のエラーを、状態コードと WWW-Authenticate を持つ応答にする
+func (p *Provider) BearerErrorResponse(error2 BearerError) BearerErrorResponse {
+	// session/bearer/error-response: 形式の誤りは HTTP 400、ほかは HTTP 401 とし、どちらも Bearer の WWW-Authenticate を付ける。認証情報が無ければ、エラーコードを付けない
+	switch error3 := error2; error3 {
+	case BearerErrorUnauthenticated:
+		return BearerErrorResponse{
+			Status:       unauthorizedStatus,
+			Challenge:    value.Must(ParseHeaderValue("Bearer realm=\"op\"")),
+			CacheControl: noStore,
+		}
+	case BearerErrorInvalidRequest:
+		return BearerErrorResponse{
+			Status:       badRequestStatus,
+			Challenge:    value.Must(ParseHeaderValue("Bearer realm=\"op\", error=\"invalid_request\"")),
+			CacheControl: noStore,
+		}
+	case BearerErrorInvalidToken:
+		return BearerErrorResponse{
+			Status:       unauthorizedStatus,
+			Challenge:    value.Must(ParseHeaderValue("Bearer realm=\"op\", error=\"invalid_token\"")),
+			CacheControl: noStore,
+		}
+	default:
+		panic(value.Unexpected(error3))
+	}
+}
+
+// AccessTokenLifetimeAllowed: 設定で渡すアクセストークンの有効期間が、許す範囲にあるか判定する
+func (p *Provider) AccessTokenLifetimeAllowed(lifetime Duration) bool {
+	// session/config/access-token-lifetime: アクセストークンの有効期間は、1秒以上1時間以下とする
+	return lifetime.Seconds().Greater(value.IntOf(0)) && lifetime.Seconds().LessOrEqual(value.IntOf(3600))
+}
+
 // StartRequestAction: 利用者のブラウザが認可リクエストを開始する。不正な client_id、redirect_uri、prompt を含む
 func (p *Provider) StartRequestAction(state SessionState, params StartRequestActionInput) StartRequestActionOutcome {
 	value.MustBeSet(params)
 	if state.Requests.Has(params.Rid) {
 		return StartRequestActionOutcomeNotApplicable{}
 	}
+	codeId := p.CodeIdOf(params.AuthorizationCode)
 	ctx := Context{
 		Accounts: state.Accounts,
 		Session: func() value.Map[AccountId, value.Int] {
@@ -1661,15 +1888,13 @@ func (p *Provider) StartRequestAction(state SessionState, params StartRequestAct
 		RequestObject:   params.RequestObject,
 		Malformed:       params.Malformed,
 	}
-	started := p.StartRequest(submitted, ctx, state.Clock, params.CodeId, state.Settings)
+	started := p.StartRequest(submitted, ctx, state.Clock, codeId, state.Settings)
 	if code, ok := started.Code.Get(); ok {
-		if state.Codes.Has(params.CodeId) {
+		if state.Codes.Has(codeId) {
 			return StartRequestActionOutcomeNotApplicable{}
 		}
 		return StartRequestActionOutcomeApplied{
-			state.WithRequests(state.Requests.Put(params.Rid, started.Request)).WithCodes(
-				state.Codes.Put(params.CodeId, code),
-			),
+			state.WithRequests(state.Requests.Put(params.Rid, started.Request)).WithCodes(state.Codes.Put(codeId, code)),
 		}
 	}
 	return StartRequestActionOutcomeApplied{state.WithRequests(state.Requests.Put(params.Rid, started.Request))}
@@ -1810,6 +2035,7 @@ func (p *Provider) CompleteAction(state SessionState, params CompleteActionInput
 	if !state.Requests.Has(params.Rid) {
 		return CompleteActionOutcomeNotApplicable{}
 	}
+	codeId := p.CodeIdOf(params.AuthorizationCode)
 	req := state.Requests.Get(params.Rid)
 	ctx := Context{
 		Accounts: state.Accounts,
@@ -1821,17 +2047,17 @@ func (p *Provider) CompleteAction(state SessionState, params CompleteActionInput
 		}(),
 		Consents: state.Consents,
 	}
-	completed, error2, ok := p.CompleteRequest(req, ctx, state.Clock, params.CodeId).Get()
+	completed, error2, ok := p.CompleteRequest(req, ctx, state.Clock, codeId).Get()
 	if !ok {
 		return CompleteActionOutcomeRefused{error2}
 	}
 	if code, ok := completed.Code.Get(); ok {
-		if state.Codes.Has(params.CodeId) {
+		if state.Codes.Has(codeId) {
 			return CompleteActionOutcomeNotApplicable{}
 		}
 		return CompleteActionOutcomeApplied{
 			state.WithRequests(state.Requests.Put(params.Rid, completed.Request)).WithCodes(
-				state.Codes.Put(params.CodeId, code),
+				state.Codes.Put(codeId, code),
 			),
 		}
 	}
@@ -1860,14 +2086,15 @@ func (p *Provider) ExchangeAction(state SessionState, params ExchangeActionInput
 	if !state.Codes.Has(params.CodeId) {
 		return ExchangeActionOutcomeNotApplicable{}
 	}
-	code := state.Codes.Get(params.CodeId)
 	input := ExchangeInput{
 		Client:      params.Client,
 		Credentials: params.Credentials,
 		RedirectUri: params.Uri,
 		Verifier:    params.Verifier,
 	}
-	granted, failure, ok := p.ExchangeCode(code, input, state.Clock, params.TokenId, params.CodeId).Get()
+	tokenId := p.TokenIdOf(params.AccessToken)
+	code := state.Codes.Get(params.CodeId)
+	granted, failure, ok := p.ExchangeCode(code, input, state.Clock, tokenId, params.CodeId).Get()
 	if !ok {
 		switch failure2 := failure.(type) {
 		case ExchangeErrorInvalidClient:
@@ -1882,12 +2109,12 @@ func (p *Provider) ExchangeAction(state SessionState, params ExchangeActionInput
 			panic(value.Unexpected(failure2))
 		}
 	}
-	if state.Tokens.Has(params.TokenId) {
+	if state.Tokens.Has(tokenId) {
 		return ExchangeActionOutcomeNotApplicable{}
 	}
 	return ExchangeActionOutcomeApplied{
 		state.WithCodes(state.Codes.Put(params.CodeId, granted.Code)).WithTokens(
-			state.Tokens.Put(params.TokenId, granted.Token),
+			state.Tokens.Put(tokenId, granted.Token),
 		),
 	}
 }

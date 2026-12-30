@@ -156,4 +156,17 @@ export const rfc8414 = defineDocument({
   },
 });
 
-export const documents = [oidcCore, oidcPromptCreate, rfc6749, rfc7636, rfc9700, rfc8252, oidcDcr, rfc3986, rfc9110, oidcDiscovery, rfc9207, rfc8414] as const;
+export const rfc6750 = defineDocument({
+  id: "rfc6750",
+  title: "RFC 6750",
+  version: "RFC 6750",
+  url: "https://www.rfc-editor.org/rfc/rfc6750.html",
+  keywordNotice: {
+    section: "1.1",
+    url: "https://www.rfc-editor.org/rfc/rfc6750.html#section-1.1",
+    quote: "in this document are to be interpreted as described in",
+    quoteVerified: true,
+  },
+});
+
+export const documents = [oidcCore, oidcPromptCreate, rfc6749, rfc6750, rfc7636, rfc9700, rfc8252, oidcDcr, rfc3986, rfc9110, oidcDiscovery, rfc9207, rfc8414] as const;

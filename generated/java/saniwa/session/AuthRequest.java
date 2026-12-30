@@ -9,6 +9,7 @@ public record AuthRequest(
   BrowserId browser,
   ClientId client,
   RedirectUri redirectUri,
+  ValueSet<ScopeToken> scopes,
   ValueSet<Prompt> prompts,
   Option<Duration> maxAge,
   Option<AccountId> idTokenHint,
@@ -21,6 +22,7 @@ public record AuthRequest(
     Objects.requireNonNull(browser, "browser");
     Objects.requireNonNull(client, "client");
     Objects.requireNonNull(redirectUri, "redirectUri");
+    Objects.requireNonNull(scopes, "scopes");
     Objects.requireNonNull(prompts, "prompts");
     Objects.requireNonNull(maxAge, "maxAge");
     Objects.requireNonNull(idTokenHint, "idTokenHint");
@@ -35,6 +37,7 @@ public record AuthRequest(
       browser,
       client,
       redirectUri,
+      scopes,
       prompts,
       maxAge,
       idTokenHint,
@@ -50,6 +53,7 @@ public record AuthRequest(
       browser,
       client,
       redirectUri,
+      scopes,
       prompts,
       maxAge,
       idTokenHint,
@@ -65,6 +69,23 @@ public record AuthRequest(
       browser,
       client,
       redirectUri,
+      scopes,
+      prompts,
+      maxAge,
+      idTokenHint,
+      codeChallenge,
+      nonce,
+      clientState,
+      state
+    );
+  }
+
+  public AuthRequest withScopes(ValueSet<ScopeToken> scopes) {
+    return new AuthRequest(
+      browser,
+      client,
+      redirectUri,
+      scopes,
       prompts,
       maxAge,
       idTokenHint,
@@ -80,6 +101,7 @@ public record AuthRequest(
       browser,
       client,
       redirectUri,
+      scopes,
       prompts,
       maxAge,
       idTokenHint,
@@ -95,6 +117,7 @@ public record AuthRequest(
       browser,
       client,
       redirectUri,
+      scopes,
       prompts,
       maxAge,
       idTokenHint,
@@ -110,6 +133,7 @@ public record AuthRequest(
       browser,
       client,
       redirectUri,
+      scopes,
       prompts,
       maxAge,
       idTokenHint,
@@ -125,6 +149,7 @@ public record AuthRequest(
       browser,
       client,
       redirectUri,
+      scopes,
       prompts,
       maxAge,
       idTokenHint,
@@ -140,6 +165,7 @@ public record AuthRequest(
       browser,
       client,
       redirectUri,
+      scopes,
       prompts,
       maxAge,
       idTokenHint,
@@ -155,6 +181,7 @@ public record AuthRequest(
       browser,
       client,
       redirectUri,
+      scopes,
       prompts,
       maxAge,
       idTokenHint,
@@ -170,6 +197,7 @@ public record AuthRequest(
       browser,
       client,
       redirectUri,
+      scopes,
       prompts,
       maxAge,
       idTokenHint,

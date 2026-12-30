@@ -3,6 +3,8 @@ import type { Expr, Module } from "../../src/ir/ir.ts";
 import { rewriteExpr } from "../../src/ir/transform.ts";
 import { constantFalse, constantTrue, replaceCalls, rewriteFnBody } from "../../src/mutate/mutate.ts";
 import type { Mutation } from "../../src/mutate/mutate.ts";
+import { profileClaims } from "./claims.ts";
+import { supportedScopes } from "./parameters.ts";
 import { AuthorizationRedirect, AuthorizationResponse, AuthorizationResult, ClientState, ErrorCode, HeaderValue, Nonce, RedirectUri, ServerUri } from "./types.ts";
 
 const first = (args: readonly Expr[]): Expr => args[0] ?? constantFalse;
@@ -46,6 +48,72 @@ const changeField = (name: string, target: string, summary: string, fn: string, 
 });
 
 export const mutants: readonly Mutation[] = [
+  stub("ignoreTokenExpiry", "disclosureLimited", "有効期限を過ぎたアクセストークンでも、UserInfo を返す", "tokenFresh", () => constantTrue),
+  stub("ignoreTokenRevocation", "disclosureLimited", "失効したアクセストークンでも、UserInfo を返す", "tokenActive", () => constantTrue),
+  stub("releaseAllClaims", "disclosureLimited", "scope によらず、プロフィールのクレームを UserInfo で返す", "releasedClaims", () => profileClaims.expr),
+  {
+    name: "neverExpiringToken",
+    target: "disclosureLimited",
+    summary: "アクセストークンの期限を、設定した有効期間より1日長くする",
+    apply: (m) =>
+      rewriteFnBody(m, "exchangeCode", (e) =>
+        e.kind === "record" && e.type === "Token"
+          ? { ...e, fields: e.fields.map((f) => (f.name === "expiresAt" ? { ...f, value: { kind: "binary", op: "add", left: f.value, right: int(86_400).expr } } : f)) }
+          : e),
+  },
+  {
+    name: "grantUnrequestedScopes",
+    target: "disclosureLimited",
+    summary: "求められた scope によらず、対応するすべての scope を与える",
+    apply: (m) =>
+      rewriteFnBody(m, "startRequest", (e) => (e.kind === "call" && e.fn === "requestedScopes" ? supportedScopes.expr : e)),
+  },
+  {
+    name: "ignoreScopeConsent",
+    target: "consentRequired",
+    summary: "openid だけに同意していれば、ほかの scope の同意を求めない",
+    apply: (m) =>
+      rewriteFnBody(m, "consentMissing", (e) => (e.kind === "quantify" && e.op === "forall" ? { ...e, op: "exists" } : e)),
+  },
+  {
+    name: "acceptQueryToken",
+    target: "bearerRequestChecked",
+    summary: "2つ以上の方法や URL で送られたアクセストークンも受け付ける",
+    apply: (m) =>
+      rewriteFnBody(m, "checkBearerRequest", (e) => (e.kind === "constraint" && e.constraint.id === "session/bearer/malformed" ? constantFalse : e)),
+  },
+  {
+    name: "revealIssuedCode",
+    target: "authorizationResponseBound",
+    summary: "別のリクエストに発行したコードを、認可応答で返す",
+    apply: (m) =>
+      rewriteFnBody(m, "authorizationResponse", (e) => (e.kind === "constraint" && e.constraint.id === "session/http/issued-code" ? constantTrue : e)),
+  },
+  changeField("wrongExpiresIn", "tokenEndpointResponses", "expires_in に、アクセストークンの期限の時刻を入れる", "tokenResponse", "expiresIn", int(1_700_000_000).expr),
+  {
+    name: "stolenCodeWithoutVerifier",
+    target: "stolenCodeUseless",
+    summary: "攻撃者が盗んだコードを、code_verifier を知らなくても交換できる",
+    apply: (m) => replaceCalls(m, "verifierMatches", () => constantTrue),
+  },
+  {
+    name: "stolenCodeOfAnotherClient",
+    target: "stolenCodeUseless",
+    summary: "攻撃者が、自分の運用するクライアントとして認証し、ほかのクライアントのコードを交換できる",
+    apply: (m) => replaceCalls(m, "clientMatches", () => constantTrue),
+  },
+  {
+    name: "stolenCodeWithoutClientAuth",
+    target: "stolenCodeUseless",
+    summary: "クライアントの認証を省き、攻撃者が選んだ code_challenge の機密クライアントのコードを交換できる",
+    apply: (m) => replaceCalls(m, "clientAuthenticated", () => constantTrue),
+  },
+  {
+    name: "injectWithoutVerifier",
+    target: "injectionPrevented",
+    summary: "code_verifier を照合せず、盗んだコードを別のセッションに注入できる",
+    apply: (m) => replaceCalls(m, "verifierMatches", () => constantTrue),
+  },
   stub("dropClientState", "authorizationResponseBound", "認可応答に state を含めない", "echoedState", () => none(ClientState).expr),
   changeConst("redirectWith307", "authorizationResponseBound", "認可応答を HTTP 307 で返す", "redirectStatus", () => int(307).expr),
   changeField("wrongResponseIssuer", "authorizationResponseBound", "認可応答の iss に、発行者ではない URL を入れる", "redirectOf", "issuer", ServerUri.lit("https://op.example/token").expr),

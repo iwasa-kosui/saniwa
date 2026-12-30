@@ -6,13 +6,13 @@ import java.util.Objects;
 public sealed interface ClientAuthentication {
   record NoAuthentication() implements ClientAuthentication {}
 
-  record SecretBasic(ClientSecret value) implements ClientAuthentication {
+  record SecretBasic(SecretDigest value) implements ClientAuthentication {
     public SecretBasic {
       Objects.requireNonNull(value, "value");
     }
   }
 
-  record SecretPost(ClientSecret value) implements ClientAuthentication {
+  record SecretPost(SecretDigest value) implements ClientAuthentication {
     public SecretPost {
       Objects.requireNonNull(value, "value");
     }

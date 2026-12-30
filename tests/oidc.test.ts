@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { responseTypeRepresentatives, scopeTable, serverUriRepresentatives } from "../models/session/abstractions.ts";
+import { digestOf } from "../generated/typescript/std.ts";
+import { digestRepresentatives, responseTypeRepresentatives, scopeTable, secretRepresentatives, serverUriRepresentatives } from "../models/session/abstractions.ts";
 import { sessionModule } from "../models/session/index.ts";
 import { evaluateFn, key, referenceExterns } from "../src/eval/eval.ts";
 import type { Value } from "../src/eval/eval.ts";
@@ -24,9 +25,10 @@ const abstracted = (fn: string, ...args: readonly Value[]): Value => {
 
 describe("検査に使う対応表", () => {
   it("scope の対応表が、具体定義と一致する", () => {
-    for (const [, scope, openid] of scopeTable) {
-      expect(run("includesOpenid", scope), scope).toBe(openid);
-      expect(abstracted("includesOpenid", scope), scope).toBe(openid);
+    for (const [, scope, understood] of scopeTable) {
+      const expected = key({ kind: "set", items: [...understood] });
+      expect(key(run("requestedScopes", scope)), scope).toBe(expected);
+      expect(key(abstracted("requestedScopes", scope)), scope).toBe(expected);
     }
     expect(responseTypeRepresentatives.map(([, v]) => v)).toContain("code");
   });
@@ -79,15 +81,16 @@ describe("認可リクエストのパラメーターの検証", () => {
 
 describe("トークンエンドポイントの規則", () => {
   const uri = "https://client.example/callback";
-  const secret = tag("BasicCredentials", "secret-of-client-1");
+  const secret = tag("BasicCredentials", "secret-of-client-1-abcdefghijklmnopqrstuvwx");
+  const code = "code-of-request-1-abcdefghijklmnopqrstuvwxy";
   const check = (changed: Readonly<Record<string, Value>>): string =>
     key(run("checkTokenRequest", record({
-      malformed: false, grantType: "authorization_code", code: some("k1"), redirectUri: some(uri), verifier: none, client: some("c1"), credentials: secret, ...changed,
+      malformed: false, grantType: "authorization_code", code: some(code), redirectUri: some(uri), verifier: none, client: some("c1"), credentials: secret, ...changed,
     })));
   const rejected = (name: string): string => key(tag("Err", tag(name)));
 
   it("検証に通れば、コードの交換の入力にする", () => {
-    expect(check({})).toBe(key(tag("Ok", record({ code: "k1", input: record({ client: "c1", credentials: secret, redirectUri: uri, verifier: none }) }))));
+    expect(check({})).toBe(key(tag("Ok", record({ code: digestOf(code), input: record({ client: "c1", credentials: secret, redirectUri: uri, verifier: none }) }))));
   });
 
   it("誤りごとに、決めた順序でエラーを返す", () => {
@@ -103,6 +106,47 @@ describe("トークンエンドポイントの規則", () => {
 
   it("該当するコードが無い交換は、無効なコードと同じ応答にする", () => {
     for (const failure of [none, some(tag("InvalidGrant")), some(tag("CodeReplayed"))]) expect(key(run("tokenErrorOf", failure))).toBe(key(tag("InvalidGrant")));
+  });
+});
+
+describe("ダイジェスト", () => {
+  it("公開されている SHA-256 の値と一致する", () => {
+    // FIPS 180-4 の例。入力は abc
+    expect(Buffer.from(digestOf("abc"), "base64url").toString("hex")).toBe("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+  });
+
+  it("登録したクライアントのダイジェストは、代表値の秘密から計算した値である", () => {
+    for (const [i, [, secret]] of secretRepresentatives.entries()) expect(digestRepresentatives[i]?.[1]).toBe(digestOf(secret));
+  });
+});
+
+describe("アクセストークンと UserInfo の規則", () => {
+  const token = (changed: Readonly<Record<string, Value>> = {}): Value =>
+    record({
+      account: "a1", client: "c1", code: "k1", state: tag("Active"), scopes: { kind: "set", items: ["openid", "email"] }, expiresAt: 100,
+      idToken: record({ issuer: "https://op.example", subject: "a1", audience: "c1", issuedAt: 0, expiresAt: 100, authTime: 0, nonce: none }), ...changed,
+    });
+  const invalid = key(tag("Err", tag("InvalidToken")));
+
+  it("期限の直前まで使え、期限からは使えない", () => {
+    expect(key(run("userInfo", some(token()), 99))).toContain("email_verified");
+    for (const [found, now] of [[some(token()), 100], [some(token({ state: tag("Revoked") })), 0], [none, 0]] as const) expect(key(run("userInfo", found, now))).toBe(invalid);
+  });
+
+  it("scope ごとに、OpenID Connect Core 5.4 のクレームだけを返す", () => {
+    const names = (...scopes: readonly string[]): readonly Value[] => {
+      const found = run("releasedClaims", { kind: "set", items: [...scopes] });
+      if (typeof found !== "object" || !("kind" in found) || found.kind !== "set") throw new Error("集合ではありません");
+      return [...found.items].sort();
+    };
+    expect(names("openid")).toEqual([]);
+    expect(names("email")).toEqual(["email", "email_verified"]);
+    expect(names("address", "phone")).toEqual(["address", "phone_number", "phone_number_verified"]);
+    expect(names("profile")).toHaveLength(14);
+  });
+
+  it("有効期間は1秒以上1時間以下とする", () => {
+    for (const [seconds, allowed] of [[0, false], [1, true], [3600, true], [3601, false]] as const) expect(run("accessTokenLifetimeAllowed", seconds), String(seconds)).toBe(allowed);
   });
 });
 

@@ -647,17 +647,19 @@ func (v RequestStateFailed) WriteKey(key *value.Key) {
 type Consent struct {
 	Account AccountId
 	Client  ClientId
+	Scope   ScopeToken
 }
 
 // WriteKey は、値の比較に使う表現を書き出す。
 func (r Consent) WriteKey(key *value.Key) {
-	key.Fields(r.Account, r.Client)
+	key.Fields(r.Account, r.Client, r.Scope)
 }
 
 type AuthRequest struct {
 	Browser       BrowserId
 	Client        ClientId
 	RedirectUri   RedirectUri
+	Scopes        value.Set[ScopeToken]
 	Prompts       value.Set[Prompt]
 	MaxAge        value.Option[Duration]
 	IdTokenHint   value.Option[AccountId]
@@ -679,6 +681,7 @@ func (r AuthRequest) WriteKey(key *value.Key) {
 		r.Browser,
 		r.Client,
 		r.RedirectUri,
+		r.Scopes,
 		r.Prompts,
 		r.MaxAge,
 		r.IdTokenHint,
@@ -732,6 +735,7 @@ type Code struct {
 	RedirectUri   RedirectUri
 	CodeChallenge value.Option[CodeChallenge]
 	Nonce         value.Option[Nonce]
+	Scopes        value.Set[ScopeToken]
 	AuthTime      value.Int
 	ExpiresAt     value.Int
 	State         CodeState
@@ -745,15 +749,17 @@ func (r Code) WithState(next CodeState) Code {
 
 // WriteKey は、値の比較に使う表現を書き出す。
 func (r Code) WriteKey(key *value.Key) {
-	key.Fields(r.Account, r.Client, r.RedirectUri, r.CodeChallenge, r.Nonce, r.AuthTime, r.ExpiresAt, r.State)
+	key.Fields(r.Account, r.Client, r.RedirectUri, r.CodeChallenge, r.Nonce, r.Scopes, r.AuthTime, r.ExpiresAt, r.State)
 }
 
 type Token struct {
-	Code    CodeId
-	Account AccountId
-	Client  ClientId
-	IdToken IdTokenClaims
-	State   TokenState
+	Code      CodeId
+	Account   AccountId
+	Client    ClientId
+	Scopes    value.Set[ScopeToken]
+	ExpiresAt value.Int
+	IdToken   IdTokenClaims
+	State     TokenState
 }
 
 // WithState は、State だけを変えた写しを返す。
@@ -764,7 +770,7 @@ func (r Token) WithState(next TokenState) Token {
 
 // WriteKey は、値の比較に使う表現を書き出す。
 func (r Token) WriteKey(key *value.Key) {
-	key.Fields(r.Code, r.Account, r.Client, r.IdToken, r.State)
+	key.Fields(r.Code, r.Account, r.Client, r.Scopes, r.ExpiresAt, r.IdToken, r.State)
 }
 
 type Context struct {
@@ -1188,12 +1194,12 @@ func (r OpSettings) WriteKey(key *value.Key) {
 	key.Fields(r.Pkce)
 }
 
-// session/client-secret/format: client_secret は1文字以上256文字以下の ASCII の文字列である
+// session/client-secret/format: client_secret は43文字以上256文字以下の base64url の文字列である
 type ClientSecret struct{ secret value.Secret }
 
 // ParseClientSecret は、制約に反する文字列をエラーにする。
 func ParseClientSecret(input string) (ClientSecret, error) {
-	parsed, err := value.ParseSecret("ClientSecret", input, value.ASCII, value.MinLength(1), value.MaxLength(256))
+	parsed, err := value.ParseSecret("ClientSecret", input, value.Base64URL, value.MinLength(43), value.MaxLength(256))
 	return ClientSecret{parsed}, err
 }
 
@@ -1254,7 +1260,7 @@ func (ClientAuthenticationNoAuthentication) WriteKey(key *value.Key) {
 }
 
 // ClientAuthenticationSecretBasic は、ClientAuthentication の構成子である。
-type ClientAuthenticationSecretBasic struct{ Value ClientSecret }
+type ClientAuthenticationSecretBasic struct{ Value SecretDigest }
 
 func (ClientAuthenticationSecretBasic) isClientAuthentication() {}
 
@@ -1264,7 +1270,7 @@ func (v ClientAuthenticationSecretBasic) WriteKey(key *value.Key) {
 }
 
 // ClientAuthenticationSecretPost は、ClientAuthentication の構成子である。
-type ClientAuthenticationSecretPost struct{ Value ClientSecret }
+type ClientAuthenticationSecretPost struct{ Value SecretDigest }
 
 func (ClientAuthenticationSecretPost) isClientAuthentication() {}
 
@@ -1608,7 +1614,7 @@ type AuthorizationResult interface {
 }
 
 // AuthorizationResultCodeIssued は、AuthorizationResult の構成子である。
-type AuthorizationResultCodeIssued struct{ Value CodeId }
+type AuthorizationResultCodeIssued struct{ Value AuthorizationCode }
 
 func (AuthorizationResultCodeIssued) isAuthorizationResult() {}
 
@@ -1642,7 +1648,7 @@ func (r AuthorizationRedirect) WriteKey(key *value.Key) {
 
 type ErrorPage struct {
 	Status value.Int
-	Reason NoRedirectReason
+	Reason PageReason
 }
 
 // WriteKey は、値の比較に使う表現を書き出す。
@@ -1689,7 +1695,7 @@ func (v AuthorizationResponseShowError) WriteKey(key *value.Key) {
 type TokenParams struct {
 	Malformed   bool
 	GrantType   GrantTypeParam
-	Code        value.Option[CodeId]
+	Code        value.Option[AuthorizationCode]
 	RedirectUri value.Option[RedirectUri]
 	Verifier    value.Option[CodeVerifier]
 	Client      value.Option[ClientId]
@@ -1713,16 +1719,17 @@ func (r TokenRequest) WriteKey(key *value.Key) {
 
 type TokenResponse struct {
 	Status       value.Int
-	AccessToken  TokenId
+	AccessToken  AccessToken
 	TokenType    HeaderValue
-	Scope        ScopeToken
+	ExpiresIn    value.Int
+	Scope        value.Set[ScopeToken]
 	CacheControl HeaderValue
 	Pragma       HeaderValue
 }
 
 // WriteKey は、値の比較に使う表現を書き出す。
 func (r TokenResponse) WriteKey(key *value.Key) {
-	key.Fields(r.Status, r.AccessToken, r.TokenType, r.Scope, r.CacheControl, r.Pragma)
+	key.Fields(r.Status, r.AccessToken, r.TokenType, r.ExpiresIn, r.Scope, r.CacheControl, r.Pragma)
 }
 
 type TokenErrorResponse struct {
@@ -1741,20 +1748,23 @@ func (r TokenErrorResponse) WriteKey(key *value.Key) {
 type Endpoints struct {
 	Authorization ServerUri
 	Token         ServerUri
+	UserInfo      ServerUri
 	Jwks          ServerUri
 }
 
 // WriteKey は、値の比較に使う表現を書き出す。
 func (r Endpoints) WriteKey(key *value.Key) {
-	key.Fields(r.Authorization, r.Token, r.Jwks)
+	key.Fields(r.Authorization, r.Token, r.UserInfo, r.Jwks)
 }
 
 type ProviderMetadata struct {
 	Issuer                                     ServerUri
 	AuthorizationEndpoint                      ServerUri
 	TokenEndpoint                              ServerUri
+	UserinfoEndpoint                           ServerUri
 	JwksUri                                    ServerUri
 	ScopesSupported                            value.Set[ScopeToken]
+	ClaimsSupported                            value.Set[ClaimName]
 	ResponseTypesSupported                     value.Set[ResponseTypeParam]
 	ResponseModesSupported                     value.Set[MetadataValue]
 	GrantTypesSupported                        value.Set[GrantTypeParam]
@@ -1774,8 +1784,10 @@ func (r ProviderMetadata) WriteKey(key *value.Key) {
 		r.Issuer,
 		r.AuthorizationEndpoint,
 		r.TokenEndpoint,
+		r.UserinfoEndpoint,
 		r.JwksUri,
 		r.ScopesSupported,
+		r.ClaimsSupported,
 		r.ResponseTypesSupported,
 		r.ResponseModesSupported,
 		r.GrantTypesSupported,
@@ -1788,6 +1800,316 @@ func (r ProviderMetadata) WriteKey(key *value.Key) {
 		r.RequestUriParameterSupported,
 		r.AuthorizationResponseIssParameterSupported,
 	)
+}
+
+// session/authorization-code/format: 認可コードは、256ビットの値を base64url で表した43文字である
+type AuthorizationCode struct{ secret value.Secret }
+
+// ParseAuthorizationCode は、制約に反する文字列をエラーにする。
+func ParseAuthorizationCode(input string) (AuthorizationCode, error) {
+	parsed, err := value.ParseSecret("AuthorizationCode", input, value.Base64URL, value.MinLength(43), value.MaxLength(43))
+	return AuthorizationCode{parsed}, err
+}
+
+// Reveal は、秘密の値を取り出す。
+func (v AuthorizationCode) Reveal() string {
+	return v.secret.Reveal()
+}
+
+// SameAs は、値が一致するか判定する。比較の時間から値を推測されない。
+func (v AuthorizationCode) SameAs(other AuthorizationCode) bool {
+	return v.secret.SameAs(other.secret)
+}
+
+// String は、値を出さない。
+func (v AuthorizationCode) String() string {
+	return v.secret.String()
+}
+
+// GoString は、値を出さない。
+func (v AuthorizationCode) GoString() string {
+	return v.secret.GoString()
+}
+
+// Format は、どの書式でも値を出さない。
+func (v AuthorizationCode) Format(state fmt.State, verb rune) {
+	v.secret.Format(state, verb)
+}
+
+// MarshalText は、値を出さない。
+func (v AuthorizationCode) MarshalText() ([]byte, error) {
+	return v.secret.MarshalText()
+}
+
+// MarshalJSON は、値を出さない。
+func (v AuthorizationCode) MarshalJSON() ([]byte, error) {
+	return v.secret.MarshalJSON()
+}
+
+// WriteKey は、値の比較に使う表現を書き出す。
+func (v AuthorizationCode) WriteKey(key *value.Key) {
+	v.secret.WriteKey(key)
+}
+
+// session/access-token/format: アクセストークンは、256ビットの値を base64url で表した43文字である
+type AccessToken struct{ secret value.Secret }
+
+// ParseAccessToken は、制約に反する文字列をエラーにする。
+func ParseAccessToken(input string) (AccessToken, error) {
+	parsed, err := value.ParseSecret("AccessToken", input, value.Base64URL, value.MinLength(43), value.MaxLength(43))
+	return AccessToken{parsed}, err
+}
+
+// Reveal は、秘密の値を取り出す。
+func (v AccessToken) Reveal() string {
+	return v.secret.Reveal()
+}
+
+// SameAs は、値が一致するか判定する。比較の時間から値を推測されない。
+func (v AccessToken) SameAs(other AccessToken) bool {
+	return v.secret.SameAs(other.secret)
+}
+
+// String は、値を出さない。
+func (v AccessToken) String() string {
+	return v.secret.String()
+}
+
+// GoString は、値を出さない。
+func (v AccessToken) GoString() string {
+	return v.secret.GoString()
+}
+
+// Format は、どの書式でも値を出さない。
+func (v AccessToken) Format(state fmt.State, verb rune) {
+	v.secret.Format(state, verb)
+}
+
+// MarshalText は、値を出さない。
+func (v AccessToken) MarshalText() ([]byte, error) {
+	return v.secret.MarshalText()
+}
+
+// MarshalJSON は、値を出さない。
+func (v AccessToken) MarshalJSON() ([]byte, error) {
+	return v.secret.MarshalJSON()
+}
+
+// WriteKey は、値の比較に使う表現を書き出す。
+func (v AccessToken) WriteKey(key *value.Key) {
+	v.secret.WriteKey(key)
+}
+
+// session/browser-secret/format: ブラウザを識別する Cookie の値は、256ビットの値を base64url で表した43文字である
+type BrowserSecret struct{ secret value.Secret }
+
+// ParseBrowserSecret は、制約に反する文字列をエラーにする。
+func ParseBrowserSecret(input string) (BrowserSecret, error) {
+	parsed, err := value.ParseSecret("BrowserSecret", input, value.Base64URL, value.MinLength(43), value.MaxLength(43))
+	return BrowserSecret{parsed}, err
+}
+
+// Reveal は、秘密の値を取り出す。
+func (v BrowserSecret) Reveal() string {
+	return v.secret.Reveal()
+}
+
+// SameAs は、値が一致するか判定する。比較の時間から値を推測されない。
+func (v BrowserSecret) SameAs(other BrowserSecret) bool {
+	return v.secret.SameAs(other.secret)
+}
+
+// String は、値を出さない。
+func (v BrowserSecret) String() string {
+	return v.secret.String()
+}
+
+// GoString は、値を出さない。
+func (v BrowserSecret) GoString() string {
+	return v.secret.GoString()
+}
+
+// Format は、どの書式でも値を出さない。
+func (v BrowserSecret) Format(state fmt.State, verb rune) {
+	v.secret.Format(state, verb)
+}
+
+// MarshalText は、値を出さない。
+func (v BrowserSecret) MarshalText() ([]byte, error) {
+	return v.secret.MarshalText()
+}
+
+// MarshalJSON は、値を出さない。
+func (v BrowserSecret) MarshalJSON() ([]byte, error) {
+	return v.secret.MarshalJSON()
+}
+
+// WriteKey は、値の比較に使う表現を書き出す。
+func (v BrowserSecret) WriteKey(key *value.Key) {
+	v.secret.WriteKey(key)
+}
+
+// session/secret-digest/format: client_secret のダイジェストは、SHA-256 の base64url で43文字である
+type SecretDigest struct{ text value.Text }
+
+// ParseSecretDigest は、制約に反する文字列をエラーにする。
+func ParseSecretDigest(input string) (SecretDigest, error) {
+	parsed, err := value.ParseText("SecretDigest", input, value.Base64URL, value.MinLength(43), value.MaxLength(43))
+	return SecretDigest{parsed}, err
+}
+
+// String は、文字列を取り出す。
+func (v SecretDigest) String() string {
+	return v.text.String()
+}
+
+// WriteKey は、値の比較に使う表現を書き出す。
+func (v SecretDigest) WriteKey(key *value.Key) {
+	v.text.WriteKey(key)
+}
+
+// session/claim-name/format: クレームの名前は1文字以上64文字以下の ASCII の文字列である
+type ClaimName struct{ text value.Text }
+
+// ParseClaimName は、制約に反する文字列をエラーにする。
+func ParseClaimName(input string) (ClaimName, error) {
+	parsed, err := value.ParseText("ClaimName", input, value.ASCII, value.MinLength(1), value.MaxLength(64))
+	return ClaimName{parsed}, err
+}
+
+// String は、文字列を取り出す。
+func (v ClaimName) String() string {
+	return v.text.String()
+}
+
+// WriteKey は、値の比較に使う表現を書き出す。
+func (v ClaimName) WriteKey(key *value.Key) {
+	v.text.WriteKey(key)
+}
+
+type PageReason string
+
+const (
+	PageReasonUnknownClient         PageReason = "UnknownClient"
+	PageReasonMismatchedRedirectUri PageReason = "MismatchedRedirectUri"
+	PageReasonAlreadyCompleted      PageReason = "AlreadyCompleted"
+)
+
+// ParsePageReason は、宣言に無い名前をエラーにする。
+func ParsePageReason(input string) (PageReason, error) {
+	switch parsed := PageReason(input); parsed {
+	case PageReasonUnknownClient, PageReasonMismatchedRedirectUri, PageReasonAlreadyCompleted:
+		return parsed, nil
+	default:
+		return "", &value.ParseError{Type: "PageReason", Reason: "宣言に無い名前です"}
+	}
+}
+
+// WriteKey は、値の比較に使う表現を書き出す。
+func (v PageReason) WriteKey(key *value.Key) {
+	switch v {
+	case PageReasonUnknownClient, PageReasonMismatchedRedirectUri, PageReasonAlreadyCompleted:
+		key.Variant(string(v))
+	default:
+		panic(value.Unexpected(v))
+	}
+}
+
+type BearerError string
+
+const (
+	BearerErrorUnauthenticated BearerError = "Unauthenticated"
+	BearerErrorInvalidRequest  BearerError = "InvalidRequest"
+	BearerErrorInvalidToken    BearerError = "InvalidToken"
+)
+
+// ParseBearerError は、宣言に無い名前をエラーにする。
+func ParseBearerError(input string) (BearerError, error) {
+	switch parsed := BearerError(input); parsed {
+	case BearerErrorUnauthenticated, BearerErrorInvalidRequest, BearerErrorInvalidToken:
+		return parsed, nil
+	default:
+		return "", &value.ParseError{Type: "BearerError", Reason: "宣言に無い名前です"}
+	}
+}
+
+// WriteKey は、値の比較に使う表現を書き出す。
+func (v BearerError) WriteKey(key *value.Key) {
+	switch v {
+	case BearerErrorUnauthenticated, BearerErrorInvalidRequest, BearerErrorInvalidToken:
+		key.Variant(string(v))
+	default:
+		panic(value.Unexpected(v))
+	}
+}
+
+// PresentedToken は、PresentedTokenNoToken、PresentedTokenUnreadableToken、PresentedTokenReadableToken のどれかである。
+type PresentedToken interface {
+	value.Keyed
+	isPresentedToken()
+}
+
+// PresentedTokenNoToken は、PresentedToken の構成子である。
+type PresentedTokenNoToken struct{}
+
+func (PresentedTokenNoToken) isPresentedToken() {}
+
+// WriteKey は、値の比較に使う表現を書き出す。
+func (PresentedTokenNoToken) WriteKey(key *value.Key) {
+	key.Variant("NoToken")
+}
+
+// PresentedTokenUnreadableToken は、PresentedToken の構成子である。
+type PresentedTokenUnreadableToken struct{}
+
+func (PresentedTokenUnreadableToken) isPresentedToken() {}
+
+// WriteKey は、値の比較に使う表現を書き出す。
+func (PresentedTokenUnreadableToken) WriteKey(key *value.Key) {
+	key.Variant("UnreadableToken")
+}
+
+// PresentedTokenReadableToken は、PresentedToken の構成子である。
+type PresentedTokenReadableToken struct{ Value AccessToken }
+
+func (PresentedTokenReadableToken) isPresentedToken() {}
+
+// WriteKey は、値の比較に使う表現を書き出す。
+func (v PresentedTokenReadableToken) WriteKey(key *value.Key) {
+	key.Variant("ReadableToken", v.Value)
+}
+
+type BearerParams struct {
+	Malformed bool
+	Token     PresentedToken
+}
+
+// WriteKey は、値の比較に使う表現を書き出す。
+func (r BearerParams) WriteKey(key *value.Key) {
+	key.Fields(r.Malformed, r.Token)
+}
+
+type UserInfo struct {
+	Status       value.Int
+	Subject      AccountId
+	Claims       value.Set[ClaimName]
+	CacheControl HeaderValue
+}
+
+// WriteKey は、値の比較に使う表現を書き出す。
+func (r UserInfo) WriteKey(key *value.Key) {
+	key.Fields(r.Status, r.Subject, r.Claims, r.CacheControl)
+}
+
+type BearerErrorResponse struct {
+	Status       value.Int
+	Challenge    HeaderValue
+	CacheControl HeaderValue
+}
+
+// WriteKey は、値の比較に使う表現を書き出す。
+func (r BearerErrorResponse) WriteKey(key *value.Key) {
+	key.Fields(r.Status, r.Challenge, r.CacheControl)
 }
 
 type RegistrationRule string
@@ -1907,22 +2229,22 @@ func (r SessionState) WriteKey(key *value.Key) {
 }
 
 type StartRequestActionInput struct {
-	Rid             RequestId
-	Browser         BrowserId
-	Client          ClientId
-	Uri             RedirectUri
-	Raw             PromptParam
-	MaxAge          value.Option[Duration]
-	Hint            value.Option[AccountId]
-	Challenge       value.Option[CodeChallenge]
-	Nonce           value.Option[Nonce]
-	ClientState     value.Option[ClientState]
-	ChallengeMethod ChallengeMethodParam
-	ResponseType    ResponseTypeParam
-	Scope           ScopeParam
-	RequestObject   RequestObjectUse
-	Malformed       bool
-	CodeId          CodeId
+	Rid               RequestId
+	Browser           BrowserId
+	Client            ClientId
+	Uri               RedirectUri
+	Raw               PromptParam
+	MaxAge            value.Option[Duration]
+	Hint              value.Option[AccountId]
+	Challenge         value.Option[CodeChallenge]
+	Nonce             value.Option[Nonce]
+	ClientState       value.Option[ClientState]
+	ChallengeMethod   ChallengeMethodParam
+	ResponseType      ResponseTypeParam
+	Scope             ScopeParam
+	RequestObject     RequestObjectUse
+	Malformed         bool
+	AuthorizationCode AuthorizationCode
 }
 
 // WriteKey は、値の比較に使う表現を書き出す。
@@ -1943,7 +2265,7 @@ func (r StartRequestActionInput) WriteKey(key *value.Key) {
 		r.Scope,
 		r.RequestObject,
 		r.Malformed,
-		r.CodeId,
+		r.AuthorizationCode,
 	)
 }
 
@@ -2207,13 +2529,13 @@ func (CancelActionOutcomeNotApplicable) WriteKey(key *value.Key) {
 }
 
 type CompleteActionInput struct {
-	Rid    RequestId
-	CodeId CodeId
+	Rid               RequestId
+	AuthorizationCode AuthorizationCode
 }
 
 // WriteKey は、値の比較に使う表現を書き出す。
 func (r CompleteActionInput) WriteKey(key *value.Key) {
-	key.Fields(r.Rid, r.CodeId)
+	key.Fields(r.Rid, r.AuthorizationCode)
 }
 
 // CompleteActionOutcome は、CompleteActionOutcomeApplied、CompleteActionOutcomeRefused、CompleteActionOutcomeNotApplicable のどれかである。
@@ -2294,12 +2616,12 @@ type ExchangeActionInput struct {
 	Credentials ClientCredentials
 	Uri         RedirectUri
 	Verifier    value.Option[CodeVerifier]
-	TokenId     TokenId
+	AccessToken AccessToken
 }
 
 // WriteKey は、値の比較に使う表現を書き出す。
 func (r ExchangeActionInput) WriteKey(key *value.Key) {
-	key.Fields(r.CodeId, r.Client, r.Credentials, r.Uri, r.Verifier, r.TokenId)
+	key.Fields(r.CodeId, r.Client, r.Credentials, r.Uri, r.Verifier, r.AccessToken)
 }
 
 type ExchangeActionFailure struct {
@@ -2488,11 +2810,70 @@ func SupportedChallengeMethods() value.Set[ChallengeMethodParam] {
 	return supportedChallengeMethods
 }
 
-var supportedScopes = value.SetOf(value.Must(ParseScopeToken("openid")))
+var supportedScopes = value.SetOf(
+	value.Must(ParseScopeToken("openid")),
+	value.Must(ParseScopeToken("profile")),
+	value.Must(ParseScopeToken("email")),
+	value.Must(ParseScopeToken("address")),
+	value.Must(ParseScopeToken("phone")),
+)
 
-// session/support/scopes: 対応する scope を openid だけとし、メタデータで公開する
+// session/support/scopes: 対応する scope を openid、profile、email、address、phone とし、メタデータで公開する
 func SupportedScopes() value.Set[ScopeToken] {
 	return supportedScopes
+}
+
+var profileClaims = value.SetOf(
+	value.Must(ParseClaimName("name")),
+	value.Must(ParseClaimName("family_name")),
+	value.Must(ParseClaimName("given_name")),
+	value.Must(ParseClaimName("middle_name")),
+	value.Must(ParseClaimName("nickname")),
+	value.Must(ParseClaimName("preferred_username")),
+	value.Must(ParseClaimName("profile")),
+	value.Must(ParseClaimName("picture")),
+	value.Must(ParseClaimName("website")),
+	value.Must(ParseClaimName("gender")),
+	value.Must(ParseClaimName("birthdate")),
+	value.Must(ParseClaimName("zoneinfo")),
+	value.Must(ParseClaimName("locale")),
+	value.Must(ParseClaimName("updated_at")),
+)
+
+// session/user-info/profile-claims: profile の scope で返してよいクレームを、Core が定める14個とする
+func ProfileClaims() value.Set[ClaimName] {
+	return profileClaims
+}
+
+var emailClaims = value.SetOf(value.Must(ParseClaimName("email")), value.Must(ParseClaimName("email_verified")))
+
+// session/user-info/email-claims: email の scope で返してよいクレームを、email と email_verified とする
+func EmailClaims() value.Set[ClaimName] {
+	return emailClaims
+}
+
+var addressClaims = value.SetOf(value.Must(ParseClaimName("address")))
+
+// session/user-info/address-claims: address の scope で返してよいクレームを、address とする
+func AddressClaims() value.Set[ClaimName] {
+	return addressClaims
+}
+
+var phoneClaims = value.SetOf(
+	value.Must(ParseClaimName("phone_number")),
+	value.Must(ParseClaimName("phone_number_verified")),
+)
+
+// session/user-info/phone-claims: phone の scope で返してよいクレームを、phone_number と phone_number_verified とする
+func PhoneClaims() value.Set[ClaimName] {
+	return phoneClaims
+}
+
+var subjectClaims = value.SetOf(value.Must(ParseClaimName("sub")))
+
+// session/user-info/subject-claim: scope によらず返すクレームを sub とし、ほかのクレームと合わせてメタデータで公開する
+func SubjectClaims() value.Set[ClaimName] {
+	return subjectClaims
 }
 
 var redirectStatus = value.IntOf(303)
@@ -2549,13 +2930,6 @@ var bearer = value.Must(ParseHeaderValue("Bearer"))
 // session/http/token-type: アクセストークンの種類を Bearer とする
 func Bearer() HeaderValue {
 	return bearer
-}
-
-var grantedScope = value.Must(ParseScopeToken("openid"))
-
-// session/http/granted-scope: トークン応答の scope を openid とする
-func GrantedScope() ScopeToken {
-	return grantedScope
 }
 
 var supportedGrantTypes = value.SetOf(value.Must(ParseGrantTypeParam("authorization_code")))

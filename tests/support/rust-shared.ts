@@ -5,7 +5,7 @@ import path from "node:path";
 import * as $ from "../../generated/typescript/runtime.ts";
 import * as s from "../../generated/typescript/session.ts";
 import { sqliteDb } from "../../generated/typescript/sqlite.ts";
-import { createProvider, standardPlugins } from "../../generated/typescript/standard.ts";
+import { createProvider, standardExterns, standardPlugins } from "../../generated/typescript/standard.ts";
 import { entryStore, seed, tables } from "../../generated/typescript/storage.ts";
 import type { Codec, EntryDb, Table } from "../../generated/typescript/entries.ts";
 import { Ty } from "../../src/ir/ir.ts";
@@ -95,7 +95,7 @@ export const writeShared = async (dir: string, m: Module, stateType: TypeName): 
     await provider.consentAction({ rid, actor: browser });
     const done = await provider.completeAction({ rid });
     if (done.outcome.kind !== "Applied") throw new Error(`コードを発行できません: ${done.outcome.kind}`);
-    fs.writeFileSync(path.join(dir, "typescript.code"), done.params.codeId);
+    fs.writeFileSync(path.join(dir, "typescript.code"), standardExterns.digestCode(done.params.authorizationCode));
   } finally {
     db.close();
   }
@@ -107,7 +107,7 @@ export const exchangeShared = async (dir: string, name: string): Promise<readonl
   try {
     const { provider } = providerOf(db);
     const codeId = s.CodeId.from(fs.readFileSync(path.join(dir, `${name}.code`), "utf8"));
-    const credentials = s.ClientCredentials.BasicCredentials(s.ClientSecret.from("secret-of-client-1"));
+    const credentials = s.ClientCredentials.BasicCredentials(s.ClientSecret.from("secret-of-client-1-abcdefghijklmnopqrstuvwx"));
     const kinds: string[] = [];
     for (let i = 0; i < 2; i += 1) kinds.push((await provider.exchangeAction({ codeId, client, credentials, uri, verifier: $.some(verifier) })).outcome.kind);
     return kinds;

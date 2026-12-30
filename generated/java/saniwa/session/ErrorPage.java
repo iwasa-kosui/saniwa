@@ -4,7 +4,7 @@ package saniwa.session;
 import java.util.Objects;
 import saniwa.runtime.Ints;
 
-public record ErrorPage(long status, NoRedirectReason reason) {
+public record ErrorPage(long status, PageReason reason) {
   public ErrorPage {
     Ints.requireSafe(status, "status");
     Objects.requireNonNull(reason, "reason");
@@ -14,7 +14,7 @@ public record ErrorPage(long status, NoRedirectReason reason) {
     return new ErrorPage(status, reason);
   }
 
-  public ErrorPage withReason(NoRedirectReason reason) {
+  public ErrorPage withReason(PageReason reason) {
     return new ErrorPage(status, reason);
   }
 }

@@ -78,12 +78,13 @@ describe("max_age の判定: リクエスト内の認証で満たす", () => {
 });
 
 describe("max_age の判定: 次に必要な操作", () => {
-  const consent = record({ account: a1, client: "c1" });
+  const consent = record({ account: a1, client: "c1", scope: "openid" });
   const requestOf = (maxAge: Value, prompts: Value, pending: Value): Value =>
     record({
       browser: "b1",
       client: "c1",
       redirectUri: "https://client.example/callback",
+      scopes: set("openid"),
       prompts,
       maxAge,
       idTokenHint: none,
@@ -138,7 +139,7 @@ describe("max_age の判定: 次に必要な操作", () => {
   it("対象のアカウントが選び直されたら、別のアカウントの認証の記録では満たさない", () => {
     const pending = pendingOf(some(a2), set(tag("Login")), authentication(a1, 0));
     const req = requestOf(limit(1), set(), pending);
-    expect(decide(req, contextOf(sessionOf([a1, 0], [a2, 0]), set(consent, record({ account: a2, client: "c1" }))), 3)).toEqual(needs("Login"));
+    expect(decide(req, contextOf(sessionOf([a1, 0], [a2, 0]), set(consent, record({ account: a2, client: "c1", scope: "openid" }))), 3)).toEqual(needs("Login"));
   });
 });
 
@@ -149,6 +150,7 @@ describe("max_age の判定: 認証の記録の作成", () => {
       browser: "b1",
       client: "c1",
       redirectUri: "https://client.example/callback",
+      scopes: set("openid"),
       prompts,
       maxAge: none,
       idTokenHint: none,
@@ -195,7 +197,7 @@ describe("max_age の判定: 認証の記録の作成", () => {
 });
 
 describe("max_age の判定: 発行の履歴", () => {
-  const code = (account: string): Value => record({ account, client: "c1", redirectUri: "https://client.example/callback", codeChallenge: { kind: "variant", tag: "Some", payload: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM" }, nonce: none, authTime: 4, expiresAt: 9, state: tag("Issued") });
+  const code = (account: string): Value => record({ account, client: "c1", scopes: set("openid"), redirectUri: "https://client.example/callback", codeChallenge: { kind: "variant", tag: "Some", payload: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM" }, nonce: none, authTime: 4, expiresAt: 9, state: tag("Issued") });
   const issuanceFor = (authenticated: Value, account = a1): Value => evaluate("issuanceOf", ["q1", code(account), "k1", sessionOf([account, 4]), 5, authenticated]);
 
   it("リクエスト内の認証の時刻を、発行の履歴に記録する", () => {

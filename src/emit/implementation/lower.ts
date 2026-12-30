@@ -370,7 +370,8 @@ export const lowerActions = (m: Module, options: LowerOptions): Result<Lowered, 
     };
   };
 
-  const operations = m.actions.filter((a) => !options.environment.includes(a.name)).map(lowerAction);
+  const actions = m.actions.filter((a) => a.attacker !== true);
+  const operations = actions.filter((a) => !options.environment.includes(a.name)).map(lowerAction);
   const added: readonly TypeDecl[] =
     operations.length === 0 ? [] : [{ kind: "record", name: stateType, fields: stateVars }, ...operations.flatMap((o) => o.types)];
   errors.push(...secretErrors({ ...m, types: [...m.types, ...added], fns: [...m.fns, ...operations.map((o) => o.fn)] }));
@@ -385,7 +386,7 @@ export const lowerActions = (m: Module, options: LowerOptions): Result<Lowered, 
         if (s.kind === "match") for (const b of s.branches) visit(b.steps);
       }
     };
-    for (const a of m.actions) if (options.environment.includes(a.name) === environment) visit(a.steps);
+    for (const a of actions) if (options.environment.includes(a.name) === environment) visit(a.steps);
     return found;
   };
   const byOperations = assignedBy(false);

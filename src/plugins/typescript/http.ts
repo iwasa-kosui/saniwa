@@ -25,6 +25,11 @@ export type Host = {
    * 画面のフォームには、CSRF を防ぐ値を host が付ける
    */
   readonly interact: (interaction: Interaction) => Promise<HttpResponse>;
+  /**
+   * UserInfo で返すクレームの値を渡す。names は、利用者が同意した範囲のクレームである。ほかの名前の値は、渡しても返さない。
+   * 値の無いクレームは省く。アカウントがもう無ければ undefined を返す。アクセストークンは使えなくなる
+   */
+  readonly claims: (account: s.AccountId, names: $.ValueSet<s.ClaimName>) => Promise<Readonly<Record<string, unknown>> | undefined>;
   /** リダイレクトできない失敗の画面。省略すれば、文字だけの応答を返す */
   readonly showError?: (page: s.ErrorPage) => HttpResponse;
   /** 予期しない失敗の記録。利用者には理由を返さない */
@@ -35,6 +40,12 @@ export type OpenIdProviderOptions = { readonly plugins: Plugins; readonly config
 
 /** 画面での操作の結果。Refused のとき、状態は変わらない */
 export type Acted = { readonly kind: "Responded"; readonly response: HttpResponse } | { readonly kind: "Refused"; readonly reason: s.Refusal | "UnknownRequest" };
+
+/** 新しい client_secret。secret は、クライアントに1回だけ渡す。登録には digest を使う */
+export const createClientSecret = (plugins: Pick<Plugins, "externs" | "newId">): { readonly secret: s.ClientSecret; readonly digest: s.SecretDigest } => {
+  const secret = s.ClientSecret.from(plugins.newId());
+  return { secret, digest: plugins.externs.digestClientSecret(secret) };
+};
 
 const browserCookie = "__Host-op_browser";
 const maxAgeLimit = 86_400;
@@ -82,6 +93,7 @@ const formOf = (encoded: string) => {
   return {
     raw,
     read,
+    has: (name: string): boolean => values.has(name),
     /** 空文字列が「無い」を表す型を読む */
     readOrEmpty: <T>(name: string, type: Parser<T> & { readonly from: (input: unknown) => T }): T => {
       const found = read(name, type);
@@ -109,10 +121,14 @@ const basicClientOf = (header: string): ClientInput => {
 
 const clientOf = (authorization: string | undefined, form: Form): ClientInput => {
   const id = form.read("client_id", s.ClientId);
-  const secret = form.read("client_secret", s.ClientSecret);
+  const given = form.raw("client_secret");
+  const parsed = s.ClientSecret.parse(given);
+  // 形式に合わない client_secret は、誤った client_secret と同じに扱う
+  if (authorization === undefined && given !== undefined && parsed.kind === "Err") return unknownClient;
+  const secret: $.Option<s.ClientSecret> = parsed.kind === "Ok" ? $.some(parsed.value) : $.none();
   if (authorization === undefined) return { client: id, credentials: secret.kind === "Some" ? s.ClientCredentials.PostCredentials(secret.value) : s.ClientCredentials.NoCredentials };
   const basic = basicClientOf(authorization);
-  if (secret.kind === "Some" || (id.kind === "Some" && basic.client.kind === "Some" && id.value !== basic.client.value)) form.reject();
+  if (given !== undefined || (id.kind === "Some" && basic.client.kind === "Some" && id.value !== basic.client.value)) form.reject();
   return basic;
 };
 
@@ -125,7 +141,7 @@ const withParameters = (uri: string, parameters: readonly (readonly [string, str
 const redirectResponse = (redirect: s.AuthorizationRedirect): HttpResponse => {
   const { result, clientState, issuer, destination, status } = redirect;
   const parameters: readonly (readonly [string, string])[] = [
-    result.kind === "CodeIssued" ? ["code", result.value] : ["error", result.value],
+    result.kind === "CodeIssued" ? ["code", result.value.reveal()] : ["error", result.value],
     ...(clientState.kind === "Some" ? [["state", clientState.value] as const] : []),
     ["iss", issuer],
   ];
@@ -142,8 +158,10 @@ const metadataOf = (m: s.ProviderMetadata): Readonly<Record<string, unknown>> =>
     issuer: m.issuer,
     authorization_endpoint: m.authorizationEndpoint,
     token_endpoint: m.tokenEndpoint,
+    userinfo_endpoint: m.userinfoEndpoint,
     jwks_uri: m.jwksUri,
     scopes_supported: list(m.scopesSupported),
+    claims_supported: list(m.claimsSupported),
     response_types_supported: list(m.responseTypesSupported),
     response_modes_supported: list(m.responseModesSupported),
     grant_types_supported: list(m.grantTypesSupported),
@@ -168,6 +186,14 @@ const claimsOf = (c: s.IdTokenClaims): Readonly<Record<string, unknown>> => ({
   ...(c.nonce.kind === "Some" ? { nonce: c.nonce.value } : {}),
 });
 
+// Authorization ヘッダーが Bearer なら、続く値を返す。ほかの方式は、アクセストークンの無いリクエストとして扱う
+const bearerOf = (authorization: string | undefined): string | undefined => {
+  const found = /^bearer(?: +(.*))?$/isu.exec(authorization ?? "");
+  return found === null ? undefined : (found[1] ?? "");
+};
+
+const isEmpty = (value: unknown): boolean => value === undefined || value === null || value === "";
+
 const pathOf = (uri: string): string => new URL(uri).pathname;
 
 export const createOpenIdProvider = ({ plugins, config, signer, host }: OpenIdProviderOptions) => {
@@ -176,36 +202,40 @@ export const createOpenIdProvider = ({ plugins, config, signer, host }: OpenIdPr
   const metadata = core.providerMetadata();
   if (!metadata.idTokenSigningAlgValuesSupported.has(s.MetadataValue.from(signer.algorithm))) throw new Error(`署名のアルゴリズム ${signer.algorithm} は、メタデータにありません`);
 
+  // Cookie の値は秘密とし、保存する状態にはダイジェストだけを渡す
   const browserOf = (request: HttpRequest): s.BrowserId | undefined => {
     const pairs = (request.headers["cookie"] ?? "").split(";").map((c) => c.trim());
     const found = pairs.find((c) => c.startsWith(`${browserCookie}=`))?.slice(browserCookie.length + 1);
-    return found === undefined || !/^[A-Za-z0-9_-]{43}$/u.test(found) ? undefined : s.BrowserId.from(found);
+    const secret = s.BrowserSecret.parse(found);
+    return secret.kind === "Ok" ? core.browserIdOf(secret.value) : undefined;
   };
 
   const showError = (page: s.ErrorPage): HttpResponse => host.showError?.(page) ?? text(page.status, `認可リクエストを処理できません: ${page.reason}`, [["Cache-Control", s.noStore]]);
 
   type View = { readonly request: s.AuthRequest; readonly response: s.AuthorizationResponse; readonly next: s.Decision | undefined };
-  const viewOf = (requestId: s.RequestId): Promise<View | undefined> =>
+  const viewOf = (requestId: s.RequestId, issued: $.Option<s.AuthorizationCode>): Promise<View | undefined> =>
     plugins.store.update<View | undefined>((state) => {
       if (!state.requests.has(requestId)) return { next: undefined, value: undefined };
       const request = state.requests.get(requestId);
-      const response = core.authorizationResponse(request);
+      const response = core.authorizationResponse(request, issued);
       if (response.kind !== "Interact") return { next: undefined, value: { request, response, next: undefined } };
       const session = state.sessions.has(request.browser) ? state.sessions.get(request.browser) : $.ValueMap.of<s.AccountId, $.Int>();
       const context = s.Context.of({ accounts: state.accounts, session, consents: state.consents });
       return { next: undefined, value: { request, response, next: core.nextOperation(request, response.value, context, plugins.clock()) } };
     });
 
-  /** 操作が残っていれば画面を、終わっていれば認可応答を返す */
-  const advance = async (requestId: s.RequestId): Promise<HttpResponse> => {
+  /** 操作が残っていれば画面を、終わっていれば認可応答を返す。認可コードは保存しないため、発行した操作の入力から渡し、この場でだけ返す */
+  const advance = async (requestId: s.RequestId, started: $.Option<s.AuthorizationCode> = $.none()): Promise<HttpResponse> => {
+    let issued = started;
     // コードの発行の直前に認証が古くなれば、発行は拒否され、もう一度操作を求める
     for (let attempt = 0; attempt < 3; attempt += 1) {
-      const view = await viewOf(requestId);
+      const view = await viewOf(requestId, issued);
       if (view === undefined) throw new Error("認可リクエストがありません");
       if (view.response.kind === "Redirect") return redirectResponse(view.response.value);
       if (view.response.kind === "ShowError") return showError(view.response.value);
       if (view.next?.kind === "NeedsOperation") return host.interact({ requestId, operation: view.next.value, request: view.request });
-      await provider.completeAction({ rid: requestId });
+      const { params, outcome } = await provider.completeAction({ rid: requestId });
+      if (outcome.kind === "Applied") issued = $.some(params.authorizationCode);
     }
     throw new Error("認可リクエストを完了できません");
   };
@@ -238,7 +268,8 @@ export const createOpenIdProvider = ({ plugins, config, signer, host }: OpenIdPr
     const responseMode = form.raw("response_mode");
     if (responseMode !== undefined && responseMode !== "query") form.reject();
     const known = browserOf(request);
-    const browser = known ?? s.BrowserId.from(plugins.newId());
+    const created = known === undefined ? s.BrowserSecret.from(plugins.newId()) : undefined;
+    const browser = known ?? core.browserIdOf(s.BrowserSecret.from(created));
     const parameters = {
       browser,
       client: client.value,
@@ -257,9 +288,9 @@ export const createOpenIdProvider = ({ plugins, config, signer, host }: OpenIdPr
     };
     const started = await provider.startRequestAction({ ...parameters, malformed: form.malformed() });
     if (started.outcome.kind !== "Applied") throw new Error("認可リクエストを開始できません");
-    const response = await advance(started.params.rid);
-    if (known !== undefined) return response;
-    return { ...response, headers: [...response.headers, ["Set-Cookie", `${browserCookie}=${browser}; Path=/; Secure; HttpOnly; SameSite=Lax`]] };
+    const response = await advance(started.params.rid, $.some(started.params.authorizationCode));
+    if (created === undefined) return response;
+    return { ...response, headers: [...response.headers, ["Set-Cookie", `${browserCookie}=${created.reveal()}; Path=/; Secure; HttpOnly; SameSite=Lax`]] };
   };
 
   const tokenError = (error: s.TokenError): HttpResponse => {
@@ -276,7 +307,7 @@ export const createOpenIdProvider = ({ plugins, config, signer, host }: OpenIdPr
       client,
       credentials,
       grantType: form.readOrEmpty("grant_type", s.GrantTypeParam),
-      code: form.read("code", s.CodeId),
+      code: form.read("code", s.AuthorizationCode),
       redirectUri: form.read("redirect_uri", s.RedirectUri),
       verifier: form.read("code_verifier", s.CodeVerifier),
     };
@@ -292,15 +323,54 @@ export const createOpenIdProvider = ({ plugins, config, signer, host }: OpenIdPr
       case "AppliedWithError":
         return tokenError(core.tokenErrorOf($.some(outcome.value.error)));
       case "Applied": {
-        const r = core.tokenResponse(params.tokenId);
-        const idToken = await signer.sign(claimsOf(outcome.value.tokens.get(params.tokenId).idToken));
-        return json(r.status, { access_token: r.accessToken, token_type: r.tokenType, scope: r.scope, id_token: idToken }, [["Cache-Control", r.cacheControl], ["Pragma", r.pragma]]);
+        const granted = outcome.value.tokens.get(core.tokenIdOf(params.accessToken));
+        const r = core.tokenResponse(params.accessToken, granted, outcome.value.clock);
+        const idToken = await signer.sign(claimsOf(granted.idToken));
+        return json(r.status, { access_token: r.accessToken.reveal(), token_type: r.tokenType, expires_in: r.expiresIn, scope: [...r.scope].sort().join(" "), id_token: idToken }, [["Cache-Control", r.cacheControl], ["Pragma", r.pragma]]);
       }
     }
   };
 
   // ブラウザの JavaScript のクライアントからも読めるようにする
   const published = (value: unknown): HttpResponse => json(200, value, [["Access-Control-Allow-Origin", "*"]]);
+
+  // Cookie を使わないので、どのオリジンにも応答を読ませる
+  const shared: HttpResponse["headers"] = [["Access-Control-Allow-Origin", "*"], ["Access-Control-Expose-Headers", "WWW-Authenticate"]];
+  const preflight: HttpResponse = {
+    status: 204,
+    headers: [["Access-Control-Allow-Origin", "*"], ["Access-Control-Allow-Methods", "GET, POST"], ["Access-Control-Allow-Headers", "Authorization, Content-Type"]],
+    body: "",
+  };
+  const bearerError = (error: s.BearerError): HttpResponse => {
+    const r = core.bearerErrorResponse(error);
+    return { status: r.status, headers: [["WWW-Authenticate", r.challenge], ["Cache-Control", r.cacheControl], ...shared], body: "" };
+  };
+
+  const presentedOf = (request: HttpRequest, query: string): s.BearerParams => {
+    const form = formOf(request.method === "POST" && formType.test(request.headers["content-type"] ?? "") ? request.body : "");
+    const inHeader = bearerOf(request.headers["authorization"]);
+    const malformed = form.malformed() || formOf(query).has("access_token") || (inHeader !== undefined && form.has("access_token"));
+    const given = inHeader ?? form.raw("access_token");
+    if (given === undefined) return s.BearerParams.of({ malformed, token: s.PresentedToken.NoToken });
+    const value = s.AccessToken.parse(given);
+    return s.BearerParams.of({ malformed, token: value.kind === "Ok" ? s.PresentedToken.ReadableToken(value.value) : s.PresentedToken.UnreadableToken });
+  };
+
+  const userInfo = async (request: HttpRequest, query: string): Promise<HttpResponse> => {
+    const checked = core.checkBearerRequest(presentedOf(request, query));
+    if (checked.kind === "Err") return bearerError(checked.value);
+    const found = await plugins.store.update((state) => ({
+      next: undefined,
+      value: state.tokens.has(checked.value) ? $.some(state.tokens.get(checked.value)) : $.none<s.Token>(),
+    }));
+    const info = core.userInfo(found, plugins.clock());
+    if (info.kind === "Err") return bearerError(info.value);
+    const { status, subject, claims, cacheControl } = info.value;
+    const values = await host.claims(subject, claims);
+    if (values === undefined) return bearerError(s.BearerError.InvalidToken);
+    const released = [...claims].sort().flatMap((name): readonly (readonly [string, unknown])[] => (isEmpty(values[name]) ? [] : [[name, values[name]]]));
+    return json(status, { sub: subject, ...Object.fromEntries(released) }, [["Cache-Control", cacheControl], ...shared]);
+  };
 
   const authorizationPath = pathOf(metadata.authorizationEndpoint);
   const routes: readonly (readonly [string, (request: HttpRequest, query: string) => Promise<HttpResponse>])[] = [
@@ -312,6 +382,10 @@ export const createOpenIdProvider = ({ plugins, config, signer, host }: OpenIdPr
       return { status: s.redirectStatus, headers: [["Location", `${authorizationPath}?${request.body.replaceAll(/[^\x21\x22\x24-\x7e]/gu, encodeURIComponent)}`], ["Cache-Control", s.noStore]], body: "" };
     }],
     [pathOf(metadata.tokenEndpoint), async (request) => (request.method === "POST" ? token(request) : notAllowed("POST"))],
+    [pathOf(metadata.userinfoEndpoint), async (request, query) => {
+      if (request.method === "OPTIONS") return preflight;
+      return request.method === "GET" || request.method === "POST" ? userInfo(request, query) : notAllowed("GET, POST, OPTIONS");
+    }],
     [pathOf(metadata.jwksUri), async (request) => (request.method === "GET" ? published(signer.jwks()) : notAllowed("GET"))],
     [`${pathOf(metadata.issuer).replace(/\/$/u, "")}/.well-known/openid-configuration`, async (request) => (request.method === "GET" ? published(metadataOf(metadata)) : notAllowed("GET"))],
   ];
@@ -332,7 +406,7 @@ export const createOpenIdProvider = ({ plugins, config, signer, host }: OpenIdPr
   };
 
   return {
-    /** 認可、トークン、JWK Set、メタデータのエンドポイント。ほかのパスには 404 を返す */
+    /** 認可、トークン、UserInfo、JWK Set、メタデータのエンドポイント。ほかのパスには 404 を返す */
     handle: async (request: HttpRequest): Promise<HttpResponse> => {
       const question = request.target.indexOf("?");
       const [path, query] = question < 0 ? [request.target, ""] : [request.target.slice(0, question), request.target.slice(question + 1)];

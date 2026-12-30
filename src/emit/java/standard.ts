@@ -11,6 +11,7 @@ const parts: Readonly<Record<string, string>> = {
   "std.ascii": "asciiBytes",
   "std.sha256": "sha256",
   "std.base64url": "base64url",
+  "std.digest": "digest",
   "std.uri.parse": "parseUri",
 };
 

@@ -75,6 +75,10 @@ export const referenceExterns: ExternImplementations = {
     input instanceof Uint8Array ? Result.ok(new Uint8Array(createHash("sha256").update(input).digest())) : fail("バイト列ではありません"),
   "std.base64url": ([digest]) =>
     digest instanceof Uint8Array ? Result.ok(base64url(digest)) : fail("バイト列ではありません"),
+  "std.digest": ([text]) =>
+    typeof text === "string" && [...text].every((c) => c.charCodeAt(0) < 128)
+      ? Result.ok(base64url(new Uint8Array(createHash("sha256").update(Buffer.from(text, "ascii")).digest())))
+      : fail("ASCII ではありません"),
   "std.uri.parse": ([text]) => interpretUri(text),
 };
 

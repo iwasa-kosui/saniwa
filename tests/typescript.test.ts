@@ -91,7 +91,7 @@ describe("TypeScript の生成物", () => {
 
   it("検査用の履歴だけに使う関数を除き、すべての関数を含む", () => {
     expect(omittedFunctions).toEqual(["doneOf", "authenticatedOf", "eventsOf", "issuanceOf", "grantOf"]);
-    expect(operations).toEqual(sessionModule.actions.map((x) => x.name as string).filter((name) => name !== "tick"));
+    expect(operations).toEqual(sessionModule.actions.filter((x) => x.attacker !== true).map((x) => x.name as string).filter((name) => name !== "tick"));
     expect([...functions, ...omittedFunctions].sort()).toEqual(model.fns.map((f) => f.name as string).sort());
     expect(Object.keys(generated).sort()).toEqual([...functions].sort());
   });
@@ -192,7 +192,7 @@ describe("差分テストの感度", () => {
 
 describe("値の等価性", () => {
   const { ValueMap, ValueSet, int } = runtime;
-  const consent = (account: string) => session.Consent.of({ account: session.AccountId.from(account), client: session.ClientId.from("c1") });
+  const consent = (account: string) => session.Consent.of({ account: session.AccountId.from(account), client: session.ClientId.from("c1"), scope: session.ScopeToken.from("openid") });
 
   it("レコードを、参照ではなく値で比較する", () => {
     expect(ValueSet.of(consent("a1")).has(consent("a1"))).toBe(true);
@@ -201,7 +201,7 @@ describe("値の等価性", () => {
   });
 
   it("レコードを作るとき、宣言に無いフィールドを落とす", () => {
-    const row = { account: session.AccountId.from("a1"), client: session.ClientId.from("c1"), createdAt: 1 };
+    const row = { account: session.AccountId.from("a1"), client: session.ClientId.from("c1"), scope: session.ScopeToken.from("openid"), createdAt: 1 };
     expect(ValueSet.of(consent("a1")).has(session.Consent.of(row))).toBe(true);
   });
 
@@ -286,19 +286,20 @@ describe("設定値の検証", () => {
 });
 
 describe("秘密の型", () => {
-  const secret = session.ClientSecret.from("secret-of-client-1");
+  const text = "secret-of-client-1-abcdefghijklmnopqrstuvwx";
+  const secret = session.ClientSecret.from(text);
 
   it("文字列、JSON、console の出力に値を出さない", () => {
     const credentials = session.ClientCredentials.BasicCredentials(secret);
     for (const shown of [String(secret), `${secret}`, JSON.stringify(credentials), inspect(credentials), inspect(session.modelConfig, { depth: 9 })]) expect(shown).not.toContain("secret-of");
-    expect(secret.reveal()).toBe("secret-of-client-1");
+    expect(secret.reveal()).toBe(text);
     expect(() => session.ClientSecret.from("秘密")).toThrow(/^(?!.*秘密の)ClientSecret: 文字集合/u);
   });
 
   it("値が同じときだけ一致し、含む値をまとめて比較すれば失敗する", () => {
     const same = (x: string) => session.ClientSecret.from(x).sameAs(secret);
-    expect(same("secret-of-client-1")).toBe(true);
-    for (const x of ["secret-of-client-2", "Secret-of-client-1", "secret-of-client-", "secret-of-client-11", "s"]) expect(same(x), x).toBe(false);
+    expect(same(text)).toBe(true);
+    for (const x of [`${text}x`, text.slice(0, -1).padEnd(text.length, "y"), text.replace("s", "S"), "secret-of-client-2-abcdefghijklmnopqrstuvwx"]) expect(same(x), x).toBe(false);
     expect(() => runtime.equals(secret, secret)).toThrow("まとめて比較できません");
   });
 });
@@ -332,7 +333,7 @@ describe("生成できないもの", () => {
 
   it("秘密を含む値をまとめて比較するか、集合の要素にすれば失敗する", () => {
     const target = fnOf(sessionModule, "credentialsMatch");
-    const [registered] = target.params;
+    const [, registered] = target.params;
     if (registered === undefined) throw new Error("引数がありません");
     const value: Expr = { kind: "ref", name: registered.name };
     expect(reasons(withBody("credentialsMatch", { kind: "binary", op: "eq", left: value, right: value }))).toContain("秘密を含む値を、まとめて比較しています");

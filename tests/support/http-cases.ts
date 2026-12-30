@@ -3,14 +3,15 @@
 // 検査を受けるサーバーは、次のとおりに作る。
 //   - 127.0.0.1 の空いているポートで待ち、番号だけの1行を標準出力に書く。標準入力が閉じたら終わる
 //   - 署名の鍵を、環境変数 SANIWA_HTTP_KEY が指す PKCS #8 の PEM から、引退した公開鍵を SANIWA_HTTP_RETIRED が指す SPKI の PEM から読む
-//   - 設定は ModelConfig のとおりとし、認可コードの有効期間だけを 60 秒にする。PKCE は全クライアントに求める。アカウントは alice だけがある
+//   - 設定は ModelConfig のとおりとし、認可コードの有効期間を 60 秒、アクセストークンの有効期間を 120 秒にする。PKCE は全クライアントに求める。アカウントは alice だけがある
 //   - n 回目に作る識別子は、"id-" に、10進数の n を 40 桁まで 0 で埋めたものを続ける。n は 1 から始まる
 //   - 時計は 1800000000 秒から始め、進めない
 //   - 画面は 200 と application/json で返す。本文は {"requestId","operation","maxAge","hint","nonce","state"} の順とし、無い値は null にする
+//   - UserInfo のクレームの値は、下の hostClaims のとおりとする。alice のほかのアカウントは、無いものとして答える
 //   - 本文の上限と、本文の読み取りは、下の検査用のパスでも同じにする
 // 次のパスは、プラグインに渡さずにサーバーが答える。どれも POST で、クエリと本文は無い。
 //   - /test/reset/root          状態、識別子の番号、時計を初めに戻す。204 を返す
-//   - /test/reset/tenant        同じく戻し、発行者を https://login.example/tenant に、エンドポイントを、その下の /authorize、/token、/jwks にする
+//   - /test/reset/tenant        同じく戻し、発行者を https://login.example/tenant に、エンドポイントを、その下の /authorize、/token、/userinfo、/jwks にする
 //   - /test/clock/<秒>          時計を合わせる。204 を返す
 //   - /screen/<操作>/<requestId>/<アカウント>
 //       操作は login、selectAccount、register、consent、cancel、logout。アカウントは、使わない操作でも書く。
@@ -49,7 +50,7 @@ export type RawRequest = {
 
 /**
  * 1文字を1バイトとして送る。{{名前}} は、前の応答から得た値に置き換える。
- * 応答に cookie、request、code、id_token があれば、その名前で覚える。as があれば、"as の値.名前" でも覚える
+ * 応答に cookie、request、code、id_token、access_token があれば、その名前で覚える。as があれば、"as の値.名前" でも覚える
  */
 export type HttpStep = RawRequest & {
   readonly name: string;
@@ -75,6 +76,20 @@ export type HttpStep = RawRequest & {
 };
 export type HttpScenario = { readonly name: string; readonly steps: readonly HttpStep[] };
 
+/** アプリケーションが持つ alice の属性。sub と internal は返さず、値の無いものは省く */
+export const hostClaims: Readonly<Record<string, unknown>> = {
+  sub: "mallory",
+  internal: "x",
+  name: "Alice \u{1f600} <a>&\u2028",
+  nickname: "",
+  gender: null,
+  updated_at: 1_700_000_000,
+  email: "alice@example.com",
+  email_verified: false,
+  address: { country: "JP", locality: "Tokyo" },
+  phone_number: "+81 3 0000 0000",
+};
+
 export const callback = "https://client.example/callback";
 const challenge = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"; // RFC 7636 Appendix B
 const codeVerifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
@@ -90,7 +105,7 @@ const query = (changed: Changes = {}): string =>
   encoded({ response_type: "code", client_id: "c1", redirect_uri: callback, scope: "openid profile", state: "a b&c=d", nonce: "n-0S6", code_challenge: challenge, code_challenge_method: "S256", ...changed });
 const grant = (changed: Changes = {}): string => encoded({ grant_type: "authorization_code", code: "{{code}}", redirect_uri: callback, code_verifier: codeVerifier, ...changed });
 const basicOf = (text: string): string => `Basic ${Buffer.from(text, "latin1").toString("base64")}`;
-const basic = basicOf("c1:secret-of-client-1");
+const basic = basicOf("c1:secret-of-client-1-abcdefghijklmnopqrstuvwx");
 
 type Expected = Pick<HttpStep, "error" | "as" | "front" | "mayClose">;
 const step = (name: string, status: number, request: Partial<RawRequest>, expected: Expected = {}): HttpStep => ({
@@ -108,6 +123,11 @@ const screen = (action: string, status: number, expected: Expected & { readonly 
 const token = (name: string, status: number, body: string, error?: string, headers: RawRequest["headers"] = [["Authorization", basic]]): HttpStep =>
   step(name, status, { method: "POST", target: "/token", headers: [...(headers.some(([n]) => n === "Content-Type") ? [] : [["Content-Type", form] as const]), ...headers], body }, error === undefined ? {} : { error });
 const signIn = (changed: Changes = {}): readonly HttpStep[] => [authorize("認可リクエスト", 200, query(changed)), screen("login", 200), screen("consent", 303)];
+
+const userInfo = (name: string, status: number, headers: RawRequest["headers"], request: Partial<RawRequest> = {}): HttpStep => step(name, status, { target: "/userinfo", headers, ...request });
+const bearer = ["Authorization", "Bearer {{access_token}}"] as const;
+const userInfoForm = (name: string, status: number, body: string, headers: RawRequest["headers"] = []): HttpStep =>
+  userInfo(name, status, [["Content-Type", form], ...headers], { method: "POST", body });
 
 const invalidClient = (name: string, body: string, headers: RawRequest["headers"]): HttpStep => token(name, 401, body, "invalid_client", headers);
 const invalidRequest = (name: string, body: string, headers?: RawRequest["headers"]): HttpStep => token(name, 400, body, "invalid_request", headers);
@@ -309,7 +329,7 @@ export const httpScenarios: readonly HttpScenario[] = [
       step("無いパスへの POST", 404, { method: "POST", target: "/token/", headers: [["Content-Type", form]], body: grant({ code: "x" }) }),
       step("クエリを無視する", 200, { target: "/jwks?a=1&a=1&%zz" }),
       step("空のクエリ", 200, { target: "/jwks?" }),
-      ...["PUT", "DELETE", "PATCH", "OPTIONS", "HEAD"].flatMap((method) => ["/authorize", "/token", "/jwks", "/.well-known/openid-configuration"].map((target) => step(`${method} ${target}`, 405, { method, target }))),
+      ...["PUT", "DELETE", "PATCH", "OPTIONS", "HEAD"].flatMap((method) => ["/authorize", "/token", "/userinfo", "/jwks", "/.well-known/openid-configuration"].filter((target) => method !== "OPTIONS" || target !== "/userinfo").map((target) => step(`${method} ${target}`, 405, { method, target }))),
       step("GET /token", 405, { target: "/token" }),
       step("POST /jwks", 405, { method: "POST", target: "/jwks" }),
       step("POST /.well-known/openid-configuration", 405, { method: "POST", target: "/.well-known/openid-configuration" }),
@@ -317,16 +337,96 @@ export const httpScenarios: readonly HttpScenario[] = [
     ],
   },
   {
+    name: "UserInfo",
+    steps: [
+      ...signIn(),
+      token("コードの交換", 200, grant()),
+      userInfo("ヘッダーのアクセストークン", 200, [bearer]),
+      userInfo("方式の名前の大文字と小文字、続く空白", 200, [["Authorization", "bEaReR   {{access_token}}"]]),
+      userInfo("本文の無い POST", 200, [bearer], { method: "POST" }),
+      userInfoForm("本文のアクセストークン", 200, "access_token={{access_token}}"),
+      userInfoForm("ほかの方式のヘッダーと、本文のアクセストークン", 200, "access_token={{access_token}}", [["Authorization", basic]]),
+      userInfo("ほかのクエリを無視する", 200, [bearer], { target: "/userinfo?a=1&a=1" }),
+      userInfo("アクセストークンが無い", 401, []),
+      userInfo("ほかの方式", 401, [["Authorization", basic]]),
+      userInfo("似た名前の方式", 401, [["Authorization", "Bearerx {{access_token}}"]]),
+      userInfo("値の無い Bearer", 401, [["Authorization", "Bearer"]]),
+      userInfo("短い値", 401, [["Authorization", "Bearer x"]]),
+      userInfo("余分な文字がある", 401, [["Authorization", "Bearer {{access_token}} x"]]),
+      userInfo("発行していない値", 401, [["Authorization", `Bearer ${"u".repeat(43)}`]]),
+      userInfo("ID Token は使えない", 401, [["Authorization", "Bearer {{id_token}}"]]),
+      userInfo("最初の Authorization だけを使う", 401, [["Authorization", basic], bearer]),
+      userInfo("URL のアクセストークン", 400, [], { target: "/userinfo?access_token={{access_token}}" }),
+      userInfo("ヘッダーと URL のアクセストークン", 400, [bearer], { target: "/userinfo?access_token=" }),
+      userInfoForm("ヘッダーと本文のアクセストークン", 400, "access_token={{access_token}}", [bearer]),
+      userInfoForm("本文のアクセストークンが重複する", 400, "access_token={{access_token}}&access_token=x"),
+      userInfoForm("本文を復号できない", 400, "access_token={{access_token}}&x=%zz"),
+      userInfoForm("空のアクセストークン", 401, "access_token="),
+      userInfo("本文の種類が違う", 401, [["Content-Type", "text/plain"]], { method: "POST", body: "access_token={{access_token}}" }),
+      userInfo("別のオリジンからの事前の確認", 204, [["Origin", "https://spa.example"], ["Access-Control-Request-Method", "GET"], ["Access-Control-Request-Headers", "authorization"]], { method: "OPTIONS" }),
+      post(`/test/clock/${start + 119}`),
+      userInfo("期限の直前", 200, [bearer]),
+      post(`/test/clock/${start + 120}`),
+      userInfo("期限", 401, [bearer]),
+      userInfo("復号できないクエリを無視する", 401, [], { target: "/userinfo?%zz" }),
+    ],
+  },
+  {
+    name: "UserInfo が返す範囲",
+    steps: [
+      ...signIn({ scope: "openid" }),
+      token("openid だけのトークン", 200, grant()),
+      userInfo("sub だけを返す", 200, [bearer]),
+      step("同意していない scope を足すと、同意を求める", 200, { target: `/authorize?${query({ scope: "openid email" })}`, headers: [cookie] }),
+      step("同意していない scope は、画面を出さずに得られない", 303, { target: `/authorize?${query({ scope: "openid email", prompt: "none" })}`, headers: [cookie] }, { error: "consent_required" }),
+      screen("consent", 303),
+      token("email のトークン", 200, grant()),
+      userInfo("email の範囲を返す", 200, [bearer]),
+      step("連絡先を求める", 200, { target: `/authorize?${query({ scope: "phone openid unknown address phone" })}`, headers: [cookie] }),
+      screen("consent", 303),
+      token("連絡先のトークン", 200, grant()),
+      userInfo("連絡先の範囲を返す", 200, [bearer]),
+      step("すべてを求める", 200, { target: `/authorize?${query({ scope: "openid profile email address phone offline_access" })}`, headers: [cookie] }),
+      screen("consent", 303),
+      token("すべてのトークン", 200, grant()),
+      userInfo("すべての範囲を返す", 200, [bearer]),
+    ],
+  },
+  {
+    name: "使えなくなったアクセストークン",
+    steps: [
+      ...signIn(),
+      token("コードの交換", 200, grant()),
+      userInfo("失効の前", 200, [bearer]),
+      token("コードの再提示", 400, grant(), "invalid_grant"),
+      userInfo("失効の後", 401, [bearer]),
+      authorize("アカウントの作成", 200, query({ prompt: "create" })),
+      screen("register", 200, { account: "bob" }),
+      screen("consent", 303),
+      token("新しいアカウントのトークン", 200, grant()),
+      userInfo("アプリケーションに、アカウントが無い", 401, [bearer]),
+    ],
+  },
+  {
+    name: "終わった認可リクエスト",
+    steps: [
+      ...signIn(),
+      screen("consent", 403),
+      screen("cancel", 403),
+      token("コードの交換", 200, grant()),
+    ],
+  },
+  {
     name: "クライアントの認証の失敗",
     steps: [
       ...signIn(),
       invalidClient("秘密が違う", grant(), [["Authorization", basicOf("c1:wrong")]]),
-      invalidClient("クライアントが登録に無い", grant(), [["Authorization", basicOf("unknown:secret-of-client-1")]]),
+      invalidClient("クライアントが登録に無い", grant(), [["Authorization", basicOf("unknown:secret-of-client-1-abcdefghijklmnopqrstuvwx")]]),
       invalidClient("Base64 ではない", grant(), [["Authorization", "Basic !!!"]]),
       invalidClient("値が無い", grant(), [["Authorization", "Basic"]]),
       invalidClient("ヘッダーが空", grant(), [["Authorization", ""]]),
       invalidClient("コロンが無い", grant(), [["Authorization", basicOf("c1")]]),
-      invalidClient("識別子が空", grant(), [["Authorization", basicOf(":secret-of-client-1")]]),
+      invalidClient("識別子が空", grant(), [["Authorization", basicOf(":secret-of-client-1-abcdefghijklmnopqrstuvwx")]]),
       invalidClient("秘密が空", grant(), [["Authorization", basicOf("c1:")]]),
       invalidClient("復号できない秘密", grant(), [["Authorization", basicOf("c1:%zz")]]),
       invalidClient("ASCII ではない秘密", grant(), [["Authorization", basicOf("c1:\xe9")]]),
@@ -337,8 +437,8 @@ export const httpScenarios: readonly HttpScenario[] = [
       invalidClient("Bearer", grant(), [["Authorization", "Bearer token"]]),
       invalidClient("認証が無い", grant(), []),
       invalidClient("client_id だけを送る", grant({ client_id: "c1" }), []),
-      invalidClient("登録と違う方法", grant({ client_id: "c1", client_secret: "secret-of-client-1" }), []),
-      invalidClient("client_secret だけを送る", grant({ client_secret: "secret-of-client-1" }), []),
+      invalidClient("登録と違う方法", grant({ client_id: "c1", client_secret: "secret-of-client-1-abcdefghijklmnopqrstuvwx" }), []),
+      invalidClient("client_secret だけを送る", grant({ client_secret: "secret-of-client-1-abcdefghijklmnopqrstuvwx" }), []),
       invalidClient("最初の Authorization だけを使う", grant(), [["Authorization", "Bearer x"], ["Authorization", basic]]),
       token("失敗しても、コードは使える", 200, grant()),
     ],
@@ -349,9 +449,9 @@ export const httpScenarios: readonly HttpScenario[] = [
       ...signIn(),
       invalidRequest("code が重複する", `${grant()}&code=x`),
       invalidRequest("知らないパラメーターを復号できない", `${grant()}&x=%zz`),
-      invalidRequest("2つの方法で認証する", grant({ client_id: "c1", client_secret: "secret-of-client-1" })),
+      invalidRequest("2つの方法で認証する", grant({ client_id: "c1", client_secret: "secret-of-client-1-abcdefghijklmnopqrstuvwx" })),
       invalidRequest("Bearer と client_secret", grant({ client_secret: "x" }), [["Authorization", "Bearer x"]]),
-      invalidRequest("空の Authorization と client_secret", grant({ client_id: "c1", client_secret: "secret-of-client-1" }), [["Authorization", ""]]),
+      invalidRequest("空の Authorization と client_secret", grant({ client_id: "c1", client_secret: "secret-of-client-1-abcdefghijklmnopqrstuvwx" }), [["Authorization", ""]]),
       invalidRequest("client_id が認証と違う", grant({ client_id: "c2" })),
       invalidRequest("redirect_uri が無い", grant({ redirect_uri: undefined })),
       invalidRequest("redirect_uri が URI ではない", grant({ redirect_uri: "::" })),
@@ -365,7 +465,8 @@ export const httpScenarios: readonly HttpScenario[] = [
       invalidRequest("UTF-8 ではない code_verifier", `${grant({ code_verifier: undefined })}&code_verifier=\xff`),
       token("対応しない grant_type", 400, grant({ grant_type: "refresh_token" }), "unsupported_grant_type"),
       token("対応しない grant_type で、認証も無い", 400, grant({ grant_type: "refresh_token" }), "unsupported_grant_type", []),
-      token("知らないコード", 400, grant({ code: "unknown" }), "invalid_grant"),
+      token("知らないコード", 400, grant({ code: "u".repeat(43) }), "invalid_grant"),
+      invalidRequest("code が形式に合わない", grant({ code: "unknown" })),
       token("code_verifier が違う", 400, grant({ code_verifier: codeVerifier.replace("d", "e") }), "invalid_grant"),
       token("code_verifier が無い", 400, grant({ code_verifier: undefined }), "invalid_grant"),
       token("redirect_uri が違う", 400, grant({ redirect_uri: `${callback}/` }), "invalid_grant"),
@@ -376,13 +477,13 @@ export const httpScenarios: readonly HttpScenario[] = [
     name: "認証の方法と読み取り",
     steps: [
       ...signIn(),
-      token("方式の名前の大文字と小文字、続く空白、符号化した値", 200, grant(), undefined, [["Authorization", `bAsIc   ${Buffer.from("%631:secret%2Dof-client-1").toString("base64").replace(/=+$/u, "")}`]]),
+      token("方式の名前の大文字と小文字、続く空白、符号化した値", 200, grant(), undefined, [["Authorization", `bAsIc   ${Buffer.from("%631:secret%2Dof-client-1-abcdefghijklmnopqrstuvwx").toString("base64").replace(/=+$/u, "")}`]]),
       authorize("もう一度の認可リクエスト", 200, query()),
       screen("login", 303),
-      token("Base64 の余った1文字は、基準の実装と同じく無視する", 200, grant(), undefined, [["Authorization", `${basic}Y`]]),
+      token("Base64 の余った1文字は、基準の実装と同じく無視する", 200, grant(), undefined, [["Authorization", `${basicOf("c1:%73ecret-of-client-1-abcdefghijklmnopqrstuvwx")}Y`]]),
       ...signIn({ client_id: "c2", redirect_uri: `${callback}/` }),
-      token("Basic は、登録と違う方法", 401, grant({ redirect_uri: `${callback}/` }), "invalid_client", [["Authorization", basicOf("c2:secret-of-client-2")]]),
-      token("client_secret_post", 200, grant({ redirect_uri: `${callback}/`, client_id: "c2", client_secret: "secret-of-client-2" }), undefined, []),
+      token("Basic は、登録と違う方法", 401, grant({ redirect_uri: `${callback}/` }), "invalid_client", [["Authorization", basicOf("c2:secret-of-client-2-abcdefghijklmnopqrstuvwx")]]),
+      token("client_secret_post", 200, grant({ redirect_uri: `${callback}/`, client_id: "c2", client_secret: "secret-of-client-2-abcdefghijklmnopqrstuvwx" }), undefined, []),
       ...signIn({ client_id: "c3", redirect_uri: "http://127.0.0.1:8080/callback" }),
       token("秘密の無いクライアント", 200, grant({ redirect_uri: "http://127.0.0.1:8080/callback", client_id: "c3" }), undefined, []),
       authorize("nonce の無い認可リクエスト", 200, query({ nonce: undefined })),
@@ -491,7 +592,7 @@ const hintsOf = (keys: HttpKeys): readonly (readonly [string, string])[] => {
 /** 応答のうち、比べる部分。ヘッダーの名前は小文字にする */
 export type Observed = { readonly status: number; readonly headers: readonly string[]; readonly body: string };
 const compared = [
-  "access-control-allow-origin", "allow", "cache-control", "content-length", "content-type", "location", "pragma", "referrer-policy", "set-cookie", "www-authenticate",
+  "access-control-allow-headers", "access-control-allow-methods", "access-control-allow-origin", "access-control-expose-headers", "allow", "cache-control", "content-length", "content-type", "location", "pragma", "referrer-policy", "set-cookie", "www-authenticate",
 ];
 
 const render = (request: RawRequest, values: ReadonlyMap<string, string>): Buffer => {
@@ -549,6 +650,7 @@ const learned = (seen: Observed): readonly (readonly [string, string])[] => {
     cookie: headerOf(seen, "set-cookie")?.split(";")[0],
     request: json["requestId"],
     id_token: json["id_token"],
+    access_token: json["access_token"],
     code: location === undefined ? undefined : /[?&]code=([^&]*)/u.exec(location)?.[1],
   };
   return Object.entries(found).flatMap(([name, value]) => (typeof value === "string" ? [[name, value] as const] : []));
@@ -626,7 +728,7 @@ export const referenceServer = async (keys: HttpKeys): Promise<RunningServer> =>
   const tenant = "https://login.example/tenant";
   const configs: Readonly<Record<string, Partial<s.Config>>> = {
     root: {},
-    tenant: { issuer: uri(tenant), endpoints: s.Endpoints.of({ authorization: uri(`${tenant}/authorize`), token: uri(`${tenant}/token`), jwks: uri(`${tenant}/jwks`) }) },
+    tenant: { issuer: uri(tenant), endpoints: s.Endpoints.of({ authorization: uri(`${tenant}/authorize`), token: uri(`${tenant}/token`), userInfo: uri(`${tenant}/userinfo`), jwks: uri(`${tenant}/jwks`) }) },
   };
   const optional = <T>(x: $.Option<T>): T | null => (x.kind === "Some" ? x.value : null);
   let [now, count] = [start, 0];
@@ -636,9 +738,10 @@ export const referenceServer = async (keys: HttpKeys): Promise<RunningServer> =>
     const store = memoryStore(s.SessionState.of({ ...empty, accounts: $.ValueSet.of(s.AccountId.from("alice")) }));
     return createOpenIdProvider({
       plugins: { ...standardPlugins(store), clock: () => $.int(now), newId: () => `id-${String((count += 1)).padStart(40, "0")}` },
-      config: { ...s.modelConfig, codeLifetime: s.Duration.from(60), ...configs[name] },
+      config: { ...s.modelConfig, codeLifetime: s.Duration.from(60), accessTokenLifetime: s.Duration.from(120), ...configs[name] },
       signer,
       host: {
+        claims: async (account) => (account === "alice" ? hostClaims : undefined),
         interact: async ({ requestId, operation, request }) => {
           const shown = { requestId, operation, maxAge: optional(request.maxAge), hint: optional(request.idTokenHint), nonce: optional(request.nonce), state: optional(request.clientState) };
           return { status: 200, headers: [["Content-Type", "application/json"]], body: JSON.stringify(shown) };

@@ -37,6 +37,7 @@ const parts: Readonly<Record<string, Part>> = {
   "std.ascii": { fn: "ascii_bytes", param: "text", returns: bytes },
   "std.sha256": { fn: "sha256", param: "bytes", returns: bytes },
   "std.base64url": { fn: "base64url", param: "bytes", returns: text },
+  "std.digest": { fn: "digest", param: "text", returns: text },
   "std.uri.parse": {
     fn: "parse_uri",
     param: "text",

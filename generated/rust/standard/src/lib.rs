@@ -81,6 +81,22 @@ impl model::Externs for StandardExterns {
             }),
         }
     }
+
+    fn digest_code(&self, text: &model::AuthorizationCode) -> model::CodeId {
+        converted(model::CodeId::parse(parts::digest(text.reveal())))
+    }
+
+    fn digest_token(&self, text: &model::AccessToken) -> model::TokenId {
+        converted(model::TokenId::parse(parts::digest(text.reveal())))
+    }
+
+    fn digest_browser(&self, text: &model::BrowserSecret) -> model::BrowserId {
+        converted(model::BrowserId::parse(parts::digest(text.reveal())))
+    }
+
+    fn digest_client_secret(&self, text: &model::ClientSecret) -> model::SecretDigest {
+        converted(model::SecretDigest::parse(parts::digest(text.reveal())))
+    }
 }
 
 /// 状態の保存先
@@ -192,7 +208,7 @@ pub struct Executed<P, O> {
     pub outcome: O,
 }
 
-/// [`model::StartRequestActionInput`] から、実行層が作る識別子 (rid、code_id) を除いたもの
+/// [`model::StartRequestActionInput`] から、実行層が作る識別子 (rid、authorization_code) を除いたもの
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StartRequestActionParams {
     pub browser: model::BrowserId,
@@ -211,13 +227,13 @@ pub struct StartRequestActionParams {
     pub malformed: bool,
 }
 
-/// [`model::CompleteActionInput`] から、実行層が作る識別子 (code_id) を除いたもの
+/// [`model::CompleteActionInput`] から、実行層が作る識別子 (authorization_code) を除いたもの
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CompleteActionParams {
     pub rid: model::RequestId,
 }
 
-/// [`model::ExchangeActionInput`] から、実行層が作る識別子 (token_id) を除いたもの
+/// [`model::ExchangeActionInput`] から、実行層が作る識別子 (access_token) を除いたもの
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ExchangeActionParams {
     pub code_id: model::CodeId,
@@ -371,7 +387,7 @@ impl<E: model::Externs, C: Fn() -> Int, I: Fn() -> String, S: Store> Provider<E,
             scope: params.scope,
             request_object: params.request_object,
             malformed: params.malformed,
-            code_id: converted(model::CodeId::parse((self.new_id)())),
+            authorization_code: converted(model::AuthorizationCode::parse((self.new_id)())),
         };
         self.execute(params, |state, params| self.rules.start_request_action(state, params))
     }
@@ -427,8 +443,10 @@ impl<E: model::Externs, C: Fn() -> Int, I: Fn() -> String, S: Store> Provider<E,
         &self,
         params: CompleteActionParams,
     ) -> Result<Executed<model::CompleteActionInput, model::CompleteActionOutcome>, S::Error> {
-        let params =
-            model::CompleteActionInput { rid: params.rid, code_id: converted(model::CodeId::parse((self.new_id)())) };
+        let params = model::CompleteActionInput {
+            rid: params.rid,
+            authorization_code: converted(model::AuthorizationCode::parse((self.new_id)())),
+        };
         self.execute(params, |state, params| self.rules.complete_action(state, params))
     }
 
@@ -453,7 +471,7 @@ impl<E: model::Externs, C: Fn() -> Int, I: Fn() -> String, S: Store> Provider<E,
             credentials: params.credentials,
             uri: params.uri,
             verifier: params.verifier,
-            token_id: converted(model::TokenId::parse((self.new_id)())),
+            access_token: converted(model::AccessToken::parse((self.new_id)())),
         };
         self.execute(params, |state, params| self.rules.exchange_action(state, params))
     }

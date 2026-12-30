@@ -4,7 +4,7 @@ package saniwa.session;
 import java.util.Objects;
 
 public sealed interface AuthorizationResult {
-  record CodeIssued(CodeId value) implements AuthorizationResult {
+  record CodeIssued(AuthorizationCode value) implements AuthorizationResult {
     public CodeIssued {
       Objects.requireNonNull(value, "value");
     }

@@ -32,6 +32,9 @@ func SHA256(input []byte) []byte {
 // Base64URL は、パディングなしの base64url に符号化する。
 func Base64URL(input []byte) string { return base64.RawURLEncoding.EncodeToString(input) }
 
+// Digest は、秘密の値の代わりに保存する、SHA-256 のダイジェストを計算する。
+func Digest(text string) string { return Base64URL(SHA256(ASCIIBytes(text))) }
+
 // RandomID は、暗号用の乱数から、256ビットの識別子を作る。
 func RandomID() string {
 	random := make([]byte, 32)

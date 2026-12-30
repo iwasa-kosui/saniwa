@@ -5,7 +5,7 @@ import type { EntryDb } from "../generated/typescript/entries.ts";
 import * as runtime from "../generated/typescript/runtime.ts";
 import * as typescript from "../generated/typescript/session.ts";
 import { sqliteDb } from "../generated/typescript/sqlite.ts";
-import { createProvider, standardPlugins } from "../generated/typescript/standard.ts";
+import { createProvider, standardExterns, standardPlugins } from "../generated/typescript/standard.ts";
 import { entryStore, seed } from "../generated/typescript/storage.ts";
 import { sessionModule } from "../models/session/index.ts";
 import { mutants } from "../models/session/mutants.ts";
@@ -99,7 +99,7 @@ describe("Go の生成物", () => {
 
   it("検査用の履歴だけに使う関数を除き、すべての関数を含む", () => {
     expect(omittedFunctions).toEqual(["doneOf", "authenticatedOf", "eventsOf", "issuanceOf", "grantOf"]);
-    expect(operations).toEqual(sessionModule.actions.map((x) => x.name as string).filter((name) => name !== "tick"));
+    expect(operations).toEqual(sessionModule.actions.filter((x) => x.attacker !== true).map((x) => x.name as string).filter((name) => name !== "tick"));
     expect([...functions, ...omittedFunctions].sort()).toEqual(model.fns.map((f) => f.name as string).sort());
     const methods = [...fileOf("session/provider.go").matchAll(/^func \(p \*Provider\) (\w+)\(/gmu)].map((x) => x[1]);
     expect(methods).toEqual(functions.map((name) => `${name.charAt(0).toUpperCase()}${name.slice(1)}`));
@@ -138,7 +138,8 @@ describe("Go の生成物", () => {
     });
     await provider.loginAction({ rid, actor: browser, account });
     await provider.consentAction({ rid, actor: browser });
-    const { params: { codeId } } = await provider.completeAction({ rid });
+    const { params: { authorizationCode } } = await provider.completeAction({ rid });
+    const codeId = standardExterns.digestCode(authorizationCode);
 
     expect(runTool("go", ["test", "-race", "./checks"], dir, "", {
       CGO_ENABLED: "1",
@@ -149,7 +150,7 @@ describe("Go の生成物", () => {
     })).toMatch(/^ok\s/u);
 
     // Go が交換したコードの再提示を、TypeScript が検出し、Go が発行したトークンを失効させる
-    const credentials = typescript.ClientCredentials.BasicCredentials(typescript.ClientSecret.from("secret-of-client-1"));
+    const credentials = typescript.ClientCredentials.BasicCredentials(typescript.ClientSecret.from("secret-of-client-1-abcdefghijklmnopqrstuvwx"));
     const again = await provider.exchangeAction({ codeId, client, credentials, uri, verifier: runtime.some(verifier) });
     expect(again.outcome.kind).toBe("AppliedWithError");
     const tokens = await db.transaction((tx) => tx.readAll("tokens"));
@@ -439,7 +440,7 @@ describe("生成できないもの", () => {
   });
 
   it("秘密を含む値をまとめて比較するか、集合の要素にすれば失敗する", () => {
-    const [registered] = fnOf(sessionModule, "credentialsMatch").params;
+    const [, registered] = fnOf(sessionModule, "credentialsMatch").params;
     if (registered === undefined) throw new Error("引数がありません");
     const value: Expr = { kind: "ref", name: registered.name };
     expect(reasons(withBody("credentialsMatch", { kind: "binary", op: "eq", left: value, right: value }))).toContain("秘密を含む値を、まとめて比較しています");

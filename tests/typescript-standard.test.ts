@@ -11,7 +11,7 @@ const verifier = s.CodeVerifier.from("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjX
 const challenge = s.CodeChallenge.from("E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"); // RFC 7636 Appendix B
 const uri = s.RedirectUri.from("https://client.example/callback");
 const [client, browser, account] = [s.ClientId.from("c1"), s.BrowserId.from("browser"), s.AccountId.from("alice")];
-const secret = s.ClientCredentials.BasicCredentials(s.ClientSecret.from("secret-of-client-1"));
+const secret = s.ClientCredentials.BasicCredentials(s.ClientSecret.from("secret-of-client-1-abcdefghijklmnopqrstuvwx"));
 
 const setup = (codeLifetime = 60) => {
   let now = 1_000;
@@ -29,7 +29,7 @@ const setup = (codeLifetime = 60) => {
     expect(kinds).toEqual(["Applied", "Applied"]);
     const done = await provider.completeAction({ rid });
     expect(done.outcome.kind).toBe("Applied");
-    return done.params.codeId;
+    return standardExterns.digestCode(done.params.authorizationCode);
   };
   const exchange = (codeId: s.CodeId, credentials: s.ClientCredentials = secret) =>
     provider.exchangeAction({ codeId, client, credentials, uri, verifier: $.some(verifier) });
@@ -66,7 +66,7 @@ describe("TypeScript の標準の実行層", () => {
     const { store, issue, exchange } = setup();
     const { params, outcome } = await exchange(await issue());
     expect(outcome.kind).toBe("Applied");
-    expect(store.current().tokens.get(params.tokenId)).toMatchObject({ account, client, state: { kind: "Active" } });
+    expect(store.current().tokens.get(standardExterns.digestToken(params.accessToken))).toMatchObject({ account, client, state: { kind: "Active" } });
   });
 
   it("同じコードを同時に交換しても、成功は1回だけで、再提示がトークンを失効させる", async () => {
@@ -82,7 +82,7 @@ describe("TypeScript の標準の実行層", () => {
     const { store, issue, exchange } = setup();
     const code = await issue();
     const before = store.current();
-    const wrong = await exchange(code, s.ClientCredentials.BasicCredentials(s.ClientSecret.from("wrong")));
+    const wrong = await exchange(code, s.ClientCredentials.BasicCredentials(s.ClientSecret.from("w".repeat(43))));
     expect(wrong.outcome).toEqual({ kind: "Refused", value: { kind: "InvalidClient" } });
     expect((await exchange(s.CodeId.from("unknown"))).outcome.kind).toBe("NotApplicable");
     expect(store.current()).toBe(before);

@@ -955,12 +955,11 @@ export const pick = <E>(name: string, from: X<SetD<E>>, k: (x: X<E>) => ActionBo
   return { binds: [{ kind: "pick", name: n, from: from.expr }, ...rest.binds], steps: rest.steps };
 };
 
-// 実装が乱数で作る識別子を選ぶ。検査では pick と同じに扱い、実装では標準の実行層が値を作る
-export const generated = <N extends string>(name: string, from: X<SetD<IdD<N>>>, k: (x: X<IdD<N>>) => ActionBody): ActionBody => {
+// 実装が乱数で作る識別子か秘密の値を選ぶ。検査では pick と同じに扱い、実装では標準の実行層が値を作る
+export const generated = <D extends IdD<string> | StrD<string>>(name: string, from: X<SetD<D>>, k: (x: X<D>) => ActionBody): ActionBody => {
   const n = ident(name);
-  const rest = k(new X<IdD<N>>({ kind: "ref", name: n }, rawSet(from.t)));
+  const rest = k(new X<D>({ kind: "ref", name: n }, rawSet(from.t)));
   return { binds: [{ kind: "pick", name: n, from: from.expr, origin: "generated" }, ...rest.binds], steps: rest.steps };
-
 };
 export const bind = <A>(name: string, value: X<A>, k: (x: X<A>) => ActionBody): ActionBody => {
   const n = ident(name);
@@ -1024,6 +1023,9 @@ export const action = (name: string, summary: string, body: ActionBody): ActionD
   binds: body.binds,
   steps: body.steps,
 });
+
+// 攻撃者の動作を宣言する。検査では普通のアクションと同じに動き、実装には生成しない。攻撃者の知識も、検査だけに使う状態として扱う
+export const attackerAction = (name: string, summary: string, body: ActionBody): ActionDef => ({ ...action(name, summary, body), attacker: true });
 
 export const initial = <D>(v: StateVar<D>, value: X<NoInfer<D>>): ActionStep => assign(v, value);
 

@@ -362,6 +362,7 @@ describe("セッションのモデルの要求", () => {
       "oidc-prompt-create",
       "rfc3986",
       "rfc6749",
+      "rfc6750",
       "rfc7636",
       "rfc8252",
       "rfc8414",

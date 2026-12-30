@@ -1,5 +1,6 @@
 import { evaluateFn, referenceExterns } from "../../src/eval/eval.ts";
 import type { Value } from "../../src/eval/eval.ts";
+import { digestOf } from "../../generated/typescript/std.ts";
 import type { Module } from "../../src/ir/ir.ts";
 import type { Case } from "./wire.ts";
 
@@ -43,19 +44,20 @@ export const scenarioOf = (m: Module): readonly ScenarioStep[] => {
     if (v.tag === "Applied") state = v.payload;
     if (v.tag === "AppliedWithError") state = field(v.payload, "state");
   };
-  const start = { browser: "b1", client: "c1", uri, raw: "", maxAge: none, hint: none, nonce: some("n-0S6_WzA2Mj"), clientState: tag("None"), challengeMethod: "S256", responseType: "code", scope: "openid", requestObject: tag("Absent"), malformed: false, codeId: "k1" };
-  const exchange = { codeId: "k1", client: "c1", credentials: tag("BasicCredentials", "secret-of-client-1"), uri, verifier: some(verifier), tokenId: "t1" };
+  const authorizationCode = "code-1".padEnd(43, "x");
+  const start = { browser: "b1", client: "c1", uri, raw: "", maxAge: none, hint: none, nonce: some("n-0S6_WzA2Mj"), clientState: tag("None"), challengeMethod: "S256", responseType: "code", scope: "openid", requestObject: tag("Absent"), malformed: false, authorizationCode };
+  const exchange = { codeId: digestOf(authorizationCode), client: "c1", credentials: tag("BasicCredentials", "secret-of-client-1-abcdefghijklmnopqrstuvwx"), uri, verifier: some(verifier), accessToken: "token-1".padEnd(43, "x") };
 
   step("認可リクエストを始める", "startRequestAction", { ...start, rid: "r1", challenge: some(challenge) }, "Applied");
   step("同じリクエストの識別子は使えない", "startRequestAction", { ...start, rid: "r1", challenge: some(challenge) }, "NotApplicable");
   step("別のブラウザはログインできない", "loginAction", { rid: "r1", actor: "b2", account: "a1" }, "Refused");
   step("ログインする", "loginAction", { rid: "r1", actor: "b1", account: "a1" }, "Applied");
   step("同意する", "consentAction", { rid: "r1", actor: "b1" }, "Applied");
-  step("コードを発行する", "completeAction", { rid: "r1", codeId: "k1" }, "Applied");
-  step("誤った秘密では交換できない", "exchangeAction", { ...exchange, credentials: tag("BasicCredentials", "wrong-secret") }, "Refused");
+  step("コードを発行する", "completeAction", { rid: "r1", authorizationCode }, "Applied");
+  step("誤った秘密では交換できない", "exchangeAction", { ...exchange, credentials: tag("BasicCredentials", "w".repeat(43)) }, "Refused");
   step("code_verifier が無ければ交換できない", "exchangeAction", { ...exchange, verifier: none }, "Refused");
   step("コードを交換する", "exchangeAction", exchange, "Applied");
-  step("コードを再び提示する", "exchangeAction", { ...exchange, tokenId: "t2" }, "AppliedWithError");
+  step("コードを再び提示する", "exchangeAction", { ...exchange, accessToken: "token-2".padEnd(43, "x") }, "AppliedWithError");
   step("ログアウトする", "logoutAction", { browser: "b1", account: "a1" }, "Applied");
   step("none を他の値と併用したリクエストは、失敗として記録する", "startRequestAction", { ...start, rid: "r2", raw: "none login", challenge: some(challenge) }, "Applied");
   step("plain の code_challenge_method は、失敗として記録する", "startRequestAction", { ...start, rid: "r3", challenge: some(challenge), challengeMethod: "plain" }, "Applied");

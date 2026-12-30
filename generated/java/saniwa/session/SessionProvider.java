@@ -35,9 +35,50 @@ public final class SessionProvider {
   public static final ValueSet<ChallengeMethodParam> SUPPORTED_CHALLENGE_METHODS =
     ValueSet.of(ChallengeMethodParam.of("S256"));
 
-  /** session/support/scopes: 対応する scope を openid だけとし、メタデータで公開する */
+  /** session/support/scopes: 対応する scope を openid、profile、email、address、phone とし、メタデータで公開する */
   public static final ValueSet<ScopeToken> SUPPORTED_SCOPES =
-    ValueSet.of(ScopeToken.of("openid"));
+    ValueSet.of(
+      ScopeToken.of("openid"),
+      ScopeToken.of("profile"),
+      ScopeToken.of("email"),
+      ScopeToken.of("address"),
+      ScopeToken.of("phone")
+    );
+
+  /** session/user-info/profile-claims: profile の scope で返してよいクレームを、Core が定める14個とする */
+  public static final ValueSet<ClaimName> PROFILE_CLAIMS =
+    ValueSet.of(
+      ClaimName.of("name"),
+      ClaimName.of("family_name"),
+      ClaimName.of("given_name"),
+      ClaimName.of("middle_name"),
+      ClaimName.of("nickname"),
+      ClaimName.of("preferred_username"),
+      ClaimName.of("profile"),
+      ClaimName.of("picture"),
+      ClaimName.of("website"),
+      ClaimName.of("gender"),
+      ClaimName.of("birthdate"),
+      ClaimName.of("zoneinfo"),
+      ClaimName.of("locale"),
+      ClaimName.of("updated_at")
+    );
+
+  /** session/user-info/email-claims: email の scope で返してよいクレームを、email と email_verified とする */
+  public static final ValueSet<ClaimName> EMAIL_CLAIMS =
+    ValueSet.of(ClaimName.of("email"), ClaimName.of("email_verified"));
+
+  /** session/user-info/address-claims: address の scope で返してよいクレームを、address とする */
+  public static final ValueSet<ClaimName> ADDRESS_CLAIMS =
+    ValueSet.of(ClaimName.of("address"));
+
+  /** session/user-info/phone-claims: phone の scope で返してよいクレームを、phone_number と phone_number_verified とする */
+  public static final ValueSet<ClaimName> PHONE_CLAIMS =
+    ValueSet.of(ClaimName.of("phone_number"), ClaimName.of("phone_number_verified"));
+
+  /** session/user-info/subject-claim: scope によらず返すクレームを sub とし、ほかのクレームと合わせてメタデータで公開する */
+  public static final ValueSet<ClaimName> SUBJECT_CLAIMS =
+    ValueSet.of(ClaimName.of("sub"));
 
   /** session/http/redirect-status: 認可応答のリダイレクトには HTTP 303 を使う */
   public static final long REDIRECT_STATUS =
@@ -71,10 +112,6 @@ public final class SessionProvider {
   public static final HeaderValue BEARER =
     HeaderValue.of("Bearer");
 
-  /** session/http/granted-scope: トークン応答の scope を openid とする */
-  public static final ScopeToken GRANTED_SCOPE =
-    ScopeToken.of("openid");
-
   /** session/support/grant-types: 対応する grant_type を authorization_code だけとする */
   public static final ValueSet<GrantTypeParam> SUPPORTED_GRANT_TYPES =
     ValueSet.of(GrantTypeParam.of("authorization_code"));
@@ -99,6 +136,7 @@ public final class SessionProvider {
     this.externs = Objects.requireNonNull(externs, "externs");
     this.config = Objects.requireNonNull(config, "config");
     Setting.require("codeLifetime", codeLifetimeAllowed(config.codeLifetime()));
+    Setting.require("accessTokenLifetime", accessTokenLifetimeAllowed(config.accessTokenLifetime()));
     Setting.require("registeredClients", registeredClientsAllowed(config.registeredClients()));
     Setting.require("issuer", issuerAllowed(config.issuer()));
     Setting.require("idTokenLifetime", idTokenLifetimeAllowed(config.idTokenLifetime()));
@@ -116,6 +154,30 @@ public final class SessionProvider {
     Valid.all(lifetime);
     // session/config/code-lifetime: 認可コードの有効期間は、1秒以上10分以下とする
     return lifetime.seconds() > 0L && lifetime.seconds() <= 600L;
+  }
+
+  /** 認可コードから、保存に使う識別子を求める */
+  public CodeId codeIdOf(AuthorizationCode code) {
+    Valid.all(code);
+    return digestCode(code);
+  }
+
+  /** アクセストークンから、保存に使う識別子を求める */
+  public TokenId tokenIdOf(AccessToken token) {
+    Valid.all(token);
+    return digestToken(token);
+  }
+
+  /** Cookie の値から、ブラウザの識別子を求める */
+  public BrowserId browserIdOf(BrowserSecret secret) {
+    Valid.all(secret);
+    return digestBrowser(secret);
+  }
+
+  /** client_secret から、登録に使うダイジェストを求める */
+  public SecretDigest secretDigestOf(ClientSecret secret) {
+    Valid.all(secret);
+    return digestClientSecret(secret);
   }
 
   /** redirect_uri が文字列として完全一致するか判定する */
@@ -333,16 +395,16 @@ public final class SessionProvider {
       // session/client-auth/public: 公開クライアントは、認証情報を付けない場合だけ受け付ける
       case ClientAuthentication.NoAuthentication() -> presented.equals(new ClientCredentials.NoCredentials());
       // session/client-auth/basic: client_secret_basic のクライアントは、HTTP Basic で送った client_secret が一致する場合だけ受け付ける
-      case ClientAuthentication.SecretBasic(var basicSecret) -> switch (presented) {
+      case ClientAuthentication.SecretBasic(var basicDigest) -> switch (presented) {
         case ClientCredentials.NoCredentials() -> false;
-        case ClientCredentials.BasicCredentials(var basic) -> basic.equals(basicSecret);
+        case ClientCredentials.BasicCredentials(var basic) -> secretDigestOf(basic).equals(basicDigest);
         case ClientCredentials.PostCredentials(var ignored) -> false;
       };
       // session/client-auth/post: client_secret_post のクライアントは、リクエスト本文で送った client_secret が一致する場合だけ受け付ける
-      case ClientAuthentication.SecretPost(var postSecret) -> switch (presented) {
+      case ClientAuthentication.SecretPost(var postDigest) -> switch (presented) {
         case ClientCredentials.NoCredentials() -> false;
         case ClientCredentials.BasicCredentials(var ignored) -> false;
-        case ClientCredentials.PostCredentials(var post) -> post.equals(postSecret);
+        case ClientCredentials.PostCredentials(var post) -> secretDigestOf(post).equals(postDigest);
       };
     };
   }
@@ -425,13 +487,26 @@ public final class SessionProvider {
     );
   }
 
-  /** scope の空白で区切った値に openid があるか判定する。大文字小文字を区別し、ほかの値は無視する */
-  public boolean includesOpenid(ScopeParam scope) {
+  /** scope の空白で区切った値のうち、対応するものを集める。大文字小文字を区別し、ほかの値は無視する */
+  public ValueSet<ScopeToken> requestedScopes(ScopeParam scope) {
     Valid.all(scope);
-    return ValueList.<ScopeToken>split(scope.value(), " ", ScopeToken::fromSplit).<Boolean>fold(
-      false,
-      (found, token) -> found || /* session/scope/openid */ token.equals(ScopeToken.of("openid"))
+    return ValueList.<ScopeToken>split(scope.value(), " ", ScopeToken::fromSplit).<ValueSet<ScopeToken>>fold(
+      ValueSet.of(),
+      (found, token) -> {
+        // session/scope/understood: 認可リクエストの scope のうち、理解する値だけを使い、ほかは無視する
+        if (SUPPORTED_SCOPES.contains(token)) {
+          return found.union(ValueSet.of(token));
+        }
+        return found;
+      }
     );
+  }
+
+  /** 求められた scope に openid があるか判定する */
+  public boolean includesOpenid(ValueSet<ScopeToken> scopes) {
+    Valid.all(scopes);
+    // session/scope/openid: 認可リクエストの scope は openid を含む
+    return scopes.contains(ScopeToken.of("openid"));
   }
 
   /** code_challenge があるとき、変換の方法が S256 か判定する。方法が無ければ plain を意味するため、対応しない */
@@ -466,7 +541,7 @@ public final class SessionProvider {
       return Option.some(RedirectError.UNSUPPORTED_RESPONSE_TYPE);
     }
     // session/parameter/scope-openid: scope に openid が無ければ、invalid_scope の失敗にする
-    if (!includesOpenid(params.scope())) {
+    if (!includesOpenid(requestedScopes(params.scope()))) {
       return Option.some(RedirectError.INVALID_SCOPE);
     }
     if (challengeMethodSupported(params)) {
@@ -718,12 +793,19 @@ public final class SessionProvider {
     return prompts.contains(Prompt.CONSENT) && !done.contains(Operation.CONSENT);
   }
 
-  /** 対象アカウントとクライアントの組に既存の同意が無いか判定する */
-  public boolean consentMissing(ValueSet<Consent> consents, Option<AccountId> target, ClientId client) {
-    Valid.all(consents, target, client);
+  /** 求められた scope のうち、対象アカウントがクライアントに同意していないものがあるか判定する */
+  public boolean consentMissing(
+    ValueSet<Consent> consents,
+    Option<AccountId> target,
+    ClientId client,
+    ValueSet<ScopeToken> scopes
+  ) {
+    Valid.all(consents, target, client, scopes);
     return switch (target) {
-      // session/consent/missing: 対象アカウントとクライアントの組の同意が無ければ、prompt が無くても同意を求める
-      case Option.Some(var account) -> !consents.contains(new Consent(account, client));
+      // session/consent/missing: 求められた scope のどれかに、対象アカウントとクライアントの組の同意が無ければ、prompt が無くても同意を求める
+      case Option.Some(var account) -> !scopes.allMatch(
+        scope -> consents.contains(new Consent(account, client, scope))
+      );
       // session/consent/undetermined-needs-consent: 対象アカウントが決まらなければ、同意が必要とする
       case Option.None() -> true;
     };
@@ -735,10 +817,11 @@ public final class SessionProvider {
     ValueSet<Operation> done,
     ValueSet<Consent> consents,
     Option<AccountId> target,
-    ClientId client
+    ClientId client,
+    ValueSet<ScopeToken> scopes
   ) {
-    Valid.all(prompts, done, consents, target, client);
-    return consentPrompted(prompts, done) || consentMissing(consents, target, client);
+    Valid.all(prompts, done, consents, target, client, scopes);
+    return consentPrompted(prompts, done) || consentMissing(consents, target, client, scopes);
   }
 
   /** 次に必要な操作を、状態から導出する。順序は create、select_account、login、consent */
@@ -762,7 +845,7 @@ public final class SessionProvider {
       return new Decision.NeedsOperation(Operation.LOGIN);
     }
     // session/operation-order/consent: login の次に consent を判定する
-    if (needsConsent(prompts, done, ctx.consents(), target, req.client())) {
+    if (needsConsent(prompts, done, ctx.consents(), target, req.client(), req.scopes())) {
       return new Decision.NeedsOperation(Operation.CONSENT);
     }
     // session/target/ready-or-login: 必要な操作が無く対象アカウントが決まっていれば準備完了とし、決まっていなければ認証を求める
@@ -812,6 +895,7 @@ public final class SessionProvider {
           req.redirectUri(),
           req.codeChallenge(),
           req.nonce(),
+          req.scopes(),
           authTimeOf(ctx.session(), account, now),
           Ints.add(now, config.codeLifetime().seconds()),
           new CodeState.Issued()
@@ -837,6 +921,7 @@ public final class SessionProvider {
           params.browser(),
           params.client(),
           params.redirectUri(),
+          requestedScopes(params.scope()),
           ValueSet.of(),
           params.maxAge(),
           params.idTokenHint(),
@@ -854,6 +939,7 @@ public final class SessionProvider {
             params.browser(),
             params.client(),
             params.redirectUri(),
+            requestedScopes(params.scope()),
             ValueSet.of(),
             params.maxAge(),
             params.idTokenHint(),
@@ -871,6 +957,7 @@ public final class SessionProvider {
               params.browser(),
               params.client(),
               params.redirectUri(),
+              requestedScopes(params.scope()),
               ValueSet.of(),
               params.maxAge(),
               params.idTokenHint(),
@@ -888,6 +975,7 @@ public final class SessionProvider {
                   params.browser(),
                   params.client(),
                   params.redirectUri(),
+                  requestedScopes(params.scope()),
                   prompts,
                   params.maxAge(),
                   params.idTokenHint(),
@@ -907,6 +995,7 @@ public final class SessionProvider {
                   params.browser(),
                   params.client(),
                   params.redirectUri(),
+                  requestedScopes(params.scope()),
                   prompts,
                   params.maxAge(),
                   params.idTokenHint(),
@@ -922,6 +1011,7 @@ public final class SessionProvider {
               params.browser(),
               params.client(),
               params.redirectUri(),
+              requestedScopes(params.scope()),
               prompts,
               params.maxAge(),
               params.idTokenHint(),
@@ -1110,7 +1200,7 @@ public final class SessionProvider {
     };
   }
 
-  /** 対象アカウントとクライアントの組の同意を、このリクエスト内で与える */
+  /** 対象アカウントが、クライアントが求めた scope のすべてに、このリクエスト内で同意する */
   public Result<Advance, Refusal> giveConsent(AuthRequest req, BrowserId actor, Context ctx, long now) {
     Valid.all(req, actor, ctx, now);
     return switch (acceptOperation(req, actor, ctx, now, Operation.CONSENT)) {
@@ -1122,7 +1212,9 @@ public final class SessionProvider {
         case Option.Some(var account) -> Result.ok(
           settle(
             req,
-            ctx.withConsents(ctx.consents().union(ValueSet.of(new Consent(account, req.client())))),
+            ctx.withConsents(
+              ctx.consents().union(req.scopes().map(scope -> new Consent(account, req.client(), scope)))
+            ),
             account,
             pending.done().union(ValueSet.of(Operation.CONSENT)),
             pending.authenticated()
@@ -1275,7 +1367,15 @@ public final class SessionProvider {
         return Result.ok(
           new Granted(
             code.withState(new CodeState.Used(tokenId)),
-            new Token(codeId, code.account(), code.client(), idTokenClaimsOf(code, now), new TokenState.Active())
+            new Token(
+              codeId,
+              code.account(),
+              code.client(),
+              code.scopes(),
+              Ints.add(now, config.accessTokenLifetime().seconds()),
+              idTokenClaimsOf(code, now),
+              new TokenState.Active()
+            )
           )
         );
       }
@@ -1304,10 +1404,14 @@ public final class SessionProvider {
   public boolean endpointsAllowed(Endpoints given) {
     Valid.all(given);
     // session/config/endpoints: エンドポイントは互いに異なる https の URL で、クエリもフラグメントも userinfo も含まない
-    return plainHttpsUri(given.authorization()) && plainHttpsUri(given.token()) && plainHttpsUri(given.jwks())
+    return plainHttpsUri(given.authorization()) && plainHttpsUri(given.token()) && plainHttpsUri(given.userInfo())
+      && plainHttpsUri(given.jwks())
       && !given.authorization().equals(given.token())
+      && !given.authorization().equals(given.userInfo())
       && !given.authorization().equals(given.jwks())
-      && !given.token().equals(given.jwks());
+      && !given.token().equals(given.userInfo())
+      && !given.token().equals(given.jwks())
+      && !given.userInfo().equals(given.jwks());
   }
 
   /** リダイレクトで返すエラーを、error パラメーターの値にする */
@@ -1344,27 +1448,45 @@ public final class SessionProvider {
   }
 
   /** 宛先を信頼できない認可リクエストへの、リダイレクトを伴わない応答を作る */
-  public ErrorPage errorPage(NoRedirectReason reason) {
+  public ErrorPage errorPage(PageReason reason) {
     Valid.all(reason);
     return new ErrorPage(BAD_REQUEST_STATUS, reason);
   }
 
-  /** 認可リクエストの状態から、ブラウザに返す応答を決める。操作待ちなら、画面を出すことを求める */
-  public AuthorizationResponse authorizationResponse(AuthRequest req) {
-    Valid.all(req);
+  /** リダイレクトできない失敗の理由を、画面に示す理由にする */
+  public PageReason pageReasonOf(NoRedirectReason reason) {
+    Valid.all(reason);
+    // session/http/page-reason: リダイレクトできない失敗の理由を、そのまま画面に示す
+    return switch (reason) {
+      case UNKNOWN_CLIENT -> PageReason.UNKNOWN_CLIENT;
+      case MISMATCHED_REDIRECT_URI -> PageReason.MISMATCHED_REDIRECT_URI;
+    };
+  }
+
+  /** 認可リクエストの状態から、ブラウザに返す応答を決める。操作待ちなら、画面を出すことを求める。issued には、この操作で発行した認可コードを渡す */
+  public AuthorizationResponse authorizationResponse(AuthRequest req, Option<AuthorizationCode> issued) {
+    Valid.all(req, issued);
     // session/http/authorization-response: 操作待ちなら画面を求め、コードを発行したか失敗したら、その結果をブラウザに返す
     return switch (req.state()) {
       case RequestState.Pending(var pending) -> new AuthorizationResponse.Interact(pending);
-      case RequestState.Issued(var codeId) -> new AuthorizationResponse.Redirect(
-        redirectOf(req, new AuthorizationResult.CodeIssued(codeId))
-      );
+      case RequestState.Issued(var codeId) -> switch (issued) {
+        case Option.Some(var code) -> {
+          // session/http/issued-code: 返す認可コードは、このリクエストに発行したものに限る
+          if (codeIdOf(code).equals(codeId)) {
+            yield new AuthorizationResponse.Redirect(redirectOf(req, new AuthorizationResult.CodeIssued(code)));
+          }
+          yield new AuthorizationResponse.ShowError(errorPage(PageReason.ALREADY_COMPLETED));
+        }
+        // session/http/already-completed: 発行した操作の応答でなければ、認可コードを返さず、完了したことを示す
+        case Option.None() -> new AuthorizationResponse.ShowError(errorPage(PageReason.ALREADY_COMPLETED));
+      };
       case RequestState.Failed(var failure) -> switch (failure) {
         // session/http/redirect-error: 宛先を検証した後の失敗は、エラーをリダイレクトで返す
         case Failure.Redirected(var error) -> new AuthorizationResponse.Redirect(
           redirectOf(req, new AuthorizationResult.ErrorReturned(errorCodeOf(error)))
         );
         // session/http/no-redirect: 宛先を信頼できない失敗は、リダイレクトせずに返す
-        case Failure.NotRedirected(var reason) -> new AuthorizationResponse.ShowError(errorPage(reason));
+        case Failure.NotRedirected(var reason) -> new AuthorizationResponse.ShowError(errorPage(pageReasonOf(reason)));
       };
     };
   }
@@ -1387,7 +1509,10 @@ public final class SessionProvider {
               // session/token-request/redirect-uri-missing: redirect_uri が無ければ、invalid_request の失敗にする
               case Option.Some(var code) -> switch (params.redirectUri()) {
                 case Option.Some(var uri) -> Result.ok(
-                  new TokenRequest(code, new ExchangeInput(client, params.credentials(), uri, params.verifier()))
+                  new TokenRequest(
+                    codeIdOf(code),
+                    new ExchangeInput(client, params.credentials(), uri, params.verifier())
+                  )
                 );
                 case Option.None() -> Result.err(TokenError.INVALID_REQUEST);
               };
@@ -1455,9 +1580,17 @@ public final class SessionProvider {
   }
 
   /** 成功したトークン応答のうち、ID Token の署名を除く部分を作る */
-  public TokenResponse tokenResponse(TokenId tokenId) {
-    Valid.all(tokenId);
-    return new TokenResponse(SUCCESS_STATUS, tokenId, BEARER, GRANTED_SCOPE, NO_STORE, NO_CACHE);
+  public TokenResponse tokenResponse(AccessToken accessToken, Token token, long now) {
+    Valid.all(accessToken, token, now);
+    return new TokenResponse(
+      SUCCESS_STATUS,
+      accessToken,
+      BEARER,
+      Ints.sub(token.expiresAt(), now),
+      token.scopes(),
+      NO_STORE,
+      NO_CACHE
+    );
   }
 
   /** OP のメタデータを、設定と、検証に使う定数から作る */
@@ -1466,8 +1599,10 @@ public final class SessionProvider {
       config.issuer(),
       config.endpoints().authorization(),
       config.endpoints().token(),
+      config.endpoints().userInfo(),
       config.endpoints().jwks(),
       SUPPORTED_SCOPES,
+      SUBJECT_CLAIMS.union(PROFILE_CLAIMS).union(EMAIL_CLAIMS).union(ADDRESS_CLAIMS).union(PHONE_CLAIMS),
       SUPPORTED_RESPONSE_TYPES,
       ValueSet.of(MetadataValue.of("query")),
       SUPPORTED_GRANT_TYPES,
@@ -1492,12 +1627,105 @@ public final class SessionProvider {
     );
   }
 
+  /** アクセストークンが失効していないか判定する */
+  public boolean tokenActive(Token token) {
+    Valid.all(token);
+    // session/access-token/not-revoked: 失効したアクセストークンは使えない
+    return switch (token.state()) {
+      case TokenState.Active() -> true;
+      case TokenState.Revoked() -> false;
+    };
+  }
+
+  /** アクセストークンが有効期限内か判定する */
+  public boolean tokenFresh(Token token, long now) {
+    Valid.all(token, now);
+    // session/access-token/not-expired: 有効期限を過ぎたアクセストークンは使えない
+    return now < token.expiresAt();
+  }
+
+  /** 同意した scope から、UserInfo で返してよいクレームの名前を決める。sub は含めない */
+  public ValueSet<ClaimName> releasedClaims(ValueSet<ScopeToken> scopes) {
+    Valid.all(scopes);
+    return (/* session/user-info/released-by-profile */ scopes.contains(ScopeToken.of("profile"))
+      ? PROFILE_CLAIMS
+      : ValueSet.<ClaimName>of()).union(
+      /* session/user-info/released-by-email */ scopes.contains(ScopeToken.of("email")) ? EMAIL_CLAIMS : ValueSet.of()
+    ).union(
+      /* session/user-info/released-by-address */ scopes.contains(ScopeToken.of("address"))
+        ? ADDRESS_CLAIMS
+        : ValueSet.of()
+    ).union(
+      /* session/user-info/released-by-phone */ scopes.contains(ScopeToken.of("phone")) ? PHONE_CLAIMS : ValueSet.of()
+    );
+  }
+
+  /** UserInfo のリクエストから、アクセストークンの識別子を求める */
+  public Result<TokenId, BearerError> checkBearerRequest(BearerParams params) {
+    Valid.all(params);
+    // session/bearer/malformed: 2つ以上の方法で送られたアクセストークンと、URL で送られたアクセストークンは、使わずに invalid_request の失敗にする
+    if (params.malformed()) {
+      return Result.err(BearerError.INVALID_REQUEST);
+    }
+    return switch (params.token()) {
+      // session/bearer/missing: アクセストークンが無ければ、認証されていないリクエストとして扱う
+      case PresentedToken.NoToken() -> Result.err(BearerError.UNAUTHENTICATED);
+      // session/bearer/unreadable: 形式に合わないアクセストークンは、invalid_token の失敗にする
+      case PresentedToken.UnreadableToken() -> Result.err(BearerError.INVALID_TOKEN);
+      // session/bearer/digest: アクセストークンは、ダイジェストで探す
+      case PresentedToken.ReadableToken(var value) -> Result.ok(tokenIdOf(value));
+    };
+  }
+
+  /** アクセストークンが使えるか確かめ、返してよいクレームを決める。該当するトークンが無ければ None を渡す */
+  public Result<UserInfo, BearerError> userInfo(Option<Token> found, long now) {
+    Valid.all(found, now);
+    return switch (found) {
+      case Option.Some(var token) -> (tokenActive(token) && tokenFresh(token, now))
+        ? Result.ok(new UserInfo(SUCCESS_STATUS, token.account(), releasedClaims(token.scopes()), NO_STORE))
+        : Result.err(BearerError.INVALID_TOKEN);
+      // session/user-info/unknown-token: 発行していないアクセストークンは、使えないトークンと同じ invalid_token とする
+      case Option.None() -> Result.err(BearerError.INVALID_TOKEN);
+    };
+  }
+
+  /** UserInfo のエラーを、状態コードと WWW-Authenticate を持つ応答にする */
+  public BearerErrorResponse bearerErrorResponse(BearerError error) {
+    Valid.all(error);
+    // session/bearer/error-response: 形式の誤りは HTTP 400、ほかは HTTP 401 とし、どちらも Bearer の WWW-Authenticate を付ける。認証情報が無ければ、エラーコードを付けない
+    return switch (error) {
+      case UNAUTHENTICATED -> new BearerErrorResponse(
+        UNAUTHORIZED_STATUS,
+        HeaderValue.of("Bearer realm=\"op\""),
+        NO_STORE
+      );
+      case INVALID_REQUEST -> new BearerErrorResponse(
+        BAD_REQUEST_STATUS,
+        HeaderValue.of("Bearer realm=\"op\", error=\"invalid_request\""),
+        NO_STORE
+      );
+      case INVALID_TOKEN -> new BearerErrorResponse(
+        UNAUTHORIZED_STATUS,
+        HeaderValue.of("Bearer realm=\"op\", error=\"invalid_token\""),
+        NO_STORE
+      );
+    };
+  }
+
+  /** 設定で渡すアクセストークンの有効期間が、許す範囲にあるか判定する */
+  public boolean accessTokenLifetimeAllowed(Duration lifetime) {
+    Valid.all(lifetime);
+    // session/config/access-token-lifetime: アクセストークンの有効期間は、1秒以上1時間以下とする
+    return lifetime.seconds() > 0L && lifetime.seconds() <= 3600L;
+  }
+
   /** 利用者のブラウザが認可リクエストを開始する。不正な client_id、redirect_uri、prompt を含む */
   public StartRequestActionOutcome startRequestAction(SessionState state, StartRequestActionInput params) {
     Valid.all(state, params);
     if (state.requests().containsKey(params.rid())) {
       return new StartRequestActionOutcome.NotApplicable();
     }
+    CodeId codeId = codeIdOf(params.authorizationCode());
     Context ctx = new Context(
       state.accounts(),
       state.sessions().containsKey(params.browser()) ? state.sessions().get(params.browser()) : ValueMap.ofEntries(),
@@ -1519,13 +1747,13 @@ public final class SessionProvider {
       params.requestObject(),
       params.malformed()
     );
-    Started started = startRequest(submitted, ctx, state.clock(), params.codeId(), state.settings());
+    Started started = startRequest(submitted, ctx, state.clock(), codeId, state.settings());
     return switch (started.code()) {
-      case Option.Some(var code) -> state.codes().containsKey(params.codeId())
+      case Option.Some(var code) -> state.codes().containsKey(codeId)
         ? new StartRequestActionOutcome.NotApplicable()
         : new StartRequestActionOutcome.Applied(
           state.withRequests(state.requests().put(params.rid(), started.request())).withCodes(
-            state.codes().put(params.codeId(), code)
+            state.codes().put(codeId, code)
           )
         );
       case Option.None() -> new StartRequestActionOutcome.Applied(
@@ -1643,19 +1871,20 @@ public final class SessionProvider {
     if (!state.requests().containsKey(params.rid())) {
       return new CompleteActionOutcome.NotApplicable();
     }
+    CodeId codeId = codeIdOf(params.authorizationCode());
     AuthRequest req = state.requests().get(params.rid());
     Context ctx = new Context(
       state.accounts(),
       state.sessions().containsKey(req.browser()) ? state.sessions().get(req.browser()) : ValueMap.ofEntries(),
       state.consents()
     );
-    return switch (completeRequest(req, ctx, state.clock(), params.codeId())) {
+    return switch (completeRequest(req, ctx, state.clock(), codeId)) {
       case Result.Ok(var completed) -> switch (completed.code()) {
-        case Option.Some(var code) -> state.codes().containsKey(params.codeId())
+        case Option.Some(var code) -> state.codes().containsKey(codeId)
           ? new CompleteActionOutcome.NotApplicable()
           : new CompleteActionOutcome.Applied(
             state.withRequests(state.requests().put(params.rid(), completed.request())).withCodes(
-              state.codes().put(params.codeId(), code)
+              state.codes().put(codeId, code)
             )
           );
         case Option.None() -> new CompleteActionOutcome.NotApplicable();
@@ -1686,14 +1915,15 @@ public final class SessionProvider {
     if (!state.codes().containsKey(params.codeId())) {
       return new ExchangeActionOutcome.NotApplicable();
     }
-    Code code = state.codes().get(params.codeId());
     ExchangeInput input = new ExchangeInput(params.client(), params.credentials(), params.uri(), params.verifier());
-    return switch (exchangeCode(code, input, state.clock(), params.tokenId(), params.codeId())) {
-      case Result.Ok(var granted) -> state.tokens().containsKey(params.tokenId())
+    TokenId tokenId = tokenIdOf(params.accessToken());
+    Code code = state.codes().get(params.codeId());
+    return switch (exchangeCode(code, input, state.clock(), tokenId, params.codeId())) {
+      case Result.Ok(var granted) -> state.tokens().containsKey(tokenId)
         ? new ExchangeActionOutcome.NotApplicable()
         : new ExchangeActionOutcome.Applied(
           state.withCodes(state.codes().put(params.codeId(), granted.code())).withTokens(
-            state.tokens().put(params.tokenId(), granted.token())
+            state.tokens().put(tokenId, granted.token())
           )
         );
       case Result.Err(var failure) -> switch (failure) {
@@ -1724,5 +1954,21 @@ public final class SessionProvider {
 
   private Result<UriParts, UriError> interpretServerUri(ServerUri uri) {
     return Objects.requireNonNull(externs.interpretServerUri(uri), "interpretServerUri");
+  }
+
+  private CodeId digestCode(AuthorizationCode text) {
+    return Objects.requireNonNull(externs.digestCode(text), "digestCode");
+  }
+
+  private TokenId digestToken(AccessToken text) {
+    return Objects.requireNonNull(externs.digestToken(text), "digestToken");
+  }
+
+  private BrowserId digestBrowser(BrowserSecret text) {
+    return Objects.requireNonNull(externs.digestBrowser(text), "digestBrowser");
+  }
+
+  private SecretDigest digestClientSecret(ClientSecret text) {
+    return Objects.requireNonNull(externs.digestClientSecret(text), "digestClientSecret");
   }
 }

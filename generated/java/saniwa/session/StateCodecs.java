@@ -16,13 +16,21 @@ final class StateCodecs {
   static final Codec<ClientId> CLIENT_ID =
     Codec.text(ClientId::of, ClientId::value);
 
+  static final Codec<ScopeToken> SCOPE_TOKEN =
+    Codec.text(ScopeToken::of, ScopeToken::value);
+
   static final Codec<Consent> CONSENT =
     Codec.of(
       value -> Json.fields(
         Json.field("account", ACCOUNT_ID.encode(value.account())),
-        Json.field("client", CLIENT_ID.encode(value.client()))
+        Json.field("client", CLIENT_ID.encode(value.client())),
+        Json.field("scope", SCOPE_TOKEN.encode(value.scope()))
       ),
-      stored -> new Consent(ACCOUNT_ID.decode(stored.field("account")), CLIENT_ID.decode(stored.field("client")))
+      stored -> new Consent(
+        ACCOUNT_ID.decode(stored.field("account")),
+        CLIENT_ID.decode(stored.field("client")),
+        SCOPE_TOKEN.decode(stored.field("scope"))
+      )
     );
 
   static final Codec<RequestId> REQUEST_ID =
@@ -182,6 +190,7 @@ final class StateCodecs {
         Json.field("browser", BROWSER_ID.encode(value.browser())),
         Json.field("client", CLIENT_ID.encode(value.client())),
         Json.field("redirectUri", REDIRECT_URI.encode(value.redirectUri())),
+        Json.field("scopes", Codec.set(SCOPE_TOKEN).encode(value.scopes())),
         Json.field("prompts", Codec.set(PROMPT).encode(value.prompts())),
         Json.field("maxAge", Codec.option(DURATION).encode(value.maxAge())),
         Json.field("idTokenHint", Codec.option(ACCOUNT_ID).encode(value.idTokenHint())),
@@ -194,6 +203,7 @@ final class StateCodecs {
         BROWSER_ID.decode(stored.field("browser")),
         CLIENT_ID.decode(stored.field("client")),
         REDIRECT_URI.decode(stored.field("redirectUri")),
+        Codec.set(SCOPE_TOKEN).decode(stored.field("scopes")),
         Codec.set(PROMPT).decode(stored.field("prompts")),
         Codec.option(DURATION).decode(stored.field("maxAge")),
         Codec.option(ACCOUNT_ID).decode(stored.field("idTokenHint")),
@@ -228,6 +238,7 @@ final class StateCodecs {
         Json.field("redirectUri", REDIRECT_URI.encode(value.redirectUri())),
         Json.field("codeChallenge", Codec.option(CODE_CHALLENGE).encode(value.codeChallenge())),
         Json.field("nonce", Codec.option(NONCE).encode(value.nonce())),
+        Json.field("scopes", Codec.set(SCOPE_TOKEN).encode(value.scopes())),
         Json.field("authTime", Codec.integer().encode(value.authTime())),
         Json.field("expiresAt", Codec.integer().encode(value.expiresAt())),
         Json.field("state", CODE_STATE.encode(value.state()))
@@ -238,6 +249,7 @@ final class StateCodecs {
         REDIRECT_URI.decode(stored.field("redirectUri")),
         Codec.option(CODE_CHALLENGE).decode(stored.field("codeChallenge")),
         Codec.option(NONCE).decode(stored.field("nonce")),
+        Codec.set(SCOPE_TOKEN).decode(stored.field("scopes")),
         Codec.integer().decode(stored.field("authTime")),
         Codec.integer().decode(stored.field("expiresAt")),
         CODE_STATE.decode(stored.field("state"))
@@ -288,6 +300,8 @@ final class StateCodecs {
         Json.field("code", CODE_ID.encode(value.code())),
         Json.field("account", ACCOUNT_ID.encode(value.account())),
         Json.field("client", CLIENT_ID.encode(value.client())),
+        Json.field("scopes", Codec.set(SCOPE_TOKEN).encode(value.scopes())),
+        Json.field("expiresAt", Codec.integer().encode(value.expiresAt())),
         Json.field("idToken", ID_TOKEN_CLAIMS.encode(value.idToken())),
         Json.field("state", TOKEN_STATE.encode(value.state()))
       ),
@@ -295,6 +309,8 @@ final class StateCodecs {
         CODE_ID.decode(stored.field("code")),
         ACCOUNT_ID.decode(stored.field("account")),
         CLIENT_ID.decode(stored.field("client")),
+        Codec.set(SCOPE_TOKEN).decode(stored.field("scopes")),
+        Codec.integer().decode(stored.field("expiresAt")),
         ID_TOKEN_CLAIMS.decode(stored.field("idToken")),
         TOKEN_STATE.decode(stored.field("state"))
       )

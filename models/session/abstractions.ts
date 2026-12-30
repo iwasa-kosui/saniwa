@@ -15,14 +15,20 @@ import {
   setOf,
   some,
 } from "../../src/dsl/core.ts";
-import { clientRepresentatives, logicalTime, oidcRepresentatives, promptRepresentatives, uriPartsRepresentatives } from "./decisions.ts";
+import { clientRepresentatives, digestTables, logicalTime, oidcRepresentatives, promptRepresentatives, uriPartsRepresentatives } from "./decisions.ts";
 import { parseServerUri } from "./id-token.ts";
-import { includesOpenid } from "./parameters.ts";
+import { requestedScopes } from "./parameters.ts";
+import { browserIdOf, codeIdOf, secretDigestOf, tokenIdOf } from "./secrets.ts";
 import { isLocalhostName, parseRedirectUri, schemeLabelCount } from "./redirect-uri.ts";
 import { pkceS256, pkceVerifierFormat, rfc9700RedirectExact } from "./requirements.ts";
 import { parsePrompt, s256Challenge } from "./rules.ts";
 import {
+  AccessToken,
+  AuthorizationCode,
+  BrowserId,
+  BrowserSecret,
   ChallengeMethodParam,
+  ClaimName,
   ClientSecret,
   ClientState,
   ErrorCode,
@@ -30,6 +36,7 @@ import {
   HeaderValue,
   MetadataValue,
   CodeChallenge,
+  CodeId,
   CodeVerifier,
   Duration,
   Nonce,
@@ -40,7 +47,9 @@ import {
   ResponseTypeParam,
   ScopeParam,
   ScopeToken,
+  SecretDigest,
   ServerUri,
+  TokenId,
   UriError,
   UriHost,
   UriFragment,
@@ -59,8 +68,34 @@ export const verifierRepresentatives = [
 ] as const;
 
 export const secretRepresentatives = [
-  ["secret_1", "secret-of-client-1"],
-  ["secret_2", "secret-of-client-2"],
+  ["secret_1", "secret-of-client-1-abcdefghijklmnopqrstuvwx"],
+  ["secret_2", "secret-of-client-2-abcdefghijklmnopqrstuvwx"],
+] as const;
+
+export const digestRepresentatives = [
+  ["digest_1", "SEo5Oba9s6cF06CdL5Qqorx0wpXIDpia33J-AUzdFwQ"],
+  ["digest_2", "vkQFZd9v6QSgA2ovLfLpPJgAY_JFGmmFAZzWD5ZosZ4"],
+] as const;
+
+export const codeRepresentatives = [
+  ["code_1", "code-1-abcdefghijklmnopqrstuvwxyz0123456789"],
+  ["code_2", "code-2-abcdefghijklmnopqrstuvwxyz0123456789"],
+] as const;
+
+export const accessTokenRepresentatives = [
+  ["token_1", "token-1-abcdefghijklmnopqrstuvwxyz012345678"],
+  ["token_2", "token-2-abcdefghijklmnopqrstuvwxyz012345678"],
+  ["token_3", "token-3-abcdefghijklmnopqrstuvwxyz012345678"],
+] as const;
+
+export const browserRepresentatives = [
+  ["browser_1", "browser-1-abcdefghijklmnopqrstuvwxyz0123456"],
+  ["browser_2", "browser-2-abcdefghijklmnopqrstuvwxyz0123456"],
+] as const;
+
+export const claimNames = [
+  "sub", "name", "family_name", "given_name", "middle_name", "nickname", "preferred_username", "profile", "picture", "website", "gender", "birthdate", "zoneinfo", "locale", "updated_at",
+  "email", "email_verified", "address", "phone_number", "phone_number_verified",
 ] as const;
 
 export const nonceRepresentatives = [
@@ -69,11 +104,13 @@ export const nonceRepresentatives = [
 ] as const;
 
 export const scopeTable = [
-  ["scope_openid", "openid", true],
-  ["scope_openid_profile", "openid profile", true],
-  ["scope_empty", "", false],
-  ["scope_profile", "profile", false],
-  ["scope_similar", "openid2 OpenID", false],
+  ["scope_openid", "openid", ["openid"]],
+  ["scope_openid_profile", "openid profile", ["openid", "profile"]],
+  ["scope_openid_email", "openid email", ["openid", "email"]],
+  ["scope_openid_contact", "openid address phone", ["openid", "address", "phone"]],
+  ["scope_empty", "", []],
+  ["scope_profile", "profile", ["profile"]],
+  ["scope_similar", "openid2 OpenID", []],
 ] as const;
 
 export const responseTypeRepresentatives = [
@@ -113,6 +150,9 @@ export const headerRepresentatives = [
   ["header_no_store","no-store"],
   ["header_no_cache","no-cache"],
   ["header_bearer","Bearer"],
+  ["header_bearer_realm","Bearer realm=\"op\""],
+  ["header_bearer_invalid_request","Bearer realm=\"op\", error=\"invalid_request\""],
+  ["header_bearer_invalid_token","Bearer realm=\"op\", error=\"invalid_token\""],
 ] as const;
 
 export const grantTypeRepresentatives = [
@@ -138,6 +178,7 @@ export const serverUriRepresentatives = [
   ["server_issuer", "https://op.example"],
   ["server_authorize", "https://op.example/authorize"],
   ["server_token", "https://op.example/token"],
+  ["server_userinfo", "https://op.example/userinfo"],
   ["server_jwks", "https://op.example/jwks"],
 ] as const;
 
@@ -181,6 +222,7 @@ export const serverUriPaths: readonly (readonly [string, string])[] = [
   ["https://op.example", ""],
   ["https://op.example/authorize", "/authorize"],
   ["https://op.example/token", "/token"],
+  ["https://op.example/userinfo", "/userinfo"],
   ["https://op.example/jwks", "/jwks"],
 ];
 
@@ -208,6 +250,7 @@ export const pathRepresentatives = [
   ["path_authorize", "/authorize"],
   ["path_token", "/token"],
   ["path_jwks", "/jwks"],
+  ["path_userinfo", "/userinfo"],
 ] as const;
 
 export const portRepresentatives = [
@@ -288,7 +331,7 @@ export const typeAbstractions = [
   abstractRepresentatives(
     UriPath,
     pathRepresentatives.map(([label, value]) => [label, value] as const),
-    ["パスは7つの代表値だけを扱う。パーセントエンコードの違いと、ドット区間を含む値は検査していない。"],
+    ["パスは8つの代表値だけを扱う。パーセントエンコードの違いと、ドット区間を含む値は検査していない。"],
     {
       id: "session/model/uri-path-representatives",
       title: "URI のパスを代表値で検査する",
@@ -336,9 +379,59 @@ export const typeAbstractions = [
     },
   ),
   abstractRepresentatives(
+    SecretDigest,
+    digestRepresentatives,
+    ["ダイジェストは、2つの client_secret の代表値に対応する値だけを扱う。"],
+    {
+      id: "session/model/secret-digest-representatives",
+      title: "client_secret のダイジェストを代表値で検査する",
+      basis: [byDecision(digestTables)],
+    },
+  ),
+  abstractRepresentatives(
+    AuthorizationCode,
+    codeRepresentatives,
+    ["認可コードは2つの代表値だけを扱う。推測のしにくさは検査していない。"],
+    {
+      id: "session/model/authorization-code-representatives",
+      title: "認可コードを代表値で検査する",
+      basis: [byDecision(digestTables)],
+    },
+  ),
+  abstractRepresentatives(
+    AccessToken,
+    accessTokenRepresentatives,
+    ["アクセストークンは3つの代表値だけを扱う。推測のしにくさは検査していない。"],
+    {
+      id: "session/model/access-token-representatives",
+      title: "アクセストークンを代表値で検査する",
+      basis: [byDecision(digestTables)],
+    },
+  ),
+  abstractRepresentatives(
+    BrowserSecret,
+    browserRepresentatives,
+    ["ブラウザを識別する Cookie の値は2つの代表値だけを扱う。推測のしにくさは検査していない。"],
+    {
+      id: "session/model/browser-secret-representatives",
+      title: "ブラウザを識別する Cookie の値を代表値で検査する",
+      basis: [byDecision(digestTables)],
+    },
+  ),
+  abstractRepresentatives(
+    ClaimName,
+    claimNames.map((name) => [`claim_${name}`, name] as const),
+    ["クレームの名前は、規則が返す値だけを扱う。"],
+    {
+      id: "session/model/claim-name-representatives",
+      title: "クレームの名前を代表値で検査する",
+      basis: [byDecision(oidcRepresentatives)],
+    },
+  ),
+  abstractRepresentatives(
     ClientSecret,
     secretRepresentatives,
-    ["client_secret は2つの代表値だけを扱う。長さの上限と文字集合、秘密の保存の方法、比較にかかる時間は検査していない。"],
+    ["client_secret は2つの代表値だけを扱う。長さと文字集合、比較にかかる時間は検査していない。"],
     {
       id: "session/model/client-secret-representatives",
       title: "client_secret を代表値で検査する",
@@ -397,8 +490,8 @@ export const typeAbstractions = [
   ),
   abstractRepresentatives(
     ScopeToken,
-    [["scope_token_openid", "openid"]],
-    ["scope の1つの値は openid だけを扱う。区切った結果は、対応表で検査する。"],
+    ["openid", "profile", "email", "address", "phone"].map((value) => [`scope_token_${value}`, value] as const),
+    ["scope の1つの値は、規則が対応する5つだけを扱う。区切った結果は、対応表で検査する。"],
     {
       id: "session/model/scope-token-representatives",
       title: "scope の1つの値を代表値で検査する",
@@ -574,14 +667,58 @@ export const fnAbstractions = [
       ),
   ),
   abstractFn1(
-    includesOpenid,
+    requestedScopes,
     ["空白区切りの分解の一般的な振る舞いは確認していない。代表値の入力だけを確認する。", "代表値の対応表が具体定義と一致することは、モデル検査の外で検証する。"],
     {
-      id: "session/model/scope-openid-table",
-      title: "scope に openid があるかの判定を、代表値の対応表に置き換える",
+      id: "session/model/requested-scopes-table",
+      title: "scope の分解を、代表値の対応表に置き換える",
       basis: [byDecision(oidcRepresentatives)],
     },
-    (scope) => scope.eq(ScopeParam.lit("openid")).or(scope.eq(ScopeParam.lit("openid profile"))),
+    (scope) =>
+      scopeTable.reduceRight(
+        (rest, [, value, understood]) => ifElse(scope.eq(ScopeParam.lit(value)), setLit(ScopeToken, ...understood.map((v) => ScopeToken.lit(v))), rest),
+        setLit(ScopeToken),
+      ),
+  ),
+  abstractFn1(
+    codeIdOf,
+    ["SHA-256 の計算の正しさと、異なる値のダイジェストが一致しないことは確認していない。代表値の対応表だけを使う。"],
+    {
+      id: "session/model/code-digest-table",
+      title: "認可コードのダイジェストを、代表値の対応表に置き換える",
+      basis: [byDecision(digestTables)],
+    },
+    (code) => ifElse(code.eq(AuthorizationCode.lit(codeRepresentatives[0][1])), CodeId.lit("k1"), CodeId.lit("k2")),
+  ),
+  abstractFn1(
+    tokenIdOf,
+    ["SHA-256 の計算の正しさと、異なる値のダイジェストが一致しないことは確認していない。代表値の対応表だけを使う。"],
+    {
+      id: "session/model/token-digest-table",
+      title: "アクセストークンのダイジェストを、代表値の対応表に置き換える",
+      basis: [byDecision(digestTables)],
+    },
+    (token) => ifElse(token.eq(AccessToken.lit(accessTokenRepresentatives[0][1])), TokenId.lit("t1"), ifElse(token.eq(AccessToken.lit(accessTokenRepresentatives[1][1])), TokenId.lit("t2"), TokenId.lit("t3"))),
+  ),
+  abstractFn1(
+    browserIdOf,
+    ["SHA-256 の計算の正しさと、異なる値のダイジェストが一致しないことは確認していない。代表値の対応表だけを使う。"],
+    {
+      id: "session/model/browser-digest-table",
+      title: "ブラウザを識別する Cookie の値のダイジェストを、代表値の対応表に置き換える",
+      basis: [byDecision(digestTables)],
+    },
+    (secret) => ifElse(secret.eq(BrowserSecret.lit(browserRepresentatives[0][1])), BrowserId.lit("b1"), BrowserId.lit("b2")),
+  ),
+  abstractFn1(
+    secretDigestOf,
+    ["SHA-256 の計算の正しさと、異なる値のダイジェストが一致しないことは確認していない。代表値の対応表だけを使う。"],
+    {
+      id: "session/model/client-secret-digest-table",
+      title: "client_secret のダイジェストを、代表値の対応表に置き換える",
+      basis: [byDecision(digestTables)],
+    },
+    (secret) => ifElse(secret.eq(ClientSecret.lit(secretRepresentatives[0][1])), SecretDigest.lit(digestRepresentatives[0][1]), SecretDigest.lit(digestRepresentatives[1][1])),
   ),
   abstractFn1(
     parseServerUri,

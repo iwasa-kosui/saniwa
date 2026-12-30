@@ -39,8 +39,53 @@ export const unaddressedRequirements = [
   ),
   unaddressed(
     rq.rfcPasswordBruteForce,
+    "不変条件",
+    "client_secret の長さの下限で、総当たりの成功を防ぐ。モデルに推測の確率が無いため、確認する不変条件は無い。",
+  ),
+  unaddressed(
+    rq.rfcCredentialGuessing,
+    "不変条件",
+    "秘密の値の形式の下限で、推測を防ぐ。モデルに推測の確率が無いため、確認する不変条件は無い。",
+  ),
+  unaddressed(
+    rq.rfcCredentialProbability,
     "制約と不変条件",
-    "モデルに認証の失敗の回数が無いため、総当たりを防ぐ制約も、確認する不変条件も無い。",
+    "認可コードとアクセストークンは、標準のプラグインが暗号用の乱数から256ビットで作る。モデルに確率が無いため、制約も不変条件も無い。",
+  ),
+  unaddressed(
+    rq.rfcAccessTokenUnguessable,
+    "制約と不変条件",
+    "アクセストークンは、標準のプラグインが暗号用の乱数から256ビットで作る。攻撃者のアクションは、知っている値だけを使い、推測は扱わない。",
+  ),
+  unaddressed(
+    rq.bearerUnguessable,
+    "制約と不変条件",
+    "アクセストークンは、標準のプラグインが暗号用の乱数から256ビットで作る。攻撃者のアクションは、知っている値だけを使い、推測は扱わない。",
+  ),
+  unaddressed(
+    rq.rfcAccessTokenConfidential,
+    "不変条件",
+    "保存する状態に平文のアクセストークンが現れないことは、モデル検査の前の静的検査で確認し、現れたら生成を失敗させる。通信の経路はモデルに無い。",
+  ),
+  unaddressed(
+    rq.rfcTokenScope,
+    "制約",
+    "応答の scope は、トークンが持つ scope の代入で、条件を持たないため、制約は無い。求められた scope との一致を、不変条件 (tokenEndpointResponses) で確認する。",
+  ),
+  unaddressed(
+    rq.coreUserInfoMethods,
+    "制約と不変条件",
+    "HTTP のメソッドはモデルに無い。HTTP のプラグインが GET と POST を受け付け、プラグインの試験で確認する。",
+  ),
+  unaddressed(
+    rq.coreUserInfoBearer,
+    "制約と不変条件",
+    "HTTP のヘッダーはモデルに無い。HTTP のプラグインが Bearer のアクセストークンを読み取り、プラグインの試験で確認する。",
+  ),
+  unaddressed(
+    rq.coreUserInfoJson,
+    "制約と不変条件",
+    "応答の本文の形式はモデルに無い。HTTP のプラグインが application/json で返し、プラグインの試験で確認する。",
   ),
   unaddressed(
     rq.rfc8252SharedSecretPublic,
@@ -104,6 +149,11 @@ export const unaddressedRequirements = [
   ),
   unaddressed(
     rq.discoveryTokenHttps,
+    "不変条件",
+    "設定の規則 (endpointsAllowed) で、起動時に確認する。設定の値は状態に無いため、不変条件は無い。",
+  ),
+  unaddressed(
+    rq.discoveryUserInfoHttps,
     "不変条件",
     "設定の規則 (endpointsAllowed) で、起動時に確認する。設定の値は状態に無いため、不変条件は無い。",
   ),

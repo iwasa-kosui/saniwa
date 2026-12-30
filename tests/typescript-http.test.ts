@@ -6,8 +6,9 @@ import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
+import { inspect } from "node:util";
 import { afterEach, describe, expect, it } from "vitest";
-import { createOpenIdProvider } from "../generated/typescript/http.ts";
+import { createClientSecret, createOpenIdProvider } from "../generated/typescript/http.ts";
 import type { HttpRequest, HttpResponse, Interaction } from "../generated/typescript/http.ts";
 import { rs256Signer } from "../generated/typescript/jose.ts";
 import { nodeListener } from "../generated/typescript/node.ts";
@@ -16,6 +17,7 @@ import * as s from "../generated/typescript/session.ts";
 import { sqliteDb } from "../generated/typescript/sqlite.ts";
 import { emptyState, memoryStore, standardPlugins } from "../generated/typescript/standard.ts";
 import type { Store } from "../generated/typescript/standard.ts";
+import { digestOf } from "../generated/typescript/std.ts";
 import { entryStore, seed } from "../generated/typescript/storage.ts";
 
 const rsa = () => generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey;
@@ -25,7 +27,7 @@ const alice = s.AccountId.from("alice");
 const verifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"; // RFC 7636 Appendix B
 const challenge = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM";
 const callback = "https://client.example/callback";
-const secret = "secret-of-client-1";
+const secret = "secret-of-client-1-abcdefghijklmnopqrstuvwx";
 const withAlice = (state: s.SessionState) => s.SessionState.of({ ...state, accounts: state.accounts.union($.ValueSet.of(alice)) });
 
 const cleanups: (() => void | Promise<void>)[] = [];
@@ -50,9 +52,9 @@ const screen = ({ requestId, operation }: Interaction): HttpResponse => ({ statu
 const opOf = async (store: Store, config: Partial<s.Config> = {}, errors: unknown[] = []) =>
   createOpenIdProvider({
     plugins: standardPlugins(store),
-    config: { ...s.modelConfig, codeLifetime: s.Duration.from(60), ...config },
+    config: { ...s.modelConfig, codeLifetime: s.Duration.from(60), accessTokenLifetime: s.Duration.from(600), ...config },
     signer: rs256Signer(key),
-    host: { interact: async (interaction) => screen(interaction), onError: (error) => void errors.push(error) },
+    host: { claims: async () => ({ name: "Alice" }), interact: async (interaction) => screen(interaction), onError: (error) => void errors.push(error) },
   });
 type Op = Awaited<ReturnType<typeof opOf>>;
 
@@ -122,7 +124,12 @@ describe.each(Object.keys(stores))("ソケット越しの認可コードフロ�
       authorization_endpoint: "https://op.example/authorize",
       token_endpoint: "https://op.example/token",
       jwks_uri: "https://op.example/jwks",
-      scopes_supported: ["openid"],
+      scopes_supported: ["address", "email", "openid", "phone", "profile"],
+      userinfo_endpoint: "https://op.example/userinfo",
+      claims_supported: [
+        "address", "birthdate", "email", "email_verified", "family_name", "gender", "given_name", "locale", "middle_name", "name", "nickname", "phone_number", "phone_number_verified",
+        "picture", "preferred_username", "profile", "sub", "updated_at", "website", "zoneinfo",
+      ],
       response_types_supported: ["code"],
       response_modes_supported: ["query"],
       grant_types_supported: ["authorization_code"],
@@ -166,8 +173,10 @@ describe.each(Object.keys(stores))("ソケット越しの認可コードフロ�
     expect(exchanged.headers.get("cache-control")).toBe("no-store");
     expect(exchanged.headers.get("pragma")).toBe("no-cache");
     const tokens = (await exchanged.json()) as Readonly<Record<string, string>>;
-    expect(Object.keys(tokens).sort()).toEqual(["access_token", "id_token", "scope", "token_type"]);
-    expect(tokens).toMatchObject({ token_type: "Bearer", scope: "openid" });
+    expect(Object.keys(tokens).sort()).toEqual(["access_token", "expires_in", "id_token", "scope", "token_type"]);
+    expect(tokens).toMatchObject({ token_type: "Bearer", expires_in: 600, scope: "openid profile" });
+    const profile = await fetch(at(metadata["userinfo_endpoint"] ?? ""), { headers: { authorization: `Bearer ${tokens["access_token"]}` } });
+    expect([profile.status, profile.headers.get("cache-control"), await profile.json()]).toEqual([200, "no-store", { sub: "alice", name: "Alice" }]);
 
     // 検証は、実装の verify を使わず、公開された鍵だけで行う
     const { keys } = (await (await fetch(at(metadata["jwks_uri"] ?? ""))).json()) as { keys: readonly (webcrypto.JsonWebKey & { kid: string })[] };
@@ -373,7 +382,7 @@ describe("トークンエンドポイント", () => {
     expect(await send(exchangeBody(code, { grant_type: undefined }))).toEqual([400, "invalid_request"]);
     expect(await send(exchangeBody(code, { grant_type: "refresh_token" }))).toEqual([400, "unsupported_grant_type"]);
     expect(await send(exchangeBody(code), { "content-type": "application/json" })).toEqual([400, "invalid_request"]);
-    expect(await send(exchangeBody("unknown"))).toEqual([400, "invalid_grant"]);
+    expect(await send(exchangeBody("u".repeat(43)))).toEqual([400, "invalid_grant"]);
     expect(await send(exchangeBody(code, { code_verifier: verifier.replace("d", "e") }))).toEqual([400, "invalid_grant"]);
     expect(await send(exchangeBody(code, { code_verifier: undefined }))).toEqual([400, "invalid_grant"]);
     expect(await send(exchangeBody(code, { redirect_uri: `${callback}/` }))).toEqual([400, "invalid_grant"]);
@@ -385,12 +394,14 @@ describe("トークンエンドポイント", () => {
   it("Basic の識別子と秘密を、form の符号化で復号する", async () => {
     const [, first] = [...s.modelConfig.registeredClients][0] ?? [];
     if (first === undefined) throw new Error("クライアントがありません");
-    const [id, password] = ["c:1 é", "p%:+ w"];
+    const id = "c:1 é";
+    const created = createClientSecret({ ...standardPlugins(memoryStore(emptyState({ settings }))) });
+    const password = created.secret.reveal();
     const op = await memoryOp({
-      registeredClients: s.modelConfig.registeredClients.put(s.ClientId.from(id), s.ClientRegistration.of({ ...first, authentication: s.ClientAuthentication.SecretBasic(s.ClientSecret.from(password)) })),
+      registeredClients: s.modelConfig.registeredClients.put(s.ClientId.from(id), s.ClientRegistration.of({ ...first, authentication: s.ClientAuthentication.SecretBasic(created.digest) })),
     });
     const code = locationOf((await signIn(op, { client_id: id })).response).searchParams.get("code") ?? "";
-    const plus = `Basic ${Buffer.from(`${encodeURIComponent(id).replaceAll("%20", "+")}:${encodeURIComponent(password)}`).toString("base64")}`;
+    const plus = `Basic ${Buffer.from(`${encodeURIComponent(id).replaceAll("%20", "+")}:${encodeURIComponent(password).replace(/^./u, (c) => `%${c.charCodeAt(0).toString(16)}`)}`).toString("base64")}`;
     expect((await op.handle(postForm("/token", exchangeBody(code), { authorization: plus }))).status).toBe(200);
   });
 
@@ -409,6 +420,32 @@ describe("トークンエンドポイント", () => {
     expect([failed.status, failed.body]).toEqual([500, "Internal Server Error"]);
     expect(errors).toHaveLength(1);
     expect(String(errors[0])).not.toContain(secret);
+  });
+});
+
+describe("保存する状態", () => {
+  it("認可コード、アクセストークン、Cookie の値、client_secret を、平文で残さない", async () => {
+    const authorization = basic("c1", secret);
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "saniwa-plain-"));
+    cleanups.push(() => fs.rmSync(dir, { recursive: true, force: true }));
+    const db = sqliteDb(path.join(dir, "op.db"));
+    const store = entryStore(db, { settings });
+    await seed(store, withAlice);
+    const op = await opOf(store);
+    const { response, cookie } = await signIn(op);
+    const code = locationOf(response).searchParams.get("code") ?? "";
+    const exchanged = JSON.parse((await op.handle(postForm("/token", exchangeBody(code), { authorization }))).body) as { access_token: string };
+    const plain = [code, exchanged.access_token, cookie.split("=")[1] ?? "", secret];
+    for (const value of plain) expect(value).toHaveLength(43);
+    // 保存した値を読まれても、その値では認証できない
+    expect((await op.handle({ ...get("/userinfo"), headers: { authorization: `Bearer ${digestOf(exchanged.access_token)}` } })).status).toBe(401);
+    expect((await op.handle(postForm("/token", exchangeBody(code), { authorization: basic("c1", digestOf(secret)) }))).status).toBe(401);
+    db.close();
+    // 保存先のファイルを、そのまま読む
+    const stored = fs.readdirSync(dir).map((name) => fs.readFileSync(path.join(dir, name), "latin1")).join("\n") + inspect(s.modelConfig, { depth: 20 });
+    expect(stored).toContain(digestOf(code));
+    expect(stored).toContain(digestOf(exchanged.access_token));
+    for (const value of plain) expect(stored).not.toContain(value);
   });
 });
 
@@ -449,7 +486,7 @@ describe("鍵と署名", () => {
 describe("設定", () => {
   it("発行者とエンドポイントにパスがあれば、メタデータのパスもそれに従う", async () => {
     const uri = (x: string) => s.ServerUri.from(`https://login.example/tenant${x}`);
-    const op = await memoryOp({ issuer: uri(""), endpoints: s.Endpoints.of({ authorization: uri("/authorize"), token: uri("/token"), jwks: uri("/jwks") }) });
+    const op = await memoryOp({ issuer: uri(""), endpoints: s.Endpoints.of({ authorization: uri("/authorize"), token: uri("/token"), userInfo: uri("/userinfo"), jwks: uri("/jwks") }) });
     const response = await op.handle(get("/tenant/.well-known/openid-configuration"));
     expect(JSON.parse(response.body)).toMatchObject({ issuer: "https://login.example/tenant", token_endpoint: "https://login.example/tenant/token" });
     expect((await op.handle(get("/.well-known/openid-configuration"))).status).toBe(404);
@@ -457,6 +494,6 @@ describe("設定", () => {
 
   it("パスが重なるエンドポイントでは起動しない", async () => {
     const at = s.ServerUri.from;
-    await expect(memoryOp({ endpoints: s.Endpoints.of({ authorization: at("https://a.example/x"), token: at("https://b.example/x"), jwks: at("https://a.example/y") }) })).rejects.toThrow("パスが重なっています");
+    await expect(memoryOp({ endpoints: s.Endpoints.of({ authorization: at("https://a.example/x"), token: at("https://b.example/x"), userInfo: at("https://a.example/z"), jwks: at("https://a.example/y") }) })).rejects.toThrow("パスが重なっています");
   });
 });

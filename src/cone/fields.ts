@@ -326,7 +326,7 @@ const reduceFields = (m: Module): Result<Module, FieldError> => {
     },
     actions: m.actions.map((a): ActionDef => {
       const bound = rewriteBinds(a.binds, emptyEnv);
-      return { name: a.name, summary: a.summary, binds: bound.binds, steps: rewriteSteps(a.steps, bound.env) };
+      return { ...a, binds: bound.binds, steps: rewriteSteps(a.steps, bound.env) };
     }),
     invariants: m.invariants.map((i) => ({ ...i, formula: rewrite(i.formula, emptyEnv) })),
     reaches: m.reaches.map((r) => ({ ...r, formula: rewrite(r.formula, emptyEnv) })),

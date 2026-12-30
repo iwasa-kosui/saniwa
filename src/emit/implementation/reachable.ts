@@ -32,11 +32,12 @@ const flowOfSteps = (steps: readonly ActionStep[]): Flow => {
 };
 
 const flowOf = (m: Module): Flow => {
-  const flows = m.actions.map((a) => flowOfSteps(a.steps));
+  const actions = m.actions.filter((a) => a.attacker !== true);
+  const flows = actions.map((a) => flowOfSteps(a.steps));
   return {
     assigns: flows.flatMap((f) => f.assigns),
     others: [
-      ...m.actions.flatMap((a) => a.binds.map((b) => (b.kind === "pick" ? b.from : b.value))),
+      ...actions.flatMap((a) => a.binds.map((b) => (b.kind === "pick" ? b.from : b.value))),
       ...flows.flatMap((f) => f.others),
     ],
   };

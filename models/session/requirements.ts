@@ -1,5 +1,8 @@
 import { defineRequirement } from "../../src/dsl/core.ts";
 import { oidcCore, oidcDcr, oidcPromptCreate, rfc3986, rfc6749, rfc7636, rfc8252, rfc9110, rfc9700, oidcDiscovery, rfc8414, rfc9207 } from "./documents.ts";
+import { tokenRequirements } from "./token-requirements.ts";
+
+export * from "./token-requirements.ts";
 
 export const coreRequestValidation = defineRequirement({
   id: "oidc-core/auth-request/validate",
@@ -2631,4 +2634,5 @@ export const requirements = [
   discoveryRs256,
   discoveryRequestUriDefault,
   discoveryJson,
+  ...tokenRequirements,
 ] as const;
