@@ -69,3 +69,10 @@ describe("論理演算の評価の順序", () => {
     }
   });
 });
+
+describe("列の値", () => {
+  it("要素を順に評価し、重複を残す", () => {
+    const int = (value: number): Expr => ({ kind: "int", value });
+    expect(evaluate({ kind: "listLit", elem: { kind: "int" }, items: [int(2), int(1), int(2)] })).toEqual({ ok: true, value: { kind: "list", items: [2, 1, 2] } });
+  });
+});

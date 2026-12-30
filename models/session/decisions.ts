@@ -395,6 +395,14 @@ export const publicWithoutCredentials = defineDecision({
   relates: [rfcPublicAuthNotRelied],
 });
 
+export const tokenOfCode = defineDecision({
+  id: "saniwa/token/of-code",
+  title: "コードから発行したトークンは、使用済みのコードに記録した識別子で特定する",
+  reason:
+    "1つのコードからはトークンを最大1つ発行するため、すべてのトークンを調べる必要がない。すべてを調べると、再提示のたびにトークンの総数に比例した読み出しが起きる。すべてのトークンを対象に、失効していることを不変条件 replayRevokesTokens で確認する。",
+  relates: [rfcCodeRevoke],
+});
+
 export const authenticateBeforeCode = defineDecision({
   id: "saniwa/exchange/authenticate-before-code",
   title: "認可コードを調べる前にクライアントを認証する",
@@ -496,6 +504,7 @@ export const decisions = [
   registeredMethodOnly,
   publicWithoutCredentials,
   authenticateBeforeCode,
+  tokenOfCode,
   nativePublicOnly,
   secretEquality,
   configChecked,

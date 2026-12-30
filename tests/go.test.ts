@@ -392,9 +392,7 @@ describe("合成したモジュールの生成", () => {
     expect(runTool("go", ["vet", "./session"], dir)).toBe("");
     const expected = expectedKeys(small, requested);
     const actual = responseKeys(runTool(binary, [], dir, requestLines(requested)));
-    // 参照の評価器は列のリテラルを扱えないので、手で計算した値と比べる
-    expect(actual.filter((_, i) => requested[i]?.fn !== "lists")).toEqual(expected.filter((_, i) => requested[i]?.fn !== "lists"));
-    expect(actual.filter((_, i) => requested[i]?.fn === "lists")).toEqual(requested.filter((c) => c.fn === "lists").map((c) => String(8 + Number(c.args[0]))));
+    expect(actual).toEqual(expected);
     expect(actual).toContain(failed);
   }, 120_000);
 });

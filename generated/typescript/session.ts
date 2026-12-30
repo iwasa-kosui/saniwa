@@ -2120,13 +2120,23 @@ export const create = (externs: Externs, config: Config) => {
     return $.err<Granted, ExchangeError>(ExchangeError.InvalidClient);
   };
 
-  /** コードから発行したトークンをすべて失効させる */
-  const revokeTokensOf = (tokens: $.ValueMap<TokenId, Token>, codeId: CodeId): $.ValueMap<TokenId, Token> => {
-    return tokens.keys().toMap(
-      (tokenId) => (/* session/code/revoke-tokens */ (tokens.get(tokenId).code === codeId))
-        ? Token.of({ ...tokens.get(tokenId), state: TokenState.Revoked })
-        : tokens.get(tokenId)
-    );
+  /** コードから発行したトークンを失効させる */
+  const revokeTokensOf = (tokens: $.ValueMap<TokenId, Token>, code: Code): $.ValueMap<TokenId, Token> => {
+    const $1 = code.state;
+    switch ($1.kind) {
+      case "Issued": {
+        // session/code/no-token-before-use: 使用済みでないコードから発行したトークンは無い
+        return tokens;
+      }
+      case "Used": {
+        const tokenId = $1.value;
+        // session/code/revoke-tokens: 再提示されたコードから発行したトークンを失効させる
+        if (tokens.keys().has(tokenId)) {
+          return tokens.put(tokenId, Token.of({ ...tokens.get(tokenId), state: TokenState.Revoked }));
+        }
+        return tokens;
+      }
+    }
   };
 
   /** 利用者のブラウザが認可リクエストを開始する。不正な client_id、redirect_uri、prompt を含む */
@@ -2435,7 +2445,7 @@ export const create = (externs: Externs, config: Config) => {
           case "CodeReplayed": {
             return ExchangeActionOutcome.AppliedWithError(
               ExchangeActionFailure.of({
-                state: SessionState.of({ ...state, tokens: revokeTokensOf(state.tokens, params.codeId) }),
+                state: SessionState.of({ ...state, tokens: revokeTokensOf(state.tokens, code) }),
                 error: failure
               })
             );

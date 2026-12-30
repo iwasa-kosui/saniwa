@@ -425,7 +425,7 @@ export const exchangeAction = action(
           stepMatchSum(failure, {
             InvalidClient: refuse,
             InvalidGrant: refuse,
-            CodeReplayed: () => [assign(tokens, revokeTokensOf.call(tokens, codeId))],
+            CodeReplayed: () => [assign(tokens, revokeTokensOf.call(tokens, code))],
           }),
         ]),
       }),

@@ -1202,15 +1202,22 @@ func (p *Provider) ExchangeCode(
 	return value.Err[Granted, ExchangeError](ExchangeErrorInvalidClient{})
 }
 
-// RevokeTokensOf: コードから発行したトークンをすべて失効させる
-func (p *Provider) RevokeTokensOf(tokens value.Map[TokenId, Token], codeId CodeId) value.Map[TokenId, Token] {
-	return value.MapBy(tokens.Keys(), func(tokenId TokenId) Token {
+// RevokeTokensOf: コードから発行したトークンを失効させる
+func (p *Provider) RevokeTokensOf(tokens value.Map[TokenId, Token], code Code) value.Map[TokenId, Token] {
+	switch state := code.State.(type) {
+	case CodeStateIssued:
+		// session/code/no-token-before-use: 使用済みでないコードから発行したトークンは無い
+		return tokens
+	case CodeStateUsed:
+		tokenId := state.Value
 		// session/code/revoke-tokens: 再提示されたコードから発行したトークンを失効させる
-		if value.Equal(tokens.Get(tokenId).Code, codeId) {
-			return tokens.Get(tokenId).WithState(TokenStateRevoked{})
+		if tokens.Has(tokenId) {
+			return tokens.Put(tokenId, tokens.Get(tokenId).WithState(TokenStateRevoked{}))
 		}
-		return tokens.Get(tokenId)
-	})
+		return tokens
+	default:
+		panic(value.Unexpected(state))
+	}
 }
 
 // StartRequestAction: 利用者のブラウザが認可リクエストを開始する。不正な client_id、redirect_uri、prompt を含む
@@ -1458,10 +1465,7 @@ func (p *Provider) ExchangeAction(state SessionState, params ExchangeActionInput
 			return ExchangeActionOutcomeRefused{failure}
 		case ExchangeErrorCodeReplayed:
 			return ExchangeActionOutcomeAppliedWithError{
-				ExchangeActionFailure{
-					State: state.WithTokens(p.RevokeTokensOf(state.Tokens, params.CodeId)),
-					Error: failure,
-				},
+				ExchangeActionFailure{State: state.WithTokens(p.RevokeTokensOf(state.Tokens, code)), Error: failure},
 			}
 		default:
 			panic(value.Unexpected(failure2))
