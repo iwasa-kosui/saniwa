@@ -8,6 +8,7 @@ import { walkExpr } from "../../ir/transform.ts";
 import { Result } from "../../result.ts";
 import { Doc } from "../doc.ts";
 import { lowerActions } from "../implementation/lower.ts";
+import { emitStandard } from "./standard.ts";
 import { reachableOf } from "../implementation/reachable.ts";
 
 export type TypeScriptError = { readonly target: string; readonly reason: string };
@@ -16,6 +17,7 @@ export type TypeScriptOptions = { readonly configurable: readonly string[]; read
 
 export type TypeScriptOutput = {
   readonly source: string;
+  readonly standard: string;
   readonly functions: readonly string[];
   readonly omittedFunctions: readonly string[];
   readonly operations: readonly string[];
@@ -35,7 +37,7 @@ const quote = (s: string): string => JSON.stringify(s);
 const comment = (s: string): string => s.replace(/\s+/gu, " ").replaceAll("*/", "* /");
 const docComment = (s: string): Doc => `/** ${comment(s)} */`;
 
-const tsType = (t: TyType): string => {
+export const tsType = (t: TyType): string => {
   switch (t.kind) {
     case "bool":
       return "boolean";
@@ -495,7 +497,9 @@ export const emitTypeScript = (model: Module, options: TypeScriptOptions): Resul
     ],
   ];
   const source = `${Doc.render(Doc.joined(sections, [Doc.hard, Doc.hard]), width)}\n`;
-  return errors.length > 0
+  const standard = emitStandard(lowered.value, externs);
+  if (!standard.ok) errors.push(...standard.error);
+  return errors.length > 0 || !standard.ok
     ? Result.err(errors)
-    : Result.ok({ source, functions: fns.map((f) => f.name), omittedFunctions: omitted.map((f) => f.name), operations });
+    : Result.ok({ source, standard: standard.value, functions: fns.map((f) => f.name), omittedFunctions: omitted.map((f) => f.name), operations });
 };

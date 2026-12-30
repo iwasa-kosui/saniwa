@@ -176,7 +176,8 @@ export type InitAssign = { readonly variable: Ident; readonly value: Expr };
 export type InitDef = { readonly binds: readonly Binding[]; readonly assigns: readonly InitAssign[] };
 
 export type Binding =
-  | { readonly kind: "pick"; readonly name: Ident; readonly from: Expr }
+  // origin が "generated" の値は、利用者の入力ではなく、実装が乱数で作る識別子
+  | { readonly kind: "pick"; readonly name: Ident; readonly from: Expr; readonly origin?: "generated" }
   | { readonly kind: "let"; readonly name: Ident; readonly value: Expr };
 
 export type ActionBranch = { readonly variant: VariantName; readonly binder?: Ident; readonly steps: readonly ActionStep[] };

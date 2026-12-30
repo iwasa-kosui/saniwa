@@ -20,6 +20,10 @@ export type Lowered = {
   readonly stateVars: readonly Ident[];
   readonly operations: readonly Ident[];
   readonly environment: readonly Ident[];
+  // 環境のアクションだけが変える状態変数。標準の実行層が、操作のたびに時計などから与える
+  readonly environmentVars: readonly Ident[];
+  // 操作ごとの、実装が乱数で作る入力
+  readonly generatedInputs: ReadonlyMap<Ident, readonly Param[]>;
 };
 
 const parsed = <T>(r: Result<T, unknown>, text: string): T => {
@@ -75,7 +79,7 @@ export const lowerActions = (m: Module, options: LowerOptions): Result<Lowered, 
     if (!m.actions.some((a) => a.name === name)) errors.push({ target: `環境のアクション ${name}`, reason: "モデルにありません" });
   }
 
-  const lowerAction = (a: ActionDef): { readonly types: readonly TypeDecl[]; readonly fn: FnDef } => {
+  const lowerAction = (a: ActionDef): { readonly types: readonly TypeDecl[]; readonly fn: FnDef; readonly generated: readonly Param[] } => {
     const target = `アクション ${a.name}`;
     const fail = (reason: string): Expr => {
       if (!errors.some((e) => e.target === target && e.reason === reason)) errors.push({ target, reason });
@@ -86,6 +90,7 @@ export const lowerActions = (m: Module, options: LowerOptions): Result<Lowered, 
     const outcomeType = typeName(`${prefix}Outcome`);
     const failureType = typeName(`${prefix}Failure`);
     const picks: Param[] = [];
+    const generated: Param[] = [];
     const refusals: Ty[] = [];
     let failureSaved = false;
 
@@ -215,6 +220,7 @@ export const lowerActions = (m: Module, options: LowerOptions): Result<Lowered, 
       const elem = Typer.elemOf(Typer.typeOf(typer, b.from, c.env));
       if (elem === undefined) return fail(`入力 ${b.name} の型を決められません`);
       picks.push({ name: b.name, ty: elem });
+      if (b.origin === "generated") generated.push({ name: b.name, ty: elem });
       return guarded([membership(b.from, ref(b.name))], { ...c, env: new Map([...c.env, [b.name, elem]]) }, (next) => binds(rest, next));
     };
 
@@ -263,6 +269,7 @@ export const lowerActions = (m: Module, options: LowerOptions): Result<Lowered, 
     });
     return {
       types,
+      generated,
       fn: {
         name: a.name,
         summary: a.summary,
@@ -279,7 +286,22 @@ export const lowerActions = (m: Module, options: LowerOptions): Result<Lowered, 
   for (const t of added) if (m.types.some((x) => x.name === t.name)) errors.push({ target: `型 ${t.name}`, reason: "生成物が使う名前と重なっています" });
   for (const o of operations) if (m.fns.some((f) => f.name === o.fn.name)) errors.push({ target: `関数 ${o.fn.name}`, reason: "アクションと関数の名前が重なっています" });
   if (errors.length > 0) return Result.err(errors);
+  const assignedBy = (environment: boolean): ReadonlySet<Ident> => {
+    const found = new Set<Ident>();
+    const visit = (all: readonly ActionStep[]): void => {
+      for (const s of all) {
+        if (s.kind === "assign") found.add(s.variable);
+        if (s.kind === "match") for (const b of s.branches) visit(b.steps);
+      }
+    };
+    for (const a of m.actions) if (options.environment.includes(a.name) === environment) visit(a.steps);
+    return found;
+  };
+  const byOperations = assignedBy(false);
+  const environmentVars = [...assignedBy(true)].filter((v) => stateNames.has(v) && !byOperations.has(v));
   return Result.ok({
+    environmentVars,
+    generatedInputs: new Map(operations.map((o) => [o.fn.name, o.generated])),
     module: {
       ...m,
       types: [...m.types, ...added],

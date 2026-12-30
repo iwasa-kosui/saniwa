@@ -951,6 +951,14 @@ export const pick = <E>(name: string, from: X<SetD<E>>, k: (x: X<E>) => ActionBo
   const rest = k(new X<E>({ kind: "ref", name: n }, rawSet(from.t)));
   return { binds: [{ kind: "pick", name: n, from: from.expr }, ...rest.binds], steps: rest.steps };
 };
+
+// 実装が乱数で作る識別子を選ぶ。検査では pick と同じに扱い、実装では標準の実行層が値を作る
+export const generated = <N extends string>(name: string, from: X<SetD<IdD<N>>>, k: (x: X<IdD<N>>) => ActionBody): ActionBody => {
+  const n = ident(name);
+  const rest = k(new X<IdD<N>>({ kind: "ref", name: n }, rawSet(from.t)));
+  return { binds: [{ kind: "pick", name: n, from: from.expr, origin: "generated" }, ...rest.binds], steps: rest.steps };
+
+};
 export const bind = <A>(name: string, value: X<A>, k: (x: X<A>) => ActionBody): ActionBody => {
   const n = ident(name);
   const rest = k(new X<A>({ kind: "ref", name: n }, value.t));

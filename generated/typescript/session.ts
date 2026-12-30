@@ -2122,12 +2122,11 @@ export const create = (externs: Externs, config: Config) => {
     if (state.requests.keys().has(params.rid)) {
       return StartRequestActionOutcome.NotApplicable;
     }
-    if (!state.sessions.keys().has(params.browser)) {
-      return StartRequestActionOutcome.NotApplicable;
-    }
     const ctx = Context.of({
       accounts: state.accounts,
-      session: state.sessions.get(params.browser),
+      session: state.sessions.keys().has(params.browser)
+        ? state.sessions.get(params.browser)
+        : $.ValueMap.of<AccountId, $.Int>(),
       consents: state.consents
     });
     const started = startRequest(
@@ -2174,12 +2173,11 @@ export const create = (externs: Externs, config: Config) => {
       return SelectAccountActionOutcome.NotApplicable;
     }
     const req = state.requests.get(params.rid);
-    if (!state.sessions.keys().has(req.browser)) {
-      return SelectAccountActionOutcome.NotApplicable;
-    }
     const ctx = Context.of({
       accounts: state.accounts,
-      session: state.sessions.get(req.browser),
+      session: state.sessions.keys().has(req.browser)
+        ? state.sessions.get(req.browser)
+        : $.ValueMap.of<AccountId, $.Int>(),
       consents: state.consents
     });
     const $1 = selectAccount(req, params.actor, params.account, ctx, state.clock);
@@ -2209,12 +2207,11 @@ export const create = (externs: Externs, config: Config) => {
       return LoginActionOutcome.NotApplicable;
     }
     const req = state.requests.get(params.rid);
-    if (!state.sessions.keys().has(req.browser)) {
-      return LoginActionOutcome.NotApplicable;
-    }
     const ctx = Context.of({
       accounts: state.accounts,
-      session: state.sessions.get(req.browser),
+      session: state.sessions.keys().has(req.browser)
+        ? state.sessions.get(req.browser)
+        : $.ValueMap.of<AccountId, $.Int>(),
       consents: state.consents
     });
     const $1 = loginAccount(req, params.actor, params.account, ctx, state.clock);
@@ -2244,12 +2241,11 @@ export const create = (externs: Externs, config: Config) => {
       return ConsentActionOutcome.NotApplicable;
     }
     const req = state.requests.get(params.rid);
-    if (!state.sessions.keys().has(req.browser)) {
-      return ConsentActionOutcome.NotApplicable;
-    }
     const ctx = Context.of({
       accounts: state.accounts,
-      session: state.sessions.get(req.browser),
+      session: state.sessions.keys().has(req.browser)
+        ? state.sessions.get(req.browser)
+        : $.ValueMap.of<AccountId, $.Int>(),
       consents: state.consents
     });
     const $1 = giveConsent(req, params.actor, ctx, state.clock);
@@ -2279,12 +2275,11 @@ export const create = (externs: Externs, config: Config) => {
       return RegisterActionOutcome.NotApplicable;
     }
     const req = state.requests.get(params.rid);
-    if (!state.sessions.keys().has(req.browser)) {
-      return RegisterActionOutcome.NotApplicable;
-    }
     const ctx = Context.of({
       accounts: state.accounts,
-      session: state.sessions.get(req.browser),
+      session: state.sessions.keys().has(req.browser)
+        ? state.sessions.get(req.browser)
+        : $.ValueMap.of<AccountId, $.Int>(),
       consents: state.consents
     });
     const $1 = registerAccount(req, params.actor, params.account, ctx, state.clock);
@@ -2335,12 +2330,11 @@ export const create = (externs: Externs, config: Config) => {
       return CompleteActionOutcome.NotApplicable;
     }
     const req = state.requests.get(params.rid);
-    if (!state.sessions.keys().has(req.browser)) {
-      return CompleteActionOutcome.NotApplicable;
-    }
     const ctx = Context.of({
       accounts: state.accounts,
-      session: state.sessions.get(req.browser),
+      session: state.sessions.keys().has(req.browser)
+        ? state.sessions.get(req.browser)
+        : $.ValueMap.of<AccountId, $.Int>(),
       consents: state.consents
     });
     const $1 = completeRequest(req, ctx, state.clock, params.codeId);

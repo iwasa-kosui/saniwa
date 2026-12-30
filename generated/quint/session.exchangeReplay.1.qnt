@@ -560,7 +560,7 @@ module session {
       | Option_CodeVerifier_None => Option_CodeChallenge_None
     }).oneOf()
     nondet codeId = codeIds.oneOf()
-    val ctx = { session: sessions.get(browser), consents: consents }
+    val ctx = { session: if (sessions.keys().contains(browser)) sessions.get(browser) else Map(), consents: consents }
     val started = startRequest({ client: client, redirectUri: uri, prompt: raw, maxAge: maxAge, idTokenHint: hint, codeChallenge: challenge }, ctx, clock, codeId, settings)
     all {
       requests' = requests.put(rid, started.request),

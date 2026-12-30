@@ -9,7 +9,7 @@ import { mutants } from "../models/session/mutants.ts";
 import { describeConstraintViolation } from "../src/check/check.ts";
 import { genTypeScript } from "../src/cli/gen-typescript.ts";
 import { implementationOptions } from "../src/cli/options.ts";
-import { checkOutDir, typescriptDir, typescriptRuntime } from "../src/cli/paths.ts";
+import { checkOutDir, typescriptDir, typescriptRuntime, typescriptStd } from "../src/cli/paths.ts";
 import { lowerActions } from "../src/emit/implementation/lower.ts";
 import { emitTypeScript } from "../src/emit/typescript/emit.ts";
 import { evaluateExpr, evaluateFn, key, referenceExterns } from "../src/eval/eval.ts";
@@ -78,7 +78,9 @@ describe("TypeScript の生成物", () => {
   it("コミット済みの generated/typescript と一致する", () => {
     expect(fs.readFileSync(path.join(typescriptDir, "session.ts"), "utf8")).toBe(source);
     expect(fs.readFileSync(path.join(typescriptDir, "runtime.ts"), "utf8")).toBe(fs.readFileSync(typescriptRuntime, "utf8"));
-    expect(fs.readdirSync(typescriptDir).sort()).toEqual(["runtime.ts", "session.ts"]);
+    expect(fs.readdirSync(typescriptDir).sort()).toEqual(["runtime.ts", "session.ts", "standard.ts", "std.ts"]);
+    expect(fs.readFileSync(path.join(typescriptDir, "standard.ts"), "utf8")).toBe(output.value.standard);
+    expect(fs.readFileSync(path.join(typescriptDir, "std.ts"), "utf8")).toBe(fs.readFileSync(typescriptStd, "utf8"));
   });
 
   it("検査用の履歴だけに使う関数を除き、すべての関数を含む", () => {
@@ -261,6 +263,11 @@ describe("生成できないもの", () => {
   it("モデルに無い設定の名前と、規則の定義の欠落で失敗する", () => {
     expect(reasons(sessionModule, ["missing"])).toContain("設定 missing");
     expect(reasons({ ...sessionModule, ruleSets: sessionModule.ruleSets.slice(1) })).toMatch(/規則 RegistrationRule\.\w+: 定義が 0 件/u);
+  });
+
+  it("標準の部品が無い外部関数があれば失敗する", () => {
+    const externs = sessionModule.externs.map((x) => (x.name === "sha256" ? { ...x, runtime: "std.unknown" as typeof x.runtime } : x));
+    expect(reasons({ ...sessionModule, externs })).toContain("外部関数 sha256: 標準の部品 std.unknown がありません");
   });
 
   it("失敗したときは、既存の生成物を変えない", () => {
