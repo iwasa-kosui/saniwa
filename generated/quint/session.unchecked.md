@@ -430,7 +430,7 @@ max_age=1 と id_token_hint の同時使用と時刻の経過。max_age を超�
 - scenarioChoices: 1、2
 - 有効なアクション: tick、startRequestAction、exchangeAction
 - 対象の不変条件: singleExchange、replayRevokesTokens
-- 到達確認: reachExchange、reachReplayRevoked
+- 到達確認: reachExchange、reachPkceExchange、reachReplayRevoked
 - 変異: allowCodeReuse、keepTokensOnReplay
 
 ### invalidRequest
@@ -876,7 +876,7 @@ scope ごとに、不変条件と到達確認を影響錐が近いものにま�
 
 - 生成物: session.exchangeReplay.1.qnt
   - 対象の不変条件: singleExchange
-  - 対象の到達確認: reachExchange
+  - 対象の到達確認: reachExchange、reachPkceExchange
   - 残した状態変数: sessions、consents、requests、codes、tokens、clock、grants、settings
   - 除いた状態変数: accounts、events、cancellations、issuances、replayed
   - 除いたアクション: なし

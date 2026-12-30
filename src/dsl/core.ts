@@ -19,6 +19,7 @@ import type {
   Module,
   Param,
   ReachDef,
+  ReachEvidence,
   Representative,
   RuleDecl,
   RuleSeverity,
@@ -1032,9 +1033,15 @@ export const invariant = (name: string, spec: ConstraintSpec, formula: X<BoolD>)
   formula: formula.expr,
 });
 
-export const reach = (name: string, summary: string, formula: X<BoolD>): ReachDef => ({
+export const demonstrates = (requirement: RequirementHandle, reason: string): ReachEvidence => ({
+  requirement: requirement.def.id,
+  reason,
+});
+
+export const reach = (name: string, summary: string, formula: X<BoolD>, evidence: readonly ReachEvidence[] = []): ReachDef => ({
   name: ident(name),
   summary,
+  ...(evidence.length === 0 ? {} : { evidence }),
   formula: formula.expr,
 });
 

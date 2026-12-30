@@ -3,6 +3,7 @@ import {
   arm,
   bool,
   byDecision,
+  demonstrates,
   durationSeconds,
   int,
   invariant,
@@ -17,6 +18,7 @@ import {
   stricter,
 } from "../../src/dsl/core.ts";
 import type { ConstraintSpec } from "../../src/dsl/core.ts";
+import type { ReachEvidence } from "../../src/ir/ir.ts";
 import * as dc from "./decisions.ts";
 import * as rq from "./requirements.ts";
 import { effectiveApplicationType, loopbackHosts, parseRedirectUri, registeredClients } from "./redirect-uri.ts";
@@ -528,7 +530,16 @@ export const reachSelectAccount = issuedWith("reachSelectAccount", "prompt=selec
 export const reachCreate = issuedWith("reachCreate", "prompt=create でコードを発行できる", ["Create"]);
 export const reachNoPrompt = issuedWith("reachNoPrompt", "prompt が無くてコードを発行できる", []);
 export const reachExchange = reach("reachExchange", "コードの交換が成功する", grants.size().gt(int(0)));
-const exchangedWith = (name: string, summary: string, variant: "NoCredentials" | "BasicCredentials" | "PostCredentials") =>
+export const reachPkceExchange = reach(
+  "reachPkceExchange",
+  "code_verifier が一致し、コードの交換が成功する",
+  grants.exists("grant", (grant) => grant.get("verifier").neq(none(CodeVerifier))),
+  [
+    demonstrates(rq.pkceVerifyContinue, "一致したあとに処理を続けることは、一致した交換が成功まで進めることで確認できる。"),
+    demonstrates(rq.rfc9700PkceSupport, "PKCE に対応することは、PKCE を使った交換が成功できることで確認できる。"),
+  ],
+);
+const exchangedWith = (name: string, summary: string, variant: "NoCredentials" | "BasicCredentials" | "PostCredentials", evidence: readonly ReachEvidence[] = []) =>
   reach(
     name,
     summary,
@@ -538,9 +549,12 @@ const exchangedWith = (name: string, summary: string, variant: "NoCredentials" |
         BasicCredentials: () => bool(variant === "BasicCredentials"),
         PostCredentials: () => bool(variant === "PostCredentials"),
       })),
+    evidence,
   );
 export const reachPublicExchange = exchangedWith("reachPublicExchange", "公開クライアントが認証情報なしでコードを交換できる", "NoCredentials");
-export const reachBasicExchange = exchangedWith("reachBasicExchange", "client_secret_basic で認証したクライアントがコードを交換できる", "BasicCredentials");
+export const reachBasicExchange = exchangedWith("reachBasicExchange", "client_secret_basic で認証したクライアントがコードを交換できる", "BasicCredentials", [
+  demonstrates(rq.rfcBasicSupported, "HTTP Basic の提供は、その方法で認証した交換が成功できることで確認できる。Authorization ヘッダーの復号は扱わない。"),
+]);
 export const reachPostExchange = exchangedWith("reachPostExchange", "client_secret_post で認証したクライアントがコードを交換できる", "PostCredentials");
 export const reachExchangeWithoutPkce = reach(
   "reachExchangeWithoutPkce",
@@ -791,7 +805,7 @@ export const invariants = [
 ] as const;
 
 export const reaches = [
-  reachNone, reachLogin, reachConsent, reachSelectAccount, reachCreate, reachNoPrompt, reachExchange,
+  reachNone, reachLogin, reachConsent, reachSelectAccount, reachCreate, reachNoPrompt, reachExchange, reachPkceExchange,
   reachReplayRevoked, reachNoRedirect, reachLoginConsent, reachSelectLogin, reachMaxAge, reachMaxAgeStale,
   reachMaxAgeZero, reachMaxAgeZeroConsent, reachMaxAgeZeroTabs, reachHint, reachHintMismatch, reachTwoRequests, reachCancelled, reachLogoutMidway, reachCodeExpired,
   reachConflictRejected, reachSelectLoginConsent, reachMaxAgeHint, reachLoginHint, reachCustomScheme, reachLoopbackPortExchange,

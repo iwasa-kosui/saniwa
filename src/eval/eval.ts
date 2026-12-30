@@ -233,6 +233,8 @@ const evaluate = (m: Module, externs: ExternImplementations, e: Expr, env: Env):
       }
       return evaluateFn(m, externs, e.fn, args.value);
     }
+    case "listLit":
+      return Result.map(many(e.items), (items): Value => ({ kind: "list", items }));
     case "setLit":
       return Result.map(many(e.items), (items): Value => ({ kind: "set", items: dedupe(items) }));
     case "union":

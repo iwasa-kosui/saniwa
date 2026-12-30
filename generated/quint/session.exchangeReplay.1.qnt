@@ -1,6 +1,6 @@
 module session {
   // 検査範囲 exchangeReplay: コードの再提示と失効。使用済みコードの再提示を拒否し、発行済みのトークンを失効させる
-  // 対象: 不変条件 singleExchange。到達確認 reachExchange
+  // 対象: 不変条件 singleExchange。到達確認 reachExchange、reachPkceExchange
   // 影響錐の縮約で除いた状態変数: accounts、events、cancellations、issuances、replayed
   type AccountId = str
   type BrowserId = str
@@ -670,4 +670,7 @@ module session {
   
   // コードの交換が成功する
   val reachExchange = (grants.size() > 0)
+  
+  // code_verifier が一致し、コードの交換が成功する
+  val reachPkceExchange = grants.exists(grant => (grant.verifier != Option_CodeVerifier_None))
 }

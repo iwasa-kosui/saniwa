@@ -1522,6 +1522,9 @@ module session {
   // コードの交換が成功する
   val reachExchange = (grants.size() > 0)
   
+  // code_verifier が一致し、コードの交換が成功する
+  val reachPkceExchange = grants.exists(grant => (grant.verifier != Option_CodeVerifier_None))
+  
   // コードの再提示でトークンが失効する
   val reachReplayRevoked = tokens.keys().exists(tokenId => ((tokens.get(tokenId).state == TokenState_Revoked) and replayed.contains(tokens.get(tokenId).code)))
   

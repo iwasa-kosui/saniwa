@@ -1,4 +1,4 @@
-import type { ContractClauseId, Ident, IdValue, RuntimeKey, TypeName, VariantName, VectorFile } from "./name.ts";
+import type { ContractClauseId, Ident, IdValue, RequirementId, RuntimeKey, TypeName, VariantName, VectorFile } from "./name.ts";
 import type {
   ConstraintMeta,
   DecisionDef,
@@ -207,9 +207,12 @@ export type InvariantDef = {
   readonly formula: Expr;
 };
 
+export type ReachEvidence = { readonly requirement: RequirementId; readonly reason: string };
+
 export type ReachDef = {
   readonly name: Ident;
   readonly summary: string;
+  readonly evidence?: readonly ReachEvidence[];
   readonly formula: Expr;
 };
 
