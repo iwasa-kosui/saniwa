@@ -1,7 +1,7 @@
 # session: 規格の要求と制約の対応
 
 - 形式: saniwa-trace/3
-- ハッシュ: sha256:793e21069e3153a8c81710689ce0d068dbce930da95e4bb6f50b58e944314d87
+- ハッシュ: sha256:50c0ba7a99fe28f0cdeaab662de86da64ca4387bded23f3279926b0ac9ba6f5a
 - 要求 187 件、設計判断 73 件、制約 216 件、不変条件 28 件、変異 51 件
 - 引用は、原文を取得して照合した結果を quoteVerified に記録している
 
@@ -440,7 +440,7 @@
 - 条件: ID Token に署名しない登録だけを許す OP を除く
 - 節: 15.1 https://openid.net/specs/openid-connect-core-1_0.html#ServerMTI
 - 引用: OPs MUST support signing ID Tokens with the RSA SHA-256 algorithm (原文を取得して照合した)
-- 未対応: 制約と不変条件が無い。理由: 署名はプラグインが行うため、署名のアルゴリズムを定める制約も不変条件も無い。
+- 未対応: 制約と不変条件が無い。理由: メタデータに載せる署名のアルゴリズムは RS256 とする (signingAlgorithms)。実際の署名はプラグインが行うため、署名の方法についての制約も不変条件も無い。署名は、プラグインの試験で公開鍵を使って検証する。
 - 適用する制約:
   - なし
 - 確認する不変条件:
@@ -3892,7 +3892,7 @@ OP が主体か主体が明示されていない必須の要求のうち、適�
 - oidc-core/id-token/signed: 制約と不変条件が無い。署名はプラグインが行う。モデルは ID Token の内容までを扱い、署名した文字列を持たないため、制約も不変条件も無い。
 - oidc-core/id-token/sub: 制約が無い。sub は、コードが持つアカウントの識別子の代入で、条件を持たないため、制約は無い。コードを発行した利用者との一致を、不変条件 (idTokenBound) で確認する。
 - oidc-core/id-token/sub-length: 制約と不変条件が無い。アカウントの識別子は、OP を組み込む側が作る。識別子の型は長さと文字集合の制約を持てないため、255文字以下の ASCII であることを確かめる制約も不変条件も無い。
-- oidc-core/op/rs256: 制約と不変条件が無い。署名はプラグインが行うため、署名のアルゴリズムを定める制約も不変条件も無い。
+- oidc-core/op/rs256: 制約と不変条件が無い。メタデータに載せる署名のアルゴリズムは RS256 とする (signingAlgorithms)。実際の署名はプラグインが行うため、署名の方法についての制約も不変条件も無い。署名は、プラグインの試験で公開鍵を使って検証する。
 - oidc-core/prompt-consent/error-if-cannot: 不変条件が無い。同意を得られない場合のうち、利用者の取り消しだけを access_denied で失敗にする (cancelRequest)。prompt=consent は prompt=none と併用できず、この併用は invalid_request で拒否する。取り消しで失敗することを確認する不変条件は無く、到達確認 (reachCancelled) で到達できることだけを確認する。
 - oidc-core/prompt-login/error-if-cannot: 不変条件が無い。再認証できない場合のうち、利用者の取り消しは access_denied で失敗にし (cancelRequest)、id_token_hint と異なるアカウントでのログインは login_required で失敗にする (hintMismatch と settle)。prompt=login は prompt=none と併用できず、この併用は invalid_request で拒否する。これらの失敗を確認する不変条件は無く、到達確認 (reachCancelled、reachHintMismatch、reachConflictRejected) で到達できることだけを確認する。
 - oidc-core/prompt-select-account/error-if-cannot: 不変条件が無い。選択を得られない場合のうち、利用者の取り消しだけを access_denied で失敗にする (cancelRequest)。prompt=select_account は prompt=none と併用できず、この併用は invalid_request で拒否する。取り消しで失敗することを確認する不変条件は無く、到達確認 (reachCancelled) で到達できることだけを確認する。

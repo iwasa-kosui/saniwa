@@ -75,7 +75,7 @@ export const unaddressedRequirements = [
   unaddressed(
     rq.coreIdTokenRs256,
     "制約と不変条件",
-    "署名はプラグインが行うため、署名のアルゴリズムを定める制約も不変条件も無い。",
+    "メタデータに載せる署名のアルゴリズムは RS256 とする (signingAlgorithms)。実際の署名はプラグインが行うため、署名の方法についての制約も不変条件も無い。署名は、プラグインの試験で公開鍵を使って検証する。",
   ),
   unaddressed(
     rq.rfcParameterEmpty,

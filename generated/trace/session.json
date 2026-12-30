@@ -1,7 +1,7 @@
 {
   "format": "saniwa-trace/3",
   "module": "session",
-  "hash": "sha256:793e21069e3153a8c81710689ce0d068dbce930da95e4bb6f50b58e944314d87",
+  "hash": "sha256:50c0ba7a99fe28f0cdeaab662de86da64ca4387bded23f3279926b0ac9ba6f5a",
   "documents": [
     {
       "id": "oidc-core",
@@ -12055,7 +12055,7 @@
     {
       "requirement": "oidc-core/op/rs256",
       "lacks": "制約と不変条件",
-      "reason": "署名はプラグインが行うため、署名のアルゴリズムを定める制約も不変条件も無い。"
+      "reason": "メタデータに載せる署名のアルゴリズムは RS256 とする (signingAlgorithms)。実際の署名はプラグインが行うため、署名の方法についての制約も不変条件も無い。署名は、プラグインの試験で公開鍵を使って検証する。"
     },
     {
       "requirement": "oidc-core/prompt-consent/error-if-cannot",
