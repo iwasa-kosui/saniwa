@@ -15,11 +15,14 @@
 //   - /screen/<操作>/<requestId>/<アカウント>
 //       操作は login、selectAccount、register、consent、cancel、logout。アカウントは、使わない操作でも書く。
 //       応答があれば、そのまま返す。拒否されたら、403 と、text/plain; charset=utf-8 の理由を返す。logout は 204 を返す
+import { spawn } from "node:child_process";
 import { createPrivateKey, createPublicKey, generateKeyPairSync, sign } from "node:crypto";
 import type { KeyObject } from "node:crypto";
+import fs from "node:fs";
 import { createServer } from "node:http";
 import net from "node:net";
 import type { AddressInfo } from "node:net";
+import path from "node:path";
 import { createOpenIdProvider } from "../../generated/typescript/http.ts";
 import type { Acted, HttpRequest, HttpResponse } from "../../generated/typescript/http.ts";
 import { rs256Signer } from "../../generated/typescript/jose.ts";
@@ -59,6 +62,16 @@ export type HttpStep = RawRequest & {
    * 400 番台で、Location と Set-Cookie が無いことだけを確かめる
    */
   readonly front?: true;
+  /**
+   * サーバーが、応答を返さずに接続を閉じてよいもの。応答があれば、front か status のとおりであることを確かめる。応答は比べない。
+   * 本文が途中で終わる要求は、送り終えた後に、送る側だけを閉じる
+   */
+  readonly mayClose?: true;
+  /**
+   * リクエストターゲットに、復号できない % があるもの。URI として読むサーバーは、プラグインに渡す前に拒否する。
+   * そのようなサーバーでは、observeHttp に mayRefuseUndecodable を渡す。直後に状態を初めに戻すので、ほかの手順に影響しない場所にだけ置く
+   */
+  readonly undecodable?: true;
 };
 export type HttpScenario = { readonly name: string; readonly steps: readonly HttpStep[] };
 
@@ -79,8 +92,11 @@ const grant = (changed: Changes = {}): string => encoded({ grant_type: "authoriz
 const basicOf = (text: string): string => `Basic ${Buffer.from(text, "latin1").toString("base64")}`;
 const basic = basicOf("c1:secret-of-client-1");
 
-type Expected = Pick<HttpStep, "error" | "as" | "front">;
-const step = (name: string, status: number, request: Partial<RawRequest>, expected: Expected = {}): HttpStep => ({ name, status, method: "GET", target: "/", headers: [], body: "", ...request, ...expected });
+type Expected = Pick<HttpStep, "error" | "as" | "front" | "mayClose">;
+const step = (name: string, status: number, request: Partial<RawRequest>, expected: Expected = {}): HttpStep => ({
+  name, status, method: "GET", target: "/", headers: [], body: "", ...request, ...expected,
+  ...(expected.front !== true && /%(?![0-9A-Fa-f]{2})/u.test(request.target ?? "") ? { undecodable: true } : {}),
+});
 const post = (path: string, status = 204): HttpStep => step(path, status, { method: "POST", target: path });
 const cookie = ["Cookie", "{{cookie}}"] as const;
 const authorize = (name: string, status: number, search: string, expected: Expected = {}): HttpStep => step(name, status, { target: `/authorize?${search}` }, expected);
@@ -276,7 +292,7 @@ export const httpScenarios: readonly HttpScenario[] = [
         ["空の本文", ""],
         ["ヘッダーに書けない文字", `${query()}&x=#\r\n \x7f\x00\t"<>%zz`],
         ["UTF-8 の本文", `${query()}&x=${Buffer.from("日é😀\u{feff}", "utf8").toString("latin1")}`],
-        ["UTF-8 ではない本文", "a=\xff&b=\xe6\x97&c=\xf0\x9f\x98x&d=\xed\xa0\x80&e=\xc0\xaf&f=\xf4\x90\x80\x80&g=\xe6\xe6\x97\xa5&h=\x80\x80&i=\xf0\x9f"],
+        ["UTF-8 ではない本文", "a=\xff&b=\xe6\x97&c=\xf0\x9f\x98x&d=\xed\xa0\x80&e=\xc0\xaf&f=\xf4\x90\x80\x80&g=\xe6\xe6\x97\xa5&h=\x80\x80&i=\xe0\x80\x80&j=\xf0\x80\x80\x80&k=\xf0\x9f"],
       ] as const).map(([name, body]) => step(name, 303, { method: "POST", target: "/authorize?ignored=1", headers: [["Content-Type", form]], body })),
       ...([
         ["文字コードがある", `${form};charset=UTF-8`, 303], ["; の前に空白がある", `${form}  ; charset=UTF-8`, 303], ["大文字", form.toUpperCase(), 303], ["前後に空白がある", `  ${form} \t`, 303],
@@ -361,6 +377,9 @@ export const httpScenarios: readonly HttpScenario[] = [
     steps: [
       ...signIn(),
       token("方式の名前の大文字と小文字、続く空白、符号化した値", 200, grant(), undefined, [["Authorization", `bAsIc   ${Buffer.from("%631:secret%2Dof-client-1").toString("base64").replace(/=+$/u, "")}`]]),
+      authorize("もう一度の認可リクエスト", 200, query()),
+      screen("login", 303),
+      token("Base64 の余った1文字は、基準の実装と同じく無視する", 200, grant(), undefined, [["Authorization", `${basic}Y`]]),
       ...signIn({ client_id: "c2", redirect_uri: `${callback}/` }),
       token("Basic は、登録と違う方法", 401, grant({ redirect_uri: `${callback}/` }), "invalid_client", [["Authorization", basicOf("c2:secret-of-client-2")]]),
       token("client_secret_post", 200, grant({ redirect_uri: `${callback}/`, client_id: "c2", client_secret: "secret-of-client-2" }), undefined, []),
@@ -382,7 +401,20 @@ export const httpScenarios: readonly HttpScenario[] = [
       token("上限を大きく超える長さ", 413, "a".repeat(200_000)),
       step("認可エンドポイント", 413, { method: "POST", target: "/authorize", headers: [["Content-Type", form]], body: "a".repeat(65_537) }),
       step("無いパス", 413, { method: "POST", target: "/x", body: "a".repeat(65_537) }),
+      step("1 MB を超える本文", 413, { method: "POST", target: "/token", headers: [["Content-Type", form]], body: "a".repeat(1_100_000) }, { mayClose: true }),
       step("分割して送る本文", 413, { method: "POST", target: "/token", headers: [["Content-Type", form], ["Transfer-Encoding", "chunked"]], body: `10001\r\n${"a".repeat(0x10001)}\r\n0\r\n\r\n` }),
+    ],
+  },
+  {
+    name: "途中で終わる本文",
+    steps: [
+      ...signIn(),
+      step("Content-Length より短い", 400, { method: "POST", target: "/token", headers: [["Content-Type", form], ["Authorization", basic], ["Content-Length", "1000"]], body: grant() }, { front: true, mayClose: true }),
+      step("分割して送る本文が終わらない", 400, {
+        method: "POST", target: "/token", headers: [["Content-Type", form], ["Authorization", basic], ["Transfer-Encoding", "chunked"]],
+        body: `{{length:${grant()}}}\r\n${grant()}\r\n`,
+      }, { front: true, mayClose: true }),
+      token("途中で終わった要求は、コードを使わない", 200, grant()),
     ],
   },
   {
@@ -391,6 +423,8 @@ export const httpScenarios: readonly HttpScenario[] = [
       step("パスを復号できない", 404, { target: "/%zz" }, { front: true }),
       step("小文字のメソッド", 405, { method: "get", target: "/jwks" }, { front: true }),
       step("知らないメソッド", 405, { method: "FOO", target: "/jwks" }, { front: true }),
+      step("符号化していない文字がクエリにある", 400, { target: `/authorize?${query()}&x=\xe6\x97\xa5` }, { front: true }),
+      step("符号化していない文字がパスにある", 400, { target: "/jwks\xff" }, { front: true }),
       step("パスに空白がある", 400, { target: "/jw ks" }, { front: true }),
       step("ヘッダーの名前に空白がある", 400, { target: "/jwks", headers: [["A b", "1"]] }, { front: true }),
       step("Content-Length が食い違う", 400, { method: "POST", target: "/token", headers: [["Content-Length", "1"], ["Content-Length", "2"]], body: "ab" }, { front: true }),
@@ -476,16 +510,16 @@ const render = (request: RawRequest, values: ReadonlyMap<string, string>): Buffe
   return Buffer.from(`${request.method} ${fill(request.target)} HTTP/1.1\r\n${headers.map(([n, v]) => `${n}: ${v}\r\n`).join("")}\r\n${body}`, "latin1");
 };
 
-const exchange = (port: number, bytes: Buffer): Promise<string> =>
+const exchange = (port: number, bytes: Buffer, mayClose: boolean): Promise<string> =>
   new Promise((resolve, reject) => {
     const chunks: Buffer[] = [];
-    const socket = net.connect(port, "127.0.0.1", () => socket.write(bytes));
+    const socket = net.connect(port, "127.0.0.1", () => (mayClose ? socket.end(bytes) : socket.write(bytes)));
     const done = (): void => resolve(Buffer.concat(chunks).toString("latin1"));
     socket.setTimeout(10_000, () => void socket.destroy(new Error("応答がありません")));
     socket.on("data", (chunk: Buffer) => void chunks.push(chunk));
     socket.on("end", done);
     // 本文を読み終えずに閉じるサーバーでは、応答を受け取った後に接続が切れることがある
-    socket.on("error", (error) => (chunks.length > 0 ? done() : reject(error)));
+    socket.on("error", (error) => (chunks.length > 0 || mayClose ? done() : reject(error)));
   });
 
 const dechunk = (body: string): string => {
@@ -525,37 +559,68 @@ const errorOf = (seen: Observed): string | undefined => {
   return redirected ?? /^\{"error":"([a-z_]+)"\}$/u.exec(seen.body)?.[1];
 };
 
-/** シナリオを1つずつ送り、"シナリオ / 手順" を名前とする応答を返す。表に書いた状態コードとエラーに合わなければ失敗する */
-export const observeHttp = async (port: number, keys: HttpKeys, scenarios: readonly HttpScenario[] = httpScenarios): Promise<Readonly<Record<string, Observed>>> => {
+/**
+ * シナリオを1つずつ送り、"シナリオ / 手順" を名前とする応答を返す。表に書いた状態コードとエラーに合わなければ失敗する。
+ * mayRefuseUndecodable を渡せば、undecodable の手順では、表のとおりの応答のほかに front と同じ拒否も認め、結果に含めない。
+ * 識別子の番号がずれないように、その直後に初めの状態に戻す。基準のサーバーにも同じ値を渡して比べる
+ */
+export const observeHttp = async (port: number, keys: HttpKeys, scenarios: readonly HttpScenario[] = httpScenarios, { mayRefuseUndecodable = false }: { readonly mayRefuseUndecodable?: boolean } = {}): Promise<Readonly<Record<string, Observed>>> => {
   const seen: Record<string, Observed> = {};
   const hints = hintsOf(keys);
   for (const scenario of scenarios) {
     const values = new Map(hints);
     for (const [index, given] of [post("/test/reset/root"), ...scenario.steps].entries()) {
       const name = `${scenario.name} / ${index}. ${given.name}`;
-      const observed = await exchange(port, render(given, values)).then(parse).catch((error: unknown) => {
+      const observed = await exchange(port, render(given, values), given.mayClose === true).then((text) => (text === "" && given.mayClose === true ? undefined : parse(text))).catch((error: unknown) => {
         throw new Error(`${name}: ${String(error)}`);
       });
+      if (observed === undefined) continue;
       const fail = (reason: string): never => {
         throw new Error(`${name}: ${reason}: ${JSON.stringify(observed)}`);
       };
+      const refused = observed.status >= 400 && observed.status <= 499 && headerOf(observed, "location") === undefined && headerOf(observed, "set-cookie") === undefined;
       if (given.front === true) {
-        if (observed.status < 400 || observed.status > 499 || headerOf(observed, "location") !== undefined || headerOf(observed, "set-cookie") !== undefined) fail("拒否されていません");
+        if (!refused) fail("拒否されていません");
         continue;
       }
+      const skipped = mayRefuseUndecodable && given.undecodable === true;
+      if (skipped) await exchange(port, render(post("/test/reset/root"), values), false);
+      if (skipped && refused) continue;
       if (observed.status !== given.status || errorOf(observed) !== given.error) fail(`期待は ${given.status} ${given.error ?? ""}`);
       for (const [key, value] of learned(observed)) {
         values.set(key, value);
         if (given.as !== undefined) values.set(`${given.as}.${key}`, value);
       }
-      seen[name] = observed;
+      if (given.mayClose !== true && !skipped) seen[name] = observed;
     }
   }
   return seen;
 };
 
+export type RunningServer = { readonly port: number; readonly close: () => Promise<void> };
+
+/** 検査を受けるサーバーを起動する。鍵のファイルを dir に置く */
+export const startServer = async (command: string, args: readonly string[], keys: HttpKeys, dir: string, variables: Readonly<Record<string, string>> = {}): Promise<RunningServer> => {
+  const [current, retired] = [path.join(dir, "http-key.pem"), path.join(dir, "http-retired.pem")];
+  fs.writeFileSync(current, keys.current, { mode: 0o600 });
+  fs.writeFileSync(retired, keys.retired);
+  const child = spawn(command, args, { env: { ...process.env, ...variables, SANIWA_HTTP_KEY: current, SANIWA_HTTP_RETIRED: retired }, stdio: ["pipe", "pipe", "inherit"] });
+  const exited = new Promise<void>((resolve) => void child.once("close", () => resolve()));
+  const port = await new Promise<number>((resolve, reject) => {
+    let output = "";
+    child.once("error", reject);
+    child.once("close", () => reject(new Error(`${command} が、ポートの番号を書かずに終わりました`)));
+    child.stdout.on("data", (chunk: Buffer) => {
+      output += chunk.toString("utf8");
+      const found = /^([0-9]+)\r?\n/u.exec(output)?.[1];
+      if (found !== undefined) resolve(Number(found));
+    });
+  });
+  return { port, close: () => (child.stdin.end(), exited) };
+};
+
 /** 基準とする TypeScript のサーバー */
-export const referenceServer = async (keys: HttpKeys): Promise<{ readonly port: number; readonly close: () => Promise<void> }> => {
+export const referenceServer = async (keys: HttpKeys): Promise<RunningServer> => {
   const signer = rs256Signer(createPrivateKey(keys.current), [createPublicKey(keys.retired)]);
   const uri = (text: string): s.ServerUri => s.ServerUri.from(text);
   const tenant = "https://login.example/tenant";

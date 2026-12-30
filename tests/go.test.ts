@@ -13,7 +13,7 @@ import { describeConstraintViolation } from "../src/check/check.ts";
 import { genImplementation, implementationDir, implementations } from "../src/cli/implementations.ts";
 import { implementationOptions } from "../src/cli/options.ts";
 import { checkOutDir } from "../src/cli/paths.ts";
-import { emitGo, goRuntime, goStd, goStorage } from "../src/emit/go/emit.ts";
+import { emitGo, goPlugins, goRuntime, goStd, goStorage } from "../src/emit/go/emit.ts";
 import { emitStorage } from "../src/emit/go/storage.ts";
 import { lowerActions } from "../src/emit/implementation/lower.ts";
 import { evaluateExpr, key, referenceExterns } from "../src/eval/eval.ts";
@@ -26,6 +26,8 @@ import { scenarioOf } from "./support/scenario.ts";
 import { generatorOf, toTypeScript } from "./support/typescript.ts";
 import { casesOf, expectedKeys, failed, requestLines, responseKeys } from "./support/wire.ts";
 import type { Case } from "./support/wire.ts";
+import { httpKeys, observeHttp, referenceServer, startServer } from "./support/http-cases.ts";
+import type { Observed, RunningServer } from "./support/http-cases.ts";
 import { plainParameters } from "./support/parameters.ts";
 
 const goDir = implementationDir(implementations.go);
@@ -104,7 +106,7 @@ describe("Go の生成物", () => {
   });
 
   it("gofmt の書式に従い、go vet の指摘が無く、標準ライブラリだけに依存する", () => {
-    expect(runTool("gofmt", ["-l", goDir, goRuntime, goStd, ...Object.values(goStorage), path.join(import.meta.dirname, "go")], goDir)).toBe("");
+    expect(runTool("gofmt", ["-l", goDir, goRuntime, goStd, ...Object.values(goStorage), ...Object.values(goPlugins), path.join(import.meta.dirname, "go"), path.join(import.meta.dirname, "go-http")], goDir)).toBe("");
     expect(runTool("go", ["vet", "./..."], goDir)).toBe("");
     expect(fileOf("go.mod")).not.toContain("require");
   }, 120_000);
@@ -154,6 +156,30 @@ describe("Go の生成物", () => {
     expect(tokens.map(([, text]) => text.includes('"state":["Revoked"]'))).toEqual([true]);
     db.close();
   }, 300_000);
+});
+
+describe("HTTP の適合検査", () => {
+  const server = path.join(root, "unbroken", "http.bin");
+  const keys = httpKeys();
+  const observe = async (running: RunningServer): Promise<Readonly<Record<string, Observed>>> => {
+    try {
+      return await observeHttp(running.port, keys);
+    } finally {
+      await running.close();
+    }
+  };
+  let expected: Readonly<Record<string, Observed>> = {};
+  beforeAll(async () => {
+    const dir = path.dirname(server);
+    fs.cpSync(path.join(import.meta.dirname, "go-http"), path.join(dir, "http"), { recursive: true });
+    expect(runTool("go", ["vet", "./http"], dir)).toBe("");
+    runTool("go", ["build", "-o", server, "./http"], dir);
+    expected = await observe(await referenceServer(keys));
+  }, 300_000);
+
+  it.each(["memory", "entries"])("生のリクエストに、TypeScript のサーバーと同じ応答を返す (%s)", async (store) => {
+    expect(await observe(await startServer(server, [], keys, root, { SANIWA_HTTP_STORE: store }))).toEqual(expected);
+  });
 });
 
 describe("保存する文字列", () => {
