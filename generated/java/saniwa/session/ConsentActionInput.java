@@ -1,0 +1,19 @@
+// DSL から生成した。手で編集しない。DSL を変更し、pnpm gen で再生成する。
+package saniwa.session;
+
+import java.util.Objects;
+
+public record ConsentActionInput(RequestId rid, BrowserId actor) {
+  public ConsentActionInput {
+    Objects.requireNonNull(rid, "rid");
+    Objects.requireNonNull(actor, "actor");
+  }
+
+  public ConsentActionInput withRid(RequestId rid) {
+    return new ConsentActionInput(rid, actor);
+  }
+
+  public ConsentActionInput withActor(BrowserId actor) {
+    return new ConsentActionInput(rid, actor);
+  }
+}
