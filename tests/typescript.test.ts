@@ -8,7 +8,7 @@ import * as runtime from "../generated/typescript/runtime.ts";
 import { sessionModule } from "../models/session/index.ts";
 import { mutants } from "../models/session/mutants.ts";
 import { describeConstraintViolation } from "../src/check/check.ts";
-import { genTypeScript } from "../src/cli/gen-typescript.ts";
+import { genImplementation, implementations } from "../src/cli/implementations.ts";
 import { implementationOptions } from "../src/cli/options.ts";
 import { checkOutDir, typescriptDir, typescriptEntries, typescriptRuntime, typescriptSqlite, typescriptStd } from "../src/cli/paths.ts";
 import { lowerActions } from "../src/emit/implementation/lower.ts";
@@ -336,7 +336,7 @@ describe("生成できないもの", () => {
     const dir = path.join(checkOutDir, `typescript-kept-${process.pid}`);
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(path.join(dir, "session.ts"), "既存");
-    const r = genTypeScript({ ...sessionModule, fns: [] }, dir);
+    const r = genImplementation({ ...sessionModule, fns: [] }, implementations.typescript, dir);
     expect(r.ok).toBe(false);
     expect(fs.readFileSync(path.join(dir, "session.ts"), "utf8")).toBe("既存");
     fs.rmSync(dir, { recursive: true, force: true });

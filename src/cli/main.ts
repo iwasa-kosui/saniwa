@@ -11,7 +11,8 @@ import type { ConeMode } from "./scope-check.ts";
 import { defaultTlcSettings, mergeTlcSettings, parseTlcConfig, TimeLimitMs } from "./tlc.ts";
 import type { TlcSettings } from "./tlc.ts";
 import { buildTrace, renderTraceJson, renderTraceMarkdown } from "../trace/trace.ts";
-import { genTypeScript } from "./gen-typescript.ts";
+import { genImplementation, implementations } from "./implementations.ts";
+import type { Implementation } from "./implementations.ts";
 import { generatedDir, scopeFileName, traceDir } from "./paths.ts";
 
 const args = process.argv.slice(2);
@@ -67,8 +68,8 @@ const genQuint = (): number => {
   return 0;
 };
 
-const genTs = (): number => {
-  const written = genTypeScript(sessionModule);
+const genOne = (x: Implementation) => (): number => {
+  const written = genImplementation(sessionModule, x);
   if (!written.ok) {
     console.error(written.error);
     return 1;
@@ -79,7 +80,7 @@ const genTs = (): number => {
 
 const generators: ReadonlyMap<string, () => number> = new Map([
   ["quint", genQuint],
-  ["typescript", genTs],
+  ...Object.values(implementations).map((x): [string, () => number] => [x.target, genOne(x)]),
 ]);
 
 const gen = (): number => {
@@ -88,7 +89,7 @@ const gen = (): number => {
   for (const target of targets) {
     const generator = generators.get(target);
     if (generator === undefined) {
-      console.error(`対応している生成先は ${[...generators.keys()].join(" と ")} です。例: gen --target typescript。--target を省くと、すべてを生成します`);
+      console.error(`対応している生成先は ${[...generators.keys()].join("、")} です。例: gen --target typescript。--target を省くと、すべてを生成します`);
       return 2;
     }
     const code = generator();

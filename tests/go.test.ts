@@ -5,7 +5,7 @@ import * as typescript from "../generated/typescript/session.ts";
 import { sessionModule } from "../models/session/index.ts";
 import { mutants } from "../models/session/mutants.ts";
 import { describeConstraintViolation } from "../src/check/check.ts";
-import { genGo, goDir } from "../src/cli/gen-go.ts";
+import { genImplementation, implementationDir, implementations } from "../src/cli/implementations.ts";
 import { implementationOptions } from "../src/cli/options.ts";
 import { checkOutDir } from "../src/cli/paths.ts";
 import { emitGo, goRuntime, goStd } from "../src/emit/go/emit.ts";
@@ -19,6 +19,8 @@ import { buildHarness, constRequest, externRequest, harnessSource, parseRequest,
 import { scenarioOf } from "./support/scenario.ts";
 import { casesOf, expectedKeys, failed, requestLines, responseKeys } from "./support/wire.ts";
 import type { Case } from "./support/wire.ts";
+
+const goDir = implementationDir(implementations.go);
 
 const emitted = (m: Module, configurable: readonly string[] = implementationOptions.configurable) => emitGo(m, { ...implementationOptions, configurable });
 const output = emitted(sessionModule);
@@ -317,7 +319,7 @@ describe("生成できないもの", () => {
     const dir = path.join(root, "kept");
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(path.join(dir, "go.mod"), "既存");
-    expect(genGo({ ...sessionModule, fns: [] }, dir).ok).toBe(false);
+    expect(genImplementation({ ...sessionModule, fns: [] }, implementations.go, dir).ok).toBe(false);
     expect(fs.readFileSync(path.join(dir, "go.mod"), "utf8")).toBe("既存");
   });
 });

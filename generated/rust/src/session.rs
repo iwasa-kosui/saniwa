@@ -2138,17 +2138,23 @@ impl<E: Externs> Rules<E> {
         }
     }
 
-    /// コードから発行したトークンをすべて失効させる
+    /// コードから発行したトークンを失効させる
     #[doc(alias = "revokeTokensOf")]
-    pub fn revoke_tokens_of(&self, tokens: &Map<TokenId, Token>, code_id: &CodeId) -> Map<TokenId, Token> {
-        tokens.keys().to_map(|token_id| {
-            // session/code/revoke-tokens: 再提示されたコードから発行したトークンを失効させる
-            if tokens[token_id].code == *code_id {
-                Token { state: TokenState::Revoked, ..tokens[token_id].clone() }
-            } else {
-                tokens[token_id].clone()
+    pub fn revoke_tokens_of(&self, tokens: &Map<TokenId, Token>, code: &Code) -> Map<TokenId, Token> {
+        match &code.state {
+            CodeState::Issued => {
+                // session/code/no-token-before-use: 使用済みでないコードから発行したトークンは無い
+                tokens.clone()
             }
-        })
+            CodeState::Used(token_id) => {
+                // session/code/revoke-tokens: 再提示されたコードから発行したトークンを失効させる
+                if tokens.contains_key(token_id) {
+                    tokens.put(token_id.clone(), Token { state: TokenState::Revoked, ..tokens[token_id].clone() })
+                } else {
+                    tokens.clone()
+                }
+            }
+        }
     }
 
     /// 利用者のブラウザが認可リクエストを開始する。不正な client_id、redirect_uri、prompt を含む
@@ -2419,10 +2425,7 @@ impl<E: Externs> Rules<E> {
                 ExchangeError::InvalidClient => ExchangeActionOutcome::Refused(failure),
                 ExchangeError::InvalidGrant => ExchangeActionOutcome::Refused(failure),
                 ExchangeError::CodeReplayed => ExchangeActionOutcome::AppliedWithError(ExchangeActionFailure {
-                    state: SessionState {
-                        tokens: self.revoke_tokens_of(&state.tokens, &params.code_id),
-                        ..state.clone()
-                    },
+                    state: SessionState { tokens: self.revoke_tokens_of(&state.tokens, code), ..state.clone() },
                     error: failure,
                 }),
             },
