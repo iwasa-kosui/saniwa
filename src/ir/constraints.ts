@@ -1,9 +1,11 @@
 import type { ActionStep, Binding, Expr, Module } from "./ir.ts";
+import type { Ident } from "./name.ts";
 import type { ConstraintKind, ConstraintMeta } from "./provenance.ts";
 import { walkExpr } from "./transform.ts";
 
 export type ConstraintSite =
   | "rule"
+  | "unreached"
   | "action"
   | "type"
   | "constant"
@@ -71,7 +73,37 @@ const conditionsIn = (host: string, site: ConstraintSite, exprs: readonly Expr[]
   return found;
 };
 
-export const collectConstraints = (m: Module): readonly ConstraintUse[] => [
+export const reachableFns = (m: Module): ReadonlySet<Ident> => {
+  const fns = new Map(m.fns.map((f): [Ident, Expr] => [f.name, f.body]));
+  const reached = new Set<Ident>();
+  const queue: Expr[] = [
+    ...m.consts.map((c) => c.value),
+    ...m.invariants.map((i) => i.formula),
+    ...bindExprs(m.init.binds),
+    ...m.init.assigns.map((i) => i.value),
+    ...m.actions.flatMap((a) => [...bindExprs(a.binds), ...stepExprs(a.steps)]),
+  ];
+  const enter = (name: Ident): void => {
+    const body = fns.get(name);
+    if (body === undefined || reached.has(name)) return;
+    reached.add(name);
+    queue.push(body);
+  };
+  m.publicFns.forEach(enter);
+  for (let e = queue.pop(); e !== undefined; e = queue.pop()) {
+    walkExpr(e, (x) => {
+      if (x.kind === "call") enter(x.fn);
+    });
+  }
+  return reached;
+};
+
+export const collectConstraints = (m: Module): readonly ConstraintUse[] => {
+  const reached = reachableFns(m);
+  return collectUses(m, reached);
+};
+
+const collectUses = (m: Module, reached: ReadonlySet<Ident>): readonly ConstraintUse[] => [
   ...m.types.flatMap((t): readonly ConstraintUse[] =>
     (t.kind === "string" || t.kind === "uri" || t.kind === "bytes" || t.kind === "duration") && t.constraint !== undefined
       ? [{ meta: t.constraint, kind: "type", host: `型 ${t.name}`, site: "type" }]
@@ -80,7 +112,7 @@ export const collectConstraints = (m: Module): readonly ConstraintUse[] => [
   ...m.consts.flatMap((c): readonly ConstraintUse[] =>
     c.constraint === undefined ? [] : [{ meta: c.constraint, kind: "constant", host: `定数 ${c.name}`, site: "constant" }]),
   ...m.consts.flatMap((c) => conditionsIn(`定数 ${c.name}`, "constant", [c.value])),
-  ...m.fns.flatMap((f) => conditionsIn(`関数 ${f.name}`, "rule", [f.body])),
+  ...m.fns.flatMap((f) => conditionsIn(`関数 ${f.name}`, reached.has(f.name) ? "rule" : "unreached", [f.body])),
   ...m.typeAbstractions.map((a): ConstraintUse => ({
     meta: a.constraint,
     kind: "typeAbstraction",

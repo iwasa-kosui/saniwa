@@ -3,12 +3,12 @@ import { fnAbstractions, typeAbstractions } from "./abstractions.ts";
 import { decisions } from "./decisions.ts";
 import { documents } from "./documents.ts";
 import { invariants, reaches } from "./invariants.ts";
+import { loopbackHosts, redirectUriFindings, registeredClients, registrationFindings } from "./redirect-uri.ts";
 import { requirements } from "./requirements.ts";
 import {
   codeLifetime,
   externs,
   initialPending,
-  registeredRedirects,
   ruleFns,
 } from "./rules.ts";
 import { notAppliedRequirements } from "./notapplied.ts";
@@ -26,8 +26,10 @@ export const sessionModule = defineModule({
   notApplied: notAppliedRequirements,
   types: allTypes,
   externs,
-  consts: [codeLifetime, registeredRedirects, initialPending, ...universeConsts],
+  consts: [codeLifetime, registeredClients, loopbackHosts, initialPending, ...universeConsts],
   fns: ruleFns,
+  publicFns: [registrationFindings],
+  ruleSets: [redirectUriFindings, registrationFindings],
   vars: stateVars,
   init: initialization,
   actions,
@@ -43,4 +45,31 @@ export const reachDepths: Readonly<Record<string, number>> = {
   reachNoPrompt: 1,
   reachNoRedirect: 1,
   reachExchange: 2,
+  reachCustomScheme: 1,
+  reachLoopbackPortExchange: 2,
 };
+
+export const reachesWithoutDepth: readonly string[] = [
+  "reachLogin",
+  "reachConsent",
+  "reachSelectAccount",
+  "reachCreate",
+  "reachReplayRevoked",
+  "reachLoginConsent",
+  "reachSelectLogin",
+  "reachMaxAge",
+  "reachMaxAgeStale",
+  "reachMaxAgeZero",
+  "reachMaxAgeZeroConsent",
+  "reachMaxAgeZeroTabs",
+  "reachHint",
+  "reachHintMismatch",
+  "reachTwoRequests",
+  "reachCancelled",
+  "reachLogoutMidway",
+  "reachCodeExpired",
+  "reachConflictRejected",
+  "reachSelectLoginConsent",
+  "reachMaxAgeHint",
+  "reachLoginHint",
+];

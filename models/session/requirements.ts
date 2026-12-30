@@ -1,5 +1,5 @@
 import { defineRequirement } from "../../src/dsl/core.ts";
-import { oidcCore, oidcPromptCreate, rfc6749, rfc7636, rfc9700 } from "./documents.ts";
+import { oidcCore, oidcDcr, oidcPromptCreate, rfc3986, rfc6749, rfc7636, rfc8252, rfc9110, rfc9700 } from "./documents.ts";
 
 export const coreRequestValidation = defineRequirement({
   id: "oidc-core/auth-request/validate",
@@ -1052,6 +1052,500 @@ export const pkceUnsupportedTransform = defineRequirement({
   condition: "PKCE に対応するサーバーが、要求された変換方法に対応しないとき",
 });
 
+export const rfc9700PortException = defineRequirement({
+  id: "rfc9700/redirect-uri/localhost-port",
+  title: "ネイティブアプリの localhost の URI は、可変のポート番号を許す",
+  document: rfc9700,
+  section: "4.1.3",
+  url: "https://www.rfc-editor.org/rfc/rfc9700.html#section-4.1.3",
+  keyword: "MUST",
+  quote: "the authorization server MUST allow variable port numbers as described in Section 7.3",
+  quoteVerified: true,
+  subject: "OP",
+  condition: "ネイティブアプリが localhost の URI を使うとき",
+});
+
+export const rfc8252PrivateUseScheme = defineRequirement({
+  id: "rfc8252/private-use-scheme/reverse-domain",
+  title: "独自スキームは、管理するドメイン名を逆順にしたものにする",
+  document: rfc8252,
+  section: "7.1",
+  url: "https://www.rfc-editor.org/rfc/rfc8252.html#section-7.1",
+  keyword: "MUST",
+  quote: "apps MUST use a URI scheme based on a domain name under their control, expressed in reverse order",
+  quoteVerified: true,
+  subject: "RP",
+  condition: "アプリに対応づける URI スキームを選ぶとき (文頭は『When choosing a URI scheme to associate with the app,』)",
+});
+
+export const rfc8252ClaimedHttpsRegistration = defineRequirement({
+  id: "rfc8252/claimed-https/record-client-type",
+  title: "claimed https の URI だけでは種別を区別できないため、登録時にクライアントの種別を記録する",
+  document: rfc8252,
+  section: "7.2",
+  url: "https://www.rfc-editor.org/rfc/rfc8252.html#section-7.2",
+  keyword: "REQUIRED",
+  quote: "it is REQUIRED in Section 8.4 that the client type be recorded during client registration",
+  quoteVerified: true,
+  subject: "明示なし",
+  condition: "redirect URI だけでは public native app client と confidential web client を区別できないため",
+});
+
+export const rfc8252ClaimedHttpsPrefer = defineRequirement({
+  id: "rfc8252/claimed-https/prefer",
+  title: "可能なら claimed https を使う",
+  document: rfc8252,
+  section: "7.2",
+  url: "https://www.rfc-editor.org/rfc/rfc8252.html#section-7.2",
+  keyword: "SHOULD",
+  quote: "native apps SHOULD use them over the other options where possible",
+  quoteVerified: true,
+  subject: "RP",
+  condition: "可能な場合 (where possible)。claimed https スキーム URI を使える場合",
+});
+
+export const rfc8252LoopbackPort = defineRequirement({
+  id: "rfc8252/loopback/any-port",
+  title: "ループバックの redirect URI で任意のポートを許す",
+  document: rfc8252,
+  section: "7.3",
+  url: "https://www.rfc-editor.org/rfc/rfc8252.html#section-7.3",
+  keyword: "MUST",
+  quote: "The authorization server MUST allow any port to be specified at the time of the request for loopback IP redirect URIs",
+  quoteVerified: true,
+  subject: "OP",
+  condition: "loopback IP の redirect URI",
+});
+
+export const rfc8252LoopbackIpVersion = defineRequirement({
+  id: "rfc8252/loopback/ip-version",
+  title: "クライアントは特定の IP のバージョンを仮定しない",
+  document: rfc8252,
+  section: "7.3",
+  url: "https://www.rfc-editor.org/rfc/rfc8252.html#section-7.3",
+  keyword: "SHOULD NOT",
+  quote: "Clients SHOULD NOT assume that the device supports a particular version of the Internet Protocol",
+  quoteVerified: true,
+  subject: "RP",
+  condition: "なし",
+});
+
+export const rfc8252LoopbackBind = defineRequirement({
+  id: "rfc8252/loopback/bind-both",
+  title: "クライアントは IPv4 と IPv6 の両方でループバックへの束縛を試みる",
+  document: rfc8252,
+  section: "7.3",
+  url: "https://www.rfc-editor.org/rfc/rfc8252.html#section-7.3",
+  keyword: "RECOMMENDED",
+  quote: "It is RECOMMENDED that clients attempt to bind to the loopback interface using both IPv4 and IPv6",
+  quoteVerified: true,
+  subject: "RP",
+  condition: "なし。文は使える方を使う、と続く",
+});
+
+export const rfc8252LocalhostDiscouraged = defineRequirement({
+  id: "rfc8252/loopback/localhost-discouraged",
+  title: "localhost を redirect URI に使うことは推奨しない",
+  document: rfc8252,
+  section: "8.3",
+  url: "https://www.rfc-editor.org/rfc/rfc8252.html#section-8.3",
+  keyword: "NOT RECOMMENDED",
+  quote: "the use of localhost is NOT RECOMMENDED",
+  quoteVerified: true,
+  subject: "明示なし",
+  condition: "redirect URI に localhost を使うとき (loopback IP リテラルとの比較)",
+});
+
+export const rfc8252LoopbackListen = defineRequirement({
+  id: "rfc8252/loopback/listen-only-loopback",
+  title: "ループバックのインターフェースだけで待ち受ける",
+  document: rfc8252,
+  section: "8.3",
+  url: "https://www.rfc-editor.org/rfc/rfc8252.html#section-8.3",
+  keyword: "語なし",
+  quote: "Clients should listen on the loopback network interface only, in order to avoid interference by other network actors.",
+  quoteVerified: true,
+  subject: "RP",
+  condition: "loopback redirect",
+});
+
+export const rfc8252NativeRegistered = defineRequirement({
+  id: "rfc8252/native/registered-as-native",
+  title: "ネイティブアプリはネイティブとして登録する",
+  document: rfc8252,
+  section: "8.4",
+  url: "https://www.rfc-editor.org/rfc/rfc8252.html#section-8.4",
+  keyword: "MUST",
+  quote: "they MUST be registered with the authorization server as such",
+  quoteVerified: true,
+  subject: "RP",
+  condition: "ネイティブアプリは public client に分類される。ただしインスタンスごとの秘密を払い出す Dynamic Client Registration のような仕組みを使う場合を除く",
+});
+
+export const rfc8252RecordClientType = defineRequirement({
+  id: "rfc8252/registration/record-client-type",
+  title: "認可サーバーは登録内容にクライアントの種別を記録する",
+  document: rfc8252,
+  section: "8.4",
+  url: "https://www.rfc-editor.org/rfc/rfc8252.html#section-8.4",
+  keyword: "MUST",
+  quote: "Authorization servers MUST record the client type in the client registration details",
+  quoteVerified: true,
+  subject: "OP",
+  condition: "なし。目的は要求を種類に応じて処理するため",
+});
+
+export const rfc8252RegisterCompleteRedirectUri = defineRequirement({
+  id: "rfc8252/registration/complete-redirect-uri",
+  title: "認可サーバーはパスを含む完全な redirect URI の登録を求める",
+  document: rfc8252,
+  section: "8.4",
+  url: "https://www.rfc-editor.org/rfc/rfc8252.html#section-8.4",
+  keyword: "MUST",
+  quote: "Authorization servers MUST require clients to register their complete redirect URI (including the path component)",
+  quoteVerified: true,
+  subject: "OP",
+  condition: "登録済みと完全一致しない redirect URI の認可リクエストは拒否する。例外は loopback redirect (ポートだけ可変)",
+});
+
+export const rfc8252LoopbackExactExceptPort = defineRequirement({
+  id: "rfc8252/registration/loopback-exact-except-port",
+  title: "ループバックはポート以外が完全一致であること",
+  document: rfc8252,
+  section: "8.4",
+  url: "https://www.rfc-editor.org/rfc/rfc8252.html#section-8.4",
+  keyword: "語なし",
+  quote: "the exception is loopback redirects, where an exact match is required except for the port URI component.",
+  quoteVerified: true,
+  subject: "明示なし",
+  condition: "loopback redirect",
+});
+
+export const rfc8252EnforceReverseDomain = defineRequirement({
+  id: "rfc8252/registration/enforce-reverse-domain",
+  title: "独自スキームが逆順のドメイン名であることを強制する",
+  document: rfc8252,
+  section: "8.4",
+  url: "https://www.rfc-editor.org/rfc/rfc8252.html#section-8.4",
+  keyword: "SHOULD",
+  quote: "authorization servers SHOULD enforce the requirement in Section 7.1 that clients use schemes",
+  quoteVerified: true,
+  subject: "OP",
+  condition: "独自 (private-use) URI スキームの redirect",
+});
+
+export const rfc8252RejectNoPeriodScheme = defineRequirement({
+  id: "rfc8252/registration/reject-scheme-without-period",
+  title: "ピリオドを含まない独自スキームを拒否する",
+  document: rfc8252,
+  section: "8.4",
+  url: "https://www.rfc-editor.org/rfc/rfc8252.html#section-8.4",
+  keyword: "SHOULD",
+  quote: "any private-use URI scheme that doesn't contain a period character (\".\") SHOULD be rejected",
+  quoteVerified: true,
+  subject: "明示なし",
+  condition: "独自スキームにピリオドが無いとき (At a minimum)",
+});
+
+export const rfc8252PlatformInfo = defineRequirement({
+  id: "rfc8252/registration/platform-info",
+  title: "OS 固有の識別情報の登録を求めてよい",
+  document: rfc8252,
+  section: "8.4",
+  url: "https://www.rfc-editor.org/rfc/rfc8252.html#section-8.4",
+  keyword: "MAY",
+  quote: "Authorization servers MAY request the inclusion of other platform-specific information",
+  quoteVerified: true,
+  subject: "OP",
+  condition: "OS がそうした識別機能を持つ場合 (条件は要約由来で原文未照合)",
+});
+
+export const dcrApplicationTypeDefault = defineRequirement({
+  id: "oidc-dcr/application-type/default-web",
+  title: "application_type を省略したときの既定は web とする",
+  document: oidcDcr,
+  section: "2",
+  url: "https://openid.net/specs/openid-connect-registration-1_0.html#ClientMetadata",
+  keyword: "語なし",
+  quote: "The default, if omitted, is web.",
+  quoteVerified: true,
+  subject: "明示なし",
+  condition: "application_type が省略されたとき",
+});
+
+export const dcrWebHttps = defineRequirement({
+  id: "oidc-dcr/application-type/web-https",
+  title: "Implicit Grant を使う web クライアントは https の redirect_uri だけを登録する",
+  document: oidcDcr,
+  section: "2",
+  url: "https://openid.net/specs/openid-connect-registration-1_0.html#ClientMetadata",
+  keyword: "MUST",
+  quote: "Web Clients using the OAuth Implicit Grant Type MUST only register URLs using the https scheme as redirect_uris",
+  quoteVerified: true,
+  subject: "RP",
+  condition: "application_type が web で、OAuth Implicit Grant を使うとき",
+});
+
+export const dcrWebNoLocalhost = defineRequirement({
+  id: "oidc-dcr/application-type/web-no-localhost",
+  title: "Implicit Grant を使う web クライアントは localhost をホスト名に使わない",
+  document: oidcDcr,
+  section: "2",
+  url: "https://openid.net/specs/openid-connect-registration-1_0.html#ClientMetadata",
+  keyword: "MUST NOT",
+  quote: "they MUST NOT use localhost as the hostname",
+  quoteVerified: true,
+  subject: "RP",
+  condition: "同上 (Implicit Grant を使う web クライアント)",
+});
+
+export const dcrNativeSchemes = defineRequirement({
+  id: "oidc-dcr/application-type/native-schemes",
+  title: "ネイティブクライアントは独自スキームか http のループバックだけを登録する",
+  document: oidcDcr,
+  section: "2",
+  url: "https://openid.net/specs/openid-connect-registration-1_0.html#ClientMetadata",
+  keyword: "MUST",
+  quote: "Native Clients MUST only register redirect_uris using custom URI schemes or loopback URLs using the http scheme",
+  quoteVerified: true,
+  subject: "RP",
+  condition: "application_type が native のとき。loopback URL のホスト名は localhost か 127.0.0.1、[::1]",
+});
+
+export const dcrNativeExtraConstraints = defineRequirement({
+  id: "oidc-dcr/application-type/native-extra-constraints",
+  title: "認可サーバーはネイティブクライアントに追加の制約を課してよい",
+  document: oidcDcr,
+  section: "2",
+  url: "https://openid.net/specs/openid-connect-registration-1_0.html#ClientMetadata",
+  keyword: "MAY",
+  quote: "Authorization Servers MAY place additional constraints on Native Clients",
+  quoteVerified: true,
+  subject: "OP",
+  condition: "Native Client",
+});
+
+export const dcrRejectHttp = defineRequirement({
+  id: "oidc-dcr/application-type/reject-http",
+  title: "認可サーバーは http の redirect_uri を拒否してよい",
+  document: oidcDcr,
+  section: "2",
+  url: "https://openid.net/specs/openid-connect-registration-1_0.html#ClientMetadata",
+  keyword: "MAY",
+  quote: "Authorization Servers MAY reject Redirection URI values using the http scheme",
+  quoteVerified: true,
+  subject: "OP",
+  condition: "Native Client の loopback の場合を除く (原文『other than the loopback case for Native Clients』)",
+});
+
+export const dcrVerifyConstraints = defineRequirement({
+  id: "oidc-dcr/application-type/verify-constraints",
+  title: "認可サーバーは登録された redirect_uris がすべて制約に適合することを確認する",
+  document: oidcDcr,
+  section: "2",
+  url: "https://openid.net/specs/openid-connect-registration-1_0.html#ClientMetadata",
+  keyword: "MUST",
+  quote: "The Authorization Server MUST verify that all the registered redirect_uris conform to these constraints",
+  quoteVerified: true,
+  subject: "OP",
+  condition: "登録された全 redirect_uris に対して。constraints は直前の application_type の制約",
+});
+
+export const dcrRedirectUrisRequired = defineRequirement({
+  id: "oidc-dcr/redirect-uris/required",
+  title: "redirect_uris を登録する",
+  document: oidcDcr,
+  section: "2",
+  url: "https://openid.net/specs/openid-connect-registration-1_0.html#ClientMetadata",
+  keyword: "REQUIRED",
+  quote: "REQUIRED. Array of Redirection URI values used by the Client",
+  quoteVerified: true,
+  subject: "RP",
+  condition: "redirect_uris メタデータ",
+});
+
+export const dcrRedirectUrisExact = defineRequirement({
+  id: "oidc-dcr/redirect-uris/exact-match",
+  title: "登録した redirect_uri は、認可リクエストの redirect_uri と完全に一致させる",
+  document: oidcDcr,
+  section: "2",
+  url: "https://openid.net/specs/openid-connect-registration-1_0.html#ClientMetadata",
+  keyword: "MUST",
+  quote: "registered Redirection URI values MUST exactly match the redirect_uri parameter value used in each Authorization Request",
+  quoteVerified: true,
+  subject: "明示なし",
+  condition: "各認可リクエスト。登録値のうち1つが一致する",
+});
+
+export const coreRedirectUriHttpConfidential = defineRequirement({
+  id: "oidc-core/redirect-uri/http-confidential",
+  title: "機密クライアントは、OP が許せば http の redirect_uri を使ってよい",
+  document: oidcCore,
+  section: "3.1.2.1",
+  url: "https://openid.net/specs/openid-connect-core-1_0.html#AuthRequest",
+  keyword: "MAY",
+  quote: "it MAY use the http scheme, provided that the Client Type is confidential",
+  quoteVerified: true,
+  subject: "明示なし",
+  condition: "Client Type が confidential で、OP がこの場合の http Redirection URI を許可するとき (原文『provided the OP allows the use of http Redirection URIs in this case』)",
+});
+
+export const coreRedirectUriNativeHttp = defineRequirement({
+  id: "oidc-core/redirect-uri/native-http",
+  title: "ネイティブアプリは localhost かループバックの IP リテラルで http を使ってよい",
+  document: oidcCore,
+  section: "3.1.2.1",
+  url: "https://openid.net/specs/openid-connect-core-1_0.html#AuthRequest",
+  keyword: "MAY",
+  quote: "Also, if the Client is a native application, it MAY use the http scheme with localhost",
+  quoteVerified: true,
+  subject: "RP",
+  condition: "クライアントがネイティブアプリのとき。ホスト名は localhost か IP の loopback リテラル 127.0.0.1、[::1]",
+});
+
+export const coreRedirectUriAlternateScheme = defineRequirement({
+  id: "oidc-core/redirect-uri/alternate-scheme",
+  title: "redirect_uri は、ネイティブアプリへのコールバックなどの別のスキームを使ってよい",
+  document: oidcCore,
+  section: "3.1.2.1",
+  url: "https://openid.net/specs/openid-connect-core-1_0.html#AuthRequest",
+  keyword: "MAY",
+  quote: "The Redirection URI MAY use an alternate scheme, such as one that is intended to identify a callback into a native application.",
+  quoteVerified: true,
+  subject: "明示なし",
+  condition: "なし",
+});
+
+export const rfc6749RedirectAbsolute = defineRequirement({
+  id: "rfc6749/redirect-endpoint/absolute-uri",
+  title: "リダイレクトエンドポイントの URI は絶対 URI とする",
+  document: rfc6749,
+  section: "3.1.2",
+  url: "https://www.rfc-editor.org/rfc/rfc6749.html#section-3.1.2",
+  keyword: "MUST",
+  quote: "The redirection endpoint URI MUST be an absolute URI as defined by [RFC3986] Section 4.3.",
+  quoteVerified: true,
+  subject: "明示なし",
+  condition: "なし",
+});
+
+export const rfc3986UserinfoDeprecated = defineRequirement({
+  id: "rfc3986/userinfo/user-password-deprecated",
+  title: "userinfo の user:password 形式は非推奨である",
+  document: rfc3986,
+  section: "3.2.1",
+  url: "https://www.rfc-editor.org/rfc/rfc3986.html#section-3.2.1",
+  keyword: "語なし",
+  quote: "Use of the format \"user:password\" in the userinfo field is deprecated.",
+  quoteVerified: true,
+  subject: "その他",
+  condition: "userinfo に user:password 形式を使うとき",
+});
+
+export const rfc3986SchemeLowercase = defineRequirement({
+  id: "rfc3986/scheme/lowercase-canonical",
+  title: "スキームの正規形は小文字である",
+  document: rfc3986,
+  section: "3.1",
+  url: "https://www.rfc-editor.org/rfc/rfc3986.html#section-3.1",
+  keyword: "語なし",
+  quote: "the canonical form is lowercase and documents that specify schemes must do so with lowercase letters.",
+  quoteVerified: true,
+  subject: "その他",
+  condition: "スキームを定める文書",
+});
+
+export const rfc3986HostCaseInsensitive = defineRequirement({
+  id: "rfc3986/host/case-insensitive",
+  title: "ホストは大文字小文字を区別しない",
+  document: rfc3986,
+  section: "3.2.2",
+  url: "https://www.rfc-editor.org/rfc/rfc3986.html#section-3.2.2",
+  keyword: "語なし",
+  quote: "The host subcomponent is case-insensitive.",
+  quoteVerified: true,
+  subject: "その他",
+  condition: "なし",
+});
+
+export const rfc3986HostLowercase = defineRequirement({
+  id: "rfc3986/host/lowercase-producers",
+  title: "ホストの登録名と16進アドレスは小文字で生成する",
+  document: rfc3986,
+  section: "3.2.2",
+  url: "https://www.rfc-editor.org/rfc/rfc3986.html#section-3.2.2",
+  keyword: "語なし",
+  quote: "Although host is case-insensitive, producers and normalizers should use lowercase for registered names and hexadecimal",
+  quoteVerified: true,
+  subject: "その他",
+  condition: "ホストの登録名と16進アドレスを生成・正規化するとき",
+});
+
+export const rfc3986SimpleStringIdentical = defineRequirement({
+  id: "rfc3986/comparison/simple-string-identical",
+  title: "文字列として同一の URI は同等である",
+  document: rfc3986,
+  section: "6.2.1",
+  url: "https://www.rfc-editor.org/rfc/rfc3986.html#section-6.2.1",
+  keyword: "語なし",
+  quote: "If two URIs, when considered as character strings, are identical, then it is safe to conclude that they are equivalent.",
+  quoteVerified: true,
+  subject: "その他",
+  condition: "2つの URI を文字列として比べるとき (Simple String Comparison)",
+});
+
+export const rfc3986SimpleStringCodepoint = defineRequirement({
+  id: "rfc3986/comparison/simple-string-codepoint",
+  title: "文字列の比較はコードポイントごとに行う",
+  document: rfc3986,
+  section: "6.2.1",
+  url: "https://www.rfc-editor.org/rfc/rfc3986.html#section-6.2.1",
+  keyword: "語なし",
+  quote: "In practical terms, character-by-character comparisons should be done codepoint-by-codepoint",
+  quoteVerified: true,
+  subject: "その他",
+  condition: "文字ごとの比較を行うとき (Simple String Comparison)",
+});
+
+export const rfc9110UserinfoDeprecated = defineRequirement({
+  id: "rfc9110/userinfo/user-password-deprecated",
+  title: "http と https の URI の user:password 形式は非推奨である",
+  document: rfc9110,
+  section: "4.2.4",
+  url: "https://www.rfc-editor.org/rfc/rfc9110.html#section-4.2.4",
+  keyword: "語なし",
+  quote: "the use of the format \"user:password\" is deprecated.",
+  quoteVerified: true,
+  subject: "その他",
+  condition: "http / https の URI の userinfo に user:password 形式を使うとき",
+});
+
+export const rfc9110UserinfoSender = defineRequirement({
+  id: "rfc9110/userinfo/sender-must-not-generate",
+  title: "送信者は http と https の URI に userinfo を生成しない",
+  document: rfc9110,
+  section: "4.2.4",
+  url: "https://www.rfc-editor.org/rfc/rfc9110.html#section-4.2.4",
+  keyword: "MUST NOT",
+  quote: "A sender MUST NOT generate the userinfo subcomponent (and its \"@\" delimiter) when an \"http\" or \"https\" URI reference",
+  quoteVerified: true,
+  subject: "その他",
+  condition: "http / https の URI 参照をメッセージ内で生成するとき",
+});
+
+export const rfc9110UserinfoRecipient = defineRequirement({
+  id: "rfc9110/userinfo/recipient-treat-as-error",
+  title: "受信者は userinfo の存在を誤りとして扱う",
+  document: rfc9110,
+  section: "4.2.4",
+  url: "https://www.rfc-editor.org/rfc/rfc9110.html#section-4.2.4",
+  keyword: "SHOULD",
+  quote: "a recipient SHOULD parse for userinfo and treat its presence as an error;",
+  quoteVerified: true,
+  subject: "その他",
+  condition: "信頼できない出所の http / https の URI 参照を使う前",
+});
+
 export const requirements = [
   coreRequestValidation,
   coreRequestValidationError,
@@ -1133,4 +1627,42 @@ export const requirements = [
   pkceChallengeRequired,
   pkceMissingChallenge,
   pkceUnsupportedTransform,
+  rfc9700PortException,
+  rfc8252PrivateUseScheme,
+  rfc8252ClaimedHttpsRegistration,
+  rfc8252ClaimedHttpsPrefer,
+  rfc8252LoopbackPort,
+  rfc8252LoopbackIpVersion,
+  rfc8252LoopbackBind,
+  rfc8252LocalhostDiscouraged,
+  rfc8252LoopbackListen,
+  rfc8252NativeRegistered,
+  rfc8252RecordClientType,
+  rfc8252RegisterCompleteRedirectUri,
+  rfc8252LoopbackExactExceptPort,
+  rfc8252EnforceReverseDomain,
+  rfc8252RejectNoPeriodScheme,
+  rfc8252PlatformInfo,
+  dcrApplicationTypeDefault,
+  dcrWebHttps,
+  dcrWebNoLocalhost,
+  dcrNativeSchemes,
+  dcrNativeExtraConstraints,
+  dcrRejectHttp,
+  dcrVerifyConstraints,
+  dcrRedirectUrisRequired,
+  dcrRedirectUrisExact,
+  coreRedirectUriHttpConfidential,
+  coreRedirectUriNativeHttp,
+  coreRedirectUriAlternateScheme,
+  rfc6749RedirectAbsolute,
+  rfc3986UserinfoDeprecated,
+  rfc3986SchemeLowercase,
+  rfc3986HostCaseInsensitive,
+  rfc3986HostLowercase,
+  rfc3986SimpleStringIdentical,
+  rfc3986SimpleStringCodepoint,
+  rfc9110UserinfoDeprecated,
+  rfc9110UserinfoSender,
+  rfc9110UserinfoRecipient,
 ] as const;

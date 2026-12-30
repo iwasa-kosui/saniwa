@@ -38,19 +38,9 @@ export const unaddressedRequirements = [
     "一致したときに交換が続行することは、成功の経路に到達できること (到達確認 reachExchange) で確認する。到達確認は不変条件ではないため、確認する不変条件は無い。",
   ),
   unaddressed(
-    rq.rfc9700NoHttpRedirect,
-    "不変条件",
-    "http スキームを許さないことは、redirect_uri の型の制約で保証する。モデル検査の代表値に http の値が無く、不変条件では確認していない。",
-  ),
-  unaddressed(
     rq.rfcRedirectFragment,
     "不変条件",
-    "フラグメントを含まないことは、redirect_uri の型の制約で保証する。モデル検査の代表値にフラグメントを含む値が無く、不変条件では確認していない。",
-  ),
-  unaddressed(
-    rq.rfc9700NoUnencrypted,
-    "不変条件",
-    "認可レスポンスの送信はモデルに無い。宛先の redirect_uri が https であることを型の制約で保証するだけで、暗号化なしの接続で送らないことは、不変条件では確認していない。",
+    "フラグメントを含まないことは、登録時の規則 (registrationFindings) で確認する。モデルの検査の代表値にフラグメントを含む値は無く、モデル検査の不変条件では確認していない。",
   ),
   unaddressed(
     rq.rfcErrorCodes,

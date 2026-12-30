@@ -65,4 +65,56 @@ export const rfc9700 = defineDocument({
   },
 });
 
-export const documents = [oidcCore, oidcPromptCreate, rfc6749, rfc7636, rfc9700] as const;
+export const rfc8252 = defineDocument({
+  id: "rfc8252",
+  title: "RFC 8252",
+  version: "RFC 8252",
+  url: "https://www.rfc-editor.org/rfc/rfc8252.html",
+  keywordNotice: {
+    section: "2",
+    url: "https://www.rfc-editor.org/rfc/rfc8252.html#section-2",
+    quote: "BCP 14 [RFC2119] [RFC8174] when, and only when, they appear in all capitals, as shown here.",
+    quoteVerified: true,
+  },
+});
+
+export const oidcDcr = defineDocument({
+  id: "oidc-dcr",
+  title: "OpenID Connect Dynamic Client Registration 1.0",
+  version: "errata set 2 (2023-12-15)",
+  url: "https://openid.net/specs/openid-connect-registration-1_0.html",
+  keywordNotice: {
+    section: "1.1",
+    url: "https://openid.net/specs/openid-connect-registration-1_0.html#rnc",
+    quote: "in this document are to be interpreted as described in RFC 2119",
+    quoteVerified: true,
+  },
+});
+
+export const rfc3986 = defineDocument({
+  id: "rfc3986",
+  title: "RFC 3986",
+  version: "RFC 3986",
+  url: "https://www.rfc-editor.org/rfc/rfc3986.html",
+  keywordNotice: {
+    undeclared: {
+      url: "https://www.rfc-editor.org/rfc/rfc3986.html",
+      note: "全文を確認し、強さの語を RFC 2119 で解釈するという宣言は無い。小文字の must と should は、強さの語として扱わない",
+    },
+  },
+});
+
+export const rfc9110 = defineDocument({
+  id: "rfc9110",
+  title: "RFC 9110",
+  version: "RFC 9110",
+  url: "https://www.rfc-editor.org/rfc/rfc9110.html",
+  keywordNotice: {
+    section: "2.2",
+    url: "https://www.rfc-editor.org/rfc/rfc9110.html#section-2.2",
+    quote: "when, and only when, they appear in all capitals, as shown here.",
+    quoteVerified: true,
+  },
+});
+
+export const documents = [oidcCore, oidcPromptCreate, rfc6749, rfc7636, rfc9700, rfc8252, oidcDcr, rfc3986, rfc9110] as const;

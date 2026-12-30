@@ -75,7 +75,7 @@ export const browserIds = choice("browserIds", setOf(BrowserId), setLit(BrowserI
 export const clientCandidates = choice(
   "clientCandidates",
   setOf(ClientId),
-  setLit(ClientId, ClientId.lit("c1"), ClientId.lit("c2"), ClientId.lit("cx")),
+  setLit(ClientId, ClientId.lit("c1"), ClientId.lit("c2"), ClientId.lit("cx"), ClientId.lit("c3"), ClientId.lit("c4")),
 );
 export const requestIds = choice("requestIds", setOf(RequestId), setLit(RequestId, RequestId.lit("q1"), RequestId.lit("q2")));
 export const codeIds = choice("codeIds", setOf(CodeId), setLit(CodeId, CodeId.lit("k1"), CodeId.lit("k2")));
@@ -108,7 +108,7 @@ export const verifierChoices = choice(
 export const scenarioChoices = choice(
   "scenarioChoices",
   setOf(intT),
-  setLit(intT, int(0), int(1), int(2), int(3)),
+  setLit(intT, int(0), int(1), int(2), int(3), int(4)),
 );
 export const hintChoices = choice(
   "hintChoices",
@@ -160,7 +160,16 @@ export const initialization = pick("scenario", scenarioChoices, (scenario) =>
         ifElse(
           scenario.eq(int(2)),
           setLit(Consent, Consent.make({ account: a1, client: c1 }), Consent.make({ account: a2, client: c1 })),
-          setLit(Consent),
+          ifElse(
+            scenario.eq(int(4)),
+            setLit(
+              Consent,
+              Consent.make({ account: a1, client: c1 }),
+              Consent.make({ account: a1, client: ClientId.lit("c3") }),
+              Consent.make({ account: a1, client: ClientId.lit("c4") }),
+            ),
+            setLit(Consent),
+          ),
         ),
       ),
     ),

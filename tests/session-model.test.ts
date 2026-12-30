@@ -64,7 +64,12 @@ describe("具体定義の保持", () => {
     const body = fnBody(sessionModule, "s256Challenge");
     expect(callsOf(body)).toEqual(["base64url", "sha256", "asciiBytes"]);
     const externs = sessionModule.externs.map((x) => [x.name, x.runtime]);
-    expect(externs).toEqual([["asciiBytes", "std.ascii"], ["sha256", "std.sha256"], ["base64url", "std.base64url"]]);
+    expect(externs).toEqual([
+      ["asciiBytes", "std.ascii"],
+      ["sha256", "std.sha256"],
+      ["base64url", "std.base64url"],
+      ["interpretUri", "std.uri.parse"],
+    ]);
   });
 
   it("prompt の分解は空白区切りの列の畳み込みとして中間表現に残る", () => {
@@ -89,20 +94,56 @@ describe("具体定義の保持", () => {
     const verifier = sessionModule.types.find((t) => t.name === "CodeVerifier");
     expect(verifier).toMatchObject({ kind: "string", charset: "unreserved", minLength: 43, maxLength: 128 });
     const uri = sessionModule.types.find((t) => t.name === "RedirectUri");
-    expect(uri).toMatchObject({ kind: "uri", schemes: ["https"] });
+    expect(uri).toMatchObject({ kind: "uri" });
+    expect(uri).not.toHaveProperty("schemes");
   });
 
-  it("http を許さない制約は RFC 9700 の要求を根拠にして厳しくする扱いとし、独自スキームを許さない制約は設計判断とする", () => {
-    const uri = sessionModule.types.find((t) => t.name === "RedirectUri");
-    const basis = uri?.kind === "uri" ? (uri.constraint?.basis ?? []) : [];
-    const http = basis.find((b) => b.id === "rfc9700/redirect-uri/no-http");
-    expect(http?.kind === "requirement" && http.treatment.kind).toBe("stricter");
-    const requirement = sessionModule.requirements.find((r) => r.id === "rfc9700/redirect-uri/no-http");
-    expect(requirement?.keyword).toBe("MUST NOT");
-    expect(basis.filter((b) => b.kind === "decision").map((b) => b.id)).toEqual(["saniwa/redirect-uri/no-custom-scheme"]);
-    const tls = basis.find((b) => b.id === "rfc6749/redirect-endpoint/tls");
-    expect(tls?.kind === "requirement" && tls.treatment.kind).toBe("stricter");
-    expect(sessionModule.requirements.find((r) => r.id === "rfc6749/redirect-endpoint/tls")?.keyword).toBe("SHOULD");
+  it("http を許さない規則は、要求どおりの適用と、機密クライアントの MAY を適用しない厳しい扱いを区別し、独自スキームを許さない規則は設計判断とする", () => {
+    const rule = (id: string) => {
+      const found = sessionModule.ruleSets.flatMap((rs) => rs.rules).find((r) => r.constraint.id === id);
+      if (found === undefined) throw new Error(`規則 ${id} がありません`);
+      return found;
+    };
+    const noHttp = rule("session/registration/web-no-http");
+    expect(noHttp.severity).toBe("violation");
+    const required = noHttp.constraint.basis.find((b) => b.id === "rfc9700/redirect-uri/no-http");
+    expect(required?.kind === "requirement" && required.treatment.kind).toBe("asRequired");
+    expect(sessionModule.requirements.find((r) => r.id === "rfc9700/redirect-uri/no-http")?.keyword).toBe("MUST NOT");
+    const confidential = noHttp.constraint.basis.find((b) => b.id === "oidc-core/redirect-uri/http-confidential");
+    expect(confidential?.kind === "requirement" && confidential.treatment.kind).toBe("stricter");
+    expect(sessionModule.requirements.find((r) => r.id === "oidc-core/redirect-uri/http-confidential")?.keyword).toBe("MAY");
+    expect(noHttp.constraint.basis.filter((b) => b.kind === "decision").map((b) => b.id)).toEqual(["saniwa/redirect-uri/http-follow-rfc9700"]);
+    const custom = rule("session/registration/web-no-custom-scheme");
+    expect(custom.constraint.basis.filter((b) => b.kind === "decision").map((b) => b.id)).toEqual(["saniwa/redirect-uri/no-custom-scheme"]);
+  });
+
+  it("ピリオドを含まない独自スキームの拒否は、SHOULD を必ず適用する厳しい扱いにする", () => {
+    const period = sessionModule.ruleSets.flatMap((rs) => rs.rules).find((r) => r.constraint.id === "session/registration/native-scheme-has-period");
+    const reject = period?.constraint.basis.find((b) => b.id === "rfc8252/registration/reject-scheme-without-period");
+    expect(reject?.kind === "requirement" && reject.treatment.kind).toBe("stricter");
+    expect(sessionModule.requirements.find((r) => r.id === "rfc8252/registration/reject-scheme-without-period")?.keyword).toBe("SHOULD");
+    expect(period?.severity).toBe("violation");
+  });
+
+  it("localhost は NOT RECOMMENDED なので、許容して警告にする", () => {
+    const localhost = sessionModule.ruleSets.flatMap((rs) => rs.rules).find((r) => r.constraint.id === "session/registration/native-localhost-warned");
+    expect(localhost?.severity).toBe("warning");
+    expect(sessionModule.requirements.find((r) => r.id === "rfc8252/loopback/localhost-discouraged")?.keyword).toBe("NOT RECOMMENDED");
+  });
+
+  it("食い違う要求のうち、より厳しいものに従う判断と、食い違いを許す判断を設計判断に記録する", () => {
+    const decision = (id: string) => sessionModule.decisions.find((d) => d.id === id);
+    expect(decision("saniwa/redirect-uri/http-follow-rfc9700")?.relates).toEqual([
+      "oidc-core/redirect-uri/http-confidential",
+      "rfc9700/redirect-uri/no-http",
+    ]);
+    expect(decision("saniwa/redirect-uri/native-allows-https")?.relates).toEqual([
+      "oidc-dcr/application-type/native-schemes",
+      "rfc8252/claimed-https/prefer",
+    ]);
+    expect(decision("saniwa/redirect-uri/localhost-port-exception")?.reason).toContain("localhost");
+    expect(decision("saniwa/redirect-uri/no-userinfo")?.reason).toContain("userinfo");
+    expect(decision("saniwa/client/application-type-not-client-type")?.reason).toContain("client type");
   });
 });
 
@@ -207,8 +248,8 @@ describe("検査から外れた内容の一覧", () => {
 
   it("型の抽象ごとに、代表値の数と範囲外の内容を挙げる", () => {
     const uri = unchecked.find((u) => u.category === "型の抽象" && u.target === "RedirectUri");
-    expect(uri?.text).toContain("代表値 3 個");
-    expect(uri?.text).toContain("正規化");
+    expect(uri?.text).toContain("代表値 11 個");
+    expect(uri?.text).toContain("パーセントエンコード");
     const verifier = unchecked.find((u) => u.category === "型の抽象" && u.target === "CodeVerifier");
     expect(verifier?.text).toContain("長さ 43 から 128");
   });

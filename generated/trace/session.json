@@ -1,7 +1,7 @@
 {
-  "format": "saniwa-trace/1",
+  "format": "saniwa-trace/2",
   "module": "session",
-  "hash": "sha256:97e3aa4d639000ac81b3b69f7952f3fc97582eb81db2e5bd32e71165f5b1b52c",
+  "hash": "sha256:2c7f0abe86961f36bb7fbf0ad80a33a014c30e7b3740c59d4646c5a1274db7d1",
   "documents": [
     {
       "id": "oidc-core",
@@ -9,8 +9,22 @@
       "version": "errata set 2 (2023-12-15)",
       "url": "https://openid.net/specs/openid-connect-core-1_0.html",
       "keywordNotice": {
+        "kind": "declared",
         "section": "1.1",
         "url": "https://openid.net/specs/openid-connect-core-1_0.html#rnc",
+        "quote": "in this document are to be interpreted as described in RFC 2119",
+        "quoteVerified": true
+      }
+    },
+    {
+      "id": "oidc-dcr",
+      "title": "OpenID Connect Dynamic Client Registration 1.0",
+      "version": "errata set 2 (2023-12-15)",
+      "url": "https://openid.net/specs/openid-connect-registration-1_0.html",
+      "keywordNotice": {
+        "kind": "declared",
+        "section": "1.1",
+        "url": "https://openid.net/specs/openid-connect-registration-1_0.html#rnc",
         "quote": "in this document are to be interpreted as described in RFC 2119",
         "quoteVerified": true
       }
@@ -21,10 +35,22 @@
       "version": "Final (2022-12-02)、版番号の記載なし",
       "url": "https://openid.net/specs/openid-connect-prompt-create-1_0.html",
       "keywordNotice": {
+        "kind": "declared",
         "section": "2",
         "url": "https://openid.net/specs/openid-connect-prompt-create-1_0.html#name-requirements-notation-and-c",
         "quote": "are to be interpreted as described in RFC 2119.",
         "quoteVerified": true
+      }
+    },
+    {
+      "id": "rfc3986",
+      "title": "RFC 3986",
+      "version": "RFC 3986",
+      "url": "https://www.rfc-editor.org/rfc/rfc3986.html",
+      "keywordNotice": {
+        "kind": "none",
+        "url": "https://www.rfc-editor.org/rfc/rfc3986.html",
+        "note": "全文を確認し、強さの語を RFC 2119 で解釈するという宣言は無い。小文字の must と should は、強さの語として扱わない"
       }
     },
     {
@@ -33,6 +59,7 @@
       "version": "RFC 6749",
       "url": "https://www.rfc-editor.org/rfc/rfc6749.html",
       "keywordNotice": {
+        "kind": "declared",
         "section": "1.9",
         "url": "https://www.rfc-editor.org/rfc/rfc6749.html#section-1.9",
         "quote": "are to be interpreted as described in [RFC2119]",
@@ -45,9 +72,36 @@
       "version": "RFC 7636",
       "url": "https://www.rfc-editor.org/rfc/rfc7636.html",
       "keywordNotice": {
+        "kind": "declared",
         "section": "2",
         "url": "https://www.rfc-editor.org/rfc/rfc7636.html#section-2",
         "quote": "interpreted with their natural language meanings",
+        "quoteVerified": true
+      }
+    },
+    {
+      "id": "rfc8252",
+      "title": "RFC 8252",
+      "version": "RFC 8252",
+      "url": "https://www.rfc-editor.org/rfc/rfc8252.html",
+      "keywordNotice": {
+        "kind": "declared",
+        "section": "2",
+        "url": "https://www.rfc-editor.org/rfc/rfc8252.html#section-2",
+        "quote": "BCP 14 [RFC2119] [RFC8174] when, and only when, they appear in all capitals, as shown here.",
+        "quoteVerified": true
+      }
+    },
+    {
+      "id": "rfc9110",
+      "title": "RFC 9110",
+      "version": "RFC 9110",
+      "url": "https://www.rfc-editor.org/rfc/rfc9110.html",
+      "keywordNotice": {
+        "kind": "declared",
+        "section": "2.2",
+        "url": "https://www.rfc-editor.org/rfc/rfc9110.html#section-2.2",
+        "quote": "when, and only when, they appear in all capitals, as shown here.",
         "quoteVerified": true
       }
     },
@@ -57,6 +111,7 @@
       "version": "RFC 9700",
       "url": "https://www.rfc-editor.org/rfc/rfc9700.html",
       "keywordNotice": {
+        "kind": "declared",
         "section": "1.2",
         "url": "https://www.rfc-editor.org/rfc/rfc9700.html#section-1.2",
         "quote": "when, and only when, they appear in all capitals, as shown here.",
@@ -721,6 +776,30 @@
       "mutants": []
     },
     {
+      "id": "oidc-core/redirect-uri/alternate-scheme",
+      "title": "redirect_uri は、ネイティブアプリへのコールバックなどの別のスキームを使ってよい",
+      "document": "oidc-core",
+      "section": "3.1.2.1",
+      "url": "https://openid.net/specs/openid-connect-core-1_0.html#AuthRequest",
+      "keyword": "MAY",
+      "obligation": "任意",
+      "quote": "The Redirection URI MAY use an alternate scheme, such as one that is intended to identify a callback into a native application.",
+      "quoteVerified": true,
+      "subject": "明示なし",
+      "condition": "なし",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/registration/native-scheme-has-period",
+        "session/registration/web-no-custom-scheme"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "mutants": []
+    },
+    {
       "id": "oidc-core/redirect-uri/exact-match",
       "title": "redirect_uri は登録値のいずれかと完全に一致させる",
       "document": "oidc-core",
@@ -742,11 +821,37 @@
       ],
       "notCountedConstraints": [],
       "invariants": [
-        "session/invariant/invalid-destination-not-redirected"
+        "session/invariant/invalid-destination-not-redirected",
+        "session/invariant/redirect-uri-allowed"
       ],
       "mutants": [
+        "ignoreHostDifference",
+        "ignorePathDifference",
         "looseRedirectMatch"
       ]
+    },
+    {
+      "id": "oidc-core/redirect-uri/http-confidential",
+      "title": "機密クライアントは、OP が許せば http の redirect_uri を使ってよい",
+      "document": "oidc-core",
+      "section": "3.1.2.1",
+      "url": "https://openid.net/specs/openid-connect-core-1_0.html#AuthRequest",
+      "keyword": "MAY",
+      "obligation": "任意",
+      "quote": "it MAY use the http scheme, provided that the Client Type is confidential",
+      "quoteVerified": true,
+      "subject": "明示なし",
+      "condition": "Client Type が confidential で、OP がこの場合の http Redirection URI を許可するとき (原文『provided the OP allows the use of http Redirection URIs in this case』)",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/registration/web-no-http"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "mutants": []
     },
     {
       "id": "oidc-core/redirect-uri/https",
@@ -765,7 +870,36 @@
       "checkedByItems": false,
       "notApplied": null,
       "constraints": [
-        "session/redirect-uri/scheme-and-fragment"
+        "session/registration/web-no-http"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [
+        "session/invariant/web-secure-scheme"
+      ],
+      "mutants": [
+        "registerWebHttp"
+      ]
+    },
+    {
+      "id": "oidc-core/redirect-uri/native-http",
+      "title": "ネイティブアプリは localhost かループバックの IP リテラルで http を使ってよい",
+      "document": "oidc-core",
+      "section": "3.1.2.1",
+      "url": "https://openid.net/specs/openid-connect-core-1_0.html#AuthRequest",
+      "keyword": "MAY",
+      "obligation": "任意",
+      "quote": "Also, if the Client is a native application, it MAY use the http scheme with localhost",
+      "quoteVerified": true,
+      "subject": "RP",
+      "condition": "クライアントがネイティブアプリのとき。ホスト名は localhost か IP の loopback リテラル 127.0.0.1、[::1]",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/redirect-uri/http-loopback",
+        "session/redirect-uri/loopback-hosts",
+        "session/registration/native-http-loopback-only"
       ],
       "notCountedConstraints": [],
       "invariants": [],
@@ -866,6 +1000,7 @@
         "session/invariant/exchange-bound"
       ],
       "mutants": [
+        "exchangePortDifference",
         "ignoreClientBinding",
         "ignoreExpiry",
         "ignoreRedirectBinding",
@@ -934,6 +1069,7 @@
       ],
       "mutants": [
         "allowCodeReuse",
+        "exchangePortDifference",
         "ignoreClientBinding",
         "ignoreExpiry",
         "ignoreRedirectBinding",
@@ -993,6 +1129,7 @@
         "session/invariant/exchange-bound"
       ],
       "mutants": [
+        "exchangePortDifference",
         "ignoreClientBinding",
         "ignoreExpiry",
         "ignoreRedirectBinding",
@@ -1044,6 +1181,222 @@
       "checkedByItems": true,
       "notApplied": null,
       "constraints": [],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "mutants": []
+    },
+    {
+      "id": "oidc-dcr/application-type/default-web",
+      "title": "application_type を省略したときの既定は web とする",
+      "document": "oidc-dcr",
+      "section": "2",
+      "url": "https://openid.net/specs/openid-connect-registration-1_0.html#ClientMetadata",
+      "keyword": "語なし",
+      "obligation": "記述",
+      "quote": "The default, if omitted, is web.",
+      "quoteVerified": true,
+      "subject": "明示なし",
+      "condition": "application_type が省略されたとき",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/registration/application-type-default"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "mutants": []
+    },
+    {
+      "id": "oidc-dcr/application-type/native-extra-constraints",
+      "title": "認可サーバーはネイティブクライアントに追加の制約を課してよい",
+      "document": "oidc-dcr",
+      "section": "2",
+      "url": "https://openid.net/specs/openid-connect-registration-1_0.html#ClientMetadata",
+      "keyword": "MAY",
+      "obligation": "任意",
+      "quote": "Authorization Servers MAY place additional constraints on Native Clients",
+      "quoteVerified": true,
+      "subject": "OP",
+      "condition": "Native Client",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/registration/native-scheme-has-period"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "mutants": []
+    },
+    {
+      "id": "oidc-dcr/application-type/native-schemes",
+      "title": "ネイティブクライアントは独自スキームか http のループバックだけを登録する",
+      "document": "oidc-dcr",
+      "section": "2",
+      "url": "https://openid.net/specs/openid-connect-registration-1_0.html#ClientMetadata",
+      "keyword": "MUST",
+      "obligation": "必須",
+      "quote": "Native Clients MUST only register redirect_uris using custom URI schemes or loopback URLs using the http scheme",
+      "quoteVerified": true,
+      "subject": "RP",
+      "condition": "application_type が native のとき。loopback URL のホスト名は localhost か 127.0.0.1、[::1]",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/redirect-uri/loopback-hosts",
+        "session/registration/native-http-loopback-only"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "mutants": []
+    },
+    {
+      "id": "oidc-dcr/application-type/reject-http",
+      "title": "認可サーバーは http の redirect_uri を拒否してよい",
+      "document": "oidc-dcr",
+      "section": "2",
+      "url": "https://openid.net/specs/openid-connect-registration-1_0.html#ClientMetadata",
+      "keyword": "MAY",
+      "obligation": "任意",
+      "quote": "Authorization Servers MAY reject Redirection URI values using the http scheme",
+      "quoteVerified": true,
+      "subject": "OP",
+      "condition": "Native Client の loopback の場合を除く (原文『other than the loopback case for Native Clients』)",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/registration/web-no-http"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "mutants": []
+    },
+    {
+      "id": "oidc-dcr/application-type/verify-constraints",
+      "title": "認可サーバーは登録された redirect_uris がすべて制約に適合することを確認する",
+      "document": "oidc-dcr",
+      "section": "2",
+      "url": "https://openid.net/specs/openid-connect-registration-1_0.html#ClientMetadata",
+      "keyword": "MUST",
+      "obligation": "必須",
+      "quote": "The Authorization Server MUST verify that all the registered redirect_uris conform to these constraints",
+      "quoteVerified": true,
+      "subject": "OP",
+      "condition": "登録された全 redirect_uris に対して。constraints は直前の application_type の制約",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/registration/no-fragment",
+        "session/registration/uri-interpretable"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [
+        "session/invariant/web-secure-scheme"
+      ],
+      "mutants": [
+        "registerWebHttp"
+      ]
+    },
+    {
+      "id": "oidc-dcr/application-type/web-https",
+      "title": "Implicit Grant を使う web クライアントは https の redirect_uri だけを登録する",
+      "document": "oidc-dcr",
+      "section": "2",
+      "url": "https://openid.net/specs/openid-connect-registration-1_0.html#ClientMetadata",
+      "keyword": "MUST",
+      "obligation": "必須",
+      "quote": "Web Clients using the OAuth Implicit Grant Type MUST only register URLs using the https scheme as redirect_uris",
+      "quoteVerified": true,
+      "subject": "RP",
+      "condition": "application_type が web で、OAuth Implicit Grant を使うとき",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/registration/web-no-http"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "mutants": []
+    },
+    {
+      "id": "oidc-dcr/application-type/web-no-localhost",
+      "title": "Implicit Grant を使う web クライアントは localhost をホスト名に使わない",
+      "document": "oidc-dcr",
+      "section": "2",
+      "url": "https://openid.net/specs/openid-connect-registration-1_0.html#ClientMetadata",
+      "keyword": "MUST NOT",
+      "obligation": "必須",
+      "quote": "they MUST NOT use localhost as the hostname",
+      "quoteVerified": true,
+      "subject": "RP",
+      "condition": "同上 (Implicit Grant を使う web クライアント)",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": "Implicit Grant を使う web クライアントに限る要求で、RP が主体である。モデルにグラント種別が無いため適用しない。web クライアントのホスト名の localhost は、設計判断により制限しない。",
+      "constraints": [],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "mutants": []
+    },
+    {
+      "id": "oidc-dcr/redirect-uris/exact-match",
+      "title": "登録した redirect_uri は、認可リクエストの redirect_uri と完全に一致させる",
+      "document": "oidc-dcr",
+      "section": "2",
+      "url": "https://openid.net/specs/openid-connect-registration-1_0.html#ClientMetadata",
+      "keyword": "MUST",
+      "obligation": "必須",
+      "quote": "registered Redirection URI values MUST exactly match the redirect_uri parameter value used in each Authorization Request",
+      "quoteVerified": true,
+      "subject": "明示なし",
+      "condition": "各認可リクエスト。登録値のうち1つが一致する",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/redirect-uri/exact-match"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [
+        "session/invariant/redirect-uri-allowed"
+      ],
+      "mutants": [
+        "ignoreHostDifference",
+        "ignorePathDifference"
+      ]
+    },
+    {
+      "id": "oidc-dcr/redirect-uris/required",
+      "title": "redirect_uris を登録する",
+      "document": "oidc-dcr",
+      "section": "2",
+      "url": "https://openid.net/specs/openid-connect-registration-1_0.html#ClientMetadata",
+      "keyword": "REQUIRED",
+      "obligation": "必須",
+      "quote": "REQUIRED. Array of Redirection URI values used by the Client",
+      "quoteVerified": true,
+      "subject": "RP",
+      "condition": "redirect_uris メタデータ",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/registration/redirect-uris-present"
+      ],
       "notCountedConstraints": [],
       "invariants": [],
       "mutants": []
@@ -1104,6 +1457,144 @@
       ]
     },
     {
+      "id": "rfc3986/comparison/simple-string-codepoint",
+      "title": "文字列の比較はコードポイントごとに行う",
+      "document": "rfc3986",
+      "section": "6.2.1",
+      "url": "https://www.rfc-editor.org/rfc/rfc3986.html#section-6.2.1",
+      "keyword": "語なし",
+      "obligation": "記述",
+      "quote": "In practical terms, character-by-character comparisons should be done codepoint-by-codepoint",
+      "quoteVerified": true,
+      "subject": "その他",
+      "condition": "文字ごとの比較を行うとき (Simple String Comparison)",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/redirect-uri/exact-match"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "mutants": []
+    },
+    {
+      "id": "rfc3986/comparison/simple-string-identical",
+      "title": "文字列として同一の URI は同等である",
+      "document": "rfc3986",
+      "section": "6.2.1",
+      "url": "https://www.rfc-editor.org/rfc/rfc3986.html#section-6.2.1",
+      "keyword": "語なし",
+      "obligation": "記述",
+      "quote": "If two URIs, when considered as character strings, are identical, then it is safe to conclude that they are equivalent.",
+      "quoteVerified": true,
+      "subject": "その他",
+      "condition": "2つの URI を文字列として比べるとき (Simple String Comparison)",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/redirect-uri/exact-match"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "mutants": []
+    },
+    {
+      "id": "rfc3986/host/case-insensitive",
+      "title": "ホストは大文字小文字を区別しない",
+      "document": "rfc3986",
+      "section": "3.2.2",
+      "url": "https://www.rfc-editor.org/rfc/rfc3986.html#section-3.2.2",
+      "keyword": "語なし",
+      "obligation": "記述",
+      "quote": "The host subcomponent is case-insensitive.",
+      "quoteVerified": true,
+      "subject": "その他",
+      "condition": "なし",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/registration/uri-interpretable"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "mutants": []
+    },
+    {
+      "id": "rfc3986/host/lowercase-producers",
+      "title": "ホストの登録名と16進アドレスは小文字で生成する",
+      "document": "rfc3986",
+      "section": "3.2.2",
+      "url": "https://www.rfc-editor.org/rfc/rfc3986.html#section-3.2.2",
+      "keyword": "語なし",
+      "obligation": "記述",
+      "quote": "Although host is case-insensitive, producers and normalizers should use lowercase for registered names and hexadecimal",
+      "quoteVerified": true,
+      "subject": "その他",
+      "condition": "ホストの登録名と16進アドレスを生成・正規化するとき",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/registration/uri-interpretable"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "mutants": []
+    },
+    {
+      "id": "rfc3986/scheme/lowercase-canonical",
+      "title": "スキームの正規形は小文字である",
+      "document": "rfc3986",
+      "section": "3.1",
+      "url": "https://www.rfc-editor.org/rfc/rfc3986.html#section-3.1",
+      "keyword": "語なし",
+      "obligation": "記述",
+      "quote": "the canonical form is lowercase and documents that specify schemes must do so with lowercase letters.",
+      "quoteVerified": true,
+      "subject": "その他",
+      "condition": "スキームを定める文書",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/registration/uri-interpretable"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "mutants": []
+    },
+    {
+      "id": "rfc3986/userinfo/user-password-deprecated",
+      "title": "userinfo の user:password 形式は非推奨である",
+      "document": "rfc3986",
+      "section": "3.2.1",
+      "url": "https://www.rfc-editor.org/rfc/rfc3986.html#section-3.2.1",
+      "keyword": "語なし",
+      "obligation": "記述",
+      "quote": "Use of the format \"user:password\" in the userinfo field is deprecated.",
+      "quoteVerified": true,
+      "subject": "その他",
+      "condition": "userinfo に user:password 形式を使うとき",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/registration/no-userinfo"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "mutants": []
+    },
+    {
       "id": "rfc6749/code/bound-to-client-and-redirect",
       "title": "認可コードはクライアント識別子とリダイレクト URI に束縛される",
       "document": "rfc6749",
@@ -1128,6 +1619,7 @@
         "session/invariant/exchange-bound"
       ],
       "mutants": [
+        "exchangePortDifference",
         "ignoreClientBinding",
         "ignoreExpiry",
         "ignoreRedirectBinding",
@@ -1159,6 +1651,7 @@
         "session/invariant/exchange-bound"
       ],
       "mutants": [
+        "exchangePortDifference",
         "ignoreClientBinding",
         "ignoreExpiry",
         "ignoreRedirectBinding",
@@ -1311,6 +1804,36 @@
       "mutants": []
     },
     {
+      "id": "rfc6749/redirect-endpoint/absolute-uri",
+      "title": "リダイレクトエンドポイントの URI は絶対 URI とする",
+      "document": "rfc6749",
+      "section": "3.1.2",
+      "url": "https://www.rfc-editor.org/rfc/rfc6749.html#section-3.1.2",
+      "keyword": "MUST",
+      "obligation": "必須",
+      "quote": "The redirection endpoint URI MUST be an absolute URI as defined by [RFC3986] Section 4.3.",
+      "quoteVerified": true,
+      "subject": "明示なし",
+      "condition": "なし",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/redirect-uri/absolute",
+        "session/redirect-uri/interpretation",
+        "session/registration/uri-interpretable"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [
+        "session/invariant/redirect-uri-allowed"
+      ],
+      "mutants": [
+        "ignoreHostDifference",
+        "ignorePathDifference"
+      ]
+    },
+    {
       "id": "rfc6749/redirect-endpoint/no-fragment",
       "title": "リダイレクトエンドポイントにフラグメントを含めない",
       "document": "rfc6749",
@@ -1327,7 +1850,7 @@
       "checkedByItems": false,
       "notApplied": null,
       "constraints": [
-        "session/redirect-uri/scheme-and-fragment"
+        "session/registration/no-fragment"
       ],
       "notCountedConstraints": [],
       "invariants": [],
@@ -1350,7 +1873,7 @@
       "checkedByItems": false,
       "notApplied": null,
       "constraints": [
-        "session/registration/redirect-uris"
+        "session/registration/clients"
       ],
       "notCountedConstraints": [],
       "invariants": [
@@ -1377,7 +1900,7 @@
       "checkedByItems": false,
       "notApplied": null,
       "constraints": [
-        "session/redirect-uri/scheme-and-fragment"
+        "session/registration/web-no-http"
       ],
       "notCountedConstraints": [],
       "invariants": [],
@@ -1616,6 +2139,7 @@
         "session/invariant/exchange-bound"
       ],
       "mutants": [
+        "exchangePortDifference",
         "ignoreClientBinding",
         "ignoreExpiry",
         "ignoreRedirectBinding",
@@ -1653,6 +2177,7 @@
       ],
       "mutants": [
         "allowCodeReuse",
+        "exchangePortDifference",
         "ignoreClientBinding",
         "ignoreExpiry",
         "ignoreRedirectBinding",
@@ -1714,6 +2239,7 @@
         "session/invariant/exchange-bound"
       ],
       "mutants": [
+        "exchangePortDifference",
         "ignoreClientBinding",
         "ignoreExpiry",
         "ignoreRedirectBinding",
@@ -1809,6 +2335,7 @@
         "session/invariant/exchange-bound"
       ],
       "mutants": [
+        "exchangePortDifference",
         "ignoreClientBinding",
         "ignoreExpiry",
         "ignoreRedirectBinding",
@@ -2023,11 +2550,448 @@
         "session/invariant/exchange-bound"
       ],
       "mutants": [
+        "exchangePortDifference",
         "ignoreClientBinding",
         "ignoreExpiry",
         "ignoreRedirectBinding",
         "ignoreVerifier"
       ]
+    },
+    {
+      "id": "rfc8252/claimed-https/prefer",
+      "title": "可能なら claimed https を使う",
+      "document": "rfc8252",
+      "section": "7.2",
+      "url": "https://www.rfc-editor.org/rfc/rfc8252.html#section-7.2",
+      "keyword": "SHOULD",
+      "obligation": "推奨",
+      "quote": "native apps SHOULD use them over the other options where possible",
+      "quoteVerified": true,
+      "subject": "RP",
+      "condition": "可能な場合 (where possible)。claimed https スキーム URI を使える場合",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/registration/native-http-loopback-only"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "mutants": []
+    },
+    {
+      "id": "rfc8252/claimed-https/record-client-type",
+      "title": "claimed https の URI だけでは種別を区別できないため、登録時にクライアントの種別を記録する",
+      "document": "rfc8252",
+      "section": "7.2",
+      "url": "https://www.rfc-editor.org/rfc/rfc8252.html#section-7.2",
+      "keyword": "REQUIRED",
+      "obligation": "必須",
+      "quote": "it is REQUIRED in Section 8.4 that the client type be recorded during client registration",
+      "quoteVerified": true,
+      "subject": "明示なし",
+      "condition": "redirect URI だけでは public native app client と confidential web client を区別できないため",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/registration/clients"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [
+        "session/invariant/redirect-uri-allowed"
+      ],
+      "mutants": [
+        "ignoreHostDifference",
+        "ignorePathDifference"
+      ]
+    },
+    {
+      "id": "rfc8252/loopback/any-port",
+      "title": "ループバックの redirect URI で任意のポートを許す",
+      "document": "rfc8252",
+      "section": "7.3",
+      "url": "https://www.rfc-editor.org/rfc/rfc8252.html#section-7.3",
+      "keyword": "MUST",
+      "obligation": "必須",
+      "quote": "The authorization server MUST allow any port to be specified at the time of the request for loopback IP redirect URIs",
+      "quoteVerified": true,
+      "subject": "OP",
+      "condition": "loopback IP の redirect URI",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/redirect-uri/http-loopback",
+        "session/redirect-uri/loopback-hosts",
+        "session/redirect-uri/loopback-port-exception"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [
+        "session/invariant/port-varies-only-native-loopback",
+        "session/invariant/redirect-uri-allowed"
+      ],
+      "mutants": [
+        "ignoreHostDifference",
+        "ignorePathDifference",
+        "loopbackAnyScheme",
+        "webPortException"
+      ]
+    },
+    {
+      "id": "rfc8252/loopback/bind-both",
+      "title": "クライアントは IPv4 と IPv6 の両方でループバックへの束縛を試みる",
+      "document": "rfc8252",
+      "section": "7.3",
+      "url": "https://www.rfc-editor.org/rfc/rfc8252.html#section-7.3",
+      "keyword": "RECOMMENDED",
+      "obligation": "推奨",
+      "quote": "It is RECOMMENDED that clients attempt to bind to the loopback interface using both IPv4 and IPv6",
+      "quoteVerified": true,
+      "subject": "RP",
+      "condition": "なし。文は使える方を使う、と続く",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": "RECOMMENDED で RP が主体である。ループバックへの束縛はクライアントの動作で、OP の動作ではない。",
+      "constraints": [],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "mutants": []
+    },
+    {
+      "id": "rfc8252/loopback/ip-version",
+      "title": "クライアントは特定の IP のバージョンを仮定しない",
+      "document": "rfc8252",
+      "section": "7.3",
+      "url": "https://www.rfc-editor.org/rfc/rfc8252.html#section-7.3",
+      "keyword": "SHOULD NOT",
+      "obligation": "推奨",
+      "quote": "Clients SHOULD NOT assume that the device supports a particular version of the Internet Protocol",
+      "quoteVerified": true,
+      "subject": "RP",
+      "condition": "なし",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": "SHOULD NOT で RP が主体である。クライアントが IP のバージョンを仮定しないことはクライアントの動作で、OP の動作ではない。",
+      "constraints": [],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "mutants": []
+    },
+    {
+      "id": "rfc8252/loopback/listen-only-loopback",
+      "title": "ループバックのインターフェースだけで待ち受ける",
+      "document": "rfc8252",
+      "section": "8.3",
+      "url": "https://www.rfc-editor.org/rfc/rfc8252.html#section-8.3",
+      "keyword": "語なし",
+      "obligation": "記述",
+      "quote": "Clients should listen on the loopback network interface only, in order to avoid interference by other network actors.",
+      "quoteVerified": true,
+      "subject": "RP",
+      "condition": "loopback redirect",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": "語なしで RP が主体である。ループバックのインターフェースだけで待ち受けることはクライアントの動作で、OP の動作ではない。",
+      "constraints": [],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "mutants": []
+    },
+    {
+      "id": "rfc8252/loopback/localhost-discouraged",
+      "title": "localhost を redirect URI に使うことは推奨しない",
+      "document": "rfc8252",
+      "section": "8.3",
+      "url": "https://www.rfc-editor.org/rfc/rfc8252.html#section-8.3",
+      "keyword": "NOT RECOMMENDED",
+      "obligation": "推奨",
+      "quote": "the use of localhost is NOT RECOMMENDED",
+      "quoteVerified": true,
+      "subject": "明示なし",
+      "condition": "redirect URI に localhost を使うとき (loopback IP リテラルとの比較)",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/redirect-uri/localhost-name",
+        "session/registration/native-localhost-warned"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "mutants": []
+    },
+    {
+      "id": "rfc8252/native/registered-as-native",
+      "title": "ネイティブアプリはネイティブとして登録する",
+      "document": "rfc8252",
+      "section": "8.4",
+      "url": "https://www.rfc-editor.org/rfc/rfc8252.html#section-8.4",
+      "keyword": "MUST",
+      "obligation": "必須",
+      "quote": "they MUST be registered with the authorization server as such",
+      "quoteVerified": true,
+      "subject": "RP",
+      "condition": "ネイティブアプリは public client に分類される。ただしインスタンスごとの秘密を払い出す Dynamic Client Registration のような仕組みを使う場合を除く",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/registration/clients"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "mutants": []
+    },
+    {
+      "id": "rfc8252/private-use-scheme/reverse-domain",
+      "title": "独自スキームは、管理するドメイン名を逆順にしたものにする",
+      "document": "rfc8252",
+      "section": "7.1",
+      "url": "https://www.rfc-editor.org/rfc/rfc8252.html#section-7.1",
+      "keyword": "MUST",
+      "obligation": "必須",
+      "quote": "apps MUST use a URI scheme based on a domain name under their control, expressed in reverse order",
+      "quoteVerified": true,
+      "subject": "RP",
+      "condition": "アプリに対応づける URI スキームを選ぶとき (文頭は『When choosing a URI scheme to associate with the app,』)",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/registration/native-scheme-has-period"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "mutants": []
+    },
+    {
+      "id": "rfc8252/registration/complete-redirect-uri",
+      "title": "認可サーバーはパスを含む完全な redirect URI の登録を求める",
+      "document": "rfc8252",
+      "section": "8.4",
+      "url": "https://www.rfc-editor.org/rfc/rfc8252.html#section-8.4",
+      "keyword": "MUST",
+      "obligation": "必須",
+      "quote": "Authorization servers MUST require clients to register their complete redirect URI (including the path component)",
+      "quoteVerified": true,
+      "subject": "OP",
+      "condition": "登録済みと完全一致しない redirect URI の認可リクエストは拒否する。例外は loopback redirect (ポートだけ可変)",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/redirect-uri/exact-match",
+        "session/redirect-uri/loopback-port-exception"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [
+        "session/invariant/redirect-uri-allowed"
+      ],
+      "mutants": [
+        "ignoreHostDifference",
+        "ignorePathDifference"
+      ]
+    },
+    {
+      "id": "rfc8252/registration/enforce-reverse-domain",
+      "title": "独自スキームが逆順のドメイン名であることを強制する",
+      "document": "rfc8252",
+      "section": "8.4",
+      "url": "https://www.rfc-editor.org/rfc/rfc8252.html#section-8.4",
+      "keyword": "SHOULD",
+      "obligation": "推奨",
+      "quote": "authorization servers SHOULD enforce the requirement in Section 7.1 that clients use schemes",
+      "quoteVerified": true,
+      "subject": "OP",
+      "condition": "独自 (private-use) URI スキームの redirect",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/registration/native-scheme-has-period"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "mutants": []
+    },
+    {
+      "id": "rfc8252/registration/loopback-exact-except-port",
+      "title": "ループバックはポート以外が完全一致であること",
+      "document": "rfc8252",
+      "section": "8.4",
+      "url": "https://www.rfc-editor.org/rfc/rfc8252.html#section-8.4",
+      "keyword": "語なし",
+      "obligation": "記述",
+      "quote": "the exception is loopback redirects, where an exact match is required except for the port URI component.",
+      "quoteVerified": true,
+      "subject": "明示なし",
+      "condition": "loopback redirect",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/redirect-uri/equal-except-port"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [
+        "session/invariant/port-varies-only-native-loopback"
+      ],
+      "mutants": [
+        "loopbackAnyScheme",
+        "webPortException"
+      ]
+    },
+    {
+      "id": "rfc8252/registration/platform-info",
+      "title": "OS 固有の識別情報の登録を求めてよい",
+      "document": "rfc8252",
+      "section": "8.4",
+      "url": "https://www.rfc-editor.org/rfc/rfc8252.html#section-8.4",
+      "keyword": "MAY",
+      "obligation": "任意",
+      "quote": "Authorization servers MAY request the inclusion of other platform-specific information",
+      "quoteVerified": true,
+      "subject": "OP",
+      "condition": "OS がそうした識別機能を持つ場合 (条件は要約由来で原文未照合)",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": "MAY で OP が主体だが、OS 固有の識別情報の登録はモデルに無い。",
+      "constraints": [],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "mutants": []
+    },
+    {
+      "id": "rfc8252/registration/record-client-type",
+      "title": "認可サーバーは登録内容にクライアントの種別を記録する",
+      "document": "rfc8252",
+      "section": "8.4",
+      "url": "https://www.rfc-editor.org/rfc/rfc8252.html#section-8.4",
+      "keyword": "MUST",
+      "obligation": "必須",
+      "quote": "Authorization servers MUST record the client type in the client registration details",
+      "quoteVerified": true,
+      "subject": "OP",
+      "condition": "なし。目的は要求を種類に応じて処理するため",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/registration/clients"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [
+        "session/invariant/redirect-uri-allowed"
+      ],
+      "mutants": [
+        "ignoreHostDifference",
+        "ignorePathDifference"
+      ]
+    },
+    {
+      "id": "rfc8252/registration/reject-scheme-without-period",
+      "title": "ピリオドを含まない独自スキームを拒否する",
+      "document": "rfc8252",
+      "section": "8.4",
+      "url": "https://www.rfc-editor.org/rfc/rfc8252.html#section-8.4",
+      "keyword": "SHOULD",
+      "obligation": "推奨",
+      "quote": "any private-use URI scheme that doesn't contain a period character (\".\") SHOULD be rejected",
+      "quoteVerified": true,
+      "subject": "明示なし",
+      "condition": "独自スキームにピリオドが無いとき (At a minimum)",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/registration/native-scheme-has-period"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "mutants": []
+    },
+    {
+      "id": "rfc9110/userinfo/recipient-treat-as-error",
+      "title": "受信者は userinfo の存在を誤りとして扱う",
+      "document": "rfc9110",
+      "section": "4.2.4",
+      "url": "https://www.rfc-editor.org/rfc/rfc9110.html#section-4.2.4",
+      "keyword": "SHOULD",
+      "obligation": "推奨",
+      "quote": "a recipient SHOULD parse for userinfo and treat its presence as an error;",
+      "quoteVerified": true,
+      "subject": "その他",
+      "condition": "信頼できない出所の http / https の URI 参照を使う前",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/registration/no-userinfo"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "mutants": []
+    },
+    {
+      "id": "rfc9110/userinfo/sender-must-not-generate",
+      "title": "送信者は http と https の URI に userinfo を生成しない",
+      "document": "rfc9110",
+      "section": "4.2.4",
+      "url": "https://www.rfc-editor.org/rfc/rfc9110.html#section-4.2.4",
+      "keyword": "MUST NOT",
+      "obligation": "必須",
+      "quote": "A sender MUST NOT generate the userinfo subcomponent (and its \"@\" delimiter) when an \"http\" or \"https\" URI reference",
+      "quoteVerified": true,
+      "subject": "その他",
+      "condition": "http / https の URI 参照をメッセージ内で生成するとき",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": "主体が送信者で、OP への要求ではない。OP は redirect_uri を受け取る側であり、登録と照合で userinfo を拒否する。この拒否は、userinfo を拒否する設計判断が扱う。",
+      "constraints": [],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "mutants": []
+    },
+    {
+      "id": "rfc9110/userinfo/user-password-deprecated",
+      "title": "http と https の URI の user:password 形式は非推奨である",
+      "document": "rfc9110",
+      "section": "4.2.4",
+      "url": "https://www.rfc-editor.org/rfc/rfc9110.html#section-4.2.4",
+      "keyword": "語なし",
+      "obligation": "記述",
+      "quote": "the use of the format \"user:password\" is deprecated.",
+      "quoteVerified": true,
+      "subject": "その他",
+      "condition": "http / https の URI の userinfo に user:password 形式を使うとき",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/registration/no-userinfo"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "mutants": []
     },
     {
       "id": "rfc9700/authorization-response/no-unencrypted",
@@ -2046,11 +3010,15 @@
       "checkedByItems": false,
       "notApplied": null,
       "constraints": [
-        "session/redirect-uri/scheme-and-fragment"
+        "session/registration/web-no-http"
       ],
       "notCountedConstraints": [],
-      "invariants": [],
-      "mutants": []
+      "invariants": [
+        "session/invariant/web-secure-scheme"
+      ],
+      "mutants": [
+        "registerWebHttp"
+      ]
     },
     {
       "id": "rfc9700/redirect-uri/exact-equal",
@@ -2073,9 +3041,12 @@
       ],
       "notCountedConstraints": [],
       "invariants": [
-        "session/invariant/invalid-destination-not-redirected"
+        "session/invariant/invalid-destination-not-redirected",
+        "session/invariant/redirect-uri-allowed"
       ],
       "mutants": [
+        "ignoreHostDifference",
+        "ignorePathDifference",
         "looseRedirectMatch"
       ]
     },
@@ -2096,16 +3067,52 @@
       "checkedByItems": false,
       "notApplied": null,
       "constraints": [
-        "session/redirect-uri/exact-match"
+        "session/redirect-uri/exact-match",
+        "session/redirect-uri/loopback-port-exception"
       ],
       "notCountedConstraints": [
         "session/model/redirect-uri-representatives"
       ],
       "invariants": [
-        "session/invariant/invalid-destination-not-redirected"
+        "session/invariant/invalid-destination-not-redirected",
+        "session/invariant/redirect-uri-allowed"
       ],
       "mutants": [
+        "ignoreHostDifference",
+        "ignorePathDifference",
         "looseRedirectMatch"
+      ]
+    },
+    {
+      "id": "rfc9700/redirect-uri/localhost-port",
+      "title": "ネイティブアプリの localhost の URI は、可変のポート番号を許す",
+      "document": "rfc9700",
+      "section": "4.1.3",
+      "url": "https://www.rfc-editor.org/rfc/rfc9700.html#section-4.1.3",
+      "keyword": "MUST",
+      "obligation": "必須",
+      "quote": "the authorization server MUST allow variable port numbers as described in Section 7.3",
+      "quoteVerified": true,
+      "subject": "OP",
+      "condition": "ネイティブアプリが localhost の URI を使うとき",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/redirect-uri/equal-except-port",
+        "session/redirect-uri/loopback-port-exception"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [
+        "session/invariant/port-varies-only-native-loopback",
+        "session/invariant/redirect-uri-allowed"
+      ],
+      "mutants": [
+        "ignoreHostDifference",
+        "ignorePathDifference",
+        "loopbackAnyScheme",
+        "webPortException"
       ]
     },
     {
@@ -2125,11 +3132,16 @@
       "checkedByItems": false,
       "notApplied": null,
       "constraints": [
-        "session/redirect-uri/scheme-and-fragment"
+        "session/registration/native-http-loopback-only",
+        "session/registration/web-no-http"
       ],
       "notCountedConstraints": [],
-      "invariants": [],
-      "mutants": []
+      "invariants": [
+        "session/invariant/web-secure-scheme"
+      ],
+      "mutants": [
+        "registerWebHttp"
+      ]
     }
   ],
   "decisions": [
@@ -2169,6 +3181,19 @@
       ],
       "constraints": [
         "session/cancel/access-denied"
+      ],
+      "invariants": []
+    },
+    {
+      "id": "saniwa/client/application-type-not-client-type",
+      "title": "application_type を client type と混ぜない",
+      "reason": "application_type (web、native) は、クライアントのアプリの種類である。RFC 6749 の機密クライアントと公開クライアントの区別 (client type) とは別の概念である。ネイティブアプリは公開クライアントに分類されるが、2つを同じ値で表すと、公開クライアントの web アプリや、インスタンスごとの秘密を払い出されたネイティブアプリを表せない。saniwa は2つを混ぜず、application_type だけをモデルに持つ。",
+      "relates": [
+        "oidc-dcr/application-type/native-schemes"
+      ],
+      "constraints": [
+        "session/registration/application-type-default",
+        "session/registration/clients"
       ],
       "invariants": []
     },
@@ -2281,6 +3306,25 @@
       "invariants": []
     },
     {
+      "id": "saniwa/model/uri-parts-representatives",
+      "title": "redirect_uri の解釈を代表の値と部品の対応表で検査する",
+      "reason": "Quint は URI の解釈を直接表せないため、検査には代表の redirect_uri と、その部品 (スキーム、ホスト、ポート、パス、クエリ) の対応表を使う。対応表が参照実装の解釈と一致することは、モデル検査の外で検証する。",
+      "relates": [],
+      "constraints": [
+        "session/model/localhost-name-table",
+        "session/model/scheme-label-count-table",
+        "session/model/uri-fragment-representatives",
+        "session/model/uri-host-representatives",
+        "session/model/uri-parse-table",
+        "session/model/uri-path-representatives",
+        "session/model/uri-port-representatives",
+        "session/model/uri-query-representatives",
+        "session/model/uri-scheme-representatives",
+        "session/model/uri-userinfo-representatives"
+      ],
+      "invariants": []
+    },
+    {
       "id": "saniwa/operation/order",
       "title": "操作の順序",
       "reason": "操作の順序は create、select_account、login、consent とする。確認した節 (Core 3.1.2.1 から 3.1.2.3 と prompt=create の仕様) に順序の規定が見当たらないため、saniwa が決めた。",
@@ -2365,24 +3409,238 @@
       "invariants": []
     },
     {
-      "id": "saniwa/redirect-uri/no-custom-scheme",
-      "title": "独自スキームの redirect_uri を許さない",
-      "reason": "独自スキームの redirect_uri を禁じる要求は、取得した要求に無い。クライアントの種別 (ウェブとネイティブ) が未実装のため、saniwa は今のところ独自スキームを例外なく許さない。",
+      "id": "saniwa/redirect-uri/http-follow-rfc9700",
+      "title": "http の redirect_uri は、より厳しい RFC 9700 に従って許さない",
+      "reason": "OpenID Connect Core 1.0 の 3.1.2.1 は、機密クライアントに、OP が許せば http の redirect_uri を MAY で認める。RFC 9700 の 2.6 は、ネイティブクライアントのループバックを除いて、http スキームの redirect_uri を許すことを MUST NOT で禁じる。2つは食い違う。saniwa は、より厳しい RFC 9700 に従い、機密クライアントにも http を許さない。",
       "relates": [
-        "rfc6749/redirect-endpoint/tls"
+        "oidc-core/redirect-uri/http-confidential",
+        "rfc9700/redirect-uri/no-http"
       ],
       "constraints": [
-        "session/redirect-uri/scheme-and-fragment"
+        "session/registration/web-no-http"
       ],
       "invariants": []
     },
     {
-      "id": "saniwa/registration/fixed-redirect-uris",
-      "title": "登録済みの redirect_uri を検査用の固定値とする",
-      "reason": "クライアント c1 には https://client.example/callback を、c2 にはその末尾にスラッシュを足した値を登録する。末尾のスラッシュだけが違う値を、完全一致の検査が区別できるようにするため、saniwa が決めた。",
+      "id": "saniwa/redirect-uri/http-requires-host",
+      "title": "http と https の redirect_uri は、権限部とホストを持つものに限る",
+      "reason": "https:/callback や https:///callback は、RFC 3986 の構文では正しい URI である。しかし http と https の URI は、権限部のホストが送り先を決める。ホストが無いと、ループバックの判定とポートの照合の対象が定まらず、利用者のブラウザが別の送り先に読み替える恐れがある。saniwa は、http と https で権限部かホストが無い URI を、解釈できない URI として拒否する。独自スキームは、権限部やホストが無くてもよい。",
       "relates": [],
       "constraints": [
-        "session/registration/redirect-uris"
+        "session/redirect-uri/interpret",
+        "session/registration/uri-interpretable"
+      ],
+      "invariants": []
+    },
+    {
+      "id": "saniwa/redirect-uri/localhost-allowed-with-warning",
+      "title": "ネイティブクライアントの localhost を許し、警告として集める",
+      "reason": "RFC 8252 の 8.3 は localhost の使用を NOT RECOMMENDED とし、OpenID Connect Core 1.0 の 3.1.2.1 と OpenID Connect Dynamic Client Registration 1.0 の 2 は localhost を明示的に認める。推奨しないが認められているため、saniwa は登録を拒否せず、違反と区別した警告として集める。",
+      "relates": [
+        "oidc-core/redirect-uri/native-http",
+        "oidc-dcr/application-type/native-schemes",
+        "rfc8252/loopback/localhost-discouraged"
+      ],
+      "constraints": [
+        "session/registration/native-localhost-warned"
+      ],
+      "invariants": []
+    },
+    {
+      "id": "saniwa/redirect-uri/localhost-names-warned",
+      "title": "末尾の要素が localhost の名前も、localhost と同じ警告として集める",
+      "reason": "*.localhost の名前 (app.localhost など) は、localhost の下位の名前として、ブラウザがループバックに解決する場合がある。ホストが localhost と等しいときだけ警告すると、app.localhost で警告を回避できる。saniwa は、ホストをピリオドで区切った最後の要素が localhost のときも、localhost と同じ警告として集める。ネイティブクライアントの http では、これらをループバックの表記に含めないため、登録を拒否する。https と独自スキームでは、ポートの例外の対象にならず、完全一致だけで照合する。",
+      "relates": [
+        "rfc8252/loopback/any-port",
+        "rfc8252/loopback/localhost-discouraged"
+      ],
+      "constraints": [
+        "session/redirect-uri/localhost-name",
+        "session/registration/native-localhost-warned"
+      ],
+      "invariants": []
+    },
+    {
+      "id": "saniwa/redirect-uri/localhost-port-exception",
+      "title": "localhost にもポート番号の例外を適用する",
+      "reason": "RFC 9700 の 2.1 と 4.1.3 は、ポート番号を無視してよい対象を localhost の URI と書き、RFC 8252 の 7.3 は、任意のポートを許す対象を loopback IP の redirect URI と書く。saniwa は、この2つを合わせて、ネイティブクライアントの http の redirect_uri で、ホストが loopback の IP リテラル (127.0.0.1、[::1]) か localhost のどれかであるものに、ポート番号の例外を適用すると読む。ポートの有無の違いも、ポートの違いとして扱う。スキームを限る理由は、ポートの例外を http のループバックだけに適用する判断が扱う。",
+      "relates": [
+        "rfc8252/loopback/any-port",
+        "rfc8252/loopback/localhost-discouraged",
+        "rfc9700/redirect-uri/exact-match",
+        "rfc9700/redirect-uri/localhost-port"
+      ],
+      "constraints": [
+        "session/redirect-uri/http-loopback",
+        "session/redirect-uri/loopback-hosts",
+        "session/redirect-uri/loopback-port-exception"
+      ],
+      "invariants": [
+        "session/invariant/port-varies-only-native-loopback"
+      ]
+    },
+    {
+      "id": "saniwa/redirect-uri/loopback-exception-http-only",
+      "title": "ポートの例外は、登録側と要求側の両方が http のループバックのときだけ適用する",
+      "reason": "RFC 8252 の 7.3 が任意のポートを許す loopback interface redirection は、http のリダイレクトである。ホストだけを見る判定は、https://127.0.0.1:8443/callback のようなネイティブクライアントの https の登録に、ポートの例外を広げてしまう。saniwa は、ポートの例外を、application_type が native で、登録側と要求側の両方のスキームが http で、ホストがループバックのときだけ適用する。登録時の規則は、https と独自スキームのホストがループバックでも、登録を拒否しない。これらは通常の URI として、ポートまで完全一致で照合する。登録を拒否しないのは、web クライアントが https://127.0.0.1:8443/callback を使う開発の構成と、独自スキームの権限部の使い方を、取得した要求に、これらを禁じるものが無いためである。",
+      "relates": [
+        "rfc8252/loopback/any-port",
+        "rfc8252/registration/loopback-exact-except-port",
+        "rfc9700/redirect-uri/localhost-port",
+        "rfc9700/redirect-uri/no-http"
+      ],
+      "constraints": [
+        "session/redirect-uri/http-loopback",
+        "session/redirect-uri/loopback-port-exception"
+      ],
+      "invariants": [
+        "session/invariant/port-varies-only-native-loopback",
+        "session/invariant/redirect-uri-allowed"
+      ]
+    },
+    {
+      "id": "saniwa/redirect-uri/loopback-literal-hosts",
+      "title": "ループバックは 127.0.0.1、[::1]、localhost の表記に限り、別表記は扱わない",
+      "reason": "127.1、2130706433、0x7f.0.0.1 などの IPv4 の別表記と、0:0:0:0:0:0:0:1 や ::ffff:127.0.0.1 などの IPv6 の別表記は、ブラウザが 127.0.0.1 や ::1 と解釈する場合がある。しかし RFC 3986 の構文では、IPv4 の別表記は登録名で、元の文字列は 127.0.0.1 と異なる。saniwa は正規化しないため、これらをループバックとして扱わず、ポートの例外の対象にしない。ネイティブクライアントが http で登録すると、ループバック以外の http として拒否する。",
+      "relates": [
+        "rfc3986/comparison/simple-string-identical",
+        "rfc8252/loopback/any-port"
+      ],
+      "constraints": [
+        "session/redirect-uri/http-loopback",
+        "session/redirect-uri/loopback-hosts"
+      ],
+      "invariants": []
+    },
+    {
+      "id": "saniwa/redirect-uri/lowercase-scheme-and-host",
+      "title": "大文字を含むスキームとホストの redirect_uri を登録で拒否する",
+      "reason": "RFC 3986 は、スキームとホストが大文字小文字を区別せず、正規形は小文字で、生成する側は小文字を使うべきだとする。照合は文字列で行うため、大文字を含む表記は、同じ送り先を指す小文字の表記と一致しない。saniwa は大文字を小文字に正規化しない。大文字を含む表記を登録できると、同じ送り先を指す2つの登録が別の値として並び、一致しない要求が登録済みのクライアントから出る。このため、スキームかホストに ASCII の大文字を含む URI は、登録で拒否する。パスとクエリと userinfo の大文字は対象にしない。ホストのパーセントエンコードは、別の判断が拒否する。構文として正しい URI の解釈の失敗とは別の失敗の種類として返し、後続の規則は小文字のスキームとホストだけを比べればよいものとする。",
+      "relates": [
+        "rfc3986/host/case-insensitive",
+        "rfc3986/host/lowercase-producers",
+        "rfc3986/scheme/lowercase-canonical"
+      ],
+      "constraints": [
+        "session/redirect-uri/interpret",
+        "session/registration/uri-interpretable"
+      ],
+      "invariants": []
+    },
+    {
+      "id": "saniwa/redirect-uri/native-allows-https",
+      "title": "ネイティブクライアントにも https の redirect_uri を許す",
+      "reason": "OpenID Connect Dynamic Client Registration 1.0 の 2 は、ネイティブクライアントが登録できる redirect_uri を、独自スキームか http のループバックと書き、https を含まない。RFC 8252 の 7.2 は、claimed https スキームの URI を、可能なら他の方法より使うことを勧める。この食い違いについて、saniwa は、https の redirect_uri をネイティブクライアントにも許すと決めた。",
+      "relates": [
+        "oidc-dcr/application-type/native-schemes",
+        "rfc8252/claimed-https/prefer"
+      ],
+      "constraints": [
+        "session/registration/native-http-loopback-only"
+      ],
+      "invariants": []
+    },
+    {
+      "id": "saniwa/redirect-uri/no-custom-scheme",
+      "title": "web クライアントには独自スキームの redirect_uri を許さない",
+      "reason": "web クライアントが独自スキームの redirect_uri を登録することを禁じる要求は、取得した要求に無い。OpenID Connect Core 1.0 の 3.1.2.1 は別のスキームの使用を MAY で許し、OpenID Connect Dynamic Client Registration 1.0 の 2 は Implicit Grant を使う web クライアントに https だけを求める。独自スキームは端末上のアプリへ制御を戻すための仕組みであり、web クライアントは https のエンドポイントを使える。saniwa は、web クライアントには https だけを許し、独自スキームはネイティブクライアントにだけ許すと決めた。",
+      "relates": [
+        "oidc-core/redirect-uri/alternate-scheme",
+        "oidc-dcr/application-type/web-https",
+        "rfc6749/redirect-endpoint/tls"
+      ],
+      "constraints": [
+        "session/registration/web-no-custom-scheme"
+      ],
+      "invariants": [
+        "session/invariant/web-secure-scheme"
+      ]
+    },
+    {
+      "id": "saniwa/redirect-uri/no-percent-encoded-host",
+      "title": "ホストにパーセントエンコードを含む redirect_uri を、すべてのスキームで拒否する",
+      "reason": "ホストのパーセントエンコードは、RFC 3986 の構文では登録名の一部として正しい。しかしブラウザは、復号した名前に接続する。https://%6Cocalhost:8443/callback は、文字列として localhost と異なるため localhost の警告が出ず、https://%43lient.example/callback は、大文字を拒否する規則を回避する。saniwa は復号も正規化もしないため、文字列の比較では、復号した名前と別の URI になり、同じ送り先を指す複数の表記が並ぶ。このため、ホストにパーセントエンコードを含む URI は、すべてのスキームで解釈の失敗として拒否する。国際化ドメイン名は、xn-- で始まる ASCII の表記で登録する。userinfo、パス、クエリ、フラグメントのパーセントエンコードは、今までどおり受け入れる。失敗の種類は、構文の誤りと大文字の誤りとは別に持つ。登録では違反とし、照合では一致としない。",
+      "relates": [
+        "rfc3986/comparison/simple-string-identical",
+        "rfc3986/host/case-insensitive"
+      ],
+      "constraints": [
+        "session/redirect-uri/interpret"
+      ],
+      "invariants": []
+    },
+    {
+      "id": "saniwa/redirect-uri/no-trailing-dot-host",
+      "title": "ホストが末尾のドットで終わる redirect_uri を、すべてのスキームで拒否する",
+      "reason": "RFC 3986 の構文では、client.example. や localhost. は登録名として正しい。しかしブラウザは、末尾のドットを無視して localhost. を localhost と同じ名前に、127.0.0.1. を 127.0.0.1 に解決する。saniwa は正規化しないため、これらはループバックの表記にも localhost の警告の対象にも当たらず、規則を回避できる。このため、ホストが末尾のドットで終わる URI は、すべてのスキームで解釈の失敗として拒否する。先頭のドット (.localhost) と、途中の空の要素 (a..b) は、末尾のドットを使った規則の回避にならないため、拒否しない。",
+      "relates": [
+        "rfc3986/comparison/simple-string-identical",
+        "rfc8252/loopback/any-port"
+      ],
+      "constraints": [
+        "session/redirect-uri/interpret"
+      ],
+      "invariants": []
+    },
+    {
+      "id": "saniwa/redirect-uri/no-userinfo",
+      "title": "userinfo を含む redirect_uri を許さない",
+      "reason": "userinfo (user:password@ の部分) を含む URI は、ホストを読み誤らせるために使える (例は http://127.0.0.1@attacker.example/ で、ホストは attacker.example になる)。RFC 3986 の 3.2.1 と RFC 9110 の 4.2.4 は、userinfo の user:password の形式を deprecated とする。RFC 9110 の 4.2.4 は、http と https の URI を生成する送信者に userinfo を MUST NOT で禁じ、受信者に userinfo の存在を誤りとして扱うことを SHOULD で求める。送信者への禁止は OP に課す要求ではないが、受信者への要求は、OP が redirect_uri を受け取る立場に当てはまる。saniwa は、登録時に userinfo を含む URI を拒否し、照合では userinfo を含む URI を一致とみなさない。",
+      "relates": [
+        "rfc3986/userinfo/user-password-deprecated",
+        "rfc9110/userinfo/recipient-treat-as-error",
+        "rfc9110/userinfo/sender-must-not-generate",
+        "rfc9110/userinfo/user-password-deprecated"
+      ],
+      "constraints": [
+        "session/redirect-uri/equal-except-port",
+        "session/registration/no-userinfo"
+      ],
+      "invariants": []
+    },
+    {
+      "id": "saniwa/redirect-uri/parts",
+      "title": "redirect_uri を権限部の有無、userinfo、ホスト、ポート、パス、クエリ、フラグメントに分けて判定する",
+      "reason": "redirect_uri の規則は、文字列の前方一致や正規表現で判定せず、解釈した部品 (スキーム、権限部の有無、userinfo、ホスト、ポート、パス、クエリ、フラグメント) で判定する。解釈は外部関数に委ね、失敗を返せるものとする。",
+      "relates": [],
+      "constraints": [
+        "session/redirect-uri/interpret",
+        "session/uri-parts/fragment",
+        "session/uri-parts/host",
+        "session/uri-parts/host-label",
+        "session/uri-parts/path",
+        "session/uri-parts/port",
+        "session/uri-parts/query",
+        "session/uri-parts/scheme",
+        "session/uri-parts/scheme-label",
+        "session/uri-parts/userinfo"
+      ],
+      "invariants": []
+    },
+    {
+      "id": "saniwa/redirect-uri/verbatim-text",
+      "title": "redirect_uri を正規化せず、元の文字列の部分文字列に分ける",
+      "reason": "RFC 3986 の 6.2.1 は、2つの URI が文字列として同一なら同等と結論してよいとし、文字ごとの比較をコードポイントごとに行うよう勧める。逆に、文字列が異なる URI が同等かは、正規化の規則に依存する。URI を部品に分けて比べるとき、正規化 (大文字小文字、パーセントエンコード、既定のポートの省略、パスのドットの除去、IP の別表記の統一) を行うと、元の文字列が異なる URI が同じ部品になり、完全一致の規則が崩れる。saniwa は正規化せず、各部品を元の文字列の部分文字列とし、部品を組み立て直すと元の文字列に戻るものとする。構文に合う URI は、パスの無い URI、既定のポートを明示した URI、クエリにアポストロフィを含む URI も含めて、解釈できる。別の表記の URI は、別の文字列として一致しない。",
+      "relates": [
+        "rfc3986/comparison/simple-string-codepoint",
+        "rfc3986/comparison/simple-string-identical"
+      ],
+      "constraints": [
+        "session/redirect-uri/equal-except-port",
+        "session/redirect-uri/interpret",
+        "session/redirect-uri/interpretation",
+        "session/redirect-uri/unparseable-no-match",
+        "session/registration/uri-interpretable"
+      ],
+      "invariants": []
+    },
+    {
+      "id": "saniwa/registration/fixed-clients",
+      "title": "登録済みのクライアントを検査用の固定値とする",
+      "reason": "クライアント c1 は application_type を省略し (web になる)、https://client.example/callback を登録する。c2 は web で、その末尾にスラッシュを足した値を登録する。c3 はネイティブで、独自スキームの com.example.app:/callback と http://127.0.0.1:8080/callback と https://127.0.0.1:8443/callback を登録する。c4 は web で、https://127.0.0.1:8443/callback を登録する。末尾のスラッシュだけが違う値、独自スキーム、ループバックのポートだけが違う値、web のクライアントの loopback のホストと、ネイティブクライアントの https の loopback のホスト (ポートの例外の対象にならない) を、完全一致の検査が区別できるようにするため、saniwa が決めた。",
+      "relates": [],
+      "constraints": [
+        "session/registration/clients"
       ],
       "invariants": []
     },
@@ -2475,6 +3733,7 @@
       "kind": "condition",
       "host": "関数 authTimeOf",
       "applied": true,
+      "rule": null,
       "basis": [
         {
           "kind": "requirement",
@@ -2490,6 +3749,7 @@
       "kind": "condition",
       "host": "関数 sessionMissing",
       "applied": true,
+      "rule": null,
       "basis": [
         {
           "kind": "requirement",
@@ -2505,6 +3765,7 @@
       "kind": "branch",
       "host": "関数 sessionMissing",
       "applied": true,
+      "rule": null,
       "basis": [
         {
           "kind": "decision",
@@ -2518,6 +3779,7 @@
       "kind": "branch",
       "host": "関数 authorize",
       "applied": true,
+      "rule": null,
       "basis": [
         {
           "kind": "decision",
@@ -2531,6 +3793,7 @@
       "kind": "branch",
       "host": "関数 cancelRequest",
       "applied": true,
+      "rule": null,
       "basis": [
         {
           "kind": "requirement",
@@ -2567,6 +3830,7 @@
       "kind": "match",
       "host": "関数 cancelRequest",
       "applied": true,
+      "rule": null,
       "basis": [
         {
           "kind": "decision",
@@ -2580,6 +3844,7 @@
       "kind": "type",
       "host": "型 CodeChallenge",
       "applied": true,
+      "rule": null,
       "basis": [
         {
           "kind": "requirement",
@@ -2595,6 +3860,7 @@
       "kind": "type",
       "host": "型 CodeVerifier",
       "applied": true,
+      "rule": null,
       "basis": [
         {
           "kind": "requirement",
@@ -2609,6 +3875,7 @@
       "kind": "constant",
       "host": "定数 codeLifetime",
       "applied": true,
+      "rule": null,
       "basis": [
         {
           "kind": "requirement",
@@ -2632,6 +3899,7 @@
       "kind": "condition",
       "host": "関数 replayDetected",
       "applied": true,
+      "rule": null,
       "basis": [
         {
           "kind": "requirement",
@@ -2663,6 +3931,7 @@
       "kind": "condition",
       "host": "関数 revokeTokensOf",
       "applied": true,
+      "rule": null,
       "basis": [
         {
           "kind": "requirement",
@@ -2678,6 +3947,7 @@
       "kind": "condition",
       "host": "関数 isUsed",
       "applied": true,
+      "rule": null,
       "basis": [
         {
           "kind": "requirement",
@@ -2693,6 +3963,7 @@
       "kind": "match",
       "host": "関数 completeRequest",
       "applied": true,
+      "rule": null,
       "basis": [
         {
           "kind": "decision",
@@ -2706,6 +3977,7 @@
       "kind": "match",
       "host": "関数 completeRequest",
       "applied": true,
+      "rule": null,
       "basis": [
         {
           "kind": "decision",
@@ -2719,6 +3991,7 @@
       "kind": "condition",
       "host": "関数 consentMissing",
       "applied": true,
+      "rule": null,
       "basis": [
         {
           "kind": "decision",
@@ -2732,6 +4005,7 @@
       "kind": "match",
       "host": "関数 giveConsent",
       "applied": true,
+      "rule": null,
       "basis": [
         {
           "kind": "decision",
@@ -2745,6 +4019,7 @@
       "kind": "branch",
       "host": "関数 consentMissing",
       "applied": true,
+      "rule": null,
       "basis": [
         {
           "kind": "decision",
@@ -2758,6 +4033,7 @@
       "kind": "condition",
       "host": "関数 checkDestination",
       "applied": true,
+      "rule": null,
       "basis": [
         {
           "kind": "requirement",
@@ -2779,6 +4055,7 @@
       "kind": "condition",
       "host": "関数 checkDestination",
       "applied": true,
+      "rule": null,
       "basis": [
         {
           "kind": "requirement",
@@ -2805,6 +4082,7 @@
       "kind": "type",
       "host": "型 Digest",
       "applied": true,
+      "rule": null,
       "basis": [
         {
           "kind": "requirement",
@@ -2820,6 +4098,7 @@
       "kind": "type",
       "host": "型 Duration",
       "applied": true,
+      "rule": null,
       "basis": [
         {
           "kind": "decision",
@@ -2833,6 +4112,7 @@
       "kind": "condition",
       "host": "関数 errorFor",
       "applied": true,
+      "rule": null,
       "basis": [
         {
           "kind": "requirement",
@@ -2852,6 +4132,7 @@
       "kind": "condition",
       "host": "関数 errorFor",
       "applied": true,
+      "rule": null,
       "basis": [
         {
           "kind": "requirement",
@@ -2866,6 +4147,7 @@
       "kind": "condition",
       "host": "関数 errorFor",
       "applied": true,
+      "rule": null,
       "basis": [
         {
           "kind": "requirement",
@@ -2885,6 +4167,7 @@
       "kind": "condition",
       "host": "関数 clientMatches",
       "applied": true,
+      "rule": null,
       "basis": [
         {
           "kind": "requirement",
@@ -2918,6 +4201,7 @@
       "kind": "condition",
       "host": "関数 notExpired",
       "applied": true,
+      "rule": null,
       "basis": [
         {
           "kind": "requirement",
@@ -2950,6 +4234,7 @@
       "kind": "condition",
       "host": "関数 redirectMatches",
       "applied": true,
+      "rule": null,
       "basis": [
         {
           "kind": "requirement",
@@ -2982,6 +4267,7 @@
       "kind": "condition",
       "host": "関数 verifierMatches",
       "applied": true,
+      "rule": null,
       "basis": [
         {
           "kind": "requirement",
@@ -3006,6 +4292,7 @@
       "kind": "branch",
       "host": "関数 hintMismatch",
       "applied": true,
+      "rule": null,
       "basis": [
         {
           "kind": "decision",
@@ -3019,6 +4306,7 @@
       "kind": "condition",
       "host": "関数 hintMismatch",
       "applied": true,
+      "rule": null,
       "basis": [
         {
           "kind": "requirement",
@@ -3051,6 +4339,7 @@
       "kind": "condition",
       "host": "関数 loginAccount",
       "applied": true,
+      "rule": null,
       "basis": [
         {
           "kind": "decision",
@@ -3064,6 +4353,7 @@
       "kind": "branch",
       "host": "関数 loginAccount",
       "applied": true,
+      "rule": null,
       "basis": [
         {
           "kind": "decision",
@@ -3077,6 +4367,7 @@
       "kind": "condition",
       "host": "関数 loginAccount",
       "applied": true,
+      "rule": null,
       "basis": [
         {
           "kind": "decision",
@@ -3090,6 +4381,7 @@
       "kind": "branch",
       "host": "関数 loginAccount",
       "applied": true,
+      "rule": null,
       "basis": [
         {
           "kind": "decision",
@@ -3103,6 +4395,7 @@
       "kind": "branch",
       "host": "関数 effectivePrompts",
       "applied": true,
+      "rule": null,
       "basis": [
         {
           "kind": "decision",
@@ -3116,6 +4409,7 @@
       "kind": "branch",
       "host": "関数 expiredAuth",
       "applied": true,
+      "rule": null,
       "basis": [
         {
           "kind": "decision",
@@ -3129,6 +4423,7 @@
       "kind": "condition",
       "host": "関数 expiredAuth",
       "applied": true,
+      "rule": null,
       "basis": [
         {
           "kind": "requirement",
@@ -3143,6 +4438,7 @@
       "kind": "condition",
       "host": "関数 expiredAuth",
       "applied": true,
+      "rule": null,
       "basis": [
         {
           "kind": "requirement",
@@ -3158,6 +4454,7 @@
       "kind": "condition",
       "host": "関数 authenticatedInRequest",
       "applied": true,
+      "rule": null,
       "basis": [
         {
           "kind": "decision",
@@ -3171,6 +4468,7 @@
       "kind": "branch",
       "host": "関数 authenticatedInRequest",
       "applied": true,
+      "rule": null,
       "basis": [
         {
           "kind": "decision",
@@ -3184,6 +4482,7 @@
       "kind": "branch",
       "host": "関数 authStale",
       "applied": true,
+      "rule": null,
       "basis": [
         {
           "kind": "decision",
@@ -3197,6 +4496,7 @@
       "kind": "condition",
       "host": "関数 authenticationFor",
       "applied": true,
+      "rule": null,
       "basis": [
         {
           "kind": "decision",
@@ -3210,6 +4510,7 @@
       "kind": "condition",
       "host": "関数 authenticatedInRequest",
       "applied": true,
+      "rule": null,
       "basis": [
         {
           "kind": "decision",
@@ -3223,6 +4524,7 @@
       "kind": "condition",
       "host": "関数 effectivePrompts",
       "applied": true,
+      "rule": null,
       "basis": [
         {
           "kind": "requirement",
@@ -3237,6 +4539,7 @@
       "kind": "typeAbstraction",
       "host": "型の抽象 CodeChallenge",
       "applied": false,
+      "rule": null,
       "basis": [
         {
           "kind": "requirement",
@@ -3252,6 +4555,7 @@
       "kind": "typeAbstraction",
       "host": "型の抽象 CodeVerifier",
       "applied": false,
+      "rule": null,
       "basis": [
         {
           "kind": "requirement",
@@ -3267,10 +4571,25 @@
       "kind": "typeAbstraction",
       "host": "型の抽象 Duration",
       "applied": false,
+      "rule": null,
       "basis": [
         {
           "kind": "decision",
           "id": "saniwa/model/logical-time"
+        }
+      ]
+    },
+    {
+      "id": "session/model/localhost-name-table",
+      "title": "localhost の名前の判定を、ホストの代表値の対応表に置き換える",
+      "kind": "fnAbstraction",
+      "host": "関数の抽象 isLocalhostName",
+      "applied": false,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/model/uri-parts-representatives"
         }
       ]
     },
@@ -3280,6 +4599,7 @@
       "kind": "typeAbstraction",
       "host": "型の抽象 PromptParam",
       "applied": false,
+      "rule": null,
       "basis": [
         {
           "kind": "decision",
@@ -3293,6 +4613,7 @@
       "kind": "fnAbstraction",
       "host": "関数の抽象 parsePrompt",
       "applied": false,
+      "rule": null,
       "basis": [
         {
           "kind": "decision",
@@ -3302,16 +4623,17 @@
     },
     {
       "id": "session/model/redirect-uri-representatives",
-      "title": "redirect_uri を3つの代表値で検査する",
+      "title": "redirect_uri を11個の代表値で検査する",
       "kind": "typeAbstraction",
       "host": "型の抽象 RedirectUri",
       "applied": false,
+      "rule": null,
       "basis": [
         {
           "kind": "requirement",
           "id": "rfc9700/redirect-uri/exact-match",
           "treatment": "partial",
-          "reason": "完全一致の判定を、3つの代表値の同一性と相違で確認する。"
+          "reason": "完全一致と、ポート番号だけを無視する照合の判定を、11個の代表値の同一性と相違で確認する。"
         }
       ]
     },
@@ -3321,6 +4643,7 @@
       "kind": "fnAbstraction",
       "host": "関数の抽象 s256Challenge",
       "applied": false,
+      "rule": null,
       "basis": [
         {
           "kind": "requirement",
@@ -3331,11 +4654,138 @@
       ]
     },
     {
+      "id": "session/model/scheme-label-count-table",
+      "title": "スキームの要素の数を、代表値の対応表に置き換える",
+      "kind": "fnAbstraction",
+      "host": "関数の抽象 schemeLabelCount",
+      "applied": false,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/model/uri-parts-representatives"
+        }
+      ]
+    },
+    {
+      "id": "session/model/uri-fragment-representatives",
+      "title": "URI のフラグメントを代表値で検査する",
+      "kind": "typeAbstraction",
+      "host": "型の抽象 UriFragment",
+      "applied": false,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/model/uri-parts-representatives"
+        }
+      ]
+    },
+    {
+      "id": "session/model/uri-host-representatives",
+      "title": "URI のホストを代表値で検査する",
+      "kind": "typeAbstraction",
+      "host": "型の抽象 UriHost",
+      "applied": false,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/model/uri-parts-representatives"
+        }
+      ]
+    },
+    {
+      "id": "session/model/uri-parse-table",
+      "title": "redirect_uri の解釈を、代表の URI と部品の対応表に置き換える",
+      "kind": "fnAbstraction",
+      "host": "関数の抽象 parseRedirectUri",
+      "applied": false,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/model/uri-parts-representatives"
+        }
+      ]
+    },
+    {
+      "id": "session/model/uri-path-representatives",
+      "title": "URI のパスを代表値で検査する",
+      "kind": "typeAbstraction",
+      "host": "型の抽象 UriPath",
+      "applied": false,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/model/uri-parts-representatives"
+        }
+      ]
+    },
+    {
+      "id": "session/model/uri-port-representatives",
+      "title": "URI のポートを代表値で検査する",
+      "kind": "typeAbstraction",
+      "host": "型の抽象 UriPort",
+      "applied": false,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/model/uri-parts-representatives"
+        }
+      ]
+    },
+    {
+      "id": "session/model/uri-query-representatives",
+      "title": "URI のクエリを代表値で検査する",
+      "kind": "typeAbstraction",
+      "host": "型の抽象 UriQuery",
+      "applied": false,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/model/uri-parts-representatives"
+        }
+      ]
+    },
+    {
+      "id": "session/model/uri-scheme-representatives",
+      "title": "URI のスキームを代表値で検査する",
+      "kind": "typeAbstraction",
+      "host": "型の抽象 UriScheme",
+      "applied": false,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/model/uri-parts-representatives"
+        }
+      ]
+    },
+    {
+      "id": "session/model/uri-userinfo-representatives",
+      "title": "URI の userinfo を代表値で検査する",
+      "kind": "typeAbstraction",
+      "host": "型の抽象 UriUserinfo",
+      "applied": false,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/model/uri-parts-representatives"
+        }
+      ]
+    },
+    {
       "id": "session/operation-order/consent",
       "title": "login の次に consent を判定する",
       "kind": "condition",
       "host": "関数 nextOperation",
       "applied": true,
+      "rule": null,
       "basis": [
         {
           "kind": "decision",
@@ -3349,6 +4799,7 @@
       "kind": "condition",
       "host": "関数 nextOperation",
       "applied": true,
+      "rule": null,
       "basis": [
         {
           "kind": "decision",
@@ -3362,6 +4813,7 @@
       "kind": "condition",
       "host": "関数 nextOperation",
       "applied": true,
+      "rule": null,
       "basis": [
         {
           "kind": "decision",
@@ -3375,6 +4827,7 @@
       "kind": "condition",
       "host": "関数 nextOperation",
       "applied": true,
+      "rule": null,
       "basis": [
         {
           "kind": "decision",
@@ -3388,6 +4841,7 @@
       "kind": "condition",
       "host": "関数 acceptOperation",
       "applied": true,
+      "rule": null,
       "basis": [
         {
           "kind": "decision",
@@ -3401,6 +4855,7 @@
       "kind": "branch",
       "host": "関数 acceptOperation",
       "applied": true,
+      "rule": null,
       "basis": [
         {
           "kind": "decision",
@@ -3414,6 +4869,7 @@
       "kind": "match",
       "host": "関数 acceptOperation",
       "applied": true,
+      "rule": null,
       "basis": [
         {
           "kind": "decision",
@@ -3427,6 +4883,7 @@
       "kind": "condition",
       "host": "関数 consentPrompted",
       "applied": true,
+      "rule": null,
       "basis": [
         {
           "kind": "requirement",
@@ -3442,6 +4899,7 @@
       "kind": "condition",
       "host": "関数 needsCreate",
       "applied": true,
+      "rule": null,
       "basis": [
         {
           "kind": "requirement",
@@ -3457,6 +4915,7 @@
       "kind": "condition",
       "host": "関数 promptedLogin",
       "applied": true,
+      "rule": null,
       "basis": [
         {
           "kind": "requirement",
@@ -3477,6 +4936,7 @@
       "kind": "condition",
       "host": "関数 authorize",
       "applied": true,
+      "rule": null,
       "basis": [
         {
           "kind": "requirement",
@@ -3507,6 +4967,7 @@
       "kind": "type",
       "host": "型 PromptParam",
       "applied": true,
+      "rule": null,
       "basis": [
         {
           "kind": "decision",
@@ -3520,6 +4981,7 @@
       "kind": "condition",
       "host": "関数 needsSelect",
       "applied": true,
+      "rule": null,
       "basis": [
         {
           "kind": "decision",
@@ -3543,6 +5005,7 @@
       "kind": "condition",
       "host": "関数 needsSelect",
       "applied": true,
+      "rule": null,
       "basis": [
         {
           "kind": "requirement",
@@ -3558,6 +5021,7 @@
       "kind": "type",
       "host": "型 PromptToken",
       "applied": true,
+      "rule": null,
       "basis": [
         {
           "kind": "decision",
@@ -3571,6 +5035,7 @@
       "kind": "condition",
       "host": "関数 hasPromptConflict",
       "applied": true,
+      "rule": null,
       "basis": [
         {
           "kind": "requirement",
@@ -3592,6 +5057,7 @@
       "kind": "condition",
       "host": "関数 hasPromptConflict",
       "applied": true,
+      "rule": null,
       "basis": [
         {
           "kind": "requirement",
@@ -3612,6 +5078,7 @@
       "kind": "match",
       "host": "関数 parsePrompt",
       "applied": true,
+      "rule": null,
       "basis": [
         {
           "kind": "requirement",
@@ -3630,6 +5097,7 @@
       "kind": "condition",
       "host": "関数 promptOfToken",
       "applied": true,
+      "rule": null,
       "basis": [
         {
           "kind": "requirement",
@@ -3645,6 +5113,7 @@
       "kind": "condition",
       "host": "関数 promptOfToken",
       "applied": true,
+      "rule": null,
       "basis": [
         {
           "kind": "requirement",
@@ -3660,6 +5129,7 @@
       "kind": "condition",
       "host": "関数 promptOfToken",
       "applied": true,
+      "rule": null,
       "basis": [
         {
           "kind": "requirement",
@@ -3675,6 +5145,7 @@
       "kind": "condition",
       "host": "関数 promptOfToken",
       "applied": true,
+      "rule": null,
       "basis": [
         {
           "kind": "requirement",
@@ -3690,6 +5161,7 @@
       "kind": "condition",
       "host": "関数 promptOfToken",
       "applied": true,
+      "rule": null,
       "basis": [
         {
           "kind": "requirement",
@@ -3700,17 +5172,63 @@
       ]
     },
     {
+      "id": "session/redirect-uri/absolute",
+      "title": "redirect_uri は、絶対 URI として解釈できる文字列である",
+      "kind": "type",
+      "host": "型 RedirectUri",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "rfc6749/redirect-endpoint/absolute-uri",
+          "treatment": "partial",
+          "reason": "スキームを持つ URI の構文だけを扱う。フラグメントを含まない点は、登録時の規則が扱う。"
+        }
+      ]
+    },
+    {
+      "id": "session/redirect-uri/equal-except-port",
+      "title": "ポート以外の部品がすべて一致し、userinfo もフラグメントも含まない",
+      "kind": "condition",
+      "host": "関数 uriPartsEqualExceptPort",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "rfc8252/registration/loopback-exact-except-port",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc9700/redirect-uri/localhost-port",
+          "treatment": "partial",
+          "reason": "ポート以外が一致することだけを扱う。ポートを無視してよい対象は redirectUriMatches が決める。"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/redirect-uri/no-userinfo"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/redirect-uri/verbatim-text"
+        }
+      ]
+    },
+    {
       "id": "session/redirect-uri/exact-match",
       "title": "redirect_uri は文字列として完全に一致する",
       "kind": "condition",
       "host": "関数 uriExactMatch",
       "applied": true,
+      "rule": null,
       "basis": [
         {
           "kind": "requirement",
           "id": "rfc9700/redirect-uri/exact-match",
-          "treatment": "stricter",
-          "reason": "ネイティブアプリの localhost の redirect_uri でポート番号だけを変えてよい例外を設けず、例外なく完全一致にする。クライアントの種別が未実装のため。"
+          "treatment": "partial",
+          "reason": "ポート番号の例外を除く完全一致を扱う。例外は redirectUriMatches が扱う。"
         },
         {
           "kind": "requirement",
@@ -3721,48 +5239,400 @@
           "kind": "requirement",
           "id": "oidc-core/redirect-uri/exact-match",
           "treatment": "asRequired"
-        }
-      ]
-    },
-    {
-      "id": "session/redirect-uri/scheme-and-fragment",
-      "title": "redirect_uri は https のスキームで、フラグメントを含まない",
-      "kind": "type",
-      "host": "型 RedirectUri",
-      "applied": true,
-      "basis": [
+        },
         {
           "kind": "requirement",
-          "id": "rfc6749/redirect-endpoint/no-fragment",
+          "id": "oidc-dcr/redirect-uris/exact-match",
           "treatment": "asRequired"
         },
         {
           "kind": "requirement",
-          "id": "rfc9700/redirect-uri/no-http",
-          "treatment": "stricter",
-          "reason": "クライアントの種別 (ウェブとネイティブ) が未実装のため、ループバックを使うネイティブクライアントの例外を設けず、例外なく拒否する。"
-        },
-        {
-          "kind": "requirement",
-          "id": "rfc6749/redirect-endpoint/tls",
-          "treatment": "stricter",
-          "reason": "SHOULD を例外なく適用し、https 以外のスキームを許さない。"
-        },
-        {
-          "kind": "requirement",
-          "id": "oidc-core/redirect-uri/https",
-          "treatment": "stricter",
-          "reason": "SHOULD を例外なく適用し、https 以外のスキームを許さない。"
-        },
-        {
-          "kind": "requirement",
-          "id": "rfc9700/authorization-response/no-unencrypted",
+          "id": "rfc8252/registration/complete-redirect-uri",
           "treatment": "partial",
-          "reason": "認可レスポンスの宛先が https であることだけを保証する。応答の送信はモデルに無い。"
+          "reason": "完全一致の判定だけを扱う。ループバックの例外は redirectUriMatches が扱う。"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc3986/comparison/simple-string-identical",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc3986/comparison/simple-string-codepoint",
+          "treatment": "partial",
+          "reason": "文字列の等価判定だけを扱う。比較の単位は、実行時の言語の文字列の等価比較に委ねる。"
+        }
+      ]
+    },
+    {
+      "id": "session/redirect-uri/http-loopback",
+      "title": "redirect_uri のスキームが http で、ホストが、ループバックのホストである",
+      "kind": "condition",
+      "host": "関数 isHttpLoopbackUri",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "oidc-core/redirect-uri/native-http",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc8252/loopback/any-port",
+          "treatment": "partial",
+          "reason": "loopback IP の IP リテラルを扱う。localhost は設計判断による。"
         },
         {
           "kind": "decision",
-          "id": "saniwa/redirect-uri/no-custom-scheme"
+          "id": "saniwa/redirect-uri/localhost-port-exception"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/redirect-uri/loopback-exception-http-only"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/redirect-uri/loopback-literal-hosts"
+        }
+      ]
+    },
+    {
+      "id": "session/redirect-uri/interpret",
+      "title": "redirect_uri を元の文字列の部分文字列に分ける。構文に合わない文字列と、パーセントエンコードを含むホストと、小文字でないスキームとホストと、末尾のドットで終わるホストと、ホストの無い http は失敗とする",
+      "kind": "computation",
+      "host": "外部関数 interpretUri",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/redirect-uri/parts"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/redirect-uri/verbatim-text"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/redirect-uri/lowercase-scheme-and-host"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/redirect-uri/no-percent-encoded-host"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/redirect-uri/no-trailing-dot-host"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/redirect-uri/http-requires-host"
+        }
+      ]
+    },
+    {
+      "id": "session/redirect-uri/interpretation",
+      "title": "解釈できない redirect_uri は、失敗として返す",
+      "kind": "match",
+      "host": "関数 parseRedirectUri",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "rfc6749/redirect-endpoint/absolute-uri",
+          "treatment": "partial",
+          "reason": "スキームを持つ URI の構文に合わない文字列を、失敗として返すことだけを扱う。フラグメントを含まない点は、登録時の規則が扱う。"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/redirect-uri/verbatim-text"
+        }
+      ]
+    },
+    {
+      "id": "session/redirect-uri/localhost-name",
+      "title": "ホストの最後の要素が localhost である",
+      "kind": "condition",
+      "host": "関数 isLocalhostName",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "rfc8252/loopback/localhost-discouraged",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/redirect-uri/localhost-names-warned"
+        }
+      ]
+    },
+    {
+      "id": "session/redirect-uri/loopback-hosts",
+      "title": "ループバックのホストは 127.0.0.1、[::1]、localhost とする",
+      "kind": "constant",
+      "host": "定数 loopbackHosts",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "oidc-core/redirect-uri/native-http",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "oidc-dcr/application-type/native-schemes",
+          "treatment": "partial",
+          "reason": "loopback URL のホスト名だけを扱う。スキームは別の規則が扱う。"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc8252/loopback/any-port",
+          "treatment": "partial",
+          "reason": "loopback IP の IP リテラルを扱う。localhost は設計判断による。"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/redirect-uri/localhost-port-exception"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/redirect-uri/loopback-literal-hosts"
+        }
+      ]
+    },
+    {
+      "id": "session/redirect-uri/loopback-port-exception",
+      "title": "ネイティブクライアントの http のループバックの redirect_uri は、ポート番号だけを無視して一致とする",
+      "kind": "condition",
+      "host": "関数 redirectUriMatches",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "rfc9700/redirect-uri/localhost-port",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc8252/loopback/any-port",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc9700/redirect-uri/exact-match",
+          "treatment": "partial",
+          "reason": "例外の対象だけを扱う。例外を除く完全一致は uriExactMatch が扱う。"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc8252/registration/complete-redirect-uri",
+          "treatment": "partial",
+          "reason": "ループバックの例外の対象だけを扱う。"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/redirect-uri/localhost-port-exception"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/redirect-uri/loopback-exception-http-only"
+        }
+      ]
+    },
+    {
+      "id": "session/redirect-uri/unparseable-no-match",
+      "title": "解釈できない redirect_uri は、ループバックにも、ポート以外が一致するものにも当たらない",
+      "kind": "branch",
+      "host": "関数 isHttpLoopbackUri",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/redirect-uri/verbatim-text"
+        }
+      ]
+    },
+    {
+      "id": "session/registration/application-type-default",
+      "title": "application_type が省略されていれば web とする",
+      "kind": "branch",
+      "host": "関数 effectiveApplicationType",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "oidc-dcr/application-type/default-web",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/client/application-type-not-client-type"
+        }
+      ]
+    },
+    {
+      "id": "session/registration/clients",
+      "title": "クライアントごとに application_type と登録済みの redirect_uri を固定する",
+      "kind": "constant",
+      "host": "定数 registeredClients",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "rfc6749/redirect-endpoint/registration-required",
+          "treatment": "stricter",
+          "reason": "登録を求める対象を公開クライアントなどに絞らず、すべてのクライアントに redirect_uri の登録を求める。client type (機密か公開か) はモデルに無く、application_type は別の概念として扱う。"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc8252/registration/record-client-type",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc8252/native/registered-as-native",
+          "treatment": "partial",
+          "reason": "ネイティブクライアントの登録内容に application_type の native を記録することだけを扱う。公開クライアントへの分類は扱わない。"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc8252/claimed-https/record-client-type",
+          "treatment": "partial",
+          "reason": "登録内容に application_type を記録することだけを扱う。"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/registration/fixed-clients"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/client/application-type-not-client-type"
+        }
+      ]
+    },
+    {
+      "id": "session/registration/native-http-loopback-only",
+      "title": "ネイティブクライアントの http の redirect_uri は、ループバックのホストに限る",
+      "kind": "condition",
+      "host": "関数 redirectUriFindings",
+      "applied": true,
+      "rule": {
+        "function": "redirectUriFindings",
+        "member": "NativeHttpLoopbackOnly",
+        "severity": "violation",
+        "field": "redirectUris",
+        "gated": true
+      },
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "rfc9700/redirect-uri/no-http",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "oidc-dcr/application-type/native-schemes",
+          "treatment": "partial",
+          "reason": "http はループバックに限る点だけを扱う。https を許す点は設計判断による。"
+        },
+        {
+          "kind": "requirement",
+          "id": "oidc-core/redirect-uri/native-http",
+          "treatment": "partial",
+          "reason": "http を許すホストを、localhost と loopback の IP リテラルに限る点だけを扱う。"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc8252/claimed-https/prefer",
+          "treatment": "partial",
+          "reason": "https の redirect_uri を許す点だけを扱う。"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/redirect-uri/native-allows-https"
+        }
+      ]
+    },
+    {
+      "id": "session/registration/native-localhost-warned",
+      "title": "ネイティブクライアントの redirect_uri は、localhost か、末尾の要素が localhost の名前をホストにしない。推奨されないが許す",
+      "kind": "condition",
+      "host": "関数 redirectUriFindings",
+      "applied": true,
+      "rule": {
+        "function": "redirectUriFindings",
+        "member": "NativeLocalhostWarned",
+        "severity": "warning",
+        "field": "redirectUris",
+        "gated": true
+      },
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "rfc8252/loopback/localhost-discouraged",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/redirect-uri/localhost-allowed-with-warning"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/redirect-uri/localhost-names-warned"
+        }
+      ]
+    },
+    {
+      "id": "session/registration/native-scheme-has-period",
+      "title": "ネイティブクライアントの独自スキームは、ピリオドを含む",
+      "kind": "condition",
+      "host": "関数 redirectUriFindings",
+      "applied": true,
+      "rule": {
+        "function": "redirectUriFindings",
+        "member": "NativeSchemeHasPeriod",
+        "severity": "violation",
+        "field": "redirectUris",
+        "gated": true
+      },
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "rfc8252/registration/reject-scheme-without-period",
+          "treatment": "stricter",
+          "reason": "SHOULD を必ず適用し、ピリオドを含まない独自スキームを例外なく拒否する。"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc8252/registration/enforce-reverse-domain",
+          "treatment": "stricter",
+          "reason": "SHOULD を必ず適用する。ただし、ドメイン名を逆順にしたものかは確認せず、ピリオドの有無だけを確認する。"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc8252/private-use-scheme/reverse-domain",
+          "treatment": "partial",
+          "reason": "ピリオドを含むことだけを確認する。管理するドメイン名を逆順にしたものかは確認しない。"
+        },
+        {
+          "kind": "requirement",
+          "id": "oidc-dcr/application-type/native-extra-constraints",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "oidc-core/redirect-uri/alternate-scheme",
+          "treatment": "partial",
+          "reason": "ネイティブクライアントに独自スキームを許す点だけを扱う。"
         }
       ]
     },
@@ -3772,6 +5642,7 @@
       "kind": "condition",
       "host": "関数 registerAccount",
       "applied": true,
+      "rule": null,
       "basis": [
         {
           "kind": "decision",
@@ -3780,21 +5651,231 @@
       ]
     },
     {
-      "id": "session/registration/redirect-uris",
-      "title": "クライアントごとに登録済みの redirect_uri を固定する",
-      "kind": "constant",
-      "host": "定数 registeredRedirects",
+      "id": "session/registration/no-fragment",
+      "title": "redirect_uri はフラグメントを含まない",
+      "kind": "condition",
+      "host": "関数 redirectUriFindings",
       "applied": true,
+      "rule": {
+        "function": "redirectUriFindings",
+        "member": "NoFragment",
+        "severity": "violation",
+        "field": "redirectUris",
+        "gated": true
+      },
       "basis": [
         {
           "kind": "requirement",
-          "id": "rfc6749/redirect-endpoint/registration-required",
+          "id": "rfc6749/redirect-endpoint/no-fragment",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "oidc-dcr/application-type/verify-constraints",
+          "treatment": "asRequired"
+        }
+      ]
+    },
+    {
+      "id": "session/registration/no-userinfo",
+      "title": "redirect_uri は userinfo を含まない",
+      "kind": "condition",
+      "host": "関数 redirectUriFindings",
+      "applied": true,
+      "rule": {
+        "function": "redirectUriFindings",
+        "member": "NoUserinfo",
+        "severity": "violation",
+        "field": "redirectUris",
+        "gated": true
+      },
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/redirect-uri/no-userinfo"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc9110/userinfo/recipient-treat-as-error",
           "treatment": "stricter",
-          "reason": "登録を求める対象を公開クライアントなどに絞らず、すべてのクライアントに登録を求める。クライアントの種別が未実装のため。"
+          "reason": "http と https に限らず、すべてのスキームの URI で、信頼できない出所かを問わず、userinfo を誤りとして扱う。SHOULD を例外なく適用する。"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc3986/userinfo/user-password-deprecated",
+          "treatment": "stricter",
+          "reason": "user:password の形式だけでなく、userinfo そのものを拒否する。"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc9110/userinfo/user-password-deprecated",
+          "treatment": "stricter",
+          "reason": "user:password の形式だけでなく、userinfo そのものを拒否する。"
+        }
+      ]
+    },
+    {
+      "id": "session/registration/redirect-uris-present",
+      "title": "redirect_uri を1つ以上登録する",
+      "kind": "condition",
+      "host": "関数 registrationFindings",
+      "applied": true,
+      "rule": {
+        "function": "registrationFindings",
+        "member": "RedirectUrisPresent",
+        "severity": "violation",
+        "field": "redirectUris",
+        "gated": false
+      },
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "oidc-dcr/redirect-uris/required",
+          "treatment": "asRequired"
+        }
+      ]
+    },
+    {
+      "id": "session/registration/uri-interpretable",
+      "title": "redirect_uri は、絶対 URI として解釈でき、スキームとホストが小文字で、http と https ではホストを持つ",
+      "kind": "match",
+      "host": "関数 redirectUriFindings",
+      "applied": true,
+      "rule": {
+        "function": "redirectUriFindings",
+        "member": "UriInterpretable",
+        "severity": "violation",
+        "field": "redirectUris",
+        "gated": false
+      },
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "rfc6749/redirect-endpoint/absolute-uri",
+          "treatment": "partial",
+          "reason": "スキームを持つ URI の構文に合うことだけを扱う。フラグメントを含まない点は、NoFragment の規則が扱う。"
         },
         {
           "kind": "decision",
-          "id": "saniwa/registration/fixed-redirect-uris"
+          "id": "saniwa/redirect-uri/verbatim-text"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/redirect-uri/lowercase-scheme-and-host"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/redirect-uri/http-requires-host"
+        },
+        {
+          "kind": "requirement",
+          "id": "oidc-dcr/application-type/verify-constraints",
+          "treatment": "partial",
+          "reason": "登録する redirect_uri を判定できる形に解釈できることだけを扱う。"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc3986/scheme/lowercase-canonical",
+          "treatment": "partial",
+          "reason": "スキームの正規形が小文字であることに合わせ、小文字のスキームだけを受け入れる。スキームを定める文書への要求は扱わない。"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc3986/host/case-insensitive",
+          "treatment": "stricter",
+          "reason": "大文字小文字を区別しない扱いを採らない。大文字を含むホストを、小文字のホストと同じ送り先とみなさず、登録で拒否し、照合では文字列として区別する。"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc3986/host/lowercase-producers",
+          "treatment": "partial",
+          "reason": "小文字を使うことを、大文字を含むホストの拒否として扱う。生成と正規化はしない。"
+        }
+      ]
+    },
+    {
+      "id": "session/registration/web-no-custom-scheme",
+      "title": "web クライアントは独自スキームの redirect_uri を登録しない",
+      "kind": "condition",
+      "host": "関数 redirectUriFindings",
+      "applied": true,
+      "rule": {
+        "function": "redirectUriFindings",
+        "member": "WebNoCustomScheme",
+        "severity": "violation",
+        "field": "redirectUris",
+        "gated": true
+      },
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/redirect-uri/no-custom-scheme"
+        },
+        {
+          "kind": "requirement",
+          "id": "oidc-core/redirect-uri/alternate-scheme",
+          "treatment": "stricter",
+          "reason": "MAY を web クライアントには適用しない。独自スキームはネイティブクライアントにだけ許す。"
+        }
+      ]
+    },
+    {
+      "id": "session/registration/web-no-http",
+      "title": "web クライアントは http の redirect_uri を登録しない",
+      "kind": "condition",
+      "host": "関数 redirectUriFindings",
+      "applied": true,
+      "rule": {
+        "function": "redirectUriFindings",
+        "member": "WebNoHttp",
+        "severity": "violation",
+        "field": "redirectUris",
+        "gated": true
+      },
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "rfc9700/redirect-uri/no-http",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "oidc-dcr/application-type/reject-http",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "oidc-core/redirect-uri/http-confidential",
+          "treatment": "stricter",
+          "reason": "MAY を適用せず、機密クライアントにも http を許さない。RFC 9700 に従う。"
+        },
+        {
+          "kind": "requirement",
+          "id": "oidc-dcr/application-type/web-https",
+          "treatment": "stricter",
+          "reason": "Implicit Grant を使う web クライアントに限る要求を、すべての web クライアントに適用する。"
+        },
+        {
+          "kind": "requirement",
+          "id": "oidc-core/redirect-uri/https",
+          "treatment": "stricter",
+          "reason": "SHOULD を例外なく適用し、web クライアントに https だけを許す。"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc6749/redirect-endpoint/tls",
+          "treatment": "stricter",
+          "reason": "SHOULD を例外なく適用し、web クライアントに TLS を使う https だけを許す。"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc9700/authorization-response/no-unencrypted",
+          "treatment": "partial",
+          "reason": "認可レスポンスの宛先が https であることだけを保証する。応答の送信はモデルに無い。"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/redirect-uri/http-follow-rfc9700"
         }
       ]
     },
@@ -3804,6 +5885,7 @@
       "kind": "constant",
       "host": "定数 initialPending",
       "applied": true,
+      "rule": null,
       "basis": [
         {
           "kind": "decision",
@@ -3817,6 +5899,7 @@
       "kind": "condition",
       "host": "関数 originMatches",
       "applied": true,
+      "rule": null,
       "basis": [
         {
           "kind": "decision",
@@ -3830,6 +5913,7 @@
       "kind": "computation",
       "host": "外部関数 asciiBytes",
       "applied": true,
+      "rule": null,
       "basis": [
         {
           "kind": "requirement",
@@ -3844,6 +5928,7 @@
       "kind": "computation",
       "host": "外部関数 base64url",
       "applied": true,
+      "rule": null,
       "basis": [
         {
           "kind": "requirement",
@@ -3858,6 +5943,7 @@
       "kind": "computation",
       "host": "外部関数 sha256",
       "applied": true,
+      "rule": null,
       "basis": [
         {
           "kind": "requirement",
@@ -3872,6 +5958,7 @@
       "kind": "condition",
       "host": "関数 selectAccount",
       "applied": true,
+      "rule": null,
       "basis": [
         {
           "kind": "requirement",
@@ -3887,6 +5974,7 @@
       "kind": "match",
       "host": "関数 startRequest",
       "applied": true,
+      "rule": null,
       "basis": [
         {
           "kind": "decision",
@@ -3900,6 +5988,7 @@
       "kind": "branch",
       "host": "関数 startRequest",
       "applied": true,
+      "rule": null,
       "basis": [
         {
           "kind": "requirement",
@@ -3921,6 +6010,7 @@
       "kind": "branch",
       "host": "関数 startRequest",
       "applied": true,
+      "rule": null,
       "basis": [
         {
           "kind": "requirement",
@@ -3951,6 +6041,7 @@
       "kind": "match",
       "host": "関数 candidates",
       "applied": true,
+      "rule": null,
       "basis": [
         {
           "kind": "decision",
@@ -3964,6 +6055,7 @@
       "kind": "match",
       "host": "関数 candidates",
       "applied": true,
+      "rule": null,
       "basis": [
         {
           "kind": "decision",
@@ -3977,6 +6069,7 @@
       "kind": "match",
       "host": "関数 nextOperation",
       "applied": true,
+      "rule": null,
       "basis": [
         {
           "kind": "decision",
@@ -3994,10 +6087,231 @@
       "kind": "condition",
       "host": "関数 soleCandidate",
       "applied": true,
+      "rule": null,
       "basis": [
         {
           "kind": "decision",
           "id": "saniwa/account-selection/required-when-ambiguous"
+        }
+      ]
+    },
+    {
+      "id": "session/uri-parts/fragment",
+      "title": "URI のフラグメントは ASCII の文字列である",
+      "kind": "type",
+      "host": "型 UriFragment",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/redirect-uri/parts"
+        }
+      ]
+    },
+    {
+      "id": "session/uri-parts/host",
+      "title": "URI のホストは ASCII の文字列である",
+      "kind": "type",
+      "host": "型 UriHost",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/redirect-uri/parts"
+        }
+      ]
+    },
+    {
+      "id": "session/uri-parts/host-label",
+      "title": "ホストを区切った要素は ASCII の文字列である",
+      "kind": "type",
+      "host": "型 HostLabel",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/redirect-uri/parts"
+        }
+      ]
+    },
+    {
+      "id": "session/uri-parts/path",
+      "title": "URI のパスは ASCII の文字列である",
+      "kind": "type",
+      "host": "型 UriPath",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/redirect-uri/parts"
+        }
+      ]
+    },
+    {
+      "id": "session/uri-parts/port",
+      "title": "URI のポートは ASCII の文字列である",
+      "kind": "type",
+      "host": "型 UriPort",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/redirect-uri/parts"
+        }
+      ]
+    },
+    {
+      "id": "session/uri-parts/query",
+      "title": "URI のクエリは ASCII の文字列である",
+      "kind": "type",
+      "host": "型 UriQuery",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/redirect-uri/parts"
+        }
+      ]
+    },
+    {
+      "id": "session/uri-parts/scheme",
+      "title": "URI のスキームは ASCII の文字列である",
+      "kind": "type",
+      "host": "型 UriScheme",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/redirect-uri/parts"
+        }
+      ]
+    },
+    {
+      "id": "session/uri-parts/scheme-label",
+      "title": "スキームを区切った要素は ASCII の文字列である",
+      "kind": "type",
+      "host": "型 SchemeLabel",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/redirect-uri/parts"
+        }
+      ]
+    },
+    {
+      "id": "session/uri-parts/userinfo",
+      "title": "URI の userinfo は ASCII の文字列である",
+      "kind": "type",
+      "host": "型 UriUserinfo",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/redirect-uri/parts"
+        }
+      ]
+    }
+  ],
+  "publicFunctions": [
+    "registrationFindings"
+  ],
+  "uncountedConstraints": [],
+  "ruleSets": [
+    {
+      "function": "redirectUriFindings",
+      "ids": "RegistrationRule",
+      "findings": "RegistrationFindings",
+      "gate": "UriInterpretable",
+      "rules": [
+        {
+          "member": "UriInterpretable",
+          "constraint": "session/registration/uri-interpretable",
+          "title": "redirect_uri は、絶対 URI として解釈でき、スキームとホストが小文字で、http と https ではホストを持つ",
+          "field": "redirectUris",
+          "severity": "violation",
+          "gated": false
+        },
+        {
+          "member": "NoFragment",
+          "constraint": "session/registration/no-fragment",
+          "title": "redirect_uri はフラグメントを含まない",
+          "field": "redirectUris",
+          "severity": "violation",
+          "gated": true
+        },
+        {
+          "member": "NoUserinfo",
+          "constraint": "session/registration/no-userinfo",
+          "title": "redirect_uri は userinfo を含まない",
+          "field": "redirectUris",
+          "severity": "violation",
+          "gated": true
+        },
+        {
+          "member": "WebNoHttp",
+          "constraint": "session/registration/web-no-http",
+          "title": "web クライアントは http の redirect_uri を登録しない",
+          "field": "redirectUris",
+          "severity": "violation",
+          "gated": true
+        },
+        {
+          "member": "WebNoCustomScheme",
+          "constraint": "session/registration/web-no-custom-scheme",
+          "title": "web クライアントは独自スキームの redirect_uri を登録しない",
+          "field": "redirectUris",
+          "severity": "violation",
+          "gated": true
+        },
+        {
+          "member": "NativeHttpLoopbackOnly",
+          "constraint": "session/registration/native-http-loopback-only",
+          "title": "ネイティブクライアントの http の redirect_uri は、ループバックのホストに限る",
+          "field": "redirectUris",
+          "severity": "violation",
+          "gated": true
+        },
+        {
+          "member": "NativeSchemeHasPeriod",
+          "constraint": "session/registration/native-scheme-has-period",
+          "title": "ネイティブクライアントの独自スキームは、ピリオドを含む",
+          "field": "redirectUris",
+          "severity": "violation",
+          "gated": true
+        },
+        {
+          "member": "NativeLocalhostWarned",
+          "constraint": "session/registration/native-localhost-warned",
+          "title": "ネイティブクライアントの redirect_uri は、localhost か、末尾の要素が localhost の名前をホストにしない。推奨されないが許す",
+          "field": "redirectUris",
+          "severity": "warning",
+          "gated": true
+        }
+      ]
+    },
+    {
+      "function": "registrationFindings",
+      "ids": "RegistrationRule",
+      "findings": "RegistrationFindings",
+      "gate": null,
+      "rules": [
+        {
+          "member": "RedirectUrisPresent",
+          "constraint": "session/registration/redirect-uris-present",
+          "title": "redirect_uri を1つ以上登録する",
+          "field": "redirectUris",
+          "severity": "violation",
+          "gated": false
         }
       ]
     }
@@ -4143,6 +6457,7 @@
         }
       ],
       "mutants": [
+        "exchangePortDifference",
         "ignoreClientBinding",
         "ignoreExpiry",
         "ignoreRedirectBinding",
@@ -4204,8 +6519,8 @@
         {
           "kind": "requirement",
           "id": "rfc9700/redirect-uri/exact-match",
-          "treatment": "stricter",
-          "reason": "ネイティブアプリの localhost の redirect_uri の例外を設けず、例外なく完全一致にする。"
+          "treatment": "partial",
+          "reason": "例外を含む照合の結果を、登録内容と部品から確認する。"
         },
         {
           "kind": "requirement",
@@ -4221,7 +6536,7 @@
           "kind": "requirement",
           "id": "rfc6749/redirect-endpoint/registration-required",
           "treatment": "stricter",
-          "reason": "登録を求める対象をすべてのクライアントにする。クライアントの種別が未実装のため。"
+          "reason": "登録を求める対象をすべてのクライアントにする。client type (機密か公開か) はモデルに無い。"
         },
         {
           "kind": "requirement",
@@ -4316,6 +6631,109 @@
       ]
     },
     {
+      "id": "session/invariant/port-varies-only-native-loopback",
+      "name": "portVariesOnlyForNativeLoopback",
+      "title": "発行したコードの redirect_uri が、登録済みの redirect_uri とポートだけ異なるのは、ネイティブクライアントの http のループバックのときだけである",
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "rfc9700/redirect-uri/localhost-port",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc8252/registration/loopback-exact-except-port",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc8252/loopback/any-port",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/redirect-uri/localhost-port-exception"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/redirect-uri/loopback-exception-http-only"
+        }
+      ],
+      "mutants": [
+        "loopbackAnyScheme",
+        "webPortException"
+      ]
+    },
+    {
+      "id": "session/invariant/redirect-uri-allowed",
+      "name": "redirectUriAllowed",
+      "title": "発行したコードの redirect_uri は、クライアントの登録済みの redirect_uri のどれかと、部品がすべて一致する。ポートの違いは、ネイティブクライアントの http のループバックだけが許される",
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "rfc9700/redirect-uri/exact-equal",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc9700/redirect-uri/exact-match",
+          "treatment": "partial",
+          "reason": "例外を含む照合の結果を、登録内容と部品から確認する。"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc9700/redirect-uri/localhost-port",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc8252/loopback/any-port",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc8252/registration/complete-redirect-uri",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "oidc-core/redirect-uri/exact-match",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "oidc-dcr/redirect-uris/exact-match",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc6749/redirect-endpoint/absolute-uri",
+          "treatment": "partial",
+          "reason": "発行したコードの redirect_uri が、絶対 URI として解釈できることだけを、登録済みの URI との部品の一致を通じて確認する。"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/redirect-uri/loopback-exception-http-only"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc8252/registration/record-client-type",
+          "treatment": "partial",
+          "reason": "登録した application_type を使って照合の結果を判定することだけを扱う。"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc8252/claimed-https/record-client-type",
+          "treatment": "partial",
+          "reason": "登録した application_type を使って照合の結果を判定することだけを扱う。"
+        }
+      ],
+      "mutants": [
+        "ignoreHostDifference",
+        "ignorePathDifference"
+      ]
+    },
+    {
       "id": "session/invariant/replay-revokes-tokens",
       "name": "replayRevokesTokens",
       "title": "再提示されたコードのトークンは有効でない",
@@ -4398,6 +6816,43 @@
       "mutants": [
         "allowCodeReuse"
       ]
+    },
+    {
+      "id": "session/invariant/web-secure-scheme",
+      "name": "webSecureScheme",
+      "title": "web のクライアントに、https 以外のスキーム (http と独自スキーム) の redirect_uri でコードを発行しない",
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "rfc9700/redirect-uri/no-http",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "oidc-dcr/application-type/verify-constraints",
+          "treatment": "partial",
+          "reason": "登録済みの redirect_uri のうち、スキームの制約を確認する。"
+        },
+        {
+          "kind": "requirement",
+          "id": "oidc-core/redirect-uri/https",
+          "treatment": "stricter",
+          "reason": "SHOULD を例外なく適用し、web クライアントに https だけを許す。"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc9700/authorization-response/no-unencrypted",
+          "treatment": "partial",
+          "reason": "認可レスポンスの宛先が https であることだけを確認する。応答の送信はモデルに無い。"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/redirect-uri/no-custom-scheme"
+        }
+      ],
+      "mutants": [
+        "registerWebHttp"
+      ]
     }
   ],
   "mutants": [
@@ -4420,6 +6875,12 @@
       "summary": "使用済みコードの再提示を拒否しない"
     },
     {
+      "name": "exchangePortDifference",
+      "invariant": "exchangeBound",
+      "invariantId": "session/invariant/exchange-bound",
+      "summary": "コードの交換で、認可リクエストの redirect_uri とポートだけが異なる値を許す"
+    },
+    {
       "name": "ignoreClientBinding",
       "invariant": "exchangeBound",
       "invariantId": "session/invariant/exchange-bound",
@@ -4438,10 +6899,22 @@
       "summary": "id_token_hint と異なるアカウントを拒否しない"
     },
     {
+      "name": "ignoreHostDifference",
+      "invariant": "redirectUriAllowed",
+      "invariantId": "session/invariant/redirect-uri-allowed",
+      "summary": "ポート以外の照合で、ホストの違いを無視する"
+    },
+    {
       "name": "ignoreLogout",
       "invariant": "sessionAtIssuance",
       "invariantId": "session/invariant/session-at-issuance",
       "summary": "対象アカウントがログインしていなくても発行する"
+    },
+    {
+      "name": "ignorePathDifference",
+      "invariant": "redirectUriAllowed",
+      "invariantId": "session/invariant/redirect-uri-allowed",
+      "summary": "ポート以外の照合で、パスの違いを無視する"
     },
     {
       "name": "ignoreRedirectBinding",
@@ -4462,6 +6935,12 @@
       "summary": "再提示でもトークンを失効させない"
     },
     {
+      "name": "loopbackAnyScheme",
+      "invariant": "portVariesOnlyForNativeLoopback",
+      "invariantId": "session/invariant/port-varies-only-native-loopback",
+      "summary": "ポート番号だけを無視する例外を、http に限らず、スキームに関係なくホストがループバックの URI に適用する"
+    },
+    {
       "name": "looseRedirectMatch",
       "invariant": "invalidDestinationNotRedirected",
       "invariantId": "session/invariant/invalid-destination-not-redirected",
@@ -4478,6 +6957,12 @@
       "invariant": "nonePendingNever",
       "invariantId": "session/invariant/none-never-pending",
       "summary": "prompt=none でも操作が必要なら操作待ちにする"
+    },
+    {
+      "name": "registerWebHttp",
+      "invariant": "webSecureScheme",
+      "invariantId": "session/invariant/web-secure-scheme",
+      "summary": "登録時の規則を通らない登録として、web のクライアントに http の redirect_uri が登録されている"
     },
     {
       "name": "skipConsentCheck",
@@ -4514,6 +6999,12 @@
       "invariant": "selectPromptHonored",
       "invariantId": "session/invariant/select-prompt-honored",
       "summary": "prompt=select_account でも選択を求めない。候補が複数のときだけ選択を求める"
+    },
+    {
+      "name": "webPortException",
+      "invariant": "portVariesOnlyForNativeLoopback",
+      "invariantId": "session/invariant/port-varies-only-native-loopback",
+      "summary": "ポート番号だけを無視する例外を、ネイティブクライアントに限らず web のクライアントにも適用する。登録時の規則を通らない登録として、web のクライアントに http のループバックの redirect_uri が登録されている"
     }
   ],
   "unaddressed": [
@@ -4555,7 +7046,7 @@
     {
       "requirement": "rfc6749/redirect-endpoint/no-fragment",
       "lacks": "不変条件",
-      "reason": "フラグメントを含まないことは、redirect_uri の型の制約で保証する。モデル検査の代表値にフラグメントを含む値が無く、不変条件では確認していない。"
+      "reason": "フラグメントを含まないことは、登録時の規則 (registrationFindings) で確認する。モデルの検査の代表値にフラグメントを含む値は無く、モデル検査の不変条件では確認していない。"
     },
     {
       "requirement": "rfc6749/token-error/invalid-client-401-must",
@@ -4596,16 +7087,6 @@
       "requirement": "rfc7636/verify/continue",
       "lacks": "不変条件",
       "reason": "一致したときに交換が続行することは、成功の経路に到達できること (到達確認 reachExchange) で確認する。到達確認は不変条件ではないため、確認する不変条件は無い。"
-    },
-    {
-      "requirement": "rfc9700/authorization-response/no-unencrypted",
-      "lacks": "不変条件",
-      "reason": "認可レスポンスの送信はモデルに無い。宛先の redirect_uri が https であることを型の制約で保証するだけで、暗号化なしの接続で送らないことは、不変条件では確認していない。"
-    },
-    {
-      "requirement": "rfc9700/redirect-uri/no-http",
-      "lacks": "不変条件",
-      "reason": "http スキームを許さないことは、redirect_uri の型の制約で保証する。モデル検査の代表値に http の値が無く、不変条件では確認していない。"
     }
   ],
   "notApplied": [
@@ -4620,6 +7101,10 @@
     {
       "requirement": "oidc-core/token-request/redirect-uri-omitted",
       "reason": "MAY で、モデルの交換は redirect_uri を必ず持つため、未指定の場合を扱わない。"
+    },
+    {
+      "requirement": "oidc-dcr/application-type/web-no-localhost",
+      "reason": "Implicit Grant を使う web クライアントに限る要求で、RP が主体である。モデルにグラント種別が無いため適用しない。web クライアントのホスト名の localhost は、設計判断により制限しない。"
     },
     {
       "requirement": "rfc6749/redirect-endpoint/warn-without-tls",
@@ -4656,6 +7141,26 @@
     {
       "requirement": "rfc7636/s256/client-must-use",
       "reason": "RP が主体である。モデルのクライアントは S256 の code_challenge だけを送る。"
+    },
+    {
+      "requirement": "rfc8252/loopback/bind-both",
+      "reason": "RECOMMENDED で RP が主体である。ループバックへの束縛はクライアントの動作で、OP の動作ではない。"
+    },
+    {
+      "requirement": "rfc8252/loopback/ip-version",
+      "reason": "SHOULD NOT で RP が主体である。クライアントが IP のバージョンを仮定しないことはクライアントの動作で、OP の動作ではない。"
+    },
+    {
+      "requirement": "rfc8252/loopback/listen-only-loopback",
+      "reason": "語なしで RP が主体である。ループバックのインターフェースだけで待ち受けることはクライアントの動作で、OP の動作ではない。"
+    },
+    {
+      "requirement": "rfc8252/registration/platform-info",
+      "reason": "MAY で OP が主体だが、OS 固有の識別情報の登録はモデルに無い。"
+    },
+    {
+      "requirement": "rfc9110/userinfo/sender-must-not-generate",
+      "reason": "主体が送信者で、OP への要求ではない。OP は redirect_uri を受け取る側であり、登録と照合で userinfo を拒否する。この拒否は、userinfo を拒否する設計判断が扱う。"
     }
   ],
   "judgementExceptions": [

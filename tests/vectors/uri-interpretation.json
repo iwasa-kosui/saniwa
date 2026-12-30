@@ -1,0 +1,1778 @@
+{
+ "function": "std.uri.parse",
+ "vectors": [
+  {
+   "id": "no-path",
+   "clause": "verbatim",
+   "input": "https://client.example",
+   "ok": {
+    "scheme": "https",
+    "hasAuthority": true,
+    "userinfo": null,
+    "host": "client.example",
+    "port": null,
+    "path": "",
+    "query": null,
+    "fragment": null
+   }
+  },
+  {
+   "id": "plain-callback",
+   "clause": "verbatim",
+   "input": "https://client.example/callback",
+   "ok": {
+    "scheme": "https",
+    "hasAuthority": true,
+    "userinfo": null,
+    "host": "client.example",
+    "port": null,
+    "path": "/callback",
+    "query": null,
+    "fragment": null
+   }
+  },
+  {
+   "id": "explicit-https-port",
+   "clause": "verbatim",
+   "input": "https://client.example:443/callback",
+   "ok": {
+    "scheme": "https",
+    "hasAuthority": true,
+    "userinfo": null,
+    "host": "client.example",
+    "port": "443",
+    "path": "/callback",
+    "query": null,
+    "fragment": null
+   }
+  },
+  {
+   "id": "explicit-http-port-80",
+   "clause": "verbatim",
+   "input": "http://127.0.0.1:80/callback",
+   "ok": {
+    "scheme": "http",
+    "hasAuthority": true,
+    "userinfo": null,
+    "host": "127.0.0.1",
+    "port": "80",
+    "path": "/callback",
+    "query": null,
+    "fragment": null
+   }
+  },
+  {
+   "id": "loopback-port",
+   "clause": "verbatim",
+   "input": "http://127.0.0.1:8080/callback",
+   "ok": {
+    "scheme": "http",
+    "hasAuthority": true,
+    "userinfo": null,
+    "host": "127.0.0.1",
+    "port": "8080",
+    "path": "/callback",
+    "query": null,
+    "fragment": null
+   }
+  },
+  {
+   "id": "apostrophe-in-query",
+   "clause": "verbatim",
+   "input": "https://client.example/callback?a='b'",
+   "ok": {
+    "scheme": "https",
+    "hasAuthority": true,
+    "userinfo": null,
+    "host": "client.example",
+    "port": null,
+    "path": "/callback",
+    "query": "a='b'",
+    "fragment": null
+   }
+  },
+  {
+   "id": "dot-segments-kept",
+   "clause": "verbatim",
+   "input": "https://client.example/a/../cb",
+   "ok": {
+    "scheme": "https",
+    "hasAuthority": true,
+    "userinfo": null,
+    "host": "client.example",
+    "port": null,
+    "path": "/a/../cb",
+    "query": null,
+    "fragment": null
+   }
+  },
+  {
+   "id": "double-slash-path",
+   "clause": "verbatim",
+   "input": "https://client.example//cb",
+   "ok": {
+    "scheme": "https",
+    "hasAuthority": true,
+    "userinfo": null,
+    "host": "client.example",
+    "port": null,
+    "path": "//cb",
+    "query": null,
+    "fragment": null
+   }
+  },
+  {
+   "id": "path-case-kept",
+   "clause": "verbatim",
+   "input": "https://client.example/CallBack",
+   "ok": {
+    "scheme": "https",
+    "hasAuthority": true,
+    "userinfo": null,
+    "host": "client.example",
+    "port": null,
+    "path": "/CallBack",
+    "query": null,
+    "fragment": null
+   }
+  },
+  {
+   "id": "query-case-kept",
+   "clause": "verbatim",
+   "input": "https://client.example/cb?A=1",
+   "ok": {
+    "scheme": "https",
+    "hasAuthority": true,
+    "userinfo": null,
+    "host": "client.example",
+    "port": null,
+    "path": "/cb",
+    "query": "A=1",
+    "fragment": null
+   }
+  },
+  {
+   "id": "pct-upper-kept",
+   "clause": "verbatim",
+   "input": "https://client.example/a%2Fb",
+   "ok": {
+    "scheme": "https",
+    "hasAuthority": true,
+    "userinfo": null,
+    "host": "client.example",
+    "port": null,
+    "path": "/a%2Fb",
+    "query": null,
+    "fragment": null
+   }
+  },
+  {
+   "id": "pct-lower-kept",
+   "clause": "verbatim",
+   "input": "https://client.example/a%2fb",
+   "ok": {
+    "scheme": "https",
+    "hasAuthority": true,
+    "userinfo": null,
+    "host": "client.example",
+    "port": null,
+    "path": "/a%2fb",
+    "query": null,
+    "fragment": null
+   }
+  },
+  {
+   "id": "unreserved-pct-kept",
+   "clause": "verbatim",
+   "input": "https://client.example/%63allback",
+   "ok": {
+    "scheme": "https",
+    "hasAuthority": true,
+    "userinfo": null,
+    "host": "client.example",
+    "port": null,
+    "path": "/%63allback",
+    "query": null,
+    "fragment": null
+   }
+  },
+  {
+   "id": "query-with-slash-question",
+   "clause": "verbatim",
+   "input": "https://client.example/cb?a=1?b/c",
+   "ok": {
+    "scheme": "https",
+    "hasAuthority": true,
+    "userinfo": null,
+    "host": "client.example",
+    "port": null,
+    "path": "/cb",
+    "query": "a=1?b/c",
+    "fragment": null
+   }
+  },
+  {
+   "id": "sub-delims-in-host",
+   "clause": "verbatim",
+   "input": "https://a!b$c/",
+   "ok": {
+    "scheme": "https",
+    "hasAuthority": true,
+    "userinfo": null,
+    "host": "a!b$c",
+    "port": null,
+    "path": "/",
+    "query": null,
+    "fragment": null
+   }
+  },
+  {
+   "id": "path-colon-at",
+   "clause": "verbatim",
+   "input": "https://client.example/a:b@c",
+   "ok": {
+    "scheme": "https",
+    "hasAuthority": true,
+    "userinfo": null,
+    "host": "client.example",
+    "port": null,
+    "path": "/a:b@c",
+    "query": null,
+    "fragment": null
+   }
+  },
+  {
+   "id": "private-scheme-no-authority",
+   "clause": "authority",
+   "input": "com.example.app:/callback",
+   "ok": {
+    "scheme": "com.example.app",
+    "hasAuthority": false,
+    "userinfo": null,
+    "host": "",
+    "port": null,
+    "path": "/callback",
+    "query": null,
+    "fragment": null
+   }
+  },
+  {
+   "id": "private-scheme-authority",
+   "clause": "authority",
+   "input": "com.example.app://callback",
+   "ok": {
+    "scheme": "com.example.app",
+    "hasAuthority": true,
+    "userinfo": null,
+    "host": "callback",
+    "port": null,
+    "path": "",
+    "query": null,
+    "fragment": null
+   }
+  },
+  {
+   "id": "empty-authority",
+   "clause": "authority",
+   "input": "com.example.app:///cb",
+   "ok": {
+    "scheme": "com.example.app",
+    "hasAuthority": true,
+    "userinfo": null,
+    "host": "",
+    "port": null,
+    "path": "/cb",
+    "query": null,
+    "fragment": null
+   }
+  },
+  {
+   "id": "file-empty-host",
+   "clause": "authority",
+   "input": "file:///tmp/x",
+   "ok": {
+    "scheme": "file",
+    "hasAuthority": true,
+    "userinfo": null,
+    "host": "",
+    "port": null,
+    "path": "/tmp/x",
+    "query": null,
+    "fragment": null
+   }
+  },
+  {
+   "id": "rootless-path",
+   "clause": "authority",
+   "input": "myapp:callback",
+   "ok": {
+    "scheme": "myapp",
+    "hasAuthority": false,
+    "userinfo": null,
+    "host": "",
+    "port": null,
+    "path": "callback",
+    "query": null,
+    "fragment": null
+   }
+  },
+  {
+   "id": "urn",
+   "clause": "authority",
+   "input": "urn:isbn:0451450523",
+   "ok": {
+    "scheme": "urn",
+    "hasAuthority": false,
+    "userinfo": null,
+    "host": "",
+    "port": null,
+    "path": "isbn:0451450523",
+    "query": null,
+    "fragment": null
+   }
+  },
+  {
+   "id": "mailto",
+   "clause": "authority",
+   "input": "mailto:a@b.example",
+   "ok": {
+    "scheme": "mailto",
+    "hasAuthority": false,
+    "userinfo": null,
+    "host": "",
+    "port": null,
+    "path": "a@b.example",
+    "query": null,
+    "fragment": null
+   }
+  },
+  {
+   "id": "scheme-only",
+   "clause": "authority",
+   "input": "a:",
+   "ok": {
+    "scheme": "a",
+    "hasAuthority": false,
+    "userinfo": null,
+    "host": "",
+    "port": null,
+    "path": "",
+    "query": null,
+    "fragment": null
+   }
+  },
+  {
+   "id": "scheme-chars",
+   "clause": "authority",
+   "input": "my-app+v1.x:/cb",
+   "ok": {
+    "scheme": "my-app+v1.x",
+    "hasAuthority": false,
+    "userinfo": null,
+    "host": "",
+    "port": null,
+    "path": "/cb",
+    "query": null,
+    "fragment": null
+   }
+  },
+  {
+   "id": "authority-ends-at-query",
+   "clause": "authority",
+   "input": "https://client.example?x=1",
+   "ok": {
+    "scheme": "https",
+    "hasAuthority": true,
+    "userinfo": null,
+    "host": "client.example",
+    "port": null,
+    "path": "",
+    "query": "x=1",
+    "fragment": null
+   }
+  },
+  {
+   "id": "authority-ends-at-fragment",
+   "clause": "authority",
+   "input": "https://client.example#f",
+   "ok": {
+    "scheme": "https",
+    "hasAuthority": true,
+    "userinfo": null,
+    "host": "client.example",
+    "port": null,
+    "path": "",
+    "query": null,
+    "fragment": "f"
+   }
+  },
+  {
+   "id": "port-before-query",
+   "clause": "authority",
+   "input": "https://client.example:8443?x",
+   "ok": {
+    "scheme": "https",
+    "hasAuthority": true,
+    "userinfo": null,
+    "host": "client.example",
+    "port": "8443",
+    "path": "",
+    "query": "x",
+    "fragment": null
+   }
+  },
+  {
+   "id": "user-password",
+   "clause": "userinfo",
+   "input": "https://user:pass@client.example/cb",
+   "ok": {
+    "scheme": "https",
+    "hasAuthority": true,
+    "userinfo": "user:pass",
+    "host": "client.example",
+    "port": null,
+    "path": "/cb",
+    "query": null,
+    "fragment": null
+   }
+  },
+  {
+   "id": "empty-userinfo",
+   "clause": "userinfo",
+   "input": "https://@client.example/cb",
+   "ok": {
+    "scheme": "https",
+    "hasAuthority": true,
+    "userinfo": "",
+    "host": "client.example",
+    "port": null,
+    "path": "/cb",
+    "query": null,
+    "fragment": null
+   }
+  },
+  {
+   "id": "user-and-port",
+   "clause": "userinfo",
+   "input": "https://user@client.example:8443/cb",
+   "ok": {
+    "scheme": "https",
+    "hasAuthority": true,
+    "userinfo": "user",
+    "host": "client.example",
+    "port": "8443",
+    "path": "/cb",
+    "query": null,
+    "fragment": null
+   }
+  },
+  {
+   "id": "userinfo-looks-like-host",
+   "clause": "userinfo",
+   "input": "https://client.example@attacker.example/cb",
+   "ok": {
+    "scheme": "https",
+    "hasAuthority": true,
+    "userinfo": "client.example",
+    "host": "attacker.example",
+    "port": null,
+    "path": "/cb",
+    "query": null,
+    "fragment": null
+   }
+  },
+  {
+   "id": "userinfo-looks-like-host-port",
+   "clause": "userinfo",
+   "input": "http://127.0.0.1:8080@attacker.example/callback",
+   "ok": {
+    "scheme": "http",
+    "hasAuthority": true,
+    "userinfo": "127.0.0.1:8080",
+    "host": "attacker.example",
+    "port": null,
+    "path": "/callback",
+    "query": null,
+    "fragment": null
+   }
+  },
+  {
+   "id": "userinfo-then-port",
+   "clause": "userinfo",
+   "input": "http://127.0.0.1@attacker.example:9090/callback",
+   "ok": {
+    "scheme": "http",
+    "hasAuthority": true,
+    "userinfo": "127.0.0.1",
+    "host": "attacker.example",
+    "port": "9090",
+    "path": "/callback",
+    "query": null,
+    "fragment": null
+   }
+  },
+  {
+   "id": "colons-in-userinfo",
+   "clause": "userinfo",
+   "input": "https://a:b:c@client.example/",
+   "ok": {
+    "scheme": "https",
+    "hasAuthority": true,
+    "userinfo": "a:b:c",
+    "host": "client.example",
+    "port": null,
+    "path": "/",
+    "query": null,
+    "fragment": null
+   }
+  },
+  {
+   "id": "at-sign-in-path",
+   "clause": "userinfo",
+   "input": "https://u/@x",
+   "ok": {
+    "scheme": "https",
+    "hasAuthority": true,
+    "userinfo": null,
+    "host": "u",
+    "port": null,
+    "path": "/@x",
+    "query": null,
+    "fragment": null
+   }
+  },
+  {
+   "id": "two-at-signs",
+   "clause": "userinfo",
+   "input": "https://a@b@client.example/",
+   "error": "Unparseable"
+  },
+  {
+   "id": "space-in-userinfo",
+   "clause": "userinfo",
+   "input": "https://us er@client.example/",
+   "error": "Unparseable"
+  },
+  {
+   "id": "bracket-in-userinfo",
+   "clause": "userinfo",
+   "input": "https://u[@client.example/",
+   "error": "Unparseable"
+  },
+  {
+   "id": "ipv4-short",
+   "clause": "host-name",
+   "input": "http://127.1/cb",
+   "ok": {
+    "scheme": "http",
+    "hasAuthority": true,
+    "userinfo": null,
+    "host": "127.1",
+    "port": null,
+    "path": "/cb",
+    "query": null,
+    "fragment": null
+   }
+  },
+  {
+   "id": "ipv4-decimal",
+   "clause": "host-name",
+   "input": "http://2130706433/cb",
+   "ok": {
+    "scheme": "http",
+    "hasAuthority": true,
+    "userinfo": null,
+    "host": "2130706433",
+    "port": null,
+    "path": "/cb",
+    "query": null,
+    "fragment": null
+   }
+  },
+  {
+   "id": "ipv4-hex",
+   "clause": "host-name",
+   "input": "http://0x7f.0.0.1/cb",
+   "ok": {
+    "scheme": "http",
+    "hasAuthority": true,
+    "userinfo": null,
+    "host": "0x7f.0.0.1",
+    "port": null,
+    "path": "/cb",
+    "query": null,
+    "fragment": null
+   }
+  },
+  {
+   "id": "ipv4-octal",
+   "clause": "host-name",
+   "input": "http://0177.0.0.1/cb",
+   "ok": {
+    "scheme": "http",
+    "hasAuthority": true,
+    "userinfo": null,
+    "host": "0177.0.0.1",
+    "port": null,
+    "path": "/cb",
+    "query": null,
+    "fragment": null
+   }
+  },
+  {
+   "id": "ipv4-leading-zeros",
+   "clause": "host-name",
+   "input": "http://127.000.000.001/cb",
+   "ok": {
+    "scheme": "http",
+    "hasAuthority": true,
+    "userinfo": null,
+    "host": "127.000.000.001",
+    "port": null,
+    "path": "/cb",
+    "query": null,
+    "fragment": null
+   }
+  },
+  {
+   "id": "ipv4-suffix-host",
+   "clause": "host-name",
+   "input": "http://127.0.0.1.attacker.example/cb",
+   "ok": {
+    "scheme": "http",
+    "hasAuthority": true,
+    "userinfo": null,
+    "host": "127.0.0.1.attacker.example",
+    "port": null,
+    "path": "/cb",
+    "query": null,
+    "fragment": null
+   }
+  },
+  {
+   "id": "ipv6-loopback",
+   "clause": "host-literal",
+   "input": "http://[::1]:8080/callback",
+   "ok": {
+    "scheme": "http",
+    "hasAuthority": true,
+    "userinfo": null,
+    "host": "[::1]",
+    "port": "8080",
+    "path": "/callback",
+    "query": null,
+    "fragment": null
+   }
+  },
+  {
+   "id": "ipv6-loopback-no-port",
+   "clause": "host-literal",
+   "input": "http://[::1]/cb",
+   "ok": {
+    "scheme": "http",
+    "hasAuthority": true,
+    "userinfo": null,
+    "host": "[::1]",
+    "port": null,
+    "path": "/cb",
+    "query": null,
+    "fragment": null
+   }
+  },
+  {
+   "id": "ipv6-full-zeros",
+   "clause": "host-literal",
+   "input": "http://[0:0:0:0:0:0:0:1]/cb",
+   "ok": {
+    "scheme": "http",
+    "hasAuthority": true,
+    "userinfo": null,
+    "host": "[0:0:0:0:0:0:0:1]",
+    "port": null,
+    "path": "/cb",
+    "query": null,
+    "fragment": null
+   }
+  },
+  {
+   "id": "ipv6-padded",
+   "clause": "host-literal",
+   "input": "http://[0000:0000:0000:0000:0000:0000:0000:0001]/cb",
+   "ok": {
+    "scheme": "http",
+    "hasAuthority": true,
+    "userinfo": null,
+    "host": "[0000:0000:0000:0000:0000:0000:0000:0001]",
+    "port": null,
+    "path": "/cb",
+    "query": null,
+    "fragment": null
+   }
+  },
+  {
+   "id": "ipv6-leading-zero-group",
+   "clause": "host-literal",
+   "input": "http://[::0001]/cb",
+   "ok": {
+    "scheme": "http",
+    "hasAuthority": true,
+    "userinfo": null,
+    "host": "[::0001]",
+    "port": null,
+    "path": "/cb",
+    "query": null,
+    "fragment": null
+   }
+  },
+  {
+   "id": "ipv6-mapped-ipv4",
+   "clause": "host-literal",
+   "input": "http://[::ffff:127.0.0.1]/cb",
+   "ok": {
+    "scheme": "http",
+    "hasAuthority": true,
+    "userinfo": null,
+    "host": "[::ffff:127.0.0.1]",
+    "port": null,
+    "path": "/cb",
+    "query": null,
+    "fragment": null
+   }
+  },
+  {
+   "id": "ipv6-documentation",
+   "clause": "host-literal",
+   "input": "https://[2001:db8::1]/cb",
+   "ok": {
+    "scheme": "https",
+    "hasAuthority": true,
+    "userinfo": null,
+    "host": "[2001:db8::1]",
+    "port": null,
+    "path": "/cb",
+    "query": null,
+    "fragment": null
+   }
+  },
+  {
+   "id": "ipv6-eight-groups",
+   "clause": "host-literal",
+   "input": "http://[1:2:3:4:5:6:7:8]/",
+   "ok": {
+    "scheme": "http",
+    "hasAuthority": true,
+    "userinfo": null,
+    "host": "[1:2:3:4:5:6:7:8]",
+    "port": null,
+    "path": "/",
+    "query": null,
+    "fragment": null
+   }
+  },
+  {
+   "id": "ipv6-trailing-compression",
+   "clause": "host-literal",
+   "input": "http://[1:2:3:4:5:6:7::]/",
+   "ok": {
+    "scheme": "http",
+    "hasAuthority": true,
+    "userinfo": null,
+    "host": "[1:2:3:4:5:6:7::]",
+    "port": null,
+    "path": "/",
+    "query": null,
+    "fragment": null
+   }
+  },
+  {
+   "id": "ipv6-unspecified",
+   "clause": "host-literal",
+   "input": "http://[::]/",
+   "ok": {
+    "scheme": "http",
+    "hasAuthority": true,
+    "userinfo": null,
+    "host": "[::]",
+    "port": null,
+    "path": "/",
+    "query": null,
+    "fragment": null
+   }
+  },
+  {
+   "id": "ipv6-with-ipv4-tail",
+   "clause": "host-literal",
+   "input": "http://[1:2:3:4:5:6:1.2.3.4]/",
+   "ok": {
+    "scheme": "http",
+    "hasAuthority": true,
+    "userinfo": null,
+    "host": "[1:2:3:4:5:6:1.2.3.4]",
+    "port": null,
+    "path": "/",
+    "query": null,
+    "fragment": null
+   }
+  },
+  {
+   "id": "ipvfuture",
+   "clause": "host-literal",
+   "input": "https://[v1.fe80::a+en1]/cb",
+   "ok": {
+    "scheme": "https",
+    "hasAuthority": true,
+    "userinfo": null,
+    "host": "[v1.fe80::a+en1]",
+    "port": null,
+    "path": "/cb",
+    "query": null,
+    "fragment": null
+   }
+  },
+  {
+   "id": "ipv6-unclosed",
+   "clause": "host-literal",
+   "input": "http://[::1/cb",
+   "error": "Unparseable"
+  },
+  {
+   "id": "ipv6-trailing-text",
+   "clause": "host-literal",
+   "input": "http://[::1]x/cb",
+   "error": "Unparseable"
+  },
+  {
+   "id": "ipv6-triple-colon",
+   "clause": "host-literal",
+   "input": "http://[:::1]/",
+   "error": "Unparseable"
+  },
+  {
+   "id": "ipv6-two-compressions",
+   "clause": "host-literal",
+   "input": "http://[1::2::3]/",
+   "error": "Unparseable"
+  },
+  {
+   "id": "ipv6-group-too-long",
+   "clause": "host-literal",
+   "input": "http://[12345::1]/",
+   "error": "Unparseable"
+  },
+  {
+   "id": "ipv6-seven-groups",
+   "clause": "host-literal",
+   "input": "http://[1:2:3:4:5:6:7]/",
+   "error": "Unparseable"
+  },
+  {
+   "id": "ipv6-nine-groups",
+   "clause": "host-literal",
+   "input": "http://[1:2:3:4:5:6:7:8:9]/",
+   "error": "Unparseable"
+  },
+  {
+   "id": "ipv6-eight-groups-and-compression",
+   "clause": "host-literal",
+   "input": "http://[1:2:3:4:5:6:7:8::]/",
+   "error": "Unparseable"
+  },
+  {
+   "id": "ipv6-zone-id",
+   "clause": "host-literal",
+   "input": "http://[::1%25eth0]/",
+   "error": "Unparseable"
+  },
+  {
+   "id": "ipv6-empty",
+   "clause": "host-literal",
+   "input": "http://[]/",
+   "error": "Unparseable"
+  },
+  {
+   "id": "ipv6-bad-ipv4-tail",
+   "clause": "host-literal",
+   "input": "http://[::256.0.0.1]/",
+   "error": "Unparseable"
+  },
+  {
+   "id": "ipv6-non-hex",
+   "clause": "host-literal",
+   "input": "http://[g::1]/",
+   "error": "Unparseable"
+  },
+  {
+   "id": "ipv6-single-leading-colon",
+   "clause": "host-literal",
+   "input": "http://[:1:2:3:4:5:6:7]/",
+   "error": "Unparseable"
+  },
+  {
+   "id": "ipvfuture-without-dot",
+   "clause": "host-literal",
+   "input": "http://[v1]/",
+   "error": "Unparseable"
+  },
+  {
+   "id": "bracket-in-reg-name",
+   "clause": "host-literal",
+   "input": "http://a[b]/",
+   "error": "Unparseable"
+  },
+  {
+   "id": "close-bracket-only",
+   "clause": "host-literal",
+   "input": "http://::1]/",
+   "error": "Unparseable"
+  },
+  {
+   "id": "port-zero",
+   "clause": "port",
+   "input": "https://client.example:0/cb",
+   "ok": {
+    "scheme": "https",
+    "hasAuthority": true,
+    "userinfo": null,
+    "host": "client.example",
+    "port": "0",
+    "path": "/cb",
+    "query": null,
+    "fragment": null
+   }
+  },
+  {
+   "id": "port-max",
+   "clause": "port",
+   "input": "http://127.0.0.1:65535/cb",
+   "ok": {
+    "scheme": "http",
+    "hasAuthority": true,
+    "userinfo": null,
+    "host": "127.0.0.1",
+    "port": "65535",
+    "path": "/cb",
+    "query": null,
+    "fragment": null
+   }
+  },
+  {
+   "id": "port-leading-zeros",
+   "clause": "port",
+   "input": "http://127.0.0.1:00080/cb",
+   "ok": {
+    "scheme": "http",
+    "hasAuthority": true,
+    "userinfo": null,
+    "host": "127.0.0.1",
+    "port": "00080",
+    "path": "/cb",
+    "query": null,
+    "fragment": null
+   }
+  },
+  {
+   "id": "ipv6-port",
+   "clause": "port",
+   "input": "http://[::1]:80/cb",
+   "ok": {
+    "scheme": "http",
+    "hasAuthority": true,
+    "userinfo": null,
+    "host": "[::1]",
+    "port": "80",
+    "path": "/cb",
+    "query": null,
+    "fragment": null
+   }
+  },
+  {
+   "id": "port-empty",
+   "clause": "port",
+   "input": "https://client.example:/cb",
+   "error": "Unparseable"
+  },
+  {
+   "id": "port-empty-ipv6",
+   "clause": "port",
+   "input": "http://[::1]:/cb",
+   "error": "Unparseable"
+  },
+  {
+   "id": "port-65536",
+   "clause": "port",
+   "input": "https://client.example:65536/cb",
+   "error": "Unparseable"
+  },
+  {
+   "id": "port-99999",
+   "clause": "port",
+   "input": "http://127.0.0.1:99999/cb",
+   "error": "Unparseable"
+  },
+  {
+   "id": "port-huge",
+   "clause": "port",
+   "input": "http://127.0.0.1:99999999999999999999/cb",
+   "error": "Unparseable"
+  },
+  {
+   "id": "port-sign",
+   "clause": "port",
+   "input": "https://client.example:+80/cb",
+   "error": "Unparseable"
+  },
+  {
+   "id": "port-negative",
+   "clause": "port",
+   "input": "https://client.example:-1/cb",
+   "error": "Unparseable"
+  },
+  {
+   "id": "port-hex",
+   "clause": "port",
+   "input": "https://client.example:0x50/cb",
+   "error": "Unparseable"
+  },
+  {
+   "id": "port-letters",
+   "clause": "port",
+   "input": "https://client.example:8o/cb",
+   "error": "Unparseable"
+  },
+  {
+   "id": "port-two-colons",
+   "clause": "port",
+   "input": "https://client.example:80:90/",
+   "error": "Unparseable"
+  },
+  {
+   "id": "port-name",
+   "clause": "port",
+   "input": "https://a:b/",
+   "error": "Unparseable"
+  },
+  {
+   "id": "port-ipv6-without-colon",
+   "clause": "port",
+   "input": "http://[::1]8080/",
+   "error": "Unparseable"
+  },
+  {
+   "id": "port-ipv6-too-large",
+   "clause": "port",
+   "input": "http://[::1]:99999/",
+   "error": "Unparseable"
+  },
+  {
+   "id": "empty-query",
+   "clause": "query-fragment",
+   "input": "https://client.example/cb?",
+   "ok": {
+    "scheme": "https",
+    "hasAuthority": true,
+    "userinfo": null,
+    "host": "client.example",
+    "port": null,
+    "path": "/cb",
+    "query": "",
+    "fragment": null
+   }
+  },
+  {
+   "id": "empty-fragment",
+   "clause": "query-fragment",
+   "input": "https://client.example/cb#",
+   "ok": {
+    "scheme": "https",
+    "hasAuthority": true,
+    "userinfo": null,
+    "host": "client.example",
+    "port": null,
+    "path": "/cb",
+    "query": null,
+    "fragment": ""
+   }
+  },
+  {
+   "id": "empty-query-and-fragment",
+   "clause": "query-fragment",
+   "input": "https://client.example/cb?#",
+   "ok": {
+    "scheme": "https",
+    "hasAuthority": true,
+    "userinfo": null,
+    "host": "client.example",
+    "port": null,
+    "path": "/cb",
+    "query": "",
+    "fragment": ""
+   }
+  },
+  {
+   "id": "query-and-fragment",
+   "clause": "query-fragment",
+   "input": "https://client.example/cb?a=1#frag",
+   "ok": {
+    "scheme": "https",
+    "hasAuthority": true,
+    "userinfo": null,
+    "host": "client.example",
+    "port": null,
+    "path": "/cb",
+    "query": "a=1",
+    "fragment": "frag"
+   }
+  },
+  {
+   "id": "question-in-fragment",
+   "clause": "query-fragment",
+   "input": "https://client.example/cb#a?b",
+   "ok": {
+    "scheme": "https",
+    "hasAuthority": true,
+    "userinfo": null,
+    "host": "client.example",
+    "port": null,
+    "path": "/cb",
+    "query": null,
+    "fragment": "a?b"
+   }
+  },
+  {
+   "id": "no-query-no-fragment",
+   "clause": "query-fragment",
+   "input": "https://client.example/cb",
+   "ok": {
+    "scheme": "https",
+    "hasAuthority": true,
+    "userinfo": null,
+    "host": "client.example",
+    "port": null,
+    "path": "/cb",
+    "query": null,
+    "fragment": null
+   }
+  },
+  {
+   "id": "two-fragments",
+   "clause": "query-fragment",
+   "input": "https://client.example/cb#a#b",
+   "error": "Unparseable"
+  },
+  {
+   "id": "bracket-in-query",
+   "clause": "query-fragment",
+   "input": "https://client.example/cb?a[]=1",
+   "error": "Unparseable"
+  },
+  {
+   "id": "bad-percent-in-query",
+   "clause": "query-fragment",
+   "input": "https://client.example/cb?a=%",
+   "error": "Unparseable"
+  },
+  {
+   "id": "bad-percent-in-fragment",
+   "clause": "query-fragment",
+   "input": "https://client.example/cb#%zz",
+   "error": "Unparseable"
+  },
+  {
+   "id": "empty",
+   "clause": "syntax",
+   "input": "",
+   "error": "Unparseable"
+  },
+  {
+   "id": "relative-path",
+   "clause": "syntax",
+   "input": "/relative/callback",
+   "error": "Unparseable"
+  },
+  {
+   "id": "network-path",
+   "clause": "syntax",
+   "input": "//client.example/cb",
+   "error": "Unparseable"
+  },
+  {
+   "id": "bare-word",
+   "clause": "syntax",
+   "input": "relative",
+   "error": "Unparseable"
+  },
+  {
+   "id": "only-query",
+   "clause": "syntax",
+   "input": "?x=1",
+   "error": "Unparseable"
+  },
+  {
+   "id": "only-fragment",
+   "clause": "syntax",
+   "input": "#frag",
+   "error": "Unparseable"
+  },
+  {
+   "id": "empty-scheme",
+   "clause": "syntax",
+   "input": ":foo",
+   "error": "Unparseable"
+  },
+  {
+   "id": "scheme-starts-with-digit",
+   "clause": "syntax",
+   "input": "1http://client.example/",
+   "error": "Unparseable"
+  },
+  {
+   "id": "scheme-with-underscore",
+   "clause": "syntax",
+   "input": "ht_tp://client.example/",
+   "error": "Unparseable"
+  },
+  {
+   "id": "scheme-with-space",
+   "clause": "syntax",
+   "input": "ht tp://client.example/",
+   "error": "Unparseable"
+  },
+  {
+   "id": "missing-colon",
+   "clause": "syntax",
+   "input": "http//client.example/",
+   "error": "Unparseable"
+  },
+  {
+   "id": "colon-after-slash",
+   "clause": "syntax",
+   "input": "a/b:c",
+   "error": "Unparseable"
+  },
+  {
+   "id": "space-in-path",
+   "clause": "syntax",
+   "input": "https://client.example/call back",
+   "error": "Unparseable"
+  },
+  {
+   "id": "leading-space",
+   "clause": "syntax",
+   "input": " https://client.example/cb",
+   "error": "Unparseable"
+  },
+  {
+   "id": "trailing-space",
+   "clause": "syntax",
+   "input": "https://client.example/cb ",
+   "error": "Unparseable"
+  },
+  {
+   "id": "tab",
+   "clause": "syntax",
+   "input": "https://client.example/call\tback",
+   "error": "Unparseable"
+  },
+  {
+   "id": "newline",
+   "clause": "syntax",
+   "input": "https://client.example/cb\n",
+   "error": "Unparseable"
+  },
+  {
+   "id": "nul",
+   "clause": "syntax",
+   "input": "https://client.example/\u0000",
+   "error": "Unparseable"
+  },
+  {
+   "id": "del",
+   "clause": "syntax",
+   "input": "https://client.example/\u007f",
+   "error": "Unparseable"
+  },
+  {
+   "id": "c1-control",
+   "clause": "syntax",
+   "input": "https://client.example/\u0085",
+   "error": "Unparseable"
+  },
+  {
+   "id": "backslash-after-host",
+   "clause": "syntax",
+   "input": "https://client.example\\callback",
+   "error": "Unparseable"
+  },
+  {
+   "id": "backslash-in-path",
+   "clause": "syntax",
+   "input": "https://client.example/\\callback",
+   "error": "Unparseable"
+  },
+  {
+   "id": "non-ascii-host",
+   "clause": "syntax",
+   "input": "https://cli\u00ebnt.example/",
+   "error": "Unparseable"
+  },
+  {
+   "id": "non-ascii-path",
+   "clause": "syntax",
+   "input": "https://client.example/\u30b3\u30fc\u30eb\u30d0\u30c3\u30af",
+   "error": "Unparseable"
+  },
+  {
+   "id": "ideographic-space",
+   "clause": "syntax",
+   "input": "https://client.example/a\u3000b",
+   "error": "Unparseable"
+  },
+  {
+   "id": "angle-brackets",
+   "clause": "syntax",
+   "input": "https://client.example/<x>",
+   "error": "Unparseable"
+  },
+  {
+   "id": "braces",
+   "clause": "syntax",
+   "input": "https://client.example/{x}",
+   "error": "Unparseable"
+  },
+  {
+   "id": "pipe",
+   "clause": "syntax",
+   "input": "https://client.example/a|b",
+   "error": "Unparseable"
+  },
+  {
+   "id": "caret",
+   "clause": "syntax",
+   "input": "https://client.example/a^b",
+   "error": "Unparseable"
+  },
+  {
+   "id": "backtick",
+   "clause": "syntax",
+   "input": "https://client.example/a`b",
+   "error": "Unparseable"
+  },
+  {
+   "id": "double-quote",
+   "clause": "syntax",
+   "input": "https://client.example/\"x\"",
+   "error": "Unparseable"
+  },
+  {
+   "id": "bracket-in-path",
+   "clause": "syntax",
+   "input": "https://client.example/a[b]",
+   "error": "Unparseable"
+  },
+  {
+   "id": "percent-at-end",
+   "clause": "percent-encoding",
+   "input": "https://client.example/%",
+   "error": "Unparseable"
+  },
+  {
+   "id": "percent-one-digit",
+   "clause": "percent-encoding",
+   "input": "https://client.example/%2",
+   "error": "Unparseable"
+  },
+  {
+   "id": "percent-non-hex",
+   "clause": "percent-encoding",
+   "input": "https://client.example/%zz",
+   "error": "Unparseable"
+  },
+  {
+   "id": "percent-half-hex",
+   "clause": "percent-encoding",
+   "input": "https://client.example/%G0",
+   "error": "Unparseable"
+  },
+  {
+   "id": "percent-in-host",
+   "clause": "percent-encoding",
+   "input": "https://client.%/cb",
+   "error": "Unparseable"
+  },
+  {
+   "id": "percent-in-userinfo",
+   "clause": "percent-encoding",
+   "input": "https://u%@client.example/cb",
+   "error": "Unparseable"
+  },
+  {
+   "id": "percent-in-scheme",
+   "clause": "percent-encoding",
+   "input": "ht%74p://client.example/",
+   "error": "Unparseable"
+  },
+  {
+   "id": "upper-scheme",
+   "clause": "lowercase",
+   "input": "HTTPS://client.example/cb",
+   "error": "NotLowercase"
+  },
+  {
+   "id": "capital-scheme",
+   "clause": "lowercase",
+   "input": "Https://client.example/cb",
+   "error": "NotLowercase"
+  },
+  {
+   "id": "upper-host",
+   "clause": "lowercase",
+   "input": "https://CLIENT.example/cb",
+   "error": "NotLowercase"
+  },
+  {
+   "id": "capital-host-label",
+   "clause": "lowercase",
+   "input": "https://client.Example/cb",
+   "error": "NotLowercase"
+  },
+  {
+   "id": "upper-http-loopback",
+   "clause": "lowercase",
+   "input": "HTTP://127.0.0.1/cb",
+   "error": "NotLowercase"
+  },
+  {
+   "id": "upper-localhost",
+   "clause": "lowercase",
+   "input": "http://LOCALHOST:8080/cb",
+   "error": "NotLowercase"
+  },
+  {
+   "id": "upper-private-scheme",
+   "clause": "lowercase",
+   "input": "COM.EXAMPLE.APP:/cb",
+   "error": "NotLowercase"
+  },
+  {
+   "id": "capital-private-scheme",
+   "clause": "lowercase",
+   "input": "Com.example.app:/callback",
+   "error": "NotLowercase"
+  },
+  {
+   "id": "upper-ipv6-hex",
+   "clause": "lowercase",
+   "input": "http://[::FFFF]/",
+   "error": "NotLowercase"
+  },
+  {
+   "id": "upper-ipv6-db8",
+   "clause": "lowercase",
+   "input": "http://[2001:DB8::1]/",
+   "error": "NotLowercase"
+  },
+  {
+   "id": "upper-ipvfuture",
+   "clause": "lowercase",
+   "input": "https://[V1.a]/",
+   "error": "NotLowercase"
+  },
+  {
+   "id": "upper-host-with-port",
+   "clause": "lowercase",
+   "input": "https://client.example.COM:8443/cb",
+   "error": "NotLowercase"
+  },
+  {
+   "id": "https-no-authority-slash",
+   "clause": "http-host",
+   "input": "https:/callback",
+   "error": "MissingHost"
+  },
+  {
+   "id": "https-no-authority-rootless",
+   "clause": "http-host",
+   "input": "https:callback",
+   "error": "MissingHost"
+  },
+  {
+   "id": "https-empty-authority",
+   "clause": "http-host",
+   "input": "https:///callback",
+   "error": "MissingHost"
+  },
+  {
+   "id": "http-scheme-only",
+   "clause": "http-host",
+   "input": "http:",
+   "error": "MissingHost"
+  },
+  {
+   "id": "http-empty-authority-only",
+   "clause": "http-host",
+   "input": "http://",
+   "error": "MissingHost"
+  },
+  {
+   "id": "https-port-only",
+   "clause": "http-host",
+   "input": "https://:8443/cb",
+   "error": "MissingHost"
+  },
+  {
+   "id": "https-userinfo-only",
+   "clause": "http-host",
+   "input": "https://user@/cb",
+   "error": "MissingHost"
+  },
+  {
+   "id": "http-query-only",
+   "clause": "http-host",
+   "input": "http:?x",
+   "error": "MissingHost"
+  },
+  {
+   "id": "https-authority-query",
+   "clause": "http-host",
+   "input": "https://?x",
+   "error": "MissingHost"
+  },
+  {
+   "id": "pct-lowercase-letter",
+   "clause": "host-percent-encoding",
+   "input": "https://%6Cocalhost:8443/callback",
+   "error": "PercentEncodedHost"
+  },
+  {
+   "id": "pct-uppercase-hex",
+   "clause": "host-percent-encoding",
+   "input": "https://%43lient.example/cb",
+   "error": "PercentEncodedHost"
+  },
+  {
+   "id": "pct-unreserved",
+   "clause": "host-percent-encoding",
+   "input": "https://%63lient.example/cb",
+   "error": "PercentEncodedHost"
+  },
+  {
+   "id": "pct-ipv4-digits",
+   "clause": "host-percent-encoding",
+   "input": "http://%31%32%37.0.0.1/cb",
+   "error": "PercentEncodedHost"
+  },
+  {
+   "id": "pct-dot",
+   "clause": "host-percent-encoding",
+   "input": "https://client.example%2e/cb",
+   "error": "PercentEncodedHost"
+  },
+  {
+   "id": "pct-slash",
+   "clause": "host-percent-encoding",
+   "input": "https://%2F/cb",
+   "error": "PercentEncodedHost"
+  },
+  {
+   "id": "pct-private-scheme",
+   "clause": "host-percent-encoding",
+   "input": "com.example.app://%6cocalhost/cb",
+   "error": "PercentEncodedHost"
+  },
+  {
+   "id": "pct-host-with-port",
+   "clause": "host-percent-encoding",
+   "input": "http://%6cocalhost:8080/cb",
+   "error": "PercentEncodedHost"
+  },
+  {
+   "id": "pct-in-userinfo-kept",
+   "clause": "host-percent-encoding",
+   "input": "https://user%40x@client.example/cb",
+   "ok": {
+    "scheme": "https",
+    "hasAuthority": true,
+    "userinfo": "user%40x",
+    "host": "client.example",
+    "port": null,
+    "path": "/cb",
+    "query": null,
+    "fragment": null
+   }
+  },
+  {
+   "id": "pct-in-path-query-fragment-kept",
+   "clause": "host-percent-encoding",
+   "input": "https://client.example/%63b?a=%41#%42",
+   "ok": {
+    "scheme": "https",
+    "hasAuthority": true,
+    "userinfo": null,
+    "host": "client.example",
+    "port": null,
+    "path": "/%63b",
+    "query": "a=%41",
+    "fragment": "%42"
+   }
+  },
+  {
+   "id": "dot-after-name",
+   "clause": "host-trailing-dot",
+   "input": "https://client.example./cb",
+   "error": "TrailingDotHost"
+  },
+  {
+   "id": "dot-after-localhost",
+   "clause": "host-trailing-dot",
+   "input": "http://localhost.:8080/cb",
+   "error": "TrailingDotHost"
+  },
+  {
+   "id": "dot-after-ipv4",
+   "clause": "host-trailing-dot",
+   "input": "http://127.0.0.1./cb",
+   "error": "TrailingDotHost"
+  },
+  {
+   "id": "dot-after-https-localhost",
+   "clause": "host-trailing-dot",
+   "input": "https://localhost./cb",
+   "error": "TrailingDotHost"
+  },
+  {
+   "id": "only-dot",
+   "clause": "host-trailing-dot",
+   "input": "https://./cb",
+   "error": "TrailingDotHost"
+  },
+  {
+   "id": "dot-with-port",
+   "clause": "host-trailing-dot",
+   "input": "https://client.example.:8443/cb",
+   "error": "TrailingDotHost"
+  },
+  {
+   "id": "dot-private-scheme",
+   "clause": "host-trailing-dot",
+   "input": "com.example.app://localhost./cb",
+   "error": "TrailingDotHost"
+  },
+  {
+   "id": "dot-after-ipv6-literal",
+   "clause": "host-trailing-dot",
+   "input": "http://[::1]./cb",
+   "error": "Unparseable"
+  },
+  {
+   "id": "leading-dot-allowed",
+   "clause": "host-trailing-dot",
+   "input": "https://.localhost/cb",
+   "ok": {
+    "scheme": "https",
+    "hasAuthority": true,
+    "userinfo": null,
+    "host": ".localhost",
+    "port": null,
+    "path": "/cb",
+    "query": null,
+    "fragment": null
+   }
+  },
+  {
+   "id": "localhost-subdomain",
+   "clause": "host-trailing-dot",
+   "input": "https://app.localhost/cb",
+   "ok": {
+    "scheme": "https",
+    "hasAuthority": true,
+    "userinfo": null,
+    "host": "app.localhost",
+    "port": null,
+    "path": "/cb",
+    "query": null,
+    "fragment": null
+   }
+  },
+  {
+   "id": "empty-label-inside",
+   "clause": "host-trailing-dot",
+   "input": "https://a..b/cb",
+   "ok": {
+    "scheme": "https",
+    "hasAuthority": true,
+    "userinfo": null,
+    "host": "a..b",
+    "port": null,
+    "path": "/cb",
+    "query": null,
+    "fragment": null
+   }
+  },
+  {
+   "id": "syntax-before-host",
+   "clause": "failure-order",
+   "input": "http:/%zz",
+   "error": "Unparseable"
+  },
+  {
+   "id": "syntax-before-lowercase",
+   "clause": "failure-order",
+   "input": "HTTPS://client.example/%zz",
+   "error": "Unparseable"
+  },
+  {
+   "id": "lowercase-before-host",
+   "clause": "failure-order",
+   "input": "HTTPS:/x",
+   "error": "NotLowercase"
+  },
+  {
+   "id": "lowercase-before-empty-host",
+   "clause": "failure-order",
+   "input": "HTTP:///x",
+   "error": "NotLowercase"
+  },
+  {
+   "id": "syntax-before-percent-host",
+   "clause": "failure-order",
+   "input": "https://%zz/cb",
+   "error": "Unparseable"
+  },
+  {
+   "id": "syntax-before-percent-host-lone",
+   "clause": "failure-order",
+   "input": "https://%/cb",
+   "error": "Unparseable"
+  },
+  {
+   "id": "percent-host-before-lowercase",
+   "clause": "failure-order",
+   "input": "HTTPS://%41/cb",
+   "error": "PercentEncodedHost"
+  },
+  {
+   "id": "percent-host-before-uppercase-host",
+   "clause": "failure-order",
+   "input": "https://CLIENT.example%41/cb",
+   "error": "PercentEncodedHost"
+  },
+  {
+   "id": "percent-host-before-trailing-dot",
+   "clause": "failure-order",
+   "input": "https://%41./cb",
+   "error": "PercentEncodedHost"
+  },
+  {
+   "id": "lowercase-before-trailing-dot",
+   "clause": "failure-order",
+   "input": "https://CLIENT.example./cb",
+   "error": "NotLowercase"
+  },
+  {
+   "id": "trailing-dot-before-missing-host",
+   "clause": "failure-order",
+   "input": "http://./cb",
+   "error": "TrailingDotHost"
+  }
+ ]
+}

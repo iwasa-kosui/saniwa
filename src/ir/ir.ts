@@ -1,4 +1,4 @@
-import type { Ident, IdValue, RuntimeKey, TypeName, VariantName } from "./name.ts";
+import type { ContractClauseId, Ident, IdValue, RuntimeKey, TypeName, VariantName, VectorFile } from "./name.ts";
 import type {
   ConstraintMeta,
   DecisionDef,
@@ -44,7 +44,7 @@ export type TypeDecl =
       readonly constraint?: ConstraintMeta;
     }
   | { readonly kind: "bytes"; readonly name: TypeName; readonly length?: number; readonly constraint?: ConstraintMeta }
-  | { readonly kind: "uri"; readonly name: TypeName; readonly schemes: readonly string[]; readonly constraint?: ConstraintMeta }
+  | { readonly kind: "uri"; readonly name: TypeName; readonly schemes?: readonly string[]; readonly constraint?: ConstraintMeta }
   | {
       readonly kind: "duration";
       readonly name: TypeName;
@@ -145,6 +145,13 @@ export type FnDef = {
   readonly exception?: JudgementException;
 };
 
+export type ExternClause = { readonly id: ContractClauseId; readonly text: string };
+
+export type ExternContract = {
+  readonly clauses: readonly ExternClause[];
+  readonly vectors: VectorFile;
+};
+
 export type ExternDecl = {
   readonly name: Ident;
   readonly summary: string;
@@ -153,6 +160,7 @@ export type ExternDecl = {
   readonly failure?: Ty;
   readonly runtime: RuntimeKey;
   readonly constraint: ConstraintMeta;
+  readonly contract?: ExternContract;
 };
 
 export type ConstRole = "fixed" | "choice";
@@ -217,6 +225,24 @@ export type ScopeDef = {
 
 export type Representative = { readonly label: IdValue; readonly value: string };
 
+export type RuleSeverity = "violation" | "warning";
+
+export type RuleDecl = {
+  readonly member: VariantName;
+  readonly constraint: ConstraintMeta;
+  readonly field: Ident;
+  readonly severity: RuleSeverity;
+  readonly gated: boolean;
+};
+
+export type RuleSetDef = {
+  readonly fn: Ident;
+  readonly ids: TypeName;
+  readonly findings: TypeName;
+  readonly gate?: VariantName;
+  readonly rules: readonly RuleDecl[];
+};
+
 export type TypeAbstraction =
   | {
       readonly kind: "representatives";
@@ -252,6 +278,8 @@ export type Module = {
   readonly externs: readonly ExternDecl[];
   readonly consts: readonly ConstDef[];
   readonly fns: readonly FnDef[];
+  readonly publicFns: readonly Ident[];
+  readonly ruleSets: readonly RuleSetDef[];
   readonly vars: readonly VarDecl[];
   readonly init: InitDef;
   readonly actions: readonly ActionDef[];

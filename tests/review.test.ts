@@ -4,6 +4,8 @@ import type { CheckErrorKind } from "../src/check/check.ts";
 import { analyzeJudgement } from "../src/check/judgement.ts";
 import {
   abstractFn1,
+  action,
+  assign,
   because,
   bool,
   boolT,
@@ -17,6 +19,7 @@ import {
   err,
   fn1,
   fn2,
+  guard,
   ifElse,
   initial,
   int,
@@ -118,8 +121,23 @@ describe("制約を見つけた場所", () => {
 
   it("規則にある制約は、適用する制約に数える", () => {
     const rule = fn1({ name: "rule", summary: "rule" }, ["n", intT], boolT, (n) => constraint(opSpec("rule"), n.gt(int(1))));
-    expect(kindsOf(withOp({ fns: [rule], invariants: [invariantOf("opInv")] }))).toEqual([]);
-    expect(kindsOf(withOp({ fns: [rule], invariants: [invariantOf("opInv")], unaddressed: [lacksConstraint] }))).toContain("unaddressedRequirement");
+    expect(kindsOf(withOp({ fns: [rule], publicFns: [rule], invariants: [invariantOf("opInv")] }))).toEqual([]);
+    expect(kindsOf(withOp({ fns: [rule], publicFns: [rule], invariants: [invariantOf("opInv")], unaddressed: [lacksConstraint] }))).toContain("unaddressedRequirement");
+  });
+
+  it("どこからも呼ばれない関数の中の制約は、適用する制約に数えない", () => {
+    const rule = fn1({ name: "rule", summary: "rule" }, ["n", intT], boolT, (n) => constraint(opSpec("rule"), n.gt(int(1))));
+    expect(kindsOf(withOp({ fns: [rule], invariants: [invariantOf("opInv")], unaddressed: [lacksConstraint] }))).toEqual([]);
+    expect(kindsOf(withOp({ fns: [rule], invariants: [invariantOf("opInv")] }))).toContain("unaddressedRequirement");
+  });
+
+  it("アクション、定数、不変条件から呼ばれる関数と、その先の関数の中の制約は、適用する制約に数える", () => {
+    const inner = fn1({ name: "inner", summary: "inner" }, ["n", intT], boolT, (n) => constraint(opSpec("inner"), n.gt(int(1))));
+    const outer = fn1({ name: "outer", summary: "outer" }, ["n", intT], boolT, (n) => inner.call(n));
+    const viaAction = action("act", "act", steps(guard(outer.call(int(1))), assign(x, int(1))));
+    expect(kindsOf(withOp({ fns: [inner, outer], actions: [viaAction], invariants: [invariantOf("opInv")] }))).toEqual([]);
+    const viaInvariant = invariantOf("callsOuter", outer.call(x));
+    expect(kindsOf(withOp({ fns: [inner, outer], invariants: [viaInvariant] }))).toEqual([]);
   });
 
   it("不変条件の式の中にある制約は、適用する制約に数えない", () => {
@@ -356,7 +374,7 @@ describe("match による判断", () => {
   it("match 全体に根拠を付ければ通し、trace の制約にも出る", () => {
     const pick = fn1(fnSpec("pickBox"), ["opt", optionOf(intT)], setOf(intT), (opt) =>
       matchOption(opt, { Some: arm("v", (v) => setLit(intT, v)), None: () => setLit(intT) }, testConstraint("whole-match")));
-    const m = probe([pick], { types });
+    const m = probe([pick], { types, publicFns: [pick] });
     expect(kindsOf(m)).toEqual([]);
     expect(buildTrace(m, []).constraints.find((c) => c.id === "test/whole-match")).toMatchObject({ kind: "match", applied: true });
   });

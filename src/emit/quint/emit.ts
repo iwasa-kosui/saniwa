@@ -186,6 +186,13 @@ export const emitQuint = (m: Module, header: readonly string[] = []): Result<Qui
   const emittedFns = new Set<string>();
   const exprsByOwner: OwnedExpr[] = [];
   const queue: OwnedExpr[] = [...rootExprs];
+  for (const name of m.publicFns) {
+    const f = fnDefs.get(name);
+    if (f === undefined || emittedFns.has(name)) continue;
+    emittedFns.add(name);
+    const abs = fnAbs.get(name);
+    queue.push({ owner: `関数 ${name}`, origin: abs === undefined ? "fnBody" : "abstractionBody", expr: abs?.body ?? f.body });
+  }
   while (queue.length > 0) {
     const item = queue.shift();
     if (item === undefined) break;
@@ -636,7 +643,7 @@ const describeConstraint = (d: TypeDecl): string => {
     case "string":
       return `文字列型 (文字集合 ${d.charset}${d.minLength === undefined ? "" : `、長さ ${d.minLength} 以上`}${d.maxLength === undefined ? "" : `、長さ ${d.maxLength} 以下`}${describeOrigins(d)})`;
     case "uri":
-      return `URI 型 (スキーム ${d.schemes.join("、")}、フラグメントなし${describeOrigins(d)})`;
+      return `URI 型 (${d.schemes === undefined ? "スキームの制限なし" : `スキーム ${d.schemes.join("、")}`}${describeOrigins(d)})`;
     case "bytes":
       return `バイト列型${d.length === undefined ? "" : ` (${d.length} バイト)`}${describeOrigins(d)}`;
     case "duration":

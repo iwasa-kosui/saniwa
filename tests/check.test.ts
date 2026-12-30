@@ -119,7 +119,7 @@ describe("静的検査", () => {
             }
           : f),
     };
-    expect(kindsOf({ ...wrapped, fns: wrapped.fns.filter((f) => !["checkDestination", "redirectMatches"].includes(f.name)) }).filter((k) => k === "typeMismatch")).toEqual([]);
+    expect(kindsOf({ ...wrapped, fns: wrapped.fns.filter((f) => !["redirectUriMatches", "redirectMatches"].includes(f.name)) }).filter((k) => k === "typeMismatch")).toEqual([]);
   });
 });
 

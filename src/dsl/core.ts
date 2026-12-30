@@ -6,6 +6,7 @@ import type {
   Charset,
   ConstDef,
   Expr,
+  ExternContract,
   ExternDecl,
   FieldDecl,
   FnAbstraction,
@@ -18,6 +19,9 @@ import type {
   Param,
   ReachDef,
   Representative,
+  RuleDecl,
+  RuleSeverity,
+  RuleSetDef,
   ScopeDef,
   ScopeValue,
   TypeAbstraction,
@@ -26,7 +30,7 @@ import type {
   VariantDecl,
 } from "../ir/ir.ts";
 import { Ty } from "../ir/ir.ts";
-import { ConstraintId, DecisionId, DocumentId, Ident, IdValue, RequirementId, RuntimeKey, SectionRef, TypeName, VariantName } from "../ir/name.ts";
+import { ConstraintId, ContractClauseId, DecisionId, DocumentId, Ident, IdValue, RequirementId, RuntimeKey, SectionRef, TypeName, VariantName, VectorFile } from "../ir/name.ts";
 import type { NameError } from "../ir/name.ts";
 import type {
   Basis,
@@ -35,6 +39,7 @@ import type {
   DecisionDef,
   DocumentDef,
   Keyword,
+  KeywordNotice,
   Lack,
   NotAppliedDef,
   RequirementDef,
@@ -471,7 +476,7 @@ export class UriType<N extends string> extends NamedT<UriD<N>> {
 
 export const defineUri = <const N extends string>(
   name: N,
-  constraint: { readonly schemes: readonly string[]; readonly constraint: ConstraintSpec },
+  constraint: { readonly schemes?: readonly string[]; readonly constraint: ConstraintSpec },
 ): UriType<N> => {
   const n = typeName(name);
   const { constraint: spec, ...rest } = constraint;
@@ -626,17 +631,28 @@ export interface DocumentSpec {
   readonly title: string;
   readonly version: string;
   readonly url: string;
-  readonly keywordNotice: {
-    readonly section: string;
-    readonly url: string;
-    readonly quote: string;
-    readonly quoteVerified: boolean;
-  };
+  readonly keywordNotice: DeclaredNoticeSpec | UndeclaredNoticeSpec;
+}
+
+export interface DeclaredNoticeSpec {
+  readonly section: string;
+  readonly url: string;
+  readonly quote: string;
+  readonly quoteVerified: boolean;
+}
+
+export interface UndeclaredNoticeSpec {
+  readonly undeclared: { readonly url: string; readonly note: string };
 }
 
 export interface DocumentHandle {
   readonly def: DocumentDef;
 }
+
+const noticeOf = (n: DeclaredNoticeSpec | UndeclaredNoticeSpec): KeywordNotice =>
+  "undeclared" in n
+    ? { kind: "none", url: n.undeclared.url, note: n.undeclared.note }
+    : { kind: "declared", section: unwrap(SectionRef.parse(n.section)), url: n.url, quote: n.quote, quoteVerified: n.quoteVerified };
 
 export const defineDocument = (s: DocumentSpec): DocumentHandle => ({
   def: {
@@ -644,12 +660,7 @@ export const defineDocument = (s: DocumentSpec): DocumentHandle => ({
     title: s.title,
     version: s.version,
     url: s.url,
-    keywordNotice: {
-      section: unwrap(SectionRef.parse(s.keywordNotice.section)),
-      url: s.keywordNotice.url,
-      quote: s.keywordNotice.quote,
-      quoteVerified: s.keywordNotice.quoteVerified,
-    },
+    keywordNotice: noticeOf(s.keywordNotice),
   },
 });
 
@@ -875,12 +886,23 @@ export const fn6 = <A, B, C, D, E, F, R>(
 const argOf = <A>(a: RawX | undefined, t: RawT): X<A> =>
   new X<A>((a ?? unreachable("引数が足りません")).expr, t);
 
+export interface ExternContractSpec {
+  readonly clauses: readonly { readonly id: string; readonly text: string }[];
+  readonly vectors: string;
+}
+
 export interface ExternSpec {
   readonly name: string;
   readonly summary: string;
   readonly runtime: string;
   readonly constraint: ConstraintSpec;
+  readonly contract?: ExternContractSpec;
 }
+
+const contractOf = (c: ExternContractSpec): ExternContract => ({
+  clauses: c.clauses.map((x) => ({ id: unwrap(ContractClauseId.parse(x.id)), text: x.text })),
+  vectors: unwrap(VectorFile.parse(c.vectors)),
+});
 
 export interface ExternHandle<R> {
   readonly decl: ExternDecl;
@@ -896,6 +918,7 @@ const makeExtern = <R>(s: ExternSpec, params: readonly (readonly [string, RawT])
     returns: ret.ty,
     runtime: unwrap(RuntimeKey.parse(s.runtime)),
     constraint: metaOf(s.constraint),
+    ...(s.contract === undefined ? {} : { contract: contractOf(s.contract) }),
   };
   const decl: ExternDecl = failure === undefined ? base : { ...base, failure: failure.ty };
   return { decl, name: decl.name, resultT };
@@ -1091,6 +1114,8 @@ export interface ModuleSpec {
   readonly externs: readonly { readonly decl: ExternDecl }[];
   readonly consts: readonly { readonly def: ConstDef }[];
   readonly fns: readonly { readonly def: FnDef }[];
+  readonly publicFns?: readonly { readonly name: Ident }[];
+  readonly ruleSets?: readonly { readonly ruleSet: RuleSetDef }[];
   readonly vars: readonly { readonly decl: VarDecl }[];
   readonly init: ActionBody;
   readonly actions: readonly ActionDef[];
@@ -1112,6 +1137,8 @@ export const defineModule = (s: ModuleSpec): Module => ({
   externs: s.externs.map((e) => e.decl),
   consts: s.consts.map((c) => c.def),
   fns: s.fns.map((f) => f.def),
+  publicFns: (s.publicFns ?? []).map((f) => f.name),
+  ruleSets: (s.ruleSets ?? []).map((r) => r.ruleSet),
   vars: s.vars.map((v) => v.decl),
   init: {
     binds: s.init.binds,
@@ -1127,3 +1154,192 @@ export const defineModule = (s: ModuleSpec): Module => ({
   fnAbstractions: s.fnAbstractions,
   scopes: s.scopes,
 });
+
+export interface FindingsFields<I extends string, M extends string> {
+  readonly violations: SetD<EnumD<I, M>>;
+  readonly warnings: SetD<EnumD<I, M>>;
+  readonly unevaluated: SetD<EnumD<I, M>>;
+}
+
+export type FindingsD<N extends string, I extends string, M extends string> = RecD<N, FindingsFields<I, M>>;
+
+export class RuleKit<I extends string, M extends string, N extends string> {
+  readonly ids: EnumType<I, M>;
+  readonly findings: RecordType<N, FindingsFields<I, M>>;
+  constructor(ids: EnumType<I, M>, findings: RecordType<N, FindingsFields<I, M>>) {
+    this.ids = ids;
+    this.findings = findings;
+  }
+  none(): X<SetD<EnumD<I, M>>> {
+    return setLit(this.ids);
+  }
+  only(member: M): X<SetD<EnumD<I, M>>> {
+    return setLit(this.ids, this.ids.of(member));
+  }
+  empty(): X<FindingsD<N, I, M>> {
+    return this.findings.make({ violations: this.none(), warnings: this.none(), unevaluated: this.none() });
+  }
+  get types(): readonly Declared[] {
+    return [this.ids, this.findings];
+  }
+}
+
+export const defineRuleKit = <const I extends string, const M extends string, const N extends string>(
+  idsName: I,
+  members: readonly M[],
+  findingsName: N,
+): RuleKit<I, M, N> => {
+  const ids = defineEnum(idsName, members);
+  const findings = defineRecord<N, FindingsFields<I, M>>(findingsName, {
+    violations: setOf(ids),
+    warnings: setOf(ids),
+    unevaluated: setOf(ids),
+  });
+  return new RuleKit(ids, findings);
+};
+
+interface RuleBase<M extends string> {
+  readonly member: M;
+  readonly constraint: ConstraintSpec;
+  readonly field: string;
+  readonly severity: RuleSeverity;
+  readonly appliesWhen?: X<BoolD>;
+}
+
+export interface PlainRule<M extends string> extends RuleBase<M> {
+  readonly holds: X<BoolD>;
+}
+
+export interface GatedRule<M extends string> extends RuleBase<M> {
+  readonly holds: X<BoolD>;
+}
+
+export interface RuleGate<M extends string, Pt, E> {
+  readonly member: M;
+  readonly constraint: ConstraintSpec;
+  readonly field: string;
+  readonly value: X<ResD<Pt, E>>;
+  readonly rules: (parts: X<Pt>) => readonly GatedRule<M>[];
+}
+
+export const ruleGate = <M extends string, Pt, E>(gate: RuleGate<M, Pt, E>): RuleGate<M, Pt, E> => gate;
+
+export interface RuleBody<I extends string, M extends string, N extends string, Pt = unknown, E = unknown> {
+  readonly rules?: readonly PlainRule<M>[];
+  readonly gate?: RuleGate<M, Pt, E>;
+  readonly finish?: (own: X<FindingsD<N, I, M>>) => X<FindingsD<N, I, M>>;
+}
+
+type Lowered<I extends string, M extends string, N extends string> = {
+  readonly result: X<FindingsD<N, I, M>>;
+  readonly rules: readonly RuleDecl[];
+  readonly gate?: M;
+};
+
+const ruleDeclOf = <M extends string>(r: RuleBase<M>, gated: boolean): RuleDecl => ({
+  member: variantName(r.member),
+  constraint: metaOf(r.constraint),
+  field: ident(r.field),
+  severity: r.severity,
+  gated,
+});
+
+const gateBinder = "parts";
+
+const okTypeOf = (value: RawT): RawT => (value.raw.kind === "result" ? value.raw.ok : unreachable("Result ではありません"));
+
+const lowerRules = <I extends string, M extends string, N extends string, Pt, E>(
+  kit: RuleKit<I, M, N>,
+  body: RuleBody<I, M, N, Pt, E>,
+): Lowered<I, M, N> => {
+  type Members = X<SetD<EnumD<I, M>>>;
+  const unionOf = (items: readonly Members[]): Members => {
+    const [first, ...rest] = items;
+    return first === undefined ? kit.none() : rest.reduce((acc, item) => acc.union(item), first);
+  };
+  const check = (r: RuleBase<M>, holds: X<BoolD>): X<BoolD> => (r.appliesWhen === undefined ? holds : r.appliesWhen.implies(holds));
+  const failure = (r: RuleBase<M>, holds: X<BoolD>): Members =>
+    ifElse(constraint(r.constraint, check(r, holds)), kit.none(), kit.only(r.member));
+  const skipped = (r: RuleBase<M>): Members =>
+    r.appliesWhen === undefined ? kit.only(r.member) : ifElse(constraint(r.constraint, r.appliesWhen), kit.only(r.member), kit.none());
+
+  const plain = body.rules ?? [];
+  const plainOf = (severity: RuleSeverity): readonly Members[] =>
+    plain.filter((r) => r.severity === severity).map((r) => failure(r, r.holds));
+  const gate = body.gate;
+  const gatedRules = gate === undefined ? [] : gate.rules(new X<Pt>({ kind: "ref", name: ident(gateBinder) }, okTypeOf(gate.value.t)));
+  const own =
+    gate === undefined
+      ? kit.findings.make({ violations: unionOf(plainOf("violation")), warnings: unionOf(plainOf("warning")), unevaluated: kit.none() })
+      : matchResult(
+          gate.value,
+          {
+            Ok: arm(gateBinder, () => {
+              const gatedOf = (severity: RuleSeverity): readonly Members[] =>
+                gatedRules.filter((r) => r.severity === severity).map((r) => failure(r, r.holds));
+              return kit.findings.make({
+                violations: unionOf([...plainOf("violation"), ...gatedOf("violation")]),
+                warnings: unionOf([...plainOf("warning"), ...gatedOf("warning")]),
+                unevaluated: kit.none(),
+              });
+            }),
+            Err: () =>
+              kit.findings.make({
+                violations: unionOf([...plainOf("violation"), kit.only(gate.member)]),
+                warnings: unionOf(plainOf("warning")),
+                unevaluated: unionOf(gatedRules.map(skipped)),
+              }),
+          },
+          gate.constraint,
+        );
+  const rules = [
+    ...plain.map((r) => ruleDeclOf(r, false)),
+    ...(gate === undefined
+      ? []
+      : [ruleDeclOf({ member: gate.member, constraint: gate.constraint, field: gate.field, severity: "violation" }, false),
+         ...gatedRules.map((r) => ruleDeclOf(r, true))]),
+  ];
+  const result = body.finish === undefined ? own : body.finish(own);
+  return gate === undefined ? { result, rules } : { result, rules, gate: gate.member };
+};
+
+const ruleSetOf = <I extends string, M extends string, N extends string>(
+  kit: RuleKit<I, M, N>,
+  fnName: Ident,
+  lowered: Lowered<I, M, N>,
+): RuleSetDef => ({
+  fn: fnName,
+  ids: kit.ids.name,
+  findings: kit.findings.name,
+  ...(lowered.gate === undefined ? {} : { gate: variantName(lowered.gate) }),
+  rules: lowered.rules,
+});
+
+export interface RuleFn1<A, F> extends Fn1<A, F> { readonly ruleSet: RuleSetDef }
+export interface RuleFn2<A, B, F> extends Fn2<A, B, F> { readonly ruleSet: RuleSetDef }
+
+export const ruleFn1 = <A, I extends string, M extends string, N extends string, Pt = unknown, E = unknown>(
+  s: FnSpec,
+  kit: RuleKit<I, M, N>,
+  p1: P<A>,
+  body: (a: X<A>) => RuleBody<I, M, N, Pt, E>,
+): RuleFn1<A, FindingsD<N, I, M>> => {
+  const lowered = lowerRules(kit, body(new X<A>({ kind: "ref", name: ident(p1[0]) }, p1[1])));
+  const core = makeFn(s, [p1], kit.findings, () => lowered.result);
+  return { ...core, call: (a) => callOf(core, [a]), ruleSet: ruleSetOf(kit, core.name, lowered) };
+};
+
+export const ruleFn2 = <A, B, I extends string, M extends string, N extends string, Pt = unknown, E = unknown>(
+  s: FnSpec,
+  kit: RuleKit<I, M, N>,
+  p1: P<A>,
+  p2: P<B>,
+  body: (a: X<A>, b: X<B>) => RuleBody<I, M, N, Pt, E>,
+): RuleFn2<A, B, FindingsD<N, I, M>> => {
+  const lowered = lowerRules(
+    kit,
+    body(new X<A>({ kind: "ref", name: ident(p1[0]) }, p1[1]), new X<B>({ kind: "ref", name: ident(p2[0]) }, p2[1])),
+  );
+  const core = makeFn(s, [p1, p2], kit.findings, () => lowered.result);
+  return { ...core, call: (a, b) => callOf(core, [a, b]), ruleSet: ruleSetOf(kit, core.name, lowered) };
+};
