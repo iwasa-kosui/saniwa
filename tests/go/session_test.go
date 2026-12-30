@@ -3,11 +3,16 @@
 package session_test
 
 import (
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
 	"math"
 	"strings"
 	"testing"
 
 	"github.com/iwasa-kosui/saniwa/generated/go/session"
+	"github.com/iwasa-kosui/saniwa/generated/go/standard"
 	"github.com/iwasa-kosui/saniwa/generated/go/value"
 )
 
@@ -36,9 +41,9 @@ func mustPanic(t *testing.T, reason string, run func()) {
 	run()
 }
 
-type externs struct{ session.Externs }
-
-func provider() *session.Provider { return session.New(externs{}, session.ModelConfig()) }
+func provider() *session.Provider {
+	return value.Must(session.New(standard.Externs{}, session.ModelConfig()))
+}
 
 func TestStructuralEquality(t *testing.T) {
 	set := value.SetOf(consent("a1"), consent("a1"), consent("a2"))
@@ -141,9 +146,14 @@ func TestIncompleteInputsPanic(t *testing.T) {
 	mustPanic(t, "Map の値が設定されていません", func() {
 		p.LogoutAction(session.SessionState{}, session.LogoutActionInput{Browser: value.Must(session.ParseBrowserId("b1")), Account: account("a1")})
 	})
-	mustPanic(t, "Externs がありません", func() { session.New(nil, session.ModelConfig()) })
-	mustPanic(t, "の値が設定されていません", func() { session.New(externs{}, session.Config{}) })
-	mustPanic(t, "の値が設定されていません", func() { session.New(externs{}, session.Config{CodeLifetime: session.ModelConfig().CodeLifetime}) })
+	mustPanic(t, "秘密 の値が設定されていません", func() {
+		value.MustBeSet(session.ClientCredentialsBasicCredentials{})
+	})
+	mustPanic(t, "Externs がありません", func() { _, _ = session.New(nil, session.ModelConfig()) })
+	mustPanic(t, "の値が設定されていません", func() { _, _ = session.New(standard.Externs{}, session.Config{}) })
+	mustPanic(t, "の値が設定されていません", func() {
+		_, _ = session.New(standard.Externs{}, session.Config{CodeLifetime: session.ModelConfig().CodeLifetime})
+	})
 }
 
 func TestIntegers(t *testing.T) {
@@ -172,5 +182,126 @@ func TestRuleDefinitions(t *testing.T) {
 	}
 	if session.RegistrationRuleNativeLocalhostWarned.Definition().Severity != session.RuleSeverityWarning {
 		t.Error("警告の重さが違います")
+	}
+}
+
+func TestConfigIsChecked(t *testing.T) {
+	start := func(config session.Config) error {
+		created, err := session.New(standard.Externs{}, config)
+		if (created == nil) != (err != nil) {
+			t.Errorf("Provider とエラーの有無が合いません: %v", err)
+		}
+		return err
+	}
+	refused := func(config session.Config, name string) {
+		t.Helper()
+		var found *value.ConfigError
+		if err := start(config); !errors.As(err, &found) || found.Name != name || err.Error() != "設定 "+name+" が条件に反しています" {
+			t.Errorf("設定 %s を拒否していません: %v", name, err)
+		}
+	}
+	lifetime := func(seconds int64) session.Config {
+		config := session.ModelConfig()
+		config.CodeLifetime = value.Must(session.ParseDuration(seconds))
+		return config
+	}
+	for _, seconds := range []int64{1, 600} {
+		if err := start(lifetime(seconds)); err != nil {
+			t.Error(err)
+		}
+	}
+	for _, seconds := range []int64{0, 601, 86400} {
+		refused(lifetime(seconds), "codeLifetime")
+	}
+
+	withURI := func(uri string) session.Config {
+		config := session.ModelConfig()
+		registration := config.RegisteredClients.Get(client("c1"))
+		registration.RedirectUris = value.SetOf(value.Must(session.ParseRedirectUri(uri)))
+		config.RegisteredClients = config.RegisteredClients.Put(client("added"), registration)
+		return config
+	}
+	if err := start(withURI("https://other.example/callback")); err != nil {
+		t.Error(err)
+	}
+	for _, uri := range []string{"https://other.example/callback#x", "http://other.example/callback"} {
+		refused(withURI(uri), "registeredClients")
+	}
+}
+
+func secret(text string) session.ClientSecret { return value.Must(session.ParseClientSecret(text)) }
+
+func TestSecretsAreNotShown(t *testing.T) {
+	const content = "secret-of-client-1"
+	hidden := secret(content)
+	basic := session.ClientCredentialsBasicCredentials{Value: hidden}
+	type private struct{ hidden session.ClientSecret }
+	core := value.Must(value.ParseSecret("ClientSecret", content))
+	shown := map[string]any{
+		"値":              hidden,
+		"ポインター":          &hidden,
+		"共通部分の型":         core,
+		"構成子":            basic,
+		"直和":             session.ClientCredentials(basic),
+		"公開しないフィールド":     private{hidden},
+		"公開しない共通部分の値":    struct{ core value.Secret }{core},
+		"Option":         value.Some(hidden),
+		"列":              value.ListOf(hidden),
+		"スライス":           []session.ClientSecret{hidden},
+		"設定":             session.ModelConfig(),
+		"Provider":       provider(),
+		"ゼロ値":            session.ClientSecret{},
+		"クライアントの登録の Map": session.ModelConfig().RegisteredClients,
+	}
+	leaked := func(output string) bool {
+		return strings.Contains(output, "secret-of") || strings.Contains(strings.ToLower(output), hex.EncodeToString([]byte("secret-of")))
+	}
+	for name, item := range shown {
+		for _, format := range []string{"%v", "%+v", "%#v", "%s", "%q", "%x", "%X", "% x", "%d", "%t", "%p"} {
+			if output := fmt.Sprintf(format, item); leaked(output) {
+				t.Errorf("%s を %s で表示すると、秘密が現れます: %s", name, format, output)
+			}
+		}
+		output, err := json.Marshal(item)
+		if err != nil || leaked(string(output)) {
+			t.Errorf("%s の JSON に秘密が現れます: %s %v", name, output, err)
+		}
+	}
+	for _, output := range []string{hidden.String(), hidden.GoString(), fmt.Sprint(hidden), string(value.Must(hidden.MarshalText()))} {
+		if output != "[秘密]" {
+			t.Errorf("秘密の表示が違います: %s", output)
+		}
+	}
+	if output := value.Must(json.Marshal(map[session.ClientSecret]int{hidden: 1})); leaked(string(output)) {
+		t.Errorf("JSON のキーに秘密が現れます: %s", output)
+	}
+	if hidden.Reveal() != content {
+		t.Error("Reveal が値を返しません")
+	}
+	if _, err := session.ParseClientSecret("秘密の値"); err == nil || strings.Contains(err.Error(), "秘密の値") {
+		t.Errorf("秘密の解析のエラーが違います: %v", err)
+	}
+}
+
+func TestSecretsAreComparedOnlyDirectly(t *testing.T) {
+	hidden := secret("secret-of-client-1")
+	if !hidden.SameAs(secret("secret-of-client-1")) {
+		t.Error("同じ秘密が一致しません")
+	}
+	for _, other := range []string{"secret-of-client-2", "Secret-of-client-1", "secret-of-client-", "secret-of-client-11", "s"} {
+		if hidden.SameAs(secret(other)) {
+			t.Errorf("異なる秘密が一致します: %s", other)
+		}
+	}
+	const refused = "秘密を含む値は、まとめて比較できません"
+	basic := session.ClientCredentialsBasicCredentials{Value: hidden}
+	mustPanic(t, refused, func() { value.Equal(hidden, hidden) })
+	mustPanic(t, refused, func() { value.Equal[session.ClientCredentials](basic, basic) })
+	mustPanic(t, refused, func() { value.Equal(value.Some(hidden), value.Some(hidden)) })
+	mustPanic(t, refused, func() { value.SetOf(basic) })
+	mustPanic(t, refused, func() { value.MapOf(value.EntryOf(hidden, true)) })
+	mustPanic(t, "秘密 の値が設定されていません", func() { hidden.SameAs(session.ClientSecret{}) })
+	if value.Is[session.ClientCredentialsNoCredentials](basic) || !value.Is[session.ClientCredentialsBasicCredentials](basic) {
+		t.Error("構成子の判定が違います")
 	}
 }

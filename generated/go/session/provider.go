@@ -80,18 +80,31 @@ type Provider struct {
 	config  Config
 }
 
-// New は、外部関数と設定から Provider を作る。どちらかに書き忘れがあれば panic する。
-func New(externs Externs, config Config) *Provider {
+// New は、外部関数と設定から Provider を作る。設定値が条件に反すればエラーを返す。どちらかに書き忘れがあれば panic する。
+func New(externs Externs, config Config) (*Provider, error) {
 	if externs == nil {
 		panic("Externs がありません")
 	}
 	value.MustBeSet(config.CodeLifetime, config.RegisteredClients)
-	return &Provider{externs: externs, config: config}
+	p := &Provider{externs: externs, config: config}
+	if !p.CodeLifetimeAllowed(config.CodeLifetime) {
+		return nil, &value.ConfigError{Name: "codeLifetime"}
+	}
+	if !p.RegisteredClientsAllowed(config.RegisteredClients) {
+		return nil, &value.ConfigError{Name: "registeredClients"}
+	}
+	return p, nil
 }
 
 // S256Challenge: S256 の code_challenge を code_verifier から計算する
 func (p *Provider) S256Challenge(verifier CodeVerifier) CodeChallenge {
 	return p.externs.Base64url(p.externs.Sha256(p.externs.AsciiBytes(verifier)))
+}
+
+// CodeLifetimeAllowed: 設定で渡す認可コードの有効期間が、許す範囲にあるか判定する
+func (p *Provider) CodeLifetimeAllowed(lifetime Duration) bool {
+	// session/config/code-lifetime: 認可コードの有効期間は、1秒以上10分以下とする
+	return lifetime.Seconds().Greater(value.IntOf(0)) && lifetime.Seconds().LessOrEqual(value.IntOf(600))
 }
 
 // UriExactMatch: redirect_uri が文字列として完全一致するか判定する
@@ -314,7 +327,7 @@ func (p *Provider) RegistrationFindings(registration ClientRegistration) Registr
 			}().Union(func() value.Set[RegistrationRule] {
 				// session/registration/native-public-client: ネイティブクライアントは、認証情報を登録しない
 				if !value.Equal(p.EffectiveApplicationType(registration.ApplicationType), ApplicationTypeNative) ||
-					value.Equal[ClientAuthentication](registration.Authentication, ClientAuthenticationNoAuthentication{}) {
+					value.Is[ClientAuthenticationNoAuthentication](registration.Authentication) {
 					return value.SetOf[RegistrationRule]()
 				}
 				return value.SetOf(RegistrationRuleNativePublicClient)
@@ -339,12 +352,20 @@ func (p *Provider) RegistrationFindings(registration ClientRegistration) Registr
 	)
 }
 
+// RegisteredClientsAllowed: 設定で渡すすべてのクライアントが、登録時の規則に適合するか判定する
+func (p *Provider) RegisteredClientsAllowed(clients value.Map[ClientId, ClientRegistration]) bool {
+	// session/config/registered-clients: 登録時の規則に反するクライアントを、設定で受け付けない
+	return clients.Keys().ForAll(func(id ClientId) bool {
+		return value.Equal(p.RegistrationFindings(clients.Get(id)).Violations.Size(), value.IntOf(0))
+	})
+}
+
 // CredentialsMatch: 提示された認証情報が、登録した認証の方法と client_secret に一致するか判定する
 func (p *Provider) CredentialsMatch(registered ClientAuthentication, presented ClientCredentials) bool {
 	switch registered2 := registered.(type) {
 	case ClientAuthenticationNoAuthentication:
 		// session/client-auth/public: 公開クライアントは、認証情報を付けない場合だけ受け付ける
-		return value.Equal[ClientCredentials](presented, ClientCredentialsNoCredentials{})
+		return value.Is[ClientCredentialsNoCredentials](presented)
 	case ClientAuthenticationSecretBasic:
 		basicSecret := registered2.Value
 		// session/client-auth/basic: client_secret_basic のクライアントは、HTTP Basic で送った client_secret が一致する場合だけ受け付ける
@@ -353,7 +374,7 @@ func (p *Provider) CredentialsMatch(registered ClientAuthentication, presented C
 			return false
 		case ClientCredentialsBasicCredentials:
 			basic := presented2.Value
-			return value.Equal(basic, basicSecret)
+			return basic.SameAs(basicSecret)
 		case ClientCredentialsPostCredentials:
 			return false
 		default:
@@ -369,7 +390,7 @@ func (p *Provider) CredentialsMatch(registered ClientAuthentication, presented C
 			return false
 		case ClientCredentialsPostCredentials:
 			post := presented3.Value
-			return value.Equal(post, postSecret)
+			return post.SameAs(postSecret)
 		default:
 			panic(value.Unexpected(presented3))
 		}
@@ -389,10 +410,7 @@ func (p *Provider) ClientAuthenticated(client ClientId, credentials ClientCreden
 
 // PkceRequired: OP の設定とクライアントの種別から、認可リクエストに code_challenge を必須とするか判定する
 func (p *Provider) PkceRequired(settings OpSettings, authentication ClientAuthentication) bool {
-	return /* session/pkce/public-required */ value.Equal[ClientAuthentication](
-		authentication,
-		ClientAuthenticationNoAuthentication{},
-	) ||
+	return /* session/pkce/public-required */ value.Is[ClientAuthenticationNoAuthentication](authentication) ||
 		/* session/pkce/all-required */ value.Equal(settings.Pkce, PkceRequirementAllClients)
 }
 
@@ -1201,10 +1219,16 @@ func (p *Provider) StartRequestAction(state SessionState, params StartRequestAct
 	if state.Requests.Has(params.Rid) {
 		return StartRequestActionOutcomeNotApplicable{}
 	}
-	if !state.Sessions.Has(params.Browser) {
-		return StartRequestActionOutcomeNotApplicable{}
+	ctx := Context{
+		Accounts: state.Accounts,
+		Session: func() value.Map[AccountId, value.Int] {
+			if state.Sessions.Has(params.Browser) {
+				return state.Sessions.Get(params.Browser)
+			}
+			return value.MapOf[AccountId, value.Int]()
+		}(),
+		Consents: state.Consents,
 	}
-	ctx := Context{Accounts: state.Accounts, Session: state.Sessions.Get(params.Browser), Consents: state.Consents}
 	started := p.StartRequest(
 		StartParams{
 			Browser:       params.Browser,
@@ -1243,10 +1267,16 @@ func (p *Provider) SelectAccountAction(
 		return SelectAccountActionOutcomeNotApplicable{}
 	}
 	req := state.Requests.Get(params.Rid)
-	if !state.Sessions.Has(req.Browser) {
-		return SelectAccountActionOutcomeNotApplicable{}
+	ctx := Context{
+		Accounts: state.Accounts,
+		Session: func() value.Map[AccountId, value.Int] {
+			if state.Sessions.Has(req.Browser) {
+				return state.Sessions.Get(req.Browser)
+			}
+			return value.MapOf[AccountId, value.Int]()
+		}(),
+		Consents: state.Consents,
 	}
-	ctx := Context{Accounts: state.Accounts, Session: state.Sessions.Get(req.Browser), Consents: state.Consents}
 	advance, error2, ok := p.SelectAccount(req, params.Actor, params.Account, ctx, state.Clock).Get()
 	if !ok {
 		return SelectAccountActionOutcomeRefused{error2}
@@ -1265,10 +1295,16 @@ func (p *Provider) LoginAction(state SessionState, params LoginActionInput) Logi
 		return LoginActionOutcomeNotApplicable{}
 	}
 	req := state.Requests.Get(params.Rid)
-	if !state.Sessions.Has(req.Browser) {
-		return LoginActionOutcomeNotApplicable{}
+	ctx := Context{
+		Accounts: state.Accounts,
+		Session: func() value.Map[AccountId, value.Int] {
+			if state.Sessions.Has(req.Browser) {
+				return state.Sessions.Get(req.Browser)
+			}
+			return value.MapOf[AccountId, value.Int]()
+		}(),
+		Consents: state.Consents,
 	}
-	ctx := Context{Accounts: state.Accounts, Session: state.Sessions.Get(req.Browser), Consents: state.Consents}
 	advance, error2, ok := p.LoginAccount(req, params.Actor, params.Account, ctx, state.Clock).Get()
 	if !ok {
 		return LoginActionOutcomeRefused{error2}
@@ -1287,10 +1323,16 @@ func (p *Provider) ConsentAction(state SessionState, params ConsentActionInput) 
 		return ConsentActionOutcomeNotApplicable{}
 	}
 	req := state.Requests.Get(params.Rid)
-	if !state.Sessions.Has(req.Browser) {
-		return ConsentActionOutcomeNotApplicable{}
+	ctx := Context{
+		Accounts: state.Accounts,
+		Session: func() value.Map[AccountId, value.Int] {
+			if state.Sessions.Has(req.Browser) {
+				return state.Sessions.Get(req.Browser)
+			}
+			return value.MapOf[AccountId, value.Int]()
+		}(),
+		Consents: state.Consents,
 	}
-	ctx := Context{Accounts: state.Accounts, Session: state.Sessions.Get(req.Browser), Consents: state.Consents}
 	advance, error2, ok := p.GiveConsent(req, params.Actor, ctx, state.Clock).Get()
 	if !ok {
 		return ConsentActionOutcomeRefused{error2}
@@ -1309,10 +1351,16 @@ func (p *Provider) RegisterAction(state SessionState, params RegisterActionInput
 		return RegisterActionOutcomeNotApplicable{}
 	}
 	req := state.Requests.Get(params.Rid)
-	if !state.Sessions.Has(req.Browser) {
-		return RegisterActionOutcomeNotApplicable{}
+	ctx := Context{
+		Accounts: state.Accounts,
+		Session: func() value.Map[AccountId, value.Int] {
+			if state.Sessions.Has(req.Browser) {
+				return state.Sessions.Get(req.Browser)
+			}
+			return value.MapOf[AccountId, value.Int]()
+		}(),
+		Consents: state.Consents,
 	}
-	ctx := Context{Accounts: state.Accounts, Session: state.Sessions.Get(req.Browser), Consents: state.Consents}
 	advance, error2, ok := p.RegisterAccount(req, params.Actor, params.Account, ctx, state.Clock).Get()
 	if !ok {
 		return RegisterActionOutcomeRefused{error2}
@@ -1345,10 +1393,16 @@ func (p *Provider) CompleteAction(state SessionState, params CompleteActionInput
 		return CompleteActionOutcomeNotApplicable{}
 	}
 	req := state.Requests.Get(params.Rid)
-	if !state.Sessions.Has(req.Browser) {
-		return CompleteActionOutcomeNotApplicable{}
+	ctx := Context{
+		Accounts: state.Accounts,
+		Session: func() value.Map[AccountId, value.Int] {
+			if state.Sessions.Has(req.Browser) {
+				return state.Sessions.Get(req.Browser)
+			}
+			return value.MapOf[AccountId, value.Int]()
+		}(),
+		Consents: state.Consents,
 	}
-	ctx := Context{Accounts: state.Accounts, Session: state.Sessions.Get(req.Browser), Consents: state.Consents}
 	completed, error2, ok := p.CompleteRequest(req, ctx, state.Clock, params.CodeId).Get()
 	if !ok {
 		return CompleteActionOutcomeRefused{error2}

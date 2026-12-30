@@ -1,11 +1,8 @@
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { exported, goModule } from "../../src/emit/go/emit.ts";
-import { referenceExterns } from "../../src/eval/eval.ts";
-import type { Module, Ty, TypeDecl } from "../../src/ir/ir.ts";
-import { toWire } from "./wire.ts";
-import type { Case, Wire } from "./wire.ts";
+import { exported, goModule } from "../../src/emit/go/names.ts";
+import type { Module, Param, Ty, TypeDecl } from "../../src/ir/ir.ts";
 
 // 4コアの計算機を他の検査と分け合うので、同時に動かすコンパイラを減らす。依存は無いので、ネットワークには出ない
 const env = { ...process.env, GOFLAGS: "-p=2", GOTOOLCHAIN: "local", GOPROXY: "off", GOWORK: "off", GOMAXPROCS: "2" };
@@ -44,8 +41,9 @@ func encode${d.name}(x ${T}) any { return ${output} }
 `;
   const cases = (names: readonly string[], line: (name: string) => string): string => names.map(line).join("\n");
   switch (d.kind) {
-    case "id":
     case "string":
+      return scalar("v.(string)", d.secret === true ? "x.Reveal()" : "x.String()");
+    case "id":
     case "uri":
       return scalar("v.(string)", "x.String()");
     case "bytes":
@@ -114,42 +112,26 @@ export type HarnessPlan = { readonly model: Module; readonly functions: readonly
 // 宣言した型の制約を確かめる要求の名前と、定数の値を取り出す要求の名前
 export const parseRequest = (type: string): string => `parse ${type}`;
 export const constRequest = (name: string): string => `const ${name}`;
+export const externRequest = (name: string): string => `extern ${name}`;
 
 const isScalar = (d: TypeDecl): boolean => ["id", "string", "uri", "bytes", "duration"].includes(d.kind);
 
-const externMethods = `func (externs) AsciiBytes(text session.CodeVerifier) session.AsciiBytes {
-	return value.Must(session.ParseAsciiBytes([]byte(text.String())))
-}
-func (externs) Sha256(input session.AsciiBytes) session.Digest {
-	digest := sha256.Sum256(input.Bytes())
-	return value.Must(session.ParseDigest(digest[:]))
-}
-func (externs) Base64url(digest session.Digest) session.CodeChallenge {
-	return value.Must(session.ParseCodeChallenge(base64.RawURLEncoding.EncodeToString(digest.Bytes())))
-}
-func (externs) InterpretUri(uri session.RedirectUri) value.Result[session.UriParts, session.UriError] {
-	found, ok := uris[uri.String()]
-	if !ok {
-		fmt.Fprintln(os.Stderr, "URI の解釈の表にありません: "+uri.String())
-		os.Exit(1)
-	}
-	return decodeResult(decodeUriParts, decodeUriError)(found)
-}
-`;
-
-// 標準入力の1行目で URI の解釈の表を受け取り、2行目からの要求に1行ずつ答えるプログラム。
-// 外部関数のうち、ASCII、SHA-256、base64url は Go の標準ライブラリで実装し、URI の解釈は参照の評価器の結果の表を引く
+// 標準入力の要求に1行ずつ答えるプログラム。外部関数には、生成した標準の実装を使う
 export const harnessSource = ({ model, functions, configurable }: HarnessPlan, declared: string): string => {
   const types = model.types.filter((d) => declared.includes(`\ntype ${d.name} `));
   const fixed = model.consts.filter((c) => c.role === "fixed" && (configurable.includes(c.name) || declared.includes(`\nvar ${c.name} `)));
+  const call = (request: string, target: string, params: readonly Param[], returns: Ty): string => `	"${request}": func(args []any) func() any {
+${params.map((p, i) => `		a${i} := ${codec("decode", p.ty)}(args[${i}])`).join("\n")}
+		return func() any { return ${codec("encode", returns)}(${target}(${params.map((_, i) => `a${i}`).join(", ")})) }
+	},`;
   const calls = functions.map((name) => {
     const fn = model.fns.find((f) => f.name === name);
     if (fn === undefined) throw new Error(`関数 ${name} がありません`);
-    return `	"${name}": func(args []any) func() any {
-${fn.params.map((p, i) => `		a${i} := ${codec("decode", p.ty)}(args[${i}])`).join("\n")}
-		return func() any { return ${codec("encode", fn.returns)}(provider.${exported(name)}(${fn.params.map((_, i) => `a${i}`).join(", ")})) }
-	},`;
+    return call(name, `provider.${exported(name)}`, fn.params, fn.returns);
   });
+  const externCalls = model.externs.map((x) =>
+    call(externRequest(x.name), `externs.${exported(x.name)}`, x.params, x.failure === undefined ? x.returns : { kind: "result", ok: x.returns, err: x.failure }));
+  const standard = model.externs.length > 0;
   const parses = types.filter(isScalar).map((d) => {
     const input = d.kind === "bytes" ? "decodeHex(args[0])" : d.kind === "duration" ? "decodeInt64(args[0])" : "args[0].(string)";
     return `	"${parseRequest(d.name)}": func(args []any) func() any {
@@ -165,13 +147,12 @@ ${fn.params.map((p, i) => `		a${i} := ${codec("decode", p.ty)}(args[${i}])`).joi
 
 import (
 	"bufio"
-${model.externs.length === 0 ? "" : '	"crypto/sha256"\n	"encoding/base64"'}
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"os"
 
-	"${goModule}/session"
+	"${goModule}/session"${standard ? `\n	"${goModule}/standard"` : ""}
 	"${goModule}/value"
 )
 
@@ -309,16 +290,13 @@ func encodeResult[T, E any](item func(T) any, failure func(E) any) func(value.Re
 }
 
 ${types.map(typeCodec).join("")}
-var uris map[string]any
+var externs = ${standard ? "standard.Externs{}" : "struct{}{}"}
 
-type externs struct{}
-
-${model.externs.length === 0 ? "" : externMethods}
-var provider = session.New(externs{}, session.ModelConfig())
+var provider = value.Must(session.New(externs, session.ModelConfig()))
 
 // 引数の復号の失敗は、規則の失敗と区別して、プログラムごと止める
 var requests = map[string]func(args []any) func() any{
-${[...calls, ...parses, ...constants].join("\n")}
+${[...calls, ...externCalls, ...parses, ...constants].join("\n")}
 }
 
 func answer(run func() any) (response map[string]any) {
@@ -337,9 +315,6 @@ func main() {
 	defer out.Flush()
 	encoder := json.NewEncoder(out)
 	encoder.SetEscapeHTML(false)
-	if err := decoder.Decode(&uris); err != nil {
-		panic(err)
-	}
 	for decoder.More() {
 		var request struct {
 			Fn   string
@@ -358,35 +333,6 @@ func main() {
 	}
 }
 `;
-};
-
-const stringsIn = (w: Wire, found: Set<string>): void => {
-  if (typeof w === "string") found.add(w);
-  if (typeof w !== "object") return;
-  if ("set" in w) for (const x of w.set) stringsIn(x, found);
-  else if ("list" in w) for (const x of w.list) stringsIn(x, found);
-  else if ("map" in w) for (const [k, x] of w.map) [k, x].forEach((y) => stringsIn(y, found));
-  else if ("record" in w) for (const x of Object.values(w.record)) stringsIn(x, found);
-  else if ("tag" in w && w.value !== undefined) stringsIn(w.value, found);
-};
-
-// 入力とモデルの定数に現れるすべての文字列を、参照の評価器の外部関数で解釈した表
-export const uriTableLine = (model: Module, cases: readonly Case[]): string => {
-  const interpret = referenceExterns["std.uri.parse"];
-  if (interpret === undefined) throw new Error("URI の解釈の実装がありません");
-  const texts = new Set<string>();
-  for (const c of cases) for (const a of c.args) stringsIn(toWire(a), texts);
-  JSON.stringify(model.consts, (_key, v: unknown) => {
-    if (typeof v === "string") texts.add(v);
-    return v;
-  });
-  const table = [...texts].map((text): [string, Wire] => {
-    const r = interpret([text]);
-    if (r.ok) return [text, { tag: "Ok", value: toWire(r.value) }];
-    if (r.error.failure === undefined) throw new Error(r.error.message);
-    return [text, { tag: "Err", value: toWire(r.error.failure) }];
-  });
-  return `${JSON.stringify(Object.fromEntries(table))}\n`;
 };
 
 // 生成物の写しに main を加えて、1つの実行ファイルにする

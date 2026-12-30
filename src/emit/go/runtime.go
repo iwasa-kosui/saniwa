@@ -5,8 +5,11 @@
 package value
 
 import (
+	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/binary"
 	"fmt"
+	"io"
 	"iter"
 	"reflect"
 	"regexp"
@@ -15,55 +18,84 @@ import (
 	"unicode/utf8"
 )
 
-// Keyed は、値の比較に使う表現を持つ型が実装する。同じ型の2つの値は、表現が一致するときだけ等しい。
+// Keyed は、値の比較に使う表現を書き出せる型が実装する。同じ型の2つの値は、表現が一致するときだけ等しい。
 type Keyed interface {
-	AppendKey(dst []byte) []byte
+	WriteKey(key *Key)
 }
 
-func appendKey(dst []byte, item any) []byte {
+// Key は、値の表現を書き出す先である。
+type Key struct {
+	bytes []byte
+	// 書き忘れの確認だけに使うので、秘密を含む値も受け付ける
+	checking bool
+}
+
+func (k *Key) item(item any) {
 	if b, ok := item.(bool); ok {
 		if b {
-			return append(dst, 1)
+			k.bytes = append(k.bytes, 1)
+		} else {
+			k.bytes = append(k.bytes, 0)
 		}
-		return append(dst, 0)
+		return
 	}
 	keyed, ok := item.(Keyed)
 	if !ok || reflect.TypeOf(item).Kind() == reflect.Pointer {
 		panic(fmt.Sprintf("比較できない値です: %T", item))
 	}
-	return keyed.AppendKey(dst)
+	keyed.WriteKey(k)
 }
 
-func appendText(dst []byte, text string) []byte {
-	return append(binary.AppendUvarint(dst, uint64(len(text))), text...)
+func (k *Key) count(n int) { k.bytes = binary.AppendUvarint(k.bytes, uint64(n)) }
+
+func (k *Key) text(text string) {
+	k.count(len(text))
+	k.bytes = append(k.bytes, text...)
+}
+
+// Fields は、レコードのフィールドの表現を、宣言の順に書き出す。
+func (k *Key) Fields(fields ...any) {
+	for _, field := range fields {
+		k.item(field)
+	}
+}
+
+// Variant は、構成子の名前と、持っている値の表現を書き出す。
+func (k *Key) Variant(name string, payload ...any) {
+	k.text(name)
+	k.Fields(payload...)
 }
 
 func keyOf(item any) string {
-	return string(appendKey(nil, item))
+	var key Key
+	key.item(item)
+	return string(key.bytes)
 }
 
-// AppendKeys は、レコードのフィールドの表現を、宣言の順に加える。
-func AppendKeys(dst []byte, fields ...any) []byte {
-	for _, field := range fields {
-		dst = appendKey(dst, field)
-	}
-	return dst
-}
-
-// AppendVariant は、構成子の名前と、持っている値の表現を加える。
-func AppendVariant(dst []byte, name string, payload ...any) []byte {
-	return AppendKeys(appendText(dst, name), payload...)
-}
-
-// Equal は、2つの値の構造が等しいか判定する。
+// Equal は、2つの値の構造が等しいか判定する。秘密を含む値を渡せば panic する。
 func Equal[T any](left, right T) bool {
 	return keyOf(left) == keyOf(right)
 }
 
+// Is は、値が構成子 V かどうかを判定する。構成子が持つ値は比べない。
+func Is[V any](item Keyed) bool {
+	MustBeSet(item)
+	_, matched := item.(V)
+	return matched
+}
+
 // MustBeSet は、値の中にゼロ値が残っていれば panic する。真偽のフィールドの書き忘れは検出できない。
 func MustBeSet(items ...any) {
-	AppendKeys(nil, items...)
+	key := Key{checking: true}
+	key.Fields(items...)
 }
+
+// ConfigError は、設定値が条件に反することを表す。
+type ConfigError struct {
+	Name string
+}
+
+func (e *ConfigError) Error() string { return "設定 " + e.Name + " が条件に反しています" }
 
 // Unexpected は、宣言に無い値を受け取ったときの panic の説明を返す。秘密の値を含み得るので、型だけを示す。
 func Unexpected(item any) string {
@@ -106,9 +138,9 @@ func (i Int) Int64() int64 {
 // String は、10進数の表記を返す。
 func (i Int) String() string { return fmt.Sprint(i.Int64()) }
 
-// AppendKey は、比較に使う表現を加える。
-func (i Int) AppendKey(dst []byte) []byte {
-	return binary.BigEndian.AppendUint64(dst, uint64(i.Int64()))
+// WriteKey は、比較に使う表現を書き出す。
+func (i Int) WriteKey(key *Key) {
+	key.bytes = binary.BigEndian.AppendUint64(key.bytes, uint64(i.Int64()))
 }
 
 // Add は和を返す。範囲を超えれば panic する。
@@ -178,8 +210,63 @@ func (t Text) String() string {
 	return t.s
 }
 
-// AppendKey は、比較に使う表現を加える。
-func (t Text) AppendKey(dst []byte) []byte { return appendText(dst, t.String()) }
+// WriteKey は、比較に使う表現を書き出す。
+func (t Text) WriteKey(key *Key) { key.text(t.String()) }
+
+// Secret は、制約を確かめた秘密の文字列である。ログや JSON に値を出さず、まとめて比べることも拒む。
+// 値が要るときだけ Reveal を使う。
+type Secret struct {
+	// fmt は、公開していないフィールドの中身をそのまま表示する。ポインターにして、番地だけを見せる
+	content *string
+}
+
+const masked = "[秘密]"
+
+// ParseSecret は、制約に反する文字列をエラーにする。エラーは値を含まない。
+func ParseSecret(typeName, text string, rules ...Rule[string]) (Secret, error) {
+	if err := parse(typeName, text, rules); err != nil {
+		return Secret{}, err
+	}
+	return Secret{content: &text}, nil
+}
+
+// Reveal は、秘密の値を取り出す。
+func (s Secret) Reveal() string {
+	if s.content == nil {
+		panic(unset("秘密"))
+	}
+	return *s.content
+}
+
+// SameAs は、値が一致するか判定する。最初に異なる文字の位置も、長さが違うことも、比較の時間に現れにくいように、
+// ダイジェストどうしを一定の時間で比べる。
+func (s Secret) SameAs(other Secret) bool {
+	left, right := sha256.Sum256([]byte(s.Reveal())), sha256.Sum256([]byte(other.Reveal()))
+	return subtle.ConstantTimeCompare(left[:], right[:]) == 1
+}
+
+// String は、値を出さない。
+func (s Secret) String() string { return masked }
+
+// GoString は、値を出さない。
+func (s Secret) GoString() string { return masked }
+
+// Format は、どの書式でも値を出さない。
+func (s Secret) Format(state fmt.State, _ rune) { _, _ = io.WriteString(state, masked) }
+
+// MarshalText は、値を出さない。
+func (s Secret) MarshalText() ([]byte, error) { return []byte(masked), nil }
+
+// MarshalJSON は、値を出さない。
+func (s Secret) MarshalJSON() ([]byte, error) { return []byte(`"` + masked + `"`), nil }
+
+// WriteKey は、比較のためなら panic する。書き忘れの確認では、値があることだけを確かめる。
+func (s Secret) WriteKey(key *Key) {
+	if !key.checking {
+		panic("秘密を含む値は、まとめて比較できません")
+	}
+	s.Reveal()
+}
 
 // NonEmpty は、空の文字列と、UTF-8 でない文字列を拒否する。
 func NonEmpty(text string) string {
@@ -281,8 +368,8 @@ func (b Bytes) Bytes() []byte {
 	return []byte(b.s)
 }
 
-// AppendKey は、比較に使う表現を加える。
-func (b Bytes) AppendKey(dst []byte) []byte { return appendText(dst, string(b.Bytes())) }
+// WriteKey は、比較に使う表現を書き出す。
+func (b Bytes) WriteKey(key *Key) { key.text(string(b.Bytes())) }
 
 // ByteLength は、バイト列の長さを決める。
 func ByteLength(length int) Rule[[]byte] {
@@ -355,12 +442,21 @@ func (o Option[T]) IsSome() bool {
 	return ok
 }
 
-// AppendKey は、比較に使う表現を加える。
-func (o Option[T]) AppendKey(dst []byte) []byte {
-	if item, ok := o.Get(); ok {
-		return appendKey(append(dst, 1), item)
+// WriteKey は、比較に使う表現を書き出す。
+func (o Option[T]) WriteKey(key *Key) {
+	item, ok := o.Get()
+	key.item(ok)
+	if ok {
+		key.item(item)
 	}
-	return append(dst, 0)
+}
+
+// MapOption は、値があれば変換する。
+func MapOption[T, U any](option Option[T], convert func(T) U) Option[U] {
+	if item, ok := option.Get(); ok {
+		return Some(convert(item))
+	}
+	return None[U]()
 }
 
 // Result は、成功か失敗のどちらかを表す。
@@ -390,13 +486,15 @@ func (r Result[T, E]) IsOk() bool {
 	return ok
 }
 
-// AppendKey は、比較に使う表現を加える。
-func (r Result[T, E]) AppendKey(dst []byte) []byte {
+// WriteKey は、比較に使う表現を書き出す。
+func (r Result[T, E]) WriteKey(key *Key) {
 	item, failure, ok := r.Get()
+	key.item(ok)
 	if ok {
-		return appendKey(append(dst, 1), item)
+		key.item(item)
+	} else {
+		key.item(failure)
 	}
-	return appendKey(append(dst, 0), failure)
 }
 
 // table は、加えた順を保つ表である。作り終えてから共有し、共有した後は変更しない。
@@ -516,14 +614,12 @@ func (s Set[T]) ForAll(accepts func(T) bool) bool {
 	return true
 }
 
-// AppendKey は、比較に使う表現を加える。要素の順に依存しない。
-func (s Set[T]) AppendKey(dst []byte) []byte {
-	keys := slices.Sorted(slices.Values(s.entries().keys))
-	dst = binary.AppendUvarint(dst, uint64(len(keys)))
-	for _, key := range keys {
-		dst = appendText(dst, key)
+// WriteKey は、比較に使う表現を書き出す。要素の順に依存しない。
+func (s Set[T]) WriteKey(key *Key) {
+	key.count(s.Len())
+	for _, element := range slices.Sorted(slices.Values(s.entries().keys)) {
+		key.text(element)
 	}
-	return dst
 }
 
 // MapSet は、要素を変換した集合を返す。
@@ -634,14 +730,13 @@ func (m Map[K, V]) Keys() Set[K] {
 	return Set[K]{found}
 }
 
-// AppendKey は、比較に使う表現を加える。キーの順に依存しない。
-func (m Map[K, V]) AppendKey(dst []byte) []byte {
-	keys := slices.Sorted(slices.Values(m.entries().keys))
-	dst = binary.AppendUvarint(dst, uint64(len(keys)))
-	for _, key := range keys {
-		dst = appendKey(appendText(dst, key), m.table.items[key].Value)
+// WriteKey は、比較に使う表現を書き出す。キーの順に依存しない。
+func (m Map[K, V]) WriteKey(key *Key) {
+	key.count(m.Len())
+	for _, name := range slices.Sorted(slices.Values(m.entries().keys)) {
+		key.text(name)
+		key.item(m.table.items[name].Value)
 	}
-	return dst
 }
 
 // List は、変更できない列である。
@@ -666,13 +761,12 @@ func (l List[T]) Len() int { return len(l.entries()) }
 // All は、要素を先頭から列挙する。
 func (l List[T]) All() iter.Seq[T] { return slices.Values(l.entries()) }
 
-// AppendKey は、比較に使う表現を加える。
-func (l List[T]) AppendKey(dst []byte) []byte {
-	dst = binary.AppendUvarint(dst, uint64(l.Len()))
+// WriteKey は、比較に使う表現を書き出す。
+func (l List[T]) WriteKey(key *Key) {
+	key.count(l.Len())
 	for item := range l.All() {
-		dst = appendText(dst, keyOf(item))
+		key.item(item)
 	}
-	return dst
 }
 
 // FoldList は、要素を先頭から畳み込む。

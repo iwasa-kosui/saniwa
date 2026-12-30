@@ -12,6 +12,8 @@ import { Doc } from "../doc.ts";
 import { lowerActions } from "../implementation/lower.ts";
 import { reachableOf } from "../implementation/reachable.ts";
 import { Layout } from "./layout.ts";
+import { comment, exported, goModule, goType, quote, reserved, unexported } from "./names.ts";
+import { emitStandard } from "./standard.ts";
 
 export type GoError = { readonly target: string; readonly reason: string };
 
@@ -25,51 +27,8 @@ export type GoOutput = {
   readonly operations: readonly string[];
 };
 
-export const goModule = "github.com/iwasa-kosui/saniwa/generated/go";
 export const goRuntime = path.join(import.meta.dirname, "runtime.go");
-
-const width = 120;
-const runtimePackage = "value";
-
-const keywords = [
-  "break", "case", "chan", "const", "continue", "default", "defer", "else", "fallthrough", "for", "func", "go", "goto", "if",
-  "import", "interface", "map", "package", "range", "return", "select", "struct", "switch", "type", "var",
-];
-const predeclared = [
-  "any", "append", "bool", "byte", "cap", "clear", "close", "comparable", "complex", "complex128", "complex64", "copy", "delete",
-  "error", "false", "float32", "float64", "imag", "init", "int", "int16", "int32", "int64", "int8", "iota", "len", "main", "make", "max",
-  "min", "new", "nil", "panic", "print", "println", "real", "recover", "rune", "string", "true", "uint", "uint16", "uint32",
-  "uint64", "uint8", "uintptr",
-];
-const reserved: ReadonlySet<string> = new Set([...keywords, ...predeclared, runtimePackage, "p", "ok"]);
-
-const quote = (s: string): string => JSON.stringify(s);
-const comment = (s: string): string => s.replace(/\s+/gu, " ");
-
-// Go では、大文字で始まる名前だけをパッケージの外から使える
-export const exported = (name: string): string => `${name.charAt(0).toUpperCase()}${name.slice(1)}`;
-const unexported = (name: string): string => `${name.charAt(0).toLowerCase()}${name.slice(1)}`;
-
-const goType = (t: TyType): string => {
-  switch (t.kind) {
-    case "bool":
-      return "bool";
-    case "int":
-      return "value.Int";
-    case "named":
-      return t.name;
-    case "set":
-      return `value.Set[${goType(t.elem)}]`;
-    case "list":
-      return `value.List[${goType(t.elem)}]`;
-    case "map":
-      return `value.Map[${goType(t.key)}, ${goType(t.value)}]`;
-    case "option":
-      return `value.Option[${goType(t.inner)}]`;
-    case "result":
-      return `value.Result[${goType(t.ok)}, ${goType(t.err)}]`;
-  }
-};
+export const goStd = path.join(import.meta.dirname, "std.go");
 
 const bindersOf = (e: Expr): readonly Ident[] => {
   switch (e.kind) {
@@ -144,10 +103,14 @@ export const emitGo = (model: Module, options: GoOptions): Result<GoOutput, read
   const updated = new Map<string, Set<string>>();
 
   const isSum = (t: TyType | undefined): boolean => t?.kind === "named" && typer.decls.get(t.name)?.kind === "sum";
+  const isSecret = (t: TyType | undefined): boolean => {
+    const d = t?.kind === "named" ? typer.decls.get(t.name) : undefined;
+    return d?.kind === "string" && d.secret === true;
+  };
   const isEnum = (t: TyType): boolean => t.kind === "named" && typer.decls.get(t.name)?.kind === "enum";
 
   // 直和の値を渡すと、Go は構成子の型を推論する。直和の型を求めるときだけ、型引数を書く
-  const typeArgs = (...ts: readonly TyType[]): string => (ts.some(isSum) ? `[${ts.map(goType).join(", ")}]` : "");
+  const typeArgs = (...ts: readonly TyType[]): string => (ts.some(isSum) ? `[${ts.map((t) => goType(t)).join(", ")}]` : "");
 
   const func = (head: string, returns: string, lines: readonly Doc[]): Doc => {
     const [only, ...rest] = lines;
@@ -240,7 +203,11 @@ export const emitGo = (model: Module, options: GoOptions): Result<GoOutput, read
         case "neq": {
           const t = typeOf(e.left, env);
           if (t.kind === "bool") return [operand(e.left, env), e.op === "eq" ? " == " : " != ", operand(e.right, env)];
-          return [e.op === "eq" ? "" : "!", call(`value.Equal${typeArgs(t)}`, [expr(e.left, env), expr(e.right, env)])];
+          const negation = e.op === "eq" ? "" : "!";
+          if (isSecret(t)) return [negation, expr(e.left, env), argument(".SameAs", e.right, env)];
+          const [bare, other] = e.right.kind === "variant" ? [e.right, e.left] : [e.left, e.right];
+          if (bare.kind === "variant" && bare.payload === undefined) return [negation, argument(`value.Is[${bare.type}${bare.name}]`, other, env)];
+          return [negation, call(`value.Equal${typeArgs(t)}`, [expr(e.left, env), expr(e.right, env)])];
         }
         default:
           return [expr(e.left, env), call(`.${comparisons[e.op] ?? fail(target, `演算 ${e.op} を生成できません`)}`, [expr(e.right, env)])];
@@ -434,7 +401,7 @@ export const emitGo = (model: Module, options: GoOptions): Result<GoOutput, read
       const head: Doc = isEnum(e.scrutineeTy)
         ? [`switch ${scrutineeName} := `, scrutinee, `; ${scrutineeName} {`]
         : [`switch ${scrutineeName} := `, s.kind === "variant" ? [`${type}(`, scrutinee, ")"] : scrutinee, ".(type) {"];
-      return [switchOf(head, e.branches.map(clause), scrutineeName)];
+      return [switchOf(head, e.branches.map(clause), unexpected(scrutineeName))];
     };
 
     const params = (ps: readonly Param[]): { readonly docs: readonly Doc[]; readonly env: Env } => {
@@ -452,15 +419,16 @@ export const emitGo = (model: Module, options: GoOptions): Result<GoOutput, read
   };
 
   // 宣言に無い値は、どの腕の結果にもせず、必ず止める
-  const switchOf = (head: Doc, clauses: readonly Doc[], scrutinee: string): Doc => [
+  const switchOf = (head: Doc, clauses: readonly Doc[], otherwise: string): Doc => [
     head,
     clauses.map((c) => [Doc.hard, c]),
     Doc.hard,
     "default:",
-    Doc.indent([Doc.hard, `panic(value.Unexpected(${scrutinee}))`]),
+    Doc.indent([Doc.hard, otherwise]),
     Doc.hard,
     "}",
   ];
+  const unexpected = (scrutinee: string): string => `panic(value.Unexpected(${scrutinee}))`;
 
   // 生成物のパッケージで宣言する名前と、その由来
   const claims = new Map<string, string>();
@@ -478,8 +446,8 @@ export const emitGo = (model: Module, options: GoOptions): Result<GoOutput, read
     ...(doc === undefined ? [] : [`// ${doc}`]),
     Layout.block(`func (${receiver}) ${head} {`, lines),
   ];
-  const appendKey = (receiver: string, lines: readonly Doc[]): readonly Doc[] =>
-    method(receiver, "AppendKey(dst []byte) []byte", lines, "AppendKey は、値の比較に使う表現を加える。");
+  const writeKey = (receiver: string, lines: readonly Doc[]): readonly Doc[] =>
+    method(receiver, "WriteKey(key *value.Key)", lines, "WriteKey は、値の比較に使う表現を書き出す。");
 
   type Scalar = { readonly field: string; readonly holds: string; readonly input: string; readonly parser: string; readonly what: string };
   const texts: Scalar = { field: "text", holds: "value.Text", input: "string", parser: "ParseText", what: "文字列" };
@@ -494,11 +462,27 @@ export const emitGo = (model: Module, options: GoOptions): Result<GoOutput, read
         `return ${d.name}{parsed}, err`,
       ]),
       accessor,
-      ...appendKey(`v ${d.name}`, [`return v.${s.field}.AppendKey(dst)`]),
+      ...writeKey(`v ${d.name}`, [`v.${s.field}.WriteKey(key)`]),
     ];
   };
   const textAccessor = (d: TypeDecl): Doc =>
     Doc.joined(method(`v ${d.name}`, "String() string", ["return v.text.String()"], "String は、文字列を取り出す。"), Doc.hard);
+  const secrets: Scalar = { field: "secret", holds: "value.Secret", input: "string", parser: "ParseSecret", what: "文字列" };
+  const secretAccessors = (d: TypeDecl): Doc => {
+    const on = (head: string, line: string, doc: string): readonly Doc[] => method(`v ${d.name}`, head, [line], doc);
+    return Doc.joined(
+      [
+        ...on("Reveal() string", "return v.secret.Reveal()", "Reveal は、秘密の値を取り出す。"),
+        ...on(`SameAs(other ${d.name}) bool`, "return v.secret.SameAs(other.secret)", "SameAs は、値が一致するか判定する。比較の時間から値を推測されない。"),
+        ...on("String() string", "return v.secret.String()", "String は、値を出さない。"),
+        ...on("GoString() string", "return v.secret.GoString()", "GoString は、値を出さない。"),
+        ...on("Format(state fmt.State, verb rune)", "v.secret.Format(state, verb)", "Format は、どの書式でも値を出さない。"),
+        ...on("MarshalText() ([]byte, error)", "return v.secret.MarshalText()", "MarshalText は、値を出さない。"),
+        ...on("MarshalJSON() ([]byte, error)", "return v.secret.MarshalJSON()", "MarshalJSON は、値を出さない。"),
+      ],
+      Doc.hard,
+    );
+  };
   const limit = (rule: string, n: number | undefined): readonly string[] => (n === undefined ? [] : [`value.${rule}(${n})`]);
 
   const typeDecl = (d: TypeDecl): Doc => {
@@ -511,7 +495,8 @@ export const emitGo = (model: Module, options: GoOptions): Result<GoOutput, read
           return scalar(d, texts, ["value.NonEmpty"], textAccessor(d));
         case "string": {
           const charset = { ascii: "ASCII", base64url: "Base64URL", unreserved: "Unreserved" }[d.charset];
-          return scalar(d, texts, [`value.${charset}`, ...limit("MinLength", d.minLength), ...limit("MaxLength", d.maxLength)], textAccessor(d));
+          const rules = [`value.${charset}`, ...limit("MinLength", d.minLength), ...limit("MaxLength", d.maxLength)];
+          return d.secret === true ? scalar(d, secrets, rules, secretAccessors(d)) : scalar(d, texts, rules, textAccessor(d));
         }
         case "uri":
           return scalar(d, texts, ["value.URI", ...(d.schemes === undefined ? [] : [`value.Schemes(${d.schemes.map(quote).join(", ")})`])], textAccessor(d));
@@ -531,25 +516,29 @@ export const emitGo = (model: Module, options: GoOptions): Result<GoOutput, read
           );
         case "enum": {
           const members = d.members.map((x) => `${d.name}${x}`);
-          members.forEach((x) => claim(x, target));
+          [`Parse${d.name}`, ...members].forEach((x) => claim(x, target));
+          const inCase = (line: string): Doc => [Doc.group(["case ", Doc.indent(Doc.joined(members, [",", Doc.line])), ":"]), Doc.indent([Doc.hard, line])];
           return [
             `type ${d.name} string`,
             "",
             Layout.block("const (", d.members.map((x) => `${d.name}${x}${Layout.align}${d.name} = ${quote(x)}`), ")"),
-            ...appendKey(`v ${d.name}`, [
-              switchOf("switch v {", [[Doc.group(["case ", Doc.indent(Doc.joined(members, [",", Doc.line])), ":"]), Doc.indent([Doc.hard, "return value.AppendVariant(dst, string(v))"])]], "v"),
+            "",
+            `// Parse${d.name} は、宣言に無い名前をエラーにする。`,
+            Layout.block(`func Parse${d.name}(input string) (${d.name}, error) {`, [
+              switchOf(`switch parsed := ${d.name}(input); parsed {`, [inCase("return parsed, nil")], `return "", &value.ParseError{Type: ${quote(d.name)}, Reason: "宣言に無い名前です"}`),
             ]),
+            ...writeKey(`v ${d.name}`, [switchOf("switch v {", [inCase("key.Variant(string(v))")], unexpected("v"))]),
           ];
         }
         case "record": {
           const changed = d.fields.filter((f) => updated.get(d.name)?.has(f.name) === true);
-          const names = ["AppendKey", ...changed.map((f) => `With${exported(f.name)}`), ...d.fields.map((f) => exported(f.name))];
+          const names = ["WriteKey", ...changed.map((f) => `With${exported(f.name)}`), ...d.fields.map((f) => exported(f.name))];
           for (const name of names.filter((x, i) => names.indexOf(x) !== i)) fail(target, `フィールドかメソッドの名前 ${name} が重なっています`);
           return [
             d.fields.length === 0 ? `type ${d.name} struct{}` : Layout.block(`type ${d.name} struct {`, d.fields.map((f) => `${exported(f.name)}${Layout.align}${goType(f.ty)}`)),
             ...changed.flatMap((f) =>
               method(`r ${d.name}`, `With${exported(f.name)}(next ${goType(f.ty)}) ${d.name}`, [`r.${exported(f.name)} = next`, "return r"], `With${exported(f.name)} は、${exported(f.name)} だけを変えた写しを返す。`)),
-            ...appendKey(`r ${d.name}`, [["return ", Layout.list("value.AppendKeys(", ["dst", ...d.fields.map((f) => `r.${exported(f.name)}`)], ")")]]),
+            ...writeKey(`r ${d.name}`, [Layout.list("key.Fields(", d.fields.map((f) => `r.${exported(f.name)}`), ")")]),
           ];
         }
         case "sum":
@@ -565,7 +554,7 @@ export const emitGo = (model: Module, options: GoOptions): Result<GoOutput, read
                 `type ${name} struct{${v.payload === undefined ? "" : ` Value ${goType(v.payload)} `}}`,
                 "",
                 `func (${name}) is${d.name}() {}`,
-                ...appendKey(v.payload === undefined ? name : `v ${name}`, [`return value.AppendVariant(dst, ${quote(v.name)}${v.payload === undefined ? "" : ", v.Value"})`]),
+                ...writeKey(v.payload === undefined ? name : `v ${name}`, [`key.Variant(${quote(v.name)}${v.payload === undefined ? "" : ", v.Value"})`]),
               ];
             }),
           ];
@@ -639,7 +628,7 @@ export const emitGo = (model: Module, options: GoOptions): Result<GoOutput, read
       return [
         "// Definition は、規則の出典となる制約と、違反したときの重さを返す。",
         Doc.hard,
-        Layout.block(`func (v ${ids}) Definition() RuleDefinition {`, [switchOf("switch v {", members.map(entry), "v")]),
+        Layout.block(`func (v ${ids}) Definition() RuleDefinition {`, [switchOf("switch v {", members.map(entry), unexpected("v"))]),
       ];
     });
 
@@ -673,24 +662,17 @@ export const emitGo = (model: Module, options: GoOptions): Result<GoOutput, read
   const configValues = configured.map((c): Doc => [`${exported(c.name)}:${Layout.align}`, constValue(c), ","]);
   const typeDocs = types.map(typeDecl);
 
+  const configRules = m.configRules
+    .filter((r) => isConfigurable(r.const))
+    .map((r) => Layout.block(`if !p.${exported(r.fn)}(config.${exported(r.const)}) {`, [`return nil, &value.ConfigError{Name: ${quote(r.const)}}`]));
   const checks: readonly Doc[] = [
     ...(externs.length === 0 ? [] : [Layout.block("if externs == nil {", ['panic("Externs がありません")'])]),
     ...(configured.length === 0 ? [] : [Layout.list("value.MustBeSet(", configured.map((c) => `config.${exported(c.name)}`), ")")]),
   ];
   const configFields = configured.flatMap((c): readonly Doc[] => [...note(c.constraint), `${exported(c.name)}${Layout.align}${goType(c.ty)}`]);
 
-  const file = (doc: readonly Doc[], sections: readonly Doc[]): string => {
-    const body = Layout.render(Doc.joined(sections, [Doc.hard, Doc.hard]), width);
-    const head = [
-      "// Code generated by saniwa. DO NOT EDIT.",
-      "",
-      ...doc,
-      `package ${packageName}`,
-      ...(/\bvalue\./u.test(body) ? ["", `import "${goModule}/${runtimePackage}"`] : []),
-      "",
-    ];
-    return `${head.join("\n")}\n${body}`;
-  };
+  const file = (doc: readonly string[], sections: readonly Doc[]): string =>
+    Layout.file(packageName, doc, sections, [`${goModule}/value`]);
 
   const provider = file(
     [
@@ -706,7 +688,10 @@ export const emitGo = (model: Module, options: GoOptions): Result<GoOutput, read
       Doc.joined(["// ModelConfig は、モデル検査で使う設定を返す。本番では使わない。", Layout.block("func ModelConfig() Config {", configValues.length === 0 ? ["return Config{}"] : [Layout.block("return Config{", configValues)])], Doc.hard),
       Doc.joined(["// Provider は、規則と状態遷移を純粋関数として提供する。New で作る。", Layout.block("type Provider struct {", [`externs${Layout.align}Externs`, `config${Layout.align}Config`])], Doc.hard),
       Doc.joined(
-        ["// New は、外部関数と設定から Provider を作る。どちらかに書き忘れがあれば panic する。", Layout.block("func New(externs Externs, config Config) *Provider {", [...checks, "return &Provider{externs: externs, config: config}"])],
+        [
+          "// New は、外部関数と設定から Provider を作る。設定値が条件に反すればエラーを返す。どちらかに書き忘れがあれば panic する。",
+          Layout.block("func New(externs Externs, config Config) (*Provider, error) {", [...checks, "p := &Provider{externs: externs, config: config}", ...configRules, "return p, nil"]),
+        ],
         Doc.hard,
       ),
       ...functionDocs,
@@ -714,13 +699,18 @@ export const emitGo = (model: Module, options: GoOptions): Result<GoOutput, read
   );
   const declarations = file([], [...typeDocs, ...commonRuleTypes, ...ruleDefinitions(), ...constDocs]);
 
-  if (errors.length > 0) return Result.err(errors);
+  const standard = emitStandard(lowered.value, externs, packageName);
+  if (!standard.ok) errors.push(...standard.error);
+  if (errors.length > 0 || !standard.ok) return Result.err(errors);
   return Result.ok({
     files: new Map([
       ["go.mod", `module ${goModule}\n\ngo 1.23\n`],
-      [`${runtimePackage}/value.go`, fs.readFileSync(goRuntime, "utf8")],
+      ["value/value.go", fs.readFileSync(goRuntime, "utf8")],
       [`${packageName}/types.go`, declarations],
       [`${packageName}/provider.go`, provider],
+      ...(standard.value === undefined
+        ? []
+        : [["std/std.go", fs.readFileSync(goStd, "utf8")] as const, ["standard/standard.go", standard.value] as const]),
     ]),
     functions: fns.map((f) => f.name),
     omittedFunctions: omitted.map((f) => f.name),

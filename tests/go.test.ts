@@ -8,14 +8,14 @@ import { describeConstraintViolation } from "../src/check/check.ts";
 import { genGo, goDir } from "../src/cli/gen-go.ts";
 import { implementationOptions } from "../src/cli/options.ts";
 import { checkOutDir } from "../src/cli/paths.ts";
-import { emitGo, goRuntime } from "../src/emit/go/emit.ts";
+import { emitGo, goRuntime, goStd } from "../src/emit/go/emit.ts";
 import { lowerActions } from "../src/emit/implementation/lower.ts";
 import { evaluateExpr, key, referenceExterns } from "../src/eval/eval.ts";
 import type { Value } from "../src/eval/eval.ts";
 import type { Expr, FnDef, Module, TypeDecl } from "../src/ir/ir.ts";
 import { Ident, TypeName, VariantName } from "../src/ir/name.ts";
 import type { Result } from "../src/result.ts";
-import { buildHarness, constRequest, harnessSource, parseRequest, runTool, uriTableLine } from "./support/go.ts";
+import { buildHarness, constRequest, externRequest, harnessSource, parseRequest, runTool } from "./support/go.ts";
 import { scenarioOf } from "./support/scenario.ts";
 import { casesOf, expectedKeys, failed, requestLines, responseKeys } from "./support/wire.ts";
 import type { Case } from "./support/wire.ts";
@@ -51,9 +51,8 @@ const typeName = (s: string): TypeName => parsed(TypeName.parse(s), s);
 const variantName = (s: string): VariantName => parsed(VariantName.parse(s), s);
 
 const samples = 1000;
-const vectors: { readonly vectors: readonly { readonly input: string }[] } = JSON.parse(
-  fs.readFileSync(path.join(import.meta.dirname, "vectors", "uri-interpretation.json"), "utf8"),
-);
+const vectorFile = path.join(import.meta.dirname, "vectors", "uri-interpretation.json");
+const vectors: { readonly vectors: readonly { readonly input: string }[] } = JSON.parse(fs.readFileSync(vectorFile, "utf8"));
 const uriOf = typescript.RedirectUri;
 const vectorCases: readonly Case[] = vectors.vectors
   .filter(({ input }) => uriOf.parse(input).kind === "Ok")
@@ -67,7 +66,7 @@ const casesByFunction = new Map(functions.map((name) => [name, cases.filter((c) 
 const root = path.join(checkOutDir, `go-${process.pid}`);
 const main = harnessSource({ model, functions, configurable: implementationOptions.configurable }, fileOf("session/types.go"));
 const ask = (binary: string, requested: readonly Case[], variables: Readonly<Record<string, string>> = {}): readonly string[] =>
-  responseKeys(runTool(binary, [], root, uriTableLine(model, requested) + requestLines(requested), variables));
+  responseKeys(runTool(binary, [], root, requestLines(requested), variables));
 
 let harness = "";
 const results = new Map<string, readonly string[]>();
@@ -95,17 +94,20 @@ describe("Go の生成物", () => {
   });
 
   it("gofmt の書式に従い、go vet の指摘が無く、標準ライブラリだけに依存する", () => {
-    expect(runTool("gofmt", ["-l", goDir, path.dirname(goRuntime), path.join(import.meta.dirname, "go")], goDir)).toBe("");
+    expect(runTool("gofmt", ["-l", goDir, goRuntime, goStd, path.join(import.meta.dirname, "go")], goDir)).toBe("");
     expect(runTool("go", ["vet", "./..."], goDir)).toBe("");
     expect(fileOf("go.mod")).not.toContain("require");
   }, 120_000);
 
-  it("値を変更できず、書き忘れた値を見逃さない", () => {
+  // 競合の検出には cgo と C コンパイラが要る。無ければ失敗させる
+  it("値の不変性、秘密、設定の検証、標準プラグイン、同時の交換を、競合の検出器の下で確かめる", () => {
     const dir = path.join(root, "unbroken");
-    fs.mkdirSync(path.join(dir, "checks"), { recursive: true });
-    fs.copyFileSync(path.join(import.meta.dirname, "go", "session_test.go"), path.join(dir, "checks", "session_test.go"));
-    expect(runTool("go", ["test", "./checks"], dir)).toMatch(/^ok\s/u);
-  }, 120_000);
+    const checks = path.join(dir, "checks");
+    fs.cpSync(path.join(import.meta.dirname, "go"), checks, { recursive: true });
+    fs.mkdirSync(path.join(checks, "testdata"));
+    fs.copyFileSync(vectorFile, path.join(checks, "testdata", "uri-interpretation.json"));
+    expect(runTool("go", ["test", "-race", "./checks"], dir, "", { CGO_ENABLED: "1" })).toMatch(/^ok\s/u);
+  }, 300_000);
 });
 
 describe("参照の評価器との差分テスト", () => {
@@ -125,6 +127,26 @@ describe("参照の評価器との差分テスト", () => {
       if (!r.ok) throw new Error(r.error.message);
       expect(actual[i], c.name).toBe(key(r.value));
     });
+  });
+
+  it("標準の URI の解釈は、テストベクターを1文字ずつ変えた入力でも、参照の評価器と同じ結果を返す", () => {
+    const interpret = referenceExterns["std.uri.parse"];
+    if (interpret === undefined) throw new Error("URI の解釈の実装がありません");
+    const pieces = [":", "/", "?", "#", "@", "[", "]", "%", "%41", "::", ".", "0", "A", "g", "//"];
+    const inputs = [...new Set(vectors.vectors.flatMap(({ input }, i) =>
+      Array.from({ length: input.length + 1 }, (_, at) => {
+        const [head, tail] = [input.slice(0, at), input.slice(at)];
+        return [head + tail.slice(1), head + (pieces[(i + at) % pieces.length] ?? "") + tail];
+      }).flat()))].filter((x) => uriOf.parse(x).kind === "Ok");
+    expect(inputs.length).toBeGreaterThan(samples);
+    const expected = inputs.map((input) => {
+      const r = interpret([input]);
+      if (r.ok) return key({ kind: "variant", tag: "Ok", payload: r.value });
+      if (r.error.failure === undefined) throw new Error(r.error.message);
+      return key({ kind: "variant", tag: "Err", payload: r.error.failure });
+    });
+    expect(ask(harness, inputs.map((input) => ({ fn: externRequest("interpretUri"), args: [input] })))).toEqual(expected);
+    expect(new Set(expected.filter((x) => x.includes("Err"))).size, "失敗の種類").toBe(5);
   });
 
   it("区切った要素が型の制約に反しても、参照の評価器と同じ結果を返す", () => {
@@ -169,6 +191,8 @@ describe("差分テストの感度", () => {
     ["文字列の分割が最初の要素だけを返す", "parts := strings.Split(text.String(), separator)\n", (b) => `parts := strings.Split(text.String(), separator)\n\tif ${b} {\n\t\tparts = parts[:1]\n\t}\n`],
     ["集合の畳み込みが途中の結果を忘れる", "range set.All() {\n\t\tresult =", (b) => `range set.All() {\n\t\tif ${b} {\n\t\t\tresult = init\n\t\t}\n\t\tresult =`],
     ["列の畳み込みが途中の結果を忘れる", "range list.All() {\n\t\tresult =", (b) => `range list.All() {\n\t\tif ${b} {\n\t\t\tresult = init\n\t\t}\n\t\tresult =`],
+    ["秘密の比較が常に一致する", "subtle.ConstantTimeCompare(left[:], right[:]) == 1", (b) => `(subtle.ConstantTimeCompare(left[:], right[:]) == 1 || ${b})`],
+    ["構成子の判定が常に成り立つ", "return matched\n", (b) => `return matched || ${b}\n`],
     ["加算を間違える", "i.Int64() + other.Int64()", (b) => `i.Int64() + other.Int64() + map[bool]int64{true: 1}[${b}]`],
   ];
   const variable = "SANIWA_BROKEN";
@@ -195,6 +219,13 @@ describe("差分テストの感度", () => {
     });
 
     it.each(breakages)("故障を検出する: %s", (label) => {
+      // 設定の検査が故障を先に見つけ、起動できないこともある
+      try {
+        ask(breakable, [], { [variable]: label });
+      } catch (e) {
+        expect(String(e)).toContain("条件に反しています");
+        return;
+      }
       expect(differences(label)).toBeGreaterThan(0);
     });
   });
@@ -260,6 +291,26 @@ describe("生成できないもの", () => {
     expect(reasons(renamed("Consent", "Provider"))).toContain("型 Provider: 名前 Provider が、生成物の共通部分 の生成物と重なっています");
     expect(reasons(renamed("Token", "CodeStateUsed"))).toContain("名前 CodeStateUsed が");
     expect(reasons({ ...sessionModule, name: ident("value") })).toContain("モジュール value: パッケージ名");
+  });
+
+  it("秘密を含む値をまとめて比較するか、集合の要素にすれば失敗する", () => {
+    const [registered] = fnOf(sessionModule, "credentialsMatch").params;
+    if (registered === undefined) throw new Error("引数がありません");
+    const value: Expr = { kind: "ref", name: registered.name };
+    expect(reasons(withBody("credentialsMatch", { kind: "binary", op: "eq", left: value, right: value }))).toContain("秘密を含む値を、まとめて比較しています");
+    const set: Expr = { kind: "setLit", elem: registered.ty, items: [value] };
+    expect(reasons(withBody("credentialsMatch", { kind: "contains", set, item: value }))).toContain("集合の要素か Map のキー");
+  });
+
+  it("標準の部品が無い外部関数があるか、標準の部品と型かパッケージ名が合わなければ失敗する", () => {
+    const withRuntime = (name: string, runtime: string): Module => ({
+      ...sessionModule, externs: sessionModule.externs.map((x) => (x.name === name ? { ...x, runtime: runtime as typeof x.runtime } : x)),
+    });
+    expect(reasons(withRuntime("sha256", "std.unknown"))).toContain("外部関数 sha256: 標準の部品 std.unknown がありません");
+    expect(reasons(withRuntime("sha256", "std.ascii"))).toContain("外部関数 sha256: 宣言した型の引数を、標準の部品に渡せません");
+    expect(reasons(withRuntime("sha256", "std.base64url"))).toContain("外部関数 sha256: 標準の部品の結果を、宣言した型に変換できません");
+    expect(reasons(withRuntime("asciiBytes", "std.uri.parse"))).toContain("外部関数 asciiBytes: 失敗を返すかどうかが、標準の部品と違います");
+    expect(reasons({ ...sessionModule, name: ident("standard") })).toContain("モジュール standard: パッケージ名");
   });
 
   it("失敗したときは、既存の生成物を変えない", () => {
@@ -340,7 +391,7 @@ describe("合成したモジュールの生成", () => {
     expect(runTool("gofmt", ["-l", "value", "session"], dir)).toBe("");
     expect(runTool("go", ["vet", "./session"], dir)).toBe("");
     const expected = expectedKeys(small, requested);
-    const actual = responseKeys(runTool(binary, [], dir, uriTableLine(small, requested) + requestLines(requested)));
+    const actual = responseKeys(runTool(binary, [], dir, requestLines(requested)));
     // 参照の評価器は列のリテラルを扱えないので、手で計算した値と比べる
     expect(actual.filter((_, i) => requested[i]?.fn !== "lists")).toEqual(expected.filter((_, i) => requested[i]?.fn !== "lists"));
     expect(actual.filter((_, i) => requested[i]?.fn === "lists")).toEqual(requested.filter((c) => c.fn === "lists").map((c) => String(8 + Number(c.args[0]))));

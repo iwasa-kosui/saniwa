@@ -2,7 +2,11 @@
 
 package session
 
-import "github.com/iwasa-kosui/saniwa/generated/go/value"
+import (
+	"fmt"
+
+	"github.com/iwasa-kosui/saniwa/generated/go/value"
+)
 
 type AccountId struct{ text value.Text }
 
@@ -17,9 +21,9 @@ func (v AccountId) String() string {
 	return v.text.String()
 }
 
-// AppendKey は、値の比較に使う表現を加える。
-func (v AccountId) AppendKey(dst []byte) []byte {
-	return v.text.AppendKey(dst)
+// WriteKey は、値の比較に使う表現を書き出す。
+func (v AccountId) WriteKey(key *value.Key) {
+	v.text.WriteKey(key)
 }
 
 type BrowserId struct{ text value.Text }
@@ -35,9 +39,9 @@ func (v BrowserId) String() string {
 	return v.text.String()
 }
 
-// AppendKey は、値の比較に使う表現を加える。
-func (v BrowserId) AppendKey(dst []byte) []byte {
-	return v.text.AppendKey(dst)
+// WriteKey は、値の比較に使う表現を書き出す。
+func (v BrowserId) WriteKey(key *value.Key) {
+	v.text.WriteKey(key)
 }
 
 type ClientId struct{ text value.Text }
@@ -53,9 +57,9 @@ func (v ClientId) String() string {
 	return v.text.String()
 }
 
-// AppendKey は、値の比較に使う表現を加える。
-func (v ClientId) AppendKey(dst []byte) []byte {
-	return v.text.AppendKey(dst)
+// WriteKey は、値の比較に使う表現を書き出す。
+func (v ClientId) WriteKey(key *value.Key) {
+	v.text.WriteKey(key)
 }
 
 type RequestId struct{ text value.Text }
@@ -71,9 +75,9 @@ func (v RequestId) String() string {
 	return v.text.String()
 }
 
-// AppendKey は、値の比較に使う表現を加える。
-func (v RequestId) AppendKey(dst []byte) []byte {
-	return v.text.AppendKey(dst)
+// WriteKey は、値の比較に使う表現を書き出す。
+func (v RequestId) WriteKey(key *value.Key) {
+	v.text.WriteKey(key)
 }
 
 type CodeId struct{ text value.Text }
@@ -89,9 +93,9 @@ func (v CodeId) String() string {
 	return v.text.String()
 }
 
-// AppendKey は、値の比較に使う表現を加える。
-func (v CodeId) AppendKey(dst []byte) []byte {
-	return v.text.AppendKey(dst)
+// WriteKey は、値の比較に使う表現を書き出す。
+func (v CodeId) WriteKey(key *value.Key) {
+	v.text.WriteKey(key)
 }
 
 type TokenId struct{ text value.Text }
@@ -107,9 +111,9 @@ func (v TokenId) String() string {
 	return v.text.String()
 }
 
-// AppendKey は、値の比較に使う表現を加える。
-func (v TokenId) AppendKey(dst []byte) []byte {
-	return v.text.AppendKey(dst)
+// WriteKey は、値の比較に使う表現を書き出す。
+func (v TokenId) WriteKey(key *value.Key) {
+	v.text.WriteKey(key)
 }
 
 // session/redirect-uri/absolute: redirect_uri は、絶対 URI として解釈できる文字列である
@@ -126,9 +130,9 @@ func (v RedirectUri) String() string {
 	return v.text.String()
 }
 
-// AppendKey は、値の比較に使う表現を加える。
-func (v RedirectUri) AppendKey(dst []byte) []byte {
-	return v.text.AppendKey(dst)
+// WriteKey は、値の比較に使う表現を書き出す。
+func (v RedirectUri) WriteKey(key *value.Key) {
+	v.text.WriteKey(key)
 }
 
 // session/code-verifier/format: code_verifier は43から128文字の unreserved 文字である
@@ -145,9 +149,9 @@ func (v CodeVerifier) String() string {
 	return v.text.String()
 }
 
-// AppendKey は、値の比較に使う表現を加える。
-func (v CodeVerifier) AppendKey(dst []byte) []byte {
-	return v.text.AppendKey(dst)
+// WriteKey は、値の比較に使う表現を書き出す。
+func (v CodeVerifier) WriteKey(key *value.Key) {
+	v.text.WriteKey(key)
 }
 
 // session/code-challenge/format: code_challenge は SHA-256 の base64url で43文字である
@@ -164,9 +168,9 @@ func (v CodeChallenge) String() string {
 	return v.text.String()
 }
 
-// AppendKey は、値の比較に使う表現を加える。
-func (v CodeChallenge) AppendKey(dst []byte) []byte {
-	return v.text.AppendKey(dst)
+// WriteKey は、値の比較に使う表現を書き出す。
+func (v CodeChallenge) WriteKey(key *value.Key) {
+	v.text.WriteKey(key)
 }
 
 // session/prompt-param/format: prompt の文字列は ASCII で64文字以下である
@@ -183,9 +187,9 @@ func (v PromptParam) String() string {
 	return v.text.String()
 }
 
-// AppendKey は、値の比較に使う表現を加える。
-func (v PromptParam) AppendKey(dst []byte) []byte {
-	return v.text.AppendKey(dst)
+// WriteKey は、値の比較に使う表現を書き出す。
+func (v PromptParam) WriteKey(key *value.Key) {
+	v.text.WriteKey(key)
 }
 
 // session/prompt-token/format: prompt の1つの値は ASCII で16文字以下である
@@ -202,9 +206,9 @@ func (v PromptToken) String() string {
 	return v.text.String()
 }
 
-// AppendKey は、値の比較に使う表現を加える。
-func (v PromptToken) AppendKey(dst []byte) []byte {
-	return v.text.AppendKey(dst)
+// WriteKey は、値の比較に使う表現を書き出す。
+func (v PromptToken) WriteKey(key *value.Key) {
+	v.text.WriteKey(key)
 }
 
 type AsciiBytes struct{ bytes value.Bytes }
@@ -220,9 +224,9 @@ func (v AsciiBytes) Bytes() []byte {
 	return v.bytes.Bytes()
 }
 
-// AppendKey は、値の比較に使う表現を加える。
-func (v AsciiBytes) AppendKey(dst []byte) []byte {
-	return v.bytes.AppendKey(dst)
+// WriteKey は、値の比較に使う表現を書き出す。
+func (v AsciiBytes) WriteKey(key *value.Key) {
+	v.bytes.WriteKey(key)
 }
 
 // session/digest/length: ダイジェストは SHA-256 の32バイトである
@@ -239,9 +243,9 @@ func (v Digest) Bytes() []byte {
 	return v.bytes.Bytes()
 }
 
-// AppendKey は、値の比較に使う表現を加える。
-func (v Digest) AppendKey(dst []byte) []byte {
-	return v.bytes.AppendKey(dst)
+// WriteKey は、値の比較に使う表現を書き出す。
+func (v Digest) WriteKey(key *value.Key) {
+	v.bytes.WriteKey(key)
 }
 
 // session/duration/range: 期間は0秒以上86400秒以下である
@@ -258,9 +262,9 @@ func (v Duration) Seconds() value.Int {
 	return v.seconds.Add(value.IntOf(0))
 }
 
-// AppendKey は、値の比較に使う表現を加える。
-func (v Duration) AppendKey(dst []byte) []byte {
-	return v.seconds.AppendKey(dst)
+// WriteKey は、値の比較に使う表現を書き出す。
+func (v Duration) WriteKey(key *value.Key) {
+	v.seconds.WriteKey(key)
 }
 
 type Prompt string
@@ -273,11 +277,21 @@ const (
 	PromptCreate        Prompt = "Create"
 )
 
-// AppendKey は、値の比較に使う表現を加える。
-func (v Prompt) AppendKey(dst []byte) []byte {
+// ParsePrompt は、宣言に無い名前をエラーにする。
+func ParsePrompt(input string) (Prompt, error) {
+	switch parsed := Prompt(input); parsed {
+	case PromptNone, PromptLogin, PromptConsent, PromptSelectAccount, PromptCreate:
+		return parsed, nil
+	default:
+		return "", &value.ParseError{Type: "Prompt", Reason: "宣言に無い名前です"}
+	}
+}
+
+// WriteKey は、値の比較に使う表現を書き出す。
+func (v Prompt) WriteKey(key *value.Key) {
 	switch v {
 	case PromptNone, PromptLogin, PromptConsent, PromptSelectAccount, PromptCreate:
-		return value.AppendVariant(dst, string(v))
+		key.Variant(string(v))
 	default:
 		panic(value.Unexpected(v))
 	}
@@ -292,11 +306,21 @@ const (
 	OperationConsent       Operation = "Consent"
 )
 
-// AppendKey は、値の比較に使う表現を加える。
-func (v Operation) AppendKey(dst []byte) []byte {
+// ParseOperation は、宣言に無い名前をエラーにする。
+func ParseOperation(input string) (Operation, error) {
+	switch parsed := Operation(input); parsed {
+	case OperationCreate, OperationSelectAccount, OperationLogin, OperationConsent:
+		return parsed, nil
+	default:
+		return "", &value.ParseError{Type: "Operation", Reason: "宣言に無い名前です"}
+	}
+}
+
+// WriteKey は、値の比較に使う表現を書き出す。
+func (v Operation) WriteKey(key *value.Key) {
 	switch v {
 	case OperationCreate, OperationSelectAccount, OperationLogin, OperationConsent:
-		return value.AppendVariant(dst, string(v))
+		key.Variant(string(v))
 	default:
 		panic(value.Unexpected(v))
 	}
@@ -312,15 +336,29 @@ const (
 	RedirectErrorAccessDenied             RedirectError = "AccessDenied"
 )
 
-// AppendKey は、値の比較に使う表現を加える。
-func (v RedirectError) AppendKey(dst []byte) []byte {
+// ParseRedirectError は、宣言に無い名前をエラーにする。
+func ParseRedirectError(input string) (RedirectError, error) {
+	switch parsed := RedirectError(input); parsed {
+	case RedirectErrorInvalidRequest,
+		RedirectErrorLoginRequired,
+		RedirectErrorAccountSelectionRequired,
+		RedirectErrorConsentRequired,
+		RedirectErrorAccessDenied:
+		return parsed, nil
+	default:
+		return "", &value.ParseError{Type: "RedirectError", Reason: "宣言に無い名前です"}
+	}
+}
+
+// WriteKey は、値の比較に使う表現を書き出す。
+func (v RedirectError) WriteKey(key *value.Key) {
 	switch v {
 	case RedirectErrorInvalidRequest,
 		RedirectErrorLoginRequired,
 		RedirectErrorAccountSelectionRequired,
 		RedirectErrorConsentRequired,
 		RedirectErrorAccessDenied:
-		return value.AppendVariant(dst, string(v))
+		key.Variant(string(v))
 	default:
 		panic(value.Unexpected(v))
 	}
@@ -333,11 +371,21 @@ const (
 	NoRedirectReasonMismatchedRedirectUri NoRedirectReason = "MismatchedRedirectUri"
 )
 
-// AppendKey は、値の比較に使う表現を加える。
-func (v NoRedirectReason) AppendKey(dst []byte) []byte {
+// ParseNoRedirectReason は、宣言に無い名前をエラーにする。
+func ParseNoRedirectReason(input string) (NoRedirectReason, error) {
+	switch parsed := NoRedirectReason(input); parsed {
+	case NoRedirectReasonUnknownClient, NoRedirectReasonMismatchedRedirectUri:
+		return parsed, nil
+	default:
+		return "", &value.ParseError{Type: "NoRedirectReason", Reason: "宣言に無い名前です"}
+	}
+}
+
+// WriteKey は、値の比較に使う表現を書き出す。
+func (v NoRedirectReason) WriteKey(key *value.Key) {
 	switch v {
 	case NoRedirectReasonUnknownClient, NoRedirectReasonMismatchedRedirectUri:
-		return value.AppendVariant(dst, string(v))
+		key.Variant(string(v))
 	default:
 		panic(value.Unexpected(v))
 	}
@@ -349,11 +397,21 @@ const (
 	PromptErrorUnknownValue PromptError = "UnknownValue"
 )
 
-// AppendKey は、値の比較に使う表現を加える。
-func (v PromptError) AppendKey(dst []byte) []byte {
+// ParsePromptError は、宣言に無い名前をエラーにする。
+func ParsePromptError(input string) (PromptError, error) {
+	switch parsed := PromptError(input); parsed {
+	case PromptErrorUnknownValue:
+		return parsed, nil
+	default:
+		return "", &value.ParseError{Type: "PromptError", Reason: "宣言に無い名前です"}
+	}
+}
+
+// WriteKey は、値の比較に使う表現を書き出す。
+func (v PromptError) WriteKey(key *value.Key) {
 	switch v {
 	case PromptErrorUnknownValue:
-		return value.AppendVariant(dst, string(v))
+		key.Variant(string(v))
 	default:
 		panic(value.Unexpected(v))
 	}
@@ -371,8 +429,24 @@ const (
 	RefusalAccountMismatch   Refusal = "AccountMismatch"
 )
 
-// AppendKey は、値の比較に使う表現を加える。
-func (v Refusal) AppendKey(dst []byte) []byte {
+// ParseRefusal は、宣言に無い名前をエラーにする。
+func ParseRefusal(input string) (Refusal, error) {
+	switch parsed := Refusal(input); parsed {
+	case RefusalWrongBrowser,
+		RefusalNotPending,
+		RefusalNotNextOperation,
+		RefusalNotLoggedIn,
+		RefusalUnknownAccount,
+		RefusalAlreadyRegistered,
+		RefusalAccountMismatch:
+		return parsed, nil
+	default:
+		return "", &value.ParseError{Type: "Refusal", Reason: "宣言に無い名前です"}
+	}
+}
+
+// WriteKey は、値の比較に使う表現を書き出す。
+func (v Refusal) WriteKey(key *value.Key) {
 	switch v {
 	case RefusalWrongBrowser,
 		RefusalNotPending,
@@ -381,7 +455,7 @@ func (v Refusal) AppendKey(dst []byte) []byte {
 		RefusalUnknownAccount,
 		RefusalAlreadyRegistered,
 		RefusalAccountMismatch:
-		return value.AppendVariant(dst, string(v))
+		key.Variant(string(v))
 	default:
 		panic(value.Unexpected(v))
 	}
@@ -398,9 +472,9 @@ type FailureRedirected struct{ Value RedirectError }
 
 func (FailureRedirected) isFailure() {}
 
-// AppendKey は、値の比較に使う表現を加える。
-func (v FailureRedirected) AppendKey(dst []byte) []byte {
-	return value.AppendVariant(dst, "Redirected", v.Value)
+// WriteKey は、値の比較に使う表現を書き出す。
+func (v FailureRedirected) WriteKey(key *value.Key) {
+	key.Variant("Redirected", v.Value)
 }
 
 // FailureNotRedirected は、Failure の構成子である。
@@ -408,9 +482,9 @@ type FailureNotRedirected struct{ Value NoRedirectReason }
 
 func (FailureNotRedirected) isFailure() {}
 
-// AppendKey は、値の比較に使う表現を加える。
-func (v FailureNotRedirected) AppendKey(dst []byte) []byte {
-	return value.AppendVariant(dst, "NotRedirected", v.Value)
+// WriteKey は、値の比較に使う表現を書き出す。
+func (v FailureNotRedirected) WriteKey(key *value.Key) {
+	key.Variant("NotRedirected", v.Value)
 }
 
 // ExchangeError は、ExchangeErrorInvalidClient、ExchangeErrorInvalidGrant、ExchangeErrorCodeReplayed のどれかである。
@@ -424,9 +498,9 @@ type ExchangeErrorInvalidClient struct{}
 
 func (ExchangeErrorInvalidClient) isExchangeError() {}
 
-// AppendKey は、値の比較に使う表現を加える。
-func (ExchangeErrorInvalidClient) AppendKey(dst []byte) []byte {
-	return value.AppendVariant(dst, "InvalidClient")
+// WriteKey は、値の比較に使う表現を書き出す。
+func (ExchangeErrorInvalidClient) WriteKey(key *value.Key) {
+	key.Variant("InvalidClient")
 }
 
 // ExchangeErrorInvalidGrant は、ExchangeError の構成子である。
@@ -434,9 +508,9 @@ type ExchangeErrorInvalidGrant struct{}
 
 func (ExchangeErrorInvalidGrant) isExchangeError() {}
 
-// AppendKey は、値の比較に使う表現を加える。
-func (ExchangeErrorInvalidGrant) AppendKey(dst []byte) []byte {
-	return value.AppendVariant(dst, "InvalidGrant")
+// WriteKey は、値の比較に使う表現を書き出す。
+func (ExchangeErrorInvalidGrant) WriteKey(key *value.Key) {
+	key.Variant("InvalidGrant")
 }
 
 // ExchangeErrorCodeReplayed は、ExchangeError の構成子である。
@@ -444,9 +518,9 @@ type ExchangeErrorCodeReplayed struct{}
 
 func (ExchangeErrorCodeReplayed) isExchangeError() {}
 
-// AppendKey は、値の比較に使う表現を加える。
-func (ExchangeErrorCodeReplayed) AppendKey(dst []byte) []byte {
-	return value.AppendVariant(dst, "CodeReplayed")
+// WriteKey は、値の比較に使う表現を書き出す。
+func (ExchangeErrorCodeReplayed) WriteKey(key *value.Key) {
+	key.Variant("CodeReplayed")
 }
 
 // CodeState は、CodeStateIssued、CodeStateUsed のどれかである。
@@ -460,9 +534,9 @@ type CodeStateIssued struct{}
 
 func (CodeStateIssued) isCodeState() {}
 
-// AppendKey は、値の比較に使う表現を加える。
-func (CodeStateIssued) AppendKey(dst []byte) []byte {
-	return value.AppendVariant(dst, "Issued")
+// WriteKey は、値の比較に使う表現を書き出す。
+func (CodeStateIssued) WriteKey(key *value.Key) {
+	key.Variant("Issued")
 }
 
 // CodeStateUsed は、CodeState の構成子である。
@@ -470,9 +544,9 @@ type CodeStateUsed struct{ Value TokenId }
 
 func (CodeStateUsed) isCodeState() {}
 
-// AppendKey は、値の比較に使う表現を加える。
-func (v CodeStateUsed) AppendKey(dst []byte) []byte {
-	return value.AppendVariant(dst, "Used", v.Value)
+// WriteKey は、値の比較に使う表現を書き出す。
+func (v CodeStateUsed) WriteKey(key *value.Key) {
+	key.Variant("Used", v.Value)
 }
 
 // TokenState は、TokenStateActive、TokenStateRevoked のどれかである。
@@ -486,9 +560,9 @@ type TokenStateActive struct{}
 
 func (TokenStateActive) isTokenState() {}
 
-// AppendKey は、値の比較に使う表現を加える。
-func (TokenStateActive) AppendKey(dst []byte) []byte {
-	return value.AppendVariant(dst, "Active")
+// WriteKey は、値の比較に使う表現を書き出す。
+func (TokenStateActive) WriteKey(key *value.Key) {
+	key.Variant("Active")
 }
 
 // TokenStateRevoked は、TokenState の構成子である。
@@ -496,9 +570,9 @@ type TokenStateRevoked struct{}
 
 func (TokenStateRevoked) isTokenState() {}
 
-// AppendKey は、値の比較に使う表現を加える。
-func (TokenStateRevoked) AppendKey(dst []byte) []byte {
-	return value.AppendVariant(dst, "Revoked")
+// WriteKey は、値の比較に使う表現を書き出す。
+func (TokenStateRevoked) WriteKey(key *value.Key) {
+	key.Variant("Revoked")
 }
 
 type Authentication struct {
@@ -506,9 +580,9 @@ type Authentication struct {
 	At      value.Int
 }
 
-// AppendKey は、値の比較に使う表現を加える。
-func (r Authentication) AppendKey(dst []byte) []byte {
-	return value.AppendKeys(dst, r.Account, r.At)
+// WriteKey は、値の比較に使う表現を書き出す。
+func (r Authentication) WriteKey(key *value.Key) {
+	key.Fields(r.Account, r.At)
 }
 
 type PendingState struct {
@@ -517,9 +591,9 @@ type PendingState struct {
 	Authenticated value.Option[Authentication]
 }
 
-// AppendKey は、値の比較に使う表現を加える。
-func (r PendingState) AppendKey(dst []byte) []byte {
-	return value.AppendKeys(dst, r.Selected, r.Done, r.Authenticated)
+// WriteKey は、値の比較に使う表現を書き出す。
+func (r PendingState) WriteKey(key *value.Key) {
+	key.Fields(r.Selected, r.Done, r.Authenticated)
 }
 
 // RequestState は、RequestStatePending、RequestStateIssued、RequestStateFailed のどれかである。
@@ -533,9 +607,9 @@ type RequestStatePending struct{ Value PendingState }
 
 func (RequestStatePending) isRequestState() {}
 
-// AppendKey は、値の比較に使う表現を加える。
-func (v RequestStatePending) AppendKey(dst []byte) []byte {
-	return value.AppendVariant(dst, "Pending", v.Value)
+// WriteKey は、値の比較に使う表現を書き出す。
+func (v RequestStatePending) WriteKey(key *value.Key) {
+	key.Variant("Pending", v.Value)
 }
 
 // RequestStateIssued は、RequestState の構成子である。
@@ -543,9 +617,9 @@ type RequestStateIssued struct{ Value CodeId }
 
 func (RequestStateIssued) isRequestState() {}
 
-// AppendKey は、値の比較に使う表現を加える。
-func (v RequestStateIssued) AppendKey(dst []byte) []byte {
-	return value.AppendVariant(dst, "Issued", v.Value)
+// WriteKey は、値の比較に使う表現を書き出す。
+func (v RequestStateIssued) WriteKey(key *value.Key) {
+	key.Variant("Issued", v.Value)
 }
 
 // RequestStateFailed は、RequestState の構成子である。
@@ -553,9 +627,9 @@ type RequestStateFailed struct{ Value Failure }
 
 func (RequestStateFailed) isRequestState() {}
 
-// AppendKey は、値の比較に使う表現を加える。
-func (v RequestStateFailed) AppendKey(dst []byte) []byte {
-	return value.AppendVariant(dst, "Failed", v.Value)
+// WriteKey は、値の比較に使う表現を書き出す。
+func (v RequestStateFailed) WriteKey(key *value.Key) {
+	key.Variant("Failed", v.Value)
 }
 
 type Consent struct {
@@ -563,9 +637,9 @@ type Consent struct {
 	Client  ClientId
 }
 
-// AppendKey は、値の比較に使う表現を加える。
-func (r Consent) AppendKey(dst []byte) []byte {
-	return value.AppendKeys(dst, r.Account, r.Client)
+// WriteKey は、値の比較に使う表現を書き出す。
+func (r Consent) WriteKey(key *value.Key) {
+	key.Fields(r.Account, r.Client)
 }
 
 type AuthRequest struct {
@@ -585,19 +659,9 @@ func (r AuthRequest) WithState(next RequestState) AuthRequest {
 	return r
 }
 
-// AppendKey は、値の比較に使う表現を加える。
-func (r AuthRequest) AppendKey(dst []byte) []byte {
-	return value.AppendKeys(
-		dst,
-		r.Browser,
-		r.Client,
-		r.RedirectUri,
-		r.Prompts,
-		r.MaxAge,
-		r.IdTokenHint,
-		r.CodeChallenge,
-		r.State,
-	)
+// WriteKey は、値の比較に使う表現を書き出す。
+func (r AuthRequest) WriteKey(key *value.Key) {
+	key.Fields(r.Browser, r.Client, r.RedirectUri, r.Prompts, r.MaxAge, r.IdTokenHint, r.CodeChallenge, r.State)
 }
 
 type StartParams struct {
@@ -610,9 +674,9 @@ type StartParams struct {
 	CodeChallenge value.Option[CodeChallenge]
 }
 
-// AppendKey は、値の比較に使う表現を加える。
-func (r StartParams) AppendKey(dst []byte) []byte {
-	return value.AppendKeys(dst, r.Browser, r.Client, r.RedirectUri, r.Prompt, r.MaxAge, r.IdTokenHint, r.CodeChallenge)
+// WriteKey は、値の比較に使う表現を書き出す。
+func (r StartParams) WriteKey(key *value.Key) {
+	key.Fields(r.Browser, r.Client, r.RedirectUri, r.Prompt, r.MaxAge, r.IdTokenHint, r.CodeChallenge)
 }
 
 type Code struct {
@@ -631,9 +695,9 @@ func (r Code) WithState(next CodeState) Code {
 	return r
 }
 
-// AppendKey は、値の比較に使う表現を加える。
-func (r Code) AppendKey(dst []byte) []byte {
-	return value.AppendKeys(dst, r.Account, r.Client, r.RedirectUri, r.CodeChallenge, r.AuthTime, r.ExpiresAt, r.State)
+// WriteKey は、値の比較に使う表現を書き出す。
+func (r Code) WriteKey(key *value.Key) {
+	key.Fields(r.Account, r.Client, r.RedirectUri, r.CodeChallenge, r.AuthTime, r.ExpiresAt, r.State)
 }
 
 type Token struct {
@@ -649,9 +713,9 @@ func (r Token) WithState(next TokenState) Token {
 	return r
 }
 
-// AppendKey は、値の比較に使う表現を加える。
-func (r Token) AppendKey(dst []byte) []byte {
-	return value.AppendKeys(dst, r.Code, r.Account, r.Client, r.State)
+// WriteKey は、値の比較に使う表現を書き出す。
+func (r Token) WriteKey(key *value.Key) {
+	key.Fields(r.Code, r.Account, r.Client, r.State)
 }
 
 type Context struct {
@@ -678,9 +742,9 @@ func (r Context) WithConsents(next value.Set[Consent]) Context {
 	return r
 }
 
-// AppendKey は、値の比較に使う表現を加える。
-func (r Context) AppendKey(dst []byte) []byte {
-	return value.AppendKeys(dst, r.Accounts, r.Session, r.Consents)
+// WriteKey は、値の比較に使う表現を書き出す。
+func (r Context) WriteKey(key *value.Key) {
+	key.Fields(r.Accounts, r.Session, r.Consents)
 }
 
 type Advance struct {
@@ -688,9 +752,9 @@ type Advance struct {
 	Request AuthRequest
 }
 
-// AppendKey は、値の比較に使う表現を加える。
-func (r Advance) AppendKey(dst []byte) []byte {
-	return value.AppendKeys(dst, r.Context, r.Request)
+// WriteKey は、値の比較に使う表現を書き出す。
+func (r Advance) WriteKey(key *value.Key) {
+	key.Fields(r.Context, r.Request)
 }
 
 type Started struct {
@@ -698,9 +762,9 @@ type Started struct {
 	Code    value.Option[Code]
 }
 
-// AppendKey は、値の比較に使う表現を加える。
-func (r Started) AppendKey(dst []byte) []byte {
-	return value.AppendKeys(dst, r.Request, r.Code)
+// WriteKey は、値の比較に使う表現を書き出す。
+func (r Started) WriteKey(key *value.Key) {
+	key.Fields(r.Request, r.Code)
 }
 
 type Granted struct {
@@ -708,9 +772,9 @@ type Granted struct {
 	Token Token
 }
 
-// AppendKey は、値の比較に使う表現を加える。
-func (r Granted) AppendKey(dst []byte) []byte {
-	return value.AppendKeys(dst, r.Code, r.Token)
+// WriteKey は、値の比較に使う表現を書き出す。
+func (r Granted) WriteKey(key *value.Key) {
+	key.Fields(r.Code, r.Token)
 }
 
 type ExchangeInput struct {
@@ -720,9 +784,9 @@ type ExchangeInput struct {
 	Verifier    value.Option[CodeVerifier]
 }
 
-// AppendKey は、値の比較に使う表現を加える。
-func (r ExchangeInput) AppendKey(dst []byte) []byte {
-	return value.AppendKeys(dst, r.Client, r.Credentials, r.RedirectUri, r.Verifier)
+// WriteKey は、値の比較に使う表現を書き出す。
+func (r ExchangeInput) WriteKey(key *value.Key) {
+	key.Fields(r.Client, r.Credentials, r.RedirectUri, r.Verifier)
 }
 
 // Decision は、DecisionNeedsOperation、DecisionReady のどれかである。
@@ -736,9 +800,9 @@ type DecisionNeedsOperation struct{ Value Operation }
 
 func (DecisionNeedsOperation) isDecision() {}
 
-// AppendKey は、値の比較に使う表現を加える。
-func (v DecisionNeedsOperation) AppendKey(dst []byte) []byte {
-	return value.AppendVariant(dst, "NeedsOperation", v.Value)
+// WriteKey は、値の比較に使う表現を書き出す。
+func (v DecisionNeedsOperation) WriteKey(key *value.Key) {
+	key.Variant("NeedsOperation", v.Value)
 }
 
 // DecisionReady は、Decision の構成子である。
@@ -746,9 +810,9 @@ type DecisionReady struct{ Value AccountId }
 
 func (DecisionReady) isDecision() {}
 
-// AppendKey は、値の比較に使う表現を加える。
-func (v DecisionReady) AppendKey(dst []byte) []byte {
-	return value.AppendVariant(dst, "Ready", v.Value)
+// WriteKey は、値の比較に使う表現を書き出す。
+func (v DecisionReady) WriteKey(key *value.Key) {
+	key.Variant("Ready", v.Value)
 }
 
 // Authorization は、AuthorizationWaiting、AuthorizationGranted、AuthorizationRejected のどれかである。
@@ -762,9 +826,9 @@ type AuthorizationWaiting struct{ Value PendingState }
 
 func (AuthorizationWaiting) isAuthorization() {}
 
-// AppendKey は、値の比較に使う表現を加える。
-func (v AuthorizationWaiting) AppendKey(dst []byte) []byte {
-	return value.AppendVariant(dst, "Waiting", v.Value)
+// WriteKey は、値の比較に使う表現を書き出す。
+func (v AuthorizationWaiting) WriteKey(key *value.Key) {
+	key.Variant("Waiting", v.Value)
 }
 
 // AuthorizationGranted は、Authorization の構成子である。
@@ -772,9 +836,9 @@ type AuthorizationGranted struct{ Value Code }
 
 func (AuthorizationGranted) isAuthorization() {}
 
-// AppendKey は、値の比較に使う表現を加える。
-func (v AuthorizationGranted) AppendKey(dst []byte) []byte {
-	return value.AppendVariant(dst, "Granted", v.Value)
+// WriteKey は、値の比較に使う表現を書き出す。
+func (v AuthorizationGranted) WriteKey(key *value.Key) {
+	key.Variant("Granted", v.Value)
 }
 
 // AuthorizationRejected は、Authorization の構成子である。
@@ -782,9 +846,9 @@ type AuthorizationRejected struct{ Value Failure }
 
 func (AuthorizationRejected) isAuthorization() {}
 
-// AppendKey は、値の比較に使う表現を加える。
-func (v AuthorizationRejected) AppendKey(dst []byte) []byte {
-	return value.AppendVariant(dst, "Rejected", v.Value)
+// WriteKey は、値の比較に使う表現を書き出す。
+func (v AuthorizationRejected) WriteKey(key *value.Key) {
+	key.Variant("Rejected", v.Value)
 }
 
 type ApplicationType string
@@ -794,11 +858,21 @@ const (
 	ApplicationTypeNative ApplicationType = "Native"
 )
 
-// AppendKey は、値の比較に使う表現を加える。
-func (v ApplicationType) AppendKey(dst []byte) []byte {
+// ParseApplicationType は、宣言に無い名前をエラーにする。
+func ParseApplicationType(input string) (ApplicationType, error) {
+	switch parsed := ApplicationType(input); parsed {
+	case ApplicationTypeWeb, ApplicationTypeNative:
+		return parsed, nil
+	default:
+		return "", &value.ParseError{Type: "ApplicationType", Reason: "宣言に無い名前です"}
+	}
+}
+
+// WriteKey は、値の比較に使う表現を書き出す。
+func (v ApplicationType) WriteKey(key *value.Key) {
 	switch v {
 	case ApplicationTypeWeb, ApplicationTypeNative:
-		return value.AppendVariant(dst, string(v))
+		key.Variant(string(v))
 	default:
 		panic(value.Unexpected(v))
 	}
@@ -814,15 +888,29 @@ const (
 	UriErrorMissingHost        UriError = "MissingHost"
 )
 
-// AppendKey は、値の比較に使う表現を加える。
-func (v UriError) AppendKey(dst []byte) []byte {
+// ParseUriError は、宣言に無い名前をエラーにする。
+func ParseUriError(input string) (UriError, error) {
+	switch parsed := UriError(input); parsed {
+	case UriErrorUnparseable,
+		UriErrorPercentEncodedHost,
+		UriErrorNotLowercase,
+		UriErrorTrailingDotHost,
+		UriErrorMissingHost:
+		return parsed, nil
+	default:
+		return "", &value.ParseError{Type: "UriError", Reason: "宣言に無い名前です"}
+	}
+}
+
+// WriteKey は、値の比較に使う表現を書き出す。
+func (v UriError) WriteKey(key *value.Key) {
 	switch v {
 	case UriErrorUnparseable,
 		UriErrorPercentEncodedHost,
 		UriErrorNotLowercase,
 		UriErrorTrailingDotHost,
 		UriErrorMissingHost:
-		return value.AppendVariant(dst, string(v))
+		key.Variant(string(v))
 	default:
 		panic(value.Unexpected(v))
 	}
@@ -842,9 +930,9 @@ func (v UriScheme) String() string {
 	return v.text.String()
 }
 
-// AppendKey は、値の比較に使う表現を加える。
-func (v UriScheme) AppendKey(dst []byte) []byte {
-	return v.text.AppendKey(dst)
+// WriteKey は、値の比較に使う表現を書き出す。
+func (v UriScheme) WriteKey(key *value.Key) {
+	v.text.WriteKey(key)
 }
 
 // session/uri-parts/host: URI のホストは ASCII の文字列である
@@ -861,9 +949,9 @@ func (v UriHost) String() string {
 	return v.text.String()
 }
 
-// AppendKey は、値の比較に使う表現を加える。
-func (v UriHost) AppendKey(dst []byte) []byte {
-	return v.text.AppendKey(dst)
+// WriteKey は、値の比較に使う表現を書き出す。
+func (v UriHost) WriteKey(key *value.Key) {
+	v.text.WriteKey(key)
 }
 
 // session/uri-parts/path: URI のパスは ASCII の文字列である
@@ -880,9 +968,9 @@ func (v UriPath) String() string {
 	return v.text.String()
 }
 
-// AppendKey は、値の比較に使う表現を加える。
-func (v UriPath) AppendKey(dst []byte) []byte {
-	return v.text.AppendKey(dst)
+// WriteKey は、値の比較に使う表現を書き出す。
+func (v UriPath) WriteKey(key *value.Key) {
+	v.text.WriteKey(key)
 }
 
 // session/uri-parts/query: URI のクエリは ASCII の文字列である
@@ -899,9 +987,9 @@ func (v UriQuery) String() string {
 	return v.text.String()
 }
 
-// AppendKey は、値の比較に使う表現を加える。
-func (v UriQuery) AppendKey(dst []byte) []byte {
-	return v.text.AppendKey(dst)
+// WriteKey は、値の比較に使う表現を書き出す。
+func (v UriQuery) WriteKey(key *value.Key) {
+	v.text.WriteKey(key)
 }
 
 // session/uri-parts/userinfo: URI の userinfo は ASCII の文字列である
@@ -918,9 +1006,9 @@ func (v UriUserinfo) String() string {
 	return v.text.String()
 }
 
-// AppendKey は、値の比較に使う表現を加える。
-func (v UriUserinfo) AppendKey(dst []byte) []byte {
-	return v.text.AppendKey(dst)
+// WriteKey は、値の比較に使う表現を書き出す。
+func (v UriUserinfo) WriteKey(key *value.Key) {
+	v.text.WriteKey(key)
 }
 
 // session/uri-parts/port: URI のポートは ASCII の文字列である
@@ -937,9 +1025,9 @@ func (v UriPort) String() string {
 	return v.text.String()
 }
 
-// AppendKey は、値の比較に使う表現を加える。
-func (v UriPort) AppendKey(dst []byte) []byte {
-	return v.text.AppendKey(dst)
+// WriteKey は、値の比較に使う表現を書き出す。
+func (v UriPort) WriteKey(key *value.Key) {
+	v.text.WriteKey(key)
 }
 
 // session/uri-parts/fragment: URI のフラグメントは ASCII の文字列である
@@ -956,9 +1044,9 @@ func (v UriFragment) String() string {
 	return v.text.String()
 }
 
-// AppendKey は、値の比較に使う表現を加える。
-func (v UriFragment) AppendKey(dst []byte) []byte {
-	return v.text.AppendKey(dst)
+// WriteKey は、値の比較に使う表現を書き出す。
+func (v UriFragment) WriteKey(key *value.Key) {
+	v.text.WriteKey(key)
 }
 
 // session/uri-parts/scheme-label: スキームを区切った要素は ASCII の文字列である
@@ -975,9 +1063,9 @@ func (v SchemeLabel) String() string {
 	return v.text.String()
 }
 
-// AppendKey は、値の比較に使う表現を加える。
-func (v SchemeLabel) AppendKey(dst []byte) []byte {
-	return v.text.AppendKey(dst)
+// WriteKey は、値の比較に使う表現を書き出す。
+func (v SchemeLabel) WriteKey(key *value.Key) {
+	v.text.WriteKey(key)
 }
 
 // session/uri-parts/host-label: ホストを区切った要素は ASCII の文字列である
@@ -994,9 +1082,9 @@ func (v HostLabel) String() string {
 	return v.text.String()
 }
 
-// AppendKey は、値の比較に使う表現を加える。
-func (v HostLabel) AppendKey(dst []byte) []byte {
-	return v.text.AppendKey(dst)
+// WriteKey は、値の比較に使う表現を書き出す。
+func (v HostLabel) WriteKey(key *value.Key) {
+	v.text.WriteKey(key)
 }
 
 type UriParts struct {
@@ -1010,9 +1098,9 @@ type UriParts struct {
 	Fragment     value.Option[UriFragment]
 }
 
-// AppendKey は、値の比較に使う表現を加える。
-func (r UriParts) AppendKey(dst []byte) []byte {
-	return value.AppendKeys(dst, r.Scheme, r.HasAuthority, r.Userinfo, r.Host, r.Port, r.Path, r.Query, r.Fragment)
+// WriteKey は、値の比較に使う表現を書き出す。
+func (r UriParts) WriteKey(key *value.Key) {
+	key.Fields(r.Scheme, r.HasAuthority, r.Userinfo, r.Host, r.Port, r.Path, r.Query, r.Fragment)
 }
 
 type PkceRequirement string
@@ -1022,11 +1110,21 @@ const (
 	PkceRequirementAllClients    PkceRequirement = "AllClients"
 )
 
-// AppendKey は、値の比較に使う表現を加える。
-func (v PkceRequirement) AppendKey(dst []byte) []byte {
+// ParsePkceRequirement は、宣言に無い名前をエラーにする。
+func ParsePkceRequirement(input string) (PkceRequirement, error) {
+	switch parsed := PkceRequirement(input); parsed {
+	case PkceRequirementPublicClients, PkceRequirementAllClients:
+		return parsed, nil
+	default:
+		return "", &value.ParseError{Type: "PkceRequirement", Reason: "宣言に無い名前です"}
+	}
+}
+
+// WriteKey は、値の比較に使う表現を書き出す。
+func (v PkceRequirement) WriteKey(key *value.Key) {
 	switch v {
 	case PkceRequirementPublicClients, PkceRequirementAllClients:
-		return value.AppendVariant(dst, string(v))
+		key.Variant(string(v))
 	default:
 		panic(value.Unexpected(v))
 	}
@@ -1036,28 +1134,58 @@ type OpSettings struct {
 	Pkce PkceRequirement
 }
 
-// AppendKey は、値の比較に使う表現を加える。
-func (r OpSettings) AppendKey(dst []byte) []byte {
-	return value.AppendKeys(dst, r.Pkce)
+// WriteKey は、値の比較に使う表現を書き出す。
+func (r OpSettings) WriteKey(key *value.Key) {
+	key.Fields(r.Pkce)
 }
 
 // session/client-secret/format: client_secret は1文字以上256文字以下の ASCII の文字列である
-type ClientSecret struct{ text value.Text }
+type ClientSecret struct{ secret value.Secret }
 
 // ParseClientSecret は、制約に反する文字列をエラーにする。
 func ParseClientSecret(input string) (ClientSecret, error) {
-	parsed, err := value.ParseText("ClientSecret", input, value.ASCII, value.MinLength(1), value.MaxLength(256))
+	parsed, err := value.ParseSecret("ClientSecret", input, value.ASCII, value.MinLength(1), value.MaxLength(256))
 	return ClientSecret{parsed}, err
 }
 
-// String は、文字列を取り出す。
-func (v ClientSecret) String() string {
-	return v.text.String()
+// Reveal は、秘密の値を取り出す。
+func (v ClientSecret) Reveal() string {
+	return v.secret.Reveal()
 }
 
-// AppendKey は、値の比較に使う表現を加える。
-func (v ClientSecret) AppendKey(dst []byte) []byte {
-	return v.text.AppendKey(dst)
+// SameAs は、値が一致するか判定する。比較の時間から値を推測されない。
+func (v ClientSecret) SameAs(other ClientSecret) bool {
+	return v.secret.SameAs(other.secret)
+}
+
+// String は、値を出さない。
+func (v ClientSecret) String() string {
+	return v.secret.String()
+}
+
+// GoString は、値を出さない。
+func (v ClientSecret) GoString() string {
+	return v.secret.GoString()
+}
+
+// Format は、どの書式でも値を出さない。
+func (v ClientSecret) Format(state fmt.State, verb rune) {
+	v.secret.Format(state, verb)
+}
+
+// MarshalText は、値を出さない。
+func (v ClientSecret) MarshalText() ([]byte, error) {
+	return v.secret.MarshalText()
+}
+
+// MarshalJSON は、値を出さない。
+func (v ClientSecret) MarshalJSON() ([]byte, error) {
+	return v.secret.MarshalJSON()
+}
+
+// WriteKey は、値の比較に使う表現を書き出す。
+func (v ClientSecret) WriteKey(key *value.Key) {
+	v.secret.WriteKey(key)
 }
 
 // ClientAuthentication は、ClientAuthenticationNoAuthentication、ClientAuthenticationSecretBasic、ClientAuthenticationSecretPost のどれかである。
@@ -1071,9 +1199,9 @@ type ClientAuthenticationNoAuthentication struct{}
 
 func (ClientAuthenticationNoAuthentication) isClientAuthentication() {}
 
-// AppendKey は、値の比較に使う表現を加える。
-func (ClientAuthenticationNoAuthentication) AppendKey(dst []byte) []byte {
-	return value.AppendVariant(dst, "NoAuthentication")
+// WriteKey は、値の比較に使う表現を書き出す。
+func (ClientAuthenticationNoAuthentication) WriteKey(key *value.Key) {
+	key.Variant("NoAuthentication")
 }
 
 // ClientAuthenticationSecretBasic は、ClientAuthentication の構成子である。
@@ -1081,9 +1209,9 @@ type ClientAuthenticationSecretBasic struct{ Value ClientSecret }
 
 func (ClientAuthenticationSecretBasic) isClientAuthentication() {}
 
-// AppendKey は、値の比較に使う表現を加える。
-func (v ClientAuthenticationSecretBasic) AppendKey(dst []byte) []byte {
-	return value.AppendVariant(dst, "SecretBasic", v.Value)
+// WriteKey は、値の比較に使う表現を書き出す。
+func (v ClientAuthenticationSecretBasic) WriteKey(key *value.Key) {
+	key.Variant("SecretBasic", v.Value)
 }
 
 // ClientAuthenticationSecretPost は、ClientAuthentication の構成子である。
@@ -1091,9 +1219,9 @@ type ClientAuthenticationSecretPost struct{ Value ClientSecret }
 
 func (ClientAuthenticationSecretPost) isClientAuthentication() {}
 
-// AppendKey は、値の比較に使う表現を加える。
-func (v ClientAuthenticationSecretPost) AppendKey(dst []byte) []byte {
-	return value.AppendVariant(dst, "SecretPost", v.Value)
+// WriteKey は、値の比較に使う表現を書き出す。
+func (v ClientAuthenticationSecretPost) WriteKey(key *value.Key) {
+	key.Variant("SecretPost", v.Value)
 }
 
 // ClientCredentials は、ClientCredentialsNoCredentials、ClientCredentialsBasicCredentials、ClientCredentialsPostCredentials のどれかである。
@@ -1107,9 +1235,9 @@ type ClientCredentialsNoCredentials struct{}
 
 func (ClientCredentialsNoCredentials) isClientCredentials() {}
 
-// AppendKey は、値の比較に使う表現を加える。
-func (ClientCredentialsNoCredentials) AppendKey(dst []byte) []byte {
-	return value.AppendVariant(dst, "NoCredentials")
+// WriteKey は、値の比較に使う表現を書き出す。
+func (ClientCredentialsNoCredentials) WriteKey(key *value.Key) {
+	key.Variant("NoCredentials")
 }
 
 // ClientCredentialsBasicCredentials は、ClientCredentials の構成子である。
@@ -1117,9 +1245,9 @@ type ClientCredentialsBasicCredentials struct{ Value ClientSecret }
 
 func (ClientCredentialsBasicCredentials) isClientCredentials() {}
 
-// AppendKey は、値の比較に使う表現を加える。
-func (v ClientCredentialsBasicCredentials) AppendKey(dst []byte) []byte {
-	return value.AppendVariant(dst, "BasicCredentials", v.Value)
+// WriteKey は、値の比較に使う表現を書き出す。
+func (v ClientCredentialsBasicCredentials) WriteKey(key *value.Key) {
+	key.Variant("BasicCredentials", v.Value)
 }
 
 // ClientCredentialsPostCredentials は、ClientCredentials の構成子である。
@@ -1127,9 +1255,9 @@ type ClientCredentialsPostCredentials struct{ Value ClientSecret }
 
 func (ClientCredentialsPostCredentials) isClientCredentials() {}
 
-// AppendKey は、値の比較に使う表現を加える。
-func (v ClientCredentialsPostCredentials) AppendKey(dst []byte) []byte {
-	return value.AppendVariant(dst, "PostCredentials", v.Value)
+// WriteKey は、値の比較に使う表現を書き出す。
+func (v ClientCredentialsPostCredentials) WriteKey(key *value.Key) {
+	key.Variant("PostCredentials", v.Value)
 }
 
 type ClientRegistration struct {
@@ -1138,9 +1266,9 @@ type ClientRegistration struct {
 	Authentication  ClientAuthentication
 }
 
-// AppendKey は、値の比較に使う表現を加える。
-func (r ClientRegistration) AppendKey(dst []byte) []byte {
-	return value.AppendKeys(dst, r.ApplicationType, r.RedirectUris, r.Authentication)
+// WriteKey は、値の比較に使う表現を書き出す。
+func (r ClientRegistration) WriteKey(key *value.Key) {
+	key.Fields(r.ApplicationType, r.RedirectUris, r.Authentication)
 }
 
 type RegistrationRule string
@@ -1158,8 +1286,27 @@ const (
 	RegistrationRuleNativeLocalhostWarned  RegistrationRule = "NativeLocalhostWarned"
 )
 
-// AppendKey は、値の比較に使う表現を加える。
-func (v RegistrationRule) AppendKey(dst []byte) []byte {
+// ParseRegistrationRule は、宣言に無い名前をエラーにする。
+func ParseRegistrationRule(input string) (RegistrationRule, error) {
+	switch parsed := RegistrationRule(input); parsed {
+	case RegistrationRuleRedirectUrisPresent,
+		RegistrationRuleNativePublicClient,
+		RegistrationRuleUriInterpretable,
+		RegistrationRuleNoFragment,
+		RegistrationRuleNoUserinfo,
+		RegistrationRuleWebNoHttp,
+		RegistrationRuleWebNoCustomScheme,
+		RegistrationRuleNativeHttpLoopbackOnly,
+		RegistrationRuleNativeSchemeHasPeriod,
+		RegistrationRuleNativeLocalhostWarned:
+		return parsed, nil
+	default:
+		return "", &value.ParseError{Type: "RegistrationRule", Reason: "宣言に無い名前です"}
+	}
+}
+
+// WriteKey は、値の比較に使う表現を書き出す。
+func (v RegistrationRule) WriteKey(key *value.Key) {
 	switch v {
 	case RegistrationRuleRedirectUrisPresent,
 		RegistrationRuleNativePublicClient,
@@ -1171,7 +1318,7 @@ func (v RegistrationRule) AppendKey(dst []byte) []byte {
 		RegistrationRuleNativeHttpLoopbackOnly,
 		RegistrationRuleNativeSchemeHasPeriod,
 		RegistrationRuleNativeLocalhostWarned:
-		return value.AppendVariant(dst, string(v))
+		key.Variant(string(v))
 	default:
 		panic(value.Unexpected(v))
 	}
@@ -1183,9 +1330,9 @@ type RegistrationFindings struct {
 	Unevaluated value.Set[RegistrationRule]
 }
 
-// AppendKey は、値の比較に使う表現を加える。
-func (r RegistrationFindings) AppendKey(dst []byte) []byte {
-	return value.AppendKeys(dst, r.Violations, r.Warnings, r.Unevaluated)
+// WriteKey は、値の比較に使う表現を書き出す。
+func (r RegistrationFindings) WriteKey(key *value.Key) {
+	key.Fields(r.Violations, r.Warnings, r.Unevaluated)
 }
 
 type SessionState struct {
@@ -1235,9 +1382,9 @@ func (r SessionState) WithTokens(next value.Map[TokenId, Token]) SessionState {
 	return r
 }
 
-// AppendKey は、値の比較に使う表現を加える。
-func (r SessionState) AppendKey(dst []byte) []byte {
-	return value.AppendKeys(dst, r.Accounts, r.Sessions, r.Consents, r.Requests, r.Codes, r.Tokens, r.Clock, r.Settings)
+// WriteKey は、値の比較に使う表現を書き出す。
+func (r SessionState) WriteKey(key *value.Key) {
+	key.Fields(r.Accounts, r.Sessions, r.Consents, r.Requests, r.Codes, r.Tokens, r.Clock, r.Settings)
 }
 
 type StartRequestActionInput struct {
@@ -1252,9 +1399,9 @@ type StartRequestActionInput struct {
 	CodeId    CodeId
 }
 
-// AppendKey は、値の比較に使う表現を加える。
-func (r StartRequestActionInput) AppendKey(dst []byte) []byte {
-	return value.AppendKeys(dst, r.Rid, r.Browser, r.Client, r.Uri, r.Raw, r.MaxAge, r.Hint, r.Challenge, r.CodeId)
+// WriteKey は、値の比較に使う表現を書き出す。
+func (r StartRequestActionInput) WriteKey(key *value.Key) {
+	key.Fields(r.Rid, r.Browser, r.Client, r.Uri, r.Raw, r.MaxAge, r.Hint, r.Challenge, r.CodeId)
 }
 
 // StartRequestActionOutcome は、StartRequestActionOutcomeApplied、StartRequestActionOutcomeNotApplicable のどれかである。
@@ -1268,9 +1415,9 @@ type StartRequestActionOutcomeApplied struct{ Value SessionState }
 
 func (StartRequestActionOutcomeApplied) isStartRequestActionOutcome() {}
 
-// AppendKey は、値の比較に使う表現を加える。
-func (v StartRequestActionOutcomeApplied) AppendKey(dst []byte) []byte {
-	return value.AppendVariant(dst, "Applied", v.Value)
+// WriteKey は、値の比較に使う表現を書き出す。
+func (v StartRequestActionOutcomeApplied) WriteKey(key *value.Key) {
+	key.Variant("Applied", v.Value)
 }
 
 // StartRequestActionOutcomeNotApplicable は、StartRequestActionOutcome の構成子である。
@@ -1278,9 +1425,9 @@ type StartRequestActionOutcomeNotApplicable struct{}
 
 func (StartRequestActionOutcomeNotApplicable) isStartRequestActionOutcome() {}
 
-// AppendKey は、値の比較に使う表現を加える。
-func (StartRequestActionOutcomeNotApplicable) AppendKey(dst []byte) []byte {
-	return value.AppendVariant(dst, "NotApplicable")
+// WriteKey は、値の比較に使う表現を書き出す。
+func (StartRequestActionOutcomeNotApplicable) WriteKey(key *value.Key) {
+	key.Variant("NotApplicable")
 }
 
 type SelectAccountActionInput struct {
@@ -1289,9 +1436,9 @@ type SelectAccountActionInput struct {
 	Account AccountId
 }
 
-// AppendKey は、値の比較に使う表現を加える。
-func (r SelectAccountActionInput) AppendKey(dst []byte) []byte {
-	return value.AppendKeys(dst, r.Rid, r.Actor, r.Account)
+// WriteKey は、値の比較に使う表現を書き出す。
+func (r SelectAccountActionInput) WriteKey(key *value.Key) {
+	key.Fields(r.Rid, r.Actor, r.Account)
 }
 
 // SelectAccountActionOutcome は、SelectAccountActionOutcomeApplied、SelectAccountActionOutcomeRefused、SelectAccountActionOutcomeNotApplicable のどれかである。
@@ -1305,9 +1452,9 @@ type SelectAccountActionOutcomeApplied struct{ Value SessionState }
 
 func (SelectAccountActionOutcomeApplied) isSelectAccountActionOutcome() {}
 
-// AppendKey は、値の比較に使う表現を加える。
-func (v SelectAccountActionOutcomeApplied) AppendKey(dst []byte) []byte {
-	return value.AppendVariant(dst, "Applied", v.Value)
+// WriteKey は、値の比較に使う表現を書き出す。
+func (v SelectAccountActionOutcomeApplied) WriteKey(key *value.Key) {
+	key.Variant("Applied", v.Value)
 }
 
 // SelectAccountActionOutcomeRefused は、SelectAccountActionOutcome の構成子である。
@@ -1315,9 +1462,9 @@ type SelectAccountActionOutcomeRefused struct{ Value Refusal }
 
 func (SelectAccountActionOutcomeRefused) isSelectAccountActionOutcome() {}
 
-// AppendKey は、値の比較に使う表現を加える。
-func (v SelectAccountActionOutcomeRefused) AppendKey(dst []byte) []byte {
-	return value.AppendVariant(dst, "Refused", v.Value)
+// WriteKey は、値の比較に使う表現を書き出す。
+func (v SelectAccountActionOutcomeRefused) WriteKey(key *value.Key) {
+	key.Variant("Refused", v.Value)
 }
 
 // SelectAccountActionOutcomeNotApplicable は、SelectAccountActionOutcome の構成子である。
@@ -1325,9 +1472,9 @@ type SelectAccountActionOutcomeNotApplicable struct{}
 
 func (SelectAccountActionOutcomeNotApplicable) isSelectAccountActionOutcome() {}
 
-// AppendKey は、値の比較に使う表現を加える。
-func (SelectAccountActionOutcomeNotApplicable) AppendKey(dst []byte) []byte {
-	return value.AppendVariant(dst, "NotApplicable")
+// WriteKey は、値の比較に使う表現を書き出す。
+func (SelectAccountActionOutcomeNotApplicable) WriteKey(key *value.Key) {
+	key.Variant("NotApplicable")
 }
 
 type LoginActionInput struct {
@@ -1336,9 +1483,9 @@ type LoginActionInput struct {
 	Account AccountId
 }
 
-// AppendKey は、値の比較に使う表現を加える。
-func (r LoginActionInput) AppendKey(dst []byte) []byte {
-	return value.AppendKeys(dst, r.Rid, r.Actor, r.Account)
+// WriteKey は、値の比較に使う表現を書き出す。
+func (r LoginActionInput) WriteKey(key *value.Key) {
+	key.Fields(r.Rid, r.Actor, r.Account)
 }
 
 // LoginActionOutcome は、LoginActionOutcomeApplied、LoginActionOutcomeRefused、LoginActionOutcomeNotApplicable のどれかである。
@@ -1352,9 +1499,9 @@ type LoginActionOutcomeApplied struct{ Value SessionState }
 
 func (LoginActionOutcomeApplied) isLoginActionOutcome() {}
 
-// AppendKey は、値の比較に使う表現を加える。
-func (v LoginActionOutcomeApplied) AppendKey(dst []byte) []byte {
-	return value.AppendVariant(dst, "Applied", v.Value)
+// WriteKey は、値の比較に使う表現を書き出す。
+func (v LoginActionOutcomeApplied) WriteKey(key *value.Key) {
+	key.Variant("Applied", v.Value)
 }
 
 // LoginActionOutcomeRefused は、LoginActionOutcome の構成子である。
@@ -1362,9 +1509,9 @@ type LoginActionOutcomeRefused struct{ Value Refusal }
 
 func (LoginActionOutcomeRefused) isLoginActionOutcome() {}
 
-// AppendKey は、値の比較に使う表現を加える。
-func (v LoginActionOutcomeRefused) AppendKey(dst []byte) []byte {
-	return value.AppendVariant(dst, "Refused", v.Value)
+// WriteKey は、値の比較に使う表現を書き出す。
+func (v LoginActionOutcomeRefused) WriteKey(key *value.Key) {
+	key.Variant("Refused", v.Value)
 }
 
 // LoginActionOutcomeNotApplicable は、LoginActionOutcome の構成子である。
@@ -1372,9 +1519,9 @@ type LoginActionOutcomeNotApplicable struct{}
 
 func (LoginActionOutcomeNotApplicable) isLoginActionOutcome() {}
 
-// AppendKey は、値の比較に使う表現を加える。
-func (LoginActionOutcomeNotApplicable) AppendKey(dst []byte) []byte {
-	return value.AppendVariant(dst, "NotApplicable")
+// WriteKey は、値の比較に使う表現を書き出す。
+func (LoginActionOutcomeNotApplicable) WriteKey(key *value.Key) {
+	key.Variant("NotApplicable")
 }
 
 type ConsentActionInput struct {
@@ -1382,9 +1529,9 @@ type ConsentActionInput struct {
 	Actor BrowserId
 }
 
-// AppendKey は、値の比較に使う表現を加える。
-func (r ConsentActionInput) AppendKey(dst []byte) []byte {
-	return value.AppendKeys(dst, r.Rid, r.Actor)
+// WriteKey は、値の比較に使う表現を書き出す。
+func (r ConsentActionInput) WriteKey(key *value.Key) {
+	key.Fields(r.Rid, r.Actor)
 }
 
 // ConsentActionOutcome は、ConsentActionOutcomeApplied、ConsentActionOutcomeRefused、ConsentActionOutcomeNotApplicable のどれかである。
@@ -1398,9 +1545,9 @@ type ConsentActionOutcomeApplied struct{ Value SessionState }
 
 func (ConsentActionOutcomeApplied) isConsentActionOutcome() {}
 
-// AppendKey は、値の比較に使う表現を加える。
-func (v ConsentActionOutcomeApplied) AppendKey(dst []byte) []byte {
-	return value.AppendVariant(dst, "Applied", v.Value)
+// WriteKey は、値の比較に使う表現を書き出す。
+func (v ConsentActionOutcomeApplied) WriteKey(key *value.Key) {
+	key.Variant("Applied", v.Value)
 }
 
 // ConsentActionOutcomeRefused は、ConsentActionOutcome の構成子である。
@@ -1408,9 +1555,9 @@ type ConsentActionOutcomeRefused struct{ Value Refusal }
 
 func (ConsentActionOutcomeRefused) isConsentActionOutcome() {}
 
-// AppendKey は、値の比較に使う表現を加える。
-func (v ConsentActionOutcomeRefused) AppendKey(dst []byte) []byte {
-	return value.AppendVariant(dst, "Refused", v.Value)
+// WriteKey は、値の比較に使う表現を書き出す。
+func (v ConsentActionOutcomeRefused) WriteKey(key *value.Key) {
+	key.Variant("Refused", v.Value)
 }
 
 // ConsentActionOutcomeNotApplicable は、ConsentActionOutcome の構成子である。
@@ -1418,9 +1565,9 @@ type ConsentActionOutcomeNotApplicable struct{}
 
 func (ConsentActionOutcomeNotApplicable) isConsentActionOutcome() {}
 
-// AppendKey は、値の比較に使う表現を加える。
-func (ConsentActionOutcomeNotApplicable) AppendKey(dst []byte) []byte {
-	return value.AppendVariant(dst, "NotApplicable")
+// WriteKey は、値の比較に使う表現を書き出す。
+func (ConsentActionOutcomeNotApplicable) WriteKey(key *value.Key) {
+	key.Variant("NotApplicable")
 }
 
 type RegisterActionInput struct {
@@ -1429,9 +1576,9 @@ type RegisterActionInput struct {
 	Account AccountId
 }
 
-// AppendKey は、値の比較に使う表現を加える。
-func (r RegisterActionInput) AppendKey(dst []byte) []byte {
-	return value.AppendKeys(dst, r.Rid, r.Actor, r.Account)
+// WriteKey は、値の比較に使う表現を書き出す。
+func (r RegisterActionInput) WriteKey(key *value.Key) {
+	key.Fields(r.Rid, r.Actor, r.Account)
 }
 
 // RegisterActionOutcome は、RegisterActionOutcomeApplied、RegisterActionOutcomeRefused、RegisterActionOutcomeNotApplicable のどれかである。
@@ -1445,9 +1592,9 @@ type RegisterActionOutcomeApplied struct{ Value SessionState }
 
 func (RegisterActionOutcomeApplied) isRegisterActionOutcome() {}
 
-// AppendKey は、値の比較に使う表現を加える。
-func (v RegisterActionOutcomeApplied) AppendKey(dst []byte) []byte {
-	return value.AppendVariant(dst, "Applied", v.Value)
+// WriteKey は、値の比較に使う表現を書き出す。
+func (v RegisterActionOutcomeApplied) WriteKey(key *value.Key) {
+	key.Variant("Applied", v.Value)
 }
 
 // RegisterActionOutcomeRefused は、RegisterActionOutcome の構成子である。
@@ -1455,9 +1602,9 @@ type RegisterActionOutcomeRefused struct{ Value Refusal }
 
 func (RegisterActionOutcomeRefused) isRegisterActionOutcome() {}
 
-// AppendKey は、値の比較に使う表現を加える。
-func (v RegisterActionOutcomeRefused) AppendKey(dst []byte) []byte {
-	return value.AppendVariant(dst, "Refused", v.Value)
+// WriteKey は、値の比較に使う表現を書き出す。
+func (v RegisterActionOutcomeRefused) WriteKey(key *value.Key) {
+	key.Variant("Refused", v.Value)
 }
 
 // RegisterActionOutcomeNotApplicable は、RegisterActionOutcome の構成子である。
@@ -1465,9 +1612,9 @@ type RegisterActionOutcomeNotApplicable struct{}
 
 func (RegisterActionOutcomeNotApplicable) isRegisterActionOutcome() {}
 
-// AppendKey は、値の比較に使う表現を加える。
-func (RegisterActionOutcomeNotApplicable) AppendKey(dst []byte) []byte {
-	return value.AppendVariant(dst, "NotApplicable")
+// WriteKey は、値の比較に使う表現を書き出す。
+func (RegisterActionOutcomeNotApplicable) WriteKey(key *value.Key) {
+	key.Variant("NotApplicable")
 }
 
 type CancelActionInput struct {
@@ -1475,9 +1622,9 @@ type CancelActionInput struct {
 	Actor BrowserId
 }
 
-// AppendKey は、値の比較に使う表現を加える。
-func (r CancelActionInput) AppendKey(dst []byte) []byte {
-	return value.AppendKeys(dst, r.Rid, r.Actor)
+// WriteKey は、値の比較に使う表現を書き出す。
+func (r CancelActionInput) WriteKey(key *value.Key) {
+	key.Fields(r.Rid, r.Actor)
 }
 
 // CancelActionOutcome は、CancelActionOutcomeApplied、CancelActionOutcomeRefused、CancelActionOutcomeNotApplicable のどれかである。
@@ -1491,9 +1638,9 @@ type CancelActionOutcomeApplied struct{ Value SessionState }
 
 func (CancelActionOutcomeApplied) isCancelActionOutcome() {}
 
-// AppendKey は、値の比較に使う表現を加える。
-func (v CancelActionOutcomeApplied) AppendKey(dst []byte) []byte {
-	return value.AppendVariant(dst, "Applied", v.Value)
+// WriteKey は、値の比較に使う表現を書き出す。
+func (v CancelActionOutcomeApplied) WriteKey(key *value.Key) {
+	key.Variant("Applied", v.Value)
 }
 
 // CancelActionOutcomeRefused は、CancelActionOutcome の構成子である。
@@ -1501,9 +1648,9 @@ type CancelActionOutcomeRefused struct{ Value Refusal }
 
 func (CancelActionOutcomeRefused) isCancelActionOutcome() {}
 
-// AppendKey は、値の比較に使う表現を加える。
-func (v CancelActionOutcomeRefused) AppendKey(dst []byte) []byte {
-	return value.AppendVariant(dst, "Refused", v.Value)
+// WriteKey は、値の比較に使う表現を書き出す。
+func (v CancelActionOutcomeRefused) WriteKey(key *value.Key) {
+	key.Variant("Refused", v.Value)
 }
 
 // CancelActionOutcomeNotApplicable は、CancelActionOutcome の構成子である。
@@ -1511,9 +1658,9 @@ type CancelActionOutcomeNotApplicable struct{}
 
 func (CancelActionOutcomeNotApplicable) isCancelActionOutcome() {}
 
-// AppendKey は、値の比較に使う表現を加える。
-func (CancelActionOutcomeNotApplicable) AppendKey(dst []byte) []byte {
-	return value.AppendVariant(dst, "NotApplicable")
+// WriteKey は、値の比較に使う表現を書き出す。
+func (CancelActionOutcomeNotApplicable) WriteKey(key *value.Key) {
+	key.Variant("NotApplicable")
 }
 
 type CompleteActionInput struct {
@@ -1521,9 +1668,9 @@ type CompleteActionInput struct {
 	CodeId CodeId
 }
 
-// AppendKey は、値の比較に使う表現を加える。
-func (r CompleteActionInput) AppendKey(dst []byte) []byte {
-	return value.AppendKeys(dst, r.Rid, r.CodeId)
+// WriteKey は、値の比較に使う表現を書き出す。
+func (r CompleteActionInput) WriteKey(key *value.Key) {
+	key.Fields(r.Rid, r.CodeId)
 }
 
 // CompleteActionOutcome は、CompleteActionOutcomeApplied、CompleteActionOutcomeRefused、CompleteActionOutcomeNotApplicable のどれかである。
@@ -1537,9 +1684,9 @@ type CompleteActionOutcomeApplied struct{ Value SessionState }
 
 func (CompleteActionOutcomeApplied) isCompleteActionOutcome() {}
 
-// AppendKey は、値の比較に使う表現を加える。
-func (v CompleteActionOutcomeApplied) AppendKey(dst []byte) []byte {
-	return value.AppendVariant(dst, "Applied", v.Value)
+// WriteKey は、値の比較に使う表現を書き出す。
+func (v CompleteActionOutcomeApplied) WriteKey(key *value.Key) {
+	key.Variant("Applied", v.Value)
 }
 
 // CompleteActionOutcomeRefused は、CompleteActionOutcome の構成子である。
@@ -1547,9 +1694,9 @@ type CompleteActionOutcomeRefused struct{ Value Refusal }
 
 func (CompleteActionOutcomeRefused) isCompleteActionOutcome() {}
 
-// AppendKey は、値の比較に使う表現を加える。
-func (v CompleteActionOutcomeRefused) AppendKey(dst []byte) []byte {
-	return value.AppendVariant(dst, "Refused", v.Value)
+// WriteKey は、値の比較に使う表現を書き出す。
+func (v CompleteActionOutcomeRefused) WriteKey(key *value.Key) {
+	key.Variant("Refused", v.Value)
 }
 
 // CompleteActionOutcomeNotApplicable は、CompleteActionOutcome の構成子である。
@@ -1557,9 +1704,9 @@ type CompleteActionOutcomeNotApplicable struct{}
 
 func (CompleteActionOutcomeNotApplicable) isCompleteActionOutcome() {}
 
-// AppendKey は、値の比較に使う表現を加える。
-func (CompleteActionOutcomeNotApplicable) AppendKey(dst []byte) []byte {
-	return value.AppendVariant(dst, "NotApplicable")
+// WriteKey は、値の比較に使う表現を書き出す。
+func (CompleteActionOutcomeNotApplicable) WriteKey(key *value.Key) {
+	key.Variant("NotApplicable")
 }
 
 type LogoutActionInput struct {
@@ -1567,9 +1714,9 @@ type LogoutActionInput struct {
 	Account AccountId
 }
 
-// AppendKey は、値の比較に使う表現を加える。
-func (r LogoutActionInput) AppendKey(dst []byte) []byte {
-	return value.AppendKeys(dst, r.Browser, r.Account)
+// WriteKey は、値の比較に使う表現を書き出す。
+func (r LogoutActionInput) WriteKey(key *value.Key) {
+	key.Fields(r.Browser, r.Account)
 }
 
 // LogoutActionOutcome は、LogoutActionOutcomeApplied、LogoutActionOutcomeNotApplicable のどれかである。
@@ -1583,9 +1730,9 @@ type LogoutActionOutcomeApplied struct{ Value SessionState }
 
 func (LogoutActionOutcomeApplied) isLogoutActionOutcome() {}
 
-// AppendKey は、値の比較に使う表現を加える。
-func (v LogoutActionOutcomeApplied) AppendKey(dst []byte) []byte {
-	return value.AppendVariant(dst, "Applied", v.Value)
+// WriteKey は、値の比較に使う表現を書き出す。
+func (v LogoutActionOutcomeApplied) WriteKey(key *value.Key) {
+	key.Variant("Applied", v.Value)
 }
 
 // LogoutActionOutcomeNotApplicable は、LogoutActionOutcome の構成子である。
@@ -1593,9 +1740,9 @@ type LogoutActionOutcomeNotApplicable struct{}
 
 func (LogoutActionOutcomeNotApplicable) isLogoutActionOutcome() {}
 
-// AppendKey は、値の比較に使う表現を加える。
-func (LogoutActionOutcomeNotApplicable) AppendKey(dst []byte) []byte {
-	return value.AppendVariant(dst, "NotApplicable")
+// WriteKey は、値の比較に使う表現を書き出す。
+func (LogoutActionOutcomeNotApplicable) WriteKey(key *value.Key) {
+	key.Variant("NotApplicable")
 }
 
 type ExchangeActionInput struct {
@@ -1607,9 +1754,9 @@ type ExchangeActionInput struct {
 	TokenId     TokenId
 }
 
-// AppendKey は、値の比較に使う表現を加える。
-func (r ExchangeActionInput) AppendKey(dst []byte) []byte {
-	return value.AppendKeys(dst, r.CodeId, r.Client, r.Credentials, r.Uri, r.Verifier, r.TokenId)
+// WriteKey は、値の比較に使う表現を書き出す。
+func (r ExchangeActionInput) WriteKey(key *value.Key) {
+	key.Fields(r.CodeId, r.Client, r.Credentials, r.Uri, r.Verifier, r.TokenId)
 }
 
 type ExchangeActionFailure struct {
@@ -1617,9 +1764,9 @@ type ExchangeActionFailure struct {
 	Error ExchangeError
 }
 
-// AppendKey は、値の比較に使う表現を加える。
-func (r ExchangeActionFailure) AppendKey(dst []byte) []byte {
-	return value.AppendKeys(dst, r.State, r.Error)
+// WriteKey は、値の比較に使う表現を書き出す。
+func (r ExchangeActionFailure) WriteKey(key *value.Key) {
+	key.Fields(r.State, r.Error)
 }
 
 // ExchangeActionOutcome は、ExchangeActionOutcomeApplied、ExchangeActionOutcomeAppliedWithError、ExchangeActionOutcomeRefused、ExchangeActionOutcomeNotApplicable のどれかである。
@@ -1633,9 +1780,9 @@ type ExchangeActionOutcomeApplied struct{ Value SessionState }
 
 func (ExchangeActionOutcomeApplied) isExchangeActionOutcome() {}
 
-// AppendKey は、値の比較に使う表現を加える。
-func (v ExchangeActionOutcomeApplied) AppendKey(dst []byte) []byte {
-	return value.AppendVariant(dst, "Applied", v.Value)
+// WriteKey は、値の比較に使う表現を書き出す。
+func (v ExchangeActionOutcomeApplied) WriteKey(key *value.Key) {
+	key.Variant("Applied", v.Value)
 }
 
 // ExchangeActionOutcomeAppliedWithError は、ExchangeActionOutcome の構成子である。
@@ -1643,9 +1790,9 @@ type ExchangeActionOutcomeAppliedWithError struct{ Value ExchangeActionFailure }
 
 func (ExchangeActionOutcomeAppliedWithError) isExchangeActionOutcome() {}
 
-// AppendKey は、値の比較に使う表現を加える。
-func (v ExchangeActionOutcomeAppliedWithError) AppendKey(dst []byte) []byte {
-	return value.AppendVariant(dst, "AppliedWithError", v.Value)
+// WriteKey は、値の比較に使う表現を書き出す。
+func (v ExchangeActionOutcomeAppliedWithError) WriteKey(key *value.Key) {
+	key.Variant("AppliedWithError", v.Value)
 }
 
 // ExchangeActionOutcomeRefused は、ExchangeActionOutcome の構成子である。
@@ -1653,9 +1800,9 @@ type ExchangeActionOutcomeRefused struct{ Value ExchangeError }
 
 func (ExchangeActionOutcomeRefused) isExchangeActionOutcome() {}
 
-// AppendKey は、値の比較に使う表現を加える。
-func (v ExchangeActionOutcomeRefused) AppendKey(dst []byte) []byte {
-	return value.AppendVariant(dst, "Refused", v.Value)
+// WriteKey は、値の比較に使う表現を書き出す。
+func (v ExchangeActionOutcomeRefused) WriteKey(key *value.Key) {
+	key.Variant("Refused", v.Value)
 }
 
 // ExchangeActionOutcomeNotApplicable は、ExchangeActionOutcome の構成子である。
@@ -1663,9 +1810,9 @@ type ExchangeActionOutcomeNotApplicable struct{}
 
 func (ExchangeActionOutcomeNotApplicable) isExchangeActionOutcome() {}
 
-// AppendKey は、値の比較に使う表現を加える。
-func (ExchangeActionOutcomeNotApplicable) AppendKey(dst []byte) []byte {
-	return value.AppendVariant(dst, "NotApplicable")
+// WriteKey は、値の比較に使う表現を書き出す。
+func (ExchangeActionOutcomeNotApplicable) WriteKey(key *value.Key) {
+	key.Variant("NotApplicable")
 }
 
 // RuleSeverity は、規則に反したときの重さである。
