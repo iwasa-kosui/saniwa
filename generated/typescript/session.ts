@@ -190,6 +190,7 @@ export type AuthRequest = $.Brand<{
   readonly maxAge: $.Option<Duration>;
   readonly idTokenHint: $.Option<AccountId>;
   readonly codeChallenge: $.Option<CodeChallenge>;
+  readonly nonce: $.Option<Nonce>;
   readonly state: RequestState;
 }, "AuthRequest">;
 export const AuthRequest = {
@@ -202,6 +203,7 @@ export const AuthRequest = {
       maxAge: fields.maxAge,
       idTokenHint: fields.idTokenHint,
       codeChallenge: fields.codeChallenge,
+      nonce: fields.nonce,
       state: fields.state
     } as AuthRequest),
 };
@@ -214,6 +216,7 @@ export type StartParams = $.Brand<{
   readonly maxAge: $.Option<Duration>;
   readonly idTokenHint: $.Option<AccountId>;
   readonly codeChallenge: $.Option<CodeChallenge>;
+  readonly nonce: $.Option<Nonce>;
 }, "StartParams">;
 export const StartParams = {
   of: (fields: $.Fields<StartParams>): StartParams =>
@@ -224,7 +227,8 @@ export const StartParams = {
       prompt: fields.prompt,
       maxAge: fields.maxAge,
       idTokenHint: fields.idTokenHint,
-      codeChallenge: fields.codeChallenge
+      codeChallenge: fields.codeChallenge,
+      nonce: fields.nonce
     } as StartParams),
 };
 
@@ -233,6 +237,7 @@ export type Code = $.Brand<{
   readonly client: ClientId;
   readonly redirectUri: RedirectUri;
   readonly codeChallenge: $.Option<CodeChallenge>;
+  readonly nonce: $.Option<Nonce>;
   readonly authTime: $.Int;
   readonly expiresAt: $.Int;
   readonly state: CodeState;
@@ -244,6 +249,7 @@ export const Code = {
       client: fields.client,
       redirectUri: fields.redirectUri,
       codeChallenge: fields.codeChallenge,
+      nonce: fields.nonce,
       authTime: fields.authTime,
       expiresAt: fields.expiresAt,
       state: fields.state
@@ -254,11 +260,18 @@ export type Token = $.Brand<{
   readonly code: CodeId;
   readonly account: AccountId;
   readonly client: ClientId;
+  readonly idToken: IdTokenClaims;
   readonly state: TokenState;
 }, "Token">;
 export const Token = {
   of: (fields: $.Fields<Token>): Token =>
-    ({ code: fields.code, account: fields.account, client: fields.client, state: fields.state } as Token),
+    ({
+      code: fields.code,
+      account: fields.account,
+      client: fields.client,
+      idToken: fields.idToken,
+      state: fields.state
+    } as Token),
 };
 
 export type Context = $.Brand<{
@@ -453,6 +466,36 @@ export const ClientRegistration = {
     } as ClientRegistration),
 };
 
+/** session/nonce/format: nonce は1文字以上512文字以下の ASCII の文字列である */
+export type Nonce = $.Brand<string, "Nonce">;
+export const Nonce = $.stringType<Nonce>("Nonce", { charset: "ascii", minLength: 1, maxLength: 512 });
+
+/** session/server-uri/absolute: 発行者の識別子とエンドポイントは、絶対 URI として解釈できる文字列である */
+export type ServerUri = $.Brand<string, "ServerUri">;
+export const ServerUri = $.uriType<ServerUri>("ServerUri", {});
+
+export type IdTokenClaims = $.Brand<{
+  readonly issuer: ServerUri;
+  readonly subject: AccountId;
+  readonly audience: ClientId;
+  readonly expiresAt: $.Int;
+  readonly issuedAt: $.Int;
+  readonly authTime: $.Int;
+  readonly nonce: $.Option<Nonce>;
+}, "IdTokenClaims">;
+export const IdTokenClaims = {
+  of: (fields: $.Fields<IdTokenClaims>): IdTokenClaims =>
+    ({
+      issuer: fields.issuer,
+      subject: fields.subject,
+      audience: fields.audience,
+      expiresAt: fields.expiresAt,
+      issuedAt: fields.issuedAt,
+      authTime: fields.authTime,
+      nonce: fields.nonce
+    } as IdTokenClaims),
+};
+
 export type RegistrationRule =
   "RedirectUrisPresent"
   | "NativePublicClient"
@@ -524,6 +567,7 @@ export type StartRequestActionInput = $.Brand<{
   readonly maxAge: $.Option<Duration>;
   readonly hint: $.Option<AccountId>;
   readonly challenge: $.Option<CodeChallenge>;
+  readonly nonce: $.Option<Nonce>;
   readonly codeId: CodeId;
 }, "StartRequestActionInput">;
 export const StartRequestActionInput = {
@@ -537,6 +581,7 @@ export const StartRequestActionInput = {
       maxAge: fields.maxAge,
       hint: fields.hint,
       challenge: fields.challenge,
+      nonce: fields.nonce,
       codeId: fields.codeId
     } as StartRequestActionInput),
 };
@@ -813,12 +858,18 @@ export type Externs = {
   readonly base64url: (digest: Digest) => CodeChallenge;
   /** redirect_uri を、スキーム、権限部の有無、userinfo、ホスト、ポート、パス、クエリ、フラグメントに分ける。構文に合わないか、ホストがパーセントエンコードを含むか、スキームかホストに大文字を含むか、ホストが末尾のドットで終わるか、http と https でホストが無ければ、失敗を返す (std.uri.parse)。契約のテストベクター: tests/vectors/uri-interpretation.json */
   readonly interpretUri: (uri: RedirectUri) => $.Result<UriParts, UriError>;
+  /** 発行者の識別子とエンドポイントの URI を部品に分ける。契約は redirect_uri の解釈と同じである (std.uri.parse) */
+  readonly interpretServerUri: (uri: ServerUri) => $.Result<UriParts, UriError>;
 };
 
 /** 配備ごとに値を渡す設定 */
 export type Config = {
   /** session/code/lifetime: 認可コードの有効期間を、最長10分以下の2秒とする */
   readonly codeLifetime: Duration;
+  /** session/config/issuer-value: 発行者の識別子を、配備ごとに1つ決める */
+  readonly issuer: ServerUri;
+  /** session/id-token/lifetime: ID Token の有効期間を1時間とする */
+  readonly idTokenLifetime: Duration;
   /** session/registration/clients: クライアントごとに application_type、登録済みの redirect_uri、認証の方法を固定する */
   readonly registeredClients: $.ValueMap<ClientId, ClientRegistration>;
 };
@@ -826,6 +877,8 @@ export type Config = {
 /** モデル検査で使う設定。本番では使わない */
 export const modelConfig: Config = {
   codeLifetime: 2 as Duration,
+  issuer: "https://op.example" as ServerUri,
+  idTokenLifetime: 3600 as Duration,
   registeredClients: $.ValueMap.of<ClientId, ClientRegistration>(
     [
       "c1" as ClientId,
@@ -867,7 +920,7 @@ export const modelConfig: Config = {
 };
 
 export const create = (externs: Externs, config: Config) => {
-  const { codeLifetime, registeredClients } = config;
+  const { codeLifetime, issuer, idTokenLifetime, registeredClients } = config;
 
   /** S256 の code_challenge を code_verifier から計算する */
   const s256Challenge = (verifier: CodeVerifier): CodeChallenge => {
@@ -1177,6 +1230,79 @@ export const create = (externs: Externs, config: Config) => {
   const pkceRequired = (settings: OpSettings, authentication: ClientAuthentication): boolean => {
     return (/* session/pkce/public-required */ ($.isKind(authentication, "NoAuthentication"))) ||
       (/* session/pkce/all-required */ (settings.pkce === PkceRequirement.AllClients));
+  };
+
+  /** 発行者の識別子かエンドポイントの URI を部品に分ける。解釈できなければ失敗を返す */
+  const parseServerUri = (uri: ServerUri): $.Result<UriParts, UriError> => {
+    // session/server-uri/interpretation: 解釈できない発行者の識別子とエンドポイントは、失敗として返す
+    const $1 = externs.interpretServerUri(uri);
+    switch ($1.kind) {
+      case "Ok": {
+        const parts = $1.value;
+        return $.ok<UriParts, UriError>(parts);
+      }
+      case "Err": {
+        const failure = $1.value;
+        return $.err<UriParts, UriError>(failure);
+      }
+    }
+  };
+
+  /** https の URL で、クエリもフラグメントも userinfo も含まないか判定する */
+  const plainHttpsUri = (uri: ServerUri): boolean => {
+    // session/server-uri/plain-https: 発行者の識別子とエンドポイントは https の URL で、クエリもフラグメントも userinfo も含まない
+    const $1 = parseServerUri(uri);
+    switch ($1.kind) {
+      case "Ok": {
+        const parts = $1.value;
+        return (((parts.scheme === ("https" as UriScheme)) && ($.equals(parts.query, $.none<UriQuery>()))) &&
+          ($.equals(parts.fragment, $.none<UriFragment>()))) &&
+          ($.equals(parts.userinfo, $.none<UriUserinfo>()));
+      }
+      case "Err": {
+        return false;
+      }
+    }
+  };
+
+  /** 設定で渡す発行者の識別子が、https の URL で、クエリもフラグメントも userinfo も含まないか判定する */
+  const issuerAllowed = (uri: ServerUri): boolean => {
+    // session/config/issuer: 発行者の識別子は https の URL で、クエリもフラグメントも userinfo も含まない
+    return plainHttpsUri(uri);
+  };
+
+  /** 設定で渡す ID Token の有効期間が、許す範囲にあるか判定する */
+  const idTokenLifetimeAllowed = (lifetime: Duration): boolean => {
+    // session/config/id-token-lifetime: ID Token の有効期間は、1秒以上とする
+    return $.seconds(lifetime) > $.int(0);
+  };
+
+  /** 認証リクエストの nonce を、変えずに ID Token の nonce とする */
+  const nonceClaimOf = (code: Code): $.Option<Nonce> => {
+    const $1 = code.nonce;
+    switch ($1.kind) {
+      case "Some": {
+        // session/id-token/nonce: 認証リクエストに nonce があれば、同じ値を ID Token に含める
+        const value = $1.value;
+        return $.some<Nonce>(value);
+      }
+      case "None": {
+        return $.none<Nonce>();
+      }
+    }
+  };
+
+  /** 交換するコードと現在時刻から、ID Token の内容を作る */
+  const idTokenClaimsOf = (code: Code, now: $.Int): IdTokenClaims => {
+    return IdTokenClaims.of({
+      issuer: issuer,
+      subject: code.account,
+      audience: code.client,
+      expiresAt: $.add(now, $.seconds(idTokenLifetime)),
+      issuedAt: now,
+      authTime: code.authTime,
+      nonce: nonceClaimOf(code)
+    });
   };
 
   /** client_id と redirect_uri が登録済みか検証し、不正ならリダイレクトしない失敗の理由を返す */
@@ -1554,6 +1680,7 @@ export const create = (externs: Externs, config: Config) => {
             client: req.client,
             redirectUri: req.redirectUri,
             codeChallenge: req.codeChallenge,
+            nonce: req.nonce,
             authTime: authTimeOf(ctx.session, account, now),
             expiresAt: $.add(now, $.seconds(codeLifetime)),
             state: CodeState.Issued
@@ -1593,6 +1720,7 @@ export const create = (externs: Externs, config: Config) => {
             maxAge: params.maxAge,
             idTokenHint: params.idTokenHint,
             codeChallenge: params.codeChallenge,
+            nonce: params.nonce,
             state: RequestState.Failed(Failure.NotRedirected(reason))
           }),
           code: $.none<Code>()
@@ -1612,6 +1740,7 @@ export const create = (externs: Externs, config: Config) => {
                 maxAge: params.maxAge,
                 idTokenHint: params.idTokenHint,
                 codeChallenge: params.codeChallenge,
+                nonce: params.nonce,
                 state: RequestState.Failed(Failure.Redirected(RedirectError.InvalidRequest))
               }),
               code: $.none<Code>()
@@ -1629,6 +1758,7 @@ export const create = (externs: Externs, config: Config) => {
                   maxAge: params.maxAge,
                   idTokenHint: params.idTokenHint,
                   codeChallenge: params.codeChallenge,
+                  nonce: params.nonce,
                   state: RequestState.Failed(Failure.Redirected(RedirectError.InvalidRequest))
                 }),
                 code: $.none<Code>()
@@ -1646,6 +1776,7 @@ export const create = (externs: Externs, config: Config) => {
                   maxAge: params.maxAge,
                   idTokenHint: params.idTokenHint,
                   codeChallenge: params.codeChallenge,
+                  nonce: params.nonce,
                   state: RequestState.Failed(Failure.Redirected(RedirectError.InvalidRequest))
                 }),
                 code: $.none<Code>()
@@ -1659,6 +1790,7 @@ export const create = (externs: Externs, config: Config) => {
               maxAge: params.maxAge,
               idTokenHint: params.idTokenHint,
               codeChallenge: params.codeChallenge,
+              nonce: params.nonce,
               state: RequestState.Pending(initialPending)
             });
             // session/start/authorization-outcome: 認可の結果を、リクエストの状態に対応づける
@@ -2111,7 +2243,13 @@ export const create = (externs: Externs, config: Config) => {
         return $.ok<Granted, ExchangeError>(
           Granted.of({
             code: Code.of({ ...code, state: CodeState.Used(tokenId) }),
-            token: Token.of({ code: codeId, account: code.account, client: code.client, state: TokenState.Active })
+            token: Token.of({
+              code: codeId,
+              account: code.account,
+              client: code.client,
+              idToken: idTokenClaimsOf(code, now),
+              state: TokenState.Active
+            })
           })
         );
       }
@@ -2149,7 +2287,8 @@ export const create = (externs: Externs, config: Config) => {
         prompt: params.raw,
         maxAge: params.maxAge,
         idTokenHint: params.hint,
-        codeChallenge: params.challenge
+        codeChallenge: params.challenge,
+        nonce: params.nonce
       }),
       ctx,
       state.clock,
@@ -2447,6 +2586,8 @@ export const create = (externs: Externs, config: Config) => {
 
   $.requireConfig("codeLifetime", codeLifetimeAllowed(codeLifetime));
   $.requireConfig("registeredClients", registeredClientsAllowed(registeredClients));
+  $.requireConfig("issuer", issuerAllowed(issuer));
+  $.requireConfig("idTokenLifetime", idTokenLifetimeAllowed(idTokenLifetime));
   return {
     s256Challenge,
     codeLifetimeAllowed,
@@ -2466,6 +2607,12 @@ export const create = (externs: Externs, config: Config) => {
     credentialsMatch,
     clientAuthenticated,
     pkceRequired,
+    parseServerUri,
+    plainHttpsUri,
+    issuerAllowed,
+    idTokenLifetimeAllowed,
+    nonceClaimOf,
+    idTokenClaimsOf,
     checkDestination,
     promptOfToken,
     parsePrompt,

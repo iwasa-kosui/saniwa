@@ -1,6 +1,6 @@
 import { defineScope, int, intT, ModelDefinitionError, none, optionOf, scopeValue, setLit, some } from "../../src/dsl/core.ts";
 import type { IdType } from "../../src/dsl/core.ts";
-import { promptTable, redirectRepresentatives, secretRepresentatives, verifierRepresentatives } from "./abstractions.ts";
+import { nonceRepresentatives, promptTable, redirectRepresentatives, secretRepresentatives, verifierRepresentatives } from "./abstractions.ts";
 import {
   conflictRejected,
   consentPromptHonored,
@@ -10,6 +10,7 @@ import {
   foreignBrowserDenied,
   grantAuthenticated,
   hintHonored,
+  idTokenBound,
   invalidDestinationNotRedirected,
   loginPromptHonored,
   maxAgeHonored,
@@ -28,6 +29,7 @@ import {
   reachExchangeWithoutPkce,
   reachHint,
   reachHintMismatch,
+  reachIdTokenNonce,
   reachLogin,
   reachLoginConsent,
   reachLogoutMidway,
@@ -58,7 +60,7 @@ import {
   singleExchange,
   webSecureScheme,
 } from "./invariants.ts";
-import { AccountId, BrowserId, ClientCredentials, ClientId, ClientSecret, CodeId, CodeVerifier, Duration, PkceRequirement, PromptParam, RedirectUri, RequestId, TokenId } from "./types.ts";
+import { AccountId, BrowserId, ClientCredentials, ClientId, ClientSecret, CodeId, CodeVerifier, Duration, Nonce, PkceRequirement, PromptParam, RedirectUri, RequestId, TokenId } from "./types.ts";
 import {
   accountIds,
   browserIds,
@@ -74,6 +76,7 @@ import {
   logoutAction,
   maxAgeChoices,
   maxTime,
+  nonceChoices,
   pkceChoices,
   promptChoices,
   registerAction,
@@ -91,6 +94,7 @@ type UriLabel = (typeof redirectRepresentatives)[number][0];
 type VerifierLabel = (typeof verifierRepresentatives)[number][0];
 type SecretLabel = (typeof secretRepresentatives)[number][0];
 type CredentialChoice = "none" | readonly ["basic" | "post", SecretLabel];
+type NonceLabel = (typeof nonceRepresentatives)[number][0];
 type PromptValue = (typeof promptTable)[number][1];
 
 type Choices = {
@@ -108,6 +112,7 @@ type Choices = {
   readonly verifiers: readonly (VerifierLabel | undefined)[];
   readonly credentials: readonly CredentialChoice[];
   readonly pkce: readonly ("PublicClients" | "AllClients")[];
+  readonly nonces: readonly (NonceLabel | undefined)[];
   readonly scenarios: readonly number[];
 };
 
@@ -158,6 +163,10 @@ const valuesOf = (c: Choices) => [
   ),
   scopeValue(credentialChoices, setLit(ClientCredentials, ...c.credentials.map(credentialsOf))),
   scopeValue(pkceChoices, setLit(PkceRequirement, ...c.pkce.map((p) => PkceRequirement.of(p)))),
+  scopeValue(
+    nonceChoices,
+    setLit(optionOf(Nonce), ...c.nonces.map((n) => (n === undefined ? none(Nonce) : some(Nonce.lit(concreteOf(nonceRepresentatives, n)))))),
+  ),
   scopeValue(scenarioChoices, setLit(intT, ...c.scenarios.map((n) => int(n)))),
 ];
 
@@ -176,6 +185,7 @@ const base: Choices = {
   verifiers: ["verifier_rfc"],
   credentials: ["none"],
   pkce: ["AllClients"],
+  nonces: [undefined],
   scenarios: [1],
 };
 
@@ -581,8 +591,35 @@ export const pkceSettings = defineScope({
   ],
 });
 
+export const idToken = defineScope({
+  name: "idToken",
+  summary:
+    "コードの交換で作る ID Token の内容。発行者、利用者、クライアント、認証の時刻、nonce、発行時刻、有効期限が、認証リクエストと交換に対応する。2つのリクエストの nonce と利用者を取り違えない",
+  values: valuesOf({
+    ...base,
+    accounts: ["a1", "a2"],
+    clients: ["c1", "c2"],
+    requests: 2,
+    codes: 2,
+    tokens: 2,
+    maxTime: 2,
+    hints: ["a1", "a2"],
+    uris: ["uri_callback", "uri_callback_slash"],
+    credentials: [["basic", "secret_1"], ["post", "secret_2"]],
+    nonces: [undefined, "nonce_1", "nonce_2"],
+    scenarios: [2],
+  }),
+  actions: [tick, startRequestAction, exchangeAction],
+  invariants: [idTokenBound, singleExchange],
+  reaches: [reachIdTokenNonce],
+  mutants: ["dropNonce", "authTimeFromExchange"],
+  excluded: [
+    "署名と JWT の符号化は扱わない。リクエスト内の認証は選ばず、初期状態の認証だけを使う。認証の時刻をコードに記録することは maxAge などの検査範囲で確認する。code_verifier は1個、時刻は 0 から 2 までを選ぶ",
+  ],
+});
+
 export const scopes = [
   promptNone, promptLogin, promptLoginHint, promptConsent, promptSelectAccount, promptCreate, promptAbsent, promptCombination,
   maxAge, maxAgeTabs, idTokenHint, maxAgeHint, concurrentRequests, foreignBrowser, exchangeBinding, exchangeReplay, invalidRequest,
-  redirectUriMatch, redirectUriExchange, clientAuthentication, pkceSettings,
+  redirectUriMatch, redirectUriExchange, clientAuthentication, pkceSettings, idToken,
 ] as const;

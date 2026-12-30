@@ -22,6 +22,20 @@ export const standardExterns: s.Externs = {
       fragment: r.value.fragment.kind === "Some" ? $.some<s.UriFragment>(s.UriFragment.from(r.value.fragment.value)) : $.none<s.UriFragment>(),
     }));
   },
+  interpretServerUri: (uri) => {
+    const r = std.parseUri(uri);
+    if (r.kind === "Err") return $.err<s.UriParts, s.UriError>(s.UriError[r.value]);
+    return $.ok<s.UriParts, s.UriError>(s.UriParts.of({
+      scheme: s.UriScheme.from(r.value.scheme),
+      hasAuthority: r.value.hasAuthority,
+      userinfo: r.value.userinfo.kind === "Some" ? $.some<s.UriUserinfo>(s.UriUserinfo.from(r.value.userinfo.value)) : $.none<s.UriUserinfo>(),
+      host: s.UriHost.from(r.value.host),
+      port: r.value.port.kind === "Some" ? $.some<s.UriPort>(s.UriPort.from(r.value.port.value)) : $.none<s.UriPort>(),
+      path: s.UriPath.from(r.value.path),
+      query: r.value.query.kind === "Some" ? $.some<s.UriQuery>(s.UriQuery.from(r.value.query.value)) : $.none<s.UriQuery>(),
+      fragment: r.value.fragment.kind === "Some" ? $.some<s.UriFragment>(s.UriFragment.from(r.value.fragment.value)) : $.none<s.UriFragment>(),
+    }));
+  },
 };
 
 /** 状態の保存先。update は、読み出しから保存までを、ほかの update と重ならないように行う */

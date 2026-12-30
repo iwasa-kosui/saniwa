@@ -43,7 +43,7 @@ export const scenarioOf = (m: Module): readonly ScenarioStep[] => {
     if (v.tag === "Applied") state = v.payload;
     if (v.tag === "AppliedWithError") state = field(v.payload, "state");
   };
-  const start = { browser: "b1", client: "c1", uri, raw: "", maxAge: none, hint: none, codeId: "k1" };
+  const start = { browser: "b1", client: "c1", uri, raw: "", maxAge: none, hint: none, nonce: some("n-0S6_WzA2Mj"), codeId: "k1" };
   const exchange = { codeId: "k1", client: "c1", credentials: tag("BasicCredentials", "secret-of-client-1"), uri, verifier: some(verifier), tokenId: "t1" };
 
   step("認可リクエストを始める", "startRequestAction", { ...start, rid: "r1", challenge: some(challenge) }, "Applied");

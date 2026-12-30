@@ -88,6 +88,7 @@ describe("max_age の判定: 次に必要な操作", () => {
       maxAge,
       idTokenHint: none,
       codeChallenge: { kind: "variant", tag: "Some", payload: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM" },
+      nonce: none,
       state: withPayload("Pending", pending),
     });
   const pendingOf = (selected: Value, done: Value, authenticated: Value): Value => record({ selected, done, authenticated });
@@ -152,6 +153,7 @@ describe("max_age の判定: 認証の記録の作成", () => {
       maxAge: none,
       idTokenHint: none,
       codeChallenge: { kind: "variant", tag: "Some", payload: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM" },
+      nonce: none,
       state: withPayload("Pending", pending),
     });
   const pendingOf = (selected: Value, done: Value, authenticated: Value): Value => record({ selected, done, authenticated });
@@ -193,7 +195,7 @@ describe("max_age の判定: 認証の記録の作成", () => {
 });
 
 describe("max_age の判定: 発行の履歴", () => {
-  const code = (account: string): Value => record({ account, client: "c1", redirectUri: "https://client.example/callback", codeChallenge: { kind: "variant", tag: "Some", payload: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM" }, authTime: 4, expiresAt: 9, state: tag("Issued") });
+  const code = (account: string): Value => record({ account, client: "c1", redirectUri: "https://client.example/callback", codeChallenge: { kind: "variant", tag: "Some", payload: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM" }, nonce: none, authTime: 4, expiresAt: 9, state: tag("Issued") });
   const issuanceFor = (authenticated: Value, account = a1): Value => evaluate("issuanceOf", ["q1", code(account), "k1", sessionOf([account, 4]), 5, authenticated]);
 
   it("リクエスト内の認証の時刻を、発行の履歴に記録する", () => {

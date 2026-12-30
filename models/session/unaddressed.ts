@@ -18,11 +18,6 @@ export const unaddressedRequirements = [
     "選択を得られない場合のうち、利用者の取り消しだけを access_denied で失敗にする (cancelRequest)。prompt=select_account は prompt=none と併用できず、この併用は invalid_request で拒否する。取り消しで失敗することを確認する不変条件は無く、到達確認 (reachCancelled) で到達できることだけを確認する。",
   ),
   unaddressed(
-    rq.coreMaxAgeAuthTime,
-    "不変条件",
-    "ID Token を生成しないため、auth_time が含まれることを確認する不変条件は無い。認可コードに認証時刻を記録することまでを扱う。",
-  ),
-  unaddressed(
     rq.pkceBinding,
     "制約",
     "code_challenge を認可コードに紐づけることは、認可コードの作成時のフィールドの代入で、条件を持たない。紐づけを制約として書けないため、制約は無い。code_challenge_method は保持せず、S256 だけを扱う。交換で照合する不変条件 (exchangeBound) が、code_challenge の紐づけの欠落を間接的に検出する。",
@@ -91,5 +86,35 @@ export const unaddressedRequirements = [
     rq.rfc9700PkceDetect,
     "制約と不変条件",
     "OP のメタデータ (code_challenge_methods_supported) を返す処理がモデルに無いため、制約も、確認する不変条件も無い。",
+  ),
+  unaddressed(
+    rq.coreIdTokenSub,
+    "制約",
+    "sub は、コードが持つアカウントの識別子の代入で、条件を持たないため、制約は無い。コードを発行した利用者との一致を、不変条件 (idTokenBound) で確認する。",
+  ),
+  unaddressed(
+    rq.coreIdTokenAud,
+    "制約",
+    "aud は、コードが持つ client_id の代入で、条件を持たないため、制約は無い。交換したクライアントとの一致を、不変条件 (idTokenBound) で確認する。",
+  ),
+  unaddressed(
+    rq.coreIdTokenIat,
+    "制約",
+    "iat は、交換の時刻の代入で、条件を持たないため、制約は無い。交換の時刻との一致を、不変条件 (idTokenBound) で確認する。",
+  ),
+  unaddressed(
+    rq.coreIdTokenSubLength,
+    "制約と不変条件",
+    "アカウントの識別子は、OP を組み込む側が作る。識別子の型は長さと文字集合の制約を持てないため、255文字以下の ASCII であることを確かめる制約も不変条件も無い。",
+  ),
+  unaddressed(
+    rq.coreIdTokenSigned,
+    "制約と不変条件",
+    "署名はプラグインが行う。モデルは ID Token の内容までを扱い、署名した文字列を持たないため、制約も不変条件も無い。",
+  ),
+  unaddressed(
+    rq.coreIdTokenRs256,
+    "制約と不変条件",
+    "署名はプラグインが行うため、署名のアルゴリズムを定める制約も不変条件も無い。",
   ),
 ] as const;

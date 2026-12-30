@@ -2,6 +2,7 @@ import type { Expr } from "../../src/ir/ir.ts";
 import { rewriteExpr } from "../../src/ir/transform.ts";
 import { constantFalse, constantTrue, replaceCalls, rewriteFnBody } from "../../src/mutate/mutate.ts";
 import type { Mutation } from "../../src/mutate/mutate.ts";
+import { Nonce } from "./types.ts";
 
 const first = (args: readonly Expr[]): Expr => args[0] ?? constantFalse;
 
@@ -22,6 +23,24 @@ const dropPartComparison = (name: string, part: string, summary: string, target:
 });
 
 export const mutants: readonly Mutation[] = [
+  {
+    name: "dropNonce",
+    target: "idTokenBound",
+    summary: "認証リクエストに nonce があっても、ID Token に含めない",
+    apply: (m) =>
+      rewriteFnBody(m, "nonceClaimOf", (e) => (e.kind === "some" ? { kind: "none", inner: Nonce.ty } : e)),
+  },
+  {
+    name: "authTimeFromExchange",
+    target: "idTokenBound",
+    summary: "ID Token の auth_time を、認証の時刻ではなく交換の時刻にする",
+    apply: (m) =>
+      rewriteFnBody(m, "idTokenClaimsOf", (e) => {
+        if (e.kind !== "record") return e;
+        const issued = e.fields.find((f) => f.name === "issuedAt");
+        return issued === undefined ? e : { ...e, fields: e.fields.map((f) => (f.name === "authTime" ? { ...f, value: issued.value } : f)) };
+      }),
+  },
   stub("skipConsentCheck", "consentRequired", "既存の同意が無くても同意を求めない", "consentMissing", () => constantFalse),
   stub("skipLoginPrompt", "loginPromptHonored", "prompt=login でもリクエスト内の認証を求めない", "promptedLogin", () => constantFalse),
   {

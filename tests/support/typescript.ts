@@ -158,6 +158,12 @@ export const generatorOf = (m: Module, seed: number): Generator => {
   for (const c of m.consts) collect(c.value);
   for (const a of m.typeAbstractions) if (a.kind === "representatives") for (const r of a.representatives) pool(a.concrete, r.value);
 
+  // 代表の URI だけでは、クエリの有無とスキームの違いで結果が分かれない
+  for (const d of m.types) {
+    const [sample] = pools.get(d.name) ?? [];
+    if (d.kind === "uri" && sample !== undefined) for (const x of [`${sample}?query=1`, "http://plain.example/path"]) pool(d.name, x);
+  }
+
   // 独立に選ぶと、複数の項目が一致する入力がほとんど出ない。1組の入力の中で、同じ型の値を使い回す
   const recent = new Map<string, Value[]>();
   const value = (t: Ty): Value => {

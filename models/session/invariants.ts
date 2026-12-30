@@ -20,8 +20,9 @@ import type { ConstraintSpec } from "../../src/dsl/core.ts";
 import * as dc from "./decisions.ts";
 import * as rq from "./requirements.ts";
 import { effectiveApplicationType, loopbackHosts, parseRedirectUri, registeredClients } from "./redirect-uri.ts";
+import { idTokenLifetime, issuer } from "./id-token.ts";
 import { s256Challenge } from "./rules.ts";
-import { ApplicationType, ClientAuthentication, ClientCredentials, ClientId, CodeChallenge, CodeVerifier, Consent, Duration, Operation, PkceRequirement, Prompt, RedirectError, RedirectUri, TokenState, UriParts, UriScheme } from "./types.ts";
+import { ApplicationType, ClientAuthentication, ClientCredentials, ClientId, CodeChallenge, CodeVerifier, Consent, Duration, Nonce, Operation, PkceRequirement, Prompt, RedirectError, RedirectUri, TokenState, UriParts, UriScheme } from "./types.ts";
 import {
   cancellations,
   clock,
@@ -285,6 +286,38 @@ export const grantAuthenticated = invariant(
     )),
 );
 
+export const idTokenBound = invariant(
+  "idTokenBound",
+  {
+    id: "session/invariant/id-token-bound",
+    title:
+      "ID Token の内容は、発行者、コードを発行した利用者、交換したクライアント、利用者を認証した時刻、認証リクエストの nonce と一致する。発行時刻は交換の時刻で、有効期限はその後である",
+    basis: [
+      applies(rq.coreIdTokenIss),
+      applies(rq.coreIdTokenSub),
+      applies(rq.coreIdTokenAud),
+      applies(rq.coreIdTokenExp),
+      applies(rq.coreIdTokenIat),
+      applies(rq.coreIdTokenAuthTime),
+      applies(rq.coreIdTokenNonce),
+      applies(rq.coreIdTokenNonceUntouched),
+      applies(rq.coreMaxAgeAuthTime),
+      byDecision(dc.idTokenWithToken),
+      byDecision(dc.authTimeAlways),
+    ],
+  },
+  grants.forall("grant", (grant) =>
+    issuances.exists("issuance", (issuance) =>
+      issuance.get("code").eq(grant.get("code"))
+        .and(tokens.at(grant.get("token")).get("idToken").get("issuer").eq(issuer))
+        .and(tokens.at(grant.get("token")).get("idToken").get("subject").eq(issuance.get("account")))
+        .and(tokens.at(grant.get("token")).get("idToken").get("audience").eq(grant.get("client")))
+        .and(tokens.at(grant.get("token")).get("idToken").get("authTime").eq(issuance.get("authTime")))
+        .and(tokens.at(grant.get("token")).get("idToken").get("nonce").eq(requests.at(issuance.get("request")).get("nonce")))
+        .and(tokens.at(grant.get("token")).get("idToken").get("issuedAt").eq(grant.get("at")))
+        .and(tokens.at(grant.get("token")).get("idToken").get("expiresAt").eq(grant.get("at").add(durationSeconds(idTokenLifetime)))))),
+);
+
 const pkceOptional = (client: ReturnType<typeof ClientId.lit>) =>
   registeredClients.at(client).get("authentication").neq(ClientAuthentication.of("NoAuthentication"))
     .and(settings.get("pkce").eq(PkceRequirement.of("PublicClients")));
@@ -540,6 +573,13 @@ const exchangedWith = (name: string, summary: string, variant: "NoCredentials" |
       })),
   );
 export const reachPublicExchange = exchangedWith("reachPublicExchange", "公開クライアントが認証情報なしでコードを交換できる", "NoCredentials");
+export const reachIdTokenNonce = reach(
+  "reachIdTokenNonce",
+  "認証より後の時刻に、nonce を含む ID Token を発行できる",
+  grants.exists("grant", (grant) =>
+    tokens.at(grant.get("token")).get("idToken").get("nonce").neq(none(Nonce))
+      .and(tokens.at(grant.get("token")).get("idToken").get("authTime").lt(tokens.at(grant.get("token")).get("idToken").get("issuedAt")))),
+);
 export const reachBasicExchange = exchangedWith("reachBasicExchange", "client_secret_basic で認証したクライアントがコードを交換できる", "BasicCredentials");
 export const reachPostExchange = exchangedWith("reachPostExchange", "client_secret_post で認証したクライアントがコードを交換できる", "PostCredentials");
 export const reachExchangeWithoutPkce = reach(
@@ -787,7 +827,7 @@ export const invariants = [
   nonePendingNever, maxAgeHonored, hintHonored, sessionAtIssuance, foreignBrowserDenied, singleExchange,
   replayRevokesTokens, exchangeBound, maxAgeZeroAuthenticated, conflictRejected, invalidDestinationNotRedirected,
   redirectUriAllowed, webSecureScheme, portVariesOnlyForNativeLoopback, grantAuthenticated, revokedOnlyByAuthenticated,
-  pkceEnforced,
+  pkceEnforced, idTokenBound,
 ] as const;
 
 export const reaches = [
@@ -795,5 +835,5 @@ export const reaches = [
   reachReplayRevoked, reachNoRedirect, reachLoginConsent, reachSelectLogin, reachMaxAge, reachMaxAgeStale,
   reachMaxAgeZero, reachMaxAgeZeroConsent, reachMaxAgeZeroTabs, reachHint, reachHintMismatch, reachTwoRequests, reachCancelled, reachLogoutMidway, reachCodeExpired,
   reachConflictRejected, reachSelectLoginConsent, reachMaxAgeHint, reachLoginHint, reachCustomScheme, reachLoopbackPortExchange,
-  reachPublicExchange, reachBasicExchange, reachPostExchange, reachExchangeWithoutPkce, reachPkceMissing,
+  reachPublicExchange, reachBasicExchange, reachPostExchange, reachExchangeWithoutPkce, reachPkceMissing, reachIdTokenNonce,
 ] as const;

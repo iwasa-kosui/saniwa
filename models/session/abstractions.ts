@@ -15,7 +15,8 @@ import {
   setOf,
   some,
 } from "../../src/dsl/core.ts";
-import { clientRepresentatives, logicalTime, promptRepresentatives, uriPartsRepresentatives } from "./decisions.ts";
+import { clientRepresentatives, logicalTime, oidcRepresentatives, promptRepresentatives, uriPartsRepresentatives } from "./decisions.ts";
+import { parseServerUri } from "./id-token.ts";
 import { isLocalhostName, parseRedirectUri, schemeLabelCount } from "./redirect-uri.ts";
 import { pkceS256, pkceVerifierFormat, rfc9700RedirectExact } from "./requirements.ts";
 import { parsePrompt, s256Challenge } from "./rules.ts";
@@ -24,10 +25,12 @@ import {
   CodeChallenge,
   CodeVerifier,
   Duration,
+  Nonce,
   Prompt,
   PromptError,
   PromptParam,
   RedirectUri,
+  ServerUri,
   UriError,
   UriHost,
   UriFragment,
@@ -48,6 +51,18 @@ export const verifierRepresentatives = [
 export const secretRepresentatives = [
   ["secret_1", "secret-of-client-1"],
   ["secret_2", "secret-of-client-2"],
+] as const;
+
+export const nonceRepresentatives = [
+  ["nonce_1", "n-0S6_WzA2Mj"],
+  ["nonce_2", "n-other"],
+] as const;
+
+export const serverUriRepresentatives = [
+  ["server_issuer", "https://op.example"],
+  ["server_authorize", "https://op.example/authorize"],
+  ["server_token", "https://op.example/token"],
+  ["server_jwks", "https://op.example/jwks"],
 ] as const;
 
 export const redirectRepresentatives = [
@@ -86,6 +101,13 @@ export const uriPartsTable: readonly (readonly [UriLabel, {
   ["uri_web_loopback_port", { scheme: "https", hasAuthority: true, host: "127.0.0.1", port: "9443", path: "/callback" }],
 ];
 
+export const serverUriPaths: readonly (readonly [string, string])[] = [
+  ["https://op.example", ""],
+  ["https://op.example/authorize", "/authorize"],
+  ["https://op.example/token", "/token"],
+  ["https://op.example/jwks", "/jwks"],
+];
+
 export const schemeRepresentatives = [
   ["scheme_https", "https"],
   ["scheme_http", "http"],
@@ -99,12 +121,17 @@ export const hostRepresentatives = [
   ["host_v4", "127.0.0.1"],
   ["host_v6", "[::1]"],
   ["host_localhost", "localhost"],
+  ["host_op", "op.example"],
 ] as const;
 
 export const pathRepresentatives = [
   ["path_callback", "/callback"],
   ["path_callback_slash", "/callback/"],
   ["path_other", "/other"],
+  ["path_none", ""],
+  ["path_authorize", "/authorize"],
+  ["path_token", "/token"],
+  ["path_jwks", "/jwks"],
 ] as const;
 
 export const portRepresentatives = [
@@ -175,7 +202,7 @@ export const typeAbstractions = [
   abstractRepresentatives(
     UriHost,
     hostRepresentatives.map(([label, value]) => [label, value] as const),
-    ["ホストは6つの代表値だけを扱う。大文字小文字の違いと、ホストの接尾辞だけが異なる値と、IPv6 の別表記は検査していない。"],
+    ["ホストは7つの代表値だけを扱う。大文字小文字の違いと、ホストの接尾辞だけが異なる値と、IPv6 の別表記は検査していない。"],
     {
       id: "session/model/uri-host-representatives",
       title: "URI のホストを代表値で検査する",
@@ -185,7 +212,7 @@ export const typeAbstractions = [
   abstractRepresentatives(
     UriPath,
     pathRepresentatives.map(([label, value]) => [label, value] as const),
-    ["パスは3つの代表値だけを扱う。パーセントエンコードの違いと、ドット区間を含む値は検査していない。"],
+    ["パスは7つの代表値だけを扱う。パーセントエンコードの違いと、ドット区間を含む値は検査していない。"],
     {
       id: "session/model/uri-path-representatives",
       title: "URI のパスを代表値で検査する",
@@ -272,6 +299,26 @@ export const typeAbstractions = [
       basis: [byDecision(promptRepresentatives)],
     },
   ),
+  abstractRepresentatives(
+    Nonce,
+    nonceRepresentatives,
+    ["nonce は2つの代表値だけを扱う。長さの上限と文字集合は検査していない。"],
+    {
+      id: "session/model/nonce-representatives",
+      title: "nonce を代表値で検査する",
+      basis: [byDecision(oidcRepresentatives)],
+    },
+  ),
+  abstractRepresentatives(
+    ServerUri,
+    serverUriRepresentatives,
+    ["発行者の識別子とエンドポイントは、既定の設定の値だけを扱う。設定の規則に反する値は、評価器の単体テストで確認する。"],
+    {
+      id: "session/model/server-uri-representatives",
+      title: "発行者の識別子とエンドポイントを代表値で検査する",
+      basis: [byDecision(oidcRepresentatives)],
+    },
+  ),
   abstractInteger(Duration, ["期間の単位の換算と上限 (86400 秒) の検査は範囲外。モデルでは秒を論理時刻の目盛りとして扱う。"], {
     id: "session/model/duration-integer",
     title: "期間を整数の論理時刻で扱う",
@@ -350,6 +397,37 @@ export const fnAbstractions = [
                 host: UriHost.lit(parts.host),
                 port: parts.port === undefined ? none(UriPort) : some(UriPort.lit(parts.port)),
                 path: UriPath.lit(parts.path),
+                query: none(UriQuery),
+                fragment: none(UriFragment),
+              }),
+              UriError,
+            ),
+            rest,
+          ),
+        err(UriParts, UriError.of("Unparseable")),
+      ),
+  ),
+  abstractFn1(
+    parseServerUri,
+    ["既定の設定の URI の入力だけを確認する。対応表が参照実装の解釈と一致することは、モデル検査の外で検証する。"],
+    {
+      id: "session/model/server-uri-parse-table",
+      title: "発行者の識別子とエンドポイントの解釈を、既定の設定の URI と部品の対応表に置き換える",
+      basis: [byDecision(oidcRepresentatives)],
+    },
+    (uri) =>
+      serverUriPaths.reduceRight(
+        (rest, [value, path]) =>
+          ifElse(
+            uri.eq(ServerUri.lit(value)),
+            ok(
+              UriParts.make({
+                scheme: UriScheme.lit("https"),
+                hasAuthority: bool(true),
+                userinfo: none(UriUserinfo),
+                host: UriHost.lit("op.example"),
+                port: none(UriPort),
+                path: UriPath.lit(path),
                 query: none(UriQuery),
                 fragment: none(UriFragment),
               }),

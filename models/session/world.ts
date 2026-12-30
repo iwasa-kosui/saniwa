@@ -27,7 +27,7 @@ import {
   action,
 } from "../../src/dsl/core.ts";
 import type { ActionStep } from "../../src/ir/ir.ts";
-import { promptTable, redirectRepresentatives, secretRepresentatives, verifierRepresentatives } from "./abstractions.ts";
+import { nonceRepresentatives, promptTable, redirectRepresentatives, secretRepresentatives, verifierRepresentatives } from "./abstractions.ts";
 import { clientAuthenticated } from "./client-auth.ts";
 import {
   authenticatedOf,
@@ -68,6 +68,7 @@ import {
   ExchangeInput,
   Grant,
   Issuance,
+  Nonce,
   OpSettings,
   PkceRequirement,
   PromptParam,
@@ -141,6 +142,12 @@ export const hintChoices = choice(
   "hintChoices",
   setOf(optionOf(AccountId)),
   setLit(optionOf(AccountId), none(AccountId), some(AccountId.lit("a1")), some(AccountId.lit("a2"))),
+);
+
+export const nonceChoices = choice(
+  "nonceChoices",
+  setOf(optionOf(Nonce)),
+  setLit(optionOf(Nonce), none(Nonce), ...nonceRepresentatives.map(([, value]) => some(Nonce.lit(value)))),
 );
 
 export const accounts = stateVar("accounts", setOf(AccountId));
@@ -248,6 +255,7 @@ export const startRequestAction = action(
   pick("hint", hintChoices, (hint) =>
   pick("challenge", verifierChoices.map("verifier", (verifier) =>
     matchOption(verifier, { Some: arm("value", (value) => some(s256Challenge.call(value))), None: () => none(CodeChallenge) })), (challenge) =>
+  pick("nonce", nonceChoices, (nonce) =>
   generated("codeId", codeIds, (codeId) =>
   bind("ctx", contextOf(browser), (ctx) =>
   bind(
@@ -261,6 +269,7 @@ export const startRequestAction = action(
         maxAge,
         idTokenHint: hint,
         codeChallenge: challenge,
+        nonce,
       }),
       ctx,
       clock,
@@ -279,7 +288,7 @@ export const startRequestAction = action(
           None: () => [],
         }),
       ),
-  ))))))))))),
+  )))))))))))),
 );
 
 export const selectAccountAction = action(
@@ -447,5 +456,5 @@ export const actions = [
 
 export const consts = [
   accountIds, browserIds, clientCandidates, requestIds, codeIds, tokenIds, maxTime, maxAgeChoices, hintChoices,
-  uriChoices, promptChoices, verifierChoices, credentialChoices, pkceChoices, scenarioChoices,
+  uriChoices, promptChoices, verifierChoices, credentialChoices, pkceChoices, scenarioChoices, nonceChoices,
 ] as const;

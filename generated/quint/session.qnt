@@ -24,10 +24,10 @@ module session {
   type PendingState = { selected: Option_AccountId, done: Set[Operation], authenticated: Option_Authentication }
   type RequestState = | RequestState_Pending(PendingState) | RequestState_Issued(CodeId) | RequestState_Failed(Failure)
   type Consent = { account: AccountId, client: ClientId }
-  type AuthRequest = { browser: BrowserId, client: ClientId, redirectUri: RedirectUri, prompts: Set[Prompt], maxAge: Option_Duration, idTokenHint: Option_AccountId, codeChallenge: Option_CodeChallenge, state: RequestState }
-  type StartParams = { browser: BrowserId, client: ClientId, redirectUri: RedirectUri, prompt: PromptParam, maxAge: Option_Duration, idTokenHint: Option_AccountId, codeChallenge: Option_CodeChallenge }
-  type Code = { account: AccountId, client: ClientId, redirectUri: RedirectUri, codeChallenge: Option_CodeChallenge, authTime: int, expiresAt: int, state: CodeState }
-  type Token = { code: CodeId, account: AccountId, client: ClientId, state: TokenState }
+  type AuthRequest = { browser: BrowserId, client: ClientId, redirectUri: RedirectUri, prompts: Set[Prompt], maxAge: Option_Duration, idTokenHint: Option_AccountId, codeChallenge: Option_CodeChallenge, nonce: Option_Nonce, state: RequestState }
+  type StartParams = { browser: BrowserId, client: ClientId, redirectUri: RedirectUri, prompt: PromptParam, maxAge: Option_Duration, idTokenHint: Option_AccountId, codeChallenge: Option_CodeChallenge, nonce: Option_Nonce }
+  type Code = { account: AccountId, client: ClientId, redirectUri: RedirectUri, codeChallenge: Option_CodeChallenge, nonce: Option_Nonce, authTime: int, expiresAt: int, state: CodeState }
+  type Token = { code: CodeId, account: AccountId, client: ClientId, idToken: IdTokenClaims, state: TokenState }
   type Context = { accounts: Set[AccountId], session: (AccountId -> int), consents: Set[Consent] }
   type Advance = { context: Context, request: AuthRequest }
   type Started = { request: AuthRequest, code: Option_Code }
@@ -55,6 +55,9 @@ module session {
   type ClientAuthentication = | ClientAuthentication_NoAuthentication | ClientAuthentication_SecretBasic(ClientSecret) | ClientAuthentication_SecretPost(ClientSecret)
   type ClientCredentials = | ClientCredentials_NoCredentials | ClientCredentials_BasicCredentials(ClientSecret) | ClientCredentials_PostCredentials(ClientSecret)
   type ClientRegistration = { applicationType: Option_ApplicationType, redirectUris: Set[RedirectUri], authentication: ClientAuthentication }
+  type Nonce = str
+  type ServerUri = str
+  type IdTokenClaims = { issuer: ServerUri, subject: AccountId, audience: ClientId, expiresAt: int, issuedAt: int, authTime: int, nonce: Option_Nonce }
   type RegistrationRule = | RegistrationRule_RedirectUrisPresent | RegistrationRule_NativePublicClient | RegistrationRule_UriInterpretable | RegistrationRule_NoFragment | RegistrationRule_NoUserinfo | RegistrationRule_WebNoHttp | RegistrationRule_WebNoCustomScheme | RegistrationRule_NativeHttpLoopbackOnly | RegistrationRule_NativeSchemeHasPeriod | RegistrationRule_NativeLocalhostWarned
   type RegistrationFindings = { violations: Set[RegistrationRule], warnings: Set[RegistrationRule], unevaluated: Set[RegistrationRule] }
   type Option_AccountId = | Option_AccountId_Some(AccountId) | Option_AccountId_None
@@ -66,6 +69,7 @@ module session {
   type Option_Duration = | Option_Duration_Some(Duration) | Option_Duration_None
   type Option_Int = | Option_Int_Some(int) | Option_Int_None
   type Option_NoRedirectReason = | Option_NoRedirectReason_Some(NoRedirectReason) | Option_NoRedirectReason_None
+  type Option_Nonce = | Option_Nonce_Some(Nonce) | Option_Nonce_None
   type Option_UriFragment = | Option_UriFragment_Some(UriFragment) | Option_UriFragment_None
   type Option_UriPort = | Option_UriPort_Some(UriPort) | Option_UriPort_None
   type Option_UriQuery = | Option_UriQuery_Some(UriQuery) | Option_UriQuery_None
@@ -78,6 +82,8 @@ module session {
   type Result_Started_Refusal = | Result_Started_Refusal_Ok(Started) | Result_Started_Refusal_Err(Refusal)
   type Result_UriParts_UriError = | Result_UriParts_UriError_Ok(UriParts) | Result_UriParts_UriError_Err(UriError)
   pure val codeLifetime: Duration = 2
+  pure val issuer: ServerUri = "server_issuer"
+  pure val idTokenLifetime: Duration = 3600
   pure val registeredClients: (ClientId -> ClientRegistration) = Map(("c1", { applicationType: Option_ApplicationType_None, redirectUris: Set("uri_callback"), authentication: ClientAuthentication_SecretBasic("secret_1") }), ("c2", { applicationType: Option_ApplicationType_Some(ApplicationType_Web), redirectUris: Set("uri_callback_slash"), authentication: ClientAuthentication_SecretPost("secret_2") }), ("c3", { applicationType: Option_ApplicationType_Some(ApplicationType_Native), redirectUris: Set("uri_custom", "uri_loopback", "uri_web_loopback"), authentication: ClientAuthentication_NoAuthentication }), ("c4", { applicationType: Option_ApplicationType_Some(ApplicationType_Web), redirectUris: Set("uri_web_loopback"), authentication: ClientAuthentication_NoAuthentication }))
   pure val loopbackHosts: Set[UriHost] = Set("host_v4", "host_v6", "host_localhost")
   pure val initialPending: PendingState = { selected: Option_AccountId_None, done: Set(), authenticated: Option_Authentication_None }
@@ -96,6 +102,7 @@ module session {
   pure val credentialChoices: Set[ClientCredentials] = Set(ClientCredentials_NoCredentials, ClientCredentials_BasicCredentials("secret_1"), ClientCredentials_BasicCredentials("secret_2"), ClientCredentials_PostCredentials("secret_1"), ClientCredentials_PostCredentials("secret_2"))
   pure val pkceChoices: Set[PkceRequirement] = Set(PkceRequirement_PublicClients, PkceRequirement_AllClients)
   pure val scenarioChoices: Set[int] = Set(0, 1, 2, 3, 4)
+  pure val nonceChoices: Set[Option_Nonce] = Set(Option_Nonce_None, Option_Nonce_Some("nonce_1"), Option_Nonce_Some("nonce_2"))
   
   // S256 の code_challenge を code_verifier から計算する
   // Quint 向けの抽象で置換 (具体定義は DSL に保持)
@@ -309,6 +316,46 @@ module session {
   //   出典: saniwa/settings/pkce-all-clients 設計判断
   pure def pkceRequired(settings: OpSettings, authentication: ClientAuthentication): bool = ((authentication == ClientAuthentication_NoAuthentication) or (settings.pkce == PkceRequirement_AllClients))
   
+  // 発行者の識別子かエンドポイントの URI を部品に分ける。解釈できなければ失敗を返す
+  // Quint 向けの抽象で置換 (具体定義は DSL に保持)
+  // 制約 session/server-uri/interpretation: 解釈できない発行者の識別子とエンドポイントは、失敗として返す
+  //   出典: saniwa/config/server-uris 設計判断
+  //   出典: saniwa/redirect-uri/verbatim-text 設計判断
+  pure def parseServerUri(uri: ServerUri): Result_UriParts_UriError = if ((uri == "server_issuer")) Result_UriParts_UriError_Ok({ scheme: "scheme_https", hasAuthority: true, userinfo: Option_UriUserinfo_None, host: "host_op", port: Option_UriPort_None, path: "path_none", query: Option_UriQuery_None, fragment: Option_UriFragment_None }) else if ((uri == "server_authorize")) Result_UriParts_UriError_Ok({ scheme: "scheme_https", hasAuthority: true, userinfo: Option_UriUserinfo_None, host: "host_op", port: Option_UriPort_None, path: "path_authorize", query: Option_UriQuery_None, fragment: Option_UriFragment_None }) else if ((uri == "server_token")) Result_UriParts_UriError_Ok({ scheme: "scheme_https", hasAuthority: true, userinfo: Option_UriUserinfo_None, host: "host_op", port: Option_UriPort_None, path: "path_token", query: Option_UriQuery_None, fragment: Option_UriFragment_None }) else if ((uri == "server_jwks")) Result_UriParts_UriError_Ok({ scheme: "scheme_https", hasAuthority: true, userinfo: Option_UriUserinfo_None, host: "host_op", port: Option_UriPort_None, path: "path_jwks", query: Option_UriQuery_None, fragment: Option_UriFragment_None }) else Result_UriParts_UriError_Err(UriError_Unparseable)
+  
+  // https の URL で、クエリもフラグメントも userinfo も含まないか判定する
+  // 制約 session/server-uri/plain-https: 発行者の識別子とエンドポイントは https の URL で、クエリもフラグメントも userinfo も含まない
+  //   出典: saniwa/config/server-uris 設計判断
+  pure def plainHttpsUri(uri: ServerUri): bool = match parseServerUri(uri) {
+    | Result_UriParts_UriError_Ok(parts) => ((((parts.scheme == "scheme_https") and (parts.query == Option_UriQuery_None)) and (parts.fragment == Option_UriFragment_None)) and (parts.userinfo == Option_UriUserinfo_None))
+    | Result_UriParts_UriError_Err(_) => false
+  }
+  
+  // 設定で渡す発行者の識別子が、https の URL で、クエリもフラグメントも userinfo も含まないか判定する
+  // 制約 session/config/issuer: 発行者の識別子は https の URL で、クエリもフラグメントも userinfo も含まない
+  //   出典: oidc-core/id-token/iss-url OpenID Connect Core 1.0 2 (語なし)
+  //   出典: saniwa/config/checked-at-start 設計判断
+  //   出典: saniwa/config/server-uris 設計判断
+  pure def issuerAllowed(uri: ServerUri): bool = plainHttpsUri(uri)
+  
+  // 設定で渡す ID Token の有効期間が、許す範囲にあるか判定する
+  // 制約 session/config/id-token-lifetime: ID Token の有効期間は、1秒以上とする
+  //   出典: saniwa/id-token/lifetime 設計判断
+  //   出典: saniwa/config/checked-at-start 設計判断
+  pure def idTokenLifetimeAllowed(lifetime: Duration): bool = (lifetime > 0)
+  
+  // 認証リクエストの nonce を、変えずに ID Token の nonce とする
+  // 制約 session/id-token/nonce: 認証リクエストに nonce があれば、同じ値を ID Token に含める
+  //   出典: oidc-core/id-token/nonce OpenID Connect Core 1.0 2 (MUST)
+  //   出典: oidc-core/id-token/nonce-untouched OpenID Connect Core 1.0 2 (SHOULD)
+  pure def nonceClaimOf(code: Code): Option_Nonce = match code.nonce {
+    | Option_Nonce_Some(value) => Option_Nonce_Some(value)
+    | Option_Nonce_None => Option_Nonce_None
+  }
+  
+  // 交換するコードと現在時刻から、ID Token の内容を作る
+  pure def idTokenClaimsOf(code: Code, now: int): IdTokenClaims = { issuer: issuer, subject: code.account, audience: code.client, expiresAt: (now + idTokenLifetime), issuedAt: now, authTime: code.authTime, nonce: nonceClaimOf(code) }
+  
   // client_id と redirect_uri が登録済みか検証し、不正ならリダイレクトしない失敗の理由を返す
   // 制約 session/destination/known-client: client_id が登録済みでなければ、リダイレクトしない
   //   出典: rfc6749/redirect-error/no-automatic-redirect RFC 6749 4.1.2.1 (MUST NOT)
@@ -505,6 +552,8 @@ module session {
   // アカウントの最後の認証時刻を返す。ログインしていなければ現在時刻を返す
   // 制約 session/auth-time/recorded: 最後の認証の時刻を認可コードに記録する
   //   出典: oidc-core/max-age/auth-time-claim OpenID Connect Core 1.0 3.1.2.1 (MUST)
+  //   出典: oidc-core/id-token/auth-time OpenID Connect Core 1.0 2 (REQUIRED)
+  //   出典: saniwa/id-token/auth-time-always 設計判断
   pure def authTimeOf(session: (AccountId -> int), account: AccountId, now: int): int = if (session.keys().contains(account)) session.get(account) else now
   
   // 必要な操作が残っていなければコードを発行し、prompt=none で操作が必要なら失敗にし、それ以外は操作待ちにする
@@ -516,7 +565,7 @@ module session {
   //   出典: oidc-core/authenticate/prompt-none-no-interaction OpenID Connect Core 1.0 3.1.2.3 (MUST NOT)
   //   出典: oidc-core/prompt-none/error-sentence OpenID Connect Core 1.0 3.1.2.1 (語なし)
   pure def authorize(req: AuthRequest, pending: PendingState, ctx: Context, now: int): Authorization = match nextOperation(req, pending, ctx, now) {
-    | Decision_Ready(account) => Authorization_Granted({ account: account, client: req.client, redirectUri: req.redirectUri, codeChallenge: req.codeChallenge, authTime: authTimeOf(ctx.session, account, now), expiresAt: (now + codeLifetime), state: CodeState_Issued })
+    | Decision_Ready(account) => Authorization_Granted({ account: account, client: req.client, redirectUri: req.redirectUri, codeChallenge: req.codeChallenge, nonce: req.nonce, authTime: authTimeOf(ctx.session, account, now), expiresAt: (now + codeLifetime), state: CodeState_Issued })
     | Decision_NeedsOperation(operation) => if (req.prompts.contains(Prompt_None)) Authorization_Rejected(Failure_Redirected(errorFor(operation))) else Authorization_Waiting(pending)
   }
   
@@ -536,11 +585,11 @@ module session {
   // 制約 session/start/authorization-outcome: 認可の結果を、リクエストの状態に対応づける
   //   出典: saniwa/request/authorization-outcome 設計判断
   pure def startRequest(params: StartParams, ctx: Context, now: int, codeId: CodeId, settings: OpSettings): Started = match checkDestination(params.client, params.redirectUri) {
-    | Option_NoRedirectReason_Some(reason) => { request: { browser: params.browser, client: params.client, redirectUri: params.redirectUri, prompts: Set(), maxAge: params.maxAge, idTokenHint: params.idTokenHint, codeChallenge: params.codeChallenge, state: RequestState_Failed(Failure_NotRedirected(reason)) }, code: Option_Code_None }
+    | Option_NoRedirectReason_Some(reason) => { request: { browser: params.browser, client: params.client, redirectUri: params.redirectUri, prompts: Set(), maxAge: params.maxAge, idTokenHint: params.idTokenHint, codeChallenge: params.codeChallenge, nonce: params.nonce, state: RequestState_Failed(Failure_NotRedirected(reason)) }, code: Option_Code_None }
     | Option_NoRedirectReason_None => match parsePrompt(params.prompt) {
-        | Result_Set_Prompt_PromptError_Err(_) => { request: { browser: params.browser, client: params.client, redirectUri: params.redirectUri, prompts: Set(), maxAge: params.maxAge, idTokenHint: params.idTokenHint, codeChallenge: params.codeChallenge, state: RequestState_Failed(Failure_Redirected(RedirectError_InvalidRequest)) }, code: Option_Code_None }
-        | Result_Set_Prompt_PromptError_Ok(prompts) => if (hasPromptConflict(prompts)) { request: { browser: params.browser, client: params.client, redirectUri: params.redirectUri, prompts: prompts, maxAge: params.maxAge, idTokenHint: params.idTokenHint, codeChallenge: params.codeChallenge, state: RequestState_Failed(Failure_Redirected(RedirectError_InvalidRequest)) }, code: Option_Code_None } else if (((params.codeChallenge == Option_CodeChallenge_None) and pkceRequired(settings, registeredClients.get(params.client).authentication))) { request: { browser: params.browser, client: params.client, redirectUri: params.redirectUri, prompts: prompts, maxAge: params.maxAge, idTokenHint: params.idTokenHint, codeChallenge: params.codeChallenge, state: RequestState_Failed(Failure_Redirected(RedirectError_InvalidRequest)) }, code: Option_Code_None } else {
-            val base = { browser: params.browser, client: params.client, redirectUri: params.redirectUri, prompts: prompts, maxAge: params.maxAge, idTokenHint: params.idTokenHint, codeChallenge: params.codeChallenge, state: RequestState_Pending(initialPending) }
+        | Result_Set_Prompt_PromptError_Err(_) => { request: { browser: params.browser, client: params.client, redirectUri: params.redirectUri, prompts: Set(), maxAge: params.maxAge, idTokenHint: params.idTokenHint, codeChallenge: params.codeChallenge, nonce: params.nonce, state: RequestState_Failed(Failure_Redirected(RedirectError_InvalidRequest)) }, code: Option_Code_None }
+        | Result_Set_Prompt_PromptError_Ok(prompts) => if (hasPromptConflict(prompts)) { request: { browser: params.browser, client: params.client, redirectUri: params.redirectUri, prompts: prompts, maxAge: params.maxAge, idTokenHint: params.idTokenHint, codeChallenge: params.codeChallenge, nonce: params.nonce, state: RequestState_Failed(Failure_Redirected(RedirectError_InvalidRequest)) }, code: Option_Code_None } else if (((params.codeChallenge == Option_CodeChallenge_None) and pkceRequired(settings, registeredClients.get(params.client).authentication))) { request: { browser: params.browser, client: params.client, redirectUri: params.redirectUri, prompts: prompts, maxAge: params.maxAge, idTokenHint: params.idTokenHint, codeChallenge: params.codeChallenge, nonce: params.nonce, state: RequestState_Failed(Failure_Redirected(RedirectError_InvalidRequest)) }, code: Option_Code_None } else {
+            val base = { browser: params.browser, client: params.client, redirectUri: params.redirectUri, prompts: prompts, maxAge: params.maxAge, idTokenHint: params.idTokenHint, codeChallenge: params.codeChallenge, nonce: params.nonce, state: RequestState_Pending(initialPending) }
             match authorize(base, initialPending, ctx, now) {
               | Authorization_Waiting(pending) => { request: base.with("state", RequestState_Pending(pending)), code: Option_Code_None }
               | Authorization_Granted(code) => { request: base.with("state", RequestState_Issued(codeId)), code: Option_Code_Some(code) }
@@ -761,7 +810,7 @@ module session {
   //   出典: rfc6749/token-error/invalid-client RFC 6749 5.2 (語なし)
   //   出典: rfc9700/client-auth/enforce RFC 9700 2.5 (SHOULD)
   //   出典: saniwa/exchange/authenticate-before-code 設計判断
-  pure def exchangeCode(code: Code, input: ExchangeInput, now: int, tokenId: TokenId, codeId: CodeId): Result_Granted_ExchangeError = if (clientAuthenticated(input.client, input.credentials)) if (replayDetected(code)) Result_Granted_ExchangeError_Err(ExchangeError_CodeReplayed) else if ((((clientMatches(code, input.client) and redirectMatches(code, input.redirectUri)) and verifierMatches(code, input.verifier)) and notExpired(code, now))) Result_Granted_ExchangeError_Ok({ code: code.with("state", CodeState_Used(tokenId)), token: { code: codeId, account: code.account, client: code.client, state: TokenState_Active } }) else Result_Granted_ExchangeError_Err(ExchangeError_InvalidGrant) else Result_Granted_ExchangeError_Err(ExchangeError_InvalidClient)
+  pure def exchangeCode(code: Code, input: ExchangeInput, now: int, tokenId: TokenId, codeId: CodeId): Result_Granted_ExchangeError = if (clientAuthenticated(input.client, input.credentials)) if (replayDetected(code)) Result_Granted_ExchangeError_Err(ExchangeError_CodeReplayed) else if ((((clientMatches(code, input.client) and redirectMatches(code, input.redirectUri)) and verifierMatches(code, input.verifier)) and notExpired(code, now))) Result_Granted_ExchangeError_Ok({ code: code.with("state", CodeState_Used(tokenId)), token: { code: codeId, account: code.account, client: code.client, idToken: idTokenClaimsOf(code, now), state: TokenState_Active } }) else Result_Granted_ExchangeError_Err(ExchangeError_InvalidGrant) else Result_Granted_ExchangeError_Err(ExchangeError_InvalidClient)
   
   // コードから発行したトークンをすべて失効させる
   // 制約 session/code/revoke-tokens: 再提示されたコードから発行したトークンを失効させる
@@ -838,9 +887,10 @@ module session {
       | Option_CodeVerifier_Some(value) => Option_CodeChallenge_Some(s256Challenge(value))
       | Option_CodeVerifier_None => Option_CodeChallenge_None
     }).oneOf()
+    nondet nonce = nonceChoices.oneOf()
     nondet codeId = codeIds.oneOf()
     val ctx = { accounts: accounts, session: if (sessions.keys().contains(browser)) sessions.get(browser) else Map(), consents: consents }
-    val started = startRequest({ browser: browser, client: client, redirectUri: uri, prompt: raw, maxAge: maxAge, idTokenHint: hint, codeChallenge: challenge }, ctx, clock, codeId, settings)
+    val started = startRequest({ browser: browser, client: client, redirectUri: uri, prompt: raw, maxAge: maxAge, idTokenHint: hint, codeChallenge: challenge, nonce: nonce }, ctx, clock, codeId, settings)
     all {
       requests' = requests.put(rid, started.request),
       match started.code {
@@ -1476,6 +1526,20 @@ module session {
     | RequestState_Failed(_) => true
   })))
   
+  // 制約 session/invariant/id-token-bound: ID Token の内容は、発行者、コードを発行した利用者、交換したクライアント、利用者を認証した時刻、認証リクエストの nonce と一致する。発行時刻は交換の時刻で、有効期限はその後である
+  //   出典: oidc-core/id-token/iss OpenID Connect Core 1.0 2 (REQUIRED)
+  //   出典: oidc-core/id-token/sub OpenID Connect Core 1.0 2 (REQUIRED)
+  //   出典: oidc-core/id-token/aud OpenID Connect Core 1.0 2 (MUST)
+  //   出典: oidc-core/id-token/exp OpenID Connect Core 1.0 2 (REQUIRED)
+  //   出典: oidc-core/id-token/iat OpenID Connect Core 1.0 2 (REQUIRED)
+  //   出典: oidc-core/id-token/auth-time OpenID Connect Core 1.0 2 (REQUIRED)
+  //   出典: oidc-core/id-token/nonce OpenID Connect Core 1.0 2 (MUST)
+  //   出典: oidc-core/id-token/nonce-untouched OpenID Connect Core 1.0 2 (SHOULD)
+  //   出典: oidc-core/max-age/auth-time-claim OpenID Connect Core 1.0 3.1.2.1 (MUST)
+  //   出典: saniwa/id-token/kept-with-token 設計判断
+  //   出典: saniwa/id-token/auth-time-always 設計判断
+  val idTokenBound = grants.forall(grant => issuances.exists(issuance => ((((((((issuance.code == grant.code) and (tokens.get(grant.token).idToken.issuer == issuer)) and (tokens.get(grant.token).idToken.subject == issuance.account)) and (tokens.get(grant.token).idToken.audience == grant.client)) and (tokens.get(grant.token).idToken.authTime == issuance.authTime)) and (tokens.get(grant.token).idToken.nonce == requests.get(issuance.request).nonce)) and (tokens.get(grant.token).idToken.issuedAt == grant.at)) and (tokens.get(grant.token).idToken.expiresAt == (grant.at + idTokenLifetime)))))
+  
   val allInvariants = and {
     consentRequired,
     loginPromptHonored,
@@ -1499,6 +1563,7 @@ module session {
     grantAuthenticated,
     revokedOnlyByAuthenticated,
     pkceEnforced,
+    idTokenBound,
   }
   
   // prompt=none でコードを発行できる
@@ -1682,4 +1747,7 @@ module session {
         | Failure_NotRedirected(_) => false
       }
   })))
+  
+  // 認証より後の時刻に、nonce を含む ID Token を発行できる
+  val reachIdTokenNonce = grants.exists(grant => ((tokens.get(grant.token).idToken.nonce != Option_Nonce_None) and (tokens.get(grant.token).idToken.authTime < tokens.get(grant.token).idToken.issuedAt)))
 }

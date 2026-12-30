@@ -1,8 +1,8 @@
 # session: 規格の要求と制約の対応
 
 - 形式: saniwa-trace/2
-- ハッシュ: sha256:be04e1236eecbd3d8a77c2fd3d392ffeec736e3360bb8f16b30b857f5e5fb97b
-- 要求 136 件、設計判断 54 件、制約 142 件、不変条件 22 件、変異 33 件
+- ハッシュ: sha256:4f4427cb5636a62778f977b21f23d4b63748b75815757089f2c3b4c6bc647c95
+- 要求 148 件、設計判断 60 件、制約 155 件、不変条件 23 件、変異 35 件
 - 引用は、原文を取得して照合した結果を quoteVerified に記録している
 
 ## 要求
@@ -206,6 +206,173 @@
 - 検出する変異:
   - ignoreHint: id_token_hint と異なるアカウントを拒否しない (不変条件 hintHonored)
 
+#### oidc-core/id-token/aud: aud に、要求したクライアントの client_id を含める
+
+- 強さ: MUST (必須)
+- 主体: 明示なし
+- 条件: ID Token の aud
+- 節: 2 https://openid.net/specs/openid-connect-core-1_0.html#IDToken
+- 引用: It MUST contain the OAuth 2.0 client_id of the Relying Party as an audience value. (原文を取得して照合した)
+- 未対応: 制約が無い。理由: aud は、コードが持つ client_id の代入で、条件を持たないため、制約は無い。交換したクライアントとの一致を、不変条件 (idTokenBound) で確認する。
+- 適用する制約:
+  - なし
+- 確認する不変条件:
+  - session/invariant/id-token-bound ID Token の内容は、発行者、コードを発行した利用者、交換したクライアント、利用者を認証した時刻、認証リクエストの nonce と一致する。発行時刻は交換の時刻で、有効期限はその後である [idTokenBound]。要求どおりに適用する
+- 検出する変異:
+  - authTimeFromExchange: ID Token の auth_time を、認証の時刻ではなく交換の時刻にする (不変条件 idTokenBound)
+  - dropNonce: 認証リクエストに nonce があっても、ID Token に含めない (不変条件 idTokenBound)
+
+#### oidc-core/id-token/auth-time: auth_time は利用者を認証した時刻とする
+
+- 強さ: REQUIRED (必須)
+- 主体: 明示なし
+- 条件: max_age を使うか、auth_time を必須の Claim として要求したとき
+- 節: 2 https://openid.net/specs/openid-connect-core-1_0.html#IDToken
+- 引用: When a max_age request is made or when auth_time is requested as an Essential Claim, then this Claim is REQUIRED; otherwise, its inclusion is OPTIONAL. (原文を取得して照合した)
+- 適用する制約:
+  - session/auth-time/recorded 最後の認証の時刻を認可コードに記録する [条件、関数 authTimeOf]。要求の一部だけを適用する。理由: 認可コードに記録する認証時刻だけを扱う。ID Token へ写すのは idTokenClaimsOf である。
+- 確認する不変条件:
+  - session/invariant/id-token-bound ID Token の内容は、発行者、コードを発行した利用者、交換したクライアント、利用者を認証した時刻、認証リクエストの nonce と一致する。発行時刻は交換の時刻で、有効期限はその後である [idTokenBound]。要求どおりに適用する
+- 検出する変異:
+  - authTimeFromExchange: ID Token の auth_time を、認証の時刻ではなく交換の時刻にする (不変条件 idTokenBound)
+  - dropNonce: 認証リクエストに nonce があっても、ID Token に含めない (不変条件 idTokenBound)
+
+#### oidc-core/id-token/exp: ID Token に有効期限を含める
+
+- 強さ: REQUIRED (必須)
+- 主体: 明示なし
+- 条件: ID Token の exp
+- 節: 2 https://openid.net/specs/openid-connect-core-1_0.html#IDToken
+- 引用: REQUIRED. Expiration time on or after which the ID Token MUST NOT be accepted (原文を取得して照合した)
+- 適用する制約:
+  - session/id-token/lifetime ID Token の有効期間を1時間とする [定数、定数 idTokenLifetime]。要求どおりに適用する
+- 確認する不変条件:
+  - session/invariant/id-token-bound ID Token の内容は、発行者、コードを発行した利用者、交換したクライアント、利用者を認証した時刻、認証リクエストの nonce と一致する。発行時刻は交換の時刻で、有効期限はその後である [idTokenBound]。要求どおりに適用する
+- 検出する変異:
+  - authTimeFromExchange: ID Token の auth_time を、認証の時刻ではなく交換の時刻にする (不変条件 idTokenBound)
+  - dropNonce: 認証リクエストに nonce があっても、ID Token に含めない (不変条件 idTokenBound)
+
+#### oidc-core/id-token/iat: ID Token に発行時刻を含める
+
+- 強さ: REQUIRED (必須)
+- 主体: 明示なし
+- 条件: ID Token の iat
+- 節: 2 https://openid.net/specs/openid-connect-core-1_0.html#IDToken
+- 引用: REQUIRED. Time at which the JWT was issued. (原文を取得して照合した)
+- 未対応: 制約が無い。理由: iat は、交換の時刻の代入で、条件を持たないため、制約は無い。交換の時刻との一致を、不変条件 (idTokenBound) で確認する。
+- 適用する制約:
+  - なし
+- 確認する不変条件:
+  - session/invariant/id-token-bound ID Token の内容は、発行者、コードを発行した利用者、交換したクライアント、利用者を認証した時刻、認証リクエストの nonce と一致する。発行時刻は交換の時刻で、有効期限はその後である [idTokenBound]。要求どおりに適用する
+- 検出する変異:
+  - authTimeFromExchange: ID Token の auth_time を、認証の時刻ではなく交換の時刻にする (不変条件 idTokenBound)
+  - dropNonce: 認証リクエストに nonce があっても、ID Token に含めない (不変条件 idTokenBound)
+
+#### oidc-core/id-token/iss: ID Token に発行者の識別子を含める
+
+- 強さ: REQUIRED (必須)
+- 主体: 明示なし
+- 条件: ID Token の iss
+- 節: 2 https://openid.net/specs/openid-connect-core-1_0.html#IDToken
+- 引用: REQUIRED. Issuer Identifier for the Issuer of the response. (原文を取得して照合した)
+- 適用する制約:
+  - session/config/issuer-value 発行者の識別子を、配備ごとに1つ決める [定数、定数 issuer]。要求どおりに適用する
+- 確認する不変条件:
+  - session/invariant/id-token-bound ID Token の内容は、発行者、コードを発行した利用者、交換したクライアント、利用者を認証した時刻、認証リクエストの nonce と一致する。発行時刻は交換の時刻で、有効期限はその後である [idTokenBound]。要求どおりに適用する
+- 検出する変異:
+  - authTimeFromExchange: ID Token の auth_time を、認証の時刻ではなく交換の時刻にする (不変条件 idTokenBound)
+  - dropNonce: 認証リクエストに nonce があっても、ID Token に含めない (不変条件 idTokenBound)
+
+#### oidc-core/id-token/iss-url: iss は https の URL で、クエリとフラグメントを含まない
+
+- 強さ: 語なし (記述)
+- 主体: 明示なし
+- 条件: ID Token の iss
+- 節: 2 https://openid.net/specs/openid-connect-core-1_0.html#IDToken
+- 引用: The iss value is a case-sensitive URL using the https scheme that contains scheme, host, and optionally, port number and path components and no query or fragment components. (原文を取得して照合した)
+- 適用する制約:
+  - session/config/issuer 発行者の識別子は https の URL で、クエリもフラグメントも userinfo も含まない [条件、関数 issuerAllowed]。要求どおりに適用する
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
+
+#### oidc-core/id-token/nonce: 認証リクエストの nonce を ID Token に含める
+
+- 強さ: MUST (必須)
+- 主体: OP
+- 条件: 認証リクエストに nonce があるとき
+- 節: 2 https://openid.net/specs/openid-connect-core-1_0.html#IDToken
+- 引用: If present in the Authentication Request, Authorization Servers MUST include a nonce Claim in the ID Token with the Claim Value being the nonce value sent in the Authentication Request. (原文を取得して照合した)
+- 適用する制約:
+  - session/id-token/nonce 認証リクエストに nonce があれば、同じ値を ID Token に含める [分岐の腕、関数 nonceClaimOf]。要求どおりに適用する
+- 確認する不変条件:
+  - session/invariant/id-token-bound ID Token の内容は、発行者、コードを発行した利用者、交換したクライアント、利用者を認証した時刻、認証リクエストの nonce と一致する。発行時刻は交換の時刻で、有効期限はその後である [idTokenBound]。要求どおりに適用する
+- 検出する変異:
+  - authTimeFromExchange: ID Token の auth_time を、認証の時刻ではなく交換の時刻にする (不変条件 idTokenBound)
+  - dropNonce: 認証リクエストに nonce があっても、ID Token に含めない (不変条件 idTokenBound)
+
+#### oidc-core/id-token/nonce-untouched: nonce の値に他の処理をしない
+
+- 強さ: SHOULD (推奨)
+- 主体: OP
+- 条件: nonce を受け取ったとき
+- 節: 2 https://openid.net/specs/openid-connect-core-1_0.html#IDToken
+- 引用: Authorization Servers SHOULD perform no other processing on nonce values used. (原文を取得して照合した)
+- 適用する制約:
+  - session/id-token/nonce 認証リクエストに nonce があれば、同じ値を ID Token に含める [分岐の腕、関数 nonceClaimOf]。要求どおりに適用する
+- 確認する不変条件:
+  - session/invariant/id-token-bound ID Token の内容は、発行者、コードを発行した利用者、交換したクライアント、利用者を認証した時刻、認証リクエストの nonce と一致する。発行時刻は交換の時刻で、有効期限はその後である [idTokenBound]。要求どおりに適用する
+- 検出する変異:
+  - authTimeFromExchange: ID Token の auth_time を、認証の時刻ではなく交換の時刻にする (不変条件 idTokenBound)
+  - dropNonce: 認証リクエストに nonce があっても、ID Token に含めない (不変条件 idTokenBound)
+
+#### oidc-core/id-token/signed: ID Token に署名する
+
+- 強さ: MUST (必須)
+- 主体: 明示なし
+- 条件: ID Token を発行するとき
+- 節: 2 https://openid.net/specs/openid-connect-core-1_0.html#IDToken
+- 引用: ID Tokens MUST be signed using JWS (原文を取得して照合した)
+- 未対応: 制約と不変条件が無い。理由: 署名はプラグインが行う。モデルは ID Token の内容までを扱い、署名した文字列を持たないため、制約も不変条件も無い。
+- 適用する制約:
+  - なし
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
+
+#### oidc-core/id-token/sub: ID Token に利用者の識別子を含める
+
+- 強さ: REQUIRED (必須)
+- 主体: 明示なし
+- 条件: ID Token の sub
+- 節: 2 https://openid.net/specs/openid-connect-core-1_0.html#IDToken
+- 引用: REQUIRED. Subject Identifier. (原文を取得して照合した)
+- 未対応: 制約が無い。理由: sub は、コードが持つアカウントの識別子の代入で、条件を持たないため、制約は無い。コードを発行した利用者との一致を、不変条件 (idTokenBound) で確認する。
+- 適用する制約:
+  - なし
+- 確認する不変条件:
+  - session/invariant/id-token-bound ID Token の内容は、発行者、コードを発行した利用者、交換したクライアント、利用者を認証した時刻、認証リクエストの nonce と一致する。発行時刻は交換の時刻で、有効期限はその後である [idTokenBound]。要求どおりに適用する
+- 検出する変異:
+  - authTimeFromExchange: ID Token の auth_time を、認証の時刻ではなく交換の時刻にする (不変条件 idTokenBound)
+  - dropNonce: 認証リクエストに nonce があっても、ID Token に含めない (不変条件 idTokenBound)
+
+#### oidc-core/id-token/sub-length: sub は255文字以下の ASCII とする
+
+- 強さ: MUST NOT (必須)
+- 主体: 明示なし
+- 条件: ID Token の sub
+- 節: 2 https://openid.net/specs/openid-connect-core-1_0.html#IDToken
+- 引用: It MUST NOT exceed 255 ASCII (原文を取得して照合した)
+- 未対応: 制約と不変条件が無い。理由: アカウントの識別子は、OP を組み込む側が作る。識別子の型は長さと文字集合の制約を持てないため、255文字以下の ASCII であることを確かめる制約も不変条件も無い。
+- 適用する制約:
+  - なし
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
+
 #### oidc-core/max-age/auth-time-claim: max_age を使うとき ID Token に auth_time を含める
 
 - 強さ: MUST (必須)
@@ -213,13 +380,13 @@
 - 条件: max_age を使うとき
 - 節: 3.1.2.1 https://openid.net/specs/openid-connect-core-1_0.html#AuthRequest
 - 引用: When max_age is used, the ID Token returned MUST include an auth_time Claim Value (原文を取得して照合した)
-- 未対応: 不変条件が無い。理由: ID Token を生成しないため、auth_time が含まれることを確認する不変条件は無い。認可コードに認証時刻を記録することまでを扱う。
 - 適用する制約:
-  - session/auth-time/recorded 最後の認証の時刻を認可コードに記録する [条件、関数 authTimeOf]。要求の一部だけを適用する。理由: 認可コードに認証時刻を記録するだけで、ID Token の auth_time は生成しない。
+  - session/auth-time/recorded 最後の認証の時刻を認可コードに記録する [条件、関数 authTimeOf]。要求の一部だけを適用する。理由: 認可コードに記録する認証時刻だけを扱う。ID Token へ写すのは idTokenClaimsOf である。
 - 確認する不変条件:
-  - なし
+  - session/invariant/id-token-bound ID Token の内容は、発行者、コードを発行した利用者、交換したクライアント、利用者を認証した時刻、認証リクエストの nonce と一致する。発行時刻は交換の時刻で、有効期限はその後である [idTokenBound]。要求どおりに適用する
 - 検出する変異:
-  - なし
+  - authTimeFromExchange: ID Token の auth_time を、認証の時刻ではなく交換の時刻にする (不変条件 idTokenBound)
+  - dropNonce: 認証リクエストに nonce があっても、ID Token に含めない (不変条件 idTokenBound)
 
 #### oidc-core/max-age/reauthenticate: max_age を超えたら再認証を試みる
 
@@ -249,6 +416,21 @@
   - session/invariant/max-age-zero-authenticated max_age=0 のとき、そのリクエスト内の認証なしにコードを発行しない [maxAgeZeroAuthenticated]。要求どおりに適用する
 - 検出する変異:
   - maxAgeZeroIgnored: max_age=0 を prompt=login と同じ扱いにしない (不変条件 maxAgeZeroAuthenticated)
+
+#### oidc-core/op/rs256: RS256 での署名に対応する
+
+- 強さ: MUST (必須)
+- 主体: OP
+- 条件: ID Token に署名しない登録だけを許す OP を除く
+- 節: 15.1 https://openid.net/specs/openid-connect-core-1_0.html#ServerMTI
+- 引用: OPs MUST support signing ID Tokens with the RSA SHA-256 algorithm (原文を取得して照合した)
+- 未対応: 制約と不変条件が無い。理由: 署名はプラグインが行うため、署名のアルゴリズムを定める制約も不変条件も無い。
+- 適用する制約:
+  - なし
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
 
 #### oidc-core/prompt-consent/ask: prompt=consent で同意を求める
 
@@ -2330,7 +2512,22 @@
 - 理由: 登録済みのクライアントとコードの有効期間は、配備ごとに設定で渡す。規格の規則はこれらの値が正しいことを前提にする。規則に反する値で動かすと、検査した性質が成り立たないため、起動のときに確かめて拒否する。
 - 根拠にする制約:
   - session/config/code-lifetime 認可コードの有効期間は、1秒以上10分以下とする
+  - session/config/id-token-lifetime ID Token の有効期間は、1秒以上とする
+  - session/config/issuer 発行者の識別子は https の URL で、クエリもフラグメントも userinfo も含まない
   - session/config/registered-clients 登録時の規則に反するクライアントを、設定で受け付けない
+- 根拠にする不変条件:
+  - なし
+
+### saniwa/config/server-uris: 発行者の識別子とエンドポイントは、設定で渡す
+
+- 理由: 発行者の識別子とエンドポイントの URL は配備ごとに異なる。URL の文字列を組み立てる規則は持たず、完成した URL を渡す。https で、userinfo とフラグメントを含まないことを、起動のときに確かめる。
+- 関係する要求: oidc-core/id-token/iss-url
+- 根拠にする制約:
+  - session/config/issuer 発行者の識別子は https の URL で、クエリもフラグメントも userinfo も含まない
+  - session/config/issuer-value 発行者の識別子を、配備ごとに1つ決める
+  - session/server-uri/absolute 発行者の識別子とエンドポイントは、絶対 URI として解釈できる文字列である
+  - session/server-uri/interpretation 解釈できない発行者の識別子とエンドポイントは、失敗として返す
+  - session/server-uri/plain-https 発行者の識別子とエンドポイントは https の URL で、クエリもフラグメントも userinfo も含まない
 - 根拠にする不変条件:
   - なし
 
@@ -2360,6 +2557,33 @@
 - 根拠にする不変条件:
   - session/invariant/replay-revokes-tokens 認証に成功したクライアントが再提示したコードのトークンは有効でない
   - session/invariant/revoked-only-by-authenticated クライアント認証に失敗したコードの再提示で、トークンを失効させない
+
+### saniwa/id-token/auth-time-always: auth_time は、max_age の有無によらず ID Token に含める
+
+- 理由: max_age が無いときに含めるかは任意である。常に含めれば、含める条件の誤りが起きず、クライアントは認証の新しさをいつでも確かめられる。
+- 関係する要求: oidc-core/id-token/auth-time、oidc-core/max-age/auth-time-claim
+- 根拠にする制約:
+  - session/auth-time/recorded 最後の認証の時刻を認可コードに記録する
+- 根拠にする不変条件:
+  - session/invariant/id-token-bound ID Token の内容は、発行者、コードを発行した利用者、交換したクライアント、利用者を認証した時刻、認証リクエストの nonce と一致する。発行時刻は交換の時刻で、有効期限はその後である
+
+### saniwa/id-token/kept-with-token: ID Token の内容は、交換で作るアクセストークンの記録に持たせる
+
+- 理由: 交換の結果は、次の状態に保存したトークンの記録から読む。ID Token の内容を同じ記録に持たせると、どのコードと認証から作ったかを検査できる。署名した文字列は保存しない。署名は、内容が決まった後にプラグインが行う。
+- 根拠にする制約:
+  - なし
+- 根拠にする不変条件:
+  - session/invariant/id-token-bound ID Token の内容は、発行者、コードを発行した利用者、交換したクライアント、利用者を認証した時刻、認証リクエストの nonce と一致する。発行時刻は交換の時刻で、有効期限はその後である
+
+### saniwa/id-token/lifetime: ID Token の有効期間は、設定で渡し、既定を1時間とする
+
+- 理由: Core は exp の値を定めない。ID Token の有効期間は、クライアントとの間で認証の結果を受け渡すのに足りればよい。利用者のセッションの長さとは関係しない。0秒では受け取った時点で無効になるため、1秒以上とする。
+- 関係する要求: oidc-core/id-token/exp
+- 根拠にする制約:
+  - session/config/id-token-lifetime ID Token の有効期間は、1秒以上とする
+  - session/id-token/lifetime ID Token の有効期間を1時間とする
+- 根拠にする不変条件:
+  - なし
 
 ### saniwa/login/known-account-only: 登録済みのアカウントだけがログインできる
 
@@ -2415,6 +2639,16 @@
 - 根拠にする不変条件:
   - なし
 
+### saniwa/model/oidc-representatives: ID Token と HTTP の応答に使う文字列を、代表値で検査する
+
+- 理由: 規則は、これらの文字列を等価比較するか、そのまま写すだけである。一致する値と一致しない値があれば、判定の分岐をすべて通る。
+- 根拠にする制約:
+  - session/model/nonce-representatives nonce を代表値で検査する
+  - session/model/server-uri-parse-table 発行者の識別子とエンドポイントの解釈を、既定の設定の URI と部品の対応表に置き換える
+  - session/model/server-uri-representatives 発行者の識別子とエンドポイントを代表値で検査する
+- 根拠にする不変条件:
+  - なし
+
 ### saniwa/model/prompt-representatives: prompt の文字列を代表値で検査する
 
 - 理由: Quint は文字列の分解を直接表せないため、検査には代表値の入力と結果の対応表を使う。代表値の対応表が具体定義と一致することは、モデル検査の外で検証する。
@@ -2465,6 +2699,15 @@
   - session/hint/absent-no-mismatch id_token_hint が無ければ、不一致としない
   - session/max-age/absent-keeps-prompts max_age が無ければ、prompt を変えない
   - session/max-age/absent-not-expired max_age が無ければ、期限切れとしない
+- 根拠にする不変条件:
+  - なし
+
+### saniwa/parameter/bounds: nonce は1文字以上512文字以下の ASCII とする
+
+- 理由: 保存する値の大きさに上限を設ける。規格は nonce の長さの上限を定めない。空の値は、パラメーターが無いものとして扱う。
+- 関係する要求: oidc-core/id-token/nonce
+- 根拠にする制約:
+  - session/nonce/format nonce は1文字以上512文字以下の ASCII の文字列である
 - 根拠にする不変条件:
   - なし
 
@@ -2635,6 +2878,7 @@
 - 理由: redirect_uri の規則は、文字列の前方一致や正規表現で判定せず、解釈した部品 (スキーム、権限部の有無、userinfo、ホスト、ポート、パス、クエリ、フラグメント) で判定する。解釈は外部関数に委ね、失敗を返せるものとする。
 - 根拠にする制約:
   - session/redirect-uri/interpret redirect_uri を元の文字列の部分文字列に分ける。構文に合わない文字列と、パーセントエンコードを含むホストと、小文字でないスキームとホストと、末尾のドットで終わるホストと、ホストの無い http は失敗とする
+  - session/server-uri/interpret 発行者の識別子とエンドポイントの URI を、redirect_uri と同じ契約で部品に分ける
   - session/uri-parts/fragment URI のフラグメントは ASCII の文字列である
   - session/uri-parts/host URI のホストは ASCII の文字列である
   - session/uri-parts/host-label ホストを区切った要素は ASCII の文字列である
@@ -2657,6 +2901,8 @@
   - session/redirect-uri/interpretation 解釈できない redirect_uri は、失敗として返す
   - session/redirect-uri/unparseable-no-match 解釈できない redirect_uri は、ループバックにも、ポート以外が一致するものにも当たらない
   - session/registration/uri-interpretable redirect_uri は、絶対 URI として解釈でき、スキームとホストが小文字で、http と https ではホストを持つ
+  - session/server-uri/interpret 発行者の識別子とエンドポイントの URI を、redirect_uri と同じ契約で部品に分ける
+  - session/server-uri/interpretation 解釈できない発行者の識別子とエンドポイントは、失敗として返す
 - 根拠にする不変条件:
   - なし
 
@@ -2783,6 +3029,8 @@
 
 - 公開する関数:
   - codeLifetimeAllowed
+  - idTokenLifetimeAllowed
+  - issuerAllowed
   - registeredClientsAllowed
   - registrationFindings
 - 数えなくなった制約:
@@ -2792,7 +3040,12 @@
 
 OP が主体か主体が明示されていない必須の要求のうち、適用する制約か確認する不変条件が無いものを、理由つきで載せる。
 
-- oidc-core/max-age/auth-time-claim: 不変条件が無い。ID Token を生成しないため、auth_time が含まれることを確認する不変条件は無い。認可コードに認証時刻を記録することまでを扱う。
+- oidc-core/id-token/aud: 制約が無い。aud は、コードが持つ client_id の代入で、条件を持たないため、制約は無い。交換したクライアントとの一致を、不変条件 (idTokenBound) で確認する。
+- oidc-core/id-token/iat: 制約が無い。iat は、交換の時刻の代入で、条件を持たないため、制約は無い。交換の時刻との一致を、不変条件 (idTokenBound) で確認する。
+- oidc-core/id-token/signed: 制約と不変条件が無い。署名はプラグインが行う。モデルは ID Token の内容までを扱い、署名した文字列を持たないため、制約も不変条件も無い。
+- oidc-core/id-token/sub: 制約が無い。sub は、コードが持つアカウントの識別子の代入で、条件を持たないため、制約は無い。コードを発行した利用者との一致を、不変条件 (idTokenBound) で確認する。
+- oidc-core/id-token/sub-length: 制約と不変条件が無い。アカウントの識別子は、OP を組み込む側が作る。識別子の型は長さと文字集合の制約を持てないため、255文字以下の ASCII であることを確かめる制約も不変条件も無い。
+- oidc-core/op/rs256: 制約と不変条件が無い。署名はプラグインが行うため、署名のアルゴリズムを定める制約も不変条件も無い。
 - oidc-core/prompt-consent/error-if-cannot: 不変条件が無い。同意を得られない場合のうち、利用者の取り消しだけを access_denied で失敗にする (cancelRequest)。prompt=consent は prompt=none と併用できず、この併用は invalid_request で拒否する。取り消しで失敗することを確認する不変条件は無く、到達確認 (reachCancelled) で到達できることだけを確認する。
 - oidc-core/prompt-login/error-if-cannot: 不変条件が無い。再認証できない場合のうち、利用者の取り消しは access_denied で失敗にし (cancelRequest)、id_token_hint と異なるアカウントでのログインは login_required で失敗にする (hintMismatch と settle)。prompt=login は prompt=none と併用できず、この併用は invalid_request で拒否する。これらの失敗を確認する不変条件は無く、到達確認 (reachCancelled、reachHintMismatch、reachConflictRejected) で到達できることだけを確認する。
 - oidc-core/prompt-select-account/error-if-cannot: 不変条件が無い。選択を得られない場合のうち、利用者の取り消しだけを access_denied で失敗にする (cancelRequest)。prompt=select_account は prompt=none と併用できず、この併用は invalid_request で拒否する。取り消しで失敗することを確認する不変条件は無く、到達確認 (reachCancelled) で到達できることだけを確認する。

@@ -2,6 +2,7 @@ import { configRule, defineModule } from "../../src/dsl/core.ts";
 import { fnAbstractions, typeAbstractions } from "./abstractions.ts";
 import { decisions } from "./decisions.ts";
 import { documents } from "./documents.ts";
+import { idTokenLifetime, idTokenLifetimeAllowed, issuer, issuerAllowed } from "./id-token.ts";
 import { invariants, reaches } from "./invariants.ts";
 import { loopbackHosts, redirectUriFindings, registeredClients, registeredClientsAllowed, registrationFindings } from "./redirect-uri.ts";
 import { requirements } from "./requirements.ts";
@@ -27,11 +28,16 @@ export const sessionModule = defineModule({
   notApplied: notAppliedRequirements,
   types: allTypes,
   externs,
-  consts: [codeLifetime, registeredClients, loopbackHosts, initialPending, ...universeConsts],
+  consts: [codeLifetime, issuer, idTokenLifetime, registeredClients, loopbackHosts, initialPending, ...universeConsts],
   fns: ruleFns,
   publicFns: [registrationFindings],
   ruleSets: [redirectUriFindings, registrationFindings],
-  configRules: [configRule(codeLifetime, codeLifetimeAllowed), configRule(registeredClients, registeredClientsAllowed)],
+  configRules: [
+    configRule(codeLifetime, codeLifetimeAllowed),
+    configRule(registeredClients, registeredClientsAllowed),
+    configRule(issuer, issuerAllowed),
+    configRule(idTokenLifetime, idTokenLifetimeAllowed),
+  ],
   vars: stateVars,
   init: initialization,
   actions,
@@ -79,4 +85,5 @@ export const reachesWithoutDepth: readonly string[] = [
   "reachSelectLoginConsent",
   "reachMaxAgeHint",
   "reachLoginHint",
+  "reachIdTokenNonce",
 ];

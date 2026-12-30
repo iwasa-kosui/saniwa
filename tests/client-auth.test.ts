@@ -53,6 +53,7 @@ describe("コードの交換とクライアント認証の順序", () => {
       client: "c1",
       redirectUri: uri,
       codeChallenge: tag("Some", run("s256Challenge", [verifier])),
+      nonce: tag("None"),
       authTime: 0,
       expiresAt: 2,
       state,
@@ -125,7 +126,7 @@ describe("PKCE の設定", () => {
   });
 
   const start = (client: string, redirectUri: string, codeChallenge: Value, pkce: string): string => {
-    const params = record({ browser: "b1", client, redirectUri, prompt: "none", maxAge: tag("None"), idTokenHint: tag("None"), codeChallenge });
+    const params = record({ browser: "b1", client, redirectUri, prompt: "none", maxAge: tag("None"), idTokenHint: tag("None"), codeChallenge, nonce: tag("None") });
     const ctx = record({
       accounts: { kind: "set", items: ["a1"] },
       session: { kind: "map", entries: [["a1", 0]] },
@@ -151,7 +152,7 @@ describe("PKCE の設定", () => {
   it("code_challenge と code_verifier は、両方あって一致するか、両方無いときだけ受け付ける", () => {
     const matches = (codeChallenge: Value, presented: Value) =>
       run("verifierMatches", [
-        record({ account: "a1", client: "c1", redirectUri: uri, codeChallenge, authTime: 0, expiresAt: 2, state: tag("Issued") }),
+        record({ account: "a1", client: "c1", redirectUri: uri, codeChallenge, nonce: tag("None"), authTime: 0, expiresAt: 2, state: tag("Issued") }),
         presented,
       ]);
     expect(matches(challenge, tag("Some", verifier))).toBe(true);

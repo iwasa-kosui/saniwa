@@ -18,7 +18,7 @@ import {
   unitT,
   applies,
 } from "../../src/dsl/core.ts";
-import { clientSecretBounds, durationRange, promptBounds, uriParts } from "./decisions.ts";
+import { clientSecretBounds, durationRange, parameterBounds, promptBounds, serverUris, uriParts } from "./decisions.ts";
 import { pkceS256, pkceVerifierFormat, rfc6749RedirectAbsolute } from "./requirements.ts";
 
 export const AccountId = defineId("AccountId");
@@ -82,6 +82,23 @@ export const ClientSecret = defineString("ClientSecret", {
     id: "session/client-secret/format",
     title: "client_secret は1文字以上256文字以下の ASCII の文字列である",
     basis: [byDecision(clientSecretBounds)],
+  },
+});
+export const Nonce = defineString("Nonce", {
+  charset: "ascii",
+  minLength: 1,
+  maxLength: 512,
+  constraint: {
+    id: "session/nonce/format",
+    title: "nonce は1文字以上512文字以下の ASCII の文字列である",
+    basis: [byDecision(parameterBounds)],
+  },
+});
+export const ServerUri = defineUri("ServerUri", {
+  constraint: {
+    id: "session/server-uri/absolute",
+    title: "発行者の識別子とエンドポイントは、絶対 URI として解釈できる文字列である",
+    basis: [byDecision(serverUris)],
   },
 });
 export const AsciiBytes = defineBytes("AsciiBytes", {});
@@ -212,6 +229,7 @@ export const AuthRequest = defineRecord("AuthRequest", {
   maxAge: optionOf(Duration),
   idTokenHint: optionOf(AccountId),
   codeChallenge: optionOf(CodeChallenge),
+  nonce: optionOf(Nonce),
   state: RequestState,
 });
 
@@ -223,6 +241,7 @@ export const StartParams = defineRecord("StartParams", {
   maxAge: optionOf(Duration),
   idTokenHint: optionOf(AccountId),
   codeChallenge: optionOf(CodeChallenge),
+  nonce: optionOf(Nonce),
 });
 
 export const Code = defineRecord("Code", {
@@ -230,15 +249,27 @@ export const Code = defineRecord("Code", {
   client: ClientId,
   redirectUri: RedirectUri,
   codeChallenge: optionOf(CodeChallenge),
+  nonce: optionOf(Nonce),
   authTime: intT,
   expiresAt: intT,
   state: CodeState,
+});
+
+export const IdTokenClaims = defineRecord("IdTokenClaims", {
+  issuer: ServerUri,
+  subject: AccountId,
+  audience: ClientId,
+  expiresAt: intT,
+  issuedAt: intT,
+  authTime: intT,
+  nonce: optionOf(Nonce),
 });
 
 export const Token = defineRecord("Token", {
   code: CodeId,
   account: AccountId,
   client: ClientId,
+  idToken: IdTokenClaims,
   state: TokenState,
 });
 
@@ -301,5 +332,6 @@ export const allTypes = [
   ExchangeInput, Decision, Authorization, Event, Cancellation, Issuance, Grant,
   ApplicationType, UriError, UriScheme, UriHost, UriPath, UriQuery, UriUserinfo, UriPort, UriFragment, SchemeLabel, HostLabel, UriParts,
   PkceRequirement, OpSettings, ClientSecret, ClientAuthentication, ClientCredentials, ClientRegistration,
+  Nonce, ServerUri, IdTokenClaims,
   ...registrationKit.types,
 ] as const;

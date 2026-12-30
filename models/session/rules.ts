@@ -84,6 +84,7 @@ import {
 import { clientAuthenticated, clientAuthFns, pkceRequired } from "./client-auth.ts";
 import * as dec from "./decisions.ts";
 import { effectiveApplicationType, interpretUri, redirectUriFns, redirectUriMatches, registeredClients, uriExactMatch } from "./redirect-uri.ts";
+import { idTokenClaimsOf, idTokenFns, interpretServerUri } from "./id-token.ts";
 import * as rq from "./requirements.ts";
 
 const param = <A>(name: string, t: T<A>): P<A> => [name, t];
@@ -787,7 +788,9 @@ export const authTimeOf = fn3(
           id: "session/auth-time/recorded",
           title: "最後の認証の時刻を認可コードに記録する",
           basis: [
-            partial(rq.coreMaxAgeAuthTime, "認可コードに認証時刻を記録するだけで、ID Token の auth_time は生成しない。"),
+            partial(rq.coreMaxAgeAuthTime, "認可コードに記録する認証時刻だけを扱う。ID Token へ写すのは idTokenClaimsOf である。"),
+            partial(rq.coreIdTokenAuthTime, "認可コードに記録する認証時刻だけを扱う。ID Token へ写すのは idTokenClaimsOf である。"),
+            byDecision(dec.authTimeAlways),
           ],
         },
         session.has(account),
@@ -816,6 +819,7 @@ export const authorize = fn4(
               client: req.get("client"),
               redirectUri: req.get("redirectUri"),
               codeChallenge: req.get("codeChallenge"),
+              nonce: req.get("nonce"),
               authTime: authTimeOf.call(ctx.get("session"), account, now),
               expiresAt: now.add(durationSeconds(codeLifetime)),
               state: CodeState.of("Issued"),
@@ -871,6 +875,7 @@ export const startRequest = fn5(
         maxAge: params.get("maxAge"),
         idTokenHint: params.get("idTokenHint"),
         codeChallenge: params.get("codeChallenge"),
+        nonce: params.get("nonce"),
         state,
       });
     const failed = (prompts: PromptsX, failure: FailureX) =>
@@ -1589,6 +1594,7 @@ export const exchangeCode = fn5(
                 code: codeId,
                 account: code.get("account"),
                 client: code.get("client"),
+                idToken: idTokenClaimsOf.call(code, now),
                 state: TokenState.of("Active"),
               }),
             }),
@@ -1642,7 +1648,7 @@ export const grantOf = fn4(
 );
 
 export const ruleFns = [
-  s256Challenge, codeLifetimeAllowed, ...redirectUriFns, ...clientAuthFns, checkDestination, promptOfToken, parsePrompt, hasPromptConflict, effectivePrompts,
+  s256Challenge, codeLifetimeAllowed, ...redirectUriFns, ...clientAuthFns, ...idTokenFns, checkDestination, promptOfToken, parsePrompt, hasPromptConflict, effectivePrompts,
   hintMismatch, candidates, soleCandidate, needsCreate, needsSelect, promptedLogin, sessionMissing, expiredAuth,
   authenticatedInRequest, authStale, needsLogin, consentPrompted, consentMissing, needsConsent, nextOperation, errorFor, authTimeOf, authorize,
   startRequest, originMatches, acceptOperation, settle, authenticationFor, selectAccount, loginAccount, giveConsent, registerAccount,
@@ -1650,4 +1656,4 @@ export const ruleFns = [
   redirectMatches, verifierMatches, notExpired, exchangeCode, revokeTokensOf, grantOf,
 ] as const;
 
-export const externs = [asciiBytes, sha256, base64url, interpretUri] as const;
+export const externs = [asciiBytes, sha256, base64url, interpretUri, interpretServerUri] as const;

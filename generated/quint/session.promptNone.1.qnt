@@ -342,6 +342,8 @@ module session {
   // アカウントの最後の認証時刻を返す。ログインしていなければ現在時刻を返す
   // 制約 session/auth-time/recorded: 最後の認証の時刻を認可コードに記録する
   //   出典: oidc-core/max-age/auth-time-claim OpenID Connect Core 1.0 3.1.2.1 (MUST)
+  //   出典: oidc-core/id-token/auth-time OpenID Connect Core 1.0 2 (REQUIRED)
+  //   出典: saniwa/id-token/auth-time-always 設計判断
   pure def authTimeOf(session: (AccountId -> int), account: AccountId, now: int): int = if (session.keys().contains(account)) session.get(account) else now
   
   // 必要な操作が残っていなければコードを発行し、prompt=none で操作が必要なら失敗にし、それ以外は操作待ちにする

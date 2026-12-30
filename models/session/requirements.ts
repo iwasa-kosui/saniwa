@@ -1780,6 +1780,162 @@ export const rfc9700PkceDetect = defineRequirement({
   condition: "なし",
 });
 
+export const coreIdTokenIss = defineRequirement({
+  id: "oidc-core/id-token/iss",
+  title: "ID Token に発行者の識別子を含める",
+  document: oidcCore,
+  section: "2",
+  url: "https://openid.net/specs/openid-connect-core-1_0.html#IDToken",
+  keyword: "REQUIRED",
+  quote: "REQUIRED. Issuer Identifier for the Issuer of the response.",
+  quoteVerified: true,
+  subject: "明示なし",
+  condition: "ID Token の iss",
+});
+
+export const coreIdTokenIssUrl = defineRequirement({
+  id: "oidc-core/id-token/iss-url",
+  title: "iss は https の URL で、クエリとフラグメントを含まない",
+  document: oidcCore,
+  section: "2",
+  url: "https://openid.net/specs/openid-connect-core-1_0.html#IDToken",
+  keyword: "語なし",
+  quote: "The iss value is a case-sensitive URL using the https scheme that contains scheme, host, and optionally, port number and path components and no query or fragment components.",
+  quoteVerified: true,
+  subject: "明示なし",
+  condition: "ID Token の iss",
+});
+
+export const coreIdTokenSub = defineRequirement({
+  id: "oidc-core/id-token/sub",
+  title: "ID Token に利用者の識別子を含める",
+  document: oidcCore,
+  section: "2",
+  url: "https://openid.net/specs/openid-connect-core-1_0.html#IDToken",
+  keyword: "REQUIRED",
+  quote: "REQUIRED. Subject Identifier.",
+  quoteVerified: true,
+  subject: "明示なし",
+  condition: "ID Token の sub",
+});
+
+export const coreIdTokenSubLength = defineRequirement({
+  id: "oidc-core/id-token/sub-length",
+  title: "sub は255文字以下の ASCII とする",
+  document: oidcCore,
+  section: "2",
+  url: "https://openid.net/specs/openid-connect-core-1_0.html#IDToken",
+  keyword: "MUST NOT",
+  quote: "It MUST NOT exceed 255 ASCII",
+  quoteVerified: true,
+  subject: "明示なし",
+  condition: "ID Token の sub",
+});
+
+export const coreIdTokenAud = defineRequirement({
+  id: "oidc-core/id-token/aud",
+  title: "aud に、要求したクライアントの client_id を含める",
+  document: oidcCore,
+  section: "2",
+  url: "https://openid.net/specs/openid-connect-core-1_0.html#IDToken",
+  keyword: "MUST",
+  quote: "It MUST contain the OAuth 2.0 client_id of the Relying Party as an audience value.",
+  quoteVerified: true,
+  subject: "明示なし",
+  condition: "ID Token の aud",
+});
+
+export const coreIdTokenExp = defineRequirement({
+  id: "oidc-core/id-token/exp",
+  title: "ID Token に有効期限を含める",
+  document: oidcCore,
+  section: "2",
+  url: "https://openid.net/specs/openid-connect-core-1_0.html#IDToken",
+  keyword: "REQUIRED",
+  quote: "REQUIRED. Expiration time on or after which the ID Token MUST NOT be accepted",
+  quoteVerified: true,
+  subject: "明示なし",
+  condition: "ID Token の exp",
+});
+
+export const coreIdTokenIat = defineRequirement({
+  id: "oidc-core/id-token/iat",
+  title: "ID Token に発行時刻を含める",
+  document: oidcCore,
+  section: "2",
+  url: "https://openid.net/specs/openid-connect-core-1_0.html#IDToken",
+  keyword: "REQUIRED",
+  quote: "REQUIRED. Time at which the JWT was issued.",
+  quoteVerified: true,
+  subject: "明示なし",
+  condition: "ID Token の iat",
+});
+
+export const coreIdTokenAuthTime = defineRequirement({
+  id: "oidc-core/id-token/auth-time",
+  title: "auth_time は利用者を認証した時刻とする",
+  document: oidcCore,
+  section: "2",
+  url: "https://openid.net/specs/openid-connect-core-1_0.html#IDToken",
+  keyword: "REQUIRED",
+  quote: "When a max_age request is made or when auth_time is requested as an Essential Claim, then this Claim is REQUIRED; otherwise, its inclusion is OPTIONAL.",
+  quoteVerified: true,
+  subject: "明示なし",
+  condition: "max_age を使うか、auth_time を必須の Claim として要求したとき",
+});
+
+export const coreIdTokenNonce = defineRequirement({
+  id: "oidc-core/id-token/nonce",
+  title: "認証リクエストの nonce を ID Token に含める",
+  document: oidcCore,
+  section: "2",
+  url: "https://openid.net/specs/openid-connect-core-1_0.html#IDToken",
+  keyword: "MUST",
+  quote: "If present in the Authentication Request, Authorization Servers MUST include a nonce Claim in the ID Token with the Claim Value being the nonce value sent in the Authentication Request.",
+  quoteVerified: true,
+  subject: "OP",
+  condition: "認証リクエストに nonce があるとき",
+});
+
+export const coreIdTokenNonceUntouched = defineRequirement({
+  id: "oidc-core/id-token/nonce-untouched",
+  title: "nonce の値に他の処理をしない",
+  document: oidcCore,
+  section: "2",
+  url: "https://openid.net/specs/openid-connect-core-1_0.html#IDToken",
+  keyword: "SHOULD",
+  quote: "Authorization Servers SHOULD perform no other processing on nonce values used.",
+  quoteVerified: true,
+  subject: "OP",
+  condition: "nonce を受け取ったとき",
+});
+
+export const coreIdTokenSigned = defineRequirement({
+  id: "oidc-core/id-token/signed",
+  title: "ID Token に署名する",
+  document: oidcCore,
+  section: "2",
+  url: "https://openid.net/specs/openid-connect-core-1_0.html#IDToken",
+  keyword: "MUST",
+  quote: "ID Tokens MUST be signed using JWS",
+  quoteVerified: true,
+  subject: "明示なし",
+  condition: "ID Token を発行するとき",
+});
+
+export const coreIdTokenRs256 = defineRequirement({
+  id: "oidc-core/op/rs256",
+  title: "RS256 での署名に対応する",
+  document: oidcCore,
+  section: "15.1",
+  url: "https://openid.net/specs/openid-connect-core-1_0.html#ServerMTI",
+  keyword: "MUST",
+  quote: "OPs MUST support signing ID Tokens with the RSA SHA-256 algorithm",
+  quoteVerified: true,
+  subject: "OP",
+  condition: "ID Token に署名しない登録だけを許す OP を除く",
+});
+
 export const requirements = [
   coreRequestValidation,
   coreRequestValidationError,
@@ -1917,4 +2073,16 @@ export const requirements = [
   rfc9700PkceEnforce,
   rfc9700PkceDowngrade,
   rfc9700PkceDetect,
+  coreIdTokenIss,
+  coreIdTokenIssUrl,
+  coreIdTokenSub,
+  coreIdTokenSubLength,
+  coreIdTokenAud,
+  coreIdTokenExp,
+  coreIdTokenIat,
+  coreIdTokenAuthTime,
+  coreIdTokenNonce,
+  coreIdTokenNonceUntouched,
+  coreIdTokenSigned,
+  coreIdTokenRs256,
 ] as const;

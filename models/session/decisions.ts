@@ -44,6 +44,11 @@ import {
   rfcBodyCredentials,
   rfcCodeRevoke,
   rfcPublicAuthNotRelied,
+  coreIdTokenAuthTime,
+  coreIdTokenExp,
+  coreIdTokenIssUrl,
+  coreIdTokenNonce,
+  coreMaxAgeAuthTime,
 } from "./requirements.ts";
 
 export const operationOrder = defineDecision({
@@ -447,6 +452,49 @@ export const pkceByDefault = defineDecision({
   relates: [rfc9700ConfidentialPkce],
 });
 
+export const idTokenLifetimeDecision = defineDecision({
+  id: "saniwa/id-token/lifetime",
+  title: "ID Token の有効期間は、設定で渡し、既定を1時間とする",
+  reason:
+    "Core は exp の値を定めない。ID Token の有効期間は、クライアントとの間で認証の結果を受け渡すのに足りればよい。利用者のセッションの長さとは関係しない。0秒では受け取った時点で無効になるため、1秒以上とする。",
+  relates: [coreIdTokenExp],
+});
+
+export const idTokenWithToken = defineDecision({
+  id: "saniwa/id-token/kept-with-token",
+  title: "ID Token の内容は、交換で作るアクセストークンの記録に持たせる",
+  reason:
+    "交換の結果は、次の状態に保存したトークンの記録から読む。ID Token の内容を同じ記録に持たせると、どのコードと認証から作ったかを検査できる。署名した文字列は保存しない。署名は、内容が決まった後にプラグインが行う。",
+});
+
+export const authTimeAlways = defineDecision({
+  id: "saniwa/id-token/auth-time-always",
+  title: "auth_time は、max_age の有無によらず ID Token に含める",
+  reason: "max_age が無いときに含めるかは任意である。常に含めれば、含める条件の誤りが起きず、クライアントは認証の新しさをいつでも確かめられる。",
+  relates: [coreIdTokenAuthTime, coreMaxAgeAuthTime],
+});
+
+export const serverUris = defineDecision({
+  id: "saniwa/config/server-uris",
+  title: "発行者の識別子とエンドポイントは、設定で渡す",
+  reason:
+    "発行者の識別子とエンドポイントの URL は配備ごとに異なる。URL の文字列を組み立てる規則は持たず、完成した URL を渡す。https で、userinfo とフラグメントを含まないことを、起動のときに確かめる。",
+  relates: [coreIdTokenIssUrl],
+});
+
+export const parameterBounds = defineDecision({
+  id: "saniwa/parameter/bounds",
+  title: "nonce は1文字以上512文字以下の ASCII とする",
+  reason: "保存する値の大きさに上限を設ける。規格は nonce の長さの上限を定めない。空の値は、パラメーターが無いものとして扱う。",
+  relates: [coreIdTokenNonce],
+});
+
+export const oidcRepresentatives = defineDecision({
+  id: "saniwa/model/oidc-representatives",
+  title: "ID Token と HTTP の応答に使う文字列を、代表値で検査する",
+  reason: "規則は、これらの文字列を等価比較するか、そのまま写すだけである。一致する値と一致しない値があれば、判定の分岐をすべて通る。",
+});
+
 export const decisions = [
   operationOrder,
   noCustomScheme,
@@ -502,4 +550,10 @@ export const decisions = [
   clientRepresentatives,
   pkceSetting,
   pkceByDefault,
+  idTokenLifetimeDecision,
+  idTokenWithToken,
+  authTimeAlways,
+  serverUris,
+  parameterBounds,
+  oidcRepresentatives,
 ] as const;

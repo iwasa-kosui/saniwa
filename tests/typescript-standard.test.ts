@@ -19,7 +19,7 @@ const setup = (codeLifetime = 60) => {
   const provider = createProvider({ ...standardPlugins(store), clock: () => $.int(now) }, { ...s.modelConfig, codeLifetime: s.Duration.from(codeLifetime) });
   const issue = async (): Promise<s.CodeId> => {
     const { params: { rid } } = await provider.startRequestAction({
-      browser, client, uri, raw: s.PromptParam.from(""), maxAge: $.none(), hint: $.none(), challenge: $.some(challenge),
+      browser, client, uri, raw: s.PromptParam.from(""), maxAge: $.none(), hint: $.none(), challenge: $.some(challenge), nonce: $.some(s.Nonce.from("n-1")),
     });
     const kinds = [
       (await provider.loginAction({ rid, actor: browser, account })).outcome.kind,

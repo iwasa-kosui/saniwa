@@ -1,7 +1,7 @@
 {
   "format": "saniwa-trace/2",
   "module": "session",
-  "hash": "sha256:be04e1236eecbd3d8a77c2fd3d392ffeec736e3360bb8f16b30b857f5e5fb97b",
+  "hash": "sha256:4f4427cb5636a62778f977b21f23d4b63748b75815757089f2c3b4c6bc647c95",
   "documents": [
     {
       "id": "oidc-core",
@@ -462,6 +462,289 @@
       ]
     },
     {
+      "id": "oidc-core/id-token/aud",
+      "title": "aud に、要求したクライアントの client_id を含める",
+      "document": "oidc-core",
+      "section": "2",
+      "url": "https://openid.net/specs/openid-connect-core-1_0.html#IDToken",
+      "keyword": "MUST",
+      "obligation": "必須",
+      "quote": "It MUST contain the OAuth 2.0 client_id of the Relying Party as an audience value.",
+      "quoteVerified": true,
+      "subject": "明示なし",
+      "condition": "ID Token の aud",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [],
+      "notCountedConstraints": [],
+      "invariants": [
+        "session/invariant/id-token-bound"
+      ],
+      "mutants": [
+        "authTimeFromExchange",
+        "dropNonce"
+      ]
+    },
+    {
+      "id": "oidc-core/id-token/auth-time",
+      "title": "auth_time は利用者を認証した時刻とする",
+      "document": "oidc-core",
+      "section": "2",
+      "url": "https://openid.net/specs/openid-connect-core-1_0.html#IDToken",
+      "keyword": "REQUIRED",
+      "obligation": "必須",
+      "quote": "When a max_age request is made or when auth_time is requested as an Essential Claim, then this Claim is REQUIRED; otherwise, its inclusion is OPTIONAL.",
+      "quoteVerified": true,
+      "subject": "明示なし",
+      "condition": "max_age を使うか、auth_time を必須の Claim として要求したとき",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/auth-time/recorded"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [
+        "session/invariant/id-token-bound"
+      ],
+      "mutants": [
+        "authTimeFromExchange",
+        "dropNonce"
+      ]
+    },
+    {
+      "id": "oidc-core/id-token/exp",
+      "title": "ID Token に有効期限を含める",
+      "document": "oidc-core",
+      "section": "2",
+      "url": "https://openid.net/specs/openid-connect-core-1_0.html#IDToken",
+      "keyword": "REQUIRED",
+      "obligation": "必須",
+      "quote": "REQUIRED. Expiration time on or after which the ID Token MUST NOT be accepted",
+      "quoteVerified": true,
+      "subject": "明示なし",
+      "condition": "ID Token の exp",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/id-token/lifetime"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [
+        "session/invariant/id-token-bound"
+      ],
+      "mutants": [
+        "authTimeFromExchange",
+        "dropNonce"
+      ]
+    },
+    {
+      "id": "oidc-core/id-token/iat",
+      "title": "ID Token に発行時刻を含める",
+      "document": "oidc-core",
+      "section": "2",
+      "url": "https://openid.net/specs/openid-connect-core-1_0.html#IDToken",
+      "keyword": "REQUIRED",
+      "obligation": "必須",
+      "quote": "REQUIRED. Time at which the JWT was issued.",
+      "quoteVerified": true,
+      "subject": "明示なし",
+      "condition": "ID Token の iat",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [],
+      "notCountedConstraints": [],
+      "invariants": [
+        "session/invariant/id-token-bound"
+      ],
+      "mutants": [
+        "authTimeFromExchange",
+        "dropNonce"
+      ]
+    },
+    {
+      "id": "oidc-core/id-token/iss",
+      "title": "ID Token に発行者の識別子を含める",
+      "document": "oidc-core",
+      "section": "2",
+      "url": "https://openid.net/specs/openid-connect-core-1_0.html#IDToken",
+      "keyword": "REQUIRED",
+      "obligation": "必須",
+      "quote": "REQUIRED. Issuer Identifier for the Issuer of the response.",
+      "quoteVerified": true,
+      "subject": "明示なし",
+      "condition": "ID Token の iss",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/config/issuer-value"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [
+        "session/invariant/id-token-bound"
+      ],
+      "mutants": [
+        "authTimeFromExchange",
+        "dropNonce"
+      ]
+    },
+    {
+      "id": "oidc-core/id-token/iss-url",
+      "title": "iss は https の URL で、クエリとフラグメントを含まない",
+      "document": "oidc-core",
+      "section": "2",
+      "url": "https://openid.net/specs/openid-connect-core-1_0.html#IDToken",
+      "keyword": "語なし",
+      "obligation": "記述",
+      "quote": "The iss value is a case-sensitive URL using the https scheme that contains scheme, host, and optionally, port number and path components and no query or fragment components.",
+      "quoteVerified": true,
+      "subject": "明示なし",
+      "condition": "ID Token の iss",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/config/issuer"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "mutants": []
+    },
+    {
+      "id": "oidc-core/id-token/nonce",
+      "title": "認証リクエストの nonce を ID Token に含める",
+      "document": "oidc-core",
+      "section": "2",
+      "url": "https://openid.net/specs/openid-connect-core-1_0.html#IDToken",
+      "keyword": "MUST",
+      "obligation": "必須",
+      "quote": "If present in the Authentication Request, Authorization Servers MUST include a nonce Claim in the ID Token with the Claim Value being the nonce value sent in the Authentication Request.",
+      "quoteVerified": true,
+      "subject": "OP",
+      "condition": "認証リクエストに nonce があるとき",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/id-token/nonce"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [
+        "session/invariant/id-token-bound"
+      ],
+      "mutants": [
+        "authTimeFromExchange",
+        "dropNonce"
+      ]
+    },
+    {
+      "id": "oidc-core/id-token/nonce-untouched",
+      "title": "nonce の値に他の処理をしない",
+      "document": "oidc-core",
+      "section": "2",
+      "url": "https://openid.net/specs/openid-connect-core-1_0.html#IDToken",
+      "keyword": "SHOULD",
+      "obligation": "推奨",
+      "quote": "Authorization Servers SHOULD perform no other processing on nonce values used.",
+      "quoteVerified": true,
+      "subject": "OP",
+      "condition": "nonce を受け取ったとき",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/id-token/nonce"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [
+        "session/invariant/id-token-bound"
+      ],
+      "mutants": [
+        "authTimeFromExchange",
+        "dropNonce"
+      ]
+    },
+    {
+      "id": "oidc-core/id-token/signed",
+      "title": "ID Token に署名する",
+      "document": "oidc-core",
+      "section": "2",
+      "url": "https://openid.net/specs/openid-connect-core-1_0.html#IDToken",
+      "keyword": "MUST",
+      "obligation": "必須",
+      "quote": "ID Tokens MUST be signed using JWS",
+      "quoteVerified": true,
+      "subject": "明示なし",
+      "condition": "ID Token を発行するとき",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "mutants": []
+    },
+    {
+      "id": "oidc-core/id-token/sub",
+      "title": "ID Token に利用者の識別子を含める",
+      "document": "oidc-core",
+      "section": "2",
+      "url": "https://openid.net/specs/openid-connect-core-1_0.html#IDToken",
+      "keyword": "REQUIRED",
+      "obligation": "必須",
+      "quote": "REQUIRED. Subject Identifier.",
+      "quoteVerified": true,
+      "subject": "明示なし",
+      "condition": "ID Token の sub",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [],
+      "notCountedConstraints": [],
+      "invariants": [
+        "session/invariant/id-token-bound"
+      ],
+      "mutants": [
+        "authTimeFromExchange",
+        "dropNonce"
+      ]
+    },
+    {
+      "id": "oidc-core/id-token/sub-length",
+      "title": "sub は255文字以下の ASCII とする",
+      "document": "oidc-core",
+      "section": "2",
+      "url": "https://openid.net/specs/openid-connect-core-1_0.html#IDToken",
+      "keyword": "MUST NOT",
+      "obligation": "必須",
+      "quote": "It MUST NOT exceed 255 ASCII",
+      "quoteVerified": true,
+      "subject": "明示なし",
+      "condition": "ID Token の sub",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "mutants": []
+    },
+    {
       "id": "oidc-core/max-age/auth-time-claim",
       "title": "max_age を使うとき ID Token に auth_time を含める",
       "document": "oidc-core",
@@ -481,8 +764,13 @@
         "session/auth-time/recorded"
       ],
       "notCountedConstraints": [],
-      "invariants": [],
-      "mutants": []
+      "invariants": [
+        "session/invariant/id-token-bound"
+      ],
+      "mutants": [
+        "authTimeFromExchange",
+        "dropNonce"
+      ]
     },
     {
       "id": "oidc-core/max-age/reauthenticate",
@@ -538,6 +826,27 @@
       "mutants": [
         "maxAgeZeroIgnored"
       ]
+    },
+    {
+      "id": "oidc-core/op/rs256",
+      "title": "RS256 での署名に対応する",
+      "document": "oidc-core",
+      "section": "15.1",
+      "url": "https://openid.net/specs/openid-connect-core-1_0.html#ServerMTI",
+      "keyword": "MUST",
+      "obligation": "必須",
+      "quote": "OPs MUST support signing ID Tokens with the RSA SHA-256 algorithm",
+      "quoteVerified": true,
+      "subject": "OP",
+      "condition": "ID Token に署名しない登録だけを許す OP を除く",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "mutants": []
     },
     {
       "id": "oidc-core/prompt-consent/ask",
@@ -3801,7 +4110,25 @@
       "relates": [],
       "constraints": [
         "session/config/code-lifetime",
+        "session/config/id-token-lifetime",
+        "session/config/issuer",
         "session/config/registered-clients"
+      ],
+      "invariants": []
+    },
+    {
+      "id": "saniwa/config/server-uris",
+      "title": "発行者の識別子とエンドポイントは、設定で渡す",
+      "reason": "発行者の識別子とエンドポイントの URL は配備ごとに異なる。URL の文字列を組み立てる規則は持たず、完成した URL を渡す。https で、userinfo とフラグメントを含まないことを、起動のときに確かめる。",
+      "relates": [
+        "oidc-core/id-token/iss-url"
+      ],
+      "constraints": [
+        "session/config/issuer",
+        "session/config/issuer-value",
+        "session/server-uri/absolute",
+        "session/server-uri/interpretation",
+        "session/server-uri/plain-https"
       ],
       "invariants": []
     },
@@ -3843,6 +4170,44 @@
         "session/invariant/replay-revokes-tokens",
         "session/invariant/revoked-only-by-authenticated"
       ]
+    },
+    {
+      "id": "saniwa/id-token/auth-time-always",
+      "title": "auth_time は、max_age の有無によらず ID Token に含める",
+      "reason": "max_age が無いときに含めるかは任意である。常に含めれば、含める条件の誤りが起きず、クライアントは認証の新しさをいつでも確かめられる。",
+      "relates": [
+        "oidc-core/id-token/auth-time",
+        "oidc-core/max-age/auth-time-claim"
+      ],
+      "constraints": [
+        "session/auth-time/recorded"
+      ],
+      "invariants": [
+        "session/invariant/id-token-bound"
+      ]
+    },
+    {
+      "id": "saniwa/id-token/kept-with-token",
+      "title": "ID Token の内容は、交換で作るアクセストークンの記録に持たせる",
+      "reason": "交換の結果は、次の状態に保存したトークンの記録から読む。ID Token の内容を同じ記録に持たせると、どのコードと認証から作ったかを検査できる。署名した文字列は保存しない。署名は、内容が決まった後にプラグインが行う。",
+      "relates": [],
+      "constraints": [],
+      "invariants": [
+        "session/invariant/id-token-bound"
+      ]
+    },
+    {
+      "id": "saniwa/id-token/lifetime",
+      "title": "ID Token の有効期間は、設定で渡し、既定を1時間とする",
+      "reason": "Core は exp の値を定めない。ID Token の有効期間は、クライアントとの間で認証の結果を受け渡すのに足りればよい。利用者のセッションの長さとは関係しない。0秒では受け取った時点で無効になるため、1秒以上とする。",
+      "relates": [
+        "oidc-core/id-token/exp"
+      ],
+      "constraints": [
+        "session/config/id-token-lifetime",
+        "session/id-token/lifetime"
+      ],
+      "invariants": []
     },
     {
       "id": "saniwa/login/known-account-only",
@@ -3915,6 +4280,18 @@
       "invariants": []
     },
     {
+      "id": "saniwa/model/oidc-representatives",
+      "title": "ID Token と HTTP の応答に使う文字列を、代表値で検査する",
+      "reason": "規則は、これらの文字列を等価比較するか、そのまま写すだけである。一致する値と一致しない値があれば、判定の分岐をすべて通る。",
+      "relates": [],
+      "constraints": [
+        "session/model/nonce-representatives",
+        "session/model/server-uri-parse-table",
+        "session/model/server-uri-representatives"
+      ],
+      "invariants": []
+    },
+    {
       "id": "saniwa/model/prompt-representatives",
       "title": "prompt の文字列を代表値で検査する",
       "reason": "Quint は文字列の分解を直接表せないため、検査には代表値の入力と結果の対応表を使う。代表値の対応表が具体定義と一致することは、モデル検査の外で検証する。",
@@ -3977,6 +4354,18 @@
         "session/hint/absent-no-mismatch",
         "session/max-age/absent-keeps-prompts",
         "session/max-age/absent-not-expired"
+      ],
+      "invariants": []
+    },
+    {
+      "id": "saniwa/parameter/bounds",
+      "title": "nonce は1文字以上512文字以下の ASCII とする",
+      "reason": "保存する値の大きさに上限を設ける。規格は nonce の長さの上限を定めない。空の値は、パラメーターが無いものとして扱う。",
+      "relates": [
+        "oidc-core/id-token/nonce"
+      ],
+      "constraints": [
+        "session/nonce/format"
       ],
       "invariants": []
     },
@@ -4225,6 +4614,7 @@
       "relates": [],
       "constraints": [
         "session/redirect-uri/interpret",
+        "session/server-uri/interpret",
         "session/uri-parts/fragment",
         "session/uri-parts/host",
         "session/uri-parts/host-label",
@@ -4250,7 +4640,9 @@
         "session/redirect-uri/interpret",
         "session/redirect-uri/interpretation",
         "session/redirect-uri/unparseable-no-match",
-        "session/registration/uri-interpretable"
+        "session/registration/uri-interpretable",
+        "session/server-uri/interpret",
+        "session/server-uri/interpretation"
       ],
       "invariants": []
     },
@@ -4389,7 +4781,17 @@
           "kind": "requirement",
           "id": "oidc-core/max-age/auth-time-claim",
           "treatment": "partial",
-          "reason": "認可コードに認証時刻を記録するだけで、ID Token の auth_time は生成しない。"
+          "reason": "認可コードに記録する認証時刻だけを扱う。ID Token へ写すのは idTokenClaimsOf である。"
+        },
+        {
+          "kind": "requirement",
+          "id": "oidc-core/id-token/auth-time",
+          "treatment": "partial",
+          "reason": "認可コードに記録する認証時刻だけを扱う。ID Token へ写すのは idTokenClaimsOf である。"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/id-token/auth-time-always"
         }
       ]
     },
@@ -4805,6 +5207,66 @@
         {
           "kind": "decision",
           "id": "saniwa/config/checked-at-start"
+        }
+      ]
+    },
+    {
+      "id": "session/config/id-token-lifetime",
+      "title": "ID Token の有効期間は、1秒以上とする",
+      "kind": "condition",
+      "host": "関数 idTokenLifetimeAllowed",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/id-token/lifetime"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/config/checked-at-start"
+        }
+      ]
+    },
+    {
+      "id": "session/config/issuer",
+      "title": "発行者の識別子は https の URL で、クエリもフラグメントも userinfo も含まない",
+      "kind": "condition",
+      "host": "関数 issuerAllowed",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "oidc-core/id-token/iss-url",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/config/checked-at-start"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/config/server-uris"
+        }
+      ]
+    },
+    {
+      "id": "session/config/issuer-value",
+      "title": "発行者の識別子を、配備ごとに1つ決める",
+      "kind": "constant",
+      "host": "定数 issuer",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "oidc-core/id-token/iss",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/config/server-uris"
         }
       ]
     },
@@ -5241,6 +5703,45 @@
       ]
     },
     {
+      "id": "session/id-token/lifetime",
+      "title": "ID Token の有効期間を1時間とする",
+      "kind": "constant",
+      "host": "定数 idTokenLifetime",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "oidc-core/id-token/exp",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/id-token/lifetime"
+        }
+      ]
+    },
+    {
+      "id": "session/id-token/nonce",
+      "title": "認証リクエストに nonce があれば、同じ値を ID Token に含める",
+      "kind": "branch",
+      "host": "関数 nonceClaimOf",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "oidc-core/id-token/nonce",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "oidc-core/id-token/nonce-untouched",
+          "treatment": "asRequired"
+        }
+      ]
+    },
+    {
       "id": "session/login/known-account",
       "title": "登録済みのアカウントだけが認証できる",
       "kind": "condition",
@@ -5515,6 +6016,20 @@
       ]
     },
     {
+      "id": "session/model/nonce-representatives",
+      "title": "nonce を代表値で検査する",
+      "kind": "typeAbstraction",
+      "host": "型の抽象 Nonce",
+      "applied": false,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/model/oidc-representatives"
+        }
+      ]
+    },
+    {
       "id": "session/model/prompt-param-representatives",
       "title": "prompt の文字列を代表値で検査する",
       "kind": "typeAbstraction",
@@ -5585,6 +6100,34 @@
         {
           "kind": "decision",
           "id": "saniwa/model/uri-parts-representatives"
+        }
+      ]
+    },
+    {
+      "id": "session/model/server-uri-parse-table",
+      "title": "発行者の識別子とエンドポイントの解釈を、既定の設定の URI と部品の対応表に置き換える",
+      "kind": "fnAbstraction",
+      "host": "関数の抽象 parseServerUri",
+      "applied": false,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/model/oidc-representatives"
+        }
+      ]
+    },
+    {
+      "id": "session/model/server-uri-representatives",
+      "title": "発行者の識別子とエンドポイントを代表値で検査する",
+      "kind": "typeAbstraction",
+      "host": "型の抽象 ServerUri",
+      "applied": false,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/model/oidc-representatives"
         }
       ]
     },
@@ -5697,6 +6240,20 @@
         {
           "kind": "decision",
           "id": "saniwa/model/uri-parts-representatives"
+        }
+      ]
+    },
+    {
+      "id": "session/nonce/format",
+      "title": "nonce は1文字以上512文字以下の ASCII の文字列である",
+      "kind": "type",
+      "host": "型 Nonce",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/parameter/bounds"
         }
       ]
     },
@@ -6980,6 +7537,70 @@
       ]
     },
     {
+      "id": "session/server-uri/absolute",
+      "title": "発行者の識別子とエンドポイントは、絶対 URI として解釈できる文字列である",
+      "kind": "type",
+      "host": "型 ServerUri",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/config/server-uris"
+        }
+      ]
+    },
+    {
+      "id": "session/server-uri/interpret",
+      "title": "発行者の識別子とエンドポイントの URI を、redirect_uri と同じ契約で部品に分ける",
+      "kind": "computation",
+      "host": "外部関数 interpretServerUri",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/redirect-uri/parts"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/redirect-uri/verbatim-text"
+        }
+      ]
+    },
+    {
+      "id": "session/server-uri/interpretation",
+      "title": "解釈できない発行者の識別子とエンドポイントは、失敗として返す",
+      "kind": "match",
+      "host": "関数 parseServerUri",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/config/server-uris"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/redirect-uri/verbatim-text"
+        }
+      ]
+    },
+    {
+      "id": "session/server-uri/plain-https",
+      "title": "発行者の識別子とエンドポイントは https の URL で、クエリもフラグメントも userinfo も含まない",
+      "kind": "condition",
+      "host": "関数 plainHttpsUri",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/config/server-uris"
+        }
+      ]
+    },
+    {
       "id": "session/start/authorization-outcome",
       "title": "認可の結果を、リクエストの状態に対応づける",
       "kind": "match",
@@ -7260,6 +7881,8 @@
   ],
   "publicFunctions": [
     "codeLifetimeAllowed",
+    "idTokenLifetimeAllowed",
+    "issuerAllowed",
     "registeredClientsAllowed",
     "registrationFindings"
   ],
@@ -7607,6 +8230,70 @@
       ],
       "mutants": [
         "ignoreHint"
+      ]
+    },
+    {
+      "id": "session/invariant/id-token-bound",
+      "name": "idTokenBound",
+      "title": "ID Token の内容は、発行者、コードを発行した利用者、交換したクライアント、利用者を認証した時刻、認証リクエストの nonce と一致する。発行時刻は交換の時刻で、有効期限はその後である",
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "oidc-core/id-token/iss",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "oidc-core/id-token/sub",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "oidc-core/id-token/aud",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "oidc-core/id-token/exp",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "oidc-core/id-token/iat",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "oidc-core/id-token/auth-time",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "oidc-core/id-token/nonce",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "oidc-core/id-token/nonce-untouched",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "oidc-core/max-age/auth-time-claim",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/id-token/kept-with-token"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/id-token/auth-time-always"
+        }
+      ],
+      "mutants": [
+        "authTimeFromExchange",
+        "dropNonce"
       ]
     },
     {
@@ -8041,6 +8728,18 @@
       "summary": "使用済みコードの再提示を拒否しない"
     },
     {
+      "name": "authTimeFromExchange",
+      "invariant": "idTokenBound",
+      "invariantId": "session/invariant/id-token-bound",
+      "summary": "ID Token の auth_time を、認証の時刻ではなく交換の時刻にする"
+    },
+    {
+      "name": "dropNonce",
+      "invariant": "idTokenBound",
+      "invariantId": "session/invariant/id-token-bound",
+      "summary": "認証リクエストに nonce があっても、ID Token に含めない"
+    },
+    {
       "name": "exchangePortDifference",
       "invariant": "exchangeBound",
       "invariantId": "session/invariant/exchange-bound",
@@ -8205,9 +8904,34 @@
   ],
   "unaddressed": [
     {
-      "requirement": "oidc-core/max-age/auth-time-claim",
-      "lacks": "不変条件",
-      "reason": "ID Token を生成しないため、auth_time が含まれることを確認する不変条件は無い。認可コードに認証時刻を記録することまでを扱う。"
+      "requirement": "oidc-core/id-token/aud",
+      "lacks": "制約",
+      "reason": "aud は、コードが持つ client_id の代入で、条件を持たないため、制約は無い。交換したクライアントとの一致を、不変条件 (idTokenBound) で確認する。"
+    },
+    {
+      "requirement": "oidc-core/id-token/iat",
+      "lacks": "制約",
+      "reason": "iat は、交換の時刻の代入で、条件を持たないため、制約は無い。交換の時刻との一致を、不変条件 (idTokenBound) で確認する。"
+    },
+    {
+      "requirement": "oidc-core/id-token/signed",
+      "lacks": "制約と不変条件",
+      "reason": "署名はプラグインが行う。モデルは ID Token の内容までを扱い、署名した文字列を持たないため、制約も不変条件も無い。"
+    },
+    {
+      "requirement": "oidc-core/id-token/sub",
+      "lacks": "制約",
+      "reason": "sub は、コードが持つアカウントの識別子の代入で、条件を持たないため、制約は無い。コードを発行した利用者との一致を、不変条件 (idTokenBound) で確認する。"
+    },
+    {
+      "requirement": "oidc-core/id-token/sub-length",
+      "lacks": "制約と不変条件",
+      "reason": "アカウントの識別子は、OP を組み込む側が作る。識別子の型は長さと文字集合の制約を持てないため、255文字以下の ASCII であることを確かめる制約も不変条件も無い。"
+    },
+    {
+      "requirement": "oidc-core/op/rs256",
+      "lacks": "制約と不変条件",
+      "reason": "署名はプラグインが行うため、署名のアルゴリズムを定める制約も不変条件も無い。"
     },
     {
       "requirement": "oidc-core/prompt-consent/error-if-cannot",
