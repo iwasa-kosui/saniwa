@@ -6,7 +6,7 @@ import type { Module } from "../ir/ir.ts";
 import { Basis, Requirement } from "../ir/provenance.ts";
 import type { ConstraintKind, KeywordNotice } from "../ir/provenance.ts";
 
-export const traceFormat = "saniwa-trace/2";
+export const traceFormat = "saniwa-trace/3";
 
 export type MutantRef = { readonly name: string; readonly target: string; readonly summary: string };
 
@@ -52,6 +52,7 @@ export type Trace = {
     readonly constraints: readonly string[];
     readonly notCountedConstraints: readonly string[];
     readonly invariants: readonly string[];
+    readonly reaches: readonly { readonly name: string; readonly summary: string; readonly reason: string }[];
     readonly mutants: readonly string[];
   }[];
   readonly decisions: readonly {
@@ -173,6 +174,9 @@ export const buildTrace = (m: Module, mutants: readonly MutantRef[]): Trace => {
         constraints: sorted(covered.constraints.map((u) => u.meta.id)),
         notCountedConstraints: sorted(covered.notCounted.map((u) => u.meta.id)),
         invariants: sorted(invariantIds),
+        reaches: m.reaches
+          .flatMap((x) => (x.evidence ?? []).filter((e) => e.requirement === r.id).map((e) => ({ name: x.name as string, summary: x.summary, reason: e.reason })))
+          .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)),
         mutants: invariantMutants(invariantIds),
       };
     })),
@@ -335,6 +339,8 @@ export const renderTraceMarkdown = (t: Trace): string => {
         const i = invariants.get(id);
         if (i !== undefined) lines.push(`  - ${i.id} ${i.title} [${i.name}]。${treatmentFor(i.basis, r.id)}`);
       }
+      if (r.reaches.length > 0) lines.push("- 確認する到達確認:");
+      for (const x of r.reaches) lines.push(`  - ${x.name} ${x.summary}。${x.reason}`);
       lines.push("- 検出する変異:");
       if (r.mutants.length === 0) lines.push("  - なし");
       for (const name of r.mutants) {
@@ -381,7 +387,7 @@ export const renderTraceMarkdown = (t: Trace): string => {
   lines.push("");
 
   lines.push("## 未対応の一覧", "");
-  lines.push("OP が主体か主体が明示されていない必須の要求のうち、適用する制約か確認する不変条件が無いものを、理由つきで載せる。", "");
+  lines.push("OP が主体か主体が明示されていない必須の要求のうち、適用する制約が無いか、確認する不変条件も到達確認も無いものを、理由つきで載せる。", "");
   if (t.unaddressed.length === 0) lines.push("なし", "");
   for (const u of t.unaddressed) lines.push(`- ${u.requirement}: ${u.lacks}が無い。${u.reason}`);
   lines.push("");

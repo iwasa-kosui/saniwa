@@ -1,8 +1,8 @@
 # session: 規格の要求と制約の対応
 
-- 形式: saniwa-trace/2
-- ハッシュ: sha256:4f4427cb5636a62778f977b21f23d4b63748b75815757089f2c3b4c6bc647c95
-- 要求 148 件、設計判断 60 件、制約 155 件、不変条件 23 件、変異 35 件
+- 形式: saniwa-trace/3
+- ハッシュ: sha256:be829926abab09e726185bf44b2201b5112a07d28b132fe2bc4af15d952b4016
+- 要求 148 件、設計判断 61 件、制約 156 件、不変条件 23 件、変異 35 件
 - 引用は、原文を取得して照合した結果を quoteVerified に記録している
 
 ## 要求
@@ -1170,11 +1170,12 @@
 - 条件: クライアントのパスワードを発行したとき
 - 節: 2.3.1 https://www.rfc-editor.org/rfc/rfc6749.html#section-2.3.1
 - 引用: The authorization server MUST support the HTTP Basic authentication scheme for authenticating clients that were issued a client password. (原文を取得して照合した)
-- 未対応: 不変条件が無い。理由: HTTP Basic で認証した交換が成功することは、到達確認 (reachBasicExchange) で確認する。到達確認は不変条件ではないため、確認する不変条件は無い。Authorization ヘッダーの復号は扱わない。
 - 適用する制約:
   - session/client-auth/basic client_secret_basic のクライアントは、HTTP Basic で送った client_secret が一致する場合だけ受け付ける [条件、関数 credentialsMatch]。要求どおりに適用する
 - 確認する不変条件:
   - なし
+- 確認する到達確認:
+  - reachBasicExchange client_secret_basic で認証したクライアントがコードを交換できる。HTTP Basic の提供は、その方法で認証した交換が成功できることで確認できる。Authorization ヘッダーの復号は扱わない。
 - 検出する変異:
   - なし
 
@@ -1303,7 +1304,7 @@
 - 節: 4.1.2 https://www.rfc-editor.org/rfc/rfc6749.html#section-4.1.2
 - 引用: the authorization server MUST deny the request and SHOULD revoke (when possible) all tokens previously issued (原文を取得して照合した)
 - 適用する制約:
-  - session/code/revoke-tokens 再提示されたコードから発行したトークンを失効させる [条件、関数 revokeTokensOf]。要求より厳しくする。理由: SHOULD を必ず適用する。可能な場合に限る条件を設けず、すべて失効させる。
+  - session/code/revoke-tokens 再提示されたコードから発行したトークンを失効させる [条件、関数 revokeTokensOf]。要求より厳しくする。理由: SHOULD を必ず適用する。可能な場合に限る条件を設けない。
 - 確認する不変条件:
   - session/invariant/replay-revokes-tokens 認証に成功したクライアントが再提示したコードのトークンは有効でない [replayRevokesTokens]。要求の一部だけを適用する。理由: クライアント認証に成功した再提示だけを扱い、その場合は必ず失効させる。認証に失敗した再提示では失効させない。
 - 検出する変異:
@@ -1853,11 +1854,12 @@
 - 条件: 値が等しいとき
 - 節: 4.6 https://www.rfc-editor.org/rfc/rfc7636.html#section-4.6
 - 引用: If the values are equal, the token endpoint MUST continue processing as normal (原文を取得して照合した)
-- 未対応: 不変条件が無い。理由: 一致したときに交換が続行することは、成功の経路に到達できること (到達確認 reachExchange) で確認する。到達確認は不変条件ではないため、確認する不変条件は無い。
 - 適用する制約:
   - session/exchange/verifier-match code_verifier が無いか、計算した code_challenge が保持した値と一致しなければ invalid_grant を返す [条件、関数 verifierMatches]。要求どおりに適用する
 - 確認する不変条件:
   - なし
+- 確認する到達確認:
+  - reachPkceExchange code_verifier が一致し、コードの交換が成功する。一致したあとに処理を続けることは、一致した交換が成功まで進めることで確認できる。
 - 検出する変異:
   - なし
 
@@ -2323,11 +2325,12 @@
 - 条件: なし
 - 節: 2.1.1 https://www.rfc-editor.org/rfc/rfc9700.html#section-2.1.1
 - 引用: Authorization servers MUST support PKCE (原文を取得して照合した)
-- 未対応: 不変条件が無い。理由: PKCE を使った交換が成功することは、到達確認 (reachExchange) で確認する。到達確認は不変条件ではないため、確認する不変条件は無い。
 - 適用する制約:
   - session/exchange/verifier-match code_verifier が無いか、計算した code_challenge が保持した値と一致しなければ invalid_grant を返す [条件、関数 verifierMatches]。要求どおりに適用する
 - 確認する不変条件:
   - なし
+- 確認する到達確認:
+  - reachPkceExchange code_verifier が一致し、コードの交換が成功する。PKCE に対応することは、PKCE を使った交換が成功できることで確認できる。
 - 検出する変異:
   - なし
 
@@ -2997,6 +3000,16 @@
 - 根拠にする不変条件:
   - なし
 
+### saniwa/token/of-code: コードから発行したトークンは、使用済みのコードに記録した識別子で特定する
+
+- 理由: 1つのコードからはトークンを最大1つ発行するため、すべてのトークンを調べる必要がない。すべてを調べると、再提示のたびにトークンの総数に比例した読み出しが起きる。すべてのトークンを対象に、失効していることを不変条件 replayRevokesTokens で確認する。
+- 関係する要求: rfc6749/code/revoke-tokens-on-reuse
+- 根拠にする制約:
+  - session/code/no-token-before-use 使用済みでないコードから発行したトークンは無い
+  - session/code/revoke-tokens 再提示されたコードから発行したトークンを失効させる
+- 根拠にする不変条件:
+  - なし
+
 ## 違反と警告を集める規則
 
 規則ごとに、制約の識別子、対象の項目、違反か警告かを示す。違反の値は制約の識別子で表し、名称と根拠は制約の定義から引く。前提の規則が成り立たないとき、その前提に依存する規則は「評価できない」として集め、成立にも違反にもしない。
@@ -3038,7 +3051,7 @@
 
 ## 未対応の一覧
 
-OP が主体か主体が明示されていない必須の要求のうち、適用する制約か確認する不変条件が無いものを、理由つきで載せる。
+OP が主体か主体が明示されていない必須の要求のうち、適用する制約が無いか、確認する不変条件も到達確認も無いものを、理由つきで載せる。
 
 - oidc-core/id-token/aud: 制約が無い。aud は、コードが持つ client_id の代入で、条件を持たないため、制約は無い。交換したクライアントとの一致を、不変条件 (idTokenBound) で確認する。
 - oidc-core/id-token/iat: 制約が無い。iat は、交換の時刻の代入で、条件を持たないため、制約は無い。交換の時刻との一致を、不変条件 (idTokenBound) で確認する。
@@ -3050,7 +3063,6 @@ OP が主体か主体が明示されていない必須の要求のうち、適�
 - oidc-core/prompt-login/error-if-cannot: 不変条件が無い。再認証できない場合のうち、利用者の取り消しは access_denied で失敗にし (cancelRequest)、id_token_hint と異なるアカウントでのログインは login_required で失敗にする (hintMismatch と settle)。prompt=login は prompt=none と併用できず、この併用は invalid_request で拒否する。これらの失敗を確認する不変条件は無く、到達確認 (reachCancelled、reachHintMismatch、reachConflictRejected) で到達できることだけを確認する。
 - oidc-core/prompt-select-account/error-if-cannot: 不変条件が無い。選択を得られない場合のうち、利用者の取り消しだけを access_denied で失敗にする (cancelRequest)。prompt=select_account は prompt=none と併用できず、この併用は invalid_request で拒否する。取り消しで失敗することを確認する不変条件は無く、到達確認 (reachCancelled) で到達できることだけを確認する。
 - oidc-core/token-request/oidc-request: 制約と不変条件が無い。モデルのコードは、認可リクエストが OpenID Connect の認証リクエストか OAuth 2.0 の認可リクエストかを区別しない。ID Token も生成しないため、OpenID Connect の認証リクエストに対して発行されたコードかを確認する制約も不変条件も無い。
-- rfc6749/client-password/basic-supported: 不変条件が無い。HTTP Basic で認証した交換が成功することは、到達確認 (reachBasicExchange) で確認する。到達確認は不変条件ではないため、確認する不変条件は無い。Authorization ヘッダーの復号は扱わない。
 - rfc6749/client-password/brute-force: 制約と不変条件が無い。モデルに認証の失敗の回数が無いため、総当たりを防ぐ制約も、確認する不変条件も無い。
 - rfc6749/client-password/tls: 制約と不変条件が無い。モデルに通信の経路が無いため、TLS を求める制約も、確認する不変条件も無い。
 - rfc6749/error-response/error-code: 制約と不変条件が無い。エラーコードは RedirectError の列挙値で表す。エラー応答の error パラメーターとしての必須と、ASCII の1つのコードであることは、モデルに応答の形式が無いため、制約も不変条件も無い。
@@ -3059,10 +3071,8 @@ OP が主体か主体が明示されていない必須の要求のうち、適�
 - rfc7636/code-challenge-method/unsupported-error: 制約と不変条件が無い。モデルは code_challenge_method を持たず、S256 だけを扱う。対応しない変換方法を要求する入力が無いため、invalid_request を返す制約も、確認する不変条件も無い。
 - rfc7636/code-challenge/bind-to-code: 制約が無い。code_challenge を認可コードに紐づけることは、認可コードの作成時のフィールドの代入で、条件を持たない。紐づけを制約として書けないため、制約は無い。code_challenge_method は保持せず、S256 だけを扱う。交換で照合する不変条件 (exchangeBound) が、code_challenge の紐づけの欠落を間接的に検出する。
 - rfc7636/code-challenge/no-expose: 制約と不変条件が無い。code_challenge を他者が取り出せる形でクライアントのリクエストに含めないことは、モデルに通信の経路と第三者が無いため、扱っていない。
-- rfc7636/verify/continue: 不変条件が無い。一致したときに交換が続行することは、成功の経路に到達できること (到達確認 reachExchange) で確認する。到達確認は不変条件ではないため、確認する不変条件は無い。
 - rfc8252/client-auth/shared-secret-as-public: 不変条件が無い。ネイティブクライアントの認証情報は、登録時の規則 (registrationFindings) で拒否する。モデル検査の不変条件では確認していない。
 - rfc9700/pkce/detect-support: 制約と不変条件が無い。OP のメタデータ (code_challenge_methods_supported) を返す処理がモデルに無いため、制約も、確認する不変条件も無い。
-- rfc9700/pkce/support: 不変条件が無い。PKCE を使った交換が成功することは、到達確認 (reachExchange) で確認する。到達確認は不変条件ではないため、確認する不変条件は無い。
 
 ## 適用しない要求の一覧
 

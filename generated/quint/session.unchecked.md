@@ -450,7 +450,7 @@ max_age=1 と id_token_hint の同時使用と時刻の経過。max_age を超�
 - scenarioChoices: 1、2
 - 有効なアクション: tick、startRequestAction、exchangeAction
 - 対象の不変条件: singleExchange、replayRevokesTokens
-- 到達確認: reachExchange、reachReplayRevoked
+- 到達確認: reachExchange、reachPkceExchange、reachReplayRevoked
 - 変異: allowCodeReuse、keepTokensOnReplay
 
 ### invalidRequest
@@ -921,20 +921,20 @@ scope ごとに、不変条件と到達確認を影響錐が近いものにま�
   - 除いた定数: issuer、idTokenLifetime、accountIds、nonceChoices
   - 除いた関数: codeLifetimeAllowed、schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、registeredClientsAllowed、parseServerUri、plainHttpsUri、issuerAllowed、idTokenLifetimeAllowed、nonceClaimOf、idTokenClaimsOf、hintMismatch、authTimeOf、originMatches、acceptOperation、settle、authenticationFor、selectAccount、loginAccount、giveConsent、registerAccount、cancelRequest、completeRequest、logoutAccount、doneOf、authenticatedOf、eventsOf、issuanceOf
   - 除いた選択と束縛: 1 個 (除いたアクションのものを含む)
-  - 除いたレコードの項目: AuthRequest の browser、nonce、state、StartParams の browser、nonce、Code の account、nonce、authTime、Token の account、client、idToken、state、Context の accounts、UriParts の port
+  - 除いたレコードの項目: AuthRequest の browser、nonce、state、StartParams の browser、nonce、Code の account、nonce、authTime、Token の code、account、client、idToken、state、Context の accounts、UriParts の port
 
 ### exchangeReplay
 
 - 生成物: session.exchangeReplay.1.qnt
   - 対象の不変条件: singleExchange
-  - 対象の到達確認: reachExchange
+  - 対象の到達確認: reachExchange、reachPkceExchange
   - 残した状態変数: sessions、consents、requests、codes、tokens、clock、grants、settings
   - 除いた状態変数: accounts、events、cancellations、issuances、replayed
   - 除いたアクション: なし
   - 除いた定数: issuer、idTokenLifetime、accountIds、nonceChoices
   - 除いた関数: codeLifetimeAllowed、schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、registeredClientsAllowed、parseServerUri、plainHttpsUri、issuerAllowed、idTokenLifetimeAllowed、nonceClaimOf、idTokenClaimsOf、hintMismatch、authTimeOf、originMatches、acceptOperation、settle、authenticationFor、selectAccount、loginAccount、giveConsent、registerAccount、cancelRequest、completeRequest、logoutAccount、doneOf、authenticatedOf、eventsOf、issuanceOf
   - 除いた選択と束縛: 1 個 (除いたアクションのものを含む)
-  - 除いたレコードの項目: AuthRequest の browser、nonce、state、StartParams の browser、nonce、Code の account、nonce、authTime、Token の account、client、idToken、state、Context の accounts、UriParts の port
+  - 除いたレコードの項目: AuthRequest の browser、nonce、state、StartParams の browser、nonce、Code の account、nonce、authTime、Token の code、account、client、idToken、state、Context の accounts、UriParts の port
 - 生成物: session.exchangeReplay.2.qnt
   - 対象の不変条件: replayRevokesTokens
   - 対象の到達確認: reachReplayRevoked
@@ -993,7 +993,7 @@ scope ごとに、不変条件と到達確認を影響錐が近いものにま�
   - 除いた定数: issuer、idTokenLifetime、accountIds、maxTime、nonceChoices
   - 除いた関数: codeLifetimeAllowed、schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、registeredClientsAllowed、parseServerUri、plainHttpsUri、issuerAllowed、idTokenLifetimeAllowed、nonceClaimOf、idTokenClaimsOf、hintMismatch、authTimeOf、originMatches、acceptOperation、settle、authenticationFor、selectAccount、loginAccount、giveConsent、registerAccount、cancelRequest、completeRequest、logoutAccount、doneOf、authenticatedOf、eventsOf、issuanceOf
   - 除いた選択と束縛: 1 個 (除いたアクションのものを含む)
-  - 除いたレコードの項目: AuthRequest の browser、nonce、state、StartParams の browser、nonce、Code の account、nonce、authTime、Token の account、client、idToken、state、Context の accounts、Grant の credentials
+  - 除いたレコードの項目: AuthRequest の browser、nonce、state、StartParams の browser、nonce、Code の account、nonce、authTime、Token の code、account、client、idToken、state、Context の accounts、Grant の credentials
 
 ### clientAuthentication
 
@@ -1006,7 +1006,7 @@ scope ごとに、不変条件と到達確認を影響錐が近いものにま�
   - 除いた定数: issuer、idTokenLifetime、accountIds、maxTime、nonceChoices
   - 除いた関数: codeLifetimeAllowed、schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、registeredClientsAllowed、parseServerUri、plainHttpsUri、issuerAllowed、idTokenLifetimeAllowed、nonceClaimOf、idTokenClaimsOf、hintMismatch、authTimeOf、originMatches、acceptOperation、settle、authenticationFor、selectAccount、loginAccount、giveConsent、registerAccount、cancelRequest、completeRequest、logoutAccount、doneOf、authenticatedOf、eventsOf、issuanceOf
   - 除いた選択と束縛: 1 個 (除いたアクションのものを含む)
-  - 除いたレコードの項目: AuthRequest の browser、nonce、state、StartParams の browser、nonce、Code の account、nonce、authTime、Token の account、client、idToken、state、Context の accounts、UriParts の port
+  - 除いたレコードの項目: AuthRequest の browser、nonce、state、StartParams の browser、nonce、Code の account、nonce、authTime、Token の code、account、client、idToken、state、Context の accounts、UriParts の port
 - 生成物: session.clientAuthentication.2.qnt
   - 対象の不変条件: revokedOnlyByAuthenticated、replayRevokesTokens
   - 対象の到達確認: reachReplayRevoked
@@ -1029,7 +1029,7 @@ scope ごとに、不変条件と到達確認を影響錐が近いものにま�
   - 除いた定数: issuer、idTokenLifetime、accountIds、maxTime、nonceChoices
   - 除いた関数: codeLifetimeAllowed、schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、registeredClientsAllowed、parseServerUri、plainHttpsUri、issuerAllowed、idTokenLifetimeAllowed、nonceClaimOf、idTokenClaimsOf、hintMismatch、authTimeOf、originMatches、acceptOperation、settle、authenticationFor、selectAccount、loginAccount、giveConsent、registerAccount、cancelRequest、completeRequest、logoutAccount、doneOf、authenticatedOf、eventsOf、issuanceOf
   - 除いた選択と束縛: 1 個 (除いたアクションのものを含む)
-  - 除いたレコードの項目: AuthRequest の browser、nonce、StartParams の browser、nonce、Code の account、nonce、authTime、Token の account、client、idToken、state、Context の accounts、Grant の token、UriParts の port
+  - 除いたレコードの項目: AuthRequest の browser、nonce、StartParams の browser、nonce、Code の account、nonce、authTime、Token の code、account、client、idToken、state、Context の accounts、Grant の token、UriParts の port
 
 ### idToken
 
@@ -1042,4 +1042,4 @@ scope ごとに、不変条件と到達確認を影響錐が近いものにま�
   - 除いた定数: accountIds
   - 除いた関数: codeLifetimeAllowed、schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、registeredClientsAllowed、parseServerUri、plainHttpsUri、issuerAllowed、idTokenLifetimeAllowed、hintMismatch、originMatches、acceptOperation、settle、authenticationFor、selectAccount、loginAccount、giveConsent、registerAccount、cancelRequest、completeRequest、logoutAccount、doneOf、authenticatedOf、eventsOf
   - 除いた選択と束縛: 0 個 (除いたアクションのものを含む)
-  - 除いたレコードの項目: AuthRequest の browser、state、StartParams の browser、Token の account、client、state、Context の accounts、Issuance の at、hadSession、authenticatedAt、Grant の credentials、redirectUri、verifier、UriParts の port
+  - 除いたレコードの項目: AuthRequest の browser、state、StartParams の browser、Token の code、account、client、state、Context の accounts、Issuance の at、hadSession、authenticatedAt、Grant の credentials、redirectUri、verifier、UriParts の port

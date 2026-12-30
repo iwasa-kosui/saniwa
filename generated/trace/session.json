@@ -1,7 +1,7 @@
 {
-  "format": "saniwa-trace/2",
+  "format": "saniwa-trace/3",
   "module": "session",
-  "hash": "sha256:4f4427cb5636a62778f977b21f23d4b63748b75815757089f2c3b4c6bc647c95",
+  "hash": "sha256:be829926abab09e726185bf44b2201b5112a07d28b132fe2bc4af15d952b4016",
   "documents": [
     {
       "id": "oidc-core",
@@ -145,6 +145,7 @@
       "invariants": [
         "session/invariant/conflict-rejected"
       ],
+      "reaches": [],
       "mutants": [
         "acceptConflict"
       ]
@@ -172,6 +173,7 @@
       "invariants": [
         "session/invariant/hint-honored"
       ],
+      "reaches": [],
       "mutants": [
         "ignoreHint"
       ]
@@ -199,6 +201,7 @@
       "invariants": [
         "session/invariant/hint-honored"
       ],
+      "reaches": [],
       "mutants": [
         "ignoreHint"
       ]
@@ -228,6 +231,7 @@
       "invariants": [
         "session/invariant/invalid-destination-not-redirected"
       ],
+      "reaches": [],
       "mutants": [
         "looseRedirectMatch"
       ]
@@ -255,6 +259,7 @@
       "invariants": [
         "session/invariant/session-at-issuance"
       ],
+      "reaches": [],
       "mutants": [
         "ignoreLogout"
       ]
@@ -282,6 +287,7 @@
       "invariants": [
         "session/invariant/login-prompt-honored"
       ],
+      "reaches": [],
       "mutants": [
         "skipLoginPrompt"
       ]
@@ -310,6 +316,7 @@
       "invariants": [
         "session/invariant/none-never-pending"
       ],
+      "reaches": [],
       "mutants": [
         "pendingForNone"
       ]
@@ -337,6 +344,7 @@
       "invariants": [
         "session/invariant/none-never-pending"
       ],
+      "reaches": [],
       "mutants": [
         "pendingForNone"
       ]
@@ -360,6 +368,7 @@
       "constraints": [],
       "notCountedConstraints": [],
       "invariants": [],
+      "reaches": [],
       "mutants": []
     },
     {
@@ -383,6 +392,7 @@
       ],
       "notCountedConstraints": [],
       "invariants": [],
+      "reaches": [],
       "mutants": []
     },
     {
@@ -407,6 +417,7 @@
       ],
       "notCountedConstraints": [],
       "invariants": [],
+      "reaches": [],
       "mutants": []
     },
     {
@@ -432,6 +443,7 @@
       ],
       "notCountedConstraints": [],
       "invariants": [],
+      "reaches": [],
       "mutants": []
     },
     {
@@ -457,6 +469,7 @@
       "invariants": [
         "session/invariant/hint-honored"
       ],
+      "reaches": [],
       "mutants": [
         "ignoreHint"
       ]
@@ -482,6 +495,7 @@
       "invariants": [
         "session/invariant/id-token-bound"
       ],
+      "reaches": [],
       "mutants": [
         "authTimeFromExchange",
         "dropNonce"
@@ -510,6 +524,7 @@
       "invariants": [
         "session/invariant/id-token-bound"
       ],
+      "reaches": [],
       "mutants": [
         "authTimeFromExchange",
         "dropNonce"
@@ -538,6 +553,7 @@
       "invariants": [
         "session/invariant/id-token-bound"
       ],
+      "reaches": [],
       "mutants": [
         "authTimeFromExchange",
         "dropNonce"
@@ -564,6 +580,7 @@
       "invariants": [
         "session/invariant/id-token-bound"
       ],
+      "reaches": [],
       "mutants": [
         "authTimeFromExchange",
         "dropNonce"
@@ -592,6 +609,7 @@
       "invariants": [
         "session/invariant/id-token-bound"
       ],
+      "reaches": [],
       "mutants": [
         "authTimeFromExchange",
         "dropNonce"
@@ -618,6 +636,7 @@
       ],
       "notCountedConstraints": [],
       "invariants": [],
+      "reaches": [],
       "mutants": []
     },
     {
@@ -643,6 +662,7 @@
       "invariants": [
         "session/invariant/id-token-bound"
       ],
+      "reaches": [],
       "mutants": [
         "authTimeFromExchange",
         "dropNonce"
@@ -671,6 +691,7 @@
       "invariants": [
         "session/invariant/id-token-bound"
       ],
+      "reaches": [],
       "mutants": [
         "authTimeFromExchange",
         "dropNonce"
@@ -695,6 +716,7 @@
       "constraints": [],
       "notCountedConstraints": [],
       "invariants": [],
+      "reaches": [],
       "mutants": []
     },
     {
@@ -718,6 +740,7 @@
       "invariants": [
         "session/invariant/id-token-bound"
       ],
+      "reaches": [],
       "mutants": [
         "authTimeFromExchange",
         "dropNonce"
@@ -742,6 +765,7 @@
       "constraints": [],
       "notCountedConstraints": [],
       "invariants": [],
+      "reaches": [],
       "mutants": []
     },
     {
@@ -767,6 +791,7 @@
       "invariants": [
         "session/invariant/id-token-bound"
       ],
+      "reaches": [],
       "mutants": [
         "authTimeFromExchange",
         "dropNonce"
@@ -796,6 +821,7 @@
       "invariants": [
         "session/invariant/max-age-honored"
       ],
+      "reaches": [],
       "mutants": [
         "skipMaxAge"
       ]
@@ -823,6 +849,7 @@
       "invariants": [
         "session/invariant/max-age-zero-authenticated"
       ],
+      "reaches": [],
       "mutants": [
         "maxAgeZeroIgnored"
       ]
@@ -846,6 +873,7 @@
       "constraints": [],
       "notCountedConstraints": [],
       "invariants": [],
+      "reaches": [],
       "mutants": []
     },
     {
@@ -872,6 +900,7 @@
       "invariants": [
         "session/invariant/consent-prompt-honored"
       ],
+      "reaches": [],
       "mutants": [
         "skipConsentPrompt"
       ]
@@ -897,6 +926,7 @@
       ],
       "notCountedConstraints": [],
       "invariants": [],
+      "reaches": [],
       "mutants": []
     },
     {
@@ -923,6 +953,7 @@
       "invariants": [
         "session/invariant/login-prompt-honored"
       ],
+      "reaches": [],
       "mutants": [
         "skipLoginPrompt"
       ]
@@ -949,6 +980,7 @@
       ],
       "notCountedConstraints": [],
       "invariants": [],
+      "reaches": [],
       "mutants": []
     },
     {
@@ -974,6 +1006,7 @@
       "invariants": [
         "session/invariant/conflict-rejected"
       ],
+      "reaches": [],
       "mutants": [
         "acceptConflict"
       ]
@@ -999,6 +1032,7 @@
       ],
       "notCountedConstraints": [],
       "invariants": [],
+      "reaches": [],
       "mutants": []
     },
     {
@@ -1025,6 +1059,7 @@
       "invariants": [
         "session/invariant/none-never-pending"
       ],
+      "reaches": [],
       "mutants": [
         "pendingForNone"
       ]
@@ -1054,6 +1089,7 @@
       "invariants": [
         "session/invariant/select-prompt-honored"
       ],
+      "reaches": [],
       "mutants": [
         "skipSelectPrompt"
       ]
@@ -1079,6 +1115,7 @@
       ],
       "notCountedConstraints": [],
       "invariants": [],
+      "reaches": [],
       "mutants": []
     },
     {
@@ -1103,6 +1140,7 @@
       ],
       "notCountedConstraints": [],
       "invariants": [],
+      "reaches": [],
       "mutants": []
     },
     {
@@ -1127,6 +1165,7 @@
       ],
       "notCountedConstraints": [],
       "invariants": [],
+      "reaches": [],
       "mutants": []
     },
     {
@@ -1154,6 +1193,7 @@
         "session/invariant/invalid-destination-not-redirected",
         "session/invariant/redirect-uri-allowed"
       ],
+      "reaches": [],
       "mutants": [
         "ignoreHostDifference",
         "ignorePathDifference",
@@ -1181,6 +1221,7 @@
       ],
       "notCountedConstraints": [],
       "invariants": [],
+      "reaches": [],
       "mutants": []
     },
     {
@@ -1206,6 +1247,7 @@
       "invariants": [
         "session/invariant/web-secure-scheme"
       ],
+      "reaches": [],
       "mutants": [
         "registerWebHttp"
       ]
@@ -1233,6 +1275,7 @@
       ],
       "notCountedConstraints": [],
       "invariants": [],
+      "reaches": [],
       "mutants": []
     },
     {
@@ -1254,6 +1297,7 @@
       "constraints": [],
       "notCountedConstraints": [],
       "invariants": [],
+      "reaches": [],
       "mutants": []
     },
     {
@@ -1285,6 +1329,7 @@
       "invariants": [
         "session/invariant/grant-authenticated"
       ],
+      "reaches": [],
       "mutants": [
         "ignoreAuthenticationMethod",
         "ignoreClientSecret",
@@ -1313,6 +1358,7 @@
       ],
       "notCountedConstraints": [],
       "invariants": [],
+      "reaches": [],
       "mutants": []
     },
     {
@@ -1342,6 +1388,7 @@
       "invariants": [
         "session/invariant/exchange-bound"
       ],
+      "reaches": [],
       "mutants": [
         "acceptMissingVerifier",
         "acceptPkceDowngrade",
@@ -1379,6 +1426,7 @@
       "invariants": [
         "session/invariant/single-exchange"
       ],
+      "reaches": [],
       "mutants": [
         "allowCodeReuse"
       ]
@@ -1412,6 +1460,7 @@
         "session/invariant/exchange-bound",
         "session/invariant/single-exchange"
       ],
+      "reaches": [],
       "mutants": [
         "acceptMissingVerifier",
         "acceptPkceDowngrade",
@@ -1446,6 +1495,7 @@
       "constraints": [],
       "notCountedConstraints": [],
       "invariants": [],
+      "reaches": [],
       "mutants": []
     },
     {
@@ -1475,6 +1525,7 @@
       "invariants": [
         "session/invariant/exchange-bound"
       ],
+      "reaches": [],
       "mutants": [
         "acceptMissingVerifier",
         "acceptPkceDowngrade",
@@ -1504,6 +1555,7 @@
       "constraints": [],
       "notCountedConstraints": [],
       "invariants": [],
+      "reaches": [],
       "mutants": []
     },
     {
@@ -1532,6 +1584,7 @@
       "constraints": [],
       "notCountedConstraints": [],
       "invariants": [],
+      "reaches": [],
       "mutants": []
     },
     {
@@ -1555,6 +1608,7 @@
       ],
       "notCountedConstraints": [],
       "invariants": [],
+      "reaches": [],
       "mutants": []
     },
     {
@@ -1578,6 +1632,7 @@
       ],
       "notCountedConstraints": [],
       "invariants": [],
+      "reaches": [],
       "mutants": []
     },
     {
@@ -1602,6 +1657,7 @@
       ],
       "notCountedConstraints": [],
       "invariants": [],
+      "reaches": [],
       "mutants": []
     },
     {
@@ -1625,6 +1681,7 @@
       ],
       "notCountedConstraints": [],
       "invariants": [],
+      "reaches": [],
       "mutants": []
     },
     {
@@ -1651,6 +1708,7 @@
       "invariants": [
         "session/invariant/web-secure-scheme"
       ],
+      "reaches": [],
       "mutants": [
         "registerWebHttp"
       ]
@@ -1676,6 +1734,7 @@
       ],
       "notCountedConstraints": [],
       "invariants": [],
+      "reaches": [],
       "mutants": []
     },
     {
@@ -1697,6 +1756,7 @@
       "constraints": [],
       "notCountedConstraints": [],
       "invariants": [],
+      "reaches": [],
       "mutants": []
     },
     {
@@ -1722,6 +1782,7 @@
       "invariants": [
         "session/invariant/redirect-uri-allowed"
       ],
+      "reaches": [],
       "mutants": [
         "ignoreHostDifference",
         "ignorePathDifference"
@@ -1748,6 +1809,7 @@
       ],
       "notCountedConstraints": [],
       "invariants": [],
+      "reaches": [],
       "mutants": []
     },
     {
@@ -1774,6 +1836,7 @@
       "invariants": [
         "session/invariant/create-prompt-honored"
       ],
+      "reaches": [],
       "mutants": [
         "skipCreate"
       ]
@@ -1801,6 +1864,7 @@
       "invariants": [
         "session/invariant/conflict-rejected"
       ],
+      "reaches": [],
       "mutants": [
         "acceptConflict"
       ]
@@ -1826,6 +1890,7 @@
       ],
       "notCountedConstraints": [],
       "invariants": [],
+      "reaches": [],
       "mutants": []
     },
     {
@@ -1849,6 +1914,7 @@
       ],
       "notCountedConstraints": [],
       "invariants": [],
+      "reaches": [],
       "mutants": []
     },
     {
@@ -1872,6 +1938,7 @@
       ],
       "notCountedConstraints": [],
       "invariants": [],
+      "reaches": [],
       "mutants": []
     },
     {
@@ -1895,6 +1962,7 @@
       ],
       "notCountedConstraints": [],
       "invariants": [],
+      "reaches": [],
       "mutants": []
     },
     {
@@ -1918,6 +1986,7 @@
       ],
       "notCountedConstraints": [],
       "invariants": [],
+      "reaches": [],
       "mutants": []
     },
     {
@@ -1941,6 +2010,7 @@
       ],
       "notCountedConstraints": [],
       "invariants": [],
+      "reaches": [],
       "mutants": []
     },
     {
@@ -1966,6 +2036,7 @@
       "invariants": [
         "session/invariant/grant-authenticated"
       ],
+      "reaches": [],
       "mutants": [
         "ignoreAuthenticationMethod",
         "ignoreClientSecret",
@@ -1991,6 +2062,7 @@
       "constraints": [],
       "notCountedConstraints": [],
       "invariants": [],
+      "reaches": [],
       "mutants": []
     },
     {
@@ -2016,6 +2088,7 @@
       "invariants": [
         "session/invariant/grant-authenticated"
       ],
+      "reaches": [],
       "mutants": [
         "ignoreAuthenticationMethod",
         "ignoreClientSecret",
@@ -2043,6 +2116,13 @@
       ],
       "notCountedConstraints": [],
       "invariants": [],
+      "reaches": [
+        {
+          "name": "reachBasicExchange",
+          "summary": "client_secret_basic で認証したクライアントがコードを交換できる",
+          "reason": "HTTP Basic の提供は、その方法で認証した交換が成功できることで確認できる。Authorization ヘッダーの復号は扱わない。"
+        }
+      ],
       "mutants": []
     },
     {
@@ -2064,6 +2144,7 @@
       "constraints": [],
       "notCountedConstraints": [],
       "invariants": [],
+      "reaches": [],
       "mutants": []
     },
     {
@@ -2087,6 +2168,7 @@
       ],
       "notCountedConstraints": [],
       "invariants": [],
+      "reaches": [],
       "mutants": []
     },
     {
@@ -2108,6 +2190,7 @@
       "constraints": [],
       "notCountedConstraints": [],
       "invariants": [],
+      "reaches": [],
       "mutants": []
     },
     {
@@ -2134,6 +2217,7 @@
       "invariants": [
         "session/invariant/exchange-bound"
       ],
+      "reaches": [],
       "mutants": [
         "acceptMissingVerifier",
         "acceptPkceDowngrade",
@@ -2169,6 +2253,7 @@
       "invariants": [
         "session/invariant/exchange-bound"
       ],
+      "reaches": [],
       "mutants": [
         "acceptMissingVerifier",
         "acceptPkceDowngrade",
@@ -2201,6 +2286,7 @@
       ],
       "notCountedConstraints": [],
       "invariants": [],
+      "reaches": [],
       "mutants": []
     },
     {
@@ -2227,6 +2313,7 @@
       "invariants": [
         "session/invariant/single-exchange"
       ],
+      "reaches": [],
       "mutants": [
         "allowCodeReuse"
       ]
@@ -2254,6 +2341,7 @@
       "invariants": [
         "session/invariant/replay-revokes-tokens"
       ],
+      "reaches": [],
       "mutants": [
         "keepTokensOnReplay"
       ]
@@ -2279,6 +2367,7 @@
       ],
       "notCountedConstraints": [],
       "invariants": [],
+      "reaches": [],
       "mutants": []
     },
     {
@@ -2300,6 +2389,7 @@
       "constraints": [],
       "notCountedConstraints": [],
       "invariants": [],
+      "reaches": [],
       "mutants": []
     },
     {
@@ -2324,6 +2414,7 @@
       ],
       "notCountedConstraints": [],
       "invariants": [],
+      "reaches": [],
       "mutants": []
     },
     {
@@ -2351,6 +2442,7 @@
       "invariants": [
         "session/invariant/redirect-uri-allowed"
       ],
+      "reaches": [],
       "mutants": [
         "ignoreHostDifference",
         "ignorePathDifference"
@@ -2377,6 +2469,7 @@
       ],
       "notCountedConstraints": [],
       "invariants": [],
+      "reaches": [],
       "mutants": []
     },
     {
@@ -2402,6 +2495,7 @@
       "invariants": [
         "session/invariant/invalid-destination-not-redirected"
       ],
+      "reaches": [],
       "mutants": [
         "looseRedirectMatch"
       ]
@@ -2427,6 +2521,7 @@
       ],
       "notCountedConstraints": [],
       "invariants": [],
+      "reaches": [],
       "mutants": []
     },
     {
@@ -2448,6 +2543,7 @@
       "constraints": [],
       "notCountedConstraints": [],
       "invariants": [],
+      "reaches": [],
       "mutants": []
     },
     {
@@ -2469,6 +2565,7 @@
       "constraints": [],
       "notCountedConstraints": [],
       "invariants": [],
+      "reaches": [],
       "mutants": []
     },
     {
@@ -2496,6 +2593,7 @@
       "invariants": [
         "session/invariant/invalid-destination-not-redirected"
       ],
+      "reaches": [],
       "mutants": [
         "looseRedirectMatch"
       ]
@@ -2519,6 +2617,7 @@
       "constraints": [],
       "notCountedConstraints": [],
       "invariants": [],
+      "reaches": [],
       "mutants": []
     },
     {
@@ -2540,6 +2639,7 @@
       "constraints": [],
       "notCountedConstraints": [],
       "invariants": [],
+      "reaches": [],
       "mutants": []
     },
     {
@@ -2566,6 +2666,7 @@
       ],
       "notCountedConstraints": [],
       "invariants": [],
+      "reaches": [],
       "mutants": []
     },
     {
@@ -2587,6 +2688,7 @@
       "constraints": [],
       "notCountedConstraints": [],
       "invariants": [],
+      "reaches": [],
       "mutants": []
     },
     {
@@ -2608,6 +2710,7 @@
       "constraints": [],
       "notCountedConstraints": [],
       "invariants": [],
+      "reaches": [],
       "mutants": []
     },
     {
@@ -2633,6 +2736,7 @@
       ],
       "notCountedConstraints": [],
       "invariants": [],
+      "reaches": [],
       "mutants": []
     },
     {
@@ -2664,6 +2768,7 @@
       "invariants": [
         "session/invariant/grant-authenticated"
       ],
+      "reaches": [],
       "mutants": [
         "ignoreAuthenticationMethod",
         "ignoreClientSecret",
@@ -2697,6 +2802,7 @@
       "invariants": [
         "session/invariant/exchange-bound"
       ],
+      "reaches": [],
       "mutants": [
         "acceptMissingVerifier",
         "acceptPkceDowngrade",
@@ -2736,6 +2842,7 @@
         "session/invariant/exchange-bound",
         "session/invariant/single-exchange"
       ],
+      "reaches": [],
       "mutants": [
         "acceptMissingVerifier",
         "acceptPkceDowngrade",
@@ -2772,6 +2879,7 @@
       "constraints": [],
       "notCountedConstraints": [],
       "invariants": [],
+      "reaches": [],
       "mutants": []
     },
     {
@@ -2801,6 +2909,7 @@
       "invariants": [
         "session/invariant/exchange-bound"
       ],
+      "reaches": [],
       "mutants": [
         "acceptMissingVerifier",
         "acceptPkceDowngrade",
@@ -2838,6 +2947,7 @@
       "invariants": [
         "session/invariant/grant-authenticated"
       ],
+      "reaches": [],
       "mutants": [
         "ignoreAuthenticationMethod",
         "ignoreClientSecret",
@@ -2863,6 +2973,7 @@
       "constraints": [],
       "notCountedConstraints": [],
       "invariants": [],
+      "reaches": [],
       "mutants": []
     },
     {
@@ -2884,6 +2995,7 @@
       "constraints": [],
       "notCountedConstraints": [],
       "invariants": [],
+      "reaches": [],
       "mutants": []
     },
     {
@@ -2907,6 +3019,7 @@
       "invariants": [
         "session/invariant/exchange-bound"
       ],
+      "reaches": [],
       "mutants": [
         "acceptMissingVerifier",
         "acceptPkceDowngrade",
@@ -2940,6 +3053,7 @@
       "invariants": [
         "session/invariant/pkce-enforced"
       ],
+      "reaches": [],
       "mutants": [
         "acceptMissingChallenge",
         "publicPkceOptional"
@@ -2964,6 +3078,7 @@
       "constraints": [],
       "notCountedConstraints": [],
       "invariants": [],
+      "reaches": [],
       "mutants": []
     },
     {
@@ -2985,6 +3100,7 @@
       "constraints": [],
       "notCountedConstraints": [],
       "invariants": [],
+      "reaches": [],
       "mutants": []
     },
     {
@@ -3006,6 +3122,7 @@
       "constraints": [],
       "notCountedConstraints": [],
       "invariants": [],
+      "reaches": [],
       "mutants": []
     },
     {
@@ -3031,6 +3148,7 @@
         "session/model/code-verifier-representatives"
       ],
       "invariants": [],
+      "reaches": [],
       "mutants": []
     },
     {
@@ -3052,6 +3170,7 @@
       "constraints": [],
       "notCountedConstraints": [],
       "invariants": [],
+      "reaches": [],
       "mutants": []
     },
     {
@@ -3083,6 +3202,7 @@
         "session/model/s256-table"
       ],
       "invariants": [],
+      "reaches": [],
       "mutants": []
     },
     {
@@ -3106,6 +3226,13 @@
       ],
       "notCountedConstraints": [],
       "invariants": [],
+      "reaches": [
+        {
+          "name": "reachPkceExchange",
+          "summary": "code_verifier が一致し、コードの交換が成功する",
+          "reason": "一致したあとに処理を続けることは、一致した交換が成功まで進めることで確認できる。"
+        }
+      ],
       "mutants": []
     },
     {
@@ -3131,6 +3258,7 @@
       "invariants": [
         "session/invariant/exchange-bound"
       ],
+      "reaches": [],
       "mutants": [
         "acceptMissingVerifier",
         "acceptPkceDowngrade",
@@ -3162,6 +3290,7 @@
       ],
       "notCountedConstraints": [],
       "invariants": [],
+      "reaches": [],
       "mutants": []
     },
     {
@@ -3187,6 +3316,7 @@
       "invariants": [
         "session/invariant/redirect-uri-allowed"
       ],
+      "reaches": [],
       "mutants": [
         "ignoreHostDifference",
         "ignorePathDifference"
@@ -3213,6 +3343,7 @@
       ],
       "notCountedConstraints": [],
       "invariants": [],
+      "reaches": [],
       "mutants": []
     },
     {
@@ -3236,6 +3367,7 @@
       ],
       "notCountedConstraints": [],
       "invariants": [],
+      "reaches": [],
       "mutants": []
     },
     {
@@ -3264,6 +3396,7 @@
         "session/invariant/port-varies-only-native-loopback",
         "session/invariant/redirect-uri-allowed"
       ],
+      "reaches": [],
       "mutants": [
         "ignoreHostDifference",
         "ignorePathDifference",
@@ -3290,6 +3423,7 @@
       "constraints": [],
       "notCountedConstraints": [],
       "invariants": [],
+      "reaches": [],
       "mutants": []
     },
     {
@@ -3311,6 +3445,7 @@
       "constraints": [],
       "notCountedConstraints": [],
       "invariants": [],
+      "reaches": [],
       "mutants": []
     },
     {
@@ -3332,6 +3467,7 @@
       "constraints": [],
       "notCountedConstraints": [],
       "invariants": [],
+      "reaches": [],
       "mutants": []
     },
     {
@@ -3356,6 +3492,7 @@
       ],
       "notCountedConstraints": [],
       "invariants": [],
+      "reaches": [],
       "mutants": []
     },
     {
@@ -3380,6 +3517,7 @@
       ],
       "notCountedConstraints": [],
       "invariants": [],
+      "reaches": [],
       "mutants": []
     },
     {
@@ -3403,6 +3541,7 @@
       ],
       "notCountedConstraints": [],
       "invariants": [],
+      "reaches": [],
       "mutants": []
     },
     {
@@ -3429,6 +3568,7 @@
       "invariants": [
         "session/invariant/redirect-uri-allowed"
       ],
+      "reaches": [],
       "mutants": [
         "ignoreHostDifference",
         "ignorePathDifference"
@@ -3455,6 +3595,7 @@
       ],
       "notCountedConstraints": [],
       "invariants": [],
+      "reaches": [],
       "mutants": []
     },
     {
@@ -3480,6 +3621,7 @@
       "invariants": [
         "session/invariant/port-varies-only-native-loopback"
       ],
+      "reaches": [],
       "mutants": [
         "loopbackAnyScheme",
         "webPortException"
@@ -3504,6 +3646,7 @@
       "constraints": [],
       "notCountedConstraints": [],
       "invariants": [],
+      "reaches": [],
       "mutants": []
     },
     {
@@ -3529,6 +3672,7 @@
       "invariants": [
         "session/invariant/redirect-uri-allowed"
       ],
+      "reaches": [],
       "mutants": [
         "ignoreHostDifference",
         "ignorePathDifference"
@@ -3555,6 +3699,7 @@
       ],
       "notCountedConstraints": [],
       "invariants": [],
+      "reaches": [],
       "mutants": []
     },
     {
@@ -3578,6 +3723,7 @@
       ],
       "notCountedConstraints": [],
       "invariants": [],
+      "reaches": [],
       "mutants": []
     },
     {
@@ -3599,6 +3745,7 @@
       "constraints": [],
       "notCountedConstraints": [],
       "invariants": [],
+      "reaches": [],
       "mutants": []
     },
     {
@@ -3622,6 +3769,7 @@
       ],
       "notCountedConstraints": [],
       "invariants": [],
+      "reaches": [],
       "mutants": []
     },
     {
@@ -3647,6 +3795,7 @@
       "invariants": [
         "session/invariant/web-secure-scheme"
       ],
+      "reaches": [],
       "mutants": [
         "registerWebHttp"
       ]
@@ -3672,6 +3821,7 @@
       ],
       "notCountedConstraints": [],
       "invariants": [],
+      "reaches": [],
       "mutants": []
     },
     {
@@ -3695,6 +3845,7 @@
       ],
       "notCountedConstraints": [],
       "invariants": [],
+      "reaches": [],
       "mutants": []
     },
     {
@@ -3716,6 +3867,7 @@
       "constraints": [],
       "notCountedConstraints": [],
       "invariants": [],
+      "reaches": [],
       "mutants": []
     },
     {
@@ -3741,6 +3893,7 @@
       "invariants": [
         "session/invariant/exchange-bound"
       ],
+      "reaches": [],
       "mutants": [
         "acceptMissingVerifier",
         "acceptPkceDowngrade",
@@ -3774,6 +3927,7 @@
       "invariants": [
         "session/invariant/exchange-bound"
       ],
+      "reaches": [],
       "mutants": [
         "acceptMissingVerifier",
         "acceptPkceDowngrade",
@@ -3807,6 +3961,7 @@
       "invariants": [
         "session/invariant/pkce-enforced"
       ],
+      "reaches": [],
       "mutants": [
         "acceptMissingChallenge",
         "publicPkceOptional"
@@ -3833,6 +3988,13 @@
       ],
       "notCountedConstraints": [],
       "invariants": [],
+      "reaches": [
+        {
+          "name": "reachPkceExchange",
+          "summary": "code_verifier が一致し、コードの交換が成功する",
+          "reason": "PKCE に対応することは、PKCE を使った交換が成功できることで確認できる。"
+        }
+      ],
       "mutants": []
     },
     {
@@ -3859,6 +4021,7 @@
         "session/invariant/invalid-destination-not-redirected",
         "session/invariant/redirect-uri-allowed"
       ],
+      "reaches": [],
       "mutants": [
         "ignoreHostDifference",
         "ignorePathDifference",
@@ -3892,6 +4055,7 @@
         "session/invariant/invalid-destination-not-redirected",
         "session/invariant/redirect-uri-allowed"
       ],
+      "reaches": [],
       "mutants": [
         "ignoreHostDifference",
         "ignorePathDifference",
@@ -3923,6 +4087,7 @@
         "session/invariant/port-varies-only-native-loopback",
         "session/invariant/redirect-uri-allowed"
       ],
+      "reaches": [],
       "mutants": [
         "ignoreHostDifference",
         "ignorePathDifference",
@@ -3954,6 +4119,7 @@
       "invariants": [
         "session/invariant/web-secure-scheme"
       ],
+      "reaches": [],
       "mutants": [
         "registerWebHttp"
       ]
@@ -4766,6 +4932,19 @@
         "session/target/ready-or-login"
       ],
       "invariants": []
+    },
+    {
+      "id": "saniwa/token/of-code",
+      "title": "コードから発行したトークンは、使用済みのコードに記録した識別子で特定する",
+      "reason": "1つのコードからはトークンを最大1つ発行するため、すべてのトークンを調べる必要がない。すべてを調べると、再提示のたびにトークンの総数に比例した読み出しが起きる。すべてのトークンを対象に、失効していることを不変条件 replayRevokesTokens で確認する。",
+      "relates": [
+        "rfc6749/code/revoke-tokens-on-reuse"
+      ],
+      "constraints": [
+        "session/code/no-token-before-use",
+        "session/code/revoke-tokens"
+      ],
+      "invariants": []
     }
   ],
   "constraints": [
@@ -5094,6 +5273,20 @@
       ]
     },
     {
+      "id": "session/code/no-token-before-use",
+      "title": "使用済みでないコードから発行したトークンは無い",
+      "kind": "branch",
+      "host": "関数 revokeTokensOf",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/token/of-code"
+        }
+      ]
+    },
+    {
       "id": "session/code/replay-denied",
       "title": "使用済みの認可コードの再提示を拒否する",
       "kind": "condition",
@@ -5137,7 +5330,11 @@
           "kind": "requirement",
           "id": "rfc6749/code/revoke-tokens-on-reuse",
           "treatment": "stricter",
-          "reason": "SHOULD を必ず適用する。可能な場合に限る条件を設けず、すべて失効させる。"
+          "reason": "SHOULD を必ず適用する。可能な場合に限る条件を設けない。"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/token/of-code"
         }
       ]
     },
@@ -8954,11 +9151,6 @@
       "reason": "モデルのコードは、認可リクエストが OpenID Connect の認証リクエストか OAuth 2.0 の認可リクエストかを区別しない。ID Token も生成しないため、OpenID Connect の認証リクエストに対して発行されたコードかを確認する制約も不変条件も無い。"
     },
     {
-      "requirement": "rfc6749/client-password/basic-supported",
-      "lacks": "不変条件",
-      "reason": "HTTP Basic で認証した交換が成功することは、到達確認 (reachBasicExchange) で確認する。到達確認は不変条件ではないため、確認する不変条件は無い。Authorization ヘッダーの復号は扱わない。"
-    },
-    {
       "requirement": "rfc6749/client-password/brute-force",
       "lacks": "制約と不変条件",
       "reason": "モデルに認証の失敗の回数が無いため、総当たりを防ぐ制約も、確認する不変条件も無い。"
@@ -8999,11 +9191,6 @@
       "reason": "code_challenge を他者が取り出せる形でクライアントのリクエストに含めないことは、モデルに通信の経路と第三者が無いため、扱っていない。"
     },
     {
-      "requirement": "rfc7636/verify/continue",
-      "lacks": "不変条件",
-      "reason": "一致したときに交換が続行することは、成功の経路に到達できること (到達確認 reachExchange) で確認する。到達確認は不変条件ではないため、確認する不変条件は無い。"
-    },
-    {
       "requirement": "rfc8252/client-auth/shared-secret-as-public",
       "lacks": "不変条件",
       "reason": "ネイティブクライアントの認証情報は、登録時の規則 (registrationFindings) で拒否する。モデル検査の不変条件では確認していない。"
@@ -9012,11 +9199,6 @@
       "requirement": "rfc9700/pkce/detect-support",
       "lacks": "制約と不変条件",
       "reason": "OP のメタデータ (code_challenge_methods_supported) を返す処理がモデルに無いため、制約も、確認する不変条件も無い。"
-    },
-    {
-      "requirement": "rfc9700/pkce/support",
-      "lacks": "不変条件",
-      "reason": "PKCE を使った交換が成功することは、到達確認 (reachExchange) で確認する。到達確認は不変条件ではないため、確認する不変条件は無い。"
     }
   ],
   "notApplied": [

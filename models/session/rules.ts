@@ -1608,24 +1608,33 @@ export const exchangeCode = fn5(
 );
 
 export const revokeTokensOf = fn2(
-  spec("revokeTokensOf", "コードから発行したトークンをすべて失効させる"),
+  spec("revokeTokensOf", "コードから発行したトークンを失効させる"),
   param("tokens", mapOf(TokenId, Token)),
-  param("codeId", CodeId),
+  param("code", Code),
   mapOf(TokenId, Token),
-  (tokens, codeId) =>
-    tokens.keys().mapBy("tokenId", (tokenId) =>
-      ifElse(
-        constraint(
-          {
-            id: "session/code/revoke-tokens",
-            title: "再提示されたコードから発行したトークンを失効させる",
-            basis: [stricter(rq.rfcCodeRevoke, "SHOULD を必ず適用する。可能な場合に限る条件を設けず、すべて失効させる。")],
-          },
-          tokens.at(tokenId).get("code").eq(codeId),
-        ),
-        tokens.at(tokenId).with({ state: TokenState.of("Revoked") }),
-        tokens.at(tokenId),
-      )),
+  (tokens, code) =>
+    matchSum(code.get("state"), {
+      Issued: because(
+        { id: "session/code/no-token-before-use", title: "使用済みでないコードから発行したトークンは無い", basis: [byDecision(dec.tokenOfCode)] },
+        () => tokens,
+      ),
+      Used: arm("tokenId", (tokenId) =>
+        ifElse(
+          constraint(
+            {
+              id: "session/code/revoke-tokens",
+              title: "再提示されたコードから発行したトークンを失効させる",
+              basis: [
+                stricter(rq.rfcCodeRevoke, "SHOULD を必ず適用する。可能な場合に限る条件を設けない。"),
+                byDecision(dec.tokenOfCode),
+              ],
+            },
+            tokens.has(tokenId),
+          ),
+          tokens.put(tokenId, tokens.at(tokenId).with({ state: TokenState.of("Revoked") })),
+          tokens,
+        )),
+    }),
 );
 
 export const grantOf = fn4(

@@ -5,6 +5,7 @@ import * as $ from "../generated/typescript/runtime.ts";
 import * as s from "../generated/typescript/session.ts";
 import { createProvider, emptyState, memoryStore, standardExterns, standardPlugins } from "../generated/typescript/standard.ts";
 import * as std from "../generated/typescript/std.ts";
+import { plainParameters } from "./support/parameters.ts";
 
 const verifier = s.CodeVerifier.from("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk");
 const challenge = s.CodeChallenge.from("E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"); // RFC 7636 Appendix B
@@ -19,7 +20,7 @@ const setup = (codeLifetime = 60) => {
   const provider = createProvider({ ...standardPlugins(store), clock: () => $.int(now) }, { ...s.modelConfig, codeLifetime: s.Duration.from(codeLifetime) });
   const issue = async (): Promise<s.CodeId> => {
     const { params: { rid } } = await provider.startRequestAction({
-      browser, client, uri, raw: s.PromptParam.from(""), maxAge: $.none(), hint: $.none(), challenge: $.some(challenge), nonce: $.some(s.Nonce.from("n-1")),
+      browser, client, uri, raw: s.PromptParam.from(""), maxAge: $.none(), hint: $.none(), challenge: $.some(challenge), ...plainParameters,
     });
     const kinds = [
       (await provider.loginAction({ rid, actor: browser, account })).outcome.kind,

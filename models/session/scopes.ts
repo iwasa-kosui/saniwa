@@ -26,6 +26,7 @@ import {
   reachCreate,
   reachCustomScheme,
   reachExchange,
+  reachPkceExchange,
   reachExchangeWithoutPkce,
   reachHint,
   reachHintMismatch,
@@ -468,7 +469,7 @@ export const exchangeReplay = defineScope({
   }),
   actions: [tick, startRequestAction, exchangeAction],
   invariants: [singleExchange, replayRevokesTokens],
-  reaches: [reachExchange, reachReplayRevoked],
+  reaches: [reachExchange, reachPkceExchange, reachReplayRevoked],
   mutants: ["allowCodeReuse", "keepTokensOnReplay"],
   excluded: ["認証情報は、各クライアントの正しい値だけを選ぶ。認証の失敗は clientAuthentication で扱う。束縛した値の不一致は exchangeBinding で扱う。コードの発行までの操作は扱わない。攻撃者の redirect_uri と3つ目の code_verifier は選ばない"],
 });

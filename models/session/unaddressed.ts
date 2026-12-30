@@ -28,11 +28,6 @@ export const unaddressedRequirements = [
     "code_challenge を他者が取り出せる形でクライアントのリクエストに含めないことは、モデルに通信の経路と第三者が無いため、扱っていない。",
   ),
   unaddressed(
-    rq.pkceVerifyContinue,
-    "不変条件",
-    "一致したときに交換が続行することは、成功の経路に到達できること (到達確認 reachExchange) で確認する。到達確認は不変条件ではないため、確認する不変条件は無い。",
-  ),
-  unaddressed(
     rq.rfcRedirectFragment,
     "不変条件",
     "フラグメントを含まないことは、登録時の規則 (registrationFindings) で確認する。モデルの検査の代表値にフラグメントを含む値は無く、モデル検査の不変条件では確認していない。",
@@ -58,11 +53,6 @@ export const unaddressedRequirements = [
     "モデルは code_challenge_method を持たず、S256 だけを扱う。対応しない変換方法を要求する入力が無いため、invalid_request を返す制約も、確認する不変条件も無い。",
   ),
   unaddressed(
-    rq.rfcBasicSupported,
-    "不変条件",
-    "HTTP Basic で認証した交換が成功することは、到達確認 (reachBasicExchange) で確認する。到達確認は不変条件ではないため、確認する不変条件は無い。Authorization ヘッダーの復号は扱わない。",
-  ),
-  unaddressed(
     rq.rfcPasswordTls,
     "制約と不変条件",
     "モデルに通信の経路が無いため、TLS を求める制約も、確認する不変条件も無い。",
@@ -76,11 +66,6 @@ export const unaddressedRequirements = [
     rq.rfc8252SharedSecretPublic,
     "不変条件",
     "ネイティブクライアントの認証情報は、登録時の規則 (registrationFindings) で拒否する。モデル検査の不変条件では確認していない。",
-  ),
-  unaddressed(
-    rq.rfc9700PkceSupport,
-    "不変条件",
-    "PKCE を使った交換が成功することは、到達確認 (reachExchange) で確認する。到達確認は不変条件ではないため、確認する不変条件は無い。",
   ),
   unaddressed(
     rq.rfc9700PkceDetect,

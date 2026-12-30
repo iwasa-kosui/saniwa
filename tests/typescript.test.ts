@@ -10,7 +10,7 @@ import { mutants } from "../models/session/mutants.ts";
 import { describeConstraintViolation } from "../src/check/check.ts";
 import { genTypeScript } from "../src/cli/gen-typescript.ts";
 import { implementationOptions } from "../src/cli/options.ts";
-import { checkOutDir, typescriptDir, typescriptRuntime, typescriptStd } from "../src/cli/paths.ts";
+import { checkOutDir, typescriptDir, typescriptEntries, typescriptRuntime, typescriptSqlite, typescriptStd } from "../src/cli/paths.ts";
 import { lowerActions } from "../src/emit/implementation/lower.ts";
 import { emitTypeScript } from "../src/emit/typescript/emit.ts";
 import { evaluateExpr, evaluateFn, key, referenceExterns } from "../src/eval/eval.ts";
@@ -79,9 +79,12 @@ describe("TypeScript の生成物", () => {
   it("コミット済みの generated/typescript と一致する", () => {
     expect(fs.readFileSync(path.join(typescriptDir, "session.ts"), "utf8")).toBe(source);
     expect(fs.readFileSync(path.join(typescriptDir, "runtime.ts"), "utf8")).toBe(fs.readFileSync(typescriptRuntime, "utf8"));
-    expect(fs.readdirSync(typescriptDir).sort()).toEqual(["runtime.ts", "session.ts", "standard.ts", "std.ts"]);
+    expect(fs.readdirSync(typescriptDir).sort()).toEqual(["entries.ts", "runtime.ts", "session.ts", "sqlite.ts", "standard.ts", "std.ts", "storage.ts"]);
     expect(fs.readFileSync(path.join(typescriptDir, "standard.ts"), "utf8")).toBe(output.value.standard);
     expect(fs.readFileSync(path.join(typescriptDir, "std.ts"), "utf8")).toBe(fs.readFileSync(typescriptStd, "utf8"));
+    expect(fs.readFileSync(path.join(typescriptDir, "entries.ts"), "utf8")).toBe(fs.readFileSync(typescriptEntries, "utf8"));
+    expect(fs.readFileSync(path.join(typescriptDir, "sqlite.ts"), "utf8")).toBe(fs.readFileSync(typescriptSqlite, "utf8"));
+    expect(fs.readFileSync(path.join(typescriptDir, "storage.ts"), "utf8")).toBe(output.value.storage);
   });
 
   it("検査用の履歴だけに使う関数を除き、すべての関数を含む", () => {
@@ -152,9 +155,9 @@ describe("差分テストの感度", () => {
   afterAll(() => fs.rmSync(dir, { recursive: true, force: true }));
 
   const breakages: readonly (readonly [string, string, string])[] = [
-    ["集合が参照の同一性で比較する", "return this.#items.has(keyOf(item));", "return [...this].includes(item);"],
-    ["和集合が右側を捨てる", "new Map([...this.#items, ...other.#items])", "new Map([...this.#items])"],
-    ["差集合が何も除かない", "([k]) => !other.#items.has(k)", "() => true"],
+    ["集合が参照の同一性で比較する", "if (this.#items.has(k)) return true;", "if ([...this.#items.values()].includes(item)) return true;"],
+    ["和集合が右側を捨てる", "new Map([...this.#items, ...added])", "new Map([...this.#items])"],
+    ["差集合が何も除かない", "([k]) => !keys.has(k)", "() => true"],
     ["構造の比較がフィールドの値を見ない", "`${JSON.stringify(k)}:${keyOf(x)}`", "JSON.stringify(k)"],
     ["Map が値を取り違える", "return found[1];\n", "return [...this][0]?.[1] ?? found[1];\n"],
     ["文字列の分割が最初の要素だけを返す", "text.split(separator) as", "text.split(separator).slice(0, 1) as"],

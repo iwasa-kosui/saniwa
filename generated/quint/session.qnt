@@ -812,10 +812,16 @@ module session {
   //   出典: saniwa/exchange/authenticate-before-code 設計判断
   pure def exchangeCode(code: Code, input: ExchangeInput, now: int, tokenId: TokenId, codeId: CodeId): Result_Granted_ExchangeError = if (clientAuthenticated(input.client, input.credentials)) if (replayDetected(code)) Result_Granted_ExchangeError_Err(ExchangeError_CodeReplayed) else if ((((clientMatches(code, input.client) and redirectMatches(code, input.redirectUri)) and verifierMatches(code, input.verifier)) and notExpired(code, now))) Result_Granted_ExchangeError_Ok({ code: code.with("state", CodeState_Used(tokenId)), token: { code: codeId, account: code.account, client: code.client, idToken: idTokenClaimsOf(code, now), state: TokenState_Active } }) else Result_Granted_ExchangeError_Err(ExchangeError_InvalidGrant) else Result_Granted_ExchangeError_Err(ExchangeError_InvalidClient)
   
-  // コードから発行したトークンをすべて失効させる
+  // コードから発行したトークンを失効させる
+  // 制約 session/code/no-token-before-use: 使用済みでないコードから発行したトークンは無い
+  //   出典: saniwa/token/of-code 設計判断
   // 制約 session/code/revoke-tokens: 再提示されたコードから発行したトークンを失効させる
   //   出典: rfc6749/code/revoke-tokens-on-reuse RFC 6749 4.1.2 (SHOULD)
-  pure def revokeTokensOf(tokens: (TokenId -> Token), codeId: CodeId): (TokenId -> Token) = tokens.keys().mapBy(tokenId => if ((tokens.get(tokenId).code == codeId)) tokens.get(tokenId).with("state", TokenState_Revoked) else tokens.get(tokenId))
+  //   出典: saniwa/token/of-code 設計判断
+  pure def revokeTokensOf(tokens: (TokenId -> Token), code: Code): (TokenId -> Token) = match code.state {
+    | CodeState_Issued => tokens
+    | CodeState_Used(tokenId) => if (tokens.keys().contains(tokenId)) tokens.put(tokenId, tokens.get(tokenId).with("state", TokenState_Revoked)) else tokens
+  }
   
   // コードの交換の成功を検査用の履歴として記録する
   pure def grantOf(codeId: CodeId, input: ExchangeInput, tokenId: TokenId, now: int): Grant = { code: codeId, token: tokenId, client: input.client, credentials: input.credentials, redirectUri: input.redirectUri, verifier: input.verifier, at: now }
@@ -1291,7 +1297,7 @@ module session {
               settings' = settings,
             }
             | ExchangeError_CodeReplayed => all {
-              tokens' = revokeTokensOf(tokens, codeId),
+              tokens' = revokeTokensOf(tokens, code),
               accounts' = accounts,
               sessions' = sessions,
               consents' = consents,
@@ -1586,6 +1592,9 @@ module session {
   
   // コードの交換が成功する
   val reachExchange = (grants.size() > 0)
+  
+  // code_verifier が一致し、コードの交換が成功する
+  val reachPkceExchange = grants.exists(grant => (grant.verifier != Option_CodeVerifier_None))
   
   // コードの再提示でトークンが失効する
   val reachReplayRevoked = tokens.keys().exists(tokenId => ((tokens.get(tokenId).state == TokenState_Revoked) and replayed.contains(tokens.get(tokenId).code)))

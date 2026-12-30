@@ -53,6 +53,7 @@ export const reachDepths: Readonly<Record<string, number>> = {
   reachNoPrompt: 1,
   reachNoRedirect: 1,
   reachExchange: 2,
+  reachPkceExchange: 2,
   reachCustomScheme: 1,
   reachLoopbackPortExchange: 2,
   reachPublicExchange: 2,
