@@ -44,6 +44,7 @@ import saniwa.session.OpSettings;
 import saniwa.session.PkceRequirement;
 import saniwa.session.RedirectUri;
 import saniwa.session.ServerUri;
+import saniwa.session.ScopeToken;
 import saniwa.session.SessionProvider;
 import saniwa.session.SessionService;
 import saniwa.session.SessionState;
@@ -426,7 +427,7 @@ public final class Harness {
       rejects("ValueMap が null の値を拒否する", npe, () -> ValueMap.copyOf(nullValue));
       rejects("ValueMap.put が null を拒否する", npe, () -> ValueMap.<AccountId, Long>ofEntries().put(account, null));
       rejects("ValueSet.map が null を拒否する", npe, () -> ValueSet.of(account).map(x -> null));
-      rejects("レコードが null を拒否する", npe, () -> new Consent(account, null));
+      rejects("レコードが null を拒否する", npe, () -> new Consent(account, null, ScopeToken.of("openid")));
       rejects("値の型が null を拒否する", IllegalArgumentException.class, () -> AccountId.of(null));
       // 設定の検査が使う URI の解釈だけは、正しく動かす
       Externs standard = new StandardExterns();
@@ -473,8 +474,8 @@ public final class Harness {
 
     private void equality() {
       AccountId account = AccountId.of("a1");
-      Consent consent = new Consent(account, ClientId.of("c1"));
-      check("レコードを値で比較する", ValueSet.of(consent, new Consent(AccountId.of("a1"), ClientId.of("c1"))).size() == 1);
+      Consent consent = new Consent(account, ClientId.of("c1"), ScopeToken.of("openid"));
+      check("レコードを値で比較する", ValueSet.of(consent, new Consent(AccountId.of("a1"), ClientId.of("c1"), ScopeToken.of("openid"))).size() == 1);
       check("入れ子の集合を順序によらず比較する", ValueSet.of(ValueSet.of(1L, 2L)).equals(ValueSet.of(ValueSet.of(2L, 1L))));
       check("集合のハッシュが順序によらない", ValueSet.of(1L, 2L).hashCode() == ValueSet.of(2L, 1L).hashCode());
       check("Map を順序によらず比較する", ValueMap.ofEntries(Map.entry(1L, 1L), Map.entry(2L, 2L)).equals(ValueMap.ofEntries(Map.entry(2L, 2L), Map.entry(1L, 1L))));
@@ -528,23 +529,27 @@ public final class Harness {
       String lifetime = "設定 codeLifetime が条件に反しています";
       for (long seconds : new long[] {1, 600}) startsWith("有効期間 " + seconds, "起動した", StandardScenarios.withLifetime(Duration.of(seconds)));
       for (long seconds : new long[] {0, 601, 86400}) startsWith("有効期間 " + seconds, lifetime, StandardScenarios.withLifetime(Duration.of(seconds)));
+      String tokenLifetime = "設定 accessTokenLifetime が条件に反しています";
+      Duration minute = Duration.of(60);
+      for (long seconds : new long[] {1, 3600}) startsWith("アクセストークンの有効期間 " + seconds, "起動した", StandardScenarios.withLifetimes(minute, Duration.of(seconds)));
+      for (long seconds : new long[] {0, 3601}) startsWith("アクセストークンの有効期間 " + seconds, tokenLifetime, StandardScenarios.withLifetimes(minute, Duration.of(seconds)));
       String clients = "設定 registeredClients が条件に反しています";
       startsWith("適合するクライアント", "起動した", withClient(valid, "https://other.example/callback"));
       startsWith("フラグメントを持つ redirect_uri", clients, withClient(valid, "https://other.example/callback#x"));
       startsWith("http の redirect_uri", clients, withClient(valid, "http://other.example/callback"));
       for (String issuer : new String[] {"http://op.example", "https://op.example?a=1", "https://op.example#a"})
-        startsWith("発行者 " + issuer, "設定 issuer が条件に反しています", new Config(valid.codeLifetime(), ServerUri.of(issuer), valid.idTokenLifetime(), valid.registeredClients(), valid.endpoints()));
+        startsWith("発行者 " + issuer, "設定 issuer が条件に反しています", new Config(valid.codeLifetime(), valid.accessTokenLifetime(), ServerUri.of(issuer), valid.idTokenLifetime(), valid.registeredClients(), valid.endpoints()));
     }
 
     private static Config withClient(Config config, String uri) {
       ClientRegistration registered = config.registeredClients().get(ClientId.of("c1"));
       return new Config(
-        config.codeLifetime(), config.issuer(), config.idTokenLifetime(),
+        config.codeLifetime(), config.accessTokenLifetime(), config.issuer(), config.idTokenLifetime(),
         config.registeredClients().put(ClientId.of("added"), registered.withRedirectUris(ValueSet.of(RedirectUri.of(uri)))), config.endpoints());
     }
 
     private void secrets() {
-      String text = "secret-of-client-1";
+      String text = "secret-of-client-1-abcdefghijklmnopqrstuvwx";
       ClientSecret secret = ClientSecret.of(text);
       ClientCredentials credentials = new ClientCredentials.BasicCredentials(secret);
       check("値を取り出せる", secret.reveal().equals(text));
@@ -555,12 +560,13 @@ public final class Harness {
       check("record ではない", !ClientSecret.class.isRecord());
       check("直列化できない", !(((Object) secret) instanceof Serializable) && !(((Object) credentials) instanceof Serializable));
       check("同じ値と一致する", secret.equals(ClientSecret.of(text)) && credentials.equals(new ClientCredentials.BasicCredentials(ClientSecret.of(text))));
-      for (String different : List.of("secret-of-client-2", "Secret-of-client-1", "secret-of-client-", "secret-of-client-11", "s")) {
+      for (String different : List.of(text.replace("-1-", "-2-"), "S" + text.substring(1), text.substring(0, 42) + "y", "s".repeat(43))) {
         check("異なる値と一致しない: " + different, !secret.equals(ClientSecret.of(different)));
       }
+      for (String malformed : List.of(text.substring(1), "s".repeat(257), "")) check("長さの違う値を拒否する: " + malformed.length(), ClientSecret.parse(malformed) instanceof Result.Err);
       check("null と一致しない", !secret.equals(null));
       check("値を持たない構成子と比較できる", !credentials.equals(new ClientCredentials.NoCredentials()) && !new ClientCredentials.NoCredentials().equals(credentials));
-      check("ハッシュが値によらない", secret.hashCode() == ClientSecret.of("s").hashCode());
+      check("ハッシュが値によらない", secret.hashCode() == ClientSecret.of("s".repeat(43)).hashCode());
     }
   }
 

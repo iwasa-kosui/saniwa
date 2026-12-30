@@ -19,6 +19,7 @@ import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import saniwa.http.HttpRequest;
 import saniwa.http.HttpResponse;
 import saniwa.http.HttpServerAdapter;
@@ -28,12 +29,14 @@ import saniwa.json.Json;
 import saniwa.openid.Acted;
 import saniwa.openid.Host;
 import saniwa.openid.Interaction;
+import saniwa.openid.NewClientSecret;
 import saniwa.openid.OpenIdProvider;
 import saniwa.runtime.Option;
 import saniwa.runtime.ValueMap;
 import saniwa.runtime.ValueSet;
 import saniwa.session.AccountId;
 import saniwa.session.AuthRequest;
+import saniwa.session.ClaimName;
 import saniwa.session.ClientAuthentication;
 import saniwa.session.ClientId;
 import saniwa.session.ClientRegistration;
@@ -56,6 +59,7 @@ import saniwa.session.SessionService;
 import saniwa.session.SessionState;
 import saniwa.session.StandardExterns;
 import saniwa.session.Store;
+import saniwa.std.StandardFunctions;
 import saniwa.storage.JdbcDialect;
 import saniwa.storage.JdbcEntryDb;
 
@@ -65,8 +69,9 @@ import saniwa.storage.JdbcEntryDb;
  * <p>Java の検査だけで使うパスを、次のとおりに加える。
  *
  * <ul>
- *   <li>/test/reset/... の query、encoded、broken、colliding。作れない設定なら、400 と理由を返す
+ *   <li>/test/reset/... の query、encoded、random、broken、colliding。作れない設定なら、400 と理由を返す
  *   <li>/test/errors。記録した失敗を、1行に1つ返す
+ *   <li>/test/stored。設定と状態の文字列を返す
  *   <li>/test/target/... に、base64url で符号化したリクエストターゲットを続ける。JDK のサーバーが先に拒否するターゲットを、プラグインに渡す。JDK
  *       のサーバーがタブを空白に変えるので、Content-Type の値の \\t をタブに置き換える
  * </ul>
@@ -76,11 +81,26 @@ final class OpServer implements Host {
   private static final long START = 1_800_000_000L;
   private static final String CALLBACK = "https://client.example/callback";
 
+  // tests/support/http-cases.ts の hostClaims と同じ値
+  private static final Json.Fields CLAIMS = Json.fields(
+      Json.field("sub", Json.text("mallory")),
+      Json.field("internal", Json.text("x")),
+      Json.field("name", Json.text("Alice \ud83d\ude00 <a>&\u2028")),
+      Json.field("nickname", Json.text("")),
+      Json.field("gender", new Json.Null()),
+      Json.field("updated_at", Json.integer(1_700_000_000)),
+      Json.field("email", Json.text("alice@example.com")),
+      Json.field("email_verified", new Json.Bool(false)),
+      Json.field("address", Json.fields(Json.field("country", Json.text("JP")), Json.field("locality", Json.text("Tokyo")))),
+      Json.field("phone_number", Json.text("+81 3 0000 0000")));
+
   private final Function<SessionState, Store> storeOf;
   private final Signer signer;
   private final AtomicLong now = new AtomicLong();
   private final AtomicLong count = new AtomicLong();
   private final List<String> errors = new CopyOnWriteArrayList<>();
+  private Config config;
+  private Store store;
   private OpenIdProvider op;
 
   private OpServer(Function<SessionState, Store> storeOf, Signer signer) {
@@ -124,8 +144,10 @@ final class OpServer implements Host {
     now.set(START);
     count.set(0);
     errors.clear();
-    Store store = name.equals("broken") ? broken() : storeOf.apply(SessionService.emptyState(SETTINGS).withAccounts(ValueSet.of(AccountId.of("alice"))));
-    op = new OpenIdProvider(new Plugins(new StandardExterns(), () -> Instant.ofEpochSecond(now.get()), () -> "id-%040d".formatted(count.incrementAndGet()), store), configOf(name), signer, this);
+    store = name.equals("broken") ? broken() : storeOf.apply(SessionService.emptyState(SETTINGS).withAccounts(ValueSet.of(AccountId.of("alice"))));
+    Supplier<String> newId = name.equals("random") ? StandardFunctions::randomId : () -> "id-%040d".formatted(count.incrementAndGet());
+    config = configOf(name, newId);
+    op = new OpenIdProvider(new Plugins(new StandardExterns(), () -> Instant.ofEpochSecond(now.get()), newId, store), config, signer, this);
   }
 
   private static Store broken() {
@@ -137,29 +159,25 @@ final class OpServer implements Host {
     };
   }
 
-  private static Config configOf(String name) {
+  private static Config configOf(String name, Supplier<String> newId) {
     Config base = StandardScenarios.withLifetime(Duration.of(60));
     return switch (name) {
-      case "tenant" -> at(base, "https://login.example/tenant", "https://login.example/tenant/authorize", "https://login.example/tenant/token");
-      case "colliding" -> at(base, "https://a.example", "https://a.example/x", "https://b.example/x");
-      case "query" -> with(base, "c1", new ClientRegistration(Option.none(), ValueSet.of(RedirectUri.of(CALLBACK + "?tenant=1")), basic("secret-of-client-1")));
-      case "encoded" -> with(base, "c:1 é", new ClientRegistration(Option.none(), ValueSet.of(RedirectUri.of(CALLBACK)), basic("p%:+ w")));
+      case "tenant" -> at(base, "https://login.example/tenant", "https://login.example/tenant/authorize", "https://login.example/tenant/token", "https://login.example/tenant/userinfo");
+      case "colliding" -> at(base, "https://a.example", "https://a.example/x", "https://b.example/x", "https://a.example/z");
+      case "query" -> with(base, "c1", new ClientRegistration(Option.none(), ValueSet.of(RedirectUri.of(CALLBACK + "?tenant=1")), new ClientAuthentication.SecretBasic(new StandardExterns().digestClientSecret(ClientSecret.of("secret-of-client-1-abcdefghijklmnopqrstuvwx")))));
+      case "encoded" -> with(base, "c:1 é", new ClientRegistration(Option.none(), ValueSet.of(RedirectUri.of(CALLBACK)), new ClientAuthentication.SecretBasic(NewClientSecret.create(new StandardExterns(), newId).digest())));
       default -> base;
     };
   }
 
-  private static Config at(Config base, String issuer, String authorization, String token) {
-    Endpoints endpoints = new Endpoints(ServerUri.of(authorization), ServerUri.of(token), ServerUri.of(issuer + "/jwks"));
-    return new Config(base.codeLifetime(), ServerUri.of(issuer), base.idTokenLifetime(), base.registeredClients(), endpoints);
+  private static Config at(Config base, String issuer, String authorization, String token, String userInfo) {
+    Endpoints endpoints = new Endpoints(ServerUri.of(authorization), ServerUri.of(token), ServerUri.of(userInfo), ServerUri.of(issuer + "/jwks"));
+    return new Config(base.codeLifetime(), base.accessTokenLifetime(), ServerUri.of(issuer), base.idTokenLifetime(), base.registeredClients(), endpoints);
   }
 
   private static Config with(Config base, String id, ClientRegistration client) {
     ValueMap<ClientId, ClientRegistration> clients = base.registeredClients().put(ClientId.of(id), client);
-    return new Config(base.codeLifetime(), base.issuer(), base.idTokenLifetime(), clients, base.endpoints());
-  }
-
-  private static ClientAuthentication basic(String secret) {
-    return new ClientAuthentication.SecretBasic(ClientSecret.of(secret));
+    return new Config(base.codeLifetime(), base.accessTokenLifetime(), base.issuer(), base.idTokenLifetime(), clients, base.endpoints());
   }
 
   private HttpResponse respond(HttpRequest request) {
@@ -183,6 +201,9 @@ final class OpServer implements Host {
       case "clock" -> now.set(Long.parseLong(given));
       case "errors" -> {
         return HttpResponse.text(200, String.join("\n", errors));
+      }
+      case "stored" -> {
+        return HttpResponse.text(200, config + "\n" + store.update(state -> new Store.Update<>(Option.none(), state.toString())));
       }
       case "target" -> {
         String target = new String(Base64.getUrlDecoder().decode(given), StandardCharsets.UTF_8);
@@ -247,6 +268,11 @@ final class OpServer implements Host {
         Json.field("nonce", optional(request.nonce().map(Nonce::value).map(Json::text))),
         Json.field("state", optional(request.clientState().map(ClientState::value).map(Json::text))));
     return HttpResponse.json(200, body.write());
+  }
+
+  @Override
+  public Option<Json.Fields> claims(AccountId account, ValueSet<ClaimName> names) {
+    return account.equals(AccountId.of("alice")) ? Option.some(CLAIMS) : Option.none();
   }
 
   private static Json optional(Option<Json> value) {

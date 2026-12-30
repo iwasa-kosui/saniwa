@@ -170,7 +170,7 @@ final class StorageScenarios {
     service.consentAction(rid, BROWSER);
     var completed = service.completeAction(rid);
     check("コードを発行できる", completed.outcome() instanceof CompleteActionOutcome.Applied);
-    return completed.input().codeId();
+    return StandardScenarios.codeIdOf(completed.input().authorizationCode());
   }
 
   private static Executed<?, ExchangeActionOutcome> exchanged(SessionService service, CodeId code) {
@@ -187,7 +187,7 @@ final class StorageScenarios {
 
   private static Supplier<String> counter() {
     AtomicInteger n = new AtomicInteger();
-    return () -> "id-" + n.incrementAndGet();
+    return () -> "id-%040d".formatted(n.incrementAndGet());
   }
 
   private void random(EntryDb db, int steps) {
@@ -230,9 +230,9 @@ final class StorageScenarios {
       kinds.add(kind);
       if (expected.input() instanceof saniwa.session.StartRequestActionInput started) {
         rids.add(started.rid());
-        codes.add(started.codeId());
+        codes.add(StandardScenarios.codeIdOf(started.authorizationCode()));
       }
-      if (expected.input() instanceof saniwa.session.CompleteActionInput completed) codes.add(completed.codeId());
+      if (expected.input() instanceof saniwa.session.CompleteActionInput completed) codes.add(StandardScenarios.codeIdOf(completed.authorizationCode()));
       if (rids.size() > 6) rids.remove(1);
       if (codes.size() > 6) codes.remove(1);
       now.addAndGet(choose(random, List.of(0, 0, 1, 20)));

@@ -8,6 +8,7 @@ import path from "node:path";
 import { createInterface } from "node:readline";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { rs256Signer } from "../../../generated/typescript/jose.ts";
+import { digestOf } from "../../../generated/typescript/std.ts";
 import { key } from "../../../src/eval/eval.ts";
 import { callback, httpKeys, httpScenarios, observeHttp, referenceServer } from "../http-cases.ts";
 import type { HttpScenario, HttpStep } from "../http-cases.ts";
@@ -20,7 +21,7 @@ type Given = {
 
 const verifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"; // RFC 7636 Appendix B
 const challenge = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM";
-const secret = "secret-of-client-1";
+const secret = "secret-of-client-1-abcdefghijklmnopqrstuvwx";
 const now = 1_800_000_000;
 const form = "application/x-www-form-urlencoded";
 const standard = { response_type: "code", client_id: "c1", redirect_uri: callback, scope: "openid profile", state: "a b&c=d", nonce: "n-0S6", code_challenge: challenge, code_challenge_method: "S256" };
@@ -121,8 +122,13 @@ export const describeHttp = ({ ask, classes, dir }: Given): void => {
           issuer: "https://op.example",
           authorization_endpoint: "https://op.example/authorize",
           token_endpoint: "https://op.example/token",
+          userinfo_endpoint: "https://op.example/userinfo",
           jwks_uri: "https://op.example/jwks",
-          scopes_supported: ["openid"],
+          scopes_supported: ["address", "email", "openid", "phone", "profile"],
+          claims_supported: [
+            "address", "birthdate", "email", "email_verified", "family_name", "gender", "given_name", "locale", "middle_name", "name", "nickname",
+            "phone_number", "phone_number_verified", "picture", "preferred_username", "profile", "sub", "updated_at", "website", "zoneinfo",
+          ],
           response_types_supported: ["code"],
           response_modes_supported: ["query"],
           grant_types_supported: ["authorization_code"],
@@ -153,8 +159,12 @@ export const describeHttp = ({ ask, classes, dir }: Given): void => {
         const exchanged = await exchange();
         expect([exchanged.status, exchanged.headers.get("cache-control"), exchanged.headers.get("pragma")]).toEqual([200, "no-store", "no-cache"]);
         const tokens = JSON.parse(exchanged.body) as Readonly<Record<string, string>>;
-        expect(Object.keys(tokens).sort()).toEqual(["access_token", "id_token", "scope", "token_type"]);
-        expect(tokens).toMatchObject({ token_type: "Bearer", scope: "openid" });
+        expect(Object.keys(tokens).sort()).toEqual(["access_token", "expires_in", "id_token", "scope", "token_type"]);
+        expect(tokens).toMatchObject({ token_type: "Bearer", expires_in: 120, scope: "openid profile" });
+
+        const userInfo = await send("GET", pathOf("userinfo_endpoint"), { authorization: `Bearer ${tokens["access_token"]}` });
+        expect([userInfo.status, userInfo.headers.get("content-type"), userInfo.headers.get("cache-control")]).toEqual([200, "application/json", "no-store"]);
+        expect(userInfo.body).toBe('{"sub":"alice","name":"Alice \u{1f600} <a>&\u2028","updated_at":1700000000}');
 
         // 検証は、実装の verify を使わず、公開された鍵だけで行う
         const { keys: published } = JSON.parse((await get(pathOf("jwks_uri"))).body) as { readonly keys: readonly (webcrypto.JsonWebKey & { readonly kid: string })[] };
@@ -287,7 +297,7 @@ export const describeHttp = ({ ask, classes, dir }: Given): void => {
       it("クライアントの認証の失敗は、どの方法でも 401 と invalid_client にする", async () => {
         const code = await issue();
         const failures: readonly (readonly [string, Readonly<Record<string, string>>])[] = [
-          ...[basic("c1", "wrong"), basic("unknown", secret), "Basic !!!", basicOf("c1"), basicOf("c1:%zz"), "Bearer token"].map((value) => [exchangeBody(code), { authorization: value }] as const),
+          ...[basic("c1", "wrong"), basic("c1", "w".repeat(43)), basic("unknown", secret), "Basic !!!", basicOf("c1"), basicOf("c1:%zz"), "Bearer token"].map((value) => [exchangeBody(code), { authorization: value }] as const),
           [exchangeBody(code), {}],
           [exchangeBody(code, { client_id: "c1" }), {}],
           [exchangeBody(code, { client_id: "c1", client_secret: secret }), {}],
@@ -309,7 +319,7 @@ export const describeHttp = ({ ask, classes, dir }: Given): void => {
           [exchangeBody(code, { grant_type: undefined }), "invalid_request"],
           [exchangeBody(code, { grant_type: "refresh_token" }), "unsupported_grant_type"],
           [exchangeBody(code), "invalid_request", { "content-type": "application/json" }],
-          [exchangeBody("unknown"), "invalid_grant"],
+          [exchangeBody("u".repeat(43)), "invalid_grant"],
           [exchangeBody(code, { code_verifier: verifier.replace("d", "e") }), "invalid_grant"],
           [exchangeBody(code, { code_verifier: undefined }), "invalid_grant"],
           [exchangeBody(code, { redirect_uri: `${callback}/` }), "invalid_grant"],
@@ -322,9 +332,9 @@ export const describeHttp = ({ ask, classes, dir }: Given): void => {
 
       it("Basic の識別子と秘密を、form の符号化で復号する", async () => {
         await reset("encoded");
-        const [id, password] = ["c:1 é", "p%:+ w"];
+        const [id, password] = ["c:1 é", `id-${"1".padStart(40, "0")}`];
         const code = await issue({ client_id: id });
-        const plus = basicOf(`${encodeURIComponent(id).replaceAll("%20", "+")}:${encodeURIComponent(password)}`);
+        const plus = basicOf(`${encodeURIComponent(id).replaceAll("%20", "+")}:${encodeURIComponent(password).replace(/^./u, (c) => `%${c.charCodeAt(0).toString(16)}`)}`);
         expect((await post("/token", exchangeBody(code), { authorization: plus })).status).toBe(200);
       });
 
@@ -345,10 +355,32 @@ export const describeHttp = ({ ask, classes, dir }: Given): void => {
         expect([acted.status, acted.body]).toEqual([500, "Internal Server Error"]);
       });
 
+      it("保存する状態: 認可コード、アクセストークン、Cookie の値、client_secret を、平文で残さない", async () => {
+        expect((await reset("random")).status).toBe(204);
+        const { answer, cookie } = await signIn();
+        const code = locationOf(answer).searchParams.get("code") ?? "";
+        const exchanged = JSON.parse((await post("/token", exchangeBody(code), { authorization })).body) as { readonly access_token: string };
+        const plain = [code, exchanged.access_token, cookie.split("=")[1] ?? "", secret];
+        for (const value of plain) expect(value).toHaveLength(43);
+        // 保存した値を読まれても、その値では認証できない
+        expect((await send("GET", "/userinfo", { authorization: `Bearer ${exchanged.access_token}` })).status).toBe(200);
+        expect((await send("GET", "/userinfo", { authorization: `Bearer ${digestOf(exchanged.access_token)}` })).status).toBe(401);
+        expect((await post("/token", exchangeBody(code), { authorization: basic("c1", digestOf(secret)) })).status).toBe(401);
+        // 設定と状態の文字列のほかに、保存先のファイルも、そのまま読む
+        const files = name === "SQLite" ? fs.readdirSync(dir).filter((x) => x.startsWith("op.db")).map((x) => fs.readFileSync(path.join(dir, x), "latin1")) : [];
+        const shown = (await send("POST", "/test/stored")).body;
+        const stored = [shown, ...files].join("\n");
+        expect(shown).toContain(digestOf(secret));
+        expect(stored).toContain(digestOf(code));
+        expect(stored).toContain(digestOf(exchanged.access_token));
+        expect(stored).toContain(digestOf(plain[2] ?? ""));
+        for (const value of plain) expect(stored).not.toContain(value);
+      });
+
       it("発行者とエンドポイントにパスがあれば、メタデータのパスもそれに従う", async () => {
         await reset("tenant");
         const metadata = await get("/tenant/.well-known/openid-configuration");
-        expect(JSON.parse(metadata.body)).toMatchObject({ issuer: "https://login.example/tenant", token_endpoint: "https://login.example/tenant/token" });
+        expect(JSON.parse(metadata.body)).toMatchObject({ issuer: "https://login.example/tenant", token_endpoint: "https://login.example/tenant/token", userinfo_endpoint: "https://login.example/tenant/userinfo" });
         expect((await get("/.well-known/openid-configuration")).status).toBe(404);
       });
 

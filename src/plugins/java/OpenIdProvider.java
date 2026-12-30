@@ -10,6 +10,7 @@ import java.util.Objects;
 import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.function.Supplier;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.StreamSupport;
 import saniwa.http.HttpRequest;
@@ -22,19 +23,26 @@ import saniwa.runtime.Option;
 import saniwa.runtime.Result;
 import saniwa.runtime.ValueMap;
 import saniwa.runtime.ValueSet;
+import saniwa.session.AccessToken;
 import saniwa.session.AccountId;
 import saniwa.session.AuthRequest;
+import saniwa.session.AuthorizationCode;
 import saniwa.session.AuthorizationRedirect;
 import saniwa.session.AuthorizationResponse;
 import saniwa.session.AuthorizationResult;
+import saniwa.session.BearerError;
+import saniwa.session.BearerErrorResponse;
+import saniwa.session.BearerParams;
 import saniwa.session.BrowserId;
+import saniwa.session.BrowserSecret;
 import saniwa.session.CancelActionOutcome;
 import saniwa.session.ChallengeMethodParam;
+import saniwa.session.ClaimName;
 import saniwa.session.ClientId;
 import saniwa.session.ClientState;
 import saniwa.session.CodeChallenge;
-import saniwa.session.CodeId;
 import saniwa.session.CodeVerifier;
+import saniwa.session.CompleteActionOutcome;
 import saniwa.session.Config;
 import saniwa.session.ConsentActionOutcome;
 import saniwa.session.Context;
@@ -46,9 +54,10 @@ import saniwa.session.GrantTypeParam;
 import saniwa.session.IdTokenClaims;
 import saniwa.session.LoginActionOutcome;
 import saniwa.session.MetadataValue;
-import saniwa.session.NoRedirectReason;
+import saniwa.session.PageReason;
 import saniwa.session.Nonce;
 import saniwa.session.Plugins;
+import saniwa.session.PresentedToken;
 import saniwa.session.PromptParam;
 import saniwa.session.ProviderMetadata;
 import saniwa.session.RedirectUri;
@@ -64,11 +73,13 @@ import saniwa.session.SessionProvider;
 import saniwa.session.SessionService;
 import saniwa.session.StartRequestActionOutcome;
 import saniwa.session.Store;
+import saniwa.session.Token;
 import saniwa.session.TokenError;
 import saniwa.session.TokenErrorResponse;
 import saniwa.session.TokenId;
 import saniwa.session.TokenParams;
 import saniwa.session.TokenResponse;
+import saniwa.session.UserInfo;
 
 /**
  * OpenID Provider の HTTP のエンドポイント。フレームワークに依存しない。
@@ -77,11 +88,14 @@ import saniwa.session.TokenResponse;
  */
 public final class OpenIdProvider {
   private static final String BROWSER_COOKIE = "__Host-op_browser=";
-  private static final Pattern BROWSER_ID = Pattern.compile("[A-Za-z0-9_-]{43}");
   private static final Pattern FORM_TYPE = Pattern.compile("application/x-www-form-urlencoded *+(?:;.*+)?+", Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
+  private static final Pattern BEARER = Pattern.compile("bearer(?: ++(.*+))?+", Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
   private static final Pattern DIGITS = Pattern.compile("[0-9]++");
   private static final BigInteger MAX_AGE_LIMIT = BigInteger.valueOf(86_400);
   private static final int MAX_ATTEMPTS = 3;
+  // Cookie を使わない応答は、どのオリジンの JavaScript のクライアントにも読ませる
+  private static final Header SHARED = new Header("Access-Control-Allow-Origin", "*");
+  private static final Header EXPOSED = new Header("Access-Control-Expose-Headers", "WWW-Authenticate");
 
   private record Route(String path, BiFunction<HttpRequest, String, HttpResponse> respond) {}
 
@@ -112,6 +126,7 @@ public final class OpenIdProvider {
     this.routes = routesOf(
         new Route(authorizationPath, this::authorization),
         new Route(UrlPath.of(metadata.tokenEndpoint()), (request, query) -> request.method().equals("POST") ? token(request) : notAllowed("POST")),
+        new Route(UrlPath.of(metadata.userinfoEndpoint()), this::userInfo),
         new Route(UrlPath.of(metadata.jwksUri()), (request, query) -> published(request, this::jwks)),
         new Route(
             (issuerPath.endsWith("/") ? issuerPath.substring(0, issuerPath.length() - 1) : issuerPath) + "/.well-known/openid-configuration",
@@ -126,7 +141,7 @@ public final class OpenIdProvider {
     return found;
   }
 
-  /** 認可、トークン、JWK Set、メタデータのエンドポイント。ほかのパスには 404 を返す。 */
+  /** 認可、トークン、UserInfo、JWK Set、メタデータのエンドポイント。ほかのパスには 404 を返す。 */
   public HttpResponse handle(HttpRequest request) {
     int question = request.target().indexOf('?');
     String path = question < 0 ? request.target() : request.target().substring(0, question);
@@ -200,16 +215,16 @@ public final class OpenIdProvider {
   }
 
   private Acted advanced(RequestId requestId) {
-    return new Acted.Responded(advance(requestId));
+    return new Acted.Responded(advance(requestId, Option.none()));
   }
 
-  private static Option<BrowserId> browserOf(HttpRequest request) {
+  // Cookie の値は秘密とし、保存する状態にはダイジェストだけを渡す
+  private Option<BrowserId> browserOf(HttpRequest request) {
     if (!(request.header("cookie") instanceof Option.Some(var cookies))) return Option.none();
     for (String cookie : cookies.split(";")) {
       String pair = cookie.trim();
       if (!pair.startsWith(BROWSER_COOKIE)) continue;
-      String value = pair.substring(BROWSER_COOKIE.length());
-      return BROWSER_ID.matcher(value).matches() ? Option.some(BrowserId.of(value)) : Option.none();
+      return BrowserSecret.parse(pair.substring(BROWSER_COOKIE.length())) instanceof Result.Ok(var secret) ? Option.some(rules.browserIdOf(secret)) : Option.none();
     }
     return Option.none();
   }
@@ -226,13 +241,12 @@ public final class OpenIdProvider {
 
   private HttpResponse authorize(HttpRequest request, String query) {
     Form form = new Form(query);
-    if (!(form.read("client_id", ClientId::parse) instanceof Option.Some(var client))) return host.showError(rules.errorPage(NoRedirectReason.UNKNOWN_CLIENT));
+    if (!(form.read("client_id", ClientId::parse) instanceof Option.Some(var client))) return host.showError(rules.errorPage(PageReason.UNKNOWN_CLIENT));
     if (!(form.read("redirect_uri", RedirectUri::parse) instanceof Option.Some(var uri))) {
-      return host.showError(rules.errorPage(NoRedirectReason.MISMATCHED_REDIRECT_URI));
+      return host.showError(rules.errorPage(PageReason.MISMATCHED_REDIRECT_URI));
     }
     if (form.raw("response_mode") instanceof Option.Some(var mode) && !mode.equals("query")) form.reject();
-    Option<BrowserId> known = browserOf(request);
-    BrowserId browser = known instanceof Option.Some(var found) ? found : BrowserId.of(plugins.newId().get());
+    Browser browser = browserOf(request) instanceof Option.Some(var known) ? new Browser(known, Option.none()) : newBrowser();
     PromptParam prompt = form.readOr("prompt", PromptParam::parse, PromptParam.of(""));
     Option<Duration> maxAge = maxAgeOf(form);
     Option<AccountId> hint = hintOf(form);
@@ -244,14 +258,22 @@ public final class OpenIdProvider {
     ScopeParam scope = form.readOr("scope", ScopeParam::parse, ScopeParam.of(""));
     // すべてのパラメーターを読んだ後に、誤りがあったかを確かめる
     var started = service.startRequestAction(
-        browser, client, uri, prompt, maxAge, hint, challenge, nonce, clientState, challengeMethod, responseType, scope, requestObjectOf(form), form.malformed());
+        browser.id(), client, uri, prompt, maxAge, hint, challenge, nonce, clientState, challengeMethod, responseType, scope, requestObjectOf(form), form.malformed());
     HttpResponse response = switch (started.outcome()) {
-      case StartRequestActionOutcome.Applied ignored -> advance(started.input().rid());
+      case StartRequestActionOutcome.Applied ignored -> advance(started.input().rid(), Option.some(started.input().authorizationCode()));
       case StartRequestActionOutcome.NotApplicable() -> throw new IllegalStateException("認可リクエストを開始できません");
     };
-    return known instanceof Option.Some
-        ? response
-        : response.withHeader("Set-Cookie", BROWSER_COOKIE + browser.value() + "; Path=/; Secure; HttpOnly; SameSite=Lax");
+    return browser.created() instanceof Option.Some(var secret)
+        ? response.withHeader("Set-Cookie", BROWSER_COOKIE + secret.reveal() + "; Path=/; Secure; HttpOnly; SameSite=Lax")
+        : response;
+  }
+
+  /** 認可リクエストを始めたブラウザ。created は、初めて来たブラウザの Cookie に入れる値。 */
+  private record Browser(BrowserId id, Option<BrowserSecret> created) {}
+
+  private Browser newBrowser() {
+    BrowserSecret secret = BrowserSecret.of(plugins.newId().get());
+    return new Browser(rules.browserIdOf(secret), Option.some(secret));
   }
 
   private static RequestObjectUse requestObjectOf(Form form) {
@@ -290,11 +312,11 @@ public final class OpenIdProvider {
     record Complete() implements Step {}
   }
 
-  private Step stepOf(RequestId requestId) {
+  private Step stepOf(RequestId requestId, Option<AuthorizationCode> issued) {
     return plugins.store().update(state -> {
       if (!state.requests().containsKey(requestId)) throw new IllegalStateException("認可リクエストがありません");
       AuthRequest request = state.requests().get(requestId);
-      Step step = switch (rules.authorizationResponse(request)) {
+      Step step = switch (rules.authorizationResponse(request, issued)) {
         case AuthorizationResponse.Redirect(var redirect) -> new Step.Redirect(redirect);
         case AuthorizationResponse.ShowError(var page) -> new Step.ShowError(page);
         case AuthorizationResponse.Interact(var pending) -> {
@@ -310,11 +332,12 @@ public final class OpenIdProvider {
     });
   }
 
-  /** 操作が残っていれば画面を、終わっていれば認可応答を返す。 */
-  private HttpResponse advance(RequestId requestId) {
+  /** 操作が残っていれば画面を、終わっていれば認可応答を返す。認可コードは保存しないため、発行した操作の入力から渡し、この場でだけ返す。 */
+  private HttpResponse advance(RequestId requestId, Option<AuthorizationCode> started) {
+    Option<AuthorizationCode> issued = started;
     // コードの発行の直前に認証が古くなれば、発行は拒否され、もう一度操作を求める
     for (int attempt = 0; attempt < MAX_ATTEMPTS; attempt += 1) {
-      switch (stepOf(requestId)) {
+      switch (stepOf(requestId, issued)) {
         case Step.Redirect(var redirect) -> {
           return redirectResponse(redirect);
         }
@@ -324,7 +347,10 @@ public final class OpenIdProvider {
         case Step.Interact(var interaction) -> {
           return host.interact(interaction);
         }
-        case Step.Complete() -> service.completeAction(requestId);
+        case Step.Complete() -> {
+          var completed = service.completeAction(requestId);
+          if (completed.outcome() instanceof CompleteActionOutcome.Applied) issued = Option.some(completed.input().authorizationCode());
+        }
       }
     }
     throw new IllegalStateException("認可リクエストを完了できません");
@@ -332,7 +358,7 @@ public final class OpenIdProvider {
 
   private static HttpResponse redirectResponse(AuthorizationRedirect redirect) {
     StringBuilder added = new StringBuilder(switch (redirect.result()) {
-      case AuthorizationResult.CodeIssued(var code) -> parameter("code", code.value());
+      case AuthorizationResult.CodeIssued(var code) -> parameter("code", code.reveal());
       case AuthorizationResult.ErrorReturned(var error) -> parameter("error", error.value());
     });
     if (redirect.clientState() instanceof Option.Some(var state)) added.append('&').append(parameter("state", state.value()));
@@ -349,7 +375,7 @@ public final class OpenIdProvider {
     if (!hasForm(request)) form.reject();
     ClientInput client = ClientInput.of(request.header("authorization"), form);
     GrantTypeParam grantType = form.readOr("grant_type", GrantTypeParam::parse, GrantTypeParam.of(""));
-    Option<CodeId> code = form.read("code", CodeId::parse);
+    Option<AuthorizationCode> code = form.read("code", AuthorizationCode::parse);
     Option<RedirectUri> redirectUri = form.read("redirect_uri", RedirectUri::parse);
     Option<CodeVerifier> verifier = form.read("code_verifier", CodeVerifier::parse);
     // すべてのパラメーターを読んだ後に、誤りがあったかを確かめる
@@ -364,8 +390,9 @@ public final class OpenIdProvider {
           case ExchangeActionOutcome.Refused(var reason) -> tokenError(rules.tokenErrorOf(Option.some(reason)));
           case ExchangeActionOutcome.AppliedWithError(var failure) -> tokenError(rules.tokenErrorOf(Option.some(failure.error())));
           case ExchangeActionOutcome.Applied(var state) -> {
-            TokenId tokenId = executed.input().tokenId();
-            yield tokenResponse(rules.tokenResponse(tokenId), signer.sign(claimsOf(state.tokens().get(tokenId).idToken())));
+            AccessToken accessToken = executed.input().accessToken();
+            Token granted = state.tokens().get(rules.tokenIdOf(accessToken));
+            yield tokenResponse(rules.tokenResponse(accessToken, granted, state.clock()), signer.sign(claimsOf(granted.idToken())));
           }
         };
       }
@@ -374,9 +401,10 @@ public final class OpenIdProvider {
 
   private static HttpResponse tokenResponse(TokenResponse response, String idToken) {
     Json body = Json.fields(
-        Json.field("access_token", Json.text(response.accessToken().value())),
+        Json.field("access_token", Json.text(response.accessToken().reveal())),
         Json.field("token_type", Json.text(response.tokenType().value())),
-        Json.field("scope", Json.text(response.scope().value())),
+        Json.field("expires_in", Json.integer(response.expiresIn())),
+        Json.field("scope", Json.text(String.join(" ", sorted(response.scope(), ScopeToken::value)))),
         Json.field("id_token", Json.text(idToken)));
     return HttpResponse.json(
         Math.toIntExact(response.status()), body.write(), new Header("Cache-Control", response.cacheControl().value()), new Header("Pragma", response.pragma().value()));
@@ -404,6 +432,73 @@ public final class OpenIdProvider {
     return new Json.Fields(fields);
   }
 
+  // UserInfo エンドポイント
+
+  private HttpResponse userInfo(HttpRequest request, String query) {
+    return switch (request.method()) {
+      case "OPTIONS" -> new HttpResponse(
+          204, List.of(SHARED, new Header("Access-Control-Allow-Methods", "GET, POST"), new Header("Access-Control-Allow-Headers", "Authorization, Content-Type")), "");
+      case "GET", "POST" -> switch (rules.checkBearerRequest(presentedOf(request, query))) {
+        case Result.Ok(var tokenId) -> userInfo(tokenId);
+        case Result.Err(var error) -> bearerError(error);
+      };
+      default -> notAllowed("GET, POST, OPTIONS");
+    };
+  }
+
+  private HttpResponse userInfo(TokenId tokenId) {
+    Option<Token> found = plugins.store().update(
+        state -> new Store.Update<>(Option.none(), state.tokens().containsKey(tokenId) ? Option.some(state.tokens().get(tokenId)) : Option.none()));
+    return switch (rules.userInfo(found, plugins.clock().instant().getEpochSecond())) {
+      case Result.Err(var error) -> bearerError(error);
+      case Result.Ok(var info) -> switch (host.claims(info.subject(), info.claims())) {
+        case Option.None() -> bearerError(BearerError.INVALID_TOKEN);
+        case Option.Some(var values) -> HttpResponse.json(
+            Math.toIntExact(info.status()), released(info, values).write(), new Header("Cache-Control", info.cacheControl().value()), SHARED, EXPOSED);
+      };
+    };
+  }
+
+  /** sub を先頭に置き、同意した範囲のクレームのうち、値のあるものを名前の順に続ける。 */
+  private static Json released(UserInfo info, Json.Fields values) {
+    Map<String, Json> fields = new LinkedHashMap<>();
+    fields.put("sub", Json.text(info.subject().value()));
+    for (String name : sorted(info.claims(), ClaimName::value)) {
+      Json value = values.values().get(name);
+      if (value != null && !value.equals(new Json.Null()) && !value.equals(Json.text(""))) fields.put(name, value);
+    }
+    return new Json.Fields(fields);
+  }
+
+  private static BearerParams presentedOf(HttpRequest request, String query) {
+    Form form = new Form(request.method().equals("POST") && hasForm(request) ? request.body() : "");
+    Option<String> inHeader = bearerOf(request);
+    boolean malformed = form.malformed() || new Form(query).has("access_token") || (inHeader instanceof Option.Some && form.has("access_token"));
+    PresentedToken token = switch (inHeader instanceof Option.Some ? inHeader : form.raw("access_token")) {
+      case Option.None() -> new PresentedToken.NoToken();
+      case Option.Some(var given) -> switch (AccessToken.parse(given)) {
+        case Result.Ok(var value) -> new PresentedToken.ReadableToken(value);
+        case Result.Err(var ignored) -> new PresentedToken.UnreadableToken();
+      };
+    };
+    return new BearerParams(malformed, token);
+  }
+
+  // Authorization ヘッダーが Bearer なら、続く値を返す。ほかの方式は、アクセストークンの無いリクエストとして扱う
+  private static Option<String> bearerOf(HttpRequest request) {
+    if (!(request.header("authorization") instanceof Option.Some(var authorization))) return Option.none();
+    Matcher matcher = BEARER.matcher(authorization);
+    if (!matcher.matches()) return Option.none();
+    return Option.some(matcher.group(1) == null ? "" : matcher.group(1));
+  }
+
+  private HttpResponse bearerError(BearerError error) {
+    BearerErrorResponse given = rules.bearerErrorResponse(error);
+    List<Header> headers = List.of(
+        new Header("WWW-Authenticate", given.challenge().value()), new Header("Cache-Control", given.cacheControl().value()), SHARED, EXPOSED);
+    return new HttpResponse(Math.toIntExact(given.status()), headers, "");
+  }
+
   // 公開する情報
 
   private Json jwks() {
@@ -415,8 +510,10 @@ public final class OpenIdProvider {
         Json.field("issuer", Json.text(m.issuer().value())),
         Json.field("authorization_endpoint", Json.text(m.authorizationEndpoint().value())),
         Json.field("token_endpoint", Json.text(m.tokenEndpoint().value())),
+        Json.field("userinfo_endpoint", Json.text(m.userinfoEndpoint().value())),
         Json.field("jwks_uri", Json.text(m.jwksUri().value())),
         Json.field("scopes_supported", list(m.scopesSupported(), ScopeToken::value)),
+        Json.field("claims_supported", list(m.claimsSupported(), ClaimName::value)),
         Json.field("response_types_supported", list(m.responseTypesSupported(), ResponseTypeParam::value)),
         Json.field("response_modes_supported", list(m.responseModesSupported(), MetadataValue::value)),
         Json.field("grant_types_supported", list(m.grantTypesSupported(), GrantTypeParam::value)),
@@ -431,13 +528,16 @@ public final class OpenIdProvider {
   }
 
   private static <T> Json list(ValueSet<T> values, Function<T, String> textOf) {
-    return new Json.Items(StreamSupport.stream(values.spliterator(), false).map(textOf).sorted().map(Json::text).toList());
+    return new Json.Items(sorted(values, textOf).stream().map(Json::text).toList());
   }
 
-  // ブラウザの JavaScript のクライアントからも読めるようにする
+  private static <T> List<String> sorted(ValueSet<T> values, Function<T, String> textOf) {
+    return StreamSupport.stream(values.spliterator(), false).map(textOf).sorted().toList();
+  }
+
   private static HttpResponse published(HttpRequest request, Supplier<Json> value) {
     if (!request.method().equals("GET")) return notAllowed("GET");
-    return HttpResponse.json(200, value.get().write(), new Header("Access-Control-Allow-Origin", "*"));
+    return HttpResponse.json(200, value.get().write(), SHARED);
   }
 
   // 応答の部品

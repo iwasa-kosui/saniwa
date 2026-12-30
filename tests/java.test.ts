@@ -440,10 +440,10 @@ describe("要素ごとの保存先", () => {
   });
 
   it("宣言した型の値として正しくない文字列を拒否する", () => {
-    const token = '{"code":"k","account":"a","client":"c1","idToken":{"issuer":"https://op.example","subject":"a","audience":"c1","expiresAt":2,"issuedAt":1,"authTime":0,"nonce":[]},"state":["Active"]}';
-    const code = '{"account":"a","client":"c1","redirectUri":"https://a/","codeChallenge":[],"nonce":[],"authTime":0,"expiresAt":1,"state":["Issued"]}';
+    const token = '{"code":"k","account":"a","client":"c1","scopes":["openid"],"expiresAt":2,"idToken":{"issuer":"https://op.example","subject":"a","audience":"c1","expiresAt":2,"issuedAt":1,"authTime":0,"nonce":[]},"state":["Active"]}';
+    const code = '{"account":"a","client":"c1","redirectUri":"https://a/","codeChallenge":[],"nonce":[],"scopes":["openid"],"authTime":0,"expiresAt":1,"state":["Issued"]}';
     const pending = (done: string): string =>
-      `{"browser":"b","client":"c1","redirectUri":"https://a/","prompts":[],"maxAge":[],"idTokenHint":[],"codeChallenge":[],"nonce":[],"clientState":[],"state":["Pending",{"selected":[],"done":${done},"authenticated":[]}]}`;
+      `{"browser":"b","client":"c1","redirectUri":"https://a/","scopes":["openid"],"prompts":[],"maxAge":[],"idTokenHint":[],"codeChallenge":[],"nonce":[],"clientState":[],"state":["Pending",{"selected":[],"done":${done},"authenticated":[]}]}`;
     const accepts: readonly (readonly [TableName, "key" | "value", string])[] = [
       ["tokens", "value", token], ["codes", "value", code], ["requests", "value", pending('["Consent","Login"]')], ["sessions", "value", '[["a",1],["b",2]]'], ["accounts", "key", '"a"'],
     ];
@@ -457,6 +457,7 @@ describe("要素ごとの保存先", () => {
       ...['"0"', "0.5", "1.0", "1e3", "-0", "01", "+1", "-", "9007199254740992", "-9007199254740992", "99999999999999999999", "[0]"].map((x) => ["codes", "value", code.replace('"authTime":0', `"authTime":${x}`)] as const),
       ...['["a"]', '["a".repeat(43)]', `["${"a".repeat(43)}","${"a".repeat(43)}"]`, "null"].map((x) => ["codes", "value", code.replace('"codeChallenge":[]', `"codeChallenge":${x}`)] as const),
       ["codes", "value", code.replace("https://a/", "/a")],
+      ...['["openid","email"]', '["openid","openid"]', '["あ"]', "[]x", '"openid"'].map((x) => ["codes", "value", code.replace('["openid"]', x)] as const),
       ...['["Login","Consent"]', '["Login","Login"]', '["login"]', '"Login"', "[1]"].map((x) => ["requests", "value", pending(x)] as const),
       ...['[["b",2],["a",1]]', '[["a",1],["a",1]]', '[["a",1],["a",2]]', '[["a"]]', '[["a",1,2]]', '["a",1]', '{"a":1}'].map((x) => ["sessions", "value", x] as const),
     ];

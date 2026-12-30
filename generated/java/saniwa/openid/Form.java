@@ -40,6 +40,11 @@ final class Form {
     return found.size() == 1 && found.get(0) instanceof Option.Some(var value) && !value.isEmpty() ? Option.some(value) : Option.none();
   }
 
+  /** 値を読めないものも含めて、その名前のパラメーターがあるか。 */
+  boolean has(String name) {
+    return values.containsKey(name);
+  }
+
   <T> Option<T> read(String name, Function<String, Result<T, ParseError>> parse) {
     if (!(raw(name) instanceof Option.Some(var value))) return Option.none();
     return switch (parse.apply(value)) {

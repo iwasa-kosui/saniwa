@@ -18,12 +18,16 @@ record ClientInput(Option<ClientId> client, ClientCredentials credentials) {
   /** 2つの方法での認証と、食い違う client_id を、形式の誤りとして form に記録する。 */
   static ClientInput of(Option<String> authorization, Form form) {
     Option<ClientId> client = form.read("client_id", ClientId::parse);
-    Option<ClientSecret> secret = form.read("client_secret", ClientSecret::parse);
+    Option<String> secret = form.raw("client_secret");
     return switch (authorization) {
-      case Option.None() -> new ClientInput(client, switch (secret) {
-        case Option.Some(var value) -> new ClientCredentials.PostCredentials(value);
-        case Option.None() -> new ClientCredentials.NoCredentials();
-      });
+      case Option.None() -> switch (secret) {
+        case Option.Some(var given) -> switch (ClientSecret.parse(given)) {
+          case Result.Ok(var value) -> new ClientInput(client, new ClientCredentials.PostCredentials(value));
+          // 形式に合わない client_secret は、誤った client_secret と同じに扱う
+          case Result.Err(var ignored) -> UNKNOWN;
+        };
+        case Option.None() -> new ClientInput(client, new ClientCredentials.NoCredentials());
+      };
       case Option.Some(var header) -> {
         ClientInput basic = basic(header);
         boolean conflicting = client instanceof Option.Some && basic.client() instanceof Option.Some && !client.equals(basic.client());

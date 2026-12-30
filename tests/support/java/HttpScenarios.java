@@ -15,8 +15,12 @@ import saniwa.jose.Signer;
 import saniwa.json.Json;
 import saniwa.json.JsonException;
 import saniwa.openid.Host;
+import saniwa.openid.Interaction;
 import saniwa.openid.OpenIdProvider;
 import saniwa.runtime.Option;
+import saniwa.runtime.ValueSet;
+import saniwa.session.AccountId;
+import saniwa.session.ClaimName;
 import saniwa.session.Config;
 import saniwa.session.Duration;
 import saniwa.session.Endpoints;
@@ -28,7 +32,17 @@ import saniwa.session.SessionService;
 /** 署名と、ソケットを使わない HTTP のプラグインの筋書き。成り立たなかった条件を返す。 */
 final class HttpScenarios {
   private static final Json.Fields ALICE = Json.fields(Json.field("sub", Json.text("alice")));
-  private static final Host HOST = interaction -> HttpResponse.text(200, "画面");
+  private static final Host HOST = new Host() {
+    @Override
+    public HttpResponse interact(Interaction interaction) {
+      return HttpResponse.text(200, "画面");
+    }
+
+    @Override
+    public Option<Json.Fields> claims(AccountId account, ValueSet<ClaimName> names) {
+      return Option.none();
+    }
+  };
 
   private final List<String> failures = new ArrayList<>();
 
@@ -58,8 +72,8 @@ final class HttpScenarios {
   /** 鍵の公開のエンドポイントを uri にした OP に、path を要求したときの状態コード。 */
   static long statusAt(String uri, String path) throws GeneralSecurityException {
     Config base = Config.forModelChecking();
-    Endpoints endpoints = new Endpoints(base.endpoints().authorization(), base.endpoints().token(), ServerUri.of(uri));
-    Config config = new Config(base.codeLifetime(), base.issuer(), base.idTokenLifetime(), base.registeredClients(), endpoints);
+    Endpoints endpoints = new Endpoints(base.endpoints().authorization(), base.endpoints().token(), base.endpoints().userInfo(), ServerUri.of(uri));
+    Config config = new Config(base.codeLifetime(), base.accessTokenLifetime(), base.issuer(), base.idTokenLifetime(), base.registeredClients(), endpoints);
     Signer fixed = signerNamed("RS256");
     return new OpenIdProvider(plugins(), config, fixed, HOST).handle(new HttpRequest("GET", path, Map.of(), "")).status();
   }
