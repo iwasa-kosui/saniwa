@@ -33,6 +33,7 @@ const empty: Module = {
   fns: [],
   publicFns: [],
   ruleSets: [],
+  configRules: [],
   vars: [{ name: ident("x"), ty: Ty.int }],
   init: { binds: [], assigns: [{ variable: ident("x"), value: lit(0) }] },
   actions: [],

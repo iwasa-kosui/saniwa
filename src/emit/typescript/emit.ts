@@ -8,6 +8,7 @@ import { walkExpr } from "../../ir/transform.ts";
 import { Result } from "../../result.ts";
 import { Doc } from "../doc.ts";
 import { lowerActions } from "../implementation/lower.ts";
+import { emitStandard } from "./standard.ts";
 import { reachableOf } from "../implementation/reachable.ts";
 
 export type TypeScriptError = { readonly target: string; readonly reason: string };
@@ -16,6 +17,7 @@ export type TypeScriptOptions = { readonly configurable: readonly string[]; read
 
 export type TypeScriptOutput = {
   readonly source: string;
+  readonly standard: string;
   readonly functions: readonly string[];
   readonly omittedFunctions: readonly string[];
   readonly operations: readonly string[];
@@ -35,7 +37,7 @@ const quote = (s: string): string => JSON.stringify(s);
 const comment = (s: string): string => s.replace(/\s+/gu, " ").replaceAll("*/", "* /");
 const docComment = (s: string): Doc => `/** ${comment(s)} */`;
 
-const tsType = (t: TyType): string => {
+export const tsType = (t: TyType): string => {
   switch (t.kind) {
     case "bool":
       return "boolean";
@@ -85,10 +87,14 @@ export const emitTypeScript = (model: Module, options: TypeScriptOptions): Resul
     return "undefined";
   };
 
+  const isSecret = (t: TyType | undefined): boolean => {
+    const d = t?.kind === "named" ? typer.decls.get(t.name) : undefined;
+    return d?.kind === "string" && d.secret === true;
+  };
   const isPrimitive = (t: TyType | undefined): boolean => {
     if (t === undefined) return false;
     if (t.kind === "bool" || t.kind === "int") return true;
-    if (t.kind !== "named") return false;
+    if (t.kind !== "named" || isSecret(t)) return false;
     const kind = typer.decls.get(t.name)?.kind;
     return kind !== undefined && ["id", "enum", "string", "uri", "duration"].includes(kind);
   };
@@ -142,6 +148,7 @@ export const emitTypeScript = (model: Module, options: TypeScriptOptions): Resul
           return `$.int(${e.value})`;
         case "idLit":
         case "strLit":
+          if (isSecret(Ty.named(e.type))) return `${e.type}.from(${quote(e.value)})`;
           return `${quote(e.value)} as ${e.type}`;
         case "durationLit":
           return `${e.seconds} as ${e.type}`;
@@ -249,6 +256,15 @@ export const emitTypeScript = (model: Module, options: TypeScriptOptions): Resul
       switch (op) {
         case "eq":
         case "neq": {
+          if (isSecret(typeOf(left, env) ?? typeOf(right, env))) {
+            const same: Doc = [l, call(".sameAs", [expr(right, env)])];
+            return op === "eq" ? same : ["!", same];
+          }
+          const [bare, other] = right.kind === "variant" ? [right, left] : [left, right];
+          if (bare.kind === "variant" && bare.payload === undefined) {
+            const matches = call("$.isKind", [expr(other, env), quote(bare.name)]);
+            return op === "eq" ? matches : ["!", matches];
+          }
           if (isPrimitive(typeOf(left, env) ?? typeOf(right, env))) return infix(op === "eq" ? "===" : "!==");
           const equal = call("$.equals", [expr(left, env), expr(right, env)]);
           return op === "eq" ? equal : ["!", equal];
@@ -342,6 +358,7 @@ export const emitTypeScript = (model: Module, options: TypeScriptOptions): Resul
       case "id":
         return branded(d, "string", "idType");
       case "string":
+        if (d.secret === true) return [constraint, branded(d, "$.Secret", "secretType", limitsOf([["charset", d.charset], ["minLength", d.minLength], ["maxLength", d.maxLength]]))];
         return [constraint, branded(d, "string", "stringType", limitsOf([["charset", d.charset], ["minLength", d.minLength], ["maxLength", d.maxLength]]))];
       case "uri":
         return [constraint, branded(d, "string", "uriType", limitsOf([["schemes", d.schemes]]))];
@@ -489,13 +506,18 @@ export const emitTypeScript = (model: Module, options: TypeScriptOptions): Resul
       Doc.block([
         ...(configured.length === 0 ? [] : [[Doc.list("const {", configured.map((c) => c.name), "}", true), " = config;"], ""]),
         ...fns.flatMap((f) => [fnDef(f), ""]),
+        ...m.configRules
+          .filter((r) => options.configurable.includes(r.const))
+          .map((r) => `$.requireConfig(${quote(r.const)}, ${r.fn}(${r.const}));`),
         ["return ", Doc.block(fns.map((f) => `${f.name},`)), ";"],
       ]),
       ";",
     ],
   ];
   const source = `${Doc.render(Doc.joined(sections, [Doc.hard, Doc.hard]), width)}\n`;
-  return errors.length > 0
+  const standard = emitStandard(lowered.value, externs);
+  if (!standard.ok) errors.push(...standard.error);
+  return errors.length > 0 || !standard.ok
     ? Result.err(errors)
-    : Result.ok({ source, functions: fns.map((f) => f.name), omittedFunctions: omitted.map((f) => f.name), operations });
+    : Result.ok({ source, standard: standard.value, functions: fns.map((f) => f.name), omittedFunctions: omitted.map((f) => f.name), operations });
 };

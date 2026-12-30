@@ -1,3 +1,4 @@
+import { Ty } from "../ir/ir.ts";
 import type { Expr, Module } from "../ir/ir.ts";
 import { walkExpr } from "../ir/transform.ts";
 import { Requirement } from "../ir/provenance.ts";
@@ -26,6 +27,17 @@ export const checkRules = (m: Module, fail: Fail): void => {
     if (!fns.has(name)) fail("undefinedReference", `公開する関数 ${name}`, "関数が定義されていません");
     if (publicNames.has(name)) fail("duplicateName", `公開する関数 ${name}`, "公開する関数が重複しています");
     publicNames.add(name);
+  }
+
+  for (const r of m.configRules) {
+    const loc = `設定の条件 ${r.fn}`;
+    const target = m.consts.find((c) => c.name === r.const);
+    const f = fns.get(r.fn);
+    if (target?.role !== "fixed") fail("undefinedReference", loc, `値を固定した定数 ${r.const} がありません`);
+    if (f === undefined) fail("undefinedReference", loc, "関数が定義されていません");
+    const [p, ...rest] = f?.params ?? [];
+    if (target === undefined || f === undefined) continue;
+    if (p === undefined || rest.length > 0 || !Ty.equals(p.ty, target.ty) || f.returns.kind !== "bool") fail("invalidRule", loc, `定数 ${r.const} の値を1つ受け取り、Bool を返す関数でなければなりません`);
   }
 
   const membersByIds = new Map<string, Set<string>>();

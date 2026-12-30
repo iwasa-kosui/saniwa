@@ -5,6 +5,7 @@ import type { ExternImplementations, Value } from "../../src/eval/eval.ts";
 type Constructible = { readonly from: (input: Iterable<unknown>) => Iterable<unknown> };
 type Entry = readonly [unknown, unknown];
 export type Runtime = {
+  readonly Secret: new (value: string) => unknown;
   readonly ValueSet: Constructible;
   readonly ValueMap: { readonly from: (input: Iterable<Entry>) => Iterable<unknown> };
 };
@@ -13,6 +14,11 @@ const declOf = (m: Module, name: string) => {
   const d = m.types.find((t) => t.name === name);
   if (d === undefined) throw new Error(`型 ${name} がありません`);
   return d;
+};
+
+const isSecret = (m: Module, name: string): boolean => {
+  const d = declOf(m, name);
+  return d.kind === "string" && d.secret === true;
 };
 
 const variant = (tag: string, payload?: Value): Value => (payload === undefined ? { kind: "variant", tag } : { kind: "variant", tag, payload });
@@ -27,7 +33,7 @@ const payloadTy = (m: Module, t: Ty, tag: string): Ty | undefined => {
 
 export const toTypeScript = (m: Module, rt: Runtime, t: Ty, v: Value): unknown => {
   const go = (ty: Ty, x: Value): unknown => toTypeScript(m, rt, ty, x);
-  if (typeof v !== "object" || !("kind" in v)) return v;
+  if (typeof v !== "object" || !("kind" in v)) return t.kind === "named" && isSecret(m, t.name) ? new rt.Secret(String(v)) : v;
   switch (v.kind) {
     case "set":
       if (t.kind !== "set") throw new Error("集合の型ではありません");
@@ -96,6 +102,7 @@ export const fromTypeScript = (m: Module, t: Ty, v: unknown): Value => {
           return { kind: "record", fields: Object.fromEntries(d.fields.map((f) => [f.name, go(f.ty, field(v, f.name))])) };
         }
         default:
+          if (isSecret(m, t.name)) return (v as { readonly reveal: () => string }).reveal();
           if (typeof v === "string" || typeof v === "number" || v instanceof Uint8Array) return v;
           throw new Error(`型 ${d.name} の値ではありません`);
       }

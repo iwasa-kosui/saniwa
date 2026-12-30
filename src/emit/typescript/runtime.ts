@@ -63,6 +63,49 @@ export const stringType = <T>(
     return undefined;
   });
 
+/** 秘密の文字列。比較の時間から内容を推測されず、ログや JSON に値を出さない。値が要るときだけ reveal を使う */
+export class Secret {
+  readonly #value: string;
+  constructor(value: string) {
+    this.#value = value;
+  }
+  reveal(): string {
+    return this.#value;
+  }
+  // 最初に異なる文字で止まらない。長さの違いは時間に現れる
+  sameAs(other: Secret): boolean {
+    let difference = this.#value.length ^ other.#value.length;
+    for (let i = 0; i < other.#value.length; i += 1) difference |= (this.#value.charCodeAt(i) || 0) ^ other.#value.charCodeAt(i);
+    return difference === 0;
+  }
+  toString(): string {
+    return "[秘密]";
+  }
+  toJSON(): string {
+    return "[秘密]";
+  }
+  [Symbol.for("nodejs.util.inspect.custom")](): string {
+    return "[秘密]";
+  }
+}
+
+export const secretType = <T>(type: string, limits: Parameters<typeof stringType>[1]): Parser<T> => {
+  const text = stringType<string>(type, limits);
+  const parse = (input: unknown): Result<T, ParseError> => {
+    if (input instanceof Secret) return parse(input.reveal());
+    const r = text.parse(input);
+    return r.kind === "Err" ? r : ok(new Secret(r.value) as T);
+  };
+  return {
+    parse,
+    from: (input) => {
+      const r = parse(input);
+      if (r.kind === "Err") throw new TypeError(`${type}: ${r.value.reason}`);
+      return r.value;
+    },
+  };
+};
+
 const uriPattern = /^([A-Za-z][A-Za-z0-9+\-.]*):(?:[A-Za-z0-9\-._~:/?#[\]@!$&'()*+,;=]|%[0-9A-Fa-f]{2})*$/u;
 
 export const uriType = <T>(type: string, limits: { readonly schemes?: readonly string[] }): Parser<T> =>
@@ -99,6 +142,7 @@ const keyOf = (v: unknown): string => {
       return JSON.stringify(v);
     case "object": {
       if (v === null) break;
+      if (v instanceof Secret) throw new TypeError("秘密を含む値は、まとめて比較できません");
       if (v instanceof ValueSet) return `{${[...v].map(keyOf).sort().join(",")}}`;
       if (v instanceof ValueMap) return `m{${[...v].map(([k, x]) => `${keyOf(k)}=>${keyOf(x)}`).sort().join(",")}}`;
       if (v instanceof Uint8Array) return `0x${[...v].map((b) => b.toString(16).padStart(2, "0")).join("")}`;
@@ -110,6 +154,14 @@ const keyOf = (v: unknown): string => {
 };
 
 export const equals = <T>(a: T, b: T): boolean => keyOf(a) === keyOf(b);
+
+/** 値を持たない構成子かどうか。値の中身は比較しない */
+export const isKind = (v: { readonly kind: string }, kind: string): boolean => v.kind === kind;
+
+/** 設定値が条件に反すれば、起動を止める */
+export const requireConfig = (name: string, allowed: boolean): void => {
+  if (!allowed) throw new RangeError(`設定 ${name} が条件に反しています`);
+};
 
 export class ValueSet<T> {
   readonly #items: ReadonlyMap<string, T>;

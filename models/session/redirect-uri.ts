@@ -626,6 +626,21 @@ export const registrationFindings = ruleFn1(
   }),
 );
 
+export const registeredClientsAllowed = fn1(
+  spec("registeredClientsAllowed", "設定で渡すすべてのクライアントが、登録時の規則に適合するか判定する"),
+  param("clients", mapOf(ClientId, ClientRegistration)),
+  boolT,
+  (clients) =>
+    constraint(
+      {
+        id: "session/config/registered-clients",
+        title: "登録時の規則に反するクライアントを、設定で受け付けない",
+        basis: [byDecision(dec.configChecked)],
+      },
+      clients.keys().forall("id", (id) => registrationFindings.call(clients.at(id)).get("violations").size().eq(int(0))),
+    ),
+);
+
 export const redirectUriFns = [
   uriExactMatch,
   parseRedirectUri,
@@ -639,4 +654,5 @@ export const redirectUriFns = [
   mergeFindings,
   redirectUriFindings,
   registrationFindings,
+  registeredClientsAllowed,
 ] as const;

@@ -415,7 +415,14 @@ export const secretEquality = defineDecision({
   id: "saniwa/client-secret/equality",
   title: "client_secret を文字列の等価比較で照合する",
   reason:
-    "モデルは、登録した client_secret と提示された値を、文字列の等価比較で照合する。秘密を平文で保存しない方法と、比較にかかる時間から秘密を推測されない比較は、モデルでも生成した実装でも、まだ扱っていない。",
+    "モデルは、登録した client_secret と提示された値を、文字列の等価比較で照合する。client_secret は秘密の型と宣言し、生成した実装では、最初に異なる文字の位置によって比較の時間が変わらないようにし、ログや例外に値を出さない。長さは比較の時間から分かる。秘密を平文で保存しない方法は、まだ扱っていない。",
+});
+
+export const configChecked = defineDecision({
+  id: "saniwa/config/checked-at-start",
+  title: "設定値が条件に反すれば、OP を起動させない",
+  reason:
+    "登録済みのクライアントとコードの有効期間は、配備ごとに設定で渡す。規格の規則はこれらの値が正しいことを前提にする。規則に反する値で動かすと、検査した性質が成り立たないため、起動のときに確かめて拒否する。",
 });
 
 export const clientRepresentatives = defineDecision({
@@ -491,6 +498,7 @@ export const decisions = [
   authenticateBeforeCode,
   nativePublicOnly,
   secretEquality,
+  configChecked,
   clientRepresentatives,
   pkceSetting,
   pkceByDefault,

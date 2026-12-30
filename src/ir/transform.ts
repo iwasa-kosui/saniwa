@@ -134,7 +134,7 @@ const rewriteStep = (s: ActionStep, f: (e: Expr) => Expr): ActionStep => {
 
 const rewriteBinding = (b: Binding, f: (e: Expr) => Expr): Binding =>
   b.kind === "pick"
-    ? { kind: "pick", name: b.name, from: rewriteExpr(b.from, f) }
+    ? { ...b, from: rewriteExpr(b.from, f) }
     : { kind: "let", name: b.name, value: rewriteExpr(b.value, f) };
 
 export const rewriteModule = (m: Module, f: (e: Expr) => Expr): Module => ({

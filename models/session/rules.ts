@@ -95,6 +95,24 @@ export const codeLifetime = constant("codeLifetime", Duration, Duration.seconds(
   title: "認可コードの有効期間を、最長10分以下の2秒とする",
   basis: [applies(rq.rfcCodeExpire), applies(rq.rfcCodeLifetime), byDecision(dec.codeLifetimeDecision)],
 });
+export const codeLifetimeAllowed = fn1(
+  spec("codeLifetimeAllowed", "設定で渡す認可コードの有効期間が、許す範囲にあるか判定する"),
+  param("lifetime", Duration),
+  boolT,
+  (lifetime) =>
+    constraint(
+      {
+        id: "session/config/code-lifetime",
+        title: "認可コードの有効期間は、1秒以上10分以下とする",
+        basis: [
+          applies(rq.rfcCodeExpire),
+          stricter(rq.rfcCodeLifetime, "RECOMMENDED の上限を、超えれば起動しない上限とする。"),
+          byDecision(dec.configChecked),
+        ],
+      },
+      durationSeconds(lifetime).gt(int(0)).and(durationSeconds(lifetime).le(int(600))),
+    ),
+);
 export const initialPending = constant(
   "initialPending",
   PendingState,
@@ -1624,7 +1642,7 @@ export const grantOf = fn4(
 );
 
 export const ruleFns = [
-  s256Challenge, ...redirectUriFns, ...clientAuthFns, checkDestination, promptOfToken, parsePrompt, hasPromptConflict, effectivePrompts,
+  s256Challenge, codeLifetimeAllowed, ...redirectUriFns, ...clientAuthFns, checkDestination, promptOfToken, parsePrompt, hasPromptConflict, effectivePrompts,
   hintMismatch, candidates, soleCandidate, needsCreate, needsSelect, promptedLogin, sessionMissing, expiredAuth,
   authenticatedInRequest, authStale, needsLogin, consentPrompted, consentMissing, needsConsent, nextOperation, errorFor, authTimeOf, authorize,
   startRequest, originMatches, acceptOperation, settle, authenticationFor, selectAccount, loginAccount, giveConsent, registerAccount,
