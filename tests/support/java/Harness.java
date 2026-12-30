@@ -2,6 +2,7 @@ import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.PrintStream;
+import java.io.Serializable;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
@@ -12,11 +13,8 @@ import java.lang.reflect.Type;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Base64;
 import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
@@ -32,22 +30,30 @@ import saniwa.runtime.ValueList;
 import saniwa.runtime.ValueMap;
 import saniwa.runtime.ValueSet;
 import saniwa.session.AccountId;
+import saniwa.session.ClientCredentials;
 import saniwa.session.ClientId;
+import saniwa.session.ClientRegistration;
+import saniwa.session.ClientSecret;
 import saniwa.session.CodeVerifier;
 import saniwa.session.Config;
 import saniwa.session.Consent;
+import saniwa.session.Duration;
 import saniwa.session.Externs;
+import saniwa.session.OpSettings;
+import saniwa.session.PkceRequirement;
 import saniwa.session.RedirectUri;
 import saniwa.session.SessionProvider;
+import saniwa.session.SessionService;
+import saniwa.session.SessionState;
+import saniwa.session.StandardExterns;
+import saniwa.std.StandardFunctions;
 
 /**
  * 差分テストの相手。標準入力の1行を1回の呼び出しとし、結果を1行で返す。形式は tests/support/wire.ts を参照。
  *
- * <p>ASCII、SHA-256、base64url は JDK で実装する。URI の解釈は、参照の評価器で計算した表を引く。
+ * <p>外部関数には、生成した標準の実装を使う。
  */
 public final class Harness {
-  private final Map<String, Object> externs;
-  private final Map<String, Object> uris;
   private final Map<String, Object> enums;
   private final Map<String, Method> methods = new HashMap<>();
   private final Map<String, Object> providers = new HashMap<>();
@@ -55,8 +61,6 @@ public final class Harness {
   private final List<Object> configs = new ArrayList<>();
 
   private Harness(Map<String, Object> setup) throws ReflectiveOperationException {
-    this.externs = object(setup.get("externs"));
-    this.uris = object(setup.get("uris"));
     this.enums = object(setup.get("enums"));
     for (Object name : array(setup.get("providers"))) register(Class.forName((String) name));
   }
@@ -75,9 +79,9 @@ public final class Harness {
     String prefix = type.getPackageName() + ".";
     Class<?> externsType = Class.forName(prefix + "Externs");
     Class<?> configType = Class.forName(prefix + "Config");
-    Object proxy = Proxy.newProxyInstance(externsType.getClassLoader(), new Class<?>[] {externsType}, (self, method, args) -> extern(method, args));
+    Object externs = Class.forName(prefix + "StandardExterns").getConstructor().newInstance();
     Object config = configType.getMethod("forModelChecking").invoke(null);
-    Object provider = type.getConstructor(externsType, configType).newInstance(proxy, config);
+    Object provider = type.getConstructor(externsType, configType).newInstance(externs, config);
     constants.add(type);
     configs.add(config);
     for (Method method : type.getDeclaredMethods()) {
@@ -95,6 +99,8 @@ public final class Harness {
       case "$constant" -> ok(encode(constant((String) args.get(0))));
       case "$definition" -> ok(encode(definition((String) args.get(0), args.get(1))));
       case "$accepts" -> ok(accepts(Class.forName((String) args.get(0)), args.get(1)));
+      case "$uri" -> ok(encode(StandardFunctions.parseUri((String) args.get(0))));
+      case "$scenario" -> ok(list(StandardScenarios.run((String) args.get(0))));
       case "$checks" -> ok(list(Checks.failures()));
       default -> invoke(name, args);
     };
@@ -170,31 +176,6 @@ public final class Harness {
     }
   }
 
-  private Object extern(Method method, Object[] args) throws ReflectiveOperationException {
-    Object input = args[0].getClass().getMethod("value").invoke(args[0]);
-    Class<?> returns = method.getReturnType();
-    return switch ((String) externs.get(method.getName())) {
-      case "std.ascii" -> factory(returns).invoke(null, Bytes.of(((String) input).getBytes(StandardCharsets.US_ASCII)));
-      case "std.sha256" -> factory(returns).invoke(null, Bytes.of(sha256(((Bytes) input).toByteArray())));
-      case "std.base64url" -> factory(returns).invoke(null, Base64.getUrlEncoder().withoutPadding().encodeToString(((Bytes) input).toByteArray()));
-      case "std.uri.parse" -> {
-        Object found = uris.get((String) input);
-        // Error にして、評価の失敗と取り違えずに止める
-        if (found == null) throw new AssertionError("URI の表にありません: " + input);
-        yield decode(method.getGenericReturnType(), found);
-      }
-      default -> throw new AssertionError("外部関数の実装がありません: " + method.getName());
-    };
-  }
-
-  private static byte[] sha256(byte[] input) {
-    try {
-      return MessageDigest.getInstance("SHA-256").digest(input);
-    } catch (NoSuchAlgorithmException e) {
-      throw new AssertionError(e);
-    }
-  }
-
   private Object decode(Type type, Object wire) throws ReflectiveOperationException {
     if (type instanceof ParameterizedType generic) return decodeGeneric((Class<?>) generic.getRawType(), generic.getActualTypeArguments(), wire);
     Class<?> raw = (Class<?>) type;
@@ -264,7 +245,7 @@ public final class Harness {
       return Map.of("tag", tag);
     }
     Class<?> type = value.getClass();
-    if (factory(type) != null) return encode(type.getMethod(factory(type).getParameterTypes()[0] == long.class ? "seconds" : "value").invoke(value));
+    if (factory(type) != null) return encode(accessor(type).invoke(value));
     RecordComponent[] components = type.getRecordComponents();
     if (type.getEnclosingClass() != null) {
       String tag = type.getSimpleName();
@@ -295,6 +276,13 @@ public final class Harness {
   private static Method factory(Class<?> type) {
     Method[] found = FACTORIES.get(type);
     return found.length == 1 ? found[0] : null;
+  }
+
+  private static Method accessor(Class<?> type) {
+    for (Method method : type.getMethods()) {
+      if (List.of("value", "seconds", "reveal").contains(method.getName()) && method.getParameterCount() == 0) return method;
+    }
+    throw new IllegalStateException("値を取り出せません: " + type);
   }
 
   private static String canonical(String name) {
@@ -329,6 +317,8 @@ public final class Harness {
       checks.immutability();
       checks.equality();
       checks.limits();
+      checks.settings();
+      checks.secrets();
       return checks.failures;
     }
 
@@ -363,7 +353,10 @@ public final class Harness {
       rejects("ValueSet.map が null を拒否する", npe, () -> ValueSet.of(account).map(x -> null));
       rejects("レコードが null を拒否する", npe, () -> new Consent(account, null));
       rejects("値の型が null を拒否する", IllegalArgumentException.class, () -> AccountId.of(null));
-      Externs broken = (Externs) Proxy.newProxyInstance(Externs.class.getClassLoader(), new Class<?>[] {Externs.class}, (self, method, args) -> null);
+      // 設定の検査が使う URI の解釈だけは、正しく動かす
+      Externs standard = new StandardExterns();
+      Externs broken = (Externs) Proxy.newProxyInstance(Externs.class.getClassLoader(), new Class<?>[] {Externs.class}, (self, method, args) ->
+          method.getName().equals("interpretUri") ? standard.interpretUri((RedirectUri) args[0]) : null);
       rejects("外部関数の無い構築を拒否する", npe, () -> new SessionProvider(null, Config.forModelChecking()));
       rejects("設定の無い構築を拒否する", npe, () -> new SessionProvider(broken, null));
       SessionProvider provider = new SessionProvider(broken, Config.forModelChecking());
@@ -421,7 +414,70 @@ public final class Harness {
       rejects("long の範囲を超える加算を拒否する", ArithmeticException.class, () -> Ints.add(Long.MAX_VALUE, 1));
       rejects("重複したキーを拒否する", IllegalArgumentException.class, () -> ValueMap.ofEntries(Map.entry(1L, 1L), Map.entry(1L, 2L)));
       rejects("存在しないキーを拒否する", NoSuchElementException.class, () -> ValueMap.ofEntries(Map.entry(1L, 1L)).get(2L));
-      check("長い URI を照合できる", RedirectUri.parse("https://a/" + "%20a".repeat(200_000)) instanceof Result.Ok<?, ?>);
+      String longUri = "https://a/" + "%20a".repeat(200_000);
+      check("長い URI を照合できる", RedirectUri.parse(longUri) instanceof Result.Ok<?, ?>);
+      check("長い URI を解釈できる", StandardFunctions.parseUri(longUri) instanceof Result.Ok<?, ?>);
+
+      Class<IllegalArgumentException> illegal = IllegalArgumentException.class;
+      SessionProvider provider = new SessionProvider(new StandardExterns(), Config.forModelChecking());
+      SessionState state = SessionService.emptyState(new OpSettings(PkceRequirement.ALL_CLIENTS));
+      check("状態の時刻に、安全な整数の上限を受け入れる", state.withClock(max).clock() == max);
+      for (long unsafe : new long[] {max + 1, -max - 1, Long.MAX_VALUE, Long.MIN_VALUE}) {
+        rejects("関数が範囲外の整数の引数を拒否する", illegal, () -> provider.expiredAuth(AccountId.of("a1"), ValueMap.ofEntries(), Option.none(), unsafe));
+        rejects("レコードが範囲外の整数を拒否する", illegal, () -> state.withClock(unsafe));
+        rejects("Option が範囲外の整数を拒否する", illegal, () -> Option.some(unsafe));
+        rejects("Ok が範囲外の整数を拒否する", illegal, () -> Result.ok(unsafe));
+        rejects("ValueSet が範囲外の整数を拒否する", illegal, () -> ValueSet.of(unsafe));
+        rejects("ValueList が範囲外の整数を拒否する", illegal, () -> ValueList.of(unsafe));
+        rejects("ValueMap が範囲外の整数を拒否する", illegal, () -> ValueMap.ofEntries(Map.entry(1L, unsafe)));
+        rejects("ValueMap.put が範囲外の整数を拒否する", illegal, () -> ValueMap.<Long, Long>ofEntries().put(1L, unsafe));
+      }
+    }
+
+    private void startsWith(String name, String expected, Config config) {
+      String message = "起動した";
+      try {
+        new SessionProvider(new StandardExterns(), config);
+      } catch (IllegalArgumentException e) {
+        message = e.getMessage();
+      }
+      check(name + ": " + message, message.equals(expected));
+    }
+
+    private void settings() {
+      Config valid = Config.forModelChecking();
+      String lifetime = "設定 codeLifetime が条件に反しています";
+      for (long seconds : new long[] {1, 600}) startsWith("有効期間 " + seconds, "起動した", new Config(Duration.of(seconds), valid.registeredClients()));
+      for (long seconds : new long[] {0, 601, 86400}) startsWith("有効期間 " + seconds, lifetime, new Config(Duration.of(seconds), valid.registeredClients()));
+      String clients = "設定 registeredClients が条件に反しています";
+      startsWith("適合するクライアント", "起動した", withClient(valid, "https://other.example/callback"));
+      startsWith("フラグメントを持つ redirect_uri", clients, withClient(valid, "https://other.example/callback#x"));
+      startsWith("http の redirect_uri", clients, withClient(valid, "http://other.example/callback"));
+    }
+
+    private static Config withClient(Config config, String uri) {
+      ClientRegistration registered = config.registeredClients().get(ClientId.of("c1"));
+      return new Config(config.codeLifetime(), config.registeredClients().put(ClientId.of("added"), registered.withRedirectUris(ValueSet.of(RedirectUri.of(uri)))));
+    }
+
+    private void secrets() {
+      String text = "secret-of-client-1";
+      ClientSecret secret = ClientSecret.of(text);
+      ClientCredentials credentials = new ClientCredentials.BasicCredentials(secret);
+      check("値を取り出せる", secret.reveal().equals(text));
+      for (Object shown : List.of(secret, credentials, Config.forModelChecking(), Option.some(secret), ValueMap.ofEntries(Map.entry(1L, secret)))) {
+        check("文字列に値を出さない: " + shown.getClass(), !shown.toString().contains("secret-of"));
+      }
+      check("不正な値を例外に出さない", ClientSecret.parse("秘密の値") instanceof Result.Err<?, ?>(var error) && !error.toString().contains("秘密の値"));
+      check("record ではない", !ClientSecret.class.isRecord());
+      check("直列化できない", !(((Object) secret) instanceof Serializable) && !(((Object) credentials) instanceof Serializable));
+      check("同じ値と一致する", secret.equals(ClientSecret.of(text)) && credentials.equals(new ClientCredentials.BasicCredentials(ClientSecret.of(text))));
+      for (String different : List.of("secret-of-client-2", "Secret-of-client-1", "secret-of-client-", "secret-of-client-11", "s")) {
+        check("異なる値と一致しない: " + different, !secret.equals(ClientSecret.of(different)));
+      }
+      check("null と一致しない", !secret.equals(null));
+      check("値を持たない構成子と比較できる", !credentials.equals(new ClientCredentials.NoCredentials()) && !new ClientCredentials.NoCredentials().equals(credentials));
+      check("ハッシュが値によらない", secret.hashCode() == ClientSecret.of("s").hashCode());
     }
   }
 

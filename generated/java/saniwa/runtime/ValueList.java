@@ -2,9 +2,9 @@ package saniwa.runtime;
 
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.Iterator;
 import java.util.List;
-import java.util.Objects;
 import java.util.function.BiFunction;
 import java.util.function.Function;
 
@@ -24,7 +24,9 @@ public final class ValueList<T> implements Iterable<T> {
   }
 
   public static <T> ValueList<T> copyOf(Collection<? extends T> items) {
-    return new ValueList<>(List.copyOf(items));
+    List<T> copy = new ArrayList<>();
+    for (T item : items) copy.add(Valid.value(item, "item"));
+    return new ValueList<>(Collections.unmodifiableList(copy));
   }
 
   /** 文字列を区切りで分ける。空の文字列は、空の列にする。 */
@@ -42,7 +44,7 @@ public final class ValueList<T> implements Iterable<T> {
   }
 
   public <A> A fold(A initial, BiFunction<? super A, ? super T, ? extends A> step) {
-    A result = Objects.requireNonNull(initial, "initial");
+    A result = Valid.value(initial, "initial");
     for (T item : items) result = step.apply(result, item);
     return result;
   }

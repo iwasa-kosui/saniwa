@@ -14,6 +14,12 @@ public final class Ints {
     return safe(Math.subtractExact(left, right));
   }
 
+  /** 外から受け取った整数が範囲を超えていれば、例外を投げる。 */
+  public static long requireSafe(long n, String name) {
+    if (!isSafe(n)) throw new IllegalArgumentException(name + " が安全な整数の範囲を超えています");
+    return n;
+  }
+
   static boolean isSafe(long n) {
     return -MAX_SAFE <= n && n <= MAX_SAFE;
   }

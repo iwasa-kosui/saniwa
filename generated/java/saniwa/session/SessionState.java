@@ -2,6 +2,7 @@
 package saniwa.session;
 
 import java.util.Objects;
+import saniwa.runtime.Ints;
 import saniwa.runtime.ValueMap;
 import saniwa.runtime.ValueSet;
 
@@ -22,6 +23,7 @@ public record SessionState(
     Objects.requireNonNull(requests, "requests");
     Objects.requireNonNull(codes, "codes");
     Objects.requireNonNull(tokens, "tokens");
+    Ints.requireSafe(clock, "clock");
     Objects.requireNonNull(settings, "settings");
   }
 

@@ -10,20 +10,23 @@ import { implementationOptions } from "../src/cli/options.ts";
 import { checkOutDir, repoRoot } from "../src/cli/paths.ts";
 import { lowerActions } from "../src/emit/implementation/lower.ts";
 import { emitJava } from "../src/emit/java/emit.ts";
+import { constantName } from "../src/emit/java/names.ts";
 import { evaluateExpr, key, referenceExterns } from "../src/eval/eval.ts";
 import type { Value } from "../src/eval/eval.ts";
+import { splitUri } from "../src/eval/uri.ts";
+import { Ty } from "../src/ir/ir.ts";
 import type { Expr, FnDef, Module } from "../src/ir/ir.ts";
 import { Ident, TypeName, VariantName } from "../src/ir/name.ts";
 import { scenarioOf } from "./support/scenario.ts";
 import { synthetic, syntheticCases } from "./support/synthetic.ts";
-import { casesOf, expectedKeys, failed, requestLines, responseKeys, toWire } from "./support/wire.ts";
+import { casesOf, expectedKeys, failed, requestLines, responseKeys } from "./support/wire.ts";
 import type { Case, Wire } from "./support/wire.ts";
 
 // javac と java を起動するので、既定の5秒より長く待つ
 vi.setConfig({ testTimeout: 60_000 });
 
 const javaDir = path.join(repoRoot, "generated", "java");
-const harnessSource = path.join(import.meta.dirname, "support", "java", "Harness.java");
+const harnessSources = ["Harness.java", "StandardScenarios.java"].map((name) => path.join(import.meta.dirname, "support", "java", name));
 const dir = path.join(checkOutDir, `java-${process.pid}`);
 const classes = path.join(dir, "classes");
 afterAll(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -35,9 +38,7 @@ const { files, functions, omittedFunctions, operations } = output.value;
 const other = emitJava(synthetic, { configurable: [], environment: [] });
 if (!other.ok) throw new Error(JSON.stringify(other.error));
 
-// 参照の評価器は、列のリテラルを評価できない
-const unsupported = "listed";
-const otherFunctions = other.value.functions.filter((name) => name !== unsupported);
+const otherFunctions = other.value.functions;
 
 const implementationOf = (m: Module): Module => {
   const r = lowerActions(m, implementationOptions);
@@ -55,9 +56,10 @@ const fnOf = (m: Module, name: string): FnDef => {
 // JDK の起動時のメッセージだけを除く。失敗と警告は残す
 const run = (command: string, args: readonly string[], input = ""): { readonly stdout: string; readonly messages: string } => {
   const r = spawnSync(command, args, { input, encoding: "utf8", maxBuffer: 1024 * 1024 * 1024 });
-  if (r.error !== undefined) throw new Error(`${command} を起動できません。JDK 21 以降が必要です`, { cause: r.error });
+  // 起動した後の失敗では、入力を読まずに終わったことも error になる。原因は messages に出る
+  if (r.status === null) throw new Error(`${command} を起動できません。JDK 21 以降が必要です`, { cause: r.error });
   const messages = r.stderr.split("\n").filter((l) => l !== "" && !l.startsWith("Picked up ")).join("\n");
-  if (r.status !== 0) throw new Error(`${command} が失敗しました\n${messages}`);
+  if (r.status !== 0 || r.error !== undefined) throw new Error(`${command} が失敗しました\n${messages}`, { cause: r.error });
   return { stdout: r.stdout, messages };
 };
 const javac = (target: string, sources: readonly string[], classpath?: string): string =>
@@ -76,7 +78,9 @@ const written = (root: string, sources: ReadonlyMap<string, string>): readonly s
 
 const samples = 1000;
 const sessionCases: readonly Case[] = [...casesOf(model, functions, samples), ...scenarioOf(model)];
-const vectors: { readonly vectors: readonly { readonly input: string }[] } = JSON.parse(
+const vectors: {
+  readonly vectors: readonly { readonly input: string; readonly ok?: Readonly<Record<string, string | boolean | null>>; readonly error?: string }[];
+} = JSON.parse(
   fs.readFileSync(path.join(import.meta.dirname, "vectors", "uri-interpretation.json"), "utf8"),
 );
 const accepted = vectors.vectors.map((v) => v.input).filter((x) => TypeScriptRedirectUri.parse(x).kind === "Ok");
@@ -90,42 +94,12 @@ const promptCases: readonly Case[] = ["aaaaaaaaaaaaaaaaaaaa", "login aaaaaaaaaaa
 const cases = [...sessionCases, ...vectorCases, ...promptCases];
 const others = [...casesOf(synthetic, otherFunctions, 300), ...syntheticCases];
 
-const stringsIn = (v: Value): readonly string[] => {
-  if (typeof v === "string") return [v];
-  if (typeof v !== "object" || v instanceof Uint8Array) return [];
-  switch (v.kind) {
-    case "set":
-    case "list":
-      return v.items.flatMap(stringsIn);
-    case "map":
-      return v.entries.flat().flatMap(stringsIn);
-    case "record":
-      return Object.values(v.fields).flatMap(stringsIn);
-    case "variant":
-      return v.payload === undefined ? [] : stringsIn(v.payload);
-  }
-};
 const valueOf = (m: Module, e: Expr): Value => {
   const r = evaluateExpr(m, referenceExterns, e, new Map());
   if (!r.ok) throw new Error(r.error.message);
   return r.value;
 };
 
-// URI の解釈は、参照の評価器の結果を表にして渡す
-const uriTable = (): Readonly<Record<string, Wire>> => {
-  const interpret = referenceExterns["std.uri.parse"];
-  if (interpret === undefined) throw new Error("URI の解釈がありません");
-  const fixed = model.consts.filter((c) => c.role === "fixed").flatMap((c) => stringsIn(valueOf(model, c.value)));
-  const texts = new Set([...fixed, ...cases.flatMap((c) => c.args.flatMap(stringsIn))].filter((x) => x.includes(":")));
-  return Object.fromEntries(
-    [...texts].map((x) => {
-      const r = interpret([x]);
-      if (r.ok) return [x, { tag: "Ok", value: toWire(r.value) }];
-      if (r.error.failure === undefined) throw new Error(r.error.message);
-      return [x, { tag: "Err", value: toWire(r.error.failure) }];
-    }),
-  );
-};
 const enumsOf = (m: Module) => m.types.flatMap((t) => (t.kind === "enum" ? [[`saniwa.${m.name}.${t.name}`, t.members] as const] : []));
 
 // ここで失敗すると afterAll が動かないので、作ったファイルをここで消す
@@ -140,22 +114,20 @@ const orCleanUp = <T>(f: () => T): T => {
 
 const compiled = orCleanUp(() => javac(classes, [
   ...written(path.join(dir, "source"), new Map([...files, ...other.value.files])),
-  harnessSource,
+  ...harnessSources,
 ]));
 const setup = path.join(dir, "setup.json");
 fs.writeFileSync(
   setup,
   JSON.stringify({
     providers: ["saniwa.session.SessionProvider", "saniwa.synthetic.SyntheticProvider"],
-    externs: Object.fromEntries(model.externs.map((x) => [x.name, x.runtime])),
     enums: Object.fromEntries([...enumsOf(model), ...enumsOf(synthetic)]),
-    uris: uriTable(),
   }),
 );
 const respond = (requests: string, broken?: string): string =>
   run(
     "java",
-    ["-Xmx1g", "-XX:ActiveProcessorCount=2", "-XX:+UseSerialGC", "-XX:TieredStopAtLevel=1", "-classpath", [...(broken === undefined ? [] : [broken]), classes].join(path.delimiter), "Harness", setup],
+    ["-Dstderr.encoding=UTF-8", "-Xmx1g", "-XX:ActiveProcessorCount=2", "-XX:+UseSerialGC", "-XX:TieredStopAtLevel=1", "-classpath", [...(broken === undefined ? [] : [broken]), classes].join(path.delimiter), "Harness", setup],
     requests,
   ).stdout;
 
@@ -236,10 +208,6 @@ describe("参照の評価器との差分テスト", () => {
     expect(new Set(otherExpected.get(name)).size, "結果の種類").toBeGreaterThan(name === "isPair" || name === "isSample" ? 0 : 1);
   });
 
-  it("列のリテラルを、要素の順に作る", () => {
-    expect(ask([{ fn: unsupported, args: [3] }])).toEqual([key({ kind: "list", items: [3, 1, 3] })]);
-  });
-
   it("失敗は、Map に無いキーを引いたときだけ起きる", () => {
     const reasons = responses.split("\n").filter((l) => l.startsWith('{"error"'));
     expect(reasons.length).toBeGreaterThan(0);
@@ -277,25 +245,35 @@ describe("差分テストの感度", () => {
   const healthy = [...expectedKeys(model, subset.slice(0, subset.length - others.length)), ...otherResults];
 
   const breakages: readonly (readonly [string, string, string, string])[] = [
-    ["集合が参照の同一性で比較する", "ValueSet", "return items.contains(Objects.requireNonNull(item, \"item\"));", "return items.stream().anyMatch(x -> x == item);"],
+    ["集合が参照の同一性で比較する", "ValueSet", "return items.contains(Valid.value(item, \"item\"));", "return items.stream().anyMatch(x -> x == item);"],
     ["和集合が右側を捨てる", "ValueSet", "joined.addAll(other.items);", ""],
     ["差集合が何も除かない", "ValueSet", "kept.removeAll(other.items);", ""],
     ["集合の畳み込みが最後の要素を飛ばす", "ValueSet", "for (T item : items) result", "for (T item : items.stream().limit(Math.max(0, items.size() - 1)).toList()) result"],
     ["列の畳み込みが最後の要素を飛ばす", "ValueList", "for (T item : items) result", "for (T item : items.stream().limit(Math.max(0, items.size() - 1)).toList()) result"],
     ["文字列の分割が最後の要素を捨てる", "ValueList", "parts.add(wrap.apply(text.substring(start)));", ""],
+    ["秘密を長さだけで比較する", "Secrets", "return MessageDigest", "return left.length() == right.length() || MessageDigest"],
     ["加算を間違える", "Ints", "Math.addExact(left, right)", "Math.addExact(left, right) + 1"],
-    ["Map が書き込みを捨てる", "ValueMap", "copy.put(Objects.requireNonNull(key, \"key\"), Objects.requireNonNull(value, \"value\"));\n    return", "return"],
-    ["Map に無いキーで、ほかの値を返す", "ValueMap", "V found = entries.get(Objects.requireNonNull(key, \"key\"));", "V found = entries.getOrDefault(key, entries.values().stream().findFirst().orElse(null));"],
+    ["Map が書き込みを捨てる", "ValueMap", "copy.put(Valid.value(key, \"key\"), Valid.value(value, \"value\"));\n    return", "return"],
+    ["Map に無いキーで、ほかの値を返す", "ValueMap", "V found = entries.get(Valid.value(key, \"key\"));", "V found = entries.getOrDefault(key, entries.values().stream().findFirst().orElse(null));"],
     ["バイト列を参照の同一性で比較する", "Bytes", "other instanceof Bytes bytes && Arrays.equals(content, bytes.content)", "this == other"],
   ];
 
   it.each(breakages)("ランタイムの故障を検出する: %s", (label, file, before, after) => {
-    const original = files.get(`saniwa/runtime/${file}.java`) ?? "";
+    const name = `saniwa/runtime/${file}.java`;
+    const original = files.get(name) ?? "";
     expect(original.split(before)).toHaveLength(2);
     const target = path.join(dir, `broken-${breakages.findIndex(([l]) => l === label)}`);
-    const [source = ""] = written(path.join(target, "source"), new Map([[`saniwa/runtime/${file}.java`, original.replace(before, () => after)]]));
+    const [source = ""] = written(path.join(target, "source"), new Map([[name, original.replace(before, () => after)]]));
     javac(path.join(target, "classes"), [source], classes);
-    const broken = responseKeys(respond(requests, path.join(target, "classes")));
+    // 設定の検査が故障を先に見つけ、起動できないこともある
+    let answered: string;
+    try {
+      answered = respond(requests, path.join(target, "classes"));
+    } catch (e) {
+      expect(String(e)).toContain("条件に反しています");
+      return;
+    }
+    const broken = responseKeys(answered);
     expect(broken).toHaveLength(healthy.length);
     expect(broken.some((x, i) => x !== healthy[i])).toBe(true);
   });
@@ -308,6 +286,84 @@ describe("差分テストの感度", () => {
 describe("ランタイムと公開するメソッド", () => {
   it("null、変更、範囲を超える整数、重複したキーを拒否し、値で比較する", () => {
     expect(ask([{ fn: "$checks", args: [] }])).toEqual([key({ kind: "list", items: [] })]);
+  });
+});
+
+describe("標準プラグインと実行層", () => {
+  const scenarios: readonly (readonly [string, string])[] = [
+    ["functions", "S256 を RFC 7636 の例と同じ値に計算し、重複しない識別子と現在の秒を返す"],
+    ["exchange", "初めて来たブラウザが、ログインと同意を経てコードを交換できる"],
+    ["concurrent", "10個のスレッドが同じコードを同時に交換しても、成功は1回だけで、再提示がトークンを失効させる"],
+    ["refused", "失敗した操作は、状態を変えない"],
+    ["expired", "時計が進み、有効期間を過ぎたコードは交換できない"],
+    ["store", "メモリ上の保存先は、例外と入れ子の更新で状態を変えない"],
+  ];
+  const nothing = key({ kind: "list", items: [] });
+  const outcomes = orCleanUp(() => ask(scenarios.map(([name]) => ({ fn: "$scenario", args: [name] }))));
+  it.each(scenarios.map(([, title], i) => [title, i] as const))("%s", (_title, i) => {
+    expect(outcomes[i]).toBe(nothing);
+  });
+
+  it("保存先のロックが無ければ、同時の交換の試験が検出する", () => {
+    const name = "saniwa/session/MemoryStore.java";
+    const original = files.get(name) ?? "";
+    expect(original.split("lock.lock();")).toHaveLength(3);
+    const target = path.join(dir, "broken-store");
+    const [source = ""] = written(path.join(target, "source"), new Map([[name, original.replaceAll(/lock\.(?:un)?lock\(\);/gu, "")]]));
+    javac(path.join(target, "classes"), [source], classes);
+    const [found] = responseKeys(respond(`${JSON.stringify({ fn: "$scenario", args: ["concurrent"] })}\n`, path.join(target, "classes")));
+    expect(found).toContain("成功は1回だけ");
+  });
+
+  const expectedUri = (text: string): string => {
+    const r = splitUri(text);
+    if (!r.ok) return key({ kind: "variant", tag: "Err", payload: { kind: "variant", tag: constantName(r.error) } });
+    const optional = (x: string | undefined): Value => (x === undefined ? { kind: "variant", tag: "None" } : { kind: "variant", tag: "Some", payload: x });
+    const { scheme, hasAuthority, userinfo, host, port, path: uriPath, query, fragment } = r.value;
+    return key({
+      kind: "variant",
+      tag: "Ok",
+      payload: {
+        kind: "record",
+        fields: { scheme, hasAuthority, userinfo: optional(userinfo), host, port: optional(port), path: uriPath, query: optional(query), fragment: optional(fragment) },
+      },
+    });
+  };
+  const interpret = (texts: readonly string[]): readonly string[] => ask(texts.map((text) => ({ fn: "$uri", args: [text] })));
+
+  it("URI の解釈が、契約のテストベクターとすべて一致する", () => {
+    const plain = (x: string | boolean | null): Value => (x === null ? { kind: "variant", tag: "None" } : x);
+    const optionalFields = new Set(["userinfo", "port", "query", "fragment"]);
+    const expected = vectors.vectors.map(({ ok, error }) =>
+      ok === undefined
+        ? key({ kind: "variant", tag: "Err", payload: { kind: "variant", tag: constantName(error ?? "") } })
+        : key({
+            kind: "variant",
+            tag: "Ok",
+            payload: {
+              kind: "record",
+              fields: Object.fromEntries(Object.entries(ok).map(([k, v]) => [k, optionalFields.has(k) && v !== null ? { kind: "variant", tag: "Some", payload: v } : plain(v)])),
+            },
+          }));
+    expect(expected.length).toBeGreaterThan(100);
+    expect(interpret(vectors.vectors.map((v) => v.input))).toEqual(expected);
+  });
+
+  it("URI の解釈が、テストベクターを1文字ずつ変えた入力でも、参照の実装と一致する", () => {
+    const pieces = ["", ":", "/", "?", "#", "[", "]", "@", "%", "%41", ".", "A", "0", "::", "[::1]", "あ", " ", "\n", "65536"];
+    let seed = 1;
+    const below = (n: number): number => {
+      seed = (seed * 48271) % 2147483647;
+      return seed % n;
+    };
+    const changed = Array.from({ length: 20_000 }, () => {
+      const text = vectors.vectors[below(vectors.vectors.length)]?.input ?? "";
+      const at = below(text.length + 1);
+      return `${text.slice(0, at)}${pieces[below(pieces.length)] ?? ""}${text.slice(at + below(2))}`;
+    });
+    const expected = changed.map(expectedUri);
+    expect(new Set(expected).size).toBeGreaterThan(1000);
+    expect(interpret(changed)).toEqual(expected);
   });
 });
 
@@ -373,6 +429,18 @@ describe("生成できないもの", () => {
     expect(reasons({ ...sessionModule, ruleSets: sessionModule.ruleSets.slice(1) })).toMatch(/規則 RegistrationRule\.\w+: 定義が 0 件/u);
   });
 
+  it("標準の部品が無い外部関数と、変換できない外部関数があれば失敗する", () => {
+    const withExtern = (change: (x: Module["externs"][number]) => Module["externs"][number]): Module => ({ ...sessionModule, externs: sessionModule.externs.map((x) => (x.name === "sha256" ? change(x) : x)) });
+    expect(reasons(withExtern((x) => ({ ...x, runtime: "std.unknown" as typeof x.runtime })))).toContain("外部関数 sha256: 標準の部品 std.unknown がありません");
+    expect(reasons(withExtern((x) => ({ ...x, returns: Ty.set(Ty.int) })))).toContain("外部関数 sha256: 標準の部品の結果を、宣言した型に変換できません");
+    expect(reasons(withExtern((x) => ({ ...x, params: x.params.map((p) => ({ ...p, ty: Ty.set(Ty.int) })) })))).toContain("外部関数 sha256: 引数 input を、標準の部品に渡せる値に変換できません");
+  });
+
+  it("標準の時計から与えられない環境の状態変数があれば失敗する", () => {
+    const vars = sessionModule.vars.map((v) => (v.name === "clock" ? { ...v, ty: { kind: "bool" as const } } : v));
+    expect(reasons({ ...sessionModule, vars })).toContain("状態変数 clock: 標準の時計から与えられるのは、整数の状態変数だけです");
+  });
+
   it("環境のアクションを宣言しなければ失敗する", () => {
     const r = emitJava(sessionModule, { ...implementationOptions, environment: [] });
     expect(r.ok ? "" : JSON.stringify(r.error)).toContain("アクション tick");
@@ -382,6 +450,7 @@ describe("生成できないもの", () => {
     expect(reasons(renamedType("Consent", "Externs"))).toContain("型 Externs: 生成物が使う名前と重なっています");
     expect(reasons(renamedType("Consent", "SessionProvider"))).toContain("型 SessionProvider: 生成物が使う名前と重なっています");
     expect(reasons(renamedType("Consent", "ValueSet"))).toContain("型 ValueSet: 生成物が使う名前と重なっています");
+    for (const name of ["Store", "SessionService", "StandardExterns", "Supplier"]) expect(reasons(renamedType("Consent", name))).toContain(`型 ${name}: 生成物が使う名前と重なっています`);
     expect(reasons(renamedType("uriExactMatch", "Switch"))).toBe("");
     const renamedFn = (to: string): Module => JSON.parse(JSON.stringify(sessionModule), (_, v: unknown) => (v === "uriExactMatch" ? ident(to) : v));
     expect(reasons(renamedFn("switch"))).toContain("名前 switch: Java の予約語");

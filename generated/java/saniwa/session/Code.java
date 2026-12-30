@@ -2,6 +2,7 @@
 package saniwa.session;
 
 import java.util.Objects;
+import saniwa.runtime.Ints;
 import saniwa.runtime.Option;
 
 public record Code(
@@ -18,6 +19,8 @@ public record Code(
     Objects.requireNonNull(client, "client");
     Objects.requireNonNull(redirectUri, "redirectUri");
     Objects.requireNonNull(codeChallenge, "codeChallenge");
+    Ints.requireSafe(authTime, "authTime");
+    Ints.requireSafe(expiresAt, "expiresAt");
     Objects.requireNonNull(state, "state");
   }
 

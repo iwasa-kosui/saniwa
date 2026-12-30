@@ -1,18 +1,16 @@
 package saniwa.runtime;
 
-import java.util.Objects;
-
 /** 成功か、失敗か。 */
 public sealed interface Result<T, E> {
   record Ok<T, E>(T value) implements Result<T, E> {
     public Ok {
-      Objects.requireNonNull(value, "value");
+      Valid.value(value, "value");
     }
   }
 
   record Err<T, E>(E error) implements Result<T, E> {
     public Err {
-      Objects.requireNonNull(error, "error");
+      Valid.value(error, "error");
     }
   }
 

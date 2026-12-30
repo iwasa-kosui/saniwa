@@ -35,6 +35,7 @@ const types: readonly TypeDecl[] = [
   { kind: "id", name: typeName("Key") },
   { kind: "string", name: typeName("Text"), charset: "ascii" },
   { kind: "string", name: typeName("Label"), charset: "ascii", maxLength: 3 },
+  { kind: "string", name: typeName("Password"), charset: "ascii", secret: true },
   { kind: "uri", name: typeName("Link"), schemes: ["https", "app"] },
   { kind: "bytes", name: typeName("Blob"), length: 2 },
   { kind: "enum", name: typeName("Color"), members: [variantName("Red"), variantName("DarkBlue")] },
@@ -69,6 +70,9 @@ const text = named("Text");
 const fns: readonly FnDef[] = [
   fn("sameBlob", { a: blob, b: blob }, Ty.bool, binary("eq", ref("a"), ref("b"))),
   fn("blobKnown", { blobs: Ty.set(blob), b: blob }, Ty.bool, contains(ref("blobs"), ref("b"))),
+  // 秘密の比較と分割
+  fn("samePassword", { a: named("Password"), b: named("Password") }, Ty.bool, binary("eq", ref("a"), ref("b"))),
+  fn("splitPassword", { source: named("Password") }, Ty.list(named("Label")), split(ref("source"))),
   fn("splitText", { source: text }, Ty.list(named("Label")), split(ref("source"))),
   fn("sameParts", { a: text, b: text }, Ty.bool, binary("eq", split(ref("a")), split(ref("b")))),
   fn("listed", { a: Ty.int }, Ty.list(Ty.int), { kind: "listLit", elem: Ty.int, items: [ref("a"), int(1), ref("a")] }),
@@ -154,6 +158,7 @@ export const synthetic: Module = {
     fn("isSample", { link: named("Link") }, Ty.bool, binary("eq", ref("link"), ref("sampleLink"))),
     fn("isTwo", { t: text }, Ty.bool, binary("or", binary("eq", split(ref("t")), ref("twoLabels")), binary("eq", ref("t"), ref("sampleParts")))),
   ],
+  configRules: [],
   publicFns: [...fns.map((f) => f.name), ident("isSample"), ident("isTwo")],
   ruleSets: [],
   vars: [],
@@ -185,5 +190,9 @@ export const syntheticCases: readonly Case[] = [
   { fn: "allDiffer", args: [{ kind: "set", items: [large] }, { kind: "set", items: [large, 1] }] },
   { fn: "splitText", args: ["..a.bcdef."] },
   { fn: "splitText", args: [""] },
+  { fn: "splitPassword", args: ["abc.d"] },
+  { fn: "samePassword", args: ["abc", "abc"] },
+  { fn: "samePassword", args: ["abc", "abd"] },
+  { fn: "samePassword", args: ["abc", "abcd"] },
   { fn: "isTwo", args: ["a.b"] },
 ];

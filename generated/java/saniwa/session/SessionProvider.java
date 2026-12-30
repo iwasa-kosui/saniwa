@@ -3,9 +3,10 @@ package saniwa.session;
 
 import java.util.Objects;
 import saniwa.runtime.Ints;
-import saniwa.runtime.NonNull;
 import saniwa.runtime.Option;
 import saniwa.runtime.Result;
+import saniwa.runtime.Setting;
+import saniwa.runtime.Valid;
 import saniwa.runtime.ValueList;
 import saniwa.runtime.ValueMap;
 import saniwa.runtime.ValueSet;
@@ -29,27 +30,37 @@ public final class SessionProvider {
   private final Externs externs;
   private final Config config;
 
+  /** 設定値が条件に反すれば、設定の名前を示す例外を投げる。 */
   public SessionProvider(Externs externs, Config config) {
     this.externs = Objects.requireNonNull(externs, "externs");
     this.config = Objects.requireNonNull(config, "config");
+    Setting.require("codeLifetime", codeLifetimeAllowed(config.codeLifetime()));
+    Setting.require("registeredClients", registeredClientsAllowed(config.registeredClients()));
   }
 
   /** S256 の code_challenge を code_verifier から計算する */
   public CodeChallenge s256Challenge(CodeVerifier verifier) {
-    NonNull.all(verifier);
+    Valid.all(verifier);
     return base64url(sha256(asciiBytes(verifier)));
+  }
+
+  /** 設定で渡す認可コードの有効期間が、許す範囲にあるか判定する */
+  public boolean codeLifetimeAllowed(Duration lifetime) {
+    Valid.all(lifetime);
+    // session/config/code-lifetime: 認可コードの有効期間は、1秒以上10分以下とする
+    return lifetime.seconds() > 0L && lifetime.seconds() <= 600L;
   }
 
   /** redirect_uri が文字列として完全一致するか判定する */
   public boolean uriExactMatch(RedirectUri left, RedirectUri right) {
-    NonNull.all(left, right);
+    Valid.all(left, right);
     // session/redirect-uri/exact-match: redirect_uri は文字列として完全に一致する
     return left.equals(right);
   }
 
   /** redirect_uri を部品に分ける。解釈できなければ失敗を返す */
   public Result<UriParts, UriError> parseRedirectUri(RedirectUri uri) {
-    NonNull.all(uri);
+    Valid.all(uri);
     // session/redirect-uri/interpretation: 解釈できない redirect_uri は、失敗として返す
     return switch (interpretUri(uri)) {
       case Result.Ok(var parts) -> Result.ok(parts);
@@ -59,7 +70,7 @@ public final class SessionProvider {
 
   /** スキームをピリオドで区切った要素の数を返す */
   public long schemeLabelCount(UriScheme scheme) {
-    NonNull.all(scheme);
+    Valid.all(scheme);
     return ValueList.<SchemeLabel>split(scheme.value(), ".", SchemeLabel::fromSplit).<Long>fold(
       0L,
       (count, label) -> Ints.add(count, 1L)
@@ -68,7 +79,7 @@ public final class SessionProvider {
 
   /** ホストをピリオドで区切った最後の要素が localhost か判定する */
   public boolean isLocalhostName(UriHost host) {
-    NonNull.all(host);
+    Valid.all(host);
     return ValueList.<HostLabel>split(host.value(), ".", HostLabel::fromSplit).<Boolean>fold(
       false,
       (found, label) -> /* session/redirect-uri/localhost-name */ label.equals(HostLabel.of("localhost"))
@@ -77,7 +88,7 @@ public final class SessionProvider {
 
   /** 登録内容の application_type を返す。省略されていれば web とする */
   public ApplicationType effectiveApplicationType(Option<ApplicationType> declared) {
-    NonNull.all(declared);
+    Valid.all(declared);
     return switch (declared) {
       case Option.Some(var declaredType) -> declaredType;
       // session/registration/application-type-default: application_type が省略されていれば web とする
@@ -87,7 +98,7 @@ public final class SessionProvider {
 
   /** redirect_uri のスキームが http で、ホストがループバックのホストか判定する */
   public boolean isHttpLoopbackUri(RedirectUri uri) {
-    NonNull.all(uri);
+    Valid.all(uri);
     return switch (parseRedirectUri(uri)) {
       // session/redirect-uri/http-loopback: redirect_uri のスキームが http で、ホストが、ループバックのホストである
       case Result.Ok(var parts) -> parts.scheme().equals(UriScheme.of("http")) && LOOPBACK_HOSTS.contains(parts.host());
@@ -98,7 +109,7 @@ public final class SessionProvider {
 
   /** 2つの URI の部品が、ポート以外すべて一致し、どちらも userinfo とフラグメントを含まないか判定する */
   public boolean uriPartsEqualExceptPort(UriParts left, UriParts right) {
-    NonNull.all(left, right);
+    Valid.all(left, right);
     // session/redirect-uri/equal-except-port: ポート以外の部品がすべて一致し、userinfo もフラグメントも含まない
     return left.scheme().equals(right.scheme()) && left.hasAuthority() == right.hasAuthority()
       && left.host().equals(right.host())
@@ -112,7 +123,7 @@ public final class SessionProvider {
 
   /** 2つの redirect_uri が、ポート以外の元の文字列として一致するか判定する。どちらかが解釈できなければ一致としない */
   public boolean redirectUriEqualExceptPort(RedirectUri left, RedirectUri right) {
-    NonNull.all(left, right);
+    Valid.all(left, right);
     return switch (parseRedirectUri(left)) {
       case Result.Ok(var leftParts) -> switch (parseRedirectUri(right)) {
         case Result.Ok(var rightParts) -> uriPartsEqualExceptPort(leftParts, rightParts);
@@ -126,7 +137,7 @@ public final class SessionProvider {
 
   /** 認可リクエストの redirect_uri が、登録済みの redirect_uri に一致するか判定する。登録済みの値との完全一致か、ネイティブクライアントの http のループバックでポートだけが異なる場合に一致とする */
   public boolean redirectUriMatches(ApplicationType applicationType, RedirectUri registered, RedirectUri requested) {
-    NonNull.all(applicationType, registered, requested);
+    Valid.all(applicationType, registered, requested);
     return uriExactMatch(registered, requested)
       || /* session/redirect-uri/loopback-port-exception */ (applicationType == ApplicationType.NATIVE
         && isHttpLoopbackUri(registered)
@@ -136,7 +147,7 @@ public final class SessionProvider {
 
   /** 違反、警告、評価できない規則の3つの集合を、それぞれ和集合にする */
   public RegistrationFindings mergeFindings(RegistrationFindings left, RegistrationFindings right) {
-    NonNull.all(left, right);
+    Valid.all(left, right);
     return new RegistrationFindings(
       left.violations().union(right.violations()),
       left.warnings().union(right.warnings()),
@@ -146,7 +157,7 @@ public final class SessionProvider {
 
   /** クライアントの種別を踏まえ、登録する1つの redirect_uri が反する規則を、違反と警告と評価できない規則に分けて集める */
   public RegistrationFindings redirectUriFindings(ApplicationType applicationType, RedirectUri uri) {
-    NonNull.all(applicationType, uri);
+    Valid.all(applicationType, uri);
     // session/registration/uri-interpretable: redirect_uri は、絶対 URI として解釈でき、スキームとホストが小文字で、http と https ではホストを持つ
     return switch (parseRedirectUri(uri)) {
       case Result.Ok(var parts) -> new RegistrationFindings(
@@ -216,7 +227,7 @@ public final class SessionProvider {
 
   /** クライアントの登録内容から、反する規則を、違反と警告と評価できない規則に分けて集める。違反が空なら適合とする */
   public RegistrationFindings registrationFindings(ClientRegistration registration) {
-    NonNull.all(registration);
+    Valid.all(registration);
     return mergeFindings(
       new RegistrationFindings(
         (/* session/registration/redirect-uris-present */ (registration.redirectUris().size() > 0L)
@@ -241,9 +252,16 @@ public final class SessionProvider {
     );
   }
 
+  /** 設定で渡すすべてのクライアントが、登録時の規則に適合するか判定する */
+  public boolean registeredClientsAllowed(ValueMap<ClientId, ClientRegistration> clients) {
+    Valid.all(clients);
+    // session/config/registered-clients: 登録時の規則に反するクライアントを、設定で受け付けない
+    return clients.keys().allMatch(id -> registrationFindings(clients.get(id)).violations().size() == 0L);
+  }
+
   /** 提示された認証情報が、登録した認証の方法と client_secret に一致するか判定する */
   public boolean credentialsMatch(ClientAuthentication registered, ClientCredentials presented) {
-    NonNull.all(registered, presented);
+    Valid.all(registered, presented);
     return switch (registered) {
       // session/client-auth/public: 公開クライアントは、認証情報を付けない場合だけ受け付ける
       case ClientAuthentication.NoAuthentication() -> presented.equals(new ClientCredentials.NoCredentials());
@@ -264,7 +282,7 @@ public final class SessionProvider {
 
   /** トークンエンドポイントのクライアントが登録済みで、認証情報が登録内容に一致するか判定する */
   public boolean clientAuthenticated(ClientId client, ClientCredentials credentials) {
-    NonNull.all(client, credentials);
+    Valid.all(client, credentials);
     // session/client-auth/known-client: 登録済みでないクライアントは、認証に失敗とする
     if (config.registeredClients().containsKey(client)) {
       return credentialsMatch(config.registeredClients().get(client).authentication(), credentials);
@@ -274,14 +292,14 @@ public final class SessionProvider {
 
   /** OP の設定とクライアントの種別から、認可リクエストに code_challenge を必須とするか判定する */
   public boolean pkceRequired(OpSettings settings, ClientAuthentication authentication) {
-    NonNull.all(settings, authentication);
+    Valid.all(settings, authentication);
     return /* session/pkce/public-required */ authentication.equals(new ClientAuthentication.NoAuthentication())
       || /* session/pkce/all-required */ (settings.pkce() == PkceRequirement.ALL_CLIENTS);
   }
 
   /** client_id と redirect_uri が登録済みか検証し、不正ならリダイレクトしない失敗の理由を返す */
   public Option<NoRedirectReason> checkDestination(ClientId client, RedirectUri uri) {
-    NonNull.all(client, uri);
+    Valid.all(client, uri);
     // session/destination/known-client: client_id が登録済みでなければ、リダイレクトしない
     if (!config.registeredClients().containsKey(client)) {
       return Option.some(NoRedirectReason.UNKNOWN_CLIENT);
@@ -301,7 +319,7 @@ public final class SessionProvider {
 
   /** prompt の値の文字列を列挙値へ変換する。大文字小文字を区別する */
   public Option<Prompt> promptOfToken(PromptToken token) {
-    NonNull.all(token);
+    Valid.all(token);
     // session/prompt/value-none: none を prompt=none として解釈する
     if (token.equals(PromptToken.of("none"))) {
       return Option.some(Prompt.NONE);
@@ -327,7 +345,7 @@ public final class SessionProvider {
 
   /** prompt を空白区切りで分解し、未知の値があれば拒否する */
   public Result<ValueSet<Prompt>, PromptError> parsePrompt(PromptParam raw) {
-    NonNull.all(raw);
+    Valid.all(raw);
     return ValueList.<PromptToken>split(
       raw.value(),
       " ",
@@ -347,14 +365,14 @@ public final class SessionProvider {
 
   /** none または create を他の値と併用していないか判定する */
   public boolean hasPromptConflict(ValueSet<Prompt> prompts) {
-    NonNull.all(prompts);
+    Valid.all(prompts);
     return /* session/prompt/none-alone */ (prompts.contains(Prompt.NONE) && prompts.size() > 1L)
       || /* session/prompt/create-alone */ (prompts.contains(Prompt.CREATE) && prompts.size() > 1L);
   }
 
   /** max_age=0 を prompt=login と同じ扱いにした prompt の集合を返す */
   public ValueSet<Prompt> effectivePrompts(ValueSet<Prompt> prompts, Option<Duration> maxAge) {
-    NonNull.all(prompts, maxAge);
+    Valid.all(prompts, maxAge);
     return switch (maxAge) {
       case Option.Some(var limit) -> {
         // session/max-age/zero-is-login: max_age=0 を prompt=login と同じ扱いにする
@@ -370,7 +388,7 @@ public final class SessionProvider {
 
   /** id_token_hint のアカウントと異なるか判定する */
   public boolean hintMismatch(Option<AccountId> hint, AccountId account) {
-    NonNull.all(hint, account);
+    Valid.all(hint, account);
     return switch (hint) {
       // session/hint/subject-mismatch: id_token_hint の利用者と異なるアカウントには肯定応答を返さない
       case Option.Some(var hinted) -> !hinted.equals(account);
@@ -385,7 +403,7 @@ public final class SessionProvider {
     Option<AccountId> selected,
     ValueSet<AccountId> loggedIn
   ) {
-    NonNull.all(hint, selected, loggedIn);
+    Valid.all(hint, selected, loggedIn);
     // session/target/candidates-selected-first: 選択済みのアカウントがあれば、それだけを候補にする
     return switch (selected) {
       case Option.Some(var chosen) -> ValueSet.of(chosen);
@@ -399,7 +417,7 @@ public final class SessionProvider {
 
   /** 候補がちょうど1つのときだけ、そのアカウントを返す */
   public Option<AccountId> soleCandidate(ValueSet<AccountId> pool) {
-    NonNull.all(pool);
+    Valid.all(pool);
     // session/target/sole-candidate: 対象アカウントは、候補がちょうど1つのときだけ決まる
     if (pool.size() == 1L) {
       return pool.<Option<AccountId>>fold(Option.none(), (found, account) -> Option.some(account));
@@ -409,7 +427,7 @@ public final class SessionProvider {
 
   /** prompt=create が未実施か判定する */
   public boolean needsCreate(ValueSet<Prompt> prompts, ValueSet<Operation> done) {
-    NonNull.all(prompts, done);
+    Valid.all(prompts, done);
     // session/prompt-create/pending: prompt=create のリクエスト内の登録が未実施なら、登録を求める
     return prompts.contains(Prompt.CREATE) && !done.contains(Operation.CREATE);
   }
@@ -421,7 +439,7 @@ public final class SessionProvider {
     ValueSet<AccountId> pool,
     ValueSet<AccountId> loggedIn
   ) {
-    NonNull.all(prompts, done, pool, loggedIn);
+    Valid.all(prompts, done, pool, loggedIn);
     return /* session/prompt-select-account/pending */ (prompts.contains(Prompt.SELECT_ACCOUNT)
       && !done.contains(Operation.SELECT_ACCOUNT)
       && loggedIn.size() > 0L)
@@ -430,14 +448,14 @@ public final class SessionProvider {
 
   /** prompt=login のリクエスト内の認証が未実施か判定する */
   public boolean promptedLogin(ValueSet<Prompt> prompts, ValueSet<Operation> done) {
-    NonNull.all(prompts, done);
+    Valid.all(prompts, done);
     // session/prompt-login/pending: prompt=login のリクエスト内の認証が未実施なら、認証済みでも再認証を求める
     return prompts.contains(Prompt.LOGIN) && !done.contains(Operation.LOGIN);
   }
 
   /** 対象アカウントが開始元のブラウザにログインしていないか判定する */
   public boolean sessionMissing(Option<AccountId> target, ValueSet<AccountId> loggedIn) {
-    NonNull.all(target, loggedIn);
+    Valid.all(target, loggedIn);
     return switch (target) {
       // session/authentication/target-not-logged-in: 対象アカウントがログインしていなければ、認証を試みる
       case Option.Some(var account) -> !loggedIn.contains(account);
@@ -448,7 +466,7 @@ public final class SessionProvider {
 
   /** アカウントの最後の認証からの経過時間が max_age を超えているか判定する */
   public boolean expiredAuth(AccountId account, ValueMap<AccountId, Long> session, Option<Duration> maxAge, long now) {
-    NonNull.all(account, session, maxAge);
+    Valid.all(account, session, maxAge, now);
     return switch (maxAge) {
       case Option.Some(var limit) -> {
         // session/max-age/has-authentication: アカウントの最後の認証の記録がある
@@ -469,7 +487,7 @@ public final class SessionProvider {
     AccountId account,
     ValueMap<AccountId, Long> session
   ) {
-    NonNull.all(authenticated, account, session);
+    Valid.all(authenticated, account, session);
     return switch (authenticated) {
       case Option.Some(var record) -> {
         // session/max-age/request-login-recorded: このリクエスト内で認証した記録のアカウントが対象で、ブラウザにログインしている
@@ -492,7 +510,7 @@ public final class SessionProvider {
     long now,
     Option<Authentication> authenticated
   ) {
-    NonNull.all(target, session, maxAge, authenticated);
+    Valid.all(target, session, maxAge, now, authenticated);
     return switch (target) {
       case Option.Some(var account) -> expiredAuth(account, session, maxAge, now)
         && !authenticatedInRequest(authenticated, account, session);
@@ -510,21 +528,21 @@ public final class SessionProvider {
     Option<Duration> maxAge,
     long now
   ) {
-    NonNull.all(prompts, pending, target, session, maxAge);
+    Valid.all(prompts, pending, target, session, maxAge, now);
     return promptedLogin(prompts, pending.done()) || sessionMissing(target, session.keys())
       || authStale(target, session, maxAge, now, pending.authenticated());
   }
 
   /** prompt=consent のリクエスト内の同意が未実施か判定する */
   public boolean consentPrompted(ValueSet<Prompt> prompts, ValueSet<Operation> done) {
-    NonNull.all(prompts, done);
+    Valid.all(prompts, done);
     // session/prompt-consent/pending: prompt=consent のリクエスト内の同意が未実施なら、同意を求める
     return prompts.contains(Prompt.CONSENT) && !done.contains(Operation.CONSENT);
   }
 
   /** 対象アカウントとクライアントの組に既存の同意が無いか判定する */
   public boolean consentMissing(ValueSet<Consent> consents, Option<AccountId> target, ClientId client) {
-    NonNull.all(consents, target, client);
+    Valid.all(consents, target, client);
     return switch (target) {
       // session/consent/missing: 対象アカウントとクライアントの組の同意が無ければ、prompt が無くても同意を求める
       case Option.Some(var account) -> !consents.contains(new Consent(account, client));
@@ -541,13 +559,13 @@ public final class SessionProvider {
     Option<AccountId> target,
     ClientId client
   ) {
-    NonNull.all(prompts, done, consents, target, client);
+    Valid.all(prompts, done, consents, target, client);
     return consentPrompted(prompts, done) || consentMissing(consents, target, client);
   }
 
   /** 次に必要な操作を、状態から導出する。順序は create、select_account、login、consent */
   public Decision nextOperation(AuthRequest req, PendingState pending, Context ctx, long now) {
-    NonNull.all(req, pending, ctx);
+    Valid.all(req, pending, ctx, now);
     ValueSet<Prompt> prompts = effectivePrompts(req.prompts(), req.maxAge());
     ValueSet<Operation> done = pending.done();
     ValueSet<AccountId> loggedIn = ctx.session().keys();
@@ -578,7 +596,7 @@ public final class SessionProvider {
 
   /** prompt=none のときに、画面なしでは実行できない操作に対応するエラーコードを返す */
   public RedirectError errorFor(Operation operation) {
-    NonNull.all(operation);
+    Valid.all(operation);
     // session/error-code/account-selection-required: prompt=none で選択が必要なときは account_selection_required を返す
     if (operation == Operation.SELECT_ACCOUNT) {
       return RedirectError.ACCOUNT_SELECTION_REQUIRED;
@@ -596,7 +614,7 @@ public final class SessionProvider {
 
   /** アカウントの最後の認証時刻を返す。ログインしていなければ現在時刻を返す */
   public long authTimeOf(ValueMap<AccountId, Long> session, AccountId account, long now) {
-    NonNull.all(session, account);
+    Valid.all(session, account, now);
     // session/auth-time/recorded: 最後の認証の時刻を認可コードに記録する
     if (session.containsKey(account)) {
       return session.get(account);
@@ -606,7 +624,7 @@ public final class SessionProvider {
 
   /** 必要な操作が残っていなければコードを発行し、prompt=none で操作が必要なら失敗にし、それ以外は操作待ちにする */
   public Authorization authorize(AuthRequest req, PendingState pending, Context ctx, long now) {
-    NonNull.all(req, pending, ctx);
+    Valid.all(req, pending, ctx, now);
     return switch (nextOperation(req, pending, ctx, now)) {
       // session/authorize/grant-when-ready: 必要な操作が残っていなければ、コードを発行する
       case Decision.Ready(var account) -> new Authorization.Granted(
@@ -632,7 +650,7 @@ public final class SessionProvider {
 
   /** 認可リクエストを検証して開始する。宛先の誤りはリダイレクトを伴わない失敗にする */
   public Started startRequest(StartParams params, Context ctx, long now, CodeId codeId, OpSettings settings) {
-    NonNull.all(params, ctx, codeId, settings);
+    Valid.all(params, ctx, now, codeId, settings);
     return switch (checkDestination(params.client(), params.redirectUri())) {
       // session/start/destination-rejected: 宛先が不正なリクエストは、リダイレクトを伴わない失敗にする
       case Option.Some(var reason) -> new Started(
@@ -728,7 +746,7 @@ public final class SessionProvider {
 
   /** 操作したブラウザがリクエストを開始したブラウザか判定する */
   public boolean originMatches(BrowserId actor, AuthRequest req) {
-    NonNull.all(actor, req);
+    Valid.all(actor, req);
     // session/request/same-browser: 操作は、リクエストを開始したブラウザからだけ受け付ける
     return actor.equals(req.browser());
   }
@@ -741,7 +759,7 @@ public final class SessionProvider {
     long now,
     Operation operation
   ) {
-    NonNull.all(req, actor, ctx, operation);
+    Valid.all(req, actor, ctx, now, operation);
     if (!originMatches(actor, req)) {
       return Result.err(Refusal.WRONG_BROWSER);
     }
@@ -771,7 +789,7 @@ public final class SessionProvider {
     ValueSet<Operation> done,
     Option<Authentication> authenticated
   ) {
-    NonNull.all(req, ctx, account, done, authenticated);
+    Valid.all(req, ctx, account, done, authenticated);
     return new Advance(
       ctx,
       req.withState(
@@ -784,7 +802,7 @@ public final class SessionProvider {
 
   /** 認証の記録のうち、指定したアカウントのものだけを残す */
   public Option<Authentication> authenticationFor(Option<Authentication> authenticated, AccountId account) {
-    NonNull.all(authenticated, account);
+    Valid.all(authenticated, account);
     return switch (authenticated) {
       case Option.Some(var record) -> {
         // session/max-age/record-of-account: リクエスト内の認証の記録は、対象アカウントのものだけを残す
@@ -805,7 +823,7 @@ public final class SessionProvider {
     Context ctx,
     long now
   ) {
-    NonNull.all(req, actor, account, ctx);
+    Valid.all(req, actor, account, ctx, now);
     return switch (acceptOperation(req, actor, ctx, now, Operation.SELECT_ACCOUNT)) {
       case Result.Err(var refusal) -> Result.err(refusal);
       case Result.Ok(var pending) -> {
@@ -834,7 +852,7 @@ public final class SessionProvider {
     Context ctx,
     long now
   ) {
-    NonNull.all(req, actor, account, ctx);
+    Valid.all(req, actor, account, ctx, now);
     return switch (acceptOperation(req, actor, ctx, now, Operation.LOGIN)) {
       case Result.Err(var refusal) -> Result.err(refusal);
       case Result.Ok(var pending) -> {
@@ -887,7 +905,7 @@ public final class SessionProvider {
 
   /** 対象アカウントとクライアントの組の同意を、このリクエスト内で与える */
   public Result<Advance, Refusal> giveConsent(AuthRequest req, BrowserId actor, Context ctx, long now) {
-    NonNull.all(req, actor, ctx);
+    Valid.all(req, actor, ctx, now);
     return switch (acceptOperation(req, actor, ctx, now, Operation.CONSENT)) {
       case Result.Err(var refusal) -> Result.err(refusal);
       // session/consent/target-required: 対象アカウントが決まらないうちは、同意を受け付けない
@@ -916,7 +934,7 @@ public final class SessionProvider {
     Context ctx,
     long now
   ) {
-    NonNull.all(req, actor, account, ctx);
+    Valid.all(req, actor, account, ctx, now);
     return switch (acceptOperation(req, actor, ctx, now, Operation.CREATE)) {
       case Result.Err(var refusal) -> Result.err(refusal);
       case Result.Ok(var pending) -> {
@@ -939,7 +957,7 @@ public final class SessionProvider {
 
   /** 利用者が操作を取り消す。access_denied で失敗にする */
   public Result<AuthRequest, Refusal> cancelRequest(AuthRequest req, BrowserId actor) {
-    NonNull.all(req, actor);
+    Valid.all(req, actor);
     if (!originMatches(actor, req)) {
       return Result.err(Refusal.WRONG_BROWSER);
     }
@@ -956,7 +974,7 @@ public final class SessionProvider {
 
   /** 必要な操作が済んだリクエストにコードを発行する。ログアウトや認証の期限切れで操作が必要ならコードを発行しない */
   public Result<Started, Refusal> completeRequest(AuthRequest req, Context ctx, long now, CodeId codeId) {
-    NonNull.all(req, ctx, codeId);
+    Valid.all(req, ctx, now, codeId);
     // session/complete/pending-only: 発行を完了できるのは、操作待ちのリクエストだけである
     return switch (req.state()) {
       // session/complete/grant-only-when-ready: 必要な操作が残っていなければコードを発行し、残っていれば発行しない
@@ -974,13 +992,13 @@ public final class SessionProvider {
 
   /** ブラウザのログインセッションからアカウントを外す */
   public ValueMap<AccountId, Long> logoutAccount(ValueMap<AccountId, Long> session, AccountId account) {
-    NonNull.all(session, account);
+    Valid.all(session, account);
     return session.keys().exclude(ValueSet.of(account)).associateWith(kept -> session.get(kept));
   }
 
   /** コードが使用済みか、状態から読み取る */
   public boolean isUsed(Code code) {
-    NonNull.all(code);
+    Valid.all(code);
     // session/code/used-state: 認可コードの使用済みは、コードの状態から読み取る
     return switch (code.state()) {
       case CodeState.Issued() -> false;
@@ -990,28 +1008,28 @@ public final class SessionProvider {
 
   /** 使用済みコードの再提示か判定する */
   public boolean replayDetected(Code code) {
-    NonNull.all(code);
+    Valid.all(code);
     // session/code/replay-denied: 使用済みの認可コードの再提示を拒否する
     return isUsed(code);
   }
 
   /** 交換の client_id がコードに束縛した値と一致するか判定する */
   public boolean clientMatches(Code code, ClientId client) {
-    NonNull.all(code, client);
+    Valid.all(code, client);
     // session/exchange/client-id-match: 交換の client_id は、コードの発行先の値と一致する
     return code.client().equals(client);
   }
 
   /** 交換の redirect_uri がコードに束縛した値と完全一致するか判定する */
   public boolean redirectMatches(Code code, RedirectUri uri) {
-    NonNull.all(code, uri);
+    Valid.all(code, uri);
     // session/exchange/redirect-uri-match: 交換の redirect_uri は、認可リクエストの値と一致する
     return uriExactMatch(code.redirectUri(), uri);
   }
 
   /** code_verifier の有無と、計算した S256 の code_challenge が、コードに束縛した値と一致するか判定する */
   public boolean verifierMatches(Code code, Option<CodeVerifier> verifier) {
-    NonNull.all(code, verifier);
+    Valid.all(code, verifier);
     return switch (code.codeChallenge()) {
       // session/exchange/verifier-match: code_verifier が無いか、計算した code_challenge が保持した値と一致しなければ invalid_grant を返す
       case Option.Some(var challenge) -> switch (verifier) {
@@ -1025,7 +1043,7 @@ public final class SessionProvider {
 
   /** コードが有効期限内か判定する */
   public boolean notExpired(Code code, long now) {
-    NonNull.all(code);
+    Valid.all(code, now);
     // session/exchange/not-expired: 有効期限を過ぎた認可コードは交換できない
     return now < code.expiresAt();
   }
@@ -1038,7 +1056,7 @@ public final class SessionProvider {
     TokenId tokenId,
     CodeId codeId
   ) {
-    NonNull.all(code, input, tokenId, codeId);
+    Valid.all(code, input, now, tokenId, codeId);
     // session/exchange/client-authenticated: 認可コードを調べる前にクライアントを認証し、失敗したら invalid_client を返す
     if (clientAuthenticated(input.client(), input.credentials())) {
       if (replayDetected(code)) {
@@ -1061,7 +1079,7 @@ public final class SessionProvider {
 
   /** コードから発行したトークンをすべて失効させる */
   public ValueMap<TokenId, Token> revokeTokensOf(ValueMap<TokenId, Token> tokens, CodeId codeId) {
-    NonNull.all(tokens, codeId);
+    Valid.all(tokens, codeId);
     return tokens.keys().associateWith(
       tokenId -> {
         // session/code/revoke-tokens: 再提示されたコードから発行したトークンを失効させる
@@ -1075,14 +1093,15 @@ public final class SessionProvider {
 
   /** 利用者のブラウザが認可リクエストを開始する。不正な client_id、redirect_uri、prompt を含む */
   public StartRequestActionOutcome startRequestAction(SessionState state, StartRequestActionInput params) {
-    NonNull.all(state, params);
+    Valid.all(state, params);
     if (state.requests().containsKey(params.rid())) {
       return new StartRequestActionOutcome.NotApplicable();
     }
-    if (!state.sessions().containsKey(params.browser())) {
-      return new StartRequestActionOutcome.NotApplicable();
-    }
-    Context ctx = new Context(state.accounts(), state.sessions().get(params.browser()), state.consents());
+    Context ctx = new Context(
+      state.accounts(),
+      state.sessions().containsKey(params.browser()) ? state.sessions().get(params.browser()) : ValueMap.ofEntries(),
+      state.consents()
+    );
     Started started = startRequest(
       new StartParams(
         params.browser(),
@@ -1114,15 +1133,16 @@ public final class SessionProvider {
 
   /** ブラウザがログイン済みのアカウントを選択する。開始元と異なるブラウザの操作を含む */
   public SelectAccountActionOutcome selectAccountAction(SessionState state, SelectAccountActionInput params) {
-    NonNull.all(state, params);
+    Valid.all(state, params);
     if (!state.requests().containsKey(params.rid())) {
       return new SelectAccountActionOutcome.NotApplicable();
     }
     AuthRequest req = state.requests().get(params.rid());
-    if (!state.sessions().containsKey(req.browser())) {
-      return new SelectAccountActionOutcome.NotApplicable();
-    }
-    Context ctx = new Context(state.accounts(), state.sessions().get(req.browser()), state.consents());
+    Context ctx = new Context(
+      state.accounts(),
+      state.sessions().containsKey(req.browser()) ? state.sessions().get(req.browser()) : ValueMap.ofEntries(),
+      state.consents()
+    );
     return switch (selectAccount(req, params.actor(), params.account(), ctx, state.clock())) {
       case Result.Ok(var advance) -> new SelectAccountActionOutcome.Applied(
         state.withRequests(state.requests().put(params.rid(), advance.request())).withSessions(
@@ -1135,15 +1155,16 @@ public final class SessionProvider {
 
   /** ブラウザがリクエスト内で認証する */
   public LoginActionOutcome loginAction(SessionState state, LoginActionInput params) {
-    NonNull.all(state, params);
+    Valid.all(state, params);
     if (!state.requests().containsKey(params.rid())) {
       return new LoginActionOutcome.NotApplicable();
     }
     AuthRequest req = state.requests().get(params.rid());
-    if (!state.sessions().containsKey(req.browser())) {
-      return new LoginActionOutcome.NotApplicable();
-    }
-    Context ctx = new Context(state.accounts(), state.sessions().get(req.browser()), state.consents());
+    Context ctx = new Context(
+      state.accounts(),
+      state.sessions().containsKey(req.browser()) ? state.sessions().get(req.browser()) : ValueMap.ofEntries(),
+      state.consents()
+    );
     return switch (loginAccount(req, params.actor(), params.account(), ctx, state.clock())) {
       case Result.Ok(var advance) -> new LoginActionOutcome.Applied(
         state.withRequests(state.requests().put(params.rid(), advance.request())).withSessions(
@@ -1156,15 +1177,16 @@ public final class SessionProvider {
 
   /** ブラウザがリクエスト内で同意する */
   public ConsentActionOutcome consentAction(SessionState state, ConsentActionInput params) {
-    NonNull.all(state, params);
+    Valid.all(state, params);
     if (!state.requests().containsKey(params.rid())) {
       return new ConsentActionOutcome.NotApplicable();
     }
     AuthRequest req = state.requests().get(params.rid());
-    if (!state.sessions().containsKey(req.browser())) {
-      return new ConsentActionOutcome.NotApplicable();
-    }
-    Context ctx = new Context(state.accounts(), state.sessions().get(req.browser()), state.consents());
+    Context ctx = new Context(
+      state.accounts(),
+      state.sessions().containsKey(req.browser()) ? state.sessions().get(req.browser()) : ValueMap.ofEntries(),
+      state.consents()
+    );
     return switch (giveConsent(req, params.actor(), ctx, state.clock())) {
       case Result.Ok(var advance) -> new ConsentActionOutcome.Applied(
         state.withRequests(state.requests().put(params.rid(), advance.request())).withSessions(
@@ -1177,15 +1199,16 @@ public final class SessionProvider {
 
   /** ブラウザがアカウントを新規登録する */
   public RegisterActionOutcome registerAction(SessionState state, RegisterActionInput params) {
-    NonNull.all(state, params);
+    Valid.all(state, params);
     if (!state.requests().containsKey(params.rid())) {
       return new RegisterActionOutcome.NotApplicable();
     }
     AuthRequest req = state.requests().get(params.rid());
-    if (!state.sessions().containsKey(req.browser())) {
-      return new RegisterActionOutcome.NotApplicable();
-    }
-    Context ctx = new Context(state.accounts(), state.sessions().get(req.browser()), state.consents());
+    Context ctx = new Context(
+      state.accounts(),
+      state.sessions().containsKey(req.browser()) ? state.sessions().get(req.browser()) : ValueMap.ofEntries(),
+      state.consents()
+    );
     return switch (registerAccount(req, params.actor(), params.account(), ctx, state.clock())) {
       case Result.Ok(var advance) -> new RegisterActionOutcome.Applied(
         state.withRequests(state.requests().put(params.rid(), advance.request())).withSessions(
@@ -1198,7 +1221,7 @@ public final class SessionProvider {
 
   /** ブラウザが操作を取り消す */
   public CancelActionOutcome cancelAction(SessionState state, CancelActionInput params) {
-    NonNull.all(state, params);
+    Valid.all(state, params);
     if (!state.requests().containsKey(params.rid())) {
       return new CancelActionOutcome.NotApplicable();
     }
@@ -1213,15 +1236,16 @@ public final class SessionProvider {
 
   /** 必要な操作が済んだリクエストにコードの発行を完了する */
   public CompleteActionOutcome completeAction(SessionState state, CompleteActionInput params) {
-    NonNull.all(state, params);
+    Valid.all(state, params);
     if (!state.requests().containsKey(params.rid())) {
       return new CompleteActionOutcome.NotApplicable();
     }
     AuthRequest req = state.requests().get(params.rid());
-    if (!state.sessions().containsKey(req.browser())) {
-      return new CompleteActionOutcome.NotApplicable();
-    }
-    Context ctx = new Context(state.accounts(), state.sessions().get(req.browser()), state.consents());
+    Context ctx = new Context(
+      state.accounts(),
+      state.sessions().containsKey(req.browser()) ? state.sessions().get(req.browser()) : ValueMap.ofEntries(),
+      state.consents()
+    );
     return switch (completeRequest(req, ctx, state.clock(), params.codeId())) {
       case Result.Ok(var completed) -> switch (completed.code()) {
         case Option.Some(var code) -> state.codes().containsKey(params.codeId())
@@ -1239,7 +1263,7 @@ public final class SessionProvider {
 
   /** ブラウザのアカウントがログアウトする。操作の途中を含む */
   public LogoutActionOutcome logoutAction(SessionState state, LogoutActionInput params) {
-    NonNull.all(state, params);
+    Valid.all(state, params);
     if (!state.sessions().containsKey(params.browser())) {
       return new LogoutActionOutcome.NotApplicable();
     }
@@ -1255,7 +1279,7 @@ public final class SessionProvider {
 
   /** クライアントがコードを交換する。認証の失敗、束縛した値と一致しない値、使用済みコードの再提示を含む */
   public ExchangeActionOutcome exchangeAction(SessionState state, ExchangeActionInput params) {
-    NonNull.all(state, params);
+    Valid.all(state, params);
     if (!state.codes().containsKey(params.codeId())) {
       return new ExchangeActionOutcome.NotApplicable();
     }

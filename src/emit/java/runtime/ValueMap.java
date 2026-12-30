@@ -4,7 +4,6 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.NoSuchElementException;
-import java.util.Objects;
 
 /** 変更できない Map。内容で比較し、null を拒否する。 */
 public final class ValueMap<K, V> {
@@ -27,7 +26,7 @@ public final class ValueMap<K, V> {
 
   public static <K, V> ValueMap<K, V> copyOf(Map<? extends K, ? extends V> entries) {
     Map<K, V> copy = new LinkedHashMap<>();
-    entries.forEach((key, value) -> copy.put(Objects.requireNonNull(key, "key"), Objects.requireNonNull(value, "value")));
+    entries.forEach((key, value) -> copy.put(Valid.value(key, "key"), Valid.value(value, "value")));
     return new ValueMap<>(copy);
   }
 
@@ -36,19 +35,19 @@ public final class ValueMap<K, V> {
   }
 
   public boolean containsKey(K key) {
-    return entries.containsKey(Objects.requireNonNull(key, "key"));
+    return entries.containsKey(Valid.value(key, "key"));
   }
 
   /** キーが無ければ例外を投げる。 */
   public V get(K key) {
-    V found = entries.get(Objects.requireNonNull(key, "key"));
+    V found = entries.get(Valid.value(key, "key"));
     if (found == null) throw new NoSuchElementException("Map にキーがありません");
     return found;
   }
 
   public ValueMap<K, V> put(K key, V value) {
     Map<K, V> copy = new LinkedHashMap<>(entries);
-    copy.put(Objects.requireNonNull(key, "key"), Objects.requireNonNull(value, "value"));
+    copy.put(Valid.value(key, "key"), Valid.value(value, "value"));
     return new ValueMap<>(copy);
   }
 

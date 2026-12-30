@@ -6,7 +6,6 @@ import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
 import java.util.function.BiFunction;
 import java.util.function.Function;
@@ -23,13 +22,13 @@ public final class ValueSet<T> implements Iterable<T> {
   @SafeVarargs
   public static <T> ValueSet<T> of(T... items) {
     Set<T> copy = new LinkedHashSet<>();
-    for (T item : items) copy.add(Objects.requireNonNull(item, "item"));
+    for (T item : items) copy.add(Valid.value(item, "item"));
     return new ValueSet<>(copy);
   }
 
   public static <T> ValueSet<T> copyOf(Collection<? extends T> items) {
     Set<T> copy = new LinkedHashSet<>();
-    for (T item : items) copy.add(Objects.requireNonNull(item, "item"));
+    for (T item : items) copy.add(Valid.value(item, "item"));
     return new ValueSet<>(copy);
   }
 
@@ -38,7 +37,7 @@ public final class ValueSet<T> implements Iterable<T> {
   }
 
   public boolean contains(T item) {
-    return items.contains(Objects.requireNonNull(item, "item"));
+    return items.contains(Valid.value(item, "item"));
   }
 
   public ValueSet<T> union(ValueSet<? extends T> other) {
@@ -70,7 +69,7 @@ public final class ValueSet<T> implements Iterable<T> {
   }
 
   public <A> A fold(A initial, BiFunction<? super A, ? super T, ? extends A> step) {
-    A result = Objects.requireNonNull(initial, "initial");
+    A result = Valid.value(initial, "initial");
     for (T item : items) result = step.apply(result, item);
     return result;
   }

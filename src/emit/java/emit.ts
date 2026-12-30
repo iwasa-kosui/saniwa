@@ -11,6 +11,12 @@ import { Result } from "../../result.ts";
 import { Doc } from "../doc.ts";
 import { lowerActions } from "../implementation/lower.ts";
 import { reachableOf } from "../implementation/reachable.ts";
+import {
+  capitalized, comment, constantName, docComment, isPrimitive, javadoc, keywords, languageNames, libraryNames, members, quote, rootPackage, runtimePackage, sourceOf,
+  standardPackage,
+} from "./names.ts";
+import type { File } from "./names.ts";
+import { emitStandard } from "./standard.ts";
 
 export type JavaError = { readonly target: string; readonly reason: string };
 
@@ -24,40 +30,17 @@ export type JavaOutput = {
   readonly operations: readonly string[];
 };
 
-const width = 120;
-const rootPackage = "saniwa";
-const runtimePackage = `${rootPackage}.runtime`;
-const runtimeDir = path.join(import.meta.dirname, "runtime");
+// そのまま生成先に含める Java のソース
+const libraries = [
+  { source: path.join(import.meta.dirname, "runtime"), target: runtimePackage },
+  { source: path.join(import.meta.dirname, "std"), target: standardPackage },
+] as const;
 
-const keywords: ReadonlySet<string> = new Set([
-  "abstract", "assert", "boolean", "break", "byte", "case", "catch", "char", "class", "const", "continue", "default", "do",
-  "double", "else", "enum", "extends", "false", "final", "finally", "float", "for", "goto", "if", "implements", "import",
-  "instanceof", "int", "interface", "long", "native", "new", "null", "package", "private", "protected", "public", "return",
-  "short", "static", "strictfp", "super", "switch", "synchronized", "this", "throw", "throws", "transient", "true", "try",
-  "void", "volatile", "while", "yield",
-]);
+
 // 引数の無いメソッドとして Object が持つ名前。関数とフィールドには使えない
 const objectMethods: ReadonlySet<string> = new Set(["clone", "finalize", "getClass", "hashCode", "notify", "notifyAll", "toString", "wait"]);
 // 局所変数が、生成物のフィールドとパッケージの名前を隠さないようにする
 const hiddenByLocals: ReadonlySet<string> = new Set(["config", "externs", "java", rootPackage]);
-
-const runtimeNames = ["Bytes", "Charset", "Constraint", "Ints", "Let", "NonNull", "Option", "ParseError", "Result", "ValueList", "ValueMap", "ValueSet"] as const;
-type LibraryName = (typeof runtimeNames)[number] | "Map" | "Objects";
-const libraryPackages: ReadonlyMap<string, string> = new Map([
-  ...runtimeNames.map((n) => [n, runtimePackage] as const),
-  ["Map", "java.util"],
-  ["Objects", "java.util"],
-]);
-const languageNames: ReadonlySet<string> = new Set(["Boolean", "Long", "Object", "Override", "String"]);
-
-const quote = (s: string): string => JSON.stringify(s);
-// コメントの中でも、\u で始まる並びは文字として解釈される
-const comment = (s: string): string => s.replace(/\s+/gu, " ").replaceAll("*/", "* /").replaceAll("\\u", "\\\\u");
-const javadoc = (s: string): string => comment(s).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll("@", "&#64;");
-const docComment = (s: string): Doc => `/** ${javadoc(s)} */`;
-const capitalized = (s: string): string => `${s.charAt(0).toUpperCase()}${s.slice(1)}`;
-const constantName = (s: string): string =>
-  s.replace(/([a-z0-9])([A-Z])/gu, "$1_$2").replace(/([A-Z])([A-Z][a-z])/gu, "$1_$2").toUpperCase();
 
 const refersTo = (e: Expr, name: Ident): boolean => {
   let found = false;
@@ -65,51 +48,6 @@ const refersTo = (e: Expr, name: Ident): boolean => {
     if (x.kind === "ref" && x.name === name) found = true;
   });
   return found;
-};
-
-const isPrimitive = (t: TyType): boolean => t.kind === "bool" || t.kind === "int";
-
-// 1つのファイルで参照する型の名前と import
-type File = {
-  readonly library: (name: LibraryName) => string;
-  readonly own: (name: string) => string;
-  readonly type: (t: TyType) => string;
-  readonly boxed: (t: TyType) => string;
-  readonly imports: () => readonly string[];
-};
-
-// nested は、入れ子の型の名前。同じ名前の外側の型は、パッケージ名を付けて参照する
-const fileOf = (ownPackage: string, nested: ReadonlySet<string>): File => {
-  const imports = new Set<string>();
-  const library = (name: LibraryName): string => {
-    const qualified = `${libraryPackages.get(name) ?? ""}.${name}`;
-    if (nested.has(name)) return qualified;
-    imports.add(qualified);
-    return name;
-  };
-  const own = (name: string): string => (nested.has(name) ? `${ownPackage}.${name}` : name);
-  const boxed = (t: TyType): string => (t.kind === "bool" ? "Boolean" : t.kind === "int" ? "Long" : type(t));
-  const type = (t: TyType): string => {
-    switch (t.kind) {
-      case "bool":
-        return "boolean";
-      case "int":
-        return "long";
-      case "named":
-        return own(t.name);
-      case "set":
-        return `${library("ValueSet")}<${boxed(t.elem)}>`;
-      case "list":
-        return `${library("ValueList")}<${boxed(t.elem)}>`;
-      case "map":
-        return `${library("ValueMap")}<${boxed(t.key)}, ${boxed(t.value)}>`;
-      case "option":
-        return `${library("Option")}<${boxed(t.inner)}>`;
-      case "result":
-        return `${library("Result")}<${boxed(t.ok)}, ${boxed(t.err)}>`;
-    }
-  };
-  return { library, own, type, boxed, imports: () => [...imports].sort() };
 };
 
 type Env = { readonly names: ReadonlyMap<Ident, string>; readonly scope: ReadonlySet<string>; readonly types: TypeEnv };
@@ -147,6 +85,11 @@ export const emitJava = (model: Module, options: JavaOptions): Result<JavaOutput
   };
 
   const declOf = (t: TyType | undefined): TypeDecl | undefined => (t?.kind === "named" ? typer.decls.get(t.name) : undefined);
+
+  const isSecret = (t: TyType | undefined): boolean => {
+    const d = declOf(t);
+    return d?.kind === "string" && d.secret === true;
+  };
 
   const splitTargets = new Set<string>();
   for (const root of [...m.fns.map((f) => f.body), ...m.consts.map((c) => c.value)]) {
@@ -328,7 +271,7 @@ export const emitJava = (model: Module, options: JavaOptions): Result<JavaOutput
           return generic(
             file.library("ValueList"),
             "split",
-            [[receiver(e.value, env), ".value()"], quote(e.separator), `${file.own(e.into)}::fromSplit`],
+            [[receiver(e.value, env), isSecret(typeOf(e.value, env)) ? ".reveal()" : ".value()"], quote(e.separator), `${file.own(e.into)}::fromSplit`],
             witness(() => file.own(e.into)),
           );
         case "mapLit":
@@ -453,16 +396,14 @@ export const emitJava = (model: Module, options: JavaOptions): Result<JavaOutput
     return { expr, statements, bind };
   };
 
-  // 要素の間に空行を置く
-  const members = (docs: readonly (readonly Doc[])[]): Doc =>
-    Doc.block(docs.filter((d) => d.length > 0).flatMap((d, i) => (i === 0 ? d : ["", ...d])));
-
   const described = (c: ConstraintMeta | undefined): readonly Doc[] => (c === undefined ? [] : [docComment(`${c.id}: ${c.title}`), Doc.hard]);
 
   type Field = { readonly name: string; readonly ty: TyType };
 
   const compactConstructor = (name: string, fields: readonly Field[], file: File): readonly Doc[] => {
-    const checks = fields.filter((f) => !isPrimitive(f.ty)).map((f) => `${file.library("Objects")}.requireNonNull(${f.name}, ${quote(f.name)});`);
+    const checks = fields
+      .filter((f) => f.ty.kind !== "bool")
+      .map((f) => `${f.ty.kind === "int" ? `${file.library("Ints")}.requireSafe` : `${file.library("Objects")}.requireNonNull`}(${f.name}, ${quote(f.name)});`);
     return checks.length === 0 ? [] : [[`public ${name} `, Doc.block(checks)]];
   };
 
@@ -507,14 +448,20 @@ export const emitJava = (model: Module, options: JavaOptions): Result<JavaOutput
       ],
     ];
     const doc = "constraint" in d ? described(d.constraint) : [];
-    if (!splitTargets.has(name)) {
+    const secret = d.kind === "string" && d.secret === true;
+    const isSplit = splitTargets.has(name);
+    if (!secret && !isSplit) {
       return [
         doc,
         `public record ${name}(${base} ${component}) `,
         members([constraintField, [[`public ${name} `, Doc.block([`CONSTRAINT.require(${component});`])]], factory(component), parse]),
       ];
     }
-    // 分割した要素は制約を検査しない。record の構築子は公開されるので、構築子を隠せる class にする
+    // record の構築子と値は公開される。分割した要素は制約を検査せず、秘密は値を隠すので、class にする
+    const accessor: readonly Doc[] = secret
+      ? ["/** 秘密の値を取り出す。ログや例外に出さない。 */", ["public String reveal() ", Doc.block(["return value;"])]]
+      : [["public String value() ", Doc.block(["return value;"])]];
+    const same = secret ? `${file.library("Secrets")}.same(value, that.value)` : "value.equals(that.value)";
     return [
       doc,
       `public final class ${name} `,
@@ -524,14 +471,26 @@ export const emitJava = (model: Module, options: JavaOptions): Result<JavaOutput
         [[`private ${name}(String value) `, Doc.block(["this.value = value;"])]],
         factory("CONSTRAINT.require(value)"),
         parse,
+        isSplit
+          ? [
+              "/** 文字列を分割した要素を、制約を検査せずに包む。制約に反する要素を受け入れるかは、規則が決める。 */",
+              [`static ${name} fromSplit(String part) `, Doc.block([`return new ${name}(part);`])],
+            ]
+          : [],
+        accessor,
         [
-          "/** 文字列を分割した要素を、制約を検査せずに包む。制約に反する要素を受け入れるかは、規則が決める。 */",
-          [`static ${name} fromSplit(String part) `, Doc.block([`return new ${name}(part);`])],
+          ...(secret ? ["/** 最初に異なる文字の位置によって、比較の時間が変わらない。長さの違いは時間に現れる。 */"] : []),
+          "@Override",
+          ["public boolean equals(Object other) ", Doc.block([`return other instanceof ${name} that && ${same};`])],
         ],
-        [["public String value() ", Doc.block(["return value;"])]],
-        ["@Override", ["public boolean equals(Object other) ", Doc.block([`return other instanceof ${name} that && value.equals(that.value);`])]],
-        ["@Override", ["public int hashCode() ", Doc.block(["return value.hashCode();"])]],
-        ["@Override", ["public String toString() ", Doc.block([`return "${name}[value=" + value + "]";`])]],
+        secret
+          ? ["/** ハッシュから値を推測されないように、どの値でも同じにする。 */", "@Override", ["public int hashCode() ", Doc.block(["return 0;"])]]
+          : ["@Override", ["public int hashCode() ", Doc.block(["return value.hashCode();"])]],
+        [
+          ...(secret ? ["/** 値を出さない。 */"] : []),
+          "@Override",
+          ["public String toString() ", Doc.block([secret ? `return "${name}[秘密]";` : `return "${name}[value=" + value + "]";`])],
+        ],
       ]),
     ];
   };
@@ -582,7 +541,7 @@ export const emitJava = (model: Module, options: JavaOptions): Result<JavaOutput
   const embedded = consts.filter((c) => !configurable.has(c.name));
   const types = m.types.filter((t) => reachable.types.has(t.name));
 
-  type Params = { readonly docs: readonly Doc[]; readonly names: readonly string[]; readonly references: readonly string[]; readonly env: Env };
+  type Params = { readonly docs: readonly Doc[]; readonly names: readonly string[]; readonly checked: readonly string[]; readonly env: Env };
   const paramsOf = (ps: readonly Param[], file: File, body: ReturnType<typeof bodyEmitter>): Params =>
     ps.reduce<Params>(
       (found, p) => {
@@ -590,11 +549,11 @@ export const emitJava = (model: Module, options: JavaOptions): Result<JavaOutput
         return {
           docs: [...found.docs, `${file.type(p.ty)} ${name}`],
           names: [...found.names, name],
-          references: isPrimitive(p.ty) ? found.references : [...found.references, name],
+          checked: p.ty.kind === "bool" ? found.checked : [...found.checked, name],
           env,
         };
       },
-      { docs: [], names: [], references: [], env: emptyEnv },
+      { docs: [], names: [], checked: [], env: emptyEnv },
     );
 
   const externReturns = (x: ExternDecl): TyType => (x.failure === undefined ? x.returns : Ty.result(x.returns, x.failure));
@@ -653,7 +612,7 @@ export const emitJava = (model: Module, options: JavaOptions): Result<JavaOutput
     "public record RuleDefinition(String constraint, String title, String field, Severity severity) ",
     members([
       [["public enum Severity ", Doc.block([Doc.joined(["VIOLATION", "WARNING"], [",", Doc.hard])])]],
-      [["public RuleDefinition ", Doc.block([`${file.library("NonNull")}.all(constraint, title, field, severity);`])]],
+      [["public RuleDefinition ", Doc.block([`${file.library("Valid")}.all(constraint, title, field, severity);`])]],
     ]),
   ];
 
@@ -683,8 +642,8 @@ export const emitJava = (model: Module, options: JavaOptions): Result<JavaOutput
     const constant = (c: ConstDef): string => (configurable.has(c.name) ? `config.${c.name}()` : constantName(c.name));
     const method = (f: FnDef): readonly Doc[] => {
       const body = bodyEmitter(`関数 ${f.name}`, file, constant);
-      const { docs, references, env } = paramsOf(f.params, file, body);
-      const checks = references.length === 0 ? [] : [`${file.library("NonNull")}.all(${references.join(", ")});`];
+      const { docs, checked, env } = paramsOf(f.params, file, body);
+      const checks = checked.length === 0 ? [] : [`${file.library("Valid")}.all(${checked.join(", ")});`];
       return [
         docComment(f.summary),
         [`public ${file.type(f.returns)} ${f.name}`, Doc.list("(", docs, ")"), " ", Doc.block([...checks, ...body.statements(f.body, env, "return")])],
@@ -694,9 +653,13 @@ export const emitJava = (model: Module, options: JavaOptions): Result<JavaOutput
       const { docs, names } = externParams(x, file);
       const returns = externReturns(x);
       const invoked = `externs.${x.name}(${names.join(", ")})`;
-      const checked = isPrimitive(returns) ? invoked : `${objects}.requireNonNull(${invoked}, ${quote(x.name)})`;
+      const required = returns.kind === "int" ? `${file.library("Ints")}.requireSafe` : `${objects}.requireNonNull`;
+      const checked = returns.kind === "bool" ? invoked : `${required}(${invoked}, ${quote(x.name)})`;
       return [[`private ${file.type(returns)} ${x.name}`, Doc.list("(", docs, ")"), " ", Doc.block([`return ${checked};`])]];
     };
+    const settings = m.configRules
+      .filter((r) => configurable.has(r.const))
+      .map((r) => `${file.library("Setting")}.require(${quote(r.const)}, ${r.fn}(config.${r.const}()));`);
     const summary = [
       "/**",
       ` * ${m.name} の OpenID Provider の規則と状態遷移。`,
@@ -716,9 +679,10 @@ export const emitJava = (model: Module, options: JavaOptions): Result<JavaOutput
         ]),
         ["private final Externs externs;", "private final Config config;"],
         [
+          ...(settings.length === 0 ? [] : ["/** 設定値が条件に反すれば、設定の名前を示す例外を投げる。 */"]),
           [
             `public ${provider}(Externs externs, Config config) `,
-            Doc.block([`this.externs = ${objects}.requireNonNull(externs, "externs");`, `this.config = ${objects}.requireNonNull(config, "config");`]),
+            Doc.block([`this.externs = ${objects}.requireNonNull(externs, "externs");`, `this.config = ${objects}.requireNonNull(config, "config");`, ...settings]),
           ],
         ],
         ...fns.map(method),
@@ -726,6 +690,8 @@ export const emitJava = (model: Module, options: JavaOptions): Result<JavaOutput
       ]),
     ];
   };
+
+  const standard = emitStandard({ lowered: lowered.value, typer, externs, externReturns, provider, fail });
 
   const typeClash = "生成物が使う名前と重なっています";
   const nameClash = "Java の予約語か、生成物が使う名前と重なっています";
@@ -736,7 +702,8 @@ export const emitJava = (model: Module, options: JavaOptions): Result<JavaOutput
     "RuleDefinition",
     provider,
     ...ruleIds.map((ids) => `${ids}Definitions`),
-    ...libraryPackages.keys(),
+    ...libraryNames,
+    ...standard.names,
     ...languageNames,
   ]);
   const duplicated = (names: readonly string[]): readonly string[] => [...new Set(names.filter((n, i) => names.indexOf(n) !== i))];
@@ -754,14 +721,12 @@ export const emitJava = (model: Module, options: JavaOptions): Result<JavaOutput
   }
 
   const files = new Map<string, string>();
-  for (const name of fs.readdirSync(runtimeDir).sort()) files.set(`${runtimePackage.replaceAll(".", "/")}/${name}`, fs.readFileSync(path.join(runtimeDir, name), "utf8"));
-  const add = (name: string, build: (file: File) => Doc, nested: readonly string[] = []): void => {
-    const file = fileOf(ownPackage, new Set(nested));
-    const body = build(file);
-    const imports = file.imports().map((x) => `import ${x};`);
-    const sections: readonly Doc[] = [`package ${ownPackage};`, ...(imports.length === 0 ? [] : [Doc.joined(imports, Doc.hard)]), body];
-    const doc = ["// DSL から生成した。手で編集しない。DSL を変更し、pnpm gen で再生成する。", Doc.hard, Doc.joined(sections, [Doc.hard, Doc.hard])];
-    files.set(`${ownPackage.replaceAll(".", "/")}/${name}.java`, `${Doc.render(doc, width)}\n`);
+  const pathOf = (packageName: string, file: string): string => `${packageName.replaceAll(".", "/")}/${file}`;
+  for (const { source, target } of libraries) {
+    for (const name of fs.readdirSync(source).sort()) files.set(pathOf(target, name), fs.readFileSync(path.join(source, name), "utf8"));
+  }
+  const add = (name: string, build: (file: File) => Doc, nested?: readonly string[]): void => {
+    files.set(pathOf(ownPackage, `${name}.java`), sourceOf(ownPackage, build, nested));
   };
   for (const t of types) add(t.name, (file) => typeDecl(t, file), t.kind === "sum" ? t.variants.map((v) => v.name) : []);
   if (ruleIds.length > 0) add("RuleDefinition", ruleDefinitionFile);
@@ -769,6 +734,7 @@ export const emitJava = (model: Module, options: JavaOptions): Result<JavaOutput
   add("Externs", externsFile);
   add("Config", configFile);
   add(provider, providerFile);
+  for (const [name, build] of standard.files) add(name, build);
 
   return errors.length > 0
     ? Result.err(errors)

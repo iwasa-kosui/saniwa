@@ -2,10 +2,12 @@
 package saniwa.session;
 
 import java.util.Objects;
+import saniwa.runtime.Ints;
 
 public record Authentication(AccountId account, long at) {
   public Authentication {
     Objects.requireNonNull(account, "account");
+    Ints.requireSafe(at, "at");
   }
 
   public Authentication withAccount(AccountId account) {
