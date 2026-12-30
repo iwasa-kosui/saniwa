@@ -4,7 +4,9 @@ import type { Module } from "../ir/ir.ts";
 import { describePipelineError, generateTypeScript } from "../pipeline.ts";
 import { Result } from "../result.ts";
 import { implementationOptions } from "./options.ts";
-import { typescriptDir, typescriptEntries, typescriptRuntime, typescriptSqlite, typescriptStd } from "./paths.ts";
+import { typescriptDir, typescriptEntries, typescriptPlugins, typescriptRuntime, typescriptSqlite, typescriptStd } from "./paths.ts";
+
+export const pluginSource = (file: string): string => fs.readFileSync(file, "utf8").replaceAll("../../../generated/typescript/", "./");
 
 export const genTypeScript = (m: Module, dir: string = typescriptDir): Result<readonly string[], string> => {
   const generated = generateTypeScript(m, implementationOptions);
@@ -17,6 +19,7 @@ export const genTypeScript = (m: Module, dir: string = typescriptDir): Result<re
     [`${m.name}.ts`, generated.value.source],
     ["standard.ts", generated.value.standard],
     ["storage.ts", generated.value.storage],
+    ...typescriptPlugins.map((file): readonly [string, string] => [path.basename(file), pluginSource(file)]),
   ] as const;
   fs.rmSync(dir, { recursive: true, force: true });
   fs.mkdirSync(dir, { recursive: true });

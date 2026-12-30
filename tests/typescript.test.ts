@@ -10,7 +10,8 @@ import { mutants } from "../models/session/mutants.ts";
 import { describeConstraintViolation } from "../src/check/check.ts";
 import { genTypeScript } from "../src/cli/gen-typescript.ts";
 import { implementationOptions } from "../src/cli/options.ts";
-import { checkOutDir, typescriptDir, typescriptEntries, typescriptRuntime, typescriptSqlite, typescriptStd } from "../src/cli/paths.ts";
+import { checkOutDir, typescriptDir, typescriptEntries, typescriptPlugins, typescriptRuntime, typescriptSqlite, typescriptStd } from "../src/cli/paths.ts";
+import { pluginSource } from "../src/cli/gen-typescript.ts";
 import { lowerActions } from "../src/emit/implementation/lower.ts";
 import { emitTypeScript } from "../src/emit/typescript/emit.ts";
 import { evaluateExpr, evaluateFn, key, referenceExterns } from "../src/eval/eval.ts";
@@ -79,12 +80,13 @@ describe("TypeScript の生成物", () => {
   it("コミット済みの generated/typescript と一致する", () => {
     expect(fs.readFileSync(path.join(typescriptDir, "session.ts"), "utf8")).toBe(source);
     expect(fs.readFileSync(path.join(typescriptDir, "runtime.ts"), "utf8")).toBe(fs.readFileSync(typescriptRuntime, "utf8"));
-    expect(fs.readdirSync(typescriptDir).sort()).toEqual(["entries.ts", "runtime.ts", "session.ts", "sqlite.ts", "standard.ts", "std.ts", "storage.ts"]);
+    expect(fs.readdirSync(typescriptDir).sort()).toEqual(["entries.ts", "http.ts", "jose.ts", "node.ts", "runtime.ts", "session.ts", "sqlite.ts", "standard.ts", "std.ts", "storage.ts"]);
     expect(fs.readFileSync(path.join(typescriptDir, "standard.ts"), "utf8")).toBe(output.value.standard);
     expect(fs.readFileSync(path.join(typescriptDir, "std.ts"), "utf8")).toBe(fs.readFileSync(typescriptStd, "utf8"));
     expect(fs.readFileSync(path.join(typescriptDir, "entries.ts"), "utf8")).toBe(fs.readFileSync(typescriptEntries, "utf8"));
     expect(fs.readFileSync(path.join(typescriptDir, "sqlite.ts"), "utf8")).toBe(fs.readFileSync(typescriptSqlite, "utf8"));
     expect(fs.readFileSync(path.join(typescriptDir, "storage.ts"), "utf8")).toBe(output.value.storage);
+    for (const file of typescriptPlugins) expect(fs.readFileSync(path.join(typescriptDir, path.basename(file)), "utf8")).toBe(pluginSource(file));
   });
 
   it("検査用の履歴だけに使う関数を除き、すべての関数を含む", () => {

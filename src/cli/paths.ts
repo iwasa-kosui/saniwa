@@ -12,3 +12,5 @@ export const checkOutDir = path.join(repoRoot, ".check-out");
 export const quintBin = path.join(repoRoot, "node_modules", ".bin", "quint");
 export const scopeFileName = (scope: string, suffix: string = ""): string => `session.${scope}${suffix}.qnt`;
 export const tlcTmpRoot = path.join(checkOutDir, "tmp");
+// 生成物を読む形で書き、書き出すときに読み込み元を隣のファイルに直す
+export const typescriptPlugins = ["jose.ts", "http.ts", "node.ts"].map((name) => path.join(repoRoot, "src", "plugins", "typescript", name));
