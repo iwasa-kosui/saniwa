@@ -1,5 +1,6 @@
 // session: DSL から生成した OpenID Provider の規則。手で編集しない。DSL を変更し、pnpm gen で再生成する。
 // 検査用の履歴だけに使う関数は含まない: doneOf、authenticatedOf、eventsOf、issuanceOf、grantOf
+// 環境が起こすので含まないアクション: tick
 import * as $ from "./runtime.ts";
 
 export type AccountId = $.Brand<string, "AccountId">;
@@ -10,6 +11,9 @@ export const BrowserId = $.idType<BrowserId>("BrowserId");
 
 export type ClientId = $.Brand<string, "ClientId">;
 export const ClientId = $.idType<ClientId>("ClientId");
+
+export type RequestId = $.Brand<string, "RequestId">;
+export const RequestId = $.idType<RequestId>("RequestId");
 
 export type CodeId = $.Brand<string, "CodeId">;
 export const CodeId = $.idType<CodeId>("CodeId");
@@ -485,6 +489,239 @@ export const RegistrationFindings = {
       warnings: fields.warnings,
       unevaluated: fields.unevaluated
     } as RegistrationFindings),
+};
+
+export type SessionState = $.Brand<{
+  readonly accounts: $.ValueSet<AccountId>;
+  readonly sessions: $.ValueMap<BrowserId, $.ValueMap<AccountId, $.Int>>;
+  readonly consents: $.ValueSet<Consent>;
+  readonly requests: $.ValueMap<RequestId, AuthRequest>;
+  readonly codes: $.ValueMap<CodeId, Code>;
+  readonly tokens: $.ValueMap<TokenId, Token>;
+  readonly clock: $.Int;
+  readonly settings: OpSettings;
+}, "SessionState">;
+export const SessionState = {
+  of: (fields: $.Fields<SessionState>): SessionState =>
+    ({
+      accounts: fields.accounts,
+      sessions: fields.sessions,
+      consents: fields.consents,
+      requests: fields.requests,
+      codes: fields.codes,
+      tokens: fields.tokens,
+      clock: fields.clock,
+      settings: fields.settings
+    } as SessionState),
+};
+
+export type StartRequestActionInput = $.Brand<{
+  readonly rid: RequestId;
+  readonly browser: BrowserId;
+  readonly client: ClientId;
+  readonly uri: RedirectUri;
+  readonly raw: PromptParam;
+  readonly maxAge: $.Option<Duration>;
+  readonly hint: $.Option<AccountId>;
+  readonly challenge: $.Option<CodeChallenge>;
+  readonly codeId: CodeId;
+}, "StartRequestActionInput">;
+export const StartRequestActionInput = {
+  of: (fields: $.Fields<StartRequestActionInput>): StartRequestActionInput =>
+    ({
+      rid: fields.rid,
+      browser: fields.browser,
+      client: fields.client,
+      uri: fields.uri,
+      raw: fields.raw,
+      maxAge: fields.maxAge,
+      hint: fields.hint,
+      challenge: fields.challenge,
+      codeId: fields.codeId
+    } as StartRequestActionInput),
+};
+
+export type StartRequestActionOutcome =
+  | { readonly kind: "Applied"; readonly value: SessionState }
+  | { readonly kind: "NotApplicable" };
+export const StartRequestActionOutcome = {
+  Applied: (value: SessionState): StartRequestActionOutcome => ({ kind: "Applied", value }),
+  NotApplicable: { kind: "NotApplicable" } as StartRequestActionOutcome,
+};
+
+export type SelectAccountActionInput = $.Brand<{
+  readonly rid: RequestId;
+  readonly actor: BrowserId;
+  readonly account: AccountId;
+}, "SelectAccountActionInput">;
+export const SelectAccountActionInput = {
+  of: (fields: $.Fields<SelectAccountActionInput>): SelectAccountActionInput =>
+    ({ rid: fields.rid, actor: fields.actor, account: fields.account } as SelectAccountActionInput),
+};
+
+export type SelectAccountActionOutcome =
+  | { readonly kind: "Applied"; readonly value: SessionState }
+  | { readonly kind: "Refused"; readonly value: Refusal }
+  | { readonly kind: "NotApplicable" };
+export const SelectAccountActionOutcome = {
+  Applied: (value: SessionState): SelectAccountActionOutcome => ({ kind: "Applied", value }),
+  Refused: (value: Refusal): SelectAccountActionOutcome => ({ kind: "Refused", value }),
+  NotApplicable: { kind: "NotApplicable" } as SelectAccountActionOutcome,
+};
+
+export type LoginActionInput = $.Brand<{
+  readonly rid: RequestId;
+  readonly actor: BrowserId;
+  readonly account: AccountId;
+}, "LoginActionInput">;
+export const LoginActionInput = {
+  of: (fields: $.Fields<LoginActionInput>): LoginActionInput =>
+    ({ rid: fields.rid, actor: fields.actor, account: fields.account } as LoginActionInput),
+};
+
+export type LoginActionOutcome =
+  | { readonly kind: "Applied"; readonly value: SessionState }
+  | { readonly kind: "Refused"; readonly value: Refusal }
+  | { readonly kind: "NotApplicable" };
+export const LoginActionOutcome = {
+  Applied: (value: SessionState): LoginActionOutcome => ({ kind: "Applied", value }),
+  Refused: (value: Refusal): LoginActionOutcome => ({ kind: "Refused", value }),
+  NotApplicable: { kind: "NotApplicable" } as LoginActionOutcome,
+};
+
+export type ConsentActionInput = $.Brand<{
+  readonly rid: RequestId;
+  readonly actor: BrowserId;
+}, "ConsentActionInput">;
+export const ConsentActionInput = {
+  of: (fields: $.Fields<ConsentActionInput>): ConsentActionInput =>
+    ({ rid: fields.rid, actor: fields.actor } as ConsentActionInput),
+};
+
+export type ConsentActionOutcome =
+  | { readonly kind: "Applied"; readonly value: SessionState }
+  | { readonly kind: "Refused"; readonly value: Refusal }
+  | { readonly kind: "NotApplicable" };
+export const ConsentActionOutcome = {
+  Applied: (value: SessionState): ConsentActionOutcome => ({ kind: "Applied", value }),
+  Refused: (value: Refusal): ConsentActionOutcome => ({ kind: "Refused", value }),
+  NotApplicable: { kind: "NotApplicable" } as ConsentActionOutcome,
+};
+
+export type RegisterActionInput = $.Brand<{
+  readonly rid: RequestId;
+  readonly actor: BrowserId;
+  readonly account: AccountId;
+}, "RegisterActionInput">;
+export const RegisterActionInput = {
+  of: (fields: $.Fields<RegisterActionInput>): RegisterActionInput =>
+    ({ rid: fields.rid, actor: fields.actor, account: fields.account } as RegisterActionInput),
+};
+
+export type RegisterActionOutcome =
+  | { readonly kind: "Applied"; readonly value: SessionState }
+  | { readonly kind: "Refused"; readonly value: Refusal }
+  | { readonly kind: "NotApplicable" };
+export const RegisterActionOutcome = {
+  Applied: (value: SessionState): RegisterActionOutcome => ({ kind: "Applied", value }),
+  Refused: (value: Refusal): RegisterActionOutcome => ({ kind: "Refused", value }),
+  NotApplicable: { kind: "NotApplicable" } as RegisterActionOutcome,
+};
+
+export type CancelActionInput = $.Brand<{
+  readonly rid: RequestId;
+  readonly actor: BrowserId;
+}, "CancelActionInput">;
+export const CancelActionInput = {
+  of: (fields: $.Fields<CancelActionInput>): CancelActionInput =>
+    ({ rid: fields.rid, actor: fields.actor } as CancelActionInput),
+};
+
+export type CancelActionOutcome =
+  | { readonly kind: "Applied"; readonly value: SessionState }
+  | { readonly kind: "Refused"; readonly value: Refusal }
+  | { readonly kind: "NotApplicable" };
+export const CancelActionOutcome = {
+  Applied: (value: SessionState): CancelActionOutcome => ({ kind: "Applied", value }),
+  Refused: (value: Refusal): CancelActionOutcome => ({ kind: "Refused", value }),
+  NotApplicable: { kind: "NotApplicable" } as CancelActionOutcome,
+};
+
+export type CompleteActionInput = $.Brand<{
+  readonly rid: RequestId;
+  readonly codeId: CodeId;
+}, "CompleteActionInput">;
+export const CompleteActionInput = {
+  of: (fields: $.Fields<CompleteActionInput>): CompleteActionInput =>
+    ({ rid: fields.rid, codeId: fields.codeId } as CompleteActionInput),
+};
+
+export type CompleteActionOutcome =
+  | { readonly kind: "Applied"; readonly value: SessionState }
+  | { readonly kind: "Refused"; readonly value: Refusal }
+  | { readonly kind: "NotApplicable" };
+export const CompleteActionOutcome = {
+  Applied: (value: SessionState): CompleteActionOutcome => ({ kind: "Applied", value }),
+  Refused: (value: Refusal): CompleteActionOutcome => ({ kind: "Refused", value }),
+  NotApplicable: { kind: "NotApplicable" } as CompleteActionOutcome,
+};
+
+export type LogoutActionInput = $.Brand<{
+  readonly browser: BrowserId;
+  readonly account: AccountId;
+}, "LogoutActionInput">;
+export const LogoutActionInput = {
+  of: (fields: $.Fields<LogoutActionInput>): LogoutActionInput =>
+    ({ browser: fields.browser, account: fields.account } as LogoutActionInput),
+};
+
+export type LogoutActionOutcome =
+  | { readonly kind: "Applied"; readonly value: SessionState }
+  | { readonly kind: "NotApplicable" };
+export const LogoutActionOutcome = {
+  Applied: (value: SessionState): LogoutActionOutcome => ({ kind: "Applied", value }),
+  NotApplicable: { kind: "NotApplicable" } as LogoutActionOutcome,
+};
+
+export type ExchangeActionInput = $.Brand<{
+  readonly codeId: CodeId;
+  readonly client: ClientId;
+  readonly credentials: ClientCredentials;
+  readonly uri: RedirectUri;
+  readonly verifier: $.Option<CodeVerifier>;
+  readonly tokenId: TokenId;
+}, "ExchangeActionInput">;
+export const ExchangeActionInput = {
+  of: (fields: $.Fields<ExchangeActionInput>): ExchangeActionInput =>
+    ({
+      codeId: fields.codeId,
+      client: fields.client,
+      credentials: fields.credentials,
+      uri: fields.uri,
+      verifier: fields.verifier,
+      tokenId: fields.tokenId
+    } as ExchangeActionInput),
+};
+
+export type ExchangeActionFailure = $.Brand<{
+  readonly state: SessionState;
+  readonly error: ExchangeError;
+}, "ExchangeActionFailure">;
+export const ExchangeActionFailure = {
+  of: (fields: $.Fields<ExchangeActionFailure>): ExchangeActionFailure =>
+    ({ state: fields.state, error: fields.error } as ExchangeActionFailure),
+};
+
+export type ExchangeActionOutcome =
+  | { readonly kind: "Applied"; readonly value: SessionState }
+  | { readonly kind: "AppliedWithError"; readonly value: ExchangeActionFailure }
+  | { readonly kind: "Refused"; readonly value: ExchangeError }
+  | { readonly kind: "NotApplicable" };
+export const ExchangeActionOutcome = {
+  Applied: (value: SessionState): ExchangeActionOutcome => ({ kind: "Applied", value }),
+  AppliedWithError: (value: ExchangeActionFailure): ExchangeActionOutcome => ({ kind: "AppliedWithError", value }),
+  Refused: (value: ExchangeError): ExchangeActionOutcome => ({ kind: "Refused", value }),
+  NotApplicable: { kind: "NotApplicable" } as ExchangeActionOutcome,
 };
 
 export type RuleDefinition = { readonly constraint: string; readonly title: string; readonly field: string; readonly severity: "violation" | "warning" };
@@ -1880,6 +2117,328 @@ export const create = (externs: Externs, config: Config) => {
     );
   };
 
+  /** 利用者のブラウザが認可リクエストを開始する。不正な client_id、redirect_uri、prompt を含む */
+  const startRequestAction = (state: SessionState, params: StartRequestActionInput): StartRequestActionOutcome => {
+    if (state.requests.keys().has(params.rid)) {
+      return StartRequestActionOutcome.NotApplicable;
+    }
+    if (!state.sessions.keys().has(params.browser)) {
+      return StartRequestActionOutcome.NotApplicable;
+    }
+    const ctx = Context.of({
+      accounts: state.accounts,
+      session: state.sessions.get(params.browser),
+      consents: state.consents
+    });
+    const started = startRequest(
+      StartParams.of({
+        browser: params.browser,
+        client: params.client,
+        redirectUri: params.uri,
+        prompt: params.raw,
+        maxAge: params.maxAge,
+        idTokenHint: params.hint,
+        codeChallenge: params.challenge
+      }),
+      ctx,
+      state.clock,
+      params.codeId,
+      state.settings
+    );
+    const $1 = started.code;
+    switch ($1.kind) {
+      case "Some": {
+        const code = $1.value;
+        if (state.codes.keys().has(params.codeId)) {
+          return StartRequestActionOutcome.NotApplicable;
+        }
+        return StartRequestActionOutcome.Applied(
+          SessionState.of({
+            ...state,
+            requests: state.requests.put(params.rid, started.request),
+            codes: state.codes.put(params.codeId, code)
+          })
+        );
+      }
+      case "None": {
+        return StartRequestActionOutcome.Applied(
+          SessionState.of({ ...state, requests: state.requests.put(params.rid, started.request) })
+        );
+      }
+    }
+  };
+
+  /** ブラウザがログイン済みのアカウントを選択する。開始元と異なるブラウザの操作を含む */
+  const selectAccountAction = (state: SessionState, params: SelectAccountActionInput): SelectAccountActionOutcome => {
+    if (!state.requests.keys().has(params.rid)) {
+      return SelectAccountActionOutcome.NotApplicable;
+    }
+    const req = state.requests.get(params.rid);
+    if (!state.sessions.keys().has(req.browser)) {
+      return SelectAccountActionOutcome.NotApplicable;
+    }
+    const ctx = Context.of({
+      accounts: state.accounts,
+      session: state.sessions.get(req.browser),
+      consents: state.consents
+    });
+    const $1 = selectAccount(req, params.actor, params.account, ctx, state.clock);
+    switch ($1.kind) {
+      case "Ok": {
+        const advance = $1.value;
+        return SelectAccountActionOutcome.Applied(
+          SessionState.of({
+            ...state,
+            requests: state.requests.put(params.rid, advance.request),
+            sessions: state.sessions.put(req.browser, advance.context.session),
+            consents: advance.context.consents,
+            accounts: advance.context.accounts
+          })
+        );
+      }
+      case "Err": {
+        const error = $1.value;
+        return SelectAccountActionOutcome.Refused(error);
+      }
+    }
+  };
+
+  /** ブラウザがリクエスト内で認証する */
+  const loginAction = (state: SessionState, params: LoginActionInput): LoginActionOutcome => {
+    if (!state.requests.keys().has(params.rid)) {
+      return LoginActionOutcome.NotApplicable;
+    }
+    const req = state.requests.get(params.rid);
+    if (!state.sessions.keys().has(req.browser)) {
+      return LoginActionOutcome.NotApplicable;
+    }
+    const ctx = Context.of({
+      accounts: state.accounts,
+      session: state.sessions.get(req.browser),
+      consents: state.consents
+    });
+    const $1 = loginAccount(req, params.actor, params.account, ctx, state.clock);
+    switch ($1.kind) {
+      case "Ok": {
+        const advance = $1.value;
+        return LoginActionOutcome.Applied(
+          SessionState.of({
+            ...state,
+            requests: state.requests.put(params.rid, advance.request),
+            sessions: state.sessions.put(req.browser, advance.context.session),
+            consents: advance.context.consents,
+            accounts: advance.context.accounts
+          })
+        );
+      }
+      case "Err": {
+        const error = $1.value;
+        return LoginActionOutcome.Refused(error);
+      }
+    }
+  };
+
+  /** ブラウザがリクエスト内で同意する */
+  const consentAction = (state: SessionState, params: ConsentActionInput): ConsentActionOutcome => {
+    if (!state.requests.keys().has(params.rid)) {
+      return ConsentActionOutcome.NotApplicable;
+    }
+    const req = state.requests.get(params.rid);
+    if (!state.sessions.keys().has(req.browser)) {
+      return ConsentActionOutcome.NotApplicable;
+    }
+    const ctx = Context.of({
+      accounts: state.accounts,
+      session: state.sessions.get(req.browser),
+      consents: state.consents
+    });
+    const $1 = giveConsent(req, params.actor, ctx, state.clock);
+    switch ($1.kind) {
+      case "Ok": {
+        const advance = $1.value;
+        return ConsentActionOutcome.Applied(
+          SessionState.of({
+            ...state,
+            requests: state.requests.put(params.rid, advance.request),
+            sessions: state.sessions.put(req.browser, advance.context.session),
+            consents: advance.context.consents,
+            accounts: advance.context.accounts
+          })
+        );
+      }
+      case "Err": {
+        const error = $1.value;
+        return ConsentActionOutcome.Refused(error);
+      }
+    }
+  };
+
+  /** ブラウザがアカウントを新規登録する */
+  const registerAction = (state: SessionState, params: RegisterActionInput): RegisterActionOutcome => {
+    if (!state.requests.keys().has(params.rid)) {
+      return RegisterActionOutcome.NotApplicable;
+    }
+    const req = state.requests.get(params.rid);
+    if (!state.sessions.keys().has(req.browser)) {
+      return RegisterActionOutcome.NotApplicable;
+    }
+    const ctx = Context.of({
+      accounts: state.accounts,
+      session: state.sessions.get(req.browser),
+      consents: state.consents
+    });
+    const $1 = registerAccount(req, params.actor, params.account, ctx, state.clock);
+    switch ($1.kind) {
+      case "Ok": {
+        const advance = $1.value;
+        return RegisterActionOutcome.Applied(
+          SessionState.of({
+            ...state,
+            requests: state.requests.put(params.rid, advance.request),
+            sessions: state.sessions.put(req.browser, advance.context.session),
+            consents: advance.context.consents,
+            accounts: advance.context.accounts
+          })
+        );
+      }
+      case "Err": {
+        const error = $1.value;
+        return RegisterActionOutcome.Refused(error);
+      }
+    }
+  };
+
+  /** ブラウザが操作を取り消す */
+  const cancelAction = (state: SessionState, params: CancelActionInput): CancelActionOutcome => {
+    if (!state.requests.keys().has(params.rid)) {
+      return CancelActionOutcome.NotApplicable;
+    }
+    const req = state.requests.get(params.rid);
+    const $1 = cancelRequest(req, params.actor);
+    switch ($1.kind) {
+      case "Ok": {
+        const cancelled = $1.value;
+        return CancelActionOutcome.Applied(
+          SessionState.of({ ...state, requests: state.requests.put(params.rid, cancelled) })
+        );
+      }
+      case "Err": {
+        const error = $1.value;
+        return CancelActionOutcome.Refused(error);
+      }
+    }
+  };
+
+  /** 必要な操作が済んだリクエストにコードの発行を完了する */
+  const completeAction = (state: SessionState, params: CompleteActionInput): CompleteActionOutcome => {
+    if (!state.requests.keys().has(params.rid)) {
+      return CompleteActionOutcome.NotApplicable;
+    }
+    const req = state.requests.get(params.rid);
+    if (!state.sessions.keys().has(req.browser)) {
+      return CompleteActionOutcome.NotApplicable;
+    }
+    const ctx = Context.of({
+      accounts: state.accounts,
+      session: state.sessions.get(req.browser),
+      consents: state.consents
+    });
+    const $1 = completeRequest(req, ctx, state.clock, params.codeId);
+    switch ($1.kind) {
+      case "Ok": {
+        const completed = $1.value;
+        const $2 = completed.code;
+        switch ($2.kind) {
+          case "Some": {
+            const code = $2.value;
+            if (state.codes.keys().has(params.codeId)) {
+              return CompleteActionOutcome.NotApplicable;
+            }
+            return CompleteActionOutcome.Applied(
+              SessionState.of({
+                ...state,
+                requests: state.requests.put(params.rid, completed.request),
+                codes: state.codes.put(params.codeId, code)
+              })
+            );
+          }
+          case "None": {
+            return CompleteActionOutcome.NotApplicable;
+          }
+        }
+      }
+      case "Err": {
+        const error = $1.value;
+        return CompleteActionOutcome.Refused(error);
+      }
+    }
+  };
+
+  /** ブラウザのアカウントがログアウトする。操作の途中を含む */
+  const logoutAction = (state: SessionState, params: LogoutActionInput): LogoutActionOutcome => {
+    if (!state.sessions.keys().has(params.browser)) {
+      return LogoutActionOutcome.NotApplicable;
+    }
+    if (!state.sessions.get(params.browser).keys().has(params.account)) {
+      return LogoutActionOutcome.NotApplicable;
+    }
+    return LogoutActionOutcome.Applied(
+      SessionState.of({
+        ...state,
+        sessions: state.sessions.put(params.browser, logoutAccount(state.sessions.get(params.browser), params.account))
+      })
+    );
+  };
+
+  /** クライアントがコードを交換する。認証の失敗、束縛した値と一致しない値、使用済みコードの再提示を含む */
+  const exchangeAction = (state: SessionState, params: ExchangeActionInput): ExchangeActionOutcome => {
+    if (!state.codes.keys().has(params.codeId)) {
+      return ExchangeActionOutcome.NotApplicable;
+    }
+    const code = state.codes.get(params.codeId);
+    const input = ExchangeInput.of({
+      client: params.client,
+      credentials: params.credentials,
+      redirectUri: params.uri,
+      verifier: params.verifier
+    });
+    const $1 = exchangeCode(code, input, state.clock, params.tokenId, params.codeId);
+    switch ($1.kind) {
+      case "Ok": {
+        const granted = $1.value;
+        if (state.tokens.keys().has(params.tokenId)) {
+          return ExchangeActionOutcome.NotApplicable;
+        }
+        return ExchangeActionOutcome.Applied(
+          SessionState.of({
+            ...state,
+            codes: state.codes.put(params.codeId, granted.code),
+            tokens: state.tokens.put(params.tokenId, granted.token)
+          })
+        );
+      }
+      case "Err": {
+        const failure = $1.value;
+        switch (failure.kind) {
+          case "InvalidClient": {
+            return ExchangeActionOutcome.Refused(failure);
+          }
+          case "InvalidGrant": {
+            return ExchangeActionOutcome.Refused(failure);
+          }
+          case "CodeReplayed": {
+            return ExchangeActionOutcome.AppliedWithError(
+              ExchangeActionFailure.of({
+                state: SessionState.of({ ...state, tokens: revokeTokensOf(state.tokens, params.codeId) }),
+                error: failure
+              })
+            );
+          }
+        }
+      }
+    }
+  };
+
   return {
     s256Challenge,
     uriExactMatch,
@@ -1940,5 +2499,14 @@ export const create = (externs: Externs, config: Config) => {
     notExpired,
     exchangeCode,
     revokeTokensOf,
+    startRequestAction,
+    selectAccountAction,
+    loginAction,
+    consentAction,
+    registerAction,
+    cancelAction,
+    completeAction,
+    logoutAction,
+    exchangeAction,
   };
 };

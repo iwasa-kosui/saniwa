@@ -244,8 +244,8 @@ export const startRequestAction = action(
   pick("raw", promptChoices, (raw) =>
   pick("maxAge", maxAgeChoices, (maxAge) =>
   pick("hint", hintChoices, (hint) =>
-  pick("verifier", verifierChoices, (verifier) =>
-  bind("challenge", matchOption(verifier, { Some: arm("value", (value) => some(s256Challenge.call(value))), None: () => none(CodeChallenge) }), (challenge) =>
+  pick("challenge", verifierChoices.map("verifier", (verifier) =>
+    matchOption(verifier, { Some: arm("value", (value) => some(s256Challenge.call(value))), None: () => none(CodeChallenge) })), (challenge) =>
   pick("codeId", codeIds, (codeId) =>
   bind("ctx", Context.make({ accounts, session: sessions.at(browser), consents }), (ctx) =>
   bind(
@@ -277,7 +277,7 @@ export const startRequestAction = action(
           None: () => [],
         }),
       ),
-  )))))))))))),
+  ))))))))))),
 );
 
 export const selectAccountAction = action(

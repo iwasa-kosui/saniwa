@@ -6,17 +6,19 @@ import type { Ident } from "../../ir/name.ts";
 import type { ConstraintMeta } from "../../ir/provenance.ts";
 import { walkExpr } from "../../ir/transform.ts";
 import { Result } from "../../result.ts";
-import { Doc } from "./doc.ts";
-import { reachableOf } from "./reachable.ts";
+import { Doc } from "../doc.ts";
+import { lowerActions } from "../implementation/lower.ts";
+import { reachableOf } from "../implementation/reachable.ts";
 
 export type TypeScriptError = { readonly target: string; readonly reason: string };
 
-export type TypeScriptOptions = { readonly configurable: readonly string[] };
+export type TypeScriptOptions = { readonly configurable: readonly string[]; readonly environment: readonly string[] };
 
 export type TypeScriptOutput = {
   readonly source: string;
   readonly functions: readonly string[];
   readonly omittedFunctions: readonly string[];
+  readonly operations: readonly string[];
 };
 
 const width = 120;
@@ -68,7 +70,10 @@ const refersTo = (e: Expr, name: Ident): boolean => {
 
 const isPrimary = (e: Expr): boolean => !["binary", "if", "strLit", "idLit", "durationLit", "constraint"].includes(e.kind);
 
-export const emitTypeScript = (m: Module, options: TypeScriptOptions): Result<TypeScriptOutput, readonly TypeScriptError[]> => {
+export const emitTypeScript = (model: Module, options: TypeScriptOptions): Result<TypeScriptOutput, readonly TypeScriptError[]> => {
+  const lowered = lowerActions(model, options);
+  if (!lowered.ok) return lowered;
+  const { module: m, environment, operations } = lowered.value;
   const errors: TypeScriptError[] = [];
   const typer = Typer.of(m);
   const reachable = reachableOf(m);
@@ -460,6 +465,8 @@ export const emitTypeScript = (m: Module, options: TypeScriptOptions): Result<Ty
       Doc.hard,
       `// 検査用の履歴だけに使う関数は含まない: ${omitted.length === 0 ? "なし" : omitted.map((f) => f.name).join("、")}`,
       Doc.hard,
+      `// 環境が起こすので含まないアクション: ${environment.length === 0 ? "なし" : environment.join("、")}`,
+      Doc.hard,
       'import * as $ from "./runtime.ts";',
     ],
     ...types.map(typeDecl),
@@ -490,5 +497,5 @@ export const emitTypeScript = (m: Module, options: TypeScriptOptions): Result<Ty
   const source = `${Doc.render(Doc.joined(sections, [Doc.hard, Doc.hard]), width)}\n`;
   return errors.length > 0
     ? Result.err(errors)
-    : Result.ok({ source, functions: fns.map((f) => f.name), omittedFunctions: omitted.map((f) => f.name) });
+    : Result.ok({ source, functions: fns.map((f) => f.name), omittedFunctions: omitted.map((f) => f.name), operations });
 };

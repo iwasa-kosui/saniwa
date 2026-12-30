@@ -7,27 +7,36 @@ import * as runtime from "../generated/typescript/runtime.ts";
 import { sessionModule } from "../models/session/index.ts";
 import { mutants } from "../models/session/mutants.ts";
 import { describeConstraintViolation } from "../src/check/check.ts";
-import { configurableConsts, genTypeScript } from "../src/cli/gen-typescript.ts";
+import { genTypeScript } from "../src/cli/gen-typescript.ts";
+import { implementationOptions } from "../src/cli/options.ts";
 import { checkOutDir, typescriptDir, typescriptRuntime } from "../src/cli/paths.ts";
+import { lowerActions } from "../src/emit/implementation/lower.ts";
 import { emitTypeScript } from "../src/emit/typescript/emit.ts";
 import { evaluateExpr, evaluateFn, key, referenceExterns } from "../src/eval/eval.ts";
 import type { Value } from "../src/eval/eval.ts";
 import type { Expr, FnDef, Module } from "../src/ir/ir.ts";
 import { Ident } from "../src/ir/name.ts";
+import { scenarioOf } from "./support/scenario.ts";
 import { adaptExterns, fromTypeScript, generatorOf, toTypeScript } from "./support/typescript.ts";
 import type { Runtime } from "./support/typescript.ts";
 
-const emitted = (m: Module, configurable: readonly string[] = configurableConsts) => emitTypeScript(m, { configurable });
+const emitted = (m: Module, configurable: readonly string[] = implementationOptions.configurable) => emitTypeScript(m, { ...implementationOptions, configurable });
 const output = emitted(sessionModule);
 if (!output.ok) throw new Error(JSON.stringify(output.error));
-const { functions, omittedFunctions, source } = output.value;
+const { functions, omittedFunctions, operations, source } = output.value;
+const implementationOf = (m: Module): Module => {
+  const r = lowerActions(m, implementationOptions);
+  if (!r.ok) throw new Error(JSON.stringify(r.error));
+  return r.value.module;
+};
+const model = implementationOf(sessionModule);
 
 type Implementation = Readonly<Record<string, unknown>>;
 type Loaded = { readonly create: unknown; readonly modelConfig: unknown };
 
 const instantiate = (rt: Runtime, module: Loaded): Implementation => {
   if (typeof module.create !== "function") throw new Error("create がありません");
-  return module.create(adaptExterns(sessionModule, rt, referenceExterns), module.modelConfig);
+  return module.create(adaptExterns(model, rt, referenceExterns), module.modelConfig);
 };
 const generated = instantiate(runtime, session);
 
@@ -45,11 +54,11 @@ const reference = (m: Module, name: string, args: readonly Value[]): string => {
 };
 
 const actual = (rt: Runtime, impl: Implementation, name: string, args: readonly Value[]): string => {
-  const fn = fnOf(sessionModule, name);
+  const fn = fnOf(model, name);
   const f = impl[name];
   if (typeof f !== "function") throw new Error(`生成した関数 ${name} がありません`);
   try {
-    return key(fromTypeScript(sessionModule, fn.returns, f(...fn.params.map((p, i) => toTypeScript(sessionModule, rt, p.ty, args[i] ?? false)))));
+    return key(fromTypeScript(model, fn.returns, f(...fn.params.map((p, i) => toTypeScript(model, rt, p.ty, args[i] ?? false)))));
   } catch {
     return failed;
   }
@@ -57,11 +66,12 @@ const actual = (rt: Runtime, impl: Implementation, name: string, args: readonly 
 
 const samples = 1000;
 const inputsOf = (name: string, index: number, count = samples): readonly (readonly Value[])[] => {
-  const g = generatorOf(sessionModule, 1000 + index);
-  const { params } = fnOf(sessionModule, name);
+  const g = generatorOf(model, 1000 + index);
+  const { params } = fnOf(model, name);
   return Array.from({ length: count }, () => g.tuple(params.map((p) => p.ty)));
 };
-const inputs = new Map(functions.map((name, i) => [name, inputsOf(name, i)]));
+const scenario = scenarioOf(model);
+const inputs = new Map(functions.map((name, i) => [name, [...inputsOf(name, i), ...scenario.filter((s) => s.fn === name).map((s) => s.args)]]));
 const results = new Map(functions.map((name) => [name, (inputs.get(name) ?? []).map((args) => actual(runtime, generated, name, args))]));
 
 describe("TypeScript の生成物", () => {
@@ -73,7 +83,8 @@ describe("TypeScript の生成物", () => {
 
   it("検査用の履歴だけに使う関数を除き、すべての関数を含む", () => {
     expect(omittedFunctions).toEqual(["doneOf", "authenticatedOf", "eventsOf", "issuanceOf", "grantOf"]);
-    expect([...functions, ...omittedFunctions].sort()).toEqual(sessionModule.fns.map((f) => f.name as string).sort());
+    expect(operations).toEqual(sessionModule.actions.map((x) => x.name as string).filter((name) => name !== "tick"));
+    expect([...functions, ...omittedFunctions].sort()).toEqual(model.fns.map((f) => f.name as string).sort());
     expect(Object.keys(generated).sort()).toEqual([...functions].sort());
   });
 
@@ -85,7 +96,7 @@ describe("TypeScript の生成物", () => {
 
 describe("参照の評価器との差分テスト", () => {
   it.each(functions)("%s は、参照の評価器と同じ結果を返す", (name) => {
-    const expected = (inputs.get(name) ?? []).map((args) => reference(sessionModule, name, args));
+    const expected = (inputs.get(name) ?? []).map((args) => reference(model, name, args));
     expect(results.get(name)).toEqual(expected);
     expect(expected.filter((x) => x !== failed).length, "評価に成功した入力").toBeGreaterThan(samples / 4);
     expect(new Set(expected).size, "結果の種類").toBeGreaterThan(1);
@@ -93,12 +104,12 @@ describe("参照の評価器との差分テスト", () => {
 
   it("埋め込んだ定数と設定の値が、モデルの定数と一致する", () => {
     const values: Readonly<Record<string, unknown>> = { ...session, ...session.modelConfig };
-    const fixed = sessionModule.consts.filter((c) => c.role === "fixed");
+    const fixed = model.consts.filter((c) => c.role === "fixed");
     expect(fixed.length).toBeGreaterThan(0);
     for (const c of fixed) {
-      const r = evaluateExpr(sessionModule, referenceExterns, c.value, new Map());
+      const r = evaluateExpr(model, referenceExterns, c.value, new Map());
       if (!r.ok) throw new Error(r.error.message);
-      expect(key(fromTypeScript(sessionModule, c.ty, values[c.name])), c.name).toBe(key(r.value));
+      expect(key(fromTypeScript(model, c.ty, values[c.name])), c.name).toBe(key(r.value));
     }
   });
 
@@ -108,10 +119,10 @@ describe("参照の評価器との差分テスト", () => {
     );
     expect(parsed.vectors.length).toBeGreaterThan(100);
     for (const { input } of parsed.vectors) {
-      expect(actual(runtime, generated, "parseRedirectUri", [input]), input).toBe(reference(sessionModule, "parseRedirectUri", [input]));
+      expect(actual(runtime, generated, "parseRedirectUri", [input]), input).toBe(reference(model, "parseRedirectUri", [input]));
       for (const tag of ["Web", "Native"]) {
         const args: readonly Value[] = [{ kind: "variant", tag }, input];
-        expect(actual(runtime, generated, "redirectUriFindings", args), input).toBe(reference(sessionModule, "redirectUriFindings", args));
+        expect(actual(runtime, generated, "redirectUriFindings", args), input).toBe(reference(model, "redirectUriFindings", args));
       }
     }
   });
@@ -119,14 +130,13 @@ describe("参照の評価器との差分テスト", () => {
 
 describe("差分テストの感度", () => {
   const changedIn = (mutated: Module): readonly string[] =>
-    JSON.stringify(mutated.consts) === JSON.stringify(sessionModule.consts)
-      ? functions.filter((name) => JSON.stringify(fnOf(mutated, name)) !== JSON.stringify(fnOf(sessionModule, name)))
+    JSON.stringify(mutated.consts) === JSON.stringify(model.consts)
+      ? functions.filter((name) => JSON.stringify(fnOf(mutated, name)) !== JSON.stringify(fnOf(model, name)))
       : functions;
-  const inFunctions = mutants.map((x) => [x.name, x.apply(sessionModule)] as const).filter(([, mutated]) => changedIn(mutated).length > 0);
+  const inFunctions = mutants.map((x) => [x.name, implementationOf(x.apply(sessionModule))] as const).filter(([, mutated]) => changedIn(mutated).length > 0);
 
-  it("アクションだけを変える変異を除き、すべての変異を対象にする", () => {
-    const names = inFunctions.map(([name]) => name);
-    expect(mutants.map((x) => x.name).filter((name) => !names.includes(name))).toEqual(["keepTokensOnReplay"]);
+  it("すべての変異を対象にする", () => {
+    expect(inFunctions.map(([name]) => name)).toEqual(mutants.map((x) => x.name));
   });
 
   it.each(inFunctions)("モデルの変異 %s を、差分として検出する", (_name, mutated) => {
@@ -200,7 +210,7 @@ describe("制約つきの型", () => {
   it("文字列の型は、静的検査と同じ値だけを受け入れる", () => {
     const candidates = ["", "a", "a".repeat(16), "a".repeat(17), "A-_".repeat(15), "a".repeat(43), "a".repeat(44), "a".repeat(64), "a".repeat(65), "~".repeat(43), "a".repeat(128), "a".repeat(129), "あ", "a\n", "\x7f", "a b"];
     const parsers: Readonly<Record<string, unknown>> = session;
-    const checked = sessionModule.types.filter((d) => d.kind === "string" && d.name in parsers);
+    const checked = model.types.filter((d) => d.kind === "string" && d.name in parsers);
     expect(checked.length).toBeGreaterThan(5);
     for (const d of checked) {
       const parser = parsers[d.name];

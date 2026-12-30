@@ -50,7 +50,8 @@ const refsOf = (e: Expr): ReadonlySet<Ident> => {
   return found;
 };
 
-const historyVarsOf = (m: Module, flow: Flow): ReadonlySet<Ident> => {
+// 規則の入力にも条件にもならず、履歴の更新だけに使う状態変数
+const historyVarsIn = (m: Module, flow: Flow): ReadonlySet<Ident> => {
   const history = new Set(m.vars.map((v) => v.name));
   const keep = (e: Expr): boolean => [...refsOf(e)].map((name) => history.delete(name)).some((x) => x);
   for (const e of flow.others) keep(e);
@@ -108,9 +109,11 @@ const typesOfExpr = (e: Expr): readonly TypeName[] => {
   }
 };
 
+export const historyVarsOf = (m: Module): ReadonlySet<Ident> => historyVarsIn(m, flowOf(m));
+
 export const reachableOf = (m: Module): Reachable => {
   const flow = flowOf(m);
-  const history = historyVarsOf(m, flow);
+  const history = historyVarsIn(m, flow);
   const fnDefs = new Map(m.fns.map((f) => [f.name, f]));
   const externDefs = new Map(m.externs.map((x) => [x.name, x]));
   const constDefs = new Map(m.consts.map((c) => [c.name, c]));
