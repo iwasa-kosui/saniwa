@@ -3,6 +3,7 @@ package saniwa.session;
 
 import java.util.Objects;
 import java.util.function.Function;
+import java.util.function.UnaryOperator;
 import saniwa.runtime.Option;
 
 /** 状態の保存先 */
@@ -14,6 +15,11 @@ public interface Store {
    * run を新しい状態でやり直してよい。
    */
   <T> T update(Function<SessionState, Update<T>> run);
+
+  /** 運用者が用意する値 (利用者のアカウントなど) を加える */
+  default void seed(UnaryOperator<SessionState> change) {
+    update(state -> new Update<>(Option.some(change.apply(state)), true));
+  }
 
   /** 保存する状態と、update の呼び出し元に返す値 */
   record Update<T>(Option<SessionState> next, T value) {

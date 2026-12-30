@@ -46,7 +46,14 @@ import saniwa.session.SessionProvider;
 import saniwa.session.SessionService;
 import saniwa.session.SessionState;
 import saniwa.session.StandardExterns;
+import saniwa.session.StateTables;
 import saniwa.std.StandardFunctions;
+import saniwa.storage.Codec;
+import saniwa.storage.JdbcDialect;
+import saniwa.storage.JdbcEntryDb;
+import saniwa.storage.MapTable;
+import saniwa.storage.SetTable;
+import saniwa.storage.StoredValueException;
 
 /**
  * 差分テストの相手。標準入力の1行を1回の呼び出しとし、結果を1行で返す。形式は tests/support/wire.ts を参照。
@@ -101,6 +108,14 @@ public final class Harness {
       case "$accepts" -> ok(accepts(Class.forName((String) args.get(0)), args.get(1)));
       case "$uri" -> ok(encode(StandardFunctions.parseUri((String) args.get(0))));
       case "$scenario" -> ok(list(StandardScenarios.run((String) args.get(0))));
+      case "$storage" -> ok(list(StorageScenarios.run((String) args.get(0))));
+      case "$jdbc" -> ok(list(StorageScenarios.runOn((String) args.get(0), (String) args.get(1))));
+      case "$jdbcExchange" -> ok(list(StorageScenarios.exchangeOn((String) args.get(0), (String) args.get(1), (String) args.get(2))));
+      case "$issuedRows" -> ok(Map.of("list", StorageScenarios.issuedRows()));
+      case "$exchangeRows" -> ok(list(StorageScenarios.exchangeRows(array(args.get(0)).stream().map(Harness::array).toList(), (String) args.get(1))));
+      case "$sql" -> ok(list(sql()));
+      case "$write" -> ok(codec(args).write(decode(table((String) args.get(0)).getActualTypeArguments()[position(args)], args.get(2))));
+      case "$read" -> read(codec(args), (String) args.get(2));
       case "$checks" -> ok(list(Checks.failures()));
       default -> invoke(name, args);
     };
@@ -119,6 +134,59 @@ public final class Harness {
       if (e.getCause() instanceof RuntimeException cause) return Map.of("error", cause.toString());
       throw e;
     }
+  }
+
+  private Map<String, Object> read(Codec<Object> codec, String text) throws ReflectiveOperationException {
+    try {
+      return ok(encode(codec.read(text)));
+    } catch (StoredValueException e) {
+      return Map.of("error", e.getMessage());
+    }
+  }
+
+  /** SQLite で実行する SQL。最初の2つは、表の作成と書き込み。 */
+  private static List<String> sql() throws ReflectiveOperationException {
+    List<String> found = new ArrayList<>(List.of(JdbcDialect.SQLITE.createTable(), JdbcDialect.SQLITE.upsert()));
+    for (String name : List.of("READ", "READ_ALL", "REMOVE")) {
+      var field = JdbcEntryDb.class.getDeclaredField(name);
+      field.setAccessible(true);
+      found.add((String) field.get(null));
+    }
+    List<String> begun = new ArrayList<>();
+    Object statement = Proxy.newProxyInstance(Harness.class.getClassLoader(), new Class<?>[] {java.sql.Statement.class}, (self, method, args) -> {
+      if (method.getName().equals("executeUpdate")) begun.add((String) args[0]);
+      return method.getReturnType() == int.class ? 0 : null;
+    });
+    Object connection = Proxy.newProxyInstance(Harness.class.getClassLoader(), new Class<?>[] {java.sql.Connection.class}, (self, method, args) -> statement);
+    try {
+      JdbcDialect.SQLITE.begin((java.sql.Connection) connection);
+    } catch (java.sql.SQLException e) {
+      throw new IllegalStateException(e);
+    }
+    found.addAll(begun);
+    return found;
+  }
+
+  private static int position(List<Object> args) {
+    return args.get(1).equals("value") ? 1 : 0;
+  }
+
+  private static java.lang.reflect.Field tableField(String name) {
+    return Arrays.stream(StateTables.class.getFields()).filter(field -> canonical(field.getName()).equals(canonical(name))).findFirst().orElseThrow();
+  }
+
+  private static ParameterizedType table(String name) {
+    return (ParameterizedType) tableField(name).getGenericType();
+  }
+
+  /** 状態変数の名前と、key か value を受け取り、その変換を返す。 */
+  @SuppressWarnings("unchecked")
+  private static Codec<Object> codec(List<Object> args) throws ReflectiveOperationException {
+    return switch (tableField((String) args.get(0)).get(null)) {
+      case SetTable<?> table -> (Codec<Object>) table.item();
+      case MapTable<?, ?> table -> (Codec<Object>) (position(args) == 0 ? table.key() : table.value());
+      default -> throw new IllegalStateException("表ではありません: " + args);
+    };
   }
 
   private Object constant(String name) throws ReflectiveOperationException {
@@ -534,7 +602,7 @@ public final class Harness {
       out.append('"');
       for (char c : s.toCharArray()) {
         if (c == '"' || c == '\\') out.append('\\').append(c);
-        else if (c < 0x20) out.append(String.format("\\u%04x", (int) c));
+        else if (c < 0x20 || Character.isSurrogate(c)) out.append(String.format("\\u%04x", (int) c));
         else out.append(c);
       }
       out.append('"');

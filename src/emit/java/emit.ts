@@ -13,10 +13,11 @@ import { lowerActions } from "../implementation/lower.ts";
 import { reachableOf } from "../implementation/reachable.ts";
 import {
   capitalized, comment, constantName, docComment, isPrimitive, javadoc, keywords, languageNames, libraryNames, members, quote, rootPackage, runtimePackage, sourceOf,
-  standardPackage,
+  standardPackage, storagePackage,
 } from "./names.ts";
 import type { File } from "./names.ts";
 import { emitStandard } from "./standard.ts";
+import { emitStorage } from "./storage.ts";
 
 export type JavaError = { readonly target: string; readonly reason: string };
 
@@ -34,6 +35,7 @@ export type JavaOutput = {
 const libraries = [
   { source: path.join(import.meta.dirname, "runtime"), target: runtimePackage },
   { source: path.join(import.meta.dirname, "std"), target: standardPackage },
+  { source: path.join(import.meta.dirname, "storage"), target: storagePackage },
 ] as const;
 
 
@@ -691,7 +693,11 @@ export const emitJava = (model: Module, options: JavaOptions): Result<JavaOutput
     ];
   };
 
-  const standard = emitStandard({ lowered: lowered.value, typer, externs, externReturns, provider, fail });
+  // 規則の外側に加えるファイル
+  const additions = [
+    ...emitStandard({ lowered: lowered.value, typer, externs, externReturns, provider, fail }),
+    ...emitStorage({ lowered: lowered.value, typer, service: `${capitalized(m.name)}Service`, fail }),
+  ];
 
   const typeClash = "生成物が使う名前と重なっています";
   const nameClash = "Java の予約語か、生成物が使う名前と重なっています";
@@ -703,7 +709,7 @@ export const emitJava = (model: Module, options: JavaOptions): Result<JavaOutput
     provider,
     ...ruleIds.map((ids) => `${ids}Definitions`),
     ...libraryNames,
-    ...standard.names,
+    ...additions.map(([name]) => name),
     ...languageNames,
   ]);
   const duplicated = (names: readonly string[]): readonly string[] => [...new Set(names.filter((n, i) => names.indexOf(n) !== i))];
@@ -734,7 +740,7 @@ export const emitJava = (model: Module, options: JavaOptions): Result<JavaOutput
   add("Externs", externsFile);
   add("Config", configFile);
   add(provider, providerFile);
-  for (const [name, build] of standard.files) add(name, build);
+  for (const [name, build] of additions) add(name, build);
 
   return errors.length > 0
     ? Result.err(errors)

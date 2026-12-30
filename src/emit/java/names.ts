@@ -5,6 +5,7 @@ const width = 120;
 export const rootPackage = "saniwa";
 export const runtimePackage = `${rootPackage}.runtime`;
 export const standardPackage = `${rootPackage}.std`;
+export const storagePackage = `${rootPackage}.storage`;
 
 export const keywords: ReadonlySet<string> = new Set([
   "abstract", "assert", "boolean", "break", "byte", "case", "catch", "char", "class", "const", "continue", "default", "do",
@@ -30,6 +31,12 @@ const packages = {
   ValueMap: runtimePackage,
   ValueSet: runtimePackage,
   StandardFunctions: standardPackage,
+  Codec: storagePackage,
+  EntryDb: storagePackage,
+  Json: storagePackage,
+  MapTable: storagePackage,
+  SetTable: storagePackage,
+  StoredValueException: storagePackage,
   InstantSource: "java.time",
   Map: "java.util",
   Objects: "java.util",
@@ -37,6 +44,7 @@ const packages = {
   BiFunction: "java.util.function",
   Function: "java.util.function",
   Supplier: "java.util.function",
+  UnaryOperator: "java.util.function",
 } as const;
 type LibraryName = keyof typeof packages;
 export const libraryNames: readonly string[] = Object.keys(packages);
