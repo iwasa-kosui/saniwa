@@ -32,7 +32,7 @@ module session {
   type Event = { request: RequestId, browser: BrowserId }
   type Cancellation = { request: RequestId, browser: BrowserId }
   type ApplicationType = | ApplicationType_Web | ApplicationType_Native
-  type UriError = | UriError_Unparseable | UriError_NotLowercase | UriError_MissingHost
+  type UriError = | UriError_Unparseable | UriError_PercentEncodedHost | UriError_NotLowercase | UriError_TrailingDotHost | UriError_MissingHost
   type UriScheme = str
   type UriHost = str
   type UriPath = str

@@ -32,7 +32,7 @@ module session {
   type Event = { kind: Operation, request: RequestId, account: AccountId }
   type Issuance = { request: RequestId, account: AccountId, authTime: int, at: int, hadSession: bool, authenticatedAt: Option_Int }
   type ApplicationType = | ApplicationType_Web | ApplicationType_Native
-  type UriError = | UriError_Unparseable | UriError_NotLowercase | UriError_MissingHost
+  type UriError = | UriError_Unparseable | UriError_PercentEncodedHost | UriError_NotLowercase | UriError_TrailingDotHost | UriError_MissingHost
   type UriScheme = str
   type UriHost = str
   type UriPath = str

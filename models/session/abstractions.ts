@@ -16,7 +16,7 @@ import {
   some,
 } from "../../src/dsl/core.ts";
 import { logicalTime, promptRepresentatives, uriPartsRepresentatives } from "./decisions.ts";
-import { parseRedirectUri, schemeLabelCount } from "./redirect-uri.ts";
+import { isLocalhostName, parseRedirectUri, schemeLabelCount } from "./redirect-uri.ts";
 import { pkceS256, pkceVerifierFormat, rfc9700RedirectExact } from "./requirements.ts";
 import { parsePrompt, s256Challenge } from "./rules.ts";
 import {
@@ -358,5 +358,15 @@ export const fnAbstractions = [
         int(3),
         ifElse(scheme.eq(UriScheme.lit("https")).or(scheme.eq(UriScheme.lit("http"))), int(1), int(0)),
       ),
+  ),
+  abstractFn1(
+    isLocalhostName,
+    ["ホストの代表値の入力だけを確認する。代表値の対応表が具体定義と一致することは、モデル検査の外で検証する。localhost の下位の名前は代表値に無く、検査していない。"],
+    {
+      id: "session/model/localhost-name-table",
+      title: "localhost の名前の判定を、ホストの代表値の対応表に置き換える",
+      basis: [byDecision(uriPartsRepresentatives)],
+    },
+    (host) => host.eq(UriHost.lit("localhost")),
   ),
 ];

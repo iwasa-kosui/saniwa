@@ -101,6 +101,7 @@ export const UriQuery = defineString("UriQuery", uriPart("session/uri-parts/quer
 export const UriUserinfo = defineString("UriUserinfo", uriPart("session/uri-parts/userinfo", "URI の userinfo は ASCII の文字列である"));
 export const UriPort = defineString("UriPort", uriPart("session/uri-parts/port", "URI のポートは ASCII の文字列である"));
 export const UriFragment = defineString("UriFragment", uriPart("session/uri-parts/fragment", "URI のフラグメントは ASCII の文字列である"));
+export const HostLabel = defineString("HostLabel", uriPart("session/uri-parts/host-label", "ホストを区切った要素は ASCII の文字列である"));
 export const SchemeLabel = defineString("SchemeLabel", uriPart("session/uri-parts/scheme-label", "スキームを区切った要素は ASCII の文字列である"));
 
 export const Prompt = defineEnum("Prompt", ["None", "Login", "Consent", "SelectAccount", "Create"]);
@@ -130,7 +131,7 @@ export const CodeState = defineSum("CodeState", { Issued: unitT, Used: TokenId }
 export const TokenState = defineSum("TokenState", { Active: unitT, Revoked: unitT });
 
 export const ApplicationType = defineEnum("ApplicationType", ["Web", "Native"]);
-export const UriError = defineEnum("UriError", ["Unparseable", "NotLowercase", "MissingHost"]);
+export const UriError = defineEnum("UriError", ["Unparseable", "PercentEncodedHost", "NotLowercase", "TrailingDotHost", "MissingHost"]);
 
 export const UriParts = defineRecord("UriParts", {
   scheme: UriScheme,
@@ -269,6 +270,6 @@ export const allTypes = [
   Failure, ExchangeError, CodeState, TokenState,
   Authentication, PendingState, RequestState, Consent, AuthRequest, StartParams, Code, Token, Context, Advance, Started, Granted,
   ExchangeInput, Decision, Authorization, Event, Cancellation, Issuance, Grant,
-  ApplicationType, UriError, UriScheme, UriHost, UriPath, UriQuery, UriUserinfo, UriPort, UriFragment, SchemeLabel, UriParts, ClientRegistration,
+  ApplicationType, UriError, UriScheme, UriHost, UriPath, UriQuery, UriUserinfo, UriPort, UriFragment, SchemeLabel, HostLabel, UriParts, ClientRegistration,
   ...registrationKit.types,
 ] as const;

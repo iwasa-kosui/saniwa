@@ -197,36 +197,6 @@
    }
   },
   {
-   "id": "pct-in-host-kept",
-   "clause": "verbatim",
-   "input": "https://%63lient.example/cb",
-   "ok": {
-    "scheme": "https",
-    "hasAuthority": true,
-    "userinfo": null,
-    "host": "%63lient.example",
-    "port": null,
-    "path": "/cb",
-    "query": null,
-    "fragment": null
-   }
-  },
-  {
-   "id": "pct-upper-hex-in-host",
-   "clause": "verbatim",
-   "input": "https://%4Alient.example/cb",
-   "ok": {
-    "scheme": "https",
-    "hasAuthority": true,
-    "userinfo": null,
-    "host": "%4Alient.example",
-    "port": null,
-    "path": "/cb",
-    "query": null,
-    "fragment": null
-   }
-  },
-  {
    "id": "query-with-slash-question",
    "clause": "verbatim",
    "input": "https://client.example/cb?a=1?b/c",
@@ -1568,6 +1538,177 @@
    "error": "MissingHost"
   },
   {
+   "id": "pct-lowercase-letter",
+   "clause": "host-percent-encoding",
+   "input": "https://%6Cocalhost:8443/callback",
+   "error": "PercentEncodedHost"
+  },
+  {
+   "id": "pct-uppercase-hex",
+   "clause": "host-percent-encoding",
+   "input": "https://%43lient.example/cb",
+   "error": "PercentEncodedHost"
+  },
+  {
+   "id": "pct-unreserved",
+   "clause": "host-percent-encoding",
+   "input": "https://%63lient.example/cb",
+   "error": "PercentEncodedHost"
+  },
+  {
+   "id": "pct-ipv4-digits",
+   "clause": "host-percent-encoding",
+   "input": "http://%31%32%37.0.0.1/cb",
+   "error": "PercentEncodedHost"
+  },
+  {
+   "id": "pct-dot",
+   "clause": "host-percent-encoding",
+   "input": "https://client.example%2e/cb",
+   "error": "PercentEncodedHost"
+  },
+  {
+   "id": "pct-slash",
+   "clause": "host-percent-encoding",
+   "input": "https://%2F/cb",
+   "error": "PercentEncodedHost"
+  },
+  {
+   "id": "pct-private-scheme",
+   "clause": "host-percent-encoding",
+   "input": "com.example.app://%6cocalhost/cb",
+   "error": "PercentEncodedHost"
+  },
+  {
+   "id": "pct-host-with-port",
+   "clause": "host-percent-encoding",
+   "input": "http://%6cocalhost:8080/cb",
+   "error": "PercentEncodedHost"
+  },
+  {
+   "id": "pct-in-userinfo-kept",
+   "clause": "host-percent-encoding",
+   "input": "https://user%40x@client.example/cb",
+   "ok": {
+    "scheme": "https",
+    "hasAuthority": true,
+    "userinfo": "user%40x",
+    "host": "client.example",
+    "port": null,
+    "path": "/cb",
+    "query": null,
+    "fragment": null
+   }
+  },
+  {
+   "id": "pct-in-path-query-fragment-kept",
+   "clause": "host-percent-encoding",
+   "input": "https://client.example/%63b?a=%41#%42",
+   "ok": {
+    "scheme": "https",
+    "hasAuthority": true,
+    "userinfo": null,
+    "host": "client.example",
+    "port": null,
+    "path": "/%63b",
+    "query": "a=%41",
+    "fragment": "%42"
+   }
+  },
+  {
+   "id": "dot-after-name",
+   "clause": "host-trailing-dot",
+   "input": "https://client.example./cb",
+   "error": "TrailingDotHost"
+  },
+  {
+   "id": "dot-after-localhost",
+   "clause": "host-trailing-dot",
+   "input": "http://localhost.:8080/cb",
+   "error": "TrailingDotHost"
+  },
+  {
+   "id": "dot-after-ipv4",
+   "clause": "host-trailing-dot",
+   "input": "http://127.0.0.1./cb",
+   "error": "TrailingDotHost"
+  },
+  {
+   "id": "dot-after-https-localhost",
+   "clause": "host-trailing-dot",
+   "input": "https://localhost./cb",
+   "error": "TrailingDotHost"
+  },
+  {
+   "id": "only-dot",
+   "clause": "host-trailing-dot",
+   "input": "https://./cb",
+   "error": "TrailingDotHost"
+  },
+  {
+   "id": "dot-with-port",
+   "clause": "host-trailing-dot",
+   "input": "https://client.example.:8443/cb",
+   "error": "TrailingDotHost"
+  },
+  {
+   "id": "dot-private-scheme",
+   "clause": "host-trailing-dot",
+   "input": "com.example.app://localhost./cb",
+   "error": "TrailingDotHost"
+  },
+  {
+   "id": "dot-after-ipv6-literal",
+   "clause": "host-trailing-dot",
+   "input": "http://[::1]./cb",
+   "error": "Unparseable"
+  },
+  {
+   "id": "leading-dot-allowed",
+   "clause": "host-trailing-dot",
+   "input": "https://.localhost/cb",
+   "ok": {
+    "scheme": "https",
+    "hasAuthority": true,
+    "userinfo": null,
+    "host": ".localhost",
+    "port": null,
+    "path": "/cb",
+    "query": null,
+    "fragment": null
+   }
+  },
+  {
+   "id": "localhost-subdomain",
+   "clause": "host-trailing-dot",
+   "input": "https://app.localhost/cb",
+   "ok": {
+    "scheme": "https",
+    "hasAuthority": true,
+    "userinfo": null,
+    "host": "app.localhost",
+    "port": null,
+    "path": "/cb",
+    "query": null,
+    "fragment": null
+   }
+  },
+  {
+   "id": "empty-label-inside",
+   "clause": "host-trailing-dot",
+   "input": "https://a..b/cb",
+   "ok": {
+    "scheme": "https",
+    "hasAuthority": true,
+    "userinfo": null,
+    "host": "a..b",
+    "port": null,
+    "path": "/cb",
+    "query": null,
+    "fragment": null
+   }
+  },
+  {
    "id": "syntax-before-host",
    "clause": "failure-order",
    "input": "http:/%zz",
@@ -1590,6 +1731,48 @@
    "clause": "failure-order",
    "input": "HTTP:///x",
    "error": "NotLowercase"
+  },
+  {
+   "id": "syntax-before-percent-host",
+   "clause": "failure-order",
+   "input": "https://%zz/cb",
+   "error": "Unparseable"
+  },
+  {
+   "id": "syntax-before-percent-host-lone",
+   "clause": "failure-order",
+   "input": "https://%/cb",
+   "error": "Unparseable"
+  },
+  {
+   "id": "percent-host-before-lowercase",
+   "clause": "failure-order",
+   "input": "HTTPS://%41/cb",
+   "error": "PercentEncodedHost"
+  },
+  {
+   "id": "percent-host-before-uppercase-host",
+   "clause": "failure-order",
+   "input": "https://CLIENT.example%41/cb",
+   "error": "PercentEncodedHost"
+  },
+  {
+   "id": "percent-host-before-trailing-dot",
+   "clause": "failure-order",
+   "input": "https://%41./cb",
+   "error": "PercentEncodedHost"
+  },
+  {
+   "id": "lowercase-before-trailing-dot",
+   "clause": "failure-order",
+   "input": "https://CLIENT.example./cb",
+   "error": "NotLowercase"
+  },
+  {
+   "id": "trailing-dot-before-missing-host",
+   "clause": "failure-order",
+   "input": "http://./cb",
+   "error": "TrailingDotHost"
   }
  ]
 }

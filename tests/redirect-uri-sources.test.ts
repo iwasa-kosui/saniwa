@@ -120,6 +120,19 @@ describe("設計判断が、関係する要求を参照する", () => {
     expect(decision("saniwa/redirect-uri/canonical-text")).toBeUndefined();
   });
 
+  it("ホストのパーセントエンコードと末尾のドットを拒否する判断と、localhost の下位の名前を警告する判断を持つ", () => {
+    const percent = decision("saniwa/redirect-uri/no-percent-encoded-host");
+    expect(percent?.reason).toContain("xn--");
+    expect(percent?.reason).toContain("復号");
+    expect(percent?.relates).toEqual(expect.arrayContaining(["rfc3986/comparison/simple-string-identical"]));
+    const dot = decision("saniwa/redirect-uri/no-trailing-dot-host");
+    expect(dot?.reason).toContain("localhost.");
+    expect(dot?.reason).toContain("127.0.0.1.");
+    const sub = decision("saniwa/redirect-uri/localhost-names-warned");
+    expect(sub?.reason).toContain("*.localhost");
+    expect(sub?.relates).toEqual(expect.arrayContaining(["rfc8252/loopback/localhost-discouraged"]));
+  });
+
   it("ポートの例外を http のループバックに限る判断と、ループバックの別表記を扱わない判断を持つ", () => {
     const http = decision("saniwa/redirect-uri/loopback-exception-http-only");
     expect(http?.relates).toEqual(expect.arrayContaining(["rfc8252/loopback/any-port"]));

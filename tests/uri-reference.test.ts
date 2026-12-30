@@ -108,7 +108,7 @@ describe("参照実装が、テストベクターの期待結果を満たす", (
 
 describe("参照実装の性質", () => {
   const pieces = [
-    "http", "https", "HTTP", "com.example.app", "1x", "", ":", "://", "//", "/", "?", "#", "@", "[", "]", "%", "%2F", "%zz",
+    "http", "https", "HTTP", "com.example.app", "1x", "", ":", "://", "//", "/", "?", "#", "@", "[", "]", "%", "%2F", "%zz", ".", "localhost.", "%6C",
     "a", "A", "client.example", "127.0.0.1", "127.1", "::1", "[::1]", "[::]", "[1::2::3]", ":80", ":", ":65536", ":0",
     "user", "user:pw", "x y", "\\", "'", "é", "\n", "cb", "callback", "=", "&", "!", "~", "<", ">", "{", "}", "|", "^", "`", "\"",
   ];
@@ -136,12 +136,29 @@ describe("参照実装の性質", () => {
     expect(interpreted).toBeGreaterThan(500);
   });
 
-  it("成功したスキームとホストは、パーセントエンコードの16進数を除いて小文字である", () => {
+  it("成功したスキームとホストは、大文字を含まない", () => {
     for (const text of corpus) {
       const r = splitUri(text);
       if (!r.ok) continue;
-      expect(r.value.scheme.replace(/%[0-9A-Fa-f]{2}/gu, "")).not.toMatch(/[A-Z]/u);
-      expect(r.value.host.replace(/%[0-9A-Fa-f]{2}/gu, "")).not.toMatch(/[A-Z]/u);
+      expect(r.value.scheme).not.toMatch(/[A-Z]/u);
+      expect(r.value.host).not.toMatch(/[A-Z]/u);
+    }
+  });
+
+  it("成功したホストは、パーセントエンコードを含まず、ドットで終わらない", () => {
+    for (const text of corpus) {
+      const r = splitUri(text);
+      if (!r.ok) continue;
+      expect(r.value.host, text).not.toContain("%");
+      expect(r.value.host.endsWith("."), text).toBe(false);
+    }
+  });
+
+  it("ホストにパーセントエンコードを含む入力は、すべてのスキームで専用の失敗を返す", () => {
+    for (const scheme of ["http", "https", "com.example.app", "myapp"]) {
+      for (const host of ["%6Cocalhost", "%6clocalhost", "a%2Eb", "%31%32%37.0.0.1", "client.example%2e"]) {
+        expect(splitUri(`${scheme}://${host}/cb`), `${scheme} ${host}`).toEqual({ ok: false, error: "PercentEncodedHost" });
+      }
     }
   });
 

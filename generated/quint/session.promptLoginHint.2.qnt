@@ -30,7 +30,7 @@ module session {
   type Decision = | Decision_NeedsOperation(Operation) | Decision_Ready(AccountId)
   type Authorization = | Authorization_Waiting(PendingState) | Authorization_Granted(Code) | Authorization_Rejected(Failure)
   type ApplicationType = | ApplicationType_Web | ApplicationType_Native
-  type UriError = | UriError_Unparseable | UriError_NotLowercase | UriError_MissingHost
+  type UriError = | UriError_Unparseable | UriError_PercentEncodedHost | UriError_NotLowercase | UriError_TrailingDotHost | UriError_MissingHost
   type UriScheme = str
   type UriHost = str
   type UriPath = str

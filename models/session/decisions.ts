@@ -104,8 +104,32 @@ export const lowercaseSchemeAndHost = defineDecision({
   id: "saniwa/redirect-uri/lowercase-scheme-and-host",
   title: "大文字を含むスキームとホストの redirect_uri を登録で拒否する",
   reason:
-    "RFC 3986 は、スキームとホストが大文字小文字を区別せず、正規形は小文字で、生成する側は小文字を使うべきだとする。照合は文字列で行うため、大文字を含む表記は、同じ送り先を指す小文字の表記と一致しない。saniwa は大文字を小文字に正規化しない。大文字を含む表記を登録できると、同じ送り先を指す2つの登録が別の値として並び、一致しない要求が登録済みのクライアントから出る。このため、スキームかホストに ASCII の大文字を含む URI は、登録で拒否する。パーセントエンコードの16進数 (%4A など) は、RFC 3986 が大文字を勧めるため対象にしない。パスとクエリの大文字も対象にしない。構文として正しい URI の解釈の失敗とは別の失敗の種類として返し、後続の規則は小文字のスキームとホストだけを比べればよいものとする。",
+    "RFC 3986 は、スキームとホストが大文字小文字を区別せず、正規形は小文字で、生成する側は小文字を使うべきだとする。照合は文字列で行うため、大文字を含む表記は、同じ送り先を指す小文字の表記と一致しない。saniwa は大文字を小文字に正規化しない。大文字を含む表記を登録できると、同じ送り先を指す2つの登録が別の値として並び、一致しない要求が登録済みのクライアントから出る。このため、スキームかホストに ASCII の大文字を含む URI は、登録で拒否する。パスとクエリと userinfo の大文字は対象にしない。ホストのパーセントエンコードは、別の判断が拒否する。構文として正しい URI の解釈の失敗とは別の失敗の種類として返し、後続の規則は小文字のスキームとホストだけを比べればよいものとする。",
   relates: [rfc3986SchemeLowercase, rfc3986HostCaseInsensitive, rfc3986HostLowercase],
+});
+
+export const noPercentEncodedHost = defineDecision({
+  id: "saniwa/redirect-uri/no-percent-encoded-host",
+  title: "ホストにパーセントエンコードを含む redirect_uri を、すべてのスキームで拒否する",
+  reason:
+    "ホストのパーセントエンコードは、RFC 3986 の構文では登録名の一部として正しい。しかしブラウザは、復号した名前に接続する。https://%6Cocalhost:8443/callback は、文字列として localhost と異なるため localhost の警告が出ず、https://%43lient.example/callback は、大文字を拒否する規則を回避する。saniwa は復号も正規化もしないため、文字列の比較では、復号した名前と別の URI になり、同じ送り先を指す複数の表記が並ぶ。このため、ホストにパーセントエンコードを含む URI は、すべてのスキームで解釈の失敗として拒否する。国際化ドメイン名は、xn-- で始まる ASCII の表記で登録する。userinfo、パス、クエリ、フラグメントのパーセントエンコードは、今までどおり受け入れる。失敗の種類は、構文の誤りと大文字の誤りとは別に持つ。登録では違反とし、照合では一致としない。",
+  relates: [rfc3986SimpleStringIdentical, rfc3986HostCaseInsensitive],
+});
+
+export const noTrailingDotHost = defineDecision({
+  id: "saniwa/redirect-uri/no-trailing-dot-host",
+  title: "ホストが末尾のドットで終わる redirect_uri を、すべてのスキームで拒否する",
+  reason:
+    "RFC 3986 の構文では、client.example. や localhost. は登録名として正しい。しかしブラウザは、末尾のドットを無視して localhost. を localhost と同じ名前に、127.0.0.1. を 127.0.0.1 に解決する。saniwa は正規化しないため、これらはループバックの表記にも localhost の警告の対象にも当たらず、規則を回避できる。このため、ホストが末尾のドットで終わる URI は、すべてのスキームで解釈の失敗として拒否する。先頭のドット (.localhost) と、途中の空の要素 (a..b) は、末尾のドットを使った規則の回避にならないため、拒否しない。",
+  relates: [rfc3986SimpleStringIdentical, rfc8252LoopbackPort],
+});
+
+export const localhostNamesWarned = defineDecision({
+  id: "saniwa/redirect-uri/localhost-names-warned",
+  title: "末尾の要素が localhost の名前も、localhost と同じ警告として集める",
+  reason:
+    "*.localhost の名前 (app.localhost など) は、localhost の下位の名前として、ブラウザがループバックに解決する場合がある。ホストが localhost と等しいときだけ警告すると、app.localhost で警告を回避できる。saniwa は、ホストをピリオドで区切った最後の要素が localhost のときも、localhost と同じ警告として集める。ネイティブクライアントの http では、これらをループバックの表記に含めないため、登録を拒否する。https と独自スキームでは、ポートの例外の対象にならず、完全一致だけで照合する。",
+  relates: [rfc8252LocalhostDiscouraged, rfc8252LoopbackPort],
 });
 
 export const httpRequiresHost = defineDecision({
@@ -340,6 +364,9 @@ export const decisions = [
   noUserinfo,
   verbatimUri,
   lowercaseSchemeAndHost,
+  noPercentEncodedHost,
+  noTrailingDotHost,
+  localhostNamesWarned,
   httpRequiresHost,
   loopbackLiteralHosts,
   loopbackExceptionHttpOnly,

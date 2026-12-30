@@ -11,7 +11,7 @@ export type UriComponents = {
   readonly fragment: string | undefined;
 };
 
-export type UriFailure = "Unparseable" | "NotLowercase" | "MissingHost";
+export type UriFailure = "Unparseable" | "PercentEncodedHost" | "NotLowercase" | "TrailingDotHost" | "MissingHost";
 
 const unreservedOrSubDelims = "A-Za-z0-9\\-._~!$&'()*+,;=";
 const pctEncoded = "%[0-9A-Fa-f]{2}";
@@ -92,7 +92,7 @@ const splitAuthority = (text: string): Authority | undefined => {
 const withPort = (userinfo: string | undefined, host: string, port: string | undefined): Authority | undefined =>
   port !== undefined && portPattern.test(port) && isPortInRange(port) ? { userinfo, host, port } : undefined;
 
-const hasUppercase = (text: string): boolean => /[A-Z]/u.test(text.replace(/%[0-9A-Fa-f]{2}/gu, ""));
+const hasUppercase = (text: string): boolean => /[A-Z]/u.test(text);
 
 export const splitUri = (text: string): Result<UriComponents, UriFailure> => {
   const colon = text.indexOf(":");
@@ -118,7 +118,9 @@ export const splitUri = (text: string): Result<UriComponents, UriFailure> => {
   const authority: Authority | undefined = hasAuthority ? splitAuthority(authorityText) : { userinfo: undefined, host: "", port: undefined };
   if (authority === undefined) return Result.err("Unparseable");
 
+  if (authority.host.includes("%")) return Result.err("PercentEncodedHost");
   if (hasUppercase(scheme) || hasUppercase(authority.host)) return Result.err("NotLowercase");
+  if (authority.host.endsWith(".")) return Result.err("TrailingDotHost");
   if ((scheme === "http" || scheme === "https") && (!hasAuthority || authority.host === "")) return Result.err("MissingHost");
   return Result.ok({ scheme, hasAuthority, ...authority, path, query, fragment });
 };

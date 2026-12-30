@@ -40,7 +40,7 @@ module session {
   type Issuance = { request: RequestId, account: AccountId, code: CodeId, authTime: int, at: int, hadSession: bool, authenticatedAt: Option_Int }
   type Grant = { code: CodeId, token: TokenId, client: ClientId, redirectUri: RedirectUri, verifier: CodeVerifier, at: int }
   type ApplicationType = | ApplicationType_Web | ApplicationType_Native
-  type UriError = | UriError_Unparseable | UriError_NotLowercase | UriError_MissingHost
+  type UriError = | UriError_Unparseable | UriError_PercentEncodedHost | UriError_NotLowercase | UriError_TrailingDotHost | UriError_MissingHost
   type UriScheme = str
   type UriHost = str
   type UriPath = str
@@ -113,6 +113,13 @@ module session {
   // スキームをピリオドで区切った要素の数を返す
   // Quint 向けの抽象で置換 (具体定義は DSL に保持)
   pure def schemeLabelCount(scheme: UriScheme): int = if ((scheme == "scheme_custom")) 3 else if (((scheme == "scheme_https") or (scheme == "scheme_http"))) 1 else 0
+  
+  // ホストをピリオドで区切った最後の要素が localhost か判定する
+  // Quint 向けの抽象で置換 (具体定義は DSL に保持)
+  // 制約 session/redirect-uri/localhost-name: ホストの最後の要素が localhost である
+  //   出典: rfc8252/loopback/localhost-discouraged RFC 8252 8.3 (NOT RECOMMENDED)
+  //   出典: saniwa/redirect-uri/localhost-names-warned 設計判断
+  pure def isLocalhostName(host: UriHost): bool = (host == "host_localhost")
   
   // 登録内容の application_type を返す。省略されていれば web とする
   // 制約 session/registration/application-type-default: application_type が省略されていれば web とする
@@ -211,11 +218,12 @@ module session {
   //   出典: rfc8252/private-use-scheme/reverse-domain RFC 8252 7.1 (MUST)
   //   出典: oidc-dcr/application-type/native-extra-constraints OpenID Connect Dynamic Client Registration 1.0 2 (MAY)
   //   出典: oidc-core/redirect-uri/alternate-scheme OpenID Connect Core 1.0 3.1.2.1 (MAY)
-  // 制約 session/registration/native-localhost-warned: ネイティブクライアントの redirect_uri は localhost をホストにしない。推奨されないが許す
+  // 制約 session/registration/native-localhost-warned: ネイティブクライアントの redirect_uri は、localhost か、末尾の要素が localhost の名前をホストにしない。推奨されないが許す
   //   出典: rfc8252/loopback/localhost-discouraged RFC 8252 8.3 (NOT RECOMMENDED)
   //   出典: saniwa/redirect-uri/localhost-allowed-with-warning 設計判断
+  //   出典: saniwa/redirect-uri/localhost-names-warned 設計判断
   pure def redirectUriFindings(applicationType: ApplicationType, uri: RedirectUri): RegistrationFindings = match parseRedirectUri(uri) {
-    | Result_UriParts_UriError_Ok(parts) => { violations: (if ((parts.fragment == Option_UriFragment_None)) Set() else Set(RegistrationRule_NoFragment)).union(if ((parts.userinfo == Option_UriUserinfo_None)) Set() else Set(RegistrationRule_NoUserinfo)).union(if (((applicationType == ApplicationType_Web) implies (parts.scheme != "scheme_http"))) Set() else Set(RegistrationRule_WebNoHttp)).union(if (((applicationType == ApplicationType_Web) implies ((parts.scheme == "scheme_https") or (parts.scheme == "scheme_http")))) Set() else Set(RegistrationRule_WebNoCustomScheme)).union(if (((applicationType == ApplicationType_Native) implies ((parts.scheme != "scheme_http") or loopbackHosts.contains(parts.host)))) Set() else Set(RegistrationRule_NativeHttpLoopbackOnly)).union(if (((applicationType == ApplicationType_Native) implies (((parts.scheme == "scheme_https") or (parts.scheme == "scheme_http")) or (schemeLabelCount(parts.scheme) > 1)))) Set() else Set(RegistrationRule_NativeSchemeHasPeriod)), warnings: if (((applicationType == ApplicationType_Native) implies (parts.host != "host_localhost"))) Set() else Set(RegistrationRule_NativeLocalhostWarned), unevaluated: Set() }
+    | Result_UriParts_UriError_Ok(parts) => { violations: (if ((parts.fragment == Option_UriFragment_None)) Set() else Set(RegistrationRule_NoFragment)).union(if ((parts.userinfo == Option_UriUserinfo_None)) Set() else Set(RegistrationRule_NoUserinfo)).union(if (((applicationType == ApplicationType_Web) implies (parts.scheme != "scheme_http"))) Set() else Set(RegistrationRule_WebNoHttp)).union(if (((applicationType == ApplicationType_Web) implies ((parts.scheme == "scheme_https") or (parts.scheme == "scheme_http")))) Set() else Set(RegistrationRule_WebNoCustomScheme)).union(if (((applicationType == ApplicationType_Native) implies ((parts.scheme != "scheme_http") or loopbackHosts.contains(parts.host)))) Set() else Set(RegistrationRule_NativeHttpLoopbackOnly)).union(if (((applicationType == ApplicationType_Native) implies (((parts.scheme == "scheme_https") or (parts.scheme == "scheme_http")) or (schemeLabelCount(parts.scheme) > 1)))) Set() else Set(RegistrationRule_NativeSchemeHasPeriod)), warnings: if (((applicationType == ApplicationType_Native) implies not(isLocalhostName(parts.host)))) Set() else Set(RegistrationRule_NativeLocalhostWarned), unevaluated: Set() }
     | Result_UriParts_UriError_Err(_) => { violations: Set(RegistrationRule_UriInterpretable), warnings: Set(), unevaluated: Set(RegistrationRule_NoFragment).union(Set(RegistrationRule_NoUserinfo)).union(if ((applicationType == ApplicationType_Web)) Set(RegistrationRule_WebNoHttp) else Set()).union(if ((applicationType == ApplicationType_Web)) Set(RegistrationRule_WebNoCustomScheme) else Set()).union(if ((applicationType == ApplicationType_Native)) Set(RegistrationRule_NativeHttpLoopbackOnly) else Set()).union(if ((applicationType == ApplicationType_Native)) Set(RegistrationRule_NativeSchemeHasPeriod) else Set()).union(if ((applicationType == ApplicationType_Native)) Set(RegistrationRule_NativeLocalhostWarned) else Set()) }
   }
   

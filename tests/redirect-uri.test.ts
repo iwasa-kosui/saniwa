@@ -135,10 +135,48 @@ describe("登録時の規則: クライアントの種別と URI のスキーム
     expect(findingsOf("Native", ["http://LOCALHOST:8080/callback"]).violations).toEqual([reg("uri-interpretable")]);
   });
 
-  it("パス、クエリ、パーセントエンコードの16進数の大文字は、拒否しない", () => {
+  it("パス、クエリ、userinfo のパーセントエンコードと大文字は、拒否しない", () => {
     expect(findingsOf("Web", ["https://client.example/Callback?A=1"]).violations).toEqual([]);
-    expect(findingsOf("Web", ["https://client.example/a%2Fb"]).violations).toEqual([]);
-    expect(findingsOf("Web", ["https://%4Alient.example/callback"]).violations).toEqual([]);
+    expect(findingsOf("Web", ["https://client.example/a%2Fb?x=%4A#"]).violations).toEqual([reg("no-fragment")]);
+    expect(findingsOf("Web", ["https://client.example/a%2Fb?x=%4A"]).violations).toEqual([]);
+    expect(findingsOf("Web", ["https://user%40x@client.example/callback"]).violations).toEqual([reg("no-userinfo")]);
+  });
+
+  it("ホストにパーセントエンコードを含む URI は、すべてのスキームで拒否する", () => {
+    for (const uri of [
+      "https://%6Cocalhost:8443/callback",
+      "https://%43lient.example/callback",
+      "https://%63lient.example/callback",
+      "http://%31%32%37.0.0.1:8080/callback",
+      "https://client.example%2e/callback",
+    ]) {
+      for (const declared of ["Web", "Native"] as const) expect(findingsOf(declared, [uri]).violations, `${declared} ${uri}`).toEqual([reg("uri-interpretable")]);
+    }
+    expect(findingsOf("Native", ["com.example.app://%6cocalhost/callback"]).violations).toEqual([reg("uri-interpretable")]);
+  });
+
+  it("ホストが末尾のドットで終わる URI は、すべてのスキームで拒否する", () => {
+    for (const uri of ["https://client.example./callback", "https://localhost.:8443/callback", "http://127.0.0.1./callback", "https://./callback"]) {
+      for (const declared of ["Web", "Native"] as const) expect(findingsOf(declared, [uri]).violations, `${declared} ${uri}`).toEqual([reg("uri-interpretable")]);
+    }
+    expect(findingsOf("Native", ["com.example.app://localhost./callback"]).violations).toEqual([reg("uri-interpretable")]);
+  });
+
+  it("native は、末尾が localhost の名前も、localhost と同じ警告として集める。web は警告の対象にしない", () => {
+    for (const uri of ["https://app.localhost/callback", "https://localhost/callback", "https://.localhost/callback"]) {
+      const f = findingsOf("Native", [uri]);
+      expect(f.violations, uri).toEqual([]);
+      expect(f.warnings, uri).toEqual([reg("native-localhost-warned")]);
+    }
+    expect(findingsOf("Native", ["https://localhost.evil.example/callback"]).warnings).toEqual([]);
+    expect(findingsOf("Native", ["https://notlocalhost/callback"]).warnings).toEqual([]);
+    expect(findingsOf("Web", ["https://app.localhost/callback"])).toEqual({ violations: [], warnings: [], unevaluated: [] });
+  });
+
+  it("native の http は、localhost の下位の名前を、ループバックとして扱わない", () => {
+    const f = findingsOf("Native", ["http://app.localhost:8080/callback"]);
+    expect(f.violations).toEqual([reg("native-http-loopback-only")]);
+    expect(f.warnings).toEqual([reg("native-localhost-warned")]);
   });
 
   it("元の文字列のまま解釈できる正しい URI は、拒否しない", () => {
@@ -398,6 +436,15 @@ describe("照合の規則: 具体的な文字列", () => {
     expect(matches("Web", "https://client.example/callback", "https://CLIENT.example/callback")).toBe(false);
   });
 
+  it("紛らわしい URI は、一致としない: ホストのパーセントエンコードと末尾のドット", () => {
+    expect(matches("Native", "http://localhost:8080/callback", "http://%6Cocalhost:9090/callback")).toBe(false);
+    expect(matches("Native", "http://localhost:8080/callback", "http://localhost.:9090/callback")).toBe(false);
+    expect(matches("Native", loopback, "http://127.0.0.1.:9090/callback")).toBe(false);
+    expect(matches("Native", "http://localhost:8080/callback", "http://app.localhost:9090/callback")).toBe(false);
+    expect(matches("Web", "https://client.example/callback", "https://client.example./callback")).toBe(false);
+    expect(matches("Web", "https://client.example/callback", "https://%63lient.example/callback")).toBe(false);
+  });
+
   it("紛らわしい URI は、一致としない: パーセントエンコード", () => {
     expect(matches("Native", loopback, "http://127.0.0.1:9090/%63allback")).toBe(false);
     expect(matches("Native", loopback, "http://127.0.0.1:9090/callbac%6B")).toBe(false);
@@ -524,6 +571,8 @@ describe("URI の解釈", () => {
     expect(parse("HTTP://127.0.0.1/cb")).toEqual(tag("Err", tag("NotLowercase")));
     expect(parse("http://[::FFFF]/cb")).toEqual(tag("Err", tag("NotLowercase")));
     expect(parse("https:/cb")).toEqual(tag("Err", tag("MissingHost")));
+    expect(parse("https://%6Cocalhost/cb")).toEqual(tag("Err", tag("PercentEncodedHost")));
+    expect(parse("https://localhost./cb")).toEqual(tag("Err", tag("TrailingDotHost")));
   });
 
   it("正規化しない。パスの無い URI、既定のポートの明示、別表記の IPv6 は、そのまま部品に残る", () => {

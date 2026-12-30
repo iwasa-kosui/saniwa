@@ -41,6 +41,7 @@ import {
   ClientRegistration,
   RedirectUri,
   registrationKit,
+  HostLabel,
   SchemeLabel,
   UriError,
   UriHost,
@@ -158,15 +159,17 @@ export const interpretUri = extern1Failing(
   {
     name: "interpretUri",
     summary:
-      "redirect_uri を、スキーム、権限部の有無、userinfo、ホスト、ポート、パス、クエリ、フラグメントに分ける。構文に合わないか、スキームかホストに大文字を含むか、http と https でホストが無ければ、失敗を返す",
+      "redirect_uri を、スキーム、権限部の有無、userinfo、ホスト、ポート、パス、クエリ、フラグメントに分ける。構文に合わないか、ホストがパーセントエンコードを含むか、スキームかホストに大文字を含むか、ホストが末尾のドットで終わるか、http と https でホストが無ければ、失敗を返す",
     runtime: "std.uri.parse",
     constraint: {
       id: "session/redirect-uri/interpret",
-      title: "redirect_uri を元の文字列の部分文字列に分ける。構文に合わない文字列と、小文字でないスキームとホストと、ホストの無い http は失敗とする",
+      title: "redirect_uri を元の文字列の部分文字列に分ける。構文に合わない文字列と、パーセントエンコードを含むホストと、小文字でないスキームとホストと、末尾のドットで終わるホストと、ホストの無い http は失敗とする",
       basis: [
         byDecision(dec.uriParts),
         byDecision(dec.verbatimUri),
         byDecision(dec.lowercaseSchemeAndHost),
+        byDecision(dec.noPercentEncodedHost),
+        byDecision(dec.noTrailingDotHost),
         byDecision(dec.httpRequiresHost),
       ],
     },
@@ -198,6 +201,14 @@ export const interpretUri = extern1Failing(
           text: "角括弧で始まらないホストは、unreserved、sub-delims、パーセントエンコードだけから成る登録名とし、空でもよい。IPv4 の別表記 (127.1、2130706433、0x7f.0.0.1、127.000.000.001) は登録名として扱い、変えない。ホストとポートは最初の : で分ける。: が2つ以上あれば Unparseable を返す。",
         },
         {
+          id: "host-percent-encoding",
+          text: "ホストにパーセントエンコード (% とそれに続く2桁) を含めば、すべてのスキームで PercentEncodedHost を返す。ホストを復号しない。% の後に16進数が2桁続かない入力は、この条項でなく Unparseable を返す。userinfo、パス、クエリ、フラグメントのパーセントエンコードは、この条項の対象にせず、受け入れて変えない。国際化ドメイン名は、xn-- で始まる ASCII の表記で受け入れる。",
+        },
+        {
+          id: "host-trailing-dot",
+          text: "ホストが . で終わる (localhost.、127.0.0.1.、client.example.、. だけ) 場合は、すべてのスキームで TrailingDotHost を返す。ホストの先頭のドット (.localhost) と、途中の空の要素 (a..b) は、この条項の対象にせず、受け入れて変えない。IP リテラルの後ろにドットを続けた入力は、構文に合わないため Unparseable を返す。",
+        },
+        {
           id: "host-literal",
           text: "[ で始まるホストは、対応する ] までを IP リテラルとし、角括弧を含めてホストとする。中身は RFC 3986 の IPv6address (:: による省略は1回まで、16進数は1桁から4桁、末尾に IPv4address を置ける) か IPvFuture でなければならない。違えば、] の後に : 以外の文字が続く場合も、Unparseable を返す。ゾーン ID は受け入れない。IPv6 の別表記 (0:0:0:0:0:0:0:1、::0001) は、変えずに返す。",
         },
@@ -211,7 +222,7 @@ export const interpretUri = extern1Failing(
         },
         {
           id: "lowercase",
-          text: "スキームかホストに ASCII の大文字を含めば NotLowercase を返す。IPv6 の16進数と IPvFuture の v も対象とする。パーセントエンコードの16進数 (%4A など) は対象にしない。パス、クエリ、フラグメント、userinfo の大文字は対象にしない。大文字を小文字に変えない。",
+          text: "スキームかホストに ASCII の大文字を含めば NotLowercase を返す。IPv6 の16進数と IPvFuture の v も対象とする。パス、クエリ、フラグメント、userinfo の大文字と、userinfo とパスのパーセントエンコードの16進数 (%4A など) は対象にしない。大文字を小文字に変えない。",
         },
         {
           id: "http-host",
@@ -219,7 +230,7 @@ export const interpretUri = extern1Failing(
         },
         {
           id: "failure-order",
-          text: "複数の失敗が当てはまるときは、Unparseable、NotLowercase、MissingHost の順に優先して返す。構文に合わない入力には、他の2つを返さない。",
+          text: "複数の失敗が当てはまるときは、Unparseable、PercentEncodedHost、NotLowercase、TrailingDotHost、MissingHost の順に優先して返す。構文に合わない入力には、他の4つを返さない。",
         },
       ],
     },
@@ -256,6 +267,22 @@ export const schemeLabelCount = fn1(
   param("scheme", UriScheme),
   intT,
   (scheme) => split(scheme, ".", SchemeLabel).listFold(int(0), "count", "label", (count) => count.add(int(1))),
+);
+
+export const isLocalhostName = fn1(
+  spec("isLocalhostName", "ホストをピリオドで区切った最後の要素が localhost か判定する"),
+  param("host", UriHost),
+  boolT,
+  (host) =>
+    split(host, ".", HostLabel).listFold(bool(false), "found", "label", (_found, label) =>
+      constraint(
+        {
+          id: "session/redirect-uri/localhost-name",
+          title: "ホストの最後の要素が localhost である",
+          basis: [applies(rq.rfc8252LocalhostDiscouraged), byDecision(dec.localhostNamesWarned)],
+        },
+        label.eq(HostLabel.lit("localhost")),
+      )),
 );
 
 export const effectiveApplicationType = fn1(
@@ -529,12 +556,12 @@ export const redirectUriFindings = ruleFn2(
             appliesWhen: isNative,
             constraint: {
               id: "session/registration/native-localhost-warned",
-              title: "ネイティブクライアントの redirect_uri は localhost をホストにしない。推奨されないが許す",
-              basis: [applies(rq.rfc8252LocalhostDiscouraged), byDecision(dec.localhostWarned)],
+              title: "ネイティブクライアントの redirect_uri は、localhost か、末尾の要素が localhost の名前をホストにしない。推奨されないが許す",
+              basis: [applies(rq.rfc8252LocalhostDiscouraged), byDecision(dec.localhostWarned), byDecision(dec.localhostNamesWarned)],
             },
             field: "redirectUris",
             severity: "warning",
-            holds: parts.get("host").neq(UriHost.lit("localhost")),
+            holds: isLocalhostName.call(parts.get("host")).not(),
           },
         ],
       }),
@@ -579,6 +606,7 @@ export const redirectUriFns = [
   uriExactMatch,
   parseRedirectUri,
   schemeLabelCount,
+  isLocalhostName,
   effectiveApplicationType,
   isHttpLoopbackUri,
   uriPartsEqualExceptPort,

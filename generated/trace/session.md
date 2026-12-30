@@ -1,8 +1,8 @@
 # session: 規格の要求と制約の対応
 
 - 形式: saniwa-trace/2
-- ハッシュ: sha256:67f61708cfdb79a93e9f8e9fe14d0c52baabe9283fe55ca34200e2a69142d471
-- 要求 118 件、設計判断 40 件、制約 125 件、不変条件 19 件、変異 25 件
+- ハッシュ: sha256:2c7f0abe86961f36bb7fbf0ad80a33a014c30e7b3740c59d4646c5a1274db7d1
+- 要求 118 件、設計判断 43 件、制約 128 件、不変条件 19 件、変異 25 件
 - 引用は、原文を取得して照合した結果を quoteVerified に記録している
 
 ## 要求
@@ -1641,7 +1641,8 @@
 - 節: 8.3 https://www.rfc-editor.org/rfc/rfc8252.html#section-8.3
 - 引用: the use of localhost is NOT RECOMMENDED (原文を取得して照合した)
 - 適用する制約:
-  - session/registration/native-localhost-warned ネイティブクライアントの redirect_uri は localhost をホストにしない。推奨されないが許す [条件、関数 redirectUriFindings]。要求どおりに適用する
+  - session/redirect-uri/localhost-name ホストの最後の要素が localhost である [条件、関数 isLocalhostName]。要求どおりに適用する
+  - session/registration/native-localhost-warned ネイティブクライアントの redirect_uri は、localhost か、末尾の要素が localhost の名前をホストにしない。推奨されないが許す [条件、関数 redirectUriFindings]。要求どおりに適用する
 - 確認する不変条件:
   - なし
 - 検出する変異:
@@ -2033,6 +2034,7 @@
 
 - 理由: Quint は URI の解釈を直接表せないため、検査には代表の redirect_uri と、その部品 (スキーム、ホスト、ポート、パス、クエリ) の対応表を使う。対応表が参照実装の解釈と一致することは、モデル検査の外で検証する。
 - 根拠にする制約:
+  - session/model/localhost-name-table localhost の名前の判定を、ホストの代表値の対応表に置き換える
   - session/model/scheme-label-count-table スキームの要素の数を、代表値の対応表に置き換える
   - session/model/uri-fragment-representatives URI のフラグメントを代表値で検査する
   - session/model/uri-host-representatives URI のホストを代表値で検査する
@@ -2122,7 +2124,7 @@
 
 - 理由: https:/callback や https:///callback は、RFC 3986 の構文では正しい URI である。しかし http と https の URI は、権限部のホストが送り先を決める。ホストが無いと、ループバックの判定とポートの照合の対象が定まらず、利用者のブラウザが別の送り先に読み替える恐れがある。saniwa は、http と https で権限部かホストが無い URI を、解釈できない URI として拒否する。独自スキームは、権限部やホストが無くてもよい。
 - 根拠にする制約:
-  - session/redirect-uri/interpret redirect_uri を元の文字列の部分文字列に分ける。構文に合わない文字列と、小文字でないスキームとホストと、ホストの無い http は失敗とする
+  - session/redirect-uri/interpret redirect_uri を元の文字列の部分文字列に分ける。構文に合わない文字列と、パーセントエンコードを含むホストと、小文字でないスキームとホストと、末尾のドットで終わるホストと、ホストの無い http は失敗とする
   - session/registration/uri-interpretable redirect_uri は、絶対 URI として解釈でき、スキームとホストが小文字で、http と https ではホストを持つ
 - 根拠にする不変条件:
   - なし
@@ -2132,7 +2134,17 @@
 - 理由: RFC 8252 の 8.3 は localhost の使用を NOT RECOMMENDED とし、OpenID Connect Core 1.0 の 3.1.2.1 と OpenID Connect Dynamic Client Registration 1.0 の 2 は localhost を明示的に認める。推奨しないが認められているため、saniwa は登録を拒否せず、違反と区別した警告として集める。
 - 関係する要求: oidc-core/redirect-uri/native-http、oidc-dcr/application-type/native-schemes、rfc8252/loopback/localhost-discouraged
 - 根拠にする制約:
-  - session/registration/native-localhost-warned ネイティブクライアントの redirect_uri は localhost をホストにしない。推奨されないが許す
+  - session/registration/native-localhost-warned ネイティブクライアントの redirect_uri は、localhost か、末尾の要素が localhost の名前をホストにしない。推奨されないが許す
+- 根拠にする不変条件:
+  - なし
+
+### saniwa/redirect-uri/localhost-names-warned: 末尾の要素が localhost の名前も、localhost と同じ警告として集める
+
+- 理由: *.localhost の名前 (app.localhost など) は、localhost の下位の名前として、ブラウザがループバックに解決する場合がある。ホストが localhost と等しいときだけ警告すると、app.localhost で警告を回避できる。saniwa は、ホストをピリオドで区切った最後の要素が localhost のときも、localhost と同じ警告として集める。ネイティブクライアントの http では、これらをループバックの表記に含めないため、登録を拒否する。https と独自スキームでは、ポートの例外の対象にならず、完全一致だけで照合する。
+- 関係する要求: rfc8252/loopback/any-port、rfc8252/loopback/localhost-discouraged
+- 根拠にする制約:
+  - session/redirect-uri/localhost-name ホストの最後の要素が localhost である
+  - session/registration/native-localhost-warned ネイティブクライアントの redirect_uri は、localhost か、末尾の要素が localhost の名前をホストにしない。推奨されないが許す
 - 根拠にする不変条件:
   - なし
 
@@ -2170,10 +2182,10 @@
 
 ### saniwa/redirect-uri/lowercase-scheme-and-host: 大文字を含むスキームとホストの redirect_uri を登録で拒否する
 
-- 理由: RFC 3986 は、スキームとホストが大文字小文字を区別せず、正規形は小文字で、生成する側は小文字を使うべきだとする。照合は文字列で行うため、大文字を含む表記は、同じ送り先を指す小文字の表記と一致しない。saniwa は大文字を小文字に正規化しない。大文字を含む表記を登録できると、同じ送り先を指す2つの登録が別の値として並び、一致しない要求が登録済みのクライアントから出る。このため、スキームかホストに ASCII の大文字を含む URI は、登録で拒否する。パーセントエンコードの16進数 (%4A など) は、RFC 3986 が大文字を勧めるため対象にしない。パスとクエリの大文字も対象にしない。構文として正しい URI の解釈の失敗とは別の失敗の種類として返し、後続の規則は小文字のスキームとホストだけを比べればよいものとする。
+- 理由: RFC 3986 は、スキームとホストが大文字小文字を区別せず、正規形は小文字で、生成する側は小文字を使うべきだとする。照合は文字列で行うため、大文字を含む表記は、同じ送り先を指す小文字の表記と一致しない。saniwa は大文字を小文字に正規化しない。大文字を含む表記を登録できると、同じ送り先を指す2つの登録が別の値として並び、一致しない要求が登録済みのクライアントから出る。このため、スキームかホストに ASCII の大文字を含む URI は、登録で拒否する。パスとクエリと userinfo の大文字は対象にしない。ホストのパーセントエンコードは、別の判断が拒否する。構文として正しい URI の解釈の失敗とは別の失敗の種類として返し、後続の規則は小文字のスキームとホストだけを比べればよいものとする。
 - 関係する要求: rfc3986/host/case-insensitive、rfc3986/host/lowercase-producers、rfc3986/scheme/lowercase-canonical
 - 根拠にする制約:
-  - session/redirect-uri/interpret redirect_uri を元の文字列の部分文字列に分ける。構文に合わない文字列と、小文字でないスキームとホストと、ホストの無い http は失敗とする
+  - session/redirect-uri/interpret redirect_uri を元の文字列の部分文字列に分ける。構文に合わない文字列と、パーセントエンコードを含むホストと、小文字でないスキームとホストと、末尾のドットで終わるホストと、ホストの無い http は失敗とする
   - session/registration/uri-interpretable redirect_uri は、絶対 URI として解釈でき、スキームとホストが小文字で、http と https ではホストを持つ
 - 根拠にする不変条件:
   - なし
@@ -2196,6 +2208,24 @@
 - 根拠にする不変条件:
   - session/invariant/web-secure-scheme web のクライアントに、https 以外のスキーム (http と独自スキーム) の redirect_uri でコードを発行しない
 
+### saniwa/redirect-uri/no-percent-encoded-host: ホストにパーセントエンコードを含む redirect_uri を、すべてのスキームで拒否する
+
+- 理由: ホストのパーセントエンコードは、RFC 3986 の構文では登録名の一部として正しい。しかしブラウザは、復号した名前に接続する。https://%6Cocalhost:8443/callback は、文字列として localhost と異なるため localhost の警告が出ず、https://%43lient.example/callback は、大文字を拒否する規則を回避する。saniwa は復号も正規化もしないため、文字列の比較では、復号した名前と別の URI になり、同じ送り先を指す複数の表記が並ぶ。このため、ホストにパーセントエンコードを含む URI は、すべてのスキームで解釈の失敗として拒否する。国際化ドメイン名は、xn-- で始まる ASCII の表記で登録する。userinfo、パス、クエリ、フラグメントのパーセントエンコードは、今までどおり受け入れる。失敗の種類は、構文の誤りと大文字の誤りとは別に持つ。登録では違反とし、照合では一致としない。
+- 関係する要求: rfc3986/comparison/simple-string-identical、rfc3986/host/case-insensitive
+- 根拠にする制約:
+  - session/redirect-uri/interpret redirect_uri を元の文字列の部分文字列に分ける。構文に合わない文字列と、パーセントエンコードを含むホストと、小文字でないスキームとホストと、末尾のドットで終わるホストと、ホストの無い http は失敗とする
+- 根拠にする不変条件:
+  - なし
+
+### saniwa/redirect-uri/no-trailing-dot-host: ホストが末尾のドットで終わる redirect_uri を、すべてのスキームで拒否する
+
+- 理由: RFC 3986 の構文では、client.example. や localhost. は登録名として正しい。しかしブラウザは、末尾のドットを無視して localhost. を localhost と同じ名前に、127.0.0.1. を 127.0.0.1 に解決する。saniwa は正規化しないため、これらはループバックの表記にも localhost の警告の対象にも当たらず、規則を回避できる。このため、ホストが末尾のドットで終わる URI は、すべてのスキームで解釈の失敗として拒否する。先頭のドット (.localhost) と、途中の空の要素 (a..b) は、末尾のドットを使った規則の回避にならないため、拒否しない。
+- 関係する要求: rfc3986/comparison/simple-string-identical、rfc8252/loopback/any-port
+- 根拠にする制約:
+  - session/redirect-uri/interpret redirect_uri を元の文字列の部分文字列に分ける。構文に合わない文字列と、パーセントエンコードを含むホストと、小文字でないスキームとホストと、末尾のドットで終わるホストと、ホストの無い http は失敗とする
+- 根拠にする不変条件:
+  - なし
+
 ### saniwa/redirect-uri/no-userinfo: userinfo を含む redirect_uri を許さない
 
 - 理由: userinfo (user:password@ の部分) を含む URI は、ホストを読み誤らせるために使える (例は http://127.0.0.1@attacker.example/ で、ホストは attacker.example になる)。RFC 3986 の 3.2.1 と RFC 9110 の 4.2.4 は、userinfo の user:password の形式を deprecated とする。RFC 9110 の 4.2.4 は、http と https の URI を生成する送信者に userinfo を MUST NOT で禁じ、受信者に userinfo の存在を誤りとして扱うことを SHOULD で求める。送信者への禁止は OP に課す要求ではないが、受信者への要求は、OP が redirect_uri を受け取る立場に当てはまる。saniwa は、登録時に userinfo を含む URI を拒否し、照合では userinfo を含む URI を一致とみなさない。
@@ -2210,9 +2240,10 @@
 
 - 理由: redirect_uri の規則は、文字列の前方一致や正規表現で判定せず、解釈した部品 (スキーム、権限部の有無、userinfo、ホスト、ポート、パス、クエリ、フラグメント) で判定する。解釈は外部関数に委ね、失敗を返せるものとする。
 - 根拠にする制約:
-  - session/redirect-uri/interpret redirect_uri を元の文字列の部分文字列に分ける。構文に合わない文字列と、小文字でないスキームとホストと、ホストの無い http は失敗とする
+  - session/redirect-uri/interpret redirect_uri を元の文字列の部分文字列に分ける。構文に合わない文字列と、パーセントエンコードを含むホストと、小文字でないスキームとホストと、末尾のドットで終わるホストと、ホストの無い http は失敗とする
   - session/uri-parts/fragment URI のフラグメントは ASCII の文字列である
   - session/uri-parts/host URI のホストは ASCII の文字列である
+  - session/uri-parts/host-label ホストを区切った要素は ASCII の文字列である
   - session/uri-parts/path URI のパスは ASCII の文字列である
   - session/uri-parts/port URI のポートは ASCII の文字列である
   - session/uri-parts/query URI のクエリは ASCII の文字列である
@@ -2228,7 +2259,7 @@
 - 関係する要求: rfc3986/comparison/simple-string-codepoint、rfc3986/comparison/simple-string-identical
 - 根拠にする制約:
   - session/redirect-uri/equal-except-port ポート以外の部品がすべて一致し、userinfo もフラグメントも含まない
-  - session/redirect-uri/interpret redirect_uri を元の文字列の部分文字列に分ける。構文に合わない文字列と、小文字でないスキームとホストと、ホストの無い http は失敗とする
+  - session/redirect-uri/interpret redirect_uri を元の文字列の部分文字列に分ける。構文に合わない文字列と、パーセントエンコードを含むホストと、小文字でないスキームとホストと、末尾のドットで終わるホストと、ホストの無い http は失敗とする
   - session/redirect-uri/interpretation 解釈できない redirect_uri は、失敗として返す
   - session/redirect-uri/unparseable-no-match 解釈できない redirect_uri は、ループバックにも、ポート以外が一致するものにも当たらない
   - session/registration/uri-interpretable redirect_uri は、絶対 URI として解釈でき、スキームとホストが小文字で、http と https ではホストを持つ
@@ -2322,7 +2353,7 @@
   - session/registration/web-no-custom-scheme web クライアントは独自スキームの redirect_uri を登録しない [WebNoCustomScheme、対象の項目 redirectUris、違反、前提に依存]
   - session/registration/native-http-loopback-only ネイティブクライアントの http の redirect_uri は、ループバックのホストに限る [NativeHttpLoopbackOnly、対象の項目 redirectUris、違反、前提に依存]
   - session/registration/native-scheme-has-period ネイティブクライアントの独自スキームは、ピリオドを含む [NativeSchemeHasPeriod、対象の項目 redirectUris、違反、前提に依存]
-  - session/registration/native-localhost-warned ネイティブクライアントの redirect_uri は localhost をホストにしない。推奨されないが許す [NativeLocalhostWarned、対象の項目 redirectUris、警告、前提に依存]
+  - session/registration/native-localhost-warned ネイティブクライアントの redirect_uri は、localhost か、末尾の要素が localhost の名前をホストにしない。推奨されないが許す [NativeLocalhostWarned、対象の項目 redirectUris、警告、前提に依存]
 
 ### registrationFindings
 
