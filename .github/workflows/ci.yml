@@ -63,6 +63,10 @@ jobs:
             setup: |
               echo "GOTOOLCHAIN=go1.27.5" >> "$GITHUB_ENV"
               go version
+          - language: java
+            setup: |
+              echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+              echo "$JAVA_HOME_21_X64/bin" >> "$GITHUB_PATH"
           - language: rust
             setup: |
               rustup toolchain install 1.100.1 --profile minimal --component rustfmt

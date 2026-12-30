@@ -218,6 +218,15 @@ describe("要素ごとの保存先", () => {
     expect((await exchange(providerOf(entryStore(db, { settings })), code)).outcome.kind).toBe("Applied");
   });
 
+  it("集合や Map を丸ごと置き換えると、読み込んでいなかった古い要素も消す", async () => {
+    const db = open(":memory:");
+    const store = entryStore(db, { settings });
+    const sessionsOf = (id: s.BrowserId, account: s.AccountId) => $.ValueMap.of([id, $.ValueMap.of([account, $.int(1)] as const)] as const);
+    await seed(store, (state) => s.SessionState.of({ ...state, accounts: $.ValueSet.of(alice), sessions: sessionsOf(browser, alice) }));
+    await seed(store, (state) => s.SessionState.of({ ...state, accounts: $.ValueSet.of(bob), sessions: sessionsOf(s.BrowserId.from("other"), bob) }));
+    expect(await dump(db)).toEqual(['accounts "bob" true', 'sessions "other" [["bob",1]]']);
+  });
+
   it("壊れた値を読まずに失敗する", async () => {
     const db = open(":memory:");
     await db.transaction((tx) => tx.write("codes", JSON.stringify("code"), JSON.stringify({ account: "alice" })));

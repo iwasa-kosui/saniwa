@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { emitGo } from "../emit/go/emit.ts";
+import { emitJava } from "../emit/java/emit.ts";
 import { emitRust } from "../emit/rust/emit.ts";
 import { emitTypeScript } from "../emit/typescript/emit.ts";
 import type { Module } from "../ir/ir.ts";
@@ -39,6 +40,7 @@ const filesOf = (emit: EmitFiles): Emit => (m) => Result.map(emit(m, implementat
 export const implementations = {
   typescript: { name: "TypeScript", target: "typescript", emit: typescript, kept: [] },
   go: { name: "Go", target: "go", emit: filesOf(emitGo), kept: [] },
+  java: { name: "Java", target: "java", emit: filesOf(emitJava), kept: [] },
   rust: { name: "Rust", target: "rust", emit: filesOf(emitRust), kept: ["target"] },
 } as const satisfies Readonly<Record<string, Implementation>>;
 

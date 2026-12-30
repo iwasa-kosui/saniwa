@@ -1,0 +1,60 @@
+// DSL から生成した。手で編集しない。DSL を変更し、pnpm gen で再生成する。
+package saniwa.session;
+
+import java.util.Objects;
+import saniwa.runtime.Option;
+import saniwa.runtime.ValueSet;
+
+public record AuthRequest(
+  BrowserId browser,
+  ClientId client,
+  RedirectUri redirectUri,
+  ValueSet<Prompt> prompts,
+  Option<Duration> maxAge,
+  Option<AccountId> idTokenHint,
+  Option<CodeChallenge> codeChallenge,
+  RequestState state
+) {
+  public AuthRequest {
+    Objects.requireNonNull(browser, "browser");
+    Objects.requireNonNull(client, "client");
+    Objects.requireNonNull(redirectUri, "redirectUri");
+    Objects.requireNonNull(prompts, "prompts");
+    Objects.requireNonNull(maxAge, "maxAge");
+    Objects.requireNonNull(idTokenHint, "idTokenHint");
+    Objects.requireNonNull(codeChallenge, "codeChallenge");
+    Objects.requireNonNull(state, "state");
+  }
+
+  public AuthRequest withBrowser(BrowserId browser) {
+    return new AuthRequest(browser, client, redirectUri, prompts, maxAge, idTokenHint, codeChallenge, state);
+  }
+
+  public AuthRequest withClient(ClientId client) {
+    return new AuthRequest(browser, client, redirectUri, prompts, maxAge, idTokenHint, codeChallenge, state);
+  }
+
+  public AuthRequest withRedirectUri(RedirectUri redirectUri) {
+    return new AuthRequest(browser, client, redirectUri, prompts, maxAge, idTokenHint, codeChallenge, state);
+  }
+
+  public AuthRequest withPrompts(ValueSet<Prompt> prompts) {
+    return new AuthRequest(browser, client, redirectUri, prompts, maxAge, idTokenHint, codeChallenge, state);
+  }
+
+  public AuthRequest withMaxAge(Option<Duration> maxAge) {
+    return new AuthRequest(browser, client, redirectUri, prompts, maxAge, idTokenHint, codeChallenge, state);
+  }
+
+  public AuthRequest withIdTokenHint(Option<AccountId> idTokenHint) {
+    return new AuthRequest(browser, client, redirectUri, prompts, maxAge, idTokenHint, codeChallenge, state);
+  }
+
+  public AuthRequest withCodeChallenge(Option<CodeChallenge> codeChallenge) {
+    return new AuthRequest(browser, client, redirectUri, prompts, maxAge, idTokenHint, codeChallenge, state);
+  }
+
+  public AuthRequest withState(RequestState state) {
+    return new AuthRequest(browser, client, redirectUri, prompts, maxAge, idTokenHint, codeChallenge, state);
+  }
+}
