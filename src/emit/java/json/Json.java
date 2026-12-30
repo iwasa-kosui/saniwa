@@ -1,12 +1,13 @@
-package saniwa.storage;
+package saniwa.json;
 
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.regex.Pattern;
 
-/** 保存する値の JSON。文字列にすると、JavaScript の JSON.stringify と同じ文字列になる。 */
+/** JSON の値。Decimal を除き、文字列にすると JavaScript の JSON.stringify と同じ文字列になる。 */
 public sealed interface Json {
   record Text(String value) implements Json {
     public Text {
@@ -16,7 +17,18 @@ public sealed interface Json {
 
   record Int(long value) implements Json {}
 
+  /** long で表せない数。書いてあるとおりに持つ。 */
+  record Decimal(String literal) implements Json {
+    static final Pattern NUMBER = Pattern.compile("-?+(?:0|[1-9][0-9]*+)(?:\\.[0-9]++)?+(?:[eE][+-]?+[0-9]++)?+");
+
+    public Decimal {
+      if (!NUMBER.matcher(literal).matches()) throw new JsonException("数ではありません");
+    }
+  }
+
   record Bool(boolean value) implements Json {}
+
+  record Null() implements Json {}
 
   record Items(List<Json> values) implements Json {
     public Items {
@@ -52,47 +64,48 @@ public sealed interface Json {
   }
 
   @SafeVarargs
-  static Json fields(Map.Entry<String, Json>... fields) {
+  static Fields fields(Map.Entry<String, Json>... fields) {
     Map<String, Json> values = new LinkedHashMap<>();
     for (Map.Entry<String, Json> field : fields) values.put(field.getKey(), field.getValue());
     return new Fields(values);
   }
 
+  /** JSON の文法に従う文字列をすべて読む。同じ名前のフィールドがあれば、最後の値を使う。 */
   static Json parse(String text) {
     return JsonParser.parse(text);
   }
 
   default String asText() {
     if (this instanceof Text(var value)) return value;
-    throw new StoredValueException("文字列ではありません");
+    throw new JsonException("文字列ではありません");
   }
 
   default long asInteger() {
     if (this instanceof Int(var value)) return value;
-    throw new StoredValueException("整数ではありません");
+    throw new JsonException("整数ではありません");
   }
 
   default boolean asBool() {
     if (this instanceof Bool(var value)) return value;
-    throw new StoredValueException("真偽値ではありません");
+    throw new JsonException("真偽値ではありません");
   }
 
   default List<Json> asItems() {
     if (this instanceof Items(var values)) return values;
-    throw new StoredValueException("列ではありません");
+    throw new JsonException("列ではありません");
   }
 
   default Json field(String name) {
-    if (!(this instanceof Fields(var values))) throw new StoredValueException("レコードではありません");
+    if (!(this instanceof Fields(var values))) throw new JsonException("レコードではありません");
     Json found = values.get(name);
-    if (found == null) throw new StoredValueException("フィールド " + name + " がありません");
+    if (found == null) throw new JsonException("フィールド " + name + " がありません");
     return found;
   }
 
   /** 列の要素。無ければ例外を投げる。 */
   default Json item(int index) {
     List<Json> values = asItems();
-    if (index >= values.size()) throw new StoredValueException("列の要素が足りません");
+    if (index >= values.size()) throw new JsonException("列の要素が足りません");
     return values.get(index);
   }
 

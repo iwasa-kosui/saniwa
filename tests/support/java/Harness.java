@@ -13,6 +13,7 @@ import java.lang.reflect.Type;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.GeneralSecurityException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -73,7 +74,7 @@ public final class Harness {
     for (Object name : array(setup.get("providers"))) register(Class.forName((String) name));
   }
 
-  public static void main(String[] args) throws IOException, ReflectiveOperationException {
+  public static void main(String[] args) throws GeneralSecurityException, IOException, ReflectiveOperationException {
     Harness harness = new Harness(object(Json.parse(Files.readString(Path.of(args[0])))));
     BufferedReader in = new BufferedReader(new InputStreamReader(System.in, StandardCharsets.UTF_8));
     PrintStream out = new PrintStream(System.out, false, StandardCharsets.UTF_8);
@@ -99,7 +100,7 @@ public final class Harness {
     }
   }
 
-  private Map<String, Object> respond(Map<String, Object> request) throws ReflectiveOperationException {
+  private Map<String, Object> respond(Map<String, Object> request) throws GeneralSecurityException, ReflectiveOperationException {
     String name = (String) request.get("fn");
     List<Object> args = array(request.get("args"));
     return switch (name) {
@@ -110,6 +111,9 @@ public final class Harness {
       case "$uri" -> ok(encode(StandardFunctions.parseUri((String) args.get(0))));
       case "$scenario" -> ok(list(StandardScenarios.run((String) args.get(0))));
       case "$storage" -> ok(list(StorageScenarios.run((String) args.get(0))));
+      case "$http" -> ok(list(HttpScenarios.run((String) args.get(0))));
+      case "$json" -> ok(list(args.stream().map(text -> HttpScenarios.rewritten((String) text)).toList()));
+      case "$path" -> ok(HttpScenarios.statusAt((String) args.get(0), (String) args.get(1)));
       case "$sqlite" -> {
         List<String> given = args.stream().map(String.class::cast).toList();
         yield ok(list(StorageScenarios.runOnSqlite(given.get(0), given.get(1), given.get(2), given.get(3), given.get(4))));

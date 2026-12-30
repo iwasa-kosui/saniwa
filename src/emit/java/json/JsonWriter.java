@@ -1,4 +1,4 @@
-package saniwa.storage;
+package saniwa.json;
 
 import java.util.Map;
 
@@ -10,7 +10,9 @@ final class JsonWriter {
     switch (json) {
       case Json.Text(var value) -> quote(value, out);
       case Json.Int(var value) -> out.append(value);
+      case Json.Decimal(var literal) -> out.append(literal);
       case Json.Bool(var value) -> out.append(value);
+      case Json.Null() -> out.append("null");
       case Json.Items(var values) -> {
         out.append('[');
         String separator = "";
