@@ -104,6 +104,7 @@ describe("トークンエンドポイントの規則", () => {
   });
 
   it("誤りごとに、決めた順序でエラーを返す", () => {
+    expect(check({ malformed: true })).toBe(rejected("InvalidRequest"));
     expect(check({ malformed: true, client: none })).toBe(rejected("InvalidRequest"));
     expect(check({ grantType: "", client: none })).toBe(rejected("InvalidRequest"));
     expect(check({ grantType: "refresh_token", client: none })).toBe(rejected("UnsupportedGrantType"));

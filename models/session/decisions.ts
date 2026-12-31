@@ -64,6 +64,7 @@ import {
   rfcInvalidClientChallenge,
   rfcInvalidClient,
   rfcTokenInvalidRequest,
+  rfc9700PkceDowngrade,
   rfcTokenScope,
   discoveryRequestUriDefault,
   rfcPasswordBruteForce,
@@ -674,6 +675,14 @@ export const tokenRequestOrder = defineDecision({
     "誤りが2つ以上あるとき、どのエラーを返すかを規格は定めない。2つの認証の方法の併用と、client_id の食い違いは、形式の誤りと一緒に、grant_type より先に確かめる。読み取れない認証情報はクライアントの認証の失敗であるため、grant_type の後に確かめる。コードについての情報は、クライアントを認証した後にだけ返す。",
 });
 
+export const malformedTokenParameters = defineDecision({
+  id: "saniwa/token-endpoint/malformed",
+  title: "トークンリクエストのパラメーターが形式に合わないか重複していれば、invalid_request で拒否する",
+  reason:
+    "HTTP のリクエストを読む側は、client_secret 以外のパラメーターを規則の型に変換できないか、同じ名前のパラメーターが2つ以上あれば、その事実を TokenParams.malformed で規則に渡す。形式に合わない値を、値が無いものとして渡さない。形式に合わない code_verifier を無いものとして渡すと、code_challenge の無い認可リクエストで発行したコードの交換で、code_verifier が付いていることを規則が検出できず、PKCE のダウングレードを拒否できないためである。形式に合わない client_secret は、認証の失敗として扱うため、bodySecret か header で渡す。",
+  relates: [rfcTokenInvalidRequest, rfc9700PkceDowngrade],
+});
+
 export const clientIdMismatch = defineDecision({
   id: "saniwa/token-endpoint/client-id-mismatch",
   title: "Authorization ヘッダーと本文の client_id が異なるトークンリクエストは、invalid_request で拒否する",
@@ -913,6 +922,7 @@ export const decisions = [
   errorPageStatus,
   invalidClientAlways401,
   tokenRequestOrder,
+  malformedTokenParameters,
   clientIdMismatch,
   grantedScope,
   metadataByRule,

@@ -1,7 +1,7 @@
 {
   "format": "saniwa-trace/3",
   "module": "session",
-  "hash": "sha256:bb0167b645a3f3dbb5fbd28dcd860c3020b524e0c6a2ae1aec79bddf320986b0",
+  "hash": "sha256:ed5cfc073b8888fae722519597d1e08e918d8c5cfa6e9aa5e6e28948d1196140",
   "documents": [
     {
       "id": "oidc-core",
@@ -7998,6 +7998,19 @@
       ]
     },
     {
+      "id": "saniwa/token-endpoint/malformed",
+      "title": "トークンリクエストのパラメーターが形式に合わないか重複していれば、invalid_request で拒否する",
+      "reason": "HTTP のリクエストを読む側は、client_secret 以外のパラメーターを規則の型に変換できないか、同じ名前のパラメーターが2つ以上あれば、その事実を TokenParams.malformed で規則に渡す。形式に合わない値を、値が無いものとして渡さない。形式に合わない code_verifier を無いものとして渡すと、code_challenge の無い認可リクエストで発行したコードの交換で、code_verifier が付いていることを規則が検出できず、PKCE のダウングレードを拒否できないためである。形式に合わない client_secret は、認証の失敗として扱うため、bodySecret か header で渡す。",
+      "relates": [
+        "rfc6749/token-error/invalid-request",
+        "rfc9700/pkce/downgrade"
+      ],
+      "constraints": [
+        "session/token-request/malformed"
+      ],
+      "invariants": []
+    },
+    {
       "id": "saniwa/token-response/scope",
       "title": "トークン応答に、与えた scope をいつも含める",
       "reason": "理解しない scope を無視するため、与える scope は要求と異なりうる。場合を分けず、いつも応答に含める。",
@@ -13245,6 +13258,10 @@
           "id": "rfc6749/client-auth/single-method",
           "treatment": "stricter",
           "reason": "クライアントの義務を、OP が2つの方法を使うリクエストを拒否することで強制する。"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/token-endpoint/malformed"
         },
         {
           "kind": "decision",

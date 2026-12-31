@@ -1,8 +1,8 @@
 # session: 規格の要求と制約の対応
 
 - 形式: saniwa-trace/3
-- ハッシュ: sha256:bb0167b645a3f3dbb5fbd28dcd860c3020b524e0c6a2ae1aec79bddf320986b0
-- 要求 230 件、設計判断 100 件、制約 291 件、不変条件 43 件、変異 97 件
+- ハッシュ: sha256:ed5cfc073b8888fae722519597d1e08e918d8c5cfa6e9aa5e6e28948d1196140
+- 要求 230 件、設計判断 101 件、制約 291 件、不変条件 43 件、変異 97 件
 - 引用は、原文を取得して照合した結果を quoteVerified に記録している
 
 ## 要求
@@ -4885,6 +4885,15 @@
   - session/http/unauthorized-status クライアントの認証の失敗には HTTP 401 を使う
 - 根拠にする不変条件:
   - session/invariant/token-endpoint-responses コードを交換できなければ、認証の失敗は HTTP 401 と invalid_client と Basic の WWW-Authenticate で、ほかは HTTP 400 と invalid_grant で返す。成功した応答は、アクセストークンの有効期間と、与えた scope を示す。どの応答もキャッシュさせない
+
+### saniwa/token-endpoint/malformed: トークンリクエストのパラメーターが形式に合わないか重複していれば、invalid_request で拒否する
+
+- 理由: HTTP のリクエストを読む側は、client_secret 以外のパラメーターを規則の型に変換できないか、同じ名前のパラメーターが2つ以上あれば、その事実を TokenParams.malformed で規則に渡す。形式に合わない値を、値が無いものとして渡さない。形式に合わない code_verifier を無いものとして渡すと、code_challenge の無い認可リクエストで発行したコードの交換で、code_verifier が付いていることを規則が検出できず、PKCE のダウングレードを拒否できないためである。形式に合わない client_secret は、認証の失敗として扱うため、bodySecret か header で渡す。
+- 関係する要求: rfc6749/token-error/invalid-request、rfc9700/pkce/downgrade
+- 根拠にする制約:
+  - session/token-request/malformed 形式の誤り、パラメーターの重複、2つの認証の方法の併用、ヘッダーと本文の client_id の食い違いは、invalid_request の失敗にする
+- 根拠にする不変条件:
+  - なし
 
 ### saniwa/token-response/scope: トークン応答に、与えた scope をいつも含める
 
