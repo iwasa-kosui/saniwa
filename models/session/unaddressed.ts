@@ -178,6 +178,11 @@ export const unaddressedRequirements = [
     "メタデータの内容は規則 (providerMetadata) が決める。JSON への書き出しと Content-Type は HTTP の層の要求であるため、制約も不変条件も無い。外側の層は未実装で、DSL から設計し直すため、この要求は確認していない。",
   ),
   unaddressed(
+    rq.discoverySuccess,
+    "不変条件",
+    "状態コードは定数 successStatus が決める。値は定数で状態に依存しないため、不変条件は無い。応答がこの定数を使うことと、application/json の本文を返すことは、HTTP の層の要求である。外側の層は未実装で、DSL から設計し直すため、確認していない。JSON オブジェクトのメンバーについての部分も、確認していない。",
+  ),
+  unaddressed(
     rq.rfc9207IssUrl,
     "不変条件",
     "設定の規則 (issuerAllowed) で、起動時に確認する。設定の値は状態に無いため、不変条件は無い。",

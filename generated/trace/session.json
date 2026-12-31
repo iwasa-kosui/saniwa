@@ -1,7 +1,7 @@
 {
   "format": "saniwa-trace/3",
   "module": "session",
-  "hash": "sha256:ed5cfc073b8888fae722519597d1e08e918d8c5cfa6e9aa5e6e28948d1196140",
+  "hash": "sha256:650044fe5710e80aa108e18c719f854ceb740f2533a5a52c1b7a01a0dbb67278",
   "documents": [
     {
       "id": "oidc-core",
@@ -2466,6 +2466,30 @@
       "mutants": []
     },
     {
+      "id": "oidc-discovery/configuration/success-response",
+      "title": "メタデータの成功の応答は、HTTP 200 で JSON オブジェクトを返す",
+      "document": "oidc-discovery",
+      "section": "4.2",
+      "url": "https://openid.net/specs/openid-connect-discovery-1_0.html#ProviderConfigurationResponse",
+      "keyword": "MUST",
+      "obligation": "必須",
+      "quote": "A successful response MUST use the 200 OK HTTP status code and return a JSON object using the application/json content type that contains a set of Claims as its members that are a subset of the Metadata values defined in Section 3 (OpenID Provider Metadata).",
+      "quoteVerified": true,
+      "subject": "明示なし",
+      "condition": "/.well-known/openid-configuration の成功の応答",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/http/success-status"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "reaches": [],
+      "mutants": []
+    },
+    {
       "id": "oidc-discovery/metadata/authorization-endpoint-https",
       "title": "認可エンドポイントを https とする",
       "document": "oidc-discovery",
@@ -3114,6 +3138,7 @@
         "redirectUntrusted",
         "redirectWith307",
         "revealIssuedCode",
+        "screenWith400",
         "showLoginForCreate",
         "suggestRequiredAccount",
         "wrongResponseIssuer"
@@ -3572,6 +3597,7 @@
         "redirectUntrusted",
         "redirectWith307",
         "revealIssuedCode",
+        "screenWith400",
         "showLoginForCreate",
         "suggestRequiredAccount",
         "wrongResponseIssuer"
@@ -3862,6 +3888,7 @@
         "redirectUntrusted",
         "redirectWith307",
         "revealIssuedCode",
+        "screenWith400",
         "showLoginForCreate",
         "suggestRequiredAccount",
         "wrongResponseIssuer"
@@ -5734,6 +5761,30 @@
       ]
     },
     {
+      "id": "rfc9110/status/ok",
+      "title": "200 (OK) はリクエストの成功を示す",
+      "document": "rfc9110",
+      "section": "15.3.1",
+      "url": "https://www.rfc-editor.org/rfc/rfc9110.html#section-15.3.1",
+      "keyword": "語なし",
+      "obligation": "記述",
+      "quote": "The 200 (OK) status code indicates that the request has succeeded.",
+      "quoteVerified": true,
+      "subject": "明示なし",
+      "condition": "200 を返すとき",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/http/success-status"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "reaches": [],
+      "mutants": []
+    },
+    {
       "id": "rfc9110/userinfo/recipient-treat-as-error",
       "title": "受信者は userinfo の存在を誤りとして扱う",
       "document": "rfc9110",
@@ -5860,6 +5911,7 @@
         "redirectUntrusted",
         "redirectWith307",
         "revealIssuedCode",
+        "screenWith400",
         "showLoginForCreate",
         "suggestRequiredAccount",
         "wrongResponseIssuer"
@@ -6576,6 +6628,7 @@
         "redirectUntrusted",
         "redirectWith307",
         "revealIssuedCode",
+        "screenWith400",
         "showLoginForCreate",
         "suggestRequiredAccount",
         "wrongResponseIssuer"
@@ -6614,6 +6667,7 @@
         "redirectUntrusted",
         "redirectWith307",
         "revealIssuedCode",
+        "screenWith400",
         "showLoginForCreate",
         "suggestRequiredAccount",
         "wrongResponseIssuer"
@@ -7760,6 +7814,20 @@
       ]
     },
     {
+      "id": "saniwa/response/interaction-page",
+      "title": "操作の画面には HTTP 200 を返す",
+      "reason": "操作の画面の状態コードを定めた文は、確認した節に見当たらないため、saniwa が決めた。操作の画面は、利用者に次の操作を求める正常な画面である。saniwa は、拒否の理由を含む画面にも 200 を返す。この画面も、利用者に次の操作を求めるためである。組み込むアプリケーションは、画面のレコードの status を、応答の状態コードに使う。",
+      "relates": [
+        "rfc9110/status/ok"
+      ],
+      "constraints": [
+        "session/http/success-status"
+      ],
+      "invariants": [
+        "session/invariant/authorization-response"
+      ]
+    },
+    {
       "id": "saniwa/response/iss",
       "title": "すべての認可応答に iss を付け、RFC 9207 に対応する",
       "reason": "複数の OP を使うクライアントが、応答を返した OP を確かめられるようにする。成功と失敗のどちらにも付ける。iss を知らないクライアントは無視するため、付けて困ることは無い。",
@@ -7774,6 +7842,18 @@
       "invariants": [
         "session/invariant/authorization-response"
       ]
+    },
+    {
+      "id": "saniwa/response/jwk-set",
+      "title": "JWK Set の成功の応答には HTTP 200 を返す",
+      "reason": "JWK Set の応答の状態コードを定めた文は、RFC 7517、OpenID Connect Core 1.0、Discovery 1.0 の確認した範囲に見当たらないため、saniwa が決めた。JWK Set を返す応答は、リクエストが成功した応答である。組み込むアプリケーションは、JWK Set の成功の応答に successStatus を使う。JWK Set の本文は、純粋関数の外側の層が作る。",
+      "relates": [
+        "rfc9110/status/ok"
+      ],
+      "constraints": [
+        "session/http/success-status"
+      ],
+      "invariants": []
     },
     {
       "id": "saniwa/response/login-cookie",
@@ -9851,15 +9931,34 @@
     },
     {
       "id": "session/http/success-status",
-      "title": "成功したトークン応答には HTTP 200 を使う",
+      "title": "成功したトークン応答、UserInfo、操作の画面、メタデータ、JWK Set には HTTP 200 を使う",
       "kind": "constant",
       "host": "定数 successStatus",
       "applied": true,
       "rule": null,
       "basis": [
         {
+          "kind": "requirement",
+          "id": "oidc-discovery/configuration/success-response",
+          "treatment": "partial",
+          "reason": "状態コードを 200 とする部分だけを扱う。application/json の Content-Type と、JSON オブジェクトのメンバーについての部分は扱わない。"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc9110/status/ok",
+          "treatment": "asRequired"
+        },
+        {
           "kind": "decision",
           "id": "saniwa/response/as-data"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/response/interaction-page"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/response/jwk-set"
         }
       ]
     },
@@ -13850,7 +13949,7 @@
     {
       "id": "session/invariant/authorization-response",
       "name": "authorizationResponseBound",
-      "title": "開始時に発行した Cookie の値を示すブラウザへの応答は、操作待ちなら次に必要な操作の画面か発行の完了の要求である。リダイレクトの応答は、登録と一致した宛先に HTTP 303 で返し、発行者と、リクエストと同じ state と、コードかエラーの一方を持つ。返すコードは、そのリクエストに発行したものである。宛先を信頼できない失敗は、リダイレクトしない",
+      "title": "開始時に発行した Cookie の値を示すブラウザへの応答は、操作待ちなら次に必要な操作の画面か発行の完了の要求である。操作の画面は HTTP 200 で返す。リダイレクトの応答は、登録と一致した宛先に HTTP 303 で返し、発行者と、リクエストと同じ state と、コードかエラーの一方を持つ。返すコードは、そのリクエストに発行したものである。宛先を信頼できない失敗は、リダイレクトしない",
       "basis": [
         {
           "kind": "requirement",
@@ -13892,6 +13991,10 @@
         },
         {
           "kind": "decision",
+          "id": "saniwa/response/interaction-page"
+        },
+        {
+          "kind": "decision",
           "id": "saniwa/response/as-data"
         },
         {
@@ -13912,6 +14015,7 @@
         "redirectUntrusted",
         "redirectWith307",
         "revealIssuedCode",
+        "screenWith400",
         "showLoginForCreate",
         "suggestRequiredAccount",
         "wrongResponseIssuer"
@@ -15719,6 +15823,12 @@
       "summary": "別のリクエストに発行したコードを、認可応答で返す"
     },
     {
+      "name": "screenWith400",
+      "invariant": "authorizationResponseBound",
+      "invariantId": "session/invariant/authorization-response",
+      "summary": "操作の画面を HTTP 400 で返す"
+    },
+    {
       "name": "shareBrowserIdentity",
       "invariant": "attackerCookieNeverSignsInVictim",
       "invariantId": "session/invariant/attacker-cookie-without-victim-login",
@@ -15908,6 +16018,11 @@
       "requirement": "oidc-discovery/configuration/json",
       "lacks": "制約と不変条件",
       "reason": "メタデータの内容は規則 (providerMetadata) が決める。JSON への書き出しと Content-Type は HTTP の層の要求であるため、制約も不変条件も無い。外側の層は未実装で、DSL から設計し直すため、この要求は確認していない。"
+    },
+    {
+      "requirement": "oidc-discovery/configuration/success-response",
+      "lacks": "不変条件",
+      "reason": "状態コードは定数 successStatus が決める。値は定数で状態に依存しないため、不変条件は無い。応答がこの定数を使うことと、application/json の本文を返すことは、HTTP の層の要求である。外側の層は未実装で、DSL から設計し直すため、確認していない。JSON オブジェクトのメンバーについての部分も、確認していない。"
     },
     {
       "requirement": "oidc-discovery/metadata/authorization-endpoint-https",

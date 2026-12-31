@@ -44,7 +44,7 @@ const respond = (changed: Readonly<Record<string, Value>> = {}): string => {
 };
 
 const errorPage = (reason: string): string => key(tag("ShowError", record({ status: 400, reason: tag(reason) })));
-const interact = (screen: Value, refusal: Value = none): string => key(tag("Interact", record({ client: "c1", screen, refusal })));
+const interact = (screen: Value, refusal: Value = none): string => key(tag("Interact", record({ status: 200, client: "c1", screen, refusal })));
 
 const states: readonly (readonly [string, Value])[] = [
   ["操作待ち", pending()],

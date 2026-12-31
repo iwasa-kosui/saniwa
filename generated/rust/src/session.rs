@@ -1052,6 +1052,7 @@ pub enum Screen {
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct InteractionPage {
+    pub status: Int,
     pub client: ClientId,
     pub screen: Screen,
     pub refusal: Option<Refusal>,
@@ -1568,7 +1569,7 @@ pub static SUBJECT_CLAIMS: LazyLock<Set<ClaimName>> = LazyLock::new(|| Set::from
 #[doc(alias = "redirectStatus")]
 pub static REDIRECT_STATUS: LazyLock<Int> = LazyLock::new(|| Int::new(303));
 
-/// session/http/success-status: 成功したトークン応答には HTTP 200 を使う
+/// session/http/success-status: 成功したトークン応答、UserInfo、操作の画面、メタデータ、JWK Set には HTTP 200 を使う
 #[doc(alias = "successStatus")]
 pub static SUCCESS_STATUS: LazyLock<Int> = LazyLock::new(|| Int::new(200));
 
@@ -3555,7 +3556,7 @@ impl<E: Externs> Rules<E> {
         }
     }
 
-    /// OP のメタデータを、設定と、検証に使う定数から作る
+    /// OP のメタデータを、設定と、検証に使う定数から作る。組み込むアプリケーションは、このメタデータを返す discovery の成功の応答と、JWK Set の成功の応答に、状態コードとして successStatus を使う
     #[doc(alias = "providerMetadata")]
     pub fn provider_metadata(&self) -> ProviderMetadata {
         ProviderMetadata {
@@ -3790,6 +3791,7 @@ impl<E: Externs> Rules<E> {
                             // session/response/next-step: 操作待ちなら、次に必要な操作の画面を返し、必要な操作が済んでいれば、発行の完了を求める
                             match self.next_operation(req, pending, &input.context, input.now) {
                                 Decision::NeedsOperation(needed) => AuthorizationResponse::Interact(InteractionPage {
+                                    status: *SUCCESS_STATUS,
                                     client: req.client.clone(),
                                     screen: self.interaction_screen(needed, req, pending, &input.context),
                                     refusal: input.refusal,

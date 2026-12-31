@@ -64,7 +64,7 @@ module session {
   type ConsentScreen = { account: Option_AccountId, scopes: Set[ScopeToken] }
   type LoginTarget = | LoginTarget_AnyAccount | LoginTarget_Suggested(AccountId) | LoginTarget_Required(AccountId)
   type Screen = | Screen_Create | Screen_SelectAccount(Set[AccountId]) | Screen_Login(LoginTarget) | Screen_Consent(ConsentScreen)
-  type InteractionPage = { client: ClientId, screen: Screen, refusal: Option_Refusal }
+  type InteractionPage = { status: int, client: ClientId, screen: Screen, refusal: Option_Refusal }
   type AuthorizationResponse = | AuthorizationResponse_Interact(InteractionPage) | AuthorizationResponse_Complete | AuthorizationResponse_Redirect(AuthorizationRedirect) | AuthorizationResponse_ShowError(ErrorPage)
   type AuthorizationResponseInput = { request: Option_AuthRequest, presented: Option_RequestBindingId, context: Context, now: int, issued: Option_AuthorizationCode, refusal: Option_Refusal }
   type Option_AccountId = | Option_AccountId_Some(AccountId) | Option_AccountId_None
@@ -96,6 +96,7 @@ module session {
   pure val supportedChallengeMethods: Set[ChallengeMethodParam] = Set("method_s256")
   pure val supportedScopes: Set[ScopeToken] = Set("scope_token_openid", "scope_token_profile", "scope_token_email", "scope_token_address", "scope_token_phone")
   pure val redirectStatus: int = 303
+  pure val successStatus: int = 200
   pure val badRequestStatus: int = 400
   pure val accountIds: Set[AccountId] = Set("a1")
   pure val browserIds: Set[BrowserId] = Set("b1", "b2")
@@ -698,7 +699,7 @@ module session {
   pure def authorizationResponse(input: AuthorizationResponseInput): AuthorizationResponse = match input.request {
     | Option_AuthRequest_Some(req) => if (originMatches(input.presented, req)) match req.state {
         | RequestState_Pending(pending) => match nextOperation(req, pending, input.context, input.now) {
-            | Decision_NeedsOperation(needed) => AuthorizationResponse_Interact({ client: req.client, screen: interactionScreen(needed, req, pending, input.context), refusal: input.refusal })
+            | Decision_NeedsOperation(needed) => AuthorizationResponse_Interact({ status: successStatus, client: req.client, screen: interactionScreen(needed, req, pending, input.context), refusal: input.refusal })
             | Decision_Ready(_) => AuthorizationResponse_Complete
           }
         | RequestState_Issued(codeId) => match input.issued {
@@ -793,7 +794,7 @@ module session {
     startRequestAction,
   }
   
-  // 制約 session/invariant/authorization-response: 開始時に発行した Cookie の値を示すブラウザへの応答は、操作待ちなら次に必要な操作の画面か発行の完了の要求である。リダイレクトの応答は、登録と一致した宛先に HTTP 303 で返し、発行者と、リクエストと同じ state と、コードかエラーの一方を持つ。返すコードは、そのリクエストに発行したものである。宛先を信頼できない失敗は、リダイレクトしない
+  // 制約 session/invariant/authorization-response: 開始時に発行した Cookie の値を示すブラウザへの応答は、操作待ちなら次に必要な操作の画面か発行の完了の要求である。操作の画面は HTTP 200 で返す。リダイレクトの応答は、登録と一致した宛先に HTTP 303 で返し、発行者と、リクエストと同じ state と、コードかエラーの一方を持つ。返すコードは、そのリクエストに発行したものである。宛先を信頼できない失敗は、リダイレクトしない
   //   出典: rfc6749/authorization-response/state RFC 6749 4.1.2 (REQUIRED)
   //   出典: rfc6749/error-response/error-code RFC 6749 4.1.2.1 (REQUIRED)
   //   出典: rfc6749/redirect-error/no-automatic-redirect RFC 6749 4.1.2.1 (MUST NOT)
@@ -802,11 +803,12 @@ module session {
   //   出典: rfc9700/redirect/use-303 RFC 9700 4.12 (SHOULD)
   //   出典: saniwa/response/iss 設計判断
   //   出典: saniwa/response/error-page 設計判断
+  //   出典: saniwa/response/interaction-page 設計判断
   //   出典: saniwa/response/as-data 設計判断
   //   出典: saniwa/response/code-once 設計判断
   //   出典: saniwa/response/next-step 設計判断
   val authorizationResponseBound = requests.keys().forall(request => browserIds.forall(actor => codeValues.map(issuedValue => Option_AuthorizationCode_Some(issuedValue)).union(Set(Option_AuthorizationCode_None)).forall(issuedCode => Set(Option_Refusal_None, Option_Refusal_Some(Refusal_WrongBrowser), Option_Refusal_Some(Refusal_NotPending), Option_Refusal_Some(Refusal_NotNextOperation), Option_Refusal_Some(Refusal_NotLoggedIn), Option_Refusal_Some(Refusal_UnknownAccount), Option_Refusal_Some(Refusal_AlreadyRegistered), Option_Refusal_Some(Refusal_AccountMismatch)).forall(refused => match authorizationResponse({ request: Option_AuthRequest_Some(requests.get(request)), presented: Option_RequestBindingId_Some(requests.get(request).binding), context: { accounts: accounts, session: if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), consents: consents }, now: clock, issued: issuedCode, refusal: refused }) {
-    | AuthorizationResponse_Interact(page) => (((page.client == submissions.get(request).client) and (page.refusal == refused)) and (match requests.get(request).state {
+    | AuthorizationResponse_Interact(page) => ((((page.status == 200) and (page.client == submissions.get(request).client)) and (page.refusal == refused)) and (match requests.get(request).state {
         | RequestState_Pending(waiting) => match page.screen {
             | Screen_Create => (nextOperation(requests.get(request), waiting, { accounts: accounts, session: if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), consents: consents }, clock) == Decision_NeedsOperation(Operation_Create))
             | Screen_SelectAccount(offered) => ((((nextOperation(requests.get(request), waiting, { accounts: accounts, session: if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), consents: consents }, clock) == Decision_NeedsOperation(Operation_SelectAccount)) and (offered.size() > 0)) and offered.forall(account => match selectAccount(requests.get(request), Option_RequestBindingId_Some(requests.get(request).binding), account, { accounts: accounts, session: if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), consents: consents }, clock) {

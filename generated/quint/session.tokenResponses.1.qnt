@@ -685,7 +685,7 @@ module session {
     | NoRedirectReason_MismatchedRedirectUri => PageReason_MismatchedRedirectUri
   }
   
-  // OP のメタデータを、設定と、検証に使う定数から作る
+  // OP のメタデータを、設定と、検証に使う定数から作る。組み込むアプリケーションは、このメタデータを返す discovery の成功の応答と、JWK Set の成功の応答に、状態コードとして successStatus を使う
   pure val providerMetadata: ProviderMetadata = { issuer: issuer, scopesSupported: supportedScopes, responseTypesSupported: supportedResponseTypes, idTokenSigningAlgValuesSupported: signingAlgorithms, codeChallengeMethodsSupported: supportedChallengeMethods, authorizationResponseIssParameterSupported: issInResponseSupported }
   
   // 失敗したリクエストの応答を決める

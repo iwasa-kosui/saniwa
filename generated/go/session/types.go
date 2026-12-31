@@ -2243,6 +2243,7 @@ func (v ScreenConsent) WriteKey(key *value.Key) {
 }
 
 type InteractionPage struct {
+	Status  value.Int
 	Client  ClientId
 	Screen  Screen
 	Refusal value.Option[Refusal]
@@ -2250,7 +2251,7 @@ type InteractionPage struct {
 
 // WriteKey は、値の比較に使う表現を書き出す。
 func (r InteractionPage) WriteKey(key *value.Key) {
-	key.Fields(r.Client, r.Screen, r.Refusal)
+	key.Fields(r.Status, r.Client, r.Screen, r.Refusal)
 }
 
 // AuthorizationResponse は、AuthorizationResponseInteract、AuthorizationResponseComplete、AuthorizationResponseRedirect、AuthorizationResponseShowError のどれかである。
@@ -3345,7 +3346,7 @@ func RedirectStatus() value.Int {
 
 var successStatus = value.IntOf(200)
 
-// session/http/success-status: 成功したトークン応答には HTTP 200 を使う
+// session/http/success-status: 成功したトークン応答、UserInfo、操作の画面、メタデータ、JWK Set には HTTP 200 を使う
 func SuccessStatus() value.Int {
 	return successStatus
 }

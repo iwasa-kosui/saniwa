@@ -1848,7 +1848,7 @@ func (p *Provider) TokenResponse(accessToken AccessToken, token Token, now value
 	}
 }
 
-// ProviderMetadata: OP のメタデータを、設定と、検証に使う定数から作る
+// ProviderMetadata: OP のメタデータを、設定と、検証に使う定数から作る。組み込むアプリケーションは、このメタデータを返す discovery の成功の応答と、JWK Set の成功の応答に、状態コードとして successStatus を使う
 func (p *Provider) ProviderMetadata() ProviderMetadata {
 	return ProviderMetadata{
 		Issuer:                           p.config.Issuer,
@@ -2078,6 +2078,7 @@ func (p *Provider) AuthorizationResponse(input AuthorizationResponseInput) Autho
 					needed := decision.Value
 					return AuthorizationResponseInteract{
 						InteractionPage{
+							Status:  successStatus,
 							Client:  req.Client,
 							Screen:  p.InteractionScreen(needed, req, pending, input.Context),
 							Refusal: input.Refusal,

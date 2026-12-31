@@ -1,8 +1,8 @@
 # session: 規格の要求と制約の対応
 
 - 形式: saniwa-trace/3
-- ハッシュ: sha256:ed5cfc073b8888fae722519597d1e08e918d8c5cfa6e9aa5e6e28948d1196140
-- 要求 230 件、設計判断 101 件、制約 291 件、不変条件 43 件、変異 97 件
+- ハッシュ: sha256:650044fe5710e80aa108e18c719f854ceb740f2533a5a52c1b7a01a0dbb67278
+- 要求 232 件、設計判断 103 件、制約 291 件、不変条件 43 件、変異 98 件
 - 引用は、原文を取得して照合した結果を quoteVerified に記録している
 
 ## 要求
@@ -1331,6 +1331,21 @@
 - 検出する変異:
   - なし
 
+#### oidc-discovery/configuration/success-response: メタデータの成功の応答は、HTTP 200 で JSON オブジェクトを返す
+
+- 強さ: MUST (必須)
+- 主体: 明示なし
+- 条件: /.well-known/openid-configuration の成功の応答
+- 節: 4.2 https://openid.net/specs/openid-connect-discovery-1_0.html#ProviderConfigurationResponse
+- 引用: A successful response MUST use the 200 OK HTTP status code and return a JSON object using the application/json content type that contains a set of Claims as its members that are a subset of the Metadata values defined in Section 3 (OpenID Provider Metadata). (原文を取得して照合した)
+- 未対応: 不変条件が無い。理由: 状態コードは定数 successStatus が決める。値は定数で状態に依存しないため、不変条件は無い。応答がこの定数を使うことと、application/json の本文を返すことは、HTTP の層の要求である。外側の層は未実装で、DSL から設計し直すため、確認していない。JSON オブジェクトのメンバーについての部分も、確認していない。
+- 適用する制約:
+  - session/http/success-status 成功したトークン応答、UserInfo、操作の画面、メタデータ、JWK Set には HTTP 200 を使う [定数、定数 successStatus]。要求の一部だけを適用する。理由: 状態コードを 200 とする部分だけを扱う。application/json の Content-Type と、JSON オブジェクトのメンバーについての部分は扱わない。
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
+
 #### oidc-discovery/metadata/authorization-endpoint-https: 認可エンドポイントを https とする
 
 - 強さ: MUST (必須)
@@ -1739,7 +1754,7 @@
 - 適用する制約:
   - session/http/state-echo 認可リクエストに state があれば、同じ値を応答に含める [分岐の腕、関数 echoedState]。要求どおりに適用する
 - 確認する不変条件:
-  - session/invariant/authorization-response 開始時に発行した Cookie の値を示すブラウザへの応答は、操作待ちなら次に必要な操作の画面か発行の完了の要求である。リダイレクトの応答は、登録と一致した宛先に HTTP 303 で返し、発行者と、リクエストと同じ state と、コードかエラーの一方を持つ。返すコードは、そのリクエストに発行したものである。宛先を信頼できない失敗は、リダイレクトしない [authorizationResponseBound]。要求どおりに適用する
+  - session/invariant/authorization-response 開始時に発行した Cookie の値を示すブラウザへの応答は、操作待ちなら次に必要な操作の画面か発行の完了の要求である。操作の画面は HTTP 200 で返す。リダイレクトの応答は、登録と一致した宛先に HTTP 303 で返し、発行者と、リクエストと同じ state と、コードかエラーの一方を持つ。返すコードは、そのリクエストに発行したものである。宛先を信頼できない失敗は、リダイレクトしない [authorizationResponseBound]。要求どおりに適用する
 - 検出する変異:
   - acceptOtherAccountConsent: 表示したアカウントと異なる対象の同意を受け付ける (不変条件 authorizationResponseBound)
   - askCompletionEarly: 必要な操作が残っていても、発行の完了を求める (不変条件 authorizationResponseBound)
@@ -1749,6 +1764,7 @@
   - redirectUntrusted: 宛先を信頼できない失敗を、リダイレクトで返す (不変条件 authorizationResponseBound)
   - redirectWith307: 認可応答を HTTP 307 で返す (不変条件 authorizationResponseBound)
   - revealIssuedCode: 別のリクエストに発行したコードを、認可応答で返す (不変条件 authorizationResponseBound)
+  - screenWith400: 操作の画面を HTTP 400 で返す (不変条件 authorizationResponseBound)
   - showLoginForCreate: 新規登録の代わりに、ログインの画面を返す (不変条件 authorizationResponseBound)
   - suggestRequiredAccount: 必須のアカウントを、候補として渡す (不変条件 authorizationResponseBound)
   - wrongResponseIssuer: 認可応答の iss に、発行者ではない URL を入れる (不変条件 authorizationResponseBound)
@@ -2014,7 +2030,7 @@
   - session/http/authorization-error-code 認可応答の error は、規格が定める1つのコードとする [match 全体、関数 errorCodeOf]。要求どおりに適用する
   - session/http/redirect-error 宛先を検証した後の失敗は、エラーをリダイレクトで返す [分岐の腕、関数 failureResponse]。要求どおりに適用する
 - 確認する不変条件:
-  - session/invariant/authorization-response 開始時に発行した Cookie の値を示すブラウザへの応答は、操作待ちなら次に必要な操作の画面か発行の完了の要求である。リダイレクトの応答は、登録と一致した宛先に HTTP 303 で返し、発行者と、リクエストと同じ state と、コードかエラーの一方を持つ。返すコードは、そのリクエストに発行したものである。宛先を信頼できない失敗は、リダイレクトしない [authorizationResponseBound]。要求どおりに適用する
+  - session/invariant/authorization-response 開始時に発行した Cookie の値を示すブラウザへの応答は、操作待ちなら次に必要な操作の画面か発行の完了の要求である。操作の画面は HTTP 200 で返す。リダイレクトの応答は、登録と一致した宛先に HTTP 303 で返し、発行者と、リクエストと同じ state と、コードかエラーの一方を持つ。返すコードは、そのリクエストに発行したものである。宛先を信頼できない失敗は、リダイレクトしない [authorizationResponseBound]。要求どおりに適用する
 - 検出する変異:
   - acceptOtherAccountConsent: 表示したアカウントと異なる対象の同意を受け付ける (不変条件 authorizationResponseBound)
   - askCompletionEarly: 必要な操作が残っていても、発行の完了を求める (不変条件 authorizationResponseBound)
@@ -2024,6 +2040,7 @@
   - redirectUntrusted: 宛先を信頼できない失敗を、リダイレクトで返す (不変条件 authorizationResponseBound)
   - redirectWith307: 認可応答を HTTP 307 で返す (不変条件 authorizationResponseBound)
   - revealIssuedCode: 別のリクエストに発行したコードを、認可応答で返す (不変条件 authorizationResponseBound)
+  - screenWith400: 操作の画面を HTTP 400 で返す (不変条件 authorizationResponseBound)
   - showLoginForCreate: 新規登録の代わりに、ログインの画面を返す (不変条件 authorizationResponseBound)
   - suggestRequiredAccount: 必須のアカウントを、候補として渡す (不変条件 authorizationResponseBound)
   - wrongResponseIssuer: 認可応答の iss に、発行者ではない URL を入れる (不変条件 authorizationResponseBound)
@@ -2189,7 +2206,7 @@
   - session/http/no-redirect 宛先を信頼できない失敗は、リダイレクトせずに返す [分岐の腕、関数 failureResponse]。要求どおりに適用する
   - session/start/destination-rejected 宛先が不正なリクエストは、リダイレクトを伴わない失敗にする [分岐の腕、関数 startRequest]。要求の一部だけを適用する。理由: client_id と redirect_uri が登録値と一致しない場合だけを扱う。欠落と、重複と、形式が不正な場合は、readDestination が扱う。
 - 確認する不変条件:
-  - session/invariant/authorization-response 開始時に発行した Cookie の値を示すブラウザへの応答は、操作待ちなら次に必要な操作の画面か発行の完了の要求である。リダイレクトの応答は、登録と一致した宛先に HTTP 303 で返し、発行者と、リクエストと同じ state と、コードかエラーの一方を持つ。返すコードは、そのリクエストに発行したものである。宛先を信頼できない失敗は、リダイレクトしない [authorizationResponseBound]。要求どおりに適用する
+  - session/invariant/authorization-response 開始時に発行した Cookie の値を示すブラウザへの応答は、操作待ちなら次に必要な操作の画面か発行の完了の要求である。操作の画面は HTTP 200 で返す。リダイレクトの応答は、登録と一致した宛先に HTTP 303 で返し、発行者と、リクエストと同じ state と、コードかエラーの一方を持つ。返すコードは、そのリクエストに発行したものである。宛先を信頼できない失敗は、リダイレクトしない [authorizationResponseBound]。要求どおりに適用する
   - session/invariant/invalid-destination-not-redirected client_id か redirect_uri が不正なリクエストは、リダイレクトを伴わない失敗になる [invalidDestinationNotRedirected]。要求の一部だけを適用する。理由: client_id と redirect_uri が登録値と一致しない場合だけを扱う。欠落と、形式が不正な場合は、入力に含まれない。
 - 検出する変異:
   - acceptOtherAccountConsent: 表示したアカウントと異なる対象の同意を受け付ける (不変条件 authorizationResponseBound)
@@ -2201,6 +2218,7 @@
   - redirectUntrusted: 宛先を信頼できない失敗を、リダイレクトで返す (不変条件 authorizationResponseBound)
   - redirectWith307: 認可応答を HTTP 307 で返す (不変条件 authorizationResponseBound)
   - revealIssuedCode: 別のリクエストに発行したコードを、認可応答で返す (不変条件 authorizationResponseBound)
+  - screenWith400: 操作の画面を HTTP 400 で返す (不変条件 authorizationResponseBound)
   - showLoginForCreate: 新規登録の代わりに、ログインの画面を返す (不変条件 authorizationResponseBound)
   - suggestRequiredAccount: 必須のアカウントを、候補として渡す (不変条件 authorizationResponseBound)
   - wrongResponseIssuer: 認可応答の iss に、発行者ではない URL を入れる (不変条件 authorizationResponseBound)
@@ -3352,6 +3370,20 @@
   - invalidClientAs400: クライアントの認証の失敗を HTTP 400 で返す (不変条件 tokenEndpointResponses)
   - wrongExpiresIn: expires_in に、アクセストークンの期限の時刻を入れる (不変条件 tokenEndpointResponses)
 
+#### rfc9110/status/ok: 200 (OK) はリクエストの成功を示す
+
+- 強さ: 語なし (記述)
+- 主体: 明示なし
+- 条件: 200 を返すとき
+- 節: 15.3.1 https://www.rfc-editor.org/rfc/rfc9110.html#section-15.3.1
+- 引用: The 200 (OK) status code indicates that the request has succeeded. (原文を取得して照合した)
+- 適用する制約:
+  - session/http/success-status 成功したトークン応答、UserInfo、操作の画面、メタデータ、JWK Set には HTTP 200 を使う [定数、定数 successStatus]。要求どおりに適用する
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
+
 #### rfc9110/userinfo/recipient-treat-as-error: 受信者は userinfo の存在を誤りとして扱う
 
 - 強さ: SHOULD (推奨)
@@ -3428,7 +3460,7 @@
 - 適用する制約:
   - session/config/issuer-value 発行者の識別子を、配備ごとに1つ決める [定数、定数 issuer]。要求どおりに適用する
 - 確認する不変条件:
-  - session/invariant/authorization-response 開始時に発行した Cookie の値を示すブラウザへの応答は、操作待ちなら次に必要な操作の画面か発行の完了の要求である。リダイレクトの応答は、登録と一致した宛先に HTTP 303 で返し、発行者と、リクエストと同じ state と、コードかエラーの一方を持つ。返すコードは、そのリクエストに発行したものである。宛先を信頼できない失敗は、リダイレクトしない [authorizationResponseBound]。要求どおりに適用する
+  - session/invariant/authorization-response 開始時に発行した Cookie の値を示すブラウザへの応答は、操作待ちなら次に必要な操作の画面か発行の完了の要求である。操作の画面は HTTP 200 で返す。リダイレクトの応答は、登録と一致した宛先に HTTP 303 で返し、発行者と、リクエストと同じ state と、コードかエラーの一方を持つ。返すコードは、そのリクエストに発行したものである。宛先を信頼できない失敗は、リダイレクトしない [authorizationResponseBound]。要求どおりに適用する
 - 検出する変異:
   - acceptOtherAccountConsent: 表示したアカウントと異なる対象の同意を受け付ける (不変条件 authorizationResponseBound)
   - askCompletionEarly: 必要な操作が残っていても、発行の完了を求める (不変条件 authorizationResponseBound)
@@ -3438,6 +3470,7 @@
   - redirectUntrusted: 宛先を信頼できない失敗を、リダイレクトで返す (不変条件 authorizationResponseBound)
   - redirectWith307: 認可応答を HTTP 307 で返す (不変条件 authorizationResponseBound)
   - revealIssuedCode: 別のリクエストに発行したコードを、認可応答で返す (不変条件 authorizationResponseBound)
+  - screenWith400: 操作の画面を HTTP 400 で返す (不変条件 authorizationResponseBound)
   - showLoginForCreate: 新規登録の代わりに、ログインの画面を返す (不変条件 authorizationResponseBound)
   - suggestRequiredAccount: 必須のアカウントを、候補として渡す (不変条件 authorizationResponseBound)
   - wrongResponseIssuer: 認可応答の iss に、発行者ではない URL を入れる (不変条件 authorizationResponseBound)
@@ -3838,7 +3871,7 @@
 - 適用する制約:
   - session/http/redirect-status 認可応答のリダイレクトには HTTP 303 を使う [定数、定数 redirectStatus]。要求どおりに適用する
 - 確認する不変条件:
-  - session/invariant/authorization-response 開始時に発行した Cookie の値を示すブラウザへの応答は、操作待ちなら次に必要な操作の画面か発行の完了の要求である。リダイレクトの応答は、登録と一致した宛先に HTTP 303 で返し、発行者と、リクエストと同じ state と、コードかエラーの一方を持つ。返すコードは、そのリクエストに発行したものである。宛先を信頼できない失敗は、リダイレクトしない [authorizationResponseBound]。要求どおりに適用する
+  - session/invariant/authorization-response 開始時に発行した Cookie の値を示すブラウザへの応答は、操作待ちなら次に必要な操作の画面か発行の完了の要求である。操作の画面は HTTP 200 で返す。リダイレクトの応答は、登録と一致した宛先に HTTP 303 で返し、発行者と、リクエストと同じ state と、コードかエラーの一方を持つ。返すコードは、そのリクエストに発行したものである。宛先を信頼できない失敗は、リダイレクトしない [authorizationResponseBound]。要求どおりに適用する
 - 検出する変異:
   - acceptOtherAccountConsent: 表示したアカウントと異なる対象の同意を受け付ける (不変条件 authorizationResponseBound)
   - askCompletionEarly: 必要な操作が残っていても、発行の完了を求める (不変条件 authorizationResponseBound)
@@ -3848,6 +3881,7 @@
   - redirectUntrusted: 宛先を信頼できない失敗を、リダイレクトで返す (不変条件 authorizationResponseBound)
   - redirectWith307: 認可応答を HTTP 307 で返す (不変条件 authorizationResponseBound)
   - revealIssuedCode: 別のリクエストに発行したコードを、認可応答で返す (不変条件 authorizationResponseBound)
+  - screenWith400: 操作の画面を HTTP 400 で返す (不変条件 authorizationResponseBound)
   - showLoginForCreate: 新規登録の代わりに、ログインの画面を返す (不変条件 authorizationResponseBound)
   - suggestRequiredAccount: 必須のアカウントを、候補として渡す (不変条件 authorizationResponseBound)
   - wrongResponseIssuer: 認可応答の iss に、発行者ではない URL を入れる (不変条件 authorizationResponseBound)
@@ -3862,7 +3896,7 @@
 - 適用する制約:
   - session/http/redirect-status 認可応答のリダイレクトには HTTP 303 を使う [定数、定数 redirectStatus]。要求どおりに適用する
 - 確認する不変条件:
-  - session/invariant/authorization-response 開始時に発行した Cookie の値を示すブラウザへの応答は、操作待ちなら次に必要な操作の画面か発行の完了の要求である。リダイレクトの応答は、登録と一致した宛先に HTTP 303 で返し、発行者と、リクエストと同じ state と、コードかエラーの一方を持つ。返すコードは、そのリクエストに発行したものである。宛先を信頼できない失敗は、リダイレクトしない [authorizationResponseBound]。要求どおりに適用する
+  - session/invariant/authorization-response 開始時に発行した Cookie の値を示すブラウザへの応答は、操作待ちなら次に必要な操作の画面か発行の完了の要求である。操作の画面は HTTP 200 で返す。リダイレクトの応答は、登録と一致した宛先に HTTP 303 で返し、発行者と、リクエストと同じ state と、コードかエラーの一方を持つ。返すコードは、そのリクエストに発行したものである。宛先を信頼できない失敗は、リダイレクトしない [authorizationResponseBound]。要求どおりに適用する
 - 検出する変異:
   - acceptOtherAccountConsent: 表示したアカウントと異なる対象の同意を受け付ける (不変条件 authorizationResponseBound)
   - askCompletionEarly: 必要な操作が残っていても、発行の完了を求める (不変条件 authorizationResponseBound)
@@ -3872,6 +3906,7 @@
   - redirectUntrusted: 宛先を信頼できない失敗を、リダイレクトで返す (不変条件 authorizationResponseBound)
   - redirectWith307: 認可応答を HTTP 307 で返す (不変条件 authorizationResponseBound)
   - revealIssuedCode: 別のリクエストに発行したコードを、認可応答で返す (不変条件 authorizationResponseBound)
+  - screenWith400: 操作の画面を HTTP 400 で返す (不変条件 authorizationResponseBound)
   - showLoginForCreate: 新規登録の代わりに、ログインの画面を返す (不変条件 authorizationResponseBound)
   - suggestRequiredAccount: 必須のアカウントを、候補として渡す (不変条件 authorizationResponseBound)
   - wrongResponseIssuer: 認可応答の iss に、発行者ではない URL を入れる (不変条件 authorizationResponseBound)
@@ -4692,9 +4727,9 @@
   - session/header-value/format 応答のヘッダーの値は1文字以上256文字以下の ASCII の文字列である
   - session/http/authorization-response 操作待ちなら次の手順を求め、コードを発行したか失敗したら、その結果をブラウザに返す
   - session/http/redirect-error 宛先を検証した後の失敗は、エラーをリダイレクトで返す
-  - session/http/success-status 成功したトークン応答には HTTP 200 を使う
+  - session/http/success-status 成功したトークン応答、UserInfo、操作の画面、メタデータ、JWK Set には HTTP 200 を使う
 - 根拠にする不変条件:
-  - session/invariant/authorization-response 開始時に発行した Cookie の値を示すブラウザへの応答は、操作待ちなら次に必要な操作の画面か発行の完了の要求である。リダイレクトの応答は、登録と一致した宛先に HTTP 303 で返し、発行者と、リクエストと同じ state と、コードかエラーの一方を持つ。返すコードは、そのリクエストに発行したものである。宛先を信頼できない失敗は、リダイレクトしない
+  - session/invariant/authorization-response 開始時に発行した Cookie の値を示すブラウザへの応答は、操作待ちなら次に必要な操作の画面か発行の完了の要求である。操作の画面は HTTP 200 で返す。リダイレクトの応答は、登録と一致した宛先に HTTP 303 で返し、発行者と、リクエストと同じ state と、コードかエラーの一方を持つ。返すコードは、そのリクエストに発行したものである。宛先を信頼できない失敗は、リダイレクトしない
 
 ### saniwa/response/code-once: 認可コードは、発行した操作の応答で1度だけ返す
 
@@ -4704,7 +4739,7 @@
   - session/http/already-completed 発行した操作の応答でなければ、認可コードを返さず、完了したことを示す
   - session/http/issued-code 返す認可コードは、このリクエストに発行したものに限る
 - 根拠にする不変条件:
-  - session/invariant/authorization-response 開始時に発行した Cookie の値を示すブラウザへの応答は、操作待ちなら次に必要な操作の画面か発行の完了の要求である。リダイレクトの応答は、登録と一致した宛先に HTTP 303 で返し、発行者と、リクエストと同じ state と、コードかエラーの一方を持つ。返すコードは、そのリクエストに発行したものである。宛先を信頼できない失敗は、リダイレクトしない
+  - session/invariant/authorization-response 開始時に発行した Cookie の値を示すブラウザへの応答は、操作待ちなら次に必要な操作の画面か発行の完了の要求である。操作の画面は HTTP 200 で返す。リダイレクトの応答は、登録と一致した宛先に HTTP 303 で返し、発行者と、リクエストと同じ state と、コードかエラーの一方を持つ。返すコードは、そのリクエストに発行したものである。宛先を信頼できない失敗は、リダイレクトしない
 
 ### saniwa/response/error-page: リダイレクトできない認可リクエストには、HTTP 400 を返す
 
@@ -4717,7 +4752,16 @@
   - session/http/no-redirect 宛先を信頼できない失敗は、リダイレクトせずに返す
   - session/http/page-reason リダイレクトできない失敗の理由を、そのまま画面に示す
 - 根拠にする不変条件:
-  - session/invariant/authorization-response 開始時に発行した Cookie の値を示すブラウザへの応答は、操作待ちなら次に必要な操作の画面か発行の完了の要求である。リダイレクトの応答は、登録と一致した宛先に HTTP 303 で返し、発行者と、リクエストと同じ state と、コードかエラーの一方を持つ。返すコードは、そのリクエストに発行したものである。宛先を信頼できない失敗は、リダイレクトしない
+  - session/invariant/authorization-response 開始時に発行した Cookie の値を示すブラウザへの応答は、操作待ちなら次に必要な操作の画面か発行の完了の要求である。操作の画面は HTTP 200 で返す。リダイレクトの応答は、登録と一致した宛先に HTTP 303 で返し、発行者と、リクエストと同じ state と、コードかエラーの一方を持つ。返すコードは、そのリクエストに発行したものである。宛先を信頼できない失敗は、リダイレクトしない
+
+### saniwa/response/interaction-page: 操作の画面には HTTP 200 を返す
+
+- 理由: 操作の画面の状態コードを定めた文は、確認した節に見当たらないため、saniwa が決めた。操作の画面は、利用者に次の操作を求める正常な画面である。saniwa は、拒否の理由を含む画面にも 200 を返す。この画面も、利用者に次の操作を求めるためである。組み込むアプリケーションは、画面のレコードの status を、応答の状態コードに使う。
+- 関係する要求: rfc9110/status/ok
+- 根拠にする制約:
+  - session/http/success-status 成功したトークン応答、UserInfo、操作の画面、メタデータ、JWK Set には HTTP 200 を使う
+- 根拠にする不変条件:
+  - session/invariant/authorization-response 開始時に発行した Cookie の値を示すブラウザへの応答は、操作待ちなら次に必要な操作の画面か発行の完了の要求である。操作の画面は HTTP 200 で返す。リダイレクトの応答は、登録と一致した宛先に HTTP 303 で返し、発行者と、リクエストと同じ state と、コードかエラーの一方を持つ。返すコードは、そのリクエストに発行したものである。宛先を信頼できない失敗は、リダイレクトしない
 
 ### saniwa/response/iss: すべての認可応答に iss を付け、RFC 9207 に対応する
 
@@ -4727,7 +4771,16 @@
   - session/config/issuer-value 発行者の識別子を、配備ごとに1つ決める
   - session/support/iss-parameter 認可応答の iss への対応を、メタデータで示す
 - 根拠にする不変条件:
-  - session/invariant/authorization-response 開始時に発行した Cookie の値を示すブラウザへの応答は、操作待ちなら次に必要な操作の画面か発行の完了の要求である。リダイレクトの応答は、登録と一致した宛先に HTTP 303 で返し、発行者と、リクエストと同じ state と、コードかエラーの一方を持つ。返すコードは、そのリクエストに発行したものである。宛先を信頼できない失敗は、リダイレクトしない
+  - session/invariant/authorization-response 開始時に発行した Cookie の値を示すブラウザへの応答は、操作待ちなら次に必要な操作の画面か発行の完了の要求である。操作の画面は HTTP 200 で返す。リダイレクトの応答は、登録と一致した宛先に HTTP 303 で返し、発行者と、リクエストと同じ state と、コードかエラーの一方を持つ。返すコードは、そのリクエストに発行したものである。宛先を信頼できない失敗は、リダイレクトしない
+
+### saniwa/response/jwk-set: JWK Set の成功の応答には HTTP 200 を返す
+
+- 理由: JWK Set の応答の状態コードを定めた文は、RFC 7517、OpenID Connect Core 1.0、Discovery 1.0 の確認した範囲に見当たらないため、saniwa が決めた。JWK Set を返す応答は、リクエストが成功した応答である。組み込むアプリケーションは、JWK Set の成功の応答に successStatus を使う。JWK Set の本文は、純粋関数の外側の層が作る。
+- 関係する要求: rfc9110/status/ok
+- 根拠にする制約:
+  - session/http/success-status 成功したトークン応答、UserInfo、操作の画面、メタデータ、JWK Set には HTTP 200 を使う
+- 根拠にする不変条件:
+  - なし
 
 ### saniwa/response/login-cookie: 新しい値は、操作が適用されたかによらず、新しい値にログインがある呼び出しに返す
 
@@ -4748,7 +4801,7 @@
   - session/response/next-step 操作待ちなら、次に必要な操作の画面を返し、必要な操作が済んでいれば、発行の完了を求める
   - session/response/screen-values 画面には、操作の種類ごとに、表示に必要な値だけを渡す
 - 根拠にする不変条件:
-  - session/invariant/authorization-response 開始時に発行した Cookie の値を示すブラウザへの応答は、操作待ちなら次に必要な操作の画面か発行の完了の要求である。リダイレクトの応答は、登録と一致した宛先に HTTP 303 で返し、発行者と、リクエストと同じ state と、コードかエラーの一方を持つ。返すコードは、そのリクエストに発行したものである。宛先を信頼できない失敗は、リダイレクトしない
+  - session/invariant/authorization-response 開始時に発行した Cookie の値を示すブラウザへの応答は、操作待ちなら次に必要な操作の画面か発行の完了の要求である。操作の画面は HTTP 200 で返す。リダイレクトの応答は、登録と一致した宛先に HTTP 303 で返し、発行者と、リクエストと同じ state と、コードかエラーの一方を持つ。返すコードは、そのリクエストに発行したものである。宛先を信頼できない失敗は、リダイレクトしない
   - session/invariant/operation-progress 操作待ちのリクエストで、次に必要な操作を受け付けられるアカウントで実行すると、必要な操作は後の段階に進むか、完了か失敗になる。必要な操作が済んでいれば、発行を完了できる。登録できるアカウントが残っていない prompt=create は除く
 
 ### saniwa/response/other-browser: 別のブラウザには、リクエストの状態を知らせない固定の画面を返す
@@ -5006,6 +5059,7 @@ OP が主体か主体が明示されていない必須の要求のうち、適�
 - oidc-core/userinfo/content-type: 制約と不変条件が無い。応答の本文の形式はモデルに無い。application/json で返すことは、HTTP の層の要求である。外側の層は未実装で、DSL から設計し直すため、この要求は確認していない。
 - oidc-core/userinfo/methods: 制約と不変条件が無い。HTTP のメソッドはモデルに無い。GET と POST を受け付けることは、HTTP の層の要求である。外側の層は未実装で、DSL から設計し直すため、この要求は確認していない。
 - oidc-discovery/configuration/json: 制約と不変条件が無い。メタデータの内容は規則 (providerMetadata) が決める。JSON への書き出しと Content-Type は HTTP の層の要求であるため、制約も不変条件も無い。外側の層は未実装で、DSL から設計し直すため、この要求は確認していない。
+- oidc-discovery/configuration/success-response: 不変条件が無い。状態コードは定数 successStatus が決める。値は定数で状態に依存しないため、不変条件は無い。応答がこの定数を使うことと、application/json の本文を返すことは、HTTP の層の要求である。外側の層は未実装で、DSL から設計し直すため、確認していない。JSON オブジェクトのメンバーについての部分も、確認していない。
 - oidc-discovery/metadata/authorization-endpoint-https: 不変条件が無い。設定の規則 (endpointsAllowed) で、起動時に確認する。設定の値は状態に無いため、不変条件は無い。
 - oidc-discovery/metadata/jwks-no-private-key: 制約と不変条件が無い。鍵は純粋関数の外側に置くため、モデルに無い。公開する JWK Set の内容は確認していない。外側の層は未実装で、DSL から設計し直す。
 - oidc-discovery/metadata/jwks-uri-https: 不変条件が無い。設定の規則 (endpointsAllowed) で、起動時に確認する。設定の値は状態に無いため、不変条件は無い。

@@ -62,7 +62,7 @@ module session {
   type ConsentScreen = { account: Option_AccountId, scopes: Set[ScopeToken] }
   type LoginTarget = | LoginTarget_AnyAccount | LoginTarget_Suggested(AccountId) | LoginTarget_Required(AccountId)
   type Screen = | Screen_Create | Screen_SelectAccount(Set[AccountId]) | Screen_Login(LoginTarget) | Screen_Consent(ConsentScreen)
-  type InteractionPage = { client: ClientId, screen: Screen, refusal: Option_Refusal }
+  type InteractionPage = { status: int, client: ClientId, screen: Screen, refusal: Option_Refusal }
   type AuthorizationResponse = | AuthorizationResponse_Interact(InteractionPage) | AuthorizationResponse_Complete | AuthorizationResponse_Redirect(AuthorizationRedirect) | AuthorizationResponse_ShowError(ErrorPage)
   type StartResponse = { requestCookie: Option_RequestSecret }
   type AuthorizationResponseInput = { request: Option_AuthRequest, presented: Option_RequestBindingId, context: Context, now: int, issued: Option_AuthorizationCode, refusal: Option_Refusal }
@@ -94,6 +94,7 @@ module session {
   pure val supportedChallengeMethods: Set[ChallengeMethodParam] = Set("method_s256")
   pure val supportedScopes: Set[ScopeToken] = Set("scope_token_openid", "scope_token_profile", "scope_token_email", "scope_token_address", "scope_token_phone")
   pure val redirectStatus: int = 303
+  pure val successStatus: int = 200
   pure val badRequestStatus: int = 400
   pure val browserIds: Set[BrowserId] = Set("b1", "b2")
   pure val clientCandidates: Set[ClientId] = Set("c1", "cx")
@@ -608,7 +609,7 @@ module session {
   pure def authorizationResponse(input: AuthorizationResponseInput): AuthorizationResponse = match input.request {
     | Option_AuthRequest_Some(req) => if (originMatches(input.presented, req)) match req.state {
         | RequestState_Pending(pending) => match nextOperation(req, pending, input.context, input.now) {
-            | Decision_NeedsOperation(needed) => AuthorizationResponse_Interact({ client: req.client, screen: interactionScreen(needed, req, pending, input.context), refusal: input.refusal })
+            | Decision_NeedsOperation(needed) => AuthorizationResponse_Interact({ status: successStatus, client: req.client, screen: interactionScreen(needed, req, pending, input.context), refusal: input.refusal })
             | Decision_Ready(_) => AuthorizationResponse_Complete
           }
         | RequestState_Issued(codeId) => match input.issued {

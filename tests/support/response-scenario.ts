@@ -22,7 +22,7 @@ const browserSecret = "browser-1".padEnd(43, "x");
 const otherBrowserSecret = "browser-2".padEnd(43, "x");
 const registrationSecret = "browser-3".padEnd(43, "x");
 
-const interact = (screen: Value, refusal: Value = none): Value => tag("Interact", record({ client: "c1", screen, refusal }));
+const interact = (screen: Value, refusal: Value = none): Value => tag("Interact", record({ status: 200, client: "c1", screen, refusal }));
 const errorPage = (reason: string): Value => tag("ShowError", record({ status: 400, reason: tag(reason) }));
 const login = tag("Login", tag("AnyAccount"));
 const loginAgain = tag("Login", tag("Required", "a1"));

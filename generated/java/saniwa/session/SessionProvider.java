@@ -84,7 +84,7 @@ public final class SessionProvider {
   public static final long REDIRECT_STATUS =
     303L;
 
-  /** session/http/success-status: 成功したトークン応答には HTTP 200 を使う */
+  /** session/http/success-status: 成功したトークン応答、UserInfo、操作の画面、メタデータ、JWK Set には HTTP 200 を使う */
   public static final long SUCCESS_STATUS =
     200L;
 
@@ -1741,7 +1741,7 @@ public final class SessionProvider {
     );
   }
 
-  /** OP のメタデータを、設定と、検証に使う定数から作る */
+  /** OP のメタデータを、設定と、検証に使う定数から作る。組み込むアプリケーションは、このメタデータを返す discovery の成功の応答と、JWK Set の成功の応答に、状態コードとして successStatus を使う */
   public ProviderMetadata providerMetadata() {
     return new ProviderMetadata(
       config.issuer(),
@@ -1933,6 +1933,7 @@ public final class SessionProvider {
             )) {
               case Decision.NeedsOperation(var needed) -> new AuthorizationResponse.Interact(
                 new InteractionPage(
+                  SUCCESS_STATUS,
                   req.client(),
                   interactionScreen(needed, req, pending, input.context()),
                   input.refusal()

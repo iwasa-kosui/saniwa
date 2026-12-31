@@ -821,7 +821,7 @@ export const authorizationResponses = defineScope({
   actions: [startRequestAction],
   invariants: [authorizationResponseBound, metadataConsistent, foreignResponseFixed, requestCookieMatchesRequest],
   reaches: [reachStateReturned, reachErrorWithState],
-  mutants: ["dropClientState", "redirectWith307", "wrongResponseIssuer", "hideIssuerSupport", "redirectUntrusted", "revealIssuedCode", "answerForeignBrowser", "hideRequestCookie", "returnCookieAfterCompletion", "returnUnmatchedCookie"],
+  mutants: ["dropClientState", "redirectWith307", "screenWith400", "wrongResponseIssuer", "hideIssuerSupport", "redirectUntrusted", "revealIssuedCode", "answerForeignBrowser", "hideRequestCookie", "returnCookieAfterCompletion", "returnUnmatchedCookie"],
   excluded: [
     "リクエストの開始の1手だけを探索する。操作の後の応答は authorizationScreens で扱う。クエリへの符号化は HTTP の層の要求であり、HTTP の層は未実装で、DSL から設計し直すため確認していない。access_denied と account_selection_required の応答は、ここでは選ばない",
   ],

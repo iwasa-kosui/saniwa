@@ -5,7 +5,7 @@ import {
 import type { FnSpec, P, T } from "../../src/dsl/core.ts";
 import { codeIdOf, requestBindingOf } from "./confidential-values.ts";
 import * as dec from "./decisions.ts";
-import { errorCodeOf, errorPage, pageReasonOf, redirectOf } from "./http.ts";
+import { errorCodeOf, errorPage, pageReasonOf, redirectOf, successStatus } from "./http.ts";
 import * as rq from "./requirements.ts";
 import { candidates, nextOperation, originMatches, selectableAccounts, soleCandidate } from "./rules.ts";
 import {
@@ -133,6 +133,7 @@ export const authorizationResponse = fn1(
               AuthorizationResponse.of(
                 "Interact",
                 InteractionPage.make({
+                  status: successStatus,
                   client: req.get("client"),
                   screen: interactionScreen.call(needed, req, pending, input.get("context")),
                   refusal: input.get("refusal"),

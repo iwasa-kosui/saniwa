@@ -25,8 +25,14 @@ export const redirectStatus = constant("redirectStatus", intT, int(303), {
 });
 export const successStatus = constant("successStatus", intT, int(200), {
   id: "session/http/success-status",
-  title: "成功したトークン応答には HTTP 200 を使う",
-  basis: [byDecision(dec.responseAsData)],
+  title: "成功したトークン応答、UserInfo、操作の画面、メタデータ、JWK Set には HTTP 200 を使う",
+  basis: [
+    partial(rq.discoverySuccess, "状態コードを 200 とする部分だけを扱う。application/json の Content-Type と、JSON オブジェクトのメンバーについての部分は扱わない。"),
+    applies(rq.rfc9110Ok),
+    byDecision(dec.responseAsData),
+    byDecision(dec.interactionPageStatus),
+    byDecision(dec.jwkSetStatus),
+  ],
 });
 export const badRequestStatus = constant("badRequestStatus", intT, int(400), {
   id: "session/http/bad-request-status",
@@ -538,7 +544,7 @@ export const tokenResponse = fn3(
 const metadataValues = (...values: readonly string[]) => setLit(MetadataValue, ...values.map((v) => MetadataValue.lit(v)));
 
 export const providerMetadata = fn0(
-  spec("providerMetadata", "OP のメタデータを、設定と、検証に使う定数から作る"),
+  spec("providerMetadata", "OP のメタデータを、設定と、検証に使う定数から作る。組み込むアプリケーションは、このメタデータを返す discovery の成功の応答と、JWK Set の成功の応答に、状態コードとして successStatus を使う"),
   ProviderMetadata,
   () =>
     ProviderMetadata.make({
