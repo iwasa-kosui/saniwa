@@ -856,13 +856,19 @@ export const Screen = {
 };
 
 export type InteractionPage = $.Brand<{
+  readonly status: $.Int;
   readonly client: ClientId;
   readonly screen: Screen;
   readonly refusal: $.Option<Refusal>;
 }, "InteractionPage">;
 export const InteractionPage = {
   of: (fields: $.Fields<InteractionPage>): InteractionPage =>
-    ({ client: fields.client, screen: fields.screen, refusal: fields.refusal } as InteractionPage),
+    ({
+      status: fields.status,
+      client: fields.client,
+      screen: fields.screen,
+      refusal: fields.refusal
+    } as InteractionPage),
 };
 
 export type AuthorizationResponse =
@@ -1545,7 +1551,7 @@ export const subjectClaims: $.ValueSet<ClaimName> = $.ValueSet.of<ClaimName>("su
 /** session/http/redirect-status: 認可応答のリダイレクトには HTTP 303 を使う */
 export const redirectStatus: $.Int = $.int(303);
 
-/** session/http/success-status: 成功したトークン応答には HTTP 200 を使う */
+/** session/http/success-status: 成功したトークン応答、UserInfo、操作の画面、メタデータ、JWK Set には HTTP 200 を使う */
 export const successStatus: $.Int = $.int(200);
 
 /** session/http/bad-request-status: リダイレクトできない認可リクエストと、トークンエンドポイントのエラーには HTTP 400 を使う */
@@ -3626,7 +3632,7 @@ export const create = (externs: Externs, config: Config) => {
     });
   };
 
-  /** OP のメタデータを、設定と、検証に使う定数から作る */
+  /** OP のメタデータを、設定と、検証に使う定数から作る。組み込むアプリケーションは、このメタデータを返す discovery の成功の応答と、JWK Set の成功の応答に、状態コードとして successStatus を使う */
   const providerMetadata = (): ProviderMetadata => {
     return ProviderMetadata.of({
       issuer: issuer,
@@ -3878,6 +3884,7 @@ export const create = (externs: Externs, config: Config) => {
                   const needed = $3.value;
                   return AuthorizationResponse.Interact(
                     InteractionPage.of({
+                      status: successStatus,
                       client: req.client,
                       screen: interactionScreen(needed, req, pending, input.context),
                       refusal: input.refusal

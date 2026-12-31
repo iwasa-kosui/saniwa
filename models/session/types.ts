@@ -511,7 +511,7 @@ export const Screen = defineSum("Screen", {
   Login: LoginTarget,
   Consent: ConsentScreen,
 });
-export const InteractionPage = defineRecord("InteractionPage", { client: ClientId, screen: Screen, refusal: optionOf(Refusal) });
+export const InteractionPage = defineRecord("InteractionPage", { status: intT, client: ClientId, screen: Screen, refusal: optionOf(Refusal) });
 export const AuthorizationResponse = defineSum("AuthorizationResponse", {
   Interact: InteractionPage,
   Complete: unitT,

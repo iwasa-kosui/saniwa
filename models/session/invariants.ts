@@ -529,7 +529,7 @@ export const authorizationResponseBound = invariant(
   {
     id: "session/invariant/authorization-response",
     title:
-      "開始時に発行した Cookie の値を示すブラウザへの応答は、操作待ちなら次に必要な操作の画面か発行の完了の要求である。リダイレクトの応答は、登録と一致した宛先に HTTP 303 で返し、発行者と、リクエストと同じ state と、コードかエラーの一方を持つ。返すコードは、そのリクエストに発行したものである。宛先を信頼できない失敗は、リダイレクトしない",
+      "開始時に発行した Cookie の値を示すブラウザへの応答は、操作待ちなら次に必要な操作の画面か発行の完了の要求である。操作の画面は HTTP 200 で返す。リダイレクトの応答は、登録と一致した宛先に HTTP 303 で返し、発行者と、リクエストと同じ state と、コードかエラーの一方を持つ。返すコードは、そのリクエストに発行したものである。宛先を信頼できない失敗は、リダイレクトしない",
     basis: [
       applies(rq.rfcResponseState),
       applies(rq.rfcErrorCodes),
@@ -539,6 +539,7 @@ export const authorizationResponseBound = invariant(
       applies(rq.rfc9700Use303),
       byDecision(dc.issuerInResponse),
       byDecision(dc.errorPageStatus),
+      byDecision(dc.interactionPageStatus),
       byDecision(dc.responseAsData),
       byDecision(dc.codeShownOnce),
       byDecision(dc.nextStepAfterRefusal),
@@ -547,7 +548,8 @@ export const authorizationResponseBound = invariant(
   requests.keys().forall("request", (rid) => browserIds.forall("actor", (actor) => issuedChoices.forall("issuedCode", (issuedCode) => refusalChoices.forall("refused", (refused) =>
     matchSum(respondedWithCookie(requests.at(rid), actor, issuedCode, refused), {
       Interact: arm("page", (page) =>
-        page.get("client").eq(submissions.at(rid).get("client"))
+        page.get("status").eq(int(200))
+          .and(page.get("client").eq(submissions.at(rid).get("client")))
           .and(page.get("refusal").eq(refused))
           .and(screenMatches(rid, page, actor))),
       Complete: () => readyToComplete(rid, actor),

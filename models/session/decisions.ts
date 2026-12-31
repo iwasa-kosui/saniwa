@@ -67,6 +67,7 @@ import {
   rfc9700PkceDowngrade,
   rfcTokenScope,
   discoveryRequestUriDefault,
+  rfc9110Ok,
   rfcPasswordBruteForce,
   rfcCredentialGuessing,
   rfcAccessTokenConfidential,
@@ -660,6 +661,22 @@ export const errorPageStatus = defineDecision({
   relates: [rfcRedirectErrorInform],
 });
 
+export const interactionPageStatus = defineDecision({
+  id: "saniwa/response/interaction-page",
+  title: "操作の画面には HTTP 200 を返す",
+  reason:
+    "操作の画面の状態コードを定めた文は、確認した節に見当たらないため、saniwa が決めた。操作の画面は、利用者に次の操作を求める正常な画面である。saniwa は、拒否の理由を含む画面にも 200 を返す。この画面も、利用者に次の操作を求めるためである。組み込むアプリケーションは、画面のレコードの status を、応答の状態コードに使う。",
+  relates: [rfc9110Ok],
+});
+
+export const jwkSetStatus = defineDecision({
+  id: "saniwa/response/jwk-set",
+  title: "JWK Set の成功の応答には HTTP 200 を返す",
+  reason:
+    "JWK Set の応答の状態コードを定めた文は、RFC 7517、OpenID Connect Core 1.0、Discovery 1.0 の確認した範囲に見当たらないため、saniwa が決めた。JWK Set を返す応答は、リクエストが成功した応答である。組み込むアプリケーションは、JWK Set の成功の応答に successStatus を使う。JWK Set の本文は、純粋関数の外側の層が作る。",
+  relates: [rfc9110Ok],
+});
+
 export const invalidClientAlways401 = defineDecision({
   id: "saniwa/token-endpoint/invalid-client-401",
   title: "invalid_client には、認証の方法によらず HTTP 401 を返す",
@@ -920,6 +937,8 @@ export const decisions = [
   issuerInResponse,
   responseAsData,
   errorPageStatus,
+  interactionPageStatus,
+  jwkSetStatus,
   invalidClientAlways401,
   tokenRequestOrder,
   malformedTokenParameters,

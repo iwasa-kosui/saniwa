@@ -2251,6 +2251,19 @@ export const rfc9110Unauthorized = defineRequirement({
   condition: "401 を返すとき",
 });
 
+export const rfc9110Ok = defineRequirement({
+  id: "rfc9110/status/ok",
+  title: "200 (OK) はリクエストの成功を示す",
+  document: rfc9110,
+  section: "15.3.1",
+  url: "https://www.rfc-editor.org/rfc/rfc9110.html#section-15.3.1",
+  keyword: "語なし",
+  quote: "The 200 (OK) status code indicates that the request has succeeded.",
+  quoteVerified: true,
+  subject: "明示なし",
+  condition: "200 を返すとき",
+});
+
 export const rfc9207Iss = defineRequirement({
   id: "rfc9207/iss/included",
   title: "認可応答に iss を含める",
@@ -2459,6 +2472,19 @@ export const discoveryJson = defineRequirement({
   condition: "/.well-known/openid-configuration",
 });
 
+export const discoverySuccess = defineRequirement({
+  id: "oidc-discovery/configuration/success-response",
+  title: "メタデータの成功の応答は、HTTP 200 で JSON オブジェクトを返す",
+  document: oidcDiscovery,
+  section: "4.2",
+  url: "https://openid.net/specs/openid-connect-discovery-1_0.html#ProviderConfigurationResponse",
+  keyword: "MUST",
+  quote: "A successful response MUST use the 200 OK HTTP status code and return a JSON object using the application/json content type that contains a set of Claims as its members that are a subset of the Metadata values defined in Section 3 (OpenID Provider Metadata).",
+  quoteVerified: true,
+  subject: "明示なし",
+  condition: "/.well-known/openid-configuration の成功の応答",
+});
+
 export const asvsRenewSessionToken = defineRequirement({
   id: "owasp-asvs/session/renew-on-authentication",
   title: "認証のたびに新しいセッショントークンを発行し、今のトークンを終了する",
@@ -2660,6 +2686,7 @@ export const requirements = [
   rfcUnsupportedGrantType,
   rfcGrantTypeCode,
   rfc9110Unauthorized,
+  rfc9110Ok,
   rfc9207Iss,
   rfc9207IssUrl,
   rfc9207MetadataIssuer,
@@ -2676,5 +2703,6 @@ export const requirements = [
   discoveryRs256,
   discoveryRequestUriDefault,
   discoveryJson,
+  discoverySuccess,
   ...tokenRequirements,
 ] as const;

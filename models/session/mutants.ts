@@ -156,6 +156,7 @@ export const mutants: readonly Mutation[] = [
   },
   stub("dropClientState", "authorizationResponseBound", "認可応答に state を含めない", "echoedState", () => none(ClientState).expr),
   changeConst("redirectWith307", "authorizationResponseBound", "認可応答を HTTP 307 で返す", "redirectStatus", () => int(307).expr),
+  changeField("screenWith400", "authorizationResponseBound", "操作の画面を HTTP 400 で返す", "authorizationResponse", "status", int(400).expr),
   changeField("wrongResponseIssuer", "authorizationResponseBound", "認可応答の iss に、発行者ではない URL を入れる", "redirectOf", "issuer", ServerUri.lit("https://op.example/token").expr),
   changeConst("hideIssuerSupport", "metadataConsistent", "iss への対応を、メタデータで否定する", "issInResponseSupported", () => constantFalse),
   {
