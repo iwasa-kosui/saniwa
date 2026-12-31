@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { sessionModule } from "../models/session/index.ts";
 import { evaluateFn, referenceExterns } from "../src/eval/eval.ts";
 import type { Value } from "../src/eval/eval.ts";
+import { maxAgeBoundary } from "./support/max-age-boundary.ts";
 
 const some = (payload: Value): Value => ({ kind: "variant", tag: "Some", payload });
 const none: Value = { kind: "variant", tag: "None" };
@@ -74,6 +75,12 @@ describe("max_age の判定: リクエスト内の認証で満たす", () => {
     expect(stale(sessionOf([a1, 0]), none, 9, none)).toBe(false);
     expect(stale(sessionOf([a1, 0]), limit(1), 9, none, none)).toBe(false);
     expect(stale(sessionOf(), limit(1), 9, none)).toBe(false);
+  });
+});
+
+describe("max_age の判定: 86400秒を超える値", () => {
+  it("認証からの経過時間が max_age を超えたときだけ、認証を求める", () => {
+    expect(maxAgeBoundary.map((c) => evaluate(c.fn, c.args))).toEqual(maxAgeBoundary.map((c) => c.expected));
   });
 });
 

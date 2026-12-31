@@ -201,10 +201,9 @@ export const Digest = defineBytes("Digest", {
 });
 export const Duration = defineDuration("Duration", {
   min: 0,
-  max: 86400,
   constraint: {
     id: "session/duration/range",
-    title: "期間は0秒以上86400秒以下である",
+    title: "期間は、0秒以上 2^53−1 秒以下の整数である",
     basis: [byDecision(durationRange)],
   },
 });

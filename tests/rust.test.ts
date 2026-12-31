@@ -19,6 +19,7 @@ import { Ident, TypeName, VariantName } from "../src/ir/name.ts";
 import { testMeta } from "./fixtures/provenance.ts";
 import { buildHarness, conversionsOf, externTable } from "./support/rust.ts";
 import type { Harness } from "./support/rust.ts";
+import { maxAgeBoundary } from "./support/max-age-boundary.ts";
 import { responseScenarioOf } from "./support/response-scenario.ts";
 import { scenarioOf } from "./support/scenario.ts";
 import { casesOf, expectedKeys, failed, requestLines, responseKeys } from "./support/wire.ts";
@@ -104,6 +105,23 @@ describe("操作の応答", () => {
   it("認可の手順の各操作が、定めた応答を返す", () => {
     const answered = responseKeys(harness.run(externTable(model, scenario) + requestLines(scenario)));
     expect(scenario.map((s, i) => [s.label, answered[i]])).toEqual(scenario.map((s) => [s.label, s.expected]));
+  });
+});
+
+describe("86400秒を超える max_age", () => {
+  it("認証からの経過時間が max_age を超えたときだけ、認証を求める", () => {
+    const answered = responseKeys(harness.run(requestLines(maxAgeBoundary)));
+    expect(answered).toEqual(maxAgeBoundary.map((c) => key(c.expected)));
+  });
+});
+
+describe("ID Token の有効期間の設定", () => {
+  const started = (seconds: number): string =>
+    harness.run(requestLines([{ fn: "idTokenLifetimeAllowed", args: [1] }]), 0, false, { SANIWA_ID_TOKEN_LIFETIME: String(seconds) });
+
+  it("1秒以上86400秒以下だけを受け付けて起動する", () => {
+    for (const ok of [1, 86400]) expect(responseKeys(started(ok)), String(ok)).toEqual([key(true)]);
+    for (const bad of [0, 86401]) expect(started(bad), String(bad)).toContain("設定 idTokenLifetime が条件に反しています");
   });
 });
 
@@ -370,6 +388,7 @@ describe("制約つきの型", () => {
     same("RedirectUri", session.RedirectUri, [...uris, ...vectors.vectors.map((v) => v.input)]);
     same("Duration", session.Duration, [-1, 0, 1, 86400, 86401, Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER + 1]);
     same("ClientId", session.ClientId, ["", "c1", "あ"]);
+    expect(accepts("Duration", [-1, 86401, Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER + 1])).toEqual([false, true, true, false]);
   });
 
   it("加算と減算の結果が安全な整数の範囲を超えれば失敗する", () => {

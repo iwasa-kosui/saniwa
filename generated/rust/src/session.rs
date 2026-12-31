@@ -198,13 +198,13 @@ impl Digest {
     }
 }
 
-/// session/duration/range: 期間は0秒以上86400秒以下である
+/// session/duration/range: 期間は、0秒以上 2^53−1 秒以下の整数である
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Duration(Int);
 
 impl Duration {
     pub fn parse(seconds: i64) -> Result<Self, ParseError> {
-        check_seconds("Duration", seconds, Some(0), Some(86_400)).map(Self)
+        check_seconds("Duration", seconds, Some(0), None).map(Self)
     }
 
     pub fn seconds(self) -> Int {
@@ -2149,8 +2149,8 @@ impl<E: Externs> Rules<E> {
     /// 設定で渡す ID Token の有効期間が、許す範囲にあるか判定する
     #[doc(alias = "idTokenLifetimeAllowed")]
     pub fn id_token_lifetime_allowed(&self, lifetime: Duration) -> bool {
-        // session/config/id-token-lifetime: ID Token の有効期間は、1秒以上とする
-        lifetime.seconds() > Int::new(0)
+        // session/config/id-token-lifetime: ID Token の有効期間は、1秒以上86400秒以下とする
+        lifetime.seconds() > Int::new(0) && lifetime.seconds() <= Int::new(86_400)
     }
 
     /// 認証リクエストの nonce を、変えずに ID Token の nonce とする

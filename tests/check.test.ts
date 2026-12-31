@@ -252,6 +252,12 @@ describe("整数と期間のリテラル", () => {
     expect(literalKinds(duration(Number.NaN))).toContain("invalidLiteral");
     expect(literalKinds(duration(10))).toEqual([]);
   });
+
+  it("期間は、0秒以上で安全な整数の範囲の値だけを通す", () => {
+    const duration = (seconds: number): Expr => ({ kind: "durationSeconds", value: { kind: "durationLit", type: typeName("Duration"), seconds } });
+    for (const ok of [86401, Number.MAX_SAFE_INTEGER]) expect(literalKinds(duration(ok)), String(ok)).toEqual([]);
+    for (const bad of [-1, Number.MAX_SAFE_INTEGER + 1]) expect(literalKinds(duration(bad)), String(bad)).toContain("invalidLiteral");
+  });
 });
 
 describe("秘密の保存", () => {

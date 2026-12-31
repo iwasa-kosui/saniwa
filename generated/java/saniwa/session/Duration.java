@@ -5,10 +5,10 @@ import saniwa.runtime.Constraint;
 import saniwa.runtime.ParseError;
 import saniwa.runtime.Result;
 
-/** session/duration/range: 期間は0秒以上86400秒以下である */
+/** session/duration/range: 期間は、0秒以上 2^53−1 秒以下の整数である */
 public record Duration(long seconds) {
   private static final Constraint<Long> CONSTRAINT =
-    Constraint.of("Duration", Constraint.safeInteger(), Constraint.atLeast(0L), Constraint.atMost(86400L));
+    Constraint.of("Duration", Constraint.safeInteger(), Constraint.atLeast(0L));
 
   public Duration {
     CONSTRAINT.require(seconds);
