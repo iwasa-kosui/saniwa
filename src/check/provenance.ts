@@ -1,4 +1,4 @@
-import { collectConstraints, constraintEntries, isCounted, isInvariant } from "../ir/constraints.ts";
+import { collectConstraints, constraintEntries, isConfirming, isCounted, isInvariant } from "../ir/constraints.ts";
 import type { ConstraintUse } from "../ir/constraints.ts";
 import type { Module } from "../ir/ir.ts";
 import { Basis, Requirement } from "../ir/provenance.ts";
@@ -22,6 +22,7 @@ export const requirementCoverage = (
 ): {
   readonly constraints: readonly ConstraintUse[];
   readonly invariants: readonly ConstraintUse[];
+  readonly knownViolated: readonly ConstraintUse[];
   readonly notCounted: readonly ConstraintUse[];
 } => {
   const refers = (u: ConstraintUse): boolean => Basis.requirementIds(u.meta.basis).some((r) => r === id);
@@ -29,7 +30,8 @@ export const requirementCoverage = (
   const entries = constraintEntries(related.filter((u) => !isInvariant(u)));
   return {
     constraints: entries.filter((e) => e.applied).map((e) => e.use),
-    invariants: related.filter(isInvariant),
+    invariants: related.filter(isConfirming),
+    knownViolated: related.filter((u) => isInvariant(u) && !isConfirming(u)),
     notCounted: entries.filter((e) => !e.applied).map((e) => e.use),
   };
 };
@@ -209,7 +211,8 @@ export const checkProvenance = (m: Module, fail: Fail, coverage: boolean): void 
     if (lack === undefined) {
       if (listed !== undefined) fail("unaddressedRequirement", loc, `適用する制約と、確認する不変条件か到達確認が揃っているため、未対応の一覧から外してください`);
     } else if (listed === undefined) {
-      fail("unaddressedRequirement", loc, `OP が主体か主体が明示されていない必須の要求に、${lack}がありません。対応を足すか、理由つきで未対応の一覧に載せてください`);
+      const skipped = covered.knownViolated.length === 0 ? "" : "。既知の違反がある不変条件は数えません";
+      fail("unaddressedRequirement", loc, `OP が主体か主体が明示されていない必須の要求に、${lack}がありません。対応を足すか、理由つきで未対応の一覧に載せてください${skipped}`);
     } else if (listed !== lack) {
       fail("unaddressedRequirement", loc, `未対応の一覧は「${listed}」がないとしていますが、実際にないのは「${lack}」です`);
     }

@@ -6,11 +6,12 @@ import type { Module } from "../ir/ir.ts";
 import type { Mutation } from "../mutate/mutate.ts";
 import { describePipelineError, generateQuint, generateScopeQuints } from "../pipeline.ts";
 import { Result as Outcome } from "../result.ts";
+import { isKnownViolated, knownViolatedIn } from "../scope/known.ts";
 import { checkOutDir, generatedDir, scopeFileName } from "./paths.ts";
 import { runQuint, verdictOf } from "./quint.ts";
 import { judgeRandomReach, resolveDeferredReach } from "./reach.ts";
 import type { QuintRun, Verdict } from "./quint.ts";
-import { describeOutcome, runScopeReach } from "./scope-check.ts";
+import { checkKnownViolations, describeOutcome, runScopeInvariant, runScopeReach } from "./scope-check.ts";
 import type { ConeMode } from "./scope-check.ts";
 import type { TlcSettings } from "./tlc.ts";
 
@@ -172,7 +173,8 @@ export const runChecks = async (options: CheckOptions): Promise<number> => {
   }
   say(`quint typecheck: 成功 (${seconds(typecheck)})`);
 
-  const invariantNames = sessionModule.invariants.map((i) => i.name);
+  const violated = knownViolatedIn(sessionModule.scopes);
+  const invariantNames = sessionModule.invariants.map((i) => i.name).filter((name) => !violated.has(name));
 
   const randomRun = await runQuint(
     ["run", written.file, "--invariant", "allInvariants", "--max-steps", String(options.runSteps), "--max-samples", String(options.samples), "--seed", "1"],
@@ -181,6 +183,12 @@ export const runChecks = async (options: CheckOptions): Promise<number> => {
   const randomVerdict = verdictOf(randomRun);
   say(`quint run (不変条件 ${invariantNames.length} 個、最大 ${options.runSteps} ステップ、${options.samples} 試行): ${label[randomVerdict]} (${seconds(randomRun)})`);
   if (randomVerdict !== "holds") fail(`quint run で不変条件が成立しません\n${randomRun.output}`);
+
+  failures += await checkKnownViolations(
+    sessionModule,
+    (scope, invariant) => runScopeInvariant(sessionModule, scope, invariant, options.tlc, options.waitMs, say),
+    say,
+  );
 
   for (const name of selection.value.reaches) {
     const r = await runQuint(
@@ -248,6 +256,11 @@ const runMutants = async (options: CheckOptions, names: readonly string[], say: 
   let undetected = 0;
   const selected: readonly Mutation[] = mutants.filter((m) => names.includes(m.name));
   for (const mutant of selected) {
+    if (isKnownViolated(sessionModule.scopes, mutant.target)) {
+      say(`変異 ${mutant.name}: 不変条件 ${mutant.target} には既知の違反があるため、モジュール全体では検出したか判定できません。check --tlc --mutants で、不変条件が成立する検査範囲を使って判定してください`);
+      undetected += 1;
+      continue;
+    }
     const dir = path.join(checkOutDir, "mutants", mutant.name);
     const mutated = mutant.apply(sessionModule);
     const written = writeModel(dir, mutated, false);

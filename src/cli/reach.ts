@@ -83,3 +83,19 @@ export const resolveDeferredReach = (
       : { kind: "not-run", scope, message: r.error };
     return [...done, report];
   }, Promise.resolve([]));
+
+export type KnownViolationVerdict = "violated" | "resolved" | "undetermined";
+
+export const judgeKnownViolation = (outcome: TlcOutcome): KnownViolationVerdict => {
+  switch (outcome.kind) {
+    case "violated":
+      return "violated";
+    case "exhausted":
+      return "resolved";
+    case "observed":
+    case "unobserved":
+    case "partial":
+    case "error":
+      return "undetermined";
+  }
+};

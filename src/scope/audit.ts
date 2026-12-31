@@ -9,7 +9,9 @@ export const auditScopes = (m: Module, mutants: readonly MutantRef[]): readonly 
     for (const name of sc.mutants) {
       const mutant = known.get(name);
       if (mutant === undefined) problems.push(`検査範囲 ${sc.name}: 変異 ${name} が定義されていません`);
-      else if (!sc.invariants.some((n) => n === mutant.target)) {
+      else if (sc.knownViolations?.some((k) => k.invariant === mutant.target)) {
+        problems.push(`検査範囲 ${sc.name}: 変異 ${name} の対象の不変条件 ${mutant.target} はこの検査範囲の既知の違反のため、変異を検出したか判定できません`);
+      } else if (!sc.invariants.some((n) => n === mutant.target)) {
         problems.push(`検査範囲 ${sc.name}: 変異 ${name} の対象の不変条件 ${mutant.target} が含まれていません`);
       }
     }

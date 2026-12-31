@@ -52,6 +52,7 @@ export type Trace = {
     readonly constraints: readonly string[];
     readonly notCountedConstraints: readonly string[];
     readonly invariants: readonly string[];
+    readonly knownViolatedInvariants?: readonly string[];
     readonly reaches: readonly { readonly name: string; readonly summary: string; readonly reason: string }[];
     readonly mutants: readonly string[];
   }[];
@@ -98,6 +99,7 @@ export type Trace = {
     readonly title: string;
     readonly basis: readonly TraceBasis[];
     readonly mutants: readonly string[];
+    readonly knownViolations?: readonly { readonly scope: string; readonly reason: string }[];
   }[];
   readonly mutants: readonly {
     readonly name: string;
@@ -140,6 +142,12 @@ export const buildTrace = (m: Module, mutants: readonly MutantRef[]): Trace => {
   const mutantsOf = (invariantName: string): readonly string[] =>
     mutants.filter((x) => x.target === invariantName).map((x) => x.name);
 
+  const knownViolationsOf = (invariantName: string): { readonly knownViolations?: readonly { readonly scope: string; readonly reason: string }[] } => {
+    const found = m.scopes.flatMap((s) =>
+      (s.knownViolations ?? []).filter((k) => k.invariant === invariantName).map((k) => ({ scope: s.name, reason: k.reason })));
+    return found.length === 0 ? {} : { knownViolations: found };
+  };
+
   const invariantMutants = (ids: readonly string[]): readonly string[] =>
     sorted(m.invariants.filter((i) => ids.includes(i.constraint.id)).flatMap((i) => mutantsOf(i.name)));
 
@@ -174,6 +182,7 @@ export const buildTrace = (m: Module, mutants: readonly MutantRef[]): Trace => {
         constraints: sorted(covered.constraints.map((u) => u.meta.id)),
         notCountedConstraints: sorted(covered.notCounted.map((u) => u.meta.id)),
         invariants: sorted(invariantIds),
+        ...(covered.knownViolated.length === 0 ? {} : { knownViolatedInvariants: sorted(covered.knownViolated.map((u) => u.meta.id)) }),
         reaches: m.reaches
           .flatMap((x) => (x.evidence ?? []).filter((e) => e.requirement === r.id).map((e) => ({ name: x.name as string, summary: x.summary, reason: e.reason })))
           .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)),
@@ -229,6 +238,7 @@ export const buildTrace = (m: Module, mutants: readonly MutantRef[]): Trace => {
       title: i.constraint.title,
       basis: basisOf(i.constraint.basis),
       mutants: sorted(mutantsOf(i.name)),
+      ...knownViolationsOf(i.name),
     }))),
     mutants: [...mutants]
       .map((x) => ({
@@ -276,6 +286,7 @@ const kindText: Readonly<Record<ConstraintKind, string>> = {
   typeAbstraction: "型の抽象 (Quint 向け)",
   fnAbstraction: "関数の抽象 (Quint 向け)",
   invariant: "不変条件",
+  exposure: "脅威 (登場人物の間の値の露出)",
 };
 
 const treatmentFor = (basis: readonly TraceBasis[], id: string): string => {
@@ -338,6 +349,13 @@ export const renderTraceMarkdown = (t: Trace): string => {
       for (const id of r.invariants) {
         const i = invariants.get(id);
         if (i !== undefined) lines.push(`  - ${i.id} ${i.title} [${i.name}]。${treatmentFor(i.basis, r.id)}`);
+      }
+      if (r.knownViolatedInvariants !== undefined) lines.push("- 既知の違反がある不変条件 (確認に数えない):");
+      for (const id of r.knownViolatedInvariants ?? []) {
+        const i = invariants.get(id);
+        if (i === undefined) continue;
+        const known = (i.knownViolations ?? []).map((k) => `既知の違反: 検査範囲 ${k.scope}: ${k.reason}`).join("。");
+        lines.push(`  - ${i.id} ${i.title} [${i.name}]。${treatmentFor(i.basis, r.id)}。${known}`);
       }
       if (r.reaches.length > 0) lines.push("- 確認する到達確認:");
       for (const x of r.reaches) lines.push(`  - ${x.name} ${x.summary}。${x.reason}`);

@@ -1,4 +1,4 @@
-import type { ActionStep, Expr, Module, Ty } from "../../ir/ir.ts";
+import type { ActionDef, ActionStep, Expr, Module, Ty } from "../../ir/ir.ts";
 import type { Ident, TypeName } from "../../ir/name.ts";
 import { walkExpr } from "../../ir/transform.ts";
 
@@ -31,8 +31,10 @@ const flowOfSteps = (steps: readonly ActionStep[]): Flow => {
   return { assigns, others };
 };
 
+export const isImplemented = (a: ActionDef): boolean => a.attacker !== true && a.actor === undefined;
+
 const flowOf = (m: Module): Flow => {
-  const actions = m.actions.filter((a) => a.attacker !== true);
+  const actions = m.actions.filter(isImplemented);
   const flows = actions.map((a) => flowOfSteps(a.steps));
   return {
     assigns: flows.flatMap((f) => f.assigns),

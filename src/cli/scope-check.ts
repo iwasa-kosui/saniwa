@@ -10,15 +10,17 @@ import { reduceModule } from "../cone/reduce.ts";
 import type { Reduced, ReduceError } from "../cone/reduce.ts";
 import { defineScope } from "../dsl/core.ts";
 import { emitQuint } from "../emit/quint/emit.ts";
-import type { Module, ScopeDef } from "../ir/ir.ts";
+import type { KnownViolation, Module, ScopeDef } from "../ir/ir.ts";
 import { Ident } from "../ir/name.ts";
 import { describePipelineError } from "../pipeline.ts";
 import { applyScope } from "../scope/apply.ts";
 import { auditScopes } from "../scope/audit.ts";
+import { knownViolatedIn } from "../scope/known.ts";
 import { compareOutcomes, describeComparison } from "./compare.ts";
 import { checkOutDir } from "./paths.ts";
 import { Result } from "../result.ts";
 import { runQuint } from "./quint.ts";
+import { judgeKnownViolation } from "./reach.ts";
 import type { ScopeReachRun } from "./reach.ts";
 import { findTlcTmpLeftovers, runQuintTlc, stopLeftovers, waitUntilIdle, writeQuintTlcConfig } from "./tlc.ts";
 import type { TlcOutcome, TlcProperty, TlcSettings } from "./tlc.ts";
@@ -31,8 +33,9 @@ export type ScopeCheckOptions = {
   readonly cone: ConeMode;
 };
 
-const universeScope = (m: Module): ScopeDef =>
-  defineScope({
+export const universeScope = (m: Module): ScopeDef => {
+  const known = new Map(m.scopes.flatMap((s) => s.knownViolations ?? []).map((k) => [k.invariant, k]));
+  return defineScope({
     name: "whole",
     summary: "値を絞らないモデル全体",
     values: [],
@@ -41,7 +44,9 @@ const universeScope = (m: Module): ScopeDef =>
     reaches: m.reaches,
     mutants: [],
     excluded: [],
+    ...(known.size === 0 ? {} : { knownViolations: [...known.values()].map((k) => ({ invariant: { name: k.invariant }, reason: k.reason })) }),
   });
+};
 
 const seconds = (ms: number): string => `${(ms / 1000).toFixed(1)} 秒`;
 const count = (n: number): string => n.toLocaleString("en-US");
@@ -85,7 +90,7 @@ const build = async (
   };
   const reduction = reduce ? reduceModule(scoped, target) : Result.ok({ module: filtered, vars: filtered.vars.map((v) => v.name) });
   if (!reduction.ok) return { error: describePipelineError({ stage: "cone", error: reduction.error }) };
-  const emitted = emitQuint(reduction.value.module, [`検査範囲 ${scope.name}: ${scope.summary}`]);
+  const emitted = emitQuint(reduction.value.module, [`検査範囲 ${scope.name}: ${scope.summary}`], knownViolatedIn([scope]));
   if (!emitted.ok) return { error: describePipelineError({ stage: "emit", errors: emitted.error }) };
   fs.mkdirSync(dir, { recursive: true });
   const file = path.join(dir, "session.qnt");
@@ -112,6 +117,22 @@ export const measureScope = async (
   return Result.ok({ outcome: run.outcome, milliseconds: run.milliseconds, problems });
 };
 
+const measureWhenIdle = async (
+  m: Module,
+  scope: ScopeDef,
+  id: string,
+  target: ConeTarget,
+  property: TlcProperty,
+  settings: TlcSettings,
+  waitMs: number,
+  say: (line: string) => void,
+): Promise<Result<ScopeReachRun, string>> => {
+  const idle = await waitUntilIdle(waitMs, say);
+  if (!idle.ok) return Result.err(idle.error);
+  const configFile = writeQuintTlcConfig(settings);
+  return measureScope(m, scope, id, target, true, property, settings, configFile);
+};
+
 export const runScopeReach = async (
   scopeName: string,
   reach: string,
@@ -123,11 +144,57 @@ export const runScopeReach = async (
   if (scope === undefined) return Result.err(`検査範囲 ${scopeName} がありません`);
   const reachName = Ident.parse(reach);
   if (!reachName.ok) return Result.err(reachName.error.text);
-  const idle = await waitUntilIdle(waitMs, say);
-  if (!idle.ok) return Result.err(idle.error);
-  const configFile = writeQuintTlcConfig(settings);
   const target: ConeTarget = { invariants: [], reaches: [reachName.value] };
-  return measureScope(sessionModule, scope, `reach-${reach}`, target, true, { kind: "observation", name: reach }, settings, configFile);
+  return measureWhenIdle(sessionModule, scope, `reach-${reach}`, target, { kind: "observation", name: reach }, settings, waitMs, say);
+};
+
+export const runScopeInvariant = (
+  m: Module,
+  scope: ScopeDef,
+  invariant: Ident,
+  settings: TlcSettings,
+  waitMs: number,
+  say: (line: string) => void,
+): Promise<Result<ScopeReachRun, string>> =>
+  measureWhenIdle(m, scope, `known-${invariant}`, { invariants: [invariant], reaches: [] }, { kind: "invariant", name: invariant }, settings, waitMs, say);
+
+export const checkKnownViolations = async (
+  m: Module,
+  run: (scope: ScopeDef, invariant: Ident) => Promise<Result<ScopeReachRun, string>>,
+  say: (line: string) => void,
+): Promise<number> => {
+  let failures = 0;
+  const fail = (line: string): void => {
+    failures += 1;
+    say(`失敗: ${line}`);
+  };
+  for (const scope of m.scopes) {
+    for (const known of scope.knownViolations ?? []) {
+      const head = `既知の違反 ${known.invariant} (TLC、検査範囲 ${scope.name})`;
+      const r = await run(scope, known.invariant);
+      if (!r.ok) {
+        say(`${head}: 実行できず`);
+        fail(`${known.invariant} を検査範囲 ${scope.name} の TLC で判定できません: ${r.error}`);
+        continue;
+      }
+      say(`${head}: ${describeOutcome(r.value.outcome)} (${seconds(r.value.milliseconds)}) 理由: ${known.reason}`);
+      for (const problem of r.value.problems) fail(`${known.invariant} (検査範囲 ${scope.name}): ${problem}`);
+      const verdict = judgeKnownViolation(r.value.outcome);
+      if (verdict === "resolved") {
+        fail(`不変条件 ${known.invariant} は検査範囲 ${scope.name} で既知の違反としていますが、違反はありません。解消した場合は knownViolations から外してください`);
+      }
+      if (verdict === "undetermined") fail(`不変条件 ${known.invariant} は検査範囲 ${scope.name} の TLC で違反を判定できていません`);
+    }
+  }
+  return failures;
+};
+
+export const scopeProperties = (
+  scope: ScopeDef,
+  invariants: readonly Ident[],
+): { readonly holding: readonly Ident[]; readonly violated: readonly KnownViolation[] } => {
+  const violated = (scope.knownViolations ?? []).filter((k) => invariants.includes(k.invariant));
+  return { holding: invariants.filter((name) => !violated.some((k) => k.invariant === name)), violated };
 };
 
 export type CheckGroup = {
@@ -245,15 +312,27 @@ export const runScopeChecks = async (options: ScopeCheckOptions): Promise<number
         say(`  ${groups.value.length === 1 ? "" : `グループ ${index + 1}、`}縮約: 状態変数 ${reduction.vars.length + reduction.removed.vars.length} 個のうち ${reduction.vars.length} 個を残す。除く状態変数: ${reduction.removed.vars.length === 0 ? "なし" : reduction.removed.vars.join("、")}`);
       }
       const target: ConeTarget = { invariants: group.invariants, reaches: group.reaches };
-      if (group.invariants.length > 0) {
+      const invariants = scopeProperties(scope, group.invariants);
+      if (invariants.holding.length > 0) {
         await report({
-          label: `不変条件 ${group.invariants.join("、")}`,
+          label: `不変条件 ${invariants.holding.join("、")}`,
           module: sessionModule,
           scope,
           id: `group${index + 1}-invariants`,
           target,
           property: { kind: "invariant", name: "allInvariants" },
           expect: "holds",
+        });
+      }
+      for (const known of invariants.violated) {
+        await report({
+          label: `既知の違反 ${known.invariant} (理由: ${known.reason})`,
+          module: sessionModule,
+          scope,
+          id: `group${index + 1}-known-${known.invariant}`,
+          target,
+          property: { kind: "invariant", name: known.invariant },
+          expect: "violated",
         });
       }
       for (const r of group.reaches) {
