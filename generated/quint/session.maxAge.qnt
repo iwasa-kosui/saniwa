@@ -539,7 +539,7 @@ module session {
   //   出典: saniwa/request/pending-only 設計判断
   // 制約 session/complete/grant-only-when-ready: 必要な操作が残っていなければコードを発行し、残っていれば発行しない
   //   出典: saniwa/authorize/grant-when-ready 設計判断
-  pure def completeRequest(req: AuthRequest, ctx: Context, now: int, codeId: CodeId): Result_Started_Refusal = match req.state {
+  pure def completeRequest(req: AuthRequest, actor: BrowserId, ctx: Context, now: int, codeId: CodeId): Result_Started_Refusal = if (not(originMatches(actor, req))) Result_Started_Refusal_Err(Refusal_WrongBrowser) else match req.state {
     | RequestState_Pending(pending) => match authorize(req, pending, ctx, now) {
         | Authorization_Granted(code) => Result_Started_Refusal_Ok({ request: req.with("state", RequestState_Issued(codeId)), code: Option_Code_Some(code) })
         | Authorization_Waiting(_) => Result_Started_Refusal_Err(Refusal_NotNextOperation)
@@ -577,7 +577,7 @@ module session {
   }
   
   // コードの発行を検査用の履歴として記録する。発行時点でログインしていたかと、リクエスト内の認証の時刻も記録する
-  pure def issuanceOf(request: RequestId, code: Code, codeId: CodeId, session: (AccountId -> int), now: int, authenticated: Option_Authentication): Issuance = { request: request, account: code.account, authTime: code.authTime, at: now, hadSession: session.keys().contains(code.account) }
+  pure def issuanceOf(request: RequestId, actor: BrowserId, code: Code, codeId: CodeId, session: (AccountId -> int), now: int, authenticated: Option_Authentication): Issuance = { request: request, account: code.account, authTime: code.authTime, at: now, hadSession: session.keys().contains(code.account) }
   
   var accounts: Set[AccountId]
   var sessions: (BrowserId -> (AccountId -> int))
@@ -650,7 +650,7 @@ module session {
         | Option_Code_Some(code) => all {
           not(codes.keys().contains(codeId)),
           codes' = codes.put(codeId, code),
-          issuances' = issuances.union(Set(issuanceOf(rid, code, codeId, ctx.session, clock, Option_Authentication_None))),
+          issuances' = issuances.union(Set(issuanceOf(rid, submitted.browser, code, codeId, ctx.session, clock, Option_Authentication_None))),
           accounts' = accounts,
           sessions' = sessions,
           consents' = consents,
@@ -743,22 +743,23 @@ module session {
     }
   }
   
-  // 必要な操作が済んだリクエストにコードの発行を完了する
+  // ブラウザが、必要な操作が済んだリクエストのコードの発行を完了する。開始元と異なるブラウザの操作を含む
   action completeAction = {
     nondet rid = requests.keys().oneOf()
+    nondet actor = browserIds.oneOf()
     nondet authorizationCode = codeValues.oneOf()
     val codeId = codeIdOf(authorizationCode)
     val req = requests.get(rid)
     val ctx = { accounts: accounts, session: if (sessions.keys().contains(req.browser)) sessions.get(req.browser) else Map(), consents: consents }
     all {
-      match completeRequest(req, ctx, clock, codeId) {
+      match completeRequest(req, actor, ctx, clock, codeId) {
         | Result_Started_Refusal_Ok(completed) => all {
           match completed.code {
             | Option_Code_Some(code) => all {
               not(codes.keys().contains(codeId)),
               requests' = requests.put(rid, completed.request),
               codes' = codes.put(codeId, code),
-              issuances' = issuances.union(Set(issuanceOf(rid, code, codeId, ctx.session, clock, authenticatedOf(req.state)))),
+              issuances' = issuances.union(Set(issuanceOf(rid, actor, code, codeId, ctx.session, clock, authenticatedOf(req.state)))),
               accounts' = accounts,
               sessions' = sessions,
               consents' = consents,

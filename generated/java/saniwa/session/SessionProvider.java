@@ -1272,8 +1272,17 @@ public final class SessionProvider {
   }
 
   /** 必要な操作が済んだリクエストにコードを発行する。ログアウトや認証の期限切れで操作が必要ならコードを発行しない */
-  public Result<Started, Refusal> completeRequest(AuthRequest req, Context ctx, long now, CodeId codeId) {
-    Valid.all(req, ctx, now, codeId);
+  public Result<Started, Refusal> completeRequest(
+    AuthRequest req,
+    BrowserId actor,
+    Context ctx,
+    long now,
+    CodeId codeId
+  ) {
+    Valid.all(req, actor, ctx, now, codeId);
+    if (!originMatches(actor, req)) {
+      return Result.err(Refusal.WRONG_BROWSER);
+    }
     // session/complete/pending-only: 発行を完了できるのは、操作待ちのリクエストだけである
     return switch (req.state()) {
       // session/complete/grant-only-when-ready: 必要な操作が残っていなければコードを発行し、残っていれば発行しない
@@ -1868,7 +1877,7 @@ public final class SessionProvider {
     };
   }
 
-  /** 必要な操作が済んだリクエストにコードの発行を完了する */
+  /** ブラウザが、必要な操作が済んだリクエストのコードの発行を完了する。開始元と異なるブラウザの操作を含む */
   public CompleteActionOutcome completeAction(SessionState state, CompleteActionInput params) {
     Valid.all(state, params);
     if (!state.requests().containsKey(params.rid())) {
@@ -1881,7 +1890,7 @@ public final class SessionProvider {
       state.sessions().containsKey(req.browser()) ? state.sessions().get(req.browser()) : ValueMap.ofEntries(),
       state.consents()
     );
-    return switch (completeRequest(req, ctx, state.clock(), codeId)) {
+    return switch (completeRequest(req, params.actor(), ctx, state.clock(), codeId)) {
       case Result.Ok(var completed) -> switch (completed.code()) {
         case Option.Some(var code) -> state.codes().containsKey(codeId)
           ? new CompleteActionOutcome.NotApplicable()

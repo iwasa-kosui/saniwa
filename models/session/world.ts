@@ -316,6 +316,7 @@ export const refuse = (): readonly ActionStep[] => [guard(bool(false))];
 
 export const issueCode = (
   rid: RequestIdX,
+  actor: BrowserX,
   code: CodeX,
   codeId: CodeIdX,
   session: SessionX,
@@ -325,7 +326,7 @@ export const issueCode = (
   guard(codes.has(codeId).not()),
   ...stored,
   assign(codes, codes.put(codeId, code)),
-  assign(issuances, issuances.union(setLit(Issuance, issuanceOf.call(rid, code, codeId, session, clock, authenticated)))),
+  assign(issuances, issuances.union(setLit(Issuance, issuanceOf.call(rid, actor, code, codeId, session, clock, authenticated)))),
 ];
 
 export const recordStarted = (
@@ -338,7 +339,7 @@ export const recordStarted = (
   assign(submissions, submissions.put(rid, submitted)),
   assign(requests, requests.put(rid, started.get("request"))),
   stepMatchOption(started.get("code"), {
-    Some: arm("code", (code) => issueCode(rid, code, codeId, ctx.get("session"), none(Authentication))),
+    Some: arm("code", (code) => issueCode(rid, submitted.get("browser"), code, codeId, ctx.get("session"), none(Authentication))),
     None: () => [],
   }),
 ];
@@ -479,18 +480,19 @@ export const cancelAction = action(
 
 export const completeAction = action(
   "completeAction",
-  "必要な操作が済んだリクエストにコードの発行を完了する",
+  "ブラウザが、必要な操作が済んだリクエストのコードの発行を完了する。開始元と異なるブラウザの操作を含む",
   pick("rid", requests.keys(), (rid) =>
+  pick("actor", browserIds, (actor) =>
   generated("authorizationCode", codeValues, (authorizationCode) =>
   bind("codeId", codeIdOf.call(authorizationCode), (codeId) =>
   bind("req", requests.at(rid), (req) =>
   bind("ctx", contextOf(req.get("browser")), (ctx) =>
     steps(
-      stepMatchResult(completeRequest.call(req, ctx, clock, codeId), {
+      stepMatchResult(completeRequest.call(req, actor, ctx, clock, codeId), {
         Ok: arm("completed", (done) => [
           stepMatchOption(done.get("code"), {
             Some: arm("code", (code) =>
-              issueCode(rid, code, codeId, ctx.get("session"), authenticatedOf.call(req.get("state")), [
+              issueCode(rid, actor, code, codeId, ctx.get("session"), authenticatedOf.call(req.get("state")), [
                 assign(requests, requests.put(rid, done.get("request"))),
               ])),
             None: refuse,
@@ -498,7 +500,7 @@ export const completeAction = action(
         ]),
         Err: refuse,
       }),
-    )))))),
+    ))))))),
 );
 
 export const logoutAction = action(

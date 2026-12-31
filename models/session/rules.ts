@@ -15,6 +15,7 @@ import {
   fn4,
   fn5,
   fn6,
+  fn7,
   ifElse,
   int,
   intT,
@@ -1316,40 +1317,45 @@ export const cancelRequest = fn2(
     ),
 );
 
-export const completeRequest = fn4(
+export const completeRequest = fn5(
   spec("completeRequest", "必要な操作が済んだリクエストにコードを発行する。ログアウトや認証の期限切れで操作が必要ならコードを発行しない"),
   param("req", AuthRequest),
+  param("actor", BrowserId),
   param("ctx", Context),
   param("now", intT),
   param("codeId", CodeId),
   resultOf(Started, Refusal),
-  (req, ctx, now, codeId) =>
-    matchSum(
-      req.get("state"),
-      {
-        Pending: arm("pending", (pending) =>
-          matchSum(
-            authorize.call(req, pending, ctx, now),
-            {
-              Granted: arm("code", (code) =>
-                ok(Started.make({ request: req.with({ state: RequestState.of("Issued", codeId) }), code: some(code) }), Refusal)),
-              Waiting: () => err(Started, Refusal.of("NotNextOperation")),
-              Rejected: () => err(Started, Refusal.of("NotNextOperation")),
-            },
-            {
-              id: "session/complete/grant-only-when-ready",
-              title: "必要な操作が残っていなければコードを発行し、残っていれば発行しない",
-              basis: [byDecision(dec.grantWhenReady)],
-            },
-          )),
-        Issued: () => err(Started, Refusal.of("NotPending")),
-        Failed: () => err(Started, Refusal.of("NotPending")),
-      },
-      {
-        id: "session/complete/pending-only",
-        title: "発行を完了できるのは、操作待ちのリクエストだけである",
-        basis: [byDecision(dec.pendingOnly)],
-      },
+  (req, actor, ctx, now, codeId) =>
+    ifElse(
+      originMatches.call(actor, req).not(),
+      err(Started, Refusal.of("WrongBrowser")),
+      matchSum(
+        req.get("state"),
+        {
+          Pending: arm("pending", (pending) =>
+            matchSum(
+              authorize.call(req, pending, ctx, now),
+              {
+                Granted: arm("code", (code) =>
+                  ok(Started.make({ request: req.with({ state: RequestState.of("Issued", codeId) }), code: some(code) }), Refusal)),
+                Waiting: () => err(Started, Refusal.of("NotNextOperation")),
+                Rejected: () => err(Started, Refusal.of("NotNextOperation")),
+              },
+              {
+                id: "session/complete/grant-only-when-ready",
+                title: "必要な操作が残っていなければコードを発行し、残っていれば発行しない",
+                basis: [byDecision(dec.grantWhenReady)],
+              },
+            )),
+          Issued: () => err(Started, Refusal.of("NotPending")),
+          Failed: () => err(Started, Refusal.of("NotPending")),
+        },
+        {
+          id: "session/complete/pending-only",
+          title: "発行を完了できるのは、操作待ちのリクエストだけである",
+          basis: [byDecision(dec.pendingOnly)],
+        },
+      ),
     ),
 );
 
@@ -1418,22 +1424,24 @@ export const eventsOf = fn6(
     }),
 );
 
-export const issuanceOf = fn6(
+export const issuanceOf = fn7(
   exceptional(
     "issuanceOf",
     "コードの発行を検査用の履歴として記録する。発行時点でログインしていたかと、リクエスト内の認証の時刻も記録する",
     "検査用の履歴の記録で、不変条件が参照する観測値を作る。履歴の値は規格の条件ではなく、発行の可否は決めない。",
   ),
   param("request", RequestId),
+  param("actor", BrowserId),
   param("code", Code),
   param("codeId", CodeId),
   param("session", mapOf(AccountId, intT)),
   param("now", intT),
   param("authenticated", optionOf(Authentication)),
   Issuance,
-  (request, code, codeId, session, now, authenticated) =>
+  (request, actor, code, codeId, session, now, authenticated) =>
     Issuance.make({
       request,
+      browser: actor,
       account: code.get("account"),
       code: codeId,
       authTime: code.get("authTime"),

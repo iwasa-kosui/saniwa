@@ -217,12 +217,13 @@ const screenSubmission = (rid: RequestIdX, actorId: BrowserX, run: (req: AuthReq
       stepMatchResult(outcome, {
         Ok: arm("advance", (advance) => [
           guard(notFailed(advance.get("request"))),
-          stepMatchResult(completeRequest.call(advance.get("request"), advance.get("context"), clock, codeId), {
+          stepMatchResult(completeRequest.call(advance.get("request"), actorId, advance.get("context"), clock, codeId), {
             Ok: arm("completed", (completed) => [
               stepMatchOption(completed.get("code"), {
                 Some: arm("code", (code) =>
                   issueCode(
                     rid,
+                    actorId,
                     code,
                     codeId,
                     advance.get("context").get("session"),

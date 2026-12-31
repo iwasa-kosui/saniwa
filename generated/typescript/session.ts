@@ -1039,11 +1039,12 @@ export const CancelActionOutcome = {
 
 export type CompleteActionInput = $.Brand<{
   readonly rid: RequestId;
+  readonly actor: BrowserId;
   readonly authorizationCode: AuthorizationCode;
 }, "CompleteActionInput">;
 export const CompleteActionInput = {
   of: (fields: $.Fields<CompleteActionInput>): CompleteActionInput =>
-    ({ rid: fields.rid, authorizationCode: fields.authorizationCode } as CompleteActionInput),
+    ({ rid: fields.rid, actor: fields.actor, authorizationCode: fields.authorizationCode } as CompleteActionInput),
 };
 
 export type CompleteActionOutcome =
@@ -2697,7 +2698,16 @@ export const create = (externs: Externs, config: Config) => {
   };
 
   /** 必要な操作が済んだリクエストにコードを発行する。ログアウトや認証の期限切れで操作が必要ならコードを発行しない */
-  const completeRequest = (req: AuthRequest, ctx: Context, now: $.Int, codeId: CodeId): $.Result<Started, Refusal> => {
+  const completeRequest = (
+    req: AuthRequest,
+    actor: BrowserId,
+    ctx: Context,
+    now: $.Int,
+    codeId: CodeId
+  ): $.Result<Started, Refusal> => {
+    if (!originMatches(actor, req)) {
+      return $.err<Started, Refusal>(Refusal.WrongBrowser);
+    }
     // session/complete/pending-only: 発行を完了できるのは、操作待ちのリクエストだけである
     const $1 = req.state;
     switch ($1.kind) {
@@ -3498,7 +3508,7 @@ export const create = (externs: Externs, config: Config) => {
     }
   };
 
-  /** 必要な操作が済んだリクエストにコードの発行を完了する */
+  /** ブラウザが、必要な操作が済んだリクエストのコードの発行を完了する。開始元と異なるブラウザの操作を含む */
   const completeAction = (state: SessionState, params: CompleteActionInput): CompleteActionOutcome => {
     if (!state.requests.keys().has(params.rid)) {
       return CompleteActionOutcome.NotApplicable;
@@ -3512,7 +3522,7 @@ export const create = (externs: Externs, config: Config) => {
         : $.ValueMap.of<AccountId, $.Int>(),
       consents: state.consents
     });
-    const $1 = completeRequest(req, ctx, state.clock, codeId);
+    const $1 = completeRequest(req, params.actor, ctx, state.clock, codeId);
     switch ($1.kind) {
       case "Ok": {
         const completed = $1.value;

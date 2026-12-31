@@ -152,6 +152,24 @@ describe("具体定義の保持", () => {
   });
 });
 
+describe("コードの発行の完了", () => {
+  const variant = (tag: string, payload?: Value): Value => (payload === undefined ? { kind: "variant", tag } : { kind: "variant", tag, payload });
+  const record = (fields: Readonly<Record<string, Value>>): Value => ({ kind: "record", fields });
+  const none = variant("None");
+  const requestIn = (state: Value): Value =>
+    record({ client: "c1", browser: "b1", prompts: { kind: "set", items: [] }, scopes: { kind: "set", items: ["openid"] }, maxAge: none, idTokenHint: none, state });
+  const context = record({ accounts: { kind: "set", items: [] }, session: { kind: "map", entries: [] }, consents: { kind: "set", items: [] } });
+
+  it.each([
+    ["操作待ち", variant("Pending", record({ selected: none, done: { kind: "set", items: [] }, authenticated: none }))],
+    ["発行済み", variant("Issued", "code")],
+    ["失敗", variant("Failed", variant("Redirected", variant("AccessDenied")))],
+  ] as const)("開始元と異なるブラウザには、リクエストが%sでも WrongBrowser を返す", (_, state) => {
+    const r = evaluateFn(sessionModule, referenceExterns, "completeRequest", [requestIn(state), "b2", context, 0, "code"]);
+    expect(r.ok && key(r.value)).toBe(key(variant("Err", variant("WrongBrowser"))));
+  });
+});
+
 describe("抽象が具体定義と一致する", () => {
   const abstractionBody = (name: string): Expr => {
     const a = sessionModule.fnAbstractions.find((x) => x.fn === name);

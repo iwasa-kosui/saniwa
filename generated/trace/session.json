@@ -1,7 +1,7 @@
 {
   "format": "saniwa-trace/3",
   "module": "session",
-  "hash": "sha256:d852135e6d28fed2ba61f2a3ddeb4909ab8e750758c0a5c15c0e999f47c1e479",
+  "hash": "sha256:3f4d7e86eea79bc59654856532915273f83b83372d7939fd51556468692d11d9",
   "documents": [
     {
       "id": "oidc-core",
@@ -7415,7 +7415,7 @@
     {
       "id": "saniwa/request/same-browser",
       "title": "開始元のブラウザだけが操作できる",
-      "reason": "操作をリクエストを開始したブラウザに限る規定は、確認した節に見当たらない。別のブラウザの操作でリクエストが進まないよう、saniwa が決めた。",
+      "reason": "操作をリクエストを開始したブラウザに限る規定は、確認した節に見当たらない。別のブラウザの操作でリクエストが進まないよう、saniwa が決めた。必要な操作が済んだリクエストの発行の完了も対象にする。リクエストの識別子を知る第三者に、コードを受け取らせないためである。",
       "relates": [],
       "constraints": [
         "session/request/same-browser"
@@ -13224,7 +13224,7 @@
     {
       "id": "session/invariant/foreign-browser-denied",
       "name": "foreignBrowserDenied",
-      "title": "開始元と異なるブラウザの操作で、リクエストが進まない",
+      "title": "開始元と異なるブラウザの操作で、リクエストが進まず、コードも発行しない",
       "basis": [
         {
           "kind": "decision",
@@ -13232,7 +13232,8 @@
         }
       ],
       "mutants": [
-        "acceptForeignBrowser"
+        "acceptForeignBrowser",
+        "completeWithoutOriginCheck"
       ]
     },
     {
@@ -14199,6 +14200,12 @@
       "invariant": "tokenEndpointResponses",
       "invariantId": "session/invariant/token-endpoint-responses",
       "summary": "トークン応答の Cache-Control を no-cache にする"
+    },
+    {
+      "name": "completeWithoutOriginCheck",
+      "invariant": "foreignBrowserDenied",
+      "invariantId": "session/invariant/foreign-browser-denied",
+      "summary": "コードの発行の完了だけ、開始元のブラウザか照合しない"
     },
     {
       "name": "denyStartingBrowser",

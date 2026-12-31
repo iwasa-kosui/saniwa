@@ -1320,10 +1320,14 @@ func (p *Provider) CancelRequest(req AuthRequest, actor BrowserId) value.Result[
 // CompleteRequest: 必要な操作が済んだリクエストにコードを発行する。ログアウトや認証の期限切れで操作が必要ならコードを発行しない
 func (p *Provider) CompleteRequest(
 	req AuthRequest,
+	actor BrowserId,
 	ctx Context,
 	now value.Int,
 	codeId CodeId,
 ) value.Result[Started, Refusal] {
+	if !p.OriginMatches(actor, req) {
+		return value.Err[Started](RefusalWrongBrowser)
+	}
 	// session/complete/pending-only: 発行を完了できるのは、操作待ちのリクエストだけである
 	switch state := req.State.(type) {
 	case RequestStatePending:
@@ -2032,7 +2036,7 @@ func (p *Provider) CancelAction(state SessionState, params CancelActionInput) Ca
 	return CancelActionOutcomeApplied{state.WithRequests(state.Requests.Put(params.Rid, cancelled))}
 }
 
-// CompleteAction: 必要な操作が済んだリクエストにコードの発行を完了する
+// CompleteAction: ブラウザが、必要な操作が済んだリクエストのコードの発行を完了する。開始元と異なるブラウザの操作を含む
 func (p *Provider) CompleteAction(state SessionState, params CompleteActionInput) CompleteActionOutcome {
 	value.MustBeSet(params)
 	if !state.Requests.Has(params.Rid) {
@@ -2050,7 +2054,7 @@ func (p *Provider) CompleteAction(state SessionState, params CompleteActionInput
 		}(),
 		Consents: state.Consents,
 	}
-	completed, error2, ok := p.CompleteRequest(req, ctx, state.Clock, codeId).Get()
+	completed, error2, ok := p.CompleteRequest(req, params.Actor, ctx, state.Clock, codeId).Get()
 	if !ok {
 		return CompleteActionOutcomeRefused{error2}
 	}

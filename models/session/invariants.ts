@@ -204,11 +204,12 @@ export const foreignBrowserDenied = invariant(
   "foreignBrowserDenied",
   {
     id: "session/invariant/foreign-browser-denied",
-    title: "開始元と異なるブラウザの操作で、リクエストが進まない",
+    title: "開始元と異なるブラウザの操作で、リクエストが進まず、コードも発行しない",
     basis: [byDecision(dc.sameBrowser)],
   },
   events.forall("event", (event) => event.get("browser").eq(requests.at(event.get("request")).get("browser")))
-    .and(cancellations.forall("cancellation", (c) => c.get("browser").eq(requests.at(c.get("request")).get("browser")))),
+    .and(cancellations.forall("cancellation", (c) => c.get("browser").eq(requests.at(c.get("request")).get("browser"))))
+    .and(issuances.forall("issuance", (issuance) => issuance.get("browser").eq(requests.at(issuance.get("request")).get("browser")))),
 );
 
 export const singleExchange = invariant(
