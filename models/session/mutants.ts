@@ -1,7 +1,7 @@
 import { int, none, setLit } from "../../src/dsl/core.ts";
 import type { Expr, Module } from "../../src/ir/ir.ts";
 import { Ident, VariantName } from "../../src/ir/name.ts";
-import { rewriteExpr } from "../../src/ir/transform.ts";
+import { rewriteExpr, rewriteModule } from "../../src/ir/transform.ts";
 import { constantFalse, constantTrue, replaceCalls, rewriteFnBody } from "../../src/mutate/mutate.ts";
 import type { Mutation } from "../../src/mutate/mutate.ts";
 import { profileClaims } from "./claims.ts";
@@ -237,6 +237,7 @@ export const mutants: readonly Mutation[] = [
   stub("skipMaxAge", "maxAgeHonored", "max_age の超過を判定しない", "authStale", () => constantFalse),
   stub("ignoreHint", "hintHonored", "id_token_hint と異なるアカウントを拒否しない", "hintMismatch", () => constantFalse),
   stub("ignoreLogout", "sessionAtIssuance", "対象アカウントがログインしていなくても発行する", "sessionMissing", () => constantFalse),
+  stub("authTimeNow", "sessionAtIssuance", "認可コードの認証時刻を、最後の認証の時刻ではなく現在時刻にする", "authTimeOf", (args) => args[2] ?? constantFalse),
   stub("acceptForeignBrowser", "foreignBrowserDenied", "開始元と異なるブラウザの操作も受け付ける", "originMatches", () => constantTrue),
   {
     name: "completeWithoutOriginCheck",
@@ -337,7 +338,9 @@ export const mutants: readonly Mutation[] = [
   stub("denyStartingBrowser", "noStuckTab", "開始元のブラウザからの操作も拒否する", "originMatches", () => constantFalse),
   {
     ...requestsOfOneBrowser,
-    apply: (m) => replaceCalls(requestsOfOneBrowser.apply(m), "originMatches", () => constantTrue),
+    apply: (m) =>
+      rewriteModule(replaceCalls(requestsOfOneBrowser.apply(m), "originMatches", () => constantTrue), (e) =>
+        e.kind === "mapPut" && e.map.kind === "ref" && e.map.name === "sessions" ? { ...e, key: BrowserId.lit("b1").expr } : e),
   },
   stub("allowCodeReuse", "singleExchange", "使用済みコードの再提示を拒否しない", "replayDetected", () => constantFalse),
   stub("keepTokensOnReplay", "replayRevokesTokens", "再提示でもトークンを失効させない", "revokeTokensOf", first),

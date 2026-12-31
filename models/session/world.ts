@@ -298,8 +298,6 @@ type BrowserX = ReturnType<typeof BrowserId.lit>;
 type RequestIdX = ReturnType<typeof RequestId.lit>;
 type CodeIdX = ReturnType<typeof CodeId.lit>;
 type AuthorizationCodeX = ReturnType<typeof AuthorizationCode.lit>;
-type ContextX = ReturnType<typeof Context.make>;
-type SessionX = typeof emptySession;
 type StartParamsX = ReturnType<typeof StartParams.make>;
 type StartedX = ReturnType<typeof startRequest.call>;
 type CodeX = ReturnType<typeof CodeType.make>;
@@ -317,10 +315,10 @@ export const applyAdvance = (
   stored: AuthRequestX = adv.get("request"),
 ): readonly ActionStep[] => [
   assign(requests, requests.put(rid, stored)),
-  assign(sessions, sessions.put(req.get("browser"), adv.get("context").get("session"))),
+  assign(sessions, sessions.put(actor, adv.get("context").get("session"))),
   assign(consents, adv.get("context").get("consents")),
   assign(accounts, adv.get("context").get("accounts")),
-  assign(events, events.union(eventsOf.call(rid, actor, req, adv.get("request"), sessionOf(req.get("browser")), clock))),
+  assign(events, events.union(eventsOf.call(rid, actor, req, adv.get("request"), sessionOf(actor), clock))),
   assign(failedOperations, matchSum(adv.get("request").get("state"), {
     Pending: () => failedOperations,
     Issued: () => failedOperations,
@@ -335,14 +333,13 @@ export const issueCode = (
   actor: BrowserX,
   code: CodeX,
   codeId: CodeIdX,
-  session: SessionX,
   authenticated: IssuedAuthenticationX,
   stored: readonly ActionStep[] = [],
 ): readonly ActionStep[] => [
   guard(codes.has(codeId).not()),
   ...stored,
   assign(codes, codes.put(codeId, code)),
-  assign(issuances, issuances.union(setLit(Issuance, issuanceOf.call(rid, actor, code, codeId, session, clock, authenticated)))),
+  assign(issuances, issuances.union(setLit(Issuance, issuanceOf.call(rid, actor, code, codeId, sessionOf(actor), clock, authenticated)))),
 ];
 
 export const recordStarted = (
@@ -350,12 +347,11 @@ export const recordStarted = (
   submitted: StartParamsX,
   started: StartedX,
   codeId: CodeIdX,
-  ctx: ContextX,
 ): readonly ActionStep[] => [
   assign(submissions, submissions.put(rid, submitted)),
   assign(requests, requests.put(rid, started.get("request"))),
   stepMatchOption(started.get("code"), {
-    Some: arm("code", (code) => issueCode(rid, submitted.get("browser"), code, codeId, ctx.get("session"), none(Authentication))),
+    Some: arm("code", (code) => issueCode(rid, submitted.get("browser"), code, codeId, none(Authentication))),
     None: () => [],
   }),
 ];
@@ -428,7 +424,7 @@ export const startRequestAction = action(
   bind("submitted", StartParams.make({ browser, ...query }), (submitted) =>
   bind("started", startRequest.call(submitted, ctx, clock, codeId, settings), (started) =>
     respondToBrowser(rid, browser, authorizationCode,
-      steps(...recordStarted(rid, submitted, started, codeId, ctx))),
+      steps(...recordStarted(rid, submitted, started, codeId))),
   )))))))),
 );
 
@@ -439,7 +435,7 @@ export const selectAccountAction = action(
   pick("actor", browserIds, (actor) =>
   pick("account", accountIds, (account) =>
   bind("req", requests.at(rid), (req) =>
-  bind("ctx", contextOf(req.get("browser")), (ctx) =>
+  bind("ctx", contextOf(actor), (ctx) =>
     respondToBrowser(rid, actor, undefined,
       steps(
         stepMatchResult(selectAccount.call(req, actor, account, ctx, clock), {
@@ -456,7 +452,7 @@ export const loginAction = action(
   pick("actor", browserIds, (actor) =>
   pick("account", accountIds, (account) =>
   bind("req", requests.at(rid), (req) =>
-  bind("ctx", contextOf(req.get("browser")), (ctx) =>
+  bind("ctx", contextOf(actor), (ctx) =>
     respondToBrowser(rid, actor, undefined,
       steps(
         stepMatchResult(loginAccount.call(req, actor, account, ctx, clock), {
@@ -473,7 +469,7 @@ export const consentAction = action(
   pick("actor", browserIds, (actor) =>
   pick("account", accountIds, (account) =>
   bind("req", requests.at(rid), (req) =>
-  bind("ctx", contextOf(req.get("browser")), (ctx) =>
+  bind("ctx", contextOf(actor), (ctx) =>
     respondToBrowser(rid, actor, undefined,
       steps(
         stepMatchResult(giveConsent.call(req, actor, account, ctx, clock), {
@@ -490,7 +486,7 @@ export const registerAction = action(
   pick("actor", browserIds, (actor) =>
   pick("account", accountIds, (account) =>
   bind("req", requests.at(rid), (req) =>
-  bind("ctx", contextOf(req.get("browser")), (ctx) =>
+  bind("ctx", contextOf(actor), (ctx) =>
     respondToBrowser(rid, actor, undefined,
       steps(
         stepMatchResult(registerAccount.call(req, actor, account, ctx, clock), {
@@ -526,14 +522,14 @@ export const completeAction = action(
   generated("authorizationCode", codeValues, (authorizationCode) =>
   bind("codeId", codeIdOf.call(authorizationCode), (codeId) =>
   bind("req", requests.at(rid), (req) =>
-  bind("ctx", contextOf(req.get("browser")), (ctx) =>
+  bind("ctx", contextOf(actor), (ctx) =>
     respondToBrowser(rid, actor, authorizationCode,
       steps(
         stepMatchResult(completeRequest.call(req, actor, ctx, clock, codeId), {
           Ok: arm("completed", (done) => [
             stepMatchOption(done.get("code"), {
               Some: arm("code", (code) =>
-                issueCode(rid, actor, code, codeId, ctx.get("session"), authenticatedOf.call(req.get("state")), [
+                issueCode(rid, actor, code, codeId, authenticatedOf.call(req.get("state")), [
                   assign(requests, requests.put(rid, done.get("request"))),
                 ])),
               None: refuse,

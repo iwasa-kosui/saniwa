@@ -29,7 +29,7 @@ module session {
   type Decision = | Decision_NeedsOperation(Operation) | Decision_Ready(AccountId)
   type Authorization = | Authorization_Waiting(PendingState) | Authorization_Granted(Code) | Authorization_Rejected(Failure)
   type Event = { kind: Operation, request: RequestId, account: AccountId }
-  type Issuance = { request: RequestId, account: AccountId, authTime: int, at: int, hadSession: bool }
+  type Issuance = { request: RequestId, account: AccountId, authTime: int, at: int, sessionAt: Option_Int }
   type ApplicationType = | ApplicationType_Web | ApplicationType_Native
   type UriError = | UriError_Unparseable | UriError_PercentEncodedHost | UriError_NotLowercase | UriError_TrailingDotHost | UriError_MissingHost
   type UriScheme = str
@@ -57,6 +57,7 @@ module session {
   type Option_CodeChallenge = | Option_CodeChallenge_Some(CodeChallenge) | Option_CodeChallenge_None
   type Option_CodeVerifier = | Option_CodeVerifier_Some(CodeVerifier) | Option_CodeVerifier_None
   type Option_Duration = | Option_Duration_Some(Duration) | Option_Duration_None
+  type Option_Int = | Option_Int_Some(int) | Option_Int_None
   type Option_NoRedirectReason = | Option_NoRedirectReason_Some(NoRedirectReason) | Option_NoRedirectReason_None
   type Option_RedirectError = | Option_RedirectError_Some(RedirectError) | Option_RedirectError_None
   type Option_UriFragment = | Option_UriFragment_Some(UriFragment) | Option_UriFragment_None
@@ -471,8 +472,8 @@ module session {
   // ブラウザのログインセッションからアカウントを外す
   pure def logoutAccount(session: (AccountId -> int), account: AccountId): (AccountId -> int) = session.keys().exclude(Set(account)).mapBy(kept => session.get(kept))
   
-  // コードの発行を検査用の履歴として記録する。発行時点でログインしていたかと、リクエスト内の認証の時刻も記録する
-  pure def issuanceOf(request: RequestId, actor: BrowserId, code: Code, codeId: CodeId, session: (AccountId -> int), now: int, authenticated: Option_Authentication): Issuance = { request: request, account: code.account, authTime: code.authTime, at: now, hadSession: session.keys().contains(code.account) }
+  // コードの発行を検査用の履歴として記録する。発行時点のログインの認証時刻と、リクエスト内の認証の時刻も記録する
+  pure def issuanceOf(request: RequestId, actor: BrowserId, code: Code, codeId: CodeId, session: (AccountId -> int), now: int, authenticated: Option_Authentication): Issuance = { request: request, account: code.account, authTime: code.authTime, at: now, sessionAt: if (session.keys().contains(code.account)) Option_Int_Some(session.get(code.account)) else Option_Int_None }
   
   var sessions: (BrowserId -> (AccountId -> int))
   var consents: Set[Consent]
@@ -542,7 +543,7 @@ module session {
         | Option_Code_Some(code) => all {
           not(codes.keys().contains(codeId)),
           codes' = codes.put(codeId, code),
-          issuances' = issuances.union(Set(issuanceOf(rid, submitted.browser, code, codeId, ctx.session, clock, Option_Authentication_None))),
+          issuances' = issuances.union(Set(issuanceOf(rid, submitted.browser, code, codeId, if (sessions.keys().contains(submitted.browser)) sessions.get(submitted.browser) else Map(), clock, Option_Authentication_None))),
           sessions' = sessions,
           consents' = consents,
           clock' = clock,
@@ -606,10 +607,10 @@ module session {
     | Option_AccountId_None => true
   })
   
-  // 制約 session/invariant/session-at-issuance: 発行時点で、対象アカウントが開始元のブラウザにログインしている
+  // 制約 session/invariant/session-at-issuance: 発行時点で、対象アカウントが操作したブラウザにログインしていて、その認証時刻がコードの認証時刻と等しい
   //   出典: oidc-core/authenticate/attempt-cases OpenID Connect Core 1.0 3.1.2.3 (MUST)
   //   出典: saniwa/request/logout-midway 設計判断
-  val sessionAtIssuance = issuances.forall(issuance => issuance.hadSession)
+  val sessionAtIssuance = issuances.forall(issuance => (issuance.sessionAt == Option_Int_Some(issuance.authTime)))
   
   // 制約 session/invariant/max-age-zero-authenticated: max_age=0 のとき、そのリクエスト内の認証なしにコードを発行しない
   //   出典: oidc-core/max-age/zero-is-login OpenID Connect Core 1.0 3.1.2.1 (語なし)

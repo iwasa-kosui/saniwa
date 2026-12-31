@@ -1,7 +1,7 @@
 module session {
   // 検査範囲 foreignBrowserHint: id_token_hint と異なるアカウントのログインを、開始元と異なるブラウザから試みる。失敗になる操作も、開始元のブラウザからだけ受け付ける
   // 対象: 不変条件 なし。到達確認 reachHintMismatch
-  // 影響錐の縮約で除いた状態変数: tokens、events、cancellations、issuances、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、browserJar、browserTabs、attackerKnownCookies、attackerCompletedCookies
+  // 影響錐の縮約で除いた状態変数: tokens、events、cancellations、issuances、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、browserJar、browserTabs、attackerKnownCookies、attackerCompletedCookies
   type AccountId = str
   type BrowserId = str
   type ClientId = str
@@ -31,6 +31,7 @@ module session {
   type Started = { request: AuthRequest, code: Option_Code }
   type Decision = | Decision_NeedsOperation(Operation) | Decision_Ready(AccountId)
   type Authorization = | Authorization_Waiting(PendingState) | Authorization_Granted(Code) | Authorization_Rejected(Failure)
+  type FailedOperation = { request: RequestId, browser: BrowserId }
   type ApplicationType = | ApplicationType_Web | ApplicationType_Native
   type UriError = | UriError_Unparseable | UriError_PercentEncodedHost | UriError_NotLowercase | UriError_TrailingDotHost | UriError_MissingHost
   type UriScheme = str
@@ -559,6 +560,7 @@ module session {
   var codes: (CodeId -> Code)
   var clock: int
   var settings: OpSettings
+  var failedOperations: Set[FailedOperation]
   
   action init = {
     nondet scenario = scenarioChoices.oneOf()
@@ -571,6 +573,7 @@ module session {
       codes' = Map(),
       clock' = 0,
       settings' = { pkce: pkce },
+      failedOperations' = Set(),
     }
   }
   
@@ -608,6 +611,7 @@ module session {
           consents' = consents,
           clock' = clock,
           settings' = settings,
+          failedOperations' = failedOperations,
         }
         | Option_Code_None => all {
           accounts' = accounts,
@@ -616,6 +620,7 @@ module session {
           codes' = codes,
           clock' = clock,
           settings' = settings,
+          failedOperations' = failedOperations,
         }
       },
     }
@@ -627,14 +632,19 @@ module session {
     nondet actor = browserIds.oneOf()
     nondet account = accountIds.oneOf()
     val req = requests.get(rid)
-    val ctx = { accounts: accounts, session: if (sessions.keys().contains(req.browser)) sessions.get(req.browser) else Map(), consents: consents }
+    val ctx = { accounts: accounts, session: if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), consents: consents }
     all {
       match loginAccount(req, actor, account, ctx, clock) {
         | Result_Advance_Refusal_Ok(advance) => all {
           requests' = requests.put(rid, advance.request),
-          sessions' = sessions.put(req.browser, advance.context.session),
+          sessions' = sessions.put(actor, advance.context.session),
           consents' = advance.context.consents,
           accounts' = advance.context.accounts,
+          failedOperations' = match advance.request.state {
+            | RequestState_Pending(_) => failedOperations
+            | RequestState_Issued(_) => failedOperations
+            | RequestState_Failed(_) => failedOperations.union(Set({ request: rid, browser: actor }))
+          },
           codes' = codes,
           clock' = clock,
           settings' = settings,
@@ -648,6 +658,7 @@ module session {
           codes' = codes,
           clock' = clock,
           settings' = settings,
+          failedOperations' = failedOperations,
         }
       },
     }
@@ -659,14 +670,19 @@ module session {
     nondet actor = browserIds.oneOf()
     nondet account = accountIds.oneOf()
     val req = requests.get(rid)
-    val ctx = { accounts: accounts, session: if (sessions.keys().contains(req.browser)) sessions.get(req.browser) else Map(), consents: consents }
+    val ctx = { accounts: accounts, session: if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), consents: consents }
     all {
       match giveConsent(req, actor, account, ctx, clock) {
         | Result_Advance_Refusal_Ok(advance) => all {
           requests' = requests.put(rid, advance.request),
-          sessions' = sessions.put(req.browser, advance.context.session),
+          sessions' = sessions.put(actor, advance.context.session),
           consents' = advance.context.consents,
           accounts' = advance.context.accounts,
+          failedOperations' = match advance.request.state {
+            | RequestState_Pending(_) => failedOperations
+            | RequestState_Issued(_) => failedOperations
+            | RequestState_Failed(_) => failedOperations.union(Set({ request: rid, browser: actor }))
+          },
           codes' = codes,
           clock' = clock,
           settings' = settings,
@@ -680,6 +696,7 @@ module session {
           codes' = codes,
           clock' = clock,
           settings' = settings,
+          failedOperations' = failedOperations,
         }
       },
     }
@@ -692,7 +709,7 @@ module session {
     nondet authorizationCode = codeValues.oneOf()
     val codeId = codeIdOf(authorizationCode)
     val req = requests.get(rid)
-    val ctx = { accounts: accounts, session: if (sessions.keys().contains(req.browser)) sessions.get(req.browser) else Map(), consents: consents }
+    val ctx = { accounts: accounts, session: if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), consents: consents }
     all {
       match completeRequest(req, actor, ctx, clock, codeId) {
         | Result_Started_Refusal_Ok(completed) => all {
@@ -706,6 +723,7 @@ module session {
               consents' = consents,
               clock' = clock,
               settings' = settings,
+              failedOperations' = failedOperations,
             }
             | Option_Code_None => all {
               false,
@@ -716,6 +734,7 @@ module session {
               codes' = codes,
               clock' = clock,
               settings' = settings,
+              failedOperations' = failedOperations,
             }
           },
         }
@@ -728,6 +747,7 @@ module session {
           codes' = codes,
           clock' = clock,
           settings' = settings,
+          failedOperations' = failedOperations,
         }
       },
     }
@@ -742,7 +762,7 @@ module session {
   
   // id_token_hint と異なるアカウントがログインし、prompt=none ではないリクエストが login_required で失敗する
   val reachHintMismatch = requests.keys().exists(request => match requests.get(request).idTokenHint {
-    | Option_AccountId_Some(hinted) => ((not(requests.get(request).prompts.contains(Prompt_None)) and sessions.get(requests.get(request).browser).keys().exists(account => (account != hinted))) and (match requests.get(request).state {
+    | Option_AccountId_Some(hinted) => ((not(requests.get(request).prompts.contains(Prompt_None)) and failedOperations.exists(failedOperation => ((failedOperation.request == request) and sessions.get(failedOperation.browser).keys().exists(account => (account != hinted))))) and (match requests.get(request).state {
         | RequestState_Pending(_) => false
         | RequestState_Issued(_) => false
         | RequestState_Failed(failure) => match failure {

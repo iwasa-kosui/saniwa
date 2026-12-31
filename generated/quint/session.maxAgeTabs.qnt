@@ -32,7 +32,7 @@ module session {
   type Decision = | Decision_NeedsOperation(Operation) | Decision_Ready(AccountId)
   type Authorization = | Authorization_Waiting(PendingState) | Authorization_Granted(Code) | Authorization_Rejected(Failure)
   type Event = { kind: Operation, request: RequestId, account: AccountId }
-  type Issuance = { request: RequestId, account: AccountId, authTime: int, at: int, hadSession: bool, authenticatedAt: Option_Int }
+  type Issuance = { request: RequestId, browser: BrowserId, account: AccountId, authTime: int, at: int, sessionAt: Option_Int, authenticatedAt: Option_Int }
   type ApplicationType = | ApplicationType_Web | ApplicationType_Native
   type UriError = | UriError_Unparseable | UriError_PercentEncodedHost | UriError_NotLowercase | UriError_TrailingDotHost | UriError_MissingHost
   type UriScheme = str
@@ -598,8 +598,8 @@ module session {
     | RequestState_Failed(_) => Set()
   }
   
-  // コードの発行を検査用の履歴として記録する。発行時点でログインしていたかと、リクエスト内の認証の時刻も記録する
-  pure def issuanceOf(request: RequestId, actor: BrowserId, code: Code, codeId: CodeId, session: (AccountId -> int), now: int, authenticated: Option_Authentication): Issuance = { request: request, account: code.account, authTime: code.authTime, at: now, hadSession: session.keys().contains(code.account), authenticatedAt: match authenticationFor(authenticated, code.account) {
+  // コードの発行を検査用の履歴として記録する。発行時点のログインの認証時刻と、リクエスト内の認証の時刻も記録する
+  pure def issuanceOf(request: RequestId, actor: BrowserId, code: Code, codeId: CodeId, session: (AccountId -> int), now: int, authenticated: Option_Authentication): Issuance = { request: request, browser: actor, account: code.account, authTime: code.authTime, at: now, sessionAt: if (session.keys().contains(code.account)) Option_Int_Some(session.get(code.account)) else Option_Int_None, authenticatedAt: match authenticationFor(authenticated, code.account) {
     | Option_Authentication_Some(record) => Option_Int_Some(record.at)
     | Option_Authentication_None => Option_Int_None
   } }
@@ -675,7 +675,7 @@ module session {
         | Option_Code_Some(code) => all {
           not(codes.keys().contains(codeId)),
           codes' = codes.put(codeId, code),
-          issuances' = issuances.union(Set(issuanceOf(rid, submitted.browser, code, codeId, ctx.session, clock, Option_Authentication_None))),
+          issuances' = issuances.union(Set(issuanceOf(rid, submitted.browser, code, codeId, if (sessions.keys().contains(submitted.browser)) sessions.get(submitted.browser) else Map(), clock, Option_Authentication_None))),
           accounts' = accounts,
           sessions' = sessions,
           consents' = consents,
@@ -703,15 +703,15 @@ module session {
     nondet actor = browserIds.oneOf()
     nondet account = accountIds.oneOf()
     val req = requests.get(rid)
-    val ctx = { accounts: accounts, session: if (sessions.keys().contains(req.browser)) sessions.get(req.browser) else Map(), consents: consents }
+    val ctx = { accounts: accounts, session: if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), consents: consents }
     all {
       match loginAccount(req, actor, account, ctx, clock) {
         | Result_Advance_Refusal_Ok(advance) => all {
           requests' = requests.put(rid, advance.request),
-          sessions' = sessions.put(req.browser, advance.context.session),
+          sessions' = sessions.put(actor, advance.context.session),
           consents' = advance.context.consents,
           accounts' = advance.context.accounts,
-          events' = events.union(eventsOf(rid, actor, req, advance.request, if (sessions.keys().contains(req.browser)) sessions.get(req.browser) else Map(), clock)),
+          events' = events.union(eventsOf(rid, actor, req, advance.request, if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), clock)),
           codes' = codes,
           clock' = clock,
           issuances' = issuances,
@@ -739,15 +739,15 @@ module session {
     nondet actor = browserIds.oneOf()
     nondet account = accountIds.oneOf()
     val req = requests.get(rid)
-    val ctx = { accounts: accounts, session: if (sessions.keys().contains(req.browser)) sessions.get(req.browser) else Map(), consents: consents }
+    val ctx = { accounts: accounts, session: if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), consents: consents }
     all {
       match giveConsent(req, actor, account, ctx, clock) {
         | Result_Advance_Refusal_Ok(advance) => all {
           requests' = requests.put(rid, advance.request),
-          sessions' = sessions.put(req.browser, advance.context.session),
+          sessions' = sessions.put(actor, advance.context.session),
           consents' = advance.context.consents,
           accounts' = advance.context.accounts,
-          events' = events.union(eventsOf(rid, actor, req, advance.request, if (sessions.keys().contains(req.browser)) sessions.get(req.browser) else Map(), clock)),
+          events' = events.union(eventsOf(rid, actor, req, advance.request, if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), clock)),
           codes' = codes,
           clock' = clock,
           issuances' = issuances,
@@ -776,7 +776,7 @@ module session {
     nondet authorizationCode = codeValues.oneOf()
     val codeId = codeIdOf(authorizationCode)
     val req = requests.get(rid)
-    val ctx = { accounts: accounts, session: if (sessions.keys().contains(req.browser)) sessions.get(req.browser) else Map(), consents: consents }
+    val ctx = { accounts: accounts, session: if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), consents: consents }
     all {
       match completeRequest(req, actor, ctx, clock, codeId) {
         | Result_Started_Refusal_Ok(completed) => all {
@@ -785,7 +785,7 @@ module session {
               not(codes.keys().contains(codeId)),
               requests' = requests.put(rid, completed.request),
               codes' = codes.put(codeId, code),
-              issuances' = issuances.union(Set(issuanceOf(rid, actor, code, codeId, ctx.session, clock, authenticatedOf(req.state)))),
+              issuances' = issuances.union(Set(issuanceOf(rid, actor, code, codeId, if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), clock, authenticatedOf(req.state)))),
               accounts' = accounts,
               sessions' = sessions,
               consents' = consents,
@@ -862,10 +862,10 @@ module session {
     | Option_Duration_None => true
   })
   
-  // 制約 session/invariant/session-at-issuance: 発行時点で、対象アカウントが開始元のブラウザにログインしている
+  // 制約 session/invariant/session-at-issuance: 発行時点で、対象アカウントが操作したブラウザにログインしていて、その認証時刻がコードの認証時刻と等しい
   //   出典: oidc-core/authenticate/attempt-cases OpenID Connect Core 1.0 3.1.2.3 (MUST)
   //   出典: saniwa/request/logout-midway 設計判断
-  val sessionAtIssuance = issuances.forall(issuance => issuance.hadSession)
+  val sessionAtIssuance = issuances.forall(issuance => (issuance.sessionAt == Option_Int_Some(issuance.authTime)))
   
   // 制約 session/invariant/max-age-zero-authenticated: max_age=0 のとき、そのリクエスト内の認証なしにコードを発行しない
   //   出典: oidc-core/max-age/zero-is-login OpenID Connect Core 1.0 3.1.2.1 (語なし)
@@ -884,7 +884,7 @@ module session {
   // 同じブラウザの2つのリクエストが max_age=0 で、同じアカウントが時刻を変えて両方でログインし、別のタブのログインが認証時刻を進めた後、時刻が進んでも、再ログインなしで両方がコードを発行できる
   val reachMaxAgeZeroTabs = issuances.exists(first => issuances.exists(second => match first.authenticatedAt {
     | Option_Int_Some(firstLogin) => match second.authenticatedAt {
-        | Option_Int_Some(secondLogin) => ((((((((((first.request != second.request) and (first.account == second.account)) and (requests.get(first.request).browser == requests.get(second.request).browser)) and (requests.get(first.request).maxAge == Option_Duration_Some(0))) and (requests.get(second.request).maxAge == Option_Duration_Some(0))) and (firstLogin < first.authTime)) and (first.authTime == secondLogin)) and (second.authTime == secondLogin)) and (first.at > first.authTime)) and (second.at > second.authTime))
+        | Option_Int_Some(secondLogin) => ((((((((((first.request != second.request) and (first.account == second.account)) and (first.browser == second.browser)) and (requests.get(first.request).maxAge == Option_Duration_Some(0))) and (requests.get(second.request).maxAge == Option_Duration_Some(0))) and (firstLogin < first.authTime)) and (first.authTime == secondLogin)) and (second.authTime == secondLogin)) and (first.at > first.authTime)) and (second.at > second.authTime))
         | Option_Int_None => false
       }
     | Option_Int_None => false

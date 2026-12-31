@@ -1466,7 +1466,7 @@ export const eventsOf = fn6(
 export const issuanceOf = fn7(
   exceptional(
     "issuanceOf",
-    "コードの発行を検査用の履歴として記録する。発行時点でログインしていたかと、リクエスト内の認証の時刻も記録する",
+    "コードの発行を検査用の履歴として記録する。発行時点のログインの認証時刻と、リクエスト内の認証の時刻も記録する",
     "検査用の履歴の記録で、不変条件が参照する観測値を作る。履歴の値は規格の条件ではなく、発行の可否は決めない。",
   ),
   param("request", RequestId),
@@ -1485,7 +1485,7 @@ export const issuanceOf = fn7(
       code: codeId,
       authTime: code.get("authTime"),
       at: now,
-      hadSession: session.has(code.get("account")),
+      sessionAt: ifElse(session.has(code.get("account")), some(session.at(code.get("account"))), none(intT)),
       authenticatedAt: matchOption(authenticationFor.call(authenticated, code.get("account")), {
         Some: arm("record", (record) => some(record.get("at"))),
         None: () => none(intT),

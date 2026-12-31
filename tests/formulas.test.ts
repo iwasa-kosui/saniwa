@@ -26,6 +26,7 @@ type World = {
   readonly replayed?: Value;
   readonly codes?: Value;
   readonly submissions?: Value;
+  readonly failedOperations?: Value;
 };
 
 const holds = (name: string, world: World): boolean => {
@@ -38,6 +39,7 @@ const holds = (name: string, world: World): boolean => {
     ["replayed", world.replayed ?? set()],
     ["codes", world.codes ?? map()],
     ["submissions", world.submissions ?? map()],
+    ["failedOperations", world.failedOperations ?? set()],
   ]);
   const r = evaluateExpr(sessionModule, referenceExterns, formulaOf(name), bindings);
   if (!r.ok) throw new Error(`${name}: ${r.error.message}`);
@@ -66,8 +68,8 @@ const requestOf = (fields: {
 const eventOf = (kind: string, request: string, account: string, replacedExpired = false): Value =>
   record({ kind: tag(kind), request, browser: "b1", account, replacedExpired });
 
-const issuanceOf = (request: string, account: string, authTime: number, at: number, authenticatedAt: Value = none): Value =>
-  record({ request, account, code: "k1", authTime, at, hadSession: true, authenticatedAt });
+const issuanceOf = (request: string, account: string, authTime: number, at: number, authenticatedAt: Value = none, browser = "b1"): Value =>
+  record({ request, browser, account, code: "k1", authTime, at, sessionAt: some(authTime), authenticatedAt });
 
 const duration = (seconds: number): Value => some(seconds);
 
@@ -139,6 +141,7 @@ describe("到達確認 reachHintMismatch", () => {
   const world = (prompts: Value, sessions: Value, hint: Value = some("a1")): World => ({
     requests: map(["q1", requestOf({ prompts, idTokenHint: hint, state: loginRequired })]),
     sessions,
+    failedOperations: set(record({ request: "q1", browser: "b1" })),
   });
 
   it("id_token_hint と異なるアカウントがログインしていて、login_required で失敗していれば到達とする", () => {
@@ -260,8 +263,8 @@ describe("到達確認 reachMaxAgeZeroConsent", () => {
 
 describe("到達確認 reachMaxAgeZeroTabs", () => {
   const zero = duration(0);
-  const issued = (request: string, authTime: number, at: number, authenticatedAt: Value, account = "a1"): Value =>
-    issuanceOf(request, account, authTime, at, authenticatedAt);
+  const issued = (request: string, authTime: number, at: number, authenticatedAt: Value, account = "a1", browser = "b1"): Value =>
+    issuanceOf(request, account, authTime, at, authenticatedAt, browser);
   const world = (
     first: Value,
     second: Value,
@@ -309,8 +312,8 @@ describe("到達確認 reachMaxAgeZeroTabs", () => {
     expect(holds("reachMaxAgeZeroTabs", world(issued("q1", 1, 2, some(0)), issued("q2", 1, 2, some(1), "a2")))).toBe(false);
   });
 
-  it("リクエストを開始したブラウザが異なれば到達としない", () => {
-    expect(holds("reachMaxAgeZeroTabs", { ...reached, requests: map(["q1", requestOf({ maxAge: zero })], ["q2", requestOf({ maxAge: zero, browser: "b2" })]) })).toBe(false);
+  it("発行を操作したブラウザが異なれば到達としない", () => {
+    expect(holds("reachMaxAgeZeroTabs", world(issued("q1", 1, 2, some(0)), issued("q2", 1, 2, some(1), "a1", "b2")))).toBe(false);
   });
 
   it("どちらかが max_age=0 でなければ到達としない", () => {

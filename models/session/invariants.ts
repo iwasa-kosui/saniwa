@@ -199,13 +199,13 @@ export const sessionAtIssuance = invariant(
   "sessionAtIssuance",
   {
     id: "session/invariant/session-at-issuance",
-    title: "発行時点で、対象アカウントが開始元のブラウザにログインしている",
+    title: "発行時点で、対象アカウントが操作したブラウザにログインしていて、その認証時刻がコードの認証時刻と等しい",
     basis: [
       partial(rq.coreAuthenticateCases, "利用者が未認証の場合だけを扱う。prompt=login の場合は別の不変条件が扱う。"),
       byDecision(dc.logoutMidway),
     ],
   },
-  issuances.forall("issuance", (issuance) => issuance.get("hadSession")),
+  issuances.forall("issuance", (issuance) => issuance.get("sessionAt").eq(some(issuance.get("authTime")))),
 );
 
 export const foreignBrowserDenied = invariant(
@@ -1243,7 +1243,7 @@ export const reachMaxAgeZeroTabs = reach(
             Some: arm("secondLogin", (secondLogin) =>
               first.get("request").neq(second.get("request"))
                 .and(first.get("account").eq(second.get("account")))
-                .and(requests.at(first.get("request")).get("browser").eq(requests.at(second.get("request")).get("browser")))
+                .and(first.get("browser").eq(second.get("browser")))
                 .and(requests.at(first.get("request")).get("maxAge").eq(some(Duration.seconds(0))))
                 .and(requests.at(second.get("request")).get("maxAge").eq(some(Duration.seconds(0))))
                 .and(firstLogin.lt(first.get("authTime")))
@@ -1272,7 +1272,9 @@ export const reachHintMismatch = reach(
     matchOption(requests.at(rid).get("idTokenHint"), {
       Some: arm("hinted", (hinted) =>
         requests.at(rid).get("prompts").contains(Prompt.of("None")).not()
-          .and(sessions.at(requests.at(rid).get("browser")).keys().exists("account", (account) => account.neq(hinted)))
+          .and(failedOperations.exists("failedOperation", (failed) =>
+            failed.get("request").eq(rid)
+              .and(sessions.at(failed.get("browser")).keys().exists("account", (account) => account.neq(hinted)))))
           .and(
             matchSum(requests.at(rid).get("state"), {
               Pending: () => bool(false),
@@ -1351,7 +1353,8 @@ export const reachLogoutMidway = reach(
     matchSum(requests.at(rid).get("state"), {
       Pending: arm("pending", (pending) =>
         matchOption(pending.get("selected"), {
-          Some: arm("account", (account) => sessions.at(requests.at(rid).get("browser")).has(account).not()),
+          Some: arm("account", (account) =>
+            events.exists("event", (event) => event.get("request").eq(rid).and(sessions.at(event.get("browser")).has(account).not()))),
           None: () => bool(false),
         })),
       Issued: () => bool(false),

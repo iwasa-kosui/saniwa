@@ -2096,8 +2096,8 @@ func (p *Provider) SelectAccountAction(
 	ctx := Context{
 		Accounts: state.Accounts,
 		Session: func() value.Map[AccountId, value.Int] {
-			if state.Sessions.Has(req.Browser) {
-				return state.Sessions.Get(req.Browser)
+			if state.Sessions.Has(params.Actor) {
+				return state.Sessions.Get(params.Actor)
 			}
 			return value.MapOf[AccountId, value.Int]()
 		}(),
@@ -2113,7 +2113,7 @@ func (p *Provider) SelectAccountAction(
 		}
 	}
 	nextState := state.WithRequests(state.Requests.Put(params.Rid, advance.Request)).WithSessions(
-		state.Sessions.Put(req.Browser, advance.Context.Session),
+		state.Sessions.Put(params.Actor, advance.Context.Session),
 	).WithConsents(advance.Context.Consents).WithAccounts(advance.Context.Accounts)
 	return SelectAccountActionOutcomeApplied{
 		SelectAccountActionApplied{
@@ -2166,8 +2166,8 @@ func (p *Provider) LoginAction(state SessionState, params LoginActionInput) Logi
 	ctx := Context{
 		Accounts: state.Accounts,
 		Session: func() value.Map[AccountId, value.Int] {
-			if state.Sessions.Has(req.Browser) {
-				return state.Sessions.Get(req.Browser)
+			if state.Sessions.Has(params.Actor) {
+				return state.Sessions.Get(params.Actor)
 			}
 			return value.MapOf[AccountId, value.Int]()
 		}(),
@@ -2180,7 +2180,7 @@ func (p *Provider) LoginAction(state SessionState, params LoginActionInput) Logi
 		}
 	}
 	nextState := state.WithRequests(state.Requests.Put(params.Rid, advance.Request)).WithSessions(
-		state.Sessions.Put(req.Browser, advance.Context.Session),
+		state.Sessions.Put(params.Actor, advance.Context.Session),
 	).WithConsents(advance.Context.Consents).WithAccounts(advance.Context.Accounts)
 	return LoginActionOutcomeApplied{
 		LoginActionApplied{
@@ -2233,8 +2233,8 @@ func (p *Provider) ConsentAction(state SessionState, params ConsentActionInput) 
 	ctx := Context{
 		Accounts: state.Accounts,
 		Session: func() value.Map[AccountId, value.Int] {
-			if state.Sessions.Has(req.Browser) {
-				return state.Sessions.Get(req.Browser)
+			if state.Sessions.Has(params.Actor) {
+				return state.Sessions.Get(params.Actor)
 			}
 			return value.MapOf[AccountId, value.Int]()
 		}(),
@@ -2250,7 +2250,7 @@ func (p *Provider) ConsentAction(state SessionState, params ConsentActionInput) 
 		}
 	}
 	nextState := state.WithRequests(state.Requests.Put(params.Rid, advance.Request)).WithSessions(
-		state.Sessions.Put(req.Browser, advance.Context.Session),
+		state.Sessions.Put(params.Actor, advance.Context.Session),
 	).WithConsents(advance.Context.Consents).WithAccounts(advance.Context.Accounts)
 	return ConsentActionOutcomeApplied{
 		ConsentActionApplied{
@@ -2303,8 +2303,8 @@ func (p *Provider) RegisterAction(state SessionState, params RegisterActionInput
 	ctx := Context{
 		Accounts: state.Accounts,
 		Session: func() value.Map[AccountId, value.Int] {
-			if state.Sessions.Has(req.Browser) {
-				return state.Sessions.Get(req.Browser)
+			if state.Sessions.Has(params.Actor) {
+				return state.Sessions.Get(params.Actor)
 			}
 			return value.MapOf[AccountId, value.Int]()
 		}(),
@@ -2320,7 +2320,7 @@ func (p *Provider) RegisterAction(state SessionState, params RegisterActionInput
 		}
 	}
 	nextState := state.WithRequests(state.Requests.Put(params.Rid, advance.Request)).WithSessions(
-		state.Sessions.Put(req.Browser, advance.Context.Session),
+		state.Sessions.Put(params.Actor, advance.Context.Session),
 	).WithConsents(advance.Context.Consents).WithAccounts(advance.Context.Accounts)
 	return RegisterActionOutcomeApplied{
 		RegisterActionApplied{
@@ -2434,8 +2434,8 @@ func (p *Provider) CompleteAction(state SessionState, params CompleteActionInput
 	ctx := Context{
 		Accounts: state.Accounts,
 		Session: func() value.Map[AccountId, value.Int] {
-			if state.Sessions.Has(req.Browser) {
-				return state.Sessions.Get(req.Browser)
+			if state.Sessions.Has(params.Actor) {
+				return state.Sessions.Get(params.Actor)
 			}
 			return value.MapOf[AccountId, value.Int]()
 		}(),

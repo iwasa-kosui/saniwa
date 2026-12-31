@@ -3720,8 +3720,8 @@ impl<E: Externs> Rules<E> {
         let req = &state.requests[&params.rid];
         let ctx = Context {
             accounts: state.accounts.clone(),
-            session: if state.sessions.contains_key(&req.browser) {
-                state.sessions[&req.browser].clone()
+            session: if state.sessions.contains_key(&params.actor) {
+                state.sessions[&params.actor].clone()
             } else {
                 Map::new()
             },
@@ -3731,7 +3731,7 @@ impl<E: Externs> Rules<E> {
             Ok(advance) => {
                 let next_state = SessionState {
                     requests: state.requests.put(params.rid.clone(), advance.request),
-                    sessions: state.sessions.put(req.browser.clone(), advance.context.session),
+                    sessions: state.sessions.put(params.actor.clone(), advance.context.session),
                     consents: advance.context.consents,
                     accounts: advance.context.accounts,
                     ..state.clone()
@@ -3788,8 +3788,8 @@ impl<E: Externs> Rules<E> {
         let req = &state.requests[&params.rid];
         let ctx = Context {
             accounts: state.accounts.clone(),
-            session: if state.sessions.contains_key(&req.browser) {
-                state.sessions[&req.browser].clone()
+            session: if state.sessions.contains_key(&params.actor) {
+                state.sessions[&params.actor].clone()
             } else {
                 Map::new()
             },
@@ -3799,7 +3799,7 @@ impl<E: Externs> Rules<E> {
             Ok(advance) => {
                 let next_state = SessionState {
                     requests: state.requests.put(params.rid.clone(), advance.request),
-                    sessions: state.sessions.put(req.browser.clone(), advance.context.session),
+                    sessions: state.sessions.put(params.actor.clone(), advance.context.session),
                     consents: advance.context.consents,
                     accounts: advance.context.accounts,
                     ..state.clone()
@@ -3856,8 +3856,8 @@ impl<E: Externs> Rules<E> {
         let req = &state.requests[&params.rid];
         let ctx = Context {
             accounts: state.accounts.clone(),
-            session: if state.sessions.contains_key(&req.browser) {
-                state.sessions[&req.browser].clone()
+            session: if state.sessions.contains_key(&params.actor) {
+                state.sessions[&params.actor].clone()
             } else {
                 Map::new()
             },
@@ -3867,7 +3867,7 @@ impl<E: Externs> Rules<E> {
             Ok(advance) => {
                 let next_state = SessionState {
                     requests: state.requests.put(params.rid.clone(), advance.request),
-                    sessions: state.sessions.put(req.browser.clone(), advance.context.session),
+                    sessions: state.sessions.put(params.actor.clone(), advance.context.session),
                     consents: advance.context.consents,
                     accounts: advance.context.accounts,
                     ..state.clone()
@@ -3924,8 +3924,8 @@ impl<E: Externs> Rules<E> {
         let req = &state.requests[&params.rid];
         let ctx = Context {
             accounts: state.accounts.clone(),
-            session: if state.sessions.contains_key(&req.browser) {
-                state.sessions[&req.browser].clone()
+            session: if state.sessions.contains_key(&params.actor) {
+                state.sessions[&params.actor].clone()
             } else {
                 Map::new()
             },
@@ -3935,7 +3935,7 @@ impl<E: Externs> Rules<E> {
             Ok(advance) => {
                 let next_state = SessionState {
                     requests: state.requests.put(params.rid.clone(), advance.request),
-                    sessions: state.sessions.put(req.browser.clone(), advance.context.session),
+                    sessions: state.sessions.put(params.actor.clone(), advance.context.session),
                     consents: advance.context.consents,
                     accounts: advance.context.accounts,
                     ..state.clone()
@@ -4047,8 +4047,8 @@ impl<E: Externs> Rules<E> {
         let req = &state.requests[&params.rid];
         let ctx = Context {
             accounts: state.accounts.clone(),
-            session: if state.sessions.contains_key(&req.browser) {
-                state.sessions[&req.browser].clone()
+            session: if state.sessions.contains_key(&params.actor) {
+                state.sessions[&params.actor].clone()
             } else {
                 Map::new()
             },
