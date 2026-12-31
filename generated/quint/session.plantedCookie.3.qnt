@@ -101,6 +101,7 @@ module session {
   pure val challengeMethodChoices: Set[ChallengeMethodParam] = Set("method_s256")
   pure val requestObjectChoices: Set[RequestObjectUse] = Set(RequestObjectUse_Absent)
   pure val malformedChoices: Set[bool] = Set(false)
+  pure val attackerVerifiers: Set[Option_CodeVerifier] = Set(Option_CodeVerifier_None, Option_CodeVerifier_Some("verifier_a"))
   pure val tabIds: Set[TabId] = Set("t1")
   pure val initialCookies: Set[Option_BrowserId] = Set(Option_BrowserId_None)
   
@@ -961,7 +962,7 @@ module session {
     nondet raw = promptChoices.oneOf()
     nondet maxAge = maxAgeChoices.oneOf()
     nondet hint = hintChoices.oneOf()
-    nondet challenge = verifierChoices.map(verifier => match verifier {
+    nondet challenge = attackerVerifiers.map(verifier => match verifier {
       | Option_CodeVerifier_Some(value) => Option_CodeChallenge_Some(s256Challenge(value))
       | Option_CodeVerifier_None => Option_CodeChallenge_None
     }).oneOf()
@@ -1044,7 +1045,7 @@ module session {
     nondet raw = promptChoices.oneOf()
     nondet maxAge = maxAgeChoices.oneOf()
     nondet hint = hintChoices.oneOf()
-    nondet challenge = verifierChoices.map(verifier => match verifier {
+    nondet challenge = attackerVerifiers.map(verifier => match verifier {
       | Option_CodeVerifier_Some(value) => Option_CodeChallenge_Some(s256Challenge(value))
       | Option_CodeVerifier_None => Option_CodeChallenge_None
     }).oneOf()

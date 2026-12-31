@@ -1,7 +1,7 @@
 module session {
   // 検査範囲 tabsWithoutCookie: Cookie の無いブラウザで同時に開いた2つのタブ。認可の開始ごとに別の Cookie を発行し、後の応答が先の Cookie を上書きする
-  // 対象: 不変条件 foreignBrowserDenied。到達確認 なし
-  // 影響錐の縮約で除いた状態変数: tokens、issuances、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、attackerKnownCookies、attackerCompletedCookies
+  // 対象: 不変条件 loginPromptHonored、consentPromptHonored。到達確認 なし
+  // 影響錐の縮約で除いた状態変数: tokens、cancellations、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、attackerKnownCookies、attackerCompletedCookies
   type AccountId = str
   type BrowserId = str
   type ClientId = str
@@ -25,14 +25,14 @@ module session {
   type Consent = { account: AccountId, client: ClientId, scope: ScopeToken }
   type AuthRequest = { browser: BrowserId, client: ClientId, scopes: Set[ScopeToken], prompts: Set[Prompt], maxAge: Option_Duration, idTokenHint: Option_AccountId, state: RequestState }
   type StartParams = { browser: BrowserId, client: ClientId, redirectUri: RedirectUri, prompt: PromptParam, maxAge: Option_Duration, idTokenHint: Option_AccountId, codeChallenge: Option_CodeChallenge, challengeMethod: ChallengeMethodParam, responseType: ResponseTypeParam, scope: ScopeParam, requestObject: RequestObjectUse, malformed: bool }
-  type Code = { present: bool }
+  type Code = { account: AccountId }
   type Context = { accounts: Set[AccountId], session: (AccountId -> int), consents: Set[Consent] }
   type Advance = { context: Context, request: AuthRequest }
   type Started = { request: AuthRequest, code: Option_Code }
   type Decision = | Decision_NeedsOperation(Operation) | Decision_Ready(AccountId)
   type Authorization = | Authorization_Waiting(PendingState) | Authorization_Granted(Code) | Authorization_Rejected(Failure)
-  type Event = { request: RequestId, browser: BrowserId }
-  type Cancellation = { request: RequestId, browser: BrowserId }
+  type Event = { kind: Operation, request: RequestId, account: AccountId }
+  type Issuance = { request: RequestId, account: AccountId }
   type ApplicationType = | ApplicationType_Web | ApplicationType_Native
   type UriError = | UriError_Unparseable | UriError_PercentEncodedHost | UriError_NotLowercase | UriError_TrailingDotHost | UriError_MissingHost
   type UriScheme = str
@@ -440,7 +440,7 @@ module session {
   //   出典: oidc-core/authenticate/prompt-none-no-interaction OpenID Connect Core 1.0 3.1.2.3 (MUST NOT)
   //   出典: oidc-core/prompt-none/error-sentence OpenID Connect Core 1.0 3.1.2.1 (語なし)
   pure def authorize(req: AuthRequest, pending: PendingState, ctx: Context, now: int): Authorization = match nextOperation(req, pending, ctx, now) {
-    | Decision_Ready(account) => Authorization_Granted({ present: true })
+    | Decision_Ready(account) => Authorization_Granted({ account: account })
     | Decision_NeedsOperation(operation) => if (req.prompts.contains(Prompt_None)) Authorization_Rejected(Failure_Redirected(errorFor(operation))) else Authorization_Waiting(pending)
   }
   
@@ -560,15 +560,25 @@ module session {
     | RequestState_Failed(_) => Set()
   }
   
+  // リクエストの状態から、リクエスト内の認証の記録を取り出す
+  pure def authenticatedOf(state: RequestState): Option_Authentication = match state {
+    | RequestState_Pending(pending) => pending.authenticated
+    | RequestState_Issued(_) => Option_Authentication_None
+    | RequestState_Failed(_) => Option_Authentication_None
+  }
+  
   // 操作の前後の差から、起きた操作の事実を検査用の履歴として作る。ログインの事実には、操作の前に max_age を超えた認証があったかも記録する
   pure def eventsOf(request: RequestId, actor: BrowserId, before: AuthRequest, after: AuthRequest, session: (AccountId -> int), now: int): Set[Event] = match after.state {
     | RequestState_Pending(pending) => match pending.selected {
-        | Option_AccountId_Some(account) => pending.done.exclude(doneOf(before.state)).map(operation => { request: request, browser: actor })
+        | Option_AccountId_Some(account) => pending.done.exclude(doneOf(before.state)).map(operation => { kind: operation, request: request, account: account })
         | Option_AccountId_None => Set()
       }
     | RequestState_Issued(_) => Set()
     | RequestState_Failed(_) => Set()
   }
+  
+  // コードの発行を検査用の履歴として記録する。発行時点でログインしていたかと、リクエスト内の認証の時刻も記録する
+  pure def issuanceOf(request: RequestId, code: Code, codeId: CodeId, session: (AccountId -> int), now: int, authenticated: Option_Authentication): Issuance = { request: request, account: code.account }
   
   var accounts: Set[AccountId]
   var sessions: (BrowserId -> (AccountId -> int))
@@ -577,7 +587,7 @@ module session {
   var codes: (CodeId -> Code)
   var clock: int
   var events: Set[Event]
-  var cancellations: Set[Cancellation]
+  var issuances: Set[Issuance]
   var settings: OpSettings
   var browserJar: Option_BrowserId
   var browserTabs: (TabId -> TabState)
@@ -594,7 +604,7 @@ module session {
       codes' = Map(),
       clock' = 0,
       events' = Set(),
-      cancellations' = Set(),
+      issuances' = Set(),
       settings' = { pkce: pkce },
       browserJar' = initialCookie,
       browserTabs' = tabIds.mapBy(tab => TabState_Unopened),
@@ -653,13 +663,13 @@ module session {
         | Option_Code_Some(code) => all {
           not(codes.keys().contains(codeId)),
           codes' = codes.put(codeId, code),
+          issuances' = issuances.union(Set(issuanceOf(rid, code, codeId, ctx.session, clock, Option_Authentication_None))),
           browserTabs' = browserTabs.put(tab, TabState_Awaiting(response)),
           accounts' = accounts,
           sessions' = sessions,
           consents' = consents,
           clock' = clock,
           events' = events,
-          cancellations' = cancellations,
           settings' = settings,
           browserJar' = browserJar,
         }
@@ -671,7 +681,7 @@ module session {
           codes' = codes,
           clock' = clock,
           events' = events,
-          cancellations' = cancellations,
+          issuances' = issuances,
           settings' = settings,
           browserJar' = browserJar,
         }
@@ -701,7 +711,7 @@ module session {
           codes' = codes,
           clock' = clock,
           events' = events,
-          cancellations' = cancellations,
+          issuances' = issuances,
           settings' = settings,
         }
         | TabState_Unopened => all {
@@ -713,7 +723,7 @@ module session {
           codes' = codes,
           clock' = clock,
           events' = events,
-          cancellations' = cancellations,
+          issuances' = issuances,
           settings' = settings,
           browserJar' = browserJar,
           browserTabs' = browserTabs,
@@ -727,7 +737,7 @@ module session {
           codes' = codes,
           clock' = clock,
           events' = events,
-          cancellations' = cancellations,
+          issuances' = issuances,
           settings' = settings,
           browserJar' = browserJar,
           browserTabs' = browserTabs,
@@ -741,7 +751,7 @@ module session {
           codes' = codes,
           clock' = clock,
           events' = events,
-          cancellations' = cancellations,
+          issuances' = issuances,
           settings' = settings,
           browserJar' = browserJar,
           browserTabs' = browserTabs,
@@ -755,7 +765,7 @@ module session {
           codes' = codes,
           clock' = clock,
           events' = events,
-          cancellations' = cancellations,
+          issuances' = issuances,
           settings' = settings,
           browserJar' = browserJar,
           browserTabs' = browserTabs,
@@ -815,9 +825,9 @@ module session {
                   accounts' = advance.context.accounts,
                   events' = events.union(eventsOf(request.request, request.cookie, req, advance.request, if (sessions.keys().contains(req.browser)) sessions.get(req.browser) else Map(), clock)),
                   codes' = codes.put(codeId, code),
+                  issuances' = issuances.union(Set(issuanceOf(request.request, code, codeId, advance.context.session, clock, authenticatedOf(advance.request.state)))),
                   browserTabs' = browserTabs.put(tab, TabState_Awaiting(response)),
                   clock' = clock,
-                  cancellations' = cancellations,
                   settings' = settings,
                   browserJar' = browserJar,
                 }
@@ -831,7 +841,7 @@ module session {
                   codes' = codes,
                   clock' = clock,
                   events' = events,
-                  cancellations' = cancellations,
+                  issuances' = issuances,
                   settings' = settings,
                   browserJar' = browserJar,
                 }
@@ -846,7 +856,7 @@ module session {
               browserTabs' = browserTabs.put(tab, TabState_Awaiting(response)),
               codes' = codes,
               clock' = clock,
-              cancellations' = cancellations,
+              issuances' = issuances,
               settings' = settings,
               browserJar' = browserJar,
             }
@@ -861,7 +871,7 @@ module session {
           codes' = codes,
           clock' = clock,
           events' = events,
-          cancellations' = cancellations,
+          issuances' = issuances,
           settings' = settings,
           browserJar' = browserJar,
         }
@@ -919,9 +929,9 @@ module session {
                   accounts' = advance.context.accounts,
                   events' = events.union(eventsOf(request.request, request.cookie, req, advance.request, if (sessions.keys().contains(req.browser)) sessions.get(req.browser) else Map(), clock)),
                   codes' = codes.put(codeId, code),
+                  issuances' = issuances.union(Set(issuanceOf(request.request, code, codeId, advance.context.session, clock, authenticatedOf(advance.request.state)))),
                   browserTabs' = browserTabs.put(tab, TabState_Awaiting(response)),
                   clock' = clock,
-                  cancellations' = cancellations,
                   settings' = settings,
                   browserJar' = browserJar,
                 }
@@ -935,7 +945,7 @@ module session {
                   codes' = codes,
                   clock' = clock,
                   events' = events,
-                  cancellations' = cancellations,
+                  issuances' = issuances,
                   settings' = settings,
                   browserJar' = browserJar,
                 }
@@ -950,7 +960,7 @@ module session {
               browserTabs' = browserTabs.put(tab, TabState_Awaiting(response)),
               codes' = codes,
               clock' = clock,
-              cancellations' = cancellations,
+              issuances' = issuances,
               settings' = settings,
               browserJar' = browserJar,
             }
@@ -965,7 +975,7 @@ module session {
           codes' = codes,
           clock' = clock,
           events' = events,
-          cancellations' = cancellations,
+          issuances' = issuances,
           settings' = settings,
           browserJar' = browserJar,
         }
@@ -980,11 +990,17 @@ module session {
     consentTab,
   }
   
-  // 制約 session/invariant/foreign-browser-denied: 開始元と異なるブラウザの操作で、リクエストが進まない
-  //   出典: saniwa/request/same-browser 設計判断
-  val foreignBrowserDenied = (events.forall(event => (event.browser == requests.get(event.request).browser)) and cancellations.forall(cancellation => (cancellation.browser == requests.get(cancellation.request).browser)))
+  // 制約 session/invariant/login-prompt-honored: prompt=login のとき、そのリクエスト内の認証なしにコードを発行しない
+  //   出典: oidc-core/authenticate/prompt-login-always OpenID Connect Core 1.0 3.1.2.3 (MUST)
+  //   出典: oidc-core/prompt-login/ask OpenID Connect Core 1.0 3.1.2.1 (SHOULD)
+  val loginPromptHonored = issuances.forall(issuance => (requests.get(issuance.request).prompts.contains(Prompt_Login) implies events.exists(event => (((event.kind == Operation_Login) and (event.request == issuance.request)) and (event.account == issuance.account)))))
+  
+  // 制約 session/invariant/consent-prompt-honored: prompt=consent のとき、そのリクエスト内の同意なしにコードを発行しない
+  //   出典: oidc-core/prompt-consent/ask OpenID Connect Core 1.0 3.1.2.1 (SHOULD)
+  val consentPromptHonored = issuances.forall(issuance => (requests.get(issuance.request).prompts.contains(Prompt_Consent) implies events.exists(event => (((event.kind == Operation_Consent) and (event.request == issuance.request)) and (event.account == issuance.account)))))
   
   val allInvariants = and {
-    foreignBrowserDenied,
+    loginPromptHonored,
+    consentPromptHonored,
   }
 }

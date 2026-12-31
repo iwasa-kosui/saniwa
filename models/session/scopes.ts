@@ -852,17 +852,16 @@ const twoTabs: Choices = {
 };
 
 const tabActions = [openTab, receiveResponse, loginTab, consentTab];
-const tabInvariants = [noStuckTab, consentRequired, sessionAtIssuance, foreignBrowserDenied];
-const promptedTabInvariants = [...tabInvariants, loginPromptHonored, consentPromptHonored];
+const promptedTabInvariants = [noStuckTab, loginPromptHonored, consentPromptHonored];
 
 export const tabsSharingCookie = defineScope({
   name: "tabsSharingCookie",
   summary: "発行済みの Cookie があるブラウザの2つのタブ。片方のタブのログインで、もう片方のタブの次に必要な操作が変わる",
   values: valuesOf({ ...twoTabs, initialCookies: ["b1"], prompts: [""] }),
   actions: tabActions,
-  invariants: tabInvariants,
+  invariants: [noStuckTab, consentRequired],
   reaches: [reachTabCompleted, reachTwoTabsCompleted],
-  mutants: [],
+  mutants: ["skipConsentCheck"],
   excluded: ["アカウントとクライアントは1個、タブとリクエストは2個、Cookie は発行済みの b1 だけを選ぶ。時刻は進めない。prompt は指定しない。取り消し、アカウントの選択、新規登録、エラー応答は扱わない"],
   knownViolations: [{
     invariant: noStuckTab,
@@ -875,9 +874,9 @@ export const tabsWithoutCookie = defineScope({
   summary: "Cookie の無いブラウザで同時に開いた2つのタブ。認可の開始ごとに別の Cookie を発行し、後の応答が先の Cookie を上書きする",
   values: valuesOf({ ...twoTabs, initialCookies: [undefined], prompts: ["login consent"] }),
   actions: tabActions,
-  invariants: promptedTabInvariants,
+  invariants: [...promptedTabInvariants, foreignBrowserDenied],
   reaches: [reachTabCompleted, reachTwoTabsCompleted],
-  mutants: [],
+  mutants: ["skipLoginPrompt", "skipConsentPrompt", "acceptForeignBrowser"],
   excluded: ["アカウントとクライアントは1個、タブとリクエストは2個、最初の Cookie は無い状態だけを選ぶ。時刻は進めない。別のタブの操作で次に必要な操作が変わらないように、prompt は login consent だけを選ぶ。取り消し、アカウントの選択、新規登録、エラー応答は扱わない"],
   knownViolations: [{
     invariant: noStuckTab,
@@ -892,7 +891,7 @@ export const tabsControl = defineScope({
   actions: tabActions,
   invariants: promptedTabInvariants,
   reaches: [reachTabCompleted, reachTwoTabsCompleted],
-  mutants: ["denyStartingBrowser"],
+  mutants: ["denyStartingBrowser", "skipLoginPrompt", "skipConsentPrompt"],
   excluded: ["アカウントとクライアントは1個、タブとリクエストは2個、Cookie は発行済みの b1 だけを選ぶ。時刻は進めない。prompt は login consent だけを選ぶ。取り消し、アカウントの選択、新規登録、エラー応答は扱わない"],
 });
 
@@ -905,17 +904,17 @@ const attackerAndVictim: Choices = {
 };
 
 const cookieActions = [obtainCookie, authorizeWithKnownCookie, ...tabActions];
-const cookieInvariants = [attackerCookieNeverSignsInVictim, consentRequired, sessionAtIssuance, foreignBrowserDenied];
+const cookieInvariants = [attackerCookieNeverSignsInVictim, consentRequired];
 
 export const plantedCookie = defineScope({
   name: "plantedCookie",
   summary: "攻撃者が自分で発行を受けた Cookie を被害者のブラウザに植え付け、被害者がその Cookie のままログインする",
   values: valuesOf(attackerAndVictim),
   actions: [...cookieActions, plantCookie],
-  invariants: cookieInvariants,
+  invariants: [...cookieInvariants, foreignBrowserDenied],
   reaches: [reachAttackerCompletesAsVictim, reachTabCompleted],
-  mutants: [],
-  excluded: ["アカウントとクライアントとタブは1個、リクエストは3個とする。ブラウザの識別子は、被害者と攻撃者の Cookie の分として2個を選ぶ。被害者はログインしておらず、最初の Cookie を持たない。攻撃者は、ログインと同意の操作を行わない。時刻は進めない。prompt は指定しない。取り消し、アカウントの選択、新規登録、エラー応答は扱わない"],
+  mutants: ["skipConsentCheck", "acceptForeignBrowser"],
+  excluded: ["アカウントとクライアントとタブは1個、リクエストは3個とする。ブラウザの識別子は、被害者と攻撃者の Cookie の分として2個を選ぶ。被害者はログインしておらず、最初の Cookie を持たない。攻撃者は、ログインと同意の操作を行わない。Cookie の値とそのダイジェストは区別しない。時刻は進めない。prompt は指定しない。取り消し、アカウントの選択、新規登録、エラー応答は扱わない"],
   knownViolations: [{
     invariant: attackerCookieNeverSignsInVictim,
     reason: "ログインしても BrowserId を替えないため、攻撃者が知っている Cookie が、被害者のログインしたセッションを指す",
@@ -929,8 +928,8 @@ export const cookieWithoutPlanting = defineScope({
   actions: cookieActions,
   invariants: cookieInvariants,
   reaches: [reachVictimLoginBesideAttacker, reachTabCompleted],
-  mutants: ["shareBrowserIdentity"],
-  excluded: ["アカウントとクライアントとタブは1個、リクエストは3個とする。ブラウザの識別子は、被害者と攻撃者の Cookie の分として2個を選ぶ。被害者はログインしておらず、最初の Cookie を持たない。攻撃者は、ログインと同意の操作を行わない。時刻は進めない。prompt は指定しない。取り消し、アカウントの選択、新規登録、エラー応答は扱わない"],
+  mutants: ["shareBrowserIdentity", "skipConsentCheck"],
+  excluded: ["アカウントとクライアントとタブは1個、リクエストは3個とする。ブラウザの識別子は、被害者と攻撃者の Cookie の分として2個を選ぶ。被害者はログインしておらず、最初の Cookie を持たない。攻撃者は、ログインと同意の操作を行わない。Cookie の値とそのダイジェストは区別しない。時刻は進めない。prompt は指定しない。取り消し、アカウントの選択、新規登録、エラー応答は扱わない"],
 });
 
 export const scopes = [

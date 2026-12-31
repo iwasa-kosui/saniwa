@@ -24,6 +24,7 @@ import { AuthorizationQuery, browser, startAuthorization, StartSubmission } from
 import { cookiePlanting } from "./decisions.ts";
 import { AccountId, BrowserId } from "./types.ts";
 import {
+  attackerVerifiers,
   browserIds,
   challengeMethodChoices,
   clientCandidates,
@@ -39,7 +40,6 @@ import {
   scopeChoices,
   sessions,
   uriChoices,
-  verifierChoices,
 } from "./world.ts";
 
 export const cookieAttacker = actor("cookieAttacker", {
@@ -49,7 +49,7 @@ export const cookieAttacker = actor("cookieAttacker", {
     completedCookies: actorVar("attackerCompletedCookies", setOf(BrowserId)),
   },
   innate: [
-    clientCandidates, uriChoices, promptChoices, maxAgeChoices, hintChoices, verifierChoices, nonceChoices, clientStateChoices,
+    clientCandidates, uriChoices, promptChoices, maxAgeChoices, hintChoices, attackerVerifiers, nonceChoices, clientStateChoices,
     challengeMethodChoices, responseTypeChoices, scopeChoices, requestObjectChoices, malformedChoices,
   ],
 });
@@ -74,7 +74,7 @@ export const obtainCookie = actorAction(cookieAttacker, "obtainCookie", "攻撃�
           })),
         ),
       ],
-    )));
+    ), attackerVerifiers));
 
 export const authorizeWithKnownCookie = actorAction(cookieAttacker, "authorizeWithKnownCookie", "攻撃者が知っている Cookie を付けて認可を開始し、操作なしで完了するかを観測する", (own) =>
   pick("cookie", own.knownCookies, (cookie) =>
@@ -93,7 +93,7 @@ export const authorizeWithKnownCookie = actorAction(cookieAttacker, "authorizeWi
           }),
         ),
       ],
-    ))));
+    ), attackerVerifiers)));
 
 export const plantCookie = expose(
   "plantCookie",

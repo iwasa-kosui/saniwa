@@ -1,6 +1,6 @@
 module session {
   // 検査範囲 cookieWithoutPlanting: 攻撃者と被害者がそれぞれの Cookie で認可を進め、Cookie の植え付けが起きない対照
-  // 対象: 不変条件 attackerCookieNeverSignsInVictim、consentRequired、sessionAtIssuance。到達確認 reachVictimLoginBesideAttacker、reachTabCompleted
+  // 対象: 不変条件 attackerCookieNeverSignsInVictim、consentRequired。到達確認 reachVictimLoginBesideAttacker、reachTabCompleted
   // 影響錐の縮約で除いた状態変数: tokens、events、cancellations、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、attackerCompletedCookies
   type AccountId = str
   type BrowserId = str
@@ -31,7 +31,7 @@ module session {
   type Started = { request: AuthRequest, code: Option_Code }
   type Decision = | Decision_NeedsOperation(Operation) | Decision_Ready(AccountId)
   type Authorization = | Authorization_Waiting(PendingState) | Authorization_Granted(Code) | Authorization_Rejected(Failure)
-  type Issuance = { request: RequestId, account: AccountId, hadSession: bool }
+  type Issuance = { request: RequestId, account: AccountId }
   type ApplicationType = | ApplicationType_Web | ApplicationType_Native
   type UriError = | UriError_Unparseable | UriError_PercentEncodedHost | UriError_NotLowercase | UriError_TrailingDotHost | UriError_MissingHost
   type UriScheme = str
@@ -102,6 +102,7 @@ module session {
   pure val challengeMethodChoices: Set[ChallengeMethodParam] = Set("method_s256")
   pure val requestObjectChoices: Set[RequestObjectUse] = Set(RequestObjectUse_Absent)
   pure val malformedChoices: Set[bool] = Set(false)
+  pure val attackerVerifiers: Set[Option_CodeVerifier] = Set(Option_CodeVerifier_None, Option_CodeVerifier_Some("verifier_a"))
   pure val tabIds: Set[TabId] = Set("t1")
   pure val initialCookies: Set[Option_BrowserId] = Set(Option_BrowserId_None)
   
@@ -560,7 +561,7 @@ module session {
   }
   
   // コードの発行を検査用の履歴として記録する。発行時点でログインしていたかと、リクエスト内の認証の時刻も記録する
-  pure def issuanceOf(request: RequestId, code: Code, codeId: CodeId, session: (AccountId -> int), now: int, authenticated: Option_Authentication): Issuance = { request: request, account: code.account, hadSession: session.keys().contains(code.account) }
+  pure def issuanceOf(request: RequestId, code: Code, codeId: CodeId, session: (AccountId -> int), now: int, authenticated: Option_Authentication): Issuance = { request: request, account: code.account }
   
   var accounts: Set[AccountId]
   var sessions: (BrowserId -> (AccountId -> int))
@@ -972,7 +973,7 @@ module session {
     nondet raw = promptChoices.oneOf()
     nondet maxAge = maxAgeChoices.oneOf()
     nondet hint = hintChoices.oneOf()
-    nondet challenge = verifierChoices.map(verifier => match verifier {
+    nondet challenge = attackerVerifiers.map(verifier => match verifier {
       | Option_CodeVerifier_Some(value) => Option_CodeChallenge_Some(s256Challenge(value))
       | Option_CodeVerifier_None => Option_CodeChallenge_None
     }).oneOf()
@@ -1055,7 +1056,7 @@ module session {
     nondet raw = promptChoices.oneOf()
     nondet maxAge = maxAgeChoices.oneOf()
     nondet hint = hintChoices.oneOf()
-    nondet challenge = verifierChoices.map(verifier => match verifier {
+    nondet challenge = attackerVerifiers.map(verifier => match verifier {
       | Option_CodeVerifier_Some(value) => Option_CodeChallenge_Some(s256Challenge(value))
       | Option_CodeVerifier_None => Option_CodeChallenge_None
     }).oneOf()
@@ -1126,18 +1127,12 @@ module session {
   //   出典: saniwa/consent/required-without-record 設計判断
   val consentRequired = issuances.forall(issuance => requests.get(issuance.request).scopes.forall(scope => consents.contains({ account: issuance.account, client: requests.get(issuance.request).client, scope: scope })))
   
-  // 制約 session/invariant/session-at-issuance: 発行時点で、対象アカウントが開始元のブラウザにログインしている
-  //   出典: oidc-core/authenticate/attempt-cases OpenID Connect Core 1.0 3.1.2.3 (MUST)
-  //   出典: saniwa/request/logout-midway 設計判断
-  val sessionAtIssuance = issuances.forall(issuance => issuance.hadSession)
-  
   // 制約 session/invariant/attacker-cookie-without-victim-login: 攻撃者が知っているどの Cookie も、被害者がログインしたセッションを指さない。攻撃者自身のアカウントでのログインは数えない
   //   出典: saniwa/attacker/planted-cookie 設計判断
   val attackerCookieNeverSignsInVictim = attackerKnownCookies.forall(cookie => not(sessions.get(cookie).keys().contains("a1")))
   
   val allInvariants = and {
     consentRequired,
-    sessionAtIssuance,
     attackerCookieNeverSignsInVictim,
   }
   

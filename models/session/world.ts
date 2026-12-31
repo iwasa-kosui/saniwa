@@ -349,13 +349,16 @@ export const tick = action("tick", "時刻が1進む", steps(guard(clock.lt(maxT
 export const challengeOf = (verifier: Parameters<typeof verifierMatches.call>[1]) =>
   matchOption(verifier, { Some: arm("value", (value) => some(s256Challenge.call(value))), None: () => none(CodeChallenge) });
 
-export const pickAuthorizationQuery = <B extends ActionBody>(k: (query: Omit<Parameters<typeof StartParams.make>[0], "browser">) => B): B =>
+export const pickAuthorizationQuery = <B extends ActionBody>(
+  k: (query: Omit<Parameters<typeof StartParams.make>[0], "browser">) => B,
+  verifiers: typeof verifierChoices | typeof attackerVerifiers = verifierChoices,
+): B =>
   pick("client", clientCandidates, (client) =>
   pick("uri", uriChoices, (uri) =>
   pick("raw", promptChoices, (raw) =>
   pick("maxAge", maxAgeChoices, (maxAge) =>
   pick("hint", hintChoices, (hint) =>
-  pick("challenge", verifierChoices.map("verifier", (verifier) => challengeOf(verifier)), (challenge) =>
+  pick("challenge", verifiers.map("verifier", (verifier) => challengeOf(verifier)), (challenge) =>
   pick("nonce", nonceChoices, (nonce) =>
   pick("clientState", clientStateChoices, (clientState) =>
   pick("challengeMethod", challengeMethodChoices, (challengeMethod) =>
