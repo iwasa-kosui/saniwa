@@ -1,5 +1,6 @@
 import {
-  applies, arm, because, bool, byDecision, constraint, fn1, fn2, fn3, fn4, fn6, ifElse, intT, matchEnum, matchOption, matchSum, none, optionOf, setOf, some,
+  applies, arm, because, bool, byDecision, constraint, fn1, fn2, fn3, fn4, fn5, fn6, fn8, ifElse, intT, letIn, mapOf, matchEnum, matchOption, matchSum, none,
+  optionOf, setOf, some,
 } from "../../src/dsl/core.ts";
 import type { FnSpec, P, T } from "../../src/dsl/core.ts";
 import { codeIdOf, requestBindingOf } from "./confidential-values.ts";
@@ -8,8 +9,8 @@ import { errorCodeOf, errorPage, pageReasonOf, redirectOf } from "./http.ts";
 import * as rq from "./requirements.ts";
 import { candidates, nextOperation, originMatches, selectableAccounts, soleCandidate } from "./rules.ts";
 import {
-  AccountId, AuthorizationCode, AuthorizationResponse, AuthorizationResponseInput, AuthorizationResult, AuthRequest, ConsentScreen, Context, Failure,
-  InteractionPage, LoginTarget, Operation, PageReason, PendingState, Refusal, RequestSecret, Screen, StartResponse,
+  AccountId, AuthorizationCode, AuthorizationResponse, AuthorizationResponseInput, AuthorizationResult, AuthRequest, BrowserSecret, ConsentScreen, Context,
+  Failure, InteractionPage, LoginTarget, Operation, PageReason, PendingState, Refusal, RequestBindingId, RequestSecret, Screen, SignInResponse, StartResponse,
 } from "./types.ts";
 
 const param = <A>(name: string, t: T<A>): P<A> => [name, t];
@@ -265,5 +266,81 @@ export const startResponse = fn6(
     }),
 );
 
-export const responseFns = [loginTargetOf, interactionScreen, failureResponse, authorizationResponse, requestCookieOf, startResponse] as const;
+export const loginCookieOf = fn5(
+  spec("loginCookieOf", "ログインと新規登録の応答に含める、ログイン状態の Cookie の値を決める。リクエストの Cookie の値が一致し、新しい値のログイン状態に対象のアカウントがあれば、操作を適用しなかった呼び直しでも値を返す"),
+  param("request", optionOf(AuthRequest)),
+  param("presented", optionOf(RequestBindingId)),
+  param("renewedSession", mapOf(AccountId, intT)),
+  param("account", AccountId),
+  param("secret", BrowserSecret),
+  optionOf(BrowserSecret),
+  (request, presented, renewedSession, account, secret) =>
+    matchOption(request, {
+      Some: arm("req", (req) =>
+        ifElse(
+          constraint(
+            {
+              id: "session/response/login-cookie-request",
+              title: "ログイン状態の Cookie の値は、リクエストの Cookie の値が一致する呼び出しにだけ返す",
+              basis: [byDecision(dec.loginCookieResponse)],
+            },
+            originMatches.call(presented, req),
+          )
+            .and(
+              constraint(
+                {
+                  id: "session/response/login-cookie-signed-in",
+                  title: "ログイン状態の Cookie の値は、その値のログイン状態に対象のアカウントがあるときだけ返す",
+                  basis: [byDecision(dec.loginCookieResponse)],
+                },
+                renewedSession.has(account),
+              ),
+            ),
+          some(secret),
+          none(BrowserSecret),
+        )),
+      None: because(
+        { id: "session/response/no-login-cookie-without-request", title: "リクエストが無ければ、ログイン状態の Cookie の値を返さない", basis: [byDecision(dec.loginCookieResponse)] },
+        () => none(BrowserSecret),
+      ),
+    }),
+);
+
+export const signInResponse = fn8(
+  spec(
+    "signInResponse",
+    "ログインと新規登録の応答を決める。context には今の Cookie のログイン状態を渡し、secret には、この操作のために作ったログイン状態の Cookie の値を渡す。呼び直すときは同じ値を渡す。renewedSession には、その値のログイン状態を渡す。loginCookie が Some のときだけ、組み込むアプリケーションはその値を Cookie に保存させる。このとき画面は、新しい値のログイン状態で決める",
+  ),
+  param("request", optionOf(AuthRequest)),
+  param("presented", optionOf(RequestBindingId)),
+  param("context", Context),
+  param("renewedSession", mapOf(AccountId, intT)),
+  param("account", AccountId),
+  param("secret", BrowserSecret),
+  param("now", intT),
+  param("refusal", optionOf(Refusal)),
+  SignInResponse,
+  (request, presented, context, renewedSession, account, secret, now, refusal) =>
+    letIn("loginCookie", loginCookieOf.call(request, presented, renewedSession, account, secret), (loginCookie) =>
+      SignInResponse.make({
+        page: authorizationResponse.call(AuthorizationResponseInput.make({
+          request,
+          presented,
+          context: matchOption(loginCookie, {
+            Some: () => context.with({ session: renewedSession }),
+            None: () => context,
+          }, {
+            id: "session/response/login-cookie-screen",
+            title: "ログイン状態の Cookie の値を返すときは、新しい値のログイン状態で画面を決め、返さないときは、今の値のログイン状態で決める",
+            basis: [byDecision(dec.loginCookieResponse)],
+          }),
+          now,
+          issued: none(AuthorizationCode),
+          refusal,
+        })),
+        loginCookie,
+      })),
+);
+
+export const responseFns = [loginTargetOf, interactionScreen, failureResponse, authorizationResponse, requestCookieOf, startResponse, loginCookieOf, signInResponse] as const;
 export const responsePublicFns = [authorizationResponse] as const;

@@ -93,6 +93,10 @@ export const accessTokenRepresentatives = [
 export const browserRepresentatives = [
   ["browser_1", "browser-1-abcdefghijklmnopqrstuvwxyz0123456"],
   ["browser_2", "browser-2-abcdefghijklmnopqrstuvwxyz0123456"],
+  ["browser_3", "browser-3-abcdefghijklmnopqrstuvwxyz0123456"],
+  ["browser_4", "browser-4-abcdefghijklmnopqrstuvwxyz0123456"],
+  ["browser_5", "browser-5-abcdefghijklmnopqrstuvwxyz0123456"],
+  ["browser_6", "browser-6-abcdefghijklmnopqrstuvwxyz0123456"],
 ] as const;
 
 export const requestSecretRepresentatives = [
@@ -419,7 +423,7 @@ export const typeAbstractions = [
   abstractRepresentatives(
     BrowserSecret,
     browserRepresentatives,
-    ["ブラウザを識別する Cookie の値は2つの代表値だけを扱う。推測のしにくさは検査していない。"],
+    ["ブラウザを識別する Cookie の値は6つの代表値だけを扱う。推測のしにくさは検査していない。"],
     {
       id: "session/model/browser-secret-representatives",
       title: "ブラウザを識別する Cookie の値を代表値で検査する",
@@ -726,7 +730,11 @@ export const fnAbstractions = [
       title: "ブラウザを識別する Cookie の値のダイジェストを、代表値の対応表に置き換える",
       basis: [byDecision(digestTables)],
     },
-    (secret) => ifElse(secret.eq(BrowserSecret.lit(browserRepresentatives[0][1])), BrowserId.lit("b1"), BrowserId.lit("b2")),
+    (secret) =>
+      browserRepresentatives.slice(0, -1).reduceRight(
+        (rest, [, value], i) => ifElse(secret.eq(BrowserSecret.lit(value)), BrowserId.lit(`b${i + 1}`), rest),
+        BrowserId.lit(`b${browserRepresentatives.length}`),
+      ),
   ),
   abstractFn1(
     requestBindingOf,

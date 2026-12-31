@@ -1,7 +1,7 @@
 module session {
   // 検査範囲 tokenResponses: トークンエンドポイントの応答。到達するコードの状態ごとに、クライアント、認証情報、code_verifier、grant_type、形式の誤り、パラメーターの欠落をすべて組み合わせて、規則を直接確かめる
   // 対象: 不変条件 tokenEndpointResponses、tokenRequestChecked。到達確認 なし
-  // 影響錐の縮約で除いた状態変数: accounts、events、cancellations、issuances、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies
+  // 影響錐の縮約で除いた状態変数: accounts、events、cancellations、issuances、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies
   type AccountId = str
   type BrowserId = str
   type ClientId = str
@@ -716,7 +716,7 @@ module session {
     nondet scenario = scenarioChoices.oneOf()
     nondet pkce = pkceChoices.oneOf()
     all {
-      sessions' = browserIds.mapBy(browser => if (((browser == "b1") and (scenario >= 1))) if ((scenario == 2)) Map(("a1", 0), ("a2", 0)) else Map(("a1", 0)) else if (((browser == "b2") and (scenario == 5))) Map(("a2", 0)) else Map()),
+      sessions' = browserIds.filter(candidate => (((candidate == "b1") and (scenario >= 1)) or ((candidate == "b2") and (scenario == 5)))).mapBy(browser => if ((browser == "b2")) Map(("a2", 0)) else if ((scenario == 2)) Map(("a1", 0), ("a2", 0)) else Map(("a1", 0))),
       consents' = if ((scenario == 1)) Set({ account: "a1", client: "c1", scope: "scope_token_openid" }) else if ((scenario == 2)) Set({ account: "a1", client: "c1", scope: "scope_token_openid" }, { account: "a2", client: "c1", scope: "scope_token_openid" }) else if ((scenario == 4)) Set({ account: "a1", client: "c1", scope: "scope_token_openid" }, { account: "a1", client: "c2", scope: "scope_token_openid" }, { account: "a1", client: "c3", scope: "scope_token_openid" }, { account: "a1", client: "c4", scope: "scope_token_openid" }) else if ((scenario == 5)) Set({ account: "a1", client: "c1", scope: "scope_token_openid" }, { account: "a2", client: "c1", scope: "scope_token_openid" }, { account: "a1", client: "c2", scope: "scope_token_openid" }, { account: "a2", client: "c2", scope: "scope_token_openid" }, { account: "a1", client: "c4", scope: "scope_token_openid" }, { account: "a2", client: "c4", scope: "scope_token_openid" }) else Set(),
       requests' = Map(),
       codes' = Map(),

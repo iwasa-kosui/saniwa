@@ -360,7 +360,9 @@ describe("セッションのモデルの要求", () => {
       "oidc-dcr",
       "oidc-discovery",
       "oidc-prompt-create",
+      "owasp-asvs",
       "rfc3986",
+      "rfc6265",
       "rfc6749",
       "rfc6750",
       "rfc7636",
@@ -375,7 +377,7 @@ describe("セッションのモデルの要求", () => {
   it("強さの語の解釈の宣言を持つ文書は、すべて照合済みで、宣言の無い文書は宣言なしと記録する", () => {
     const declared = sessionModule.documents.flatMap((d) => (d.keywordNotice.kind === "declared" ? [d] : []));
     expect(declared.filter((d) => d.keywordNotice.kind === "declared" && !d.keywordNotice.quoteVerified)).toEqual([]);
-    expect(sessionModule.documents.filter((d) => d.keywordNotice.kind === "none").map((d) => d.id)).toEqual(["rfc3986"]);
+    expect(sessionModule.documents.filter((d) => d.keywordNotice.kind === "none").map((d) => d.id)).toEqual(["rfc3986", "owasp-asvs"]);
   });
 
   it("すべての変異の対象の不変条件は、要求か設計判断を根拠に持つ", () => {

@@ -18,6 +18,7 @@ import {
   initial,
   ifElse,
   int,
+  intT,
   invariant,
   mapLit,
   mapOf,
@@ -41,10 +42,10 @@ import {
   unitT,
 } from "../../src/dsl/core.ts";
 import type { SetD, X } from "../../src/dsl/core.ts";
-import { requestSecretRepresentatives } from "./abstractions.ts";
-import { codeIdOf, requestBindingOf } from "./confidential-values.ts";
+import { browserRepresentatives, requestSecretRepresentatives } from "./abstractions.ts";
+import { browserIdOf, codeIdOf, requestBindingOf } from "./confidential-values.ts";
 import { multipleTabs } from "./decisions.ts";
-import { authorizationResponse, startResponse } from "./response.ts";
+import { authorizationResponse, signInResponse, startResponse } from "./response.ts";
 import { authenticatedOf, completeRequest, giveConsent, loginAccount, startRequest } from "./rules.ts";
 import {
   AccountId,
@@ -52,6 +53,7 @@ import {
   AuthorizationResponseInput,
   AuthRequest,
   BrowserId,
+  BrowserSecret,
   ChallengeMethodParam,
   ClientId,
   ClientState,
@@ -75,9 +77,8 @@ import {
   StartParams,
 } from "./types.ts";
 import {
-  accountIds,
   applyAdvance,
-  browserIds,
+  applySignIn,
   clock,
   codeValues,
   contextOf,
@@ -85,6 +86,7 @@ import {
   pickAuthorizationQuery,
   recordStarted,
   refuse,
+  renewedCookies,
   requestIds,
   requests,
   sessions,
@@ -169,7 +171,19 @@ export const requestSecretsOfTabs = choice(
   mapLit(RequestId, RequestSecret, requestSecretRepresentatives.map(([, value], i) => [RequestId.lit(`q${i + 1}`), RequestSecret.lit(value)] as const)),
 );
 
-export const browserConsts = [tabIds, initialCookies, requestSecretsOfTabs] as const;
+export const startBrowsersOfTabs = choice(
+  "startBrowsersOfTabs",
+  mapOf(RequestId, BrowserId),
+  mapLit(RequestId, BrowserId, [1, 2, 3].map((i) => [RequestId.lit(`q${i}`), BrowserId.lit(`b${i}`)] as const)),
+);
+export const loginSecretsOfRenewals = choice(
+  "loginSecretsOfRenewals",
+  mapOf(intT, BrowserSecret),
+  mapLit(intT, BrowserSecret, browserRepresentatives.slice(3).map(([, value], i) => [int(i), BrowserSecret.lit(value)] as const)),
+);
+export const userAccounts = choice("userAccounts", setOf(AccountId), setLit(AccountId, AccountId.lit("a1")));
+
+export const browserConsts = [tabIds, initialCookies, requestSecretsOfTabs, startBrowsersOfTabs, loginSecretsOfRenewals, userAccounts] as const;
 
 export const browser = actor("browser", {
   kind: "browser",
@@ -192,6 +206,8 @@ type RequestIdX = ReturnType<typeof RequestId.lit>;
 type BrowserX = ReturnType<typeof BrowserId.lit>;
 type AuthRequestX = ReturnType<typeof AuthRequest.make>;
 type ContextX = ReturnType<typeof Context.make>;
+type AccountX = ReturnType<typeof AccountId.lit>;
+type BrowserSecretX = ReturnType<typeof BrowserSecret.lit>;
 type AdvanceResultX = ReturnType<typeof loginAccount.call>;
 type CompletionResultX = ReturnType<typeof completeRequest.call>;
 type BoolX = ReturnType<typeof bool>;
@@ -222,8 +238,9 @@ const notFailed = (req: AuthRequestX): BoolX =>
   matchSum(req.get("state"), { Pending: () => bool(true), Issued: () => bool(true), Failed: () => bool(false) });
 
 const unseen = (id: BrowserX) =>
-  sessions.at(id).keys().size().eq(int(0))
-    .and(submissions.keys().forall("earlier", (earlier) => submissions.at(earlier).get("browser").neq(id)));
+  sessions.has(id).not()
+    .and(submissions.keys().forall("earlier", (earlier) => submissions.at(earlier).get("browser").neq(id)))
+    .and(renewedCookies.forall("renewal", (renewal) => renewal.get("previous").neq(id).and(renewal.get("renewed").neq(id))));
 
 export const startAuthorization = operation(
   "startAuthorization",
@@ -231,7 +248,7 @@ export const startAuthorization = operation(
   BrowserResponse,
   (request) =>
     generated("rid", requestIds.exclude(requests.keys()), (rid) =>
-    generated("browserId", browserIds, (browserId) =>
+    bind("browserId", matchOption(request.get("cookie"), { Some: arm("held", (held) => held), None: () => startBrowsersOfTabs.at(rid) }), (browserId) =>
     generated("authorizationCode", codeValues, (authorizationCode) =>
     bind("requestSecret", requestSecretsOfTabs.at(rid), (requestSecret) =>
     bind("codeId", codeIdOf.call(authorizationCode), (codeId) =>
@@ -278,7 +295,7 @@ export const startAuthorization = operation(
           display: displayOf(answered.get("page")),
         }),
         // 操作の pick の集合は要求に依存できないため、選んだ後に絞る
-        guard(matchOption(request.get("cookie"), { Some: arm("held", (held) => browserId.eq(held)), None: () => unseen(browserId) })),
+        guard(matchOption(request.get("cookie"), { Some: () => bool(true), None: () => unseen(browserId) })),
         guard(notFailed(started.get("request"))),
         ...recordStarted(rid, submitted, started, codeId),
       )))))))))),
@@ -355,13 +372,56 @@ const completionSubmission = (
       }),
     ))))));
 
+const signInSubmission = (
+  rid: RequestIdX,
+  actorId: BrowserX,
+  presented: PresentedX,
+  account: AccountX,
+  secret: BrowserSecretX,
+  run: (req: AuthRequestX, ctx: ContextX) => AdvanceResultX,
+) =>
+  bind("req", requests.at(rid), (req) =>
+  bind("ctx", contextOf(actorId), (ctx) =>
+  bind("renewed", browserIdOf.call(secret), (renewed) =>
+  bind("outcome", run(req, ctx), (outcome) =>
+  bind("signedIn", matchResult(outcome, {
+    Ok: arm("advance", (advance) =>
+      signInResponse.call(
+        some(advance.get("request")), presented, advance.get("context"), advance.get("context").get("session"), account, secret, clock, none(Refusal),
+      )),
+    Err: arm("refusal", (refusal) =>
+      signInResponse.call(some(req), presented, ctx, contextOf(renewed).get("session"), account, secret, clock, some(refusal))),
+  }), (signedIn) =>
+    reply(
+      BrowserResponse.make({
+        setCookie: matchOption(signedIn.get("loginCookie"), {
+          Some: arm("issuedLoginCookie", (issuedLoginCookie) => some(browserIdOf.call(issuedLoginCookie))),
+          None: () => none(BrowserId),
+        }),
+        requestCookie: none(RequestBindingId),
+        request: rid,
+        display: displayOf(signedIn.get("page")),
+      }),
+      stepMatchResult(outcome, {
+        Ok: arm("advance", (advance) => [
+          guard(notFailed(advance.get("request"))),
+          ...applySignIn(rid, req, advance, actorId, renewed, presented),
+        ]),
+        Err: () => [],
+      }),
+    ))))));
+
 export const submitLogin = operation(
   "submitLogin",
   LoginSubmission,
   BrowserResponse,
   (request) =>
-    screenSubmission(request.get("request"), request.get("cookie"), request.get("requestCookie"), (req, ctx) =>
-      loginAccount.call(req, request.get("requestCookie"), request.get("account"), ctx, clock)),
+    pick("renewal", loginSecretsOfRenewals.keys().filter("index", (index) => index.eq(renewedCookies.size())), (renewal) =>
+    bind("browserSecret", loginSecretsOfRenewals.at(renewal), (browserSecret) =>
+      signInSubmission(
+        request.get("request"), request.get("cookie"), request.get("requestCookie"), request.get("account"), browserSecret,
+        (req, ctx) => loginAccount.call(req, request.get("requestCookie"), request.get("account"), ctx, clock),
+      ))),
   { modelOnly: "ログイン画面は組み込むアプリケーションが担うため、ブラウザの振る舞いを検査するときにだけ使う" },
 );
 
@@ -486,7 +546,7 @@ export const loginTab = actorAction(browser, "loginTab", "利用者が、タブ�
   pick("tab", tabIds, (tab) =>
   pick("screen", screensAsking(own.tabs.at(tab), asksLogin), (screen) =>
   pick("cookie", cookiesIn(own.jar), (cookie) =>
-  pick("account", accountIds, (account) =>
+  pick("account", userAccounts, (account) =>
     send(
       submitLogin,
       LoginSubmission.make({ cookie, requestCookie: requestCookieIn(own.requestJar, screen.get("request")), request: screen.get("request"), account }),

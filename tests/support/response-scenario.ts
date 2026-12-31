@@ -18,12 +18,17 @@ export const authorizationCode = "code-1".padEnd(43, "x");
 const silentCode = "code-2".padEnd(43, "x");
 const requestSecret = "request-1".padEnd(43, "x");
 const silentSecret = "request-2".padEnd(43, "x");
+const browserSecret = "browser-1".padEnd(43, "x");
+const otherBrowserSecret = "browser-2".padEnd(43, "x");
+const registrationSecret = "browser-3".padEnd(43, "x");
 
 const interact = (screen: Value, refusal: Value = none): Value => tag("Interact", record({ client: "c1", screen, refusal }));
 const errorPage = (reason: string): Value => tag("ShowError", record({ status: 400, reason: tag(reason) }));
 const login = tag("Login", tag("AnyAccount"));
+const loginAgain = tag("Login", tag("Required", "a1"));
 const consent = tag("Consent", record({ account: some("a1"), scopes: set("openid") }));
 const started = (page: Value, requestCookie: Value = none): Value => record({ page, requestCookie });
+const signedIn = (page: Value, loginCookie: Value = none): Value => record({ page, loginCookie });
 const redirect = (code: string): Value =>
   tag("Redirect", record({ status: 303, destination: uri, result: tag("CodeIssued", code), clientState: some("s1"), issuer: "https://op.example" }));
 
@@ -31,6 +36,12 @@ type Expectation =
   | { readonly tag: "Applied"; readonly response: Value }
   | { readonly tag: "Refused"; readonly error: string; readonly response: Value }
   | { readonly tag: "NotApplicable"; readonly response: Value };
+
+const stateIn = (outcome: Value): Value => {
+  const payload = typeof outcome === "object" && "kind" in outcome && outcome.kind === "variant" && outcome.tag === "Applied" ? outcome.payload : undefined;
+  if (payload === undefined) throw new Error(`状態を変えない結果です: ${key(outcome)}`);
+  return payload;
+};
 
 export const responseScenarioOf = (m: Module): readonly ResponseStep[] => {
   const steps: ResponseStep[] = [];
@@ -59,6 +70,13 @@ export const responseScenarioOf = (m: Module): readonly ResponseStep[] => {
           : tag("NotApplicable", expectation.response);
     steps.push({ label, fn, args, expected: key(expected) });
   };
+  const logout = (label: string, browser: Value, account: string): void => {
+    const args = [state, record({ browser, account })];
+    const r = evaluateFn(m, referenceExterns, "logoutAction", args);
+    if (!r.ok) throw new Error(`${label}: ${r.error.message}`);
+    state = stateIn(r.value);
+    steps.push({ label, fn: "logoutAction", args, expected: key(tag("Applied", state)) });
+  };
   const start = {
     rid: "r1", browser: "b1", client: "c1", uri, raw: "", maxAge: none, hint: none, challenge: some(challenge), nonce: some("n-0S6_WzA2Mj"),
     clientState: some("s1"), challengeMethod: "S256", responseType: "code", scope: "openid", requestObject: tag("Absent"), malformed: false, authorizationCode,
@@ -66,21 +84,48 @@ export const responseScenarioOf = (m: Module): readonly ResponseStep[] => {
   };
   const presented = some(digestOf(requestSecret));
   const operation = { rid: "r1", actor: "b1", presented, account: "a1" };
-  const completion = { rid: "r1", actor: "b1", presented, authorizationCode };
+  const signIn = { ...operation, browserSecret };
+  const renewed = digestOf(browserSecret);
+  const completion = { rid: "r1", actor: renewed, presented, authorizationCode };
 
   step("開始すると、ログインの画面と、リクエストの Cookie の値を返す", "startRequestAction", start, { tag: "Applied", response: started(interact(login), some(requestSecret)) });
   step("操作待ちのまま同じ秘密の値で開始をもう一度呼ぶと、ログインの画面と、リクエストの Cookie の値を返す", "startRequestAction", start, { tag: "NotApplicable", response: started(interact(login), some(requestSecret)) });
   step("異なる秘密の値で同じ識別子の開始を呼ぶと、Cookie の値を返さず、固定のエラー画面を返す", "startRequestAction", { ...start, requestSecret: silentSecret }, { tag: "NotApplicable", response: started(errorPage("UnknownRequest")) });
-  step("リクエストの Cookie が無い操作には、固定のエラー画面を返す", "loginAction", { ...operation, actor: "b2", presented: none }, { tag: "Refused", error: "WrongBrowser", response: errorPage("UnknownRequest") });
-  step("別のリクエストの Cookie を示す操作には、同じ固定のエラー画面を返す", "loginAction", { ...operation, presented: some(digestOf(silentSecret)) }, { tag: "Refused", error: "WrongBrowser", response: errorPage("UnknownRequest") });
-  step("存在しないリクエストの識別子にも、同じ固定のエラー画面を返す", "loginAction", { ...operation, rid: "r9" }, { tag: "NotApplicable", response: errorPage("UnknownRequest") });
+  step("リクエストの Cookie が無い操作には、固定のエラー画面を返す", "loginAction", { ...signIn, actor: "b2", presented: none }, { tag: "Refused", error: "WrongBrowser", response: signedIn(errorPage("UnknownRequest")) });
+  step("別のリクエストの Cookie を示す操作には、同じ固定のエラー画面を返す", "loginAction", { ...signIn, presented: some(digestOf(silentSecret)) }, { tag: "Refused", error: "WrongBrowser", response: signedIn(errorPage("UnknownRequest")) });
+  step("存在しないリクエストの識別子にも、同じ固定のエラー画面を返す", "loginAction", { ...signIn, rid: "r9" }, { tag: "NotApplicable", response: signedIn(errorPage("UnknownRequest")) });
   step("次に必要な操作と異なる操作には、拒否の理由を含む次の画面を返す", "consentAction", operation, { tag: "Refused", error: "NotNextOperation", response: interact(login, some(tag("NotNextOperation"))) });
-  step("ログインすると、同意の画面を返す", "loginAction", operation, { tag: "Applied", response: interact(consent) });
-  step("必要な操作が済むと、発行の完了を求める", "consentAction", operation, { tag: "Applied", response: tag("Complete") });
+  step("移し先が今の Cookie の値と同じログインは適用せず、値を返さない", "loginAction", { ...signIn, actor: renewed }, { tag: "NotApplicable", response: signedIn(interact(login)) });
+  step("ログインすると、同意の画面と、新しい Cookie の値を返す", "loginAction", signIn, { tag: "Applied", response: signedIn(interact(consent), some(browserSecret)) });
+  step("同じ秘密の値でログインを呼び直すと、適用せず、同意の画面と、新しい Cookie の値を返す", "loginAction", signIn, { tag: "NotApplicable", response: signedIn(interact(consent), some(browserSecret)) });
+  step("次に必要な操作がログインでなければ、異なる秘密の値で呼んでも、Cookie の値を返さない", "loginAction", { ...signIn, actor: renewed, browserSecret: otherBrowserSecret }, { tag: "Refused", error: "NotNextOperation", response: signedIn(interact(consent, some(tag("NotNextOperation")))) });
+  step("必要な操作が済むと、発行の完了を求める", "consentAction", { ...operation, actor: renewed }, { tag: "Applied", response: tag("Complete") });
   step("完了すると、認可コードを含むリダイレクトを返す", "completeAction", completion, { tag: "Applied", response: redirect(authorizationCode) });
   step("もう一度完了すると、認可コードを含まない応答を返す", "completeAction", completion, { tag: "Refused", error: "NotPending", response: errorPage("AlreadyCompleted") });
-  const silent = { ...start, rid: "r2", raw: "none", authorizationCode: silentCode, requestSecret: silentSecret };
+  const silent = { ...start, browser: renewed, rid: "r2", raw: "none", authorizationCode: silentCode, requestSecret: silentSecret };
   step("prompt=none の開始は、認可コードを含むリダイレクトを返し、リクエストの Cookie の値を返さない", "startRequestAction", silent, { tag: "Applied", response: started(redirect(silentCode)) });
   step("同じ開始をもう一度呼ぶと、認可コードを含まない応答を返す", "startRequestAction", silent, { tag: "NotApplicable", response: started(errorPage("AlreadyCompleted")) });
+  const registering = { ...start, rid: "r3", raw: "create" };
+  const registration = { rid: "r3", actor: "b1", presented, account: "a2", browserSecret: registrationSecret };
+  const registered = tag("Consent", record({ account: some("a2"), scopes: set("openid") }));
+  step("prompt=create の開始は、新規登録の画面を返す", "startRequestAction", registering, { tag: "Applied", response: started(interact(tag("Create")), some(requestSecret)) });
+  step("新規登録すると、同意の画面と、新しい Cookie の値を返す", "registerAction", registration, { tag: "Applied", response: signedIn(interact(registered), some(registrationSecret)) });
+  step("同じ秘密の値で新規登録を呼び直すと、拒否し、同意の画面と、新しい Cookie の値を返す", "registerAction", registration, { tag: "Refused", error: "NotNextOperation", response: signedIn(interact(registered, some(tag("NotNextOperation"))), some(registrationSecret)) });
+  const relogin = { ...start, raw: "login" };
+  const afterLogout = "browser-4".padEnd(43, "x");
+  const logoutRetried = { rid: "r4", actor: digestOf(registrationSecret), presented, account: "a1", browserSecret: afterLogout };
+  step("prompt=login の開始は、ログインの画面を返す", "startRequestAction", { ...relogin, rid: "r4" }, { tag: "Applied", response: started(interact(login), some(requestSecret)) });
+  step("prompt=login のログインは、発行の完了の要求と、新しい Cookie の値を返す", "loginAction", logoutRetried, { tag: "Applied", response: signedIn(tag("Complete"), some(afterLogout)) });
+  logout("新しい値で1つ目のアカウントがログアウトする", digestOf(afterLogout), "a1");
+  logout("新しい値で2つ目のアカウントがログアウトする", digestOf(afterLogout), "a2");
+  step("ログアウトの後に届いた同じログインは適用せず、Cookie の値を返さない", "loginAction", logoutRetried, { tag: "NotApplicable", response: signedIn(interact(loginAgain)) });
+  const first = "browser-5".padEnd(43, "x");
+  const second = "browser-6".padEnd(43, "x");
+  const firstLogin = { rid: "r5", actor: digestOf(afterLogout), presented, account: "a1", browserSecret: first };
+  step("別の prompt=login の開始は、ログインの画面を返す", "startRequestAction", { ...relogin, browser: digestOf(afterLogout), rid: "r5" }, { tag: "Applied", response: started(interact(login), some(requestSecret)) });
+  step("先のログインは、発行の完了の要求と、新しい Cookie の値を返す", "loginAction", firstLogin, { tag: "Applied", response: signedIn(tag("Complete"), some(first)) });
+  step("ログイン済みの値からの prompt=login の開始は、アカウントを候補にしたログインの画面を返す", "startRequestAction", { ...relogin, browser: digestOf(first), rid: "r6" }, { tag: "Applied", response: started(interact(tag("Login", tag("Suggested", "a1"))), some(requestSecret)) });
+  step("次のログインは、発行の完了の要求と、さらに新しい Cookie の値を返す", "loginAction", { ...firstLogin, rid: "r6", actor: digestOf(first), browserSecret: second }, { tag: "Applied", response: signedIn(tag("Complete"), some(second)) });
+  step("次のログインの後に届いた先のログインは適用せず、Cookie の値を返さない", "loginAction", firstLogin, { tag: "NotApplicable", response: signedIn(interact(loginAgain)) });
   return steps;
 };

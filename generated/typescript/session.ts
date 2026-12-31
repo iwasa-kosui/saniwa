@@ -837,6 +837,15 @@ export const StartResponse = {
     ({ page: fields.page, requestCookie: fields.requestCookie } as StartResponse),
 };
 
+export type SignInResponse = $.Brand<{
+  readonly page: AuthorizationResponse;
+  readonly loginCookie: $.Option<BrowserSecret>;
+}, "SignInResponse">;
+export const SignInResponse = {
+  of: (fields: $.Fields<SignInResponse>): SignInResponse =>
+    ({ page: fields.page, loginCookie: fields.loginCookie } as SignInResponse),
+};
+
 export type AuthorizationResponseInput = $.Brand<{
   readonly request: $.Option<AuthRequest>;
   readonly presented: $.Option<RequestBindingId>;
@@ -1079,6 +1088,7 @@ export type LoginActionInput = $.Brand<{
   readonly actor: BrowserId;
   readonly presented: $.Option<RequestBindingId>;
   readonly account: AccountId;
+  readonly browserSecret: BrowserSecret;
 }, "LoginActionInput">;
 export const LoginActionInput = {
   of: (fields: $.Fields<LoginActionInput>): LoginActionInput =>
@@ -1086,13 +1096,14 @@ export const LoginActionInput = {
       rid: fields.rid,
       actor: fields.actor,
       presented: fields.presented,
-      account: fields.account
+      account: fields.account,
+      browserSecret: fields.browserSecret
     } as LoginActionInput),
 };
 
 export type LoginActionApplied = $.Brand<{
   readonly state: SessionState;
-  readonly response: AuthorizationResponse;
+  readonly response: SignInResponse;
 }, "LoginActionApplied">;
 export const LoginActionApplied = {
   of: (fields: $.Fields<LoginActionApplied>): LoginActionApplied =>
@@ -1101,7 +1112,7 @@ export const LoginActionApplied = {
 
 export type LoginActionRefused = $.Brand<{
   readonly error: Refusal;
-  readonly response: AuthorizationResponse;
+  readonly response: SignInResponse;
 }, "LoginActionRefused">;
 export const LoginActionRefused = {
   of: (fields: $.Fields<LoginActionRefused>): LoginActionRefused =>
@@ -1111,11 +1122,11 @@ export const LoginActionRefused = {
 export type LoginActionOutcome =
   | { readonly kind: "Applied"; readonly value: LoginActionApplied }
   | { readonly kind: "Refused"; readonly value: LoginActionRefused }
-  | { readonly kind: "NotApplicable"; readonly value: AuthorizationResponse };
+  | { readonly kind: "NotApplicable"; readonly value: SignInResponse };
 export const LoginActionOutcome = {
   Applied: (value: LoginActionApplied): LoginActionOutcome => ({ kind: "Applied", value }),
   Refused: (value: LoginActionRefused): LoginActionOutcome => ({ kind: "Refused", value }),
-  NotApplicable: (value: AuthorizationResponse): LoginActionOutcome => ({ kind: "NotApplicable", value }),
+  NotApplicable: (value: SignInResponse): LoginActionOutcome => ({ kind: "NotApplicable", value }),
 };
 
 export type ConsentActionInput = $.Brand<{
@@ -1167,6 +1178,7 @@ export type RegisterActionInput = $.Brand<{
   readonly actor: BrowserId;
   readonly presented: $.Option<RequestBindingId>;
   readonly account: AccountId;
+  readonly browserSecret: BrowserSecret;
 }, "RegisterActionInput">;
 export const RegisterActionInput = {
   of: (fields: $.Fields<RegisterActionInput>): RegisterActionInput =>
@@ -1174,13 +1186,14 @@ export const RegisterActionInput = {
       rid: fields.rid,
       actor: fields.actor,
       presented: fields.presented,
-      account: fields.account
+      account: fields.account,
+      browserSecret: fields.browserSecret
     } as RegisterActionInput),
 };
 
 export type RegisterActionApplied = $.Brand<{
   readonly state: SessionState;
-  readonly response: AuthorizationResponse;
+  readonly response: SignInResponse;
 }, "RegisterActionApplied">;
 export const RegisterActionApplied = {
   of: (fields: $.Fields<RegisterActionApplied>): RegisterActionApplied =>
@@ -1189,7 +1202,7 @@ export const RegisterActionApplied = {
 
 export type RegisterActionRefused = $.Brand<{
   readonly error: Refusal;
-  readonly response: AuthorizationResponse;
+  readonly response: SignInResponse;
 }, "RegisterActionRefused">;
 export const RegisterActionRefused = {
   of: (fields: $.Fields<RegisterActionRefused>): RegisterActionRefused =>
@@ -1199,11 +1212,11 @@ export const RegisterActionRefused = {
 export type RegisterActionOutcome =
   | { readonly kind: "Applied"; readonly value: RegisterActionApplied }
   | { readonly kind: "Refused"; readonly value: RegisterActionRefused }
-  | { readonly kind: "NotApplicable"; readonly value: AuthorizationResponse };
+  | { readonly kind: "NotApplicable"; readonly value: SignInResponse };
 export const RegisterActionOutcome = {
   Applied: (value: RegisterActionApplied): RegisterActionOutcome => ({ kind: "Applied", value }),
   Refused: (value: RegisterActionRefused): RegisterActionOutcome => ({ kind: "Refused", value }),
-  NotApplicable: (value: AuthorizationResponse): RegisterActionOutcome => ({ kind: "NotApplicable", value }),
+  NotApplicable: (value: SignInResponse): RegisterActionOutcome => ({ kind: "NotApplicable", value }),
 };
 
 export type CancelActionInput = $.Brand<{
@@ -3038,6 +3051,26 @@ export const create = (externs: Externs, config: Config) => {
     return session.keys().exclude($.ValueSet.of<AccountId>(account)).toMap((kept) => session.get(kept));
   };
 
+  /** ログインと新規登録で、ログイン状態の Cookie の値を替えられるか判定する。移し先が今の値と異なり、sessions に移し先のキーが無いときだけ替えられる。空になった値はキーが残るため、移し先にできない */
+  const renewable = (
+    current: BrowserId,
+    renewed: BrowserId,
+    sessions: $.ValueMap<BrowserId, $.ValueMap<AccountId, $.Int>>
+  ): boolean => {
+    return (/* session/login-cookie/renewed-value */ (renewed !== current)) &&
+      (/* session/login-cookie/unused-value */ !sessions.keys().has(renewed));
+  };
+
+  /** ログイン状態を、今の値から新しい値に移す。新しい値は session を持ち、今の値は空になる。今の値のキーは、使用済みの値と分かるように残す */
+  const renewSessions = (
+    sessions: $.ValueMap<BrowserId, $.ValueMap<AccountId, $.Int>>,
+    current: BrowserId,
+    renewed: BrowserId,
+    session: $.ValueMap<AccountId, $.Int>
+  ): $.ValueMap<BrowserId, $.ValueMap<AccountId, $.Int>> => {
+    return sessions.put(current, $.ValueMap.of<AccountId, $.Int>()).put(renewed, session);
+  };
+
   /** コードが使用済みか、状態から読み取る */
   const isUsed = (code: Code): boolean => {
     // session/code/used-state: 認可コードの使用済みは、コードの状態から読み取る
@@ -3742,6 +3775,67 @@ export const create = (externs: Externs, config: Config) => {
     });
   };
 
+  /** ログインと新規登録の応答に含める、ログイン状態の Cookie の値を決める。リクエストの Cookie の値が一致し、新しい値のログイン状態に対象のアカウントがあれば、操作を適用しなかった呼び直しでも値を返す */
+  const loginCookieOf = (
+    request: $.Option<AuthRequest>,
+    presented: $.Option<RequestBindingId>,
+    renewedSession: $.ValueMap<AccountId, $.Int>,
+    account: AccountId,
+    secret: BrowserSecret
+  ): $.Option<BrowserSecret> => {
+    switch (request.kind) {
+      case "Some": {
+        const req = request.value;
+        if ((/* session/response/login-cookie-request */ originMatches(presented, req)) &&
+          (/* session/response/login-cookie-signed-in */ renewedSession.keys().has(account))) {
+          return $.some<BrowserSecret>(secret);
+        }
+        return $.none<BrowserSecret>();
+      }
+      case "None": {
+        // session/response/no-login-cookie-without-request: リクエストが無ければ、ログイン状態の Cookie の値を返さない
+        return $.none<BrowserSecret>();
+      }
+    }
+  };
+
+  /** ログインと新規登録の応答を決める。context には今の Cookie のログイン状態を渡し、secret には、この操作のために作ったログイン状態の Cookie の値を渡す。呼び直すときは同じ値を渡す。renewedSession には、その値のログイン状態を渡す。loginCookie が Some のときだけ、組み込むアプリケーションはその値を Cookie に保存させる。このとき画面は、新しい値のログイン状態で決める */
+  const signInResponse = (
+    request: $.Option<AuthRequest>,
+    presented: $.Option<RequestBindingId>,
+    context: Context,
+    renewedSession: $.ValueMap<AccountId, $.Int>,
+    account: AccountId,
+    secret: BrowserSecret,
+    now: $.Int,
+    refusal: $.Option<Refusal>
+  ): SignInResponse => {
+    const loginCookie = loginCookieOf(request, presented, renewedSession, account, secret);
+    return SignInResponse.of({
+      page: authorizationResponse(
+        AuthorizationResponseInput.of({
+          request: request,
+          presented: presented,
+          context: ((): Context => {
+            // session/response/login-cookie-screen: ログイン状態の Cookie の値を返すときは、新しい値のログイン状態で画面を決め、返さないときは、今の値のログイン状態で決める
+            switch (loginCookie.kind) {
+              case "Some": {
+                return Context.of({ ...context, session: renewedSession });
+              }
+              case "None": {
+                return context;
+              }
+            }
+          })(),
+          now: now,
+          issued: $.none<AuthorizationCode>(),
+          refusal: refusal
+        })
+      ),
+      loginCookie: loginCookie
+    });
+  };
+
   /** startRequestAction の後の状態で、ブラウザに返す応答を決める */
   const startRequestActionResponse = (
     state: SessionState,
@@ -3911,32 +4005,35 @@ export const create = (externs: Externs, config: Config) => {
     params: LoginActionInput,
     refusal: $.Option<Refusal>,
     _applied: boolean
-  ): AuthorizationResponse => {
-    return authorizationResponse(
-      AuthorizationResponseInput.of({
-        request: state.requests.keys().has(params.rid)
-          ? $.some<AuthRequest>(state.requests.get(params.rid))
-          : $.none<AuthRequest>(),
-        presented: params.presented,
-        context: Context.of({
-          accounts: state.accounts,
-          session: state.sessions.keys().has(params.actor)
-            ? state.sessions.get(params.actor)
-            : $.ValueMap.of<AccountId, $.Int>(),
-          consents: state.consents
-        }),
-        now: state.clock,
-        issued: $.none<AuthorizationCode>(),
-        refusal: refusal
-      })
+  ): SignInResponse => {
+    return signInResponse(
+      state.requests.keys().has(params.rid)
+        ? $.some<AuthRequest>(state.requests.get(params.rid))
+        : $.none<AuthRequest>(),
+      params.presented,
+      Context.of({
+        accounts: state.accounts,
+        session: state.sessions.keys().has(params.actor)
+          ? state.sessions.get(params.actor)
+          : $.ValueMap.of<AccountId, $.Int>(),
+        consents: state.consents
+      }),
+      state.sessions.keys().has(browserIdOf(params.browserSecret))
+        ? state.sessions.get(browserIdOf(params.browserSecret))
+        : $.ValueMap.of<AccountId, $.Int>(),
+      params.account,
+      params.browserSecret,
+      state.clock,
+      refusal
     );
   };
 
-  /** ブラウザがリクエスト内で認証する */
+  /** ブラウザがリクエスト内で認証し、ログイン状態の Cookie の値を替える */
   const loginAction = (state: SessionState, params: LoginActionInput): LoginActionOutcome => {
     if (!state.requests.keys().has(params.rid)) {
       return LoginActionOutcome.NotApplicable(loginActionResponse(state, params, $.none<Refusal>(), false));
     }
+    const renewed = browserIdOf(params.browserSecret);
     const req = state.requests.get(params.rid);
     const ctx = Context.of({
       accounts: state.accounts,
@@ -3949,10 +4046,13 @@ export const create = (externs: Externs, config: Config) => {
     switch ($1.kind) {
       case "Ok": {
         const advance = $1.value;
+        if (!renewable(params.actor, renewed, state.sessions)) {
+          return LoginActionOutcome.NotApplicable(loginActionResponse(state, params, $.none<Refusal>(), false));
+        }
         const nextState = SessionState.of({
           ...state,
           requests: state.requests.put(params.rid, advance.request),
-          sessions: state.sessions.put(params.actor, advance.context.session),
+          sessions: renewSessions(state.sessions, params.actor, renewed, advance.context.session),
           consents: advance.context.consents,
           accounts: advance.context.accounts
         });
@@ -4051,32 +4151,35 @@ export const create = (externs: Externs, config: Config) => {
     params: RegisterActionInput,
     refusal: $.Option<Refusal>,
     _applied: boolean
-  ): AuthorizationResponse => {
-    return authorizationResponse(
-      AuthorizationResponseInput.of({
-        request: state.requests.keys().has(params.rid)
-          ? $.some<AuthRequest>(state.requests.get(params.rid))
-          : $.none<AuthRequest>(),
-        presented: params.presented,
-        context: Context.of({
-          accounts: state.accounts,
-          session: state.sessions.keys().has(params.actor)
-            ? state.sessions.get(params.actor)
-            : $.ValueMap.of<AccountId, $.Int>(),
-          consents: state.consents
-        }),
-        now: state.clock,
-        issued: $.none<AuthorizationCode>(),
-        refusal: refusal
-      })
+  ): SignInResponse => {
+    return signInResponse(
+      state.requests.keys().has(params.rid)
+        ? $.some<AuthRequest>(state.requests.get(params.rid))
+        : $.none<AuthRequest>(),
+      params.presented,
+      Context.of({
+        accounts: state.accounts,
+        session: state.sessions.keys().has(params.actor)
+          ? state.sessions.get(params.actor)
+          : $.ValueMap.of<AccountId, $.Int>(),
+        consents: state.consents
+      }),
+      state.sessions.keys().has(browserIdOf(params.browserSecret))
+        ? state.sessions.get(browserIdOf(params.browserSecret))
+        : $.ValueMap.of<AccountId, $.Int>(),
+      params.account,
+      params.browserSecret,
+      state.clock,
+      refusal
     );
   };
 
-  /** ブラウザがアカウントを新規登録する */
+  /** ブラウザがアカウントを新規登録し、ログイン状態の Cookie の値を替える */
   const registerAction = (state: SessionState, params: RegisterActionInput): RegisterActionOutcome => {
     if (!state.requests.keys().has(params.rid)) {
       return RegisterActionOutcome.NotApplicable(registerActionResponse(state, params, $.none<Refusal>(), false));
     }
+    const renewed = browserIdOf(params.browserSecret);
     const req = state.requests.get(params.rid);
     const ctx = Context.of({
       accounts: state.accounts,
@@ -4089,10 +4192,13 @@ export const create = (externs: Externs, config: Config) => {
     switch ($1.kind) {
       case "Ok": {
         const advance = $1.value;
+        if (!renewable(params.actor, renewed, state.sessions)) {
+          return RegisterActionOutcome.NotApplicable(registerActionResponse(state, params, $.none<Refusal>(), false));
+        }
         const nextState = SessionState.of({
           ...state,
           requests: state.requests.put(params.rid, advance.request),
-          sessions: state.sessions.put(params.actor, advance.context.session),
+          sessions: renewSessions(state.sessions, params.actor, renewed, advance.context.session),
           consents: advance.context.consents,
           accounts: advance.context.accounts
         });
@@ -4255,7 +4361,7 @@ export const create = (externs: Externs, config: Config) => {
     }
   };
 
-  /** ブラウザのアカウントがログアウトする。操作の途中を含む */
+  /** ブラウザのアカウントがログアウトする。操作の途中を含む。NotApplicable は、ログアウトが完了したことを意味しない */
   const logoutAction = (state: SessionState, params: LogoutActionInput): LogoutActionOutcome => {
     if (!state.sessions.keys().has(params.browser)) {
       return LogoutActionOutcome.NotApplicable;
@@ -4398,6 +4504,8 @@ export const create = (externs: Externs, config: Config) => {
     cancelRequest,
     completeRequest,
     logoutAccount,
+    renewable,
+    renewSessions,
     isUsed,
     replayDetected,
     clientMatches,
@@ -4430,6 +4538,8 @@ export const create = (externs: Externs, config: Config) => {
     authorizationResponse,
     requestCookieOf,
     startResponse,
+    loginCookieOf,
+    signInResponse,
     startRequestActionResponse,
     startRequestAction,
     selectAccountActionResponse,

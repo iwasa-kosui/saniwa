@@ -1,4 +1,4 @@
-import { int, none, setLit } from "../../src/dsl/core.ts";
+import { int, intT, mapLit, none, setLit } from "../../src/dsl/core.ts";
 import type { Expr, Module } from "../../src/ir/ir.ts";
 import { Ident, VariantName } from "../../src/ir/name.ts";
 import { rewriteExpr, rewriteModule } from "../../src/ir/transform.ts";
@@ -6,7 +6,7 @@ import { constantFalse, constantTrue, replaceCalls, rewriteFnBody } from "../../
 import type { Mutation } from "../../src/mutate/mutate.ts";
 import { profileClaims } from "./claims.ts";
 import { supportedScopes } from "./parameters.ts";
-import { AccountId, AuthorizationRedirect, AuthorizationResponse, AuthorizationResult, BrowserId, ClientId, ClientState, ErrorCode, ErrorPage, HeaderValue, LoginTarget, Nonce, Operation, PageReason, RedirectUri, Refusal, RequestBindingId, RequestSecret, Screen, ServerUri } from "./types.ts";
+import { AccountId, AuthorizationRedirect, AuthorizationResponse, AuthorizationResult, BrowserId, BrowserSecret, ClientId, ClientState, ErrorCode, ErrorPage, HeaderValue, LoginTarget, Nonce, Operation, PageReason, RedirectUri, Refusal, RequestBindingId, RequestSecret, Screen, ServerUri } from "./types.ts";
 
 const first = (args: readonly Expr[]): Expr => args[0] ?? constantFalse;
 
@@ -59,6 +59,23 @@ const changeField = (name: string, target: string, summary: string, fn: string, 
   apply: (m) =>
     rewriteFnBody(m, fn, (e) => (e.kind === "record" ? { ...e, fields: e.fields.map((f) => (f.name === field ? { ...f, value } : f)) } : e)),
 });
+
+const writesSessions = (e: Expr): boolean => (e.kind === "ref" && e.name === "sessions") || (e.kind === "mapPut" && writesSessions(e.map));
+
+const keepOnlyAuthenticated = (m: Module, fn: string): Module =>
+  rewriteFnBody(m, fn, (e) =>
+    e.kind === "mapPut" && e.map.kind === "field" && e.map.name === "session" ? { ...e, map: mapLit(AccountId, intT, []).expr } : e);
+
+const allowEmptied = (e: Extract<Expr, { readonly kind: "constraint" }>): Expr => {
+  const absent = e.body;
+  if (absent.kind !== "not" || absent.operand.kind !== "contains" || absent.operand.set.kind !== "mapKeys") {
+    throw new Error("移し先にキーが無いことを調べる条件の形が、想定と異なります");
+  }
+  const { item, set } = absent.operand;
+  const withoutLogin = rewriteExpr(mapLit(AccountId, intT, []).keys().size().eq(int(0)).expr, (x) =>
+    x.kind === "mapLit" ? { kind: "mapGet", map: set.map, key: item } : x);
+  return { ...e, body: { kind: "if", cond: absent.operand, whenTrue: withoutLogin, whenFalse: constantTrue } };
+};
 
 const branchesOn = (e: Expr, id: string): e is Extract<Expr, { readonly kind: "if" }> =>
   e.kind === "if" && e.cond.kind === "constraint" && e.cond.constraint.id === id;
@@ -364,8 +381,49 @@ export const mutants: readonly Mutation[] = [
     summary: "ブラウザを区別せず、ログイン状態を同じブラウザの識別子に書き込み、どの操作もリクエストの Cookie を照合せずに受け付ける",
     apply: (m) =>
       rewriteModule(replaceCalls(m, "originMatches", () => constantTrue), (e) =>
-        e.kind === "mapPut" && e.map.kind === "ref" && e.map.name === "sessions" ? { ...e, key: BrowserId.lit("b1").expr } : e),
+        e.kind === "mapPut" && writesSessions(e.map) ? { ...e, key: BrowserId.lit("b1").expr } : e),
   },
+  {
+    name: "keepCookieOnLogin",
+    target: "attackerCookieNeverSignsInVictim",
+    summary: "ログインと新規登録の移し先を今の値にして、Cookie の値を替えない",
+    apply: (m) => rewriteFnBody(m, "renewSessions", (e) => (e.kind === "ref" && e.name === "renewed" ? { ...e, name: identOf("current") } : e)),
+  },
+  {
+    name: "keepOldSession",
+    target: "attackerCookieNeverSignsInVictim",
+    summary: "古い値を空にせず、新しい値と同じログイン状態を残す",
+    apply: (m) =>
+      rewriteFnBody(m, "renewSessions", (e) =>
+        e.kind === "mapPut" && e.map.kind === "ref" ? { ...e, value: { kind: "ref", name: identOf("session") } } : e),
+  },
+  {
+    name: "reuseEmptiedCookie",
+    target: "emptiedCookieStaysEmpty",
+    summary: "移し先の条件を「ログインが無い」に戻し、空になった値を移し先にもう一度使う",
+    apply: (m) => rewriteFnBody(m, "renewable", (e) => (e.kind === "constraint" && e.constraint.id === "session/login-cookie/unused-value" ? allowEmptied(e) : e)),
+  },
+  {
+    name: "dropOtherAccounts",
+    target: "renewalKeepsAccounts",
+    summary: "新しい値には認証したアカウントだけを移し、ログイン済みの別のアカウントを引き継がない",
+    apply: (m) => keepOnlyAuthenticated(keepOnlyAuthenticated(m, "loginAccount"), "registerAccount"),
+  },
+  {
+    name: "hideLoginCookie",
+    target: "loginCookieMatchesSession",
+    summary: "ログインと新規登録の応答に、ログイン状態の Cookie の値を含めない",
+    apply: (m) =>
+      rewriteFnBody(m, "loginCookieOf", (e) => (e.kind === "some" && e.value.kind === "ref" && e.value.name === "secret" ? none(BrowserSecret).expr : e)),
+  },
+  dropConstraint(
+    "returnUnrenewedCookie", "loginCookieMatchesSession", "対象のアカウントのログインが無い値も、ログイン状態の Cookie の値として返す",
+    "loginCookieOf", "session/response/login-cookie-signed-in",
+  ),
+  dropConstraint(
+    "returnLoginCookieToForeignRequest", "loginCookieMatchesSession", "リクエストの Cookie の値が一致しない呼び出しにも、ログイン状態の Cookie の値を返す",
+    "loginCookieOf", "session/response/login-cookie-request",
+  ),
   stub("allowCodeReuse", "singleExchange", "使用済みコードの再提示を拒否しない", "replayDetected", () => constantFalse),
   stub("keepTokensOnReplay", "replayRevokesTokens", "再提示でもトークンを失効させない", "revokeTokensOf", first),
   stub("ignoreClientBinding", "exchangeBound", "交換の client_id の一致を照合しない", "clientMatches", () => constantTrue),

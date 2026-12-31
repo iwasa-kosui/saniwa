@@ -1,7 +1,7 @@
 module session {
   // 検査範囲 promptAbsent: prompt の指定なし。未認証なら認証し、同意が無ければ同意を求め、ログイン済みが複数なら選択を求める。操作の途中のログアウトと取り消しを含む
-  // 対象: 不変条件 なし。到達確認 reachCancelled
-  // 影響錐の縮約で除いた状態変数: tokens、events、issuances、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies
+  // 対象: 不変条件 emptiedCookieStaysEmpty。到達確認 なし
+  // 影響錐の縮約で除いた状態変数: tokens、events、cancellations、issuances、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、renewedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies
   type AccountId = str
   type BrowserId = str
   type ClientId = str
@@ -32,7 +32,6 @@ module session {
   type Started = { request: AuthRequest, code: Option_Code }
   type Decision = | Decision_NeedsOperation(Operation) | Decision_Ready(AccountId)
   type Authorization = | Authorization_Waiting(PendingState) | Authorization_Granted(Code) | Authorization_Rejected(Failure)
-  type Cancellation = { request: RequestId, browser: BrowserId, presented: Option_RequestBindingId }
   type ApplicationType = | ApplicationType_Web | ApplicationType_Native
   type UriError = | UriError_Unparseable | UriError_PercentEncodedHost | UriError_NotLowercase | UriError_TrailingDotHost | UriError_MissingHost
   type UriScheme = str
@@ -52,6 +51,7 @@ module session {
   type ChallengeMethodParam = str
   type RequestObjectUse = | RequestObjectUse_Absent | RequestObjectUse_Request | RequestObjectUse_RequestUri
   type AuthorizationCode = str
+  type BrowserSecret = str
   type RequestSecret = str
   type SecretDigest = str
   type Option_AccountId = | Option_AccountId_Some(AccountId) | Option_AccountId_None
@@ -80,11 +80,12 @@ module session {
   pure val supportedChallengeMethods: Set[ChallengeMethodParam] = Set("method_s256")
   pure val supportedScopes: Set[ScopeToken] = Set("scope_token_openid", "scope_token_profile", "scope_token_email", "scope_token_address", "scope_token_phone")
   pure val accountIds: Set[AccountId] = Set("a1", "a2")
-  pure val browserIds: Set[BrowserId] = Set("b1", "b2")
+  pure val browserIds: Set[BrowserId] = Set("b1", "b2", "b3")
   pure val clientCandidates: Set[ClientId] = Set("c1", "c2")
   pure val requestIds: Set[RequestId] = Set("q1", "q2")
   pure val codeValues: Set[AuthorizationCode] = Set("code_1", "code_2")
   pure val requestSecrets: Set[RequestSecret] = Set("request_1")
+  pure val browserSecrets: Set[BrowserSecret] = Set("browser_1", "browser_2", "browser_3")
   pure val presentedChoices: Set[Option_RequestBindingId] = Set(Option_RequestBindingId_Some("h1"))
   pure val maxTime: int = 1
   pure val maxAgeChoices: Set[Option_Duration] = Set(Option_Duration_None)
@@ -107,6 +108,10 @@ module session {
   // 認可コードから、保存に使う識別子を求める
   // Quint 向けの抽象で置換 (具体定義は DSL に保持)
   pure def codeIdOf(code: AuthorizationCode): CodeId = if ((code == "code_1")) "k1" else "k2"
+  
+  // Cookie の値から、ブラウザの識別子を求める
+  // Quint 向けの抽象で置換 (具体定義は DSL に保持)
+  pure def browserIdOf(secret: BrowserSecret): BrowserId = if ((secret == "browser_1")) "b1" else if ((secret == "browser_2")) "b2" else if ((secret == "browser_3")) "b3" else if ((secret == "browser_4")) "b4" else if ((secret == "browser_5")) "b5" else "b6"
   
   // 認可リクエストごとの Cookie の値から、照合に使う識別子を求める
   // Quint 向けの抽象で置換 (具体定義は DSL に保持)
@@ -611,27 +616,38 @@ module session {
   // ブラウザのログインセッションからアカウントを外す
   pure def logoutAccount(session: (AccountId -> int), account: AccountId): (AccountId -> int) = session.keys().exclude(Set(account)).mapBy(kept => session.get(kept))
   
+  // ログインと新規登録で、ログイン状態の Cookie の値を替えられるか判定する。移し先が今の値と異なり、sessions に移し先のキーが無いときだけ替えられる。空になった値はキーが残るため、移し先にできない
+  // 制約 session/login-cookie/renewed-value: 替えた後の値は、今の値と異なる
+  //   出典: owasp-asvs/session/renew-on-authentication OWASP Application Security Verification Standard 7.2.4 (語なし)
+  //   出典: saniwa/request/renew-login-cookie 設計判断
+  // 制約 session/login-cookie/unused-value: 替えた後の値は、ログイン状態のキーが無い値である
+  //   出典: saniwa/request/renew-login-cookie 設計判断
+  pure def renewable(current: BrowserId, renewed: BrowserId, sessions: (BrowserId -> (AccountId -> int))): bool = ((renewed != current) and not(sessions.keys().contains(renewed)))
+  
+  // ログイン状態を、今の値から新しい値に移す。新しい値は session を持ち、今の値は空になる。今の値のキーは、使用済みの値と分かるように残す
+  pure def renewSessions(sessions: (BrowserId -> (AccountId -> int)), current: BrowserId, renewed: BrowserId, session: (AccountId -> int)): (BrowserId -> (AccountId -> int)) = sessions.put(current, Map()).put(renewed, session)
+  
   var accounts: Set[AccountId]
   var sessions: (BrowserId -> (AccountId -> int))
   var consents: Set[Consent]
   var requests: (RequestId -> AuthRequest)
   var codes: (CodeId -> Code)
   var clock: int
-  var cancellations: Set[Cancellation]
   var settings: OpSettings
+  var emptiedCookies: Set[BrowserId]
   
   action init = {
     nondet scenario = scenarioChoices.oneOf()
     nondet pkce = pkceChoices.oneOf()
     all {
       accounts' = if ((scenario >= 2)) Set("a1", "a2") else Set("a1"),
-      sessions' = browserIds.mapBy(browser => if (((browser == "b1") and (scenario >= 1))) if ((scenario == 2)) Map(("a1", 0), ("a2", 0)) else Map(("a1", 0)) else if (((browser == "b2") and (scenario == 5))) Map(("a2", 0)) else Map()),
+      sessions' = browserIds.filter(candidate => (((candidate == "b1") and (scenario >= 1)) or ((candidate == "b2") and (scenario == 5)))).mapBy(browser => if ((browser == "b2")) Map(("a2", 0)) else if ((scenario == 2)) Map(("a1", 0), ("a2", 0)) else Map(("a1", 0))),
       consents' = if ((scenario == 1)) Set({ account: "a1", client: "c1", scope: "scope_token_openid" }) else if ((scenario == 2)) Set({ account: "a1", client: "c1", scope: "scope_token_openid" }, { account: "a2", client: "c1", scope: "scope_token_openid" }) else if ((scenario == 4)) Set({ account: "a1", client: "c1", scope: "scope_token_openid" }, { account: "a1", client: "c2", scope: "scope_token_openid" }, { account: "a1", client: "c3", scope: "scope_token_openid" }, { account: "a1", client: "c4", scope: "scope_token_openid" }) else if ((scenario == 5)) Set({ account: "a1", client: "c1", scope: "scope_token_openid" }, { account: "a2", client: "c1", scope: "scope_token_openid" }, { account: "a1", client: "c2", scope: "scope_token_openid" }, { account: "a2", client: "c2", scope: "scope_token_openid" }, { account: "a1", client: "c4", scope: "scope_token_openid" }, { account: "a2", client: "c4", scope: "scope_token_openid" }) else Set(),
       requests' = Map(),
       codes' = Map(),
       clock' = 0,
-      cancellations' = Set(),
       settings' = { pkce: pkce },
+      emptiedCookies' = Set(),
     }
   }
   
@@ -645,8 +661,8 @@ module session {
       consents' = consents,
       requests' = requests,
       codes' = codes,
-      cancellations' = cancellations,
       settings' = settings,
+      emptiedCookies' = emptiedCookies,
     }
   }
   
@@ -685,8 +701,8 @@ module session {
           sessions' = sessions,
           consents' = consents,
           clock' = clock,
-          cancellations' = cancellations,
           settings' = settings,
+          emptiedCookies' = emptiedCookies,
         }
         | Option_Code_None => all {
           accounts' = accounts,
@@ -694,8 +710,8 @@ module session {
           consents' = consents,
           codes' = codes,
           clock' = clock,
-          cancellations' = cancellations,
           settings' = settings,
+          emptiedCookies' = emptiedCookies,
         }
       },
     }
@@ -718,8 +734,8 @@ module session {
           accounts' = advance.context.accounts,
           codes' = codes,
           clock' = clock,
-          cancellations' = cancellations,
           settings' = settings,
+          emptiedCookies' = emptiedCookies,
         }
         | Result_Advance_Refusal_Err(_) => all {
           false,
@@ -729,31 +745,34 @@ module session {
           requests' = requests,
           codes' = codes,
           clock' = clock,
-          cancellations' = cancellations,
           settings' = settings,
+          emptiedCookies' = emptiedCookies,
         }
       },
     }
   }
   
-  // ブラウザがリクエスト内で認証する
+  // ブラウザがリクエスト内で認証し、ログイン状態の Cookie の値を替える
   action loginAction = {
     nondet rid = requests.keys().oneOf()
     nondet actor = browserIds.oneOf()
     nondet presented = presentedChoices.oneOf()
     nondet account = accountIds.oneOf()
+    nondet browserSecret = browserSecrets.oneOf()
+    val renewed = browserIdOf(browserSecret)
     val req = requests.get(rid)
     val ctx = { accounts: accounts, session: if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), consents: consents }
     all {
       match loginAccount(req, presented, account, ctx, clock) {
         | Result_Advance_Refusal_Ok(advance) => all {
+          renewable(actor, renewed, sessions),
           requests' = requests.put(rid, advance.request),
-          sessions' = sessions.put(actor, advance.context.session),
+          sessions' = renewSessions(sessions, actor, renewed, advance.context.session),
           consents' = advance.context.consents,
           accounts' = advance.context.accounts,
+          emptiedCookies' = emptiedCookies.union(Set(actor)),
           codes' = codes,
           clock' = clock,
-          cancellations' = cancellations,
           settings' = settings,
         }
         | Result_Advance_Refusal_Err(_) => all {
@@ -764,8 +783,8 @@ module session {
           requests' = requests,
           codes' = codes,
           clock' = clock,
-          cancellations' = cancellations,
           settings' = settings,
+          emptiedCookies' = emptiedCookies,
         }
       },
     }
@@ -788,8 +807,8 @@ module session {
           accounts' = advance.context.accounts,
           codes' = codes,
           clock' = clock,
-          cancellations' = cancellations,
           settings' = settings,
+          emptiedCookies' = emptiedCookies,
         }
         | Result_Advance_Refusal_Err(_) => all {
           false,
@@ -799,8 +818,8 @@ module session {
           requests' = requests,
           codes' = codes,
           clock' = clock,
-          cancellations' = cancellations,
           settings' = settings,
+          emptiedCookies' = emptiedCookies,
         }
       },
     }
@@ -809,20 +828,19 @@ module session {
   // ブラウザが操作を取り消す
   action cancelAction = {
     nondet rid = requests.keys().oneOf()
-    nondet actor = browserIds.oneOf()
     nondet presented = presentedChoices.oneOf()
     val req = requests.get(rid)
     all {
       match cancelRequest(req, presented) {
         | Result_AuthRequest_Refusal_Ok(cancelled) => all {
           requests' = requests.put(rid, cancelled),
-          cancellations' = cancellations.union(Set({ request: rid, browser: actor, presented: presented })),
           accounts' = accounts,
           sessions' = sessions,
           consents' = consents,
           codes' = codes,
           clock' = clock,
           settings' = settings,
+          emptiedCookies' = emptiedCookies,
         }
         | Result_AuthRequest_Refusal_Err(_) => all {
           false,
@@ -832,8 +850,8 @@ module session {
           requests' = requests,
           codes' = codes,
           clock' = clock,
-          cancellations' = cancellations,
           settings' = settings,
+          emptiedCookies' = emptiedCookies,
         }
       },
     }
@@ -860,8 +878,8 @@ module session {
               sessions' = sessions,
               consents' = consents,
               clock' = clock,
-              cancellations' = cancellations,
               settings' = settings,
+              emptiedCookies' = emptiedCookies,
             }
             | Option_Code_None => all {
               false,
@@ -871,8 +889,8 @@ module session {
               requests' = requests,
               codes' = codes,
               clock' = clock,
-              cancellations' = cancellations,
               settings' = settings,
+              emptiedCookies' = emptiedCookies,
             }
           },
         }
@@ -884,26 +902,27 @@ module session {
           requests' = requests,
           codes' = codes,
           clock' = clock,
-          cancellations' = cancellations,
           settings' = settings,
+          emptiedCookies' = emptiedCookies,
         }
       },
     }
   }
   
-  // ブラウザのアカウントがログアウトする。操作の途中を含む
+  // ブラウザのアカウントがログアウトする。操作の途中を含む。NotApplicable は、ログアウトが完了したことを意味しない
   action logoutAction = {
     nondet browser = browserIds.oneOf()
     nondet account = accountIds.oneOf()
     all {
+      sessions.keys().contains(browser),
       sessions.get(browser).keys().contains(account),
       sessions' = sessions.put(browser, logoutAccount(sessions.get(browser), account)),
+      emptiedCookies' = if ((logoutAccount(sessions.get(browser), account).keys().size() == 0)) emptiedCookies.union(Set(browser)) else emptiedCookies,
       accounts' = accounts,
       consents' = consents,
       requests' = requests,
       codes' = codes,
       clock' = clock,
-      cancellations' = cancellations,
       settings' = settings,
     }
   }
@@ -919,6 +938,11 @@ module session {
     logoutAction,
   }
   
-  // 操作の取り消しでリクエストが失敗する
-  val reachCancelled = (cancellations.size() > 0)
+  // 制約 session/invariant/emptied-cookie-stays-empty: ログイン、新規登録、ログアウトで一度空になった Cookie の値は、その後ログインを持たない
+  //   出典: saniwa/request/renew-login-cookie 設計判断
+  val emptiedCookieStaysEmpty = emptiedCookies.forall(emptied => ((if (sessions.keys().contains(emptied)) sessions.get(emptied) else Map()).keys().size() == 0))
+  
+  val allInvariants = and {
+    emptiedCookieStaysEmpty,
+  }
 }

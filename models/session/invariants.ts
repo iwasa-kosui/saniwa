@@ -8,6 +8,7 @@ import {
   durationSeconds,
   ifElse,
   int,
+  intT,
   invariant,
   matchOption,
   matchResult,
@@ -27,14 +28,14 @@ import { effectiveApplicationType, loopbackHosts, parseRedirectUri, registeredCl
 import { checkTokenRequest, providerMetadata, tokenErrorOf, tokenErrorResponse, tokenResponse } from "./http.ts";
 import { idTokenLifetime, issuer } from "./id-token.ts";
 import { clientAuthenticated } from "./client-auth.ts";
-import { authorizationResponse, startResponse } from "./response.ts";
+import { authorizationResponse, signInResponse, startResponse } from "./response.ts";
 import {
-  accessTokenLifetime, completeRequest, exchangeCode, giveConsent, loginAccount, nextOperation, registerAccount, s256Challenge, selectAccount,
+  accessTokenLifetime, completeRequest, exchangeCode, giveConsent, loginAccount, nextOperation, registerAccount, renewable, renewSessions, s256Challenge, selectAccount,
 } from "./rules.ts";
-import { accessTokenRepresentatives, requestSecretRepresentatives, scopeTable } from "./abstractions.ts";
-import { codeIdOf, requestBindingOf, secretDigestOf } from "./confidential-values.ts";
+import { accessTokenRepresentatives, browserRepresentatives, requestSecretRepresentatives, scopeTable } from "./abstractions.ts";
+import { browserIdOf, codeIdOf, requestBindingOf, secretDigestOf } from "./confidential-values.ts";
 import { securityInvariants, securityReaches } from "./security.ts";
-import { AccessToken, AccountId, Advance, ApplicationType, AuthorizationCode, AuthorizationResponse, AuthorizationResponseInput, AuthRequest, BrowserId, CodeId, Context, Decision, ErrorPage, InteractionPage, Refusal, refusalReasons, ChallengeMethodParam, ClientAuthentication, ClientCredentials, ClientId, ClientState, CodeChallenge, CodeVerifier, Consent, Duration, ErrorCode, ExchangeInput, Failure, GrantTypeParam, HeaderValue, MetadataValue, NoRedirectReason, Nonce, Operation, PageReason, PkceRequirement, Prompt, RedirectError, RedirectUri, RequestBindingId, RequestId, RequestObjectUse, RequestSecret, RequestState, ResponseTypeParam, ScopeParam, ScopeToken, TokenError, TokenId, TokenParams, TokenState, UriParts, UriScheme } from "./types.ts";
+import { AccessToken, AccountId, Advance, ApplicationType, AuthorizationCode, AuthorizationResponse, AuthorizationResponseInput, AuthRequest, BrowserId, BrowserSecret, CodeId, Context, Decision, ErrorPage, InteractionPage, Refusal, refusalReasons, ChallengeMethodParam, ClientAuthentication, ClientCredentials, ClientId, ClientState, CodeChallenge, CodeVerifier, Consent, Duration, ErrorCode, ExchangeInput, Failure, GrantTypeParam, HeaderValue, MetadataValue, NoRedirectReason, Nonce, Operation, PageReason, PkceRequirement, Prompt, RedirectError, RedirectUri, RequestBindingId, RequestId, RequestObjectUse, RequestSecret, RequestState, ResponseTypeParam, ScopeParam, ScopeToken, TokenError, TokenId, TokenParams, TokenState, UriParts, UriScheme } from "./types.ts";
 import {
   accountIds,
   accounts,
@@ -54,6 +55,8 @@ import {
   replayed,
   requests,
   sessions,
+  sessionOf,
+  emptiedCookies,
   settings,
   submissions,
   tokens,
@@ -709,6 +712,75 @@ export const operationProgresses = invariant(
     })),
 );
 
+type BrowsersX = ReturnType<typeof BrowserId.lit>;
+
+const carriesOver = (rid: RequestIdX, operation: OperationX, account: AccountX, actor: BrowsersX, renewed: BrowsersX): BoolX =>
+  matchResult(operated(rid, operation, account, actor), {
+    Ok: arm("advance", (advance): BoolX => {
+      const previous = contextOf(actor).get("session");
+      const next = renewSessions.call(sessions, actor, renewed, advance.get("context").get("session"));
+      return next.at(actor).keys().size().eq(int(0))
+        .and(next.at(renewed).has(account))
+        .and(previous.keys().forall("kept", (kept) =>
+          next.at(renewed).has(kept).and(kept.neq(account).implies(next.at(renewed).at(kept).eq(previous.at(kept))))))
+        .and(browserIds.forall("other", (other) => other.neq(actor).and(other.neq(renewed)).implies(
+          ifElse(sessions.has(other), next.has(other).and(next.at(other).eq(sessions.at(other))), next.has(other).not()))));
+    }),
+    Err: () => bool(true),
+  });
+
+export const renewalKeepsAccounts = invariant(
+  "renewalKeepsAccounts",
+  {
+    id: "session/invariant/renewal-keeps-accounts",
+    title:
+      "ログインと新規登録で Cookie の値を替えると、新しい値は、認証したアカウントと、前の値でログイン済みだったすべてのアカウントを持つ。前の値は空になり、ほかの値は変わらない",
+    basis: [
+      partial(rq.asvsRenewSessionToken, "今の値からログイン状態を外すことを扱う。別のアカウントの引き継ぎと、新規登録を対象に含めることは、設計判断による。"),
+      byDecision(dc.carriedAccounts),
+    ],
+  },
+  browserIds.forall("actor", (actor) => browserIds.forall("renewed", (renewed) =>
+    renewable.call(actor, renewed, sessions).implies(
+      requests.keys().forall("request", (rid) => accountIds.forall("account", (account) =>
+        carriesOver(rid, Operation.of("Login"), account, actor, renewed)
+          .and(carriesOver(rid, Operation.of("Create"), account, actor, renewed))))))),
+);
+
+export const emptiedCookieStaysEmpty = invariant(
+  "emptiedCookieStaysEmpty",
+  {
+    id: "session/invariant/emptied-cookie-stays-empty",
+    title: "ログイン、新規登録、ログアウトで一度空になった Cookie の値は、その後ログインを持たない",
+    basis: [byDecision(dc.renewedLoginCookie)],
+  },
+  emptiedCookies.forall("emptied", (emptied) => sessionOf(emptied).keys().size().eq(int(0))),
+);
+
+const browserSecretValues = setLit(BrowserSecret, ...browserRepresentatives.map(([, value]) => BrowserSecret.lit(value)));
+
+export const loginCookieMatchesSession = invariant(
+  "loginCookieMatchesSession",
+  {
+    id: "session/invariant/login-cookie-matches-session",
+    title:
+      "ログインと新規登録の応答は、操作が適用されたかによらず、リクエストの Cookie の値が一致し、その値のログイン状態に対象のアカウントがあるときだけ、ログイン状態の Cookie の値を返す",
+    basis: [byDecision(dc.loginCookieResponse)],
+  },
+  browserIds.forall("actor", (actor) => accountIds.forall("account", (account) =>
+    browserSecretValues.forall("secret", (secret) => {
+      const renewedSession = contextOf(browserIdOf.call(secret)).get("session");
+      const cookieFor = (request: RequestOptionX, presented: PresentedX) =>
+        signInResponse.call(request, presented, contextOf(actor), renewedSession, account, secret, clock, none(Refusal)).get("loginCookie");
+      return presentedValues.forall("presented", (presented) =>
+        requests.keys().forall("request", (rid) =>
+          cookieFor(some(requests.at(rid)), presented).eq(
+            ifElse(presented.eq(bindingOf(rid)).and(renewedSession.has(account)), some(secret), none(BrowserSecret)),
+          ))
+          .and(cookieFor(none(AuthRequest), presented).eq(none(BrowserSecret))));
+    }))),
+);
+
 const uncached = (cacheControl: ReturnType<typeof HeaderValue.lit>, pragma: ReturnType<typeof HeaderValue.lit>) =>
   cacheControl.eq(HeaderValue.lit("no-store")).and(pragma.eq(HeaderValue.lit("no-cache")));
 
@@ -1329,7 +1401,7 @@ export const reachHintMismatch = reach(
         requests.at(rid).get("prompts").contains(Prompt.of("None")).not()
           .and(failedOperations.exists("failedOperation", (failed) =>
             failed.get("request").eq(rid)
-              .and(sessions.at(failed.get("browser")).keys().exists("account", (account) => account.neq(hinted)))))
+              .and(sessionOf(failed.get("browser")).keys().exists("account", (account) => account.neq(hinted)))))
           .and(
             matchSum(requests.at(rid).get("state"), {
               Pending: () => bool(false),
@@ -1408,7 +1480,7 @@ export const reachLogoutMidway = reach(
     matchSum(requests.at(rid).get("state"), {
       Pending: arm("pending", (pending) =>
         matchOption(pending.get("selected"), {
-          Some: arm("account", (account) => browserIds.forall("browser", (browser) => sessions.at(browser).has(account).not())),
+          Some: arm("account", (account) => browserIds.forall("browser", (browser) => sessionOf(browser).has(account).not())),
           None: () => bool(false),
         })),
       Issued: () => bool(false),
@@ -1441,10 +1513,16 @@ export const reachConflictRejected = reach(
     )),
 );
 
+export const reachSignedInIssuance = reach(
+  "reachSignedInIssuance",
+  "リクエスト内でログインか新規登録をした利用者に、コードを発行できる",
+  issuances.exists("issuance", (issuance) => issuance.get("authenticatedAt").neq(none(intT))),
+);
+
 export const invariants = [
   consentRequired, loginPromptHonored, selectPromptHonored, consentPromptHonored, createPromptHonored,
   nonePendingNever, maxAgeHonored, hintHonored, sessionAtIssuance, authTimeCoversRequestLogin, foreignBrowserDenied, foreignResponseFixed,
-  requestCookieMatchesRequest, operationProgresses, singleExchange,
+  requestCookieMatchesRequest, renewalKeepsAccounts, emptiedCookieStaysEmpty, loginCookieMatchesSession, operationProgresses, singleExchange,
   replayRevokesTokens, exchangeBound, maxAgeZeroAuthenticated, conflictRejected, invalidDestinationNotRedirected,
   redirectUriAllowed, webSecureScheme, portVariesOnlyForNativeLoopback, grantAuthenticated, revokedOnlyByAuthenticated, revokedOnlyByIssuedClient,
   pkceEnforced, idTokenBound, unsupportedParametersRejected, authorizationResponseBound,
@@ -1457,5 +1535,5 @@ export const reaches = [
   reachMaxAgeZero, reachMaxAgeZeroConsent, reachMaxAgeZeroTabs, reachHint, reachHintMismatch, reachTwoRequests, reachCancelled, reachLogoutMidway, reachCodeExpired,
   reachConflictRejected, reachSelectLoginConsent, reachMaxAgeHint, reachLoginHint, reachCustomScheme, reachLoopbackPortExchange,
   reachPublicExchange, reachBasicExchange, reachPostExchange, reachExchangeWithoutPkce, reachPkceMissing, reachIdTokenNonce, reachPlainRejected, reachNonOidcRejected,
-  reachStateReturned, reachErrorWithState, ...securityReaches,
+  reachStateReturned, reachErrorWithState, reachSignedInIssuance, ...securityReaches,
 ] as const;

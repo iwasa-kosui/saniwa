@@ -32,7 +32,7 @@ import {
 } from "../../src/dsl/core.ts";
 import type { ActionBody, DeclaredBody, PlainBody } from "../../src/dsl/core.ts";
 import type { ActionStep } from "../../src/ir/ir.ts";
-import { accessTokenRepresentatives, challengeMethodRepresentatives, codeRepresentatives, clientStateRepresentatives, nonceRepresentatives, promptTable, redirectRepresentatives, requestSecretRepresentatives, responseTypeRepresentatives, scopeTable, secretRepresentatives, verifierRepresentatives } from "./abstractions.ts";
+import { accessTokenRepresentatives, browserRepresentatives, challengeMethodRepresentatives, codeRepresentatives, clientStateRepresentatives, nonceRepresentatives, promptTable, redirectRepresentatives, requestSecretRepresentatives, responseTypeRepresentatives, scopeTable, secretRepresentatives, verifierRepresentatives } from "./abstractions.ts";
 import { clientAuthenticated } from "./client-auth.ts";
 import {
   authenticatedOf,
@@ -47,14 +47,16 @@ import {
   loginAccount,
   logoutAccount,
   registerAccount,
+  renewable,
+  renewSessions,
   revokeTokensOf,
   s256Challenge,
   selectAccount,
   startRequest,
   verifierMatches,
 } from "./rules.ts";
-import { codeIdOf, requestBindingOf, tokenIdOf } from "./confidential-values.ts";
-import { authorizationResponse, startResponse } from "./response.ts";
+import { browserIdOf, codeIdOf, requestBindingOf, tokenIdOf } from "./confidential-values.ts";
+import { authorizationResponse, signInResponse, startResponse } from "./response.ts";
 import {
   AccessToken,
   AccountId,
@@ -66,6 +68,7 @@ import {
   AuthRequest,
   Authentication,
   BrowserId,
+  BrowserSecret,
   Cancellation,
   ChallengeMethodParam,
   CodeChallenge,
@@ -90,6 +93,7 @@ import {
   PromptParam,
   RedirectUri,
   Refusal,
+  RenewedCookie,
   Replay,
   RequestBindingId,
   RequestId,
@@ -98,6 +102,7 @@ import {
   ResponseTypeParam,
   ScopeParam,
   ScopeToken,
+  SignInResponse,
   StartParams,
   StartResponse,
   Token,
@@ -105,7 +110,7 @@ import {
 } from "./types.ts";
 
 export const accountIds = choice("accountIds", setOf(AccountId), setLit(AccountId, AccountId.lit("a1"), AccountId.lit("a2")));
-export const browserIds = choice("browserIds", setOf(BrowserId), setLit(BrowserId, BrowserId.lit("b1"), BrowserId.lit("b2")));
+export const browserIds = choice("browserIds", setOf(BrowserId), setLit(BrowserId, ...browserRepresentatives.map((_, i) => BrowserId.lit(`b${i + 1}`))));
 export const clientCandidates = choice(
   "clientCandidates",
   setOf(ClientId),
@@ -127,6 +132,11 @@ export const requestSecrets = choice(
   "requestSecrets",
   setOf(RequestSecret),
   setLit(RequestSecret, ...requestSecretRepresentatives.slice(0, 2).map(([, value]) => RequestSecret.lit(value))),
+);
+export const browserSecrets = choice(
+  "browserSecrets",
+  setOf(BrowserSecret),
+  setLit(BrowserSecret, ...browserRepresentatives.map(([, value]) => BrowserSecret.lit(value))),
 );
 export const presentedChoices = choice(
   "presentedChoices",
@@ -236,8 +246,10 @@ export const knownTokens = stateVar("knownTokens", setOf(AccessToken));
 export const attackerGrants = stateVar("attackerGrants", setOf(TokenId));
 export const clientLogins = stateVar("clientLogins", setOf(ClientLogin));
 export const failedOperations = stateVar("failedOperations", setOf(FailedOperation));
+export const renewedCookies = stateVar("renewedCookies", setOf(RenewedCookie));
+export const emptiedCookies = stateVar("emptiedCookies", setOf(BrowserId));
 
-export const stateVars = [accounts, sessions, consents, requests, codes, tokens, clock, events, cancellations, issuances, grants, replayed, settings, submissions, knownCodes, knownTokens, attackerGrants, clientLogins, failedOperations] as const;
+export const stateVars = [accounts, sessions, consents, requests, codes, tokens, clock, events, cancellations, issuances, grants, replayed, settings, submissions, knownCodes, knownTokens, attackerGrants, clientLogins, failedOperations, renewedCookies, emptiedCookies] as const;
 
 const a1 = AccountId.lit("a1");
 const a2 = AccountId.lit("a2");
@@ -250,16 +262,19 @@ export const initialization = pick("scenario", scenarioChoices, (scenario) =>
     initial(accounts, ifElse(scenario.ge(int(2)), setLit(AccountId, a1, a2), setLit(AccountId, a1))),
     initial(
       sessions,
-      browserIds.mapBy("browser", (browser) =>
-        ifElse(
-          browser.eq(BrowserId.lit("b1")).and(scenario.ge(int(1))),
+      browserIds
+        .filter("candidate", (candidate) =>
+          candidate.eq(BrowserId.lit("b1")).and(scenario.ge(int(1))).or(candidate.eq(BrowserId.lit("b2")).and(scenario.eq(int(5)))))
+        .mapBy("browser", (browser) =>
           ifElse(
-            scenario.eq(int(2)),
-            mapLit(AccountId, intT, [[a1, int(0)], [a2, int(0)]]),
-            mapLit(AccountId, intT, [[a1, int(0)]]),
-          ),
-          ifElse(browser.eq(BrowserId.lit("b2")).and(scenario.eq(int(5))), mapLit(AccountId, intT, [[a2, int(0)]]), emptySession),
-        )),
+            browser.eq(BrowserId.lit("b2")),
+            mapLit(AccountId, intT, [[a2, int(0)]]),
+            ifElse(
+              scenario.eq(int(2)),
+              mapLit(AccountId, intT, [[a1, int(0)], [a2, int(0)]]),
+              mapLit(AccountId, intT, [[a1, int(0)]]),
+            ),
+          )),
     ),
     initial(
       consents,
@@ -303,6 +318,8 @@ export const initialization = pick("scenario", scenarioChoices, (scenario) =>
     initial(attackerGrants, setLit(TokenId)),
     initial(clientLogins, setLit(ClientLogin)),
     initial(failedOperations, setLit(FailedOperation)),
+    initial(renewedCookies, setLit(RenewedCookie)),
+    initial(emptiedCookies, setLit(BrowserId)),
   )));
 
 type AuthRequestX = ReturnType<typeof AuthRequest.make>;
@@ -316,12 +333,36 @@ type StartedX = ReturnType<typeof startRequest.call>;
 type PresentedX = Parameters<typeof completeRequest.call>[1];
 type RefusalX = Parameters<typeof AuthorizationResponseInput.make>[0]["refusal"];
 type SecretX = ReturnType<typeof RequestSecret.lit>;
+type BrowserSecretX = ReturnType<typeof BrowserSecret.lit>;
+type AccountIdX = ReturnType<typeof AccountId.lit>;
 type CodeX = ReturnType<typeof CodeType.make>;
 type IssuedAuthenticationX = ReturnType<typeof authenticatedOf.call>;
 
 // 初めて来たブラウザは、どのアカウントでもログインしていないものとして扱う
-const sessionOf = (browser: BrowserX) => ifElse(sessions.has(browser), sessions.at(browser), emptySession);
+export const sessionOf = (browser: BrowserX) => ifElse(sessions.has(browser), sessions.at(browser), emptySession);
 export const contextOf = (browser: BrowserX) => Context.make({ accounts, session: sessionOf(browser), consents });
+
+const advanced = (
+  rid: RequestIdX,
+  req: AuthRequestX,
+  adv: AdvanceX,
+  actor: BrowserX,
+  presented: PresentedX,
+  stored: AuthRequestX,
+  nextSessions: ReturnType<typeof renewSessions.call>,
+  holder: BrowserX,
+): readonly ActionStep[] => [
+  assign(requests, requests.put(rid, stored)),
+  assign(sessions, nextSessions),
+  assign(consents, adv.get("context").get("consents")),
+  assign(accounts, adv.get("context").get("accounts")),
+  assign(events, events.union(eventsOf.call(rid, presented, req, adv.get("request"), sessionOf(actor), clock))),
+  assign(failedOperations, matchSum(adv.get("request").get("state"), {
+    Pending: () => failedOperations,
+    Issued: () => failedOperations,
+    Failed: () => failedOperations.union(setLit(FailedOperation, FailedOperation.make({ request: rid, browser: holder, presented }))),
+  })),
+];
 
 export const applyAdvance = (
   rid: RequestIdX,
@@ -330,17 +371,21 @@ export const applyAdvance = (
   actor: BrowserX,
   presented: PresentedX,
   stored: AuthRequestX = adv.get("request"),
+): readonly ActionStep[] =>
+  advanced(rid, req, adv, actor, presented, stored, sessions.put(actor, adv.get("context").get("session")), actor);
+
+export const applySignIn = (
+  rid: RequestIdX,
+  req: AuthRequestX,
+  adv: AdvanceX,
+  actor: BrowserX,
+  renewed: BrowserX,
+  presented: PresentedX,
 ): readonly ActionStep[] => [
-  assign(requests, requests.put(rid, stored)),
-  assign(sessions, sessions.put(actor, adv.get("context").get("session"))),
-  assign(consents, adv.get("context").get("consents")),
-  assign(accounts, adv.get("context").get("accounts")),
-  assign(events, events.union(eventsOf.call(rid, presented, req, adv.get("request"), sessionOf(actor), clock))),
-  assign(failedOperations, matchSum(adv.get("request").get("state"), {
-    Pending: () => failedOperations,
-    Issued: () => failedOperations,
-    Failed: () => failedOperations.union(setLit(FailedOperation, FailedOperation.make({ request: rid, browser: actor, presented }))),
-  })),
+  guard(renewable.call(actor, renewed, sessions)),
+  ...advanced(rid, req, adv, actor, presented, adv.get("request"), renewSessions.call(sessions, actor, renewed, adv.get("context").get("session")), renewed),
+  assign(renewedCookies, renewedCookies.union(setLit(RenewedCookie, RenewedCookie.make({ previous: actor, renewed })))),
+  assign(emptiedCookies, emptiedCookies.union(setLit(BrowserId, actor))),
 ];
 
 export const refuse = (): readonly ActionStep[] => [guard(bool(false))];
@@ -409,6 +454,23 @@ const respondToStart = (rid: RequestIdX, browser: BrowserX, secret: SecretX, cod
     "applied",
     (refusal: RefusalX, applied) =>
       startResponse.call(requestAt(rid), secret, contextOf(browser), clock, issuedBy(code, applied), refusal),
+    inner,
+  );
+
+const respondToSignIn = (
+  rid: RequestIdX,
+  actor: BrowserX,
+  presented: PresentedX,
+  account: AccountIdX,
+  secret: BrowserSecretX,
+  inner: PlainBody,
+): DeclaredBody =>
+  respond(
+    SignInResponse,
+    ["refusal", Refusal],
+    "applied",
+    (refusal: RefusalX) =>
+      signInResponse.call(requestAt(rid), presented, contextOf(actor), sessionOf(browserIdOf.call(secret)), account, secret, clock, refusal),
     inner,
   );
 
@@ -489,20 +551,22 @@ export const selectAccountAction = action(
 
 export const loginAction = action(
   "loginAction",
-  "ブラウザがリクエスト内で認証する",
+  "ブラウザがリクエスト内で認証し、ログイン状態の Cookie の値を替える",
   pick("rid", requests.keys(), (rid) =>
   pick("actor", browserIds, (actor) =>
   pick("presented", presentedChoices, (presented) =>
   pick("account", accountIds, (account) =>
+  generated("browserSecret", browserSecrets, (browserSecret) =>
+  bind("renewed", browserIdOf.call(browserSecret), (renewed) =>
   bind("req", requests.at(rid), (req) =>
   bind("ctx", contextOf(actor), (ctx) =>
-    respondToBrowser(rid, actor, presented, undefined,
+    respondToSignIn(rid, actor, presented, account, browserSecret,
       steps(
         stepMatchResult(loginAccount.call(req, presented, account, ctx, clock), {
-          Ok: arm("advance", (adv) => applyAdvance(rid, req, adv, actor, presented)),
+          Ok: arm("advance", (adv) => applySignIn(rid, req, adv, actor, renewed, presented)),
           Err: refuse,
         }),
-      )))))))),
+      )))))))))),
 );
 
 export const consentAction = action(
@@ -525,20 +589,22 @@ export const consentAction = action(
 
 export const registerAction = action(
   "registerAction",
-  "ブラウザがアカウントを新規登録する",
+  "ブラウザがアカウントを新規登録し、ログイン状態の Cookie の値を替える",
   pick("rid", requests.keys(), (rid) =>
   pick("actor", browserIds, (actor) =>
   pick("presented", presentedChoices, (presented) =>
   pick("account", accountIds, (account) =>
+  generated("browserSecret", browserSecrets, (browserSecret) =>
+  bind("renewed", browserIdOf.call(browserSecret), (renewed) =>
   bind("req", requests.at(rid), (req) =>
   bind("ctx", contextOf(actor), (ctx) =>
-    respondToBrowser(rid, actor, presented, undefined,
+    respondToSignIn(rid, actor, presented, account, browserSecret,
       steps(
         stepMatchResult(registerAccount.call(req, presented, account, ctx, clock), {
-          Ok: arm("advance", (adv) => applyAdvance(rid, req, adv, actor, presented)),
+          Ok: arm("advance", (adv) => applySignIn(rid, req, adv, actor, renewed, presented)),
           Err: refuse,
         }),
-      )))))))),
+      )))))))))),
 );
 
 export const cancelAction = action(
@@ -589,13 +655,19 @@ export const completeAction = action(
 
 export const logoutAction = action(
   "logoutAction",
-  "ブラウザのアカウントがログアウトする。操作の途中を含む",
+  "ブラウザのアカウントがログアウトする。操作の途中を含む。NotApplicable は、ログアウトが完了したことを意味しない",
   pick("browser", browserIds, (browser) =>
   pick("account", accountIds, (account) =>
     withoutResponse("ログアウトは認可リクエストの操作ではなく、次に表示する画面は組み込むアプリケーションが決めるため",
       steps(
+        guard(sessions.has(browser)),
         guard(sessions.at(browser).has(account)),
         assign(sessions, sessions.put(browser, logoutAccount.call(sessions.at(browser), account))),
+        assign(emptiedCookies, ifElse(
+          logoutAccount.call(sessions.at(browser), account).keys().size().eq(int(0)),
+          emptiedCookies.union(setLit(BrowserId, browser)),
+          emptiedCookies,
+        )),
       )))),
 );
 
@@ -669,7 +741,7 @@ export const actions = [
 ] as const;
 
 export const consts = [
-  accountIds, browserIds, clientCandidates, requestIds, codeValues, tokenValues, requestSecrets, presentedChoices, maxTime, maxAgeChoices, hintChoices,
+  accountIds, browserIds, clientCandidates, requestIds, codeValues, tokenValues, requestSecrets, browserSecrets, presentedChoices, maxTime, maxAgeChoices, hintChoices,
   uriChoices, promptChoices, verifierChoices, credentialChoices, pkceChoices, scenarioChoices, nonceChoices, clientStateChoices,
   responseTypeChoices, scopeChoices, challengeMethodChoices, requestObjectChoices, malformedChoices, attackerVerifiers, attackerCredentials,
 ] as const;
