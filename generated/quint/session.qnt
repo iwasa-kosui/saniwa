@@ -2712,6 +2712,24 @@ module session {
     consentTab,
   }
   
+  action stepWithoutActors = any {
+    tick,
+    startRequestAction,
+    selectAccountAction,
+    loginAction,
+    consentAction,
+    registerAction,
+    cancelAction,
+    completeAction,
+    logoutAction,
+    exchangeAction,
+    leakResponseAction,
+    leakTokenAction,
+    attackerExchangeAction,
+    injectCodeAction,
+    presentForeignCodeAction,
+  }
+  
   // 制約 session/invariant/consent-required: 必要な同意なしにコードを発行しない。求められた scope のすべてに、発行したアカウントとクライアントの組の同意が記録されている
   //   出典: saniwa/consent/required-without-record 設計判断
   val consentRequired = issuances.forall(issuance => requests.get(issuance.request).scopes.forall(scope => consents.contains({ account: issuance.account, client: requests.get(issuance.request).client, scope: scope })))

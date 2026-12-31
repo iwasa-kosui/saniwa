@@ -149,6 +149,11 @@ const typeNamesOfExpr = (e: Expr): readonly string[] => {
   }
 };
 
+export const stepWithoutActors = "stepWithoutActors";
+
+export const hasStepWithoutActors = (m: Module): boolean =>
+  m.actions.some((a) => a.actor !== undefined) && m.actions.some((a) => a.actor === undefined);
+
 export const emitQuint = (
   m: Module,
   header: readonly string[] = [],
@@ -614,9 +619,16 @@ export const emitQuint = (
   }
 
   line(1, "");
-  line(1, `action step = any {`);
-  for (const a of m.actions) line(2, `${a.name},`);
-  line(1, "}");
+  const stepOf = (name: string, actions: Module["actions"]): void => {
+    line(1, `action ${name} = any {`);
+    for (const a of actions) line(2, `${a.name},`);
+    line(1, "}");
+  };
+  stepOf("step", m.actions);
+  if (hasStepWithoutActors(m)) {
+    line(1, "");
+    stepOf(stepWithoutActors, m.actions.filter((a) => a.actor === undefined));
+  }
 
   for (const i of m.invariants) {
     line(1, "");

@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import {
-  actorAction, arm, assign, assignOwn, defineModule, defineScope, guard, ifElse, initial, int, invariant, none, operation, optionOf, reply, send, setLit, setOf,
+  actorAction, arm, assign, assignOwn, defineModule, defineScope, guard, ifElse, initial, int, invariant, mapLit, none, operation, optionOf, reply, send, setLit, setOf,
   some, stateVar, stepMatchOption, steps,
 } from "../src/dsl/core.ts";
 import { runQuint } from "../src/cli/quint.ts";
@@ -89,6 +89,36 @@ describe("登場人物を持つモジュールの Quint", () => {
     expect((await runQuint(["typecheck", file], { timeoutMs: 60_000 })).status).toBe(0);
     const run = await runner(["run", file, "--invariant", "allInvariants", "--max-steps", "6", "--max-samples", "200", "--seed", "1"], { timeoutMs: 60_000 });
     expect(run.output).toContain("[ok]");
+  });
+});
+
+describe("全体のランダム実行のためのステップ", () => {
+  const blockOf = (m: Module, name: string): string | undefined => {
+    const r = generateQuint(m);
+    if (!r.ok) throw new Error(JSON.stringify(r.error));
+    return new RegExp(`action ${name} = any \\{([^}]*)\\}`, "u").exec(r.value.source)?.[1];
+  };
+
+  it("登場人物のアクションを、専用のステップだけから除く", () => {
+    const { step, reduced } = { step: blockOf(tiny, "step"), reduced: blockOf(tiny, "stepWithoutActors") };
+    for (const name of ["visit", "probe", "leakCookie"]) {
+      expect(step).toContain(`${name},`);
+      expect(reduced).not.toContain(`${name},`);
+    }
+    expect(reduced).toContain("register,");
+  });
+
+  it("登場人物のアクションだけなら、専用のステップを出力しない", () => {
+    const m = moduleWith({ actions: [], scopes: [], invariants: [spec.invariants[0]].flatMap((i) => (i === undefined ? [] : [i])) });
+    expect(blockOf(m, "step")).toContain("visit,");
+    expect(blockOf(m, "stepWithoutActors")).toBeUndefined();
+  });
+
+  it("登場人物が無ければ、専用のステップを出力しない", () => {
+    const anySession = invariant("anySession", testConstraint("anySession"), sessions.keys().size().ge(int(0)));
+    const m = moduleWith({ actors: [], operations: [], actorActions: [], exposures: [], init: steps(initial(sessions, mapLit(SessionId, AccountId, []))), invariants: [anySession], reaches: [], scopes: [] });
+    expect(blockOf(m, "step")).toContain("register,");
+    expect(blockOf(m, "stepWithoutActors")).toBeUndefined();
   });
 });
 
