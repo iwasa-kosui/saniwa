@@ -74,10 +74,10 @@ const comparisons: Readonly<Partial<Record<BinaryOp, string>>> = {
 };
 
 export const emitGo = (model: Module, options: GoOptions): Result<GoOutput, readonly GoError[]> => {
-  const lowered = lowerActions(model, options);
+  const lowered = lowerActions(model, { ...options, deferMappings: true });
   if (!lowered.ok) return lowered;
   const { module: m, environment, operations } = lowered.value;
-  const errors: GoError[] = [];
+  const errors: GoError[] = [...lowered.value.deferred];
   const typer = Typer.of(m);
   const reachable = reachableOf(m);
   const constDefs = new Map(m.consts.map((c) => [c.name as string, c]));

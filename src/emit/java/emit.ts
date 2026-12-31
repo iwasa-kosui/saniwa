@@ -67,10 +67,10 @@ const needsStatements = (e: Expr): boolean =>
   (e.kind === "if" && (e.cond.kind === "constraint" || [e.whenTrue, e.whenFalse].some((x) => ["let", "match", "if"].includes(x.kind))));
 
 export const emitJava = (model: Module, options: JavaOptions): Result<JavaOutput, readonly JavaError[]> => {
-  const lowered = lowerActions(model, options);
+  const lowered = lowerActions(model, { ...options, deferMappings: true });
   if (!lowered.ok) return lowered;
   const { module: m, environment, operations } = lowered.value;
-  const errors: JavaError[] = [];
+  const errors: JavaError[] = [...lowered.value.deferred];
   const typer = Typer.of(m);
   const reachable = reachableOf(m);
   const constDefs = new Map(m.consts.map((c) => [c.name as string, c]));

@@ -73,10 +73,10 @@ const refersTo = (e: Expr, name: Ident): boolean => {
 const isPrimary = (e: Expr): boolean => !["binary", "if", "strLit", "idLit", "durationLit", "constraint"].includes(e.kind);
 
 export const emitTypeScript = (model: Module, options: TypeScriptOptions): Result<TypeScriptOutput, readonly TypeScriptError[]> => {
-  const lowered = lowerActions(model, options);
+  const lowered = lowerActions(model, { ...options, deferMappings: true });
   if (!lowered.ok) return lowered;
   const { module: m, environment, operations } = lowered.value;
-  const errors: TypeScriptError[] = [];
+  const errors: TypeScriptError[] = [...lowered.value.deferred];
   const typer = Typer.of(m);
   const reachable = reachableOf(m);
   const constDefs = new Map(m.consts.map((c) => [c.name as string, c]));

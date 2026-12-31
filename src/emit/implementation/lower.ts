@@ -12,6 +12,7 @@ export type LowerError = { readonly target: string; readonly reason: string };
 export type LowerOptions = {
   // 時刻の経過のように、環境が起こすアクション。実装には含めず、変える状態は呼び出し側が与える
   readonly environment: readonly string[];
+  readonly deferMappings?: true;
 };
 
 export type Lowered = {
@@ -24,6 +25,7 @@ export type Lowered = {
   readonly environmentVars: readonly Ident[];
   // 操作ごとの、実装が乱数で作る入力
   readonly generatedInputs: ReadonlyMap<Ident, readonly Param[]>;
+  readonly deferred: readonly LowerError[];
 };
 
 const parsed = <T>(r: Result<T, unknown>, text: string): T => {
@@ -88,6 +90,9 @@ const operands = (e: Expr, wanted: boolean | undefined): readonly { readonly exp
     { expr: e.right, wanted: whole ? wanted : undefined, sure: whole },
   ];
 };
+
+const conjuncts = (e: Expr): readonly Expr[] =>
+  e.kind === "constraint" ? conjuncts(e.body) : e.kind === "binary" && e.op === "and" ? [...conjuncts(e.left), ...conjuncts(e.right)] : [e];
 
 const capitalized = (s: string): string => `${s.charAt(0).toUpperCase()}${s.slice(1)}`;
 
@@ -192,6 +197,7 @@ const secretErrors = (m: Module): readonly LowerError[] => {
 
 export const lowerActions = (m: Module, options: LowerOptions): Result<Lowered, readonly LowerError[]> => {
   const errors: LowerError[] = [];
+  const unconfirmed: LowerError[] = [];
   const typer = Typer.of(m);
   const history = historyVarsOf(m);
   const stateVars = m.vars.filter((v) => !history.has(v.name));
@@ -202,19 +208,15 @@ export const lowerActions = (m: Module, options: LowerOptions): Result<Lowered, 
     if (!m.actions.some((a) => a.name === name)) errors.push({ target: `環境のアクション ${name}`, reason: "モデルにありません" });
   }
 
-  const externArg = (e: Expr | undefined): Expr | undefined =>
-    e?.kind === "call" && e.args.length === 1 && m.externs.some((x) => x.name === e.fn) ? e.args[0] : undefined;
-
-  const declOf = (t: Ty | undefined): TypeDecl | undefined => (t?.kind === "named" ? m.types.find((d) => d.name === t.name) : undefined);
+  const externArg = (e: Expr | undefined, runtime: string): Expr | undefined =>
+    e?.kind === "call" && e.args.length === 1 && m.externs.some((x) => x.name === e.fn && x.runtime === runtime) ? e.args[0] : undefined;
 
   const s256Input = (e: Expr): Expr | undefined => {
     if (e.kind !== "call") return undefined;
-    const encoder = m.externs.find((x) => x.name === e.fn && x.runtime === "std.base64url");
-    const digest = declOf(encoder?.params[0]?.ty);
-    const encoded = declOf(encoder?.returns);
-    if (digest?.kind !== "bytes" || digest.length !== 32) return undefined;
+    const returns = m.externs.find((x) => x.name === e.fn)?.returns;
+    const encoded = returns?.kind === "named" ? m.types.find((d) => d.name === returns.name) : undefined;
     if (encoded?.kind !== "string" || encoded.charset !== "base64url" || encoded.minLength !== 43 || encoded.maxLength !== 43) return undefined;
-    return externArg(externArg(externArg(e)));
+    return externArg(externArg(externArg(e, "std.base64url"), "std.sha256"), "std.ascii");
   };
 
   const covers = (e: Expr, covered: ReadonlySet<Ident>): boolean => {
@@ -273,9 +275,10 @@ export const lowerActions = (m: Module, options: LowerOptions): Result<Lowered, 
           return or(within(set.left), within(set.right));
         case "quantify":
           if (set.op !== "mapSet" || !isTrue(within(set.set))) return { kind: "contains", set, item };
-          return covers(set.body, new Set([set.param]))
-            ? yes
-            : fail(`入力 ${input} の集合は、検査のための定数を写像しています。結果が型の全体になると確認できる写像 (恒等写像、Option の有無を保つ写像、S256) ではないため、写像が課す制約を実装に反映できません`);
+          if (!covers(set.body, new Set([set.param]))) {
+            unconfirmed.push({ target, reason: `入力 ${input} の集合は、検査のための定数を写像しています。結果が型の全体になると確認できる写像 (恒等写像、Option の有無を保つ写像、S256) ではないため、写像が課す制約を実装に反映できません` });
+          }
+          return yes;
         default:
           return { kind: "contains", set, item };
       }
@@ -296,19 +299,20 @@ export const lowerActions = (m: Module, options: LowerOptions): Result<Lowered, 
     // 状態の Map に無いキーを引くと評価が失敗する。先に存在を確かめ、無ければ NotApplicable にする
     const lookups = (e: Expr, known: readonly Expr[], wanted?: boolean): readonly Expr[] => {
       const found: Expr[] = [];
-      const skippable: { readonly get: Expr; readonly has: Expr }[] = [];
-      const unlisted = (has: Expr): boolean => ![...known, ...found].some((k) => same(k, has));
-      const visit = (x: Expr, value: boolean | undefined, sure: boolean): void => {
+      const skippable: { readonly get: Expr; readonly has: Expr; readonly earlier: readonly Expr[] }[] = [];
+      const unlisted = (has: Expr, earlier: readonly Expr[] = []): boolean => ![...known, ...found, ...earlier].some((k) => same(k, has));
+      const visit = (x: Expr, value: boolean | undefined, sure: boolean, earlier: readonly Expr[]): void => {
         if (["quantify", "fold", "listFold", "mapBy", "if", "match", "let"].includes(x.kind)) return;
-        for (const c of operands(x, value)) visit(c.expr, c.wanted, sure && c.sure);
+        const left = x.kind === "binary" && x.op === "and" && value === true ? conjuncts(x.left) : [];
+        operands(x, value).forEach((c, i) => visit(c.expr, c.wanted, sure && c.sure, i === 0 ? earlier : [...earlier, ...left]));
         if (x.kind !== "mapGet" || x.map.kind !== "ref" || !stateNames.has(x.map.name)) return;
         const has: Expr = { kind: "contains", set: { kind: "mapKeys", map: x.map }, item: x.key };
-        if (!sure) skippable.push({ get: x, has });
+        if (!sure) skippable.push({ get: x, has, earlier });
         else if (unlisted(has)) found.push(has);
       };
-      visit(e, wanted, true);
+      visit(e, wanted, true, []);
       for (const x of skippable) {
-        if (unlisted(x.has)) fail(`評価されるとは限らない位置で ${describeExpr(x.get)} を引いています。キーが無いときの結果が評価器と変わります。条件式 (ifElse) でキーの存在を確かめてから引いてください`);
+        if (unlisted(x.has, x.earlier)) fail(`評価されるとは限らない位置で ${describeExpr(x.get)} を引いています。キーが無いときの結果が評価器と変わります。条件式 (ifElse) でキーの存在を確かめてから引いてください`);
       }
       return found;
     };
@@ -330,7 +334,7 @@ export const lowerActions = (m: Module, options: LowerOptions): Result<Lowered, 
         kind: "if",
         cond: not(inline(cond)),
         whenTrue: stopped(c),
-        whenFalse: guarded(others, { ...c, known: [...c.known, cond] }, rest),
+        whenFalse: guarded(others, { ...c, known: [...c.known, ...conjuncts(cond)] }, rest),
       };
     };
 
@@ -464,6 +468,7 @@ export const lowerActions = (m: Module, options: LowerOptions): Result<Lowered, 
   errors.push(...secretErrors({ ...m, types: [...m.types, ...added], fns: [...m.fns, ...operations.map((o) => o.fn)] }));
   for (const t of added) if (m.types.some((x) => x.name === t.name)) errors.push({ target: `型 ${t.name}`, reason: "生成物が使う名前と重なっています" });
   for (const o of operations) if (m.fns.some((f) => f.name === o.fn.name)) errors.push({ target: `関数 ${o.fn.name}`, reason: "アクションと関数の名前が重なっています" });
+  if (options.deferMappings !== true) errors.push(...unconfirmed);
   if (errors.length > 0) return Result.err(errors);
   const assignedBy = (environment: boolean): ReadonlySet<Ident> => {
     const found = new Set<Ident>();
@@ -480,6 +485,7 @@ export const lowerActions = (m: Module, options: LowerOptions): Result<Lowered, 
   const environmentVars = [...assignedBy(true)].filter((v) => stateNames.has(v) && !byOperations.has(v));
   return Result.ok({
     environmentVars,
+    deferred: options.deferMappings === true ? unconfirmed : [],
     generatedInputs: new Map(operations.map((o) => [o.fn.name, o.generated])),
     module: {
       ...m,
