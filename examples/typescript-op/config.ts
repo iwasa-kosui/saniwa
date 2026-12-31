@@ -1,0 +1,43 @@
+import { idType, ValueMap } from "../../generated/typescript/runtime.ts";
+import type { Brand } from "../../generated/typescript/runtime.ts";
+import { create, Duration, Endpoints, ServerUri } from "../../generated/typescript/session.ts";
+import type { ClientId, ClientRegistration } from "../../generated/typescript/session.ts";
+import { standardExterns } from "../../generated/typescript/standard.ts";
+
+export type Rules = ReturnType<typeof create>;
+
+export type ClientName = Brand<string, "ClientName">;
+export const ClientName = idType<ClientName>("ClientName");
+
+export type RegisteredClient = {
+  readonly id: ClientId;
+  readonly name: ClientName;
+  readonly registration: ClientRegistration;
+};
+
+export type ProviderConfig = {
+  readonly issuer: ServerUri;
+  readonly baseUrl: string;
+  readonly endpoints: Endpoints;
+  readonly clientNames: ValueMap<ClientId, ClientName>;
+  readonly rules: Rules;
+};
+
+export const createProviderConfig = (issuer: ServerUri, clients: readonly RegisteredClient[]): ProviderConfig => {
+  const baseUrl = issuer.replace(/\/$/u, "");
+  const endpoints = Endpoints.of({
+    authorization: ServerUri.from(`${baseUrl}/authorize`),
+    token: ServerUri.from(`${baseUrl}/token`),
+    userInfo: ServerUri.from(`${baseUrl}/userinfo`),
+    jwks: ServerUri.from(`${baseUrl}/jwks`),
+  });
+  const rules = create(standardExterns, {
+    codeLifetime: Duration.from(60),
+    accessTokenLifetime: Duration.from(600),
+    issuer,
+    idTokenLifetime: Duration.from(3600),
+    registeredClients: ValueMap.from(clients.map(({ id, registration }) => [id, registration] as const)),
+    endpoints,
+  });
+  return { issuer, baseUrl, endpoints, clientNames: ValueMap.from(clients.map(({ id, name }) => [id, name] as const)), rules };
+};

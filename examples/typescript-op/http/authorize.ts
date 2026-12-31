@@ -1,0 +1,77 @@
+import { err, none } from "../../../generated/typescript/runtime.ts";
+import type { Result } from "../../../generated/typescript/runtime.ts";
+import {
+  ChallengeMethodParam, ClientId, ClientState, CodeChallenge, Duration, Nonce, PromptParam, RedirectUri, RequestObjectUse, ResponseTypeParam, ScopeParam,
+} from "../../../generated/typescript/session.ts";
+import type { AccountId, ServerUri } from "../../../generated/typescript/session.ts";
+import type { Rules } from "../config.ts";
+import type { BrowserOperations } from "../execution/browser.ts";
+import type { Issuance } from "../host/random.ts";
+import { orElse } from "../option.ts";
+import { hasLoginCookie, readLoginCookie, requestCookie } from "./cookies.ts";
+import type { Incoming } from "./incoming.ts";
+import type { Pages } from "./pages.ts";
+import { hasRepeated, noParameters, read, readOr } from "./parameters.ts";
+import type { RequestParameters, TextParser } from "./parameters.ts";
+import { undecided } from "./undecided.ts";
+
+const maxAgeParser: TextParser<Duration> = {
+  parse: (input) => (typeof input === "string" && /^[0-9]+$/u.test(input) ? Duration.parse(Number(input)) : err("秒数ではありません")),
+};
+
+const requestObjectOf = (parameters: RequestParameters): RequestObjectUse => {
+  if (parameters.has("request")) return RequestObjectUse.Request;
+  return parameters.has("request_uri") ? RequestObjectUse.RequestUri : RequestObjectUse.Absent;
+};
+
+const readQuery = (parameters: RequestParameters, readHint: (text: string) => Result<AccountId, unknown>) => {
+  const prompt = readOr(parameters, "prompt", PromptParam, PromptParam.from(""));
+  const maxAge = read(parameters, "max_age", maxAgeParser);
+  const hint = read(parameters, "id_token_hint", { parse: (input) => (typeof input === "string" ? readHint(input) : err<AccountId, unknown>("文字列ではありません")) });
+  const challenge = read(parameters, "code_challenge", CodeChallenge);
+  const challengeMethod = readOr(parameters, "code_challenge_method", ChallengeMethodParam, ChallengeMethodParam.from(""));
+  const nonce = read(parameters, "nonce", Nonce);
+  const clientState = read(parameters, "state", ClientState);
+  const responseType = readOr(parameters, "response_type", ResponseTypeParam, ResponseTypeParam.from(""));
+  const scope = readOr(parameters, "scope", ScopeParam, ScopeParam.from(""));
+  const readings = [prompt, maxAge, hint, challenge, challengeMethod, nonce, clientState, responseType, scope];
+  return {
+    raw: prompt.value,
+    maxAge: maxAge.value,
+    hint: hint.value,
+    challenge: challenge.value,
+    challengeMethod: challengeMethod.value,
+    nonce: nonce.value,
+    clientState: clientState.value,
+    responseType: responseType.value,
+    scope: scope.value,
+    requestObject: requestObjectOf(parameters),
+    malformed: hasRepeated(parameters) || readings.some((reading) => reading.malformed),
+  };
+};
+
+type Dependencies = {
+  readonly rules: Rules;
+  readonly authorizationEndpoint: ServerUri;
+  readonly operations: BrowserOperations;
+  readonly pages: Pages;
+  readonly issue: Issuance;
+  readonly readHint: (text: string) => Result<AccountId, unknown>;
+};
+
+export const createAuthorize = ({ rules, authorizationEndpoint, operations, pages, issue, readHint }: Dependencies) => {
+  const authorize = async (headers: Headers, parameters: RequestParameters): Promise<Response> => {
+    const destination = rules.readDestination(read(parameters, "client_id", ClientId).value, read(parameters, "redirect_uri", RedirectUri).value);
+    if (destination.kind === "Err") return pages.error(rules.errorPage(destination.value));
+    const browser = rules.browserIdOf(orElse(readLoginCookie(headers), issue.browserSecret));
+    const { client, redirectUri } = destination.value;
+    const started = operations.start(browser, { client, uri: redirectUri, ...readQuery(parameters, readHint) });
+    const cookies = started.requestCookie.kind === "Some" ? [requestCookie(started.rid, started.requestCookie.value)] : [];
+    return pages.show(started.rid, started.page, cookies, none());
+  };
+  return {
+    get: ({ headers, query }: Incoming) => authorize(headers, query),
+    post: async ({ headers, form, encodedForm }: Incoming) =>
+      hasLoginCookie(headers) ? authorize(headers, orElse(form, () => noParameters)) : undecided.authorizeByGet(authorizationEndpoint, encodedForm),
+  };
+};
