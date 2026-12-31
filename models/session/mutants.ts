@@ -66,6 +66,17 @@ const keepOnlyAuthenticated = (m: Module, fn: string): Module =>
   rewriteFnBody(m, fn, (e) =>
     e.kind === "mapPut" && e.map.kind === "field" && e.map.name === "session" ? { ...e, map: mapLit(AccountId, intT, []).expr } : e);
 
+const allowEmptied = (e: Extract<Expr, { readonly kind: "constraint" }>): Expr => {
+  const absent = e.body;
+  if (absent.kind !== "not" || absent.operand.kind !== "contains" || absent.operand.set.kind !== "mapKeys") {
+    throw new Error("移し先にキーが無いことを調べる条件の形が、想定と異なります");
+  }
+  const { item, set } = absent.operand;
+  const withoutLogin = rewriteExpr(mapLit(AccountId, intT, []).keys().size().eq(int(0)).expr, (x) =>
+    x.kind === "mapLit" ? { kind: "mapGet", map: set.map, key: item } : x);
+  return { ...e, body: { kind: "if", cond: absent.operand, whenTrue: withoutLogin, whenFalse: constantTrue } };
+};
+
 const branchesOn = (e: Expr, id: string): e is Extract<Expr, { readonly kind: "if" }> =>
   e.kind === "if" && e.cond.kind === "constraint" && e.cond.constraint.id === id;
 
@@ -385,6 +396,12 @@ export const mutants: readonly Mutation[] = [
     apply: (m) =>
       rewriteFnBody(m, "renewSessions", (e) =>
         e.kind === "mapPut" && e.map.kind === "ref" ? { ...e, value: { kind: "ref", name: identOf("session") } } : e),
+  },
+  {
+    name: "reuseEmptiedCookie",
+    target: "emptiedCookieStaysEmpty",
+    summary: "移し先の条件を「ログインが無い」に戻し、空になった値を移し先にもう一度使う",
+    apply: (m) => rewriteFnBody(m, "renewable", (e) => (e.kind === "constraint" && e.constraint.id === "session/login-cookie/unused-value" ? allowEmptied(e) : e)),
   },
   {
     name: "dropOtherAccounts",

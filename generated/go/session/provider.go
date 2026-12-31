@@ -1415,22 +1415,17 @@ func (p *Provider) LogoutAccount(
 	)
 }
 
-// Renewable: ログインと新規登録で、ログイン状態の Cookie の値を替えられるか判定する。移し先が今の値と異なり、移し先にログインが無いときだけ替えられる
+// Renewable: ログインと新規登録で、ログイン状態の Cookie の値を替えられるか判定する。移し先が今の値と異なり、sessions に移し先のキーが無いときだけ替えられる。空になった値はキーが残るため、移し先にできない
 func (p *Provider) Renewable(
 	current BrowserId,
 	renewed BrowserId,
 	sessions value.Map[BrowserId, value.Map[AccountId, value.Int]],
 ) bool {
 	return /* session/login-cookie/renewed-value */ !value.Equal(renewed, current) &&
-		/* session/login-cookie/unused-value */ func() bool {
-			if sessions.Has(renewed) {
-				return value.Equal(sessions.Get(renewed).Keys().Size(), value.IntOf(0))
-			}
-			return true
-		}()
+		/* session/login-cookie/unused-value */ !sessions.Has(renewed)
 }
 
-// RenewSessions: ログイン状態を、今の値から新しい値に移す。新しい値は session を持ち、今の値は空になる
+// RenewSessions: ログイン状態を、今の値から新しい値に移す。新しい値は session を持ち、今の値は空になる。今の値のキーは、使用済みの値と分かるように残す
 func (p *Provider) RenewSessions(
 	sessions value.Map[BrowserId, value.Map[AccountId, value.Int]],
 	current BrowserId,
@@ -2642,7 +2637,7 @@ func (p *Provider) CompleteAction(state SessionState, params CompleteActionInput
 	return CompleteActionOutcomeNotApplicable{p.CompleteActionResponse(state, params, value.None[Refusal](), false)}
 }
 
-// LogoutAction: ブラウザのアカウントがログアウトする。操作の途中を含む
+// LogoutAction: ブラウザのアカウントがログアウトする。操作の途中を含む。NotApplicable は、ログアウトが完了したことを意味しない
 func (p *Provider) LogoutAction(state SessionState, params LogoutActionInput) LogoutActionOutcome {
 	value.MustBeSet(params)
 	if !state.Sessions.Has(params.Browser) {

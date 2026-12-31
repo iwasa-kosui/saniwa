@@ -238,7 +238,7 @@ const notFailed = (req: AuthRequestX): BoolX =>
   matchSum(req.get("state"), { Pending: () => bool(true), Issued: () => bool(true), Failed: () => bool(false) });
 
 const unseen = (id: BrowserX) =>
-  sessions.at(id).keys().size().eq(int(0))
+  sessions.has(id).not()
     .and(submissions.keys().forall("earlier", (earlier) => submissions.at(earlier).get("browser").neq(id)))
     .and(renewedCookies.forall("renewal", (renewal) => renewal.get("previous").neq(id).and(renewal.get("renewed").neq(id))));
 

@@ -7,7 +7,7 @@ import { cookiePlanting } from "../models/session/decisions.ts";
 import { sessionModule } from "../models/session/index.ts";
 import { mutants } from "../models/session/mutants.ts";
 import { AccountId } from "../models/session/types.ts";
-import { sessions } from "../models/session/world.ts";
+import { sessionOf } from "../models/session/world.ts";
 import { runQuint, verdictOf } from "../src/cli/quint.ts";
 import type { Verdict } from "../src/cli/quint.ts";
 import { byDecision, invariant } from "../src/dsl/core.ts";
@@ -20,7 +20,7 @@ afterAll(() => fs.rmSync(directory, { recursive: true, force: true }));
 const neverCompletesAsVictim = invariant(
   "attackerNeverCompletesAsVictim",
   { id: "test/attacker-never-completes-as-victim", title: "attackerNeverCompletesAsVictim", basis: [byDecision(cookiePlanting)] },
-  cookieAttacker.own.completedCookies.forall("cookie", (cookie) => sessions.at(cookie).has(AccountId.lit("a1")).not()),
+  cookieAttacker.own.completedCookies.forall("cookie", (cookie) => sessionOf(cookie).has(AccountId.lit("a1")).not()),
 );
 
 const keepingCookie = (m: Module): Module => {

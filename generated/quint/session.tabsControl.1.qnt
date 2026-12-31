@@ -1,7 +1,7 @@
 module session {
   // 検査範囲 tabsControl: 発行済みの Cookie があるブラウザの2つのタブで、どちらのリクエストも、そのリクエスト内の認証と同意を求める。2つの行き止まりの原因が無い対照
   // 対象: 不変条件 loginPromptHonored、consentPromptHonored。到達確認 なし
-  // 影響錐の縮約で除いた状態変数: tokens、cancellations、grants、replayed、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、attackerKnownCookies、attackerCompletedCookies
+  // 影響錐の縮約で除いた状態変数: tokens、cancellations、grants、replayed、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、emptiedCookies、attackerKnownCookies、attackerCompletedCookies
   type AccountId = str
   type BrowserId = str
   type ClientId = str
@@ -614,15 +614,15 @@ module session {
     | RequestState_Failed(_) => Result_Started_Refusal_Err(Refusal_NotPending)
   }
   
-  // ログインと新規登録で、ログイン状態の Cookie の値を替えられるか判定する。移し先が今の値と異なり、移し先にログインが無いときだけ替えられる
+  // ログインと新規登録で、ログイン状態の Cookie の値を替えられるか判定する。移し先が今の値と異なり、sessions に移し先のキーが無いときだけ替えられる。空になった値はキーが残るため、移し先にできない
   // 制約 session/login-cookie/renewed-value: 替えた後の値は、今の値と異なる
   //   出典: owasp-asvs/session/renew-on-authentication OWASP Application Security Verification Standard 7.2.4 (語なし)
   //   出典: saniwa/request/renew-login-cookie 設計判断
-  // 制約 session/login-cookie/unused-value: 替えた後の値は、どのアカウントのログインも持たない
+  // 制約 session/login-cookie/unused-value: 替えた後の値は、ログイン状態のキーが無い値である
   //   出典: saniwa/request/renew-login-cookie 設計判断
-  pure def renewable(current: BrowserId, renewed: BrowserId, sessions: (BrowserId -> (AccountId -> int))): bool = ((renewed != current) and (if (sessions.keys().contains(renewed)) (sessions.get(renewed).keys().size() == 0) else true))
+  pure def renewable(current: BrowserId, renewed: BrowserId, sessions: (BrowserId -> (AccountId -> int))): bool = ((renewed != current) and not(sessions.keys().contains(renewed)))
   
-  // ログイン状態を、今の値から新しい値に移す。新しい値は session を持ち、今の値は空になる
+  // ログイン状態を、今の値から新しい値に移す。新しい値は session を持ち、今の値は空になる。今の値のキーは、使用済みの値と分かるように残す
   pure def renewSessions(sessions: (BrowserId -> (AccountId -> int)), current: BrowserId, renewed: BrowserId, session: (AccountId -> int)): (BrowserId -> (AccountId -> int)) = sessions.put(current, Map()).put(renewed, session)
   
   // リクエストの状態から完了した操作の集合を取り出す
@@ -819,7 +819,7 @@ module session {
     nondet initialCookie = initialCookies.oneOf()
     all {
       accounts' = if ((scenario >= 2)) Set("a1", "a2") else Set("a1"),
-      sessions' = browserIds.mapBy(browser => if (((browser == "b1") and (scenario >= 1))) if ((scenario == 2)) Map(("a1", 0), ("a2", 0)) else Map(("a1", 0)) else if (((browser == "b2") and (scenario == 5))) Map(("a2", 0)) else Map()),
+      sessions' = browserIds.filter(candidate => (((candidate == "b1") and (scenario >= 1)) or ((candidate == "b2") and (scenario == 5)))).mapBy(browser => if ((browser == "b2")) Map(("a2", 0)) else if ((scenario == 2)) Map(("a1", 0), ("a2", 0)) else Map(("a1", 0))),
       consents' = if ((scenario == 1)) Set({ account: "a1", client: "c1", scope: "scope_token_openid" }) else if ((scenario == 2)) Set({ account: "a1", client: "c1", scope: "scope_token_openid" }, { account: "a2", client: "c1", scope: "scope_token_openid" }) else if ((scenario == 4)) Set({ account: "a1", client: "c1", scope: "scope_token_openid" }, { account: "a1", client: "c2", scope: "scope_token_openid" }, { account: "a1", client: "c3", scope: "scope_token_openid" }, { account: "a1", client: "c4", scope: "scope_token_openid" }) else if ((scenario == 5)) Set({ account: "a1", client: "c1", scope: "scope_token_openid" }, { account: "a2", client: "c1", scope: "scope_token_openid" }, { account: "a1", client: "c2", scope: "scope_token_openid" }, { account: "a2", client: "c2", scope: "scope_token_openid" }, { account: "a1", client: "c4", scope: "scope_token_openid" }, { account: "a2", client: "c4", scope: "scope_token_openid" }) else Set(),
       requests' = Map(),
       codes' = Map(),
@@ -887,7 +887,7 @@ module session {
       (browserTabs.get(tab) == TabState_Unopened),
       match request.cookie {
         | Option_BrowserId_Some(_) => true
-        | Option_BrowserId_None => (((sessions.get(browserId).keys().size() == 0) and submissions.keys().forall(earlier => (submissions.get(earlier).browser != browserId))) and renewedCookies.forall(renewal => ((renewal.previous != browserId) and (renewal.renewed != browserId))))
+        | Option_BrowserId_None => ((not(sessions.keys().contains(browserId)) and submissions.keys().forall(earlier => (submissions.get(earlier).browser != browserId))) and renewedCookies.forall(renewal => ((renewal.previous != browserId) and (renewal.renewed != browserId))))
       },
       match started.request.state {
         | RequestState_Pending(_) => true

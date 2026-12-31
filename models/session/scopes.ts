@@ -71,6 +71,7 @@ import {
   loginCookieMatchesSession,
   reachSignedInIssuance,
   renewalKeepsAccounts,
+  emptiedCookieStaysEmpty,
   requestCookieMatchesRequest,
   metadataConsistent,
   singleExchange,
@@ -349,7 +350,7 @@ export const promptLogin = defineScope({
   invariants: [loginPromptHonored, consentRequired, sessionAtIssuance, authTimeCoversRequestLogin, operationProgresses],
   reaches: [reachLogin, reachCancelled, reachLogoutMidway],
   mutants: ["skipLoginPrompt", "acceptOlderLogin", "forgetDoneOperations"],
-  excluded: ["max_age と id_token_hint は選ばない。id_token_hint との併用は promptLoginHint で扱う。コードの交換は扱わない。クライアントは2個、リクエストは2個、時刻は 0 から 1 までを選ぶ。ブラウザの識別子は、2つの値のログインと値の移し先の分として3個を選ぶ。3つの値が同時にログインを持つ状態は、ログインの操作からは作れない。他の prompt との併用は promptCombination と invalidRequest で扱う"],
+  excluded: ["max_age と id_token_hint は選ばない。id_token_hint との併用は promptLoginHint で扱う。コードの交換は扱わない。クライアントは2個、リクエストは2個、時刻は 0 から 1 までを選ぶ。ブラウザの識別子は3個を選ぶ。使った値は移し先にしないため、1回の実行で探索するログインと新規登録は、合わせて2回までである。他の prompt との併用は promptCombination と invalidRequest で扱う"],
 });
 
 export const promptLoginHint = defineScope({
@@ -357,6 +358,7 @@ export const promptLoginHint = defineScope({
   summary: "prompt=login と id_token_hint の同時使用。ヒントのアカウントと異なるアカウントのログインと、ヒントのアカウントの再認証を含む",
   values: valuesOf({
     ...wide,
+    browsers: ["b1", "b2", "b3"],
     maxTime: 2,
     hints: [undefined, "a1", "a2"],
     prompts: ["login"],
@@ -365,7 +367,7 @@ export const promptLoginHint = defineScope({
   invariants: [loginPromptHonored, hintHonored, consentRequired, sessionAtIssuance],
   reaches: [reachLoginHint, reachHintMismatch],
   mutants: ["ignoreHint", "skipLoginPrompt"],
-  excluded: ["max_age は選ばない。コードの交換は扱わない。利用者のブラウザは1個を想定し、ログインで値を替えるため、ブラウザの識別子は2個を選ぶ。古い値で操作する場合も含む。リクエストは2個、時刻は 0 から 2 までを選ぶ。他の prompt との併用は選ばない"],
+  excluded: ["max_age は選ばない。コードの交換は扱わない。利用者のブラウザは1個を想定し、ログインで値を替えるため、ブラウザの識別子は3個を選ぶ。使った値は移し先にしないため、1回の実行で探索するログインと新規登録は、合わせて2回までである。古い値で操作する場合も含む。リクエストは2個、時刻は 0 から 2 までを選ぶ。他の prompt との併用は選ばない"],
 });
 
 export const promptConsent = defineScope({
@@ -373,13 +375,14 @@ export const promptConsent = defineScope({
   summary: "prompt=consent。既存の同意があっても、そのリクエスト内で同意する。操作の途中のログアウトと取り消しを含む",
   values: valuesOf({
     ...wide,
+    browsers: ["b1", "b2", "b3"],
     prompts: ["consent"],
   }),
   actions: [tick, startRequestAction, loginAction, consentAction, completeAction, cancelAction, logoutAction],
   invariants: [consentPromptHonored, consentRequired, sessionAtIssuance, operationProgresses],
   reaches: [reachConsent, reachCancelled, reachLogoutMidway, reachSignedInIssuance],
   mutants: ["skipConsentPrompt", "forgetDoneOperations"],
-  excluded: ["max_age と id_token_hint は選ばない。コードの交換は扱わない。ブラウザの識別子とクライアントは2個、リクエストは2個、時刻は 0 から 1 までを選ぶ。2つのブラウザがそれぞれログインする状態は、ログインの操作からは作れない。ログインで値を替える先には、ログインの無い識別子が要るためである。他の prompt との併用は promptCombination と invalidRequest で扱う"],
+  excluded: ["max_age と id_token_hint は選ばない。コードの交換は扱わない。ブラウザの識別子は3個、クライアントは2個、リクエストは2個、時刻は 0 から 1 までを選ぶ。使った値は移し先にしないため、1回の実行で探索するログインと新規登録は、合わせて2回までである。他の prompt との併用は promptCombination と invalidRequest で扱う"],
 });
 
 export const promptSelectAccount = defineScope({
@@ -387,6 +390,7 @@ export const promptSelectAccount = defineScope({
   summary: "prompt=select_account。ログイン済みのアカウントを、そのリクエスト内で選択する。操作の途中のログアウトと取り消しを含む",
   values: valuesOf({
     ...wide,
+    browsers: ["b1", "b2", "b3"],
     ...mismatchedCookies,
     prompts: ["select_account"],
   }),
@@ -394,7 +398,7 @@ export const promptSelectAccount = defineScope({
   invariants: [selectPromptHonored, consentRequired, sessionAtIssuance, foreignBrowserDenied, operationProgresses],
   reaches: [reachSelectAccount, reachCancelled, reachLogoutMidway, reachSignedInIssuance],
   mutants: ["skipSelectPrompt", "acceptForeignBrowser", "forgetDoneOperations", "forgetSelectedAccount"],
-  excluded: ["max_age と id_token_hint は選ばない。コードの交換は扱わない。ブラウザの識別子とクライアントは2個、リクエストは2個、時刻は 0 から 1 までを選ぶ。2つのブラウザがそれぞれログインする状態は、ログインの操作からは作れない。ログインで値を替える先には、ログインの無い識別子が要るためである。他の prompt との併用は promptCombination と invalidRequest で扱う"],
+  excluded: ["max_age と id_token_hint は選ばない。コードの交換は扱わない。ブラウザの識別子は3個、クライアントは2個、リクエストは2個、時刻は 0 から 1 までを選ぶ。使った値は移し先にしないため、1回の実行で探索するログインと新規登録は、合わせて2回までである。他の prompt との併用は promptCombination と invalidRequest で扱う"],
 });
 
 export const promptCreate = defineScope({
@@ -402,6 +406,7 @@ export const promptCreate = defineScope({
   summary: "prompt=create。そのリクエスト内で新規登録し、登録したアカウントだけにコードを発行する。操作の途中のログアウトと取り消しを含む",
   values: valuesOf({
     ...wide,
+    browsers: ["b1", "b2", "b3"],
     ...mismatchedCookies,
     scenarios: [0, 1, 2],
     prompts: ["create"],
@@ -410,7 +415,7 @@ export const promptCreate = defineScope({
   invariants: [createPromptHonored, consentRequired, sessionAtIssuance, foreignBrowserDenied, operationProgresses],
   reaches: [reachCreate, reachCancelled, reachLogoutMidway],
   mutants: ["skipCreate", "acceptForeignBrowser", "forgetDoneOperations"],
-  excluded: ["max_age と id_token_hint は選ばない。コードの交換は扱わない。ブラウザの識別子とクライアントは2個、リクエストは2個、時刻は 0 から 1 までを選ぶ。2つのブラウザがそれぞれログインする状態は、ログインの操作からは作れない。ログインで値を替える先には、ログインの無い識別子が要るためである。他の prompt との併用は promptCombination と invalidRequest で扱う"],
+  excluded: ["max_age と id_token_hint は選ばない。コードの交換は扱わない。ブラウザの識別子は3個、クライアントは2個、リクエストは2個、時刻は 0 から 1 までを選ぶ。使った値は移し先にしないため、1回の実行で探索するログインと新規登録は、合わせて2回までである。他の prompt との併用は promptCombination と invalidRequest で扱う"],
 });
 
 export const promptAbsent = defineScope({
@@ -418,13 +423,14 @@ export const promptAbsent = defineScope({
   summary: "prompt の指定なし。未認証なら認証し、同意が無ければ同意を求め、ログイン済みが複数なら選択を求める。操作の途中のログアウトと取り消しを含む",
   values: valuesOf({
     ...wide,
+    browsers: ["b1", "b2", "b3"],
     prompts: [""],
   }),
   actions: [tick, startRequestAction, selectAccountAction, loginAction, consentAction, completeAction, cancelAction, logoutAction],
-  invariants: [consentRequired, sessionAtIssuance, hintHonored, operationProgresses, renewalKeepsAccounts],
+  invariants: [consentRequired, sessionAtIssuance, hintHonored, operationProgresses, renewalKeepsAccounts, emptiedCookieStaysEmpty],
   reaches: [reachNoPrompt, reachCancelled, reachLogoutMidway, reachSignedInIssuance],
-  mutants: ["skipConsentCheck", "reuseConsentOfOtherClient", "ignoreLogout", "authTimeNow", "forgetSelectedAccount", "dropOtherAccounts"],
-  excluded: ["max_age と id_token_hint は選ばない。コードの交換は扱わない。ブラウザの識別子とクライアントは2個、リクエストは2個、時刻は 0 から 1 までを選ぶ。2つのブラウザがそれぞれログインする状態は、ログインの操作からは作れない。ログインで値を替える先には、ログインの無い識別子が要るためである。他の prompt との併用は promptCombination と invalidRequest で扱う"],
+  mutants: ["skipConsentCheck", "reuseConsentOfOtherClient", "ignoreLogout", "authTimeNow", "forgetSelectedAccount", "dropOtherAccounts", "reuseEmptiedCookie"],
+  excluded: ["max_age と id_token_hint は選ばない。コードの交換は扱わない。ブラウザの識別子は3個、クライアントは2個、リクエストは2個、時刻は 0 から 1 までを選ぶ。使った値は移し先にしないため、1回の実行で探索するログインと新規登録は、合わせて2回までである。他の prompt との併用は promptCombination と invalidRequest で扱う"],
 });
 
 export const promptCombination = defineScope({
@@ -432,6 +438,7 @@ export const promptCombination = defineScope({
   summary: "許される prompt の併用。login と consent、select_account と login、select_account と login と consent",
   values: valuesOf({
     ...wide,
+    browsers: ["b1", "b2", "b3"],
     scenarios: [1, 2, 3],
     prompts: ["login consent", "select_account login", "select_account login consent"],
   }),
@@ -439,7 +446,7 @@ export const promptCombination = defineScope({
   invariants: [loginPromptHonored, consentPromptHonored, selectPromptHonored, consentRequired],
   reaches: [reachLoginConsent, reachSelectLogin, reachSelectLoginConsent],
   mutants: [],
-  excluded: ["create を含む併用は扱わない。禁止された併用は invalidRequest で扱う。max_age と id_token_hint は選ばない。利用者のブラウザは1個を想定し、ログインで値を替えるため、ブラウザの識別子は2個を選ぶ。古い値で操作する場合も含む"],
+  excluded: ["create を含む併用は扱わない。禁止された併用は invalidRequest で扱う。max_age と id_token_hint は選ばない。利用者のブラウザは1個を想定し、ログインで値を替えるため、ブラウザの識別子は3個を選ぶ。使った値は移し先にしないため、1回の実行で探索するログインと新規登録は、合わせて2回までである。古い値で操作する場合も含む"],
 });
 
 export const maxAge = defineScope({
@@ -447,7 +454,7 @@ export const maxAge = defineScope({
   summary: "max_age と時刻の経過。max_age=0 は prompt=login と同じ扱いになる。ログインの後に時刻が進んでも、そのリクエスト内の認証で max_age を満たし、同意を経て発行できる",
   values: valuesOf({
     ...base,
-    browsers: ["b1", "b2"],
+    browsers: ["b1", "b2", "b3"],
     accounts: ["a1", "a2"],
     requests: 2,
     codes: 2,
@@ -459,7 +466,7 @@ export const maxAge = defineScope({
   invariants: [maxAgeHonored, maxAgeZeroAuthenticated, consentRequired, sessionAtIssuance],
   reaches: [reachMaxAge, reachMaxAgeStale, reachMaxAgeZero, reachMaxAgeZeroConsent],
   mutants: ["skipMaxAge", "maxAgeZeroIgnored"],
-  excluded: ["max_age と他の prompt の組み合わせ、id_token_hint は選ばない。時刻は 0 から 3 まで、max_age は なし、0 秒、1 秒を選ぶ。利用者のブラウザは1個を想定し、ログインで値を替えるため、ブラウザの識別子は2個を選ぶ。古い値で操作する場合も含む"],
+  excluded: ["max_age と他の prompt の組み合わせ、id_token_hint は選ばない。時刻は 0 から 3 まで、max_age は なし、0 秒、1 秒を選ぶ。利用者のブラウザは1個を想定し、ログインで値を替えるため、ブラウザの識別子は3個を選ぶ。使った値は移し先にしないため、1回の実行で探索するログインと新規登録は、合わせて2回までである。古い値で操作する場合も含む"],
 });
 
 export const maxAgeTabs = defineScope({
@@ -467,7 +474,7 @@ export const maxAgeTabs = defineScope({
   summary: "同じブラウザの2つのタブが max_age=0 で、同じアカウントがそれぞれでログインする。一方のログインが認証時刻を進めても、他方のログインを無効にせず、再ログインなしで両方が発行できる",
   values: valuesOf({
     ...base,
-    browsers: ["b1", "b2"],
+    browsers: ["b1", "b2", "b3"],
     requests: 2,
     codes: 2,
     maxTime: 2,
@@ -478,7 +485,7 @@ export const maxAgeTabs = defineScope({
   invariants: [maxAgeHonored, maxAgeZeroAuthenticated, consentRequired, sessionAtIssuance],
   reaches: [reachMaxAgeZeroTabs],
   mutants: [],
-  excluded: ["アカウントとクライアントは1個、利用者のブラウザは1個を想定し、ログインで値を替えるため、ブラウザの識別子は2個を選ぶ。古い値で操作する場合も含む。max_age は 0 秒だけを選ぶ。max_age と他の prompt の組み合わせ、id_token_hint は選ばない。時刻は 0 から 2 までである"],
+  excluded: ["アカウントとクライアントは1個、利用者のブラウザは1個を想定し、ログインで値を替えるため、ブラウザの識別子は3個を選ぶ。使った値は移し先にしないため、1回の実行で探索するログインと新規登録は、合わせて2回までである。古い値で操作する場合も含む。max_age は 0 秒だけを選ぶ。max_age と他の prompt の組み合わせ、id_token_hint は選ばない。時刻は 0 から 2 までである"],
 });
 
 export const idTokenHint = defineScope({
@@ -486,6 +493,7 @@ export const idTokenHint = defineScope({
   summary: "id_token_hint と複数アカウント。ヒントと異なるアカウントではコードを発行しない。max_age と時刻の経過を同時に指定する",
   values: valuesOf({
     ...wide,
+    browsers: ["b1", "b2", "b3"],
     clients: ["c1"],
     uris: ["uri_callback"],
     maxAges: [undefined, 0, 1],
@@ -496,7 +504,7 @@ export const idTokenHint = defineScope({
   invariants: [hintHonored, maxAgeHonored, maxAgeZeroAuthenticated, consentRequired, sessionAtIssuance],
   reaches: [reachHint, reachHintMismatch, reachMaxAgeHint, reachSignedInIssuance],
   mutants: ["ignoreHint", "maxAgeZeroIgnored"],
-  excluded: ["id_token_hint と他の prompt の組み合わせは選ばない。時刻は 0 から 1 までのため、max_age が 1 秒のときの期限切れは選ばない (max_age が 0 秒のときの期限切れは選ぶ)。max_age が 1 秒のときの期限切れと id_token_hint の組み合わせは maxAgeHint で扱う。クライアントは1個、リクエストは2個を選ぶ。利用者のブラウザは1個を想定し、ログインで値を替えるため、ブラウザの識別子は2個を選ぶ。古い値で操作する場合も含む"],
+  excluded: ["id_token_hint と他の prompt の組み合わせは選ばない。時刻は 0 から 1 までのため、max_age が 1 秒のときの期限切れは選ばない (max_age が 0 秒のときの期限切れは選ぶ)。max_age が 1 秒のときの期限切れと id_token_hint の組み合わせは maxAgeHint で扱う。クライアントは1個、リクエストは2個を選ぶ。利用者のブラウザは1個を想定し、ログインで値を替えるため、ブラウザの識別子は3個を選ぶ。使った値は移し先にしないため、1回の実行で探索するログインと新規登録は、合わせて2回までである。古い値で操作する場合も含む"],
 });
 
 export const maxAgeHint = defineScope({
@@ -504,6 +512,7 @@ export const maxAgeHint = defineScope({
   summary: "max_age=1 と id_token_hint の同時使用と時刻の経過。max_age を超えた認証と、ヒントのアカウントと異なるアカウントのログインを組み合わせる",
   values: valuesOf({
     ...wide,
+    browsers: ["b1", "b2", "b3"],
     clients: ["c1"],
     uris: ["uri_callback"],
     maxTime: 3,
@@ -515,7 +524,7 @@ export const maxAgeHint = defineScope({
   invariants: [hintHonored, maxAgeHonored, consentRequired, sessionAtIssuance],
   reaches: [reachMaxAgeHint, reachMaxAgeStale],
   mutants: ["skipMaxAge"],
-  excluded: ["max_age なしと max_age が 0 秒のときの id_token_hint との組み合わせは idTokenHint で扱う。id_token_hint と他の prompt の組み合わせは選ばない。クライアントは1個、リクエストは2個、時刻は 0 から 3 までを選ぶ。利用者のブラウザは1個を想定し、ログインで値を替えるため、ブラウザの識別子は2個を選ぶ。古い値で操作する場合も含む"],
+  excluded: ["max_age なしと max_age が 0 秒のときの id_token_hint との組み合わせは idTokenHint で扱う。id_token_hint と他の prompt の組み合わせは選ばない。クライアントは1個、リクエストは2個、時刻は 0 から 3 までを選ぶ。利用者のブラウザは1個を想定し、ログインで値を替えるため、ブラウザの識別子は3個を選ぶ。使った値は移し先にしないため、1回の実行で探索するログインと新規登録は、合わせて2回までである。古い値で操作する場合も含む"],
 });
 
 export const concurrentRequests = defineScope({
@@ -523,6 +532,7 @@ export const concurrentRequests = defineScope({
   summary: "同じブラウザの2つのリクエストの並行。別のタブでの認証が、他のリクエストの prompt=login を満たさない",
   values: valuesOf({
     ...wide,
+    browsers: ["b1", "b2", "b3"],
     prompts: ["login", ""],
     scenarios: [0, 1],
   }),
@@ -530,7 +540,7 @@ export const concurrentRequests = defineScope({
   invariants: [loginPromptHonored, consentRequired, sessionAtIssuance],
   reaches: [reachTwoRequests, reachLogin],
   mutants: [],
-  excluded: ["3つ以上のリクエストは扱わない。max_age と id_token_hint は選ばない。ブラウザの識別子は2個を選ぶ。2つのブラウザがそれぞれログインする状態は、ログインの操作からは作れない。ログインで値を替える先には、ログインの無い識別子が要るためである"],
+  excluded: ["3つ以上のリクエストは扱わない。max_age と id_token_hint は選ばない。ブラウザの識別子は3個を選ぶ。使った値は移し先にしないため、1回の実行で探索するログインと新規登録は、合わせて2回までである"],
 });
 
 export const foreignBrowser = defineScope({
@@ -538,6 +548,7 @@ export const foreignBrowser = defineScope({
   summary: "リクエストの Cookie の値が一致しない操作。認証、同意、取り消し、コードの発行の完了は、開始時に発行した値を示すブラウザからだけ受け付ける",
   values: valuesOf({
     ...wide,
+    browsers: ["b1", "b2", "b3"],
     ...mismatchedCookies,
     requestSecrets: 2,
     prompts: ["login", ""],
@@ -547,7 +558,7 @@ export const foreignBrowser = defineScope({
   invariants: [foreignBrowserDenied, foreignResponseFixed, loginPromptHonored, consentRequired, sessionAtIssuance],
   reaches: [reachLogin, reachCancelled],
   mutants: ["acceptForeignBrowser", "acceptAnyRequestCookie", "completeWithoutOriginCheck", "answerForeignBrowser"],
-  excluded: ["max_age と id_token_hint は選ばない。ブラウザの識別子は2個、リクエストは2個、リクエストの Cookie の値は2個までを選ぶ。2つのブラウザがそれぞれログインする状態は、ログインの操作からは作れない。ログインで値を替える先には、ログインの無い識別子が要るためである"],
+  excluded: ["max_age と id_token_hint は選ばない。ブラウザの識別子は3個、リクエストは2個、リクエストの Cookie の値は2個までを選ぶ。使った値は移し先にしないため、1回の実行で探索するログインと新規登録は、合わせて2回までである"],
 });
 
 export const foreignBrowserHint = defineScope({
@@ -555,6 +566,7 @@ export const foreignBrowserHint = defineScope({
   summary: "id_token_hint と異なるアカウントのログインを、リクエストの Cookie の値が一致しないブラウザから試みる。失敗になる操作も、開始時に発行した値を示すブラウザからだけ受け付ける",
   values: valuesOf({
     ...wide,
+    browsers: ["b1", "b2", "b3"],
     ...mismatchedCookies,
     clients: ["c1"],
     uris: ["uri_callback"],
@@ -567,7 +579,7 @@ export const foreignBrowserHint = defineScope({
   invariants: [foreignBrowserDenied],
   reaches: [reachHintMismatch],
   mutants: ["acceptForeignHintMismatch", "acceptForeignBrowser"],
-  excluded: ["max_age は選ばない。アカウントの選択、新規登録、取り消し、ログアウトは扱わない。クライアントは1個、ブラウザの識別子は2個、リクエストは2個までを選ぶ。2つのブラウザがそれぞれログインする状態は、ログインの操作からは作れない。ログインで値を替える先には、ログインの無い識別子が要るためである"],
+  excluded: ["max_age は選ばない。アカウントの選択、新規登録、取り消し、ログアウトは扱わない。クライアントは1個、ブラウザの識別子は3個、リクエストは2個までを選ぶ。使った値は移し先にしないため、1回の実行で探索するログインと新規登録は、合わせて2回までである"],
 });
 
 export const exchangeBinding = defineScope({
@@ -819,7 +831,7 @@ export const authorizationScreens = defineScope({
   summary: "操作の後の応答。アカウントの選択、新規登録、ログイン、同意の画面と、発行の完了の要求が、リクエストの状態と一致する",
   values: valuesOf({
     ...base,
-    browsers: ["b1", "b2"],
+    browsers: ["b1", "b2", "b3"],
     accounts: ["a1", "a2"],
     hints: [undefined, "a1", "a2"],
     prompts: ["", "login", "consent", "select_account", "create"],
@@ -830,7 +842,7 @@ export const authorizationScreens = defineScope({
   reaches: [reachSelectAccount, reachCreate, reachLogin, reachConsent],
   mutants: ["hideAccountChoices", "showLoginForCreate", "askCompletionEarly", "offerMismatchedAccounts", "suggestRequiredAccount", "acceptOtherAccountConsent", "hideLoginCookie", "returnUnrenewedCookie", "returnLoginCookieToForeignRequest"],
   excluded: [
-    "max_age は選ばない。prompt=none と prompt の併用は選ばない。コードの交換、取り消し、ログアウトは扱わないため、操作の後のエラーの応答は確認していない。アカウントは2個、クライアントとリクエストは1個とし、時刻は進めない。利用者のブラウザは1個を想定し、ログインで値を替えるため、ブラウザの識別子は2個を選ぶ。古い値で操作する場合も含む",
+    "max_age は選ばない。prompt=none と prompt の併用は選ばない。コードの交換、取り消し、ログアウトは扱わないため、操作の後のエラーの応答は確認していない。アカウントは2個、クライアントとリクエストは1個とし、時刻は進めない。利用者のブラウザは1個を想定し、ログインで値を替えるため、ブラウザの識別子は3個を選ぶ。使った値は移し先にしないため、1回の実行で探索するログインと新規登録は、合わせて2回までである。古い値で操作する場合も含む",
   ],
 });
 
@@ -881,7 +893,7 @@ export const scopeConsent = defineScope({
   summary: "scope ごとの同意。同意した範囲と異なる scope を求める2つ目のリクエストで、もう一度同意を求める",
   values: valuesOf({
     ...base,
-    browsers: ["b1", "b2"],
+    browsers: ["b1", "b2", "b3"],
     requests: 2,
     codes: 2,
     scopes: ["openid", "openid profile", "openid email"],
@@ -892,7 +904,7 @@ export const scopeConsent = defineScope({
   invariants: [consentRequired],
   reaches: [reachScopeUpgrade, reachSignedInIssuance],
   mutants: ["ignoreScopeConsent", "skipConsentCheck"],
-  excluded: ["アカウントとクライアントは1個とする。利用者のブラウザは1個を想定し、ログインで値を替えるため、ブラウザの識別子は2個を選ぶ。古い値で操作する場合も含む。時刻は進めない。一部の scope だけに同意する操作は無い"],
+  excluded: ["アカウントとクライアントは1個とする。利用者のブラウザは1個を想定し、ログインで値を替えるため、ブラウザの識別子は3個を選ぶ。使った値は移し先にしないため、1回の実行で探索するログインと新規登録は、合わせて2回までである。古い値で操作する場合も含む。時刻は進めない。一部の scope だけに同意する操作は無い"],
 });
 
 export const stolenCode = defineScope({

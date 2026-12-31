@@ -1367,7 +1367,7 @@ public final class SessionProvider {
     return session.keys().exclude(ValueSet.of(account)).associateWith(kept -> session.get(kept));
   }
 
-  /** ログインと新規登録で、ログイン状態の Cookie の値を替えられるか判定する。移し先が今の値と異なり、移し先にログインが無いときだけ替えられる */
+  /** ログインと新規登録で、ログイン状態の Cookie の値を替えられるか判定する。移し先が今の値と異なり、sessions に移し先のキーが無いときだけ替えられる。空になった値はキーが残るため、移し先にできない */
   public boolean renewable(
     BrowserId current,
     BrowserId renewed,
@@ -1375,12 +1375,10 @@ public final class SessionProvider {
   ) {
     Valid.all(current, renewed, sessions);
     return /* session/login-cookie/renewed-value */ (!renewed.equals(current))
-      && /* session/login-cookie/unused-value */ (sessions.containsKey(renewed)
-        ? sessions.get(renewed).keys().size() == 0L
-        : true);
+      && /* session/login-cookie/unused-value */ (!sessions.containsKey(renewed));
   }
 
-  /** ログイン状態を、今の値から新しい値に移す。新しい値は session を持ち、今の値は空になる */
+  /** ログイン状態を、今の値から新しい値に移す。新しい値は session を持ち、今の値は空になる。今の値のキーは、使用済みの値と分かるように残す */
   public ValueMap<BrowserId, ValueMap<AccountId, Long>> renewSessions(
     ValueMap<BrowserId, ValueMap<AccountId, Long>> sessions,
     BrowserId current,
@@ -2368,7 +2366,7 @@ public final class SessionProvider {
     };
   }
 
-  /** ブラウザのアカウントがログアウトする。操作の途中を含む */
+  /** ブラウザのアカウントがログアウトする。操作の途中を含む。NotApplicable は、ログアウトが完了したことを意味しない */
   public LogoutActionOutcome logoutAction(SessionState state, LogoutActionInput params) {
     Valid.all(state, params);
     if (!state.sessions().containsKey(params.browser())) {

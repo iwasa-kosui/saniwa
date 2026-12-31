@@ -1446,7 +1446,7 @@ export const logoutAccount = fn2(
 );
 
 export const renewable = fn3(
-  spec("renewable", "ログインと新規登録で、ログイン状態の Cookie の値を替えられるか判定する。移し先が今の値と異なり、移し先にログインが無いときだけ替えられる"),
+  spec("renewable", "ログインと新規登録で、ログイン状態の Cookie の値を替えられるか判定する。移し先が今の値と異なり、sessions に移し先のキーが無いときだけ替えられる。空になった値はキーが残るため、移し先にできない"),
   param("current", BrowserId),
   param("renewed", BrowserId),
   param("sessions", mapOf(BrowserId, mapOf(AccountId, intT))),
@@ -1457,14 +1457,14 @@ export const renewable = fn3(
       renewed.neq(current),
     ).and(
       constraint(
-        { id: "session/login-cookie/unused-value", title: "替えた後の値は、どのアカウントのログインも持たない", basis: [byDecision(dec.renewedLoginCookie)] },
-        ifElse(sessions.has(renewed), sessions.at(renewed).keys().size().eq(int(0)), bool(true)),
+        { id: "session/login-cookie/unused-value", title: "替えた後の値は、ログイン状態のキーが無い値である", basis: [byDecision(dec.renewedLoginCookie)] },
+        sessions.has(renewed).not(),
       ),
     ),
 );
 
 export const renewSessions = fn4(
-  spec("renewSessions", "ログイン状態を、今の値から新しい値に移す。新しい値は session を持ち、今の値は空になる"),
+  spec("renewSessions", "ログイン状態を、今の値から新しい値に移す。新しい値は session を持ち、今の値は空になる。今の値のキーは、使用済みの値と分かるように残す"),
   param("sessions", mapOf(BrowserId, mapOf(AccountId, intT))),
   param("current", BrowserId),
   param("renewed", BrowserId),

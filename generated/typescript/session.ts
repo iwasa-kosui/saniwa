@@ -3051,19 +3051,17 @@ export const create = (externs: Externs, config: Config) => {
     return session.keys().exclude($.ValueSet.of<AccountId>(account)).toMap((kept) => session.get(kept));
   };
 
-  /** ログインと新規登録で、ログイン状態の Cookie の値を替えられるか判定する。移し先が今の値と異なり、移し先にログインが無いときだけ替えられる */
+  /** ログインと新規登録で、ログイン状態の Cookie の値を替えられるか判定する。移し先が今の値と異なり、sessions に移し先のキーが無いときだけ替えられる。空になった値はキーが残るため、移し先にできない */
   const renewable = (
     current: BrowserId,
     renewed: BrowserId,
     sessions: $.ValueMap<BrowserId, $.ValueMap<AccountId, $.Int>>
   ): boolean => {
     return (/* session/login-cookie/renewed-value */ (renewed !== current)) &&
-      (/* session/login-cookie/unused-value */ (sessions.keys().has(renewed)
-        ? (sessions.get(renewed).keys().size === $.int(0))
-        : true));
+      (/* session/login-cookie/unused-value */ !sessions.keys().has(renewed));
   };
 
-  /** ログイン状態を、今の値から新しい値に移す。新しい値は session を持ち、今の値は空になる */
+  /** ログイン状態を、今の値から新しい値に移す。新しい値は session を持ち、今の値は空になる。今の値のキーは、使用済みの値と分かるように残す */
   const renewSessions = (
     sessions: $.ValueMap<BrowserId, $.ValueMap<AccountId, $.Int>>,
     current: BrowserId,
@@ -4363,7 +4361,7 @@ export const create = (externs: Externs, config: Config) => {
     }
   };
 
-  /** ブラウザのアカウントがログアウトする。操作の途中を含む */
+  /** ブラウザのアカウントがログアウトする。操作の途中を含む。NotApplicable は、ログアウトが完了したことを意味しない */
   const logoutAction = (state: SessionState, params: LogoutActionInput): LogoutActionOutcome => {
     if (!state.sessions.keys().has(params.browser)) {
       return LogoutActionOutcome.NotApplicable;

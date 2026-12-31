@@ -1,7 +1,7 @@
 module session {
   // 検査範囲 promptLoginHint: prompt=login と id_token_hint の同時使用。ヒントのアカウントと異なるアカウントのログインと、ヒントのアカウントの再認証を含む
   // 対象: 不変条件 なし。到達確認 reachHintMismatch
-  // 影響錐の縮約で除いた状態変数: tokens、events、cancellations、issuances、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、renewedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies
+  // 影響錐の縮約で除いた状態変数: tokens、events、cancellations、issuances、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies
   type AccountId = str
   type BrowserId = str
   type ClientId = str
@@ -81,12 +81,12 @@ module session {
   pure val supportedChallengeMethods: Set[ChallengeMethodParam] = Set("method_s256")
   pure val supportedScopes: Set[ScopeToken] = Set("scope_token_openid", "scope_token_profile", "scope_token_email", "scope_token_address", "scope_token_phone")
   pure val accountIds: Set[AccountId] = Set("a1", "a2")
-  pure val browserIds: Set[BrowserId] = Set("b1", "b2")
+  pure val browserIds: Set[BrowserId] = Set("b1", "b2", "b3")
   pure val clientCandidates: Set[ClientId] = Set("c1", "c2")
   pure val requestIds: Set[RequestId] = Set("q1", "q2")
   pure val codeValues: Set[AuthorizationCode] = Set("code_1", "code_2")
   pure val requestSecrets: Set[RequestSecret] = Set("request_1")
-  pure val browserSecrets: Set[BrowserSecret] = Set("browser_1", "browser_2")
+  pure val browserSecrets: Set[BrowserSecret] = Set("browser_1", "browser_2", "browser_3")
   pure val presentedChoices: Set[Option_RequestBindingId] = Set(Option_RequestBindingId_Some("h1"))
   pure val maxTime: int = 2
   pure val maxAgeChoices: Set[Option_Duration] = Set(Option_Duration_None)
@@ -601,15 +601,15 @@ module session {
   // ブラウザのログインセッションからアカウントを外す
   pure def logoutAccount(session: (AccountId -> int), account: AccountId): (AccountId -> int) = session.keys().exclude(Set(account)).mapBy(kept => session.get(kept))
   
-  // ログインと新規登録で、ログイン状態の Cookie の値を替えられるか判定する。移し先が今の値と異なり、移し先にログインが無いときだけ替えられる
+  // ログインと新規登録で、ログイン状態の Cookie の値を替えられるか判定する。移し先が今の値と異なり、sessions に移し先のキーが無いときだけ替えられる。空になった値はキーが残るため、移し先にできない
   // 制約 session/login-cookie/renewed-value: 替えた後の値は、今の値と異なる
   //   出典: owasp-asvs/session/renew-on-authentication OWASP Application Security Verification Standard 7.2.4 (語なし)
   //   出典: saniwa/request/renew-login-cookie 設計判断
-  // 制約 session/login-cookie/unused-value: 替えた後の値は、どのアカウントのログインも持たない
+  // 制約 session/login-cookie/unused-value: 替えた後の値は、ログイン状態のキーが無い値である
   //   出典: saniwa/request/renew-login-cookie 設計判断
-  pure def renewable(current: BrowserId, renewed: BrowserId, sessions: (BrowserId -> (AccountId -> int))): bool = ((renewed != current) and (if (sessions.keys().contains(renewed)) (sessions.get(renewed).keys().size() == 0) else true))
+  pure def renewable(current: BrowserId, renewed: BrowserId, sessions: (BrowserId -> (AccountId -> int))): bool = ((renewed != current) and not(sessions.keys().contains(renewed)))
   
-  // ログイン状態を、今の値から新しい値に移す。新しい値は session を持ち、今の値は空になる
+  // ログイン状態を、今の値から新しい値に移す。新しい値は session を持ち、今の値は空になる。今の値のキーは、使用済みの値と分かるように残す
   pure def renewSessions(sessions: (BrowserId -> (AccountId -> int)), current: BrowserId, renewed: BrowserId, session: (AccountId -> int)): (BrowserId -> (AccountId -> int)) = sessions.put(current, Map()).put(renewed, session)
   
   var accounts: Set[AccountId]
@@ -626,7 +626,7 @@ module session {
     nondet pkce = pkceChoices.oneOf()
     all {
       accounts' = if ((scenario >= 2)) Set("a1", "a2") else Set("a1"),
-      sessions' = browserIds.mapBy(browser => if (((browser == "b1") and (scenario >= 1))) if ((scenario == 2)) Map(("a1", 0), ("a2", 0)) else Map(("a1", 0)) else if (((browser == "b2") and (scenario == 5))) Map(("a2", 0)) else Map()),
+      sessions' = browserIds.filter(candidate => (((candidate == "b1") and (scenario >= 1)) or ((candidate == "b2") and (scenario == 5)))).mapBy(browser => if ((browser == "b2")) Map(("a2", 0)) else if ((scenario == 2)) Map(("a1", 0), ("a2", 0)) else Map(("a1", 0))),
       consents' = if ((scenario == 1)) Set({ account: "a1", client: "c1", scope: "scope_token_openid" }) else if ((scenario == 2)) Set({ account: "a1", client: "c1", scope: "scope_token_openid" }, { account: "a2", client: "c1", scope: "scope_token_openid" }) else if ((scenario == 4)) Set({ account: "a1", client: "c1", scope: "scope_token_openid" }, { account: "a1", client: "c2", scope: "scope_token_openid" }, { account: "a1", client: "c3", scope: "scope_token_openid" }, { account: "a1", client: "c4", scope: "scope_token_openid" }) else if ((scenario == 5)) Set({ account: "a1", client: "c1", scope: "scope_token_openid" }, { account: "a2", client: "c1", scope: "scope_token_openid" }, { account: "a1", client: "c2", scope: "scope_token_openid" }, { account: "a2", client: "c2", scope: "scope_token_openid" }, { account: "a1", client: "c4", scope: "scope_token_openid" }, { account: "a2", client: "c4", scope: "scope_token_openid" }) else Set(),
       requests' = Map(),
       codes' = Map(),
@@ -867,11 +867,12 @@ module session {
     }
   }
   
-  // ブラウザのアカウントがログアウトする。操作の途中を含む
+  // ブラウザのアカウントがログアウトする。操作の途中を含む。NotApplicable は、ログアウトが完了したことを意味しない
   action logoutAction = {
     nondet browser = browserIds.oneOf()
     nondet account = accountIds.oneOf()
     all {
+      sessions.keys().contains(browser),
       sessions.get(browser).keys().contains(account),
       sessions' = sessions.put(browser, logoutAccount(sessions.get(browser), account)),
       accounts' = accounts,
@@ -896,7 +897,7 @@ module session {
   
   // id_token_hint と異なるアカウントがログインし、prompt=none ではないリクエストが login_required で失敗する
   val reachHintMismatch = requests.keys().exists(request => match requests.get(request).idTokenHint {
-    | Option_AccountId_Some(hinted) => ((not(requests.get(request).prompts.contains(Prompt_None)) and failedOperations.exists(failedOperation => ((failedOperation.request == request) and sessions.get(failedOperation.browser).keys().exists(account => (account != hinted))))) and (match requests.get(request).state {
+    | Option_AccountId_Some(hinted) => ((not(requests.get(request).prompts.contains(Prompt_None)) and failedOperations.exists(failedOperation => ((failedOperation.request == request) and (if (sessions.keys().contains(failedOperation.browser)) sessions.get(failedOperation.browser) else Map()).keys().exists(account => (account != hinted))))) and (match requests.get(request).state {
         | RequestState_Pending(_) => false
         | RequestState_Issued(_) => false
         | RequestState_Failed(failure) => match failure {

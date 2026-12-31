@@ -25,6 +25,7 @@ const registrationSecret = "browser-3".padEnd(43, "x");
 const interact = (screen: Value, refusal: Value = none): Value => tag("Interact", record({ client: "c1", screen, refusal }));
 const errorPage = (reason: string): Value => tag("ShowError", record({ status: 400, reason: tag(reason) }));
 const login = tag("Login", tag("AnyAccount"));
+const loginAgain = tag("Login", tag("Required", "a1"));
 const consent = tag("Consent", record({ account: some("a1"), scopes: set("openid") }));
 const started = (page: Value, requestCookie: Value = none): Value => record({ page, requestCookie });
 const signedIn = (page: Value, loginCookie: Value = none): Value => record({ page, loginCookie });
@@ -35,6 +36,12 @@ type Expectation =
   | { readonly tag: "Applied"; readonly response: Value }
   | { readonly tag: "Refused"; readonly error: string; readonly response: Value }
   | { readonly tag: "NotApplicable"; readonly response: Value };
+
+const stateIn = (outcome: Value): Value => {
+  const payload = typeof outcome === "object" && "kind" in outcome && outcome.kind === "variant" && outcome.tag === "Applied" ? outcome.payload : undefined;
+  if (payload === undefined) throw new Error(`状態を変えない結果です: ${key(outcome)}`);
+  return payload;
+};
 
 export const responseScenarioOf = (m: Module): readonly ResponseStep[] => {
   const steps: ResponseStep[] = [];
@@ -62,6 +69,13 @@ export const responseScenarioOf = (m: Module): readonly ResponseStep[] => {
           ? tag("Refused", record({ error: tag(expectation.error), response: expectation.response }))
           : tag("NotApplicable", expectation.response);
     steps.push({ label, fn, args, expected: key(expected) });
+  };
+  const logout = (label: string, browser: Value, account: string): void => {
+    const args = [state, record({ browser, account })];
+    const r = evaluateFn(m, referenceExterns, "logoutAction", args);
+    if (!r.ok) throw new Error(`${label}: ${r.error.message}`);
+    state = stateIn(r.value);
+    steps.push({ label, fn: "logoutAction", args, expected: key(tag("Applied", state)) });
   };
   const start = {
     rid: "r1", browser: "b1", client: "c1", uri, raw: "", maxAge: none, hint: none, challenge: some(challenge), nonce: some("n-0S6_WzA2Mj"),
@@ -97,5 +111,21 @@ export const responseScenarioOf = (m: Module): readonly ResponseStep[] => {
   step("prompt=create の開始は、新規登録の画面を返す", "startRequestAction", registering, { tag: "Applied", response: started(interact(tag("Create")), some(requestSecret)) });
   step("新規登録すると、同意の画面と、新しい Cookie の値を返す", "registerAction", registration, { tag: "Applied", response: signedIn(interact(registered), some(registrationSecret)) });
   step("同じ秘密の値で新規登録を呼び直すと、拒否し、同意の画面と、新しい Cookie の値を返す", "registerAction", registration, { tag: "Refused", error: "NotNextOperation", response: signedIn(interact(registered, some(tag("NotNextOperation"))), some(registrationSecret)) });
+  const relogin = { ...start, raw: "login" };
+  const afterLogout = "browser-4".padEnd(43, "x");
+  const logoutRetried = { rid: "r4", actor: digestOf(registrationSecret), presented, account: "a1", browserSecret: afterLogout };
+  step("prompt=login の開始は、ログインの画面を返す", "startRequestAction", { ...relogin, rid: "r4" }, { tag: "Applied", response: started(interact(login), some(requestSecret)) });
+  step("prompt=login のログインは、発行の完了の要求と、新しい Cookie の値を返す", "loginAction", logoutRetried, { tag: "Applied", response: signedIn(tag("Complete"), some(afterLogout)) });
+  logout("新しい値で1つ目のアカウントがログアウトする", digestOf(afterLogout), "a1");
+  logout("新しい値で2つ目のアカウントがログアウトする", digestOf(afterLogout), "a2");
+  step("ログアウトの後に届いた同じログインは適用せず、Cookie の値を返さない", "loginAction", logoutRetried, { tag: "NotApplicable", response: signedIn(interact(loginAgain)) });
+  const first = "browser-5".padEnd(43, "x");
+  const second = "browser-6".padEnd(43, "x");
+  const firstLogin = { rid: "r5", actor: digestOf(afterLogout), presented, account: "a1", browserSecret: first };
+  step("別の prompt=login の開始は、ログインの画面を返す", "startRequestAction", { ...relogin, browser: digestOf(afterLogout), rid: "r5" }, { tag: "Applied", response: started(interact(login), some(requestSecret)) });
+  step("先のログインは、発行の完了の要求と、新しい Cookie の値を返す", "loginAction", firstLogin, { tag: "Applied", response: signedIn(tag("Complete"), some(first)) });
+  step("ログイン済みの値からの prompt=login の開始は、アカウントを候補にしたログインの画面を返す", "startRequestAction", { ...relogin, browser: digestOf(first), rid: "r6" }, { tag: "Applied", response: started(interact(tag("Login", tag("Suggested", "a1"))), some(requestSecret)) });
+  step("次のログインは、発行の完了の要求と、さらに新しい Cookie の値を返す", "loginAction", { ...firstLogin, rid: "r6", actor: digestOf(first), browserSecret: second }, { tag: "Applied", response: signedIn(tag("Complete"), some(second)) });
+  step("次のログインの後に届いた先のログインは適用せず、Cookie の値を返さない", "loginAction", firstLogin, { tag: "NotApplicable", response: signedIn(interact(loginAgain)) });
   return steps;
 };

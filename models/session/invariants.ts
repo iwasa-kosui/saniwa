@@ -55,6 +55,8 @@ import {
   replayed,
   requests,
   sessions,
+  sessionOf,
+  emptiedCookies,
   settings,
   submissions,
   tokens,
@@ -721,7 +723,8 @@ const carriesOver = (rid: RequestIdX, operation: OperationX, account: AccountX, 
         .and(next.at(renewed).has(account))
         .and(previous.keys().forall("kept", (kept) =>
           next.at(renewed).has(kept).and(kept.neq(account).implies(next.at(renewed).at(kept).eq(previous.at(kept))))))
-        .and(browserIds.forall("other", (other) => other.neq(actor).and(other.neq(renewed)).implies(next.at(other).eq(sessions.at(other)))));
+        .and(browserIds.forall("other", (other) => other.neq(actor).and(other.neq(renewed)).implies(
+          ifElse(sessions.has(other), next.has(other).and(next.at(other).eq(sessions.at(other))), next.has(other).not()))));
     }),
     Err: () => bool(true),
   });
@@ -742,6 +745,16 @@ export const renewalKeepsAccounts = invariant(
       requests.keys().forall("request", (rid) => accountIds.forall("account", (account) =>
         carriesOver(rid, Operation.of("Login"), account, actor, renewed)
           .and(carriesOver(rid, Operation.of("Create"), account, actor, renewed))))))),
+);
+
+export const emptiedCookieStaysEmpty = invariant(
+  "emptiedCookieStaysEmpty",
+  {
+    id: "session/invariant/emptied-cookie-stays-empty",
+    title: "ログイン、新規登録、ログアウトで一度空になった Cookie の値は、その後ログインを持たない",
+    basis: [byDecision(dc.renewedLoginCookie)],
+  },
+  emptiedCookies.forall("emptied", (emptied) => sessionOf(emptied).keys().size().eq(int(0))),
 );
 
 const browserSecretValues = setLit(BrowserSecret, ...browserRepresentatives.map(([, value]) => BrowserSecret.lit(value)));
@@ -1388,7 +1401,7 @@ export const reachHintMismatch = reach(
         requests.at(rid).get("prompts").contains(Prompt.of("None")).not()
           .and(failedOperations.exists("failedOperation", (failed) =>
             failed.get("request").eq(rid)
-              .and(sessions.at(failed.get("browser")).keys().exists("account", (account) => account.neq(hinted)))))
+              .and(sessionOf(failed.get("browser")).keys().exists("account", (account) => account.neq(hinted)))))
           .and(
             matchSum(requests.at(rid).get("state"), {
               Pending: () => bool(false),
@@ -1467,7 +1480,7 @@ export const reachLogoutMidway = reach(
     matchSum(requests.at(rid).get("state"), {
       Pending: arm("pending", (pending) =>
         matchOption(pending.get("selected"), {
-          Some: arm("account", (account) => browserIds.forall("browser", (browser) => sessions.at(browser).has(account).not())),
+          Some: arm("account", (account) => browserIds.forall("browser", (browser) => sessionOf(browser).has(account).not())),
           None: () => bool(false),
         })),
       Issued: () => bool(false),
@@ -1509,7 +1522,7 @@ export const reachSignedInIssuance = reach(
 export const invariants = [
   consentRequired, loginPromptHonored, selectPromptHonored, consentPromptHonored, createPromptHonored,
   nonePendingNever, maxAgeHonored, hintHonored, sessionAtIssuance, authTimeCoversRequestLogin, foreignBrowserDenied, foreignResponseFixed,
-  requestCookieMatchesRequest, renewalKeepsAccounts, loginCookieMatchesSession, operationProgresses, singleExchange,
+  requestCookieMatchesRequest, renewalKeepsAccounts, emptiedCookieStaysEmpty, loginCookieMatchesSession, operationProgresses, singleExchange,
   replayRevokesTokens, exchangeBound, maxAgeZeroAuthenticated, conflictRejected, invalidDestinationNotRedirected,
   redirectUriAllowed, webSecureScheme, portVariesOnlyForNativeLoopback, grantAuthenticated, revokedOnlyByAuthenticated, revokedOnlyByIssuedClient,
   pkceEnforced, idTokenBound, unsupportedParametersRejected, authorizationResponseBound,

@@ -41,7 +41,7 @@ import {
   requestObjectChoices,
   responseTypeChoices,
   scopeChoices,
-  sessions,
+  sessionOf,
   uriChoices,
 } from "./world.ts";
 
@@ -127,21 +127,21 @@ export const attackerCookieNeverSignsInVictim = invariant(
       byDecision(renewedLoginCookie),
     ],
   },
-  cookieAttacker.own.knownCookies.forall("cookie", (cookie) => sessions.at(cookie).has(victim).not()),
+  cookieAttacker.own.knownCookies.forall("cookie", (cookie) => sessionOf(cookie).has(victim).not()),
 );
 
 export const reachVictimSignsInWithPlantedCookie = reach(
   "reachVictimSignsInWithPlantedCookie",
   "被害者が、攻撃者の知る Cookie の値を持ったままログインし、値が替わる",
   renewedCookies.exists("renewal", (renewal) =>
-    cookieAttacker.own.knownCookies.contains(renewal.get("previous")).and(sessions.at(renewal.get("renewed")).has(victim))),
+    cookieAttacker.own.knownCookies.contains(renewal.get("previous")).and(sessionOf(renewal.get("renewed")).has(victim))),
 );
 
 export const reachVictimLoginBesideAttacker = reach(
   "reachVictimLoginBesideAttacker",
   "攻撃者が Cookie を知っている状態で、被害者がログインする",
   cookieAttacker.own.knownCookies.size().gt(int(0))
-    .and(browserIds.exists("browser", (id) => sessions.at(id).has(victim))),
+    .and(browserIds.exists("browser", (id) => sessionOf(id).has(victim))),
 );
 
 export const cookieAttackerActions = [obtainCookie, authorizeWithKnownCookie] as const;

@@ -921,15 +921,15 @@ module session {
   // ブラウザのログインセッションからアカウントを外す
   pure def logoutAccount(session: (AccountId -> int), account: AccountId): (AccountId -> int) = session.keys().exclude(Set(account)).mapBy(kept => session.get(kept))
   
-  // ログインと新規登録で、ログイン状態の Cookie の値を替えられるか判定する。移し先が今の値と異なり、移し先にログインが無いときだけ替えられる
+  // ログインと新規登録で、ログイン状態の Cookie の値を替えられるか判定する。移し先が今の値と異なり、sessions に移し先のキーが無いときだけ替えられる。空になった値はキーが残るため、移し先にできない
   // 制約 session/login-cookie/renewed-value: 替えた後の値は、今の値と異なる
   //   出典: owasp-asvs/session/renew-on-authentication OWASP Application Security Verification Standard 7.2.4 (語なし)
   //   出典: saniwa/request/renew-login-cookie 設計判断
-  // 制約 session/login-cookie/unused-value: 替えた後の値は、どのアカウントのログインも持たない
+  // 制約 session/login-cookie/unused-value: 替えた後の値は、ログイン状態のキーが無い値である
   //   出典: saniwa/request/renew-login-cookie 設計判断
-  pure def renewable(current: BrowserId, renewed: BrowserId, sessions: (BrowserId -> (AccountId -> int))): bool = ((renewed != current) and (if (sessions.keys().contains(renewed)) (sessions.get(renewed).keys().size() == 0) else true))
+  pure def renewable(current: BrowserId, renewed: BrowserId, sessions: (BrowserId -> (AccountId -> int))): bool = ((renewed != current) and not(sessions.keys().contains(renewed)))
   
-  // ログイン状態を、今の値から新しい値に移す。新しい値は session を持ち、今の値は空になる
+  // ログイン状態を、今の値から新しい値に移す。新しい値は session を持ち、今の値は空になる。今の値のキーは、使用済みの値と分かるように残す
   pure def renewSessions(sessions: (BrowserId -> (AccountId -> int)), current: BrowserId, renewed: BrowserId, session: (AccountId -> int)): (BrowserId -> (AccountId -> int)) = sessions.put(current, Map()).put(renewed, session)
   
   // リクエストの状態から完了した操作の集合を取り出す
@@ -1377,6 +1377,7 @@ module session {
   var clientLogins: Set[ClientLogin]
   var failedOperations: Set[FailedOperation]
   var renewedCookies: Set[RenewedCookie]
+  var emptiedCookies: Set[BrowserId]
   var browserJar: Option_BrowserId
   var browserRequestJar: (RequestId -> RequestBindingId)
   var browserTabs: (TabId -> TabState)
@@ -1389,7 +1390,7 @@ module session {
     nondet initialCookie = initialCookies.oneOf()
     all {
       accounts' = if ((scenario >= 2)) Set("a1", "a2") else Set("a1"),
-      sessions' = browserIds.mapBy(browser => if (((browser == "b1") and (scenario >= 1))) if ((scenario == 2)) Map(("a1", 0), ("a2", 0)) else Map(("a1", 0)) else if (((browser == "b2") and (scenario == 5))) Map(("a2", 0)) else Map()),
+      sessions' = browserIds.filter(candidate => (((candidate == "b1") and (scenario >= 1)) or ((candidate == "b2") and (scenario == 5)))).mapBy(browser => if ((browser == "b2")) Map(("a2", 0)) else if ((scenario == 2)) Map(("a1", 0), ("a2", 0)) else Map(("a1", 0))),
       consents' = if ((scenario == 1)) Set({ account: "a1", client: "c1", scope: "scope_token_openid" }) else if ((scenario == 2)) Set({ account: "a1", client: "c1", scope: "scope_token_openid" }, { account: "a2", client: "c1", scope: "scope_token_openid" }) else if ((scenario == 4)) Set({ account: "a1", client: "c1", scope: "scope_token_openid" }, { account: "a1", client: "c2", scope: "scope_token_openid" }, { account: "a1", client: "c3", scope: "scope_token_openid" }, { account: "a1", client: "c4", scope: "scope_token_openid" }) else if ((scenario == 5)) Set({ account: "a1", client: "c1", scope: "scope_token_openid" }, { account: "a2", client: "c1", scope: "scope_token_openid" }, { account: "a1", client: "c2", scope: "scope_token_openid" }, { account: "a2", client: "c2", scope: "scope_token_openid" }, { account: "a1", client: "c4", scope: "scope_token_openid" }, { account: "a2", client: "c4", scope: "scope_token_openid" }) else Set(),
       requests' = Map(),
       codes' = Map(),
@@ -1408,6 +1409,7 @@ module session {
       clientLogins' = Set(),
       failedOperations' = Set(),
       renewedCookies' = Set(),
+      emptiedCookies' = Set(),
       browserJar' = initialCookie,
       browserRequestJar' = Map(),
       browserTabs' = tabIds.mapBy(tab => TabState_Unopened),
@@ -1440,6 +1442,7 @@ module session {
       clientLogins' = clientLogins,
       failedOperations' = failedOperations,
       renewedCookies' = renewedCookies,
+      emptiedCookies' = emptiedCookies,
       browserJar' = browserJar,
       browserRequestJar' = browserRequestJar,
       browserTabs' = browserTabs,
@@ -1499,6 +1502,7 @@ module session {
           clientLogins' = clientLogins,
           failedOperations' = failedOperations,
           renewedCookies' = renewedCookies,
+          emptiedCookies' = emptiedCookies,
           browserJar' = browserJar,
           browserRequestJar' = browserRequestJar,
           browserTabs' = browserTabs,
@@ -1524,6 +1528,7 @@ module session {
           clientLogins' = clientLogins,
           failedOperations' = failedOperations,
           renewedCookies' = renewedCookies,
+          emptiedCookies' = emptiedCookies,
           browserJar' = browserJar,
           browserRequestJar' = browserRequestJar,
           browserTabs' = browserTabs,
@@ -1569,6 +1574,7 @@ module session {
           attackerGrants' = attackerGrants,
           clientLogins' = clientLogins,
           renewedCookies' = renewedCookies,
+          emptiedCookies' = emptiedCookies,
           browserJar' = browserJar,
           browserRequestJar' = browserRequestJar,
           browserTabs' = browserTabs,
@@ -1597,6 +1603,7 @@ module session {
           clientLogins' = clientLogins,
           failedOperations' = failedOperations,
           renewedCookies' = renewedCookies,
+          emptiedCookies' = emptiedCookies,
           browserJar' = browserJar,
           browserRequestJar' = browserRequestJar,
           browserTabs' = browserTabs,
@@ -1632,6 +1639,7 @@ module session {
             | RequestState_Failed(_) => failedOperations.union(Set({ request: rid, browser: renewed, presented: presented }))
           },
           renewedCookies' = renewedCookies.union(Set({ previous: actor, renewed: renewed })),
+          emptiedCookies' = emptiedCookies.union(Set(actor)),
           codes' = codes,
           tokens' = tokens,
           clock' = clock,
@@ -1673,6 +1681,7 @@ module session {
           clientLogins' = clientLogins,
           failedOperations' = failedOperations,
           renewedCookies' = renewedCookies,
+          emptiedCookies' = emptiedCookies,
           browserJar' = browserJar,
           browserRequestJar' = browserRequestJar,
           browserTabs' = browserTabs,
@@ -1718,6 +1727,7 @@ module session {
           attackerGrants' = attackerGrants,
           clientLogins' = clientLogins,
           renewedCookies' = renewedCookies,
+          emptiedCookies' = emptiedCookies,
           browserJar' = browserJar,
           browserRequestJar' = browserRequestJar,
           browserTabs' = browserTabs,
@@ -1746,6 +1756,7 @@ module session {
           clientLogins' = clientLogins,
           failedOperations' = failedOperations,
           renewedCookies' = renewedCookies,
+          emptiedCookies' = emptiedCookies,
           browserJar' = browserJar,
           browserRequestJar' = browserRequestJar,
           browserTabs' = browserTabs,
@@ -1781,6 +1792,7 @@ module session {
             | RequestState_Failed(_) => failedOperations.union(Set({ request: rid, browser: renewed, presented: presented }))
           },
           renewedCookies' = renewedCookies.union(Set({ previous: actor, renewed: renewed })),
+          emptiedCookies' = emptiedCookies.union(Set(actor)),
           codes' = codes,
           tokens' = tokens,
           clock' = clock,
@@ -1822,6 +1834,7 @@ module session {
           clientLogins' = clientLogins,
           failedOperations' = failedOperations,
           renewedCookies' = renewedCookies,
+          emptiedCookies' = emptiedCookies,
           browserJar' = browserJar,
           browserRequestJar' = browserRequestJar,
           browserTabs' = browserTabs,
@@ -1861,6 +1874,7 @@ module session {
           clientLogins' = clientLogins,
           failedOperations' = failedOperations,
           renewedCookies' = renewedCookies,
+          emptiedCookies' = emptiedCookies,
           browserJar' = browserJar,
           browserRequestJar' = browserRequestJar,
           browserTabs' = browserTabs,
@@ -1889,6 +1903,7 @@ module session {
           clientLogins' = clientLogins,
           failedOperations' = failedOperations,
           renewedCookies' = renewedCookies,
+          emptiedCookies' = emptiedCookies,
           browserJar' = browserJar,
           browserRequestJar' = browserRequestJar,
           browserTabs' = browserTabs,
@@ -1934,6 +1949,7 @@ module session {
               clientLogins' = clientLogins,
               failedOperations' = failedOperations,
               renewedCookies' = renewedCookies,
+              emptiedCookies' = emptiedCookies,
               browserJar' = browserJar,
               browserRequestJar' = browserRequestJar,
               browserTabs' = browserTabs,
@@ -1962,6 +1978,7 @@ module session {
               clientLogins' = clientLogins,
               failedOperations' = failedOperations,
               renewedCookies' = renewedCookies,
+              emptiedCookies' = emptiedCookies,
               browserJar' = browserJar,
               browserRequestJar' = browserRequestJar,
               browserTabs' = browserTabs,
@@ -1992,6 +2009,7 @@ module session {
           clientLogins' = clientLogins,
           failedOperations' = failedOperations,
           renewedCookies' = renewedCookies,
+          emptiedCookies' = emptiedCookies,
           browserJar' = browserJar,
           browserRequestJar' = browserRequestJar,
           browserTabs' = browserTabs,
@@ -2002,13 +2020,15 @@ module session {
     }
   }
   
-  // ブラウザのアカウントがログアウトする。操作の途中を含む
+  // ブラウザのアカウントがログアウトする。操作の途中を含む。NotApplicable は、ログアウトが完了したことを意味しない
   action logoutAction = {
     nondet browser = browserIds.oneOf()
     nondet account = accountIds.oneOf()
     all {
+      sessions.keys().contains(browser),
       sessions.get(browser).keys().contains(account),
       sessions' = sessions.put(browser, logoutAccount(sessions.get(browser), account)),
+      emptiedCookies' = if ((logoutAccount(sessions.get(browser), account).keys().size() == 0)) emptiedCookies.union(Set(browser)) else emptiedCookies,
       accounts' = accounts,
       consents' = consents,
       requests' = requests,
@@ -2071,6 +2091,7 @@ module session {
           clientLogins' = clientLogins,
           failedOperations' = failedOperations,
           renewedCookies' = renewedCookies,
+          emptiedCookies' = emptiedCookies,
           browserJar' = browserJar,
           browserRequestJar' = browserRequestJar,
           browserTabs' = browserTabs,
@@ -2100,6 +2121,7 @@ module session {
               clientLogins' = clientLogins,
               failedOperations' = failedOperations,
               renewedCookies' = renewedCookies,
+              emptiedCookies' = emptiedCookies,
               browserJar' = browserJar,
               browserRequestJar' = browserRequestJar,
               browserTabs' = browserTabs,
@@ -2127,6 +2149,7 @@ module session {
               clientLogins' = clientLogins,
               failedOperations' = failedOperations,
               renewedCookies' = renewedCookies,
+              emptiedCookies' = emptiedCookies,
               browserJar' = browserJar,
               browserRequestJar' = browserRequestJar,
               browserTabs' = browserTabs,
@@ -2153,6 +2176,7 @@ module session {
               clientLogins' = clientLogins,
               failedOperations' = failedOperations,
               renewedCookies' = renewedCookies,
+              emptiedCookies' = emptiedCookies,
               browserJar' = browserJar,
               browserRequestJar' = browserRequestJar,
               browserTabs' = browserTabs,
@@ -2191,6 +2215,7 @@ module session {
       clientLogins' = clientLogins,
       failedOperations' = failedOperations,
       renewedCookies' = renewedCookies,
+      emptiedCookies' = emptiedCookies,
       browserJar' = browserJar,
       browserRequestJar' = browserRequestJar,
       browserTabs' = browserTabs,
@@ -2225,6 +2250,7 @@ module session {
       clientLogins' = clientLogins,
       failedOperations' = failedOperations,
       renewedCookies' = renewedCookies,
+      emptiedCookies' = emptiedCookies,
       browserJar' = browserJar,
       browserRequestJar' = browserRequestJar,
       browserTabs' = browserTabs,
@@ -2269,6 +2295,7 @@ module session {
           clientLogins' = clientLogins,
           failedOperations' = failedOperations,
           renewedCookies' = renewedCookies,
+          emptiedCookies' = emptiedCookies,
           browserJar' = browserJar,
           browserRequestJar' = browserRequestJar,
           browserTabs' = browserTabs,
@@ -2298,6 +2325,7 @@ module session {
               clientLogins' = clientLogins,
               failedOperations' = failedOperations,
               renewedCookies' = renewedCookies,
+              emptiedCookies' = emptiedCookies,
               browserJar' = browserJar,
               browserRequestJar' = browserRequestJar,
               browserTabs' = browserTabs,
@@ -2325,6 +2353,7 @@ module session {
               clientLogins' = clientLogins,
               failedOperations' = failedOperations,
               renewedCookies' = renewedCookies,
+              emptiedCookies' = emptiedCookies,
               browserJar' = browserJar,
               browserRequestJar' = browserRequestJar,
               browserTabs' = browserTabs,
@@ -2351,6 +2380,7 @@ module session {
               clientLogins' = clientLogins,
               failedOperations' = failedOperations,
               renewedCookies' = renewedCookies,
+              emptiedCookies' = emptiedCookies,
               browserJar' = browserJar,
               browserRequestJar' = browserRequestJar,
               browserTabs' = browserTabs,
@@ -2404,6 +2434,7 @@ module session {
           attackerGrants' = attackerGrants,
           failedOperations' = failedOperations,
           renewedCookies' = renewedCookies,
+          emptiedCookies' = emptiedCookies,
           browserJar' = browserJar,
           browserRequestJar' = browserRequestJar,
           browserTabs' = browserTabs,
@@ -2433,6 +2464,7 @@ module session {
               clientLogins' = clientLogins,
               failedOperations' = failedOperations,
               renewedCookies' = renewedCookies,
+              emptiedCookies' = emptiedCookies,
               browserJar' = browserJar,
               browserRequestJar' = browserRequestJar,
               browserTabs' = browserTabs,
@@ -2460,6 +2492,7 @@ module session {
               clientLogins' = clientLogins,
               failedOperations' = failedOperations,
               renewedCookies' = renewedCookies,
+              emptiedCookies' = emptiedCookies,
               browserJar' = browserJar,
               browserRequestJar' = browserRequestJar,
               browserTabs' = browserTabs,
@@ -2486,6 +2519,7 @@ module session {
               clientLogins' = clientLogins,
               failedOperations' = failedOperations,
               renewedCookies' = renewedCookies,
+              emptiedCookies' = emptiedCookies,
               browserJar' = browserJar,
               browserRequestJar' = browserRequestJar,
               browserTabs' = browserTabs,
@@ -2528,6 +2562,7 @@ module session {
       clientLogins' = clientLogins,
       failedOperations' = failedOperations,
       renewedCookies' = renewedCookies,
+      emptiedCookies' = emptiedCookies,
       browserJar' = browserJar,
       browserRequestJar' = browserRequestJar,
       browserTabs' = browserTabs,
@@ -2590,7 +2625,7 @@ module session {
       (browserTabs.get(tab) == TabState_Unopened),
       match request.cookie {
         | Option_BrowserId_Some(_) => true
-        | Option_BrowserId_None => (((sessions.get(browserId).keys().size() == 0) and submissions.keys().forall(earlier => (submissions.get(earlier).browser != browserId))) and renewedCookies.forall(renewal => ((renewal.previous != browserId) and (renewal.renewed != browserId))))
+        | Option_BrowserId_None => ((not(sessions.keys().contains(browserId)) and submissions.keys().forall(earlier => (submissions.get(earlier).browser != browserId))) and renewedCookies.forall(renewal => ((renewal.previous != browserId) and (renewal.renewed != browserId))))
       },
       match started.request.state {
         | RequestState_Pending(_) => true
@@ -2621,6 +2656,7 @@ module session {
           clientLogins' = clientLogins,
           failedOperations' = failedOperations,
           renewedCookies' = renewedCookies,
+          emptiedCookies' = emptiedCookies,
           browserJar' = browserJar,
           browserRequestJar' = browserRequestJar,
           attackerKnownCookies' = attackerKnownCookies,
@@ -2646,6 +2682,7 @@ module session {
           clientLogins' = clientLogins,
           failedOperations' = failedOperations,
           renewedCookies' = renewedCookies,
+          emptiedCookies' = emptiedCookies,
           browserJar' = browserJar,
           browserRequestJar' = browserRequestJar,
           attackerKnownCookies' = attackerKnownCookies,
@@ -2696,6 +2733,7 @@ module session {
           clientLogins' = clientLogins,
           failedOperations' = failedOperations,
           renewedCookies' = renewedCookies,
+          emptiedCookies' = emptiedCookies,
           attackerKnownCookies' = attackerKnownCookies,
           attackerCompletedCookies' = attackerCompletedCookies,
         }
@@ -2721,6 +2759,7 @@ module session {
           clientLogins' = clientLogins,
           failedOperations' = failedOperations,
           renewedCookies' = renewedCookies,
+          emptiedCookies' = emptiedCookies,
           browserJar' = browserJar,
           browserRequestJar' = browserRequestJar,
           browserTabs' = browserTabs,
@@ -2749,6 +2788,7 @@ module session {
           clientLogins' = clientLogins,
           failedOperations' = failedOperations,
           renewedCookies' = renewedCookies,
+          emptiedCookies' = emptiedCookies,
           browserJar' = browserJar,
           browserRequestJar' = browserRequestJar,
           browserTabs' = browserTabs,
@@ -2777,6 +2817,7 @@ module session {
           clientLogins' = clientLogins,
           failedOperations' = failedOperations,
           renewedCookies' = renewedCookies,
+          emptiedCookies' = emptiedCookies,
           browserJar' = browserJar,
           browserRequestJar' = browserRequestJar,
           browserTabs' = browserTabs,
@@ -2805,6 +2846,7 @@ module session {
           clientLogins' = clientLogins,
           failedOperations' = failedOperations,
           renewedCookies' = renewedCookies,
+          emptiedCookies' = emptiedCookies,
           browserJar' = browserJar,
           browserRequestJar' = browserRequestJar,
           browserTabs' = browserTabs,
@@ -2833,6 +2875,7 @@ module session {
           clientLogins' = clientLogins,
           failedOperations' = failedOperations,
           renewedCookies' = renewedCookies,
+          emptiedCookies' = emptiedCookies,
           browserJar' = browserJar,
           browserRequestJar' = browserRequestJar,
           browserTabs' = browserTabs,
@@ -2907,6 +2950,7 @@ module session {
             | RequestState_Failed(_) => failedOperations.union(Set({ request: request.request, browser: renewed, presented: request.requestCookie }))
           },
           renewedCookies' = renewedCookies.union(Set({ previous: request.cookie, renewed: renewed })),
+          emptiedCookies' = emptiedCookies.union(Set(request.cookie)),
           browserTabs' = browserTabs.put(tab, TabState_Awaiting(response)),
           codes' = codes,
           tokens' = tokens,
@@ -2948,6 +2992,7 @@ module session {
           clientLogins' = clientLogins,
           failedOperations' = failedOperations,
           renewedCookies' = renewedCookies,
+          emptiedCookies' = emptiedCookies,
           browserJar' = browserJar,
           browserRequestJar' = browserRequestJar,
           attackerKnownCookies' = attackerKnownCookies,
@@ -3043,6 +3088,7 @@ module session {
           attackerGrants' = attackerGrants,
           clientLogins' = clientLogins,
           renewedCookies' = renewedCookies,
+          emptiedCookies' = emptiedCookies,
           browserJar' = browserJar,
           browserRequestJar' = browserRequestJar,
           attackerKnownCookies' = attackerKnownCookies,
@@ -3070,6 +3116,7 @@ module session {
           clientLogins' = clientLogins,
           failedOperations' = failedOperations,
           renewedCookies' = renewedCookies,
+          emptiedCookies' = emptiedCookies,
           browserJar' = browserJar,
           browserRequestJar' = browserRequestJar,
           attackerKnownCookies' = attackerKnownCookies,
@@ -3150,6 +3197,7 @@ module session {
               clientLogins' = clientLogins,
               failedOperations' = failedOperations,
               renewedCookies' = renewedCookies,
+              emptiedCookies' = emptiedCookies,
               browserJar' = browserJar,
               browserRequestJar' = browserRequestJar,
               attackerKnownCookies' = attackerKnownCookies,
@@ -3178,6 +3226,7 @@ module session {
               clientLogins' = clientLogins,
               failedOperations' = failedOperations,
               renewedCookies' = renewedCookies,
+              emptiedCookies' = emptiedCookies,
               browserJar' = browserJar,
               browserRequestJar' = browserRequestJar,
               attackerKnownCookies' = attackerKnownCookies,
@@ -3207,6 +3256,7 @@ module session {
           clientLogins' = clientLogins,
           failedOperations' = failedOperations,
           renewedCookies' = renewedCookies,
+          emptiedCookies' = emptiedCookies,
           browserJar' = browserJar,
           browserRequestJar' = browserRequestJar,
           attackerKnownCookies' = attackerKnownCookies,
@@ -3268,7 +3318,7 @@ module session {
     all {
       match request.cookie {
         | Option_BrowserId_Some(_) => true
-        | Option_BrowserId_None => (((sessions.get(browserId).keys().size() == 0) and submissions.keys().forall(earlier => (submissions.get(earlier).browser != browserId))) and renewedCookies.forall(renewal => ((renewal.previous != browserId) and (renewal.renewed != browserId))))
+        | Option_BrowserId_None => ((not(sessions.keys().contains(browserId)) and submissions.keys().forall(earlier => (submissions.get(earlier).browser != browserId))) and renewedCookies.forall(renewal => ((renewal.previous != browserId) and (renewal.renewed != browserId))))
       },
       match started.request.state {
         | RequestState_Pending(_) => true
@@ -3302,6 +3352,7 @@ module session {
           clientLogins' = clientLogins,
           failedOperations' = failedOperations,
           renewedCookies' = renewedCookies,
+          emptiedCookies' = emptiedCookies,
           browserJar' = browserJar,
           browserRequestJar' = browserRequestJar,
           browserTabs' = browserTabs,
@@ -3330,6 +3381,7 @@ module session {
           clientLogins' = clientLogins,
           failedOperations' = failedOperations,
           renewedCookies' = renewedCookies,
+          emptiedCookies' = emptiedCookies,
           browserJar' = browserJar,
           browserRequestJar' = browserRequestJar,
           browserTabs' = browserTabs,
@@ -3392,7 +3444,7 @@ module session {
     all {
       match request.cookie {
         | Option_BrowserId_Some(_) => true
-        | Option_BrowserId_None => (((sessions.get(browserId).keys().size() == 0) and submissions.keys().forall(earlier => (submissions.get(earlier).browser != browserId))) and renewedCookies.forall(renewal => ((renewal.previous != browserId) and (renewal.renewed != browserId))))
+        | Option_BrowserId_None => ((not(sessions.keys().contains(browserId)) and submissions.keys().forall(earlier => (submissions.get(earlier).browser != browserId))) and renewedCookies.forall(renewal => ((renewal.previous != browserId) and (renewal.renewed != browserId))))
       },
       match started.request.state {
         | RequestState_Pending(_) => true
@@ -3429,6 +3481,7 @@ module session {
           clientLogins' = clientLogins,
           failedOperations' = failedOperations,
           renewedCookies' = renewedCookies,
+          emptiedCookies' = emptiedCookies,
           browserJar' = browserJar,
           browserRequestJar' = browserRequestJar,
           browserTabs' = browserTabs,
@@ -3460,6 +3513,7 @@ module session {
           clientLogins' = clientLogins,
           failedOperations' = failedOperations,
           renewedCookies' = renewedCookies,
+          emptiedCookies' = emptiedCookies,
           browserJar' = browserJar,
           browserRequestJar' = browserRequestJar,
           browserTabs' = browserTabs,
@@ -3494,6 +3548,7 @@ module session {
       clientLogins' = clientLogins,
       failedOperations' = failedOperations,
       renewedCookies' = renewedCookies,
+      emptiedCookies' = emptiedCookies,
       browserRequestJar' = browserRequestJar,
       browserTabs' = browserTabs,
       attackerKnownCookies' = attackerKnownCookies,
@@ -3632,12 +3687,16 @@ module session {
   //   出典: owasp-asvs/session/renew-on-authentication OWASP Application Security Verification Standard 7.2.4 (語なし)
   //   出典: saniwa/request/carry-accounts-on-renewal 設計判断
   val renewalKeepsAccounts = browserIds.forall(actor => browserIds.forall(renewed => (renewable(actor, renewed, sessions) implies requests.keys().forall(request => accountIds.forall(account => ((match (if ((Operation_Login == Operation_Create)) registerAccount(requests.get(request), Option_RequestBindingId_Some(requests.get(request).binding), account, { accounts: accounts, session: if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), consents: consents }, clock) else if ((Operation_Login == Operation_SelectAccount)) selectAccount(requests.get(request), Option_RequestBindingId_Some(requests.get(request).binding), account, { accounts: accounts, session: if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), consents: consents }, clock) else if ((Operation_Login == Operation_Login)) loginAccount(requests.get(request), Option_RequestBindingId_Some(requests.get(request).binding), account, { accounts: accounts, session: if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), consents: consents }, clock) else giveConsent(requests.get(request), Option_RequestBindingId_Some(requests.get(request).binding), account, { accounts: accounts, session: if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), consents: consents }, clock)) {
-    | Result_Advance_Refusal_Ok(advance) => ((((renewSessions(sessions, actor, renewed, advance.context.session).get(actor).keys().size() == 0) and renewSessions(sessions, actor, renewed, advance.context.session).get(renewed).keys().contains(account)) and { accounts: accounts, session: if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), consents: consents }.session.keys().forall(kept => (renewSessions(sessions, actor, renewed, advance.context.session).get(renewed).keys().contains(kept) and ((kept != account) implies (renewSessions(sessions, actor, renewed, advance.context.session).get(renewed).get(kept) == { accounts: accounts, session: if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), consents: consents }.session.get(kept)))))) and browserIds.forall(other => (((other != actor) and (other != renewed)) implies (renewSessions(sessions, actor, renewed, advance.context.session).get(other) == sessions.get(other)))))
+    | Result_Advance_Refusal_Ok(advance) => ((((renewSessions(sessions, actor, renewed, advance.context.session).get(actor).keys().size() == 0) and renewSessions(sessions, actor, renewed, advance.context.session).get(renewed).keys().contains(account)) and { accounts: accounts, session: if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), consents: consents }.session.keys().forall(kept => (renewSessions(sessions, actor, renewed, advance.context.session).get(renewed).keys().contains(kept) and ((kept != account) implies (renewSessions(sessions, actor, renewed, advance.context.session).get(renewed).get(kept) == { accounts: accounts, session: if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), consents: consents }.session.get(kept)))))) and browserIds.forall(other => (((other != actor) and (other != renewed)) implies (if (sessions.keys().contains(other)) (renewSessions(sessions, actor, renewed, advance.context.session).keys().contains(other) and (renewSessions(sessions, actor, renewed, advance.context.session).get(other) == sessions.get(other))) else not(renewSessions(sessions, actor, renewed, advance.context.session).keys().contains(other))))))
     | Result_Advance_Refusal_Err(_) => true
   }) and (match (if ((Operation_Create == Operation_Create)) registerAccount(requests.get(request), Option_RequestBindingId_Some(requests.get(request).binding), account, { accounts: accounts, session: if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), consents: consents }, clock) else if ((Operation_Create == Operation_SelectAccount)) selectAccount(requests.get(request), Option_RequestBindingId_Some(requests.get(request).binding), account, { accounts: accounts, session: if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), consents: consents }, clock) else if ((Operation_Create == Operation_Login)) loginAccount(requests.get(request), Option_RequestBindingId_Some(requests.get(request).binding), account, { accounts: accounts, session: if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), consents: consents }, clock) else giveConsent(requests.get(request), Option_RequestBindingId_Some(requests.get(request).binding), account, { accounts: accounts, session: if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), consents: consents }, clock)) {
-    | Result_Advance_Refusal_Ok(advance) => ((((renewSessions(sessions, actor, renewed, advance.context.session).get(actor).keys().size() == 0) and renewSessions(sessions, actor, renewed, advance.context.session).get(renewed).keys().contains(account)) and { accounts: accounts, session: if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), consents: consents }.session.keys().forall(kept => (renewSessions(sessions, actor, renewed, advance.context.session).get(renewed).keys().contains(kept) and ((kept != account) implies (renewSessions(sessions, actor, renewed, advance.context.session).get(renewed).get(kept) == { accounts: accounts, session: if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), consents: consents }.session.get(kept)))))) and browserIds.forall(other => (((other != actor) and (other != renewed)) implies (renewSessions(sessions, actor, renewed, advance.context.session).get(other) == sessions.get(other)))))
+    | Result_Advance_Refusal_Ok(advance) => ((((renewSessions(sessions, actor, renewed, advance.context.session).get(actor).keys().size() == 0) and renewSessions(sessions, actor, renewed, advance.context.session).get(renewed).keys().contains(account)) and { accounts: accounts, session: if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), consents: consents }.session.keys().forall(kept => (renewSessions(sessions, actor, renewed, advance.context.session).get(renewed).keys().contains(kept) and ((kept != account) implies (renewSessions(sessions, actor, renewed, advance.context.session).get(renewed).get(kept) == { accounts: accounts, session: if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), consents: consents }.session.get(kept)))))) and browserIds.forall(other => (((other != actor) and (other != renewed)) implies (if (sessions.keys().contains(other)) (renewSessions(sessions, actor, renewed, advance.context.session).keys().contains(other) and (renewSessions(sessions, actor, renewed, advance.context.session).get(other) == sessions.get(other))) else not(renewSessions(sessions, actor, renewed, advance.context.session).keys().contains(other))))))
     | Result_Advance_Refusal_Err(_) => true
   })))))))
+  
+  // 制約 session/invariant/emptied-cookie-stays-empty: ログイン、新規登録、ログアウトで一度空になった Cookie の値は、その後ログインを持たない
+  //   出典: saniwa/request/renew-login-cookie 設計判断
+  val emptiedCookieStaysEmpty = emptiedCookies.forall(emptied => ((if (sessions.keys().contains(emptied)) sessions.get(emptied) else Map()).keys().size() == 0))
   
   // 制約 session/invariant/login-cookie-matches-session: ログインと新規登録の応答は、操作が適用されたかによらず、リクエストの Cookie の値が一致し、その値のログイン状態に対象のアカウントがあるときだけ、ログイン状態の Cookie の値を返す
   //   出典: saniwa/response/login-cookie 設計判断
@@ -4100,7 +4159,7 @@ module session {
   //   出典: rfc6265/session/fixation RFC 6265 8.4 (SHOULD)
   //   出典: saniwa/attacker/planted-cookie 設計判断
   //   出典: saniwa/request/renew-login-cookie 設計判断
-  val attackerCookieNeverSignsInVictim = attackerKnownCookies.forall(cookie => not(sessions.get(cookie).keys().contains("a1")))
+  val attackerCookieNeverSignsInVictim = attackerKnownCookies.forall(cookie => not((if (sessions.keys().contains(cookie)) sessions.get(cookie) else Map()).keys().contains("a1")))
   
   val allInvariants = and {
     consentRequired,
@@ -4117,6 +4176,7 @@ module session {
     foreignResponseFixed,
     requestCookieMatchesRequest,
     renewalKeepsAccounts,
+    emptiedCookieStaysEmpty,
     loginCookieMatchesSession,
     operationProgresses,
     singleExchange,
@@ -4224,7 +4284,7 @@ module session {
   
   // id_token_hint と異なるアカウントがログインし、prompt=none ではないリクエストが login_required で失敗する
   val reachHintMismatch = requests.keys().exists(request => match requests.get(request).idTokenHint {
-    | Option_AccountId_Some(hinted) => ((not(requests.get(request).prompts.contains(Prompt_None)) and failedOperations.exists(failedOperation => ((failedOperation.request == request) and sessions.get(failedOperation.browser).keys().exists(account => (account != hinted))))) and (match requests.get(request).state {
+    | Option_AccountId_Some(hinted) => ((not(requests.get(request).prompts.contains(Prompt_None)) and failedOperations.exists(failedOperation => ((failedOperation.request == request) and (if (sessions.keys().contains(failedOperation.browser)) sessions.get(failedOperation.browser) else Map()).keys().exists(account => (account != hinted))))) and (match requests.get(request).state {
         | RequestState_Pending(_) => false
         | RequestState_Issued(_) => false
         | RequestState_Failed(failure) => match failure {
@@ -4244,7 +4304,7 @@ module session {
   // 操作待ちのリクエストで選択済みのアカウントが、どのブラウザの識別子にもログインしていない
   val reachLogoutMidway = requests.keys().exists(request => match requests.get(request).state {
     | RequestState_Pending(pending) => match pending.selected {
-        | Option_AccountId_Some(account) => browserIds.forall(browser => not(sessions.get(browser).keys().contains(account)))
+        | Option_AccountId_Some(account) => browserIds.forall(browser => not((if (sessions.keys().contains(browser)) sessions.get(browser) else Map()).keys().contains(account)))
         | Option_AccountId_None => false
       }
     | RequestState_Issued(_) => false
@@ -4412,8 +4472,8 @@ module session {
   })
   
   // 被害者が、攻撃者の知る Cookie の値を持ったままログインし、値が替わる
-  val reachVictimSignsInWithPlantedCookie = renewedCookies.exists(renewal => (attackerKnownCookies.contains(renewal.previous) and sessions.get(renewal.renewed).keys().contains("a1")))
+  val reachVictimSignsInWithPlantedCookie = renewedCookies.exists(renewal => (attackerKnownCookies.contains(renewal.previous) and (if (sessions.keys().contains(renewal.renewed)) sessions.get(renewal.renewed) else Map()).keys().contains("a1")))
   
   // 攻撃者が Cookie を知っている状態で、被害者がログインする
-  val reachVictimLoginBesideAttacker = ((attackerKnownCookies.size() > 0) and browserIds.exists(browser => sessions.get(browser).keys().contains("a1")))
+  val reachVictimLoginBesideAttacker = ((attackerKnownCookies.size() > 0) and browserIds.exists(browser => (if (sessions.keys().contains(browser)) sessions.get(browser) else Map()).keys().contains("a1")))
 }

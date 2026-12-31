@@ -247,8 +247,9 @@ export const attackerGrants = stateVar("attackerGrants", setOf(TokenId));
 export const clientLogins = stateVar("clientLogins", setOf(ClientLogin));
 export const failedOperations = stateVar("failedOperations", setOf(FailedOperation));
 export const renewedCookies = stateVar("renewedCookies", setOf(RenewedCookie));
+export const emptiedCookies = stateVar("emptiedCookies", setOf(BrowserId));
 
-export const stateVars = [accounts, sessions, consents, requests, codes, tokens, clock, events, cancellations, issuances, grants, replayed, settings, submissions, knownCodes, knownTokens, attackerGrants, clientLogins, failedOperations, renewedCookies] as const;
+export const stateVars = [accounts, sessions, consents, requests, codes, tokens, clock, events, cancellations, issuances, grants, replayed, settings, submissions, knownCodes, knownTokens, attackerGrants, clientLogins, failedOperations, renewedCookies, emptiedCookies] as const;
 
 const a1 = AccountId.lit("a1");
 const a2 = AccountId.lit("a2");
@@ -261,16 +262,19 @@ export const initialization = pick("scenario", scenarioChoices, (scenario) =>
     initial(accounts, ifElse(scenario.ge(int(2)), setLit(AccountId, a1, a2), setLit(AccountId, a1))),
     initial(
       sessions,
-      browserIds.mapBy("browser", (browser) =>
-        ifElse(
-          browser.eq(BrowserId.lit("b1")).and(scenario.ge(int(1))),
+      browserIds
+        .filter("candidate", (candidate) =>
+          candidate.eq(BrowserId.lit("b1")).and(scenario.ge(int(1))).or(candidate.eq(BrowserId.lit("b2")).and(scenario.eq(int(5)))))
+        .mapBy("browser", (browser) =>
           ifElse(
-            scenario.eq(int(2)),
-            mapLit(AccountId, intT, [[a1, int(0)], [a2, int(0)]]),
-            mapLit(AccountId, intT, [[a1, int(0)]]),
-          ),
-          ifElse(browser.eq(BrowserId.lit("b2")).and(scenario.eq(int(5))), mapLit(AccountId, intT, [[a2, int(0)]]), emptySession),
-        )),
+            browser.eq(BrowserId.lit("b2")),
+            mapLit(AccountId, intT, [[a2, int(0)]]),
+            ifElse(
+              scenario.eq(int(2)),
+              mapLit(AccountId, intT, [[a1, int(0)], [a2, int(0)]]),
+              mapLit(AccountId, intT, [[a1, int(0)]]),
+            ),
+          )),
     ),
     initial(
       consents,
@@ -315,6 +319,7 @@ export const initialization = pick("scenario", scenarioChoices, (scenario) =>
     initial(clientLogins, setLit(ClientLogin)),
     initial(failedOperations, setLit(FailedOperation)),
     initial(renewedCookies, setLit(RenewedCookie)),
+    initial(emptiedCookies, setLit(BrowserId)),
   )));
 
 type AuthRequestX = ReturnType<typeof AuthRequest.make>;
@@ -334,7 +339,7 @@ type CodeX = ReturnType<typeof CodeType.make>;
 type IssuedAuthenticationX = ReturnType<typeof authenticatedOf.call>;
 
 // 初めて来たブラウザは、どのアカウントでもログインしていないものとして扱う
-const sessionOf = (browser: BrowserX) => ifElse(sessions.has(browser), sessions.at(browser), emptySession);
+export const sessionOf = (browser: BrowserX) => ifElse(sessions.has(browser), sessions.at(browser), emptySession);
 export const contextOf = (browser: BrowserX) => Context.make({ accounts, session: sessionOf(browser), consents });
 
 const advanced = (
@@ -380,6 +385,7 @@ export const applySignIn = (
   guard(renewable.call(actor, renewed, sessions)),
   ...advanced(rid, req, adv, actor, presented, adv.get("request"), renewSessions.call(sessions, actor, renewed, adv.get("context").get("session")), renewed),
   assign(renewedCookies, renewedCookies.union(setLit(RenewedCookie, RenewedCookie.make({ previous: actor, renewed })))),
+  assign(emptiedCookies, emptiedCookies.union(setLit(BrowserId, actor))),
 ];
 
 export const refuse = (): readonly ActionStep[] => [guard(bool(false))];
@@ -649,13 +655,19 @@ export const completeAction = action(
 
 export const logoutAction = action(
   "logoutAction",
-  "ブラウザのアカウントがログアウトする。操作の途中を含む",
+  "ブラウザのアカウントがログアウトする。操作の途中を含む。NotApplicable は、ログアウトが完了したことを意味しない",
   pick("browser", browserIds, (browser) =>
   pick("account", accountIds, (account) =>
     withoutResponse("ログアウトは認可リクエストの操作ではなく、次に表示する画面は組み込むアプリケーションが決めるため",
       steps(
+        guard(sessions.has(browser)),
         guard(sessions.at(browser).has(account)),
         assign(sessions, sessions.put(browser, logoutAccount.call(sessions.at(browser), account))),
+        assign(emptiedCookies, ifElse(
+          logoutAccount.call(sessions.at(browser), account).keys().size().eq(int(0)),
+          emptiedCookies.union(setLit(BrowserId, browser)),
+          emptiedCookies,
+        )),
       )))),
 );
 
