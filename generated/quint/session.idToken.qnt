@@ -1,7 +1,7 @@
 module session {
   // 検査範囲 idToken: コードの交換で作る ID Token の内容。発行者、利用者、クライアント、認証の時刻、nonce、発行時刻、有効期限が、認証リクエストと交換に対応する。2つのリクエストの nonce と利用者を取り違えない
   // 対象: 不変条件 idTokenBound、singleExchange。到達確認 reachIdTokenNonce
-  // 影響錐の縮約で除いた状態変数: accounts、events、cancellations、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins
+  // 影響錐の縮約で除いた状態変数: accounts、events、cancellations、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、browserJar、browserTabs
   type AccountId = str
   type BrowserId = str
   type ClientId = str

@@ -72,6 +72,7 @@ import {
   unsupportedParametersRejected,
   webSecureScheme,
 } from "./invariants.ts";
+import { initialCookies, noStuckTab, openTab, reachTabCompleted, reachTwoTabsCompleted, receiveResponse, loginTab, consentTab, TabId, tabIds } from "./browser.ts";
 import { AccessToken, AccountId, AuthorizationCode, BrowserId, ChallengeMethodParam, ClientState, ClientCredentials, ClientId, ClientSecret, CodeVerifier, Duration, Nonce, PkceRequirement, PromptParam, RedirectUri, RequestId, RequestObjectUse, ResponseTypeParam, ScopeParam } from "./types.ts";
 import {
   accountIds,
@@ -145,6 +146,8 @@ type Choices = {
   readonly requestObjects: readonly ("Absent" | "Request" | "RequestUri")[];
   readonly malformed: readonly boolean[];
   readonly scenarios: readonly number[];
+  readonly tabs: readonly string[];
+  readonly initialCookies: readonly (string | undefined)[];
 };
 
 const idSet = <N extends string>(type: IdType<N>, values: readonly string[]) =>
@@ -161,6 +164,7 @@ const concreteOf = <L extends string>(table: readonly (readonly [L, string])[], 
 
 const durationChoice = optionOf(Duration);
 const hintChoice = optionOf(AccountId);
+const cookieChoice = optionOf(BrowserId);
 
 const credentialsOf = (c: CredentialChoice) =>
   c === "none"
@@ -207,6 +211,11 @@ const valuesOf = (c: Choices) => [
   scopeValue(attackerVerifiers, setLit(optionOf(CodeVerifier), none(CodeVerifier), some(CodeVerifier.lit(concreteOf(verifierRepresentatives, "verifier_a"))))),
   scopeValue(attackerCredentials, setLit(ClientCredentials, credentialsOf("none"), credentialsOf(["post", "secret_2"]))),
   scopeValue(scenarioChoices, setLit(intT, ...c.scenarios.map((n) => int(n)))),
+  scopeValue(tabIds, idSet(TabId, c.tabs)),
+  scopeValue(
+    initialCookies,
+    setLit(cookieChoice, ...c.initialCookies.map((b) => (b === undefined ? none(BrowserId) : some(BrowserId.lit(b))))),
+  ),
 ];
 
 const base: Choices = {
@@ -232,6 +241,8 @@ const base: Choices = {
   requestObjects: ["Absent"],
   malformed: [false],
   scenarios: [1],
+  tabs: ["t1"],
+  initialCookies: [undefined],
 };
 
 const wide: Choices = {
@@ -827,9 +838,61 @@ export const codeInjection = defineScope({
   ],
 });
 
+const twoTabs: Choices = {
+  ...base,
+  browsers: ["b1", "b2"],
+  requests: 2,
+  codes: 2,
+  scenarios: [0],
+  tabs: ["t1", "t2"],
+};
+
+const tabActions = [openTab, receiveResponse, loginTab, consentTab];
+
+export const tabsSharingCookie = defineScope({
+  name: "tabsSharingCookie",
+  summary: "発行済みの Cookie があるブラウザの2つのタブ。片方のタブのログインで、もう片方のタブの次に必要な操作が変わる",
+  values: valuesOf({ ...twoTabs, initialCookies: ["b1"], prompts: [""] }),
+  actions: tabActions,
+  invariants: [noStuckTab],
+  reaches: [reachTabCompleted, reachTwoTabsCompleted],
+  mutants: [],
+  excluded: ["アカウントとクライアントは1個、タブとリクエストは2個、Cookie は発行済みの b1 だけを選ぶ。時刻は進めない。prompt は指定しない。取り消し、アカウントの選択、新規登録、エラー応答は扱わない"],
+  knownViolations: [{
+    invariant: noStuckTab,
+    reason: "別のタブの操作で次に必要な操作が変わると、表示中の画面から送った操作を NotNextOperation で拒否し、拒否の応答に次の行動が無い",
+  }],
+});
+
+export const tabsWithoutCookie = defineScope({
+  name: "tabsWithoutCookie",
+  summary: "Cookie の無いブラウザで同時に開いた2つのタブ。認可の開始ごとに別の Cookie を発行し、後の応答が先の Cookie を上書きする",
+  values: valuesOf({ ...twoTabs, initialCookies: [undefined], prompts: ["login consent"] }),
+  actions: tabActions,
+  invariants: [noStuckTab],
+  reaches: [reachTabCompleted, reachTwoTabsCompleted],
+  mutants: [],
+  excluded: ["アカウントとクライアントは1個、タブとリクエストは2個、最初の Cookie は無い状態だけを選ぶ。時刻は進めない。別のタブの操作で次に必要な操作が変わらないように、prompt は login consent だけを選ぶ。取り消し、アカウントの選択、新規登録、エラー応答は扱わない"],
+  knownViolations: [{
+    invariant: noStuckTab,
+    reason: "認可の開始ごとに別の Cookie を発行するため、先のタブの操作は、上書きされた Cookie を付けて WrongBrowser になる",
+  }],
+});
+
+export const tabsControl = defineScope({
+  name: "tabsControl",
+  summary: "発行済みの Cookie があるブラウザの2つのタブで、どちらのリクエストも、そのリクエスト内の認証と同意を求める。2つの行き止まりの原因が無い対照",
+  values: valuesOf({ ...twoTabs, initialCookies: ["b1"], prompts: ["login consent"] }),
+  actions: tabActions,
+  invariants: [noStuckTab],
+  reaches: [reachTabCompleted, reachTwoTabsCompleted],
+  mutants: ["denyStartingBrowser"],
+  excluded: ["アカウントとクライアントは1個、タブとリクエストは2個、Cookie は発行済みの b1 だけを選ぶ。時刻は進めない。prompt は login consent だけを選ぶ。取り消し、アカウントの選択、新規登録、エラー応答は扱わない"],
+});
+
 export const scopes = [
   promptNone, promptLogin, promptLoginHint, promptConsent, promptSelectAccount, promptCreate, promptAbsent, promptCombination,
   maxAge, maxAgeTabs, idTokenHint, maxAgeHint, concurrentRequests, foreignBrowser, exchangeBinding, exchangeReplay, invalidRequest,
   redirectUriMatch, redirectUriExchange, clientAuthentication, pkceSettings, idToken, requestParameters, authorizationResponses, tokenResponses,
-  accessTokenUse, scopeConsent, stolenCode, codeInjection,
+  accessTokenUse, scopeConsent, stolenCode, codeInjection, tabsSharingCookie, tabsWithoutCookie, tabsControl,
 ] as const;

@@ -27,6 +27,7 @@ import {
   stepMatchSum,
   action,
 } from "../../src/dsl/core.ts";
+import type { ActionBody } from "../../src/dsl/core.ts";
 import type { ActionStep } from "../../src/ir/ir.ts";
 import { accessTokenRepresentatives, challengeMethodRepresentatives, codeRepresentatives, clientStateRepresentatives, nonceRepresentatives, promptTable, redirectRepresentatives, responseTypeRepresentatives, scopeTable, secretRepresentatives, verifierRepresentatives } from "./abstractions.ts";
 import { clientAuthenticated } from "./client-auth.ts";
@@ -284,20 +285,62 @@ type AuthRequestX = ReturnType<typeof AuthRequest.make>;
 type AdvanceX = ReturnType<typeof Advance.make>;
 type BrowserX = ReturnType<typeof BrowserId.lit>;
 type RequestIdX = ReturnType<typeof RequestId.lit>;
+type CodeIdX = ReturnType<typeof CodeId.lit>;
+type ContextX = ReturnType<typeof Context.make>;
+type SessionX = typeof emptySession;
+type StartParamsX = ReturnType<typeof StartParams.make>;
+type StartedX = ReturnType<typeof startRequest.call>;
+type CodeX = ReturnType<typeof CodeType.make>;
+type IssuedAuthenticationX = ReturnType<typeof authenticatedOf.call>;
 
 // 初めて来たブラウザは、どのアカウントでもログインしていないものとして扱う
 const sessionOf = (browser: BrowserX) => ifElse(sessions.has(browser), sessions.at(browser), emptySession);
-const contextOf = (browser: BrowserX) => Context.make({ accounts, session: sessionOf(browser), consents });
+export const contextOf = (browser: BrowserX) => Context.make({ accounts, session: sessionOf(browser), consents });
 
-const applyAdvance = (rid: RequestIdX, req: AuthRequestX, adv: AdvanceX, actor: BrowserX): readonly ActionStep[] => [
-  assign(requests, requests.put(rid, adv.get("request"))),
+export const applyAdvance = (
+  rid: RequestIdX,
+  req: AuthRequestX,
+  adv: AdvanceX,
+  actor: BrowserX,
+  stored: AuthRequestX = adv.get("request"),
+): readonly ActionStep[] => [
+  assign(requests, requests.put(rid, stored)),
   assign(sessions, sessions.put(req.get("browser"), adv.get("context").get("session"))),
   assign(consents, adv.get("context").get("consents")),
   assign(accounts, adv.get("context").get("accounts")),
   assign(events, events.union(eventsOf.call(rid, actor, req, adv.get("request"), sessionOf(req.get("browser")), clock))),
 ];
 
-const refuse = (): readonly ActionStep[] => [guard(bool(false))];
+export const refuse = (): readonly ActionStep[] => [guard(bool(false))];
+
+export const issueCode = (
+  rid: RequestIdX,
+  code: CodeX,
+  codeId: CodeIdX,
+  session: SessionX,
+  authenticated: IssuedAuthenticationX,
+  stored: readonly ActionStep[] = [],
+): readonly ActionStep[] => [
+  guard(codes.has(codeId).not()),
+  ...stored,
+  assign(codes, codes.put(codeId, code)),
+  assign(issuances, issuances.union(setLit(Issuance, issuanceOf.call(rid, code, codeId, session, clock, authenticated)))),
+];
+
+export const recordStarted = (
+  rid: RequestIdX,
+  submitted: StartParamsX,
+  started: StartedX,
+  codeId: CodeIdX,
+  ctx: ContextX,
+): readonly ActionStep[] => [
+  assign(submissions, submissions.put(rid, submitted)),
+  assign(requests, requests.put(rid, started.get("request"))),
+  stepMatchOption(started.get("code"), {
+    Some: arm("code", (code) => issueCode(rid, code, codeId, ctx.get("session"), none(Authentication))),
+    None: () => [],
+  }),
+];
 
 export const tick = action("tick", "時刻が1進む", steps(guard(clock.lt(maxTime)), assign(clock, clock.add(int(1)))));
 
@@ -305,11 +348,7 @@ export const tick = action("tick", "時刻が1進む", steps(guard(clock.lt(maxT
 export const challengeOf = (verifier: Parameters<typeof verifierMatches.call>[1]) =>
   matchOption(verifier, { Some: arm("value", (value) => some(s256Challenge.call(value))), None: () => none(CodeChallenge) });
 
-export const startRequestAction = action(
-  "startRequestAction",
-  "利用者のブラウザが認可リクエストを開始する。不正な client_id、redirect_uri、prompt を含む",
-  generated("rid", requestIds.exclude(requests.keys()), (rid) =>
-  pick("browser", browserIds, (browser) =>
+export const pickAuthorizationQuery = <B extends ActionBody>(k: (query: Omit<Parameters<typeof StartParams.make>[0], "browser">) => B): B =>
   pick("client", clientCandidates, (client) =>
   pick("uri", uriChoices, (uri) =>
   pick("raw", promptChoices, (raw) =>
@@ -323,13 +362,7 @@ export const startRequestAction = action(
   pick("scope", scopeChoices, (scope) =>
   pick("requestObject", requestObjectChoices, (requestObject) =>
   pick("malformed", malformedChoices, (malformed) =>
-  generated("authorizationCode", codeValues, (authorizationCode) =>
-  bind("codeId", codeIdOf.call(authorizationCode), (codeId) =>
-  bind("ctx", contextOf(browser), (ctx) =>
-  bind(
-    "submitted",
-    StartParams.make({
-      browser,
+    k({
       client,
       redirectUri: uri,
       prompt: raw,
@@ -343,22 +376,21 @@ export const startRequestAction = action(
       scope,
       requestObject,
       malformed,
-    }),
-    (submitted) =>
+    }))))))))))))));
+
+export const startRequestAction = action(
+  "startRequestAction",
+  "利用者のブラウザが認可リクエストを開始する。不正な client_id、redirect_uri、prompt を含む",
+  generated("rid", requestIds.exclude(requests.keys()), (rid) =>
+  pick("browser", browserIds, (browser) =>
+  pickAuthorizationQuery((query) =>
+  generated("authorizationCode", codeValues, (authorizationCode) =>
+  bind("codeId", codeIdOf.call(authorizationCode), (codeId) =>
+  bind("ctx", contextOf(browser), (ctx) =>
+  bind("submitted", StartParams.make({ browser, ...query }), (submitted) =>
   bind("started", startRequest.call(submitted, ctx, clock, codeId, settings), (started) =>
-      steps(
-        assign(submissions, submissions.put(rid, submitted)),
-        assign(requests, requests.put(rid, started.get("request"))),
-        stepMatchOption(started.get("code"), {
-          Some: arm("code", (code) => [
-            guard(codes.has(codeId).not()),
-            assign(codes, codes.put(codeId, code)),
-            assign(issuances, issuances.union(setLit(Issuance, issuanceOf.call(rid, code, codeId, ctx.get("session"), clock, none(Authentication))))),
-          ]),
-          None: () => [],
-        }),
-      ),
-  )))))))))))))))))))),
+      steps(...recordStarted(rid, submitted, started, codeId, ctx)),
+  )))))))),
 );
 
 export const selectAccountAction = action(
@@ -453,15 +485,10 @@ export const completeAction = action(
       stepMatchResult(completeRequest.call(req, ctx, clock, codeId), {
         Ok: arm("completed", (done) => [
           stepMatchOption(done.get("code"), {
-            Some: arm("code", (code) => [
-              guard(codes.has(codeId).not()),
-              assign(requests, requests.put(rid, done.get("request"))),
-              assign(codes, codes.put(codeId, code)),
-              assign(
-                issuances,
-                issuances.union(setLit(Issuance, issuanceOf.call(rid, code, codeId, ctx.get("session"), clock, authenticatedOf.call(req.get("state"))))),
-              ),
-            ]),
+            Some: arm("code", (code) =>
+              issueCode(rid, code, codeId, ctx.get("session"), authenticatedOf.call(req.get("state")), [
+                assign(requests, requests.put(rid, done.get("request"))),
+              ])),
             None: refuse,
           }),
         ]),
@@ -482,7 +509,6 @@ export const logoutAction = action(
 );
 
 type InputX = ReturnType<typeof ExchangeInput.make>;
-type CodeIdX = ReturnType<typeof CodeId.lit>;
 type AccessTokenX = ReturnType<typeof AccessToken.lit>;
 
 /** コードの交換。成功したときに、呼び出し側の履歴も記録する */

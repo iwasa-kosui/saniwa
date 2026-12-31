@@ -1,7 +1,7 @@
 {
   "format": "saniwa-trace/3",
   "module": "session",
-  "hash": "sha256:6cf3a4dcd859cbcf6e75dacbe586d520f6d8a85bece15ac74f83abe4337cc1f4",
+  "hash": "sha256:96c44914f44c45232c85f9638945bedaa9fff9d3bc785a470ff5d7e7443aa820",
   "documents": [
     {
       "id": "oidc-core",
@@ -6527,6 +6527,16 @@
         "session/complete/grant-only-when-ready"
       ],
       "invariants": []
+    },
+    {
+      "id": "saniwa/browser/multiple-tabs",
+      "title": "利用者が複数のタブで認可を進めても、どのタブでも操作を続けられる",
+      "reason": "利用者は、複数のタブで認可を並行して始めることがある。別のタブの操作や応答のために画面の操作が拒否され、次の行動も示されないと、利用者はそのタブの認可を完了できない。saniwa は、この行き止まりを許さないと決めた。",
+      "relates": [],
+      "constraints": [],
+      "invariants": [
+        "session/invariant/no-stuck-tab"
+      ]
     },
     {
       "id": "saniwa/cancel/access-denied",
@@ -13499,6 +13509,30 @@
       ]
     },
     {
+      "id": "session/invariant/no-stuck-tab",
+      "name": "noStuckTab",
+      "title": "利用者が複数のタブで認可を進めても、どのタブも、操作を拒否されて次の行動が無い状態にならない",
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/browser/multiple-tabs"
+        }
+      ],
+      "mutants": [
+        "denyStartingBrowser"
+      ],
+      "knownViolations": [
+        {
+          "scope": "tabsSharingCookie",
+          "reason": "別のタブの操作で次に必要な操作が変わると、表示中の画面から送った操作を NotNextOperation で拒否し、拒否の応答に次の行動が無い"
+        },
+        {
+          "scope": "tabsWithoutCookie",
+          "reason": "認可の開始ごとに別の Cookie を発行するため、先のタブの操作は、上書きされた Cookie を付けて WrongBrowser になる"
+        }
+      ]
+    },
+    {
       "id": "session/invariant/none-never-pending",
       "name": "nonePendingNever",
       "title": "prompt=none のリクエストは操作待ちにならず、失敗するときは操作の取り消しではなくエラーコードを返す",
@@ -14119,6 +14153,12 @@
       "invariant": "tokenEndpointResponses",
       "invariantId": "session/invariant/token-endpoint-responses",
       "summary": "トークン応答の Cache-Control を no-cache にする"
+    },
+    {
+      "name": "denyStartingBrowser",
+      "invariant": "noStuckTab",
+      "invariantId": "session/invariant/no-stuck-tab",
+      "summary": "開始元のブラウザからの操作も拒否する"
     },
     {
       "name": "dropChallenge",

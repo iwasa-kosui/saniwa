@@ -216,6 +216,7 @@ export const mutants: readonly Mutation[] = [
   stub("ignoreHint", "hintHonored", "id_token_hint と異なるアカウントを拒否しない", "hintMismatch", () => constantFalse),
   stub("ignoreLogout", "sessionAtIssuance", "対象アカウントがログインしていなくても発行する", "sessionMissing", () => constantFalse),
   stub("acceptForeignBrowser", "foreignBrowserDenied", "開始元と異なるブラウザの操作も受け付ける", "originMatches", () => constantTrue),
+  stub("denyStartingBrowser", "noStuckTab", "開始元のブラウザからの操作も拒否する", "originMatches", () => constantFalse),
   stub("allowCodeReuse", "singleExchange", "使用済みコードの再提示を拒否しない", "replayDetected", () => constantFalse),
   stub("keepTokensOnReplay", "replayRevokesTokens", "再提示でもトークンを失効させない", "revokeTokensOf", first),
   stub("ignoreClientBinding", "exchangeBound", "交換の client_id の一致を照合しない", "clientMatches", () => constantTrue),

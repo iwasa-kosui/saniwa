@@ -1,7 +1,7 @@
 module session {
   // 検査範囲 clientAuthentication: コードの交換のクライアント認証。機密クライアントの正しい認証、認証情報の欠落、誤った client_secret、登録と異なる方法、公開クライアントの認証情報、未登録のクライアントと、認証に失敗した再提示を含む。被害者のクライアントが交換した後に、公開クライアントなど別のクライアントを名乗って再提示する場合も含む
   // 対象: 不変条件 revokedOnlyByAuthenticated、revokedOnlyByIssuedClient、replayRevokesTokens。到達確認 reachReplayRevoked、reachForeignReplayKept
-  // 影響錐の縮約で除いた状態変数: accounts、events、cancellations、issuances、grants、submissions、knownCodes、knownTokens、attackerGrants、clientLogins
+  // 影響錐の縮約で除いた状態変数: accounts、events、cancellations、issuances、grants、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、browserJar、browserTabs
   type AccountId = str
   type BrowserId = str
   type ClientId = str

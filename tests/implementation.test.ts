@@ -124,7 +124,7 @@ const viaAction = (m: Module, name: string, args: readonly Value[]): string => {
 describe("アクションから関数への変換", () => {
   it("時刻の経過と攻撃者のアクションだけを除き、すべてのアクションを変換する", () => {
     expect(lowered.environment).toEqual(["tick"]);
-    expect([...lowered.operations, ...lowered.environment].sort()).toEqual(sessionModule.actions.filter((a) => a.attacker !== true).map((a) => a.name).sort());
+    expect([...lowered.operations, ...lowered.environment].sort()).toEqual(sessionModule.actions.filter((a) => a.attacker !== true && a.actor === undefined).map((a) => a.name).sort());
     expect(lowered.stateVars).toEqual(["accounts", "sessions", "consents", "requests", "codes", "tokens", "clock", "settings"]);
   });
 

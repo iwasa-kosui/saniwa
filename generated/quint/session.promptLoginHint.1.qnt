@@ -1,7 +1,7 @@
 module session {
   // 検査範囲 promptLoginHint: prompt=login と id_token_hint の同時使用。ヒントのアカウントと異なるアカウントのログインと、ヒントのアカウントの再認証を含む
   // 対象: 不変条件 loginPromptHonored、hintHonored、consentRequired、sessionAtIssuance。到達確認 reachLoginHint
-  // 影響錐の縮約で除いた状態変数: tokens、cancellations、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins
+  // 影響錐の縮約で除いた状態変数: tokens、cancellations、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、browserJar、browserTabs
   type AccountId = str
   type BrowserId = str
   type ClientId = str

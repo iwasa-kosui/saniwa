@@ -1,7 +1,7 @@
 module session {
   // 検査範囲 promptSelectAccount: prompt=select_account。ログイン済みのアカウントを、そのリクエスト内で選択する。操作の途中のログアウトと取り消しを含む
   // 対象: 不変条件 なし。到達確認 reachCancelled、reachLogoutMidway
-  // 影響錐の縮約で除いた状態変数: tokens、events、issuances、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins
+  // 影響錐の縮約で除いた状態変数: tokens、events、issuances、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、browserJar、browserTabs
   type AccountId = str
   type BrowserId = str
   type ClientId = str

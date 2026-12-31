@@ -2,9 +2,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { sessionModule } from "../models/session/index.ts";
 import {
-  actorAction, arm, assign, assignOwn, defineScope, guard, ifElse, initial, int, invariant, none, operation, optionOf, reply, send, setLit, setOf,
+  actorAction, arm, assign, assignOwn, defineModule, defineScope, guard, ifElse, initial, int, invariant, none, operation, optionOf, reply, send, setLit, setOf,
   some, stateVar, stepMatchOption, steps,
 } from "../src/dsl/core.ts";
 import { runQuint } from "../src/cli/quint.ts";
@@ -68,7 +67,8 @@ describe("登場人物の定義の展開", () => {
   });
 
   it("登場人物の無いモジュールには、項目を足さない", () => {
-    for (const key of ["actors", "operations", "actorActions", "exposures"]) expect(sessionModule).not.toHaveProperty(key);
+    const { actors: _actors, operations: _operations, actorActions: _actorActions, exposures: _exposures, ...plain } = spec;
+    for (const key of ["actors", "operations", "actorActions", "exposures"]) expect(defineModule(plain)).not.toHaveProperty(key);
   });
 
   it("式の書き換えは、展開前の定義にも適用する", () => {
@@ -260,9 +260,9 @@ describe("既知の違反の出力", () => {
     expect(generated.value.uncheckedReport).toContain(`- 違反を期待する不変条件: intruderLearnsNothing。理由: ${leakReason}`);
     expect(generated.value.uncheckedReport).toContain("## 実装へ生成しない操作");
     expect(generated.value.uncheckedReport).toContain("- whoami: 試験用の操作");
-    const session = generateQuint(sessionModule);
-    if (!session.ok) throw new Error(JSON.stringify(session.error));
-    expect(session.value.uncheckedReport).not.toContain("実装へ生成しない操作");
-    expect(session.value.uncheckedReport).not.toContain("違反を期待する");
+    const plain = generateQuint(moduleWith({ operations: [], actorActions: [], scopes: [] }));
+    if (!plain.ok) throw new Error(JSON.stringify(plain.error));
+    expect(plain.value.uncheckedReport).not.toContain("実装へ生成しない操作");
+    expect(plain.value.uncheckedReport).not.toContain("違反を期待する");
   });
 });

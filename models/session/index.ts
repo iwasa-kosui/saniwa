@@ -1,6 +1,9 @@
 import { configRule, defineModule } from "../../src/dsl/core.ts";
 import { fnAbstractions, typeAbstractions } from "./abstractions.ts";
 import { attackerActions } from "./attacker.ts";
+import {
+  browser, browserActions, browserConsts, browserInitialization, browserInvariants, browserOperations, browserReaches, browserTypes,
+} from "./browser.ts";
 import { decisions } from "./decisions.ts";
 import { documents } from "./documents.ts";
 import { claimConsts } from "./claims.ts";
@@ -33,9 +36,9 @@ export const sessionModule = defineModule({
   decisions,
   unaddressed: unaddressedRequirements,
   notApplied: notAppliedRequirements,
-  types: allTypes,
+  types: [...allTypes, ...browserTypes],
   externs,
-  consts: [codeLifetime, accessTokenLifetime, issuer, idTokenLifetime, registeredClients, loopbackHosts, initialPending, ...parameterConsts, ...claimConsts, ...httpConsts, ...universeConsts],
+  consts: [codeLifetime, accessTokenLifetime, issuer, idTokenLifetime, registeredClients, loopbackHosts, initialPending, ...parameterConsts, ...claimConsts, ...httpConsts, ...universeConsts, ...browserConsts],
   fns: ruleFns,
   publicFns: [registrationFindings, ...httpPublicFns, browserIdOf, tokenIdOf, ...userInfoPublicFns],
   ruleSets: [redirectUriFindings, registrationFindings],
@@ -48,10 +51,16 @@ export const sessionModule = defineModule({
     configRule(endpoints, endpointsAllowed),
   ],
   vars: stateVars,
-  init: initialization,
+  init: {
+    binds: [...initialization.binds, ...browserInitialization.binds],
+    steps: [...initialization.steps, ...browserInitialization.steps],
+  },
   actions: [...actions, ...attackerActions],
-  invariants,
-  reaches,
+  actors: [browser],
+  operations: browserOperations,
+  actorActions: browserActions,
+  invariants: [...invariants, ...browserInvariants],
+  reaches: [...reaches, ...browserReaches],
   typeAbstractions,
   fnAbstractions,
   scopes,
@@ -108,4 +117,6 @@ export const reachesWithoutDepth: readonly string[] = [
   "reachScopeUpgrade",
   "reachStolenToken",
   "reachAttackerExchange",
+  "reachTabCompleted",
+  "reachTwoTabsCompleted",
 ];
