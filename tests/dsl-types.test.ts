@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { AccountId, BrowserId, Prompt, PromptParam, RedirectUri } from "../models/session/types.ts";
 import { int, setLit } from "../src/dsl/core.ts";
+import type { actorAction, expose, respond, withoutResponse } from "../src/dsl/core.ts";
+
+type Rejects<Body, Accepted> = [Body] extends [Accepted] ? false : true;
+type ActorBody = ReturnType<Parameters<typeof actorAction>[3]>;
+type ExposedBody = ReturnType<Parameters<typeof expose>[4]>;
 
 describe("DSL の型", () => {
   it("異なる種類の ID の比較を型検査で拒否する", () => {
@@ -31,6 +36,16 @@ describe("DSL の型", () => {
       "Logout",
     );
     expect(typeof wrong).toBe("function");
+  });
+
+  it("登場人物のアクションと露出は、応答の宣言を型検査で拒否する", () => {
+    const rejected: readonly [
+      Rejects<ReturnType<typeof respond>, ActorBody>,
+      Rejects<ReturnType<typeof withoutResponse>, ActorBody>,
+      Rejects<ReturnType<typeof respond>, ExposedBody>,
+      Rejects<ReturnType<typeof withoutResponse>, ExposedBody>,
+    ] = [true, true, true, true];
+    expect(rejected).toEqual([true, true, true, true]);
   });
 
   it("文字列型と URI 型は区別される", () => {

@@ -185,6 +185,8 @@ export const checkActors = (m: Module, fail: Fail): void => {
         }),
       assign: (v) => forbid(v, `状態変数 ${v} に代入できません。登場人物の状態は、登場人物の定義だけが変えます`),
     };
-    walkScopedSteps(a.steps, walkScopedBinds(a.binds, none, visit), visit);
+    const bound = walkScopedBinds(a.binds, none, visit);
+    walkScopedSteps(a.steps, bound, visit);
+    if (a.response?.kind === "respond") visit.expr(a.response.body, new Set([...bound, a.response.refusal.name, a.response.applied]));
   }
 };

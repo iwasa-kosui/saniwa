@@ -995,12 +995,21 @@ export const StartRequestActionInput = {
     } as StartRequestActionInput),
 };
 
+export type StartRequestActionApplied = $.Brand<{
+  readonly state: SessionState;
+  readonly response: AuthorizationResponse;
+}, "StartRequestActionApplied">;
+export const StartRequestActionApplied = {
+  of: (fields: $.Fields<StartRequestActionApplied>): StartRequestActionApplied =>
+    ({ state: fields.state, response: fields.response } as StartRequestActionApplied),
+};
+
 export type StartRequestActionOutcome =
-  | { readonly kind: "Applied"; readonly value: SessionState }
-  | { readonly kind: "NotApplicable" };
+  | { readonly kind: "Applied"; readonly value: StartRequestActionApplied }
+  | { readonly kind: "NotApplicable"; readonly value: AuthorizationResponse };
 export const StartRequestActionOutcome = {
-  Applied: (value: SessionState): StartRequestActionOutcome => ({ kind: "Applied", value }),
-  NotApplicable: { kind: "NotApplicable" } as StartRequestActionOutcome,
+  Applied: (value: StartRequestActionApplied): StartRequestActionOutcome => ({ kind: "Applied", value }),
+  NotApplicable: (value: AuthorizationResponse): StartRequestActionOutcome => ({ kind: "NotApplicable", value }),
 };
 
 export type SelectAccountActionInput = $.Brand<{
@@ -1013,14 +1022,32 @@ export const SelectAccountActionInput = {
     ({ rid: fields.rid, actor: fields.actor, account: fields.account } as SelectAccountActionInput),
 };
 
+export type SelectAccountActionApplied = $.Brand<{
+  readonly state: SessionState;
+  readonly response: AuthorizationResponse;
+}, "SelectAccountActionApplied">;
+export const SelectAccountActionApplied = {
+  of: (fields: $.Fields<SelectAccountActionApplied>): SelectAccountActionApplied =>
+    ({ state: fields.state, response: fields.response } as SelectAccountActionApplied),
+};
+
+export type SelectAccountActionRefused = $.Brand<{
+  readonly error: Refusal;
+  readonly response: AuthorizationResponse;
+}, "SelectAccountActionRefused">;
+export const SelectAccountActionRefused = {
+  of: (fields: $.Fields<SelectAccountActionRefused>): SelectAccountActionRefused =>
+    ({ error: fields.error, response: fields.response } as SelectAccountActionRefused),
+};
+
 export type SelectAccountActionOutcome =
-  | { readonly kind: "Applied"; readonly value: SessionState }
-  | { readonly kind: "Refused"; readonly value: Refusal }
-  | { readonly kind: "NotApplicable" };
+  | { readonly kind: "Applied"; readonly value: SelectAccountActionApplied }
+  | { readonly kind: "Refused"; readonly value: SelectAccountActionRefused }
+  | { readonly kind: "NotApplicable"; readonly value: AuthorizationResponse };
 export const SelectAccountActionOutcome = {
-  Applied: (value: SessionState): SelectAccountActionOutcome => ({ kind: "Applied", value }),
-  Refused: (value: Refusal): SelectAccountActionOutcome => ({ kind: "Refused", value }),
-  NotApplicable: { kind: "NotApplicable" } as SelectAccountActionOutcome,
+  Applied: (value: SelectAccountActionApplied): SelectAccountActionOutcome => ({ kind: "Applied", value }),
+  Refused: (value: SelectAccountActionRefused): SelectAccountActionOutcome => ({ kind: "Refused", value }),
+  NotApplicable: (value: AuthorizationResponse): SelectAccountActionOutcome => ({ kind: "NotApplicable", value }),
 };
 
 export type LoginActionInput = $.Brand<{
@@ -1033,14 +1060,32 @@ export const LoginActionInput = {
     ({ rid: fields.rid, actor: fields.actor, account: fields.account } as LoginActionInput),
 };
 
+export type LoginActionApplied = $.Brand<{
+  readonly state: SessionState;
+  readonly response: AuthorizationResponse;
+}, "LoginActionApplied">;
+export const LoginActionApplied = {
+  of: (fields: $.Fields<LoginActionApplied>): LoginActionApplied =>
+    ({ state: fields.state, response: fields.response } as LoginActionApplied),
+};
+
+export type LoginActionRefused = $.Brand<{
+  readonly error: Refusal;
+  readonly response: AuthorizationResponse;
+}, "LoginActionRefused">;
+export const LoginActionRefused = {
+  of: (fields: $.Fields<LoginActionRefused>): LoginActionRefused =>
+    ({ error: fields.error, response: fields.response } as LoginActionRefused),
+};
+
 export type LoginActionOutcome =
-  | { readonly kind: "Applied"; readonly value: SessionState }
-  | { readonly kind: "Refused"; readonly value: Refusal }
-  | { readonly kind: "NotApplicable" };
+  | { readonly kind: "Applied"; readonly value: LoginActionApplied }
+  | { readonly kind: "Refused"; readonly value: LoginActionRefused }
+  | { readonly kind: "NotApplicable"; readonly value: AuthorizationResponse };
 export const LoginActionOutcome = {
-  Applied: (value: SessionState): LoginActionOutcome => ({ kind: "Applied", value }),
-  Refused: (value: Refusal): LoginActionOutcome => ({ kind: "Refused", value }),
-  NotApplicable: { kind: "NotApplicable" } as LoginActionOutcome,
+  Applied: (value: LoginActionApplied): LoginActionOutcome => ({ kind: "Applied", value }),
+  Refused: (value: LoginActionRefused): LoginActionOutcome => ({ kind: "Refused", value }),
+  NotApplicable: (value: AuthorizationResponse): LoginActionOutcome => ({ kind: "NotApplicable", value }),
 };
 
 export type ConsentActionInput = $.Brand<{
@@ -1053,14 +1098,32 @@ export const ConsentActionInput = {
     ({ rid: fields.rid, actor: fields.actor, account: fields.account } as ConsentActionInput),
 };
 
+export type ConsentActionApplied = $.Brand<{
+  readonly state: SessionState;
+  readonly response: AuthorizationResponse;
+}, "ConsentActionApplied">;
+export const ConsentActionApplied = {
+  of: (fields: $.Fields<ConsentActionApplied>): ConsentActionApplied =>
+    ({ state: fields.state, response: fields.response } as ConsentActionApplied),
+};
+
+export type ConsentActionRefused = $.Brand<{
+  readonly error: Refusal;
+  readonly response: AuthorizationResponse;
+}, "ConsentActionRefused">;
+export const ConsentActionRefused = {
+  of: (fields: $.Fields<ConsentActionRefused>): ConsentActionRefused =>
+    ({ error: fields.error, response: fields.response } as ConsentActionRefused),
+};
+
 export type ConsentActionOutcome =
-  | { readonly kind: "Applied"; readonly value: SessionState }
-  | { readonly kind: "Refused"; readonly value: Refusal }
-  | { readonly kind: "NotApplicable" };
+  | { readonly kind: "Applied"; readonly value: ConsentActionApplied }
+  | { readonly kind: "Refused"; readonly value: ConsentActionRefused }
+  | { readonly kind: "NotApplicable"; readonly value: AuthorizationResponse };
 export const ConsentActionOutcome = {
-  Applied: (value: SessionState): ConsentActionOutcome => ({ kind: "Applied", value }),
-  Refused: (value: Refusal): ConsentActionOutcome => ({ kind: "Refused", value }),
-  NotApplicable: { kind: "NotApplicable" } as ConsentActionOutcome,
+  Applied: (value: ConsentActionApplied): ConsentActionOutcome => ({ kind: "Applied", value }),
+  Refused: (value: ConsentActionRefused): ConsentActionOutcome => ({ kind: "Refused", value }),
+  NotApplicable: (value: AuthorizationResponse): ConsentActionOutcome => ({ kind: "NotApplicable", value }),
 };
 
 export type RegisterActionInput = $.Brand<{
@@ -1073,14 +1136,32 @@ export const RegisterActionInput = {
     ({ rid: fields.rid, actor: fields.actor, account: fields.account } as RegisterActionInput),
 };
 
+export type RegisterActionApplied = $.Brand<{
+  readonly state: SessionState;
+  readonly response: AuthorizationResponse;
+}, "RegisterActionApplied">;
+export const RegisterActionApplied = {
+  of: (fields: $.Fields<RegisterActionApplied>): RegisterActionApplied =>
+    ({ state: fields.state, response: fields.response } as RegisterActionApplied),
+};
+
+export type RegisterActionRefused = $.Brand<{
+  readonly error: Refusal;
+  readonly response: AuthorizationResponse;
+}, "RegisterActionRefused">;
+export const RegisterActionRefused = {
+  of: (fields: $.Fields<RegisterActionRefused>): RegisterActionRefused =>
+    ({ error: fields.error, response: fields.response } as RegisterActionRefused),
+};
+
 export type RegisterActionOutcome =
-  | { readonly kind: "Applied"; readonly value: SessionState }
-  | { readonly kind: "Refused"; readonly value: Refusal }
-  | { readonly kind: "NotApplicable" };
+  | { readonly kind: "Applied"; readonly value: RegisterActionApplied }
+  | { readonly kind: "Refused"; readonly value: RegisterActionRefused }
+  | { readonly kind: "NotApplicable"; readonly value: AuthorizationResponse };
 export const RegisterActionOutcome = {
-  Applied: (value: SessionState): RegisterActionOutcome => ({ kind: "Applied", value }),
-  Refused: (value: Refusal): RegisterActionOutcome => ({ kind: "Refused", value }),
-  NotApplicable: { kind: "NotApplicable" } as RegisterActionOutcome,
+  Applied: (value: RegisterActionApplied): RegisterActionOutcome => ({ kind: "Applied", value }),
+  Refused: (value: RegisterActionRefused): RegisterActionOutcome => ({ kind: "Refused", value }),
+  NotApplicable: (value: AuthorizationResponse): RegisterActionOutcome => ({ kind: "NotApplicable", value }),
 };
 
 export type CancelActionInput = $.Brand<{
@@ -1092,14 +1173,32 @@ export const CancelActionInput = {
     ({ rid: fields.rid, actor: fields.actor } as CancelActionInput),
 };
 
+export type CancelActionApplied = $.Brand<{
+  readonly state: SessionState;
+  readonly response: AuthorizationResponse;
+}, "CancelActionApplied">;
+export const CancelActionApplied = {
+  of: (fields: $.Fields<CancelActionApplied>): CancelActionApplied =>
+    ({ state: fields.state, response: fields.response } as CancelActionApplied),
+};
+
+export type CancelActionRefused = $.Brand<{
+  readonly error: Refusal;
+  readonly response: AuthorizationResponse;
+}, "CancelActionRefused">;
+export const CancelActionRefused = {
+  of: (fields: $.Fields<CancelActionRefused>): CancelActionRefused =>
+    ({ error: fields.error, response: fields.response } as CancelActionRefused),
+};
+
 export type CancelActionOutcome =
-  | { readonly kind: "Applied"; readonly value: SessionState }
-  | { readonly kind: "Refused"; readonly value: Refusal }
-  | { readonly kind: "NotApplicable" };
+  | { readonly kind: "Applied"; readonly value: CancelActionApplied }
+  | { readonly kind: "Refused"; readonly value: CancelActionRefused }
+  | { readonly kind: "NotApplicable"; readonly value: AuthorizationResponse };
 export const CancelActionOutcome = {
-  Applied: (value: SessionState): CancelActionOutcome => ({ kind: "Applied", value }),
-  Refused: (value: Refusal): CancelActionOutcome => ({ kind: "Refused", value }),
-  NotApplicable: { kind: "NotApplicable" } as CancelActionOutcome,
+  Applied: (value: CancelActionApplied): CancelActionOutcome => ({ kind: "Applied", value }),
+  Refused: (value: CancelActionRefused): CancelActionOutcome => ({ kind: "Refused", value }),
+  NotApplicable: (value: AuthorizationResponse): CancelActionOutcome => ({ kind: "NotApplicable", value }),
 };
 
 export type CompleteActionInput = $.Brand<{
@@ -1112,14 +1211,32 @@ export const CompleteActionInput = {
     ({ rid: fields.rid, actor: fields.actor, authorizationCode: fields.authorizationCode } as CompleteActionInput),
 };
 
+export type CompleteActionApplied = $.Brand<{
+  readonly state: SessionState;
+  readonly response: AuthorizationResponse;
+}, "CompleteActionApplied">;
+export const CompleteActionApplied = {
+  of: (fields: $.Fields<CompleteActionApplied>): CompleteActionApplied =>
+    ({ state: fields.state, response: fields.response } as CompleteActionApplied),
+};
+
+export type CompleteActionRefused = $.Brand<{
+  readonly error: Refusal;
+  readonly response: AuthorizationResponse;
+}, "CompleteActionRefused">;
+export const CompleteActionRefused = {
+  of: (fields: $.Fields<CompleteActionRefused>): CompleteActionRefused =>
+    ({ error: fields.error, response: fields.response } as CompleteActionRefused),
+};
+
 export type CompleteActionOutcome =
-  | { readonly kind: "Applied"; readonly value: SessionState }
-  | { readonly kind: "Refused"; readonly value: Refusal }
-  | { readonly kind: "NotApplicable" };
+  | { readonly kind: "Applied"; readonly value: CompleteActionApplied }
+  | { readonly kind: "Refused"; readonly value: CompleteActionRefused }
+  | { readonly kind: "NotApplicable"; readonly value: AuthorizationResponse };
 export const CompleteActionOutcome = {
-  Applied: (value: SessionState): CompleteActionOutcome => ({ kind: "Applied", value }),
-  Refused: (value: Refusal): CompleteActionOutcome => ({ kind: "Refused", value }),
-  NotApplicable: { kind: "NotApplicable" } as CompleteActionOutcome,
+  Applied: (value: CompleteActionApplied): CompleteActionOutcome => ({ kind: "Applied", value }),
+  Refused: (value: CompleteActionRefused): CompleteActionOutcome => ({ kind: "Refused", value }),
+  NotApplicable: (value: AuthorizationResponse): CompleteActionOutcome => ({ kind: "NotApplicable", value }),
 };
 
 export type LogoutActionInput = $.Brand<{
@@ -3486,10 +3603,39 @@ export const create = (externs: Externs, config: Config) => {
     }
   };
 
+  /** startRequestAction の後の状態で、ブラウザに返す応答を決める */
+  const startRequestActionResponse = (
+    state: SessionState,
+    params: StartRequestActionInput,
+    refusal: $.Option<Refusal>,
+    applied: boolean
+  ): AuthorizationResponse => {
+    return authorizationResponse(
+      AuthorizationResponseInput.of({
+        request: state.requests.keys().has(params.rid)
+          ? $.some<AuthRequest>(state.requests.get(params.rid))
+          : $.none<AuthRequest>(),
+        actor: params.browser,
+        context: Context.of({
+          accounts: state.accounts,
+          session: state.sessions.keys().has(params.browser)
+            ? state.sessions.get(params.browser)
+            : $.ValueMap.of<AccountId, $.Int>(),
+          consents: state.consents
+        }),
+        now: state.clock,
+        issued: applied ? $.some<AuthorizationCode>(params.authorizationCode) : $.none<AuthorizationCode>(),
+        refusal: refusal
+      })
+    );
+  };
+
   /** 利用者のブラウザが認可リクエストを開始する。不正な client_id、redirect_uri、prompt を含む */
   const startRequestAction = (state: SessionState, params: StartRequestActionInput): StartRequestActionOutcome => {
     if (state.requests.keys().has(params.rid)) {
-      return StartRequestActionOutcome.NotApplicable;
+      return StartRequestActionOutcome.NotApplicable(
+        startRequestActionResponse(state, params, $.none<Refusal>(), false)
+      );
     }
     const codeId = codeIdOf(params.authorizationCode);
     const ctx = Context.of({
@@ -3521,28 +3667,67 @@ export const create = (externs: Externs, config: Config) => {
       case "Some": {
         const code = $1.value;
         if (state.codes.keys().has(codeId)) {
-          return StartRequestActionOutcome.NotApplicable;
+          return StartRequestActionOutcome.NotApplicable(
+            startRequestActionResponse(state, params, $.none<Refusal>(), false)
+          );
         }
+        const nextState = SessionState.of({
+          ...state,
+          requests: state.requests.put(params.rid, started.request),
+          codes: state.codes.put(codeId, code)
+        });
         return StartRequestActionOutcome.Applied(
-          SessionState.of({
-            ...state,
-            requests: state.requests.put(params.rid, started.request),
-            codes: state.codes.put(codeId, code)
+          StartRequestActionApplied.of({
+            state: nextState,
+            response: startRequestActionResponse(nextState, params, $.none<Refusal>(), true)
           })
         );
       }
       case "None": {
+        const nextState_2 = SessionState.of({ ...state, requests: state.requests.put(params.rid, started.request) });
         return StartRequestActionOutcome.Applied(
-          SessionState.of({ ...state, requests: state.requests.put(params.rid, started.request) })
+          StartRequestActionApplied.of({
+            state: nextState_2,
+            response: startRequestActionResponse(nextState_2, params, $.none<Refusal>(), true)
+          })
         );
       }
     }
   };
 
+  /** selectAccountAction の後の状態で、ブラウザに返す応答を決める */
+  const selectAccountActionResponse = (
+    state: SessionState,
+    params: SelectAccountActionInput,
+    refusal: $.Option<Refusal>,
+    _applied: boolean
+  ): AuthorizationResponse => {
+    return authorizationResponse(
+      AuthorizationResponseInput.of({
+        request: state.requests.keys().has(params.rid)
+          ? $.some<AuthRequest>(state.requests.get(params.rid))
+          : $.none<AuthRequest>(),
+        actor: params.actor,
+        context: Context.of({
+          accounts: state.accounts,
+          session: state.sessions.keys().has(params.actor)
+            ? state.sessions.get(params.actor)
+            : $.ValueMap.of<AccountId, $.Int>(),
+          consents: state.consents
+        }),
+        now: state.clock,
+        issued: $.none<AuthorizationCode>(),
+        refusal: refusal
+      })
+    );
+  };
+
   /** ブラウザがログイン済みのアカウントを選択する。開始元と異なるブラウザの操作を含む */
   const selectAccountAction = (state: SessionState, params: SelectAccountActionInput): SelectAccountActionOutcome => {
     if (!state.requests.keys().has(params.rid)) {
-      return SelectAccountActionOutcome.NotApplicable;
+      return SelectAccountActionOutcome.NotApplicable(
+        selectAccountActionResponse(state, params, $.none<Refusal>(), false)
+      );
     }
     const req = state.requests.get(params.rid);
     const ctx = Context.of({
@@ -3556,27 +3741,63 @@ export const create = (externs: Externs, config: Config) => {
     switch ($1.kind) {
       case "Ok": {
         const advance = $1.value;
+        const nextState = SessionState.of({
+          ...state,
+          requests: state.requests.put(params.rid, advance.request),
+          sessions: state.sessions.put(req.browser, advance.context.session),
+          consents: advance.context.consents,
+          accounts: advance.context.accounts
+        });
         return SelectAccountActionOutcome.Applied(
-          SessionState.of({
-            ...state,
-            requests: state.requests.put(params.rid, advance.request),
-            sessions: state.sessions.put(req.browser, advance.context.session),
-            consents: advance.context.consents,
-            accounts: advance.context.accounts
+          SelectAccountActionApplied.of({
+            state: nextState,
+            response: selectAccountActionResponse(nextState, params, $.none<Refusal>(), true)
           })
         );
       }
       case "Err": {
         const error = $1.value;
-        return SelectAccountActionOutcome.Refused(error);
+        return SelectAccountActionOutcome.Refused(
+          SelectAccountActionRefused.of({
+            error: error,
+            response: selectAccountActionResponse(state, params, $.some<Refusal>(error), false)
+          })
+        );
       }
     }
+  };
+
+  /** loginAction の後の状態で、ブラウザに返す応答を決める */
+  const loginActionResponse = (
+    state: SessionState,
+    params: LoginActionInput,
+    refusal: $.Option<Refusal>,
+    _applied: boolean
+  ): AuthorizationResponse => {
+    return authorizationResponse(
+      AuthorizationResponseInput.of({
+        request: state.requests.keys().has(params.rid)
+          ? $.some<AuthRequest>(state.requests.get(params.rid))
+          : $.none<AuthRequest>(),
+        actor: params.actor,
+        context: Context.of({
+          accounts: state.accounts,
+          session: state.sessions.keys().has(params.actor)
+            ? state.sessions.get(params.actor)
+            : $.ValueMap.of<AccountId, $.Int>(),
+          consents: state.consents
+        }),
+        now: state.clock,
+        issued: $.none<AuthorizationCode>(),
+        refusal: refusal
+      })
+    );
   };
 
   /** ブラウザがリクエスト内で認証する */
   const loginAction = (state: SessionState, params: LoginActionInput): LoginActionOutcome => {
     if (!state.requests.keys().has(params.rid)) {
-      return LoginActionOutcome.NotApplicable;
+      return LoginActionOutcome.NotApplicable(loginActionResponse(state, params, $.none<Refusal>(), false));
     }
     const req = state.requests.get(params.rid);
     const ctx = Context.of({
@@ -3590,27 +3811,63 @@ export const create = (externs: Externs, config: Config) => {
     switch ($1.kind) {
       case "Ok": {
         const advance = $1.value;
+        const nextState = SessionState.of({
+          ...state,
+          requests: state.requests.put(params.rid, advance.request),
+          sessions: state.sessions.put(req.browser, advance.context.session),
+          consents: advance.context.consents,
+          accounts: advance.context.accounts
+        });
         return LoginActionOutcome.Applied(
-          SessionState.of({
-            ...state,
-            requests: state.requests.put(params.rid, advance.request),
-            sessions: state.sessions.put(req.browser, advance.context.session),
-            consents: advance.context.consents,
-            accounts: advance.context.accounts
+          LoginActionApplied.of({
+            state: nextState,
+            response: loginActionResponse(nextState, params, $.none<Refusal>(), true)
           })
         );
       }
       case "Err": {
         const error = $1.value;
-        return LoginActionOutcome.Refused(error);
+        return LoginActionOutcome.Refused(
+          LoginActionRefused.of({
+            error: error,
+            response: loginActionResponse(state, params, $.some<Refusal>(error), false)
+          })
+        );
       }
     }
+  };
+
+  /** consentAction の後の状態で、ブラウザに返す応答を決める */
+  const consentActionResponse = (
+    state: SessionState,
+    params: ConsentActionInput,
+    refusal: $.Option<Refusal>,
+    _applied: boolean
+  ): AuthorizationResponse => {
+    return authorizationResponse(
+      AuthorizationResponseInput.of({
+        request: state.requests.keys().has(params.rid)
+          ? $.some<AuthRequest>(state.requests.get(params.rid))
+          : $.none<AuthRequest>(),
+        actor: params.actor,
+        context: Context.of({
+          accounts: state.accounts,
+          session: state.sessions.keys().has(params.actor)
+            ? state.sessions.get(params.actor)
+            : $.ValueMap.of<AccountId, $.Int>(),
+          consents: state.consents
+        }),
+        now: state.clock,
+        issued: $.none<AuthorizationCode>(),
+        refusal: refusal
+      })
+    );
   };
 
   /** ブラウザがリクエスト内で同意する */
   const consentAction = (state: SessionState, params: ConsentActionInput): ConsentActionOutcome => {
     if (!state.requests.keys().has(params.rid)) {
-      return ConsentActionOutcome.NotApplicable;
+      return ConsentActionOutcome.NotApplicable(consentActionResponse(state, params, $.none<Refusal>(), false));
     }
     const req = state.requests.get(params.rid);
     const ctx = Context.of({
@@ -3624,27 +3881,63 @@ export const create = (externs: Externs, config: Config) => {
     switch ($1.kind) {
       case "Ok": {
         const advance = $1.value;
+        const nextState = SessionState.of({
+          ...state,
+          requests: state.requests.put(params.rid, advance.request),
+          sessions: state.sessions.put(req.browser, advance.context.session),
+          consents: advance.context.consents,
+          accounts: advance.context.accounts
+        });
         return ConsentActionOutcome.Applied(
-          SessionState.of({
-            ...state,
-            requests: state.requests.put(params.rid, advance.request),
-            sessions: state.sessions.put(req.browser, advance.context.session),
-            consents: advance.context.consents,
-            accounts: advance.context.accounts
+          ConsentActionApplied.of({
+            state: nextState,
+            response: consentActionResponse(nextState, params, $.none<Refusal>(), true)
           })
         );
       }
       case "Err": {
         const error = $1.value;
-        return ConsentActionOutcome.Refused(error);
+        return ConsentActionOutcome.Refused(
+          ConsentActionRefused.of({
+            error: error,
+            response: consentActionResponse(state, params, $.some<Refusal>(error), false)
+          })
+        );
       }
     }
+  };
+
+  /** registerAction の後の状態で、ブラウザに返す応答を決める */
+  const registerActionResponse = (
+    state: SessionState,
+    params: RegisterActionInput,
+    refusal: $.Option<Refusal>,
+    _applied: boolean
+  ): AuthorizationResponse => {
+    return authorizationResponse(
+      AuthorizationResponseInput.of({
+        request: state.requests.keys().has(params.rid)
+          ? $.some<AuthRequest>(state.requests.get(params.rid))
+          : $.none<AuthRequest>(),
+        actor: params.actor,
+        context: Context.of({
+          accounts: state.accounts,
+          session: state.sessions.keys().has(params.actor)
+            ? state.sessions.get(params.actor)
+            : $.ValueMap.of<AccountId, $.Int>(),
+          consents: state.consents
+        }),
+        now: state.clock,
+        issued: $.none<AuthorizationCode>(),
+        refusal: refusal
+      })
+    );
   };
 
   /** ブラウザがアカウントを新規登録する */
   const registerAction = (state: SessionState, params: RegisterActionInput): RegisterActionOutcome => {
     if (!state.requests.keys().has(params.rid)) {
-      return RegisterActionOutcome.NotApplicable;
+      return RegisterActionOutcome.NotApplicable(registerActionResponse(state, params, $.none<Refusal>(), false));
     }
     const req = state.requests.get(params.rid);
     const ctx = Context.of({
@@ -3658,48 +3951,120 @@ export const create = (externs: Externs, config: Config) => {
     switch ($1.kind) {
       case "Ok": {
         const advance = $1.value;
+        const nextState = SessionState.of({
+          ...state,
+          requests: state.requests.put(params.rid, advance.request),
+          sessions: state.sessions.put(req.browser, advance.context.session),
+          consents: advance.context.consents,
+          accounts: advance.context.accounts
+        });
         return RegisterActionOutcome.Applied(
-          SessionState.of({
-            ...state,
-            requests: state.requests.put(params.rid, advance.request),
-            sessions: state.sessions.put(req.browser, advance.context.session),
-            consents: advance.context.consents,
-            accounts: advance.context.accounts
+          RegisterActionApplied.of({
+            state: nextState,
+            response: registerActionResponse(nextState, params, $.none<Refusal>(), true)
           })
         );
       }
       case "Err": {
         const error = $1.value;
-        return RegisterActionOutcome.Refused(error);
+        return RegisterActionOutcome.Refused(
+          RegisterActionRefused.of({
+            error: error,
+            response: registerActionResponse(state, params, $.some<Refusal>(error), false)
+          })
+        );
       }
     }
+  };
+
+  /** cancelAction の後の状態で、ブラウザに返す応答を決める */
+  const cancelActionResponse = (
+    state: SessionState,
+    params: CancelActionInput,
+    refusal: $.Option<Refusal>,
+    _applied: boolean
+  ): AuthorizationResponse => {
+    return authorizationResponse(
+      AuthorizationResponseInput.of({
+        request: state.requests.keys().has(params.rid)
+          ? $.some<AuthRequest>(state.requests.get(params.rid))
+          : $.none<AuthRequest>(),
+        actor: params.actor,
+        context: Context.of({
+          accounts: state.accounts,
+          session: state.sessions.keys().has(params.actor)
+            ? state.sessions.get(params.actor)
+            : $.ValueMap.of<AccountId, $.Int>(),
+          consents: state.consents
+        }),
+        now: state.clock,
+        issued: $.none<AuthorizationCode>(),
+        refusal: refusal
+      })
+    );
   };
 
   /** ブラウザが操作を取り消す */
   const cancelAction = (state: SessionState, params: CancelActionInput): CancelActionOutcome => {
     if (!state.requests.keys().has(params.rid)) {
-      return CancelActionOutcome.NotApplicable;
+      return CancelActionOutcome.NotApplicable(cancelActionResponse(state, params, $.none<Refusal>(), false));
     }
     const req = state.requests.get(params.rid);
     const $1 = cancelRequest(req, params.actor);
     switch ($1.kind) {
       case "Ok": {
         const cancelled = $1.value;
+        const nextState = SessionState.of({ ...state, requests: state.requests.put(params.rid, cancelled) });
         return CancelActionOutcome.Applied(
-          SessionState.of({ ...state, requests: state.requests.put(params.rid, cancelled) })
+          CancelActionApplied.of({
+            state: nextState,
+            response: cancelActionResponse(nextState, params, $.none<Refusal>(), true)
+          })
         );
       }
       case "Err": {
         const error = $1.value;
-        return CancelActionOutcome.Refused(error);
+        return CancelActionOutcome.Refused(
+          CancelActionRefused.of({
+            error: error,
+            response: cancelActionResponse(state, params, $.some<Refusal>(error), false)
+          })
+        );
       }
     }
+  };
+
+  /** completeAction の後の状態で、ブラウザに返す応答を決める */
+  const completeActionResponse = (
+    state: SessionState,
+    params: CompleteActionInput,
+    refusal: $.Option<Refusal>,
+    applied: boolean
+  ): AuthorizationResponse => {
+    return authorizationResponse(
+      AuthorizationResponseInput.of({
+        request: state.requests.keys().has(params.rid)
+          ? $.some<AuthRequest>(state.requests.get(params.rid))
+          : $.none<AuthRequest>(),
+        actor: params.actor,
+        context: Context.of({
+          accounts: state.accounts,
+          session: state.sessions.keys().has(params.actor)
+            ? state.sessions.get(params.actor)
+            : $.ValueMap.of<AccountId, $.Int>(),
+          consents: state.consents
+        }),
+        now: state.clock,
+        issued: applied ? $.some<AuthorizationCode>(params.authorizationCode) : $.none<AuthorizationCode>(),
+        refusal: refusal
+      })
+    );
   };
 
   /** ブラウザが、必要な操作が済んだリクエストのコードの発行を完了する。開始元と異なるブラウザの操作を含む */
   const completeAction = (state: SessionState, params: CompleteActionInput): CompleteActionOutcome => {
     if (!state.requests.keys().has(params.rid)) {
-      return CompleteActionOutcome.NotApplicable;
+      return CompleteActionOutcome.NotApplicable(completeActionResponse(state, params, $.none<Refusal>(), false));
     }
     const codeId = codeIdOf(params.authorizationCode);
     const req = state.requests.get(params.rid);
@@ -3719,24 +4084,35 @@ export const create = (externs: Externs, config: Config) => {
           case "Some": {
             const code = $2.value;
             if (state.codes.keys().has(codeId)) {
-              return CompleteActionOutcome.NotApplicable;
+              return CompleteActionOutcome.NotApplicable(
+                completeActionResponse(state, params, $.none<Refusal>(), false)
+              );
             }
+            const nextState = SessionState.of({
+              ...state,
+              requests: state.requests.put(params.rid, completed.request),
+              codes: state.codes.put(codeId, code)
+            });
             return CompleteActionOutcome.Applied(
-              SessionState.of({
-                ...state,
-                requests: state.requests.put(params.rid, completed.request),
-                codes: state.codes.put(codeId, code)
+              CompleteActionApplied.of({
+                state: nextState,
+                response: completeActionResponse(nextState, params, $.none<Refusal>(), true)
               })
             );
           }
           case "None": {
-            return CompleteActionOutcome.NotApplicable;
+            return CompleteActionOutcome.NotApplicable(completeActionResponse(state, params, $.none<Refusal>(), false));
           }
         }
       }
       case "Err": {
         const error = $1.value;
-        return CompleteActionOutcome.Refused(error);
+        return CompleteActionOutcome.Refused(
+          CompleteActionRefused.of({
+            error: error,
+            response: completeActionResponse(state, params, $.some<Refusal>(error), false)
+          })
+        );
       }
     }
   };
@@ -3912,12 +4288,19 @@ export const create = (externs: Externs, config: Config) => {
     interactionScreen,
     failureResponse,
     authorizationResponse,
+    startRequestActionResponse,
     startRequestAction,
+    selectAccountActionResponse,
     selectAccountAction,
+    loginActionResponse,
     loginAction,
+    consentActionResponse,
     consentAction,
+    registerActionResponse,
     registerAction,
+    cancelActionResponse,
     cancelAction,
+    completeActionResponse,
     completeAction,
     logoutAction,
     exchangeAction,

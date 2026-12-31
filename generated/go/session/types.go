@@ -2397,6 +2397,16 @@ func (r StartRequestActionInput) WriteKey(key *value.Key) {
 	)
 }
 
+type StartRequestActionApplied struct {
+	State    SessionState
+	Response AuthorizationResponse
+}
+
+// WriteKey は、値の比較に使う表現を書き出す。
+func (r StartRequestActionApplied) WriteKey(key *value.Key) {
+	key.Fields(r.State, r.Response)
+}
+
 // StartRequestActionOutcome は、StartRequestActionOutcomeApplied、StartRequestActionOutcomeNotApplicable のどれかである。
 type StartRequestActionOutcome interface {
 	value.Keyed
@@ -2404,7 +2414,7 @@ type StartRequestActionOutcome interface {
 }
 
 // StartRequestActionOutcomeApplied は、StartRequestActionOutcome の構成子である。
-type StartRequestActionOutcomeApplied struct{ Value SessionState }
+type StartRequestActionOutcomeApplied struct{ Value StartRequestActionApplied }
 
 func (StartRequestActionOutcomeApplied) isStartRequestActionOutcome() {}
 
@@ -2414,13 +2424,13 @@ func (v StartRequestActionOutcomeApplied) WriteKey(key *value.Key) {
 }
 
 // StartRequestActionOutcomeNotApplicable は、StartRequestActionOutcome の構成子である。
-type StartRequestActionOutcomeNotApplicable struct{}
+type StartRequestActionOutcomeNotApplicable struct{ Value AuthorizationResponse }
 
 func (StartRequestActionOutcomeNotApplicable) isStartRequestActionOutcome() {}
 
 // WriteKey は、値の比較に使う表現を書き出す。
-func (StartRequestActionOutcomeNotApplicable) WriteKey(key *value.Key) {
-	key.Variant("NotApplicable")
+func (v StartRequestActionOutcomeNotApplicable) WriteKey(key *value.Key) {
+	key.Variant("NotApplicable", v.Value)
 }
 
 type SelectAccountActionInput struct {
@@ -2434,6 +2444,26 @@ func (r SelectAccountActionInput) WriteKey(key *value.Key) {
 	key.Fields(r.Rid, r.Actor, r.Account)
 }
 
+type SelectAccountActionApplied struct {
+	State    SessionState
+	Response AuthorizationResponse
+}
+
+// WriteKey は、値の比較に使う表現を書き出す。
+func (r SelectAccountActionApplied) WriteKey(key *value.Key) {
+	key.Fields(r.State, r.Response)
+}
+
+type SelectAccountActionRefused struct {
+	Error    Refusal
+	Response AuthorizationResponse
+}
+
+// WriteKey は、値の比較に使う表現を書き出す。
+func (r SelectAccountActionRefused) WriteKey(key *value.Key) {
+	key.Fields(r.Error, r.Response)
+}
+
 // SelectAccountActionOutcome は、SelectAccountActionOutcomeApplied、SelectAccountActionOutcomeRefused、SelectAccountActionOutcomeNotApplicable のどれかである。
 type SelectAccountActionOutcome interface {
 	value.Keyed
@@ -2441,7 +2471,7 @@ type SelectAccountActionOutcome interface {
 }
 
 // SelectAccountActionOutcomeApplied は、SelectAccountActionOutcome の構成子である。
-type SelectAccountActionOutcomeApplied struct{ Value SessionState }
+type SelectAccountActionOutcomeApplied struct{ Value SelectAccountActionApplied }
 
 func (SelectAccountActionOutcomeApplied) isSelectAccountActionOutcome() {}
 
@@ -2451,7 +2481,7 @@ func (v SelectAccountActionOutcomeApplied) WriteKey(key *value.Key) {
 }
 
 // SelectAccountActionOutcomeRefused は、SelectAccountActionOutcome の構成子である。
-type SelectAccountActionOutcomeRefused struct{ Value Refusal }
+type SelectAccountActionOutcomeRefused struct{ Value SelectAccountActionRefused }
 
 func (SelectAccountActionOutcomeRefused) isSelectAccountActionOutcome() {}
 
@@ -2461,13 +2491,13 @@ func (v SelectAccountActionOutcomeRefused) WriteKey(key *value.Key) {
 }
 
 // SelectAccountActionOutcomeNotApplicable は、SelectAccountActionOutcome の構成子である。
-type SelectAccountActionOutcomeNotApplicable struct{}
+type SelectAccountActionOutcomeNotApplicable struct{ Value AuthorizationResponse }
 
 func (SelectAccountActionOutcomeNotApplicable) isSelectAccountActionOutcome() {}
 
 // WriteKey は、値の比較に使う表現を書き出す。
-func (SelectAccountActionOutcomeNotApplicable) WriteKey(key *value.Key) {
-	key.Variant("NotApplicable")
+func (v SelectAccountActionOutcomeNotApplicable) WriteKey(key *value.Key) {
+	key.Variant("NotApplicable", v.Value)
 }
 
 type LoginActionInput struct {
@@ -2481,6 +2511,26 @@ func (r LoginActionInput) WriteKey(key *value.Key) {
 	key.Fields(r.Rid, r.Actor, r.Account)
 }
 
+type LoginActionApplied struct {
+	State    SessionState
+	Response AuthorizationResponse
+}
+
+// WriteKey は、値の比較に使う表現を書き出す。
+func (r LoginActionApplied) WriteKey(key *value.Key) {
+	key.Fields(r.State, r.Response)
+}
+
+type LoginActionRefused struct {
+	Error    Refusal
+	Response AuthorizationResponse
+}
+
+// WriteKey は、値の比較に使う表現を書き出す。
+func (r LoginActionRefused) WriteKey(key *value.Key) {
+	key.Fields(r.Error, r.Response)
+}
+
 // LoginActionOutcome は、LoginActionOutcomeApplied、LoginActionOutcomeRefused、LoginActionOutcomeNotApplicable のどれかである。
 type LoginActionOutcome interface {
 	value.Keyed
@@ -2488,7 +2538,7 @@ type LoginActionOutcome interface {
 }
 
 // LoginActionOutcomeApplied は、LoginActionOutcome の構成子である。
-type LoginActionOutcomeApplied struct{ Value SessionState }
+type LoginActionOutcomeApplied struct{ Value LoginActionApplied }
 
 func (LoginActionOutcomeApplied) isLoginActionOutcome() {}
 
@@ -2498,7 +2548,7 @@ func (v LoginActionOutcomeApplied) WriteKey(key *value.Key) {
 }
 
 // LoginActionOutcomeRefused は、LoginActionOutcome の構成子である。
-type LoginActionOutcomeRefused struct{ Value Refusal }
+type LoginActionOutcomeRefused struct{ Value LoginActionRefused }
 
 func (LoginActionOutcomeRefused) isLoginActionOutcome() {}
 
@@ -2508,13 +2558,13 @@ func (v LoginActionOutcomeRefused) WriteKey(key *value.Key) {
 }
 
 // LoginActionOutcomeNotApplicable は、LoginActionOutcome の構成子である。
-type LoginActionOutcomeNotApplicable struct{}
+type LoginActionOutcomeNotApplicable struct{ Value AuthorizationResponse }
 
 func (LoginActionOutcomeNotApplicable) isLoginActionOutcome() {}
 
 // WriteKey は、値の比較に使う表現を書き出す。
-func (LoginActionOutcomeNotApplicable) WriteKey(key *value.Key) {
-	key.Variant("NotApplicable")
+func (v LoginActionOutcomeNotApplicable) WriteKey(key *value.Key) {
+	key.Variant("NotApplicable", v.Value)
 }
 
 type ConsentActionInput struct {
@@ -2528,6 +2578,26 @@ func (r ConsentActionInput) WriteKey(key *value.Key) {
 	key.Fields(r.Rid, r.Actor, r.Account)
 }
 
+type ConsentActionApplied struct {
+	State    SessionState
+	Response AuthorizationResponse
+}
+
+// WriteKey は、値の比較に使う表現を書き出す。
+func (r ConsentActionApplied) WriteKey(key *value.Key) {
+	key.Fields(r.State, r.Response)
+}
+
+type ConsentActionRefused struct {
+	Error    Refusal
+	Response AuthorizationResponse
+}
+
+// WriteKey は、値の比較に使う表現を書き出す。
+func (r ConsentActionRefused) WriteKey(key *value.Key) {
+	key.Fields(r.Error, r.Response)
+}
+
 // ConsentActionOutcome は、ConsentActionOutcomeApplied、ConsentActionOutcomeRefused、ConsentActionOutcomeNotApplicable のどれかである。
 type ConsentActionOutcome interface {
 	value.Keyed
@@ -2535,7 +2605,7 @@ type ConsentActionOutcome interface {
 }
 
 // ConsentActionOutcomeApplied は、ConsentActionOutcome の構成子である。
-type ConsentActionOutcomeApplied struct{ Value SessionState }
+type ConsentActionOutcomeApplied struct{ Value ConsentActionApplied }
 
 func (ConsentActionOutcomeApplied) isConsentActionOutcome() {}
 
@@ -2545,7 +2615,7 @@ func (v ConsentActionOutcomeApplied) WriteKey(key *value.Key) {
 }
 
 // ConsentActionOutcomeRefused は、ConsentActionOutcome の構成子である。
-type ConsentActionOutcomeRefused struct{ Value Refusal }
+type ConsentActionOutcomeRefused struct{ Value ConsentActionRefused }
 
 func (ConsentActionOutcomeRefused) isConsentActionOutcome() {}
 
@@ -2555,13 +2625,13 @@ func (v ConsentActionOutcomeRefused) WriteKey(key *value.Key) {
 }
 
 // ConsentActionOutcomeNotApplicable は、ConsentActionOutcome の構成子である。
-type ConsentActionOutcomeNotApplicable struct{}
+type ConsentActionOutcomeNotApplicable struct{ Value AuthorizationResponse }
 
 func (ConsentActionOutcomeNotApplicable) isConsentActionOutcome() {}
 
 // WriteKey は、値の比較に使う表現を書き出す。
-func (ConsentActionOutcomeNotApplicable) WriteKey(key *value.Key) {
-	key.Variant("NotApplicable")
+func (v ConsentActionOutcomeNotApplicable) WriteKey(key *value.Key) {
+	key.Variant("NotApplicable", v.Value)
 }
 
 type RegisterActionInput struct {
@@ -2575,6 +2645,26 @@ func (r RegisterActionInput) WriteKey(key *value.Key) {
 	key.Fields(r.Rid, r.Actor, r.Account)
 }
 
+type RegisterActionApplied struct {
+	State    SessionState
+	Response AuthorizationResponse
+}
+
+// WriteKey は、値の比較に使う表現を書き出す。
+func (r RegisterActionApplied) WriteKey(key *value.Key) {
+	key.Fields(r.State, r.Response)
+}
+
+type RegisterActionRefused struct {
+	Error    Refusal
+	Response AuthorizationResponse
+}
+
+// WriteKey は、値の比較に使う表現を書き出す。
+func (r RegisterActionRefused) WriteKey(key *value.Key) {
+	key.Fields(r.Error, r.Response)
+}
+
 // RegisterActionOutcome は、RegisterActionOutcomeApplied、RegisterActionOutcomeRefused、RegisterActionOutcomeNotApplicable のどれかである。
 type RegisterActionOutcome interface {
 	value.Keyed
@@ -2582,7 +2672,7 @@ type RegisterActionOutcome interface {
 }
 
 // RegisterActionOutcomeApplied は、RegisterActionOutcome の構成子である。
-type RegisterActionOutcomeApplied struct{ Value SessionState }
+type RegisterActionOutcomeApplied struct{ Value RegisterActionApplied }
 
 func (RegisterActionOutcomeApplied) isRegisterActionOutcome() {}
 
@@ -2592,7 +2682,7 @@ func (v RegisterActionOutcomeApplied) WriteKey(key *value.Key) {
 }
 
 // RegisterActionOutcomeRefused は、RegisterActionOutcome の構成子である。
-type RegisterActionOutcomeRefused struct{ Value Refusal }
+type RegisterActionOutcomeRefused struct{ Value RegisterActionRefused }
 
 func (RegisterActionOutcomeRefused) isRegisterActionOutcome() {}
 
@@ -2602,13 +2692,13 @@ func (v RegisterActionOutcomeRefused) WriteKey(key *value.Key) {
 }
 
 // RegisterActionOutcomeNotApplicable は、RegisterActionOutcome の構成子である。
-type RegisterActionOutcomeNotApplicable struct{}
+type RegisterActionOutcomeNotApplicable struct{ Value AuthorizationResponse }
 
 func (RegisterActionOutcomeNotApplicable) isRegisterActionOutcome() {}
 
 // WriteKey は、値の比較に使う表現を書き出す。
-func (RegisterActionOutcomeNotApplicable) WriteKey(key *value.Key) {
-	key.Variant("NotApplicable")
+func (v RegisterActionOutcomeNotApplicable) WriteKey(key *value.Key) {
+	key.Variant("NotApplicable", v.Value)
 }
 
 type CancelActionInput struct {
@@ -2621,6 +2711,26 @@ func (r CancelActionInput) WriteKey(key *value.Key) {
 	key.Fields(r.Rid, r.Actor)
 }
 
+type CancelActionApplied struct {
+	State    SessionState
+	Response AuthorizationResponse
+}
+
+// WriteKey は、値の比較に使う表現を書き出す。
+func (r CancelActionApplied) WriteKey(key *value.Key) {
+	key.Fields(r.State, r.Response)
+}
+
+type CancelActionRefused struct {
+	Error    Refusal
+	Response AuthorizationResponse
+}
+
+// WriteKey は、値の比較に使う表現を書き出す。
+func (r CancelActionRefused) WriteKey(key *value.Key) {
+	key.Fields(r.Error, r.Response)
+}
+
 // CancelActionOutcome は、CancelActionOutcomeApplied、CancelActionOutcomeRefused、CancelActionOutcomeNotApplicable のどれかである。
 type CancelActionOutcome interface {
 	value.Keyed
@@ -2628,7 +2738,7 @@ type CancelActionOutcome interface {
 }
 
 // CancelActionOutcomeApplied は、CancelActionOutcome の構成子である。
-type CancelActionOutcomeApplied struct{ Value SessionState }
+type CancelActionOutcomeApplied struct{ Value CancelActionApplied }
 
 func (CancelActionOutcomeApplied) isCancelActionOutcome() {}
 
@@ -2638,7 +2748,7 @@ func (v CancelActionOutcomeApplied) WriteKey(key *value.Key) {
 }
 
 // CancelActionOutcomeRefused は、CancelActionOutcome の構成子である。
-type CancelActionOutcomeRefused struct{ Value Refusal }
+type CancelActionOutcomeRefused struct{ Value CancelActionRefused }
 
 func (CancelActionOutcomeRefused) isCancelActionOutcome() {}
 
@@ -2648,13 +2758,13 @@ func (v CancelActionOutcomeRefused) WriteKey(key *value.Key) {
 }
 
 // CancelActionOutcomeNotApplicable は、CancelActionOutcome の構成子である。
-type CancelActionOutcomeNotApplicable struct{}
+type CancelActionOutcomeNotApplicable struct{ Value AuthorizationResponse }
 
 func (CancelActionOutcomeNotApplicable) isCancelActionOutcome() {}
 
 // WriteKey は、値の比較に使う表現を書き出す。
-func (CancelActionOutcomeNotApplicable) WriteKey(key *value.Key) {
-	key.Variant("NotApplicable")
+func (v CancelActionOutcomeNotApplicable) WriteKey(key *value.Key) {
+	key.Variant("NotApplicable", v.Value)
 }
 
 type CompleteActionInput struct {
@@ -2668,6 +2778,26 @@ func (r CompleteActionInput) WriteKey(key *value.Key) {
 	key.Fields(r.Rid, r.Actor, r.AuthorizationCode)
 }
 
+type CompleteActionApplied struct {
+	State    SessionState
+	Response AuthorizationResponse
+}
+
+// WriteKey は、値の比較に使う表現を書き出す。
+func (r CompleteActionApplied) WriteKey(key *value.Key) {
+	key.Fields(r.State, r.Response)
+}
+
+type CompleteActionRefused struct {
+	Error    Refusal
+	Response AuthorizationResponse
+}
+
+// WriteKey は、値の比較に使う表現を書き出す。
+func (r CompleteActionRefused) WriteKey(key *value.Key) {
+	key.Fields(r.Error, r.Response)
+}
+
 // CompleteActionOutcome は、CompleteActionOutcomeApplied、CompleteActionOutcomeRefused、CompleteActionOutcomeNotApplicable のどれかである。
 type CompleteActionOutcome interface {
 	value.Keyed
@@ -2675,7 +2805,7 @@ type CompleteActionOutcome interface {
 }
 
 // CompleteActionOutcomeApplied は、CompleteActionOutcome の構成子である。
-type CompleteActionOutcomeApplied struct{ Value SessionState }
+type CompleteActionOutcomeApplied struct{ Value CompleteActionApplied }
 
 func (CompleteActionOutcomeApplied) isCompleteActionOutcome() {}
 
@@ -2685,7 +2815,7 @@ func (v CompleteActionOutcomeApplied) WriteKey(key *value.Key) {
 }
 
 // CompleteActionOutcomeRefused は、CompleteActionOutcome の構成子である。
-type CompleteActionOutcomeRefused struct{ Value Refusal }
+type CompleteActionOutcomeRefused struct{ Value CompleteActionRefused }
 
 func (CompleteActionOutcomeRefused) isCompleteActionOutcome() {}
 
@@ -2695,13 +2825,13 @@ func (v CompleteActionOutcomeRefused) WriteKey(key *value.Key) {
 }
 
 // CompleteActionOutcomeNotApplicable は、CompleteActionOutcome の構成子である。
-type CompleteActionOutcomeNotApplicable struct{}
+type CompleteActionOutcomeNotApplicable struct{ Value AuthorizationResponse }
 
 func (CompleteActionOutcomeNotApplicable) isCompleteActionOutcome() {}
 
 // WriteKey は、値の比較に使う表現を書き出す。
-func (CompleteActionOutcomeNotApplicable) WriteKey(key *value.Key) {
-	key.Variant("NotApplicable")
+func (v CompleteActionOutcomeNotApplicable) WriteKey(key *value.Key) {
+	key.Variant("NotApplicable", v.Value)
 }
 
 type LogoutActionInput struct {

@@ -18,6 +18,7 @@ import {
   none,
   optionOf,
   pick,
+  respond,
   setLit,
   setOf,
   some,
@@ -27,8 +28,9 @@ import {
   stepMatchResult,
   stepMatchSum,
   action,
+  withoutResponse,
 } from "../../src/dsl/core.ts";
-import type { ActionBody } from "../../src/dsl/core.ts";
+import type { ActionBody, DeclaredBody, PlainBody } from "../../src/dsl/core.ts";
 import type { ActionStep } from "../../src/ir/ir.ts";
 import { accessTokenRepresentatives, challengeMethodRepresentatives, codeRepresentatives, clientStateRepresentatives, nonceRepresentatives, promptTable, redirectRepresentatives, responseTypeRepresentatives, scopeTable, secretRepresentatives, verifierRepresentatives } from "./abstractions.ts";
 import { clientAuthenticated } from "./client-auth.ts";
@@ -52,10 +54,13 @@ import {
   verifierMatches,
 } from "./rules.ts";
 import { codeIdOf, tokenIdOf } from "./confidential-values.ts";
+import { authorizationResponse } from "./response.ts";
 import {
   AccessToken,
   AccountId,
   AuthorizationCode,
+  AuthorizationResponse,
+  AuthorizationResponseInput,
   Advance,
   Code as CodeType,
   AuthRequest,
@@ -84,6 +89,7 @@ import {
   PkceRequirement,
   PromptParam,
   RedirectUri,
+  Refusal,
   Replay,
   RequestId,
   RequestObjectUse,
@@ -291,6 +297,7 @@ type AdvanceX = ReturnType<typeof Advance.make>;
 type BrowserX = ReturnType<typeof BrowserId.lit>;
 type RequestIdX = ReturnType<typeof RequestId.lit>;
 type CodeIdX = ReturnType<typeof CodeId.lit>;
+type AuthorizationCodeX = ReturnType<typeof AuthorizationCode.lit>;
 type ContextX = ReturnType<typeof Context.make>;
 type SessionX = typeof emptySession;
 type StartParamsX = ReturnType<typeof StartParams.make>;
@@ -353,6 +360,23 @@ export const recordStarted = (
   }),
 ];
 
+const respondToBrowser = (rid: RequestIdX, actor: BrowserX, code: AuthorizationCodeX | undefined, inner: PlainBody): DeclaredBody =>
+  respond(
+    AuthorizationResponse,
+    ["refusal", Refusal],
+    "applied",
+    (refusal, applied) =>
+      authorizationResponse.call(AuthorizationResponseInput.make({
+        request: ifElse(requests.has(rid), some(requests.at(rid)), none(AuthRequest)),
+        actor,
+        context: contextOf(actor),
+        now: clock,
+        issued: code === undefined ? none(AuthorizationCode) : ifElse(applied, some(code), none(AuthorizationCode)),
+        refusal,
+      })),
+    inner,
+  );
+
 export const tick = action("tick", "時刻が1進む", steps(guard(clock.lt(maxTime)), assign(clock, clock.add(int(1)))));
 
 /** code_verifier の有無に対応する、認可リクエストの code_challenge */
@@ -403,7 +427,8 @@ export const startRequestAction = action(
   bind("ctx", contextOf(browser), (ctx) =>
   bind("submitted", StartParams.make({ browser, ...query }), (submitted) =>
   bind("started", startRequest.call(submitted, ctx, clock, codeId, settings), (started) =>
-      steps(...recordStarted(rid, submitted, started, codeId, ctx)),
+    respondToBrowser(rid, browser, authorizationCode,
+      steps(...recordStarted(rid, submitted, started, codeId, ctx))),
   )))))))),
 );
 
@@ -415,12 +440,13 @@ export const selectAccountAction = action(
   pick("account", accountIds, (account) =>
   bind("req", requests.at(rid), (req) =>
   bind("ctx", contextOf(req.get("browser")), (ctx) =>
-    steps(
-      stepMatchResult(selectAccount.call(req, actor, account, ctx, clock), {
-        Ok: arm("advance", (adv) => applyAdvance(rid, req, adv, actor)),
-        Err: refuse,
-      }),
-    )))))),
+    respondToBrowser(rid, actor, undefined,
+      steps(
+        stepMatchResult(selectAccount.call(req, actor, account, ctx, clock), {
+          Ok: arm("advance", (adv) => applyAdvance(rid, req, adv, actor)),
+          Err: refuse,
+        }),
+      ))))))),
 );
 
 export const loginAction = action(
@@ -431,12 +457,13 @@ export const loginAction = action(
   pick("account", accountIds, (account) =>
   bind("req", requests.at(rid), (req) =>
   bind("ctx", contextOf(req.get("browser")), (ctx) =>
-    steps(
-      stepMatchResult(loginAccount.call(req, actor, account, ctx, clock), {
-        Ok: arm("advance", (adv) => applyAdvance(rid, req, adv, actor)),
-        Err: refuse,
-      }),
-    )))))),
+    respondToBrowser(rid, actor, undefined,
+      steps(
+        stepMatchResult(loginAccount.call(req, actor, account, ctx, clock), {
+          Ok: arm("advance", (adv) => applyAdvance(rid, req, adv, actor)),
+          Err: refuse,
+        }),
+      ))))))),
 );
 
 export const consentAction = action(
@@ -447,12 +474,13 @@ export const consentAction = action(
   pick("account", accountIds, (account) =>
   bind("req", requests.at(rid), (req) =>
   bind("ctx", contextOf(req.get("browser")), (ctx) =>
-    steps(
-      stepMatchResult(giveConsent.call(req, actor, account, ctx, clock), {
-        Ok: arm("advance", (adv) => applyAdvance(rid, req, adv, actor)),
-        Err: refuse,
-      }),
-    )))))),
+    respondToBrowser(rid, actor, undefined,
+      steps(
+        stepMatchResult(giveConsent.call(req, actor, account, ctx, clock), {
+          Ok: arm("advance", (adv) => applyAdvance(rid, req, adv, actor)),
+          Err: refuse,
+        }),
+      ))))))),
 );
 
 export const registerAction = action(
@@ -463,12 +491,13 @@ export const registerAction = action(
   pick("account", accountIds, (account) =>
   bind("req", requests.at(rid), (req) =>
   bind("ctx", contextOf(req.get("browser")), (ctx) =>
-    steps(
-      stepMatchResult(registerAccount.call(req, actor, account, ctx, clock), {
-        Ok: arm("advance", (adv) => applyAdvance(rid, req, adv, actor)),
-        Err: refuse,
-      }),
-    )))))),
+    respondToBrowser(rid, actor, undefined,
+      steps(
+        stepMatchResult(registerAccount.call(req, actor, account, ctx, clock), {
+          Ok: arm("advance", (adv) => applyAdvance(rid, req, adv, actor)),
+          Err: refuse,
+        }),
+      ))))))),
 );
 
 export const cancelAction = action(
@@ -477,15 +506,16 @@ export const cancelAction = action(
   pick("rid", requests.keys(), (rid) =>
   pick("actor", browserIds, (actor) =>
   bind("req", requests.at(rid), (req) =>
-    steps(
-      stepMatchResult(cancelRequest.call(req, actor), {
-        Ok: arm("cancelled", (next) => [
-          assign(requests, requests.put(rid, next)),
-          assign(cancellations, cancellations.union(setLit(Cancellation, Cancellation.make({ request: rid, browser: actor })))),
-        ]),
-        Err: refuse,
-      }),
-    )))),
+    respondToBrowser(rid, actor, undefined,
+      steps(
+        stepMatchResult(cancelRequest.call(req, actor), {
+          Ok: arm("cancelled", (next) => [
+            assign(requests, requests.put(rid, next)),
+            assign(cancellations, cancellations.union(setLit(Cancellation, Cancellation.make({ request: rid, browser: actor })))),
+          ]),
+          Err: refuse,
+        }),
+      ))))),
 );
 
 export const completeAction = action(
@@ -497,20 +527,21 @@ export const completeAction = action(
   bind("codeId", codeIdOf.call(authorizationCode), (codeId) =>
   bind("req", requests.at(rid), (req) =>
   bind("ctx", contextOf(req.get("browser")), (ctx) =>
-    steps(
-      stepMatchResult(completeRequest.call(req, actor, ctx, clock, codeId), {
-        Ok: arm("completed", (done) => [
-          stepMatchOption(done.get("code"), {
-            Some: arm("code", (code) =>
-              issueCode(rid, actor, code, codeId, ctx.get("session"), authenticatedOf.call(req.get("state")), [
-                assign(requests, requests.put(rid, done.get("request"))),
-              ])),
-            None: refuse,
-          }),
-        ]),
-        Err: refuse,
-      }),
-    ))))))),
+    respondToBrowser(rid, actor, authorizationCode,
+      steps(
+        stepMatchResult(completeRequest.call(req, actor, ctx, clock, codeId), {
+          Ok: arm("completed", (done) => [
+            stepMatchOption(done.get("code"), {
+              Some: arm("code", (code) =>
+                issueCode(rid, actor, code, codeId, ctx.get("session"), authenticatedOf.call(req.get("state")), [
+                  assign(requests, requests.put(rid, done.get("request"))),
+                ])),
+              None: refuse,
+            }),
+          ]),
+          Err: refuse,
+        }),
+      )))))))),
 );
 
 export const logoutAction = action(
@@ -518,10 +549,11 @@ export const logoutAction = action(
   "ブラウザのアカウントがログアウトする。操作の途中を含む",
   pick("browser", browserIds, (browser) =>
   pick("account", accountIds, (account) =>
-    steps(
-      guard(sessions.at(browser).has(account)),
-      assign(sessions, sessions.put(browser, logoutAccount.call(sessions.at(browser), account))),
-    ))),
+    withoutResponse("ログアウトは認可リクエストの操作ではなく、次に表示する画面は組み込むアプリケーションが決めるため",
+      steps(
+        guard(sessions.at(browser).has(account)),
+        assign(sessions, sessions.put(browser, logoutAccount.call(sessions.at(browser), account))),
+      )))),
 );
 
 type InputX = ReturnType<typeof ExchangeInput.make>;
@@ -575,7 +607,8 @@ export const exchangeAction = action(
   pick("verifier", verifierChoices, (verifier) =>
   generated("accessToken", tokenValues, (accessToken) =>
   bind("input", ExchangeInput.make({ client, credentials, redirectUri: uri, verifier }), (input) =>
-    exchanged(codeId, input, accessToken, () => []),
+    withoutResponse("トークンエンドポイントの応答は tokenResponse が決め、ブラウザの画面を返さないため",
+      exchanged(codeId, input, accessToken, () => [])),
   ))))))),
 );
 

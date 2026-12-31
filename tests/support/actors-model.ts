@@ -1,6 +1,6 @@
 import {
   action, actor, actorAction, actorVar, assign, assignOwn, choice, defineId, defineModule, defineScope, expose, guard, initial, invariant,
-  int, mapLit, mapOf, operation, pick, reach, reply, send, setLit, setOf, stateVar, steps,
+  int, mapLit, mapOf, operation, pick, reach, reply, send, setLit, setOf, stateVar, steps, withoutResponse,
 } from "../../src/dsl/core.ts";
 import type { ModuleSpec } from "../../src/dsl/core.ts";
 import type { Module } from "../../src/ir/ir.ts";
@@ -37,7 +37,7 @@ export const register = action(
   "OP がセッションを登録する",
   pick("sid", sessionIds, (sid) =>
   pick("account", accountIds, (account) =>
-    steps(guard(sessions.has(sid).not()), assign(sessions, sessions.put(sid, account))))),
+    withoutResponse("試験用の操作のため", steps(guard(sessions.has(sid).not()), assign(sessions, sessions.put(sid, account)))))),
 );
 
 export const whoami = operation(

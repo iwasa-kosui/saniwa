@@ -17,6 +17,7 @@ import { splitUri } from "../src/eval/uri.ts";
 import { Ty } from "../src/ir/ir.ts";
 import type { Expr, FnDef, Module } from "../src/ir/ir.ts";
 import { Ident, TypeName, VariantName } from "../src/ir/name.ts";
+import { responseScenarioOf } from "./support/response-scenario.ts";
 import { scenarioOf } from "./support/scenario.ts";
 import { synthetic, syntheticCases } from "./support/synthetic.ts";
 import { casesOf, expectedKeys, failed, requestLines, responseKeys } from "./support/wire.ts";
@@ -187,6 +188,14 @@ describe("Java の生成物", () => {
     expect(source).toContain("// session/exchange/client-id-match: 交換の client_id は、コードの発行先の値と一致する\n");
     expect(source).toContain("/** コードが有効期限内か判定する */\n  public boolean notExpired(Code code, long now) {");
     expect(files.get("saniwa/session/Digest.java")).toContain("/** session/digest/length: ダイジェストは SHA-256 の32バイトである */\npublic record Digest");
+  });
+});
+
+describe("操作の応答", () => {
+  const scenario = responseScenarioOf(model);
+  it("認可の手順の各操作が、定めた応答を返す", () => {
+    const answered = responseKeys(respond(requestLines(scenario)));
+    expect(scenario.map((s, i) => [s.label, answered[i]])).toEqual(scenario.map((s) => [s.label, s.expected]));
   });
 });
 

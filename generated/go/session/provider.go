@@ -1949,11 +1949,51 @@ func (p *Provider) AuthorizationResponse(input AuthorizationResponseInput) Autho
 	return AuthorizationResponseShowError{p.ErrorPage(PageReasonUnknownRequest)}
 }
 
+// StartRequestActionResponse: startRequestAction の後の状態で、ブラウザに返す応答を決める
+func (p *Provider) StartRequestActionResponse(
+	state SessionState,
+	params StartRequestActionInput,
+	refusal value.Option[Refusal],
+	applied bool,
+) AuthorizationResponse {
+	return p.AuthorizationResponse(
+		AuthorizationResponseInput{
+			Request: func() value.Option[AuthRequest] {
+				if state.Requests.Has(params.Rid) {
+					return value.Some(state.Requests.Get(params.Rid))
+				}
+				return value.None[AuthRequest]()
+			}(),
+			Actor: params.Browser,
+			Context: Context{
+				Accounts: state.Accounts,
+				Session: func() value.Map[AccountId, value.Int] {
+					if state.Sessions.Has(params.Browser) {
+						return state.Sessions.Get(params.Browser)
+					}
+					return value.MapOf[AccountId, value.Int]()
+				}(),
+				Consents: state.Consents,
+			},
+			Now: state.Clock,
+			Issued: func() value.Option[AuthorizationCode] {
+				if applied {
+					return value.Some(params.AuthorizationCode)
+				}
+				return value.None[AuthorizationCode]()
+			}(),
+			Refusal: refusal,
+		},
+	)
+}
+
 // StartRequestAction: 利用者のブラウザが認可リクエストを開始する。不正な client_id、redirect_uri、prompt を含む
 func (p *Provider) StartRequestAction(state SessionState, params StartRequestActionInput) StartRequestActionOutcome {
 	value.MustBeSet(params)
 	if state.Requests.Has(params.Rid) {
-		return StartRequestActionOutcomeNotApplicable{}
+		return StartRequestActionOutcomeNotApplicable{
+			p.StartRequestActionResponse(state, params, value.None[Refusal](), false),
+		}
 	}
 	codeId := p.CodeIdOf(params.AuthorizationCode)
 	ctx := Context{
@@ -1985,13 +2025,60 @@ func (p *Provider) StartRequestAction(state SessionState, params StartRequestAct
 	started := p.StartRequest(submitted, ctx, state.Clock, codeId, state.Settings)
 	if code, ok := started.Code.Get(); ok {
 		if state.Codes.Has(codeId) {
-			return StartRequestActionOutcomeNotApplicable{}
+			return StartRequestActionOutcomeNotApplicable{
+				p.StartRequestActionResponse(state, params, value.None[Refusal](), false),
+			}
 		}
+		nextState := state.WithRequests(state.Requests.Put(params.Rid, started.Request)).WithCodes(
+			state.Codes.Put(codeId, code),
+		)
 		return StartRequestActionOutcomeApplied{
-			state.WithRequests(state.Requests.Put(params.Rid, started.Request)).WithCodes(state.Codes.Put(codeId, code)),
+			StartRequestActionApplied{
+				State:    nextState,
+				Response: p.StartRequestActionResponse(nextState, params, value.None[Refusal](), true),
+			},
 		}
 	}
-	return StartRequestActionOutcomeApplied{state.WithRequests(state.Requests.Put(params.Rid, started.Request))}
+	nextState2 := state.WithRequests(state.Requests.Put(params.Rid, started.Request))
+	return StartRequestActionOutcomeApplied{
+		StartRequestActionApplied{
+			State:    nextState2,
+			Response: p.StartRequestActionResponse(nextState2, params, value.None[Refusal](), true),
+		},
+	}
+}
+
+// SelectAccountActionResponse: selectAccountAction の後の状態で、ブラウザに返す応答を決める
+func (p *Provider) SelectAccountActionResponse(
+	state SessionState,
+	params SelectAccountActionInput,
+	refusal value.Option[Refusal],
+	applied bool,
+) AuthorizationResponse {
+	return p.AuthorizationResponse(
+		AuthorizationResponseInput{
+			Request: func() value.Option[AuthRequest] {
+				if state.Requests.Has(params.Rid) {
+					return value.Some(state.Requests.Get(params.Rid))
+				}
+				return value.None[AuthRequest]()
+			}(),
+			Actor: params.Actor,
+			Context: Context{
+				Accounts: state.Accounts,
+				Session: func() value.Map[AccountId, value.Int] {
+					if state.Sessions.Has(params.Actor) {
+						return state.Sessions.Get(params.Actor)
+					}
+					return value.MapOf[AccountId, value.Int]()
+				}(),
+				Consents: state.Consents,
+			},
+			Now:     state.Clock,
+			Issued:  value.None[AuthorizationCode](),
+			Refusal: refusal,
+		},
+	)
 }
 
 // SelectAccountAction: ブラウザがログイン済みのアカウントを選択する。開始元と異なるブラウザの操作を含む
@@ -2001,7 +2088,9 @@ func (p *Provider) SelectAccountAction(
 ) SelectAccountActionOutcome {
 	value.MustBeSet(params)
 	if !state.Requests.Has(params.Rid) {
-		return SelectAccountActionOutcomeNotApplicable{}
+		return SelectAccountActionOutcomeNotApplicable{
+			p.SelectAccountActionResponse(state, params, value.None[Refusal](), false),
+		}
 	}
 	req := state.Requests.Get(params.Rid)
 	ctx := Context{
@@ -2016,20 +2105,62 @@ func (p *Provider) SelectAccountAction(
 	}
 	advance, error2, ok := p.SelectAccount(req, params.Actor, params.Account, ctx, state.Clock).Get()
 	if !ok {
-		return SelectAccountActionOutcomeRefused{error2}
+		return SelectAccountActionOutcomeRefused{
+			SelectAccountActionRefused{
+				Error:    error2,
+				Response: p.SelectAccountActionResponse(state, params, value.Some(error2), false),
+			},
+		}
 	}
+	nextState := state.WithRequests(state.Requests.Put(params.Rid, advance.Request)).WithSessions(
+		state.Sessions.Put(req.Browser, advance.Context.Session),
+	).WithConsents(advance.Context.Consents).WithAccounts(advance.Context.Accounts)
 	return SelectAccountActionOutcomeApplied{
-		state.WithRequests(state.Requests.Put(params.Rid, advance.Request)).WithSessions(
-			state.Sessions.Put(req.Browser, advance.Context.Session),
-		).WithConsents(advance.Context.Consents).WithAccounts(advance.Context.Accounts),
+		SelectAccountActionApplied{
+			State:    nextState,
+			Response: p.SelectAccountActionResponse(nextState, params, value.None[Refusal](), true),
+		},
 	}
+}
+
+// LoginActionResponse: loginAction の後の状態で、ブラウザに返す応答を決める
+func (p *Provider) LoginActionResponse(
+	state SessionState,
+	params LoginActionInput,
+	refusal value.Option[Refusal],
+	applied bool,
+) AuthorizationResponse {
+	return p.AuthorizationResponse(
+		AuthorizationResponseInput{
+			Request: func() value.Option[AuthRequest] {
+				if state.Requests.Has(params.Rid) {
+					return value.Some(state.Requests.Get(params.Rid))
+				}
+				return value.None[AuthRequest]()
+			}(),
+			Actor: params.Actor,
+			Context: Context{
+				Accounts: state.Accounts,
+				Session: func() value.Map[AccountId, value.Int] {
+					if state.Sessions.Has(params.Actor) {
+						return state.Sessions.Get(params.Actor)
+					}
+					return value.MapOf[AccountId, value.Int]()
+				}(),
+				Consents: state.Consents,
+			},
+			Now:     state.Clock,
+			Issued:  value.None[AuthorizationCode](),
+			Refusal: refusal,
+		},
+	)
 }
 
 // LoginAction: ブラウザがリクエスト内で認証する
 func (p *Provider) LoginAction(state SessionState, params LoginActionInput) LoginActionOutcome {
 	value.MustBeSet(params)
 	if !state.Requests.Has(params.Rid) {
-		return LoginActionOutcomeNotApplicable{}
+		return LoginActionOutcomeNotApplicable{p.LoginActionResponse(state, params, value.None[Refusal](), false)}
 	}
 	req := state.Requests.Get(params.Rid)
 	ctx := Context{
@@ -2044,20 +2175,59 @@ func (p *Provider) LoginAction(state SessionState, params LoginActionInput) Logi
 	}
 	advance, error2, ok := p.LoginAccount(req, params.Actor, params.Account, ctx, state.Clock).Get()
 	if !ok {
-		return LoginActionOutcomeRefused{error2}
+		return LoginActionOutcomeRefused{
+			LoginActionRefused{Error: error2, Response: p.LoginActionResponse(state, params, value.Some(error2), false)},
+		}
 	}
+	nextState := state.WithRequests(state.Requests.Put(params.Rid, advance.Request)).WithSessions(
+		state.Sessions.Put(req.Browser, advance.Context.Session),
+	).WithConsents(advance.Context.Consents).WithAccounts(advance.Context.Accounts)
 	return LoginActionOutcomeApplied{
-		state.WithRequests(state.Requests.Put(params.Rid, advance.Request)).WithSessions(
-			state.Sessions.Put(req.Browser, advance.Context.Session),
-		).WithConsents(advance.Context.Consents).WithAccounts(advance.Context.Accounts),
+		LoginActionApplied{
+			State:    nextState,
+			Response: p.LoginActionResponse(nextState, params, value.None[Refusal](), true),
+		},
 	}
+}
+
+// ConsentActionResponse: consentAction の後の状態で、ブラウザに返す応答を決める
+func (p *Provider) ConsentActionResponse(
+	state SessionState,
+	params ConsentActionInput,
+	refusal value.Option[Refusal],
+	applied bool,
+) AuthorizationResponse {
+	return p.AuthorizationResponse(
+		AuthorizationResponseInput{
+			Request: func() value.Option[AuthRequest] {
+				if state.Requests.Has(params.Rid) {
+					return value.Some(state.Requests.Get(params.Rid))
+				}
+				return value.None[AuthRequest]()
+			}(),
+			Actor: params.Actor,
+			Context: Context{
+				Accounts: state.Accounts,
+				Session: func() value.Map[AccountId, value.Int] {
+					if state.Sessions.Has(params.Actor) {
+						return state.Sessions.Get(params.Actor)
+					}
+					return value.MapOf[AccountId, value.Int]()
+				}(),
+				Consents: state.Consents,
+			},
+			Now:     state.Clock,
+			Issued:  value.None[AuthorizationCode](),
+			Refusal: refusal,
+		},
+	)
 }
 
 // ConsentAction: ブラウザがリクエスト内で同意する
 func (p *Provider) ConsentAction(state SessionState, params ConsentActionInput) ConsentActionOutcome {
 	value.MustBeSet(params)
 	if !state.Requests.Has(params.Rid) {
-		return ConsentActionOutcomeNotApplicable{}
+		return ConsentActionOutcomeNotApplicable{p.ConsentActionResponse(state, params, value.None[Refusal](), false)}
 	}
 	req := state.Requests.Get(params.Rid)
 	ctx := Context{
@@ -2072,20 +2242,62 @@ func (p *Provider) ConsentAction(state SessionState, params ConsentActionInput) 
 	}
 	advance, error2, ok := p.GiveConsent(req, params.Actor, params.Account, ctx, state.Clock).Get()
 	if !ok {
-		return ConsentActionOutcomeRefused{error2}
+		return ConsentActionOutcomeRefused{
+			ConsentActionRefused{
+				Error:    error2,
+				Response: p.ConsentActionResponse(state, params, value.Some(error2), false),
+			},
+		}
 	}
+	nextState := state.WithRequests(state.Requests.Put(params.Rid, advance.Request)).WithSessions(
+		state.Sessions.Put(req.Browser, advance.Context.Session),
+	).WithConsents(advance.Context.Consents).WithAccounts(advance.Context.Accounts)
 	return ConsentActionOutcomeApplied{
-		state.WithRequests(state.Requests.Put(params.Rid, advance.Request)).WithSessions(
-			state.Sessions.Put(req.Browser, advance.Context.Session),
-		).WithConsents(advance.Context.Consents).WithAccounts(advance.Context.Accounts),
+		ConsentActionApplied{
+			State:    nextState,
+			Response: p.ConsentActionResponse(nextState, params, value.None[Refusal](), true),
+		},
 	}
+}
+
+// RegisterActionResponse: registerAction の後の状態で、ブラウザに返す応答を決める
+func (p *Provider) RegisterActionResponse(
+	state SessionState,
+	params RegisterActionInput,
+	refusal value.Option[Refusal],
+	applied bool,
+) AuthorizationResponse {
+	return p.AuthorizationResponse(
+		AuthorizationResponseInput{
+			Request: func() value.Option[AuthRequest] {
+				if state.Requests.Has(params.Rid) {
+					return value.Some(state.Requests.Get(params.Rid))
+				}
+				return value.None[AuthRequest]()
+			}(),
+			Actor: params.Actor,
+			Context: Context{
+				Accounts: state.Accounts,
+				Session: func() value.Map[AccountId, value.Int] {
+					if state.Sessions.Has(params.Actor) {
+						return state.Sessions.Get(params.Actor)
+					}
+					return value.MapOf[AccountId, value.Int]()
+				}(),
+				Consents: state.Consents,
+			},
+			Now:     state.Clock,
+			Issued:  value.None[AuthorizationCode](),
+			Refusal: refusal,
+		},
+	)
 }
 
 // RegisterAction: ブラウザがアカウントを新規登録する
 func (p *Provider) RegisterAction(state SessionState, params RegisterActionInput) RegisterActionOutcome {
 	value.MustBeSet(params)
 	if !state.Requests.Has(params.Rid) {
-		return RegisterActionOutcomeNotApplicable{}
+		return RegisterActionOutcomeNotApplicable{p.RegisterActionResponse(state, params, value.None[Refusal](), false)}
 	}
 	req := state.Requests.Get(params.Rid)
 	ctx := Context{
@@ -2100,34 +2312,122 @@ func (p *Provider) RegisterAction(state SessionState, params RegisterActionInput
 	}
 	advance, error2, ok := p.RegisterAccount(req, params.Actor, params.Account, ctx, state.Clock).Get()
 	if !ok {
-		return RegisterActionOutcomeRefused{error2}
+		return RegisterActionOutcomeRefused{
+			RegisterActionRefused{
+				Error:    error2,
+				Response: p.RegisterActionResponse(state, params, value.Some(error2), false),
+			},
+		}
 	}
+	nextState := state.WithRequests(state.Requests.Put(params.Rid, advance.Request)).WithSessions(
+		state.Sessions.Put(req.Browser, advance.Context.Session),
+	).WithConsents(advance.Context.Consents).WithAccounts(advance.Context.Accounts)
 	return RegisterActionOutcomeApplied{
-		state.WithRequests(state.Requests.Put(params.Rid, advance.Request)).WithSessions(
-			state.Sessions.Put(req.Browser, advance.Context.Session),
-		).WithConsents(advance.Context.Consents).WithAccounts(advance.Context.Accounts),
+		RegisterActionApplied{
+			State:    nextState,
+			Response: p.RegisterActionResponse(nextState, params, value.None[Refusal](), true),
+		},
 	}
+}
+
+// CancelActionResponse: cancelAction の後の状態で、ブラウザに返す応答を決める
+func (p *Provider) CancelActionResponse(
+	state SessionState,
+	params CancelActionInput,
+	refusal value.Option[Refusal],
+	applied bool,
+) AuthorizationResponse {
+	return p.AuthorizationResponse(
+		AuthorizationResponseInput{
+			Request: func() value.Option[AuthRequest] {
+				if state.Requests.Has(params.Rid) {
+					return value.Some(state.Requests.Get(params.Rid))
+				}
+				return value.None[AuthRequest]()
+			}(),
+			Actor: params.Actor,
+			Context: Context{
+				Accounts: state.Accounts,
+				Session: func() value.Map[AccountId, value.Int] {
+					if state.Sessions.Has(params.Actor) {
+						return state.Sessions.Get(params.Actor)
+					}
+					return value.MapOf[AccountId, value.Int]()
+				}(),
+				Consents: state.Consents,
+			},
+			Now:     state.Clock,
+			Issued:  value.None[AuthorizationCode](),
+			Refusal: refusal,
+		},
+	)
 }
 
 // CancelAction: ブラウザが操作を取り消す
 func (p *Provider) CancelAction(state SessionState, params CancelActionInput) CancelActionOutcome {
 	value.MustBeSet(params)
 	if !state.Requests.Has(params.Rid) {
-		return CancelActionOutcomeNotApplicable{}
+		return CancelActionOutcomeNotApplicable{p.CancelActionResponse(state, params, value.None[Refusal](), false)}
 	}
 	req := state.Requests.Get(params.Rid)
 	cancelled, error2, ok := p.CancelRequest(req, params.Actor).Get()
 	if !ok {
-		return CancelActionOutcomeRefused{error2}
+		return CancelActionOutcomeRefused{
+			CancelActionRefused{Error: error2, Response: p.CancelActionResponse(state, params, value.Some(error2), false)},
+		}
 	}
-	return CancelActionOutcomeApplied{state.WithRequests(state.Requests.Put(params.Rid, cancelled))}
+	nextState := state.WithRequests(state.Requests.Put(params.Rid, cancelled))
+	return CancelActionOutcomeApplied{
+		CancelActionApplied{
+			State:    nextState,
+			Response: p.CancelActionResponse(nextState, params, value.None[Refusal](), true),
+		},
+	}
+}
+
+// CompleteActionResponse: completeAction の後の状態で、ブラウザに返す応答を決める
+func (p *Provider) CompleteActionResponse(
+	state SessionState,
+	params CompleteActionInput,
+	refusal value.Option[Refusal],
+	applied bool,
+) AuthorizationResponse {
+	return p.AuthorizationResponse(
+		AuthorizationResponseInput{
+			Request: func() value.Option[AuthRequest] {
+				if state.Requests.Has(params.Rid) {
+					return value.Some(state.Requests.Get(params.Rid))
+				}
+				return value.None[AuthRequest]()
+			}(),
+			Actor: params.Actor,
+			Context: Context{
+				Accounts: state.Accounts,
+				Session: func() value.Map[AccountId, value.Int] {
+					if state.Sessions.Has(params.Actor) {
+						return state.Sessions.Get(params.Actor)
+					}
+					return value.MapOf[AccountId, value.Int]()
+				}(),
+				Consents: state.Consents,
+			},
+			Now: state.Clock,
+			Issued: func() value.Option[AuthorizationCode] {
+				if applied {
+					return value.Some(params.AuthorizationCode)
+				}
+				return value.None[AuthorizationCode]()
+			}(),
+			Refusal: refusal,
+		},
+	)
 }
 
 // CompleteAction: ブラウザが、必要な操作が済んだリクエストのコードの発行を完了する。開始元と異なるブラウザの操作を含む
 func (p *Provider) CompleteAction(state SessionState, params CompleteActionInput) CompleteActionOutcome {
 	value.MustBeSet(params)
 	if !state.Requests.Has(params.Rid) {
-		return CompleteActionOutcomeNotApplicable{}
+		return CompleteActionOutcomeNotApplicable{p.CompleteActionResponse(state, params, value.None[Refusal](), false)}
 	}
 	codeId := p.CodeIdOf(params.AuthorizationCode)
 	req := state.Requests.Get(params.Rid)
@@ -2143,19 +2443,28 @@ func (p *Provider) CompleteAction(state SessionState, params CompleteActionInput
 	}
 	completed, error2, ok := p.CompleteRequest(req, params.Actor, ctx, state.Clock, codeId).Get()
 	if !ok {
-		return CompleteActionOutcomeRefused{error2}
+		return CompleteActionOutcomeRefused{
+			CompleteActionRefused{
+				Error:    error2,
+				Response: p.CompleteActionResponse(state, params, value.Some(error2), false),
+			},
+		}
 	}
 	if code, ok := completed.Code.Get(); ok {
 		if state.Codes.Has(codeId) {
-			return CompleteActionOutcomeNotApplicable{}
+			return CompleteActionOutcomeNotApplicable{p.CompleteActionResponse(state, params, value.None[Refusal](), false)}
 		}
+		nextState := state.WithRequests(state.Requests.Put(params.Rid, completed.Request)).WithCodes(
+			state.Codes.Put(codeId, code),
+		)
 		return CompleteActionOutcomeApplied{
-			state.WithRequests(state.Requests.Put(params.Rid, completed.Request)).WithCodes(
-				state.Codes.Put(codeId, code),
-			),
+			CompleteActionApplied{
+				State:    nextState,
+				Response: p.CompleteActionResponse(nextState, params, value.None[Refusal](), true),
+			},
 		}
 	}
-	return CompleteActionOutcomeNotApplicable{}
+	return CompleteActionOutcomeNotApplicable{p.CompleteActionResponse(state, params, value.None[Refusal](), false)}
 }
 
 // LogoutAction: ブラウザのアカウントがログアウトする。操作の途中を含む

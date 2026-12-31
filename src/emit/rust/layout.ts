@@ -176,7 +176,9 @@ const writeArgs = (head: string, args: readonly Node[], close: string, indent: n
   const body = write(last, indent, start, tail + close.length);
   if (!fitsAt(body, start, tail + close.length)) return vertical();
   const lineOnly = args.length === 1 ? flat(last) : undefined;
-  if (lineOnly !== undefined && lineCount(body) === 2 && indent + step + width(lineOnly) + 1 <= maxWidth) return vertical();
+  // rustfmt の折り返しに合わせる
+  const breaksOnlyArguments = lineCount(body) === 2 || (last.kind === "chain" && isMultiline(body) && firstLine(body).endsWith("("));
+  if (lineOnly !== undefined && breaksOnlyArguments && indent + step + width(lineOnly) + 1 <= maxWidth) return vertical();
   if (last.kind === "chain" && !chainOnOneLine(last, body)) return vertical();
   return `${lead}${body}${close}`;
 };
@@ -349,7 +351,7 @@ const writeStatement = (s: Statement, indent: number): string => {
   const notes = notesAt(s.notes, indent);
   if (s.kind === "guard") {
     const inner = indent + step;
-    return `${notes}${writeCondition("if", s.cond, indent, indent)}{${newline(inner)}return ${write(s.value, inner, inner + 7, 1)};${newline(indent)}}`;
+    return `${notes}${writeCondition("if", s.cond, indent, indent)}{${newline(inner)}return ${write(s.value, inner, inner + 7, 2)};${newline(indent)}}`;
   }
   const head = `let ${s.name} =`;
   return `${notes}${head}${writeAssigned(s.value, indent, indent + width(head), 1)};`;

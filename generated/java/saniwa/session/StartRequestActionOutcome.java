@@ -4,11 +4,15 @@ package saniwa.session;
 import java.util.Objects;
 
 public sealed interface StartRequestActionOutcome {
-  record Applied(SessionState value) implements StartRequestActionOutcome {
+  record Applied(StartRequestActionApplied value) implements StartRequestActionOutcome {
     public Applied {
       Objects.requireNonNull(value, "value");
     }
   }
 
-  record NotApplicable() implements StartRequestActionOutcome {}
+  record NotApplicable(AuthorizationResponse value) implements StartRequestActionOutcome {
+    public NotApplicable {
+      Objects.requireNonNull(value, "value");
+    }
+  }
 }

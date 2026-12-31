@@ -19,6 +19,7 @@ import { Ident, TypeName, VariantName } from "../src/ir/name.ts";
 import { testMeta } from "./fixtures/provenance.ts";
 import { buildHarness, conversionsOf, externTable } from "./support/rust.ts";
 import type { Harness } from "./support/rust.ts";
+import { responseScenarioOf } from "./support/response-scenario.ts";
 import { scenarioOf } from "./support/scenario.ts";
 import { casesOf, expectedKeys, failed, requestLines, responseKeys } from "./support/wire.ts";
 import type { Case } from "./support/wire.ts";
@@ -95,6 +96,14 @@ describe("Rust の生成物", () => {
   it("ビルドしても、生成物のディレクトリを変えない", () => {
     expect(filesIn(rustDir).toSorted()).toEqual([...files.keys()].toSorted());
     expect(fs.readFileSync(path.join(rustDir, "Cargo.lock"), "utf8")).toBe(files.get("Cargo.lock"));
+  });
+});
+
+describe("操作の応答", () => {
+  const scenario = responseScenarioOf(model);
+  it("認可の手順の各操作が、定めた応答を返す", () => {
+    const answered = responseKeys(harness.run(externTable(model, scenario) + requestLines(scenario)));
+    expect(scenario.map((s, i) => [s.label, answered[i]])).toEqual(scenario.map((s) => [s.label, s.expected]));
   });
 });
 

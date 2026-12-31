@@ -19,6 +19,7 @@ import { evaluateExpr, evaluateFn, key, referenceExterns } from "../src/eval/eva
 import type { Value } from "../src/eval/eval.ts";
 import type { Expr, FnDef, Module } from "../src/ir/ir.ts";
 import { Ident } from "../src/ir/name.ts";
+import { responseScenarioOf } from "./support/response-scenario.ts";
 import { scenarioOf } from "./support/scenario.ts";
 import { adaptExterns, fromTypeScript, generatorOf, toTypeScript } from "./support/typescript.ts";
 import type { Runtime } from "./support/typescript.ts";
@@ -96,6 +97,12 @@ describe("TypeScript の生成物", () => {
   it("規則の識別子ごとに、制約と重さを持つ", () => {
     expect(session.RegistrationRuleDefinitions.NoFragment).toMatchObject({ constraint: "session/registration/no-fragment", severity: "violation" });
     expect(session.RegistrationRuleDefinitions.NativeLocalhostWarned.severity).toBe("warning");
+  });
+});
+
+describe("操作の応答", () => {
+  it.each(responseScenarioOf(model))("$label", ({ fn, args, expected }) => {
+    expect(actual(runtime, generated, fn, args)).toBe(expected);
   });
 });
 
