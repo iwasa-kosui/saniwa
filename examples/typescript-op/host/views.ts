@@ -154,6 +154,17 @@ ${account.kind === "Some" ? html`<input type="hidden" name="account" value="${ac
 </form>`,
         cancelForm(rid, html`<button class="quiet">キャンセル</button>`),
       ]),
+    accounts: (action: string, accounts: Iterable<AccountId>, unfinished: boolean): Html => {
+      const forms = [...accounts].map((account) => html`<form method="post" action="${action}">
+<dl><dt>ユーザー名</dt><dd>${names.account(account)}</dd></dl>
+<input type="hidden" name="account" value="${account}">
+<button aria-label="${names.account(account)} をログアウト">ログアウト</button>
+</form>`);
+      return layout("ログイン中のアカウント", [
+        ...(unfinished ? [alert("ログアウトを適用できませんでした。ログイン中のアカウントを確認してください。")] : []),
+        ...(forms.length > 0 ? forms : [html`<p>ログイン中のアカウントはありません。</p>`]),
+      ]);
+    },
     error: (reason: PageReason): Html => layout("エラー", [html`<p>${reasonTexts[reason]}</p>`]),
   };
 };

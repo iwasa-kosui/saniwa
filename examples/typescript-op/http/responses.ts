@@ -8,7 +8,7 @@ type HeaderFields = Readonly<Record<string, string>>;
 
 const contentSecurityPolicy = `default-src 'none'; style-src 'sha256-${stylesheetDigest}'; base-uri 'none'; frame-ancestors 'none'`;
 
-const browserHeaders = (cookies: readonly string[], fields: HeaderFields): Headers => {
+export const browserHeaders = (cookies: readonly string[], fields: HeaderFields): Headers => {
   const headers = new Headers({ "cache-control": noStore, "referrer-policy": "same-origin", "x-content-type-options": "nosniff", ...fields });
   for (const cookie of cookies) headers.append("set-cookie", cookie);
   return headers;

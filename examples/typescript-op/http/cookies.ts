@@ -6,7 +6,7 @@ import type { RequestId } from "../../../generated/typescript/session.ts";
 import { optionOf } from "../option.ts";
 import type { TextParser } from "./parameters.ts";
 
-const attributes = "Path=/; Secure; HttpOnly; SameSite=Lax";
+export const attributes = "Path=/; Secure; HttpOnly; SameSite=Lax";
 const loginName = "__Host-saniwa-login";
 const requestName = (rid: RequestId): string => `__Host-saniwa-req-${base64url(Buffer.from(rid, "utf8"))}`;
 
@@ -16,7 +16,7 @@ const valuesOf = (headers: Headers, name: string): readonly string[] => {
   return pairs.filter((pair) => pair.startsWith(prefix)).map((pair) => pair.slice(prefix.length));
 };
 
-const readCookie = <T>(headers: Headers, name: string, parser: TextParser<T>): Option<T> => {
+export const readCookie = <T>(headers: Headers, name: string, parser: TextParser<T>): Option<T> => {
   const [value, ...others] = valuesOf(headers, name);
   return value === undefined || others.length > 0 ? none() : optionOf(parser.parse(value));
 };

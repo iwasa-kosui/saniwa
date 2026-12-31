@@ -2,6 +2,7 @@ import { none, some } from "../../generated/typescript/runtime.ts";
 import type { Option } from "../../generated/typescript/runtime.ts";
 import { RequestId } from "../../generated/typescript/session.ts";
 import type { ProviderConfig } from "./config.ts";
+import { createAccountOperations } from "./execution/account.ts";
 import { createBrowserOperations } from "./execution/browser.ts";
 import { createClientOperations } from "./execution/client.ts";
 import type { ProviderState } from "./execution/state.ts";
@@ -11,14 +12,14 @@ import { authenticate, hashPassword } from "./host/passwords.ts";
 import { createIssuance } from "./host/random.ts";
 import type { Random } from "./host/random.ts";
 import { createViews } from "./host/views.ts";
+import { createAccount } from "./http/account.ts";
 import { createAuthorize } from "./http/authorize.ts";
-import { readIncoming } from "./http/incoming.ts";
-import type { Incoming } from "./http/incoming.ts";
+import { createDispatcher } from "./http/dispatch.ts";
+import type { Handler, Methods } from "./http/dispatch.ts";
 import { createInteraction } from "./http/interaction.ts";
 import { createDiscovery, createJwks } from "./http/metadata.ts";
 import { createPages } from "./http/pages.ts";
 import { createToken } from "./http/token.ts";
-import { undecided } from "./http/undecided.ts";
 import { createUserInfo } from "./http/userinfo.ts";
 import type { Store } from "./store/memory.ts";
 
@@ -30,17 +31,16 @@ export type HandlerDependencies = {
   readonly reportError: (error: unknown) => void;
 };
 
-type Handle = (incoming: Incoming) => Promise<Response>;
-type Methods = ReadonlyMap<string, Handle>;
-
 const requestIdPattern = /^[A-Za-z0-9_-]{22}$/u;
 
-export const createHandler = ({ config, store, signingKey, random, reportError }: HandlerDependencies): ((request: Request) => Promise<Response>) => {
+export const createHandler = ({ config, store, signingKey, random, reportError }: HandlerDependencies): Handler => {
   const { rules, issuer, baseUrl, endpoints, clientNames } = config;
   const issue = createIssuance(random);
   const unmatched = issue.unmatchedPassword();
   const accountOf = <T>(query: (directory: AccountDirectory) => T): T => store.read(({ directory }) => query(directory));
 
+  const origin = new URL(issuer).origin;
+  const accountPath = new URL(`${baseUrl}/account`).pathname;
   const interactionPrefix = `${new URL(`${baseUrl}/interaction`).pathname}/`;
   const views = createViews(
     { client: (id) => clientNames.get(id), account: (id) => accountOf((directory) => AccountDirectory.get(directory, id).username) },
@@ -63,11 +63,12 @@ export const createHandler = ({ config, store, signingKey, random, reportError }
     pages,
     issue,
     operations: browserOperations,
-    origin: new URL(issuer).origin,
+    origin,
     authenticate: (username, password) => authenticate(accountOf((directory) => AccountDirectory.find(directory, username)), password, unmatched),
     hashPassword: (password) => hashPassword(password, issue.salt()),
   });
   const userInfo = createUserInfo(clientOperations);
+  const account = createAccount({ rules, views, issue, origin, path: accountPath, operations: createAccountOperations(rules, store) });
 
   const routes: ReadonlyMap<string, Methods> = new Map<string, Methods>([
     [new URL(endpoints.authorization).pathname, new Map([["GET", authorize.get], ["POST", authorize.post]])],
@@ -75,6 +76,7 @@ export const createHandler = ({ config, store, signingKey, random, reportError }
     [new URL(endpoints.userInfo).pathname, new Map([["GET", userInfo], ["POST", userInfo]])],
     [new URL(endpoints.jwks).pathname, new Map([["GET", createJwks(signingKey.publicJwk)]])],
     [new URL(`${baseUrl}/.well-known/openid-configuration`).pathname, new Map([["GET", createDiscovery(rules.providerMetadata())]])],
+    [accountPath, new Map([["GET", account.show], ["POST", account.logout]])],
   ]);
 
   const interactionAt = (path: string): Option<Methods> => {
@@ -90,22 +92,5 @@ export const createHandler = ({ config, store, signingKey, random, reportError }
     return methods === undefined ? interactionAt(path) : some(methods);
   };
 
-  const respond = async (request: Request): Promise<Response> => {
-    const url = new URL(request.url);
-    const methods = methodsAt(url.pathname);
-    if (methods.kind === "None") return undecided.notFound();
-    const handle = methods.value.get(request.method);
-    if (handle === undefined) return undecided.methodNotAllowed([...methods.value.keys()]);
-    const incoming = await readIncoming(request, url);
-    return incoming.kind === "Some" ? handle(incoming.value) : undecided.tooLarge();
-  };
-
-  return async (request) => {
-    try {
-      return await respond(request);
-    } catch (error) {
-      reportError(error);
-      return undecided.internalError();
-    }
-  };
+  return createDispatcher(methodsAt, reportError);
 };
