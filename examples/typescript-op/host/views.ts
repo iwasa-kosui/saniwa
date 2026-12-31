@@ -148,7 +148,10 @@ ${usernameInput(target)}
 <dt>サービス</dt><dd>${names.client(client)}</dd>
 ${account.kind === "Some" ? html`<dt>アカウント</dt><dd>${names.account(account.value)}</dd>` : ""}
 </dl>`,
-        html`<form method="post" action="${pathOf(rid, "complete")}"><button class="primary">続行</button></form>`,
+        html`<form method="post" action="${pathOf(rid, "complete")}">
+${account.kind === "Some" ? html`<input type="hidden" name="account" value="${account.value}">` : ""}
+<button class="primary">続行</button>
+</form>`,
         cancelForm(rid, html`<button class="quiet">キャンセル</button>`),
       ]),
     error: (reason: PageReason): Html => layout("エラー", [html`<p>${reasonTexts[reason]}</p>`]),
