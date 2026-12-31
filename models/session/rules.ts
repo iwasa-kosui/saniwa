@@ -15,7 +15,6 @@ import {
   fn4,
   fn5,
   fn6,
-  fn7,
   fn8,
   ifElse,
   int,
@@ -1469,21 +1468,20 @@ export const authenticatedOf = fn1(
     }),
 );
 
-export const eventsOf = fn7(
+export const eventsOf = fn6(
   exceptional(
     "eventsOf",
     "操作の前後の差から、起きた操作の事実を検査用の履歴として作る。ログインの事実には、操作の前に max_age を超えた認証があったかも記録する",
     "検査用の履歴の記録で、不変条件が参照する観測値を作る。履歴の値は規格の条件ではなく、操作の可否は決めない。",
   ),
   param("request", RequestId),
-  param("actor", BrowserId),
   param("presented", optionOf(RequestBindingId)),
   param("before", AuthRequest),
   param("after", AuthRequest),
   param("session", mapOf(AccountId, intT)),
   param("now", intT),
   setOf(Event),
-  (request, actor, presented, before, after, session, now) =>
+  (request, presented, before, after, session, now) =>
     matchSum(after.get("state"), {
       Pending: arm("pending", (pending) =>
         matchOption(pending.get("selected"), {
@@ -1492,7 +1490,6 @@ export const eventsOf = fn7(
               Event.make({
                 kind: operation,
                 request,
-                browser: actor,
                 presented,
                 account,
                 replacedExpired: operation.eq(Operation.of("Login")).and(expiredAuth.call(account, session, before.get("maxAge"), now)),

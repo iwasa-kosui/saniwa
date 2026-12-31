@@ -335,7 +335,7 @@ export const applyAdvance = (
   assign(sessions, sessions.put(actor, adv.get("context").get("session"))),
   assign(consents, adv.get("context").get("consents")),
   assign(accounts, adv.get("context").get("accounts")),
-  assign(events, events.union(eventsOf.call(rid, actor, presented, req, adv.get("request"), sessionOf(actor), clock))),
+  assign(events, events.union(eventsOf.call(rid, presented, req, adv.get("request"), sessionOf(actor), clock))),
   assign(failedOperations, matchSum(adv.get("request").get("state"), {
     Pending: () => failedOperations,
     Issued: () => failedOperations,

@@ -396,7 +396,7 @@ export const promptAbsent = defineScope({
   actions: [tick, startRequestAction, selectAccountAction, loginAction, consentAction, completeAction, cancelAction, logoutAction],
   invariants: [consentRequired, sessionAtIssuance, hintHonored, operationProgresses],
   reaches: [reachNoPrompt, reachCancelled, reachLogoutMidway],
-  mutants: ["skipConsentCheck", "ignoreLogout", "authTimeNow", "forgetSelectedAccount"],
+  mutants: ["skipConsentCheck", "reuseConsentOfOtherClient", "ignoreLogout", "authTimeNow", "forgetSelectedAccount"],
   excluded: ["max_age と id_token_hint は選ばない。コードの交換は扱わない。ブラウザとクライアントは2個、リクエストは2個、時刻は 0 から 1 までを選ぶ。他の prompt との併用は promptCombination と invalidRequest で扱う"],
 });
 

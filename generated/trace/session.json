@@ -1,7 +1,7 @@
 {
   "format": "saniwa-trace/3",
   "module": "session",
-  "hash": "sha256:0089da86715bd19fb6a0838081c0f4a8e77c59981367b47e8d3f513cd3108db1",
+  "hash": "sha256:9f05eac12edf6545a1d9d0958b34d96b4fc96758cff26780294935988dae8fb1",
   "documents": [
     {
       "id": "oidc-core",
@@ -13504,6 +13504,7 @@
       ],
       "mutants": [
         "ignoreScopeConsent",
+        "reuseConsentOfOtherClient",
         "skipConsentCheck"
       ]
     },
@@ -15027,6 +15028,12 @@
       "invariant": "requestCookieMatchesRequest",
       "invariantId": "session/invariant/request-cookie-matches-request",
       "summary": "記録した値と一致しない Cookie の値も、開始の応答に含める"
+    },
+    {
+      "name": "reuseConsentOfOtherClient",
+      "invariant": "consentRequired",
+      "invariantId": "session/invariant/consent-required",
+      "summary": "どのクライアントのリクエストでも、クライアント c1 への同意があれば同意を求めない"
     },
     {
       "name": "revealIssuedCode",

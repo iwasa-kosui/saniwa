@@ -455,7 +455,6 @@ export const Authorization = defineSum(
 export const Event = defineRecord("Event", {
   kind: Operation,
   request: RequestId,
-  browser: BrowserId,
   presented: optionOf(RequestBindingId),
   account: AccountId,
   replacedExpired: boolT,

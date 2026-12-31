@@ -36,7 +36,7 @@ module session {
   type ExchangeInput = { client: ClientId, credentials: ClientCredentials, redirectUri: RedirectUri, verifier: Option_CodeVerifier }
   type Decision = | Decision_NeedsOperation(Operation) | Decision_Ready(AccountId)
   type Authorization = | Authorization_Waiting(PendingState) | Authorization_Granted(Code) | Authorization_Rejected(Failure)
-  type Event = { kind: Operation, request: RequestId, browser: BrowserId, presented: Option_RequestBindingId, account: AccountId, replacedExpired: bool }
+  type Event = { kind: Operation, request: RequestId, presented: Option_RequestBindingId, account: AccountId, replacedExpired: bool }
   type Cancellation = { request: RequestId, browser: BrowserId, presented: Option_RequestBindingId }
   type FailedOperation = { request: RequestId, browser: BrowserId, presented: Option_RequestBindingId }
   type Issuance = { request: RequestId, browser: BrowserId, presented: Option_RequestBindingId, account: AccountId, code: CodeId, authTime: int, at: int, sessionAt: Option_Int, authenticatedAt: Option_Int }
@@ -929,9 +929,9 @@ module session {
   }
   
   // 操作の前後の差から、起きた操作の事実を検査用の履歴として作る。ログインの事実には、操作の前に max_age を超えた認証があったかも記録する
-  pure def eventsOf(request: RequestId, actor: BrowserId, presented: Option_RequestBindingId, before: AuthRequest, after: AuthRequest, session: (AccountId -> int), now: int): Set[Event] = match after.state {
+  pure def eventsOf(request: RequestId, presented: Option_RequestBindingId, before: AuthRequest, after: AuthRequest, session: (AccountId -> int), now: int): Set[Event] = match after.state {
     | RequestState_Pending(pending) => match pending.selected {
-        | Option_AccountId_Some(account) => pending.done.exclude(doneOf(before.state)).map(operation => { kind: operation, request: request, browser: actor, presented: presented, account: account, replacedExpired: ((operation == Operation_Login) and expiredAuth(account, session, before.maxAge, now)) })
+        | Option_AccountId_Some(account) => pending.done.exclude(doneOf(before.state)).map(operation => { kind: operation, request: request, presented: presented, account: account, replacedExpired: ((operation == Operation_Login) and expiredAuth(account, session, before.maxAge, now)) })
         | Option_AccountId_None => Set()
       }
     | RequestState_Issued(_) => Set()
@@ -1503,7 +1503,7 @@ module session {
           sessions' = sessions.put(actor, advance.context.session),
           consents' = advance.context.consents,
           accounts' = advance.context.accounts,
-          events' = events.union(eventsOf(rid, actor, presented, req, advance.request, if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), clock)),
+          events' = events.union(eventsOf(rid, presented, req, advance.request, if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), clock)),
           failedOperations' = match advance.request.state {
             | RequestState_Pending(_) => failedOperations
             | RequestState_Issued(_) => failedOperations
@@ -1574,7 +1574,7 @@ module session {
           sessions' = sessions.put(actor, advance.context.session),
           consents' = advance.context.consents,
           accounts' = advance.context.accounts,
-          events' = events.union(eventsOf(rid, actor, presented, req, advance.request, if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), clock)),
+          events' = events.union(eventsOf(rid, presented, req, advance.request, if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), clock)),
           failedOperations' = match advance.request.state {
             | RequestState_Pending(_) => failedOperations
             | RequestState_Issued(_) => failedOperations
@@ -1645,7 +1645,7 @@ module session {
           sessions' = sessions.put(actor, advance.context.session),
           consents' = advance.context.consents,
           accounts' = advance.context.accounts,
-          events' = events.union(eventsOf(rid, actor, presented, req, advance.request, if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), clock)),
+          events' = events.union(eventsOf(rid, presented, req, advance.request, if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), clock)),
           failedOperations' = match advance.request.state {
             | RequestState_Pending(_) => failedOperations
             | RequestState_Issued(_) => failedOperations
@@ -1716,7 +1716,7 @@ module session {
           sessions' = sessions.put(actor, advance.context.session),
           consents' = advance.context.consents,
           accounts' = advance.context.accounts,
-          events' = events.union(eventsOf(rid, actor, presented, req, advance.request, if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), clock)),
+          events' = events.union(eventsOf(rid, presented, req, advance.request, if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), clock)),
           failedOperations' = match advance.request.state {
             | RequestState_Pending(_) => failedOperations
             | RequestState_Issued(_) => failedOperations
@@ -2808,7 +2808,7 @@ module session {
           sessions' = sessions.put(request.cookie, advance.context.session),
           consents' = advance.context.consents,
           accounts' = advance.context.accounts,
-          events' = events.union(eventsOf(request.request, request.cookie, request.requestCookie, req, advance.request, if (sessions.keys().contains(request.cookie)) sessions.get(request.cookie) else Map(), clock)),
+          events' = events.union(eventsOf(request.request, request.requestCookie, req, advance.request, if (sessions.keys().contains(request.cookie)) sessions.get(request.cookie) else Map(), clock)),
           failedOperations' = match advance.request.state {
             | RequestState_Pending(_) => failedOperations
             | RequestState_Issued(_) => failedOperations
@@ -2928,7 +2928,7 @@ module session {
           sessions' = sessions.put(request.cookie, advance.context.session),
           consents' = advance.context.consents,
           accounts' = advance.context.accounts,
-          events' = events.union(eventsOf(request.request, request.cookie, request.requestCookie, req, advance.request, if (sessions.keys().contains(request.cookie)) sessions.get(request.cookie) else Map(), clock)),
+          events' = events.union(eventsOf(request.request, request.requestCookie, req, advance.request, if (sessions.keys().contains(request.cookie)) sessions.get(request.cookie) else Map(), clock)),
           failedOperations' = match advance.request.state {
             | RequestState_Pending(_) => failedOperations
             | RequestState_Issued(_) => failedOperations
@@ -4111,10 +4111,10 @@ module session {
   // 操作の取り消しでリクエストが失敗する
   val reachCancelled = (cancellations.size() > 0)
   
-  // 操作の途中のログアウトで、選択済みのアカウントがログインしていない操作待ちになる
+  // 操作待ちのリクエストで選択済みのアカウントが、どのブラウザの識別子にもログインしていない
   val reachLogoutMidway = requests.keys().exists(request => match requests.get(request).state {
     | RequestState_Pending(pending) => match pending.selected {
-        | Option_AccountId_Some(account) => events.exists(event => ((event.request == request) and not(sessions.get(event.browser).keys().contains(account))))
+        | Option_AccountId_Some(account) => browserIds.forall(browser => not(sessions.get(browser).keys().contains(account)))
         | Option_AccountId_None => false
       }
     | RequestState_Issued(_) => false

@@ -1,6 +1,6 @@
 module session {
   // 検査範囲 promptAbsent: prompt の指定なし。未認証なら認証し、同意が無ければ同意を求め、ログイン済みが複数なら選択を求める。操作の途中のログアウトと取り消しを含む
-  // 対象: 不変条件 consentRequired、sessionAtIssuance、hintHonored、operationProgresses。到達確認 reachNoPrompt
+  // 対象: 不変条件 consentRequired、sessionAtIssuance、hintHonored、operationProgresses。到達確認 reachNoPrompt、reachLogoutMidway
   // 影響錐の縮約で除いた状態変数: tokens、events、cancellations、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies
   type AccountId = str
   type BrowserId = str
@@ -1000,4 +1000,14 @@ module session {
   
   // prompt が無くてコードを発行できる
   val reachNoPrompt = issuances.exists(issuance => (requests.get(issuance.request).prompts == Set()))
+  
+  // 操作待ちのリクエストで選択済みのアカウントが、どのブラウザの識別子にもログインしていない
+  val reachLogoutMidway = requests.keys().exists(request => match requests.get(request).state {
+    | RequestState_Pending(pending) => match pending.selected {
+        | Option_AccountId_Some(account) => browserIds.forall(browser => not(sessions.get(browser).keys().contains(account)))
+        | Option_AccountId_None => false
+      }
+    | RequestState_Issued(_) => false
+    | RequestState_Failed(_) => false
+  })
 }
