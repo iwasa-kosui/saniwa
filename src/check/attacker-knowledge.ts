@@ -39,20 +39,26 @@ export const checkAttackerKnowledge = (m: Module, fail: Fail): void => {
     }
   };
 
+  const isTable = (name: Ident): boolean => consts.get(name)?.role !== "choice";
+
   const check = (location: string, owner: ActorDecl, roots: (visit: ScopedVisit) => void): void => {
     const innate: ReadonlySet<Ident> = new Set(owner.innate);
     const computes: ReadonlySet<Ident> = new Set(owner.computes);
     const found = new Set<string>();
     const entered = new Set<Ident>();
+    const enteredWithTables = new Set<Ident>();
 
-    const inspect = (root: Expr, bound: Bound, route: Route): void =>
+    const inspect = (root: Expr, bound: Bound, route: Route): void => {
+      const tables = new Set<Expr>();
       walkScopedExpr(root, bound, (e, inner, yields) => {
         const type = literalType(e);
         const message = type === undefined ? undefined : route.literal(type, yields);
         if (message !== undefined) found.add(message);
-        if (e.kind === "ref" && !inner.has(e.name) && route.readsTables !== true) reachConst(e.name);
-        if (e.kind === "call") reachFn(e.fn);
+        if (e.kind === "mapGet" && route.readsTables === true) tables.add(e.map);
+        if (e.kind === "ref" && !inner.has(e.name) && !(tables.has(e) && isTable(e.name))) reachConst(e.name);
+        if (e.kind === "call") reachFn(e.fn, route.readsTables);
       });
+    };
 
     const reachConst = (name: Ident): void => {
       const c = consts.get(name);
@@ -66,13 +72,15 @@ export const checkAttackerKnowledge = (m: Module, fail: Fail): void => {
       });
     };
 
-    const reachFn = (name: Ident): void => {
+    const reachFn = (name: Ident, readsTables?: true): void => {
       const f = fns.get(name);
-      if (f === undefined || entered.has(name)) return;
-      entered.add(name);
+      const visited = readsTables === true ? enteredWithTables : entered;
+      if (f === undefined || visited.has(name)) return;
+      visited.add(name);
       const params: Bound = new Set(f.params.map((p) => p.name));
       inspect(f.body, params, {
         literal: (type, yields) => (yields ? `関数 ${name} が型 ${type} の値をリテラルで作ります` : undefined),
+        ...(readsTables === true ? { readsTables } : {}),
       });
       const abstraction = abstractions.get(name);
       if (abstraction === undefined) return;

@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import { check } from "../src/check/check.ts";
 import type { CheckError, CheckErrorKind } from "../src/check/check.ts";
 import {
-  abstractFn1, action, actor, actorAction, actorVar, applies, assign, assignOwn, attackerAction, bind, bool, boolT, byDecision, configRule, constant, constraint, defineRequirement, intT, invariant, mapLit, mapOf, unaddressed,
-  defineDecision, defineString, expose, extern1, fn1, fn0, generated, guard, ifElse, initial, int, operation, pick,
+  abstractFn1, action, actor, actorAction, actorVar, applies, assign, assignOwn, attackerAction, bind, bool, boolT, byDecision, choice, configRule, constant, constraint, defineRequirement, intT, invariant, mapLit, mapOf, unaddressed,
+  defineDecision, defineString, expose, extern1, fn1, fn0, generated, guard, ifElse, initial, int, operation, pick, reach,
   reply, send, setLit, setOf, split, stateVar, steps,
 } from "../src/dsl/core.ts";
 import type { BoolD, ConstraintSpec, IdD, ModuleSpec, OperationHandle, PlainBody, SendBody, T, X } from "../src/dsl/core.ts";
@@ -543,6 +543,8 @@ describe("登場人物だけが使う定義の制約", () => {
   const publicLimit = fixed("publicLimit");
   const configLimit = fixed("configLimit");
   const unusedLimit = fixed("unusedLimit");
+  const ruleLimit = fixed("ruleLimit");
+  const reachLimit = fixed("reachLimit");
   const conditioned = constant("conditioned", boolT, constraint(testConstraint("insideValue"), bool(true)), testConstraint("conditioned"));
   const ActorNote = note("ActorNote", "actorNote");
   const OpNote = note("OpNote", "opNote");
@@ -552,6 +554,7 @@ describe("登場人物だけが使う定義の制約", () => {
   const unusedMac = computation("unusedMac");
   const published = fn0({ name: "published", summary: "公開する" }, boolT, () => publicLimit.eq(int(1)));
   const allowed = fn1({ name: "allowed", summary: "設定の条件" }, ["n", intT], boolT, (n) => n.eq(int(1)));
+  const ruled = fn0({ name: "ruled", summary: "規則の一覧" }, boolT, () => ruleLimit.eq(int(1)));
 
   const actorNotes = actorVar("actorNotes", setOf(ActorNote));
   const opNotes = stateVar("opNotes", setOf(OpNote));
@@ -560,7 +563,7 @@ describe("登場人物だけが使う定義の制約", () => {
   const opCall = operation("opCall", SessionId, AccountId, (request) =>
     reply(a1, guard(opLimit.eq(int(1))), guard(opMac.call(request))));
   const use = actorAction(noter, "use", "使う", () =>
-    send(modelOp, s1, "found", nothing, guard(actorLimit.eq(int(1))), guard(conditioned), guard(actorMac.call(s1))));
+    send(modelOp, s1, "found", nothing, guard(actorLimit.eq(int(1))), guard(conditioned), guard(actorMac.call(s1)), guard(ruleLimit.eq(int(1)))));
   const call = actorAction(browser, "call", "呼ぶ", () => send(opCall, s1, "found", nothing));
   const leak = expose("leakNote", noter, browser, testConstraint("leakNote"), () => steps(guard(exposureLimit.eq(int(1)))));
   const actorSeen = invariant("actorSeen", testConstraint("actorSeen"), byInvariant.call().and(browser.own.shown.size().ge(int(0))));
@@ -571,8 +574,9 @@ describe("登場人物だけが使う定義の制約", () => {
     externs: [actorMac, opMac, unusedMac],
     consts: [
       ...spec.consts, actorLimit, exposureLimit, modelLimit, innateLimit, opLimit, publicLimit, configLimit, unusedLimit, conditioned,
+      ruleLimit, reachLimit,
     ],
-    fns: [byInvariant, byOpInvariant, byActorInit, byOpInit, published, allowed],
+    fns: [byInvariant, byOpInvariant, byActorInit, byOpInit, published, allowed, ruled],
     publicFns: [published],
     configRules: [configRule(configLimit, allowed)],
     vars: [sessions, opNotes],
@@ -581,6 +585,8 @@ describe("登場人物だけが使う定義の制約", () => {
     actorActions: [visit, probe, use, call],
     exposures: [leakCookie, leak],
     invariants: [shownIsKnown, intruderLearnsNothing, actorSeen, opSeen],
+    reaches: [...spec.reaches, reach("reachLimited", "上限まで表示する", browser.own.shown.size().ge(reachLimit))],
+    ruleSets: [{ ruleSet: { fn: ruled.def.name, ids: AccountId.name, findings: SessionId.name, rules: [] } }],
     init: bind("forActor", byActorInit.call(), (forActor) =>
       bind("forOp", byOpInit.call(), (forOp) =>
         steps(
@@ -594,13 +600,13 @@ describe("登場人物だけが使う定義の制約", () => {
 
   it.each([
     "byActorInvariant", "byActorInit", "actorLimit", "exposureLimit", "modelLimit", "innateLimit", "conditioned", "insideValue",
-    "actorNote", "actorMac",
+    "actorNote", "actorMac", "reachLimit",
   ])("%s は適用済みに数えない", (name) => {
     expect(applied(name)).toBe(false);
   });
 
   it.each([
-    "byOpInvariant", "byOpInit", "opLimit", "publicLimit", "configLimit", "unusedLimit", "opNote", "unusedNote", "opMac", "unusedMac",
+    "byOpInvariant", "byOpInit", "opLimit", "publicLimit", "configLimit", "unusedLimit", "opNote", "unusedNote", "opMac", "unusedMac", "ruleLimit",
   ])("%s は適用済みに数える", (name) => {
     expect(applied(name)).toBe(true);
   });
@@ -647,16 +653,20 @@ describe("computes に挙げた関数の抽象が読む対応表", () => {
     AccountId,
   );
   const lookup = fn1({ name: "lookup", summary: "対応表を引く" }, ["sid", SessionId], AccountId, (sid) => raw.call(sid));
-  const abstraction = abstractFn1(lookup, ["抽象"], testConstraint("lookupTable"), (sid) => table.at(sid));
-  const using = (computes: readonly { readonly name: Ident }[], direct: boolean): Module => {
+  const tableAt = fn1({ name: "tableAt", summary: "対応表の値を返す" }, ["key", SessionId], AccountId, (key) => table.at(key));
+  const target = constant("targetAccount", AccountId, a1, testConstraint("targetAccount"));
+  const fixedChoice = choice("chosenTable", mapOf(SessionId, AccountId), mapLit(SessionId, AccountId, [[s1, a1]]));
+  type Body = (sid: X<IdD<"SessionId">>) => X<IdD<"AccountId">>;
+  const using = (computes: readonly { readonly name: Ident }[], direct: boolean, body: Body = (sid) => table.at(sid), extra: ModuleSpec["consts"] = []): Module => {
+    const abstraction = abstractFn1(lookup, ["抽象"], testConstraint("lookupTable"), body);
     const owner = actor("reader", { kind: "attacker", vars: { seen: actorVar("readerSeen", setOf(SessionId)) }, innate: [], computes });
     const forge = actorAction(owner, "forge", "計算する", (own) =>
       pick("sid", own.seen, (sid) =>
         steps(guard(lookup.call(sid).eq(lookup.call(sid))), ...(direct ? [guard(table.keys().contains(sid))] : []))));
     return moduleWith({
-      consts: [...spec.consts, table],
+      consts: [...spec.consts, table, target, ...extra],
       externs: [raw],
-      fns: [lookup],
+      fns: [tableAt, lookup],
       fnAbstractions: [abstraction],
       actors: [browser, attacker, owner],
       actorActions: [visit, probe, forge],
@@ -667,6 +677,18 @@ describe("computes に挙げた関数の抽象が読む対応表", () => {
 
   it("抽象の本体は、innate に無い対応表を読める", () => {
     expect(errorsOf(using([lookup], false))).toEqual([]);
+  });
+
+  it("抽象の本体が呼ぶ関数も、innate に無い対応表を読める", () => {
+    expect(errorsOf(using([lookup], false, (sid) => tableAt.call(sid)))).toEqual([]);
+  });
+
+  it("抽象の本体が、対応表を引かずに定数をそのまま返すと拒否する", () => {
+    rejects(using([lookup], false, () => target), "forgedValue", "登場人物のアクション forge", "定数 targetAccount は型");
+  });
+
+  it("抽象の本体が、検査用の定数を対応表として引くと拒否する", () => {
+    rejects(using([lookup], false, (sid) => fixedChoice.at(sid), [fixedChoice]), "forgedValue", "登場人物のアクション forge", "検査用の定数 chosenTable は innate にありません");
   });
 
   it("抽象の本体の外で同じ定数を読むと拒否する", () => {

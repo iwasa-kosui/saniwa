@@ -137,7 +137,7 @@ const rootsOf = (m: Module): { readonly op: Roots; readonly checkOnly: Roots } =
     },
     checkOnly: {
       exprs: [
-        ...m.invariants.map((i) => i.formula).filter(readsActorState),
+        ...[...m.invariants, ...m.reaches].map((p) => p.formula).filter(readsActorState),
         ...bindExprs(m.init.binds.filter(actorOnly)),
         ...actorAssigns.map((i) => i.value),
         ...modelOps.exprs,
@@ -159,10 +159,11 @@ type Sites = {
 const sitesOf = (m: Module): Sites => {
   const roots = rootsOf(m);
   const byCheck = referencesFrom(m, roots.checkOnly, { abstractions: true });
-  const direct = referencesFrom(m, roots.op, { abstractions: true });
+  const generated: Roots = { ...roots.op, names: [...roots.op.names, ...m.ruleSets.map((r) => r.fn)] };
+  const direct = referencesFrom(m, generated, { abstractions: true });
   const constNames = m.consts.map((c) => c.name);
   const unused = constNames.filter((n) => !byCheck.names.has(n) && !direct.names.has(n));
-  const byOp = referencesFrom(m, { ...roots.op, names: [...roots.op.names, ...unused] }, { abstractions: true });
+  const byOp = referencesFrom(m, { ...generated, names: [...generated.names, ...unused] }, { abstractions: true });
   const checkOnly = (name: Ident): boolean => byCheck.names.has(name) && !byOp.names.has(name);
   const applied = referencesFrom(
     m,
