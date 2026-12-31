@@ -1,9 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { checkKnownViolations, scopeProperties, universeScope } from "../src/cli/scope-check.ts";
+import { runMutants } from "../src/cli/check.ts";
+import type { CheckOptions } from "../src/cli/check.ts";
+import { checkKnownViolations, expectationOf, meets, scopeProperties, universeScope } from "../src/cli/scope-check.ts";
+import { defaultTlcSettings } from "../src/cli/tlc.ts";
 import type { ScopeReachRun } from "../src/cli/reach.ts";
 import type { TlcOutcome } from "../src/cli/tlc.ts";
-import type { ScopeDef } from "../src/ir/ir.ts";
+import type { Module, ScopeDef } from "../src/ir/ir.ts";
 import type { Ident } from "../src/ir/name.ts";
+import type { Mutation } from "../src/mutate/mutate.ts";
 import { Result } from "../src/result.ts";
 import { isKnownViolated } from "../src/scope/known.ts";
 import { leakingScope, leakReason, moduleWith, sealedScope } from "./support/actors-model.ts";
@@ -83,5 +87,57 @@ describe("変異の対象と既知の違反", () => {
 
   it("既知の違反の無い不変条件は対象にしない", () => {
     expect(isKnownViolated([sealedScope, leakingScope], "shownIsKnown")).toBe(false);
+  });
+});
+
+describe("対照の検査範囲の判定", () => {
+  const exhausted: TlcOutcome = { kind: "exhausted", generated: 2, distinct: 2, depth: 2 };
+  const partial: TlcOutcome = { kind: "partial", generated: 2, distinct: 2, depth: 2 };
+  const names = tiny.invariants.map((i) => i.name);
+
+  it("既知の違反がある不変条件を確かめる検査は、全状態の探索を求める", () => {
+    expect(expectationOf(tiny.scopes, scopeProperties(sealedScope, names).holding)).toBe("proved");
+  });
+
+  it("既知の違反と関係の無い検査は、途中までの探索を成立とする", () => {
+    expect(expectationOf(tiny.scopes, scopeProperties(leakingScope, names).holding)).toBe("holds");
+  });
+
+  it("時間切れは、全状態の探索を求める検査では成立にしない", () => {
+    expect([meets("proved", exhausted), meets("proved", partial)]).toEqual([true, false]);
+    expect([meets("holds", exhausted), meets("holds", partial)]).toEqual([true, true]);
+  });
+});
+
+describe("TLC を使わない変異の検査", () => {
+  const settings = defaultTlcSettings();
+  if (!settings.ok) throw new Error(settings.error);
+  const options: CheckOptions = {
+    verify: false, verifyReach: false, mutants: true, mutantsByVerify: false, steps: 2, samples: 10, runSteps: 3,
+    timeoutMs: 60_000, only: undefined, tlc: settings.value, waitMs: 1000,
+  };
+  const onKnown = { name: "forgetGuard", target: "intruderLearnsNothing", summary: "前提を外す", apply: (m: Module) => m };
+  const broken = { name: "dropState", target: "shownIsKnown", summary: "状態を消す", apply: (m: Module) => ({ ...m, vars: [] }) };
+  const judge = async (selected: readonly Mutation[]) => {
+    const said: string[] = [];
+    const undetected = await runMutants(tiny, selected, options, (line) => said.push(line));
+    return { undetected, said: said.join("\n") };
+  };
+
+  it("既知の違反がある不変条件の変異は、未判定として件数と案内を表示し、失敗に数えない", async () => {
+    const r = await judge([onKnown]);
+    expect(r.undetected).toBe(0);
+    expect(r.said).toContain("変異 forgetGuard (不変条件 intruderLearnsNothing): 未判定");
+    expect(r.said).toContain("未判定の変異: 1 件。check --tlc --mutants で、不変条件が成立する検査範囲を使って判定してください");
+  });
+
+  it("検出できなかった変異は、未判定とは別に数える", async () => {
+    const r = await judge([onKnown, broken]);
+    expect(r.undetected).toBe(1);
+    expect(r.said).toContain("未判定の変異: 1 件");
+  });
+
+  it("未判定が無ければ、件数を表示しない", async () => {
+    expect((await judge([broken])).said).not.toContain("未判定");
   });
 });

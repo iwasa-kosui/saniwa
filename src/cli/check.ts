@@ -248,21 +248,29 @@ export const runChecks = async (options: CheckOptions): Promise<number> => {
     if (verdict !== "holds") fail(`quint verify で不変条件が成立しません\n${v.output}`);
   }
 
-  if (options.mutants || options.mutantsByVerify) failures += await runMutants(options, selection.value.mutants, say);
+  if (options.mutants || options.mutantsByVerify) {
+    const selected = mutants.filter((m) => selection.value.mutants.includes(m.name));
+    failures += await runMutants(sessionModule, selected, options, say);
+  }
   return failures === 0 ? 0 : 1;
 };
 
-const runMutants = async (options: CheckOptions, names: readonly string[], say: (s: string) => void): Promise<number> => {
+export const runMutants = async (
+  m: Module,
+  selected: readonly Mutation[],
+  options: CheckOptions,
+  say: (s: string) => void,
+): Promise<number> => {
   let undetected = 0;
-  const selected: readonly Mutation[] = mutants.filter((m) => names.includes(m.name));
+  let unjudged = 0;
   for (const mutant of selected) {
-    if (isKnownViolated(sessionModule.scopes, mutant.target)) {
-      say(`変異 ${mutant.name}: 不変条件 ${mutant.target} には既知の違反があるため、モジュール全体では検出したか判定できません。check --tlc --mutants で、不変条件が成立する検査範囲を使って判定してください`);
-      undetected += 1;
+    if (isKnownViolated(m.scopes, mutant.target)) {
+      say(`変異 ${mutant.name} (不変条件 ${mutant.target}): 未判定。不変条件に既知の違反があるため、モジュール全体では検出したか判定できません`);
+      unjudged += 1;
       continue;
     }
     const dir = path.join(checkOutDir, "mutants", mutant.name);
-    const mutated = mutant.apply(sessionModule);
+    const mutated = mutant.apply(m);
     const written = writeModel(dir, mutated, false);
     if (!written.ok) {
       say(`変異 ${mutant.name}: 生成に失敗 ${written.message}`);
@@ -293,5 +301,6 @@ const runMutants = async (options: CheckOptions, names: readonly string[], say: 
     if (verdict !== "violated") undetected += 1;
     say(`変異 ${mutant.name} (不変条件 ${mutant.target}): ${label[verdict]} [${by}] (${(spent / 1000).toFixed(1)} 秒) ${mutant.summary}`);
   }
+  if (unjudged > 0) say(`未判定の変異: ${unjudged} 件。check --tlc --mutants で、不変条件が成立する検査範囲を使って判定してください`);
   return undetected;
 };

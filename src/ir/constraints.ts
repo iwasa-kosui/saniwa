@@ -1,6 +1,8 @@
-import type { ActionDef, ActionStep, Binding, Expr, InitAssign, Module, OperationDef } from "./ir.ts";
-import type { Ident } from "./name.ts";
+import type { ActionStep, Binding, Expr, InitAssign, Module, OperationDef } from "./ir.ts";
+import type { Ident, TypeName } from "./name.ts";
 import type { ConstraintKind, ConstraintMeta } from "./provenance.ts";
+import { referencesFrom } from "./references.ts";
+import type { Roots } from "./references.ts";
 import { walkExpr } from "./transform.ts";
 import { knownViolatedIn } from "../scope/known.ts";
 
@@ -79,56 +81,103 @@ const conditionsIn = (host: string, site: ConstraintSite, exprs: readonly Expr[]
   return found;
 };
 
-type Roots = {
-  readonly actions: readonly ActionDef[];
-  readonly operations: readonly OperationDef[];
-  readonly assigns: readonly InitAssign[];
+const refsIn = (e: Expr): readonly Ident[] => {
+  const found: Ident[] = [];
+  walkExpr(e, (x) => {
+    if (x.kind === "ref") found.push(x.name);
+  });
+  return found;
 };
 
-const opRootsOf = (m: Module): Roots => {
-  const actorVars: ReadonlySet<Ident> = new Set((m.actors ?? []).flatMap((a) => a.vars));
-  return {
-    actions: m.actions.filter((a) => a.actor === undefined),
-    operations: (m.operations ?? []).filter((o) => o.modelOnly === undefined),
-    assigns: m.init.assigns.filter((i) => !actorVars.has(i.variable)),
-  };
-};
-
-const reachedFrom = (m: Module, roots: Roots): ReadonlySet<Ident> => {
-  const fns = new Map(m.fns.map((f): [Ident, Expr] => [f.name, f.body]));
-  const reached = new Set<Ident>();
-  const queue: Expr[] = [
-    ...m.consts.map((c) => c.value),
-    ...m.invariants.map((i) => i.formula),
-    ...bindExprs(m.init.binds),
-    ...roots.assigns.map((i) => i.value),
-    ...roots.operations.flatMap((o) => [...bindExprs(o.binds), ...stepExprs(o.steps), o.reply]),
-    ...roots.actions.flatMap((a) => [...bindExprs(a.binds), ...stepExprs(a.steps)]),
-  ];
-  const enter = (name: Ident): void => {
-    const body = fns.get(name);
-    if (body === undefined || reached.has(name)) return;
-    reached.add(name);
-    queue.push(body);
-  };
-  m.publicFns.forEach(enter);
-  for (let e = queue.pop(); e !== undefined; e = queue.pop()) {
-    walkExpr(e, (x) => {
-      if (x.kind === "call") enter(x.fn);
-    });
+const bindsNeededBy = (binds: readonly Binding[], assigns: readonly InitAssign[]): ReadonlySet<Ident> => {
+  const needed = new Set(assigns.flatMap((i) => refsIn(i.value)));
+  for (const b of [...binds].reverse()) {
+    if (needed.has(b.name)) for (const r of refsIn(b.kind === "pick" ? b.from : b.value)) needed.add(r);
   }
-  return reached;
+  return needed;
 };
 
-type Reached = { readonly applied: ReadonlySet<Ident>; readonly any: ReadonlySet<Ident> };
+const operationRoots = (operations: readonly OperationDef[]): Roots => ({
+  exprs: operations.flatMap((o) => [...bindExprs(o.binds), ...stepExprs(o.steps), o.reply]),
+  names: [],
+  types: operations.flatMap((o) => [o.request.ty, o.response]),
+});
 
-export const collectConstraints = (m: Module): readonly ConstraintUse[] => {
-  const everything: Roots = { actions: m.actions, operations: m.operations ?? [], assigns: m.init.assigns };
-  return collectUses(m, { applied: reachedFrom(m, opRootsOf(m)), any: reachedFrom(m, everything) });
+const actorExprs = (m: Module): readonly Expr[] => [
+  ...(m.actorActions ?? []).flatMap((a) => [
+    ...bindExprs(a.binds),
+    ...stepExprs(a.steps),
+    ...(a.exchange === undefined ? [] : [a.exchange.request, ...stepExprs(a.exchange.steps)]),
+  ]),
+  ...(m.exposures ?? []).flatMap((e) => [...bindExprs(e.binds), ...stepExprs(e.steps)]),
+];
+
+const rootsOf = (m: Module): { readonly op: Roots; readonly checkOnly: Roots } => {
+  const actors = m.actors ?? [];
+  const actorVars: ReadonlySet<Ident> = new Set(actors.flatMap((a) => a.vars));
+  const readsActorState = (e: Expr): boolean => refsIn(e).some((name) => actorVars.has(name));
+  const opAssigns = m.init.assigns.filter((i) => !actorVars.has(i.variable));
+  const actorAssigns = m.init.assigns.filter((i) => actorVars.has(i.variable));
+  const opNeeded = bindsNeededBy(m.init.binds, opAssigns);
+  const actorNeeded = bindsNeededBy(m.init.binds, actorAssigns);
+  const actorOnly = (b: Binding): boolean => actorNeeded.has(b.name) && !opNeeded.has(b.name);
+  const generatedOps = operationRoots((m.operations ?? []).filter((o) => o.modelOnly === undefined));
+  const modelOps = operationRoots((m.operations ?? []).filter((o) => o.modelOnly !== undefined));
+  return {
+    op: {
+      exprs: [
+        ...m.invariants.map((i) => i.formula).filter((f) => !readsActorState(f)),
+        ...bindExprs(m.init.binds.filter((b) => !actorOnly(b))),
+        ...opAssigns.map((i) => i.value),
+        ...generatedOps.exprs,
+        ...m.actions.filter((a) => a.actor === undefined).flatMap((a) => [...bindExprs(a.binds), ...stepExprs(a.steps)]),
+      ],
+      names: [...m.publicFns, ...m.configRules.flatMap((r) => [r.const, r.fn])],
+      types: [...m.vars.filter((v) => !actorVars.has(v.name)).map((v) => v.ty), ...generatedOps.types],
+    },
+    checkOnly: {
+      exprs: [
+        ...m.invariants.map((i) => i.formula).filter(readsActorState),
+        ...bindExprs(m.init.binds.filter(actorOnly)),
+        ...actorAssigns.map((i) => i.value),
+        ...modelOps.exprs,
+        ...actorExprs(m),
+      ],
+      names: actors.flatMap((a) => [...a.innate, ...a.computes]),
+      types: [...m.vars.filter((v) => actorVars.has(v.name)).map((v) => v.ty), ...modelOps.types],
+    },
+  };
 };
 
-const siteOfFn = (reached: Reached, name: Ident): ConstraintSite =>
-  reached.applied.has(name) ? "rule" : reached.any.has(name) ? "checkOnly" : "unreached";
+type Sites = {
+  readonly fn: (name: Ident) => ConstraintSite;
+  readonly const: (name: Ident) => ConstraintSite;
+  readonly extern: (name: Ident) => ConstraintSite;
+  readonly type: (name: TypeName) => ConstraintSite;
+};
+
+const sitesOf = (m: Module): Sites => {
+  const roots = rootsOf(m);
+  const byCheck = referencesFrom(m, roots.checkOnly, { abstractions: true });
+  const direct = referencesFrom(m, roots.op, { abstractions: true });
+  const constNames = m.consts.map((c) => c.name);
+  const unused = constNames.filter((n) => !byCheck.names.has(n) && !direct.names.has(n));
+  const byOp = referencesFrom(m, { ...roots.op, names: [...roots.op.names, ...unused] }, { abstractions: true });
+  const checkOnly = (name: Ident): boolean => byCheck.names.has(name) && !byOp.names.has(name);
+  const applied = referencesFrom(
+    m,
+    { ...roots.op, names: [...roots.op.names, ...constNames.filter((n) => !checkOnly(n))] },
+    { abstractions: false },
+  );
+  return {
+    fn: (name) => (applied.names.has(name) ? "rule" : byCheck.names.has(name) ? "checkOnly" : "unreached"),
+    const: (name) => (checkOnly(name) ? "checkOnly" : "constant"),
+    extern: (name) => (checkOnly(name) ? "checkOnly" : "extern"),
+    type: (name) => (byCheck.types.has(name) && !byOp.types.has(name) ? "checkOnly" : "type"),
+  };
+};
+
+export const collectConstraints = (m: Module): readonly ConstraintUse[] => collectUses(m, sitesOf(m));
 
 const actorConditions = (m: Module): readonly ConstraintUse[] => [
   ...(m.actorActions ?? []).flatMap((a) =>
@@ -140,16 +189,16 @@ const actorConditions = (m: Module): readonly ConstraintUse[] => [
   ...(m.exposures ?? []).flatMap((e) => conditionsIn(`露出 ${e.name}`, "checkOnly", [...bindExprs(e.binds), ...stepExprs(e.steps)])),
 ];
 
-const collectUses = (m: Module, reached: Reached): readonly ConstraintUse[] => [
+const collectUses = (m: Module, sites: Sites): readonly ConstraintUse[] => [
   ...m.types.flatMap((t): readonly ConstraintUse[] =>
     (t.kind === "string" || t.kind === "uri" || t.kind === "bytes" || t.kind === "duration") && t.constraint !== undefined
-      ? [{ meta: t.constraint, kind: "type", host: `型 ${t.name}`, site: "type" }]
+      ? [{ meta: t.constraint, kind: "type", host: `型 ${t.name}`, site: sites.type(t.name) }]
       : []),
-  ...m.externs.map((e): ConstraintUse => ({ meta: e.constraint, kind: "computation", host: `外部関数 ${e.name}`, site: "extern" })),
+  ...m.externs.map((e): ConstraintUse => ({ meta: e.constraint, kind: "computation", host: `外部関数 ${e.name}`, site: sites.extern(e.name) })),
   ...m.consts.flatMap((c): readonly ConstraintUse[] =>
-    c.constraint === undefined ? [] : [{ meta: c.constraint, kind: "constant", host: `定数 ${c.name}`, site: "constant" }]),
-  ...m.consts.flatMap((c) => conditionsIn(`定数 ${c.name}`, "constant", [c.value])),
-  ...m.fns.flatMap((f) => conditionsIn(`関数 ${f.name}`, siteOfFn(reached, f.name), [f.body])),
+    c.constraint === undefined ? [] : [{ meta: c.constraint, kind: "constant", host: `定数 ${c.name}`, site: sites.const(c.name) }]),
+  ...m.consts.flatMap((c) => conditionsIn(`定数 ${c.name}`, sites.const(c.name), [c.value])),
+  ...m.fns.flatMap((f) => conditionsIn(`関数 ${f.name}`, sites.fn(f.name), [f.body])),
   ...m.typeAbstractions.map((a): ConstraintUse => ({
     meta: a.constraint,
     kind: "typeAbstraction",
@@ -176,5 +225,5 @@ const collectUses = (m: Module, reached: Reached): readonly ConstraintUse[] => [
   ...(m.operations ?? []).flatMap((o) =>
     conditionsIn(`操作 ${o.name}`, o.modelOnly === undefined ? "action" : "checkOnly", [...bindExprs(o.binds), ...stepExprs(o.steps), o.reply])),
   ...actorConditions(m),
-  ...opRootsOf(m).actions.flatMap((a) => conditionsIn(`アクション ${a.name}`, "action", [...bindExprs(a.binds), ...stepExprs(a.steps)])),
+  ...m.actions.filter((a) => a.actor === undefined).flatMap((a) => conditionsIn(`アクション ${a.name}`, "action", [...bindExprs(a.binds), ...stepExprs(a.steps)])),
 ];

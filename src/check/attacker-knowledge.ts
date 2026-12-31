@@ -8,6 +8,7 @@ type Fail = (kind: CheckErrorKind, location: string, message: string) => void;
 
 type Route = {
   readonly literal: (type: TypeName, yieldsValue: boolean) => string | undefined;
+  readonly readsTables?: true;
 };
 
 export const checkAttackerKnowledge = (m: Module, fail: Fail): void => {
@@ -49,7 +50,7 @@ export const checkAttackerKnowledge = (m: Module, fail: Fail): void => {
         const type = literalType(e);
         const message = type === undefined ? undefined : route.literal(type, yields);
         if (message !== undefined) found.add(message);
-        if (e.kind === "ref" && !inner.has(e.name)) reachConst(e.name);
+        if (e.kind === "ref" && !inner.has(e.name) && route.readsTables !== true) reachConst(e.name);
         if (e.kind === "call") reachFn(e.fn);
       });
 
@@ -75,12 +76,12 @@ export const checkAttackerKnowledge = (m: Module, fail: Fail): void => {
       });
       const abstraction = abstractions.get(name);
       if (abstraction === undefined) return;
-      inspect(abstraction.body, params, {
-        literal: (type, yields) =>
-          yields && !computes.has(name)
-            ? `関数 ${name} の抽象は型 ${type} の値を返します。攻撃者が使う場合は、computes に ${name} を挙げる必要があります`
-            : undefined,
-      });
+      inspect(abstraction.body, params, computes.has(name)
+        ? { literal: () => undefined, readsTables: true }
+        : {
+            literal: (type, yields) =>
+              yields ? `関数 ${name} の抽象は型 ${type} の値を返します。攻撃者が使う場合は、computes に ${name} を挙げる必要があります` : undefined,
+          });
     };
 
     const direct: Route = {

@@ -1,4 +1,4 @@
-import type { ActionDef, Module } from "../ir/ir.ts";
+import type { ActionDef, Expr, Module, OperationDef } from "../ir/ir.ts";
 import type { Ident } from "../ir/name.ts";
 import { stepBinders, walkScopedBinds, walkScopedExpr, walkScopedSteps } from "../ir/scoped.ts";
 import type { Bound, ScopedVisit } from "../ir/scoped.ts";
@@ -67,6 +67,28 @@ const rejectGenerated = (location: string, binds: ActionDef["binds"], fail: Fail
   }
 };
 
+const refersTo = (root: Expr, names: ReadonlySet<Ident>): boolean => {
+  let found = false;
+  walkScopedExpr(root, new Set(), (e, bound) => {
+    if (e.kind === "ref" && !bound.has(e.name) && names.has(e.name)) found = true;
+  });
+  return found;
+};
+
+const rejectDependentPicks = (o: OperationDef, fail: Fail): void => {
+  const dependent = new Set<Ident>([o.request.name]);
+  for (const b of o.binds) {
+    if (!refersTo(b.kind === "pick" ? b.from : b.value, dependent)) continue;
+    dependent.add(b.name);
+    if (b.kind !== "pick") continue;
+    fail(
+      "invalidActionStructure",
+      `操作 ${o.name}`,
+      `束縛 ${b.name} の集合は、要求から決まる値に依存できません。登場人物の前提条件より先に評価されます。前提条件に依存しない集合から選び、guard で絞ってください`,
+    );
+  }
+};
+
 export const checkActors = (m: Module, fail: Fail): void => {
   const actors = unique(m.actors ?? [], (a) => a.name, "登場人物", fail);
   const operations = unique(m.operations ?? [], (o) => o.name, "操作", fail);
@@ -131,6 +153,7 @@ export const checkActors = (m: Module, fail: Fail): void => {
   }
 
   for (const o of operations.values()) {
+    rejectDependentPicks(o, fail);
     const visit = visitorOf(names, { location: `操作 ${o.name}`, readable: opVars, writable: opVars }, fail);
     const bound = walkScopedBinds(o.binds, new Set([o.request.name]), visit);
     walkScopedSteps(o.steps, bound, visit);
