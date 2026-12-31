@@ -1,7 +1,7 @@
 module session {
-  // 検査範囲 tabsControl: 発行済みの Cookie があるブラウザの2つのタブで、どちらのリクエストも、そのリクエスト内の認証と同意を求める。2つの行き止まりの原因が無い対照
-  // 対象: 不変条件 noStuckTab。到達確認 reachTabCompleted、reachTwoTabsCompleted
-  // 影響錐の縮約で除いた状態変数: tokens、events、cancellations、issuances、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins
+  // 検査範囲 tabsWithoutCookie: Cookie の無いブラウザで同時に開いた2つのタブ。認可の開始ごとに別の Cookie を発行し、後の応答が先の Cookie を上書きする
+  // 対象: 不変条件 foreignBrowserDenied。到達確認 なし
+  // 影響錐の縮約で除いた状態変数: tokens、issuances、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、attackerKnownCookies、attackerCompletedCookies
   type AccountId = str
   type BrowserId = str
   type ClientId = str
@@ -31,6 +31,8 @@ module session {
   type Started = { request: AuthRequest, code: Option_Code }
   type Decision = | Decision_NeedsOperation(Operation) | Decision_Ready(AccountId)
   type Authorization = | Authorization_Waiting(PendingState) | Authorization_Granted(Code) | Authorization_Rejected(Failure)
+  type Event = { request: RequestId, browser: BrowserId }
+  type Cancellation = { request: RequestId, browser: BrowserId }
   type ApplicationType = | ApplicationType_Web | ApplicationType_Native
   type UriError = | UriError_Unparseable | UriError_PercentEncodedHost | UriError_NotLowercase | UriError_TrailingDotHost | UriError_MissingHost
   type UriScheme = str
@@ -102,7 +104,7 @@ module session {
   pure val requestObjectChoices: Set[RequestObjectUse] = Set(RequestObjectUse_Absent)
   pure val malformedChoices: Set[bool] = Set(false)
   pure val tabIds: Set[TabId] = Set("t1", "t2")
-  pure val initialCookies: Set[Option_BrowserId] = Set(Option_BrowserId_Some("b1"))
+  pure val initialCookies: Set[Option_BrowserId] = Set(Option_BrowserId_None)
   
   // S256 の code_challenge を code_verifier から計算する
   // Quint 向けの抽象で置換 (具体定義は DSL に保持)
@@ -551,12 +553,31 @@ module session {
     | RequestState_Failed(_) => Result_Started_Refusal_Err(Refusal_NotPending)
   }
   
+  // リクエストの状態から完了した操作の集合を取り出す
+  pure def doneOf(state: RequestState): Set[Operation] = match state {
+    | RequestState_Pending(pending) => pending.done
+    | RequestState_Issued(_) => Set()
+    | RequestState_Failed(_) => Set()
+  }
+  
+  // 操作の前後の差から、起きた操作の事実を検査用の履歴として作る。ログインの事実には、操作の前に max_age を超えた認証があったかも記録する
+  pure def eventsOf(request: RequestId, actor: BrowserId, before: AuthRequest, after: AuthRequest, session: (AccountId -> int), now: int): Set[Event] = match after.state {
+    | RequestState_Pending(pending) => match pending.selected {
+        | Option_AccountId_Some(account) => pending.done.exclude(doneOf(before.state)).map(operation => { request: request, browser: actor })
+        | Option_AccountId_None => Set()
+      }
+    | RequestState_Issued(_) => Set()
+    | RequestState_Failed(_) => Set()
+  }
+  
   var accounts: Set[AccountId]
   var sessions: (BrowserId -> (AccountId -> int))
   var consents: Set[Consent]
   var requests: (RequestId -> AuthRequest)
   var codes: (CodeId -> Code)
   var clock: int
+  var events: Set[Event]
+  var cancellations: Set[Cancellation]
   var settings: OpSettings
   var browserJar: Option_BrowserId
   var browserTabs: (TabId -> TabState)
@@ -572,6 +593,8 @@ module session {
       requests' = Map(),
       codes' = Map(),
       clock' = 0,
+      events' = Set(),
+      cancellations' = Set(),
       settings' = { pkce: pkce },
       browserJar' = initialCookie,
       browserTabs' = tabIds.mapBy(tab => TabState_Unopened),
@@ -635,6 +658,8 @@ module session {
           sessions' = sessions,
           consents' = consents,
           clock' = clock,
+          events' = events,
+          cancellations' = cancellations,
           settings' = settings,
           browserJar' = browserJar,
         }
@@ -645,6 +670,8 @@ module session {
           consents' = consents,
           codes' = codes,
           clock' = clock,
+          events' = events,
+          cancellations' = cancellations,
           settings' = settings,
           browserJar' = browserJar,
         }
@@ -673,6 +700,8 @@ module session {
           requests' = requests,
           codes' = codes,
           clock' = clock,
+          events' = events,
+          cancellations' = cancellations,
           settings' = settings,
         }
         | TabState_Unopened => all {
@@ -683,6 +712,8 @@ module session {
           requests' = requests,
           codes' = codes,
           clock' = clock,
+          events' = events,
+          cancellations' = cancellations,
           settings' = settings,
           browserJar' = browserJar,
           browserTabs' = browserTabs,
@@ -695,6 +726,8 @@ module session {
           requests' = requests,
           codes' = codes,
           clock' = clock,
+          events' = events,
+          cancellations' = cancellations,
           settings' = settings,
           browserJar' = browserJar,
           browserTabs' = browserTabs,
@@ -707,6 +740,8 @@ module session {
           requests' = requests,
           codes' = codes,
           clock' = clock,
+          events' = events,
+          cancellations' = cancellations,
           settings' = settings,
           browserJar' = browserJar,
           browserTabs' = browserTabs,
@@ -719,6 +754,8 @@ module session {
           requests' = requests,
           codes' = codes,
           clock' = clock,
+          events' = events,
+          cancellations' = cancellations,
           settings' = settings,
           browserJar' = browserJar,
           browserTabs' = browserTabs,
@@ -776,9 +813,11 @@ module session {
                   sessions' = sessions.put(req.browser, advance.context.session),
                   consents' = advance.context.consents,
                   accounts' = advance.context.accounts,
+                  events' = events.union(eventsOf(request.request, request.cookie, req, advance.request, if (sessions.keys().contains(req.browser)) sessions.get(req.browser) else Map(), clock)),
                   codes' = codes.put(codeId, code),
                   browserTabs' = browserTabs.put(tab, TabState_Awaiting(response)),
                   clock' = clock,
+                  cancellations' = cancellations,
                   settings' = settings,
                   browserJar' = browserJar,
                 }
@@ -791,6 +830,8 @@ module session {
                   requests' = requests,
                   codes' = codes,
                   clock' = clock,
+                  events' = events,
+                  cancellations' = cancellations,
                   settings' = settings,
                   browserJar' = browserJar,
                 }
@@ -801,9 +842,11 @@ module session {
               sessions' = sessions.put(req.browser, advance.context.session),
               consents' = advance.context.consents,
               accounts' = advance.context.accounts,
+              events' = events.union(eventsOf(request.request, request.cookie, req, advance.request, if (sessions.keys().contains(req.browser)) sessions.get(req.browser) else Map(), clock)),
               browserTabs' = browserTabs.put(tab, TabState_Awaiting(response)),
               codes' = codes,
               clock' = clock,
+              cancellations' = cancellations,
               settings' = settings,
               browserJar' = browserJar,
             }
@@ -817,6 +860,8 @@ module session {
           requests' = requests,
           codes' = codes,
           clock' = clock,
+          events' = events,
+          cancellations' = cancellations,
           settings' = settings,
           browserJar' = browserJar,
         }
@@ -872,9 +917,11 @@ module session {
                   sessions' = sessions.put(req.browser, advance.context.session),
                   consents' = advance.context.consents,
                   accounts' = advance.context.accounts,
+                  events' = events.union(eventsOf(request.request, request.cookie, req, advance.request, if (sessions.keys().contains(req.browser)) sessions.get(req.browser) else Map(), clock)),
                   codes' = codes.put(codeId, code),
                   browserTabs' = browserTabs.put(tab, TabState_Awaiting(response)),
                   clock' = clock,
+                  cancellations' = cancellations,
                   settings' = settings,
                   browserJar' = browserJar,
                 }
@@ -887,6 +934,8 @@ module session {
                   requests' = requests,
                   codes' = codes,
                   clock' = clock,
+                  events' = events,
+                  cancellations' = cancellations,
                   settings' = settings,
                   browserJar' = browserJar,
                 }
@@ -897,9 +946,11 @@ module session {
               sessions' = sessions.put(req.browser, advance.context.session),
               consents' = advance.context.consents,
               accounts' = advance.context.accounts,
+              events' = events.union(eventsOf(request.request, request.cookie, req, advance.request, if (sessions.keys().contains(req.browser)) sessions.get(req.browser) else Map(), clock)),
               browserTabs' = browserTabs.put(tab, TabState_Awaiting(response)),
               codes' = codes,
               clock' = clock,
+              cancellations' = cancellations,
               settings' = settings,
               browserJar' = browserJar,
             }
@@ -913,6 +964,8 @@ module session {
           requests' = requests,
           codes' = codes,
           clock' = clock,
+          events' = events,
+          cancellations' = cancellations,
           settings' = settings,
           browserJar' = browserJar,
         }
@@ -927,23 +980,11 @@ module session {
     consentTab,
   }
   
-  // 制約 session/invariant/no-stuck-tab: 利用者が複数のタブで認可を進めても、どのタブも、操作を拒否されて次の行動が無い状態にならない
-  //   出典: saniwa/browser/multiple-tabs 設計判断
-  val noStuckTab = tabIds.forall(tab => match browserTabs.get(tab) {
-    | TabState_Unopened => true
-    | TabState_Awaiting(_) => true
-    | TabState_Showing(_) => true
-    | TabState_Completed => true
-    | TabState_Stuck(_) => false
-  })
+  // 制約 session/invariant/foreign-browser-denied: 開始元と異なるブラウザの操作で、リクエストが進まない
+  //   出典: saniwa/request/same-browser 設計判断
+  val foreignBrowserDenied = (events.forall(event => (event.browser == requests.get(event.request).browser)) and cancellations.forall(cancellation => (cancellation.browser == requests.get(cancellation.request).browser)))
   
   val allInvariants = and {
-    noStuckTab,
+    foreignBrowserDenied,
   }
-  
-  // 1つのタブの認可が完了する
-  val reachTabCompleted = tabIds.exists(tab => (browserTabs.get(tab) == TabState_Completed))
-  
-  // 2つのタブの認可がどちらも完了する
-  val reachTwoTabsCompleted = tabIds.exists(first => ((browserTabs.get(first) == TabState_Completed) and tabIds.exists(second => ((second != first) and (browserTabs.get(second) == TabState_Completed)))))
 }

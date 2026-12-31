@@ -714,6 +714,13 @@ export const attackerBoundary = defineDecision({
   relates: [rfc9700AttackerTypes, rfcAccessTokenConfidential],
 });
 
+export const cookiePlanting = defineDecision({
+  id: "saniwa/attacker/planted-cookie",
+  title: "攻撃者は、自分が知る Cookie を被害者のブラウザに植え付けられると想定する",
+  reason:
+    "攻撃者は、自分で認可を開始すると、OP が発行するブラウザの Cookie の値を知る。saniwa は、攻撃者がこの値を被害者のブラウザに保存させられると想定する。Cookie の名前と属性は、組み込むアプリケーションが決める。__Host- の接頭辞を持つ Cookie は、別のホストから設定できないため、植え付けが難しい。しかし saniwa の中核は、アプリケーションが接頭辞を付けたかを確認できない。このため saniwa の中核は、接頭辞を防御の前提にしない。通信路の攻撃者への対策として Cookie に __Host- を付ける判断は、変えない。この想定で攻撃者が得るのは、Cookie を書き込む能力だけである。攻撃者は、被害者の Cookie を読まず、ブラウザを操作しない。ブラウザやサーバーを乗っ取る攻撃者を対象にしない判断も、変えない。実際の構成で植え付けがどの程度起きるかは、確認していない。",
+});
+
 export const luredPublicClient = defineDecision({
   id: "saniwa/attacker/lured-public-client",
   title: "攻撃者が選んだリクエストの認可応答も漏れるとき、公開クライアントのコードは守れない",
@@ -821,6 +828,7 @@ export const decisions = [
   bearerMethods,
   attackerModel,
   attackerBoundary,
+  cookiePlanting,
   luredPublicClient,
   digestTables,
   multipleTabs,

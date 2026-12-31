@@ -5,7 +5,7 @@ import { constantFalse, constantTrue, replaceCalls, rewriteFnBody } from "../../
 import type { Mutation } from "../../src/mutate/mutate.ts";
 import { profileClaims } from "./claims.ts";
 import { supportedScopes } from "./parameters.ts";
-import { AuthorizationRedirect, AuthorizationResponse, AuthorizationResult, ClientState, ErrorCode, HeaderValue, Nonce, RedirectUri, ServerUri } from "./types.ts";
+import { AuthorizationRedirect, AuthorizationResponse, AuthorizationResult, BrowserId, ClientState, ErrorCode, HeaderValue, Nonce, RedirectUri, ServerUri } from "./types.ts";
 
 const first = (args: readonly Expr[]): Expr => args[0] ?? constantFalse;
 
@@ -49,6 +49,15 @@ const changeField = (name: string, target: string, summary: string, fn: string, 
 
 const branchesOn = (e: Expr, id: string): e is Extract<Expr, { readonly kind: "if" }> =>
   e.kind === "if" && e.cond.kind === "constraint" && e.cond.constraint.id === id;
+
+const requestsOfOneBrowser = changeField(
+  "shareBrowserIdentity",
+  "attackerCookieNeverSignsInVictim",
+  "ブラウザを区別せず、すべての認可リクエストを同じブラウザの識別子に結び付け、どのブラウザの操作も受け付ける",
+  "startRequest",
+  "browser",
+  BrowserId.lit("b1").expr,
+);
 
 export const mutants: readonly Mutation[] = [
   stub("ignoreTokenExpiry", "disclosureLimited", "有効期限を過ぎたアクセストークンでも、UserInfo を返す", "tokenFresh", () => constantTrue),
@@ -217,6 +226,10 @@ export const mutants: readonly Mutation[] = [
   stub("ignoreLogout", "sessionAtIssuance", "対象アカウントがログインしていなくても発行する", "sessionMissing", () => constantFalse),
   stub("acceptForeignBrowser", "foreignBrowserDenied", "開始元と異なるブラウザの操作も受け付ける", "originMatches", () => constantTrue),
   stub("denyStartingBrowser", "noStuckTab", "開始元のブラウザからの操作も拒否する", "originMatches", () => constantFalse),
+  {
+    ...requestsOfOneBrowser,
+    apply: (m) => replaceCalls(requestsOfOneBrowser.apply(m), "originMatches", () => constantTrue),
+  },
   stub("allowCodeReuse", "singleExchange", "使用済みコードの再提示を拒否しない", "replayDetected", () => constantFalse),
   stub("keepTokensOnReplay", "replayRevokesTokens", "再提示でもトークンを失効させない", "revokeTokensOf", first),
   stub("ignoreClientBinding", "exchangeBound", "交換の client_id の一致を照合しない", "clientMatches", () => constantTrue),

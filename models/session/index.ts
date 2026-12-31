@@ -4,6 +4,9 @@ import { attackerActions } from "./attacker.ts";
 import {
   browser, browserActions, browserConsts, browserInitialization, browserInvariants, browserOperations, browserReaches, browserTypes,
 } from "./browser.ts";
+import {
+  cookieAttacker, cookieAttackerActions, cookieAttackerExposures, cookieAttackerInitialization, cookieAttackerInvariants, cookieAttackerReaches,
+} from "./cookie-attacker.ts";
 import { decisions } from "./decisions.ts";
 import { documents } from "./documents.ts";
 import { claimConsts } from "./claims.ts";
@@ -53,14 +56,15 @@ export const sessionModule = defineModule({
   vars: stateVars,
   init: {
     binds: [...initialization.binds, ...browserInitialization.binds],
-    steps: [...initialization.steps, ...browserInitialization.steps],
+    steps: [...initialization.steps, ...browserInitialization.steps, ...cookieAttackerInitialization.steps],
   },
   actions: [...actions, ...attackerActions],
-  actors: [browser],
+  actors: [browser, cookieAttacker],
   operations: browserOperations,
-  actorActions: browserActions,
-  invariants: [...invariants, ...browserInvariants],
-  reaches: [...reaches, ...browserReaches],
+  actorActions: [...browserActions, ...cookieAttackerActions],
+  exposures: cookieAttackerExposures,
+  invariants: [...invariants, ...browserInvariants, ...cookieAttackerInvariants],
+  reaches: [...reaches, ...browserReaches, ...cookieAttackerReaches],
   typeAbstractions,
   fnAbstractions,
   scopes,
@@ -119,4 +123,6 @@ export const reachesWithoutDepth: readonly string[] = [
   "reachAttackerExchange",
   "reachTabCompleted",
   "reachTwoTabsCompleted",
+  "reachAttackerCompletesAsVictim",
+  "reachVictimLoginBesideAttacker",
 ];

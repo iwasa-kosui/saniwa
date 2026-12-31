@@ -1,7 +1,7 @@
 module session {
   // 検査範囲 foreignBrowser: 開始元と異なるブラウザからの操作。認証、同意、取り消しはリクエストを開始したブラウザからだけ受け付ける
   // 対象: 不変条件 loginPromptHonored、consentRequired、sessionAtIssuance。到達確認 reachLogin
-  // 影響錐の縮約で除いた状態変数: tokens、cancellations、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、browserJar、browserTabs
+  // 影響錐の縮約で除いた状態変数: tokens、cancellations、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、browserJar、browserTabs、attackerKnownCookies、attackerCompletedCookies
   type AccountId = str
   type BrowserId = str
   type ClientId = str

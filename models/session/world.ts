@@ -100,7 +100,8 @@ export const clientCandidates = choice(
   setOf(ClientId),
   setLit(ClientId, ClientId.lit("c1"), ClientId.lit("c2"), ClientId.lit("cx"), ClientId.lit("c3"), ClientId.lit("c4")),
 );
-export const requestIds = choice("requestIds", setOf(RequestId), setLit(RequestId, RequestId.lit("q1"), RequestId.lit("q2")));
+// 攻撃者の Cookie の入手、被害者のログイン、攻撃者の再利用に、3つのリクエストが要る
+export const requestIds = choice("requestIds", setOf(RequestId), setLit(RequestId, RequestId.lit("q1"), RequestId.lit("q2"), RequestId.lit("q3")));
 export const codeValues = choice(
   "codeValues",
   setOf(AuthorizationCode),
