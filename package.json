@@ -8,7 +8,7 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "lint": "oxlint src tests models generated/typescript",
+    "lint": "oxlint src tests models generated/typescript examples",
     "test": "vitest run",
     "check": "node src/cli/main.ts check",
     "gen": "node src/cli/main.ts gen"

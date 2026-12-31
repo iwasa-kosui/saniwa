@@ -1,0 +1,145 @@
+import type { Option } from "../../../generated/typescript/runtime.ts";
+import type {
+  AccountId, ClientId, ConsentScreen, InteractionPage, LoginTarget, PageReason, Refusal, RequestId, Screen, ScopeToken,
+} from "../../../generated/typescript/session.ts";
+import type { ClientName } from "../config.ts";
+import type { Username } from "./accounts.ts";
+import { html } from "./html.ts";
+import type { Html } from "./html.ts";
+import { layout } from "./layout.ts";
+
+export type Notice = { readonly screen: Screen["kind"]; readonly text: string };
+
+export const notices = {
+  authenticationFailed: { screen: "Login", text: "ユーザー名またはパスワードが正しくありません。" },
+  unusableCredentials: { screen: "Create", text: "ユーザー名またはパスワードの形式が正しくありません。" },
+  accountNotSelected: { screen: "SelectAccount", text: "アカウントを選択してください。" },
+  consentUnreadable: { screen: "Consent", text: "同意を確認できませんでした。内容を確認し、もう一度操作してください。" },
+} as const satisfies Readonly<Record<string, Notice>>;
+
+const refusalTexts: Readonly<Record<Refusal, string>> = {
+  WrongBrowser: "この操作は受け付けられません。",
+  NotPending: "この手続きは終了しています。",
+  NotNextOperation: "必要な手続きが変更されました。内容を確認してください。",
+  NotLoggedIn: "選択したアカウントはログインしていません。",
+  UnknownAccount: "アカウントが登録されていません。",
+  AlreadyRegistered: "このユーザー名は登録済みです。",
+  AccountMismatch: "対象のアカウントが異なります。アカウントを確認してください。",
+};
+
+const reasonTexts: Readonly<Record<PageReason, string>> = {
+  UnknownClient: "リクエスト元のサービスを確認できません。サービスの提供元に問い合わせてください。",
+  MismatchedRedirectUri: "サービスの戻り先を確認できません。サービスの提供元に問い合わせてください。",
+  AlreadyCompleted: "この手続きは完了しています。サービスの画面を確認してください。",
+  UnknownRequest: "手続きを続行できません。サービスの画面から操作をやり直してください。",
+};
+
+const scopeTexts: ReadonlyMap<string, string> = new Map([
+  ["openid", "利用者の識別子"],
+  ["profile", "プロフィール"],
+  ["email", "メールアドレス"],
+  ["address", "住所"],
+  ["phone", "電話番号"],
+]);
+
+const scopeText = (scope: ScopeToken): string => scopeTexts.get(scope) ?? scope;
+
+export type Names = {
+  readonly client: (id: ClientId) => ClientName;
+  readonly account: (id: AccountId) => Username;
+};
+
+export const createViews = (names: Names, pathOf: (rid: RequestId, operation: string) => string) => {
+  const cancelForm = (rid: RequestId, button: Html): Html => html`<form method="post" action="${pathOf(rid, "cancel")}">${button}</form>`;
+
+  const service = (client: ClientId): Html => html`<dl><dt>サービス</dt><dd>${names.client(client)}</dd></dl>`;
+
+  const usernameInput = (target: LoginTarget): Html => {
+    switch (target.kind) {
+      case "AnyAccount":
+        return html`<input id="username" name="username" autocomplete="username" maxlength="64" required autofocus>`;
+      case "Suggested":
+        return html`<input id="username" name="username" autocomplete="username" maxlength="64" required value="${names.account(target.value)}">`;
+      case "Required":
+        return html`<input id="username" name="username" autocomplete="username" readonly value="${names.account(target.value)}">`;
+    }
+  };
+
+  const login = (rid: RequestId, client: ClientId, target: LoginTarget): readonly Html[] => [
+    service(client),
+    html`<form method="post" action="${pathOf(rid, "login")}">
+<label for="username">ユーザー名</label>
+${usernameInput(target)}
+<label for="password">パスワード</label>
+<input id="password" name="password" type="password" autocomplete="current-password" maxlength="128" required>
+<button class="primary">ログイン</button>
+</form>`,
+    cancelForm(rid, html`<button class="quiet">キャンセル</button>`),
+  ];
+
+  const create = (rid: RequestId, client: ClientId): readonly Html[] => [
+    service(client),
+    html`<form method="post" action="${pathOf(rid, "register")}">
+<label for="username">ユーザー名</label>
+<input id="username" name="username" autocomplete="username" maxlength="64" required autofocus aria-describedby="username-format">
+<small id="username-format">半角英数字と記号、64文字以内</small>
+<label for="password">パスワード</label>
+<input id="password" name="password" type="password" autocomplete="new-password" minlength="8" maxlength="128" required aria-describedby="password-format">
+<small id="password-format">半角英数字と記号、8文字以上128文字以内</small>
+<button class="primary">登録</button>
+</form>`,
+    cancelForm(rid, html`<button class="quiet">キャンセル</button>`),
+  ];
+
+  const selectAccount = (rid: RequestId, client: ClientId, accounts: Iterable<AccountId>): readonly Html[] => [
+    service(client),
+    html`<form method="post" action="${pathOf(rid, "select-account")}">${[...accounts].map(
+      (account) => html`<button name="account" value="${account}">${names.account(account)}</button>`,
+    )}</form>`,
+    cancelForm(rid, html`<button class="quiet">キャンセル</button>`),
+  ];
+
+  const consent = (rid: RequestId, client: ClientId, { account, scopes }: ConsentScreen): readonly Html[] => {
+    if (account.kind === "None") throw new Error("同意画面に対象のアカウントがありません");
+    return [
+      html`<dl>
+<dt>サービス</dt><dd>${names.client(client)}</dd>
+<dt>アカウント</dt><dd>${names.account(account.value)}</dd>
+<dt>提供する情報</dt><dd><ul>${[...scopes].map((scope) => html`<li>${scopeText(scope)}</li>`)}</ul></dd>
+</dl>`,
+      html`<form method="post" action="${pathOf(rid, "consent")}">
+<input type="hidden" name="account" value="${account.value}">
+<button class="primary">許可</button>
+</form>`,
+      cancelForm(rid, html`<button>拒否</button>`),
+    ];
+  };
+
+  const contentOf = (rid: RequestId, client: ClientId, screen: Screen): { readonly title: string; readonly content: readonly Html[] } => {
+    switch (screen.kind) {
+      case "Create":
+        return { title: "アカウント登録", content: create(rid, client) };
+      case "SelectAccount":
+        return { title: "アカウントの選択", content: selectAccount(rid, client, screen.value) };
+      case "Login":
+        return { title: "ログイン", content: login(rid, client, screen.value) };
+      case "Consent":
+        return { title: "情報提供の同意", content: consent(rid, client, screen.value) };
+    }
+  };
+
+  const alertsOf = ({ screen, refusal }: InteractionPage, notice: Option<Notice>): readonly string[] => [
+    ...(refusal.kind === "Some" ? [refusalTexts[refusal.value]] : []),
+    ...(notice.kind === "Some" && notice.value.screen === screen.kind ? [notice.value.text] : []),
+  ];
+
+  return {
+    interaction: (rid: RequestId, page: InteractionPage, notice: Option<Notice>): Html => {
+      const { title, content } = contentOf(rid, page.client, page.screen);
+      return layout(title, [...alertsOf(page, notice).map((text) => html`<p class="notice" role="alert">${text}</p>`), ...content]);
+    },
+    error: (reason: PageReason): Html => layout("エラー", [html`<p>${reasonTexts[reason]}</p>`]),
+  };
+};
+
+export type Views = ReturnType<typeof createViews>;

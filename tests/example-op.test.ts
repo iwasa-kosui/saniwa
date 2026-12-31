@@ -1,0 +1,422 @@
+import { createHash } from "node:crypto";
+import { describe, expect, it } from "vitest";
+import { equals } from "../generated/typescript/runtime.ts";
+import { PkceRequirement } from "../generated/typescript/session.ts";
+import {
+  authorizeWithLogin, callback, clientName, codeOf, createAuthorization, createBrowser, createProvider, credentials, exchange, formBody, issuer, jsonOf,
+  locationOf, loginCookieName, pageOf, password, textIn, userInfo, verifiedClaims,
+} from "./support/example-op.ts";
+import type { Provider } from "./support/example-op.ts";
+
+const basic = (client: string, secret: string) => ({ authorization: `Basic ${Buffer.from(`${client}:${secret}`).toString("base64")}` });
+
+const tokensOf = async (provider: Provider, code: string, verifier: string) =>
+  jsonOf(await exchange(provider, { client_id: "public", code, code_verifier: verifier }));
+
+describe("認可コードフロー", () => {
+  it("新規登録、同意、コードの交換、ID Token の検証、UserInfo まで完了する", async () => {
+    const provider = createProvider();
+    const browser = createBrowser(provider);
+    const authorization = createAuthorization("basic", { prompt: "create" });
+
+    const registration = await pageOf(await browser.open(authorization.parameters));
+    expect([registration.status, registration.title]).toEqual([200, "アカウント登録"]);
+    const consent = await pageOf(await browser.submit(registration, "register", { username: "alice", password }));
+    expect([consent.status, consent.title]).toEqual([200, "情報提供の同意"]);
+    const redirected = await browser.submit(consent, "consent");
+
+    expect(redirected.status).toBe(303);
+    const location = locationOf(redirected);
+    expect(`${location.origin}${location.pathname}`).toBe("https://client.test/callback");
+    expect(Object.fromEntries(location.searchParams)).toEqual({ from: "op", code: expect.any(String), state: authorization.state, iss: issuer });
+    expect([...browser.cookies.keys()]).toEqual([loginCookieName]);
+
+    const response = await exchange(provider, { code: codeOf(redirected), code_verifier: authorization.verifier }, basic("basic", credentials.basic));
+    expect([response.status, response.headers.get("cache-control"), response.headers.get("pragma")]).toEqual([200, "no-store", "no-cache"]);
+    const tokens = await jsonOf(response);
+    expect([tokens.get("token_type"), tokens.get("expires_in"), tokens.get("scope")]).toEqual(["Bearer", 600, "openid profile"]);
+    const claims = await verifiedClaims(provider, textIn(tokens, "id_token"));
+    expect(Object.fromEntries(claims)).toEqual({
+      iss: issuer, sub: expect.any(String), aud: "basic", iat: 1_800_000_000, exp: 1_800_003_600, auth_time: 1_800_000_000, nonce: authorization.nonce,
+    });
+
+    const info = await userInfo(provider, textIn(tokens, "access_token"));
+    expect([info.status, info.headers.get("cache-control")]).toEqual([200, "no-store"]);
+    expect(Object.fromEntries(await jsonOf(info))).toEqual({ sub: claims.get("sub"), preferred_username: "alice" });
+    expect(provider.errors).toEqual([]);
+  });
+
+  it("POST の認可リクエストと、client_secret_post のクライアントを受け付ける", async () => {
+    const provider = createProvider(["alice"]);
+    const browser = createBrowser(provider);
+    const authorization = createAuthorization("post", { scope: "openid" });
+    const login = await pageOf(await browser.send("/authorize", formBody(authorization.parameters)));
+    const consent = await pageOf(await browser.submit(login, "login", { username: "alice", password }));
+    const code = codeOf(await browser.submit(consent, "consent"));
+    const tokens = await jsonOf(await exchange(provider, { client_id: "post", client_secret: credentials.post, code, code_verifier: authorization.verifier }));
+    expect([...(await jsonOf(await userInfo(provider, textIn(tokens, "access_token")))).keys()]).toEqual(["sub"]);
+  });
+
+  it("ログイン済みで同意済みなら画面を表示せず、id_token_hint の利用者が一致するときだけ成功する", async () => {
+    const provider = createProvider(["alice"]);
+    const browser = createBrowser(provider);
+    const first = createAuthorization();
+    const tokens = await tokensOf(provider, codeOf(await authorizeWithLogin(browser, first, "alice")), first.verifier);
+    const hint = textIn(tokens, "id_token");
+    expect(locationOf(await browser.open(createAuthorization("public", { prompt: "none", id_token_hint: hint }).parameters)).searchParams.has("code")).toBe(true);
+    const forged = `${hint.slice(0, hint.lastIndexOf("."))}.${Buffer.alloc(256).toString("base64url")}`;
+    const rejected = await browser.open(createAuthorization("public", { prompt: "none", id_token_hint: forged }).parameters);
+    expect(locationOf(rejected).searchParams.get("error")).toBe("invalid_request");
+  });
+
+  it("2つのアカウントでログインしていれば、選択したアカウントで完了する", async () => {
+    const provider = createProvider(["alice", "bob"]);
+    const browser = createBrowser(provider);
+    await authorizeWithLogin(browser, createAuthorization(), "alice");
+    await authorizeWithLogin(browser, createAuthorization("public", { prompt: "login" }), "bob");
+    const authorization = createAuthorization();
+    const selection = await pageOf(await browser.open(authorization.parameters));
+    expect(selection.title).toBe("アカウントの選択");
+    const bob = selection.form("select-account").buttons.find(({ label }) => label === "bob");
+    const redirected = await browser.submit(selection, "select-account", { account: bob?.value ?? "" });
+    const tokens = await tokensOf(provider, codeOf(redirected), authorization.verifier);
+    expect((await jsonOf(await userInfo(provider, textIn(tokens, "access_token")))).get("preferred_username")).toBe("bob");
+  });
+
+  it("prompt=none で未ログインなら login_required を返し、Cookie を設定しない", async () => {
+    const provider = createProvider();
+    const authorization = createAuthorization("public", { prompt: "none" });
+    const response = await createBrowser(provider).open(authorization.parameters);
+    expect(response.status).toBe(303);
+    expect(Object.fromEntries(locationOf(response).searchParams)).toEqual({ from: "op", error: "login_required", state: authorization.state, iss: issuer });
+    expect(response.headers.getSetCookie()).toEqual([]);
+  });
+
+  it("取り消しで access_denied を返す", async () => {
+    const provider = createProvider(["alice"]);
+    const browser = createBrowser(provider);
+    const login = await pageOf(await browser.open(createAuthorization().parameters));
+    const response = await browser.submit(login, "cancel");
+    expect([response.status, locationOf(response).searchParams.get("error")]).toEqual([303, "access_denied"]);
+    expect(browser.cookies.size).toBe(0);
+  });
+});
+
+describe("ブラウザの Cookie", () => {
+  it("ログインで Cookie の値を替え、古い値ではログインしていない扱いにする", async () => {
+    const provider = createProvider(["alice"]);
+    const browser = createBrowser(provider);
+    await authorizeWithLogin(browser, createAuthorization(), "alice");
+    const old = new Map(browser.cookies);
+
+    const authorization = createAuthorization("public", { prompt: "login" });
+    const login = await pageOf(await browser.open(authorization.parameters));
+    const pending = new Map(browser.cookies);
+    const redirected = await browser.submit(login, "login", { password });
+    expect(redirected.status).toBe(303);
+    expect((await tokensOf(provider, codeOf(redirected), authorization.verifier)).has("access_token")).toBe(true);
+    expect(browser.cookies.get(loginCookieName)).not.toBe(old.get(loginCookieName));
+
+    const errorWith = async (cookies: ReadonlyMap<string, string>) =>
+      locationOf(await createBrowser(provider, cookies).open(createAuthorization("public", { prompt: "none" }).parameters)).searchParams.get("error");
+    expect(await errorWith(old)).toBe("login_required");
+    expect(await errorWith(browser.cookies)).toBeNull();
+    expect((await pageOf(await createBrowser(provider, pending).submit(login, "login", { password }))).title).toBe("エラー");
+  });
+
+  it("同意の画面で古い Cookie の値を送ると、ログインの画面に戻る", async () => {
+    const provider = createProvider(["alice"]);
+    const browser = createBrowser(provider);
+    const authorization = createAuthorization("public", { prompt: "login consent" });
+    await authorizeWithLogin(browser, createAuthorization(), "alice");
+    const login = await pageOf(await browser.open(authorization.parameters));
+    const old = new Map(browser.cookies);
+    const consent = await pageOf(await browser.submit(login, "login", { password }));
+    const answer = await pageOf(await createBrowser(provider, old).submit(consent, "consent"));
+    expect(answer.title).toBe("ログイン");
+    expect((await browser.submit(consent, "consent")).status).toBe(303);
+  });
+
+  it("Cookie の名前と属性を固定する", async () => {
+    const provider = createProvider(["alice"]);
+    const browser = createBrowser(provider);
+    const opened = await browser.open(createAuthorization().parameters);
+    expect(opened.headers.getSetCookie()).toEqual([expect.stringMatching(/^__Host-saniwa-req-[A-Za-z0-9_-]+=[A-Za-z0-9_-]{43}; Path=\/; Secure; HttpOnly; SameSite=Lax$/u)]);
+    const loggedIn = await browser.submit(await pageOf(opened), "login", { username: "alice", password });
+    expect(loggedIn.headers.getSetCookie()).toEqual([expect.stringMatching(/^__Host-saniwa-login=[A-Za-z0-9_-]{43}; Path=\/; Secure; HttpOnly; SameSite=Lax$/u)]);
+  });
+
+  it("2つのタブを交互に進めて、両方が完了する", async () => {
+    const provider = createProvider(["alice"]);
+    const browser = createBrowser(provider);
+    const [left, right] = [createAuthorization("public"), createAuthorization("basic")];
+    const leftLogin = await pageOf(await browser.open(left.parameters));
+    const rightLogin = await pageOf(await browser.open(right.parameters));
+    const leftConsent = await pageOf(await browser.submit(leftLogin, "login", { username: "alice", password }));
+    const rightConsent = await pageOf(await browser.submit(rightLogin, "login", { username: "alice", password }));
+    expect([rightConsent.title, rightConsent.notice]).toEqual(["情報提供の同意", "必要な手続きが変更されました。内容を確認してください。"]);
+    const leftCode = codeOf(await browser.submit(leftConsent, "consent"));
+    const rightCode = codeOf(await browser.submit(rightConsent, "consent"));
+    expect((await exchange(provider, { client_id: "public", code: leftCode, code_verifier: left.verifier })).status).toBe(200);
+    expect((await exchange(provider, { code: rightCode, code_verifier: right.verifier }, basic("basic", credentials.basic))).status).toBe(200);
+  });
+
+  it("別のブラウザの操作と、存在しないリクエストの操作に、同じ画面を返す", async () => {
+    const provider = createProvider(["alice"]);
+    const login = await pageOf(await createBrowser(provider).open(createAuthorization().parameters));
+    const before = provider.state();
+    const stranger = createBrowser(provider);
+    const absent = `/interaction/${"A".repeat(22)}`;
+    for (const operation of ["login", "register", "select-account", "consent", "cancel"]) {
+      const fields = formBody({ username: "alice", password, account: "x" });
+      const init = { ...fields, headers: { ...fields.headers, origin: issuer } };
+      const other = await pageOf(await stranger.send(login.form("login").action.replace(/login$/u, operation), init));
+      const unknown = await pageOf(await stranger.send(`${absent}/${operation}`, init));
+      expect([other.status, other.title]).toEqual([400, "エラー"]);
+      expect(other.body).toBe(unknown.body);
+      expect([other.status, [...other.headers]]).toEqual([unknown.status, [...unknown.headers]]);
+    }
+    expect(equals(provider.state(), before)).toBe(true);
+  });
+});
+
+describe("状態を変えない要求", () => {
+  it.each([["別のオリジン", "https://attacker.test"], ["null", "null"], ["Origin が無い", ""]])("Origin を検証する: %s", async (_label, origin) => {
+    const provider = createProvider(["alice"]);
+    const browser = createBrowser(provider);
+    const login = await pageOf(await browser.open(createAuthorization().parameters));
+    const before = provider.state();
+    const response = await browser.send(login.form("login").action, {
+      ...formBody({ username: "alice", password }),
+      headers: { "content-type": "application/x-www-form-urlencoded", ...(origin === "" ? {} : { origin }) },
+    });
+    expect([response.status, response.headers.getSetCookie()]).toEqual([403, []]);
+    expect(equals(provider.state(), before)).toBe(true);
+  });
+
+  it.each([
+    ["誤ったパスワード", { username: "alice", password: "wrong password" }],
+    ["未登録のユーザー名", { username: "nobody", password }],
+    ["パスワードが無い", { username: "alice", password: "" }],
+  ])("認証の失敗は同じ画面にする: %s", async (_label, fields) => {
+    const provider = createProvider(["alice"]);
+    const browser = createBrowser(provider);
+    const login = await pageOf(await browser.open(createAuthorization().parameters));
+    const before = provider.state();
+    const response = await browser.submit(login, "login", fields);
+    expect(response.headers.getSetCookie()).toEqual([]);
+    const page = await pageOf(response);
+    expect([page.status, page.title, page.notice]).toEqual([200, "ログイン", "ユーザー名またはパスワードが正しくありません。"]);
+    expect(equals(provider.state(), before)).toBe(true);
+  });
+
+  it("登録済みのユーザー名と、形式に合わない入力では、登録しない", async () => {
+    const provider = createProvider(["alice"]);
+    const browser = createBrowser(provider);
+    const registration = await pageOf(await browser.open(createAuthorization("public", { prompt: "create" }).parameters));
+    const before = provider.state();
+    const duplicated = await pageOf(await browser.submit(registration, "register", { username: "alice", password: "another password" }));
+    expect([duplicated.title, duplicated.notice]).toEqual(["アカウント登録", "このユーザー名は登録済みです。"]);
+    const short = await pageOf(await browser.submit(registration, "register", { username: "bob", password: "short" }));
+    expect(short.notice).toBe("ユーザー名またはパスワードの形式が正しくありません。");
+    expect(equals(provider.state(), before)).toBe(true);
+  });
+
+  it.each([
+    ["client_id の欠落", "client_id", []],
+    ["client_id の重複", "client_id", ["public", "public"]],
+    ["client_id の未登録", "client_id", ["unknown"]],
+    ["redirect_uri の欠落", "redirect_uri", []],
+    ["redirect_uri の空の値", "redirect_uri", [""]],
+    ["redirect_uri の重複", "redirect_uri", [callback, callback]],
+    ["redirect_uri の形式の誤り", "redirect_uri", ["not a uri"]],
+    ["redirect_uri の未登録", "redirect_uri", ["https://attacker.test/callback"]],
+  ])("宛先が正しくなければ、リダイレクトせずエラーの画面にする: %s", async (_label, name, values) => {
+    const provider = createProvider();
+    const parameters = new URLSearchParams(createAuthorization().parameters);
+    parameters.delete(name);
+    for (const value of values) parameters.append(name, value);
+    const response = await createBrowser(provider).send(`/authorize?${parameters.toString()}`);
+    expect([response.headers.get("location"), response.headers.getSetCookie()]).toEqual([null, []]);
+    const page = await pageOf(response);
+    expect([page.status, page.title]).toEqual([400, "エラー"]);
+    expect(page.body).toContain(name === "client_id" ? "リクエスト元のサービスを確認できません" : "サービスの戻り先を確認できません");
+  });
+
+  it.each([
+    ["scope の重複", "scope=openid", "invalid_request"],
+    ["max_age の形式の誤り", "max_age=-1", "invalid_request"],
+    ["request", "request=x", "request_not_supported"],
+    ["request_uri", "request_uri=https%3A%2F%2Fclient.test%2Fr", "request_uri_not_supported"],
+  ])("ほかのパラメーターの誤りは、リダイレクトで返す: %s", async (_label, extra, error) => {
+    const provider = createProvider();
+    const response = await createBrowser(provider).send(`/authorize?${new URLSearchParams(createAuthorization().parameters).toString()}&${extra}`);
+    expect(locationOf(response).searchParams.get("error")).toBe(error);
+  });
+});
+
+describe("トークンエンドポイント", () => {
+  const issuedTo = async (client: string, overrides: Readonly<Record<string, string>> = {}, pkce: PkceRequirement = PkceRequirement.AllClients) => {
+    const provider = createProvider(["alice"], pkce);
+    const authorization = createAuthorization(client, overrides);
+    return { provider, verifier: authorization.verifier, code: codeOf(await authorizeWithLogin(createBrowser(provider), authorization, "alice")) };
+  };
+  const failureOf = async (response: Response) => [response.status, (await jsonOf(response)).get("error"), response.headers.get("cache-control")];
+
+  it("認可コードの再利用を拒否し、発行済みのアクセストークンを失効させる", async () => {
+    const { provider, code, verifier } = await issuedTo("public");
+    const accessToken = textIn(await tokensOf(provider, code, verifier), "access_token");
+    expect((await userInfo(provider, accessToken)).status).toBe(200);
+    expect(await failureOf(await exchange(provider, { client_id: "public", code, code_verifier: verifier }))).toEqual([400, "invalid_grant", "no-store"]);
+    const revoked = await userInfo(provider, accessToken);
+    expect([revoked.status, revoked.headers.get("www-authenticate")]).toEqual([401, 'Bearer realm="op", error="invalid_token"']);
+  });
+
+  it("同じ認可コードの交換が並行しても、1回だけ成功する", async () => {
+    const { provider, code, verifier } = await issuedTo("public");
+    const responses = await Promise.all(Array.from({ length: 5 }, () => exchange(provider, { client_id: "public", code, code_verifier: verifier })));
+    expect(responses.map(({ status }) => status).toSorted()).toEqual([200, 400, 400, 400, 400]);
+  });
+
+  it("同じ同意の送信が並行しても、認可コードを1つだけ返す", async () => {
+    const provider = createProvider(["alice"]);
+    const browser = createBrowser(provider);
+    const login = await pageOf(await browser.open(createAuthorization().parameters));
+    const consent = await pageOf(await browser.submit(login, "login", { username: "alice", password }));
+    const responses = await Promise.all([browser.submit(consent, "consent"), browser.submit(consent, "consent")]);
+    expect(responses.map(({ status }) => status).toSorted()).toEqual([303, 400]);
+  });
+
+  it("期限を過ぎた認可コードとアクセストークンを拒否する", async () => {
+    const { provider, code, verifier } = await issuedTo("public");
+    const other = await issuedTo("public");
+    const accessToken = textIn(await tokensOf(provider, code, verifier), "access_token");
+    provider.advance(600);
+    expect((await userInfo(provider, accessToken)).status).toBe(401);
+    other.provider.advance(60);
+    expect(await failureOf(await exchange(other.provider, { client_id: "public", code: other.code, code_verifier: other.verifier }))).toEqual([400, "invalid_grant", "no-store"]);
+  });
+
+  it.each([
+    ["公開クライアントの Bearer の Authorization", "public", { client_id: "public" }, { authorization: "Bearer x" }, 401, "invalid_client"],
+    ["空の Authorization", "public", { client_id: "public" }, { authorization: "" }, 401, "invalid_client"],
+    ["2つの Authorization", "basic", {}, { authorization: `${basic("basic", credentials.basic).authorization}, Basic eDp5` }, 400, "invalid_request"],
+    ["ヘッダーと本文の併用", "basic", { client_id: "basic", client_secret: credentials.basic }, basic("basic", credentials.basic), 400, "invalid_request"],
+    ["ヘッダーと本文の client_id の食い違い", "basic", { client_id: "public" }, basic("basic", credentials.basic), 400, "invalid_request"],
+    ["復号できない Basic", "basic", {}, { authorization: "Basic %%%" }, 401, "invalid_client"],
+    ["正しくない client_secret", "basic", {}, basic("basic", credentials.post), 401, "invalid_client"],
+    ["形式に合わない本文の client_secret", "post", { client_id: "post", client_secret: "short" }, {}, 401, "invalid_client"],
+    ["形式に合わない code_verifier", "public", { client_id: "public", code_verifier: "short" }, {}, 400, "invalid_request"],
+    ["対応しない grant_type", "public", { client_id: "public", grant_type: "password" }, {}, 400, "unsupported_grant_type"],
+  ])("%s を拒否し、認可コードを使用済みにしない", async (_label, client, fields: Readonly<Record<string, string>>, headers: Readonly<Record<string, string>>, status, error) => {
+    const { provider, code, verifier } = await issuedTo(client);
+    const before = provider.state();
+    const response = await exchange(provider, { code, code_verifier: verifier, ...fields }, headers);
+    expect(response.headers.get("www-authenticate")).toBe(status === 401 ? 'Basic realm="op", charset="UTF-8"' : null);
+    expect(await failureOf(response)).toEqual([status, error, "no-store"]);
+    expect(equals(provider.state(), before)).toBe(true);
+  });
+
+  it("重複したパラメーターと、フォームでない本文は invalid_request にする", async () => {
+    const { provider, code, verifier } = await issuedTo("public");
+    const body = new URLSearchParams({ grant_type: "authorization_code", redirect_uri: callback, client_id: "public", code, code_verifier: verifier });
+    const send = (contentType: string, text: string) =>
+      provider.handler(new Request(`${issuer}/token`, { method: "POST", headers: { "content-type": contentType }, body: text }));
+    expect(await failureOf(await send("application/x-www-form-urlencoded", `${body.toString()}&code=${code}`))).toEqual([400, "invalid_request", "no-store"]);
+    expect(await failureOf(await send("application/json", JSON.stringify(Object.fromEntries(body))))).toEqual([400, "invalid_request", "no-store"]);
+    expect((await send("application/x-www-form-urlencoded;charset=UTF-8", `${body.toString()}&client_secret=`)).status).toBe(200);
+  });
+
+  it("code_challenge の無い認可リクエストのコードは、code_verifier の形式によらず、付けた交換を拒否する", async () => {
+    const issued = await issuedTo("basic", { code_challenge: "", code_challenge_method: "" }, PkceRequirement.PublicClients);
+    const exchangeWith = (fields: Readonly<Record<string, string>>) => exchange(issued.provider, { code: issued.code, ...fields }, basic("basic", credentials.basic));
+    expect(await failureOf(await exchangeWith({ code_verifier: "short" }))).toEqual([400, "invalid_request", "no-store"]);
+    expect(await failureOf(await exchangeWith({ code_verifier: issued.verifier }))).toEqual([400, "invalid_grant", "no-store"]);
+    expect((await exchangeWith({})).status).toBe(200);
+  });
+});
+
+describe("UserInfo エンドポイント", () => {
+  it("アクセストークンを本文でも受け付け、URL と、2つの方法での送信は拒否する", async () => {
+    const provider = createProvider(["alice"]);
+    const authorization = createAuthorization();
+    const tokens = await tokensOf(provider, codeOf(await authorizeWithLogin(createBrowser(provider), authorization, "alice")), authorization.verifier);
+    const accessToken = textIn(tokens, "access_token");
+    const statusOf = async (path: string, init: RequestInit = {}) => (await provider.handler(new Request(`${issuer}${path}`, init))).status;
+    const form = formBody({ access_token: accessToken });
+    expect(await statusOf("/userinfo", form)).toBe(200);
+    expect(await statusOf(`/userinfo?access_token=${accessToken}`)).toBe(400);
+    expect(await statusOf("/userinfo", { ...form, headers: { ...form.headers, authorization: `Bearer ${accessToken}` } })).toBe(400);
+    const missing = await provider.handler(new Request(`${issuer}/userinfo`));
+    expect([missing.status, missing.headers.get("www-authenticate")]).toEqual([401, 'Bearer realm="op"']);
+  });
+});
+
+describe("メタデータ", () => {
+  it("discovery の値と経路が一致し、JWKS は公開鍵だけを返す", async () => {
+    const provider = createProvider();
+    const get = async (url: string) => provider.handler(new Request(url));
+    const response = await get(`${issuer}/.well-known/openid-configuration`);
+    expect([response.status, response.headers.get("content-type")]).toEqual([200, "application/json"]);
+    const metadata = await jsonOf(response);
+    expect(metadata.get("issuer")).toBe(issuer);
+    expect(metadata.get("code_challenge_methods_supported")).toEqual(["S256"]);
+    for (const name of ["authorization_endpoint", "token_endpoint", "userinfo_endpoint", "jwks_uri"]) {
+      expect((await get(textIn(metadata, name))).status).not.toBe(404);
+    }
+    const keys = (await jsonOf(await get(textIn(metadata, "jwks_uri")))).get("keys");
+    expect(keys).toEqual([{ kty: "RSA", use: "sig", alg: "RS256", kid: expect.any(String), n: expect.any(String), e: "AQAB" }]);
+  });
+});
+
+describe("画面", () => {
+  it("クライアント名とアカウント名の HTML をエスケープする", async () => {
+    const provider = createProvider();
+    const browser = createBrowser(provider);
+    const username = `"><script>alert('2')</script>`;
+    const registration = await pageOf(await browser.open(createAuthorization("public", { prompt: "create" }).parameters));
+    const consent = await pageOf(await browser.submit(registration, "register", { username, password }));
+    const suggested = await pageOf(await browser.open(createAuthorization("public", { prompt: "login" }).parameters));
+    const selection = await pageOf(await browser.open(createAuthorization("public", { prompt: "select_account" }).parameters));
+    for (const page of [registration, consent, suggested, selection]) {
+      expect(page.body).not.toContain("<img");
+      expect(page.body).not.toContain("<script");
+      expect(page.body).toContain("&lt;img src=x onerror=&quot;alert(&#39;1&#39;)&quot;&gt; &amp; Co");
+    }
+    expect(consent.body).toContain("&quot;&gt;&lt;script&gt;");
+    expect(suggested.form("login").fields["username"]).toBe(username);
+    expect(selection.form("select-account").buttons.map(({ label }) => label)).toEqual([username]);
+    expect(clientName).toContain("<img");
+  });
+
+  it("キャッシュ、埋め込み、スクリプトを禁止し、スタイルのダイジェストが一致する", async () => {
+    const provider = createProvider();
+    const page = await pageOf(await createBrowser(provider).open(createAuthorization().parameters));
+    const style = /<style>([\s\S]*?)<\/style>/u.exec(page.body)?.[1] ?? "";
+    const digest = createHash("sha256").update(style).digest("base64");
+    expect(page.headers.get("content-security-policy")).toBe(`default-src 'none'; style-src 'sha256-${digest}'; base-uri 'none'; frame-ancestors 'none'`);
+    expect([page.headers.get("cache-control"), page.headers.get("referrer-policy")]).toEqual(["no-store", "same-origin"]);
+  });
+});
+
+describe("規則が決めていない応答", () => {
+  it("存在しない経路、対応しないメソッド、上限を超える本文を拒否する", async () => {
+    const provider = createProvider();
+    const statusOf = async (path: string, init: RequestInit = {}) => (await provider.handler(new Request(`${issuer}${path}`, init))).status;
+    expect(await statusOf("/unknown")).toBe(404);
+    expect(await statusOf("/interaction/short/login", formBody({}))).toBe(404);
+    expect(await statusOf(`/interaction/${"A".repeat(22)}/unknown`, formBody({}))).toBe(404);
+    const method = await provider.handler(new Request(`${issuer}/token`));
+    expect([method.status, method.headers.get("allow")]).toEqual([405, "POST"]);
+    expect(await statusOf("/token", formBody({ code: "x".repeat(65 * 1024) }))).toBe(413);
+  });
+
+  it("内部のエラーは、内容を応答に含めずに通知する", async () => {
+    const provider = createProvider();
+    const request = new Request(`${issuer}/token`, formBody({}));
+    await request.text();
+    const response = await provider.handler(request);
+    expect([response.status, await response.text()]).toEqual([500, "サーバーでエラーが発生しました。\n"]);
+    expect(provider.errors).toHaveLength(1);
+  });
+});
