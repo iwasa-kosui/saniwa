@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import { sessionModule } from "../models/session/index.ts";
 import { implementationOptions } from "../src/cli/options.ts";
 import {
-  action, arm, assign, bind, bool, choice, defineEnum, defineId, defineModule, defineString, defineSum, err, guard, ifElse, initial, int, intT, mapLit,
-  mapOf, matchOption, ok, pick, respond, setLit, setOf, stateVar, stepMatchResult, steps, unitT, withoutResponse,
+  action, arm, assign, bind, bool, choice, defineEnum, defineId, defineModule, defineString, defineSum, err, guard, ifElse, initial, int, intT, letIn, mapLit,
+  mapOf, matchOption, ok, pick, respond, setLit, setOf, some, stateVar, stepMatchResult, steps, unitT, withoutResponse,
 } from "../src/dsl/core.ts";
 import type { DeclaredBody, IntD, PlainBody, X } from "../src/dsl/core.ts";
 import { emitGo } from "../src/emit/go/emit.ts";
@@ -175,6 +175,45 @@ describe("応答の宣言", () => {
     }, inner), "関数 touchResponse: 秘密を含む値を"],
   ])("%s と、生成に失敗する", (_label, declare, reason) => {
     expect(reasonsOf(moduleOf(declare))).toContain(reason);
+  });
+
+  const answering = (response: (id: IdX) => ReturnType<typeof pageOf>): Declare => (id, _amount, inner) =>
+    respond(Page, ["refusal", Denied], "applied", () => response(id), inner);
+  const missing = Page.of("Missing");
+  const shown = (id: IdX) => Page.of("Shown", items.at(id));
+  const positive = (id: IdX) => items.at(id).gt(int(0));
+
+  it.each<readonly [string, (id: IdX) => ReturnType<typeof pageOf>, string]>([
+    ["match の対象", (id) => matchOption(some(items.at(id)), { Some: arm("found", (found) => Page.of("Shown", found)), None: () => missing }), "items.at(id)"],
+    ["if の条件", (id) => ifElse(positive(id), missing, missing), "items.at(id)"],
+    ["let の値", (id) => letIn("found", items.at(id), (found) => Page.of("Shown", found)), "items.at(id)"],
+    ["量化の本体", (id) => ifElse(setLit(ItemId, id).exists("other", positive), missing, missing), "items.at(other)"],
+    ["条件が成り立たない側", (id) => ifElse(items.has(id), missing, shown(id)), "items.at(id)"],
+    ["or の条件が成り立つ側", (id) => ifElse(items.has(id).or(items.has(id).not()), shown(id), missing), "items.at(id)"],
+    ["内側の束縛がキーの名前を隠す位置", (id) => letIn("chosen", id, (chosen) => ifElse(
+      items.has(chosen),
+      matchOption(some(ItemId.lit("i2")), { Some: arm("chosen", shown), None: () => missing }),
+      missing,
+    )), "items.at(chosen)"],
+  ])("%sで、キーを確かめずに状態の Map を引くと失敗する", (_label, response, lookup) => {
+    expect(reasonsOf(moduleOf(answering(response)))).toContain(`アクション touch: 応答の式が、キーの存在を確かめずに ${lookup} を引いています`);
+  });
+
+  it.each<readonly [string, (id: IdX) => ReturnType<typeof pageOf>]>([
+    ["contains が成り立つ側", (id) => ifElse(items.has(id), shown(id), missing)],
+    ["not(contains) が成り立たない側", (id) => ifElse(items.has(id).not(), missing, shown(id))],
+    ["not(contains) を含む or が成り立たない側", (id) => ifElse(items.has(id).not().or(bool(false)), missing, shown(id))],
+    ["and の右辺", (id) => ifElse(items.has(id).and(positive(id)), shown(id), missing)],
+    ["or の右辺", (id) => ifElse(items.has(id).not().or(positive(id)), missing, missing)],
+    ["implies の右辺", (id) => ifElse(items.has(id).implies(positive(id)), missing, missing)],
+    ["内側の条件と match", (id) => ifElse(items.has(id), matchOption(some(items.at(id)), { Some: arm("found", (found) => Page.of("Shown", found)), None: () => missing }), missing)],
+  ])("%sで状態の Map を引く応答は、キーが無くても評価に成功する", (_label, response) => {
+    const r = lowerActions(moduleOf(answering(response)), { environment: [] });
+    if (!r.ok) throw new Error(JSON.stringify(r.error));
+    for (const entries of [[], [["i1", 0]], [["i1", 1]]] as const) {
+      const state: Value = { kind: "record", fields: { items: { kind: "map", entries: entries.map(([k, v]) => [k, v]) } } };
+      expect(evaluateFn(r.value.module, referenceExterns, "touch", [state, { kind: "record", fields: { id: "i1" } }]).ok).toBe(true);
+    }
   });
 
   it("応答の関数の名前が、ほかの定義と重なれば失敗する", () => {

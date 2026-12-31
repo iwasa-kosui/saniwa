@@ -97,6 +97,81 @@ const operands = (e: Expr, wanted: boolean | undefined): readonly { readonly exp
 const conjuncts = (e: Expr): readonly Expr[] =>
   e.kind === "constraint" ? conjuncts(e.body) : e.kind === "binary" && e.op === "and" ? [...conjuncts(e.left), ...conjuncts(e.right)] : [e];
 
+type PresentKey = { readonly map: Expr; readonly key: Expr };
+type MapGet = Extract<Expr, { readonly kind: "mapGet" }>;
+
+const presentWhen = (cond: Expr, holds: boolean): readonly PresentKey[] => {
+  switch (cond.kind) {
+    case "constraint":
+      return presentWhen(cond.body, holds);
+    case "not":
+      return presentWhen(cond.operand, !holds);
+    case "contains":
+      return holds && cond.set.kind === "mapKeys" ? [{ map: cond.set.map, key: cond.item }] : [];
+    case "binary":
+      if (cond.op === "and") return holds ? [...presentWhen(cond.left, true), ...presentWhen(cond.right, true)] : [];
+      if (cond.op === "or") return holds ? [] : [...presentWhen(cond.left, false), ...presentWhen(cond.right, false)];
+      if (cond.op === "implies") return holds ? [] : [...presentWhen(cond.left, true), ...presentWhen(cond.right, false)];
+      return [];
+    default:
+      return [];
+  }
+};
+
+const uncheckedGets = (body: Expr): readonly MapGet[] => {
+  const found: MapGet[] = [];
+  const visit = (e: Expr, present: readonly PresentKey[]): void => {
+    const under = (inner: Expr, names: readonly Ident[]): void => {
+      const hidden = (x: Expr): boolean => {
+        let used = false;
+        walkExpr(x, (y) => {
+          if (y.kind === "ref" && names.includes(y.name)) used = true;
+        });
+        return used;
+      };
+      visit(inner, present.filter((p) => !hidden(p.map) && !hidden(p.key)));
+    };
+    const given = (inner: Expr, cond: Expr, holds: boolean): void => visit(inner, [...present, ...presentWhen(cond, holds)]);
+    switch (e.kind) {
+      case "if":
+        visit(e.cond, present);
+        given(e.whenTrue, e.cond, true);
+        given(e.whenFalse, e.cond, false);
+        return;
+      case "binary":
+        visit(e.left, present);
+        if (e.op === "and" || e.op === "implies") given(e.right, e.left, true);
+        else if (e.op === "or") given(e.right, e.left, false);
+        else visit(e.right, present);
+        return;
+      case "let":
+        visit(e.value, present);
+        under(e.body, [e.name]);
+        return;
+      case "match":
+        visit(e.scrutinee, present);
+        for (const b of e.branches) under(b.body, b.binder === undefined ? [] : [b.binder]);
+        return;
+      case "quantify":
+      case "mapBy":
+        visit(e.set, present);
+        under(e.body, [e.param]);
+        return;
+      case "fold":
+      case "listFold":
+        visit(e.kind === "fold" ? e.set : e.list, present);
+        visit(e.init, present);
+        under(e.body, [e.acc, e.param]);
+        return;
+      default:
+        if (e.kind === "mapGet" && !present.some((p) => same(p.map, e.map) && same(p.key, e.key))) found.push(e);
+        for (const c of children(e)) visit(c, present);
+    }
+  };
+  visit(body, []);
+  return found;
+};
+
 const capitalized = (s: string): string => `${s.charAt(0).toUpperCase()}${s.slice(1)}`;
 
 type Assigned = { readonly variable: Ident; readonly value: Expr };
@@ -505,9 +580,8 @@ export const lowerActions = (m: Module, options: LowerOptions): Result<Lowered, 
         else fail(`応答の式が参照できるのは、状態変数、入力、拒否の引数だけです: ${e.name}`);
       });
       if (errorTy !== undefined && !Ty.equals(r.refusal.ty, errorTy)) fail("拒否の引数の型が、操作の失敗の型と異なります");
-      for (const has of lookups(r.body, [])) {
-        if (has.kind !== "contains" || has.set.kind !== "mapKeys") continue;
-        fail(`応答の式が、キーの存在を確かめずに ${describeExpr(has.set.map)}.at(${describeExpr(has.item)}) を引いています。条件式 (ifElse) でキーの存在を確かめてから引いてください`);
+      for (const get of uncheckedGets(r.body)) {
+        fail(`応答の式が、キーの存在を確かめずに ${describeExpr(get)} を引いています。条件式 (ifElse) でキーの存在を確かめてから引いてください`);
       }
       return {
         name: responseName,
