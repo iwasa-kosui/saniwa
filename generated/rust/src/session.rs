@@ -971,10 +971,17 @@ pub struct ConsentScreen {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum LoginTarget {
+    AnyAccount,
+    Suggested(AccountId),
+    Required(AccountId),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Screen {
     Create,
     SelectAccount(Set<AccountId>),
-    Login(Option<AccountId>),
+    Login(LoginTarget),
     Consent(ConsentScreen),
 }
 
@@ -1134,6 +1141,7 @@ pub enum LoginActionOutcome {
 pub struct ConsentActionInput {
     pub rid: RequestId,
     pub actor: BrowserId,
+    pub account: AccountId,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -2160,6 +2168,21 @@ impl<E: Externs> Rules<E> {
         }
     }
 
+    /// ログイン済みのアカウントのうち、選んでも id_token_hint と矛盾しないものを返す
+    #[doc(alias = "selectableAccounts")]
+    pub fn selectable_accounts(&self, hint: &Option<AccountId>, logged_in: &Set<AccountId>) -> Set<AccountId> {
+        match hint {
+            Some(hinted) => {
+                // session/target/selectable-hinted: id_token_hint があれば、そのアカウントがログイン済みのときに限り、それだけを選択できる
+                if logged_in.contains(hinted) { Set::from([hinted.clone()]) } else { Set::new() }
+            }
+            None => {
+                // session/target/selectable-without-hint: id_token_hint が無ければ、ログイン済みのすべてのアカウントを選択できる
+                logged_in.clone()
+            }
+        }
+    }
+
     /// prompt=create が未実施か判定する
     #[doc(alias = "needsCreate")]
     pub fn needs_create(&self, prompts: &Set<Prompt>, done: &Set<Operation>) -> bool {
@@ -2174,12 +2197,12 @@ impl<E: Externs> Rules<E> {
         prompts: &Set<Prompt>,
         done: &Set<Operation>,
         pool: &Set<AccountId>,
-        logged_in: &Set<AccountId>,
+        selectable: &Set<AccountId>,
     ) -> bool {
-        // session/prompt-select-account/pending: prompt=select_account のリクエスト内の選択が未実施で、ログイン済みのアカウントがあるなら、選択を求める
+        // session/prompt-select-account/pending: prompt=select_account のリクエスト内の選択が未実施で、選択できるアカウントがあるなら、選択を求める
         (prompts.contains(&Prompt::SelectAccount)
             && !done.contains(&Operation::SelectAccount)
-            && logged_in.size() > Int::new(0))
+            && selectable.size() > Int::new(0))
             // session/prompt-select-account/ambiguous-target: 候補が複数で対象が決まらないなら、prompt が無くても選択を求める
             || pool.size() > Int::new(1)
     }
@@ -2356,7 +2379,7 @@ impl<E: Externs> Rules<E> {
             return Decision::NeedsOperation(Operation::Create);
         }
         // session/operation-order/select-account: create の次に select_account を判定する
-        if self.needs_select(&prompts, done, &pool, &logged_in) {
+        if self.needs_select(&prompts, done, &pool, &self.selectable_accounts(&req.id_token_hint, &logged_in)) {
             return Decision::NeedsOperation(Operation::SelectAccount);
         }
         // session/operation-order/login: select_account の次に login を判定する
@@ -2744,12 +2767,13 @@ impl<E: Externs> Rules<E> {
         }
     }
 
-    /// 対象アカウントが、クライアントが求めた scope のすべてに、このリクエスト内で同意する
+    /// 対象アカウントが、クライアントが求めた scope のすべてに、このリクエスト内で同意する。account には、同意画面に表示したアカウントを渡す
     #[doc(alias = "giveConsent")]
     pub fn give_consent(
         &self,
         req: &AuthRequest,
         actor: &BrowserId,
+        account: &AccountId,
         ctx: &Context,
         now: Int,
     ) -> Result<Advance, Refusal> {
@@ -2759,20 +2783,27 @@ impl<E: Externs> Rules<E> {
                 // session/consent/target-required: 対象アカウントが決まらないうちは、同意を受け付けない
                 match self.sole_candidate(&self.candidates(&req.id_token_hint, &pending.selected, &ctx.session.keys()))
                 {
-                    Some(account) => Ok(self.settle(
-                        req,
-                        &Context {
-                            consents: ctx.consents.union(&req.scopes.map(|scope| Consent {
-                                account: account.clone(),
-                                client: req.client.clone(),
-                                scope: scope.clone(),
-                            })),
-                            ..ctx.clone()
-                        },
-                        &account,
-                        &pending.done.union(&Set::from([Operation::Consent])),
-                        &pending.authenticated,
-                    )),
+                    Some(target) => {
+                        // session/consent/displayed-account: 同意画面に表示したアカウントが、現在の対象アカウントと異なれば、同意を受け付けない
+                        if target != *account {
+                            Err(Refusal::AccountMismatch)
+                        } else {
+                            Ok(self.settle(
+                                req,
+                                &Context {
+                                    consents: ctx.consents.union(&req.scopes.map(|scope| Consent {
+                                        account: target.clone(),
+                                        client: req.client.clone(),
+                                        scope: scope.clone(),
+                                    })),
+                                    ..ctx.clone()
+                                },
+                                &target,
+                                &pending.done.union(&Set::from([Operation::Consent])),
+                                &pending.authenticated,
+                            ))
+                        }
+                    }
                     None => Err(Refusal::NotNextOperation),
                 }
             }
@@ -3325,6 +3356,33 @@ impl<E: Externs> Rules<E> {
         lifetime.seconds() > Int::new(0) && lifetime.seconds() <= Int::new(3_600)
     }
 
+    /// ログインの画面に、認証できるアカウントが決まっていれば必須として、ログイン済みが1つなら候補として渡す
+    #[doc(alias = "loginTargetOf")]
+    pub fn login_target_of(
+        &self,
+        hint: &Option<AccountId>,
+        selected: &Option<AccountId>,
+        logged_in: &Set<AccountId>,
+    ) -> LoginTarget {
+        // session/response/login-required-by-selection: 選択済みのアカウントがあれば、そのアカウントを必須とする
+        match selected {
+            Some(chosen) => LoginTarget::Required(chosen.clone()),
+            None => {
+                // session/response/login-required-by-hint: 選択済みが無く id_token_hint があれば、そのアカウントを必須とする
+                match hint {
+                    Some(hinted) => LoginTarget::Required(hinted.clone()),
+                    None => {
+                        // session/response/login-suggested: 必須のアカウントが無ければ、ログイン済みが1つのときはそのアカウントを候補とし、ほかは指定しない
+                        match self.sole_candidate(logged_in) {
+                            Some(only) => LoginTarget::Suggested(only),
+                            None => LoginTarget::AnyAccount,
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     /// 次に必要な操作の画面に、表示に必要な値だけを渡す
     #[doc(alias = "interactionScreen")]
     pub fn interaction_screen(
@@ -3337,12 +3395,12 @@ impl<E: Externs> Rules<E> {
         // session/response/screen-values: 画面には、操作の種類ごとに、表示に必要な値だけを渡す
         match operation {
             Operation::Create => Screen::Create,
-            Operation::SelectAccount => Screen::SelectAccount(ctx.session.keys()),
-            Operation::Login => Screen::Login(self.sole_candidate(&self.candidates(
-                &req.id_token_hint,
-                &pending.selected,
-                &ctx.session.keys(),
-            ))),
+            Operation::SelectAccount => {
+                Screen::SelectAccount(self.selectable_accounts(&req.id_token_hint, &ctx.session.keys()))
+            }
+            Operation::Login => {
+                Screen::Login(self.login_target_of(&req.id_token_hint, &pending.selected, &ctx.session.keys()))
+            }
             Operation::Consent => Screen::Consent(ConsentScreen {
                 account: self.sole_candidate(&self.candidates(
                     &req.id_token_hint,
@@ -3552,7 +3610,7 @@ impl<E: Externs> Rules<E> {
             },
             consents: state.consents.clone(),
         };
-        match self.give_consent(req, &params.actor, &ctx, state.clock) {
+        match self.give_consent(req, &params.actor, &params.account, &ctx, state.clock) {
             Ok(advance) => ConsentActionOutcome::Applied(SessionState {
                 requests: state.requests.put(params.rid.clone(), advance.request),
                 sessions: state.sessions.put(req.browser.clone(), advance.context.session),

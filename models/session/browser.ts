@@ -124,7 +124,7 @@ export const TabState = defineSum("TabState", {
 
 export const StartSubmission = defineRecord("StartSubmission", { cookie: optionOf(BrowserId), query: AuthorizationQuery });
 export const LoginSubmission = defineRecord("LoginSubmission", { cookie: BrowserId, request: RequestId, account: AccountId });
-export const ConsentSubmission = defineRecord("ConsentSubmission", { cookie: BrowserId, request: RequestId });
+export const ConsentSubmission = defineRecord("ConsentSubmission", { cookie: BrowserId, request: RequestId, account: AccountId });
 export const CompletionSubmission = defineRecord("CompletionSubmission", { cookie: BrowserId, request: RequestId });
 
 export const browserTypes = [
@@ -308,7 +308,7 @@ export const submitConsent = operation(
   BrowserResponse,
   (request) =>
     screenSubmission(request.get("request"), request.get("cookie"), (req, ctx) =>
-      giveConsent.call(req, request.get("cookie"), ctx, clock)),
+      giveConsent.call(req, request.get("cookie"), request.get("account"), ctx, clock)),
   { modelOnly: "同意画面は組み込むアプリケーションが担うため、ブラウザの振る舞いを検査するときにだけ使う" },
 );
 
@@ -328,6 +328,7 @@ type ScreenX = ReturnType<typeof Screen.of>;
 type ResponseX = ReturnType<typeof BrowserResponse.make>;
 type RequestIdsX = ReturnType<typeof RequestId.lit> extends X<infer D> ? X<SetD<D>> : never;
 type TabX = ReturnType<typeof TabId.lit>;
+type AccountIdsX = ReturnType<typeof AccountId.lit> extends X<infer D> ? X<SetD<D>> : never;
 
 const screensAsking = (state: TabStateX, asked: (screen: ScreenX) => BoolX): ScreensX => {
   const shownScreens: ScreensX = matchSum(state, {
@@ -345,6 +346,15 @@ const asksLogin = (screen: ScreenX): BoolX =>
   matchSum(screen, { Create: () => bool(false), SelectAccount: () => bool(false), Login: () => bool(true), Consent: () => bool(false) });
 const asksConsent = (screen: ScreenX): BoolX =>
   matchSum(screen, { Create: () => bool(false), SelectAccount: () => bool(false), Login: () => bool(false), Consent: () => bool(true) });
+
+const displayedAccounts = (screen: ScreenX): AccountIdsX =>
+  matchSum(screen, {
+    Create: () => setLit(AccountId),
+    SelectAccount: () => setLit(AccountId),
+    Login: () => setLit(AccountId),
+    Consent: arm("consent", (consent) =>
+      matchOption(consent.get("account"), { Some: arm("shownAccount", (shownAccount) => setLit(AccountId, shownAccount)), None: () => setLit(AccountId) })),
+  });
 
 const completingRequests = (state: TabStateX): RequestIdsX =>
   matchSum(state, {
@@ -410,7 +420,8 @@ export const consentTab = actorAction(browser, "consentTab", "利用者が、タ
   pick("tab", tabIds, (tab) =>
   pick("screen", screensAsking(own.tabs.at(tab), asksConsent), (screen) =>
   pick("cookie", cookiesIn(own.jar), (cookie) =>
-    send(submitConsent, ConsentSubmission.make({ cookie, request: screen.get("request") }), "response", awaiting(tab))))));
+  pick("displayedAccount", displayedAccounts(screen.get("page").get("screen")), (displayedAccount) =>
+    send(submitConsent, ConsentSubmission.make({ cookie, request: screen.get("request"), account: displayedAccount }), "response", awaiting(tab)))))));
 
 export const completeTab = actorAction(browser, "completeTab", "タブが、求められた発行の完了を送信する", (own) =>
   pick("tab", tabIds, (tab) =>

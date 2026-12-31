@@ -759,15 +759,16 @@ export const authorizationScreens = defineScope({
   values: valuesOf({
     ...base,
     accounts: ["a1", "a2"],
+    hints: [undefined, "a1", "a2"],
     prompts: ["", "login", "consent", "select_account", "create"],
     scenarios: [0, 1, 2],
   }),
   actions: [startRequestAction, selectAccountAction, registerAction, loginAction, consentAction, completeAction],
   invariants: [authorizationResponseBound],
   reaches: [reachSelectAccount, reachCreate, reachLogin, reachConsent],
-  mutants: ["hideAccountChoices", "showLoginForCreate", "askCompletionEarly"],
+  mutants: ["hideAccountChoices", "showLoginForCreate", "askCompletionEarly", "offerMismatchedAccounts", "suggestRequiredAccount", "acceptOtherAccountConsent"],
   excluded: [
-    "max_age と id_token_hint は選ばない。prompt=none と prompt の併用は選ばない。コードの交換、取り消し、ログアウトは扱わないため、操作の後のエラーの応答は確認していない。アカウントは2個、ブラウザ、クライアント、リクエストは1個とし、時刻は進めない",
+    "max_age は選ばない。prompt=none と prompt の併用は選ばない。コードの交換、取り消し、ログアウトは扱わないため、操作の後のエラーの応答は確認していない。アカウントは2個、ブラウザ、クライアント、リクエストは1個とし、時刻は進めない",
   ],
 });
 

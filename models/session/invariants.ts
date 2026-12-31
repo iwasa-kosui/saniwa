@@ -434,19 +434,55 @@ const respondedToStarter = (req: AuthRequestX, issued: IssuedX, refusal: Refusal
 const refusalChoices = setLit(optionOf(Refusal), none(Refusal), ...refusalReasons.map((r) => some(Refusal.of(r))));
 
 type BoolX = ReturnType<typeof bool>;
+type AccountX = ReturnType<typeof AccountId.lit>;
 
+type AdvanceResultX = ReturnType<typeof selectAccount.call>;
+
+const succeeds = (result: AdvanceResultX): BoolX =>
+  matchResult(result, {
+    Ok: arm("advance", (advance) =>
+      matchSum(advance.get("request").get("state"), { Pending: () => bool(true), Issued: () => bool(true), Failed: () => bool(false) })),
+    Err: () => bool(false),
+  });
+
+const refused = (result: AdvanceResultX): BoolX => matchResult(result, { Ok: () => bool(false), Err: () => bool(true) });
+
+// 画面を作る規則の誤りを検出できるよう、画面の値は操作の結果で述べる
 const screenMatches = (rid: ReturnType<typeof RequestId.lit>, page: ReturnType<typeof InteractionPage.make>): BoolX =>
   matchSum(requests.at(rid).get("state"), {
     Pending: arm("waiting", (waiting): BoolX => {
       const req = requests.at(rid);
+      const browser = req.get("browser");
       const asks = (operation: "Create" | "SelectAccount" | "Login" | "Consent") =>
-        nextOperation.call(req, waiting, contextOf(req.get("browser")), clock).eq(Decision.of("NeedsOperation", Operation.of(operation)));
+        nextOperation.call(req, waiting, contextOf(browser), clock).eq(Decision.of("NeedsOperation", Operation.of(operation)));
+      const selecting = (account: AccountX) => selectAccount.call(req, browser, account, contextOf(browser), clock);
+      const loggingIn = (account: AccountX) => loginAccount.call(req, browser, account, contextOf(browser), clock);
+      const consenting = (account: AccountX) => giveConsent.call(req, browser, account, contextOf(browser), clock);
+      const anyRegisteredLogsIn = () => accountIds.forall("account", (account) => accounts.contains(account).implies(succeeds(loggingIn(account))));
       return matchSum(page.get("screen"), {
         Create: () => asks("Create"),
-        SelectAccount: arm("offered", (offered) => asks("SelectAccount").and(offered.eq(sessions.at(req.get("browser")).keys()))),
+        SelectAccount: arm("offered", (offered) =>
+          asks("SelectAccount")
+            .and(offered.size().gt(int(0)))
+            .and(offered.forall("account", (account) => succeeds(selecting(account))))
+            .and(accountIds.forall("account", (account) => succeeds(selecting(account)).implies(offered.contains(account))))),
         Login: arm("target", (target) =>
-          asks("Login").and(matchOption(waiting.get("selected"), { Some: arm("chosen", (chosen) => target.eq(some(chosen))), None: () => bool(true) }))),
-        Consent: arm("asked", (asked) => asks("Consent").and(asked.get("scopes").eq(req.get("scopes")))),
+          asks("Login").and(matchSum(target, {
+            AnyAccount: () => anyRegisteredLogsIn(),
+            Suggested: () => anyRegisteredLogsIn(),
+            Required: arm("required", (required) =>
+              accounts.contains(required).implies(succeeds(loggingIn(required)))
+                .and(accountIds.forall("account", (account) => account.neq(required).implies(succeeds(loggingIn(account)).not())))),
+          }))),
+        Consent: arm("asked", (asked) =>
+          asks("Consent")
+            .and(asked.get("scopes").eq(req.get("scopes")))
+            .and(matchOption(asked.get("account"), {
+              Some: arm("shownAccount", (shownAccount) =>
+                succeeds(consenting(shownAccount))
+                  .and(accountIds.forall("account", (account) => account.neq(shownAccount).implies(refused(consenting(account)))))),
+              None: () => bool(false),
+            }))),
       });
     }),
     Issued: () => bool(false),
@@ -542,7 +578,6 @@ export const foreignResponseFixed = invariant(
 );
 
 type OperationX = ReturnType<typeof Operation.of>;
-type AccountX = ReturnType<typeof AccountId.lit>;
 type AdvanceX = ReturnType<typeof Advance.make>;
 type RequestIdX = ReturnType<typeof RequestId.lit>;
 
@@ -576,7 +611,7 @@ const operated = (rid: RequestIdX, operation: OperationX, account: AccountX) => 
       ifElse(
         operation.eq(Operation.of("Login")),
         loginAccount.call(req, browser, account, contextOf(browser), clock),
-        giveConsent.call(req, browser, contextOf(browser), clock),
+        giveConsent.call(req, browser, account, contextOf(browser), clock),
       ),
     ),
   );

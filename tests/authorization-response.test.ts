@@ -68,9 +68,15 @@ describe("操作待ちのリクエストへの応答", () => {
   const loggedIn = context([["a1", 0]]);
 
   it("認証が必要なら、ログインの画面を返し、拒否の後ならその理由も含める", () => {
-    expect(respond()).toBe(interact(tag("Login", none)));
-    expect(respond({ refusal: some(tag("UnknownAccount")) })).toBe(interact(tag("Login", none), some(tag("UnknownAccount"))));
-    expect(respond({ request: some(request({ idTokenHint: some("a2") })) })).toBe(interact(tag("Login", some("a2"))));
+    expect(respond()).toBe(interact(tag("Login", tag("AnyAccount"))));
+    expect(respond({ refusal: some(tag("UnknownAccount")) })).toBe(interact(tag("Login", tag("AnyAccount")), some(tag("UnknownAccount"))));
+  });
+
+  it("ログインの画面は、必須のアカウントと候補を区別する", () => {
+    const relogin = { prompts: set(tag("Login")) };
+    expect(respond({ request: some(request({ idTokenHint: some("a2") })) })).toBe(interact(tag("Login", tag("Required", "a2"))));
+    expect(respond({ request: some(request({ ...relogin, state: pending(some("a1")) })), context: loggedIn })).toBe(interact(tag("Login", tag("Required", "a1"))));
+    expect(respond({ request: some(request(relogin)), context: loggedIn })).toBe(interact(tag("Login", tag("Suggested", "a1"))));
   });
 
   it("同意が必要なら、アカウントと scope を持つ同意の画面を返す", () => {
@@ -79,6 +85,26 @@ describe("操作待ちのリクエストへの応答", () => {
 
   it("アカウントの選択が必要なら、ログイン済みのアカウントを持つ画面を返す", () => {
     expect(respond({ context: context([["a1", 0], ["a2", 0]]) })).toBe(interact(tag("SelectAccount", set("a1", "a2"))));
+  });
+
+  it("選択の画面には、id_token_hint と異なるアカウントを出さない", () => {
+    const hinted = some(request({ prompts: set(tag("SelectAccount")), idTokenHint: some("a1") }));
+    expect(respond({ request: hinted, context: context([["a1", 0], ["a2", 0]]) })).toBe(interact(tag("SelectAccount", set("a1"))));
+  });
+
+  it("選択できるアカウントが無ければ、選択を求めずに認証を求める", () => {
+    const hinted = some(request({ prompts: set(tag("SelectAccount")), idTokenHint: some("a1") }));
+    expect(respond({ request: hinted, context: context([["a2", 0]]) })).toBe(interact(tag("Login", tag("Required", "a1"))));
+  });
+
+  it("同意の画面の表示後に対象アカウントが替わったら、表示したアカウントの同意を受け付けない", () => {
+    const consentBy = (account: string): string => {
+      const r = evaluateFn(sessionModule, referenceExterns, "giveConsent", [request(), "b1", account, context([["a2", 0]]), 0]);
+      if (!r.ok) throw new Error(r.error.message);
+      return key(r.value);
+    };
+    expect(consentBy("a1")).toBe(key(tag("Err", tag("AccountMismatch"))));
+    expect(consentBy("a2")).toContain("Ok");
   });
 
   it("登録が必要なら、登録の画面を返す", () => {

@@ -444,14 +444,15 @@ export const consentAction = action(
   "ブラウザがリクエスト内で同意する",
   pick("rid", requests.keys(), (rid) =>
   pick("actor", browserIds, (actor) =>
+  pick("account", accountIds, (account) =>
   bind("req", requests.at(rid), (req) =>
   bind("ctx", contextOf(req.get("browser")), (ctx) =>
     steps(
-      stepMatchResult(giveConsent.call(req, actor, ctx, clock), {
+      stepMatchResult(giveConsent.call(req, actor, account, ctx, clock), {
         Ok: arm("advance", (adv) => applyAdvance(rid, req, adv, actor)),
         Err: refuse,
       }),
-    ))))),
+    )))))),
 );
 
 export const registerAction = action(

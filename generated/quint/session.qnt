@@ -87,7 +87,8 @@ module session {
   type ClaimName = str
   type PageReason = | PageReason_UnknownClient | PageReason_MismatchedRedirectUri | PageReason_AlreadyCompleted | PageReason_UnknownRequest
   type ConsentScreen = { account: Option_AccountId, scopes: Set[ScopeToken] }
-  type Screen = | Screen_Create | Screen_SelectAccount(Set[AccountId]) | Screen_Login(Option_AccountId) | Screen_Consent(ConsentScreen)
+  type LoginTarget = | LoginTarget_AnyAccount | LoginTarget_Suggested(AccountId) | LoginTarget_Required(AccountId)
+  type Screen = | Screen_Create | Screen_SelectAccount(Set[AccountId]) | Screen_Login(LoginTarget) | Screen_Consent(ConsentScreen)
   type InteractionPage = { client: ClientId, screen: Screen, refusal: Option_Refusal }
   type AuthorizationResponse = | AuthorizationResponse_Interact(InteractionPage) | AuthorizationResponse_Complete | AuthorizationResponse_Redirect(AuthorizationRedirect) | AuthorizationResponse_ShowError(ErrorPage)
   type AuthorizationResponseInput = { request: Option_AuthRequest, actor: BrowserId, context: Context, now: int, issued: Option_AuthorizationCode, refusal: Option_Refusal }
@@ -107,7 +108,7 @@ module session {
   type TabState = | TabState_Unopened | TabState_Awaiting(BrowserResponse) | TabState_Showing(TabScreen) | TabState_Completing(RequestId) | TabState_Completed | TabState_Stuck(PageReason)
   type StartSubmission = { cookie: Option_BrowserId, query: AuthorizationQuery }
   type LoginSubmission = { cookie: BrowserId, request: RequestId, account: AccountId }
-  type ConsentSubmission = { cookie: BrowserId, request: RequestId }
+  type ConsentSubmission = { cookie: BrowserId, request: RequestId, account: AccountId }
   type CompletionSubmission = { cookie: BrowserId, request: RequestId }
   type Option_AccountId = | Option_AccountId_Some(AccountId) | Option_AccountId_None
   type Option_ApplicationType = | Option_ApplicationType_Some(ApplicationType) | Option_ApplicationType_None
@@ -578,19 +579,30 @@ module session {
   //   出典: saniwa/account-selection/required-when-ambiguous 設計判断
   pure def soleCandidate(pool: Set[AccountId]): Option_AccountId = if ((pool.size() == 1)) pool.fold(Option_AccountId_None, (found, account) => Option_AccountId_Some(account)) else Option_AccountId_None
   
+  // ログイン済みのアカウントのうち、選んでも id_token_hint と矛盾しないものを返す
+  // 制約 session/target/selectable-without-hint: id_token_hint が無ければ、ログイン済みのすべてのアカウントを選択できる
+  //   出典: saniwa/parameter/absent-not-applied 設計判断
+  // 制約 session/target/selectable-hinted: id_token_hint があれば、そのアカウントがログイン済みのときに限り、それだけを選択できる
+  //   出典: oidc-core/auth-request/sub-positive-only OpenID Connect Core 1.0 3.1.2.2 (MUST)
+  //   出典: saniwa/target/candidate-priority 設計判断
+  pure def selectableAccounts(hint: Option_AccountId, loggedIn: Set[AccountId]): Set[AccountId] = match hint {
+    | Option_AccountId_Some(hinted) => if (loggedIn.contains(hinted)) Set(hinted) else Set()
+    | Option_AccountId_None => loggedIn
+  }
+  
   // prompt=create が未実施か判定する
   // 制約 session/prompt-create/pending: prompt=create のリクエスト内の登録が未実施なら、登録を求める
   //   出典: oidc-prompt-create/prompt-create/client-may-request Initiating User Registration via OpenID Connect 1.0 4 (MAY)
   pure def needsCreate(prompts: Set[Prompt], done: Set[Operation]): bool = (prompts.contains(Prompt_Create) and not(done.contains(Operation_Create)))
   
   // アカウントの選択が必要か判定する
-  // 制約 session/prompt-select-account/pending: prompt=select_account のリクエスト内の選択が未実施で、ログイン済みのアカウントがあるなら、選択を求める
+  // 制約 session/prompt-select-account/pending: prompt=select_account のリクエスト内の選択が未実施で、選択できるアカウントがあるなら、選択を求める
   //   出典: oidc-core/prompt-select-account/ask OpenID Connect Core 1.0 3.1.2.1 (SHOULD)
   // 制約 session/prompt-select-account/ambiguous-target: 候補が複数で対象が決まらないなら、prompt が無くても選択を求める
   //   出典: saniwa/account-selection/required-when-ambiguous 設計判断
   //   出典: oidc-core/error-code/account-selection-required OpenID Connect Core 1.0 3.1.2.6 (REQUIRED)
   //   出典: oidc-core/error-code/account-selection-multiple-accounts OpenID Connect Core 1.0 3.1.2.6 (MAY)
-  pure def needsSelect(prompts: Set[Prompt], done: Set[Operation], pool: Set[AccountId], loggedIn: Set[AccountId]): bool = (((prompts.contains(Prompt_SelectAccount) and not(done.contains(Operation_SelectAccount))) and (loggedIn.size() > 0)) or (pool.size() > 1))
+  pure def needsSelect(prompts: Set[Prompt], done: Set[Operation], pool: Set[AccountId], selectable: Set[AccountId]): bool = (((prompts.contains(Prompt_SelectAccount) and not(done.contains(Operation_SelectAccount))) and (selectable.size() > 0)) or (pool.size() > 1))
   
   // prompt=login のリクエスト内の認証が未実施か判定する
   // 制約 session/prompt-login/pending: prompt=login のリクエスト内の認証が未実施なら、認証済みでも再認証を求める
@@ -683,7 +695,7 @@ module session {
           val pool = candidates(req.idTokenHint, pending.selected, loggedIn)
           {
             val target = soleCandidate(pool)
-            if (needsCreate(prompts, done)) Decision_NeedsOperation(Operation_Create) else if (needsSelect(prompts, done, pool, loggedIn)) Decision_NeedsOperation(Operation_SelectAccount) else if (needsLogin(prompts, pending, target, ctx.session, req.maxAge, now)) Decision_NeedsOperation(Operation_Login) else if (needsConsent(prompts, done, ctx.consents, target, req.client, req.scopes)) Decision_NeedsOperation(Operation_Consent) else match target {
+            if (needsCreate(prompts, done)) Decision_NeedsOperation(Operation_Create) else if (needsSelect(prompts, done, pool, selectableAccounts(req.idTokenHint, loggedIn))) Decision_NeedsOperation(Operation_SelectAccount) else if (needsLogin(prompts, pending, target, ctx.session, req.maxAge, now)) Decision_NeedsOperation(Operation_Login) else if (needsConsent(prompts, done, ctx.consents, target, req.client, req.scopes)) Decision_NeedsOperation(Operation_Consent) else match target {
               | Option_AccountId_Some(account) => Decision_Ready(account)
               | Option_AccountId_None => Decision_NeedsOperation(Operation_Login)
             }
@@ -823,13 +835,15 @@ module session {
       }
   }
   
-  // 対象アカウントが、クライアントが求めた scope のすべてに、このリクエスト内で同意する
+  // 対象アカウントが、クライアントが求めた scope のすべてに、このリクエスト内で同意する。account には、同意画面に表示したアカウントを渡す
   // 制約 session/consent/target-required: 対象アカウントが決まらないうちは、同意を受け付けない
   //   出典: saniwa/operation/order 設計判断
-  pure def giveConsent(req: AuthRequest, actor: BrowserId, ctx: Context, now: int): Result_Advance_Refusal = match acceptOperation(req, actor, ctx, now, Operation_Consent) {
+  // 制約 session/consent/displayed-account: 同意画面に表示したアカウントが、現在の対象アカウントと異なれば、同意を受け付けない
+  //   出典: saniwa/consent/displayed-account 設計判断
+  pure def giveConsent(req: AuthRequest, actor: BrowserId, account: AccountId, ctx: Context, now: int): Result_Advance_Refusal = match acceptOperation(req, actor, ctx, now, Operation_Consent) {
     | Result_PendingState_Refusal_Err(refusal) => Result_Advance_Refusal_Err(refusal)
     | Result_PendingState_Refusal_Ok(pending) => match soleCandidate(candidates(req.idTokenHint, pending.selected, ctx.session.keys())) {
-        | Option_AccountId_Some(account) => Result_Advance_Refusal_Ok(settle(req, ctx.with("consents", ctx.consents.union(req.scopes.map(scope => { account: account, client: req.client, scope: scope }))), account, pending.done.union(Set(Operation_Consent)), pending.authenticated))
+        | Option_AccountId_Some(target) => if ((target != account)) Result_Advance_Refusal_Err(Refusal_AccountMismatch) else Result_Advance_Refusal_Ok(settle(req, ctx.with("consents", ctx.consents.union(req.scopes.map(scope => { account: target, client: req.client, scope: scope }))), target, pending.done.union(Set(Operation_Consent)), pending.authenticated))
         | Option_AccountId_None => Result_Advance_Refusal_Err(Refusal_NotNextOperation)
       }
   }
@@ -1187,13 +1201,31 @@ module session {
   //   出典: saniwa/config/checked-at-start 設計判断
   pure def accessTokenLifetimeAllowed(lifetime: Duration): bool = ((lifetime > 0) and (lifetime <= 3600))
   
+  // ログインの画面に、認証できるアカウントが決まっていれば必須として、ログイン済みが1つなら候補として渡す
+  // 制約 session/response/login-required-by-selection: 選択済みのアカウントがあれば、そのアカウントを必須とする
+  //   出典: saniwa/login/selected-account-only 設計判断
+  // 制約 session/response/login-required-by-hint: 選択済みが無く id_token_hint があれば、そのアカウントを必須とする
+  //   出典: saniwa/target/candidate-priority 設計判断
+  // 制約 session/response/login-suggested: 必須のアカウントが無ければ、ログイン済みが1つのときはそのアカウントを候補とし、ほかは指定しない
+  //   出典: saniwa/response/next-step 設計判断
+  pure def loginTargetOf(hint: Option_AccountId, selected: Option_AccountId, loggedIn: Set[AccountId]): LoginTarget = match selected {
+    | Option_AccountId_Some(chosen) => LoginTarget_Required(chosen)
+    | Option_AccountId_None => match hint {
+        | Option_AccountId_Some(hinted) => LoginTarget_Required(hinted)
+        | Option_AccountId_None => match soleCandidate(loggedIn) {
+            | Option_AccountId_Some(only) => LoginTarget_Suggested(only)
+            | Option_AccountId_None => LoginTarget_AnyAccount
+          }
+      }
+  }
+  
   // 次に必要な操作の画面に、表示に必要な値だけを渡す
   // 制約 session/response/screen-values: 画面には、操作の種類ごとに、表示に必要な値だけを渡す
   //   出典: saniwa/response/next-step 設計判断
   pure def interactionScreen(operation: Operation, req: AuthRequest, pending: PendingState, ctx: Context): Screen = match operation {
     | Operation_Create => Screen_Create
-    | Operation_SelectAccount => Screen_SelectAccount(ctx.session.keys())
-    | Operation_Login => Screen_Login(soleCandidate(candidates(req.idTokenHint, pending.selected, ctx.session.keys())))
+    | Operation_SelectAccount => Screen_SelectAccount(selectableAccounts(req.idTokenHint, ctx.session.keys()))
+    | Operation_Login => Screen_Login(loginTargetOf(req.idTokenHint, pending.selected, ctx.session.keys()))
     | Operation_Consent => Screen_Consent({ account: soleCandidate(candidates(req.idTokenHint, pending.selected, ctx.session.keys())), scopes: req.scopes })
   }
   
@@ -1545,10 +1577,11 @@ module session {
   action consentAction = {
     nondet rid = requests.keys().oneOf()
     nondet actor = browserIds.oneOf()
+    nondet account = accountIds.oneOf()
     val req = requests.get(rid)
     val ctx = { accounts: accounts, session: if (sessions.keys().contains(req.browser)) sessions.get(req.browser) else Map(), consents: consents }
     all {
-      match giveConsent(req, actor, ctx, clock) {
+      match giveConsent(req, actor, account, ctx, clock) {
         | Result_Advance_Refusal_Ok(advance) => all {
           requests' = requests.put(rid, advance.request),
           sessions' = sessions.put(req.browser, advance.context.session),
@@ -2746,10 +2779,19 @@ module session {
       | Option_BrowserId_Some(held) => Set(held)
       | Option_BrowserId_None => Set()
     }).oneOf()
-    val request = { cookie: cookie, request: screen.request }
+    nondet displayedAccount = (match screen.page.screen {
+      | Screen_Create => Set()
+      | Screen_SelectAccount(_) => Set()
+      | Screen_Login(_) => Set()
+      | Screen_Consent(consent) => match consent.account {
+          | Option_AccountId_Some(shownAccount) => Set(shownAccount)
+          | Option_AccountId_None => Set()
+        }
+    }).oneOf()
+    val request = { cookie: cookie, request: screen.request, account: displayedAccount }
     val req = requests.get(request.request)
     val ctx = { accounts: accounts, session: if (sessions.keys().contains(req.browser)) sessions.get(req.browser) else Map(), consents: consents }
-    val outcome = giveConsent(req, request.cookie, ctx, clock)
+    val outcome = giveConsent(req, request.cookie, request.account, ctx, clock)
     val response = { setCookie: Option_BrowserId_None, request: request.request, display: match outcome {
       | Result_Advance_Refusal_Ok(advance) => match authorizationResponse({ request: Option_AuthRequest_Some(advance.request), actor: request.cookie, context: advance.context, now: clock, issued: Option_AuthorizationCode_None, refusal: Option_Refusal_None }) {
           | AuthorizationResponse_Interact(page) => Display_Prompted(page)
@@ -3340,10 +3382,10 @@ module session {
   //   出典: saniwa/operation/order 設計判断
   val operationProgresses = requests.keys().forall(request => match requests.get(request).state {
     | RequestState_Pending(waiting) => match nextOperation(requests.get(request), waiting, { accounts: accounts, session: if (sessions.keys().contains(requests.get(request).browser)) sessions.get(requests.get(request).browser) else Map(), consents: consents }, clock) {
-        | Decision_NeedsOperation(needed) => ((accountIds.exists(account => match (if ((needed == Operation_Create)) registerAccount(requests.get(request), requests.get(request).browser, account, { accounts: accounts, session: if (sessions.keys().contains(requests.get(request).browser)) sessions.get(requests.get(request).browser) else Map(), consents: consents }, clock) else if ((needed == Operation_SelectAccount)) selectAccount(requests.get(request), requests.get(request).browser, account, { accounts: accounts, session: if (sessions.keys().contains(requests.get(request).browser)) sessions.get(requests.get(request).browser) else Map(), consents: consents }, clock) else if ((needed == Operation_Login)) loginAccount(requests.get(request), requests.get(request).browser, account, { accounts: accounts, session: if (sessions.keys().contains(requests.get(request).browser)) sessions.get(requests.get(request).browser) else Map(), consents: consents }, clock) else giveConsent(requests.get(request), requests.get(request).browser, { accounts: accounts, session: if (sessions.keys().contains(requests.get(request).browser)) sessions.get(requests.get(request).browser) else Map(), consents: consents }, clock)) {
+        | Decision_NeedsOperation(needed) => ((accountIds.exists(account => match (if ((needed == Operation_Create)) registerAccount(requests.get(request), requests.get(request).browser, account, { accounts: accounts, session: if (sessions.keys().contains(requests.get(request).browser)) sessions.get(requests.get(request).browser) else Map(), consents: consents }, clock) else if ((needed == Operation_SelectAccount)) selectAccount(requests.get(request), requests.get(request).browser, account, { accounts: accounts, session: if (sessions.keys().contains(requests.get(request).browser)) sessions.get(requests.get(request).browser) else Map(), consents: consents }, clock) else if ((needed == Operation_Login)) loginAccount(requests.get(request), requests.get(request).browser, account, { accounts: accounts, session: if (sessions.keys().contains(requests.get(request).browser)) sessions.get(requests.get(request).browser) else Map(), consents: consents }, clock) else giveConsent(requests.get(request), requests.get(request).browser, account, { accounts: accounts, session: if (sessions.keys().contains(requests.get(request).browser)) sessions.get(requests.get(request).browser) else Map(), consents: consents }, clock)) {
             | Result_Advance_Refusal_Ok(_) => true
             | Result_Advance_Refusal_Err(_) => false
-          }) or ((needed == Operation_Create) and accountIds.forall(registered => accounts.contains(registered)))) and accountIds.forall(account => match (if ((needed == Operation_Create)) registerAccount(requests.get(request), requests.get(request).browser, account, { accounts: accounts, session: if (sessions.keys().contains(requests.get(request).browser)) sessions.get(requests.get(request).browser) else Map(), consents: consents }, clock) else if ((needed == Operation_SelectAccount)) selectAccount(requests.get(request), requests.get(request).browser, account, { accounts: accounts, session: if (sessions.keys().contains(requests.get(request).browser)) sessions.get(requests.get(request).browser) else Map(), consents: consents }, clock) else if ((needed == Operation_Login)) loginAccount(requests.get(request), requests.get(request).browser, account, { accounts: accounts, session: if (sessions.keys().contains(requests.get(request).browser)) sessions.get(requests.get(request).browser) else Map(), consents: consents }, clock) else giveConsent(requests.get(request), requests.get(request).browser, { accounts: accounts, session: if (sessions.keys().contains(requests.get(request).browser)) sessions.get(requests.get(request).browser) else Map(), consents: consents }, clock)) {
+          }) or ((needed == Operation_Create) and accountIds.forall(registered => accounts.contains(registered)))) and accountIds.forall(account => match (if ((needed == Operation_Create)) registerAccount(requests.get(request), requests.get(request).browser, account, { accounts: accounts, session: if (sessions.keys().contains(requests.get(request).browser)) sessions.get(requests.get(request).browser) else Map(), consents: consents }, clock) else if ((needed == Operation_SelectAccount)) selectAccount(requests.get(request), requests.get(request).browser, account, { accounts: accounts, session: if (sessions.keys().contains(requests.get(request).browser)) sessions.get(requests.get(request).browser) else Map(), consents: consents }, clock) else if ((needed == Operation_Login)) loginAccount(requests.get(request), requests.get(request).browser, account, { accounts: accounts, session: if (sessions.keys().contains(requests.get(request).browser)) sessions.get(requests.get(request).browser) else Map(), consents: consents }, clock) else giveConsent(requests.get(request), requests.get(request).browser, account, { accounts: accounts, session: if (sessions.keys().contains(requests.get(request).browser)) sessions.get(requests.get(request).browser) else Map(), consents: consents }, clock)) {
             | Result_Advance_Refusal_Ok(advance) => match advance.request.state {
                 | RequestState_Pending(following) => match nextOperation(advance.request, following, advance.context, clock) {
                     | Decision_NeedsOperation(subsequent) => ((if ((subsequent == Operation_Create)) 0 else if ((subsequent == Operation_SelectAccount)) 1 else if ((subsequent == Operation_Login)) 2 else 3) > (if ((needed == Operation_Create)) 0 else if ((needed == Operation_SelectAccount)) 1 else if ((needed == Operation_Login)) 2 else 3))
@@ -3570,12 +3612,68 @@ module session {
     | AuthorizationResponse_Interact(page) => (((page.client == submissions.get(request).client) and (page.refusal == refused)) and (match requests.get(request).state {
         | RequestState_Pending(waiting) => match page.screen {
             | Screen_Create => (nextOperation(requests.get(request), waiting, { accounts: accounts, session: if (sessions.keys().contains(requests.get(request).browser)) sessions.get(requests.get(request).browser) else Map(), consents: consents }, clock) == Decision_NeedsOperation(Operation_Create))
-            | Screen_SelectAccount(offered) => ((nextOperation(requests.get(request), waiting, { accounts: accounts, session: if (sessions.keys().contains(requests.get(request).browser)) sessions.get(requests.get(request).browser) else Map(), consents: consents }, clock) == Decision_NeedsOperation(Operation_SelectAccount)) and (offered == sessions.get(requests.get(request).browser).keys()))
-            | Screen_Login(target) => ((nextOperation(requests.get(request), waiting, { accounts: accounts, session: if (sessions.keys().contains(requests.get(request).browser)) sessions.get(requests.get(request).browser) else Map(), consents: consents }, clock) == Decision_NeedsOperation(Operation_Login)) and (match waiting.selected {
-                | Option_AccountId_Some(chosen) => (target == Option_AccountId_Some(chosen))
-                | Option_AccountId_None => true
+            | Screen_SelectAccount(offered) => ((((nextOperation(requests.get(request), waiting, { accounts: accounts, session: if (sessions.keys().contains(requests.get(request).browser)) sessions.get(requests.get(request).browser) else Map(), consents: consents }, clock) == Decision_NeedsOperation(Operation_SelectAccount)) and (offered.size() > 0)) and offered.forall(account => match selectAccount(requests.get(request), requests.get(request).browser, account, { accounts: accounts, session: if (sessions.keys().contains(requests.get(request).browser)) sessions.get(requests.get(request).browser) else Map(), consents: consents }, clock) {
+                | Result_Advance_Refusal_Ok(advance) => match advance.request.state {
+                    | RequestState_Pending(_) => true
+                    | RequestState_Issued(_) => true
+                    | RequestState_Failed(_) => false
+                  }
+                | Result_Advance_Refusal_Err(_) => false
+              })) and accountIds.forall(account => ((match selectAccount(requests.get(request), requests.get(request).browser, account, { accounts: accounts, session: if (sessions.keys().contains(requests.get(request).browser)) sessions.get(requests.get(request).browser) else Map(), consents: consents }, clock) {
+                | Result_Advance_Refusal_Ok(advance) => match advance.request.state {
+                    | RequestState_Pending(_) => true
+                    | RequestState_Issued(_) => true
+                    | RequestState_Failed(_) => false
+                  }
+                | Result_Advance_Refusal_Err(_) => false
+              }) implies offered.contains(account))))
+            | Screen_Login(target) => ((nextOperation(requests.get(request), waiting, { accounts: accounts, session: if (sessions.keys().contains(requests.get(request).browser)) sessions.get(requests.get(request).browser) else Map(), consents: consents }, clock) == Decision_NeedsOperation(Operation_Login)) and (match target {
+                | LoginTarget_AnyAccount => accountIds.forall(account => (accounts.contains(account) implies (match loginAccount(requests.get(request), requests.get(request).browser, account, { accounts: accounts, session: if (sessions.keys().contains(requests.get(request).browser)) sessions.get(requests.get(request).browser) else Map(), consents: consents }, clock) {
+                    | Result_Advance_Refusal_Ok(advance) => match advance.request.state {
+                        | RequestState_Pending(_) => true
+                        | RequestState_Issued(_) => true
+                        | RequestState_Failed(_) => false
+                      }
+                    | Result_Advance_Refusal_Err(_) => false
+                  })))
+                | LoginTarget_Suggested(_) => accountIds.forall(account => (accounts.contains(account) implies (match loginAccount(requests.get(request), requests.get(request).browser, account, { accounts: accounts, session: if (sessions.keys().contains(requests.get(request).browser)) sessions.get(requests.get(request).browser) else Map(), consents: consents }, clock) {
+                    | Result_Advance_Refusal_Ok(advance) => match advance.request.state {
+                        | RequestState_Pending(_) => true
+                        | RequestState_Issued(_) => true
+                        | RequestState_Failed(_) => false
+                      }
+                    | Result_Advance_Refusal_Err(_) => false
+                  })))
+                | LoginTarget_Required(required) => ((accounts.contains(required) implies (match loginAccount(requests.get(request), requests.get(request).browser, required, { accounts: accounts, session: if (sessions.keys().contains(requests.get(request).browser)) sessions.get(requests.get(request).browser) else Map(), consents: consents }, clock) {
+                    | Result_Advance_Refusal_Ok(advance) => match advance.request.state {
+                        | RequestState_Pending(_) => true
+                        | RequestState_Issued(_) => true
+                        | RequestState_Failed(_) => false
+                      }
+                    | Result_Advance_Refusal_Err(_) => false
+                  })) and accountIds.forall(account => ((account != required) implies not(match loginAccount(requests.get(request), requests.get(request).browser, account, { accounts: accounts, session: if (sessions.keys().contains(requests.get(request).browser)) sessions.get(requests.get(request).browser) else Map(), consents: consents }, clock) {
+                    | Result_Advance_Refusal_Ok(advance) => match advance.request.state {
+                        | RequestState_Pending(_) => true
+                        | RequestState_Issued(_) => true
+                        | RequestState_Failed(_) => false
+                      }
+                    | Result_Advance_Refusal_Err(_) => false
+                  }))))
               }))
-            | Screen_Consent(asked) => ((nextOperation(requests.get(request), waiting, { accounts: accounts, session: if (sessions.keys().contains(requests.get(request).browser)) sessions.get(requests.get(request).browser) else Map(), consents: consents }, clock) == Decision_NeedsOperation(Operation_Consent)) and (asked.scopes == requests.get(request).scopes))
+            | Screen_Consent(asked) => (((nextOperation(requests.get(request), waiting, { accounts: accounts, session: if (sessions.keys().contains(requests.get(request).browser)) sessions.get(requests.get(request).browser) else Map(), consents: consents }, clock) == Decision_NeedsOperation(Operation_Consent)) and (asked.scopes == requests.get(request).scopes)) and (match asked.account {
+                | Option_AccountId_Some(shownAccount) => ((match giveConsent(requests.get(request), requests.get(request).browser, shownAccount, { accounts: accounts, session: if (sessions.keys().contains(requests.get(request).browser)) sessions.get(requests.get(request).browser) else Map(), consents: consents }, clock) {
+                    | Result_Advance_Refusal_Ok(advance) => match advance.request.state {
+                        | RequestState_Pending(_) => true
+                        | RequestState_Issued(_) => true
+                        | RequestState_Failed(_) => false
+                      }
+                    | Result_Advance_Refusal_Err(_) => false
+                  }) and accountIds.forall(account => ((account != shownAccount) implies (match giveConsent(requests.get(request), requests.get(request).browser, account, { accounts: accounts, session: if (sessions.keys().contains(requests.get(request).browser)) sessions.get(requests.get(request).browser) else Map(), consents: consents }, clock) {
+                    | Result_Advance_Refusal_Ok(_) => false
+                    | Result_Advance_Refusal_Err(_) => true
+                  }))))
+                | Option_AccountId_None => false
+              }))
           }
         | RequestState_Issued(_) => false
         | RequestState_Failed(_) => false

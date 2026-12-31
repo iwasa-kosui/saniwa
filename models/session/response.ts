@@ -1,21 +1,66 @@
 import {
-  applies, arm, because, byDecision, constraint, fn1, fn2, fn4, ifElse, matchEnum, matchOption, matchSum,
+  applies, arm, because, byDecision, constraint, fn1, fn2, fn3, fn4, ifElse, matchEnum, matchOption, matchSum, optionOf, setOf,
 } from "../../src/dsl/core.ts";
 import type { FnSpec, P, T } from "../../src/dsl/core.ts";
 import { codeIdOf } from "./confidential-values.ts";
 import * as dec from "./decisions.ts";
 import { errorCodeOf, errorPage, pageReasonOf, redirectOf } from "./http.ts";
 import * as rq from "./requirements.ts";
-import { candidates, nextOperation, originMatches, soleCandidate } from "./rules.ts";
+import { candidates, nextOperation, originMatches, selectableAccounts, soleCandidate } from "./rules.ts";
 import {
-  AuthorizationResponse, AuthorizationResponseInput, AuthorizationResult, AuthRequest, ConsentScreen, Context, Failure,
-  InteractionPage, Operation, PageReason, PendingState, Screen,
+  AccountId, AuthorizationResponse, AuthorizationResponseInput, AuthorizationResult, AuthRequest, ConsentScreen, Context, Failure,
+  InteractionPage, LoginTarget, Operation, PageReason, PendingState, Screen,
 } from "./types.ts";
 
 const param = <A>(name: string, t: T<A>): P<A> => [name, t];
 const spec = (name: string, summary: string): FnSpec => ({ name, summary });
 
 type ResponseX = ReturnType<typeof AuthorizationResponse.of>;
+
+export const loginTargetOf = fn3(
+  spec("loginTargetOf", "ログインの画面に、認証できるアカウントが決まっていれば必須として、ログイン済みが1つなら候補として渡す"),
+  param("hint", optionOf(AccountId)),
+  param("selected", optionOf(AccountId)),
+  param("loggedIn", setOf(AccountId)),
+  LoginTarget,
+  (hint, selected, loggedIn) =>
+    matchOption(
+      selected,
+      {
+        Some: arm("chosen", (chosen) => LoginTarget.of("Required", chosen)),
+        None: () =>
+          matchOption(
+            hint,
+            {
+              Some: arm("hinted", (hinted) => LoginTarget.of("Required", hinted)),
+              None: () =>
+                matchOption(
+                  soleCandidate.call(loggedIn),
+                  {
+                    Some: arm("only", (only) => LoginTarget.of("Suggested", only)),
+                    None: () => LoginTarget.of("AnyAccount"),
+                  },
+                  {
+                    id: "session/response/login-suggested",
+                    title: "必須のアカウントが無ければ、ログイン済みが1つのときはそのアカウントを候補とし、ほかは指定しない",
+                    basis: [byDecision(dec.nextStepAfterRefusal)],
+                  },
+                ),
+            },
+            {
+              id: "session/response/login-required-by-hint",
+              title: "選択済みが無く id_token_hint があれば、そのアカウントを必須とする",
+              basis: [byDecision(dec.candidatePriority)],
+            },
+          ),
+      },
+      {
+        id: "session/response/login-required-by-selection",
+        title: "選択済みのアカウントがあれば、そのアカウントを必須とする",
+        basis: [byDecision(dec.selectedAccountOnly)],
+      },
+    ),
+);
 
 export const interactionScreen = fn4(
   spec("interactionScreen", "次に必要な操作の画面に、表示に必要な値だけを渡す"),
@@ -31,8 +76,8 @@ export const interactionScreen = fn4(
       operation,
       {
         Create: () => Screen.of("Create"),
-        SelectAccount: () => Screen.of("SelectAccount", loggedIn),
-        Login: () => Screen.of("Login", target),
+        SelectAccount: () => Screen.of("SelectAccount", selectableAccounts.call(req.get("idTokenHint"), loggedIn)),
+        Login: () => Screen.of("Login", loginTargetOf.call(req.get("idTokenHint"), pending.get("selected"), loggedIn)),
         Consent: () => Screen.of("Consent", ConsentScreen.make({ account: target, scopes: req.get("scopes") })),
       },
       {
@@ -156,5 +201,5 @@ export const authorizationResponse = fn1(
   },
 );
 
-export const responseFns = [interactionScreen, failureResponse, authorizationResponse] as const;
+export const responseFns = [loginTargetOf, interactionScreen, failureResponse, authorizationResponse] as const;
 export const responsePublicFns = [authorizationResponse] as const;

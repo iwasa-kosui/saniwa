@@ -1990,6 +1990,42 @@ func (r ConsentScreen) WriteKey(key *value.Key) {
 	key.Fields(r.Account, r.Scopes)
 }
 
+// LoginTarget は、LoginTargetAnyAccount、LoginTargetSuggested、LoginTargetRequired のどれかである。
+type LoginTarget interface {
+	value.Keyed
+	isLoginTarget()
+}
+
+// LoginTargetAnyAccount は、LoginTarget の構成子である。
+type LoginTargetAnyAccount struct{}
+
+func (LoginTargetAnyAccount) isLoginTarget() {}
+
+// WriteKey は、値の比較に使う表現を書き出す。
+func (LoginTargetAnyAccount) WriteKey(key *value.Key) {
+	key.Variant("AnyAccount")
+}
+
+// LoginTargetSuggested は、LoginTarget の構成子である。
+type LoginTargetSuggested struct{ Value AccountId }
+
+func (LoginTargetSuggested) isLoginTarget() {}
+
+// WriteKey は、値の比較に使う表現を書き出す。
+func (v LoginTargetSuggested) WriteKey(key *value.Key) {
+	key.Variant("Suggested", v.Value)
+}
+
+// LoginTargetRequired は、LoginTarget の構成子である。
+type LoginTargetRequired struct{ Value AccountId }
+
+func (LoginTargetRequired) isLoginTarget() {}
+
+// WriteKey は、値の比較に使う表現を書き出す。
+func (v LoginTargetRequired) WriteKey(key *value.Key) {
+	key.Variant("Required", v.Value)
+}
+
 // Screen は、ScreenCreate、ScreenSelectAccount、ScreenLogin、ScreenConsent のどれかである。
 type Screen interface {
 	value.Keyed
@@ -2017,7 +2053,7 @@ func (v ScreenSelectAccount) WriteKey(key *value.Key) {
 }
 
 // ScreenLogin は、Screen の構成子である。
-type ScreenLogin struct{ Value value.Option[AccountId] }
+type ScreenLogin struct{ Value LoginTarget }
 
 func (ScreenLogin) isScreen() {}
 
@@ -2482,13 +2518,14 @@ func (LoginActionOutcomeNotApplicable) WriteKey(key *value.Key) {
 }
 
 type ConsentActionInput struct {
-	Rid   RequestId
-	Actor BrowserId
+	Rid     RequestId
+	Actor   BrowserId
+	Account AccountId
 }
 
 // WriteKey は、値の比較に使う表現を書き出す。
 func (r ConsentActionInput) WriteKey(key *value.Key) {
-	key.Fields(r.Rid, r.Actor)
+	key.Fields(r.Rid, r.Actor, r.Account)
 }
 
 // ConsentActionOutcome は、ConsentActionOutcomeApplied、ConsentActionOutcomeRefused、ConsentActionOutcomeNotApplicable のどれかである。

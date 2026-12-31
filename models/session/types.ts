@@ -494,10 +494,11 @@ export const AuthorizationRedirect = defineRecord("AuthorizationRedirect", {
 export const PageReason = defineEnum("PageReason", ["UnknownClient", "MismatchedRedirectUri", "AlreadyCompleted", "UnknownRequest"]);
 export const ErrorPage = defineRecord("ErrorPage", { status: intT, reason: PageReason });
 export const ConsentScreen = defineRecord("ConsentScreen", { account: optionOf(AccountId), scopes: setOf(ScopeToken) });
+export const LoginTarget = defineSum("LoginTarget", { AnyAccount: unitT, Suggested: AccountId, Required: AccountId });
 export const Screen = defineSum("Screen", {
   Create: unitT,
   SelectAccount: setOf(AccountId),
-  Login: optionOf(AccountId),
+  Login: LoginTarget,
   Consent: ConsentScreen,
 });
 export const InteractionPage = defineRecord("InteractionPage", { client: ClientId, screen: Screen, refusal: optionOf(Refusal) });
@@ -592,6 +593,6 @@ export const allTypes = [
   Nonce, ServerUri, IdTokenClaims, ScopeParam, ScopeToken, ResponseTypeParam, ChallengeMethodParam, RequestObjectUse,
   ClientState, ErrorCode, HeaderValue, GrantTypeParam, MetadataValue, TokenError, AuthorizationResult, AuthorizationRedirect, ErrorPage,
   TokenParams, TokenRequest, TokenResponse, TokenErrorResponse, Endpoints, ProviderMetadata,
-  AuthorizationCode, AccessToken, BrowserSecret, SecretDigest, ClaimName, PageReason, ConsentScreen, Screen, InteractionPage, AuthorizationResponse, AuthorizationResponseInput, BearerError, PresentedToken, BearerParams, UserInfo, BearerErrorResponse, ClientLogin,
+  AuthorizationCode, AccessToken, BrowserSecret, SecretDigest, ClaimName, PageReason, ConsentScreen, LoginTarget, Screen, InteractionPage, AuthorizationResponse, AuthorizationResponseInput, BearerError, PresentedToken, BearerParams, UserInfo, BearerErrorResponse, ClientLogin,
   ...registrationKit.types,
 ] as const;

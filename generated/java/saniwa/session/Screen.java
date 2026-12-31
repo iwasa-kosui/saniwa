@@ -2,7 +2,6 @@
 package saniwa.session;
 
 import java.util.Objects;
-import saniwa.runtime.Option;
 import saniwa.runtime.ValueSet;
 
 public sealed interface Screen {
@@ -14,7 +13,7 @@ public sealed interface Screen {
     }
   }
 
-  record Login(Option<AccountId> value) implements Screen {
+  record Login(LoginTarget value) implements Screen {
     public Login {
       Objects.requireNonNull(value, "value");
     }

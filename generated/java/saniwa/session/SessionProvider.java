@@ -678,6 +678,22 @@ public final class SessionProvider {
     return Option.none();
   }
 
+  /** ログイン済みのアカウントのうち、選んでも id_token_hint と矛盾しないものを返す */
+  public ValueSet<AccountId> selectableAccounts(Option<AccountId> hint, ValueSet<AccountId> loggedIn) {
+    Valid.all(hint, loggedIn);
+    return switch (hint) {
+      case Option.Some(var hinted) -> {
+        // session/target/selectable-hinted: id_token_hint があれば、そのアカウントがログイン済みのときに限り、それだけを選択できる
+        if (loggedIn.contains(hinted)) {
+          yield ValueSet.of(hinted);
+        }
+        yield ValueSet.of();
+      }
+      // session/target/selectable-without-hint: id_token_hint が無ければ、ログイン済みのすべてのアカウントを選択できる
+      case Option.None() -> loggedIn;
+    };
+  }
+
   /** prompt=create が未実施か判定する */
   public boolean needsCreate(ValueSet<Prompt> prompts, ValueSet<Operation> done) {
     Valid.all(prompts, done);
@@ -690,12 +706,12 @@ public final class SessionProvider {
     ValueSet<Prompt> prompts,
     ValueSet<Operation> done,
     ValueSet<AccountId> pool,
-    ValueSet<AccountId> loggedIn
+    ValueSet<AccountId> selectable
   ) {
-    Valid.all(prompts, done, pool, loggedIn);
+    Valid.all(prompts, done, pool, selectable);
     return /* session/prompt-select-account/pending */ (prompts.contains(Prompt.SELECT_ACCOUNT)
       && !done.contains(Operation.SELECT_ACCOUNT)
-      && loggedIn.size() > 0L)
+      && selectable.size() > 0L)
       || /* session/prompt-select-account/ambiguous-target */ (pool.size() > 1L);
   }
 
@@ -837,7 +853,7 @@ public final class SessionProvider {
       return new Decision.NeedsOperation(Operation.CREATE);
     }
     // session/operation-order/select-account: create の次に select_account を判定する
-    if (needsSelect(prompts, done, pool, loggedIn)) {
+    if (needsSelect(prompts, done, pool, selectableAccounts(req.idTokenHint(), loggedIn))) {
       return new Decision.NeedsOperation(Operation.SELECT_ACCOUNT);
     }
     // session/operation-order/login: select_account の次に login を判定する
@@ -1200,26 +1216,38 @@ public final class SessionProvider {
     };
   }
 
-  /** 対象アカウントが、クライアントが求めた scope のすべてに、このリクエスト内で同意する */
-  public Result<Advance, Refusal> giveConsent(AuthRequest req, BrowserId actor, Context ctx, long now) {
-    Valid.all(req, actor, ctx, now);
+  /** 対象アカウントが、クライアントが求めた scope のすべてに、このリクエスト内で同意する。account には、同意画面に表示したアカウントを渡す */
+  public Result<Advance, Refusal> giveConsent(
+    AuthRequest req,
+    BrowserId actor,
+    AccountId account,
+    Context ctx,
+    long now
+  ) {
+    Valid.all(req, actor, account, ctx, now);
     return switch (acceptOperation(req, actor, ctx, now, Operation.CONSENT)) {
       case Result.Err(var refusal) -> Result.err(refusal);
       // session/consent/target-required: 対象アカウントが決まらないうちは、同意を受け付けない
       case Result.Ok(var pending) -> switch (soleCandidate(
         candidates(req.idTokenHint(), pending.selected(), ctx.session().keys())
       )) {
-        case Option.Some(var account) -> Result.ok(
-          settle(
-            req,
-            ctx.withConsents(
-              ctx.consents().union(req.scopes().map(scope -> new Consent(account, req.client(), scope)))
-            ),
-            account,
-            pending.done().union(ValueSet.of(Operation.CONSENT)),
-            pending.authenticated()
-          )
-        );
+        case Option.Some(var target) -> {
+          // session/consent/displayed-account: 同意画面に表示したアカウントが、現在の対象アカウントと異なれば、同意を受け付けない
+          if (!target.equals(account)) {
+            yield Result.err(Refusal.ACCOUNT_MISMATCH);
+          }
+          yield Result.ok(
+            settle(
+              req,
+              ctx.withConsents(
+                ctx.consents().union(req.scopes().map(scope -> new Consent(target, req.client(), scope)))
+              ),
+              target,
+              pending.done().union(ValueSet.of(Operation.CONSENT)),
+              pending.authenticated()
+            )
+          );
+        }
         case Option.None() -> Result.err(Refusal.NOT_NEXT_OPERATION);
       };
     };
@@ -1703,16 +1731,32 @@ public final class SessionProvider {
     return lifetime.seconds() > 0L && lifetime.seconds() <= 3600L;
   }
 
+  /** ログインの画面に、認証できるアカウントが決まっていれば必須として、ログイン済みが1つなら候補として渡す */
+  public LoginTarget loginTargetOf(Option<AccountId> hint, Option<AccountId> selected, ValueSet<AccountId> loggedIn) {
+    Valid.all(hint, selected, loggedIn);
+    // session/response/login-required-by-selection: 選択済みのアカウントがあれば、そのアカウントを必須とする
+    return switch (selected) {
+      case Option.Some(var chosen) -> new LoginTarget.Required(chosen);
+      // session/response/login-required-by-hint: 選択済みが無く id_token_hint があれば、そのアカウントを必須とする
+      case Option.None() -> switch (hint) {
+        case Option.Some(var hinted) -> new LoginTarget.Required(hinted);
+        // session/response/login-suggested: 必須のアカウントが無ければ、ログイン済みが1つのときはそのアカウントを候補とし、ほかは指定しない
+        case Option.None() -> switch (soleCandidate(loggedIn)) {
+          case Option.Some(var only) -> new LoginTarget.Suggested(only);
+          case Option.None() -> new LoginTarget.AnyAccount();
+        };
+      };
+    };
+  }
+
   /** 次に必要な操作の画面に、表示に必要な値だけを渡す */
   public Screen interactionScreen(Operation operation, AuthRequest req, PendingState pending, Context ctx) {
     Valid.all(operation, req, pending, ctx);
     // session/response/screen-values: 画面には、操作の種類ごとに、表示に必要な値だけを渡す
     return switch (operation) {
       case CREATE -> new Screen.Create();
-      case SELECT_ACCOUNT -> new Screen.SelectAccount(ctx.session().keys());
-      case LOGIN -> new Screen.Login(
-        soleCandidate(candidates(req.idTokenHint(), pending.selected(), ctx.session().keys()))
-      );
+      case SELECT_ACCOUNT -> new Screen.SelectAccount(selectableAccounts(req.idTokenHint(), ctx.session().keys()));
+      case LOGIN -> new Screen.Login(loginTargetOf(req.idTokenHint(), pending.selected(), ctx.session().keys()));
       case CONSENT -> new Screen.Consent(
         new ConsentScreen(
           soleCandidate(candidates(req.idTokenHint(), pending.selected(), ctx.session().keys())),
@@ -1880,7 +1924,7 @@ public final class SessionProvider {
       state.sessions().containsKey(req.browser()) ? state.sessions().get(req.browser()) : ValueMap.ofEntries(),
       state.consents()
     );
-    return switch (giveConsent(req, params.actor(), ctx, state.clock())) {
+    return switch (giveConsent(req, params.actor(), params.account(), ctx, state.clock())) {
       case Result.Ok(var advance) -> new ConsentActionOutcome.Applied(
         state.withRequests(state.requests().put(params.rid(), advance.request())).withSessions(
           state.sessions().put(req.browser(), advance.context().session())

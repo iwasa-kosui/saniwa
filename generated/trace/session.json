@@ -1,7 +1,7 @@
 {
   "format": "saniwa-trace/3",
   "module": "session",
-  "hash": "sha256:0e9b1b75cf1781c3810d3809cfbbbe92f3ba4f4cccaf2102a1126aeb32cacce4",
+  "hash": "sha256:bf5dc56e0b805172c10499ecf9c6ac4e631af63ed34c4d367b7605b421f06bde",
   "documents": [
     {
       "id": "oidc-core",
@@ -272,7 +272,8 @@
       "checkedByItems": false,
       "notApplied": null,
       "constraints": [
-        "session/hint/subject-mismatch"
+        "session/hint/subject-mismatch",
+        "session/target/selectable-hinted"
       ],
       "notCountedConstraints": [],
       "invariants": [
@@ -3020,13 +3021,16 @@
       ],
       "reaches": [],
       "mutants": [
+        "acceptOtherAccountConsent",
         "askCompletionEarly",
         "dropClientState",
         "hideAccountChoices",
+        "offerMismatchedAccounts",
         "redirectUntrusted",
         "redirectWith307",
         "revealIssuedCode",
         "showLoginForCreate",
+        "suggestRequiredAccount",
         "wrongResponseIssuer"
       ]
     },
@@ -3463,13 +3467,16 @@
       ],
       "reaches": [],
       "mutants": [
+        "acceptOtherAccountConsent",
         "askCompletionEarly",
         "dropClientState",
         "hideAccountChoices",
+        "offerMismatchedAccounts",
         "redirectUntrusted",
         "redirectWith307",
         "revealIssuedCode",
         "showLoginForCreate",
+        "suggestRequiredAccount",
         "wrongResponseIssuer"
       ]
     },
@@ -3747,14 +3754,17 @@
       ],
       "reaches": [],
       "mutants": [
+        "acceptOtherAccountConsent",
         "askCompletionEarly",
         "dropClientState",
         "hideAccountChoices",
         "looseRedirectMatch",
+        "offerMismatchedAccounts",
         "redirectUntrusted",
         "redirectWith307",
         "revealIssuedCode",
         "showLoginForCreate",
+        "suggestRequiredAccount",
         "wrongResponseIssuer"
       ]
     },
@@ -5703,13 +5713,16 @@
       ],
       "reaches": [],
       "mutants": [
+        "acceptOtherAccountConsent",
         "askCompletionEarly",
         "dropClientState",
         "hideAccountChoices",
+        "offerMismatchedAccounts",
         "redirectUntrusted",
         "redirectWith307",
         "revealIssuedCode",
         "showLoginForCreate",
+        "suggestRequiredAccount",
         "wrongResponseIssuer"
       ]
     },
@@ -6416,13 +6429,16 @@
       ],
       "reaches": [],
       "mutants": [
+        "acceptOtherAccountConsent",
         "askCompletionEarly",
         "dropClientState",
         "hideAccountChoices",
+        "offerMismatchedAccounts",
         "redirectUntrusted",
         "redirectWith307",
         "revealIssuedCode",
         "showLoginForCreate",
+        "suggestRequiredAccount",
         "wrongResponseIssuer"
       ]
     },
@@ -6451,13 +6467,16 @@
       ],
       "reaches": [],
       "mutants": [
+        "acceptOtherAccountConsent",
         "askCompletionEarly",
         "dropClientState",
         "hideAccountChoices",
+        "offerMismatchedAccounts",
         "redirectUntrusted",
         "redirectWith307",
         "revealIssuedCode",
         "showLoginForCreate",
+        "suggestRequiredAccount",
         "wrongResponseIssuer"
       ]
     }
@@ -6736,6 +6755,16 @@
       "invariants": []
     },
     {
+      "id": "saniwa/consent/displayed-account",
+      "title": "同意は、同意画面に表示したアカウントについてだけ受け付ける",
+      "reason": "同意画面を表示している間に、別のタブの操作で対象アカウントが替わることがある。表示したアカウントを確認せずに受け付けると、利用者があるアカウントについて与えた同意を、別のアカウントの同意として記録してしまう。saniwa は、表示したアカウントを同意の操作に含め、現在の対象と異なれば拒否すると決めた。拒否の応答には、現在の対象を示す新しい画面を返す。",
+      "relates": [],
+      "constraints": [
+        "session/consent/displayed-account"
+      ],
+      "invariants": []
+    },
+    {
       "id": "saniwa/consent/required-without-record",
       "title": "求められた scope のすべてに同意が無ければ、同意を必須とする",
       "reason": "同意が無ければ prompt が無くても同意を必須とする。prompt が無いときの同意の扱いは確認した節に見当たらないため、saniwa が決めた。同意は、アカウントとクライアントと scope の組で記録する。以前より広い範囲を求められたら、もう一度同意を求める。",
@@ -6880,7 +6909,8 @@
       "relates": [],
       "constraints": [
         "session/login/no-selection-any-account",
-        "session/login/selected-account"
+        "session/login/selected-account",
+        "session/response/login-required-by-selection"
       ],
       "invariants": []
     },
@@ -7038,7 +7068,8 @@
       "constraints": [
         "session/hint/absent-no-mismatch",
         "session/max-age/absent-keeps-prompts",
-        "session/max-age/absent-not-expired"
+        "session/max-age/absent-not-expired",
+        "session/target/selectable-without-hint"
       ],
       "invariants": []
     },
@@ -7515,6 +7546,7 @@
       "reason": "拒否の理由だけを返すと、組み込むアプリケーションは、次に何を表示するかを自分で判断することになる。別のタブの操作で次に必要な操作が変わると、表示中の画面から送った操作は拒否され、利用者はそのタブで先へ進めない。saniwa は、リクエストを開始したブラウザの操作には、拒否した場合でも、状態から決めた次の画面か、発行の完了の要求か、リクエストの結果を返すと決めた。画面に渡すのは、表示に必要な値だけにする。次の画面の操作を受け付けられるアカウントで実行すると、必要な操作が後の段階に進むか、完了か失敗になる。例外は、登録できるアカウントが残っていない prompt=create である。モデル検査で選べるアカウントは2個以下のため、すべてが登録済みの状態に到達する。この状態では、登録の画面から先へ進めず、利用者は操作を取り消すことになる。別のタブの操作や応答が割り込み続ける場合に、認可が必ず完了することまでは保証しない。",
       "relates": [],
       "constraints": [
+        "session/response/login-suggested",
         "session/response/next-step",
         "session/response/screen-values"
       ],
@@ -7647,8 +7679,10 @@
         "oidc-core/prompt-select-account/ask"
       ],
       "constraints": [
+        "session/response/login-required-by-hint",
         "session/target/candidates-hint-before-logged-in",
-        "session/target/candidates-selected-first"
+        "session/target/candidates-selected-first",
+        "session/target/selectable-hinted"
       ],
       "invariants": []
     },
@@ -8700,6 +8734,20 @@
         {
           "kind": "decision",
           "id": "saniwa/config/checked-at-start"
+        }
+      ]
+    },
+    {
+      "id": "session/consent/displayed-account",
+      "title": "同意画面に表示したアカウントが、現在の対象アカウントと異なれば、同意を受け付けない",
+      "kind": "condition",
+      "host": "関数 giveConsent",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/consent/displayed-account"
         }
       ]
     },
@@ -10812,7 +10860,7 @@
     },
     {
       "id": "session/prompt-select-account/pending",
-      "title": "prompt=select_account のリクエスト内の選択が未実施で、ログイン済みのアカウントがあるなら、選択を求める",
+      "title": "prompt=select_account のリクエスト内の選択が未実施で、選択できるアカウントがあるなら、選択を求める",
       "kind": "condition",
       "host": "関数 needsSelect",
       "applied": true,
@@ -11775,6 +11823,48 @@
       ]
     },
     {
+      "id": "session/response/login-required-by-hint",
+      "title": "選択済みが無く id_token_hint があれば、そのアカウントを必須とする",
+      "kind": "match",
+      "host": "関数 loginTargetOf",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/target/candidate-priority"
+        }
+      ]
+    },
+    {
+      "id": "session/response/login-required-by-selection",
+      "title": "選択済みのアカウントがあれば、そのアカウントを必須とする",
+      "kind": "match",
+      "host": "関数 loginTargetOf",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/login/selected-account-only"
+        }
+      ]
+    },
+    {
+      "id": "session/response/login-suggested",
+      "title": "必須のアカウントが無ければ、ログイン済みが1つのときはそのアカウントを候補とし、ほかは指定しない",
+      "kind": "match",
+      "host": "関数 loginTargetOf",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/response/next-step"
+        }
+      ]
+    },
+    {
       "id": "session/response/next-step",
       "title": "操作待ちなら、次に必要な操作の画面を返し、必要な操作が済んでいれば、発行の完了を求める",
       "kind": "match",
@@ -12421,6 +12511,40 @@
       ]
     },
     {
+      "id": "session/target/selectable-hinted",
+      "title": "id_token_hint があれば、そのアカウントがログイン済みのときに限り、それだけを選択できる",
+      "kind": "condition",
+      "host": "関数 selectableAccounts",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "oidc-core/auth-request/sub-positive-only",
+          "treatment": "partial",
+          "reason": "sub の指定は無く、id_token_hint の利用者を sub が指す利用者として扱う。"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/target/candidate-priority"
+        }
+      ]
+    },
+    {
+      "id": "session/target/selectable-without-hint",
+      "title": "id_token_hint が無ければ、ログイン済みのすべてのアカウントを選択できる",
+      "kind": "branch",
+      "host": "関数 selectableAccounts",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/parameter/absent-not-applied"
+        }
+      ]
+    },
+    {
       "id": "session/target/sole-candidate",
       "title": "対象アカウントは、候補がちょうど1つのときだけ決まる",
       "kind": "condition",
@@ -13052,13 +13176,16 @@
         }
       ],
       "mutants": [
+        "acceptOtherAccountConsent",
         "askCompletionEarly",
         "dropClientState",
         "hideAccountChoices",
+        "offerMismatchedAccounts",
         "redirectUntrusted",
         "redirectWith307",
         "revealIssuedCode",
         "showLoginForCreate",
+        "suggestRequiredAccount",
         "wrongResponseIssuer"
       ]
     },
@@ -14322,6 +14449,12 @@
       "summary": "scope に openid が無くても、リクエストを受け付ける"
     },
     {
+      "name": "acceptOtherAccountConsent",
+      "invariant": "authorizationResponseBound",
+      "invariantId": "session/invariant/authorization-response",
+      "summary": "表示したアカウントと異なる対象の同意を受け付ける"
+    },
+    {
       "name": "acceptPkceDowngrade",
       "invariant": "exchangeBound",
       "invariantId": "session/invariant/exchange-bound",
@@ -14568,6 +14701,12 @@
       "summary": "アクセストークンの期限を、設定した有効期間より1日長くする"
     },
     {
+      "name": "offerMismatchedAccounts",
+      "invariant": "authorizationResponseBound",
+      "invariantId": "session/invariant/authorization-response",
+      "summary": "選択の画面に、id_token_hint と異なるアカウントも出す"
+    },
+    {
       "name": "pendingForNone",
       "invariant": "nonePendingNever",
       "invariantId": "session/invariant/none-never-pending",
@@ -14704,6 +14843,12 @@
       "invariant": "stolenCodeUseless",
       "invariantId": "session/invariant/stolen-code-useless",
       "summary": "攻撃者が盗んだコードを、code_verifier を知らなくても交換できる"
+    },
+    {
+      "name": "suggestRequiredAccount",
+      "invariant": "authorizationResponseBound",
+      "invariantId": "session/invariant/authorization-response",
+      "summary": "必須のアカウントを、候補として渡す"
     },
     {
       "name": "webPortException",

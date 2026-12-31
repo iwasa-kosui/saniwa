@@ -721,6 +721,22 @@ func (p *Provider) SoleCandidate(pool value.Set[AccountId]) value.Option[Account
 	return value.None[AccountId]()
 }
 
+// SelectableAccounts: ログイン済みのアカウントのうち、選んでも id_token_hint と矛盾しないものを返す
+func (p *Provider) SelectableAccounts(
+	hint value.Option[AccountId],
+	loggedIn value.Set[AccountId],
+) value.Set[AccountId] {
+	if hinted, ok := hint.Get(); ok {
+		// session/target/selectable-hinted: id_token_hint があれば、そのアカウントがログイン済みのときに限り、それだけを選択できる
+		if loggedIn.Has(hinted) {
+			return value.SetOf(hinted)
+		}
+		return value.SetOf[AccountId]()
+	}
+	// session/target/selectable-without-hint: id_token_hint が無ければ、ログイン済みのすべてのアカウントを選択できる
+	return loggedIn
+}
+
 // NeedsCreate: prompt=create が未実施か判定する
 func (p *Provider) NeedsCreate(prompts value.Set[Prompt], done value.Set[Operation]) bool {
 	// session/prompt-create/pending: prompt=create のリクエスト内の登録が未実施なら、登録を求める
@@ -732,11 +748,11 @@ func (p *Provider) NeedsSelect(
 	prompts value.Set[Prompt],
 	done value.Set[Operation],
 	pool value.Set[AccountId],
-	loggedIn value.Set[AccountId],
+	selectable value.Set[AccountId],
 ) bool {
 	return /* session/prompt-select-account/pending */ (prompts.Has(PromptSelectAccount) &&
 		!done.Has(OperationSelectAccount) &&
-		loggedIn.Size().Greater(value.IntOf(0))) ||
+		selectable.Size().Greater(value.IntOf(0))) ||
 		/* session/prompt-select-account/ambiguous-target */ pool.Size().Greater(value.IntOf(1))
 }
 
@@ -869,7 +885,7 @@ func (p *Provider) NextOperation(req AuthRequest, pending PendingState, ctx Cont
 		return DecisionNeedsOperation{OperationCreate}
 	}
 	// session/operation-order/select-account: create の次に select_account を判定する
-	if p.NeedsSelect(prompts, done, pool, loggedIn) {
+	if p.NeedsSelect(prompts, done, pool, p.SelectableAccounts(req.IdTokenHint, loggedIn)) {
 		return DecisionNeedsOperation{OperationSelectAccount}
 	}
 	// session/operation-order/login: select_account の次に login を判定する
@@ -1239,10 +1255,11 @@ func (p *Provider) LoginAccount(
 	)
 }
 
-// GiveConsent: 対象アカウントが、クライアントが求めた scope のすべてに、このリクエスト内で同意する
+// GiveConsent: 対象アカウントが、クライアントが求めた scope のすべてに、このリクエスト内で同意する。account には、同意画面に表示したアカウントを渡す
 func (p *Provider) GiveConsent(
 	req AuthRequest,
 	actor BrowserId,
+	account AccountId,
 	ctx Context,
 	now value.Int,
 ) value.Result[Advance, Refusal] {
@@ -1251,18 +1268,22 @@ func (p *Provider) GiveConsent(
 		return value.Err[Advance](refusal)
 	}
 	// session/consent/target-required: 対象アカウントが決まらないうちは、同意を受け付けない
-	if account, ok := p.SoleCandidate(p.Candidates(req.IdTokenHint, pending.Selected, ctx.Session.Keys())).Get(); ok {
+	if target, ok := p.SoleCandidate(p.Candidates(req.IdTokenHint, pending.Selected, ctx.Session.Keys())).Get(); ok {
+		// session/consent/displayed-account: 同意画面に表示したアカウントが、現在の対象アカウントと異なれば、同意を受け付けない
+		if !value.Equal(target, account) {
+			return value.Err[Advance](RefusalAccountMismatch)
+		}
 		return value.Ok[Refusal](
 			p.Settle(
 				req,
 				ctx.WithConsents(
 					ctx.Consents.Union(
 						value.MapSet(req.Scopes, func(scope ScopeToken) Consent {
-							return Consent{Account: account, Client: req.Client, Scope: scope}
+							return Consent{Account: target, Client: req.Client, Scope: scope}
 						}),
 					),
 				),
-				account,
+				target,
 				pending.Done.Union(value.SetOf(OperationConsent)),
 				pending.Authenticated,
 			),
@@ -1820,6 +1841,27 @@ func (p *Provider) AccessTokenLifetimeAllowed(lifetime Duration) bool {
 	return lifetime.Seconds().Greater(value.IntOf(0)) && lifetime.Seconds().LessOrEqual(value.IntOf(3600))
 }
 
+// LoginTargetOf: ログインの画面に、認証できるアカウントが決まっていれば必須として、ログイン済みが1つなら候補として渡す
+func (p *Provider) LoginTargetOf(
+	hint value.Option[AccountId],
+	selected value.Option[AccountId],
+	loggedIn value.Set[AccountId],
+) LoginTarget {
+	// session/response/login-required-by-selection: 選択済みのアカウントがあれば、そのアカウントを必須とする
+	if chosen, ok := selected.Get(); ok {
+		return LoginTargetRequired{chosen}
+	}
+	// session/response/login-required-by-hint: 選択済みが無く id_token_hint があれば、そのアカウントを必須とする
+	if hinted, ok := hint.Get(); ok {
+		return LoginTargetRequired{hinted}
+	}
+	// session/response/login-suggested: 必須のアカウントが無ければ、ログイン済みが1つのときはそのアカウントを候補とし、ほかは指定しない
+	if only, ok := p.SoleCandidate(loggedIn).Get(); ok {
+		return LoginTargetSuggested{only}
+	}
+	return LoginTargetAnyAccount{}
+}
+
 // InteractionScreen: 次に必要な操作の画面に、表示に必要な値だけを渡す
 func (p *Provider) InteractionScreen(operation Operation, req AuthRequest, pending PendingState, ctx Context) Screen {
 	// session/response/screen-values: 画面には、操作の種類ごとに、表示に必要な値だけを渡す
@@ -1827,9 +1869,9 @@ func (p *Provider) InteractionScreen(operation Operation, req AuthRequest, pendi
 	case OperationCreate:
 		return ScreenCreate{}
 	case OperationSelectAccount:
-		return ScreenSelectAccount{ctx.Session.Keys()}
+		return ScreenSelectAccount{p.SelectableAccounts(req.IdTokenHint, ctx.Session.Keys())}
 	case OperationLogin:
-		return ScreenLogin{p.SoleCandidate(p.Candidates(req.IdTokenHint, pending.Selected, ctx.Session.Keys()))}
+		return ScreenLogin{p.LoginTargetOf(req.IdTokenHint, pending.Selected, ctx.Session.Keys())}
 	case OperationConsent:
 		return ScreenConsent{
 			ConsentScreen{
@@ -2028,7 +2070,7 @@ func (p *Provider) ConsentAction(state SessionState, params ConsentActionInput) 
 		}(),
 		Consents: state.Consents,
 	}
-	advance, error2, ok := p.GiveConsent(req, params.Actor, ctx, state.Clock).Get()
+	advance, error2, ok := p.GiveConsent(req, params.Actor, params.Account, ctx, state.Clock).Get()
 	if !ok {
 		return ConsentActionOutcomeRefused{error2}
 	}

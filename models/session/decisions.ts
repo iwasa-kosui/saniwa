@@ -757,6 +757,13 @@ export const fixedScreenForOtherBrowser = defineDecision({
     "リクエストの識別子を知る第三者に、リクエストの状態を知らせないためである。操作したブラウザがリクエストを開始したブラウザでなければ、状態を調べる前に、固定のエラー画面を返す。画面には、状態、アカウント、state、redirect_uri を含めない。存在しない識別子と同じ画面にするため、応答の内容からは、識別子の有無も区別できない。代わりに、Cookie を失った利用者にも、理由を示せない。",
 });
 
+export const displayedAccountConsent = defineDecision({
+  id: "saniwa/consent/displayed-account",
+  title: "同意は、同意画面に表示したアカウントについてだけ受け付ける",
+  reason:
+    "同意画面を表示している間に、別のタブの操作で対象アカウントが替わることがある。表示したアカウントを確認せずに受け付けると、利用者があるアカウントについて与えた同意を、別のアカウントの同意として記録してしまう。saniwa は、表示したアカウントを同意の操作に含め、現在の対象と異なれば拒否すると決めた。拒否の応答には、現在の対象を示す新しい画面を返す。",
+});
+
 export const decisions = [
   operationOrder,
   noCustomScheme,
@@ -848,4 +855,5 @@ export const decisions = [
   multipleTabs,
   nextStepAfterRefusal,
   fixedScreenForOtherBrowser,
+  displayedAccountConsent,
 ] as const;

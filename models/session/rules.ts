@@ -445,6 +445,33 @@ export const soleCandidate = fn1(
     ),
 );
 
+export const selectableAccounts = fn2(
+  spec("selectableAccounts", "ログイン済みのアカウントのうち、選んでも id_token_hint と矛盾しないものを返す"),
+  param("hint", optionOf(AccountId)),
+  param("loggedIn", setOf(AccountId)),
+  setOf(AccountId),
+  (hint, loggedIn) =>
+    matchOption(hint, {
+      Some: arm("hinted", (hinted) =>
+        ifElse(
+          constraint(
+            {
+              id: "session/target/selectable-hinted",
+              title: "id_token_hint があれば、そのアカウントがログイン済みのときに限り、それだけを選択できる",
+              basis: [partial(rq.coreSubPositiveOnly, hintAsSub), byDecision(dec.candidatePriority)],
+            },
+            loggedIn.contains(hinted),
+          ),
+          setLit(AccountId, hinted),
+          setLit(AccountId),
+        )),
+      None: because(
+        { id: "session/target/selectable-without-hint", title: "id_token_hint が無ければ、ログイン済みのすべてのアカウントを選択できる", basis: [byDecision(dec.absentParameter)] },
+        () => loggedIn,
+      ),
+    }),
+);
+
 export const needsCreate = fn2(
   spec("needsCreate", "prompt=create が未実施か判定する"),
   param("prompts", setOf(Prompt)),
@@ -471,18 +498,18 @@ export const needsSelect = fn4(
   param("prompts", setOf(Prompt)),
   param("done", setOf(Operation)),
   param("pool", setOf(AccountId)),
-  param("loggedIn", setOf(AccountId)),
+  param("selectable", setOf(AccountId)),
   boolT,
-  (prompts, done, pool, loggedIn) =>
+  (prompts, done, pool, selectable) =>
     constraint(
       {
         id: "session/prompt-select-account/pending",
-        title: "prompt=select_account のリクエスト内の選択が未実施で、ログイン済みのアカウントがあるなら、選択を求める",
+        title: "prompt=select_account のリクエスト内の選択が未実施で、選択できるアカウントがあるなら、選択を求める",
         basis: [stricter(rq.corePromptDisplaySelectAccount, "SHOULD を必ず適用する。")],
       },
       prompts.contains(Prompt.of("SelectAccount"))
         .and(done.contains(Operation.of("SelectAccount")).not())
-        .and(loggedIn.size().gt(int(0))),
+        .and(selectable.size().gt(int(0))),
     ).or(
       constraint(
         {
@@ -720,7 +747,7 @@ export const nextOperation = fn4(
       ifElse(
         constraint(
           { id: "session/operation-order/select-account", title: "create の次に select_account を判定する", basis: [byDecision(dec.operationOrder)] },
-          needsSelect.call(prompts, done, pool, loggedIn),
+          needsSelect.call(prompts, done, pool, selectableAccounts.call(req.get("idTokenHint"), loggedIn)),
         ),
         Decision.of("NeedsOperation", Operation.of("SelectAccount")),
       ifElse(
@@ -1198,32 +1225,44 @@ export const loginAccount = fn5(
     }),
 );
 
-export const giveConsent = fn4(
-  spec("giveConsent", "対象アカウントが、クライアントが求めた scope のすべてに、このリクエスト内で同意する"),
+export const giveConsent = fn5(
+  spec("giveConsent", "対象アカウントが、クライアントが求めた scope のすべてに、このリクエスト内で同意する。account には、同意画面に表示したアカウントを渡す"),
   param("req", AuthRequest),
   param("actor", BrowserId),
+  param("account", AccountId),
   param("ctx", Context),
   param("now", intT),
   resultOf(Advance, Refusal),
-  (req, actor, ctx, now) =>
+  (req, actor, account, ctx, now) =>
     matchResult(acceptOperation.call(req, actor, ctx, now, Operation.of("Consent")), {
       Err: arm("refusal", (refusal) => err(Advance, refusal)),
       Ok: arm("pending", (pending) =>
         matchOption(
           soleCandidate.call(candidates.call(req.get("idTokenHint"), pending.get("selected"), ctx.get("session").keys())),
           {
-            Some: arm("account", (account) =>
-              ok(
-                settle.call(
-                  req,
-                  ctx.with({
-                    consents: ctx.get("consents").union(req.get("scopes").map("scope", (scope) => Consent.make({ account, client: req.get("client"), scope }))),
-                  }),
-                  account,
-                  pending.get("done").union(setLit(Operation, Operation.of("Consent"))),
-                  pending.get("authenticated"),
+            Some: arm("target", (target) =>
+              ifElse(
+                constraint(
+                  {
+                    id: "session/consent/displayed-account",
+                    title: "同意画面に表示したアカウントが、現在の対象アカウントと異なれば、同意を受け付けない",
+                    basis: [byDecision(dec.displayedAccountConsent)],
+                  },
+                  target.neq(account),
                 ),
-                Refusal,
+                err(Advance, Refusal.of("AccountMismatch")),
+                ok(
+                  settle.call(
+                    req,
+                    ctx.with({
+                      consents: ctx.get("consents").union(req.get("scopes").map("scope", (scope) => Consent.make({ account: target, client: req.get("client"), scope }))),
+                    }),
+                    target,
+                    pending.get("done").union(setLit(Operation, Operation.of("Consent"))),
+                    pending.get("authenticated"),
+                  ),
+                  Refusal,
+                ),
               )),
             None: () => err(Advance, Refusal.of("NotNextOperation")),
           },
@@ -1708,7 +1747,7 @@ export const grantOf = fn4(
 
 export const ruleFns = [
   s256Challenge, codeLifetimeAllowed, ...secretFns, ...redirectUriFns, ...clientAuthFns, ...idTokenFns, ...parameterFns, checkDestination, promptOfToken, parsePrompt, hasPromptConflict, effectivePrompts,
-  hintMismatch, candidates, soleCandidate, needsCreate, needsSelect, promptedLogin, sessionMissing, expiredAuth,
+  hintMismatch, candidates, soleCandidate, selectableAccounts, needsCreate, needsSelect, promptedLogin, sessionMissing, expiredAuth,
   authenticatedInRequest, authStale, needsLogin, consentPrompted, consentMissing, needsConsent, nextOperation, errorFor, authTimeOf, authorize,
   startRequest, originMatches, acceptOperation, settle, authenticationFor, selectAccount, loginAccount, giveConsent, registerAccount,
   cancelRequest, completeRequest, logoutAccount, doneOf, authenticatedOf, eventsOf, issuanceOf, isUsed, replayDetected, clientMatches,
