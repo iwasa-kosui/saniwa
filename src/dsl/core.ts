@@ -2,10 +2,15 @@ import type {
   ActionBranch,
   ActionDef,
   ActionStep,
+  ActorActionDef,
+  ActorDecl,
+  ActorKind,
   Binding,
   Charset,
   ConfigRule,
   ConstDef,
+  Exchange,
+  ExposeDef,
   Expr,
   ExternContract,
   ExternDecl,
@@ -17,6 +22,7 @@ import type {
   MapEntry,
   MatchBranch,
   Module,
+  OperationDef,
   Param,
   ReachDef,
   ReachEvidence,
@@ -31,6 +37,7 @@ import type {
   VarDecl,
   VariantDecl,
 } from "../ir/ir.ts";
+import { expandActorAction, expandExposure } from "../ir/expand.ts";
 import { Ty } from "../ir/ir.ts";
 import { ConstraintId, ContractClauseId, DecisionId, DocumentId, Ident, IdValue, RequirementId, RuntimeKey, SectionRef, TypeName, VariantName, VectorFile } from "../ir/name.ts";
 import type { NameError } from "../ir/name.ts";
@@ -773,6 +780,15 @@ export class StateVar<D> extends X<D> {
 }
 export const stateVar = <D>(name: string, t: T<D>): StateVar<D> => new StateVar<D>({ name: ident(name), ty: t.ty }, t);
 
+export class ActorVar<D> extends X<D> {
+  readonly variable: VarDecl;
+  constructor(variable: VarDecl, t: RawT) {
+    super({ kind: "ref", name: variable.name }, t);
+    this.variable = variable;
+  }
+}
+export const actorVar = <D>(name: string, t: T<D>): ActorVar<D> => new ActorVar<D>({ name: ident(name), ty: t.ty }, t);
+
 export type ConstHandle<D> = X<D> & { readonly def: ConstDef };
 const constDef = (name: string, role: ConstDef["role"], t: RawT, value: Expr, spec?: ConstraintSpec): ConstDef => ({
   name: ident(name),
@@ -948,32 +964,145 @@ export const extern2 = <A, B, R>(s: ExternSpec, p1: P<A>, p2: P<B>, ret: T<R>): 
 };
 
 export type ActionBody = { readonly binds: readonly Binding[]; readonly steps: readonly ActionStep[] };
+export type PlainBody = ActionBody & { readonly exchange?: never; readonly reply?: never };
+export type ReplyBody<R> = ActionBody & { readonly reply: X<R>; readonly exchange?: never };
+export type SendBody = ActionBody & { readonly exchange: Exchange; readonly reply?: never };
 
-export const pick = <E>(name: string, from: X<SetD<E>>, k: (x: X<E>) => ActionBody): ActionBody => {
+const picking = <E, B extends ActionBody>(
+  name: string,
+  from: X<SetD<E>>,
+  origin: { readonly origin?: "generated" },
+  k: (x: X<E>) => B,
+): B => {
   const n = ident(name);
   const rest = k(new X<E>({ kind: "ref", name: n }, rawSet(from.t)));
-  return { binds: [{ kind: "pick", name: n, from: from.expr }, ...rest.binds], steps: rest.steps };
+  return { ...rest, binds: [{ kind: "pick", name: n, from: from.expr, ...origin }, ...rest.binds] };
 };
 
+export const pick = <E, B extends ActionBody>(name: string, from: X<SetD<E>>, k: (x: X<E>) => B): B => picking(name, from, {}, k);
+
 // 実装が乱数で作る識別子か秘密の値を選ぶ。検査では pick と同じに扱い、実装では呼び出し側が値を作る
-export const generated = <D extends IdD<string> | StrD<string>>(name: string, from: X<SetD<D>>, k: (x: X<D>) => ActionBody): ActionBody => {
-  const n = ident(name);
-  const rest = k(new X<D>({ kind: "ref", name: n }, rawSet(from.t)));
-  return { binds: [{ kind: "pick", name: n, from: from.expr, origin: "generated" }, ...rest.binds], steps: rest.steps };
-};
-export const bind = <A>(name: string, value: X<A>, k: (x: X<A>) => ActionBody): ActionBody => {
+export const generated = <D extends IdD<string> | StrD<string>, B extends ActionBody>(name: string, from: X<SetD<D>>, k: (x: X<D>) => B): B =>
+  picking(name, from, { origin: "generated" }, k);
+
+export const bind = <A, B extends ActionBody>(name: string, value: X<A>, k: (x: X<A>) => B): B => {
   const n = ident(name);
   const rest = k(new X<A>({ kind: "ref", name: n }, value.t));
-  return { binds: [{ kind: "let", name: n, value: value.expr }, ...rest.binds], steps: rest.steps };
+  return { ...rest, binds: [{ kind: "let", name: n, value: value.expr }, ...rest.binds] };
 };
 export const steps = (...s: readonly ActionStep[]): ActionBody => ({ binds: [], steps: s });
 
-export const guard = (cond: X<BoolD>): ActionStep => ({ kind: "require", cond: cond.expr });
-export const assign = <D>(v: StateVar<D>, value: X<NoInfer<D>>): ActionStep => ({
-  kind: "assign",
-  variable: v.decl.name,
-  value: value.expr,
+export const reply = <R>(response: X<R>, ...s: readonly ActionStep[]): ReplyBody<R> => ({ binds: [], steps: s, reply: response });
+
+export interface OperationHandle<Req, Res> {
+  readonly def: OperationDef;
+  readonly requestT: T<Req>;
+  readonly responseT: T<Res>;
+}
+
+const requestName = "request";
+
+export const operation = <Req, Res>(
+  name: string,
+  requestT: T<Req>,
+  responseT: T<Res>,
+  body: (request: X<Req>) => ReplyBody<Res>,
+  options: { readonly modelOnly?: string } = {},
+): OperationHandle<Req, Res> => {
+  const request = ident(requestName);
+  const result = body(new X<Req>({ kind: "ref", name: request }, requestT));
+  return {
+    def: {
+      name: ident(name),
+      request: { name: request, ty: requestT.ty },
+      response: responseT.ty,
+      binds: result.binds,
+      steps: result.steps,
+      reply: result.reply.expr,
+      ...(options.modelOnly === undefined ? {} : { modelOnly: options.modelOnly }),
+    },
+    requestT,
+    responseT,
+  };
+};
+
+export const send = <Req, Res>(
+  target: OperationHandle<Req, Res>,
+  request: X<NoInfer<Req>>,
+  binder: string,
+  receive: (response: X<Res>) => readonly ActionStep[],
+  ...own: readonly ActionStep[]
+): SendBody => {
+  const n = ident(binder);
+  const received = receive(new X<Res>({ kind: "ref", name: n }, target.responseT));
+  return { binds: [], steps: own, exchange: { operation: target.def.name, request: request.expr, binder: n, steps: received } };
+};
+
+type ActorVars = Readonly<Record<string, ActorVar<unknown>>>;
+
+export interface ActorHandle<V extends ActorVars> {
+  readonly def: ActorDecl;
+  readonly own: V;
+}
+
+export const actor = <V extends ActorVars>(
+  name: string,
+  options: {
+    readonly kind: ActorKind;
+    readonly vars: V;
+    readonly innate: readonly { readonly def: ConstDef }[];
+    readonly computes?: readonly { readonly name: Ident }[];
+  },
+): ActorHandle<V> => ({
+  def: {
+    name: ident(name),
+    kind: options.kind,
+    vars: Object.values(options.vars).map((v) => v.variable.name),
+    innate: options.innate.map((c) => c.def.name),
+    computes: (options.computes ?? []).map((f) => f.name),
+  },
+  own: options.vars,
 });
+
+export const actorAction = <V extends ActorVars>(
+  owner: ActorHandle<V>,
+  name: string,
+  summary: string,
+  body: (own: V) => PlainBody | SendBody,
+): ActorActionDef => {
+  const result = body(owner.own);
+  return {
+    actor: owner.def.name,
+    name: ident(name),
+    summary,
+    binds: result.binds,
+    steps: result.steps,
+    ...(result.exchange === undefined ? {} : { exchange: result.exchange }),
+  };
+};
+
+export const expose = <From extends ActorVars, To extends ActorVars>(
+  name: string,
+  from: ActorHandle<From>,
+  to: ActorHandle<To>,
+  spec: ConstraintSpec,
+  body: (source: From, destination: To) => PlainBody,
+): ExposeDef => {
+  const result = body(from.own, to.own);
+  return {
+    name: ident(name),
+    from: from.def.name,
+    to: to.def.name,
+    binds: result.binds,
+    steps: result.steps,
+    constraint: metaOf(spec),
+  };
+};
+
+export const guard = (cond: X<BoolD>): ActionStep => ({ kind: "require", cond: cond.expr });
+const assignment = (variable: Ident, value: Expr): ActionStep => ({ kind: "assign", variable, value });
+export const assign = <D>(v: StateVar<D>, value: X<NoInfer<D>>): ActionStep => assignment(v.decl.name, value.expr);
+export const assignOwn = <D>(v: ActorVar<D>, value: X<NoInfer<D>>): ActionStep => assignment(v.variable.name, value.expr);
 
 const buildStepBranches = (
   scrut: RawT,
@@ -1017,7 +1146,7 @@ export const stepMatchSum = <N extends string, V>(x: X<SumD<N, V>>, cases: StepS
   branches: buildStepBranches(x.t, cases),
 });
 
-export const action = (name: string, summary: string, body: ActionBody): ActionDef => ({
+export const action = (name: string, summary: string, body: PlainBody): ActionDef => ({
   name: ident(name),
   summary,
   binds: body.binds,
@@ -1025,9 +1154,10 @@ export const action = (name: string, summary: string, body: ActionBody): ActionD
 });
 
 // 攻撃者の動作を宣言する。検査では普通のアクションと同じに動き、実装には生成しない。攻撃者の知識も、検査だけに使う状態として扱う
-export const attackerAction = (name: string, summary: string, body: ActionBody): ActionDef => ({ ...action(name, summary, body), attacker: true });
+export const attackerAction = (name: string, summary: string, body: PlainBody): ActionDef => ({ ...action(name, summary, body), attacker: true });
 
-export const initial = <D>(v: StateVar<D>, value: X<NoInfer<D>>): ActionStep => assign(v, value);
+export const initial = <D>(v: StateVar<D> | ActorVar<D>, value: X<NoInfer<D>>): ActionStep =>
+  assignment(v instanceof StateVar ? v.decl.name : v.variable.name, value.expr);
 
 export const invariant = (name: string, spec: ConstraintSpec, formula: X<BoolD>): InvariantDef => ({
   name: ident(name),
@@ -1104,11 +1234,12 @@ export interface ScopeSpec {
   readonly name: string;
   readonly summary: string;
   readonly values: readonly ScopeValue[];
-  readonly actions: readonly ActionDef[];
+  readonly actions: readonly { readonly name: Ident }[];
   readonly invariants: readonly InvariantDef[];
   readonly reaches: readonly ReachDef[];
   readonly mutants: readonly string[];
   readonly excluded: readonly string[];
+  readonly knownViolations?: readonly { readonly invariant: { readonly name: Ident }; readonly reason: string }[];
 }
 
 export const defineScope = (s: ScopeSpec): ScopeDef => ({
@@ -1120,6 +1251,9 @@ export const defineScope = (s: ScopeSpec): ScopeDef => ({
   reaches: s.reaches.map((r) => r.name),
   mutants: s.mutants.map(ident),
   excluded: s.excluded,
+  ...(s.knownViolations === undefined
+    ? {}
+    : { knownViolations: s.knownViolations.map((k) => ({ invariant: k.invariant.name, reason: k.reason })) }),
 });
 
 export interface ModuleSpec {
@@ -1137,47 +1271,63 @@ export interface ModuleSpec {
   readonly ruleSets?: readonly { readonly ruleSet: RuleSetDef }[];
   readonly configRules?: readonly ConfigRule[];
   readonly vars: readonly { readonly decl: VarDecl }[];
-  readonly init: ActionBody;
+  readonly init: PlainBody;
   readonly actions: readonly ActionDef[];
   readonly invariants: readonly InvariantDef[];
   readonly reaches: readonly ReachDef[];
   readonly typeAbstractions: readonly TypeAbstraction[];
   readonly fnAbstractions: readonly FnAbstraction[];
   readonly scopes: readonly ScopeDef[];
+  readonly actors?: readonly { readonly def: ActorDecl; readonly own: ActorVars }[];
+  readonly operations?: readonly { readonly def: OperationDef }[];
+  readonly actorActions?: readonly ActorActionDef[];
+  readonly exposures?: readonly ExposeDef[];
 }
 
 // 設定値が満たす条件を宣言する
 export const configRule = <D>(value: ConstHandle<D>, fn: Fn1<D, BoolD>): ConfigRule => ({ const: value.def.name, fn: fn.name });
 
-export const defineModule = (s: ModuleSpec): Module => ({
-  name: ident(s.name),
-  documents: s.documents.map((d) => d.def),
-  requirements: s.requirements.map((r) => r.def),
-  decisions: s.decisions.map((d) => d.def),
-  unaddressed: s.unaddressed,
-  notApplied: s.notApplied,
-  types: s.types.map((t) => t.decl),
-  externs: s.externs.map((e) => e.decl),
-  consts: s.consts.map((c) => c.def),
-  fns: s.fns.map((f) => f.def),
-  publicFns: [...(s.publicFns ?? []).map((f) => f.name), ...(s.configRules ?? []).map((r) => r.fn)],
-  configRules: s.configRules ?? [],
-  ruleSets: (s.ruleSets ?? []).map((r) => r.ruleSet),
-  vars: s.vars.map((v) => v.decl),
-  init: {
-    binds: s.init.binds,
-    assigns: s.init.steps.map((step): InitAssign =>
-      step.kind === "assign"
-        ? { variable: step.variable, value: step.value }
-        : unreachable("init には代入だけを書けます")),
-  },
-  actions: s.actions,
-  invariants: s.invariants,
-  reaches: s.reaches,
-  typeAbstractions: s.typeAbstractions,
-  fnAbstractions: s.fnAbstractions,
-  scopes: s.scopes,
-});
+export const defineModule = (s: ModuleSpec): Module => {
+  const actors = s.actors ?? [];
+  const operations = (s.operations ?? []).map((o) => o.def);
+  const expanded = [
+    ...(s.actorActions ?? []).flatMap((a) => expandActorAction(a, operations) ?? []),
+    ...(s.exposures ?? []).map(expandExposure),
+  ];
+  return {
+    name: ident(s.name),
+    documents: s.documents.map((d) => d.def),
+    requirements: s.requirements.map((r) => r.def),
+    decisions: s.decisions.map((d) => d.def),
+    unaddressed: s.unaddressed,
+    notApplied: s.notApplied,
+    types: s.types.map((t) => t.decl),
+    externs: s.externs.map((e) => e.decl),
+    consts: s.consts.map((c) => c.def),
+    fns: s.fns.map((f) => f.def),
+    publicFns: [...(s.publicFns ?? []).map((f) => f.name), ...(s.configRules ?? []).map((r) => r.fn)],
+    configRules: s.configRules ?? [],
+    ruleSets: (s.ruleSets ?? []).map((r) => r.ruleSet),
+    vars: [...s.vars.map((v) => v.decl), ...actors.flatMap((a) => Object.values(a.own).map((v) => v.variable))],
+    init: {
+      binds: s.init.binds,
+      assigns: s.init.steps.map((step): InitAssign =>
+        step.kind === "assign"
+          ? { variable: step.variable, value: step.value }
+          : unreachable("init には代入だけを書けます")),
+    },
+    actions: [...s.actions, ...expanded],
+    invariants: s.invariants,
+    reaches: s.reaches,
+    typeAbstractions: s.typeAbstractions,
+    fnAbstractions: s.fnAbstractions,
+    scopes: s.scopes,
+    ...(s.actors === undefined ? {} : { actors: s.actors.map((a) => a.def) }),
+    ...(s.operations === undefined ? {} : { operations }),
+    ...(s.actorActions === undefined ? {} : { actorActions: s.actorActions }),
+    ...(s.exposures === undefined ? {} : { exposures: s.exposures }),
+  };
+};
 
 export interface FindingsFields<I extends string, M extends string> {
   readonly violations: SetD<EnumD<I, M>>;

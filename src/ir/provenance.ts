@@ -140,7 +140,8 @@ export type ConstraintKind =
   | "computation"
   | "typeAbstraction"
   | "fnAbstraction"
-  | "invariant";
+  | "invariant"
+  | "exposure";
 
 export type ConstraintMeta = {
   readonly id: ConstraintId;

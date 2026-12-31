@@ -1,5 +1,6 @@
-import type { ActionStep, Expr, Module, Ty } from "../../ir/ir.ts";
+import type { ActionDef, ActionStep, Expr, Module, Ty } from "../../ir/ir.ts";
 import type { Ident, TypeName } from "../../ir/name.ts";
+import { typesIn, typesOfExpr } from "../../ir/references.ts";
 import { walkExpr } from "../../ir/transform.ts";
 
 export type Reachable = {
@@ -31,8 +32,10 @@ const flowOfSteps = (steps: readonly ActionStep[]): Flow => {
   return { assigns, others };
 };
 
+export const isImplemented = (a: ActionDef): boolean => a.attacker !== true && a.actor === undefined;
+
 const flowOf = (m: Module): Flow => {
-  const actions = m.actions.filter((a) => a.attacker !== true);
+  const actions = m.actions.filter(isImplemented);
   const flows = actions.map((a) => flowOfSteps(a.steps));
   return {
     assigns: flows.flatMap((f) => f.assigns),
@@ -59,55 +62,6 @@ const historyVarsIn = (m: Module, flow: Flow): ReadonlySet<Ident> => {
   let changed = true;
   while (changed) changed = flow.assigns.filter((a) => !history.has(a.variable)).map((a) => keep(a.value)).some((x) => x);
   return history;
-};
-
-const typesIn = (t: Ty): readonly TypeName[] => {
-  switch (t.kind) {
-    case "bool":
-    case "int":
-      return [];
-    case "named":
-      return [t.name];
-    case "set":
-    case "list":
-      return typesIn(t.elem);
-    case "map":
-      return [...typesIn(t.key), ...typesIn(t.value)];
-    case "option":
-      return typesIn(t.inner);
-    case "result":
-      return [...typesIn(t.ok), ...typesIn(t.err)];
-  }
-};
-
-const typesOfExpr = (e: Expr): readonly TypeName[] => {
-  switch (e.kind) {
-    case "idLit":
-    case "enumLit":
-    case "strLit":
-    case "durationLit":
-    case "record":
-    case "variant":
-    case "representatives":
-      return [e.type];
-    case "some":
-    case "none":
-      return typesIn(e.inner);
-    case "ok":
-    case "err":
-      return [...typesIn(e.okTy), ...typesIn(e.errTy)];
-    case "match":
-      return typesIn(e.scrutineeTy);
-    case "setLit":
-    case "listLit":
-      return typesIn(e.elem);
-    case "split":
-      return [e.into];
-    case "mapLit":
-      return [...typesIn(e.key), ...typesIn(e.value)];
-    default:
-      return [];
-  }
 };
 
 export const historyVarsOf = (m: Module): ReadonlySet<Ident> => historyVarsIn(m, flowOf(m));

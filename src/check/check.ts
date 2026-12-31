@@ -1,5 +1,6 @@
 import type {
   ActionStep,
+  Binding,
   Charset,
   Expr,
   FnAbstraction,
@@ -10,6 +11,9 @@ import type {
 } from "../ir/ir.ts";
 import { Ty } from "../ir/ir.ts";
 import { Result } from "../result.ts";
+import { knownViolatedIn } from "../scope/known.ts";
+import { checkActors } from "./actors.ts";
+import { checkAttackerKnowledge } from "./attacker-knowledge.ts";
 import { analyzeJudgement } from "./judgement.ts";
 import { checkProvenance } from "./provenance.ts";
 import { checkRules } from "./rules.ts";
@@ -36,7 +40,10 @@ export type CheckErrorKind =
   | "invalidScope"
   | "invalidRule"
   | "storedSecret"
-  | "callOrder";
+  | "callOrder"
+  | "actorBoundary"
+  | "forgedValue"
+  | "invalidActor";
 
 export type CheckError = {
   readonly kind: CheckErrorKind;
@@ -661,11 +668,9 @@ export const check = (m: Module, options: CheckOptions = { coverage: true }): Re
     });
   };
 
-  for (const a of m.actions) {
-    const loc = `アクション ${a.name}`;
-    claim(a.name, "アクション");
-    let scope: Scope = new Map();
-    for (const b of a.binds) {
+  const bindScope = (binds: readonly Binding[], outer: Scope, loc: string): Scope => {
+    let scope = outer;
+    for (const b of binds) {
       if (overlapsOuter(b.name, scope)) fail("duplicateName", loc, overlapMessage(b.name));
       if (b.kind === "pick") {
         const ft = infer(b.from, scope, "state", loc, undefined);
@@ -676,7 +681,32 @@ export const check = (m: Module, options: CheckOptions = { coverage: true }): Re
         if (vt !== undefined) scope = new Map([...scope, [b.name, vt]]);
       }
     }
-    checkSteps(a.steps, scope, new Set(), loc);
+    return scope;
+  };
+
+  for (const a of m.actions) {
+    const loc = `アクション ${a.name}`;
+    claim(a.name, "アクション");
+    checkSteps(a.steps, bindScope(a.binds, new Map(), loc), new Set(), loc);
+  }
+
+  for (const o of m.operations ?? []) {
+    const loc = `操作 ${o.name}`;
+    validTy(o.request.ty, loc);
+    validTy(o.response, loc);
+    if (overlapsOuter(o.request.name, new Set())) fail("duplicateName", loc, overlapMessage(o.request.name));
+    const scope = bindScope(o.binds, new Map([[o.request.name, o.request.ty]]), loc);
+    checkSteps(o.steps, scope, new Set(), loc);
+    expect(infer(o.reply, scope, "state", loc, undefined), o.response, loc, "応答の式");
+    if (o.modelOnly !== undefined && o.modelOnly.trim() === "") fail("missingReason", loc, "modelOnly の理由がありません");
+  }
+  for (const a of m.actorActions ?? []) {
+    const { exchange } = a;
+    const operation = m.operations?.find((o) => o.name === exchange?.operation);
+    if (exchange === undefined || operation === undefined) continue;
+    const loc = `登場人物のアクション ${a.name}`;
+    const scope = bindScope(a.binds, new Map(), loc);
+    expect(infer(exchange.request, scope, "state", loc, undefined), operation.request.ty, loc, "要求の式");
   }
 
   for (const i of m.invariants) {
@@ -728,6 +758,18 @@ export const check = (m: Module, options: CheckOptions = { coverage: true }): Re
     if (sc.actions.length === 0) fail("invalidScope", loc, "有効にするアクションがありません");
     if (sc.invariants.length === 0) fail("invalidScope", loc, "対象の不変条件がありません");
     if (sc.reaches.length === 0) fail("invalidScope", loc, "到達確認がありません");
+    const known = sc.knownViolations ?? [];
+    if (new Set(known.map((k) => k.invariant)).size !== known.length) fail("invalidScope", loc, "既知の違反が重複しています");
+    for (const k of known) {
+      if (!sc.invariants.includes(k.invariant)) fail("invalidScope", loc, `不変条件 ${k.invariant} は、この検査範囲の対象ではありません`);
+      if (k.reason.trim() === "") fail("missingReason", loc, `不変条件 ${k.invariant} の既知の違反に理由がありません`);
+    }
+  }
+  for (const name of knownViolatedIn(m.scopes)) {
+    const controlled = m.scopes.some((sc) => sc.invariants.includes(name) && !knownViolatedIn([sc]).has(name));
+    if (!controlled) {
+      fail("invalidScope", `不変条件 ${name}`, "既知の違反としていますが、成立を確かめる対照の検査範囲がありません");
+    }
   }
 
   const abstractedTypes = new Set<string>();
@@ -780,6 +822,8 @@ export const check = (m: Module, options: CheckOptions = { coverage: true }): Re
     checkAbstraction(a);
   }
 
+  checkActors(m, fail);
+  checkAttackerKnowledge(m, fail);
   checkRules(m, fail);
   checkSecrets(m, fail);
   checkProvenance(m, fail, options.coverage);

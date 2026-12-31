@@ -153,6 +153,37 @@ export const rewriteModule = (m: Module, f: (e: Expr) => Expr): Module => ({
   invariants: m.invariants.map((i) => ({ ...i, formula: rewriteExpr(i.formula, f) })),
   reaches: m.reaches.map((r) => ({ ...r, formula: rewriteExpr(r.formula, f) })),
   fnAbstractions: m.fnAbstractions.map((a) => ({ ...a, body: rewriteExpr(a.body, f) })),
+  ...(m.operations === undefined
+    ? {}
+    : {
+        operations: m.operations.map((o) => ({
+          ...o,
+          binds: o.binds.map((b) => rewriteBinding(b, f)),
+          steps: o.steps.map((s) => rewriteStep(s, f)),
+          reply: rewriteExpr(o.reply, f),
+        })),
+      }),
+  ...(m.actorActions === undefined
+    ? {}
+    : {
+        actorActions: m.actorActions.map((a) => ({
+          ...a,
+          binds: a.binds.map((b) => rewriteBinding(b, f)),
+          steps: a.steps.map((s) => rewriteStep(s, f)),
+          ...(a.exchange === undefined
+            ? {}
+            : {
+                exchange: {
+                  ...a.exchange,
+                  request: rewriteExpr(a.exchange.request, f),
+                  steps: a.exchange.steps.map((s) => rewriteStep(s, f)),
+                },
+              }),
+        })),
+      }),
+  ...(m.exposures === undefined
+    ? {}
+    : { exposures: m.exposures.map((e) => ({ ...e, binds: e.binds.map((b) => rewriteBinding(b, f)), steps: e.steps.map((s) => rewriteStep(s, f)) })) }),
 });
 
 export const walkSteps = (steps: readonly ActionStep[], visit: (e: Expr) => void): void => {

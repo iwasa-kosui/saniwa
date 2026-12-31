@@ -1,5 +1,5 @@
 import { historyVarsOf } from "../emit/implementation/reachable.ts";
-import type { Module, Ty } from "../ir/ir.ts";
+import type { ActionDef, Module, Ty } from "../ir/ir.ts";
 import type { CheckErrorKind } from "./check.ts";
 
 type Fail = (kind: CheckErrorKind, location: string, message: string) => void;
@@ -40,12 +40,25 @@ const pathToSecret = (m: Module, root: Ty): string | undefined => {
   return visit(root, "");
 };
 
+const opSideOf = (m: Module): Module => ({
+  ...m,
+  actions: [
+    ...m.actions,
+    ...(m.operations ?? []).map((o): ActionDef => ({
+      name: o.name,
+      summary: "",
+      binds: [...o.binds, { kind: "let", name: o.request.name, value: o.reply }],
+      steps: o.steps,
+    })),
+  ],
+});
+
 /**
  * 秘密の値は、保存する状態にも設定にも置けない。保存した値を読まれても、認証に使えないようにする。
  * 検査だけに使う履歴と、検査で値を選ぶ定数は、実装に無いため対象にしない
  */
 export const checkSecrets = (m: Module, fail: Fail): void => {
-  const history = historyVarsOf(m);
+  const history = historyVarsOf(opSideOf(m));
   const advice = "秘密の値は、平文で保存できません。ダイジェストを保存してください";
   for (const v of m.vars) {
     if (history.has(v.name)) continue;

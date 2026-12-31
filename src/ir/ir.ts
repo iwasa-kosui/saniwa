@@ -199,8 +199,54 @@ export type ActionDef = {
   readonly summary: string;
   // 攻撃者の動作。検査だけに使い、実装には生成しない
   readonly attacker?: true;
+  readonly actor?: Ident;
   readonly binds: readonly Binding[];
   readonly steps: readonly ActionStep[];
+};
+
+export type ActorKind = "browser" | "client" | "attacker";
+
+export type ActorDecl = {
+  readonly name: Ident;
+  readonly kind: ActorKind;
+  readonly vars: readonly Ident[];
+  readonly innate: readonly Ident[];
+  readonly computes: readonly Ident[];
+};
+
+export type OperationDef = {
+  readonly name: Ident;
+  readonly request: Param;
+  readonly response: Ty;
+  readonly binds: readonly Binding[];
+  readonly steps: readonly ActionStep[];
+  readonly reply: Expr;
+  readonly modelOnly?: string;
+};
+
+export type Exchange = {
+  readonly operation: Ident;
+  readonly request: Expr;
+  readonly binder: Ident;
+  readonly steps: readonly ActionStep[];
+};
+
+export type ActorActionDef = {
+  readonly actor: Ident;
+  readonly name: Ident;
+  readonly summary: string;
+  readonly binds: readonly Binding[];
+  readonly steps: readonly ActionStep[];
+  readonly exchange?: Exchange;
+};
+
+export type ExposeDef = {
+  readonly name: Ident;
+  readonly from: Ident;
+  readonly to: Ident;
+  readonly binds: readonly Binding[];
+  readonly steps: readonly ActionStep[];
+  readonly constraint: ConstraintMeta;
 };
 
 export type InvariantDef = {
@@ -220,6 +266,8 @@ export type ReachDef = {
 
 export type ScopeValue = { readonly name: Ident; readonly value: Expr };
 
+export type KnownViolation = { readonly invariant: Ident; readonly reason: string };
+
 export type ScopeDef = {
   readonly name: Ident;
   readonly summary: string;
@@ -229,6 +277,7 @@ export type ScopeDef = {
   readonly reaches: readonly Ident[];
   readonly mutants: readonly Ident[];
   readonly excluded: readonly string[];
+  readonly knownViolations?: readonly KnownViolation[];
 };
 
 export type Representative = { readonly label: IdValue; readonly value: string };
@@ -300,6 +349,10 @@ export type Module = {
   readonly typeAbstractions: readonly TypeAbstraction[];
   readonly fnAbstractions: readonly FnAbstraction[];
   readonly scopes: readonly ScopeDef[];
+  readonly actors?: readonly ActorDecl[];
+  readonly operations?: readonly OperationDef[];
+  readonly actorActions?: readonly ActorActionDef[];
+  readonly exposures?: readonly ExposeDef[];
 };
 
 const boolTy: Ty = { kind: "bool" };

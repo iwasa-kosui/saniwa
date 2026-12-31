@@ -5,7 +5,7 @@ import { children, rewriteExpr, walkExpr, walkSteps } from "../../ir/transform.t
 import { Typer } from "../../cone/typer.ts";
 import type { TypeEnv } from "../../cone/typer.ts";
 import { Result } from "../../result.ts";
-import { historyVarsOf, reachableOf } from "./reachable.ts";
+import { historyVarsOf, isImplemented, reachableOf } from "./reachable.ts";
 
 export type LowerError = { readonly target: string; readonly reason: string };
 
@@ -213,6 +213,11 @@ export const lowerActions = (m: Module, options: LowerOptions): Result<Lowered, 
     const d = returns.kind === "named" ? m.types.find((t) => t.name === returns.name) : undefined;
     if (d?.kind !== "bytes" || d.length === undefined || d.length === 32) continue;
     errors.push({ target: `外部関数 ${x.name}`, reason: `std.sha256 の結果は32バイトですが、型 ${d.name} の長さは ${d.length} バイトです` });
+  }
+
+  for (const o of m.operations ?? []) {
+    if (o.modelOnly !== undefined) continue;
+    errors.push({ target: `操作 ${o.name}`, reason: "操作の実装への変換は、まだ対応していません。実装へ生成しない操作には、modelOnly に理由を指定してください" });
   }
 
   const externArg = (e: Expr | undefined, runtime: string): Expr | undefined =>
@@ -468,7 +473,7 @@ export const lowerActions = (m: Module, options: LowerOptions): Result<Lowered, 
     };
   };
 
-  const actions = m.actions.filter((a) => a.attacker !== true);
+  const actions = m.actions.filter(isImplemented);
   const operations = actions.filter((a) => !options.environment.includes(a.name)).map(lowerAction);
   const added: readonly TypeDecl[] =
     operations.length === 0 ? [] : [{ kind: "record", name: stateType, fields: stateVars }, ...operations.flatMap((o) => o.types)];

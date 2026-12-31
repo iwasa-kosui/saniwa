@@ -10,8 +10,10 @@ import type {
   TypeDecl,
 } from "../../ir/ir.ts";
 import type { BasisItem, ConstraintMeta } from "../../ir/provenance.ts";
+import type { Ident } from "../../ir/name.ts";
 import { walkExpr } from "../../ir/transform.ts";
 import { Result } from "../../result.ts";
+import { knownViolatedIn } from "../../scope/known.ts";
 
 export type GenerationError = { readonly target: string; readonly reason: string };
 
@@ -147,7 +149,11 @@ const typeNamesOfExpr = (e: Expr): readonly string[] => {
   }
 };
 
-export const emitQuint = (m: Module, header: readonly string[] = []): Result<QuintOutput, readonly GenerationError[]> => {
+export const emitQuint = (
+  m: Module,
+  header: readonly string[] = [],
+  knownViolated: ReadonlySet<Ident> = knownViolatedIn(m.scopes),
+): Result<QuintOutput, readonly GenerationError[]> => {
   const errors: GenerationError[] = [];
   const fail = (target: string, reason: string): void => {
     if (!errors.some((x) => x.target === target && x.reason === reason)) errors.push({ target, reason });
@@ -618,10 +624,14 @@ export const emitQuint = (m: Module, header: readonly string[] = []): Result<Qui
     line(1, `val ${i.name} = ${emitExpr(i.formula, 1)}`);
   }
   if (m.invariants.length > 0) {
+    const holding = m.invariants.filter((i) => !knownViolated.has(i.name));
     line(1, "");
-    line(1, "val allInvariants = and {");
-    for (const i of m.invariants) line(2, `${i.name},`);
-    line(1, "}");
+    if (holding.length === 0) line(1, "val allInvariants = true");
+    else {
+      line(1, "val allInvariants = and {");
+      for (const i of holding) line(2, `${i.name},`);
+      line(1, "}");
+    }
   }
   for (const r of m.reaches) {
     line(1, "");
@@ -756,6 +766,7 @@ const renderScopes = (m: Module): readonly string[] => {
     for (const v of sc.values) lines.push(`- ${v.name}: ${describeChoice(v.value, typeAbs)}`);
     lines.push(`- 有効なアクション: ${sc.actions.join("、")}`);
     lines.push(`- 対象の不変条件: ${sc.invariants.join("、")}`);
+    for (const k of sc.knownViolations ?? []) lines.push(`- 違反を期待する不変条件: ${k.invariant}。理由: ${k.reason}`);
     lines.push(`- 到達確認: ${sc.reaches.join("、")}`);
     lines.push(`- 変異: ${sc.mutants.length === 0 ? "なし" : sc.mutants.join("、")}`, "");
   }
@@ -782,6 +793,11 @@ const renderScopes = (m: Module): readonly string[] => {
   return lines;
 };
 
+const renderModelOnly = (m: Module): readonly string[] => {
+  const items = (m.operations ?? []).flatMap((o) => (o.modelOnly === undefined ? [] : [`- ${o.name}: ${o.modelOnly}`]));
+  return items.length === 0 ? [] : ["## 実装へ生成しない操作", "", ...items, ""];
+};
+
 const renderUnchecked = (m: Module, items: readonly UncheckedItem[]): string => {
   const lines: string[] = [`# ${m.name}: モデル検査から外れた内容`, ""];
   lines.push("Quint の検査は、次の抽象を前提にしている。抽象で置き換えた具体定義の内容は、モデル検査では確認していない。", "");
@@ -801,5 +817,6 @@ const renderUnchecked = (m: Module, items: readonly UncheckedItem[]): string => 
     lines.push("");
   }
   lines.push(...renderScopes(m));
+  lines.push(...renderModelOnly(m));
   return `${lines.join("\n").trimEnd()}\n`;
 };

@@ -11,6 +11,7 @@ import type { GenerationError, QuintOutput } from "./emit/quint/emit.ts";
 import type { Module, ScopeDef } from "./ir/ir.ts";
 import { Result } from "./result.ts";
 import { applyScope } from "./scope/apply.ts";
+import { knownViolatedIn } from "./scope/known.ts";
 
 export type ImplementationError = { readonly target: string; readonly reason: string };
 export type Emit = (m: Module) => Result<ReadonlyMap<string, string>, readonly ImplementationError[]>;
@@ -75,7 +76,7 @@ export const generateScopeQuints = (m: Module, scope: ScopeDef): Result<readonly
   if (!groups.ok) return Result.err({ stage: "cone", error: groups.error });
   const outputs: ScopeQuint[] = [];
   for (const [index, group] of groups.value.entries()) {
-    const emitted = emitQuint(group.reduction.module, headerOf(scope, group));
+    const emitted = emitQuint(group.reduction.module, headerOf(scope, group), knownViolatedIn([scope]));
     if (!emitted.ok) return Result.err({ stage: "emit", errors: emitted.error });
     outputs.push({ suffix: groupFileSuffix(index, groups.value.length), group, output: emitted.value });
   }
