@@ -691,6 +691,11 @@ describe("computes に挙げた関数の抽象が読む対応表", () => {
     rejects(using([lookup], false, (sid) => fixedChoice.at(sid), [fixedChoice]), "forgedValue", "登場人物のアクション forge", "検査用の定数 chosenTable は innate にありません");
   });
 
+  it("抽象の本体が、対応表を引いた後に対応表の全体を読むと拒否する", () => {
+    const body: Body = (sid) => ifElse(table.at(sid).eq(table.at(sid)).and(table.keys().contains(sid)), table.at(sid), table.at(sid));
+    rejects(using([lookup], false, body), "forgedValue", "登場人物のアクション forge", demand);
+  });
+
   it("抽象の本体の外で同じ定数を読むと拒否する", () => {
     rejects(using([lookup], true), "forgedValue", "登場人物のアクション forge", demand);
   });

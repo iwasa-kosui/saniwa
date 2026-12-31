@@ -49,13 +49,14 @@ export const checkAttackerKnowledge = (m: Module, fail: Fail): void => {
     const enteredWithTables = new Set<Ident>();
 
     const inspect = (root: Expr, bound: Bound, route: Route): void => {
-      const tables = new Set<Expr>();
+      let operand: Expr | undefined;
       walkScopedExpr(root, bound, (e, inner, yields) => {
+        const looksUp = operand === e;
+        operand = e.kind === "mapGet" && route.readsTables === true ? e.map : undefined;
         const type = literalType(e);
         const message = type === undefined ? undefined : route.literal(type, yields);
         if (message !== undefined) found.add(message);
-        if (e.kind === "mapGet" && route.readsTables === true) tables.add(e.map);
-        if (e.kind === "ref" && !inner.has(e.name) && !(tables.has(e) && isTable(e.name))) reachConst(e.name);
+        if (e.kind === "ref" && !inner.has(e.name) && !(looksUp && isTable(e.name))) reachConst(e.name);
         if (e.kind === "call") reachFn(e.fn, route.readsTables);
       });
     };
