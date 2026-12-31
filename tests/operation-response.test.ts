@@ -195,6 +195,19 @@ describe("応答の宣言", () => {
       matchOption(some(ItemId.lit("i2")), { Some: arm("chosen", shown), None: () => missing }),
       missing,
     )), "items.at(chosen)"],
+    ["別の Map のキーの集合を量化した本体", () => ifElse(
+      mapLit(ItemId, intT, [[ItemId.lit("i2"), int(1)]]).keys().exists("other", positive),
+      missing,
+      missing,
+    ), "items.at(other)"],
+    ["束縛した名前が Map の式の名前を隠す量化の本体", (id) => letIn("chosen", id, (chosen) => {
+      const picked = (key: IdX) => ifElse(key.eq(ItemId.lit("i2")), items, mapLit(ItemId, intT, []));
+      return ifElse(picked(chosen).keys().exists("chosen", (other) => picked(other).at(other).gt(int(0))), missing, missing);
+    }), "<if>.at(chosen)"],
+    ["mapPut で加えたキーと異なるキー", (id) => Page.of("Shown", items.put(ItemId.lit("i2"), int(1)).at(id)), "items.put(i2, 1).at(id)"],
+    ["mapLit に無いキー", (id) => Page.of("Shown", mapLit(ItemId, intT, [[ItemId.lit("i2"), int(1)]]).at(id)), "mapLit(i2: 1).at(id)"],
+    ["キーが分からない Map を mapBy で写した Map", (id) => Page.of("Shown", items.keys().mapBy("other", (other) => items.at(other)).at(id)),
+      "items.keys().mapBy(other, items.at(other)).at(id)"],
   ])("%sで、キーを確かめずに状態の Map を引くと失敗する", (_label, response, lookup) => {
     expect(reasonsOf(moduleOf(answering(response)))).toContain(`アクション touch: 応答の式が、キーの存在を確かめずに ${lookup} を引いています`);
   });
@@ -207,6 +220,12 @@ describe("応答の宣言", () => {
     ["or の右辺", (id) => ifElse(items.has(id).not().or(positive(id)), missing, missing)],
     ["implies の右辺", (id) => ifElse(items.has(id).implies(positive(id)), missing, missing)],
     ["内側の条件と match", (id) => ifElse(items.has(id), matchOption(some(items.at(id)), { Some: arm("found", (found) => Page.of("Shown", found)), None: () => missing }), missing)],
+    ["キーの集合の量化の本体", () => ifElse(items.keys().forall("other", positive), missing, missing)],
+    ["キーの集合の畳み込みの本体", () => Page.of("Shown", items.keys().fold(int(0), "total", "other", (total, other) => total.add(items.at(other))))],
+    ["キーの集合から mapBy で作る本体", (id) => ifElse(items.has(id), Page.of("Shown", items.keys().mapBy("other", (other) => items.at(other)).at(id)), missing)],
+    ["mapPut で同じキーを加えた直後", (id) => Page.of("Shown", items.put(id, int(1)).at(id))],
+    ["mapPut で別のキーを加えた、元の Map にキーがある位置", (id) => ifElse(items.has(id), Page.of("Shown", items.put(ItemId.lit("i2"), int(1)).at(id)), missing)],
+    ["mapLit にあるキー", () => Page.of("Shown", mapLit(ItemId, intT, [[ItemId.lit("i2"), int(1)]]).at(ItemId.lit("i2")))],
   ])("%sで状態の Map を引く応答は、キーが無くても評価に成功する", (_label, response) => {
     const r = lowerActions(moduleOf(answering(response)), { environment: [] });
     if (!r.ok) throw new Error(JSON.stringify(r.error));

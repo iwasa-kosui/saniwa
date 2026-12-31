@@ -69,6 +69,14 @@ const describeExpr = (e: Expr): string => {
       return `${describeExpr(e.target)}.${e.name}`;
     case "mapGet":
       return `${describeExpr(e.map)}.at(${describeExpr(e.key)})`;
+    case "mapPut":
+      return `${describeExpr(e.map)}.put(${describeExpr(e.key)}, ${describeExpr(e.value)})`;
+    case "mapLit":
+      return `mapLit(${e.entries.map((x) => `${describeExpr(x.key)}: ${describeExpr(x.value)}`).join(", ")})`;
+    case "mapBy":
+      return `${describeExpr(e.set)}.mapBy(${e.param}, ${describeExpr(e.body)})`;
+    case "mapKeys":
+      return `${describeExpr(e.map)}.keys()`;
     case "call":
       return `${e.fn}(${e.args.map(describeExpr).join(", ")})`;
     case "bool":
@@ -118,19 +126,35 @@ const presentWhen = (cond: Expr, holds: boolean): readonly PresentKey[] => {
   }
 };
 
+const presentIn = (map: Expr, key: Expr, present: readonly PresentKey[]): boolean => {
+  if (present.some((p) => same(p.map, map) && same(p.key, key))) return true;
+  switch (map.kind) {
+    case "mapPut":
+      return same(map.key, key) || presentIn(map.map, key, present);
+    case "mapLit":
+      return map.entries.some((x) => same(x.key, key));
+    case "mapBy":
+      return map.set.kind === "mapKeys" && presentIn(map.set.map, key, present);
+    default:
+      return false;
+  }
+};
+
+const mentions = (e: Expr, names: readonly Ident[]): boolean => {
+  let found = false;
+  walkExpr(e, (x) => {
+    if (x.kind === "ref" && names.includes(x.name)) found = true;
+  });
+  return found;
+};
+
 const uncheckedGets = (body: Expr): readonly MapGet[] => {
   const found: MapGet[] = [];
   const visit = (e: Expr, present: readonly PresentKey[]): void => {
-    const under = (inner: Expr, names: readonly Ident[]): void => {
-      const hidden = (x: Expr): boolean => {
-        let used = false;
-        walkExpr(x, (y) => {
-          if (y.kind === "ref" && names.includes(y.name)) used = true;
-        });
-        return used;
-      };
-      visit(inner, present.filter((p) => !hidden(p.map) && !hidden(p.key)));
-    };
+    const under = (inner: Expr, names: readonly Ident[], added: readonly PresentKey[] = []): void =>
+      visit(inner, [...present.filter((p) => !mentions(p.map, names) && !mentions(p.key, names)), ...added]);
+    const elementOf = (set: Expr, element: Ident, names: readonly Ident[]): readonly PresentKey[] =>
+      set.kind === "mapKeys" && !mentions(set.map, names) ? [{ map: set.map, key: ref(element) }] : [];
     const given = (inner: Expr, cond: Expr, holds: boolean): void => visit(inner, [...present, ...presentWhen(cond, holds)]);
     switch (e.kind) {
       case "if":
@@ -155,16 +179,20 @@ const uncheckedGets = (body: Expr): readonly MapGet[] => {
       case "quantify":
       case "mapBy":
         visit(e.set, present);
-        under(e.body, [e.param]);
+        under(e.body, [e.param], elementOf(e.set, e.param, [e.param]));
         return;
       case "fold":
+        visit(e.set, present);
+        visit(e.init, present);
+        under(e.body, [e.acc, e.param], elementOf(e.set, e.param, [e.acc, e.param]));
+        return;
       case "listFold":
-        visit(e.kind === "fold" ? e.set : e.list, present);
+        visit(e.list, present);
         visit(e.init, present);
         under(e.body, [e.acc, e.param]);
         return;
       default:
-        if (e.kind === "mapGet" && !present.some((p) => same(p.map, e.map) && same(p.key, e.key))) found.push(e);
+        if (e.kind === "mapGet" && !presentIn(e.map, e.key, present)) found.push(e);
         for (const c of children(e)) visit(c, present);
     }
   };
