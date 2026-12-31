@@ -1,7 +1,7 @@
 module session {
   // 検査範囲 redirectUriMatch: redirect_uri の照合。登録済みの URI との完全一致と、ネイティブクライアントのループバックでポートだけが異なる場合を許す。スキーム、ホスト、パスの違いと、web のクライアントのポートの違いは拒否する
   // 対象: 不変条件 redirectUriAllowed、webSecureScheme、portVariesOnlyForNativeLoopback、invalidDestinationNotRedirected。到達確認 reachCustomScheme
-  // 影響錐の縮約で除いた状態変数: accounts、tokens、events、cancellations、issuances、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、browserJar、browserTabs
+  // 影響錐の縮約で除いた状態変数: accounts、tokens、events、cancellations、issuances、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、browserJar、browserTabs、attackerKnownCookies、attackerCompletedCookies
   type AccountId = str
   type BrowserId = str
   type ClientId = str

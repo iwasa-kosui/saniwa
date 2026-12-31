@@ -1,7 +1,7 @@
 module session {
   // 検査範囲 promptCombination: 許される prompt の併用。login と consent、select_account と login、select_account と login と consent
   // 対象: 不変条件 loginPromptHonored、consentPromptHonored、selectPromptHonored、consentRequired。到達確認 reachLoginConsent、reachSelectLogin、reachSelectLoginConsent
-  // 影響錐の縮約で除いた状態変数: tokens、cancellations、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、browserJar、browserTabs
+  // 影響錐の縮約で除いた状態変数: tokens、cancellations、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、browserJar、browserTabs、attackerKnownCookies、attackerCompletedCookies
   type AccountId = str
   type BrowserId = str
   type ClientId = str

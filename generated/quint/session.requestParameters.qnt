@@ -1,7 +1,7 @@
 module session {
   // 検査範囲 requestParameters: 宛先と prompt 以外のパラメーターの検証。形式の誤りと重複、request と request_uri、response_type、scope、code_challenge_method を組み合わせる。深さは1とする
   // 対象: 不変条件 unsupportedParametersRejected、pkceEnforced、invalidDestinationNotRedirected。到達確認 reachPlainRejected、reachNonOidcRejected
-  // 影響錐の縮約で除いた状態変数: accounts、tokens、events、cancellations、issuances、grants、replayed、knownCodes、knownTokens、attackerGrants、clientLogins、browserJar、browserTabs
+  // 影響錐の縮約で除いた状態変数: accounts、tokens、events、cancellations、issuances、grants、replayed、knownCodes、knownTokens、attackerGrants、clientLogins、browserJar、browserTabs、attackerKnownCookies、attackerCompletedCookies
   type AccountId = str
   type BrowserId = str
   type ClientId = str

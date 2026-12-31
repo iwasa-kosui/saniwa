@@ -187,7 +187,14 @@ export const buildHarness = (dir: string, crate: string, conversions: string, pr
   return {
     log,
     run: (input, fault = 0, lazy = false) => {
-      const r = spawnSync(path.join(target, "debug", "harness"), [], { input: prelude + input, encoding: "utf8", maxBuffer: 2 ** 30, env: { ...process.env, SANIWA_FAULT: String(fault), SANIWA_LAZY: String(lazy) } });
+      // 入力をパイプで渡すと、プログラムが入力の終わりを受け取れずに停止することがある
+      const requests = path.join(dir, "requests.jsonl");
+      fs.writeFileSync(requests, prelude + input);
+      const stdin = fs.openSync(requests, "r");
+      const r = spawnSync(path.join(target, "debug", "harness"), [], {
+        stdio: [stdin, "pipe", "pipe"], encoding: "utf8", maxBuffer: 2 ** 30, env: { ...process.env, SANIWA_FAULT: String(fault), SANIWA_LAZY: String(lazy) },
+      });
+      fs.closeSync(stdin);
       if (r.error !== undefined) throw r.error;
       if (r.status !== 0) throw new Error(`試験用のプログラムが失敗しました (${r.status}): ${r.stderr.slice(0, 2000)}`);
       return r.stdout;

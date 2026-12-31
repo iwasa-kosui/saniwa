@@ -1,7 +1,7 @@
 {
   "format": "saniwa-trace/3",
   "module": "session",
-  "hash": "sha256:96c44914f44c45232c85f9638945bedaa9fff9d3bc785a470ff5d7e7443aa820",
+  "hash": "sha256:d852135e6d28fed2ba61f2a3ddeb4909ab8e750758c0a5c15c0e999f47c1e479",
   "documents": [
     {
       "id": "oidc-core",
@@ -6479,7 +6479,7 @@
     {
       "id": "saniwa/attacker/boundary",
       "title": "通信路の攻撃者と、ブラウザやサーバーを乗っ取る攻撃者は、モデルに入れない",
-      "reason": "通信路の攻撃者 (A2) は、TLS で防ぐ。エンドポイントを https に限り、Cookie に Secure と __Host- を付ける。認可リクエストを読む攻撃者 (A4) が知るのは code_challenge で、code_verifier は求められない。知った code_challenge を自分のリクエストに写すことは、攻撃者が選ぶリクエストに含まれる。保存先を読む攻撃者が得るのはダイジェストだけで、モデルのどの操作にも使えない。利用者の端末、OP のサーバー、署名の鍵を乗っ取る攻撃者には対策しない。",
+      "reason": "通信路の攻撃者 (A2) は、TLS で防ぐ。エンドポイントを https に限り、Cookie に Secure と __Host- を付けることを、組み込むアプリケーションに求める。saniwa の中核は、付いたことを確認できない。付いていない場合に Cookie を植え付けられる脅威は、別の設計判断 saniwa/attacker/planted-cookie で扱う。認可リクエストを読む攻撃者 (A4) が知るのは code_challenge で、code_verifier は求められない。知った code_challenge を自分のリクエストに写すことは、攻撃者が選ぶリクエストに含まれる。保存先を読む攻撃者が得るのはダイジェストだけで、モデルのどの操作にも使えない。利用者の端末、OP のサーバー、署名の鍵を乗っ取る攻撃者には対策しない。",
       "relates": [
         "rfc6749/access-token/confidential",
         "rfc9700/attacker/all-types"
@@ -6503,7 +6503,7 @@
     {
       "id": "saniwa/attacker/model",
       "title": "RFC 9700 の攻撃者を、知った値だけを使う主体としてモデルに入れる",
-      "reason": "攻撃者は、自分のブラウザとアカウントを持ち、登録済みのクライアントを1つ運用する (A1)。被害者のブラウザに、攻撃者が選んだ認可リクエストを開始させられる。認可応答を読み (A3)、発行されたアクセストークンを入手する (A5)。攻撃者がコードの交換と注入に使うのは、漏えいで知った認可コードと、自分の code_verifier と、自分の認証情報だけである。漏えいはいつでも起きるとし、どの値が漏れるかを制限しない。",
+      "reason": "攻撃者は、自分のブラウザとアカウントを持ち、登録済みのクライアントを1つ運用する (A1)。被害者のブラウザに、攻撃者が選んだ認可リクエストを開始させられる。認可応答を読み (A3)、発行されたアクセストークンを入手する (A5)。攻撃者がコードの交換と注入に使うのは、漏えいで知った認可コードと、自分の code_verifier と、自分の認証情報だけである。漏えいはいつでも起きるとし、認可コードとアクセストークンのどれが漏れるかを制限しない。ブラウザの Cookie の値は、漏えいの対象に含めない。Cookie を植え付ける能力は、別の設計判断 saniwa/attacker/planted-cookie で加える。",
       "relates": [
         "rfc9700/attacker/access-token",
         "rfc9700/attacker/all-types",
@@ -6515,6 +6515,18 @@
         "session/invariant/disclosure-limited",
         "session/invariant/injection-prevented",
         "session/invariant/stolen-code-useless"
+      ]
+    },
+    {
+      "id": "saniwa/attacker/planted-cookie",
+      "title": "攻撃者は、自分が知る Cookie を被害者のブラウザに植え付けられると想定する",
+      "reason": "攻撃者は、自分で認可を開始すると、OP が発行するブラウザの Cookie の値を知る。saniwa は、攻撃者がこの値を被害者のブラウザに保存させられると想定する。Cookie の名前と属性は、組み込むアプリケーションが決める。__Host- の接頭辞を持つ Cookie は、別のホストから設定できないため、植え付けが難しい。しかし saniwa の中核は、アプリケーションが接頭辞を付けたかを確認できない。このため saniwa の中核は、接頭辞を防御の前提にしない。アプリケーションに __Host- を求める設計判断 saniwa/attacker/boundary は、変えない。この能力は、設計判断 saniwa/attacker/model の攻撃者の能力に加える。攻撃者は、被害者のブラウザに認可リクエストを開始させることと、植え付けを組み合わせられる。植え付けの能力には、被害者の Cookie の値を読むことを含めない。モデルは、Cookie の値とそのダイジェストを区別しない。このため、保存先を読む攻撃者は、このモデルでは検査しない。実際の構成で植え付けがどの程度起きるかは、確認していない。",
+      "relates": [],
+      "constraints": [
+        "session/exposure/planted-cookie"
+      ],
+      "invariants": [
+        "session/invariant/attacker-cookie-without-victim-login"
       ]
     },
     {
@@ -9038,6 +9050,20 @@
           "kind": "requirement",
           "id": "rfc9700/pkce/support",
           "treatment": "asRequired"
+        }
+      ]
+    },
+    {
+      "id": "session/exposure/planted-cookie",
+      "title": "攻撃者が、知っている Cookie を被害者のブラウザに植え付ける",
+      "kind": "exposure",
+      "host": "露出 plantCookie",
+      "applied": false,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/attacker/planted-cookie"
         }
       ]
     },
@@ -12836,6 +12862,26 @@
   ],
   "invariants": [
     {
+      "id": "session/invariant/attacker-cookie-without-victim-login",
+      "name": "attackerCookieNeverSignsInVictim",
+      "title": "攻撃者が知っているどの Cookie も、被害者がログインしたセッションを指さない。攻撃者自身のアカウントでのログインは数えない",
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/attacker/planted-cookie"
+        }
+      ],
+      "mutants": [
+        "shareBrowserIdentity"
+      ],
+      "knownViolations": [
+        {
+          "scope": "plantedCookie",
+          "reason": "ログインしても BrowserId を替えないため、攻撃者が知っている Cookie が、被害者のログインしたセッションを指す"
+        }
+      ]
+    },
+    {
       "id": "session/invariant/authorization-response",
       "name": "authorizationResponseBound",
       "title": "リダイレクトの応答は、登録と一致した宛先に HTTP 303 で返し、発行者と、リクエストと同じ state と、コードかエラーの一方を持つ。返すコードは、そのリクエストに発行したものである。宛先を信頼できない失敗は、リダイレクトしない",
@@ -14375,6 +14421,12 @@
       "invariant": "authorizationResponseBound",
       "invariantId": "session/invariant/authorization-response",
       "summary": "別のリクエストに発行したコードを、認可応答で返す"
+    },
+    {
+      "name": "shareBrowserIdentity",
+      "invariant": "attackerCookieNeverSignsInVictim",
+      "invariantId": "session/invariant/attacker-cookie-without-victim-login",
+      "summary": "ブラウザを区別せず、すべての認可リクエストを同じブラウザの識別子に結び付け、どのブラウザの操作も受け付ける"
     },
     {
       "name": "skipClientAuthentication",

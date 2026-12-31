@@ -1,7 +1,7 @@
 module session {
   // 検査範囲 tabsSharingCookie: 発行済みの Cookie があるブラウザの2つのタブ。片方のタブのログインで、もう片方のタブの次に必要な操作が変わる
-  // 対象: 不変条件 noStuckTab。到達確認 reachTabCompleted、reachTwoTabsCompleted
-  // 影響錐の縮約で除いた状態変数: tokens、events、cancellations、issuances、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins
+  // 対象: 不変条件 noStuckTab、consentRequired。到達確認 reachTabCompleted、reachTwoTabsCompleted
+  // 影響錐の縮約で除いた状態変数: tokens、events、cancellations、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、attackerKnownCookies、attackerCompletedCookies
   type AccountId = str
   type BrowserId = str
   type ClientId = str
@@ -25,12 +25,13 @@ module session {
   type Consent = { account: AccountId, client: ClientId, scope: ScopeToken }
   type AuthRequest = { browser: BrowserId, client: ClientId, scopes: Set[ScopeToken], prompts: Set[Prompt], maxAge: Option_Duration, idTokenHint: Option_AccountId, state: RequestState }
   type StartParams = { browser: BrowserId, client: ClientId, redirectUri: RedirectUri, prompt: PromptParam, maxAge: Option_Duration, idTokenHint: Option_AccountId, codeChallenge: Option_CodeChallenge, challengeMethod: ChallengeMethodParam, responseType: ResponseTypeParam, scope: ScopeParam, requestObject: RequestObjectUse, malformed: bool }
-  type Code = { present: bool }
+  type Code = { account: AccountId }
   type Context = { accounts: Set[AccountId], session: (AccountId -> int), consents: Set[Consent] }
   type Advance = { context: Context, request: AuthRequest }
   type Started = { request: AuthRequest, code: Option_Code }
   type Decision = | Decision_NeedsOperation(Operation) | Decision_Ready(AccountId)
   type Authorization = | Authorization_Waiting(PendingState) | Authorization_Granted(Code) | Authorization_Rejected(Failure)
+  type Issuance = { request: RequestId, account: AccountId }
   type ApplicationType = | ApplicationType_Web | ApplicationType_Native
   type UriError = | UriError_Unparseable | UriError_PercentEncodedHost | UriError_NotLowercase | UriError_TrailingDotHost | UriError_MissingHost
   type UriScheme = str
@@ -438,7 +439,7 @@ module session {
   //   出典: oidc-core/authenticate/prompt-none-no-interaction OpenID Connect Core 1.0 3.1.2.3 (MUST NOT)
   //   出典: oidc-core/prompt-none/error-sentence OpenID Connect Core 1.0 3.1.2.1 (語なし)
   pure def authorize(req: AuthRequest, pending: PendingState, ctx: Context, now: int): Authorization = match nextOperation(req, pending, ctx, now) {
-    | Decision_Ready(account) => Authorization_Granted({ present: true })
+    | Decision_Ready(account) => Authorization_Granted({ account: account })
     | Decision_NeedsOperation(operation) => if (req.prompts.contains(Prompt_None)) Authorization_Rejected(Failure_Redirected(errorFor(operation))) else Authorization_Waiting(pending)
   }
   
@@ -551,12 +552,23 @@ module session {
     | RequestState_Failed(_) => Result_Started_Refusal_Err(Refusal_NotPending)
   }
   
+  // リクエストの状態から、リクエスト内の認証の記録を取り出す
+  pure def authenticatedOf(state: RequestState): Option_Authentication = match state {
+    | RequestState_Pending(pending) => pending.authenticated
+    | RequestState_Issued(_) => Option_Authentication_None
+    | RequestState_Failed(_) => Option_Authentication_None
+  }
+  
+  // コードの発行を検査用の履歴として記録する。発行時点でログインしていたかと、リクエスト内の認証の時刻も記録する
+  pure def issuanceOf(request: RequestId, code: Code, codeId: CodeId, session: (AccountId -> int), now: int, authenticated: Option_Authentication): Issuance = { request: request, account: code.account }
+  
   var accounts: Set[AccountId]
   var sessions: (BrowserId -> (AccountId -> int))
   var consents: Set[Consent]
   var requests: (RequestId -> AuthRequest)
   var codes: (CodeId -> Code)
   var clock: int
+  var issuances: Set[Issuance]
   var settings: OpSettings
   var browserJar: Option_BrowserId
   var browserTabs: (TabId -> TabState)
@@ -572,6 +584,7 @@ module session {
       requests' = Map(),
       codes' = Map(),
       clock' = 0,
+      issuances' = Set(),
       settings' = { pkce: pkce },
       browserJar' = initialCookie,
       browserTabs' = tabIds.mapBy(tab => TabState_Unopened),
@@ -630,6 +643,7 @@ module session {
         | Option_Code_Some(code) => all {
           not(codes.keys().contains(codeId)),
           codes' = codes.put(codeId, code),
+          issuances' = issuances.union(Set(issuanceOf(rid, code, codeId, ctx.session, clock, Option_Authentication_None))),
           browserTabs' = browserTabs.put(tab, TabState_Awaiting(response)),
           accounts' = accounts,
           sessions' = sessions,
@@ -645,6 +659,7 @@ module session {
           consents' = consents,
           codes' = codes,
           clock' = clock,
+          issuances' = issuances,
           settings' = settings,
           browserJar' = browserJar,
         }
@@ -673,6 +688,7 @@ module session {
           requests' = requests,
           codes' = codes,
           clock' = clock,
+          issuances' = issuances,
           settings' = settings,
         }
         | TabState_Unopened => all {
@@ -683,6 +699,7 @@ module session {
           requests' = requests,
           codes' = codes,
           clock' = clock,
+          issuances' = issuances,
           settings' = settings,
           browserJar' = browserJar,
           browserTabs' = browserTabs,
@@ -695,6 +712,7 @@ module session {
           requests' = requests,
           codes' = codes,
           clock' = clock,
+          issuances' = issuances,
           settings' = settings,
           browserJar' = browserJar,
           browserTabs' = browserTabs,
@@ -707,6 +725,7 @@ module session {
           requests' = requests,
           codes' = codes,
           clock' = clock,
+          issuances' = issuances,
           settings' = settings,
           browserJar' = browserJar,
           browserTabs' = browserTabs,
@@ -719,6 +738,7 @@ module session {
           requests' = requests,
           codes' = codes,
           clock' = clock,
+          issuances' = issuances,
           settings' = settings,
           browserJar' = browserJar,
           browserTabs' = browserTabs,
@@ -777,6 +797,7 @@ module session {
                   consents' = advance.context.consents,
                   accounts' = advance.context.accounts,
                   codes' = codes.put(codeId, code),
+                  issuances' = issuances.union(Set(issuanceOf(request.request, code, codeId, advance.context.session, clock, authenticatedOf(advance.request.state)))),
                   browserTabs' = browserTabs.put(tab, TabState_Awaiting(response)),
                   clock' = clock,
                   settings' = settings,
@@ -791,6 +812,7 @@ module session {
                   requests' = requests,
                   codes' = codes,
                   clock' = clock,
+                  issuances' = issuances,
                   settings' = settings,
                   browserJar' = browserJar,
                 }
@@ -804,6 +826,7 @@ module session {
               browserTabs' = browserTabs.put(tab, TabState_Awaiting(response)),
               codes' = codes,
               clock' = clock,
+              issuances' = issuances,
               settings' = settings,
               browserJar' = browserJar,
             }
@@ -817,6 +840,7 @@ module session {
           requests' = requests,
           codes' = codes,
           clock' = clock,
+          issuances' = issuances,
           settings' = settings,
           browserJar' = browserJar,
         }
@@ -873,6 +897,7 @@ module session {
                   consents' = advance.context.consents,
                   accounts' = advance.context.accounts,
                   codes' = codes.put(codeId, code),
+                  issuances' = issuances.union(Set(issuanceOf(request.request, code, codeId, advance.context.session, clock, authenticatedOf(advance.request.state)))),
                   browserTabs' = browserTabs.put(tab, TabState_Awaiting(response)),
                   clock' = clock,
                   settings' = settings,
@@ -887,6 +912,7 @@ module session {
                   requests' = requests,
                   codes' = codes,
                   clock' = clock,
+                  issuances' = issuances,
                   settings' = settings,
                   browserJar' = browserJar,
                 }
@@ -900,6 +926,7 @@ module session {
               browserTabs' = browserTabs.put(tab, TabState_Awaiting(response)),
               codes' = codes,
               clock' = clock,
+              issuances' = issuances,
               settings' = settings,
               browserJar' = browserJar,
             }
@@ -913,6 +940,7 @@ module session {
           requests' = requests,
           codes' = codes,
           clock' = clock,
+          issuances' = issuances,
           settings' = settings,
           browserJar' = browserJar,
         }
@@ -927,6 +955,10 @@ module session {
     consentTab,
   }
   
+  // 制約 session/invariant/consent-required: 必要な同意なしにコードを発行しない。求められた scope のすべてに、発行したアカウントとクライアントの組の同意が記録されている
+  //   出典: saniwa/consent/required-without-record 設計判断
+  val consentRequired = issuances.forall(issuance => requests.get(issuance.request).scopes.forall(scope => consents.contains({ account: issuance.account, client: requests.get(issuance.request).client, scope: scope })))
+  
   // 制約 session/invariant/no-stuck-tab: 利用者が複数のタブで認可を進めても、どのタブも、操作を拒否されて次の行動が無い状態にならない
   //   出典: saniwa/browser/multiple-tabs 設計判断
   val noStuckTab = tabIds.forall(tab => match browserTabs.get(tab) {
@@ -937,7 +969,9 @@ module session {
     | TabState_Stuck(_) => false
   })
   
-  val allInvariants = true
+  val allInvariants = and {
+    consentRequired,
+  }
   
   // 1つのタブの認可が完了する
   val reachTabCompleted = tabIds.exists(tab => (browserTabs.get(tab) == TabState_Completed))
