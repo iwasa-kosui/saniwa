@@ -266,12 +266,12 @@ func (v Digest) WriteKey(key *value.Key) {
 	v.bytes.WriteKey(key)
 }
 
-// session/duration/range: 期間は0秒以上86400秒以下である
+// session/duration/range: 期間は、0秒以上 2^53−1 秒以下の整数である
 type Duration struct{ seconds value.Int }
 
 // ParseDuration は、制約に反する秒数をエラーにする。
 func ParseDuration(input int64) (Duration, error) {
-	parsed, err := value.ParseSeconds("Duration", input, value.MinSeconds(0), value.MaxSeconds(86400))
+	parsed, err := value.ParseSeconds("Duration", input, value.MinSeconds(0))
 	return Duration{parsed}, err
 }
 

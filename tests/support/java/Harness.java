@@ -464,6 +464,9 @@ public final class Harness {
       Duration minute = Duration.of(60);
       for (long seconds : new long[] {1, 3600}) startsWith("アクセストークンの有効期間 " + seconds, "起動した", withLifetimes(minute, Duration.of(seconds)));
       for (long seconds : new long[] {0, 3601}) startsWith("アクセストークンの有効期間 " + seconds, tokenLifetime, withLifetimes(minute, Duration.of(seconds)));
+      String idTokenLifetime = "設定 idTokenLifetime が条件に反しています";
+      for (long seconds : new long[] {1, 86400}) startsWith("ID Token の有効期間 " + seconds, "起動した", withIdTokenLifetime(valid, Duration.of(seconds)));
+      for (long seconds : new long[] {0, 86401}) startsWith("ID Token の有効期間 " + seconds, idTokenLifetime, withIdTokenLifetime(valid, Duration.of(seconds)));
       String clients = "設定 registeredClients が条件に反しています";
       startsWith("適合するクライアント", "起動した", withClient(valid, "https://other.example/callback"));
       startsWith("フラグメントを持つ redirect_uri", clients, withClient(valid, "https://other.example/callback#x"));
@@ -479,6 +482,10 @@ public final class Harness {
     private static Config withLifetimes(Duration codeLifetime, Duration accessTokenLifetime) {
       Config checked = Config.forModelChecking();
       return new Config(codeLifetime, accessTokenLifetime, checked.issuer(), checked.idTokenLifetime(), checked.registeredClients(), checked.endpoints());
+    }
+
+    private static Config withIdTokenLifetime(Config config, Duration idTokenLifetime) {
+      return new Config(config.codeLifetime(), config.accessTokenLifetime(), config.issuer(), idTokenLifetime, config.registeredClients(), config.endpoints());
     }
 
     private static Config withClient(Config config, String uri) {

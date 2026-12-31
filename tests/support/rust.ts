@@ -104,7 +104,7 @@ export const conversionsOf = (m: Module, o: HarnessOptions): string => {
     "use crate::{Json, Table, Wire, hex, quoted, run, tagged};\nuse saniwa_session::runtime::{ConfigError, Int, Map, Set};\nuse saniwa_session::session::*;\n",
     ...types.map(conversion),
     `impl Externs for Table {\n${externs.join("\n")}}\n`,
-    "pub fn rules(table: Table) -> Result<Rules<Table>, ConfigError> {\n    Rules::new(table, Config::model_checking())\n}\n",
+    "pub fn rules(table: Table) -> Result<Rules<Table>, ConfigError> {\n    let mut config = Config::model_checking();\n    if let Ok(seconds) = std::env::var(\"SANIWA_ID_TOKEN_LIFETIME\") {\n        config.id_token_lifetime = Duration::parse(seconds.parse().expect(\"秒数ではありません\")).expect(\"型の制約に反します\");\n    }\n    Rules::new(table, config)\n}\n",
     `pub fn dispatch(rules: &Rules<Table>, request: &Json) -> String {\n${lookup("parse", parses)}${lookup("const", consts)}${lookup("definition", definitions)}    let args = request.get("args").items();\n    match request.get("fn").text() {\n${calls.map((c) => `        ${c}\n`).join("")}        other => panic!("関数 {other} がありません"),\n    }\n}\n`,
   ].join("\n");
 };
@@ -169,7 +169,7 @@ export type Harness = {
   // コンパイラの出力
   readonly log: string;
   // lazy なら、引数の集合と Map を、参照した要素だけを読み込むものにする
-  readonly run: (input: string, fault?: number, lazy?: boolean) => string;
+  readonly run: (input: string, fault?: number, lazy?: boolean, variables?: Readonly<Record<string, string>>) => string;
 };
 
 const manifest = (crate: string): string =>
@@ -186,13 +186,13 @@ export const buildHarness = (dir: string, crate: string, conversions: string, pr
   const log = cargo(["build", "--offline"], dir, target);
   return {
     log,
-    run: (input, fault = 0, lazy = false) => {
+    run: (input, fault = 0, lazy = false, variables = {}) => {
       // 入力をパイプで渡すと、プログラムが入力の終わりを受け取れずに停止することがある
       const requests = path.join(dir, "requests.jsonl");
       fs.writeFileSync(requests, prelude + input);
       const stdin = fs.openSync(requests, "r");
       const r = spawnSync(path.join(target, "debug", "harness"), [], {
-        stdio: [stdin, "pipe", "pipe"], encoding: "utf8", maxBuffer: 2 ** 30, env: { ...process.env, SANIWA_FAULT: String(fault), SANIWA_LAZY: String(lazy) },
+        stdio: [stdin, "pipe", "pipe"], encoding: "utf8", maxBuffer: 2 ** 30, env: { ...process.env, SANIWA_FAULT: String(fault), SANIWA_LAZY: String(lazy), ...variables },
       });
       fs.closeSync(stdin);
       if (r.error !== undefined) throw r.error;

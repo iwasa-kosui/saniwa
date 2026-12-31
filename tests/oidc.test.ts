@@ -46,9 +46,11 @@ describe("設定の規則", () => {
     }
   });
 
-  it("ID Token の有効期間は1秒以上とする", () => {
+  it("ID Token の有効期間は1秒以上86400秒以下とする", () => {
     expect(run("idTokenLifetimeAllowed", 0)).toBe(false);
     expect(run("idTokenLifetimeAllowed", 1)).toBe(true);
+    expect(run("idTokenLifetimeAllowed", 86400)).toBe(true);
+    expect(run("idTokenLifetimeAllowed", 86401)).toBe(false);
   });
 });
 

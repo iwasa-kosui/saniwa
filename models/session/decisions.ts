@@ -366,8 +366,8 @@ export const initialRequestState = defineDecision({
 
 export const durationRange = defineDecision({
   id: "saniwa/duration/range",
-  title: "期間の範囲を0秒から86400秒とする",
-  reason: "max_age と有効期間の範囲を定める要求は取得したデータに無い。モデルでは期間を有限の秒数にするため、0秒以上86400秒以下 (1日) と決めた。",
+  title: "期間は0秒以上とし、上限は整数の型の範囲とする",
+  reason: "max_age の上限を定める文は、OpenID Connect Core 1.0 の確認した範囲に見つからなかった。saniwa は、期間の型に独自の上限を置かず、生成する4言語で共通の整数の型の上限 (2^53−1 秒) まで受け付ける。独自の上限を置くと、その上限を超える max_age を指定した正当な認可リクエストを、saniwa が受け付けられないためである。saniwa は、負の期間と、整数の型の範囲を超える期間を、型に合わない値として扱う。設定で渡す有効期間は現在時刻に足すため、saniwa は、設定ごとの規則で有効期間の上限を決める。",
 });
 
 export const promptBounds = defineDecision({
@@ -569,7 +569,7 @@ export const idTokenLifetimeDecision = defineDecision({
   id: "saniwa/id-token/lifetime",
   title: "ID Token の有効期間は、設定で渡し、既定を1時間とする",
   reason:
-    "Core は exp の値を定めない。ID Token の有効期間は、クライアントとの間で認証の結果を受け渡すのに足りればよい。利用者のセッションの長さとは関係しない。0秒では受け取った時点で無効になるため、1秒以上とする。",
+    "Core は exp の値を定めない。ID Token の有効期間は、クライアントとの間で認証の結果を受け渡すのに足りればよい。利用者のセッションの長さとは関係しない。0秒では受け取った時点で無効になるため、1秒以上とする。saniwa は、有効期間を発行時刻に足して exp を作るため、86400秒 (1日) を上限とする。この上限は、規格に根拠が無い。",
   relates: [coreIdTokenExp],
 });
 

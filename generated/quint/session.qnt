@@ -478,10 +478,10 @@ module session {
   pure def issuerAllowed(uri: ServerUri): bool = plainHttpsUri(uri)
   
   // 設定で渡す ID Token の有効期間が、許す範囲にあるか判定する
-  // 制約 session/config/id-token-lifetime: ID Token の有効期間は、1秒以上とする
+  // 制約 session/config/id-token-lifetime: ID Token の有効期間は、1秒以上86400秒以下とする
   //   出典: saniwa/id-token/lifetime 設計判断
   //   出典: saniwa/config/checked-at-start 設計判断
-  pure def idTokenLifetimeAllowed(lifetime: Duration): bool = (lifetime > 0)
+  pure def idTokenLifetimeAllowed(lifetime: Duration): bool = ((lifetime > 0) and (lifetime <= 86400))
   
   // 認証リクエストの nonce を、変えずに ID Token の nonce とする
   // 制約 session/id-token/nonce: 認証リクエストに nonce があれば、同じ値を ID Token に含める

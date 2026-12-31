@@ -522,8 +522,8 @@ func (p *Provider) IssuerAllowed(uri ServerUri) bool {
 
 // IdTokenLifetimeAllowed: 設定で渡す ID Token の有効期間が、許す範囲にあるか判定する
 func (p *Provider) IdTokenLifetimeAllowed(lifetime Duration) bool {
-	// session/config/id-token-lifetime: ID Token の有効期間は、1秒以上とする
-	return lifetime.Seconds().Greater(value.IntOf(0))
+	// session/config/id-token-lifetime: ID Token の有効期間は、1秒以上86400秒以下とする
+	return lifetime.Seconds().Greater(value.IntOf(0)) && lifetime.Seconds().LessOrEqual(value.IntOf(86400))
 }
 
 // NonceClaimOf: 認証リクエストの nonce を、変えずに ID Token の nonce とする

@@ -17,6 +17,7 @@ import { splitUri } from "../src/eval/uri.ts";
 import { Ty } from "../src/ir/ir.ts";
 import type { Expr, FnDef, Module } from "../src/ir/ir.ts";
 import { Ident, TypeName, VariantName } from "../src/ir/name.ts";
+import { maxAgeBoundary } from "./support/max-age-boundary.ts";
 import { responseScenarioOf } from "./support/response-scenario.ts";
 import { scenarioOf } from "./support/scenario.ts";
 import { synthetic, syntheticCases } from "./support/synthetic.ts";
@@ -199,6 +200,13 @@ describe("操作の応答", () => {
   });
 });
 
+describe("86400秒を超える max_age", () => {
+  it("認証からの経過時間が max_age を超えたときだけ、認証を求める", () => {
+    const answered = responseKeys(respond(requestLines(maxAgeBoundary)));
+    expect(answered).toEqual(maxAgeBoundary.map((c) => key(c.expected)));
+  });
+});
+
 describe("参照の評価器との差分テスト", () => {
   const actual = groupedBy(cases, results);
   const expected = groupedBy(cases, expectedKeys(model, cases));
@@ -368,8 +376,8 @@ describe("制約つきの型", () => {
     const all = [
       ...probes("saniwa.session.RedirectUri", true, ["https://client.example/callback", "com.example.app:/callback", "http://[::1]:80/a?b=%20#c", ...accepted]),
       ...probes("saniwa.session.RedirectUri", false, ["", "/callback", "1a:/x", "https://a/ b", "https://a/%zz", "https://あ/", "https://a/\n", null, ...rejected]),
-      ...probes("saniwa.session.Duration", true, [0, 1, 86400]),
-      ...probes("saniwa.session.Duration", false, [-1, 86401, Number.MAX_SAFE_INTEGER]),
+      ...probes("saniwa.session.Duration", true, [0, 1, 86400, 86401, Number.MAX_SAFE_INTEGER]),
+      ...probes("saniwa.session.Duration", false, [-1, Number.MAX_SAFE_INTEGER + 1]),
       ...probes("saniwa.session.Digest", true, [{ bytes: "00".repeat(32) }]),
       ...probes("saniwa.session.Digest", false, [{ bytes: "00".repeat(31) }, { bytes: "00".repeat(33) }, { bytes: "" }, null]),
       ...probes("saniwa.session.AsciiBytes", true, [{ bytes: "" }, { bytes: "ff" }]),

@@ -600,7 +600,7 @@ export const typeAbstractions = [
       basis: [byDecision(oidcRepresentatives)],
     },
   ),
-  abstractInteger(Duration, ["期間の単位の換算と上限 (86400 秒) の検査は範囲外。モデルでは秒を論理時刻の目盛りとして扱う。"], {
+  abstractInteger(Duration, ["期間の単位の換算と、整数の型の上限の検査は範囲外。モデルでは秒を論理時刻の目盛りとして扱う。"], {
     id: "session/model/duration-integer",
     title: "期間を整数の論理時刻で扱う",
     basis: [byDecision(logicalTime)],

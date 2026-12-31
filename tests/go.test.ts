@@ -16,6 +16,7 @@ import type { Expr, FnDef, Module, TypeDecl } from "../src/ir/ir.ts";
 import { Ident, TypeName, VariantName } from "../src/ir/name.ts";
 import type { Result } from "../src/result.ts";
 import { buildHarness, constRequest, externRequest, harnessSource, parseRequest, runTool } from "./support/go.ts";
+import { maxAgeBoundary } from "./support/max-age-boundary.ts";
 import { responseScenarioOf } from "./support/response-scenario.ts";
 import { scenarioOf } from "./support/scenario.ts";
 import { casesOf, expectedKeys, failed, requestLines, responseKeys } from "./support/wire.ts";
@@ -80,6 +81,12 @@ beforeAll(() => {
   for (const name of functions) results.set(name, all.filter((_, i) => cases[i]?.fn === name));
 }, 300_000);
 afterAll(() => fs.rmSync(root, { recursive: true, force: true }));
+
+describe("86400秒を超える max_age", () => {
+  it("認証からの経過時間が max_age を超えたときだけ、認証を求める", () => {
+    expect(ask(harness, maxAgeBoundary)).toEqual(maxAgeBoundary.map((c) => key(c.expected)));
+  });
+});
 
 describe("Go の生成物", () => {
   it("コミット済みの generated/go と一致する", () => {
@@ -265,7 +272,7 @@ describe("制約つきの型", () => {
   });
 
   it("期間とバイト列と ID は、範囲外の値を拒否する", () => {
-    expect(accepted("Duration", [-1, 0, 86400, 86401])).toEqual([false, true, true, false]);
+    expect(accepted("Duration", [-1, 0, 86400, 86401, Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER + 1])).toEqual([false, true, true, true, true, false]);
     expect(accepted("Digest", [31, 32, 33].map((n) => new Uint8Array(n)))).toEqual([false, true, false]);
     expect(accepted("ClientId", ["", "c1", "あ"])).toEqual([false, true, true]);
   });
