@@ -346,3 +346,26 @@ describe("検査のための定数を写像した集合から選ぶ入力", () =
     expect(picking(verifierChoices.map("verifier", (verifier) => challengeOf(verifier)))).toBe("");
   });
 });
+
+describe("std.sha256 の結果の型の長さ", () => {
+  const sized = (length: number | undefined): Module => ({
+    ...sessionModule,
+    types: sessionModule.types.map((t) => (t.name !== "Digest" || t.kind !== "bytes" ? t : { kind: t.kind, name: t.name, ...(length === undefined ? {} : { length }) })),
+  });
+  const refusal = "外部関数 sha256: std.sha256 の結果は32バイトですが、型 Digest の長さは 16 バイトです";
+  const emitters = [["TypeScript", emitTypeScript], ["Go", emitGo], ["Java", emitJava], ["Rust", emitRust]] as const;
+
+  it.each(emitters)("32バイトではない型を宣言すると、%s の生成が失敗する", (_language, emit) => {
+    const r = emit(sized(16), implementationOptions);
+    expect(r.ok ? "" : r.error.map((e) => `${e.target}: ${e.reason}`).join("\n")).toContain(refusal);
+  });
+
+  it("写像した入力が無いモデルでも失敗する", () => {
+    const m = sized(16);
+    expect(reasonsOf({ ...m, actions: m.actions.filter((a) => a.name !== "startRequestAction") })).toContain(refusal);
+  });
+
+  it.each(emitters)("長さを指定しない型は、%s の生成に成功する", (_language, emit) => {
+    expect(emit(sized(undefined), implementationOptions).ok).toBe(true);
+  });
+});

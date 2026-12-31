@@ -208,6 +208,13 @@ export const lowerActions = (m: Module, options: LowerOptions): Result<Lowered, 
     if (!m.actions.some((a) => a.name === name)) errors.push({ target: `環境のアクション ${name}`, reason: "モデルにありません" });
   }
 
+  for (const x of m.externs.filter((e) => e.runtime === "std.sha256")) {
+    const { returns } = x;
+    const d = returns.kind === "named" ? m.types.find((t) => t.name === returns.name) : undefined;
+    if (d?.kind !== "bytes" || d.length === undefined || d.length === 32) continue;
+    errors.push({ target: `外部関数 ${x.name}`, reason: `std.sha256 の結果は32バイトですが、型 ${d.name} の長さは ${d.length} バイトです` });
+  }
+
   const externArg = (e: Expr | undefined, runtime: string): Expr | undefined =>
     e?.kind === "call" && e.args.length === 1 && m.externs.some((x) => x.name === e.fn && x.runtime === runtime) ? e.args[0] : undefined;
 
