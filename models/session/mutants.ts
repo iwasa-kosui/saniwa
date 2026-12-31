@@ -225,6 +225,12 @@ export const mutants: readonly Mutation[] = [
   stub("ignoreHint", "hintHonored", "id_token_hint と異なるアカウントを拒否しない", "hintMismatch", () => constantFalse),
   stub("ignoreLogout", "sessionAtIssuance", "対象アカウントがログインしていなくても発行する", "sessionMissing", () => constantFalse),
   stub("acceptForeignBrowser", "foreignBrowserDenied", "開始元と異なるブラウザの操作も受け付ける", "originMatches", () => constantTrue),
+  {
+    name: "completeWithoutOriginCheck",
+    target: "foreignBrowserDenied",
+    summary: "コードの発行の完了だけ、開始元のブラウザか照合しない",
+    apply: (m) => rewriteFnBody(m, "completeRequest", (e) => (e.kind === "call" && e.fn === "originMatches" ? constantTrue : e)),
+  },
   stub("denyStartingBrowser", "noStuckTab", "開始元のブラウザからの操作も拒否する", "originMatches", () => constantFalse),
   {
     ...requestsOfOneBrowser,

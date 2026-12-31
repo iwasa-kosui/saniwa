@@ -53,7 +53,8 @@ export const scenarioOf = (m: Module): readonly ScenarioStep[] => {
   step("別のブラウザはログインできない", "loginAction", { rid: "r1", actor: "b2", account: "a1" }, "Refused");
   step("ログインする", "loginAction", { rid: "r1", actor: "b1", account: "a1" }, "Applied");
   step("同意する", "consentAction", { rid: "r1", actor: "b1" }, "Applied");
-  step("コードを発行する", "completeAction", { rid: "r1", authorizationCode }, "Applied");
+  step("別のブラウザはコードの発行を完了できない", "completeAction", { rid: "r1", actor: "b2", authorizationCode }, "Refused");
+  step("コードを発行する", "completeAction", { rid: "r1", actor: "b1", authorizationCode }, "Applied");
   step("誤った秘密では交換できない", "exchangeAction", { ...exchange, credentials: tag("BasicCredentials", "w".repeat(43)) }, "Refused");
   step("code_verifier が無ければ交換できない", "exchangeAction", { ...exchange, verifier: none }, "Refused");
   step("コードを交換する", "exchangeAction", exchange, "Applied");

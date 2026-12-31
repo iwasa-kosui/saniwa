@@ -459,6 +459,7 @@ export const Event = defineRecord("Event", {
 export const Cancellation = defineRecord("Cancellation", { request: RequestId, browser: BrowserId });
 export const Issuance = defineRecord("Issuance", {
   request: RequestId,
+  browser: BrowserId,
   account: AccountId,
   code: CodeId,
   authTime: intT,

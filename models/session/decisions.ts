@@ -222,7 +222,7 @@ export const sameBrowser = defineDecision({
   id: "saniwa/request/same-browser",
   title: "開始元のブラウザだけが操作できる",
   reason:
-    "操作をリクエストを開始したブラウザに限る規定は、確認した節に見当たらない。別のブラウザの操作でリクエストが進まないよう、saniwa が決めた。",
+    "操作をリクエストを開始したブラウザに限る規定は、確認した節に見当たらない。別のブラウザの操作でリクエストが進まないよう、saniwa が決めた。必要な操作が済んだリクエストの発行の完了も対象にする。リクエストの識別子を知る第三者に、コードを受け取らせないためである。",
 });
 
 export const createAuthenticates = defineDecision({

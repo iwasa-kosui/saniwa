@@ -2530,12 +2530,13 @@ func (CancelActionOutcomeNotApplicable) WriteKey(key *value.Key) {
 
 type CompleteActionInput struct {
 	Rid               RequestId
+	Actor             BrowserId
 	AuthorizationCode AuthorizationCode
 }
 
 // WriteKey は、値の比較に使う表現を書き出す。
 func (r CompleteActionInput) WriteKey(key *value.Key) {
-	key.Fields(r.Rid, r.AuthorizationCode)
+	key.Fields(r.Rid, r.Actor, r.AuthorizationCode)
 }
 
 // CompleteActionOutcome は、CompleteActionOutcomeApplied、CompleteActionOutcomeRefused、CompleteActionOutcomeNotApplicable のどれかである。

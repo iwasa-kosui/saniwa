@@ -541,7 +541,7 @@ module session {
   //   出典: saniwa/request/pending-only 設計判断
   // 制約 session/complete/grant-only-when-ready: 必要な操作が残っていなければコードを発行し、残っていれば発行しない
   //   出典: saniwa/authorize/grant-when-ready 設計判断
-  pure def completeRequest(req: AuthRequest, ctx: Context, now: int, codeId: CodeId): Result_Started_Refusal = match req.state {
+  pure def completeRequest(req: AuthRequest, actor: BrowserId, ctx: Context, now: int, codeId: CodeId): Result_Started_Refusal = if (not(originMatches(actor, req))) Result_Started_Refusal_Err(Refusal_WrongBrowser) else match req.state {
     | RequestState_Pending(pending) => match authorize(req, pending, ctx, now) {
         | Authorization_Granted(code) => Result_Started_Refusal_Ok({ request: req.with("state", RequestState_Issued(codeId)), code: Option_Code_Some(code) })
         | Authorization_Waiting(_) => Result_Started_Refusal_Err(Refusal_NotNextOperation)
@@ -767,7 +767,7 @@ module session {
             | RequestState_Issued(_) => true
             | RequestState_Failed(_) => false
           },
-          match completeRequest(advance.request, advance.context, clock, codeId) {
+          match completeRequest(advance.request, request.cookie, advance.context, clock, codeId) {
             | Result_Started_Refusal_Ok(completed) => all {
               match completed.code {
                 | Option_Code_Some(code) => all {
@@ -863,7 +863,7 @@ module session {
             | RequestState_Issued(_) => true
             | RequestState_Failed(_) => false
           },
-          match completeRequest(advance.request, advance.context, clock, codeId) {
+          match completeRequest(advance.request, request.cookie, advance.context, clock, codeId) {
             | Result_Started_Refusal_Ok(completed) => all {
               match completed.code {
                 | Option_Code_Some(code) => all {

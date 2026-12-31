@@ -1,7 +1,7 @@
 module session {
-  // 検査範囲 foreignBrowser: 開始元と異なるブラウザからの操作。認証、同意、取り消しはリクエストを開始したブラウザからだけ受け付ける
-  // 対象: 不変条件 foreignBrowserDenied。到達確認 reachCancelled
-  // 影響錐の縮約で除いた状態変数: tokens、issuances、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、browserJar、browserTabs、attackerKnownCookies、attackerCompletedCookies
+  // 検査範囲 foreignBrowser: 開始元と異なるブラウザからの操作。認証、同意、取り消し、コードの発行の完了はリクエストを開始したブラウザからだけ受け付ける
+  // 対象: 不変条件 foreignBrowserDenied、loginPromptHonored。到達確認 なし
+  // 影響錐の縮約で除いた状態変数: tokens、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、browserJar、browserTabs、attackerKnownCookies、attackerCompletedCookies
   type AccountId = str
   type BrowserId = str
   type ClientId = str
@@ -25,14 +25,15 @@ module session {
   type Consent = { account: AccountId, client: ClientId, scope: ScopeToken }
   type AuthRequest = { browser: BrowserId, client: ClientId, scopes: Set[ScopeToken], prompts: Set[Prompt], maxAge: Option_Duration, idTokenHint: Option_AccountId, state: RequestState }
   type StartParams = { browser: BrowserId, client: ClientId, redirectUri: RedirectUri, prompt: PromptParam, maxAge: Option_Duration, idTokenHint: Option_AccountId, codeChallenge: Option_CodeChallenge, challengeMethod: ChallengeMethodParam, responseType: ResponseTypeParam, scope: ScopeParam, requestObject: RequestObjectUse, malformed: bool }
-  type Code = { present: bool }
+  type Code = { account: AccountId }
   type Context = { accounts: Set[AccountId], session: (AccountId -> int), consents: Set[Consent] }
   type Advance = { context: Context, request: AuthRequest }
   type Started = { request: AuthRequest, code: Option_Code }
   type Decision = | Decision_NeedsOperation(Operation) | Decision_Ready(AccountId)
   type Authorization = | Authorization_Waiting(PendingState) | Authorization_Granted(Code) | Authorization_Rejected(Failure)
-  type Event = { request: RequestId, browser: BrowserId }
+  type Event = { kind: Operation, request: RequestId, browser: BrowserId, account: AccountId }
   type Cancellation = { request: RequestId, browser: BrowserId }
+  type Issuance = { request: RequestId, browser: BrowserId, account: AccountId }
   type ApplicationType = | ApplicationType_Web | ApplicationType_Native
   type UriError = | UriError_Unparseable | UriError_PercentEncodedHost | UriError_NotLowercase | UriError_TrailingDotHost | UriError_MissingHost
   type UriScheme = str
@@ -430,7 +431,7 @@ module session {
   //   出典: oidc-core/authenticate/prompt-none-no-interaction OpenID Connect Core 1.0 3.1.2.3 (MUST NOT)
   //   出典: oidc-core/prompt-none/error-sentence OpenID Connect Core 1.0 3.1.2.1 (語なし)
   pure def authorize(req: AuthRequest, pending: PendingState, ctx: Context, now: int): Authorization = match nextOperation(req, pending, ctx, now) {
-    | Decision_Ready(account) => Authorization_Granted({ present: true })
+    | Decision_Ready(account) => Authorization_Granted({ account: account })
     | Decision_NeedsOperation(operation) => if (req.prompts.contains(Prompt_None)) Authorization_Rejected(Failure_Redirected(errorFor(operation))) else Authorization_Waiting(pending)
   }
   
@@ -548,7 +549,7 @@ module session {
   //   出典: saniwa/request/pending-only 設計判断
   // 制約 session/complete/grant-only-when-ready: 必要な操作が残っていなければコードを発行し、残っていれば発行しない
   //   出典: saniwa/authorize/grant-when-ready 設計判断
-  pure def completeRequest(req: AuthRequest, ctx: Context, now: int, codeId: CodeId): Result_Started_Refusal = match req.state {
+  pure def completeRequest(req: AuthRequest, actor: BrowserId, ctx: Context, now: int, codeId: CodeId): Result_Started_Refusal = if (not(originMatches(actor, req))) Result_Started_Refusal_Err(Refusal_WrongBrowser) else match req.state {
     | RequestState_Pending(pending) => match authorize(req, pending, ctx, now) {
         | Authorization_Granted(code) => Result_Started_Refusal_Ok({ request: req.with("state", RequestState_Issued(codeId)), code: Option_Code_Some(code) })
         | Authorization_Waiting(_) => Result_Started_Refusal_Err(Refusal_NotNextOperation)
@@ -568,15 +569,25 @@ module session {
     | RequestState_Failed(_) => Set()
   }
   
+  // リクエストの状態から、リクエスト内の認証の記録を取り出す
+  pure def authenticatedOf(state: RequestState): Option_Authentication = match state {
+    | RequestState_Pending(pending) => pending.authenticated
+    | RequestState_Issued(_) => Option_Authentication_None
+    | RequestState_Failed(_) => Option_Authentication_None
+  }
+  
   // 操作の前後の差から、起きた操作の事実を検査用の履歴として作る。ログインの事実には、操作の前に max_age を超えた認証があったかも記録する
   pure def eventsOf(request: RequestId, actor: BrowserId, before: AuthRequest, after: AuthRequest, session: (AccountId -> int), now: int): Set[Event] = match after.state {
     | RequestState_Pending(pending) => match pending.selected {
-        | Option_AccountId_Some(account) => pending.done.exclude(doneOf(before.state)).map(operation => { request: request, browser: actor })
+        | Option_AccountId_Some(account) => pending.done.exclude(doneOf(before.state)).map(operation => { kind: operation, request: request, browser: actor, account: account })
         | Option_AccountId_None => Set()
       }
     | RequestState_Issued(_) => Set()
     | RequestState_Failed(_) => Set()
   }
+  
+  // コードの発行を検査用の履歴として記録する。発行時点でログインしていたかと、リクエスト内の認証の時刻も記録する
+  pure def issuanceOf(request: RequestId, actor: BrowserId, code: Code, codeId: CodeId, session: (AccountId -> int), now: int, authenticated: Option_Authentication): Issuance = { request: request, browser: actor, account: code.account }
   
   var accounts: Set[AccountId]
   var sessions: (BrowserId -> (AccountId -> int))
@@ -586,6 +597,7 @@ module session {
   var clock: int
   var events: Set[Event]
   var cancellations: Set[Cancellation]
+  var issuances: Set[Issuance]
   var settings: OpSettings
   
   action init = {
@@ -600,6 +612,7 @@ module session {
       clock' = 0,
       events' = Set(),
       cancellations' = Set(),
+      issuances' = Set(),
       settings' = { pkce: pkce },
     }
   }
@@ -616,6 +629,7 @@ module session {
       codes' = codes,
       events' = events,
       cancellations' = cancellations,
+      issuances' = issuances,
       settings' = settings,
     }
   }
@@ -649,6 +663,7 @@ module session {
         | Option_Code_Some(code) => all {
           not(codes.keys().contains(codeId)),
           codes' = codes.put(codeId, code),
+          issuances' = issuances.union(Set(issuanceOf(rid, submitted.browser, code, codeId, ctx.session, clock, Option_Authentication_None))),
           accounts' = accounts,
           sessions' = sessions,
           consents' = consents,
@@ -665,6 +680,7 @@ module session {
           clock' = clock,
           events' = events,
           cancellations' = cancellations,
+          issuances' = issuances,
           settings' = settings,
         }
       },
@@ -689,6 +705,7 @@ module session {
           codes' = codes,
           clock' = clock,
           cancellations' = cancellations,
+          issuances' = issuances,
           settings' = settings,
         }
         | Result_Advance_Refusal_Err(_) => all {
@@ -701,6 +718,7 @@ module session {
           clock' = clock,
           events' = events,
           cancellations' = cancellations,
+          issuances' = issuances,
           settings' = settings,
         }
       },
@@ -724,6 +742,7 @@ module session {
           codes' = codes,
           clock' = clock,
           cancellations' = cancellations,
+          issuances' = issuances,
           settings' = settings,
         }
         | Result_Advance_Refusal_Err(_) => all {
@@ -736,6 +755,7 @@ module session {
           clock' = clock,
           events' = events,
           cancellations' = cancellations,
+          issuances' = issuances,
           settings' = settings,
         }
       },
@@ -758,6 +778,7 @@ module session {
           codes' = codes,
           clock' = clock,
           events' = events,
+          issuances' = issuances,
           settings' = settings,
         }
         | Result_AuthRequest_Refusal_Err(_) => all {
@@ -770,27 +791,30 @@ module session {
           clock' = clock,
           events' = events,
           cancellations' = cancellations,
+          issuances' = issuances,
           settings' = settings,
         }
       },
     }
   }
   
-  // 必要な操作が済んだリクエストにコードの発行を完了する
+  // ブラウザが、必要な操作が済んだリクエストのコードの発行を完了する。開始元と異なるブラウザの操作を含む
   action completeAction = {
     nondet rid = requests.keys().oneOf()
+    nondet actor = browserIds.oneOf()
     nondet authorizationCode = codeValues.oneOf()
     val codeId = codeIdOf(authorizationCode)
     val req = requests.get(rid)
     val ctx = { accounts: accounts, session: if (sessions.keys().contains(req.browser)) sessions.get(req.browser) else Map(), consents: consents }
     all {
-      match completeRequest(req, ctx, clock, codeId) {
+      match completeRequest(req, actor, ctx, clock, codeId) {
         | Result_Started_Refusal_Ok(completed) => all {
           match completed.code {
             | Option_Code_Some(code) => all {
               not(codes.keys().contains(codeId)),
               requests' = requests.put(rid, completed.request),
               codes' = codes.put(codeId, code),
+              issuances' = issuances.union(Set(issuanceOf(rid, actor, code, codeId, ctx.session, clock, authenticatedOf(req.state)))),
               accounts' = accounts,
               sessions' = sessions,
               consents' = consents,
@@ -809,6 +833,7 @@ module session {
               clock' = clock,
               events' = events,
               cancellations' = cancellations,
+              issuances' = issuances,
               settings' = settings,
             }
           },
@@ -823,6 +848,7 @@ module session {
           clock' = clock,
           events' = events,
           cancellations' = cancellations,
+          issuances' = issuances,
           settings' = settings,
         }
       },
@@ -843,6 +869,7 @@ module session {
       clock' = clock,
       events' = events,
       cancellations' = cancellations,
+      issuances' = issuances,
       settings' = settings,
     }
   }
@@ -857,14 +884,17 @@ module session {
     logoutAction,
   }
   
-  // 制約 session/invariant/foreign-browser-denied: 開始元と異なるブラウザの操作で、リクエストが進まない
+  // 制約 session/invariant/login-prompt-honored: prompt=login のとき、そのリクエスト内の認証なしにコードを発行しない
+  //   出典: oidc-core/authenticate/prompt-login-always OpenID Connect Core 1.0 3.1.2.3 (MUST)
+  //   出典: oidc-core/prompt-login/ask OpenID Connect Core 1.0 3.1.2.1 (SHOULD)
+  val loginPromptHonored = issuances.forall(issuance => (requests.get(issuance.request).prompts.contains(Prompt_Login) implies events.exists(event => (((event.kind == Operation_Login) and (event.request == issuance.request)) and (event.account == issuance.account)))))
+  
+  // 制約 session/invariant/foreign-browser-denied: 開始元と異なるブラウザの操作で、リクエストが進まず、コードも発行しない
   //   出典: saniwa/request/same-browser 設計判断
-  val foreignBrowserDenied = (events.forall(event => (event.browser == requests.get(event.request).browser)) and cancellations.forall(cancellation => (cancellation.browser == requests.get(cancellation.request).browser)))
+  val foreignBrowserDenied = ((events.forall(event => (event.browser == requests.get(event.request).browser)) and cancellations.forall(cancellation => (cancellation.browser == requests.get(cancellation.request).browser))) and issuances.forall(issuance => (issuance.browser == requests.get(issuance.request).browser)))
   
   val allInvariants = and {
+    loginPromptHonored,
     foreignBrowserDenied,
   }
-  
-  // 操作の取り消しでリクエストが失敗する
-  val reachCancelled = (cancellations.size() > 0)
 }

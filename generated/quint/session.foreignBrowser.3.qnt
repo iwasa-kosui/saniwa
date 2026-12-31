@@ -1,7 +1,7 @@
 module session {
-  // 検査範囲 tabsWithoutCookie: Cookie の無いブラウザで同時に開いた2つのタブ。認可の開始ごとに別の Cookie を発行し、後の応答が先の Cookie を上書きする
-  // 対象: 不変条件 noStuckTab。到達確認 reachTabCompleted、reachTwoTabsCompleted
-  // 影響錐の縮約で除いた状態変数: tokens、events、cancellations、issuances、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、attackerKnownCookies、attackerCompletedCookies
+  // 検査範囲 foreignBrowser: 開始元と異なるブラウザからの操作。認証、同意、取り消し、コードの発行の完了はリクエストを開始したブラウザからだけ受け付ける
+  // 対象: 不変条件 なし。到達確認 reachCancelled
+  // 影響錐の縮約で除いた状態変数: tokens、events、issuances、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、browserJar、browserTabs、attackerKnownCookies、attackerCompletedCookies
   type AccountId = str
   type BrowserId = str
   type ClientId = str
@@ -31,6 +31,7 @@ module session {
   type Started = { request: AuthRequest, code: Option_Code }
   type Decision = | Decision_NeedsOperation(Operation) | Decision_Ready(AccountId)
   type Authorization = | Authorization_Waiting(PendingState) | Authorization_Granted(Code) | Authorization_Rejected(Failure)
+  type Cancellation = { request: RequestId, browser: BrowserId }
   type ApplicationType = | ApplicationType_Web | ApplicationType_Native
   type UriError = | UriError_Unparseable | UriError_PercentEncodedHost | UriError_NotLowercase | UriError_TrailingDotHost | UriError_MissingHost
   type UriScheme = str
@@ -51,19 +52,9 @@ module session {
   type RequestObjectUse = | RequestObjectUse_Absent | RequestObjectUse_Request | RequestObjectUse_RequestUri
   type AuthorizationCode = str
   type SecretDigest = str
-  type TabId = str
-  type AuthorizationQuery = { client: ClientId, redirectUri: RedirectUri, prompt: PromptParam, maxAge: Option_Duration, idTokenHint: Option_AccountId, codeChallenge: Option_CodeChallenge, challengeMethod: ChallengeMethodParam, responseType: ResponseTypeParam, scope: ScopeParam, requestObject: RequestObjectUse, malformed: bool }
-  type TabScreen = { request: RequestId, operation: Operation }
-  type Display = | Display_Prompted(TabScreen) | Display_Finished | Display_Refused(Refusal)
-  type BrowserResponse = { setCookie: Option_BrowserId, display: Display }
-  type TabState = | TabState_Unopened | TabState_Awaiting(BrowserResponse) | TabState_Showing(TabScreen) | TabState_Completed | TabState_Stuck(Refusal)
-  type StartSubmission = { cookie: Option_BrowserId, query: AuthorizationQuery }
-  type LoginSubmission = { cookie: BrowserId, request: RequestId, account: AccountId }
-  type ConsentSubmission = { cookie: BrowserId, request: RequestId }
   type Option_AccountId = | Option_AccountId_Some(AccountId) | Option_AccountId_None
   type Option_ApplicationType = | Option_ApplicationType_Some(ApplicationType) | Option_ApplicationType_None
   type Option_Authentication = | Option_Authentication_Some(Authentication) | Option_Authentication_None
-  type Option_BrowserId = | Option_BrowserId_Some(BrowserId) | Option_BrowserId_None
   type Option_Code = | Option_Code_Some(Code) | Option_Code_None
   type Option_CodeChallenge = | Option_CodeChallenge_Some(CodeChallenge) | Option_CodeChallenge_None
   type Option_CodeVerifier = | Option_CodeVerifier_Some(CodeVerifier) | Option_CodeVerifier_None
@@ -74,6 +65,7 @@ module session {
   type Option_UriQuery = | Option_UriQuery_Some(UriQuery) | Option_UriQuery_None
   type Option_UriUserinfo = | Option_UriUserinfo_Some(UriUserinfo) | Option_UriUserinfo_None
   type Result_Advance_Refusal = | Result_Advance_Refusal_Ok(Advance) | Result_Advance_Refusal_Err(Refusal)
+  type Result_AuthRequest_Refusal = | Result_AuthRequest_Refusal_Ok(AuthRequest) | Result_AuthRequest_Refusal_Err(Refusal)
   type Result_PendingState_Refusal = | Result_PendingState_Refusal_Ok(PendingState) | Result_PendingState_Refusal_Err(Refusal)
   type Result_Set_Prompt_PromptError = | Result_Set_Prompt_PromptError_Ok(Set[Prompt]) | Result_Set_Prompt_PromptError_Err(PromptError)
   type Result_Started_Refusal = | Result_Started_Refusal_Ok(Started) | Result_Started_Refusal_Err(Refusal)
@@ -84,25 +76,24 @@ module session {
   pure val supportedResponseTypes: Set[ResponseTypeParam] = Set("response_type_code")
   pure val supportedChallengeMethods: Set[ChallengeMethodParam] = Set("method_s256")
   pure val supportedScopes: Set[ScopeToken] = Set("scope_token_openid", "scope_token_profile", "scope_token_email", "scope_token_address", "scope_token_phone")
-  pure val accountIds: Set[AccountId] = Set("a1")
+  pure val accountIds: Set[AccountId] = Set("a1", "a2")
   pure val browserIds: Set[BrowserId] = Set("b1", "b2")
-  pure val clientCandidates: Set[ClientId] = Set("c1")
+  pure val clientCandidates: Set[ClientId] = Set("c1", "c2")
   pure val requestIds: Set[RequestId] = Set("q1", "q2")
   pure val codeValues: Set[AuthorizationCode] = Set("code_1", "code_2")
+  pure val maxTime: int = 1
   pure val maxAgeChoices: Set[Option_Duration] = Set(Option_Duration_None)
   pure val hintChoices: Set[Option_AccountId] = Set(Option_AccountId_None)
-  pure val uriChoices: Set[RedirectUri] = Set("uri_callback")
-  pure val promptChoices: Set[PromptParam] = Set("prompt_login_consent")
+  pure val uriChoices: Set[RedirectUri] = Set("uri_callback", "uri_callback_slash")
+  pure val promptChoices: Set[PromptParam] = Set("prompt_login", "prompt_empty")
   pure val verifierChoices: Set[Option_CodeVerifier] = Set(Option_CodeVerifier_Some("verifier_rfc"))
   pure val pkceChoices: Set[PkceRequirement] = Set(PkceRequirement_AllClients)
-  pure val scenarioChoices: Set[int] = Set(0)
+  pure val scenarioChoices: Set[int] = Set(0, 1)
   pure val responseTypeChoices: Set[ResponseTypeParam] = Set("response_type_code")
   pure val scopeChoices: Set[ScopeParam] = Set("scope_openid")
   pure val challengeMethodChoices: Set[ChallengeMethodParam] = Set("method_s256")
   pure val requestObjectChoices: Set[RequestObjectUse] = Set(RequestObjectUse_Absent)
   pure val malformedChoices: Set[bool] = Set(false)
-  pure val tabIds: Set[TabId] = Set("t1", "t2")
-  pure val initialCookies: Set[Option_BrowserId] = Set(Option_BrowserId_None)
   
   // S256 の code_challenge を code_verifier から計算する
   // Quint 向けの抽象で置換 (具体定義は DSL に保持)
@@ -536,12 +527,27 @@ module session {
       }
   }
   
+  // 利用者が操作を取り消す。access_denied で失敗にする
+  // 制約 session/cancel/pending-only: 取り消せるのは、操作待ちのリクエストだけである
+  //   出典: saniwa/request/pending-only 設計判断
+  // 制約 session/cancel/access-denied: 利用者が取り消したら、access_denied で失敗にする
+  //   出典: oidc-core/prompt-login/error-if-cannot OpenID Connect Core 1.0 3.1.2.1 (MUST)
+  //   出典: oidc-core/prompt-consent/error-if-cannot OpenID Connect Core 1.0 3.1.2.1 (MUST)
+  //   出典: oidc-core/prompt-select-account/error-if-cannot OpenID Connect Core 1.0 3.1.2.1 (MUST)
+  //   出典: rfc6749/error-response/access-denied RFC 6749 4.1.2.1 (語なし)
+  //   出典: saniwa/cancel/access-denied 設計判断
+  pure def cancelRequest(req: AuthRequest, actor: BrowserId): Result_AuthRequest_Refusal = if (not(originMatches(actor, req))) Result_AuthRequest_Refusal_Err(Refusal_WrongBrowser) else match req.state {
+    | RequestState_Pending(_) => Result_AuthRequest_Refusal_Ok(req.with("state", RequestState_Failed(Failure_Redirected(RedirectError_AccessDenied))))
+    | RequestState_Issued(_) => Result_AuthRequest_Refusal_Err(Refusal_NotPending)
+    | RequestState_Failed(_) => Result_AuthRequest_Refusal_Err(Refusal_NotPending)
+  }
+  
   // 必要な操作が済んだリクエストにコードを発行する。ログアウトや認証の期限切れで操作が必要ならコードを発行しない
   // 制約 session/complete/pending-only: 発行を完了できるのは、操作待ちのリクエストだけである
   //   出典: saniwa/request/pending-only 設計判断
   // 制約 session/complete/grant-only-when-ready: 必要な操作が残っていなければコードを発行し、残っていれば発行しない
   //   出典: saniwa/authorize/grant-when-ready 設計判断
-  pure def completeRequest(req: AuthRequest, ctx: Context, now: int, codeId: CodeId): Result_Started_Refusal = match req.state {
+  pure def completeRequest(req: AuthRequest, actor: BrowserId, ctx: Context, now: int, codeId: CodeId): Result_Started_Refusal = if (not(originMatches(actor, req))) Result_Started_Refusal_Err(Refusal_WrongBrowser) else match req.state {
     | RequestState_Pending(pending) => match authorize(req, pending, ctx, now) {
         | Authorization_Granted(code) => Result_Started_Refusal_Ok({ request: req.with("state", RequestState_Issued(codeId)), code: Option_Code_Some(code) })
         | Authorization_Waiting(_) => Result_Started_Refusal_Err(Refusal_NotNextOperation)
@@ -551,20 +557,21 @@ module session {
     | RequestState_Failed(_) => Result_Started_Refusal_Err(Refusal_NotPending)
   }
   
+  // ブラウザのログインセッションからアカウントを外す
+  pure def logoutAccount(session: (AccountId -> int), account: AccountId): (AccountId -> int) = session.keys().exclude(Set(account)).mapBy(kept => session.get(kept))
+  
   var accounts: Set[AccountId]
   var sessions: (BrowserId -> (AccountId -> int))
   var consents: Set[Consent]
   var requests: (RequestId -> AuthRequest)
   var codes: (CodeId -> Code)
   var clock: int
+  var cancellations: Set[Cancellation]
   var settings: OpSettings
-  var browserJar: Option_BrowserId
-  var browserTabs: (TabId -> TabState)
   
   action init = {
     nondet scenario = scenarioChoices.oneOf()
     nondet pkce = pkceChoices.oneOf()
-    nondet initialCookie = initialCookies.oneOf()
     all {
       accounts' = if ((scenario >= 2)) Set("a1", "a2") else Set("a1"),
       sessions' = browserIds.mapBy(browser => if (((browser == "b1") and (scenario >= 1))) if ((scenario == 2)) Map(("a1", 0), ("a2", 0)) else Map(("a1", 0)) else if (((browser == "b2") and (scenario == 5))) Map(("a2", 0)) else Map()),
@@ -572,15 +579,30 @@ module session {
       requests' = Map(),
       codes' = Map(),
       clock' = 0,
+      cancellations' = Set(),
       settings' = { pkce: pkce },
-      browserJar' = initialCookie,
-      browserTabs' = tabIds.mapBy(tab => TabState_Unopened),
     }
   }
   
-  // 利用者がタブを開き、認可リクエストを OP に送る
-  action openTab = {
-    nondet tab = tabIds.oneOf()
+  // 時刻が1進む
+  action tick = {
+    all {
+      (clock < maxTime),
+      clock' = (clock + 1),
+      accounts' = accounts,
+      sessions' = sessions,
+      consents' = consents,
+      requests' = requests,
+      codes' = codes,
+      cancellations' = cancellations,
+      settings' = settings,
+    }
+  }
+  
+  // 利用者のブラウザが認可リクエストを開始する。不正な client_id、redirect_uri、prompt を含む
+  action startRequestAction = {
+    nondet rid = requestIds.exclude(requests.keys()).oneOf()
+    nondet browser = browserIds.oneOf()
     nondet client = clientCandidates.oneOf()
     nondet uri = uriChoices.oneOf()
     nondet raw = promptChoices.oneOf()
@@ -595,353 +617,214 @@ module session {
     nondet scope = scopeChoices.oneOf()
     nondet requestObject = requestObjectChoices.oneOf()
     nondet malformed = malformedChoices.oneOf()
-    val request = { cookie: browserJar, query: { client: client, redirectUri: uri, prompt: raw, maxAge: maxAge, idTokenHint: hint, codeChallenge: challenge, challengeMethod: challengeMethod, responseType: responseType, scope: scope, requestObject: requestObject, malformed: malformed } }
-    nondet rid = requestIds.exclude(requests.keys()).oneOf()
-    nondet browserId = browserIds.oneOf()
     nondet authorizationCode = codeValues.oneOf()
     val codeId = codeIdOf(authorizationCode)
-    val ctx = { accounts: accounts, session: if (sessions.keys().contains(browserId)) sessions.get(browserId) else Map(), consents: consents }
-    val submitted = { browser: browserId, client: request.query.client, redirectUri: request.query.redirectUri, prompt: request.query.prompt, maxAge: request.query.maxAge, idTokenHint: request.query.idTokenHint, codeChallenge: request.query.codeChallenge, challengeMethod: request.query.challengeMethod, responseType: request.query.responseType, scope: request.query.scope, requestObject: request.query.requestObject, malformed: request.query.malformed }
+    val ctx = { accounts: accounts, session: if (sessions.keys().contains(browser)) sessions.get(browser) else Map(), consents: consents }
+    val submitted = { browser: browser, client: client, redirectUri: uri, prompt: raw, maxAge: maxAge, idTokenHint: hint, codeChallenge: challenge, challengeMethod: challengeMethod, responseType: responseType, scope: scope, requestObject: requestObject, malformed: malformed }
     val started = startRequest(submitted, ctx, clock, codeId, settings)
-    val response = { setCookie: match request.cookie {
-      | Option_BrowserId_Some(_) => Option_BrowserId_None
-      | Option_BrowserId_None => Option_BrowserId_Some(browserId)
-    }, display: match started.request.state {
-      | RequestState_Pending(pending) => match nextOperation(started.request, pending, ctx, clock) {
-          | Decision_NeedsOperation(needed) => Display_Prompted({ request: rid, operation: needed })
-          | Decision_Ready(_) => Display_Finished
-        }
-      | RequestState_Issued(_) => Display_Finished
-      | RequestState_Failed(_) => Display_Finished
-    } }
     all {
-      (browserTabs.get(tab) == TabState_Unopened),
-      match request.cookie {
-        | Option_BrowserId_Some(held) => (browserId == held)
-        | Option_BrowserId_None => ((sessions.get(browserId).keys().size() == 0) and requests.keys().forall(earlier => (requests.get(earlier).browser != browserId)))
-      },
-      match started.request.state {
-        | RequestState_Pending(_) => true
-        | RequestState_Issued(_) => true
-        | RequestState_Failed(_) => false
-      },
       requests' = requests.put(rid, started.request),
       match started.code {
         | Option_Code_Some(code) => all {
           not(codes.keys().contains(codeId)),
           codes' = codes.put(codeId, code),
-          browserTabs' = browserTabs.put(tab, TabState_Awaiting(response)),
           accounts' = accounts,
           sessions' = sessions,
           consents' = consents,
           clock' = clock,
+          cancellations' = cancellations,
           settings' = settings,
-          browserJar' = browserJar,
         }
         | Option_Code_None => all {
-          browserTabs' = browserTabs.put(tab, TabState_Awaiting(response)),
           accounts' = accounts,
           sessions' = sessions,
           consents' = consents,
           codes' = codes,
           clock' = clock,
+          cancellations' = cancellations,
           settings' = settings,
-          browserJar' = browserJar,
         }
       },
     }
   }
   
-  // タブが応答を受け取り、Cookie を保存して画面を表示する
-  action receiveResponse = {
-    nondet tab = tabIds.oneOf()
-    all {
-      match browserTabs.get(tab) {
-        | TabState_Awaiting(received) => all {
-          browserJar' = match received.setCookie {
-            | Option_BrowserId_Some(issued) => Option_BrowserId_Some(issued)
-            | Option_BrowserId_None => browserJar
-          },
-          browserTabs' = browserTabs.put(tab, match received.display {
-            | Display_Prompted(screen) => TabState_Showing(screen)
-            | Display_Finished => TabState_Completed
-            | Display_Refused(refusal) => TabState_Stuck(refusal)
-          }),
-          accounts' = accounts,
-          sessions' = sessions,
-          consents' = consents,
-          requests' = requests,
-          codes' = codes,
-          clock' = clock,
-          settings' = settings,
-        }
-        | TabState_Unopened => all {
-          false,
-          accounts' = accounts,
-          sessions' = sessions,
-          consents' = consents,
-          requests' = requests,
-          codes' = codes,
-          clock' = clock,
-          settings' = settings,
-          browserJar' = browserJar,
-          browserTabs' = browserTabs,
-        }
-        | TabState_Showing(_) => all {
-          false,
-          accounts' = accounts,
-          sessions' = sessions,
-          consents' = consents,
-          requests' = requests,
-          codes' = codes,
-          clock' = clock,
-          settings' = settings,
-          browserJar' = browserJar,
-          browserTabs' = browserTabs,
-        }
-        | TabState_Completed => all {
-          false,
-          accounts' = accounts,
-          sessions' = sessions,
-          consents' = consents,
-          requests' = requests,
-          codes' = codes,
-          clock' = clock,
-          settings' = settings,
-          browserJar' = browserJar,
-          browserTabs' = browserTabs,
-        }
-        | TabState_Stuck(_) => all {
-          false,
-          accounts' = accounts,
-          sessions' = sessions,
-          consents' = consents,
-          requests' = requests,
-          codes' = codes,
-          clock' = clock,
-          settings' = settings,
-          browserJar' = browserJar,
-          browserTabs' = browserTabs,
-        }
-      },
-    }
-  }
-  
-  // 利用者が、タブに表示されたログイン画面を送信する
-  action loginTab = {
-    nondet tab = tabIds.oneOf()
-    nondet screen = (match browserTabs.get(tab) {
-      | TabState_Showing(shown) => Set(shown)
-      | TabState_Unopened => Set()
-      | TabState_Awaiting(_) => Set()
-      | TabState_Completed => Set()
-      | TabState_Stuck(_) => Set()
-    }).filter(candidate => (candidate.operation == Operation_Login)).oneOf()
-    nondet cookie = (match browserJar {
-      | Option_BrowserId_Some(held) => Set(held)
-      | Option_BrowserId_None => Set()
-    }).oneOf()
+  // ブラウザがリクエスト内で認証する
+  action loginAction = {
+    nondet rid = requests.keys().oneOf()
+    nondet actor = browserIds.oneOf()
     nondet account = accountIds.oneOf()
-    val request = { cookie: cookie, request: screen.request, account: account }
-    nondet authorizationCode = codeValues.oneOf()
-    val codeId = codeIdOf(authorizationCode)
-    val req = requests.get(request.request)
+    val req = requests.get(rid)
     val ctx = { accounts: accounts, session: if (sessions.keys().contains(req.browser)) sessions.get(req.browser) else Map(), consents: consents }
-    val outcome = loginAccount(req, request.cookie, request.account, ctx, clock)
-    val response = { setCookie: Option_BrowserId_None, display: match outcome {
-      | Result_Advance_Refusal_Ok(advance) => match advance.request.state {
-          | RequestState_Pending(pending) => match nextOperation(advance.request, pending, advance.context, clock) {
-              | Decision_NeedsOperation(needed) => Display_Prompted({ request: request.request, operation: needed })
-              | Decision_Ready(_) => Display_Finished
-            }
-          | RequestState_Issued(_) => Display_Finished
-          | RequestState_Failed(_) => Display_Finished
-        }
-      | Result_Advance_Refusal_Err(refusal) => Display_Refused(refusal)
-    } }
     all {
-      match outcome {
+      match loginAccount(req, actor, account, ctx, clock) {
         | Result_Advance_Refusal_Ok(advance) => all {
-          match advance.request.state {
-            | RequestState_Pending(_) => true
-            | RequestState_Issued(_) => true
-            | RequestState_Failed(_) => false
-          },
-          match completeRequest(advance.request, advance.context, clock, codeId) {
-            | Result_Started_Refusal_Ok(completed) => all {
-              match completed.code {
-                | Option_Code_Some(code) => all {
-                  not(codes.keys().contains(codeId)),
-                  requests' = requests.put(request.request, completed.request),
-                  sessions' = sessions.put(req.browser, advance.context.session),
-                  consents' = advance.context.consents,
-                  accounts' = advance.context.accounts,
-                  codes' = codes.put(codeId, code),
-                  browserTabs' = browserTabs.put(tab, TabState_Awaiting(response)),
-                  clock' = clock,
-                  settings' = settings,
-                  browserJar' = browserJar,
-                }
-                | Option_Code_None => all {
-                  false,
-                  browserTabs' = browserTabs.put(tab, TabState_Awaiting(response)),
-                  accounts' = accounts,
-                  sessions' = sessions,
-                  consents' = consents,
-                  requests' = requests,
-                  codes' = codes,
-                  clock' = clock,
-                  settings' = settings,
-                  browserJar' = browserJar,
-                }
-              },
-            }
-            | Result_Started_Refusal_Err(_) => all {
-              requests' = requests.put(request.request, advance.request),
-              sessions' = sessions.put(req.browser, advance.context.session),
-              consents' = advance.context.consents,
-              accounts' = advance.context.accounts,
-              browserTabs' = browserTabs.put(tab, TabState_Awaiting(response)),
-              codes' = codes,
-              clock' = clock,
-              settings' = settings,
-              browserJar' = browserJar,
-            }
-          },
+          requests' = requests.put(rid, advance.request),
+          sessions' = sessions.put(req.browser, advance.context.session),
+          consents' = advance.context.consents,
+          accounts' = advance.context.accounts,
+          codes' = codes,
+          clock' = clock,
+          cancellations' = cancellations,
+          settings' = settings,
         }
         | Result_Advance_Refusal_Err(_) => all {
-          browserTabs' = browserTabs.put(tab, TabState_Awaiting(response)),
+          false,
           accounts' = accounts,
           sessions' = sessions,
           consents' = consents,
           requests' = requests,
           codes' = codes,
           clock' = clock,
+          cancellations' = cancellations,
           settings' = settings,
-          browserJar' = browserJar,
         }
       },
     }
   }
   
-  // 利用者が、タブに表示された同意画面を送信する
-  action consentTab = {
-    nondet tab = tabIds.oneOf()
-    nondet screen = (match browserTabs.get(tab) {
-      | TabState_Showing(shown) => Set(shown)
-      | TabState_Unopened => Set()
-      | TabState_Awaiting(_) => Set()
-      | TabState_Completed => Set()
-      | TabState_Stuck(_) => Set()
-    }).filter(candidate => (candidate.operation == Operation_Consent)).oneOf()
-    nondet cookie = (match browserJar {
-      | Option_BrowserId_Some(held) => Set(held)
-      | Option_BrowserId_None => Set()
-    }).oneOf()
-    val request = { cookie: cookie, request: screen.request }
-    nondet authorizationCode = codeValues.oneOf()
-    val codeId = codeIdOf(authorizationCode)
-    val req = requests.get(request.request)
+  // ブラウザがリクエスト内で同意する
+  action consentAction = {
+    nondet rid = requests.keys().oneOf()
+    nondet actor = browserIds.oneOf()
+    val req = requests.get(rid)
     val ctx = { accounts: accounts, session: if (sessions.keys().contains(req.browser)) sessions.get(req.browser) else Map(), consents: consents }
-    val outcome = giveConsent(req, request.cookie, ctx, clock)
-    val response = { setCookie: Option_BrowserId_None, display: match outcome {
-      | Result_Advance_Refusal_Ok(advance) => match advance.request.state {
-          | RequestState_Pending(pending) => match nextOperation(advance.request, pending, advance.context, clock) {
-              | Decision_NeedsOperation(needed) => Display_Prompted({ request: request.request, operation: needed })
-              | Decision_Ready(_) => Display_Finished
-            }
-          | RequestState_Issued(_) => Display_Finished
-          | RequestState_Failed(_) => Display_Finished
-        }
-      | Result_Advance_Refusal_Err(refusal) => Display_Refused(refusal)
-    } }
     all {
-      match outcome {
+      match giveConsent(req, actor, ctx, clock) {
         | Result_Advance_Refusal_Ok(advance) => all {
-          match advance.request.state {
-            | RequestState_Pending(_) => true
-            | RequestState_Issued(_) => true
-            | RequestState_Failed(_) => false
-          },
-          match completeRequest(advance.request, advance.context, clock, codeId) {
-            | Result_Started_Refusal_Ok(completed) => all {
-              match completed.code {
-                | Option_Code_Some(code) => all {
-                  not(codes.keys().contains(codeId)),
-                  requests' = requests.put(request.request, completed.request),
-                  sessions' = sessions.put(req.browser, advance.context.session),
-                  consents' = advance.context.consents,
-                  accounts' = advance.context.accounts,
-                  codes' = codes.put(codeId, code),
-                  browserTabs' = browserTabs.put(tab, TabState_Awaiting(response)),
-                  clock' = clock,
-                  settings' = settings,
-                  browserJar' = browserJar,
-                }
-                | Option_Code_None => all {
-                  false,
-                  browserTabs' = browserTabs.put(tab, TabState_Awaiting(response)),
-                  accounts' = accounts,
-                  sessions' = sessions,
-                  consents' = consents,
-                  requests' = requests,
-                  codes' = codes,
-                  clock' = clock,
-                  settings' = settings,
-                  browserJar' = browserJar,
-                }
-              },
-            }
-            | Result_Started_Refusal_Err(_) => all {
-              requests' = requests.put(request.request, advance.request),
-              sessions' = sessions.put(req.browser, advance.context.session),
-              consents' = advance.context.consents,
-              accounts' = advance.context.accounts,
-              browserTabs' = browserTabs.put(tab, TabState_Awaiting(response)),
-              codes' = codes,
-              clock' = clock,
-              settings' = settings,
-              browserJar' = browserJar,
-            }
-          },
+          requests' = requests.put(rid, advance.request),
+          sessions' = sessions.put(req.browser, advance.context.session),
+          consents' = advance.context.consents,
+          accounts' = advance.context.accounts,
+          codes' = codes,
+          clock' = clock,
+          cancellations' = cancellations,
+          settings' = settings,
         }
         | Result_Advance_Refusal_Err(_) => all {
-          browserTabs' = browserTabs.put(tab, TabState_Awaiting(response)),
+          false,
           accounts' = accounts,
           sessions' = sessions,
           consents' = consents,
           requests' = requests,
           codes' = codes,
           clock' = clock,
+          cancellations' = cancellations,
           settings' = settings,
-          browserJar' = browserJar,
         }
       },
+    }
+  }
+  
+  // ブラウザが操作を取り消す
+  action cancelAction = {
+    nondet rid = requests.keys().oneOf()
+    nondet actor = browserIds.oneOf()
+    val req = requests.get(rid)
+    all {
+      match cancelRequest(req, actor) {
+        | Result_AuthRequest_Refusal_Ok(cancelled) => all {
+          requests' = requests.put(rid, cancelled),
+          cancellations' = cancellations.union(Set({ request: rid, browser: actor })),
+          accounts' = accounts,
+          sessions' = sessions,
+          consents' = consents,
+          codes' = codes,
+          clock' = clock,
+          settings' = settings,
+        }
+        | Result_AuthRequest_Refusal_Err(_) => all {
+          false,
+          accounts' = accounts,
+          sessions' = sessions,
+          consents' = consents,
+          requests' = requests,
+          codes' = codes,
+          clock' = clock,
+          cancellations' = cancellations,
+          settings' = settings,
+        }
+      },
+    }
+  }
+  
+  // ブラウザが、必要な操作が済んだリクエストのコードの発行を完了する。開始元と異なるブラウザの操作を含む
+  action completeAction = {
+    nondet rid = requests.keys().oneOf()
+    nondet actor = browserIds.oneOf()
+    nondet authorizationCode = codeValues.oneOf()
+    val codeId = codeIdOf(authorizationCode)
+    val req = requests.get(rid)
+    val ctx = { accounts: accounts, session: if (sessions.keys().contains(req.browser)) sessions.get(req.browser) else Map(), consents: consents }
+    all {
+      match completeRequest(req, actor, ctx, clock, codeId) {
+        | Result_Started_Refusal_Ok(completed) => all {
+          match completed.code {
+            | Option_Code_Some(code) => all {
+              not(codes.keys().contains(codeId)),
+              requests' = requests.put(rid, completed.request),
+              codes' = codes.put(codeId, code),
+              accounts' = accounts,
+              sessions' = sessions,
+              consents' = consents,
+              clock' = clock,
+              cancellations' = cancellations,
+              settings' = settings,
+            }
+            | Option_Code_None => all {
+              false,
+              accounts' = accounts,
+              sessions' = sessions,
+              consents' = consents,
+              requests' = requests,
+              codes' = codes,
+              clock' = clock,
+              cancellations' = cancellations,
+              settings' = settings,
+            }
+          },
+        }
+        | Result_Started_Refusal_Err(_) => all {
+          false,
+          accounts' = accounts,
+          sessions' = sessions,
+          consents' = consents,
+          requests' = requests,
+          codes' = codes,
+          clock' = clock,
+          cancellations' = cancellations,
+          settings' = settings,
+        }
+      },
+    }
+  }
+  
+  // ブラウザのアカウントがログアウトする。操作の途中を含む
+  action logoutAction = {
+    nondet browser = browserIds.oneOf()
+    nondet account = accountIds.oneOf()
+    all {
+      sessions.get(browser).keys().contains(account),
+      sessions' = sessions.put(browser, logoutAccount(sessions.get(browser), account)),
+      accounts' = accounts,
+      consents' = consents,
+      requests' = requests,
+      codes' = codes,
+      clock' = clock,
+      cancellations' = cancellations,
+      settings' = settings,
     }
   }
   
   action step = any {
-    openTab,
-    receiveResponse,
-    loginTab,
-    consentTab,
+    tick,
+    startRequestAction,
+    loginAction,
+    consentAction,
+    cancelAction,
+    completeAction,
+    logoutAction,
   }
   
-  // 制約 session/invariant/no-stuck-tab: 利用者が複数のタブで認可を進めても、どのタブも、操作を拒否されて次の行動が無い状態にならない
-  //   出典: saniwa/browser/multiple-tabs 設計判断
-  val noStuckTab = tabIds.forall(tab => match browserTabs.get(tab) {
-    | TabState_Unopened => true
-    | TabState_Awaiting(_) => true
-    | TabState_Showing(_) => true
-    | TabState_Completed => true
-    | TabState_Stuck(_) => false
-  })
-  
-  val allInvariants = true
-  
-  // 1つのタブの認可が完了する
-  val reachTabCompleted = tabIds.exists(tab => (browserTabs.get(tab) == TabState_Completed))
-  
-  // 2つのタブの認可がどちらも完了する
-  val reachTwoTabsCompleted = tabIds.exists(first => ((browserTabs.get(first) == TabState_Completed) and tabIds.exists(second => ((second != first) and (browserTabs.get(second) == TabState_Completed)))))
+  // 操作の取り消しでリクエストが失敗する
+  val reachCancelled = (cancellations.size() > 0)
 }

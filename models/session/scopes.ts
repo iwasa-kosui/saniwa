@@ -474,7 +474,7 @@ export const concurrentRequests = defineScope({
 
 export const foreignBrowser = defineScope({
   name: "foreignBrowser",
-  summary: "開始元と異なるブラウザからの操作。認証、同意、取り消しはリクエストを開始したブラウザからだけ受け付ける",
+  summary: "開始元と異なるブラウザからの操作。認証、同意、取り消し、コードの発行の完了はリクエストを開始したブラウザからだけ受け付ける",
   values: valuesOf({
     ...wide,
     prompts: ["login", ""],
@@ -483,7 +483,7 @@ export const foreignBrowser = defineScope({
   actions: [tick, startRequestAction, loginAction, consentAction, completeAction, cancelAction, logoutAction],
   invariants: [foreignBrowserDenied, loginPromptHonored, consentRequired, sessionAtIssuance],
   reaches: [reachLogin, reachCancelled],
-  mutants: ["acceptForeignBrowser"],
+  mutants: ["acceptForeignBrowser", "completeWithoutOriginCheck"],
   excluded: ["max_age と id_token_hint は選ばない。ブラウザは2個、リクエストは2個までを選ぶ"],
 });
 

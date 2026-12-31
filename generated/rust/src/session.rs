@@ -1140,6 +1140,7 @@ pub enum CancelActionOutcome {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CompleteActionInput {
     pub rid: RequestId,
+    pub actor: BrowserId,
     pub authorization_code: AuthorizationCode,
 }
 
@@ -2802,10 +2803,14 @@ impl<E: Externs> Rules<E> {
     pub fn complete_request(
         &self,
         req: &AuthRequest,
+        actor: &BrowserId,
         ctx: &Context,
         now: Int,
         code_id: &CodeId,
     ) -> Result<Started, Refusal> {
+        if !self.origin_matches(actor, req) {
+            return Err(Refusal::WrongBrowser);
+        }
         // session/complete/pending-only: 発行を完了できるのは、操作待ちのリクエストだけである
         match &req.state {
             RequestState::Pending(pending) => {
@@ -3515,7 +3520,7 @@ impl<E: Externs> Rules<E> {
         }
     }
 
-    /// 必要な操作が済んだリクエストにコードの発行を完了する
+    /// ブラウザが、必要な操作が済んだリクエストのコードの発行を完了する。開始元と異なるブラウザの操作を含む
     #[doc(alias = "completeAction")]
     pub fn complete_action(&self, state: &SessionState, params: &CompleteActionInput) -> CompleteActionOutcome {
         if !state.requests.contains_key(&params.rid) {
@@ -3532,7 +3537,7 @@ impl<E: Externs> Rules<E> {
             },
             consents: state.consents.clone(),
         };
-        match self.complete_request(req, &ctx, state.clock, &code_id) {
+        match self.complete_request(req, &params.actor, &ctx, state.clock, &code_id) {
             Ok(completed) => match completed.code {
                 Some(code) => {
                     if state.codes.contains_key(&code_id) {
