@@ -7,7 +7,7 @@ import saniwa.runtime.Result;
 
 public record TokenId(String value) {
   private static final Constraint<String> CONSTRAINT =
-    Constraint.of("TokenId", Constraint.notEmpty());
+    Constraint.of("TokenId", Constraint.notEmpty(), Constraint.wellFormed());
 
   public TokenId {
     CONSTRAINT.require(value);

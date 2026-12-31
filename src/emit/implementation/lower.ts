@@ -56,6 +56,39 @@ const or = (a: Expr, b: Expr): Expr =>
   isFalse(a) ? b : isFalse(b) ? a : isTrue(a) || isTrue(b) ? yes : { kind: "binary", op: "or", left: a, right: b };
 const same = (a: Expr, b: Expr): boolean => JSON.stringify(a) === JSON.stringify(b);
 
+const describeExpr = (e: Expr): string => {
+  switch (e.kind) {
+    case "ref":
+      return e.name;
+    case "field":
+      return `${describeExpr(e.target)}.${e.name}`;
+    case "mapGet":
+      return `${describeExpr(e.map)}.at(${describeExpr(e.key)})`;
+    case "call":
+      return `${e.fn}(${e.args.map(describeExpr).join(", ")})`;
+    case "bool":
+    case "int":
+    case "idLit":
+      return `${e.value}`;
+    default:
+      return `<${e.kind}>`;
+  }
+};
+
+const operands = (e: Expr, wanted: boolean | undefined): readonly { readonly expr: Expr; readonly wanted: boolean | undefined; readonly sure: boolean }[] => {
+  if (e.kind === "not") return [{ expr: e.operand, wanted: wanted === undefined ? undefined : !wanted, sure: true }];
+  if (e.kind === "constraint") return [{ expr: e.body, wanted, sure: true }];
+  if (e.kind !== "binary" || (e.op !== "and" && e.op !== "or" && e.op !== "implies")) {
+    return children(e).map((expr) => ({ expr, wanted: undefined, sure: true }));
+  }
+  const whole = wanted === (e.op === "and");
+  const left = e.op === "implies" ? true : wanted;
+  return [
+    { expr: e.left, wanted: whole ? left : undefined, sure: true },
+    { expr: e.right, wanted: whole ? wanted : undefined, sure: whole },
+  ];
+};
+
 const capitalized = (s: string): string => `${s.charAt(0).toUpperCase()}${s.slice(1)}`;
 
 type Assigned = { readonly variable: Ident; readonly value: Expr };
@@ -169,6 +202,50 @@ export const lowerActions = (m: Module, options: LowerOptions): Result<Lowered, 
     if (!m.actions.some((a) => a.name === name)) errors.push({ target: `環境のアクション ${name}`, reason: "モデルにありません" });
   }
 
+  const externArg = (e: Expr | undefined): Expr | undefined =>
+    e?.kind === "call" && e.args.length === 1 && m.externs.some((x) => x.name === e.fn) ? e.args[0] : undefined;
+
+  const declOf = (t: Ty | undefined): TypeDecl | undefined => (t?.kind === "named" ? m.types.find((d) => d.name === t.name) : undefined);
+
+  const s256Input = (e: Expr): Expr | undefined => {
+    if (e.kind !== "call") return undefined;
+    const encoder = m.externs.find((x) => x.name === e.fn && x.runtime === "std.base64url");
+    const digest = declOf(encoder?.params[0]?.ty);
+    const encoded = declOf(encoder?.returns);
+    if (digest?.kind !== "bytes" || digest.length !== 32) return undefined;
+    if (encoded?.kind !== "string" || encoded.charset !== "base64url" || encoded.minLength !== 43 || encoded.maxLength !== 43) return undefined;
+    return externArg(externArg(externArg(e)));
+  };
+
+  const covers = (e: Expr, covered: ReadonlySet<Ident>): boolean => {
+    switch (e.kind) {
+      case "ref":
+        return covered.has(e.name);
+      case "constraint":
+        return covers(e.body, covered);
+      case "match":
+        return (
+          e.scrutineeTy.kind === "option" &&
+          covers(e.scrutinee, covered) &&
+          e.branches.every((b) =>
+            b.variant === "None"
+              ? b.body.kind === "none"
+              : b.binder !== undefined && b.body.kind === "some" && covers(b.body.value, new Set([b.binder])))
+        );
+      case "call": {
+        const input = s256Input(e);
+        if (input !== undefined) return covers(input, covered);
+        const fn = m.fns.find((f) => f.name === e.fn);
+        const [param, ...others] = fn?.params ?? [];
+        const [arg] = e.args;
+        if (fn === undefined || param === undefined || others.length > 0 || arg === undefined) return false;
+        return covers(arg, covered) && covers(fn.body, new Set([param.name]));
+      }
+      default:
+        return false;
+    }
+  };
+
   const lowerAction = (a: ActionDef): { readonly types: readonly TypeDecl[]; readonly fn: FnDef; readonly generated: readonly Param[] } => {
     const target = `アクション ${a.name}`;
     const fail = (reason: string): Expr => {
@@ -185,16 +262,20 @@ export const lowerActions = (m: Module, options: LowerOptions): Result<Lowered, 
     let failureSaved = false;
 
     // 検査のために値を選ぶ集合は、実装では「その型の任意の値」になる
-    const membership = (set: Expr, item: Expr): Expr => {
+    const membership = (input: Ident, set: Expr, item: Expr): Expr => {
+      const within = (x: Expr): Expr => membership(input, x, item);
       switch (set.kind) {
         case "ref":
           return choices.has(set.name) ? yes : { kind: "contains", set, item };
         case "exclude":
-          return and(membership(set.left, item), not(membership(set.right, item)));
+          return and(within(set.left), not(within(set.right)));
         case "union":
-          return or(membership(set.left, item), membership(set.right, item));
+          return or(within(set.left), within(set.right));
         case "quantify":
-          return set.op === "mapSet" && isTrue(membership(set.set, item)) ? yes : { kind: "contains", set, item };
+          if (set.op !== "mapSet" || !isTrue(within(set.set))) return { kind: "contains", set, item };
+          return covers(set.body, new Set([set.param]))
+            ? yes
+            : fail(`入力 ${input} の集合は、検査のための定数を写像しています。結果が型の全体になると確認できる写像 (恒等写像、Option の有無を保つ写像、S256) ではないため、写像が課す制約を実装に反映できません`);
         default:
           return { kind: "contains", set, item };
       }
@@ -213,16 +294,22 @@ export const lowerActions = (m: Module, options: LowerOptions): Result<Lowered, 
     };
 
     // 状態の Map に無いキーを引くと評価が失敗する。先に存在を確かめ、無ければ NotApplicable にする
-    const lookups = (e: Expr, known: readonly Expr[]): readonly Expr[] => {
+    const lookups = (e: Expr, known: readonly Expr[], wanted?: boolean): readonly Expr[] => {
       const found: Expr[] = [];
-      const visit = (x: Expr): void => {
+      const skippable: { readonly get: Expr; readonly has: Expr }[] = [];
+      const unlisted = (has: Expr): boolean => ![...known, ...found].some((k) => same(k, has));
+      const visit = (x: Expr, value: boolean | undefined, sure: boolean): void => {
         if (["quantify", "fold", "listFold", "mapBy", "if", "match", "let"].includes(x.kind)) return;
-        for (const c of children(x)) visit(c);
+        for (const c of operands(x, value)) visit(c.expr, c.wanted, sure && c.sure);
         if (x.kind !== "mapGet" || x.map.kind !== "ref" || !stateNames.has(x.map.name)) return;
         const has: Expr = { kind: "contains", set: { kind: "mapKeys", map: x.map }, item: x.key };
-        if (![...known, ...found].some((k) => same(k, has))) found.push(has);
+        if (!sure) skippable.push({ get: x, has });
+        else if (unlisted(has)) found.push(has);
       };
-      visit(e);
+      visit(e, wanted, true);
+      for (const x of skippable) {
+        if (unlisted(x.has)) fail(`評価されるとは限らない位置で ${describeExpr(x.get)} を引いています。キーが無いときの結果が評価器と変わります。条件式 (ifElse) でキーの存在を確かめてから引いてください`);
+      }
       return found;
     };
 
@@ -265,7 +352,7 @@ export const lowerActions = (m: Module, options: LowerOptions): Result<Lowered, 
       if (s === undefined) return finish(c);
       switch (s.kind) {
         case "require":
-          return guarded([...lookups(s.cond, c.known), s.cond], c, (next) => steps(rest, next));
+          return guarded([...lookups(s.cond, c.known, true), s.cond], c, (next) => steps(rest, next));
         case "assign":
           if (history.has(s.variable)) return steps(rest, c);
           return guarded(lookups(s.value, c.known), c, (next) =>
@@ -311,7 +398,7 @@ export const lowerActions = (m: Module, options: LowerOptions): Result<Lowered, 
       if (elem === undefined) return fail(`入力 ${b.name} の型を決められません`);
       picks.push({ name: b.name, ty: elem });
       if (b.origin === "generated") generated.push({ name: b.name, ty: elem });
-      return guarded([membership(b.from, ref(b.name))], { ...c, env: new Map([...c.env, [b.name, elem]]) }, (next) => binds(rest, next));
+      return guarded([membership(b.name, b.from, ref(b.name))], { ...c, env: new Map([...c.env, [b.name, elem]]) }, (next) => binds(rest, next));
     };
 
     const bound: Ident[] = a.binds.map((b) => b.name);

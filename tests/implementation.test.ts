@@ -1,7 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { sessionModule } from "../models/session/index.ts";
 import { mutants } from "../models/session/mutants.ts";
+import { verifierRepresentatives } from "../models/session/abstractions.ts";
+import { s256Challenge } from "../models/session/rules.ts";
+import { AccountId, Authentication, CodeVerifier } from "../models/session/types.ts";
+import { accountIds, browserIds, challengeOf, clock, codeValues, sessions, verifierChoices } from "../models/session/world.ts";
 import { implementationOptions } from "../src/cli/options.ts";
+import { codeIdOf } from "../models/session/confidential-values.ts";
+import { action, arm, assign, bind, bool, guard, ifElse, int, matchOption, pick, some, steps } from "../src/dsl/core.ts";
+import type { BoolD, SetD, X } from "../src/dsl/core.ts";
 import { lowerActions } from "../src/emit/implementation/lower.ts";
 import { evaluateExpr, evaluateFn, key, referenceExterns } from "../src/eval/eval.ts";
 import type { Value } from "../src/eval/eval.ts";
@@ -170,5 +177,96 @@ describe("変換できないアクション", () => {
     const [first, ...rest] = sessionModule.types;
     if (first === undefined) throw new Error("型がありません");
     expect(reasons({ ...sessionModule, types: [{ ...first, name: lowered.stateType }, ...rest] })).toContain("型 SessionState");
+  });
+});
+
+const reasonsOf = (m: Module): string => {
+  const r = lower(m);
+  return r.ok ? "" : r.error.map((e) => `${e.target}: ${e.reason}`).join("\n");
+};
+const probed = (probe: ActionDef): Module => ({ ...sessionModule, actions: [...sessionModule.actions, probe] });
+
+type Condition = (has: X<BoolD>, listed: X<BoolD>) => X<BoolD>;
+const guardedBy = (condition: Condition, before: "none" | "has" = "none"): Module =>
+  probed(action("probeAction", "確認用の操作", pick("browser", browserIds, (browser) => pick("account", accountIds, (account) =>
+    steps(
+      ...(before === "has" ? [guard(sessions.has(browser))] : []),
+      guard(condition(sessions.has(browser), sessions.at(browser).has(account))),
+      assign(clock, clock.add(int(1))),
+    )))));
+
+describe("短絡する条件の中で状態の Map を引くアクション", () => {
+  it.each<readonly [string, Condition]>([
+    ["or の右辺", (has, listed) => has.not().or(listed)],
+    ["implies の右辺", (has, listed) => has.implies(listed)],
+    ["not の中の and の右辺", (has, listed) => has.and(listed).not()],
+    ["or の中の and の右辺", (has, listed) => has.and(listed).or(has.not())],
+  ])("%s で引けば失敗する", (_label, condition) => {
+    expect(reasonsOf(guardedBy(condition))).toContain("アクション probeAction: 評価されるとは限らない位置で sessions.at(browser) を引いています");
+  });
+
+  it("条件ではない値の and の右辺で引けば失敗する", () => {
+    const probe = action("probeAction", "確認用の操作", pick("browser", browserIds, (browser) => pick("account", accountIds, (account) =>
+      bind("listed", sessions.has(browser).and(sessions.at(browser).has(account)), (listed) =>
+        steps(assign(clock, ifElse(listed, clock.add(int(1)), clock)))))));
+    expect(reasonsOf(probed(probe))).toContain("アクション probeAction: 評価されるとは限らない位置で sessions.at(browser) を引いています");
+  });
+
+  it.each<readonly [string, Condition, "none" | "has"]>([
+    ["条件の最上位の and の右辺", (has, listed) => has.and(listed), "none"],
+    ["条件の最上位の and を重ねた右辺", (has, listed) => bool(true).and(has.and(listed)), "none"],
+    ["偽になる必要がある or の右辺", (has, listed) => has.not().or(listed.not()).not(), "none"],
+    ["偽になる必要がある implies の右辺", (has, listed) => has.implies(listed.not()).not(), "none"],
+    ["先にキーの存在を確かめた or の右辺", (has, listed) => has.not().or(listed), "has"],
+    ["必ず評価される位置でも引いている or の右辺", (has, listed) => listed.or(has.and(listed)), "none"],
+    ["条件式の枝", (has, listed) => ifElse(has, listed, bool(true)), "none"],
+  ])("%s は、アクションと同じ次の状態になる", (_label, condition, before) => {
+    const m = guardedBy(condition, before);
+    const converted = must(m).module;
+    const [first] = scenario;
+    if (first === undefined) throw new Error("手順がありません");
+    const maps: readonly Value[] = [
+      { kind: "map", entries: [] },
+      { kind: "map", entries: [["b1", { kind: "map", entries: [] }]] },
+      { kind: "map", entries: [["b1", { kind: "map", entries: [["a1", 0]] }]] },
+    ];
+    const args = maps.map((map): readonly Value[] => [
+      { kind: "record", fields: { ...fieldsOf(first.args[0]), sessions: map } },
+      { kind: "record", fields: { browser: "b1", account: "a1" } },
+    ]);
+    expect(args.map((x) => viaFunction(converted, "probeAction", x).state)).toEqual(args.map((x) => viaAction(m, "probeAction", x)));
+  });
+});
+
+describe("検査のための定数を写像した集合から選ぶ入力", () => {
+  const picking = <E>(from: X<SetD<E>>): string =>
+    reasonsOf(probed(action("probeAction", "確認用の操作", pick("chosen", from, () => steps(assign(clock, clock.add(int(1))))))));
+  const refused = "アクション probeAction: 入力 chosen の集合は、検査のための定数を写像しています";
+
+  it("写像が値を制約すれば失敗する", () => {
+    expect(picking(accountIds.map("v", (v) => Authentication.make({ account: v, at: int(0) })))).toContain(refused);
+    expect(picking(accountIds.map("v", () => AccountId.lit("a1")))).toContain(refused);
+    expect(picking(accountIds.map("v", () => AccountId.lit("a1")).union(accountIds))).toContain(refused);
+  });
+
+  it("None の入力を Some に写すと失敗する", () => {
+    const [verifier] = verifierRepresentatives;
+    const filled = verifierChoices.map("verifier", (x) =>
+      matchOption(x, { Some: arm("value", (value) => some(s256Challenge.call(value))), None: () => some(s256Challenge.call(CodeVerifier.lit(verifier[1]))) }));
+    expect(picking(filled)).toContain(refused);
+  });
+
+  it("S256 ではない計算を写像すれば失敗する", () => {
+    expect(picking(codeValues.map("v", (v) => codeIdOf.call(v)))).toContain(refused);
+  });
+
+  it("S256 に決まった値を渡せば失敗する", () => {
+    const [verifier] = verifierRepresentatives;
+    expect(picking(accountIds.map("v", () => s256Challenge.call(CodeVerifier.lit(verifier[1]))))).toContain(refused);
+  });
+
+  it("恒等写像と、code_verifier の有無を保って S256 を計算する写像は生成できる", () => {
+    expect(picking(accountIds.map("v", (v) => v))).toBe("");
+    expect(picking(verifierChoices.map("verifier", (verifier) => challengeOf(verifier)))).toBe("");
   });
 });

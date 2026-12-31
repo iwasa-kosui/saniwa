@@ -412,7 +412,7 @@ export const emitJava = (model: Module, options: JavaOptions): Result<JavaOutput
     const limit = (rule: string, value: number | undefined, suffix = ""): readonly string[] => (value === undefined ? [] : [`${rule}(${value}${suffix})`]);
     switch (d.kind) {
       case "id":
-        return ["notEmpty()"];
+        return ["notEmpty()", "wellFormed()"];
       case "string":
         return [`charset(${file.library("Charset")}.${d.charset.toUpperCase()})`, ...limit("minLength", d.minLength), ...limit("maxLength", d.maxLength)];
       case "uri":

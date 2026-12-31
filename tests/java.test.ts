@@ -374,6 +374,13 @@ describe("制約つきの型", () => {
   });
 });
 
+describe("対になっていないサロゲート", () => {
+  it("対になっていないサロゲートを含む識別子を作れない", () => {
+    const inputs = ["絵文字😀", "a\uD800", "\ud83d", "a\ude00", "\ude00\ud83d"];
+    expect(ask(inputs.map((input) => ({ fn: "$accepts", args: ["saniwa.session.AccountId", input] })))).toEqual(inputs.map((_, i) => key(i === 0)));
+  });
+});
+
 describe("生成できないもの", () => {
   const named = <T>(r: { readonly ok: true; readonly value: T } | { readonly ok: false }): T => {
     if (!r.ok) throw new Error("名前が不正です");

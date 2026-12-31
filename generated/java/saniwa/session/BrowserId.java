@@ -7,7 +7,7 @@ import saniwa.runtime.Result;
 
 public record BrowserId(String value) {
   private static final Constraint<String> CONSTRAINT =
-    Constraint.of("BrowserId", Constraint.notEmpty());
+    Constraint.of("BrowserId", Constraint.notEmpty(), Constraint.wellFormed());
 
   public BrowserId {
     CONSTRAINT.require(value);

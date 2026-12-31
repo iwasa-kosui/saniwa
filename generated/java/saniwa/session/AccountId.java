@@ -7,7 +7,7 @@ import saniwa.runtime.Result;
 
 public record AccountId(String value) {
   private static final Constraint<String> CONSTRAINT =
-    Constraint.of("AccountId", Constraint.notEmpty());
+    Constraint.of("AccountId", Constraint.notEmpty(), Constraint.wellFormed());
 
   public AccountId {
     CONSTRAINT.require(value);

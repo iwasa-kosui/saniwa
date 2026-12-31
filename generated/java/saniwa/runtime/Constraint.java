@@ -65,6 +65,12 @@ public final class Constraint<T> {
     return new Rule<>(text -> !text.isEmpty(), "空の文字列です");
   }
 
+  public static Rule<String> wellFormed() {
+    return new Rule<>(
+        text -> text.codePoints().noneMatch(c -> c >= Character.MIN_SURROGATE && c <= Character.MAX_SURROGATE),
+        "対になっていないサロゲートがあります");
+  }
+
   public static Rule<String> charset(Charset charset) {
     return new Rule<>(charset::accepts, "文字集合 " + charset.name().toLowerCase(Locale.ROOT) + " に含まれない文字があります");
   }
