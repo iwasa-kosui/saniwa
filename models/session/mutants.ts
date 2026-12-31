@@ -1,7 +1,11 @@
-import type { Expr } from "../../src/ir/ir.ts";
+import { int, none } from "../../src/dsl/core.ts";
+import type { Expr, Module } from "../../src/ir/ir.ts";
 import { rewriteExpr } from "../../src/ir/transform.ts";
 import { constantFalse, constantTrue, replaceCalls, rewriteFnBody } from "../../src/mutate/mutate.ts";
 import type { Mutation } from "../../src/mutate/mutate.ts";
+import { profileClaims } from "./claims.ts";
+import { supportedScopes } from "./parameters.ts";
+import { AuthorizationRedirect, AuthorizationResponse, AuthorizationResult, ClientState, ErrorCode, HeaderValue, Nonce, RedirectUri, ServerUri } from "./types.ts";
 
 const first = (args: readonly Expr[]): Expr => args[0] ?? constantFalse;
 
@@ -21,7 +25,166 @@ const dropPartComparison = (name: string, part: string, summary: string, target:
       e.kind === "binary" && e.op === "eq" && e.left.kind === "field" && e.left.name === part ? constantTrue : e),
 });
 
+const ignoreCheck = (name: string, summary: string, id: string): Mutation => ({
+  name,
+  target: "unsupportedParametersRejected",
+  summary,
+  apply: (m) => rewriteFnBody(m, "parameterError", (e) => (e.kind === "constraint" && e.constraint.id === id ? constantFalse : e)),
+});
+
+const changeConst = (name: string, target: string, summary: string, constant: string, value: (m: Module) => Expr): Mutation => ({
+  name,
+  target,
+  summary,
+  apply: (m) => ({ ...m, consts: m.consts.map((c) => (c.name === constant ? { ...c, value: value(m) } : c)) }),
+});
+
+const changeField = (name: string, target: string, summary: string, fn: string, field: string, value: Expr): Mutation => ({
+  name,
+  target,
+  summary,
+  apply: (m) =>
+    rewriteFnBody(m, fn, (e) => (e.kind === "record" ? { ...e, fields: e.fields.map((f) => (f.name === field ? { ...f, value } : f)) } : e)),
+});
+
+const branchesOn = (e: Expr, id: string): e is Extract<Expr, { readonly kind: "if" }> =>
+  e.kind === "if" && e.cond.kind === "constraint" && e.cond.constraint.id === id;
+
 export const mutants: readonly Mutation[] = [
+  stub("ignoreTokenExpiry", "disclosureLimited", "有効期限を過ぎたアクセストークンでも、UserInfo を返す", "tokenFresh", () => constantTrue),
+  stub("ignoreTokenRevocation", "disclosureLimited", "失効したアクセストークンでも、UserInfo を返す", "tokenActive", () => constantTrue),
+  stub("releaseAllClaims", "disclosureLimited", "scope によらず、プロフィールのクレームを UserInfo で返す", "releasedClaims", () => profileClaims.expr),
+  {
+    name: "neverExpiringToken",
+    target: "disclosureLimited",
+    summary: "アクセストークンの期限を、設定した有効期間より1日長くする",
+    apply: (m) =>
+      rewriteFnBody(m, "exchangeCode", (e) =>
+        e.kind === "record" && e.type === "Token"
+          ? { ...e, fields: e.fields.map((f) => (f.name === "expiresAt" ? { ...f, value: { kind: "binary", op: "add", left: f.value, right: int(86_400).expr } } : f)) }
+          : e),
+  },
+  {
+    name: "grantUnrequestedScopes",
+    target: "disclosureLimited",
+    summary: "求められた scope によらず、対応するすべての scope を与える",
+    apply: (m) =>
+      rewriteFnBody(m, "startRequest", (e) => (e.kind === "call" && e.fn === "requestedScopes" ? supportedScopes.expr : e)),
+  },
+  {
+    name: "ignoreScopeConsent",
+    target: "consentRequired",
+    summary: "openid だけに同意していれば、ほかの scope の同意を求めない",
+    apply: (m) =>
+      rewriteFnBody(m, "consentMissing", (e) => (e.kind === "quantify" && e.op === "forall" ? { ...e, op: "exists" } : e)),
+  },
+  {
+    name: "acceptQueryToken",
+    target: "bearerRequestChecked",
+    summary: "2つ以上の方法や URL で送られたアクセストークンも受け付ける",
+    apply: (m) =>
+      rewriteFnBody(m, "checkBearerRequest", (e) => (e.kind === "constraint" && e.constraint.id === "session/bearer/malformed" ? constantFalse : e)),
+  },
+  {
+    name: "revealIssuedCode",
+    target: "authorizationResponseBound",
+    summary: "別のリクエストに発行したコードを、認可応答で返す",
+    apply: (m) =>
+      rewriteFnBody(m, "authorizationResponse", (e) => (e.kind === "constraint" && e.constraint.id === "session/http/issued-code" ? constantTrue : e)),
+  },
+  changeField("wrongExpiresIn", "tokenEndpointResponses", "expires_in に、アクセストークンの期限の時刻を入れる", "tokenResponse", "expiresIn", int(1_700_000_000).expr),
+  {
+    name: "stolenCodeWithoutVerifier",
+    target: "stolenCodeUseless",
+    summary: "攻撃者が盗んだコードを、code_verifier を知らなくても交換できる",
+    apply: (m) => replaceCalls(m, "verifierMatches", () => constantTrue),
+  },
+  {
+    name: "stolenCodeOfAnotherClient",
+    target: "stolenCodeUseless",
+    summary: "攻撃者が、自分の運用するクライアントとして認証し、ほかのクライアントのコードを交換できる",
+    apply: (m) => replaceCalls(m, "clientMatches", () => constantTrue),
+  },
+  {
+    name: "stolenCodeWithoutClientAuth",
+    target: "stolenCodeUseless",
+    summary: "クライアントの認証を省き、攻撃者が選んだ code_challenge の機密クライアントのコードを交換できる",
+    apply: (m) => replaceCalls(m, "clientAuthenticated", () => constantTrue),
+  },
+  {
+    name: "injectWithoutVerifier",
+    target: "injectionPrevented",
+    summary: "code_verifier を照合せず、盗んだコードを別のセッションに注入できる",
+    apply: (m) => replaceCalls(m, "verifierMatches", () => constantTrue),
+  },
+  stub("dropClientState", "authorizationResponseBound", "認可応答に state を含めない", "echoedState", () => none(ClientState).expr),
+  changeConst("redirectWith307", "authorizationResponseBound", "認可応答を HTTP 307 で返す", "redirectStatus", () => int(307).expr),
+  changeField("wrongResponseIssuer", "authorizationResponseBound", "認可応答の iss に、発行者ではない URL を入れる", "redirectOf", "issuer", ServerUri.lit("https://op.example/token").expr),
+  changeConst("hideIssuerSupport", "metadataConsistent", "iss への対応を、メタデータで否定する", "issInResponseSupported", () => constantFalse),
+  {
+    name: "redirectUntrusted",
+    target: "authorizationResponseBound",
+    summary: "宛先を信頼できない失敗を、リダイレクトで返す",
+    apply: (m) =>
+      rewriteFnBody(m, "authorizationResponse", (e) =>
+        e.kind === "variant" && e.name === "ShowError"
+          ? AuthorizationResponse.of(
+              "Redirect",
+              AuthorizationRedirect.make({
+                status: int(303),
+                destination: RedirectUri.lit("https://attacker.example/callback"),
+                result: AuthorizationResult.of("ErrorReturned", ErrorCode.lit("invalid_request")),
+                clientState: none(ClientState),
+                issuer: ServerUri.lit("https://op.example"),
+              }),
+            ).expr
+          : e),
+  },
+  changeConst("invalidClientAs400", "tokenEndpointResponses", "クライアントの認証の失敗を HTTP 400 で返す", "unauthorizedStatus", () => int(400).expr),
+  {
+    name: "dropChallenge",
+    target: "tokenEndpointResponses",
+    summary: "HTTP 401 の応答に WWW-Authenticate を付けない",
+    apply: (m) => rewriteFnBody(m, "tokenErrorResponse", (e) => (e.kind === "some" ? none(HeaderValue).expr : e)),
+  },
+  changeConst("cacheableTokens", "tokenEndpointResponses", "トークン応答の Cache-Control を no-cache にする", "noStore", () => HeaderValue.lit("no-cache").expr),
+  {
+    name: "skipTokenClientAuth",
+    target: "tokenRequestChecked",
+    summary: "トークンリクエストの検証で、クライアントを認証しない",
+    apply: (m) => rewriteFnBody(m, "checkTokenRequest", (e) => (e.kind === "call" && e.fn === "clientAuthenticated" ? constantTrue : e)),
+  },
+  {
+    name: "acceptAnyGrantType",
+    target: "tokenRequestChecked",
+    summary: "authorization_code 以外の grant_type を受け付ける",
+    apply: (m) =>
+      rewriteFnBody(m, "checkTokenRequest", (e) => (e.kind === "constraint" && e.constraint.id === "session/token-request/grant-type" ? constantTrue : e)),
+  },
+  changeField("wrongMetadataIssuer", "metadataConsistent", "メタデータの issuer を、ID Token の iss と異なる値にする", "providerMetadata", "issuer", ServerUri.lit("https://op.example/token").expr),
+  stub("acceptPlain", "unsupportedParametersRejected", "code_challenge_method が plain か無くても、リクエストを受け付ける", "challengeMethodSupported", () => constantTrue),
+  stub("acceptNonOidc", "unsupportedParametersRejected", "scope に openid が無くても、リクエストを受け付ける", "includesOpenid", () => constantTrue),
+  ignoreCheck("acceptMalformed", "形式に合わないか重複したパラメーターがあっても、リクエストを受け付ける", "session/parameter/malformed"),
+  ignoreCheck("acceptUnknownResponseType", "code 以外の response_type を受け付ける", "session/parameter/response-type-code"),
+  ignoreCheck("ignoreRequestObject", "request パラメーターを無視して、リクエストを受け付ける", "session/parameter/request-object"),
+  {
+    name: "dropNonce",
+    target: "idTokenBound",
+    summary: "認証リクエストに nonce があっても、ID Token に含めない",
+    apply: (m) =>
+      rewriteFnBody(m, "nonceClaimOf", (e) => (e.kind === "some" ? { kind: "none", inner: Nonce.ty } : e)),
+  },
+  {
+    name: "authTimeFromExchange",
+    target: "idTokenBound",
+    summary: "ID Token の auth_time を、認証の時刻ではなく交換の時刻にする",
+    apply: (m) =>
+      rewriteFnBody(m, "idTokenClaimsOf", (e) => {
+        if (e.kind !== "record") return e;
+        const issued = e.fields.find((f) => f.name === "issuedAt");
+        return issued === undefined ? e : { ...e, fields: e.fields.map((f) => (f.name === "authTime" ? { ...f, value: issued.value } : f)) };
+      }),
+  },
   stub("skipConsentCheck", "consentRequired", "既存の同意が無くても同意を求めない", "consentMissing", () => constantFalse),
   stub("skipLoginPrompt", "loginPromptHonored", "prompt=login でもリクエスト内の認証を求めない", "promptedLogin", () => constantFalse),
   {
@@ -123,5 +286,75 @@ export const mutants: readonly Mutation[] = [
             }
           : c),
     }),
+  },
+  stub("skipClientAuthentication", "grantAuthenticated", "クライアント認証の結果を確認しない", "clientAuthenticated", () => constantTrue),
+  {
+    name: "ignoreClientSecret",
+    target: "grantAuthenticated",
+    summary: "認証の方法だけを確認し、client_secret の値を照合しない",
+    apply: (m) =>
+      rewriteFnBody(m, "credentialsMatch", (e) => (e.kind === "binary" && e.op === "eq" && e.right.kind === "ref" ? constantTrue : e)),
+  },
+  {
+    name: "ignoreAuthenticationMethod",
+    target: "grantAuthenticated",
+    summary: "client_secret が一致すれば、登録と異なる認証の方法も受け付ける",
+    apply: (m) =>
+      rewriteFnBody(m, "credentialsMatch", (e) => {
+        if (e.kind !== "match") return e;
+        const compared = e.branches.find((b) => b.body.kind === "binary" && b.body.op === "eq" && b.body.right.kind === "ref");
+        return compared === undefined
+          ? e
+          : { ...e, branches: e.branches.map((b) => (b.variant === "NoCredentials" ? b : { ...compared, variant: b.variant })) };
+      }),
+  },
+  {
+    name: "replayBeforeAuthentication",
+    target: "revokedOnlyByAuthenticated",
+    summary: "クライアントを認証する前に使用済みコードの再提示を調べ、認証に失敗した再提示でもトークンを失効させる",
+    apply: (m) =>
+      rewriteFnBody(m, "exchangeCode", (e) => {
+        if (!branchesOn(e, "session/exchange/client-authenticated") || !branchesOn(e.whenTrue, "session/exchange/issued-client-before-replay")) return e;
+        const issued = e.whenTrue;
+        const replay = issued.whenTrue;
+        return replay.kind === "if" ? { ...replay, whenFalse: { ...e, whenTrue: { ...issued, whenTrue: replay.whenFalse } } } : e;
+      }),
+  },
+  {
+    name: "replayBeforeClientMatch",
+    target: "revokedOnlyByIssuedClient",
+    summary: "コードの発行先のクライアントかを確認する前に使用済みコードの再提示を調べ、認証に成功した別のクライアントの提示でもトークンを失効させる",
+    apply: (m) =>
+      rewriteFnBody(m, "exchangeCode", (e) => {
+        if (!branchesOn(e, "session/exchange/issued-client-before-replay")) return e;
+        const replay = e.whenTrue;
+        return replay.kind === "if" ? { ...replay, whenFalse: { ...e, whenTrue: replay.whenFalse } } : e;
+      }),
+  },
+  stub("acceptMissingChallenge", "pkceEnforced", "code_challenge が無くても、リクエストを拒否しない", "pkceRequired", () => constantFalse),
+  {
+    name: "publicPkceOptional",
+    target: "pkceEnforced",
+    summary: "公開クライアントの PKCE も、設定によって省略できる",
+    apply: (m) =>
+      rewriteFnBody(m, "pkceRequired", (e) =>
+        e.kind === "binary" && e.op === "eq" && e.right.kind === "variant" && e.right.name === "NoAuthentication" ? constantFalse : e),
+  },
+  {
+    name: "acceptMissingVerifier",
+    target: "exchangeBound",
+    summary: "code_challenge があるコードを、code_verifier なしで交換できる",
+    apply: (m) =>
+      rewriteFnBody(m, "verifierMatches", (e) =>
+        e.kind === "match"
+          ? { ...e, branches: e.branches.map((b) => (b.variant === "None" && b.body.kind === "bool" ? { ...b, body: constantTrue } : b)) }
+          : e),
+  },
+  {
+    name: "acceptPkceDowngrade",
+    target: "exchangeBound",
+    summary: "code_challenge の無いコードを、code_verifier を付けて交換できる",
+    apply: (m) =>
+      rewriteFnBody(m, "verifierMatches", (e) => (e.kind === "binary" && e.op === "eq" && e.right.kind === "none" ? constantTrue : e)),
   },
 ];

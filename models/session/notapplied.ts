@@ -12,39 +12,23 @@ export const notAppliedRequirements = [
   ),
   notApplied(
     rq.rfcRedirectTlsWarn,
-    "SHOULD で OP が主体だが、TLS を使えないときの警告は、画面の表示であり、ヘッドレスなモデルの範囲外である。redirect_uri は型の制約で https だけに限る。",
+    "SHOULD で OP が主体だが、TLS を使えないときの警告は、画面の表示であり、ヘッドレスなモデルの範囲外である。redirect_uri は、web クライアントには https だけを許す。ネイティブクライアントには、https のほか、http のループバックと独自スキームも許し、この2つは TLS を使わない。いずれの場合も警告は出さない。",
   ),
   notApplied(
     rq.rfcTokenClientAuth,
-    "クライアントが主体で、OP の動作ではない。モデルにクライアント認証が無い。",
-  ),
-  notApplied(
-    rq.coreTokenRequestClientAuth,
-    "RP が主体で、OP の動作ではない。モデルにクライアント認証が無い。",
-  ),
-  notApplied(
-    rq.rfcInvalidClient,
-    "invalid_client の定義であり、クライアント認証がモデルに無いため、このエラーを返す処理が無い。",
-  ),
-  notApplied(
-    rq.rfcInvalidClient401May,
-    "MAY で、HTTP の応答がモデルに無いため、401 を返す処理が無い。",
+    "クライアントが主体で、OP の動作ではない。OP が認証を求めることは、rfc6749/token-request/require-client-auth で扱う。",
   ),
   notApplied(
     rq.coreTokenValidationRedirectUriOmitted,
-    "MAY で、モデルの交換は redirect_uri を必ず持つため、未指定の場合を扱わない。",
-  ),
-  notApplied(
-    rq.pkceMethodDefault,
-    "OPTIONAL で RP が主体である。モデルは code_challenge_method を持たず、S256 だけを扱う。",
+    "MAY で、redirect_uri の無い交換を受け付けない。checkTokenRequest が invalid_request で拒否する。",
   ),
   notApplied(
     rq.pkceChallengeRequired,
-    "RP が主体である。モデルの認可リクエストは code_challenge を必ず持つ。",
+    "RP が主体である。OP が code_challenge の無いリクエストを拒否する条件は、rfc7636/code-challenge/missing-error と設定が扱う。",
   ),
   notApplied(
     rq.pkceS256Required,
-    "RP が主体である。モデルのクライアントは S256 の code_challenge だけを送る。",
+    "RP が主体である。モデルのクライアントは、code_challenge を送るときは S256 だけを使う。",
   ),
   notApplied(
     rq.pkceVerifierEntropy,
@@ -73,5 +57,37 @@ export const notAppliedRequirements = [
   notApplied(
     rq.dcrWebNoLocalhost,
     "Implicit Grant を使う web クライアントに限る要求で、RP が主体である。モデルにグラント種別が無いため適用しない。web クライアントのホスト名の localhost は、設計判断により制限しない。",
+  ),
+  notApplied(
+    rq.rfcSingleAuthMethod,
+    "RP が主体である。2つの方法を使うリクエストは、HTTP の層が形式の誤りとして規則に渡す想定であり、渡されれば checkTokenRequest が invalid_request で拒否する。HTTP の層は未実装で、DSL から設計し直す。",
+  ),
+  notApplied(
+    rq.rfcUnauthenticatedClientId,
+    "RP が主体である。モデルの交換は client_id を必ず持つ。",
+  ),
+  notApplied(
+    rq.coreClientAuthDefault,
+    "登録の入力で認証の方法を省略した場合の既定値である。モデルの登録内容は認証の方法を必ず持ち、省略を表さない。",
+  ),
+  notApplied(
+    rq.bearerHeader,
+    "RP が主体である。OP は、Authorization ヘッダーのアクセストークンを受け付ける。",
+  ),
+  notApplied(
+    rq.bearerForm,
+    "MAY で RP が主体である。OP は、POST の本文のアクセストークンも受け付ける。",
+  ),
+  notApplied(
+    rq.coreUserInfoCors,
+    "モデルにブラウザの HTTP の処理が無いため、制約が無い。UserInfo の応答に Access-Control-Allow-Origin を付けることは、HTTP の層の要求である。外側の層は未実装で、DSL から設計し直すため、この要求は確認していない。",
+  ),
+  notApplied(
+    rq.coreUserInfoOmit,
+    "モデルにクレームの値が無いため、制約が無い。値の無いクレームを応答から除くことは、HTTP の層の要求である。外側の層は未実装で、DSL から設計し直すため、この要求は確認していない。",
+  ),
+  notApplied(
+    rq.rfcGrantTypeCode,
+    "RP が主体である。authorization_code 以外の grant_type は、checkTokenRequest が unsupported_grant_type で拒否する。",
   ),
 ] as const;

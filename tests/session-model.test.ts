@@ -69,6 +69,11 @@ describe("具体定義の保持", () => {
       ["sha256", "std.sha256"],
       ["base64url", "std.base64url"],
       ["interpretUri", "std.uri.parse"],
+      ["interpretServerUri", "std.uri.parse"],
+      ["digestCode", "std.digest"],
+      ["digestToken", "std.digest"],
+      ["digestBrowser", "std.digest"],
+      ["digestClientSecret", "std.digest"],
     ]);
   });
 

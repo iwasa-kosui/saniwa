@@ -286,7 +286,7 @@ const reduceFields = (m: Module): Result<Module, FieldError> => {
     let scope = env;
     const out: Binding[] = [];
     for (const b of binds) {
-      out.push(b.kind === "pick" ? { kind: "pick", name: b.name, from: rewrite(b.from, scope) } : { kind: "let", name: b.name, value: rewrite(b.value, scope) });
+      out.push(b.kind === "pick" ? { ...b, from: rewrite(b.from, scope) } : { kind: "let", name: b.name, value: rewrite(b.value, scope) });
       scope = bindEnv(typer, scope, b);
     }
     return { binds: out, env: scope };
@@ -326,7 +326,7 @@ const reduceFields = (m: Module): Result<Module, FieldError> => {
     },
     actions: m.actions.map((a): ActionDef => {
       const bound = rewriteBinds(a.binds, emptyEnv);
-      return { name: a.name, summary: a.summary, binds: bound.binds, steps: rewriteSteps(a.steps, bound.env) };
+      return { ...a, binds: bound.binds, steps: rewriteSteps(a.steps, bound.env) };
     }),
     invariants: m.invariants.map((i) => ({ ...i, formula: rewrite(i.formula, emptyEnv) })),
     reaches: m.reaches.map((r) => ({ ...r, formula: rewrite(r.formula, emptyEnv) })),

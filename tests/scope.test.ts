@@ -89,7 +89,7 @@ describe("検査範囲の静的検査", () => {
 
   it("モデル全体の値の集合に無い値を検出する", () => {
     const outside = first.values.map((v) =>
-      v.name === "codeIds" ? { name: v.name, value: setLit(CodeVerifier, CodeVerifier.lit("x")).expr } : v);
+      v.name === "codeValues" ? { name: v.name, value: setLit(CodeVerifier, CodeVerifier.lit("x")).expr } : v);
     expect(kinds({ ...first, values: outside })).toContain("typeMismatch");
     const wrongTime = first.values.map((v) => (v.name === "maxTime" ? { name: v.name, value: setLit(CodeVerifier).expr } : v));
     expect(kinds({ ...first, values: wrongTime })).toContain("typeMismatch");

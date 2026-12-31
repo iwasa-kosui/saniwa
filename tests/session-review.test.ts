@@ -5,7 +5,7 @@ import { check } from "../src/check/check.ts";
 import { collectConstraints, isApplied } from "../src/ir/constraints.ts";
 import type { ConstraintUse } from "../src/ir/constraints.ts";
 import { Requirement } from "../src/ir/provenance.ts";
-import type { BasisItem, UnaddressedDef } from "../src/ir/provenance.ts";
+import type { BasisItem } from "../src/ir/provenance.ts";
 
 const uses = collectConstraints(sessionModule);
 const useOf = (id: string): ConstraintUse | undefined => uses.find((u) => u.meta.id === id);
@@ -88,19 +88,6 @@ describe("セッションのモデル: 箇条書きの項目と元の文", () =>
     expect(leads.size).toBeGreaterThan(0);
     for (const u of uses) {
       for (const id of requirementIdsIn(u.meta.basis)) expect(leads.has(id), `${u.meta.id} ${id}`).toBe(false);
-    }
-  });
-
-  it("クライアント認証と OpenID Connect の認証リクエストに対するコードの確認は、未対応の一覧に理由つきで載せる", () => {
-    const listed = new Map<string, UnaddressedDef>(sessionModule.unaddressed.map((u): [string, UnaddressedDef] => [u.requirement, u]));
-    for (const id of [
-      "rfc6749/token-request/require-client-auth",
-      "rfc6749/token-request/authenticate-client",
-      "oidc-core/token-request/client-auth",
-      "oidc-core/token-request/oidc-request",
-    ]) {
-      expect(listed.get(id), id).toBeDefined();
-      expect(listed.get(id)?.reason.length, id).toBeGreaterThan(10);
     }
   });
 });
@@ -192,5 +179,54 @@ describe("セッションのモデル: 適用の見直し", () => {
   it("モデル全体が静的検査を通る", () => {
     const r = check(sessionModule);
     expect(r.ok ? [] : r.error.map((e) => `${e.kind} ${e.location}: ${e.message}`)).toEqual([]);
+  });
+});
+
+describe("セッションのモデル: 再提示の失効と文書の記述", () => {
+  const decision = (id: string) => sessionModule.decisions.find((d) => d.id === id);
+
+  it("再提示でトークンを失効させる規則は、規格の SHOULD を一部だけ適用し、設計判断に結ぶ", () => {
+    const basis = useOf("session/code/revoke-tokens")?.meta.basis ?? [];
+    const treatment = basis.flatMap((b) => (b.kind === "requirement" && b.id === "rfc6749/code/revoke-tokens-on-reuse" ? [b.treatment.kind] : []));
+    expect(treatment).toEqual(["partial"]);
+    expect(decisionIdsIn(basis)).toContain("saniwa/exchange/issued-client-before-replay");
+  });
+
+  it("コードの発行先との照合は、使用済みの判定より先にあり、残る危険を設計判断に書く", () => {
+    expect(useOf("session/exchange/issued-client-before-replay")).toBeDefined();
+    const reason = decision("saniwa/exchange/issued-client-before-replay")?.reason ?? "";
+    expect(reason).toContain("公開クライアント");
+    expect(reason).toContain("失効させられる");
+  });
+
+  it("認可エンドポイントの https の要求の引用は、原文の文だけで、次の項目名を含まない", () => {
+    expect(requirement("oidc-discovery/metadata/authorization-endpoint-https")?.quote).toBe(
+      "This URL MUST use the https scheme and MAY contain port, path, and query parameter components.",
+    );
+  });
+
+  it("TLS の警告を適用しない理由は、ネイティブクライアントの http のループバックを許すことと食い違わない", () => {
+    const reason = sessionModule.notApplied.find((n) => n.requirement === "rfc6749/redirect-endpoint/warn-without-tls")?.reason ?? "";
+    expect(reason).not.toContain("https だけに限る");
+    expect(reason).toContain("ループバック");
+  });
+
+  it("総当たりの対策は、値を作る側が256ビットの乱数で作ることを前提と書き、対応済みに見えない", () => {
+    const reason = sessionModule.unaddressed.find((u) => u.requirement === "rfc6749/client-password/brute-force")?.reason ?? "";
+    expect(reason).toContain("前提");
+    expect(reason).not.toContain("総当たりの成功を防ぐ");
+    expect(decision("saniwa/secret/entropy")?.reason).toContain("前提");
+  });
+
+  it("max_age の設計判断は、同意に時間がかかると auth_time から max_age を超えて発行しうることと、クライアントの検査で拒否されうることを書く", () => {
+    const reason = decision("saniwa/max-age/reauth-within-request")?.reason ?? "";
+    expect(reason).toContain("auth_time");
+    expect(reason).toContain("拒否");
+  });
+
+  it("到達確認で要求を確認したことにするのは、要求の内容をモデルが示している場合だけで、Authorization ヘッダーの復号を含む要求は未対応の一覧に載せる", () => {
+    const demonstrated = sessionModule.reaches.flatMap((r) => (r.evidence ?? []).map((e) => e.requirement));
+    expect(demonstrated).not.toContain("rfc6749/client-password/basic-supported");
+    expect(sessionModule.unaddressed.find((u) => u.requirement === "rfc6749/client-password/basic-supported")?.reason).toContain("Authorization ヘッダー");
   });
 });

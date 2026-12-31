@@ -419,6 +419,8 @@ export const emitQuint = (m: Module, header: readonly string[] = []): Result<Qui
       case "let":
         return `{\n${pad(level + 1)}val ${e.name} = ${emitExpr(e.value, level + 1)}\n${pad(level + 1)}${emitExpr(e.body, level + 1)}\n${pad(level)}}`;
       case "call":
+        // Quint では、引数の無い定義は値である
+        if (e.args.length === 0) return e.fn;
         return `${e.fn}(${e.args.map((a) => emitExpr(a, level)).join(", ")})`;
       case "setLit":
         return `Set(${e.items.map((i) => emitExpr(i, level)).join(", ")})`;
@@ -542,7 +544,8 @@ export const emitQuint = (m: Module, header: readonly string[] = []): Result<Qui
     if (abs !== undefined) line(1, "// Quint 向けの抽象で置換 (具体定義は DSL に保持)");
     for (const meta of constraintsIn(f.body)) for (const text of constraintLines(m, meta)) line(1, `// ${text}`);
     const params = f.params.map((p) => `${p.name}: ${emitTy(p.ty)}`).join(", ");
-    line(1, `pure def ${f.name}(${params}): ${emitTy(f.returns)} = ${emitExpr(abs?.body ?? f.body, 1)}`);
+    const head = f.params.length === 0 ? `pure val ${f.name}` : `pure def ${f.name}(${params})`;
+    line(1, `${head}: ${emitTy(f.returns)} = ${emitExpr(abs?.body ?? f.body, 1)}`);
   }
 
   line(1, "");

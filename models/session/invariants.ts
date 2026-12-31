@@ -2,13 +2,18 @@ import {
   applies,
   arm,
   bool,
+  boolT,
   byDecision,
+  demonstrates,
   durationSeconds,
+  ifElse,
   int,
   invariant,
   matchOption,
   matchResult,
   matchSum,
+  none,
+  optionOf,
   partial,
   reach,
   setLit,
@@ -19,20 +24,32 @@ import type { ConstraintSpec } from "../../src/dsl/core.ts";
 import * as dc from "./decisions.ts";
 import * as rq from "./requirements.ts";
 import { effectiveApplicationType, loopbackHosts, parseRedirectUri, registeredClients } from "./redirect-uri.ts";
-import { s256Challenge } from "./rules.ts";
-import { ApplicationType, ClientId, Consent, Duration, Operation, Prompt, RedirectError, RedirectUri, TokenState, UriParts, UriScheme } from "./types.ts";
+import { authorizationResponse, checkTokenRequest, providerMetadata, tokenErrorOf, tokenErrorResponse, tokenResponse } from "./http.ts";
+import { idTokenLifetime, issuer } from "./id-token.ts";
+import { clientAuthenticated } from "./client-auth.ts";
+import { accessTokenLifetime, exchangeCode, s256Challenge } from "./rules.ts";
+import { accessTokenRepresentatives, scopeTable } from "./abstractions.ts";
+import { codeIdOf, secretDigestOf } from "./confidential-values.ts";
+import { securityInvariants, securityReaches } from "./security.ts";
+import { AccessToken, ApplicationType, AuthorizationCode, ChallengeMethodParam, ClientAuthentication, ClientCredentials, ClientId, ClientState, CodeChallenge, CodeVerifier, Consent, Duration, ErrorCode, ExchangeInput, Failure, GrantTypeParam, HeaderValue, MetadataValue, NoRedirectReason, Nonce, Operation, PageReason, PkceRequirement, Prompt, RedirectError, RedirectUri, RequestId, RequestObjectUse, RequestState, ResponseTypeParam, ScopeParam, ScopeToken, TokenError, TokenId, TokenParams, TokenState, UriParts, UriScheme } from "./types.ts";
 import {
   cancellations,
+  clientCandidates,
   clock,
   codes,
+  codeValues,
   consents,
+  credentialChoices,
   events,
   grants,
   issuances,
   replayed,
   requests,
   sessions,
+  settings,
+  submissions,
   tokens,
+  verifierChoices,
 } from "./world.ts";
 
 const promptHonored = (name: string, spec: ConstraintSpec, prompt: "Login" | "SelectAccount" | "Consent" | "Create") =>
@@ -52,14 +69,16 @@ export const consentRequired = invariant(
   "consentRequired",
   {
     id: "session/invariant/consent-required",
-    title: "必要な同意なしにコードを発行しない。発行したアカウントとクライアントの組の同意が記録されている",
+    title: "必要な同意なしにコードを発行しない。求められた scope のすべてに、発行したアカウントとクライアントの組の同意が記録されている",
     basis: [byDecision(dc.consentRequiredDecision)],
   },
   issuances.forall("issuance", (issuance) =>
-    consents.contains(Consent.make({
-      account: issuance.get("account"),
-      client: requests.at(issuance.get("request")).get("client"),
-    }))),
+    requests.at(issuance.get("request")).get("scopes").forall("scope", (scope) =>
+      consents.contains(Consent.make({
+        account: issuance.get("account"),
+        client: requests.at(issuance.get("request")).get("client"),
+        scope,
+      })))),
 );
 
 export const loginPromptHonored = promptHonored(
@@ -212,13 +231,18 @@ export const replayRevokesTokens = invariant(
   "replayRevokesTokens",
   {
     id: "session/invariant/replay-revokes-tokens",
-    title: "再提示されたコードのトークンは有効でない",
-    basis: [stricter(rq.rfcCodeRevoke, "SHOULD を必ず適用する。可能な場合に限る条件を設けない。")],
+    title: "認証に成功した発行先のクライアントが再提示したコードのトークンは有効でない",
+    basis: [
+      partial(rq.rfcCodeRevoke, "発行先のクライアントが認証に成功して再提示した場合だけを扱い、その場合は必ず失効させる。認証に失敗した再提示と、発行先と異なるクライアントの提示では失効させない。"),
+      byDecision(dc.authenticateBeforeCode),
+      byDecision(dc.issuedClientBeforeReplay),
+    ],
   },
   tokens.keys().forall("tokenId", (tokenId) =>
-    replayed.contains(tokens.at(tokenId).get("code")).implies(
-      tokens.at(tokenId).get("state").eq(TokenState.of("Revoked")),
-    )),
+    replayed.forall("replay", (replay) =>
+      replay.get("code").eq(tokens.at(tokenId).get("code")).and(replay.get("client").eq(tokens.at(tokenId).get("client"))).implies(
+        tokens.at(tokenId).get("state").eq(TokenState.of("Revoked")),
+      ))),
 );
 
 export const exchangeBound = invariant(
@@ -227,12 +251,14 @@ export const exchangeBound = invariant(
     id: "session/invariant/exchange-bound",
     title: "束縛した値と一致しない交換は成功しない。client_id、redirect_uri、code_verifier、有効期限を照合する",
     basis: [
-      partial(rq.rfcExchangeClientId, "コードが発行された client_id との一致だけを扱う。クライアント認証がモデルに無いため、認証されたクライアントへの発行かは確認しない。"),
-      partial(rq.coreTokenValidationCodeIssuedToClient, "コードが発行された client_id との一致だけを扱う。クライアント認証がモデルに無いため、認証されたクライアントへの発行かは確認しない。"),
-      partial(rq.rfcExchangeRedirectUri, "値の一致だけを扱う。モデルの交換は redirect_uri を必ず持つため、欠落の検査は無い。"),
+      partial(rq.rfcExchangeClientId, "コードが発行された client_id との一致だけを扱う。クライアント認証は grantAuthenticated が確認する。"),
+      partial(rq.coreTokenValidationCodeIssuedToClient, "コードが発行された client_id との一致だけを扱う。クライアント認証は grantAuthenticated が確認する。"),
+      partial(rq.rfcExchangeRedirectUri, "値の一致だけを扱う。欠落は checkTokenRequest が扱う。"),
       applies(rq.coreTokenValidationRedirectUri),
       applies(rq.rfcCodeBound),
       applies(rq.pkceVerify),
+      applies(rq.rfc9700PkceEnforce),
+      applies(rq.rfc9700PkceDowngrade),
       partial(rq.pkceBinding, "code_challenge の保持と照合だけを扱う。code_challenge_method を保持せず、S256 だけを扱う。"),
       applies(rq.rfcCodeExpire),
       partial(rq.rfcExchangeCodeValid, "有効性のうち、有効期限内であることだけを扱う。"),
@@ -242,8 +268,437 @@ export const exchangeBound = invariant(
   grants.forall("grant", (grant) =>
     grant.get("client").eq(codes.at(grant.get("code")).get("client"))
       .and(grant.get("redirectUri").eq(codes.at(grant.get("code")).get("redirectUri")))
-      .and(s256Challenge.call(grant.get("verifier")).eq(codes.at(grant.get("code")).get("codeChallenge")))
+      .and(
+        matchOption(grant.get("verifier"), {
+          Some: arm("presented", (presented) => codes.at(grant.get("code")).get("codeChallenge").eq(some(s256Challenge.call(presented)))),
+          None: () => codes.at(grant.get("code")).get("codeChallenge").eq(none(CodeChallenge)),
+        }),
+      )
       .and(grant.get("at").lt(codes.at(grant.get("code")).get("expiresAt")))),
+);
+
+export const grantAuthenticated = invariant(
+  "grantAuthenticated",
+  {
+    id: "session/invariant/grant-authenticated",
+    title: "登録した方法と client_secret で認証した機密クライアントか、認証情報を付けない公開クライアントだけが、コードを交換できる",
+    basis: [
+      applies(rq.rfcExchangeRequireClientAuth),
+      applies(rq.rfcExchangeAuthenticateClient),
+      applies(rq.coreTokenValidationClientAuth),
+      applies(rq.rfcClientIdNotAlone),
+      stricter(rq.rfcPublicAuthNotRelied, "公開クライアントには認証の方法を設けない。"),
+      byDecision(dc.registeredMethodOnly),
+      byDecision(dc.publicWithoutCredentials),
+    ],
+  },
+  grants.forall("grant", (grant) =>
+    registeredClients.keys().contains(grant.get("client")).and(
+      matchSum(registeredClients.at(grant.get("client")).get("authentication"), {
+        NoAuthentication: () => grant.get("credentials").eq(ClientCredentials.of("NoCredentials")),
+        SecretBasic: arm("basicDigest", (digest) =>
+          matchSum(grant.get("credentials"), {
+            NoCredentials: () => bool(false),
+            BasicCredentials: arm("basic", (secret) => secretDigestOf.call(secret).eq(digest)),
+            PostCredentials: () => bool(false),
+          })),
+        SecretPost: arm("postDigest", (digest) =>
+          matchSum(grant.get("credentials"), {
+            NoCredentials: () => bool(false),
+            BasicCredentials: () => bool(false),
+            PostCredentials: arm("post", (secret) => secretDigestOf.call(secret).eq(digest)),
+          })),
+      }),
+    )),
+);
+
+type RequestX = ReturnType<typeof RequestId.lit>;
+const openidScopes = setLit(ScopeParam, ...scopeTable.filter(([, , understood]) => understood.some((token) => token === "openid")).map(([, value]) => ScopeParam.lit(value)));
+const lacksOpenid = (rid: RequestX) => openidScopes.contains(submissions.at(rid).get("scope")).not();
+const lacksS256 = (rid: RequestX) =>
+  submissions.at(rid).get("codeChallenge").neq(none(CodeChallenge)).and(submissions.at(rid).get("challengeMethod").neq(ChallengeMethodParam.lit("S256")));
+
+export const unsupportedParametersRejected = invariant(
+  "unsupportedParametersRejected",
+  {
+    id: "session/invariant/unsupported-parameters-rejected",
+    title:
+      "形式に合わないか重複したパラメーター、request、request_uri、code 以外の response_type、openid の無い scope、S256 以外の code_challenge_method を含むリクエストは、操作待ちにもコード発行済みにもならず、対応するエラーで失敗する",
+    basis: [
+      applies(rq.rfcParameterOnce),
+      applies(rq.coreRequestNotSupported),
+      applies(rq.coreRequestUriNotSupported),
+      applies(rq.rfcResponseTypeError),
+      applies(rq.rfcUnsupportedResponseType),
+      applies(rq.rfcInvalidScope),
+      applies(rq.coreTokenValidationOidcRequest),
+      applies(rq.pkceUnsupportedTransform),
+      byDecision(dc.openidOnly),
+      byDecision(dc.s256Only),
+      byDecision(dc.malformedParameters),
+      byDecision(dc.parameterOrder),
+    ],
+  },
+  requests.keys().forall("request", (rid) => {
+    const given = submissions.at(rid);
+    const wellFormed = given.get("malformed").not();
+    const uses = (use: "Absent" | "Request" | "RequestUri") => given.get("requestObject").eq(RequestObjectUse.of(use));
+    const accepted = wellFormed
+      .and(uses("Absent"))
+      .and(given.get("responseType").eq(ResponseTypeParam.lit("code")))
+      .and(lacksOpenid(rid).not())
+      .and(lacksS256(rid).not());
+    return matchSum(requests.at(rid).get("state"), {
+      Pending: () => accepted,
+      Issued: () => accepted,
+      Failed: arm("failure", (failure) =>
+        matchSum(failure, {
+          NotRedirected: () => bool(true),
+          Redirected: arm("error", (error) =>
+            error.eq(RedirectError.of("RequestNotSupported")).eq(wellFormed.and(uses("Request")))
+              .and(error.eq(RedirectError.of("RequestUriNotSupported")).eq(wellFormed.and(uses("RequestUri"))))
+              .and(error.eq(RedirectError.of("UnsupportedResponseType")).implies(given.get("responseType").eq(ResponseTypeParam.lit("token"))))
+              .and(error.eq(RedirectError.of("InvalidScope")).implies(lacksOpenid(rid)))
+              .and(
+                given.get("malformed").or(lacksS256(rid).and(uses("Absent")).and(lacksOpenid(rid).not()).and(given.get("responseType").eq(ResponseTypeParam.lit("code"))))
+                  .implies(error.eq(RedirectError.of("InvalidRequest"))),
+              )),
+        })),
+    });
+  }),
+);
+
+const redirectedWith = (rid: RequestX, error: "InvalidRequest" | "InvalidScope") =>
+  requests.at(rid).get("state").eq(RequestState.of("Failed", Failure.of("Redirected", RedirectError.of(error))));
+
+export const reachPlainRejected = reach(
+  "reachPlainRejected",
+  "code_challenge_method を省略したことだけを理由に、リクエストが invalid_request で失敗する",
+  requests.keys().exists("request", (rid) =>
+    submissions.at(rid).get("challengeMethod").eq(ChallengeMethodParam.lit(""))
+      .and(submissions.at(rid).get("codeChallenge").neq(none(CodeChallenge)))
+      .and(submissions.at(rid).get("malformed").not())
+      .and(submissions.at(rid).get("responseType").eq(ResponseTypeParam.lit("code")))
+      .and(redirectedWith(rid, "InvalidRequest"))),
+);
+export const reachNonOidcRejected = reach(
+  "reachNonOidcRejected",
+  "openid の無いリクエストが invalid_scope で失敗する",
+  requests.keys().exists("request", (rid) => redirectedWith(rid, "InvalidScope")),
+);
+
+const errorCodes: readonly (readonly [Parameters<typeof RedirectError.of>[0], string])[] = [
+  ["InvalidRequest", "invalid_request"],
+  ["LoginRequired", "login_required"],
+  ["AccountSelectionRequired", "account_selection_required"],
+  ["ConsentRequired", "consent_required"],
+  ["AccessDenied", "access_denied"],
+  ["UnsupportedResponseType", "unsupported_response_type"],
+  ["InvalidScope", "invalid_scope"],
+  ["RequestNotSupported", "request_not_supported"],
+  ["RequestUriNotSupported", "request_uri_not_supported"],
+];
+const failedWith = (rid: RequestX, code: ReturnType<typeof ErrorCode.lit>) =>
+  errorCodes
+    .map(([error, wire]) => requests.at(rid).get("state").eq(RequestState.of("Failed", Failure.of("Redirected", RedirectError.of(error)))).and(code.eq(ErrorCode.lit(wire))))
+    .reduce((found, x) => found.or(x));
+
+// 応答を作る操作が、どの認可コードを発行していても、していなくても、同じ条件を満たすことを調べる
+const issuedChoices = codeValues.map("issuedValue", (value) => some(value)).union(setLit(optionOf(AuthorizationCode), none(AuthorizationCode)));
+
+export const authorizationResponseBound = invariant(
+  "authorizationResponseBound",
+  {
+    id: "session/invariant/authorization-response",
+    title:
+      "リダイレクトの応答は、登録と一致した宛先に HTTP 303 で返し、発行者と、リクエストと同じ state と、コードかエラーの一方を持つ。返すコードは、そのリクエストに発行したものである。宛先を信頼できない失敗は、リダイレクトしない",
+    basis: [
+      applies(rq.rfcResponseState),
+      applies(rq.rfcErrorCodes),
+      applies(rq.rfcRedirectErrorNoRedirect),
+      applies(rq.rfc9207Iss),
+      applies(rq.rfc9700No307),
+      applies(rq.rfc9700Use303),
+      byDecision(dc.issuerInResponse),
+      byDecision(dc.errorPageStatus),
+      byDecision(dc.responseAsData),
+      byDecision(dc.codeShownOnce),
+    ],
+  },
+  requests.keys().forall("request", (rid) => issuedChoices.forall("issuedCode", (issuedCode) =>
+    matchSum(authorizationResponse.call(requests.at(rid), issuedCode), {
+      Interact: arm("waiting", (waiting) => requests.at(rid).get("state").eq(RequestState.of("Pending", waiting))),
+      Redirect: arm("redirect", (redirect) =>
+        redirect.get("destination").eq(submissions.at(rid).get("redirectUri"))
+          .and(redirect.get("status").eq(int(303)))
+          .and(redirect.get("clientState").eq(submissions.at(rid).get("clientState")))
+          .and(redirect.get("issuer").eq(issuer))
+          .and(matchSum(redirect.get("result"), {
+            CodeIssued: arm("issued", (issued) =>
+              issuances.exists("issuance", (issuance) => issuance.get("request").eq(rid).and(issuance.get("code").eq(codeIdOf.call(issued))))
+                .and(issuedCode.eq(some(issued)))),
+            ErrorReturned: arm("returned", (returned) => failedWith(rid, returned)),
+          }))),
+      ShowError: arm("page", (page) =>
+        page.get("status").eq(int(400))
+          .and(matchSum(requests.at(rid).get("state"), {
+            Pending: () => bool(false),
+            Issued: arm("codeId", (codeId) =>
+              page.get("reason").eq(PageReason.of("AlreadyCompleted")).and(matchOption(issuedCode, {
+                Some: arm("other", (other) => codeIdOf.call(other).neq(codeId)),
+                None: () => bool(true),
+              }))),
+            Failed: arm("failure", (failure) =>
+              matchSum(failure, {
+                Redirected: () => bool(false),
+                NotRedirected: arm("reason", (reason) =>
+                  page.get("reason").eq(PageReason.of("UnknownClient")).eq(reason.eq(NoRedirectReason.of("UnknownClient")))
+                    .and(page.get("reason").neq(PageReason.of("AlreadyCompleted")))),
+              })),
+          }))),
+    }))),
+);
+
+const uncached = (cacheControl: ReturnType<typeof HeaderValue.lit>, pragma: ReturnType<typeof HeaderValue.lit>) =>
+  cacheControl.eq(HeaderValue.lit("no-store")).and(pragma.eq(HeaderValue.lit("no-cache")));
+
+const firstToken = AccessToken.lit(accessTokenRepresentatives[0][1]);
+
+export const tokenEndpointResponses = invariant(
+  "tokenEndpointResponses",
+  {
+    id: "session/invariant/token-endpoint-responses",
+    title:
+      "コードを交換できなければ、認証の失敗は HTTP 401 と invalid_client と Basic の WWW-Authenticate で、ほかは HTTP 400 と invalid_grant で返す。成功した応答は、アクセストークンの有効期間と、与えた scope を示す。どの応答もキャッシュさせない",
+    basis: [
+      applies(rq.rfcInvalidClient401Must),
+      applies(rq.rfcInvalidClient401May),
+      applies(rq.rfc9110Unauthorized),
+      applies(rq.rfcTokenErrorStatus),
+      applies(rq.rfcTokenNoStore),
+      applies(rq.coreTokenResponseNoStore),
+      applies(rq.coreTokenTypeBearer),
+      applies(rq.rfcTokenScope),
+      stricter(rq.rfcTokenExpiresIn, "RECOMMENDED を必ず適用する。"),
+      byDecision(dc.invalidClientAlways401),
+      byDecision(dc.grantedScope),
+    ],
+  },
+  codes.keys().forall("code", (code) =>
+    clientCandidates.forall("client", (client) =>
+      credentialChoices.forall("credentials", (credentials) =>
+        verifierChoices.forall("verifier", (verifier) =>
+          matchResult(
+            exchangeCode.call(
+              codes.at(code),
+              ExchangeInput.make({ client, credentials, redirectUri: codes.at(code).get("redirectUri"), verifier }),
+              clock,
+              TokenId.lit("t1"),
+              code,
+            ),
+            {
+              Ok: arm("granted", (granted) => {
+                const response = tokenResponse.call(firstToken, granted.get("token"), clock);
+                return response.get("status").eq(int(200))
+                  .and(response.get("accessToken").eq(firstToken))
+                  .and(response.get("tokenType").eq(HeaderValue.lit("Bearer")))
+                  .and(response.get("expiresIn").eq(durationSeconds(accessTokenLifetime)))
+                  .and(response.get("scope").eq(codes.at(code).get("scopes")))
+                  .and(uncached(response.get("cacheControl"), response.get("pragma")));
+              }),
+              Err: arm("failure", (failure) => {
+                const response = tokenErrorResponse.call(tokenErrorOf.call(some(failure)));
+                return uncached(response.get("cacheControl"), response.get("pragma")).and(
+                  ifElse(
+                    clientAuthenticated.call(client, credentials),
+                    response.get("status").eq(int(400)).and(response.get("error").eq(ErrorCode.lit("invalid_grant"))).and(response.get("challenge").eq(none(HeaderValue))),
+                    response.get("status").eq(int(401)).and(response.get("error").eq(ErrorCode.lit("invalid_client")))
+                      .and(response.get("challenge").eq(some(HeaderValue.lit('Basic realm="op", charset="UTF-8"')))),
+                  ),
+                );
+              }),
+            },
+          ))))),
+);
+
+export const tokenRequestChecked = invariant(
+  "tokenRequestChecked",
+  {
+    id: "session/invariant/token-request-checked",
+    title:
+      "コードを調べるのは、形式が正しく、grant_type が authorization_code で、クライアントを認証でき、code と redirect_uri があるトークンリクエストだけである。認証の失敗は、ほかの誤りが無ければ invalid_client になる",
+    basis: [
+      applies(rq.rfcTokenInvalidRequest),
+      applies(rq.rfcUnsupportedGrantType),
+      applies(rq.rfcExchangeRequireClientAuth),
+      applies(rq.rfcInvalidClient),
+      byDecision(dc.tokenRequestOrder),
+    ],
+  },
+  codeValues.filter("issuedValue", (value) => codes.has(codeIdOf.call(value))).forall("code", (code) =>
+    setLit(boolT, bool(false), bool(true)).forall("malformed", (malformed) =>
+      setLit(GrantTypeParam, GrantTypeParam.lit("authorization_code"), GrantTypeParam.lit(""), GrantTypeParam.lit("refresh_token")).forall("grantType", (grantType) =>
+        clientCandidates.forall("client", (client) =>
+          credentialChoices.forall("credentials", (credentials) =>
+            setLit(boolT, bool(false), bool(true)).forall("complete", (complete) => {
+              const wellFormed = malformed.not().and(grantType.neq(GrantTypeParam.lit("")));
+              const supported = grantType.eq(GrantTypeParam.lit("authorization_code"));
+              const uri = codes.at(codeIdOf.call(code)).get("redirectUri");
+              return matchResult(
+                checkTokenRequest.call(TokenParams.make({
+                  malformed, grantType, client: some(client), credentials, verifier: none(CodeVerifier), code: some(code),
+                  redirectUri: ifElse(complete, some(uri), none(RedirectUri)),
+                })),
+                {
+                  Ok: arm("request", (request) =>
+                    wellFormed.and(supported).and(complete).and(clientAuthenticated.call(client, credentials))
+                      .and(request.get("code").eq(codeIdOf.call(code)))
+                      .and(request.get("input").get("client").eq(client))
+                      .and(request.get("input").get("redirectUri").eq(uri))),
+                  Err: arm("failure", (failure) =>
+                    failure.eq(TokenError.of("UnsupportedGrantType")).eq(wellFormed.and(supported.not()))
+                      .and(failure.eq(TokenError.of("InvalidClient")).eq(wellFormed.and(supported).and(clientAuthenticated.call(client, credentials).not())))
+                      .and(failure.neq(TokenError.of("InvalidGrant")))),
+                },
+              );
+            })))))),
+);
+
+export const metadataConsistent = invariant(
+  "metadataConsistent",
+  {
+    id: "session/invariant/metadata-consistent",
+    title:
+      "メタデータの issuer は、発行した ID Token の iss と認可応答の iss に一致する。操作待ちかコード発行済みのリクエストが使う response_type と code_challenge_method は、メタデータにある",
+    basis: [
+      applies(rq.discoveryIssuer),
+      applies(rq.discoveryScopeOpenid),
+      applies(rq.discoveryRs256),
+      applies(rq.rfc9207MetadataIssuer),
+      applies(rq.rfc9207MetadataSupport),
+      applies(rq.rfc9700PkceDetect),
+      applies(rq.rfc8414ChallengeMethods),
+      byDecision(dc.metadataByRule),
+    ],
+  },
+  grants.forall("grant", (grant) => tokens.at(grant.get("token")).get("idToken").get("issuer").eq(providerMetadata.call().get("issuer")))
+    .and(requests.keys().forall("request", (rid) => {
+      const announced = () =>
+        providerMetadata.call().get("responseTypesSupported").contains(submissions.at(rid).get("responseType"))
+          .and(submissions.at(rid).get("codeChallenge").eq(none(CodeChallenge))
+            .or(providerMetadata.call().get("codeChallengeMethodsSupported").contains(submissions.at(rid).get("challengeMethod"))))
+          .and(providerMetadata.call().get("scopesSupported").contains(ScopeToken.lit("openid")))
+          .and(providerMetadata.call().get("idTokenSigningAlgValuesSupported").contains(MetadataValue.lit("RS256")));
+      return issuedChoices.forall("issuedCode", (issuedCode) => matchSum(authorizationResponse.call(requests.at(rid), issuedCode), {
+        Interact: announced,
+        Redirect: arm("redirect", (redirect) =>
+          redirect.get("issuer").eq(providerMetadata.call().get("issuer"))
+            .and(providerMetadata.call().get("authorizationResponseIssParameterSupported"))
+            .and(matchSum(redirect.get("result"), { CodeIssued: announced, ErrorReturned: () => bool(true) }))),
+        ShowError: () => bool(true),
+      }));
+    })),
+);
+
+const respondedWith = (state: ReturnType<typeof ClientState.lit>, result: "CodeIssued" | "ErrorReturned") =>
+  requests.keys().exists("request", (rid) => issuedChoices.exists("issuedCode", (issuedCode) =>
+    matchSum(authorizationResponse.call(requests.at(rid), issuedCode), {
+      Interact: () => bool(false),
+      Redirect: arm("redirect", (redirect) =>
+        redirect.get("clientState").eq(some(state)).and(matchSum(redirect.get("result"), {
+          CodeIssued: () => bool(result === "CodeIssued"),
+          ErrorReturned: () => bool(result === "ErrorReturned"),
+        }))),
+      ShowError: () => bool(false),
+    })));
+export const reachStateReturned = reach("reachStateReturned", "state を含む応答で、認可コードを返せる", respondedWith(ClientState.lit("af0ifjsldkj"), "CodeIssued"));
+export const reachErrorWithState = reach("reachErrorWithState", "state を含む応答で、エラーを返せる", respondedWith(ClientState.lit("af0ifjsldkj"), "ErrorReturned"));
+
+export const idTokenBound = invariant(
+  "idTokenBound",
+  {
+    id: "session/invariant/id-token-bound",
+    title:
+      "ID Token の内容は、発行者、コードを発行した利用者、交換したクライアント、利用者を認証した時刻、認証リクエストの nonce と一致する。発行時刻は交換の時刻で、有効期限はその後である",
+    basis: [
+      applies(rq.coreIdTokenIss),
+      applies(rq.coreIdTokenSub),
+      applies(rq.coreIdTokenAud),
+      applies(rq.coreIdTokenExp),
+      applies(rq.coreIdTokenIat),
+      applies(rq.coreIdTokenAuthTime),
+      applies(rq.coreIdTokenNonce),
+      applies(rq.coreIdTokenNonceUntouched),
+      applies(rq.coreMaxAgeAuthTime),
+      byDecision(dc.idTokenWithToken),
+      byDecision(dc.authTimeAlways),
+    ],
+  },
+  grants.forall("grant", (grant) =>
+    issuances.exists("issuance", (issuance) =>
+      issuance.get("code").eq(grant.get("code"))
+        .and(tokens.at(grant.get("token")).get("idToken").get("issuer").eq(issuer))
+        .and(tokens.at(grant.get("token")).get("idToken").get("subject").eq(issuance.get("account")))
+        .and(tokens.at(grant.get("token")).get("idToken").get("audience").eq(grant.get("client")))
+        .and(tokens.at(grant.get("token")).get("idToken").get("authTime").eq(issuance.get("authTime")))
+        .and(tokens.at(grant.get("token")).get("idToken").get("nonce").eq(requests.at(issuance.get("request")).get("nonce")))
+        .and(tokens.at(grant.get("token")).get("idToken").get("issuedAt").eq(grant.get("at")))
+        .and(tokens.at(grant.get("token")).get("idToken").get("expiresAt").eq(grant.get("at").add(durationSeconds(idTokenLifetime)))))),
+);
+
+const pkceOptional = (client: ReturnType<typeof ClientId.lit>) =>
+  registeredClients.at(client).get("authentication").neq(ClientAuthentication.of("NoAuthentication"))
+    .and(settings.get("pkce").eq(PkceRequirement.of("PublicClients")));
+
+export const pkceEnforced = invariant(
+  "pkceEnforced",
+  {
+    id: "session/invariant/pkce-enforced",
+    title: "PKCE が必須のクライアントに、code_challenge なしで操作を求めず、コードも発行しない",
+    basis: [
+      applies(rq.pkceMissingChallenge),
+      partial(rq.rfc9700PublicPkce, "クライアントの義務を、OP が拒否することで強制する。"),
+      byDecision(dc.pkceSetting),
+    ],
+  },
+  requests.keys().forall("request", (rid) =>
+    requests.at(rid).get("codeChallenge").eq(none(CodeChallenge)).implies(
+      matchSum(requests.at(rid).get("state"), {
+        Pending: () => pkceOptional(requests.at(rid).get("client")),
+        Issued: () => pkceOptional(requests.at(rid).get("client")),
+        Failed: () => bool(true),
+      }),
+    )),
+);
+
+export const revokedOnlyByAuthenticated = invariant(
+  "revokedOnlyByAuthenticated",
+  {
+    id: "session/invariant/revoked-only-by-authenticated",
+    title: "トークンが失効しているなら、そのコードを、トークンの発行先のクライアントが認証に成功して再提示した事実がある。認証に失敗した再提示では失効させない",
+    basis: [byDecision(dc.authenticateBeforeCode)],
+  },
+  tokens.keys().forall("tokenId", (tokenId) =>
+    tokens.at(tokenId).get("state").eq(TokenState.of("Revoked")).implies(
+      replayed.exists("replay", (replay) =>
+        replay.get("code").eq(tokens.at(tokenId).get("code")).and(replay.get("client").eq(tokens.at(tokenId).get("client")))),
+    )),
+);
+
+export const revokedOnlyByIssuedClient = invariant(
+  "revokedOnlyByIssuedClient",
+  {
+    id: "session/invariant/revoked-only-by-issued-client",
+    title: "トークンが失効しているなら、そのコードを、コードの発行先のクライアントが認証に成功して再提示した事実がある。ほかのクライアントの提示では失効させない",
+    basis: [byDecision(dc.issuedClientBeforeReplay)],
+  },
+  tokens.keys().forall("tokenId", (tokenId) =>
+    tokens.at(tokenId).get("state").eq(TokenState.of("Revoked")).implies(
+      codes.has(tokens.at(tokenId).get("code")).and(
+        replayed.exists("replay", (replay) =>
+          replay.get("code").eq(tokens.at(tokenId).get("code")).and(replay.get("client").eq(codes.at(replay.get("code")).get("client")))),
+      ),
+    )),
 );
 
 export const maxAgeZeroAuthenticated = invariant(
@@ -420,7 +875,7 @@ export const invalidDestinationNotRedirected = invariant(
       partial(rq.rfc9700RedirectExact, "例外を含む照合の結果を、登録内容と部品から確認する。"),
       applies(rq.rfc9700ExactEqual),
       applies(rq.coreRedirectUriExact),
-      stricter(rq.rfcRegistrationRequired, "登録を求める対象をすべてのクライアントにする。client type (機密か公開か) はモデルに無い。"),
+      stricter(rq.rfcRegistrationRequired, "登録を求める対象をすべてのクライアントにする。"),
       partial(rq.coreRequestValidation, "client_id と redirect_uri だけを検証する。"),
     ],
   },
@@ -453,12 +908,72 @@ export const reachSelectAccount = issuedWith("reachSelectAccount", "prompt=selec
 export const reachCreate = issuedWith("reachCreate", "prompt=create でコードを発行できる", ["Create"]);
 export const reachNoPrompt = issuedWith("reachNoPrompt", "prompt が無くてコードを発行できる", []);
 export const reachExchange = reach("reachExchange", "コードの交換が成功する", grants.size().gt(int(0)));
+export const reachPkceExchange = reach(
+  "reachPkceExchange",
+  "code_verifier が一致し、コードの交換が成功する",
+  grants.exists("grant", (grant) => grant.get("verifier").neq(none(CodeVerifier))),
+  [
+    demonstrates(rq.pkceVerifyContinue, "一致したあとに処理を続けることは、一致した交換が成功まで進めることで確認できる。"),
+    demonstrates(rq.rfc9700PkceSupport, "PKCE に対応することは、PKCE を使った交換が成功できることで確認できる。"),
+  ],
+);
+const exchangedWith = (name: string, summary: string, variant: "NoCredentials" | "BasicCredentials" | "PostCredentials") =>
+  reach(
+    name,
+    summary,
+    grants.exists("grant", (grant) =>
+      matchSum(grant.get("credentials"), {
+        NoCredentials: () => bool(variant === "NoCredentials"),
+        BasicCredentials: () => bool(variant === "BasicCredentials"),
+        PostCredentials: () => bool(variant === "PostCredentials"),
+      })),
+  );
+export const reachPublicExchange = exchangedWith("reachPublicExchange", "公開クライアントが認証情報なしでコードを交換できる", "NoCredentials");
+export const reachIdTokenNonce = reach(
+  "reachIdTokenNonce",
+  "認証より後の時刻に、nonce を含む ID Token を発行できる",
+  grants.exists("grant", (grant) =>
+    tokens.at(grant.get("token")).get("idToken").get("nonce").neq(none(Nonce))
+      .and(tokens.at(grant.get("token")).get("idToken").get("authTime").lt(tokens.at(grant.get("token")).get("idToken").get("issuedAt")))),
+);
+export const reachBasicExchange = exchangedWith("reachBasicExchange", "client_secret_basic で認証したクライアントがコードを交換できる", "BasicCredentials");
+export const reachPostExchange = exchangedWith("reachPostExchange", "client_secret_post で認証したクライアントがコードを交換できる", "PostCredentials");
+export const reachExchangeWithoutPkce = reach(
+  "reachExchangeWithoutPkce",
+  "機密クライアントが、設定で許されたときに、PKCE なしでコードを交換できる",
+  grants.exists("grant", (grant) => grant.get("verifier").eq(none(CodeVerifier))),
+);
+export const reachPkceMissing = reach(
+  "reachPkceMissing",
+  "code_challenge が無いリクエストが invalid_request で失敗する",
+  requests.keys().exists("request", (rid) =>
+    requests.at(rid).get("codeChallenge").eq(none(CodeChallenge)).and(
+      matchSum(requests.at(rid).get("state"), {
+        Pending: () => bool(false),
+        Issued: () => bool(false),
+        Failed: arm("failure", (failure) =>
+          matchSum(failure, {
+            Redirected: arm("error", (error) => error.eq(RedirectError.of("InvalidRequest"))),
+            NotRedirected: () => bool(false),
+          })),
+      }),
+    )),
+);
 export const reachReplayRevoked = reach(
   "reachReplayRevoked",
-  "コードの再提示でトークンが失効する",
+  "発行先のクライアントがコードを再提示して、トークンが失効する",
   tokens.keys().exists("tokenId", (tokenId) =>
     tokens.at(tokenId).get("state").eq(TokenState.of("Revoked"))
-      .and(replayed.contains(tokens.at(tokenId).get("code")))),
+      .and(replayed.exists("replay", (replay) =>
+        replay.get("code").eq(tokens.at(tokenId).get("code")).and(replay.get("client").eq(tokens.at(tokenId).get("client")))))),
+);
+export const reachForeignReplayKept = reach(
+  "reachForeignReplayKept",
+  "発行先と異なるクライアントがコードを再提示しても、トークンが有効なまま残る",
+  tokens.keys().exists("tokenId", (tokenId) =>
+    tokens.at(tokenId).get("state").eq(TokenState.of("Active"))
+      .and(replayed.exists("replay", (replay) =>
+        replay.get("code").eq(tokens.at(tokenId).get("code")).and(replay.get("client").neq(tokens.at(tokenId).get("client")))))),
 );
 export const reachNoRedirect = reach(
   "reachNoRedirect",
@@ -676,12 +1191,16 @@ export const invariants = [
   consentRequired, loginPromptHonored, selectPromptHonored, consentPromptHonored, createPromptHonored,
   nonePendingNever, maxAgeHonored, hintHonored, sessionAtIssuance, foreignBrowserDenied, singleExchange,
   replayRevokesTokens, exchangeBound, maxAgeZeroAuthenticated, conflictRejected, invalidDestinationNotRedirected,
-  redirectUriAllowed, webSecureScheme, portVariesOnlyForNativeLoopback,
+  redirectUriAllowed, webSecureScheme, portVariesOnlyForNativeLoopback, grantAuthenticated, revokedOnlyByAuthenticated, revokedOnlyByIssuedClient,
+  pkceEnforced, idTokenBound, unsupportedParametersRejected, authorizationResponseBound,
+  tokenEndpointResponses, tokenRequestChecked, metadataConsistent, ...securityInvariants,
 ] as const;
 
 export const reaches = [
-  reachNone, reachLogin, reachConsent, reachSelectAccount, reachCreate, reachNoPrompt, reachExchange,
-  reachReplayRevoked, reachNoRedirect, reachLoginConsent, reachSelectLogin, reachMaxAge, reachMaxAgeStale,
+  reachNone, reachLogin, reachConsent, reachSelectAccount, reachCreate, reachNoPrompt, reachExchange, reachPkceExchange,
+  reachReplayRevoked, reachForeignReplayKept, reachNoRedirect, reachLoginConsent, reachSelectLogin, reachMaxAge, reachMaxAgeStale,
   reachMaxAgeZero, reachMaxAgeZeroConsent, reachMaxAgeZeroTabs, reachHint, reachHintMismatch, reachTwoRequests, reachCancelled, reachLogoutMidway, reachCodeExpired,
   reachConflictRejected, reachSelectLoginConsent, reachMaxAgeHint, reachLoginHint, reachCustomScheme, reachLoopbackPortExchange,
+  reachPublicExchange, reachBasicExchange, reachPostExchange, reachExchangeWithoutPkce, reachPkceMissing, reachIdTokenNonce, reachPlainRejected, reachNonOidcRejected,
+  reachStateReturned, reachErrorWithState, ...securityReaches,
 ] as const;

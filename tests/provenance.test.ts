@@ -10,6 +10,7 @@ import { analyzeJudgement } from "../src/check/judgement.ts";
 import { traceDir } from "../src/cli/paths.ts";
 import {
   applies,
+  bool,
   boolT,
   byDecision,
   constant,
@@ -18,6 +19,7 @@ import {
   defineDocument,
   defineEnum,
   defineModule,
+  demonstrates,
   defineRequirement,
   err,
   fn1,
@@ -29,6 +31,7 @@ import {
   ModelDefinitionError,
   ok,
   partial,
+  reach,
   resultOf,
   stateVar,
   steps,
@@ -294,6 +297,18 @@ describe("静的検査: 未対応の必須の要求", () => {
     expect(kindsOf(withOp({ ...covered, unaddressed: [unaddressed(opMust, "制約", "理由")] }))).toContain("unaddressedRequirement");
   });
 
+  it("到達確認を確認の手段として宣言すれば、不変条件が無くても通す", () => {
+    const shown = reach("reachShown", "成功する", bool(true), [demonstrates(opMust, "成功できることで確認できる")]);
+    expect(kindsOf(withOp({ consts: covered.consts, notApplied: covered.notApplied, reaches: [shown] }))).not.toContain("unaddressedRequirement");
+    expect(kindsOf(withOp({ notApplied: covered.notApplied, reaches: [shown] }))).toContain("unaddressedRequirement");
+  });
+
+  it("到達確認で確認できる理由が空か、要求が宣言されていなければ拒否する", () => {
+    const shown = (reason: string) => reach("reachShown", "成功する", bool(true), [demonstrates(opMust, reason)]);
+    expect(kindsOf(withOp({ reaches: [shown(" ")] }))).toContain("missingReason");
+    expect(kindsOf(probe([], { reaches: [shown("理由")] }))).toContain("undefinedReference");
+  });
+
   it("OP が主体で必須ではない要求は、一覧に載せられない", () => {
     expect(kindsOf(probe([], { unaddressed: [unaddressed(testRequirement, "制約", "理由")] }))).toContain("invalidSource");
   });
@@ -337,18 +352,22 @@ describe("セッションのモデルの要求", () => {
 
   it("引用は原文を取得して照合したものだけで、RFC 8252 と Dynamic Client Registration の要求を含む", () => {
     expect(sessionModule.requirements.every((r) => r.quoteVerified)).toBe(true);
-    expect(sessionModule.requirements.filter((r) => r.document === "rfc8252")).toHaveLength(15);
+    expect(sessionModule.requirements.filter((r) => r.document === "rfc8252")).toHaveLength(17);
     expect(sessionModule.requirements.filter((r) => r.document === "oidc-dcr")).toHaveLength(9);
     expect(sessionModule.requirements.filter((r) => r.id === "rfc9700/redirect-uri/no-http")).toHaveLength(1);
     expect(sessionModule.documents.map((d) => d.id).sort()).toEqual([
       "oidc-core",
       "oidc-dcr",
+      "oidc-discovery",
       "oidc-prompt-create",
       "rfc3986",
       "rfc6749",
+      "rfc6750",
       "rfc7636",
       "rfc8252",
+      "rfc8414",
       "rfc9110",
+      "rfc9207",
       "rfc9700",
     ]);
   });
@@ -378,7 +397,7 @@ describe("trace", () => {
   });
 
   it("形式の版と、内容から計算したハッシュを持ち、日時を持たない", () => {
-    expect(trace.format).toBe("saniwa-trace/2");
+    expect(trace.format).toBe("saniwa-trace/3");
     const { hash, ...rest } = trace;
     const { format, module, ...body } = rest;
     const expected = createHash("sha256").update(JSON.stringify({ format, module, ...body })).digest("hex");

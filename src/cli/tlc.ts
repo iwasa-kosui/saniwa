@@ -261,24 +261,11 @@ export const runQuintTlc = (file: string, property: TlcProperty, settings: TlcSe
     }
     const propertyArgs =
       property.kind === "invariant" ? ["--invariant", property.name] : ["--no-invariant", "--observation", property.name];
-    const child = spawn(quintBin, ["verify", file, "--backend=tlc", "--tlc-config", configFile, ...propertyArgs, "--verbosity=3"], {
-      detached: true,
-      stdio: ["ignore", "pipe", "pipe"],
-      env: { ...process.env, TMPDIR: tmp.value },
-    });
-    const group = child.pid;
-    let output = "";
-    let timedOut = false;
-    let tlcTimer: NodeJS.Timeout | undefined;
+    // 子を起動する前に登録する。起動の直後に届いたシグナルでも、子を残さない
+    let group: number | undefined;
     const killGroup = (signal: NodeJS.Signals): void => {
       if (group !== undefined) signalGroup(group, signal);
     };
-    const stop = (): void => {
-      timedOut = true;
-      killGroup("SIGTERM");
-      setTimeout(() => killGroup("SIGKILL"), 3000).unref();
-    };
-    const hardTimer = setTimeout(stop, settings.timeLimit + 120_000);
     const release = guardSignals(
       process,
       () => killGroup("SIGKILL"),
@@ -287,6 +274,21 @@ export const runQuintTlc = (file: string, property: TlcProperty, settings: TlcSe
         process.exit(code);
       },
     );
+    const child = spawn(quintBin, ["verify", file, "--backend=tlc", "--tlc-config", configFile, ...propertyArgs, "--verbosity=3"], {
+      detached: true,
+      stdio: ["ignore", "pipe", "pipe"],
+      env: { ...process.env, TMPDIR: tmp.value },
+    });
+    group = child.pid;
+    let output = "";
+    let timedOut = false;
+    let tlcTimer: NodeJS.Timeout | undefined;
+    const stop = (): void => {
+      timedOut = true;
+      killGroup("SIGTERM");
+      setTimeout(() => killGroup("SIGKILL"), 3000).unref();
+    };
+    const hardTimer = setTimeout(stop, settings.timeLimit + 120_000);
     const finish = (outcome: TlcOutcome): void => {
       clearTimeout(hardTimer);
       if (tlcTimer !== undefined) clearTimeout(tlcTimer);

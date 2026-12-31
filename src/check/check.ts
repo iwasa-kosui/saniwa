@@ -13,6 +13,7 @@ import { Result } from "../result.ts";
 import { analyzeJudgement } from "./judgement.ts";
 import { checkProvenance } from "./provenance.ts";
 import { checkRules } from "./rules.ts";
+import { checkSecrets } from "./confidential-values.ts";
 
 export type CheckErrorKind =
   | "duplicateName"
@@ -34,6 +35,7 @@ export type CheckErrorKind =
   | "invalidAbstraction"
   | "invalidScope"
   | "invalidRule"
+  | "storedSecret"
   | "callOrder";
 
 export type CheckError = {
@@ -779,6 +781,7 @@ export const check = (m: Module, options: CheckOptions = { coverage: true }): Re
   }
 
   checkRules(m, fail);
+  checkSecrets(m, fail);
   checkProvenance(m, fail, options.coverage);
   if (options.coverage) for (const p of analyzeJudgement(m).problems) fail("hiddenJudgement", `関数 ${p.fn}`, p.message);
 

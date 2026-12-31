@@ -33,6 +33,7 @@ const empty: Module = {
   fns: [],
   publicFns: [],
   ruleSets: [],
+  configRules: [],
   vars: [{ name: ident("x"), ty: Ty.int }],
   init: { binds: [], assigns: [{ variable: ident("x"), value: lit(0) }] },
   actions: [],
@@ -129,6 +130,15 @@ describe("その他の位置の括弧", () => {
       ],
     };
     expect(emitted(withInvariant(matched))).toContain("match (if (true) Option_Int_None else Option_Int_Some(1)) {");
+  });
+});
+
+describe("引数の無い関数", () => {
+  it("値として定義し、括弧を付けずに参照する", () => {
+    const answer: FnDef = { name: ident("answer"), summary: "答え", params: [], returns: Ty.int, body: lit(42) };
+    const source = emitted({ ...withInvariant(binary("eq", ref("x"), { kind: "call", fn: ident("answer"), args: [] })), fns: [answer] });
+    expect(lineOf(source, "pure val answer")).toBe("pure val answer: int = 42");
+    expect(lineOf(source, "val inv")).toBe("val inv = (x == answer)");
   });
 });
 

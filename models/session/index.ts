@@ -1,12 +1,19 @@
-import { defineModule } from "../../src/dsl/core.ts";
+import { configRule, defineModule } from "../../src/dsl/core.ts";
 import { fnAbstractions, typeAbstractions } from "./abstractions.ts";
+import { attackerActions } from "./attacker.ts";
 import { decisions } from "./decisions.ts";
 import { documents } from "./documents.ts";
+import { claimConsts } from "./claims.ts";
+import { endpoints, endpointsAllowed, httpConsts, httpPublicFns } from "./http.ts";
+import { idTokenLifetime, idTokenLifetimeAllowed, issuer, issuerAllowed } from "./id-token.ts";
 import { invariants, reaches } from "./invariants.ts";
-import { loopbackHosts, redirectUriFindings, registeredClients, registrationFindings } from "./redirect-uri.ts";
+import { loopbackHosts, redirectUriFindings, registeredClients, registeredClientsAllowed, registrationFindings } from "./redirect-uri.ts";
+import { parameterConsts } from "./parameters.ts";
 import { requirements } from "./requirements.ts";
 import {
+  accessTokenLifetime,
   codeLifetime,
+  codeLifetimeAllowed,
   externs,
   initialPending,
   ruleFns,
@@ -14,6 +21,8 @@ import {
 import { notAppliedRequirements } from "./notapplied.ts";
 import { scopes } from "./scopes.ts";
 import { allTypes } from "./types.ts";
+import { accessTokenLifetimeAllowed, userInfoPublicFns } from "./user-info.ts";
+import { browserIdOf, tokenIdOf } from "./confidential-values.ts";
 import { unaddressedRequirements } from "./unaddressed.ts";
 import { actions, consts as universeConsts, initialization, stateVars } from "./world.ts";
 
@@ -26,13 +35,21 @@ export const sessionModule = defineModule({
   notApplied: notAppliedRequirements,
   types: allTypes,
   externs,
-  consts: [codeLifetime, registeredClients, loopbackHosts, initialPending, ...universeConsts],
+  consts: [codeLifetime, accessTokenLifetime, issuer, idTokenLifetime, registeredClients, loopbackHosts, initialPending, ...parameterConsts, ...claimConsts, ...httpConsts, ...universeConsts],
   fns: ruleFns,
-  publicFns: [registrationFindings],
+  publicFns: [registrationFindings, ...httpPublicFns, browserIdOf, tokenIdOf, ...userInfoPublicFns],
   ruleSets: [redirectUriFindings, registrationFindings],
+  configRules: [
+    configRule(codeLifetime, codeLifetimeAllowed),
+    configRule(accessTokenLifetime, accessTokenLifetimeAllowed),
+    configRule(registeredClients, registeredClientsAllowed),
+    configRule(issuer, issuerAllowed),
+    configRule(idTokenLifetime, idTokenLifetimeAllowed),
+    configRule(endpoints, endpointsAllowed),
+  ],
   vars: stateVars,
   init: initialization,
-  actions,
+  actions: [...actions, ...attackerActions],
   invariants,
   reaches,
   typeAbstractions,
@@ -45,8 +62,20 @@ export const reachDepths: Readonly<Record<string, number>> = {
   reachNoPrompt: 1,
   reachNoRedirect: 1,
   reachExchange: 2,
+  reachPkceExchange: 2,
   reachCustomScheme: 1,
   reachLoopbackPortExchange: 2,
+  reachPublicExchange: 2,
+  reachBasicExchange: 2,
+  reachPostExchange: 2,
+  reachExchangeWithoutPkce: 2,
+  reachPkceMissing: 1,
+  reachPlainRejected: 1,
+  reachStateReturned: 1,
+  reachErrorWithState: 1,
+  reachNonOidcRejected: 1,
+  reachInjectionWithoutPkce: 4,
+  reachInjectionWithChosenChallenge: 4,
 };
 
 export const reachesWithoutDepth: readonly string[] = [
@@ -55,6 +84,7 @@ export const reachesWithoutDepth: readonly string[] = [
   "reachSelectAccount",
   "reachCreate",
   "reachReplayRevoked",
+  "reachForeignReplayKept",
   "reachLoginConsent",
   "reachSelectLogin",
   "reachMaxAge",
@@ -72,4 +102,10 @@ export const reachesWithoutDepth: readonly string[] = [
   "reachSelectLoginConsent",
   "reachMaxAgeHint",
   "reachLoginHint",
+  "reachIdTokenNonce",
+  "reachUserInfoClaims",
+  "reachTokenExpired",
+  "reachScopeUpgrade",
+  "reachStolenToken",
+  "reachAttackerExchange",
 ];

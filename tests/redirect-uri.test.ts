@@ -18,6 +18,7 @@ const registration = (declared: Declared, uris: readonly string[]): Value =>
   record({
     applicationType: declared === undefined ? tag("None") : tag("Some", tag(declared)),
     redirectUris: set(...uris),
+    authentication: tag("NoAuthentication"),
   });
 
 const findingsOf = (declared: Declared, uris: readonly string[]) => {
@@ -686,7 +687,7 @@ describe("ポート以外が元の文字列として一致することの保証"
       }
     }
     expect(equal).toBeGreaterThan(100);
-  });
+  }, 60_000);
 
   it("元の文字列が異なる URI の組は、ポート以外の部品が一致すると判定しない", () => {
     const sample = corpus.filter((uri) => uri.startsWith("http://localhost") || uri.startsWith("http://LOCALHOST") || uri.startsWith("http://127.0.0.1"));

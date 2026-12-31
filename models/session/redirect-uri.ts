@@ -37,8 +37,10 @@ import * as dec from "./decisions.ts";
 import * as rq from "./requirements.ts";
 import {
   ApplicationType,
+  ClientAuthentication,
   ClientId,
   ClientRegistration,
+  SecretDigest,
   RedirectUri,
   registrationKit,
   HostLabel,
@@ -68,6 +70,7 @@ export const registeredClients = constant(
       ClientRegistration.make({
         applicationType: none(ApplicationType),
         redirectUris: setLit(RedirectUri, RedirectUri.lit("https://client.example/callback")),
+        authentication: ClientAuthentication.of("SecretBasic", SecretDigest.lit("SEo5Oba9s6cF06CdL5Qqorx0wpXIDpia33J-AUzdFwQ")),
       }),
     ],
     [
@@ -75,6 +78,7 @@ export const registeredClients = constant(
       ClientRegistration.make({
         applicationType: some(ApplicationType.of("Web")),
         redirectUris: setLit(RedirectUri, RedirectUri.lit("https://client.example/callback/")),
+        authentication: ClientAuthentication.of("SecretPost", SecretDigest.lit("vkQFZd9v6QSgA2ovLfLpPJgAY_JFGmmFAZzWD5ZosZ4")),
       }),
     ],
     [
@@ -87,6 +91,7 @@ export const registeredClients = constant(
           RedirectUri.lit("http://127.0.0.1:8080/callback"),
           RedirectUri.lit("https://127.0.0.1:8443/callback"),
         ),
+        authentication: ClientAuthentication.of("NoAuthentication"),
       }),
     ],
     [
@@ -94,22 +99,24 @@ export const registeredClients = constant(
       ClientRegistration.make({
         applicationType: some(ApplicationType.of("Web")),
         redirectUris: setLit(RedirectUri, RedirectUri.lit("https://127.0.0.1:8443/callback")),
+        authentication: ClientAuthentication.of("NoAuthentication"),
       }),
     ],
   ]),
   {
     id: "session/registration/clients",
-    title: "クライアントごとに application_type と登録済みの redirect_uri を固定する",
+    title: "クライアントごとに application_type、登録済みの redirect_uri、認証の方法を固定する",
     basis: [
       stricter(
         rq.rfcRegistrationRequired,
-        "登録を求める対象を公開クライアントなどに絞らず、すべてのクライアントに redirect_uri の登録を求める。client type (機密か公開か) はモデルに無く、application_type は別の概念として扱う。",
+        "登録を求める対象を公開クライアントなどに絞らず、すべてのクライアントに redirect_uri の登録を求める。",
       ),
       applies(rq.rfc8252RecordClientType),
-      partial(rq.rfc8252NativeRegistered, "ネイティブクライアントの登録内容に application_type の native を記録することだけを扱う。公開クライアントへの分類は扱わない。"),
+      partial(rq.rfc8252NativeRegistered, "ネイティブクライアントの登録内容に application_type の native を記録することだけを扱う。公開クライアントへの分類は、認証情報の登録を拒否する規則が扱う。"),
       partial(rq.rfc8252ClaimedHttpsRegistration, "登録内容に application_type を記録することだけを扱う。"),
       byDecision(dec.fixedRedirectUris),
       byDecision(dec.applicationTypeSeparate),
+      byDecision(dec.clientTypeFromAuthentication),
     ],
   },
 );
@@ -589,6 +596,23 @@ export const registrationFindings = ruleFn1(
         severity: "violation",
         holds: registration.get("redirectUris").size().gt(int(0)),
       },
+      {
+        member: "NativePublicClient",
+        appliesWhen: effectiveApplicationType.call(registration.get("applicationType")).eq(native),
+        constraint: {
+          id: "session/registration/native-public-client",
+          title: "ネイティブクライアントは、認証情報を登録しない",
+          basis: [
+            stricter(rq.rfc8252NativeRegistered, "インスタンスごとの秘密を払い出す場合の例外を設けず、すべてのネイティブクライアントを公開クライアントに限る。"),
+            stricter(rq.rfc8252NoSharedSecret, "NOT RECOMMENDED を例外なく適用し、共有の秘密による認証を拒否する。"),
+            stricter(rq.rfc8252SharedSecretPublic, "共有の秘密を持つネイティブクライアントを公開クライアントとして扱う代わりに、登録を拒否する。"),
+            byDecision(dec.nativePublicOnly),
+          ],
+        },
+        field: "authentication",
+        severity: "violation",
+        holds: registration.get("authentication").eq(ClientAuthentication.of("NoAuthentication")),
+      },
     ],
     finish: (own) =>
       mergeFindings.call(
@@ -600,6 +624,21 @@ export const registrationFindings = ruleFn1(
           )),
       ),
   }),
+);
+
+export const registeredClientsAllowed = fn1(
+  spec("registeredClientsAllowed", "設定で渡すすべてのクライアントが、登録時の規則に適合するか判定する"),
+  param("clients", mapOf(ClientId, ClientRegistration)),
+  boolT,
+  (clients) =>
+    constraint(
+      {
+        id: "session/config/registered-clients",
+        title: "登録時の規則に反するクライアントを、設定で受け付けない",
+        basis: [byDecision(dec.configChecked)],
+      },
+      clients.keys().forall("id", (id) => registrationFindings.call(clients.at(id)).get("violations").size().eq(int(0))),
+    ),
 );
 
 export const redirectUriFns = [
@@ -615,4 +654,5 @@ export const redirectUriFns = [
   mergeFindings,
   redirectUriFindings,
   registrationFindings,
+  registeredClientsAllowed,
 ] as const;

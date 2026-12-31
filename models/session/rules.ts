@@ -64,6 +64,7 @@ import {
   Issuance,
   NoRedirectReason,
   Operation,
+  OpSettings,
   PendingState,
   Prompt,
   PromptError,
@@ -74,14 +75,21 @@ import {
   Refusal,
   RequestId,
   RequestState,
+  ScopeToken,
   StartParams,
   Started,
   Token,
   TokenId,
   TokenState,
 } from "./types.ts";
+import { clientAuthenticated, clientAuthFns, pkceRequired } from "./client-auth.ts";
 import * as dec from "./decisions.ts";
 import { effectiveApplicationType, interpretUri, redirectUriFns, redirectUriMatches, registeredClients, uriExactMatch } from "./redirect-uri.ts";
+import { idTokenClaimsOf, idTokenFns, interpretServerUri } from "./id-token.ts";
+import { parameterError, parameterFns, requestedScopes } from "./parameters.ts";
+import { secretExterns, secretFns } from "./confidential-values.ts";
+import { userInfoFns } from "./user-info.ts";
+import { httpFns } from "./http.ts";
 import * as rq from "./requirements.ts";
 
 const param = <A>(name: string, t: T<A>): P<A> => [name, t];
@@ -92,6 +100,29 @@ export const codeLifetime = constant("codeLifetime", Duration, Duration.seconds(
   id: "session/code/lifetime",
   title: "認可コードの有効期間を、最長10分以下の2秒とする",
   basis: [applies(rq.rfcCodeExpire), applies(rq.rfcCodeLifetime), byDecision(dec.codeLifetimeDecision)],
+});
+export const codeLifetimeAllowed = fn1(
+  spec("codeLifetimeAllowed", "設定で渡す認可コードの有効期間が、許す範囲にあるか判定する"),
+  param("lifetime", Duration),
+  boolT,
+  (lifetime) =>
+    constraint(
+      {
+        id: "session/config/code-lifetime",
+        title: "認可コードの有効期間は、1秒以上10分以下とする",
+        basis: [
+          applies(rq.rfcCodeExpire),
+          stricter(rq.rfcCodeLifetime, "RECOMMENDED の上限を、超えれば起動しない上限とする。"),
+          byDecision(dec.configChecked),
+        ],
+      },
+      durationSeconds(lifetime).gt(int(0)).and(durationSeconds(lifetime).le(int(600))),
+    ),
+);
+export const accessTokenLifetime = constant("accessTokenLifetime", Duration, Duration.seconds(1), {
+  id: "session/access-token/lifetime",
+  title: "アクセストークンの有効期間を、1時間以下の1秒とする",
+  basis: [applies(rq.bearerLifetimeLimited), applies(rq.bearerShortLived), byDecision(dec.accessTokenLifetimeDecision)],
 });
 export const initialPending = constant(
   "initialPending",
@@ -628,22 +659,23 @@ export const consentPrompted = fn2(
     ),
 );
 
-export const consentMissing = fn3(
-  spec("consentMissing", "対象アカウントとクライアントの組に既存の同意が無いか判定する"),
+export const consentMissing = fn4(
+  spec("consentMissing", "求められた scope のうち、対象アカウントがクライアントに同意していないものがあるか判定する"),
   param("consents", setOf(Consent)),
   param("target", optionOf(AccountId)),
   param("client", ClientId),
+  param("scopes", setOf(ScopeToken)),
   boolT,
-  (consents, target, client) =>
+  (consents, target, client, scopes) =>
     matchOption(target, {
       Some: arm("account", (account) =>
         constraint(
           {
             id: "session/consent/missing",
-            title: "対象アカウントとクライアントの組の同意が無ければ、prompt が無くても同意を求める",
+            title: "求められた scope のどれかに、対象アカウントとクライアントの組の同意が無ければ、prompt が無くても同意を求める",
             basis: [byDecision(dec.consentRequiredDecision)],
           },
-          consents.contains(Consent.make({ account, client })).not(),
+          scopes.forall("scope", (scope) => consents.contains(Consent.make({ account, client, scope }))).not(),
         )),
       None: because(
         { id: "session/consent/undetermined-needs-consent", title: "対象アカウントが決まらなければ、同意が必要とする", basis: [byDecision(dec.undeterminedTarget)] },
@@ -652,16 +684,17 @@ export const consentMissing = fn3(
     }),
 );
 
-export const needsConsent = fn5(
+export const needsConsent = fn6(
   spec("needsConsent", "同意が必要か判定する"),
   param("prompts", setOf(Prompt)),
   param("done", setOf(Operation)),
   param("consents", setOf(Consent)),
   param("target", optionOf(AccountId)),
   param("client", ClientId),
+  param("scopes", setOf(ScopeToken)),
   boolT,
-  (prompts, done, consents, target, client) =>
-    consentPrompted.call(prompts, done).or(consentMissing.call(consents, target, client)),
+  (prompts, done, consents, target, client, scopes) =>
+    consentPrompted.call(prompts, done).or(consentMissing.call(consents, target, client, scopes)),
 );
 
 export const nextOperation = fn4(
@@ -698,7 +731,7 @@ export const nextOperation = fn4(
       ifElse(
         constraint(
           { id: "session/operation-order/consent", title: "login の次に consent を判定する", basis: [byDecision(dec.operationOrder)] },
-          needsConsent.call(prompts, done, ctx.get("consents"), target, req.get("client")),
+          needsConsent.call(prompts, done, ctx.get("consents"), target, req.get("client"), req.get("scopes")),
         ),
         Decision.of("NeedsOperation", Operation.of("Consent")),
         matchOption(
@@ -767,7 +800,9 @@ export const authTimeOf = fn3(
           id: "session/auth-time/recorded",
           title: "最後の認証の時刻を認可コードに記録する",
           basis: [
-            partial(rq.coreMaxAgeAuthTime, "認可コードに認証時刻を記録するだけで、ID Token の auth_time は生成しない。"),
+            partial(rq.coreMaxAgeAuthTime, "認可コードに記録する認証時刻だけを扱う。ID Token へ写すのは idTokenClaimsOf である。"),
+            partial(rq.coreIdTokenAuthTime, "認可コードに記録する認証時刻だけを扱う。ID Token へ写すのは idTokenClaimsOf である。"),
+            byDecision(dec.authTimeAlways),
           ],
         },
         session.has(account),
@@ -796,6 +831,8 @@ export const authorize = fn4(
               client: req.get("client"),
               redirectUri: req.get("redirectUri"),
               codeChallenge: req.get("codeChallenge"),
+              nonce: req.get("nonce"),
+              scopes: req.get("scopes"),
               authTime: authTimeOf.call(ctx.get("session"), account, now),
               expiresAt: now.add(durationSeconds(codeLifetime)),
               state: CodeState.of("Issued"),
@@ -833,23 +870,27 @@ type FailureX = typeof exampleFailure;
 const exampleState = RequestState.of("Failed", exampleFailure);
 type RequestStateX = typeof exampleState;
 
-export const startRequest = fn4(
+export const startRequest = fn5(
   spec("startRequest", "認可リクエストを検証して開始する。宛先の誤りはリダイレクトを伴わない失敗にする"),
   param("params", StartParams),
   param("ctx", Context),
   param("now", intT),
   param("codeId", CodeId),
+  param("settings", OpSettings),
   Started,
-  (params, ctx, now, codeId) => {
+  (params, ctx, now, codeId, settings) => {
     const requestOf = (prompts: PromptsX, state: RequestStateX) =>
       AuthRequest.make({
         browser: params.get("browser"),
         client: params.get("client"),
         redirectUri: params.get("redirectUri"),
+        scopes: requestedScopes.call(params.get("scope")),
         prompts,
         maxAge: params.get("maxAge"),
         idTokenHint: params.get("idTokenHint"),
         codeChallenge: params.get("codeChallenge"),
+        clientState: params.get("clientState"),
+        nonce: params.get("nonce"),
         state,
       });
     const failed = (prompts: PromptsX, failure: FailureX) =>
@@ -867,6 +908,19 @@ export const startRequest = fn4(
         arm("reason", (reason) => failed(setLit(Prompt), Failure.of("NotRedirected", reason))),
       ),
       None: () =>
+        matchOption(parameterError.call(params), {
+        Some: because(
+          {
+            id: "session/start/parameter-rejected",
+            title: "宛先が正しく、ほかのパラメーターを受け付けられなければ、そのエラーをリダイレクトで返す失敗にする",
+            basis: [
+              partial(rq.coreRequestValidationError, "検証で見つけるエラーのうち、形式、response_type、scope、request、request_uri、code_challenge_method の誤りだけを扱う。"),
+              byDecision(dec.parameterOrder),
+            ],
+          },
+          arm("error", (error) => failed(setLit(Prompt), Failure.of("Redirected", error))),
+        ),
+        None: () =>
         matchResult(parsePrompt.call(params.get("prompt")), {
           Err: because(
             {
@@ -885,24 +939,41 @@ export const startRequest = fn4(
             ifElse(
               hasPromptConflict.call(prompts),
               failed(prompts, Failure.of("Redirected", RedirectError.of("InvalidRequest"))),
-              letIn("base", requestOf(prompts, RequestState.of("Pending", initialPending)), (base) =>
-                matchSum(
-                  authorize.call(base, initialPending, ctx, now),
+              ifElse(
+                constraint(
                   {
-                    Waiting: arm("pending", (pending) =>
-                      Started.make({ request: base.with({ state: RequestState.of("Pending", pending) }), code: none(Code) })),
-                    Granted: arm("code", (code) =>
-                      Started.make({ request: base.with({ state: RequestState.of("Issued", codeId) }), code: some(code) })),
-                    Rejected: arm("failure", (failure) =>
-                      Started.make({ request: base.with({ state: RequestState.of("Failed", failure) }), code: none(Code) })),
+                    id: "session/start/pkce-missing",
+                    title: "PKCE が必須のクライアントのリクエストに code_challenge が無ければ、invalid_request の失敗にする",
+                    basis: [
+                      applies(rq.pkceMissingChallenge),
+                      partial(rq.rfcInvalidRequest, "invalid_request の定義のうち、必須のパラメーターの欠落だけを扱う。"),
+                      byDecision(dec.pkceSetting),
+                    ],
                   },
-                  {
-                    id: "session/start/authorization-outcome",
-                    title: "認可の結果を、リクエストの状態に対応づける",
-                    basis: [byDecision(dec.authorizationOutcome)],
-                  },
-                )),
+                  params.get("codeChallenge").eq(none(CodeChallenge))
+                    .and(pkceRequired.call(settings, registeredClients.at(params.get("client")).get("authentication"))),
+                ),
+                failed(prompts, Failure.of("Redirected", RedirectError.of("InvalidRequest"))),
+                letIn("base", requestOf(prompts, RequestState.of("Pending", initialPending)), (base) =>
+                  matchSum(
+                    authorize.call(base, initialPending, ctx, now),
+                    {
+                      Waiting: arm("pending", (pending) =>
+                        Started.make({ request: base.with({ state: RequestState.of("Pending", pending) }), code: none(Code) })),
+                      Granted: arm("code", (code) =>
+                        Started.make({ request: base.with({ state: RequestState.of("Issued", codeId) }), code: some(code) })),
+                      Rejected: arm("failure", (failure) =>
+                        Started.make({ request: base.with({ state: RequestState.of("Failed", failure) }), code: none(Code) })),
+                    },
+                    {
+                      id: "session/start/authorization-outcome",
+                      title: "認可の結果を、リクエストの状態に対応づける",
+                      basis: [byDecision(dec.authorizationOutcome)],
+                    },
+                  )),
+              ),
             )),
+        }),
         }),
     });
   },
@@ -1127,7 +1198,7 @@ export const loginAccount = fn5(
 );
 
 export const giveConsent = fn4(
-  spec("giveConsent", "対象アカウントとクライアントの組の同意を、このリクエスト内で与える"),
+  spec("giveConsent", "対象アカウントが、クライアントが求めた scope のすべてに、このリクエスト内で同意する"),
   param("req", AuthRequest),
   param("actor", BrowserId),
   param("ctx", Context),
@@ -1145,7 +1216,7 @@ export const giveConsent = fn4(
                 settle.call(
                   req,
                   ctx.with({
-                    consents: ctx.get("consents").union(setLit(Consent, Consent.make({ account, client: req.get("client") }))),
+                    consents: ctx.get("consents").union(req.get("scopes").map("scope", (scope) => Consent.make({ account, client: req.get("client"), scope }))),
                   }),
                   account,
                   pending.get("done").union(setLit(Operation, Operation.of("Consent"))),
@@ -1413,8 +1484,7 @@ export const replayDetected = fn1(
     ),
 );
 
-const clientAuthMissing =
-  "コードが発行された client_id との一致だけを扱う。クライアント認証がモデルに無いため、認証されたクライアントへの発行かは確認しない。";
+const clientIdOnly = "コードが発行された client_id との一致だけを扱う。その client_id のクライアントを認証することは clientAuthenticated が扱う。";
 const invalidGrantPartial =
   "invalid_grant を返す場合のうち、この不一致だけを扱う。コードが無効な場合と失効済みの場合は扱わない。";
 
@@ -1429,8 +1499,8 @@ export const clientMatches = fn2(
         id: "session/exchange/client-id-match",
         title: "交換の client_id は、コードの発行先の値と一致する",
         basis: [
-          partial(rq.rfcExchangeClientId, clientAuthMissing),
-          partial(rq.coreTokenValidationCodeIssuedToClient, clientAuthMissing),
+          partial(rq.rfcExchangeClientId, clientIdOnly),
+          partial(rq.coreTokenValidationCodeIssuedToClient, clientIdOnly),
           partial(rq.rfcCodeBound, "クライアント識別子への束縛だけを扱う。リダイレクト URI への束縛は redirectMatches が扱う。"),
           partial(rq.rfcInvalidGrant, invalidGrantPartial),
         ],
@@ -1450,7 +1520,7 @@ export const redirectMatches = fn2(
         id: "session/exchange/redirect-uri-match",
         title: "交換の redirect_uri は、認可リクエストの値と一致する",
         basis: [
-          partial(rq.rfcExchangeRedirectUri, "値の一致だけを扱う。モデルの交換は redirect_uri を必ず持つため、欠落の検査は無い。"),
+          partial(rq.rfcExchangeRedirectUri, "値の一致だけを扱う。欠落は checkTokenRequest が扱う。"),
           applies(rq.coreTokenValidationRedirectUri),
           partial(rq.rfcCodeBound, "リダイレクト URI への束縛だけを扱う。クライアント識別子への束縛は clientMatches が扱う。"),
           partial(rq.rfcInvalidGrant, invalidGrantPartial),
@@ -1461,19 +1531,34 @@ export const redirectMatches = fn2(
 );
 
 export const verifierMatches = fn2(
-  spec("verifierMatches", "code_verifier から計算した S256 の code_challenge が、コードに束縛した値と一致するか判定する"),
+  spec("verifierMatches", "code_verifier の有無と、計算した S256 の code_challenge が、コードに束縛した値と一致するか判定する"),
   param("code", Code),
-  param("verifier", CodeVerifier),
+  param("verifier", optionOf(CodeVerifier)),
   boolT,
   (code, verifier) =>
-    constraint(
-      {
-        id: "session/exchange/verifier-match",
-        title: "code_verifier から計算した code_challenge が、保持した値と一致しなければ invalid_grant を返す",
-        basis: [applies(rq.pkceVerify), applies(rq.pkceVerifyContinue), applies(rq.pkceS256)],
-      },
-      s256Challenge.call(verifier).eq(code.get("codeChallenge")),
-    ),
+    matchOption(code.get("codeChallenge"), {
+      Some: arm("challenge", (challenge) =>
+        constraint(
+          {
+            id: "session/exchange/verifier-match",
+            title: "code_verifier が無いか、計算した code_challenge が保持した値と一致しなければ invalid_grant を返す",
+            basis: [applies(rq.pkceVerify), applies(rq.pkceVerifyContinue), applies(rq.pkceS256), applies(rq.rfc9700PkceEnforce), applies(rq.rfc9700PkceSupport)],
+          },
+          matchOption(verifier, {
+            Some: arm("presented", (presented) => s256Challenge.call(presented).eq(challenge)),
+            None: () => bool(false),
+          }),
+        )),
+      None: () =>
+        constraint(
+          {
+            id: "session/exchange/no-pkce-downgrade",
+            title: "code_challenge の無い認可リクエストで発行したコードは、code_verifier を付けた交換を拒否する",
+            basis: [applies(rq.rfc9700PkceDowngrade)],
+          },
+          verifier.eq(none(CodeVerifier)),
+        ),
+    }),
 );
 
 export const notExpired = fn2(
@@ -1498,7 +1583,7 @@ export const notExpired = fn2(
 );
 
 export const exchangeCode = fn5(
-  spec("exchangeCode", "コードを交換する。束縛した値がすべて一致したときだけ成功し、使用済みコードの再提示は拒否する"),
+  spec("exchangeCode", "クライアントを認証し、コードの発行先と照合してから、コードを交換する。束縛した値がすべて一致したときだけ成功し、発行先のクライアントによる使用済みコードの再提示は拒否する"),
   param("code", Code),
   param("input", ExchangeInput),
   param("now", intT),
@@ -1507,49 +1592,91 @@ export const exchangeCode = fn5(
   resultOf(Granted, ExchangeError),
   (code, input, now, tokenId, codeId) =>
     ifElse(
-      replayDetected.call(code),
-      err(Granted, ExchangeError.of("CodeReplayed")),
+      constraint(
+        {
+          id: "session/exchange/client-authenticated",
+          title: "認可コードを調べる前にクライアントを認証し、失敗したら invalid_client を返す",
+          basis: [
+            applies(rq.rfcExchangeRequireClientAuth),
+            applies(rq.rfcExchangeAuthenticateClient),
+            applies(rq.coreTokenValidationClientAuth),
+            applies(rq.rfcClientIdNotAlone),
+            applies(rq.rfcInvalidClient),
+            stricter(rq.rfc9700ClientAuth, "SHOULD を例外なく適用し、認証情報を登録したクライアントすべてに認証を求める。"),
+            byDecision(dec.authenticateBeforeCode),
+          ],
+        },
+        clientAuthenticated.call(input.get("client"), input.get("credentials")),
+      ),
       ifElse(
-        clientMatches.call(code, input.get("client"))
-          .and(redirectMatches.call(code, input.get("redirectUri")))
-          .and(verifierMatches.call(code, input.get("verifier")))
-          .and(notExpired.call(code, now)),
-        ok(
-          Granted.make({
-            code: code.with({ state: CodeState.of("Used", tokenId) }),
-            token: Token.make({
-              code: codeId,
-              account: code.get("account"),
-              client: code.get("client"),
-              state: TokenState.of("Active"),
-            }),
-          }),
-          ExchangeError,
+        constraint(
+          {
+            id: "session/exchange/issued-client-before-replay",
+            title: "使用済みかを調べる前に、コードの発行先のクライアントかを確認し、異なれば invalid_grant を返してコードもトークンも変えない",
+            basis: [byDecision(dec.issuedClientBeforeReplay)],
+          },
+          clientMatches.call(code, input.get("client")),
+        ),
+        ifElse(
+          replayDetected.call(code),
+          err(Granted, ExchangeError.of("CodeReplayed")),
+          ifElse(
+            redirectMatches.call(code, input.get("redirectUri"))
+              .and(verifierMatches.call(code, input.get("verifier")))
+              .and(notExpired.call(code, now)),
+            ok(
+              Granted.make({
+                code: code.with({ state: CodeState.of("Used", tokenId) }),
+                token: Token.make({
+                  code: codeId,
+                  account: code.get("account"),
+                  client: code.get("client"),
+                  scopes: code.get("scopes"),
+                  expiresAt: now.add(durationSeconds(accessTokenLifetime)),
+                  idToken: idTokenClaimsOf.call(code, now),
+                  state: TokenState.of("Active"),
+                }),
+              }),
+              ExchangeError,
+            ),
+            err(Granted, ExchangeError.of("InvalidGrant")),
+          ),
         ),
         err(Granted, ExchangeError.of("InvalidGrant")),
       ),
+      err(Granted, ExchangeError.of("InvalidClient")),
     ),
 );
 
 export const revokeTokensOf = fn2(
-  spec("revokeTokensOf", "コードから発行したトークンをすべて失効させる"),
+  spec("revokeTokensOf", "コードから発行したトークンを失効させる"),
   param("tokens", mapOf(TokenId, Token)),
-  param("codeId", CodeId),
+  param("code", Code),
   mapOf(TokenId, Token),
-  (tokens, codeId) =>
-    tokens.keys().mapBy("tokenId", (tokenId) =>
-      ifElse(
-        constraint(
-          {
-            id: "session/code/revoke-tokens",
-            title: "再提示されたコードから発行したトークンを失効させる",
-            basis: [stricter(rq.rfcCodeRevoke, "SHOULD を必ず適用する。可能な場合に限る条件を設けず、すべて失効させる。")],
-          },
-          tokens.at(tokenId).get("code").eq(codeId),
-        ),
-        tokens.at(tokenId).with({ state: TokenState.of("Revoked") }),
-        tokens.at(tokenId),
-      )),
+  (tokens, code) =>
+    matchSum(code.get("state"), {
+      Issued: because(
+        { id: "session/code/no-token-before-use", title: "使用済みでないコードから発行したトークンは無い", basis: [byDecision(dec.tokenOfCode)] },
+        () => tokens,
+      ),
+      Used: arm("tokenId", (tokenId) =>
+        ifElse(
+          constraint(
+            {
+              id: "session/code/revoke-tokens",
+              title: "再提示されたコードから発行したトークンを失効させる",
+              basis: [
+                partial(rq.rfcCodeRevoke, "SHOULD のうち、発行先のクライアントが再提示したときだけ失効させる。発行先と異なるクライアントの提示で失効させると、攻撃者が別のクライアントのトークンを失効させられるため、適用しない。"),
+                byDecision(dec.issuedClientBeforeReplay),
+                byDecision(dec.tokenOfCode),
+              ],
+            },
+            tokens.has(tokenId),
+          ),
+          tokens.put(tokenId, tokens.at(tokenId).with({ state: TokenState.of("Revoked") })),
+          tokens,
+        )),
+    }),
 );
 
 export const grantOf = fn4(
@@ -1564,6 +1691,7 @@ export const grantOf = fn4(
       code: codeId,
       token: tokenId,
       client: input.get("client"),
+      credentials: input.get("credentials"),
       redirectUri: input.get("redirectUri"),
       verifier: input.get("verifier"),
       at: now,
@@ -1571,12 +1699,12 @@ export const grantOf = fn4(
 );
 
 export const ruleFns = [
-  s256Challenge, ...redirectUriFns, checkDestination, promptOfToken, parsePrompt, hasPromptConflict, effectivePrompts,
+  s256Challenge, codeLifetimeAllowed, ...secretFns, ...redirectUriFns, ...clientAuthFns, ...idTokenFns, ...parameterFns, checkDestination, promptOfToken, parsePrompt, hasPromptConflict, effectivePrompts,
   hintMismatch, candidates, soleCandidate, needsCreate, needsSelect, promptedLogin, sessionMissing, expiredAuth,
   authenticatedInRequest, authStale, needsLogin, consentPrompted, consentMissing, needsConsent, nextOperation, errorFor, authTimeOf, authorize,
   startRequest, originMatches, acceptOperation, settle, authenticationFor, selectAccount, loginAccount, giveConsent, registerAccount,
   cancelRequest, completeRequest, logoutAccount, doneOf, authenticatedOf, eventsOf, issuanceOf, isUsed, replayDetected, clientMatches,
-  redirectMatches, verifierMatches, notExpired, exchangeCode, revokeTokensOf, grantOf,
+  redirectMatches, verifierMatches, notExpired, exchangeCode, revokeTokensOf, grantOf, ...httpFns, ...userInfoFns,
 ] as const;
 
-export const externs = [asciiBytes, sha256, base64url, interpretUri] as const;
+export const externs = [asciiBytes, sha256, base64url, interpretUri, interpretServerUri, ...secretExterns] as const;

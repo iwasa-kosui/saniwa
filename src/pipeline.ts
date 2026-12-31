@@ -12,10 +12,14 @@ import type { Module, ScopeDef } from "./ir/ir.ts";
 import { Result } from "./result.ts";
 import { applyScope } from "./scope/apply.ts";
 
+export type ImplementationError = { readonly target: string; readonly reason: string };
+export type Emit = (m: Module) => Result<ReadonlyMap<string, string>, readonly ImplementationError[]>;
+
 export type PipelineError =
   | { readonly stage: "check"; readonly errors: readonly CheckError[] }
   | { readonly stage: "cone"; readonly error: ReduceError }
-  | { readonly stage: "emit"; readonly errors: readonly GenerationError[] };
+  | { readonly stage: "emit"; readonly errors: readonly GenerationError[] }
+  | { readonly stage: "emitImplementation"; readonly language: string; readonly errors: readonly ImplementationError[] };
 
 export type ScopeQuint = {
   readonly suffix: string;
@@ -39,6 +43,13 @@ export const generateQuint = (m: Module, options?: CheckOptions): Result<QuintOu
   const emitted = emitQuint(checked.value);
   if (!emitted.ok) return Result.err({ stage: "emit", errors: emitted.error });
   return Result.ok(emitted.value);
+};
+
+export const generateImplementation = (m: Module, language: string, emit: Emit): Result<ReadonlyMap<string, string>, PipelineError> => {
+  const checked = check(m);
+  if (!checked.ok) return Result.err({ stage: "check", errors: checked.error });
+  const emitted = emit(checked.value);
+  return emitted.ok ? emitted : Result.err({ stage: "emitImplementation", language, errors: emitted.error });
 };
 
 export const generateReport = (m: Module): Result<string, PipelineError> => {
@@ -79,5 +90,7 @@ export const describePipelineError = (e: PipelineError): string => {
       return `影響錐の縮約に失敗しました。${describeConeError(e.error)}`;
     case "emit":
       return ["Quint の生成に失敗しました。", ...e.errors.map((x) => `- ${x.target}: ${x.reason}`)].join("\n");
+    case "emitImplementation":
+      return [`${e.language} の生成に失敗しました。`, ...e.errors.map((x) => `- ${x.target}: ${x.reason}`)].join("\n");
   }
 };

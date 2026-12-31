@@ -69,7 +69,7 @@ const planAction = (d: Definitions, a: ActionDef, cone: ReadonlySet<Ident>): Act
   const steps = pruneSteps(a.steps, cone);
   const binds = Definitions.keepBindings(d, a.binds, stepExprs(steps));
   const reads = Definitions.uses(d, [...stepExprs(steps), ...binds.map(bindingExpr)]).vars;
-  return { action: { name: a.name, summary: a.summary, binds, steps }, reads };
+  return { action: { ...a, binds, steps }, reads };
 };
 
 const stutterBase = "stutter";
@@ -170,6 +170,7 @@ const reduce = (m: Module, target: ConeTarget): Result<Reduction, ConeError> => 
     fns: m.fns.filter((f) => used.fns.has(f.name)),
     publicFns: m.publicFns.filter((name) => used.fns.has(name)),
     ruleSets: m.ruleSets.filter((rs) => used.fns.has(rs.fn)),
+    configRules: m.configRules.filter((r) => used.fns.has(r.fn) && used.consts.has(r.const)),
     vars: m.vars.filter((v) => cone.has(v.name)),
     init: { binds: initBinds, assigns },
     actions: plans,

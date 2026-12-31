@@ -253,3 +253,34 @@ describe("整数と期間のリテラル", () => {
     expect(literalKinds(duration(10))).toEqual([]);
   });
 });
+
+describe("秘密の保存", () => {
+  const withVarType = (name: string, ty: Ty): Module => ({ ...sessionModule, vars: sessionModule.vars.map((v) => (v.name === name ? { ...v, ty } : v)) });
+  const accessToken = Ty.named(typeName("AccessToken"));
+
+  it("保存する状態に、秘密の値が直接か入れ子で現れれば検出する", () => {
+    expect(kindsOf(sessionModule)).toEqual([]);
+    expect(kindsOf(withVarType("accounts", Ty.set(accessToken)))).toContain("storedSecret");
+    const nested: Module = {
+      ...sessionModule,
+      types: sessionModule.types.map((t) => (t.kind === "record" && t.name === "Token" ? { ...t, fields: t.fields.map((f) => (f.name === "client" ? { ...f, ty: accessToken } : f)) } : t)),
+    };
+    expect(kindsOf(nested)).toContain("storedSecret");
+  });
+
+  it("設定に、秘密の値が現れれば検出する", () => {
+    const plain: Module = {
+      ...sessionModule,
+      types: sessionModule.types.map((t) =>
+        t.kind === "sum" && t.name === "ClientAuthentication"
+          ? { ...t, variants: t.variants.map((v) => (v.name === "SecretPost" ? { ...v, payload: Ty.named(typeName("ClientSecret")) } : v)) }
+          : t),
+    };
+    expect(kindsOf(plain)).toContain("storedSecret");
+  });
+
+  it("攻撃者の知識は、規則が読まない限り、保存する状態とみなさない", () => {
+    const honest = withAction("leakTokenAction", (a) => ({ name: a.name, summary: a.summary, binds: a.binds, steps: a.steps }));
+    expect(kindsOf(honest)).toContain("storedSecret");
+  });
+});

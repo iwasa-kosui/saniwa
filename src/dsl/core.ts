@@ -4,6 +4,7 @@ import type {
   ActionStep,
   Binding,
   Charset,
+  ConfigRule,
   ConstDef,
   Expr,
   ExternContract,
@@ -18,6 +19,7 @@ import type {
   Module,
   Param,
   ReachDef,
+  ReachEvidence,
   Representative,
   RuleDecl,
   RuleSeverity,
@@ -446,6 +448,7 @@ export const defineString = <const N extends string>(
     readonly charset: Charset;
     readonly minLength?: number;
     readonly maxLength?: number;
+    readonly secret?: true;
     readonly constraint: ConstraintSpec;
   },
 ): StringType<N> => {
@@ -951,6 +954,13 @@ export const pick = <E>(name: string, from: X<SetD<E>>, k: (x: X<E>) => ActionBo
   const rest = k(new X<E>({ kind: "ref", name: n }, rawSet(from.t)));
   return { binds: [{ kind: "pick", name: n, from: from.expr }, ...rest.binds], steps: rest.steps };
 };
+
+// 実装が乱数で作る識別子か秘密の値を選ぶ。検査では pick と同じに扱い、実装では呼び出し側が値を作る
+export const generated = <D extends IdD<string> | StrD<string>>(name: string, from: X<SetD<D>>, k: (x: X<D>) => ActionBody): ActionBody => {
+  const n = ident(name);
+  const rest = k(new X<D>({ kind: "ref", name: n }, rawSet(from.t)));
+  return { binds: [{ kind: "pick", name: n, from: from.expr, origin: "generated" }, ...rest.binds], steps: rest.steps };
+};
 export const bind = <A>(name: string, value: X<A>, k: (x: X<A>) => ActionBody): ActionBody => {
   const n = ident(name);
   const rest = k(new X<A>({ kind: "ref", name: n }, value.t));
@@ -1014,6 +1024,9 @@ export const action = (name: string, summary: string, body: ActionBody): ActionD
   steps: body.steps,
 });
 
+// 攻撃者の動作を宣言する。検査では普通のアクションと同じに動き、実装には生成しない。攻撃者の知識も、検査だけに使う状態として扱う
+export const attackerAction = (name: string, summary: string, body: ActionBody): ActionDef => ({ ...action(name, summary, body), attacker: true });
+
 export const initial = <D>(v: StateVar<D>, value: X<NoInfer<D>>): ActionStep => assign(v, value);
 
 export const invariant = (name: string, spec: ConstraintSpec, formula: X<BoolD>): InvariantDef => ({
@@ -1022,9 +1035,15 @@ export const invariant = (name: string, spec: ConstraintSpec, formula: X<BoolD>)
   formula: formula.expr,
 });
 
-export const reach = (name: string, summary: string, formula: X<BoolD>): ReachDef => ({
+export const demonstrates = (requirement: RequirementHandle, reason: string): ReachEvidence => ({
+  requirement: requirement.def.id,
+  reason,
+});
+
+export const reach = (name: string, summary: string, formula: X<BoolD>, evidence: readonly ReachEvidence[] = []): ReachDef => ({
   name: ident(name),
   summary,
+  ...(evidence.length === 0 ? {} : { evidence }),
   formula: formula.expr,
 });
 
@@ -1116,6 +1135,7 @@ export interface ModuleSpec {
   readonly fns: readonly { readonly def: FnDef }[];
   readonly publicFns?: readonly { readonly name: Ident }[];
   readonly ruleSets?: readonly { readonly ruleSet: RuleSetDef }[];
+  readonly configRules?: readonly ConfigRule[];
   readonly vars: readonly { readonly decl: VarDecl }[];
   readonly init: ActionBody;
   readonly actions: readonly ActionDef[];
@@ -1125,6 +1145,9 @@ export interface ModuleSpec {
   readonly fnAbstractions: readonly FnAbstraction[];
   readonly scopes: readonly ScopeDef[];
 }
+
+// 設定値が満たす条件を宣言する
+export const configRule = <D>(value: ConstHandle<D>, fn: Fn1<D, BoolD>): ConfigRule => ({ const: value.def.name, fn: fn.name });
 
 export const defineModule = (s: ModuleSpec): Module => ({
   name: ident(s.name),
@@ -1137,7 +1160,8 @@ export const defineModule = (s: ModuleSpec): Module => ({
   externs: s.externs.map((e) => e.decl),
   consts: s.consts.map((c) => c.def),
   fns: s.fns.map((f) => f.def),
-  publicFns: (s.publicFns ?? []).map((f) => f.name),
+  publicFns: [...(s.publicFns ?? []).map((f) => f.name), ...(s.configRules ?? []).map((r) => r.fn)],
+  configRules: s.configRules ?? [],
   ruleSets: (s.ruleSets ?? []).map((r) => r.ruleSet),
   vars: s.vars.map((v) => v.decl),
   init: {

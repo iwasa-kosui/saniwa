@@ -34,6 +34,54 @@ import {
   rfc9110UserinfoRecipient,
   rfc9110UserinfoSender,
   rfcRedirectTls,
+  pkceMissingChallenge,
+  rfc9700ConfidentialPkce,
+  rfc9700PublicPkce,
+  coreTokenRequestClientAuth,
+  rfc8252NativeRegistered,
+  rfc8252NoSharedSecret,
+  rfc8252RecordClientType,
+  rfcBodyCredentials,
+  rfcCodeRevoke,
+  rfcPublicAuthNotRelied,
+  coreIdTokenAuthTime,
+  coreIdTokenExp,
+  coreIdTokenIssUrl,
+  coreIdTokenNonce,
+  coreMaxAgeAuthTime,
+  coreScopeOpenid,
+  coreScopeUnknownIgnored,
+  coreTokenValidationOidcRequest,
+  pkceMethodDefault,
+  pkceUnsupportedTransform,
+  rfcParameterOnce,
+  rfcInvalidRequest,
+  rfc9207Iss,
+  rfc9207MetadataSupport,
+  rfcRedirectErrorInform,
+  rfcInvalidClient401Must,
+  rfcInvalidClient401May,
+  rfcTokenScope,
+  discoveryRequestUriDefault,
+  rfcPasswordBruteForce,
+  rfcCredentialGuessing,
+  rfcAccessTokenConfidential,
+  rfc9700NoPlaintext,
+  rfcCredentialProbability,
+  bearerLifetimeLimited,
+  bearerShortLived,
+  coreAccessTokenLifetime,
+  coreUserInfoOmit,
+  coreUserInfoSub,
+  bearerNoUrl,
+  bearerForm,
+  rfc9700AttackerTypes,
+  rfc9700WebAttacker,
+  rfc9700ResponseLeak,
+  rfc9700TokenLeak,
+  rfc9700InjectionLimit,
+  rfc9700StolenCode,
+  rfc9700MinimumPrivilege,
 } from "./requirements.ts";
 
 export const operationOrder = defineDecision({
@@ -166,7 +214,7 @@ export const applicationTypeSeparate = defineDecision({
   id: "saniwa/client/application-type-not-client-type",
   title: "application_type を client type と混ぜない",
   reason:
-    "application_type (web、native) は、クライアントのアプリの種類である。RFC 6749 の機密クライアントと公開クライアントの区別 (client type) とは別の概念である。ネイティブアプリは公開クライアントに分類されるが、2つを同じ値で表すと、公開クライアントの web アプリや、インスタンスごとの秘密を払い出されたネイティブアプリを表せない。saniwa は2つを混ぜず、application_type だけをモデルに持つ。",
+    "application_type (web、native) は、クライアントのアプリの種類である。RFC 6749 の機密クライアントと公開クライアントの区別 (client type) とは別の概念である。ネイティブアプリは公開クライアントに分類されるが、2つを同じ値で表すと、公開クライアントの web アプリや、インスタンスごとの秘密を払い出されたネイティブアプリを表せない。saniwa は2つを混ぜず、client type は登録した認証の方法で表す。",
   relates: [dcrNativeSchemes],
 });
 
@@ -202,17 +250,17 @@ export const selectRequired = defineDecision({
 
 export const consentRequiredDecision = defineDecision({
   id: "saniwa/consent/required-without-record",
-  title: "同意が無ければ同意を必須とする",
+  title: "求められた scope のすべてに同意が無ければ、同意を必須とする",
   reason:
-    "同意が無ければ prompt が無くても同意を必須とする。prompt が無いときの同意の扱いは確認した節に見当たらないため、saniwa が決めた。",
-  relates: [corePromptDisplayConsent],
+    "同意が無ければ prompt が無くても同意を必須とする。prompt が無いときの同意の扱いは確認した節に見当たらないため、saniwa が決めた。同意は、アカウントとクライアントと scope の組で記録する。以前より広い範囲を求められたら、もう一度同意を求める。",
+  relates: [corePromptDisplayConsent, rfc9700MinimumPrivilege],
 });
 
 export const maxAgeReauth = defineDecision({
   id: "saniwa/max-age/reauth-within-request",
   title: "リクエスト内の再認証で max_age を満たしたとみなす",
   reason:
-    "そのリクエスト内で対象アカウントのログインが完了していれば、max_age を満たしたとみなす。確認した節 (Core 3.1.2.1) に、操作の途中で経過した時間の扱いの規定が見当たらなかったため、saniwa が決めた。",
+    "そのリクエスト内で対象アカウントのログインが完了していれば、max_age を満たしたとみなす。確認した節 (Core 3.1.2.1) に、操作の途中で経過した時間の扱いの規定が見当たらなかったため、saniwa が決めた。同意に時間がかかると、ID Token の auth_time から max_age を超えた後に発行する場合がある。クライアントが auth_time を検査すると、この ID Token を拒否しうる。規則は変えない。",
   relates: [coreMaxAge],
 });
 
@@ -354,6 +402,333 @@ export const loginSelectsAccount = defineDecision({
   relates: [corePromptDisplaySelectAccount],
 });
 
+export const clientSecretBounds = defineDecision({
+  id: "saniwa/client-secret/bounds",
+  title: "client_secret は、43文字以上256文字以下の base64url の文字列とする",
+  reason:
+    "256ビットの乱数を base64url にすると43文字になる。短い値を登録しても、提示した時点で形式の誤りになり、認証に使えない。長さは乱数であることを保証しないため、client_secret は純粋関数の外側で乱数から作る。この外側の層は未実装で、DSL から設計し直す。上限は、過大な入力を照合の前に拒否するために置く。",
+  relates: [rfcPasswordBruteForce, rfcCredentialGuessing],
+});
+
+export const clientTypeFromAuthentication = defineDecision({
+  id: "saniwa/client/type-from-authentication",
+  title: "クライアントの種別を、登録した認証の方法で表す",
+  reason:
+    "認証情報を登録したクライアントを機密クライアント、登録していないクライアントを公開クライアントとして扱う。種別と認証の方法を別々に登録すると、認証情報を持たない機密クライアントのような矛盾した登録を表せてしまう。",
+  relates: [rfc8252RecordClientType],
+});
+
+export const registeredMethodOnly = defineDecision({
+  id: "saniwa/client-auth/registered-method-only",
+  title: "登録した認証の方法だけを受け付ける",
+  reason:
+    "認証の方法は、クライアントごとに1つだけ登録する。client_secret が正しくても、登録と異なる方法で送られたら拒否する。登録に無い方法を受け付けると、リクエスト本文に秘密を載せるような、クライアントが選んでいない弱い送り方を許してしまう。",
+  relates: [coreTokenRequestClientAuth, rfcBodyCredentials],
+});
+
+export const publicWithoutCredentials = defineDecision({
+  id: "saniwa/client-auth/public-without-credentials",
+  title: "公開クライアントの認証情報を受け付けない",
+  reason:
+    "公開クライアントが認証情報を付けたリクエストは invalid_client で拒否する。検証できない認証情報を無視して続けると、認証に成功したとクライアントに誤解させる。",
+  relates: [rfcPublicAuthNotRelied],
+});
+
+export const tokenOfCode = defineDecision({
+  id: "saniwa/token/of-code",
+  title: "コードから発行したトークンは、使用済みのコードに記録した識別子で特定する",
+  reason:
+    "1つのコードからはトークンを最大1つ発行するため、すべてのトークンを調べる必要がない。すべてを調べると、再提示のたびにトークンの総数に比例した読み出しが起きる。すべてのトークンを対象に、失効していることを不変条件 replayRevokesTokens で確認する。",
+  relates: [rfcCodeRevoke],
+});
+
+export const authenticateBeforeCode = defineDecision({
+  id: "saniwa/exchange/authenticate-before-code",
+  title: "認可コードを調べる前にクライアントを認証する",
+  reason:
+    "クライアント認証に失敗したリクエストは、認可コードの状態を調べずに拒否し、発行済みのトークンも失効させない。使用済みのコードを知るだけの第三者が、機密クライアントのトークンを失効させることを防ぐ。公開クライアントは認証しないため、この保護を受けない。",
+  relates: [rfcCodeRevoke],
+});
+
+export const issuedClientBeforeReplay = defineDecision({
+  id: "saniwa/exchange/issued-client-before-replay",
+  title: "使用済みかを調べる前にコードの発行先のクライアントかを確認し、失効させるのは発行先のクライアントが再提示したときに限る",
+  reason:
+    "順序は、クライアント認証、発行先のクライアントかの確認、使用済みかの判定とする。使用済みのコードを知る攻撃者が、別のクライアントや認証情報の要らない公開クライアントを名乗って提示しても、被害者のクライアントのトークンは失効しない。発行先と異なるクライアントの提示は invalid_grant とし、コードもトークンも変えない。残る危険は、公開クライアントが client_id を名乗るだけで認証されないことである。その公開クライアントに発行した使用済みのコードを知る攻撃者は、公開クライアントとして提示して、そのトークンを失効させられる。この危険を受け入れる代わりに、再提示の検知を発行先のクライアントに限り、ほかのクライアントによるトークンの失効を防ぐ。",
+  relates: [rfcCodeRevoke],
+});
+
+export const nativePublicOnly = defineDecision({
+  id: "saniwa/client/native-public-only",
+  title: "ネイティブクライアントの認証情報の登録を拒否する",
+  reason:
+    "アプリに含めて配布した秘密は、利用者が取り出せる。インスタンスごとの秘密を払い出す仕組みは saniwa に無く、配布した共有の秘密と区別できないため、ネイティブクライアントには認証情報の登録を許さない。Dynamic Client Registration を扱うときに見直す。",
+  relates: [rfc8252NativeRegistered, rfc8252NoSharedSecret],
+});
+
+export const secretEquality = defineDecision({
+  id: "saniwa/client-secret/equality",
+  title: "client_secret を、ダイジェストの等価比較で照合する",
+  reason:
+    "登録には client_secret の SHA-256 のダイジェストだけを持つ。提示された値のダイジェストを計算し、登録と比べる。比較にかかる時間から分かるのはダイジェストの一部だけで、そこから client_secret を求めることはできない。",
+  relates: [rfcPasswordBruteForce],
+});
+
+export const configChecked = defineDecision({
+  id: "saniwa/config/checked-at-start",
+  title: "設定値が条件に反すれば、OP を起動させない",
+  reason:
+    "登録済みのクライアントとコードの有効期間は、配備ごとに設定で渡す。規格の規則はこれらの値が正しいことを前提にする。規則に反する値で動かすと、検査した性質が成り立たないため、起動のときに確かめて拒否する。",
+});
+
+export const clientRepresentatives = defineDecision({
+  id: "saniwa/model/client-secret-representatives",
+  title: "client_secret を2つの代表値で検査する",
+  reason:
+    "照合は等価比較だけなので、一致する値と一致しない値があれば判定の分岐をすべて通る。",
+});
+
+export const pkceSetting = defineDecision({
+  id: "saniwa/settings/pkce-requirement",
+  title: "PKCE を必須にする対象を、すべてのクライアントか、公開クライアントだけかから選ぶ",
+  reason:
+    "公開クライアントに PKCE を必須にしない設定は設けない。RFC 9700 が公開クライアントに PKCE を義務づけており、緩める設定があると誤って無効にできてしまう。機密クライアントには推奨にとどまるため、PKCE に対応していない既存のクライアントを受け入れられるように、OP の設定で選べるようにする。",
+  relates: [rfc9700PublicPkce, rfc9700ConfidentialPkce, pkceMissingChallenge],
+});
+
+export const pkceByDefault = defineDecision({
+  id: "saniwa/settings/pkce-all-clients",
+  title: "PKCE は、すべてのクライアントに必須とする設定を基本にする",
+  reason: "機密クライアントでも、PKCE は認可コードの差し込みを防ぐ。緩い設定は、明示的に選んだときだけ使う。",
+  relates: [rfc9700ConfidentialPkce],
+});
+
+export const idTokenLifetimeDecision = defineDecision({
+  id: "saniwa/id-token/lifetime",
+  title: "ID Token の有効期間は、設定で渡し、既定を1時間とする",
+  reason:
+    "Core は exp の値を定めない。ID Token の有効期間は、クライアントとの間で認証の結果を受け渡すのに足りればよい。利用者のセッションの長さとは関係しない。0秒では受け取った時点で無効になるため、1秒以上とする。",
+  relates: [coreIdTokenExp],
+});
+
+export const idTokenWithToken = defineDecision({
+  id: "saniwa/id-token/kept-with-token",
+  title: "ID Token の内容は、交換で作るアクセストークンの記録に持たせる",
+  reason:
+    "交換の結果は、次の状態に保存したトークンの記録から読む。ID Token の内容を同じ記録に持たせると、どのコードと認証から作ったかを検査できる。署名した文字列は保存しない。署名は、内容が決まった後に純粋関数の外側で行う。この外側の層は未実装で、DSL から設計し直す。",
+});
+
+export const authTimeAlways = defineDecision({
+  id: "saniwa/id-token/auth-time-always",
+  title: "auth_time は、max_age の有無によらず ID Token に含める",
+  reason: "max_age が無いときに含めるかは任意である。常に含めれば、含める条件の誤りが起きず、クライアントは認証の新しさをいつでも確かめられる。",
+  relates: [coreIdTokenAuthTime, coreMaxAgeAuthTime],
+});
+
+export const serverUris = defineDecision({
+  id: "saniwa/config/server-uris",
+  title: "発行者の識別子とエンドポイントは、設定で渡す",
+  reason:
+    "発行者の識別子とエンドポイントの URL は配備ごとに異なる。URL の文字列を組み立てる規則は持たず、完成した URL を渡す。https で、userinfo とフラグメントを含まないことを、起動のときに確かめる。",
+  relates: [coreIdTokenIssUrl],
+});
+
+export const parameterBounds = defineDecision({
+  id: "saniwa/parameter/bounds",
+  title: "nonce、scope、response_type、code_challenge_method の長さに上限を設ける",
+  reason: "読み込む値と保存する値の大きさに上限を設ける。規格は長さの上限を定めない。文字は ASCII に限る。上限を超える値は、形式に合わないパラメーターとして扱う。空の値は、パラメーターが無いものとして扱う。",
+  relates: [coreIdTokenNonce],
+});
+
+export const oidcRepresentatives = defineDecision({
+  id: "saniwa/model/oidc-representatives",
+  title: "ID Token と HTTP の応答に使う文字列を、代表値で検査する",
+  reason: "規則は、これらの文字列を等価比較するか、そのまま写すだけである。一致する値と一致しない値があれば、判定の分岐をすべて通る。",
+});
+
+export const openidOnly = defineDecision({
+  id: "saniwa/scope/openid-required",
+  title: "openid を含まない認可リクエストは、invalid_scope で拒否する",
+  reason:
+    "scope に openid が無いときの動作を、Core は定めない。ID Token を返さない OAuth 2.0 の認可リクエストは扱わず、拒否する。発行したすべてのコードが、認証リクエストに対するものになる。",
+  relates: [coreScopeOpenid, coreScopeUnknownIgnored, coreTokenValidationOidcRequest],
+});
+
+export const s256Only = defineDecision({
+  id: "saniwa/pkce/s256-only",
+  title: "code_challenge_method は S256 だけに対応し、省略も拒否する",
+  reason:
+    "plain は、認可リクエストを読める攻撃者から認可コードを守れない。省略は plain を意味するため、code_challenge があって方法が無いリクエストも、対応しない方法の要求として invalid_request で拒否する。code_challenge が無ければ、方法だけがあっても無視する。",
+  relates: [pkceMethodDefault, pkceUnsupportedTransform],
+});
+
+export const malformedParameters = defineDecision({
+  id: "saniwa/parameter/malformed",
+  title: "形式に合わないパラメーターと重複したパラメーターは、invalid_request で拒否する",
+  reason:
+    "HTTP のリクエストを読む側は、値を規則の型に変換できないか、同じ名前のパラメーターが2つ以上あれば、その事実だけを規則に渡す。リダイレクトしてエラーを返せるかは宛先の検証で決まるため、規則が判定する。",
+  relates: [rfcParameterOnce, rfcInvalidRequest],
+});
+
+export const parameterOrder = defineDecision({
+  id: "saniwa/parameter/check-order",
+  title: "パラメーターは、形式、request と request_uri、response_type、scope、code_challenge_method の順に確かめる",
+  reason: "誤りが2つ以上あるとき、どのエラーを返すかを規格は定めない。いつも同じエラーを返すために順序を決める。宛先は、これらより先に確かめる。",
+});
+
+export const issuerInResponse = defineDecision({
+  id: "saniwa/response/iss",
+  title: "すべての認可応答に iss を付け、RFC 9207 に対応する",
+  reason:
+    "複数の OP を使うクライアントが、応答を返した OP を確かめられるようにする。成功と失敗のどちらにも付ける。iss を知らないクライアントは無視するため、付けて困ることは無い。",
+  relates: [rfc9207Iss, rfc9207MetadataSupport],
+});
+
+export const responseAsData = defineDecision({
+  id: "saniwa/response/as-data",
+  title: "HTTP の応答は、状態コードとヘッダーと値を持つレコードとして、規則が決める",
+  reason:
+    "どの言語の実装も同じ応答を返すように、状態コード、エラーコード、ヘッダーの値を DSL に置く。HTTP の層は、レコードを HTTP の文字列に書き出すだけで、条件を持たない設計とする。HTTP の層は未実装で、DSL から設計し直す。",
+});
+
+export const errorPageStatus = defineDecision({
+  id: "saniwa/response/error-page",
+  title: "リダイレクトできない認可リクエストには、HTTP 400 を返す",
+  reason: "クライアントか宛先を信頼できないため、利用者のブラウザに直接返す。状態コードを規格は定めない。client_id か redirect_uri が無いか重複したときも、同じ応答を返す。",
+  relates: [rfcRedirectErrorInform],
+});
+
+export const invalidClientAlways401 = defineDecision({
+  id: "saniwa/token-endpoint/invalid-client-401",
+  title: "invalid_client には、認証の方法によらず HTTP 401 を返す",
+  reason:
+    "401 が必須なのは Authorization ヘッダーで認証を試みたときだけで、ほかの方法では任意である。場合を分けず、いつも 401 と Basic の WWW-Authenticate を返す。",
+  relates: [rfcInvalidClient401Must, rfcInvalidClient401May],
+});
+
+export const tokenRequestOrder = defineDecision({
+  id: "saniwa/token-endpoint/check-order",
+  title: "トークンリクエストは、形式、grant_type、クライアントの認証、code と redirect_uri の順に確かめる",
+  reason:
+    "誤りが2つ以上あるとき、どのエラーを返すかを規格は定めない。コードについての情報は、クライアントを認証した後にだけ返す。",
+});
+
+export const grantedScope = defineDecision({
+  id: "saniwa/token-response/scope",
+  title: "トークン応答に、与えた scope をいつも含める",
+  reason:
+    "理解しない scope を無視するため、与える scope は要求と異なりうる。場合を分けず、いつも応答に含める。",
+  relates: [rfcTokenScope],
+});
+
+export const metadataByRule = defineDecision({
+  id: "saniwa/discovery/by-rule",
+  title: "メタデータは、設定と、検証に使う定数から作る",
+  reason: "公開する内容と実際の動作が食い違わないようにする。省略すると true とみなされる項目と、対応しない機能は、false を明示する。",
+  relates: [discoveryRequestUriDefault],
+});
+
+export const distinctEndpoints = defineDecision({
+  id: "saniwa/discovery/distinct-endpoints",
+  title: "エンドポイントの URL は、互いに異なる",
+  reason: "同じ URL を2つの用途に使うと、リクエストをどちらで処理するか決まらない。",
+});
+
+export const storedDigests = defineDecision({
+  id: "saniwa/storage/digest-only",
+  title: "認証に使う値は、SHA-256 のダイジェストだけを保存する",
+  reason:
+    "認可コード、アクセストークン、client_secret、ブラウザを識別する Cookie の値は、作ったときか受け取ったときだけ平文で扱う。保存する状態と設定にはダイジェストを置く。保存先を読まれても、その値で認証することはできない。どの値も256ビットの乱数から作り、候補を並べて試せないため、ソルトも計算の繰り返しも使わない。秘密の型が保存する状態か設定に現れたら、生成を失敗させる。",
+  relates: [rfcAccessTokenConfidential, rfc9700NoPlaintext],
+});
+
+export const unguessableSecrets = defineDecision({
+  id: "saniwa/secret/entropy",
+  title: "推測への対策は、256ビットの乱数で行い、失敗の回数による停止は設けない",
+  reason:
+    "認可コードとアクセストークンと client_secret を、暗号用の乱数から256ビットで作ることを前提とする。この前提のもとで、推測できる確率は規格の上限の 2^(-160) を下回り、総当たりは成立しない。client_secret は、登録にダイジェストだけを持つため、元の値の長さも乱数で作られたことも OP は検査できない。値を作る側が、この前提どおりに作らなければ、この根拠は成り立たない。失敗の回数でクライアントを止めると、攻撃者が正しいクライアントを止められるため、設けない。リクエストの量の制限は、手前のプロキシなどで行う。",
+  relates: [rfcCredentialProbability, rfcCredentialGuessing, rfcPasswordBruteForce],
+});
+
+export const accessTokenLifetimeDecision = defineDecision({
+  id: "saniwa/access-token/lifetime",
+  title: "アクセストークンの有効期間を設定で渡し、1時間を上限とする",
+  reason:
+    "RFC 6750 は、有効期間を限ることを求め、1時間以下を勧める。1時間を超える設定では起動しない。リフレッシュトークンは発行しないため、期限が切れたら、クライアントは認可リクエストからやり直す。",
+  relates: [bearerLifetimeLimited, bearerShortLived, coreAccessTokenLifetime],
+});
+
+export const standardScopes = defineDecision({
+  id: "saniwa/scope/standard",
+  title: "openid、profile、email、address、phone の scope に対応する",
+  reason:
+    "Core が UserInfo のクレームに対応づけた scope をすべて扱う。ほかの scope は理解しないため、無視する。claims パラメーターには対応しない。",
+  relates: [coreScopeUnknownIgnored],
+});
+
+export const consentAllOrNothing = defineDecision({
+  id: "saniwa/consent/all-scopes",
+  title: "同意は、求められた scope のすべてに対して1度に与える",
+  reason:
+    "一部の scope だけに同意する選択は設けない。同意しない場合は、取り消しとして access_denied を返す。画面に示す scope は、認可リクエストが持つ。",
+  relates: [corePromptDisplayConsent],
+});
+
+export const codeShownOnce = defineDecision({
+  id: "saniwa/response/code-once",
+  title: "認可コードは、発行した操作の応答で1度だけ返す",
+  reason:
+    "保存するのはダイジェストだけなので、発行した後に同じコードをもう一度返すことはできない。同時に送られた2つの操作のうち、発行しなかった側には、完了したことを示す画面を返す。",
+  relates: [rfcAccessTokenConfidential],
+});
+
+export const userInfoByHost = defineDecision({
+  id: "saniwa/userinfo/values-from-host",
+  title: "クレームの値は、組み込むアプリケーションが渡す",
+  reason:
+    "利用者の属性は、アプリケーションが持つ。規則は、どのクレームを返してよいかと、sub を決める。許さないクレームと、値の無いクレームを応答から除くことは、HTTP の層の要求とする。HTTP の層は未実装で、DSL から設計し直す。アカウントが無くなっていれば、invalid_token を返す。",
+  relates: [coreUserInfoOmit, coreUserInfoSub],
+});
+
+export const bearerMethods = defineDecision({
+  id: "saniwa/userinfo/no-query-token",
+  title: "アクセストークンは Authorization ヘッダーか本文で受け取り、URL では受け取らない",
+  reason:
+    "URL はログや履歴に残る。クエリに access_token があれば、使わずに invalid_request を返す。",
+  relates: [bearerNoUrl, bearerForm],
+});
+
+export const attackerModel = defineDecision({
+  id: "saniwa/attacker/model",
+  title: "RFC 9700 の攻撃者を、知った値だけを使う主体としてモデルに入れる",
+  reason:
+    "攻撃者は、自分のブラウザとアカウントを持ち、登録済みのクライアントを1つ運用する (A1)。被害者のブラウザに、攻撃者が選んだ認可リクエストを開始させられる。認可応答を読み (A3)、発行されたアクセストークンを入手する (A5)。攻撃者がコードの交換と注入に使うのは、漏えいで知った認可コードと、自分の code_verifier と、自分の認証情報だけである。漏えいはいつでも起きるとし、どの値が漏れるかを制限しない。",
+  relates: [rfc9700AttackerTypes, rfc9700WebAttacker, rfc9700ResponseLeak, rfc9700TokenLeak],
+});
+
+export const attackerBoundary = defineDecision({
+  id: "saniwa/attacker/boundary",
+  title: "通信路の攻撃者と、ブラウザやサーバーを乗っ取る攻撃者は、モデルに入れない",
+  reason:
+    "通信路の攻撃者 (A2) は、TLS で防ぐ。エンドポイントを https に限り、Cookie に Secure と __Host- を付ける。認可リクエストを読む攻撃者 (A4) が知るのは code_challenge で、code_verifier は求められない。知った code_challenge を自分のリクエストに写すことは、攻撃者が選ぶリクエストに含まれる。保存先を読む攻撃者が得るのはダイジェストだけで、モデルのどの操作にも使えない。利用者の端末、OP のサーバー、署名の鍵を乗っ取る攻撃者には対策しない。",
+  relates: [rfc9700AttackerTypes, rfcAccessTokenConfidential],
+});
+
+export const luredPublicClient = defineDecision({
+  id: "saniwa/attacker/lured-public-client",
+  title: "攻撃者が選んだリクエストの認可応答も漏れるとき、公開クライアントのコードは守れない",
+  reason:
+    "攻撃者が自分の code_challenge で被害者のブラウザに認可リクエストを開始させ、その認可応答も読めるなら、公開クライアントのコードは交換できてしまう。攻撃者は code_verifier を知っており、公開クライアントは認証を持たないためである。RFC 9700 も、この条件では PKCE と nonce を破れると記す。機密クライアントのコードは、認証によって守られる。この結果に到達することを、モデル検査で確認する。",
+  relates: [rfc9700InjectionLimit, rfc9700StolenCode],
+});
+
+export const digestTables = defineDecision({
+  id: "saniwa/model/digest-tables",
+  title: "ダイジェストの計算を、代表値の対応表に置き換えて検査する",
+  reason:
+    "規則は、ダイジェストを計算して等価比較するだけで、値の中身を見ない。攻撃者は、値を知らなければダイジェストの元の値を示せない。この性質は SHA-256 と256ビットの乱数に依存し、モデルでは前提とする。",
+});
+
 export const decisions = [
   operationOrder,
   noCustomScheme,
@@ -398,4 +773,47 @@ export const decisions = [
   absentParameter,
   undeterminedTarget,
   loginSelectsAccount,
+  clientSecretBounds,
+  clientTypeFromAuthentication,
+  registeredMethodOnly,
+  publicWithoutCredentials,
+  authenticateBeforeCode,
+  issuedClientBeforeReplay,
+  tokenOfCode,
+  nativePublicOnly,
+  secretEquality,
+  configChecked,
+  clientRepresentatives,
+  pkceSetting,
+  pkceByDefault,
+  idTokenLifetimeDecision,
+  idTokenWithToken,
+  authTimeAlways,
+  serverUris,
+  parameterBounds,
+  oidcRepresentatives,
+  openidOnly,
+  s256Only,
+  malformedParameters,
+  parameterOrder,
+  issuerInResponse,
+  responseAsData,
+  errorPageStatus,
+  invalidClientAlways401,
+  tokenRequestOrder,
+  grantedScope,
+  metadataByRule,
+  distinctEndpoints,
+  storedDigests,
+  unguessableSecrets,
+  accessTokenLifetimeDecision,
+  standardScopes,
+  consentAllOrNothing,
+  codeShownOnce,
+  userInfoByHost,
+  bearerMethods,
+  attackerModel,
+  attackerBoundary,
+  luredPublicClient,
+  digestTables,
 ] as const;

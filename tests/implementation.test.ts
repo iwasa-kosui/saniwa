@@ -1,0 +1,371 @@
+import { describe, expect, it } from "vitest";
+import { sessionModule } from "../models/session/index.ts";
+import { mutants } from "../models/session/mutants.ts";
+import { verifierRepresentatives } from "../models/session/abstractions.ts";
+import { s256Challenge } from "../models/session/rules.ts";
+import { AccountId, Authentication, BrowserId, CodeVerifier } from "../models/session/types.ts";
+import { accountIds, browserIds, challengeOf, clock, codeValues, sessions, verifierChoices } from "../models/session/world.ts";
+import { implementationOptions } from "../src/cli/options.ts";
+import { codeIdOf } from "../models/session/confidential-values.ts";
+import { action, arm, assign, bind, bool, guard, ifElse, int, matchOption, pick, setLit, some, steps } from "../src/dsl/core.ts";
+import type { BoolD, SetD, X } from "../src/dsl/core.ts";
+import { emitGo } from "../src/emit/go/emit.ts";
+import { lowerActions } from "../src/emit/implementation/lower.ts";
+import { emitJava } from "../src/emit/java/emit.ts";
+import { emitRust } from "../src/emit/rust/emit.ts";
+import { emitTypeScript } from "../src/emit/typescript/emit.ts";
+import { evaluateExpr, evaluateFn, key, referenceExterns } from "../src/eval/eval.ts";
+import type { Value } from "../src/eval/eval.ts";
+import type { ActionDef, ActionStep, Expr, Module } from "../src/ir/ir.ts";
+import { scenarioOf } from "./support/scenario.ts";
+import { generatorOf } from "./support/typescript.ts";
+
+const lower = (m: Module, environment: readonly string[] = implementationOptions.environment) => lowerActions(m, { environment });
+const must = (m: Module) => {
+  const r = lower(m);
+  if (!r.ok) throw new Error(JSON.stringify(r.error));
+  return r.value;
+};
+const lowered = must(sessionModule);
+
+const fieldsOf = (v: Value | undefined): Readonly<Record<string, Value>> => {
+  if (typeof v !== "object" || !("kind" in v) || v.kind !== "record") throw new Error("レコードではありません");
+  return v.fields;
+};
+
+type Env = ReadonlyMap<string, Value>;
+
+// アクションをそのまま実行する。変換とは独立に書き、変換の結果と比べる。
+// 前提条件を満たさないか、評価が失敗すれば undefined を返す
+const execute = (m: Module, a: ActionDef, state: Env, picks: Readonly<Record<string, Value>>): Env | undefined => {
+  const choices = m.consts.filter((c) => c.role === "choice").map((c) => c.name as string);
+  const evaluate = (e: Expr, env: Env): Value | undefined => {
+    const r = evaluateExpr(m, referenceExterns, e, env);
+    return r.ok ? r.value : undefined;
+  };
+  let env: Env = state;
+  for (const b of a.binds) {
+    if (b.kind === "let") {
+      const v = evaluate(b.value, env);
+      if (v === undefined) return undefined;
+      env = new Map([...env, [b.name, v]]);
+      continue;
+    }
+    const picked = picks[b.name];
+    if (picked === undefined) throw new Error(`入力 ${b.name} がありません`);
+    // 検査のために値を選ぶ集合は、選んだ値を必ず含むものとみなす
+    if (b.from.kind !== "quantify") {
+      const any: Value = { kind: "set", items: [picked] };
+      const from = evaluate(b.from, new Map([...env, ...choices.map((c): [string, Value] => [c, any])]));
+      if (from === undefined || typeof from !== "object" || !("kind" in from) || from.kind !== "set") return undefined;
+      if (!from.items.some((x) => key(x) === key(picked))) return undefined;
+    }
+    env = new Map([...env, [b.name, picked]]);
+  }
+  const next = new Map(state);
+  const run = (steps: readonly ActionStep[], scope: Env): boolean =>
+    steps.every((s) => {
+      if (s.kind === "require") return evaluate(s.cond, scope) === true;
+      if (s.kind === "assign") {
+        if (!lowered.stateVars.includes(s.variable)) return true;
+        const v = evaluate(s.value, scope);
+        if (v === undefined) return false;
+        next.set(s.variable, v);
+        return true;
+      }
+      const v = evaluate(s.scrutinee, scope);
+      if (v === undefined || typeof v !== "object" || !("kind" in v) || v.kind !== "variant") return false;
+      const branch = s.branches.find((b) => b.variant === v.tag);
+      if (branch === undefined) throw new Error(`分岐 ${v.tag} がありません`);
+      return run(branch.steps, branch.binder === undefined || v.payload === undefined ? scope : new Map([...scope, [branch.binder, v.payload]]));
+    });
+  return run(a.steps, env) ? next : undefined;
+};
+
+const scenario = scenarioOf(lowered.module);
+const samples = 1500;
+const operation = (name: string) => {
+  const action = sessionModule.actions.find((a) => a.name === name);
+  const fn = lowered.module.fns.find((f) => f.name === name);
+  if (action === undefined || fn === undefined) throw new Error(name);
+  return { action, fn };
+};
+const inputs = new Map(
+  lowered.operations.map((name, i) => {
+    const g = generatorOf(lowered.module, 5000 + i);
+    const { fn } = operation(name);
+    const random = Array.from({ length: samples }, () => g.tuple(fn.params.map((p) => p.ty)));
+    return [name as string, [...random, ...scenario.filter((s) => s.fn === name).map((s) => s.args)]] as const;
+  }),
+);
+
+type Step = { readonly tag: string; readonly state: string; readonly error?: string };
+const none = "変化なし";
+
+const viaFunction = (m: Module, name: string, args: readonly Value[]): Step => {
+  const r = evaluateFn(m, referenceExterns, name, args);
+  if (!r.ok) return { tag: "評価の失敗", state: none };
+  const v = r.value;
+  if (typeof v !== "object" || !("kind" in v) || v.kind !== "variant") throw new Error("構成子ではありません");
+  const payload = v.payload ?? false;
+  if (v.tag === "Applied") return { tag: v.tag, state: key(payload) };
+  if (v.tag === "Refused") return { tag: v.tag, state: none, error: key(payload) };
+  if (v.tag === "AppliedWithError") return { tag: v.tag, state: key(fieldsOf(payload)["state"] ?? false), error: key(fieldsOf(payload)["error"] ?? false) };
+  return { tag: v.tag, state: none };
+};
+
+const viaAction = (m: Module, name: string, args: readonly Value[]): string => {
+  const action = m.actions.find((a) => a.name === name);
+  if (action === undefined) throw new Error(name);
+  const next = execute(m, action, new Map(Object.entries(fieldsOf(args[0]))), args[1] === undefined ? {} : fieldsOf(args[1]));
+  return next === undefined ? none : key({ kind: "record", fields: Object.fromEntries(next) });
+};
+
+describe("アクションから関数への変換", () => {
+  it("時刻の経過と攻撃者のアクションだけを除き、すべてのアクションを変換する", () => {
+    expect(lowered.environment).toEqual(["tick"]);
+    expect([...lowered.operations, ...lowered.environment].sort()).toEqual(sessionModule.actions.filter((a) => a.attacker !== true).map((a) => a.name).sort());
+    expect(lowered.stateVars).toEqual(["accounts", "sessions", "consents", "requests", "codes", "tokens", "clock", "settings"]);
+  });
+
+  it.each(lowered.operations)("%s は、アクションと同じ次の状態になる", (name) => {
+    const steps = (inputs.get(name) ?? []).map((args) => viaFunction(lowered.module, name, args));
+    expect(steps.map((s) => s.state)).toEqual((inputs.get(name) ?? []).map((args) => viaAction(sessionModule, name, args)));
+    expect(steps.filter((s) => s.tag === "評価の失敗")).toEqual([]);
+    // 宣言したすべての結果が、少なくとも1回は起きる
+    const type = lowered.module.types.find((t) => t.name === `${name.charAt(0).toUpperCase()}${name.slice(1)}Outcome`);
+    expect([...new Set(steps.map((s) => s.tag))].sort()).toEqual(type?.kind === "sum" ? type.variants.map((v) => v.name as string).sort() : []);
+  });
+
+  it("コードの再提示では、エラーを返しながらトークンを失効させる", () => {
+    const steps = (inputs.get("exchangeAction") ?? []).map((args) => viaFunction(lowered.module, "exchangeAction", args));
+    const errorsOf = (tag: string) => [...new Set(steps.filter((s) => s.tag === tag).map((s) => s.error))].sort();
+    expect(errorsOf("AppliedWithError")).toEqual([key({ kind: "variant", tag: "CodeReplayed" })]);
+    expect(errorsOf("Refused")).toEqual([key({ kind: "variant", tag: "InvalidClient" }), key({ kind: "variant", tag: "InvalidGrant" })].sort());
+  });
+
+  it("ログインからコードの交換、再提示、ログアウトまで、想定した結果になる", () => {
+    const tags = scenario.map((s) => [s.label, viaFunction(lowered.module, s.fn, s.args).tag]);
+    expect(tags).toEqual(scenario.map((s) => [s.label, s.expected]));
+    const last = scenario.at(-1);
+    if (last === undefined) throw new Error("手順がありません");
+    const tokens = fieldsOf(last.args[0])["tokens"];
+    expect(JSON.stringify(tokens)).toContain("Revoked");
+    expect(JSON.stringify(tokens)).not.toContain("Active");
+  });
+
+  it("アクションだけを変える変異が、変換の結果にも現れる", () => {
+    const mutant = mutants.find((x) => x.name === "keepTokensOnReplay");
+    if (mutant === undefined) throw new Error("変異がありません");
+    const changed = must(mutant.apply(sessionModule)).module;
+    const all = inputs.get("exchangeAction") ?? [];
+    expect(all.some((args) => viaFunction(changed, "exchangeAction", args).state !== viaFunction(lowered.module, "exchangeAction", args).state)).toBe(true);
+  });
+});
+
+describe("変換できないアクション", () => {
+  const reasons = (m: Module, environment?: readonly string[]): string => {
+    const r = lower(m, environment);
+    return r.ok ? "" : r.error.map((e) => `${e.target}: ${e.reason}`).join("\n");
+  };
+
+  it("検査のための定数で動きを決めるアクションは、環境のアクションと宣言しなければ失敗する", () => {
+    expect(reasons(sessionModule, [])).toContain("アクション tick: 検査のために値を選ぶ定数 maxTime");
+  });
+
+  it("宣言した環境のアクションがモデルに無ければ失敗する", () => {
+    expect(reasons(sessionModule, ["tick", "missing"])).toContain("環境のアクション missing: モデルにありません");
+  });
+
+  it("生成物の型と同じ名前の型があれば失敗する", () => {
+    const [first, ...rest] = sessionModule.types;
+    if (first === undefined) throw new Error("型がありません");
+    expect(reasons({ ...sessionModule, types: [{ ...first, name: lowered.stateType }, ...rest] })).toContain("型 SessionState");
+  });
+});
+
+const reasonsOf = (m: Module): string => {
+  const r = lower(m);
+  return r.ok ? "" : r.error.map((e) => `${e.target}: ${e.reason}`).join("\n");
+};
+const probed = (probe: ActionDef): Module => ({ ...sessionModule, actions: [...sessionModule.actions, probe] });
+
+type Condition = (has: X<BoolD>, listed: X<BoolD>) => X<BoolD>;
+const guardedBy = (condition: Condition, before: "none" | "has" = "none"): Module =>
+  probed(action("probeAction", "確認用の操作", pick("browser", browserIds, (browser) => pick("account", accountIds, (account) =>
+    steps(
+      ...(before === "has" ? [guard(sessions.has(browser))] : []),
+      guard(condition(sessions.has(browser), sessions.at(browser).has(account))),
+      assign(clock, clock.add(int(1))),
+    )))));
+
+describe("短絡する条件の中で状態の Map を引くアクション", () => {
+  it.each<readonly [string, Condition]>([
+    ["or の右辺", (has, listed) => has.not().or(listed)],
+    ["implies の右辺", (has, listed) => has.implies(listed)],
+    ["not の中の and の右辺", (has, listed) => has.and(listed).not()],
+    ["or の中の and の右辺", (has, listed) => has.and(listed).or(has.not())],
+  ])("%s で引けば失敗する", (_label, condition) => {
+    expect(reasonsOf(guardedBy(condition))).toContain("アクション probeAction: 評価されるとは限らない位置で sessions.at(browser) を引いています");
+  });
+
+  it("条件ではない値の and の右辺で引けば失敗する", () => {
+    const probe = action("probeAction", "確認用の操作", pick("browser", browserIds, (browser) => pick("account", accountIds, (account) =>
+      bind("listed", sessions.has(browser).and(sessions.at(browser).has(account)), (listed) =>
+        steps(assign(clock, ifElse(listed, clock.add(int(1)), clock)))))));
+    expect(reasonsOf(probed(probe))).toContain("アクション probeAction: 評価されるとは限らない位置で sessions.at(browser) を引いています");
+  });
+
+  it.each<readonly [string, Condition, "none" | "has"]>([
+    ["条件の最上位の and の右辺", (has, listed) => has.and(listed), "none"],
+    ["条件の最上位の and を重ねた右辺", (has, listed) => bool(true).and(has.and(listed)), "none"],
+    ["偽になる必要がある or の右辺", (has, listed) => has.not().or(listed.not()).not(), "none"],
+    ["偽になる必要がある implies の右辺", (has, listed) => has.implies(listed.not()).not(), "none"],
+    ["先にキーの存在を確かめた or の右辺", (has, listed) => has.not().or(listed), "has"],
+    ["必ず評価される位置でも引いている or の右辺", (has, listed) => listed.or(has.and(listed)), "none"],
+    ["条件式の枝", (has, listed) => ifElse(has, listed, bool(true)), "none"],
+  ])("%s は、アクションと同じ次の状態になる", (_label, condition, before) => {
+    const m = guardedBy(condition, before);
+    const converted = must(m).module;
+    const [first] = scenario;
+    if (first === undefined) throw new Error("手順がありません");
+    const maps: readonly Value[] = [
+      { kind: "map", entries: [] },
+      { kind: "map", entries: [["b1", { kind: "map", entries: [] }]] },
+      { kind: "map", entries: [["b1", { kind: "map", entries: [["a1", 0]] }]] },
+    ];
+    const args = maps.map((map): readonly Value[] => [
+      { kind: "record", fields: { ...fieldsOf(first.args[0]), sessions: map } },
+      { kind: "record", fields: { browser: "b1", account: "a1" } },
+    ]);
+    expect(args.map((x) => viaFunction(converted, "probeAction", x).state)).toEqual(args.map((x) => viaAction(m, "probeAction", x)));
+  });
+});
+
+describe("確認済みのキーで状態の Map を引くアクション", () => {
+  type Terms = { readonly has: X<BoolD>; readonly listed: X<BoolD>; readonly own: X<BoolD>; readonly other: X<BoolD> };
+  type Picked = "browserIds" | "keys().exclude" | "keys().union";
+  const guardedInTurn = (conditions: (terms: Terms) => readonly X<BoolD>[], picked: Picked = "browserIds"): Module => {
+    const browsers = {
+      browserIds,
+      "keys().exclude": sessions.keys().exclude(setLit(BrowserId, BrowserId.lit("b2"))),
+      "keys().union": sessions.keys().union(browserIds),
+    }[picked];
+    return probed(action("probeAction", "確認用の操作", pick("browser", browsers, (browser) => pick("account", accountIds, (account) =>
+      steps(
+        ...conditions({
+          has: sessions.has(browser),
+          listed: sessions.at(browser).has(account),
+          own: account.eq(AccountId.lit("a1")),
+          other: account.eq(AccountId.lit("a2")),
+        }).map(guard),
+        assign(clock, clock.add(int(1))),
+      )))));
+  };
+
+  it.each<readonly [string, (terms: Terms) => readonly X<BoolD>[], Picked]>([
+    ["同じ条件の左の項で確かめた", ({ has, listed, other }) => [has.and(other.or(listed))], "browserIds"],
+    ["先の前提条件の and の左の項で確かめた", ({ has, listed, own, other }) => [has.and(own), other.or(listed)], "browserIds"],
+    ["先の前提条件の and の右の項で確かめた", ({ has, listed, own, other }) => [own.and(has), other.or(listed)], "browserIds"],
+    ["keys().exclude から選んだ", ({ listed, other }) => [other.or(listed)], "keys().exclude"],
+  ])("%s キーは、引けて、アクションと同じ次の状態になる", (_label, conditions, picked) => {
+    const m = guardedInTurn(conditions, picked);
+    const converted = must(m).module;
+    const [first] = scenario;
+    if (first === undefined) throw new Error("手順がありません");
+    const maps: readonly Value[] = [
+      { kind: "map", entries: [] },
+      { kind: "map", entries: [["b1", { kind: "map", entries: [] }]] },
+      { kind: "map", entries: [["b1", { kind: "map", entries: [["a1", 0]] }]] },
+    ];
+    const args = maps.flatMap((map) => ["a1", "a2"].map((account): readonly Value[] => [
+      { kind: "record", fields: { ...fieldsOf(first.args[0]), sessions: map } },
+      { kind: "record", fields: { browser: "b1", account } },
+    ]));
+    const results = args.map((x) => viaFunction(converted, "probeAction", x));
+    expect(results.map((r) => r.state)).toEqual(args.map((x) => viaAction(m, "probeAction", x)));
+    expect(results.filter((r) => r.tag === "評価の失敗")).toEqual([]);
+    expect(new Set(results.map((r) => r.tag))).toEqual(new Set(["Applied", "NotApplicable"]));
+  });
+
+  it.each<readonly [string, (terms: Terms) => readonly X<BoolD>[], Picked]>([
+    ["右側の項でだけ確かめた", ({ has, listed, other }) => [other.or(listed).and(has)], "browserIds"],
+    ["先の前提条件の or の項でだけ確かめた", ({ has, listed, other }) => [has.or(other), other.or(listed)], "browserIds"],
+    ["keys().union から選んだ", ({ listed, other }) => [other.or(listed)], "keys().union"],
+  ])("%s キーを引けば失敗する", (_label, conditions, picked) => {
+    expect(reasonsOf(guardedInTurn(conditions, picked))).toContain("アクション probeAction: 評価されるとは限らない位置で sessions.at(browser) を引いています");
+  });
+});
+
+describe("検査のための定数を写像した集合から選ぶ入力", () => {
+  const picking = <E>(from: X<SetD<E>>): string =>
+    reasonsOf(probed(action("probeAction", "確認用の操作", pick("chosen", from, () => steps(assign(clock, clock.add(int(1))))))));
+  const refused = "アクション probeAction: 入力 chosen の集合は、検査のための定数を写像しています";
+
+  it("写像が値を制約すれば失敗する", () => {
+    expect(picking(accountIds.map("v", (v) => Authentication.make({ account: v, at: int(0) })))).toContain(refused);
+    expect(picking(accountIds.map("v", () => AccountId.lit("a1")))).toContain(refused);
+    expect(picking(accountIds.map("v", () => AccountId.lit("a1")).union(accountIds))).toContain(refused);
+  });
+
+  it("None の入力を Some に写すと失敗する", () => {
+    const [verifier] = verifierRepresentatives;
+    const filled = verifierChoices.map("verifier", (x) =>
+      matchOption(x, { Some: arm("value", (value) => some(s256Challenge.call(value))), None: () => some(s256Challenge.call(CodeVerifier.lit(verifier[1]))) }));
+    expect(picking(filled)).toContain(refused);
+  });
+
+  it("S256 ではない計算を写像すれば失敗する", () => {
+    expect(picking(codeValues.map("v", (v) => codeIdOf.call(v)))).toContain(refused);
+  });
+
+  it("S256 に決まった値を渡せば失敗する", () => {
+    const [verifier] = verifierRepresentatives;
+    expect(picking(accountIds.map("v", () => s256Challenge.call(CodeVerifier.lit(verifier[1]))))).toContain(refused);
+  });
+
+  it.each<readonly [string, Readonly<Record<string, string>>]>([
+    ["base64url(ascii(base64url(v)))", { sha256: "std.ascii", asciiBytes: "std.base64url" }],
+    ["内側が std.ascii ではない計算", { asciiBytes: "std.base64url" }],
+    ["中央が std.sha256 ではない計算", { sha256: "std.ascii" }],
+    ["外側が std.base64url ではない計算", { base64url: "std.digest" }],
+  ])("型だけが S256 と合う %s を写像すれば失敗する", (_label, runtimes) => {
+    const externs = sessionModule.externs.map((x) => ({ ...x, runtime: (runtimes[x.name] ?? x.runtime) as typeof x.runtime }));
+    expect(reasonsOf({ ...sessionModule, externs })).toContain("アクション startRequestAction: 入力 challenge の集合は、検査のための定数を写像しています");
+  });
+
+  it.each([["TypeScript", emitTypeScript], ["Go", emitGo], ["Java", emitJava], ["Rust", emitRust]] as const)("%s の生成は、確認できない写像で失敗する", (_language, emit) => {
+    const probe = action("probeAction", "確認用の操作", pick("chosen", accountIds.map("v", () => AccountId.lit("a1")), () => steps(assign(clock, clock.add(int(1))))));
+    const r = emit(probed(probe), implementationOptions);
+    expect(r.ok ? "" : r.error.map((e) => `${e.target}: ${e.reason}`).join("\n")).toContain(refused);
+  });
+
+  it("恒等写像と、code_verifier の有無を保って S256 を計算する写像は生成できる", () => {
+    expect(reasonsOf(sessionModule)).toBe("");
+    expect(picking(accountIds.map("v", (v) => v))).toBe("");
+    expect(picking(verifierChoices.map("verifier", (verifier) => challengeOf(verifier)))).toBe("");
+  });
+});
+
+describe("std.sha256 の結果の型の長さ", () => {
+  const sized = (length: number | undefined): Module => ({
+    ...sessionModule,
+    types: sessionModule.types.map((t) => (t.name !== "Digest" || t.kind !== "bytes" ? t : { kind: t.kind, name: t.name, ...(length === undefined ? {} : { length }) })),
+  });
+  const refusal = "外部関数 sha256: std.sha256 の結果は32バイトですが、型 Digest の長さは 16 バイトです";
+  const emitters = [["TypeScript", emitTypeScript], ["Go", emitGo], ["Java", emitJava], ["Rust", emitRust]] as const;
+
+  it.each(emitters)("32バイトではない型を宣言すると、%s の生成が失敗する", (_language, emit) => {
+    const r = emit(sized(16), implementationOptions);
+    expect(r.ok ? "" : r.error.map((e) => `${e.target}: ${e.reason}`).join("\n")).toContain(refusal);
+  });
+
+  it("写像した入力が無いモデルでも失敗する", () => {
+    const m = sized(16);
+    expect(reasonsOf({ ...m, actions: m.actions.filter((a) => a.name !== "startRequestAction") })).toContain(refusal);
+  });
+
+  it.each(emitters)("長さを指定しない型は、%s の生成に成功する", (_language, emit) => {
+    expect(emit(sized(undefined), implementationOptions).ok).toBe(true);
+  });
+});

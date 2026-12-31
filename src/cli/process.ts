@@ -125,22 +125,11 @@ export type GroupedOptions = {
 export const runGrouped = (command: string, args: readonly string[], options: GroupedOptions): Promise<RunOutput> =>
   new Promise((resolve) => {
     const started = Date.now();
-    const child = spawn(command, [...args], {
-      detached: true,
-      stdio: ["ignore", "pipe", "pipe"],
-      ...(options.env === undefined ? {} : { env: options.env }),
-    });
-    const group = child.pid;
+    // 子を起動する前に登録する。起動の直後に届いたシグナルでも、子を残さない
+    let group: number | undefined;
     const stopGroup = (): void => {
       if (group !== undefined) signalGroup(group, "SIGKILL");
     };
-    let stdout = "";
-    let stderr = "";
-    let timedOut = false;
-    const timer = setTimeout(() => {
-      timedOut = true;
-      stopGroup();
-    }, options.timeoutMs);
     const release = guardSignals(
       process,
       stopGroup,
@@ -149,6 +138,19 @@ export const runGrouped = (command: string, args: readonly string[], options: Gr
         exitAfterStop(code);
       },
     );
+    const child = spawn(command, [...args], {
+      detached: true,
+      stdio: ["ignore", "pipe", "pipe"],
+      ...(options.env === undefined ? {} : { env: options.env }),
+    });
+    group = child.pid;
+    let stdout = "";
+    let stderr = "";
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      stopGroup();
+    }, options.timeoutMs);
     const finish = (status: number | null, extra: string): void => {
       clearTimeout(timer);
       stopGroup();
