@@ -20,6 +20,7 @@ import {
   int,
   intT,
   letIn,
+  mapLit,
   mapOf,
   matchOption,
   matchResult,
@@ -1444,6 +1445,34 @@ export const logoutAccount = fn2(
   (session, account) => session.keys().exclude(setLit(AccountId, account)).mapBy("kept", (kept) => session.at(kept)),
 );
 
+export const renewable = fn3(
+  spec("renewable", "ログインと新規登録で、ログイン状態の Cookie の値を替えられるか判定する。移し先が今の値と異なり、移し先にログインが無いときだけ替えられる"),
+  param("current", BrowserId),
+  param("renewed", BrowserId),
+  param("sessions", mapOf(BrowserId, mapOf(AccountId, intT))),
+  boolT,
+  (current, renewed, sessions) =>
+    constraint(
+      { id: "session/login-cookie/renewed-value", title: "替えた後の値は、今の値と異なる", basis: [partial(rq.asvsRenewSessionToken, "ログインと新規登録で新しい値を使うことだけを扱う。値の作り方は、組み込むアプリケーションが担う。"), byDecision(dec.renewedLoginCookie)] },
+      renewed.neq(current),
+    ).and(
+      constraint(
+        { id: "session/login-cookie/unused-value", title: "替えた後の値は、どのアカウントのログインも持たない", basis: [byDecision(dec.renewedLoginCookie)] },
+        ifElse(sessions.has(renewed), sessions.at(renewed).keys().size().eq(int(0)), bool(true)),
+      ),
+    ),
+);
+
+export const renewSessions = fn4(
+  spec("renewSessions", "ログイン状態を、今の値から新しい値に移す。新しい値は session を持ち、今の値は空になる"),
+  param("sessions", mapOf(BrowserId, mapOf(AccountId, intT))),
+  param("current", BrowserId),
+  param("renewed", BrowserId),
+  param("session", mapOf(AccountId, intT)),
+  mapOf(BrowserId, mapOf(AccountId, intT)),
+  (sessions, current, renewed, session) => sessions.put(current, mapLit(AccountId, intT, [])).put(renewed, session),
+);
+
 export const doneOf = fn1(
   spec("doneOf", "リクエストの状態から完了した操作の集合を取り出す"),
   param("state", RequestState),
@@ -1790,7 +1819,7 @@ export const ruleFns = [
   hintMismatch, candidates, soleCandidate, selectableAccounts, needsCreate, needsSelect, promptedLogin, sessionMissing, expiredAuth,
   authenticatedInRequest, authStale, requestLoginOutdated, needsLogin, consentPrompted, consentMissing, needsConsent, nextOperation, errorFor, authTimeOf, authorize,
   startRequest, originMatches, acceptOperation, settle, authenticationFor, selectAccount, loginAccount, giveConsent, registerAccount,
-  cancelRequest, completeRequest, logoutAccount, doneOf, authenticatedOf, eventsOf, issuanceOf, isUsed, replayDetected, clientMatches,
+  cancelRequest, completeRequest, logoutAccount, renewable, renewSessions, doneOf, authenticatedOf, eventsOf, issuanceOf, isUsed, replayDetected, clientMatches,
   redirectMatches, verifierMatches, notExpired, exchangeCode, revokeTokensOf, grantOf, ...httpFns, ...userInfoFns,
 ] as const;
 

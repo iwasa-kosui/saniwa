@@ -1038,6 +1038,13 @@ pub struct StartResponse {
 
 /// 秘密を含むので、順序とハッシュを持たない
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SignInResponse {
+    pub page: AuthorizationResponse,
+    pub login_cookie: Option<BrowserSecret>,
+}
+
+/// 秘密を含むので、順序とハッシュを持たない
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AuthorizationResponseInput {
     pub request: Option<AuthRequest>,
     pub presented: Option<RequestBindingId>,
@@ -1183,26 +1190,28 @@ pub enum SelectAccountActionOutcome {
     NotApplicable(AuthorizationResponse),
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+/// 秘密を含むので、順序とハッシュを持たない
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LoginActionInput {
     pub rid: RequestId,
     pub actor: BrowserId,
     pub presented: Option<RequestBindingId>,
     pub account: AccountId,
+    pub browser_secret: BrowserSecret,
 }
 
 /// 秘密を含むので、順序とハッシュを持たない
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LoginActionApplied {
     pub state: SessionState,
-    pub response: AuthorizationResponse,
+    pub response: SignInResponse,
 }
 
 /// 秘密を含むので、順序とハッシュを持たない
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LoginActionRefused {
     pub error: Refusal,
-    pub response: AuthorizationResponse,
+    pub response: SignInResponse,
 }
 
 /// 秘密を含むので、順序とハッシュを持たない
@@ -1210,7 +1219,7 @@ pub struct LoginActionRefused {
 pub enum LoginActionOutcome {
     Applied(LoginActionApplied),
     Refused(LoginActionRefused),
-    NotApplicable(AuthorizationResponse),
+    NotApplicable(SignInResponse),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -1243,26 +1252,28 @@ pub enum ConsentActionOutcome {
     NotApplicable(AuthorizationResponse),
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+/// 秘密を含むので、順序とハッシュを持たない
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RegisterActionInput {
     pub rid: RequestId,
     pub actor: BrowserId,
     pub presented: Option<RequestBindingId>,
     pub account: AccountId,
+    pub browser_secret: BrowserSecret,
 }
 
 /// 秘密を含むので、順序とハッシュを持たない
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RegisterActionApplied {
     pub state: SessionState,
-    pub response: AuthorizationResponse,
+    pub response: SignInResponse,
 }
 
 /// 秘密を含むので、順序とハッシュを持たない
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RegisterActionRefused {
     pub error: Refusal,
-    pub response: AuthorizationResponse,
+    pub response: SignInResponse,
 }
 
 /// 秘密を含むので、順序とハッシュを持たない
@@ -1270,7 +1281,7 @@ pub struct RegisterActionRefused {
 pub enum RegisterActionOutcome {
     Applied(RegisterActionApplied),
     Refused(RegisterActionRefused),
-    NotApplicable(AuthorizationResponse),
+    NotApplicable(SignInResponse),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -3081,6 +3092,31 @@ impl<E: Externs> Rules<E> {
         session.keys().exclude(&Set::from([account.clone()])).to_map(|kept| session[kept])
     }
 
+    /// ログインと新規登録で、ログイン状態の Cookie の値を替えられるか判定する。移し先が今の値と異なり、移し先にログインが無いときだけ替えられる
+    pub fn renewable(
+        &self,
+        current: &BrowserId,
+        renewed: &BrowserId,
+        sessions: &Map<BrowserId, Map<AccountId, Int>>,
+    ) -> bool {
+        // session/login-cookie/renewed-value: 替えた後の値は、今の値と異なる
+        renewed != current
+            // session/login-cookie/unused-value: 替えた後の値は、どのアカウントのログインも持たない
+            && (if sessions.contains_key(renewed) { sessions[renewed].keys().size() == Int::new(0) } else { true })
+    }
+
+    /// ログイン状態を、今の値から新しい値に移す。新しい値は session を持ち、今の値は空になる
+    #[doc(alias = "renewSessions")]
+    pub fn renew_sessions(
+        &self,
+        sessions: &Map<BrowserId, Map<AccountId, Int>>,
+        current: &BrowserId,
+        renewed: &BrowserId,
+        session: &Map<AccountId, Int>,
+    ) -> Map<BrowserId, Map<AccountId, Int>> {
+        sessions.put(current.clone(), Map::new()).put(renewed.clone(), session.clone())
+    }
+
     /// コードが使用済みか、状態から読み取る
     #[doc(alias = "isUsed")]
     pub fn is_used(&self, code: &Code) -> bool {
@@ -3709,6 +3745,66 @@ impl<E: Externs> Rules<E> {
         }
     }
 
+    /// ログインと新規登録の応答に含める、ログイン状態の Cookie の値を決める。リクエストの Cookie の値が一致し、新しい値のログイン状態に対象のアカウントがあれば、操作を適用しなかった呼び直しでも値を返す
+    #[doc(alias = "loginCookieOf")]
+    pub fn login_cookie_of(
+        &self,
+        request: &Option<AuthRequest>,
+        presented: &Option<RequestBindingId>,
+        renewed_session: &Map<AccountId, Int>,
+        account: &AccountId,
+        secret: &BrowserSecret,
+    ) -> Option<BrowserSecret> {
+        match request {
+            Some(req) => {
+                // session/response/login-cookie-request: ログイン状態の Cookie の値は、リクエストの Cookie の値が一致する呼び出しにだけ返す
+                if self.origin_matches(presented, req)
+                    // session/response/login-cookie-signed-in: ログイン状態の Cookie の値は、その値のログイン状態に対象のアカウントがあるときだけ返す
+                    && renewed_session.contains_key(account)
+                {
+                    Some(secret.clone())
+                } else {
+                    None
+                }
+            }
+            None => {
+                // session/response/no-login-cookie-without-request: リクエストが無ければ、ログイン状態の Cookie の値を返さない
+                None
+            }
+        }
+    }
+
+    /// ログインと新規登録の応答を決める。context には今の Cookie のログイン状態を渡し、secret には、この操作のために作ったログイン状態の Cookie の値を渡す。呼び直すときは同じ値を渡す。renewedSession には、その値のログイン状態を渡す。loginCookie が Some のときだけ、組み込むアプリケーションはその値を Cookie に保存させる。このとき画面は、新しい値のログイン状態で決める
+    #[doc(alias = "signInResponse")]
+    pub fn sign_in_response(
+        &self,
+        request: &Option<AuthRequest>,
+        presented: &Option<RequestBindingId>,
+        context: &Context,
+        renewed_session: &Map<AccountId, Int>,
+        account: &AccountId,
+        secret: &BrowserSecret,
+        now: Int,
+        refusal: Option<Refusal>,
+    ) -> SignInResponse {
+        let login_cookie = self.login_cookie_of(request, presented, renewed_session, account, secret);
+        SignInResponse {
+            page: self.authorization_response(&AuthorizationResponseInput {
+                request: request.clone(),
+                presented: presented.clone(),
+                // session/response/login-cookie-screen: ログイン状態の Cookie の値を返すときは、新しい値のログイン状態で画面を決め、返さないときは、今の値のログイン状態で決める
+                context: match &login_cookie {
+                    Some(_) => Context { session: renewed_session.clone(), ..context.clone() },
+                    None => context.clone(),
+                },
+                now,
+                issued: None,
+                refusal,
+            }),
+            login_cookie: login_cookie.clone(),
+        }
+    }
+
     /// startRequestAction の後の状態で、ブラウザに返す応答を決める
     #[doc(alias = "startRequestActionResponse")]
     pub fn start_request_action_response(
@@ -3886,15 +3982,11 @@ impl<E: Externs> Rules<E> {
         params: &LoginActionInput,
         refusal: Option<Refusal>,
         _applied: bool,
-    ) -> AuthorizationResponse {
-        self.authorization_response(&AuthorizationResponseInput {
-            request: if state.requests.contains_key(&params.rid) {
-                Some(state.requests[&params.rid].clone())
-            } else {
-                None
-            },
-            presented: params.presented.clone(),
-            context: Context {
+    ) -> SignInResponse {
+        self.sign_in_response(
+            &(if state.requests.contains_key(&params.rid) { Some(state.requests[&params.rid].clone()) } else { None }),
+            &params.presented,
+            &Context {
                 accounts: state.accounts.clone(),
                 session: if state.sessions.contains_key(&params.actor) {
                     state.sessions[&params.actor].clone()
@@ -3903,18 +3995,25 @@ impl<E: Externs> Rules<E> {
                 },
                 consents: state.consents.clone(),
             },
-            now: state.clock,
-            issued: None,
+            &(if state.sessions.contains_key(&self.browser_id_of(&params.browser_secret)) {
+                state.sessions[&self.browser_id_of(&params.browser_secret)].clone()
+            } else {
+                Map::new()
+            }),
+            &params.account,
+            &params.browser_secret,
+            state.clock,
             refusal,
-        })
+        )
     }
 
-    /// ブラウザがリクエスト内で認証する
+    /// ブラウザがリクエスト内で認証し、ログイン状態の Cookie の値を替える
     #[doc(alias = "loginAction")]
     pub fn login_action(&self, state: &SessionState, params: &LoginActionInput) -> LoginActionOutcome {
         if !state.requests.contains_key(&params.rid) {
             return LoginActionOutcome::NotApplicable(self.login_action_response(state, params, None, false));
         }
+        let renewed = self.browser_id_of(&params.browser_secret);
         let req = &state.requests[&params.rid];
         let ctx = Context {
             accounts: state.accounts.clone(),
@@ -3927,9 +4026,12 @@ impl<E: Externs> Rules<E> {
         };
         match self.login_account(req, &params.presented, &params.account, &ctx, state.clock) {
             Ok(advance) => {
+                if !self.renewable(&params.actor, &renewed, &state.sessions) {
+                    return LoginActionOutcome::NotApplicable(self.login_action_response(state, params, None, false));
+                }
                 let next_state = SessionState {
                     requests: state.requests.put(params.rid.clone(), advance.request),
-                    sessions: state.sessions.put(params.actor.clone(), advance.context.session),
+                    sessions: self.renew_sessions(&state.sessions, &params.actor, &renewed, &advance.context.session),
                     consents: advance.context.consents,
                     accounts: advance.context.accounts,
                     ..state.clone()
@@ -4022,15 +4124,11 @@ impl<E: Externs> Rules<E> {
         params: &RegisterActionInput,
         refusal: Option<Refusal>,
         _applied: bool,
-    ) -> AuthorizationResponse {
-        self.authorization_response(&AuthorizationResponseInput {
-            request: if state.requests.contains_key(&params.rid) {
-                Some(state.requests[&params.rid].clone())
-            } else {
-                None
-            },
-            presented: params.presented.clone(),
-            context: Context {
+    ) -> SignInResponse {
+        self.sign_in_response(
+            &(if state.requests.contains_key(&params.rid) { Some(state.requests[&params.rid].clone()) } else { None }),
+            &params.presented,
+            &Context {
                 accounts: state.accounts.clone(),
                 session: if state.sessions.contains_key(&params.actor) {
                     state.sessions[&params.actor].clone()
@@ -4039,18 +4137,25 @@ impl<E: Externs> Rules<E> {
                 },
                 consents: state.consents.clone(),
             },
-            now: state.clock,
-            issued: None,
+            &(if state.sessions.contains_key(&self.browser_id_of(&params.browser_secret)) {
+                state.sessions[&self.browser_id_of(&params.browser_secret)].clone()
+            } else {
+                Map::new()
+            }),
+            &params.account,
+            &params.browser_secret,
+            state.clock,
             refusal,
-        })
+        )
     }
 
-    /// ブラウザがアカウントを新規登録する
+    /// ブラウザがアカウントを新規登録し、ログイン状態の Cookie の値を替える
     #[doc(alias = "registerAction")]
     pub fn register_action(&self, state: &SessionState, params: &RegisterActionInput) -> RegisterActionOutcome {
         if !state.requests.contains_key(&params.rid) {
             return RegisterActionOutcome::NotApplicable(self.register_action_response(state, params, None, false));
         }
+        let renewed = self.browser_id_of(&params.browser_secret);
         let req = &state.requests[&params.rid];
         let ctx = Context {
             accounts: state.accounts.clone(),
@@ -4063,9 +4168,14 @@ impl<E: Externs> Rules<E> {
         };
         match self.register_account(req, &params.presented, &params.account, &ctx, state.clock) {
             Ok(advance) => {
+                if !self.renewable(&params.actor, &renewed, &state.sessions) {
+                    return RegisterActionOutcome::NotApplicable(
+                        self.register_action_response(state, params, None, false),
+                    );
+                }
                 let next_state = SessionState {
                     requests: state.requests.put(params.rid.clone(), advance.request),
-                    sessions: state.sessions.put(params.actor.clone(), advance.context.session),
+                    sessions: self.renew_sessions(&state.sessions, &params.actor, &renewed, &advance.context.session),
                     consents: advance.context.consents,
                     accounts: advance.context.accounts,
                     ..state.clone()

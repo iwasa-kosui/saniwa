@@ -1,7 +1,7 @@
 module session {
   // 検査範囲 promptAbsent: prompt の指定なし。未認証なら認証し、同意が無ければ同意を求め、ログイン済みが複数なら選択を求める。操作の途中のログアウトと取り消しを含む
-  // 対象: 不変条件 consentRequired、sessionAtIssuance、hintHonored、operationProgresses。到達確認 reachNoPrompt、reachLogoutMidway
-  // 影響錐の縮約で除いた状態変数: tokens、events、cancellations、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies
+  // 対象: 不変条件 consentRequired、sessionAtIssuance、hintHonored、operationProgresses、renewalKeepsAccounts。到達確認 reachNoPrompt、reachLogoutMidway、reachSignedInIssuance
+  // 影響錐の縮約で除いた状態変数: tokens、events、cancellations、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、renewedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies
   type AccountId = str
   type BrowserId = str
   type ClientId = str
@@ -32,7 +32,7 @@ module session {
   type Started = { request: AuthRequest, code: Option_Code }
   type Decision = | Decision_NeedsOperation(Operation) | Decision_Ready(AccountId)
   type Authorization = | Authorization_Waiting(PendingState) | Authorization_Granted(Code) | Authorization_Rejected(Failure)
-  type Issuance = { request: RequestId, account: AccountId, authTime: int, sessionAt: Option_Int }
+  type Issuance = { request: RequestId, account: AccountId, authTime: int, sessionAt: Option_Int, authenticatedAt: Option_Int }
   type ApplicationType = | ApplicationType_Web | ApplicationType_Native
   type UriError = | UriError_Unparseable | UriError_PercentEncodedHost | UriError_NotLowercase | UriError_TrailingDotHost | UriError_MissingHost
   type UriScheme = str
@@ -52,6 +52,7 @@ module session {
   type ChallengeMethodParam = str
   type RequestObjectUse = | RequestObjectUse_Absent | RequestObjectUse_Request | RequestObjectUse_RequestUri
   type AuthorizationCode = str
+  type BrowserSecret = str
   type RequestSecret = str
   type SecretDigest = str
   type Option_AccountId = | Option_AccountId_Some(AccountId) | Option_AccountId_None
@@ -86,6 +87,7 @@ module session {
   pure val requestIds: Set[RequestId] = Set("q1", "q2")
   pure val codeValues: Set[AuthorizationCode] = Set("code_1", "code_2")
   pure val requestSecrets: Set[RequestSecret] = Set("request_1")
+  pure val browserSecrets: Set[BrowserSecret] = Set("browser_1", "browser_2")
   pure val presentedChoices: Set[Option_RequestBindingId] = Set(Option_RequestBindingId_Some("h1"))
   pure val maxTime: int = 1
   pure val maxAgeChoices: Set[Option_Duration] = Set(Option_Duration_None)
@@ -108,6 +110,10 @@ module session {
   // 認可コードから、保存に使う識別子を求める
   // Quint 向けの抽象で置換 (具体定義は DSL に保持)
   pure def codeIdOf(code: AuthorizationCode): CodeId = if ((code == "code_1")) "k1" else "k2"
+  
+  // Cookie の値から、ブラウザの識別子を求める
+  // Quint 向けの抽象で置換 (具体定義は DSL に保持)
+  pure def browserIdOf(secret: BrowserSecret): BrowserId = if ((secret == "browser_1")) "b1" else if ((secret == "browser_2")) "b2" else if ((secret == "browser_3")) "b3" else if ((secret == "browser_4")) "b4" else if ((secret == "browser_5")) "b5" else "b6"
   
   // 認可リクエストごとの Cookie の値から、照合に使う識別子を求める
   // Quint 向けの抽象で置換 (具体定義は DSL に保持)
@@ -627,6 +633,17 @@ module session {
   // ブラウザのログインセッションからアカウントを外す
   pure def logoutAccount(session: (AccountId -> int), account: AccountId): (AccountId -> int) = session.keys().exclude(Set(account)).mapBy(kept => session.get(kept))
   
+  // ログインと新規登録で、ログイン状態の Cookie の値を替えられるか判定する。移し先が今の値と異なり、移し先にログインが無いときだけ替えられる
+  // 制約 session/login-cookie/renewed-value: 替えた後の値は、今の値と異なる
+  //   出典: owasp-asvs/session/renew-on-authentication OWASP Application Security Verification Standard 7.2.4 (語なし)
+  //   出典: saniwa/request/renew-login-cookie 設計判断
+  // 制約 session/login-cookie/unused-value: 替えた後の値は、どのアカウントのログインも持たない
+  //   出典: saniwa/request/renew-login-cookie 設計判断
+  pure def renewable(current: BrowserId, renewed: BrowserId, sessions: (BrowserId -> (AccountId -> int))): bool = ((renewed != current) and (if (sessions.keys().contains(renewed)) (sessions.get(renewed).keys().size() == 0) else true))
+  
+  // ログイン状態を、今の値から新しい値に移す。新しい値は session を持ち、今の値は空になる
+  pure def renewSessions(sessions: (BrowserId -> (AccountId -> int)), current: BrowserId, renewed: BrowserId, session: (AccountId -> int)): (BrowserId -> (AccountId -> int)) = sessions.put(current, Map()).put(renewed, session)
+  
   // リクエストの状態から、リクエスト内の認証の記録を取り出す
   pure def authenticatedOf(state: RequestState): Option_Authentication = match state {
     | RequestState_Pending(pending) => pending.authenticated
@@ -635,7 +652,10 @@ module session {
   }
   
   // コードの発行を検査用の履歴として記録する。発行時点のログインの認証時刻と、リクエスト内の認証の時刻も記録する
-  pure def issuanceOf(request: RequestId, actor: BrowserId, presented: Option_RequestBindingId, code: Code, codeId: CodeId, session: (AccountId -> int), now: int, authenticated: Option_Authentication): Issuance = { request: request, account: code.account, authTime: code.authTime, sessionAt: if (session.keys().contains(code.account)) Option_Int_Some(session.get(code.account)) else Option_Int_None }
+  pure def issuanceOf(request: RequestId, actor: BrowserId, presented: Option_RequestBindingId, code: Code, codeId: CodeId, session: (AccountId -> int), now: int, authenticated: Option_Authentication): Issuance = { request: request, account: code.account, authTime: code.authTime, sessionAt: if (session.keys().contains(code.account)) Option_Int_Some(session.get(code.account)) else Option_Int_None, authenticatedAt: match authenticationFor(authenticated, code.account) {
+    | Option_Authentication_Some(record) => Option_Int_Some(record.at)
+    | Option_Authentication_None => Option_Int_None
+  } }
   
   var accounts: Set[AccountId]
   var sessions: (BrowserId -> (AccountId -> int))
@@ -762,19 +782,22 @@ module session {
     }
   }
   
-  // ブラウザがリクエスト内で認証する
+  // ブラウザがリクエスト内で認証し、ログイン状態の Cookie の値を替える
   action loginAction = {
     nondet rid = requests.keys().oneOf()
     nondet actor = browserIds.oneOf()
     nondet presented = presentedChoices.oneOf()
     nondet account = accountIds.oneOf()
+    nondet browserSecret = browserSecrets.oneOf()
+    val renewed = browserIdOf(browserSecret)
     val req = requests.get(rid)
     val ctx = { accounts: accounts, session: if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), consents: consents }
     all {
       match loginAccount(req, presented, account, ctx, clock) {
         | Result_Advance_Refusal_Ok(advance) => all {
+          renewable(actor, renewed, sessions),
           requests' = requests.put(rid, advance.request),
-          sessions' = sessions.put(actor, advance.context.session),
+          sessions' = renewSessions(sessions, actor, renewed, advance.context.session),
           consents' = advance.context.consents,
           accounts' = advance.context.accounts,
           codes' = codes,
@@ -963,6 +986,17 @@ module session {
   //   出典: saniwa/request/login-state-of-acting-browser 設計判断
   val sessionAtIssuance = issuances.forall(issuance => (issuance.sessionAt == Option_Int_Some(issuance.authTime)))
   
+  // 制約 session/invariant/renewal-keeps-accounts: ログインと新規登録で Cookie の値を替えると、新しい値は、認証したアカウントと、前の値でログイン済みだったすべてのアカウントを持つ。前の値は空になり、ほかの値は変わらない
+  //   出典: owasp-asvs/session/renew-on-authentication OWASP Application Security Verification Standard 7.2.4 (語なし)
+  //   出典: saniwa/request/carry-accounts-on-renewal 設計判断
+  val renewalKeepsAccounts = browserIds.forall(actor => browserIds.forall(renewed => (renewable(actor, renewed, sessions) implies requests.keys().forall(request => accountIds.forall(account => ((match (if ((Operation_Login == Operation_Create)) registerAccount(requests.get(request), Option_RequestBindingId_Some(requests.get(request).binding), account, { accounts: accounts, session: if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), consents: consents }, clock) else if ((Operation_Login == Operation_SelectAccount)) selectAccount(requests.get(request), Option_RequestBindingId_Some(requests.get(request).binding), account, { accounts: accounts, session: if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), consents: consents }, clock) else if ((Operation_Login == Operation_Login)) loginAccount(requests.get(request), Option_RequestBindingId_Some(requests.get(request).binding), account, { accounts: accounts, session: if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), consents: consents }, clock) else giveConsent(requests.get(request), Option_RequestBindingId_Some(requests.get(request).binding), account, { accounts: accounts, session: if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), consents: consents }, clock)) {
+    | Result_Advance_Refusal_Ok(advance) => ((((renewSessions(sessions, actor, renewed, advance.context.session).get(actor).keys().size() == 0) and renewSessions(sessions, actor, renewed, advance.context.session).get(renewed).keys().contains(account)) and { accounts: accounts, session: if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), consents: consents }.session.keys().forall(kept => (renewSessions(sessions, actor, renewed, advance.context.session).get(renewed).keys().contains(kept) and ((kept != account) implies (renewSessions(sessions, actor, renewed, advance.context.session).get(renewed).get(kept) == { accounts: accounts, session: if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), consents: consents }.session.get(kept)))))) and browserIds.forall(other => (((other != actor) and (other != renewed)) implies (renewSessions(sessions, actor, renewed, advance.context.session).get(other) == sessions.get(other)))))
+    | Result_Advance_Refusal_Err(_) => true
+  }) and (match (if ((Operation_Create == Operation_Create)) registerAccount(requests.get(request), Option_RequestBindingId_Some(requests.get(request).binding), account, { accounts: accounts, session: if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), consents: consents }, clock) else if ((Operation_Create == Operation_SelectAccount)) selectAccount(requests.get(request), Option_RequestBindingId_Some(requests.get(request).binding), account, { accounts: accounts, session: if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), consents: consents }, clock) else if ((Operation_Create == Operation_Login)) loginAccount(requests.get(request), Option_RequestBindingId_Some(requests.get(request).binding), account, { accounts: accounts, session: if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), consents: consents }, clock) else giveConsent(requests.get(request), Option_RequestBindingId_Some(requests.get(request).binding), account, { accounts: accounts, session: if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), consents: consents }, clock)) {
+    | Result_Advance_Refusal_Ok(advance) => ((((renewSessions(sessions, actor, renewed, advance.context.session).get(actor).keys().size() == 0) and renewSessions(sessions, actor, renewed, advance.context.session).get(renewed).keys().contains(account)) and { accounts: accounts, session: if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), consents: consents }.session.keys().forall(kept => (renewSessions(sessions, actor, renewed, advance.context.session).get(renewed).keys().contains(kept) and ((kept != account) implies (renewSessions(sessions, actor, renewed, advance.context.session).get(renewed).get(kept) == { accounts: accounts, session: if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), consents: consents }.session.get(kept)))))) and browserIds.forall(other => (((other != actor) and (other != renewed)) implies (renewSessions(sessions, actor, renewed, advance.context.session).get(other) == sessions.get(other)))))
+    | Result_Advance_Refusal_Err(_) => true
+  })))))))
+  
   // 制約 session/invariant/operation-progress: 操作待ちのリクエストで、次に必要な操作を受け付けられるアカウントで実行すると、必要な操作は後の段階に進むか、完了か失敗になる。必要な操作が済んでいれば、発行を完了できる。登録できるアカウントが残っていない prompt=create は除く
   //   出典: saniwa/response/next-step 設計判断
   //   出典: saniwa/operation/order 設計判断
@@ -995,6 +1029,7 @@ module session {
     consentRequired,
     hintHonored,
     sessionAtIssuance,
+    renewalKeepsAccounts,
     operationProgresses,
   }
   
@@ -1010,4 +1045,7 @@ module session {
     | RequestState_Issued(_) => false
     | RequestState_Failed(_) => false
   })
+  
+  // リクエスト内でログインか新規登録をした利用者に、コードを発行できる
+  val reachSignedInIssuance = issuances.exists(issuance => (issuance.authenticatedAt != Option_Int_None))
 }

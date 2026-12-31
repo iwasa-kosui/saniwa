@@ -1367,6 +1367,30 @@ public final class SessionProvider {
     return session.keys().exclude(ValueSet.of(account)).associateWith(kept -> session.get(kept));
   }
 
+  /** ログインと新規登録で、ログイン状態の Cookie の値を替えられるか判定する。移し先が今の値と異なり、移し先にログインが無いときだけ替えられる */
+  public boolean renewable(
+    BrowserId current,
+    BrowserId renewed,
+    ValueMap<BrowserId, ValueMap<AccountId, Long>> sessions
+  ) {
+    Valid.all(current, renewed, sessions);
+    return /* session/login-cookie/renewed-value */ (!renewed.equals(current))
+      && /* session/login-cookie/unused-value */ (sessions.containsKey(renewed)
+        ? sessions.get(renewed).keys().size() == 0L
+        : true);
+  }
+
+  /** ログイン状態を、今の値から新しい値に移す。新しい値は session を持ち、今の値は空になる */
+  public ValueMap<BrowserId, ValueMap<AccountId, Long>> renewSessions(
+    ValueMap<BrowserId, ValueMap<AccountId, Long>> sessions,
+    BrowserId current,
+    BrowserId renewed,
+    ValueMap<AccountId, Long> session
+  ) {
+    Valid.all(sessions, current, renewed, session);
+    return sessions.put(current, ValueMap.ofEntries()).put(renewed, session);
+  }
+
   /** コードが使用済みか、状態から読み取る */
   public boolean isUsed(Code code) {
     Valid.all(code);
@@ -1895,6 +1919,56 @@ public final class SessionProvider {
     );
   }
 
+  /** ログインと新規登録の応答に含める、ログイン状態の Cookie の値を決める。リクエストの Cookie の値が一致し、新しい値のログイン状態に対象のアカウントがあれば、操作を適用しなかった呼び直しでも値を返す */
+  public Option<BrowserSecret> loginCookieOf(
+    Option<AuthRequest> request,
+    Option<RequestBindingId> presented,
+    ValueMap<AccountId, Long> renewedSession,
+    AccountId account,
+    BrowserSecret secret
+  ) {
+    Valid.all(request, presented, renewedSession, account, secret);
+    return switch (request) {
+      case Option.Some(var req) -> (/* session/response/login-cookie-request */ originMatches(presented, req)
+        && /* session/response/login-cookie-signed-in */ renewedSession.containsKey(account))
+        ? Option.some(secret)
+        : Option.none();
+      // session/response/no-login-cookie-without-request: リクエストが無ければ、ログイン状態の Cookie の値を返さない
+      case Option.None() -> Option.none();
+    };
+  }
+
+  /** ログインと新規登録の応答を決める。context には今の Cookie のログイン状態を渡し、secret には、この操作のために作ったログイン状態の Cookie の値を渡す。呼び直すときは同じ値を渡す。renewedSession には、その値のログイン状態を渡す。loginCookie が Some のときだけ、組み込むアプリケーションはその値を Cookie に保存させる。このとき画面は、新しい値のログイン状態で決める */
+  public SignInResponse signInResponse(
+    Option<AuthRequest> request,
+    Option<RequestBindingId> presented,
+    Context context,
+    ValueMap<AccountId, Long> renewedSession,
+    AccountId account,
+    BrowserSecret secret,
+    long now,
+    Option<Refusal> refusal
+  ) {
+    Valid.all(request, presented, context, renewedSession, account, secret, now, refusal);
+    Option<BrowserSecret> loginCookie = loginCookieOf(request, presented, renewedSession, account, secret);
+    return new SignInResponse(
+      authorizationResponse(
+        new AuthorizationResponseInput(
+          request,
+          presented,
+          /* session/response/login-cookie-screen */ switch (loginCookie) {
+            case Option.Some(var ignored) -> context.withSession(renewedSession);
+            case Option.None() -> context;
+          },
+          now,
+          Option.none(),
+          refusal
+        )
+      ),
+      loginCookie
+    );
+  }
+
   /** startRequestAction の後の状態で、ブラウザに返す応答を決める */
   public StartResponse startRequestActionResponse(
     SessionState state,
@@ -2026,35 +2100,38 @@ public final class SessionProvider {
   }
 
   /** loginAction の後の状態で、ブラウザに返す応答を決める */
-  public AuthorizationResponse loginActionResponse(
+  public SignInResponse loginActionResponse(
     SessionState state,
     LoginActionInput params,
     Option<Refusal> refusal,
     boolean applied
   ) {
     Valid.all(state, params, refusal);
-    return authorizationResponse(
-      new AuthorizationResponseInput(
-        state.requests().containsKey(params.rid()) ? Option.some(state.requests().get(params.rid())) : Option.none(),
-        params.presented(),
-        new Context(
-          state.accounts(),
-          state.sessions().containsKey(params.actor()) ? state.sessions().get(params.actor()) : ValueMap.ofEntries(),
-          state.consents()
-        ),
-        state.clock(),
-        Option.none(),
-        refusal
-      )
+    return signInResponse(
+      state.requests().containsKey(params.rid()) ? Option.some(state.requests().get(params.rid())) : Option.none(),
+      params.presented(),
+      new Context(
+        state.accounts(),
+        state.sessions().containsKey(params.actor()) ? state.sessions().get(params.actor()) : ValueMap.ofEntries(),
+        state.consents()
+      ),
+      state.sessions().containsKey(browserIdOf(params.browserSecret()))
+        ? state.sessions().get(browserIdOf(params.browserSecret()))
+        : ValueMap.ofEntries(),
+      params.account(),
+      params.browserSecret(),
+      state.clock(),
+      refusal
     );
   }
 
-  /** ブラウザがリクエスト内で認証する */
+  /** ブラウザがリクエスト内で認証し、ログイン状態の Cookie の値を替える */
   public LoginActionOutcome loginAction(SessionState state, LoginActionInput params) {
     Valid.all(state, params);
     if (!state.requests().containsKey(params.rid())) {
       return new LoginActionOutcome.NotApplicable(loginActionResponse(state, params, Option.none(), false));
     }
+    BrowserId renewed = browserIdOf(params.browserSecret());
     AuthRequest req = state.requests().get(params.rid());
     Context ctx = new Context(
       state.accounts(),
@@ -2063,8 +2140,11 @@ public final class SessionProvider {
     );
     return switch (loginAccount(req, params.presented(), params.account(), ctx, state.clock())) {
       case Result.Ok(var advance) -> {
+        if (!renewable(params.actor(), renewed, state.sessions())) {
+          yield new LoginActionOutcome.NotApplicable(loginActionResponse(state, params, Option.none(), false));
+        }
         SessionState nextState = state.withRequests(state.requests().put(params.rid(), advance.request())).withSessions(
-          state.sessions().put(params.actor(), advance.context().session())
+          renewSessions(state.sessions(), params.actor(), renewed, advance.context().session())
         ).withConsents(advance.context().consents()).withAccounts(advance.context().accounts());
         yield new LoginActionOutcome.Applied(
           new LoginActionApplied(nextState, loginActionResponse(nextState, params, Option.none(), true))
@@ -2128,35 +2208,38 @@ public final class SessionProvider {
   }
 
   /** registerAction の後の状態で、ブラウザに返す応答を決める */
-  public AuthorizationResponse registerActionResponse(
+  public SignInResponse registerActionResponse(
     SessionState state,
     RegisterActionInput params,
     Option<Refusal> refusal,
     boolean applied
   ) {
     Valid.all(state, params, refusal);
-    return authorizationResponse(
-      new AuthorizationResponseInput(
-        state.requests().containsKey(params.rid()) ? Option.some(state.requests().get(params.rid())) : Option.none(),
-        params.presented(),
-        new Context(
-          state.accounts(),
-          state.sessions().containsKey(params.actor()) ? state.sessions().get(params.actor()) : ValueMap.ofEntries(),
-          state.consents()
-        ),
-        state.clock(),
-        Option.none(),
-        refusal
-      )
+    return signInResponse(
+      state.requests().containsKey(params.rid()) ? Option.some(state.requests().get(params.rid())) : Option.none(),
+      params.presented(),
+      new Context(
+        state.accounts(),
+        state.sessions().containsKey(params.actor()) ? state.sessions().get(params.actor()) : ValueMap.ofEntries(),
+        state.consents()
+      ),
+      state.sessions().containsKey(browserIdOf(params.browserSecret()))
+        ? state.sessions().get(browserIdOf(params.browserSecret()))
+        : ValueMap.ofEntries(),
+      params.account(),
+      params.browserSecret(),
+      state.clock(),
+      refusal
     );
   }
 
-  /** ブラウザがアカウントを新規登録する */
+  /** ブラウザがアカウントを新規登録し、ログイン状態の Cookie の値を替える */
   public RegisterActionOutcome registerAction(SessionState state, RegisterActionInput params) {
     Valid.all(state, params);
     if (!state.requests().containsKey(params.rid())) {
       return new RegisterActionOutcome.NotApplicable(registerActionResponse(state, params, Option.none(), false));
     }
+    BrowserId renewed = browserIdOf(params.browserSecret());
     AuthRequest req = state.requests().get(params.rid());
     Context ctx = new Context(
       state.accounts(),
@@ -2165,8 +2248,11 @@ public final class SessionProvider {
     );
     return switch (registerAccount(req, params.presented(), params.account(), ctx, state.clock())) {
       case Result.Ok(var advance) -> {
+        if (!renewable(params.actor(), renewed, state.sessions())) {
+          yield new RegisterActionOutcome.NotApplicable(registerActionResponse(state, params, Option.none(), false));
+        }
         SessionState nextState = state.withRequests(state.requests().put(params.rid(), advance.request())).withSessions(
-          state.sessions().put(params.actor(), advance.context().session())
+          renewSessions(state.sessions(), params.actor(), renewed, advance.context().session())
         ).withConsents(advance.context().consents()).withAccounts(advance.context().accounts());
         yield new RegisterActionOutcome.Applied(
           new RegisterActionApplied(nextState, registerActionResponse(nextState, params, Option.none(), true))

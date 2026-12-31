@@ -1415,6 +1415,31 @@ func (p *Provider) LogoutAccount(
 	)
 }
 
+// Renewable: ログインと新規登録で、ログイン状態の Cookie の値を替えられるか判定する。移し先が今の値と異なり、移し先にログインが無いときだけ替えられる
+func (p *Provider) Renewable(
+	current BrowserId,
+	renewed BrowserId,
+	sessions value.Map[BrowserId, value.Map[AccountId, value.Int]],
+) bool {
+	return /* session/login-cookie/renewed-value */ !value.Equal(renewed, current) &&
+		/* session/login-cookie/unused-value */ func() bool {
+			if sessions.Has(renewed) {
+				return value.Equal(sessions.Get(renewed).Keys().Size(), value.IntOf(0))
+			}
+			return true
+		}()
+}
+
+// RenewSessions: ログイン状態を、今の値から新しい値に移す。新しい値は session を持ち、今の値は空になる
+func (p *Provider) RenewSessions(
+	sessions value.Map[BrowserId, value.Map[AccountId, value.Int]],
+	current BrowserId,
+	renewed BrowserId,
+	session value.Map[AccountId, value.Int],
+) value.Map[BrowserId, value.Map[AccountId, value.Int]] {
+	return sessions.Put(current, value.MapOf[AccountId, value.Int]()).Put(renewed, session)
+}
+
 // IsUsed: コードが使用済みか、状態から読み取る
 func (p *Provider) IsUsed(code Code) bool {
 	// session/code/used-state: 認可コードの使用済みは、コードの状態から読み取る
@@ -2030,6 +2055,58 @@ func (p *Provider) StartResponse(
 	}
 }
 
+// LoginCookieOf: ログインと新規登録の応答に含める、ログイン状態の Cookie の値を決める。リクエストの Cookie の値が一致し、新しい値のログイン状態に対象のアカウントがあれば、操作を適用しなかった呼び直しでも値を返す
+func (p *Provider) LoginCookieOf(
+	request value.Option[AuthRequest],
+	presented value.Option[RequestBindingId],
+	renewedSession value.Map[AccountId, value.Int],
+	account AccountId,
+	secret BrowserSecret,
+) value.Option[BrowserSecret] {
+	if req, ok := request.Get(); ok {
+		if /* session/response/login-cookie-request */ p.OriginMatches(presented, req) &&
+			/* session/response/login-cookie-signed-in */ renewedSession.Has(account) {
+			return value.Some(secret)
+		}
+		return value.None[BrowserSecret]()
+	}
+	// session/response/no-login-cookie-without-request: リクエストが無ければ、ログイン状態の Cookie の値を返さない
+	return value.None[BrowserSecret]()
+}
+
+// SignInResponse: ログインと新規登録の応答を決める。context には今の Cookie のログイン状態を渡し、secret には、この操作のために作ったログイン状態の Cookie の値を渡す。呼び直すときは同じ値を渡す。renewedSession には、その値のログイン状態を渡す。loginCookie が Some のときだけ、組み込むアプリケーションはその値を Cookie に保存させる。このとき画面は、新しい値のログイン状態で決める
+func (p *Provider) SignInResponse(
+	request value.Option[AuthRequest],
+	presented value.Option[RequestBindingId],
+	context2 Context,
+	renewedSession value.Map[AccountId, value.Int],
+	account AccountId,
+	secret BrowserSecret,
+	now value.Int,
+	refusal value.Option[Refusal],
+) SignInResponse {
+	loginCookie := p.LoginCookieOf(request, presented, renewedSession, account, secret)
+	return SignInResponse{
+		Page: p.AuthorizationResponse(
+			AuthorizationResponseInput{
+				Request:   request,
+				Presented: presented,
+				Context: func() Context {
+					// session/response/login-cookie-screen: ログイン状態の Cookie の値を返すときは、新しい値のログイン状態で画面を決め、返さないときは、今の値のログイン状態で決める
+					if loginCookie.IsSome() {
+						return context2.WithSession(renewedSession)
+					}
+					return context2
+				}(),
+				Now:     now,
+				Issued:  value.None[AuthorizationCode](),
+				Refusal: refusal,
+			},
+		),
+		LoginCookie: loginCookie,
+	}
+}
+
 // StartRequestActionResponse: startRequestAction の後の状態で、ブラウザに返す応答を決める
 func (p *Provider) StartRequestActionResponse(
 	state SessionState,
@@ -2209,39 +2286,45 @@ func (p *Provider) LoginActionResponse(
 	params LoginActionInput,
 	refusal value.Option[Refusal],
 	applied bool,
-) AuthorizationResponse {
-	return p.AuthorizationResponse(
-		AuthorizationResponseInput{
-			Request: func() value.Option[AuthRequest] {
-				if state.Requests.Has(params.Rid) {
-					return value.Some(state.Requests.Get(params.Rid))
+) SignInResponse {
+	return p.SignInResponse(
+		func() value.Option[AuthRequest] {
+			if state.Requests.Has(params.Rid) {
+				return value.Some(state.Requests.Get(params.Rid))
+			}
+			return value.None[AuthRequest]()
+		}(),
+		params.Presented,
+		Context{
+			Accounts: state.Accounts,
+			Session: func() value.Map[AccountId, value.Int] {
+				if state.Sessions.Has(params.Actor) {
+					return state.Sessions.Get(params.Actor)
 				}
-				return value.None[AuthRequest]()
+				return value.MapOf[AccountId, value.Int]()
 			}(),
-			Presented: params.Presented,
-			Context: Context{
-				Accounts: state.Accounts,
-				Session: func() value.Map[AccountId, value.Int] {
-					if state.Sessions.Has(params.Actor) {
-						return state.Sessions.Get(params.Actor)
-					}
-					return value.MapOf[AccountId, value.Int]()
-				}(),
-				Consents: state.Consents,
-			},
-			Now:     state.Clock,
-			Issued:  value.None[AuthorizationCode](),
-			Refusal: refusal,
+			Consents: state.Consents,
 		},
+		func() value.Map[AccountId, value.Int] {
+			if state.Sessions.Has(p.BrowserIdOf(params.BrowserSecret)) {
+				return state.Sessions.Get(p.BrowserIdOf(params.BrowserSecret))
+			}
+			return value.MapOf[AccountId, value.Int]()
+		}(),
+		params.Account,
+		params.BrowserSecret,
+		state.Clock,
+		refusal,
 	)
 }
 
-// LoginAction: ブラウザがリクエスト内で認証する
+// LoginAction: ブラウザがリクエスト内で認証し、ログイン状態の Cookie の値を替える
 func (p *Provider) LoginAction(state SessionState, params LoginActionInput) LoginActionOutcome {
 	value.MustBeSet(params)
 	if !state.Requests.Has(params.Rid) {
 		return LoginActionOutcomeNotApplicable{p.LoginActionResponse(state, params, value.None[Refusal](), false)}
 	}
+	renewed := p.BrowserIdOf(params.BrowserSecret)
 	req := state.Requests.Get(params.Rid)
 	ctx := Context{
 		Accounts: state.Accounts,
@@ -2259,8 +2342,11 @@ func (p *Provider) LoginAction(state SessionState, params LoginActionInput) Logi
 			LoginActionRefused{Error: error2, Response: p.LoginActionResponse(state, params, value.Some(error2), false)},
 		}
 	}
+	if !p.Renewable(params.Actor, renewed, state.Sessions) {
+		return LoginActionOutcomeNotApplicable{p.LoginActionResponse(state, params, value.None[Refusal](), false)}
+	}
 	nextState := state.WithRequests(state.Requests.Put(params.Rid, advance.Request)).WithSessions(
-		state.Sessions.Put(params.Actor, advance.Context.Session),
+		p.RenewSessions(state.Sessions, params.Actor, renewed, advance.Context.Session),
 	).WithConsents(advance.Context.Consents).WithAccounts(advance.Context.Accounts)
 	return LoginActionOutcomeApplied{
 		LoginActionApplied{
@@ -2346,39 +2432,45 @@ func (p *Provider) RegisterActionResponse(
 	params RegisterActionInput,
 	refusal value.Option[Refusal],
 	applied bool,
-) AuthorizationResponse {
-	return p.AuthorizationResponse(
-		AuthorizationResponseInput{
-			Request: func() value.Option[AuthRequest] {
-				if state.Requests.Has(params.Rid) {
-					return value.Some(state.Requests.Get(params.Rid))
+) SignInResponse {
+	return p.SignInResponse(
+		func() value.Option[AuthRequest] {
+			if state.Requests.Has(params.Rid) {
+				return value.Some(state.Requests.Get(params.Rid))
+			}
+			return value.None[AuthRequest]()
+		}(),
+		params.Presented,
+		Context{
+			Accounts: state.Accounts,
+			Session: func() value.Map[AccountId, value.Int] {
+				if state.Sessions.Has(params.Actor) {
+					return state.Sessions.Get(params.Actor)
 				}
-				return value.None[AuthRequest]()
+				return value.MapOf[AccountId, value.Int]()
 			}(),
-			Presented: params.Presented,
-			Context: Context{
-				Accounts: state.Accounts,
-				Session: func() value.Map[AccountId, value.Int] {
-					if state.Sessions.Has(params.Actor) {
-						return state.Sessions.Get(params.Actor)
-					}
-					return value.MapOf[AccountId, value.Int]()
-				}(),
-				Consents: state.Consents,
-			},
-			Now:     state.Clock,
-			Issued:  value.None[AuthorizationCode](),
-			Refusal: refusal,
+			Consents: state.Consents,
 		},
+		func() value.Map[AccountId, value.Int] {
+			if state.Sessions.Has(p.BrowserIdOf(params.BrowserSecret)) {
+				return state.Sessions.Get(p.BrowserIdOf(params.BrowserSecret))
+			}
+			return value.MapOf[AccountId, value.Int]()
+		}(),
+		params.Account,
+		params.BrowserSecret,
+		state.Clock,
+		refusal,
 	)
 }
 
-// RegisterAction: ブラウザがアカウントを新規登録する
+// RegisterAction: ブラウザがアカウントを新規登録し、ログイン状態の Cookie の値を替える
 func (p *Provider) RegisterAction(state SessionState, params RegisterActionInput) RegisterActionOutcome {
 	value.MustBeSet(params)
 	if !state.Requests.Has(params.Rid) {
 		return RegisterActionOutcomeNotApplicable{p.RegisterActionResponse(state, params, value.None[Refusal](), false)}
 	}
+	renewed := p.BrowserIdOf(params.BrowserSecret)
 	req := state.Requests.Get(params.Rid)
 	ctx := Context{
 		Accounts: state.Accounts,
@@ -2399,8 +2491,11 @@ func (p *Provider) RegisterAction(state SessionState, params RegisterActionInput
 			},
 		}
 	}
+	if !p.Renewable(params.Actor, renewed, state.Sessions) {
+		return RegisterActionOutcomeNotApplicable{p.RegisterActionResponse(state, params, value.None[Refusal](), false)}
+	}
 	nextState := state.WithRequests(state.Requests.Put(params.Rid, advance.Request)).WithSessions(
-		state.Sessions.Put(params.Actor, advance.Context.Session),
+		p.RenewSessions(state.Sessions, params.Actor, renewed, advance.Context.Session),
 	).WithConsents(advance.Context.Consents).WithAccounts(advance.Context.Accounts)
 	return RegisterActionOutcomeApplied{
 		RegisterActionApplied{

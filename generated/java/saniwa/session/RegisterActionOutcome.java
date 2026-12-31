@@ -16,7 +16,7 @@ public sealed interface RegisterActionOutcome {
     }
   }
 
-  record NotApplicable(AuthorizationResponse value) implements RegisterActionOutcome {
+  record NotApplicable(SignInResponse value) implements RegisterActionOutcome {
     public NotApplicable {
       Objects.requireNonNull(value, "value");
     }

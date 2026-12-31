@@ -1,7 +1,7 @@
 module session {
   // 検査範囲 promptConsent: prompt=consent。既存の同意があっても、そのリクエスト内で同意する。操作の途中のログアウトと取り消しを含む
-  // 対象: 不変条件 consentPromptHonored、consentRequired、sessionAtIssuance。到達確認 reachConsent
-  // 影響錐の縮約で除いた状態変数: tokens、cancellations、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies
+  // 対象: 不変条件 consentPromptHonored、consentRequired、sessionAtIssuance。到達確認 reachConsent、reachSignedInIssuance
+  // 影響錐の縮約で除いた状態変数: tokens、cancellations、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、renewedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies
   type AccountId = str
   type BrowserId = str
   type ClientId = str
@@ -33,7 +33,7 @@ module session {
   type Decision = | Decision_NeedsOperation(Operation) | Decision_Ready(AccountId)
   type Authorization = | Authorization_Waiting(PendingState) | Authorization_Granted(Code) | Authorization_Rejected(Failure)
   type Event = { kind: Operation, request: RequestId, account: AccountId }
-  type Issuance = { request: RequestId, account: AccountId, authTime: int, sessionAt: Option_Int }
+  type Issuance = { request: RequestId, account: AccountId, authTime: int, sessionAt: Option_Int, authenticatedAt: Option_Int }
   type ApplicationType = | ApplicationType_Web | ApplicationType_Native
   type UriError = | UriError_Unparseable | UriError_PercentEncodedHost | UriError_NotLowercase | UriError_TrailingDotHost | UriError_MissingHost
   type UriScheme = str
@@ -53,6 +53,7 @@ module session {
   type ChallengeMethodParam = str
   type RequestObjectUse = | RequestObjectUse_Absent | RequestObjectUse_Request | RequestObjectUse_RequestUri
   type AuthorizationCode = str
+  type BrowserSecret = str
   type RequestSecret = str
   type SecretDigest = str
   type Option_AccountId = | Option_AccountId_Some(AccountId) | Option_AccountId_None
@@ -87,6 +88,7 @@ module session {
   pure val requestIds: Set[RequestId] = Set("q1", "q2")
   pure val codeValues: Set[AuthorizationCode] = Set("code_1", "code_2")
   pure val requestSecrets: Set[RequestSecret] = Set("request_1")
+  pure val browserSecrets: Set[BrowserSecret] = Set("browser_1", "browser_2")
   pure val presentedChoices: Set[Option_RequestBindingId] = Set(Option_RequestBindingId_Some("h1"))
   pure val maxTime: int = 1
   pure val maxAgeChoices: Set[Option_Duration] = Set(Option_Duration_None)
@@ -109,6 +111,10 @@ module session {
   // 認可コードから、保存に使う識別子を求める
   // Quint 向けの抽象で置換 (具体定義は DSL に保持)
   pure def codeIdOf(code: AuthorizationCode): CodeId = if ((code == "code_1")) "k1" else "k2"
+  
+  // Cookie の値から、ブラウザの識別子を求める
+  // Quint 向けの抽象で置換 (具体定義は DSL に保持)
+  pure def browserIdOf(secret: BrowserSecret): BrowserId = if ((secret == "browser_1")) "b1" else if ((secret == "browser_2")) "b2" else if ((secret == "browser_3")) "b3" else if ((secret == "browser_4")) "b4" else if ((secret == "browser_5")) "b5" else "b6"
   
   // 認可リクエストごとの Cookie の値から、照合に使う識別子を求める
   // Quint 向けの抽象で置換 (具体定義は DSL に保持)
@@ -535,6 +541,14 @@ module session {
   // 操作の結果を反映する。id_token_hint と異なるアカウントなら login_required で失敗にする
   pure def settle(req: AuthRequest, ctx: Context, account: AccountId, done: Set[Operation], authenticated: Option_Authentication): Advance = { context: ctx, request: req.with("state", if (hintMismatch(req.idTokenHint, account)) RequestState_Failed(Failure_Redirected(RedirectError_LoginRequired)) else RequestState_Pending({ selected: Option_AccountId_Some(account), done: done, authenticated: authenticated })) }
   
+  // 認証の記録のうち、指定したアカウントのものだけを残す
+  // 制約 session/max-age/record-of-account: リクエスト内の認証の記録は、対象アカウントのものだけを残す
+  //   出典: saniwa/max-age/reauth-within-request 設計判断
+  pure def authenticationFor(authenticated: Option_Authentication, account: AccountId): Option_Authentication = match authenticated {
+    | Option_Authentication_Some(record) => if ((record.account == account)) Option_Authentication_Some(record) else Option_Authentication_None
+    | Option_Authentication_None => Option_Authentication_None
+  }
+  
   // リクエスト内で再認証する。選択済みのアカウントがあればそのアカウントだけが認証できる。認証したアカウントと時刻を記録する
   // 制約 session/login/known-account: 登録済みのアカウントだけが認証できる
   //   出典: saniwa/login/known-account-only 設計判断
@@ -604,6 +618,17 @@ module session {
   // ブラウザのログインセッションからアカウントを外す
   pure def logoutAccount(session: (AccountId -> int), account: AccountId): (AccountId -> int) = session.keys().exclude(Set(account)).mapBy(kept => session.get(kept))
   
+  // ログインと新規登録で、ログイン状態の Cookie の値を替えられるか判定する。移し先が今の値と異なり、移し先にログインが無いときだけ替えられる
+  // 制約 session/login-cookie/renewed-value: 替えた後の値は、今の値と異なる
+  //   出典: owasp-asvs/session/renew-on-authentication OWASP Application Security Verification Standard 7.2.4 (語なし)
+  //   出典: saniwa/request/renew-login-cookie 設計判断
+  // 制約 session/login-cookie/unused-value: 替えた後の値は、どのアカウントのログインも持たない
+  //   出典: saniwa/request/renew-login-cookie 設計判断
+  pure def renewable(current: BrowserId, renewed: BrowserId, sessions: (BrowserId -> (AccountId -> int))): bool = ((renewed != current) and (if (sessions.keys().contains(renewed)) (sessions.get(renewed).keys().size() == 0) else true))
+  
+  // ログイン状態を、今の値から新しい値に移す。新しい値は session を持ち、今の値は空になる
+  pure def renewSessions(sessions: (BrowserId -> (AccountId -> int)), current: BrowserId, renewed: BrowserId, session: (AccountId -> int)): (BrowserId -> (AccountId -> int)) = sessions.put(current, Map()).put(renewed, session)
+  
   // リクエストの状態から完了した操作の集合を取り出す
   pure def doneOf(state: RequestState): Set[Operation] = match state {
     | RequestState_Pending(pending) => pending.done
@@ -629,7 +654,10 @@ module session {
   }
   
   // コードの発行を検査用の履歴として記録する。発行時点のログインの認証時刻と、リクエスト内の認証の時刻も記録する
-  pure def issuanceOf(request: RequestId, actor: BrowserId, presented: Option_RequestBindingId, code: Code, codeId: CodeId, session: (AccountId -> int), now: int, authenticated: Option_Authentication): Issuance = { request: request, account: code.account, authTime: code.authTime, sessionAt: if (session.keys().contains(code.account)) Option_Int_Some(session.get(code.account)) else Option_Int_None }
+  pure def issuanceOf(request: RequestId, actor: BrowserId, presented: Option_RequestBindingId, code: Code, codeId: CodeId, session: (AccountId -> int), now: int, authenticated: Option_Authentication): Issuance = { request: request, account: code.account, authTime: code.authTime, sessionAt: if (session.keys().contains(code.account)) Option_Int_Some(session.get(code.account)) else Option_Int_None, authenticatedAt: match authenticationFor(authenticated, code.account) {
+    | Option_Authentication_Some(record) => Option_Int_Some(record.at)
+    | Option_Authentication_None => Option_Int_None
+  } }
   
   var accounts: Set[AccountId]
   var sessions: (BrowserId -> (AccountId -> int))
@@ -726,19 +754,22 @@ module session {
     }
   }
   
-  // ブラウザがリクエスト内で認証する
+  // ブラウザがリクエスト内で認証し、ログイン状態の Cookie の値を替える
   action loginAction = {
     nondet rid = requests.keys().oneOf()
     nondet actor = browserIds.oneOf()
     nondet presented = presentedChoices.oneOf()
     nondet account = accountIds.oneOf()
+    nondet browserSecret = browserSecrets.oneOf()
+    val renewed = browserIdOf(browserSecret)
     val req = requests.get(rid)
     val ctx = { accounts: accounts, session: if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), consents: consents }
     all {
       match loginAccount(req, presented, account, ctx, clock) {
         | Result_Advance_Refusal_Ok(advance) => all {
+          renewable(actor, renewed, sessions),
           requests' = requests.put(rid, advance.request),
-          sessions' = sessions.put(actor, advance.context.session),
+          sessions' = renewSessions(sessions, actor, renewed, advance.context.session),
           consents' = advance.context.consents,
           accounts' = advance.context.accounts,
           events' = events.union(eventsOf(rid, presented, req, advance.request, if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), clock)),
@@ -939,4 +970,7 @@ module session {
   
   // prompt=consent でコードを発行できる
   val reachConsent = issuances.exists(issuance => (requests.get(issuance.request).prompts == Set(Prompt_Consent)))
+  
+  // リクエスト内でログインか新規登録をした利用者に、コードを発行できる
+  val reachSignedInIssuance = issuances.exists(issuance => (issuance.authenticatedAt != Option_Int_None))
 }

@@ -3,7 +3,7 @@ package saniwa.session;
 
 import java.util.Objects;
 
-public record RegisterActionApplied(SessionState state, AuthorizationResponse response) {
+public record RegisterActionApplied(SessionState state, SignInResponse response) {
   public RegisterActionApplied {
     Objects.requireNonNull(state, "state");
     Objects.requireNonNull(response, "response");
@@ -13,7 +13,7 @@ public record RegisterActionApplied(SessionState state, AuthorizationResponse re
     return new RegisterActionApplied(state, response);
   }
 
-  public RegisterActionApplied withResponse(AuthorizationResponse response) {
+  public RegisterActionApplied withResponse(SignInResponse response) {
     return new RegisterActionApplied(state, response);
   }
 }

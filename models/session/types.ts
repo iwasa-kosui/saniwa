@@ -482,6 +482,7 @@ export const Grant = defineRecord("Grant", {
   at: intT,
 });
 export const Replay = defineRecord("Replay", { code: CodeId, client: ClientId });
+export const RenewedCookie = defineRecord("RenewedCookie", { previous: BrowserId, renewed: BrowserId });
 
 /** 注入を含めて、クライアントがコードを交換し、利用者をログインさせた記録。session は、クライアントが応答を待っていた認可リクエスト */
 export const ClientLogin = defineRecord("ClientLogin", { session: RequestId, code: CodeId, account: AccountId });
@@ -512,6 +513,7 @@ export const AuthorizationResponse = defineSum("AuthorizationResponse", {
   ShowError: ErrorPage,
 });
 export const StartResponse = defineRecord("StartResponse", { page: AuthorizationResponse, requestCookie: optionOf(RequestSecret) });
+export const SignInResponse = defineRecord("SignInResponse", { page: AuthorizationResponse, loginCookie: optionOf(BrowserSecret) });
 export const AuthorizationResponseInput = defineRecord("AuthorizationResponseInput", {
   request: optionOf(AuthRequest),
   presented: optionOf(RequestBindingId),
@@ -591,12 +593,12 @@ export const allTypes = [
   Prompt, Operation, RedirectError, NoRedirectReason, PromptError, Refusal,
   Failure, ExchangeError, CodeState, TokenState,
   Authentication, PendingState, RequestState, Consent, AuthRequest, StartParams, Code, Token, Context, Advance, Started, Granted,
-  ExchangeInput, Decision, Authorization, Event, Cancellation, FailedOperation, Issuance, Grant, Replay,
+  ExchangeInput, Decision, Authorization, Event, Cancellation, FailedOperation, Issuance, Grant, Replay, RenewedCookie,
   ApplicationType, UriError, UriScheme, UriHost, UriPath, UriQuery, UriUserinfo, UriPort, UriFragment, SchemeLabel, HostLabel, UriParts,
   PkceRequirement, OpSettings, ClientSecret, ClientAuthentication, ClientCredentials, ClientRegistration,
   Nonce, ServerUri, IdTokenClaims, ScopeParam, ScopeToken, ResponseTypeParam, ChallengeMethodParam, RequestObjectUse,
   ClientState, ErrorCode, HeaderValue, GrantTypeParam, MetadataValue, TokenError, AuthorizationResult, AuthorizationRedirect, ErrorPage,
   TokenParams, TokenRequest, TokenResponse, TokenErrorResponse, Endpoints, ProviderMetadata,
-  AuthorizationCode, AccessToken, BrowserSecret, RequestSecret, SecretDigest, ClaimName, PageReason, ConsentScreen, LoginTarget, Screen, InteractionPage, AuthorizationResponse, StartResponse, AuthorizationResponseInput, BearerError, PresentedToken, BearerParams, UserInfo, BearerErrorResponse, ClientLogin,
+  AuthorizationCode, AccessToken, BrowserSecret, RequestSecret, SecretDigest, ClaimName, PageReason, ConsentScreen, LoginTarget, Screen, InteractionPage, AuthorizationResponse, StartResponse, SignInResponse, AuthorizationResponseInput, BearerError, PresentedToken, BearerParams, UserInfo, BearerErrorResponse, ClientLogin,
   ...registrationKit.types,
 ] as const;

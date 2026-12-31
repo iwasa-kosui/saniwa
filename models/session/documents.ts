@@ -169,4 +169,30 @@ export const rfc6750 = defineDocument({
   },
 });
 
-export const documents = [oidcCore, oidcPromptCreate, rfc6749, rfc6750, rfc7636, rfc9700, rfc8252, oidcDcr, rfc3986, rfc9110, oidcDiscovery, rfc9207, rfc8414] as const;
+export const rfc6265 = defineDocument({
+  id: "rfc6265",
+  title: "RFC 6265",
+  version: "RFC 6265",
+  url: "https://www.rfc-editor.org/rfc/rfc6265.html",
+  keywordNotice: {
+    section: "2.1",
+    url: "https://www.rfc-editor.org/rfc/rfc6265.html#section-2.1",
+    quote: "in this document are to be interpreted as described in [RFC2119].",
+    quoteVerified: true,
+  },
+});
+
+export const owaspAsvs = defineDocument({
+  id: "owasp-asvs",
+  title: "OWASP Application Security Verification Standard",
+  version: "5.0.0 (May 2025)",
+  url: "https://github.com/OWASP/ASVS/tree/v5.0.0/5.0/en",
+  keywordNotice: {
+    undeclared: {
+      url: "https://github.com/OWASP/ASVS/blob/v5.0.0/5.0/en/0x03-What-is-the-ASVS.md",
+      note: "使い方を説明する章に、強さの語を RFC 2119 で解釈するという宣言は見当たらない。ほかの章は確認していない",
+    },
+  },
+});
+
+export const documents = [oidcCore, oidcPromptCreate, rfc6749, rfc6750, rfc7636, rfc9700, rfc8252, oidcDcr, rfc3986, rfc9110, oidcDiscovery, rfc9207, rfc8414, rfc6265, owaspAsvs] as const;

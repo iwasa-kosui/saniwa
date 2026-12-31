@@ -1,5 +1,5 @@
 import { defineRequirement } from "../../src/dsl/core.ts";
-import { oidcCore, oidcDcr, oidcPromptCreate, rfc3986, rfc6749, rfc7636, rfc8252, rfc9110, rfc9700, oidcDiscovery, rfc8414, rfc9207 } from "./documents.ts";
+import { oidcCore, oidcDcr, oidcPromptCreate, rfc3986, rfc6749, rfc7636, rfc8252, rfc9110, rfc9700, oidcDiscovery, rfc8414, rfc9207, owaspAsvs, rfc6265 } from "./documents.ts";
 import { tokenRequirements } from "./token-requirements.ts";
 
 export * from "./token-requirements.ts";
@@ -2446,7 +2446,35 @@ export const discoveryJson = defineRequirement({
   condition: "/.well-known/openid-configuration",
 });
 
+export const asvsRenewSessionToken = defineRequirement({
+  id: "owasp-asvs/session/renew-on-authentication",
+  title: "認証のたびに新しいセッショントークンを発行し、今のトークンを終了する",
+  document: owaspAsvs,
+  section: "7.2.4",
+  url: "https://github.com/OWASP/ASVS/blob/v5.0.0/5.0/en/0x16-V7-Session-Management.md",
+  keyword: "語なし",
+  quote: "Verify that the application generates a new session token on user authentication, including re-authentication, and terminates the current session token.",
+  quoteVerified: true,
+  subject: "明示なし",
+  condition: "利用者を認証したとき。再認証を含む",
+});
+
+export const rfc6265SessionFixation = defineRequirement({
+  id: "rfc6265/session/fixation",
+  title: "session fixation の脆弱性を避ける",
+  document: rfc6265,
+  section: "8.4",
+  url: "https://www.rfc-editor.org/rfc/rfc6265.html#section-8.4",
+  keyword: "SHOULD",
+  quote: 'For example, the server SHOULD take care to avoid "session fixation" vulnerabilities.',
+  quoteVerified: true,
+  subject: "明示なし",
+  condition: "セッションの識別子を Cookie に保存するとき",
+});
+
 export const requirements = [
+  asvsRenewSessionToken,
+  rfc6265SessionFixation,
   coreRequestValidation,
   coreRequestValidationError,
   coreSubPositiveOnly,

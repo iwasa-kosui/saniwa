@@ -351,7 +351,11 @@ describe("不変条件 injectionPrevented", () => {
 
 describe("到達確認 reachLogoutMidway", () => {
   const pending = (selected: Value): Value => withPayload("Pending", record({ selected, done: set(), authenticated: none }));
-  const world = (state: Value, sessions: Value): World => ({ requests: map(["q1", requestOf({ state })]), sessions });
+  const others = ["b3", "b4", "b5", "b6"].map((id): readonly [Value, Value] => [id, map()]);
+  const world = (state: Value, sessions: Value): World => ({
+    requests: map(["q1", requestOf({ state })]),
+    sessions: typeof sessions === "object" && "kind" in sessions && sessions.kind === "map" ? map(...sessions.entries, ...others) : sessions,
+  });
   const loggedOut = map(["b1", map()], ["b2", map()]);
 
   it("操作待ちのリクエストで選択済みのアカウントが、どのブラウザにもログインしていなければ到達とする", () => {

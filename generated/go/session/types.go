@@ -2206,6 +2206,16 @@ func (r StartResponse) WriteKey(key *value.Key) {
 	key.Fields(r.Page, r.RequestCookie)
 }
 
+type SignInResponse struct {
+	Page        AuthorizationResponse
+	LoginCookie value.Option[BrowserSecret]
+}
+
+// WriteKey は、値の比較に使う表現を書き出す。
+func (r SignInResponse) WriteKey(key *value.Key) {
+	key.Fields(r.Page, r.LoginCookie)
+}
+
 type AuthorizationResponseInput struct {
 	Request   value.Option[AuthRequest]
 	Presented value.Option[RequestBindingId]
@@ -2581,20 +2591,21 @@ func (v SelectAccountActionOutcomeNotApplicable) WriteKey(key *value.Key) {
 }
 
 type LoginActionInput struct {
-	Rid       RequestId
-	Actor     BrowserId
-	Presented value.Option[RequestBindingId]
-	Account   AccountId
+	Rid           RequestId
+	Actor         BrowserId
+	Presented     value.Option[RequestBindingId]
+	Account       AccountId
+	BrowserSecret BrowserSecret
 }
 
 // WriteKey は、値の比較に使う表現を書き出す。
 func (r LoginActionInput) WriteKey(key *value.Key) {
-	key.Fields(r.Rid, r.Actor, r.Presented, r.Account)
+	key.Fields(r.Rid, r.Actor, r.Presented, r.Account, r.BrowserSecret)
 }
 
 type LoginActionApplied struct {
 	State    SessionState
-	Response AuthorizationResponse
+	Response SignInResponse
 }
 
 // WriteKey は、値の比較に使う表現を書き出す。
@@ -2604,7 +2615,7 @@ func (r LoginActionApplied) WriteKey(key *value.Key) {
 
 type LoginActionRefused struct {
 	Error    Refusal
-	Response AuthorizationResponse
+	Response SignInResponse
 }
 
 // WriteKey は、値の比較に使う表現を書き出す。
@@ -2639,7 +2650,7 @@ func (v LoginActionOutcomeRefused) WriteKey(key *value.Key) {
 }
 
 // LoginActionOutcomeNotApplicable は、LoginActionOutcome の構成子である。
-type LoginActionOutcomeNotApplicable struct{ Value AuthorizationResponse }
+type LoginActionOutcomeNotApplicable struct{ Value SignInResponse }
 
 func (LoginActionOutcomeNotApplicable) isLoginActionOutcome() {}
 
@@ -2717,20 +2728,21 @@ func (v ConsentActionOutcomeNotApplicable) WriteKey(key *value.Key) {
 }
 
 type RegisterActionInput struct {
-	Rid       RequestId
-	Actor     BrowserId
-	Presented value.Option[RequestBindingId]
-	Account   AccountId
+	Rid           RequestId
+	Actor         BrowserId
+	Presented     value.Option[RequestBindingId]
+	Account       AccountId
+	BrowserSecret BrowserSecret
 }
 
 // WriteKey は、値の比較に使う表現を書き出す。
 func (r RegisterActionInput) WriteKey(key *value.Key) {
-	key.Fields(r.Rid, r.Actor, r.Presented, r.Account)
+	key.Fields(r.Rid, r.Actor, r.Presented, r.Account, r.BrowserSecret)
 }
 
 type RegisterActionApplied struct {
 	State    SessionState
-	Response AuthorizationResponse
+	Response SignInResponse
 }
 
 // WriteKey は、値の比較に使う表現を書き出す。
@@ -2740,7 +2752,7 @@ func (r RegisterActionApplied) WriteKey(key *value.Key) {
 
 type RegisterActionRefused struct {
 	Error    Refusal
-	Response AuthorizationResponse
+	Response SignInResponse
 }
 
 // WriteKey は、値の比較に使う表現を書き出す。
@@ -2775,7 +2787,7 @@ func (v RegisterActionOutcomeRefused) WriteKey(key *value.Key) {
 }
 
 // RegisterActionOutcomeNotApplicable は、RegisterActionOutcome の構成子である。
-type RegisterActionOutcomeNotApplicable struct{ Value AuthorizationResponse }
+type RegisterActionOutcomeNotApplicable struct{ Value SignInResponse }
 
 func (RegisterActionOutcomeNotApplicable) isRegisterActionOutcome() {}
 

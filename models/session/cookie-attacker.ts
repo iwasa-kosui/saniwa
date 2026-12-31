@@ -12,6 +12,7 @@ import {
   matchOption,
   matchSum,
   none,
+  partial,
   pick,
   reach,
   send,
@@ -20,8 +21,9 @@ import {
   some,
   steps,
 } from "../../src/dsl/core.ts";
+import * as rq from "./requirements.ts";
 import { AuthorizationQuery, browser, startAuthorization, StartSubmission } from "./browser.ts";
-import { cookiePlanting } from "./decisions.ts";
+import { cookiePlanting, renewedLoginCookie } from "./decisions.ts";
 import { AccountId, BrowserId } from "./types.ts";
 import {
   attackerVerifiers,
@@ -35,6 +37,7 @@ import {
   nonceChoices,
   pickAuthorizationQuery,
   promptChoices,
+  renewedCookies,
   requestObjectChoices,
   responseTypeChoices,
   scopeChoices,
@@ -118,15 +121,20 @@ export const attackerCookieNeverSignsInVictim = invariant(
   {
     id: "session/invariant/attacker-cookie-without-victim-login",
     title: "攻撃者が知っているどの Cookie も、被害者がログインしたセッションを指さない。攻撃者自身のアカウントでのログインは数えない",
-    basis: [byDecision(cookiePlanting)],
+    basis: [
+      partial(rq.rfc6265SessionFixation, "手段の指定は無い。ログインと新規登録で値を替える手段は、設計判断による。"),
+      byDecision(cookiePlanting),
+      byDecision(renewedLoginCookie),
+    ],
   },
   cookieAttacker.own.knownCookies.forall("cookie", (cookie) => sessions.at(cookie).has(victim).not()),
 );
 
-export const reachAttackerCompletesAsVictim = reach(
-  "reachAttackerCompletesAsVictim",
-  "攻撃者が、植え付けた Cookie で、被害者として操作なしに認可を完了する",
-  cookieAttacker.own.completedCookies.exists("cookie", (cookie) => sessions.at(cookie).has(victim)),
+export const reachVictimSignsInWithPlantedCookie = reach(
+  "reachVictimSignsInWithPlantedCookie",
+  "被害者が、攻撃者の知る Cookie の値を持ったままログインし、値が替わる",
+  renewedCookies.exists("renewal", (renewal) =>
+    cookieAttacker.own.knownCookies.contains(renewal.get("previous")).and(sessions.at(renewal.get("renewed")).has(victim))),
 );
 
 export const reachVictimLoginBesideAttacker = reach(
@@ -139,4 +147,4 @@ export const reachVictimLoginBesideAttacker = reach(
 export const cookieAttackerActions = [obtainCookie, authorizeWithKnownCookie] as const;
 export const cookieAttackerExposures = [plantCookie] as const;
 export const cookieAttackerInvariants = [attackerCookieNeverSignsInVictim] as const;
-export const cookieAttackerReaches = [reachAttackerCompletesAsVictim, reachVictimLoginBesideAttacker] as const;
+export const cookieAttackerReaches = [reachVictimSignsInWithPlantedCookie, reachVictimLoginBesideAttacker] as const;

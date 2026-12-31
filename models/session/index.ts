@@ -125,6 +125,7 @@ export const reachesWithoutDepth: readonly string[] = [
   "reachTabCompleted",
   "reachTwoTabsCompleted",
   "reachRefusedScreen",
-  "reachAttackerCompletesAsVictim",
+  "reachSignedInIssuance",
+  "reachVictimSignsInWithPlantedCookie",
   "reachVictimLoginBesideAttacker",
 ];

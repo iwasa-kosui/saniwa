@@ -32,6 +32,7 @@ module session {
   type Started = { request: AuthRequest, code: Option_Code }
   type Decision = | Decision_NeedsOperation(Operation) | Decision_Ready(AccountId)
   type Authorization = | Authorization_Waiting(PendingState) | Authorization_Granted(Code) | Authorization_Rejected(Failure)
+  type RenewedCookie = { previous: BrowserId, renewed: BrowserId }
   type ApplicationType = | ApplicationType_Web | ApplicationType_Native
   type UriError = | UriError_Unparseable | UriError_PercentEncodedHost | UriError_NotLowercase | UriError_TrailingDotHost | UriError_MissingHost
   type UriScheme = str
@@ -55,6 +56,7 @@ module session {
   type AuthorizationRedirect = { result: AuthorizationResult }
   type ErrorPage = { reason: PageReason }
   type AuthorizationCode = str
+  type BrowserSecret = str
   type RequestSecret = str
   type SecretDigest = str
   type PageReason = | PageReason_UnknownClient | PageReason_MismatchedRedirectUri | PageReason_AlreadyCompleted | PageReason_UnknownRequest
@@ -64,6 +66,7 @@ module session {
   type InteractionPage = { client: ClientId, screen: Screen, refusal: Option_Refusal }
   type AuthorizationResponse = | AuthorizationResponse_Interact(InteractionPage) | AuthorizationResponse_Complete | AuthorizationResponse_Redirect(AuthorizationRedirect) | AuthorizationResponse_ShowError(ErrorPage)
   type StartResponse = { page: AuthorizationResponse, requestCookie: Option_RequestSecret }
+  type SignInResponse = { page: AuthorizationResponse, loginCookie: Option_BrowserSecret }
   type AuthorizationResponseInput = { request: Option_AuthRequest, presented: Option_RequestBindingId, context: Context, now: int, issued: Option_AuthorizationCode, refusal: Option_Refusal }
   type TabId = str
   type AuthorizationQuery = { client: ClientId, redirectUri: RedirectUri, prompt: PromptParam, maxAge: Option_Duration, idTokenHint: Option_AccountId, codeChallenge: Option_CodeChallenge, challengeMethod: ChallengeMethodParam, responseType: ResponseTypeParam, scope: ScopeParam, requestObject: RequestObjectUse, malformed: bool }
@@ -81,6 +84,7 @@ module session {
   type Option_Authentication = | Option_Authentication_Some(Authentication) | Option_Authentication_None
   type Option_AuthorizationCode = | Option_AuthorizationCode_Some(AuthorizationCode) | Option_AuthorizationCode_None
   type Option_BrowserId = | Option_BrowserId_Some(BrowserId) | Option_BrowserId_None
+  type Option_BrowserSecret = | Option_BrowserSecret_Some(BrowserSecret) | Option_BrowserSecret_None
   type Option_Code = | Option_Code_Some(Code) | Option_Code_None
   type Option_CodeChallenge = | Option_CodeChallenge_Some(CodeChallenge) | Option_CodeChallenge_None
   type Option_CodeVerifier = | Option_CodeVerifier_Some(CodeVerifier) | Option_CodeVerifier_None
@@ -104,8 +108,7 @@ module session {
   pure val supportedResponseTypes: Set[ResponseTypeParam] = Set("response_type_code")
   pure val supportedChallengeMethods: Set[ChallengeMethodParam] = Set("method_s256")
   pure val supportedScopes: Set[ScopeToken] = Set("scope_token_openid", "scope_token_profile", "scope_token_email", "scope_token_address", "scope_token_phone")
-  pure val accountIds: Set[AccountId] = Set("a1")
-  pure val browserIds: Set[BrowserId] = Set("b1", "b2")
+  pure val browserIds: Set[BrowserId] = Set("b1", "b2", "b3", "b4", "b5", "b6")
   pure val clientCandidates: Set[ClientId] = Set("c1")
   pure val requestIds: Set[RequestId] = Set("q1", "q2")
   pure val codeValues: Set[AuthorizationCode] = Set("code_1", "code_2")
@@ -124,6 +127,9 @@ module session {
   pure val tabIds: Set[TabId] = Set("t1", "t2")
   pure val initialCookies: Set[Option_BrowserId] = Set(Option_BrowserId_Some("b1"))
   pure val requestSecretsOfTabs: (RequestId -> RequestSecret) = Map(("q1", "request_1"), ("q2", "request_2"))
+  pure val startBrowsersOfTabs: (RequestId -> BrowserId) = Map(("q1", "b2"), ("q2", "b3"))
+  pure val loginSecretsOfRenewals: (int -> BrowserSecret) = Map((0, "browser_2"), (1, "browser_3"), (2, "browser_4"), (3, "browser_5"), (4, "browser_6"))
+  pure val userAccounts: Set[AccountId] = Set("a1")
   
   // S256 の code_challenge を code_verifier から計算する
   // Quint 向けの抽象で置換 (具体定義は DSL に保持)
@@ -132,6 +138,10 @@ module session {
   // 認可コードから、保存に使う識別子を求める
   // Quint 向けの抽象で置換 (具体定義は DSL に保持)
   pure def codeIdOf(code: AuthorizationCode): CodeId = if ((code == "code_1")) "k1" else "k2"
+  
+  // Cookie の値から、ブラウザの識別子を求める
+  // Quint 向けの抽象で置換 (具体定義は DSL に保持)
+  pure def browserIdOf(secret: BrowserSecret): BrowserId = if ((secret == "browser_1")) "b1" else if ((secret == "browser_2")) "b2" else if ((secret == "browser_3")) "b3" else if ((secret == "browser_4")) "b4" else if ((secret == "browser_5")) "b5" else "b6"
   
   // 認可リクエストごとの Cookie の値から、照合に使う識別子を求める
   // Quint 向けの抽象で置換 (具体定義は DSL に保持)
@@ -602,6 +612,17 @@ module session {
     | RequestState_Failed(_) => Result_Started_Refusal_Err(Refusal_NotPending)
   }
   
+  // ログインと新規登録で、ログイン状態の Cookie の値を替えられるか判定する。移し先が今の値と異なり、移し先にログインが無いときだけ替えられる
+  // 制約 session/login-cookie/renewed-value: 替えた後の値は、今の値と異なる
+  //   出典: owasp-asvs/session/renew-on-authentication OWASP Application Security Verification Standard 7.2.4 (語なし)
+  //   出典: saniwa/request/renew-login-cookie 設計判断
+  // 制約 session/login-cookie/unused-value: 替えた後の値は、どのアカウントのログインも持たない
+  //   出典: saniwa/request/renew-login-cookie 設計判断
+  pure def renewable(current: BrowserId, renewed: BrowserId, sessions: (BrowserId -> (AccountId -> int))): bool = ((renewed != current) and (if (sessions.keys().contains(renewed)) (sessions.get(renewed).keys().size() == 0) else true))
+  
+  // ログイン状態を、今の値から新しい値に移す。新しい値は session を持ち、今の値は空になる
+  pure def renewSessions(sessions: (BrowserId -> (AccountId -> int)), current: BrowserId, renewed: BrowserId, session: (AccountId -> int)): (BrowserId -> (AccountId -> int)) = sessions.put(current, Map()).put(renewed, session)
+  
   // リダイレクトで返すエラーを、error パラメーターの値にする
   // 制約 session/http/authorization-error-code: 認可応答の error は、規格が定める1つのコードとする
   //   出典: rfc6749/error-response/error-code RFC 6749 4.1.2.1 (REQUIRED)
@@ -725,6 +746,29 @@ module session {
   // 認可リクエストの開始の応答を決める。secret には、この開始のために作ったリクエストの Cookie の値を渡し、開始を呼び直すときは同じ値を渡す。requestCookie が Some のときだけ、組み込むアプリケーションはその値を Cookie に保存させる
   pure def startResponse(request: Option_AuthRequest, secret: RequestSecret, context: Context, now: int, issued: Option_AuthorizationCode, refusal: Option_Refusal): StartResponse = { page: authorizationResponse({ request: request, presented: Option_RequestBindingId_Some(requestBindingOf(secret)), context: context, now: now, issued: issued, refusal: refusal }), requestCookie: requestCookieOf(request, secret) }
   
+  // ログインと新規登録の応答に含める、ログイン状態の Cookie の値を決める。リクエストの Cookie の値が一致し、新しい値のログイン状態に対象のアカウントがあれば、操作を適用しなかった呼び直しでも値を返す
+  // 制約 session/response/no-login-cookie-without-request: リクエストが無ければ、ログイン状態の Cookie の値を返さない
+  //   出典: saniwa/response/login-cookie 設計判断
+  // 制約 session/response/login-cookie-request: ログイン状態の Cookie の値は、リクエストの Cookie の値が一致する呼び出しにだけ返す
+  //   出典: saniwa/response/login-cookie 設計判断
+  // 制約 session/response/login-cookie-signed-in: ログイン状態の Cookie の値は、その値のログイン状態に対象のアカウントがあるときだけ返す
+  //   出典: saniwa/response/login-cookie 設計判断
+  pure def loginCookieOf(request: Option_AuthRequest, presented: Option_RequestBindingId, renewedSession: (AccountId -> int), account: AccountId, secret: BrowserSecret): Option_BrowserSecret = match request {
+    | Option_AuthRequest_Some(req) => if ((originMatches(presented, req) and renewedSession.keys().contains(account))) Option_BrowserSecret_Some(secret) else Option_BrowserSecret_None
+    | Option_AuthRequest_None => Option_BrowserSecret_None
+  }
+  
+  // ログインと新規登録の応答を決める。context には今の Cookie のログイン状態を渡し、secret には、この操作のために作ったログイン状態の Cookie の値を渡す。呼び直すときは同じ値を渡す。renewedSession には、その値のログイン状態を渡す。loginCookie が Some のときだけ、組み込むアプリケーションはその値を Cookie に保存させる。このとき画面は、新しい値のログイン状態で決める
+  // 制約 session/response/login-cookie-screen: ログイン状態の Cookie の値を返すときは、新しい値のログイン状態で画面を決め、返さないときは、今の値のログイン状態で決める
+  //   出典: saniwa/response/login-cookie 設計判断
+  pure def signInResponse(request: Option_AuthRequest, presented: Option_RequestBindingId, context: Context, renewedSession: (AccountId -> int), account: AccountId, secret: BrowserSecret, now: int, refusal: Option_Refusal): SignInResponse = {
+    val loginCookie = loginCookieOf(request, presented, renewedSession, account, secret)
+    { page: authorizationResponse({ request: request, presented: presented, context: match loginCookie {
+      | Option_BrowserSecret_Some(_) => context.with("session", renewedSession)
+      | Option_BrowserSecret_None => context
+    }, now: now, issued: Option_AuthorizationCode_None, refusal: refusal }), loginCookie: loginCookie }
+  }
+  
   var accounts: Set[AccountId]
   var sessions: (BrowserId -> (AccountId -> int))
   var consents: Set[Consent]
@@ -733,6 +777,7 @@ module session {
   var clock: int
   var settings: OpSettings
   var submissions: (RequestId -> StartParams)
+  var renewedCookies: Set[RenewedCookie]
   var browserJar: Option_BrowserId
   var browserRequestJar: (RequestId -> RequestBindingId)
   var browserTabs: (TabId -> TabState)
@@ -750,6 +795,7 @@ module session {
       clock' = 0,
       settings' = { pkce: pkce },
       submissions' = Map(),
+      renewedCookies' = Set(),
       browserJar' = initialCookie,
       browserRequestJar' = Map(),
       browserTabs' = tabIds.mapBy(tab => TabState_Unopened),
@@ -775,7 +821,10 @@ module session {
     nondet malformed = malformedChoices.oneOf()
     val request = { cookie: browserJar, query: { client: client, redirectUri: uri, prompt: raw, maxAge: maxAge, idTokenHint: hint, codeChallenge: challenge, challengeMethod: challengeMethod, responseType: responseType, scope: scope, requestObject: requestObject, malformed: malformed } }
     nondet rid = requestIds.exclude(requests.keys()).oneOf()
-    nondet browserId = browserIds.oneOf()
+    val browserId = match request.cookie {
+      | Option_BrowserId_Some(held) => held
+      | Option_BrowserId_None => startBrowsersOfTabs.get(rid)
+    }
     nondet authorizationCode = codeValues.oneOf()
     val requestSecret = requestSecretsOfTabs.get(rid)
     val codeId = codeIdOf(authorizationCode)
@@ -804,8 +853,8 @@ module session {
     all {
       (browserTabs.get(tab) == TabState_Unopened),
       match request.cookie {
-        | Option_BrowserId_Some(held) => (browserId == held)
-        | Option_BrowserId_None => ((sessions.get(browserId).keys().size() == 0) and submissions.keys().forall(earlier => (submissions.get(earlier).browser != browserId)))
+        | Option_BrowserId_Some(_) => true
+        | Option_BrowserId_None => (((sessions.get(browserId).keys().size() == 0) and submissions.keys().forall(earlier => (submissions.get(earlier).browser != browserId))) and renewedCookies.forall(renewal => ((renewal.previous != browserId) and (renewal.renewed != browserId))))
       },
       match started.request.state {
         | RequestState_Pending(_) => true
@@ -824,6 +873,7 @@ module session {
           consents' = consents,
           clock' = clock,
           settings' = settings,
+          renewedCookies' = renewedCookies,
           browserJar' = browserJar,
           browserRequestJar' = browserRequestJar,
         }
@@ -835,6 +885,7 @@ module session {
           codes' = codes,
           clock' = clock,
           settings' = settings,
+          renewedCookies' = renewedCookies,
           browserJar' = browserJar,
           browserRequestJar' = browserRequestJar,
         }
@@ -871,6 +922,7 @@ module session {
           clock' = clock,
           settings' = settings,
           submissions' = submissions,
+          renewedCookies' = renewedCookies,
         }
         | TabState_Unopened => all {
           false,
@@ -882,6 +934,7 @@ module session {
           clock' = clock,
           settings' = settings,
           submissions' = submissions,
+          renewedCookies' = renewedCookies,
           browserJar' = browserJar,
           browserRequestJar' = browserRequestJar,
           browserTabs' = browserTabs,
@@ -896,6 +949,7 @@ module session {
           clock' = clock,
           settings' = settings,
           submissions' = submissions,
+          renewedCookies' = renewedCookies,
           browserJar' = browserJar,
           browserRequestJar' = browserRequestJar,
           browserTabs' = browserTabs,
@@ -910,6 +964,7 @@ module session {
           clock' = clock,
           settings' = settings,
           submissions' = submissions,
+          renewedCookies' = renewedCookies,
           browserJar' = browserJar,
           browserRequestJar' = browserRequestJar,
           browserTabs' = browserTabs,
@@ -924,6 +979,7 @@ module session {
           clock' = clock,
           settings' = settings,
           submissions' = submissions,
+          renewedCookies' = renewedCookies,
           browserJar' = browserJar,
           browserRequestJar' = browserRequestJar,
           browserTabs' = browserTabs,
@@ -938,6 +994,7 @@ module session {
           clock' = clock,
           settings' = settings,
           submissions' = submissions,
+          renewedCookies' = renewedCookies,
           browserJar' = browserJar,
           browserRequestJar' = browserRequestJar,
           browserTabs' = browserTabs,
@@ -966,30 +1023,29 @@ module session {
       | Option_BrowserId_Some(held) => Set(held)
       | Option_BrowserId_None => Set()
     }).oneOf()
-    nondet account = accountIds.oneOf()
+    nondet account = userAccounts.oneOf()
     val request = { cookie: cookie, requestCookie: if (browserRequestJar.keys().contains(screen.request)) Option_RequestBindingId_Some(browserRequestJar.get(screen.request)) else Option_RequestBindingId_None, request: screen.request, account: account }
+    nondet renewal = loginSecretsOfRenewals.keys().filter(index => (index == renewedCookies.size())).oneOf()
+    val browserSecret = loginSecretsOfRenewals.get(renewal)
     val req = requests.get(request.request)
     val ctx = { accounts: accounts, session: if (sessions.keys().contains(request.cookie)) sessions.get(request.cookie) else Map(), consents: consents }
+    val renewed = browserIdOf(browserSecret)
     val outcome = loginAccount(req, request.requestCookie, request.account, ctx, clock)
-    val response = { setCookie: Option_BrowserId_None, requestCookie: Option_RequestBindingId_None, request: request.request, display: match outcome {
-      | Result_Advance_Refusal_Ok(advance) => match authorizationResponse({ request: Option_AuthRequest_Some(advance.request), presented: request.requestCookie, context: advance.context, now: clock, issued: Option_AuthorizationCode_None, refusal: Option_Refusal_None }) {
-          | AuthorizationResponse_Interact(page) => Display_Prompted(page)
-          | AuthorizationResponse_Complete => Display_CompletionAsked
-          | AuthorizationResponse_Redirect(redirect) => match redirect.result {
-              | AuthorizationResult_CodeIssued(_) => Display_CodeDelivered
-              | AuthorizationResult_ErrorReturned(_) => Display_ErrorDelivered
-            }
-          | AuthorizationResponse_ShowError(errorPage) => Display_ErrorShown(errorPage.reason)
+    val signedIn = match outcome {
+      | Result_Advance_Refusal_Ok(advance) => signInResponse(Option_AuthRequest_Some(advance.request), request.requestCookie, advance.context, advance.context.session, request.account, browserSecret, clock, Option_Refusal_None)
+      | Result_Advance_Refusal_Err(refusal) => signInResponse(Option_AuthRequest_Some(req), request.requestCookie, ctx, { accounts: accounts, session: if (sessions.keys().contains(renewed)) sessions.get(renewed) else Map(), consents: consents }.session, request.account, browserSecret, clock, Option_Refusal_Some(refusal))
+    }
+    val response = { setCookie: match signedIn.loginCookie {
+      | Option_BrowserSecret_Some(issuedLoginCookie) => Option_BrowserId_Some(browserIdOf(issuedLoginCookie))
+      | Option_BrowserSecret_None => Option_BrowserId_None
+    }, requestCookie: Option_RequestBindingId_None, request: request.request, display: match signedIn.page {
+      | AuthorizationResponse_Interact(page) => Display_Prompted(page)
+      | AuthorizationResponse_Complete => Display_CompletionAsked
+      | AuthorizationResponse_Redirect(redirect) => match redirect.result {
+          | AuthorizationResult_CodeIssued(_) => Display_CodeDelivered
+          | AuthorizationResult_ErrorReturned(_) => Display_ErrorDelivered
         }
-      | Result_Advance_Refusal_Err(refusal) => match authorizationResponse({ request: Option_AuthRequest_Some(req), presented: request.requestCookie, context: { accounts: accounts, session: if (sessions.keys().contains(request.cookie)) sessions.get(request.cookie) else Map(), consents: consents }, now: clock, issued: Option_AuthorizationCode_None, refusal: Option_Refusal_Some(refusal) }) {
-          | AuthorizationResponse_Interact(page) => Display_Prompted(page)
-          | AuthorizationResponse_Complete => Display_CompletionAsked
-          | AuthorizationResponse_Redirect(redirect) => match redirect.result {
-              | AuthorizationResult_CodeIssued(_) => Display_CodeDelivered
-              | AuthorizationResult_ErrorReturned(_) => Display_ErrorDelivered
-            }
-          | AuthorizationResponse_ShowError(errorPage) => Display_ErrorShown(errorPage.reason)
-        }
+      | AuthorizationResponse_ShowError(errorPage) => Display_ErrorShown(errorPage.reason)
     } }
     all {
       match outcome {
@@ -999,10 +1055,12 @@ module session {
             | RequestState_Issued(_) => true
             | RequestState_Failed(_) => false
           },
+          renewable(request.cookie, renewed, sessions),
           requests' = requests.put(request.request, advance.request),
-          sessions' = sessions.put(request.cookie, advance.context.session),
+          sessions' = renewSessions(sessions, request.cookie, renewed, advance.context.session),
           consents' = advance.context.consents,
           accounts' = advance.context.accounts,
+          renewedCookies' = renewedCookies.union(Set({ previous: request.cookie, renewed: renewed })),
           browserTabs' = browserTabs.put(tab, TabState_Awaiting(response)),
           codes' = codes,
           clock' = clock,
@@ -1021,6 +1079,7 @@ module session {
           clock' = clock,
           settings' = settings,
           submissions' = submissions,
+          renewedCookies' = renewedCookies,
           browserJar' = browserJar,
           browserRequestJar' = browserRequestJar,
         }
@@ -1098,6 +1157,7 @@ module session {
           clock' = clock,
           settings' = settings,
           submissions' = submissions,
+          renewedCookies' = renewedCookies,
           browserJar' = browserJar,
           browserRequestJar' = browserRequestJar,
         }
@@ -1111,6 +1171,7 @@ module session {
           clock' = clock,
           settings' = settings,
           submissions' = submissions,
+          renewedCookies' = renewedCookies,
           browserJar' = browserJar,
           browserRequestJar' = browserRequestJar,
         }
@@ -1177,6 +1238,7 @@ module session {
               clock' = clock,
               settings' = settings,
               submissions' = submissions,
+              renewedCookies' = renewedCookies,
               browserJar' = browserJar,
               browserRequestJar' = browserRequestJar,
             }
@@ -1191,6 +1253,7 @@ module session {
               clock' = clock,
               settings' = settings,
               submissions' = submissions,
+              renewedCookies' = renewedCookies,
               browserJar' = browserJar,
               browserRequestJar' = browserRequestJar,
             }
@@ -1206,6 +1269,7 @@ module session {
           clock' = clock,
           settings' = settings,
           submissions' = submissions,
+          renewedCookies' = renewedCookies,
           browserJar' = browserJar,
           browserRequestJar' = browserRequestJar,
         }

@@ -3,7 +3,7 @@ package saniwa.session;
 
 import java.util.Objects;
 
-public record RegisterActionRefused(Refusal error, AuthorizationResponse response) {
+public record RegisterActionRefused(Refusal error, SignInResponse response) {
   public RegisterActionRefused {
     Objects.requireNonNull(error, "error");
     Objects.requireNonNull(response, "response");
@@ -13,7 +13,7 @@ public record RegisterActionRefused(Refusal error, AuthorizationResponse respons
     return new RegisterActionRefused(error, response);
   }
 
-  public RegisterActionRefused withResponse(AuthorizationResponse response) {
+  public RegisterActionRefused withResponse(SignInResponse response) {
     return new RegisterActionRefused(error, response);
   }
 }
