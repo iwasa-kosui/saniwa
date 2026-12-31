@@ -1475,34 +1475,6 @@ public final class SessionProvider {
     };
   }
 
-  /** 認可リクエストの状態から、ブラウザに返す応答を決める。操作待ちなら、画面を出すことを求める。issued には、この操作で発行した認可コードを渡す */
-  public AuthorizationResponse authorizationResponse(AuthRequest req, Option<AuthorizationCode> issued) {
-    Valid.all(req, issued);
-    // session/http/authorization-response: 操作待ちなら画面を求め、コードを発行したか失敗したら、その結果をブラウザに返す
-    return switch (req.state()) {
-      case RequestState.Pending(var pending) -> new AuthorizationResponse.Interact(pending);
-      case RequestState.Issued(var codeId) -> switch (issued) {
-        case Option.Some(var code) -> {
-          // session/http/issued-code: 返す認可コードは、このリクエストに発行したものに限る
-          if (codeIdOf(code).equals(codeId)) {
-            yield new AuthorizationResponse.Redirect(redirectOf(req, new AuthorizationResult.CodeIssued(code)));
-          }
-          yield new AuthorizationResponse.ShowError(errorPage(PageReason.ALREADY_COMPLETED));
-        }
-        // session/http/already-completed: 発行した操作の応答でなければ、認可コードを返さず、完了したことを示す
-        case Option.None() -> new AuthorizationResponse.ShowError(errorPage(PageReason.ALREADY_COMPLETED));
-      };
-      case RequestState.Failed(var failure) -> switch (failure) {
-        // session/http/redirect-error: 宛先を検証した後の失敗は、エラーをリダイレクトで返す
-        case Failure.Redirected(var error) -> new AuthorizationResponse.Redirect(
-          redirectOf(req, new AuthorizationResult.ErrorReturned(errorCodeOf(error)))
-        );
-        // session/http/no-redirect: 宛先を信頼できない失敗は、リダイレクトせずに返す
-        case Failure.NotRedirected(var reason) -> new AuthorizationResponse.ShowError(errorPage(pageReasonOf(reason)));
-      };
-    };
-  }
-
   /** トークンリクエストのパラメーターとクライアントの認証を確かめ、コードの交換の入力にする */
   public Result<TokenRequest, TokenError> checkTokenRequest(TokenParams params) {
     Valid.all(params);
@@ -1729,6 +1701,84 @@ public final class SessionProvider {
     Valid.all(lifetime);
     // session/config/access-token-lifetime: アクセストークンの有効期間は、1秒以上1時間以下とする
     return lifetime.seconds() > 0L && lifetime.seconds() <= 3600L;
+  }
+
+  /** 次に必要な操作の画面に、表示に必要な値だけを渡す */
+  public Screen interactionScreen(Operation operation, AuthRequest req, PendingState pending, Context ctx) {
+    Valid.all(operation, req, pending, ctx);
+    // session/response/screen-values: 画面には、操作の種類ごとに、表示に必要な値だけを渡す
+    return switch (operation) {
+      case CREATE -> new Screen.Create();
+      case SELECT_ACCOUNT -> new Screen.SelectAccount(ctx.session().keys());
+      case LOGIN -> new Screen.Login(
+        soleCandidate(candidates(req.idTokenHint(), pending.selected(), ctx.session().keys()))
+      );
+      case CONSENT -> new Screen.Consent(
+        new ConsentScreen(
+          soleCandidate(candidates(req.idTokenHint(), pending.selected(), ctx.session().keys())),
+          req.scopes()
+        )
+      );
+    };
+  }
+
+  /** 失敗したリクエストの応答を決める */
+  public AuthorizationResponse failureResponse(AuthRequest req, Failure failure) {
+    Valid.all(req, failure);
+    return switch (failure) {
+      // session/http/redirect-error: 宛先を検証した後の失敗は、エラーをリダイレクトで返す
+      case Failure.Redirected(var error) -> new AuthorizationResponse.Redirect(
+        redirectOf(req, new AuthorizationResult.ErrorReturned(errorCodeOf(error)))
+      );
+      // session/http/no-redirect: 宛先を信頼できない失敗は、リダイレクトせずに返す
+      case Failure.NotRedirected(var reason) -> new AuthorizationResponse.ShowError(errorPage(pageReasonOf(reason)));
+    };
+  }
+
+  /** 認可リクエストの状態と、操作したブラウザから、ブラウザに返す応答を決める。request には、識別子に対応するリクエストが無ければ None を渡す。issued には、この操作で発行した認可コードを渡し、refusal には、この操作を拒否した理由を渡す */
+  public AuthorizationResponse authorizationResponse(AuthorizationResponseInput input) {
+    Valid.all(input);
+    return switch (input.request()) {
+      case Option.Some(var req) -> {
+        // session/response/same-browser: リクエストの状態に応じた応答は、開始元のブラウザにだけ返し、ほかのブラウザには固定の画面を返す
+        if (originMatches(input.actor(), req)) {
+          // session/http/authorization-response: 操作待ちなら次の手順を求め、コードを発行したか失敗したら、その結果をブラウザに返す
+          yield switch (req.state()) {
+            // session/response/next-step: 操作待ちなら、次に必要な操作の画面を返し、必要な操作が済んでいれば、発行の完了を求める
+            case RequestState.Pending(var pending) -> switch (nextOperation(
+              req,
+              pending,
+              input.context(),
+              input.now()
+            )) {
+              case Decision.NeedsOperation(var needed) -> new AuthorizationResponse.Interact(
+                new InteractionPage(
+                  req.client(),
+                  interactionScreen(needed, req, pending, input.context()),
+                  input.refusal()
+                )
+              );
+              case Decision.Ready(var ignored) -> new AuthorizationResponse.Complete();
+            };
+            case RequestState.Issued(var codeId) -> switch (input.issued()) {
+              case Option.Some(var code) -> {
+                // session/http/issued-code: 返す認可コードは、このリクエストに発行したものに限る
+                if (codeIdOf(code).equals(codeId)) {
+                  yield new AuthorizationResponse.Redirect(redirectOf(req, new AuthorizationResult.CodeIssued(code)));
+                }
+                yield new AuthorizationResponse.ShowError(errorPage(PageReason.ALREADY_COMPLETED));
+              }
+              // session/http/already-completed: 発行した操作の応答でなければ、認可コードを返さず、完了したことを示す
+              case Option.None() -> new AuthorizationResponse.ShowError(errorPage(PageReason.ALREADY_COMPLETED));
+            };
+            case RequestState.Failed(var failure) -> failureResponse(req, failure);
+          };
+        }
+        yield new AuthorizationResponse.ShowError(errorPage(PageReason.UNKNOWN_REQUEST));
+      }
+      // session/response/unknown-request: 存在しないリクエストの識別子には、固定の画面を返す
+      case Option.None() -> new AuthorizationResponse.ShowError(errorPage(PageReason.UNKNOWN_REQUEST));
+    };
   }
 
   /** 利用者のブラウザが認可リクエストを開始する。不正な client_id、redirect_uri、prompt を含む */

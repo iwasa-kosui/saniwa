@@ -1,7 +1,7 @@
 module session {
   // 検査範囲 authorizationResponses: 認可エンドポイントの応答とメタデータ。操作待ち、コードの発行、リダイレクトで返す失敗、リダイレクトしない失敗と、state の有無を組み合わせる。深さは1とする
   // 対象: 不変条件 authorizationResponseBound。到達確認 なし
-  // 影響錐の縮約で除いた状態変数: accounts、tokens、events、cancellations、grants、replayed、knownCodes、knownTokens、attackerGrants、clientLogins、browserJar、browserTabs、attackerKnownCookies、attackerCompletedCookies
+  // 影響錐の縮約で除いた状態変数: accounts、tokens、events、cancellations、grants、replayed、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、browserJar、browserTabs、attackerKnownCookies、attackerCompletedCookies
   type AccountId = str
   type BrowserId = str
   type ClientId = str
@@ -17,12 +17,13 @@ module session {
   type RedirectError = | RedirectError_InvalidRequest | RedirectError_LoginRequired | RedirectError_AccountSelectionRequired | RedirectError_ConsentRequired | RedirectError_AccessDenied | RedirectError_UnsupportedResponseType | RedirectError_InvalidScope | RedirectError_RequestNotSupported | RedirectError_RequestUriNotSupported
   type NoRedirectReason = | NoRedirectReason_UnknownClient | NoRedirectReason_MismatchedRedirectUri
   type PromptError = | PromptError_UnknownValue
+  type Refusal = | Refusal_WrongBrowser | Refusal_NotPending | Refusal_NotNextOperation | Refusal_NotLoggedIn | Refusal_UnknownAccount | Refusal_AlreadyRegistered | Refusal_AccountMismatch
   type Failure = | Failure_Redirected(RedirectError) | Failure_NotRedirected(NoRedirectReason)
   type Authentication = { account: AccountId, at: int }
   type PendingState = { selected: Option_AccountId, done: Set[Operation], authenticated: Option_Authentication }
   type RequestState = | RequestState_Pending(PendingState) | RequestState_Issued(CodeId) | RequestState_Failed(Failure)
   type Consent = { account: AccountId, client: ClientId, scope: ScopeToken }
-  type AuthRequest = { client: ClientId, redirectUri: RedirectUri, scopes: Set[ScopeToken], prompts: Set[Prompt], maxAge: Option_Duration, idTokenHint: Option_AccountId, clientState: Option_ClientState, state: RequestState }
+  type AuthRequest = { browser: BrowserId, client: ClientId, redirectUri: RedirectUri, scopes: Set[ScopeToken], prompts: Set[Prompt], maxAge: Option_Duration, idTokenHint: Option_AccountId, clientState: Option_ClientState, state: RequestState }
   type StartParams = { browser: BrowserId, client: ClientId, redirectUri: RedirectUri, prompt: PromptParam, maxAge: Option_Duration, idTokenHint: Option_AccountId, codeChallenge: Option_CodeChallenge, challengeMethod: ChallengeMethodParam, clientState: Option_ClientState, responseType: ResponseTypeParam, scope: ScopeParam, requestObject: RequestObjectUse, malformed: bool }
   type Code = { present: bool }
   type Context = { session: (AccountId -> int), consents: Set[Consent] }
@@ -54,12 +55,17 @@ module session {
   type AuthorizationResult = | AuthorizationResult_CodeIssued(AuthorizationCode) | AuthorizationResult_ErrorReturned(ErrorCode)
   type AuthorizationRedirect = { status: int, destination: RedirectUri, result: AuthorizationResult, clientState: Option_ClientState, issuer: ServerUri }
   type ErrorPage = { status: int, reason: PageReason }
-  type AuthorizationResponse = | AuthorizationResponse_Interact(PendingState) | AuthorizationResponse_Redirect(AuthorizationRedirect) | AuthorizationResponse_ShowError(ErrorPage)
   type AuthorizationCode = str
   type SecretDigest = str
-  type PageReason = | PageReason_UnknownClient | PageReason_MismatchedRedirectUri | PageReason_AlreadyCompleted
+  type PageReason = | PageReason_UnknownClient | PageReason_MismatchedRedirectUri | PageReason_AlreadyCompleted | PageReason_UnknownRequest
+  type ConsentScreen = { scopes: Set[ScopeToken] }
+  type Screen = | Screen_Create | Screen_SelectAccount(Set[AccountId]) | Screen_Login(Option_AccountId) | Screen_Consent(ConsentScreen)
+  type InteractionPage = { client: ClientId, screen: Screen, refusal: Option_Refusal }
+  type AuthorizationResponse = | AuthorizationResponse_Interact(InteractionPage) | AuthorizationResponse_Complete | AuthorizationResponse_Redirect(AuthorizationRedirect) | AuthorizationResponse_ShowError(ErrorPage)
+  type AuthorizationResponseInput = { request: Option_AuthRequest, actor: BrowserId, context: Context, now: int, issued: Option_AuthorizationCode, refusal: Option_Refusal }
   type Option_AccountId = | Option_AccountId_Some(AccountId) | Option_AccountId_None
   type Option_ApplicationType = | Option_ApplicationType_Some(ApplicationType) | Option_ApplicationType_None
+  type Option_AuthRequest = | Option_AuthRequest_Some(AuthRequest) | Option_AuthRequest_None
   type Option_Authentication = | Option_Authentication_Some(Authentication) | Option_Authentication_None
   type Option_AuthorizationCode = | Option_AuthorizationCode_Some(AuthorizationCode) | Option_AuthorizationCode_None
   type Option_ClientState = | Option_ClientState_Some(ClientState) | Option_ClientState_None
@@ -69,6 +75,7 @@ module session {
   type Option_Duration = | Option_Duration_Some(Duration) | Option_Duration_None
   type Option_NoRedirectReason = | Option_NoRedirectReason_Some(NoRedirectReason) | Option_NoRedirectReason_None
   type Option_RedirectError = | Option_RedirectError_Some(RedirectError) | Option_RedirectError_None
+  type Option_Refusal = | Option_Refusal_Some(Refusal) | Option_Refusal_None
   type Option_UriFragment = | Option_UriFragment_Some(UriFragment) | Option_UriFragment_None
   type Option_UriQuery = | Option_UriQuery_Some(UriQuery) | Option_UriQuery_None
   type Option_UriUserinfo = | Option_UriUserinfo_Some(UriUserinfo) | Option_UriUserinfo_None
@@ -83,7 +90,7 @@ module session {
   pure val supportedScopes: Set[ScopeToken] = Set("scope_token_openid", "scope_token_profile", "scope_token_email", "scope_token_address", "scope_token_phone")
   pure val redirectStatus: int = 303
   pure val badRequestStatus: int = 400
-  pure val browserIds: Set[BrowserId] = Set("b1")
+  pure val browserIds: Set[BrowserId] = Set("b1", "b2")
   pure val clientCandidates: Set[ClientId] = Set("c1", "cx")
   pure val requestIds: Set[RequestId] = Set("q1")
   pure val codeValues: Set[AuthorizationCode] = Set("code_1", "code_2")
@@ -445,13 +452,13 @@ module session {
   // 制約 session/start/authorization-outcome: 認可の結果を、リクエストの状態に対応づける
   //   出典: saniwa/request/authorization-outcome 設計判断
   pure def startRequest(params: StartParams, ctx: Context, now: int, codeId: CodeId, settings: OpSettings): Started = match checkDestination(params.client, params.redirectUri) {
-    | Option_NoRedirectReason_Some(reason) => { request: { client: params.client, redirectUri: params.redirectUri, scopes: requestedScopes(params.scope), prompts: Set(), maxAge: params.maxAge, idTokenHint: params.idTokenHint, clientState: params.clientState, state: RequestState_Failed(Failure_NotRedirected(reason)) }, code: Option_Code_None }
+    | Option_NoRedirectReason_Some(reason) => { request: { browser: params.browser, client: params.client, redirectUri: params.redirectUri, scopes: requestedScopes(params.scope), prompts: Set(), maxAge: params.maxAge, idTokenHint: params.idTokenHint, clientState: params.clientState, state: RequestState_Failed(Failure_NotRedirected(reason)) }, code: Option_Code_None }
     | Option_NoRedirectReason_None => match parameterError(params) {
-        | Option_RedirectError_Some(error) => { request: { client: params.client, redirectUri: params.redirectUri, scopes: requestedScopes(params.scope), prompts: Set(), maxAge: params.maxAge, idTokenHint: params.idTokenHint, clientState: params.clientState, state: RequestState_Failed(Failure_Redirected(error)) }, code: Option_Code_None }
+        | Option_RedirectError_Some(error) => { request: { browser: params.browser, client: params.client, redirectUri: params.redirectUri, scopes: requestedScopes(params.scope), prompts: Set(), maxAge: params.maxAge, idTokenHint: params.idTokenHint, clientState: params.clientState, state: RequestState_Failed(Failure_Redirected(error)) }, code: Option_Code_None }
         | Option_RedirectError_None => match parsePrompt(params.prompt) {
-            | Result_Set_Prompt_PromptError_Err(_) => { request: { client: params.client, redirectUri: params.redirectUri, scopes: requestedScopes(params.scope), prompts: Set(), maxAge: params.maxAge, idTokenHint: params.idTokenHint, clientState: params.clientState, state: RequestState_Failed(Failure_Redirected(RedirectError_InvalidRequest)) }, code: Option_Code_None }
-            | Result_Set_Prompt_PromptError_Ok(prompts) => if (hasPromptConflict(prompts)) { request: { client: params.client, redirectUri: params.redirectUri, scopes: requestedScopes(params.scope), prompts: prompts, maxAge: params.maxAge, idTokenHint: params.idTokenHint, clientState: params.clientState, state: RequestState_Failed(Failure_Redirected(RedirectError_InvalidRequest)) }, code: Option_Code_None } else if (((params.codeChallenge == Option_CodeChallenge_None) and pkceRequired(settings, registeredClients.get(params.client).authentication))) { request: { client: params.client, redirectUri: params.redirectUri, scopes: requestedScopes(params.scope), prompts: prompts, maxAge: params.maxAge, idTokenHint: params.idTokenHint, clientState: params.clientState, state: RequestState_Failed(Failure_Redirected(RedirectError_InvalidRequest)) }, code: Option_Code_None } else {
-                val base = { client: params.client, redirectUri: params.redirectUri, scopes: requestedScopes(params.scope), prompts: prompts, maxAge: params.maxAge, idTokenHint: params.idTokenHint, clientState: params.clientState, state: RequestState_Pending(initialPending) }
+            | Result_Set_Prompt_PromptError_Err(_) => { request: { browser: params.browser, client: params.client, redirectUri: params.redirectUri, scopes: requestedScopes(params.scope), prompts: Set(), maxAge: params.maxAge, idTokenHint: params.idTokenHint, clientState: params.clientState, state: RequestState_Failed(Failure_Redirected(RedirectError_InvalidRequest)) }, code: Option_Code_None }
+            | Result_Set_Prompt_PromptError_Ok(prompts) => if (hasPromptConflict(prompts)) { request: { browser: params.browser, client: params.client, redirectUri: params.redirectUri, scopes: requestedScopes(params.scope), prompts: prompts, maxAge: params.maxAge, idTokenHint: params.idTokenHint, clientState: params.clientState, state: RequestState_Failed(Failure_Redirected(RedirectError_InvalidRequest)) }, code: Option_Code_None } else if (((params.codeChallenge == Option_CodeChallenge_None) and pkceRequired(settings, registeredClients.get(params.client).authentication))) { request: { browser: params.browser, client: params.client, redirectUri: params.redirectUri, scopes: requestedScopes(params.scope), prompts: prompts, maxAge: params.maxAge, idTokenHint: params.idTokenHint, clientState: params.clientState, state: RequestState_Failed(Failure_Redirected(RedirectError_InvalidRequest)) }, code: Option_Code_None } else {
+                val base = { browser: params.browser, client: params.client, redirectUri: params.redirectUri, scopes: requestedScopes(params.scope), prompts: prompts, maxAge: params.maxAge, idTokenHint: params.idTokenHint, clientState: params.clientState, state: RequestState_Pending(initialPending) }
                 match authorize(base, initialPending, ctx, now) {
                   | Authorization_Waiting(pending) => { request: base.with("state", RequestState_Pending(pending)), code: Option_Code_None }
                   | Authorization_Granted(code) => { request: base.with("state", RequestState_Issued(codeId)), code: Option_Code_Some(code) }
@@ -461,6 +468,11 @@ module session {
           }
       }
   }
+  
+  // 操作したブラウザがリクエストを開始したブラウザか判定する
+  // 制約 session/request/same-browser: 操作は、リクエストを開始したブラウザからだけ受け付ける
+  //   出典: saniwa/request/same-browser 設計判断
+  pure def originMatches(actor: BrowserId, req: AuthRequest): bool = (actor == req.browser)
   
   // コードの発行を検査用の履歴として記録する。発行時点でログインしていたかと、リクエスト内の認証の時刻も記録する
   pure def issuanceOf(request: RequestId, actor: BrowserId, code: Code, codeId: CodeId, session: (AccountId -> int), now: int, authenticated: Option_Authentication): Issuance = { request: request, code: codeId }
@@ -506,30 +518,57 @@ module session {
     | NoRedirectReason_MismatchedRedirectUri => PageReason_MismatchedRedirectUri
   }
   
-  // 認可リクエストの状態から、ブラウザに返す応答を決める。操作待ちなら、画面を出すことを求める。issued には、この操作で発行した認可コードを渡す
-  // 制約 session/http/authorization-response: 操作待ちなら画面を求め、コードを発行したか失敗したら、その結果をブラウザに返す
-  //   出典: saniwa/response/as-data 設計判断
-  // 制約 session/http/already-completed: 発行した操作の応答でなければ、認可コードを返さず、完了したことを示す
-  //   出典: saniwa/response/code-once 設計判断
-  //   出典: saniwa/storage/digest-only 設計判断
-  // 制約 session/http/issued-code: 返す認可コードは、このリクエストに発行したものに限る
-  //   出典: saniwa/response/code-once 設計判断
+  // 次に必要な操作の画面に、表示に必要な値だけを渡す
+  // 制約 session/response/screen-values: 画面には、操作の種類ごとに、表示に必要な値だけを渡す
+  //   出典: saniwa/response/next-step 設計判断
+  pure def interactionScreen(operation: Operation, req: AuthRequest, pending: PendingState, ctx: Context): Screen = match operation {
+    | Operation_Create => Screen_Create
+    | Operation_SelectAccount => Screen_SelectAccount(ctx.session.keys())
+    | Operation_Login => Screen_Login(soleCandidate(candidates(req.idTokenHint, pending.selected, ctx.session.keys())))
+    | Operation_Consent => Screen_Consent({ scopes: req.scopes })
+  }
+  
+  // 失敗したリクエストの応答を決める
   // 制約 session/http/redirect-error: 宛先を検証した後の失敗は、エラーをリダイレクトで返す
   //   出典: rfc6749/error-response/error-code RFC 6749 4.1.2.1 (REQUIRED)
   //   出典: saniwa/response/as-data 設計判断
   // 制約 session/http/no-redirect: 宛先を信頼できない失敗は、リダイレクトせずに返す
   //   出典: rfc6749/redirect-error/no-automatic-redirect RFC 6749 4.1.2.1 (MUST NOT)
   //   出典: saniwa/response/error-page 設計判断
-  pure def authorizationResponse(req: AuthRequest, issued: Option_AuthorizationCode): AuthorizationResponse = match req.state {
-    | RequestState_Pending(pending) => AuthorizationResponse_Interact(pending)
-    | RequestState_Issued(codeId) => match issued {
-        | Option_AuthorizationCode_Some(code) => if ((codeIdOf(code) == codeId)) AuthorizationResponse_Redirect(redirectOf(req, AuthorizationResult_CodeIssued(code))) else AuthorizationResponse_ShowError(errorPage(PageReason_AlreadyCompleted))
-        | Option_AuthorizationCode_None => AuthorizationResponse_ShowError(errorPage(PageReason_AlreadyCompleted))
-      }
-    | RequestState_Failed(failure) => match failure {
-        | Failure_Redirected(error) => AuthorizationResponse_Redirect(redirectOf(req, AuthorizationResult_ErrorReturned(errorCodeOf(error))))
-        | Failure_NotRedirected(reason) => AuthorizationResponse_ShowError(errorPage(pageReasonOf(reason)))
-      }
+  pure def failureResponse(req: AuthRequest, failure: Failure): AuthorizationResponse = match failure {
+    | Failure_Redirected(error) => AuthorizationResponse_Redirect(redirectOf(req, AuthorizationResult_ErrorReturned(errorCodeOf(error))))
+    | Failure_NotRedirected(reason) => AuthorizationResponse_ShowError(errorPage(pageReasonOf(reason)))
+  }
+  
+  // 認可リクエストの状態と、操作したブラウザから、ブラウザに返す応答を決める。request には、識別子に対応するリクエストが無ければ None を渡す。issued には、この操作で発行した認可コードを渡し、refusal には、この操作を拒否した理由を渡す
+  // 制約 session/response/unknown-request: 存在しないリクエストの識別子には、固定の画面を返す
+  //   出典: saniwa/response/other-browser 設計判断
+  // 制約 session/response/same-browser: リクエストの状態に応じた応答は、開始元のブラウザにだけ返し、ほかのブラウザには固定の画面を返す
+  //   出典: saniwa/request/same-browser 設計判断
+  //   出典: saniwa/response/other-browser 設計判断
+  // 制約 session/http/authorization-response: 操作待ちなら次の手順を求め、コードを発行したか失敗したら、その結果をブラウザに返す
+  //   出典: saniwa/response/as-data 設計判断
+  // 制約 session/response/next-step: 操作待ちなら、次に必要な操作の画面を返し、必要な操作が済んでいれば、発行の完了を求める
+  //   出典: saniwa/response/next-step 設計判断
+  //   出典: saniwa/operation/order 設計判断
+  // 制約 session/http/already-completed: 発行した操作の応答でなければ、認可コードを返さず、完了したことを示す
+  //   出典: saniwa/response/code-once 設計判断
+  //   出典: saniwa/storage/digest-only 設計判断
+  // 制約 session/http/issued-code: 返す認可コードは、このリクエストに発行したものに限る
+  //   出典: saniwa/response/code-once 設計判断
+  pure def authorizationResponse(input: AuthorizationResponseInput): AuthorizationResponse = match input.request {
+    | Option_AuthRequest_Some(req) => if (originMatches(input.actor, req)) match req.state {
+        | RequestState_Pending(pending) => match nextOperation(req, pending, input.context, input.now) {
+            | Decision_NeedsOperation(needed) => AuthorizationResponse_Interact({ client: req.client, screen: interactionScreen(needed, req, pending, input.context), refusal: input.refusal })
+            | Decision_Ready(_) => AuthorizationResponse_Complete
+          }
+        | RequestState_Issued(codeId) => match input.issued {
+            | Option_AuthorizationCode_Some(code) => if ((codeIdOf(code) == codeId)) AuthorizationResponse_Redirect(redirectOf(req, AuthorizationResult_CodeIssued(code))) else AuthorizationResponse_ShowError(errorPage(PageReason_AlreadyCompleted))
+            | Option_AuthorizationCode_None => AuthorizationResponse_ShowError(errorPage(PageReason_AlreadyCompleted))
+          }
+        | RequestState_Failed(failure) => failureResponse(req, failure)
+      } else AuthorizationResponse_ShowError(errorPage(PageReason_UnknownRequest))
+    | Option_AuthRequest_None => AuthorizationResponse_ShowError(errorPage(PageReason_UnknownRequest))
   }
   
   var sessions: (BrowserId -> (AccountId -> int))
@@ -609,7 +648,7 @@ module session {
     startRequestAction,
   }
   
-  // 制約 session/invariant/authorization-response: リダイレクトの応答は、登録と一致した宛先に HTTP 303 で返し、発行者と、リクエストと同じ state と、コードかエラーの一方を持つ。返すコードは、そのリクエストに発行したものである。宛先を信頼できない失敗は、リダイレクトしない
+  // 制約 session/invariant/authorization-response: 開始元のブラウザへの応答は、操作待ちなら次に必要な操作の画面か発行の完了の要求である。リダイレクトの応答は、登録と一致した宛先に HTTP 303 で返し、発行者と、リクエストと同じ state と、コードかエラーの一方を持つ。返すコードは、そのリクエストに発行したものである。宛先を信頼できない失敗は、リダイレクトしない
   //   出典: rfc6749/authorization-response/state RFC 6749 4.1.2 (REQUIRED)
   //   出典: rfc6749/error-response/error-code RFC 6749 4.1.2.1 (REQUIRED)
   //   出典: rfc6749/redirect-error/no-automatic-redirect RFC 6749 4.1.2.1 (MUST NOT)
@@ -620,8 +659,29 @@ module session {
   //   出典: saniwa/response/error-page 設計判断
   //   出典: saniwa/response/as-data 設計判断
   //   出典: saniwa/response/code-once 設計判断
-  val authorizationResponseBound = requests.keys().forall(request => codeValues.map(issuedValue => Option_AuthorizationCode_Some(issuedValue)).union(Set(Option_AuthorizationCode_None)).forall(issuedCode => match authorizationResponse(requests.get(request), issuedCode) {
-    | AuthorizationResponse_Interact(waiting) => (requests.get(request).state == RequestState_Pending(waiting))
+  //   出典: saniwa/response/next-step 設計判断
+  val authorizationResponseBound = requests.keys().forall(request => codeValues.map(issuedValue => Option_AuthorizationCode_Some(issuedValue)).union(Set(Option_AuthorizationCode_None)).forall(issuedCode => Set(Option_Refusal_None, Option_Refusal_Some(Refusal_WrongBrowser), Option_Refusal_Some(Refusal_NotPending), Option_Refusal_Some(Refusal_NotNextOperation), Option_Refusal_Some(Refusal_NotLoggedIn), Option_Refusal_Some(Refusal_UnknownAccount), Option_Refusal_Some(Refusal_AlreadyRegistered), Option_Refusal_Some(Refusal_AccountMismatch)).forall(refused => match authorizationResponse({ request: Option_AuthRequest_Some(requests.get(request)), actor: requests.get(request).browser, context: { session: if (sessions.keys().contains(requests.get(request).browser)) sessions.get(requests.get(request).browser) else Map(), consents: consents }, now: clock, issued: issuedCode, refusal: refused }) {
+    | AuthorizationResponse_Interact(page) => (((page.client == submissions.get(request).client) and (page.refusal == refused)) and (match requests.get(request).state {
+        | RequestState_Pending(waiting) => match page.screen {
+            | Screen_Create => (nextOperation(requests.get(request), waiting, { session: if (sessions.keys().contains(requests.get(request).browser)) sessions.get(requests.get(request).browser) else Map(), consents: consents }, clock) == Decision_NeedsOperation(Operation_Create))
+            | Screen_SelectAccount(offered) => ((nextOperation(requests.get(request), waiting, { session: if (sessions.keys().contains(requests.get(request).browser)) sessions.get(requests.get(request).browser) else Map(), consents: consents }, clock) == Decision_NeedsOperation(Operation_SelectAccount)) and (offered == sessions.get(requests.get(request).browser).keys()))
+            | Screen_Login(target) => ((nextOperation(requests.get(request), waiting, { session: if (sessions.keys().contains(requests.get(request).browser)) sessions.get(requests.get(request).browser) else Map(), consents: consents }, clock) == Decision_NeedsOperation(Operation_Login)) and (match waiting.selected {
+                | Option_AccountId_Some(chosen) => (target == Option_AccountId_Some(chosen))
+                | Option_AccountId_None => true
+              }))
+            | Screen_Consent(asked) => ((nextOperation(requests.get(request), waiting, { session: if (sessions.keys().contains(requests.get(request).browser)) sessions.get(requests.get(request).browser) else Map(), consents: consents }, clock) == Decision_NeedsOperation(Operation_Consent)) and (asked.scopes == requests.get(request).scopes))
+          }
+        | RequestState_Issued(_) => false
+        | RequestState_Failed(_) => false
+      }))
+    | AuthorizationResponse_Complete => match requests.get(request).state {
+        | RequestState_Pending(waiting) => match nextOperation(requests.get(request), waiting, { session: if (sessions.keys().contains(requests.get(request).browser)) sessions.get(requests.get(request).browser) else Map(), consents: consents }, clock) {
+            | Decision_NeedsOperation(_) => false
+            | Decision_Ready(_) => true
+          }
+        | RequestState_Issued(_) => false
+        | RequestState_Failed(_) => false
+      }
     | AuthorizationResponse_Redirect(redirect) => (((((redirect.destination == submissions.get(request).redirectUri) and (redirect.status == 303)) and (redirect.clientState == submissions.get(request).clientState)) and (redirect.issuer == issuer)) and (match redirect.result {
         | AuthorizationResult_CodeIssued(issued) => (issuances.exists(issuance => ((issuance.request == request) and (issuance.code == codeIdOf(issued)))) and (issuedCode == Option_AuthorizationCode_Some(issued)))
         | AuthorizationResult_ErrorReturned(returned) => ((((((((((requests.get(request).state == RequestState_Failed(Failure_Redirected(RedirectError_InvalidRequest))) and (returned == "error_invalid_request")) or ((requests.get(request).state == RequestState_Failed(Failure_Redirected(RedirectError_LoginRequired))) and (returned == "error_login_required"))) or ((requests.get(request).state == RequestState_Failed(Failure_Redirected(RedirectError_AccountSelectionRequired))) and (returned == "error_account_selection_required"))) or ((requests.get(request).state == RequestState_Failed(Failure_Redirected(RedirectError_ConsentRequired))) and (returned == "error_consent_required"))) or ((requests.get(request).state == RequestState_Failed(Failure_Redirected(RedirectError_AccessDenied))) and (returned == "error_access_denied"))) or ((requests.get(request).state == RequestState_Failed(Failure_Redirected(RedirectError_UnsupportedResponseType))) and (returned == "error_unsupported_response_type"))) or ((requests.get(request).state == RequestState_Failed(Failure_Redirected(RedirectError_InvalidScope))) and (returned == "error_invalid_scope"))) or ((requests.get(request).state == RequestState_Failed(Failure_Redirected(RedirectError_RequestNotSupported))) and (returned == "error_request_not_supported"))) or ((requests.get(request).state == RequestState_Failed(Failure_Redirected(RedirectError_RequestUriNotSupported))) and (returned == "error_request_uri_not_supported")))
@@ -637,7 +697,7 @@ module session {
             | Failure_NotRedirected(reason) => (((page.reason == PageReason_UnknownClient) == (reason == NoRedirectReason_UnknownClient)) and (page.reason != PageReason_AlreadyCompleted))
           }
       }))
-  }))
+  })))
   
   val allInvariants = and {
     authorizationResponseBound,

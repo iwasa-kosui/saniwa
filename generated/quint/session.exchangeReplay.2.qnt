@@ -1,7 +1,7 @@
 module session {
   // 検査範囲 exchangeReplay: コードの再提示と失効。使用済みコードの再提示を拒否し、発行先のクライアントが再提示したときだけ、発行済みのトークンを失効させる。被害者のクライアントが交換した後に、別のクライアントが認証に成功して提示しても、トークンを失効させない
   // 対象: 不変条件 replayRevokesTokens、revokedOnlyByAuthenticated、revokedOnlyByIssuedClient。到達確認 reachReplayRevoked、reachForeignReplayKept
-  // 影響錐の縮約で除いた状態変数: accounts、events、cancellations、issuances、grants、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、browserJar、browserTabs、attackerKnownCookies、attackerCompletedCookies
+  // 影響錐の縮約で除いた状態変数: accounts、events、cancellations、issuances、grants、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、browserJar、browserTabs、attackerKnownCookies、attackerCompletedCookies
   type AccountId = str
   type BrowserId = str
   type ClientId = str

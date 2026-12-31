@@ -4,11 +4,13 @@ package saniwa.session;
 import java.util.Objects;
 
 public sealed interface AuthorizationResponse {
-  record Interact(PendingState value) implements AuthorizationResponse {
+  record Interact(InteractionPage value) implements AuthorizationResponse {
     public Interact {
       Objects.requireNonNull(value, "value");
     }
   }
+
+  record Complete() implements AuthorizationResponse {}
 
   record Redirect(AuthorizationRedirect value) implements AuthorizationResponse {
     public Redirect {

@@ -1,7 +1,7 @@
 module session {
   // 検査範囲 promptCreate: prompt=create。そのリクエスト内で新規登録し、登録したアカウントだけにコードを発行する。操作の途中のログアウトと取り消しを含む
-  // 対象: 不変条件 なし。到達確認 reachCancelled、reachLogoutMidway
-  // 影響錐の縮約で除いた状態変数: tokens、events、issuances、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、browserJar、browserTabs、attackerKnownCookies、attackerCompletedCookies
+  // 対象: 不変条件 createPromptHonored、consentRequired、sessionAtIssuance。到達確認 reachCreate
+  // 影響錐の縮約で除いた状態変数: tokens、cancellations、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、browserJar、browserTabs、attackerKnownCookies、attackerCompletedCookies
   type AccountId = str
   type BrowserId = str
   type ClientId = str
@@ -25,13 +25,14 @@ module session {
   type Consent = { account: AccountId, client: ClientId, scope: ScopeToken }
   type AuthRequest = { browser: BrowserId, client: ClientId, scopes: Set[ScopeToken], prompts: Set[Prompt], maxAge: Option_Duration, idTokenHint: Option_AccountId, state: RequestState }
   type StartParams = { browser: BrowserId, client: ClientId, redirectUri: RedirectUri, prompt: PromptParam, maxAge: Option_Duration, idTokenHint: Option_AccountId, codeChallenge: Option_CodeChallenge, challengeMethod: ChallengeMethodParam, responseType: ResponseTypeParam, scope: ScopeParam, requestObject: RequestObjectUse, malformed: bool }
-  type Code = { present: bool }
+  type Code = { account: AccountId }
   type Context = { accounts: Set[AccountId], session: (AccountId -> int), consents: Set[Consent] }
   type Advance = { context: Context, request: AuthRequest }
   type Started = { request: AuthRequest, code: Option_Code }
   type Decision = | Decision_NeedsOperation(Operation) | Decision_Ready(AccountId)
   type Authorization = | Authorization_Waiting(PendingState) | Authorization_Granted(Code) | Authorization_Rejected(Failure)
-  type Cancellation = { request: RequestId, browser: BrowserId }
+  type Event = { kind: Operation, request: RequestId, account: AccountId }
+  type Issuance = { request: RequestId, account: AccountId, hadSession: bool }
   type ApplicationType = | ApplicationType_Web | ApplicationType_Native
   type UriError = | UriError_Unparseable | UriError_PercentEncodedHost | UriError_NotLowercase | UriError_TrailingDotHost | UriError_MissingHost
   type UriScheme = str
@@ -429,7 +430,7 @@ module session {
   //   出典: oidc-core/authenticate/prompt-none-no-interaction OpenID Connect Core 1.0 3.1.2.3 (MUST NOT)
   //   出典: oidc-core/prompt-none/error-sentence OpenID Connect Core 1.0 3.1.2.1 (語なし)
   pure def authorize(req: AuthRequest, pending: PendingState, ctx: Context, now: int): Authorization = match nextOperation(req, pending, ctx, now) {
-    | Decision_Ready(account) => Authorization_Granted({ present: true })
+    | Decision_Ready(account) => Authorization_Granted({ account: account })
     | Decision_NeedsOperation(operation) => if (req.prompts.contains(Prompt_None)) Authorization_Rejected(Failure_Redirected(errorFor(operation))) else Authorization_Waiting(pending)
   }
   
@@ -568,13 +569,41 @@ module session {
   // ブラウザのログインセッションからアカウントを外す
   pure def logoutAccount(session: (AccountId -> int), account: AccountId): (AccountId -> int) = session.keys().exclude(Set(account)).mapBy(kept => session.get(kept))
   
+  // リクエストの状態から完了した操作の集合を取り出す
+  pure def doneOf(state: RequestState): Set[Operation] = match state {
+    | RequestState_Pending(pending) => pending.done
+    | RequestState_Issued(_) => Set()
+    | RequestState_Failed(_) => Set()
+  }
+  
+  // リクエストの状態から、リクエスト内の認証の記録を取り出す
+  pure def authenticatedOf(state: RequestState): Option_Authentication = match state {
+    | RequestState_Pending(pending) => pending.authenticated
+    | RequestState_Issued(_) => Option_Authentication_None
+    | RequestState_Failed(_) => Option_Authentication_None
+  }
+  
+  // 操作の前後の差から、起きた操作の事実を検査用の履歴として作る。ログインの事実には、操作の前に max_age を超えた認証があったかも記録する
+  pure def eventsOf(request: RequestId, actor: BrowserId, before: AuthRequest, after: AuthRequest, session: (AccountId -> int), now: int): Set[Event] = match after.state {
+    | RequestState_Pending(pending) => match pending.selected {
+        | Option_AccountId_Some(account) => pending.done.exclude(doneOf(before.state)).map(operation => { kind: operation, request: request, account: account })
+        | Option_AccountId_None => Set()
+      }
+    | RequestState_Issued(_) => Set()
+    | RequestState_Failed(_) => Set()
+  }
+  
+  // コードの発行を検査用の履歴として記録する。発行時点でログインしていたかと、リクエスト内の認証の時刻も記録する
+  pure def issuanceOf(request: RequestId, actor: BrowserId, code: Code, codeId: CodeId, session: (AccountId -> int), now: int, authenticated: Option_Authentication): Issuance = { request: request, account: code.account, hadSession: session.keys().contains(code.account) }
+  
   var accounts: Set[AccountId]
   var sessions: (BrowserId -> (AccountId -> int))
   var consents: Set[Consent]
   var requests: (RequestId -> AuthRequest)
   var codes: (CodeId -> Code)
   var clock: int
-  var cancellations: Set[Cancellation]
+  var events: Set[Event]
+  var issuances: Set[Issuance]
   var settings: OpSettings
   
   action init = {
@@ -587,7 +616,8 @@ module session {
       requests' = Map(),
       codes' = Map(),
       clock' = 0,
-      cancellations' = Set(),
+      events' = Set(),
+      issuances' = Set(),
       settings' = { pkce: pkce },
     }
   }
@@ -602,7 +632,8 @@ module session {
       consents' = consents,
       requests' = requests,
       codes' = codes,
-      cancellations' = cancellations,
+      events' = events,
+      issuances' = issuances,
       settings' = settings,
     }
   }
@@ -636,11 +667,12 @@ module session {
         | Option_Code_Some(code) => all {
           not(codes.keys().contains(codeId)),
           codes' = codes.put(codeId, code),
+          issuances' = issuances.union(Set(issuanceOf(rid, submitted.browser, code, codeId, ctx.session, clock, Option_Authentication_None))),
           accounts' = accounts,
           sessions' = sessions,
           consents' = consents,
           clock' = clock,
-          cancellations' = cancellations,
+          events' = events,
           settings' = settings,
         }
         | Option_Code_None => all {
@@ -649,7 +681,8 @@ module session {
           consents' = consents,
           codes' = codes,
           clock' = clock,
-          cancellations' = cancellations,
+          events' = events,
+          issuances' = issuances,
           settings' = settings,
         }
       },
@@ -670,9 +703,10 @@ module session {
           sessions' = sessions.put(req.browser, advance.context.session),
           consents' = advance.context.consents,
           accounts' = advance.context.accounts,
+          events' = events.union(eventsOf(rid, actor, req, advance.request, if (sessions.keys().contains(req.browser)) sessions.get(req.browser) else Map(), clock)),
           codes' = codes,
           clock' = clock,
-          cancellations' = cancellations,
+          issuances' = issuances,
           settings' = settings,
         }
         | Result_Advance_Refusal_Err(_) => all {
@@ -683,7 +717,8 @@ module session {
           requests' = requests,
           codes' = codes,
           clock' = clock,
-          cancellations' = cancellations,
+          events' = events,
+          issuances' = issuances,
           settings' = settings,
         }
       },
@@ -703,9 +738,10 @@ module session {
           sessions' = sessions.put(req.browser, advance.context.session),
           consents' = advance.context.consents,
           accounts' = advance.context.accounts,
+          events' = events.union(eventsOf(rid, actor, req, advance.request, if (sessions.keys().contains(req.browser)) sessions.get(req.browser) else Map(), clock)),
           codes' = codes,
           clock' = clock,
-          cancellations' = cancellations,
+          issuances' = issuances,
           settings' = settings,
         }
         | Result_Advance_Refusal_Err(_) => all {
@@ -716,7 +752,8 @@ module session {
           requests' = requests,
           codes' = codes,
           clock' = clock,
-          cancellations' = cancellations,
+          events' = events,
+          issuances' = issuances,
           settings' = settings,
         }
       },
@@ -737,9 +774,10 @@ module session {
           sessions' = sessions.put(req.browser, advance.context.session),
           consents' = advance.context.consents,
           accounts' = advance.context.accounts,
+          events' = events.union(eventsOf(rid, actor, req, advance.request, if (sessions.keys().contains(req.browser)) sessions.get(req.browser) else Map(), clock)),
           codes' = codes,
           clock' = clock,
-          cancellations' = cancellations,
+          issuances' = issuances,
           settings' = settings,
         }
         | Result_Advance_Refusal_Err(_) => all {
@@ -750,7 +788,8 @@ module session {
           requests' = requests,
           codes' = codes,
           clock' = clock,
-          cancellations' = cancellations,
+          events' = events,
+          issuances' = issuances,
           settings' = settings,
         }
       },
@@ -766,12 +805,13 @@ module session {
       match cancelRequest(req, actor) {
         | Result_AuthRequest_Refusal_Ok(cancelled) => all {
           requests' = requests.put(rid, cancelled),
-          cancellations' = cancellations.union(Set({ request: rid, browser: actor })),
           accounts' = accounts,
           sessions' = sessions,
           consents' = consents,
           codes' = codes,
           clock' = clock,
+          events' = events,
+          issuances' = issuances,
           settings' = settings,
         }
         | Result_AuthRequest_Refusal_Err(_) => all {
@@ -782,7 +822,8 @@ module session {
           requests' = requests,
           codes' = codes,
           clock' = clock,
-          cancellations' = cancellations,
+          events' = events,
+          issuances' = issuances,
           settings' = settings,
         }
       },
@@ -805,11 +846,12 @@ module session {
               not(codes.keys().contains(codeId)),
               requests' = requests.put(rid, completed.request),
               codes' = codes.put(codeId, code),
+              issuances' = issuances.union(Set(issuanceOf(rid, actor, code, codeId, ctx.session, clock, authenticatedOf(req.state)))),
               accounts' = accounts,
               sessions' = sessions,
               consents' = consents,
               clock' = clock,
-              cancellations' = cancellations,
+              events' = events,
               settings' = settings,
             }
             | Option_Code_None => all {
@@ -820,7 +862,8 @@ module session {
               requests' = requests,
               codes' = codes,
               clock' = clock,
-              cancellations' = cancellations,
+              events' = events,
+              issuances' = issuances,
               settings' = settings,
             }
           },
@@ -833,7 +876,8 @@ module session {
           requests' = requests,
           codes' = codes,
           clock' = clock,
-          cancellations' = cancellations,
+          events' = events,
+          issuances' = issuances,
           settings' = settings,
         }
       },
@@ -852,7 +896,8 @@ module session {
       requests' = requests,
       codes' = codes,
       clock' = clock,
-      cancellations' = cancellations,
+      events' = events,
+      issuances' = issuances,
       settings' = settings,
     }
   }
@@ -868,16 +913,26 @@ module session {
     logoutAction,
   }
   
-  // 操作の取り消しでリクエストが失敗する
-  val reachCancelled = (cancellations.size() > 0)
+  // 制約 session/invariant/consent-required: 必要な同意なしにコードを発行しない。求められた scope のすべてに、発行したアカウントとクライアントの組の同意が記録されている
+  //   出典: saniwa/consent/required-without-record 設計判断
+  val consentRequired = issuances.forall(issuance => requests.get(issuance.request).scopes.forall(scope => consents.contains({ account: issuance.account, client: requests.get(issuance.request).client, scope: scope })))
   
-  // 操作の途中のログアウトで、選択済みのアカウントがログインしていない操作待ちになる
-  val reachLogoutMidway = requests.keys().exists(request => match requests.get(request).state {
-    | RequestState_Pending(pending) => match pending.selected {
-        | Option_AccountId_Some(account) => not(sessions.get(requests.get(request).browser).keys().contains(account))
-        | Option_AccountId_None => false
-      }
-    | RequestState_Issued(_) => false
-    | RequestState_Failed(_) => false
-  })
+  // 制約 session/invariant/create-prompt-honored: prompt=create のとき、そのリクエスト内で登録したアカウント以外にコードを発行しない
+  //   出典: oidc-prompt-create/prompt-create/client-may-request Initiating User Registration via OpenID Connect 1.0 4 (MAY)
+  //   出典: saniwa/prompt-create/registration-authenticates 設計判断
+  val createPromptHonored = issuances.forall(issuance => (requests.get(issuance.request).prompts.contains(Prompt_Create) implies events.exists(event => (((event.kind == Operation_Create) and (event.request == issuance.request)) and (event.account == issuance.account)))))
+  
+  // 制約 session/invariant/session-at-issuance: 発行時点で、対象アカウントが開始元のブラウザにログインしている
+  //   出典: oidc-core/authenticate/attempt-cases OpenID Connect Core 1.0 3.1.2.3 (MUST)
+  //   出典: saniwa/request/logout-midway 設計判断
+  val sessionAtIssuance = issuances.forall(issuance => issuance.hadSession)
+  
+  val allInvariants = and {
+    consentRequired,
+    createPromptHonored,
+    sessionAtIssuance,
+  }
+  
+  // prompt=create でコードを発行できる
+  val reachCreate = issuances.exists(issuance => (requests.get(issuance.request).prompts == Set(Prompt_Create)))
 }

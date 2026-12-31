@@ -1656,42 +1656,6 @@ func (r ErrorPage) WriteKey(key *value.Key) {
 	key.Fields(r.Status, r.Reason)
 }
 
-// AuthorizationResponse は、AuthorizationResponseInteract、AuthorizationResponseRedirect、AuthorizationResponseShowError のどれかである。
-type AuthorizationResponse interface {
-	value.Keyed
-	isAuthorizationResponse()
-}
-
-// AuthorizationResponseInteract は、AuthorizationResponse の構成子である。
-type AuthorizationResponseInteract struct{ Value PendingState }
-
-func (AuthorizationResponseInteract) isAuthorizationResponse() {}
-
-// WriteKey は、値の比較に使う表現を書き出す。
-func (v AuthorizationResponseInteract) WriteKey(key *value.Key) {
-	key.Variant("Interact", v.Value)
-}
-
-// AuthorizationResponseRedirect は、AuthorizationResponse の構成子である。
-type AuthorizationResponseRedirect struct{ Value AuthorizationRedirect }
-
-func (AuthorizationResponseRedirect) isAuthorizationResponse() {}
-
-// WriteKey は、値の比較に使う表現を書き出す。
-func (v AuthorizationResponseRedirect) WriteKey(key *value.Key) {
-	key.Variant("Redirect", v.Value)
-}
-
-// AuthorizationResponseShowError は、AuthorizationResponse の構成子である。
-type AuthorizationResponseShowError struct{ Value ErrorPage }
-
-func (AuthorizationResponseShowError) isAuthorizationResponse() {}
-
-// WriteKey は、値の比較に使う表現を書き出す。
-func (v AuthorizationResponseShowError) WriteKey(key *value.Key) {
-	key.Variant("ShowError", v.Value)
-}
-
 type TokenParams struct {
 	Malformed   bool
 	GrantType   GrantTypeParam
@@ -1993,12 +1957,13 @@ const (
 	PageReasonUnknownClient         PageReason = "UnknownClient"
 	PageReasonMismatchedRedirectUri PageReason = "MismatchedRedirectUri"
 	PageReasonAlreadyCompleted      PageReason = "AlreadyCompleted"
+	PageReasonUnknownRequest        PageReason = "UnknownRequest"
 )
 
 // ParsePageReason は、宣言に無い名前をエラーにする。
 func ParsePageReason(input string) (PageReason, error) {
 	switch parsed := PageReason(input); parsed {
-	case PageReasonUnknownClient, PageReasonMismatchedRedirectUri, PageReasonAlreadyCompleted:
+	case PageReasonUnknownClient, PageReasonMismatchedRedirectUri, PageReasonAlreadyCompleted, PageReasonUnknownRequest:
 		return parsed, nil
 	default:
 		return "", &value.ParseError{Type: "PageReason", Reason: "宣言に無い名前です"}
@@ -2008,11 +1973,138 @@ func ParsePageReason(input string) (PageReason, error) {
 // WriteKey は、値の比較に使う表現を書き出す。
 func (v PageReason) WriteKey(key *value.Key) {
 	switch v {
-	case PageReasonUnknownClient, PageReasonMismatchedRedirectUri, PageReasonAlreadyCompleted:
+	case PageReasonUnknownClient, PageReasonMismatchedRedirectUri, PageReasonAlreadyCompleted, PageReasonUnknownRequest:
 		key.Variant(string(v))
 	default:
 		panic(value.Unexpected(v))
 	}
+}
+
+type ConsentScreen struct {
+	Account value.Option[AccountId]
+	Scopes  value.Set[ScopeToken]
+}
+
+// WriteKey は、値の比較に使う表現を書き出す。
+func (r ConsentScreen) WriteKey(key *value.Key) {
+	key.Fields(r.Account, r.Scopes)
+}
+
+// Screen は、ScreenCreate、ScreenSelectAccount、ScreenLogin、ScreenConsent のどれかである。
+type Screen interface {
+	value.Keyed
+	isScreen()
+}
+
+// ScreenCreate は、Screen の構成子である。
+type ScreenCreate struct{}
+
+func (ScreenCreate) isScreen() {}
+
+// WriteKey は、値の比較に使う表現を書き出す。
+func (ScreenCreate) WriteKey(key *value.Key) {
+	key.Variant("Create")
+}
+
+// ScreenSelectAccount は、Screen の構成子である。
+type ScreenSelectAccount struct{ Value value.Set[AccountId] }
+
+func (ScreenSelectAccount) isScreen() {}
+
+// WriteKey は、値の比較に使う表現を書き出す。
+func (v ScreenSelectAccount) WriteKey(key *value.Key) {
+	key.Variant("SelectAccount", v.Value)
+}
+
+// ScreenLogin は、Screen の構成子である。
+type ScreenLogin struct{ Value value.Option[AccountId] }
+
+func (ScreenLogin) isScreen() {}
+
+// WriteKey は、値の比較に使う表現を書き出す。
+func (v ScreenLogin) WriteKey(key *value.Key) {
+	key.Variant("Login", v.Value)
+}
+
+// ScreenConsent は、Screen の構成子である。
+type ScreenConsent struct{ Value ConsentScreen }
+
+func (ScreenConsent) isScreen() {}
+
+// WriteKey は、値の比較に使う表現を書き出す。
+func (v ScreenConsent) WriteKey(key *value.Key) {
+	key.Variant("Consent", v.Value)
+}
+
+type InteractionPage struct {
+	Client  ClientId
+	Screen  Screen
+	Refusal value.Option[Refusal]
+}
+
+// WriteKey は、値の比較に使う表現を書き出す。
+func (r InteractionPage) WriteKey(key *value.Key) {
+	key.Fields(r.Client, r.Screen, r.Refusal)
+}
+
+// AuthorizationResponse は、AuthorizationResponseInteract、AuthorizationResponseComplete、AuthorizationResponseRedirect、AuthorizationResponseShowError のどれかである。
+type AuthorizationResponse interface {
+	value.Keyed
+	isAuthorizationResponse()
+}
+
+// AuthorizationResponseInteract は、AuthorizationResponse の構成子である。
+type AuthorizationResponseInteract struct{ Value InteractionPage }
+
+func (AuthorizationResponseInteract) isAuthorizationResponse() {}
+
+// WriteKey は、値の比較に使う表現を書き出す。
+func (v AuthorizationResponseInteract) WriteKey(key *value.Key) {
+	key.Variant("Interact", v.Value)
+}
+
+// AuthorizationResponseComplete は、AuthorizationResponse の構成子である。
+type AuthorizationResponseComplete struct{}
+
+func (AuthorizationResponseComplete) isAuthorizationResponse() {}
+
+// WriteKey は、値の比較に使う表現を書き出す。
+func (AuthorizationResponseComplete) WriteKey(key *value.Key) {
+	key.Variant("Complete")
+}
+
+// AuthorizationResponseRedirect は、AuthorizationResponse の構成子である。
+type AuthorizationResponseRedirect struct{ Value AuthorizationRedirect }
+
+func (AuthorizationResponseRedirect) isAuthorizationResponse() {}
+
+// WriteKey は、値の比較に使う表現を書き出す。
+func (v AuthorizationResponseRedirect) WriteKey(key *value.Key) {
+	key.Variant("Redirect", v.Value)
+}
+
+// AuthorizationResponseShowError は、AuthorizationResponse の構成子である。
+type AuthorizationResponseShowError struct{ Value ErrorPage }
+
+func (AuthorizationResponseShowError) isAuthorizationResponse() {}
+
+// WriteKey は、値の比較に使う表現を書き出す。
+func (v AuthorizationResponseShowError) WriteKey(key *value.Key) {
+	key.Variant("ShowError", v.Value)
+}
+
+type AuthorizationResponseInput struct {
+	Request value.Option[AuthRequest]
+	Actor   BrowserId
+	Context Context
+	Now     value.Int
+	Issued  value.Option[AuthorizationCode]
+	Refusal value.Option[Refusal]
+}
+
+// WriteKey は、値の比較に使う表現を書き出す。
+func (r AuthorizationResponseInput) WriteKey(key *value.Key) {
+	key.Fields(r.Request, r.Actor, r.Context, r.Now, r.Issued, r.Refusal)
 }
 
 type BearerError string

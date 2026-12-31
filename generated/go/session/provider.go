@@ -1552,48 +1552,6 @@ func (p *Provider) PageReasonOf(reason NoRedirectReason) PageReason {
 	}
 }
 
-// AuthorizationResponse: 認可リクエストの状態から、ブラウザに返す応答を決める。操作待ちなら、画面を出すことを求める。issued には、この操作で発行した認可コードを渡す
-func (p *Provider) AuthorizationResponse(
-	req AuthRequest,
-	issued value.Option[AuthorizationCode],
-) AuthorizationResponse {
-	// session/http/authorization-response: 操作待ちなら画面を求め、コードを発行したか失敗したら、その結果をブラウザに返す
-	switch state := req.State.(type) {
-	case RequestStatePending:
-		pending := state.Value
-		return AuthorizationResponseInteract{pending}
-	case RequestStateIssued:
-		codeId := state.Value
-		if code, ok := issued.Get(); ok {
-			// session/http/issued-code: 返す認可コードは、このリクエストに発行したものに限る
-			if value.Equal(p.CodeIdOf(code), codeId) {
-				return AuthorizationResponseRedirect{p.RedirectOf(req, AuthorizationResultCodeIssued{code})}
-			}
-			return AuthorizationResponseShowError{p.ErrorPage(PageReasonAlreadyCompleted)}
-		}
-		// session/http/already-completed: 発行した操作の応答でなければ、認可コードを返さず、完了したことを示す
-		return AuthorizationResponseShowError{p.ErrorPage(PageReasonAlreadyCompleted)}
-	case RequestStateFailed:
-		failure := state.Value
-		switch failure2 := failure.(type) {
-		case FailureRedirected:
-			error2 := failure2.Value
-			// session/http/redirect-error: 宛先を検証した後の失敗は、エラーをリダイレクトで返す
-			return AuthorizationResponseRedirect{
-				p.RedirectOf(req, AuthorizationResultErrorReturned{p.ErrorCodeOf(error2)}),
-			}
-		case FailureNotRedirected:
-			reason := failure2.Value
-			// session/http/no-redirect: 宛先を信頼できない失敗は、リダイレクトせずに返す
-			return AuthorizationResponseShowError{p.ErrorPage(p.PageReasonOf(reason))}
-		default:
-			panic(value.Unexpected(failure2))
-		}
-	default:
-		panic(value.Unexpected(state))
-	}
-}
-
 // CheckTokenRequest: トークンリクエストのパラメーターとクライアントの認証を確かめ、コードの交換の入力にする
 func (p *Provider) CheckTokenRequest(params TokenParams) value.Result[TokenRequest, TokenError] {
 	// session/token-request/malformed: 形式の誤り、パラメーターの重複、2つ以上の認証の方法は、invalid_request の失敗にする
@@ -1860,6 +1818,93 @@ func (p *Provider) BearerErrorResponse(error2 BearerError) BearerErrorResponse {
 func (p *Provider) AccessTokenLifetimeAllowed(lifetime Duration) bool {
 	// session/config/access-token-lifetime: アクセストークンの有効期間は、1秒以上1時間以下とする
 	return lifetime.Seconds().Greater(value.IntOf(0)) && lifetime.Seconds().LessOrEqual(value.IntOf(3600))
+}
+
+// InteractionScreen: 次に必要な操作の画面に、表示に必要な値だけを渡す
+func (p *Provider) InteractionScreen(operation Operation, req AuthRequest, pending PendingState, ctx Context) Screen {
+	// session/response/screen-values: 画面には、操作の種類ごとに、表示に必要な値だけを渡す
+	switch operation2 := operation; operation2 {
+	case OperationCreate:
+		return ScreenCreate{}
+	case OperationSelectAccount:
+		return ScreenSelectAccount{ctx.Session.Keys()}
+	case OperationLogin:
+		return ScreenLogin{p.SoleCandidate(p.Candidates(req.IdTokenHint, pending.Selected, ctx.Session.Keys()))}
+	case OperationConsent:
+		return ScreenConsent{
+			ConsentScreen{
+				Account: p.SoleCandidate(p.Candidates(req.IdTokenHint, pending.Selected, ctx.Session.Keys())),
+				Scopes:  req.Scopes,
+			},
+		}
+	default:
+		panic(value.Unexpected(operation2))
+	}
+}
+
+// FailureResponse: 失敗したリクエストの応答を決める
+func (p *Provider) FailureResponse(req AuthRequest, failure Failure) AuthorizationResponse {
+	switch failure2 := failure.(type) {
+	case FailureRedirected:
+		error2 := failure2.Value
+		// session/http/redirect-error: 宛先を検証した後の失敗は、エラーをリダイレクトで返す
+		return AuthorizationResponseRedirect{p.RedirectOf(req, AuthorizationResultErrorReturned{p.ErrorCodeOf(error2)})}
+	case FailureNotRedirected:
+		reason := failure2.Value
+		// session/http/no-redirect: 宛先を信頼できない失敗は、リダイレクトせずに返す
+		return AuthorizationResponseShowError{p.ErrorPage(p.PageReasonOf(reason))}
+	default:
+		panic(value.Unexpected(failure2))
+	}
+}
+
+// AuthorizationResponse: 認可リクエストの状態と、操作したブラウザから、ブラウザに返す応答を決める。request には、識別子に対応するリクエストが無ければ None を渡す。issued には、この操作で発行した認可コードを渡し、refusal には、この操作を拒否した理由を渡す
+func (p *Provider) AuthorizationResponse(input AuthorizationResponseInput) AuthorizationResponse {
+	if req, ok := input.Request.Get(); ok {
+		// session/response/same-browser: リクエストの状態に応じた応答は、開始元のブラウザにだけ返し、ほかのブラウザには固定の画面を返す
+		if p.OriginMatches(input.Actor, req) {
+			// session/http/authorization-response: 操作待ちなら次の手順を求め、コードを発行したか失敗したら、その結果をブラウザに返す
+			switch state := req.State.(type) {
+			case RequestStatePending:
+				pending := state.Value
+				// session/response/next-step: 操作待ちなら、次に必要な操作の画面を返し、必要な操作が済んでいれば、発行の完了を求める
+				switch decision := p.NextOperation(req, pending, input.Context, input.Now).(type) {
+				case DecisionNeedsOperation:
+					needed := decision.Value
+					return AuthorizationResponseInteract{
+						InteractionPage{
+							Client:  req.Client,
+							Screen:  p.InteractionScreen(needed, req, pending, input.Context),
+							Refusal: input.Refusal,
+						},
+					}
+				case DecisionReady:
+					return AuthorizationResponseComplete{}
+				default:
+					panic(value.Unexpected(decision))
+				}
+			case RequestStateIssued:
+				codeId := state.Value
+				if code, ok := input.Issued.Get(); ok {
+					// session/http/issued-code: 返す認可コードは、このリクエストに発行したものに限る
+					if value.Equal(p.CodeIdOf(code), codeId) {
+						return AuthorizationResponseRedirect{p.RedirectOf(req, AuthorizationResultCodeIssued{code})}
+					}
+					return AuthorizationResponseShowError{p.ErrorPage(PageReasonAlreadyCompleted)}
+				}
+				// session/http/already-completed: 発行した操作の応答でなければ、認可コードを返さず、完了したことを示す
+				return AuthorizationResponseShowError{p.ErrorPage(PageReasonAlreadyCompleted)}
+			case RequestStateFailed:
+				failure := state.Value
+				return p.FailureResponse(req, failure)
+			default:
+				panic(value.Unexpected(state))
+			}
+		}
+		return AuthorizationResponseShowError{p.ErrorPage(PageReasonUnknownRequest)}
+	}
+	// session/response/unknown-request: 存在しないリクエストの識別子には、固定の画面を返す
+	return AuthorizationResponseShowError{p.ErrorPage(PageReasonUnknownRequest)}
 }
 
 // StartRequestAction: 利用者のブラウザが認可リクエストを開始する。不正な client_id、redirect_uri、prompt を含む

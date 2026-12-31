@@ -1,7 +1,7 @@
 module session {
   // 検査範囲 promptConsent: prompt=consent。既存の同意があっても、そのリクエスト内で同意する。操作の途中のログアウトと取り消しを含む
-  // 対象: 不変条件 なし。到達確認 reachCancelled、reachLogoutMidway
-  // 影響錐の縮約で除いた状態変数: tokens、events、issuances、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、browserJar、browserTabs、attackerKnownCookies、attackerCompletedCookies
+  // 対象: 不変条件 operationProgresses。到達確認 reachCancelled、reachLogoutMidway
+  // 影響錐の縮約で除いた状態変数: tokens、events、issuances、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、browserJar、browserTabs、attackerKnownCookies、attackerCompletedCookies
   type AccountId = str
   type BrowserId = str
   type ClientId = str
@@ -493,6 +493,22 @@ module session {
   // 操作の結果を反映する。id_token_hint と異なるアカウントなら login_required で失敗にする
   pure def settle(req: AuthRequest, ctx: Context, account: AccountId, done: Set[Operation], authenticated: Option_Authentication): Advance = { context: ctx, request: req.with("state", if (hintMismatch(req.idTokenHint, account)) RequestState_Failed(Failure_Redirected(RedirectError_LoginRequired)) else RequestState_Pending({ selected: Option_AccountId_Some(account), done: done, authenticated: authenticated })) }
   
+  // 認証の記録のうち、指定したアカウントのものだけを残す
+  // 制約 session/max-age/record-of-account: リクエスト内の認証の記録は、対象アカウントのものだけを残す
+  //   出典: saniwa/max-age/reauth-within-request 設計判断
+  pure def authenticationFor(authenticated: Option_Authentication, account: AccountId): Option_Authentication = match authenticated {
+    | Option_Authentication_Some(record) => if ((record.account == account)) Option_Authentication_Some(record) else Option_Authentication_None
+    | Option_Authentication_None => Option_Authentication_None
+  }
+  
+  // ログイン済みのアカウントを選択する。別のアカウントを選び直したら、以前の認証の記録を残さない
+  // 制約 session/select-account/logged-in: 選択できるのは、開始元のブラウザにログイン済みのアカウントだけである
+  //   出典: oidc-core/prompt-select-account/ask OpenID Connect Core 1.0 3.1.2.1 (SHOULD)
+  pure def selectAccount(req: AuthRequest, actor: BrowserId, account: AccountId, ctx: Context, now: int): Result_Advance_Refusal = match acceptOperation(req, actor, ctx, now, Operation_SelectAccount) {
+    | Result_PendingState_Refusal_Err(refusal) => Result_Advance_Refusal_Err(refusal)
+    | Result_PendingState_Refusal_Ok(pending) => if (ctx.session.keys().contains(account)) Result_Advance_Refusal_Ok(settle(req, ctx, account, pending.done.union(Set(Operation_SelectAccount)), authenticationFor(pending.authenticated, account))) else Result_Advance_Refusal_Err(Refusal_NotLoggedIn)
+  }
+  
   // リクエスト内で再認証する。選択済みのアカウントがあればそのアカウントだけが認証できる。認証したアカウントと時刻を記録する
   // 制約 session/login/known-account: 登録済みのアカウントだけが認証できる
   //   出典: saniwa/login/known-account-only 設計判断
@@ -525,6 +541,14 @@ module session {
         | Option_AccountId_Some(account) => Result_Advance_Refusal_Ok(settle(req, ctx.with("consents", ctx.consents.union(req.scopes.map(scope => { account: account, client: req.client, scope: scope }))), account, pending.done.union(Set(Operation_Consent)), pending.authenticated))
         | Option_AccountId_None => Result_Advance_Refusal_Err(Refusal_NotNextOperation)
       }
+  }
+  
+  // アカウントを新規登録し、そのアカウントでログインした状態にする。登録は認証を兼ね、ログインと同じ認証の記録を残す
+  // 制約 session/registration/new-account: 登録済みのアカウントは再登録しない
+  //   出典: saniwa/prompt-create/no-duplicate-account 設計判断
+  pure def registerAccount(req: AuthRequest, actor: BrowserId, account: AccountId, ctx: Context, now: int): Result_Advance_Refusal = match acceptOperation(req, actor, ctx, now, Operation_Create) {
+    | Result_PendingState_Refusal_Err(refusal) => Result_Advance_Refusal_Err(refusal)
+    | Result_PendingState_Refusal_Ok(pending) => if (ctx.accounts.contains(account)) Result_Advance_Refusal_Err(Refusal_AlreadyRegistered) else Result_Advance_Refusal_Ok(settle(req, ctx.with("accounts", ctx.accounts.union(Set(account))).with("session", ctx.session.put(account, now)), account, pending.done.union(Set(Operation_Create, Operation_Login)), Option_Authentication_Some({ account: account, at: now })))
   }
   
   // 利用者が操作を取り消す。access_denied で失敗にする
@@ -823,6 +847,38 @@ module session {
     cancelAction,
     completeAction,
     logoutAction,
+  }
+  
+  // 制約 session/invariant/operation-progress: 操作待ちのリクエストで、次に必要な操作を受け付けられるアカウントで実行すると、必要な操作は後の段階に進むか、完了か失敗になる。必要な操作が済んでいれば、発行を完了できる。登録できるアカウントが残っていない prompt=create は除く
+  //   出典: saniwa/response/next-step 設計判断
+  //   出典: saniwa/operation/order 設計判断
+  val operationProgresses = requests.keys().forall(request => match requests.get(request).state {
+    | RequestState_Pending(waiting) => match nextOperation(requests.get(request), waiting, { accounts: accounts, session: if (sessions.keys().contains(requests.get(request).browser)) sessions.get(requests.get(request).browser) else Map(), consents: consents }, clock) {
+        | Decision_NeedsOperation(needed) => ((accountIds.exists(account => match (if ((needed == Operation_Create)) registerAccount(requests.get(request), requests.get(request).browser, account, { accounts: accounts, session: if (sessions.keys().contains(requests.get(request).browser)) sessions.get(requests.get(request).browser) else Map(), consents: consents }, clock) else if ((needed == Operation_SelectAccount)) selectAccount(requests.get(request), requests.get(request).browser, account, { accounts: accounts, session: if (sessions.keys().contains(requests.get(request).browser)) sessions.get(requests.get(request).browser) else Map(), consents: consents }, clock) else if ((needed == Operation_Login)) loginAccount(requests.get(request), requests.get(request).browser, account, { accounts: accounts, session: if (sessions.keys().contains(requests.get(request).browser)) sessions.get(requests.get(request).browser) else Map(), consents: consents }, clock) else giveConsent(requests.get(request), requests.get(request).browser, { accounts: accounts, session: if (sessions.keys().contains(requests.get(request).browser)) sessions.get(requests.get(request).browser) else Map(), consents: consents }, clock)) {
+            | Result_Advance_Refusal_Ok(_) => true
+            | Result_Advance_Refusal_Err(_) => false
+          }) or ((needed == Operation_Create) and accountIds.forall(registered => accounts.contains(registered)))) and accountIds.forall(account => match (if ((needed == Operation_Create)) registerAccount(requests.get(request), requests.get(request).browser, account, { accounts: accounts, session: if (sessions.keys().contains(requests.get(request).browser)) sessions.get(requests.get(request).browser) else Map(), consents: consents }, clock) else if ((needed == Operation_SelectAccount)) selectAccount(requests.get(request), requests.get(request).browser, account, { accounts: accounts, session: if (sessions.keys().contains(requests.get(request).browser)) sessions.get(requests.get(request).browser) else Map(), consents: consents }, clock) else if ((needed == Operation_Login)) loginAccount(requests.get(request), requests.get(request).browser, account, { accounts: accounts, session: if (sessions.keys().contains(requests.get(request).browser)) sessions.get(requests.get(request).browser) else Map(), consents: consents }, clock) else giveConsent(requests.get(request), requests.get(request).browser, { accounts: accounts, session: if (sessions.keys().contains(requests.get(request).browser)) sessions.get(requests.get(request).browser) else Map(), consents: consents }, clock)) {
+            | Result_Advance_Refusal_Ok(advance) => match advance.request.state {
+                | RequestState_Pending(following) => match nextOperation(advance.request, following, advance.context, clock) {
+                    | Decision_NeedsOperation(subsequent) => ((if ((subsequent == Operation_Create)) 0 else if ((subsequent == Operation_SelectAccount)) 1 else if ((subsequent == Operation_Login)) 2 else 3) > (if ((needed == Operation_Create)) 0 else if ((needed == Operation_SelectAccount)) 1 else if ((needed == Operation_Login)) 2 else 3))
+                    | Decision_Ready(_) => true
+                  }
+                | RequestState_Issued(_) => true
+                | RequestState_Failed(_) => true
+              }
+            | Result_Advance_Refusal_Err(_) => true
+          }))
+        | Decision_Ready(_) => match completeRequest(requests.get(request), requests.get(request).browser, { accounts: accounts, session: if (sessions.keys().contains(requests.get(request).browser)) sessions.get(requests.get(request).browser) else Map(), consents: consents }, clock, "completion") {
+            | Result_Started_Refusal_Ok(_) => true
+            | Result_Started_Refusal_Err(_) => false
+          }
+      }
+    | RequestState_Issued(_) => true
+    | RequestState_Failed(_) => true
+  })
+  
+  val allInvariants = and {
+    operationProgresses,
   }
   
   // 操作の取り消しでリクエストが失敗する

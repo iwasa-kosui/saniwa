@@ -16,6 +16,7 @@ import { invariants, reaches } from "./invariants.ts";
 import { loopbackHosts, redirectUriFindings, registeredClients, registeredClientsAllowed, registrationFindings } from "./redirect-uri.ts";
 import { parameterConsts } from "./parameters.ts";
 import { requirements } from "./requirements.ts";
+import { responseFns, responsePublicFns } from "./response.ts";
 import {
   accessTokenLifetime,
   codeLifetime,
@@ -42,8 +43,8 @@ export const sessionModule = defineModule({
   types: [...allTypes, ...browserTypes],
   externs,
   consts: [codeLifetime, accessTokenLifetime, issuer, idTokenLifetime, registeredClients, loopbackHosts, initialPending, ...parameterConsts, ...claimConsts, ...httpConsts, ...universeConsts, ...browserConsts],
-  fns: ruleFns,
-  publicFns: [registrationFindings, ...httpPublicFns, browserIdOf, tokenIdOf, ...userInfoPublicFns],
+  fns: [...ruleFns, ...responseFns],
+  publicFns: [registrationFindings, ...httpPublicFns, ...responsePublicFns, browserIdOf, tokenIdOf, ...userInfoPublicFns],
   ruleSets: [redirectUriFindings, registrationFindings],
   configRules: [
     configRule(codeLifetime, codeLifetimeAllowed),
@@ -123,6 +124,7 @@ export const reachesWithoutDepth: readonly string[] = [
   "reachAttackerExchange",
   "reachTabCompleted",
   "reachTwoTabsCompleted",
+  "reachRefusedScreen",
   "reachAttackerCompletesAsVictim",
   "reachVictimLoginBesideAttacker",
 ];

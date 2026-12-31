@@ -813,14 +813,6 @@ pub struct ErrorPage {
 
 /// 秘密を含むので、順序とハッシュを持たない
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum AuthorizationResponse {
-    Interact(PendingState),
-    Redirect(AuthorizationRedirect),
-    ShowError(ErrorPage),
-}
-
-/// 秘密を含むので、順序とハッシュを持たない
-#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TokenParams {
     pub malformed: bool,
     pub grant_type: GrantTypeParam,
@@ -969,6 +961,48 @@ pub enum PageReason {
     UnknownClient,
     MismatchedRedirectUri,
     AlreadyCompleted,
+    UnknownRequest,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct ConsentScreen {
+    pub account: Option<AccountId>,
+    pub scopes: Set<ScopeToken>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Screen {
+    Create,
+    SelectAccount(Set<AccountId>),
+    Login(Option<AccountId>),
+    Consent(ConsentScreen),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct InteractionPage {
+    pub client: ClientId,
+    pub screen: Screen,
+    pub refusal: Option<Refusal>,
+}
+
+/// 秘密を含むので、順序とハッシュを持たない
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum AuthorizationResponse {
+    Interact(InteractionPage),
+    Complete,
+    Redirect(AuthorizationRedirect),
+    ShowError(ErrorPage),
+}
+
+/// 秘密を含むので、順序とハッシュを持たない
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AuthorizationResponseInput {
+    pub request: Option<AuthRequest>,
+    pub actor: BrowserId,
+    pub context: Context,
+    pub now: Int,
+    pub issued: Option<AuthorizationCode>,
+    pub refusal: Option<Refusal>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -3027,47 +3061,6 @@ impl<E: Externs> Rules<E> {
         }
     }
 
-    /// 認可リクエストの状態から、ブラウザに返す応答を決める。操作待ちなら、画面を出すことを求める。issued には、この操作で発行した認可コードを渡す
-    #[doc(alias = "authorizationResponse")]
-    pub fn authorization_response(
-        &self,
-        req: &AuthRequest,
-        issued: &Option<AuthorizationCode>,
-    ) -> AuthorizationResponse {
-        // session/http/authorization-response: 操作待ちなら画面を求め、コードを発行したか失敗したら、その結果をブラウザに返す
-        match &req.state {
-            RequestState::Pending(pending) => AuthorizationResponse::Interact(pending.clone()),
-            RequestState::Issued(code_id) => match issued {
-                Some(code) => {
-                    // session/http/issued-code: 返す認可コードは、このリクエストに発行したものに限る
-                    if self.code_id_of(code) == *code_id {
-                        AuthorizationResponse::Redirect(
-                            self.redirect_of(req, &AuthorizationResult::CodeIssued(code.clone())),
-                        )
-                    } else {
-                        AuthorizationResponse::ShowError(self.error_page(PageReason::AlreadyCompleted))
-                    }
-                }
-                None => {
-                    // session/http/already-completed: 発行した操作の応答でなければ、認可コードを返さず、完了したことを示す
-                    AuthorizationResponse::ShowError(self.error_page(PageReason::AlreadyCompleted))
-                }
-            },
-            RequestState::Failed(failure) => match failure {
-                Failure::Redirected(error) => {
-                    // session/http/redirect-error: 宛先を検証した後の失敗は、エラーをリダイレクトで返す
-                    AuthorizationResponse::Redirect(
-                        self.redirect_of(req, &AuthorizationResult::ErrorReturned(self.error_code_of(*error))),
-                    )
-                }
-                Failure::NotRedirected(reason) => {
-                    // session/http/no-redirect: 宛先を信頼できない失敗は、リダイレクトせずに返す
-                    AuthorizationResponse::ShowError(self.error_page(self.page_reason_of(*reason)))
-                }
-            },
-        }
-    }
-
     /// トークンリクエストのパラメーターとクライアントの認証を確かめ、コードの交換の入力にする
     #[doc(alias = "checkTokenRequest")]
     pub fn check_token_request(&self, params: &TokenParams) -> Result<TokenRequest, TokenError> {
@@ -3330,6 +3323,101 @@ impl<E: Externs> Rules<E> {
     pub fn access_token_lifetime_allowed(&self, lifetime: Duration) -> bool {
         // session/config/access-token-lifetime: アクセストークンの有効期間は、1秒以上1時間以下とする
         lifetime.seconds() > Int::new(0) && lifetime.seconds() <= Int::new(3_600)
+    }
+
+    /// 次に必要な操作の画面に、表示に必要な値だけを渡す
+    #[doc(alias = "interactionScreen")]
+    pub fn interaction_screen(
+        &self,
+        operation: Operation,
+        req: &AuthRequest,
+        pending: &PendingState,
+        ctx: &Context,
+    ) -> Screen {
+        // session/response/screen-values: 画面には、操作の種類ごとに、表示に必要な値だけを渡す
+        match operation {
+            Operation::Create => Screen::Create,
+            Operation::SelectAccount => Screen::SelectAccount(ctx.session.keys()),
+            Operation::Login => Screen::Login(self.sole_candidate(&self.candidates(
+                &req.id_token_hint,
+                &pending.selected,
+                &ctx.session.keys(),
+            ))),
+            Operation::Consent => Screen::Consent(ConsentScreen {
+                account: self.sole_candidate(&self.candidates(
+                    &req.id_token_hint,
+                    &pending.selected,
+                    &ctx.session.keys(),
+                )),
+                scopes: req.scopes.clone(),
+            }),
+        }
+    }
+
+    /// 失敗したリクエストの応答を決める
+    #[doc(alias = "failureResponse")]
+    pub fn failure_response(&self, req: &AuthRequest, failure: &Failure) -> AuthorizationResponse {
+        match failure {
+            Failure::Redirected(error) => {
+                // session/http/redirect-error: 宛先を検証した後の失敗は、エラーをリダイレクトで返す
+                AuthorizationResponse::Redirect(
+                    self.redirect_of(req, &AuthorizationResult::ErrorReturned(self.error_code_of(*error))),
+                )
+            }
+            Failure::NotRedirected(reason) => {
+                // session/http/no-redirect: 宛先を信頼できない失敗は、リダイレクトせずに返す
+                AuthorizationResponse::ShowError(self.error_page(self.page_reason_of(*reason)))
+            }
+        }
+    }
+
+    /// 認可リクエストの状態と、操作したブラウザから、ブラウザに返す応答を決める。request には、識別子に対応するリクエストが無ければ None を渡す。issued には、この操作で発行した認可コードを渡し、refusal には、この操作を拒否した理由を渡す
+    #[doc(alias = "authorizationResponse")]
+    pub fn authorization_response(&self, input: &AuthorizationResponseInput) -> AuthorizationResponse {
+        match &input.request {
+            Some(req) => {
+                // session/response/same-browser: リクエストの状態に応じた応答は、開始元のブラウザにだけ返し、ほかのブラウザには固定の画面を返す
+                if self.origin_matches(&input.actor, req) {
+                    // session/http/authorization-response: 操作待ちなら次の手順を求め、コードを発行したか失敗したら、その結果をブラウザに返す
+                    match &req.state {
+                        RequestState::Pending(pending) => {
+                            // session/response/next-step: 操作待ちなら、次に必要な操作の画面を返し、必要な操作が済んでいれば、発行の完了を求める
+                            match self.next_operation(req, pending, &input.context, input.now) {
+                                Decision::NeedsOperation(needed) => AuthorizationResponse::Interact(InteractionPage {
+                                    client: req.client.clone(),
+                                    screen: self.interaction_screen(needed, req, pending, &input.context),
+                                    refusal: input.refusal,
+                                }),
+                                Decision::Ready(_) => AuthorizationResponse::Complete,
+                            }
+                        }
+                        RequestState::Issued(code_id) => match &input.issued {
+                            Some(code) => {
+                                // session/http/issued-code: 返す認可コードは、このリクエストに発行したものに限る
+                                if self.code_id_of(code) == *code_id {
+                                    AuthorizationResponse::Redirect(
+                                        self.redirect_of(req, &AuthorizationResult::CodeIssued(code.clone())),
+                                    )
+                                } else {
+                                    AuthorizationResponse::ShowError(self.error_page(PageReason::AlreadyCompleted))
+                                }
+                            }
+                            None => {
+                                // session/http/already-completed: 発行した操作の応答でなければ、認可コードを返さず、完了したことを示す
+                                AuthorizationResponse::ShowError(self.error_page(PageReason::AlreadyCompleted))
+                            }
+                        },
+                        RequestState::Failed(failure) => self.failure_response(req, failure),
+                    }
+                } else {
+                    AuthorizationResponse::ShowError(self.error_page(PageReason::UnknownRequest))
+                }
+            }
+            None => {
+                // session/response/unknown-request: 存在しないリクエストの識別子には、固定の画面を返す
+                AuthorizationResponse::ShowError(self.error_page(PageReason::UnknownRequest))
+            }
+        }
     }
 
     /// 利用者のブラウザが認可リクエストを開始する。不正な client_id、redirect_uri、prompt を含む

@@ -1,7 +1,7 @@
 {
   "format": "saniwa-trace/3",
   "module": "session",
-  "hash": "sha256:3f4d7e86eea79bc59654856532915273f83b83372d7939fd51556468692d11d9",
+  "hash": "sha256:0e9b1b75cf1781c3810d3809cfbbbe92f3ba4f4cccaf2102a1126aeb32cacce4",
   "documents": [
     {
       "id": "oidc-core",
@@ -3020,10 +3020,13 @@
       ],
       "reaches": [],
       "mutants": [
+        "askCompletionEarly",
         "dropClientState",
+        "hideAccountChoices",
         "redirectUntrusted",
         "redirectWith307",
         "revealIssuedCode",
+        "showLoginForCreate",
         "wrongResponseIssuer"
       ]
     },
@@ -3460,10 +3463,13 @@
       ],
       "reaches": [],
       "mutants": [
+        "askCompletionEarly",
         "dropClientState",
+        "hideAccountChoices",
         "redirectUntrusted",
         "redirectWith307",
         "revealIssuedCode",
+        "showLoginForCreate",
         "wrongResponseIssuer"
       ]
     },
@@ -3741,11 +3747,14 @@
       ],
       "reaches": [],
       "mutants": [
+        "askCompletionEarly",
         "dropClientState",
+        "hideAccountChoices",
         "looseRedirectMatch",
         "redirectUntrusted",
         "redirectWith307",
         "revealIssuedCode",
+        "showLoginForCreate",
         "wrongResponseIssuer"
       ]
     },
@@ -5694,10 +5703,13 @@
       ],
       "reaches": [],
       "mutants": [
+        "askCompletionEarly",
         "dropClientState",
+        "hideAccountChoices",
         "redirectUntrusted",
         "redirectWith307",
         "revealIssuedCode",
+        "showLoginForCreate",
         "wrongResponseIssuer"
       ]
     },
@@ -6404,10 +6416,13 @@
       ],
       "reaches": [],
       "mutants": [
+        "askCompletionEarly",
         "dropClientState",
+        "hideAccountChoices",
         "redirectUntrusted",
         "redirectWith307",
         "revealIssuedCode",
+        "showLoginForCreate",
         "wrongResponseIssuer"
       ]
     },
@@ -6436,10 +6451,13 @@
       ],
       "reaches": [],
       "mutants": [
+        "askCompletionEarly",
         "dropClientState",
+        "hideAccountChoices",
         "redirectUntrusted",
         "redirectWith307",
         "revealIssuedCode",
+        "showLoginForCreate",
         "wrongResponseIssuer"
       ]
     }
@@ -6543,7 +6561,7 @@
     {
       "id": "saniwa/browser/multiple-tabs",
       "title": "利用者が複数のタブで認可を進めても、どのタブでも操作を続けられる",
-      "reason": "利用者は、複数のタブで認可を並行して始めることがある。別のタブの操作や応答のために画面の操作が拒否され、次の行動も示されないと、利用者はそのタブの認可を完了できない。saniwa は、この行き止まりを許さないと決めた。",
+      "reason": "利用者は、複数のタブで認可を並行して始めることがある。別のタブの操作や応答のために画面の操作が拒否され、次の行動も示されないと、利用者はそのタブの認可を完了できない。saniwa は、この行き止まりを許さないと決めた。拒否した操作にも次の画面を返して、行き止まりを避ける (saniwa/response/next-step)。ただし、認可の開始ごとに別の Cookie を発行し、後の応答が先の Cookie を上書きした場合は、先のタブの操作を別のブラウザの操作と区別できないため、固定の画面になる。この行き止まりは解消しておらず、モデル検査の既知の違反として記録する。",
       "relates": [],
       "constraints": [],
       "invariants": [
@@ -7002,9 +7020,12 @@
         "session/operation-order/select-account",
         "session/operation/next-only",
         "session/operation/none-when-ready",
+        "session/response/next-step",
         "session/target/ready-or-login"
       ],
-      "invariants": []
+      "invariants": [
+        "session/invariant/operation-progress"
+      ]
     },
     {
       "id": "saniwa/parameter/absent-not-applied",
@@ -7415,13 +7436,15 @@
     {
       "id": "saniwa/request/same-browser",
       "title": "開始元のブラウザだけが操作できる",
-      "reason": "操作をリクエストを開始したブラウザに限る規定は、確認した節に見当たらない。別のブラウザの操作でリクエストが進まないよう、saniwa が決めた。必要な操作が済んだリクエストの発行の完了も対象にする。リクエストの識別子を知る第三者に、コードを受け取らせないためである。",
+      "reason": "操作をリクエストを開始したブラウザに限る規定は、確認した節に見当たらない。別のブラウザの操作でリクエストが進まないよう、saniwa が決めた。必要な操作が済んだリクエストの発行の完了も対象にする。リクエストの識別子を知る第三者に、コードを受け取らせないためである。別のブラウザには、応答でもリクエストの状態を知らせない (saniwa/response/other-browser)。",
       "relates": [],
       "constraints": [
-        "session/request/same-browser"
+        "session/request/same-browser",
+        "session/response/same-browser"
       ],
       "invariants": [
-        "session/invariant/foreign-browser-denied"
+        "session/invariant/foreign-browser-denied",
+        "session/invariant/foreign-response-fixed"
       ]
     },
     {
@@ -7442,7 +7465,7 @@
     {
       "id": "saniwa/response/code-once",
       "title": "認可コードは、発行した操作の応答で1度だけ返す",
-      "reason": "保存するのはダイジェストだけなので、発行した後に同じコードをもう一度返すことはできない。同時に送られた2つの操作のうち、発行しなかった側には、完了したことを示す画面を返す。",
+      "reason": "保存するのはダイジェストだけなので、発行した後に同じコードをもう一度返すことはできない。同時に送られた2つの操作のうち、発行しなかった側には、完了したことを示す画面を返す。この画面を返すのは、リクエストを開始したブラウザだけである。別のブラウザには、固定の画面を返す (saniwa/response/other-browser)。",
       "relates": [
         "rfc6749/access-token/confidential"
       ],
@@ -7484,6 +7507,33 @@
       ],
       "invariants": [
         "session/invariant/authorization-response"
+      ]
+    },
+    {
+      "id": "saniwa/response/next-step",
+      "title": "ブラウザの操作には、拒否でも次の画面を返す",
+      "reason": "拒否の理由だけを返すと、組み込むアプリケーションは、次に何を表示するかを自分で判断することになる。別のタブの操作で次に必要な操作が変わると、表示中の画面から送った操作は拒否され、利用者はそのタブで先へ進めない。saniwa は、リクエストを開始したブラウザの操作には、拒否した場合でも、状態から決めた次の画面か、発行の完了の要求か、リクエストの結果を返すと決めた。画面に渡すのは、表示に必要な値だけにする。次の画面の操作を受け付けられるアカウントで実行すると、必要な操作が後の段階に進むか、完了か失敗になる。例外は、登録できるアカウントが残っていない prompt=create である。モデル検査で選べるアカウントは2個以下のため、すべてが登録済みの状態に到達する。この状態では、登録の画面から先へ進めず、利用者は操作を取り消すことになる。別のタブの操作や応答が割り込み続ける場合に、認可が必ず完了することまでは保証しない。",
+      "relates": [],
+      "constraints": [
+        "session/response/next-step",
+        "session/response/screen-values"
+      ],
+      "invariants": [
+        "session/invariant/authorization-response",
+        "session/invariant/operation-progress"
+      ]
+    },
+    {
+      "id": "saniwa/response/other-browser",
+      "title": "別のブラウザには、リクエストの状態を知らせない固定の画面を返す",
+      "reason": "リクエストの識別子を知る第三者に、リクエストの状態を知らせないためである。操作したブラウザがリクエストを開始したブラウザでなければ、状態を調べる前に、固定のエラー画面を返す。画面には、状態、アカウント、state、redirect_uri を含めない。存在しない識別子と同じ画面にするため、応答の内容からは、識別子の有無も区別できない。代わりに、Cookie を失った利用者にも、理由を示せない。",
+      "relates": [],
+      "constraints": [
+        "session/response/same-browser",
+        "session/response/unknown-request"
+      ],
+      "invariants": [
+        "session/invariant/foreign-response-fixed"
       ]
     },
     {
@@ -9197,7 +9247,7 @@
     },
     {
       "id": "session/http/authorization-response",
-      "title": "操作待ちなら画面を求め、コードを発行したか失敗したら、その結果をブラウザに返す",
+      "title": "操作待ちなら次の手順を求め、コードを発行したか失敗したら、その結果をブラウザに返す",
       "kind": "match",
       "host": "関数 authorizationResponse",
       "applied": true,
@@ -9301,7 +9351,7 @@
       "id": "session/http/no-redirect",
       "title": "宛先を信頼できない失敗は、リダイレクトせずに返す",
       "kind": "branch",
-      "host": "関数 authorizationResponse",
+      "host": "関数 failureResponse",
       "applied": true,
       "rule": null,
       "basis": [
@@ -9354,7 +9404,7 @@
       "id": "session/http/redirect-error",
       "title": "宛先を検証した後の失敗は、エラーをリダイレクトで返す",
       "kind": "branch",
-      "host": "関数 authorizationResponse",
+      "host": "関数 failureResponse",
       "applied": true,
       "rule": null,
       "basis": [
@@ -11725,6 +11775,70 @@
       ]
     },
     {
+      "id": "session/response/next-step",
+      "title": "操作待ちなら、次に必要な操作の画面を返し、必要な操作が済んでいれば、発行の完了を求める",
+      "kind": "match",
+      "host": "関数 authorizationResponse",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/response/next-step"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/operation/order"
+        }
+      ]
+    },
+    {
+      "id": "session/response/same-browser",
+      "title": "リクエストの状態に応じた応答は、開始元のブラウザにだけ返し、ほかのブラウザには固定の画面を返す",
+      "kind": "condition",
+      "host": "関数 authorizationResponse",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/request/same-browser"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/response/other-browser"
+        }
+      ]
+    },
+    {
+      "id": "session/response/screen-values",
+      "title": "画面には、操作の種類ごとに、表示に必要な値だけを渡す",
+      "kind": "match",
+      "host": "関数 interactionScreen",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/response/next-step"
+        }
+      ]
+    },
+    {
+      "id": "session/response/unknown-request",
+      "title": "存在しないリクエストの識別子には、固定の画面を返す",
+      "kind": "branch",
+      "host": "関数 authorizationResponse",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/response/other-browser"
+        }
+      ]
+    },
+    {
       "id": "session/s256/ascii",
       "title": "code_verifier を ASCII のバイト列にする",
       "kind": "computation",
@@ -12884,7 +12998,7 @@
     {
       "id": "session/invariant/authorization-response",
       "name": "authorizationResponseBound",
-      "title": "リダイレクトの応答は、登録と一致した宛先に HTTP 303 で返し、発行者と、リクエストと同じ state と、コードかエラーの一方を持つ。返すコードは、そのリクエストに発行したものである。宛先を信頼できない失敗は、リダイレクトしない",
+      "title": "開始元のブラウザへの応答は、操作待ちなら次に必要な操作の画面か発行の完了の要求である。リダイレクトの応答は、登録と一致した宛先に HTTP 303 で返し、発行者と、リクエストと同じ state と、コードかエラーの一方を持つ。返すコードは、そのリクエストに発行したものである。宛先を信頼できない失敗は、リダイレクトしない",
       "basis": [
         {
           "kind": "requirement",
@@ -12931,13 +13045,20 @@
         {
           "kind": "decision",
           "id": "saniwa/response/code-once"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/response/next-step"
         }
       ],
       "mutants": [
+        "askCompletionEarly",
         "dropClientState",
+        "hideAccountChoices",
         "redirectUntrusted",
         "redirectWith307",
         "revealIssuedCode",
+        "showLoginForCreate",
         "wrongResponseIssuer"
       ]
     },
@@ -13233,7 +13354,26 @@
       ],
       "mutants": [
         "acceptForeignBrowser",
+        "acceptForeignHintMismatch",
         "completeWithoutOriginCheck"
+      ]
+    },
+    {
+      "id": "session/invariant/foreign-response-fixed",
+      "name": "foreignResponseFixed",
+      "title": "開始元と異なるブラウザと、存在しないリクエストの識別子には、リクエストの状態を含まない同じ固定の画面を返す",
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/request/same-browser"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/response/other-browser"
+        }
+      ],
+      "mutants": [
+        "answerForeignBrowser"
       ]
     },
     {
@@ -13566,16 +13706,13 @@
         }
       ],
       "mutants": [
-        "denyStartingBrowser"
+        "denyStartingBrowser",
+        "refusalWithoutScreen"
       ],
       "knownViolations": [
         {
-          "scope": "tabsSharingCookie",
-          "reason": "別のタブの操作で次に必要な操作が変わると、表示中の画面から送った操作を NotNextOperation で拒否し、拒否の応答に次の行動が無い"
-        },
-        {
           "scope": "tabsWithoutCookie",
-          "reason": "認可の開始ごとに別の Cookie を発行するため、先のタブの操作は、上書きされた Cookie を付けて WrongBrowser になる"
+          "reason": "認可の開始ごとに別の Cookie を発行するため、先のタブの操作は、上書きされた Cookie を付けて WrongBrowser になり、固定の画面になる"
         }
       ]
     },
@@ -13603,6 +13740,25 @@
       ],
       "mutants": [
         "pendingForNone"
+      ]
+    },
+    {
+      "id": "session/invariant/operation-progress",
+      "name": "operationProgresses",
+      "title": "操作待ちのリクエストで、次に必要な操作を受け付けられるアカウントで実行すると、必要な操作は後の段階に進むか、完了か失敗になる。必要な操作が済んでいれば、発行を完了できる。登録できるアカウントが残っていない prompt=create は除く",
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/response/next-step"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/operation/order"
+        }
+      ],
+      "mutants": [
+        "forgetDoneOperations",
+        "forgetSelectedAccount"
       ]
     },
     {
@@ -14136,6 +14292,12 @@
       "summary": "開始元と異なるブラウザの操作も受け付ける"
     },
     {
+      "name": "acceptForeignHintMismatch",
+      "invariant": "foreignBrowserDenied",
+      "invariantId": "session/invariant/foreign-browser-denied",
+      "summary": "id_token_hint と異なるアカウントのログインを、開始元でないブラウザからも受け付ける"
+    },
+    {
       "name": "acceptMalformed",
       "invariant": "unsupportedParametersRejected",
       "invariantId": "session/invariant/unsupported-parameters-rejected",
@@ -14190,6 +14352,18 @@
       "summary": "使用済みコードの再提示を拒否しない"
     },
     {
+      "name": "answerForeignBrowser",
+      "invariant": "foreignResponseFixed",
+      "invariantId": "session/invariant/foreign-response-fixed",
+      "summary": "応答を決めるときに、開始元のブラウザか照合しない"
+    },
+    {
+      "name": "askCompletionEarly",
+      "invariant": "authorizationResponseBound",
+      "invariantId": "session/invariant/authorization-response",
+      "summary": "必要な操作が残っていても、発行の完了を求める"
+    },
+    {
       "name": "authTimeFromExchange",
       "invariant": "idTokenBound",
       "invariantId": "session/invariant/id-token-bound",
@@ -14238,10 +14412,28 @@
       "summary": "コードの交換で、認可リクエストの redirect_uri とポートだけが異なる値を許す"
     },
     {
+      "name": "forgetDoneOperations",
+      "invariant": "operationProgresses",
+      "invariantId": "session/invariant/operation-progress",
+      "summary": "操作が済んだことを記録せず、同じ画面を繰り返す"
+    },
+    {
+      "name": "forgetSelectedAccount",
+      "invariant": "operationProgresses",
+      "invariantId": "session/invariant/operation-progress",
+      "summary": "操作で決まったアカウントを記録せず、選択の画面を繰り返す"
+    },
+    {
       "name": "grantUnrequestedScopes",
       "invariant": "disclosureLimited",
       "invariantId": "session/invariant/disclosure-limited",
       "summary": "求められた scope によらず、対応するすべての scope を与える"
+    },
+    {
+      "name": "hideAccountChoices",
+      "invariant": "authorizationResponseBound",
+      "invariantId": "session/invariant/authorization-response",
+      "summary": "アカウントの選択の画面に、選べるアカウントを渡さない"
     },
     {
       "name": "hideIssuerSupport",
@@ -14400,6 +14592,12 @@
       "summary": "認可応答を HTTP 307 で返す"
     },
     {
+      "name": "refusalWithoutScreen",
+      "invariant": "noStuckTab",
+      "invariantId": "session/invariant/no-stuck-tab",
+      "summary": "操作を拒否した後は、次の画面を返さず、固定の画面を返す"
+    },
+    {
       "name": "registerWebHttp",
       "invariant": "webSecureScheme",
       "invariantId": "session/invariant/web-secure-scheme",
@@ -14434,6 +14632,12 @@
       "invariant": "attackerCookieNeverSignsInVictim",
       "invariantId": "session/invariant/attacker-cookie-without-victim-login",
       "summary": "ブラウザを区別せず、すべての認可リクエストを同じブラウザの識別子に結び付け、どのブラウザの操作も受け付ける"
+    },
+    {
+      "name": "showLoginForCreate",
+      "invariant": "authorizationResponseBound",
+      "invariantId": "session/invariant/authorization-response",
+      "summary": "新規登録の代わりに、ログインの画面を返す"
     },
     {
       "name": "skipClientAuthentication",
