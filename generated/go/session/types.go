@@ -1333,6 +1333,98 @@ func (v ClientCredentialsPostCredentials) WriteKey(key *value.Key) {
 	key.Variant("PostCredentials", v.Value)
 }
 
+type BasicCredential struct {
+	Client ClientId
+	Secret ClientSecret
+}
+
+// WriteKey は、値の比較に使う表現を書き出す。
+func (r BasicCredential) WriteKey(key *value.Key) {
+	key.Fields(r.Client, r.Secret)
+}
+
+// HeaderCredentials は、HeaderCredentialsNoHeader、HeaderCredentialsUnusableHeader、HeaderCredentialsBasicHeader のどれかである。
+type HeaderCredentials interface {
+	value.Keyed
+	isHeaderCredentials()
+}
+
+// HeaderCredentialsNoHeader は、HeaderCredentials の構成子である。
+type HeaderCredentialsNoHeader struct{}
+
+func (HeaderCredentialsNoHeader) isHeaderCredentials() {}
+
+// WriteKey は、値の比較に使う表現を書き出す。
+func (HeaderCredentialsNoHeader) WriteKey(key *value.Key) {
+	key.Variant("NoHeader")
+}
+
+// HeaderCredentialsUnusableHeader は、HeaderCredentials の構成子である。
+type HeaderCredentialsUnusableHeader struct{}
+
+func (HeaderCredentialsUnusableHeader) isHeaderCredentials() {}
+
+// WriteKey は、値の比較に使う表現を書き出す。
+func (HeaderCredentialsUnusableHeader) WriteKey(key *value.Key) {
+	key.Variant("UnusableHeader")
+}
+
+// HeaderCredentialsBasicHeader は、HeaderCredentials の構成子である。
+type HeaderCredentialsBasicHeader struct{ Value BasicCredential }
+
+func (HeaderCredentialsBasicHeader) isHeaderCredentials() {}
+
+// WriteKey は、値の比較に使う表現を書き出す。
+func (v HeaderCredentialsBasicHeader) WriteKey(key *value.Key) {
+	key.Variant("BasicHeader", v.Value)
+}
+
+// BodySecret は、BodySecretNoSecret、BodySecretUnreadableSecret、BodySecretReadableSecret のどれかである。
+type BodySecret interface {
+	value.Keyed
+	isBodySecret()
+}
+
+// BodySecretNoSecret は、BodySecret の構成子である。
+type BodySecretNoSecret struct{}
+
+func (BodySecretNoSecret) isBodySecret() {}
+
+// WriteKey は、値の比較に使う表現を書き出す。
+func (BodySecretNoSecret) WriteKey(key *value.Key) {
+	key.Variant("NoSecret")
+}
+
+// BodySecretUnreadableSecret は、BodySecret の構成子である。
+type BodySecretUnreadableSecret struct{}
+
+func (BodySecretUnreadableSecret) isBodySecret() {}
+
+// WriteKey は、値の比較に使う表現を書き出す。
+func (BodySecretUnreadableSecret) WriteKey(key *value.Key) {
+	key.Variant("UnreadableSecret")
+}
+
+// BodySecretReadableSecret は、BodySecret の構成子である。
+type BodySecretReadableSecret struct{ Value ClientSecret }
+
+func (BodySecretReadableSecret) isBodySecret() {}
+
+// WriteKey は、値の比較に使う表現を書き出す。
+func (v BodySecretReadableSecret) WriteKey(key *value.Key) {
+	key.Variant("ReadableSecret", v.Value)
+}
+
+type PresentedClient struct {
+	Client      ClientId
+	Credentials ClientCredentials
+}
+
+// WriteKey は、値の比較に使う表現を書き出す。
+func (r PresentedClient) WriteKey(key *value.Key) {
+	key.Fields(r.Client, r.Credentials)
+}
+
 type ClientRegistration struct {
 	ApplicationType value.Option[ApplicationType]
 	RedirectUris    value.Set[RedirectUri]
@@ -1691,12 +1783,13 @@ type TokenParams struct {
 	RedirectUri value.Option[RedirectUri]
 	Verifier    value.Option[CodeVerifier]
 	Client      value.Option[ClientId]
-	Credentials ClientCredentials
+	Header      HeaderCredentials
+	BodySecret  BodySecret
 }
 
 // WriteKey は、値の比較に使う表現を書き出す。
 func (r TokenParams) WriteKey(key *value.Key) {
-	key.Fields(r.Malformed, r.GrantType, r.Code, r.RedirectUri, r.Verifier, r.Client, r.Credentials)
+	key.Fields(r.Malformed, r.GrantType, r.Code, r.RedirectUri, r.Verifier, r.Client, r.Header, r.BodySecret)
 }
 
 type TokenRequest struct {

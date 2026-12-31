@@ -81,13 +81,23 @@ describe("認可リクエストのパラメーターの検証", () => {
 
 describe("トークンエンドポイントの規則", () => {
   const uri = "https://client.example/callback";
-  const secret = tag("BasicCredentials", "secret-of-client-1-abcdefghijklmnopqrstuvwx");
+  const secretText = "secret-of-client-1-abcdefghijklmnopqrstuvwx";
+  const postSecretText = "secret-of-client-2-abcdefghijklmnopqrstuvwx";
+  const secret = tag("BasicCredentials", secretText);
+  const basicOf = (client: string): Value => tag("BasicHeader", record({ client, secret: secretText }));
+  const noHeader = tag("NoHeader");
+  const unusableHeader = tag("UnusableHeader");
+  const noSecret = tag("NoSecret");
+  const unreadableSecret = tag("UnreadableSecret");
+  const sentSecret = tag("ReadableSecret", postSecretText);
   const code = "code-of-request-1-abcdefghijklmnopqrstuvwxy";
   const check = (changed: Readonly<Record<string, Value>>): string =>
     key(run("checkTokenRequest", record({
-      malformed: false, grantType: "authorization_code", code: some(code), redirectUri: some(uri), verifier: none, client: some("c1"), credentials: secret, ...changed,
+      malformed: false, grantType: "authorization_code", code: some(code), redirectUri: some(uri), verifier: none, client: some("c1"), header: basicOf("c1"), bodySecret: noSecret, ...changed,
     })));
   const rejected = (name: string): string => key(tag("Err", tag(name)));
+  const accepted = (client: string, credentials: Value): string =>
+    key(tag("Ok", record({ code: digestOf(code), input: record({ client, credentials, redirectUri: uri, verifier: none }) })));
 
   it("検証に通れば、コードの交換の入力にする", () => {
     expect(check({})).toBe(key(tag("Ok", record({ code: digestOf(code), input: record({ client: "c1", credentials: secret, redirectUri: uri, verifier: none }) }))));
@@ -97,11 +107,54 @@ describe("トークンエンドポイントの規則", () => {
     expect(check({ malformed: true, client: none })).toBe(rejected("InvalidRequest"));
     expect(check({ grantType: "", client: none })).toBe(rejected("InvalidRequest"));
     expect(check({ grantType: "refresh_token", client: none })).toBe(rejected("UnsupportedGrantType"));
-    expect(check({ client: none })).toBe(rejected("InvalidClient"));
-    expect(check({ client: some("cx"), code: none })).toBe(rejected("InvalidClient"));
-    expect(check({ credentials: tag("NoCredentials") })).toBe(rejected("InvalidClient"));
+    expect(check({ client: none, header: noHeader })).toBe(rejected("InvalidClient"));
+    expect(check({ client: some("cx"), header: basicOf("cx"), code: none })).toBe(rejected("InvalidClient"));
+    expect(check({ header: noHeader })).toBe(rejected("InvalidClient"));
     expect(check({ code: none })).toBe(rejected("InvalidRequest"));
     expect(check({ redirectUri: none })).toBe(rejected("InvalidRequest"));
+  });
+
+  it("本文の client_secret と、認証情報の無い公開クライアントを受け付ける", () => {
+    expect(check({ client: some("c2"), header: noHeader, bodySecret: sentSecret })).toBe(accepted("c2", tag("PostCredentials", postSecretText)));
+    expect(check({ client: some("c3"), header: noHeader })).toBe(accepted("c3", tag("NoCredentials")));
+    expect(check({ client: none })).toBe(accepted("c1", secret));
+  });
+
+  it.each([
+    ["機密クライアント", some("c1")],
+    ["公開クライアント", some("c3")],
+    ["client_id の無いリクエスト", none],
+  ] as const)("読み取れない Authorization ヘッダーは、%sでも invalid_client にする", (_name, client) => {
+    expect(check({ client, header: unusableHeader })).toBe(rejected("InvalidClient"));
+  });
+
+  it("読み取れない本文の client_secret は、invalid_client にする", () => {
+    for (const client of ["c2", "c3"]) expect(check({ client: some(client), header: noHeader, bodySecret: unreadableSecret }), client).toBe(rejected("InvalidClient"));
+  });
+
+  it("Authorization ヘッダーと本文の client_id が異なれば、invalid_request にする", () => {
+    expect(check({ client: some("c3") })).toBe(rejected("InvalidRequest"));
+    expect(check({ client: some("c3"), grantType: "refresh_token" })).toBe(rejected("InvalidRequest"));
+  });
+
+  it.each([
+    ["Basic と読み取れる client_secret", basicOf("c1"), sentSecret],
+    ["Basic と読み取れない client_secret", basicOf("c1"), unreadableSecret],
+    ["読み取れないヘッダーと読み取れる client_secret", unusableHeader, sentSecret],
+    ["読み取れないヘッダーと読み取れない client_secret", unusableHeader, unreadableSecret],
+  ] as const)("2つの認証の方法の併用 (%s) は、invalid_request にする", (_name, header, bodySecret) => {
+    expect(check({ header, bodySecret })).toBe(rejected("InvalidRequest"));
+  });
+
+  it("読み取れない認証情報より、対応しない grant_type を先に返す", () => {
+    expect(check({ header: unusableHeader, grantType: "refresh_token" })).toBe(rejected("UnsupportedGrantType"));
+  });
+
+  it("invalid_client は 401 と Basic の WWW-Authenticate で、invalid_request は 400 で WWW-Authenticate なしで返す", () => {
+    const response = (status: number, error: string, challenge: Value): string =>
+      key(record({ status, error, challenge, cacheControl: "no-store", pragma: "no-cache" }));
+    expect(key(run("tokenErrorResponse", tag("InvalidClient")))).toBe(response(401, "invalid_client", some('Basic realm="op", charset="UTF-8"')));
+    expect(key(run("tokenErrorResponse", tag("InvalidRequest")))).toBe(response(400, "invalid_request", none));
   });
 
   it("該当するコードが無い交換は、無効なコードと同じ応答にする", () => {

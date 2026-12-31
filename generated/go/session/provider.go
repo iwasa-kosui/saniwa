@@ -1639,17 +1639,114 @@ func (p *Provider) ReadDestination(
 	return value.Err[UnverifiedDestination](PageReasonUnknownClient)
 }
 
-// CheckTokenRequest: トークンリクエストのパラメーターとクライアントの認証を確かめ、コードの交換の入力にする
+// UsesTwoMethods: トークンリクエストが、Authorization ヘッダーと本文の client_secret の両方で認証を試みたか判定する。読み取れない値も、認証の試みに数える
+func (p *Provider) UsesTwoMethods(params TokenParams) bool {
+	// session/token-request/two-methods: Authorization ヘッダーでの認証の試みと、本文の client_secret での認証の試みの両方があれば、2つの認証の方法の併用とする
+	switch header := params.Header.(type) {
+	case HeaderCredentialsNoHeader:
+		return false
+	case HeaderCredentialsUnusableHeader:
+		switch bodySecret := params.BodySecret.(type) {
+		case BodySecretNoSecret:
+			return false
+		case BodySecretUnreadableSecret:
+			return true
+		case BodySecretReadableSecret:
+			return true
+		default:
+			panic(value.Unexpected(bodySecret))
+		}
+	case HeaderCredentialsBasicHeader:
+		switch bodySecret2 := params.BodySecret.(type) {
+		case BodySecretNoSecret:
+			return false
+		case BodySecretUnreadableSecret:
+			return true
+		case BodySecretReadableSecret:
+			return true
+		default:
+			panic(value.Unexpected(bodySecret2))
+		}
+	default:
+		panic(value.Unexpected(header))
+	}
+}
+
+// ClientIdsDiffer: Authorization ヘッダーの Basic の client_id と、本文の client_id が、両方あって異なるか判定する
+func (p *Provider) ClientIdsDiffer(params TokenParams) bool {
+	// session/token-request/client-id-mismatch: Authorization ヘッダーの Basic の client_id と本文の client_id が両方あって異なれば、食い違いとする
+	switch header := params.Header.(type) {
+	case HeaderCredentialsNoHeader:
+		return false
+	case HeaderCredentialsUnusableHeader:
+		return false
+	case HeaderCredentialsBasicHeader:
+		basic := header.Value
+		if named, ok := params.Client.Get(); ok {
+			return !value.Equal(named, basic.Client)
+		}
+		return false
+	default:
+		panic(value.Unexpected(header))
+	}
+}
+
+// PresentedClientOf: トークンリクエストから、認証するクライアントと認証情報を1組にして取り出す。Authorization ヘッダーか本文の client_secret を読み取れない場合、2つの方法を併用した場合、client_id が無い場合は、None を渡す
+func (p *Provider) PresentedClientOf(params TokenParams) value.Option[PresentedClient] {
+	// session/token-request/presented-header: Authorization ヘッダーを読み取れなければ、本文の内容によらず、認証するクライアントを取り出さない
+	switch header := params.Header.(type) {
+	case HeaderCredentialsNoHeader:
+		if named, ok := params.Client.Get(); ok {
+			// session/token-request/presented-body: Authorization ヘッダーが無ければ、本文の client_secret を認証情報にする。client_secret を読み取れなければ、認証するクライアントを取り出さない
+			switch bodySecret := params.BodySecret.(type) {
+			case BodySecretNoSecret:
+				return value.Some(PresentedClient{Client: named, Credentials: ClientCredentialsNoCredentials{}})
+			case BodySecretUnreadableSecret:
+				return value.None[PresentedClient]()
+			case BodySecretReadableSecret:
+				sent := bodySecret.Value
+				return value.Some(PresentedClient{Client: named, Credentials: ClientCredentialsPostCredentials{sent}})
+			default:
+				panic(value.Unexpected(bodySecret))
+			}
+		}
+		return value.None[PresentedClient]()
+	case HeaderCredentialsUnusableHeader:
+		return value.None[PresentedClient]()
+	case HeaderCredentialsBasicHeader:
+		basic := header.Value
+		// session/token-request/presented-basic: Basic の client_id と client_secret は、本文に client_secret が無い場合だけ認証に使う
+		switch bodySecret2 := params.BodySecret.(type) {
+		case BodySecretNoSecret:
+			return value.Some(
+				PresentedClient{Client: basic.Client, Credentials: ClientCredentialsBasicCredentials{basic.Secret}},
+			)
+		case BodySecretUnreadableSecret:
+			return value.None[PresentedClient]()
+		case BodySecretReadableSecret:
+			return value.None[PresentedClient]()
+		default:
+			panic(value.Unexpected(bodySecret2))
+		}
+	default:
+		panic(value.Unexpected(header))
+	}
+}
+
+// CheckTokenRequest: トークンリクエストのパラメーターとクライアントの認証を確かめ、コードの交換の入力にする。外側の層は、値の無いパラメーターを先に除き、client には本文の client_id だけを渡す。外側の層は、header には、Authorization ヘッダーが無ければ NoHeader を、Basic の client_id と client_secret を読み取れれば BasicHeader を渡し、値が無いか、Basic 以外の方式か、復号できないか、client_id か client_secret が形式に合わなければ UnusableHeader を渡す。外側の層は、方式の名前の大文字と小文字を区別しない。外側の層は、bodySecret には、本文の client_secret が無ければ NoSecret を、形式に合えば ReadableSecret を、形式に合わなければ UnreadableSecret を渡す。外側の層は、Authorization ヘッダーが2つ以上あるか、同じ名前のパラメーターが2つ以上あるか、本文の client_id が形式に合わなければ、malformed を true にする
 func (p *Provider) CheckTokenRequest(params TokenParams) value.Result[TokenRequest, TokenError] {
-	// session/token-request/malformed: 形式の誤り、パラメーターの重複、2つ以上の認証の方法は、invalid_request の失敗にする
-	if params.Malformed || value.Equal(params.GrantType, value.Must(ParseGrantTypeParam(""))) {
+	// session/token-request/malformed: 形式の誤り、パラメーターの重複、2つの認証の方法の併用、ヘッダーと本文の client_id の食い違いは、invalid_request の失敗にする
+	if params.Malformed ||
+		value.Equal(params.GrantType, value.Must(ParseGrantTypeParam(""))) ||
+		p.UsesTwoMethods(params) ||
+		p.ClientIdsDiffer(params) {
 		return value.Err[TokenRequest](TokenErrorInvalidRequest)
 	}
 	// session/token-request/grant-type: 対応しない grant_type は、unsupported_grant_type の失敗にする
 	if supportedGrantTypes.Has(params.GrantType) {
-		if client, ok := params.Client.Get(); ok {
+		if presented, ok := p.PresentedClientOf(params).Get(); ok {
 			// session/token-request/client-authenticated: クライアントを認証できなければ、code を調べる前に invalid_client の失敗にする
-			if p.ClientAuthenticated(client, params.Credentials) {
+			if p.ClientAuthenticated(presented.Client, presented.Credentials) {
 				// session/token-request/code-missing: code が無ければ、invalid_request の失敗にする
 				if code, ok := params.Code.Get(); ok {
 					// session/token-request/redirect-uri-missing: redirect_uri が無ければ、invalid_request の失敗にする
@@ -1658,8 +1755,8 @@ func (p *Provider) CheckTokenRequest(params TokenParams) value.Result[TokenReque
 							TokenRequest{
 								Code: p.CodeIdOf(code),
 								Input: ExchangeInput{
-									Client:      client,
-									Credentials: params.Credentials,
+									Client:      presented.Client,
+									Credentials: presented.Credentials,
 									RedirectUri: uri,
 									Verifier:    params.Verifier,
 								},
@@ -1672,7 +1769,7 @@ func (p *Provider) CheckTokenRequest(params TokenParams) value.Result[TokenReque
 			}
 			return value.Err[TokenRequest](TokenErrorInvalidClient)
 		}
-		// session/token-request/client-missing: クライアントを特定できなければ、invalid_client の失敗にする
+		// session/token-request/client-missing: 認証情報を読み取れないか、クライアントを特定できなければ、invalid_client の失敗にする
 		return value.Err[TokenRequest](TokenErrorInvalidClient)
 	}
 	return value.Err[TokenRequest](TokenErrorUnsupportedGrantType)

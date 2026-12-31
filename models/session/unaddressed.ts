@@ -35,7 +35,7 @@ export const unaddressedRequirements = [
   unaddressed(
     rq.rfcBasicSupported,
     "不変条件",
-    "client_secret_basic で認証した交換が成功できることは、到達確認 (reachBasicExchange) で確認する。Authorization ヘッダーの解析と復号、client_id と client_secret の符号化は、HTTP の層の要求であり、モデルは復号した後の値だけを扱う。外側の層は未実装で、DSL から設計し直すため、HTTP Basic の提供全体は確認していない。",
+    "client_secret_basic で認証した交換が成功できることは、到達確認 (reachBasicExchange) で確認する。checkTokenRequest は、Authorization ヘッダーから読み取った Basic の client_id と client_secret か、読み取れなかったという事実を受け取る。Authorization ヘッダーの解析と、base64、UTF-8、form-urlencoded の復号は、HTTP の層の要求である。外側の層は未実装で、DSL から設計し直すため、HTTP Basic の提供全体は確認していない。",
   ),
   unaddressed(
     rq.rfcPasswordTls,

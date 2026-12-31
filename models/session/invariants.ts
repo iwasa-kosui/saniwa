@@ -32,10 +32,10 @@ import { authorizationResponse, signInResponse, startResponse } from "./response
 import {
   accessTokenLifetime, completeRequest, exchangeCode, giveConsent, loginAccount, nextOperation, registerAccount, renewable, renewSessions, s256Challenge, selectAccount,
 } from "./rules.ts";
-import { accessTokenRepresentatives, browserRepresentatives, requestSecretRepresentatives, scopeTable } from "./abstractions.ts";
+import { accessTokenRepresentatives, browserRepresentatives, requestSecretRepresentatives, scopeTable, secretRepresentatives } from "./abstractions.ts";
 import { browserIdOf, codeIdOf, requestBindingOf, secretDigestOf } from "./confidential-values.ts";
 import { securityInvariants, securityReaches } from "./security.ts";
-import { AccessToken, AccountId, Advance, ApplicationType, AuthorizationCode, AuthorizationResponse, AuthorizationResponseInput, AuthRequest, BrowserId, BrowserSecret, CodeId, Context, Decision, ErrorPage, InteractionPage, Refusal, refusalReasons, ChallengeMethodParam, ClientAuthentication, ClientCredentials, ClientId, ClientState, CodeChallenge, CodeVerifier, Consent, Duration, ErrorCode, ExchangeInput, Failure, GrantTypeParam, HeaderValue, MetadataValue, NoRedirectReason, Nonce, Operation, PageReason, PkceRequirement, Prompt, RedirectError, RedirectUri, RequestBindingId, RequestId, RequestObjectUse, RequestSecret, RequestState, ResponseTypeParam, ScopeParam, ScopeToken, TokenError, TokenId, TokenParams, TokenState, UriParts, UriScheme } from "./types.ts";
+import { AccessToken, AccountId, Advance, ApplicationType, AuthorizationCode, AuthorizationResponse, AuthorizationResponseInput, AuthRequest, BasicCredential, BodySecret, BrowserId, BrowserSecret, CodeId, Context, Decision, ErrorPage, InteractionPage, Refusal, refusalReasons, ChallengeMethodParam, ClientAuthentication, ClientCredentials, ClientId, ClientSecret, ClientState, CodeChallenge, CodeVerifier, Consent, Duration, ErrorCode, ExchangeInput, Failure, GrantTypeParam, HeaderCredentials, HeaderValue, MetadataValue, NoRedirectReason, Nonce, Operation, PageReason, PkceRequirement, Prompt, RedirectError, RedirectUri, RequestBindingId, RequestId, RequestObjectUse, RequestSecret, RequestState, ResponseTypeParam, ScopeParam, ScopeToken, TokenError, TokenId, TokenParams, TokenState, UriParts, UriScheme } from "./types.ts";
 import {
   accountIds,
   accounts,
@@ -307,6 +307,25 @@ export const exchangeBound = invariant(
       .and(grant.get("at").lt(codes.at(grant.get("code")).get("expiresAt")))),
 );
 
+const acceptedByRegistration = (client: ReturnType<typeof ClientId.lit>, credentials: ReturnType<typeof ClientCredentials.of>) =>
+  registeredClients.keys().contains(client).and(
+    matchSum(registeredClients.at(client).get("authentication"), {
+      NoAuthentication: () => credentials.eq(ClientCredentials.of("NoCredentials")),
+      SecretBasic: arm("basicDigest", (digest) =>
+        matchSum(credentials, {
+          NoCredentials: () => bool(false),
+          BasicCredentials: arm("basic", (secret) => secretDigestOf.call(secret).eq(digest)),
+          PostCredentials: () => bool(false),
+        })),
+      SecretPost: arm("postDigest", (digest) =>
+        matchSum(credentials, {
+          NoCredentials: () => bool(false),
+          BasicCredentials: () => bool(false),
+          PostCredentials: arm("post", (secret) => secretDigestOf.call(secret).eq(digest)),
+        })),
+    }),
+  );
+
 export const grantAuthenticated = invariant(
   "grantAuthenticated",
   {
@@ -322,24 +341,7 @@ export const grantAuthenticated = invariant(
       byDecision(dc.publicWithoutCredentials),
     ],
   },
-  grants.forall("grant", (grant) =>
-    registeredClients.keys().contains(grant.get("client")).and(
-      matchSum(registeredClients.at(grant.get("client")).get("authentication"), {
-        NoAuthentication: () => grant.get("credentials").eq(ClientCredentials.of("NoCredentials")),
-        SecretBasic: arm("basicDigest", (digest) =>
-          matchSum(grant.get("credentials"), {
-            NoCredentials: () => bool(false),
-            BasicCredentials: arm("basic", (secret) => secretDigestOf.call(secret).eq(digest)),
-            PostCredentials: () => bool(false),
-          })),
-        SecretPost: arm("postDigest", (digest) =>
-          matchSum(grant.get("credentials"), {
-            NoCredentials: () => bool(false),
-            BasicCredentials: () => bool(false),
-            PostCredentials: arm("post", (secret) => secretDigestOf.call(secret).eq(digest)),
-          })),
-      }),
-    )),
+  grants.forall("grant", (grant) => acceptedByRegistration(grant.get("client"), grant.get("credentials"))),
 );
 
 type RequestX = ReturnType<typeof RequestId.lit>;
@@ -795,6 +797,7 @@ export const tokenEndpointResponses = invariant(
     basis: [
       applies(rq.rfcInvalidClient401Must),
       applies(rq.rfcInvalidClient401May),
+      partial(rq.rfcInvalidClientChallenge, "クライアントが Basic で認証を試みた場合だけを満たす。ほかの方式で試みた場合も、saniwa が対応する Basic の WWW-Authenticate を返す。"),
       applies(rq.rfc9110Unauthorized),
       applies(rq.rfcTokenErrorStatus),
       applies(rq.rfcTokenNoStore),
@@ -843,6 +846,20 @@ export const tokenEndpointResponses = invariant(
           ))))),
 );
 
+const headerCarrying = (client: ReturnType<typeof ClientId.lit>, credentials: ReturnType<typeof ClientCredentials.of>): ReturnType<typeof HeaderCredentials.of> =>
+  matchSum(credentials, {
+    NoCredentials: () => HeaderCredentials.of("NoHeader"),
+    BasicCredentials: arm("basic", (secret) => HeaderCredentials.of("BasicHeader", BasicCredential.make({ client, secret }))),
+    PostCredentials: () => HeaderCredentials.of("NoHeader"),
+  });
+
+const bodySecretCarrying = (credentials: ReturnType<typeof ClientCredentials.of>): ReturnType<typeof BodySecret.of> =>
+  matchSum(credentials, {
+    NoCredentials: () => BodySecret.of("NoSecret"),
+    BasicCredentials: () => BodySecret.of("NoSecret"),
+    PostCredentials: arm("post", (secret) => BodySecret.of("ReadableSecret", secret)),
+  });
+
 export const tokenRequestChecked = invariant(
   "tokenRequestChecked",
   {
@@ -868,8 +885,8 @@ export const tokenRequestChecked = invariant(
               const uri = codes.at(codeIdOf.call(code)).get("redirectUri");
               return matchResult(
                 checkTokenRequest.call(TokenParams.make({
-                  malformed, grantType, client: some(client), credentials, verifier: none(CodeVerifier), code: some(code),
-                  redirectUri: ifElse(complete, some(uri), none(RedirectUri)),
+                  malformed, grantType, client: some(client), header: headerCarrying(client, credentials), bodySecret: bodySecretCarrying(credentials),
+                  verifier: none(CodeVerifier), code: some(code), redirectUri: ifElse(complete, some(uri), none(RedirectUri)),
                 })),
                 {
                   Ok: arm("request", (request) =>
@@ -884,6 +901,81 @@ export const tokenRequestChecked = invariant(
                 },
               );
             })))))),
+);
+
+const otherClientThan = (client: ReturnType<typeof ClientId.lit>) =>
+  ifElse(client.eq(ClientId.lit("c1")), ClientId.lit("c3"), ClientId.lit("c1"));
+
+export const tokenClientRead = invariant(
+  "tokenClientRead",
+  {
+    id: "session/invariant/token-client-read",
+    title:
+      "Authorization ヘッダーと本文の client_secret の併用と、ヘッダーと本文の client_id の食い違いは、invalid_request になる。ほかのトークンリクエストは、1つの方法で読み取れた認証情報が登録内容に一致する場合だけ受け付け、それ以外は invalid_client になる",
+    basis: [
+      applies(rq.rfcTokenInvalidRequest),
+      applies(rq.rfcInvalidClient),
+      stricter(rq.rfcSingleAuthMethod, "クライアントの義務を、OP が2つの方法を使うリクエストを拒否することで強制する。"),
+      byDecision(dc.clientIdMismatch),
+      byDecision(dc.unreadableClientCredentials),
+      byDecision(dc.publicWithoutCredentials),
+      byDecision(dc.tokenRequestOrder),
+    ],
+  },
+  codeValues.filter("issuedValue", (value) => codes.has(codeIdOf.call(value))).forall("code", (code) =>
+    clientCandidates.forall("client", (client) =>
+      setLit(
+        HeaderCredentials,
+        HeaderCredentials.of("NoHeader"),
+        HeaderCredentials.of("UnusableHeader"),
+        HeaderCredentials.of("BasicHeader", BasicCredential.make({ client, secret: ClientSecret.lit(secretRepresentatives[0][1]) })),
+        HeaderCredentials.of("BasicHeader", BasicCredential.make({ client, secret: ClientSecret.lit(secretRepresentatives[1][1]) })),
+      ).forall("header", (header) =>
+        setLit(
+          BodySecret,
+          BodySecret.of("NoSecret"),
+          BodySecret.of("UnreadableSecret"),
+          BodySecret.of("ReadableSecret", ClientSecret.lit(secretRepresentatives[0][1])),
+        ).forall("bodySecret", (bodySecret) =>
+          setLit(optionOf(ClientId), none(ClientId), some(client), some(otherClientThan(client))).forall("bodyClient", (bodyClient) => {
+            const basicHeader = header.neq(HeaderCredentials.of("NoHeader")).and(header.neq(HeaderCredentials.of("UnusableHeader")));
+            const rejectedAsRequest = header.neq(HeaderCredentials.of("NoHeader")).and(bodySecret.neq(BodySecret.of("NoSecret")))
+              .or(basicHeader.and(bodyClient.eq(some(otherClientThan(client)))));
+            const authenticated: ReturnType<typeof bool> = matchSum(header, {
+              NoHeader: () =>
+                matchOption(bodyClient, {
+                  Some: arm("named", (named) =>
+                    matchSum(bodySecret, {
+                      NoSecret: () => acceptedByRegistration(named, ClientCredentials.of("NoCredentials")),
+                      UnreadableSecret: () => bool(false),
+                      ReadableSecret: arm("sent", (sent) => acceptedByRegistration(named, ClientCredentials.of("PostCredentials", sent))),
+                    })),
+                  None: () => bool(false),
+                }),
+              UnusableHeader: () => bool(false),
+              BasicHeader: arm("fromHeader", (fromHeader) =>
+                bodySecret.eq(BodySecret.of("NoSecret"))
+                  .and(acceptedByRegistration(fromHeader.get("client"), ClientCredentials.of("BasicCredentials", fromHeader.get("secret"))))),
+            });
+            return matchResult(
+              checkTokenRequest.call(TokenParams.make({
+                malformed: bool(false), grantType: GrantTypeParam.lit("authorization_code"), client: bodyClient, header, bodySecret,
+                verifier: none(CodeVerifier), code: some(code), redirectUri: some(codes.at(codeIdOf.call(code)).get("redirectUri")),
+              })),
+              {
+                Ok: arm("request", (request) =>
+                  rejectedAsRequest.not().and(authenticated)
+                    .and(ifElse(basicHeader, request.get("input").get("client").eq(client), some(request.get("input").get("client")).eq(bodyClient)))
+                    .and(acceptedByRegistration(request.get("input").get("client"), request.get("input").get("credentials")))),
+                Err: arm("failure", (failure) =>
+                  ifElse(
+                    rejectedAsRequest,
+                    failure.eq(TokenError.of("InvalidRequest")),
+                    failure.eq(TokenError.of("InvalidClient")).and(authenticated.not()),
+                  )),
+              },
+            );
+          })))))
 );
 
 export const metadataConsistent = invariant(
@@ -1526,7 +1618,7 @@ export const invariants = [
   replayRevokesTokens, exchangeBound, maxAgeZeroAuthenticated, conflictRejected, invalidDestinationNotRedirected,
   redirectUriAllowed, webSecureScheme, portVariesOnlyForNativeLoopback, grantAuthenticated, revokedOnlyByAuthenticated, revokedOnlyByIssuedClient,
   pkceEnforced, idTokenBound, unsupportedParametersRejected, authorizationResponseBound,
-  tokenEndpointResponses, tokenRequestChecked, metadataConsistent, ...securityInvariants,
+  tokenEndpointResponses, tokenRequestChecked, tokenClientRead, metadataConsistent, ...securityInvariants,
 ] as const;
 
 export const reaches = [

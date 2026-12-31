@@ -1,6 +1,6 @@
 module session {
-  // 検査範囲 tokenResponses: トークンエンドポイントの応答。到達するコードの状態ごとに、クライアント、認証情報、code_verifier、grant_type、形式の誤り、パラメーターの欠落をすべて組み合わせて、規則を直接確かめる
-  // 対象: 不変条件 tokenEndpointResponses、tokenRequestChecked。到達確認 なし
+  // 検査範囲 tokenResponses: トークンエンドポイントの応答。到達するコードの状態ごとに、クライアント、認証情報、code_verifier、grant_type、形式の誤り、パラメーターの欠落をすべて組み合わせて、規則を直接確かめる。認証情報の読み取り結果は、Authorization ヘッダー、本文の client_secret、本文の client_id を組み合わせて確かめる
+  // 対象: 不変条件 tokenEndpointResponses、tokenRequestChecked、tokenClientRead。到達確認 なし
   // 影響錐の縮約で除いた状態変数: accounts、events、cancellations、issuances、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies
   type AccountId = str
   type BrowserId = str
@@ -49,6 +49,10 @@ module session {
   type ClientSecret = str
   type ClientAuthentication = | ClientAuthentication_NoAuthentication | ClientAuthentication_SecretBasic(SecretDigest) | ClientAuthentication_SecretPost(SecretDigest)
   type ClientCredentials = | ClientCredentials_NoCredentials | ClientCredentials_BasicCredentials(ClientSecret) | ClientCredentials_PostCredentials(ClientSecret)
+  type BasicCredential = { client: ClientId, secret: ClientSecret }
+  type HeaderCredentials = | HeaderCredentials_NoHeader | HeaderCredentials_UnusableHeader | HeaderCredentials_BasicHeader(BasicCredential)
+  type BodySecret = | BodySecret_NoSecret | BodySecret_UnreadableSecret | BodySecret_ReadableSecret(ClientSecret)
+  type PresentedClient = { client: ClientId, credentials: ClientCredentials }
   type ClientRegistration = { applicationType: Option_ApplicationType, redirectUris: Set[RedirectUri], authentication: ClientAuthentication }
   type ScopeParam = str
   type ScopeToken = str
@@ -59,7 +63,7 @@ module session {
   type HeaderValue = str
   type GrantTypeParam = str
   type TokenError = | TokenError_InvalidRequest | TokenError_InvalidClient | TokenError_InvalidGrant | TokenError_UnsupportedGrantType
-  type TokenParams = { malformed: bool, grantType: GrantTypeParam, code: Option_AuthorizationCode, redirectUri: Option_RedirectUri, verifier: Option_CodeVerifier, client: Option_ClientId, credentials: ClientCredentials }
+  type TokenParams = { malformed: bool, grantType: GrantTypeParam, code: Option_AuthorizationCode, redirectUri: Option_RedirectUri, verifier: Option_CodeVerifier, client: Option_ClientId, header: HeaderCredentials, bodySecret: BodySecret }
   type TokenRequest = { code: CodeId, input: ExchangeInput }
   type TokenResponse = { status: int, accessToken: AccessToken, tokenType: HeaderValue, expiresIn: int, scope: Set[ScopeToken], cacheControl: HeaderValue, pragma: HeaderValue }
   type TokenErrorResponse = { status: int, error: ErrorCode, challenge: Option_HeaderValue, cacheControl: HeaderValue, pragma: HeaderValue }
@@ -79,6 +83,7 @@ module session {
   type Option_ExchangeError = | Option_ExchangeError_Some(ExchangeError) | Option_ExchangeError_None
   type Option_HeaderValue = | Option_HeaderValue_Some(HeaderValue) | Option_HeaderValue_None
   type Option_NoRedirectReason = | Option_NoRedirectReason_Some(NoRedirectReason) | Option_NoRedirectReason_None
+  type Option_PresentedClient = | Option_PresentedClient_Some(PresentedClient) | Option_PresentedClient_None
   type Option_RedirectError = | Option_RedirectError_Some(RedirectError) | Option_RedirectError_None
   type Option_RedirectUri = | Option_RedirectUri_Some(RedirectUri) | Option_RedirectUri_None
   type Option_UriFragment = | Option_UriFragment_Some(UriFragment) | Option_UriFragment_None
@@ -643,14 +648,76 @@ module session {
     | CodeState_Used(tokenId) => if (tokens.keys().contains(tokenId)) tokens.put(tokenId, tokens.get(tokenId)) else tokens
   }
   
-  // トークンリクエストのパラメーターとクライアントの認証を確かめ、コードの交換の入力にする
-  // 制約 session/token-request/malformed: 形式の誤り、パラメーターの重複、2つ以上の認証の方法は、invalid_request の失敗にする
+  // トークンリクエストが、Authorization ヘッダーと本文の client_secret の両方で認証を試みたか判定する。読み取れない値も、認証の試みに数える
+  // 制約 session/token-request/two-methods: Authorization ヘッダーでの認証の試みと、本文の client_secret での認証の試みの両方があれば、2つの認証の方法の併用とする
   //   出典: rfc6749/token-error/invalid-request RFC 6749 5.2 (語なし)
+  //   出典: rfc6749/client-auth/single-method RFC 6749 2.3 (MUST NOT)
+  //   出典: saniwa/client-auth/unreadable-credentials 設計判断
+  pure def usesTwoMethods(params: TokenParams): bool = match params.header {
+    | HeaderCredentials_NoHeader => false
+    | HeaderCredentials_UnusableHeader => match params.bodySecret {
+        | BodySecret_NoSecret => false
+        | BodySecret_UnreadableSecret => true
+        | BodySecret_ReadableSecret(_) => true
+      }
+    | HeaderCredentials_BasicHeader(_) => match params.bodySecret {
+        | BodySecret_NoSecret => false
+        | BodySecret_UnreadableSecret => true
+        | BodySecret_ReadableSecret(_) => true
+      }
+  }
+  
+  // Authorization ヘッダーの Basic の client_id と、本文の client_id が、両方あって異なるか判定する
+  // 制約 session/token-request/client-id-mismatch: Authorization ヘッダーの Basic の client_id と本文の client_id が両方あって異なれば、食い違いとする
+  //   出典: saniwa/token-endpoint/client-id-mismatch 設計判断
+  pure def clientIdsDiffer(params: TokenParams): bool = match params.header {
+    | HeaderCredentials_NoHeader => false
+    | HeaderCredentials_UnusableHeader => false
+    | HeaderCredentials_BasicHeader(basic) => match params.client {
+        | Option_ClientId_Some(named) => (named != basic.client)
+        | Option_ClientId_None => false
+      }
+  }
+  
+  // トークンリクエストから、認証するクライアントと認証情報を1組にして取り出す。Authorization ヘッダーか本文の client_secret を読み取れない場合、2つの方法を併用した場合、client_id が無い場合は、None を渡す
+  // 制約 session/token-request/presented-header: Authorization ヘッダーを読み取れなければ、本文の内容によらず、認証するクライアントを取り出さない
+  //   出典: rfc6749/token-error/invalid-client RFC 6749 5.2 (語なし)
+  //   出典: saniwa/client-auth/unreadable-credentials 設計判断
+  //   出典: saniwa/client-auth/public-without-credentials 設計判断
+  // 制約 session/token-request/presented-body: Authorization ヘッダーが無ければ、本文の client_secret を認証情報にする。client_secret を読み取れなければ、認証するクライアントを取り出さない
+  //   出典: rfc6749/client-password/request-body RFC 6749 2.3.1 (MAY)
+  //   出典: saniwa/client-auth/unreadable-credentials 設計判断
+  // 制約 session/token-request/presented-basic: Basic の client_id と client_secret は、本文に client_secret が無い場合だけ認証に使う
+  //   出典: rfc6749/client-auth/single-method RFC 6749 2.3 (MUST NOT)
+  pure def presentedClientOf(params: TokenParams): Option_PresentedClient = match params.header {
+    | HeaderCredentials_NoHeader => match params.client {
+        | Option_ClientId_Some(named) => match params.bodySecret {
+            | BodySecret_NoSecret => Option_PresentedClient_Some({ client: named, credentials: ClientCredentials_NoCredentials })
+            | BodySecret_UnreadableSecret => Option_PresentedClient_None
+            | BodySecret_ReadableSecret(sent) => Option_PresentedClient_Some({ client: named, credentials: ClientCredentials_PostCredentials(sent) })
+          }
+        | Option_ClientId_None => Option_PresentedClient_None
+      }
+    | HeaderCredentials_UnusableHeader => Option_PresentedClient_None
+    | HeaderCredentials_BasicHeader(basic) => match params.bodySecret {
+        | BodySecret_NoSecret => Option_PresentedClient_Some({ client: basic.client, credentials: ClientCredentials_BasicCredentials(basic.secret) })
+        | BodySecret_UnreadableSecret => Option_PresentedClient_None
+        | BodySecret_ReadableSecret(_) => Option_PresentedClient_None
+      }
+  }
+  
+  // トークンリクエストのパラメーターとクライアントの認証を確かめ、コードの交換の入力にする。外側の層は、値の無いパラメーターを先に除き、client には本文の client_id だけを渡す。外側の層は、header には、Authorization ヘッダーが無ければ NoHeader を、Basic の client_id と client_secret を読み取れれば BasicHeader を渡し、値が無いか、Basic 以外の方式か、復号できないか、client_id か client_secret が形式に合わなければ UnusableHeader を渡す。外側の層は、方式の名前の大文字と小文字を区別しない。外側の層は、bodySecret には、本文の client_secret が無ければ NoSecret を、形式に合えば ReadableSecret を、形式に合わなければ UnreadableSecret を渡す。外側の層は、Authorization ヘッダーが2つ以上あるか、同じ名前のパラメーターが2つ以上あるか、本文の client_id が形式に合わなければ、malformed を true にする
+  // 制約 session/token-request/malformed: 形式の誤り、パラメーターの重複、2つの認証の方法の併用、ヘッダーと本文の client_id の食い違いは、invalid_request の失敗にする
+  //   出典: rfc6749/token-error/invalid-request RFC 6749 5.2 (語なし)
+  //   出典: rfc6749/client-auth/single-method RFC 6749 2.3 (MUST NOT)
+  //   出典: saniwa/token-endpoint/client-id-mismatch 設計判断
   //   出典: saniwa/token-endpoint/check-order 設計判断
   // 制約 session/token-request/grant-type: 対応しない grant_type は、unsupported_grant_type の失敗にする
   //   出典: rfc6749/token-error/unsupported-grant-type RFC 6749 5.2 (語なし)
-  // 制約 session/token-request/client-missing: クライアントを特定できなければ、invalid_client の失敗にする
+  // 制約 session/token-request/client-missing: 認証情報を読み取れないか、クライアントを特定できなければ、invalid_client の失敗にする
   //   出典: rfc6749/token-error/invalid-client RFC 6749 5.2 (語なし)
+  //   出典: saniwa/client-auth/unreadable-credentials 設計判断
+  //   出典: saniwa/client-auth/public-without-credentials 設計判断
   //   出典: saniwa/token-endpoint/check-order 設計判断
   // 制約 session/token-request/client-authenticated: クライアントを認証できなければ、code を調べる前に invalid_client の失敗にする
   //   出典: rfc6749/token-request/require-client-auth RFC 6749 4.1.3 (語なし)
@@ -661,15 +728,15 @@ module session {
   // 制約 session/token-request/redirect-uri-missing: redirect_uri が無ければ、invalid_request の失敗にする
   //   出典: rfc6749/token-error/invalid-request RFC 6749 5.2 (語なし)
   //   出典: rfc6749/token-request/redirect-uri-match RFC 6749 4.1.3 (語なし)
-  pure def checkTokenRequest(params: TokenParams): Result_TokenRequest_TokenError = if ((params.malformed or (params.grantType == "grant_type_empty"))) Result_TokenRequest_TokenError_Err(TokenError_InvalidRequest) else if (supportedGrantTypes.contains(params.grantType)) match params.client {
-    | Option_ClientId_Some(client) => if (clientAuthenticated(client, params.credentials)) match params.code {
+  pure def checkTokenRequest(params: TokenParams): Result_TokenRequest_TokenError = if ((((params.malformed or (params.grantType == "grant_type_empty")) or usesTwoMethods(params)) or clientIdsDiffer(params))) Result_TokenRequest_TokenError_Err(TokenError_InvalidRequest) else if (supportedGrantTypes.contains(params.grantType)) match presentedClientOf(params) {
+    | Option_PresentedClient_Some(presented) => if (clientAuthenticated(presented.client, presented.credentials)) match params.code {
         | Option_AuthorizationCode_Some(code) => match params.redirectUri {
-            | Option_RedirectUri_Some(uri) => Result_TokenRequest_TokenError_Ok({ code: codeIdOf(code), input: { client: client, credentials: params.credentials, redirectUri: uri, verifier: params.verifier } })
+            | Option_RedirectUri_Some(uri) => Result_TokenRequest_TokenError_Ok({ code: codeIdOf(code), input: { client: presented.client, credentials: presented.credentials, redirectUri: uri, verifier: params.verifier } })
             | Option_RedirectUri_None => Result_TokenRequest_TokenError_Err(TokenError_InvalidRequest)
           }
         | Option_AuthorizationCode_None => Result_TokenRequest_TokenError_Err(TokenError_InvalidRequest)
       } else Result_TokenRequest_TokenError_Err(TokenError_InvalidClient)
-    | Option_ClientId_None => Result_TokenRequest_TokenError_Err(TokenError_InvalidClient)
+    | Option_PresentedClient_None => Result_TokenRequest_TokenError_Err(TokenError_InvalidClient)
   } else Result_TokenRequest_TokenError_Err(TokenError_UnsupportedGrantType)
   
   // コードの交換の失敗を、トークンエンドポイントのエラーにする。該当するコードが無ければ None を渡す
@@ -858,6 +925,7 @@ module session {
   // 制約 session/invariant/token-endpoint-responses: コードを交換できなければ、認証の失敗は HTTP 401 と invalid_client と Basic の WWW-Authenticate で、ほかは HTTP 400 と invalid_grant で返す。成功した応答は、アクセストークンの有効期間と、与えた scope を示す。どの応答もキャッシュさせない
   //   出典: rfc6749/token-error/invalid-client-401-must RFC 6749 5.2 (MUST)
   //   出典: rfc6749/token-error/invalid-client-401-may RFC 6749 5.2 (MAY)
+  //   出典: rfc6749/token-error/invalid-client-challenge RFC 6749 5.2 (MUST)
   //   出典: rfc9110/authentication/www-authenticate RFC 9110 11.6.1 (MUST)
   //   出典: rfc6749/token-error/status RFC 6749 5.2 (語なし)
   //   出典: rfc6749/token-response/no-store RFC 6749 5.1 (MUST)
@@ -878,13 +946,141 @@ module session {
   //   出典: rfc6749/token-request/require-client-auth RFC 6749 4.1.3 (語なし)
   //   出典: rfc6749/token-error/invalid-client RFC 6749 5.2 (語なし)
   //   出典: saniwa/token-endpoint/check-order 設計判断
-  val tokenRequestChecked = codeValues.filter(issuedValue => codes.keys().contains(codeIdOf(issuedValue))).forall(code => Set(false, true).forall(malformed => Set("grant_type_code", "grant_type_empty", "grant_type_refresh").forall(grantType => clientCandidates.forall(client => credentialChoices.forall(credentials => Set(false, true).forall(complete => match checkTokenRequest({ malformed: malformed, grantType: grantType, code: Option_AuthorizationCode_Some(code), redirectUri: if (complete) Option_RedirectUri_Some(codes.get(codeIdOf(code)).redirectUri) else Option_RedirectUri_None, verifier: Option_CodeVerifier_None, client: Option_ClientId_Some(client), credentials: credentials }) {
+  val tokenRequestChecked = codeValues.filter(issuedValue => codes.keys().contains(codeIdOf(issuedValue))).forall(code => Set(false, true).forall(malformed => Set("grant_type_code", "grant_type_empty", "grant_type_refresh").forall(grantType => clientCandidates.forall(client => credentialChoices.forall(credentials => Set(false, true).forall(complete => match checkTokenRequest({ malformed: malformed, grantType: grantType, code: Option_AuthorizationCode_Some(code), redirectUri: if (complete) Option_RedirectUri_Some(codes.get(codeIdOf(code)).redirectUri) else Option_RedirectUri_None, verifier: Option_CodeVerifier_None, client: Option_ClientId_Some(client), header: match credentials {
+    | ClientCredentials_NoCredentials => HeaderCredentials_NoHeader
+    | ClientCredentials_BasicCredentials(basic) => HeaderCredentials_BasicHeader({ client: client, secret: basic })
+    | ClientCredentials_PostCredentials(_) => HeaderCredentials_NoHeader
+  }, bodySecret: match credentials {
+    | ClientCredentials_NoCredentials => BodySecret_NoSecret
+    | ClientCredentials_BasicCredentials(_) => BodySecret_NoSecret
+    | ClientCredentials_PostCredentials(post) => BodySecret_ReadableSecret(post)
+  } }) {
     | Result_TokenRequest_TokenError_Ok(request) => (((((((not(malformed) and (grantType != "grant_type_empty")) and (grantType == "grant_type_code")) and complete) and clientAuthenticated(client, credentials)) and (request.code == codeIdOf(code))) and (request.input.client == client)) and (request.input.redirectUri == codes.get(codeIdOf(code)).redirectUri))
     | Result_TokenRequest_TokenError_Err(failure) => ((((failure == TokenError_UnsupportedGrantType) == ((not(malformed) and (grantType != "grant_type_empty")) and not((grantType == "grant_type_code")))) and ((failure == TokenError_InvalidClient) == (((not(malformed) and (grantType != "grant_type_empty")) and (grantType == "grant_type_code")) and not(clientAuthenticated(client, credentials))))) and (failure != TokenError_InvalidGrant))
   }))))))
   
+  // 制約 session/invariant/token-client-read: Authorization ヘッダーと本文の client_secret の併用と、ヘッダーと本文の client_id の食い違いは、invalid_request になる。ほかのトークンリクエストは、1つの方法で読み取れた認証情報が登録内容に一致する場合だけ受け付け、それ以外は invalid_client になる
+  //   出典: rfc6749/token-error/invalid-request RFC 6749 5.2 (語なし)
+  //   出典: rfc6749/token-error/invalid-client RFC 6749 5.2 (語なし)
+  //   出典: rfc6749/client-auth/single-method RFC 6749 2.3 (MUST NOT)
+  //   出典: saniwa/token-endpoint/client-id-mismatch 設計判断
+  //   出典: saniwa/client-auth/unreadable-credentials 設計判断
+  //   出典: saniwa/client-auth/public-without-credentials 設計判断
+  //   出典: saniwa/token-endpoint/check-order 設計判断
+  val tokenClientRead = codeValues.filter(issuedValue => codes.keys().contains(codeIdOf(issuedValue))).forall(code => clientCandidates.forall(client => Set(HeaderCredentials_NoHeader, HeaderCredentials_UnusableHeader, HeaderCredentials_BasicHeader({ client: client, secret: "secret_1" }), HeaderCredentials_BasicHeader({ client: client, secret: "secret_2" })).forall(header => Set(BodySecret_NoSecret, BodySecret_UnreadableSecret, BodySecret_ReadableSecret("secret_1")).forall(bodySecret => Set(Option_ClientId_None, Option_ClientId_Some(client), Option_ClientId_Some(if ((client == "c1")) "c3" else "c1")).forall(bodyClient => match checkTokenRequest({ malformed: false, grantType: "grant_type_code", code: Option_AuthorizationCode_Some(code), redirectUri: Option_RedirectUri_Some(codes.get(codeIdOf(code)).redirectUri), verifier: Option_CodeVerifier_None, client: bodyClient, header: header, bodySecret: bodySecret }) {
+    | Result_TokenRequest_TokenError_Ok(request) => (((not((((header != HeaderCredentials_NoHeader) and (bodySecret != BodySecret_NoSecret)) or (((header != HeaderCredentials_NoHeader) and (header != HeaderCredentials_UnusableHeader)) and (bodyClient == Option_ClientId_Some(if ((client == "c1")) "c3" else "c1"))))) and (match header {
+        | HeaderCredentials_NoHeader => match bodyClient {
+            | Option_ClientId_Some(named) => match bodySecret {
+                | BodySecret_NoSecret => (registeredClients.keys().contains(named) and (match registeredClients.get(named).authentication {
+                    | ClientAuthentication_NoAuthentication => (ClientCredentials_NoCredentials == ClientCredentials_NoCredentials)
+                    | ClientAuthentication_SecretBasic(basicDigest) => match ClientCredentials_NoCredentials {
+                        | ClientCredentials_NoCredentials => false
+                        | ClientCredentials_BasicCredentials(basic) => (secretDigestOf(basic) == basicDigest)
+                        | ClientCredentials_PostCredentials(_) => false
+                      }
+                    | ClientAuthentication_SecretPost(postDigest) => match ClientCredentials_NoCredentials {
+                        | ClientCredentials_NoCredentials => false
+                        | ClientCredentials_BasicCredentials(_) => false
+                        | ClientCredentials_PostCredentials(post) => (secretDigestOf(post) == postDigest)
+                      }
+                  }))
+                | BodySecret_UnreadableSecret => false
+                | BodySecret_ReadableSecret(sent) => (registeredClients.keys().contains(named) and (match registeredClients.get(named).authentication {
+                    | ClientAuthentication_NoAuthentication => (ClientCredentials_PostCredentials(sent) == ClientCredentials_NoCredentials)
+                    | ClientAuthentication_SecretBasic(basicDigest) => match ClientCredentials_PostCredentials(sent) {
+                        | ClientCredentials_NoCredentials => false
+                        | ClientCredentials_BasicCredentials(basic) => (secretDigestOf(basic) == basicDigest)
+                        | ClientCredentials_PostCredentials(_) => false
+                      }
+                    | ClientAuthentication_SecretPost(postDigest) => match ClientCredentials_PostCredentials(sent) {
+                        | ClientCredentials_NoCredentials => false
+                        | ClientCredentials_BasicCredentials(_) => false
+                        | ClientCredentials_PostCredentials(post) => (secretDigestOf(post) == postDigest)
+                      }
+                  }))
+              }
+            | Option_ClientId_None => false
+          }
+        | HeaderCredentials_UnusableHeader => false
+        | HeaderCredentials_BasicHeader(fromHeader) => ((bodySecret == BodySecret_NoSecret) and (registeredClients.keys().contains(fromHeader.client) and (match registeredClients.get(fromHeader.client).authentication {
+            | ClientAuthentication_NoAuthentication => (ClientCredentials_BasicCredentials(fromHeader.secret) == ClientCredentials_NoCredentials)
+            | ClientAuthentication_SecretBasic(basicDigest) => match ClientCredentials_BasicCredentials(fromHeader.secret) {
+                | ClientCredentials_NoCredentials => false
+                | ClientCredentials_BasicCredentials(basic) => (secretDigestOf(basic) == basicDigest)
+                | ClientCredentials_PostCredentials(_) => false
+              }
+            | ClientAuthentication_SecretPost(postDigest) => match ClientCredentials_BasicCredentials(fromHeader.secret) {
+                | ClientCredentials_NoCredentials => false
+                | ClientCredentials_BasicCredentials(_) => false
+                | ClientCredentials_PostCredentials(post) => (secretDigestOf(post) == postDigest)
+              }
+          })))
+      })) and (if (((header != HeaderCredentials_NoHeader) and (header != HeaderCredentials_UnusableHeader))) (request.input.client == client) else (Option_ClientId_Some(request.input.client) == bodyClient))) and (registeredClients.keys().contains(request.input.client) and (match registeredClients.get(request.input.client).authentication {
+        | ClientAuthentication_NoAuthentication => (request.input.credentials == ClientCredentials_NoCredentials)
+        | ClientAuthentication_SecretBasic(basicDigest) => match request.input.credentials {
+            | ClientCredentials_NoCredentials => false
+            | ClientCredentials_BasicCredentials(basic) => (secretDigestOf(basic) == basicDigest)
+            | ClientCredentials_PostCredentials(_) => false
+          }
+        | ClientAuthentication_SecretPost(postDigest) => match request.input.credentials {
+            | ClientCredentials_NoCredentials => false
+            | ClientCredentials_BasicCredentials(_) => false
+            | ClientCredentials_PostCredentials(post) => (secretDigestOf(post) == postDigest)
+          }
+      })))
+    | Result_TokenRequest_TokenError_Err(failure) => if ((((header != HeaderCredentials_NoHeader) and (bodySecret != BodySecret_NoSecret)) or (((header != HeaderCredentials_NoHeader) and (header != HeaderCredentials_UnusableHeader)) and (bodyClient == Option_ClientId_Some(if ((client == "c1")) "c3" else "c1"))))) (failure == TokenError_InvalidRequest) else ((failure == TokenError_InvalidClient) and not(match header {
+        | HeaderCredentials_NoHeader => match bodyClient {
+            | Option_ClientId_Some(named) => match bodySecret {
+                | BodySecret_NoSecret => (registeredClients.keys().contains(named) and (match registeredClients.get(named).authentication {
+                    | ClientAuthentication_NoAuthentication => (ClientCredentials_NoCredentials == ClientCredentials_NoCredentials)
+                    | ClientAuthentication_SecretBasic(basicDigest) => match ClientCredentials_NoCredentials {
+                        | ClientCredentials_NoCredentials => false
+                        | ClientCredentials_BasicCredentials(basic) => (secretDigestOf(basic) == basicDigest)
+                        | ClientCredentials_PostCredentials(_) => false
+                      }
+                    | ClientAuthentication_SecretPost(postDigest) => match ClientCredentials_NoCredentials {
+                        | ClientCredentials_NoCredentials => false
+                        | ClientCredentials_BasicCredentials(_) => false
+                        | ClientCredentials_PostCredentials(post) => (secretDigestOf(post) == postDigest)
+                      }
+                  }))
+                | BodySecret_UnreadableSecret => false
+                | BodySecret_ReadableSecret(sent) => (registeredClients.keys().contains(named) and (match registeredClients.get(named).authentication {
+                    | ClientAuthentication_NoAuthentication => (ClientCredentials_PostCredentials(sent) == ClientCredentials_NoCredentials)
+                    | ClientAuthentication_SecretBasic(basicDigest) => match ClientCredentials_PostCredentials(sent) {
+                        | ClientCredentials_NoCredentials => false
+                        | ClientCredentials_BasicCredentials(basic) => (secretDigestOf(basic) == basicDigest)
+                        | ClientCredentials_PostCredentials(_) => false
+                      }
+                    | ClientAuthentication_SecretPost(postDigest) => match ClientCredentials_PostCredentials(sent) {
+                        | ClientCredentials_NoCredentials => false
+                        | ClientCredentials_BasicCredentials(_) => false
+                        | ClientCredentials_PostCredentials(post) => (secretDigestOf(post) == postDigest)
+                      }
+                  }))
+              }
+            | Option_ClientId_None => false
+          }
+        | HeaderCredentials_UnusableHeader => false
+        | HeaderCredentials_BasicHeader(fromHeader) => ((bodySecret == BodySecret_NoSecret) and (registeredClients.keys().contains(fromHeader.client) and (match registeredClients.get(fromHeader.client).authentication {
+            | ClientAuthentication_NoAuthentication => (ClientCredentials_BasicCredentials(fromHeader.secret) == ClientCredentials_NoCredentials)
+            | ClientAuthentication_SecretBasic(basicDigest) => match ClientCredentials_BasicCredentials(fromHeader.secret) {
+                | ClientCredentials_NoCredentials => false
+                | ClientCredentials_BasicCredentials(basic) => (secretDigestOf(basic) == basicDigest)
+                | ClientCredentials_PostCredentials(_) => false
+              }
+            | ClientAuthentication_SecretPost(postDigest) => match ClientCredentials_BasicCredentials(fromHeader.secret) {
+                | ClientCredentials_NoCredentials => false
+                | ClientCredentials_BasicCredentials(_) => false
+                | ClientCredentials_PostCredentials(post) => (secretDigestOf(post) == postDigest)
+              }
+          })))
+      }))
+  })))))
+  
   val allInvariants = and {
     tokenEndpointResponses,
     tokenRequestChecked,
+    tokenClientRead,
   }
 }

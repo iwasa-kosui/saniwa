@@ -11,7 +11,8 @@ public record TokenParams(
   Option<RedirectUri> redirectUri,
   Option<CodeVerifier> verifier,
   Option<ClientId> client,
-  ClientCredentials credentials
+  HeaderCredentials header,
+  BodySecret bodySecret
 ) {
   public TokenParams {
     Objects.requireNonNull(grantType, "grantType");
@@ -19,34 +20,39 @@ public record TokenParams(
     Objects.requireNonNull(redirectUri, "redirectUri");
     Objects.requireNonNull(verifier, "verifier");
     Objects.requireNonNull(client, "client");
-    Objects.requireNonNull(credentials, "credentials");
+    Objects.requireNonNull(header, "header");
+    Objects.requireNonNull(bodySecret, "bodySecret");
   }
 
   public TokenParams withMalformed(boolean malformed) {
-    return new TokenParams(malformed, grantType, code, redirectUri, verifier, client, credentials);
+    return new TokenParams(malformed, grantType, code, redirectUri, verifier, client, header, bodySecret);
   }
 
   public TokenParams withGrantType(GrantTypeParam grantType) {
-    return new TokenParams(malformed, grantType, code, redirectUri, verifier, client, credentials);
+    return new TokenParams(malformed, grantType, code, redirectUri, verifier, client, header, bodySecret);
   }
 
   public TokenParams withCode(Option<AuthorizationCode> code) {
-    return new TokenParams(malformed, grantType, code, redirectUri, verifier, client, credentials);
+    return new TokenParams(malformed, grantType, code, redirectUri, verifier, client, header, bodySecret);
   }
 
   public TokenParams withRedirectUri(Option<RedirectUri> redirectUri) {
-    return new TokenParams(malformed, grantType, code, redirectUri, verifier, client, credentials);
+    return new TokenParams(malformed, grantType, code, redirectUri, verifier, client, header, bodySecret);
   }
 
   public TokenParams withVerifier(Option<CodeVerifier> verifier) {
-    return new TokenParams(malformed, grantType, code, redirectUri, verifier, client, credentials);
+    return new TokenParams(malformed, grantType, code, redirectUri, verifier, client, header, bodySecret);
   }
 
   public TokenParams withClient(Option<ClientId> client) {
-    return new TokenParams(malformed, grantType, code, redirectUri, verifier, client, credentials);
+    return new TokenParams(malformed, grantType, code, redirectUri, verifier, client, header, bodySecret);
   }
 
-  public TokenParams withCredentials(ClientCredentials credentials) {
-    return new TokenParams(malformed, grantType, code, redirectUri, verifier, client, credentials);
+  public TokenParams withHeader(HeaderCredentials header) {
+    return new TokenParams(malformed, grantType, code, redirectUri, verifier, client, header, bodySecret);
+  }
+
+  public TokenParams withBodySecret(BodySecret bodySecret) {
+    return new TokenParams(malformed, grantType, code, redirectUri, verifier, client, header, bodySecret);
   }
 }

@@ -614,6 +614,36 @@ pub enum ClientCredentials {
     PostCredentials(ClientSecret),
 }
 
+/// 秘密を含むので、順序とハッシュを持たない
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BasicCredential {
+    pub client: ClientId,
+    pub secret: ClientSecret,
+}
+
+/// 秘密を含むので、順序とハッシュを持たない
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum HeaderCredentials {
+    NoHeader,
+    UnusableHeader,
+    BasicHeader(BasicCredential),
+}
+
+/// 秘密を含むので、順序とハッシュを持たない
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum BodySecret {
+    NoSecret,
+    UnreadableSecret,
+    ReadableSecret(ClientSecret),
+}
+
+/// 秘密を含むので、順序とハッシュを持たない
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PresentedClient {
+    pub client: ClientId,
+    pub credentials: ClientCredentials,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ClientRegistration {
     pub application_type: Option<ApplicationType>,
@@ -839,7 +869,8 @@ pub struct TokenParams {
     pub redirect_uri: Option<RedirectUri>,
     pub verifier: Option<CodeVerifier>,
     pub client: Option<ClientId>,
-    pub credentials: ClientCredentials,
+    pub header: HeaderCredentials,
+    pub body_secret: BodySecret,
 }
 
 /// 秘密を含むので、順序とハッシュを持たない
@@ -3335,19 +3366,93 @@ impl<E: Externs> Rules<E> {
         }
     }
 
-    /// トークンリクエストのパラメーターとクライアントの認証を確かめ、コードの交換の入力にする
+    /// トークンリクエストが、Authorization ヘッダーと本文の client_secret の両方で認証を試みたか判定する。読み取れない値も、認証の試みに数える
+    #[doc(alias = "usesTwoMethods")]
+    pub fn uses_two_methods(&self, params: &TokenParams) -> bool {
+        // session/token-request/two-methods: Authorization ヘッダーでの認証の試みと、本文の client_secret での認証の試みの両方があれば、2つの認証の方法の併用とする
+        match &params.header {
+            HeaderCredentials::NoHeader => false,
+            HeaderCredentials::UnusableHeader => match &params.body_secret {
+                BodySecret::NoSecret => false,
+                BodySecret::UnreadableSecret => true,
+                BodySecret::ReadableSecret(_) => true,
+            },
+            HeaderCredentials::BasicHeader(_) => match &params.body_secret {
+                BodySecret::NoSecret => false,
+                BodySecret::UnreadableSecret => true,
+                BodySecret::ReadableSecret(_) => true,
+            },
+        }
+    }
+
+    /// Authorization ヘッダーの Basic の client_id と、本文の client_id が、両方あって異なるか判定する
+    #[doc(alias = "clientIdsDiffer")]
+    pub fn client_ids_differ(&self, params: &TokenParams) -> bool {
+        // session/token-request/client-id-mismatch: Authorization ヘッダーの Basic の client_id と本文の client_id が両方あって異なれば、食い違いとする
+        match &params.header {
+            HeaderCredentials::NoHeader => false,
+            HeaderCredentials::UnusableHeader => false,
+            HeaderCredentials::BasicHeader(basic) => match &params.client {
+                Some(named) => *named != basic.client,
+                None => false,
+            },
+        }
+    }
+
+    /// トークンリクエストから、認証するクライアントと認証情報を1組にして取り出す。Authorization ヘッダーか本文の client_secret を読み取れない場合、2つの方法を併用した場合、client_id が無い場合は、None を渡す
+    #[doc(alias = "presentedClientOf")]
+    pub fn presented_client_of(&self, params: &TokenParams) -> Option<PresentedClient> {
+        // session/token-request/presented-header: Authorization ヘッダーを読み取れなければ、本文の内容によらず、認証するクライアントを取り出さない
+        match &params.header {
+            HeaderCredentials::NoHeader => match &params.client {
+                Some(named) => {
+                    // session/token-request/presented-body: Authorization ヘッダーが無ければ、本文の client_secret を認証情報にする。client_secret を読み取れなければ、認証するクライアントを取り出さない
+                    match &params.body_secret {
+                        BodySecret::NoSecret => Some(PresentedClient {
+                            client: named.clone(),
+                            credentials: ClientCredentials::NoCredentials,
+                        }),
+                        BodySecret::UnreadableSecret => None,
+                        BodySecret::ReadableSecret(sent) => Some(PresentedClient {
+                            client: named.clone(),
+                            credentials: ClientCredentials::PostCredentials(sent.clone()),
+                        }),
+                    }
+                }
+                None => None,
+            },
+            HeaderCredentials::UnusableHeader => None,
+            HeaderCredentials::BasicHeader(basic) => {
+                // session/token-request/presented-basic: Basic の client_id と client_secret は、本文に client_secret が無い場合だけ認証に使う
+                match &params.body_secret {
+                    BodySecret::NoSecret => Some(PresentedClient {
+                        client: basic.client.clone(),
+                        credentials: ClientCredentials::BasicCredentials(basic.secret.clone()),
+                    }),
+                    BodySecret::UnreadableSecret => None,
+                    BodySecret::ReadableSecret(_) => None,
+                }
+            }
+        }
+    }
+
+    /// トークンリクエストのパラメーターとクライアントの認証を確かめ、コードの交換の入力にする。外側の層は、値の無いパラメーターを先に除き、client には本文の client_id だけを渡す。外側の層は、header には、Authorization ヘッダーが無ければ NoHeader を、Basic の client_id と client_secret を読み取れれば BasicHeader を渡し、値が無いか、Basic 以外の方式か、復号できないか、client_id か client_secret が形式に合わなければ UnusableHeader を渡す。外側の層は、方式の名前の大文字と小文字を区別しない。外側の層は、bodySecret には、本文の client_secret が無ければ NoSecret を、形式に合えば ReadableSecret を、形式に合わなければ UnreadableSecret を渡す。外側の層は、Authorization ヘッダーが2つ以上あるか、同じ名前のパラメーターが2つ以上あるか、本文の client_id が形式に合わなければ、malformed を true にする
     #[doc(alias = "checkTokenRequest")]
     pub fn check_token_request(&self, params: &TokenParams) -> Result<TokenRequest, TokenError> {
-        // session/token-request/malformed: 形式の誤り、パラメーターの重複、2つ以上の認証の方法は、invalid_request の失敗にする
-        if params.malformed || params.grant_type.as_str() == "" {
+        // session/token-request/malformed: 形式の誤り、パラメーターの重複、2つの認証の方法の併用、ヘッダーと本文の client_id の食い違いは、invalid_request の失敗にする
+        if params.malformed
+            || params.grant_type.as_str() == ""
+            || self.uses_two_methods(params)
+            || self.client_ids_differ(params)
+        {
             return Err(TokenError::InvalidRequest);
         }
         // session/token-request/grant-type: 対応しない grant_type は、unsupported_grant_type の失敗にする
         if SUPPORTED_GRANT_TYPES.contains(&params.grant_type) {
-            match &params.client {
-                Some(client) => {
+            match self.presented_client_of(params) {
+                Some(presented) => {
                     // session/token-request/client-authenticated: クライアントを認証できなければ、code を調べる前に invalid_client の失敗にする
-                    if self.client_authenticated(client, &params.credentials) {
+                    if self.client_authenticated(&presented.client, &presented.credentials) {
                         // session/token-request/code-missing: code が無ければ、invalid_request の失敗にする
                         match &params.code {
                             Some(code) => {
@@ -3356,8 +3461,8 @@ impl<E: Externs> Rules<E> {
                                     Some(uri) => Ok(TokenRequest {
                                         code: self.code_id_of(code),
                                         input: ExchangeInput {
-                                            client: client.clone(),
-                                            credentials: params.credentials.clone(),
+                                            client: presented.client.clone(),
+                                            credentials: presented.credentials.clone(),
                                             redirect_uri: uri.clone(),
                                             verifier: params.verifier.clone(),
                                         },
@@ -3372,7 +3477,7 @@ impl<E: Externs> Rules<E> {
                     }
                 }
                 None => {
-                    // session/token-request/client-missing: クライアントを特定できなければ、invalid_client の失敗にする
+                    // session/token-request/client-missing: 認証情報を読み取れないか、クライアントを特定できなければ、invalid_client の失敗にする
                     Err(TokenError::InvalidClient)
                 }
             }

@@ -486,6 +486,44 @@ export const ClientCredentials = {
   PostCredentials: (value: ClientSecret): ClientCredentials => ({ kind: "PostCredentials", value }),
 };
 
+export type BasicCredential = $.Brand<{
+  readonly client: ClientId;
+  readonly secret: ClientSecret;
+}, "BasicCredential">;
+export const BasicCredential = {
+  of: (fields: $.Fields<BasicCredential>): BasicCredential =>
+    ({ client: fields.client, secret: fields.secret } as BasicCredential),
+};
+
+export type HeaderCredentials =
+  | { readonly kind: "NoHeader" }
+  | { readonly kind: "UnusableHeader" }
+  | { readonly kind: "BasicHeader"; readonly value: BasicCredential };
+export const HeaderCredentials = {
+  NoHeader: { kind: "NoHeader" } as HeaderCredentials,
+  UnusableHeader: { kind: "UnusableHeader" } as HeaderCredentials,
+  BasicHeader: (value: BasicCredential): HeaderCredentials => ({ kind: "BasicHeader", value }),
+};
+
+export type BodySecret =
+  | { readonly kind: "NoSecret" }
+  | { readonly kind: "UnreadableSecret" }
+  | { readonly kind: "ReadableSecret"; readonly value: ClientSecret };
+export const BodySecret = {
+  NoSecret: { kind: "NoSecret" } as BodySecret,
+  UnreadableSecret: { kind: "UnreadableSecret" } as BodySecret,
+  ReadableSecret: (value: ClientSecret): BodySecret => ({ kind: "ReadableSecret", value }),
+};
+
+export type PresentedClient = $.Brand<{
+  readonly client: ClientId;
+  readonly credentials: ClientCredentials;
+}, "PresentedClient">;
+export const PresentedClient = {
+  of: (fields: $.Fields<PresentedClient>): PresentedClient =>
+    ({ client: fields.client, credentials: fields.credentials } as PresentedClient),
+};
+
 export type ClientRegistration = $.Brand<{
   readonly applicationType: $.Option<ApplicationType>;
   readonly redirectUris: $.ValueSet<RedirectUri>;
@@ -628,7 +666,8 @@ export type TokenParams = $.Brand<{
   readonly redirectUri: $.Option<RedirectUri>;
   readonly verifier: $.Option<CodeVerifier>;
   readonly client: $.Option<ClientId>;
-  readonly credentials: ClientCredentials;
+  readonly header: HeaderCredentials;
+  readonly bodySecret: BodySecret;
 }, "TokenParams">;
 export const TokenParams = {
   of: (fields: $.Fields<TokenParams>): TokenParams =>
@@ -639,7 +678,8 @@ export const TokenParams = {
       redirectUri: fields.redirectUri,
       verifier: fields.verifier,
       client: fields.client,
-      credentials: fields.credentials
+      header: fields.header,
+      bodySecret: fields.bodySecret
     } as TokenParams),
 };
 
@@ -3320,20 +3360,148 @@ export const create = (externs: Externs, config: Config) => {
     }
   };
 
-  /** トークンリクエストのパラメーターとクライアントの認証を確かめ、コードの交換の入力にする */
+  /** トークンリクエストが、Authorization ヘッダーと本文の client_secret の両方で認証を試みたか判定する。読み取れない値も、認証の試みに数える */
+  const usesTwoMethods = (params: TokenParams): boolean => {
+    // session/token-request/two-methods: Authorization ヘッダーでの認証の試みと、本文の client_secret での認証の試みの両方があれば、2つの認証の方法の併用とする
+    const $1 = params.header;
+    switch ($1.kind) {
+      case "NoHeader": {
+        return false;
+      }
+      case "UnusableHeader": {
+        const $2 = params.bodySecret;
+        switch ($2.kind) {
+          case "NoSecret": {
+            return false;
+          }
+          case "UnreadableSecret": {
+            return true;
+          }
+          case "ReadableSecret": {
+            return true;
+          }
+        }
+      }
+      case "BasicHeader": {
+        const $3 = params.bodySecret;
+        switch ($3.kind) {
+          case "NoSecret": {
+            return false;
+          }
+          case "UnreadableSecret": {
+            return true;
+          }
+          case "ReadableSecret": {
+            return true;
+          }
+        }
+      }
+    }
+  };
+
+  /** Authorization ヘッダーの Basic の client_id と、本文の client_id が、両方あって異なるか判定する */
+  const clientIdsDiffer = (params: TokenParams): boolean => {
+    // session/token-request/client-id-mismatch: Authorization ヘッダーの Basic の client_id と本文の client_id が両方あって異なれば、食い違いとする
+    const $1 = params.header;
+    switch ($1.kind) {
+      case "NoHeader": {
+        return false;
+      }
+      case "UnusableHeader": {
+        return false;
+      }
+      case "BasicHeader": {
+        const basic = $1.value;
+        const $2 = params.client;
+        switch ($2.kind) {
+          case "Some": {
+            const named = $2.value;
+            return named !== basic.client;
+          }
+          case "None": {
+            return false;
+          }
+        }
+      }
+    }
+  };
+
+  /** トークンリクエストから、認証するクライアントと認証情報を1組にして取り出す。Authorization ヘッダーか本文の client_secret を読み取れない場合、2つの方法を併用した場合、client_id が無い場合は、None を渡す */
+  const presentedClientOf = (params: TokenParams): $.Option<PresentedClient> => {
+    // session/token-request/presented-header: Authorization ヘッダーを読み取れなければ、本文の内容によらず、認証するクライアントを取り出さない
+    const $1 = params.header;
+    switch ($1.kind) {
+      case "NoHeader": {
+        const $2 = params.client;
+        switch ($2.kind) {
+          case "Some": {
+            const named = $2.value;
+            // session/token-request/presented-body: Authorization ヘッダーが無ければ、本文の client_secret を認証情報にする。client_secret を読み取れなければ、認証するクライアントを取り出さない
+            const $3 = params.bodySecret;
+            switch ($3.kind) {
+              case "NoSecret": {
+                return $.some<PresentedClient>(
+                  PresentedClient.of({ client: named, credentials: ClientCredentials.NoCredentials })
+                );
+              }
+              case "UnreadableSecret": {
+                return $.none<PresentedClient>();
+              }
+              case "ReadableSecret": {
+                const sent = $3.value;
+                return $.some<PresentedClient>(
+                  PresentedClient.of({ client: named, credentials: ClientCredentials.PostCredentials(sent) })
+                );
+              }
+            }
+          }
+          case "None": {
+            return $.none<PresentedClient>();
+          }
+        }
+      }
+      case "UnusableHeader": {
+        return $.none<PresentedClient>();
+      }
+      case "BasicHeader": {
+        const basic = $1.value;
+        // session/token-request/presented-basic: Basic の client_id と client_secret は、本文に client_secret が無い場合だけ認証に使う
+        const $4 = params.bodySecret;
+        switch ($4.kind) {
+          case "NoSecret": {
+            return $.some<PresentedClient>(
+              PresentedClient.of({
+                client: basic.client,
+                credentials: ClientCredentials.BasicCredentials(basic.secret)
+              })
+            );
+          }
+          case "UnreadableSecret": {
+            return $.none<PresentedClient>();
+          }
+          case "ReadableSecret": {
+            return $.none<PresentedClient>();
+          }
+        }
+      }
+    }
+  };
+
+  /** トークンリクエストのパラメーターとクライアントの認証を確かめ、コードの交換の入力にする。外側の層は、値の無いパラメーターを先に除き、client には本文の client_id だけを渡す。外側の層は、header には、Authorization ヘッダーが無ければ NoHeader を、Basic の client_id と client_secret を読み取れれば BasicHeader を渡し、値が無いか、Basic 以外の方式か、復号できないか、client_id か client_secret が形式に合わなければ UnusableHeader を渡す。外側の層は、方式の名前の大文字と小文字を区別しない。外側の層は、bodySecret には、本文の client_secret が無ければ NoSecret を、形式に合えば ReadableSecret を、形式に合わなければ UnreadableSecret を渡す。外側の層は、Authorization ヘッダーが2つ以上あるか、同じ名前のパラメーターが2つ以上あるか、本文の client_id が形式に合わなければ、malformed を true にする */
   const checkTokenRequest = (params: TokenParams): $.Result<TokenRequest, TokenError> => {
-    // session/token-request/malformed: 形式の誤り、パラメーターの重複、2つ以上の認証の方法は、invalid_request の失敗にする
-    if (params.malformed || (params.grantType === ("" as GrantTypeParam))) {
+    // session/token-request/malformed: 形式の誤り、パラメーターの重複、2つの認証の方法の併用、ヘッダーと本文の client_id の食い違いは、invalid_request の失敗にする
+    if (((params.malformed || (params.grantType === ("" as GrantTypeParam))) || usesTwoMethods(params)) ||
+      clientIdsDiffer(params)) {
       return $.err<TokenRequest, TokenError>(TokenError.InvalidRequest);
     }
     // session/token-request/grant-type: 対応しない grant_type は、unsupported_grant_type の失敗にする
     if (supportedGrantTypes.has(params.grantType)) {
-      const $1 = params.client;
+      const $1 = presentedClientOf(params);
       switch ($1.kind) {
         case "Some": {
-          const client = $1.value;
+          const presented = $1.value;
           // session/token-request/client-authenticated: クライアントを認証できなければ、code を調べる前に invalid_client の失敗にする
-          if (clientAuthenticated(client, params.credentials)) {
+          if (clientAuthenticated(presented.client, presented.credentials)) {
             // session/token-request/code-missing: code が無ければ、invalid_request の失敗にする
             const $2 = params.code;
             switch ($2.kind) {
@@ -3348,8 +3516,8 @@ export const create = (externs: Externs, config: Config) => {
                       TokenRequest.of({
                         code: codeIdOf(code),
                         input: ExchangeInput.of({
-                          client: client,
-                          credentials: params.credentials,
+                          client: presented.client,
+                          credentials: presented.credentials,
                           redirectUri: uri,
                           verifier: params.verifier
                         })
@@ -3369,7 +3537,7 @@ export const create = (externs: Externs, config: Config) => {
           return $.err<TokenRequest, TokenError>(TokenError.InvalidClient);
         }
         case "None": {
-          // session/token-request/client-missing: クライアントを特定できなければ、invalid_client の失敗にする
+          // session/token-request/client-missing: 認証情報を読み取れないか、クライアントを特定できなければ、invalid_client の失敗にする
           return $.err<TokenRequest, TokenError>(TokenError.InvalidClient);
         }
       }
@@ -4558,6 +4726,9 @@ export const create = (externs: Externs, config: Config) => {
     errorPage,
     pageReasonOf,
     readDestination,
+    usesTwoMethods,
+    clientIdsDiffer,
+    presentedClientOf,
     checkTokenRequest,
     tokenErrorOf,
     tokenErrorResponse,
