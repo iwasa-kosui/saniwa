@@ -246,7 +246,7 @@ const extraFns = (): readonly FnDef[] => {
     fn("extraMoved", { req: named("AuthRequest") }, named("AuthRequest"), letIn(
       "changed",
       { kind: "with", target: ref("req"), updates: [{ name: ident("maxAge"), value: { kind: "none", inner: named("Duration") } }] },
-      { kind: "with", target: ref("req"), updates: [{ name: ident("browser"), value: field(ref("changed"), "browser") }, { name: ident("state"), value: field(ref("changed"), "state") }, { name: ident("maxAge"), value: field(ref("changed"), "maxAge") }] },
+      { kind: "with", target: ref("req"), updates: [{ name: ident("binding"), value: field(ref("changed"), "binding") }, { name: ident("state"), value: field(ref("changed"), "state") }, { name: ident("maxAge"), value: field(ref("changed"), "maxAge") }] },
     )),
     fn("extraBranchingReceiver", { one: Ty.option(account), other: Ty.option(account), wanted: account }, Ty.bool, {
       kind: "contains",
@@ -377,7 +377,7 @@ describe("制約つきの型", () => {
     const state: Value = { kind: "variant", tag: "Issued", payload: "k1" };
     const none: Value = { kind: "variant", tag: "None" };
     const empty: Value = { kind: "set", items: [] };
-    const req: Value = { kind: "record", fields: { browser: "b1", client: "c1", redirectUri: "a:", scopes: { kind: "set", items: ["openid"] }, prompts: empty, maxAge: none, idTokenHint: none, codeChallenge: none, nonce: none, clientState: none, state } };
+    const req: Value = { kind: "record", fields: { binding: "h1", client: "c1", redirectUri: "a:", scopes: { kind: "set", items: ["openid"] }, prompts: empty, maxAge: none, idTokenHint: none, codeChallenge: none, nonce: none, clientState: none, state } };
     const pending: Value = { kind: "record", fields: { selected: { kind: "variant", tag: "Some", payload: "a1" }, done: empty, authenticated: none } };
     const ctx: Value = {
       kind: "record",

@@ -1,6 +1,7 @@
 import type { Expr, Module, Ty } from "../../src/ir/ir.ts";
 import { walkExpr } from "../../src/ir/transform.ts";
 import type { ExternImplementations, Value } from "../../src/eval/eval.ts";
+import { digestOf } from "../../generated/typescript/std.ts";
 
 type Constructible = { readonly from: (input: Iterable<unknown>) => Iterable<unknown> };
 type Entry = readonly [unknown, unknown];
@@ -157,6 +158,11 @@ export const generatorOf = (m: Module, seed: number): Generator => {
   for (const f of m.fns) collect(f.body);
   for (const c of m.consts) collect(c.value);
   for (const a of m.typeAbstractions) if (a.kind === "representatives") for (const r of a.representatives) pool(a.concrete, r.value);
+  for (const x of m.externs) {
+    const [source] = x.params;
+    if (x.runtime !== "std.digest" || source?.ty.kind !== "named" || x.returns.kind !== "named") continue;
+    for (const sample of pools.get(source.ty.name) ?? []) pool(x.returns.name, digestOf(sample));
+  }
 
   // 代表の URI だけでは、クエリの有無とスキームの違いで結果が分かれない
   for (const d of m.types) {

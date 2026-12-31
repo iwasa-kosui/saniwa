@@ -1,12 +1,13 @@
 module session {
   // 検査範囲 invalidRequest: 不正なリクエストの受付の判定。値の組み合わせを広く取り、深さは1とする。未登録のクライアントと redirect_uri、prompt の未知の値と併用、max_age、id_token_hint を含む
   // 対象: 不変条件 consentRequired、hintHonored、maxAgeHonored、sessionAtIssuance。到達確認 なし
-  // 影響錐の縮約で除いた状態変数: accounts、tokens、cancellations、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、browserJar、browserTabs、attackerKnownCookies、attackerCompletedCookies
+  // 影響錐の縮約で除いた状態変数: accounts、tokens、cancellations、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies
   type AccountId = str
   type BrowserId = str
   type ClientId = str
   type RequestId = str
   type CodeId = str
+  type RequestBindingId = str
   type RedirectUri = str
   type CodeVerifier = str
   type CodeChallenge = str
@@ -21,7 +22,7 @@ module session {
   type Authentication = { account: AccountId, at: int }
   type PendingState = { selected: Option_AccountId, done: Set[Operation], authenticated: Option_Authentication }
   type Consent = { account: AccountId, client: ClientId, scope: ScopeToken }
-  type AuthRequest = { client: ClientId, scopes: Set[ScopeToken], prompts: Set[Prompt], maxAge: Option_Duration, idTokenHint: Option_AccountId }
+  type AuthRequest = { binding: RequestBindingId, client: ClientId, scopes: Set[ScopeToken], prompts: Set[Prompt], maxAge: Option_Duration, idTokenHint: Option_AccountId }
   type StartParams = { browser: BrowserId, client: ClientId, redirectUri: RedirectUri, prompt: PromptParam, maxAge: Option_Duration, idTokenHint: Option_AccountId, codeChallenge: Option_CodeChallenge, challengeMethod: ChallengeMethodParam, responseType: ResponseTypeParam, scope: ScopeParam, requestObject: RequestObjectUse, malformed: bool }
   type Code = { account: AccountId, authTime: int }
   type Context = { session: (AccountId -> int), consents: Set[Consent] }
@@ -49,6 +50,7 @@ module session {
   type ChallengeMethodParam = str
   type RequestObjectUse = | RequestObjectUse_Absent | RequestObjectUse_Request | RequestObjectUse_RequestUri
   type AuthorizationCode = str
+  type RequestSecret = str
   type SecretDigest = str
   type Option_AccountId = | Option_AccountId_Some(AccountId) | Option_AccountId_None
   type Option_ApplicationType = | Option_ApplicationType_Some(ApplicationType) | Option_ApplicationType_None
@@ -60,6 +62,7 @@ module session {
   type Option_Int = | Option_Int_Some(int) | Option_Int_None
   type Option_NoRedirectReason = | Option_NoRedirectReason_Some(NoRedirectReason) | Option_NoRedirectReason_None
   type Option_RedirectError = | Option_RedirectError_Some(RedirectError) | Option_RedirectError_None
+  type Option_RequestBindingId = | Option_RequestBindingId_Some(RequestBindingId) | Option_RequestBindingId_None
   type Option_UriFragment = | Option_UriFragment_Some(UriFragment) | Option_UriFragment_None
   type Option_UriQuery = | Option_UriQuery_Some(UriQuery) | Option_UriQuery_None
   type Option_UriUserinfo = | Option_UriUserinfo_Some(UriUserinfo) | Option_UriUserinfo_None
@@ -75,6 +78,7 @@ module session {
   pure val clientCandidates: Set[ClientId] = Set("c1", "c2", "cx")
   pure val requestIds: Set[RequestId] = Set("q1")
   pure val codeValues: Set[AuthorizationCode] = Set("code_1")
+  pure val requestSecrets: Set[RequestSecret] = Set("request_1")
   pure val maxAgeChoices: Set[Option_Duration] = Set(Option_Duration_None, Option_Duration_Some(0), Option_Duration_Some(1))
   pure val hintChoices: Set[Option_AccountId] = Set(Option_AccountId_None, Option_AccountId_Some("a1"), Option_AccountId_Some("a2"))
   pure val uriChoices: Set[RedirectUri] = Set("uri_callback", "uri_callback_slash", "uri_attacker")
@@ -95,6 +99,10 @@ module session {
   // 認可コードから、保存に使う識別子を求める
   // Quint 向けの抽象で置換 (具体定義は DSL に保持)
   pure def codeIdOf(code: AuthorizationCode): CodeId = if ((code == "code_1")) "k1" else "k2"
+  
+  // 認可リクエストごとの Cookie の値から、照合に使う識別子を求める
+  // Quint 向けの抽象で置換 (具体定義は DSL に保持)
+  pure def requestBindingOf(secret: RequestSecret): RequestBindingId = if ((secret == "request_1")) "h1" else if ((secret == "request_2")) "h2" else "h3"
   
   // redirect_uri が文字列として完全一致するか判定する
   // 制約 session/redirect-uri/exact-match: redirect_uri は文字列として完全に一致する
@@ -305,7 +313,7 @@ module session {
   //   出典: oidc-core/prompt-login/ask OpenID Connect Core 1.0 3.1.2.1 (SHOULD)
   pure def promptedLogin(prompts: Set[Prompt], done: Set[Operation]): bool = (prompts.contains(Prompt_Login) and not(done.contains(Operation_Login)))
   
-  // 対象アカウントが開始元のブラウザにログインしていないか判定する
+  // 対象アカウントが操作したブラウザにログインしていないか判定する
   // 制約 session/authentication/undetermined-needs-login: 対象アカウントが決まらなければ、認証が必要とする
   //   出典: saniwa/target/undetermined-needs-login 設計判断
   // 制約 session/authentication/target-not-logged-in: 対象アカウントがログインしていなければ、認証を試みる
@@ -347,8 +355,20 @@ module session {
     | Option_AccountId_None => false
   }
   
+  // ブラウザのログインの認証時刻が、このリクエスト内の認証の時刻より前か判定する
+  // 制約 session/login/no-request-record-not-outdated: リクエスト内の認証の記録が無ければ、ログインが古いとしない
+  //   出典: saniwa/request/login-not-older-than-request 設計判断
+  // 制約 session/login/request-record-of-target: このリクエスト内の認証の記録が対象アカウントのもので、ブラウザがそのアカウントにログインしている
+  //   出典: saniwa/request/login-not-older-than-request 設計判断
+  // 制約 session/login/older-than-request: ブラウザのログインの認証時刻が、このリクエスト内の認証の時刻より前なら、認証を求める
+  //   出典: saniwa/request/login-not-older-than-request 設計判断
+  pure def requestLoginOutdated(authenticated: Option_Authentication, target: Option_AccountId, session: (AccountId -> int)): bool = match authenticated {
+    | Option_Authentication_Some(record) => if (((target == Option_AccountId_Some(record.account)) and session.keys().contains(record.account))) (session.get(record.account) < record.at) else false
+    | Option_Authentication_None => false
+  }
+  
   // 認証が必要か判定する
-  pure def needsLogin(prompts: Set[Prompt], pending: PendingState, target: Option_AccountId, session: (AccountId -> int), maxAge: Option_Duration, now: int): bool = ((promptedLogin(prompts, pending.done) or sessionMissing(target, session.keys())) or authStale(target, session, maxAge, now, pending.authenticated))
+  pure def needsLogin(prompts: Set[Prompt], pending: PendingState, target: Option_AccountId, session: (AccountId -> int), maxAge: Option_Duration, now: int): bool = (((promptedLogin(prompts, pending.done) or sessionMissing(target, session.keys())) or authStale(target, session, maxAge, now, pending.authenticated)) or requestLoginOutdated(pending.authenticated, target, session))
   
   // prompt=consent のリクエスト内の同意が未実施か判定する
   // 制約 session/prompt-consent/pending: prompt=consent のリクエスト内の同意が未実施なら、同意を求める
@@ -449,14 +469,14 @@ module session {
   //   出典: saniwa/settings/pkce-requirement 設計判断
   // 制約 session/start/authorization-outcome: 認可の結果を、リクエストの状態に対応づける
   //   出典: saniwa/request/authorization-outcome 設計判断
-  pure def startRequest(params: StartParams, ctx: Context, now: int, codeId: CodeId, settings: OpSettings): Started = match checkDestination(params.client, params.redirectUri) {
-    | Option_NoRedirectReason_Some(reason) => { request: { client: params.client, scopes: requestedScopes(params.scope), prompts: Set(), maxAge: params.maxAge, idTokenHint: params.idTokenHint }, code: Option_Code_None }
+  pure def startRequest(params: StartParams, ctx: Context, now: int, codeId: CodeId, binding: RequestBindingId, settings: OpSettings): Started = match checkDestination(params.client, params.redirectUri) {
+    | Option_NoRedirectReason_Some(reason) => { request: { binding: binding, client: params.client, scopes: requestedScopes(params.scope), prompts: Set(), maxAge: params.maxAge, idTokenHint: params.idTokenHint }, code: Option_Code_None }
     | Option_NoRedirectReason_None => match parameterError(params) {
-        | Option_RedirectError_Some(error) => { request: { client: params.client, scopes: requestedScopes(params.scope), prompts: Set(), maxAge: params.maxAge, idTokenHint: params.idTokenHint }, code: Option_Code_None }
+        | Option_RedirectError_Some(error) => { request: { binding: binding, client: params.client, scopes: requestedScopes(params.scope), prompts: Set(), maxAge: params.maxAge, idTokenHint: params.idTokenHint }, code: Option_Code_None }
         | Option_RedirectError_None => match parsePrompt(params.prompt) {
-            | Result_Set_Prompt_PromptError_Err(_) => { request: { client: params.client, scopes: requestedScopes(params.scope), prompts: Set(), maxAge: params.maxAge, idTokenHint: params.idTokenHint }, code: Option_Code_None }
-            | Result_Set_Prompt_PromptError_Ok(prompts) => if (hasPromptConflict(prompts)) { request: { client: params.client, scopes: requestedScopes(params.scope), prompts: prompts, maxAge: params.maxAge, idTokenHint: params.idTokenHint }, code: Option_Code_None } else if (((params.codeChallenge == Option_CodeChallenge_None) and pkceRequired(settings, registeredClients.get(params.client).authentication))) { request: { client: params.client, scopes: requestedScopes(params.scope), prompts: prompts, maxAge: params.maxAge, idTokenHint: params.idTokenHint }, code: Option_Code_None } else {
-                val base = { client: params.client, scopes: requestedScopes(params.scope), prompts: prompts, maxAge: params.maxAge, idTokenHint: params.idTokenHint }
+            | Result_Set_Prompt_PromptError_Err(_) => { request: { binding: binding, client: params.client, scopes: requestedScopes(params.scope), prompts: Set(), maxAge: params.maxAge, idTokenHint: params.idTokenHint }, code: Option_Code_None }
+            | Result_Set_Prompt_PromptError_Ok(prompts) => if (hasPromptConflict(prompts)) { request: { binding: binding, client: params.client, scopes: requestedScopes(params.scope), prompts: prompts, maxAge: params.maxAge, idTokenHint: params.idTokenHint }, code: Option_Code_None } else if (((params.codeChallenge == Option_CodeChallenge_None) and pkceRequired(settings, registeredClients.get(params.client).authentication))) { request: { binding: binding, client: params.client, scopes: requestedScopes(params.scope), prompts: prompts, maxAge: params.maxAge, idTokenHint: params.idTokenHint }, code: Option_Code_None } else {
+                val base = { binding: binding, client: params.client, scopes: requestedScopes(params.scope), prompts: prompts, maxAge: params.maxAge, idTokenHint: params.idTokenHint }
                 match authorize(base, initialPending, ctx, now) {
                   | Authorization_Waiting(pending) => { request: base, code: Option_Code_None }
                   | Authorization_Granted(code) => { request: base, code: Option_Code_Some(code) }
@@ -468,7 +488,7 @@ module session {
   }
   
   // コードの発行を検査用の履歴として記録する。発行時点のログインの認証時刻と、リクエスト内の認証の時刻も記録する
-  pure def issuanceOf(request: RequestId, actor: BrowserId, code: Code, codeId: CodeId, session: (AccountId -> int), now: int, authenticated: Option_Authentication): Issuance = { request: request, account: code.account, authTime: code.authTime, at: now, sessionAt: if (session.keys().contains(code.account)) Option_Int_Some(session.get(code.account)) else Option_Int_None }
+  pure def issuanceOf(request: RequestId, actor: BrowserId, presented: Option_RequestBindingId, code: Code, codeId: CodeId, session: (AccountId -> int), now: int, authenticated: Option_Authentication): Issuance = { request: request, account: code.account, authTime: code.authTime, at: now, sessionAt: if (session.keys().contains(code.account)) Option_Int_Some(session.get(code.account)) else Option_Int_None }
   
   var sessions: (BrowserId -> (AccountId -> int))
   var consents: Set[Consent]
@@ -513,17 +533,19 @@ module session {
     nondet requestObject = requestObjectChoices.oneOf()
     nondet malformed = malformedChoices.oneOf()
     nondet authorizationCode = codeValues.oneOf()
+    nondet requestSecret = requestSecrets.oneOf()
     val codeId = codeIdOf(authorizationCode)
+    val requestBinding = requestBindingOf(requestSecret)
     val ctx = { session: if (sessions.keys().contains(browser)) sessions.get(browser) else Map(), consents: consents }
     val submitted = { browser: browser, client: client, redirectUri: uri, prompt: raw, maxAge: maxAge, idTokenHint: hint, codeChallenge: challenge, challengeMethod: challengeMethod, responseType: responseType, scope: scope, requestObject: requestObject, malformed: malformed }
-    val started = startRequest(submitted, ctx, clock, codeId, settings)
+    val started = startRequest(submitted, ctx, clock, codeId, requestBinding, settings)
     all {
       requests' = requests.put(rid, started.request),
       match started.code {
         | Option_Code_Some(code) => all {
           not(codes.keys().contains(codeId)),
           codes' = codes.put(codeId, code),
-          issuances' = issuances.union(Set(issuanceOf(rid, submitted.browser, code, codeId, if (sessions.keys().contains(submitted.browser)) sessions.get(submitted.browser) else Map(), clock, Option_Authentication_None))),
+          issuances' = issuances.union(Set(issuanceOf(rid, submitted.browser, Option_RequestBindingId_Some(started.request.binding), code, codeId, if (sessions.keys().contains(submitted.browser)) sessions.get(submitted.browser) else Map(), clock, Option_Authentication_None))),
           sessions' = sessions,
           consents' = consents,
           clock' = clock,
@@ -571,6 +593,7 @@ module session {
   // 制約 session/invariant/session-at-issuance: 発行時点で、対象アカウントが操作したブラウザにログインしていて、その認証時刻がコードの認証時刻と等しい
   //   出典: oidc-core/authenticate/attempt-cases OpenID Connect Core 1.0 3.1.2.3 (MUST)
   //   出典: saniwa/request/logout-midway 設計判断
+  //   出典: saniwa/request/login-state-of-acting-browser 設計判断
   val sessionAtIssuance = issuances.forall(issuance => (issuance.sessionAt == Option_Int_Some(issuance.authTime)))
   
   val allInvariants = and {

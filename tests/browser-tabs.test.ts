@@ -66,9 +66,9 @@ describe("2つのタブを使うブラウザ", () => {
     ["tabsSharingCookie", "noStuckTab", "holds"],
     ["tabsSharingCookie", "neverShownNotNextOperation", "violated"],
     ["tabsSharingCookie", "neverStuckByUnknownRequest", "holds"],
-    ["tabsWithoutCookie", "noStuckTab", "violated"],
-    ["tabsWithoutCookie", "neverStuckByUnknownRequest", "violated"],
-    ["tabsWithoutCookie", "neverShownNotNextOperation", "holds"],
+    ["tabsWithoutCookie", "noStuckTab", "holds"],
+    ["tabsWithoutCookie", "neverStuckByUnknownRequest", "holds"],
+    ["tabsWithoutCookie", "neverShownNotNextOperation", "violated"],
     ["tabsControl", "noStuckTab", "holds"],
   ] as const)("検査範囲 %s の %s は %s", { timeout: 120_000 }, async (scope, name, expected) => {
     expect(await verdict(scope, name)).toBe(expected);

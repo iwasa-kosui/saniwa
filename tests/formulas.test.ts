@@ -47,14 +47,13 @@ const holds = (name: string, world: World): boolean => {
 };
 
 const requestOf = (fields: {
-  readonly browser?: string;
   readonly prompts?: Value;
   readonly maxAge?: Value;
   readonly idTokenHint?: Value;
   readonly state?: Value;
 }): Value =>
   record({
-    browser: fields.browser ?? "b1",
+    binding: "h1",
     client: "c1",
     redirectUri: "https://client.example/callback",
     prompts: fields.prompts ?? set(),
@@ -66,10 +65,10 @@ const requestOf = (fields: {
   });
 
 const eventOf = (kind: string, request: string, account: string, replacedExpired = false): Value =>
-  record({ kind: tag(kind), request, browser: "b1", account, replacedExpired });
+  record({ kind: tag(kind), request, browser: "b1", presented: some("h1"), account, replacedExpired });
 
 const issuanceOf = (request: string, account: string, authTime: number, at: number, authenticatedAt: Value = none, browser = "b1"): Value =>
-  record({ request, browser, account, code: "k1", authTime, at, sessionAt: some(authTime), authenticatedAt });
+  record({ request, browser, presented: some("h1"), account, code: "k1", authTime, at, sessionAt: some(authTime), authenticatedAt });
 
 const duration = (seconds: number): Value => some(seconds);
 
@@ -141,7 +140,7 @@ describe("到達確認 reachHintMismatch", () => {
   const world = (prompts: Value, sessions: Value, hint: Value = some("a1")): World => ({
     requests: map(["q1", requestOf({ prompts, idTokenHint: hint, state: loginRequired })]),
     sessions,
-    failedOperations: set(record({ request: "q1", browser: "b1" })),
+    failedOperations: set(record({ request: "q1", browser: "b1", presented: some("h1") })),
   });
 
   it("id_token_hint と異なるアカウントがログインしていて、login_required で失敗していれば到達とする", () => {

@@ -2,7 +2,7 @@ import { applies, byDecision, extern1, fn1, partial } from "../../src/dsl/core.t
 import type { FnSpec, P, T } from "../../src/dsl/core.ts";
 import * as dec from "./decisions.ts";
 import * as rq from "./requirements.ts";
-import { AccessToken, AuthorizationCode, BrowserId, BrowserSecret, ClientSecret, CodeId, SecretDigest, TokenId } from "./types.ts";
+import { AccessToken, AuthorizationCode, BrowserId, BrowserSecret, ClientSecret, CodeId, RequestBindingId, RequestSecret, SecretDigest, TokenId } from "./types.ts";
 
 const param = <A>(name: string, t: T<A>): P<A> => [name, t];
 const spec = (name: string, summary: string): FnSpec => ({ name, summary });
@@ -48,6 +48,16 @@ const digestBrowser = extern1(
   param("text", BrowserSecret),
   BrowserId,
 );
+const digestRequest = extern1(
+  {
+    name: "digestRequest",
+    summary: "認可リクエストごとの Cookie の値のダイジェストを計算する",
+    runtime,
+    constraint: { id: "session/storage/request-cookie-digest", title: "認可リクエストは、Cookie の値のダイジェストで照合する", basis: [byDecision(dec.storedDigests)] },
+  },
+  param("text", RequestSecret),
+  RequestBindingId,
+);
 const digestClientSecret = extern1(
   {
     name: "digestClientSecret",
@@ -62,8 +72,10 @@ const digestClientSecret = extern1(
 export const codeIdOf = fn1(spec("codeIdOf", "認可コードから、保存に使う識別子を求める"), param("code", AuthorizationCode), CodeId, (code) => digestCode.call(code));
 export const tokenIdOf = fn1(spec("tokenIdOf", "アクセストークンから、保存に使う識別子を求める"), param("token", AccessToken), TokenId, (token) => digestToken.call(token));
 export const browserIdOf = fn1(spec("browserIdOf", "Cookie の値から、ブラウザの識別子を求める"), param("secret", BrowserSecret), BrowserId, (secret) => digestBrowser.call(secret));
+export const requestBindingOf = fn1(spec("requestBindingOf", "認可リクエストごとの Cookie の値から、照合に使う識別子を求める"), param("secret", RequestSecret), RequestBindingId, (secret) =>
+  digestRequest.call(secret));
 export const secretDigestOf = fn1(spec("secretDigestOf", "client_secret から、登録に使うダイジェストを求める"), param("secret", ClientSecret), SecretDigest, (secret) =>
   digestClientSecret.call(secret));
 
-export const secretExterns = [digestCode, digestToken, digestBrowser, digestClientSecret] as const;
-export const secretFns = [codeIdOf, tokenIdOf, browserIdOf, secretDigestOf] as const;
+export const secretExterns = [digestCode, digestToken, digestBrowser, digestRequest, digestClientSecret] as const;
+export const secretFns = [codeIdOf, tokenIdOf, browserIdOf, requestBindingOf, secretDigestOf] as const;

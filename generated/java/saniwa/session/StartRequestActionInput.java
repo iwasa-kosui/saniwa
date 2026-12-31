@@ -20,7 +20,8 @@ public record StartRequestActionInput(
   ScopeParam scope,
   RequestObjectUse requestObject,
   boolean malformed,
-  AuthorizationCode authorizationCode
+  AuthorizationCode authorizationCode,
+  RequestSecret requestSecret
 ) {
   public StartRequestActionInput {
     Objects.requireNonNull(rid, "rid");
@@ -38,6 +39,7 @@ public record StartRequestActionInput(
     Objects.requireNonNull(scope, "scope");
     Objects.requireNonNull(requestObject, "requestObject");
     Objects.requireNonNull(authorizationCode, "authorizationCode");
+    Objects.requireNonNull(requestSecret, "requestSecret");
   }
 
   public StartRequestActionInput withRid(RequestId rid) {
@@ -57,7 +59,8 @@ public record StartRequestActionInput(
       scope,
       requestObject,
       malformed,
-      authorizationCode
+      authorizationCode,
+      requestSecret
     );
   }
 
@@ -78,7 +81,8 @@ public record StartRequestActionInput(
       scope,
       requestObject,
       malformed,
-      authorizationCode
+      authorizationCode,
+      requestSecret
     );
   }
 
@@ -99,7 +103,8 @@ public record StartRequestActionInput(
       scope,
       requestObject,
       malformed,
-      authorizationCode
+      authorizationCode,
+      requestSecret
     );
   }
 
@@ -120,7 +125,8 @@ public record StartRequestActionInput(
       scope,
       requestObject,
       malformed,
-      authorizationCode
+      authorizationCode,
+      requestSecret
     );
   }
 
@@ -141,7 +147,8 @@ public record StartRequestActionInput(
       scope,
       requestObject,
       malformed,
-      authorizationCode
+      authorizationCode,
+      requestSecret
     );
   }
 
@@ -162,7 +169,8 @@ public record StartRequestActionInput(
       scope,
       requestObject,
       malformed,
-      authorizationCode
+      authorizationCode,
+      requestSecret
     );
   }
 
@@ -183,7 +191,8 @@ public record StartRequestActionInput(
       scope,
       requestObject,
       malformed,
-      authorizationCode
+      authorizationCode,
+      requestSecret
     );
   }
 
@@ -204,7 +213,8 @@ public record StartRequestActionInput(
       scope,
       requestObject,
       malformed,
-      authorizationCode
+      authorizationCode,
+      requestSecret
     );
   }
 
@@ -225,7 +235,8 @@ public record StartRequestActionInput(
       scope,
       requestObject,
       malformed,
-      authorizationCode
+      authorizationCode,
+      requestSecret
     );
   }
 
@@ -246,7 +257,8 @@ public record StartRequestActionInput(
       scope,
       requestObject,
       malformed,
-      authorizationCode
+      authorizationCode,
+      requestSecret
     );
   }
 
@@ -267,7 +279,8 @@ public record StartRequestActionInput(
       scope,
       requestObject,
       malformed,
-      authorizationCode
+      authorizationCode,
+      requestSecret
     );
   }
 
@@ -288,7 +301,8 @@ public record StartRequestActionInput(
       scope,
       requestObject,
       malformed,
-      authorizationCode
+      authorizationCode,
+      requestSecret
     );
   }
 
@@ -309,7 +323,8 @@ public record StartRequestActionInput(
       scope,
       requestObject,
       malformed,
-      authorizationCode
+      authorizationCode,
+      requestSecret
     );
   }
 
@@ -330,7 +345,8 @@ public record StartRequestActionInput(
       scope,
       requestObject,
       malformed,
-      authorizationCode
+      authorizationCode,
+      requestSecret
     );
   }
 
@@ -351,7 +367,8 @@ public record StartRequestActionInput(
       scope,
       requestObject,
       malformed,
-      authorizationCode
+      authorizationCode,
+      requestSecret
     );
   }
 
@@ -372,7 +389,30 @@ public record StartRequestActionInput(
       scope,
       requestObject,
       malformed,
-      authorizationCode
+      authorizationCode,
+      requestSecret
+    );
+  }
+
+  public StartRequestActionInput withRequestSecret(RequestSecret requestSecret) {
+    return new StartRequestActionInput(
+      rid,
+      browser,
+      client,
+      uri,
+      raw,
+      maxAge,
+      hint,
+      challenge,
+      nonce,
+      clientState,
+      challengeMethod,
+      responseType,
+      scope,
+      requestObject,
+      malformed,
+      authorizationCode,
+      requestSecret
     );
   }
 }

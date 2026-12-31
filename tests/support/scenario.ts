@@ -45,16 +45,20 @@ export const scenarioOf = (m: Module): readonly ScenarioStep[] => {
     if (v.tag === "AppliedWithError") state = field(v.payload, "state");
   };
   const authorizationCode = "code-1".padEnd(43, "x");
-  const start = { browser: "b1", client: "c1", uri, raw: "", maxAge: none, hint: none, nonce: some("n-0S6_WzA2Mj"), clientState: tag("None"), challengeMethod: "S256", responseType: "code", scope: "openid", requestObject: tag("Absent"), malformed: false, authorizationCode };
+  const requestSecret = "request-1".padEnd(43, "x");
+  const own = some(digestOf(requestSecret));
+  const other = some(digestOf("request-2".padEnd(43, "x")));
+  const start = { browser: "b1", client: "c1", uri, raw: "", maxAge: none, hint: none, nonce: some("n-0S6_WzA2Mj"), clientState: tag("None"), challengeMethod: "S256", responseType: "code", scope: "openid", requestObject: tag("Absent"), malformed: false, authorizationCode, requestSecret };
   const exchange = { codeId: digestOf(authorizationCode), client: "c1", credentials: tag("BasicCredentials", "secret-of-client-1-abcdefghijklmnopqrstuvwx"), uri, verifier: some(verifier), accessToken: "token-1".padEnd(43, "x") };
 
   step("認可リクエストを始める", "startRequestAction", { ...start, rid: "r1", challenge: some(challenge) }, "Applied");
   step("同じリクエストの識別子は使えない", "startRequestAction", { ...start, rid: "r1", challenge: some(challenge) }, "NotApplicable");
-  step("別のブラウザはログインできない", "loginAction", { rid: "r1", actor: "b2", account: "a1" }, "Refused");
-  step("ログインする", "loginAction", { rid: "r1", actor: "b1", account: "a1" }, "Applied");
-  step("同意する", "consentAction", { rid: "r1", actor: "b1", account: "a1" }, "Applied");
-  step("別のブラウザはコードの発行を完了できない", "completeAction", { rid: "r1", actor: "b2", authorizationCode }, "Refused");
-  step("コードを発行する", "completeAction", { rid: "r1", actor: "b1", authorizationCode }, "Applied");
+  step("リクエストの Cookie が無いブラウザはログインできない", "loginAction", { rid: "r1", actor: "b2", presented: none, account: "a1" }, "Refused");
+  step("別のリクエストの Cookie ではログインできない", "loginAction", { rid: "r1", actor: "b1", presented: other, account: "a1" }, "Refused");
+  step("ログインする", "loginAction", { rid: "r1", actor: "b1", presented: own, account: "a1" }, "Applied");
+  step("同意する", "consentAction", { rid: "r1", actor: "b1", presented: own, account: "a1" }, "Applied");
+  step("別のリクエストの Cookie ではコードの発行を完了できない", "completeAction", { rid: "r1", actor: "b1", presented: other, authorizationCode }, "Refused");
+  step("コードを発行する", "completeAction", { rid: "r1", actor: "b1", presented: own, authorizationCode }, "Applied");
   step("誤った秘密では交換できない", "exchangeAction", { ...exchange, credentials: tag("BasicCredentials", "w".repeat(43)) }, "Refused");
   step("code_verifier が無ければ交換できない", "exchangeAction", { ...exchange, verifier: none }, "Refused");
   step("コードを交換する", "exchangeAction", exchange, "Applied");

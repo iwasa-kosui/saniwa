@@ -91,6 +91,11 @@ public final class StandardExterns implements Externs {
   }
 
   @Override
+  public RequestBindingId digestRequest(RequestSecret text) {
+    return RequestBindingId.of(StandardFunctions.digest(text.reveal()));
+  }
+
+  @Override
   public SecretDigest digestClientSecret(ClientSecret text) {
     return SecretDigest.of(StandardFunctions.digest(text.reveal()));
   }

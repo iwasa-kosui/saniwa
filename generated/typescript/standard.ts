@@ -39,5 +39,6 @@ export const standardExterns: s.Externs = {
   digestCode: (text) => s.CodeId.from(std.digestOf(text.reveal())),
   digestToken: (text) => s.TokenId.from(std.digestOf(text.reveal())),
   digestBrowser: (text) => s.BrowserId.from(std.digestOf(text.reveal())),
+  digestRequest: (text) => s.RequestBindingId.from(std.digestOf(text.reveal())),
   digestClientSecret: (text) => s.SecretDigest.from(std.digestOf(text.reveal())),
 };

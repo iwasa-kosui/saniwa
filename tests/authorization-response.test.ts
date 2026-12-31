@@ -25,7 +25,7 @@ const pending = (selected: Value = none, done: readonly string[] = []): Value =>
 
 const request = (changed: Readonly<Record<string, Value>> = {}): Value =>
   record({
-    browser: "b1", client: "c1", redirectUri: uri, scopes: set("openid"), prompts: set(), maxAge: none, idTokenHint: none,
+    binding: "h1", client: "c1", redirectUri: uri, scopes: set("openid"), prompts: set(), maxAge: none, idTokenHint: none,
     codeChallenge: none, nonce: none, clientState: some("s1"), state: pending(), ...changed,
   });
 
@@ -34,7 +34,7 @@ const context = (session: readonly (readonly [string, number])[] = [], accounts:
 
 const respond = (changed: Readonly<Record<string, Value>> = {}): string => {
   const r = evaluateFn(sessionModule, referenceExterns, "authorizationResponse", [
-    record({ request: some(request()), actor: "b1", context: context(), now: 0, issued: none, refusal: none, ...changed }),
+    record({ request: some(request()), presented: some("h1"), context: context(), now: 0, issued: none, refusal: none, ...changed }),
   ]);
   if (!r.ok) throw new Error(r.error.message);
   return key(r.value);
@@ -50,11 +50,13 @@ const states: readonly (readonly [string, Value])[] = [
   ["リダイレクトしない失敗", tag("Failed", tag("NotRedirected", tag("UnknownClient")))],
 ];
 
-describe("別のブラウザと、存在しないリクエストへの応答", () => {
+describe("リクエストの Cookie が一致しないブラウザと、存在しないリクエストへの応答", () => {
   it.each(states)("%s のリクエストでも、状態を知らせない同じ画面を返す", (_name, state) => {
     for (const refusal of [none, some(tag("WrongBrowser")), some(tag("NotPending"))]) {
       for (const issued of [none, some(code)]) {
-        expect(respond({ request: some(request({ state })), actor: "b2", refusal, issued })).toBe(errorPage("UnknownRequest"));
+        for (const presented of [none, some("h2")]) {
+          expect(respond({ request: some(request({ state })), presented, refusal, issued })).toBe(errorPage("UnknownRequest"));
+        }
       }
     }
   });
@@ -99,7 +101,7 @@ describe("操作待ちのリクエストへの応答", () => {
 
   it("同意の画面の表示後に対象アカウントが替わったら、表示したアカウントの同意を受け付けない", () => {
     const consentBy = (account: string): string => {
-      const r = evaluateFn(sessionModule, referenceExterns, "giveConsent", [request(), "b1", account, context([["a2", 0]]), 0]);
+      const r = evaluateFn(sessionModule, referenceExterns, "giveConsent", [request(), some("h1"), account, context([["a2", 0]]), 0]);
       if (!r.ok) throw new Error(r.error.message);
       return key(r.value);
     };
@@ -137,7 +139,7 @@ const directory = fs.mkdtempSync(path.join(os.tmpdir(), "saniwa-authorization-re
 afterAll(() => fs.rmSync(directory, { recursive: true, force: true }));
 
 describe("失敗した操作の履歴", () => {
-  it("別のブラウザの操作でリクエストが失敗しても、foreignBrowserDenied の違反になる", { timeout: 120_000 }, async () => {
+  it("リクエストの Cookie が一致しない操作でリクエストが失敗しても、foreignBrowserDenied の違反になる", { timeout: 120_000 }, async () => {
     const mutant = mutants.find((m) => m.name === "acceptForeignHintMismatch");
     const scope = sessionModule.scopes.find((s) => s.name === "foreignBrowserHint");
     if (mutant === undefined || scope === undefined) throw new Error("変異か検査範囲がありません");

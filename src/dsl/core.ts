@@ -862,6 +862,9 @@ export interface Fn6<A, B, C, D, E, F, R> extends FnCore<R> {
 export interface Fn7<A, B, C, D, E, F, G, R> extends FnCore<R> {
   call(a: X<A>, b: X<B>, c: X<C>, d: X<D>, e: X<E>, f: X<F>, g: X<G>): X<R>;
 }
+export interface Fn8<A, B, C, D, E, F, G, H, R> extends FnCore<R> {
+  call(a: X<A>, b: X<B>, c: X<C>, d: X<D>, e: X<E>, f: X<F>, g: X<G>, h: X<H>): X<R>;
+}
 
 export const fn0 = <R>(s: FnSpec, ret: T<R>, body: () => X<R>): Fn0<R> => {
   const core = makeFn(s, [], ret, () => body());
@@ -912,6 +915,15 @@ export const fn7 = <A, B, C, D, E, F, G, R>(
   const core = makeFn(s, [p1, p2, p3, p4, p5, p6, p7], ret, (a, b, c, d, e, f, g) =>
     body(argOf<A>(a, p1[1]), argOf<B>(b, p2[1]), argOf<C>(c, p3[1]), argOf<D>(d, p4[1]), argOf<E>(e, p5[1]), argOf<F>(f, p6[1]), argOf<G>(g, p7[1])));
   return { ...core, call: (a, b, c, d, e, f, g) => callOf(core, [a, b, c, d, e, f, g]) };
+};
+
+export const fn8 = <A, B, C, D, E, F, G, H, R>(
+  s: FnSpec, p1: P<A>, p2: P<B>, p3: P<C>, p4: P<D>, p5: P<E>, p6: P<F>, p7: P<G>, p8: P<H>, ret: T<R>,
+  body: (a: X<A>, b: X<B>, c: X<C>, d: X<D>, e: X<E>, f: X<F>, g: X<G>, h: X<H>) => X<R>,
+): Fn8<A, B, C, D, E, F, G, H, R> => {
+  const core = makeFn(s, [p1, p2, p3, p4, p5, p6, p7, p8], ret, (a, b, c, d, e, f, g, h) =>
+    body(argOf<A>(a, p1[1]), argOf<B>(b, p2[1]), argOf<C>(c, p3[1]), argOf<D>(d, p4[1]), argOf<E>(e, p5[1]), argOf<F>(f, p6[1]), argOf<G>(g, p7[1]), argOf<H>(h, p8[1])));
+  return { ...core, call: (a, b, c, d, e, f, g, h) => callOf(core, [a, b, c, d, e, f, g, h]) };
 };
 
 const argOf = <A>(a: RawX | undefined, t: RawT): X<A> =>

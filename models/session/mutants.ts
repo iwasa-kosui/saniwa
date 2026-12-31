@@ -6,7 +6,7 @@ import { constantFalse, constantTrue, replaceCalls, rewriteFnBody } from "../../
 import type { Mutation } from "../../src/mutate/mutate.ts";
 import { profileClaims } from "./claims.ts";
 import { supportedScopes } from "./parameters.ts";
-import { AccountId, AuthorizationRedirect, AuthorizationResponse, AuthorizationResult, BrowserId, ClientState, ErrorCode, ErrorPage, HeaderValue, LoginTarget, Nonce, Operation, PageReason, RedirectUri, Refusal, Screen, ServerUri } from "./types.ts";
+import { AccountId, AuthorizationRedirect, AuthorizationResponse, AuthorizationResult, BrowserId, ClientState, ErrorCode, ErrorPage, HeaderValue, LoginTarget, Nonce, Operation, PageReason, RedirectUri, Refusal, RequestBindingId, RequestSecret, Screen, ServerUri } from "./types.ts";
 
 const first = (args: readonly Expr[]): Expr => args[0] ?? constantFalse;
 
@@ -63,14 +63,12 @@ const changeField = (name: string, target: string, summary: string, fn: string, 
 const branchesOn = (e: Expr, id: string): e is Extract<Expr, { readonly kind: "if" }> =>
   e.kind === "if" && e.cond.kind === "constraint" && e.cond.constraint.id === id;
 
-const requestsOfOneBrowser = changeField(
-  "shareBrowserIdentity",
-  "attackerCookieNeverSignsInVictim",
-  "ブラウザを区別せず、すべての認可リクエストを同じブラウザの識別子に結び付け、どのブラウザの操作も受け付ける",
-  "startRequest",
-  "browser",
-  BrowserId.lit("b1").expr,
-);
+const dropConstraint = (name: string, target: string, summary: string, fn: string, id: string): Mutation => ({
+  name,
+  target,
+  summary,
+  apply: (m) => rewriteFnBody(m, fn, (e) => (e.kind === "constraint" && e.constraint.id === id ? constantTrue : e)),
+});
 
 export const mutants: readonly Mutation[] = [
   stub("ignoreTokenExpiry", "disclosureLimited", "有効期限を過ぎたアクセストークンでも、UserInfo を返す", "tokenFresh", () => constantTrue),
@@ -238,17 +236,39 @@ export const mutants: readonly Mutation[] = [
   stub("ignoreHint", "hintHonored", "id_token_hint と異なるアカウントを拒否しない", "hintMismatch", () => constantFalse),
   stub("ignoreLogout", "sessionAtIssuance", "対象アカウントがログインしていなくても発行する", "sessionMissing", () => constantFalse),
   stub("authTimeNow", "sessionAtIssuance", "認可コードの認証時刻を、最後の認証の時刻ではなく現在時刻にする", "authTimeOf", (args) => args[2] ?? constantFalse),
-  stub("acceptForeignBrowser", "foreignBrowserDenied", "開始元と異なるブラウザの操作も受け付ける", "originMatches", () => constantTrue),
+  stub("acceptForeignBrowser", "foreignBrowserDenied", "リクエストの Cookie の値を照合せずに、操作を受け付ける", "originMatches", () => constantTrue),
+  stub("acceptAnyRequestCookie", "foreignBrowserDenied", "リクエストの Cookie があれば、値の一致を確認せずに操作を受け付ける", "originMatches", (args) => ({
+    kind: "binary",
+    op: "neq",
+    left: args[0] ?? constantFalse,
+    right: none(RequestBindingId).expr,
+  })),
+  stub("acceptOlderLogin", "authTimeCoversRequestLogin", "リクエスト内の認証より古いログインでも、認証を求めない", "requestLoginOutdated", () => constantFalse),
+  {
+    name: "hideRequestCookie",
+    target: "requestCookieReturnedOnce",
+    summary: "開始の応答に、リクエストの Cookie の値を含めない",
+    apply: (m) =>
+      rewriteFnBody(m, "requestCookieOf", (e) => (e.kind === "some" && e.value.kind === "ref" && e.value.name === "secret" ? none(RequestSecret).expr : e)),
+  },
+  dropConstraint(
+    "returnCookieAfterCompletion", "requestCookieReturnedOnce", "完了か失敗したリクエストの開始の応答にも、Cookie の値を含める",
+    "requestCookieOf", "session/response/request-cookie-pending",
+  ),
+  dropConstraint(
+    "returnUnmatchedCookie", "requestCookieReturnedOnce", "記録した値と一致しない Cookie の値も、開始の応答に含める",
+    "requestCookieOf", "session/response/request-cookie-match",
+  ),
   {
     name: "completeWithoutOriginCheck",
     target: "foreignBrowserDenied",
-    summary: "コードの発行の完了だけ、開始元のブラウザか照合しない",
+    summary: "コードの発行の完了だけ、リクエストの Cookie の値を照合しない",
     apply: (m) => rewriteFnBody(m, "completeRequest", (e) => (e.kind === "call" && e.fn === "originMatches" ? constantTrue : e)),
   },
   {
     name: "answerForeignBrowser",
     target: "foreignResponseFixed",
-    summary: "応答を決めるときに、開始元のブラウザか照合しない",
+    summary: "応答を決めるときに、リクエストの Cookie の値を照合しない",
     apply: (m) => rewriteFnBody(m, "authorizationResponse", (e) => (e.kind === "call" && e.fn === "originMatches" ? constantTrue : e)),
   },
   {
@@ -319,27 +339,30 @@ export const mutants: readonly Mutation[] = [
   {
     name: "acceptForeignHintMismatch",
     target: "foreignBrowserDenied",
-    summary: "id_token_hint と異なるアカウントのログインを、開始元でないブラウザからも受け付ける",
+    summary: "id_token_hint と異なるアカウントのログインを、リクエストの Cookie の値が一致しないブラウザからも受け付ける",
     apply: (m) =>
       rewriteFnBody(m, "loginAccount", (e) => {
         if (e.kind !== "call" || e.fn !== "acceptOperation") return e;
-        const [req, actor, ...rest] = e.args;
-        if (req === undefined || actor === undefined) return e;
+        const [req, presented, ...rest] = e.args;
+        if (req === undefined || presented === undefined) return e;
         const fieldOfRequest = (name: string): Expr => ({ kind: "field", target: req, name: identOf(name) });
         const starterWhenMismatched: Expr = {
           kind: "if",
           cond: { kind: "call", fn: identOf("hintMismatch"), args: [fieldOfRequest("idTokenHint"), { kind: "ref", name: identOf("account") }] },
-          whenTrue: fieldOfRequest("browser"),
-          whenFalse: actor,
+          whenTrue: { kind: "some", value: fieldOfRequest("binding"), inner: RequestBindingId.ty },
+          whenFalse: presented,
         };
         return { ...e, args: [req, starterWhenMismatched, ...rest] };
       }),
   },
-  stub("denyStartingBrowser", "noStuckTab", "開始元のブラウザからの操作も拒否する", "originMatches", () => constantFalse),
+  stub("denyStartingBrowser", "noStuckTab", "開始時に発行した Cookie の値を示すブラウザからの操作も拒否する", "originMatches", () => constantFalse),
+  changeField("sharedRequestCookie", "noStuckTab", "どのリクエストにも、同じ Cookie の値のダイジェストを記録する", "startRequest", "binding", RequestBindingId.lit("h1").expr),
   {
-    ...requestsOfOneBrowser,
+    name: "shareBrowserIdentity",
+    target: "attackerCookieNeverSignsInVictim",
+    summary: "ブラウザを区別せず、ログイン状態を同じブラウザの識別子に書き込み、どの操作もリクエストの Cookie を照合せずに受け付ける",
     apply: (m) =>
-      rewriteModule(replaceCalls(requestsOfOneBrowser.apply(m), "originMatches", () => constantTrue), (e) =>
+      rewriteModule(replaceCalls(m, "originMatches", () => constantTrue), (e) =>
         e.kind === "mapPut" && e.map.kind === "ref" && e.map.name === "sessions" ? { ...e, key: BrowserId.lit("b1").expr } : e),
   },
   stub("allowCodeReuse", "singleExchange", "使用済みコードの再提示を拒否しない", "replayDetected", () => constantFalse),

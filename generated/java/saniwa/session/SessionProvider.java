@@ -174,6 +174,12 @@ public final class SessionProvider {
     return digestBrowser(secret);
   }
 
+  /** 認可リクエストごとの Cookie の値から、照合に使う識別子を求める */
+  public RequestBindingId requestBindingOf(RequestSecret secret) {
+    Valid.all(secret);
+    return digestRequest(secret);
+  }
+
   /** client_secret から、登録に使うダイジェストを求める */
   public SecretDigest secretDigestOf(ClientSecret secret) {
     Valid.all(secret);
@@ -722,7 +728,7 @@ public final class SessionProvider {
     return prompts.contains(Prompt.LOGIN) && !done.contains(Operation.LOGIN);
   }
 
-  /** 対象アカウントが開始元のブラウザにログインしていないか判定する */
+  /** 対象アカウントが操作したブラウザにログインしていないか判定する */
   public boolean sessionMissing(Option<AccountId> target, ValueSet<AccountId> loggedIn) {
     Valid.all(target, loggedIn);
     return switch (target) {
@@ -788,6 +794,27 @@ public final class SessionProvider {
     };
   }
 
+  /** ブラウザのログインの認証時刻が、このリクエスト内の認証の時刻より前か判定する */
+  public boolean requestLoginOutdated(
+    Option<Authentication> authenticated,
+    Option<AccountId> target,
+    ValueMap<AccountId, Long> session
+  ) {
+    Valid.all(authenticated, target, session);
+    return switch (authenticated) {
+      case Option.Some(var record) -> {
+        // session/login/request-record-of-target: このリクエスト内の認証の記録が対象アカウントのもので、ブラウザがそのアカウントにログインしている
+        if (target.equals(Option.<AccountId>some(record.account())) && session.containsKey(record.account())) {
+          // session/login/older-than-request: ブラウザのログインの認証時刻が、このリクエスト内の認証の時刻より前なら、認証を求める
+          yield session.get(record.account()) < record.at();
+        }
+        yield false;
+      }
+      // session/login/no-request-record-not-outdated: リクエスト内の認証の記録が無ければ、ログインが古いとしない
+      case Option.None() -> false;
+    };
+  }
+
   /** 認証が必要か判定する */
   public boolean needsLogin(
     ValueSet<Prompt> prompts,
@@ -799,7 +826,8 @@ public final class SessionProvider {
   ) {
     Valid.all(prompts, pending, target, session, maxAge, now);
     return promptedLogin(prompts, pending.done()) || sessionMissing(target, session.keys())
-      || authStale(target, session, maxAge, now, pending.authenticated());
+      || authStale(target, session, maxAge, now, pending.authenticated())
+      || requestLoginOutdated(pending.authenticated(), target, session);
   }
 
   /** prompt=consent のリクエスト内の同意が未実施か判定する */
@@ -928,13 +956,20 @@ public final class SessionProvider {
   }
 
   /** 認可リクエストを検証して開始する。宛先の誤りはリダイレクトを伴わない失敗にする */
-  public Started startRequest(StartParams params, Context ctx, long now, CodeId codeId, OpSettings settings) {
-    Valid.all(params, ctx, now, codeId, settings);
+  public Started startRequest(
+    StartParams params,
+    Context ctx,
+    long now,
+    CodeId codeId,
+    RequestBindingId binding,
+    OpSettings settings
+  ) {
+    Valid.all(params, ctx, now, codeId, binding, settings);
     return switch (checkDestination(params.client(), params.redirectUri())) {
       // session/start/destination-rejected: 宛先が不正なリクエストは、リダイレクトを伴わない失敗にする
       case Option.Some(var reason) -> new Started(
         new AuthRequest(
-          params.browser(),
+          binding,
           params.client(),
           params.redirectUri(),
           requestedScopes(params.scope()),
@@ -952,7 +987,7 @@ public final class SessionProvider {
         // session/start/parameter-rejected: 宛先が正しく、ほかのパラメーターを受け付けられなければ、そのエラーをリダイレクトで返す失敗にする
         case Option.Some(var error) -> new Started(
           new AuthRequest(
-            params.browser(),
+            binding,
             params.client(),
             params.redirectUri(),
             requestedScopes(params.scope()),
@@ -970,7 +1005,7 @@ public final class SessionProvider {
           // session/start/prompt-rejected: prompt を分解できなければ、invalid_request の失敗にする
           case Result.Err(var ignored) -> new Started(
             new AuthRequest(
-              params.browser(),
+              binding,
               params.client(),
               params.redirectUri(),
               requestedScopes(params.scope()),
@@ -988,7 +1023,7 @@ public final class SessionProvider {
             if (hasPromptConflict(prompts)) {
               yield new Started(
                 new AuthRequest(
-                  params.browser(),
+                  binding,
                   params.client(),
                   params.redirectUri(),
                   requestedScopes(params.scope()),
@@ -1008,7 +1043,7 @@ public final class SessionProvider {
               && pkceRequired(settings, config.registeredClients().get(params.client()).authentication())) {
               yield new Started(
                 new AuthRequest(
-                  params.browser(),
+                  binding,
                   params.client(),
                   params.redirectUri(),
                   requestedScopes(params.scope()),
@@ -1024,7 +1059,7 @@ public final class SessionProvider {
               );
             }
             AuthRequest base = new AuthRequest(
-              params.browser(),
+              binding,
               params.client(),
               params.redirectUri(),
               requestedScopes(params.scope()),
@@ -1057,23 +1092,23 @@ public final class SessionProvider {
     };
   }
 
-  /** 操作したブラウザがリクエストを開始したブラウザか判定する */
-  public boolean originMatches(BrowserId actor, AuthRequest req) {
-    Valid.all(actor, req);
-    // session/request/same-browser: 操作は、リクエストを開始したブラウザからだけ受け付ける
-    return actor.equals(req.browser());
+  /** 提示した値が、リクエストの開始時に発行した Cookie のダイジェストと一致するか判定する */
+  public boolean originMatches(Option<RequestBindingId> presented, AuthRequest req) {
+    Valid.all(presented, req);
+    // session/request/same-browser: 操作は、リクエストの開始時に発行した Cookie の値を示すブラウザからだけ受け付ける
+    return presented.equals(Option.<RequestBindingId>some(req.binding()));
   }
 
-  /** 操作を受け付けられるか判定する。開始元のブラウザで、操作待ちで、次に必要な操作と一致するときだけ受け付ける */
+  /** 操作を受け付けられるか判定する。リクエストの Cookie の値が一致し、操作待ちで、次に必要な操作と一致するときだけ受け付ける */
   public Result<PendingState, Refusal> acceptOperation(
     AuthRequest req,
-    BrowserId actor,
+    Option<RequestBindingId> presented,
     Context ctx,
     long now,
     Operation operation
   ) {
-    Valid.all(req, actor, ctx, now, operation);
-    if (!originMatches(actor, req)) {
+    Valid.all(req, presented, ctx, now, operation);
+    if (!originMatches(presented, req)) {
       return Result.err(Refusal.WRONG_BROWSER);
     }
     // session/operation/pending-only: 操作は、操作待ちのリクエストだけが受け付ける
@@ -1131,16 +1166,16 @@ public final class SessionProvider {
   /** ログイン済みのアカウントを選択する。別のアカウントを選び直したら、以前の認証の記録を残さない */
   public Result<Advance, Refusal> selectAccount(
     AuthRequest req,
-    BrowserId actor,
+    Option<RequestBindingId> presented,
     AccountId account,
     Context ctx,
     long now
   ) {
-    Valid.all(req, actor, account, ctx, now);
-    return switch (acceptOperation(req, actor, ctx, now, Operation.SELECT_ACCOUNT)) {
+    Valid.all(req, presented, account, ctx, now);
+    return switch (acceptOperation(req, presented, ctx, now, Operation.SELECT_ACCOUNT)) {
       case Result.Err(var refusal) -> Result.err(refusal);
       case Result.Ok(var pending) -> {
-        // session/select-account/logged-in: 選択できるのは、開始元のブラウザにログイン済みのアカウントだけである
+        // session/select-account/logged-in: 選択できるのは、操作したブラウザにログイン済みのアカウントだけである
         if (ctx.session().containsKey(account)) {
           yield Result.ok(
             settle(
@@ -1160,13 +1195,13 @@ public final class SessionProvider {
   /** リクエスト内で再認証する。選択済みのアカウントがあればそのアカウントだけが認証できる。認証したアカウントと時刻を記録する */
   public Result<Advance, Refusal> loginAccount(
     AuthRequest req,
-    BrowserId actor,
+    Option<RequestBindingId> presented,
     AccountId account,
     Context ctx,
     long now
   ) {
-    Valid.all(req, actor, account, ctx, now);
-    return switch (acceptOperation(req, actor, ctx, now, Operation.LOGIN)) {
+    Valid.all(req, presented, account, ctx, now);
+    return switch (acceptOperation(req, presented, ctx, now, Operation.LOGIN)) {
       case Result.Err(var refusal) -> Result.err(refusal);
       case Result.Ok(var pending) -> {
         // session/login/known-account: 登録済みのアカウントだけが認証できる
@@ -1219,13 +1254,13 @@ public final class SessionProvider {
   /** 対象アカウントが、クライアントが求めた scope のすべてに、このリクエスト内で同意する。account には、同意画面に表示したアカウントを渡す */
   public Result<Advance, Refusal> giveConsent(
     AuthRequest req,
-    BrowserId actor,
+    Option<RequestBindingId> presented,
     AccountId account,
     Context ctx,
     long now
   ) {
-    Valid.all(req, actor, account, ctx, now);
-    return switch (acceptOperation(req, actor, ctx, now, Operation.CONSENT)) {
+    Valid.all(req, presented, account, ctx, now);
+    return switch (acceptOperation(req, presented, ctx, now, Operation.CONSENT)) {
       case Result.Err(var refusal) -> Result.err(refusal);
       // session/consent/target-required: 対象アカウントが決まらないうちは、同意を受け付けない
       case Result.Ok(var pending) -> switch (soleCandidate(
@@ -1256,13 +1291,13 @@ public final class SessionProvider {
   /** アカウントを新規登録し、そのアカウントでログインした状態にする。登録は認証を兼ね、ログインと同じ認証の記録を残す */
   public Result<Advance, Refusal> registerAccount(
     AuthRequest req,
-    BrowserId actor,
+    Option<RequestBindingId> presented,
     AccountId account,
     Context ctx,
     long now
   ) {
-    Valid.all(req, actor, account, ctx, now);
-    return switch (acceptOperation(req, actor, ctx, now, Operation.CREATE)) {
+    Valid.all(req, presented, account, ctx, now);
+    return switch (acceptOperation(req, presented, ctx, now, Operation.CREATE)) {
       case Result.Err(var refusal) -> Result.err(refusal);
       case Result.Ok(var pending) -> {
         // session/registration/new-account: 登録済みのアカウントは再登録しない
@@ -1283,9 +1318,9 @@ public final class SessionProvider {
   }
 
   /** 利用者が操作を取り消す。access_denied で失敗にする */
-  public Result<AuthRequest, Refusal> cancelRequest(AuthRequest req, BrowserId actor) {
-    Valid.all(req, actor);
-    if (!originMatches(actor, req)) {
+  public Result<AuthRequest, Refusal> cancelRequest(AuthRequest req, Option<RequestBindingId> presented) {
+    Valid.all(req, presented);
+    if (!originMatches(presented, req)) {
       return Result.err(Refusal.WRONG_BROWSER);
     }
     // session/cancel/pending-only: 取り消せるのは、操作待ちのリクエストだけである
@@ -1302,13 +1337,13 @@ public final class SessionProvider {
   /** 必要な操作が済んだリクエストにコードを発行する。ログアウトや認証の期限切れで操作が必要ならコードを発行しない */
   public Result<Started, Refusal> completeRequest(
     AuthRequest req,
-    BrowserId actor,
+    Option<RequestBindingId> presented,
     Context ctx,
     long now,
     CodeId codeId
   ) {
-    Valid.all(req, actor, ctx, now, codeId);
-    if (!originMatches(actor, req)) {
+    Valid.all(req, presented, ctx, now, codeId);
+    if (!originMatches(presented, req)) {
       return Result.err(Refusal.WRONG_BROWSER);
     }
     // session/complete/pending-only: 発行を完了できるのは、操作待ちのリクエストだけである
@@ -1779,13 +1814,13 @@ public final class SessionProvider {
     };
   }
 
-  /** 認可リクエストの状態と、操作したブラウザから、ブラウザに返す応答を決める。request には、識別子に対応するリクエストが無ければ None を渡す。issued には、この操作で発行した認可コードを渡し、refusal には、この操作を拒否した理由を渡す */
+  /** 認可リクエストの状態と、操作したブラウザから、ブラウザに返す応答を決める。request には、識別子に対応するリクエストが無ければ None を渡す。presented には、ブラウザが送ったリクエストの Cookie の値のダイジェストを渡し、Cookie が無ければ None を渡す。issued には、この操作で発行した認可コードを渡し、refusal には、この操作を拒否した理由を渡す */
   public AuthorizationResponse authorizationResponse(AuthorizationResponseInput input) {
     Valid.all(input);
     return switch (input.request()) {
       case Option.Some(var req) -> {
-        // session/response/same-browser: リクエストの状態に応じた応答は、開始元のブラウザにだけ返し、ほかのブラウザには固定の画面を返す
-        if (originMatches(input.actor(), req)) {
+        // session/response/same-browser: リクエストの状態に応じた応答は、開始時に発行した Cookie の値を示すブラウザにだけ返し、ほかのブラウザには固定の画面を返す
+        if (originMatches(input.presented(), req)) {
           // session/http/authorization-response: 操作待ちなら次の手順を求め、コードを発行したか失敗したら、その結果をブラウザに返す
           yield switch (req.state()) {
             // session/response/next-step: 操作待ちなら、次に必要な操作の画面を返し、必要な操作が済んでいれば、発行の完了を求める
@@ -1825,29 +1860,63 @@ public final class SessionProvider {
     };
   }
 
+  /** 認可リクエストの開始の応答に含める、リクエストの Cookie の値を決める */
+  public Option<RequestSecret> requestCookieOf(Option<AuthRequest> request, RequestSecret secret, boolean applied) {
+    Valid.all(request, secret);
+    return switch (request) {
+      case Option.Some(var req) -> (/* session/response/request-cookie-applied */ applied
+        && /* session/response/request-cookie-pending */ (switch (req.state()) {
+          case RequestState.Pending(var ignored) -> true;
+          case RequestState.Issued(var ignored) -> false;
+          case RequestState.Failed(var ignored) -> false;
+        })
+        && /* session/response/request-cookie-match */ originMatches(Option.some(requestBindingOf(secret)), req))
+        ? Option.some(secret)
+        : Option.none();
+      // session/response/no-request-cookie-without-request: リクエストが無ければ、リクエストの Cookie の値を返さない
+      case Option.None() -> Option.none();
+    };
+  }
+
+  /** 認可リクエストの開始の応答を決める。secret には、この開始のために作ったリクエストの Cookie の値を渡し、applied には、開始が状態に反映されたかを渡す。requestCookie が Some のときだけ、組み込むアプリケーションはその値を Cookie に保存させる */
+  public StartResponse startResponse(
+    Option<AuthRequest> request,
+    RequestSecret secret,
+    Context context,
+    long now,
+    Option<AuthorizationCode> issued,
+    Option<Refusal> refusal,
+    boolean applied
+  ) {
+    Valid.all(request, secret, context, now, issued, refusal);
+    return new StartResponse(
+      authorizationResponse(
+        new AuthorizationResponseInput(request, Option.some(requestBindingOf(secret)), context, now, issued, refusal)
+      ),
+      requestCookieOf(request, secret, applied)
+    );
+  }
+
   /** startRequestAction の後の状態で、ブラウザに返す応答を決める */
-  public AuthorizationResponse startRequestActionResponse(
+  public StartResponse startRequestActionResponse(
     SessionState state,
     StartRequestActionInput params,
     Option<Refusal> refusal,
     boolean applied
   ) {
     Valid.all(state, params, refusal);
-    return authorizationResponse(
-      new AuthorizationResponseInput(
-        state.requests().containsKey(params.rid()) ? Option.some(state.requests().get(params.rid())) : Option.none(),
-        params.browser(),
-        new Context(
-          state.accounts(),
-          state.sessions().containsKey(params.browser())
-            ? state.sessions().get(params.browser())
-            : ValueMap.ofEntries(),
-          state.consents()
-        ),
-        state.clock(),
-        applied ? Option.some(params.authorizationCode()) : Option.none(),
-        refusal
-      )
+    return startResponse(
+      state.requests().containsKey(params.rid()) ? Option.some(state.requests().get(params.rid())) : Option.none(),
+      params.requestSecret(),
+      new Context(
+        state.accounts(),
+        state.sessions().containsKey(params.browser()) ? state.sessions().get(params.browser()) : ValueMap.ofEntries(),
+        state.consents()
+      ),
+      state.clock(),
+      applied ? Option.some(params.authorizationCode()) : Option.none(),
+      refusal,
+      applied
     );
   }
 
@@ -1860,6 +1929,7 @@ public final class SessionProvider {
       );
     }
     CodeId codeId = codeIdOf(params.authorizationCode());
+    RequestBindingId requestBinding = requestBindingOf(params.requestSecret());
     Context ctx = new Context(
       state.accounts(),
       state.sessions().containsKey(params.browser()) ? state.sessions().get(params.browser()) : ValueMap.ofEntries(),
@@ -1881,7 +1951,7 @@ public final class SessionProvider {
       params.requestObject(),
       params.malformed()
     );
-    Started started = startRequest(submitted, ctx, state.clock(), codeId, state.settings());
+    Started started = startRequest(submitted, ctx, state.clock(), codeId, requestBinding, state.settings());
     return switch (started.code()) {
       case Option.Some(var code) -> {
         if (state.codes().containsKey(codeId)) {
@@ -1916,7 +1986,7 @@ public final class SessionProvider {
     return authorizationResponse(
       new AuthorizationResponseInput(
         state.requests().containsKey(params.rid()) ? Option.some(state.requests().get(params.rid())) : Option.none(),
-        params.actor(),
+        params.presented(),
         new Context(
           state.accounts(),
           state.sessions().containsKey(params.actor()) ? state.sessions().get(params.actor()) : ValueMap.ofEntries(),
@@ -1929,7 +1999,7 @@ public final class SessionProvider {
     );
   }
 
-  /** ブラウザがログイン済みのアカウントを選択する。開始元と異なるブラウザの操作を含む */
+  /** ブラウザがログイン済みのアカウントを選択する。開始時と異なるブラウザの操作を含む */
   public SelectAccountActionOutcome selectAccountAction(SessionState state, SelectAccountActionInput params) {
     Valid.all(state, params);
     if (!state.requests().containsKey(params.rid())) {
@@ -1943,7 +2013,7 @@ public final class SessionProvider {
       state.sessions().containsKey(params.actor()) ? state.sessions().get(params.actor()) : ValueMap.ofEntries(),
       state.consents()
     );
-    return switch (selectAccount(req, params.actor(), params.account(), ctx, state.clock())) {
+    return switch (selectAccount(req, params.presented(), params.account(), ctx, state.clock())) {
       case Result.Ok(var advance) -> {
         SessionState nextState = state.withRequests(state.requests().put(params.rid(), advance.request())).withSessions(
           state.sessions().put(params.actor(), advance.context().session())
@@ -1969,7 +2039,7 @@ public final class SessionProvider {
     return authorizationResponse(
       new AuthorizationResponseInput(
         state.requests().containsKey(params.rid()) ? Option.some(state.requests().get(params.rid())) : Option.none(),
-        params.actor(),
+        params.presented(),
         new Context(
           state.accounts(),
           state.sessions().containsKey(params.actor()) ? state.sessions().get(params.actor()) : ValueMap.ofEntries(),
@@ -1994,7 +2064,7 @@ public final class SessionProvider {
       state.sessions().containsKey(params.actor()) ? state.sessions().get(params.actor()) : ValueMap.ofEntries(),
       state.consents()
     );
-    return switch (loginAccount(req, params.actor(), params.account(), ctx, state.clock())) {
+    return switch (loginAccount(req, params.presented(), params.account(), ctx, state.clock())) {
       case Result.Ok(var advance) -> {
         SessionState nextState = state.withRequests(state.requests().put(params.rid(), advance.request())).withSessions(
           state.sessions().put(params.actor(), advance.context().session())
@@ -2020,7 +2090,7 @@ public final class SessionProvider {
     return authorizationResponse(
       new AuthorizationResponseInput(
         state.requests().containsKey(params.rid()) ? Option.some(state.requests().get(params.rid())) : Option.none(),
-        params.actor(),
+        params.presented(),
         new Context(
           state.accounts(),
           state.sessions().containsKey(params.actor()) ? state.sessions().get(params.actor()) : ValueMap.ofEntries(),
@@ -2045,7 +2115,7 @@ public final class SessionProvider {
       state.sessions().containsKey(params.actor()) ? state.sessions().get(params.actor()) : ValueMap.ofEntries(),
       state.consents()
     );
-    return switch (giveConsent(req, params.actor(), params.account(), ctx, state.clock())) {
+    return switch (giveConsent(req, params.presented(), params.account(), ctx, state.clock())) {
       case Result.Ok(var advance) -> {
         SessionState nextState = state.withRequests(state.requests().put(params.rid(), advance.request())).withSessions(
           state.sessions().put(params.actor(), advance.context().session())
@@ -2071,7 +2141,7 @@ public final class SessionProvider {
     return authorizationResponse(
       new AuthorizationResponseInput(
         state.requests().containsKey(params.rid()) ? Option.some(state.requests().get(params.rid())) : Option.none(),
-        params.actor(),
+        params.presented(),
         new Context(
           state.accounts(),
           state.sessions().containsKey(params.actor()) ? state.sessions().get(params.actor()) : ValueMap.ofEntries(),
@@ -2096,7 +2166,7 @@ public final class SessionProvider {
       state.sessions().containsKey(params.actor()) ? state.sessions().get(params.actor()) : ValueMap.ofEntries(),
       state.consents()
     );
-    return switch (registerAccount(req, params.actor(), params.account(), ctx, state.clock())) {
+    return switch (registerAccount(req, params.presented(), params.account(), ctx, state.clock())) {
       case Result.Ok(var advance) -> {
         SessionState nextState = state.withRequests(state.requests().put(params.rid(), advance.request())).withSessions(
           state.sessions().put(params.actor(), advance.context().session())
@@ -2122,7 +2192,7 @@ public final class SessionProvider {
     return authorizationResponse(
       new AuthorizationResponseInput(
         state.requests().containsKey(params.rid()) ? Option.some(state.requests().get(params.rid())) : Option.none(),
-        params.actor(),
+        params.presented(),
         new Context(
           state.accounts(),
           state.sessions().containsKey(params.actor()) ? state.sessions().get(params.actor()) : ValueMap.ofEntries(),
@@ -2142,7 +2212,7 @@ public final class SessionProvider {
       return new CancelActionOutcome.NotApplicable(cancelActionResponse(state, params, Option.none(), false));
     }
     AuthRequest req = state.requests().get(params.rid());
-    return switch (cancelRequest(req, params.actor())) {
+    return switch (cancelRequest(req, params.presented())) {
       case Result.Ok(var cancelled) -> {
         SessionState nextState = state.withRequests(state.requests().put(params.rid(), cancelled));
         yield new CancelActionOutcome.Applied(
@@ -2166,7 +2236,7 @@ public final class SessionProvider {
     return authorizationResponse(
       new AuthorizationResponseInput(
         state.requests().containsKey(params.rid()) ? Option.some(state.requests().get(params.rid())) : Option.none(),
-        params.actor(),
+        params.presented(),
         new Context(
           state.accounts(),
           state.sessions().containsKey(params.actor()) ? state.sessions().get(params.actor()) : ValueMap.ofEntries(),
@@ -2179,7 +2249,7 @@ public final class SessionProvider {
     );
   }
 
-  /** ブラウザが、必要な操作が済んだリクエストのコードの発行を完了する。開始元と異なるブラウザの操作を含む */
+  /** ブラウザが、必要な操作が済んだリクエストのコードの発行を完了する。開始時と異なるブラウザの操作を含む */
   public CompleteActionOutcome completeAction(SessionState state, CompleteActionInput params) {
     Valid.all(state, params);
     if (!state.requests().containsKey(params.rid())) {
@@ -2192,7 +2262,7 @@ public final class SessionProvider {
       state.sessions().containsKey(params.actor()) ? state.sessions().get(params.actor()) : ValueMap.ofEntries(),
       state.consents()
     );
-    return switch (completeRequest(req, params.actor(), ctx, state.clock(), codeId)) {
+    return switch (completeRequest(req, params.presented(), ctx, state.clock(), codeId)) {
       case Result.Ok(var completed) -> switch (completed.code()) {
         case Option.Some(var code) -> {
           if (state.codes().containsKey(codeId)) {
@@ -2288,6 +2358,10 @@ public final class SessionProvider {
 
   private BrowserId digestBrowser(BrowserSecret text) {
     return Objects.requireNonNull(externs.digestBrowser(text), "digestBrowser");
+  }
+
+  private RequestBindingId digestRequest(RequestSecret text) {
+    return Objects.requireNonNull(externs.digestRequest(text), "digestRequest");
   }
 
   private SecretDigest digestClientSecret(ClientSecret text) {

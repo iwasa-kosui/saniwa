@@ -29,6 +29,9 @@ public interface Externs {
   /** ブラウザを識別する Cookie の値のダイジェストを計算する (std.digest) */
   BrowserId digestBrowser(BrowserSecret text);
 
+  /** 認可リクエストごとの Cookie の値のダイジェストを計算する (std.digest) */
+  RequestBindingId digestRequest(RequestSecret text);
+
   /** client_secret のダイジェストを計算する (std.digest) */
   SecretDigest digestClientSecret(ClientSecret text);
 }
