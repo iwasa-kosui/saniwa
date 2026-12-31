@@ -1,5 +1,7 @@
-import type { ActionDef, ActionStep, Expr, FnDef, MapEntry, MatchBranch, Module, Param, TypeDecl } from "../../ir/ir.ts";
+import type { ActionDef, ActionStep, Expr, FnDef, MatchBranch, Module, Param, TypeDecl } from "../../ir/ir.ts";
+import { describeExpr } from "../../ir/describe.ts";
 import { Ty } from "../../ir/ir.ts";
+import { hasDistinctKeys } from "../../ir/map-keys.ts";
 import { Ident, TypeName, VariantName } from "../../ir/name.ts";
 import { walkScopedExpr } from "../../ir/scoped.ts";
 import { children, rewriteExpr, walkExpr, walkSteps } from "../../ir/transform.ts";
@@ -61,33 +63,6 @@ const or = (a: Expr, b: Expr): Expr =>
   isFalse(a) ? b : isFalse(b) ? a : isTrue(a) || isTrue(b) ? yes : { kind: "binary", op: "or", left: a, right: b };
 const same = (a: Expr, b: Expr): boolean => JSON.stringify(a) === JSON.stringify(b);
 
-const describeExpr = (e: Expr): string => {
-  switch (e.kind) {
-    case "ref":
-      return e.name;
-    case "field":
-      return `${describeExpr(e.target)}.${e.name}`;
-    case "mapGet":
-      return `${describeExpr(e.map)}.at(${describeExpr(e.key)})`;
-    case "mapPut":
-      return `${describeExpr(e.map)}.put(${describeExpr(e.key)}, ${describeExpr(e.value)})`;
-    case "mapLit":
-      return `mapLit(${e.entries.map((x) => `${describeExpr(x.key)}: ${describeExpr(x.value)}`).join(", ")})`;
-    case "mapBy":
-      return `${describeExpr(e.set)}.mapBy(${e.param}, ${describeExpr(e.body)})`;
-    case "mapKeys":
-      return `${describeExpr(e.map)}.keys()`;
-    case "call":
-      return `${e.fn}(${e.args.map(describeExpr).join(", ")})`;
-    case "bool":
-    case "int":
-    case "idLit":
-      return `${e.value}`;
-    default:
-      return `<${e.kind}>`;
-  }
-};
-
 const operands = (e: Expr, wanted: boolean | undefined): readonly { readonly expr: Expr; readonly wanted: boolean | undefined; readonly sure: boolean }[] => {
   if (e.kind === "not") return [{ expr: e.operand, wanted: wanted === undefined ? undefined : !wanted, sure: true }];
   if (e.kind === "constraint") return [{ expr: e.body, wanted, sure: true }];
@@ -125,25 +100,6 @@ const presentWhen = (cond: Expr, holds: boolean): readonly PresentKey[] => {
       return [];
   }
 };
-
-const isConstant = (e: Expr): boolean => {
-  switch (e.kind) {
-    case "bool":
-    case "int":
-    case "idLit":
-    case "enumLit":
-    case "strLit":
-    case "durationLit":
-      return true;
-    case "variant":
-      return e.payload === undefined;
-    default:
-      return false;
-  }
-};
-
-const hasDistinctKeys = (entries: readonly MapEntry[]): boolean =>
-  entries.length === 1 || (entries.every((x) => isConstant(x.key)) && new Set(entries.map((x) => JSON.stringify(x.key))).size === entries.length);
 
 const presentIn = (map: Expr, key: Expr, present: readonly PresentKey[]): boolean => {
   if (present.some((p) => same(p.map, map) && same(p.key, key))) return true;

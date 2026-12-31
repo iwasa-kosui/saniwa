@@ -9,7 +9,9 @@ import type {
   Ty as TyType,
   TypeDecl,
 } from "../ir/ir.ts";
+import { describeExpr } from "../ir/describe.ts";
 import { Ty } from "../ir/ir.ts";
+import { duplicableKeys } from "../ir/map-keys.ts";
 import { Result } from "../result.ts";
 import { knownViolatedIn } from "../scope/known.ts";
 import { checkActors } from "./actors.ts";
@@ -530,6 +532,16 @@ export const check = (m: Module, options: CheckOptions = { coverage: true }): Re
         for (const en of e.entries) {
           expect(go(en.key), e.key, location, "Map のキー");
           expect(go(en.value), e.value, location, "Map の値");
+        }
+        const duplicable = duplicableKeys(e.entries);
+        if (duplicable.length > 0) {
+          const keys = [...new Set(duplicable.map(describeExpr))].join("、");
+          const puts = e.entries.map((en) => `.put(${describeExpr(en.key)}, ${describeExpr(en.value)})`).join("");
+          fail(
+            "invalidLiteral",
+            location,
+            `Map のリテラルのキーが重複するおそれがあります。重複しうるキーの式: ${keys}。空の Map に put で順に加えてください: mapLit(キーの型, 値の型, [])${puts}。put は、同じキーを加えると後の値で上書きします`,
+          );
         }
         return Ty.map(e.key, e.value);
       }
