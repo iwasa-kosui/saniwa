@@ -612,6 +612,15 @@ export const ErrorPage = {
     ({ status: fields.status, reason: fields.reason } as ErrorPage),
 };
 
+export type AuthorizationDestination = $.Brand<{
+  readonly client: ClientId;
+  readonly redirectUri: RedirectUri;
+}, "AuthorizationDestination">;
+export const AuthorizationDestination = {
+  of: (fields: $.Fields<AuthorizationDestination>): AuthorizationDestination =>
+    ({ client: fields.client, redirectUri: fields.redirectUri } as AuthorizationDestination),
+};
+
 export type TokenParams = $.Brand<{
   readonly malformed: boolean;
   readonly grantType: GrantTypeParam;
@@ -3283,6 +3292,34 @@ export const create = (externs: Externs, config: Config) => {
     }
   };
 
+  /** 認可リクエストの client_id と redirect_uri から、応答の宛先を読み取る。外側の層は、値の無いパラメーターを先に除いてから、同じ名前のパラメーターの数を数える。外側の層は、値が無いか、2つ以上あるか、形式に合わなければ、None を渡す */
+  const readDestination = (
+    client: $.Option<ClientId>,
+    redirectUri: $.Option<RedirectUri>
+  ): $.Result<AuthorizationDestination, PageReason> => {
+    // session/destination/unreadable-client: client_id を1つの値として読み取れなければ、UnknownClient の画面にする
+    switch (client.kind) {
+      case "Some": {
+        const clientId = client.value;
+        // session/destination/unreadable-redirect-uri: client_id を読み取れて redirect_uri を1つの値として読み取れなければ、MismatchedRedirectUri の画面にする
+        switch (redirectUri.kind) {
+          case "Some": {
+            const uri = redirectUri.value;
+            return $.ok<AuthorizationDestination, PageReason>(
+              AuthorizationDestination.of({ client: clientId, redirectUri: uri })
+            );
+          }
+          case "None": {
+            return $.err<AuthorizationDestination, PageReason>(PageReason.MismatchedRedirectUri);
+          }
+        }
+      }
+      case "None": {
+        return $.err<AuthorizationDestination, PageReason>(PageReason.UnknownClient);
+      }
+    }
+  };
+
   /** トークンリクエストのパラメーターとクライアントの認証を確かめ、コードの交換の入力にする */
   const checkTokenRequest = (params: TokenParams): $.Result<TokenRequest, TokenError> => {
     // session/token-request/malformed: 形式の誤り、パラメーターの重複、2つ以上の認証の方法は、invalid_request の失敗にする
@@ -4520,6 +4557,7 @@ export const create = (externs: Externs, config: Config) => {
     redirectOf,
     errorPage,
     pageReasonOf,
+    readDestination,
     checkTokenRequest,
     tokenErrorOf,
     tokenErrorResponse,

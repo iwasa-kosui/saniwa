@@ -1,8 +1,8 @@
 # session: 規格の要求と制約の対応
 
 - 形式: saniwa-trace/3
-- ハッシュ: sha256:3067098ab2d9c49ab002fdcd08ffe7a437225d337c914838c88e8f778e7b3d89
-- 要求 229 件、設計判断 98 件、制約 284 件、不変条件 42 件、変異 94 件
+- ハッシュ: sha256:5b46ebfda18502c784e2f6eb8a153216b93122fb28b7487baab50832dcbdf0b1
+- 要求 229 件、設計判断 98 件、制約 286 件、不変条件 42 件、変異 94 件
 - 引用は、原文を取得して照合した結果を quoteVerified に記録している
 
 ## 要求
@@ -1699,8 +1699,10 @@
 - 条件: 値の無いパラメーターを受け取ったとき
 - 節: 3.1 https://www.rfc-editor.org/rfc/rfc6749.html#section-3.1
 - 引用: Parameters sent without a value MUST be treated as if they were omitted from the request. (原文を取得して照合した)
-- 未対応: 不変条件が無い。理由: response_type と scope は、空の値を無いものとして扱う (parameterError)。ほかのパラメーターの空の値を規則に渡す前に除くことは、HTTP の層の要求である。外側の層は未実装で、DSL から設計し直すため、この要求は確認していない。パラメーター全体について空の値を検査する不変条件は無い。
+- 未対応: 不変条件が無い。理由: response_type と scope は、空の値を無いものとして扱う (parameterError)。client_id と redirect_uri は、空の値を除いた後に値が無ければ、readDestination がリダイレクトしない失敗にする。client_id と redirect_uri を含むパラメーターの空の値を規則に渡す前に除くことは、HTTP の層の要求である。外側の層は未実装で、DSL から設計し直すため、この要求は確認していない。パラメーター全体について空の値を検査する不変条件は無い。
 - 適用する制約:
+  - session/destination/unreadable-client client_id を1つの値として読み取れなければ、UnknownClient の画面にする [match 全体、関数 readDestination]。要求の一部だけを適用する。理由: 値の無い client_id を除いた結果が None である場合だけを扱う。値の無いパラメーターを除くのは外側の層である。
+  - session/destination/unreadable-redirect-uri client_id を読み取れて redirect_uri を1つの値として読み取れなければ、MismatchedRedirectUri の画面にする [match 全体、関数 readDestination]。要求の一部だけを適用する。理由: 値の無い redirect_uri を除いた結果が None である場合だけを扱う。値の無いパラメーターを除くのは外側の層である。
   - session/parameter/response-type-missing response_type が無ければ、invalid_request の失敗にする [条件、関数 parameterError]。要求の一部だけを適用する。理由: response_type の空の値だけを扱う。
 - 確認する不変条件:
   - なし
@@ -1715,6 +1717,8 @@
 - 節: 3.1 https://www.rfc-editor.org/rfc/rfc6749.html#section-3.1
 - 引用: Request and response parameters MUST NOT be included more than once. (原文を取得して照合した)
 - 適用する制約:
+  - session/destination/unreadable-client client_id を1つの値として読み取れなければ、UnknownClient の画面にする [match 全体、関数 readDestination]。要求の一部だけを適用する。理由: client_id の重複だけを扱う。
+  - session/destination/unreadable-redirect-uri client_id を読み取れて redirect_uri を1つの値として読み取れなければ、MismatchedRedirectUri の画面にする [match 全体、関数 readDestination]。要求の一部だけを適用する。理由: redirect_uri の重複だけを扱う。
   - session/parameter/malformed 形式に合わないか重複したパラメーターがあれば、invalid_request の失敗にする [条件、関数 parameterError]。要求どおりに適用する
 - 確認する不変条件:
   - session/invariant/unsupported-parameters-rejected 形式に合わないか重複したパラメーター、request、request_uri、code 以外の response_type、openid の無い scope、S256 以外の code_challenge_method を含むリクエストは、操作待ちにもコード発行済みにもならず、対応するエラーで失敗する [unsupportedParametersRejected]。要求どおりに適用する
@@ -2174,10 +2178,12 @@
 - 節: 4.1.2.1 https://www.rfc-editor.org/rfc/rfc6749.html#section-4.1.2.1
 - 引用: the authorization server SHOULD inform the resource owner of the error and MUST NOT automatically redirect (原文を取得して照合した)
 - 適用する制約:
-  - session/destination/known-client client_id が登録済みでなければ、リダイレクトしない [条件、関数 checkDestination]。要求の一部だけを適用する。理由: client_id と redirect_uri が登録値と一致しない場合だけを扱う。欠落と、形式が不正な場合は、入力に含まれない。
-  - session/destination/registered-uri redirect_uri が登録値のいずれかと一致しなければ、リダイレクトしない [条件、関数 checkDestination]。要求の一部だけを適用する。理由: client_id と redirect_uri が登録値と一致しない場合だけを扱う。欠落と、形式が不正な場合は、入力に含まれない。
+  - session/destination/known-client client_id が登録済みでなければ、リダイレクトしない [条件、関数 checkDestination]。要求の一部だけを適用する。理由: client_id と redirect_uri が登録値と一致しない場合だけを扱う。欠落と、重複と、形式が不正な場合は、readDestination が扱う。
+  - session/destination/registered-uri redirect_uri が登録値のいずれかと一致しなければ、リダイレクトしない [条件、関数 checkDestination]。要求の一部だけを適用する。理由: client_id と redirect_uri が登録値と一致しない場合だけを扱う。欠落と、重複と、形式が不正な場合は、readDestination が扱う。
+  - session/destination/unreadable-client client_id を1つの値として読み取れなければ、UnknownClient の画面にする [match 全体、関数 readDestination]。要求の一部だけを適用する。理由: client_id が欠落するか、形式が不正な場合だけを扱う。登録の有無は checkDestination が扱う。
+  - session/destination/unreadable-redirect-uri client_id を読み取れて redirect_uri を1つの値として読み取れなければ、MismatchedRedirectUri の画面にする [match 全体、関数 readDestination]。要求の一部だけを適用する。理由: redirect_uri が欠落するか、形式が不正な場合だけを扱う。登録値との一致は checkDestination が扱う。
   - session/http/no-redirect 宛先を信頼できない失敗は、リダイレクトせずに返す [分岐の腕、関数 failureResponse]。要求どおりに適用する
-  - session/start/destination-rejected 宛先が不正なリクエストは、リダイレクトを伴わない失敗にする [分岐の腕、関数 startRequest]。要求の一部だけを適用する。理由: client_id と redirect_uri が登録値と一致しない場合だけを扱う。欠落と、形式が不正な場合は、入力に含まれない。
+  - session/start/destination-rejected 宛先が不正なリクエストは、リダイレクトを伴わない失敗にする [分岐の腕、関数 startRequest]。要求の一部だけを適用する。理由: client_id と redirect_uri が登録値と一致しない場合だけを扱う。欠落と、重複と、形式が不正な場合は、readDestination が扱う。
 - 確認する不変条件:
   - session/invariant/authorization-response 開始時に発行した Cookie の値を示すブラウザへの応答は、操作待ちなら次に必要な操作の画面か発行の完了の要求である。リダイレクトの応答は、登録と一致した宛先に HTTP 303 で返し、発行者と、リクエストと同じ state と、コードかエラーの一方を持つ。返すコードは、そのリクエストに発行したものである。宛先を信頼できない失敗は、リダイレクトしない [authorizationResponseBound]。要求どおりに適用する
   - session/invariant/invalid-destination-not-redirected client_id か redirect_uri が不正なリクエストは、リダイレクトを伴わない失敗になる [invalidDestinationNotRedirected]。要求の一部だけを適用する。理由: client_id と redirect_uri が登録値と一致しない場合だけを扱う。欠落と、形式が不正な場合は、入力に含まれない。
@@ -4312,9 +4318,9 @@
 - 根拠にする不変条件:
   - session/invariant/unsupported-parameters-rejected 形式に合わないか重複したパラメーター、request、request_uri、code 以外の response_type、openid の無い scope、S256 以外の code_challenge_method を含むリクエストは、操作待ちにもコード発行済みにもならず、対応するエラーで失敗する
 
-### saniwa/parameter/malformed: 形式に合わないパラメーターと重複したパラメーターは、invalid_request で拒否する
+### saniwa/parameter/malformed: 宛先以外のパラメーターが形式に合わないか重複していれば、invalid_request で拒否する
 
-- 理由: HTTP のリクエストを読む側は、値を規則の型に変換できないか、同じ名前のパラメーターが2つ以上あれば、その事実だけを規則に渡す。リダイレクトしてエラーを返せるかは宛先の検証で決まるため、規則が判定する。
+- 理由: HTTP のリクエストを読む側は、client_id と redirect_uri 以外のパラメーターについて、値を規則の型に変換できないか、同じ名前のパラメーターが2つ以上あれば、その事実だけを StartParams.malformed で規則に渡す。リダイレクトしてエラーを返せるかは宛先の検証で決まるため、規則が判定する。client_id か redirect_uri を1つの値として読み取れない場合、HTTP のリクエストを読む側は StartParams を作らず、readDestination が画面の理由を決める。
 - 関係する要求: rfc6749/authorization-endpoint/parameter-once、rfc6749/error-response/invalid-request
 - 根拠にする制約:
   - session/parameter/malformed 形式に合わないか重複したパラメーターがあれば、invalid_request の失敗にする
@@ -4657,9 +4663,11 @@
 
 ### saniwa/response/error-page: リダイレクトできない認可リクエストには、HTTP 400 を返す
 
-- 理由: クライアントか宛先を信頼できないため、利用者のブラウザに直接返す。状態コードを規格は定めない。client_id か redirect_uri が無いか重複したときも、同じ応答を返す。
+- 理由: クライアントか宛先を信頼できないため、利用者のブラウザに直接返す。状態コードを規格は定めない。client_id か redirect_uri が無いか、2つ以上あるか、形式に合わないときも、同じ応答を返す。外側の層は、値の無いパラメーターを先に除いてから、同じ名前のパラメーターの数を数え、読み取れない値は None として readDestination に渡す。client_id を読み取れなければ、規則は画面の理由を UnknownClient にする。client_id を読み取れて redirect_uri を読み取れなければ、規則は画面の理由を MismatchedRedirectUri にする。readDestination が失敗したら、外側の層は errorPage を呼び、状態を変えず、Cookie を設定せず、リダイレクトしない。
 - 関係する要求: rfc6749/redirect-error/inform-owner
 - 根拠にする制約:
+  - session/destination/unreadable-client client_id を1つの値として読み取れなければ、UnknownClient の画面にする
+  - session/destination/unreadable-redirect-uri client_id を読み取れて redirect_uri を1つの値として読み取れなければ、MismatchedRedirectUri の画面にする
   - session/http/bad-request-status リダイレクトできない認可リクエストと、トークンエンドポイントのエラーには HTTP 400 を使う
   - session/http/no-redirect 宛先を信頼できない失敗は、リダイレクトせずに返す
   - session/http/page-reason リダイレクトできない失敗の理由を、そのまま画面に示す
@@ -4902,6 +4910,7 @@
   - idTokenLifetimeAllowed
   - issuerAllowed
   - providerMetadata
+  - readDestination
   - registeredClientsAllowed
   - registrationFindings
   - requestBindingOf
@@ -4939,7 +4948,7 @@ OP が主体か主体が明示されていない必須の要求のうち、適�
 - oidc-discovery/metadata/userinfo-endpoint-https: 不変条件が無い。設定の規則 (endpointsAllowed) で、起動時に確認する。設定の値は状態に無いため、不変条件は無い。
 - rfc6749/access-token/confidential: 不変条件が無い。保存する状態に平文のアクセストークンが現れないことは、モデル検査の前の静的検査で確認し、現れたら生成を失敗させる。通信の経路はモデルに無い。
 - rfc6749/access-token/unguessable: 制約と不変条件が無い。アクセストークンは、暗号用の乱数から256ビットで作る要求である。乱数の生成は純粋関数の外側に置く。外側の層は未実装で、DSL から設計し直すため、この要求は確認していない。攻撃者のアクションは、知っている値だけを使い、推測は扱わない。
-- rfc6749/authorization-endpoint/empty-as-omitted: 不変条件が無い。response_type と scope は、空の値を無いものとして扱う (parameterError)。ほかのパラメーターの空の値を規則に渡す前に除くことは、HTTP の層の要求である。外側の層は未実装で、DSL から設計し直すため、この要求は確認していない。パラメーター全体について空の値を検査する不変条件は無い。
+- rfc6749/authorization-endpoint/empty-as-omitted: 不変条件が無い。response_type と scope は、空の値を無いものとして扱う (parameterError)。client_id と redirect_uri は、空の値を除いた後に値が無ければ、readDestination がリダイレクトしない失敗にする。client_id と redirect_uri を含むパラメーターの空の値を規則に渡す前に除くことは、HTTP の層の要求である。外側の層は未実装で、DSL から設計し直すため、この要求は確認していない。パラメーター全体について空の値を検査する不変条件は無い。
 - rfc6749/client-password/basic-supported: 不変条件が無い。client_secret_basic で認証した交換が成功できることは、到達確認 (reachBasicExchange) で確認する。Authorization ヘッダーの解析と復号、client_id と client_secret の符号化は、HTTP の層の要求であり、モデルは復号した後の値だけを扱う。外側の層は未実装で、DSL から設計し直すため、HTTP Basic の提供全体は確認していない。
 - rfc6749/client-password/brute-force: 不変条件が無い。client_secret の形式として、43文字以上の base64url であることだけを検査する。登録にはダイジェストだけを持つため、元の値の長さも乱数で作られたことも検査できない。256ビットの乱数で足りるという根拠は、client_secret を作る側が、暗号用の乱数から256ビットで作ることを前提とする。この前提は、モデルでも確認できない。モデルに推測の確率が無いため、総当たりへの保護を確認する不変条件も無い。
 - rfc6749/client-password/tls: 制約と不変条件が無い。モデルに通信の経路が無いため、TLS を求める制約も、確認する不変条件も無い。

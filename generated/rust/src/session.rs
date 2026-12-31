@@ -824,6 +824,12 @@ pub struct ErrorPage {
     pub reason: PageReason,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct AuthorizationDestination {
+    pub client: ClientId,
+    pub redirect_uri: RedirectUri,
+}
+
 /// 秘密を含むので、順序とハッシュを持たない
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TokenParams {
@@ -3306,6 +3312,26 @@ impl<E: Externs> Rules<E> {
         match reason {
             NoRedirectReason::UnknownClient => PageReason::UnknownClient,
             NoRedirectReason::MismatchedRedirectUri => PageReason::MismatchedRedirectUri,
+        }
+    }
+
+    /// 認可リクエストの client_id と redirect_uri から、応答の宛先を読み取る。外側の層は、値の無いパラメーターを先に除いてから、同じ名前のパラメーターの数を数える。外側の層は、値が無いか、2つ以上あるか、形式に合わなければ、None を渡す
+    #[doc(alias = "readDestination")]
+    pub fn read_destination(
+        &self,
+        client: &Option<ClientId>,
+        redirect_uri: &Option<RedirectUri>,
+    ) -> Result<AuthorizationDestination, PageReason> {
+        // session/destination/unreadable-client: client_id を1つの値として読み取れなければ、UnknownClient の画面にする
+        match client {
+            Some(client_id) => {
+                // session/destination/unreadable-redirect-uri: client_id を読み取れて redirect_uri を1つの値として読み取れなければ、MismatchedRedirectUri の画面にする
+                match redirect_uri {
+                    Some(uri) => Ok(AuthorizationDestination { client: client_id.clone(), redirect_uri: uri.clone() }),
+                    None => Err(PageReason::MismatchedRedirectUri),
+                }
+            }
+            None => Err(PageReason::UnknownClient),
         }
     }
 

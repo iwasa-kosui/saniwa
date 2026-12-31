@@ -1,7 +1,7 @@
 {
   "format": "saniwa-trace/3",
   "module": "session",
-  "hash": "sha256:3067098ab2d9c49ab002fdcd08ffe7a437225d337c914838c88e8f778e7b3d89",
+  "hash": "sha256:5b46ebfda18502c784e2f6eb8a153216b93122fb28b7487baab50832dcbdf0b1",
   "documents": [
     {
       "id": "oidc-core",
@@ -3038,6 +3038,8 @@
       "checkedByItems": false,
       "notApplied": null,
       "constraints": [
+        "session/destination/unreadable-client",
+        "session/destination/unreadable-redirect-uri",
         "session/parameter/response-type-missing"
       ],
       "notCountedConstraints": [],
@@ -3062,6 +3064,8 @@
       "checkedByItems": false,
       "notApplied": null,
       "constraints": [
+        "session/destination/unreadable-client",
+        "session/destination/unreadable-redirect-uri",
         "session/parameter/malformed"
       ],
       "notCountedConstraints": [],
@@ -3826,6 +3830,8 @@
       "constraints": [
         "session/destination/known-client",
         "session/destination/registered-uri",
+        "session/destination/unreadable-client",
+        "session/destination/unreadable-redirect-uri",
         "session/http/no-redirect",
         "session/start/destination-rejected"
       ],
@@ -7190,8 +7196,8 @@
     },
     {
       "id": "saniwa/parameter/malformed",
-      "title": "形式に合わないパラメーターと重複したパラメーターは、invalid_request で拒否する",
-      "reason": "HTTP のリクエストを読む側は、値を規則の型に変換できないか、同じ名前のパラメーターが2つ以上あれば、その事実だけを規則に渡す。リダイレクトしてエラーを返せるかは宛先の検証で決まるため、規則が判定する。",
+      "title": "宛先以外のパラメーターが形式に合わないか重複していれば、invalid_request で拒否する",
+      "reason": "HTTP のリクエストを読む側は、client_id と redirect_uri 以外のパラメーターについて、値を規則の型に変換できないか、同じ名前のパラメーターが2つ以上あれば、その事実だけを StartParams.malformed で規則に渡す。リダイレクトしてエラーを返せるかは宛先の検証で決まるため、規則が判定する。client_id か redirect_uri を1つの値として読み取れない場合、HTTP のリクエストを読む側は StartParams を作らず、readDestination が画面の理由を決める。",
       "relates": [
         "rfc6749/authorization-endpoint/parameter-once",
         "rfc6749/error-response/invalid-request"
@@ -7667,11 +7673,13 @@
     {
       "id": "saniwa/response/error-page",
       "title": "リダイレクトできない認可リクエストには、HTTP 400 を返す",
-      "reason": "クライアントか宛先を信頼できないため、利用者のブラウザに直接返す。状態コードを規格は定めない。client_id か redirect_uri が無いか重複したときも、同じ応答を返す。",
+      "reason": "クライアントか宛先を信頼できないため、利用者のブラウザに直接返す。状態コードを規格は定めない。client_id か redirect_uri が無いか、2つ以上あるか、形式に合わないときも、同じ応答を返す。外側の層は、値の無いパラメーターを先に除いてから、同じ名前のパラメーターの数を数え、読み取れない値は None として readDestination に渡す。client_id を読み取れなければ、規則は画面の理由を UnknownClient にする。client_id を読み取れて redirect_uri を読み取れなければ、規則は画面の理由を MismatchedRedirectUri にする。readDestination が失敗したら、外側の層は errorPage を呼び、状態を変えず、Cookie を設定せず、リダイレクトしない。",
       "relates": [
         "rfc6749/redirect-error/inform-owner"
       ],
       "constraints": [
+        "session/destination/unreadable-client",
+        "session/destination/unreadable-redirect-uri",
         "session/http/bad-request-status",
         "session/http/no-redirect",
         "session/http/page-reason"
@@ -8978,7 +8986,7 @@
           "kind": "requirement",
           "id": "rfc6749/redirect-error/no-automatic-redirect",
           "treatment": "partial",
-          "reason": "client_id と redirect_uri が登録値と一致しない場合だけを扱う。欠落と、形式が不正な場合は、入力に含まれない。"
+          "reason": "client_id と redirect_uri が登録値と一致しない場合だけを扱う。欠落と、重複と、形式が不正な場合は、readDestination が扱う。"
         },
         {
           "kind": "requirement",
@@ -9000,7 +9008,7 @@
           "kind": "requirement",
           "id": "rfc6749/redirect-error/no-automatic-redirect",
           "treatment": "partial",
-          "reason": "client_id と redirect_uri が登録値と一致しない場合だけを扱う。欠落と、形式が不正な場合は、入力に含まれない。"
+          "reason": "client_id と redirect_uri が登録値と一致しない場合だけを扱う。欠落と、重複と、形式が不正な場合は、readDestination が扱う。"
         },
         {
           "kind": "requirement",
@@ -9012,6 +9020,70 @@
           "id": "oidc-core/auth-request/validate",
           "treatment": "partial",
           "reason": "client_id と redirect_uri だけを検証する。他のパラメーターの検証は未対応。"
+        }
+      ]
+    },
+    {
+      "id": "session/destination/unreadable-client",
+      "title": "client_id を1つの値として読み取れなければ、UnknownClient の画面にする",
+      "kind": "match",
+      "host": "関数 readDestination",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "rfc6749/redirect-error/no-automatic-redirect",
+          "treatment": "partial",
+          "reason": "client_id が欠落するか、形式が不正な場合だけを扱う。登録の有無は checkDestination が扱う。"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc6749/authorization-endpoint/parameter-once",
+          "treatment": "partial",
+          "reason": "client_id の重複だけを扱う。"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc6749/authorization-endpoint/empty-as-omitted",
+          "treatment": "partial",
+          "reason": "値の無い client_id を除いた結果が None である場合だけを扱う。値の無いパラメーターを除くのは外側の層である。"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/response/error-page"
+        }
+      ]
+    },
+    {
+      "id": "session/destination/unreadable-redirect-uri",
+      "title": "client_id を読み取れて redirect_uri を1つの値として読み取れなければ、MismatchedRedirectUri の画面にする",
+      "kind": "match",
+      "host": "関数 readDestination",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "rfc6749/redirect-error/no-automatic-redirect",
+          "treatment": "partial",
+          "reason": "redirect_uri が欠落するか、形式が不正な場合だけを扱う。登録値との一致は checkDestination が扱う。"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc6749/authorization-endpoint/parameter-once",
+          "treatment": "partial",
+          "reason": "redirect_uri の重複だけを扱う。"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc6749/authorization-endpoint/empty-as-omitted",
+          "treatment": "partial",
+          "reason": "値の無い redirect_uri を除いた結果が None である場合だけを扱う。値の無いパラメーターを除くのは外側の層である。"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/response/error-page"
         }
       ]
     },
@@ -12564,7 +12636,7 @@
           "kind": "requirement",
           "id": "rfc6749/redirect-error/no-automatic-redirect",
           "treatment": "partial",
-          "reason": "client_id と redirect_uri が登録値と一致しない場合だけを扱う。欠落と、形式が不正な場合は、入力に含まれない。"
+          "reason": "client_id と redirect_uri が登録値と一致しない場合だけを扱う。欠落と、重複と、形式が不正な場合は、readDestination が扱う。"
         },
         {
           "kind": "requirement",
@@ -13404,6 +13476,7 @@
     "idTokenLifetimeAllowed",
     "issuerAllowed",
     "providerMetadata",
+    "readDestination",
     "registeredClientsAllowed",
     "registrationFindings",
     "requestBindingOf",
@@ -15585,7 +15658,7 @@
     {
       "requirement": "rfc6749/authorization-endpoint/empty-as-omitted",
       "lacks": "不変条件",
-      "reason": "response_type と scope は、空の値を無いものとして扱う (parameterError)。ほかのパラメーターの空の値を規則に渡す前に除くことは、HTTP の層の要求である。外側の層は未実装で、DSL から設計し直すため、この要求は確認していない。パラメーター全体について空の値を検査する不変条件は無い。"
+      "reason": "response_type と scope は、空の値を無いものとして扱う (parameterError)。client_id と redirect_uri は、空の値を除いた後に値が無ければ、readDestination がリダイレクトしない失敗にする。client_id と redirect_uri を含むパラメーターの空の値を規則に渡す前に除くことは、HTTP の層の要求である。外側の層は未実装で、DSL から設計し直すため、この要求は確認していない。パラメーター全体について空の値を検査する不変条件は無い。"
     },
     {
       "requirement": "rfc6749/client-password/basic-supported",

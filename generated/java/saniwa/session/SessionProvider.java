@@ -1560,6 +1560,23 @@ public final class SessionProvider {
     };
   }
 
+  /** 認可リクエストの client_id と redirect_uri から、応答の宛先を読み取る。外側の層は、値の無いパラメーターを先に除いてから、同じ名前のパラメーターの数を数える。外側の層は、値が無いか、2つ以上あるか、形式に合わなければ、None を渡す */
+  public Result<AuthorizationDestination, PageReason> readDestination(
+    Option<ClientId> client,
+    Option<RedirectUri> redirectUri
+  ) {
+    Valid.all(client, redirectUri);
+    // session/destination/unreadable-client: client_id を1つの値として読み取れなければ、UnknownClient の画面にする
+    return switch (client) {
+      // session/destination/unreadable-redirect-uri: client_id を読み取れて redirect_uri を1つの値として読み取れなければ、MismatchedRedirectUri の画面にする
+      case Option.Some(var clientId) -> switch (redirectUri) {
+        case Option.Some(var uri) -> Result.ok(new AuthorizationDestination(clientId, uri));
+        case Option.None() -> Result.err(PageReason.MISMATCHED_REDIRECT_URI);
+      };
+      case Option.None() -> Result.err(PageReason.UNKNOWN_CLIENT);
+    };
+  }
+
   /** トークンリクエストのパラメーターとクライアントの認証を確かめ、コードの交換の入力にする */
   public Result<TokenRequest, TokenError> checkTokenRequest(TokenParams params) {
     Valid.all(params);

@@ -76,6 +76,7 @@ module session {
   type AuthorizationResult = | AuthorizationResult_CodeIssued(AuthorizationCode) | AuthorizationResult_ErrorReturned(ErrorCode)
   type AuthorizationRedirect = { status: int, destination: RedirectUri, result: AuthorizationResult, clientState: Option_ClientState, issuer: ServerUri }
   type ErrorPage = { status: int, reason: PageReason }
+  type AuthorizationDestination = { client: ClientId, redirectUri: RedirectUri }
   type TokenParams = { malformed: bool, grantType: GrantTypeParam, code: Option_AuthorizationCode, redirectUri: Option_RedirectUri, verifier: Option_CodeVerifier, client: Option_ClientId, credentials: ClientCredentials }
   type TokenRequest = { code: CodeId, input: ExchangeInput }
   type TokenResponse = { status: int, accessToken: AccessToken, tokenType: HeaderValue, expiresIn: int, scope: Set[ScopeToken], cacheControl: HeaderValue, pragma: HeaderValue }
@@ -145,6 +146,7 @@ module session {
   type Option_UriUserinfo = | Option_UriUserinfo_Some(UriUserinfo) | Option_UriUserinfo_None
   type Result_Advance_Refusal = | Result_Advance_Refusal_Ok(Advance) | Result_Advance_Refusal_Err(Refusal)
   type Result_AuthRequest_Refusal = | Result_AuthRequest_Refusal_Ok(AuthRequest) | Result_AuthRequest_Refusal_Err(Refusal)
+  type Result_AuthorizationDestination_PageReason = | Result_AuthorizationDestination_PageReason_Ok(AuthorizationDestination) | Result_AuthorizationDestination_PageReason_Err(PageReason)
   type Result_Granted_ExchangeError = | Result_Granted_ExchangeError_Ok(Granted) | Result_Granted_ExchangeError_Err(ExchangeError)
   type Result_PendingState_Refusal = | Result_PendingState_Refusal_Ok(PendingState) | Result_PendingState_Refusal_Err(Refusal)
   type Result_Set_Prompt_PromptError = | Result_Set_Prompt_PromptError_Ok(Set[Prompt]) | Result_Set_Prompt_PromptError_Err(PromptError)
@@ -1097,6 +1099,25 @@ module session {
   pure def pageReasonOf(reason: NoRedirectReason): PageReason = match reason {
     | NoRedirectReason_UnknownClient => PageReason_UnknownClient
     | NoRedirectReason_MismatchedRedirectUri => PageReason_MismatchedRedirectUri
+  }
+  
+  // 認可リクエストの client_id と redirect_uri から、応答の宛先を読み取る。外側の層は、値の無いパラメーターを先に除いてから、同じ名前のパラメーターの数を数える。外側の層は、値が無いか、2つ以上あるか、形式に合わなければ、None を渡す
+  // 制約 session/destination/unreadable-client: client_id を1つの値として読み取れなければ、UnknownClient の画面にする
+  //   出典: rfc6749/redirect-error/no-automatic-redirect RFC 6749 4.1.2.1 (MUST NOT)
+  //   出典: rfc6749/authorization-endpoint/parameter-once RFC 6749 3.1 (MUST NOT)
+  //   出典: rfc6749/authorization-endpoint/empty-as-omitted RFC 6749 3.1 (MUST)
+  //   出典: saniwa/response/error-page 設計判断
+  // 制約 session/destination/unreadable-redirect-uri: client_id を読み取れて redirect_uri を1つの値として読み取れなければ、MismatchedRedirectUri の画面にする
+  //   出典: rfc6749/redirect-error/no-automatic-redirect RFC 6749 4.1.2.1 (MUST NOT)
+  //   出典: rfc6749/authorization-endpoint/parameter-once RFC 6749 3.1 (MUST NOT)
+  //   出典: rfc6749/authorization-endpoint/empty-as-omitted RFC 6749 3.1 (MUST)
+  //   出典: saniwa/response/error-page 設計判断
+  pure def readDestination(client: Option_ClientId, redirectUri: Option_RedirectUri): Result_AuthorizationDestination_PageReason = match client {
+    | Option_ClientId_Some(clientId) => match redirectUri {
+        | Option_RedirectUri_Some(uri) => Result_AuthorizationDestination_PageReason_Ok({ client: clientId, redirectUri: uri })
+        | Option_RedirectUri_None => Result_AuthorizationDestination_PageReason_Err(PageReason_MismatchedRedirectUri)
+      }
+    | Option_ClientId_None => Result_AuthorizationDestination_PageReason_Err(PageReason_UnknownClient)
   }
   
   // トークンリクエストのパラメーターとクライアントの認証を確かめ、コードの交換の入力にする

@@ -130,7 +130,7 @@ export const unaddressedRequirements = [
   unaddressed(
     rq.rfcParameterEmpty,
     "不変条件",
-    "response_type と scope は、空の値を無いものとして扱う (parameterError)。ほかのパラメーターの空の値を規則に渡す前に除くことは、HTTP の層の要求である。外側の層は未実装で、DSL から設計し直すため、この要求は確認していない。パラメーター全体について空の値を検査する不変条件は無い。",
+    "response_type と scope は、空の値を無いものとして扱う (parameterError)。client_id と redirect_uri は、空の値を除いた後に値が無ければ、readDestination がリダイレクトしない失敗にする。client_id と redirect_uri を含むパラメーターの空の値を規則に渡す前に除くことは、HTTP の層の要求である。外側の層は未実装で、DSL から設計し直すため、この要求は確認していない。パラメーター全体について空の値を検査する不変条件は無い。",
   ),
   unaddressed(
     rq.coreTokenResponseIdToken,

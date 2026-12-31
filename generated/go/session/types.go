@@ -1674,6 +1674,16 @@ func (r ErrorPage) WriteKey(key *value.Key) {
 	key.Fields(r.Status, r.Reason)
 }
 
+type AuthorizationDestination struct {
+	Client      ClientId
+	RedirectUri RedirectUri
+}
+
+// WriteKey は、値の比較に使う表現を書き出す。
+func (r AuthorizationDestination) WriteKey(key *value.Key) {
+	key.Fields(r.Client, r.RedirectUri)
+}
+
 type TokenParams struct {
 	Malformed   bool
 	GrantType   GrantTypeParam
