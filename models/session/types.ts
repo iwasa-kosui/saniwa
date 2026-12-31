@@ -466,7 +466,7 @@ export const Issuance = defineRecord("Issuance", {
   code: CodeId,
   authTime: intT,
   at: intT,
-  hadSession: boolT,
+  sessionAt: optionOf(intT),
   authenticatedAt: optionOf(intT),
 });
 export const Grant = defineRecord("Grant", {

@@ -1,7 +1,7 @@
 module session {
   // 検査範囲 tabsWithoutCookie: Cookie の無いブラウザで同時に開いた2つのタブ。認可の開始ごとに別の Cookie を発行し、後の応答が先の Cookie を上書きする
   // 対象: 不変条件 foreignBrowserDenied。到達確認 なし
-  // 影響錐の縮約で除いた状態変数: tokens、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、attackerKnownCookies、attackerCompletedCookies
+  // 影響錐の縮約で除いた状態変数: tokens、grants、replayed、knownCodes、knownTokens、attackerGrants、clientLogins、attackerKnownCookies、attackerCompletedCookies
   type AccountId = str
   type BrowserId = str
   type ClientId = str
@@ -607,7 +607,7 @@ module session {
     | RequestState_Failed(_) => Set()
   }
   
-  // コードの発行を検査用の履歴として記録する。発行時点でログインしていたかと、リクエスト内の認証の時刻も記録する
+  // コードの発行を検査用の履歴として記録する。発行時点のログインの認証時刻と、リクエスト内の認証の時刻も記録する
   pure def issuanceOf(request: RequestId, actor: BrowserId, code: Code, codeId: CodeId, session: (AccountId -> int), now: int, authenticated: Option_Authentication): Issuance = { request: request, browser: actor }
   
   // リダイレクトで返すエラーを、error パラメーターの値にする
@@ -724,6 +724,7 @@ module session {
   var cancellations: Set[Cancellation]
   var issuances: Set[Issuance]
   var settings: OpSettings
+  var submissions: (RequestId -> StartParams)
   var failedOperations: Set[FailedOperation]
   var browserJar: Option_BrowserId
   var browserTabs: (TabId -> TabState)
@@ -743,6 +744,7 @@ module session {
       cancellations' = Set(),
       issuances' = Set(),
       settings' = { pkce: pkce },
+      submissions' = Map(),
       failedOperations' = Set(),
       browserJar' = initialCookie,
       browserTabs' = tabIds.mapBy(tab => TabState_Unopened),
@@ -793,19 +795,20 @@ module session {
       (browserTabs.get(tab) == TabState_Unopened),
       match request.cookie {
         | Option_BrowserId_Some(held) => (browserId == held)
-        | Option_BrowserId_None => ((sessions.get(browserId).keys().size() == 0) and requests.keys().forall(earlier => (requests.get(earlier).browser != browserId)))
+        | Option_BrowserId_None => ((sessions.get(browserId).keys().size() == 0) and submissions.keys().forall(earlier => (submissions.get(earlier).browser != browserId)))
       },
       match started.request.state {
         | RequestState_Pending(_) => true
         | RequestState_Issued(_) => true
         | RequestState_Failed(_) => false
       },
+      submissions' = submissions.put(rid, submitted),
       requests' = requests.put(rid, started.request),
       match started.code {
         | Option_Code_Some(code) => all {
           not(codes.keys().contains(codeId)),
           codes' = codes.put(codeId, code),
-          issuances' = issuances.union(Set(issuanceOf(rid, submitted.browser, code, codeId, ctx.session, clock, Option_Authentication_None))),
+          issuances' = issuances.union(Set(issuanceOf(rid, submitted.browser, code, codeId, if (sessions.keys().contains(submitted.browser)) sessions.get(submitted.browser) else Map(), clock, Option_Authentication_None))),
           browserTabs' = browserTabs.put(tab, TabState_Awaiting(response)),
           accounts' = accounts,
           sessions' = sessions,
@@ -862,6 +865,7 @@ module session {
           cancellations' = cancellations,
           issuances' = issuances,
           settings' = settings,
+          submissions' = submissions,
           failedOperations' = failedOperations,
         }
         | TabState_Unopened => all {
@@ -876,6 +880,7 @@ module session {
           cancellations' = cancellations,
           issuances' = issuances,
           settings' = settings,
+          submissions' = submissions,
           failedOperations' = failedOperations,
           browserJar' = browserJar,
           browserTabs' = browserTabs,
@@ -892,6 +897,7 @@ module session {
           cancellations' = cancellations,
           issuances' = issuances,
           settings' = settings,
+          submissions' = submissions,
           failedOperations' = failedOperations,
           browserJar' = browserJar,
           browserTabs' = browserTabs,
@@ -908,6 +914,7 @@ module session {
           cancellations' = cancellations,
           issuances' = issuances,
           settings' = settings,
+          submissions' = submissions,
           failedOperations' = failedOperations,
           browserJar' = browserJar,
           browserTabs' = browserTabs,
@@ -924,6 +931,7 @@ module session {
           cancellations' = cancellations,
           issuances' = issuances,
           settings' = settings,
+          submissions' = submissions,
           failedOperations' = failedOperations,
           browserJar' = browserJar,
           browserTabs' = browserTabs,
@@ -940,6 +948,7 @@ module session {
           cancellations' = cancellations,
           issuances' = issuances,
           settings' = settings,
+          submissions' = submissions,
           failedOperations' = failedOperations,
           browserJar' = browserJar,
           browserTabs' = browserTabs,
@@ -971,7 +980,7 @@ module session {
     nondet account = accountIds.oneOf()
     val request = { cookie: cookie, request: screen.request, account: account }
     val req = requests.get(request.request)
-    val ctx = { accounts: accounts, session: if (sessions.keys().contains(req.browser)) sessions.get(req.browser) else Map(), consents: consents }
+    val ctx = { accounts: accounts, session: if (sessions.keys().contains(request.cookie)) sessions.get(request.cookie) else Map(), consents: consents }
     val outcome = loginAccount(req, request.cookie, request.account, ctx, clock)
     val response = { setCookie: Option_BrowserId_None, request: request.request, display: match outcome {
       | Result_Advance_Refusal_Ok(advance) => match authorizationResponse({ request: Option_AuthRequest_Some(advance.request), actor: request.cookie, context: advance.context, now: clock, issued: Option_AuthorizationCode_None, refusal: Option_Refusal_None }) {
@@ -1002,10 +1011,10 @@ module session {
             | RequestState_Failed(_) => false
           },
           requests' = requests.put(request.request, advance.request),
-          sessions' = sessions.put(req.browser, advance.context.session),
+          sessions' = sessions.put(request.cookie, advance.context.session),
           consents' = advance.context.consents,
           accounts' = advance.context.accounts,
-          events' = events.union(eventsOf(request.request, request.cookie, req, advance.request, if (sessions.keys().contains(req.browser)) sessions.get(req.browser) else Map(), clock)),
+          events' = events.union(eventsOf(request.request, request.cookie, req, advance.request, if (sessions.keys().contains(request.cookie)) sessions.get(request.cookie) else Map(), clock)),
           failedOperations' = match advance.request.state {
             | RequestState_Pending(_) => failedOperations
             | RequestState_Issued(_) => failedOperations
@@ -1017,6 +1026,7 @@ module session {
           cancellations' = cancellations,
           issuances' = issuances,
           settings' = settings,
+          submissions' = submissions,
           browserJar' = browserJar,
         }
         | Result_Advance_Refusal_Err(_) => all {
@@ -1031,6 +1041,7 @@ module session {
           cancellations' = cancellations,
           issuances' = issuances,
           settings' = settings,
+          submissions' = submissions,
           failedOperations' = failedOperations,
           browserJar' = browserJar,
         }
@@ -1069,7 +1080,7 @@ module session {
     }).oneOf()
     val request = { cookie: cookie, request: screen.request, account: displayedAccount }
     val req = requests.get(request.request)
-    val ctx = { accounts: accounts, session: if (sessions.keys().contains(req.browser)) sessions.get(req.browser) else Map(), consents: consents }
+    val ctx = { accounts: accounts, session: if (sessions.keys().contains(request.cookie)) sessions.get(request.cookie) else Map(), consents: consents }
     val outcome = giveConsent(req, request.cookie, request.account, ctx, clock)
     val response = { setCookie: Option_BrowserId_None, request: request.request, display: match outcome {
       | Result_Advance_Refusal_Ok(advance) => match authorizationResponse({ request: Option_AuthRequest_Some(advance.request), actor: request.cookie, context: advance.context, now: clock, issued: Option_AuthorizationCode_None, refusal: Option_Refusal_None }) {
@@ -1100,10 +1111,10 @@ module session {
             | RequestState_Failed(_) => false
           },
           requests' = requests.put(request.request, advance.request),
-          sessions' = sessions.put(req.browser, advance.context.session),
+          sessions' = sessions.put(request.cookie, advance.context.session),
           consents' = advance.context.consents,
           accounts' = advance.context.accounts,
-          events' = events.union(eventsOf(request.request, request.cookie, req, advance.request, if (sessions.keys().contains(req.browser)) sessions.get(req.browser) else Map(), clock)),
+          events' = events.union(eventsOf(request.request, request.cookie, req, advance.request, if (sessions.keys().contains(request.cookie)) sessions.get(request.cookie) else Map(), clock)),
           failedOperations' = match advance.request.state {
             | RequestState_Pending(_) => failedOperations
             | RequestState_Issued(_) => failedOperations
@@ -1115,6 +1126,7 @@ module session {
           cancellations' = cancellations,
           issuances' = issuances,
           settings' = settings,
+          submissions' = submissions,
           browserJar' = browserJar,
         }
         | Result_Advance_Refusal_Err(_) => all {
@@ -1129,6 +1141,7 @@ module session {
           cancellations' = cancellations,
           issuances' = issuances,
           settings' = settings,
+          submissions' = submissions,
           failedOperations' = failedOperations,
           browserJar' = browserJar,
         }
@@ -1155,7 +1168,7 @@ module session {
     nondet authorizationCode = codeValues.oneOf()
     val codeId = codeIdOf(authorizationCode)
     val req = requests.get(request.request)
-    val ctx = { accounts: accounts, session: if (sessions.keys().contains(req.browser)) sessions.get(req.browser) else Map(), consents: consents }
+    val ctx = { accounts: accounts, session: if (sessions.keys().contains(request.cookie)) sessions.get(request.cookie) else Map(), consents: consents }
     val completion = completeRequest(req, request.cookie, ctx, clock, codeId)
     val response = { setCookie: Option_BrowserId_None, request: request.request, display: match completion {
       | Result_Started_Refusal_Ok(completed) => match authorizationResponse({ request: Option_AuthRequest_Some(completed.request), actor: request.cookie, context: ctx, now: clock, issued: match completed.code {
@@ -1188,7 +1201,7 @@ module session {
               not(codes.keys().contains(codeId)),
               requests' = requests.put(request.request, completed.request),
               codes' = codes.put(codeId, code),
-              issuances' = issuances.union(Set(issuanceOf(request.request, request.cookie, code, codeId, ctx.session, clock, authenticatedOf(req.state)))),
+              issuances' = issuances.union(Set(issuanceOf(request.request, request.cookie, code, codeId, if (sessions.keys().contains(request.cookie)) sessions.get(request.cookie) else Map(), clock, authenticatedOf(req.state)))),
               browserTabs' = browserTabs.put(tab, TabState_Awaiting(response)),
               accounts' = accounts,
               sessions' = sessions,
@@ -1197,6 +1210,7 @@ module session {
               events' = events,
               cancellations' = cancellations,
               settings' = settings,
+              submissions' = submissions,
               failedOperations' = failedOperations,
               browserJar' = browserJar,
             }
@@ -1213,6 +1227,7 @@ module session {
               cancellations' = cancellations,
               issuances' = issuances,
               settings' = settings,
+              submissions' = submissions,
               failedOperations' = failedOperations,
               browserJar' = browserJar,
             }
@@ -1230,6 +1245,7 @@ module session {
           cancellations' = cancellations,
           issuances' = issuances,
           settings' = settings,
+          submissions' = submissions,
           failedOperations' = failedOperations,
           browserJar' = browserJar,
         }

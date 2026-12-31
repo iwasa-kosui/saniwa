@@ -84,6 +84,7 @@ import {
   requests,
   sessions,
   settings,
+  submissions,
 } from "./world.ts";
 
 export const TabId = defineId("TabId");
@@ -182,7 +183,7 @@ const notFailed = (req: AuthRequestX): BoolX =>
 
 const unseen = (id: BrowserX) =>
   sessions.at(id).keys().size().eq(int(0))
-    .and(requests.keys().forall("earlier", (earlier) => requests.at(earlier).get("browser").neq(id)));
+    .and(submissions.keys().forall("earlier", (earlier) => submissions.at(earlier).get("browser").neq(id)));
 
 export const startAuthorization = operation(
   "startAuthorization",
@@ -229,14 +230,14 @@ export const startAuthorization = operation(
         // 操作の pick の集合は要求に依存できないため、選んだ後に絞る
         guard(matchOption(request.get("cookie"), { Some: arm("held", (held) => browserId.eq(held)), None: () => unseen(browserId) })),
         guard(notFailed(started.get("request"))),
-        ...recordStarted(rid, submitted, started, codeId, ctx),
+        ...recordStarted(rid, submitted, started, codeId),
       )))))))),
   { modelOnly: "Cookie の発行と画面の表示は組み込むアプリケーションが担うため、ブラウザの振る舞いを検査するときにだけ使う" },
 );
 
 const screenSubmission = (rid: RequestIdX, actorId: BrowserX, run: (req: AuthRequestX, ctx: ContextX) => AdvanceResultX) =>
   bind("req", requests.at(rid), (req) =>
-  bind("ctx", contextOf(req.get("browser")), (ctx) =>
+  bind("ctx", contextOf(actorId), (ctx) =>
   bind("outcome", run(req, ctx), (outcome) =>
     reply(
       BrowserResponse.make({
@@ -260,7 +261,7 @@ const completionSubmission = (rid: RequestIdX, actorId: BrowserX, run: (req: Aut
   generated("authorizationCode", codeValues, (authorizationCode) =>
   bind("codeId", codeIdOf.call(authorizationCode), (codeId) =>
   bind("req", requests.at(rid), (req) =>
-  bind("ctx", contextOf(req.get("browser")), (ctx) =>
+  bind("ctx", contextOf(actorId), (ctx) =>
   bind("completion", run(req, ctx, codeId), (completion) =>
     reply(
       BrowserResponse.make({
@@ -282,7 +283,7 @@ const completionSubmission = (rid: RequestIdX, actorId: BrowserX, run: (req: Aut
         Ok: arm("completed", (completed) => [
           stepMatchOption(completed.get("code"), {
             Some: arm("code", (code) =>
-              issueCode(rid, actorId, code, codeId, ctx.get("session"), authenticatedOf.call(req.get("state")), [
+              issueCode(rid, actorId, code, codeId, authenticatedOf.call(req.get("state")), [
                 assign(requests, requests.put(rid, completed.get("request"))),
               ])),
             None: refuse,

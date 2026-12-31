@@ -1940,13 +1940,13 @@ public final class SessionProvider {
     AuthRequest req = state.requests().get(params.rid());
     Context ctx = new Context(
       state.accounts(),
-      state.sessions().containsKey(req.browser()) ? state.sessions().get(req.browser()) : ValueMap.ofEntries(),
+      state.sessions().containsKey(params.actor()) ? state.sessions().get(params.actor()) : ValueMap.ofEntries(),
       state.consents()
     );
     return switch (selectAccount(req, params.actor(), params.account(), ctx, state.clock())) {
       case Result.Ok(var advance) -> {
         SessionState nextState = state.withRequests(state.requests().put(params.rid(), advance.request())).withSessions(
-          state.sessions().put(req.browser(), advance.context().session())
+          state.sessions().put(params.actor(), advance.context().session())
         ).withConsents(advance.context().consents()).withAccounts(advance.context().accounts());
         yield new SelectAccountActionOutcome.Applied(
           new SelectAccountActionApplied(nextState, selectAccountActionResponse(nextState, params, Option.none(), true))
@@ -1991,13 +1991,13 @@ public final class SessionProvider {
     AuthRequest req = state.requests().get(params.rid());
     Context ctx = new Context(
       state.accounts(),
-      state.sessions().containsKey(req.browser()) ? state.sessions().get(req.browser()) : ValueMap.ofEntries(),
+      state.sessions().containsKey(params.actor()) ? state.sessions().get(params.actor()) : ValueMap.ofEntries(),
       state.consents()
     );
     return switch (loginAccount(req, params.actor(), params.account(), ctx, state.clock())) {
       case Result.Ok(var advance) -> {
         SessionState nextState = state.withRequests(state.requests().put(params.rid(), advance.request())).withSessions(
-          state.sessions().put(req.browser(), advance.context().session())
+          state.sessions().put(params.actor(), advance.context().session())
         ).withConsents(advance.context().consents()).withAccounts(advance.context().accounts());
         yield new LoginActionOutcome.Applied(
           new LoginActionApplied(nextState, loginActionResponse(nextState, params, Option.none(), true))
@@ -2042,13 +2042,13 @@ public final class SessionProvider {
     AuthRequest req = state.requests().get(params.rid());
     Context ctx = new Context(
       state.accounts(),
-      state.sessions().containsKey(req.browser()) ? state.sessions().get(req.browser()) : ValueMap.ofEntries(),
+      state.sessions().containsKey(params.actor()) ? state.sessions().get(params.actor()) : ValueMap.ofEntries(),
       state.consents()
     );
     return switch (giveConsent(req, params.actor(), params.account(), ctx, state.clock())) {
       case Result.Ok(var advance) -> {
         SessionState nextState = state.withRequests(state.requests().put(params.rid(), advance.request())).withSessions(
-          state.sessions().put(req.browser(), advance.context().session())
+          state.sessions().put(params.actor(), advance.context().session())
         ).withConsents(advance.context().consents()).withAccounts(advance.context().accounts());
         yield new ConsentActionOutcome.Applied(
           new ConsentActionApplied(nextState, consentActionResponse(nextState, params, Option.none(), true))
@@ -2093,13 +2093,13 @@ public final class SessionProvider {
     AuthRequest req = state.requests().get(params.rid());
     Context ctx = new Context(
       state.accounts(),
-      state.sessions().containsKey(req.browser()) ? state.sessions().get(req.browser()) : ValueMap.ofEntries(),
+      state.sessions().containsKey(params.actor()) ? state.sessions().get(params.actor()) : ValueMap.ofEntries(),
       state.consents()
     );
     return switch (registerAccount(req, params.actor(), params.account(), ctx, state.clock())) {
       case Result.Ok(var advance) -> {
         SessionState nextState = state.withRequests(state.requests().put(params.rid(), advance.request())).withSessions(
-          state.sessions().put(req.browser(), advance.context().session())
+          state.sessions().put(params.actor(), advance.context().session())
         ).withConsents(advance.context().consents()).withAccounts(advance.context().accounts());
         yield new RegisterActionOutcome.Applied(
           new RegisterActionApplied(nextState, registerActionResponse(nextState, params, Option.none(), true))
@@ -2189,7 +2189,7 @@ public final class SessionProvider {
     AuthRequest req = state.requests().get(params.rid());
     Context ctx = new Context(
       state.accounts(),
-      state.sessions().containsKey(req.browser()) ? state.sessions().get(req.browser()) : ValueMap.ofEntries(),
+      state.sessions().containsKey(params.actor()) ? state.sessions().get(params.actor()) : ValueMap.ofEntries(),
       state.consents()
     );
     return switch (completeRequest(req, params.actor(), ctx, state.clock(), codeId)) {

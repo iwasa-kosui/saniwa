@@ -1,7 +1,7 @@
 {
   "format": "saniwa-trace/3",
   "module": "session",
-  "hash": "sha256:bf5dc56e0b805172c10499ecf9c6ac4e631af63ed34c4d367b7605b421f06bde",
+  "hash": "sha256:85e4e5b00efd17b71105412750c9eb7242f96d1de9d441d4fc239a251011f3ba",
   "documents": [
     {
       "id": "oidc-core",
@@ -339,6 +339,7 @@
       ],
       "reaches": [],
       "mutants": [
+        "authTimeNow",
         "ignoreLogout"
       ]
     },
@@ -14088,7 +14089,7 @@
     {
       "id": "session/invariant/session-at-issuance",
       "name": "sessionAtIssuance",
-      "title": "発行時点で、対象アカウントが開始元のブラウザにログインしている",
+      "title": "発行時点で、対象アカウントが操作したブラウザにログインしていて、その認証時刻がコードの認証時刻と等しい",
       "basis": [
         {
           "kind": "requirement",
@@ -14102,6 +14103,7 @@
         }
       ],
       "mutants": [
+        "authTimeNow",
         "ignoreLogout"
       ]
     },
@@ -14501,6 +14503,12 @@
       "invariant": "idTokenBound",
       "invariantId": "session/invariant/id-token-bound",
       "summary": "ID Token の auth_time を、認証の時刻ではなく交換の時刻にする"
+    },
+    {
+      "name": "authTimeNow",
+      "invariant": "sessionAtIssuance",
+      "invariantId": "session/invariant/session-at-issuance",
+      "summary": "認可コードの認証時刻を、最後の認証の時刻ではなく現在時刻にする"
     },
     {
       "name": "cacheableTokens",

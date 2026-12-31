@@ -1,8 +1,8 @@
 # session: 規格の要求と制約の対応
 
 - 形式: saniwa-trace/3
-- ハッシュ: sha256:bf5dc56e0b805172c10499ecf9c6ac4e631af63ed34c4d367b7605b421f06bde
-- 要求 227 件、設計判断 91 件、制約 268 件、不変条件 37 件、変異 79 件
+- ハッシュ: sha256:85e4e5b00efd17b71105412750c9eb7242f96d1de9d441d4fc239a251011f3ba
+- 要求 227 件、設計判断 91 件、制約 268 件、不変条件 37 件、変異 80 件
 - 引用は、原文を取得して照合した結果を quoteVerified に記録している
 
 ## 要求
@@ -101,8 +101,9 @@
 - 適用する制約:
   - session/authentication/target-not-logged-in 対象アカウントがログインしていなければ、認証を試みる [条件、関数 sessionMissing]。要求の一部だけを適用する。理由: 利用者が未認証の場合だけを扱う。prompt=login の場合は別の制約が扱う。
 - 確認する不変条件:
-  - session/invariant/session-at-issuance 発行時点で、対象アカウントが開始元のブラウザにログインしている [sessionAtIssuance]。要求の一部だけを適用する。理由: 利用者が未認証の場合だけを扱う。prompt=login の場合は別の不変条件が扱う。
+  - session/invariant/session-at-issuance 発行時点で、対象アカウントが操作したブラウザにログインしていて、その認証時刻がコードの認証時刻と等しい [sessionAtIssuance]。要求の一部だけを適用する。理由: 利用者が未認証の場合だけを扱う。prompt=login の場合は別の不変条件が扱う。
 - 検出する変異:
+  - authTimeNow: 認可コードの認証時刻を、最後の認証の時刻ではなく現在時刻にする (不変条件 sessionAtIssuance)
   - ignoreLogout: 対象アカウントがログインしていなくても発行する (不変条件 sessionAtIssuance)
 
 #### oidc-core/authenticate/prompt-login-always: prompt=login は認証済みでも再認証する
@@ -4506,7 +4507,7 @@
 - 根拠にする制約:
   - なし
 - 根拠にする不変条件:
-  - session/invariant/session-at-issuance 発行時点で、対象アカウントが開始元のブラウザにログインしている
+  - session/invariant/session-at-issuance 発行時点で、対象アカウントが操作したブラウザにログインしていて、その認証時刻がコードの認証時刻と等しい
 
 ### saniwa/request/pending-only: 操作の受け付け、取り消し、発行の完了は、操作待ちのリクエストだけに許す
 

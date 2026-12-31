@@ -1,7 +1,7 @@
 module session {
   // 検査範囲 tabsControl: 発行済みの Cookie があるブラウザの2つのタブで、どちらのリクエストも、そのリクエスト内の認証と同意を求める。2つの行き止まりの原因が無い対照
   // 対象: 不変条件 noStuckTab。到達確認 reachTabCompleted、reachTwoTabsCompleted
-  // 影響錐の縮約で除いた状態変数: tokens、events、cancellations、issuances、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、attackerKnownCookies、attackerCompletedCookies
+  // 影響錐の縮約で除いた状態変数: tokens、events、cancellations、issuances、grants、replayed、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、attackerKnownCookies、attackerCompletedCookies
   type AccountId = str
   type BrowserId = str
   type ClientId = str
@@ -690,6 +690,7 @@ module session {
   var codes: (CodeId -> Code)
   var clock: int
   var settings: OpSettings
+  var submissions: (RequestId -> StartParams)
   var browserJar: Option_BrowserId
   var browserTabs: (TabId -> TabState)
   
@@ -705,6 +706,7 @@ module session {
       codes' = Map(),
       clock' = 0,
       settings' = { pkce: pkce },
+      submissions' = Map(),
       browserJar' = initialCookie,
       browserTabs' = tabIds.mapBy(tab => TabState_Unopened),
     }
@@ -754,13 +756,14 @@ module session {
       (browserTabs.get(tab) == TabState_Unopened),
       match request.cookie {
         | Option_BrowserId_Some(held) => (browserId == held)
-        | Option_BrowserId_None => ((sessions.get(browserId).keys().size() == 0) and requests.keys().forall(earlier => (requests.get(earlier).browser != browserId)))
+        | Option_BrowserId_None => ((sessions.get(browserId).keys().size() == 0) and submissions.keys().forall(earlier => (submissions.get(earlier).browser != browserId)))
       },
       match started.request.state {
         | RequestState_Pending(_) => true
         | RequestState_Issued(_) => true
         | RequestState_Failed(_) => false
       },
+      submissions' = submissions.put(rid, submitted),
       requests' = requests.put(rid, started.request),
       match started.code {
         | Option_Code_Some(code) => all {
@@ -812,6 +815,7 @@ module session {
           codes' = codes,
           clock' = clock,
           settings' = settings,
+          submissions' = submissions,
         }
         | TabState_Unopened => all {
           false,
@@ -822,6 +826,7 @@ module session {
           codes' = codes,
           clock' = clock,
           settings' = settings,
+          submissions' = submissions,
           browserJar' = browserJar,
           browserTabs' = browserTabs,
         }
@@ -834,6 +839,7 @@ module session {
           codes' = codes,
           clock' = clock,
           settings' = settings,
+          submissions' = submissions,
           browserJar' = browserJar,
           browserTabs' = browserTabs,
         }
@@ -846,6 +852,7 @@ module session {
           codes' = codes,
           clock' = clock,
           settings' = settings,
+          submissions' = submissions,
           browserJar' = browserJar,
           browserTabs' = browserTabs,
         }
@@ -858,6 +865,7 @@ module session {
           codes' = codes,
           clock' = clock,
           settings' = settings,
+          submissions' = submissions,
           browserJar' = browserJar,
           browserTabs' = browserTabs,
         }
@@ -870,6 +878,7 @@ module session {
           codes' = codes,
           clock' = clock,
           settings' = settings,
+          submissions' = submissions,
           browserJar' = browserJar,
           browserTabs' = browserTabs,
         }
@@ -900,7 +909,7 @@ module session {
     nondet account = accountIds.oneOf()
     val request = { cookie: cookie, request: screen.request, account: account }
     val req = requests.get(request.request)
-    val ctx = { accounts: accounts, session: if (sessions.keys().contains(req.browser)) sessions.get(req.browser) else Map(), consents: consents }
+    val ctx = { accounts: accounts, session: if (sessions.keys().contains(request.cookie)) sessions.get(request.cookie) else Map(), consents: consents }
     val outcome = loginAccount(req, request.cookie, request.account, ctx, clock)
     val response = { setCookie: Option_BrowserId_None, request: request.request, display: match outcome {
       | Result_Advance_Refusal_Ok(advance) => match authorizationResponse({ request: Option_AuthRequest_Some(advance.request), actor: request.cookie, context: advance.context, now: clock, issued: Option_AuthorizationCode_None, refusal: Option_Refusal_None }) {
@@ -931,13 +940,14 @@ module session {
             | RequestState_Failed(_) => false
           },
           requests' = requests.put(request.request, advance.request),
-          sessions' = sessions.put(req.browser, advance.context.session),
+          sessions' = sessions.put(request.cookie, advance.context.session),
           consents' = advance.context.consents,
           accounts' = advance.context.accounts,
           browserTabs' = browserTabs.put(tab, TabState_Awaiting(response)),
           codes' = codes,
           clock' = clock,
           settings' = settings,
+          submissions' = submissions,
           browserJar' = browserJar,
         }
         | Result_Advance_Refusal_Err(_) => all {
@@ -949,6 +959,7 @@ module session {
           codes' = codes,
           clock' = clock,
           settings' = settings,
+          submissions' = submissions,
           browserJar' = browserJar,
         }
       },
@@ -986,7 +997,7 @@ module session {
     }).oneOf()
     val request = { cookie: cookie, request: screen.request, account: displayedAccount }
     val req = requests.get(request.request)
-    val ctx = { accounts: accounts, session: if (sessions.keys().contains(req.browser)) sessions.get(req.browser) else Map(), consents: consents }
+    val ctx = { accounts: accounts, session: if (sessions.keys().contains(request.cookie)) sessions.get(request.cookie) else Map(), consents: consents }
     val outcome = giveConsent(req, request.cookie, request.account, ctx, clock)
     val response = { setCookie: Option_BrowserId_None, request: request.request, display: match outcome {
       | Result_Advance_Refusal_Ok(advance) => match authorizationResponse({ request: Option_AuthRequest_Some(advance.request), actor: request.cookie, context: advance.context, now: clock, issued: Option_AuthorizationCode_None, refusal: Option_Refusal_None }) {
@@ -1017,13 +1028,14 @@ module session {
             | RequestState_Failed(_) => false
           },
           requests' = requests.put(request.request, advance.request),
-          sessions' = sessions.put(req.browser, advance.context.session),
+          sessions' = sessions.put(request.cookie, advance.context.session),
           consents' = advance.context.consents,
           accounts' = advance.context.accounts,
           browserTabs' = browserTabs.put(tab, TabState_Awaiting(response)),
           codes' = codes,
           clock' = clock,
           settings' = settings,
+          submissions' = submissions,
           browserJar' = browserJar,
         }
         | Result_Advance_Refusal_Err(_) => all {
@@ -1035,6 +1047,7 @@ module session {
           codes' = codes,
           clock' = clock,
           settings' = settings,
+          submissions' = submissions,
           browserJar' = browserJar,
         }
       },
@@ -1060,7 +1073,7 @@ module session {
     nondet authorizationCode = codeValues.oneOf()
     val codeId = codeIdOf(authorizationCode)
     val req = requests.get(request.request)
-    val ctx = { accounts: accounts, session: if (sessions.keys().contains(req.browser)) sessions.get(req.browser) else Map(), consents: consents }
+    val ctx = { accounts: accounts, session: if (sessions.keys().contains(request.cookie)) sessions.get(request.cookie) else Map(), consents: consents }
     val completion = completeRequest(req, request.cookie, ctx, clock, codeId)
     val response = { setCookie: Option_BrowserId_None, request: request.request, display: match completion {
       | Result_Started_Refusal_Ok(completed) => match authorizationResponse({ request: Option_AuthRequest_Some(completed.request), actor: request.cookie, context: ctx, now: clock, issued: match completed.code {
@@ -1099,6 +1112,7 @@ module session {
               consents' = consents,
               clock' = clock,
               settings' = settings,
+              submissions' = submissions,
               browserJar' = browserJar,
             }
             | Option_Code_None => all {
@@ -1111,6 +1125,7 @@ module session {
               codes' = codes,
               clock' = clock,
               settings' = settings,
+              submissions' = submissions,
               browserJar' = browserJar,
             }
           },
@@ -1124,6 +1139,7 @@ module session {
           codes' = codes,
           clock' = clock,
           settings' = settings,
+          submissions' = submissions,
           browserJar' = browserJar,
         }
       },

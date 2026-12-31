@@ -3732,8 +3732,8 @@ export const create = (externs: Externs, config: Config) => {
     const req = state.requests.get(params.rid);
     const ctx = Context.of({
       accounts: state.accounts,
-      session: state.sessions.keys().has(req.browser)
-        ? state.sessions.get(req.browser)
+      session: state.sessions.keys().has(params.actor)
+        ? state.sessions.get(params.actor)
         : $.ValueMap.of<AccountId, $.Int>(),
       consents: state.consents
     });
@@ -3744,7 +3744,7 @@ export const create = (externs: Externs, config: Config) => {
         const nextState = SessionState.of({
           ...state,
           requests: state.requests.put(params.rid, advance.request),
-          sessions: state.sessions.put(req.browser, advance.context.session),
+          sessions: state.sessions.put(params.actor, advance.context.session),
           consents: advance.context.consents,
           accounts: advance.context.accounts
         });
@@ -3802,8 +3802,8 @@ export const create = (externs: Externs, config: Config) => {
     const req = state.requests.get(params.rid);
     const ctx = Context.of({
       accounts: state.accounts,
-      session: state.sessions.keys().has(req.browser)
-        ? state.sessions.get(req.browser)
+      session: state.sessions.keys().has(params.actor)
+        ? state.sessions.get(params.actor)
         : $.ValueMap.of<AccountId, $.Int>(),
       consents: state.consents
     });
@@ -3814,7 +3814,7 @@ export const create = (externs: Externs, config: Config) => {
         const nextState = SessionState.of({
           ...state,
           requests: state.requests.put(params.rid, advance.request),
-          sessions: state.sessions.put(req.browser, advance.context.session),
+          sessions: state.sessions.put(params.actor, advance.context.session),
           consents: advance.context.consents,
           accounts: advance.context.accounts
         });
@@ -3872,8 +3872,8 @@ export const create = (externs: Externs, config: Config) => {
     const req = state.requests.get(params.rid);
     const ctx = Context.of({
       accounts: state.accounts,
-      session: state.sessions.keys().has(req.browser)
-        ? state.sessions.get(req.browser)
+      session: state.sessions.keys().has(params.actor)
+        ? state.sessions.get(params.actor)
         : $.ValueMap.of<AccountId, $.Int>(),
       consents: state.consents
     });
@@ -3884,7 +3884,7 @@ export const create = (externs: Externs, config: Config) => {
         const nextState = SessionState.of({
           ...state,
           requests: state.requests.put(params.rid, advance.request),
-          sessions: state.sessions.put(req.browser, advance.context.session),
+          sessions: state.sessions.put(params.actor, advance.context.session),
           consents: advance.context.consents,
           accounts: advance.context.accounts
         });
@@ -3942,8 +3942,8 @@ export const create = (externs: Externs, config: Config) => {
     const req = state.requests.get(params.rid);
     const ctx = Context.of({
       accounts: state.accounts,
-      session: state.sessions.keys().has(req.browser)
-        ? state.sessions.get(req.browser)
+      session: state.sessions.keys().has(params.actor)
+        ? state.sessions.get(params.actor)
         : $.ValueMap.of<AccountId, $.Int>(),
       consents: state.consents
     });
@@ -3954,7 +3954,7 @@ export const create = (externs: Externs, config: Config) => {
         const nextState = SessionState.of({
           ...state,
           requests: state.requests.put(params.rid, advance.request),
-          sessions: state.sessions.put(req.browser, advance.context.session),
+          sessions: state.sessions.put(params.actor, advance.context.session),
           consents: advance.context.consents,
           accounts: advance.context.accounts
         });
@@ -4070,8 +4070,8 @@ export const create = (externs: Externs, config: Config) => {
     const req = state.requests.get(params.rid);
     const ctx = Context.of({
       accounts: state.accounts,
-      session: state.sessions.keys().has(req.browser)
-        ? state.sessions.get(req.browser)
+      session: state.sessions.keys().has(params.actor)
+        ? state.sessions.get(params.actor)
         : $.ValueMap.of<AccountId, $.Int>(),
       consents: state.consents
     });
