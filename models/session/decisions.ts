@@ -729,6 +729,13 @@ export const digestTables = defineDecision({
     "規則は、ダイジェストを計算して等価比較するだけで、値の中身を見ない。攻撃者は、値を知らなければダイジェストの元の値を示せない。この性質は SHA-256 と256ビットの乱数に依存し、モデルでは前提とする。",
 });
 
+export const multipleTabs = defineDecision({
+  id: "saniwa/browser/multiple-tabs",
+  title: "利用者が複数のタブで認可を進めても、どのタブでも操作を続けられる",
+  reason:
+    "利用者は、複数のタブで認可を並行して始めることがある。別のタブの操作や応答のために画面の操作が拒否され、次の行動も示されないと、利用者はそのタブの認可を完了できない。saniwa は、この行き止まりを許さないと決めた。",
+});
+
 export const decisions = [
   operationOrder,
   noCustomScheme,
@@ -816,4 +823,5 @@ export const decisions = [
   attackerBoundary,
   luredPublicClient,
   digestTables,
+  multipleTabs,
 ] as const;

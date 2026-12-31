@@ -164,8 +164,10 @@ const reduce = (m: Module, target: ConeTarget): Result<Reduction, ConeError> => 
     ...initBinds.map(bindingExpr),
   ]);
 
+  // 展開前の定義は、縮約で除いた状態変数を参照することがある
+  const { actors: _actors, operations: _operations, actorActions: _actorActions, exposures: _exposures, ...expanded } = m;
   const module: Module = {
-    ...m,
+    ...expanded,
     consts: m.consts.filter((c) => used.consts.has(c.name)),
     fns: m.fns.filter((f) => used.fns.has(f.name)),
     publicFns: m.publicFns.filter((name) => used.fns.has(name)),
@@ -173,7 +175,7 @@ const reduce = (m: Module, target: ConeTarget): Result<Reduction, ConeError> => 
     configRules: m.configRules.filter((r) => used.fns.has(r.fn) && used.consts.has(r.const)),
     vars: m.vars.filter((v) => cone.has(v.name)),
     init: { binds: initBinds, assigns },
-    actions: plans,
+    actions: plans.map(({ actor: _actor, ...action }) => action),
     invariants: m.invariants.filter((i) => target.invariants.includes(i.name)),
     reaches: m.reaches.filter((r) => target.reaches.includes(r.name)),
     fnAbstractions: m.fnAbstractions.filter((a) => used.fns.has(a.fn)),

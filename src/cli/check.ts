@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { reachDepths, sessionModule } from "../../models/session/index.ts";
 import { mutants } from "../../models/session/mutants.ts";
+import { hasStepWithoutActors, stepWithoutActors } from "../emit/quint/emit.ts";
 import type { Module } from "../ir/ir.ts";
 import type { Mutation } from "../mutate/mutate.ts";
 import { describePipelineError, generateQuint, generateScopeQuints } from "../pipeline.ts";
@@ -111,6 +112,9 @@ const label: Readonly<Record<Verdict, string>> = {
   timeout: "時間切れ",
 };
 
+// 登場人物のアクションは専用の検査範囲の TLC で調べる。全体のランダム実行に混ぜると、評価が終わらない
+const wholeStep = (m: Module): readonly string[] => (hasStepWithoutActors(m) ? ["--step", stepWithoutActors] : []);
+
 export const runChecks = async (options: CheckOptions): Promise<number> => {
   let failures = 0;
   const say = (line: string): void => console.log(line);
@@ -177,11 +181,11 @@ export const runChecks = async (options: CheckOptions): Promise<number> => {
   const invariantNames = sessionModule.invariants.map((i) => i.name).filter((name) => !violated.has(name));
 
   const randomRun = await runQuint(
-    ["run", written.file, "--invariant", "allInvariants", "--max-steps", String(options.runSteps), "--max-samples", String(options.samples), "--seed", "1"],
+    ["run", written.file, ...wholeStep(sessionModule), "--invariant", "allInvariants", "--max-steps", String(options.runSteps), "--max-samples", String(options.samples), "--seed", "1"],
     { timeoutMs: options.timeoutMs },
   );
   const randomVerdict = verdictOf(randomRun);
-  say(`quint run (不変条件 ${invariantNames.length} 個、最大 ${options.runSteps} ステップ、${options.samples} 試行): ${label[randomVerdict]} (${seconds(randomRun)})`);
+  say(`quint run (不変条件 ${invariantNames.length} 個、最大 ${options.runSteps} ステップ、${options.samples} 試行${hasStepWithoutActors(sessionModule) ? "、登場人物のアクションを除く" : ""}): ${label[randomVerdict]} (${seconds(randomRun)})`);
   if (randomVerdict !== "holds") fail(`quint run で不変条件が成立しません\n${randomRun.output}`);
 
   failures += await checkKnownViolations(
@@ -192,7 +196,7 @@ export const runChecks = async (options: CheckOptions): Promise<number> => {
 
   for (const name of selection.value.reaches) {
     const r = await runQuint(
-      ["run", written.file, "--no-invariant", "--observation", name, "--max-steps", String(options.runSteps), "--max-samples", String(options.samples), "--seed", "1"],
+      ["run", written.file, ...wholeStep(sessionModule), "--no-invariant", "--observation", name, "--max-steps", String(options.runSteps), "--max-samples", String(options.samples), "--seed", "1"],
       { timeoutMs: options.timeoutMs },
     );
     const judged = judgeRandomReach(name, r, sessionModule.scopes);
@@ -232,7 +236,7 @@ export const runChecks = async (options: CheckOptions): Promise<number> => {
         continue;
       }
       const v = await runQuint(
-        ["verify", written.file, "--no-invariant", "--observation", name, "--max-steps", String(depth)],
+        ["verify", written.file, ...wholeStep(sessionModule), "--no-invariant", "--observation", name, "--max-steps", String(depth)],
         { timeoutMs: options.timeoutMs },
       );
       const reached = v.output.includes("[observed]");
@@ -242,7 +246,7 @@ export const runChecks = async (options: CheckOptions): Promise<number> => {
   }
 
   if (options.verify) {
-    const v = await runQuint(["verify", written.file, "--invariant", "allInvariants", "--max-steps", String(options.steps)], { timeoutMs: options.timeoutMs });
+    const v = await runQuint(["verify", written.file, ...wholeStep(sessionModule), "--invariant", "allInvariants", "--max-steps", String(options.steps)], { timeoutMs: options.timeoutMs });
     const verdict = verdictOf(v);
     say(`quint verify (不変条件すべて、最大 ${options.steps} ステップ): ${label[verdict]} (${seconds(v)})`);
     if (verdict !== "holds") fail(`quint verify で不変条件が成立しません\n${v.output}`);
@@ -286,14 +290,14 @@ export const runMutants = async (
     const random = options.mutantsByVerify
       ? undefined
       : await runQuint(
-          ["run", written.file, "--invariant", mutant.target, "--max-steps", String(options.runSteps), "--max-samples", String(options.samples), "--seed", "1"],
+          ["run", written.file, ...wholeStep(mutated), "--invariant", mutant.target, "--max-steps", String(options.runSteps), "--max-samples", String(options.samples), "--seed", "1"],
           { timeoutMs: options.timeoutMs },
         );
     let verdict: Verdict = random === undefined ? "unreached" : verdictOf(random);
     let by = `quint run ${options.samples} 試行`;
     let spent = random?.milliseconds ?? 0;
     if (verdict !== "violated" && (options.verify || options.mutantsByVerify)) {
-      const v = await runQuint(["verify", written.file, "--invariant", mutant.target, "--max-steps", String(options.steps)], { timeoutMs: options.timeoutMs });
+      const v = await runQuint(["verify", written.file, ...wholeStep(mutated), "--invariant", mutant.target, "--max-steps", String(options.steps)], { timeoutMs: options.timeoutMs });
       verdict = verdictOf(v);
       by = `quint verify 最大 ${options.steps} ステップ`;
       spent += v.milliseconds;

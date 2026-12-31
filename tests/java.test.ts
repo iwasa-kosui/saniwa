@@ -163,7 +163,7 @@ describe("Java の生成物", () => {
 
   it("検査用の履歴だけに使う関数を除き、すべての関数を含む", () => {
     expect(omittedFunctions).toEqual(["doneOf", "authenticatedOf", "eventsOf", "issuanceOf", "grantOf"]);
-    expect(operations).toEqual(sessionModule.actions.filter((x) => x.attacker !== true).map((x) => x.name as string).filter((name) => name !== "tick"));
+    expect(operations).toEqual(sessionModule.actions.filter((x) => x.attacker !== true && x.actor === undefined).map((x) => x.name as string).filter((name) => name !== "tick"));
     expect([...functions, ...omittedFunctions].sort()).toEqual(model.fns.map((f) => f.name as string).sort());
     const all: Value = { kind: "list", items: [...functions, ...(other.ok ? other.value.functions : [])].sort() };
     expect(ask([{ fn: "$functions", args: [] }])).toEqual([key(all)]);

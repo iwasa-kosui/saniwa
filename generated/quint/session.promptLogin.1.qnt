@@ -1,7 +1,7 @@
 module session {
   // 検査範囲 promptLogin: prompt=login。認証済みでも、そのリクエスト内で再認証する。操作の途中のログアウトと取り消しを含む
   // 対象: 不変条件 loginPromptHonored、consentRequired、sessionAtIssuance。到達確認 reachLogin
-  // 影響錐の縮約で除いた状態変数: tokens、cancellations、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins
+  // 影響錐の縮約で除いた状態変数: tokens、cancellations、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、browserJar、browserTabs
   type AccountId = str
   type BrowserId = str
   type ClientId = str

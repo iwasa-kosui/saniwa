@@ -1,7 +1,7 @@
 module session {
   // 検査範囲 codeInjection: 攻撃者が知ったコードを、クライアントが応答を待つセッションに注入する。盗んだコードを攻撃者のセッションに入れる場合と、攻撃者のコードを被害者のセッションに入れる場合を、PKCE の有無と組み合わせる
   // 対象: 不変条件 injectionPrevented。到達確認 reachInjectionWithoutPkce、reachInjectionWithChosenChallenge
-  // 影響錐の縮約で除いた状態変数: accounts、events、cancellations、grants、replayed、knownTokens、attackerGrants
+  // 影響錐の縮約で除いた状態変数: accounts、events、cancellations、grants、replayed、knownTokens、attackerGrants、browserJar、browserTabs
   type AccountId = str
   type BrowserId = str
   type ClientId = str
