@@ -15,11 +15,17 @@ import {
   setOf,
   some,
 } from "../../src/dsl/core.ts";
-import { logicalTime, promptRepresentatives, uriPartsRepresentatives } from "./decisions.ts";
+import {
+  challengeMethodRepresentatives as challengeMethodDecision,
+  logicalTime,
+  promptRepresentatives,
+  uriPartsRepresentatives,
+} from "./decisions.ts";
 import { isLocalhostName, parseRedirectUri, schemeLabelCount } from "./redirect-uri.ts";
 import { pkceS256, pkceVerifierFormat, rfc9700RedirectExact } from "./requirements.ts";
 import { parsePrompt, s256Challenge } from "./rules.ts";
 import {
+  ChallengeMethodParam,
   CodeChallenge,
   CodeVerifier,
   Duration,
@@ -124,6 +130,12 @@ export const challengeRepresentatives = [
   ["challenge_rfc", "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"],
   ["challenge_a", "DwBzhbb51LfusnSGBa_hqYSgo7-j8BTQnip4TOnlzRo"],
   ["challenge_b", "pOoFNs4Qje-pc0nZvxglrdYdw9CD46n7taP4WyEKbDU"],
+] as const;
+
+export const challengeMethodTable = [
+  ["method_s256", "S256"],
+  ["method_plain", "plain"],
+  ["method_unknown", "S512"],
 ] as const;
 
 export const promptTable = [
@@ -244,6 +256,16 @@ export const typeAbstractions = [
       id: "session/model/code-challenge-representatives",
       title: "code_challenge を代表値で検査する",
       basis: [partial(pkceS256, "計算結果の形式の検査は境界での検証として扱い、検査には代表値だけを使う。")],
+    },
+  ),
+  abstractRepresentatives(
+    ChallengeMethodParam,
+    challengeMethodTable,
+    ["code_challenge_method は S256、plain、未知の方法の代表値 S512 の3つだけを扱う。大文字小文字の違いと、他の文字列は検査していない。"],
+    {
+      id: "session/model/challenge-method-representatives",
+      title: "code_challenge_method を代表値で検査する",
+      basis: [byDecision(challengeMethodDecision)],
     },
   ),
   abstractRepresentatives(

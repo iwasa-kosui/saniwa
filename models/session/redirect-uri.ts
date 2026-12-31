@@ -37,8 +37,10 @@ import * as dec from "./decisions.ts";
 import * as rq from "./requirements.ts";
 import {
   ApplicationType,
+  ClientAuthMethod,
   ClientId,
   ClientRegistration,
+  ClientType,
   RedirectUri,
   registrationKit,
   HostLabel,
@@ -67,6 +69,8 @@ export const registeredClients = constant(
       ClientId.lit("c1"),
       ClientRegistration.make({
         applicationType: none(ApplicationType),
+        clientType: ClientType.of("Confidential"),
+        tokenEndpointAuthMethod: none(ClientAuthMethod),
         redirectUris: setLit(RedirectUri, RedirectUri.lit("https://client.example/callback")),
       }),
     ],
@@ -74,6 +78,8 @@ export const registeredClients = constant(
       ClientId.lit("c2"),
       ClientRegistration.make({
         applicationType: some(ApplicationType.of("Web")),
+        clientType: ClientType.of("Public"),
+        tokenEndpointAuthMethod: some(ClientAuthMethod.of("None")),
         redirectUris: setLit(RedirectUri, RedirectUri.lit("https://client.example/callback/")),
       }),
     ],
@@ -81,6 +87,8 @@ export const registeredClients = constant(
       ClientId.lit("c3"),
       ClientRegistration.make({
         applicationType: some(ApplicationType.of("Native")),
+        clientType: ClientType.of("Public"),
+        tokenEndpointAuthMethod: some(ClientAuthMethod.of("None")),
         redirectUris: setLit(
           RedirectUri,
           RedirectUri.lit("com.example.app:/callback"),
@@ -93,20 +101,26 @@ export const registeredClients = constant(
       ClientId.lit("c4"),
       ClientRegistration.make({
         applicationType: some(ApplicationType.of("Web")),
+        clientType: ClientType.of("Confidential"),
+        tokenEndpointAuthMethod: some(ClientAuthMethod.of("PrivateKeyJwt")),
         redirectUris: setLit(RedirectUri, RedirectUri.lit("https://127.0.0.1:8443/callback")),
       }),
     ],
   ]),
   {
     id: "session/registration/clients",
-    title: "クライアントごとに application_type と登録済みの redirect_uri を固定する",
+    title: "クライアントごとに application_type と client type と認証方法と登録済みの redirect_uri を固定する",
     basis: [
       stricter(
         rq.rfcRegistrationRequired,
-        "登録を求める対象を公開クライアントなどに絞らず、すべてのクライアントに redirect_uri の登録を求める。client type (機密か公開か) はモデルに無く、application_type は別の概念として扱う。",
+        "登録を求める対象を公開クライアントなどに絞らず、すべてのクライアントに redirect_uri の登録を求める。client type (機密か公開か) は application_type とは別に持つ。",
       ),
       applies(rq.rfc8252RecordClientType),
-      partial(rq.rfc8252NativeRegistered, "ネイティブクライアントの登録内容に application_type の native を記録することだけを扱う。公開クライアントへの分類は扱わない。"),
+      applies(rq.rfcClientTypeNoAssume),
+      partial(rq.rfcClientTypeConfidential, "機密クライアントの定義を、client type の値 Confidential として登録内容に持つことだけを扱う。"),
+      partial(rq.rfcClientTypePublic, "公開クライアントの定義を、client type の値 Public として登録内容に持つことだけを扱う。"),
+      partial(rq.dcrTokenEndpointAuthMethodOptional, "トークンエンドポイントの認証方法を登録内容に持ち、省略できることだけを扱う。"),
+      partial(rq.rfc8252NativeRegistered, "ネイティブクライアントを公開クライアントとして登録内容に記録することを扱う。インスタンスごとの秘密を払い出す仕組みを使う場合の例外は扱わない。"),
       partial(rq.rfc8252ClaimedHttpsRegistration, "登録内容に application_type を記録することだけを扱う。"),
       byDecision(dec.fixedRedirectUris),
       byDecision(dec.applicationTypeSeparate),
@@ -299,6 +313,29 @@ export const effectiveApplicationType = fn1(
           basis: [applies(rq.dcrApplicationTypeDefault), byDecision(dec.applicationTypeSeparate)],
         },
         () => ApplicationType.of("Web"),
+      ),
+    }),
+);
+
+export const effectiveAuthMethod = fn1(
+  spec("effectiveAuthMethod", "登録内容のトークンエンドポイントの認証方法を返す。省略されていれば client_secret_basic とする"),
+  param("declared", optionOf(ClientAuthMethod)),
+  ClientAuthMethod,
+  (declared) =>
+    matchOption(declared, {
+      Some: arm("declaredMethod", (declaredMethod) => declaredMethod),
+      None: because(
+        {
+          id: "session/registration/auth-method-default",
+          title: "認証方法が省略されていれば client_secret_basic とする",
+          basis: [
+            applies(rq.coreClientAuthDefault),
+            applies(rq.dcrTokenEndpointAuthMethodDefault),
+            partial(rq.dcrTokenEndpointAuthMethodOptional, "認証方法を省略できる点だけを扱う。"),
+            byDecision(dec.fiveAuthMethods),
+          ],
+        },
+        () => ClientAuthMethod.of("ClientSecretBasic"),
       ),
     }),
 );
@@ -576,7 +613,12 @@ export const registrationFindings = ruleFn1(
   ),
   registrationKit,
   param("registration", ClientRegistration),
-  (registration) => ({
+  (registration) => {
+    const isPublic = registration.get("clientType").eq(ClientType.of("Public"));
+    const isConfidential = registration.get("clientType").eq(ClientType.of("Confidential"));
+    const method = effectiveAuthMethod.call(registration.get("tokenEndpointAuthMethod"));
+    const noMethod = ClientAuthMethod.of("None");
+    return {
     rules: [
       {
         member: "RedirectUrisPresent",
@@ -589,6 +631,88 @@ export const registrationFindings = ruleFn1(
         severity: "violation",
         holds: registration.get("redirectUris").size().gt(int(0)),
       },
+      {
+        member: "PublicClientNoAuthentication",
+        appliesWhen: isPublic,
+        constraint: {
+          id: "session/registration/public-client-no-authentication",
+          title: "公開クライアントのトークンエンドポイントの認証方法は none である",
+          basis: [
+            partial(rq.rfcClientAuthPublicNoRely, "公開クライアントの認証を識別に使わないことを、認証方法を none に限ることで満たす。"),
+            partial(rq.coreClientAuthNone, "認証方法 none の定義のうち、トークンエンドポイントで認証しないことだけを扱う。"),
+            partial(rq.rfcClientTypePublic, "公開クライアントが認証情報の秘密を保てないことを、認証方法を none に限る根拠として扱う。"),
+            byDecision(dec.publicClientsUseNone),
+          ],
+        },
+        field: "tokenEndpointAuthMethod",
+        severity: "violation",
+        holds: method.eq(noMethod),
+      },
+      {
+        member: "ConfidentialClientAuthenticates",
+        appliesWhen: isConfidential,
+        constraint: {
+          id: "session/registration/confidential-client-authenticates",
+          title: "機密クライアントのトークンエンドポイントの認証方法は none ではない",
+          basis: [
+            partial(rq.rfcClientAuthConfidential, "認証方法を定めることだけを扱う。認証方法が認可サーバーの安全性の要件に適するかは扱わない。"),
+            partial(rq.rfcClientTypeConfidential, "機密クライアントが認証情報の秘密を保てることを、認証方法を必須とする根拠として扱う。"),
+            stricter(rq.rfc9700ClientAuthEnforce, "SHOULD を、実施できるかにかかわらず適用する。機密クライアントには必ず認証方法を定め、none を許さない。"),
+            partial(rq.coreTokenRequestClientAuth, "機密クライアントに登録した方法での認証を求める要求に対し、登録で none を許さないことだけを扱う。認証の判定は authenticateClient が扱う。"),
+          ],
+        },
+        field: "tokenEndpointAuthMethod",
+        severity: "violation",
+        holds: method.neq(noMethod),
+      },
+      {
+        member: "NativeClientIsPublic",
+        appliesWhen: effectiveApplicationType.call(registration.get("applicationType")).eq(native),
+        constraint: {
+          id: "session/registration/native-client-is-public",
+          title: "ネイティブのクライアントは公開クライアントとして登録する",
+          basis: [
+            partial(
+              rq.rfc8252NativeRegistered,
+              "ネイティブアプリを公開クライアントとして登録することを、application_type が native のクライアントに適用する。インスタンスごとの秘密を払い出す仕組みを使う場合の例外は扱わない。",
+            ),
+            byDecision(dec.nativeClientsArePublic),
+          ],
+        },
+        field: "clientType",
+        severity: "violation",
+        holds: isPublic,
+      },
+      {
+        member: "ClientSecretPostWarned",
+        constraint: {
+          id: "session/registration/client-secret-post-warned",
+          title: "認証方法に client_secret_post を選ばない。推奨されないが許す",
+          basis: [
+            applies(rq.rfcClientPasswordBodyNotRecommended),
+            partial(rq.coreClientAuthPost, "client_secret_post を認証方法として定めることだけを扱う。"),
+            byDecision(dec.bodyCredentialsWarned),
+          ],
+        },
+        field: "tokenEndpointAuthMethod",
+        severity: "warning",
+        holds: method.neq(ClientAuthMethod.of("ClientSecretPost")),
+      },
+      {
+        member: "SymmetricSecretWarned",
+        appliesWhen: isConfidential.and(method.neq(noMethod)),
+        constraint: {
+          id: "session/registration/symmetric-secret-warned",
+          title: "機密クライアントの認証方法に、非対称の暗号を使う private_key_jwt を選ぶ。推奨されるが、共有の秘密を使う方法も許す",
+          basis: [
+            partial(rq.rfc9700ClientAuthAsymmetric, "非対称の暗号を使う認証方法のうち、private_key_jwt だけを扱う。相互 TLS は認証方法に無い。"),
+            byDecision(dec.asymmetricAuthWarned),
+          ],
+        },
+        field: "tokenEndpointAuthMethod",
+        severity: "warning",
+        holds: method.eq(ClientAuthMethod.of("PrivateKeyJwt")),
+      },
     ],
     finish: (own) =>
       mergeFindings.call(
@@ -599,7 +723,8 @@ export const registrationFindings = ruleFn1(
             redirectUriFindings.call(effectiveApplicationType.call(registration.get("applicationType")), uri),
           )),
       ),
-  }),
+    };
+  },
 );
 
 export const redirectUriFns = [
@@ -608,6 +733,7 @@ export const redirectUriFns = [
   schemeLabelCount,
   isLocalhostName,
   effectiveApplicationType,
+  effectiveAuthMethod,
   isHttpLoopbackUri,
   uriPartsEqualExceptPort,
   redirectUriEqualExceptPort,

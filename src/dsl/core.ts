@@ -733,6 +733,11 @@ export const partial = (r: RequirementHandle, reason: string): BasisItem => ({
   id: r.def.id,
   treatment: { kind: "partial", reason },
 });
+export const byContract = (r: RequirementHandle, clauses: readonly [string, ...string[]], reason: string): BasisItem => ({
+  kind: "requirement",
+  id: r.def.id,
+  treatment: { kind: "contract", clauses: clauses.map((c) => unwrap(ContractClauseId.parse(c))), reason },
+});
 export const byDecision = (d: DecisionHandle): BasisItem => ({ kind: "decision", id: d.def.id });
 
 export interface ConstraintSpec {
@@ -926,6 +931,7 @@ const makeExtern = <R>(s: ExternSpec, params: readonly (readonly [string, RawT])
 
 export interface Ext1<A, R> extends ExternHandle<R> { call(a: X<A>): X<R> }
 export interface Ext2<A, B, R> extends ExternHandle<R> { call(a: X<A>, b: X<B>): X<R> }
+export interface Ext4<A, B, C, D, R> extends ExternHandle<R> { call(a: X<A>, b: X<B>, c: X<C>, d: X<D>): X<R> }
 
 const extCall = <R>(h: ExternHandle<R>, args: readonly RawX[]): X<R> =>
   new X<R>({ kind: "call", fn: h.name, args: args.map((a) => a.expr) }, h.resultT);
@@ -942,6 +948,13 @@ export const extern1Failing = <A, R, E>(s: ExternSpec, p1: P<A>, ret: T<R>, fail
 export const extern2 = <A, B, R>(s: ExternSpec, p1: P<A>, p2: P<B>, ret: T<R>): Ext2<A, B, R> => {
   const h = makeExtern(s, [p1, p2], ret, undefined, ret);
   return { ...h, call: (a, b) => extCall(h, [a, b]) };
+};
+
+export const extern4 = <A, B, C, D, R>(
+  s: ExternSpec, p1: P<A>, p2: P<B>, p3: P<C>, p4: P<D>, ret: T<R>,
+): Ext4<A, B, C, D, R> => {
+  const h = makeExtern(s, [p1, p2, p3, p4], ret, undefined, ret);
+  return { ...h, call: (a, b, c, d) => extCall(h, [a, b, c, d]) };
 };
 
 export type ActionBody = { readonly binds: readonly Binding[]; readonly steps: readonly ActionStep[] };

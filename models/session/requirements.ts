@@ -1546,6 +1546,513 @@ export const rfc9110UserinfoRecipient = defineRequirement({
   condition: "信頼できない出所の http / https の URI 参照を使う前",
 });
 
+export const rfcClientTypeConfidential = defineRequirement({
+  id: "rfc6749/client-type/confidential",
+  title: "機密クライアントの定義",
+  document: rfc6749,
+  section: "2.1",
+  url: "https://www.rfc-editor.org/rfc/rfc6749.html#section-2.1",
+  keyword: "語なし",
+  quote: "Clients capable of maintaining the confidentiality of their credentials",
+  quoteVerified: true,
+  subject: "その他",
+  condition: "なし",
+});
+
+export const rfcClientTypePublic = defineRequirement({
+  id: "rfc6749/client-type/public",
+  title: "公開クライアントの定義",
+  document: rfc6749,
+  section: "2.1",
+  url: "https://www.rfc-editor.org/rfc/rfc6749.html#section-2.1",
+  keyword: "語なし",
+  quote: "Clients incapable of maintaining the confidentiality of their credentials",
+  quoteVerified: true,
+  subject: "その他",
+  condition: "なし",
+});
+
+export const rfcClientTypeNoAssume = defineRequirement({
+  id: "rfc6749/client-type/no-assumption",
+  title: "認可サーバーはクライアントの種別を仮定しない",
+  document: rfc6749,
+  section: "2.1",
+  url: "https://www.rfc-editor.org/rfc/rfc6749.html#section-2.1",
+  keyword: "SHOULD NOT",
+  quote: "The authorization server SHOULD NOT make assumptions about the client type.",
+  quoteVerified: true,
+  subject: "OP",
+  condition: "なし",
+});
+
+export const rfcClientAuthConfidential = defineRequirement({
+  id: "rfc6749/client-auth/confidential-establish",
+  title: "機密クライアントはクライアント認証の方法を定める",
+  document: rfc6749,
+  section: "2.3",
+  url: "https://www.rfc-editor.org/rfc/rfc6749.html#section-2.3",
+  keyword: "語なし",
+  quote: "If the client type is confidential, the client and authorization server establish a client authentication method",
+  quoteVerified: true,
+  subject: "その他",
+  condition: "クライアント種別が機密のとき",
+});
+
+export const rfcClientAuthPublicNoRely = defineRequirement({
+  id: "rfc6749/client-auth/public-no-rely",
+  title: "公開クライアントの認証をクライアントの識別に使わない",
+  document: rfc6749,
+  section: "2.3",
+  url: "https://www.rfc-editor.org/rfc/rfc6749.html#section-2.3",
+  keyword: "MUST NOT",
+  quote: "However, the authorization server MUST NOT rely on public client authentication for the purpose of identifying the client.",
+  quoteVerified: true,
+  subject: "OP",
+  condition: "公開クライアントの認証を行う場合 (直前の文の MAY を受ける)",
+});
+
+export const rfcClientAuthOneMethod = defineRequirement({
+  id: "rfc6749/client-auth/one-method",
+  title: "1つのリクエストで複数の認証方法を使わない",
+  document: rfc6749,
+  section: "2.3",
+  url: "https://www.rfc-editor.org/rfc/rfc6749.html#section-2.3",
+  keyword: "MUST NOT",
+  quote: "The client MUST NOT use more than one authentication method in each request.",
+  quoteVerified: true,
+  subject: "RP",
+  condition: "1つのリクエストで",
+});
+
+export const rfcClientPasswordBasicSupport = defineRequirement({
+  id: "rfc6749/client-password/basic-support",
+  title: "HTTP Basic 認証に対応する",
+  document: rfc6749,
+  section: "2.3.1",
+  url: "https://www.rfc-editor.org/rfc/rfc6749.html#section-2.3.1",
+  keyword: "MUST",
+  quote: "The authorization server MUST support the HTTP Basic authentication scheme",
+  quoteVerified: true,
+  subject: "OP",
+  condition: "クライアントパスワードを発行したクライアントを認証するとき",
+});
+
+export const rfcClientPasswordBodyNotRecommended = defineRequirement({
+  id: "rfc6749/client-password/body-not-recommended",
+  title: "リクエストボディで認証情報を送ることは推奨されない",
+  document: rfc6749,
+  section: "2.3.1",
+  url: "https://www.rfc-editor.org/rfc/rfc6749.html#section-2.3.1",
+  keyword: "NOT RECOMMENDED",
+  quote: "Including the client credentials in the request-body using the two parameters is NOT RECOMMENDED",
+  quoteVerified: true,
+  subject: "明示なし",
+  condition: "リクエストボディの2つのパラメーターで認証情報を送るとき",
+});
+
+export const rfcClientPasswordBruteForce = defineRequirement({
+  id: "rfc6749/client-password/brute-force",
+  title: "クライアントパスワードのエンドポイントを総当たり攻撃から保護する",
+  document: rfc6749,
+  section: "2.3.1",
+  url: "https://www.rfc-editor.org/rfc/rfc6749.html#section-2.3.1",
+  keyword: "MUST",
+  quote: "the authorization server MUST protect any endpoint utilizing it against brute force attacks.",
+  quoteVerified: true,
+  subject: "OP",
+  condition: "クライアントパスワードの認証方法を使うエンドポイント",
+});
+
+export const rfcClientPasswordNotInUri = defineRequirement({
+  id: "rfc6749/client-password/not-in-uri",
+  title: "認証情報をリクエスト URI に含めない",
+  document: rfc6749,
+  section: "2.3.1",
+  url: "https://www.rfc-editor.org/rfc/rfc6749.html#section-2.3.1",
+  keyword: "MUST NOT",
+  quote: "The parameters can only be transmitted in the request-body and MUST NOT be included in the request URI.",
+  quoteVerified: true,
+  subject: "明示なし",
+  condition: "クライアント認証のパラメーターを送るとき",
+});
+
+export const coreClientAuthDefault = defineRequirement({
+  id: "oidc-core/client-auth/default-basic",
+  title: "認証方法を登録していなければ client_secret_basic とする",
+  document: oidcCore,
+  section: "9",
+  url: "https://openid.net/specs/openid-connect-core-1_0.html",
+  keyword: "語なし",
+  quote: "If no method is registered, the default method is client_secret_basic.",
+  quoteVerified: true,
+  subject: "明示なし",
+  condition: "クライアントが認証方法を登録していないとき",
+});
+
+export const coreClientAuthBasic = defineRequirement({
+  id: "oidc-core/client-auth/client-secret-basic",
+  title: "client_secret_basic の認証",
+  document: oidcCore,
+  section: "9",
+  url: "https://openid.net/specs/openid-connect-core-1_0.html",
+  keyword: "語なし",
+  quote: "Clients that have received a client_secret value from the Authorization Server authenticate with the Authorization Server",
+  quoteVerified: true,
+  subject: "RP",
+  condition: "client_secret_basic",
+});
+
+export const coreClientAuthPost = defineRequirement({
+  id: "oidc-core/client-auth/client-secret-post",
+  title: "client_secret_post の認証",
+  document: oidcCore,
+  section: "9",
+  url: "https://openid.net/specs/openid-connect-core-1_0.html",
+  keyword: "語なし",
+  quote: "Clients that have received a client_secret value from the Authorization Server, authenticate with the Authorization Server",
+  quoteVerified: true,
+  subject: "RP",
+  condition: "client_secret_post",
+});
+
+export const coreClientAuthSecretJwt = defineRequirement({
+  id: "oidc-core/client-auth/client-secret-jwt",
+  title: "client_secret_jwt の認証",
+  document: oidcCore,
+  section: "9",
+  url: "https://openid.net/specs/openid-connect-core-1_0.html",
+  keyword: "語なし",
+  quote: "Clients that have received a client_secret value from the Authorization Server create a JWT using an HMAC SHA algorithm",
+  quoteVerified: true,
+  subject: "RP",
+  condition: "client_secret_jwt",
+});
+
+export const coreClientAuthPrivateKeyJwt = defineRequirement({
+  id: "oidc-core/client-auth/private-key-jwt",
+  title: "private_key_jwt の認証",
+  document: oidcCore,
+  section: "9",
+  url: "https://openid.net/specs/openid-connect-core-1_0.html",
+  keyword: "語なし",
+  quote: "Clients that have registered a public key sign a JWT using that key.",
+  quoteVerified: true,
+  subject: "RP",
+  condition: "private_key_jwt",
+});
+
+export const coreClientAuthNone = defineRequirement({
+  id: "oidc-core/client-auth/none",
+  title: "none (トークンエンドポイントで認証しない)",
+  document: oidcCore,
+  section: "9",
+  url: "https://openid.net/specs/openid-connect-core-1_0.html",
+  keyword: "語なし",
+  quote: "The Client does not authenticate itself at the Token Endpoint, either because it uses only the Implicit Flow",
+  quoteVerified: true,
+  subject: "RP",
+  condition: "none",
+});
+
+export const coreJwtClaimsLeadIn = defineRequirement({
+  id: "oidc-core/client-auth/jwt-claims",
+  title: "認証の JWT は必須のクレームを含む",
+  document: oidcCore,
+  section: "9",
+  url: "https://openid.net/specs/openid-connect-core-1_0.html",
+  keyword: "MUST",
+  quote: "The JWT MUST contain the following REQUIRED Claim Values and MAY contain the following OPTIONAL Claim Values:",
+  quoteVerified: true,
+  subject: "RP",
+  condition: "client_secret_jwt または private_key_jwt の JWT を作るとき",
+});
+
+export const coreJwtClaimIss = defineRequirement({
+  id: "oidc-core/client-auth/jwt-iss",
+  title: "JWT の iss はクライアントの client_id",
+  document: oidcCore,
+  section: "9",
+  url: "https://openid.net/specs/openid-connect-core-1_0.html",
+  keyword: "REQUIRED",
+  quote: "REQUIRED. Issuer. This MUST contain the client_id of the OAuth Client.",
+  quoteVerified: true,
+  subject: "RP",
+  condition: "client_secret_jwt または private_key_jwt の JWT",
+});
+
+export const coreJwtClaimSub = defineRequirement({
+  id: "oidc-core/client-auth/jwt-sub",
+  title: "JWT の sub はクライアントの client_id",
+  document: oidcCore,
+  section: "9",
+  url: "https://openid.net/specs/openid-connect-core-1_0.html",
+  keyword: "REQUIRED",
+  quote: "REQUIRED. Subject. This MUST contain the client_id of the OAuth Client.",
+  quoteVerified: true,
+  subject: "RP",
+  condition: "client_secret_jwt または private_key_jwt の JWT",
+});
+
+export const coreJwtClaimAud = defineRequirement({
+  id: "oidc-core/client-auth/jwt-aud",
+  title: "JWT の aud は認可サーバーを識別する",
+  document: oidcCore,
+  section: "9",
+  url: "https://openid.net/specs/openid-connect-core-1_0.html",
+  keyword: "REQUIRED",
+  quote: "REQUIRED. Audience. The aud (audience) Claim. Value that identifies the Authorization Server",
+  quoteVerified: true,
+  subject: "RP",
+  condition: "client_secret_jwt または private_key_jwt の JWT",
+});
+
+export const coreJwtClaimAudShould = defineRequirement({
+  id: "oidc-core/client-auth/jwt-aud-token-endpoint",
+  title: "JWT の aud はトークンエンドポイントの URL にする",
+  document: oidcCore,
+  section: "9",
+  url: "https://openid.net/specs/openid-connect-core-1_0.html",
+  keyword: "SHOULD",
+  quote: "The Audience SHOULD be the URL of the Authorization Server's Token Endpoint.",
+  quoteVerified: true,
+  subject: "RP",
+  condition: "client_secret_jwt または private_key_jwt の JWT の aud",
+});
+
+export const coreJwtClaimJti = defineRequirement({
+  id: "oidc-core/client-auth/jwt-jti",
+  title: "JWT の jti はトークンの再使用を防ぐ識別子",
+  document: oidcCore,
+  section: "9",
+  url: "https://openid.net/specs/openid-connect-core-1_0.html",
+  keyword: "REQUIRED",
+  quote: "REQUIRED. JWT ID. A unique identifier for the token, which can be used to prevent reuse of the token.",
+  quoteVerified: true,
+  subject: "RP",
+  condition: "client_secret_jwt または private_key_jwt の JWT",
+});
+
+export const coreJwtClaimExp = defineRequirement({
+  id: "oidc-core/client-auth/jwt-exp",
+  title: "JWT の exp 以降は受け付けない",
+  document: oidcCore,
+  section: "9",
+  url: "https://openid.net/specs/openid-connect-core-1_0.html",
+  keyword: "REQUIRED",
+  quote: "REQUIRED. Expiration time on or after which the JWT MUST NOT be accepted for processing.",
+  quoteVerified: true,
+  subject: "RP",
+  condition: "client_secret_jwt または private_key_jwt の JWT",
+});
+
+export const dcrTokenEndpointAuthMethodOptional = defineRequirement({
+  id: "oidc-dcr/token-endpoint-auth-method/optional",
+  title: "トークンエンドポイントのクライアント認証の方法を登録できる",
+  document: oidcDcr,
+  section: "2",
+  url: "https://openid.net/specs/openid-connect-registration-1_0.html",
+  keyword: "OPTIONAL",
+  quote: "OPTIONAL. Requested Client Authentication method for the Token Endpoint.",
+  quoteVerified: true,
+  subject: "RP",
+  condition: "token_endpoint_auth_method メタデータ",
+});
+
+export const dcrTokenEndpointAuthMethodDefault = defineRequirement({
+  id: "oidc-dcr/token-endpoint-auth-method/default-basic",
+  title: "認証方法を省略すれば client_secret_basic とする",
+  document: oidcDcr,
+  section: "2",
+  url: "https://openid.net/specs/openid-connect-registration-1_0.html",
+  keyword: "語なし",
+  quote: "If omitted, the default is client_secret_basic -- the HTTP Basic Authentication Scheme specified in Section 2.3.1",
+  quoteVerified: true,
+  subject: "明示なし",
+  condition: "token_endpoint_auth_method が省略されたとき",
+});
+
+export const rfc9700PkcePublicMust = defineRequirement({
+  id: "rfc9700/pkce/public-clients-must",
+  title: "公開クライアントは PKCE を使う",
+  document: rfc9700,
+  section: "2.1.1",
+  url: "https://www.rfc-editor.org/rfc/rfc9700.html#section-2.1.1",
+  keyword: "MUST",
+  quote: "Public clients MUST use PKCE [RFC7636] to this end, as motivated in Section 4.5.3.1.",
+  quoteVerified: true,
+  subject: "RP",
+  condition: "公開クライアント",
+});
+
+export const rfc9700PkceConfidentialRecommended = defineRequirement({
+  id: "rfc9700/pkce/confidential-recommended",
+  title: "機密クライアントにも PKCE の使用を推奨する",
+  document: rfc9700,
+  section: "2.1.1",
+  url: "https://www.rfc-editor.org/rfc/rfc9700.html#section-2.1.1",
+  keyword: "RECOMMENDED",
+  quote: "For confidential clients, the use of PKCE [RFC7636] is RECOMMENDED, as it provides strong protection",
+  quoteVerified: true,
+  subject: "RP",
+  condition: "機密クライアント",
+});
+
+export const rfc9700PkceServerSupport = defineRequirement({
+  id: "rfc9700/pkce/server-support",
+  title: "認可サーバーは PKCE に対応する",
+  document: rfc9700,
+  section: "2.1.1",
+  url: "https://www.rfc-editor.org/rfc/rfc9700.html#section-2.1.1",
+  keyword: "MUST",
+  quote: "Authorization servers MUST support PKCE [RFC7636].",
+  quoteVerified: true,
+  subject: "OP",
+  condition: "なし",
+});
+
+export const rfc9700PkceDowngrade = defineRequirement({
+  id: "rfc9700/pkce/downgrade-mitigation",
+  title: "code_verifier を含むトークンリクエストは、code_challenge があったときだけ受け付ける",
+  document: rfc9700,
+  section: "2.1.1",
+  url: "https://www.rfc-editor.org/rfc/rfc9700.html#section-2.1.1",
+  keyword: "MUST",
+  quote: "Authorization servers MUST mitigate PKCE downgrade attacks by ensuring that a token request",
+  quoteVerified: true,
+  subject: "OP",
+  condition: "トークンリクエストに code_verifier が含まれるとき",
+});
+
+export const rfc9700PkceDowngradeReject = defineRequirement({
+  id: "rfc9700/pkce/downgrade-reject",
+  title: "code_challenge が無ければ、code_verifier を含むトークンリクエストを拒否する",
+  document: rfc9700,
+  section: "4.8.2",
+  url: "https://www.rfc-editor.org/rfc/rfc9700.html#section-4.8.2",
+  keyword: "MUST",
+  quote: "Beyond this, to prevent PKCE downgrade attacks, the authorization server MUST ensure that if there",
+  quoteVerified: true,
+  subject: "OP",
+  condition: "認可リクエストに code_challenge が無かったとき",
+});
+
+export const rfc9700ClientAuthEnforce = defineRequirement({
+  id: "rfc9700/client-auth/enforce",
+  title: "クライアント認証を実施できるなら実施する",
+  document: rfc9700,
+  section: "2.5",
+  url: "https://www.rfc-editor.org/rfc/rfc9700.html#section-2.5",
+  keyword: "SHOULD",
+  quote: "Authorization servers SHOULD enforce client authentication if it is feasible, in the particular deployment,",
+  quoteVerified: true,
+  subject: "OP",
+  condition: "クライアント認証情報の発行・登録の手順を設け、秘密を保てるデプロイのとき",
+});
+
+export const rfc9700ClientAuthAsymmetric = defineRequirement({
+  id: "rfc9700/client-auth/asymmetric-recommended",
+  title: "クライアント認証に非対称の暗号を使うことを推奨する",
+  document: rfc9700,
+  section: "2.5",
+  url: "https://www.rfc-editor.org/rfc/rfc9700.html#section-2.5",
+  keyword: "RECOMMENDED",
+  quote: "It is RECOMMENDED to use asymmetric cryptography for client authentication, such as mutual TLS for OAuth 2.0",
+  quoteVerified: true,
+  subject: "明示なし",
+  condition: "クライアント認証を行うとき",
+});
+
+export const pkcePlainPermitted = defineRequirement({
+  id: "rfc7636/code-challenge-method/plain-permitted",
+  title: "S256 に対応できないときだけ plain を使ってよい",
+  document: rfc7636,
+  section: "4.2",
+  url: "https://www.rfc-editor.org/rfc/rfc7636.html#section-4.2",
+  keyword: "語なし",
+  quote: "Clients are permitted to use \"plain\" only if they cannot support \"S256\" for some technical reason",
+  quoteVerified: true,
+  subject: "RP",
+  condition: "S256 に対応できないとき",
+});
+
+export const pkcePlainShouldNot = defineRequirement({
+  id: "rfc7636/code-challenge-method/plain-should-not",
+  title: "plain を使わない",
+  document: rfc7636,
+  section: "7.2",
+  url: "https://www.rfc-editor.org/rfc/rfc7636.html#section-7.2",
+  keyword: "SHOULD NOT",
+  quote: "Because of this, \"plain\" SHOULD NOT be used and exists only for compatibility with deployed implementations",
+  quoteVerified: true,
+  subject: "明示なし",
+  condition: "なし",
+});
+
+export const pkceMtiS256 = defineRequirement({
+  id: "rfc7636/code-challenge-method/s256-mandatory",
+  title: "PKCE に対応するサーバーは S256 に対応する",
+  document: rfc7636,
+  section: "7.2",
+  url: "https://www.rfc-editor.org/rfc/rfc7636.html#section-7.2",
+  keyword: "語なし",
+  quote: "Servers that support PKCE are required to support \"S256\"",
+  quoteVerified: true,
+  subject: "OP",
+  condition: "PKCE に対応するサーバー",
+});
+
+export const pkceServerMayAcceptNonPkce = defineRequirement({
+  id: "rfc7636/compatibility/accept-non-pkce",
+  title: "PKCE に対応しないクライアントを受け付けてよい",
+  document: rfc7636,
+  section: "5",
+  url: "https://www.rfc-editor.org/rfc/rfc7636.html#section-5",
+  keyword: "MAY",
+  quote: "Server implementations of this specification MAY accept OAuth2.0 clients that do not implement this extension.",
+  quoteVerified: true,
+  subject: "OP",
+  condition: "PKCE に対応していない OAuth 2.0 クライアント",
+});
+
+export const rfcClientAuthAnyForm = defineRequirement({
+  id: "rfc6749/client-auth/any-form",
+  title: "認可サーバーは安全性の要件を満たす形式の認証を受け付けてよい",
+  document: rfc6749,
+  section: "2.3",
+  url: "https://www.rfc-editor.org/rfc/rfc6749.html#section-2.3",
+  keyword: "MAY",
+  quote: "The authorization server MAY accept any form of client authentication meeting its security requirements.",
+  quoteVerified: true,
+  subject: "OP",
+  condition: "なし",
+});
+
+export const rfcClientAuthPublicMay = defineRequirement({
+  id: "rfc6749/client-auth/public-may-establish",
+  title: "認可サーバーは公開クライアントとクライアント認証の方法を定めてよい",
+  document: rfc6749,
+  section: "2.3",
+  url: "https://www.rfc-editor.org/rfc/rfc6749.html#section-2.3",
+  keyword: "MAY",
+  quote: "The authorization server MAY establish a client authentication method with public clients.",
+  quoteVerified: true,
+  subject: "OP",
+  condition: "公開クライアントとの間で",
+});
+
+export const dcrTokenEndpointAuthMethodExtensions = defineRequirement({
+  id: "oidc-dcr/token-endpoint-auth-method/extensions",
+  title: "拡張が他の認証方法を定めてよい",
+  document: oidcDcr,
+  section: "2",
+  url: "https://openid.net/specs/openid-connect-registration-1_0.html",
+  keyword: "MAY",
+  quote: "Other authentication methods MAY be defined by extensions.",
+  quoteVerified: true,
+  subject: "明示なし",
+  condition: "token_endpoint_auth_method の選択肢",
+});
+
 export const requirements = [
   coreRequestValidation,
   coreRequestValidationError,
@@ -1665,4 +2172,43 @@ export const requirements = [
   rfc9110UserinfoDeprecated,
   rfc9110UserinfoSender,
   rfc9110UserinfoRecipient,
+  rfcClientTypeConfidential,
+  rfcClientTypePublic,
+  rfcClientTypeNoAssume,
+  rfcClientAuthConfidential,
+  rfcClientAuthPublicNoRely,
+  rfcClientAuthOneMethod,
+  rfcClientPasswordBasicSupport,
+  rfcClientPasswordBodyNotRecommended,
+  rfcClientPasswordBruteForce,
+  rfcClientPasswordNotInUri,
+  coreClientAuthDefault,
+  coreClientAuthBasic,
+  coreClientAuthPost,
+  coreClientAuthSecretJwt,
+  coreClientAuthPrivateKeyJwt,
+  coreClientAuthNone,
+  coreJwtClaimsLeadIn,
+  coreJwtClaimIss,
+  coreJwtClaimSub,
+  coreJwtClaimAud,
+  coreJwtClaimAudShould,
+  coreJwtClaimJti,
+  coreJwtClaimExp,
+  dcrTokenEndpointAuthMethodOptional,
+  dcrTokenEndpointAuthMethodDefault,
+  rfc9700PkcePublicMust,
+  rfc9700PkceConfidentialRecommended,
+  rfc9700PkceServerSupport,
+  rfc9700PkceDowngrade,
+  rfc9700PkceDowngradeReject,
+  rfc9700ClientAuthEnforce,
+  rfc9700ClientAuthAsymmetric,
+  pkcePlainPermitted,
+  pkcePlainShouldNot,
+  pkceMtiS256,
+  pkceServerMayAcceptNonPkce,
+  rfcClientAuthAnyForm,
+  rfcClientAuthPublicMay,
+  dcrTokenEndpointAuthMethodExtensions,
 ] as const;

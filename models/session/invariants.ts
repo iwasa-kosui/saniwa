@@ -9,26 +9,51 @@ import {
   matchOption,
   matchResult,
   matchSum,
+  none,
   partial,
   reach,
   setLit,
   some,
   stricter,
 } from "../../src/dsl/core.ts";
-import type { ConstraintSpec } from "../../src/dsl/core.ts";
+import type { BoolD, ConstraintSpec, X } from "../../src/dsl/core.ts";
 import * as dc from "./decisions.ts";
 import * as rq from "./requirements.ts";
-import { effectiveApplicationType, loopbackHosts, parseRedirectUri, registeredClients } from "./redirect-uri.ts";
+import { effectiveApplicationType, effectiveAuthMethod, loopbackHosts, parseRedirectUri, registeredClients } from "./redirect-uri.ts";
 import { s256Challenge } from "./rules.ts";
-import { ApplicationType, ClientId, Consent, Duration, Operation, Prompt, RedirectError, RedirectUri, TokenState, UriParts, UriScheme } from "./types.ts";
+import {
+  ApplicationType,
+  ChallengeMethodParam,
+  ClientAuthMethod,
+  ClientId,
+  ClientType,
+  CodeChallenge,
+  CodeState,
+  CodeVerifier,
+  Consent,
+  CredentialCheck,
+  Duration,
+  Operation,
+  Pkce,
+  PresentedMethod,
+  Prompt,
+  RedirectError,
+  RedirectUri,
+  RequestId,
+  TokenState,
+  UriParts,
+  UriScheme,
+} from "./types.ts";
 import {
   cancellations,
   clock,
   codes,
+  confidentialPkceRequired,
   consents,
   events,
   grants,
   issuances,
+  lastRejection,
   replayed,
   requests,
   sessions,
@@ -227,13 +252,13 @@ export const exchangeBound = invariant(
     id: "session/invariant/exchange-bound",
     title: "束縛した値と一致しない交換は成功しない。client_id、redirect_uri、code_verifier、有効期限を照合する",
     basis: [
-      partial(rq.rfcExchangeClientId, "コードが発行された client_id との一致だけを扱う。クライアント認証がモデルに無いため、認証されたクライアントへの発行かは確認しない。"),
-      partial(rq.coreTokenValidationCodeIssuedToClient, "コードが発行された client_id との一致だけを扱う。クライアント認証がモデルに無いため、認証されたクライアントへの発行かは確認しない。"),
+      partial(rq.rfcExchangeClientId, "コードが発行された client_id との一致だけを扱う。認証されたクライアントへの発行かは confidentialAuthenticated が確認する。"),
+      partial(rq.coreTokenValidationCodeIssuedToClient, "コードが発行された client_id との一致だけを扱う。認証されたクライアントへの発行かは confidentialAuthenticated が確認する。"),
       partial(rq.rfcExchangeRedirectUri, "値の一致だけを扱う。モデルの交換は redirect_uri を必ず持つため、欠落の検査は無い。"),
       applies(rq.coreTokenValidationRedirectUri),
       applies(rq.rfcCodeBound),
       applies(rq.pkceVerify),
-      partial(rq.pkceBinding, "code_challenge の保持と照合だけを扱う。code_challenge_method を保持せず、S256 だけを扱う。"),
+      partial(rq.pkceBinding, "認可コードが持つ code_challenge と、交換で提示した code_verifier の照合だけを扱う。code_challenge を認可コードに紐づける操作の確認は扱わない。"),
       applies(rq.rfcCodeExpire),
       partial(rq.rfcExchangeCodeValid, "有効性のうち、有効期限内であることだけを扱う。"),
       partial(rq.coreTokenValidationCodeValid, "有効性のうち、有効期限内であることだけを扱う。"),
@@ -242,8 +267,188 @@ export const exchangeBound = invariant(
   grants.forall("grant", (grant) =>
     grant.get("client").eq(codes.at(grant.get("code")).get("client"))
       .and(grant.get("redirectUri").eq(codes.at(grant.get("code")).get("redirectUri")))
-      .and(s256Challenge.call(grant.get("verifier")).eq(codes.at(grant.get("code")).get("codeChallenge")))
+      .and(
+        matchOption(codes.at(grant.get("code")).get("pkce"), {
+          Some: arm("pkce", (pkce) =>
+            matchOption(grant.get("verifier"), {
+              Some: arm("presented", (presented) => s256Challenge.call(presented).eq(pkce.get("challenge"))),
+              None: () => bool(false),
+            })),
+          None: () => bool(true),
+        }),
+      )
       .and(grant.get("at").lt(codes.at(grant.get("code")).get("expiresAt")))),
+);
+
+const clientTypeOf = (client: ClientX) => registeredClients.at(client).get("clientType");
+const registeredMethodOf = (client: ClientX) => effectiveAuthMethod.call(registeredClients.at(client).get("tokenEndpointAuthMethod"));
+
+const isRegisteredMethod = (presented: ReturnType<typeof PresentedMethod.of>, registered: ReturnType<typeof ClientAuthMethod.of>) =>
+  presented.eq(PresentedMethod.of("ClientSecretBasic")).and(registered.eq(ClientAuthMethod.of("ClientSecretBasic")))
+    .or(presented.eq(PresentedMethod.of("ClientSecretPost")).and(registered.eq(ClientAuthMethod.of("ClientSecretPost"))))
+    .or(presented.eq(PresentedMethod.of("ClientSecretJwt")).and(registered.eq(ClientAuthMethod.of("ClientSecretJwt"))))
+    .or(presented.eq(PresentedMethod.of("PrivateKeyJwt")).and(registered.eq(ClientAuthMethod.of("PrivateKeyJwt"))));
+
+export const confidentialAuthenticated = invariant(
+  "confidentialAuthenticated",
+  {
+    id: "session/invariant/confidential-authenticated",
+    title: "機密クライアントに発行したトークンは、そのクライアントが登録した認証方法で、1つだけ提示した認証情報の照合の成功に基づく。公開クライアントに発行したトークンは、認証情報の提示に基づかず、client_id の提示だけで識別している",
+    basis: [
+      applies(rq.rfcExchangeRequireClientAuth),
+      partial(rq.rfcExchangeAuthenticateClient, "認証の成功を、外部関数の照合の結果に基づいて確認する。照合の正しさは、外部関数の契約が担保する。"),
+      partial(rq.coreTokenValidationClientAuth, "認証の成功を、外部関数の照合の結果に基づいて確認する。照合の正しさは、外部関数の契約が担保する。"),
+      applies(rq.coreTokenRequestClientAuth),
+      partial(rq.rfcClientAuthOneMethod, "認可サーバーが複数の方法を提示したリクエストを拒否することを、トークンの発行に使われた提示が1つだけであることで確認する。"),
+      partial(rq.rfcTokenClientAuth, "機密クライアントの認証の義務を、トークンの発行が認証の成功に基づくことで確認する。"),
+      stricter(rq.rfc9700ClientAuthEnforce, "SHOULD を、実施できるかにかかわらず適用する。"),
+      partial(rq.rfcExchangeClientId, "認証済みの機密クライアントへの発行と、公開クライアントの client_id への発行を扱う。コードの発行先との一致は exchangeBound が確認する。"),
+      applies(rq.rfcClientAuthPublicNoRely),
+    ],
+  },
+  tokens.keys().forall("tokenId", (tokenId) =>
+    grants.exists("grant", (grant) =>
+      grant.get("token").eq(tokenId)
+        .and(grant.get("code").eq(tokens.at(tokenId).get("code")))
+        .and(grant.get("client").eq(tokens.at(tokenId).get("client")))
+        .and(
+          matchSum(grant.get("presentation"), {
+            Absent: () => clientTypeOf(tokens.at(tokenId).get("client")).eq(ClientType.of("Public")),
+            Multiple: () => bool(false),
+            Single: arm("presented", (presented) =>
+              clientTypeOf(tokens.at(tokenId).get("client")).eq(ClientType.of("Confidential"))
+                .and(presented.get("check").eq(CredentialCheck.of("Verified")))
+                .and(isRegisteredMethod(presented.get("method"), registeredMethodOf(tokens.at(tokenId).get("client"))))),
+          }),
+        )),
+  ),
+);
+
+export const authFailureKeepsState = invariant(
+  "authFailureKeepsState",
+  {
+    id: "session/invariant/auth-failure-keeps-state",
+    title: "コードを使用済みにするのは交換の成功だけで、トークンを失効させるのは、クライアント認証を通過した使用済みコードの再提示だけである。クライアント認証の失敗は、コードとトークンの状態を変えない",
+    basis: [
+      byDecision(dc.authenticateBeforeCode),
+      partial(rq.rfcExchangeAuthenticateClient, "認証の失敗でコードとトークンの状態が変わらないことだけを扱う。認証の成功の確認は confidentialAuthenticated が扱う。"),
+      partial(rq.coreTokenValidationClientAuth, "認証の失敗でコードとトークンの状態が変わらないことだけを扱う。"),
+      partial(rq.rfcCodeReuse, "使用済みになるのは、交換が成功したコードだけであることを扱う。再提示の拒否は singleExchange が扱う。"),
+      partial(rq.rfcCodeRevoke, "失効するのは、クライアント認証を通過した再提示のコードだけであることを扱う。失効することは replayRevokesTokens が扱う。"),
+      byDecision(dc.foreignCodeTreatedAsReplay),
+    ],
+  },
+  codes.keys().forall("codeId", (codeId) =>
+    matchSum(codes.at(codeId).get("state"), {
+      Issued: () => bool(true),
+      Used: arm("tokenId", (tokenId) =>
+        grants.exists("grant", (grant) => grant.get("code").eq(codeId).and(grant.get("token").eq(tokenId)))),
+    }))
+    .and(
+      tokens.keys().forall("tokenId", (tokenId) =>
+        tokens.at(tokenId).get("state").eq(TokenState.of("Revoked")).implies(replayed.contains(tokens.at(tokenId).get("code")))),
+    ),
+);
+
+export const publicClientPkceVerified = invariant(
+  "publicClientPkceVerified",
+  {
+    id: "session/invariant/public-client-pkce-verified",
+    title: "公開クライアントに発行したトークンは、すべて PKCE の検証を経ている。コードが code_challenge を持ち、交換が code_verifier を提示し、その S256 が一致する",
+    basis: [
+      partial(rq.rfc9700PkcePublicMust, "公開クライアントが PKCE を使う義務を、トークンの発行が PKCE の検証を経ることで確認する。"),
+      partial(rq.rfc9700PkceServerSupport, "PKCE に対応する範囲のうち、S256 の検証を経た発行だけを扱う。"),
+      applies(rq.pkceVerify),
+      partial(rq.pkceMissingChallenge, "code_challenge の無いリクエストの拒否を、公開クライアントのコードが code_challenge を持つことで確認する。"),
+      partial(rq.rfcExchangeClientId, "公開クライアントの client_id への発行だけを扱う。"),
+    ],
+  },
+  tokens.keys().forall("tokenId", (tokenId) =>
+    clientTypeOf(tokens.at(tokenId).get("client")).eq(ClientType.of("Public")).implies(
+      grants.exists("grant", (grant) =>
+        grant.get("token").eq(tokenId)
+          .and(grant.get("code").eq(tokens.at(tokenId).get("code")))
+          .and(
+            matchOption(codes.at(grant.get("code")).get("pkce"), {
+              Some: arm("pkce", (pkce) =>
+                matchOption(grant.get("verifier"), {
+                  Some: arm("presented", (presented) => s256Challenge.call(presented).eq(pkce.get("challenge"))),
+                  None: () => bool(false),
+                })),
+              None: () => bool(false),
+            }),
+          )),
+    )),
+);
+
+export const pkceDowngradeRejected = invariant(
+  "pkceDowngradeRejected",
+  {
+    id: "session/invariant/pkce-downgrade-rejected",
+    title: "code_challenge を持たないコードの交換に、code_verifier が提示されていない",
+    basis: [applies(rq.rfc9700PkceDowngrade), applies(rq.rfc9700PkceDowngradeReject)],
+  },
+  grants.forall("grant", (grant) =>
+    matchOption(codes.at(grant.get("code")).get("pkce"), {
+      Some: () => bool(true),
+      None: () => grant.get("verifier").eq(none(CodeVerifier)),
+    })),
+);
+
+const accepted = (rid: ReturnType<typeof RequestId.lit>): X<BoolD> =>
+  matchSum(requests.at(rid).get("state"), { Pending: () => bool(true), Issued: () => bool(true), Failed: () => bool(false) });
+
+export const pkceMethodS256Only = invariant(
+  "pkceMethodS256Only",
+  {
+    id: "session/invariant/pkce-method-s256-only",
+    title: "受け付けたリクエストは、PKCE を使わないか、code_challenge と S256 の code_challenge_method を送っている。plain と未知の方法、省略 (既定は plain) と、code_challenge の無い code_challenge_method は受け付けない",
+    basis: [
+      applies(rq.pkceUnsupportedTransform),
+      applies(rq.pkceMtiS256),
+      stricter(rq.pkcePlainShouldNot, "SHOULD NOT を、S256 に対応できないクライアントのための例外を設けずに、必ず拒否する。"),
+      applies(rq.pkceMethodDefault),
+      partial(rq.rfc9700PkceServerSupport, "PKCE に対応する範囲のうち、S256 だけを受け付けることを扱う。"),
+      byDecision(dc.pkceS256Only),
+      byDecision(dc.pkceMethodNeedsChallenge),
+    ],
+  },
+  requests.keys().forall("request", (rid) =>
+    accepted(rid).implies(
+      requests.at(rid).get("codeChallenge").eq(none(CodeChallenge))
+        .and(requests.at(rid).get("codeChallengeMethod").eq(none(ChallengeMethodParam)))
+        .or(
+          requests.at(rid).get("codeChallenge").neq(none(CodeChallenge))
+            .and(requests.at(rid).get("codeChallengeMethod").eq(some(ChallengeMethodParam.lit("S256")))),
+        ),
+    )),
+);
+
+export const pkceRequiredEnforced = invariant(
+  "pkceRequiredEnforced",
+  {
+    id: "session/invariant/pkce-required-enforced",
+    title: "受け付けたリクエストは、公開クライアントのとき、機密クライアントで PKCE を必須とする方針のとき、code_challenge を送っている。交換に成功したコードも、同じ場合に code_challenge を持つ",
+    basis: [
+      applies(rq.pkceMissingChallenge),
+      partial(rq.rfc9700PkcePublicMust, "公開クライアントが PKCE を使う義務を、認可サーバーが PKCE の無いリクエストを拒否することで確認する。"),
+      stricter(rq.rfc9700PkceConfidentialRecommended, "RECOMMENDED を、方針の定数が真のときは必須として確認する。"),
+      partial(rq.pkceServerMayAcceptNonPkce, "方針の定数が偽のときに、PKCE を使わないクライアントを受け付けることだけを扱う。"),
+      byDecision(dc.confidentialPkceDefault),
+    ],
+  },
+  requests.keys().forall("request", (rid) =>
+    accepted(rid).implies(
+      clientTypeOf(requests.at(rid).get("client")).eq(ClientType.of("Public"))
+        .or(confidentialPkceRequired)
+        .implies(requests.at(rid).get("codeChallenge").neq(none(CodeChallenge))),
+    ))
+    .and(
+      grants.forall("grant", (grant) =>
+        clientTypeOf(grant.get("client")).eq(ClientType.of("Public"))
+          .or(confidentialPkceRequired)
+          .implies(codes.at(grant.get("code")).get("pkce").neq(none(Pkce)))),
+    ),
 );
 
 export const maxAgeZeroAuthenticated = invariant(
@@ -420,7 +625,7 @@ export const invalidDestinationNotRedirected = invariant(
       partial(rq.rfc9700RedirectExact, "例外を含む照合の結果を、登録内容と部品から確認する。"),
       applies(rq.rfc9700ExactEqual),
       applies(rq.coreRedirectUriExact),
-      stricter(rq.rfcRegistrationRequired, "登録を求める対象をすべてのクライアントにする。client type (機密か公開か) はモデルに無い。"),
+      stricter(rq.rfcRegistrationRequired, "登録を求める対象をすべてのクライアントにする。client type (機密か公開か) にかかわらず登録を求める。"),
       partial(rq.coreRequestValidation, "client_id と redirect_uri だけを検証する。"),
     ],
   },
@@ -672,11 +877,77 @@ export const reachConflictRejected = reach(
     )),
 );
 
+export const reachConfidentialExchange = reach(
+  "reachConfidentialExchange",
+  "機密クライアントが認証して、コードの交換に成功する",
+  grants.exists("grant", (grant) => clientTypeOf(grant.get("client")).eq(ClientType.of("Confidential"))),
+);
+export const reachPublicExchange = reach(
+  "reachPublicExchange",
+  "公開クライアントが client_id と PKCE の code_verifier を提示して、コードの交換に成功する",
+  grants.exists("grant", (grant) => clientTypeOf(grant.get("client")).eq(ClientType.of("Public")))
+);
+export const reachAuthRetry = reach(
+  "reachAuthRetry",
+  "クライアント認証の失敗の後に、同じクライアントが正しい認証で、未使用だった同じコードの交換に成功する",
+  matchOption(lastRejection, {
+    Some: arm("rejection", (rejection) =>
+      grants.exists("grant", (grant) =>
+        rejection.get("code").eq(grant.get("code"))
+          .and(rejection.get("client").eq(grant.get("client")))
+          .and(rejection.get("codeState").eq(CodeState.of("Issued"))))),
+    None: () => bool(false),
+  }),
+);
+export const reachConfidentialWithoutPkce = reach(
+  "reachConfidentialWithoutPkce",
+  "PKCE を使わない機密クライアントが、コードの交換に成功する",
+  grants.exists("grant", (grant) =>
+    clientTypeOf(grant.get("client")).eq(ClientType.of("Confidential"))
+      .and(codes.at(grant.get("code")).get("pkce").eq(none(Pkce)))),
+);
+export const reachPkceMethodRejected = reach(
+  "reachPkceMethodRejected",
+  "code_challenge_method が S256 ではないリクエストが、invalid_request で失敗する",
+  requests.keys().exists("request", (rid) =>
+    requests.at(rid).get("codeChallengeMethod").eq(some(ChallengeMethodParam.lit("plain"))).and(
+      matchSum(requests.at(rid).get("state"), {
+        Pending: () => bool(false),
+        Issued: () => bool(false),
+        Failed: arm("failure", (failure) =>
+          matchSum(failure, {
+            Redirected: arm("error", (error) => error.eq(RedirectError.of("InvalidRequest"))),
+            NotRedirected: () => bool(false),
+          })),
+      }),
+    )),
+);
+export const reachPkceMissingRejected = reach(
+  "reachPkceMissingRejected",
+  "公開クライアントの code_challenge の無いリクエストが、invalid_request で失敗する",
+  requests.keys().exists("request", (rid) =>
+    registeredClients.keys().contains(requests.at(rid).get("client"))
+      .and(clientTypeOf(requests.at(rid).get("client")).eq(ClientType.of("Public")))
+      .and(requests.at(rid).get("codeChallenge").eq(none(CodeChallenge)))
+      .and(
+        matchSum(requests.at(rid).get("state"), {
+          Pending: () => bool(false),
+          Issued: () => bool(false),
+          Failed: arm("failure", (failure) =>
+            matchSum(failure, {
+              Redirected: arm("error", (error) => error.eq(RedirectError.of("InvalidRequest"))),
+              NotRedirected: () => bool(false),
+            })),
+        }),
+      )),
+);
+
 export const invariants = [
   consentRequired, loginPromptHonored, selectPromptHonored, consentPromptHonored, createPromptHonored,
   nonePendingNever, maxAgeHonored, hintHonored, sessionAtIssuance, foreignBrowserDenied, singleExchange,
   replayRevokesTokens, exchangeBound, maxAgeZeroAuthenticated, conflictRejected, invalidDestinationNotRedirected,
-  redirectUriAllowed, webSecureScheme, portVariesOnlyForNativeLoopback,
+  redirectUriAllowed, webSecureScheme, portVariesOnlyForNativeLoopback, confidentialAuthenticated, authFailureKeepsState,
+  publicClientPkceVerified, pkceDowngradeRejected, pkceMethodS256Only, pkceRequiredEnforced,
 ] as const;
 
 export const reaches = [
@@ -684,4 +955,5 @@ export const reaches = [
   reachReplayRevoked, reachNoRedirect, reachLoginConsent, reachSelectLogin, reachMaxAge, reachMaxAgeStale,
   reachMaxAgeZero, reachMaxAgeZeroConsent, reachMaxAgeZeroTabs, reachHint, reachHintMismatch, reachTwoRequests, reachCancelled, reachLogoutMidway, reachCodeExpired,
   reachConflictRejected, reachSelectLoginConsent, reachMaxAgeHint, reachLoginHint, reachCustomScheme, reachLoopbackPortExchange,
+  reachConfidentialExchange, reachPublicExchange, reachAuthRetry, reachConfidentialWithoutPkce, reachPkceMethodRejected, reachPkceMissingRejected,
 ] as const;

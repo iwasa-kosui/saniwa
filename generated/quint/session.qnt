@@ -8,6 +8,7 @@ module session {
   type RedirectUri = str
   type CodeVerifier = str
   type CodeChallenge = str
+  type ChallengeMethodParam = str
   type PromptParam = str
   type Duration = int
   type Prompt = | Prompt_None | Prompt_Login | Prompt_Consent | Prompt_SelectAccount | Prompt_Create
@@ -24,21 +25,34 @@ module session {
   type PendingState = { selected: Option_AccountId, done: Set[Operation], authenticated: Option_Authentication }
   type RequestState = | RequestState_Pending(PendingState) | RequestState_Issued(CodeId) | RequestState_Failed(Failure)
   type Consent = { account: AccountId, client: ClientId }
-  type AuthRequest = { browser: BrowserId, client: ClientId, redirectUri: RedirectUri, prompts: Set[Prompt], maxAge: Option_Duration, idTokenHint: Option_AccountId, codeChallenge: CodeChallenge, state: RequestState }
-  type StartParams = { browser: BrowserId, client: ClientId, redirectUri: RedirectUri, prompt: PromptParam, maxAge: Option_Duration, idTokenHint: Option_AccountId, codeChallenge: CodeChallenge }
-  type Code = { account: AccountId, client: ClientId, redirectUri: RedirectUri, codeChallenge: CodeChallenge, authTime: int, expiresAt: int, state: CodeState }
+  type AuthRequest = { browser: BrowserId, client: ClientId, redirectUri: RedirectUri, prompts: Set[Prompt], maxAge: Option_Duration, idTokenHint: Option_AccountId, codeChallenge: Option_CodeChallenge, codeChallengeMethod: Option_ChallengeMethodParam, pkce: Option_Pkce, state: RequestState }
+  type StartParams = { browser: BrowserId, client: ClientId, redirectUri: RedirectUri, prompt: PromptParam, maxAge: Option_Duration, idTokenHint: Option_AccountId, codeChallenge: Option_CodeChallenge, codeChallengeMethod: Option_ChallengeMethodParam }
+  type Code = { account: AccountId, client: ClientId, redirectUri: RedirectUri, pkce: Option_Pkce, authTime: int, expiresAt: int, state: CodeState }
   type Token = { code: CodeId, account: AccountId, client: ClientId, state: TokenState }
   type Context = { accounts: Set[AccountId], session: (AccountId -> int), consents: Set[Consent] }
   type Advance = { context: Context, request: AuthRequest }
   type Started = { request: AuthRequest, code: Option_Code }
   type Granted = { code: Code, token: Token }
-  type ExchangeInput = { client: ClientId, redirectUri: RedirectUri, verifier: CodeVerifier }
+  type ExchangeInput = { redirectUri: RedirectUri, verifier: Option_CodeVerifier }
   type Decision = | Decision_NeedsOperation(Operation) | Decision_Ready(AccountId)
   type Authorization = | Authorization_Waiting(PendingState) | Authorization_Granted(Code) | Authorization_Rejected(Failure)
   type Event = { kind: Operation, request: RequestId, browser: BrowserId, account: AccountId, replacedExpired: bool }
   type Cancellation = { request: RequestId, browser: BrowserId }
   type Issuance = { request: RequestId, account: AccountId, code: CodeId, authTime: int, at: int, hadSession: bool, authenticatedAt: Option_Int }
-  type Grant = { code: CodeId, token: TokenId, client: ClientId, redirectUri: RedirectUri, verifier: CodeVerifier, at: int }
+  type Grant = { code: CodeId, token: TokenId, client: ClientId, redirectUri: RedirectUri, verifier: Option_CodeVerifier, presentation: Presentation, at: int }
+  type ClientType = | ClientType_Confidential | ClientType_Public
+  type ClientAuthMethod = | ClientAuthMethod_ClientSecretBasic | ClientAuthMethod_ClientSecretPost | ClientAuthMethod_ClientSecretJwt | ClientAuthMethod_PrivateKeyJwt | ClientAuthMethod_None
+  type PresentedMethod = | PresentedMethod_ClientSecretBasic | PresentedMethod_ClientSecretPost | PresentedMethod_ClientSecretJwt | PresentedMethod_PrivateKeyJwt
+  type CredentialCheck = | CredentialCheck_Verified | CredentialCheck_Rejected
+  type ClientAuthError = | ClientAuthError_UnknownClient | ClientAuthError_CredentialsMissing | ClientAuthError_MultipleMethods | ClientAuthError_MethodMismatch | ClientAuthError_CredentialRejected
+  type ChallengeMethod = | ChallengeMethod_S256
+  type PkceError = | PkceError_UnsupportedMethod | PkceError_MethodWithoutChallenge | PkceError_ChallengeRequired
+  type Pkce = { challenge: CodeChallenge, method: ChallengeMethod }
+  type Presented = { method: PresentedMethod, check: CredentialCheck }
+  type Presentation = | Presentation_Absent | Presentation_Single(Presented) | Presentation_Multiple
+  type AuthenticatedClient = { client: ClientId, method: PresentedMethod }
+  type ClientIdentity = | ClientIdentity_Authenticated(AuthenticatedClient) | ClientIdentity_Identified(ClientId)
+  type Rejection = { code: CodeId, client: ClientId, codeState: CodeState }
   type ApplicationType = | ApplicationType_Web | ApplicationType_Native
   type UriError = | UriError_Unparseable | UriError_PercentEncodedHost | UriError_NotLowercase | UriError_TrailingDotHost | UriError_MissingHost
   type UriScheme = str
@@ -49,29 +63,37 @@ module session {
   type UriPort = str
   type UriFragment = str
   type UriParts = { scheme: UriScheme, hasAuthority: bool, userinfo: Option_UriUserinfo, host: UriHost, port: Option_UriPort, path: UriPath, query: Option_UriQuery, fragment: Option_UriFragment }
-  type ClientRegistration = { applicationType: Option_ApplicationType, redirectUris: Set[RedirectUri] }
-  type RegistrationRule = | RegistrationRule_RedirectUrisPresent | RegistrationRule_UriInterpretable | RegistrationRule_NoFragment | RegistrationRule_NoUserinfo | RegistrationRule_WebNoHttp | RegistrationRule_WebNoCustomScheme | RegistrationRule_NativeHttpLoopbackOnly | RegistrationRule_NativeSchemeHasPeriod | RegistrationRule_NativeLocalhostWarned
+  type ClientRegistration = { applicationType: Option_ApplicationType, clientType: ClientType, tokenEndpointAuthMethod: Option_ClientAuthMethod, redirectUris: Set[RedirectUri] }
+  type RegistrationRule = | RegistrationRule_RedirectUrisPresent | RegistrationRule_UriInterpretable | RegistrationRule_NoFragment | RegistrationRule_NoUserinfo | RegistrationRule_WebNoHttp | RegistrationRule_WebNoCustomScheme | RegistrationRule_NativeHttpLoopbackOnly | RegistrationRule_NativeSchemeHasPeriod | RegistrationRule_NativeLocalhostWarned | RegistrationRule_PublicClientNoAuthentication | RegistrationRule_ConfidentialClientAuthenticates | RegistrationRule_NativeClientIsPublic | RegistrationRule_ClientSecretPostWarned | RegistrationRule_SymmetricSecretWarned
   type RegistrationFindings = { violations: Set[RegistrationRule], warnings: Set[RegistrationRule], unevaluated: Set[RegistrationRule] }
   type Option_AccountId = | Option_AccountId_Some(AccountId) | Option_AccountId_None
   type Option_ApplicationType = | Option_ApplicationType_Some(ApplicationType) | Option_ApplicationType_None
   type Option_Authentication = | Option_Authentication_Some(Authentication) | Option_Authentication_None
+  type Option_ChallengeMethodParam = | Option_ChallengeMethodParam_Some(ChallengeMethodParam) | Option_ChallengeMethodParam_None
+  type Option_ClientAuthMethod = | Option_ClientAuthMethod_Some(ClientAuthMethod) | Option_ClientAuthMethod_None
   type Option_Code = | Option_Code_Some(Code) | Option_Code_None
+  type Option_CodeChallenge = | Option_CodeChallenge_Some(CodeChallenge) | Option_CodeChallenge_None
+  type Option_CodeVerifier = | Option_CodeVerifier_Some(CodeVerifier) | Option_CodeVerifier_None
   type Option_Duration = | Option_Duration_Some(Duration) | Option_Duration_None
   type Option_Int = | Option_Int_Some(int) | Option_Int_None
   type Option_NoRedirectReason = | Option_NoRedirectReason_Some(NoRedirectReason) | Option_NoRedirectReason_None
+  type Option_Pkce = | Option_Pkce_Some(Pkce) | Option_Pkce_None
+  type Option_Rejection = | Option_Rejection_Some(Rejection) | Option_Rejection_None
   type Option_UriFragment = | Option_UriFragment_Some(UriFragment) | Option_UriFragment_None
   type Option_UriPort = | Option_UriPort_Some(UriPort) | Option_UriPort_None
   type Option_UriQuery = | Option_UriQuery_Some(UriQuery) | Option_UriQuery_None
   type Option_UriUserinfo = | Option_UriUserinfo_Some(UriUserinfo) | Option_UriUserinfo_None
   type Result_Advance_Refusal = | Result_Advance_Refusal_Ok(Advance) | Result_Advance_Refusal_Err(Refusal)
   type Result_AuthRequest_Refusal = | Result_AuthRequest_Refusal_Ok(AuthRequest) | Result_AuthRequest_Refusal_Err(Refusal)
+  type Result_ClientIdentity_ClientAuthError = | Result_ClientIdentity_ClientAuthError_Ok(ClientIdentity) | Result_ClientIdentity_ClientAuthError_Err(ClientAuthError)
   type Result_Granted_ExchangeError = | Result_Granted_ExchangeError_Ok(Granted) | Result_Granted_ExchangeError_Err(ExchangeError)
+  type Result_Option_Pkce_PkceError = | Result_Option_Pkce_PkceError_Ok(Option_Pkce) | Result_Option_Pkce_PkceError_Err(PkceError)
   type Result_PendingState_Refusal = | Result_PendingState_Refusal_Ok(PendingState) | Result_PendingState_Refusal_Err(Refusal)
   type Result_Set_Prompt_PromptError = | Result_Set_Prompt_PromptError_Ok(Set[Prompt]) | Result_Set_Prompt_PromptError_Err(PromptError)
   type Result_Started_Refusal = | Result_Started_Refusal_Ok(Started) | Result_Started_Refusal_Err(Refusal)
   type Result_UriParts_UriError = | Result_UriParts_UriError_Ok(UriParts) | Result_UriParts_UriError_Err(UriError)
   pure val codeLifetime: Duration = 2
-  pure val registeredClients: (ClientId -> ClientRegistration) = Map(("c1", { applicationType: Option_ApplicationType_None, redirectUris: Set("uri_callback") }), ("c2", { applicationType: Option_ApplicationType_Some(ApplicationType_Web), redirectUris: Set("uri_callback_slash") }), ("c3", { applicationType: Option_ApplicationType_Some(ApplicationType_Native), redirectUris: Set("uri_custom", "uri_loopback", "uri_web_loopback") }), ("c4", { applicationType: Option_ApplicationType_Some(ApplicationType_Web), redirectUris: Set("uri_web_loopback") }))
+  pure val registeredClients: (ClientId -> ClientRegistration) = Map(("c1", { applicationType: Option_ApplicationType_None, clientType: ClientType_Confidential, tokenEndpointAuthMethod: Option_ClientAuthMethod_None, redirectUris: Set("uri_callback") }), ("c2", { applicationType: Option_ApplicationType_Some(ApplicationType_Web), clientType: ClientType_Public, tokenEndpointAuthMethod: Option_ClientAuthMethod_Some(ClientAuthMethod_None), redirectUris: Set("uri_callback_slash") }), ("c3", { applicationType: Option_ApplicationType_Some(ApplicationType_Native), clientType: ClientType_Public, tokenEndpointAuthMethod: Option_ClientAuthMethod_Some(ClientAuthMethod_None), redirectUris: Set("uri_custom", "uri_loopback", "uri_web_loopback") }), ("c4", { applicationType: Option_ApplicationType_Some(ApplicationType_Web), clientType: ClientType_Confidential, tokenEndpointAuthMethod: Option_ClientAuthMethod_Some(ClientAuthMethod_PrivateKeyJwt), redirectUris: Set("uri_web_loopback") }))
   pure val loopbackHosts: Set[UriHost] = Set("host_v4", "host_v6", "host_localhost")
   pure val initialPending: PendingState = { selected: Option_AccountId_None, done: Set(), authenticated: Option_Authentication_None }
   pure val accountIds: Set[AccountId] = Set("a1", "a2")
@@ -86,7 +108,12 @@ module session {
   pure val uriChoices: Set[RedirectUri] = Set("uri_callback", "uri_callback_slash", "uri_attacker", "uri_http", "uri_custom", "uri_loopback", "uri_loopback_port", "uri_loopback_path", "uri_loopback_host", "uri_web_loopback", "uri_web_loopback_port")
   pure val promptChoices: Set[PromptParam] = Set("prompt_empty", "prompt_none", "prompt_login", "prompt_consent", "prompt_select_account", "prompt_create", "prompt_none_login", "prompt_create_login", "prompt_login_consent", "prompt_select_account_login", "prompt_select_account_login_consent", "prompt_unknown", "prompt_double_space", "prompt_upper")
   pure val verifierChoices: Set[CodeVerifier] = Set("verifier_rfc", "verifier_a", "verifier_b")
-  pure val scenarioChoices: Set[int] = Set(0, 1, 2, 3, 4)
+  pure val scenarioChoices: Set[int] = Set(0, 1, 2, 3, 4, 5)
+  pure val confidentialPkceRequired: bool = true
+  pure val challengeProvidedChoices: Set[bool] = Set(true, false)
+  pure val challengeMethodChoices: Set[Option_ChallengeMethodParam] = Set(Option_ChallengeMethodParam_Some("method_s256"), Option_ChallengeMethodParam_Some("method_plain"), Option_ChallengeMethodParam_Some("method_unknown"), Option_ChallengeMethodParam_None)
+  pure val verifierGivenChoices: Set[bool] = Set(true, false)
+  pure val presentationChoices: Set[Presentation] = Set(Presentation_Absent, Presentation_Single({ method: PresentedMethod_ClientSecretBasic, check: CredentialCheck_Verified }), Presentation_Single({ method: PresentedMethod_ClientSecretBasic, check: CredentialCheck_Rejected }), Presentation_Single({ method: PresentedMethod_ClientSecretPost, check: CredentialCheck_Verified }), Presentation_Single({ method: PresentedMethod_ClientSecretPost, check: CredentialCheck_Rejected }), Presentation_Single({ method: PresentedMethod_ClientSecretJwt, check: CredentialCheck_Verified }), Presentation_Single({ method: PresentedMethod_PrivateKeyJwt, check: CredentialCheck_Verified }), Presentation_Single({ method: PresentedMethod_PrivateKeyJwt, check: CredentialCheck_Rejected }), Presentation_Multiple)
   
   // S256 の code_challenge を code_verifier から計算する
   // Quint 向けの抽象で置換 (具体定義は DSL に保持)
@@ -128,6 +155,17 @@ module session {
   pure def effectiveApplicationType(declared: Option_ApplicationType): ApplicationType = match declared {
     | Option_ApplicationType_Some(declaredType) => declaredType
     | Option_ApplicationType_None => ApplicationType_Web
+  }
+  
+  // 登録内容のトークンエンドポイントの認証方法を返す。省略されていれば client_secret_basic とする
+  // 制約 session/registration/auth-method-default: 認証方法が省略されていれば client_secret_basic とする
+  //   出典: oidc-core/client-auth/default-basic OpenID Connect Core 1.0 9 (語なし)
+  //   出典: oidc-dcr/token-endpoint-auth-method/default-basic OpenID Connect Dynamic Client Registration 1.0 2 (語なし)
+  //   出典: oidc-dcr/token-endpoint-auth-method/optional OpenID Connect Dynamic Client Registration 1.0 2 (OPTIONAL)
+  //   出典: saniwa/client-auth/five-methods 設計判断
+  pure def effectiveAuthMethod(declared: Option_ClientAuthMethod): ClientAuthMethod = match declared {
+    | Option_ClientAuthMethod_Some(declaredMethod) => declaredMethod
+    | Option_ClientAuthMethod_None => ClientAuthMethod_ClientSecretBasic
   }
   
   // redirect_uri のスキームが http で、ホストがループバックのホストか判定する
@@ -230,7 +268,27 @@ module session {
   // クライアントの登録内容から、反する規則を、違反と警告と評価できない規則に分けて集める。違反が空なら適合とする
   // 制約 session/registration/redirect-uris-present: redirect_uri を1つ以上登録する
   //   出典: oidc-dcr/redirect-uris/required OpenID Connect Dynamic Client Registration 1.0 2 (REQUIRED)
-  pure def registrationFindings(registration: ClientRegistration): RegistrationFindings = mergeFindings({ violations: if ((registration.redirectUris.size() > 0)) Set() else Set(RegistrationRule_RedirectUrisPresent), warnings: Set(), unevaluated: Set() }, registration.redirectUris.fold({ violations: Set(), warnings: Set(), unevaluated: Set() }, (found, uri) => mergeFindings(found, redirectUriFindings(effectiveApplicationType(registration.applicationType), uri))))
+  // 制約 session/registration/public-client-no-authentication: 公開クライアントのトークンエンドポイントの認証方法は none である
+  //   出典: rfc6749/client-auth/public-no-rely RFC 6749 2.3 (MUST NOT)
+  //   出典: oidc-core/client-auth/none OpenID Connect Core 1.0 9 (語なし)
+  //   出典: rfc6749/client-type/public RFC 6749 2.1 (語なし)
+  //   出典: saniwa/client-auth/public-none-only 設計判断
+  // 制約 session/registration/confidential-client-authenticates: 機密クライアントのトークンエンドポイントの認証方法は none ではない
+  //   出典: rfc6749/client-auth/confidential-establish RFC 6749 2.3 (語なし)
+  //   出典: rfc6749/client-type/confidential RFC 6749 2.1 (語なし)
+  //   出典: rfc9700/client-auth/enforce RFC 9700 2.5 (SHOULD)
+  //   出典: oidc-core/token-request/client-must-authenticate OpenID Connect Core 1.0 3.1.3.1 (MUST)
+  // 制約 session/registration/native-client-is-public: ネイティブのクライアントは公開クライアントとして登録する
+  //   出典: rfc8252/native/registered-as-native RFC 8252 8.4 (MUST)
+  //   出典: saniwa/client-auth/native-is-public 設計判断
+  // 制約 session/registration/client-secret-post-warned: 認証方法に client_secret_post を選ばない。推奨されないが許す
+  //   出典: rfc6749/client-password/body-not-recommended RFC 6749 2.3.1 (NOT RECOMMENDED)
+  //   出典: oidc-core/client-auth/client-secret-post OpenID Connect Core 1.0 9 (語なし)
+  //   出典: saniwa/client-auth/client-secret-post-warned 設計判断
+  // 制約 session/registration/symmetric-secret-warned: 機密クライアントの認証方法に、非対称の暗号を使う private_key_jwt を選ぶ。推奨されるが、共有の秘密を使う方法も許す
+  //   出典: rfc9700/client-auth/asymmetric-recommended RFC 9700 2.5 (RECOMMENDED)
+  //   出典: saniwa/client-auth/asymmetric-recommended-warned 設計判断
+  pure def registrationFindings(registration: ClientRegistration): RegistrationFindings = mergeFindings({ violations: (if ((registration.redirectUris.size() > 0)) Set() else Set(RegistrationRule_RedirectUrisPresent)).union(if (((registration.clientType == ClientType_Public) implies (effectiveAuthMethod(registration.tokenEndpointAuthMethod) == ClientAuthMethod_None))) Set() else Set(RegistrationRule_PublicClientNoAuthentication)).union(if (((registration.clientType == ClientType_Confidential) implies (effectiveAuthMethod(registration.tokenEndpointAuthMethod) != ClientAuthMethod_None))) Set() else Set(RegistrationRule_ConfidentialClientAuthenticates)).union(if (((effectiveApplicationType(registration.applicationType) == ApplicationType_Native) implies (registration.clientType == ClientType_Public))) Set() else Set(RegistrationRule_NativeClientIsPublic)), warnings: (if ((effectiveAuthMethod(registration.tokenEndpointAuthMethod) != ClientAuthMethod_ClientSecretPost)) Set() else Set(RegistrationRule_ClientSecretPostWarned)).union(if ((((registration.clientType == ClientType_Confidential) and (effectiveAuthMethod(registration.tokenEndpointAuthMethod) != ClientAuthMethod_None)) implies (effectiveAuthMethod(registration.tokenEndpointAuthMethod) == ClientAuthMethod_PrivateKeyJwt))) Set() else Set(RegistrationRule_SymmetricSecretWarned)), unevaluated: Set() }, registration.redirectUris.fold({ violations: Set(), warnings: Set(), unevaluated: Set() }, (found, uri) => mergeFindings(found, redirectUriFindings(effectiveApplicationType(registration.applicationType), uri))))
   
   // client_id と redirect_uri が登録済みか検証し、不正ならリダイレクトしない失敗の理由を返す
   // 制約 session/destination/known-client: client_id が登録済みでなければ、リダイレクトしない
@@ -241,6 +299,45 @@ module session {
   //   出典: oidc-core/redirect-uri/exact-match OpenID Connect Core 1.0 3.1.2.1 (MUST)
   //   出典: oidc-core/auth-request/validate OpenID Connect Core 1.0 3.1.2.2 (MUST)
   pure def checkDestination(client: ClientId, uri: RedirectUri): Option_NoRedirectReason = if (not(registeredClients.keys().contains(client))) Option_NoRedirectReason_Some(NoRedirectReason_UnknownClient) else if (registeredClients.get(client).redirectUris.exists(registered => redirectUriMatches(effectiveApplicationType(registeredClients.get(client).applicationType), registered, uri))) Option_NoRedirectReason_None else Option_NoRedirectReason_Some(NoRedirectReason_MismatchedRedirectUri)
+  
+  // クライアントの種別と方針から、認可リクエストに PKCE を必須とするか判定する
+  // 制約 session/pkce/public-required: 公開クライアントの認可リクエストには PKCE を必須とする
+  //   出典: rfc9700/pkce/public-clients-must RFC 9700 2.1.1 (MUST)
+  // 制約 session/pkce/confidential-policy: 機密クライアントの認可リクエストに PKCE を必須とするかは、方針の定数が決める
+  //   出典: rfc9700/pkce/confidential-recommended RFC 9700 2.1.1 (RECOMMENDED)
+  //   出典: rfc7636/compatibility/accept-non-pkce RFC 7636 5 (MAY)
+  //   出典: saniwa/pkce/confidential-default-required 設計判断
+  pure def pkceRequiredFor(clientType: ClientType, confidentialRequired: bool): bool = if ((clientType == ClientType_Public)) true else confidentialRequired
+  
+  // 認可リクエストの code_challenge と code_challenge_method を検証し、保持する PKCE の値を返す。S256 だけを受け付ける
+  // 制約 session/pkce/method-omitted: code_challenge_method が省略されたリクエストは、既定の plain として拒否する
+  //   出典: rfc7636/code-challenge-method/default RFC 7636 4.3 (OPTIONAL)
+  //   出典: rfc7636/code-challenge-method/unsupported-error RFC 7636 4.4.1 (MUST)
+  //   出典: saniwa/pkce/s256-only 設計判断
+  // 制約 session/pkce/method-s256: code_challenge_method が S256 のリクエストだけを受け付け、plain と未知の方法を拒否する
+  //   出典: rfc9700/pkce/server-support RFC 9700 2.1.1 (MUST)
+  //   出典: rfc7636/code-challenge-method/s256-mandatory RFC 7636 7.2 (語なし)
+  //   出典: rfc7636/code-challenge-method/plain-should-not RFC 7636 7.2 (SHOULD NOT)
+  //   出典: rfc7636/code-challenge-method/plain-permitted RFC 7636 4.2 (語なし)
+  //   出典: rfc7636/code-challenge-method/unsupported-error RFC 7636 4.4.1 (MUST)
+  //   出典: saniwa/pkce/s256-only 設計判断
+  // 制約 session/pkce/method-without-challenge: code_challenge が無いのに code_challenge_method があるリクエストを拒否する
+  //   出典: rfc7636/code-challenge/required RFC 7636 4.3 (REQUIRED)
+  //   出典: saniwa/pkce/method-needs-challenge 設計判断
+  // 制約 session/pkce/challenge-required: PKCE を必須とするクライアントのリクエストに code_challenge が無ければ拒否し、必須でなければ PKCE なしで受け付ける
+  //   出典: rfc7636/code-challenge/missing-error RFC 7636 4.4.1 (MUST)
+  //   出典: rfc9700/pkce/public-clients-must RFC 9700 2.1.1 (MUST)
+  //   出典: rfc7636/compatibility/accept-non-pkce RFC 7636 5 (MAY)
+  pure def validatePkce(clientType: ClientType, challenge: Option_CodeChallenge, method: Option_ChallengeMethodParam, confidentialRequired: bool): Result_Option_Pkce_PkceError = match challenge {
+    | Option_CodeChallenge_Some(given) => match method {
+        | Option_ChallengeMethodParam_Some(named) => if ((named == "method_s256")) Result_Option_Pkce_PkceError_Ok(Option_Pkce_Some({ challenge: given, method: ChallengeMethod_S256 })) else Result_Option_Pkce_PkceError_Err(PkceError_UnsupportedMethod)
+        | Option_ChallengeMethodParam_None => Result_Option_Pkce_PkceError_Err(PkceError_UnsupportedMethod)
+      }
+    | Option_CodeChallenge_None => match method {
+        | Option_ChallengeMethodParam_Some(_) => Result_Option_Pkce_PkceError_Err(PkceError_MethodWithoutChallenge)
+        | Option_ChallengeMethodParam_None => if (pkceRequiredFor(clientType, confidentialRequired)) Result_Option_Pkce_PkceError_Err(PkceError_ChallengeRequired) else Result_Option_Pkce_PkceError_Ok(Option_Pkce_None)
+      }
+  }
   
   // prompt を空白区切りで分解し、未知の値があれば拒否する
   // Quint 向けの抽象で置換 (具体定義は DSL に保持)
@@ -439,7 +536,7 @@ module session {
   //   出典: oidc-core/authenticate/prompt-none-no-interaction OpenID Connect Core 1.0 3.1.2.3 (MUST NOT)
   //   出典: oidc-core/prompt-none/error-sentence OpenID Connect Core 1.0 3.1.2.1 (語なし)
   pure def authorize(req: AuthRequest, pending: PendingState, ctx: Context, now: int): Authorization = match nextOperation(req, pending, ctx, now) {
-    | Decision_Ready(account) => Authorization_Granted({ account: account, client: req.client, redirectUri: req.redirectUri, codeChallenge: req.codeChallenge, authTime: authTimeOf(ctx.session, account, now), expiresAt: (now + codeLifetime), state: CodeState_Issued })
+    | Decision_Ready(account) => Authorization_Granted({ account: account, client: req.client, redirectUri: req.redirectUri, pkce: req.pkce, authTime: authTimeOf(ctx.session, account, now), expiresAt: (now + codeLifetime), state: CodeState_Issued })
     | Decision_NeedsOperation(operation) => if (req.prompts.contains(Prompt_None)) Authorization_Rejected(Failure_Redirected(errorFor(operation))) else Authorization_Waiting(pending)
   }
   
@@ -452,19 +549,26 @@ module session {
   //   出典: rfc6749/error-response/invalid-request RFC 6749 4.1.2.1 (語なし)
   //   出典: oidc-core/auth-request/error-response OpenID Connect Core 1.0 3.1.2.2 (MUST)
   //   出典: saniwa/prompt/reject-unknown-value 設計判断
+  // 制約 session/start/pkce-rejected: PKCE のパラメーターが不正なら、invalid_request の失敗にする
+  //   出典: rfc7636/code-challenge/missing-error RFC 7636 4.4.1 (MUST)
+  //   出典: rfc7636/code-challenge-method/unsupported-error RFC 7636 4.4.1 (MUST)
+  //   出典: rfc6749/error-response/invalid-request RFC 6749 4.1.2.1 (語なし)
   // 制約 session/start/authorization-outcome: 認可の結果を、リクエストの状態に対応づける
   //   出典: saniwa/request/authorization-outcome 設計判断
-  pure def startRequest(params: StartParams, ctx: Context, now: int, codeId: CodeId): Started = match checkDestination(params.client, params.redirectUri) {
-    | Option_NoRedirectReason_Some(reason) => { request: { browser: params.browser, client: params.client, redirectUri: params.redirectUri, prompts: Set(), maxAge: params.maxAge, idTokenHint: params.idTokenHint, codeChallenge: params.codeChallenge, state: RequestState_Failed(Failure_NotRedirected(reason)) }, code: Option_Code_None }
+  pure def startRequest(params: StartParams, ctx: Context, now: int, codeId: CodeId, confidentialPkceRequired: bool): Started = match checkDestination(params.client, params.redirectUri) {
+    | Option_NoRedirectReason_Some(reason) => { request: { browser: params.browser, client: params.client, redirectUri: params.redirectUri, prompts: Set(), maxAge: params.maxAge, idTokenHint: params.idTokenHint, codeChallenge: params.codeChallenge, codeChallengeMethod: params.codeChallengeMethod, pkce: Option_Pkce_None, state: RequestState_Failed(Failure_NotRedirected(reason)) }, code: Option_Code_None }
     | Option_NoRedirectReason_None => match parsePrompt(params.prompt) {
-        | Result_Set_Prompt_PromptError_Err(_) => { request: { browser: params.browser, client: params.client, redirectUri: params.redirectUri, prompts: Set(), maxAge: params.maxAge, idTokenHint: params.idTokenHint, codeChallenge: params.codeChallenge, state: RequestState_Failed(Failure_Redirected(RedirectError_InvalidRequest)) }, code: Option_Code_None }
-        | Result_Set_Prompt_PromptError_Ok(prompts) => if (hasPromptConflict(prompts)) { request: { browser: params.browser, client: params.client, redirectUri: params.redirectUri, prompts: prompts, maxAge: params.maxAge, idTokenHint: params.idTokenHint, codeChallenge: params.codeChallenge, state: RequestState_Failed(Failure_Redirected(RedirectError_InvalidRequest)) }, code: Option_Code_None } else {
-            val base = { browser: params.browser, client: params.client, redirectUri: params.redirectUri, prompts: prompts, maxAge: params.maxAge, idTokenHint: params.idTokenHint, codeChallenge: params.codeChallenge, state: RequestState_Pending(initialPending) }
-            match authorize(base, initialPending, ctx, now) {
-              | Authorization_Waiting(pending) => { request: base.with("state", RequestState_Pending(pending)), code: Option_Code_None }
-              | Authorization_Granted(code) => { request: base.with("state", RequestState_Issued(codeId)), code: Option_Code_Some(code) }
-              | Authorization_Rejected(failure) => { request: base.with("state", RequestState_Failed(failure)), code: Option_Code_None }
-            }
+        | Result_Set_Prompt_PromptError_Err(_) => { request: { browser: params.browser, client: params.client, redirectUri: params.redirectUri, prompts: Set(), maxAge: params.maxAge, idTokenHint: params.idTokenHint, codeChallenge: params.codeChallenge, codeChallengeMethod: params.codeChallengeMethod, pkce: Option_Pkce_None, state: RequestState_Failed(Failure_Redirected(RedirectError_InvalidRequest)) }, code: Option_Code_None }
+        | Result_Set_Prompt_PromptError_Ok(prompts) => if (hasPromptConflict(prompts)) { request: { browser: params.browser, client: params.client, redirectUri: params.redirectUri, prompts: prompts, maxAge: params.maxAge, idTokenHint: params.idTokenHint, codeChallenge: params.codeChallenge, codeChallengeMethod: params.codeChallengeMethod, pkce: Option_Pkce_None, state: RequestState_Failed(Failure_Redirected(RedirectError_InvalidRequest)) }, code: Option_Code_None } else match validatePkce(registeredClients.get(params.client).clientType, params.codeChallenge, params.codeChallengeMethod, confidentialPkceRequired) {
+            | Result_Option_Pkce_PkceError_Err(_) => { request: { browser: params.browser, client: params.client, redirectUri: params.redirectUri, prompts: prompts, maxAge: params.maxAge, idTokenHint: params.idTokenHint, codeChallenge: params.codeChallenge, codeChallengeMethod: params.codeChallengeMethod, pkce: Option_Pkce_None, state: RequestState_Failed(Failure_Redirected(RedirectError_InvalidRequest)) }, code: Option_Code_None }
+            | Result_Option_Pkce_PkceError_Ok(pkce) => {
+                val base = { browser: params.browser, client: params.client, redirectUri: params.redirectUri, prompts: prompts, maxAge: params.maxAge, idTokenHint: params.idTokenHint, codeChallenge: params.codeChallenge, codeChallengeMethod: params.codeChallengeMethod, pkce: pkce, state: RequestState_Pending(initialPending) }
+                match authorize(base, initialPending, ctx, now) {
+                  | Authorization_Waiting(pending) => { request: base.with("state", RequestState_Pending(pending)), code: Option_Code_None }
+                  | Authorization_Granted(code) => { request: base.with("state", RequestState_Issued(codeId)), code: Option_Code_Some(code) }
+                  | Authorization_Rejected(failure) => { request: base.with("state", RequestState_Failed(failure)), code: Option_Code_None }
+                }
+              }
           }
       }
   }
@@ -630,13 +734,69 @@ module session {
   //   出典: oidc-core/token-request/code-valid OpenID Connect Core 1.0 3.1.3.2 (語なし)
   pure def replayDetected(code: Code): bool = isUsed(code)
   
-  // 交換の client_id がコードに束縛した値と一致するか判定する
-  // 制約 session/exchange/client-id-match: 交換の client_id は、コードの発行先の値と一致する
+  // 提示された認証方法に対応する、登録の認証方法を返す
+  // 制約 session/client-auth/presented-method-registered-form: 提示された認証方法を、同じ名前の登録の認証方法に対応づける
+  //   出典: oidc-core/client-auth/client-secret-basic OpenID Connect Core 1.0 9 (語なし)
+  //   出典: oidc-core/client-auth/client-secret-post OpenID Connect Core 1.0 9 (語なし)
+  //   出典: oidc-core/client-auth/client-secret-jwt OpenID Connect Core 1.0 9 (語なし)
+  //   出典: oidc-core/client-auth/private-key-jwt OpenID Connect Core 1.0 9 (語なし)
+  //   出典: rfc6749/client-password/basic-support RFC 6749 2.3.1 (MUST)
+  pure def registeredFor(presented: PresentedMethod): ClientAuthMethod = match presented {
+    | PresentedMethod_ClientSecretBasic => ClientAuthMethod_ClientSecretBasic
+    | PresentedMethod_ClientSecretPost => ClientAuthMethod_ClientSecretPost
+    | PresentedMethod_ClientSecretJwt => ClientAuthMethod_ClientSecretJwt
+    | PresentedMethod_PrivateKeyJwt => ClientAuthMethod_PrivateKeyJwt
+  }
+  
+  // 提示された認証方法が、クライアントの登録した認証方法と一致するか判定する
+  // 制約 session/client-auth/method-matches-registration: 提示した認証方法は、クライアントが登録した認証方法と一致する。一致しなければクライアント認証に失敗する (invalid_client)
+  //   出典: oidc-core/token-request/client-must-authenticate OpenID Connect Core 1.0 3.1.3.1 (MUST)
+  //   出典: rfc6749/token-error/invalid-client RFC 6749 5.2 (語なし)
+  pure def presentedMatches(registered: ClientAuthMethod, presented: PresentedMethod): bool = (registered == registeredFor(presented))
+  
+  // クライアント認証の提示と、外部関数の照合の結果から、認証済みのクライアント、認証していない公開クライアントの識別、失敗のどれかを返す。失敗は invalid_client に当たり、コードの誤りの invalid_grant (ExchangeError) とは別の型で表す
+  // 制約 session/client-auth/unknown-client: 登録されていない client_id は、クライアント認証に失敗する (invalid_client)
+  //   出典: rfc6749/token-error/invalid-client RFC 6749 5.2 (語なし)
+  // 制約 session/client-auth/multiple-methods: 1つのリクエストで複数の認証方法が提示されたら、クライアント認証に失敗する (invalid_client)
+  //   出典: rfc6749/client-auth/one-method RFC 6749 2.3 (MUST NOT)
+  //   出典: rfc6749/token-error/invalid-client RFC 6749 5.2 (語なし)
+  // 制約 session/client-auth/confidential-requires-credentials: 公開クライアントは client_id の提示だけで識別し、認証されたとは扱わない。機密クライアントは認証情報なしでは認証に失敗する (invalid_client)
+  //   出典: rfc6749/token-request/require-client-auth RFC 6749 4.1.3 (語なし)
+  //   出典: rfc6749/client-auth/public-no-rely RFC 6749 2.3 (MUST NOT)
+  //   出典: rfc6749/token-error/invalid-client RFC 6749 5.2 (語なし)
+  //   出典: rfc6749/token-endpoint/client-authenticate RFC 6749 3.2.1 (MUST)
+  //   出典: rfc9700/client-auth/enforce RFC 9700 2.5 (SHOULD)
+  // 制約 session/client-auth/credential-verified: 認証情報の照合に成功したときだけ、クライアントを認証済みとする。失敗したらクライアント認証に失敗する (invalid_client)
+  //   出典: rfc6749/token-request/authenticate-client RFC 6749 4.1.3 (語なし)
+  //   出典: oidc-core/token-request/client-auth OpenID Connect Core 1.0 3.1.3.2 (語なし)
+  //   出典: rfc6749/token-error/invalid-client RFC 6749 5.2 (語なし)
+  //   出典: saniwa/model/credential-verdict-from-environment 設計判断
+  pure def authenticateClient(client: ClientId, presentation: Presentation): Result_ClientIdentity_ClientAuthError = if (not(registeredClients.keys().contains(client))) Result_ClientIdentity_ClientAuthError_Err(ClientAuthError_UnknownClient) else match presentation {
+    | Presentation_Multiple => Result_ClientIdentity_ClientAuthError_Err(ClientAuthError_MultipleMethods)
+    | Presentation_Absent => if ((registeredClients.get(client).clientType == ClientType_Public)) Result_ClientIdentity_ClientAuthError_Ok(ClientIdentity_Identified(client)) else Result_ClientIdentity_ClientAuthError_Err(ClientAuthError_CredentialsMissing)
+    | Presentation_Single(presented) => if (presentedMatches(effectiveAuthMethod(registeredClients.get(client).tokenEndpointAuthMethod), presented.method)) if ((presented.check == CredentialCheck_Verified)) Result_ClientIdentity_ClientAuthError_Ok(ClientIdentity_Authenticated({ client: client, method: presented.method })) else Result_ClientIdentity_ClientAuthError_Err(ClientAuthError_CredentialRejected) else Result_ClientIdentity_ClientAuthError_Err(ClientAuthError_MethodMismatch)
+  }
+  
+  // 認証済みのクライアントか、認証していない公開クライアントの識別から、client_id を取り出す
+  pure def identityClient(identity: ClientIdentity): ClientId = match identity {
+    | ClientIdentity_Authenticated(authenticated) => authenticated.client
+    | ClientIdentity_Identified(claimed) => claimed
+  }
+  
+  // 交換したクライアントが、コードの発行先のクライアントと一致するか判定する
+  // 制約 session/exchange/client-id-match: コードは、認証済みのクライアントに発行されたものである
   //   出典: rfc6749/token-request/client-id-match RFC 6749 4.1.3 (語なし)
   //   出典: oidc-core/token-request/code-issued-to-client OpenID Connect Core 1.0 3.1.3.2 (語なし)
   //   出典: rfc6749/code/bound-to-client-and-redirect RFC 6749 4.1.2 (語なし)
   //   出典: rfc6749/token-error/invalid-grant RFC 6749 5.2 (語なし)
-  pure def clientMatches(code: Code, client: ClientId): bool = (code.client == client)
+  // 制約 session/exchange/public-client-id-match: コードは、公開クライアントが提示した client_id に発行されたものである
+  //   出典: rfc6749/token-request/client-id-match RFC 6749 4.1.3 (語なし)
+  //   出典: rfc6749/code/bound-to-client-and-redirect RFC 6749 4.1.2 (語なし)
+  //   出典: rfc6749/token-error/invalid-grant RFC 6749 5.2 (語なし)
+  pure def clientMatches(code: Code, identity: ClientIdentity): bool = match identity {
+    | ClientIdentity_Authenticated(authenticated) => (code.client == authenticated.client)
+    | ClientIdentity_Identified(claimed) => (code.client == claimed)
+  }
   
   // 交換の redirect_uri がコードに束縛した値と完全一致するか判定する
   // 制約 session/exchange/redirect-uri-match: 交換の redirect_uri は、認可リクエストの値と一致する
@@ -646,12 +806,34 @@ module session {
   //   出典: rfc6749/token-error/invalid-grant RFC 6749 5.2 (語なし)
   pure def redirectMatches(code: Code, uri: RedirectUri): bool = uriExactMatch(code.redirectUri, uri)
   
-  // code_verifier から計算した S256 の code_challenge が、コードに束縛した値と一致するか判定する
+  // コードが code_challenge を持つとき、code_verifier から計算した S256 の code_challenge が、保持した値と一致するか判定する。code_challenge を持たないコードは照合する値が無く、真を返す
+  // 制約 session/exchange/no-challenge-nothing-to-verify: code_challenge を持たないコードは、照合する値が無い。code_verifier の扱いは noDowngrade が決める
+  //   出典: saniwa/request/authorization-outcome 設計判断
+  // 制約 session/exchange/verifier-required: code_challenge を持つコードの交換で code_verifier が無ければ、invalid_grant を返す
+  //   出典: rfc7636/verify/invalid-grant RFC 7636 4.6 (MUST)
+  //   出典: saniwa/pkce/missing-verifier-rejected 設計判断
   // 制約 session/exchange/verifier-match: code_verifier から計算した code_challenge が、保持した値と一致しなければ invalid_grant を返す
   //   出典: rfc7636/verify/invalid-grant RFC 7636 4.6 (MUST)
   //   出典: rfc7636/verify/continue RFC 7636 4.6 (MUST)
   //   出典: rfc7636/s256/definition RFC 7636 4.2 (語なし)
-  pure def verifierMatches(code: Code, verifier: CodeVerifier): bool = (s256Challenge(verifier) == code.codeChallenge)
+  pure def verifierMatches(code: Code, verifier: Option_CodeVerifier): bool = match code.pkce {
+    | Option_Pkce_Some(pkce) => match verifier {
+        | Option_CodeVerifier_Some(presented) => (s256Challenge(presented) == pkce.challenge)
+        | Option_CodeVerifier_None => false
+      }
+    | Option_Pkce_None => true
+  }
+  
+  // code_challenge を持たないコードの交換に code_verifier が含まれていないか判定する。含まれていれば PKCE のダウングレード攻撃の疑いとして拒否する
+  // 制約 session/exchange/downgrade-challenge-present: code_challenge を持つコードは、ダウングレードの検査の対象にならない。code_verifier の照合は verifierMatches が扱う
+  //   出典: saniwa/request/authorization-outcome 設計判断
+  // 制約 session/exchange/no-verifier-without-challenge: code_challenge を持たないコードの交換に code_verifier が含まれていれば、拒否する
+  //   出典: rfc9700/pkce/downgrade-mitigation RFC 9700 2.1.1 (MUST)
+  //   出典: rfc9700/pkce/downgrade-reject RFC 9700 4.8.2 (MUST)
+  pure def noDowngrade(code: Code, verifier: Option_CodeVerifier): bool = match code.pkce {
+    | Option_Pkce_Some(_) => true
+    | Option_Pkce_None => (verifier == Option_CodeVerifier_None)
+  }
   
   // コードが有効期限内か判定する
   // 制約 session/exchange/not-expired: 有効期限を過ぎた認可コードは交換できない
@@ -661,16 +843,19 @@ module session {
   //   出典: rfc6749/token-error/invalid-grant RFC 6749 5.2 (語なし)
   pure def notExpired(code: Code, now: int): bool = (now < code.expiresAt)
   
-  // コードを交換する。束縛した値がすべて一致したときだけ成功し、使用済みコードの再提示は拒否する
-  pure def exchangeCode(code: Code, input: ExchangeInput, now: int, tokenId: TokenId, codeId: CodeId): Result_Granted_ExchangeError = if (replayDetected(code)) Result_Granted_ExchangeError_Err(ExchangeError_CodeReplayed) else if ((((clientMatches(code, input.client) and redirectMatches(code, input.redirectUri)) and verifierMatches(code, input.verifier)) and notExpired(code, now))) Result_Granted_ExchangeError_Ok({ code: code.with("state", CodeState_Used(tokenId)), token: { code: codeId, account: code.account, client: code.client, state: TokenState_Active } }) else Result_Granted_ExchangeError_Err(ExchangeError_InvalidGrant)
+  // クライアント認証を済ませたクライアントのコードの交換を判定する。束縛した値がすべて一致したときだけ成功し、使用済みコードの再提示は拒否する
+  pure def exchangeCode(code: Code, input: ExchangeInput, identity: ClientIdentity, now: int, tokenId: TokenId, codeId: CodeId): Result_Granted_ExchangeError = if (replayDetected(code)) Result_Granted_ExchangeError_Err(ExchangeError_CodeReplayed) else if (((((clientMatches(code, identity) and redirectMatches(code, input.redirectUri)) and noDowngrade(code, input.verifier)) and verifierMatches(code, input.verifier)) and notExpired(code, now))) Result_Granted_ExchangeError_Ok({ code: code.with("state", CodeState_Used(tokenId)), token: { code: codeId, account: code.account, client: code.client, state: TokenState_Active } }) else Result_Granted_ExchangeError_Err(ExchangeError_InvalidGrant)
   
   // コードから発行したトークンをすべて失効させる
   // 制約 session/code/revoke-tokens: 再提示されたコードから発行したトークンを失効させる
   //   出典: rfc6749/code/revoke-tokens-on-reuse RFC 6749 4.1.2 (SHOULD)
   pure def revokeTokensOf(tokens: (TokenId -> Token), codeId: CodeId): (TokenId -> Token) = tokens.keys().mapBy(tokenId => if ((tokens.get(tokenId).code == codeId)) tokens.get(tokenId).with("state", TokenState_Revoked) else tokens.get(tokenId))
   
-  // コードの交換の成功を検査用の履歴として記録する
-  pure def grantOf(codeId: CodeId, input: ExchangeInput, tokenId: TokenId, now: int): Grant = { code: codeId, token: tokenId, client: input.client, redirectUri: input.redirectUri, verifier: input.verifier, at: now }
+  // コードの交換の成功を検査用の履歴として記録する。提示された認証情報と照合の結果も、そのまま記録する
+  pure def grantOf(codeId: CodeId, input: ExchangeInput, client: ClientId, presentation: Presentation, tokenId: TokenId, now: int): Grant = { code: codeId, token: tokenId, client: client, redirectUri: input.redirectUri, verifier: input.verifier, presentation: presentation, at: now }
+  
+  // クライアント認証の失敗を検査用の履歴として記録する。失敗したときのコードの状態も記録する
+  pure def rejectionOf(codeId: CodeId, client: ClientId, code: Code): Rejection = { code: codeId, client: client, codeState: code.state }
   
   var accounts: Set[AccountId]
   var sessions: (BrowserId -> (AccountId -> int))
@@ -684,13 +869,14 @@ module session {
   var issuances: Set[Issuance]
   var grants: Set[Grant]
   var replayed: Set[CodeId]
+  var lastRejection: Option_Rejection
   
   action init = {
     nondet scenario = scenarioChoices.oneOf()
     all {
       accounts' = if ((scenario >= 2)) Set("a1", "a2") else Set("a1"),
       sessions' = browserIds.mapBy(browser => if (((browser == "b1") and (scenario >= 1))) if ((scenario == 2)) Map(("a1", 0), ("a2", 0)) else Map(("a1", 0)) else Map()),
-      consents' = if ((scenario == 1)) Set({ account: "a1", client: "c1" }) else if ((scenario == 2)) Set({ account: "a1", client: "c1" }, { account: "a2", client: "c1" }) else if ((scenario == 4)) Set({ account: "a1", client: "c1" }, { account: "a1", client: "c3" }, { account: "a1", client: "c4" }) else Set(),
+      consents' = if ((scenario == 1)) Set({ account: "a1", client: "c1" }) else if ((scenario == 2)) Set({ account: "a1", client: "c1" }, { account: "a2", client: "c1" }) else if ((scenario == 4)) Set({ account: "a1", client: "c1" }, { account: "a1", client: "c3" }, { account: "a1", client: "c4" }) else if ((scenario == 5)) Set({ account: "a1", client: "c1" }, { account: "a1", client: "c2" }, { account: "a1", client: "c4" }) else Set(),
       requests' = Map(),
       codes' = Map(),
       tokens' = Map(),
@@ -700,6 +886,7 @@ module session {
       issuances' = Set(),
       grants' = Set(),
       replayed' = Set(),
+      lastRejection' = Option_Rejection_None,
     }
   }
   
@@ -719,6 +906,7 @@ module session {
       issuances' = issuances,
       grants' = grants,
       replayed' = replayed,
+      lastRejection' = lastRejection,
     }
   }
   
@@ -732,10 +920,12 @@ module session {
     nondet maxAge = maxAgeChoices.oneOf()
     nondet hint = hintChoices.oneOf()
     nondet verifier = verifierChoices.oneOf()
+    nondet challengeProvided = challengeProvidedChoices.oneOf()
+    nondet challengeMethod = challengeMethodChoices.oneOf()
     val challenge = s256Challenge(verifier)
     nondet codeId = codeIds.oneOf()
     val ctx = { accounts: accounts, session: sessions.get(browser), consents: consents }
-    val started = startRequest({ browser: browser, client: client, redirectUri: uri, prompt: raw, maxAge: maxAge, idTokenHint: hint, codeChallenge: challenge }, ctx, clock, codeId)
+    val started = startRequest({ browser: browser, client: client, redirectUri: uri, prompt: raw, maxAge: maxAge, idTokenHint: hint, codeChallenge: if (challengeProvided) Option_CodeChallenge_Some(challenge) else Option_CodeChallenge_None, codeChallengeMethod: challengeMethod }, ctx, clock, codeId, confidentialPkceRequired)
     all {
       requests' = requests.put(rid, started.request),
       match started.code {
@@ -752,6 +942,7 @@ module session {
           cancellations' = cancellations,
           grants' = grants,
           replayed' = replayed,
+          lastRejection' = lastRejection,
         }
         | Option_Code_None => all {
           accounts' = accounts,
@@ -765,6 +956,7 @@ module session {
           issuances' = issuances,
           grants' = grants,
           replayed' = replayed,
+          lastRejection' = lastRejection,
         }
       },
     }
@@ -792,6 +984,7 @@ module session {
           issuances' = issuances,
           grants' = grants,
           replayed' = replayed,
+          lastRejection' = lastRejection,
         }
         | Result_Advance_Refusal_Err(_) => all {
           false,
@@ -807,6 +1000,7 @@ module session {
           issuances' = issuances,
           grants' = grants,
           replayed' = replayed,
+          lastRejection' = lastRejection,
         }
       },
     }
@@ -834,6 +1028,7 @@ module session {
           issuances' = issuances,
           grants' = grants,
           replayed' = replayed,
+          lastRejection' = lastRejection,
         }
         | Result_Advance_Refusal_Err(_) => all {
           false,
@@ -849,6 +1044,7 @@ module session {
           issuances' = issuances,
           grants' = grants,
           replayed' = replayed,
+          lastRejection' = lastRejection,
         }
       },
     }
@@ -875,6 +1071,7 @@ module session {
           issuances' = issuances,
           grants' = grants,
           replayed' = replayed,
+          lastRejection' = lastRejection,
         }
         | Result_Advance_Refusal_Err(_) => all {
           false,
@@ -890,6 +1087,7 @@ module session {
           issuances' = issuances,
           grants' = grants,
           replayed' = replayed,
+          lastRejection' = lastRejection,
         }
       },
     }
@@ -917,6 +1115,7 @@ module session {
           issuances' = issuances,
           grants' = grants,
           replayed' = replayed,
+          lastRejection' = lastRejection,
         }
         | Result_Advance_Refusal_Err(_) => all {
           false,
@@ -932,6 +1131,7 @@ module session {
           issuances' = issuances,
           grants' = grants,
           replayed' = replayed,
+          lastRejection' = lastRejection,
         }
       },
     }
@@ -957,6 +1157,7 @@ module session {
           issuances' = issuances,
           grants' = grants,
           replayed' = replayed,
+          lastRejection' = lastRejection,
         }
         | Result_AuthRequest_Refusal_Err(_) => all {
           false,
@@ -972,6 +1173,7 @@ module session {
           issuances' = issuances,
           grants' = grants,
           replayed' = replayed,
+          lastRejection' = lastRejection,
         }
       },
     }
@@ -1001,6 +1203,7 @@ module session {
               cancellations' = cancellations,
               grants' = grants,
               replayed' = replayed,
+              lastRejection' = lastRejection,
             }
             | Option_Code_None => all {
               false,
@@ -1016,6 +1219,7 @@ module session {
               issuances' = issuances,
               grants' = grants,
               replayed' = replayed,
+              lastRejection' = lastRejection,
             }
           },
         }
@@ -1033,6 +1237,7 @@ module session {
           issuances' = issuances,
           grants' = grants,
           replayed' = replayed,
+          lastRejection' = lastRejection,
         }
       },
     }
@@ -1056,63 +1261,88 @@ module session {
       issuances' = issuances,
       grants' = grants,
       replayed' = replayed,
+      lastRejection' = lastRejection,
     }
   }
   
-  // クライアントがコードを交換する。束縛した値と一致しない値と、使用済みコードの再提示を含む
+  // クライアントがクライアント認証を提示してコードを交換する。認証の失敗、束縛した値と一致しない値、使用済みコードの再提示、code_verifier の欠落を含む
   action exchangeAction = {
     nondet codeId = codes.keys().oneOf()
     nondet client = clientCandidates.oneOf()
     nondet uri = uriChoices.oneOf()
     nondet verifier = verifierChoices.oneOf()
+    nondet verifierGiven = verifierGivenChoices.oneOf()
+    nondet presentation = presentationChoices.oneOf()
     nondet tokenId = tokenIds.oneOf()
     val code = codes.get(codeId)
-    val input = { client: client, redirectUri: uri, verifier: verifier }
+    val input = { redirectUri: uri, verifier: if (verifierGiven) Option_CodeVerifier_Some(verifier) else Option_CodeVerifier_None }
     all {
-      replayed' = if (isUsed(code)) replayed.union(Set(codeId)) else replayed,
-      match exchangeCode(code, input, clock, tokenId, codeId) {
-        | Result_Granted_ExchangeError_Ok(granted) => all {
-          not(tokens.keys().contains(tokenId)),
-          codes' = codes.put(codeId, granted.code),
-          tokens' = tokens.put(tokenId, granted.token),
-          grants' = grants.union(Set(grantOf(codeId, input, tokenId, clock))),
+      match authenticateClient(client, presentation) {
+        | Result_ClientIdentity_ClientAuthError_Err(_) => all {
+          lastRejection' = Option_Rejection_Some(rejectionOf(codeId, client, code)),
           accounts' = accounts,
           sessions' = sessions,
           consents' = consents,
           requests' = requests,
+          codes' = codes,
+          tokens' = tokens,
           clock' = clock,
           events' = events,
           cancellations' = cancellations,
           issuances' = issuances,
+          grants' = grants,
+          replayed' = replayed,
         }
-        | Result_Granted_ExchangeError_Err(failure) => all {
-          match failure {
-            | ExchangeError_InvalidGrant => all {
-              false,
+        | Result_ClientIdentity_ClientAuthError_Ok(identity) => all {
+          replayed' = if (isUsed(code)) replayed.union(Set(codeId)) else replayed,
+          match exchangeCode(code, input, identity, clock, tokenId, codeId) {
+            | Result_Granted_ExchangeError_Ok(granted) => all {
+              not(tokens.keys().contains(tokenId)),
+              codes' = codes.put(codeId, granted.code),
+              tokens' = tokens.put(tokenId, granted.token),
+              grants' = grants.union(Set(grantOf(codeId, input, identityClient(identity), presentation, tokenId, clock))),
               accounts' = accounts,
               sessions' = sessions,
               consents' = consents,
               requests' = requests,
-              codes' = codes,
-              tokens' = tokens,
               clock' = clock,
               events' = events,
               cancellations' = cancellations,
               issuances' = issuances,
-              grants' = grants,
+              lastRejection' = lastRejection,
             }
-            | ExchangeError_CodeReplayed => all {
-              tokens' = revokeTokensOf(tokens, codeId),
-              accounts' = accounts,
-              sessions' = sessions,
-              consents' = consents,
-              requests' = requests,
-              codes' = codes,
-              clock' = clock,
-              events' = events,
-              cancellations' = cancellations,
-              issuances' = issuances,
-              grants' = grants,
+            | Result_Granted_ExchangeError_Err(failure) => all {
+              match failure {
+                | ExchangeError_InvalidGrant => all {
+                  false,
+                  accounts' = accounts,
+                  sessions' = sessions,
+                  consents' = consents,
+                  requests' = requests,
+                  codes' = codes,
+                  tokens' = tokens,
+                  clock' = clock,
+                  events' = events,
+                  cancellations' = cancellations,
+                  issuances' = issuances,
+                  grants' = grants,
+                  lastRejection' = lastRejection,
+                }
+                | ExchangeError_CodeReplayed => all {
+                  tokens' = revokeTokensOf(tokens, codeId),
+                  accounts' = accounts,
+                  sessions' = sessions,
+                  consents' = consents,
+                  requests' = requests,
+                  codes' = codes,
+                  clock' = clock,
+                  events' = events,
+                  cancellations' = cancellations,
+                  issuances' = issuances,
+                  grants' = grants,
+                  lastRejection' = lastRejection,
+                }
+              },
             }
           },
         }
@@ -1216,7 +1446,13 @@ module session {
   //   出典: rfc6749/code/expire-shortly RFC 6749 4.1.2 (MUST)
   //   出典: rfc6749/token-request/code-valid RFC 6749 4.1.3 (語なし)
   //   出典: oidc-core/token-request/code-valid OpenID Connect Core 1.0 3.1.3.2 (語なし)
-  val exchangeBound = grants.forall(grant => ((((grant.client == codes.get(grant.code).client) and (grant.redirectUri == codes.get(grant.code).redirectUri)) and (s256Challenge(grant.verifier) == codes.get(grant.code).codeChallenge)) and (grant.at < codes.get(grant.code).expiresAt)))
+  val exchangeBound = grants.forall(grant => ((((grant.client == codes.get(grant.code).client) and (grant.redirectUri == codes.get(grant.code).redirectUri)) and (match codes.get(grant.code).pkce {
+    | Option_Pkce_Some(pkce) => match grant.verifier {
+        | Option_CodeVerifier_Some(presented) => (s256Challenge(presented) == pkce.challenge)
+        | Option_CodeVerifier_None => false
+      }
+    | Option_Pkce_None => true
+  })) and (grant.at < codes.get(grant.code).expiresAt)))
   
   // 制約 session/invariant/max-age-zero-authenticated: max_age=0 のとき、そのリクエスト内の認証なしにコードを発行しない
   //   出典: oidc-core/max-age/zero-is-login OpenID Connect Core 1.0 3.1.2.1 (語なし)
@@ -1302,6 +1538,82 @@ module session {
     | Result_UriParts_UriError_Err(_) => true
   })))
   
+  // 制約 session/invariant/confidential-authenticated: 機密クライアントに発行したトークンは、そのクライアントが登録した認証方法で、1つだけ提示した認証情報の照合の成功に基づく。公開クライアントに発行したトークンは、認証情報の提示に基づかず、client_id の提示だけで識別している
+  //   出典: rfc6749/token-request/require-client-auth RFC 6749 4.1.3 (語なし)
+  //   出典: rfc6749/token-request/authenticate-client RFC 6749 4.1.3 (語なし)
+  //   出典: oidc-core/token-request/client-auth OpenID Connect Core 1.0 3.1.3.2 (語なし)
+  //   出典: oidc-core/token-request/client-must-authenticate OpenID Connect Core 1.0 3.1.3.1 (MUST)
+  //   出典: rfc6749/client-auth/one-method RFC 6749 2.3 (MUST NOT)
+  //   出典: rfc6749/token-endpoint/client-authenticate RFC 6749 3.2.1 (MUST)
+  //   出典: rfc9700/client-auth/enforce RFC 9700 2.5 (SHOULD)
+  //   出典: rfc6749/token-request/client-id-match RFC 6749 4.1.3 (語なし)
+  //   出典: rfc6749/client-auth/public-no-rely RFC 6749 2.3 (MUST NOT)
+  val confidentialAuthenticated = tokens.keys().forall(tokenId => grants.exists(grant => ((((grant.token == tokenId) and (grant.code == tokens.get(tokenId).code)) and (grant.client == tokens.get(tokenId).client)) and (match grant.presentation {
+    | Presentation_Absent => (registeredClients.get(tokens.get(tokenId).client).clientType == ClientType_Public)
+    | Presentation_Multiple => false
+    | Presentation_Single(presented) => (((registeredClients.get(tokens.get(tokenId).client).clientType == ClientType_Confidential) and (presented.check == CredentialCheck_Verified)) and (((((presented.method == PresentedMethod_ClientSecretBasic) and (effectiveAuthMethod(registeredClients.get(tokens.get(tokenId).client).tokenEndpointAuthMethod) == ClientAuthMethod_ClientSecretBasic)) or ((presented.method == PresentedMethod_ClientSecretPost) and (effectiveAuthMethod(registeredClients.get(tokens.get(tokenId).client).tokenEndpointAuthMethod) == ClientAuthMethod_ClientSecretPost))) or ((presented.method == PresentedMethod_ClientSecretJwt) and (effectiveAuthMethod(registeredClients.get(tokens.get(tokenId).client).tokenEndpointAuthMethod) == ClientAuthMethod_ClientSecretJwt))) or ((presented.method == PresentedMethod_PrivateKeyJwt) and (effectiveAuthMethod(registeredClients.get(tokens.get(tokenId).client).tokenEndpointAuthMethod) == ClientAuthMethod_PrivateKeyJwt))))
+  }))))
+  
+  // 制約 session/invariant/auth-failure-keeps-state: コードを使用済みにするのは交換の成功だけで、トークンを失効させるのは、クライアント認証を通過した使用済みコードの再提示だけである。クライアント認証の失敗は、コードとトークンの状態を変えない
+  //   出典: saniwa/exchange/authenticate-before-code 設計判断
+  //   出典: rfc6749/token-request/authenticate-client RFC 6749 4.1.3 (語なし)
+  //   出典: oidc-core/token-request/client-auth OpenID Connect Core 1.0 3.1.3.2 (語なし)
+  //   出典: rfc6749/code/reuse-denied RFC 6749 4.1.2 (MUST)
+  //   出典: rfc6749/code/revoke-tokens-on-reuse RFC 6749 4.1.2 (SHOULD)
+  //   出典: saniwa/exchange/foreign-code 設計判断
+  val authFailureKeepsState = (codes.keys().forall(codeId => match codes.get(codeId).state {
+    | CodeState_Issued => true
+    | CodeState_Used(tokenId) => grants.exists(grant => ((grant.code == codeId) and (grant.token == tokenId)))
+  }) and tokens.keys().forall(tokenId => ((tokens.get(tokenId).state == TokenState_Revoked) implies replayed.contains(tokens.get(tokenId).code))))
+  
+  // 制約 session/invariant/public-client-pkce-verified: 公開クライアントに発行したトークンは、すべて PKCE の検証を経ている。コードが code_challenge を持ち、交換が code_verifier を提示し、その S256 が一致する
+  //   出典: rfc9700/pkce/public-clients-must RFC 9700 2.1.1 (MUST)
+  //   出典: rfc9700/pkce/server-support RFC 9700 2.1.1 (MUST)
+  //   出典: rfc7636/verify/invalid-grant RFC 7636 4.6 (MUST)
+  //   出典: rfc7636/code-challenge/missing-error RFC 7636 4.4.1 (MUST)
+  //   出典: rfc6749/token-request/client-id-match RFC 6749 4.1.3 (語なし)
+  val publicClientPkceVerified = tokens.keys().forall(tokenId => ((registeredClients.get(tokens.get(tokenId).client).clientType == ClientType_Public) implies grants.exists(grant => (((grant.token == tokenId) and (grant.code == tokens.get(tokenId).code)) and (match codes.get(grant.code).pkce {
+    | Option_Pkce_Some(pkce) => match grant.verifier {
+        | Option_CodeVerifier_Some(presented) => (s256Challenge(presented) == pkce.challenge)
+        | Option_CodeVerifier_None => false
+      }
+    | Option_Pkce_None => false
+  })))))
+  
+  // 制約 session/invariant/pkce-downgrade-rejected: code_challenge を持たないコードの交換に、code_verifier が提示されていない
+  //   出典: rfc9700/pkce/downgrade-mitigation RFC 9700 2.1.1 (MUST)
+  //   出典: rfc9700/pkce/downgrade-reject RFC 9700 4.8.2 (MUST)
+  val pkceDowngradeRejected = grants.forall(grant => match codes.get(grant.code).pkce {
+    | Option_Pkce_Some(_) => true
+    | Option_Pkce_None => (grant.verifier == Option_CodeVerifier_None)
+  })
+  
+  // 制約 session/invariant/pkce-method-s256-only: 受け付けたリクエストは、PKCE を使わないか、code_challenge と S256 の code_challenge_method を送っている。plain と未知の方法、省略 (既定は plain) と、code_challenge の無い code_challenge_method は受け付けない
+  //   出典: rfc7636/code-challenge-method/unsupported-error RFC 7636 4.4.1 (MUST)
+  //   出典: rfc7636/code-challenge-method/s256-mandatory RFC 7636 7.2 (語なし)
+  //   出典: rfc7636/code-challenge-method/plain-should-not RFC 7636 7.2 (SHOULD NOT)
+  //   出典: rfc7636/code-challenge-method/default RFC 7636 4.3 (OPTIONAL)
+  //   出典: rfc9700/pkce/server-support RFC 9700 2.1.1 (MUST)
+  //   出典: saniwa/pkce/s256-only 設計判断
+  //   出典: saniwa/pkce/method-needs-challenge 設計判断
+  val pkceMethodS256Only = requests.keys().forall(request => ((match requests.get(request).state {
+    | RequestState_Pending(_) => true
+    | RequestState_Issued(_) => true
+    | RequestState_Failed(_) => false
+  }) implies (((requests.get(request).codeChallenge == Option_CodeChallenge_None) and (requests.get(request).codeChallengeMethod == Option_ChallengeMethodParam_None)) or ((requests.get(request).codeChallenge != Option_CodeChallenge_None) and (requests.get(request).codeChallengeMethod == Option_ChallengeMethodParam_Some("method_s256"))))))
+  
+  // 制約 session/invariant/pkce-required-enforced: 受け付けたリクエストは、公開クライアントのとき、機密クライアントで PKCE を必須とする方針のとき、code_challenge を送っている。交換に成功したコードも、同じ場合に code_challenge を持つ
+  //   出典: rfc7636/code-challenge/missing-error RFC 7636 4.4.1 (MUST)
+  //   出典: rfc9700/pkce/public-clients-must RFC 9700 2.1.1 (MUST)
+  //   出典: rfc9700/pkce/confidential-recommended RFC 9700 2.1.1 (RECOMMENDED)
+  //   出典: rfc7636/compatibility/accept-non-pkce RFC 7636 5 (MAY)
+  //   出典: saniwa/pkce/confidential-default-required 設計判断
+  val pkceRequiredEnforced = (requests.keys().forall(request => ((match requests.get(request).state {
+    | RequestState_Pending(_) => true
+    | RequestState_Issued(_) => true
+    | RequestState_Failed(_) => false
+  }) implies (((registeredClients.get(requests.get(request).client).clientType == ClientType_Public) or confidentialPkceRequired) implies (requests.get(request).codeChallenge != Option_CodeChallenge_None)))) and grants.forall(grant => (((registeredClients.get(grant.client).clientType == ClientType_Public) or confidentialPkceRequired) implies (codes.get(grant.code).pkce != Option_Pkce_None))))
+  
   val allInvariants = and {
     consentRequired,
     loginPromptHonored,
@@ -1322,6 +1634,12 @@ module session {
     redirectUriAllowed,
     webSecureScheme,
     portVariesOnlyForNativeLoopback,
+    confidentialAuthenticated,
+    authFailureKeepsState,
+    publicClientPkceVerified,
+    pkceDowngradeRejected,
+    pkceMethodS256Only,
+    pkceRequiredEnforced,
   }
   
   // prompt=none でコードを発行できる
@@ -1471,4 +1789,39 @@ module session {
       }
     | Result_UriParts_UriError_Err(_) => false
   }))
+  
+  // 機密クライアントが認証して、コードの交換に成功する
+  val reachConfidentialExchange = grants.exists(grant => (registeredClients.get(grant.client).clientType == ClientType_Confidential))
+  
+  // 公開クライアントが client_id と PKCE の code_verifier を提示して、コードの交換に成功する
+  val reachPublicExchange = grants.exists(grant => (registeredClients.get(grant.client).clientType == ClientType_Public))
+  
+  // クライアント認証の失敗の後に、同じクライアントが正しい認証で、未使用だった同じコードの交換に成功する
+  val reachAuthRetry = match lastRejection {
+    | Option_Rejection_Some(rejection) => grants.exists(grant => (((rejection.code == grant.code) and (rejection.client == grant.client)) and (rejection.codeState == CodeState_Issued)))
+    | Option_Rejection_None => false
+  }
+  
+  // PKCE を使わない機密クライアントが、コードの交換に成功する
+  val reachConfidentialWithoutPkce = grants.exists(grant => ((registeredClients.get(grant.client).clientType == ClientType_Confidential) and (codes.get(grant.code).pkce == Option_Pkce_None)))
+  
+  // code_challenge_method が S256 ではないリクエストが、invalid_request で失敗する
+  val reachPkceMethodRejected = requests.keys().exists(request => ((requests.get(request).codeChallengeMethod == Option_ChallengeMethodParam_Some("method_plain")) and (match requests.get(request).state {
+    | RequestState_Pending(_) => false
+    | RequestState_Issued(_) => false
+    | RequestState_Failed(failure) => match failure {
+        | Failure_Redirected(error) => (error == RedirectError_InvalidRequest)
+        | Failure_NotRedirected(_) => false
+      }
+  })))
+  
+  // 公開クライアントの code_challenge の無いリクエストが、invalid_request で失敗する
+  val reachPkceMissingRejected = requests.keys().exists(request => (((registeredClients.keys().contains(requests.get(request).client) and (registeredClients.get(requests.get(request).client).clientType == ClientType_Public)) and (requests.get(request).codeChallenge == Option_CodeChallenge_None)) and (match requests.get(request).state {
+    | RequestState_Pending(_) => false
+    | RequestState_Issued(_) => false
+    | RequestState_Failed(failure) => match failure {
+        | Failure_Redirected(error) => (error == RedirectError_InvalidRequest)
+        | Failure_NotRedirected(_) => false
+      }
+  })))
 }

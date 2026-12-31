@@ -87,7 +87,9 @@ describe("max_age の判定: 次に必要な操作", () => {
       prompts,
       maxAge,
       idTokenHint: none,
-      codeChallenge: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
+      codeChallenge: some("E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"),
+      codeChallengeMethod: some("S256"),
+      pkce: some(record({ challenge: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM", method: tag("S256") })),
       state: withPayload("Pending", pending),
     });
   const pendingOf = (selected: Value, done: Value, authenticated: Value): Value => record({ selected, done, authenticated });
@@ -151,7 +153,9 @@ describe("max_age の判定: 認証の記録の作成", () => {
       prompts,
       maxAge: none,
       idTokenHint: none,
-      codeChallenge: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
+      codeChallenge: some("E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"),
+      codeChallengeMethod: some("S256"),
+      pkce: some(record({ challenge: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM", method: tag("S256") })),
       state: withPayload("Pending", pending),
     });
   const pendingOf = (selected: Value, done: Value, authenticated: Value): Value => record({ selected, done, authenticated });
@@ -193,7 +197,7 @@ describe("max_age の判定: 認証の記録の作成", () => {
 });
 
 describe("max_age の判定: 発行の履歴", () => {
-  const code = (account: string): Value => record({ account, client: "c1", redirectUri: "https://client.example/callback", codeChallenge: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM", authTime: 4, expiresAt: 9, state: tag("Issued") });
+  const code = (account: string): Value => record({ account, client: "c1", redirectUri: "https://client.example/callback", pkce: some(record({ challenge: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM", method: tag("S256") })), authTime: 4, expiresAt: 9, state: tag("Issued") });
   const issuanceFor = (authenticated: Value, account = a1): Value => evaluate("issuanceOf", ["q1", code(account), "k1", sessionOf([account, 4]), 5, authenticated]);
 
   it("リクエスト内の認証の時刻を、発行の履歴に記録する", () => {

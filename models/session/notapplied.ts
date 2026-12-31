@@ -15,36 +15,16 @@ export const notAppliedRequirements = [
     "SHOULD で OP が主体だが、TLS を使えないときの警告は、画面の表示であり、ヘッドレスなモデルの範囲外である。redirect_uri は型の制約で https だけに限る。",
   ),
   notApplied(
-    rq.rfcTokenClientAuth,
-    "クライアントが主体で、OP の動作ではない。モデルにクライアント認証が無い。",
-  ),
-  notApplied(
-    rq.coreTokenRequestClientAuth,
-    "RP が主体で、OP の動作ではない。モデルにクライアント認証が無い。",
-  ),
-  notApplied(
-    rq.rfcInvalidClient,
-    "invalid_client の定義であり、クライアント認証がモデルに無いため、このエラーを返す処理が無い。",
-  ),
-  notApplied(
     rq.rfcInvalidClient401May,
-    "MAY で、HTTP の応答がモデルに無いため、401 を返す処理が無い。",
+    "MAY で、HTTP の応答がモデルに無いため、401 を返す処理が無い。クライアント認証の失敗は ClientAuthError で表す。",
   ),
   notApplied(
     rq.coreTokenValidationRedirectUriOmitted,
     "MAY で、モデルの交換は redirect_uri を必ず持つため、未指定の場合を扱わない。",
   ),
   notApplied(
-    rq.pkceMethodDefault,
-    "OPTIONAL で RP が主体である。モデルは code_challenge_method を持たず、S256 だけを扱う。",
-  ),
-  notApplied(
-    rq.pkceChallengeRequired,
-    "RP が主体である。モデルの認可リクエストは code_challenge を必ず持つ。",
-  ),
-  notApplied(
     rq.pkceS256Required,
-    "RP が主体である。モデルのクライアントは S256 の code_challenge だけを送る。",
+    "RP が主体で、クライアントの義務である。認可サーバーの動作は、S256 以外の code_challenge_method を拒否する制約が扱う。",
   ),
   notApplied(
     rq.pkceVerifierEntropy,
@@ -73,5 +53,17 @@ export const notAppliedRequirements = [
   notApplied(
     rq.dcrWebNoLocalhost,
     "Implicit Grant を使う web クライアントに限る要求で、RP が主体である。モデルにグラント種別が無いため適用しない。web クライアントのホスト名の localhost は、設計判断により制限しない。",
+  ),
+  notApplied(
+    rq.rfcClientAuthAnyForm,
+    "MAY で認可サーバーが主体だが、モデルが扱う認証方法は OpenID Connect が定める5つに限る (設計判断 fiveAuthMethods)。他の形式の認証は受け付けない。",
+  ),
+  notApplied(
+    rq.rfcClientAuthPublicMay,
+    "MAY で認可サーバーが主体だが、saniwa は公開クライアントに認証方法を定めない (設計判断 publicClientsUseNone)。公開クライアントの認証方法は none に限る。",
+  ),
+  notApplied(
+    rq.dcrTokenEndpointAuthMethodExtensions,
+    "MAY で、拡張が他の認証方法を定めてよいという許可である。モデルの認証方法は5つに限る (設計判断 fiveAuthMethods)。",
   ),
 ] as const;

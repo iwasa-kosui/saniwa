@@ -72,4 +72,10 @@ export const reachesWithoutDepth: readonly string[] = [
   "reachSelectLoginConsent",
   "reachMaxAgeHint",
   "reachLoginHint",
+  "reachConfidentialExchange",
+  "reachPublicExchange",
+  "reachAuthRetry",
+  "reachConfidentialWithoutPkce",
+  "reachPkceMethodRejected",
+  "reachPkceMissingRejected",
 ];

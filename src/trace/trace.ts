@@ -6,12 +6,13 @@ import type { Module } from "../ir/ir.ts";
 import { Basis, Requirement } from "../ir/provenance.ts";
 import type { ConstraintKind, KeywordNotice } from "../ir/provenance.ts";
 
-export const traceFormat = "saniwa-trace/2";
+export const traceFormat = "saniwa-trace/3";
 
 export type MutantRef = { readonly name: string; readonly target: string; readonly summary: string };
 
 export type TraceBasis =
   | { readonly kind: "requirement"; readonly id: string; readonly treatment: "asRequired" | "stricter" | "partial"; readonly reason?: string }
+  | { readonly kind: "requirement"; readonly id: string; readonly treatment: "contract"; readonly clauses: readonly string[]; readonly reason: string }
   | { readonly kind: "decision"; readonly id: string };
 
 export type TraceRule = {
@@ -117,9 +118,14 @@ const sorted = (items: readonly string[]): readonly string[] => [...new Set(item
 const basisOf = (basis: Basis): readonly TraceBasis[] =>
   basis.map((b): TraceBasis => {
     if (b.kind === "decision") return { kind: "decision", id: b.id };
-    return b.treatment.kind === "asRequired"
-      ? { kind: "requirement", id: b.id, treatment: "asRequired" }
-      : { kind: "requirement", id: b.id, treatment: b.treatment.kind, reason: b.treatment.reason };
+    switch (b.treatment.kind) {
+      case "asRequired":
+        return { kind: "requirement", id: b.id, treatment: "asRequired" };
+      case "contract":
+        return { kind: "requirement", id: b.id, treatment: "contract", clauses: b.treatment.clauses, reason: b.treatment.reason };
+      default:
+        return { kind: "requirement", id: b.id, treatment: b.treatment.kind, reason: b.treatment.reason };
+    }
   });
 
 export const buildTrace = (m: Module, mutants: readonly MutantRef[]): Trace => {
@@ -259,6 +265,8 @@ const treatmentText = (b: TraceBasis): string => {
       return `要求より厳しくする。理由: ${b.reason ?? ""}`;
     case "partial":
       return `要求の一部だけを適用する。理由: ${b.reason ?? ""}`;
+    case "contract":
+      return `外部関数の契約により担保する (条項 ${b.clauses.join("、")})。照合の正しさはモデル検査の対象外で、契約とテストベクターが担う。理由: ${b.reason}`;
   }
 };
 

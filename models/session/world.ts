@@ -3,6 +3,7 @@ import {
   assign,
   bind,
   bool,
+  boolT,
   choice,
   guard,
   ifElse,
@@ -26,6 +27,7 @@ import {
 } from "../../src/dsl/core.ts";
 import type { ActionStep } from "../../src/ir/ir.ts";
 import { promptTable, redirectRepresentatives, verifierRepresentatives } from "./abstractions.ts";
+import { authenticateClient, identityClient, presentationTable } from "./client-auth.ts";
 import {
   authenticatedOf,
   cancelRequest,
@@ -39,6 +41,7 @@ import {
   loginAccount,
   logoutAccount,
   registerAccount,
+  rejectionOf,
   revokeTokensOf,
   s256Challenge,
   selectAccount,
@@ -54,6 +57,8 @@ import {
   Cancellation,
   ClientId,
   CodeId,
+  ChallengeMethodParam,
+  CodeChallenge,
   CodeVerifier,
   Consent,
   Context,
@@ -62,8 +67,10 @@ import {
   ExchangeInput,
   Grant,
   Issuance,
+  Presentation,
   PromptParam,
   RedirectUri,
+  Rejection,
   RequestId,
   StartParams,
   Token,
@@ -105,10 +112,33 @@ export const verifierChoices = choice(
   setOf(CodeVerifier),
   setLit(CodeVerifier, ...verifierRepresentatives.map(([, value]) => CodeVerifier.lit(value))),
 );
+export const confidentialPkceRequired = choice("confidentialPkceRequired", boolT, bool(true));
+export const challengeProvidedChoices = choice(
+  "challengeProvidedChoices",
+  setOf(boolT),
+  setLit(boolT, bool(true), bool(false)),
+);
+export const challengeMethodChoices = choice(
+  "challengeMethodChoices",
+  setOf(optionOf(ChallengeMethodParam)),
+  setLit(
+    optionOf(ChallengeMethodParam),
+    some(ChallengeMethodParam.lit("S256")),
+    some(ChallengeMethodParam.lit("plain")),
+    some(ChallengeMethodParam.lit("S512")),
+    none(ChallengeMethodParam),
+  ),
+);
+export const verifierGivenChoices = choice("verifierGivenChoices", setOf(boolT), setLit(boolT, bool(true), bool(false)));
+export const presentationChoices = choice(
+  "presentationChoices",
+  setOf(Presentation),
+  setLit(Presentation, ...presentationTable.map(([, value]) => value)),
+);
 export const scenarioChoices = choice(
   "scenarioChoices",
   setOf(intT),
-  setLit(intT, int(0), int(1), int(2), int(3), int(4)),
+  setLit(intT, int(0), int(1), int(2), int(3), int(4), int(5)),
 );
 export const hintChoices = choice(
   "hintChoices",
@@ -128,8 +158,11 @@ export const cancellations = stateVar("cancellations", setOf(Cancellation));
 export const issuances = stateVar("issuances", setOf(Issuance));
 export const grants = stateVar("grants", setOf(Grant));
 export const replayed = stateVar("replayed", setOf(CodeId));
+export const lastRejection = stateVar("lastRejection", optionOf(Rejection));
 
-export const stateVars = [accounts, sessions, consents, requests, codes, tokens, clock, events, cancellations, issuances, grants, replayed] as const;
+export const stateVars = [
+  accounts, sessions, consents, requests, codes, tokens, clock, events, cancellations, issuances, grants, replayed, lastRejection,
+] as const;
 
 const a1 = AccountId.lit("a1");
 const a2 = AccountId.lit("a2");
@@ -168,7 +201,16 @@ export const initialization = pick("scenario", scenarioChoices, (scenario) =>
               Consent.make({ account: a1, client: ClientId.lit("c3") }),
               Consent.make({ account: a1, client: ClientId.lit("c4") }),
             ),
-            setLit(Consent),
+            ifElse(
+              scenario.eq(int(5)),
+              setLit(
+                Consent,
+                Consent.make({ account: a1, client: c1 }),
+                Consent.make({ account: a1, client: ClientId.lit("c2") }),
+                Consent.make({ account: a1, client: ClientId.lit("c4") }),
+              ),
+              setLit(Consent),
+            ),
           ),
         ),
       ),
@@ -182,6 +224,7 @@ export const initialization = pick("scenario", scenarioChoices, (scenario) =>
     initial(issuances, setLit(Issuance)),
     initial(grants, setLit(Grant)),
     initial(replayed, setLit(CodeId)),
+    initial(lastRejection, none(Rejection)),
   ));
 
 type AuthRequestX = ReturnType<typeof AuthRequest.make>;
@@ -215,6 +258,8 @@ export const startRequestAction = action(
   pick("maxAge", maxAgeChoices, (maxAge) =>
   pick("hint", hintChoices, (hint) =>
   pick("verifier", verifierChoices, (verifier) =>
+  pick("challengeProvided", challengeProvidedChoices, (challengeProvided) =>
+  pick("challengeMethod", challengeMethodChoices, (challengeMethod) =>
   bind("challenge", s256Challenge.call(verifier), (challenge) =>
   pick("codeId", codeIds, (codeId) =>
   bind("ctx", Context.make({ accounts, session: sessions.at(browser), consents }), (ctx) =>
@@ -228,11 +273,13 @@ export const startRequestAction = action(
         prompt: raw,
         maxAge,
         idTokenHint: hint,
-        codeChallenge: challenge,
+        codeChallenge: ifElse(challengeProvided, some(challenge), none(CodeChallenge)),
+        codeChallengeMethod: challengeMethod,
       }),
       ctx,
       clock,
       codeId,
+      confidentialPkceRequired,
     ),
     (started) =>
       steps(
@@ -246,7 +293,7 @@ export const startRequestAction = action(
           None: () => [],
         }),
       ),
-  )))))))))))),
+  )))))))))))))),
 );
 
 export const selectAccountAction = action(
@@ -370,31 +417,41 @@ export const logoutAction = action(
 
 export const exchangeAction = action(
   "exchangeAction",
-  "クライアントがコードを交換する。束縛した値と一致しない値と、使用済みコードの再提示を含む",
+  "クライアントがクライアント認証を提示してコードを交換する。認証の失敗、束縛した値と一致しない値、使用済みコードの再提示、code_verifier の欠落を含む",
   pick("codeId", codes.keys(), (codeId) =>
   pick("client", clientCandidates, (client) =>
   pick("uri", uriChoices, (uri) =>
   pick("verifier", verifierChoices, (verifier) =>
+  pick("verifierGiven", verifierGivenChoices, (verifierGiven) =>
+  pick("presentation", presentationChoices, (presentation) =>
   pick("tokenId", tokenIds, (tokenId) =>
   bind("code", codes.at(codeId), (code) =>
-  bind("input", ExchangeInput.make({ client, redirectUri: uri, verifier }), (input) =>
-    steps(
-      assign(replayed, ifElse(isUsed.call(code), replayed.union(setLit(CodeId, codeId)), replayed)),
-      stepMatchResult(exchangeCode.call(code, input, clock, tokenId, codeId), {
-        Ok: arm("granted", (granted) => [
-          guard(tokens.has(tokenId).not()),
-          assign(codes, codes.put(codeId, granted.get("code"))),
-          assign(tokens, tokens.put(tokenId, granted.get("token"))),
-          assign(grants, grants.union(setLit(Grant, grantOf.call(codeId, input, tokenId, clock)))),
-        ]),
-        Err: arm("failure", (failure) => [
-          stepMatchSum(failure, {
-            InvalidGrant: refuse,
-            CodeReplayed: () => [assign(tokens, revokeTokensOf.call(tokens, codeId))],
-          }),
-        ]),
-      }),
-    )))))))),
+  bind(
+    "input",
+    ExchangeInput.make({ redirectUri: uri, verifier: ifElse(verifierGiven, some(verifier), none(CodeVerifier)) }),
+    (input) =>
+      steps(
+        stepMatchResult(authenticateClient.call(client, presentation), {
+          Err: () => [assign(lastRejection, some(rejectionOf.call(codeId, client, code)))],
+          Ok: arm("identity", (identity) => [
+            assign(replayed, ifElse(isUsed.call(code), replayed.union(setLit(CodeId, codeId)), replayed)),
+            stepMatchResult(exchangeCode.call(code, input, identity, clock, tokenId, codeId), {
+              Ok: arm("granted", (granted) => [
+                guard(tokens.has(tokenId).not()),
+                assign(codes, codes.put(codeId, granted.get("code"))),
+                assign(tokens, tokens.put(tokenId, granted.get("token"))),
+                assign(grants, grants.union(setLit(Grant, grantOf.call(codeId, input, identityClient.call(identity), presentation, tokenId, clock)))),
+              ]),
+              Err: arm("failure", (failure) => [
+                stepMatchSum(failure, {
+                  InvalidGrant: refuse,
+                  CodeReplayed: () => [assign(tokens, revokeTokensOf.call(tokens, codeId))],
+                }),
+              ]),
+            }),
+          ]),
+        }),
+      )))))))))),
 );
 
 export const actions = [
@@ -413,4 +470,5 @@ export const actions = [
 export const consts = [
   accountIds, browserIds, clientCandidates, requestIds, codeIds, tokenIds, maxTime, maxAgeChoices, hintChoices,
   uriChoices, promptChoices, verifierChoices, scenarioChoices,
+  confidentialPkceRequired, challengeProvidedChoices, challengeMethodChoices, verifierGivenChoices, presentationChoices,
 ] as const;

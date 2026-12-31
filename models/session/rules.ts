@@ -44,8 +44,12 @@ import {
   Authentication,
   Authorization,
   BrowserId,
+  ChallengeMethod,
+  ChallengeMethodParam,
   CodeChallenge,
   ClientId,
+  ClientIdentity,
+  ClientType,
   Code,
   CodeId,
   CodeState,
@@ -65,6 +69,9 @@ import {
   NoRedirectReason,
   Operation,
   PendingState,
+  Pkce,
+  PkceError,
+  Presentation,
   Prompt,
   PromptError,
   PromptParam,
@@ -74,6 +81,7 @@ import {
   Refusal,
   RequestId,
   RequestState,
+  Rejection,
   StartParams,
   Started,
   Token,
@@ -81,6 +89,7 @@ import {
   TokenState,
 } from "./types.ts";
 import * as dec from "./decisions.ts";
+import { clientAuthFns, externs as clientAuthExterns } from "./client-auth.ts";
 import { effectiveApplicationType, interpretUri, redirectUriFns, redirectUriMatches, registeredClients, uriExactMatch } from "./redirect-uri.ts";
 import * as rq from "./requirements.ts";
 
@@ -182,6 +191,126 @@ export const checkDestination = fn2(
         some(NoRedirectReason.of("MismatchedRedirectUri")),
       ),
     ),
+);
+
+export const pkceRequiredFor = fn2(
+  spec("pkceRequiredFor", "クライアントの種別と方針から、認可リクエストに PKCE を必須とするか判定する"),
+  param("clientType", ClientType),
+  param("confidentialRequired", boolT),
+  boolT,
+  (clientType, confidentialRequired) =>
+    ifElse(
+      constraint(
+        {
+          id: "session/pkce/public-required",
+          title: "公開クライアントの認可リクエストには PKCE を必須とする",
+          basis: [
+            partial(rq.rfc9700PkcePublicMust, "公開クライアントが PKCE を使う義務を、認可サーバーが PKCE の無いリクエストを拒否することで強制する。"),
+          ],
+        },
+        clientType.eq(ClientType.of("Public")),
+      ),
+      bool(true),
+      constraint(
+        {
+          id: "session/pkce/confidential-policy",
+          title: "機密クライアントの認可リクエストに PKCE を必須とするかは、方針の定数が決める",
+          basis: [
+            stricter(rq.rfc9700PkceConfidentialRecommended, "RECOMMENDED を、方針の定数が真のときは必須として適用する。"),
+            partial(rq.pkceServerMayAcceptNonPkce, "方針の定数が偽のときに、PKCE を使わないクライアントを受け付けることだけを扱う。"),
+            byDecision(dec.confidentialPkceDefault),
+          ],
+        },
+        confidentialRequired,
+      ),
+    ),
+);
+
+export const validatePkce = fn4(
+  spec(
+    "validatePkce",
+    "認可リクエストの code_challenge と code_challenge_method を検証し、保持する PKCE の値を返す。S256 だけを受け付ける",
+  ),
+  param("clientType", ClientType),
+  param("challenge", optionOf(CodeChallenge)),
+  param("method", optionOf(ChallengeMethodParam)),
+  param("confidentialRequired", boolT),
+  resultOf(optionOf(Pkce), PkceError),
+  (clientType, challenge, method, confidentialRequired) =>
+    matchOption(challenge, {
+      Some: arm("given", (given) =>
+        matchOption(method, {
+          Some: arm("named", (named) =>
+            ifElse(
+              constraint(
+                {
+                  id: "session/pkce/method-s256",
+                  title: "code_challenge_method が S256 のリクエストだけを受け付け、plain と未知の方法を拒否する",
+                  basis: [
+                    partial(rq.rfc9700PkceServerSupport, "PKCE に対応する範囲のうち、S256 を受け付けることだけを扱う。"),
+                    applies(rq.pkceMtiS256),
+                    stricter(
+                      rq.pkcePlainShouldNot,
+                      "SHOULD NOT を、S256 に対応できないクライアントのための例外を設けずに、必ず拒否する。",
+                    ),
+                    stricter(
+                      rq.pkcePlainPermitted,
+                      "S256 に対応できないときに plain を許す扱いを設けず、plain を拒否する。",
+                    ),
+                    partial(rq.pkceUnsupportedTransform, "対応しない変換方法かの判定だけを扱う。invalid_request の応答は session/start/pkce-rejected が扱う。"),
+                    byDecision(dec.pkceS256Only),
+                  ],
+                },
+                named.eq(ChallengeMethodParam.lit("S256")),
+              ),
+              ok(some(Pkce.make({ challenge: given, method: ChallengeMethod.of("S256") })), PkceError),
+              err(optionOf(Pkce), PkceError.of("UnsupportedMethod")),
+            )),
+          None: because(
+            {
+              id: "session/pkce/method-omitted",
+              title: "code_challenge_method が省略されたリクエストは、既定の plain として拒否する",
+              basis: [
+                partial(rq.pkceMethodDefault, "省略したときの既定が plain であることだけを扱う。"),
+                partial(rq.pkceUnsupportedTransform, "対応しない変換方法かの判定だけを扱う。invalid_request の応答は session/start/pkce-rejected が扱う。"),
+                byDecision(dec.pkceS256Only),
+              ],
+            },
+            () => err(optionOf(Pkce), PkceError.of("UnsupportedMethod")),
+          ),
+        })),
+      None: () =>
+        matchOption(method, {
+          Some: because(
+            {
+              id: "session/pkce/method-without-challenge",
+              title: "code_challenge が無いのに code_challenge_method があるリクエストを拒否する",
+              basis: [
+                partial(rq.pkceChallengeRequired, "PKCE を使うなら code_challenge が必須であることを、code_challenge が無いリクエストの拒否に使う。"),
+                byDecision(dec.pkceMethodNeedsChallenge),
+              ],
+            },
+            () => err(optionOf(Pkce), PkceError.of("MethodWithoutChallenge")),
+          ),
+          None: because(
+            {
+              id: "session/pkce/challenge-required",
+              title: "PKCE を必須とするクライアントのリクエストに code_challenge が無ければ拒否し、必須でなければ PKCE なしで受け付ける",
+              basis: [
+                partial(rq.pkceMissingChallenge, "PKCE を必須とするクライアントに code_challenge が無いかの判定だけを扱う。invalid_request の応答は session/start/pkce-rejected が扱う。"),
+                partial(rq.rfc9700PkcePublicMust, "公開クライアントが PKCE を使う義務を、認可サーバーが PKCE の無いリクエストを拒否することで強制する。"),
+                partial(rq.pkceServerMayAcceptNonPkce, "PKCE を必須としない場合に、PKCE を使わないクライアントを受け付けることだけを扱う。"),
+              ],
+            },
+            () =>
+              ifElse(
+                pkceRequiredFor.call(clientType, confidentialRequired),
+                err(optionOf(Pkce), PkceError.of("ChallengeRequired")),
+                ok(none(Pkce), PkceError),
+              ),
+          ),
+        }),
+    }),
 );
 
 const valueOnly = "prompt の値の文字列を列挙値に変換するだけで、その値に対する動作は別の制約が扱う。";
@@ -795,7 +924,7 @@ export const authorize = fn4(
               account,
               client: req.get("client"),
               redirectUri: req.get("redirectUri"),
-              codeChallenge: req.get("codeChallenge"),
+              pkce: req.get("pkce"),
               authTime: authTimeOf.call(ctx.get("session"), account, now),
               expiresAt: now.add(durationSeconds(codeLifetime)),
               state: CodeState.of("Issued"),
@@ -828,20 +957,23 @@ export const authorize = fn4(
 
 const examplePrompts = setLit(Prompt);
 type PromptsX = typeof examplePrompts;
+const examplePkce = none(Pkce);
+type PkceX = typeof examplePkce;
 const exampleFailure = Failure.of("Redirected", RedirectError.of("InvalidRequest"));
 type FailureX = typeof exampleFailure;
 const exampleState = RequestState.of("Failed", exampleFailure);
 type RequestStateX = typeof exampleState;
 
-export const startRequest = fn4(
+export const startRequest = fn5(
   spec("startRequest", "認可リクエストを検証して開始する。宛先の誤りはリダイレクトを伴わない失敗にする"),
   param("params", StartParams),
   param("ctx", Context),
   param("now", intT),
   param("codeId", CodeId),
+  param("confidentialPkceRequired", boolT),
   Started,
-  (params, ctx, now, codeId) => {
-    const requestOf = (prompts: PromptsX, state: RequestStateX) =>
+  (params, ctx, now, codeId, confidentialPkceRequired) => {
+    const requestOf = (prompts: PromptsX, pkce: PkceX, state: RequestStateX) =>
       AuthRequest.make({
         browser: params.get("browser"),
         client: params.get("client"),
@@ -850,10 +982,12 @@ export const startRequest = fn4(
         maxAge: params.get("maxAge"),
         idTokenHint: params.get("idTokenHint"),
         codeChallenge: params.get("codeChallenge"),
+        codeChallengeMethod: params.get("codeChallengeMethod"),
+        pkce,
         state,
       });
     const failed = (prompts: PromptsX, failure: FailureX) =>
-      Started.make({ request: requestOf(prompts, RequestState.of("Failed", failure)), code: none(Code) });
+      Started.make({ request: requestOf(prompts, none(Pkce), RequestState.of("Failed", failure)), code: none(Code) });
     return matchOption(checkDestination.call(params.get("client"), params.get("redirectUri")), {
       Some: because(
         {
@@ -885,23 +1019,46 @@ export const startRequest = fn4(
             ifElse(
               hasPromptConflict.call(prompts),
               failed(prompts, Failure.of("Redirected", RedirectError.of("InvalidRequest"))),
-              letIn("base", requestOf(prompts, RequestState.of("Pending", initialPending)), (base) =>
-                matchSum(
-                  authorize.call(base, initialPending, ctx, now),
-                  {
-                    Waiting: arm("pending", (pending) =>
-                      Started.make({ request: base.with({ state: RequestState.of("Pending", pending) }), code: none(Code) })),
-                    Granted: arm("code", (code) =>
-                      Started.make({ request: base.with({ state: RequestState.of("Issued", codeId) }), code: some(code) })),
-                    Rejected: arm("failure", (failure) =>
-                      Started.make({ request: base.with({ state: RequestState.of("Failed", failure) }), code: none(Code) })),
-                  },
-                  {
-                    id: "session/start/authorization-outcome",
-                    title: "認可の結果を、リクエストの状態に対応づける",
-                    basis: [byDecision(dec.authorizationOutcome)],
-                  },
-                )),
+              matchResult(
+                validatePkce.call(
+                  registeredClients.at(params.get("client")).get("clientType"),
+                  params.get("codeChallenge"),
+                  params.get("codeChallengeMethod"),
+                  confidentialPkceRequired,
+                ),
+                {
+                  Err: because(
+                    {
+                      id: "session/start/pkce-rejected",
+                      title: "PKCE のパラメーターが不正なら、invalid_request の失敗にする",
+                      basis: [
+                        applies(rq.pkceMissingChallenge),
+                        applies(rq.pkceUnsupportedTransform),
+                        partial(rq.rfcInvalidRequest, "invalid_request の定義のうち、必須のパラメーターの欠落と、不正なパラメーターの値だけを扱う。"),
+                      ],
+                    },
+                    () => failed(prompts, Failure.of("Redirected", RedirectError.of("InvalidRequest"))),
+                  ),
+                  Ok: arm("pkce", (pkce) =>
+                    letIn("base", requestOf(prompts, pkce, RequestState.of("Pending", initialPending)), (base) =>
+                      matchSum(
+                        authorize.call(base, initialPending, ctx, now),
+                        {
+                          Waiting: arm("pending", (pending) =>
+                            Started.make({ request: base.with({ state: RequestState.of("Pending", pending) }), code: none(Code) })),
+                          Granted: arm("code", (code) =>
+                            Started.make({ request: base.with({ state: RequestState.of("Issued", codeId) }), code: some(code) })),
+                          Rejected: arm("failure", (failure) =>
+                            Started.make({ request: base.with({ state: RequestState.of("Failed", failure) }), code: none(Code) })),
+                        },
+                        {
+                          id: "session/start/authorization-outcome",
+                          title: "認可の結果を、リクエストの状態に対応づける",
+                          basis: [byDecision(dec.authorizationOutcome)],
+                        },
+                      ))),
+                },
+              ),
             )),
         }),
     });
@@ -1413,30 +1570,44 @@ export const replayDetected = fn1(
     ),
 );
 
-const clientAuthMissing =
-  "コードが発行された client_id との一致だけを扱う。クライアント認証がモデルに無いため、認証されたクライアントへの発行かは確認しない。";
 const invalidGrantPartial =
   "invalid_grant を返す場合のうち、この不一致だけを扱う。コードが無効な場合と失効済みの場合は扱わない。";
 
 export const clientMatches = fn2(
-  spec("clientMatches", "交換の client_id がコードに束縛した値と一致するか判定する"),
+  spec("clientMatches", "交換したクライアントが、コードの発行先のクライアントと一致するか判定する"),
   param("code", Code),
-  param("client", ClientId),
+  param("identity", ClientIdentity),
   boolT,
-  (code, client) =>
-    constraint(
-      {
-        id: "session/exchange/client-id-match",
-        title: "交換の client_id は、コードの発行先の値と一致する",
-        basis: [
-          partial(rq.rfcExchangeClientId, clientAuthMissing),
-          partial(rq.coreTokenValidationCodeIssuedToClient, clientAuthMissing),
-          partial(rq.rfcCodeBound, "クライアント識別子への束縛だけを扱う。リダイレクト URI への束縛は redirectMatches が扱う。"),
-          partial(rq.rfcInvalidGrant, invalidGrantPartial),
-        ],
-      },
-      code.get("client").eq(client),
-    ),
+  (code, identity) =>
+    matchSum(identity, {
+      Authenticated: arm("authenticated", (authenticated) =>
+        constraint(
+          {
+            id: "session/exchange/client-id-match",
+            title: "コードは、認証済みのクライアントに発行されたものである",
+            basis: [
+              partial(rq.rfcExchangeClientId, "認証済みの機密クライアントへの発行だけを扱う。公開クライアントは public-client-id-match が扱う。"),
+              applies(rq.coreTokenValidationCodeIssuedToClient),
+              partial(rq.rfcCodeBound, "クライアント識別子への束縛だけを扱う。リダイレクト URI への束縛は redirectMatches が扱う。"),
+              partial(rq.rfcInvalidGrant, invalidGrantPartial),
+            ],
+          },
+          code.get("client").eq(authenticated.get("client")),
+        )),
+      Identified: arm("claimed", (claimed) =>
+        constraint(
+          {
+            id: "session/exchange/public-client-id-match",
+            title: "コードは、公開クライアントが提示した client_id に発行されたものである",
+            basis: [
+              partial(rq.rfcExchangeClientId, "公開クライアントの client_id への発行だけを扱う。認証済みのクライアントは client-id-match が扱う。"),
+              partial(rq.rfcCodeBound, "クライアント識別子への束縛だけを扱う。リダイレクト URI への束縛は redirectMatches が扱う。"),
+              partial(rq.rfcInvalidGrant, invalidGrantPartial),
+            ],
+          },
+          code.get("client").eq(claimed),
+        )),
+    }),
 );
 
 export const redirectMatches = fn2(
@@ -1461,19 +1632,71 @@ export const redirectMatches = fn2(
 );
 
 export const verifierMatches = fn2(
-  spec("verifierMatches", "code_verifier から計算した S256 の code_challenge が、コードに束縛した値と一致するか判定する"),
+  spec(
+    "verifierMatches",
+    "コードが code_challenge を持つとき、code_verifier から計算した S256 の code_challenge が、保持した値と一致するか判定する。code_challenge を持たないコードは照合する値が無く、真を返す",
+  ),
   param("code", Code),
-  param("verifier", CodeVerifier),
+  param("verifier", optionOf(CodeVerifier)),
   boolT,
   (code, verifier) =>
-    constraint(
-      {
-        id: "session/exchange/verifier-match",
-        title: "code_verifier から計算した code_challenge が、保持した値と一致しなければ invalid_grant を返す",
-        basis: [applies(rq.pkceVerify), applies(rq.pkceVerifyContinue), applies(rq.pkceS256)],
-      },
-      s256Challenge.call(verifier).eq(code.get("codeChallenge")),
-    ),
+    matchOption(code.get("pkce"), {
+      Some: arm("pkce", (pkce) =>
+        matchOption(verifier, {
+          Some: arm("presented", (presented) =>
+            constraint(
+              {
+                id: "session/exchange/verifier-match",
+                title: "code_verifier から計算した code_challenge が、保持した値と一致しなければ invalid_grant を返す",
+                basis: [applies(rq.pkceVerify), applies(rq.pkceVerifyContinue), applies(rq.pkceS256)],
+              },
+              s256Challenge.call(presented).eq(pkce.get("challenge")),
+            )),
+          None: because(
+            {
+              id: "session/exchange/verifier-required",
+              title: "code_challenge を持つコードの交換で code_verifier が無ければ、invalid_grant を返す",
+              basis: [partial(rq.pkceVerify, "code_verifier を提示しない交換を、保持した値と一致しない場合として扱う。"), byDecision(dec.missingVerifierRejected)],
+            },
+            () => bool(false),
+          ),
+        })),
+      None: because(
+        {
+          id: "session/exchange/no-challenge-nothing-to-verify",
+          title: "code_challenge を持たないコードは、照合する値が無い。code_verifier の扱いは noDowngrade が決める",
+          basis: [byDecision(dec.authorizationOutcome)],
+        },
+        () => bool(true),
+      ),
+    }),
+);
+
+export const noDowngrade = fn2(
+  spec("noDowngrade", "code_challenge を持たないコードの交換に code_verifier が含まれていないか判定する。含まれていれば PKCE のダウングレード攻撃の疑いとして拒否する"),
+  param("code", Code),
+  param("verifier", optionOf(CodeVerifier)),
+  boolT,
+  (code, verifier) =>
+    matchOption(code.get("pkce"), {
+      Some: because(
+        {
+          id: "session/exchange/downgrade-challenge-present",
+          title: "code_challenge を持つコードは、ダウングレードの検査の対象にならない。code_verifier の照合は verifierMatches が扱う",
+          basis: [byDecision(dec.authorizationOutcome)],
+        },
+        () => bool(true),
+      ),
+      None: () =>
+        constraint(
+          {
+            id: "session/exchange/no-verifier-without-challenge",
+            title: "code_challenge を持たないコードの交換に code_verifier が含まれていれば、拒否する",
+            basis: [applies(rq.rfc9700PkceDowngrade), applies(rq.rfc9700PkceDowngradeReject)],
+          },
+          verifier.eq(none(CodeVerifier)),
+        ),
+    }),
 );
 
 export const notExpired = fn2(
@@ -1497,21 +1720,26 @@ export const notExpired = fn2(
     ),
 );
 
-export const exchangeCode = fn5(
-  spec("exchangeCode", "コードを交換する。束縛した値がすべて一致したときだけ成功し、使用済みコードの再提示は拒否する"),
+export const exchangeCode = fn6(
+  spec(
+    "exchangeCode",
+    "クライアント認証を済ませたクライアントのコードの交換を判定する。束縛した値がすべて一致したときだけ成功し、使用済みコードの再提示は拒否する",
+  ),
   param("code", Code),
   param("input", ExchangeInput),
+  param("identity", ClientIdentity),
   param("now", intT),
   param("tokenId", TokenId),
   param("codeId", CodeId),
   resultOf(Granted, ExchangeError),
-  (code, input, now, tokenId, codeId) =>
+  (code, input, identity, now, tokenId, codeId) =>
     ifElse(
       replayDetected.call(code),
       err(Granted, ExchangeError.of("CodeReplayed")),
       ifElse(
-        clientMatches.call(code, input.get("client"))
+        clientMatches.call(code, identity)
           .and(redirectMatches.call(code, input.get("redirectUri")))
+          .and(noDowngrade.call(code, input.get("verifier")))
           .and(verifierMatches.call(code, input.get("verifier")))
           .and(notExpired.call(code, now)),
         ok(
@@ -1552,31 +1780,43 @@ export const revokeTokensOf = fn2(
       )),
 );
 
-export const grantOf = fn4(
-  spec("grantOf", "コードの交換の成功を検査用の履歴として記録する"),
+export const grantOf = fn6(
+  spec("grantOf", "コードの交換の成功を検査用の履歴として記録する。提示された認証情報と照合の結果も、そのまま記録する"),
   param("codeId", CodeId),
   param("input", ExchangeInput),
+  param("client", ClientId),
+  param("presentation", Presentation),
   param("tokenId", TokenId),
   param("now", intT),
   Grant,
-  (codeId, input, tokenId, now) =>
+  (codeId, input, client, presentation, tokenId, now) =>
     Grant.make({
       code: codeId,
       token: tokenId,
-      client: input.get("client"),
+      client,
       redirectUri: input.get("redirectUri"),
       verifier: input.get("verifier"),
+      presentation,
       at: now,
     }),
 );
 
+export const rejectionOf = fn3(
+  spec("rejectionOf", "クライアント認証の失敗を検査用の履歴として記録する。失敗したときのコードの状態も記録する"),
+  param("codeId", CodeId),
+  param("client", ClientId),
+  param("code", Code),
+  Rejection,
+  (codeId, client, code) => Rejection.make({ code: codeId, client, codeState: code.get("state") }),
+);
+
 export const ruleFns = [
-  s256Challenge, ...redirectUriFns, checkDestination, promptOfToken, parsePrompt, hasPromptConflict, effectivePrompts,
+  s256Challenge, ...redirectUriFns, checkDestination, pkceRequiredFor, validatePkce, promptOfToken, parsePrompt, hasPromptConflict, effectivePrompts,
   hintMismatch, candidates, soleCandidate, needsCreate, needsSelect, promptedLogin, sessionMissing, expiredAuth,
   authenticatedInRequest, authStale, needsLogin, consentPrompted, consentMissing, needsConsent, nextOperation, errorFor, authTimeOf, authorize,
   startRequest, originMatches, acceptOperation, settle, authenticationFor, selectAccount, loginAccount, giveConsent, registerAccount,
-  cancelRequest, completeRequest, logoutAccount, doneOf, authenticatedOf, eventsOf, issuanceOf, isUsed, replayDetected, clientMatches,
-  redirectMatches, verifierMatches, notExpired, exchangeCode, revokeTokensOf, grantOf,
+  cancelRequest, completeRequest, logoutAccount, doneOf, authenticatedOf, eventsOf, issuanceOf, isUsed, replayDetected,
+  ...clientAuthFns, clientMatches, redirectMatches, verifierMatches, noDowngrade, notExpired, exchangeCode, revokeTokensOf, grantOf, rejectionOf,
 ] as const;
 
-export const externs = [asciiBytes, sha256, base64url, interpretUri] as const;
+export const externs = [asciiBytes, sha256, base64url, interpretUri, ...clientAuthExterns] as const;

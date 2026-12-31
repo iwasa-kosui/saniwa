@@ -29,6 +29,7 @@ import { evaluateRuleSet, Findings } from "../src/eval/findings.ts";
 import { referenceExterns } from "../src/eval/eval.ts";
 import type { Module, RuleDecl, RuleSetDef } from "../src/ir/ir.ts";
 import { ConstraintId, Ident } from "../src/ir/name.ts";
+import { Requirement } from "../src/ir/provenance.ts";
 import { generateQuint } from "../src/pipeline.ts";
 import { buildTrace, renderTraceMarkdown } from "../src/trace/trace.ts";
 import { testConstraint, testDocument, testProvenance, testRequirement } from "./fixtures/provenance.ts";
@@ -254,7 +255,14 @@ describe("違反と警告の宣言の静的検査", () => {
   it("セッションのモデルの規則は、すべて静的検査を通り、警告は推奨の要求だけを根拠にする", () => {
     expect(kindsOf(sessionModule)).toEqual([]);
     const warnings = sessionModule.ruleSets.flatMap((rs) => rs.rules).filter((r) => r.severity === "warning");
-    expect(warnings.map((r) => r.member)).toEqual(["NativeLocalhostWarned"]);
+    expect(warnings.map((r) => r.member)).toEqual(["NativeLocalhostWarned", "ClientSecretPostWarned", "SymmetricSecretWarned"]);
+    for (const w of warnings) {
+      const obligations = w.constraint.basis.flatMap((b) => {
+        const r = b.kind === "requirement" ? sessionModule.requirements.find((x) => x.id === b.id) : undefined;
+        return r === undefined ? [] : [Requirement.effectiveObligation(sessionModule.requirements, r)];
+      });
+      expect(obligations, w.member).toContain("推奨");
+    }
   });
 });
 

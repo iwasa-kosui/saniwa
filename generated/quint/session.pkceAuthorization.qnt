@@ -1,0 +1,530 @@
+module session {
+  // 検査範囲 pkceAuthorization: 認可リクエストの PKCE の検証。S256 だけを受け付け、plain、未知の方法、省略 (既定は plain)、code_challenge の無い code_challenge_method を invalid_request にする。公開クライアントと、方針が必須のときの機密クライアントに code_challenge を求める。深さは1とする
+  // 対象: 不変条件 pkceMethodS256Only、pkceRequiredEnforced。到達確認 reachPkceMethodRejected、reachPkceMissingRejected
+  // 影響錐の縮約で除いた状態変数: accounts、tokens、events、cancellations、issuances、replayed、lastRejection
+  type AccountId = str
+  type BrowserId = str
+  type ClientId = str
+  type RequestId = str
+  type CodeId = str
+  type RedirectUri = str
+  type CodeVerifier = str
+  type CodeChallenge = str
+  type ChallengeMethodParam = str
+  type PromptParam = str
+  type Duration = int
+  type Prompt = | Prompt_None | Prompt_Login | Prompt_Consent | Prompt_SelectAccount | Prompt_Create
+  type Operation = | Operation_Create | Operation_SelectAccount | Operation_Login | Operation_Consent
+  type RedirectError = | RedirectError_InvalidRequest | RedirectError_LoginRequired | RedirectError_AccountSelectionRequired | RedirectError_ConsentRequired | RedirectError_AccessDenied
+  type NoRedirectReason = | NoRedirectReason_UnknownClient | NoRedirectReason_MismatchedRedirectUri
+  type PromptError = | PromptError_UnknownValue
+  type Failure = | Failure_Redirected(RedirectError) | Failure_NotRedirected(NoRedirectReason)
+  type Authentication = { account: AccountId, at: int }
+  type PendingState = { selected: Option_AccountId, done: Set[Operation], authenticated: Option_Authentication }
+  type RequestState = | RequestState_Pending(PendingState) | RequestState_Issued(CodeId) | RequestState_Failed(Failure)
+  type Consent = { account: AccountId, client: ClientId }
+  type AuthRequest = { client: ClientId, prompts: Set[Prompt], maxAge: Option_Duration, idTokenHint: Option_AccountId, codeChallenge: Option_CodeChallenge, codeChallengeMethod: Option_ChallengeMethodParam, pkce: Option_Pkce, state: RequestState }
+  type StartParams = { client: ClientId, redirectUri: RedirectUri, prompt: PromptParam, maxAge: Option_Duration, idTokenHint: Option_AccountId, codeChallenge: Option_CodeChallenge, codeChallengeMethod: Option_ChallengeMethodParam }
+  type Code = { pkce: Option_Pkce }
+  type Context = { session: (AccountId -> int), consents: Set[Consent] }
+  type Started = { request: AuthRequest, code: Option_Code }
+  type Decision = | Decision_NeedsOperation(Operation) | Decision_Ready(AccountId)
+  type Authorization = | Authorization_Waiting(PendingState) | Authorization_Granted(Code) | Authorization_Rejected(Failure)
+  type Grant = { code: CodeId, client: ClientId }
+  type ClientType = | ClientType_Confidential | ClientType_Public
+  type ChallengeMethod = | ChallengeMethod_S256
+  type PkceError = | PkceError_UnsupportedMethod | PkceError_MethodWithoutChallenge | PkceError_ChallengeRequired
+  type Pkce = { challenge: CodeChallenge, method: ChallengeMethod }
+  type ApplicationType = | ApplicationType_Web | ApplicationType_Native
+  type UriError = | UriError_Unparseable | UriError_PercentEncodedHost | UriError_NotLowercase | UriError_TrailingDotHost | UriError_MissingHost
+  type UriScheme = str
+  type UriHost = str
+  type UriPath = str
+  type UriQuery = str
+  type UriUserinfo = str
+  type UriFragment = str
+  type UriParts = { scheme: UriScheme, hasAuthority: bool, userinfo: Option_UriUserinfo, host: UriHost, path: UriPath, query: Option_UriQuery, fragment: Option_UriFragment }
+  type ClientRegistration = { applicationType: Option_ApplicationType, clientType: ClientType, redirectUris: Set[RedirectUri] }
+  type Option_AccountId = | Option_AccountId_Some(AccountId) | Option_AccountId_None
+  type Option_ApplicationType = | Option_ApplicationType_Some(ApplicationType) | Option_ApplicationType_None
+  type Option_Authentication = | Option_Authentication_Some(Authentication) | Option_Authentication_None
+  type Option_ChallengeMethodParam = | Option_ChallengeMethodParam_Some(ChallengeMethodParam) | Option_ChallengeMethodParam_None
+  type Option_Code = | Option_Code_Some(Code) | Option_Code_None
+  type Option_CodeChallenge = | Option_CodeChallenge_Some(CodeChallenge) | Option_CodeChallenge_None
+  type Option_Duration = | Option_Duration_Some(Duration) | Option_Duration_None
+  type Option_NoRedirectReason = | Option_NoRedirectReason_Some(NoRedirectReason) | Option_NoRedirectReason_None
+  type Option_Pkce = | Option_Pkce_Some(Pkce) | Option_Pkce_None
+  type Option_UriFragment = | Option_UriFragment_Some(UriFragment) | Option_UriFragment_None
+  type Option_UriQuery = | Option_UriQuery_Some(UriQuery) | Option_UriQuery_None
+  type Option_UriUserinfo = | Option_UriUserinfo_Some(UriUserinfo) | Option_UriUserinfo_None
+  type Result_Option_Pkce_PkceError = | Result_Option_Pkce_PkceError_Ok(Option_Pkce) | Result_Option_Pkce_PkceError_Err(PkceError)
+  type Result_Set_Prompt_PromptError = | Result_Set_Prompt_PromptError_Ok(Set[Prompt]) | Result_Set_Prompt_PromptError_Err(PromptError)
+  type Result_UriParts_UriError = | Result_UriParts_UriError_Ok(UriParts) | Result_UriParts_UriError_Err(UriError)
+  pure val registeredClients: (ClientId -> ClientRegistration) = Map(("c1", { applicationType: Option_ApplicationType_None, clientType: ClientType_Confidential, redirectUris: Set("uri_callback") }), ("c2", { applicationType: Option_ApplicationType_Some(ApplicationType_Web), clientType: ClientType_Public, redirectUris: Set("uri_callback_slash") }), ("c3", { applicationType: Option_ApplicationType_Some(ApplicationType_Native), clientType: ClientType_Public, redirectUris: Set("uri_custom", "uri_loopback", "uri_web_loopback") }), ("c4", { applicationType: Option_ApplicationType_Some(ApplicationType_Web), clientType: ClientType_Confidential, redirectUris: Set("uri_web_loopback") }))
+  pure val loopbackHosts: Set[UriHost] = Set("host_v4", "host_v6", "host_localhost")
+  pure val initialPending: PendingState = { selected: Option_AccountId_None, done: Set(), authenticated: Option_Authentication_None }
+  pure val browserIds: Set[BrowserId] = Set("b1")
+  pure val clientCandidates: Set[ClientId] = Set("c1", "c2")
+  pure val requestIds: Set[RequestId] = Set("q1")
+  pure val codeIds: Set[CodeId] = Set("k1")
+  pure val maxAgeChoices: Set[Option_Duration] = Set(Option_Duration_None)
+  pure val hintChoices: Set[Option_AccountId] = Set(Option_AccountId_None)
+  pure val uriChoices: Set[RedirectUri] = Set("uri_callback", "uri_callback_slash")
+  pure val promptChoices: Set[PromptParam] = Set("prompt_empty")
+  pure val verifierChoices: Set[CodeVerifier] = Set("verifier_rfc")
+  pure val scenarioChoices: Set[int] = Set(5)
+  pure val confidentialPkceRequired: bool = true
+  pure val challengeProvidedChoices: Set[bool] = Set(true, false)
+  pure val challengeMethodChoices: Set[Option_ChallengeMethodParam] = Set(Option_ChallengeMethodParam_Some("method_s256"), Option_ChallengeMethodParam_Some("method_plain"), Option_ChallengeMethodParam_Some("method_unknown"), Option_ChallengeMethodParam_None)
+  
+  // S256 の code_challenge を code_verifier から計算する
+  // Quint 向けの抽象で置換 (具体定義は DSL に保持)
+  pure def s256Challenge(verifier: CodeVerifier): CodeChallenge = if ((verifier == "verifier_rfc")) "challenge_rfc" else if ((verifier == "verifier_a")) "challenge_a" else "challenge_b"
+  
+  // redirect_uri が文字列として完全一致するか判定する
+  // 制約 session/redirect-uri/exact-match: redirect_uri は文字列として完全に一致する
+  //   出典: rfc9700/redirect-uri/exact-match RFC 9700 2.1 (MUST)
+  //   出典: rfc9700/redirect-uri/exact-equal RFC 9700 4.1.3 (MUST)
+  //   出典: oidc-core/redirect-uri/exact-match OpenID Connect Core 1.0 3.1.2.1 (MUST)
+  //   出典: oidc-dcr/redirect-uris/exact-match OpenID Connect Dynamic Client Registration 1.0 2 (MUST)
+  //   出典: rfc8252/registration/complete-redirect-uri RFC 8252 8.4 (MUST)
+  //   出典: rfc3986/comparison/simple-string-identical RFC 3986 6.2.1 (語なし)
+  //   出典: rfc3986/comparison/simple-string-codepoint RFC 3986 6.2.1 (語なし)
+  pure def uriExactMatch(left: RedirectUri, right: RedirectUri): bool = (left == right)
+  
+  // redirect_uri を部品に分ける。解釈できなければ失敗を返す
+  // Quint 向けの抽象で置換 (具体定義は DSL に保持)
+  // 制約 session/redirect-uri/interpretation: 解釈できない redirect_uri は、失敗として返す
+  //   出典: rfc6749/redirect-endpoint/absolute-uri RFC 6749 3.1.2 (MUST)
+  //   出典: saniwa/redirect-uri/verbatim-text 設計判断
+  pure def parseRedirectUri(uri: RedirectUri): Result_UriParts_UriError = if ((uri == "uri_callback")) Result_UriParts_UriError_Ok({ scheme: "scheme_https", hasAuthority: true, userinfo: Option_UriUserinfo_None, host: "host_client", path: "path_callback", query: Option_UriQuery_None, fragment: Option_UriFragment_None }) else if ((uri == "uri_callback_slash")) Result_UriParts_UriError_Ok({ scheme: "scheme_https", hasAuthority: true, userinfo: Option_UriUserinfo_None, host: "host_client", path: "path_callback_slash", query: Option_UriQuery_None, fragment: Option_UriFragment_None }) else if ((uri == "uri_attacker")) Result_UriParts_UriError_Ok({ scheme: "scheme_https", hasAuthority: true, userinfo: Option_UriUserinfo_None, host: "host_attacker", path: "path_callback", query: Option_UriQuery_None, fragment: Option_UriFragment_None }) else if ((uri == "uri_http")) Result_UriParts_UriError_Ok({ scheme: "scheme_http", hasAuthority: true, userinfo: Option_UriUserinfo_None, host: "host_client", path: "path_callback", query: Option_UriQuery_None, fragment: Option_UriFragment_None }) else if ((uri == "uri_custom")) Result_UriParts_UriError_Ok({ scheme: "scheme_custom", hasAuthority: false, userinfo: Option_UriUserinfo_None, host: "host_none", path: "path_callback", query: Option_UriQuery_None, fragment: Option_UriFragment_None }) else if ((uri == "uri_loopback")) Result_UriParts_UriError_Ok({ scheme: "scheme_http", hasAuthority: true, userinfo: Option_UriUserinfo_None, host: "host_v4", path: "path_callback", query: Option_UriQuery_None, fragment: Option_UriFragment_None }) else if ((uri == "uri_loopback_port")) Result_UriParts_UriError_Ok({ scheme: "scheme_http", hasAuthority: true, userinfo: Option_UriUserinfo_None, host: "host_v4", path: "path_callback", query: Option_UriQuery_None, fragment: Option_UriFragment_None }) else if ((uri == "uri_loopback_path")) Result_UriParts_UriError_Ok({ scheme: "scheme_http", hasAuthority: true, userinfo: Option_UriUserinfo_None, host: "host_v4", path: "path_other", query: Option_UriQuery_None, fragment: Option_UriFragment_None }) else if ((uri == "uri_loopback_host")) Result_UriParts_UriError_Ok({ scheme: "scheme_http", hasAuthority: true, userinfo: Option_UriUserinfo_None, host: "host_localhost", path: "path_callback", query: Option_UriQuery_None, fragment: Option_UriFragment_None }) else if ((uri == "uri_web_loopback")) Result_UriParts_UriError_Ok({ scheme: "scheme_https", hasAuthority: true, userinfo: Option_UriUserinfo_None, host: "host_v4", path: "path_callback", query: Option_UriQuery_None, fragment: Option_UriFragment_None }) else if ((uri == "uri_web_loopback_port")) Result_UriParts_UriError_Ok({ scheme: "scheme_https", hasAuthority: true, userinfo: Option_UriUserinfo_None, host: "host_v4", path: "path_callback", query: Option_UriQuery_None, fragment: Option_UriFragment_None }) else Result_UriParts_UriError_Err(UriError_Unparseable)
+  
+  // 登録内容の application_type を返す。省略されていれば web とする
+  // 制約 session/registration/application-type-default: application_type が省略されていれば web とする
+  //   出典: oidc-dcr/application-type/default-web OpenID Connect Dynamic Client Registration 1.0 2 (語なし)
+  //   出典: saniwa/client/application-type-not-client-type 設計判断
+  pure def effectiveApplicationType(declared: Option_ApplicationType): ApplicationType = match declared {
+    | Option_ApplicationType_Some(declaredType) => declaredType
+    | Option_ApplicationType_None => ApplicationType_Web
+  }
+  
+  // redirect_uri のスキームが http で、ホストがループバックのホストか判定する
+  // 制約 session/redirect-uri/unparseable-no-match: 解釈できない redirect_uri は、ループバックにも、ポート以外が一致するものにも当たらない
+  //   出典: saniwa/redirect-uri/verbatim-text 設計判断
+  // 制約 session/redirect-uri/http-loopback: redirect_uri のスキームが http で、ホストが、ループバックのホストである
+  //   出典: oidc-core/redirect-uri/native-http OpenID Connect Core 1.0 3.1.2.1 (MAY)
+  //   出典: rfc8252/loopback/any-port RFC 8252 7.3 (MUST)
+  //   出典: saniwa/redirect-uri/localhost-port-exception 設計判断
+  //   出典: saniwa/redirect-uri/loopback-exception-http-only 設計判断
+  //   出典: saniwa/redirect-uri/loopback-literal-hosts 設計判断
+  pure def isHttpLoopbackUri(uri: RedirectUri): bool = match parseRedirectUri(uri) {
+    | Result_UriParts_UriError_Ok(parts) => ((parts.scheme == "scheme_http") and loopbackHosts.contains(parts.host))
+    | Result_UriParts_UriError_Err(_) => false
+  }
+  
+  // 2つの URI の部品が、ポート以外すべて一致し、どちらも userinfo とフラグメントを含まないか判定する
+  // 制約 session/redirect-uri/equal-except-port: ポート以外の部品がすべて一致し、userinfo もフラグメントも含まない
+  //   出典: rfc8252/registration/loopback-exact-except-port RFC 8252 8.4 (語なし)
+  //   出典: rfc9700/redirect-uri/localhost-port RFC 9700 4.1.3 (MUST)
+  //   出典: saniwa/redirect-uri/no-userinfo 設計判断
+  //   出典: saniwa/redirect-uri/verbatim-text 設計判断
+  pure def uriPartsEqualExceptPort(left: UriParts, right: UriParts): bool = (((((((((left.scheme == right.scheme) and (left.hasAuthority == right.hasAuthority)) and (left.host == right.host)) and (left.path == right.path)) and (left.query == right.query)) and (left.userinfo == Option_UriUserinfo_None)) and (right.userinfo == Option_UriUserinfo_None)) and (left.fragment == Option_UriFragment_None)) and (right.fragment == Option_UriFragment_None))
+  
+  // 2つの redirect_uri が、ポート以外の元の文字列として一致するか判定する。どちらかが解釈できなければ一致としない
+  // 制約 session/redirect-uri/unparseable-no-match: 解釈できない redirect_uri は、ループバックにも、ポート以外が一致するものにも当たらない
+  //   出典: saniwa/redirect-uri/verbatim-text 設計判断
+  pure def redirectUriEqualExceptPort(left: RedirectUri, right: RedirectUri): bool = match parseRedirectUri(left) {
+    | Result_UriParts_UriError_Ok(leftParts) => match parseRedirectUri(right) {
+        | Result_UriParts_UriError_Ok(rightParts) => uriPartsEqualExceptPort(leftParts, rightParts)
+        | Result_UriParts_UriError_Err(_) => false
+      }
+    | Result_UriParts_UriError_Err(_) => false
+  }
+  
+  // 認可リクエストの redirect_uri が、登録済みの redirect_uri に一致するか判定する。登録済みの値との完全一致か、ネイティブクライアントの http のループバックでポートだけが異なる場合に一致とする
+  // 制約 session/redirect-uri/loopback-port-exception: ネイティブクライアントの http のループバックの redirect_uri は、ポート番号だけを無視して一致とする
+  //   出典: rfc9700/redirect-uri/localhost-port RFC 9700 4.1.3 (MUST)
+  //   出典: rfc8252/loopback/any-port RFC 8252 7.3 (MUST)
+  //   出典: rfc9700/redirect-uri/exact-match RFC 9700 2.1 (MUST)
+  //   出典: rfc8252/registration/complete-redirect-uri RFC 8252 8.4 (MUST)
+  //   出典: saniwa/redirect-uri/localhost-port-exception 設計判断
+  //   出典: saniwa/redirect-uri/loopback-exception-http-only 設計判断
+  pure def redirectUriMatches(applicationType: ApplicationType, registered: RedirectUri, requested: RedirectUri): bool = (uriExactMatch(registered, requested) or ((((applicationType == ApplicationType_Native) and isHttpLoopbackUri(registered)) and isHttpLoopbackUri(requested)) and redirectUriEqualExceptPort(registered, requested)))
+  
+  // client_id と redirect_uri が登録済みか検証し、不正ならリダイレクトしない失敗の理由を返す
+  // 制約 session/destination/known-client: client_id が登録済みでなければ、リダイレクトしない
+  //   出典: rfc6749/redirect-error/no-automatic-redirect RFC 6749 4.1.2.1 (MUST NOT)
+  //   出典: oidc-core/auth-request/validate OpenID Connect Core 1.0 3.1.2.2 (MUST)
+  // 制約 session/destination/registered-uri: redirect_uri が登録値のいずれかと一致しなければ、リダイレクトしない
+  //   出典: rfc6749/redirect-error/no-automatic-redirect RFC 6749 4.1.2.1 (MUST NOT)
+  //   出典: oidc-core/redirect-uri/exact-match OpenID Connect Core 1.0 3.1.2.1 (MUST)
+  //   出典: oidc-core/auth-request/validate OpenID Connect Core 1.0 3.1.2.2 (MUST)
+  pure def checkDestination(client: ClientId, uri: RedirectUri): Option_NoRedirectReason = if (not(registeredClients.keys().contains(client))) Option_NoRedirectReason_Some(NoRedirectReason_UnknownClient) else if (registeredClients.get(client).redirectUris.exists(registered => redirectUriMatches(effectiveApplicationType(registeredClients.get(client).applicationType), registered, uri))) Option_NoRedirectReason_None else Option_NoRedirectReason_Some(NoRedirectReason_MismatchedRedirectUri)
+  
+  // クライアントの種別と方針から、認可リクエストに PKCE を必須とするか判定する
+  // 制約 session/pkce/public-required: 公開クライアントの認可リクエストには PKCE を必須とする
+  //   出典: rfc9700/pkce/public-clients-must RFC 9700 2.1.1 (MUST)
+  // 制約 session/pkce/confidential-policy: 機密クライアントの認可リクエストに PKCE を必須とするかは、方針の定数が決める
+  //   出典: rfc9700/pkce/confidential-recommended RFC 9700 2.1.1 (RECOMMENDED)
+  //   出典: rfc7636/compatibility/accept-non-pkce RFC 7636 5 (MAY)
+  //   出典: saniwa/pkce/confidential-default-required 設計判断
+  pure def pkceRequiredFor(clientType: ClientType, confidentialRequired: bool): bool = if ((clientType == ClientType_Public)) true else confidentialRequired
+  
+  // 認可リクエストの code_challenge と code_challenge_method を検証し、保持する PKCE の値を返す。S256 だけを受け付ける
+  // 制約 session/pkce/method-omitted: code_challenge_method が省略されたリクエストは、既定の plain として拒否する
+  //   出典: rfc7636/code-challenge-method/default RFC 7636 4.3 (OPTIONAL)
+  //   出典: rfc7636/code-challenge-method/unsupported-error RFC 7636 4.4.1 (MUST)
+  //   出典: saniwa/pkce/s256-only 設計判断
+  // 制約 session/pkce/method-s256: code_challenge_method が S256 のリクエストだけを受け付け、plain と未知の方法を拒否する
+  //   出典: rfc9700/pkce/server-support RFC 9700 2.1.1 (MUST)
+  //   出典: rfc7636/code-challenge-method/s256-mandatory RFC 7636 7.2 (語なし)
+  //   出典: rfc7636/code-challenge-method/plain-should-not RFC 7636 7.2 (SHOULD NOT)
+  //   出典: rfc7636/code-challenge-method/plain-permitted RFC 7636 4.2 (語なし)
+  //   出典: rfc7636/code-challenge-method/unsupported-error RFC 7636 4.4.1 (MUST)
+  //   出典: saniwa/pkce/s256-only 設計判断
+  // 制約 session/pkce/method-without-challenge: code_challenge が無いのに code_challenge_method があるリクエストを拒否する
+  //   出典: rfc7636/code-challenge/required RFC 7636 4.3 (REQUIRED)
+  //   出典: saniwa/pkce/method-needs-challenge 設計判断
+  // 制約 session/pkce/challenge-required: PKCE を必須とするクライアントのリクエストに code_challenge が無ければ拒否し、必須でなければ PKCE なしで受け付ける
+  //   出典: rfc7636/code-challenge/missing-error RFC 7636 4.4.1 (MUST)
+  //   出典: rfc9700/pkce/public-clients-must RFC 9700 2.1.1 (MUST)
+  //   出典: rfc7636/compatibility/accept-non-pkce RFC 7636 5 (MAY)
+  pure def validatePkce(clientType: ClientType, challenge: Option_CodeChallenge, method: Option_ChallengeMethodParam, confidentialRequired: bool): Result_Option_Pkce_PkceError = match challenge {
+    | Option_CodeChallenge_Some(given) => match method {
+        | Option_ChallengeMethodParam_Some(named) => if ((named == "method_s256")) Result_Option_Pkce_PkceError_Ok(Option_Pkce_Some({ challenge: given, method: ChallengeMethod_S256 })) else Result_Option_Pkce_PkceError_Err(PkceError_UnsupportedMethod)
+        | Option_ChallengeMethodParam_None => Result_Option_Pkce_PkceError_Err(PkceError_UnsupportedMethod)
+      }
+    | Option_CodeChallenge_None => match method {
+        | Option_ChallengeMethodParam_Some(_) => Result_Option_Pkce_PkceError_Err(PkceError_MethodWithoutChallenge)
+        | Option_ChallengeMethodParam_None => if (pkceRequiredFor(clientType, confidentialRequired)) Result_Option_Pkce_PkceError_Err(PkceError_ChallengeRequired) else Result_Option_Pkce_PkceError_Ok(Option_Pkce_None)
+      }
+  }
+  
+  // prompt を空白区切りで分解し、未知の値があれば拒否する
+  // Quint 向けの抽象で置換 (具体定義は DSL に保持)
+  // 制約 session/prompt/unknown-value-rejected: 理解できない prompt の値は、無視せずエラーにする
+  //   出典: oidc-core/prompt/unknown-value OpenID Connect Core 1.0 3.1.2.1 (MAY)
+  //   出典: saniwa/prompt/reject-unknown-value 設計判断
+  pure def parsePrompt(raw: PromptParam): Result_Set_Prompt_PromptError = if ((raw == "prompt_empty")) Result_Set_Prompt_PromptError_Ok(Set()) else if ((raw == "prompt_none")) Result_Set_Prompt_PromptError_Ok(Set(Prompt_None)) else if ((raw == "prompt_login")) Result_Set_Prompt_PromptError_Ok(Set(Prompt_Login)) else if ((raw == "prompt_consent")) Result_Set_Prompt_PromptError_Ok(Set(Prompt_Consent)) else if ((raw == "prompt_select_account")) Result_Set_Prompt_PromptError_Ok(Set(Prompt_SelectAccount)) else if ((raw == "prompt_create")) Result_Set_Prompt_PromptError_Ok(Set(Prompt_Create)) else if ((raw == "prompt_none_login")) Result_Set_Prompt_PromptError_Ok(Set(Prompt_None, Prompt_Login)) else if ((raw == "prompt_create_login")) Result_Set_Prompt_PromptError_Ok(Set(Prompt_Create, Prompt_Login)) else if ((raw == "prompt_login_consent")) Result_Set_Prompt_PromptError_Ok(Set(Prompt_Login, Prompt_Consent)) else if ((raw == "prompt_select_account_login")) Result_Set_Prompt_PromptError_Ok(Set(Prompt_SelectAccount, Prompt_Login)) else if ((raw == "prompt_select_account_login_consent")) Result_Set_Prompt_PromptError_Ok(Set(Prompt_SelectAccount, Prompt_Login, Prompt_Consent)) else if ((raw == "prompt_unknown")) Result_Set_Prompt_PromptError_Err(PromptError_UnknownValue) else if ((raw == "prompt_double_space")) Result_Set_Prompt_PromptError_Err(PromptError_UnknownValue) else if ((raw == "prompt_upper")) Result_Set_Prompt_PromptError_Err(PromptError_UnknownValue) else Result_Set_Prompt_PromptError_Err(PromptError_UnknownValue)
+  
+  // none または create を他の値と併用していないか判定する
+  // 制約 session/prompt/none-alone: none を他の値と併用したらエラーにする
+  //   出典: oidc-core/prompt-none/combination-error OpenID Connect Core 1.0 3.1.2.1 (語なし)
+  //   出典: oidc-core/auth-request/error-response OpenID Connect Core 1.0 3.1.2.2 (MUST)
+  // 制約 session/prompt/create-alone: create を他の値と併用したらエラーにする
+  //   出典: oidc-prompt-create/prompt-create/no-combination Initiating User Registration via OpenID Connect 1.0 4 (RECOMMENDED)
+  //   出典: oidc-core/auth-request/error-response OpenID Connect Core 1.0 3.1.2.2 (MUST)
+  pure def hasPromptConflict(prompts: Set[Prompt]): bool = ((prompts.contains(Prompt_None) and (prompts.size() > 1)) or (prompts.contains(Prompt_Create) and (prompts.size() > 1)))
+  
+  // max_age=0 を prompt=login と同じ扱いにした prompt の集合を返す
+  // 制約 session/max-age/absent-keeps-prompts: max_age が無ければ、prompt を変えない
+  //   出典: saniwa/parameter/absent-not-applied 設計判断
+  // 制約 session/max-age/zero-is-login: max_age=0 を prompt=login と同じ扱いにする
+  //   出典: oidc-core/max-age/zero-is-login OpenID Connect Core 1.0 3.1.2.1 (語なし)
+  pure def effectivePrompts(prompts: Set[Prompt], maxAge: Option_Duration): Set[Prompt] = match maxAge {
+    | Option_Duration_Some(limit) => if ((limit == 0)) prompts.union(Set(Prompt_Login)) else prompts
+    | Option_Duration_None => prompts
+  }
+  
+  // 対象アカウントの候補を、選択済み、id_token_hint、ログイン済みの順に決める
+  // 制約 session/target/candidates-selected-first: 選択済みのアカウントがあれば、それだけを候補にする
+  //   出典: saniwa/target/candidate-priority 設計判断
+  // 制約 session/target/candidates-hint-before-logged-in: 選択済みが無ければ、id_token_hint のアカウントをログイン済みのアカウントより先に候補にする
+  //   出典: saniwa/target/candidate-priority 設計判断
+  pure def candidates(hint: Option_AccountId, selected: Option_AccountId, loggedIn: Set[AccountId]): Set[AccountId] = match selected {
+    | Option_AccountId_Some(chosen) => Set(chosen)
+    | Option_AccountId_None => match hint {
+        | Option_AccountId_Some(hinted) => Set(hinted)
+        | Option_AccountId_None => loggedIn
+      }
+  }
+  
+  // 候補がちょうど1つのときだけ、そのアカウントを返す
+  // 制約 session/target/sole-candidate: 対象アカウントは、候補がちょうど1つのときだけ決まる
+  //   出典: saniwa/account-selection/required-when-ambiguous 設計判断
+  pure def soleCandidate(pool: Set[AccountId]): Option_AccountId = if ((pool.size() == 1)) pool.fold(Option_AccountId_None, (found, account) => Option_AccountId_Some(account)) else Option_AccountId_None
+  
+  // prompt=create が未実施か判定する
+  // 制約 session/prompt-create/pending: prompt=create のリクエスト内の登録が未実施なら、登録を求める
+  //   出典: oidc-prompt-create/prompt-create/client-may-request Initiating User Registration via OpenID Connect 1.0 4 (MAY)
+  pure def needsCreate(prompts: Set[Prompt], done: Set[Operation]): bool = (prompts.contains(Prompt_Create) and not(done.contains(Operation_Create)))
+  
+  // アカウントの選択が必要か判定する
+  // 制約 session/prompt-select-account/pending: prompt=select_account のリクエスト内の選択が未実施で、ログイン済みのアカウントがあるなら、選択を求める
+  //   出典: oidc-core/prompt-select-account/ask OpenID Connect Core 1.0 3.1.2.1 (SHOULD)
+  // 制約 session/prompt-select-account/ambiguous-target: 候補が複数で対象が決まらないなら、prompt が無くても選択を求める
+  //   出典: saniwa/account-selection/required-when-ambiguous 設計判断
+  //   出典: oidc-core/error-code/account-selection-required OpenID Connect Core 1.0 3.1.2.6 (REQUIRED)
+  //   出典: oidc-core/error-code/account-selection-multiple-accounts OpenID Connect Core 1.0 3.1.2.6 (MAY)
+  pure def needsSelect(prompts: Set[Prompt], done: Set[Operation], pool: Set[AccountId], loggedIn: Set[AccountId]): bool = (((prompts.contains(Prompt_SelectAccount) and not(done.contains(Operation_SelectAccount))) and (loggedIn.size() > 0)) or (pool.size() > 1))
+  
+  // prompt=login のリクエスト内の認証が未実施か判定する
+  // 制約 session/prompt-login/pending: prompt=login のリクエスト内の認証が未実施なら、認証済みでも再認証を求める
+  //   出典: oidc-core/authenticate/prompt-login-always OpenID Connect Core 1.0 3.1.2.3 (MUST)
+  //   出典: oidc-core/prompt-login/ask OpenID Connect Core 1.0 3.1.2.1 (SHOULD)
+  pure def promptedLogin(prompts: Set[Prompt], done: Set[Operation]): bool = (prompts.contains(Prompt_Login) and not(done.contains(Operation_Login)))
+  
+  // 対象アカウントが開始元のブラウザにログインしていないか判定する
+  // 制約 session/authentication/undetermined-needs-login: 対象アカウントが決まらなければ、認証が必要とする
+  //   出典: saniwa/target/undetermined-needs-login 設計判断
+  // 制約 session/authentication/target-not-logged-in: 対象アカウントがログインしていなければ、認証を試みる
+  //   出典: oidc-core/authenticate/attempt-cases OpenID Connect Core 1.0 3.1.2.3 (MUST)
+  pure def sessionMissing(target: Option_AccountId, loggedIn: Set[AccountId]): bool = match target {
+    | Option_AccountId_Some(account) => not(loggedIn.contains(account))
+    | Option_AccountId_None => true
+  }
+  
+  // アカウントの最後の認証からの経過時間が max_age を超えているか判定する
+  // 制約 session/max-age/absent-not-expired: max_age が無ければ、期限切れとしない
+  //   出典: saniwa/parameter/absent-not-applied 設計判断
+  // 制約 session/max-age/has-authentication: アカウントの最後の認証の記録がある
+  //   出典: oidc-core/max-age/reauthenticate OpenID Connect Core 1.0 3.1.2.1 (MUST)
+  // 制約 session/max-age/expired: 最後の認証からの経過時間が max_age を超えたら、再認証を試みる
+  //   出典: oidc-core/max-age/reauthenticate OpenID Connect Core 1.0 3.1.2.1 (MUST)
+  pure def expiredAuth(account: AccountId, session: (AccountId -> int), maxAge: Option_Duration, now: int): bool = match maxAge {
+    | Option_Duration_Some(limit) => if (session.keys().contains(account)) ((now - session.get(account)) > limit) else false
+    | Option_Duration_None => false
+  }
+  
+  // アカウントがこのリクエスト内で認証し、ブラウザのログインの認証時刻がその記録の時刻以上か判定する
+  // 制約 session/max-age/no-request-authentication: リクエスト内の認証の記録が無ければ、認証していないとする
+  //   出典: saniwa/max-age/reauth-within-request 設計判断
+  // 制約 session/max-age/request-login-recorded: このリクエスト内で認証した記録のアカウントが対象で、ブラウザにログインしている
+  //   出典: saniwa/max-age/reauth-within-request 設計判断
+  // 制約 session/max-age/login-not-older: ブラウザのログインの認証時刻が、このリクエスト内の認証の時刻以上である
+  //   出典: saniwa/max-age/reauth-within-request 設計判断
+  pure def authenticatedInRequest(authenticated: Option_Authentication, account: AccountId, session: (AccountId -> int)): bool = match authenticated {
+    | Option_Authentication_Some(record) => if (((record.account == account) and session.keys().contains(account))) (session.get(account) >= record.at) else false
+    | Option_Authentication_None => false
+  }
+  
+  // 最後の認証からの経過時間が max_age を超え、かつこのリクエスト内で認証していないか判定する
+  // 制約 session/max-age/no-target-not-stale: 対象アカウントが決まらなければ、期限切れの判定をしない
+  //   出典: saniwa/target/undetermined-needs-login 設計判断
+  pure def authStale(target: Option_AccountId, session: (AccountId -> int), maxAge: Option_Duration, now: int, authenticated: Option_Authentication): bool = match target {
+    | Option_AccountId_Some(account) => (expiredAuth(account, session, maxAge, now) and not(authenticatedInRequest(authenticated, account, session)))
+    | Option_AccountId_None => false
+  }
+  
+  // 認証が必要か判定する
+  pure def needsLogin(prompts: Set[Prompt], pending: PendingState, target: Option_AccountId, session: (AccountId -> int), maxAge: Option_Duration, now: int): bool = ((promptedLogin(prompts, pending.done) or sessionMissing(target, session.keys())) or authStale(target, session, maxAge, now, pending.authenticated))
+  
+  // prompt=consent のリクエスト内の同意が未実施か判定する
+  // 制約 session/prompt-consent/pending: prompt=consent のリクエスト内の同意が未実施なら、同意を求める
+  //   出典: oidc-core/prompt-consent/ask OpenID Connect Core 1.0 3.1.2.1 (SHOULD)
+  pure def consentPrompted(prompts: Set[Prompt], done: Set[Operation]): bool = (prompts.contains(Prompt_Consent) and not(done.contains(Operation_Consent)))
+  
+  // 対象アカウントとクライアントの組に既存の同意が無いか判定する
+  // 制約 session/consent/undetermined-needs-consent: 対象アカウントが決まらなければ、同意が必要とする
+  //   出典: saniwa/target/undetermined-needs-login 設計判断
+  // 制約 session/consent/missing: 対象アカウントとクライアントの組の同意が無ければ、prompt が無くても同意を求める
+  //   出典: saniwa/consent/required-without-record 設計判断
+  pure def consentMissing(consents: Set[Consent], target: Option_AccountId, client: ClientId): bool = match target {
+    | Option_AccountId_Some(account) => not(consents.contains({ account: account, client: client }))
+    | Option_AccountId_None => true
+  }
+  
+  // 同意が必要か判定する
+  pure def needsConsent(prompts: Set[Prompt], done: Set[Operation], consents: Set[Consent], target: Option_AccountId, client: ClientId): bool = (consentPrompted(prompts, done) or consentMissing(consents, target, client))
+  
+  // 次に必要な操作を、状態から導出する。順序は create、select_account、login、consent
+  // 制約 session/operation-order/create: create を最初に判定する
+  //   出典: saniwa/operation/order 設計判断
+  // 制約 session/operation-order/select-account: create の次に select_account を判定する
+  //   出典: saniwa/operation/order 設計判断
+  // 制約 session/operation-order/login: select_account の次に login を判定する
+  //   出典: saniwa/operation/order 設計判断
+  // 制約 session/operation-order/consent: login の次に consent を判定する
+  //   出典: saniwa/operation/order 設計判断
+  // 制約 session/target/ready-or-login: 必要な操作が無く対象アカウントが決まっていれば準備完了とし、決まっていなければ認証を求める
+  //   出典: saniwa/operation/order 設計判断
+  //   出典: saniwa/target/undetermined-needs-login 設計判断
+  pure def nextOperation(req: AuthRequest, pending: PendingState, ctx: Context, now: int): Decision = {
+    val prompts = effectivePrompts(req.prompts, req.maxAge)
+    {
+      val done = pending.done
+      {
+        val loggedIn = ctx.session.keys()
+        {
+          val pool = candidates(req.idTokenHint, pending.selected, loggedIn)
+          {
+            val target = soleCandidate(pool)
+            if (needsCreate(prompts, done)) Decision_NeedsOperation(Operation_Create) else if (needsSelect(prompts, done, pool, loggedIn)) Decision_NeedsOperation(Operation_SelectAccount) else if (needsLogin(prompts, pending, target, ctx.session, req.maxAge, now)) Decision_NeedsOperation(Operation_Login) else if (needsConsent(prompts, done, ctx.consents, target, req.client)) Decision_NeedsOperation(Operation_Consent) else match target {
+              | Option_AccountId_Some(account) => Decision_Ready(account)
+              | Option_AccountId_None => Decision_NeedsOperation(Operation_Login)
+            }
+          }
+        }
+      }
+    }
+  }
+  
+  // prompt=none のときに、画面なしでは実行できない操作に対応するエラーコードを返す
+  // 制約 session/error-code/account-selection-required: prompt=none で選択が必要なときは account_selection_required を返す
+  //   出典: oidc-core/error-code/none-may-return OpenID Connect Core 1.0 3.1.2.6 (MAY)
+  //   出典: oidc-core/error-code/account-selection-required OpenID Connect Core 1.0 3.1.2.6 (REQUIRED)
+  // 制約 session/error-code/login-required: prompt=none で認証が必要なときは login_required を返す
+  //   出典: oidc-core/authenticate/prompt-none-error OpenID Connect Core 1.0 3.1.2.3 (MUST)
+  //   出典: oidc-core/error-code/none-may-return OpenID Connect Core 1.0 3.1.2.6 (MAY)
+  // 制約 session/error-code/consent-required: prompt=none で同意が必要なときは consent_required を返す
+  //   出典: oidc-core/error-code/none-may-return OpenID Connect Core 1.0 3.1.2.6 (MAY)
+  pure def errorFor(operation: Operation): RedirectError = if ((operation == Operation_SelectAccount)) RedirectError_AccountSelectionRequired else if ((operation == Operation_Login)) RedirectError_LoginRequired else if ((operation == Operation_Consent)) RedirectError_ConsentRequired else RedirectError_InvalidRequest
+  
+  // 必要な操作が残っていなければコードを発行し、prompt=none で操作が必要なら失敗にし、それ以外は操作待ちにする
+  // 制約 session/authorize/grant-when-ready: 必要な操作が残っていなければ、コードを発行する
+  //   出典: saniwa/authorize/grant-when-ready 設計判断
+  // 制約 session/prompt-none/no-waiting: prompt=none のときは画面を表示せず、操作が必要ならエラーで拒否する
+  //   出典: oidc-core/prompt-none/no-ui OpenID Connect Core 1.0 3.1.2.1 (MUST NOT)
+  //   出典: oidc-core/authenticate/prompt-none-error OpenID Connect Core 1.0 3.1.2.3 (MUST)
+  //   出典: oidc-core/authenticate/prompt-none-no-interaction OpenID Connect Core 1.0 3.1.2.3 (MUST NOT)
+  //   出典: oidc-core/prompt-none/error-sentence OpenID Connect Core 1.0 3.1.2.1 (語なし)
+  pure def authorize(req: AuthRequest, pending: PendingState, ctx: Context, now: int): Authorization = match nextOperation(req, pending, ctx, now) {
+    | Decision_Ready(account) => Authorization_Granted({ pkce: req.pkce })
+    | Decision_NeedsOperation(operation) => if (req.prompts.contains(Prompt_None)) Authorization_Rejected(Failure_Redirected(errorFor(operation))) else Authorization_Waiting(pending)
+  }
+  
+  // 認可リクエストを検証して開始する。宛先の誤りはリダイレクトを伴わない失敗にする
+  // 制約 session/start/destination-rejected: 宛先が不正なリクエストは、リダイレクトを伴わない失敗にする
+  //   出典: rfc6749/redirect-error/no-automatic-redirect RFC 6749 4.1.2.1 (MUST NOT)
+  //   出典: oidc-core/auth-request/validate OpenID Connect Core 1.0 3.1.2.2 (MUST)
+  // 制約 session/start/prompt-rejected: prompt を分解できなければ、invalid_request の失敗にする
+  //   出典: oidc-core/prompt/unknown-value OpenID Connect Core 1.0 3.1.2.1 (MAY)
+  //   出典: rfc6749/error-response/invalid-request RFC 6749 4.1.2.1 (語なし)
+  //   出典: oidc-core/auth-request/error-response OpenID Connect Core 1.0 3.1.2.2 (MUST)
+  //   出典: saniwa/prompt/reject-unknown-value 設計判断
+  // 制約 session/start/pkce-rejected: PKCE のパラメーターが不正なら、invalid_request の失敗にする
+  //   出典: rfc7636/code-challenge/missing-error RFC 7636 4.4.1 (MUST)
+  //   出典: rfc7636/code-challenge-method/unsupported-error RFC 7636 4.4.1 (MUST)
+  //   出典: rfc6749/error-response/invalid-request RFC 6749 4.1.2.1 (語なし)
+  // 制約 session/start/authorization-outcome: 認可の結果を、リクエストの状態に対応づける
+  //   出典: saniwa/request/authorization-outcome 設計判断
+  pure def startRequest(params: StartParams, ctx: Context, now: int, codeId: CodeId, confidentialPkceRequired: bool): Started = match checkDestination(params.client, params.redirectUri) {
+    | Option_NoRedirectReason_Some(reason) => { request: { client: params.client, prompts: Set(), maxAge: params.maxAge, idTokenHint: params.idTokenHint, codeChallenge: params.codeChallenge, codeChallengeMethod: params.codeChallengeMethod, pkce: Option_Pkce_None, state: RequestState_Failed(Failure_NotRedirected(reason)) }, code: Option_Code_None }
+    | Option_NoRedirectReason_None => match parsePrompt(params.prompt) {
+        | Result_Set_Prompt_PromptError_Err(_) => { request: { client: params.client, prompts: Set(), maxAge: params.maxAge, idTokenHint: params.idTokenHint, codeChallenge: params.codeChallenge, codeChallengeMethod: params.codeChallengeMethod, pkce: Option_Pkce_None, state: RequestState_Failed(Failure_Redirected(RedirectError_InvalidRequest)) }, code: Option_Code_None }
+        | Result_Set_Prompt_PromptError_Ok(prompts) => if (hasPromptConflict(prompts)) { request: { client: params.client, prompts: prompts, maxAge: params.maxAge, idTokenHint: params.idTokenHint, codeChallenge: params.codeChallenge, codeChallengeMethod: params.codeChallengeMethod, pkce: Option_Pkce_None, state: RequestState_Failed(Failure_Redirected(RedirectError_InvalidRequest)) }, code: Option_Code_None } else match validatePkce(registeredClients.get(params.client).clientType, params.codeChallenge, params.codeChallengeMethod, confidentialPkceRequired) {
+            | Result_Option_Pkce_PkceError_Err(_) => { request: { client: params.client, prompts: prompts, maxAge: params.maxAge, idTokenHint: params.idTokenHint, codeChallenge: params.codeChallenge, codeChallengeMethod: params.codeChallengeMethod, pkce: Option_Pkce_None, state: RequestState_Failed(Failure_Redirected(RedirectError_InvalidRequest)) }, code: Option_Code_None }
+            | Result_Option_Pkce_PkceError_Ok(pkce) => {
+                val base = { client: params.client, prompts: prompts, maxAge: params.maxAge, idTokenHint: params.idTokenHint, codeChallenge: params.codeChallenge, codeChallengeMethod: params.codeChallengeMethod, pkce: pkce, state: RequestState_Pending(initialPending) }
+                match authorize(base, initialPending, ctx, now) {
+                  | Authorization_Waiting(pending) => { request: base.with("state", RequestState_Pending(pending)), code: Option_Code_None }
+                  | Authorization_Granted(code) => { request: base.with("state", RequestState_Issued(codeId)), code: Option_Code_Some(code) }
+                  | Authorization_Rejected(failure) => { request: base.with("state", RequestState_Failed(failure)), code: Option_Code_None }
+                }
+              }
+          }
+      }
+  }
+  
+  var sessions: (BrowserId -> (AccountId -> int))
+  var consents: Set[Consent]
+  var requests: (RequestId -> AuthRequest)
+  var codes: (CodeId -> Code)
+  var clock: int
+  var grants: Set[Grant]
+  
+  action init = {
+    nondet scenario = scenarioChoices.oneOf()
+    all {
+      sessions' = browserIds.mapBy(browser => if (((browser == "b1") and (scenario >= 1))) if ((scenario == 2)) Map(("a1", 0), ("a2", 0)) else Map(("a1", 0)) else Map()),
+      consents' = if ((scenario == 1)) Set({ account: "a1", client: "c1" }) else if ((scenario == 2)) Set({ account: "a1", client: "c1" }, { account: "a2", client: "c1" }) else if ((scenario == 4)) Set({ account: "a1", client: "c1" }, { account: "a1", client: "c3" }, { account: "a1", client: "c4" }) else if ((scenario == 5)) Set({ account: "a1", client: "c1" }, { account: "a1", client: "c2" }, { account: "a1", client: "c4" }) else Set(),
+      requests' = Map(),
+      codes' = Map(),
+      clock' = 0,
+      grants' = Set(),
+    }
+  }
+  
+  // 利用者のブラウザが認可リクエストを開始する。不正な client_id、redirect_uri、prompt を含む
+  action startRequestAction = {
+    nondet rid = requestIds.exclude(requests.keys()).oneOf()
+    nondet browser = browserIds.oneOf()
+    nondet client = clientCandidates.oneOf()
+    nondet uri = uriChoices.oneOf()
+    nondet raw = promptChoices.oneOf()
+    nondet maxAge = maxAgeChoices.oneOf()
+    nondet hint = hintChoices.oneOf()
+    nondet verifier = verifierChoices.oneOf()
+    nondet challengeProvided = challengeProvidedChoices.oneOf()
+    nondet challengeMethod = challengeMethodChoices.oneOf()
+    val challenge = s256Challenge(verifier)
+    nondet codeId = codeIds.oneOf()
+    val ctx = { session: sessions.get(browser), consents: consents }
+    val started = startRequest({ client: client, redirectUri: uri, prompt: raw, maxAge: maxAge, idTokenHint: hint, codeChallenge: if (challengeProvided) Option_CodeChallenge_Some(challenge) else Option_CodeChallenge_None, codeChallengeMethod: challengeMethod }, ctx, clock, codeId, confidentialPkceRequired)
+    all {
+      requests' = requests.put(rid, started.request),
+      match started.code {
+        | Option_Code_Some(code) => all {
+          not(codes.keys().contains(codeId)),
+          codes' = codes.put(codeId, code),
+          sessions' = sessions,
+          consents' = consents,
+          clock' = clock,
+          grants' = grants,
+        }
+        | Option_Code_None => all {
+          sessions' = sessions,
+          consents' = consents,
+          codes' = codes,
+          clock' = clock,
+          grants' = grants,
+        }
+      },
+    }
+  }
+  
+  action step = any {
+    startRequestAction,
+  }
+  
+  // 制約 session/invariant/pkce-method-s256-only: 受け付けたリクエストは、PKCE を使わないか、code_challenge と S256 の code_challenge_method を送っている。plain と未知の方法、省略 (既定は plain) と、code_challenge の無い code_challenge_method は受け付けない
+  //   出典: rfc7636/code-challenge-method/unsupported-error RFC 7636 4.4.1 (MUST)
+  //   出典: rfc7636/code-challenge-method/s256-mandatory RFC 7636 7.2 (語なし)
+  //   出典: rfc7636/code-challenge-method/plain-should-not RFC 7636 7.2 (SHOULD NOT)
+  //   出典: rfc7636/code-challenge-method/default RFC 7636 4.3 (OPTIONAL)
+  //   出典: rfc9700/pkce/server-support RFC 9700 2.1.1 (MUST)
+  //   出典: saniwa/pkce/s256-only 設計判断
+  //   出典: saniwa/pkce/method-needs-challenge 設計判断
+  val pkceMethodS256Only = requests.keys().forall(request => ((match requests.get(request).state {
+    | RequestState_Pending(_) => true
+    | RequestState_Issued(_) => true
+    | RequestState_Failed(_) => false
+  }) implies (((requests.get(request).codeChallenge == Option_CodeChallenge_None) and (requests.get(request).codeChallengeMethod == Option_ChallengeMethodParam_None)) or ((requests.get(request).codeChallenge != Option_CodeChallenge_None) and (requests.get(request).codeChallengeMethod == Option_ChallengeMethodParam_Some("method_s256"))))))
+  
+  // 制約 session/invariant/pkce-required-enforced: 受け付けたリクエストは、公開クライアントのとき、機密クライアントで PKCE を必須とする方針のとき、code_challenge を送っている。交換に成功したコードも、同じ場合に code_challenge を持つ
+  //   出典: rfc7636/code-challenge/missing-error RFC 7636 4.4.1 (MUST)
+  //   出典: rfc9700/pkce/public-clients-must RFC 9700 2.1.1 (MUST)
+  //   出典: rfc9700/pkce/confidential-recommended RFC 9700 2.1.1 (RECOMMENDED)
+  //   出典: rfc7636/compatibility/accept-non-pkce RFC 7636 5 (MAY)
+  //   出典: saniwa/pkce/confidential-default-required 設計判断
+  val pkceRequiredEnforced = (requests.keys().forall(request => ((match requests.get(request).state {
+    | RequestState_Pending(_) => true
+    | RequestState_Issued(_) => true
+    | RequestState_Failed(_) => false
+  }) implies (((registeredClients.get(requests.get(request).client).clientType == ClientType_Public) or confidentialPkceRequired) implies (requests.get(request).codeChallenge != Option_CodeChallenge_None)))) and grants.forall(grant => (((registeredClients.get(grant.client).clientType == ClientType_Public) or confidentialPkceRequired) implies (codes.get(grant.code).pkce != Option_Pkce_None))))
+  
+  val allInvariants = and {
+    pkceMethodS256Only,
+    pkceRequiredEnforced,
+  }
+  
+  // code_challenge_method が S256 ではないリクエストが、invalid_request で失敗する
+  val reachPkceMethodRejected = requests.keys().exists(request => ((requests.get(request).codeChallengeMethod == Option_ChallengeMethodParam_Some("method_plain")) and (match requests.get(request).state {
+    | RequestState_Pending(_) => false
+    | RequestState_Issued(_) => false
+    | RequestState_Failed(failure) => match failure {
+        | Failure_Redirected(error) => (error == RedirectError_InvalidRequest)
+        | Failure_NotRedirected(_) => false
+      }
+  })))
+  
+  // 公開クライアントの code_challenge の無いリクエストが、invalid_request で失敗する
+  val reachPkceMissingRejected = requests.keys().exists(request => (((registeredClients.keys().contains(requests.get(request).client) and (registeredClients.get(requests.get(request).client).clientType == ClientType_Public)) and (requests.get(request).codeChallenge == Option_CodeChallenge_None)) and (match requests.get(request).state {
+    | RequestState_Pending(_) => false
+    | RequestState_Issued(_) => false
+    | RequestState_Failed(failure) => match failure {
+        | Failure_Redirected(error) => (error == RedirectError_InvalidRequest)
+        | Failure_NotRedirected(_) => false
+      }
+  })))
+}

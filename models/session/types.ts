@@ -18,7 +18,7 @@ import {
   unitT,
   applies,
 } from "../../src/dsl/core.ts";
-import { durationRange, promptBounds, uriParts } from "./decisions.ts";
+import { challengeMethodBounds, durationRange, promptBounds, uriParts } from "./decisions.ts";
 import { pkceS256, pkceVerifierFormat, rfc6749RedirectAbsolute } from "./requirements.ts";
 
 export const AccountId = defineId("AccountId");
@@ -73,7 +73,18 @@ export const PromptToken = defineString("PromptToken", {
     basis: [byDecision(promptBounds)],
   },
 });
+export const ChallengeMethodParam = defineString("ChallengeMethodParam", {
+  charset: "ascii",
+  maxLength: 16,
+  constraint: {
+    id: "session/challenge-method-param/format",
+    title: "code_challenge_method の文字列は ASCII で16文字以下である",
+    basis: [byDecision(challengeMethodBounds)],
+  },
+});
 export const AsciiBytes = defineBytes("AsciiBytes", {});
+export const PresentedSecret = defineBytes("PresentedSecret", {});
+export const ClientAssertion = defineBytes("ClientAssertion", {});
 export const Digest = defineBytes("Digest", {
   length: 32,
   constraint: {
@@ -131,6 +142,25 @@ export const CodeState = defineSum("CodeState", { Issued: unitT, Used: TokenId }
 export const TokenState = defineSum("TokenState", { Active: unitT, Revoked: unitT });
 
 export const ApplicationType = defineEnum("ApplicationType", ["Web", "Native"]);
+export const ClientType = defineEnum("ClientType", ["Confidential", "Public"]);
+export const ClientAuthMethod = defineEnum("ClientAuthMethod", [
+  "ClientSecretBasic",
+  "ClientSecretPost",
+  "ClientSecretJwt",
+  "PrivateKeyJwt",
+  "None",
+]);
+export const PresentedMethod = defineEnum("PresentedMethod", ["ClientSecretBasic", "ClientSecretPost", "ClientSecretJwt", "PrivateKeyJwt"]);
+export const CredentialCheck = defineEnum("CredentialCheck", ["Verified", "Rejected"]);
+export const ClientAuthError = defineEnum(
+  "ClientAuthError",
+  ["UnknownClient", "CredentialsMissing", "MultipleMethods", "MethodMismatch", "CredentialRejected"],
+  { failureReason: true },
+);
+export const ChallengeMethod = defineEnum("ChallengeMethod", ["S256"]);
+export const PkceError = defineEnum("PkceError", ["UnsupportedMethod", "MethodWithoutChallenge", "ChallengeRequired"], {
+  failureReason: true,
+});
 export const UriError = defineEnum("UriError", ["Unparseable", "PercentEncodedHost", "NotLowercase", "TrailingDotHost", "MissingHost"]);
 
 export const UriParts = defineRecord("UriParts", {
@@ -146,6 +176,8 @@ export const UriParts = defineRecord("UriParts", {
 
 export const ClientRegistration = defineRecord("ClientRegistration", {
   applicationType: optionOf(ApplicationType),
+  clientType: ClientType,
+  tokenEndpointAuthMethod: optionOf(ClientAuthMethod),
   redirectUris: setOf(RedirectUri),
 });
 
@@ -161,6 +193,11 @@ export const registrationKit = defineRuleKit(
     "NativeHttpLoopbackOnly",
     "NativeSchemeHasPeriod",
     "NativeLocalhostWarned",
+    "PublicClientNoAuthentication",
+    "ConfidentialClientAuthenticates",
+    "NativeClientIsPublic",
+    "ClientSecretPostWarned",
+    "SymmetricSecretWarned",
   ] as const,
   "RegistrationFindings",
 );
@@ -173,6 +210,8 @@ export const PendingState = defineRecord("PendingState", {
   authenticated: optionOf(Authentication),
 });
 
+export const Pkce = defineRecord("Pkce", { challenge: CodeChallenge, method: ChallengeMethod });
+
 export const RequestState = defineSum("RequestState", { Pending: PendingState, Issued: CodeId, Failed: Failure }, { failures: ["Failed"] });
 
 export const Consent = defineRecord("Consent", { account: AccountId, client: ClientId });
@@ -184,7 +223,9 @@ export const AuthRequest = defineRecord("AuthRequest", {
   prompts: setOf(Prompt),
   maxAge: optionOf(Duration),
   idTokenHint: optionOf(AccountId),
-  codeChallenge: CodeChallenge,
+  codeChallenge: optionOf(CodeChallenge),
+  codeChallengeMethod: optionOf(ChallengeMethodParam),
+  pkce: optionOf(Pkce),
   state: RequestState,
 });
 
@@ -195,14 +236,15 @@ export const StartParams = defineRecord("StartParams", {
   prompt: PromptParam,
   maxAge: optionOf(Duration),
   idTokenHint: optionOf(AccountId),
-  codeChallenge: CodeChallenge,
+  codeChallenge: optionOf(CodeChallenge),
+  codeChallengeMethod: optionOf(ChallengeMethodParam),
 });
 
 export const Code = defineRecord("Code", {
   account: AccountId,
   client: ClientId,
   redirectUri: RedirectUri,
-  codeChallenge: CodeChallenge,
+  pkce: optionOf(Pkce),
   authTime: intT,
   expiresAt: intT,
   state: CodeState,
@@ -225,10 +267,14 @@ export const Advance = defineRecord("Advance", { context: Context, request: Auth
 export const Started = defineRecord("Started", { request: AuthRequest, code: optionOf(Code) });
 export const Granted = defineRecord("Granted", { code: Code, token: Token });
 export const ExchangeInput = defineRecord("ExchangeInput", {
-  client: ClientId,
   redirectUri: RedirectUri,
-  verifier: CodeVerifier,
+  verifier: optionOf(CodeVerifier),
 });
+
+export const Presented = defineRecord("Presented", { method: PresentedMethod, check: CredentialCheck });
+export const Presentation = defineSum("Presentation", { Absent: unitT, Single: Presented, Multiple: unitT });
+export const AuthenticatedClient = defineRecord("AuthenticatedClient", { client: ClientId, method: PresentedMethod });
+export const ClientIdentity = defineSum("ClientIdentity", { Authenticated: AuthenticatedClient, Identified: ClientId });
 
 export const Decision = defineSum("Decision", { NeedsOperation: Operation, Ready: AccountId });
 export const Authorization = defineSum(
@@ -259,17 +305,25 @@ export const Grant = defineRecord("Grant", {
   token: TokenId,
   client: ClientId,
   redirectUri: RedirectUri,
-  verifier: CodeVerifier,
+  verifier: optionOf(CodeVerifier),
+  presentation: Presentation,
   at: intT,
+});
+export const Rejection = defineRecord("Rejection", {
+  code: CodeId,
+  client: ClientId,
+  codeState: CodeState,
 });
 
 export const allTypes = [
   AccountId, BrowserId, ClientId, RequestId, CodeId, TokenId,
-  RedirectUri, CodeVerifier, CodeChallenge, PromptParam, PromptToken, AsciiBytes, Digest, Duration,
+  RedirectUri, CodeVerifier, CodeChallenge, ChallengeMethodParam, PromptParam, PromptToken, AsciiBytes, PresentedSecret, ClientAssertion, Digest, Duration,
   Prompt, Operation, RedirectError, NoRedirectReason, PromptError, Refusal,
   Failure, ExchangeError, CodeState, TokenState,
   Authentication, PendingState, RequestState, Consent, AuthRequest, StartParams, Code, Token, Context, Advance, Started, Granted,
   ExchangeInput, Decision, Authorization, Event, Cancellation, Issuance, Grant,
+  ClientType, ClientAuthMethod, PresentedMethod, CredentialCheck, ClientAuthError, ChallengeMethod, PkceError,
+  Pkce, Presented, Presentation, AuthenticatedClient, ClientIdentity, Rejection,
   ApplicationType, UriError, UriScheme, UriHost, UriPath, UriQuery, UriUserinfo, UriPort, UriFragment, SchemeLabel, HostLabel, UriParts, ClientRegistration,
   ...registrationKit.types,
 ] as const;

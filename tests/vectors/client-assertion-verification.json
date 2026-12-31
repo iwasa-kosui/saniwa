@@ -1,0 +1,949 @@
+{
+ "function": "plugin.credential.assertion",
+ "audience": "https://op.example/token",
+ "vectors": [
+  {
+   "id": "hs256-ok",
+   "clause": "assertion-method",
+   "attempts": [
+    {
+     "client": "c1",
+     "method": "ClientSecretJwt",
+     "alg": "HS256",
+     "signWith": "registered",
+     "now": 1000,
+     "claims": {
+      "iss": "c1",
+      "sub": "c1",
+      "aud": "https://op.example/token",
+      "exp": 2000,
+      "jti": "j1"
+     },
+     "expected": "Verified"
+    }
+   ]
+  },
+  {
+   "id": "hs384-ok",
+   "clause": "assertion-method",
+   "attempts": [
+    {
+     "client": "c1",
+     "method": "ClientSecretJwt",
+     "alg": "HS384",
+     "signWith": "registered",
+     "now": 1000,
+     "claims": {
+      "iss": "c1",
+      "sub": "c1",
+      "aud": "https://op.example/token",
+      "exp": 2000,
+      "jti": "j1"
+     },
+     "expected": "Verified"
+    }
+   ]
+  },
+  {
+   "id": "hs512-ok",
+   "clause": "assertion-method",
+   "attempts": [
+    {
+     "client": "c1",
+     "method": "ClientSecretJwt",
+     "alg": "HS512",
+     "signWith": "registered",
+     "now": 1000,
+     "claims": {
+      "iss": "c1",
+      "sub": "c1",
+      "aud": "https://op.example/token",
+      "exp": 2000,
+      "jti": "j1"
+     },
+     "expected": "Verified"
+    }
+   ]
+  },
+  {
+   "id": "es256-ok",
+   "clause": "assertion-method",
+   "attempts": [
+    {
+     "client": "c1",
+     "method": "PrivateKeyJwt",
+     "alg": "ES256",
+     "signWith": "registered",
+     "now": 1000,
+     "claims": {
+      "iss": "c1",
+      "sub": "c1",
+      "aud": "https://op.example/token",
+      "exp": 2000,
+      "jti": "j1"
+     },
+     "expected": "Verified"
+    }
+   ]
+  },
+  {
+   "id": "hmac-for-private-key",
+   "clause": "assertion-method",
+   "attempts": [
+    {
+     "client": "c1",
+     "method": "PrivateKeyJwt",
+     "alg": "HS256",
+     "signWith": "registered",
+     "now": 1000,
+     "claims": {
+      "iss": "c1",
+      "sub": "c1",
+      "aud": "https://op.example/token",
+      "exp": 2000,
+      "jti": "j1"
+     },
+     "expected": "Rejected"
+    }
+   ]
+  },
+  {
+   "id": "es256-for-secret-jwt",
+   "clause": "assertion-method",
+   "attempts": [
+    {
+     "client": "c1",
+     "method": "ClientSecretJwt",
+     "alg": "ES256",
+     "signWith": "registered",
+     "now": 1000,
+     "claims": {
+      "iss": "c1",
+      "sub": "c1",
+      "aud": "https://op.example/token",
+      "exp": 2000,
+      "jti": "j1"
+     },
+     "expected": "Rejected"
+    }
+   ]
+  },
+  {
+   "id": "alg-none-secret-jwt",
+   "clause": "assertion-method",
+   "attempts": [
+    {
+     "client": "c1",
+     "method": "ClientSecretJwt",
+     "alg": "none",
+     "signWith": "none",
+     "now": 1000,
+     "claims": {
+      "iss": "c1",
+      "sub": "c1",
+      "aud": "https://op.example/token",
+      "exp": 2000,
+      "jti": "j1"
+     },
+     "expected": "Rejected"
+    }
+   ]
+  },
+  {
+   "id": "alg-none-private-key",
+   "clause": "assertion-method",
+   "attempts": [
+    {
+     "client": "c1",
+     "method": "PrivateKeyJwt",
+     "alg": "none",
+     "signWith": "none",
+     "now": 1000,
+     "claims": {
+      "iss": "c1",
+      "sub": "c1",
+      "aud": "https://op.example/token",
+      "exp": 2000,
+      "jti": "j1"
+     },
+     "expected": "Rejected"
+    }
+   ]
+  },
+  {
+   "id": "wrong-secret",
+   "clause": "assertion-signature",
+   "attempts": [
+    {
+     "client": "c1",
+     "method": "ClientSecretJwt",
+     "alg": "HS256",
+     "signWith": "wrong",
+     "now": 1000,
+     "claims": {
+      "iss": "c1",
+      "sub": "c1",
+      "aud": "https://op.example/token",
+      "exp": 2000,
+      "jti": "j1"
+     },
+     "expected": "Rejected"
+    }
+   ]
+  },
+  {
+   "id": "tampered-payload",
+   "clause": "assertion-signature",
+   "attempts": [
+    {
+     "client": "c1",
+     "method": "ClientSecretJwt",
+     "alg": "HS256",
+     "signWith": "registered",
+     "now": 1000,
+     "claims": {
+      "iss": "c1",
+      "sub": "c1",
+      "aud": "https://op.example/token",
+      "exp": 2000,
+      "jti": "j1"
+     },
+     "expected": "Rejected",
+     "tamper": "payload"
+    }
+   ]
+  },
+  {
+   "id": "other-clients-key",
+   "clause": "assertion-signature",
+   "attempts": [
+    {
+     "client": "c1",
+     "method": "PrivateKeyJwt",
+     "alg": "ES256",
+     "signWith": "other",
+     "now": 1000,
+     "claims": {
+      "iss": "c1",
+      "sub": "c1",
+      "aud": "https://op.example/token",
+      "exp": 2000,
+      "jti": "j1"
+     },
+     "expected": "Rejected"
+    }
+   ]
+  },
+  {
+   "id": "unregistered-client",
+   "clause": "assertion-signature",
+   "attempts": [
+    {
+     "client": "cz",
+     "method": "ClientSecretJwt",
+     "alg": "HS256",
+     "signWith": "registered",
+     "now": 1000,
+     "claims": {
+      "iss": "cz",
+      "sub": "cz",
+      "aud": "https://op.example/token",
+      "exp": 2000,
+      "jti": "j1"
+     },
+     "expected": "Rejected"
+    }
+   ]
+  },
+  {
+   "id": "private-key-ok",
+   "clause": "assertion-signature",
+   "attempts": [
+    {
+     "client": "c1",
+     "method": "PrivateKeyJwt",
+     "alg": "ES256",
+     "signWith": "registered",
+     "now": 1000,
+     "claims": {
+      "iss": "c1",
+      "sub": "c1",
+      "aud": "https://op.example/token",
+      "exp": 2000,
+      "jti": "j1"
+     },
+     "expected": "Verified"
+    }
+   ]
+  },
+  {
+   "id": "missing-iss",
+   "clause": "assertion-required-claims",
+   "attempts": [
+    {
+     "client": "c1",
+     "method": "ClientSecretJwt",
+     "alg": "HS256",
+     "signWith": "registered",
+     "now": 1000,
+     "claims": {
+      "sub": "c1",
+      "aud": "https://op.example/token",
+      "exp": 2000,
+      "jti": "j1"
+     },
+     "expected": "Rejected"
+    }
+   ]
+  },
+  {
+   "id": "missing-sub",
+   "clause": "assertion-required-claims",
+   "attempts": [
+    {
+     "client": "c1",
+     "method": "ClientSecretJwt",
+     "alg": "HS256",
+     "signWith": "registered",
+     "now": 1000,
+     "claims": {
+      "iss": "c1",
+      "aud": "https://op.example/token",
+      "exp": 2000,
+      "jti": "j1"
+     },
+     "expected": "Rejected"
+    }
+   ]
+  },
+  {
+   "id": "missing-aud",
+   "clause": "assertion-required-claims",
+   "attempts": [
+    {
+     "client": "c1",
+     "method": "ClientSecretJwt",
+     "alg": "HS256",
+     "signWith": "registered",
+     "now": 1000,
+     "claims": {
+      "iss": "c1",
+      "sub": "c1",
+      "exp": 2000,
+      "jti": "j1"
+     },
+     "expected": "Rejected"
+    }
+   ]
+  },
+  {
+   "id": "missing-jti",
+   "clause": "assertion-required-claims",
+   "attempts": [
+    {
+     "client": "c1",
+     "method": "ClientSecretJwt",
+     "alg": "HS256",
+     "signWith": "registered",
+     "now": 1000,
+     "claims": {
+      "iss": "c1",
+      "sub": "c1",
+      "aud": "https://op.example/token",
+      "exp": 2000
+     },
+     "expected": "Rejected"
+    }
+   ]
+  },
+  {
+   "id": "missing-exp",
+   "clause": "assertion-required-claims",
+   "attempts": [
+    {
+     "client": "c1",
+     "method": "ClientSecretJwt",
+     "alg": "HS256",
+     "signWith": "registered",
+     "now": 1000,
+     "claims": {
+      "iss": "c1",
+      "sub": "c1",
+      "aud": "https://op.example/token",
+      "jti": "j1"
+     },
+     "expected": "Rejected"
+    }
+   ]
+  },
+  {
+   "id": "optional-iat-accepted",
+   "clause": "assertion-required-claims",
+   "attempts": [
+    {
+     "client": "c1",
+     "method": "ClientSecretJwt",
+     "alg": "HS256",
+     "signWith": "registered",
+     "now": 1000,
+     "claims": {
+      "iss": "c1",
+      "sub": "c1",
+      "aud": "https://op.example/token",
+      "exp": 2000,
+      "jti": "j1",
+      "iat": 900
+     },
+     "expected": "Verified"
+    }
+   ]
+  },
+  {
+   "id": "optional-extra-claim-accepted",
+   "clause": "assertion-required-claims",
+   "attempts": [
+    {
+     "client": "c1",
+     "method": "ClientSecretJwt",
+     "alg": "HS256",
+     "signWith": "registered",
+     "now": 1000,
+     "claims": {
+      "iss": "c1",
+      "sub": "c1",
+      "aud": "https://op.example/token",
+      "exp": 2000,
+      "jti": "j1",
+      "extra": "x"
+     },
+     "expected": "Verified"
+    }
+   ]
+  },
+  {
+   "id": "iss-differs",
+   "clause": "assertion-client",
+   "attempts": [
+    {
+     "client": "c1",
+     "method": "ClientSecretJwt",
+     "alg": "HS256",
+     "signWith": "registered",
+     "now": 1000,
+     "claims": {
+      "iss": "c2",
+      "sub": "c1",
+      "aud": "https://op.example/token",
+      "exp": 2000,
+      "jti": "j1"
+     },
+     "expected": "Rejected"
+    }
+   ]
+  },
+  {
+   "id": "sub-differs",
+   "clause": "assertion-client",
+   "attempts": [
+    {
+     "client": "c1",
+     "method": "ClientSecretJwt",
+     "alg": "HS256",
+     "signWith": "registered",
+     "now": 1000,
+     "claims": {
+      "iss": "c1",
+      "sub": "c2",
+      "aud": "https://op.example/token",
+      "exp": 2000,
+      "jti": "j1"
+     },
+     "expected": "Rejected"
+    }
+   ]
+  },
+  {
+   "id": "both-differ",
+   "clause": "assertion-client",
+   "attempts": [
+    {
+     "client": "c1",
+     "method": "ClientSecretJwt",
+     "alg": "HS256",
+     "signWith": "registered",
+     "now": 1000,
+     "claims": {
+      "iss": "c2",
+      "sub": "c2",
+      "aud": "https://op.example/token",
+      "exp": 2000,
+      "jti": "j1"
+     },
+     "expected": "Rejected"
+    }
+   ]
+  },
+  {
+   "id": "iss-only-equal-private-key",
+   "clause": "assertion-client",
+   "attempts": [
+    {
+     "client": "c1",
+     "method": "PrivateKeyJwt",
+     "alg": "ES256",
+     "signWith": "registered",
+     "now": 1000,
+     "claims": {
+      "iss": "c1",
+      "sub": "c9",
+      "aud": "https://op.example/token",
+      "exp": 2000,
+      "jti": "j1"
+     },
+     "expected": "Rejected"
+    }
+   ]
+  },
+  {
+   "id": "aud-other",
+   "clause": "assertion-audience",
+   "attempts": [
+    {
+     "client": "c1",
+     "method": "ClientSecretJwt",
+     "alg": "HS256",
+     "signWith": "registered",
+     "now": 1000,
+     "claims": {
+      "iss": "c1",
+      "sub": "c1",
+      "aud": "https://other.example/token",
+      "exp": 2000,
+      "jti": "j1"
+     },
+     "expected": "Rejected"
+    }
+   ]
+  },
+  {
+   "id": "aud-array-includes",
+   "clause": "assertion-audience",
+   "attempts": [
+    {
+     "client": "c1",
+     "method": "ClientSecretJwt",
+     "alg": "HS256",
+     "signWith": "registered",
+     "now": 1000,
+     "claims": {
+      "iss": "c1",
+      "sub": "c1",
+      "aud": [
+       "https://other.example/token",
+       "https://op.example/token"
+      ],
+      "exp": 2000,
+      "jti": "j1"
+     },
+     "expected": "Verified"
+    }
+   ]
+  },
+  {
+   "id": "aud-array-excludes",
+   "clause": "assertion-audience",
+   "attempts": [
+    {
+     "client": "c1",
+     "method": "ClientSecretJwt",
+     "alg": "HS256",
+     "signWith": "registered",
+     "now": 1000,
+     "claims": {
+      "iss": "c1",
+      "sub": "c1",
+      "aud": [
+       "https://other.example/a",
+       "https://other.example/b"
+      ],
+      "exp": 2000,
+      "jti": "j1"
+     },
+     "expected": "Rejected"
+    }
+   ]
+  },
+  {
+   "id": "aud-issuer-only",
+   "clause": "assertion-audience",
+   "attempts": [
+    {
+     "client": "c1",
+     "method": "ClientSecretJwt",
+     "alg": "HS256",
+     "signWith": "registered",
+     "now": 1000,
+     "claims": {
+      "iss": "c1",
+      "sub": "c1",
+      "aud": "https://op.example",
+      "exp": 2000,
+      "jti": "j1"
+     },
+     "expected": "Rejected"
+    }
+   ]
+  },
+  {
+   "id": "now-before-exp",
+   "clause": "assertion-expiry",
+   "attempts": [
+    {
+     "client": "c1",
+     "method": "ClientSecretJwt",
+     "alg": "HS256",
+     "signWith": "registered",
+     "now": 1999,
+     "claims": {
+      "iss": "c1",
+      "sub": "c1",
+      "aud": "https://op.example/token",
+      "exp": 2000,
+      "jti": "j1"
+     },
+     "expected": "Verified"
+    }
+   ]
+  },
+  {
+   "id": "now-equals-exp",
+   "clause": "assertion-expiry",
+   "attempts": [
+    {
+     "client": "c1",
+     "method": "ClientSecretJwt",
+     "alg": "HS256",
+     "signWith": "registered",
+     "now": 2000,
+     "claims": {
+      "iss": "c1",
+      "sub": "c1",
+      "aud": "https://op.example/token",
+      "exp": 2000,
+      "jti": "j1"
+     },
+     "expected": "Rejected"
+    }
+   ]
+  },
+  {
+   "id": "now-after-exp",
+   "clause": "assertion-expiry",
+   "attempts": [
+    {
+     "client": "c1",
+     "method": "ClientSecretJwt",
+     "alg": "HS256",
+     "signWith": "registered",
+     "now": 2500,
+     "claims": {
+      "iss": "c1",
+      "sub": "c1",
+      "aud": "https://op.example/token",
+      "exp": 2000,
+      "jti": "j1"
+     },
+     "expected": "Rejected"
+    }
+   ]
+  },
+  {
+   "id": "empty-jti",
+   "clause": "assertion-jti-present",
+   "attempts": [
+    {
+     "client": "c1",
+     "method": "ClientSecretJwt",
+     "alg": "HS256",
+     "signWith": "registered",
+     "now": 1000,
+     "claims": {
+      "iss": "c1",
+      "sub": "c1",
+      "aud": "https://op.example/token",
+      "exp": 2000,
+      "jti": ""
+     },
+     "expected": "Rejected"
+    }
+   ]
+  },
+  {
+   "id": "jti-different-clients-independent",
+   "clause": "assertion-jti-present",
+   "attempts": [
+    {
+     "client": "c1",
+     "method": "ClientSecretJwt",
+     "alg": "HS256",
+     "signWith": "registered",
+     "now": 1000,
+     "claims": {
+      "iss": "c1",
+      "sub": "c1",
+      "aud": "https://op.example/token",
+      "exp": 2000,
+      "jti": "shared"
+     },
+     "expected": "Verified"
+    },
+    {
+     "client": "c2",
+     "method": "ClientSecretJwt",
+     "alg": "HS256",
+     "signWith": "registered",
+     "now": 1000,
+     "claims": {
+      "iss": "c2",
+      "sub": "c2",
+      "aud": "https://op.example/token",
+      "exp": 2000,
+      "jti": "shared"
+     },
+     "expected": "Verified"
+    }
+   ]
+  },
+  {
+   "id": "jti-different-values",
+   "clause": "assertion-jti-present",
+   "attempts": [
+    {
+     "client": "c1",
+     "method": "ClientSecretJwt",
+     "alg": "HS256",
+     "signWith": "registered",
+     "now": 1000,
+     "claims": {
+      "iss": "c1",
+      "sub": "c1",
+      "aud": "https://op.example/token",
+      "exp": 2000,
+      "jti": "a"
+     },
+     "expected": "Verified"
+    },
+    {
+     "client": "c1",
+     "method": "ClientSecretJwt",
+     "alg": "HS256",
+     "signWith": "registered",
+     "now": 1000,
+     "claims": {
+      "iss": "c1",
+      "sub": "c1",
+      "aud": "https://op.example/token",
+      "exp": 2000,
+      "jti": "b"
+     },
+     "expected": "Verified"
+    }
+   ]
+  },
+  {
+   "id": "replay-same-client",
+   "clause": "assertion-jti-unused",
+   "attempts": [
+    {
+     "client": "c1",
+     "method": "ClientSecretJwt",
+     "alg": "HS256",
+     "signWith": "registered",
+     "now": 1000,
+     "claims": {
+      "iss": "c1",
+      "sub": "c1",
+      "aud": "https://op.example/token",
+      "exp": 2000,
+      "jti": "r1"
+     },
+     "expected": "Verified"
+    },
+    {
+     "client": "c1",
+     "method": "ClientSecretJwt",
+     "alg": "HS256",
+     "signWith": "registered",
+     "now": 1000,
+     "claims": {
+      "iss": "c1",
+      "sub": "c1",
+      "aud": "https://op.example/token",
+      "exp": 2000,
+      "jti": "r1"
+     },
+     "expected": "Rejected"
+    }
+   ]
+  },
+  {
+   "id": "replay-after-other-jti",
+   "clause": "assertion-jti-unused",
+   "attempts": [
+    {
+     "client": "c1",
+     "method": "ClientSecretJwt",
+     "alg": "HS256",
+     "signWith": "registered",
+     "now": 1000,
+     "claims": {
+      "iss": "c1",
+      "sub": "c1",
+      "aud": "https://op.example/token",
+      "exp": 2000,
+      "jti": "r1"
+     },
+     "expected": "Verified"
+    },
+    {
+     "client": "c1",
+     "method": "ClientSecretJwt",
+     "alg": "HS256",
+     "signWith": "registered",
+     "now": 1000,
+     "claims": {
+      "iss": "c1",
+      "sub": "c1",
+      "aud": "https://op.example/token",
+      "exp": 2000,
+      "jti": "r2"
+     },
+     "expected": "Verified"
+    },
+    {
+     "client": "c1",
+     "method": "ClientSecretJwt",
+     "alg": "HS256",
+     "signWith": "registered",
+     "now": 1000,
+     "claims": {
+      "iss": "c1",
+      "sub": "c1",
+      "aud": "https://op.example/token",
+      "exp": 2000,
+      "jti": "r1"
+     },
+     "expected": "Rejected"
+    }
+   ]
+  },
+  {
+   "id": "failed-attempt-not-recorded",
+   "clause": "assertion-jti-unused",
+   "attempts": [
+    {
+     "client": "c1",
+     "method": "ClientSecretJwt",
+     "alg": "HS256",
+     "signWith": "wrong",
+     "now": 1000,
+     "claims": {
+      "iss": "c1",
+      "sub": "c1",
+      "aud": "https://op.example/token",
+      "exp": 2000,
+      "jti": "r3"
+     },
+     "expected": "Rejected"
+    },
+    {
+     "client": "c1",
+     "method": "ClientSecretJwt",
+     "alg": "HS256",
+     "signWith": "registered",
+     "now": 1000,
+     "claims": {
+      "iss": "c1",
+      "sub": "c1",
+      "aud": "https://op.example/token",
+      "exp": 2000,
+      "jti": "r3"
+     },
+     "expected": "Verified"
+    }
+   ]
+  },
+  {
+   "id": "expired-attempt-not-recorded",
+   "clause": "assertion-jti-unused",
+   "attempts": [
+    {
+     "client": "c1",
+     "method": "ClientSecretJwt",
+     "alg": "HS256",
+     "signWith": "registered",
+     "now": 3000,
+     "claims": {
+      "iss": "c1",
+      "sub": "c1",
+      "aud": "https://op.example/token",
+      "exp": 2000,
+      "jti": "r4"
+     },
+     "expected": "Rejected"
+    },
+    {
+     "client": "c1",
+     "method": "ClientSecretJwt",
+     "alg": "HS256",
+     "signWith": "registered",
+     "now": 1000,
+     "claims": {
+      "iss": "c1",
+      "sub": "c1",
+      "aud": "https://op.example/token",
+      "exp": 2000,
+      "jti": "r4"
+     },
+     "expected": "Verified"
+    }
+   ]
+  },
+  {
+   "id": "other-client-same-jti",
+   "clause": "assertion-jti-unused",
+   "attempts": [
+    {
+     "client": "c1",
+     "method": "ClientSecretJwt",
+     "alg": "HS256",
+     "signWith": "registered",
+     "now": 1000,
+     "claims": {
+      "iss": "c1",
+      "sub": "c1",
+      "aud": "https://op.example/token",
+      "exp": 2000,
+      "jti": "r5"
+     },
+     "expected": "Verified"
+    },
+    {
+     "client": "c2",
+     "method": "ClientSecretJwt",
+     "alg": "HS256",
+     "signWith": "registered",
+     "now": 1000,
+     "claims": {
+      "iss": "c2",
+      "sub": "c2",
+      "aud": "https://op.example/token",
+      "exp": 2000,
+      "jti": "r5"
+     },
+     "expected": "Verified"
+    }
+   ]
+  }
+ ]
+}

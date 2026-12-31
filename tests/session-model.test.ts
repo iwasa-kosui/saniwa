@@ -69,6 +69,8 @@ describe("具体定義の保持", () => {
       ["sha256", "std.sha256"],
       ["base64url", "std.base64url"],
       ["interpretUri", "std.uri.parse"],
+      ["verifyClientSecret", "plugin.credential.secret"],
+      ["verifyClientAssertion", "plugin.credential.assertion"],
     ]);
   });
 

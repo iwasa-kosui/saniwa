@@ -1,4 +1,4 @@
-import type { ConstraintId, DecisionId, DocumentId, RequirementId, SectionRef } from "./name.ts";
+import type { ConstraintId, ContractClauseId, DecisionId, DocumentId, RequirementId, SectionRef } from "./name.ts";
 
 export const keywords = [
   "MUST",
@@ -116,7 +116,8 @@ export type DecisionDef = {
 export type Treatment =
   | { readonly kind: "asRequired" }
   | { readonly kind: "stricter"; readonly reason: string }
-  | { readonly kind: "partial"; readonly reason: string };
+  | { readonly kind: "partial"; readonly reason: string }
+  | { readonly kind: "contract"; readonly clauses: readonly ContractClauseId[]; readonly reason: string };
 
 export type BasisItem =
   | { readonly kind: "requirement"; readonly id: RequirementId; readonly treatment: Treatment }

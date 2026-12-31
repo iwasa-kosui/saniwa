@@ -1,7 +1,7 @@
 {
-  "format": "saniwa-trace/2",
+  "format": "saniwa-trace/3",
   "module": "session",
-  "hash": "sha256:2c7f0abe86961f36bb7fbf0ad80a33a014c30e7b3740c59d4646c5a1274db7d1",
+  "hash": "sha256:cbfbec81cc85eac4294e5d61021537ab9827a32138674bafee638d776d5e0606",
   "documents": [
     {
       "id": "oidc-core",
@@ -340,6 +340,310 @@
       "mutants": [
         "pendingForNone"
       ]
+    },
+    {
+      "id": "oidc-core/client-auth/client-secret-basic",
+      "title": "client_secret_basic の認証",
+      "document": "oidc-core",
+      "section": "9",
+      "url": "https://openid.net/specs/openid-connect-core-1_0.html",
+      "keyword": "語なし",
+      "obligation": "記述",
+      "quote": "Clients that have received a client_secret value from the Authorization Server authenticate with the Authorization Server",
+      "quoteVerified": true,
+      "subject": "RP",
+      "condition": "client_secret_basic",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/client-auth/presented-method-registered-form",
+        "session/client-auth/verify-secret"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "mutants": []
+    },
+    {
+      "id": "oidc-core/client-auth/client-secret-jwt",
+      "title": "client_secret_jwt の認証",
+      "document": "oidc-core",
+      "section": "9",
+      "url": "https://openid.net/specs/openid-connect-core-1_0.html",
+      "keyword": "語なし",
+      "obligation": "記述",
+      "quote": "Clients that have received a client_secret value from the Authorization Server create a JWT using an HMAC SHA algorithm",
+      "quoteVerified": true,
+      "subject": "RP",
+      "condition": "client_secret_jwt",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/client-auth/presented-method-registered-form",
+        "session/client-auth/verify-assertion"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "mutants": []
+    },
+    {
+      "id": "oidc-core/client-auth/client-secret-post",
+      "title": "client_secret_post の認証",
+      "document": "oidc-core",
+      "section": "9",
+      "url": "https://openid.net/specs/openid-connect-core-1_0.html",
+      "keyword": "語なし",
+      "obligation": "記述",
+      "quote": "Clients that have received a client_secret value from the Authorization Server, authenticate with the Authorization Server",
+      "quoteVerified": true,
+      "subject": "RP",
+      "condition": "client_secret_post",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/client-auth/presented-method-registered-form",
+        "session/client-auth/verify-secret",
+        "session/registration/client-secret-post-warned"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "mutants": []
+    },
+    {
+      "id": "oidc-core/client-auth/default-basic",
+      "title": "認証方法を登録していなければ client_secret_basic とする",
+      "document": "oidc-core",
+      "section": "9",
+      "url": "https://openid.net/specs/openid-connect-core-1_0.html",
+      "keyword": "語なし",
+      "obligation": "記述",
+      "quote": "If no method is registered, the default method is client_secret_basic.",
+      "quoteVerified": true,
+      "subject": "明示なし",
+      "condition": "クライアントが認証方法を登録していないとき",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/registration/auth-method-default"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "mutants": []
+    },
+    {
+      "id": "oidc-core/client-auth/jwt-aud",
+      "title": "JWT の aud は認可サーバーを識別する",
+      "document": "oidc-core",
+      "section": "9",
+      "url": "https://openid.net/specs/openid-connect-core-1_0.html",
+      "keyword": "REQUIRED",
+      "obligation": "必須",
+      "quote": "REQUIRED. Audience. The aud (audience) Claim. Value that identifies the Authorization Server",
+      "quoteVerified": true,
+      "subject": "RP",
+      "condition": "client_secret_jwt または private_key_jwt の JWT",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/client-auth/verify-assertion"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "mutants": []
+    },
+    {
+      "id": "oidc-core/client-auth/jwt-aud-token-endpoint",
+      "title": "JWT の aud はトークンエンドポイントの URL にする",
+      "document": "oidc-core",
+      "section": "9",
+      "url": "https://openid.net/specs/openid-connect-core-1_0.html",
+      "keyword": "SHOULD",
+      "obligation": "推奨",
+      "quote": "The Audience SHOULD be the URL of the Authorization Server's Token Endpoint.",
+      "quoteVerified": true,
+      "subject": "RP",
+      "condition": "client_secret_jwt または private_key_jwt の JWT の aud",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/client-auth/verify-assertion"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "mutants": []
+    },
+    {
+      "id": "oidc-core/client-auth/jwt-claims",
+      "title": "認証の JWT は必須のクレームを含む",
+      "document": "oidc-core",
+      "section": "9",
+      "url": "https://openid.net/specs/openid-connect-core-1_0.html",
+      "keyword": "MUST",
+      "obligation": "必須",
+      "quote": "The JWT MUST contain the following REQUIRED Claim Values and MAY contain the following OPTIONAL Claim Values:",
+      "quoteVerified": true,
+      "subject": "RP",
+      "condition": "client_secret_jwt または private_key_jwt の JWT を作るとき",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/client-auth/verify-assertion"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "mutants": []
+    },
+    {
+      "id": "oidc-core/client-auth/jwt-exp",
+      "title": "JWT の exp 以降は受け付けない",
+      "document": "oidc-core",
+      "section": "9",
+      "url": "https://openid.net/specs/openid-connect-core-1_0.html",
+      "keyword": "REQUIRED",
+      "obligation": "必須",
+      "quote": "REQUIRED. Expiration time on or after which the JWT MUST NOT be accepted for processing.",
+      "quoteVerified": true,
+      "subject": "RP",
+      "condition": "client_secret_jwt または private_key_jwt の JWT",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/client-auth/verify-assertion"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "mutants": []
+    },
+    {
+      "id": "oidc-core/client-auth/jwt-iss",
+      "title": "JWT の iss はクライアントの client_id",
+      "document": "oidc-core",
+      "section": "9",
+      "url": "https://openid.net/specs/openid-connect-core-1_0.html",
+      "keyword": "REQUIRED",
+      "obligation": "必須",
+      "quote": "REQUIRED. Issuer. This MUST contain the client_id of the OAuth Client.",
+      "quoteVerified": true,
+      "subject": "RP",
+      "condition": "client_secret_jwt または private_key_jwt の JWT",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/client-auth/verify-assertion"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "mutants": []
+    },
+    {
+      "id": "oidc-core/client-auth/jwt-jti",
+      "title": "JWT の jti はトークンの再使用を防ぐ識別子",
+      "document": "oidc-core",
+      "section": "9",
+      "url": "https://openid.net/specs/openid-connect-core-1_0.html",
+      "keyword": "REQUIRED",
+      "obligation": "必須",
+      "quote": "REQUIRED. JWT ID. A unique identifier for the token, which can be used to prevent reuse of the token.",
+      "quoteVerified": true,
+      "subject": "RP",
+      "condition": "client_secret_jwt または private_key_jwt の JWT",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/client-auth/verify-assertion"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "mutants": []
+    },
+    {
+      "id": "oidc-core/client-auth/jwt-sub",
+      "title": "JWT の sub はクライアントの client_id",
+      "document": "oidc-core",
+      "section": "9",
+      "url": "https://openid.net/specs/openid-connect-core-1_0.html",
+      "keyword": "REQUIRED",
+      "obligation": "必須",
+      "quote": "REQUIRED. Subject. This MUST contain the client_id of the OAuth Client.",
+      "quoteVerified": true,
+      "subject": "RP",
+      "condition": "client_secret_jwt または private_key_jwt の JWT",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/client-auth/verify-assertion"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "mutants": []
+    },
+    {
+      "id": "oidc-core/client-auth/none",
+      "title": "none (トークンエンドポイントで認証しない)",
+      "document": "oidc-core",
+      "section": "9",
+      "url": "https://openid.net/specs/openid-connect-core-1_0.html",
+      "keyword": "語なし",
+      "obligation": "記述",
+      "quote": "The Client does not authenticate itself at the Token Endpoint, either because it uses only the Implicit Flow",
+      "quoteVerified": true,
+      "subject": "RP",
+      "condition": "none",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/registration/public-client-no-authentication"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "mutants": []
+    },
+    {
+      "id": "oidc-core/client-auth/private-key-jwt",
+      "title": "private_key_jwt の認証",
+      "document": "oidc-core",
+      "section": "9",
+      "url": "https://openid.net/specs/openid-connect-core-1_0.html",
+      "keyword": "語なし",
+      "obligation": "記述",
+      "quote": "Clients that have registered a public key sign a JWT using that key.",
+      "quoteVerified": true,
+      "subject": "RP",
+      "condition": "private_key_jwt",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/client-auth/presented-method-registered-form",
+        "session/client-auth/verify-assertion"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "mutants": []
     },
     {
       "id": "oidc-core/error-code/account-selection-multiple-accounts",
@@ -946,10 +1250,20 @@
       "items": [],
       "checkedByItems": false,
       "notApplied": null,
-      "constraints": [],
+      "constraints": [
+        "session/client-auth/credential-verified"
+      ],
       "notCountedConstraints": [],
-      "invariants": [],
-      "mutants": []
+      "invariants": [
+        "session/invariant/auth-failure-keeps-state",
+        "session/invariant/confidential-authenticated"
+      ],
+      "mutants": [
+        "acceptConfidentialUnauthenticated",
+        "failureConsumesCode",
+        "failureRevokesTokens",
+        "ignoreAuthMethodMatch"
+      ]
     },
     {
       "id": "oidc-core/token-request/client-must-authenticate",
@@ -966,11 +1280,19 @@
       "leadIn": null,
       "items": [],
       "checkedByItems": false,
-      "notApplied": "RP が主体で、OP の動作ではない。モデルにクライアント認証が無い。",
-      "constraints": [],
+      "notApplied": null,
+      "constraints": [
+        "session/client-auth/method-matches-registration",
+        "session/registration/confidential-client-authenticates"
+      ],
       "notCountedConstraints": [],
-      "invariants": [],
-      "mutants": []
+      "invariants": [
+        "session/invariant/confidential-authenticated"
+      ],
+      "mutants": [
+        "acceptConfidentialUnauthenticated",
+        "ignoreAuthMethodMatch"
+      ]
     },
     {
       "id": "oidc-core/token-request/code-issued-to-client",
@@ -1402,6 +1724,74 @@
       "mutants": []
     },
     {
+      "id": "oidc-dcr/token-endpoint-auth-method/default-basic",
+      "title": "認証方法を省略すれば client_secret_basic とする",
+      "document": "oidc-dcr",
+      "section": "2",
+      "url": "https://openid.net/specs/openid-connect-registration-1_0.html",
+      "keyword": "語なし",
+      "obligation": "記述",
+      "quote": "If omitted, the default is client_secret_basic -- the HTTP Basic Authentication Scheme specified in Section 2.3.1",
+      "quoteVerified": true,
+      "subject": "明示なし",
+      "condition": "token_endpoint_auth_method が省略されたとき",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/registration/auth-method-default"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "mutants": []
+    },
+    {
+      "id": "oidc-dcr/token-endpoint-auth-method/extensions",
+      "title": "拡張が他の認証方法を定めてよい",
+      "document": "oidc-dcr",
+      "section": "2",
+      "url": "https://openid.net/specs/openid-connect-registration-1_0.html",
+      "keyword": "MAY",
+      "obligation": "任意",
+      "quote": "Other authentication methods MAY be defined by extensions.",
+      "quoteVerified": true,
+      "subject": "明示なし",
+      "condition": "token_endpoint_auth_method の選択肢",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": "MAY で、拡張が他の認証方法を定めてよいという許可である。モデルの認証方法は5つに限る (設計判断 fiveAuthMethods)。",
+      "constraints": [],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "mutants": []
+    },
+    {
+      "id": "oidc-dcr/token-endpoint-auth-method/optional",
+      "title": "トークンエンドポイントのクライアント認証の方法を登録できる",
+      "document": "oidc-dcr",
+      "section": "2",
+      "url": "https://openid.net/specs/openid-connect-registration-1_0.html",
+      "keyword": "OPTIONAL",
+      "obligation": "任意",
+      "quote": "OPTIONAL. Requested Client Authentication method for the Token Endpoint.",
+      "quoteVerified": true,
+      "subject": "RP",
+      "condition": "token_endpoint_auth_method メタデータ",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/registration/auth-method-default",
+        "session/registration/clients"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "mutants": []
+    },
+    {
       "id": "oidc-prompt-create/prompt-create/client-may-request",
       "title": "クライアントは prompt=create で登録画面を要求してよい",
       "document": "oidc-prompt-create",
@@ -1595,6 +1985,287 @@
       "mutants": []
     },
     {
+      "id": "rfc6749/client-auth/any-form",
+      "title": "認可サーバーは安全性の要件を満たす形式の認証を受け付けてよい",
+      "document": "rfc6749",
+      "section": "2.3",
+      "url": "https://www.rfc-editor.org/rfc/rfc6749.html#section-2.3",
+      "keyword": "MAY",
+      "obligation": "任意",
+      "quote": "The authorization server MAY accept any form of client authentication meeting its security requirements.",
+      "quoteVerified": true,
+      "subject": "OP",
+      "condition": "なし",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": "MAY で認可サーバーが主体だが、モデルが扱う認証方法は OpenID Connect が定める5つに限る (設計判断 fiveAuthMethods)。他の形式の認証は受け付けない。",
+      "constraints": [],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "mutants": []
+    },
+    {
+      "id": "rfc6749/client-auth/confidential-establish",
+      "title": "機密クライアントはクライアント認証の方法を定める",
+      "document": "rfc6749",
+      "section": "2.3",
+      "url": "https://www.rfc-editor.org/rfc/rfc6749.html#section-2.3",
+      "keyword": "語なし",
+      "obligation": "記述",
+      "quote": "If the client type is confidential, the client and authorization server establish a client authentication method",
+      "quoteVerified": true,
+      "subject": "その他",
+      "condition": "クライアント種別が機密のとき",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/registration/confidential-client-authenticates"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "mutants": []
+    },
+    {
+      "id": "rfc6749/client-auth/one-method",
+      "title": "1つのリクエストで複数の認証方法を使わない",
+      "document": "rfc6749",
+      "section": "2.3",
+      "url": "https://www.rfc-editor.org/rfc/rfc6749.html#section-2.3",
+      "keyword": "MUST NOT",
+      "obligation": "必須",
+      "quote": "The client MUST NOT use more than one authentication method in each request.",
+      "quoteVerified": true,
+      "subject": "RP",
+      "condition": "1つのリクエストで",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/client-auth/multiple-methods"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [
+        "session/invariant/confidential-authenticated"
+      ],
+      "mutants": [
+        "acceptConfidentialUnauthenticated",
+        "ignoreAuthMethodMatch"
+      ]
+    },
+    {
+      "id": "rfc6749/client-auth/public-may-establish",
+      "title": "認可サーバーは公開クライアントとクライアント認証の方法を定めてよい",
+      "document": "rfc6749",
+      "section": "2.3",
+      "url": "https://www.rfc-editor.org/rfc/rfc6749.html#section-2.3",
+      "keyword": "MAY",
+      "obligation": "任意",
+      "quote": "The authorization server MAY establish a client authentication method with public clients.",
+      "quoteVerified": true,
+      "subject": "OP",
+      "condition": "公開クライアントとの間で",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": "MAY で認可サーバーが主体だが、saniwa は公開クライアントに認証方法を定めない (設計判断 publicClientsUseNone)。公開クライアントの認証方法は none に限る。",
+      "constraints": [],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "mutants": []
+    },
+    {
+      "id": "rfc6749/client-auth/public-no-rely",
+      "title": "公開クライアントの認証をクライアントの識別に使わない",
+      "document": "rfc6749",
+      "section": "2.3",
+      "url": "https://www.rfc-editor.org/rfc/rfc6749.html#section-2.3",
+      "keyword": "MUST NOT",
+      "obligation": "必須",
+      "quote": "However, the authorization server MUST NOT rely on public client authentication for the purpose of identifying the client.",
+      "quoteVerified": true,
+      "subject": "OP",
+      "condition": "公開クライアントの認証を行う場合 (直前の文の MAY を受ける)",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/client-auth/confidential-requires-credentials",
+        "session/registration/public-client-no-authentication"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [
+        "session/invariant/confidential-authenticated"
+      ],
+      "mutants": [
+        "acceptConfidentialUnauthenticated",
+        "ignoreAuthMethodMatch"
+      ]
+    },
+    {
+      "id": "rfc6749/client-password/basic-support",
+      "title": "HTTP Basic 認証に対応する",
+      "document": "rfc6749",
+      "section": "2.3.1",
+      "url": "https://www.rfc-editor.org/rfc/rfc6749.html#section-2.3.1",
+      "keyword": "MUST",
+      "obligation": "必須",
+      "quote": "The authorization server MUST support the HTTP Basic authentication scheme",
+      "quoteVerified": true,
+      "subject": "OP",
+      "condition": "クライアントパスワードを発行したクライアントを認証するとき",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/client-auth/presented-method-registered-form"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "mutants": []
+    },
+    {
+      "id": "rfc6749/client-password/body-not-recommended",
+      "title": "リクエストボディで認証情報を送ることは推奨されない",
+      "document": "rfc6749",
+      "section": "2.3.1",
+      "url": "https://www.rfc-editor.org/rfc/rfc6749.html#section-2.3.1",
+      "keyword": "NOT RECOMMENDED",
+      "obligation": "推奨",
+      "quote": "Including the client credentials in the request-body using the two parameters is NOT RECOMMENDED",
+      "quoteVerified": true,
+      "subject": "明示なし",
+      "condition": "リクエストボディの2つのパラメーターで認証情報を送るとき",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/registration/client-secret-post-warned"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "mutants": []
+    },
+    {
+      "id": "rfc6749/client-password/brute-force",
+      "title": "クライアントパスワードのエンドポイントを総当たり攻撃から保護する",
+      "document": "rfc6749",
+      "section": "2.3.1",
+      "url": "https://www.rfc-editor.org/rfc/rfc6749.html#section-2.3.1",
+      "keyword": "MUST",
+      "obligation": "必須",
+      "quote": "the authorization server MUST protect any endpoint utilizing it against brute force attacks.",
+      "quoteVerified": true,
+      "subject": "OP",
+      "condition": "クライアントパスワードの認証方法を使うエンドポイント",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "mutants": []
+    },
+    {
+      "id": "rfc6749/client-password/not-in-uri",
+      "title": "認証情報をリクエスト URI に含めない",
+      "document": "rfc6749",
+      "section": "2.3.1",
+      "url": "https://www.rfc-editor.org/rfc/rfc6749.html#section-2.3.1",
+      "keyword": "MUST NOT",
+      "obligation": "必須",
+      "quote": "The parameters can only be transmitted in the request-body and MUST NOT be included in the request URI.",
+      "quoteVerified": true,
+      "subject": "明示なし",
+      "condition": "クライアント認証のパラメーターを送るとき",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "mutants": []
+    },
+    {
+      "id": "rfc6749/client-type/confidential",
+      "title": "機密クライアントの定義",
+      "document": "rfc6749",
+      "section": "2.1",
+      "url": "https://www.rfc-editor.org/rfc/rfc6749.html#section-2.1",
+      "keyword": "語なし",
+      "obligation": "記述",
+      "quote": "Clients capable of maintaining the confidentiality of their credentials",
+      "quoteVerified": true,
+      "subject": "その他",
+      "condition": "なし",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/registration/clients",
+        "session/registration/confidential-client-authenticates"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "mutants": []
+    },
+    {
+      "id": "rfc6749/client-type/no-assumption",
+      "title": "認可サーバーはクライアントの種別を仮定しない",
+      "document": "rfc6749",
+      "section": "2.1",
+      "url": "https://www.rfc-editor.org/rfc/rfc6749.html#section-2.1",
+      "keyword": "SHOULD NOT",
+      "obligation": "推奨",
+      "quote": "The authorization server SHOULD NOT make assumptions about the client type.",
+      "quoteVerified": true,
+      "subject": "OP",
+      "condition": "なし",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/registration/clients"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "mutants": []
+    },
+    {
+      "id": "rfc6749/client-type/public",
+      "title": "公開クライアントの定義",
+      "document": "rfc6749",
+      "section": "2.1",
+      "url": "https://www.rfc-editor.org/rfc/rfc6749.html#section-2.1",
+      "keyword": "語なし",
+      "obligation": "記述",
+      "quote": "Clients incapable of maintaining the confidentiality of their credentials",
+      "quoteVerified": true,
+      "subject": "その他",
+      "condition": "なし",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/registration/clients",
+        "session/registration/public-client-no-authentication"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "mutants": []
+    },
+    {
       "id": "rfc6749/code/bound-to-client-and-redirect",
       "title": "認可コードはクライアント識別子とリダイレクト URI に束縛される",
       "document": "rfc6749",
@@ -1612,6 +2283,7 @@
       "notApplied": null,
       "constraints": [
         "session/exchange/client-id-match",
+        "session/exchange/public-client-id-match",
         "session/exchange/redirect-uri-match"
       ],
       "notCountedConstraints": [],
@@ -1703,10 +2375,13 @@
       ],
       "notCountedConstraints": [],
       "invariants": [
+        "session/invariant/auth-failure-keeps-state",
         "session/invariant/single-exchange"
       ],
       "mutants": [
-        "allowCodeReuse"
+        "allowCodeReuse",
+        "failureConsumesCode",
+        "failureRevokesTokens"
       ]
     },
     {
@@ -1730,9 +2405,12 @@
       ],
       "notCountedConstraints": [],
       "invariants": [
+        "session/invariant/auth-failure-keeps-state",
         "session/invariant/replay-revokes-tokens"
       ],
       "mutants": [
+        "failureConsumesCode",
+        "failureRevokesTokens",
         "keepTokensOnReplay"
       ]
     },
@@ -1797,6 +2475,7 @@
       "checkedByItems": false,
       "notApplied": null,
       "constraints": [
+        "session/start/pkce-rejected",
         "session/start/prompt-rejected"
       ],
       "notCountedConstraints": [],
@@ -1992,11 +2671,18 @@
       "leadIn": null,
       "items": [],
       "checkedByItems": false,
-      "notApplied": "クライアントが主体で、OP の動作ではない。モデルにクライアント認証が無い。",
-      "constraints": [],
+      "notApplied": null,
+      "constraints": [
+        "session/client-auth/confidential-requires-credentials"
+      ],
       "notCountedConstraints": [],
-      "invariants": [],
-      "mutants": []
+      "invariants": [
+        "session/invariant/confidential-authenticated"
+      ],
+      "mutants": [
+        "acceptConfidentialUnauthenticated",
+        "ignoreAuthMethodMatch"
+      ]
     },
     {
       "id": "rfc6749/token-error/invalid-client",
@@ -2013,8 +2699,14 @@
       "leadIn": null,
       "items": [],
       "checkedByItems": false,
-      "notApplied": "invalid_client の定義であり、クライアント認証がモデルに無いため、このエラーを返す処理が無い。",
-      "constraints": [],
+      "notApplied": null,
+      "constraints": [
+        "session/client-auth/confidential-requires-credentials",
+        "session/client-auth/credential-verified",
+        "session/client-auth/method-matches-registration",
+        "session/client-auth/multiple-methods",
+        "session/client-auth/unknown-client"
+      ],
       "notCountedConstraints": [],
       "invariants": [],
       "mutants": []
@@ -2034,7 +2726,7 @@
       "leadIn": null,
       "items": [],
       "checkedByItems": false,
-      "notApplied": "MAY で、HTTP の応答がモデルに無いため、401 を返す処理が無い。",
+      "notApplied": "MAY で、HTTP の応答がモデルに無いため、401 を返す処理が無い。クライアント認証の失敗は ClientAuthError で表す。",
       "constraints": [],
       "notCountedConstraints": [],
       "invariants": [],
@@ -2080,6 +2772,7 @@
       "constraints": [
         "session/exchange/client-id-match",
         "session/exchange/not-expired",
+        "session/exchange/public-client-id-match",
         "session/exchange/redirect-uri-match"
       ],
       "notCountedConstraints": [],
@@ -2106,10 +2799,20 @@
       "items": [],
       "checkedByItems": false,
       "notApplied": null,
-      "constraints": [],
+      "constraints": [
+        "session/client-auth/credential-verified"
+      ],
       "notCountedConstraints": [],
-      "invariants": [],
-      "mutants": []
+      "invariants": [
+        "session/invariant/auth-failure-keeps-state",
+        "session/invariant/confidential-authenticated"
+      ],
+      "mutants": [
+        "acceptConfidentialUnauthenticated",
+        "failureConsumesCode",
+        "failureRevokesTokens",
+        "ignoreAuthMethodMatch"
+      ]
     },
     {
       "id": "rfc6749/token-request/client-id-match",
@@ -2132,14 +2835,20 @@
       "checkedByItems": false,
       "notApplied": null,
       "constraints": [
-        "session/exchange/client-id-match"
+        "session/exchange/client-id-match",
+        "session/exchange/public-client-id-match"
       ],
       "notCountedConstraints": [],
       "invariants": [
-        "session/invariant/exchange-bound"
+        "session/invariant/confidential-authenticated",
+        "session/invariant/exchange-bound",
+        "session/invariant/public-client-pkce-verified"
       ],
       "mutants": [
+        "acceptConfidentialUnauthenticated",
+        "allowPublicWithoutPkce",
         "exchangePortDifference",
+        "ignoreAuthMethodMatch",
         "ignoreClientBinding",
         "ignoreExpiry",
         "ignoreRedirectBinding",
@@ -2266,10 +2975,17 @@
       "items": [],
       "checkedByItems": false,
       "notApplied": null,
-      "constraints": [],
+      "constraints": [
+        "session/client-auth/confidential-requires-credentials"
+      ],
       "notCountedConstraints": [],
-      "invariants": [],
-      "mutants": []
+      "invariants": [
+        "session/invariant/confidential-authenticated"
+      ],
+      "mutants": [
+        "acceptConfidentialUnauthenticated",
+        "ignoreAuthMethodMatch"
+      ]
     },
     {
       "id": "rfc7636/code-challenge-method/default",
@@ -2286,11 +3002,94 @@
       "leadIn": null,
       "items": [],
       "checkedByItems": false,
-      "notApplied": "OPTIONAL で RP が主体である。モデルは code_challenge_method を持たず、S256 だけを扱う。",
-      "constraints": [],
+      "notApplied": null,
+      "constraints": [
+        "session/pkce/method-omitted"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [
+        "session/invariant/pkce-method-s256-only"
+      ],
+      "mutants": [
+        "acceptPlainMethod"
+      ]
+    },
+    {
+      "id": "rfc7636/code-challenge-method/plain-permitted",
+      "title": "S256 に対応できないときだけ plain を使ってよい",
+      "document": "rfc7636",
+      "section": "4.2",
+      "url": "https://www.rfc-editor.org/rfc/rfc7636.html#section-4.2",
+      "keyword": "語なし",
+      "obligation": "記述",
+      "quote": "Clients are permitted to use \"plain\" only if they cannot support \"S256\" for some technical reason",
+      "quoteVerified": true,
+      "subject": "RP",
+      "condition": "S256 に対応できないとき",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/pkce/method-s256"
+      ],
       "notCountedConstraints": [],
       "invariants": [],
       "mutants": []
+    },
+    {
+      "id": "rfc7636/code-challenge-method/plain-should-not",
+      "title": "plain を使わない",
+      "document": "rfc7636",
+      "section": "7.2",
+      "url": "https://www.rfc-editor.org/rfc/rfc7636.html#section-7.2",
+      "keyword": "SHOULD NOT",
+      "obligation": "推奨",
+      "quote": "Because of this, \"plain\" SHOULD NOT be used and exists only for compatibility with deployed implementations",
+      "quoteVerified": true,
+      "subject": "明示なし",
+      "condition": "なし",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/pkce/method-s256"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [
+        "session/invariant/pkce-method-s256-only"
+      ],
+      "mutants": [
+        "acceptPlainMethod"
+      ]
+    },
+    {
+      "id": "rfc7636/code-challenge-method/s256-mandatory",
+      "title": "PKCE に対応するサーバーは S256 に対応する",
+      "document": "rfc7636",
+      "section": "7.2",
+      "url": "https://www.rfc-editor.org/rfc/rfc7636.html#section-7.2",
+      "keyword": "語なし",
+      "obligation": "記述",
+      "quote": "Servers that support PKCE are required to support \"S256\"",
+      "quoteVerified": true,
+      "subject": "OP",
+      "condition": "PKCE に対応するサーバー",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/pkce/method-s256"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [
+        "session/invariant/pkce-method-s256-only"
+      ],
+      "mutants": [
+        "acceptPlainMethod"
+      ]
     },
     {
       "id": "rfc7636/code-challenge-method/unsupported-error",
@@ -2308,10 +3107,18 @@
       "items": [],
       "checkedByItems": false,
       "notApplied": null,
-      "constraints": [],
+      "constraints": [
+        "session/pkce/method-omitted",
+        "session/pkce/method-s256",
+        "session/start/pkce-rejected"
+      ],
       "notCountedConstraints": [],
-      "invariants": [],
-      "mutants": []
+      "invariants": [
+        "session/invariant/pkce-method-s256-only"
+      ],
+      "mutants": [
+        "acceptPlainMethod"
+      ]
     },
     {
       "id": "rfc7636/code-challenge/bind-to-code",
@@ -2358,10 +3165,19 @@
       "items": [],
       "checkedByItems": false,
       "notApplied": null,
-      "constraints": [],
+      "constraints": [
+        "session/pkce/challenge-required",
+        "session/start/pkce-rejected"
+      ],
       "notCountedConstraints": [],
-      "invariants": [],
-      "mutants": []
+      "invariants": [
+        "session/invariant/pkce-required-enforced",
+        "session/invariant/public-client-pkce-verified"
+      ],
+      "mutants": [
+        "allowPublicWithoutPkce",
+        "ignoreConfidentialPkcePolicy"
+      ]
     },
     {
       "id": "rfc7636/code-challenge/no-expose",
@@ -2399,8 +3215,10 @@
       "leadIn": null,
       "items": [],
       "checkedByItems": false,
-      "notApplied": "RP が主体である。モデルの認可リクエストは code_challenge を必ず持つ。",
-      "constraints": [],
+      "notApplied": null,
+      "constraints": [
+        "session/pkce/method-without-challenge"
+      ],
       "notCountedConstraints": [],
       "invariants": [],
       "mutants": []
@@ -2452,6 +3270,34 @@
       "mutants": []
     },
     {
+      "id": "rfc7636/compatibility/accept-non-pkce",
+      "title": "PKCE に対応しないクライアントを受け付けてよい",
+      "document": "rfc7636",
+      "section": "5",
+      "url": "https://www.rfc-editor.org/rfc/rfc7636.html#section-5",
+      "keyword": "MAY",
+      "obligation": "任意",
+      "quote": "Server implementations of this specification MAY accept OAuth2.0 clients that do not implement this extension.",
+      "quoteVerified": true,
+      "subject": "OP",
+      "condition": "PKCE に対応していない OAuth 2.0 クライアント",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/pkce/challenge-required",
+        "session/pkce/confidential-policy"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [
+        "session/invariant/pkce-required-enforced"
+      ],
+      "mutants": [
+        "ignoreConfidentialPkcePolicy"
+      ]
+    },
+    {
       "id": "rfc7636/s256/client-must-use",
       "title": "クライアントは S256 を使える限り S256 を使う",
       "document": "rfc7636",
@@ -2466,7 +3312,7 @@
       "leadIn": null,
       "items": [],
       "checkedByItems": false,
-      "notApplied": "RP が主体である。モデルのクライアントは S256 の code_challenge だけを送る。",
+      "notApplied": "RP が主体で、クライアントの義務である。認可サーバーの動作は、S256 以外の code_challenge_method を拒否する制約が扱う。",
       "constraints": [],
       "notCountedConstraints": [],
       "invariants": [],
@@ -2543,13 +3389,16 @@
       "checkedByItems": false,
       "notApplied": null,
       "constraints": [
-        "session/exchange/verifier-match"
+        "session/exchange/verifier-match",
+        "session/exchange/verifier-required"
       ],
       "notCountedConstraints": [],
       "invariants": [
-        "session/invariant/exchange-bound"
+        "session/invariant/exchange-bound",
+        "session/invariant/public-client-pkce-verified"
       ],
       "mutants": [
+        "allowPublicWithoutPkce",
         "exchangePortDifference",
         "ignoreClientBinding",
         "ignoreExpiry",
@@ -2745,7 +3594,8 @@
       "checkedByItems": false,
       "notApplied": null,
       "constraints": [
-        "session/registration/clients"
+        "session/registration/clients",
+        "session/registration/native-client-is-public"
       ],
       "notCountedConstraints": [],
       "invariants": [],
@@ -3021,6 +3871,198 @@
       ]
     },
     {
+      "id": "rfc9700/client-auth/asymmetric-recommended",
+      "title": "クライアント認証に非対称の暗号を使うことを推奨する",
+      "document": "rfc9700",
+      "section": "2.5",
+      "url": "https://www.rfc-editor.org/rfc/rfc9700.html#section-2.5",
+      "keyword": "RECOMMENDED",
+      "obligation": "推奨",
+      "quote": "It is RECOMMENDED to use asymmetric cryptography for client authentication, such as mutual TLS for OAuth 2.0",
+      "quoteVerified": true,
+      "subject": "明示なし",
+      "condition": "クライアント認証を行うとき",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/registration/symmetric-secret-warned"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "mutants": []
+    },
+    {
+      "id": "rfc9700/client-auth/enforce",
+      "title": "クライアント認証を実施できるなら実施する",
+      "document": "rfc9700",
+      "section": "2.5",
+      "url": "https://www.rfc-editor.org/rfc/rfc9700.html#section-2.5",
+      "keyword": "SHOULD",
+      "obligation": "推奨",
+      "quote": "Authorization servers SHOULD enforce client authentication if it is feasible, in the particular deployment,",
+      "quoteVerified": true,
+      "subject": "OP",
+      "condition": "クライアント認証情報の発行・登録の手順を設け、秘密を保てるデプロイのとき",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/client-auth/confidential-requires-credentials",
+        "session/registration/confidential-client-authenticates"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [
+        "session/invariant/confidential-authenticated"
+      ],
+      "mutants": [
+        "acceptConfidentialUnauthenticated",
+        "ignoreAuthMethodMatch"
+      ]
+    },
+    {
+      "id": "rfc9700/pkce/confidential-recommended",
+      "title": "機密クライアントにも PKCE の使用を推奨する",
+      "document": "rfc9700",
+      "section": "2.1.1",
+      "url": "https://www.rfc-editor.org/rfc/rfc9700.html#section-2.1.1",
+      "keyword": "RECOMMENDED",
+      "obligation": "推奨",
+      "quote": "For confidential clients, the use of PKCE [RFC7636] is RECOMMENDED, as it provides strong protection",
+      "quoteVerified": true,
+      "subject": "RP",
+      "condition": "機密クライアント",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/pkce/confidential-policy"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [
+        "session/invariant/pkce-required-enforced"
+      ],
+      "mutants": [
+        "ignoreConfidentialPkcePolicy"
+      ]
+    },
+    {
+      "id": "rfc9700/pkce/downgrade-mitigation",
+      "title": "code_verifier を含むトークンリクエストは、code_challenge があったときだけ受け付ける",
+      "document": "rfc9700",
+      "section": "2.1.1",
+      "url": "https://www.rfc-editor.org/rfc/rfc9700.html#section-2.1.1",
+      "keyword": "MUST",
+      "obligation": "必須",
+      "quote": "Authorization servers MUST mitigate PKCE downgrade attacks by ensuring that a token request",
+      "quoteVerified": true,
+      "subject": "OP",
+      "condition": "トークンリクエストに code_verifier が含まれるとき",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/exchange/no-verifier-without-challenge"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [
+        "session/invariant/pkce-downgrade-rejected"
+      ],
+      "mutants": [
+        "skipDowngradeCheck"
+      ]
+    },
+    {
+      "id": "rfc9700/pkce/downgrade-reject",
+      "title": "code_challenge が無ければ、code_verifier を含むトークンリクエストを拒否する",
+      "document": "rfc9700",
+      "section": "4.8.2",
+      "url": "https://www.rfc-editor.org/rfc/rfc9700.html#section-4.8.2",
+      "keyword": "MUST",
+      "obligation": "必須",
+      "quote": "Beyond this, to prevent PKCE downgrade attacks, the authorization server MUST ensure that if there",
+      "quoteVerified": true,
+      "subject": "OP",
+      "condition": "認可リクエストに code_challenge が無かったとき",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/exchange/no-verifier-without-challenge"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [
+        "session/invariant/pkce-downgrade-rejected"
+      ],
+      "mutants": [
+        "skipDowngradeCheck"
+      ]
+    },
+    {
+      "id": "rfc9700/pkce/public-clients-must",
+      "title": "公開クライアントは PKCE を使う",
+      "document": "rfc9700",
+      "section": "2.1.1",
+      "url": "https://www.rfc-editor.org/rfc/rfc9700.html#section-2.1.1",
+      "keyword": "MUST",
+      "obligation": "必須",
+      "quote": "Public clients MUST use PKCE [RFC7636] to this end, as motivated in Section 4.5.3.1.",
+      "quoteVerified": true,
+      "subject": "RP",
+      "condition": "公開クライアント",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/pkce/challenge-required",
+        "session/pkce/public-required"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [
+        "session/invariant/pkce-required-enforced",
+        "session/invariant/public-client-pkce-verified"
+      ],
+      "mutants": [
+        "allowPublicWithoutPkce",
+        "ignoreConfidentialPkcePolicy"
+      ]
+    },
+    {
+      "id": "rfc9700/pkce/server-support",
+      "title": "認可サーバーは PKCE に対応する",
+      "document": "rfc9700",
+      "section": "2.1.1",
+      "url": "https://www.rfc-editor.org/rfc/rfc9700.html#section-2.1.1",
+      "keyword": "MUST",
+      "obligation": "必須",
+      "quote": "Authorization servers MUST support PKCE [RFC7636].",
+      "quoteVerified": true,
+      "subject": "OP",
+      "condition": "なし",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/pkce/method-s256"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [
+        "session/invariant/pkce-method-s256-only",
+        "session/invariant/public-client-pkce-verified"
+      ],
+      "mutants": [
+        "acceptPlainMethod",
+        "allowPublicWithoutPkce"
+      ]
+    },
+    {
       "id": "rfc9700/redirect-uri/exact-equal",
       "title": "登録済みの URI と認可リクエストの URI が等しいことを確認する",
       "document": "rfc9700",
@@ -3185,9 +4227,83 @@
       "invariants": []
     },
     {
+      "id": "saniwa/client-auth/asymmetric-recommended-warned",
+      "title": "非対称の暗号を使わないクライアント認証を、許容して警告にする",
+      "reason": "RFC 9700 の 2.5 は、クライアント認証に非対称の暗号を使うことを RECOMMENDED とする。5つの認証方法のうち非対称の暗号を使うのは private_key_jwt だけで、client_secret_basic、client_secret_post、client_secret_jwt は共有の秘密を使う。client_secret_basic は認可サーバーが対応する MUST の方式で、省略時の既定値でもあるため、違反にはできない。saniwa は、機密クライアントの認証方法が private_key_jwt でなければ警告にする。相互 TLS (tls_client_auth) はモデルの認証方法に無く、扱わない。",
+      "relates": [
+        "rfc9700/client-auth/asymmetric-recommended"
+      ],
+      "constraints": [
+        "session/registration/symmetric-secret-warned"
+      ],
+      "invariants": []
+    },
+    {
+      "id": "saniwa/client-auth/client-secret-post-warned",
+      "title": "client_secret_post を許容して警告にする",
+      "reason": "RFC 6749 の 2.3.1 は、認証情報をリクエストボディの2つのパラメーターで送ることを NOT RECOMMENDED とする。一方で OpenID Connect Core 1.0 の 9 は client_secret_post を認証方法として定める。NOT RECOMMENDED は禁止ではないため、saniwa は client_secret_post の登録を許容し、警告にする。",
+      "relates": [
+        "oidc-core/client-auth/client-secret-post",
+        "rfc6749/client-password/body-not-recommended"
+      ],
+      "constraints": [
+        "session/registration/client-secret-post-warned"
+      ],
+      "invariants": []
+    },
+    {
+      "id": "saniwa/client-auth/constant-time-secret",
+      "title": "秘密の比較は、比較の時間から値を推測されない方法で行う",
+      "reason": "client_secret の比較に、異なる位置で打ち切る比較を使うと、比較の時間の差から登録済みの秘密を1文字ずつ推測できる。取得した要求に、比較の方法を定める文は無い。saniwa は、外部関数 verifyClientSecret の契約に、比較の時間から登録済みの秘密を推測できない方法 (定数時間の比較) を条項として書く。長さの異なる値の比較にも同じ方法を使う。",
+      "relates": [],
+      "constraints": [
+        "session/client-auth/verify-secret"
+      ],
+      "invariants": []
+    },
+    {
+      "id": "saniwa/client-auth/five-methods",
+      "title": "認証方法を OpenID Connect が定める5つに限る",
+      "reason": "RFC 6749 の 2.3 は、認可サーバーが安全性の要件を満たす形式のクライアント認証を受け付けてよい (MAY) とし、OpenID Connect Dynamic Client Registration 1.0 の 2 は、拡張が他の認証方法を定めてよい (MAY) とする。saniwa は、client_secret_basic、client_secret_post、client_secret_jwt、private_key_jwt、none の5つに限る。相互 TLS などの他の認証方法は、必要になったときに加える。",
+      "relates": [
+        "oidc-dcr/token-endpoint-auth-method/extensions",
+        "rfc6749/client-auth/any-form"
+      ],
+      "constraints": [
+        "session/registration/auth-method-default"
+      ],
+      "invariants": []
+    },
+    {
+      "id": "saniwa/client-auth/native-is-public",
+      "title": "ネイティブのクライアントは公開クライアントに限り、機密クライアントとの組み合わせを登録の違反にする",
+      "reason": "RFC 8252 の 8.4 は、ネイティブアプリを公開クライアントに分類し、そのように登録することを MUST で求める。例外として、インスタンスごとの秘密を払い出す仕組み (Dynamic Client Registration など) を使う場合があるが、モデルにその仕組みは無い。saniwa は例外を扱わず、application_type が native で client type が confidential の登録を違反にする。インスタンスごとの秘密を払い出すネイティブアプリは、この仕組みをモデルに加えるまで登録できない。",
+      "relates": [
+        "rfc8252/native/registered-as-native"
+      ],
+      "constraints": [
+        "session/registration/native-client-is-public"
+      ],
+      "invariants": []
+    },
+    {
+      "id": "saniwa/client-auth/public-none-only",
+      "title": "公開クライアントの認証方法は none だけにする",
+      "reason": "RFC 6749 の 2.3 は、認可サーバーが公開クライアントとクライアント認証の方法を定めてよい (MAY) とし、その認証をクライアントの識別に使うこと (MUST NOT) を禁じる。公開クライアントは認証情報の秘密を保てない。saniwa は公開クライアントに認証方法を定めず、トークンエンドポイントの認証方法を none に限る。公開クライアントは client_id の提示だけで識別し、認証されたとは扱わない。",
+      "relates": [
+        "oidc-core/client-auth/none",
+        "rfc6749/client-auth/public-may-establish",
+        "rfc6749/client-auth/public-no-rely"
+      ],
+      "constraints": [
+        "session/registration/public-client-no-authentication"
+      ],
+      "invariants": []
+    },
+    {
       "id": "saniwa/client/application-type-not-client-type",
       "title": "application_type を client type と混ぜない",
-      "reason": "application_type (web、native) は、クライアントのアプリの種類である。RFC 6749 の機密クライアントと公開クライアントの区別 (client type) とは別の概念である。ネイティブアプリは公開クライアントに分類されるが、2つを同じ値で表すと、公開クライアントの web アプリや、インスタンスごとの秘密を払い出されたネイティブアプリを表せない。saniwa は2つを混ぜず、application_type だけをモデルに持つ。",
+      "reason": "application_type (web、native) は、クライアントのアプリの種類である。RFC 6749 の機密クライアントと公開クライアントの区別 (client type) とは別の概念である。2つを同じ値で表すと、公開クライアントの web アプリを表せない。saniwa は2つを混ぜず、application_type と client type の両方を登録内容に持つ。ネイティブアプリが機密クライアントになる組み合わせの扱いは、nativeClientsArePublic が決める。",
       "relates": [
         "oidc-dcr/application-type/native-schemes"
       ],
@@ -3233,6 +4349,34 @@
         "session/duration/range"
       ],
       "invariants": []
+    },
+    {
+      "id": "saniwa/exchange/authenticate-before-code",
+      "title": "クライアント認証をコードの検査より先に行い、失敗したら状態を変えない",
+      "reason": "RFC 6749 の 4.1.3 の項目の順序は、クライアント認証とコードの検査のどちらを先に行うかを定めない。client_id は秘密ではないため、認証より先にコードを検査すると、第三者が client_id とコードを提示して、正規のクライアントのコードを使用済みにしたり、トークンを失効させたりできる。saniwa はクライアント認証を先に行い、失敗したらコードとトークンの状態を一切変えない。その代わりに、認証に失敗した利用者は、コードの有効性にかかわらず invalid_client を受け取る。",
+      "relates": [
+        "oidc-core/token-request/client-must-authenticate",
+        "rfc6749/code/reuse-denied",
+        "rfc6749/code/revoke-tokens-on-reuse"
+      ],
+      "constraints": [],
+      "invariants": [
+        "session/invariant/auth-failure-keeps-state"
+      ]
+    },
+    {
+      "id": "saniwa/exchange/foreign-code",
+      "title": "認証に成功した別のクライアントが提示した他のクライアントのコードを拒否する",
+      "reason": "認証に成功したクライアントが、他のクライアントに発行したコードを提示したときは、使用済みかどうかで扱いを分ける。未使用のコードは、RFC 6749 の 5.2 の invalid_grant (別のクライアントに発行された) として拒否し、コードもトークンも変えない。正規のクライアントはそのコードをまだ交換できる。使用済みのコードは、提示したクライアントにかかわらず再提示として扱い、拒否してトークンを失効させる。コードの値を知らない第三者は提示できないため、別のクライアントが使用済みのコードを提示することは、コードの漏えいを示す。RFC 6749 の 4.1.2 は、漏えいに備えて失効させることを SHOULD で求める。その代わりに、コードを漏らされた正規のクライアントのトークンは、登録済みの別のクライアントの提示によっても失効する。",
+      "relates": [
+        "rfc6749/code/reuse-denied",
+        "rfc6749/code/revoke-tokens-on-reuse",
+        "rfc6749/token-error/invalid-grant"
+      ],
+      "constraints": [],
+      "invariants": [
+        "session/invariant/auth-failure-keeps-state"
+      ]
     },
     {
       "id": "saniwa/login/known-account-only",
@@ -3283,6 +4427,26 @@
       "invariants": [
         "session/invariant/max-age-honored"
       ]
+    },
+    {
+      "id": "saniwa/model/challenge-method-representatives",
+      "title": "code_challenge_method の文字列を代表値で検査する",
+      "reason": "Quint は文字列の比較を代表値の同一性で扱うため、検査には S256、plain、未知の方法の3つの代表値を使う。代表値以外の文字列は検査していない。",
+      "relates": [],
+      "constraints": [
+        "session/model/challenge-method-representatives"
+      ],
+      "invariants": []
+    },
+    {
+      "id": "saniwa/model/credential-verdict-from-environment",
+      "title": "認証情報の照合の結果を、環境が選ぶ値として検査する",
+      "reason": "秘密の比較、JWT の署名と必須クレームの検証、jti の再使用の検出は、各言語のプラグインが持つ外部関数であり、Quint では計算しない。モデル検査では、外部関数が返す照合の結果 (成功か失敗か) を、アクションが任意に選ぶ。純粋関数は、提示された認証方法と照合の結果を受け取って判定する。外部関数が契約どおりに照合することは、モデル検査ではなく、契約の条項とテストベクターが担う。",
+      "relates": [],
+      "constraints": [
+        "session/client-auth/credential-verified"
+      ],
+      "invariants": []
     },
     {
       "id": "saniwa/model/logical-time",
@@ -3359,6 +4523,75 @@
         "session/max-age/absent-not-expired"
       ],
       "invariants": []
+    },
+    {
+      "id": "saniwa/pkce/confidential-default-required",
+      "title": "機密クライアントの PKCE を、方針の定数が必須にする。既定は必須とする",
+      "reason": "RFC 9700 の 2.1.1 は、機密クライアントの PKCE の使用を RECOMMENDED とし、公開クライアントには MUST で求める。RFC 7636 の 5 は、PKCE に対応しないクライアントを受け付けてよい (MAY) とする。saniwa は、機密クライアントに PKCE を必須とするかを、モデルの方針の定数 confidentialPkceRequired に置き、既定を必須とする。検査は両方の値を扱う。この方針は、IdP の設定項目に移す予定である。",
+      "relates": [
+        "rfc7636/compatibility/accept-non-pkce",
+        "rfc9700/pkce/confidential-recommended"
+      ],
+      "constraints": [
+        "session/pkce/confidential-policy"
+      ],
+      "invariants": [
+        "session/invariant/pkce-required-enforced"
+      ]
+    },
+    {
+      "id": "saniwa/pkce/method-length-bound",
+      "title": "code_challenge_method の文字列の長さに上限を置く",
+      "reason": "code_challenge_method の文字列の長さの上限を定める要求は取得したデータに無い。検査する入力の大きさを抑えるため、16文字までと決めた。",
+      "relates": [],
+      "constraints": [
+        "session/challenge-method-param/format"
+      ],
+      "invariants": []
+    },
+    {
+      "id": "saniwa/pkce/method-needs-challenge",
+      "title": "code_challenge が無いリクエストの code_challenge_method を拒否する",
+      "reason": "RFC 7636 は、code_challenge_method だけを送り code_challenge を送らないリクエストの扱いを定めない。code_challenge が無ければ変換する対象が無い。saniwa は、PKCE を使うなら code_challenge を必須とする規定 (4.3) に合わせ、code_challenge が無いのに code_challenge_method があるリクエストを invalid_request にする。",
+      "relates": [
+        "rfc7636/code-challenge/required"
+      ],
+      "constraints": [
+        "session/pkce/method-without-challenge"
+      ],
+      "invariants": [
+        "session/invariant/pkce-method-s256-only"
+      ]
+    },
+    {
+      "id": "saniwa/pkce/missing-verifier-rejected",
+      "title": "code_challenge があるコードの交換で code_verifier が無ければ拒否する",
+      "reason": "RFC 7636 の 4.6 は、code_verifier から計算した値が保持した code_challenge と等しくないときに invalid_grant を返すことを定める。code_verifier を提示しない交換が、この「等しくないとき」に当たるかを定める文は、取得した要求に無い。saniwa は、code_verifier が無ければ計算できず、保持した code_challenge と等しいとは言えないため、invalid_grant で拒否する。",
+      "relates": [
+        "rfc7636/verify/invalid-grant"
+      ],
+      "constraints": [
+        "session/exchange/verifier-required"
+      ],
+      "invariants": []
+    },
+    {
+      "id": "saniwa/pkce/s256-only",
+      "title": "code_challenge_method は S256 だけに対応し、plain と未知の方法を拒否する",
+      "reason": "RFC 7636 は、S256 に対応できないときだけ plain を使ってよいとし (4.2)、plain を使わないことを SHOULD NOT で求め (7.2)、PKCE に対応するサーバーに S256 への対応を求める (7.2)。code_challenge_method を省略したときの既定は plain である (4.3)。saniwa は S256 だけに対応し、plain と未知の方法を invalid_request にする。code_challenge があって code_challenge_method が無いリクエストは、既定の plain の要求として拒否する。",
+      "relates": [
+        "rfc7636/code-challenge-method/default",
+        "rfc7636/code-challenge-method/plain-permitted",
+        "rfc7636/code-challenge-method/plain-should-not",
+        "rfc7636/code-challenge-method/s256-mandatory"
+      ],
+      "constraints": [
+        "session/pkce/method-omitted",
+        "session/pkce/method-s256"
+      ],
+      "invariants": [
+        "session/invariant/pkce-method-s256-only"
+      ]
     },
     {
       "id": "saniwa/prompt-create/no-duplicate-account",
@@ -3637,7 +4870,7 @@
     {
       "id": "saniwa/registration/fixed-clients",
       "title": "登録済みのクライアントを検査用の固定値とする",
-      "reason": "クライアント c1 は application_type を省略し (web になる)、https://client.example/callback を登録する。c2 は web で、その末尾にスラッシュを足した値を登録する。c3 はネイティブで、独自スキームの com.example.app:/callback と http://127.0.0.1:8080/callback と https://127.0.0.1:8443/callback を登録する。c4 は web で、https://127.0.0.1:8443/callback を登録する。末尾のスラッシュだけが違う値、独自スキーム、ループバックのポートだけが違う値、web のクライアントの loopback のホストと、ネイティブクライアントの https の loopback のホスト (ポートの例外の対象にならない) を、完全一致の検査が区別できるようにするため、saniwa が決めた。",
+      "reason": "クライアント c1 は application_type を省略し (web になる)、機密クライアントで、認証方法を省略し (client_secret_basic になる)、https://client.example/callback を登録する。c2 は web の公開クライアントで、認証方法は none とし、その末尾にスラッシュを足した値を登録する。c3 はネイティブの公開クライアントで、認証方法は none とし、独自スキームの com.example.app:/callback と http://127.0.0.1:8080/callback と https://127.0.0.1:8443/callback を登録する。c4 は web の機密クライアントで、認証方法は private_key_jwt とし、https://127.0.0.1:8443/callback を登録する。末尾のスラッシュだけが違う値、独自スキーム、ループバックのポートだけが違う値、web のクライアントの loopback のホストと、ネイティブクライアントの https の loopback のホスト (ポートの例外の対象にならない) を、完全一致の検査が区別できるようにするため、saniwa が決めた。機密クライアントと公開クライアント、既定の認証方法と明示した認証方法、対称の方式と非対称の方式を、クライアント認証の検査が区別できるようにするためにも、この組み合わせを決めた。",
       "relates": [],
       "constraints": [
         "session/registration/clients"
@@ -3650,6 +4883,8 @@
       "reason": "認可の結果のうち、操作待ちは操作待ちの状態に、発行はコードの発行済みの状態に、拒否は失敗の状態に対応づける。結果と状態の対応を定める規定は、確認した節に見当たらないため、saniwa が決めた。",
       "relates": [],
       "constraints": [
+        "session/exchange/downgrade-challenge-present",
+        "session/exchange/no-challenge-nothing-to-verify",
         "session/start/authorization-outcome"
       ],
       "invariants": []
@@ -3835,6 +5070,316 @@
         {
           "kind": "decision",
           "id": "saniwa/request/pending-only"
+        }
+      ]
+    },
+    {
+      "id": "session/challenge-method-param/format",
+      "title": "code_challenge_method の文字列は ASCII で16文字以下である",
+      "kind": "type",
+      "host": "型 ChallengeMethodParam",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/pkce/method-length-bound"
+        }
+      ]
+    },
+    {
+      "id": "session/client-auth/confidential-requires-credentials",
+      "title": "公開クライアントは client_id の提示だけで識別し、認証されたとは扱わない。機密クライアントは認証情報なしでは認証に失敗する (invalid_client)",
+      "kind": "condition",
+      "host": "関数 authenticateClient",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "rfc6749/token-request/require-client-auth",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc6749/client-auth/public-no-rely",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc6749/token-error/invalid-client",
+          "treatment": "partial",
+          "reason": "invalid_client の例のうち、認証情報が含まれない場合だけを扱う。HTTP の応答は扱わない。"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc6749/token-endpoint/client-authenticate",
+          "treatment": "partial",
+          "reason": "機密クライアントが認証しなければならないことを、認証情報の無いリクエストを拒否することで強制する。"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc9700/client-auth/enforce",
+          "treatment": "stricter",
+          "reason": "SHOULD を、実施できるかにかかわらず適用する。機密クライアントの認証情報なしの要求は、必ず拒否する。"
+        }
+      ]
+    },
+    {
+      "id": "session/client-auth/credential-verified",
+      "title": "認証情報の照合に成功したときだけ、クライアントを認証済みとする。失敗したらクライアント認証に失敗する (invalid_client)",
+      "kind": "condition",
+      "host": "関数 authenticateClient",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "rfc6749/token-request/authenticate-client",
+          "treatment": "partial",
+          "reason": "クライアントを認証する判定を、外部関数の照合の結果を受け取って行う。照合そのものは、外部関数の契約が担保する。"
+        },
+        {
+          "kind": "requirement",
+          "id": "oidc-core/token-request/client-auth",
+          "treatment": "partial",
+          "reason": "クライアントを認証する判定を、外部関数の照合の結果を受け取って行う。照合そのものは、外部関数の契約が担保する。"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc6749/token-error/invalid-client",
+          "treatment": "partial",
+          "reason": "invalid_client の例のうち、認証情報が認証に失敗した場合を扱う。HTTP の応答は扱わない。"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/model/credential-verdict-from-environment"
+        }
+      ]
+    },
+    {
+      "id": "session/client-auth/method-matches-registration",
+      "title": "提示した認証方法は、クライアントが登録した認証方法と一致する。一致しなければクライアント認証に失敗する (invalid_client)",
+      "kind": "condition",
+      "host": "関数 presentedMatches",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "oidc-core/token-request/client-must-authenticate",
+          "treatment": "partial",
+          "reason": "機密クライアントが登録した方法で認証する義務を、認可サーバーが登録と異なる方法を拒否することで強制する。"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc6749/token-error/invalid-client",
+          "treatment": "partial",
+          "reason": "invalid_client の例のうち、登録と異なる認証方法だけを扱う。HTTP の応答は扱わない。"
+        }
+      ]
+    },
+    {
+      "id": "session/client-auth/multiple-methods",
+      "title": "1つのリクエストで複数の認証方法が提示されたら、クライアント認証に失敗する (invalid_client)",
+      "kind": "branch",
+      "host": "関数 authenticateClient",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "rfc6749/client-auth/one-method",
+          "treatment": "partial",
+          "reason": "クライアントの禁止事項を、認可サーバーが複数の方法を提示したリクエストを拒否することで強制する。"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc6749/token-error/invalid-client",
+          "treatment": "partial",
+          "reason": "invalid_client の例のうち、認証方法が一意に決まらない場合を扱う。HTTP の応答は扱わない。"
+        }
+      ]
+    },
+    {
+      "id": "session/client-auth/presented-method-registered-form",
+      "title": "提示された認証方法を、同じ名前の登録の認証方法に対応づける",
+      "kind": "match",
+      "host": "関数 registeredFor",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "oidc-core/client-auth/client-secret-basic",
+          "treatment": "partial",
+          "reason": "client_secret_basic を提示する方法として扱うことだけを扱う。"
+        },
+        {
+          "kind": "requirement",
+          "id": "oidc-core/client-auth/client-secret-post",
+          "treatment": "partial",
+          "reason": "client_secret_post を提示する方法として扱うことだけを扱う。"
+        },
+        {
+          "kind": "requirement",
+          "id": "oidc-core/client-auth/client-secret-jwt",
+          "treatment": "partial",
+          "reason": "client_secret_jwt を提示する方法として扱うことだけを扱う。"
+        },
+        {
+          "kind": "requirement",
+          "id": "oidc-core/client-auth/private-key-jwt",
+          "treatment": "partial",
+          "reason": "private_key_jwt を提示する方法として扱うことだけを扱う。"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc6749/client-password/basic-support",
+          "treatment": "partial",
+          "reason": "HTTP Basic 認証を client_secret_basic の提示として受け付けることだけを扱う。Authorization ヘッダーの解釈は扱わない。"
+        }
+      ]
+    },
+    {
+      "id": "session/client-auth/unknown-client",
+      "title": "登録されていない client_id は、クライアント認証に失敗する (invalid_client)",
+      "kind": "condition",
+      "host": "関数 authenticateClient",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "rfc6749/token-error/invalid-client",
+          "treatment": "partial",
+          "reason": "invalid_client の例のうち、未登録のクライアントだけを扱う。HTTP の応答は扱わない。"
+        }
+      ]
+    },
+    {
+      "id": "session/client-auth/verify-assertion",
+      "title": "クライアント認証の JWT の署名と必須のクレームと有効期限を検証し、jti の再使用を検出する",
+      "kind": "computation",
+      "host": "外部関数 verifyClientAssertion",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "oidc-core/client-auth/client-secret-jwt",
+          "treatment": "contract",
+          "clauses": [
+            "assertion-signature",
+            "assertion-method"
+          ],
+          "reason": "client_secret_jwt の認証のうち、登録済みの client_secret を鍵にした HMAC SHA の署名の検証を、外部関数が担う。"
+        },
+        {
+          "kind": "requirement",
+          "id": "oidc-core/client-auth/private-key-jwt",
+          "treatment": "contract",
+          "clauses": [
+            "assertion-signature",
+            "assertion-method"
+          ],
+          "reason": "private_key_jwt の認証のうち、登録済みの公開鍵による署名の検証を、外部関数が担う。"
+        },
+        {
+          "kind": "requirement",
+          "id": "oidc-core/client-auth/jwt-claims",
+          "treatment": "contract",
+          "clauses": [
+            "assertion-required-claims"
+          ],
+          "reason": "必須のクレーム (iss、sub、aud、jti、exp) が揃わない JWT の拒否を、外部関数が担う。必須でないクレームは扱わない。"
+        },
+        {
+          "kind": "requirement",
+          "id": "oidc-core/client-auth/jwt-iss",
+          "treatment": "contract",
+          "clauses": [
+            "assertion-client"
+          ],
+          "reason": "iss が client_id と等しいことの検証を、外部関数が担う。"
+        },
+        {
+          "kind": "requirement",
+          "id": "oidc-core/client-auth/jwt-sub",
+          "treatment": "contract",
+          "clauses": [
+            "assertion-client"
+          ],
+          "reason": "sub が client_id と等しいことの検証を、外部関数が担う。"
+        },
+        {
+          "kind": "requirement",
+          "id": "oidc-core/client-auth/jwt-aud",
+          "treatment": "contract",
+          "clauses": [
+            "assertion-audience"
+          ],
+          "reason": "aud が認可サーバーを識別することの検証を、外部関数が担う。"
+        },
+        {
+          "kind": "requirement",
+          "id": "oidc-core/client-auth/jwt-aud-token-endpoint",
+          "treatment": "contract",
+          "clauses": [
+            "assertion-audience"
+          ],
+          "reason": "aud がトークンエンドポイントの URL を含むことを、SHOULD ではなく必須として、外部関数が検証する。"
+        },
+        {
+          "kind": "requirement",
+          "id": "oidc-core/client-auth/jwt-jti",
+          "treatment": "contract",
+          "clauses": [
+            "assertion-jti-present",
+            "assertion-jti-unused"
+          ],
+          "reason": "jti の存在と、再使用の検出を、外部関数が担う。"
+        },
+        {
+          "kind": "requirement",
+          "id": "oidc-core/client-auth/jwt-exp",
+          "treatment": "contract",
+          "clauses": [
+            "assertion-expiry"
+          ],
+          "reason": "exp 以降の JWT を受け付けないことを、外部関数が担う。"
+        }
+      ]
+    },
+    {
+      "id": "session/client-auth/verify-secret",
+      "title": "提示された client_secret を、登録済みの秘密と、比較の時間から値を推測されない方法で照合する",
+      "kind": "computation",
+      "host": "外部関数 verifyClientSecret",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "oidc-core/client-auth/client-secret-basic",
+          "treatment": "contract",
+          "clauses": [
+            "secret-match"
+          ],
+          "reason": "client_secret_basic の認証のうち、client_secret の照合だけを外部関数が担う。Authorization ヘッダーの組み立てと分解は、外部関数の外にある。"
+        },
+        {
+          "kind": "requirement",
+          "id": "oidc-core/client-auth/client-secret-post",
+          "treatment": "contract",
+          "clauses": [
+            "secret-match"
+          ],
+          "reason": "client_secret_post の認証のうち、client_secret の照合だけを外部関数が担う。リクエストボディの分解は、外部関数の外にある。"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/client-auth/constant-time-secret"
         }
       ]
     },
@@ -4163,7 +5708,7 @@
     },
     {
       "id": "session/exchange/client-id-match",
-      "title": "交換の client_id は、コードの発行先の値と一致する",
+      "title": "コードは、認証済みのクライアントに発行されたものである",
       "kind": "condition",
       "host": "関数 clientMatches",
       "applied": true,
@@ -4173,13 +5718,12 @@
           "kind": "requirement",
           "id": "rfc6749/token-request/client-id-match",
           "treatment": "partial",
-          "reason": "コードが発行された client_id との一致だけを扱う。クライアント認証がモデルに無いため、認証されたクライアントへの発行かは確認しない。"
+          "reason": "認証済みの機密クライアントへの発行だけを扱う。公開クライアントは public-client-id-match が扱う。"
         },
         {
           "kind": "requirement",
           "id": "oidc-core/token-request/code-issued-to-client",
-          "treatment": "partial",
-          "reason": "コードが発行された client_id との一致だけを扱う。クライアント認証がモデルに無いため、認証されたクライアントへの発行かは確認しない。"
+          "treatment": "asRequired"
         },
         {
           "kind": "requirement",
@@ -4192,6 +5736,54 @@
           "id": "rfc6749/token-error/invalid-grant",
           "treatment": "partial",
           "reason": "invalid_grant を返す場合のうち、この不一致だけを扱う。コードが無効な場合と失効済みの場合は扱わない。"
+        }
+      ]
+    },
+    {
+      "id": "session/exchange/downgrade-challenge-present",
+      "title": "code_challenge を持つコードは、ダウングレードの検査の対象にならない。code_verifier の照合は verifierMatches が扱う",
+      "kind": "branch",
+      "host": "関数 noDowngrade",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/request/authorization-outcome"
+        }
+      ]
+    },
+    {
+      "id": "session/exchange/no-challenge-nothing-to-verify",
+      "title": "code_challenge を持たないコードは、照合する値が無い。code_verifier の扱いは noDowngrade が決める",
+      "kind": "branch",
+      "host": "関数 verifierMatches",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/request/authorization-outcome"
+        }
+      ]
+    },
+    {
+      "id": "session/exchange/no-verifier-without-challenge",
+      "title": "code_challenge を持たないコードの交換に code_verifier が含まれていれば、拒否する",
+      "kind": "condition",
+      "host": "関数 noDowngrade",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "rfc9700/pkce/downgrade-mitigation",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc9700/pkce/downgrade-reject",
+          "treatment": "asRequired"
         }
       ]
     },
@@ -4219,6 +5811,34 @@
           "id": "oidc-core/token-request/code-valid",
           "treatment": "partial",
           "reason": "有効性のうち、有効期限内であることだけを扱う。"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc6749/token-error/invalid-grant",
+          "treatment": "partial",
+          "reason": "invalid_grant を返す場合のうち、この不一致だけを扱う。コードが無効な場合と失効済みの場合は扱わない。"
+        }
+      ]
+    },
+    {
+      "id": "session/exchange/public-client-id-match",
+      "title": "コードは、公開クライアントが提示した client_id に発行されたものである",
+      "kind": "condition",
+      "host": "関数 clientMatches",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "rfc6749/token-request/client-id-match",
+          "treatment": "partial",
+          "reason": "公開クライアントの client_id への発行だけを扱う。認証済みのクライアントは client-id-match が扱う。"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc6749/code/bound-to-client-and-redirect",
+          "treatment": "partial",
+          "reason": "クライアント識別子への束縛だけを扱う。リダイレクト URI への束縛は redirectMatches が扱う。"
         },
         {
           "kind": "requirement",
@@ -4283,6 +5903,26 @@
           "kind": "requirement",
           "id": "rfc7636/s256/definition",
           "treatment": "asRequired"
+        }
+      ]
+    },
+    {
+      "id": "session/exchange/verifier-required",
+      "title": "code_challenge を持つコードの交換で code_verifier が無ければ、invalid_grant を返す",
+      "kind": "branch",
+      "host": "関数 verifierMatches",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "rfc7636/verify/invalid-grant",
+          "treatment": "partial",
+          "reason": "code_verifier を提示しない交換を、保持した値と一致しない場合として扱う。"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/pkce/missing-verifier-rejected"
         }
       ]
     },
@@ -4530,6 +6170,20 @@
           "kind": "requirement",
           "id": "oidc-core/max-age/zero-is-login",
           "treatment": "asRequired"
+        }
+      ]
+    },
+    {
+      "id": "session/model/challenge-method-representatives",
+      "title": "code_challenge_method を代表値で検査する",
+      "kind": "typeAbstraction",
+      "host": "型の抽象 ChallengeMethodParam",
+      "applied": false,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/model/challenge-method-representatives"
         }
       ]
     },
@@ -4874,6 +6528,165 @@
         {
           "kind": "decision",
           "id": "saniwa/request/pending-only"
+        }
+      ]
+    },
+    {
+      "id": "session/pkce/challenge-required",
+      "title": "PKCE を必須とするクライアントのリクエストに code_challenge が無ければ拒否し、必須でなければ PKCE なしで受け付ける",
+      "kind": "branch",
+      "host": "関数 validatePkce",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "rfc7636/code-challenge/missing-error",
+          "treatment": "partial",
+          "reason": "PKCE を必須とするクライアントに code_challenge が無いかの判定だけを扱う。invalid_request の応答は session/start/pkce-rejected が扱う。"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc9700/pkce/public-clients-must",
+          "treatment": "partial",
+          "reason": "公開クライアントが PKCE を使う義務を、認可サーバーが PKCE の無いリクエストを拒否することで強制する。"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc7636/compatibility/accept-non-pkce",
+          "treatment": "partial",
+          "reason": "PKCE を必須としない場合に、PKCE を使わないクライアントを受け付けることだけを扱う。"
+        }
+      ]
+    },
+    {
+      "id": "session/pkce/confidential-policy",
+      "title": "機密クライアントの認可リクエストに PKCE を必須とするかは、方針の定数が決める",
+      "kind": "condition",
+      "host": "関数 pkceRequiredFor",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "rfc9700/pkce/confidential-recommended",
+          "treatment": "stricter",
+          "reason": "RECOMMENDED を、方針の定数が真のときは必須として適用する。"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc7636/compatibility/accept-non-pkce",
+          "treatment": "partial",
+          "reason": "方針の定数が偽のときに、PKCE を使わないクライアントを受け付けることだけを扱う。"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/pkce/confidential-default-required"
+        }
+      ]
+    },
+    {
+      "id": "session/pkce/method-omitted",
+      "title": "code_challenge_method が省略されたリクエストは、既定の plain として拒否する",
+      "kind": "branch",
+      "host": "関数 validatePkce",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "rfc7636/code-challenge-method/default",
+          "treatment": "partial",
+          "reason": "省略したときの既定が plain であることだけを扱う。"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc7636/code-challenge-method/unsupported-error",
+          "treatment": "partial",
+          "reason": "対応しない変換方法かの判定だけを扱う。invalid_request の応答は session/start/pkce-rejected が扱う。"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/pkce/s256-only"
+        }
+      ]
+    },
+    {
+      "id": "session/pkce/method-s256",
+      "title": "code_challenge_method が S256 のリクエストだけを受け付け、plain と未知の方法を拒否する",
+      "kind": "condition",
+      "host": "関数 validatePkce",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "rfc9700/pkce/server-support",
+          "treatment": "partial",
+          "reason": "PKCE に対応する範囲のうち、S256 を受け付けることだけを扱う。"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc7636/code-challenge-method/s256-mandatory",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc7636/code-challenge-method/plain-should-not",
+          "treatment": "stricter",
+          "reason": "SHOULD NOT を、S256 に対応できないクライアントのための例外を設けずに、必ず拒否する。"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc7636/code-challenge-method/plain-permitted",
+          "treatment": "stricter",
+          "reason": "S256 に対応できないときに plain を許す扱いを設けず、plain を拒否する。"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc7636/code-challenge-method/unsupported-error",
+          "treatment": "partial",
+          "reason": "対応しない変換方法かの判定だけを扱う。invalid_request の応答は session/start/pkce-rejected が扱う。"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/pkce/s256-only"
+        }
+      ]
+    },
+    {
+      "id": "session/pkce/method-without-challenge",
+      "title": "code_challenge が無いのに code_challenge_method があるリクエストを拒否する",
+      "kind": "branch",
+      "host": "関数 validatePkce",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "rfc7636/code-challenge/required",
+          "treatment": "partial",
+          "reason": "PKCE を使うなら code_challenge が必須であることを、code_challenge が無いリクエストの拒否に使う。"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/pkce/method-needs-challenge"
+        }
+      ]
+    },
+    {
+      "id": "session/pkce/public-required",
+      "title": "公開クライアントの認可リクエストには PKCE を必須とする",
+      "kind": "condition",
+      "host": "関数 pkceRequiredFor",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "rfc9700/pkce/public-clients-must",
+          "treatment": "partial",
+          "reason": "公開クライアントが PKCE を使う義務を、認可サーバーが PKCE の無いリクエストを拒否することで強制する。"
         }
       ]
     },
@@ -5479,8 +7292,69 @@
       ]
     },
     {
+      "id": "session/registration/auth-method-default",
+      "title": "認証方法が省略されていれば client_secret_basic とする",
+      "kind": "branch",
+      "host": "関数 effectiveAuthMethod",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "oidc-core/client-auth/default-basic",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "oidc-dcr/token-endpoint-auth-method/default-basic",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "oidc-dcr/token-endpoint-auth-method/optional",
+          "treatment": "partial",
+          "reason": "認証方法を省略できる点だけを扱う。"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/client-auth/five-methods"
+        }
+      ]
+    },
+    {
+      "id": "session/registration/client-secret-post-warned",
+      "title": "認証方法に client_secret_post を選ばない。推奨されないが許す",
+      "kind": "condition",
+      "host": "関数 registrationFindings",
+      "applied": true,
+      "rule": {
+        "function": "registrationFindings",
+        "member": "ClientSecretPostWarned",
+        "severity": "warning",
+        "field": "tokenEndpointAuthMethod",
+        "gated": false
+      },
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "rfc6749/client-password/body-not-recommended",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "oidc-core/client-auth/client-secret-post",
+          "treatment": "partial",
+          "reason": "client_secret_post を認証方法として定めることだけを扱う。"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/client-auth/client-secret-post-warned"
+        }
+      ]
+    },
+    {
       "id": "session/registration/clients",
-      "title": "クライアントごとに application_type と登録済みの redirect_uri を固定する",
+      "title": "クライアントごとに application_type と client type と認証方法と登録済みの redirect_uri を固定する",
       "kind": "constant",
       "host": "定数 registeredClients",
       "applied": true,
@@ -5490,7 +7364,7 @@
           "kind": "requirement",
           "id": "rfc6749/redirect-endpoint/registration-required",
           "treatment": "stricter",
-          "reason": "登録を求める対象を公開クライアントなどに絞らず、すべてのクライアントに redirect_uri の登録を求める。client type (機密か公開か) はモデルに無く、application_type は別の概念として扱う。"
+          "reason": "登録を求める対象を公開クライアントなどに絞らず、すべてのクライアントに redirect_uri の登録を求める。client type (機密か公開か) は application_type とは別に持つ。"
         },
         {
           "kind": "requirement",
@@ -5499,9 +7373,32 @@
         },
         {
           "kind": "requirement",
+          "id": "rfc6749/client-type/no-assumption",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc6749/client-type/confidential",
+          "treatment": "partial",
+          "reason": "機密クライアントの定義を、client type の値 Confidential として登録内容に持つことだけを扱う。"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc6749/client-type/public",
+          "treatment": "partial",
+          "reason": "公開クライアントの定義を、client type の値 Public として登録内容に持つことだけを扱う。"
+        },
+        {
+          "kind": "requirement",
+          "id": "oidc-dcr/token-endpoint-auth-method/optional",
+          "treatment": "partial",
+          "reason": "トークンエンドポイントの認証方法を登録内容に持ち、省略できることだけを扱う。"
+        },
+        {
+          "kind": "requirement",
           "id": "rfc8252/native/registered-as-native",
           "treatment": "partial",
-          "reason": "ネイティブクライアントの登録内容に application_type の native を記録することだけを扱う。公開クライアントへの分類は扱わない。"
+          "reason": "ネイティブクライアントを公開クライアントとして登録内容に記録することを扱う。インスタンスごとの秘密を払い出す仕組みを使う場合の例外は扱わない。"
         },
         {
           "kind": "requirement",
@@ -5516,6 +7413,72 @@
         {
           "kind": "decision",
           "id": "saniwa/client/application-type-not-client-type"
+        }
+      ]
+    },
+    {
+      "id": "session/registration/confidential-client-authenticates",
+      "title": "機密クライアントのトークンエンドポイントの認証方法は none ではない",
+      "kind": "condition",
+      "host": "関数 registrationFindings",
+      "applied": true,
+      "rule": {
+        "function": "registrationFindings",
+        "member": "ConfidentialClientAuthenticates",
+        "severity": "violation",
+        "field": "tokenEndpointAuthMethod",
+        "gated": false
+      },
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "rfc6749/client-auth/confidential-establish",
+          "treatment": "partial",
+          "reason": "認証方法を定めることだけを扱う。認証方法が認可サーバーの安全性の要件に適するかは扱わない。"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc6749/client-type/confidential",
+          "treatment": "partial",
+          "reason": "機密クライアントが認証情報の秘密を保てることを、認証方法を必須とする根拠として扱う。"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc9700/client-auth/enforce",
+          "treatment": "stricter",
+          "reason": "SHOULD を、実施できるかにかかわらず適用する。機密クライアントには必ず認証方法を定め、none を許さない。"
+        },
+        {
+          "kind": "requirement",
+          "id": "oidc-core/token-request/client-must-authenticate",
+          "treatment": "partial",
+          "reason": "機密クライアントに登録した方法での認証を求める要求に対し、登録で none を許さないことだけを扱う。認証の判定は authenticateClient が扱う。"
+        }
+      ]
+    },
+    {
+      "id": "session/registration/native-client-is-public",
+      "title": "ネイティブのクライアントは公開クライアントとして登録する",
+      "kind": "condition",
+      "host": "関数 registrationFindings",
+      "applied": true,
+      "rule": {
+        "function": "registrationFindings",
+        "member": "NativeClientIsPublic",
+        "severity": "violation",
+        "field": "clientType",
+        "gated": false
+      },
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "rfc8252/native/registered-as-native",
+          "treatment": "partial",
+          "reason": "ネイティブアプリを公開クライアントとして登録することを、application_type が native のクライアントに適用する。インスタンスごとの秘密を払い出す仕組みを使う場合の例外は扱わない。"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/client-auth/native-is-public"
         }
       ]
     },
@@ -5715,6 +7678,44 @@
       ]
     },
     {
+      "id": "session/registration/public-client-no-authentication",
+      "title": "公開クライアントのトークンエンドポイントの認証方法は none である",
+      "kind": "condition",
+      "host": "関数 registrationFindings",
+      "applied": true,
+      "rule": {
+        "function": "registrationFindings",
+        "member": "PublicClientNoAuthentication",
+        "severity": "violation",
+        "field": "tokenEndpointAuthMethod",
+        "gated": false
+      },
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "rfc6749/client-auth/public-no-rely",
+          "treatment": "partial",
+          "reason": "公開クライアントの認証を識別に使わないことを、認証方法を none に限ることで満たす。"
+        },
+        {
+          "kind": "requirement",
+          "id": "oidc-core/client-auth/none",
+          "treatment": "partial",
+          "reason": "認証方法 none の定義のうち、トークンエンドポイントで認証しないことだけを扱う。"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc6749/client-type/public",
+          "treatment": "partial",
+          "reason": "公開クライアントが認証情報の秘密を保てないことを、認証方法を none に限る根拠として扱う。"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/client-auth/public-none-only"
+        }
+      ]
+    },
+    {
       "id": "session/registration/redirect-uris-present",
       "title": "redirect_uri を1つ以上登録する",
       "kind": "condition",
@@ -5732,6 +7733,32 @@
           "kind": "requirement",
           "id": "oidc-dcr/redirect-uris/required",
           "treatment": "asRequired"
+        }
+      ]
+    },
+    {
+      "id": "session/registration/symmetric-secret-warned",
+      "title": "機密クライアントの認証方法に、非対称の暗号を使う private_key_jwt を選ぶ。推奨されるが、共有の秘密を使う方法も許す",
+      "kind": "condition",
+      "host": "関数 registrationFindings",
+      "applied": true,
+      "rule": {
+        "function": "registrationFindings",
+        "member": "SymmetricSecretWarned",
+        "severity": "warning",
+        "field": "tokenEndpointAuthMethod",
+        "gated": false
+      },
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "rfc9700/client-auth/asymmetric-recommended",
+          "treatment": "partial",
+          "reason": "非対称の暗号を使う認証方法のうち、private_key_jwt だけを扱う。相互 TLS は認証方法に無い。"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/client-auth/asymmetric-recommended-warned"
         }
       ]
     },
@@ -6001,6 +8028,32 @@
           "id": "oidc-core/auth-request/validate",
           "treatment": "partial",
           "reason": "client_id と redirect_uri だけを検証する。他のパラメーターの検証は未対応。"
+        }
+      ]
+    },
+    {
+      "id": "session/start/pkce-rejected",
+      "title": "PKCE のパラメーターが不正なら、invalid_request の失敗にする",
+      "kind": "branch",
+      "host": "関数 startRequest",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "rfc7636/code-challenge/missing-error",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc7636/code-challenge-method/unsupported-error",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc6749/error-response/invalid-request",
+          "treatment": "partial",
+          "reason": "invalid_request の定義のうち、必須のパラメーターの欠落と、不正なパラメーターの値だけを扱う。"
         }
       ]
     },
@@ -6312,11 +8365,156 @@
           "field": "redirectUris",
           "severity": "violation",
           "gated": false
+        },
+        {
+          "member": "PublicClientNoAuthentication",
+          "constraint": "session/registration/public-client-no-authentication",
+          "title": "公開クライアントのトークンエンドポイントの認証方法は none である",
+          "field": "tokenEndpointAuthMethod",
+          "severity": "violation",
+          "gated": false
+        },
+        {
+          "member": "ConfidentialClientAuthenticates",
+          "constraint": "session/registration/confidential-client-authenticates",
+          "title": "機密クライアントのトークンエンドポイントの認証方法は none ではない",
+          "field": "tokenEndpointAuthMethod",
+          "severity": "violation",
+          "gated": false
+        },
+        {
+          "member": "NativeClientIsPublic",
+          "constraint": "session/registration/native-client-is-public",
+          "title": "ネイティブのクライアントは公開クライアントとして登録する",
+          "field": "clientType",
+          "severity": "violation",
+          "gated": false
+        },
+        {
+          "member": "ClientSecretPostWarned",
+          "constraint": "session/registration/client-secret-post-warned",
+          "title": "認証方法に client_secret_post を選ばない。推奨されないが許す",
+          "field": "tokenEndpointAuthMethod",
+          "severity": "warning",
+          "gated": false
+        },
+        {
+          "member": "SymmetricSecretWarned",
+          "constraint": "session/registration/symmetric-secret-warned",
+          "title": "機密クライアントの認証方法に、非対称の暗号を使う private_key_jwt を選ぶ。推奨されるが、共有の秘密を使う方法も許す",
+          "field": "tokenEndpointAuthMethod",
+          "severity": "warning",
+          "gated": false
         }
       ]
     }
   ],
   "invariants": [
+    {
+      "id": "session/invariant/auth-failure-keeps-state",
+      "name": "authFailureKeepsState",
+      "title": "コードを使用済みにするのは交換の成功だけで、トークンを失効させるのは、クライアント認証を通過した使用済みコードの再提示だけである。クライアント認証の失敗は、コードとトークンの状態を変えない",
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/exchange/authenticate-before-code"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc6749/token-request/authenticate-client",
+          "treatment": "partial",
+          "reason": "認証の失敗でコードとトークンの状態が変わらないことだけを扱う。認証の成功の確認は confidentialAuthenticated が扱う。"
+        },
+        {
+          "kind": "requirement",
+          "id": "oidc-core/token-request/client-auth",
+          "treatment": "partial",
+          "reason": "認証の失敗でコードとトークンの状態が変わらないことだけを扱う。"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc6749/code/reuse-denied",
+          "treatment": "partial",
+          "reason": "使用済みになるのは、交換が成功したコードだけであることを扱う。再提示の拒否は singleExchange が扱う。"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc6749/code/revoke-tokens-on-reuse",
+          "treatment": "partial",
+          "reason": "失効するのは、クライアント認証を通過した再提示のコードだけであることを扱う。失効することは replayRevokesTokens が扱う。"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/exchange/foreign-code"
+        }
+      ],
+      "mutants": [
+        "failureConsumesCode",
+        "failureRevokesTokens"
+      ]
+    },
+    {
+      "id": "session/invariant/confidential-authenticated",
+      "name": "confidentialAuthenticated",
+      "title": "機密クライアントに発行したトークンは、そのクライアントが登録した認証方法で、1つだけ提示した認証情報の照合の成功に基づく。公開クライアントに発行したトークンは、認証情報の提示に基づかず、client_id の提示だけで識別している",
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "rfc6749/token-request/require-client-auth",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc6749/token-request/authenticate-client",
+          "treatment": "partial",
+          "reason": "認証の成功を、外部関数の照合の結果に基づいて確認する。照合の正しさは、外部関数の契約が担保する。"
+        },
+        {
+          "kind": "requirement",
+          "id": "oidc-core/token-request/client-auth",
+          "treatment": "partial",
+          "reason": "認証の成功を、外部関数の照合の結果に基づいて確認する。照合の正しさは、外部関数の契約が担保する。"
+        },
+        {
+          "kind": "requirement",
+          "id": "oidc-core/token-request/client-must-authenticate",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc6749/client-auth/one-method",
+          "treatment": "partial",
+          "reason": "認可サーバーが複数の方法を提示したリクエストを拒否することを、トークンの発行に使われた提示が1つだけであることで確認する。"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc6749/token-endpoint/client-authenticate",
+          "treatment": "partial",
+          "reason": "機密クライアントの認証の義務を、トークンの発行が認証の成功に基づくことで確認する。"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc9700/client-auth/enforce",
+          "treatment": "stricter",
+          "reason": "SHOULD を、実施できるかにかかわらず適用する。"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc6749/token-request/client-id-match",
+          "treatment": "partial",
+          "reason": "認証済みの機密クライアントへの発行と、公開クライアントの client_id への発行を扱う。コードの発行先との一致は exchangeBound が確認する。"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc6749/client-auth/public-no-rely",
+          "treatment": "asRequired"
+        }
+      ],
+      "mutants": [
+        "acceptConfidentialUnauthenticated",
+        "ignoreAuthMethodMatch"
+      ]
+    },
     {
       "id": "session/invariant/conflict-rejected",
       "name": "conflictRejected",
@@ -6403,13 +8601,13 @@
           "kind": "requirement",
           "id": "rfc6749/token-request/client-id-match",
           "treatment": "partial",
-          "reason": "コードが発行された client_id との一致だけを扱う。クライアント認証がモデルに無いため、認証されたクライアントへの発行かは確認しない。"
+          "reason": "コードが発行された client_id との一致だけを扱う。認証されたクライアントへの発行かは confidentialAuthenticated が確認する。"
         },
         {
           "kind": "requirement",
           "id": "oidc-core/token-request/code-issued-to-client",
           "treatment": "partial",
-          "reason": "コードが発行された client_id との一致だけを扱う。クライアント認証がモデルに無いため、認証されたクライアントへの発行かは確認しない。"
+          "reason": "コードが発行された client_id との一致だけを扱う。認証されたクライアントへの発行かは confidentialAuthenticated が確認する。"
         },
         {
           "kind": "requirement",
@@ -6436,7 +8634,7 @@
           "kind": "requirement",
           "id": "rfc7636/code-challenge/bind-to-code",
           "treatment": "partial",
-          "reason": "code_challenge の保持と照合だけを扱う。code_challenge_method を保持せず、S256 だけを扱う。"
+          "reason": "認可コードが持つ code_challenge と、交換で提示した code_verifier の照合だけを扱う。code_challenge を認可コードに紐づける操作の確認は扱わない。"
         },
         {
           "kind": "requirement",
@@ -6536,7 +8734,7 @@
           "kind": "requirement",
           "id": "rfc6749/redirect-endpoint/registration-required",
           "treatment": "stricter",
-          "reason": "登録を求める対象をすべてのクライアントにする。client type (機密か公開か) はモデルに無い。"
+          "reason": "登録を求める対象をすべてのクライアントにする。client type (機密か公開か) にかかわらず登録を求める。"
         },
         {
           "kind": "requirement",
@@ -6631,6 +8829,108 @@
       ]
     },
     {
+      "id": "session/invariant/pkce-downgrade-rejected",
+      "name": "pkceDowngradeRejected",
+      "title": "code_challenge を持たないコードの交換に、code_verifier が提示されていない",
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "rfc9700/pkce/downgrade-mitigation",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc9700/pkce/downgrade-reject",
+          "treatment": "asRequired"
+        }
+      ],
+      "mutants": [
+        "skipDowngradeCheck"
+      ]
+    },
+    {
+      "id": "session/invariant/pkce-method-s256-only",
+      "name": "pkceMethodS256Only",
+      "title": "受け付けたリクエストは、PKCE を使わないか、code_challenge と S256 の code_challenge_method を送っている。plain と未知の方法、省略 (既定は plain) と、code_challenge の無い code_challenge_method は受け付けない",
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "rfc7636/code-challenge-method/unsupported-error",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc7636/code-challenge-method/s256-mandatory",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc7636/code-challenge-method/plain-should-not",
+          "treatment": "stricter",
+          "reason": "SHOULD NOT を、S256 に対応できないクライアントのための例外を設けずに、必ず拒否する。"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc7636/code-challenge-method/default",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc9700/pkce/server-support",
+          "treatment": "partial",
+          "reason": "PKCE に対応する範囲のうち、S256 だけを受け付けることを扱う。"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/pkce/s256-only"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/pkce/method-needs-challenge"
+        }
+      ],
+      "mutants": [
+        "acceptPlainMethod"
+      ]
+    },
+    {
+      "id": "session/invariant/pkce-required-enforced",
+      "name": "pkceRequiredEnforced",
+      "title": "受け付けたリクエストは、公開クライアントのとき、機密クライアントで PKCE を必須とする方針のとき、code_challenge を送っている。交換に成功したコードも、同じ場合に code_challenge を持つ",
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "rfc7636/code-challenge/missing-error",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc9700/pkce/public-clients-must",
+          "treatment": "partial",
+          "reason": "公開クライアントが PKCE を使う義務を、認可サーバーが PKCE の無いリクエストを拒否することで確認する。"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc9700/pkce/confidential-recommended",
+          "treatment": "stricter",
+          "reason": "RECOMMENDED を、方針の定数が真のときは必須として確認する。"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc7636/compatibility/accept-non-pkce",
+          "treatment": "partial",
+          "reason": "方針の定数が偽のときに、PKCE を使わないクライアントを受け付けることだけを扱う。"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/pkce/confidential-default-required"
+        }
+      ],
+      "mutants": [
+        "ignoreConfidentialPkcePolicy"
+      ]
+    },
+    {
       "id": "session/invariant/port-varies-only-native-loopback",
       "name": "portVariesOnlyForNativeLoopback",
       "title": "発行したコードの redirect_uri が、登録済みの redirect_uri とポートだけ異なるのは、ネイティブクライアントの http のループバックのときだけである",
@@ -6662,6 +8962,45 @@
       "mutants": [
         "loopbackAnyScheme",
         "webPortException"
+      ]
+    },
+    {
+      "id": "session/invariant/public-client-pkce-verified",
+      "name": "publicClientPkceVerified",
+      "title": "公開クライアントに発行したトークンは、すべて PKCE の検証を経ている。コードが code_challenge を持ち、交換が code_verifier を提示し、その S256 が一致する",
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "rfc9700/pkce/public-clients-must",
+          "treatment": "partial",
+          "reason": "公開クライアントが PKCE を使う義務を、トークンの発行が PKCE の検証を経ることで確認する。"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc9700/pkce/server-support",
+          "treatment": "partial",
+          "reason": "PKCE に対応する範囲のうち、S256 の検証を経た発行だけを扱う。"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc7636/verify/invalid-grant",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc7636/code-challenge/missing-error",
+          "treatment": "partial",
+          "reason": "code_challenge の無いリクエストの拒否を、公開クライアントのコードが code_challenge を持つことで確認する。"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc6749/token-request/client-id-match",
+          "treatment": "partial",
+          "reason": "公開クライアントの client_id への発行だけを扱う。"
+        }
+      ],
+      "mutants": [
+        "allowPublicWithoutPkce"
       ]
     },
     {
@@ -6857,6 +9196,12 @@
   ],
   "mutants": [
     {
+      "name": "acceptConfidentialUnauthenticated",
+      "invariant": "confidentialAuthenticated",
+      "invariantId": "session/invariant/confidential-authenticated",
+      "summary": "機密クライアントが認証情報を提示しなくても、client_id の提示だけで識別して通す"
+    },
+    {
       "name": "acceptConflict",
       "invariant": "conflictRejected",
       "invariantId": "session/invariant/conflict-rejected",
@@ -6869,10 +9214,22 @@
       "summary": "開始元と異なるブラウザの操作も受け付ける"
     },
     {
+      "name": "acceptPlainMethod",
+      "invariant": "pkceMethodS256Only",
+      "invariantId": "session/invariant/pkce-method-s256-only",
+      "summary": "code_challenge_method が S256 以外でも、code_challenge を受け付ける"
+    },
+    {
       "name": "allowCodeReuse",
       "invariant": "singleExchange",
       "invariantId": "session/invariant/single-exchange",
       "summary": "使用済みコードの再提示を拒否しない"
+    },
+    {
+      "name": "allowPublicWithoutPkce",
+      "invariant": "publicClientPkceVerified",
+      "invariantId": "session/invariant/public-client-pkce-verified",
+      "summary": "公開クライアントのリクエストに、PKCE を必須としない"
     },
     {
       "name": "exchangePortDifference",
@@ -6881,10 +9238,34 @@
       "summary": "コードの交換で、認可リクエストの redirect_uri とポートだけが異なる値を許す"
     },
     {
+      "name": "failureConsumesCode",
+      "invariant": "authFailureKeepsState",
+      "invariantId": "session/invariant/auth-failure-keeps-state",
+      "summary": "クライアント認証の失敗でも、コードを使用済みにする"
+    },
+    {
+      "name": "failureRevokesTokens",
+      "invariant": "authFailureKeepsState",
+      "invariantId": "session/invariant/auth-failure-keeps-state",
+      "summary": "クライアント認証の失敗でも、コードから発行したトークンを失効させる"
+    },
+    {
+      "name": "ignoreAuthMethodMatch",
+      "invariant": "confidentialAuthenticated",
+      "invariantId": "session/invariant/confidential-authenticated",
+      "summary": "提示した認証方法が登録と異なっていても、照合に成功すれば認証済みとする"
+    },
+    {
       "name": "ignoreClientBinding",
       "invariant": "exchangeBound",
       "invariantId": "session/invariant/exchange-bound",
       "summary": "交換の client_id の一致を照合しない"
+    },
+    {
+      "name": "ignoreConfidentialPkcePolicy",
+      "invariant": "pkceRequiredEnforced",
+      "invariantId": "session/invariant/pkce-required-enforced",
+      "summary": "機密クライアントに PKCE を必須とする方針が真でも、PKCE を必須としない"
     },
     {
       "name": "ignoreExpiry",
@@ -6983,6 +9364,12 @@
       "summary": "prompt=create でも登録を求めない"
     },
     {
+      "name": "skipDowngradeCheck",
+      "invariant": "pkceDowngradeRejected",
+      "invariantId": "session/invariant/pkce-downgrade-rejected",
+      "summary": "code_challenge を持たないコードの交換に code_verifier が含まれていても拒否しない"
+    },
+    {
       "name": "skipLoginPrompt",
       "invariant": "loginPromptHonored",
       "invariantId": "session/invariant/login-prompt-honored",
@@ -7029,14 +9416,24 @@
       "reason": "選択を得られない場合のうち、利用者の取り消しだけを access_denied で失敗にする (cancelRequest)。prompt=select_account は prompt=none と併用できず、この併用は invalid_request で拒否する。取り消しで失敗することを確認する不変条件は無く、到達確認 (reachCancelled) で到達できることだけを確認する。"
     },
     {
-      "requirement": "oidc-core/token-request/client-auth",
-      "lacks": "制約と不変条件",
-      "reason": "モデルにクライアント認証情報とクライアント認証の方法が無いため、クライアントを認証する制約も、確認する不変条件も無い。"
-    },
-    {
       "requirement": "oidc-core/token-request/oidc-request",
       "lacks": "制約と不変条件",
       "reason": "モデルのコードは、認可リクエストが OpenID Connect の認証リクエストか OAuth 2.0 の認可リクエストかを区別しない。ID Token も生成しないため、OpenID Connect の認証リクエストに対して発行されたコードかを確認する制約も不変条件も無い。"
+    },
+    {
+      "requirement": "rfc6749/client-password/basic-support",
+      "lacks": "不変条件",
+      "reason": "client_secret_basic で提示した認証が、機密クライアントの交換を成功させることは、到達確認 (reachConfidentialExchange) で確認する。到達確認は不変条件ではないため、確認する不変条件は無い。HTTP Basic の Authorization ヘッダーの解釈は、モデルに HTTP が無いため扱わない。"
+    },
+    {
+      "requirement": "rfc6749/client-password/brute-force",
+      "lacks": "制約と不変条件",
+      "reason": "クライアントパスワードを使うエンドポイントを総当たり攻撃から保護することは、試行の回数や間隔と、アカウントのロックなどの対策がモデルに無いため、制約も、確認する不変条件も無い。"
+    },
+    {
+      "requirement": "rfc6749/client-password/not-in-uri",
+      "lacks": "制約と不変条件",
+      "reason": "クライアント認証のパラメーターをリクエスト URI に含めないことは、モデルに HTTP のリクエストの形式が無いため、制約も、確認する不変条件も無い。認証情報の提示は、認証方法と照合の結果だけを持つ。"
     },
     {
       "requirement": "rfc6749/error-response/error-code",
@@ -7051,32 +9448,12 @@
     {
       "requirement": "rfc6749/token-error/invalid-client-401-must",
       "lacks": "制約と不変条件",
-      "reason": "モデルに HTTP の応答とクライアント認証が無いため、401 と WWW-Authenticate を返す制約も、確認する不変条件も無い。"
-    },
-    {
-      "requirement": "rfc6749/token-request/authenticate-client",
-      "lacks": "制約と不変条件",
-      "reason": "モデルにクライアント認証が無いため、クライアントを認証する制約も、確認する不変条件も無い。"
-    },
-    {
-      "requirement": "rfc6749/token-request/require-client-auth",
-      "lacks": "制約と不変条件",
-      "reason": "モデルにクライアントの種別 (機密クライアントと公開クライアント) とクライアント認証情報が無いため、クライアント認証を求める制約も、確認する不変条件も無い。"
-    },
-    {
-      "requirement": "rfc7636/code-challenge-method/unsupported-error",
-      "lacks": "制約と不変条件",
-      "reason": "モデルは code_challenge_method を持たず、S256 だけを扱う。対応しない変換方法を要求する入力が無いため、invalid_request を返す制約も、確認する不変条件も無い。"
+      "reason": "クライアント認証の失敗は ClientAuthError (invalid_client に当たる) で表すが、モデルに HTTP の応答が無いため、401 と WWW-Authenticate を返す制約も、確認する不変条件も無い。"
     },
     {
       "requirement": "rfc7636/code-challenge/bind-to-code",
       "lacks": "制約",
-      "reason": "code_challenge を認可コードに紐づけることは、認可コードの作成時のフィールドの代入で、条件を持たない。紐づけを制約として書けないため、制約は無い。code_challenge_method は保持せず、S256 だけを扱う。交換で照合する不変条件 (exchangeBound) が、code_challenge の紐づけの欠落を間接的に検出する。"
-    },
-    {
-      "requirement": "rfc7636/code-challenge/missing-error",
-      "lacks": "制約と不変条件",
-      "reason": "モデルの認可リクエストは code_challenge を必ず持ち、省略する入力が無い。公開クライアントに PKCE を要求するサーバーの設定もモデルに無いため、code_challenge が無いときにエラーを返す制約も、確認する不変条件も無い。"
+      "reason": "code_challenge と code_challenge_method を認可コードに紐づけることは、認可コードの作成時のフィールドの代入で、条件を持たない。紐づけを制約として書けないため、制約は無い。code_challenge_method は認可リクエストに保持するが、S256 だけを受け付けるため、認可コードには S256 を保持する。交換で照合する不変条件 (exchangeBound) が、code_challenge の紐づけの欠落を間接的に検出する。"
     },
     {
       "requirement": "rfc7636/code-challenge/no-expose",
@@ -7095,16 +9472,24 @@
       "reason": "RP が主体である。モデルの認可リクエストは redirect_uri を必ず持つ。"
     },
     {
-      "requirement": "oidc-core/token-request/client-must-authenticate",
-      "reason": "RP が主体で、OP の動作ではない。モデルにクライアント認証が無い。"
-    },
-    {
       "requirement": "oidc-core/token-request/redirect-uri-omitted",
       "reason": "MAY で、モデルの交換は redirect_uri を必ず持つため、未指定の場合を扱わない。"
     },
     {
       "requirement": "oidc-dcr/application-type/web-no-localhost",
       "reason": "Implicit Grant を使う web クライアントに限る要求で、RP が主体である。モデルにグラント種別が無いため適用しない。web クライアントのホスト名の localhost は、設計判断により制限しない。"
+    },
+    {
+      "requirement": "oidc-dcr/token-endpoint-auth-method/extensions",
+      "reason": "MAY で、拡張が他の認証方法を定めてよいという許可である。モデルの認証方法は5つに限る (設計判断 fiveAuthMethods)。"
+    },
+    {
+      "requirement": "rfc6749/client-auth/any-form",
+      "reason": "MAY で認可サーバーが主体だが、モデルが扱う認証方法は OpenID Connect が定める5つに限る (設計判断 fiveAuthMethods)。他の形式の認証は受け付けない。"
+    },
+    {
+      "requirement": "rfc6749/client-auth/public-may-establish",
+      "reason": "MAY で認可サーバーが主体だが、saniwa は公開クライアントに認証方法を定めない (設計判断 publicClientsUseNone)。公開クライアントの認証方法は none に限る。"
     },
     {
       "requirement": "rfc6749/redirect-endpoint/warn-without-tls",
@@ -7115,24 +9500,8 @@
       "reason": "SHOULD で OP が主体だが、資源所有者にエラーを知らせる画面の表示は、画面を持たないヘッドレスなモデルの範囲外である。リダイレクトを伴わない失敗は、失敗の状態として呼び出し側に返す。"
     },
     {
-      "requirement": "rfc6749/token-endpoint/client-authenticate",
-      "reason": "クライアントが主体で、OP の動作ではない。モデルにクライアント認証が無い。"
-    },
-    {
-      "requirement": "rfc6749/token-error/invalid-client",
-      "reason": "invalid_client の定義であり、クライアント認証がモデルに無いため、このエラーを返す処理が無い。"
-    },
-    {
       "requirement": "rfc6749/token-error/invalid-client-401-may",
-      "reason": "MAY で、HTTP の応答がモデルに無いため、401 を返す処理が無い。"
-    },
-    {
-      "requirement": "rfc7636/code-challenge-method/default",
-      "reason": "OPTIONAL で RP が主体である。モデルは code_challenge_method を持たず、S256 だけを扱う。"
-    },
-    {
-      "requirement": "rfc7636/code-challenge/required",
-      "reason": "RP が主体である。モデルの認可リクエストは code_challenge を必ず持つ。"
+      "reason": "MAY で、HTTP の応答がモデルに無いため、401 を返す処理が無い。クライアント認証の失敗は ClientAuthError で表す。"
     },
     {
       "requirement": "rfc7636/code-verifier/entropy",
@@ -7140,7 +9509,7 @@
     },
     {
       "requirement": "rfc7636/s256/client-must-use",
-      "reason": "RP が主体である。モデルのクライアントは S256 の code_challenge だけを送る。"
+      "reason": "RP が主体で、クライアントの義務である。認可サーバーの動作は、S256 以外の code_challenge_method を拒否する制約が扱う。"
     },
     {
       "requirement": "rfc8252/loopback/bind-both",

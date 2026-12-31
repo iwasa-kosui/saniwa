@@ -17,6 +17,8 @@ type Declared = "Web" | "Native" | undefined;
 const registration = (declared: Declared, uris: readonly string[]): Value =>
   record({
     applicationType: declared === undefined ? tag("None") : tag("Some", tag(declared)),
+    clientType: tag("Public"),
+    tokenEndpointAuthMethod: tag("Some", tag("None")),
     redirectUris: set(...uris),
   });
 
@@ -307,14 +309,15 @@ describe("登録時の規則: 複数の違反と警告が同時に集まる", ()
 describe("モデルの登録内容は、登録時の規則に適合する", () => {
   const registered = sessionModule.consts.find((c) => c.name === "registeredClients");
 
-  it("すべてのクライアントが、違反も警告も評価できない規則も持たない", () => {
+  it("すべてのクライアントが、違反も評価できない規則も持たず、警告は共有の秘密を使う c1 の1件だけである", () => {
     if (registered === undefined) throw new Error("registeredClients がありません");
     const value = evaluateExpr(sessionModule, referenceExterns, registered.value, new Map());
     if (!value.ok || typeof value.value !== "object" || !("kind" in value.value) || value.value.kind !== "map") throw new Error("Map ではありません");
     expect(value.value.entries.length).toBe(4);
     for (const [client, entry] of value.value.entries) {
       const r = evaluateRuleSet(sessionModule, referenceExterns, "registrationFindings", [entry]);
-      expect(r.ok && r.value, String(client)).toEqual({ violations: [], warnings: [], unevaluated: [] });
+      const warnings = client === "c1" ? [reg("symmetric-secret-warned")] : [];
+      expect(r.ok && r.value, String(client)).toEqual({ violations: [], warnings, unevaluated: [] });
     }
   });
 });

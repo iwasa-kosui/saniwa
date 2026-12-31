@@ -1,7 +1,14 @@
+import { assign, stateVar } from "../../src/dsl/core.ts";
 import type { Expr } from "../../src/ir/ir.ts";
 import { rewriteExpr } from "../../src/ir/transform.ts";
-import { constantFalse, constantTrue, replaceCalls, rewriteFnBody } from "../../src/mutate/mutate.ts";
+import { constantFalse, constantTrue, replaceCalls, rewriteFnBody, rewriteMatchArm } from "../../src/mutate/mutate.ts";
 import type { Mutation } from "../../src/mutate/mutate.ts";
+import { revokeTokensOf } from "./rules.ts";
+import { CodeId, CodeState, TokenId } from "./types.ts";
+import { codes, tokens } from "./world.ts";
+
+const codeIdRef = stateVar("codeId", CodeId);
+const tokenIdRef = stateVar("tokenId", TokenId);
 
 const first = (args: readonly Expr[]): Expr => args[0] ?? constantFalse;
 
@@ -123,5 +130,61 @@ export const mutants: readonly Mutation[] = [
             }
           : c),
     }),
+  },
+  stub("ignoreAuthMethodMatch", "confidentialAuthenticated", "提示した認証方法が登録と異なっていても、照合に成功すれば認証済みとする", "presentedMatches", () => constantTrue),
+  {
+    name: "acceptConfidentialUnauthenticated",
+    target: "confidentialAuthenticated",
+    summary: "機密クライアントが認証情報を提示しなくても、client_id の提示だけで識別して通す",
+    apply: (m) =>
+      rewriteFnBody(m, "authenticateClient", (e) =>
+        e.kind === "binary" && e.op === "eq" && e.right.kind === "enumLit" && e.right.type === "ClientType" && e.right.member === "Public"
+          ? constantTrue
+          : e),
+  },
+  {
+    name: "failureConsumesCode",
+    target: "authFailureKeepsState",
+    summary: "クライアント認証の失敗でも、コードを使用済みにする",
+    apply: (m) =>
+      rewriteMatchArm(m, "exchangeAction", "authenticateClient", "Err", (steps) => [
+        ...steps,
+        assign(codes, codes.put(codeIdRef, codes.at(codeIdRef).with({ state: CodeState.of("Used", tokenIdRef) }))),
+      ]),
+  },
+  {
+    name: "failureRevokesTokens",
+    target: "authFailureKeepsState",
+    summary: "クライアント認証の失敗でも、コードから発行したトークンを失効させる",
+    apply: (m) =>
+      rewriteMatchArm(m, "exchangeAction", "authenticateClient", "Err", (steps) => [
+        ...steps,
+        assign(tokens, revokeTokensOf.call(tokens, codeIdRef)),
+      ]),
+  },
+  {
+    name: "allowPublicWithoutPkce",
+    target: "publicClientPkceVerified",
+    summary: "公開クライアントのリクエストに、PKCE を必須としない",
+    apply: (m) =>
+      rewriteFnBody(m, "pkceRequiredFor", (e) =>
+        e.kind === "if" && e.whenTrue.kind === "bool" && e.whenTrue.value ? { ...e, whenTrue: constantFalse } : e),
+  },
+  {
+    name: "ignoreConfidentialPkcePolicy",
+    target: "pkceRequiredEnforced",
+    summary: "機密クライアントに PKCE を必須とする方針が真でも、PKCE を必須としない",
+    apply: (m) =>
+      rewriteFnBody(m, "pkceRequiredFor", (e) =>
+        e.kind === "constraint" && e.constraint.id === "session/pkce/confidential-policy" ? { ...e, body: constantFalse } : e),
+  },
+  stub("skipDowngradeCheck", "pkceDowngradeRejected", "code_challenge を持たないコードの交換に code_verifier が含まれていても拒否しない", "noDowngrade", () => constantTrue),
+  {
+    name: "acceptPlainMethod",
+    target: "pkceMethodS256Only",
+    summary: "code_challenge_method が S256 以外でも、code_challenge を受け付ける",
+    apply: (m) =>
+      rewriteFnBody(m, "validatePkce", (e) =>
+        e.kind === "binary" && e.op === "eq" && e.right.kind === "strLit" && e.right.value === "S256" ? constantTrue : e),
   },
 ];

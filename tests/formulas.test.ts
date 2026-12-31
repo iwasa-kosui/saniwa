@@ -54,7 +54,9 @@ const requestOf = (fields: {
     prompts: fields.prompts ?? set(),
     maxAge: fields.maxAge ?? none,
     idTokenHint: fields.idTokenHint ?? none,
-    codeChallenge: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
+    codeChallenge: some("E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"),
+    codeChallengeMethod: some("S256"),
+    pkce: some(record({ challenge: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM", method: tag("S256") })),
     state: fields.state ?? withPayload("Issued", "k1"),
   });
 

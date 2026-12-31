@@ -1,8 +1,11 @@
-import { defineScope, int, intT, ModelDefinitionError, none, optionOf, scopeValue, setLit, some } from "../../src/dsl/core.ts";
+import { bool, boolT, defineScope, int, intT, ModelDefinitionError, none, optionOf, scopeValue, setLit, some } from "../../src/dsl/core.ts";
 import type { IdType } from "../../src/dsl/core.ts";
-import { promptTable, redirectRepresentatives, verifierRepresentatives } from "./abstractions.ts";
+import { challengeMethodTable, promptTable, redirectRepresentatives, verifierRepresentatives } from "./abstractions.ts";
+import { presentationTable } from "./client-auth.ts";
 import {
+  authFailureKeepsState,
   conflictRejected,
+  confidentialAuthenticated,
   consentPromptHonored,
   consentRequired,
   createPromptHonored,
@@ -14,9 +17,16 @@ import {
   maxAgeHonored,
   maxAgeZeroAuthenticated,
   nonePendingNever,
+  pkceDowngradeRejected,
+  pkceMethodS256Only,
+  pkceRequiredEnforced,
   portVariesOnlyForNativeLoopback,
+  publicClientPkceVerified,
+  reachAuthRetry,
   reachCancelled,
   reachCodeExpired,
+  reachConfidentialExchange,
+  reachConfidentialWithoutPkce,
   reachConflictRejected,
   reachConsent,
   reachCreate,
@@ -38,6 +48,9 @@ import {
   reachNone,
   reachNoPrompt,
   reachNoRedirect,
+  reachPkceMethodRejected,
+  reachPkceMissingRejected,
+  reachPublicExchange,
   reachReplayRevoked,
   reachSelectAccount,
   reachSelectLogin,
@@ -50,14 +63,30 @@ import {
   singleExchange,
   webSecureScheme,
 } from "./invariants.ts";
-import { AccountId, BrowserId, ClientId, CodeId, CodeVerifier, Duration, PromptParam, RedirectUri, RequestId, TokenId } from "./types.ts";
+import {
+  AccountId,
+  BrowserId,
+  ChallengeMethodParam,
+  ClientId,
+  CodeId,
+  CodeVerifier,
+  Duration,
+  Presentation,
+  PromptParam,
+  RedirectUri,
+  RequestId,
+  TokenId,
+} from "./types.ts";
 import {
   accountIds,
   browserIds,
   cancelAction,
+  challengeMethodChoices,
+  challengeProvidedChoices,
   clientCandidates,
   codeIds,
   completeAction,
+  confidentialPkceRequired,
   consentAction,
   exchangeAction,
   hintChoices,
@@ -65,6 +94,7 @@ import {
   logoutAction,
   maxAgeChoices,
   maxTime,
+  presentationChoices,
   promptChoices,
   registerAction,
   requestIds,
@@ -75,11 +105,14 @@ import {
   tokenIds,
   uriChoices,
   verifierChoices,
+  verifierGivenChoices,
 } from "./world.ts";
 
 type UriLabel = (typeof redirectRepresentatives)[number][0];
 type VerifierLabel = (typeof verifierRepresentatives)[number][0];
 type PromptValue = (typeof promptTable)[number][1];
+type MethodLabel = (typeof challengeMethodTable)[number][0];
+type PresentationLabel = (typeof presentationTable)[number][0];
 
 type Choices = {
   readonly accounts: readonly string[];
@@ -95,6 +128,11 @@ type Choices = {
   readonly prompts: readonly PromptValue[];
   readonly verifiers: readonly VerifierLabel[];
   readonly scenarios: readonly number[];
+  readonly confidentialPkceRequired: boolean;
+  readonly challenges: readonly boolean[];
+  readonly methods: readonly (MethodLabel | undefined)[];
+  readonly verifierGiven: readonly boolean[];
+  readonly presentations: readonly PresentationLabel[];
 };
 
 const idSet = <N extends string>(type: IdType<N>, values: readonly string[]) =>
@@ -109,7 +147,14 @@ const concreteOf = <L extends string>(table: readonly (readonly [L, string])[], 
   return found[1];
 };
 
+const presentationOf = (label: PresentationLabel) => {
+  const found = presentationTable.find(([l]) => l === label);
+  if (found === undefined) throw new ModelDefinitionError(`認証情報の提示 ${label} がありません`);
+  return found[1];
+};
+
 const durationChoice = optionOf(Duration);
+const methodChoice = optionOf(ChallengeMethodParam);
 const hintChoice = optionOf(AccountId);
 
 const valuesOf = (c: Choices) => [
@@ -135,6 +180,17 @@ const valuesOf = (c: Choices) => [
     setLit(CodeVerifier, ...c.verifiers.map((v) => CodeVerifier.lit(concreteOf(verifierRepresentatives, v)))),
   ),
   scopeValue(scenarioChoices, setLit(intT, ...c.scenarios.map((n) => int(n)))),
+  scopeValue(confidentialPkceRequired, bool(c.confidentialPkceRequired)),
+  scopeValue(challengeProvidedChoices, setLit(boolT, ...c.challenges.map((b) => bool(b)))),
+  scopeValue(
+    challengeMethodChoices,
+    setLit(
+      methodChoice,
+      ...c.methods.map((m) => (m === undefined ? none(ChallengeMethodParam) : some(ChallengeMethodParam.lit(concreteOf(challengeMethodTable, m))))),
+    ),
+  ),
+  scopeValue(verifierGivenChoices, setLit(boolT, ...c.verifierGiven.map((b) => bool(b)))),
+  scopeValue(presentationChoices, setLit(Presentation, ...c.presentations.map(presentationOf))),
 ];
 
 const base: Choices = {
@@ -151,6 +207,11 @@ const base: Choices = {
   prompts: [""],
   verifiers: ["verifier_rfc"],
   scenarios: [1],
+  confidentialPkceRequired: true,
+  challenges: [true],
+  methods: ["method_s256"],
+  verifierGiven: [true],
+  presentations: ["absent"],
 };
 
 const wide: Choices = {
@@ -405,12 +466,13 @@ export const exchangeBinding = defineScope({
     uris: ["uri_callback", "uri_callback_slash"],
     verifiers: ["verifier_rfc", "verifier_a", "verifier_b"],
     scenarios: [1, 2],
+    presentations: ["absent", "basic_ok"],
   }),
   actions: [tick, startRequestAction, exchangeAction],
   invariants: [exchangeBound, singleExchange],
   reaches: [reachExchange, reachCodeExpired],
   mutants: ["ignoreClientBinding", "ignoreRedirectBinding", "ignoreVerifier", "ignoreExpiry"],
-  excluded: ["コードの発行までの操作 (認証、同意、選択) は扱わない。初期状態でログインと同意が済んでいる。攻撃者の redirect_uri は選ばない"],
+  excluded: ["コードの発行までの操作 (認証、同意、選択) は扱わない。初期状態でログインと同意が済んでいる。攻撃者の redirect_uri は選ばない。クライアント認証は、登録した方法で照合に成功する提示 (c1) と、認証情報なしの公開クライアント (c2) だけを選び、認証の失敗は clientAuthentication で扱う。code_verifier は必ず提示する"],
 });
 
 export const exchangeReplay = defineScope({
@@ -427,12 +489,13 @@ export const exchangeReplay = defineScope({
     uris: ["uri_callback", "uri_callback_slash"],
     verifiers: ["verifier_rfc", "verifier_a"],
     scenarios: [1, 2],
+    presentations: ["absent", "basic_ok"],
   }),
   actions: [tick, startRequestAction, exchangeAction],
   invariants: [singleExchange, replayRevokesTokens],
   reaches: [reachExchange, reachReplayRevoked],
   mutants: ["allowCodeReuse", "keepTokensOnReplay"],
-  excluded: ["束縛した値の不一致は exchangeBinding で扱う。コードの発行までの操作は扱わない。攻撃者の redirect_uri と3つ目の code_verifier は選ばない"],
+  excluded: ["束縛した値の不一致は exchangeBinding で扱う。コードの発行までの操作は扱わない。攻撃者の redirect_uri と3つ目の code_verifier は選ばない。クライアント認証は、登録した方法で照合に成功する提示 (c1) と、認証情報なしの公開クライアント (c2) だけを選び、認証の失敗は clientAuthentication で扱う。code_verifier は必ず提示する"],
 });
 
 export const invalidRequest = defineScope({
@@ -501,12 +564,100 @@ export const redirectUriExchange = defineScope({
   reaches: [reachLoopbackPortExchange],
   mutants: ["exchangePortDifference"],
   excluded: [
-    "クライアントはネイティブの c3 の1個、リクエストは1個、redirect_uri は3個の代表値を選ぶ。認可コードの有効期限と再提示は exchangeBinding と exchangeReplay で扱う",
+    "クライアントはネイティブの c3 の1個、リクエストは1個、redirect_uri は3個の代表値を選ぶ。認可コードの有効期限と再提示は exchangeBinding と exchangeReplay で扱う。クライアント認証は、認証情報なしの公開クライアントだけを選ぶ",
   ],
+});
+
+export const clientAuthentication = defineScope({
+  name: "clientAuthentication",
+  summary:
+    "コードの交換でのクライアント認証。機密クライアント (client_secret_basic を既定とする c1 と、private_key_jwt を登録した c4) と公開クライアント (c2) が、登録した方法、別の方法、認証情報なし、複数の方法、照合の失敗で交換する。認証に失敗したら、コードとトークンの状態を変えず、正しい認証で同じコードを交換できる。認証に成功した別のクライアントが他のクライアントのコードを提示した場合も含む",
+  values: valuesOf({
+    ...base,
+    accounts: ["a1"],
+    clients: ["c1", "c2", "c4"],
+    requests: 2,
+    codes: 2,
+    tokens: 2,
+    uris: ["uri_callback", "uri_callback_slash", "uri_web_loopback"],
+    scenarios: [5],
+    presentations: ["absent", "basic_ok", "basic_bad", "post_ok", "multiple", "private_key_jwt_ok", "private_key_jwt_bad"],
+  }),
+  actions: [startRequestAction, exchangeAction],
+  invariants: [confidentialAuthenticated, authFailureKeepsState, exchangeBound, singleExchange, replayRevokesTokens],
+  reaches: [reachConfidentialExchange, reachPublicExchange, reachAuthRetry],
+  mutants: ["ignoreAuthMethodMatch", "acceptConfidentialUnauthenticated", "failureConsumesCode", "failureRevokesTokens"],
+  excluded: [
+    "client_secret_post と client_secret_jwt の照合に失敗する提示と、client_secret_jwt の提示は選ばない。client_secret_post は、照合に成功する提示だけを選ぶ。照合の結果は、環境が成功と失敗を選ぶ。照合の正しさは外部関数の契約が担保し、モデル検査では扱わない。時刻は 0 に固定し、有効期限は扱わない。認可までの操作 (認証、同意、選択) は扱わず、初期状態でログインと同意が済んでいる。ブラウザは1個、アカウントは1個、リクエストは2個を選ぶ。code_challenge は S256 で、code_verifier は代表値1個だけを選ぶ",
+  ],
+});
+
+const pkceExchangeValues = (policy: boolean) =>
+  valuesOf({
+    ...base,
+    accounts: ["a1"],
+    clients: ["c1", "c2"],
+    requests: 2,
+    codes: 2,
+    tokens: 2,
+    uris: ["uri_callback", "uri_callback_slash"],
+    verifiers: ["verifier_rfc", "verifier_a"],
+    scenarios: [5],
+    confidentialPkceRequired: policy,
+    challenges: [true, false],
+    methods: ["method_s256", undefined],
+    verifierGiven: [true, false],
+    presentations: ["absent", "basic_ok"],
+  });
+
+const pkceExchangeExcluded =
+  "code_challenge_method は S256 と省略を選び、plain と未知の方法は pkceAuthorization で扱う。クライアント認証は、登録した方法の成功と、認証情報なしを選び、失敗は clientAuthentication で扱う。時刻は 0 に固定する。有効期限と、認可までの操作 (認証、同意、選択) は扱わない。初期状態でログインと同意が済んでいる。ブラウザは1個、アカウントは1個を選ぶ";
+
+export const pkceExchange = defineScope({
+  name: "pkceExchange",
+  summary:
+    "機密クライアントにも PKCE を必須とする方針 (既定) でのコードの交換。公開クライアントのトークンは、すべて PKCE の検証を経る。code_challenge の無いコードは、PKCE を必須としない場合を除いて発行されず、code_challenge を持つコードの交換は code_verifier を求める",
+  values: pkceExchangeValues(true),
+  actions: [startRequestAction, exchangeAction],
+  invariants: [publicClientPkceVerified, pkceDowngradeRejected, pkceRequiredEnforced, exchangeBound],
+  reaches: [reachPublicExchange, reachConfidentialExchange],
+  mutants: ["allowPublicWithoutPkce", "ignoreConfidentialPkcePolicy"],
+  excluded: [pkceExchangeExcluded],
+});
+
+export const pkceExchangeOptional = defineScope({
+  name: "pkceExchangeOptional",
+  summary:
+    "機密クライアントに PKCE を必須としない方針でのコードの交換。PKCE を使わない機密クライアントだけが、code_challenge の無いコードを交換できる。code_challenge の無いコードの交換に code_verifier が含まれていたら拒否する",
+  values: pkceExchangeValues(false),
+  actions: [startRequestAction, exchangeAction],
+  invariants: [publicClientPkceVerified, pkceDowngradeRejected, pkceRequiredEnforced, exchangeBound],
+  reaches: [reachConfidentialWithoutPkce, reachPublicExchange],
+  mutants: ["skipDowngradeCheck"],
+  excluded: [pkceExchangeExcluded],
+});
+
+export const pkceAuthorization = defineScope({
+  name: "pkceAuthorization",
+  summary:
+    "認可リクエストの PKCE の検証。S256 だけを受け付け、plain、未知の方法、省略 (既定は plain)、code_challenge の無い code_challenge_method を invalid_request にする。公開クライアントと、方針が必須のときの機密クライアントに code_challenge を求める。深さは1とする",
+  values: valuesOf({
+    ...base,
+    clients: ["c1", "c2"],
+    uris: ["uri_callback", "uri_callback_slash"],
+    scenarios: [5],
+    challenges: [true, false],
+    methods: ["method_s256", "method_plain", "method_unknown", undefined],
+  }),
+  actions: [startRequestAction],
+  invariants: [pkceMethodS256Only, pkceRequiredEnforced],
+  reaches: [reachPkceMethodRejected, reachPkceMissingRejected],
+  mutants: ["acceptPlainMethod", "ignoreConfidentialPkcePolicy"],
+  excluded: ["リクエストの開始の1手だけを探索する。方針は機密クライアントに PKCE を必須とする値だけを選ぶ。他の値は pkceExchangeOptional で扱う。code_challenge の値は代表値1個、コードの交換は扱わない"],
 });
 
 export const scopes = [
   promptNone, promptLogin, promptLoginHint, promptConsent, promptSelectAccount, promptCreate, promptAbsent, promptCombination,
   maxAge, maxAgeTabs, idTokenHint, maxAgeHint, concurrentRequests, foreignBrowser, exchangeBinding, exchangeReplay, invalidRequest,
-  redirectUriMatch, redirectUriExchange,
+  redirectUriMatch, redirectUriExchange, clientAuthentication, pkceExchange, pkceExchangeOptional, pkceAuthorization,
 ] as const;

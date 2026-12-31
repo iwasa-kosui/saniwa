@@ -338,7 +338,7 @@ describe("セッションのモデルの要求", () => {
   it("引用は原文を取得して照合したものだけで、RFC 8252 と Dynamic Client Registration の要求を含む", () => {
     expect(sessionModule.requirements.every((r) => r.quoteVerified)).toBe(true);
     expect(sessionModule.requirements.filter((r) => r.document === "rfc8252")).toHaveLength(15);
-    expect(sessionModule.requirements.filter((r) => r.document === "oidc-dcr")).toHaveLength(9);
+    expect(sessionModule.requirements.filter((r) => r.document === "oidc-dcr")).toHaveLength(12);
     expect(sessionModule.requirements.filter((r) => r.id === "rfc9700/redirect-uri/no-http")).toHaveLength(1);
     expect(sessionModule.documents.map((d) => d.id).sort()).toEqual([
       "oidc-core",
@@ -378,7 +378,7 @@ describe("trace", () => {
   });
 
   it("形式の版と、内容から計算したハッシュを持ち、日時を持たない", () => {
-    expect(trace.format).toBe("saniwa-trace/2");
+    expect(trace.format).toBe("saniwa-trace/3");
     const { hash, ...rest } = trace;
     const { format, module, ...body } = rest;
     const expected = createHash("sha256").update(JSON.stringify({ format, module, ...body })).digest("hex");

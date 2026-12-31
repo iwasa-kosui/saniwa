@@ -25,7 +25,7 @@ export const unaddressedRequirements = [
   unaddressed(
     rq.pkceBinding,
     "制約",
-    "code_challenge を認可コードに紐づけることは、認可コードの作成時のフィールドの代入で、条件を持たない。紐づけを制約として書けないため、制約は無い。code_challenge_method は保持せず、S256 だけを扱う。交換で照合する不変条件 (exchangeBound) が、code_challenge の紐づけの欠落を間接的に検出する。",
+    "code_challenge と code_challenge_method を認可コードに紐づけることは、認可コードの作成時のフィールドの代入で、条件を持たない。紐づけを制約として書けないため、制約は無い。code_challenge_method は認可リクエストに保持するが、S256 だけを受け付けるため、認可コードには S256 を保持する。交換で照合する不変条件 (exchangeBound) が、code_challenge の紐づけの欠落を間接的に検出する。",
   ),
   unaddressed(
     rq.pkceBindingNoExpose,
@@ -48,21 +48,6 @@ export const unaddressedRequirements = [
     "エラーコードは RedirectError の列挙値で表す。エラー応答の error パラメーターとしての必須と、ASCII の1つのコードであることは、モデルに応答の形式が無いため、制約も不変条件も無い。",
   ),
   unaddressed(
-    rq.rfcExchangeRequireClientAuth,
-    "制約と不変条件",
-    "モデルにクライアントの種別 (機密クライアントと公開クライアント) とクライアント認証情報が無いため、クライアント認証を求める制約も、確認する不変条件も無い。",
-  ),
-  unaddressed(
-    rq.rfcExchangeAuthenticateClient,
-    "制約と不変条件",
-    "モデルにクライアント認証が無いため、クライアントを認証する制約も、確認する不変条件も無い。",
-  ),
-  unaddressed(
-    rq.coreTokenValidationClientAuth,
-    "制約と不変条件",
-    "モデルにクライアント認証情報とクライアント認証の方法が無いため、クライアントを認証する制約も、確認する不変条件も無い。",
-  ),
-  unaddressed(
     rq.coreTokenValidationOidcRequest,
     "制約と不変条件",
     "モデルのコードは、認可リクエストが OpenID Connect の認証リクエストか OAuth 2.0 の認可リクエストかを区別しない。ID Token も生成しないため、OpenID Connect の認証リクエストに対して発行されたコードかを確認する制約も不変条件も無い。",
@@ -70,16 +55,21 @@ export const unaddressedRequirements = [
   unaddressed(
     rq.rfcInvalidClient401Must,
     "制約と不変条件",
-    "モデルに HTTP の応答とクライアント認証が無いため、401 と WWW-Authenticate を返す制約も、確認する不変条件も無い。",
+    "クライアント認証の失敗は ClientAuthError (invalid_client に当たる) で表すが、モデルに HTTP の応答が無いため、401 と WWW-Authenticate を返す制約も、確認する不変条件も無い。",
   ),
   unaddressed(
-    rq.pkceMissingChallenge,
-    "制約と不変条件",
-    "モデルの認可リクエストは code_challenge を必ず持ち、省略する入力が無い。公開クライアントに PKCE を要求するサーバーの設定もモデルに無いため、code_challenge が無いときにエラーを返す制約も、確認する不変条件も無い。",
+    rq.rfcClientPasswordBasicSupport,
+    "不変条件",
+    "client_secret_basic で提示した認証が、機密クライアントの交換を成功させることは、到達確認 (reachConfidentialExchange) で確認する。到達確認は不変条件ではないため、確認する不変条件は無い。HTTP Basic の Authorization ヘッダーの解釈は、モデルに HTTP が無いため扱わない。",
   ),
   unaddressed(
-    rq.pkceUnsupportedTransform,
+    rq.rfcClientPasswordBruteForce,
     "制約と不変条件",
-    "モデルは code_challenge_method を持たず、S256 だけを扱う。対応しない変換方法を要求する入力が無いため、invalid_request を返す制約も、確認する不変条件も無い。",
+    "クライアントパスワードを使うエンドポイントを総当たり攻撃から保護することは、試行の回数や間隔と、アカウントのロックなどの対策がモデルに無いため、制約も、確認する不変条件も無い。",
+  ),
+  unaddressed(
+    rq.rfcClientPasswordNotInUri,
+    "制約と不変条件",
+    "クライアント認証のパラメーターをリクエスト URI に含めないことは、モデルに HTTP のリクエストの形式が無いため、制約も、確認する不変条件も無い。認証情報の提示は、認証方法と照合の結果だけを持つ。",
   ),
 ] as const;

@@ -34,6 +34,27 @@ import {
   rfc9110UserinfoRecipient,
   rfc9110UserinfoSender,
   rfcRedirectTls,
+  coreClientAuthNone,
+  coreClientAuthPost,
+  coreTokenRequestClientAuth,
+  dcrTokenEndpointAuthMethodExtensions,
+  pkceMethodDefault,
+  pkceMtiS256,
+  pkcePlainPermitted,
+  pkcePlainShouldNot,
+  pkceServerMayAcceptNonPkce,
+  rfc8252NativeRegistered,
+  rfc9700ClientAuthAsymmetric,
+  rfc9700PkceConfidentialRecommended,
+  rfcClientAuthAnyForm,
+  rfcClientAuthPublicMay,
+  rfcClientAuthPublicNoRely,
+  rfcClientPasswordBodyNotRecommended,
+  rfcCodeReuse,
+  rfcCodeRevoke,
+  rfcInvalidGrant,
+  pkceChallengeRequired,
+  pkceVerify,
 } from "./requirements.ts";
 
 export const operationOrder = defineDecision({
@@ -166,7 +187,7 @@ export const applicationTypeSeparate = defineDecision({
   id: "saniwa/client/application-type-not-client-type",
   title: "application_type を client type と混ぜない",
   reason:
-    "application_type (web、native) は、クライアントのアプリの種類である。RFC 6749 の機密クライアントと公開クライアントの区別 (client type) とは別の概念である。ネイティブアプリは公開クライアントに分類されるが、2つを同じ値で表すと、公開クライアントの web アプリや、インスタンスごとの秘密を払い出されたネイティブアプリを表せない。saniwa は2つを混ぜず、application_type だけをモデルに持つ。",
+    "application_type (web、native) は、クライアントのアプリの種類である。RFC 6749 の機密クライアントと公開クライアントの区別 (client type) とは別の概念である。2つを同じ値で表すと、公開クライアントの web アプリを表せない。saniwa は2つを混ぜず、application_type と client type の両方を登録内容に持つ。ネイティブアプリが機密クライアントになる組み合わせの扱いは、nativeClientsArePublic が決める。",
   relates: [dcrNativeSchemes],
 });
 
@@ -246,7 +267,7 @@ export const fixedRedirectUris = defineDecision({
   id: "saniwa/registration/fixed-clients",
   title: "登録済みのクライアントを検査用の固定値とする",
   reason:
-    "クライアント c1 は application_type を省略し (web になる)、https://client.example/callback を登録する。c2 は web で、その末尾にスラッシュを足した値を登録する。c3 はネイティブで、独自スキームの com.example.app:/callback と http://127.0.0.1:8080/callback と https://127.0.0.1:8443/callback を登録する。c4 は web で、https://127.0.0.1:8443/callback を登録する。末尾のスラッシュだけが違う値、独自スキーム、ループバックのポートだけが違う値、web のクライアントの loopback のホストと、ネイティブクライアントの https の loopback のホスト (ポートの例外の対象にならない) を、完全一致の検査が区別できるようにするため、saniwa が決めた。",
+    "クライアント c1 は application_type を省略し (web になる)、機密クライアントで、認証方法を省略し (client_secret_basic になる)、https://client.example/callback を登録する。c2 は web の公開クライアントで、認証方法は none とし、その末尾にスラッシュを足した値を登録する。c3 はネイティブの公開クライアントで、認証方法は none とし、独自スキームの com.example.app:/callback と http://127.0.0.1:8080/callback と https://127.0.0.1:8443/callback を登録する。c4 は web の機密クライアントで、認証方法は private_key_jwt とし、https://127.0.0.1:8443/callback を登録する。末尾のスラッシュだけが違う値、独自スキーム、ループバックのポートだけが違う値、web のクライアントの loopback のホストと、ネイティブクライアントの https の loopback のホスト (ポートの例外の対象にならない) を、完全一致の検査が区別できるようにするため、saniwa が決めた。機密クライアントと公開クライアント、既定の認証方法と明示した認証方法、対称の方式と非対称の方式を、クライアント認証の検査が区別できるようにするためにも、この組み合わせを決めた。",
 });
 
 export const uriPartsRepresentatives = defineDecision({
@@ -354,6 +375,120 @@ export const loginSelectsAccount = defineDecision({
   relates: [corePromptDisplaySelectAccount],
 });
 
+export const publicClientsUseNone = defineDecision({
+  id: "saniwa/client-auth/public-none-only",
+  title: "公開クライアントの認証方法は none だけにする",
+  reason:
+    "RFC 6749 の 2.3 は、認可サーバーが公開クライアントとクライアント認証の方法を定めてよい (MAY) とし、その認証をクライアントの識別に使うこと (MUST NOT) を禁じる。公開クライアントは認証情報の秘密を保てない。saniwa は公開クライアントに認証方法を定めず、トークンエンドポイントの認証方法を none に限る。公開クライアントは client_id の提示だけで識別し、認証されたとは扱わない。",
+  relates: [rfcClientAuthPublicMay, rfcClientAuthPublicNoRely, coreClientAuthNone],
+});
+
+export const nativeClientsArePublic = defineDecision({
+  id: "saniwa/client-auth/native-is-public",
+  title: "ネイティブのクライアントは公開クライアントに限り、機密クライアントとの組み合わせを登録の違反にする",
+  reason:
+    "RFC 8252 の 8.4 は、ネイティブアプリを公開クライアントに分類し、そのように登録することを MUST で求める。例外として、インスタンスごとの秘密を払い出す仕組み (Dynamic Client Registration など) を使う場合があるが、モデルにその仕組みは無い。saniwa は例外を扱わず、application_type が native で client type が confidential の登録を違反にする。インスタンスごとの秘密を払い出すネイティブアプリは、この仕組みをモデルに加えるまで登録できない。",
+  relates: [rfc8252NativeRegistered],
+});
+
+export const asymmetricAuthWarned = defineDecision({
+  id: "saniwa/client-auth/asymmetric-recommended-warned",
+  title: "非対称の暗号を使わないクライアント認証を、許容して警告にする",
+  reason:
+    "RFC 9700 の 2.5 は、クライアント認証に非対称の暗号を使うことを RECOMMENDED とする。5つの認証方法のうち非対称の暗号を使うのは private_key_jwt だけで、client_secret_basic、client_secret_post、client_secret_jwt は共有の秘密を使う。client_secret_basic は認可サーバーが対応する MUST の方式で、省略時の既定値でもあるため、違反にはできない。saniwa は、機密クライアントの認証方法が private_key_jwt でなければ警告にする。相互 TLS (tls_client_auth) はモデルの認証方法に無く、扱わない。",
+  relates: [rfc9700ClientAuthAsymmetric],
+});
+
+export const bodyCredentialsWarned = defineDecision({
+  id: "saniwa/client-auth/client-secret-post-warned",
+  title: "client_secret_post を許容して警告にする",
+  reason:
+    "RFC 6749 の 2.3.1 は、認証情報をリクエストボディの2つのパラメーターで送ることを NOT RECOMMENDED とする。一方で OpenID Connect Core 1.0 の 9 は client_secret_post を認証方法として定める。NOT RECOMMENDED は禁止ではないため、saniwa は client_secret_post の登録を許容し、警告にする。",
+  relates: [rfcClientPasswordBodyNotRecommended, coreClientAuthPost],
+});
+
+export const authenticateBeforeCode = defineDecision({
+  id: "saniwa/exchange/authenticate-before-code",
+  title: "クライアント認証をコードの検査より先に行い、失敗したら状態を変えない",
+  reason:
+    "RFC 6749 の 4.1.3 の項目の順序は、クライアント認証とコードの検査のどちらを先に行うかを定めない。client_id は秘密ではないため、認証より先にコードを検査すると、第三者が client_id とコードを提示して、正規のクライアントのコードを使用済みにしたり、トークンを失効させたりできる。saniwa はクライアント認証を先に行い、失敗したらコードとトークンの状態を一切変えない。その代わりに、認証に失敗した利用者は、コードの有効性にかかわらず invalid_client を受け取る。",
+  relates: [coreTokenRequestClientAuth, rfcCodeReuse, rfcCodeRevoke],
+});
+
+export const foreignCodeTreatedAsReplay = defineDecision({
+  id: "saniwa/exchange/foreign-code",
+  title: "認証に成功した別のクライアントが提示した他のクライアントのコードを拒否する",
+  reason:
+    "認証に成功したクライアントが、他のクライアントに発行したコードを提示したときは、使用済みかどうかで扱いを分ける。未使用のコードは、RFC 6749 の 5.2 の invalid_grant (別のクライアントに発行された) として拒否し、コードもトークンも変えない。正規のクライアントはそのコードをまだ交換できる。使用済みのコードは、提示したクライアントにかかわらず再提示として扱い、拒否してトークンを失効させる。コードの値を知らない第三者は提示できないため、別のクライアントが使用済みのコードを提示することは、コードの漏えいを示す。RFC 6749 の 4.1.2 は、漏えいに備えて失効させることを SHOULD で求める。その代わりに、コードを漏らされた正規のクライアントのトークンは、登録済みの別のクライアントの提示によっても失効する。",
+  relates: [rfcCodeReuse, rfcCodeRevoke, rfcInvalidGrant],
+});
+
+export const pkceS256Only = defineDecision({
+  id: "saniwa/pkce/s256-only",
+  title: "code_challenge_method は S256 だけに対応し、plain と未知の方法を拒否する",
+  reason:
+    "RFC 7636 は、S256 に対応できないときだけ plain を使ってよいとし (4.2)、plain を使わないことを SHOULD NOT で求め (7.2)、PKCE に対応するサーバーに S256 への対応を求める (7.2)。code_challenge_method を省略したときの既定は plain である (4.3)。saniwa は S256 だけに対応し、plain と未知の方法を invalid_request にする。code_challenge があって code_challenge_method が無いリクエストは、既定の plain の要求として拒否する。",
+  relates: [pkcePlainPermitted, pkcePlainShouldNot, pkceMtiS256, pkceMethodDefault],
+});
+
+export const pkceMethodNeedsChallenge = defineDecision({
+  id: "saniwa/pkce/method-needs-challenge",
+  title: "code_challenge が無いリクエストの code_challenge_method を拒否する",
+  reason:
+    "RFC 7636 は、code_challenge_method だけを送り code_challenge を送らないリクエストの扱いを定めない。code_challenge が無ければ変換する対象が無い。saniwa は、PKCE を使うなら code_challenge を必須とする規定 (4.3) に合わせ、code_challenge が無いのに code_challenge_method があるリクエストを invalid_request にする。",
+  relates: [pkceChallengeRequired],
+});
+
+export const confidentialPkceDefault = defineDecision({
+  id: "saniwa/pkce/confidential-default-required",
+  title: "機密クライアントの PKCE を、方針の定数が必須にする。既定は必須とする",
+  reason:
+    "RFC 9700 の 2.1.1 は、機密クライアントの PKCE の使用を RECOMMENDED とし、公開クライアントには MUST で求める。RFC 7636 の 5 は、PKCE に対応しないクライアントを受け付けてよい (MAY) とする。saniwa は、機密クライアントに PKCE を必須とするかを、モデルの方針の定数 confidentialPkceRequired に置き、既定を必須とする。検査は両方の値を扱う。この方針は、IdP の設定項目に移す予定である。",
+  relates: [rfc9700PkceConfidentialRecommended, pkceServerMayAcceptNonPkce],
+});
+
+export const credentialVerdictFromEnvironment = defineDecision({
+  id: "saniwa/model/credential-verdict-from-environment",
+  title: "認証情報の照合の結果を、環境が選ぶ値として検査する",
+  reason:
+    "秘密の比較、JWT の署名と必須クレームの検証、jti の再使用の検出は、各言語のプラグインが持つ外部関数であり、Quint では計算しない。モデル検査では、外部関数が返す照合の結果 (成功か失敗か) を、アクションが任意に選ぶ。純粋関数は、提示された認証方法と照合の結果を受け取って判定する。外部関数が契約どおりに照合することは、モデル検査ではなく、契約の条項とテストベクターが担う。",
+});
+
+export const constantTimeSecretComparison = defineDecision({
+  id: "saniwa/client-auth/constant-time-secret",
+  title: "秘密の比較は、比較の時間から値を推測されない方法で行う",
+  reason:
+    "client_secret の比較に、異なる位置で打ち切る比較を使うと、比較の時間の差から登録済みの秘密を1文字ずつ推測できる。取得した要求に、比較の方法を定める文は無い。saniwa は、外部関数 verifyClientSecret の契約に、比較の時間から登録済みの秘密を推測できない方法 (定数時間の比較) を条項として書く。長さの異なる値の比較にも同じ方法を使う。",
+});
+
+export const missingVerifierRejected = defineDecision({
+  id: "saniwa/pkce/missing-verifier-rejected",
+  title: "code_challenge があるコードの交換で code_verifier が無ければ拒否する",
+  reason:
+    "RFC 7636 の 4.6 は、code_verifier から計算した値が保持した code_challenge と等しくないときに invalid_grant を返すことを定める。code_verifier を提示しない交換が、この「等しくないとき」に当たるかを定める文は、取得した要求に無い。saniwa は、code_verifier が無ければ計算できず、保持した code_challenge と等しいとは言えないため、invalid_grant で拒否する。",
+  relates: [pkceVerify],
+});
+
+export const fiveAuthMethods = defineDecision({
+  id: "saniwa/client-auth/five-methods",
+  title: "認証方法を OpenID Connect が定める5つに限る",
+  reason:
+    "RFC 6749 の 2.3 は、認可サーバーが安全性の要件を満たす形式のクライアント認証を受け付けてよい (MAY) とし、OpenID Connect Dynamic Client Registration 1.0 の 2 は、拡張が他の認証方法を定めてよい (MAY) とする。saniwa は、client_secret_basic、client_secret_post、client_secret_jwt、private_key_jwt、none の5つに限る。相互 TLS などの他の認証方法は、必要になったときに加える。",
+  relates: [rfcClientAuthAnyForm, dcrTokenEndpointAuthMethodExtensions],
+});
+
+export const challengeMethodBounds = defineDecision({
+  id: "saniwa/pkce/method-length-bound",
+  title: "code_challenge_method の文字列の長さに上限を置く",
+  reason: "code_challenge_method の文字列の長さの上限を定める要求は取得したデータに無い。検査する入力の大きさを抑えるため、16文字までと決めた。",
+});
+
+export const challengeMethodRepresentatives = defineDecision({
+  id: "saniwa/model/challenge-method-representatives",
+  title: "code_challenge_method の文字列を代表値で検査する",
+  reason: "Quint は文字列の比較を代表値の同一性で扱うため、検査には S256、plain、未知の方法の3つの代表値を使う。代表値以外の文字列は検査していない。",
+});
+
 export const decisions = [
   operationOrder,
   noCustomScheme,
@@ -398,4 +533,19 @@ export const decisions = [
   absentParameter,
   undeterminedTarget,
   loginSelectsAccount,
+  publicClientsUseNone,
+  nativeClientsArePublic,
+  asymmetricAuthWarned,
+  bodyCredentialsWarned,
+  authenticateBeforeCode,
+  foreignCodeTreatedAsReplay,
+  pkceS256Only,
+  pkceMethodNeedsChallenge,
+  confidentialPkceDefault,
+  credentialVerdictFromEnvironment,
+  constantTimeSecretComparison,
+  missingVerifierRejected,
+  fiveAuthMethods,
+  challengeMethodBounds,
+  challengeMethodRepresentatives,
 ] as const;

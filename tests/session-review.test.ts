@@ -91,13 +91,23 @@ describe("セッションのモデル: 箇条書きの項目と元の文", () =>
     }
   });
 
-  it("クライアント認証と OpenID Connect の認証リクエストに対するコードの確認は、未対応の一覧に理由つきで載せる", () => {
+  it("クライアント認証を求める要求は、制約と不変条件を持ち、未対応の一覧に載せない。OpenID Connect の認証リクエストに対するコードの確認と、HTTP と総当たり攻撃の要求は、理由つきで載せる", () => {
     const listed = new Map<string, UnaddressedDef>(sessionModule.unaddressed.map((u): [string, UnaddressedDef] => [u.requirement, u]));
     for (const id of [
       "rfc6749/token-request/require-client-auth",
       "rfc6749/token-request/authenticate-client",
       "oidc-core/token-request/client-auth",
+    ]) {
+      expect(listed.has(id), id).toBe(false);
+      expect(uses.some((u) => requirementIdsIn(u.meta.basis).includes(id) && isApplied(u)), id).toBe(true);
+      expect(uses.some((u) => requirementIdsIn(u.meta.basis).includes(id) && u.kind === "invariant"), id).toBe(true);
+    }
+    for (const id of [
       "oidc-core/token-request/oidc-request",
+      "rfc6749/token-error/invalid-client-401-must",
+      "rfc6749/client-password/brute-force",
+      "rfc6749/client-password/not-in-uri",
+      "rfc6749/client-password/basic-support",
     ]) {
       expect(listed.get(id), id).toBeDefined();
       expect(listed.get(id)?.reason.length, id).toBeGreaterThan(10);
@@ -160,7 +170,7 @@ describe("セッションのモデル: 適用の見直し", () => {
     expect(analyzeJudgement(sessionModule).exceptions.map((e) => e.fn).sort()).toEqual(["eventsOf", "issuanceOf"]);
   });
 
-  it("コードの交換の検証は、クライアント認証が無いため、トークンリクエストの検証全体を要求どおりには適用しない", () => {
+  it("コードの交換の検証は、トークンリクエストの検証全体を要求どおりには適用しない。認証済みのクライアントへの発行の確認は要求どおりに適用し、公開クライアントの client_id への発行の確認は一部の適用にとどめる", () => {
     for (const id of ["session/exchange/client-id-match", "session/exchange/redirect-uri-match", "session/exchange/verifier-match"]) {
       for (const b of useOf(id)?.meta.basis ?? []) {
         if (b.kind === "requirement") expect(b.id, id).not.toBe("oidc-core/token-request/validate");
@@ -168,7 +178,11 @@ describe("セッションのモデル: 適用の見直し", () => {
     }
     const client = useOf("session/exchange/client-id-match")?.meta.basis ?? [];
     const treatment = client.flatMap((b) => (b.kind === "requirement" && b.id === "oidc-core/token-request/code-issued-to-client" ? [b.treatment.kind] : []));
-    expect(treatment).toEqual(["partial"]);
+    expect(treatment).toEqual(["asRequired"]);
+    const publicClient = useOf("session/exchange/public-client-id-match")?.meta.basis ?? [];
+    expect(requirementIdsIn(publicClient)).not.toContain("oidc-core/token-request/code-issued-to-client");
+    const publicTreatment = publicClient.flatMap((b) => (b.kind === "requirement" && b.id === "rfc6749/token-request/client-id-match" ? [b.treatment.kind] : []));
+    expect(publicTreatment).toEqual(["partial"]);
   });
 
   it("code_challenge の紐づけは、code_challenge_method を保持しないため、一部の適用にとどめる", () => {
