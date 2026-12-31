@@ -328,6 +328,11 @@ export const ClientCredentials = defineSum("ClientCredentials", {
   PostCredentials: ClientSecret,
 });
 
+export const BasicCredential = defineRecord("BasicCredential", { client: ClientId, secret: ClientSecret });
+export const HeaderCredentials = defineSum("HeaderCredentials", { NoHeader: unitT, UnusableHeader: unitT, BasicHeader: BasicCredential });
+export const BodySecret = defineSum("BodySecret", { NoSecret: unitT, UnreadableSecret: unitT, ReadableSecret: ClientSecret });
+export const PresentedClient = defineRecord("PresentedClient", { client: ClientId, credentials: ClientCredentials });
+
 export const ClientRegistration = defineRecord("ClientRegistration", {
   applicationType: optionOf(ApplicationType),
   redirectUris: setOf(RedirectUri),
@@ -531,7 +536,8 @@ export const TokenParams = defineRecord("TokenParams", {
   redirectUri: optionOf(RedirectUri),
   verifier: optionOf(CodeVerifier),
   client: optionOf(ClientId),
-  credentials: ClientCredentials,
+  header: HeaderCredentials,
+  bodySecret: BodySecret,
 });
 export const TokenRequest = defineRecord("TokenRequest", { code: CodeId, input: ExchangeInput });
 export const TokenResponse = defineRecord("TokenResponse", {
@@ -596,7 +602,7 @@ export const allTypes = [
   Authentication, PendingState, RequestState, Consent, AuthRequest, StartParams, Code, Token, Context, Advance, Started, Granted,
   ExchangeInput, Decision, Authorization, Event, Cancellation, FailedOperation, Issuance, Grant, Replay, RenewedCookie,
   ApplicationType, UriError, UriScheme, UriHost, UriPath, UriQuery, UriUserinfo, UriPort, UriFragment, SchemeLabel, HostLabel, UriParts,
-  PkceRequirement, OpSettings, ClientSecret, ClientAuthentication, ClientCredentials, ClientRegistration,
+  PkceRequirement, OpSettings, ClientSecret, ClientAuthentication, ClientCredentials, BasicCredential, HeaderCredentials, BodySecret, PresentedClient, ClientRegistration,
   Nonce, ServerUri, IdTokenClaims, ScopeParam, ScopeToken, ResponseTypeParam, ChallengeMethodParam, RequestObjectUse,
   ClientState, ErrorCode, HeaderValue, GrantTypeParam, MetadataValue, TokenError, AuthorizationResult, AuthorizationRedirect, ErrorPage, UnverifiedDestination,
   TokenParams, TokenRequest, TokenResponse, TokenErrorResponse, Endpoints, ProviderMetadata,

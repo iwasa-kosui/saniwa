@@ -1,7 +1,7 @@
 {
   "format": "saniwa-trace/3",
   "module": "session",
-  "hash": "sha256:5b46ebfda18502c784e2f6eb8a153216b93122fb28b7487baab50832dcbdf0b1",
+  "hash": "sha256:ed5cfc073b8888fae722519597d1e08e918d8c5cfa6e9aa5e6e28948d1196140",
   "documents": [
     {
       "id": "oidc-core",
@@ -3164,12 +3164,22 @@
       "leadIn": null,
       "items": [],
       "checkedByItems": false,
-      "notApplied": "RP が主体である。2つの方法を使うリクエストは、HTTP の層が形式の誤りとして規則に渡す想定であり、渡されれば checkTokenRequest が invalid_request で拒否する。HTTP の層は未実装で、DSL から設計し直す。",
-      "constraints": [],
+      "notApplied": null,
+      "constraints": [
+        "session/token-request/malformed",
+        "session/token-request/presented-basic",
+        "session/token-request/two-methods"
+      ],
       "notCountedConstraints": [],
-      "invariants": [],
+      "invariants": [
+        "session/invariant/token-client-read"
+      ],
       "reaches": [],
-      "mutants": []
+      "mutants": [
+        "acceptClientIdMismatch",
+        "acceptTwoAuthMethods",
+        "ignoreUnusableHeader"
+      ]
     },
     {
       "id": "rfc6749/client-id/not-alone",
@@ -3266,7 +3276,8 @@
       "checkedByItems": false,
       "notApplied": null,
       "constraints": [
-        "session/client-auth/post"
+        "session/client-auth/post",
+        "session/token-request/presented-body"
       ],
       "notCountedConstraints": [],
       "invariants": [],
@@ -3963,7 +3974,7 @@
       "url": "https://www.rfc-editor.org/rfc/rfc6749.html#section-5.2",
       "keyword": "語なし",
       "obligation": "記述",
-      "quote": "Client authentication failed (e.g., unknown client, no client authentication included,",
+      "quote": "Client authentication failed (e.g., unknown client, no client authentication included, or unsupported authentication method).",
       "quoteVerified": true,
       "subject": "明示なし",
       "condition": "invalid_client の定義",
@@ -3978,15 +3989,20 @@
         "session/exchange/client-authenticated",
         "session/http/exchange-error",
         "session/token-request/client-authenticated",
-        "session/token-request/client-missing"
+        "session/token-request/client-missing",
+        "session/token-request/presented-header"
       ],
       "notCountedConstraints": [],
       "invariants": [
+        "session/invariant/token-client-read",
         "session/invariant/token-request-checked"
       ],
       "reaches": [],
       "mutants": [
         "acceptAnyGrantType",
+        "acceptClientIdMismatch",
+        "acceptTwoAuthMethods",
+        "ignoreUnusableHeader",
         "skipTokenClientAuth"
       ]
     },
@@ -4039,9 +4055,39 @@
       "checkedByItems": false,
       "notApplied": null,
       "constraints": [
-        "session/http/client-challenge",
         "session/http/token-error",
         "session/http/unauthorized-status"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [
+        "session/invariant/token-endpoint-responses"
+      ],
+      "reaches": [],
+      "mutants": [
+        "cacheableTokens",
+        "dropChallenge",
+        "invalidClientAs400",
+        "wrongExpiresIn"
+      ]
+    },
+    {
+      "id": "rfc6749/token-error/invalid-client-challenge",
+      "title": "Authorization ヘッダーで認証を試みたクライアントに、使った方式に合う WWW-Authenticate を返す",
+      "document": "rfc6749",
+      "section": "5.2",
+      "url": "https://www.rfc-editor.org/rfc/rfc6749.html#section-5.2",
+      "keyword": "MUST",
+      "obligation": "必須",
+      "quote": "include the \"WWW-Authenticate\" response header field matching the authentication scheme used by the client.",
+      "quoteVerified": true,
+      "subject": "OP",
+      "condition": "invalid_client で、クライアントが Authorization リクエストヘッダーフィールドで認証を試みたとき",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/http/client-challenge"
       ],
       "notCountedConstraints": [],
       "invariants": [
@@ -4102,15 +4148,20 @@
       "constraints": [
         "session/token-request/code-missing",
         "session/token-request/malformed",
-        "session/token-request/redirect-uri-missing"
+        "session/token-request/redirect-uri-missing",
+        "session/token-request/two-methods"
       ],
       "notCountedConstraints": [],
       "invariants": [
+        "session/invariant/token-client-read",
         "session/invariant/token-request-checked"
       ],
       "reaches": [],
       "mutants": [
         "acceptAnyGrantType",
+        "acceptClientIdMismatch",
+        "acceptTwoAuthMethods",
+        "ignoreUnusableHeader",
         "skipTokenClientAuth"
       ]
     },
@@ -6698,10 +6749,13 @@
         "rfc6749/client-auth/public-not-relied"
       ],
       "constraints": [
-        "session/client-auth/public"
+        "session/client-auth/public",
+        "session/token-request/client-missing",
+        "session/token-request/presented-header"
       ],
       "invariants": [
-        "session/invariant/grant-authenticated"
+        "session/invariant/grant-authenticated",
+        "session/invariant/token-client-read"
       ]
     },
     {
@@ -6721,9 +6775,26 @@
       ]
     },
     {
+      "id": "saniwa/client-auth/unreadable-credentials",
+      "title": "読み取れないクライアントの認証情報は、クライアントの認証の失敗とする",
+      "reason": "saniwa は、値の無い Authorization ヘッダー、Basic 以外の方式、復号できない Basic、形式に合わない client_secret を持つトークンリクエストを、invalid_client で拒否する。認証を試みた事実を無視すると、公開クライアントが認証情報を付けたリクエストを受け付けてしまう。クライアントが認証を試みて失敗した場合であるため、400 の invalid_request ではなく 401 の invalid_client を返す。client_secret の長さと文字集合は saniwa の制約であり、形式に合わない値は、規格の上では登録と一致しない値である。",
+      "relates": [
+        "rfc6749/token-error/invalid-client"
+      ],
+      "constraints": [
+        "session/token-request/client-missing",
+        "session/token-request/presented-body",
+        "session/token-request/presented-header",
+        "session/token-request/two-methods"
+      ],
+      "invariants": [
+        "session/invariant/token-client-read"
+      ]
+    },
+    {
       "id": "saniwa/client-secret/bounds",
       "title": "client_secret は、43文字以上256文字以下の base64url の文字列とする",
-      "reason": "256ビットの乱数を base64url にすると43文字になる。短い値を登録しても、提示した時点で形式の誤りになり、認証に使えない。長さは乱数であることを保証しないため、client_secret は純粋関数の外側で乱数から作る。この外側の層は未実装で、DSL から設計し直す。上限は、過大な入力を照合の前に拒否するために置く。",
+      "reason": "256ビットの乱数を base64url にすると43文字になる。形式に合わない client_secret を提示したトークンリクエストは、checkTokenRequest が invalid_client で拒否する。このため、短い値を登録しても認証に使えない。長さは乱数であることを保証しないため、client_secret は純粋関数の外側で乱数から作る。この外側の層は未実装で、DSL から設計し直す。上限は、過大な入力を照合の前に拒否するために置く。",
       "relates": [
         "rfc6749/client-password/brute-force",
         "rfc6749/credentials/no-guessing"
@@ -7883,23 +7954,40 @@
     {
       "id": "saniwa/token-endpoint/check-order",
       "title": "トークンリクエストは、形式、grant_type、クライアントの認証、code と redirect_uri の順に確かめる",
-      "reason": "誤りが2つ以上あるとき、どのエラーを返すかを規格は定めない。コードについての情報は、クライアントを認証した後にだけ返す。",
+      "reason": "誤りが2つ以上あるとき、どのエラーを返すかを規格は定めない。2つの認証の方法の併用と、client_id の食い違いは、形式の誤りと一緒に、grant_type より先に確かめる。読み取れない認証情報はクライアントの認証の失敗であるため、grant_type の後に確かめる。コードについての情報は、クライアントを認証した後にだけ返す。",
       "relates": [],
       "constraints": [
         "session/token-request/client-missing",
         "session/token-request/malformed"
       ],
       "invariants": [
+        "session/invariant/token-client-read",
         "session/invariant/token-request-checked"
+      ]
+    },
+    {
+      "id": "saniwa/token-endpoint/client-id-mismatch",
+      "title": "Authorization ヘッダーと本文の client_id が異なるトークンリクエストは、invalid_request で拒否する",
+      "reason": "ヘッダーと本文の client_id の食い違いを定めた文は、RFC 6749 に見当たらないため、saniwa が決めた。どのクライアントとして認証するかが決まらず、認証の成否より前の誤りであるため、400 の invalid_request を返す。同じ client_id なら受け付ける。",
+      "relates": [
+        "rfc6749/token-error/invalid-request"
+      ],
+      "constraints": [
+        "session/token-request/client-id-mismatch",
+        "session/token-request/malformed"
+      ],
+      "invariants": [
+        "session/invariant/token-client-read"
       ]
     },
     {
       "id": "saniwa/token-endpoint/invalid-client-401",
       "title": "invalid_client には、認証の方法によらず HTTP 401 を返す",
-      "reason": "401 が必須なのは Authorization ヘッダーで認証を試みたときだけで、ほかの方法では任意である。場合を分けず、いつも 401 と Basic の WWW-Authenticate を返す。",
+      "reason": "401 が必須なのは Authorization ヘッダーで認証を試みたときだけで、ほかの方法では任意である。場合を分けず、いつも 401 と Basic の WWW-Authenticate を返す。Basic 以外の方式で認証を試みたクライアントにも、saniwa は Basic の WWW-Authenticate だけを返す。この応答は、少なくとも1つの challenge を求める RFC 9110 を満たすが、クライアントが使った方式に合う WWW-Authenticate を求める RFC 6749 5.2 は満たさない。",
       "relates": [
         "rfc6749/token-error/invalid-client-401-may",
-        "rfc6749/token-error/invalid-client-401-must"
+        "rfc6749/token-error/invalid-client-401-must",
+        "rfc6749/token-error/invalid-client-challenge"
       ],
       "constraints": [
         "session/http/token-error",
@@ -7908,6 +7996,19 @@
       "invariants": [
         "session/invariant/token-endpoint-responses"
       ]
+    },
+    {
+      "id": "saniwa/token-endpoint/malformed",
+      "title": "トークンリクエストのパラメーターが形式に合わないか重複していれば、invalid_request で拒否する",
+      "reason": "HTTP のリクエストを読む側は、client_secret 以外のパラメーターを規則の型に変換できないか、同じ名前のパラメーターが2つ以上あれば、その事実を TokenParams.malformed で規則に渡す。形式に合わない値を、値が無いものとして渡さない。形式に合わない code_verifier を無いものとして渡すと、code_challenge の無い認可リクエストで発行したコードの交換で、code_verifier が付いていることを規則が検出できず、PKCE のダウングレードを拒否できないためである。形式に合わない client_secret は、認証の失敗として扱うため、bodySecret か header で渡す。",
+      "relates": [
+        "rfc6749/token-error/invalid-request",
+        "rfc9700/pkce/downgrade"
+      ],
+      "constraints": [
+        "session/token-request/malformed"
+      ],
+      "invariants": []
     },
     {
       "id": "saniwa/token-response/scope",
@@ -9581,8 +9682,9 @@
       "basis": [
         {
           "kind": "requirement",
-          "id": "rfc6749/token-error/invalid-client-401-must",
-          "treatment": "asRequired"
+          "id": "rfc6749/token-error/invalid-client-challenge",
+          "treatment": "partial",
+          "reason": "クライアントが Basic で認証を試みた場合だけを満たす。ほかの方式で試みた場合も、saniwa が対応する Basic の WWW-Authenticate を返す。"
         },
         {
           "kind": "requirement",
@@ -13068,8 +13170,22 @@
       ]
     },
     {
+      "id": "session/token-request/client-id-mismatch",
+      "title": "Authorization ヘッダーの Basic の client_id と本文の client_id が両方あって異なれば、食い違いとする",
+      "kind": "condition",
+      "host": "関数 clientIdsDiffer",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/token-endpoint/client-id-mismatch"
+        }
+      ]
+    },
+    {
       "id": "session/token-request/client-missing",
-      "title": "クライアントを特定できなければ、invalid_client の失敗にする",
+      "title": "認証情報を読み取れないか、クライアントを特定できなければ、invalid_client の失敗にする",
       "kind": "branch",
       "host": "関数 checkTokenRequest",
       "applied": true,
@@ -13079,6 +13195,14 @@
           "kind": "requirement",
           "id": "rfc6749/token-error/invalid-client",
           "treatment": "asRequired"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/client-auth/unreadable-credentials"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/client-auth/public-without-credentials"
         },
         {
           "kind": "decision",
@@ -13118,7 +13242,7 @@
     },
     {
       "id": "session/token-request/malformed",
-      "title": "形式の誤り、パラメーターの重複、2つ以上の認証の方法は、invalid_request の失敗にする",
+      "title": "形式の誤り、パラメーターの重複、2つの認証の方法の併用、ヘッダーと本文の client_id の食い違いは、invalid_request の失敗にする",
       "kind": "condition",
       "host": "関数 checkTokenRequest",
       "applied": true,
@@ -13130,8 +13254,80 @@
           "treatment": "asRequired"
         },
         {
+          "kind": "requirement",
+          "id": "rfc6749/client-auth/single-method",
+          "treatment": "stricter",
+          "reason": "クライアントの義務を、OP が2つの方法を使うリクエストを拒否することで強制する。"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/token-endpoint/malformed"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/token-endpoint/client-id-mismatch"
+        },
+        {
           "kind": "decision",
           "id": "saniwa/token-endpoint/check-order"
+        }
+      ]
+    },
+    {
+      "id": "session/token-request/presented-basic",
+      "title": "Basic の client_id と client_secret は、本文に client_secret が無い場合だけ認証に使う",
+      "kind": "match",
+      "host": "関数 presentedClientOf",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "rfc6749/client-auth/single-method",
+          "treatment": "stricter",
+          "reason": "2つの方法を使うリクエストでは、どちらの認証情報も使わない。"
+        }
+      ]
+    },
+    {
+      "id": "session/token-request/presented-body",
+      "title": "Authorization ヘッダーが無ければ、本文の client_secret を認証情報にする。client_secret を読み取れなければ、認証するクライアントを取り出さない",
+      "kind": "match",
+      "host": "関数 presentedClientOf",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "rfc6749/client-password/request-body",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/client-auth/unreadable-credentials"
+        }
+      ]
+    },
+    {
+      "id": "session/token-request/presented-header",
+      "title": "Authorization ヘッダーを読み取れなければ、本文の内容によらず、認証するクライアントを取り出さない",
+      "kind": "match",
+      "host": "関数 presentedClientOf",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "rfc6749/token-error/invalid-client",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/client-auth/unreadable-credentials"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/client-auth/public-without-credentials"
         }
       ]
     },
@@ -13153,6 +13349,31 @@
           "id": "rfc6749/token-request/redirect-uri-match",
           "treatment": "partial",
           "reason": "欠落だけを扱う。値の一致は redirectMatches が扱う。"
+        }
+      ]
+    },
+    {
+      "id": "session/token-request/two-methods",
+      "title": "Authorization ヘッダーでの認証の試みと、本文の client_secret での認証の試みの両方があれば、2つの認証の方法の併用とする",
+      "kind": "condition",
+      "host": "関数 usesTwoMethods",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "rfc6749/token-error/invalid-request",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc6749/client-auth/single-method",
+          "treatment": "stricter",
+          "reason": "クライアントの義務を、OP が2つの方法を使うリクエストを拒否することで強制する。"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/client-auth/unreadable-credentials"
         }
       ]
     },
@@ -14769,6 +14990,50 @@
       ]
     },
     {
+      "id": "session/invariant/token-client-read",
+      "name": "tokenClientRead",
+      "title": "Authorization ヘッダーと本文の client_secret の併用と、ヘッダーと本文の client_id の食い違いは、invalid_request になる。ほかのトークンリクエストは、1つの方法で読み取れた認証情報が登録内容に一致する場合だけ受け付け、それ以外は invalid_client になる",
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "rfc6749/token-error/invalid-request",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc6749/token-error/invalid-client",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc6749/client-auth/single-method",
+          "treatment": "stricter",
+          "reason": "クライアントの義務を、OP が2つの方法を使うリクエストを拒否することで強制する。"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/token-endpoint/client-id-mismatch"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/client-auth/unreadable-credentials"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/client-auth/public-without-credentials"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/token-endpoint/check-order"
+        }
+      ],
+      "mutants": [
+        "acceptClientIdMismatch",
+        "acceptTwoAuthMethods",
+        "ignoreUnusableHeader"
+      ]
+    },
+    {
       "id": "session/invariant/token-endpoint-responses",
       "name": "tokenEndpointResponses",
       "title": "コードを交換できなければ、認証の失敗は HTTP 401 と invalid_client と Basic の WWW-Authenticate で、ほかは HTTP 400 と invalid_grant で返す。成功した応答は、アクセストークンの有効期間と、与えた scope を示す。どの応答もキャッシュさせない",
@@ -14782,6 +15047,12 @@
           "kind": "requirement",
           "id": "rfc6749/token-error/invalid-client-401-may",
           "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc6749/token-error/invalid-client-challenge",
+          "treatment": "partial",
+          "reason": "クライアントが Basic で認証を試みた場合だけを満たす。ほかの方式で試みた場合も、saniwa が対応する Basic の WWW-Authenticate を返す。"
         },
         {
           "kind": "requirement",
@@ -14992,6 +15263,12 @@
       "summary": "リクエストの Cookie があれば、値の一致を確認せずに操作を受け付ける"
     },
     {
+      "name": "acceptClientIdMismatch",
+      "invariant": "tokenClientRead",
+      "invariantId": "session/invariant/token-client-read",
+      "summary": "ヘッダーと本文の client_id の食い違いを、invalid_request で拒否しない"
+    },
+    {
       "name": "acceptConflict",
       "invariant": "conflictRejected",
       "invariantId": "session/invariant/conflict-rejected",
@@ -15062,6 +15339,12 @@
       "invariant": "bearerRequestChecked",
       "invariantId": "session/invariant/bearer-request-checked",
       "summary": "2つ以上の方法や URL で送られたアクセストークンも受け付ける"
+    },
+    {
+      "name": "acceptTwoAuthMethods",
+      "invariant": "tokenClientRead",
+      "invariantId": "session/invariant/token-client-read",
+      "summary": "Authorization ヘッダーと本文の client_secret の併用を、invalid_request で拒否しない"
     },
     {
       "name": "acceptUnknownResponseType",
@@ -15266,6 +15549,12 @@
       "invariant": "disclosureLimited",
       "invariantId": "session/invariant/disclosure-limited",
       "summary": "失効したアクセストークンでも、UserInfo を返す"
+    },
+    {
+      "name": "ignoreUnusableHeader",
+      "invariant": "tokenClientRead",
+      "invariantId": "session/invariant/token-client-read",
+      "summary": "読み取れない Authorization ヘッダーを、ヘッダーが無いものとして扱う"
     },
     {
       "name": "ignoreVerifier",
@@ -15663,7 +15952,7 @@
     {
       "requirement": "rfc6749/client-password/basic-supported",
       "lacks": "不変条件",
-      "reason": "client_secret_basic で認証した交換が成功できることは、到達確認 (reachBasicExchange) で確認する。Authorization ヘッダーの解析と復号、client_id と client_secret の符号化は、HTTP の層の要求であり、モデルは復号した後の値だけを扱う。外側の層は未実装で、DSL から設計し直すため、HTTP Basic の提供全体は確認していない。"
+      "reason": "client_secret_basic で認証した交換が成功できることは、到達確認 (reachBasicExchange) で確認する。checkTokenRequest は、Authorization ヘッダーから読み取った Basic の client_id と client_secret か、読み取れなかったという事実を受け取る。Authorization ヘッダーの解析と、base64、UTF-8、form-urlencoded の復号は、HTTP の層の要求である。外側の層は未実装で、DSL から設計し直すため、HTTP Basic の提供全体は確認していない。"
     },
     {
       "requirement": "rfc6749/client-password/brute-force",
@@ -15750,10 +16039,6 @@
     {
       "requirement": "oidc-dcr/application-type/web-no-localhost",
       "reason": "Implicit Grant を使う web クライアントに限る要求で、RP が主体である。モデルにグラント種別が無いため適用しない。web クライアントのホスト名の localhost は、設計判断により制限しない。"
-    },
-    {
-      "requirement": "rfc6749/client-auth/single-method",
-      "reason": "RP が主体である。2つの方法を使うリクエストは、HTTP の層が形式の誤りとして規則に渡す想定であり、渡されれば checkTokenRequest が invalid_request で拒否する。HTTP の層は未実装で、DSL から設計し直す。"
     },
     {
       "requirement": "rfc6749/redirect-endpoint/warn-without-tls",

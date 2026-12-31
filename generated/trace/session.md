@@ -1,8 +1,8 @@
 # session: 規格の要求と制約の対応
 
 - 形式: saniwa-trace/3
-- ハッシュ: sha256:5b46ebfda18502c784e2f6eb8a153216b93122fb28b7487baab50832dcbdf0b1
-- 要求 229 件、設計判断 98 件、制約 286 件、不変条件 42 件、変異 94 件
+- ハッシュ: sha256:ed5cfc073b8888fae722519597d1e08e918d8c5cfa6e9aa5e6e28948d1196140
+- 要求 230 件、設計判断 101 件、制約 291 件、不変条件 43 件、変異 97 件
 - 引用は、原文を取得して照合した結果を quoteVerified に記録している
 
 ## 要求
@@ -1776,13 +1776,16 @@
 - 条件: リクエストごと
 - 節: 2.3 https://www.rfc-editor.org/rfc/rfc6749.html#section-2.3
 - 引用: The client MUST NOT use more than one authentication method in each request. (原文を取得して照合した)
-- 適用しない。理由: RP が主体である。2つの方法を使うリクエストは、HTTP の層が形式の誤りとして規則に渡す想定であり、渡されれば checkTokenRequest が invalid_request で拒否する。HTTP の層は未実装で、DSL から設計し直す。
 - 適用する制約:
-  - なし
+  - session/token-request/malformed 形式の誤り、パラメーターの重複、2つの認証の方法の併用、ヘッダーと本文の client_id の食い違いは、invalid_request の失敗にする [条件、関数 checkTokenRequest]。要求より厳しくする。理由: クライアントの義務を、OP が2つの方法を使うリクエストを拒否することで強制する。
+  - session/token-request/presented-basic Basic の client_id と client_secret は、本文に client_secret が無い場合だけ認証に使う [match 全体、関数 presentedClientOf]。要求より厳しくする。理由: 2つの方法を使うリクエストでは、どちらの認証情報も使わない。
+  - session/token-request/two-methods Authorization ヘッダーでの認証の試みと、本文の client_secret での認証の試みの両方があれば、2つの認証の方法の併用とする [条件、関数 usesTwoMethods]。要求より厳しくする。理由: クライアントの義務を、OP が2つの方法を使うリクエストを拒否することで強制する。
 - 確認する不変条件:
-  - なし
+  - session/invariant/token-client-read Authorization ヘッダーと本文の client_secret の併用と、ヘッダーと本文の client_id の食い違いは、invalid_request になる。ほかのトークンリクエストは、1つの方法で読み取れた認証情報が登録内容に一致する場合だけ受け付け、それ以外は invalid_client になる [tokenClientRead]。要求より厳しくする。理由: クライアントの義務を、OP が2つの方法を使うリクエストを拒否することで強制する。
 - 検出する変異:
-  - なし
+  - acceptClientIdMismatch: ヘッダーと本文の client_id の食い違いを、invalid_request で拒否しない (不変条件 tokenClientRead)
+  - acceptTwoAuthMethods: Authorization ヘッダーと本文の client_secret の併用を、invalid_request で拒否しない (不変条件 tokenClientRead)
+  - ignoreUnusableHeader: 読み取れない Authorization ヘッダーを、ヘッダーが無いものとして扱う (不変条件 tokenClientRead)
 
 #### rfc6749/client-id/not-alone: client_id だけではクライアント認証としない
 
@@ -1807,7 +1810,7 @@
 - 条件: クライアントのパスワードを発行したとき
 - 節: 2.3.1 https://www.rfc-editor.org/rfc/rfc6749.html#section-2.3.1
 - 引用: The authorization server MUST support the HTTP Basic authentication scheme for authenticating clients that were issued a client password. (原文を取得して照合した)
-- 未対応: 不変条件が無い。理由: client_secret_basic で認証した交換が成功できることは、到達確認 (reachBasicExchange) で確認する。Authorization ヘッダーの解析と復号、client_id と client_secret の符号化は、HTTP の層の要求であり、モデルは復号した後の値だけを扱う。外側の層は未実装で、DSL から設計し直すため、HTTP Basic の提供全体は確認していない。
+- 未対応: 不変条件が無い。理由: client_secret_basic で認証した交換が成功できることは、到達確認 (reachBasicExchange) で確認する。checkTokenRequest は、Authorization ヘッダーから読み取った Basic の client_id と client_secret か、読み取れなかったという事実を受け取る。Authorization ヘッダーの解析と、base64、UTF-8、form-urlencoded の復号は、HTTP の層の要求である。外側の層は未実装で、DSL から設計し直すため、HTTP Basic の提供全体は確認していない。
 - 適用する制約:
   - session/client-auth/basic client_secret_basic のクライアントは、HTTP Basic で送った client_secret が一致する場合だけ受け付ける [条件、関数 credentialsMatch]。要求どおりに適用する
 - 確認する不変条件:
@@ -1839,6 +1842,7 @@
 - 引用: the authorization server MAY support including the client credentials in the request-body (原文を取得して照合した)
 - 適用する制約:
   - session/client-auth/post client_secret_post のクライアントは、リクエスト本文で送った client_secret が一致する場合だけ受け付ける [条件、関数 credentialsMatch]。要求どおりに適用する
+  - session/token-request/presented-body Authorization ヘッダーが無ければ、本文の client_secret を認証情報にする。client_secret を読み取れなければ、認証するクライアントを取り出さない [match 全体、関数 presentedClientOf]。要求どおりに適用する
 - 確認する不変条件:
   - なし
 - 検出する変異:
@@ -2271,7 +2275,7 @@
 - 主体: 明示なし
 - 条件: invalid_client の定義
 - 節: 5.2 https://www.rfc-editor.org/rfc/rfc6749.html#section-5.2
-- 引用: Client authentication failed (e.g., unknown client, no client authentication included, (原文を取得して照合した)
+- 引用: Client authentication failed (e.g., unknown client, no client authentication included, or unsupported authentication method). (原文を取得して照合した)
 - 適用する制約:
   - session/client-auth/basic client_secret_basic のクライアントは、HTTP Basic で送った client_secret が一致する場合だけ受け付ける [条件、関数 credentialsMatch]。要求の一部だけを適用する。理由: 認証に失敗したことの判定だけを扱う。invalid_client を返すのは exchangeCode である。
   - session/client-auth/known-client 登録済みでないクライアントは、認証に失敗とする [条件、関数 clientAuthenticated]。要求の一部だけを適用する。理由: 認証に失敗したことの判定だけを扱う。invalid_client を返すのは exchangeCode である。
@@ -2279,11 +2283,16 @@
   - session/exchange/client-authenticated 認可コードを調べる前にクライアントを認証し、失敗したら invalid_client を返す [条件、関数 exchangeCode]。要求どおりに適用する
   - session/http/exchange-error 認証の失敗は invalid_client とし、無効なコードと使用済みのコードは区別せず invalid_grant とする [match 全体、関数 tokenErrorOf]。要求どおりに適用する
   - session/token-request/client-authenticated クライアントを認証できなければ、code を調べる前に invalid_client の失敗にする [条件、関数 checkTokenRequest]。要求どおりに適用する
-  - session/token-request/client-missing クライアントを特定できなければ、invalid_client の失敗にする [分岐の腕、関数 checkTokenRequest]。要求どおりに適用する
+  - session/token-request/client-missing 認証情報を読み取れないか、クライアントを特定できなければ、invalid_client の失敗にする [分岐の腕、関数 checkTokenRequest]。要求どおりに適用する
+  - session/token-request/presented-header Authorization ヘッダーを読み取れなければ、本文の内容によらず、認証するクライアントを取り出さない [match 全体、関数 presentedClientOf]。要求どおりに適用する
 - 確認する不変条件:
+  - session/invariant/token-client-read Authorization ヘッダーと本文の client_secret の併用と、ヘッダーと本文の client_id の食い違いは、invalid_request になる。ほかのトークンリクエストは、1つの方法で読み取れた認証情報が登録内容に一致する場合だけ受け付け、それ以外は invalid_client になる [tokenClientRead]。要求どおりに適用する
   - session/invariant/token-request-checked コードを調べるのは、形式が正しく、grant_type が authorization_code で、クライアントを認証でき、code と redirect_uri があるトークンリクエストだけである。認証の失敗は、ほかの誤りが無ければ invalid_client になる [tokenRequestChecked]。要求どおりに適用する
 - 検出する変異:
   - acceptAnyGrantType: authorization_code 以外の grant_type を受け付ける (不変条件 tokenRequestChecked)
+  - acceptClientIdMismatch: ヘッダーと本文の client_id の食い違いを、invalid_request で拒否しない (不変条件 tokenClientRead)
+  - acceptTwoAuthMethods: Authorization ヘッダーと本文の client_secret の併用を、invalid_request で拒否しない (不変条件 tokenClientRead)
+  - ignoreUnusableHeader: 読み取れない Authorization ヘッダーを、ヘッダーが無いものとして扱う (不変条件 tokenClientRead)
   - skipTokenClientAuth: トークンリクエストの検証で、クライアントを認証しない (不変条件 tokenRequestChecked)
 
 #### rfc6749/token-error/invalid-client-401-may: invalid_client で HTTP 401 を返してよい
@@ -2312,11 +2321,27 @@
 - 節: 5.2 https://www.rfc-editor.org/rfc/rfc6749.html#section-5.2
 - 引用: the authorization server MUST respond with an HTTP 401 (Unauthorized) status code (原文を取得して照合した)
 - 適用する制約:
-  - session/http/client-challenge 401 の応答に、Basic の WWW-Authenticate を付ける [定数、定数 clientChallenge]。要求どおりに適用する
   - session/http/token-error トークンエンドポイントのエラーは HTTP 400 とし、invalid_client だけを HTTP 401 と WWW-Authenticate で返す [match 全体、関数 tokenErrorResponse]。要求どおりに適用する
   - session/http/unauthorized-status クライアントの認証の失敗には HTTP 401 を使う [定数、定数 unauthorizedStatus]。要求どおりに適用する
 - 確認する不変条件:
   - session/invariant/token-endpoint-responses コードを交換できなければ、認証の失敗は HTTP 401 と invalid_client と Basic の WWW-Authenticate で、ほかは HTTP 400 と invalid_grant で返す。成功した応答は、アクセストークンの有効期間と、与えた scope を示す。どの応答もキャッシュさせない [tokenEndpointResponses]。要求どおりに適用する
+- 検出する変異:
+  - cacheableTokens: トークン応答の Cache-Control を no-cache にする (不変条件 tokenEndpointResponses)
+  - dropChallenge: HTTP 401 の応答に WWW-Authenticate を付けない (不変条件 tokenEndpointResponses)
+  - invalidClientAs400: クライアントの認証の失敗を HTTP 400 で返す (不変条件 tokenEndpointResponses)
+  - wrongExpiresIn: expires_in に、アクセストークンの期限の時刻を入れる (不変条件 tokenEndpointResponses)
+
+#### rfc6749/token-error/invalid-client-challenge: Authorization ヘッダーで認証を試みたクライアントに、使った方式に合う WWW-Authenticate を返す
+
+- 強さ: MUST (必須)
+- 主体: OP
+- 条件: invalid_client で、クライアントが Authorization リクエストヘッダーフィールドで認証を試みたとき
+- 節: 5.2 https://www.rfc-editor.org/rfc/rfc6749.html#section-5.2
+- 引用: include the "WWW-Authenticate" response header field matching the authentication scheme used by the client. (原文を取得して照合した)
+- 適用する制約:
+  - session/http/client-challenge 401 の応答に、Basic の WWW-Authenticate を付ける [定数、定数 clientChallenge]。要求の一部だけを適用する。理由: クライアントが Basic で認証を試みた場合だけを満たす。ほかの方式で試みた場合も、saniwa が対応する Basic の WWW-Authenticate を返す。
+- 確認する不変条件:
+  - session/invariant/token-endpoint-responses コードを交換できなければ、認証の失敗は HTTP 401 と invalid_client と Basic の WWW-Authenticate で、ほかは HTTP 400 と invalid_grant で返す。成功した応答は、アクセストークンの有効期間と、与えた scope を示す。どの応答もキャッシュさせない [tokenEndpointResponses]。要求の一部だけを適用する。理由: クライアントが Basic で認証を試みた場合だけを満たす。ほかの方式で試みた場合も、saniwa が対応する Basic の WWW-Authenticate を返す。
 - 検出する変異:
   - cacheableTokens: トークン応答の Cache-Control を no-cache にする (不変条件 tokenEndpointResponses)
   - dropChallenge: HTTP 401 の応答に WWW-Authenticate を付けない (不変条件 tokenEndpointResponses)
@@ -2350,12 +2375,17 @@
 - 引用: repeats a parameter, includes multiple credentials, utilizes more than one mechanism for authenticating the client, or is otherwise malformed. (原文を取得して照合した)
 - 適用する制約:
   - session/token-request/code-missing code が無ければ、invalid_request の失敗にする [match 全体、関数 checkTokenRequest]。要求どおりに適用する
-  - session/token-request/malformed 形式の誤り、パラメーターの重複、2つ以上の認証の方法は、invalid_request の失敗にする [条件、関数 checkTokenRequest]。要求どおりに適用する
+  - session/token-request/malformed 形式の誤り、パラメーターの重複、2つの認証の方法の併用、ヘッダーと本文の client_id の食い違いは、invalid_request の失敗にする [条件、関数 checkTokenRequest]。要求どおりに適用する
   - session/token-request/redirect-uri-missing redirect_uri が無ければ、invalid_request の失敗にする [match 全体、関数 checkTokenRequest]。要求どおりに適用する
+  - session/token-request/two-methods Authorization ヘッダーでの認証の試みと、本文の client_secret での認証の試みの両方があれば、2つの認証の方法の併用とする [条件、関数 usesTwoMethods]。要求どおりに適用する
 - 確認する不変条件:
+  - session/invariant/token-client-read Authorization ヘッダーと本文の client_secret の併用と、ヘッダーと本文の client_id の食い違いは、invalid_request になる。ほかのトークンリクエストは、1つの方法で読み取れた認証情報が登録内容に一致する場合だけ受け付け、それ以外は invalid_client になる [tokenClientRead]。要求どおりに適用する
   - session/invariant/token-request-checked コードを調べるのは、形式が正しく、grant_type が authorization_code で、クライアントを認証でき、code と redirect_uri があるトークンリクエストだけである。認証の失敗は、ほかの誤りが無ければ invalid_client になる [tokenRequestChecked]。要求どおりに適用する
 - 検出する変異:
   - acceptAnyGrantType: authorization_code 以外の grant_type を受け付ける (不変条件 tokenRequestChecked)
+  - acceptClientIdMismatch: ヘッダーと本文の client_id の食い違いを、invalid_request で拒否しない (不変条件 tokenClientRead)
+  - acceptTwoAuthMethods: Authorization ヘッダーと本文の client_secret の併用を、invalid_request で拒否しない (不変条件 tokenClientRead)
+  - ignoreUnusableHeader: 読み取れない Authorization ヘッダーを、ヘッダーが無いものとして扱う (不変条件 tokenClientRead)
   - skipTokenClientAuth: トークンリクエストの検証で、クライアントを認証しない (不変条件 tokenRequestChecked)
 
 #### rfc6749/token-error/status: トークンエンドポイントのエラーを HTTP 400 で返す
@@ -3938,8 +3968,11 @@
 - 関係する要求: rfc6749/client-auth/public-not-relied
 - 根拠にする制約:
   - session/client-auth/public 公開クライアントは、認証情報を付けない場合だけ受け付ける
+  - session/token-request/client-missing 認証情報を読み取れないか、クライアントを特定できなければ、invalid_client の失敗にする
+  - session/token-request/presented-header Authorization ヘッダーを読み取れなければ、本文の内容によらず、認証するクライアントを取り出さない
 - 根拠にする不変条件:
   - session/invariant/grant-authenticated 登録した方法と client_secret で認証した機密クライアントか、認証情報を付けない公開クライアントだけが、コードを交換できる
+  - session/invariant/token-client-read Authorization ヘッダーと本文の client_secret の併用と、ヘッダーと本文の client_id の食い違いは、invalid_request になる。ほかのトークンリクエストは、1つの方法で読み取れた認証情報が登録内容に一致する場合だけ受け付け、それ以外は invalid_client になる
 
 ### saniwa/client-auth/registered-method-only: 登録した認証の方法だけを受け付ける
 
@@ -3951,9 +3984,21 @@
 - 根拠にする不変条件:
   - session/invariant/grant-authenticated 登録した方法と client_secret で認証した機密クライアントか、認証情報を付けない公開クライアントだけが、コードを交換できる
 
+### saniwa/client-auth/unreadable-credentials: 読み取れないクライアントの認証情報は、クライアントの認証の失敗とする
+
+- 理由: saniwa は、値の無い Authorization ヘッダー、Basic 以外の方式、復号できない Basic、形式に合わない client_secret を持つトークンリクエストを、invalid_client で拒否する。認証を試みた事実を無視すると、公開クライアントが認証情報を付けたリクエストを受け付けてしまう。クライアントが認証を試みて失敗した場合であるため、400 の invalid_request ではなく 401 の invalid_client を返す。client_secret の長さと文字集合は saniwa の制約であり、形式に合わない値は、規格の上では登録と一致しない値である。
+- 関係する要求: rfc6749/token-error/invalid-client
+- 根拠にする制約:
+  - session/token-request/client-missing 認証情報を読み取れないか、クライアントを特定できなければ、invalid_client の失敗にする
+  - session/token-request/presented-body Authorization ヘッダーが無ければ、本文の client_secret を認証情報にする。client_secret を読み取れなければ、認証するクライアントを取り出さない
+  - session/token-request/presented-header Authorization ヘッダーを読み取れなければ、本文の内容によらず、認証するクライアントを取り出さない
+  - session/token-request/two-methods Authorization ヘッダーでの認証の試みと、本文の client_secret での認証の試みの両方があれば、2つの認証の方法の併用とする
+- 根拠にする不変条件:
+  - session/invariant/token-client-read Authorization ヘッダーと本文の client_secret の併用と、ヘッダーと本文の client_id の食い違いは、invalid_request になる。ほかのトークンリクエストは、1つの方法で読み取れた認証情報が登録内容に一致する場合だけ受け付け、それ以外は invalid_client になる
+
 ### saniwa/client-secret/bounds: client_secret は、43文字以上256文字以下の base64url の文字列とする
 
-- 理由: 256ビットの乱数を base64url にすると43文字になる。短い値を登録しても、提示した時点で形式の誤りになり、認証に使えない。長さは乱数であることを保証しないため、client_secret は純粋関数の外側で乱数から作る。この外側の層は未実装で、DSL から設計し直す。上限は、過大な入力を照合の前に拒否するために置く。
+- 理由: 256ビットの乱数を base64url にすると43文字になる。形式に合わない client_secret を提示したトークンリクエストは、checkTokenRequest が invalid_client で拒否する。このため、短い値を登録しても認証に使えない。長さは乱数であることを保証しないため、client_secret は純粋関数の外側で乱数から作る。この外側の層は未実装で、DSL から設計し直す。上限は、過大な入力を照合の前に拒否するために置く。
 - 関係する要求: rfc6749/client-password/brute-force、rfc6749/credentials/no-guessing
 - 根拠にする制約:
   - session/client-secret/format client_secret は43文字以上256文字以下の base64url の文字列である
@@ -4813,22 +4858,42 @@
 
 ### saniwa/token-endpoint/check-order: トークンリクエストは、形式、grant_type、クライアントの認証、code と redirect_uri の順に確かめる
 
-- 理由: 誤りが2つ以上あるとき、どのエラーを返すかを規格は定めない。コードについての情報は、クライアントを認証した後にだけ返す。
+- 理由: 誤りが2つ以上あるとき、どのエラーを返すかを規格は定めない。2つの認証の方法の併用と、client_id の食い違いは、形式の誤りと一緒に、grant_type より先に確かめる。読み取れない認証情報はクライアントの認証の失敗であるため、grant_type の後に確かめる。コードについての情報は、クライアントを認証した後にだけ返す。
 - 根拠にする制約:
-  - session/token-request/client-missing クライアントを特定できなければ、invalid_client の失敗にする
-  - session/token-request/malformed 形式の誤り、パラメーターの重複、2つ以上の認証の方法は、invalid_request の失敗にする
+  - session/token-request/client-missing 認証情報を読み取れないか、クライアントを特定できなければ、invalid_client の失敗にする
+  - session/token-request/malformed 形式の誤り、パラメーターの重複、2つの認証の方法の併用、ヘッダーと本文の client_id の食い違いは、invalid_request の失敗にする
 - 根拠にする不変条件:
+  - session/invariant/token-client-read Authorization ヘッダーと本文の client_secret の併用と、ヘッダーと本文の client_id の食い違いは、invalid_request になる。ほかのトークンリクエストは、1つの方法で読み取れた認証情報が登録内容に一致する場合だけ受け付け、それ以外は invalid_client になる
   - session/invariant/token-request-checked コードを調べるのは、形式が正しく、grant_type が authorization_code で、クライアントを認証でき、code と redirect_uri があるトークンリクエストだけである。認証の失敗は、ほかの誤りが無ければ invalid_client になる
+
+### saniwa/token-endpoint/client-id-mismatch: Authorization ヘッダーと本文の client_id が異なるトークンリクエストは、invalid_request で拒否する
+
+- 理由: ヘッダーと本文の client_id の食い違いを定めた文は、RFC 6749 に見当たらないため、saniwa が決めた。どのクライアントとして認証するかが決まらず、認証の成否より前の誤りであるため、400 の invalid_request を返す。同じ client_id なら受け付ける。
+- 関係する要求: rfc6749/token-error/invalid-request
+- 根拠にする制約:
+  - session/token-request/client-id-mismatch Authorization ヘッダーの Basic の client_id と本文の client_id が両方あって異なれば、食い違いとする
+  - session/token-request/malformed 形式の誤り、パラメーターの重複、2つの認証の方法の併用、ヘッダーと本文の client_id の食い違いは、invalid_request の失敗にする
+- 根拠にする不変条件:
+  - session/invariant/token-client-read Authorization ヘッダーと本文の client_secret の併用と、ヘッダーと本文の client_id の食い違いは、invalid_request になる。ほかのトークンリクエストは、1つの方法で読み取れた認証情報が登録内容に一致する場合だけ受け付け、それ以外は invalid_client になる
 
 ### saniwa/token-endpoint/invalid-client-401: invalid_client には、認証の方法によらず HTTP 401 を返す
 
-- 理由: 401 が必須なのは Authorization ヘッダーで認証を試みたときだけで、ほかの方法では任意である。場合を分けず、いつも 401 と Basic の WWW-Authenticate を返す。
-- 関係する要求: rfc6749/token-error/invalid-client-401-may、rfc6749/token-error/invalid-client-401-must
+- 理由: 401 が必須なのは Authorization ヘッダーで認証を試みたときだけで、ほかの方法では任意である。場合を分けず、いつも 401 と Basic の WWW-Authenticate を返す。Basic 以外の方式で認証を試みたクライアントにも、saniwa は Basic の WWW-Authenticate だけを返す。この応答は、少なくとも1つの challenge を求める RFC 9110 を満たすが、クライアントが使った方式に合う WWW-Authenticate を求める RFC 6749 5.2 は満たさない。
+- 関係する要求: rfc6749/token-error/invalid-client-401-may、rfc6749/token-error/invalid-client-401-must、rfc6749/token-error/invalid-client-challenge
 - 根拠にする制約:
   - session/http/token-error トークンエンドポイントのエラーは HTTP 400 とし、invalid_client だけを HTTP 401 と WWW-Authenticate で返す
   - session/http/unauthorized-status クライアントの認証の失敗には HTTP 401 を使う
 - 根拠にする不変条件:
   - session/invariant/token-endpoint-responses コードを交換できなければ、認証の失敗は HTTP 401 と invalid_client と Basic の WWW-Authenticate で、ほかは HTTP 400 と invalid_grant で返す。成功した応答は、アクセストークンの有効期間と、与えた scope を示す。どの応答もキャッシュさせない
+
+### saniwa/token-endpoint/malformed: トークンリクエストのパラメーターが形式に合わないか重複していれば、invalid_request で拒否する
+
+- 理由: HTTP のリクエストを読む側は、client_secret 以外のパラメーターを規則の型に変換できないか、同じ名前のパラメーターが2つ以上あれば、その事実を TokenParams.malformed で規則に渡す。形式に合わない値を、値が無いものとして渡さない。形式に合わない code_verifier を無いものとして渡すと、code_challenge の無い認可リクエストで発行したコードの交換で、code_verifier が付いていることを規則が検出できず、PKCE のダウングレードを拒否できないためである。形式に合わない client_secret は、認証の失敗として扱うため、bodySecret か header で渡す。
+- 関係する要求: rfc6749/token-error/invalid-request、rfc9700/pkce/downgrade
+- 根拠にする制約:
+  - session/token-request/malformed 形式の誤り、パラメーターの重複、2つの認証の方法の併用、ヘッダーと本文の client_id の食い違いは、invalid_request の失敗にする
+- 根拠にする不変条件:
+  - なし
 
 ### saniwa/token-response/scope: トークン応答に、与えた scope をいつも含める
 
@@ -4949,7 +5014,7 @@ OP が主体か主体が明示されていない必須の要求のうち、適�
 - rfc6749/access-token/confidential: 不変条件が無い。保存する状態に平文のアクセストークンが現れないことは、モデル検査の前の静的検査で確認し、現れたら生成を失敗させる。通信の経路はモデルに無い。
 - rfc6749/access-token/unguessable: 制約と不変条件が無い。アクセストークンは、暗号用の乱数から256ビットで作る要求である。乱数の生成は純粋関数の外側に置く。外側の層は未実装で、DSL から設計し直すため、この要求は確認していない。攻撃者のアクションは、知っている値だけを使い、推測は扱わない。
 - rfc6749/authorization-endpoint/empty-as-omitted: 不変条件が無い。response_type と scope は、空の値を無いものとして扱う (parameterError)。client_id と redirect_uri は、空の値を除いた後に値が無ければ、readDestination がリダイレクトしない失敗にする。client_id と redirect_uri を含むパラメーターの空の値を規則に渡す前に除くことは、HTTP の層の要求である。外側の層は未実装で、DSL から設計し直すため、この要求は確認していない。パラメーター全体について空の値を検査する不変条件は無い。
-- rfc6749/client-password/basic-supported: 不変条件が無い。client_secret_basic で認証した交換が成功できることは、到達確認 (reachBasicExchange) で確認する。Authorization ヘッダーの解析と復号、client_id と client_secret の符号化は、HTTP の層の要求であり、モデルは復号した後の値だけを扱う。外側の層は未実装で、DSL から設計し直すため、HTTP Basic の提供全体は確認していない。
+- rfc6749/client-password/basic-supported: 不変条件が無い。client_secret_basic で認証した交換が成功できることは、到達確認 (reachBasicExchange) で確認する。checkTokenRequest は、Authorization ヘッダーから読み取った Basic の client_id と client_secret か、読み取れなかったという事実を受け取る。Authorization ヘッダーの解析と、base64、UTF-8、form-urlencoded の復号は、HTTP の層の要求である。外側の層は未実装で、DSL から設計し直すため、HTTP Basic の提供全体は確認していない。
 - rfc6749/client-password/brute-force: 不変条件が無い。client_secret の形式として、43文字以上の base64url であることだけを検査する。登録にはダイジェストだけを持つため、元の値の長さも乱数で作られたことも検査できない。256ビットの乱数で足りるという根拠は、client_secret を作る側が、暗号用の乱数から256ビットで作ることを前提とする。この前提は、モデルでも確認できない。モデルに推測の確率が無いため、総当たりへの保護を確認する不変条件も無い。
 - rfc6749/client-password/tls: 制約と不変条件が無い。モデルに通信の経路が無いため、TLS を求める制約も、確認する不変条件も無い。
 - rfc6749/credentials/no-guessing: 不変条件が無い。秘密の値の形式の下限で、推測を防ぐ。モデルに推測の確率が無いため、確認する不変条件は無い。
@@ -4973,7 +5038,6 @@ OP が主体でない要求と、任意の要求のうち、どの制約も不�
 - oidc-core/userinfo/cors: モデルにブラウザの HTTP の処理が無いため、制約が無い。UserInfo の応答に Access-Control-Allow-Origin を付けることは、HTTP の層の要求である。外側の層は未実装で、DSL から設計し直すため、この要求は確認していない。
 - oidc-core/userinfo/omit-missing: モデルにクレームの値が無いため、制約が無い。値の無いクレームを応答から除くことは、HTTP の層の要求である。外側の層は未実装で、DSL から設計し直すため、この要求は確認していない。
 - oidc-dcr/application-type/web-no-localhost: Implicit Grant を使う web クライアントに限る要求で、RP が主体である。モデルにグラント種別が無いため適用しない。web クライアントのホスト名の localhost は、設計判断により制限しない。
-- rfc6749/client-auth/single-method: RP が主体である。2つの方法を使うリクエストは、HTTP の層が形式の誤りとして規則に渡す想定であり、渡されれば checkTokenRequest が invalid_request で拒否する。HTTP の層は未実装で、DSL から設計し直す。
 - rfc6749/redirect-endpoint/warn-without-tls: SHOULD で OP が主体だが、TLS を使えないときの警告は、画面の表示であり、ヘッドレスなモデルの範囲外である。redirect_uri は、web クライアントには https だけを許す。ネイティブクライアントには、https のほか、http のループバックと独自スキームも許し、この2つは TLS を使わない。いずれの場合も警告は出さない。
 - rfc6749/redirect-error/inform-owner: SHOULD で OP が主体だが、資源所有者にエラーを知らせる画面の表示は、画面を持たないヘッドレスなモデルの範囲外である。リダイレクトを伴わない失敗は、失敗の状態として呼び出し側に返す。
 - rfc6749/token-endpoint/client-authenticate: クライアントが主体で、OP の動作ではない。OP が認証を求めることは、rfc6749/token-request/require-client-auth で扱う。

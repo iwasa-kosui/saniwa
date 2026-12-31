@@ -1,7 +1,7 @@
 import {
-  applies, arm, because, bool, boolT, byDecision, constant, constraint, err, fn0, fn1, fn2, fn3, ifElse, int, intT, matchEnum, matchOption, matchSum, none, ok, optionOf, partial, resultOf, setLit, setOf, some,
+  applies, arm, because, bool, boolT, byDecision, constant, constraint, err, fn0, fn1, fn2, fn3, ifElse, int, intT, matchEnum, matchOption, matchSum, none, ok, optionOf, partial, resultOf, setLit, setOf, some, stricter,
 } from "../../src/dsl/core.ts";
-import type { FnSpec, P, T } from "../../src/dsl/core.ts";
+import type { BoolD, FnSpec, P, T, X } from "../../src/dsl/core.ts";
 import { addressClaims, emailClaims, phoneClaims, profileClaims, subjectClaims } from "./claims.ts";
 import { clientAuthenticated } from "./client-auth.ts";
 import * as dec from "./decisions.ts";
@@ -10,8 +10,8 @@ import { supportedChallengeMethods, supportedResponseTypes, supportedScopes } fr
 import * as rq from "./requirements.ts";
 import { codeIdOf } from "./confidential-values.ts";
 import {
-  AccessToken, UnverifiedDestination, AuthorizationRedirect, AuthorizationResult, AuthRequest, ClientId, ClientState, Endpoints, ErrorCode, ErrorPage, ExchangeError, ExchangeInput, GrantTypeParam,
-  HeaderValue, MetadataValue, NoRedirectReason, PageReason, ProviderMetadata, RedirectError, RedirectUri, ServerUri, Token, TokenError, TokenErrorResponse, TokenParams,
+  AccessToken, UnverifiedDestination, AuthorizationRedirect, AuthorizationResult, AuthRequest, ClientCredentials, ClientId, ClientState, Endpoints, ErrorCode, ErrorPage, ExchangeError, ExchangeInput, GrantTypeParam,
+  HeaderValue, MetadataValue, NoRedirectReason, PageReason, PresentedClient, ProviderMetadata, RedirectError, RedirectUri, ServerUri, Token, TokenError, TokenErrorResponse, TokenParams,
   TokenRequest, TokenResponse,
 } from "./types.ts";
 
@@ -41,7 +41,7 @@ export const unauthorizedStatus = constant("unauthorizedStatus", intT, int(401),
 export const clientChallenge = constant("clientChallenge", HeaderValue, HeaderValue.lit("Basic realm=\"op\", charset=\"UTF-8\""), {
   id: "session/http/client-challenge",
   title: "401 の応答に、Basic の WWW-Authenticate を付ける",
-  basis: [applies(rq.rfcInvalidClient401Must), applies(rq.rfc9110Unauthorized)],
+  basis: [partial(rq.rfcInvalidClientChallenge, "クライアントが Basic で認証を試みた場合だけを満たす。ほかの方式で試みた場合も、saniwa が対応する Basic の WWW-Authenticate を返す。"), applies(rq.rfc9110Unauthorized)],
 });
 export const noStore = constant("noStore", HeaderValue, HeaderValue.lit("no-store"), {
   id: "session/http/no-store",
@@ -258,8 +258,119 @@ export const readDestination = fn2(
     ),
 );
 
+export const usesTwoMethods = fn1(
+  spec("usesTwoMethods", "トークンリクエストが、Authorization ヘッダーと本文の client_secret の両方で認証を試みたか判定する。読み取れない値も、認証の試みに数える"),
+  param("params", TokenParams),
+  boolT,
+  (params) => {
+    const sentInBody = (): X<BoolD> =>
+      matchSum(params.get("bodySecret"), {
+        NoSecret: () => bool(false),
+        UnreadableSecret: () => bool(true),
+        ReadableSecret: () => bool(true),
+      });
+    return constraint(
+      {
+        id: "session/token-request/two-methods",
+        title: "Authorization ヘッダーでの認証の試みと、本文の client_secret での認証の試みの両方があれば、2つの認証の方法の併用とする",
+        basis: [
+          applies(rq.rfcTokenInvalidRequest),
+          stricter(rq.rfcSingleAuthMethod, "クライアントの義務を、OP が2つの方法を使うリクエストを拒否することで強制する。"),
+          byDecision(dec.unreadableClientCredentials),
+        ],
+      },
+      matchSum(params.get("header"), {
+        NoHeader: () => bool(false),
+        UnusableHeader: () => sentInBody(),
+        BasicHeader: () => sentInBody(),
+      }),
+    );
+  },
+);
+
+export const clientIdsDiffer = fn1(
+  spec("clientIdsDiffer", "Authorization ヘッダーの Basic の client_id と、本文の client_id が、両方あって異なるか判定する"),
+  param("params", TokenParams),
+  boolT,
+  (params) =>
+    constraint(
+      {
+        id: "session/token-request/client-id-mismatch",
+        title: "Authorization ヘッダーの Basic の client_id と本文の client_id が両方あって異なれば、食い違いとする",
+        basis: [byDecision(dec.clientIdMismatch)],
+      },
+      matchSum(params.get("header"), {
+        NoHeader: () => bool(false),
+        UnusableHeader: () => bool(false),
+        BasicHeader: arm("basic", (basic) =>
+          matchOption(params.get("client"), {
+            Some: arm("named", (named) => named.neq(basic.get("client"))),
+            None: () => bool(false),
+          })),
+      }),
+    ),
+);
+
+export const presentedClientOf = fn1(
+  spec(
+    "presentedClientOf",
+    "トークンリクエストから、認証するクライアントと認証情報を1組にして取り出す。Authorization ヘッダーか本文の client_secret を読み取れない場合、2つの方法を併用した場合、client_id が無い場合は、None を渡す",
+  ),
+  param("params", TokenParams),
+  optionOf(PresentedClient),
+  (params) =>
+    matchSum(
+      params.get("header"),
+      {
+        NoHeader: () =>
+          matchOption(params.get("client"), {
+            Some: arm("named", (named) =>
+              matchSum(
+                params.get("bodySecret"),
+                {
+                  NoSecret: () => some(PresentedClient.make({ client: named, credentials: ClientCredentials.of("NoCredentials") })),
+                  UnreadableSecret: () => none(PresentedClient),
+                  ReadableSecret: arm("sent", (sent) =>
+                    some(PresentedClient.make({ client: named, credentials: ClientCredentials.of("PostCredentials", sent) }))),
+                },
+                {
+                  id: "session/token-request/presented-body",
+                  title: "Authorization ヘッダーが無ければ、本文の client_secret を認証情報にする。client_secret を読み取れなければ、認証するクライアントを取り出さない",
+                  basis: [applies(rq.rfcBodyCredentials), byDecision(dec.unreadableClientCredentials)],
+                },
+              )),
+            None: () => none(PresentedClient),
+          }),
+        UnusableHeader: () => none(PresentedClient),
+        BasicHeader: arm("basic", (basic) =>
+          matchSum(
+            params.get("bodySecret"),
+            {
+              NoSecret: () =>
+                some(PresentedClient.make({ client: basic.get("client"), credentials: ClientCredentials.of("BasicCredentials", basic.get("secret")) })),
+              UnreadableSecret: () => none(PresentedClient),
+              ReadableSecret: () => none(PresentedClient),
+            },
+            {
+              id: "session/token-request/presented-basic",
+              title: "Basic の client_id と client_secret は、本文に client_secret が無い場合だけ認証に使う",
+              basis: [stricter(rq.rfcSingleAuthMethod, "2つの方法を使うリクエストでは、どちらの認証情報も使わない。")],
+            },
+          )),
+      },
+      {
+        id: "session/token-request/presented-header",
+        title: "Authorization ヘッダーを読み取れなければ、本文の内容によらず、認証するクライアントを取り出さない",
+        basis: [applies(rq.rfcInvalidClient), byDecision(dec.unreadableClientCredentials), byDecision(dec.publicWithoutCredentials)],
+      },
+    ),
+);
+
 export const checkTokenRequest = fn1(
-  spec("checkTokenRequest", "トークンリクエストのパラメーターとクライアントの認証を確かめ、コードの交換の入力にする"),
+  spec(
+    "checkTokenRequest",
+    "トークンリクエストのパラメーターとクライアントの認証を確かめ、コードの交換の入力にする。外側の層は、値の無いパラメーターを先に除き、client には本文の client_id だけを渡す。外側の層は、header には、Authorization ヘッダーが無ければ NoHeader を、Basic の client_id と client_secret を読み取れれば BasicHeader を渡し、値が無いか、Basic 以外の方式か、復号できないか、client_id か client_secret が形式に合わなければ UnusableHeader を渡す。外側の層は、方式の名前の大文字と小文字を区別しない。外側の層は、bodySecret には、本文の client_secret が無ければ NoSecret を、形式に合えば ReadableSecret を、形式に合わなければ UnreadableSecret を渡す。外側の層は、Authorization ヘッダーが2つ以上あるか、同じ名前のパラメーターが2つ以上あるか、本文の client_id、grant_type、code、redirect_uri、code_verifier のどれかが形式に合わなければ、malformed を true にする。外側の層は、形式に合わない値を、値が無いものとして渡さない",
+  ),
   param("params", TokenParams),
   resultOf(TokenRequest, TokenError),
   (params) =>
@@ -267,10 +378,19 @@ export const checkTokenRequest = fn1(
       constraint(
         {
           id: "session/token-request/malformed",
-          title: "形式の誤り、パラメーターの重複、2つ以上の認証の方法は、invalid_request の失敗にする",
-          basis: [applies(rq.rfcTokenInvalidRequest), byDecision(dec.tokenRequestOrder)],
+          title: "形式の誤り、パラメーターの重複、2つの認証の方法の併用、ヘッダーと本文の client_id の食い違いは、invalid_request の失敗にする",
+          basis: [
+            applies(rq.rfcTokenInvalidRequest),
+            stricter(rq.rfcSingleAuthMethod, "クライアントの義務を、OP が2つの方法を使うリクエストを拒否することで強制する。"),
+            byDecision(dec.malformedTokenParameters),
+            byDecision(dec.clientIdMismatch),
+            byDecision(dec.tokenRequestOrder),
+          ],
         },
-        params.get("malformed").or(params.get("grantType").eq(GrantTypeParam.lit(""))),
+        params.get("malformed")
+          .or(params.get("grantType").eq(GrantTypeParam.lit("")))
+          .or(usesTwoMethods.call(params))
+          .or(clientIdsDiffer.call(params)),
       ),
       err(TokenRequest, TokenError.of("InvalidRequest")),
       ifElse(
@@ -283,9 +403,9 @@ export const checkTokenRequest = fn1(
           supportedGrantTypes.contains(params.get("grantType")),
         ),
         matchOption(
-          params.get("client"),
+          presentedClientOf.call(params),
           {
-            Some: arm("client", (client) =>
+            Some: arm("presented", (presented) =>
               ifElse(
                 constraint(
                   {
@@ -293,7 +413,7 @@ export const checkTokenRequest = fn1(
                     title: "クライアントを認証できなければ、code を調べる前に invalid_client の失敗にする",
                     basis: [applies(rq.rfcExchangeRequireClientAuth), applies(rq.rfcInvalidClient), byDecision(dec.authenticateBeforeCode)],
                   },
-                  clientAuthenticated.call(client, params.get("credentials")),
+                  clientAuthenticated.call(presented.get("client"), presented.get("credentials")),
                 ),
                 matchOption(
                   params.get("code"),
@@ -304,7 +424,7 @@ export const checkTokenRequest = fn1(
                           ok(
                             TokenRequest.make({
                               code: codeIdOf.call(code),
-                              input: ExchangeInput.make({ client, credentials: params.get("credentials"), redirectUri: uri, verifier: params.get("verifier") }),
+                              input: ExchangeInput.make({ client: presented.get("client"), credentials: presented.get("credentials"), redirectUri: uri, verifier: params.get("verifier") }),
                             }),
                             TokenError,
                           )),
@@ -323,8 +443,13 @@ export const checkTokenRequest = fn1(
             None: because(
               {
                 id: "session/token-request/client-missing",
-                title: "クライアントを特定できなければ、invalid_client の失敗にする",
-                basis: [applies(rq.rfcInvalidClient), byDecision(dec.tokenRequestOrder)],
+                title: "認証情報を読み取れないか、クライアントを特定できなければ、invalid_client の失敗にする",
+                basis: [
+                  applies(rq.rfcInvalidClient),
+                  byDecision(dec.unreadableClientCredentials),
+                  byDecision(dec.publicWithoutCredentials),
+                  byDecision(dec.tokenRequestOrder),
+                ],
               },
               () => err(TokenRequest, TokenError.of("InvalidClient")),
             ),
@@ -444,7 +569,8 @@ export const httpConsts = [
 ] as const;
 
 export const httpFns = [
-  endpointsAllowed, errorCodeOf, echoedState, redirectOf, errorPage, pageReasonOf, readDestination, checkTokenRequest, tokenErrorOf, tokenErrorResponse, tokenResponse, providerMetadata,
+  endpointsAllowed, errorCodeOf, echoedState, redirectOf, errorPage, pageReasonOf, readDestination, usesTwoMethods, clientIdsDiffer, presentedClientOf,
+  checkTokenRequest, tokenErrorOf, tokenErrorResponse, tokenResponse, providerMetadata,
 ] as const;
 
 /** HTTP の層が呼ぶ規則。状態を変える操作からは呼ばない。HTTP の層は未実装で、DSL から設計し直す */

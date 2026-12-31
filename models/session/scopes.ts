@@ -76,6 +76,7 @@ import {
   metadataConsistent,
   singleExchange,
   tokenEndpointResponses,
+  tokenClientRead,
   tokenRequestChecked,
   unsupportedParametersRejected,
   webSecureScheme,
@@ -849,7 +850,7 @@ export const authorizationScreens = defineScope({
 export const tokenResponses = defineScope({
   name: "tokenResponses",
   summary:
-    "トークンエンドポイントの応答。到達するコードの状態ごとに、クライアント、認証情報、code_verifier、grant_type、形式の誤り、パラメーターの欠落をすべて組み合わせて、規則を直接確かめる",
+    "トークンエンドポイントの応答。到達するコードの状態ごとに、クライアント、認証情報、code_verifier、grant_type、形式の誤り、パラメーターの欠落をすべて組み合わせて、規則を直接確かめる。認証情報の読み取り結果は、Authorization ヘッダー、本文の client_secret、本文の client_id を組み合わせて確かめる",
   values: valuesOf({
     ...base,
     clients: ["c1", "c3", "cx"],
@@ -860,10 +861,10 @@ export const tokenResponses = defineScope({
     scenarios: [4],
   }),
   actions: [tick, startRequestAction, exchangeAction],
-  invariants: [tokenEndpointResponses, tokenRequestChecked, metadataConsistent],
+  invariants: [tokenEndpointResponses, tokenRequestChecked, tokenClientRead, metadataConsistent],
   reaches: [reachPublicExchange, reachBasicExchange],
-  mutants: ["invalidClientAs400", "dropChallenge", "cacheableTokens", "skipTokenClientAuth", "acceptAnyGrantType", "wrongMetadataIssuer"],
-  excluded: ["client_id の無いトークンリクエストと、該当するコードの無い交換は、評価器の単体テストで確認する。JSON への書き出しと ID Token の署名は扱わない"],
+  mutants: ["invalidClientAs400", "dropChallenge", "cacheableTokens", "skipTokenClientAuth", "acceptAnyGrantType", "ignoreUnusableHeader", "acceptTwoAuthMethods", "acceptClientIdMismatch", "wrongMetadataIssuer"],
+  excluded: ["該当するコードの無い交換は、評価器の単体テストで確認する。JSON への書き出しと ID Token の署名は扱わない"],
 });
 
 export const accessTokenUse = defineScope({

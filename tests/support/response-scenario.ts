@@ -143,5 +143,30 @@ export const responseScenarioOf = (m: Module): readonly ResponseStep[] => {
   }
   returns("未登録の client_id も、宛先として読み取る", "readDestination", [some("cx"), some(uri)], tag("Ok", record({ client: "cx", redirectUri: uri })));
   step(unknownClientStart, "startRequestAction", { ...start, rid: "r7", client: "cx" }, { tag: "Applied", response: started(errorPage("UnknownClient")) });
+  const basicSecret = "secret-of-client-1-abcdefghijklmnopqrstuvwx";
+  const postSecret = "secret-of-client-2-abcdefghijklmnopqrstuvwx";
+  const basicHeader = tag("BasicHeader", record({ client: "c1", secret: basicSecret }));
+  const noHeader = tag("NoHeader");
+  const unusableHeader = tag("UnusableHeader");
+  const noSecret = tag("NoSecret");
+  const unreadableSecret = tag("UnreadableSecret");
+  const tokenRequest = (label: string, client: Value, header: Value, bodySecret: Value, expected: Value, grantType = "authorization_code"): void => {
+    returns(label, "checkTokenRequest", [record({
+      malformed: false, grantType, code: some(authorizationCode), redirectUri: some(uri), verifier: none, client, header, bodySecret,
+    })], expected);
+  };
+  const exchangeOf = (client: string, credentials: Value): Value =>
+    tag("Ok", record({ code: digestOf(authorizationCode), input: record({ client, credentials, redirectUri: uri, verifier: none }) }));
+  const tokenError = (name: string): Value => tag("Err", tag(name));
+  tokenRequest("Basic の認証情報は、交換の入力にする", some("c1"), basicHeader, noSecret, exchangeOf("c1", tag("BasicCredentials", basicSecret)));
+  tokenRequest("本文の client_secret は、交換の入力にする", some("c2"), noHeader, tag("ReadableSecret", postSecret), exchangeOf("c2", tag("PostCredentials", postSecret)));
+  tokenRequest("認証情報の無い公開クライアントは、交換の入力にする", some("c3"), noHeader, noSecret, exchangeOf("c3", tag("NoCredentials")));
+  tokenRequest("読み取れないヘッダーを持つ公開クライアントは、invalid_client にする", some("c3"), unusableHeader, noSecret, tokenError("InvalidClient"));
+  tokenRequest("読み取れないヘッダーだけのリクエストは、invalid_client にする", none, unusableHeader, noSecret, tokenError("InvalidClient"));
+  tokenRequest("読み取れない本文の client_secret は、invalid_client にする", some("c3"), noHeader, unreadableSecret, tokenError("InvalidClient"));
+  tokenRequest("Basic と本文の client_secret の併用は、invalid_request にする", some("c1"), basicHeader, tag("ReadableSecret", postSecret), tokenError("InvalidRequest"));
+  tokenRequest("読み取れないヘッダーと本文の client_secret の併用は、invalid_request にする", some("c3"), unusableHeader, unreadableSecret, tokenError("InvalidRequest"));
+  tokenRequest("ヘッダーと本文の client_id の食い違いは、対応しない grant_type より先に invalid_request にする", some("c3"), basicHeader, noSecret, tokenError("InvalidRequest"), "refresh_token");
+  tokenRequest("読み取れないヘッダーより、対応しない grant_type を先に返す", some("c1"), unusableHeader, noSecret, tokenError("UnsupportedGrantType"), "refresh_token");
   return steps;
 };

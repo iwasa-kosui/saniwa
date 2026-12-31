@@ -198,6 +198,21 @@ export const mutants: readonly Mutation[] = [
     apply: (m) =>
       rewriteFnBody(m, "checkTokenRequest", (e) => (e.kind === "constraint" && e.constraint.id === "session/token-request/grant-type" ? constantTrue : e)),
   },
+  {
+    name: "ignoreUnusableHeader",
+    target: "tokenClientRead",
+    summary: "読み取れない Authorization ヘッダーを、ヘッダーが無いものとして扱う",
+    apply: (m) =>
+      rewriteFnBody(m, "presentedClientOf", (e) => {
+        if (e.kind !== "match") return e;
+        const absent = e.branches.find((b) => b.variant === "NoHeader");
+        return absent === undefined
+          ? e
+          : { ...e, branches: e.branches.map((b) => (b.variant === "UnusableHeader" ? { ...absent, variant: b.variant } : b)) };
+      }),
+  },
+  stub("acceptTwoAuthMethods", "tokenClientRead", "Authorization ヘッダーと本文の client_secret の併用を、invalid_request で拒否しない", "usesTwoMethods", () => constantFalse),
+  stub("acceptClientIdMismatch", "tokenClientRead", "ヘッダーと本文の client_id の食い違いを、invalid_request で拒否しない", "clientIdsDiffer", () => constantFalse),
   changeField("wrongMetadataIssuer", "metadataConsistent", "メタデータの issuer を、ID Token の iss と異なる値にする", "providerMetadata", "issuer", ServerUri.lit("https://op.example/token").expr),
   stub("acceptPlain", "unsupportedParametersRejected", "code_challenge_method が plain か無くても、リクエストを受け付ける", "challengeMethodSupported", () => constantTrue),
   stub("acceptNonOidc", "unsupportedParametersRejected", "scope に openid が無くても、リクエストを受け付ける", "includesOpenid", () => constantTrue),

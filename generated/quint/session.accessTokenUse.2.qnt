@@ -1109,6 +1109,7 @@ module session {
   // 制約 session/invariant/token-endpoint-responses: コードを交換できなければ、認証の失敗は HTTP 401 と invalid_client と Basic の WWW-Authenticate で、ほかは HTTP 400 と invalid_grant で返す。成功した応答は、アクセストークンの有効期間と、与えた scope を示す。どの応答もキャッシュさせない
   //   出典: rfc6749/token-error/invalid-client-401-must RFC 6749 5.2 (MUST)
   //   出典: rfc6749/token-error/invalid-client-401-may RFC 6749 5.2 (MAY)
+  //   出典: rfc6749/token-error/invalid-client-challenge RFC 6749 5.2 (MUST)
   //   出典: rfc9110/authentication/www-authenticate RFC 9110 11.6.1 (MUST)
   //   出典: rfc6749/token-error/status RFC 6749 5.2 (語なし)
   //   出典: rfc6749/token-response/no-store RFC 6749 5.1 (MUST)

@@ -59,10 +59,6 @@ export const notAppliedRequirements = [
     "Implicit Grant を使う web クライアントに限る要求で、RP が主体である。モデルにグラント種別が無いため適用しない。web クライアントのホスト名の localhost は、設計判断により制限しない。",
   ),
   notApplied(
-    rq.rfcSingleAuthMethod,
-    "RP が主体である。2つの方法を使うリクエストは、HTTP の層が形式の誤りとして規則に渡す想定であり、渡されれば checkTokenRequest が invalid_request で拒否する。HTTP の層は未実装で、DSL から設計し直す。",
-  ),
-  notApplied(
     rq.rfcUnauthenticatedClientId,
     "RP が主体である。モデルの交換は client_id を必ず持つ。",
   ),

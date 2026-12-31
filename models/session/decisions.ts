@@ -61,6 +61,10 @@ import {
   rfcRedirectErrorInform,
   rfcInvalidClient401Must,
   rfcInvalidClient401May,
+  rfcInvalidClientChallenge,
+  rfcInvalidClient,
+  rfcTokenInvalidRequest,
+  rfc9700PkceDowngrade,
   rfcTokenScope,
   discoveryRequestUriDefault,
   rfcPasswordBruteForce,
@@ -455,7 +459,7 @@ export const clientSecretBounds = defineDecision({
   id: "saniwa/client-secret/bounds",
   title: "client_secret は、43文字以上256文字以下の base64url の文字列とする",
   reason:
-    "256ビットの乱数を base64url にすると43文字になる。短い値を登録しても、提示した時点で形式の誤りになり、認証に使えない。長さは乱数であることを保証しないため、client_secret は純粋関数の外側で乱数から作る。この外側の層は未実装で、DSL から設計し直す。上限は、過大な入力を照合の前に拒否するために置く。",
+    "256ビットの乱数を base64url にすると43文字になる。形式に合わない client_secret を提示したトークンリクエストは、checkTokenRequest が invalid_client で拒否する。このため、短い値を登録しても認証に使えない。長さは乱数であることを保証しないため、client_secret は純粋関数の外側で乱数から作る。この外側の層は未実装で、DSL から設計し直す。上限は、過大な入力を照合の前に拒否するために置く。",
   relates: [rfcPasswordBruteForce, rfcCredentialGuessing],
 });
 
@@ -481,6 +485,14 @@ export const publicWithoutCredentials = defineDecision({
   reason:
     "公開クライアントが認証情報を付けたリクエストは invalid_client で拒否する。検証できない認証情報を無視して続けると、認証に成功したとクライアントに誤解させる。",
   relates: [rfcPublicAuthNotRelied],
+});
+
+export const unreadableClientCredentials = defineDecision({
+  id: "saniwa/client-auth/unreadable-credentials",
+  title: "読み取れないクライアントの認証情報は、クライアントの認証の失敗とする",
+  reason:
+    "saniwa は、値の無い Authorization ヘッダー、Basic 以外の方式、復号できない Basic、形式に合わない client_secret を持つトークンリクエストを、invalid_client で拒否する。認証を試みた事実を無視すると、公開クライアントが認証情報を付けたリクエストを受け付けてしまう。クライアントが認証を試みて失敗した場合であるため、400 の invalid_request ではなく 401 の invalid_client を返す。client_secret の長さと文字集合は saniwa の制約であり、形式に合わない値は、規格の上では登録と一致しない値である。",
+  relates: [rfcInvalidClient],
 });
 
 export const tokenOfCode = defineDecision({
@@ -652,15 +664,31 @@ export const invalidClientAlways401 = defineDecision({
   id: "saniwa/token-endpoint/invalid-client-401",
   title: "invalid_client には、認証の方法によらず HTTP 401 を返す",
   reason:
-    "401 が必須なのは Authorization ヘッダーで認証を試みたときだけで、ほかの方法では任意である。場合を分けず、いつも 401 と Basic の WWW-Authenticate を返す。",
-  relates: [rfcInvalidClient401Must, rfcInvalidClient401May],
+    "401 が必須なのは Authorization ヘッダーで認証を試みたときだけで、ほかの方法では任意である。場合を分けず、いつも 401 と Basic の WWW-Authenticate を返す。Basic 以外の方式で認証を試みたクライアントにも、saniwa は Basic の WWW-Authenticate だけを返す。この応答は、少なくとも1つの challenge を求める RFC 9110 を満たすが、クライアントが使った方式に合う WWW-Authenticate を求める RFC 6749 5.2 は満たさない。",
+  relates: [rfcInvalidClient401Must, rfcInvalidClient401May, rfcInvalidClientChallenge],
 });
 
 export const tokenRequestOrder = defineDecision({
   id: "saniwa/token-endpoint/check-order",
   title: "トークンリクエストは、形式、grant_type、クライアントの認証、code と redirect_uri の順に確かめる",
   reason:
-    "誤りが2つ以上あるとき、どのエラーを返すかを規格は定めない。コードについての情報は、クライアントを認証した後にだけ返す。",
+    "誤りが2つ以上あるとき、どのエラーを返すかを規格は定めない。2つの認証の方法の併用と、client_id の食い違いは、形式の誤りと一緒に、grant_type より先に確かめる。読み取れない認証情報はクライアントの認証の失敗であるため、grant_type の後に確かめる。コードについての情報は、クライアントを認証した後にだけ返す。",
+});
+
+export const malformedTokenParameters = defineDecision({
+  id: "saniwa/token-endpoint/malformed",
+  title: "トークンリクエストのパラメーターが形式に合わないか重複していれば、invalid_request で拒否する",
+  reason:
+    "HTTP のリクエストを読む側は、client_secret 以外のパラメーターを規則の型に変換できないか、同じ名前のパラメーターが2つ以上あれば、その事実を TokenParams.malformed で規則に渡す。形式に合わない値を、値が無いものとして渡さない。形式に合わない code_verifier を無いものとして渡すと、code_challenge の無い認可リクエストで発行したコードの交換で、code_verifier が付いていることを規則が検出できず、PKCE のダウングレードを拒否できないためである。形式に合わない client_secret は、認証の失敗として扱うため、bodySecret か header で渡す。",
+  relates: [rfcTokenInvalidRequest, rfc9700PkceDowngrade],
+});
+
+export const clientIdMismatch = defineDecision({
+  id: "saniwa/token-endpoint/client-id-mismatch",
+  title: "Authorization ヘッダーと本文の client_id が異なるトークンリクエストは、invalid_request で拒否する",
+  reason:
+    "ヘッダーと本文の client_id の食い違いを定めた文は、RFC 6749 に見当たらないため、saniwa が決めた。どのクライアントとして認証するかが決まらず、認証の成否より前の誤りであるため、400 の invalid_request を返す。同じ client_id なら受け付ける。",
+  relates: [rfcTokenInvalidRequest],
 });
 
 export const grantedScope = defineDecision({
@@ -869,6 +897,7 @@ export const decisions = [
   clientTypeFromAuthentication,
   registeredMethodOnly,
   publicWithoutCredentials,
+  unreadableClientCredentials,
   authenticateBeforeCode,
   issuedClientBeforeReplay,
   tokenOfCode,
@@ -893,6 +922,8 @@ export const decisions = [
   errorPageStatus,
   invalidClientAlways401,
   tokenRequestOrder,
+  malformedTokenParameters,
+  clientIdMismatch,
   grantedScope,
   metadataByRule,
   distinctEndpoints,
