@@ -19,6 +19,7 @@ import { evaluateExpr, evaluateFn, key, referenceExterns } from "../src/eval/eva
 import type { Value } from "../src/eval/eval.ts";
 import type { Expr, FnDef, Module } from "../src/ir/ir.ts";
 import { Ident } from "../src/ir/name.ts";
+import { maxAgeBoundary } from "./support/max-age-boundary.ts";
 import { responseScenarioOf } from "./support/response-scenario.ts";
 import { scenarioOf } from "./support/scenario.ts";
 import { adaptExterns, fromTypeScript, generatorOf, toTypeScript } from "./support/typescript.ts";
@@ -103,6 +104,12 @@ describe("TypeScript の生成物", () => {
 describe("操作の応答", () => {
   it.each(responseScenarioOf(model))("$label", ({ fn, args, expected }) => {
     expect(actual(runtime, generated, fn, args)).toBe(expected);
+  });
+});
+
+describe("86400秒を超える max_age", () => {
+  it("認証からの経過時間が max_age を超えたときだけ、認証を求める", () => {
+    expect(maxAgeBoundary.map((c) => actual(runtime, generated, c.fn, c.args))).toEqual(maxAgeBoundary.map((c) => key(c.expected)));
   });
 });
 
@@ -285,7 +292,8 @@ describe("制約つきの型", () => {
   it("URI、期間、バイト列、整数、ID の不正な値を拒否する", () => {
     for (const ok of ["https://client.example/callback", "com.example.app:/callback", "http://[::1]:80/a?b=%20#c"]) expect(session.RedirectUri.parse(ok).kind, ok).toBe("Ok");
     for (const bad of ["", "/callback", "1a:/x", "https://a/ b", "https://a/%zz", "https://あ/", 1, null]) expect(session.RedirectUri.parse(bad).kind, String(bad)).toBe("Err");
-    for (const bad of [-1, 86401, 0.5, Number.NaN, "1"]) expect(session.Duration.parse(bad).kind, String(bad)).toBe("Err");
+    for (const ok of [0, 86401, Number.MAX_SAFE_INTEGER]) expect(session.Duration.parse(ok).kind, String(ok)).toBe("Ok");
+    for (const bad of [-1, Number.MAX_SAFE_INTEGER + 1, 0.5, Number.NaN, "1"]) expect(session.Duration.parse(bad).kind, String(bad)).toBe("Err");
     expect(session.Digest.parse(new Uint8Array(31)).kind).toBe("Err");
     expect(session.Digest.parse(new Uint8Array(32)).kind).toBe("Ok");
     expect(runtime.Int.parse(Number.NaN).kind).toBe("Err");
@@ -308,6 +316,11 @@ describe("設定値の検証", () => {
     for (const bad of [0, 601, 86400]) expect(start({ codeLifetime: session.Duration.from(bad) }), String(bad)).toThrow("設定 codeLifetime が条件に反しています");
   });
 
+  it("ID Token の有効期間は、1秒以上86400秒以下だけを受け付ける", () => {
+    for (const ok of [1, 86400]) expect(start({ idTokenLifetime: session.Duration.from(ok) }), String(ok)).not.toThrow();
+    for (const bad of [0, 86401]) expect(start({ idTokenLifetime: session.Duration.from(bad) }), String(bad)).toThrow("設定 idTokenLifetime が条件に反しています");
+  });
+
   it("発行者とエンドポイントは、クエリなどを含まない https の URL だけを受け付ける", () => {
     const uri = session.ServerUri.from;
     const at = (changed: Partial<runtime.Fields<session.Endpoints>>) => ({ endpoints: session.Endpoints.of({ ...session.modelConfig.endpoints, ...changed }) });
@@ -316,7 +329,6 @@ describe("設定値の検証", () => {
     expect(start(at({ token: uri("https://api.example/token") }))).not.toThrow();
     expect(start(at({ token: uri("http://op.example/token") }))).toThrow("設定 endpoints が条件に反しています");
     expect(start(at({ token: session.modelConfig.endpoints.authorization }))).toThrow("設定 endpoints が条件に反しています");
-    expect(start({ idTokenLifetime: session.Duration.from(0) })).toThrow("設定 idTokenLifetime が条件に反しています");
   });
 
   it("登録時の規則に反するクライアントが1つでもあれば起動しない", () => {

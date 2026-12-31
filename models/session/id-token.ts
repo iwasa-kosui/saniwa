@@ -107,10 +107,10 @@ export const idTokenLifetimeAllowed = fn1(
     constraint(
       {
         id: "session/config/id-token-lifetime",
-        title: "ID Token の有効期間は、1秒以上とする",
+        title: "ID Token の有効期間は、1秒以上86400秒以下とする",
         basis: [byDecision(dec.idTokenLifetimeDecision), byDecision(dec.configChecked)],
       },
-      durationSeconds(lifetime).gt(int(0)),
+      durationSeconds(lifetime).gt(int(0)).and(durationSeconds(lifetime).le(int(86400))),
     ),
 );
 

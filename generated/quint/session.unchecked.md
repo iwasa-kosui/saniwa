@@ -77,7 +77,7 @@ Quint の検査は、次の抽象を前提にしている。抽象で置き換�
 - GrantTypeParam: 文字列型 (文字集合 ascii、長さ 256 以下、制約 session/grant-type/format の根拠 saniwa/parameter/bounds)を代表値 3 個 (grant_type_code、grant_type_empty、grant_type_refresh) に抽象。代表値以外の値と、型の制約 (長さ・文字集合・形式) の検査は範囲外。grant_type は3つの代表値だけを扱う。
 - MetadataValue: 文字列型 (文字集合 ascii、長さ 1 以上、長さ 64 以下、制約 session/metadata-value/format の根拠 saniwa/discovery/by-rule)を代表値 10 個 (metadata_query、metadata_public、metadata_rs256、metadata_client_secret_basic、metadata_client_secret_post、metadata_none、metadata_login、metadata_consent、metadata_select_account、metadata_create) に抽象。代表値以外の値と、型の制約 (長さ・文字集合・形式) の検査は範囲外。メタデータの値は、規則が返す値だけを扱う。
 - ServerUri: URI 型 (スキームの制限なし、制約 session/server-uri/absolute の根拠 saniwa/config/server-uris)を代表値 5 個 (server_issuer、server_authorize、server_token、server_userinfo、server_jwks) に抽象。代表値以外の値と、型の制約 (長さ・文字集合・形式) の検査は範囲外。発行者の識別子とエンドポイントは、既定の設定の値だけを扱う。設定の規則に反する値は、評価器の単体テストで確認する。
-- Duration: 期間型 (単位 seconds、制約 session/duration/range の根拠 saniwa/duration/range)を整数に抽象。単位の換算と値の範囲の検査は範囲外。期間の単位の換算と上限 (86400 秒) の検査は範囲外。モデルでは秒を論理時刻の目盛りとして扱う。
+- Duration: 期間型 (単位 seconds、制約 session/duration/range の根拠 saniwa/duration/range)を整数に抽象。単位の換算と値の範囲の検査は範囲外。期間の単位の換算と、整数の型の上限の検査は範囲外。モデルでは秒を論理時刻の目盛りとして扱う。
 
 ## 関数の抽象
 

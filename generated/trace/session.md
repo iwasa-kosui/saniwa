@@ -1,7 +1,7 @@
 # session: 規格の要求と制約の対応
 
 - 形式: saniwa-trace/3
-- ハッシュ: sha256:650044fe5710e80aa108e18c719f854ceb740f2533a5a52c1b7a01a0dbb67278
+- ハッシュ: sha256:239198aed7cb06a5a5ffb2c19e22549f8a6c66189719bfb631ab4b64576aea54
 - 要求 232 件、設計判断 103 件、制約 291 件、不変条件 43 件、変異 98 件
 - 引用は、原文を取得して照合した結果を quoteVerified に記録している
 
@@ -4096,7 +4096,7 @@
   - session/config/access-token-lifetime アクセストークンの有効期間は、1秒以上1時間以下とする
   - session/config/code-lifetime 認可コードの有効期間は、1秒以上10分以下とする
   - session/config/endpoints エンドポイントは互いに異なる https の URL で、クエリもフラグメントも userinfo も含まない
-  - session/config/id-token-lifetime ID Token の有効期間は、1秒以上とする
+  - session/config/id-token-lifetime ID Token の有効期間は、1秒以上86400秒以下とする
   - session/config/issuer 発行者の識別子は https の URL で、クエリもフラグメントも userinfo も含まない
   - session/config/registered-clients 登録時の規則に反するクライアントを、設定で受け付けない
 - 根拠にする不変条件:
@@ -4169,11 +4169,11 @@
 - 根拠にする不変条件:
   - なし
 
-### saniwa/duration/range: 期間の範囲を0秒から86400秒とする
+### saniwa/duration/range: 期間は0秒以上とし、上限は整数の型の範囲とする
 
-- 理由: max_age と有効期間の範囲を定める要求は取得したデータに無い。モデルでは期間を有限の秒数にするため、0秒以上86400秒以下 (1日) と決めた。
+- 理由: max_age の上限を定める文は、OpenID Connect Core 1.0 の確認した範囲に見つからなかった。saniwa は、期間の型に独自の上限を置かず、生成する4言語で共通の整数の型の上限 (2^53−1 秒) まで受け付ける。独自の上限を置くと、その上限を超える max_age を指定した正当な認可リクエストを、saniwa が受け付けられないためである。saniwa は、負の期間と、整数の型の範囲を超える期間を、型に合わない値として扱う。設定で渡す有効期間は現在時刻に足すため、saniwa は、設定ごとの規則で有効期間の上限を決める。
 - 根拠にする制約:
-  - session/duration/range 期間は0秒以上86400秒以下である
+  - session/duration/range 期間は、0秒以上 2^53−1 秒以下の整数である
 - 根拠にする不変条件:
   - なし
 
@@ -4218,10 +4218,10 @@
 
 ### saniwa/id-token/lifetime: ID Token の有効期間は、設定で渡し、既定を1時間とする
 
-- 理由: Core は exp の値を定めない。ID Token の有効期間は、クライアントとの間で認証の結果を受け渡すのに足りればよい。利用者のセッションの長さとは関係しない。0秒では受け取った時点で無効になるため、1秒以上とする。
+- 理由: Core は exp の値を定めない。ID Token の有効期間は、クライアントとの間で認証の結果を受け渡すのに足りればよい。利用者のセッションの長さとは関係しない。0秒では受け取った時点で無効になるため、1秒以上とする。saniwa は、有効期間を発行時刻に足して exp を作るため、86400秒 (1日) を上限とする。この上限は、規格に根拠が無い。
 - 関係する要求: oidc-core/id-token/exp
 - 根拠にする制約:
-  - session/config/id-token-lifetime ID Token の有効期間は、1秒以上とする
+  - session/config/id-token-lifetime ID Token の有効期間は、1秒以上86400秒以下とする
   - session/id-token/lifetime ID Token の有効期間を1時間とする
 - 根拠にする不変条件:
   - なし

@@ -51,9 +51,9 @@ export const AsciiBytes = $.bytesType<AsciiBytes>("AsciiBytes", {});
 export type Digest = $.Brand<Uint8Array, "Digest">;
 export const Digest = $.bytesType<Digest>("Digest", { length: 32 });
 
-/** session/duration/range: 期間は0秒以上86400秒以下である */
+/** session/duration/range: 期間は、0秒以上 2^53−1 秒以下の整数である */
 export type Duration = $.Brand<number, "Duration">;
-export const Duration = $.durationType<Duration>("Duration", { min: 0, max: 86400 });
+export const Duration = $.durationType<Duration>("Duration", { min: 0 });
 
 export type Prompt = "None" | "Login" | "Consent" | "SelectAccount" | "Create";
 export const Prompt = {
@@ -2057,8 +2057,8 @@ export const create = (externs: Externs, config: Config) => {
 
   /** 設定で渡す ID Token の有効期間が、許す範囲にあるか判定する */
   const idTokenLifetimeAllowed = (lifetime: Duration): boolean => {
-    // session/config/id-token-lifetime: ID Token の有効期間は、1秒以上とする
-    return $.seconds(lifetime) > $.int(0);
+    // session/config/id-token-lifetime: ID Token の有効期間は、1秒以上86400秒以下とする
+    return ($.seconds(lifetime) > $.int(0)) && ($.seconds(lifetime) <= $.int(86400));
   };
 
   /** 認証リクエストの nonce を、変えずに ID Token の nonce とする */
