@@ -1,6 +1,6 @@
 module session {
   // 検査範囲 promptSelectAccount: prompt=select_account。ログイン済みのアカウントを、そのリクエスト内で選択する。操作の途中のログアウトと取り消しを含む
-  // 対象: 不変条件 operationProgresses。到達確認 reachCancelled
+  // 対象: 不変条件 operationProgresses。到達確認 reachCancelled、reachLogoutMidway
   // 影響錐の縮約で除いた状態変数: tokens、events、issuances、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies
   type AccountId = str
   type BrowserId = str
@@ -961,4 +961,14 @@ module session {
   
   // 操作の取り消しでリクエストが失敗する
   val reachCancelled = (cancellations.size() > 0)
+  
+  // 操作待ちのリクエストで選択済みのアカウントが、どのブラウザの識別子にもログインしていない
+  val reachLogoutMidway = requests.keys().exists(request => match requests.get(request).state {
+    | RequestState_Pending(pending) => match pending.selected {
+        | Option_AccountId_Some(account) => browserIds.forall(browser => not(sessions.get(browser).keys().contains(account)))
+        | Option_AccountId_None => false
+      }
+    | RequestState_Issued(_) => false
+    | RequestState_Failed(_) => false
+  })
 }

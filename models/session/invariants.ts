@@ -1403,13 +1403,12 @@ export const reachTwoRequests = reach(
 export const reachCancelled = reach("reachCancelled", "操作の取り消しでリクエストが失敗する", cancellations.size().gt(int(0)));
 export const reachLogoutMidway = reach(
   "reachLogoutMidway",
-  "操作の途中のログアウトで、選択済みのアカウントがログインしていない操作待ちになる",
+  "操作待ちのリクエストで選択済みのアカウントが、どのブラウザの識別子にもログインしていない",
   requests.keys().exists("request", (rid) =>
     matchSum(requests.at(rid).get("state"), {
       Pending: arm("pending", (pending) =>
         matchOption(pending.get("selected"), {
-          Some: arm("account", (account) =>
-            events.exists("event", (event) => event.get("request").eq(rid).and(sessions.at(event.get("browser")).has(account).not()))),
+          Some: arm("account", (account) => browserIds.forall("browser", (browser) => sessions.at(browser).has(account).not())),
           None: () => bool(false),
         })),
       Issued: () => bool(false),

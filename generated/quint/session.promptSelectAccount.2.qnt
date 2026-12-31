@@ -1,6 +1,6 @@
 module session {
   // 検査範囲 promptSelectAccount: prompt=select_account。ログイン済みのアカウントを、そのリクエスト内で選択する。操作の途中のログアウトと取り消しを含む
-  // 対象: 不変条件 selectPromptHonored、consentRequired、sessionAtIssuance。到達確認 reachSelectAccount、reachLogoutMidway
+  // 対象: 不変条件 selectPromptHonored、consentRequired、sessionAtIssuance。到達確認 reachSelectAccount
   // 影響錐の縮約で除いた状態変数: tokens、cancellations、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies
   type AccountId = str
   type BrowserId = str
@@ -32,7 +32,7 @@ module session {
   type Started = { request: AuthRequest, code: Option_Code }
   type Decision = | Decision_NeedsOperation(Operation) | Decision_Ready(AccountId)
   type Authorization = | Authorization_Waiting(PendingState) | Authorization_Granted(Code) | Authorization_Rejected(Failure)
-  type Event = { kind: Operation, request: RequestId, browser: BrowserId, account: AccountId }
+  type Event = { kind: Operation, request: RequestId, account: AccountId }
   type Issuance = { request: RequestId, account: AccountId, authTime: int, sessionAt: Option_Int }
   type ApplicationType = | ApplicationType_Web | ApplicationType_Native
   type UriError = | UriError_Unparseable | UriError_PercentEncodedHost | UriError_NotLowercase | UriError_TrailingDotHost | UriError_MissingHost
@@ -635,9 +635,9 @@ module session {
   }
   
   // 操作の前後の差から、起きた操作の事実を検査用の履歴として作る。ログインの事実には、操作の前に max_age を超えた認証があったかも記録する
-  pure def eventsOf(request: RequestId, actor: BrowserId, presented: Option_RequestBindingId, before: AuthRequest, after: AuthRequest, session: (AccountId -> int), now: int): Set[Event] = match after.state {
+  pure def eventsOf(request: RequestId, presented: Option_RequestBindingId, before: AuthRequest, after: AuthRequest, session: (AccountId -> int), now: int): Set[Event] = match after.state {
     | RequestState_Pending(pending) => match pending.selected {
-        | Option_AccountId_Some(account) => pending.done.exclude(doneOf(before.state)).map(operation => { kind: operation, request: request, browser: actor, account: account })
+        | Option_AccountId_Some(account) => pending.done.exclude(doneOf(before.state)).map(operation => { kind: operation, request: request, account: account })
         | Option_AccountId_None => Set()
       }
     | RequestState_Issued(_) => Set()
@@ -757,7 +757,7 @@ module session {
           sessions' = sessions.put(actor, advance.context.session),
           consents' = advance.context.consents,
           accounts' = advance.context.accounts,
-          events' = events.union(eventsOf(rid, actor, presented, req, advance.request, if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), clock)),
+          events' = events.union(eventsOf(rid, presented, req, advance.request, if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), clock)),
           codes' = codes,
           clock' = clock,
           issuances' = issuances,
@@ -794,7 +794,7 @@ module session {
           sessions' = sessions.put(actor, advance.context.session),
           consents' = advance.context.consents,
           accounts' = advance.context.accounts,
-          events' = events.union(eventsOf(rid, actor, presented, req, advance.request, if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), clock)),
+          events' = events.union(eventsOf(rid, presented, req, advance.request, if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), clock)),
           codes' = codes,
           clock' = clock,
           issuances' = issuances,
@@ -831,7 +831,7 @@ module session {
           sessions' = sessions.put(actor, advance.context.session),
           consents' = advance.context.consents,
           accounts' = advance.context.accounts,
-          events' = events.union(eventsOf(rid, actor, presented, req, advance.request, if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), clock)),
+          events' = events.union(eventsOf(rid, presented, req, advance.request, if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), clock)),
           codes' = codes,
           clock' = clock,
           issuances' = issuances,
@@ -993,14 +993,4 @@ module session {
   
   // prompt=select_account でコードを発行できる
   val reachSelectAccount = issuances.exists(issuance => (requests.get(issuance.request).prompts == Set(Prompt_SelectAccount)))
-  
-  // 操作の途中のログアウトで、選択済みのアカウントがログインしていない操作待ちになる
-  val reachLogoutMidway = requests.keys().exists(request => match requests.get(request).state {
-    | RequestState_Pending(pending) => match pending.selected {
-        | Option_AccountId_Some(account) => events.exists(event => ((event.request == request) and not(sessions.get(event.browser).keys().contains(account))))
-        | Option_AccountId_None => false
-      }
-    | RequestState_Issued(_) => false
-    | RequestState_Failed(_) => false
-  })
 }

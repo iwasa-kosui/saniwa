@@ -6,7 +6,7 @@ import { constantFalse, constantTrue, replaceCalls, rewriteFnBody } from "../../
 import type { Mutation } from "../../src/mutate/mutate.ts";
 import { profileClaims } from "./claims.ts";
 import { supportedScopes } from "./parameters.ts";
-import { AccountId, AuthorizationRedirect, AuthorizationResponse, AuthorizationResult, BrowserId, ClientState, ErrorCode, ErrorPage, HeaderValue, LoginTarget, Nonce, Operation, PageReason, RedirectUri, Refusal, RequestBindingId, RequestSecret, Screen, ServerUri } from "./types.ts";
+import { AccountId, AuthorizationRedirect, AuthorizationResponse, AuthorizationResult, BrowserId, ClientId, ClientState, ErrorCode, ErrorPage, HeaderValue, LoginTarget, Nonce, Operation, PageReason, RedirectUri, Refusal, RequestBindingId, RequestSecret, Screen, ServerUri } from "./types.ts";
 
 const first = (args: readonly Expr[]): Expr => args[0] ?? constantFalse;
 
@@ -205,6 +205,7 @@ export const mutants: readonly Mutation[] = [
         return issued === undefined ? e : { ...e, fields: e.fields.map((f) => (f.name === "authTime" ? { ...f, value: issued.value } : f)) };
       }),
   },
+  changeField("reuseConsentOfOtherClient", "consentRequired", "どのクライアントのリクエストでも、クライアント c1 への同意があれば同意を求めない", "consentMissing", "client", ClientId.lit("c1").expr),
   stub("skipConsentCheck", "consentRequired", "既存の同意が無くても同意を求めない", "consentMissing", () => constantFalse),
   stub("skipLoginPrompt", "loginPromptHonored", "prompt=login でもリクエスト内の認証を求めない", "promptedLogin", () => constantFalse),
   {

@@ -619,7 +619,7 @@ module session {
   }
   
   // 操作の前後の差から、起きた操作の事実を検査用の履歴として作る。ログインの事実には、操作の前に max_age を超えた認証があったかも記録する
-  pure def eventsOf(request: RequestId, actor: BrowserId, presented: Option_RequestBindingId, before: AuthRequest, after: AuthRequest, session: (AccountId -> int), now: int): Set[Event] = match after.state {
+  pure def eventsOf(request: RequestId, presented: Option_RequestBindingId, before: AuthRequest, after: AuthRequest, session: (AccountId -> int), now: int): Set[Event] = match after.state {
     | RequestState_Pending(pending) => match pending.selected {
         | Option_AccountId_Some(account) => pending.done.exclude(doneOf(before.state)).map(operation => { kind: operation, request: request, account: account })
         | Option_AccountId_None => Set()
@@ -1052,7 +1052,7 @@ module session {
           sessions' = sessions.put(request.cookie, advance.context.session),
           consents' = advance.context.consents,
           accounts' = advance.context.accounts,
-          events' = events.union(eventsOf(request.request, request.cookie, request.requestCookie, req, advance.request, if (sessions.keys().contains(request.cookie)) sessions.get(request.cookie) else Map(), clock)),
+          events' = events.union(eventsOf(request.request, request.requestCookie, req, advance.request, if (sessions.keys().contains(request.cookie)) sessions.get(request.cookie) else Map(), clock)),
           browserTabs' = browserTabs.put(tab, TabState_Awaiting(response)),
           codes' = codes,
           clock' = clock,
@@ -1146,7 +1146,7 @@ module session {
           sessions' = sessions.put(request.cookie, advance.context.session),
           consents' = advance.context.consents,
           accounts' = advance.context.accounts,
-          events' = events.union(eventsOf(request.request, request.cookie, request.requestCookie, req, advance.request, if (sessions.keys().contains(request.cookie)) sessions.get(request.cookie) else Map(), clock)),
+          events' = events.union(eventsOf(request.request, request.requestCookie, req, advance.request, if (sessions.keys().contains(request.cookie)) sessions.get(request.cookie) else Map(), clock)),
           browserTabs' = browserTabs.put(tab, TabState_Awaiting(response)),
           codes' = codes,
           clock' = clock,

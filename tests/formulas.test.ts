@@ -67,7 +67,7 @@ const requestOf = (fields: {
   });
 
 const eventOf = (kind: string, request: string, account: string, replacedExpired = false): Value =>
-  record({ kind: tag(kind), request, browser: "b1", presented: some("h1"), account, replacedExpired });
+  record({ kind: tag(kind), request, presented: some("h1"), account, replacedExpired });
 
 const issuanceOf = (request: string, account: string, authTime: number, at: number, authenticatedAt: Value = none, browser = "b1"): Value =>
   record({ request, browser, presented: some("h1"), account, code: "k1", authTime, at, sessionAt: some(authTime), authenticatedAt });
@@ -346,5 +346,26 @@ describe("不変条件 injectionPrevented", () => {
 
   it("2つのリクエストの code_challenge が同じなら、発行を操作したブラウザが異なっても成立する", () => {
     expect(holds("injectionPrevented", world("b1", "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"))).toBe(true);
+  });
+});
+
+describe("到達確認 reachLogoutMidway", () => {
+  const pending = (selected: Value): Value => withPayload("Pending", record({ selected, done: set(), authenticated: none }));
+  const world = (state: Value, sessions: Value): World => ({ requests: map(["q1", requestOf({ state })]), sessions });
+  const loggedOut = map(["b1", map()], ["b2", map()]);
+
+  it("操作待ちのリクエストで選択済みのアカウントが、どのブラウザにもログインしていなければ到達とする", () => {
+    expect(holds("reachLogoutMidway", world(pending(some("a1")), loggedOut))).toBe(true);
+    expect(holds("reachLogoutMidway", world(pending(some("a1")), map(["b1", map(["a2", 0])], ["b2", map()])))).toBe(true);
+  });
+
+  it("選択済みのアカウントが、どれか1つのブラウザにログインしていれば到達としない", () => {
+    expect(holds("reachLogoutMidway", world(pending(some("a1")), map(["b1", map(["a1", 0])], ["b2", map()])))).toBe(false);
+    expect(holds("reachLogoutMidway", world(pending(some("a1")), map(["b1", map()], ["b2", map(["a1", 0])])))).toBe(false);
+  });
+
+  it("アカウントを選択していないリクエストと、操作待ちではないリクエストは到達としない", () => {
+    expect(holds("reachLogoutMidway", world(pending(none), loggedOut))).toBe(false);
+    expect(holds("reachLogoutMidway", world(withPayload("Issued", "k1"), loggedOut))).toBe(false);
   });
 });
