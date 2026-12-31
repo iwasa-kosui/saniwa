@@ -20,7 +20,7 @@ export type Lowered = {
   readonly stateVars: readonly Ident[];
   readonly operations: readonly Ident[];
   readonly environment: readonly Ident[];
-  // 環境のアクションだけが変える状態変数。標準の実行層が、操作のたびに時計などから与える
+  // 環境のアクションだけが変える状態変数。外側の層が、操作のたびに時計などから与える
   readonly environmentVars: readonly Ident[];
   // 操作ごとの、実装が乱数で作る入力
   readonly generatedInputs: ReadonlyMap<Ident, readonly Param[]>;

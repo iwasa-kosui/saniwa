@@ -6,7 +6,7 @@ import { addressClaims, claimNames, emailClaims, phoneClaims, profileClaims } fr
 import * as dec from "./decisions.ts";
 import { badRequestStatus, noStore, successStatus, unauthorizedStatus } from "./http.ts";
 import * as rq from "./requirements.ts";
-import { tokenIdOf } from "./secrets.ts";
+import { tokenIdOf } from "./confidential-values.ts";
 import { BearerError, BearerErrorResponse, BearerParams, ClaimName, Duration, HeaderValue, ScopeToken, Token, TokenId, UserInfo } from "./types.ts";
 
 const param = <A>(name: string, t: T<A>): P<A> => [name, t];
@@ -183,5 +183,5 @@ export const accessTokenLifetimeAllowed = fn1(
 );
 
 export const userInfoFns = [tokenActive, tokenFresh, releasedClaims, checkBearerRequest, userInfo, bearerErrorResponse, accessTokenLifetimeAllowed] as const;
-/** HTTP のプラグインが呼ぶ規則 */
+/** HTTP の層が呼ぶ規則。HTTP の層は未実装で、DSL から設計し直す */
 export const userInfoPublicFns = [checkBearerRequest, userInfo, bearerErrorResponse] as const;

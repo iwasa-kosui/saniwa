@@ -91,7 +91,7 @@ export const ClientSecret = defineString("ClientSecret", {
     id: "session/client-secret/format",
     title: "client_secret は43文字以上256文字以下の base64url の文字列である",
     basis: [
-      partial(rfcPasswordBruteForce, "256ビットの乱数から作れる長さを求める。乱数で作ることは、標準のプラグインが行う。"),
+      partial(rfcPasswordBruteForce, "256ビットの乱数から作れる長さを求める。乱数で作る処理は純粋関数の外側に置く。この外側の層は未実装で、DSL から設計し直す。"),
       byDecision(clientSecretBounds),
       byDecision(unguessableSecrets),
     ],
@@ -106,7 +106,7 @@ const issuedSecret = (id: string, title: string) => ({
     id,
     title,
     basis: [
-      partial(rfcCredentialGuessing, "256ビットの乱数を表せる長さと文字集合だけを扱う。乱数で作ることは、標準のプラグインが行う。"),
+      partial(rfcCredentialGuessing, "256ビットの乱数を表せる長さと文字集合だけを扱う。乱数で作る処理は純粋関数の外側に置く。この外側の層は未実装で、DSL から設計し直す。"),
       byDecision(unguessableSecrets),
     ] as const,
   },

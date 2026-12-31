@@ -49,7 +49,7 @@ import {
   startRequest,
   verifierMatches,
 } from "./rules.ts";
-import { codeIdOf, tokenIdOf } from "./secrets.ts";
+import { codeIdOf, tokenIdOf } from "./confidential-values.ts";
 import {
   AccessToken,
   AccountId,

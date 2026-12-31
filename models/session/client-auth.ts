@@ -3,7 +3,7 @@ import type { FnSpec, P, T } from "../../src/dsl/core.ts";
 import * as dec from "./decisions.ts";
 import { registeredClients } from "./redirect-uri.ts";
 import * as rq from "./requirements.ts";
-import { secretDigestOf } from "./secrets.ts";
+import { secretDigestOf } from "./confidential-values.ts";
 import { ClientAuthentication, ClientCredentials, ClientId, OpSettings, PkceRequirement } from "./types.ts";
 
 const param = <A>(name: string, t: T<A>): P<A> => [name, t];

@@ -50,17 +50,17 @@ export const unaddressedRequirements = [
   unaddressed(
     rq.rfcCredentialProbability,
     "制約と不変条件",
-    "認可コードとアクセストークンは、標準のプラグインが暗号用の乱数から256ビットで作る。モデルに確率が無いため、制約も不変条件も無い。",
+    "認可コードとアクセストークンは、暗号用の乱数から256ビットで作る要求である。乱数の生成は純粋関数の外側に置く。外側の層は未実装で、DSL から設計し直すため、この要求は確認していない。モデルに確率が無いため、制約も不変条件も無い。",
   ),
   unaddressed(
     rq.rfcAccessTokenUnguessable,
     "制約と不変条件",
-    "アクセストークンは、標準のプラグインが暗号用の乱数から256ビットで作る。攻撃者のアクションは、知っている値だけを使い、推測は扱わない。",
+    "アクセストークンは、暗号用の乱数から256ビットで作る要求である。乱数の生成は純粋関数の外側に置く。外側の層は未実装で、DSL から設計し直すため、この要求は確認していない。攻撃者のアクションは、知っている値だけを使い、推測は扱わない。",
   ),
   unaddressed(
     rq.bearerUnguessable,
     "制約と不変条件",
-    "アクセストークンは、標準のプラグインが暗号用の乱数から256ビットで作る。攻撃者のアクションは、知っている値だけを使い、推測は扱わない。",
+    "アクセストークンは、暗号用の乱数から256ビットで作る要求である。乱数の生成は純粋関数の外側に置く。外側の層は未実装で、DSL から設計し直すため、この要求は確認していない。攻撃者のアクションは、知っている値だけを使い、推測は扱わない。",
   ),
   unaddressed(
     rq.rfcAccessTokenConfidential,
@@ -75,17 +75,17 @@ export const unaddressedRequirements = [
   unaddressed(
     rq.coreUserInfoMethods,
     "制約と不変条件",
-    "HTTP のメソッドはモデルに無い。HTTP のプラグインが GET と POST を受け付け、プラグインの試験で確認する。",
+    "HTTP のメソッドはモデルに無い。GET と POST を受け付けることは、HTTP の層の要求である。外側の層は未実装で、DSL から設計し直すため、この要求は確認していない。",
   ),
   unaddressed(
     rq.coreUserInfoBearer,
     "制約と不変条件",
-    "HTTP のヘッダーはモデルに無い。HTTP のプラグインが Bearer のアクセストークンを読み取り、プラグインの試験で確認する。",
+    "HTTP のヘッダーはモデルに無い。Bearer のアクセストークンを読み取ることは、HTTP の層の要求である。外側の層は未実装で、DSL から設計し直すため、この要求は確認していない。",
   ),
   unaddressed(
     rq.coreUserInfoJson,
     "制約と不変条件",
-    "応答の本文の形式はモデルに無い。HTTP のプラグインが application/json で返し、プラグインの試験で確認する。",
+    "応答の本文の形式はモデルに無い。application/json で返すことは、HTTP の層の要求である。外側の層は未実装で、DSL から設計し直すため、この要求は確認していない。",
   ),
   unaddressed(
     rq.rfc8252SharedSecretPublic,
@@ -115,32 +115,32 @@ export const unaddressedRequirements = [
   unaddressed(
     rq.coreIdTokenSigned,
     "制約と不変条件",
-    "署名はプラグインが行う。モデルは ID Token の内容までを扱い、署名した文字列を持たないため、制約も不変条件も無い。",
+    "署名は純粋関数の外側の要求である。モデルは ID Token の内容までを扱い、署名した文字列を持たないため、制約も不変条件も無い。外側の層は未実装で、DSL から設計し直すため、この要求は確認していない。",
   ),
   unaddressed(
     rq.coreIdTokenRs256,
     "制約と不変条件",
-    "メタデータに載せる署名のアルゴリズムは RS256 とする (signingAlgorithms)。実際の署名はプラグインが行うため、署名の方法についての制約も不変条件も無い。署名は、プラグインの試験で公開鍵を使って検証する。",
+    "メタデータに載せる署名のアルゴリズムは RS256 とする (signingAlgorithms)。実際の署名は純粋関数の外側の要求であるため、署名の方法についての制約も不変条件も無い。署名を公開鍵で検証することは確認していない。外側の層は未実装で、DSL から設計し直す。",
   ),
   unaddressed(
     rq.rfcParameterEmpty,
     "不変条件",
-    "response_type と scope は、空の値を無いものとして扱う (parameterError)。ほかのパラメーターの空の値は、HTTP のプラグインが規則に渡す前に除く。パラメーター全体について空の値を検査する不変条件は無い。",
+    "response_type と scope は、空の値を無いものとして扱う (parameterError)。ほかのパラメーターの空の値を規則に渡す前に除くことは、HTTP の層の要求である。外側の層は未実装で、DSL から設計し直すため、この要求は確認していない。パラメーター全体について空の値を検査する不変条件は無い。",
   ),
   unaddressed(
     rq.coreTokenResponseIdToken,
     "制約と不変条件",
-    "ID Token の内容は交換の規則が必ず作り、トークンに持たせる。署名した文字列を id_token として応答に含めることは、HTTP のプラグインが行うため、制約も不変条件も無い。",
+    "ID Token の内容は交換の規則が必ず作り、トークンに持たせる。署名した文字列を id_token として応答に含めることは、HTTP の層の要求であるため、制約も不変条件も無い。外側の層は未実装で、DSL から設計し直すため、この要求は確認していない。",
   ),
   unaddressed(
     rq.coreAuthorizationGetPost,
     "制約と不変条件",
-    "HTTP のメソッドはモデルに無い。HTTP のプラグインが GET と POST を受け付け、試験で確認する。",
+    "HTTP のメソッドはモデルに無い。GET と POST を受け付けることは、HTTP の層の要求である。外側の層は未実装で、DSL から設計し直すため、この要求は確認していない。",
   ),
   unaddressed(
     rq.rfcRedirectQueryRetained,
     "制約と不変条件",
-    "規則は、登録と一致した redirect_uri をそのまま宛先として返す。応答のパラメーターをクエリに加える処理は HTTP のプラグインが行うため、制約も不変条件も無い。",
+    "規則は、登録と一致した redirect_uri をそのまま宛先として返す。応答のパラメーターをクエリに加える処理は HTTP の層の要求であるため、制約も不変条件も無い。外側の層は未実装で、DSL から設計し直すため、この要求は確認していない。",
   ),
   unaddressed(
     rq.discoveryAuthorizationHttps,
@@ -165,12 +165,12 @@ export const unaddressedRequirements = [
   unaddressed(
     rq.discoveryJwksNoPrivate,
     "制約と不変条件",
-    "鍵はプラグインが持ち、モデルに無い。公開する JWK Set の内容は、プラグインの試験で確認する。",
+    "鍵は純粋関数の外側に置くため、モデルに無い。公開する JWK Set の内容は確認していない。外側の層は未実装で、DSL から設計し直す。",
   ),
   unaddressed(
     rq.discoveryJson,
     "制約と不変条件",
-    "メタデータの内容は規則 (providerMetadata) が決める。JSON への書き出しと Content-Type は HTTP のプラグインが行うため、制約も不変条件も無い。",
+    "メタデータの内容は規則 (providerMetadata) が決める。JSON への書き出しと Content-Type は HTTP の層の要求であるため、制約も不変条件も無い。外側の層は未実装で、DSL から設計し直すため、この要求は確認していない。",
   ),
   unaddressed(
     rq.rfc9207IssUrl,

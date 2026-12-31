@@ -60,7 +60,7 @@ export const notAppliedRequirements = [
   ),
   notApplied(
     rq.rfcSingleAuthMethod,
-    "RP が主体である。2つの方法を使うリクエストは、HTTP のプラグインが形式の誤りとして規則に渡し、checkTokenRequest が invalid_request で拒否する。",
+    "RP が主体である。2つの方法を使うリクエストは、HTTP の層が形式の誤りとして規則に渡す想定であり、渡されれば checkTokenRequest が invalid_request で拒否する。HTTP の層は未実装で、DSL から設計し直す。",
   ),
   notApplied(
     rq.rfcUnauthenticatedClientId,
@@ -80,11 +80,11 @@ export const notAppliedRequirements = [
   ),
   notApplied(
     rq.coreUserInfoCors,
-    "モデルにブラウザの HTTP の処理が無いため、制約が無い。HTTP のプラグインが、UserInfo の応答に Access-Control-Allow-Origin を付け、プラグインの試験で確認する。",
+    "モデルにブラウザの HTTP の処理が無いため、制約が無い。UserInfo の応答に Access-Control-Allow-Origin を付けることは、HTTP の層の要求である。外側の層は未実装で、DSL から設計し直すため、この要求は確認していない。",
   ),
   notApplied(
     rq.coreUserInfoOmit,
-    "モデルにクレームの値が無いため、制約が無い。HTTP のプラグインが、値の無いクレームを応答から除き、プラグインの試験で確認する。",
+    "モデルにクレームの値が無いため、制約が無い。値の無いクレームを応答から除くことは、HTTP の層の要求である。外側の層は未実装で、DSL から設計し直すため、この要求は確認していない。",
   ),
   notApplied(
     rq.rfcGrantTypeCode,

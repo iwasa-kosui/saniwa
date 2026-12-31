@@ -1,6 +1,3 @@
-[workspace]
-members = ["standard"]
-
 [package]
 name = "saniwa-session"
 version = "0.1.0"

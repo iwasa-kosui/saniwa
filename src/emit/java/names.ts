@@ -5,11 +5,6 @@ const width = 120;
 export const rootPackage = "saniwa";
 export const runtimePackage = `${rootPackage}.runtime`;
 export const standardPackage = `${rootPackage}.std`;
-export const jsonPackage = `${rootPackage}.json`;
-export const storagePackage = `${rootPackage}.storage`;
-export const josePackage = `${rootPackage}.jose`;
-export const httpPackage = `${rootPackage}.http`;
-export const openidPackage = `${rootPackage}.openid`;
 
 export const keywords: ReadonlySet<string> = new Set([
   "abstract", "assert", "boolean", "break", "byte", "case", "catch", "char", "class", "const", "continue", "default", "do",
@@ -35,16 +30,8 @@ const packages = {
   ValueMap: runtimePackage,
   ValueSet: runtimePackage,
   StandardFunctions: standardPackage,
-  Json: jsonPackage,
-  Codec: storagePackage,
-  EntryDb: storagePackage,
-  MapTable: storagePackage,
-  SetTable: storagePackage,
-  StoredValueException: storagePackage,
-  InstantSource: "java.time",
   Map: "java.util",
   Objects: "java.util",
-  ReentrantLock: "java.util.concurrent.locks",
   BiFunction: "java.util.function",
   Function: "java.util.function",
   Supplier: "java.util.function",

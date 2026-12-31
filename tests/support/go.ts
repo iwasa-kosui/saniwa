@@ -107,46 +107,17 @@ ${d.fields.map((f) => `		"${f.name}": ${codec("encode", f.ty)}(x.${exported(f.na
   }
 };
 
-const rowsDB = `// 1つずつ実行する、メモリ上の保存先。キーは表の名前とキー
-type rowsDB map[[2]string]string
-
-func (d rowsDB) Transaction(_ context.Context, run func(entries.EntryTx) error) error { return run(d) }
-func (d rowsDB) Read(_ context.Context, table, key string) (string, bool, error) {
-	text, found := d[[2]string{table, key}]
-	return text, found, nil
-}
-func (d rowsDB) ReadAll(_ context.Context, table string) (rows []entries.Row, err error) {
-	for at, text := range d {
-		if at[0] == table {
-			rows = append(rows, entries.Row{Key: at[1], Value: text})
-		}
-	}
-	return rows, nil
-}
-func (d rowsDB) Write(_ context.Context, table, key, text string) error {
-	d[[2]string{table, key}] = text
-	return nil
-}
-func (d rowsDB) Remove(_ context.Context, table, key string) error {
-	delete(d, [2]string{table, key})
-	return nil
-}
-`;
-
-export type HarnessPlan = { readonly model: Module; readonly functions: readonly string[]; readonly configurable: readonly string[]; readonly stateType?: string };
+export type HarnessPlan = { readonly model: Module; readonly functions: readonly string[]; readonly configurable: readonly string[] };
 
 // 宣言した型の制約を確かめる要求の名前と、定数の値を取り出す要求の名前
 export const parseRequest = (type: string): string => `parse ${type}`;
 export const constRequest = (name: string): string => `const ${name}`;
-// 状態を保存して、表の名前、キー、値を順に並べた列を返す要求と、その逆の要求
-export const storeRequest = "store";
-export const loadRequest = "load";
 export const externRequest = (name: string): string => `extern ${name}`;
 
 const isScalar = (d: TypeDecl): boolean => ["id", "string", "uri", "bytes", "duration"].includes(d.kind);
 
 // 標準入力の要求に1行ずつ答えるプログラム。外部関数には、生成した標準の実装を使う
-export const harnessSource = ({ model, functions, configurable, stateType }: HarnessPlan, declared: string): string => {
+export const harnessSource = ({ model, functions, configurable }: HarnessPlan, declared: string): string => {
   const types = model.types.filter((d) => declared.includes(`\ntype ${d.name} `));
   const fixed = model.consts.filter((c) => c.role === "fixed" && (configurable.includes(c.name) || declared.includes(`\nvar ${c.name} `)));
   const call = (request: string, target: string, params: readonly Param[], returns: Ty): string => `	"${request}": func(args []any) func() any {
@@ -172,43 +143,16 @@ ${params.map((p, i) => `		a${i} := ${codec("decode", p.ty)}(args[${i}])`).join("
     `	"${constRequest(c.name)}": func([]any) func() any {
 		return func() any { return ${codec("encode", c.ty)}(${configurable.includes(c.name) ? `session.ModelConfig().${exported(c.name)}` : `session.${exported(c.name)}()`}) }
 	},`);
-  const stored = stateType === undefined ? [] : [`	"${storeRequest}": func(args []any) func() any {
-		state := decode${stateType}(args[0])
-		return func() any {
-			db := rowsDB{}
-			value.Must(true, storage.Seed(context.Background(), storage.NewStore(db, state.Settings), func(session.${stateType}) session.${stateType} { return state }))
-			items := []any{}
-			for at, text := range db {
-				items = append(items, at[0], at[1], text)
-			}
-			return map[string]any{"list": items}
-		}
-	},
-	"${loadRequest}": func(args []any) func() any {
-		db := rowsDB{}
-		items := itemsOf(args[0], "list")
-		for i := 0; i < len(items); i += 3 {
-			db[[2]string{items[i].(string), items[i+1].(string)}] = items[i+2].(string)
-		}
-		settings := decodeOpSettings(args[1])
-		return func() (loaded any) {
-			value.Must(true, storage.NewStore(db, settings).Update(context.Background(), func(state session.${stateType}) (session.${stateType}, bool) {
-				loaded = encode${stateType}(state)
-				return state, false
-			}))
-			return loaded
-		}
-	},`];
   return `package main
 
 import (
-	"bufio"${stateType === undefined ? "" : '\n	"context"'}
+	"bufio"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"os"
 
-${stateType === undefined ? "" : `	"${goModule}/entries"\n	"${goModule}/storage"\n`}	"${goModule}/session"${standard ? `\n	"${goModule}/standard"` : ""}
+	"${goModule}/session"${standard ? `\n	"${goModule}/standard"` : ""}
 	"${goModule}/value"
 )
 
@@ -346,14 +290,13 @@ func encodeResult[T, E any](item func(T) any, failure func(E) any) func(value.Re
 }
 
 ${types.map(typeCodec).join("")}
-${stateType === undefined ? "" : rowsDB}
 var externs = ${standard ? "standard.Externs{}" : "struct{}{}"}
 
 var provider = value.Must(session.New(externs, session.ModelConfig()))
 
 // 引数の復号の失敗は、規則の失敗と区別して、プログラムごと止める
 var requests = map[string]func(args []any) func() any{
-${[...calls, ...externCalls, ...parses, ...constants, ...stored].join("\n")}
+${[...calls, ...externCalls, ...parses, ...constants].join("\n")}
 }
 
 func answer(run func() any) (response map[string]any) {

@@ -5,13 +5,14 @@ import { pathToFileURL } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
 import * as session from "../generated/typescript/session.ts";
 import * as runtime from "../generated/typescript/runtime.ts";
+import { standardExterns } from "../generated/typescript/standard.ts";
+import * as std from "../generated/typescript/std.ts";
 import { sessionModule } from "../models/session/index.ts";
 import { mutants } from "../models/session/mutants.ts";
 import { describeConstraintViolation } from "../src/check/check.ts";
 import { genImplementation, implementations } from "../src/cli/implementations.ts";
 import { implementationOptions } from "../src/cli/options.ts";
-import { checkOutDir, typescriptDir, typescriptEntries, typescriptPlugins, typescriptRuntime, typescriptSqlite, typescriptStd } from "../src/cli/paths.ts";
-import { pluginSource } from "../src/cli/implementations.ts";
+import { checkOutDir, typescriptDir, typescriptRuntime, typescriptStd } from "../src/cli/paths.ts";
 import { lowerActions } from "../src/emit/implementation/lower.ts";
 import { emitTypeScript } from "../src/emit/typescript/emit.ts";
 import { evaluateExpr, evaluateFn, key, referenceExterns } from "../src/eval/eval.ts";
@@ -80,13 +81,9 @@ describe("TypeScript の生成物", () => {
   it("コミット済みの generated/typescript と一致する", () => {
     expect(fs.readFileSync(path.join(typescriptDir, "session.ts"), "utf8")).toBe(source);
     expect(fs.readFileSync(path.join(typescriptDir, "runtime.ts"), "utf8")).toBe(fs.readFileSync(typescriptRuntime, "utf8"));
-    expect(fs.readdirSync(typescriptDir).sort()).toEqual(["entries.ts", "http.ts", "jose.ts", "node.ts", "runtime.ts", "session.ts", "sqlite.ts", "standard.ts", "std.ts", "storage.ts"]);
+    expect(fs.readdirSync(typescriptDir).sort()).toEqual(["runtime.ts", "session.ts", "standard.ts", "std.ts"]);
     expect(fs.readFileSync(path.join(typescriptDir, "standard.ts"), "utf8")).toBe(output.value.standard);
     expect(fs.readFileSync(path.join(typescriptDir, "std.ts"), "utf8")).toBe(fs.readFileSync(typescriptStd, "utf8"));
-    expect(fs.readFileSync(path.join(typescriptDir, "entries.ts"), "utf8")).toBe(fs.readFileSync(typescriptEntries, "utf8"));
-    expect(fs.readFileSync(path.join(typescriptDir, "sqlite.ts"), "utf8")).toBe(fs.readFileSync(typescriptSqlite, "utf8"));
-    expect(fs.readFileSync(path.join(typescriptDir, "storage.ts"), "utf8")).toBe(output.value.storage);
-    for (const file of typescriptPlugins) expect(fs.readFileSync(path.join(typescriptDir, path.basename(file)), "utf8")).toBe(pluginSource(file));
   });
 
   it("検査用の履歴だけに使う関数を除き、すべての関数を含む", () => {
@@ -218,6 +215,50 @@ describe("値の等価性", () => {
     expect(() => ValueMap.of(["a", 1], ["a", 2])).toThrow("重複");
     expect(() => ValueMap.of(["a", 1]).get("b")).toThrow("キーがありません");
     expect(() => int(0.5)).toThrow(RangeError);
+  });
+});
+
+describe("外部関数の標準の実装", () => {
+  const verifier = session.CodeVerifier.from("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk");
+  const challenge = session.CodeChallenge.from("E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"); // RFC 7636 Appendix B
+
+  it("S256 を、RFC 7636 の例と同じ値に計算する", () => {
+    expect(session.create(standardExterns, session.modelConfig).s256Challenge(verifier)).toBe(challenge);
+    expect(() => std.asciiBytes("あ")).toThrow("ASCII");
+  });
+
+  it("URI の解釈が、契約のテストベクターとすべて一致する", () => {
+    const file: { readonly vectors: readonly { readonly input: string; readonly ok?: Readonly<Record<string, string | boolean | null>>; readonly error?: string }[] } =
+      JSON.parse(fs.readFileSync(path.join(import.meta.dirname, "vectors", "uri-interpretation.json"), "utf8"));
+    const plain = (v: unknown): unknown => (typeof v === "object" && v !== null && "kind" in v ? ("value" in v ? v.value : null) : v);
+    for (const { input, ok, error } of file.vectors) {
+      const r = standardExterns.interpretUri(input as session.RedirectUri);
+      expect(r.kind === "Ok" ? { ok: Object.fromEntries(Object.entries(r.value).map(([k, v]) => [k, plain(v)])) } : { error: r.value }, input).toEqual(ok === undefined ? { error } : { ok });
+    }
+    expect(file.vectors.length).toBeGreaterThan(100);
+  });
+});
+
+describe("対になっていないサロゲート", () => {
+  it("対になっていないサロゲートを含む識別子を作れない", () => {
+    expect(session.AccountId.from("絵文字😀")).toBe("絵文字😀");
+    for (const text of ["\ud83d", "a\ude00", "\ude00\ud83d"]) expect(() => session.AccountId.from(text)).toThrow("サロゲート");
+  });
+});
+
+describe("一部だけを読み込んだ集合と Map", () => {
+  it("読み込んでいない要素と全体の参照を、無いと答えずに失敗にする", () => {
+    const $ = runtime;
+    const set = $.ValueSet.partial("t", ["a"], ["b"]);
+    expect([set.has("a"), set.has("b")]).toEqual([true, false]);
+    for (const f of [() => set.has("c"), () => set.size, () => [...set], () => set.filter(() => true), () => set.some(() => true), () => $.equals(set, set)]) {
+      expect(f).toThrow($.NotLoaded);
+    }
+    expect(set.union($.ValueSet.of("b", "c")).has("c")).toBe(true);
+    expect(set.exclude($.ValueSet.of("a", "c")).has("c")).toBe(false);
+    const map = $.ValueMap.partial("t", [["a", 1]], ["b"]);
+    expect([map.get("a"), map.has("b"), map.keys().has("b"), map.put("c", 3).get("c")]).toEqual([1, false, false, 3]);
+    for (const f of [() => map.get("c"), () => map.keys().has("c"), () => map.size, () => [...map], () => [...map.keys()]]) expect(f).toThrow($.NotLoaded);
   });
 });
 

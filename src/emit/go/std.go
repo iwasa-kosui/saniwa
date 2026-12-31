@@ -1,14 +1,12 @@
-// Package std は、標準プラグインの部品である。Go の標準ライブラリだけを使う。
+// Package std は、外部関数の標準の部品である。Go の標準ライブラリだけを使う。
 package std
 
 import (
-	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
 	"regexp"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/iwasa-kosui/saniwa/generated/go/value"
 )
@@ -34,18 +32,6 @@ func Base64URL(input []byte) string { return base64.RawURLEncoding.EncodeToStrin
 
 // Digest は、秘密の値の代わりに保存する、SHA-256 のダイジェストを計算する。
 func Digest(text string) string { return Base64URL(SHA256(ASCIIBytes(text))) }
-
-// RandomID は、暗号用の乱数から、256ビットの識別子を作る。
-func RandomID() string {
-	random := make([]byte, 32)
-	if _, err := rand.Read(random); err != nil {
-		panic(err)
-	}
-	return Base64URL(random)
-}
-
-// SystemClock は、Unix 時刻の秒を返す。
-func SystemClock() value.Int { return value.IntOf(time.Now().Unix()) }
 
 // URIParts は、URI を元の文字列のまま分けた部品である。
 type URIParts struct {

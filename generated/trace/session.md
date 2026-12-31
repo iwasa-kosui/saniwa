@@ -1,7 +1,7 @@
 # session: 規格の要求と制約の対応
 
 - 形式: saniwa-trace/3
-- ハッシュ: sha256:43cc6438645fcec996358739c5106b523650a1d8f1581186c08a433637325242
+- ハッシュ: sha256:4b7fd752a37309d963a6e76926b4cb8929ce67740efd285323256fc9177828c9
 - 要求 227 件、設計判断 85 件、制約 256 件、不変条件 32 件、変異 64 件
 - 引用は、原文を取得して照合した結果を quoteVerified に記録している
 
@@ -154,7 +154,7 @@
 - 条件: 認可エンドポイント
 - 節: 3.1.2.1 https://openid.net/specs/openid-connect-core-1_0.html#AuthRequest
 - 引用: Authorization Servers MUST support the use of the HTTP GET and POST methods (原文を取得して照合した)
-- 未対応: 制約と不変条件が無い。理由: HTTP のメソッドはモデルに無い。HTTP のプラグインが GET と POST を受け付け、試験で確認する。
+- 未対応: 制約と不変条件が無い。理由: HTTP のメソッドはモデルに無い。GET と POST を受け付けることは、HTTP の層の要求である。外側の層は未実装で、DSL から設計し直すため、この要求は確認していない。
 - 適用する制約:
   - なし
 - 確認する不変条件:
@@ -364,7 +364,7 @@
 - 条件: ID Token を発行するとき
 - 節: 2 https://openid.net/specs/openid-connect-core-1_0.html#IDToken
 - 引用: ID Tokens MUST be signed using JWS (原文を取得して照合した)
-- 未対応: 制約と不変条件が無い。理由: 署名はプラグインが行う。モデルは ID Token の内容までを扱い、署名した文字列を持たないため、制約も不変条件も無い。
+- 未対応: 制約と不変条件が無い。理由: 署名は純粋関数の外側の要求である。モデルは ID Token の内容までを扱い、署名した文字列を持たないため、制約も不変条件も無い。外側の層は未実装で、DSL から設計し直すため、この要求は確認していない。
 - 適用する制約:
   - なし
 - 確認する不変条件:
@@ -454,7 +454,7 @@
 - 条件: ID Token に署名しない登録だけを許す OP を除く
 - 節: 15.1 https://openid.net/specs/openid-connect-core-1_0.html#ServerMTI
 - 引用: OPs MUST support signing ID Tokens with the RSA SHA-256 algorithm (原文を取得して照合した)
-- 未対応: 制約と不変条件が無い。理由: メタデータに載せる署名のアルゴリズムは RS256 とする (signingAlgorithms)。実際の署名はプラグインが行うため、署名の方法についての制約も不変条件も無い。署名は、プラグインの試験で公開鍵を使って検証する。
+- 未対応: 制約と不変条件が無い。理由: メタデータに載せる署名のアルゴリズムは RS256 とする (signingAlgorithms)。実際の署名は純粋関数の外側の要求であるため、署名の方法についての制約も不変条件も無い。署名を公開鍵で検証することは確認していない。外側の層は未実装で、DSL から設計し直す。
 - 適用する制約:
   - なし
 - 確認する不変条件:
@@ -1019,7 +1019,7 @@
 - 条件: 成功したトークン応答
 - 節: 3.1.3.3 https://openid.net/specs/openid-connect-core-1_0.html#TokenResponse
 - 引用: the following parameters MUST be included in the response: (原文を取得して照合した)
-- 未対応: 制約と不変条件が無い。理由: ID Token の内容は交換の規則が必ず作り、トークンに持たせる。署名した文字列を id_token として応答に含めることは、HTTP のプラグインが行うため、制約も不変条件も無い。
+- 未対応: 制約と不変条件が無い。理由: ID Token の内容は交換の規則が必ず作り、トークンに持たせる。署名した文字列を id_token として応答に含めることは、HTTP の層の要求であるため、制約も不変条件も無い。外側の層は未実装で、DSL から設計し直すため、この要求は確認していない。
 - 適用する制約:
   - なし
 - 確認する不変条件:
@@ -1068,7 +1068,7 @@
 - 条件: UserInfo エンドポイント
 - 節: 5.3 https://openid.net/specs/openid-connect-core-1_0.html#UserInfo
 - 引用: The UserInfo Endpoint MUST accept Access Tokens as OAuth 2.0 Bearer Token Usage (原文を取得して照合した)
-- 未対応: 制約と不変条件が無い。理由: HTTP のヘッダーはモデルに無い。HTTP のプラグインが Bearer のアクセストークンを読み取り、プラグインの試験で確認する。
+- 未対応: 制約と不変条件が無い。理由: HTTP のヘッダーはモデルに無い。Bearer のアクセストークンを読み取ることは、HTTP の層の要求である。外側の層は未実装で、DSL から設計し直すため、この要求は確認していない。
 - 適用する制約:
   - なし
 - 確認する不変条件:
@@ -1083,7 +1083,7 @@
 - 条件: UserInfo の応答が JSON のとき
 - 節: 5.3.2 https://openid.net/specs/openid-connect-core-1_0.html#UserInfoResponse
 - 引用: The content-type of the HTTP response MUST be application/json if the response body is a text JSON object (原文を取得して照合した)
-- 未対応: 制約と不変条件が無い。理由: 応答の本文の形式はモデルに無い。HTTP のプラグインが application/json で返し、プラグインの試験で確認する。
+- 未対応: 制約と不変条件が無い。理由: 応答の本文の形式はモデルに無い。application/json で返すことは、HTTP の層の要求である。外側の層は未実装で、DSL から設計し直すため、この要求は確認していない。
 - 適用する制約:
   - なし
 - 確認する不変条件:
@@ -1098,7 +1098,7 @@
 - 条件: UserInfo エンドポイント
 - 節: 5.3 https://openid.net/specs/openid-connect-core-1_0.html#UserInfo
 - 引用: The UserInfo Endpoint SHOULD support the use of Cross-Origin Resource Sharing (CORS) (原文を取得して照合した)
-- 適用しない。理由: モデルにブラウザの HTTP の処理が無いため、制約が無い。HTTP のプラグインが、UserInfo の応答に Access-Control-Allow-Origin を付け、プラグインの試験で確認する。
+- 適用しない。理由: モデルにブラウザの HTTP の処理が無いため、制約が無い。UserInfo の応答に Access-Control-Allow-Origin を付けることは、HTTP の層の要求である。外側の層は未実装で、DSL から設計し直すため、この要求は確認していない。
 - 適用する制約:
   - なし
 - 確認する不変条件:
@@ -1127,7 +1127,7 @@
 - 条件: UserInfo エンドポイント
 - 節: 5.3 https://openid.net/specs/openid-connect-core-1_0.html#UserInfo
 - 引用: The UserInfo Endpoint MUST support the use of the HTTP GET and HTTP POST methods (原文を取得して照合した)
-- 未対応: 制約と不変条件が無い。理由: HTTP のメソッドはモデルに無い。HTTP のプラグインが GET と POST を受け付け、プラグインの試験で確認する。
+- 未対応: 制約と不変条件が無い。理由: HTTP のメソッドはモデルに無い。GET と POST を受け付けることは、HTTP の層の要求である。外側の層は未実装で、DSL から設計し直すため、この要求は確認していない。
 - 適用する制約:
   - なし
 - 確認する不変条件:
@@ -1142,7 +1142,7 @@
 - 条件: クレームを返さないとき
 - 節: 5.3.2 https://openid.net/specs/openid-connect-core-1_0.html#UserInfoResponse
 - 引用: If a Claim is not returned, that Claim Name SHOULD be omitted from the JSON object representing the Claims (原文を取得して照合した)
-- 適用しない。理由: モデルにクレームの値が無いため、制約が無い。HTTP のプラグインが、値の無いクレームを応答から除き、プラグインの試験で確認する。
+- 適用しない。理由: モデルにクレームの値が無いため、制約が無い。値の無いクレームを応答から除くことは、HTTP の層の要求である。外側の層は未実装で、DSL から設計し直すため、この要求は確認していない。
 - 適用する制約:
   - なし
 - 確認する不変条件:
@@ -1321,7 +1321,7 @@
 - 条件: /.well-known/openid-configuration
 - 節: 4 https://openid.net/specs/openid-connect-discovery-1_0.html#ProviderConfig
 - 引用: MUST point to a JSON document compliant with this specification and MUST be returned using the application/json content type. (原文を取得して照合した)
-- 未対応: 制約と不変条件が無い。理由: メタデータの内容は規則 (providerMetadata) が決める。JSON への書き出しと Content-Type は HTTP のプラグインが行うため、制約も不変条件も無い。
+- 未対応: 制約と不変条件が無い。理由: メタデータの内容は規則 (providerMetadata) が決める。JSON への書き出しと Content-Type は HTTP の層の要求であるため、制約も不変条件も無い。外側の層は未実装で、DSL から設計し直すため、この要求は確認していない。
 - 適用する制約:
   - なし
 - 確認する不変条件:
@@ -1380,7 +1380,7 @@
 - 条件: jwks_uri の JWK Set
 - 節: 3 https://openid.net/specs/openid-connect-discovery-1_0.html#ProviderMetadata
 - 引用: The JWK Set MUST NOT contain private or symmetric key values. (原文を取得して照合した)
-- 未対応: 制約と不変条件が無い。理由: 鍵はプラグインが持ち、モデルに無い。公開する JWK Set の内容は、プラグインの試験で確認する。
+- 未対応: 制約と不変条件が無い。理由: 鍵は純粋関数の外側に置くため、モデルに無い。公開する JWK Set の内容は確認していない。外側の層は未実装で、DSL から設計し直す。
 - 適用する制約:
   - なし
 - 確認する不変条件:
@@ -1636,7 +1636,7 @@
 - 条件: アクセストークンを発行するとき
 - 節: 10.3 https://www.rfc-editor.org/rfc/rfc6749.html#section-10.3
 - 引用: The authorization server MUST ensure that access tokens cannot be generated, modified, or guessed to produce valid access tokens by unauthorized parties. (原文を取得して照合した)
-- 未対応: 制約と不変条件が無い。理由: アクセストークンは、標準のプラグインが暗号用の乱数から256ビットで作る。攻撃者のアクションは、知っている値だけを使い、推測は扱わない。
+- 未対応: 制約と不変条件が無い。理由: アクセストークンは、暗号用の乱数から256ビットで作る要求である。乱数の生成は純粋関数の外側に置く。外側の層は未実装で、DSL から設計し直すため、この要求は確認していない。攻撃者のアクションは、知っている値だけを使い、推測は扱わない。
 - 適用する制約:
   - なし
 - 確認する不変条件:
@@ -1651,7 +1651,7 @@
 - 条件: 値の無いパラメーターを受け取ったとき
 - 節: 3.1 https://www.rfc-editor.org/rfc/rfc6749.html#section-3.1
 - 引用: Parameters sent without a value MUST be treated as if they were omitted from the request. (原文を取得して照合した)
-- 未対応: 不変条件が無い。理由: response_type と scope は、空の値を無いものとして扱う (parameterError)。ほかのパラメーターの空の値は、HTTP のプラグインが規則に渡す前に除く。パラメーター全体について空の値を検査する不変条件は無い。
+- 未対応: 不変条件が無い。理由: response_type と scope は、空の値を無いものとして扱う (parameterError)。ほかのパラメーターの空の値を規則に渡す前に除くことは、HTTP の層の要求である。外側の層は未実装で、DSL から設計し直すため、この要求は確認していない。パラメーター全体について空の値を検査する不変条件は無い。
 - 適用する制約:
   - session/parameter/response-type-missing response_type が無ければ、invalid_request の失敗にする [条件、関数 parameterError]。要求の一部だけを適用する。理由: response_type の空の値だけを扱う。
 - 確認する不変条件:
@@ -1718,7 +1718,7 @@
 - 条件: リクエストごと
 - 節: 2.3 https://www.rfc-editor.org/rfc/rfc6749.html#section-2.3
 - 引用: The client MUST NOT use more than one authentication method in each request. (原文を取得して照合した)
-- 適用しない。理由: RP が主体である。2つの方法を使うリクエストは、HTTP のプラグインが形式の誤りとして規則に渡し、checkTokenRequest が invalid_request で拒否する。
+- 適用しない。理由: RP が主体である。2つの方法を使うリクエストは、HTTP の層が形式の誤りとして規則に渡す想定であり、渡されれば checkTokenRequest が invalid_request で拒否する。HTTP の層は未実装で、DSL から設計し直す。
 - 適用する制約:
   - なし
 - 確認する不変条件:
@@ -1767,7 +1767,7 @@
 - 引用: the authorization server MUST protect any endpoint utilizing it against brute force attacks (原文を取得して照合した)
 - 未対応: 不変条件が無い。理由: client_secret の長さの下限で、総当たりの成功を防ぐ。モデルに推測の確率が無いため、確認する不変条件は無い。
 - 適用する制約:
-  - session/client-secret/format client_secret は43文字以上256文字以下の base64url の文字列である [型の制約、型 ClientSecret]。要求の一部だけを適用する。理由: 256ビットの乱数から作れる長さを求める。乱数で作ることは、標準のプラグインが行う。
+  - session/client-secret/format client_secret は43文字以上256文字以下の base64url の文字列である [型の制約、型 ClientSecret]。要求の一部だけを適用する。理由: 256ビットの乱数から作れる長さを求める。乱数で作る処理は純粋関数の外側に置く。この外側の層は未実装で、DSL から設計し直す。
 - 確認する不変条件:
   - なし
 - 検出する変異:
@@ -1903,9 +1903,9 @@
 - 引用: The authorization server MUST prevent attackers from guessing access tokens, authorization codes, refresh tokens, resource owner passwords, and client credentials. (原文を取得して照合した)
 - 未対応: 不変条件が無い。理由: 秘密の値の形式の下限で、推測を防ぐ。モデルに推測の確率が無いため、確認する不変条件は無い。
 - 適用する制約:
-  - session/access-token/format アクセストークンは、256ビットの値を base64url で表した43文字である [型の制約、型 AccessToken]。要求の一部だけを適用する。理由: 256ビットの乱数を表せる長さと文字集合だけを扱う。乱数で作ることは、標準のプラグインが行う。
-  - session/authorization-code/format 認可コードは、256ビットの値を base64url で表した43文字である [型の制約、型 AuthorizationCode]。要求の一部だけを適用する。理由: 256ビットの乱数を表せる長さと文字集合だけを扱う。乱数で作ることは、標準のプラグインが行う。
-  - session/browser-secret/format ブラウザを識別する Cookie の値は、256ビットの値を base64url で表した43文字である [型の制約、型 BrowserSecret]。要求の一部だけを適用する。理由: 256ビットの乱数を表せる長さと文字集合だけを扱う。乱数で作ることは、標準のプラグインが行う。
+  - session/access-token/format アクセストークンは、256ビットの値を base64url で表した43文字である [型の制約、型 AccessToken]。要求の一部だけを適用する。理由: 256ビットの乱数を表せる長さと文字集合だけを扱う。乱数で作る処理は純粋関数の外側に置く。この外側の層は未実装で、DSL から設計し直す。
+  - session/authorization-code/format 認可コードは、256ビットの値を base64url で表した43文字である [型の制約、型 AuthorizationCode]。要求の一部だけを適用する。理由: 256ビットの乱数を表せる長さと文字集合だけを扱う。乱数で作る処理は純粋関数の外側に置く。この外側の層は未実装で、DSL から設計し直す。
+  - session/browser-secret/format ブラウザを識別する Cookie の値は、256ビットの値を base64url で表した43文字である [型の制約、型 BrowserSecret]。要求の一部だけを適用する。理由: 256ビットの乱数を表せる長さと文字集合だけを扱う。乱数で作る処理は純粋関数の外側に置く。この外側の層は未実装で、DSL から設計し直す。
 - 確認する不変条件:
   - なし
 - 検出する変異:
@@ -1918,7 +1918,7 @@
 - 条件: 利用者が扱わない値を生成するとき
 - 節: 10.10 https://www.rfc-editor.org/rfc/rfc6749.html#section-10.10
 - 引用: MUST be less than or equal to 2^(-128) and SHOULD be less than or equal to 2^(-160) (原文を取得して照合した)
-- 未対応: 制約と不変条件が無い。理由: 認可コードとアクセストークンは、標準のプラグインが暗号用の乱数から256ビットで作る。モデルに確率が無いため、制約も不変条件も無い。
+- 未対応: 制約と不変条件が無い。理由: 認可コードとアクセストークンは、暗号用の乱数から256ビットで作る要求である。乱数の生成は純粋関数の外側に置く。外側の層は未実装で、DSL から設計し直すため、この要求は確認していない。モデルに確率が無いため、制約も不変条件も無い。
 - 適用する制約:
   - なし
 - 確認する不変条件:
@@ -2136,7 +2136,7 @@
 - 条件: redirect_uri がクエリを含むとき
 - 節: 3.1.2 https://www.rfc-editor.org/rfc/rfc6749.html#section-3.1.2
 - 引用: which MUST be retained when adding additional query parameters. (原文を取得して照合した)
-- 未対応: 制約と不変条件が無い。理由: 規則は、登録と一致した redirect_uri をそのまま宛先として返す。応答のパラメーターをクエリに加える処理は HTTP のプラグインが行うため、制約も不変条件も無い。
+- 未対応: 制約と不変条件が無い。理由: 規則は、登録と一致した redirect_uri をそのまま宛先として返す。応答のパラメーターをクエリに加える処理は HTTP の層の要求であるため、制約も不変条件も無い。外側の層は未実装で、DSL から設計し直すため、この要求は確認していない。
 - 適用する制約:
   - なし
 - 確認する不変条件:
@@ -2719,7 +2719,7 @@
 - 条件: アクセストークンが、認可の情報への参照であるとき
 - 節: 5.2 https://www.rfc-editor.org/rfc/rfc6750.html#section-5.2
 - 引用: Such references MUST be infeasible for an attacker to guess (原文を取得して照合した)
-- 未対応: 制約と不変条件が無い。理由: アクセストークンは、標準のプラグインが暗号用の乱数から256ビットで作る。攻撃者のアクションは、知っている値だけを使い、推測は扱わない。
+- 未対応: 制約と不変条件が無い。理由: アクセストークンは、暗号用の乱数から256ビットで作る要求である。乱数の生成は純粋関数の外側に置く。外側の層は未実装で、DSL から設計し直すため、この要求は確認していない。攻撃者のアクションは、知っている値だけを使い、推測は扱わない。
 - 適用する制約:
   - なし
 - 確認する不変条件:
@@ -3847,7 +3847,7 @@
 
 ### saniwa/client-secret/bounds: client_secret は、43文字以上256文字以下の base64url の文字列とする
 
-- 理由: 256ビットの乱数を base64url にすると43文字になる。短い値を登録しても、提示した時点で形式の誤りになり、認証に使えない。長さは乱数であることを保証しないため、client_secret は標準のプラグインで作る。上限は、過大な入力を照合の前に拒否するために置く。
+- 理由: 256ビットの乱数を base64url にすると43文字になる。短い値を登録しても、提示した時点で形式の誤りになり、認証に使えない。長さは乱数であることを保証しないため、client_secret は純粋関数の外側で乱数から作る。この外側の層は未実装で、DSL から設計し直す。上限は、過大な入力を照合の前に拒否するために置く。
 - 関係する要求: rfc6749/client-password/brute-force、rfc6749/credentials/no-guessing
 - 根拠にする制約:
   - session/client-secret/format client_secret は43文字以上256文字以下の base64url の文字列である
@@ -4005,7 +4005,7 @@
 
 ### saniwa/id-token/kept-with-token: ID Token の内容は、交換で作るアクセストークンの記録に持たせる
 
-- 理由: 交換の結果は、次の状態に保存したトークンの記録から読む。ID Token の内容を同じ記録に持たせると、どのコードと認証から作ったかを検査できる。署名した文字列は保存しない。署名は、内容が決まった後にプラグインが行う。
+- 理由: 交換の結果は、次の状態に保存したトークンの記録から読む。ID Token の内容を同じ記録に持たせると、どのコードと認証から作ったかを検査できる。署名した文字列は保存しない。署名は、内容が決まった後に純粋関数の外側で行う。この外側の層は未実装で、DSL から設計し直す。
 - 根拠にする制約:
   - なし
 - 根拠にする不変条件:
@@ -4454,7 +4454,7 @@
 
 ### saniwa/response/as-data: HTTP の応答は、状態コードとヘッダーと値を持つレコードとして、規則が決める
 
-- 理由: どの言語の実装も同じ応答を返すように、状態コード、エラーコード、ヘッダーの値を DSL に置く。プラグインは、レコードを HTTP の文字列に書き出すだけで、条件を持たない。
+- 理由: どの言語の実装も同じ応答を返すように、状態コード、エラーコード、ヘッダーの値を DSL に置く。HTTP の層は、レコードを HTTP の文字列に書き出すだけで、条件を持たない設計とする。HTTP の層は未実装で、DSL から設計し直す。
 - 根拠にする制約:
   - session/header-value/format 応答のヘッダーの値は1文字以上256文字以下の ASCII の文字列である
   - session/http/authorization-response 操作待ちなら画面を求め、コードを発行したか失敗したら、その結果をブラウザに返す
@@ -4635,7 +4635,7 @@
 
 ### saniwa/userinfo/values-from-host: クレームの値は、組み込むアプリケーションが渡す
 
-- 理由: 利用者の属性は、アプリケーションが持つ。規則は、どのクレームを返してよいかと、sub を決める。プラグインは、許さないクレームと、値の無いクレームを応答から除く。アカウントが無くなっていれば、invalid_token を返す。
+- 理由: 利用者の属性は、アプリケーションが持つ。規則は、どのクレームを返してよいかと、sub を決める。許さないクレームと、値の無いクレームを応答から除くことは、HTTP の層の要求とする。HTTP の層は未実装で、DSL から設計し直す。アカウントが無くなっていれば、invalid_token を返す。
 - 関係する要求: oidc-core/userinfo/omit-missing、oidc-core/userinfo/sub
 - 根拠にする制約:
   - なし
@@ -4699,37 +4699,37 @@
 
 OP が主体か主体が明示されていない必須の要求のうち、適用する制約が無いか、確認する不変条件も到達確認も無いものを、理由つきで載せる。
 
-- oidc-core/authorization-endpoint/get-and-post: 制約と不変条件が無い。HTTP のメソッドはモデルに無い。HTTP のプラグインが GET と POST を受け付け、試験で確認する。
+- oidc-core/authorization-endpoint/get-and-post: 制約と不変条件が無い。HTTP のメソッドはモデルに無い。GET と POST を受け付けることは、HTTP の層の要求である。外側の層は未実装で、DSL から設計し直すため、この要求は確認していない。
 - oidc-core/id-token/aud: 制約が無い。aud は、コードが持つ client_id の代入で、条件を持たないため、制約は無い。交換したクライアントとの一致を、不変条件 (idTokenBound) で確認する。
 - oidc-core/id-token/iat: 制約が無い。iat は、交換の時刻の代入で、条件を持たないため、制約は無い。交換の時刻との一致を、不変条件 (idTokenBound) で確認する。
-- oidc-core/id-token/signed: 制約と不変条件が無い。署名はプラグインが行う。モデルは ID Token の内容までを扱い、署名した文字列を持たないため、制約も不変条件も無い。
+- oidc-core/id-token/signed: 制約と不変条件が無い。署名は純粋関数の外側の要求である。モデルは ID Token の内容までを扱い、署名した文字列を持たないため、制約も不変条件も無い。外側の層は未実装で、DSL から設計し直すため、この要求は確認していない。
 - oidc-core/id-token/sub: 制約が無い。sub は、コードが持つアカウントの識別子の代入で、条件を持たないため、制約は無い。コードを発行した利用者との一致を、不変条件 (idTokenBound) で確認する。
 - oidc-core/id-token/sub-length: 制約と不変条件が無い。アカウントの識別子は、OP を組み込む側が作る。識別子の型は長さと文字集合の制約を持てないため、255文字以下の ASCII であることを確かめる制約も不変条件も無い。
-- oidc-core/op/rs256: 制約と不変条件が無い。メタデータに載せる署名のアルゴリズムは RS256 とする (signingAlgorithms)。実際の署名はプラグインが行うため、署名の方法についての制約も不変条件も無い。署名は、プラグインの試験で公開鍵を使って検証する。
+- oidc-core/op/rs256: 制約と不変条件が無い。メタデータに載せる署名のアルゴリズムは RS256 とする (signingAlgorithms)。実際の署名は純粋関数の外側の要求であるため、署名の方法についての制約も不変条件も無い。署名を公開鍵で検証することは確認していない。外側の層は未実装で、DSL から設計し直す。
 - oidc-core/prompt-consent/error-if-cannot: 不変条件が無い。同意を得られない場合のうち、利用者の取り消しだけを access_denied で失敗にする (cancelRequest)。prompt=consent は prompt=none と併用できず、この併用は invalid_request で拒否する。取り消しで失敗することを確認する不変条件は無く、到達確認 (reachCancelled) で到達できることだけを確認する。
 - oidc-core/prompt-login/error-if-cannot: 不変条件が無い。再認証できない場合のうち、利用者の取り消しは access_denied で失敗にし (cancelRequest)、id_token_hint と異なるアカウントでのログインは login_required で失敗にする (hintMismatch と settle)。prompt=login は prompt=none と併用できず、この併用は invalid_request で拒否する。これらの失敗を確認する不変条件は無く、到達確認 (reachCancelled、reachHintMismatch、reachConflictRejected) で到達できることだけを確認する。
 - oidc-core/prompt-select-account/error-if-cannot: 不変条件が無い。選択を得られない場合のうち、利用者の取り消しだけを access_denied で失敗にする (cancelRequest)。prompt=select_account は prompt=none と併用できず、この併用は invalid_request で拒否する。取り消しで失敗することを確認する不変条件は無く、到達確認 (reachCancelled) で到達できることだけを確認する。
-- oidc-core/token-response/id-token: 制約と不変条件が無い。ID Token の内容は交換の規則が必ず作り、トークンに持たせる。署名した文字列を id_token として応答に含めることは、HTTP のプラグインが行うため、制約も不変条件も無い。
-- oidc-core/userinfo/bearer: 制約と不変条件が無い。HTTP のヘッダーはモデルに無い。HTTP のプラグインが Bearer のアクセストークンを読み取り、プラグインの試験で確認する。
-- oidc-core/userinfo/content-type: 制約と不変条件が無い。応答の本文の形式はモデルに無い。HTTP のプラグインが application/json で返し、プラグインの試験で確認する。
-- oidc-core/userinfo/methods: 制約と不変条件が無い。HTTP のメソッドはモデルに無い。HTTP のプラグインが GET と POST を受け付け、プラグインの試験で確認する。
-- oidc-discovery/configuration/json: 制約と不変条件が無い。メタデータの内容は規則 (providerMetadata) が決める。JSON への書き出しと Content-Type は HTTP のプラグインが行うため、制約も不変条件も無い。
+- oidc-core/token-response/id-token: 制約と不変条件が無い。ID Token の内容は交換の規則が必ず作り、トークンに持たせる。署名した文字列を id_token として応答に含めることは、HTTP の層の要求であるため、制約も不変条件も無い。外側の層は未実装で、DSL から設計し直すため、この要求は確認していない。
+- oidc-core/userinfo/bearer: 制約と不変条件が無い。HTTP のヘッダーはモデルに無い。Bearer のアクセストークンを読み取ることは、HTTP の層の要求である。外側の層は未実装で、DSL から設計し直すため、この要求は確認していない。
+- oidc-core/userinfo/content-type: 制約と不変条件が無い。応答の本文の形式はモデルに無い。application/json で返すことは、HTTP の層の要求である。外側の層は未実装で、DSL から設計し直すため、この要求は確認していない。
+- oidc-core/userinfo/methods: 制約と不変条件が無い。HTTP のメソッドはモデルに無い。GET と POST を受け付けることは、HTTP の層の要求である。外側の層は未実装で、DSL から設計し直すため、この要求は確認していない。
+- oidc-discovery/configuration/json: 制約と不変条件が無い。メタデータの内容は規則 (providerMetadata) が決める。JSON への書き出しと Content-Type は HTTP の層の要求であるため、制約も不変条件も無い。外側の層は未実装で、DSL から設計し直すため、この要求は確認していない。
 - oidc-discovery/metadata/authorization-endpoint-https: 不変条件が無い。設定の規則 (endpointsAllowed) で、起動時に確認する。設定の値は状態に無いため、不変条件は無い。
-- oidc-discovery/metadata/jwks-no-private-key: 制約と不変条件が無い。鍵はプラグインが持ち、モデルに無い。公開する JWK Set の内容は、プラグインの試験で確認する。
+- oidc-discovery/metadata/jwks-no-private-key: 制約と不変条件が無い。鍵は純粋関数の外側に置くため、モデルに無い。公開する JWK Set の内容は確認していない。外側の層は未実装で、DSL から設計し直す。
 - oidc-discovery/metadata/jwks-uri-https: 不変条件が無い。設定の規則 (endpointsAllowed) で、起動時に確認する。設定の値は状態に無いため、不変条件は無い。
 - oidc-discovery/metadata/token-endpoint-https: 不変条件が無い。設定の規則 (endpointsAllowed) で、起動時に確認する。設定の値は状態に無いため、不変条件は無い。
 - oidc-discovery/metadata/userinfo-endpoint-https: 不変条件が無い。設定の規則 (endpointsAllowed) で、起動時に確認する。設定の値は状態に無いため、不変条件は無い。
 - rfc6749/access-token/confidential: 不変条件が無い。保存する状態に平文のアクセストークンが現れないことは、モデル検査の前の静的検査で確認し、現れたら生成を失敗させる。通信の経路はモデルに無い。
-- rfc6749/access-token/unguessable: 制約と不変条件が無い。アクセストークンは、標準のプラグインが暗号用の乱数から256ビットで作る。攻撃者のアクションは、知っている値だけを使い、推測は扱わない。
-- rfc6749/authorization-endpoint/empty-as-omitted: 不変条件が無い。response_type と scope は、空の値を無いものとして扱う (parameterError)。ほかのパラメーターの空の値は、HTTP のプラグインが規則に渡す前に除く。パラメーター全体について空の値を検査する不変条件は無い。
+- rfc6749/access-token/unguessable: 制約と不変条件が無い。アクセストークンは、暗号用の乱数から256ビットで作る要求である。乱数の生成は純粋関数の外側に置く。外側の層は未実装で、DSL から設計し直すため、この要求は確認していない。攻撃者のアクションは、知っている値だけを使い、推測は扱わない。
+- rfc6749/authorization-endpoint/empty-as-omitted: 不変条件が無い。response_type と scope は、空の値を無いものとして扱う (parameterError)。ほかのパラメーターの空の値を規則に渡す前に除くことは、HTTP の層の要求である。外側の層は未実装で、DSL から設計し直すため、この要求は確認していない。パラメーター全体について空の値を検査する不変条件は無い。
 - rfc6749/client-password/brute-force: 不変条件が無い。client_secret の長さの下限で、総当たりの成功を防ぐ。モデルに推測の確率が無いため、確認する不変条件は無い。
 - rfc6749/client-password/tls: 制約と不変条件が無い。モデルに通信の経路が無いため、TLS を求める制約も、確認する不変条件も無い。
 - rfc6749/credentials/no-guessing: 不変条件が無い。秘密の値の形式の下限で、推測を防ぐ。モデルに推測の確率が無いため、確認する不変条件は無い。
-- rfc6749/credentials/probability: 制約と不変条件が無い。認可コードとアクセストークンは、標準のプラグインが暗号用の乱数から256ビットで作る。モデルに確率が無いため、制約も不変条件も無い。
+- rfc6749/credentials/probability: 制約と不変条件が無い。認可コードとアクセストークンは、暗号用の乱数から256ビットで作る要求である。乱数の生成は純粋関数の外側に置く。外側の層は未実装で、DSL から設計し直すため、この要求は確認していない。モデルに確率が無いため、制約も不変条件も無い。
 - rfc6749/redirect-endpoint/no-fragment: 不変条件が無い。フラグメントを含まないことは、登録時の規則 (registrationFindings) で確認する。モデルの検査の代表値にフラグメントを含む値は無く、モデル検査の不変条件では確認していない。
-- rfc6749/redirect-uri/query-retained: 制約と不変条件が無い。規則は、登録と一致した redirect_uri をそのまま宛先として返す。応答のパラメーターをクエリに加える処理は HTTP のプラグインが行うため、制約も不変条件も無い。
+- rfc6749/redirect-uri/query-retained: 制約と不変条件が無い。規則は、登録と一致した redirect_uri をそのまま宛先として返す。応答のパラメーターをクエリに加える処理は HTTP の層の要求であるため、制約も不変条件も無い。外側の層は未実装で、DSL から設計し直すため、この要求は確認していない。
 - rfc6749/token-response/scope: 制約が無い。応答の scope は、トークンが持つ scope の代入で、条件を持たないため、制約は無い。求められた scope との一致を、不変条件 (tokenEndpointResponses) で確認する。
-- rfc6750/token/unguessable: 制約と不変条件が無い。アクセストークンは、標準のプラグインが暗号用の乱数から256ビットで作る。攻撃者のアクションは、知っている値だけを使い、推測は扱わない。
+- rfc6750/token/unguessable: 制約と不変条件が無い。アクセストークンは、暗号用の乱数から256ビットで作る要求である。乱数の生成は純粋関数の外側に置く。外側の層は未実装で、DSL から設計し直すため、この要求は確認していない。攻撃者のアクションは、知っている値だけを使い、推測は扱わない。
 - rfc7636/code-challenge/bind-to-code: 制約が無い。code_challenge を認可コードに紐づけることは、認可コードの作成時のフィールドの代入で、条件を持たない。紐づけを制約として書けないため、制約は無い。code_challenge_method は保持せず、S256 だけを扱う。交換で照合する不変条件 (exchangeBound) が、code_challenge の紐づけの欠落を間接的に検出する。
 - rfc7636/code-challenge/no-expose: 制約と不変条件が無い。code_challenge を他者が取り出せる形でクライアントのリクエストに含めないことは、モデルに通信の経路と第三者が無いため、扱っていない。
 - rfc8252/client-auth/shared-secret-as-public: 不変条件が無い。ネイティブクライアントの認証情報は、登録時の規則 (registrationFindings) で拒否する。モデル検査の不変条件では確認していない。
@@ -4742,10 +4742,10 @@ OP が主体でない要求と、任意の要求のうち、どの制約も不�
 - oidc-core/client-auth/default-basic: 登録の入力で認証の方法を省略した場合の既定値である。モデルの登録内容は認証の方法を必ず持ち、省略を表さない。
 - oidc-core/redirect-uri/required: RP が主体である。モデルの認可リクエストは redirect_uri を必ず持つ。
 - oidc-core/token-request/redirect-uri-omitted: MAY で、redirect_uri の無い交換を受け付けない。checkTokenRequest が invalid_request で拒否する。
-- oidc-core/userinfo/cors: モデルにブラウザの HTTP の処理が無いため、制約が無い。HTTP のプラグインが、UserInfo の応答に Access-Control-Allow-Origin を付け、プラグインの試験で確認する。
-- oidc-core/userinfo/omit-missing: モデルにクレームの値が無いため、制約が無い。HTTP のプラグインが、値の無いクレームを応答から除き、プラグインの試験で確認する。
+- oidc-core/userinfo/cors: モデルにブラウザの HTTP の処理が無いため、制約が無い。UserInfo の応答に Access-Control-Allow-Origin を付けることは、HTTP の層の要求である。外側の層は未実装で、DSL から設計し直すため、この要求は確認していない。
+- oidc-core/userinfo/omit-missing: モデルにクレームの値が無いため、制約が無い。値の無いクレームを応答から除くことは、HTTP の層の要求である。外側の層は未実装で、DSL から設計し直すため、この要求は確認していない。
 - oidc-dcr/application-type/web-no-localhost: Implicit Grant を使う web クライアントに限る要求で、RP が主体である。モデルにグラント種別が無いため適用しない。web クライアントのホスト名の localhost は、設計判断により制限しない。
-- rfc6749/client-auth/single-method: RP が主体である。2つの方法を使うリクエストは、HTTP のプラグインが形式の誤りとして規則に渡し、checkTokenRequest が invalid_request で拒否する。
+- rfc6749/client-auth/single-method: RP が主体である。2つの方法を使うリクエストは、HTTP の層が形式の誤りとして規則に渡す想定であり、渡されれば checkTokenRequest が invalid_request で拒否する。HTTP の層は未実装で、DSL から設計し直す。
 - rfc6749/redirect-endpoint/warn-without-tls: SHOULD で OP が主体だが、TLS を使えないときの警告は、画面の表示であり、ヘッドレスなモデルの範囲外である。redirect_uri は型の制約で https だけに限る。
 - rfc6749/redirect-error/inform-owner: SHOULD で OP が主体だが、資源所有者にエラーを知らせる画面の表示は、画面を持たないヘッドレスなモデルの範囲外である。リダイレクトを伴わない失敗は、失敗の状態として呼び出し側に返す。
 - rfc6749/token-endpoint/client-authenticate: クライアントが主体で、OP の動作ではない。OP が認証を求めることは、rfc6749/token-request/require-client-auth で扱う。

@@ -683,7 +683,7 @@ export const requestParameters = defineScope({
   reaches: [reachPlainRejected, reachNonOidcRejected],
   mutants: ["acceptPlain", "acceptNonOidc", "acceptMalformed", "acceptUnknownResponseType", "ignoreRequestObject"],
   excluded: [
-    "リクエストの開始の1手だけを探索する。値の形式の検査と重複の検出は、HTTP のプラグインの試験で確認し、ここでは検出した結果だけを選ぶ。max_age と id_token_hint は選ばない",
+    "リクエストの開始の1手だけを探索する。値の形式の検査と重複の検出は、HTTP の層の要求であり、HTTP の層は未実装で、DSL から設計し直すため確認していない。ここでは検出した結果だけを選ぶ。max_age と id_token_hint は選ばない",
   ],
 });
 
@@ -708,7 +708,7 @@ export const authorizationResponses = defineScope({
   reaches: [reachStateReturned, reachErrorWithState],
   mutants: ["dropClientState", "redirectWith307", "wrongResponseIssuer", "hideIssuerSupport", "redirectUntrusted", "revealIssuedCode"],
   excluded: [
-    "リクエストの開始の1手だけを探索する。操作の後の応答は、同じ規則を使うが、ここでは確認していない。クエリへの符号化は HTTP のプラグインの試験で確認する。access_denied と account_selection_required の応答は、ここでは選ばない",
+    "リクエストの開始の1手だけを探索する。操作の後の応答は、同じ規則を使うが、ここでは確認していない。クエリへの符号化は HTTP の層の要求であり、HTTP の層は未実装で、DSL から設計し直すため確認していない。access_denied と account_selection_required の応答は、ここでは選ばない",
   ],
 });
 
@@ -750,7 +750,7 @@ export const accessTokenUse = defineScope({
   reaches: [reachUserInfoClaims, reachTokenExpired, reachStolenToken],
   mutants: ["ignoreTokenExpiry", "ignoreTokenRevocation", "releaseAllClaims", "neverExpiringToken", "grantUnrequestedScopes", "acceptQueryToken", "wrongExpiresIn"],
   excluded: [
-    "アカウント、ブラウザ、クライアント、リクエストは1個とする。アクセストークンの有効期間は1、時刻は 0 から 2 までとする。クレームの値と、アカウントの削除は、HTTP のプラグインの試験で確認する",
+    "アカウント、ブラウザ、クライアント、リクエストは1個とする。アクセストークンの有効期間は1、時刻は 0 から 2 までとする。クレームの値と、アカウントの削除は確認していない。HTTP の層は未実装で、DSL から設計し直す",
   ],
 });
 

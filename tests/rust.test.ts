@@ -11,18 +11,14 @@ import { checkOutDir, repoRoot } from "../src/cli/paths.ts";
 import { lowerActions } from "../src/emit/implementation/lower.ts";
 import { reachableOf } from "../src/emit/implementation/reachable.ts";
 import { emitRust } from "../src/emit/rust/emit.ts";
-import { emitStorage } from "../src/emit/rust/storage.ts";
 import { evaluateExpr, key, referenceExterns } from "../src/eval/eval.ts";
 import type { Value } from "../src/eval/eval.ts";
 import { Ty } from "../src/ir/ir.ts";
-import type { BinaryOp, Expr, FnDef, Module, Ty as TyType, TypeDecl } from "../src/ir/ir.ts";
+import type { BinaryOp, Expr, FnDef, Module, Ty as TyType } from "../src/ir/ir.ts";
 import { Ident, TypeName, VariantName } from "../src/ir/name.ts";
 import { testMeta } from "./fixtures/provenance.ts";
-import { buildHarness, conversionsOf, externTable, httpServer, testStandard } from "./support/rust.ts";
+import { buildHarness, conversionsOf, externTable } from "./support/rust.ts";
 import type { Harness } from "./support/rust.ts";
-import { httpKeys, httpScenarios, observeHttp, referenceServer } from "./support/http-cases.ts";
-import type { HttpStep } from "./support/http-cases.ts";
-import { exchangeShared, writeShared } from "./support/rust-shared.ts";
 import { scenarioOf } from "./support/scenario.ts";
 import { casesOf, expectedKeys, failed, requestLines, responseKeys } from "./support/wire.ts";
 import type { Case } from "./support/wire.ts";
@@ -393,104 +389,9 @@ describe("制約つきの型", () => {
   });
 });
 
-describe("標準プラグインと実行層", () => {
-  let result: ReturnType<typeof testStandard>;
-  const shared = path.join(workDir, "shared");
-  beforeAll(async () => {
-    await writeShared(shared, model, typeName("SessionState"));
-    const parsed: { readonly vectors: Parameters<typeof testStandard>[2] } = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, "vectors", "uri-interpretation.json"), "utf8"));
-    result = testStandard(path.join(workDir, "standard"), files, parsed.vectors, shared);
-  }, buildTimeout);
-
-  const titles: Readonly<Record<string, string>> = {
-    computes_the_rfc_7636_challenge: "S256 を、RFC 7636 の例と同じ値に計算する",
-    interprets_every_uri_vector: "URI の解釈が、契約のテストベクターとすべて一致する",
-    makes_unique_ids_and_tells_the_time: "識別子は重複せず、時計は現在の秒を返す",
-    a_new_browser_gets_an_active_token: "初めて来たブラウザが、ログインと同意を経てコードを交換できる",
-    concurrent_exchanges_apply_only_once: "10のスレッドが同じコードを同時に交換しても、成功は1回だけで、再提示がトークンを失効させる",
-    failed_operations_keep_the_state: "失敗した操作は、状態を変えない",
-    expired_codes_are_refused: "時計が進み、有効期間を過ぎたコードは交換できない",
-    a_panic_does_not_break_the_store: "操作の途中で panic しても、保存先は前の状態のまま使える",
-    invalid_configurations_are_rejected: "条件に反する設定値では起動しない",
-    secrets_are_never_printed: "秘密の値を、デバッグの出力とエラーに出さない",
-    secrets_are_equal_only_when_every_character_matches: "秘密は、すべての文字が同じときだけ一致する",
-    types_with_secrets_have_no_order: "秘密を含む型は順序を持たず、集合の要素にできない",
-    partial_collections_behave_like_whole_ones: "参照した要素だけを読み込む集合と Map は、全体を持つものと同じ結果になる",
-    long_chains_of_entries_are_freed_without_recursion: "多くの要素を1つずつ読み込んでも、解放でスタックを使い切らない",
-    random_operations_match_the_memory_store: "操作の列をランダムに実行しても、状態を丸ごと持つ保存先と、結果も状態も一致する",
-    only_the_referenced_entries_are_read_and_written: "どの操作も、表をまるごと読まず、変わった要素だけを書く",
-    failures_roll_back_every_write: "読み書きのどこで失敗しても、失敗を返して書き込みをすべて取り消し、次の操作を続けられる",
-    a_panic_rolls_back_and_releases_the_connection: "規則の途中で panic しても、書き込みを取り消し、接続を返す",
-    replacing_a_whole_table_removes_the_other_entries: "表をまるごと置き換えれば、残さない要素を除く",
-    a_state_kept_after_the_operation_refuses_new_reads: "操作の後に残した状態で、読み込んでいない要素を参照すれば、無いと答えずに失敗する",
-    a_state_kept_from_a_failed_operation_does_not_hold_the_connection: "失敗した操作の状態が残っていても、接続を占有しない",
-    concurrent_exchanges_in_a_file_apply_only_once: "10のスレッドが、1つか2つの接続から同じコードを同時に交換しても、成功は1回だけになる",
-    malformed_stored_values_are_rejected: "壊れた値を読まずに失敗する",
-    encodes_exactly_like_typescript: "保存する文字列が、TypeScript の実装と完全に一致する",
-    shares_a_file_with_typescript: "TypeScript が書いた SQLite のファイルを読む",
-    a_code_flow_runs_from_discovery_to_the_id_token: "ソケット越しに、メタデータの取得から、ID Token の署名の検証まで通る",
-    a_known_browser_gets_a_code_without_a_screen: "2回目の認可リクエストは、画面を出さずにコードを返す。Cookie を読めないか、ログアウトしていれば返さない",
-    a_large_body_is_refused: "本文が上限を超えれば 413 を返す",
-    an_unknown_destination_is_never_redirected_to: "client_id か redirect_uri が無いか、重複するか、登録と違えば、リダイレクトしない",
-    wrong_parameters_return_the_matching_error: "認可リクエストのパラメーターの誤りを、対応するエラーで返す",
-    repeated_and_unreadable_parameters_are_refused: "重複したパラメーターと、読めないパラメーターを拒否する",
-    unknown_and_empty_parameters_are_ignored: "知らないパラメーターと値の無いパラメーターを無視し、上限を超える max_age も受け付ける",
-    the_query_of_the_redirect_uri_is_kept: "redirect_uri にあるクエリを残す",
-    a_posted_request_becomes_a_get: "POST の認可リクエストは、同じパラメーターの GET に変える",
-    an_id_token_hint_names_the_expected_account: "id_token_hint のアカウントと異なるログインを拒否し、ほかの鍵で署名した値を拒否する",
-    only_the_browser_that_started_can_act: "画面の操作は、認可リクエストを始めたブラウザだけが行える",
-    accounts_can_be_registered_and_selected: "画面から、アカウントの登録と選択を行える",
-    every_client_authentication_failure_is_invalid_client: "クライアントの認証の失敗は、どの方法でも 401 と invalid_client にする",
-    malformed_token_requests_are_refused: "トークンリクエストの形式の誤りと、対応しない grant_type を拒否する",
-    basic_credentials_are_form_decoded: "Basic の識別子と秘密を、form の符号化で復号する",
-    authorization_is_read_like_the_reference: "2つ目の Authorization と、Base64 の余った文字を、TypeScript の実装と同じく無視する",
-    the_host_provides_only_the_consented_claims: "UserInfo は、同意した範囲のクレームだけを host に求めて返す。アカウントが無ければ 401 を、読めなければ 500 を返す",
-    stored_values_have_no_plain_secrets: "認可コード、アクセストークン、Cookie の値、client_secret を、平文で残さない",
-    a_new_client_secret_is_registered_by_its_digest: "新しい client_secret は毎回異なり、登録に使うダイジェストが付く",
-    failures_reveal_neither_secrets_nor_reasons: "失敗の応答と記録に、秘密も理由も出さない",
-    unknown_paths_and_methods_are_refused_without_details: "知らないパスには 404 を、対応しないメソッドには 405 を返す",
-    a_raw_target_keeps_the_number_sign: "リクエストターゲットに # があれば、残したまま読む",
-    a_broken_handler_becomes_an_internal_server_error: "応答を作る処理が panic するか、送れない応答を返せば、500 を返して記録する",
-    published_keys_have_no_private_values: "公開する鍵の組に、秘密の値を含めない",
-    a_retired_key_still_verifies: "鍵を替えても、前の鍵で署名した ID Token を検証できる",
-    tampered_tokens_are_refused: "改ざんした JWT と、alg や crit を変えた JWT を拒否する",
-    unusable_keys_are_refused: "短い鍵、RSA でない鍵、公開鍵では起動しない。壊れた公開鍵を読まない",
-    the_metadata_path_follows_the_issuer: "発行者とエンドポイントにパスがあれば、メタデータのパスもそれに従う",
-    an_inconsistent_setup_does_not_start: "パスが重なるエンドポイントと、公開しないアルゴリズムでは起動しない",
-  };
-
-  it.each(Object.entries(titles).map(([name, title]) => [title, name] as const))("%s", (_title, name) => {
-    expect(result.log).toContain(`test ${name} ... ok`);
-  });
-
-  it("Rust が書いた SQLite のファイルを、TypeScript が読み、互いの再提示を検出する", async () => {
-    expect(await exchangeShared(shared, "rust")).toEqual(["Applied", "AppliedWithError"]);
-    expect(await exchangeShared(shared, "typescript")).toEqual(["AppliedWithError", "AppliedWithError"]);
-  });
-
-  it("生のリクエストの表に、TypeScript のサーバーと同じ状態コード、ヘッダー、本文を返す", async () => {
-    const keys = httpKeys();
-    const [reference, rust] = [await referenceServer(keys), await httpServer(path.join(workDir, "standard"), keys)];
-    try {
-      // hyper は、構文に反する # とその後を、リクエストターゲットから捨てる。プラグインに渡ったときの扱いは、Rust の試験で確かめる
-      const isDropped = (step: HttpStep): boolean => step.target.includes("#");
-      const scenarios = httpScenarios.map((x) => ({ ...x, steps: x.steps.filter((given) => !isDropped(given)) }));
-      expect(httpScenarios.flatMap((x) => x.steps.filter(isDropped)).map((x) => x.name)).toEqual(["# を残す", "無いパス /jwks#x"]);
-      expect(await observeHttp(rust.port, keys, scenarios)).toEqual(await observeHttp(reference.port, keys, scenarios));
-    } finally {
-      await Promise.all([reference.close(), rust.close()]);
-    }
-  });
-
-  it("警告が無く、ここに挙げた試験だけがすべて成功する", () => {
-    expect(result.log).not.toContain("warning");
-    expect([...result.log.matchAll(/^test (\w+) \.\.\. /gmu)].map(([, name]) => name).toSorted()).toEqual(Object.keys(titles).toSorted());
-    expect(result.status, result.log).toBe(0);
-  });
-
+describe("生成物の依存", () => {
   it("規則のクレートは、ほかのクレートに依存しない", () => {
     expect(files.get("Cargo.toml")).not.toContain("dependencies");
-    expect(files.get("standard/Cargo.toml")).toContain('saniwa-session = { path = ".." }');
   });
 });
 
@@ -533,31 +434,6 @@ describe("生成できないもの", () => {
     const secrets = Ty.set(Ty.named(typeName("ClientSecret")));
     const consts = sessionModule.consts.map((c) => (c.name === "codeLifetime" ? { ...c, ty: secrets, value: { kind: "setLit", elem: secrets.kind === "set" ? secrets.elem : secrets, items: [] } satisfies Expr } : c));
     expect(reasons({ ...sessionModule, consts })).toContain("型 ClientSecret: 秘密を含む値を、集合の要素か Map のキーにしています");
-  });
-
-  it("保存できない値を状態に置くか、表に置かない状態変数を操作が変えれば失敗する", () => {
-    // 状態にある型を秘密にすると、保存より前の検査でも失敗するので、保存の定義だけを作る
-    const lowered = lowerActions(sessionModule, implementationOptions);
-    if (!lowered.ok) throw new Error("変換に失敗しました");
-    const types = lowered.value.module.types.map((t): TypeDecl => (t.name === "CodeChallenge" && t.kind === "string" ? { ...t, secret: true } : t));
-    const secret = emitStorage({ ...lowered.value, module: { ...lowered.value.module, types } }, { crateName: "saniwa_session" });
-    expect(secret.ok ? [] : secret.error.map((e) => e.reason)).toEqual(["秘密の値は、平文で保存できないため、状態に置けません"]);
-    const listed: Module = { ...sessionModule, types: sessionModule.types.map((t) => (t.name === "Consent" && t.kind === "record" ? { ...t, fields: [...t.fields, { name: ident("words"), ty: Ty.list(Ty.int) }] } : t)) };
-    expect(reasons(listed)).toContain("型 List[Int]: 状態に保存する値に変換できません");
-    const changed: Module = {
-      ...sessionModule,
-      actions: sessionModule.actions.map((a) => (a.name === "logoutAction" ? { ...a, steps: [...a.steps, { kind: "assign", variable: ident("settings"), value: { kind: "ref", name: ident("settings") } }] } : a)),
-    };
-    expect(reasons(changed)).toContain("状態変数 settings: 操作 logoutAction が変えるので、集合か Map にしなければ保存できません");
-  });
-
-  it("標準の部品が無いか、宣言した型に合わない外部関数があれば失敗する", () => {
-    const withExtern = (name: string, change: Partial<Module["externs"][number]>): Module => ({ ...sessionModule, externs: sessionModule.externs.map((x) => (x.name === name ? { ...x, ...change } : x)) });
-    const runtime = (s: string) => s as Module["externs"][number]["runtime"];
-    expect(reasons(withExtern("sha256", { runtime: runtime("std.unknown") }))).toContain("外部関数 sha256: 標準の部品 std.unknown がありません");
-    expect(reasons(withExtern("sha256", { runtime: runtime("std.ascii") }))).toContain("外部関数 sha256: 標準の部品 std.ascii に、宣言した引数を渡せません");
-    expect(reasons(withExtern("sha256", { runtime: runtime("std.base64url") }))).toContain("外部関数 sha256: 標準の部品の結果を、宣言した型 Digest に変換できません");
-    expect(reasons(withExtern("asciiBytes", { runtime: runtime("std.uri.parse") }))).toContain("外部関数 asciiBytes: 失敗の有無が、標準の部品と異なります");
   });
 
   it("型と関数の名前が、生成物の使う名前と重なれば失敗する", () => {

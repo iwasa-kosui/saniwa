@@ -87,7 +87,7 @@ import * as dec from "./decisions.ts";
 import { effectiveApplicationType, interpretUri, redirectUriFns, redirectUriMatches, registeredClients, uriExactMatch } from "./redirect-uri.ts";
 import { idTokenClaimsOf, idTokenFns, interpretServerUri } from "./id-token.ts";
 import { parameterError, parameterFns, requestedScopes } from "./parameters.ts";
-import { secretExterns, secretFns } from "./secrets.ts";
+import { secretExterns, secretFns } from "./confidential-values.ts";
 import { userInfoFns } from "./user-info.ts";
 import { httpFns } from "./http.ts";
 import * as rq from "./requirements.ts";

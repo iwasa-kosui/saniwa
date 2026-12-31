@@ -8,7 +8,7 @@ import * as dec from "./decisions.ts";
 import { issuer, plainHttpsUri } from "./id-token.ts";
 import { supportedChallengeMethods, supportedResponseTypes, supportedScopes } from "./parameters.ts";
 import * as rq from "./requirements.ts";
-import { codeIdOf } from "./secrets.ts";
+import { codeIdOf } from "./confidential-values.ts";
 import {
   AccessToken, AuthorizationCode, AuthorizationRedirect, AuthorizationResponse, AuthorizationResult, AuthRequest, ClientState, Endpoints, ErrorCode, ErrorPage, ExchangeError, ExchangeInput, GrantTypeParam,
   HeaderValue, MetadataValue, NoRedirectReason, PageReason, ProviderMetadata, RedirectError, ServerUri, Token, TokenError, TokenErrorResponse, TokenParams,
@@ -462,5 +462,5 @@ export const httpFns = [
   endpointsAllowed, errorCodeOf, echoedState, redirectOf, errorPage, pageReasonOf, authorizationResponse, checkTokenRequest, tokenErrorOf, tokenErrorResponse, tokenResponse, providerMetadata,
 ] as const;
 
-/** HTTP のプラグインが呼ぶ規則。状態を変える操作からは呼ばない */
+/** HTTP の層が呼ぶ規則。状態を変える操作からは呼ばない。HTTP の層は未実装で、DSL から設計し直す */
 export const httpPublicFns = [errorPage, authorizationResponse, checkTokenRequest, tokenErrorOf, tokenErrorResponse, tokenResponse, providerMetadata] as const;

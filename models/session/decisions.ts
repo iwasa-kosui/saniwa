@@ -406,7 +406,7 @@ export const clientSecretBounds = defineDecision({
   id: "saniwa/client-secret/bounds",
   title: "client_secret は、43文字以上256文字以下の base64url の文字列とする",
   reason:
-    "256ビットの乱数を base64url にすると43文字になる。短い値を登録しても、提示した時点で形式の誤りになり、認証に使えない。長さは乱数であることを保証しないため、client_secret は標準のプラグインで作る。上限は、過大な入力を照合の前に拒否するために置く。",
+    "256ビットの乱数を base64url にすると43文字になる。短い値を登録しても、提示した時点で形式の誤りになり、認証に使えない。長さは乱数であることを保証しないため、client_secret は純粋関数の外側で乱数から作る。この外側の層は未実装で、DSL から設計し直す。上限は、過大な入力を照合の前に拒否するために置く。",
   relates: [rfcPasswordBruteForce, rfcCredentialGuessing],
 });
 
@@ -507,7 +507,7 @@ export const idTokenWithToken = defineDecision({
   id: "saniwa/id-token/kept-with-token",
   title: "ID Token の内容は、交換で作るアクセストークンの記録に持たせる",
   reason:
-    "交換の結果は、次の状態に保存したトークンの記録から読む。ID Token の内容を同じ記録に持たせると、どのコードと認証から作ったかを検査できる。署名した文字列は保存しない。署名は、内容が決まった後にプラグインが行う。",
+    "交換の結果は、次の状態に保存したトークンの記録から読む。ID Token の内容を同じ記録に持たせると、どのコードと認証から作ったかを検査できる。署名した文字列は保存しない。署名は、内容が決まった後に純粋関数の外側で行う。この外側の層は未実装で、DSL から設計し直す。",
 });
 
 export const authTimeAlways = defineDecision({
@@ -580,7 +580,7 @@ export const responseAsData = defineDecision({
   id: "saniwa/response/as-data",
   title: "HTTP の応答は、状態コードとヘッダーと値を持つレコードとして、規則が決める",
   reason:
-    "どの言語の実装も同じ応答を返すように、状態コード、エラーコード、ヘッダーの値を DSL に置く。プラグインは、レコードを HTTP の文字列に書き出すだけで、条件を持たない。",
+    "どの言語の実装も同じ応答を返すように、状態コード、エラーコード、ヘッダーの値を DSL に置く。HTTP の層は、レコードを HTTP の文字列に書き出すだけで、条件を持たない設計とする。HTTP の層は未実装で、DSL から設計し直す。",
 });
 
 export const errorPageStatus = defineDecision({
@@ -678,7 +678,7 @@ export const userInfoByHost = defineDecision({
   id: "saniwa/userinfo/values-from-host",
   title: "クレームの値は、組み込むアプリケーションが渡す",
   reason:
-    "利用者の属性は、アプリケーションが持つ。規則は、どのクレームを返してよいかと、sub を決める。プラグインは、許さないクレームと、値の無いクレームを応答から除く。アカウントが無くなっていれば、invalid_token を返す。",
+    "利用者の属性は、アプリケーションが持つ。規則は、どのクレームを返してよいかと、sub を決める。許さないクレームと、値の無いクレームを応答から除くことは、HTTP の層の要求とする。HTTP の層は未実装で、DSL から設計し直す。アカウントが無くなっていれば、invalid_token を返す。",
   relates: [coreUserInfoOmit, coreUserInfoSub],
 });
 

@@ -7,7 +7,7 @@ import { requestedScopes } from "./parameters.ts";
 import { registeredClients } from "./redirect-uri.ts";
 import * as rq from "./requirements.ts";
 import { accessTokenLifetime } from "./rules.ts";
-import { tokenIdOf } from "./secrets.ts";
+import { tokenIdOf } from "./confidential-values.ts";
 import {
   AccessToken, AccountId, BearerError, BearerParams, BrowserId, ClaimName, ClientAuthentication, ClientId, CodeChallenge, CodeId, Consent, HeaderValue, PresentedToken, RequestId, ScopeToken, Token,
   TokenState,

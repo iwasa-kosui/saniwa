@@ -23,8 +23,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.NoSuchElementException;
 import java.util.Objects;
+import java.util.Set;
 import saniwa.runtime.Bytes;
+import saniwa.runtime.EntrySource;
 import saniwa.runtime.Ints;
+import saniwa.runtime.NotLoadedException;
 import saniwa.runtime.Option;
 import saniwa.runtime.Result;
 import saniwa.runtime.ValueList;
@@ -35,6 +38,7 @@ import saniwa.session.ClientCredentials;
 import saniwa.session.ClientId;
 import saniwa.session.ClientRegistration;
 import saniwa.session.ClientSecret;
+import saniwa.session.CodeChallenge;
 import saniwa.session.CodeVerifier;
 import saniwa.session.Config;
 import saniwa.session.Consent;
@@ -46,17 +50,9 @@ import saniwa.session.RedirectUri;
 import saniwa.session.ServerUri;
 import saniwa.session.ScopeToken;
 import saniwa.session.SessionProvider;
-import saniwa.session.SessionService;
 import saniwa.session.SessionState;
 import saniwa.session.StandardExterns;
-import saniwa.session.StateTables;
 import saniwa.std.StandardFunctions;
-import saniwa.storage.Codec;
-import saniwa.storage.JdbcDialect;
-import saniwa.storage.JdbcEntryDb;
-import saniwa.storage.MapTable;
-import saniwa.storage.SetTable;
-import saniwa.storage.StoredValueException;
 
 /**
  * 差分テストの相手。標準入力の1行を1回の呼び出しとし、結果を1行で返す。形式は tests/support/wire.ts を参照。
@@ -110,20 +106,6 @@ public final class Harness {
       case "$definition" -> ok(encode(definition((String) args.get(0), args.get(1))));
       case "$accepts" -> ok(accepts(Class.forName((String) args.get(0)), args.get(1)));
       case "$uri" -> ok(encode(StandardFunctions.parseUri((String) args.get(0))));
-      case "$scenario" -> ok(list(StandardScenarios.run((String) args.get(0))));
-      case "$storage" -> ok(list(StorageScenarios.run((String) args.get(0))));
-      case "$http" -> ok(list(HttpScenarios.run((String) args.get(0))));
-      case "$json" -> ok(list(args.stream().map(text -> HttpScenarios.rewritten((String) text)).toList()));
-      case "$path" -> ok(HttpScenarios.statusAt((String) args.get(0), (String) args.get(1)));
-      case "$sqlite" -> {
-        List<String> given = args.stream().map(String.class::cast).toList();
-        yield ok(list(StorageScenarios.runOnSqlite(given.get(0), given.get(1), given.get(2), given.get(3), given.get(4))));
-      }
-      case "$issuedRows" -> ok(Map.of("list", StorageScenarios.issuedRows()));
-      case "$exchangeRows" -> ok(list(StorageScenarios.exchangeRows(array(args.get(0)).stream().map(Harness::array).toList(), (String) args.get(1))));
-      case "$sql" -> ok(list(sql()));
-      case "$write" -> ok(codec(args).write(decode(table((String) args.get(0)).getActualTypeArguments()[position(args)], args.get(2))));
-      case "$read" -> read(codec(args), (String) args.get(2));
       case "$checks" -> ok(list(Checks.failures()));
       default -> invoke(name, args);
     };
@@ -142,59 +124,6 @@ public final class Harness {
       if (e.getCause() instanceof RuntimeException cause) return Map.of("error", cause.toString());
       throw e;
     }
-  }
-
-  private Map<String, Object> read(Codec<Object> codec, String text) throws ReflectiveOperationException {
-    try {
-      return ok(encode(codec.read(text)));
-    } catch (StoredValueException e) {
-      return Map.of("error", e.getMessage());
-    }
-  }
-
-  /** SQLite で実行する SQL。最初の2つは、表の作成と書き込み。 */
-  private static List<String> sql() throws ReflectiveOperationException {
-    List<String> found = new ArrayList<>(List.of(JdbcDialect.SQLITE.createTable(), JdbcDialect.SQLITE.upsert()));
-    for (String name : List.of("READ", "READ_ALL", "REMOVE")) {
-      var field = JdbcEntryDb.class.getDeclaredField(name);
-      field.setAccessible(true);
-      found.add((String) field.get(null));
-    }
-    List<String> begun = new ArrayList<>();
-    Object statement = Proxy.newProxyInstance(Harness.class.getClassLoader(), new Class<?>[] {java.sql.Statement.class}, (self, method, args) -> {
-      if (method.getName().equals("executeUpdate")) begun.add((String) args[0]);
-      return method.getReturnType() == int.class ? 0 : null;
-    });
-    Object connection = Proxy.newProxyInstance(Harness.class.getClassLoader(), new Class<?>[] {java.sql.Connection.class}, (self, method, args) -> statement);
-    try {
-      JdbcDialect.SQLITE.begin((java.sql.Connection) connection);
-    } catch (java.sql.SQLException e) {
-      throw new IllegalStateException(e);
-    }
-    found.addAll(begun);
-    return found;
-  }
-
-  private static int position(List<Object> args) {
-    return args.get(1).equals("value") ? 1 : 0;
-  }
-
-  private static java.lang.reflect.Field tableField(String name) {
-    return Arrays.stream(StateTables.class.getFields()).filter(field -> canonical(field.getName()).equals(canonical(name))).findFirst().orElseThrow();
-  }
-
-  private static ParameterizedType table(String name) {
-    return (ParameterizedType) tableField(name).getGenericType();
-  }
-
-  /** 状態変数の名前と、key か value を受け取り、その変換を返す。 */
-  @SuppressWarnings("unchecked")
-  private static Codec<Object> codec(List<Object> args) throws ReflectiveOperationException {
-    return switch (tableField((String) args.get(0)).get(null)) {
-      case SetTable<?> table -> (Codec<Object>) table.item();
-      case MapTable<?, ?> table -> (Codec<Object>) (position(args) == 0 ? table.key() : table.value());
-      default -> throw new IllegalStateException("表ではありません: " + args);
-    };
   }
 
   private Object constant(String name) throws ReflectiveOperationException {
@@ -395,6 +324,8 @@ public final class Harness {
       checks.limits();
       checks.settings();
       checks.secrets();
+      checks.standard();
+      checks.partial();
       return checks.failures;
     }
 
@@ -500,7 +431,7 @@ public final class Harness {
 
       Class<IllegalArgumentException> illegal = IllegalArgumentException.class;
       SessionProvider provider = new SessionProvider(new StandardExterns(), Config.forModelChecking());
-      SessionState state = SessionService.emptyState(new OpSettings(PkceRequirement.ALL_CLIENTS));
+      SessionState state = new SessionState(ValueSet.of(), ValueMap.ofEntries(), ValueSet.of(), ValueMap.ofEntries(), ValueMap.ofEntries(), ValueMap.ofEntries(), 0, new OpSettings(PkceRequirement.ALL_CLIENTS));
       check("状態の時刻に、安全な整数の上限を受け入れる", state.withClock(max).clock() == max);
       for (long unsafe : new long[] {max + 1, -max - 1, Long.MAX_VALUE, Long.MIN_VALUE}) {
         rejects("関数が範囲外の整数の引数を拒否する", illegal, () -> provider.expiredAuth(AccountId.of("a1"), ValueMap.ofEntries(), Option.none(), unsafe));
@@ -527,12 +458,12 @@ public final class Harness {
     private void settings() {
       Config valid = Config.forModelChecking();
       String lifetime = "設定 codeLifetime が条件に反しています";
-      for (long seconds : new long[] {1, 600}) startsWith("有効期間 " + seconds, "起動した", StandardScenarios.withLifetime(Duration.of(seconds)));
-      for (long seconds : new long[] {0, 601, 86400}) startsWith("有効期間 " + seconds, lifetime, StandardScenarios.withLifetime(Duration.of(seconds)));
+      for (long seconds : new long[] {1, 600}) startsWith("有効期間 " + seconds, "起動した", withLifetime(Duration.of(seconds)));
+      for (long seconds : new long[] {0, 601, 86400}) startsWith("有効期間 " + seconds, lifetime, withLifetime(Duration.of(seconds)));
       String tokenLifetime = "設定 accessTokenLifetime が条件に反しています";
       Duration minute = Duration.of(60);
-      for (long seconds : new long[] {1, 3600}) startsWith("アクセストークンの有効期間 " + seconds, "起動した", StandardScenarios.withLifetimes(minute, Duration.of(seconds)));
-      for (long seconds : new long[] {0, 3601}) startsWith("アクセストークンの有効期間 " + seconds, tokenLifetime, StandardScenarios.withLifetimes(minute, Duration.of(seconds)));
+      for (long seconds : new long[] {1, 3600}) startsWith("アクセストークンの有効期間 " + seconds, "起動した", withLifetimes(minute, Duration.of(seconds)));
+      for (long seconds : new long[] {0, 3601}) startsWith("アクセストークンの有効期間 " + seconds, tokenLifetime, withLifetimes(minute, Duration.of(seconds)));
       String clients = "設定 registeredClients が条件に反しています";
       startsWith("適合するクライアント", "起動した", withClient(valid, "https://other.example/callback"));
       startsWith("フラグメントを持つ redirect_uri", clients, withClient(valid, "https://other.example/callback#x"));
@@ -541,11 +472,87 @@ public final class Harness {
         startsWith("発行者 " + issuer, "設定 issuer が条件に反しています", new Config(valid.codeLifetime(), valid.accessTokenLifetime(), ServerUri.of(issuer), valid.idTokenLifetime(), valid.registeredClients(), valid.endpoints()));
     }
 
+    private static Config withLifetime(Duration codeLifetime) {
+      return withLifetimes(codeLifetime, Duration.of(120));
+    }
+
+    private static Config withLifetimes(Duration codeLifetime, Duration accessTokenLifetime) {
+      Config checked = Config.forModelChecking();
+      return new Config(codeLifetime, accessTokenLifetime, checked.issuer(), checked.idTokenLifetime(), checked.registeredClients(), checked.endpoints());
+    }
+
     private static Config withClient(Config config, String uri) {
       ClientRegistration registered = config.registeredClients().get(ClientId.of("c1"));
       return new Config(
         config.codeLifetime(), config.accessTokenLifetime(), config.issuer(), config.idTokenLifetime(),
         config.registeredClients().put(ClientId.of("added"), registered.withRedirectUris(ValueSet.of(RedirectUri.of(uri)))), config.endpoints());
+    }
+
+    private void standard() {
+      CodeVerifier verifier = CodeVerifier.of("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk");
+      CodeChallenge challenge = CodeChallenge.of("E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"); // RFC 7636 Appendix B
+      SessionProvider provider = new SessionProvider(new StandardExterns(), Config.forModelChecking());
+      check("S256 が RFC 7636 の例と一致する", provider.s256Challenge(verifier).equals(challenge));
+      rejects("ASCII でない文字を拒否する", IllegalArgumentException.class, () -> StandardFunctions.asciiBytes("あ"));
+    }
+
+    /** 読み込みを数え、閉じると失敗する読み込み元。 */
+    private static final class Source implements EntrySource<String, Long> {
+      private final Map<String, Long> stored = new LinkedHashMap<>(Map.of("a", 1L));
+      private final List<String> asked = new ArrayList<>();
+      private boolean closed = false;
+
+      @Override
+      public Option<Long> find(String key) {
+        if (closed) throw new NotLoadedException("t");
+        asked.add(key);
+        return stored.containsKey(key) ? Option.some(stored.get(key)) : Option.none();
+      }
+
+      @Override
+      public Map<String, Long> findAll() {
+        if (closed) throw new NotLoadedException("t");
+        asked.add("*");
+        return stored;
+      }
+    }
+
+    private void partial() {
+      Source source = new Source();
+      ValueSet<String> set = ValueSet.lazy(source);
+      ValueMap<String, Long> map = ValueMap.lazy(source);
+      check("要素だけを読む", set.contains("a") && !set.contains("b") && map.get("a") == 1 && !map.containsKey("b") && !map.keys().contains("b"));
+      check("全体を読まない: " + source.asked, !source.asked.contains("*"));
+      source.asked.clear();
+      ValueSet<String> changed = set.union(ValueSet.of("b", "c")).exclude(ValueSet.of("a", "c"));
+      ValueMap<String, Long> put = map.put("c", 3L);
+      check("加えた要素と除いた要素を、読まずに答える", changed.contains("b") && !changed.contains("a") && !changed.contains("c") && put.get("c") == 3 && put.keys().contains("c") && source.asked.isEmpty());
+      check("除いた要素を加え直せる", changed.union(ValueSet.of("a")).contains("a"));
+      check("文字列にしても読まない", !set.toString().isEmpty() && !put.toString().isEmpty() && source.asked.isEmpty());
+      check("変更だけを返す", changed.changesTo(source).equals(Option.some(new ValueSet.Changes<>(Set.of("b"), Set.of("a", "c")))) && put.changesTo(source).equals(Option.some(Map.of("c", 3L))));
+      check("ほかの読み込み元の変更とは答えない", changed.changesTo(new Source()).equals(Option.none()) && ValueSet.of("a").changesTo(source).equals(Option.none()));
+      check("全体を使う操作は、すべての要素を使う", changed.equals(ValueSet.of("b")) && put.equals(ValueMap.ofEntries(Map.entry("a", 1L), Map.entry("c", 3L))) && put.size() == 2 && put.keys().size() == 2);
+      check("畳み込みが、すべての要素を使う", set.union(ValueSet.of("b")).fold(0L, (n, x) -> n + 1) == 2 && set.associateWith(x -> 1L).get("a") == 1);
+      check("片方だけが一部の集合でも、和と差が正しい", ValueSet.of("b").union(set).equals(ValueSet.of("a", "b")) && ValueSet.of("a", "b").exclude(set).equals(ValueSet.of("b")));
+      check("ハッシュが、すべてを読み込んだ集合と一致する", set.hashCode() == ValueSet.of("a").hashCode());
+
+      source.closed = true;
+      Map<String, Runnable> unloaded = new LinkedHashMap<>();
+      unloaded.put("contains", () -> set.contains("z"));
+      unloaded.put("size", () -> set.size());
+      unloaded.put("iterator", () -> set.iterator());
+      unloaded.put("filter", () -> set.filter(x -> true));
+      unloaded.put("anyMatch", () -> set.anyMatch(x -> true));
+      unloaded.put("allMatch", () -> set.allMatch(x -> true));
+      unloaded.put("equals", () -> set.equals(set));
+      unloaded.put("hashCode", () -> set.hashCode());
+      unloaded.put("asSet", () -> set.asSet());
+      unloaded.put("Map.get", () -> map.get("z"));
+      unloaded.put("Map.containsKey", () -> map.containsKey("z"));
+      unloaded.put("Map.keys", () -> map.keys().contains("z"));
+      unloaded.put("Map.size", () -> map.size());
+      unloaded.put("Map.asMap", () -> map.asMap());
+      unloaded.forEach((name, action) -> rejects("読み込めない要素を、無いと答えない: " + name, NotLoadedException.class, action));
     }
 
     private void secrets() {

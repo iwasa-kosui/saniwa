@@ -13,7 +13,7 @@ import { Result } from "../result.ts";
 import { analyzeJudgement } from "./judgement.ts";
 import { checkProvenance } from "./provenance.ts";
 import { checkRules } from "./rules.ts";
-import { checkSecrets } from "./secrets.ts";
+import { checkSecrets } from "./confidential-values.ts";
 
 export type CheckErrorKind =
   | "duplicateName"

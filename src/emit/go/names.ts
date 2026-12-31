@@ -14,7 +14,7 @@ const predeclared = [
 ];
 
 // Go の予約語と、生成物が使う局所の名前とパッケージ名
-export const reserved: ReadonlySet<string> = new Set([...keywords, ...predeclared, "value", "std", "standard", "entries", "storage", "sqldb", "errors", "fmt", "context", "sync", "p", "ok"]);
+export const reserved: ReadonlySet<string> = new Set([...keywords, ...predeclared, "value", "std", "standard", "errors", "fmt", "context", "sync", "p", "ok"]);
 
 // Go では、大文字で始まる名前だけをパッケージの外から使える
 export const exported = (name: string): string => `${name.charAt(0).toUpperCase()}${name.slice(1)}`;

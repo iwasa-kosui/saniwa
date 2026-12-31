@@ -1,34 +1,24 @@
 import fs from "node:fs";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import type { EntryDb } from "../generated/typescript/entries.ts";
-import * as runtime from "../generated/typescript/runtime.ts";
 import * as typescript from "../generated/typescript/session.ts";
-import { sqliteDb } from "../generated/typescript/sqlite.ts";
-import { createProvider, standardExterns, standardPlugins } from "../generated/typescript/standard.ts";
-import { entryStore, seed } from "../generated/typescript/storage.ts";
 import { sessionModule } from "../models/session/index.ts";
 import { mutants } from "../models/session/mutants.ts";
 import { describeConstraintViolation } from "../src/check/check.ts";
 import { genImplementation, implementationDir, implementations } from "../src/cli/implementations.ts";
 import { implementationOptions } from "../src/cli/options.ts";
 import { checkOutDir } from "../src/cli/paths.ts";
-import { emitGo, goPlugins, goRuntime, goStd, goStorage } from "../src/emit/go/emit.ts";
-import { emitStorage } from "../src/emit/go/storage.ts";
+import { emitGo, goRuntime, goStd } from "../src/emit/go/emit.ts";
 import { lowerActions } from "../src/emit/implementation/lower.ts";
 import { evaluateExpr, key, referenceExterns } from "../src/eval/eval.ts";
 import type { Value } from "../src/eval/eval.ts";
 import type { Expr, FnDef, Module, TypeDecl } from "../src/ir/ir.ts";
 import { Ident, TypeName, VariantName } from "../src/ir/name.ts";
 import type { Result } from "../src/result.ts";
-import { buildHarness, constRequest, externRequest, harnessSource, loadRequest, parseRequest, runTool, storeRequest } from "./support/go.ts";
+import { buildHarness, constRequest, externRequest, harnessSource, parseRequest, runTool } from "./support/go.ts";
 import { scenarioOf } from "./support/scenario.ts";
-import { generatorOf, toTypeScript } from "./support/typescript.ts";
 import { casesOf, expectedKeys, failed, requestLines, responseKeys } from "./support/wire.ts";
 import type { Case } from "./support/wire.ts";
-import { httpKeys, observeHttp, referenceServer, startServer } from "./support/http-cases.ts";
-import type { Observed, RunningServer } from "./support/http-cases.ts";
-import { plainParameters } from "./support/parameters.ts";
 
 const goDir = implementationDir(implementations.go);
 
@@ -76,7 +66,7 @@ const cases: readonly Case[] = [...casesOf(model, functions, samples), ...scenar
 const casesByFunction = new Map(functions.map((name) => [name, cases.filter((c) => c.fn === name)]));
 
 const root = path.join(checkOutDir, `go-${process.pid}`);
-const main = harnessSource({ model, functions, configurable: implementationOptions.configurable, stateType: "SessionState" }, fileOf("session/types.go"));
+const main = harnessSource({ model, functions, configurable: implementationOptions.configurable }, fileOf("session/types.go"));
 const ask = (binary: string, requested: readonly Case[], variables: Readonly<Record<string, string>> = {}): readonly string[] =>
   responseKeys(runTool(binary, [], root, requestLines(requested), variables));
 
@@ -106,154 +96,20 @@ describe("Go の生成物", () => {
   });
 
   it("gofmt の書式に従い、go vet の指摘が無く、標準ライブラリだけに依存する", () => {
-    expect(runTool("gofmt", ["-l", goDir, goRuntime, goStd, ...Object.values(goStorage), ...Object.values(goPlugins), path.join(import.meta.dirname, "go"), path.join(import.meta.dirname, "go-http")], goDir)).toBe("");
+    expect(runTool("gofmt", ["-l", goDir, goRuntime, goStd, path.join(import.meta.dirname, "go")], goDir)).toBe("");
     expect(runTool("go", ["vet", "./..."], goDir)).toBe("");
     expect(fileOf("go.mod")).not.toContain("require");
   }, 120_000);
 
   // 競合の検出には cgo と C コンパイラが要る。無ければ失敗させる
-  it("値、秘密、設定、標準プラグイン、要素ごとの保存先を、競合の検出器の下で確かめ、TypeScript とデータベースを共有できる", async () => {
+  it("値、秘密、設定、外部関数の標準の実装を、競合の検出器の下で確かめる", () => {
     const dir = path.join(root, "unbroken");
     const checks = path.join(dir, "checks");
     fs.cpSync(path.join(import.meta.dirname, "go"), checks, { recursive: true });
     fs.mkdirSync(path.join(checks, "testdata"));
     fs.copyFileSync(vectorFile, path.join(checks, "testdata", "uri-interpretation.json"));
-
-    const location = path.join(root, "shared.db");
-    const db = sqliteDb(location);
-    const settings = typescript.OpSettings.of({ pkce: typescript.PkceRequirement.AllClients });
-    const store = entryStore(db, { settings });
-    const provider = createProvider(
-      { ...standardPlugins(store), clock: () => runtime.int(1_000) },
-      { ...typescript.modelConfig, codeLifetime: typescript.Duration.from(60) },
-    );
-    const [account, client, browser] = [typescript.AccountId.from("alice"), typescript.ClientId.from("c1"), typescript.BrowserId.from("browser")];
-    const uri = typescript.RedirectUri.from("https://client.example/callback");
-    await seed(store, (state) => typescript.SessionState.of({ ...state, accounts: runtime.ValueSet.of(account) }));
-    // RFC 7636 Appendix B
-    const challenge = typescript.CodeChallenge.from("E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM");
-    const verifier = typescript.CodeVerifier.from("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk");
-    const { params: { rid } } = await provider.startRequestAction({
-      browser, client, uri, raw: typescript.PromptParam.from(""), maxAge: runtime.none(), hint: runtime.none(), challenge: runtime.some(challenge), ...plainParameters,
-    });
-    await provider.loginAction({ rid, actor: browser, account });
-    await provider.consentAction({ rid, actor: browser });
-    const { params: { authorizationCode } } = await provider.completeAction({ rid });
-    const codeId = standardExterns.digestCode(authorizationCode);
-
-    expect(runTool("go", ["test", "-race", "./checks"], dir, "", {
-      CGO_ENABLED: "1",
-      SANIWA_NODE: process.execPath,
-      SANIWA_SQLITE_BRIDGE: path.join(import.meta.dirname, "support", "sqlite-bridge.ts"),
-      SANIWA_SHARED_DB: location,
-      SANIWA_SHARED_CODE: codeId,
-    })).toMatch(/^ok\s/u);
-
-    // Go が交換したコードの再提示を、TypeScript が検出し、Go が発行したトークンを失効させる
-    const credentials = typescript.ClientCredentials.BasicCredentials(typescript.ClientSecret.from("secret-of-client-1-abcdefghijklmnopqrstuvwx"));
-    const again = await provider.exchangeAction({ codeId, client, credentials, uri, verifier: runtime.some(verifier) });
-    expect(again.outcome.kind).toBe("AppliedWithError");
-    const tokens = await db.transaction((tx) => tx.readAll("tokens"));
-    expect(tokens.map(([, text]) => text.includes('"state":["Revoked"]'))).toEqual([true]);
-    db.close();
+    expect(runTool("go", ["test", "-race", "./checks"], dir, "", { CGO_ENABLED: "1" })).toMatch(/^ok\s/u);
   }, 300_000);
-});
-
-describe("HTTP の適合検査", () => {
-  const server = path.join(root, "unbroken", "http.bin");
-  const keys = httpKeys();
-  const observe = async (running: RunningServer): Promise<Readonly<Record<string, Observed>>> => {
-    try {
-      return await observeHttp(running.port, keys);
-    } finally {
-      await running.close();
-    }
-  };
-  let expected: Readonly<Record<string, Observed>> = {};
-  beforeAll(async () => {
-    const dir = path.dirname(server);
-    fs.cpSync(path.join(import.meta.dirname, "go-http"), path.join(dir, "http"), { recursive: true });
-    expect(runTool("go", ["vet", "./http"], dir)).toBe("");
-    runTool("go", ["build", "-o", server, "./http"], dir);
-    expected = await observe(await referenceServer(keys));
-  }, 300_000);
-
-  it.each(["memory", "entries"])("生のリクエストに、TypeScript のサーバーと同じ応答を返す (%s)", async (store) => {
-    expect(await observe(await startServer(server, [], keys, root, { SANIWA_HTTP_STORE: store }))).toEqual(expected);
-  });
-});
-
-describe("保存する文字列", () => {
-  // UTF-16 の順と UTF-8 の順が違う文字、JSON と HTML で特別な文字、正規化で変わる文字を含む
-  const ids = [
-    "\u{1F600}", "\uFF5E", "\uE000", "\u{10FFFF}", "~", "あ", "a\u2028b\u2029", "<&>'/", "\"\\", "\b\f\n\r\t\u0000\u001f\u007f",
-    "\u00e9", "e\u0301", "\uFFFD", "null", "1", " ", "a", "A", "aa",
-  ];
-  const varied = {
-    ...model,
-    typeAbstractions: [
-      ...model.typeAbstractions,
-      ...model.types.filter((d) => d.kind === "id").map((d) => ({ kind: "representatives", concrete: d.name, representatives: ids.map((value) => ({ value })) })),
-    ],
-  } as unknown as Module;
-  const stateTy = { kind: "named", name: typeName("SessionState") } as const;
-  const generator = generatorOf(varied, 7);
-  const states = Array.from({ length: 1000 }, (): Value => {
-    const [state] = generator.tuple([stateTy]);
-    if (typeof state !== "object" || !("kind" in state) || state.kind !== "record") throw new Error("状態を作れません");
-    return { ...state, fields: { ...state.fields, clock: 0 } };
-  });
-  const settingsOf = (state: Value): Value => {
-    if (typeof state !== "object" || !("kind" in state) || state.kind !== "record") throw new Error("レコードではありません");
-    const found = state.fields["settings"];
-    if (found === undefined) throw new Error("設定がありません");
-    return found;
-  };
-  type Row = readonly [table: string, key: string, value: string];
-  const byTypeScript = async (state: Value): Promise<readonly Row[]> => {
-    const rows = new Map<string, Row>();
-    const at = (table: string, k: string): string => JSON.stringify([table, k]);
-    const db: EntryDb = {
-      transaction: (run) =>
-        run({
-          read: async (table, k) => rows.get(at(table, k))?.[2],
-          readAll: async (table) => [...rows.values()].filter(([t]) => t === table).map(([, k, v]) => [k, v] as const),
-          write: async (table, k, v) => void rows.set(at(table, k), [table, k, v]),
-          remove: async (table, k) => void rows.delete(at(table, k)),
-        }),
-    };
-    const converted = toTypeScript(varied, runtime, stateTy, state) as typescript.SessionState;
-    await seed(entryStore(db, { settings: converted.settings }), () => converted);
-    return [...rows.values()];
-  };
-  const inOrder = (rows: readonly Row[]): readonly string[] => rows.map((x) => JSON.stringify(x)).sort();
-
-  it("TypeScript の生成物と1文字も違わない", async () => {
-    const answers = runTool(harness, [], root, requestLines(states.map((state) => ({ fn: storeRequest, args: [state] })))).split("\n");
-    let differentlySorted = 0;
-    for (const [i, state] of states.entries()) {
-      const answer: { readonly ok: { readonly list: readonly string[] } } = JSON.parse(answers[i] ?? "");
-      const { list } = answer.ok;
-      const rows = Array.from({ length: list.length / 3 }, (_, n): Row => [list[3 * n] ?? "", list[3 * n + 1] ?? "", list[3 * n + 2] ?? ""]);
-      const expected = await byTypeScript(state);
-      expect(inOrder(rows)).toEqual(inOrder(expected));
-      for (const [table, , value] of expected) {
-        if (table !== "sessions") continue;
-        const items = (JSON.parse(value) as readonly unknown[]).map((x) => JSON.stringify(x));
-        const utf8 = [...items].sort((a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b)));
-        if (items.join() !== utf8.join()) differentlySorted += 1;
-      }
-    }
-    expect(differentlySorted, "UTF-8 の順では並びが変わる値").toBeGreaterThan(10);
-    expect(new Set(states.map((x) => key(x))).size).toBeGreaterThan(900);
-  });
-
-  it("TypeScript の生成物が書いた文字列を、元の状態に読み戻す", async () => {
-    const requested = await Promise.all(states.map(async (state): Promise<Case> => ({
-      fn: loadRequest, args: [{ kind: "list", items: (await byTypeScript(state)).flat() }, settingsOf(state)],
-    })));
-    expect(ask(harness, requested)).toEqual(states.map((x) => key(x)));
-  });
 });
 
 describe("参照の評価器との差分テスト", () => {
@@ -446,14 +302,6 @@ describe("生成できないもの", () => {
     expect(reasons(withBody("credentialsMatch", { kind: "binary", op: "eq", left: value, right: value }))).toContain("秘密を含む値を、まとめて比較しています");
     const set: Expr = { kind: "setLit", elem: registered.ty, items: [value] };
     expect(reasons(withBody("credentialsMatch", { kind: "contains", set, item: value }))).toContain("集合の要素か Map のキー");
-  });
-
-  it("秘密を含む型を状態に置けば失敗する", () => {
-    const lowered = lowerActions(sessionModule, implementationOptions);
-    if (!lowered.ok) throw new Error(JSON.stringify(lowered.error));
-    const types = lowered.value.module.types.map((t): TypeDecl => (t.name === "TokenId" ? { kind: "string", name: t.name, charset: "ascii", secret: true } : t));
-    const r = emitStorage({ ...lowered.value, module: { ...lowered.value.module, types } });
-    expect(r.ok ? [] : r.error).toEqual([{ target: "型 TokenId", reason: "秘密の値は、平文で保存できないため、状態に置けません" }]);
   });
 
   it("標準の部品が無い外部関数があるか、標準の部品と型かパッケージ名が合わなければ失敗する", () => {

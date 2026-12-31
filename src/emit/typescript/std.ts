@@ -1,7 +1,7 @@
-// 標準プラグインの部品。Node.js の標準ライブラリだけを使う。
-import { createHash, randomBytes } from "node:crypto";
-import { err, int, none, ok, some } from "./runtime.ts";
-import type { Int, Option, Result } from "./runtime.ts";
+// 外部関数の標準の部品。Node.js の標準ライブラリだけを使う。
+import { createHash } from "node:crypto";
+import { err, none, ok, some } from "./runtime.ts";
+import type { Option, Result } from "./runtime.ts";
 
 const optional = <T>(value: T | undefined): Option<T> => (value === undefined ? none<T>() : some(value));
 
@@ -14,12 +14,6 @@ export const base64url = (input: Uint8Array): string => Buffer.from(input).toStr
 
 /** 秘密の値の代わりに保存する、SHA-256 のダイジェスト */
 export const digestOf = (text: string): string => base64url(sha256(asciiBytes(text)));
-
-/** 暗号用の乱数から作る、256ビットの識別子 */
-export const randomId = (): string => base64url(new Uint8Array(randomBytes(32)));
-
-/** Unix 時刻の秒 */
-export const systemClock = (): Int => int(Math.floor(Date.now() / 1000));
 
 // URI の解釈 (std.uri.parse)。契約は tests/vectors/uri-interpretation.json で確かめる
 export type UriParts = {

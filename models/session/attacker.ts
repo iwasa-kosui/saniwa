@@ -1,6 +1,6 @@
 import { assign, attackerAction, bind, generated, guard, pick, setLit, steps } from "../../src/dsl/core.ts";
 import { clientAuthenticated } from "./client-auth.ts";
-import { codeIdOf, tokenIdOf } from "./secrets.ts";
+import { codeIdOf, tokenIdOf } from "./confidential-values.ts";
 import { AccessToken, AuthorizationCode, ClientLogin, ExchangeInput, TokenId } from "./types.ts";
 import {
   attackerCredentials, attackerGrants, attackerVerifiers, challengeOf, clientCandidates, clientLogins, codes, codeValues, credentialChoices, exchanged, knownCodes, knownTokens, requests, submissions, tokens, tokenValues,

@@ -12,12 +12,11 @@ import { Doc } from "../doc.ts";
 import { lowerActions } from "../implementation/lower.ts";
 import { reachableOf } from "../implementation/reachable.ts";
 import {
-  capitalized, comment, constantName, docComment, httpPackage, isPrimitive, javadoc, josePackage, jsonPackage, keywords, languageNames, libraryNames, members, openidPackage, quote,
-  rootPackage, runtimePackage, sourceOf, standardPackage, storagePackage,
+  capitalized, comment, constantName, docComment, isPrimitive, javadoc, keywords, languageNames, libraryNames, members, quote,
+  rootPackage, runtimePackage, sourceOf, standardPackage,
 } from "./names.ts";
 import type { File } from "./names.ts";
 import { emitStandard } from "./standard.ts";
-import { emitStorage } from "./storage.ts";
 
 export type JavaError = { readonly target: string; readonly reason: string };
 
@@ -31,15 +30,10 @@ export type JavaOutput = {
   readonly operations: readonly string[];
 };
 
-// そのまま生成先に含める Java のソース。model があれば、その名前のモデルの型を使うので、ほかのモデルには含めない
-const libraries: readonly { readonly source: string; readonly target: string; readonly model?: string }[] = [
+// そのまま生成先に含める Java のソース
+const libraries: readonly { readonly source: string; readonly target: string }[] = [
   { source: path.join(import.meta.dirname, "runtime"), target: runtimePackage },
   { source: path.join(import.meta.dirname, "std"), target: standardPackage },
-  { source: path.join(import.meta.dirname, "json"), target: jsonPackage },
-  { source: path.join(import.meta.dirname, "storage"), target: storagePackage },
-  { source: path.join(import.meta.dirname, "jose"), target: josePackage },
-  { source: path.join(import.meta.dirname, "http"), target: httpPackage },
-  { source: path.join(import.meta.dirname, "..", "..", "plugins", "java"), target: openidPackage, model: "session" },
 ];
 
 // 引数の無いメソッドとして Object が持つ名前。関数とフィールドには使えない
@@ -698,8 +692,7 @@ export const emitJava = (model: Module, options: JavaOptions): Result<JavaOutput
 
   // 規則の外側に加えるファイル
   const additions = [
-    ...emitStandard({ lowered: lowered.value, typer, externs, externReturns, provider, fail }),
-    ...emitStorage({ lowered: lowered.value, typer, service: `${capitalized(m.name)}Service`, fail }),
+    ...emitStandard({ typer, externs, externReturns, fail }),
   ];
 
   const typeClash = "生成物が使う名前と重なっています";
@@ -731,8 +724,7 @@ export const emitJava = (model: Module, options: JavaOptions): Result<JavaOutput
 
   const files = new Map<string, string>();
   const pathOf = (packageName: string, file: string): string => `${packageName.replaceAll(".", "/")}/${file}`;
-  for (const { source, target, model: name } of libraries) {
-    if (name !== undefined && name !== m.name) continue;
+  for (const { source, target } of libraries) {
     for (const file of fs.readdirSync(source).sort()) files.set(pathOf(target, file), fs.readFileSync(path.join(source, file), "utf8"));
   }
   const add = (name: string, build: (file: File) => Doc, nested?: readonly string[]): void => {

@@ -46,6 +46,10 @@ func provider() *session.Provider {
 	return value.Must(session.New(standard.Externs{}, session.ModelConfig()))
 }
 
+const registeredSecret = "secret-of-client-1-abcdefghijklmnopqrstuvwx"
+
+var wrongSecret = strings.Repeat("w", 43)
+
 func TestStructuralEquality(t *testing.T) {
 	set := value.SetOf(consent("a1"), consent("a1"), consent("a2"))
 	if set.Len() != 2 || !set.Has(consent("a1")) || set.Has(consent("a3")) {

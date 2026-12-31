@@ -14,7 +14,6 @@ import { reachableOf } from "../implementation/reachable.ts";
 import { Layout } from "./layout.ts";
 import { comment, exported, goModule, goType, quote, reserved, unexported } from "./names.ts";
 import { emitStandard } from "./standard.ts";
-import { emitStorage } from "./storage.ts";
 
 export type GoError = { readonly target: string; readonly reason: string };
 
@@ -30,21 +29,6 @@ export type GoOutput = {
 
 export const goRuntime = path.join(import.meta.dirname, "runtime.go");
 export const goStd = path.join(import.meta.dirname, "std.go");
-// 状態の保存先の、手で書いた部分。左は生成先の名前
-export const goStorage = {
-  "entries/entries.go": path.join(import.meta.dirname, "entries.go"),
-  "entries/codec.go": path.join(import.meta.dirname, "codec.go"),
-  "sqldb/sqldb.go": path.join(import.meta.dirname, "sqldb.go"),
-} as const;
-// session の規則だけにつながる、手で書いたプラグイン。左は生成先の名前
-export const goPlugins = {
-  "jose/jose.go": path.join(import.meta.dirname, "..", "..", "plugins", "go", "jose.go"),
-  "op/form.go": path.join(import.meta.dirname, "..", "..", "plugins", "go", "form.go"),
-  "op/op.go": path.join(import.meta.dirname, "..", "..", "plugins", "go", "op.go"),
-} as const;
-
-const copied = (sources: Readonly<Record<string, string>>): readonly (readonly [string, string])[] =>
-  Object.entries(sources).map(([name, file]) => [name, fs.readFileSync(file, "utf8")]);
 
 const bindersOf = (e: Expr): readonly Ident[] => {
   switch (e.kind) {
@@ -717,9 +701,7 @@ export const emitGo = (model: Module, options: GoOptions): Result<GoOutput, read
 
   const standard = emitStandard(lowered.value, externs, packageName);
   if (!standard.ok) errors.push(...standard.error);
-  const storage = operations.length === 0 ? Result.ok(undefined) : emitStorage(lowered.value);
-  if (!storage.ok) errors.push(...storage.error);
-  if (errors.length > 0 || !standard.ok || !storage.ok) return Result.err(errors);
+  if (errors.length > 0 || !standard.ok) return Result.err(errors);
   return Result.ok({
     files: new Map([
       ["go.mod", `module ${goModule}\n\ngo 1.23\n`],
@@ -729,13 +711,6 @@ export const emitGo = (model: Module, options: GoOptions): Result<GoOutput, read
       ...(standard.value === undefined
         ? []
         : [["std/std.go", fs.readFileSync(goStd, "utf8")] as const, ["standard/standard.go", standard.value] as const]),
-      ...(storage.value === undefined
-        ? []
-        : [
-            ...copied(goStorage),
-            ["storage/storage.go", storage.value] as const,
-          ]),
-      ...(packageName === "session" ? copied(goPlugins) : []),
     ]),
     functions: fns.map((f) => f.name),
     omittedFunctions: omitted.map((f) => f.name),

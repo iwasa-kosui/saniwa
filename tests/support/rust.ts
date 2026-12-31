@@ -1,13 +1,11 @@
-import { spawn, spawnSync } from "node:child_process";
-import { once } from "node:events";
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { quote, rustConstName, rustName } from "../../src/emit/rust/source.ts";
+import { rustConstName, rustName } from "../../src/emit/rust/source.ts";
 import { referenceExterns } from "../../src/eval/eval.ts";
 import type { Value } from "../../src/eval/eval.ts";
 import type { Module, Ty, TypeDecl } from "../../src/ir/ir.ts";
 import { walkExpr } from "../../src/ir/transform.ts";
-import type { HttpKeys } from "./http-cases.ts";
 import { toWire } from "./wire.ts";
 import type { Case, Wire } from "./wire.ts";
 
@@ -165,64 +163,6 @@ const cargo = (args: readonly string[], cwd: string, target: string): string => 
   const r = cargoRun(args, cwd, target, true);
   if (r.status !== 0) throw new Error(`cargo ${args.join(" ")} が失敗しました:\n${r.stderr}${r.stdout}`);
   return r.stderr;
-};
-
-type UriVector = { readonly input: string; readonly ok?: Readonly<Record<string, string | boolean | null>>; readonly error?: string };
-
-// 契約のテストベクターを、Rust の定数にする
-const vectorsSource = (vectors: readonly UriVector[]): string => {
-  const field = (key: string, v: string | boolean | null, optional: boolean): string =>
-    `${rustName(key)}: ${v === null ? "None" : typeof v === "boolean" ? String(v) : optional ? `Some(${quote(v)})` : quote(v)}`;
-  const optional = ["userinfo", "port", "query", "fragment"];
-  const expected = (v: UriVector): string =>
-    v.ok === undefined
-      ? `Err(UriFailure::${v.error ?? ""})`
-      : `Ok(UriParts { ${Object.entries(v.ok).map(([key, x]) => field(key, x, optional.includes(key))).join(", ")} })`;
-  const lines = vectors.map((v) => `    (${quote(v.input)}, ${expected(v)}),\n`).join("");
-  return `use saniwa_session_standard::parts::{UriFailure, UriParts};\n\npub const VECTORS: &[(&str, Result<UriParts<'static>, UriFailure>)] = &[\n${lines}];\n`;
-};
-
-// 標準プラグインの試験を、生成物の複製の中で実行する。クレートの版は、生成した Cargo.lock に従う。
-// shared は、TypeScript の実装とファイルをやり取りするディレクトリ
-export const testStandard = (dir: string, files: ReadonlyMap<string, string>, vectors: readonly UriVector[], shared: string): { readonly status: number | null; readonly log: string } => {
-  const tests = path.join("standard", "tests", "standard");
-  const sources = new Map([
-    ...files,
-    [path.join(tests, "main.rs"), fs.readFileSync(path.join(import.meta.dirname, "rust-standard.rs"), "utf8")],
-    [path.join(tests, "vectors.rs"), vectorsSource(vectors)],
-    [path.join("standard", "tests", "storage.rs"), fs.readFileSync(path.join(import.meta.dirname, "rust-storage.rs"), "utf8")],
-    [path.join("standard", "tests", "http.rs"), fs.readFileSync(path.join(import.meta.dirname, "rust-http.rs"), "utf8")],
-    [path.join("standard", "examples", "http-server.rs"), fs.readFileSync(path.join(import.meta.dirname, "rust-http-server.rs"), "utf8")],
-  ]);
-  for (const [name, content] of sources) {
-    fs.mkdirSync(path.dirname(path.join(dir, name)), { recursive: true });
-    fs.writeFileSync(path.join(dir, name), content);
-  }
-  const target = path.join(dir, "target");
-  // SQLite を使わない既定の構成も、コンパイルできることを確かめる
-  const plain = cargoRun(["check", "--package", "saniwa-session-standard", "--lib", "--locked"], dir, target, false);
-  const r = cargoRun(["test", "--workspace", "--all-features", "--locked", "--no-fail-fast"], dir, target, false, { SANIWA_SHARED: shared });
-  return { status: plain.status === 0 ? r.status : plain.status, log: `${plain.stderr}${r.stderr}${r.stdout}` };
-};
-
-/** testStandard がビルドした、HTTP の適合検査を受けるサーバー */
-export const httpServer = async (dir: string, keys: HttpKeys): Promise<{ readonly port: number; readonly close: () => Promise<void> }> => {
-  const [current, retired] = [path.join(dir, "current.pem"), path.join(dir, "retired.pem")];
-  fs.writeFileSync(current, keys.current);
-  fs.writeFileSync(retired, keys.retired);
-  const child = spawn(path.join(dir, "target", "debug", "examples", "http-server"), [], {
-    stdio: ["pipe", "pipe", "inherit"], env: { ...process.env, SANIWA_HTTP_KEY: current, SANIWA_HTTP_RETIRED: retired },
-  });
-  const exited = once(child, "exit");
-  const line = await Promise.race([once(child.stdout, "data").then(String), exited.then(() => "")]);
-  if (!/^[0-9]+\n$/u.test(line)) throw new Error(`サーバーを起動できません: ${line}`);
-  return {
-    port: Number(line),
-    close: async () => {
-      child.stdin.end();
-      await exited;
-    },
-  };
 };
 
 export type Harness = {

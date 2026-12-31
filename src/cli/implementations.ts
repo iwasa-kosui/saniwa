@@ -9,7 +9,7 @@ import { describePipelineError, generateImplementation } from "../pipeline.ts";
 import type { Emit, ImplementationError } from "../pipeline.ts";
 import { Result } from "../result.ts";
 import { implementationOptions } from "./options.ts";
-import { repoRoot, typescriptEntries, typescriptPlugins, typescriptRuntime, typescriptSqlite, typescriptStd } from "./paths.ts";
+import { repoRoot, typescriptRuntime, typescriptStd } from "./paths.ts";
 
 export type Implementation = {
   readonly name: string;
@@ -19,20 +19,14 @@ export type Implementation = {
   readonly kept: readonly string[];
 };
 
-export const pluginSource = (file: string): string => fs.readFileSync(file, "utf8").replaceAll("../../../generated/typescript/", "./");
-
 const typescript: Emit = (m) => {
   const emitted = emitTypeScript(m, implementationOptions);
   if (!emitted.ok) return emitted;
   return Result.ok(new Map([
     ["runtime.ts", fs.readFileSync(typescriptRuntime, "utf8")],
-    ["entries.ts", fs.readFileSync(typescriptEntries, "utf8")],
-    ["sqlite.ts", fs.readFileSync(typescriptSqlite, "utf8")],
     ["std.ts", fs.readFileSync(typescriptStd, "utf8")],
     [`${m.name}.ts`, emitted.value.source],
     ["standard.ts", emitted.value.standard],
-    ["storage.ts", emitted.value.storage],
-    ...typescriptPlugins.map((file): readonly [string, string] => [path.basename(file), pluginSource(file)]),
   ]));
 };
 

@@ -22,7 +22,7 @@ import { notAppliedRequirements } from "./notapplied.ts";
 import { scopes } from "./scopes.ts";
 import { allTypes } from "./types.ts";
 import { accessTokenLifetimeAllowed, userInfoPublicFns } from "./user-info.ts";
-import { browserIdOf, tokenIdOf } from "./secrets.ts";
+import { browserIdOf, tokenIdOf } from "./confidential-values.ts";
 import { unaddressedRequirements } from "./unaddressed.ts";
 import { actions, consts as universeConsts, initialization, stateVars } from "./world.ts";
 

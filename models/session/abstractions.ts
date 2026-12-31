@@ -18,7 +18,7 @@ import {
 import { clientRepresentatives, digestTables, logicalTime, oidcRepresentatives, promptRepresentatives, uriPartsRepresentatives } from "./decisions.ts";
 import { parseServerUri } from "./id-token.ts";
 import { requestedScopes } from "./parameters.ts";
-import { browserIdOf, codeIdOf, secretDigestOf, tokenIdOf } from "./secrets.ts";
+import { browserIdOf, codeIdOf, secretDigestOf, tokenIdOf } from "./confidential-values.ts";
 import { isLocalhostName, parseRedirectUri, schemeLabelCount } from "./redirect-uri.ts";
 import { pkceS256, pkceVerifierFormat, rfc9700RedirectExact } from "./requirements.ts";
 import { parsePrompt, s256Challenge } from "./rules.ts";
