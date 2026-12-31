@@ -475,6 +475,7 @@ export const Grant = defineRecord("Grant", {
   verifier: optionOf(CodeVerifier),
   at: intT,
 });
+export const Replay = defineRecord("Replay", { code: CodeId, client: ClientId });
 
 /** 注入を含めて、クライアントがコードを交換し、利用者をログインさせた記録。session は、クライアントが応答を待っていた認可リクエスト */
 export const ClientLogin = defineRecord("ClientLogin", { session: RequestId, code: CodeId, account: AccountId });
@@ -565,7 +566,7 @@ export const allTypes = [
   Prompt, Operation, RedirectError, NoRedirectReason, PromptError, Refusal,
   Failure, ExchangeError, CodeState, TokenState,
   Authentication, PendingState, RequestState, Consent, AuthRequest, StartParams, Code, Token, Context, Advance, Started, Granted,
-  ExchangeInput, Decision, Authorization, Event, Cancellation, Issuance, Grant,
+  ExchangeInput, Decision, Authorization, Event, Cancellation, Issuance, Grant, Replay,
   ApplicationType, UriError, UriScheme, UriHost, UriPath, UriQuery, UriUserinfo, UriPort, UriFragment, SchemeLabel, HostLabel, UriParts,
   PkceRequirement, OpSettings, ClientSecret, ClientAuthentication, ClientCredentials, ClientRegistration,
   Nonce, ServerUri, IdTokenClaims, ScopeParam, ScopeToken, ResponseTypeParam, ChallengeMethodParam, RequestObjectUse,

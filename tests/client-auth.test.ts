@@ -81,6 +81,17 @@ describe("コードの交換とクライアント認証の順序", () => {
     expect(exchange(tag("Used", "t1"), "c1", basic(secret1))).toBe(key(tag("CodeReplayed")));
     expect(exchange(tag("Used", "t1"), "c1", basic(secret2))).toBe(key(tag("InvalidClient")));
   });
+
+  it("使用済みのコードを、発行先と異なるクライアントが認証に成功して提示しても、再提示とせず invalid_grant にする", () => {
+    expect(exchange(tag("Used", "t1"), "c2", post(secret2))).toBe(key(tag("InvalidGrant")));
+    expect(exchange(tag("Used", "t1"), "c4", absent)).toBe(key(tag("InvalidGrant")));
+    expect(exchange(tag("Used", "t1"), "c3", absent)).toBe(key(tag("InvalidGrant")));
+  });
+
+  it("使用済みのコードを、発行先と異なるクライアントが認証に失敗して提示したら、invalid_client にする", () => {
+    expect(exchange(tag("Used", "t1"), "c2", post(secret1))).toBe(key(tag("InvalidClient")));
+    expect(exchange(tag("Used", "t1"), "cx", absent)).toBe(key(tag("InvalidClient")));
+  });
 });
 
 describe("登録時の規則: ネイティブクライアントの認証情報", () => {

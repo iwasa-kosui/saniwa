@@ -81,6 +81,7 @@ import {
   PkceRequirement,
   PromptParam,
   RedirectUri,
+  Replay,
   RequestId,
   RequestObjectUse,
   ResponseTypeParam,
@@ -204,7 +205,7 @@ export const events = stateVar("events", setOf(Event));
 export const cancellations = stateVar("cancellations", setOf(Cancellation));
 export const issuances = stateVar("issuances", setOf(Issuance));
 export const grants = stateVar("grants", setOf(Grant));
-export const replayed = stateVar("replayed", setOf(CodeId));
+export const replayed = stateVar("replayed", setOf(Replay));
 export const settings = stateVar("settings", OpSettings);
 export const submissions = stateVar("submissions", mapOf(RequestId, StartParams));
 export const knownCodes = stateVar("knownCodes", setOf(AuthorizationCode));
@@ -270,7 +271,7 @@ export const initialization = pick("scenario", scenarioChoices, (scenario) =>
     initial(cancellations, setLit(Cancellation)),
     initial(issuances, setLit(Issuance)),
     initial(grants, setLit(Grant)),
-    initial(replayed, setLit(CodeId)),
+    initial(replayed, setLit(Replay)),
     initial(settings, OpSettings.make({ pkce })),
     initial(submissions, mapLit(RequestId, StartParams, [])),
     initial(knownCodes, setLit(AuthorizationCode)),
@@ -496,7 +497,14 @@ export const exchanged = (
   bind("code", codes.at(codeId), (code) =>
     steps(
       ...conditions,
-      assign(replayed, ifElse(isUsed.call(code).and(clientAuthenticated.call(input.get("client"), input.get("credentials"))), replayed.union(setLit(CodeId, codeId)), replayed)),
+      assign(
+        replayed,
+        ifElse(
+          isUsed.call(code).and(clientAuthenticated.call(input.get("client"), input.get("credentials"))),
+          replayed.union(setLit(Replay, Replay.make({ code: codeId, client: input.get("client") }))),
+          replayed,
+        ),
+      ),
       stepMatchResult(exchangeCode.call(code, input, clock, tokenId, codeId), {
         Ok: arm("granted", (granted) => [
           guard(tokens.has(tokenId).not()),

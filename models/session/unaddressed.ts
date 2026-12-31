@@ -33,6 +33,11 @@ export const unaddressedRequirements = [
     "フラグメントを含まないことは、登録時の規則 (registrationFindings) で確認する。モデルの検査の代表値にフラグメントを含む値は無く、モデル検査の不変条件では確認していない。",
   ),
   unaddressed(
+    rq.rfcBasicSupported,
+    "不変条件",
+    "client_secret_basic で認証した交換が成功できることは、到達確認 (reachBasicExchange) で確認する。Authorization ヘッダーの解析と復号、client_id と client_secret の符号化は、HTTP の層の要求であり、モデルは復号した後の値だけを扱う。外側の層は未実装で、DSL から設計し直すため、HTTP Basic の提供全体は確認していない。",
+  ),
+  unaddressed(
     rq.rfcPasswordTls,
     "制約と不変条件",
     "モデルに通信の経路が無いため、TLS を求める制約も、確認する不変条件も無い。",
@@ -40,7 +45,7 @@ export const unaddressedRequirements = [
   unaddressed(
     rq.rfcPasswordBruteForce,
     "不変条件",
-    "client_secret の長さの下限で、総当たりの成功を防ぐ。モデルに推測の確率が無いため、確認する不変条件は無い。",
+    "client_secret の形式として、43文字以上の base64url であることだけを検査する。登録にはダイジェストだけを持つため、元の値の長さも乱数で作られたことも検査できない。256ビットの乱数で足りるという根拠は、client_secret を作る側が、暗号用の乱数から256ビットで作ることを前提とする。この前提は、モデルでも確認できない。モデルに推測の確率が無いため、総当たりへの保護を確認する不変条件も無い。",
   ),
   unaddressed(
     rq.rfcCredentialGuessing,

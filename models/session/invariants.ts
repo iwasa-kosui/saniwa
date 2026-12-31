@@ -21,7 +21,6 @@ import {
   stricter,
 } from "../../src/dsl/core.ts";
 import type { ConstraintSpec } from "../../src/dsl/core.ts";
-import type { ReachEvidence } from "../../src/ir/ir.ts";
 import * as dc from "./decisions.ts";
 import * as rq from "./requirements.ts";
 import { effectiveApplicationType, loopbackHosts, parseRedirectUri, registeredClients } from "./redirect-uri.ts";
@@ -29,7 +28,7 @@ import { authorizationResponse, checkTokenRequest, providerMetadata, tokenErrorO
 import { idTokenLifetime, issuer } from "./id-token.ts";
 import { clientAuthenticated } from "./client-auth.ts";
 import { accessTokenLifetime, exchangeCode, s256Challenge } from "./rules.ts";
-import { accessTokenRepresentatives } from "./abstractions.ts";
+import { accessTokenRepresentatives, scopeTable } from "./abstractions.ts";
 import { codeIdOf, secretDigestOf } from "./confidential-values.ts";
 import { securityInvariants, securityReaches } from "./security.ts";
 import { AccessToken, ApplicationType, AuthorizationCode, ChallengeMethodParam, ClientAuthentication, ClientCredentials, ClientId, ClientState, CodeChallenge, CodeVerifier, Consent, Duration, ErrorCode, ExchangeInput, Failure, GrantTypeParam, HeaderValue, MetadataValue, NoRedirectReason, Nonce, Operation, PageReason, PkceRequirement, Prompt, RedirectError, RedirectUri, RequestId, RequestObjectUse, RequestState, ResponseTypeParam, ScopeParam, ScopeToken, TokenError, TokenId, TokenParams, TokenState, UriParts, UriScheme } from "./types.ts";
@@ -232,16 +231,18 @@ export const replayRevokesTokens = invariant(
   "replayRevokesTokens",
   {
     id: "session/invariant/replay-revokes-tokens",
-    title: "認証に成功したクライアントが再提示したコードのトークンは有効でない",
+    title: "認証に成功した発行先のクライアントが再提示したコードのトークンは有効でない",
     basis: [
-      partial(rq.rfcCodeRevoke, "クライアント認証に成功した再提示だけを扱い、その場合は必ず失効させる。認証に失敗した再提示では失効させない。"),
+      partial(rq.rfcCodeRevoke, "発行先のクライアントが認証に成功して再提示した場合だけを扱い、その場合は必ず失効させる。認証に失敗した再提示と、発行先と異なるクライアントの提示では失効させない。"),
       byDecision(dc.authenticateBeforeCode),
+      byDecision(dc.issuedClientBeforeReplay),
     ],
   },
   tokens.keys().forall("tokenId", (tokenId) =>
-    replayed.contains(tokens.at(tokenId).get("code")).implies(
-      tokens.at(tokenId).get("state").eq(TokenState.of("Revoked")),
-    )),
+    replayed.forall("replay", (replay) =>
+      replay.get("code").eq(tokens.at(tokenId).get("code")).and(replay.get("client").eq(tokens.at(tokenId).get("client"))).implies(
+        tokens.at(tokenId).get("state").eq(TokenState.of("Revoked")),
+      ))),
 );
 
 export const exchangeBound = invariant(
@@ -312,8 +313,8 @@ export const grantAuthenticated = invariant(
 );
 
 type RequestX = ReturnType<typeof RequestId.lit>;
-const lacksOpenid = (rid: RequestX) =>
-  setLit(ScopeParam, ScopeParam.lit("openid"), ScopeParam.lit("openid profile")).contains(submissions.at(rid).get("scope")).not();
+const openidScopes = setLit(ScopeParam, ...scopeTable.filter(([, , understood]) => understood.some((token) => token === "openid")).map(([, value]) => ScopeParam.lit(value)));
+const lacksOpenid = (rid: RequestX) => openidScopes.contains(submissions.at(rid).get("scope")).not();
 const lacksS256 = (rid: RequestX) =>
   submissions.at(rid).get("codeChallenge").neq(none(CodeChallenge)).and(submissions.at(rid).get("challengeMethod").neq(ChallengeMethodParam.lit("S256")));
 
@@ -674,11 +675,30 @@ export const revokedOnlyByAuthenticated = invariant(
   "revokedOnlyByAuthenticated",
   {
     id: "session/invariant/revoked-only-by-authenticated",
-    title: "クライアント認証に失敗したコードの再提示で、トークンを失効させない",
+    title: "トークンが失効しているなら、そのコードを、トークンの発行先のクライアントが認証に成功して再提示した事実がある。認証に失敗した再提示では失効させない",
     basis: [byDecision(dc.authenticateBeforeCode)],
   },
   tokens.keys().forall("tokenId", (tokenId) =>
-    tokens.at(tokenId).get("state").eq(TokenState.of("Revoked")).implies(replayed.contains(tokens.at(tokenId).get("code")))),
+    tokens.at(tokenId).get("state").eq(TokenState.of("Revoked")).implies(
+      replayed.exists("replay", (replay) =>
+        replay.get("code").eq(tokens.at(tokenId).get("code")).and(replay.get("client").eq(tokens.at(tokenId).get("client")))),
+    )),
+);
+
+export const revokedOnlyByIssuedClient = invariant(
+  "revokedOnlyByIssuedClient",
+  {
+    id: "session/invariant/revoked-only-by-issued-client",
+    title: "トークンが失効しているなら、そのコードを、コードの発行先のクライアントが認証に成功して再提示した事実がある。ほかのクライアントの提示では失効させない",
+    basis: [byDecision(dc.issuedClientBeforeReplay)],
+  },
+  tokens.keys().forall("tokenId", (tokenId) =>
+    tokens.at(tokenId).get("state").eq(TokenState.of("Revoked")).implies(
+      codes.has(tokens.at(tokenId).get("code")).and(
+        replayed.exists("replay", (replay) =>
+          replay.get("code").eq(tokens.at(tokenId).get("code")).and(replay.get("client").eq(codes.at(replay.get("code")).get("client")))),
+      ),
+    )),
 );
 
 export const maxAgeZeroAuthenticated = invariant(
@@ -897,7 +917,7 @@ export const reachPkceExchange = reach(
     demonstrates(rq.rfc9700PkceSupport, "PKCE に対応することは、PKCE を使った交換が成功できることで確認できる。"),
   ],
 );
-const exchangedWith = (name: string, summary: string, variant: "NoCredentials" | "BasicCredentials" | "PostCredentials", evidence: readonly ReachEvidence[] = []) =>
+const exchangedWith = (name: string, summary: string, variant: "NoCredentials" | "BasicCredentials" | "PostCredentials") =>
   reach(
     name,
     summary,
@@ -907,7 +927,6 @@ const exchangedWith = (name: string, summary: string, variant: "NoCredentials" |
         BasicCredentials: () => bool(variant === "BasicCredentials"),
         PostCredentials: () => bool(variant === "PostCredentials"),
       })),
-    evidence,
   );
 export const reachPublicExchange = exchangedWith("reachPublicExchange", "公開クライアントが認証情報なしでコードを交換できる", "NoCredentials");
 export const reachIdTokenNonce = reach(
@@ -917,9 +936,7 @@ export const reachIdTokenNonce = reach(
     tokens.at(grant.get("token")).get("idToken").get("nonce").neq(none(Nonce))
       .and(tokens.at(grant.get("token")).get("idToken").get("authTime").lt(tokens.at(grant.get("token")).get("idToken").get("issuedAt")))),
 );
-export const reachBasicExchange = exchangedWith("reachBasicExchange", "client_secret_basic で認証したクライアントがコードを交換できる", "BasicCredentials", [
-  demonstrates(rq.rfcBasicSupported, "HTTP Basic の提供は、その方法で認証した交換が成功できることで確認できる。Authorization ヘッダーの復号は扱わない。"),
-]);
+export const reachBasicExchange = exchangedWith("reachBasicExchange", "client_secret_basic で認証したクライアントがコードを交換できる", "BasicCredentials");
 export const reachPostExchange = exchangedWith("reachPostExchange", "client_secret_post で認証したクライアントがコードを交換できる", "PostCredentials");
 export const reachExchangeWithoutPkce = reach(
   "reachExchangeWithoutPkce",
@@ -944,10 +961,19 @@ export const reachPkceMissing = reach(
 );
 export const reachReplayRevoked = reach(
   "reachReplayRevoked",
-  "コードの再提示でトークンが失効する",
+  "発行先のクライアントがコードを再提示して、トークンが失効する",
   tokens.keys().exists("tokenId", (tokenId) =>
     tokens.at(tokenId).get("state").eq(TokenState.of("Revoked"))
-      .and(replayed.contains(tokens.at(tokenId).get("code")))),
+      .and(replayed.exists("replay", (replay) =>
+        replay.get("code").eq(tokens.at(tokenId).get("code")).and(replay.get("client").eq(tokens.at(tokenId).get("client")))))),
+);
+export const reachForeignReplayKept = reach(
+  "reachForeignReplayKept",
+  "発行先と異なるクライアントがコードを再提示しても、トークンが有効なまま残る",
+  tokens.keys().exists("tokenId", (tokenId) =>
+    tokens.at(tokenId).get("state").eq(TokenState.of("Active"))
+      .and(replayed.exists("replay", (replay) =>
+        replay.get("code").eq(tokens.at(tokenId).get("code")).and(replay.get("client").neq(tokens.at(tokenId).get("client")))))),
 );
 export const reachNoRedirect = reach(
   "reachNoRedirect",
@@ -1165,14 +1191,14 @@ export const invariants = [
   consentRequired, loginPromptHonored, selectPromptHonored, consentPromptHonored, createPromptHonored,
   nonePendingNever, maxAgeHonored, hintHonored, sessionAtIssuance, foreignBrowserDenied, singleExchange,
   replayRevokesTokens, exchangeBound, maxAgeZeroAuthenticated, conflictRejected, invalidDestinationNotRedirected,
-  redirectUriAllowed, webSecureScheme, portVariesOnlyForNativeLoopback, grantAuthenticated, revokedOnlyByAuthenticated,
+  redirectUriAllowed, webSecureScheme, portVariesOnlyForNativeLoopback, grantAuthenticated, revokedOnlyByAuthenticated, revokedOnlyByIssuedClient,
   pkceEnforced, idTokenBound, unsupportedParametersRejected, authorizationResponseBound,
   tokenEndpointResponses, tokenRequestChecked, metadataConsistent, ...securityInvariants,
 ] as const;
 
 export const reaches = [
   reachNone, reachLogin, reachConsent, reachSelectAccount, reachCreate, reachNoPrompt, reachExchange, reachPkceExchange,
-  reachReplayRevoked, reachNoRedirect, reachLoginConsent, reachSelectLogin, reachMaxAge, reachMaxAgeStale,
+  reachReplayRevoked, reachForeignReplayKept, reachNoRedirect, reachLoginConsent, reachSelectLogin, reachMaxAge, reachMaxAgeStale,
   reachMaxAgeZero, reachMaxAgeZeroConsent, reachMaxAgeZeroTabs, reachHint, reachHintMismatch, reachTwoRequests, reachCancelled, reachLogoutMidway, reachCodeExpired,
   reachConflictRejected, reachSelectLoginConsent, reachMaxAgeHint, reachLoginHint, reachCustomScheme, reachLoopbackPortExchange,
   reachPublicExchange, reachBasicExchange, reachPostExchange, reachExchangeWithoutPkce, reachPkceMissing, reachIdTokenNonce, reachPlainRejected, reachNonOidcRejected,

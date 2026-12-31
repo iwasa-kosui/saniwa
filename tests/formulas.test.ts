@@ -24,6 +24,8 @@ type World = {
   readonly sessions?: Value;
   readonly tokens?: Value;
   readonly replayed?: Value;
+  readonly codes?: Value;
+  readonly submissions?: Value;
 };
 
 const holds = (name: string, world: World): boolean => {
@@ -34,6 +36,8 @@ const holds = (name: string, world: World): boolean => {
     ["sessions", world.sessions ?? map()],
     ["tokens", world.tokens ?? map()],
     ["replayed", world.replayed ?? set()],
+    ["codes", world.codes ?? map()],
+    ["submissions", world.submissions ?? map()],
   ]);
   const r = evaluateExpr(sessionModule, referenceExterns, formulaOf(name), bindings);
   if (!r.ok) throw new Error(`${name}: ${r.error.message}`);
@@ -158,16 +162,78 @@ describe("到達確認 reachHintMismatch", () => {
   });
 });
 
-describe("到達確認 reachReplayRevoked", () => {
-  const token = (code: string, state: string): Value => record({ code, account: "a1", client: "c1", state: tag(state) });
-
-  it("再提示されたコードのトークンが失効したときに到達とする", () => {
-    expect(holds("reachReplayRevoked", { tokens: map(["t1", token("k1", "Revoked")]), replayed: set("k1") })).toBe(true);
+describe("コードの再提示と失効", () => {
+  const token = (code: string, state: string, client = "c1"): Value => record({ code, account: "a1", client, state: tag(state) });
+  const code = (client: string): Value => record({ client });
+  const replay = (codeId: string, client: string): Value => record({ code: codeId, client });
+  const world = (state: string, replays: Value, issuedTo = "c1"): World => ({
+    tokens: map(["t1", token("k1", state)]),
+    codes: map(["k1", code(issuedTo)]),
+    replayed: replays,
   });
 
-  it("失効したトークンのコードが再提示されていなければ到達としない", () => {
-    expect(holds("reachReplayRevoked", { tokens: map(["t1", token("k1", "Revoked")]), replayed: set("k2") })).toBe(false);
-    expect(holds("reachReplayRevoked", { tokens: map(["t1", token("k1", "Active")]), replayed: set("k1") })).toBe(false);
+  it("発行先のクライアントが再提示したコードのトークンが失効したときに、到達とする", () => {
+    expect(holds("reachReplayRevoked", world("Revoked", set(replay("k1", "c1"))))).toBe(true);
+  });
+
+  it("失効したトークンのコードを、発行先のクライアントが再提示していなければ、到達としない", () => {
+    expect(holds("reachReplayRevoked", world("Revoked", set(replay("k2", "c1"))))).toBe(false);
+    expect(holds("reachReplayRevoked", world("Revoked", set(replay("k1", "c2"))))).toBe(false);
+    expect(holds("reachReplayRevoked", world("Active", set(replay("k1", "c1"))))).toBe(false);
+  });
+
+  it("発行先のクライアントが再提示したのにトークンが有効なら、再提示の失効の不変条件に違反する", () => {
+    expect(holds("replayRevokesTokens", world("Active", set(replay("k1", "c1"))))).toBe(false);
+    expect(holds("replayRevokesTokens", world("Revoked", set(replay("k1", "c1"))))).toBe(true);
+  });
+
+  it("発行先と異なるクライアントが再提示しても、トークンが有効なままで不変条件が成立する", () => {
+    expect(holds("replayRevokesTokens", world("Active", set(replay("k1", "c2"))))).toBe(true);
+    expect(holds("revokedOnlyByAuthenticated", world("Active", set(replay("k1", "c2"))))).toBe(true);
+    expect(holds("revokedOnlyByIssuedClient", world("Active", set(replay("k1", "c2"))))).toBe(true);
+  });
+
+  it("発行先と異なるクライアントの再提示だけでトークンが失効していれば、不変条件に違反する", () => {
+    for (const name of ["revokedOnlyByAuthenticated", "revokedOnlyByIssuedClient"]) {
+      expect(holds(name, world("Revoked", set(replay("k1", "c2")))), name).toBe(false);
+      expect(holds(name, world("Revoked", set())), name).toBe(false);
+      expect(holds(name, world("Revoked", set(replay("k1", "c2"), replay("k1", "c1")))), name).toBe(true);
+    }
+  });
+
+  it("発行先と異なるクライアントが再提示したあとも、トークンが有効なままであることを、到達とする", () => {
+    expect(holds("reachForeignReplayKept", world("Active", set(replay("k1", "c2"))))).toBe(true);
+    expect(holds("reachForeignReplayKept", world("Revoked", set(replay("k1", "c2"))))).toBe(false);
+    expect(holds("reachForeignReplayKept", world("Active", set(replay("k1", "c1"))))).toBe(false);
+  });
+});
+
+describe("不変条件 unsupportedParametersRejected: scope", () => {
+  const submission = (scope: string): Value =>
+    record({
+      browser: "b1", client: "c1", redirectUri: "https://client.example/callback", prompt: "", maxAge: none, idTokenHint: none,
+      codeChallenge: some("E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"), challengeMethod: "S256", nonce: none, clientState: none,
+      responseType: "code", scope, requestObject: tag("Absent"), malformed: false,
+    });
+  const world = (scope: string, state: Value): World => ({
+    requests: map(["q1", requestOf({ state })]),
+    submissions: map(["q1", submission(scope)]),
+  });
+  const issued = withPayload("Issued", "k1");
+  const invalidScope = withPayload("Failed", withPayload("Redirected", tag("InvalidScope")));
+
+  it("openid を含む scope は、openid の後に別の値があっても、発行を許し、invalid_scope を許さない", () => {
+    for (const scope of ["openid", "openid profile", "openid email", "openid address phone"]) {
+      expect(holds("unsupportedParametersRejected", world(scope, issued)), scope).toBe(true);
+      expect(holds("unsupportedParametersRejected", world(scope, invalidScope)), scope).toBe(false);
+    }
+  });
+
+  it("openid を含まない scope は、発行を許さず、invalid_scope を許す", () => {
+    for (const scope of ["", "profile", "openid2 OpenID"]) {
+      expect(holds("unsupportedParametersRejected", world(scope, issued)), scope).toBe(false);
+      expect(holds("unsupportedParametersRejected", world(scope, invalidScope)), scope).toBe(true);
+    }
   });
 });
 

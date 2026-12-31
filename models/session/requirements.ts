@@ -2349,7 +2349,7 @@ export const discoveryAuthorizationHttps = defineRequirement({
   section: "3",
   url: "https://openid.net/specs/openid-connect-discovery-1_0.html#ProviderMetadata",
   keyword: "MUST",
-  quote: "This URL MUST use the https scheme and MAY contain port, path, and query parameter components. token_endpoint",
+  quote: "This URL MUST use the https scheme and MAY contain port, path, and query parameter components.",
   quoteVerified: true,
   subject: "明示なし",
   condition: "authorization_endpoint",

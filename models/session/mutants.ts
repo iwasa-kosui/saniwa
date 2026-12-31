@@ -47,6 +47,9 @@ const changeField = (name: string, target: string, summary: string, fn: string, 
     rewriteFnBody(m, fn, (e) => (e.kind === "record" ? { ...e, fields: e.fields.map((f) => (f.name === field ? { ...f, value } : f)) } : e)),
 });
 
+const branchesOn = (e: Expr, id: string): e is Extract<Expr, { readonly kind: "if" }> =>
+  e.kind === "if" && e.cond.kind === "constraint" && e.cond.constraint.id === id;
+
 export const mutants: readonly Mutation[] = [
   stub("ignoreTokenExpiry", "disclosureLimited", "有効期限を過ぎたアクセストークンでも、UserInfo を返す", "tokenFresh", () => constantTrue),
   stub("ignoreTokenRevocation", "disclosureLimited", "失効したアクセストークンでも、UserInfo を返す", "tokenActive", () => constantTrue),
@@ -310,10 +313,23 @@ export const mutants: readonly Mutation[] = [
     target: "revokedOnlyByAuthenticated",
     summary: "クライアントを認証する前に使用済みコードの再提示を調べ、認証に失敗した再提示でもトークンを失効させる",
     apply: (m) =>
-      rewriteFnBody(m, "exchangeCode", (e) =>
-        e.kind === "if" && e.cond.kind === "constraint" && e.whenTrue.kind === "if"
-          ? { ...e.whenTrue, whenFalse: { ...e, whenTrue: e.whenTrue.whenFalse } }
-          : e),
+      rewriteFnBody(m, "exchangeCode", (e) => {
+        if (!branchesOn(e, "session/exchange/client-authenticated") || !branchesOn(e.whenTrue, "session/exchange/issued-client-before-replay")) return e;
+        const issued = e.whenTrue;
+        const replay = issued.whenTrue;
+        return replay.kind === "if" ? { ...replay, whenFalse: { ...e, whenTrue: { ...issued, whenTrue: replay.whenFalse } } } : e;
+      }),
+  },
+  {
+    name: "replayBeforeClientMatch",
+    target: "revokedOnlyByIssuedClient",
+    summary: "コードの発行先のクライアントかを確認する前に使用済みコードの再提示を調べ、認証に成功した別のクライアントの提示でもトークンを失効させる",
+    apply: (m) =>
+      rewriteFnBody(m, "exchangeCode", (e) => {
+        if (!branchesOn(e, "session/exchange/issued-client-before-replay")) return e;
+        const replay = e.whenTrue;
+        return replay.kind === "if" ? { ...replay, whenFalse: { ...e, whenTrue: replay.whenFalse } } : e;
+      }),
   },
   stub("acceptMissingChallenge", "pkceEnforced", "code_challenge が無くても、リクエストを拒否しない", "pkceRequired", () => constantFalse),
   {

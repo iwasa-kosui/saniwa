@@ -1,6 +1,6 @@
 module session {
-  // 検査範囲 clientAuthentication: コードの交換のクライアント認証。機密クライアントの正しい認証、認証情報の欠落、誤った client_secret、登録と異なる方法、公開クライアントの認証情報、未登録のクライアントと、認証に失敗した再提示を含む
-  // 対象: 不変条件 revokedOnlyByAuthenticated、replayRevokesTokens。到達確認 reachReplayRevoked
+  // 検査範囲 clientAuthentication: コードの交換のクライアント認証。機密クライアントの正しい認証、認証情報の欠落、誤った client_secret、登録と異なる方法、公開クライアントの認証情報、未登録のクライアントと、認証に失敗した再提示を含む。被害者のクライアントが交換した後に、公開クライアントなど別のクライアントを名乗って再提示する場合も含む
+  // 対象: 不変条件 revokedOnlyByAuthenticated、revokedOnlyByIssuedClient、replayRevokesTokens。到達確認 reachReplayRevoked、reachForeignReplayKept
   // 影響錐の縮約で除いた状態変数: accounts、events、cancellations、issuances、grants、submissions、knownCodes、knownTokens、attackerGrants、clientLogins
   type AccountId = str
   type BrowserId = str
@@ -28,13 +28,14 @@ module session {
   type AuthRequest = { client: ClientId, redirectUri: RedirectUri, scopes: Set[ScopeToken], prompts: Set[Prompt], maxAge: Option_Duration, idTokenHint: Option_AccountId, codeChallenge: Option_CodeChallenge }
   type StartParams = { client: ClientId, redirectUri: RedirectUri, prompt: PromptParam, maxAge: Option_Duration, idTokenHint: Option_AccountId, codeChallenge: Option_CodeChallenge, challengeMethod: ChallengeMethodParam, responseType: ResponseTypeParam, scope: ScopeParam, requestObject: RequestObjectUse, malformed: bool }
   type Code = { client: ClientId, redirectUri: RedirectUri, codeChallenge: Option_CodeChallenge, expiresAt: int, state: CodeState }
-  type Token = { code: CodeId, state: TokenState }
+  type Token = { code: CodeId, client: ClientId, state: TokenState }
   type Context = { session: (AccountId -> int), consents: Set[Consent] }
   type Started = { request: AuthRequest, code: Option_Code }
   type Granted = { code: Code, token: Token }
   type ExchangeInput = { client: ClientId, credentials: ClientCredentials, redirectUri: RedirectUri, verifier: Option_CodeVerifier }
   type Decision = | Decision_NeedsOperation(Operation) | Decision_Ready(AccountId)
   type Authorization = | Authorization_Waiting(PendingState) | Authorization_Granted(Code) | Authorization_Rejected(Failure)
+  type Replay = { code: CodeId, client: ClientId }
   type ApplicationType = | ApplicationType_Web | ApplicationType_Native
   type UriError = | UriError_Unparseable | UriError_PercentEncodedHost | UriError_NotLowercase | UriError_TrailingDotHost | UriError_MissingHost
   type UriScheme = str
@@ -565,7 +566,7 @@ module session {
   //   出典: rfc6749/token-error/invalid-grant RFC 6749 5.2 (語なし)
   pure def notExpired(code: Code, now: int): bool = (now < code.expiresAt)
   
-  // クライアントを認証してからコードを交換する。束縛した値がすべて一致したときだけ成功し、使用済みコードの再提示は拒否する
+  // クライアントを認証し、コードの発行先と照合してから、コードを交換する。束縛した値がすべて一致したときだけ成功し、発行先のクライアントによる使用済みコードの再提示は拒否する
   // 制約 session/exchange/client-authenticated: 認可コードを調べる前にクライアントを認証し、失敗したら invalid_client を返す
   //   出典: rfc6749/token-request/require-client-auth RFC 6749 4.1.3 (語なし)
   //   出典: rfc6749/token-request/authenticate-client RFC 6749 4.1.3 (語なし)
@@ -574,13 +575,16 @@ module session {
   //   出典: rfc6749/token-error/invalid-client RFC 6749 5.2 (語なし)
   //   出典: rfc9700/client-auth/enforce RFC 9700 2.5 (SHOULD)
   //   出典: saniwa/exchange/authenticate-before-code 設計判断
-  pure def exchangeCode(code: Code, input: ExchangeInput, now: int, tokenId: TokenId, codeId: CodeId): Result_Granted_ExchangeError = if (clientAuthenticated(input.client, input.credentials)) if (replayDetected(code)) Result_Granted_ExchangeError_Err(ExchangeError_CodeReplayed) else if ((((clientMatches(code, input.client) and redirectMatches(code, input.redirectUri)) and verifierMatches(code, input.verifier)) and notExpired(code, now))) Result_Granted_ExchangeError_Ok({ code: code.with("state", CodeState_Used(tokenId)), token: { code: codeId, state: TokenState_Active } }) else Result_Granted_ExchangeError_Err(ExchangeError_InvalidGrant) else Result_Granted_ExchangeError_Err(ExchangeError_InvalidClient)
+  // 制約 session/exchange/issued-client-before-replay: 使用済みかを調べる前に、コードの発行先のクライアントかを確認し、異なれば invalid_grant を返してコードもトークンも変えない
+  //   出典: saniwa/exchange/issued-client-before-replay 設計判断
+  pure def exchangeCode(code: Code, input: ExchangeInput, now: int, tokenId: TokenId, codeId: CodeId): Result_Granted_ExchangeError = if (clientAuthenticated(input.client, input.credentials)) if (clientMatches(code, input.client)) if (replayDetected(code)) Result_Granted_ExchangeError_Err(ExchangeError_CodeReplayed) else if (((redirectMatches(code, input.redirectUri) and verifierMatches(code, input.verifier)) and notExpired(code, now))) Result_Granted_ExchangeError_Ok({ code: code.with("state", CodeState_Used(tokenId)), token: { code: codeId, client: code.client, state: TokenState_Active } }) else Result_Granted_ExchangeError_Err(ExchangeError_InvalidGrant) else Result_Granted_ExchangeError_Err(ExchangeError_InvalidGrant) else Result_Granted_ExchangeError_Err(ExchangeError_InvalidClient)
   
   // コードから発行したトークンを失効させる
   // 制約 session/code/no-token-before-use: 使用済みでないコードから発行したトークンは無い
   //   出典: saniwa/token/of-code 設計判断
   // 制約 session/code/revoke-tokens: 再提示されたコードから発行したトークンを失効させる
   //   出典: rfc6749/code/revoke-tokens-on-reuse RFC 6749 4.1.2 (SHOULD)
+  //   出典: saniwa/exchange/issued-client-before-replay 設計判断
   //   出典: saniwa/token/of-code 設計判断
   pure def revokeTokensOf(tokens: (TokenId -> Token), code: Code): (TokenId -> Token) = match code.state {
     | CodeState_Issued => tokens
@@ -593,7 +597,7 @@ module session {
   var codes: (CodeId -> Code)
   var tokens: (TokenId -> Token)
   var clock: int
-  var replayed: Set[CodeId]
+  var replayed: Set[Replay]
   var settings: OpSettings
   
   action init = {
@@ -672,7 +676,7 @@ module session {
     val tokenId = tokenIdOf(accessToken)
     val code = codes.get(codeId)
     all {
-      replayed' = if ((isUsed(code) and clientAuthenticated(input.client, input.credentials))) replayed.union(Set(codeId)) else replayed,
+      replayed' = if ((isUsed(code) and clientAuthenticated(input.client, input.credentials))) replayed.union(Set({ code: codeId, client: input.client })) else replayed,
       match exchangeCode(code, input, clock, tokenId, codeId) {
         | Result_Granted_ExchangeError_Ok(granted) => all {
           not(tokens.keys().contains(tokenId)),
@@ -721,25 +725,56 @@ module session {
     }
   }
   
+  // 攻撃者が、発行先と異なるクライアントとして認証し、使用済みの認可コードを提示する。提示した事実だけを記録する
+  action presentForeignCodeAction = {
+    nondet codeId = codes.keys().oneOf()
+    nondet client = clientCandidates.oneOf()
+    nondet credentials = credentialChoices.oneOf()
+    val code = codes.get(codeId)
+    all {
+      isUsed(code),
+      clientAuthenticated(client, credentials),
+      (client != code.client),
+      replayed' = replayed.union(Set({ code: codeId, client: client })),
+      sessions' = sessions,
+      consents' = consents,
+      requests' = requests,
+      codes' = codes,
+      tokens' = tokens,
+      clock' = clock,
+      settings' = settings,
+    }
+  }
+  
   action step = any {
     startRequestAction,
     exchangeAction,
+    presentForeignCodeAction,
   }
   
-  // 制約 session/invariant/replay-revokes-tokens: 認証に成功したクライアントが再提示したコードのトークンは有効でない
+  // 制約 session/invariant/replay-revokes-tokens: 認証に成功した発行先のクライアントが再提示したコードのトークンは有効でない
   //   出典: rfc6749/code/revoke-tokens-on-reuse RFC 6749 4.1.2 (SHOULD)
   //   出典: saniwa/exchange/authenticate-before-code 設計判断
-  val replayRevokesTokens = tokens.keys().forall(tokenId => (replayed.contains(tokens.get(tokenId).code) implies (tokens.get(tokenId).state == TokenState_Revoked)))
+  //   出典: saniwa/exchange/issued-client-before-replay 設計判断
+  val replayRevokesTokens = tokens.keys().forall(tokenId => replayed.forall(replay => (((replay.code == tokens.get(tokenId).code) and (replay.client == tokens.get(tokenId).client)) implies (tokens.get(tokenId).state == TokenState_Revoked))))
   
-  // 制約 session/invariant/revoked-only-by-authenticated: クライアント認証に失敗したコードの再提示で、トークンを失効させない
+  // 制約 session/invariant/revoked-only-by-authenticated: トークンが失効しているなら、そのコードを、トークンの発行先のクライアントが認証に成功して再提示した事実がある。認証に失敗した再提示では失効させない
   //   出典: saniwa/exchange/authenticate-before-code 設計判断
-  val revokedOnlyByAuthenticated = tokens.keys().forall(tokenId => ((tokens.get(tokenId).state == TokenState_Revoked) implies replayed.contains(tokens.get(tokenId).code)))
+  val revokedOnlyByAuthenticated = tokens.keys().forall(tokenId => ((tokens.get(tokenId).state == TokenState_Revoked) implies replayed.exists(replay => ((replay.code == tokens.get(tokenId).code) and (replay.client == tokens.get(tokenId).client)))))
+  
+  // 制約 session/invariant/revoked-only-by-issued-client: トークンが失効しているなら、そのコードを、コードの発行先のクライアントが認証に成功して再提示した事実がある。ほかのクライアントの提示では失効させない
+  //   出典: saniwa/exchange/issued-client-before-replay 設計判断
+  val revokedOnlyByIssuedClient = tokens.keys().forall(tokenId => ((tokens.get(tokenId).state == TokenState_Revoked) implies (codes.keys().contains(tokens.get(tokenId).code) and replayed.exists(replay => ((replay.code == tokens.get(tokenId).code) and (replay.client == codes.get(replay.code).client))))))
   
   val allInvariants = and {
     replayRevokesTokens,
     revokedOnlyByAuthenticated,
+    revokedOnlyByIssuedClient,
   }
   
-  // コードの再提示でトークンが失効する
-  val reachReplayRevoked = tokens.keys().exists(tokenId => ((tokens.get(tokenId).state == TokenState_Revoked) and replayed.contains(tokens.get(tokenId).code)))
+  // 発行先のクライアントがコードを再提示して、トークンが失効する
+  val reachReplayRevoked = tokens.keys().exists(tokenId => ((tokens.get(tokenId).state == TokenState_Revoked) and replayed.exists(replay => ((replay.code == tokens.get(tokenId).code) and (replay.client == tokens.get(tokenId).client)))))
+  
+  // 発行先と異なるクライアントがコードを再提示しても、トークンが有効なまま残る
+  val reachForeignReplayKept = tokens.keys().exists(tokenId => ((tokens.get(tokenId).state == TokenState_Active) and replayed.exists(replay => ((replay.code == tokens.get(tokenId).code) and (replay.client != tokens.get(tokenId).client)))))
 }

@@ -52,6 +52,7 @@ import {
   reachStateReturned,
   reachPostExchange,
   reachPublicExchange,
+  reachForeignReplayKept,
   reachReplayRevoked,
   reachSelectAccount,
   reachSelectLogin,
@@ -60,6 +61,7 @@ import {
   redirectUriAllowed,
   replayRevokesTokens,
   revokedOnlyByAuthenticated,
+  revokedOnlyByIssuedClient,
   selectPromptHonored,
   sessionAtIssuance,
   authorizationResponseBound,
@@ -107,7 +109,7 @@ import {
   attackerCredentials,
   attackerVerifiers,
 } from "./world.ts";
-import { attackerExchangeAction, injectCodeAction, leakResponseAction, leakTokenAction } from "./attacker.ts";
+import { attackerExchangeAction, injectCodeAction, leakResponseAction, leakTokenAction, presentForeignCodeAction } from "./attacker.ts";
 import {
   bearerRequestChecked, disclosureLimited, injectionPrevented, reachAttackerExchange, reachInjectionWithChosenChallenge, reachInjectionWithoutPkce, reachScopeUpgrade, reachStolenToken, reachTokenExpired, reachUserInfoClaims,
   stolenCodeUseless,
@@ -495,7 +497,7 @@ export const exchangeBinding = defineScope({
 
 export const exchangeReplay = defineScope({
   name: "exchangeReplay",
-  summary: "コードの再提示と失効。使用済みコードの再提示を拒否し、発行済みのトークンを失効させる",
+  summary: "コードの再提示と失効。使用済みコードの再提示を拒否し、発行先のクライアントが再提示したときだけ、発行済みのトークンを失効させる。被害者のクライアントが交換した後に、別のクライアントが認証に成功して提示しても、トークンを失効させない",
   values: valuesOf({
     ...base,
     accounts: ["a1", "a2"],
@@ -509,10 +511,10 @@ export const exchangeReplay = defineScope({
     credentials: [["basic", "secret_1"], ["post", "secret_2"]],
     scenarios: [1, 2],
   }),
-  actions: [tick, startRequestAction, exchangeAction],
-  invariants: [singleExchange, replayRevokesTokens],
-  reaches: [reachExchange, reachPkceExchange, reachReplayRevoked],
-  mutants: ["allowCodeReuse", "keepTokensOnReplay"],
+  actions: [tick, startRequestAction, exchangeAction, presentForeignCodeAction],
+  invariants: [singleExchange, replayRevokesTokens, revokedOnlyByAuthenticated, revokedOnlyByIssuedClient],
+  reaches: [reachExchange, reachPkceExchange, reachReplayRevoked, reachForeignReplayKept],
+  mutants: ["allowCodeReuse", "keepTokensOnReplay", "replayBeforeClientMatch"],
   excluded: ["認証情報は、各クライアントの正しい値だけを選ぶ。認証の失敗は clientAuthentication で扱う。束縛した値の不一致は exchangeBinding で扱う。コードの発行までの操作は扱わない。攻撃者の redirect_uri と3つ目の code_verifier は選ばない"],
 });
 
@@ -589,7 +591,7 @@ export const redirectUriExchange = defineScope({
 export const clientAuthentication = defineScope({
   name: "clientAuthentication",
   summary:
-    "コードの交換のクライアント認証。機密クライアントの正しい認証、認証情報の欠落、誤った client_secret、登録と異なる方法、公開クライアントの認証情報、未登録のクライアントと、認証に失敗した再提示を含む",
+    "コードの交換のクライアント認証。機密クライアントの正しい認証、認証情報の欠落、誤った client_secret、登録と異なる方法、公開クライアントの認証情報、未登録のクライアントと、認証に失敗した再提示を含む。被害者のクライアントが交換した後に、公開クライアントなど別のクライアントを名乗って再提示する場合も含む",
   values: valuesOf({
     ...base,
     clients: ["c1", "c2", "c4", "cx"],
@@ -600,10 +602,10 @@ export const clientAuthentication = defineScope({
     credentials: ["none", ["basic", "secret_1"], ["basic", "secret_2"], ["post", "secret_1"], ["post", "secret_2"]],
     scenarios: [4],
   }),
-  actions: [startRequestAction, exchangeAction],
-  invariants: [grantAuthenticated, revokedOnlyByAuthenticated, replayRevokesTokens, exchangeBound, singleExchange],
-  reaches: [reachPublicExchange, reachBasicExchange, reachPostExchange, reachReplayRevoked],
-  mutants: ["skipClientAuthentication", "ignoreClientSecret", "ignoreAuthenticationMethod", "replayBeforeAuthentication"],
+  actions: [startRequestAction, exchangeAction, presentForeignCodeAction],
+  invariants: [grantAuthenticated, revokedOnlyByAuthenticated, revokedOnlyByIssuedClient, replayRevokesTokens, exchangeBound, singleExchange],
+  reaches: [reachPublicExchange, reachBasicExchange, reachPostExchange, reachReplayRevoked, reachForeignReplayKept],
+  mutants: ["skipClientAuthentication", "ignoreClientSecret", "ignoreAuthenticationMethod", "replayBeforeAuthentication", "replayBeforeClientMatch"],
   excluded: [
     "クライアントは client_secret_basic (c1)、client_secret_post (c2)、公開 (c4)、未登録 (cx) の4個、リクエストは2個、code_verifier は1個を選ぶ。時刻は進めない。ネイティブクライアントの交換は redirectUriExchange で扱う",
   ],

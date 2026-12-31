@@ -260,7 +260,7 @@ export const maxAgeReauth = defineDecision({
   id: "saniwa/max-age/reauth-within-request",
   title: "リクエスト内の再認証で max_age を満たしたとみなす",
   reason:
-    "そのリクエスト内で対象アカウントのログインが完了していれば、max_age を満たしたとみなす。確認した節 (Core 3.1.2.1) に、操作の途中で経過した時間の扱いの規定が見当たらなかったため、saniwa が決めた。",
+    "そのリクエスト内で対象アカウントのログインが完了していれば、max_age を満たしたとみなす。確認した節 (Core 3.1.2.1) に、操作の途中で経過した時間の扱いの規定が見当たらなかったため、saniwa が決めた。同意に時間がかかると、ID Token の auth_time から max_age を超えた後に発行する場合がある。クライアントが auth_time を検査すると、この ID Token を拒否しうる。規則は変えない。",
   relates: [coreMaxAge],
 });
 
@@ -447,6 +447,14 @@ export const authenticateBeforeCode = defineDecision({
   title: "認可コードを調べる前にクライアントを認証する",
   reason:
     "クライアント認証に失敗したリクエストは、認可コードの状態を調べずに拒否し、発行済みのトークンも失効させない。使用済みのコードを知るだけの第三者が、機密クライアントのトークンを失効させることを防ぐ。公開クライアントは認証しないため、この保護を受けない。",
+  relates: [rfcCodeRevoke],
+});
+
+export const issuedClientBeforeReplay = defineDecision({
+  id: "saniwa/exchange/issued-client-before-replay",
+  title: "使用済みかを調べる前にコードの発行先のクライアントかを確認し、失効させるのは発行先のクライアントが再提示したときに限る",
+  reason:
+    "順序は、クライアント認証、発行先のクライアントかの確認、使用済みかの判定とする。使用済みのコードを知る攻撃者が、別のクライアントや認証情報の要らない公開クライアントを名乗って提示しても、被害者のクライアントのトークンは失効しない。発行先と異なるクライアントの提示は invalid_grant とし、コードもトークンも変えない。残る危険は、公開クライアントが client_id を名乗るだけで認証されないことである。その公開クライアントに発行した使用済みのコードを知る攻撃者は、公開クライアントとして提示して、そのトークンを失効させられる。この危険を受け入れる代わりに、再提示の検知を発行先のクライアントに限り、ほかのクライアントによるトークンの失効を防ぐ。",
   relates: [rfcCodeRevoke],
 });
 
@@ -638,7 +646,7 @@ export const unguessableSecrets = defineDecision({
   id: "saniwa/secret/entropy",
   title: "推測への対策は、256ビットの乱数で行い、失敗の回数による停止は設けない",
   reason:
-    "認可コードとアクセストークンと client_secret は、暗号用の乱数から256ビットで作る。推測できる確率は規格の上限の 2^(-160) を下回り、総当たりは成立しない。失敗の回数でクライアントを止めると、攻撃者が正しいクライアントを止められるため、設けない。リクエストの量の制限は、手前のプロキシなどで行う。",
+    "認可コードとアクセストークンと client_secret を、暗号用の乱数から256ビットで作ることを前提とする。この前提のもとで、推測できる確率は規格の上限の 2^(-160) を下回り、総当たりは成立しない。client_secret は、登録にダイジェストだけを持つため、元の値の長さも乱数で作られたことも OP は検査できない。値を作る側が、この前提どおりに作らなければ、この根拠は成り立たない。失敗の回数でクライアントを止めると、攻撃者が正しいクライアントを止められるため、設けない。リクエストの量の制限は、手前のプロキシなどで行う。",
   relates: [rfcCredentialProbability, rfcCredentialGuessing, rfcPasswordBruteForce],
 });
 
@@ -770,6 +778,7 @@ export const decisions = [
   registeredMethodOnly,
   publicWithoutCredentials,
   authenticateBeforeCode,
+  issuedClientBeforeReplay,
   tokenOfCode,
   nativePublicOnly,
   secretEquality,

@@ -1,9 +1,10 @@
 import { assign, attackerAction, bind, generated, guard, pick, setLit, steps } from "../../src/dsl/core.ts";
 import { clientAuthenticated } from "./client-auth.ts";
 import { codeIdOf, tokenIdOf } from "./confidential-values.ts";
-import { AccessToken, AuthorizationCode, ClientLogin, ExchangeInput, TokenId } from "./types.ts";
+import { isUsed } from "./rules.ts";
+import { AccessToken, AuthorizationCode, ClientLogin, ExchangeInput, Replay, TokenId } from "./types.ts";
 import {
-  attackerCredentials, attackerGrants, attackerVerifiers, challengeOf, clientCandidates, clientLogins, codes, codeValues, credentialChoices, exchanged, knownCodes, knownTokens, requests, submissions, tokens, tokenValues,
+  attackerCredentials, attackerGrants, attackerVerifiers, challengeOf, clientCandidates, clientLogins, codes, codeValues, credentialChoices, exchanged, knownCodes, knownTokens, replayed, requests, submissions, tokens, tokenValues,
   uriChoices, verifierChoices,
 } from "./world.ts";
 
@@ -68,4 +69,19 @@ export const injectCodeAction = attackerAction(
   )))))))),
 );
 
-export const attackerActions = [leakResponseAction, leakTokenAction, attackerExchangeAction, injectCodeAction] as const;
+export const presentForeignCodeAction = attackerAction(
+  "presentForeignCodeAction",
+  "攻撃者が、発行先と異なるクライアントとして認証し、使用済みの認可コードを提示する。提示した事実だけを記録する",
+  pick("codeId", codes.keys(), (codeId) =>
+  pick("client", clientCandidates, (client) =>
+  pick("credentials", credentialChoices, (credentials) =>
+  bind("code", codes.at(codeId), (code) =>
+    steps(
+      guard(isUsed.call(code)),
+      guard(clientAuthenticated.call(client, credentials)),
+      guard(client.neq(code.get("client"))),
+      assign(replayed, replayed.union(setLit(Replay, Replay.make({ code: codeId, client })))),
+    ))))),
+);
+
+export const attackerActions = [leakResponseAction, leakTokenAction, attackerExchangeAction, injectCodeAction, presentForeignCodeAction] as const;

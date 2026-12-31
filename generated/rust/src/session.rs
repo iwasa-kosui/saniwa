@@ -2886,7 +2886,7 @@ impl<E: Externs> Rules<E> {
         now < code.expires_at
     }
 
-    /// クライアントを認証してからコードを交換する。束縛した値がすべて一致したときだけ成功し、使用済みコードの再提示は拒否する
+    /// クライアントを認証し、コードの発行先と照合してから、コードを交換する。束縛した値がすべて一致したときだけ成功し、発行先のクライアントによる使用済みコードの再提示は拒否する
     #[doc(alias = "exchangeCode")]
     pub fn exchange_code(
         &self,
@@ -2898,26 +2898,30 @@ impl<E: Externs> Rules<E> {
     ) -> Result<Granted, ExchangeError> {
         // session/exchange/client-authenticated: 認可コードを調べる前にクライアントを認証し、失敗したら invalid_client を返す
         if self.client_authenticated(&input.client, &input.credentials) {
-            if self.replay_detected(code) {
-                return Err(ExchangeError::CodeReplayed);
-            }
-            if self.client_matches(code, &input.client)
-                && self.redirect_matches(code, &input.redirect_uri)
-                && self.verifier_matches(code, &input.verifier)
-                && self.not_expired(code, now)
-            {
-                Ok(Granted {
-                    code: Code { state: CodeState::Used(token_id.clone()), ..code.clone() },
-                    token: Token {
-                        code: code_id.clone(),
-                        account: code.account.clone(),
-                        client: code.client.clone(),
-                        scopes: code.scopes.clone(),
-                        expires_at: now + self.config.access_token_lifetime.seconds(),
-                        id_token: self.id_token_claims_of(code, now),
-                        state: TokenState::Active,
-                    },
-                })
+            // session/exchange/issued-client-before-replay: 使用済みかを調べる前に、コードの発行先のクライアントかを確認し、異なれば invalid_grant を返してコードもトークンも変えない
+            if self.client_matches(code, &input.client) {
+                if self.replay_detected(code) {
+                    return Err(ExchangeError::CodeReplayed);
+                }
+                if self.redirect_matches(code, &input.redirect_uri)
+                    && self.verifier_matches(code, &input.verifier)
+                    && self.not_expired(code, now)
+                {
+                    Ok(Granted {
+                        code: Code { state: CodeState::Used(token_id.clone()), ..code.clone() },
+                        token: Token {
+                            code: code_id.clone(),
+                            account: code.account.clone(),
+                            client: code.client.clone(),
+                            scopes: code.scopes.clone(),
+                            expires_at: now + self.config.access_token_lifetime.seconds(),
+                            id_token: self.id_token_claims_of(code, now),
+                            state: TokenState::Active,
+                        },
+                    })
+                } else {
+                    Err(ExchangeError::InvalidGrant)
+                }
             } else {
                 Err(ExchangeError::InvalidGrant)
             }

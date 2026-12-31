@@ -1347,7 +1347,7 @@ public final class SessionProvider {
     return now < code.expiresAt();
   }
 
-  /** クライアントを認証してからコードを交換する。束縛した値がすべて一致したときだけ成功し、使用済みコードの再提示は拒否する */
+  /** クライアントを認証し、コードの発行先と照合してから、コードを交換する。束縛した値がすべて一致したときだけ成功し、発行先のクライアントによる使用済みコードの再提示は拒否する */
   public Result<Granted, ExchangeError> exchangeCode(
     Code code,
     ExchangeInput input,
@@ -1358,26 +1358,29 @@ public final class SessionProvider {
     Valid.all(code, input, now, tokenId, codeId);
     // session/exchange/client-authenticated: 認可コードを調べる前にクライアントを認証し、失敗したら invalid_client を返す
     if (clientAuthenticated(input.client(), input.credentials())) {
-      if (replayDetected(code)) {
-        return Result.err(new ExchangeError.CodeReplayed());
-      }
-      if (clientMatches(code, input.client()) && redirectMatches(code, input.redirectUri())
-        && verifierMatches(code, input.verifier())
-        && notExpired(code, now)) {
-        return Result.ok(
-          new Granted(
-            code.withState(new CodeState.Used(tokenId)),
-            new Token(
-              codeId,
-              code.account(),
-              code.client(),
-              code.scopes(),
-              Ints.add(now, config.accessTokenLifetime().seconds()),
-              idTokenClaimsOf(code, now),
-              new TokenState.Active()
+      // session/exchange/issued-client-before-replay: 使用済みかを調べる前に、コードの発行先のクライアントかを確認し、異なれば invalid_grant を返してコードもトークンも変えない
+      if (clientMatches(code, input.client())) {
+        if (replayDetected(code)) {
+          return Result.err(new ExchangeError.CodeReplayed());
+        }
+        if (redirectMatches(code, input.redirectUri()) && verifierMatches(code, input.verifier())
+          && notExpired(code, now)) {
+          return Result.ok(
+            new Granted(
+              code.withState(new CodeState.Used(tokenId)),
+              new Token(
+                codeId,
+                code.account(),
+                code.client(),
+                code.scopes(),
+                Ints.add(now, config.accessTokenLifetime().seconds()),
+                idTokenClaimsOf(code, now),
+                new TokenState.Active()
+              )
             )
-          )
-        );
+          );
+        }
+        return Result.err(new ExchangeError.InvalidGrant());
       }
       return Result.err(new ExchangeError.InvalidGrant());
     }

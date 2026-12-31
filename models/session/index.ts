@@ -84,6 +84,7 @@ export const reachesWithoutDepth: readonly string[] = [
   "reachSelectAccount",
   "reachCreate",
   "reachReplayRevoked",
+  "reachForeignReplayKept",
   "reachLoginConsent",
   "reachSelectLogin",
   "reachMaxAge",

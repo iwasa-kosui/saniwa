@@ -1583,7 +1583,7 @@ export const notExpired = fn2(
 );
 
 export const exchangeCode = fn5(
-  spec("exchangeCode", "クライアントを認証してからコードを交換する。束縛した値がすべて一致したときだけ成功し、使用済みコードの再提示は拒否する"),
+  spec("exchangeCode", "クライアントを認証し、コードの発行先と照合してから、コードを交換する。束縛した値がすべて一致したときだけ成功し、発行先のクライアントによる使用済みコードの再提示は拒否する"),
   param("code", Code),
   param("input", ExchangeInput),
   param("now", intT),
@@ -1609,30 +1609,40 @@ export const exchangeCode = fn5(
         clientAuthenticated.call(input.get("client"), input.get("credentials")),
       ),
       ifElse(
-        replayDetected.call(code),
-        err(Granted, ExchangeError.of("CodeReplayed")),
-        ifElse(
-          clientMatches.call(code, input.get("client"))
-            .and(redirectMatches.call(code, input.get("redirectUri")))
-            .and(verifierMatches.call(code, input.get("verifier")))
-            .and(notExpired.call(code, now)),
-          ok(
-            Granted.make({
-              code: code.with({ state: CodeState.of("Used", tokenId) }),
-              token: Token.make({
-                code: codeId,
-                account: code.get("account"),
-                client: code.get("client"),
-                scopes: code.get("scopes"),
-                expiresAt: now.add(durationSeconds(accessTokenLifetime)),
-                idToken: idTokenClaimsOf.call(code, now),
-                state: TokenState.of("Active"),
-              }),
-            }),
-            ExchangeError,
-          ),
-          err(Granted, ExchangeError.of("InvalidGrant")),
+        constraint(
+          {
+            id: "session/exchange/issued-client-before-replay",
+            title: "使用済みかを調べる前に、コードの発行先のクライアントかを確認し、異なれば invalid_grant を返してコードもトークンも変えない",
+            basis: [byDecision(dec.issuedClientBeforeReplay)],
+          },
+          clientMatches.call(code, input.get("client")),
         ),
+        ifElse(
+          replayDetected.call(code),
+          err(Granted, ExchangeError.of("CodeReplayed")),
+          ifElse(
+            redirectMatches.call(code, input.get("redirectUri"))
+              .and(verifierMatches.call(code, input.get("verifier")))
+              .and(notExpired.call(code, now)),
+            ok(
+              Granted.make({
+                code: code.with({ state: CodeState.of("Used", tokenId) }),
+                token: Token.make({
+                  code: codeId,
+                  account: code.get("account"),
+                  client: code.get("client"),
+                  scopes: code.get("scopes"),
+                  expiresAt: now.add(durationSeconds(accessTokenLifetime)),
+                  idToken: idTokenClaimsOf.call(code, now),
+                  state: TokenState.of("Active"),
+                }),
+              }),
+              ExchangeError,
+            ),
+            err(Granted, ExchangeError.of("InvalidGrant")),
+          ),
+        ),
+        err(Granted, ExchangeError.of("InvalidGrant")),
       ),
       err(Granted, ExchangeError.of("InvalidClient")),
     ),
@@ -1656,7 +1666,8 @@ export const revokeTokensOf = fn2(
               id: "session/code/revoke-tokens",
               title: "再提示されたコードから発行したトークンを失効させる",
               basis: [
-                stricter(rq.rfcCodeRevoke, "SHOULD を必ず適用する。可能な場合に限る条件を設けない。"),
+                partial(rq.rfcCodeRevoke, "SHOULD のうち、発行先のクライアントが再提示したときだけ失効させる。発行先と異なるクライアントの提示で失効させると、攻撃者が別のクライアントのトークンを失効させられるため、適用しない。"),
+                byDecision(dec.issuedClientBeforeReplay),
                 byDecision(dec.tokenOfCode),
               ],
             },

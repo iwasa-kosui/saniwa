@@ -12,7 +12,7 @@ export const notAppliedRequirements = [
   ),
   notApplied(
     rq.rfcRedirectTlsWarn,
-    "SHOULD で OP が主体だが、TLS を使えないときの警告は、画面の表示であり、ヘッドレスなモデルの範囲外である。redirect_uri は型の制約で https だけに限る。",
+    "SHOULD で OP が主体だが、TLS を使えないときの警告は、画面の表示であり、ヘッドレスなモデルの範囲外である。redirect_uri は、web クライアントには https だけを許す。ネイティブクライアントには、https のほか、http のループバックと独自スキームも許し、この2つは TLS を使わない。いずれの場合も警告は出さない。",
   ),
   notApplied(
     rq.rfcTokenClientAuth,

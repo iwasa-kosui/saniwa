@@ -1410,7 +1410,7 @@ func (p *Provider) NotExpired(code Code, now value.Int) bool {
 	return now.Less(code.ExpiresAt)
 }
 
-// ExchangeCode: クライアントを認証してからコードを交換する。束縛した値がすべて一致したときだけ成功し、使用済みコードの再提示は拒否する
+// ExchangeCode: クライアントを認証し、コードの発行先と照合してから、コードを交換する。束縛した値がすべて一致したときだけ成功し、発行先のクライアントによる使用済みコードの再提示は拒否する
 func (p *Provider) ExchangeCode(
 	code Code,
 	input ExchangeInput,
@@ -1420,27 +1420,30 @@ func (p *Provider) ExchangeCode(
 ) value.Result[Granted, ExchangeError] {
 	// session/exchange/client-authenticated: 認可コードを調べる前にクライアントを認証し、失敗したら invalid_client を返す
 	if p.ClientAuthenticated(input.Client, input.Credentials) {
-		if p.ReplayDetected(code) {
-			return value.Err[Granted, ExchangeError](ExchangeErrorCodeReplayed{})
-		}
-		if p.ClientMatches(code, input.Client) &&
-			p.RedirectMatches(code, input.RedirectUri) &&
-			p.VerifierMatches(code, input.Verifier) &&
-			p.NotExpired(code, now) {
-			return value.Ok[ExchangeError](
-				Granted{
-					Code: code.WithState(CodeStateUsed{tokenId}),
-					Token: Token{
-						Code:      codeId,
-						Account:   code.Account,
-						Client:    code.Client,
-						Scopes:    code.Scopes,
-						ExpiresAt: now.Add(p.config.AccessTokenLifetime.Seconds()),
-						IdToken:   p.IdTokenClaimsOf(code, now),
-						State:     TokenStateActive{},
+		// session/exchange/issued-client-before-replay: 使用済みかを調べる前に、コードの発行先のクライアントかを確認し、異なれば invalid_grant を返してコードもトークンも変えない
+		if p.ClientMatches(code, input.Client) {
+			if p.ReplayDetected(code) {
+				return value.Err[Granted, ExchangeError](ExchangeErrorCodeReplayed{})
+			}
+			if p.RedirectMatches(code, input.RedirectUri) &&
+				p.VerifierMatches(code, input.Verifier) &&
+				p.NotExpired(code, now) {
+				return value.Ok[ExchangeError](
+					Granted{
+						Code: code.WithState(CodeStateUsed{tokenId}),
+						Token: Token{
+							Code:      codeId,
+							Account:   code.Account,
+							Client:    code.Client,
+							Scopes:    code.Scopes,
+							ExpiresAt: now.Add(p.config.AccessTokenLifetime.Seconds()),
+							IdToken:   p.IdTokenClaimsOf(code, now),
+							State:     TokenStateActive{},
+						},
 					},
-				},
-			)
+				)
+			}
+			return value.Err[Granted, ExchangeError](ExchangeErrorInvalidGrant{})
 		}
 		return value.Err[Granted, ExchangeError](ExchangeErrorInvalidGrant{})
 	}

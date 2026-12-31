@@ -587,7 +587,7 @@ max_age=1 と id_token_hint の同時使用と時刻の経過。max_age を超�
 
 ### exchangeReplay
 
-コードの再提示と失効。使用済みコードの再提示を拒否し、発行済みのトークンを失効させる
+コードの再提示と失効。使用済みコードの再提示を拒否し、発行先のクライアントが再提示したときだけ、発行済みのトークンを失効させる。被害者のクライアントが交換した後に、別のクライアントが認証に成功して提示しても、トークンを失効させない
 
 - accountIds: a1、a2
 - browserIds: b1
@@ -613,10 +613,10 @@ max_age=1 と id_token_hint の同時使用と時刻の経過。max_age を超�
 - attackerVerifiers: なし、verifier_a
 - attackerCredentials: (式)、(式)
 - scenarioChoices: 1、2
-- 有効なアクション: tick、startRequestAction、exchangeAction
-- 対象の不変条件: singleExchange、replayRevokesTokens
-- 到達確認: reachExchange、reachPkceExchange、reachReplayRevoked
-- 変異: allowCodeReuse、keepTokensOnReplay
+- 有効なアクション: tick、startRequestAction、exchangeAction、presentForeignCodeAction
+- 対象の不変条件: singleExchange、replayRevokesTokens、revokedOnlyByAuthenticated、revokedOnlyByIssuedClient
+- 到達確認: reachExchange、reachPkceExchange、reachReplayRevoked、reachForeignReplayKept
+- 変異: allowCodeReuse、keepTokensOnReplay、replayBeforeClientMatch
 
 ### invalidRequest
 
@@ -719,7 +719,7 @@ redirect_uri の照合。登録済みの URI との完全一致と、ネイテ�
 
 ### clientAuthentication
 
-コードの交換のクライアント認証。機密クライアントの正しい認証、認証情報の欠落、誤った client_secret、登録と異なる方法、公開クライアントの認証情報、未登録のクライアントと、認証に失敗した再提示を含む
+コードの交換のクライアント認証。機密クライアントの正しい認証、認証情報の欠落、誤った client_secret、登録と異なる方法、公開クライアントの認証情報、未登録のクライアントと、認証に失敗した再提示を含む。被害者のクライアントが交換した後に、公開クライアントなど別のクライアントを名乗って再提示する場合も含む
 
 - accountIds: a1
 - browserIds: b1
@@ -745,10 +745,10 @@ redirect_uri の照合。登録済みの URI との完全一致と、ネイテ�
 - attackerVerifiers: なし、verifier_a
 - attackerCredentials: (式)、(式)
 - scenarioChoices: 4
-- 有効なアクション: startRequestAction、exchangeAction
-- 対象の不変条件: grantAuthenticated、revokedOnlyByAuthenticated、replayRevokesTokens、exchangeBound、singleExchange
-- 到達確認: reachPublicExchange、reachBasicExchange、reachPostExchange、reachReplayRevoked
-- 変異: skipClientAuthentication、ignoreClientSecret、ignoreAuthenticationMethod、replayBeforeAuthentication
+- 有効なアクション: startRequestAction、exchangeAction、presentForeignCodeAction
+- 対象の不変条件: grantAuthenticated、revokedOnlyByAuthenticated、revokedOnlyByIssuedClient、replayRevokesTokens、exchangeBound、singleExchange
+- 到達確認: reachPublicExchange、reachBasicExchange、reachPostExchange、reachReplayRevoked、reachForeignReplayKept
+- 変異: skipClientAuthentication、ignoreClientSecret、ignoreAuthenticationMethod、replayBeforeAuthentication、replayBeforeClientMatch
 
 ### pkceSettings
 
@@ -1381,21 +1381,21 @@ scope ごとに、不変条件と到達確認を影響錐が近いものにま�
   - 対象の到達確認: reachExchange、reachPkceExchange
   - 残した状態変数: sessions、consents、requests、codes、tokens、clock、grants、settings
   - 除いた状態変数: accounts、events、cancellations、issuances、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins
-  - 除いたアクション: なし
+  - 除いたアクション: presentForeignCodeAction
   - 除いた定数: accessTokenLifetime、issuer、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、successStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、accountIds、nonceChoices、clientStateChoices、attackerVerifiers、attackerCredentials
   - 除いた関数: codeLifetimeAllowed、browserIdOf、schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、registeredClientsAllowed、parseServerUri、plainHttpsUri、issuerAllowed、idTokenLifetimeAllowed、nonceClaimOf、idTokenClaimsOf、hintMismatch、authTimeOf、originMatches、acceptOperation、settle、authenticationFor、selectAccount、loginAccount、giveConsent、registerAccount、cancelRequest、completeRequest、logoutAccount、doneOf、authenticatedOf、eventsOf、issuanceOf、endpointsAllowed、errorCodeOf、echoedState、redirectOf、errorPage、pageReasonOf、authorizationResponse、checkTokenRequest、tokenErrorOf、tokenErrorResponse、tokenResponse、providerMetadata、tokenActive、tokenFresh、releasedClaims、checkBearerRequest、userInfo、bearerErrorResponse、accessTokenLifetimeAllowed
-  - 除いた選択と束縛: 2 個 (除いたアクションのものを含む)
+  - 除いた選択と束縛: 6 個 (除いたアクションのものを含む)
   - 除いたレコードの項目: AuthRequest の browser、nonce、clientState、state、StartParams の browser、nonce、clientState、Code の account、nonce、scopes、authTime、Token の code、account、client、scopes、expiresAt、idToken、state、Context の accounts、UriParts の port
 - 生成物: session.exchangeReplay.2.qnt
-  - 対象の不変条件: replayRevokesTokens
-  - 対象の到達確認: reachReplayRevoked
+  - 対象の不変条件: replayRevokesTokens、revokedOnlyByAuthenticated、revokedOnlyByIssuedClient
+  - 対象の到達確認: reachReplayRevoked、reachForeignReplayKept
   - 残した状態変数: sessions、consents、requests、codes、tokens、clock、replayed、settings
   - 除いた状態変数: accounts、events、cancellations、issuances、grants、submissions、knownCodes、knownTokens、attackerGrants、clientLogins
   - 除いたアクション: なし
   - 除いた定数: accessTokenLifetime、issuer、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、successStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、accountIds、nonceChoices、clientStateChoices、attackerVerifiers、attackerCredentials
   - 除いた関数: codeLifetimeAllowed、browserIdOf、schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、registeredClientsAllowed、parseServerUri、plainHttpsUri、issuerAllowed、idTokenLifetimeAllowed、nonceClaimOf、idTokenClaimsOf、hintMismatch、authTimeOf、originMatches、acceptOperation、settle、authenticationFor、selectAccount、loginAccount、giveConsent、registerAccount、cancelRequest、completeRequest、logoutAccount、doneOf、authenticatedOf、eventsOf、issuanceOf、grantOf、endpointsAllowed、errorCodeOf、echoedState、redirectOf、errorPage、pageReasonOf、authorizationResponse、checkTokenRequest、tokenErrorOf、tokenErrorResponse、tokenResponse、providerMetadata、tokenActive、tokenFresh、releasedClaims、checkBearerRequest、userInfo、bearerErrorResponse、accessTokenLifetimeAllowed
   - 除いた選択と束縛: 2 個 (除いたアクションのものを含む)
-  - 除いたレコードの項目: AuthRequest の browser、nonce、clientState、state、StartParams の browser、nonce、clientState、Code の account、nonce、scopes、authTime、Token の account、client、scopes、expiresAt、idToken、Context の accounts、UriParts の port
+  - 除いたレコードの項目: AuthRequest の browser、nonce、clientState、state、StartParams の browser、nonce、clientState、Code の account、nonce、scopes、authTime、Token の account、scopes、expiresAt、idToken、Context の accounts、UriParts の port
 
 ### invalidRequest
 
@@ -1453,21 +1453,21 @@ scope ごとに、不変条件と到達確認を影響錐が近いものにま�
   - 対象の到達確認: reachPublicExchange、reachBasicExchange、reachPostExchange
   - 残した状態変数: sessions、consents、requests、codes、tokens、clock、grants、settings
   - 除いた状態変数: accounts、events、cancellations、issuances、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins
-  - 除いたアクション: なし
+  - 除いたアクション: presentForeignCodeAction
   - 除いた定数: accessTokenLifetime、issuer、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、successStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、accountIds、maxTime、nonceChoices、clientStateChoices、attackerVerifiers、attackerCredentials
   - 除いた関数: codeLifetimeAllowed、browserIdOf、schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、registeredClientsAllowed、parseServerUri、plainHttpsUri、issuerAllowed、idTokenLifetimeAllowed、nonceClaimOf、idTokenClaimsOf、hintMismatch、authTimeOf、originMatches、acceptOperation、settle、authenticationFor、selectAccount、loginAccount、giveConsent、registerAccount、cancelRequest、completeRequest、logoutAccount、doneOf、authenticatedOf、eventsOf、issuanceOf、endpointsAllowed、errorCodeOf、echoedState、redirectOf、errorPage、pageReasonOf、authorizationResponse、checkTokenRequest、tokenErrorOf、tokenErrorResponse、tokenResponse、providerMetadata、tokenActive、tokenFresh、releasedClaims、checkBearerRequest、userInfo、bearerErrorResponse、accessTokenLifetimeAllowed
-  - 除いた選択と束縛: 2 個 (除いたアクションのものを含む)
+  - 除いた選択と束縛: 6 個 (除いたアクションのものを含む)
   - 除いたレコードの項目: AuthRequest の browser、nonce、clientState、state、StartParams の browser、nonce、clientState、Code の account、nonce、scopes、authTime、Token の code、account、client、scopes、expiresAt、idToken、state、Context の accounts、UriParts の port
 - 生成物: session.clientAuthentication.2.qnt
-  - 対象の不変条件: revokedOnlyByAuthenticated、replayRevokesTokens
-  - 対象の到達確認: reachReplayRevoked
+  - 対象の不変条件: revokedOnlyByAuthenticated、revokedOnlyByIssuedClient、replayRevokesTokens
+  - 対象の到達確認: reachReplayRevoked、reachForeignReplayKept
   - 残した状態変数: sessions、consents、requests、codes、tokens、clock、replayed、settings
   - 除いた状態変数: accounts、events、cancellations、issuances、grants、submissions、knownCodes、knownTokens、attackerGrants、clientLogins
   - 除いたアクション: なし
   - 除いた定数: accessTokenLifetime、issuer、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、successStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、accountIds、maxTime、nonceChoices、clientStateChoices、attackerVerifiers、attackerCredentials
   - 除いた関数: codeLifetimeAllowed、browserIdOf、schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、registeredClientsAllowed、parseServerUri、plainHttpsUri、issuerAllowed、idTokenLifetimeAllowed、nonceClaimOf、idTokenClaimsOf、hintMismatch、authTimeOf、originMatches、acceptOperation、settle、authenticationFor、selectAccount、loginAccount、giveConsent、registerAccount、cancelRequest、completeRequest、logoutAccount、doneOf、authenticatedOf、eventsOf、issuanceOf、grantOf、endpointsAllowed、errorCodeOf、echoedState、redirectOf、errorPage、pageReasonOf、authorizationResponse、checkTokenRequest、tokenErrorOf、tokenErrorResponse、tokenResponse、providerMetadata、tokenActive、tokenFresh、releasedClaims、checkBearerRequest、userInfo、bearerErrorResponse、accessTokenLifetimeAllowed
   - 除いた選択と束縛: 2 個 (除いたアクションのものを含む)
-  - 除いたレコードの項目: AuthRequest の browser、nonce、clientState、state、StartParams の browser、nonce、clientState、Code の account、nonce、scopes、authTime、Token の account、client、scopes、expiresAt、idToken、Context の accounts、UriParts の port
+  - 除いたレコードの項目: AuthRequest の browser、nonce、clientState、state、StartParams の browser、nonce、clientState、Code の account、nonce、scopes、authTime、Token の account、scopes、expiresAt、idToken、Context の accounts、UriParts の port
 
 ### pkceSettings
 

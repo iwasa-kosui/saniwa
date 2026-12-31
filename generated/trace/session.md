@@ -1,8 +1,8 @@
 # session: 規格の要求と制約の対応
 
 - 形式: saniwa-trace/3
-- ハッシュ: sha256:4b7fd752a37309d963a6e76926b4cb8929ce67740efd285323256fc9177828c9
-- 要求 227 件、設計判断 85 件、制約 256 件、不変条件 32 件、変異 64 件
+- ハッシュ: sha256:6cf3a4dcd859cbcf6e75dacbe586d520f6d8a85bece15ac74f83abe4337cc1f4
+- 要求 227 件、設計判断 86 件、制約 257 件、不変条件 33 件、変異 65 件
 - 引用は、原文を取得して照合した結果を quoteVerified に記録している
 
 ## 要求
@@ -1335,7 +1335,7 @@
 - 主体: 明示なし
 - 条件: authorization_endpoint
 - 節: 3 https://openid.net/specs/openid-connect-discovery-1_0.html#ProviderMetadata
-- 引用: This URL MUST use the https scheme and MAY contain port, path, and query parameter components. token_endpoint (原文を取得して照合した)
+- 引用: This URL MUST use the https scheme and MAY contain port, path, and query parameter components. (原文を取得して照合した)
 - 未対応: 不変条件が無い。理由: 設定の規則 (endpointsAllowed) で、起動時に確認する。設定の値は状態に無いため、不変条件は無い。
 - 適用する制約:
   - session/config/endpoints エンドポイントは互いに異なる https の URL で、クエリもフラグメントも userinfo も含まない [条件、関数 endpointsAllowed]。要求どおりに適用する
@@ -1749,12 +1749,11 @@
 - 条件: クライアントのパスワードを発行したとき
 - 節: 2.3.1 https://www.rfc-editor.org/rfc/rfc6749.html#section-2.3.1
 - 引用: The authorization server MUST support the HTTP Basic authentication scheme for authenticating clients that were issued a client password. (原文を取得して照合した)
+- 未対応: 不変条件が無い。理由: client_secret_basic で認証した交換が成功できることは、到達確認 (reachBasicExchange) で確認する。Authorization ヘッダーの解析と復号、client_id と client_secret の符号化は、HTTP の層の要求であり、モデルは復号した後の値だけを扱う。外側の層は未実装で、DSL から設計し直すため、HTTP Basic の提供全体は確認していない。
 - 適用する制約:
   - session/client-auth/basic client_secret_basic のクライアントは、HTTP Basic で送った client_secret が一致する場合だけ受け付ける [条件、関数 credentialsMatch]。要求どおりに適用する
 - 確認する不変条件:
   - なし
-- 確認する到達確認:
-  - reachBasicExchange client_secret_basic で認証したクライアントがコードを交換できる。HTTP Basic の提供は、その方法で認証した交換が成功できることで確認できる。Authorization ヘッダーの復号は扱わない。
 - 検出する変異:
   - なし
 
@@ -1765,7 +1764,7 @@
 - 条件: パスワードによる認証を使うエンドポイント
 - 節: 2.3.1 https://www.rfc-editor.org/rfc/rfc6749.html#section-2.3.1
 - 引用: the authorization server MUST protect any endpoint utilizing it against brute force attacks (原文を取得して照合した)
-- 未対応: 不変条件が無い。理由: client_secret の長さの下限で、総当たりの成功を防ぐ。モデルに推測の確率が無いため、確認する不変条件は無い。
+- 未対応: 不変条件が無い。理由: client_secret の形式として、43文字以上の base64url であることだけを検査する。登録にはダイジェストだけを持つため、元の値の長さも乱数で作られたことも検査できない。256ビットの乱数で足りるという根拠は、client_secret を作る側が、暗号用の乱数から256ビットで作ることを前提とする。この前提は、モデルでも確認できない。モデルに推測の確率が無いため、総当たりへの保護を確認する不変条件も無い。
 - 適用する制約:
   - session/client-secret/format client_secret は43文字以上256文字以下の base64url の文字列である [型の制約、型 ClientSecret]。要求の一部だけを適用する。理由: 256ビットの乱数から作れる長さを求める。乱数で作る処理は純粋関数の外側に置く。この外側の層は未実装で、DSL から設計し直す。
 - 確認する不変条件:
@@ -1888,9 +1887,9 @@
 - 引用: the authorization server MUST deny the request and SHOULD revoke (when possible) all tokens previously issued (原文を取得して照合した)
 - 適用する制約:
   - session/access-token/not-revoked 失効したアクセストークンは使えない [条件、関数 tokenActive]。要求より厳しくする。理由: SHOULD を必ず適用する。失効は、次のリクエストから効く。
-  - session/code/revoke-tokens 再提示されたコードから発行したトークンを失効させる [条件、関数 revokeTokensOf]。要求より厳しくする。理由: SHOULD を必ず適用する。可能な場合に限る条件を設けない。
+  - session/code/revoke-tokens 再提示されたコードから発行したトークンを失効させる [条件、関数 revokeTokensOf]。要求の一部だけを適用する。理由: SHOULD のうち、発行先のクライアントが再提示したときだけ失効させる。発行先と異なるクライアントの提示で失効させると、攻撃者が別のクライアントのトークンを失効させられるため、適用しない。
 - 確認する不変条件:
-  - session/invariant/replay-revokes-tokens 認証に成功したクライアントが再提示したコードのトークンは有効でない [replayRevokesTokens]。要求の一部だけを適用する。理由: クライアント認証に成功した再提示だけを扱い、その場合は必ず失効させる。認証に失敗した再提示では失効させない。
+  - session/invariant/replay-revokes-tokens 認証に成功した発行先のクライアントが再提示したコードのトークンは有効でない [replayRevokesTokens]。要求の一部だけを適用する。理由: 発行先のクライアントが認証に成功して再提示した場合だけを扱い、その場合は必ず失効させる。認証に失敗した再提示と、発行先と異なるクライアントの提示では失効させない。
 - 検出する変異:
   - keepTokensOnReplay: 再提示でもトークンを失効させない (不変条件 replayRevokesTokens)
 
@@ -2083,7 +2082,7 @@
 - 条件: TLS を使えないとき。リダイレクトの前に警告する
 - 節: 3.1.2.1 https://www.rfc-editor.org/rfc/rfc6749.html#section-3.1.2.1
 - 引用: If TLS is not available, the authorization server SHOULD warn the resource owner about the insecure endpoint (原文を取得して照合した)
-- 適用しない。理由: SHOULD で OP が主体だが、TLS を使えないときの警告は、画面の表示であり、ヘッドレスなモデルの範囲外である。redirect_uri は型の制約で https だけに限る。
+- 適用しない。理由: SHOULD で OP が主体だが、TLS を使えないときの警告は、画面の表示であり、ヘッドレスなモデルの範囲外である。redirect_uri は、web クライアントには https だけを許す。ネイティブクライアントには、https のほか、http のループバックと独自スキームも許し、この2つは TLS を使わない。いずれの場合も警告は出さない。
 - 適用する制約:
   - なし
 - 確認する不変条件:
@@ -3991,8 +3990,19 @@
   - session/exchange/client-authenticated 認可コードを調べる前にクライアントを認証し、失敗したら invalid_client を返す
   - session/token-request/client-authenticated クライアントを認証できなければ、code を調べる前に invalid_client の失敗にする
 - 根拠にする不変条件:
-  - session/invariant/replay-revokes-tokens 認証に成功したクライアントが再提示したコードのトークンは有効でない
-  - session/invariant/revoked-only-by-authenticated クライアント認証に失敗したコードの再提示で、トークンを失効させない
+  - session/invariant/replay-revokes-tokens 認証に成功した発行先のクライアントが再提示したコードのトークンは有効でない
+  - session/invariant/revoked-only-by-authenticated トークンが失効しているなら、そのコードを、トークンの発行先のクライアントが認証に成功して再提示した事実がある。認証に失敗した再提示では失効させない
+
+### saniwa/exchange/issued-client-before-replay: 使用済みかを調べる前にコードの発行先のクライアントかを確認し、失効させるのは発行先のクライアントが再提示したときに限る
+
+- 理由: 順序は、クライアント認証、発行先のクライアントかの確認、使用済みかの判定とする。使用済みのコードを知る攻撃者が、別のクライアントや認証情報の要らない公開クライアントを名乗って提示しても、被害者のクライアントのトークンは失効しない。発行先と異なるクライアントの提示は invalid_grant とし、コードもトークンも変えない。残る危険は、公開クライアントが client_id を名乗るだけで認証されないことである。その公開クライアントに発行した使用済みのコードを知る攻撃者は、公開クライアントとして提示して、そのトークンを失効させられる。この危険を受け入れる代わりに、再提示の検知を発行先のクライアントに限り、ほかのクライアントによるトークンの失効を防ぐ。
+- 関係する要求: rfc6749/code/revoke-tokens-on-reuse
+- 根拠にする制約:
+  - session/code/revoke-tokens 再提示されたコードから発行したトークンを失効させる
+  - session/exchange/issued-client-before-replay 使用済みかを調べる前に、コードの発行先のクライアントかを確認し、異なれば invalid_grant を返してコードもトークンも変えない
+- 根拠にする不変条件:
+  - session/invariant/replay-revokes-tokens 認証に成功した発行先のクライアントが再提示したコードのトークンは有効でない
+  - session/invariant/revoked-only-by-issued-client トークンが失効しているなら、そのコードを、コードの発行先のクライアントが認証に成功して再提示した事実がある。ほかのクライアントの提示では失効させない
 
 ### saniwa/id-token/auth-time-always: auth_time は、max_age の有無によらず ID Token に含める
 
@@ -4049,7 +4059,7 @@
 
 ### saniwa/max-age/reauth-within-request: リクエスト内の再認証で max_age を満たしたとみなす
 
-- 理由: そのリクエスト内で対象アカウントのログインが完了していれば、max_age を満たしたとみなす。確認した節 (Core 3.1.2.1) に、操作の途中で経過した時間の扱いの規定が見当たらなかったため、saniwa が決めた。
+- 理由: そのリクエスト内で対象アカウントのログインが完了していれば、max_age を満たしたとみなす。確認した節 (Core 3.1.2.1) に、操作の途中で経過した時間の扱いの規定が見当たらなかったため、saniwa が決めた。同意に時間がかかると、ID Token の auth_time から max_age を超えた後に発行する場合がある。クライアントが auth_time を検査すると、この ID Token を拒否しうる。規則は変えない。
 - 関係する要求: oidc-core/max-age/reauthenticate
 - 根拠にする制約:
   - session/max-age/login-not-older ブラウザのログインの認証時刻が、このリクエスト内の認証の時刻以上である
@@ -4520,7 +4530,7 @@
 
 ### saniwa/secret/entropy: 推測への対策は、256ビットの乱数で行い、失敗の回数による停止は設けない
 
-- 理由: 認可コードとアクセストークンと client_secret は、暗号用の乱数から256ビットで作る。推測できる確率は規格の上限の 2^(-160) を下回り、総当たりは成立しない。失敗の回数でクライアントを止めると、攻撃者が正しいクライアントを止められるため、設けない。リクエストの量の制限は、手前のプロキシなどで行う。
+- 理由: 認可コードとアクセストークンと client_secret を、暗号用の乱数から256ビットで作ることを前提とする。この前提のもとで、推測できる確率は規格の上限の 2^(-160) を下回り、総当たりは成立しない。client_secret は、登録にダイジェストだけを持つため、元の値の長さも乱数で作られたことも OP は検査できない。値を作る側が、この前提どおりに作らなければ、この根拠は成り立たない。失敗の回数でクライアントを止めると、攻撃者が正しいクライアントを止められるため、設けない。リクエストの量の制限は、手前のプロキシなどで行う。
 - 関係する要求: rfc6749/client-password/brute-force、rfc6749/credentials/no-guessing、rfc6749/credentials/probability
 - 根拠にする制約:
   - session/access-token/format アクセストークンは、256ビットの値を base64url で表した43文字である
@@ -4722,7 +4732,8 @@ OP が主体か主体が明示されていない必須の要求のうち、適�
 - rfc6749/access-token/confidential: 不変条件が無い。保存する状態に平文のアクセストークンが現れないことは、モデル検査の前の静的検査で確認し、現れたら生成を失敗させる。通信の経路はモデルに無い。
 - rfc6749/access-token/unguessable: 制約と不変条件が無い。アクセストークンは、暗号用の乱数から256ビットで作る要求である。乱数の生成は純粋関数の外側に置く。外側の層は未実装で、DSL から設計し直すため、この要求は確認していない。攻撃者のアクションは、知っている値だけを使い、推測は扱わない。
 - rfc6749/authorization-endpoint/empty-as-omitted: 不変条件が無い。response_type と scope は、空の値を無いものとして扱う (parameterError)。ほかのパラメーターの空の値を規則に渡す前に除くことは、HTTP の層の要求である。外側の層は未実装で、DSL から設計し直すため、この要求は確認していない。パラメーター全体について空の値を検査する不変条件は無い。
-- rfc6749/client-password/brute-force: 不変条件が無い。client_secret の長さの下限で、総当たりの成功を防ぐ。モデルに推測の確率が無いため、確認する不変条件は無い。
+- rfc6749/client-password/basic-supported: 不変条件が無い。client_secret_basic で認証した交換が成功できることは、到達確認 (reachBasicExchange) で確認する。Authorization ヘッダーの解析と復号、client_id と client_secret の符号化は、HTTP の層の要求であり、モデルは復号した後の値だけを扱う。外側の層は未実装で、DSL から設計し直すため、HTTP Basic の提供全体は確認していない。
+- rfc6749/client-password/brute-force: 不変条件が無い。client_secret の形式として、43文字以上の base64url であることだけを検査する。登録にはダイジェストだけを持つため、元の値の長さも乱数で作られたことも検査できない。256ビットの乱数で足りるという根拠は、client_secret を作る側が、暗号用の乱数から256ビットで作ることを前提とする。この前提は、モデルでも確認できない。モデルに推測の確率が無いため、総当たりへの保護を確認する不変条件も無い。
 - rfc6749/client-password/tls: 制約と不変条件が無い。モデルに通信の経路が無いため、TLS を求める制約も、確認する不変条件も無い。
 - rfc6749/credentials/no-guessing: 不変条件が無い。秘密の値の形式の下限で、推測を防ぐ。モデルに推測の確率が無いため、確認する不変条件は無い。
 - rfc6749/credentials/probability: 制約と不変条件が無い。認可コードとアクセストークンは、暗号用の乱数から256ビットで作る要求である。乱数の生成は純粋関数の外側に置く。外側の層は未実装で、DSL から設計し直すため、この要求は確認していない。モデルに確率が無いため、制約も不変条件も無い。
@@ -4746,7 +4757,7 @@ OP が主体でない要求と、任意の要求のうち、どの制約も不�
 - oidc-core/userinfo/omit-missing: モデルにクレームの値が無いため、制約が無い。値の無いクレームを応答から除くことは、HTTP の層の要求である。外側の層は未実装で、DSL から設計し直すため、この要求は確認していない。
 - oidc-dcr/application-type/web-no-localhost: Implicit Grant を使う web クライアントに限る要求で、RP が主体である。モデルにグラント種別が無いため適用しない。web クライアントのホスト名の localhost は、設計判断により制限しない。
 - rfc6749/client-auth/single-method: RP が主体である。2つの方法を使うリクエストは、HTTP の層が形式の誤りとして規則に渡す想定であり、渡されれば checkTokenRequest が invalid_request で拒否する。HTTP の層は未実装で、DSL から設計し直す。
-- rfc6749/redirect-endpoint/warn-without-tls: SHOULD で OP が主体だが、TLS を使えないときの警告は、画面の表示であり、ヘッドレスなモデルの範囲外である。redirect_uri は型の制約で https だけに限る。
+- rfc6749/redirect-endpoint/warn-without-tls: SHOULD で OP が主体だが、TLS を使えないときの警告は、画面の表示であり、ヘッドレスなモデルの範囲外である。redirect_uri は、web クライアントには https だけを許す。ネイティブクライアントには、https のほか、http のループバックと独自スキームも許し、この2つは TLS を使わない。いずれの場合も警告は出さない。
 - rfc6749/redirect-error/inform-owner: SHOULD で OP が主体だが、資源所有者にエラーを知らせる画面の表示は、画面を持たないヘッドレスなモデルの範囲外である。リダイレクトを伴わない失敗は、失敗の状態として呼び出し側に返す。
 - rfc6749/token-endpoint/client-authenticate: クライアントが主体で、OP の動作ではない。OP が認証を求めることは、rfc6749/token-request/require-client-auth で扱う。
 - rfc6749/token-endpoint/unauthenticated-client-id: RP が主体である。モデルの交換は client_id を必ず持つ。
