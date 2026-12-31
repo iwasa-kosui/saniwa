@@ -88,8 +88,10 @@ export const authorizeWithKnownCookie = actorAction(cookieAttacker, "authorizeWi
           own.completedCookies,
           matchSum(response.get("display"), {
             Prompted: () => own.completedCookies,
-            Finished: () => own.completedCookies.union(setLit(BrowserId, cookie)),
-            Refused: () => own.completedCookies,
+            CompletionAsked: () => own.completedCookies,
+            CodeDelivered: () => own.completedCookies.union(setLit(BrowserId, cookie)),
+            ErrorDelivered: () => own.completedCookies,
+            ErrorShown: () => own.completedCookies,
           }),
         ),
       ],

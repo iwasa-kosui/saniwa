@@ -34,7 +34,8 @@ const verdict = async (scopeName: string, invariantName: string): Promise<Verdic
   const file = path.join(directory, `${scopeName}-${invariantName}.qnt`);
   fs.writeFileSync(file, source);
   const run = await runQuint(
-    ["run", file, "--backend=typescript", "--invariant", invariantName, "--max-steps", "14", "--max-samples", "2000", "--seed", "1"],
+    // 違反に到達するトレースは少なく、2000本では見つからない
+    ["run", file, "--backend=typescript", "--invariant", invariantName, "--max-steps", "14", "--max-samples", "10000", "--seed", "1"],
     { timeoutMs: 60_000 },
   );
   return verdictOf(run);

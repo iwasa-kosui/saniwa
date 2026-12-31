@@ -24,23 +24,31 @@ import type { ConstraintSpec } from "../../src/dsl/core.ts";
 import * as dc from "./decisions.ts";
 import * as rq from "./requirements.ts";
 import { effectiveApplicationType, loopbackHosts, parseRedirectUri, registeredClients } from "./redirect-uri.ts";
-import { authorizationResponse, checkTokenRequest, providerMetadata, tokenErrorOf, tokenErrorResponse, tokenResponse } from "./http.ts";
+import { checkTokenRequest, providerMetadata, tokenErrorOf, tokenErrorResponse, tokenResponse } from "./http.ts";
 import { idTokenLifetime, issuer } from "./id-token.ts";
 import { clientAuthenticated } from "./client-auth.ts";
-import { accessTokenLifetime, exchangeCode, s256Challenge } from "./rules.ts";
+import { authorizationResponse } from "./response.ts";
+import {
+  accessTokenLifetime, completeRequest, exchangeCode, giveConsent, loginAccount, nextOperation, registerAccount, s256Challenge, selectAccount,
+} from "./rules.ts";
 import { accessTokenRepresentatives, scopeTable } from "./abstractions.ts";
 import { codeIdOf, secretDigestOf } from "./confidential-values.ts";
 import { securityInvariants, securityReaches } from "./security.ts";
-import { AccessToken, ApplicationType, AuthorizationCode, ChallengeMethodParam, ClientAuthentication, ClientCredentials, ClientId, ClientState, CodeChallenge, CodeVerifier, Consent, Duration, ErrorCode, ExchangeInput, Failure, GrantTypeParam, HeaderValue, MetadataValue, NoRedirectReason, Nonce, Operation, PageReason, PkceRequirement, Prompt, RedirectError, RedirectUri, RequestId, RequestObjectUse, RequestState, ResponseTypeParam, ScopeParam, ScopeToken, TokenError, TokenId, TokenParams, TokenState, UriParts, UriScheme } from "./types.ts";
+import { AccessToken, AccountId, Advance, ApplicationType, AuthorizationCode, AuthorizationResponse, AuthorizationResponseInput, AuthRequest, BrowserId, CodeId, Context, Decision, ErrorPage, InteractionPage, Refusal, refusalReasons, ChallengeMethodParam, ClientAuthentication, ClientCredentials, ClientId, ClientState, CodeChallenge, CodeVerifier, Consent, Duration, ErrorCode, ExchangeInput, Failure, GrantTypeParam, HeaderValue, MetadataValue, NoRedirectReason, Nonce, Operation, PageReason, PkceRequirement, Prompt, RedirectError, RedirectUri, RequestId, RequestObjectUse, RequestState, ResponseTypeParam, ScopeParam, ScopeToken, TokenError, TokenId, TokenParams, TokenState, UriParts, UriScheme } from "./types.ts";
 import {
+  accountIds,
+  accounts,
+  browserIds,
   cancellations,
   clientCandidates,
   clock,
   codes,
   codeValues,
   consents,
+  contextOf,
   credentialChoices,
   events,
+  failedOperations,
   grants,
   issuances,
   replayed,
@@ -209,6 +217,7 @@ export const foreignBrowserDenied = invariant(
   },
   events.forall("event", (event) => event.get("browser").eq(requests.at(event.get("request")).get("browser")))
     .and(cancellations.forall("cancellation", (c) => c.get("browser").eq(requests.at(c.get("request")).get("browser"))))
+    .and(failedOperations.forall("failedOperation", (f) => f.get("browser").eq(requests.at(f.get("request")).get("browser"))))
     .and(issuances.forall("issuance", (issuance) => issuance.get("browser").eq(requests.at(issuance.get("request")).get("browser")))),
 );
 
@@ -404,15 +413,99 @@ const failedWith = (rid: RequestX, code: ReturnType<typeof ErrorCode.lit>) =>
     .map(([error, wire]) => requests.at(rid).get("state").eq(RequestState.of("Failed", Failure.of("Redirected", RedirectError.of(error)))).and(code.eq(ErrorCode.lit(wire))))
     .reduce((found, x) => found.or(x));
 
+const fixedPage = AuthorizationResponse.of("ShowError", ErrorPage.make({ status: int(400), reason: PageReason.of("UnknownRequest") }));
+
 // 応答を作る操作が、どの認可コードを発行していても、していなくても、同じ条件を満たすことを調べる
 const issuedChoices = codeValues.map("issuedValue", (value) => some(value)).union(setLit(optionOf(AuthorizationCode), none(AuthorizationCode)));
+
+type AuthRequestX = ReturnType<typeof AuthRequest.make>;
+type ActorX = ReturnType<typeof BrowserId.lit>;
+type IssuedX = Parameters<typeof AuthorizationResponseInput.make>[0]["issued"];
+type RefusalX = Parameters<typeof AuthorizationResponseInput.make>[0]["refusal"];
+type RequestOptionX = Parameters<typeof AuthorizationResponseInput.make>[0]["request"];
+type ContextX = ReturnType<typeof Context.make>;
+
+const respondedTo = (request: RequestOptionX, actor: ActorX, context: ContextX, issued: IssuedX, refusal: RefusalX) =>
+  authorizationResponse.call(AuthorizationResponseInput.make({ request, actor, context, now: clock, issued, refusal }));
+
+const respondedToStarter = (req: AuthRequestX, issued: IssuedX, refusal: RefusalX = none(Refusal)) =>
+  respondedTo(some(req), req.get("browser"), contextOf(req.get("browser")), issued, refusal);
+
+const refusalChoices = setLit(optionOf(Refusal), none(Refusal), ...refusalReasons.map((r) => some(Refusal.of(r))));
+
+type BoolX = ReturnType<typeof bool>;
+type AccountX = ReturnType<typeof AccountId.lit>;
+
+type AdvanceResultX = ReturnType<typeof selectAccount.call>;
+
+const succeeds = (result: AdvanceResultX): BoolX =>
+  matchResult(result, {
+    Ok: arm("advance", (advance) =>
+      matchSum(advance.get("request").get("state"), { Pending: () => bool(true), Issued: () => bool(true), Failed: () => bool(false) })),
+    Err: () => bool(false),
+  });
+
+const refused = (result: AdvanceResultX): BoolX => matchResult(result, { Ok: () => bool(false), Err: () => bool(true) });
+
+// 画面を作る規則の誤りを検出できるよう、画面の値は操作の結果で述べる
+const screenMatches = (rid: ReturnType<typeof RequestId.lit>, page: ReturnType<typeof InteractionPage.make>): BoolX =>
+  matchSum(requests.at(rid).get("state"), {
+    Pending: arm("waiting", (waiting): BoolX => {
+      const req = requests.at(rid);
+      const browser = req.get("browser");
+      const asks = (operation: "Create" | "SelectAccount" | "Login" | "Consent") =>
+        nextOperation.call(req, waiting, contextOf(browser), clock).eq(Decision.of("NeedsOperation", Operation.of(operation)));
+      const selecting = (account: AccountX) => selectAccount.call(req, browser, account, contextOf(browser), clock);
+      const loggingIn = (account: AccountX) => loginAccount.call(req, browser, account, contextOf(browser), clock);
+      const consenting = (account: AccountX) => giveConsent.call(req, browser, account, contextOf(browser), clock);
+      const anyRegisteredLogsIn = () => accountIds.forall("account", (account) => accounts.contains(account).implies(succeeds(loggingIn(account))));
+      return matchSum(page.get("screen"), {
+        Create: () => asks("Create"),
+        SelectAccount: arm("offered", (offered) =>
+          asks("SelectAccount")
+            .and(offered.size().gt(int(0)))
+            .and(offered.forall("account", (account) => succeeds(selecting(account))))
+            .and(accountIds.forall("account", (account) => succeeds(selecting(account)).implies(offered.contains(account))))),
+        Login: arm("target", (target) =>
+          asks("Login").and(matchSum(target, {
+            AnyAccount: () => anyRegisteredLogsIn(),
+            Suggested: () => anyRegisteredLogsIn(),
+            Required: arm("required", (required) =>
+              accounts.contains(required).implies(succeeds(loggingIn(required)))
+                .and(accountIds.forall("account", (account) => account.neq(required).implies(succeeds(loggingIn(account)).not())))),
+          }))),
+        Consent: arm("asked", (asked) =>
+          asks("Consent")
+            .and(asked.get("scopes").eq(req.get("scopes")))
+            .and(matchOption(asked.get("account"), {
+              Some: arm("shownAccount", (shownAccount) =>
+                succeeds(consenting(shownAccount))
+                  .and(accountIds.forall("account", (account) => account.neq(shownAccount).implies(refused(consenting(account)))))),
+              None: () => bool(false),
+            }))),
+      });
+    }),
+    Issued: () => bool(false),
+    Failed: () => bool(false),
+  });
+
+const readyToComplete = (rid: ReturnType<typeof RequestId.lit>): BoolX =>
+  matchSum(requests.at(rid).get("state"), {
+    Pending: arm("waiting", (waiting) =>
+      matchSum(nextOperation.call(requests.at(rid), waiting, contextOf(requests.at(rid).get("browser")), clock), {
+        NeedsOperation: () => bool(false),
+        Ready: () => bool(true),
+      })),
+    Issued: () => bool(false),
+    Failed: () => bool(false),
+  });
 
 export const authorizationResponseBound = invariant(
   "authorizationResponseBound",
   {
     id: "session/invariant/authorization-response",
     title:
-      "リダイレクトの応答は、登録と一致した宛先に HTTP 303 で返し、発行者と、リクエストと同じ state と、コードかエラーの一方を持つ。返すコードは、そのリクエストに発行したものである。宛先を信頼できない失敗は、リダイレクトしない",
+      "開始元のブラウザへの応答は、操作待ちなら次に必要な操作の画面か発行の完了の要求である。リダイレクトの応答は、登録と一致した宛先に HTTP 303 で返し、発行者と、リクエストと同じ state と、コードかエラーの一方を持つ。返すコードは、そのリクエストに発行したものである。宛先を信頼できない失敗は、リダイレクトしない",
     basis: [
       applies(rq.rfcResponseState),
       applies(rq.rfcErrorCodes),
@@ -424,11 +517,16 @@ export const authorizationResponseBound = invariant(
       byDecision(dc.errorPageStatus),
       byDecision(dc.responseAsData),
       byDecision(dc.codeShownOnce),
+      byDecision(dc.nextStepAfterRefusal),
     ],
   },
-  requests.keys().forall("request", (rid) => issuedChoices.forall("issuedCode", (issuedCode) =>
-    matchSum(authorizationResponse.call(requests.at(rid), issuedCode), {
-      Interact: arm("waiting", (waiting) => requests.at(rid).get("state").eq(RequestState.of("Pending", waiting))),
+  requests.keys().forall("request", (rid) => issuedChoices.forall("issuedCode", (issuedCode) => refusalChoices.forall("refused", (refused) =>
+    matchSum(respondedToStarter(requests.at(rid), issuedCode, refused), {
+      Interact: arm("page", (page) =>
+        page.get("client").eq(submissions.at(rid).get("client"))
+          .and(page.get("refusal").eq(refused))
+          .and(screenMatches(rid, page))),
+      Complete: () => readyToComplete(rid),
       Redirect: arm("redirect", (redirect) =>
         redirect.get("destination").eq(submissions.at(rid).get("redirectUri"))
           .and(redirect.get("status").eq(int(303)))
@@ -457,7 +555,103 @@ export const authorizationResponseBound = invariant(
                     .and(page.get("reason").neq(PageReason.of("AlreadyCompleted")))),
               })),
           }))),
-    }))),
+    })))),
+);
+
+export const foreignResponseFixed = invariant(
+  "foreignResponseFixed",
+  {
+    id: "session/invariant/foreign-response-fixed",
+    title: "開始元と異なるブラウザと、存在しないリクエストの識別子には、リクエストの状態を含まない同じ固定の画面を返す",
+    basis: [byDecision(dc.sameBrowser), byDecision(dc.fixedScreenForOtherBrowser)],
+  },
+  requests.keys().forall("request", (rid) =>
+    browserIds.forall("actor", (actor) =>
+      actor.neq(requests.at(rid).get("browser")).implies(
+        issuedChoices.forall("issuedCode", (issuedCode) =>
+          refusalChoices.forall("refused", (refused) =>
+            respondedTo(some(requests.at(rid)), actor, contextOf(actor), issuedCode, refused).eq(fixedPage))),
+      )))
+    .and(browserIds.forall("actor", (actor) =>
+      issuedChoices.forall("issuedCode", (issuedCode) =>
+        respondedTo(none(AuthRequest), actor, contextOf(actor), issuedCode, none(Refusal)).eq(fixedPage)))),
+);
+
+type OperationX = ReturnType<typeof Operation.of>;
+type AdvanceX = ReturnType<typeof Advance.make>;
+type RequestIdX = ReturnType<typeof RequestId.lit>;
+
+const stageOf = (operation: OperationX) =>
+  ifElse(
+    operation.eq(Operation.of("Create")),
+    int(0),
+    ifElse(operation.eq(Operation.of("SelectAccount")), int(1), ifElse(operation.eq(Operation.of("Login")), int(2), int(3))),
+  );
+
+const movedBeyond = (operation: OperationX, advance: AdvanceX): BoolX =>
+  matchSum(advance.get("request").get("state"), {
+    Pending: arm("following", (following) =>
+      matchSum(nextOperation.call(advance.get("request"), following, advance.get("context"), clock), {
+        NeedsOperation: arm("subsequent", (subsequent) => stageOf(subsequent).gt(stageOf(operation))),
+        Ready: () => bool(true),
+      })),
+    Issued: () => bool(true),
+    Failed: () => bool(true),
+  });
+
+const operated = (rid: RequestIdX, operation: OperationX, account: AccountX) => {
+  const req = requests.at(rid);
+  const browser = req.get("browser");
+  return ifElse(
+    operation.eq(Operation.of("Create")),
+    registerAccount.call(req, browser, account, contextOf(browser), clock),
+    ifElse(
+      operation.eq(Operation.of("SelectAccount")),
+      selectAccount.call(req, browser, account, contextOf(browser), clock),
+      ifElse(
+        operation.eq(Operation.of("Login")),
+        loginAccount.call(req, browser, account, contextOf(browser), clock),
+        giveConsent.call(req, browser, account, contextOf(browser), clock),
+      ),
+    ),
+  );
+};
+
+const registrationExhausted = (operation: OperationX) =>
+  operation.eq(Operation.of("Create")).and(accountIds.forall("registered", (registered) => accounts.contains(registered)));
+
+export const operationProgresses = invariant(
+  "operationProgresses",
+  {
+    id: "session/invariant/operation-progress",
+    title:
+      "操作待ちのリクエストで、次に必要な操作を受け付けられるアカウントで実行すると、必要な操作は後の段階に進むか、完了か失敗になる。必要な操作が済んでいれば、発行を完了できる。登録できるアカウントが残っていない prompt=create は除く",
+    basis: [byDecision(dc.nextStepAfterRefusal), byDecision(dc.operationOrder)],
+  },
+  requests.keys().forall("request", (rid) =>
+    matchSum(requests.at(rid).get("state"), {
+      Pending: arm("waiting", (waiting): BoolX => {
+        const req = requests.at(rid);
+        return matchSum(nextOperation.call(req, waiting, contextOf(req.get("browser")), clock), {
+          NeedsOperation: arm("needed", (needed) =>
+            accountIds.exists("account", (account) => matchResult(operated(rid, needed, account), { Ok: () => bool(true), Err: () => bool(false) }))
+              .or(registrationExhausted(needed))
+              .and(accountIds.forall("account", (account) =>
+                matchResult(operated(rid, needed, account), {
+                  Ok: arm("advance", (advance) => movedBeyond(needed, advance)),
+                  Err: () => bool(true),
+                })))),
+          Ready: () =>
+            // 完了の可否はコードの識別子の値に依存しないため、固定の値を渡す
+            matchResult(completeRequest.call(req, req.get("browser"), contextOf(req.get("browser")), clock, CodeId.lit("completion")), {
+              Ok: () => bool(true),
+              Err: () => bool(false),
+            }),
+        });
+      }),
+      Issued: () => bool(true),
+      Failed: () => bool(true),
+    })),
 );
 
 const uncached = (cacheControl: ReturnType<typeof HeaderValue.lit>, pragma: ReturnType<typeof HeaderValue.lit>) =>
@@ -590,8 +784,9 @@ export const metadataConsistent = invariant(
             .or(providerMetadata.call().get("codeChallengeMethodsSupported").contains(submissions.at(rid).get("challengeMethod"))))
           .and(providerMetadata.call().get("scopesSupported").contains(ScopeToken.lit("openid")))
           .and(providerMetadata.call().get("idTokenSigningAlgValuesSupported").contains(MetadataValue.lit("RS256")));
-      return issuedChoices.forall("issuedCode", (issuedCode) => matchSum(authorizationResponse.call(requests.at(rid), issuedCode), {
+      return issuedChoices.forall("issuedCode", (issuedCode) => matchSum(respondedToStarter(requests.at(rid), issuedCode), {
         Interact: announced,
+        Complete: announced,
         Redirect: arm("redirect", (redirect) =>
           redirect.get("issuer").eq(providerMetadata.call().get("issuer"))
             .and(providerMetadata.call().get("authorizationResponseIssParameterSupported"))
@@ -603,8 +798,9 @@ export const metadataConsistent = invariant(
 
 const respondedWith = (state: ReturnType<typeof ClientState.lit>, result: "CodeIssued" | "ErrorReturned") =>
   requests.keys().exists("request", (rid) => issuedChoices.exists("issuedCode", (issuedCode) =>
-    matchSum(authorizationResponse.call(requests.at(rid), issuedCode), {
+    matchSum(respondedToStarter(requests.at(rid), issuedCode), {
       Interact: () => bool(false),
+      Complete: () => bool(false),
       Redirect: arm("redirect", (redirect) =>
         redirect.get("clientState").eq(some(state)).and(matchSum(redirect.get("result"), {
           CodeIssued: () => bool(result === "CodeIssued"),
@@ -1190,7 +1386,7 @@ export const reachConflictRejected = reach(
 
 export const invariants = [
   consentRequired, loginPromptHonored, selectPromptHonored, consentPromptHonored, createPromptHonored,
-  nonePendingNever, maxAgeHonored, hintHonored, sessionAtIssuance, foreignBrowserDenied, singleExchange,
+  nonePendingNever, maxAgeHonored, hintHonored, sessionAtIssuance, foreignBrowserDenied, foreignResponseFixed, operationProgresses, singleExchange,
   replayRevokesTokens, exchangeBound, maxAgeZeroAuthenticated, conflictRejected, invalidDestinationNotRedirected,
   redirectUriAllowed, webSecureScheme, portVariesOnlyForNativeLoopback, grantAuthenticated, revokedOnlyByAuthenticated, revokedOnlyByIssuedClient,
   pkceEnforced, idTokenBound, unsupportedParametersRejected, authorizationResponseBound,

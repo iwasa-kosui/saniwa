@@ -14,6 +14,7 @@ import {
   mapLit,
   mapOf,
   matchOption,
+  matchSum,
   none,
   optionOf,
   pick,
@@ -75,6 +76,7 @@ import {
   Duration,
   Event,
   ExchangeInput,
+  FailedOperation,
   Grant,
   Issuance,
   Nonce,
@@ -214,8 +216,9 @@ export const knownCodes = stateVar("knownCodes", setOf(AuthorizationCode));
 export const knownTokens = stateVar("knownTokens", setOf(AccessToken));
 export const attackerGrants = stateVar("attackerGrants", setOf(TokenId));
 export const clientLogins = stateVar("clientLogins", setOf(ClientLogin));
+export const failedOperations = stateVar("failedOperations", setOf(FailedOperation));
 
-export const stateVars = [accounts, sessions, consents, requests, codes, tokens, clock, events, cancellations, issuances, grants, replayed, settings, submissions, knownCodes, knownTokens, attackerGrants, clientLogins] as const;
+export const stateVars = [accounts, sessions, consents, requests, codes, tokens, clock, events, cancellations, issuances, grants, replayed, settings, submissions, knownCodes, knownTokens, attackerGrants, clientLogins, failedOperations] as const;
 
 const a1 = AccountId.lit("a1");
 const a2 = AccountId.lit("a2");
@@ -280,6 +283,7 @@ export const initialization = pick("scenario", scenarioChoices, (scenario) =>
     initial(knownTokens, setLit(AccessToken)),
     initial(attackerGrants, setLit(TokenId)),
     initial(clientLogins, setLit(ClientLogin)),
+    initial(failedOperations, setLit(FailedOperation)),
   )));
 
 type AuthRequestX = ReturnType<typeof AuthRequest.make>;
@@ -310,6 +314,11 @@ export const applyAdvance = (
   assign(consents, adv.get("context").get("consents")),
   assign(accounts, adv.get("context").get("accounts")),
   assign(events, events.union(eventsOf.call(rid, actor, req, adv.get("request"), sessionOf(req.get("browser")), clock))),
+  assign(failedOperations, matchSum(adv.get("request").get("state"), {
+    Pending: () => failedOperations,
+    Issued: () => failedOperations,
+    Failed: () => failedOperations.union(setLit(FailedOperation, FailedOperation.make({ request: rid, browser: actor }))),
+  })),
 ];
 
 export const refuse = (): readonly ActionStep[] => [guard(bool(false))];
@@ -435,14 +444,15 @@ export const consentAction = action(
   "ブラウザがリクエスト内で同意する",
   pick("rid", requests.keys(), (rid) =>
   pick("actor", browserIds, (actor) =>
+  pick("account", accountIds, (account) =>
   bind("req", requests.at(rid), (req) =>
   bind("ctx", contextOf(req.get("browser")), (ctx) =>
     steps(
-      stepMatchResult(giveConsent.call(req, actor, ctx, clock), {
+      stepMatchResult(giveConsent.call(req, actor, account, ctx, clock), {
         Ok: arm("advance", (adv) => applyAdvance(rid, req, adv, actor)),
         Err: refuse,
       }),
-    ))))),
+    )))))),
 );
 
 export const registerAction = action(

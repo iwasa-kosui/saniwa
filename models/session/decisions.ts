@@ -222,7 +222,7 @@ export const sameBrowser = defineDecision({
   id: "saniwa/request/same-browser",
   title: "開始元のブラウザだけが操作できる",
   reason:
-    "操作をリクエストを開始したブラウザに限る規定は、確認した節に見当たらない。別のブラウザの操作でリクエストが進まないよう、saniwa が決めた。必要な操作が済んだリクエストの発行の完了も対象にする。リクエストの識別子を知る第三者に、コードを受け取らせないためである。",
+    "操作をリクエストを開始したブラウザに限る規定は、確認した節に見当たらない。別のブラウザの操作でリクエストが進まないよう、saniwa が決めた。必要な操作が済んだリクエストの発行の完了も対象にする。リクエストの識別子を知る第三者に、コードを受け取らせないためである。別のブラウザには、応答でもリクエストの状態を知らせない (saniwa/response/other-browser)。",
 });
 
 export const createAuthenticates = defineDecision({
@@ -678,7 +678,7 @@ export const codeShownOnce = defineDecision({
   id: "saniwa/response/code-once",
   title: "認可コードは、発行した操作の応答で1度だけ返す",
   reason:
-    "保存するのはダイジェストだけなので、発行した後に同じコードをもう一度返すことはできない。同時に送られた2つの操作のうち、発行しなかった側には、完了したことを示す画面を返す。",
+    "保存するのはダイジェストだけなので、発行した後に同じコードをもう一度返すことはできない。同時に送られた2つの操作のうち、発行しなかった側には、完了したことを示す画面を返す。この画面を返すのは、リクエストを開始したブラウザだけである。別のブラウザには、固定の画面を返す (saniwa/response/other-browser)。",
   relates: [rfcAccessTokenConfidential],
 });
 
@@ -740,7 +740,28 @@ export const multipleTabs = defineDecision({
   id: "saniwa/browser/multiple-tabs",
   title: "利用者が複数のタブで認可を進めても、どのタブでも操作を続けられる",
   reason:
-    "利用者は、複数のタブで認可を並行して始めることがある。別のタブの操作や応答のために画面の操作が拒否され、次の行動も示されないと、利用者はそのタブの認可を完了できない。saniwa は、この行き止まりを許さないと決めた。",
+    "利用者は、複数のタブで認可を並行して始めることがある。別のタブの操作や応答のために画面の操作が拒否され、次の行動も示されないと、利用者はそのタブの認可を完了できない。saniwa は、この行き止まりを許さないと決めた。拒否した操作にも次の画面を返して、行き止まりを避ける (saniwa/response/next-step)。ただし、認可の開始ごとに別の Cookie を発行し、後の応答が先の Cookie を上書きした場合は、先のタブの操作を別のブラウザの操作と区別できないため、固定の画面になる。この行き止まりは解消しておらず、モデル検査の既知の違反として記録する。",
+});
+
+export const nextStepAfterRefusal = defineDecision({
+  id: "saniwa/response/next-step",
+  title: "ブラウザの操作には、拒否でも次の画面を返す",
+  reason:
+    "拒否の理由だけを返すと、組み込むアプリケーションは、次に何を表示するかを自分で判断することになる。別のタブの操作で次に必要な操作が変わると、表示中の画面から送った操作は拒否され、利用者はそのタブで先へ進めない。saniwa は、リクエストを開始したブラウザの操作には、拒否した場合でも、状態から決めた次の画面か、発行の完了の要求か、リクエストの結果を返すと決めた。画面に渡すのは、表示に必要な値だけにする。次の画面の操作を受け付けられるアカウントで実行すると、必要な操作が後の段階に進むか、完了か失敗になる。例外は、登録できるアカウントが残っていない prompt=create である。モデル検査で選べるアカウントは2個以下のため、すべてが登録済みの状態に到達する。この状態では、登録の画面から先へ進めず、利用者は操作を取り消すことになる。別のタブの操作や応答が割り込み続ける場合に、認可が必ず完了することまでは保証しない。",
+});
+
+export const fixedScreenForOtherBrowser = defineDecision({
+  id: "saniwa/response/other-browser",
+  title: "別のブラウザには、リクエストの状態を知らせない固定の画面を返す",
+  reason:
+    "リクエストの識別子を知る第三者に、リクエストの状態を知らせないためである。操作したブラウザがリクエストを開始したブラウザでなければ、状態を調べる前に、固定のエラー画面を返す。画面には、状態、アカウント、state、redirect_uri を含めない。存在しない識別子と同じ画面にするため、応答の内容からは、識別子の有無も区別できない。代わりに、Cookie を失った利用者にも、理由を示せない。",
+});
+
+export const displayedAccountConsent = defineDecision({
+  id: "saniwa/consent/displayed-account",
+  title: "同意は、同意画面に表示したアカウントについてだけ受け付ける",
+  reason:
+    "同意画面を表示している間に、別のタブの操作で対象アカウントが替わることがある。表示したアカウントを確認せずに受け付けると、利用者があるアカウントについて与えた同意を、別のアカウントの同意として記録してしまう。saniwa は、表示したアカウントを同意の操作に含め、現在の対象と異なれば拒否すると決めた。拒否の応答には、現在の対象を示す新しい画面を返す。",
 });
 
 export const decisions = [
@@ -832,4 +853,7 @@ export const decisions = [
   luredPublicClient,
   digestTables,
   multipleTabs,
+  nextStepAfterRefusal,
+  fixedScreenForOtherBrowser,
+  displayedAccountConsent,
 ] as const;

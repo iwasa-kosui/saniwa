@@ -8,6 +8,8 @@ import {
   createPromptHonored,
   exchangeBound,
   foreignBrowserDenied,
+  foreignResponseFixed,
+  operationProgresses,
   grantAuthenticated,
   hintHonored,
   idTokenBound,
@@ -72,7 +74,9 @@ import {
   unsupportedParametersRejected,
   webSecureScheme,
 } from "./invariants.ts";
-import { initialCookies, noStuckTab, openTab, reachTabCompleted, reachTwoTabsCompleted, receiveResponse, loginTab, consentTab, TabId, tabIds } from "./browser.ts";
+import {
+  completeTab, consentTab, initialCookies, loginTab, noStuckTab, openTab, reachRefusedScreen, reachTabCompleted, reachTwoTabsCompleted, receiveResponse, TabId, tabIds,
+} from "./browser.ts";
 import {
   attackerCookieNeverSignsInVictim, authorizeWithKnownCookie, obtainCookie, plantCookie, reachAttackerCompletesAsVictim,
   reachVictimLoginBesideAttacker,
@@ -286,9 +290,9 @@ export const promptLogin = defineScope({
     prompts: ["login"],
   }),
   actions: [tick, startRequestAction, loginAction, consentAction, completeAction, cancelAction, logoutAction],
-  invariants: [loginPromptHonored, consentRequired, sessionAtIssuance],
+  invariants: [loginPromptHonored, consentRequired, sessionAtIssuance, operationProgresses],
   reaches: [reachLogin, reachCancelled, reachLogoutMidway],
-  mutants: ["skipLoginPrompt"],
+  mutants: ["skipLoginPrompt", "forgetDoneOperations"],
   excluded: ["max_age と id_token_hint は選ばない。id_token_hint との併用は promptLoginHint で扱う。コードの交換は扱わない。ブラウザとクライアントは2個、リクエストは2個、時刻は 0 から 1 までを選ぶ。他の prompt との併用は promptCombination と invalidRequest で扱う"],
 });
 
@@ -317,9 +321,9 @@ export const promptConsent = defineScope({
     prompts: ["consent"],
   }),
   actions: [tick, startRequestAction, loginAction, consentAction, completeAction, cancelAction, logoutAction],
-  invariants: [consentPromptHonored, consentRequired, sessionAtIssuance],
+  invariants: [consentPromptHonored, consentRequired, sessionAtIssuance, operationProgresses],
   reaches: [reachConsent, reachCancelled, reachLogoutMidway],
-  mutants: ["skipConsentPrompt"],
+  mutants: ["skipConsentPrompt", "forgetDoneOperations"],
   excluded: ["max_age と id_token_hint は選ばない。コードの交換は扱わない。ブラウザとクライアントは2個、リクエストは2個、時刻は 0 から 1 までを選ぶ。他の prompt との併用は promptCombination と invalidRequest で扱う"],
 });
 
@@ -331,9 +335,9 @@ export const promptSelectAccount = defineScope({
     prompts: ["select_account"],
   }),
   actions: [tick, startRequestAction, selectAccountAction, loginAction, consentAction, completeAction, cancelAction, logoutAction],
-  invariants: [selectPromptHonored, consentRequired, sessionAtIssuance],
+  invariants: [selectPromptHonored, consentRequired, sessionAtIssuance, foreignBrowserDenied, operationProgresses],
   reaches: [reachSelectAccount, reachCancelled, reachLogoutMidway],
-  mutants: ["skipSelectPrompt"],
+  mutants: ["skipSelectPrompt", "acceptForeignBrowser", "forgetDoneOperations", "forgetSelectedAccount"],
   excluded: ["max_age と id_token_hint は選ばない。コードの交換は扱わない。ブラウザとクライアントは2個、リクエストは2個、時刻は 0 から 1 までを選ぶ。他の prompt との併用は promptCombination と invalidRequest で扱う"],
 });
 
@@ -346,9 +350,9 @@ export const promptCreate = defineScope({
     prompts: ["create"],
   }),
   actions: [tick, startRequestAction, registerAction, loginAction, consentAction, completeAction, cancelAction, logoutAction],
-  invariants: [createPromptHonored, consentRequired, sessionAtIssuance],
+  invariants: [createPromptHonored, consentRequired, sessionAtIssuance, foreignBrowserDenied, operationProgresses],
   reaches: [reachCreate, reachCancelled, reachLogoutMidway],
-  mutants: ["skipCreate"],
+  mutants: ["skipCreate", "acceptForeignBrowser", "forgetDoneOperations"],
   excluded: ["max_age と id_token_hint は選ばない。コードの交換は扱わない。ブラウザとクライアントは2個、リクエストは2個、時刻は 0 から 1 までを選ぶ。他の prompt との併用は promptCombination と invalidRequest で扱う"],
 });
 
@@ -360,9 +364,9 @@ export const promptAbsent = defineScope({
     prompts: [""],
   }),
   actions: [tick, startRequestAction, selectAccountAction, loginAction, consentAction, completeAction, cancelAction, logoutAction],
-  invariants: [consentRequired, sessionAtIssuance, hintHonored],
+  invariants: [consentRequired, sessionAtIssuance, hintHonored, operationProgresses],
   reaches: [reachNoPrompt, reachCancelled, reachLogoutMidway],
-  mutants: ["skipConsentCheck", "ignoreLogout"],
+  mutants: ["skipConsentCheck", "ignoreLogout", "forgetSelectedAccount"],
   excluded: ["max_age と id_token_hint は選ばない。コードの交換は扱わない。ブラウザとクライアントは2個、リクエストは2個、時刻は 0 から 1 までを選ぶ。他の prompt との併用は promptCombination と invalidRequest で扱う"],
 });
 
@@ -481,10 +485,29 @@ export const foreignBrowser = defineScope({
     scenarios: [0, 1],
   }),
   actions: [tick, startRequestAction, loginAction, consentAction, completeAction, cancelAction, logoutAction],
-  invariants: [foreignBrowserDenied, loginPromptHonored, consentRequired, sessionAtIssuance],
+  invariants: [foreignBrowserDenied, foreignResponseFixed, loginPromptHonored, consentRequired, sessionAtIssuance],
   reaches: [reachLogin, reachCancelled],
-  mutants: ["acceptForeignBrowser", "completeWithoutOriginCheck"],
+  mutants: ["acceptForeignBrowser", "completeWithoutOriginCheck", "answerForeignBrowser"],
   excluded: ["max_age と id_token_hint は選ばない。ブラウザは2個、リクエストは2個までを選ぶ"],
+});
+
+export const foreignBrowserHint = defineScope({
+  name: "foreignBrowserHint",
+  summary: "id_token_hint と異なるアカウントのログインを、開始元と異なるブラウザから試みる。失敗になる操作も、開始元のブラウザからだけ受け付ける",
+  values: valuesOf({
+    ...wide,
+    clients: ["c1"],
+    uris: ["uri_callback"],
+    maxTime: 0,
+    hints: [undefined, "a2"],
+    prompts: ["", "login"],
+    scenarios: [0, 1],
+  }),
+  actions: [startRequestAction, loginAction, consentAction, completeAction],
+  invariants: [foreignBrowserDenied],
+  reaches: [reachHintMismatch],
+  mutants: ["acceptForeignHintMismatch", "acceptForeignBrowser"],
+  excluded: ["max_age は選ばない。アカウントの選択、新規登録、取り消し、ログアウトは扱わない。クライアントは1個、ブラウザは2個、リクエストは2個までを選ぶ"],
 });
 
 export const exchangeBinding = defineScope({
@@ -709,6 +732,7 @@ export const authorizationResponses = defineScope({
   summary: "認可エンドポイントの応答とメタデータ。操作待ち、コードの発行、リダイレクトで返す失敗、リダイレクトしない失敗と、state の有無を組み合わせる。深さは1とする",
   values: valuesOf({
     ...base,
+    browsers: ["b1", "b2"],
     clients: ["c1", "cx"],
     codes: 2,
     uris: ["uri_callback", "uri_attacker"],
@@ -721,11 +745,30 @@ export const authorizationResponses = defineScope({
     scenarios: [0, 1, 3],
   }),
   actions: [startRequestAction],
-  invariants: [authorizationResponseBound, metadataConsistent],
+  invariants: [authorizationResponseBound, metadataConsistent, foreignResponseFixed],
   reaches: [reachStateReturned, reachErrorWithState],
-  mutants: ["dropClientState", "redirectWith307", "wrongResponseIssuer", "hideIssuerSupport", "redirectUntrusted", "revealIssuedCode"],
+  mutants: ["dropClientState", "redirectWith307", "wrongResponseIssuer", "hideIssuerSupport", "redirectUntrusted", "revealIssuedCode", "answerForeignBrowser"],
   excluded: [
-    "リクエストの開始の1手だけを探索する。操作の後の応答は、同じ規則を使うが、ここでは確認していない。クエリへの符号化は HTTP の層の要求であり、HTTP の層は未実装で、DSL から設計し直すため確認していない。access_denied と account_selection_required の応答は、ここでは選ばない",
+    "リクエストの開始の1手だけを探索する。操作の後の応答は authorizationScreens で扱う。クエリへの符号化は HTTP の層の要求であり、HTTP の層は未実装で、DSL から設計し直すため確認していない。access_denied と account_selection_required の応答は、ここでは選ばない",
+  ],
+});
+
+export const authorizationScreens = defineScope({
+  name: "authorizationScreens",
+  summary: "操作の後の応答。アカウントの選択、新規登録、ログイン、同意の画面と、発行の完了の要求が、リクエストの状態と一致する",
+  values: valuesOf({
+    ...base,
+    accounts: ["a1", "a2"],
+    hints: [undefined, "a1", "a2"],
+    prompts: ["", "login", "consent", "select_account", "create"],
+    scenarios: [0, 1, 2],
+  }),
+  actions: [startRequestAction, selectAccountAction, registerAction, loginAction, consentAction, completeAction],
+  invariants: [authorizationResponseBound],
+  reaches: [reachSelectAccount, reachCreate, reachLogin, reachConsent],
+  mutants: ["hideAccountChoices", "showLoginForCreate", "askCompletionEarly", "offerMismatchedAccounts", "suggestRequiredAccount", "acceptOtherAccountConsent"],
+  excluded: [
+    "max_age は選ばない。prompt=none と prompt の併用は選ばない。コードの交換、取り消し、ログアウトは扱わないため、操作の後のエラーの応答は確認していない。アカウントは2個、ブラウザ、クライアント、リクエストは1個とし、時刻は進めない",
   ],
 });
 
@@ -851,7 +894,7 @@ const twoTabs: Choices = {
   tabs: ["t1", "t2"],
 };
 
-const tabActions = [openTab, receiveResponse, loginTab, consentTab];
+const tabActions = [openTab, receiveResponse, loginTab, consentTab, completeTab];
 const promptedTabInvariants = [noStuckTab, loginPromptHonored, consentPromptHonored];
 
 export const tabsSharingCookie = defineScope({
@@ -860,13 +903,9 @@ export const tabsSharingCookie = defineScope({
   values: valuesOf({ ...twoTabs, initialCookies: ["b1"], prompts: [""] }),
   actions: tabActions,
   invariants: [noStuckTab, consentRequired],
-  reaches: [reachTabCompleted, reachTwoTabsCompleted],
-  mutants: ["skipConsentCheck"],
+  reaches: [reachTabCompleted, reachTwoTabsCompleted, reachRefusedScreen],
+  mutants: ["skipConsentCheck", "refusalWithoutScreen"],
   excluded: ["アカウントとクライアントは1個、タブとリクエストは2個、Cookie は発行済みの b1 だけを選ぶ。時刻は進めない。prompt は指定しない。取り消し、アカウントの選択、新規登録、エラー応答は扱わない"],
-  knownViolations: [{
-    invariant: noStuckTab,
-    reason: "別のタブの操作で次に必要な操作が変わると、表示中の画面から送った操作を NotNextOperation で拒否し、拒否の応答に次の行動が無い",
-  }],
 });
 
 export const tabsWithoutCookie = defineScope({
@@ -880,7 +919,7 @@ export const tabsWithoutCookie = defineScope({
   excluded: ["アカウントとクライアントは1個、タブとリクエストは2個、最初の Cookie は無い状態だけを選ぶ。時刻は進めない。別のタブの操作で次に必要な操作が変わらないように、prompt は login consent だけを選ぶ。取り消し、アカウントの選択、新規登録、エラー応答は扱わない"],
   knownViolations: [{
     invariant: noStuckTab,
-    reason: "認可の開始ごとに別の Cookie を発行するため、先のタブの操作は、上書きされた Cookie を付けて WrongBrowser になる",
+    reason: "認可の開始ごとに別の Cookie を発行するため、先のタブの操作は、上書きされた Cookie を付けて WrongBrowser になり、固定の画面になる",
   }],
 });
 
@@ -934,8 +973,8 @@ export const cookieWithoutPlanting = defineScope({
 
 export const scopes = [
   promptNone, promptLogin, promptLoginHint, promptConsent, promptSelectAccount, promptCreate, promptAbsent, promptCombination,
-  maxAge, maxAgeTabs, idTokenHint, maxAgeHint, concurrentRequests, foreignBrowser, exchangeBinding, exchangeReplay, invalidRequest,
-  redirectUriMatch, redirectUriExchange, clientAuthentication, pkceSettings, idToken, requestParameters, authorizationResponses, tokenResponses,
+  maxAge, maxAgeTabs, idTokenHint, maxAgeHint, concurrentRequests, foreignBrowser, foreignBrowserHint, exchangeBinding, exchangeReplay, invalidRequest,
+  redirectUriMatch, redirectUriExchange, clientAuthentication, pkceSettings, idToken, requestParameters, authorizationResponses, authorizationScreens, tokenResponses,
   accessTokenUse, scopeConsent, stolenCode, codeInjection, tabsSharingCookie, tabsWithoutCookie, tabsControl,
   plantedCookie, cookieWithoutPlanting,
 ] as const;

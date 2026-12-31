@@ -234,7 +234,7 @@ export const RedirectError = defineEnum("RedirectError", [
 ]);
 export const NoRedirectReason = defineEnum("NoRedirectReason", ["UnknownClient", "MismatchedRedirectUri"], { failureReason: true });
 export const PromptError = defineEnum("PromptError", ["UnknownValue"]);
-export const Refusal = defineEnum("Refusal", [
+export const refusalReasons = [
   "WrongBrowser",
   "NotPending",
   "NotNextOperation",
@@ -242,7 +242,8 @@ export const Refusal = defineEnum("Refusal", [
   "UnknownAccount",
   "AlreadyRegistered",
   "AccountMismatch",
-]);
+] as const;
+export const Refusal = defineEnum("Refusal", refusalReasons);
 
 export const ClientState = defineString("ClientState", {
   charset: "ascii",
@@ -457,6 +458,7 @@ export const Event = defineRecord("Event", {
   replacedExpired: boolT,
 });
 export const Cancellation = defineRecord("Cancellation", { request: RequestId, browser: BrowserId });
+export const FailedOperation = defineRecord("FailedOperation", { request: RequestId, browser: BrowserId });
 export const Issuance = defineRecord("Issuance", {
   request: RequestId,
   browser: BrowserId,
@@ -489,12 +491,30 @@ export const AuthorizationRedirect = defineRecord("AuthorizationRedirect", {
   clientState: optionOf(ClientState),
   issuer: ServerUri,
 });
-export const PageReason = defineEnum("PageReason", ["UnknownClient", "MismatchedRedirectUri", "AlreadyCompleted"]);
+export const PageReason = defineEnum("PageReason", ["UnknownClient", "MismatchedRedirectUri", "AlreadyCompleted", "UnknownRequest"]);
 export const ErrorPage = defineRecord("ErrorPage", { status: intT, reason: PageReason });
+export const ConsentScreen = defineRecord("ConsentScreen", { account: optionOf(AccountId), scopes: setOf(ScopeToken) });
+export const LoginTarget = defineSum("LoginTarget", { AnyAccount: unitT, Suggested: AccountId, Required: AccountId });
+export const Screen = defineSum("Screen", {
+  Create: unitT,
+  SelectAccount: setOf(AccountId),
+  Login: LoginTarget,
+  Consent: ConsentScreen,
+});
+export const InteractionPage = defineRecord("InteractionPage", { client: ClientId, screen: Screen, refusal: optionOf(Refusal) });
 export const AuthorizationResponse = defineSum("AuthorizationResponse", {
-  Interact: PendingState,
+  Interact: InteractionPage,
+  Complete: unitT,
   Redirect: AuthorizationRedirect,
   ShowError: ErrorPage,
+});
+export const AuthorizationResponseInput = defineRecord("AuthorizationResponseInput", {
+  request: optionOf(AuthRequest),
+  actor: BrowserId,
+  context: Context,
+  now: intT,
+  issued: optionOf(AuthorizationCode),
+  refusal: optionOf(Refusal),
 });
 
 export const TokenParams = defineRecord("TokenParams", {
@@ -567,12 +587,12 @@ export const allTypes = [
   Prompt, Operation, RedirectError, NoRedirectReason, PromptError, Refusal,
   Failure, ExchangeError, CodeState, TokenState,
   Authentication, PendingState, RequestState, Consent, AuthRequest, StartParams, Code, Token, Context, Advance, Started, Granted,
-  ExchangeInput, Decision, Authorization, Event, Cancellation, Issuance, Grant, Replay,
+  ExchangeInput, Decision, Authorization, Event, Cancellation, FailedOperation, Issuance, Grant, Replay,
   ApplicationType, UriError, UriScheme, UriHost, UriPath, UriQuery, UriUserinfo, UriPort, UriFragment, SchemeLabel, HostLabel, UriParts,
   PkceRequirement, OpSettings, ClientSecret, ClientAuthentication, ClientCredentials, ClientRegistration,
   Nonce, ServerUri, IdTokenClaims, ScopeParam, ScopeToken, ResponseTypeParam, ChallengeMethodParam, RequestObjectUse,
-  ClientState, ErrorCode, HeaderValue, GrantTypeParam, MetadataValue, TokenError, AuthorizationResult, AuthorizationRedirect, ErrorPage, AuthorizationResponse,
+  ClientState, ErrorCode, HeaderValue, GrantTypeParam, MetadataValue, TokenError, AuthorizationResult, AuthorizationRedirect, ErrorPage,
   TokenParams, TokenRequest, TokenResponse, TokenErrorResponse, Endpoints, ProviderMetadata,
-  AuthorizationCode, AccessToken, BrowserSecret, SecretDigest, ClaimName, PageReason, BearerError, PresentedToken, BearerParams, UserInfo, BearerErrorResponse, ClientLogin,
+  AuthorizationCode, AccessToken, BrowserSecret, SecretDigest, ClaimName, PageReason, ConsentScreen, LoginTarget, Screen, InteractionPage, AuthorizationResponse, AuthorizationResponseInput, BearerError, PresentedToken, BearerParams, UserInfo, BearerErrorResponse, ClientLogin,
   ...registrationKit.types,
 ] as const;

@@ -10,7 +10,7 @@ import { supportedChallengeMethods, supportedResponseTypes, supportedScopes } fr
 import * as rq from "./requirements.ts";
 import { codeIdOf } from "./confidential-values.ts";
 import {
-  AccessToken, AuthorizationCode, AuthorizationRedirect, AuthorizationResponse, AuthorizationResult, AuthRequest, ClientState, Endpoints, ErrorCode, ErrorPage, ExchangeError, ExchangeInput, GrantTypeParam,
+  AccessToken, AuthorizationRedirect, AuthorizationResult, AuthRequest, ClientState, Endpoints, ErrorCode, ErrorPage, ExchangeError, ExchangeInput, GrantTypeParam,
   HeaderValue, MetadataValue, NoRedirectReason, PageReason, ProviderMetadata, RedirectError, ServerUri, Token, TokenError, TokenErrorResponse, TokenParams,
   TokenRequest, TokenResponse,
 } from "./types.ts";
@@ -213,66 +213,6 @@ export const pageReasonOf = fn1(
     }),
 );
 
-export const authorizationResponse = fn2(
-  spec("authorizationResponse", "認可リクエストの状態から、ブラウザに返す応答を決める。操作待ちなら、画面を出すことを求める。issued には、この操作で発行した認可コードを渡す"),
-  param("req", AuthRequest),
-  param("issued", optionOf(AuthorizationCode)),
-  AuthorizationResponse,
-  (req, issued) =>
-    matchSum(req.get("state"), {
-      Pending: arm("pending", (pending) => AuthorizationResponse.of("Interact", pending)),
-      Issued: arm("codeId", (codeId) => {
-        const completed = AuthorizationResponse.of("ShowError", errorPage.call(PageReason.of("AlreadyCompleted")));
-        return matchOption(issued, {
-          Some: arm("code", (code) =>
-            ifElse(
-              constraint(
-                {
-                  id: "session/http/issued-code",
-                  title: "返す認可コードは、このリクエストに発行したものに限る",
-                  basis: [byDecision(dec.codeShownOnce)],
-                },
-                codeIdOf.call(code).eq(codeId),
-              ),
-              AuthorizationResponse.of("Redirect", redirectOf.call(req, AuthorizationResult.of("CodeIssued", code))),
-              completed,
-            )),
-          None: because(
-            {
-              id: "session/http/already-completed",
-              title: "発行した操作の応答でなければ、認可コードを返さず、完了したことを示す",
-              basis: [byDecision(dec.codeShownOnce), byDecision(dec.storedDigests)],
-            },
-            () => completed,
-          ),
-        });
-      }),
-      Failed: arm("failure", (failure) =>
-        matchSum(failure, {
-          Redirected: because(
-            {
-              id: "session/http/redirect-error",
-              title: "宛先を検証した後の失敗は、エラーをリダイレクトで返す",
-              basis: [applies(rq.rfcErrorCodes), byDecision(dec.responseAsData)],
-            },
-            arm("error", (error) => AuthorizationResponse.of("Redirect", redirectOf.call(req, AuthorizationResult.of("ErrorReturned", errorCodeOf.call(error))))),
-          ),
-          NotRedirected: because(
-            {
-              id: "session/http/no-redirect",
-              title: "宛先を信頼できない失敗は、リダイレクトせずに返す",
-              basis: [applies(rq.rfcRedirectErrorNoRedirect), byDecision(dec.errorPageStatus)],
-            },
-            arm("reason", (reason) => AuthorizationResponse.of("ShowError", errorPage.call(pageReasonOf.call(reason)))),
-          ),
-        })),
-    }, {
-      id: "session/http/authorization-response",
-      title: "操作待ちなら画面を求め、コードを発行したか失敗したら、その結果をブラウザに返す",
-      basis: [byDecision(dec.responseAsData)],
-    }),
-);
-
 export const checkTokenRequest = fn1(
   spec("checkTokenRequest", "トークンリクエストのパラメーターとクライアントの認証を確かめ、コードの交換の入力にする"),
   param("params", TokenParams),
@@ -459,8 +399,8 @@ export const httpConsts = [
 ] as const;
 
 export const httpFns = [
-  endpointsAllowed, errorCodeOf, echoedState, redirectOf, errorPage, pageReasonOf, authorizationResponse, checkTokenRequest, tokenErrorOf, tokenErrorResponse, tokenResponse, providerMetadata,
+  endpointsAllowed, errorCodeOf, echoedState, redirectOf, errorPage, pageReasonOf, checkTokenRequest, tokenErrorOf, tokenErrorResponse, tokenResponse, providerMetadata,
 ] as const;
 
 /** HTTP の層が呼ぶ規則。状態を変える操作からは呼ばない。HTTP の層は未実装で、DSL から設計し直す */
-export const httpPublicFns = [errorPage, authorizationResponse, checkTokenRequest, tokenErrorOf, tokenErrorResponse, tokenResponse, providerMetadata] as const;
+export const httpPublicFns = [errorPage, checkTokenRequest, tokenErrorOf, tokenErrorResponse, tokenResponse, providerMetadata] as const;

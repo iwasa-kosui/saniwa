@@ -4,5 +4,6 @@ package saniwa.session;
 public enum PageReason {
   UNKNOWN_CLIENT,
   MISMATCHED_REDIRECT_URI,
-  ALREADY_COMPLETED
+  ALREADY_COMPLETED,
+  UNKNOWN_REQUEST
 }

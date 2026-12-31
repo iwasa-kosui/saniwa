@@ -609,16 +609,6 @@ export const ErrorPage = {
     ({ status: fields.status, reason: fields.reason } as ErrorPage),
 };
 
-export type AuthorizationResponse =
-  | { readonly kind: "Interact"; readonly value: PendingState }
-  | { readonly kind: "Redirect"; readonly value: AuthorizationRedirect }
-  | { readonly kind: "ShowError"; readonly value: ErrorPage };
-export const AuthorizationResponse = {
-  Interact: (value: PendingState): AuthorizationResponse => ({ kind: "Interact", value }),
-  Redirect: (value: AuthorizationRedirect): AuthorizationResponse => ({ kind: "Redirect", value }),
-  ShowError: (value: ErrorPage): AuthorizationResponse => ({ kind: "ShowError", value }),
-};
-
 export type TokenParams = $.Brand<{
   readonly malformed: boolean;
   readonly grantType: GrantTypeParam;
@@ -770,12 +760,86 @@ export const SecretDigest = $.stringType<SecretDigest>("SecretDigest", { charset
 export type ClaimName = $.Brand<string, "ClaimName">;
 export const ClaimName = $.stringType<ClaimName>("ClaimName", { charset: "ascii", minLength: 1, maxLength: 64 });
 
-export type PageReason = "UnknownClient" | "MismatchedRedirectUri" | "AlreadyCompleted";
+export type PageReason = "UnknownClient" | "MismatchedRedirectUri" | "AlreadyCompleted" | "UnknownRequest";
 export const PageReason = {
   UnknownClient: "UnknownClient",
   MismatchedRedirectUri: "MismatchedRedirectUri",
-  AlreadyCompleted: "AlreadyCompleted"
+  AlreadyCompleted: "AlreadyCompleted",
+  UnknownRequest: "UnknownRequest"
 } as const;
+
+export type ConsentScreen = $.Brand<{
+  readonly account: $.Option<AccountId>;
+  readonly scopes: $.ValueSet<ScopeToken>;
+}, "ConsentScreen">;
+export const ConsentScreen = {
+  of: (fields: $.Fields<ConsentScreen>): ConsentScreen =>
+    ({ account: fields.account, scopes: fields.scopes } as ConsentScreen),
+};
+
+export type LoginTarget =
+  | { readonly kind: "AnyAccount" }
+  | { readonly kind: "Suggested"; readonly value: AccountId }
+  | { readonly kind: "Required"; readonly value: AccountId };
+export const LoginTarget = {
+  AnyAccount: { kind: "AnyAccount" } as LoginTarget,
+  Suggested: (value: AccountId): LoginTarget => ({ kind: "Suggested", value }),
+  Required: (value: AccountId): LoginTarget => ({ kind: "Required", value }),
+};
+
+export type Screen =
+  | { readonly kind: "Create" }
+  | { readonly kind: "SelectAccount"; readonly value: $.ValueSet<AccountId> }
+  | { readonly kind: "Login"; readonly value: LoginTarget }
+  | { readonly kind: "Consent"; readonly value: ConsentScreen };
+export const Screen = {
+  Create: { kind: "Create" } as Screen,
+  SelectAccount: (value: $.ValueSet<AccountId>): Screen => ({ kind: "SelectAccount", value }),
+  Login: (value: LoginTarget): Screen => ({ kind: "Login", value }),
+  Consent: (value: ConsentScreen): Screen => ({ kind: "Consent", value }),
+};
+
+export type InteractionPage = $.Brand<{
+  readonly client: ClientId;
+  readonly screen: Screen;
+  readonly refusal: $.Option<Refusal>;
+}, "InteractionPage">;
+export const InteractionPage = {
+  of: (fields: $.Fields<InteractionPage>): InteractionPage =>
+    ({ client: fields.client, screen: fields.screen, refusal: fields.refusal } as InteractionPage),
+};
+
+export type AuthorizationResponse =
+  | { readonly kind: "Interact"; readonly value: InteractionPage }
+  | { readonly kind: "Complete" }
+  | { readonly kind: "Redirect"; readonly value: AuthorizationRedirect }
+  | { readonly kind: "ShowError"; readonly value: ErrorPage };
+export const AuthorizationResponse = {
+  Interact: (value: InteractionPage): AuthorizationResponse => ({ kind: "Interact", value }),
+  Complete: { kind: "Complete" } as AuthorizationResponse,
+  Redirect: (value: AuthorizationRedirect): AuthorizationResponse => ({ kind: "Redirect", value }),
+  ShowError: (value: ErrorPage): AuthorizationResponse => ({ kind: "ShowError", value }),
+};
+
+export type AuthorizationResponseInput = $.Brand<{
+  readonly request: $.Option<AuthRequest>;
+  readonly actor: BrowserId;
+  readonly context: Context;
+  readonly now: $.Int;
+  readonly issued: $.Option<AuthorizationCode>;
+  readonly refusal: $.Option<Refusal>;
+}, "AuthorizationResponseInput">;
+export const AuthorizationResponseInput = {
+  of: (fields: $.Fields<AuthorizationResponseInput>): AuthorizationResponseInput =>
+    ({
+      request: fields.request,
+      actor: fields.actor,
+      context: fields.context,
+      now: fields.now,
+      issued: fields.issued,
+      refusal: fields.refusal
+    } as AuthorizationResponseInput),
+};
 
 export type BearerError = "Unauthenticated" | "InvalidRequest" | "InvalidToken";
 export const BearerError = {
@@ -982,10 +1046,11 @@ export const LoginActionOutcome = {
 export type ConsentActionInput = $.Brand<{
   readonly rid: RequestId;
   readonly actor: BrowserId;
+  readonly account: AccountId;
 }, "ConsentActionInput">;
 export const ConsentActionInput = {
   of: (fields: $.Fields<ConsentActionInput>): ConsentActionInput =>
-    ({ rid: fields.rid, actor: fields.actor } as ConsentActionInput),
+    ({ rid: fields.rid, actor: fields.actor, account: fields.account } as ConsentActionInput),
 };
 
 export type ConsentActionOutcome =
@@ -1988,6 +2053,24 @@ export const create = (externs: Externs, config: Config) => {
     return $.none<AccountId>();
   };
 
+  /** ログイン済みのアカウントのうち、選んでも id_token_hint と矛盾しないものを返す */
+  const selectableAccounts = (hint: $.Option<AccountId>, loggedIn: $.ValueSet<AccountId>): $.ValueSet<AccountId> => {
+    switch (hint.kind) {
+      case "Some": {
+        const hinted = hint.value;
+        // session/target/selectable-hinted: id_token_hint があれば、そのアカウントがログイン済みのときに限り、それだけを選択できる
+        if (loggedIn.has(hinted)) {
+          return $.ValueSet.of<AccountId>(hinted);
+        }
+        return $.ValueSet.of<AccountId>();
+      }
+      case "None": {
+        // session/target/selectable-without-hint: id_token_hint が無ければ、ログイン済みのすべてのアカウントを選択できる
+        return loggedIn;
+      }
+    }
+  };
+
   /** prompt=create が未実施か判定する */
   const needsCreate = (prompts: $.ValueSet<Prompt>, done: $.ValueSet<Operation>): boolean => {
     // session/prompt-create/pending: prompt=create のリクエスト内の登録が未実施なら、登録を求める
@@ -1999,11 +2082,11 @@ export const create = (externs: Externs, config: Config) => {
     prompts: $.ValueSet<Prompt>,
     done: $.ValueSet<Operation>,
     pool: $.ValueSet<AccountId>,
-    loggedIn: $.ValueSet<AccountId>
+    selectable: $.ValueSet<AccountId>
   ): boolean => {
     return (/* session/prompt-select-account/pending */ ((prompts.has(Prompt.SelectAccount) &&
       !done.has(Operation.SelectAccount)) &&
-      (loggedIn.size > $.int(0)))) ||
+      (selectable.size > $.int(0)))) ||
       (/* session/prompt-select-account/ambiguous-target */ (pool.size > $.int(1)));
   };
 
@@ -2158,7 +2241,7 @@ export const create = (externs: Externs, config: Config) => {
       return Decision.NeedsOperation(Operation.Create);
     }
     // session/operation-order/select-account: create の次に select_account を判定する
-    if (needsSelect(prompts, done, pool, loggedIn)) {
+    if (needsSelect(prompts, done, pool, selectableAccounts(req.idTokenHint, loggedIn))) {
       return Decision.NeedsOperation(Operation.SelectAccount);
     }
     // session/operation-order/login: select_account の次に login を判定する
@@ -2599,8 +2682,14 @@ export const create = (externs: Externs, config: Config) => {
     }
   };
 
-  /** 対象アカウントが、クライアントが求めた scope のすべてに、このリクエスト内で同意する */
-  const giveConsent = (req: AuthRequest, actor: BrowserId, ctx: Context, now: $.Int): $.Result<Advance, Refusal> => {
+  /** 対象アカウントが、クライアントが求めた scope のすべてに、このリクエスト内で同意する。account には、同意画面に表示したアカウントを渡す */
+  const giveConsent = (
+    req: AuthRequest,
+    actor: BrowserId,
+    account: AccountId,
+    ctx: Context,
+    now: $.Int
+  ): $.Result<Advance, Refusal> => {
     const $1 = acceptOperation(req, actor, ctx, now, Operation.Consent);
     switch ($1.kind) {
       case "Err": {
@@ -2613,17 +2702,21 @@ export const create = (externs: Externs, config: Config) => {
         const $2 = soleCandidate(candidates(req.idTokenHint, pending.selected, ctx.session.keys()));
         switch ($2.kind) {
           case "Some": {
-            const account = $2.value;
+            const target = $2.value;
+            // session/consent/displayed-account: 同意画面に表示したアカウントが、現在の対象アカウントと異なれば、同意を受け付けない
+            if (target !== account) {
+              return $.err<Advance, Refusal>(Refusal.AccountMismatch);
+            }
             return $.ok<Advance, Refusal>(
               settle(
                 req,
                 Context.of({
                   ...ctx,
                   consents: ctx.consents.union(
-                    req.scopes.map((scope) => Consent.of({ account: account, client: req.client, scope: scope }))
+                    req.scopes.map((scope) => Consent.of({ account: target, client: req.client, scope: scope }))
                   )
                 }),
-                account,
+                target,
                 pending.done.union($.ValueSet.of<Operation>(Operation.Consent)),
                 pending.authenticated
               )
@@ -2959,52 +3052,6 @@ export const create = (externs: Externs, config: Config) => {
     }
   };
 
-  /** 認可リクエストの状態から、ブラウザに返す応答を決める。操作待ちなら、画面を出すことを求める。issued には、この操作で発行した認可コードを渡す */
-  const authorizationResponse = (req: AuthRequest, issued: $.Option<AuthorizationCode>): AuthorizationResponse => {
-    // session/http/authorization-response: 操作待ちなら画面を求め、コードを発行したか失敗したら、その結果をブラウザに返す
-    const $1 = req.state;
-    switch ($1.kind) {
-      case "Pending": {
-        const pending = $1.value;
-        return AuthorizationResponse.Interact(pending);
-      }
-      case "Issued": {
-        const codeId = $1.value;
-        switch (issued.kind) {
-          case "Some": {
-            const code = issued.value;
-            // session/http/issued-code: 返す認可コードは、このリクエストに発行したものに限る
-            if (codeIdOf(code) === codeId) {
-              return AuthorizationResponse.Redirect(redirectOf(req, AuthorizationResult.CodeIssued(code)));
-            }
-            return AuthorizationResponse.ShowError(errorPage(PageReason.AlreadyCompleted));
-          }
-          case "None": {
-            // session/http/already-completed: 発行した操作の応答でなければ、認可コードを返さず、完了したことを示す
-            return AuthorizationResponse.ShowError(errorPage(PageReason.AlreadyCompleted));
-          }
-        }
-      }
-      case "Failed": {
-        const failure = $1.value;
-        switch (failure.kind) {
-          case "Redirected": {
-            // session/http/redirect-error: 宛先を検証した後の失敗は、エラーをリダイレクトで返す
-            const error = failure.value;
-            return AuthorizationResponse.Redirect(
-              redirectOf(req, AuthorizationResult.ErrorReturned(errorCodeOf(error)))
-            );
-          }
-          case "NotRedirected": {
-            // session/http/no-redirect: 宛先を信頼できない失敗は、リダイレクトせずに返す
-            const reason = failure.value;
-            return AuthorizationResponse.ShowError(errorPage(pageReasonOf(reason)));
-          }
-        }
-      }
-    }
-  };
-
   /** トークンリクエストのパラメーターとクライアントの認証を確かめ、コードの交換の入力にする */
   const checkTokenRequest = (params: TokenParams): $.Result<TokenRequest, TokenError> => {
     // session/token-request/malformed: 形式の誤り、パラメーターの重複、2つ以上の認証の方法は、invalid_request の失敗にする
@@ -3298,6 +3345,147 @@ export const create = (externs: Externs, config: Config) => {
     return ($.seconds(lifetime) > $.int(0)) && ($.seconds(lifetime) <= $.int(3600));
   };
 
+  /** ログインの画面に、認証できるアカウントが決まっていれば必須として、ログイン済みが1つなら候補として渡す */
+  const loginTargetOf = (
+    hint: $.Option<AccountId>,
+    selected: $.Option<AccountId>,
+    loggedIn: $.ValueSet<AccountId>
+  ): LoginTarget => {
+    // session/response/login-required-by-selection: 選択済みのアカウントがあれば、そのアカウントを必須とする
+    switch (selected.kind) {
+      case "Some": {
+        const chosen = selected.value;
+        return LoginTarget.Required(chosen);
+      }
+      case "None": {
+        // session/response/login-required-by-hint: 選択済みが無く id_token_hint があれば、そのアカウントを必須とする
+        switch (hint.kind) {
+          case "Some": {
+            const hinted = hint.value;
+            return LoginTarget.Required(hinted);
+          }
+          case "None": {
+            // session/response/login-suggested: 必須のアカウントが無ければ、ログイン済みが1つのときはそのアカウントを候補とし、ほかは指定しない
+            const $1 = soleCandidate(loggedIn);
+            switch ($1.kind) {
+              case "Some": {
+                const only = $1.value;
+                return LoginTarget.Suggested(only);
+              }
+              case "None": {
+                return LoginTarget.AnyAccount;
+              }
+            }
+          }
+        }
+      }
+    }
+  };
+
+  /** 次に必要な操作の画面に、表示に必要な値だけを渡す */
+  const interactionScreen = (operation: Operation, req: AuthRequest, pending: PendingState, ctx: Context): Screen => {
+    // session/response/screen-values: 画面には、操作の種類ごとに、表示に必要な値だけを渡す
+    switch (operation) {
+      case "Create": {
+        return Screen.Create;
+      }
+      case "SelectAccount": {
+        return Screen.SelectAccount(selectableAccounts(req.idTokenHint, ctx.session.keys()));
+      }
+      case "Login": {
+        return Screen.Login(loginTargetOf(req.idTokenHint, pending.selected, ctx.session.keys()));
+      }
+      case "Consent": {
+        return Screen.Consent(
+          ConsentScreen.of({
+            account: soleCandidate(candidates(req.idTokenHint, pending.selected, ctx.session.keys())),
+            scopes: req.scopes
+          })
+        );
+      }
+    }
+  };
+
+  /** 失敗したリクエストの応答を決める */
+  const failureResponse = (req: AuthRequest, failure: Failure): AuthorizationResponse => {
+    switch (failure.kind) {
+      case "Redirected": {
+        // session/http/redirect-error: 宛先を検証した後の失敗は、エラーをリダイレクトで返す
+        const error = failure.value;
+        return AuthorizationResponse.Redirect(redirectOf(req, AuthorizationResult.ErrorReturned(errorCodeOf(error))));
+      }
+      case "NotRedirected": {
+        // session/http/no-redirect: 宛先を信頼できない失敗は、リダイレクトせずに返す
+        const reason = failure.value;
+        return AuthorizationResponse.ShowError(errorPage(pageReasonOf(reason)));
+      }
+    }
+  };
+
+  /** 認可リクエストの状態と、操作したブラウザから、ブラウザに返す応答を決める。request には、識別子に対応するリクエストが無ければ None を渡す。issued には、この操作で発行した認可コードを渡し、refusal には、この操作を拒否した理由を渡す */
+  const authorizationResponse = (input: AuthorizationResponseInput): AuthorizationResponse => {
+    const $1 = input.request;
+    switch ($1.kind) {
+      case "Some": {
+        const req = $1.value;
+        // session/response/same-browser: リクエストの状態に応じた応答は、開始元のブラウザにだけ返し、ほかのブラウザには固定の画面を返す
+        if (originMatches(input.actor, req)) {
+          // session/http/authorization-response: 操作待ちなら次の手順を求め、コードを発行したか失敗したら、その結果をブラウザに返す
+          const $2 = req.state;
+          switch ($2.kind) {
+            case "Pending": {
+              const pending = $2.value;
+              // session/response/next-step: 操作待ちなら、次に必要な操作の画面を返し、必要な操作が済んでいれば、発行の完了を求める
+              const $3 = nextOperation(req, pending, input.context, input.now);
+              switch ($3.kind) {
+                case "NeedsOperation": {
+                  const needed = $3.value;
+                  return AuthorizationResponse.Interact(
+                    InteractionPage.of({
+                      client: req.client,
+                      screen: interactionScreen(needed, req, pending, input.context),
+                      refusal: input.refusal
+                    })
+                  );
+                }
+                case "Ready": {
+                  return AuthorizationResponse.Complete;
+                }
+              }
+            }
+            case "Issued": {
+              const codeId = $2.value;
+              const $4 = input.issued;
+              switch ($4.kind) {
+                case "Some": {
+                  const code = $4.value;
+                  // session/http/issued-code: 返す認可コードは、このリクエストに発行したものに限る
+                  if (codeIdOf(code) === codeId) {
+                    return AuthorizationResponse.Redirect(redirectOf(req, AuthorizationResult.CodeIssued(code)));
+                  }
+                  return AuthorizationResponse.ShowError(errorPage(PageReason.AlreadyCompleted));
+                }
+                case "None": {
+                  // session/http/already-completed: 発行した操作の応答でなければ、認可コードを返さず、完了したことを示す
+                  return AuthorizationResponse.ShowError(errorPage(PageReason.AlreadyCompleted));
+                }
+              }
+            }
+            case "Failed": {
+              const failure = $2.value;
+              return failureResponse(req, failure);
+            }
+          }
+        }
+        return AuthorizationResponse.ShowError(errorPage(PageReason.UnknownRequest));
+      }
+      case "None": {
+        // session/response/unknown-request: 存在しないリクエストの識別子には、固定の画面を返す
+        return AuthorizationResponse.ShowError(errorPage(PageReason.UnknownRequest));
+      }
+    }
+  };
+
   /** 利用者のブラウザが認可リクエストを開始する。不正な client_id、redirect_uri、prompt を含む */
   const startRequestAction = (state: SessionState, params: StartRequestActionInput): StartRequestActionOutcome => {
     if (state.requests.keys().has(params.rid)) {
@@ -3432,7 +3620,7 @@ export const create = (externs: Externs, config: Config) => {
         : $.ValueMap.of<AccountId, $.Int>(),
       consents: state.consents
     });
-    const $1 = giveConsent(req, params.actor, ctx, state.clock);
+    const $1 = giveConsent(req, params.actor, params.account, ctx, state.clock);
     switch ($1.kind) {
       case "Ok": {
         const advance = $1.value;
@@ -3666,6 +3854,7 @@ export const create = (externs: Externs, config: Config) => {
     hintMismatch,
     candidates,
     soleCandidate,
+    selectableAccounts,
     needsCreate,
     needsSelect,
     promptedLogin,
@@ -3707,7 +3896,6 @@ export const create = (externs: Externs, config: Config) => {
     redirectOf,
     errorPage,
     pageReasonOf,
-    authorizationResponse,
     checkTokenRequest,
     tokenErrorOf,
     tokenErrorResponse,
@@ -3720,6 +3908,10 @@ export const create = (externs: Externs, config: Config) => {
     userInfo,
     bearerErrorResponse,
     accessTokenLifetimeAllowed,
+    loginTargetOf,
+    interactionScreen,
+    failureResponse,
+    authorizationResponse,
     startRequestAction,
     selectAccountAction,
     loginAction,

@@ -181,7 +181,7 @@ describe("max_age の判定: 認証の記録の作成", () => {
   it("同意は、認証の記録を変えない", () => {
     const pending = pendingOf(some(a1), set(tag("Login")), authentication(a1, 0));
     const req = requestOf(set(), pending);
-    const result = evaluate("giveConsent", [req, "b1", contextOf(sessionOf([a1, 0]), set(a1)), 0]);
+    const result = evaluate("giveConsent", [req, "b1", a1, contextOf(sessionOf([a1, 0]), set(a1)), 0]);
     expect(fieldOf(pendingAfter(advanceOf(result)), "authenticated")).toEqual(authentication(a1, 0));
   });
 

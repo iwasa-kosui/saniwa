@@ -1,8 +1,8 @@
 # session: 規格の要求と制約の対応
 
 - 形式: saniwa-trace/3
-- ハッシュ: sha256:3f4d7e86eea79bc59654856532915273f83b83372d7939fd51556468692d11d9
-- 要求 227 件、設計判断 88 件、制約 258 件、不変条件 35 件、変異 68 件
+- ハッシュ: sha256:bf5dc56e0b805172c10499ecf9c6ac4e631af63ed34c4d367b7605b421f06bde
+- 要求 227 件、設計判断 91 件、制約 268 件、不変条件 37 件、変異 79 件
 - 引用は、原文を取得して照合した結果を quoteVerified に記録している
 
 ## 要求
@@ -69,6 +69,7 @@
 - 引用: the Authorization Server MUST only send a positive response if the End-User identified by that sub value (原文を取得して照合した)
 - 適用する制約:
   - session/hint/subject-mismatch id_token_hint の利用者と異なるアカウントには肯定応答を返さない [条件、関数 hintMismatch]。要求の一部だけを適用する。理由: sub の指定は無く、id_token_hint の利用者を sub が指す利用者として扱う。
+  - session/target/selectable-hinted id_token_hint があれば、そのアカウントがログイン済みのときに限り、それだけを選択できる [条件、関数 selectableAccounts]。要求の一部だけを適用する。理由: sub の指定は無く、id_token_hint の利用者を sub が指す利用者として扱う。
 - 確認する不変条件:
   - session/invariant/hint-honored id_token_hint と異なるアカウントにコードを発行しない [hintHonored]。要求の一部だけを適用する。理由: sub の指定は無く、id_token_hint の利用者を sub が指す利用者として扱う。
 - 検出する変異:
@@ -574,7 +575,7 @@
 - 節: 3.1.2.1 https://openid.net/specs/openid-connect-core-1_0.html#AuthRequest
 - 引用: The Authorization Server SHOULD prompt the End-User to select a user account. (原文を取得して照合した)
 - 適用する制約:
-  - session/prompt-select-account/pending prompt=select_account のリクエスト内の選択が未実施で、ログイン済みのアカウントがあるなら、選択を求める [条件、関数 needsSelect]。要求より厳しくする。理由: SHOULD を必ず適用する。
+  - session/prompt-select-account/pending prompt=select_account のリクエスト内の選択が未実施で、選択できるアカウントがあるなら、選択を求める [条件、関数 needsSelect]。要求より厳しくする。理由: SHOULD を必ず適用する。
   - session/prompt/value-select-account select_account を prompt=select_account として解釈する [条件、関数 promptOfToken]。要求の一部だけを適用する。理由: prompt の値の文字列を列挙値に変換するだけで、その値に対する動作は別の制約が扱う。
   - session/select-account/logged-in 選択できるのは、開始元のブラウザにログイン済みのアカウントだけである [条件、関数 selectAccount]。要求より厳しくする。理由: SHOULD を必ず適用し、選択できるアカウントを開始元のブラウザにログイン済みのものに限る。
 - 確認する不変条件:
@@ -1687,12 +1688,18 @@
 - 適用する制約:
   - session/http/state-echo 認可リクエストに state があれば、同じ値を応答に含める [分岐の腕、関数 echoedState]。要求どおりに適用する
 - 確認する不変条件:
-  - session/invariant/authorization-response リダイレクトの応答は、登録と一致した宛先に HTTP 303 で返し、発行者と、リクエストと同じ state と、コードかエラーの一方を持つ。返すコードは、そのリクエストに発行したものである。宛先を信頼できない失敗は、リダイレクトしない [authorizationResponseBound]。要求どおりに適用する
+  - session/invariant/authorization-response 開始元のブラウザへの応答は、操作待ちなら次に必要な操作の画面か発行の完了の要求である。リダイレクトの応答は、登録と一致した宛先に HTTP 303 で返し、発行者と、リクエストと同じ state と、コードかエラーの一方を持つ。返すコードは、そのリクエストに発行したものである。宛先を信頼できない失敗は、リダイレクトしない [authorizationResponseBound]。要求どおりに適用する
 - 検出する変異:
+  - acceptOtherAccountConsent: 表示したアカウントと異なる対象の同意を受け付ける (不変条件 authorizationResponseBound)
+  - askCompletionEarly: 必要な操作が残っていても、発行の完了を求める (不変条件 authorizationResponseBound)
   - dropClientState: 認可応答に state を含めない (不変条件 authorizationResponseBound)
+  - hideAccountChoices: アカウントの選択の画面に、選べるアカウントを渡さない (不変条件 authorizationResponseBound)
+  - offerMismatchedAccounts: 選択の画面に、id_token_hint と異なるアカウントも出す (不変条件 authorizationResponseBound)
   - redirectUntrusted: 宛先を信頼できない失敗を、リダイレクトで返す (不変条件 authorizationResponseBound)
   - redirectWith307: 認可応答を HTTP 307 で返す (不変条件 authorizationResponseBound)
   - revealIssuedCode: 別のリクエストに発行したコードを、認可応答で返す (不変条件 authorizationResponseBound)
+  - showLoginForCreate: 新規登録の代わりに、ログインの画面を返す (不変条件 authorizationResponseBound)
+  - suggestRequiredAccount: 必須のアカウントを、候補として渡す (不変条件 authorizationResponseBound)
   - wrongResponseIssuer: 認可応答の iss に、発行者ではない URL を入れる (不変条件 authorizationResponseBound)
 
 #### rfc6749/client-auth/public-not-relied: 公開クライアントの認証を、クライアントの識別の根拠にしない
@@ -1949,14 +1956,20 @@
 - 適用する制約:
   - session/error-code/format エラーコードは1文字以上64文字以下の ASCII の文字列である [型の制約、型 ErrorCode]。要求どおりに適用する
   - session/http/authorization-error-code 認可応答の error は、規格が定める1つのコードとする [match 全体、関数 errorCodeOf]。要求どおりに適用する
-  - session/http/redirect-error 宛先を検証した後の失敗は、エラーをリダイレクトで返す [分岐の腕、関数 authorizationResponse]。要求どおりに適用する
+  - session/http/redirect-error 宛先を検証した後の失敗は、エラーをリダイレクトで返す [分岐の腕、関数 failureResponse]。要求どおりに適用する
 - 確認する不変条件:
-  - session/invariant/authorization-response リダイレクトの応答は、登録と一致した宛先に HTTP 303 で返し、発行者と、リクエストと同じ state と、コードかエラーの一方を持つ。返すコードは、そのリクエストに発行したものである。宛先を信頼できない失敗は、リダイレクトしない [authorizationResponseBound]。要求どおりに適用する
+  - session/invariant/authorization-response 開始元のブラウザへの応答は、操作待ちなら次に必要な操作の画面か発行の完了の要求である。リダイレクトの応答は、登録と一致した宛先に HTTP 303 で返し、発行者と、リクエストと同じ state と、コードかエラーの一方を持つ。返すコードは、そのリクエストに発行したものである。宛先を信頼できない失敗は、リダイレクトしない [authorizationResponseBound]。要求どおりに適用する
 - 検出する変異:
+  - acceptOtherAccountConsent: 表示したアカウントと異なる対象の同意を受け付ける (不変条件 authorizationResponseBound)
+  - askCompletionEarly: 必要な操作が残っていても、発行の完了を求める (不変条件 authorizationResponseBound)
   - dropClientState: 認可応答に state を含めない (不変条件 authorizationResponseBound)
+  - hideAccountChoices: アカウントの選択の画面に、選べるアカウントを渡さない (不変条件 authorizationResponseBound)
+  - offerMismatchedAccounts: 選択の画面に、id_token_hint と異なるアカウントも出す (不変条件 authorizationResponseBound)
   - redirectUntrusted: 宛先を信頼できない失敗を、リダイレクトで返す (不変条件 authorizationResponseBound)
   - redirectWith307: 認可応答を HTTP 307 で返す (不変条件 authorizationResponseBound)
   - revealIssuedCode: 別のリクエストに発行したコードを、認可応答で返す (不変条件 authorizationResponseBound)
+  - showLoginForCreate: 新規登録の代わりに、ログインの画面を返す (不変条件 authorizationResponseBound)
+  - suggestRequiredAccount: 必須のアカウントを、候補として渡す (不変条件 authorizationResponseBound)
   - wrongResponseIssuer: 認可応答の iss に、発行者ではない URL を入れる (不変条件 authorizationResponseBound)
 
 #### rfc6749/error-response/invalid-request: invalid_request の定義
@@ -2115,17 +2128,23 @@
 - 適用する制約:
   - session/destination/known-client client_id が登録済みでなければ、リダイレクトしない [条件、関数 checkDestination]。要求の一部だけを適用する。理由: client_id と redirect_uri が登録値と一致しない場合だけを扱う。欠落と、形式が不正な場合は、入力に含まれない。
   - session/destination/registered-uri redirect_uri が登録値のいずれかと一致しなければ、リダイレクトしない [条件、関数 checkDestination]。要求の一部だけを適用する。理由: client_id と redirect_uri が登録値と一致しない場合だけを扱う。欠落と、形式が不正な場合は、入力に含まれない。
-  - session/http/no-redirect 宛先を信頼できない失敗は、リダイレクトせずに返す [分岐の腕、関数 authorizationResponse]。要求どおりに適用する
+  - session/http/no-redirect 宛先を信頼できない失敗は、リダイレクトせずに返す [分岐の腕、関数 failureResponse]。要求どおりに適用する
   - session/start/destination-rejected 宛先が不正なリクエストは、リダイレクトを伴わない失敗にする [分岐の腕、関数 startRequest]。要求の一部だけを適用する。理由: client_id と redirect_uri が登録値と一致しない場合だけを扱う。欠落と、形式が不正な場合は、入力に含まれない。
 - 確認する不変条件:
-  - session/invariant/authorization-response リダイレクトの応答は、登録と一致した宛先に HTTP 303 で返し、発行者と、リクエストと同じ state と、コードかエラーの一方を持つ。返すコードは、そのリクエストに発行したものである。宛先を信頼できない失敗は、リダイレクトしない [authorizationResponseBound]。要求どおりに適用する
+  - session/invariant/authorization-response 開始元のブラウザへの応答は、操作待ちなら次に必要な操作の画面か発行の完了の要求である。リダイレクトの応答は、登録と一致した宛先に HTTP 303 で返し、発行者と、リクエストと同じ state と、コードかエラーの一方を持つ。返すコードは、そのリクエストに発行したものである。宛先を信頼できない失敗は、リダイレクトしない [authorizationResponseBound]。要求どおりに適用する
   - session/invariant/invalid-destination-not-redirected client_id か redirect_uri が不正なリクエストは、リダイレクトを伴わない失敗になる [invalidDestinationNotRedirected]。要求の一部だけを適用する。理由: client_id と redirect_uri が登録値と一致しない場合だけを扱う。欠落と、形式が不正な場合は、入力に含まれない。
 - 検出する変異:
+  - acceptOtherAccountConsent: 表示したアカウントと異なる対象の同意を受け付ける (不変条件 authorizationResponseBound)
+  - askCompletionEarly: 必要な操作が残っていても、発行の完了を求める (不変条件 authorizationResponseBound)
   - dropClientState: 認可応答に state を含めない (不変条件 authorizationResponseBound)
+  - hideAccountChoices: アカウントの選択の画面に、選べるアカウントを渡さない (不変条件 authorizationResponseBound)
   - looseRedirectMatch: redirect_uri が登録値と異なっていても受理する (不変条件 invalidDestinationNotRedirected)
+  - offerMismatchedAccounts: 選択の画面に、id_token_hint と異なるアカウントも出す (不変条件 authorizationResponseBound)
   - redirectUntrusted: 宛先を信頼できない失敗を、リダイレクトで返す (不変条件 authorizationResponseBound)
   - redirectWith307: 認可応答を HTTP 307 で返す (不変条件 authorizationResponseBound)
   - revealIssuedCode: 別のリクエストに発行したコードを、認可応答で返す (不変条件 authorizationResponseBound)
+  - showLoginForCreate: 新規登録の代わりに、ログインの画面を返す (不変条件 authorizationResponseBound)
+  - suggestRequiredAccount: 必須のアカウントを、候補として渡す (不変条件 authorizationResponseBound)
   - wrongResponseIssuer: 認可応答の iss に、発行者ではない URL を入れる (不変条件 authorizationResponseBound)
 
 #### rfc6749/redirect-uri/query-retained: redirect_uri にあるクエリを残して、応答のパラメーターを加える
@@ -3325,12 +3344,18 @@
 - 適用する制約:
   - session/config/issuer-value 発行者の識別子を、配備ごとに1つ決める [定数、定数 issuer]。要求どおりに適用する
 - 確認する不変条件:
-  - session/invariant/authorization-response リダイレクトの応答は、登録と一致した宛先に HTTP 303 で返し、発行者と、リクエストと同じ state と、コードかエラーの一方を持つ。返すコードは、そのリクエストに発行したものである。宛先を信頼できない失敗は、リダイレクトしない [authorizationResponseBound]。要求どおりに適用する
+  - session/invariant/authorization-response 開始元のブラウザへの応答は、操作待ちなら次に必要な操作の画面か発行の完了の要求である。リダイレクトの応答は、登録と一致した宛先に HTTP 303 で返し、発行者と、リクエストと同じ state と、コードかエラーの一方を持つ。返すコードは、そのリクエストに発行したものである。宛先を信頼できない失敗は、リダイレクトしない [authorizationResponseBound]。要求どおりに適用する
 - 検出する変異:
+  - acceptOtherAccountConsent: 表示したアカウントと異なる対象の同意を受け付ける (不変条件 authorizationResponseBound)
+  - askCompletionEarly: 必要な操作が残っていても、発行の完了を求める (不変条件 authorizationResponseBound)
   - dropClientState: 認可応答に state を含めない (不変条件 authorizationResponseBound)
+  - hideAccountChoices: アカウントの選択の画面に、選べるアカウントを渡さない (不変条件 authorizationResponseBound)
+  - offerMismatchedAccounts: 選択の画面に、id_token_hint と異なるアカウントも出す (不変条件 authorizationResponseBound)
   - redirectUntrusted: 宛先を信頼できない失敗を、リダイレクトで返す (不変条件 authorizationResponseBound)
   - redirectWith307: 認可応答を HTTP 307 で返す (不変条件 authorizationResponseBound)
   - revealIssuedCode: 別のリクエストに発行したコードを、認可応答で返す (不変条件 authorizationResponseBound)
+  - showLoginForCreate: 新規登録の代わりに、ログインの画面を返す (不変条件 authorizationResponseBound)
+  - suggestRequiredAccount: 必須のアカウントを、候補として渡す (不変条件 authorizationResponseBound)
   - wrongResponseIssuer: 認可応答の iss に、発行者ではない URL を入れる (不変条件 authorizationResponseBound)
 
 #### rfc9207/metadata/iss-supported: iss への対応をメタデータで示す
@@ -3729,12 +3754,18 @@
 - 適用する制約:
   - session/http/redirect-status 認可応答のリダイレクトには HTTP 303 を使う [定数、定数 redirectStatus]。要求どおりに適用する
 - 確認する不変条件:
-  - session/invariant/authorization-response リダイレクトの応答は、登録と一致した宛先に HTTP 303 で返し、発行者と、リクエストと同じ state と、コードかエラーの一方を持つ。返すコードは、そのリクエストに発行したものである。宛先を信頼できない失敗は、リダイレクトしない [authorizationResponseBound]。要求どおりに適用する
+  - session/invariant/authorization-response 開始元のブラウザへの応答は、操作待ちなら次に必要な操作の画面か発行の完了の要求である。リダイレクトの応答は、登録と一致した宛先に HTTP 303 で返し、発行者と、リクエストと同じ state と、コードかエラーの一方を持つ。返すコードは、そのリクエストに発行したものである。宛先を信頼できない失敗は、リダイレクトしない [authorizationResponseBound]。要求どおりに適用する
 - 検出する変異:
+  - acceptOtherAccountConsent: 表示したアカウントと異なる対象の同意を受け付ける (不変条件 authorizationResponseBound)
+  - askCompletionEarly: 必要な操作が残っていても、発行の完了を求める (不変条件 authorizationResponseBound)
   - dropClientState: 認可応答に state を含めない (不変条件 authorizationResponseBound)
+  - hideAccountChoices: アカウントの選択の画面に、選べるアカウントを渡さない (不変条件 authorizationResponseBound)
+  - offerMismatchedAccounts: 選択の画面に、id_token_hint と異なるアカウントも出す (不変条件 authorizationResponseBound)
   - redirectUntrusted: 宛先を信頼できない失敗を、リダイレクトで返す (不変条件 authorizationResponseBound)
   - redirectWith307: 認可応答を HTTP 307 で返す (不変条件 authorizationResponseBound)
   - revealIssuedCode: 別のリクエストに発行したコードを、認可応答で返す (不変条件 authorizationResponseBound)
+  - showLoginForCreate: 新規登録の代わりに、ログインの画面を返す (不変条件 authorizationResponseBound)
+  - suggestRequiredAccount: 必須のアカウントを、候補として渡す (不変条件 authorizationResponseBound)
   - wrongResponseIssuer: 認可応答の iss に、発行者ではない URL を入れる (不変条件 authorizationResponseBound)
 
 #### rfc9700/redirect/use-303: 認可の応答で HTTP 303 を使う
@@ -3747,12 +3778,18 @@
 - 適用する制約:
   - session/http/redirect-status 認可応答のリダイレクトには HTTP 303 を使う [定数、定数 redirectStatus]。要求どおりに適用する
 - 確認する不変条件:
-  - session/invariant/authorization-response リダイレクトの応答は、登録と一致した宛先に HTTP 303 で返し、発行者と、リクエストと同じ state と、コードかエラーの一方を持つ。返すコードは、そのリクエストに発行したものである。宛先を信頼できない失敗は、リダイレクトしない [authorizationResponseBound]。要求どおりに適用する
+  - session/invariant/authorization-response 開始元のブラウザへの応答は、操作待ちなら次に必要な操作の画面か発行の完了の要求である。リダイレクトの応答は、登録と一致した宛先に HTTP 303 で返し、発行者と、リクエストと同じ state と、コードかエラーの一方を持つ。返すコードは、そのリクエストに発行したものである。宛先を信頼できない失敗は、リダイレクトしない [authorizationResponseBound]。要求どおりに適用する
 - 検出する変異:
+  - acceptOtherAccountConsent: 表示したアカウントと異なる対象の同意を受け付ける (不変条件 authorizationResponseBound)
+  - askCompletionEarly: 必要な操作が残っていても、発行の完了を求める (不変条件 authorizationResponseBound)
   - dropClientState: 認可応答に state を含めない (不変条件 authorizationResponseBound)
+  - hideAccountChoices: アカウントの選択の画面に、選べるアカウントを渡さない (不変条件 authorizationResponseBound)
+  - offerMismatchedAccounts: 選択の画面に、id_token_hint と異なるアカウントも出す (不変条件 authorizationResponseBound)
   - redirectUntrusted: 宛先を信頼できない失敗を、リダイレクトで返す (不変条件 authorizationResponseBound)
   - redirectWith307: 認可応答を HTTP 307 で返す (不変条件 authorizationResponseBound)
   - revealIssuedCode: 別のリクエストに発行したコードを、認可応答で返す (不変条件 authorizationResponseBound)
+  - showLoginForCreate: 新規登録の代わりに、ログインの画面を返す (不変条件 authorizationResponseBound)
+  - suggestRequiredAccount: 必須のアカウントを、候補として渡す (不変条件 authorizationResponseBound)
   - wrongResponseIssuer: 認可応答の iss に、発行者ではない URL を入れる (不変条件 authorizationResponseBound)
 
 ## 設計判断
@@ -3826,7 +3863,7 @@
 
 ### saniwa/browser/multiple-tabs: 利用者が複数のタブで認可を進めても、どのタブでも操作を続けられる
 
-- 理由: 利用者は、複数のタブで認可を並行して始めることがある。別のタブの操作や応答のために画面の操作が拒否され、次の行動も示されないと、利用者はそのタブの認可を完了できない。saniwa は、この行き止まりを許さないと決めた。
+- 理由: 利用者は、複数のタブで認可を並行して始めることがある。別のタブの操作や応答のために画面の操作が拒否され、次の行動も示されないと、利用者はそのタブの認可を完了できない。saniwa は、この行き止まりを許さないと決めた。拒否した操作にも次の画面を返して、行き止まりを避ける (saniwa/response/next-step)。ただし、認可の開始ごとに別の Cookie を発行し、後の応答が先の Cookie を上書きした場合は、先のタブの操作を別のブラウザの操作と区別できないため、固定の画面になる。この行き止まりは解消しておらず、モデル検査の既知の違反として記録する。
 - 根拠にする制約:
   - なし
 - 根拠にする不変条件:
@@ -3955,6 +3992,14 @@
 - 根拠にする不変条件:
   - なし
 
+### saniwa/consent/displayed-account: 同意は、同意画面に表示したアカウントについてだけ受け付ける
+
+- 理由: 同意画面を表示している間に、別のタブの操作で対象アカウントが替わることがある。表示したアカウントを確認せずに受け付けると、利用者があるアカウントについて与えた同意を、別のアカウントの同意として記録してしまう。saniwa は、表示したアカウントを同意の操作に含め、現在の対象と異なれば拒否すると決めた。拒否の応答には、現在の対象を示す新しい画面を返す。
+- 根拠にする制約:
+  - session/consent/displayed-account 同意画面に表示したアカウントが、現在の対象アカウントと異なれば、同意を受け付けない
+- 根拠にする不変条件:
+  - なし
+
 ### saniwa/consent/required-without-record: 求められた scope のすべてに同意が無ければ、同意を必須とする
 
 - 理由: 同意が無ければ prompt が無くても同意を必須とする。prompt が無いときの同意の扱いは確認した節に見当たらないため、saniwa が決めた。同意は、アカウントとクライアントと scope の組で記録する。以前より広い範囲を求められたら、もう一度同意を求める。
@@ -4061,6 +4106,7 @@
 - 根拠にする制約:
   - session/login/no-selection-any-account 選択済みのアカウントが無ければ、登録済みのどのアカウントも認証できる
   - session/login/selected-account 選択済みのアカウントがあれば、そのアカウントだけが認証できる
+  - session/response/login-required-by-selection 選択済みのアカウントがあれば、そのアカウントを必須とする
 - 根拠にする不変条件:
   - なし
 
@@ -4175,9 +4221,10 @@
   - session/operation-order/select-account create の次に select_account を判定する
   - session/operation/next-only 次に必要な操作と一致する操作だけを受け付ける
   - session/operation/none-when-ready 必要な操作が残っていなければ、操作を受け付けない
+  - session/response/next-step 操作待ちなら、次に必要な操作の画面を返し、必要な操作が済んでいれば、発行の完了を求める
   - session/target/ready-or-login 必要な操作が無く対象アカウントが決まっていれば準備完了とし、決まっていなければ認証を求める
 - 根拠にする不変条件:
-  - なし
+  - session/invariant/operation-progress 操作待ちのリクエストで、次に必要な操作を受け付けられるアカウントで実行すると、必要な操作は後の段階に進むか、完了か失敗になる。必要な操作が済んでいれば、発行を完了できる。登録できるアカウントが残っていない prompt=create は除く
 
 ### saniwa/parameter/absent-not-applied: 省略できるパラメーターが無いときは、それに基づく規則を適用しない
 
@@ -4187,6 +4234,7 @@
   - session/hint/absent-no-mismatch id_token_hint が無ければ、不一致としない
   - session/max-age/absent-keeps-prompts max_age が無ければ、prompt を変えない
   - session/max-age/absent-not-expired max_age が無ければ、期限切れとしない
+  - session/target/selectable-without-hint id_token_hint が無ければ、ログイン済みのすべてのアカウントを選択できる
 - 根拠にする不変条件:
   - なし
 
@@ -4472,32 +4520,34 @@
 
 ### saniwa/request/same-browser: 開始元のブラウザだけが操作できる
 
-- 理由: 操作をリクエストを開始したブラウザに限る規定は、確認した節に見当たらない。別のブラウザの操作でリクエストが進まないよう、saniwa が決めた。必要な操作が済んだリクエストの発行の完了も対象にする。リクエストの識別子を知る第三者に、コードを受け取らせないためである。
+- 理由: 操作をリクエストを開始したブラウザに限る規定は、確認した節に見当たらない。別のブラウザの操作でリクエストが進まないよう、saniwa が決めた。必要な操作が済んだリクエストの発行の完了も対象にする。リクエストの識別子を知る第三者に、コードを受け取らせないためである。別のブラウザには、応答でもリクエストの状態を知らせない (saniwa/response/other-browser)。
 - 根拠にする制約:
   - session/request/same-browser 操作は、リクエストを開始したブラウザからだけ受け付ける
+  - session/response/same-browser リクエストの状態に応じた応答は、開始元のブラウザにだけ返し、ほかのブラウザには固定の画面を返す
 - 根拠にする不変条件:
   - session/invariant/foreign-browser-denied 開始元と異なるブラウザの操作で、リクエストが進まず、コードも発行しない
+  - session/invariant/foreign-response-fixed 開始元と異なるブラウザと、存在しないリクエストの識別子には、リクエストの状態を含まない同じ固定の画面を返す
 
 ### saniwa/response/as-data: HTTP の応答は、状態コードとヘッダーと値を持つレコードとして、規則が決める
 
 - 理由: どの言語の実装も同じ応答を返すように、状態コード、エラーコード、ヘッダーの値を DSL に置く。HTTP の層は、レコードを HTTP の文字列に書き出すだけで、条件を持たない設計とする。HTTP の層は未実装で、DSL から設計し直す。
 - 根拠にする制約:
   - session/header-value/format 応答のヘッダーの値は1文字以上256文字以下の ASCII の文字列である
-  - session/http/authorization-response 操作待ちなら画面を求め、コードを発行したか失敗したら、その結果をブラウザに返す
+  - session/http/authorization-response 操作待ちなら次の手順を求め、コードを発行したか失敗したら、その結果をブラウザに返す
   - session/http/redirect-error 宛先を検証した後の失敗は、エラーをリダイレクトで返す
   - session/http/success-status 成功したトークン応答には HTTP 200 を使う
 - 根拠にする不変条件:
-  - session/invariant/authorization-response リダイレクトの応答は、登録と一致した宛先に HTTP 303 で返し、発行者と、リクエストと同じ state と、コードかエラーの一方を持つ。返すコードは、そのリクエストに発行したものである。宛先を信頼できない失敗は、リダイレクトしない
+  - session/invariant/authorization-response 開始元のブラウザへの応答は、操作待ちなら次に必要な操作の画面か発行の完了の要求である。リダイレクトの応答は、登録と一致した宛先に HTTP 303 で返し、発行者と、リクエストと同じ state と、コードかエラーの一方を持つ。返すコードは、そのリクエストに発行したものである。宛先を信頼できない失敗は、リダイレクトしない
 
 ### saniwa/response/code-once: 認可コードは、発行した操作の応答で1度だけ返す
 
-- 理由: 保存するのはダイジェストだけなので、発行した後に同じコードをもう一度返すことはできない。同時に送られた2つの操作のうち、発行しなかった側には、完了したことを示す画面を返す。
+- 理由: 保存するのはダイジェストだけなので、発行した後に同じコードをもう一度返すことはできない。同時に送られた2つの操作のうち、発行しなかった側には、完了したことを示す画面を返す。この画面を返すのは、リクエストを開始したブラウザだけである。別のブラウザには、固定の画面を返す (saniwa/response/other-browser)。
 - 関係する要求: rfc6749/access-token/confidential
 - 根拠にする制約:
   - session/http/already-completed 発行した操作の応答でなければ、認可コードを返さず、完了したことを示す
   - session/http/issued-code 返す認可コードは、このリクエストに発行したものに限る
 - 根拠にする不変条件:
-  - session/invariant/authorization-response リダイレクトの応答は、登録と一致した宛先に HTTP 303 で返し、発行者と、リクエストと同じ state と、コードかエラーの一方を持つ。返すコードは、そのリクエストに発行したものである。宛先を信頼できない失敗は、リダイレクトしない
+  - session/invariant/authorization-response 開始元のブラウザへの応答は、操作待ちなら次に必要な操作の画面か発行の完了の要求である。リダイレクトの応答は、登録と一致した宛先に HTTP 303 で返し、発行者と、リクエストと同じ state と、コードかエラーの一方を持つ。返すコードは、そのリクエストに発行したものである。宛先を信頼できない失敗は、リダイレクトしない
 
 ### saniwa/response/error-page: リダイレクトできない認可リクエストには、HTTP 400 を返す
 
@@ -4508,7 +4558,7 @@
   - session/http/no-redirect 宛先を信頼できない失敗は、リダイレクトせずに返す
   - session/http/page-reason リダイレクトできない失敗の理由を、そのまま画面に示す
 - 根拠にする不変条件:
-  - session/invariant/authorization-response リダイレクトの応答は、登録と一致した宛先に HTTP 303 で返し、発行者と、リクエストと同じ state と、コードかエラーの一方を持つ。返すコードは、そのリクエストに発行したものである。宛先を信頼できない失敗は、リダイレクトしない
+  - session/invariant/authorization-response 開始元のブラウザへの応答は、操作待ちなら次に必要な操作の画面か発行の完了の要求である。リダイレクトの応答は、登録と一致した宛先に HTTP 303 で返し、発行者と、リクエストと同じ state と、コードかエラーの一方を持つ。返すコードは、そのリクエストに発行したものである。宛先を信頼できない失敗は、リダイレクトしない
 
 ### saniwa/response/iss: すべての認可応答に iss を付け、RFC 9207 に対応する
 
@@ -4518,7 +4568,27 @@
   - session/config/issuer-value 発行者の識別子を、配備ごとに1つ決める
   - session/support/iss-parameter 認可応答の iss への対応を、メタデータで示す
 - 根拠にする不変条件:
-  - session/invariant/authorization-response リダイレクトの応答は、登録と一致した宛先に HTTP 303 で返し、発行者と、リクエストと同じ state と、コードかエラーの一方を持つ。返すコードは、そのリクエストに発行したものである。宛先を信頼できない失敗は、リダイレクトしない
+  - session/invariant/authorization-response 開始元のブラウザへの応答は、操作待ちなら次に必要な操作の画面か発行の完了の要求である。リダイレクトの応答は、登録と一致した宛先に HTTP 303 で返し、発行者と、リクエストと同じ state と、コードかエラーの一方を持つ。返すコードは、そのリクエストに発行したものである。宛先を信頼できない失敗は、リダイレクトしない
+
+### saniwa/response/next-step: ブラウザの操作には、拒否でも次の画面を返す
+
+- 理由: 拒否の理由だけを返すと、組み込むアプリケーションは、次に何を表示するかを自分で判断することになる。別のタブの操作で次に必要な操作が変わると、表示中の画面から送った操作は拒否され、利用者はそのタブで先へ進めない。saniwa は、リクエストを開始したブラウザの操作には、拒否した場合でも、状態から決めた次の画面か、発行の完了の要求か、リクエストの結果を返すと決めた。画面に渡すのは、表示に必要な値だけにする。次の画面の操作を受け付けられるアカウントで実行すると、必要な操作が後の段階に進むか、完了か失敗になる。例外は、登録できるアカウントが残っていない prompt=create である。モデル検査で選べるアカウントは2個以下のため、すべてが登録済みの状態に到達する。この状態では、登録の画面から先へ進めず、利用者は操作を取り消すことになる。別のタブの操作や応答が割り込み続ける場合に、認可が必ず完了することまでは保証しない。
+- 根拠にする制約:
+  - session/response/login-suggested 必須のアカウントが無ければ、ログイン済みが1つのときはそのアカウントを候補とし、ほかは指定しない
+  - session/response/next-step 操作待ちなら、次に必要な操作の画面を返し、必要な操作が済んでいれば、発行の完了を求める
+  - session/response/screen-values 画面には、操作の種類ごとに、表示に必要な値だけを渡す
+- 根拠にする不変条件:
+  - session/invariant/authorization-response 開始元のブラウザへの応答は、操作待ちなら次に必要な操作の画面か発行の完了の要求である。リダイレクトの応答は、登録と一致した宛先に HTTP 303 で返し、発行者と、リクエストと同じ state と、コードかエラーの一方を持つ。返すコードは、そのリクエストに発行したものである。宛先を信頼できない失敗は、リダイレクトしない
+  - session/invariant/operation-progress 操作待ちのリクエストで、次に必要な操作を受け付けられるアカウントで実行すると、必要な操作は後の段階に進むか、完了か失敗になる。必要な操作が済んでいれば、発行を完了できる。登録できるアカウントが残っていない prompt=create は除く
+
+### saniwa/response/other-browser: 別のブラウザには、リクエストの状態を知らせない固定の画面を返す
+
+- 理由: リクエストの識別子を知る第三者に、リクエストの状態を知らせないためである。操作したブラウザがリクエストを開始したブラウザでなければ、状態を調べる前に、固定のエラー画面を返す。画面には、状態、アカウント、state、redirect_uri を含めない。存在しない識別子と同じ画面にするため、応答の内容からは、識別子の有無も区別できない。代わりに、Cookie を失った利用者にも、理由を示せない。
+- 根拠にする制約:
+  - session/response/same-browser リクエストの状態に応じた応答は、開始元のブラウザにだけ返し、ほかのブラウザには固定の画面を返す
+  - session/response/unknown-request 存在しないリクエストの識別子には、固定の画面を返す
+- 根拠にする不変条件:
+  - session/invariant/foreign-response-fixed 開始元と異なるブラウザと、存在しないリクエストの識別子には、リクエストの状態を含まない同じ固定の画面を返す
 
 ### saniwa/scope/openid-required: openid を含まない認可リクエストは、invalid_scope で拒否する
 
@@ -4596,8 +4666,10 @@
 - 理由: 対象アカウントの候補は、選択済みのアカウントがあればそれだけ、無ければ id_token_hint のアカウント、それも無ければログイン済みのアカウントとする。候補の優先順位を定める規定は、確認した節に見当たらないため、saniwa が決めた。
 - 関係する要求: oidc-core/id-token-hint/error-if-other-user、oidc-core/prompt-select-account/ask
 - 根拠にする制約:
+  - session/response/login-required-by-hint 選択済みが無く id_token_hint があれば、そのアカウントを必須とする
   - session/target/candidates-hint-before-logged-in 選択済みが無ければ、id_token_hint のアカウントをログイン済みのアカウントより先に候補にする
   - session/target/candidates-selected-first 選択済みのアカウントがあれば、それだけを候補にする
+  - session/target/selectable-hinted id_token_hint があれば、そのアカウントがログイン済みのときに限り、それだけを選択できる
 - 根拠にする不変条件:
   - なし
 

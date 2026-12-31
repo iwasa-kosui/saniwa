@@ -1,13 +1,26 @@
-import { int, none } from "../../src/dsl/core.ts";
+import { int, none, setLit } from "../../src/dsl/core.ts";
 import type { Expr, Module } from "../../src/ir/ir.ts";
+import { Ident, VariantName } from "../../src/ir/name.ts";
 import { rewriteExpr } from "../../src/ir/transform.ts";
 import { constantFalse, constantTrue, replaceCalls, rewriteFnBody } from "../../src/mutate/mutate.ts";
 import type { Mutation } from "../../src/mutate/mutate.ts";
 import { profileClaims } from "./claims.ts";
 import { supportedScopes } from "./parameters.ts";
-import { AuthorizationRedirect, AuthorizationResponse, AuthorizationResult, BrowserId, ClientState, ErrorCode, HeaderValue, Nonce, RedirectUri, ServerUri } from "./types.ts";
+import { AccountId, AuthorizationRedirect, AuthorizationResponse, AuthorizationResult, BrowserId, ClientState, ErrorCode, ErrorPage, HeaderValue, LoginTarget, Nonce, Operation, PageReason, RedirectUri, Refusal, Screen, ServerUri } from "./types.ts";
 
 const first = (args: readonly Expr[]): Expr => args[0] ?? constantFalse;
+
+const identOf = (text: string): Ident => {
+  const parsed = Ident.parse(text);
+  if (!parsed.ok) throw new Error(`名前として使えません: ${text}`);
+  return parsed.value;
+};
+
+const variantNameOf = (text: string): VariantName => {
+  const parsed = VariantName.parse(text);
+  if (!parsed.ok) throw new Error(`名前として使えません: ${text}`);
+  return parsed.value;
+};
 
 const stub = (name: string, target: string, summary: string, fn: string, replacement: (args: readonly Expr[]) => Expr): Mutation => ({
   name,
@@ -135,7 +148,7 @@ export const mutants: readonly Mutation[] = [
     target: "authorizationResponseBound",
     summary: "宛先を信頼できない失敗を、リダイレクトで返す",
     apply: (m) =>
-      rewriteFnBody(m, "authorizationResponse", (e) =>
+      rewriteFnBody(m, "failureResponse", (e) =>
         e.kind === "variant" && e.name === "ShowError"
           ? AuthorizationResponse.of(
               "Redirect",
@@ -230,6 +243,96 @@ export const mutants: readonly Mutation[] = [
     target: "foreignBrowserDenied",
     summary: "コードの発行の完了だけ、開始元のブラウザか照合しない",
     apply: (m) => rewriteFnBody(m, "completeRequest", (e) => (e.kind === "call" && e.fn === "originMatches" ? constantTrue : e)),
+  },
+  {
+    name: "answerForeignBrowser",
+    target: "foreignResponseFixed",
+    summary: "応答を決めるときに、開始元のブラウザか照合しない",
+    apply: (m) => rewriteFnBody(m, "authorizationResponse", (e) => (e.kind === "call" && e.fn === "originMatches" ? constantTrue : e)),
+  },
+  {
+    name: "refusalWithoutScreen",
+    target: "noStuckTab",
+    summary: "操作を拒否した後は、次の画面を返さず、固定の画面を返す",
+    apply: (m) =>
+      rewriteFnBody(m, "authorizationResponse", (e) => {
+        if (e.kind !== "variant" || e.name !== "Interact" || e.payload?.kind !== "record") return e;
+        const refusal = e.payload.fields.find((f) => f.name === "refusal");
+        return refusal === undefined
+          ? e
+          : {
+              kind: "if",
+              cond: { kind: "binary", op: "eq", left: refusal.value, right: none(Refusal).expr },
+              whenTrue: e,
+              whenFalse: AuthorizationResponse.of("ShowError", ErrorPage.make({ status: int(400), reason: PageReason.of("UnknownRequest") })).expr,
+            };
+      }),
+  },
+  {
+    name: "hideAccountChoices",
+    target: "authorizationResponseBound",
+    summary: "アカウントの選択の画面に、選べるアカウントを渡さない",
+    apply: (m) =>
+      rewriteFnBody(m, "interactionScreen", (e) =>
+        e.kind === "variant" && e.name === "SelectAccount" ? Screen.of("SelectAccount", setLit(AccountId)).expr : e),
+  },
+  {
+    name: "showLoginForCreate",
+    target: "authorizationResponseBound",
+    summary: "新規登録の代わりに、ログインの画面を返す",
+    apply: (m) =>
+      rewriteFnBody(m, "interactionScreen", (e) =>
+        e.kind === "variant" && e.name === "Create" ? Screen.of("Login", LoginTarget.of("AnyAccount")).expr : e),
+  },
+  {
+    name: "askCompletionEarly",
+    target: "authorizationResponseBound",
+    summary: "必要な操作が残っていても、発行の完了を求める",
+    apply: (m) =>
+      rewriteFnBody(m, "authorizationResponse", (e) =>
+        e.kind === "variant" && e.name === "Interact" ? AuthorizationResponse.of("Complete").expr : e),
+  },
+  {
+    name: "offerMismatchedAccounts",
+    target: "authorizationResponseBound",
+    summary: "選択の画面に、id_token_hint と異なるアカウントも出す",
+    apply: (m) =>
+      rewriteFnBody(m, "interactionScreen", (e) => (e.kind === "call" && e.fn === "selectableAccounts" ? e.args[1] ?? constantFalse : e)),
+  },
+  {
+    name: "suggestRequiredAccount",
+    target: "authorizationResponseBound",
+    summary: "必須のアカウントを、候補として渡す",
+    apply: (m) =>
+      rewriteFnBody(m, "loginTargetOf", (e) => (e.kind === "variant" && e.name === "Required" ? { ...e, name: variantNameOf("Suggested") } : e)),
+  },
+  {
+    name: "acceptOtherAccountConsent",
+    target: "authorizationResponseBound",
+    summary: "表示したアカウントと異なる対象の同意を受け付ける",
+    apply: (m) =>
+      rewriteFnBody(m, "giveConsent", (e) => (e.kind === "constraint" && e.constraint.id === "session/consent/displayed-account" ? constantFalse : e)),
+  },
+  changeField("forgetDoneOperations", "operationProgresses", "操作が済んだことを記録せず、同じ画面を繰り返す", "settle", "done", setLit(Operation).expr),
+  changeField("forgetSelectedAccount", "operationProgresses", "操作で決まったアカウントを記録せず、選択の画面を繰り返す", "settle", "selected", none(AccountId).expr),
+  {
+    name: "acceptForeignHintMismatch",
+    target: "foreignBrowserDenied",
+    summary: "id_token_hint と異なるアカウントのログインを、開始元でないブラウザからも受け付ける",
+    apply: (m) =>
+      rewriteFnBody(m, "loginAccount", (e) => {
+        if (e.kind !== "call" || e.fn !== "acceptOperation") return e;
+        const [req, actor, ...rest] = e.args;
+        if (req === undefined || actor === undefined) return e;
+        const fieldOfRequest = (name: string): Expr => ({ kind: "field", target: req, name: identOf(name) });
+        const starterWhenMismatched: Expr = {
+          kind: "if",
+          cond: { kind: "call", fn: identOf("hintMismatch"), args: [fieldOfRequest("idTokenHint"), { kind: "ref", name: identOf("account") }] },
+          whenTrue: fieldOfRequest("browser"),
+          whenFalse: actor,
+        };
+        return { ...e, args: [req, starterWhenMismatched, ...rest] };
+      }),
   },
   stub("denyStartingBrowser", "noStuckTab", "開始元のブラウザからの操作も拒否する", "originMatches", () => constantFalse),
   {

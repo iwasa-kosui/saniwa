@@ -813,14 +813,6 @@ pub struct ErrorPage {
 
 /// 秘密を含むので、順序とハッシュを持たない
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum AuthorizationResponse {
-    Interact(PendingState),
-    Redirect(AuthorizationRedirect),
-    ShowError(ErrorPage),
-}
-
-/// 秘密を含むので、順序とハッシュを持たない
-#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TokenParams {
     pub malformed: bool,
     pub grant_type: GrantTypeParam,
@@ -969,6 +961,55 @@ pub enum PageReason {
     UnknownClient,
     MismatchedRedirectUri,
     AlreadyCompleted,
+    UnknownRequest,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct ConsentScreen {
+    pub account: Option<AccountId>,
+    pub scopes: Set<ScopeToken>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum LoginTarget {
+    AnyAccount,
+    Suggested(AccountId),
+    Required(AccountId),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Screen {
+    Create,
+    SelectAccount(Set<AccountId>),
+    Login(LoginTarget),
+    Consent(ConsentScreen),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct InteractionPage {
+    pub client: ClientId,
+    pub screen: Screen,
+    pub refusal: Option<Refusal>,
+}
+
+/// 秘密を含むので、順序とハッシュを持たない
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum AuthorizationResponse {
+    Interact(InteractionPage),
+    Complete,
+    Redirect(AuthorizationRedirect),
+    ShowError(ErrorPage),
+}
+
+/// 秘密を含むので、順序とハッシュを持たない
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AuthorizationResponseInput {
+    pub request: Option<AuthRequest>,
+    pub actor: BrowserId,
+    pub context: Context,
+    pub now: Int,
+    pub issued: Option<AuthorizationCode>,
+    pub refusal: Option<Refusal>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -1100,6 +1141,7 @@ pub enum LoginActionOutcome {
 pub struct ConsentActionInput {
     pub rid: RequestId,
     pub actor: BrowserId,
+    pub account: AccountId,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -2126,6 +2168,21 @@ impl<E: Externs> Rules<E> {
         }
     }
 
+    /// ログイン済みのアカウントのうち、選んでも id_token_hint と矛盾しないものを返す
+    #[doc(alias = "selectableAccounts")]
+    pub fn selectable_accounts(&self, hint: &Option<AccountId>, logged_in: &Set<AccountId>) -> Set<AccountId> {
+        match hint {
+            Some(hinted) => {
+                // session/target/selectable-hinted: id_token_hint があれば、そのアカウントがログイン済みのときに限り、それだけを選択できる
+                if logged_in.contains(hinted) { Set::from([hinted.clone()]) } else { Set::new() }
+            }
+            None => {
+                // session/target/selectable-without-hint: id_token_hint が無ければ、ログイン済みのすべてのアカウントを選択できる
+                logged_in.clone()
+            }
+        }
+    }
+
     /// prompt=create が未実施か判定する
     #[doc(alias = "needsCreate")]
     pub fn needs_create(&self, prompts: &Set<Prompt>, done: &Set<Operation>) -> bool {
@@ -2140,12 +2197,12 @@ impl<E: Externs> Rules<E> {
         prompts: &Set<Prompt>,
         done: &Set<Operation>,
         pool: &Set<AccountId>,
-        logged_in: &Set<AccountId>,
+        selectable: &Set<AccountId>,
     ) -> bool {
-        // session/prompt-select-account/pending: prompt=select_account のリクエスト内の選択が未実施で、ログイン済みのアカウントがあるなら、選択を求める
+        // session/prompt-select-account/pending: prompt=select_account のリクエスト内の選択が未実施で、選択できるアカウントがあるなら、選択を求める
         (prompts.contains(&Prompt::SelectAccount)
             && !done.contains(&Operation::SelectAccount)
-            && logged_in.size() > Int::new(0))
+            && selectable.size() > Int::new(0))
             // session/prompt-select-account/ambiguous-target: 候補が複数で対象が決まらないなら、prompt が無くても選択を求める
             || pool.size() > Int::new(1)
     }
@@ -2322,7 +2379,7 @@ impl<E: Externs> Rules<E> {
             return Decision::NeedsOperation(Operation::Create);
         }
         // session/operation-order/select-account: create の次に select_account を判定する
-        if self.needs_select(&prompts, done, &pool, &logged_in) {
+        if self.needs_select(&prompts, done, &pool, &self.selectable_accounts(&req.id_token_hint, &logged_in)) {
             return Decision::NeedsOperation(Operation::SelectAccount);
         }
         // session/operation-order/login: select_account の次に login を判定する
@@ -2710,12 +2767,13 @@ impl<E: Externs> Rules<E> {
         }
     }
 
-    /// 対象アカウントが、クライアントが求めた scope のすべてに、このリクエスト内で同意する
+    /// 対象アカウントが、クライアントが求めた scope のすべてに、このリクエスト内で同意する。account には、同意画面に表示したアカウントを渡す
     #[doc(alias = "giveConsent")]
     pub fn give_consent(
         &self,
         req: &AuthRequest,
         actor: &BrowserId,
+        account: &AccountId,
         ctx: &Context,
         now: Int,
     ) -> Result<Advance, Refusal> {
@@ -2725,20 +2783,27 @@ impl<E: Externs> Rules<E> {
                 // session/consent/target-required: 対象アカウントが決まらないうちは、同意を受け付けない
                 match self.sole_candidate(&self.candidates(&req.id_token_hint, &pending.selected, &ctx.session.keys()))
                 {
-                    Some(account) => Ok(self.settle(
-                        req,
-                        &Context {
-                            consents: ctx.consents.union(&req.scopes.map(|scope| Consent {
-                                account: account.clone(),
-                                client: req.client.clone(),
-                                scope: scope.clone(),
-                            })),
-                            ..ctx.clone()
-                        },
-                        &account,
-                        &pending.done.union(&Set::from([Operation::Consent])),
-                        &pending.authenticated,
-                    )),
+                    Some(target) => {
+                        // session/consent/displayed-account: 同意画面に表示したアカウントが、現在の対象アカウントと異なれば、同意を受け付けない
+                        if target != *account {
+                            Err(Refusal::AccountMismatch)
+                        } else {
+                            Ok(self.settle(
+                                req,
+                                &Context {
+                                    consents: ctx.consents.union(&req.scopes.map(|scope| Consent {
+                                        account: target.clone(),
+                                        client: req.client.clone(),
+                                        scope: scope.clone(),
+                                    })),
+                                    ..ctx.clone()
+                                },
+                                &target,
+                                &pending.done.union(&Set::from([Operation::Consent])),
+                                &pending.authenticated,
+                            ))
+                        }
+                    }
                     None => Err(Refusal::NotNextOperation),
                 }
             }
@@ -3027,47 +3092,6 @@ impl<E: Externs> Rules<E> {
         }
     }
 
-    /// 認可リクエストの状態から、ブラウザに返す応答を決める。操作待ちなら、画面を出すことを求める。issued には、この操作で発行した認可コードを渡す
-    #[doc(alias = "authorizationResponse")]
-    pub fn authorization_response(
-        &self,
-        req: &AuthRequest,
-        issued: &Option<AuthorizationCode>,
-    ) -> AuthorizationResponse {
-        // session/http/authorization-response: 操作待ちなら画面を求め、コードを発行したか失敗したら、その結果をブラウザに返す
-        match &req.state {
-            RequestState::Pending(pending) => AuthorizationResponse::Interact(pending.clone()),
-            RequestState::Issued(code_id) => match issued {
-                Some(code) => {
-                    // session/http/issued-code: 返す認可コードは、このリクエストに発行したものに限る
-                    if self.code_id_of(code) == *code_id {
-                        AuthorizationResponse::Redirect(
-                            self.redirect_of(req, &AuthorizationResult::CodeIssued(code.clone())),
-                        )
-                    } else {
-                        AuthorizationResponse::ShowError(self.error_page(PageReason::AlreadyCompleted))
-                    }
-                }
-                None => {
-                    // session/http/already-completed: 発行した操作の応答でなければ、認可コードを返さず、完了したことを示す
-                    AuthorizationResponse::ShowError(self.error_page(PageReason::AlreadyCompleted))
-                }
-            },
-            RequestState::Failed(failure) => match failure {
-                Failure::Redirected(error) => {
-                    // session/http/redirect-error: 宛先を検証した後の失敗は、エラーをリダイレクトで返す
-                    AuthorizationResponse::Redirect(
-                        self.redirect_of(req, &AuthorizationResult::ErrorReturned(self.error_code_of(*error))),
-                    )
-                }
-                Failure::NotRedirected(reason) => {
-                    // session/http/no-redirect: 宛先を信頼できない失敗は、リダイレクトせずに返す
-                    AuthorizationResponse::ShowError(self.error_page(self.page_reason_of(*reason)))
-                }
-            },
-        }
-    }
-
     /// トークンリクエストのパラメーターとクライアントの認証を確かめ、コードの交換の入力にする
     #[doc(alias = "checkTokenRequest")]
     pub fn check_token_request(&self, params: &TokenParams) -> Result<TokenRequest, TokenError> {
@@ -3332,6 +3356,128 @@ impl<E: Externs> Rules<E> {
         lifetime.seconds() > Int::new(0) && lifetime.seconds() <= Int::new(3_600)
     }
 
+    /// ログインの画面に、認証できるアカウントが決まっていれば必須として、ログイン済みが1つなら候補として渡す
+    #[doc(alias = "loginTargetOf")]
+    pub fn login_target_of(
+        &self,
+        hint: &Option<AccountId>,
+        selected: &Option<AccountId>,
+        logged_in: &Set<AccountId>,
+    ) -> LoginTarget {
+        // session/response/login-required-by-selection: 選択済みのアカウントがあれば、そのアカウントを必須とする
+        match selected {
+            Some(chosen) => LoginTarget::Required(chosen.clone()),
+            None => {
+                // session/response/login-required-by-hint: 選択済みが無く id_token_hint があれば、そのアカウントを必須とする
+                match hint {
+                    Some(hinted) => LoginTarget::Required(hinted.clone()),
+                    None => {
+                        // session/response/login-suggested: 必須のアカウントが無ければ、ログイン済みが1つのときはそのアカウントを候補とし、ほかは指定しない
+                        match self.sole_candidate(logged_in) {
+                            Some(only) => LoginTarget::Suggested(only),
+                            None => LoginTarget::AnyAccount,
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// 次に必要な操作の画面に、表示に必要な値だけを渡す
+    #[doc(alias = "interactionScreen")]
+    pub fn interaction_screen(
+        &self,
+        operation: Operation,
+        req: &AuthRequest,
+        pending: &PendingState,
+        ctx: &Context,
+    ) -> Screen {
+        // session/response/screen-values: 画面には、操作の種類ごとに、表示に必要な値だけを渡す
+        match operation {
+            Operation::Create => Screen::Create,
+            Operation::SelectAccount => {
+                Screen::SelectAccount(self.selectable_accounts(&req.id_token_hint, &ctx.session.keys()))
+            }
+            Operation::Login => {
+                Screen::Login(self.login_target_of(&req.id_token_hint, &pending.selected, &ctx.session.keys()))
+            }
+            Operation::Consent => Screen::Consent(ConsentScreen {
+                account: self.sole_candidate(&self.candidates(
+                    &req.id_token_hint,
+                    &pending.selected,
+                    &ctx.session.keys(),
+                )),
+                scopes: req.scopes.clone(),
+            }),
+        }
+    }
+
+    /// 失敗したリクエストの応答を決める
+    #[doc(alias = "failureResponse")]
+    pub fn failure_response(&self, req: &AuthRequest, failure: &Failure) -> AuthorizationResponse {
+        match failure {
+            Failure::Redirected(error) => {
+                // session/http/redirect-error: 宛先を検証した後の失敗は、エラーをリダイレクトで返す
+                AuthorizationResponse::Redirect(
+                    self.redirect_of(req, &AuthorizationResult::ErrorReturned(self.error_code_of(*error))),
+                )
+            }
+            Failure::NotRedirected(reason) => {
+                // session/http/no-redirect: 宛先を信頼できない失敗は、リダイレクトせずに返す
+                AuthorizationResponse::ShowError(self.error_page(self.page_reason_of(*reason)))
+            }
+        }
+    }
+
+    /// 認可リクエストの状態と、操作したブラウザから、ブラウザに返す応答を決める。request には、識別子に対応するリクエストが無ければ None を渡す。issued には、この操作で発行した認可コードを渡し、refusal には、この操作を拒否した理由を渡す
+    #[doc(alias = "authorizationResponse")]
+    pub fn authorization_response(&self, input: &AuthorizationResponseInput) -> AuthorizationResponse {
+        match &input.request {
+            Some(req) => {
+                // session/response/same-browser: リクエストの状態に応じた応答は、開始元のブラウザにだけ返し、ほかのブラウザには固定の画面を返す
+                if self.origin_matches(&input.actor, req) {
+                    // session/http/authorization-response: 操作待ちなら次の手順を求め、コードを発行したか失敗したら、その結果をブラウザに返す
+                    match &req.state {
+                        RequestState::Pending(pending) => {
+                            // session/response/next-step: 操作待ちなら、次に必要な操作の画面を返し、必要な操作が済んでいれば、発行の完了を求める
+                            match self.next_operation(req, pending, &input.context, input.now) {
+                                Decision::NeedsOperation(needed) => AuthorizationResponse::Interact(InteractionPage {
+                                    client: req.client.clone(),
+                                    screen: self.interaction_screen(needed, req, pending, &input.context),
+                                    refusal: input.refusal,
+                                }),
+                                Decision::Ready(_) => AuthorizationResponse::Complete,
+                            }
+                        }
+                        RequestState::Issued(code_id) => match &input.issued {
+                            Some(code) => {
+                                // session/http/issued-code: 返す認可コードは、このリクエストに発行したものに限る
+                                if self.code_id_of(code) == *code_id {
+                                    AuthorizationResponse::Redirect(
+                                        self.redirect_of(req, &AuthorizationResult::CodeIssued(code.clone())),
+                                    )
+                                } else {
+                                    AuthorizationResponse::ShowError(self.error_page(PageReason::AlreadyCompleted))
+                                }
+                            }
+                            None => {
+                                // session/http/already-completed: 発行した操作の応答でなければ、認可コードを返さず、完了したことを示す
+                                AuthorizationResponse::ShowError(self.error_page(PageReason::AlreadyCompleted))
+                            }
+                        },
+                        RequestState::Failed(failure) => self.failure_response(req, failure),
+                    }
+                } else {
+                    AuthorizationResponse::ShowError(self.error_page(PageReason::UnknownRequest))
+                }
+            }
+            None => {
+                // session/response/unknown-request: 存在しないリクエストの識別子には、固定の画面を返す
+                AuthorizationResponse::ShowError(self.error_page(PageReason::UnknownRequest))
+            }
+        }
+    }
+
     /// 利用者のブラウザが認可リクエストを開始する。不正な client_id、redirect_uri、prompt を含む
     #[doc(alias = "startRequestAction")]
     pub fn start_request_action(
@@ -3464,7 +3610,7 @@ impl<E: Externs> Rules<E> {
             },
             consents: state.consents.clone(),
         };
-        match self.give_consent(req, &params.actor, &ctx, state.clock) {
+        match self.give_consent(req, &params.actor, &params.account, &ctx, state.clock) {
             Ok(advance) => ConsentActionOutcome::Applied(SessionState {
                 requests: state.requests.put(params.rid.clone(), advance.request),
                 sessions: state.sessions.put(req.browser.clone(), advance.context.session),

@@ -5,24 +5,40 @@ import { afterAll, describe, expect, it } from "vitest";
 import { browser, tabIds, TabState } from "../models/session/browser.ts";
 import { multipleTabs } from "../models/session/decisions.ts";
 import { sessionModule } from "../models/session/index.ts";
-import { Refusal } from "../models/session/types.ts";
+import { PageReason, Refusal } from "../models/session/types.ts";
 import { runQuint, verdictOf } from "../src/cli/quint.ts";
 import type { Verdict } from "../src/cli/quint.ts";
-import { byDecision, invariant } from "../src/dsl/core.ts";
+import { arm, bool, byDecision, invariant, matchSum, some } from "../src/dsl/core.ts";
 import type { InvariantDef, ScopeDef } from "../src/ir/ir.ts";
 import { generateScopeQuints } from "../src/pipeline.ts";
 
 const directory = fs.mkdtempSync(path.join(os.tmpdir(), "saniwa-browser-tabs-"));
 afterAll(() => fs.rmSync(directory, { recursive: true, force: true }));
 
-const neverStuckBy = (reason: "WrongBrowser" | "NotNextOperation"): InvariantDef =>
-  invariant(
-    `neverStuckBy${reason}`,
-    { id: `test/never-stuck-by/${reason === "WrongBrowser" ? "wrong-browser" : "not-next-operation"}`, title: reason, basis: [byDecision(multipleTabs)] },
-    tabIds.forall("tab", (tab) => browser.own.tabs.at(tab).neq(TabState.of("Stuck", Refusal.of(reason)))),
-  );
+const probe = (name: string, id: string, formula: Parameters<typeof invariant>[2]): InvariantDef =>
+  invariant(name, { id, title: name, basis: [byDecision(multipleTabs)] }, formula);
 
-const probes = [neverStuckBy("WrongBrowser"), neverStuckBy("NotNextOperation")];
+const neverShownRefusal = probe(
+  "neverShownNotNextOperation",
+  "test/never-shown/not-next-operation",
+  tabIds.forall("tab", (tab) =>
+    matchSum(browser.own.tabs.at(tab), {
+      Unopened: () => bool(true),
+      Awaiting: () => bool(true),
+      Showing: arm("shown", (shown) => shown.get("page").get("refusal").neq(some(Refusal.of("NotNextOperation")))),
+      Completing: () => bool(true),
+      Completed: () => bool(true),
+      Stuck: () => bool(true),
+    })),
+);
+
+const neverStuckByUnknownRequest = probe(
+  "neverStuckByUnknownRequest",
+  "test/never-stuck-by/unknown-request",
+  tabIds.forall("tab", (tab) => browser.own.tabs.at(tab).neq(TabState.of("Stuck", PageReason.of("UnknownRequest")))),
+);
+
+const probes = [neverShownRefusal, neverStuckByUnknownRequest];
 
 const scopeOf = (name: string): ScopeDef => {
   const scope = sessionModule.scopes.find((s) => s.name === name);
@@ -47,12 +63,12 @@ const verdict = async (scopeName: string, invariantName: string): Promise<Verdic
 
 describe("2つのタブを使うブラウザ", () => {
   it.each([
-    ["tabsSharingCookie", "noStuckTab", "violated"],
-    ["tabsSharingCookie", "neverStuckByNotNextOperation", "violated"],
-    ["tabsSharingCookie", "neverStuckByWrongBrowser", "holds"],
+    ["tabsSharingCookie", "noStuckTab", "holds"],
+    ["tabsSharingCookie", "neverShownNotNextOperation", "violated"],
+    ["tabsSharingCookie", "neverStuckByUnknownRequest", "holds"],
     ["tabsWithoutCookie", "noStuckTab", "violated"],
-    ["tabsWithoutCookie", "neverStuckByWrongBrowser", "violated"],
-    ["tabsWithoutCookie", "neverStuckByNotNextOperation", "holds"],
+    ["tabsWithoutCookie", "neverStuckByUnknownRequest", "violated"],
+    ["tabsWithoutCookie", "neverShownNotNextOperation", "holds"],
     ["tabsControl", "noStuckTab", "holds"],
   ] as const)("検査範囲 %s の %s は %s", { timeout: 120_000 }, async (scope, name, expected) => {
     expect(await verdict(scope, name)).toBe(expected);

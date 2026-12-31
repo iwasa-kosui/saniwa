@@ -721,6 +721,22 @@ func (p *Provider) SoleCandidate(pool value.Set[AccountId]) value.Option[Account
 	return value.None[AccountId]()
 }
 
+// SelectableAccounts: ログイン済みのアカウントのうち、選んでも id_token_hint と矛盾しないものを返す
+func (p *Provider) SelectableAccounts(
+	hint value.Option[AccountId],
+	loggedIn value.Set[AccountId],
+) value.Set[AccountId] {
+	if hinted, ok := hint.Get(); ok {
+		// session/target/selectable-hinted: id_token_hint があれば、そのアカウントがログイン済みのときに限り、それだけを選択できる
+		if loggedIn.Has(hinted) {
+			return value.SetOf(hinted)
+		}
+		return value.SetOf[AccountId]()
+	}
+	// session/target/selectable-without-hint: id_token_hint が無ければ、ログイン済みのすべてのアカウントを選択できる
+	return loggedIn
+}
+
 // NeedsCreate: prompt=create が未実施か判定する
 func (p *Provider) NeedsCreate(prompts value.Set[Prompt], done value.Set[Operation]) bool {
 	// session/prompt-create/pending: prompt=create のリクエスト内の登録が未実施なら、登録を求める
@@ -732,11 +748,11 @@ func (p *Provider) NeedsSelect(
 	prompts value.Set[Prompt],
 	done value.Set[Operation],
 	pool value.Set[AccountId],
-	loggedIn value.Set[AccountId],
+	selectable value.Set[AccountId],
 ) bool {
 	return /* session/prompt-select-account/pending */ (prompts.Has(PromptSelectAccount) &&
 		!done.Has(OperationSelectAccount) &&
-		loggedIn.Size().Greater(value.IntOf(0))) ||
+		selectable.Size().Greater(value.IntOf(0))) ||
 		/* session/prompt-select-account/ambiguous-target */ pool.Size().Greater(value.IntOf(1))
 }
 
@@ -869,7 +885,7 @@ func (p *Provider) NextOperation(req AuthRequest, pending PendingState, ctx Cont
 		return DecisionNeedsOperation{OperationCreate}
 	}
 	// session/operation-order/select-account: create の次に select_account を判定する
-	if p.NeedsSelect(prompts, done, pool, loggedIn) {
+	if p.NeedsSelect(prompts, done, pool, p.SelectableAccounts(req.IdTokenHint, loggedIn)) {
 		return DecisionNeedsOperation{OperationSelectAccount}
 	}
 	// session/operation-order/login: select_account の次に login を判定する
@@ -1239,10 +1255,11 @@ func (p *Provider) LoginAccount(
 	)
 }
 
-// GiveConsent: 対象アカウントが、クライアントが求めた scope のすべてに、このリクエスト内で同意する
+// GiveConsent: 対象アカウントが、クライアントが求めた scope のすべてに、このリクエスト内で同意する。account には、同意画面に表示したアカウントを渡す
 func (p *Provider) GiveConsent(
 	req AuthRequest,
 	actor BrowserId,
+	account AccountId,
 	ctx Context,
 	now value.Int,
 ) value.Result[Advance, Refusal] {
@@ -1251,18 +1268,22 @@ func (p *Provider) GiveConsent(
 		return value.Err[Advance](refusal)
 	}
 	// session/consent/target-required: 対象アカウントが決まらないうちは、同意を受け付けない
-	if account, ok := p.SoleCandidate(p.Candidates(req.IdTokenHint, pending.Selected, ctx.Session.Keys())).Get(); ok {
+	if target, ok := p.SoleCandidate(p.Candidates(req.IdTokenHint, pending.Selected, ctx.Session.Keys())).Get(); ok {
+		// session/consent/displayed-account: 同意画面に表示したアカウントが、現在の対象アカウントと異なれば、同意を受け付けない
+		if !value.Equal(target, account) {
+			return value.Err[Advance](RefusalAccountMismatch)
+		}
 		return value.Ok[Refusal](
 			p.Settle(
 				req,
 				ctx.WithConsents(
 					ctx.Consents.Union(
 						value.MapSet(req.Scopes, func(scope ScopeToken) Consent {
-							return Consent{Account: account, Client: req.Client, Scope: scope}
+							return Consent{Account: target, Client: req.Client, Scope: scope}
 						}),
 					),
 				),
-				account,
+				target,
 				pending.Done.Union(value.SetOf(OperationConsent)),
 				pending.Authenticated,
 			),
@@ -1552,48 +1573,6 @@ func (p *Provider) PageReasonOf(reason NoRedirectReason) PageReason {
 	}
 }
 
-// AuthorizationResponse: 認可リクエストの状態から、ブラウザに返す応答を決める。操作待ちなら、画面を出すことを求める。issued には、この操作で発行した認可コードを渡す
-func (p *Provider) AuthorizationResponse(
-	req AuthRequest,
-	issued value.Option[AuthorizationCode],
-) AuthorizationResponse {
-	// session/http/authorization-response: 操作待ちなら画面を求め、コードを発行したか失敗したら、その結果をブラウザに返す
-	switch state := req.State.(type) {
-	case RequestStatePending:
-		pending := state.Value
-		return AuthorizationResponseInteract{pending}
-	case RequestStateIssued:
-		codeId := state.Value
-		if code, ok := issued.Get(); ok {
-			// session/http/issued-code: 返す認可コードは、このリクエストに発行したものに限る
-			if value.Equal(p.CodeIdOf(code), codeId) {
-				return AuthorizationResponseRedirect{p.RedirectOf(req, AuthorizationResultCodeIssued{code})}
-			}
-			return AuthorizationResponseShowError{p.ErrorPage(PageReasonAlreadyCompleted)}
-		}
-		// session/http/already-completed: 発行した操作の応答でなければ、認可コードを返さず、完了したことを示す
-		return AuthorizationResponseShowError{p.ErrorPage(PageReasonAlreadyCompleted)}
-	case RequestStateFailed:
-		failure := state.Value
-		switch failure2 := failure.(type) {
-		case FailureRedirected:
-			error2 := failure2.Value
-			// session/http/redirect-error: 宛先を検証した後の失敗は、エラーをリダイレクトで返す
-			return AuthorizationResponseRedirect{
-				p.RedirectOf(req, AuthorizationResultErrorReturned{p.ErrorCodeOf(error2)}),
-			}
-		case FailureNotRedirected:
-			reason := failure2.Value
-			// session/http/no-redirect: 宛先を信頼できない失敗は、リダイレクトせずに返す
-			return AuthorizationResponseShowError{p.ErrorPage(p.PageReasonOf(reason))}
-		default:
-			panic(value.Unexpected(failure2))
-		}
-	default:
-		panic(value.Unexpected(state))
-	}
-}
-
 // CheckTokenRequest: トークンリクエストのパラメーターとクライアントの認証を確かめ、コードの交換の入力にする
 func (p *Provider) CheckTokenRequest(params TokenParams) value.Result[TokenRequest, TokenError] {
 	// session/token-request/malformed: 形式の誤り、パラメーターの重複、2つ以上の認証の方法は、invalid_request の失敗にする
@@ -1862,6 +1841,114 @@ func (p *Provider) AccessTokenLifetimeAllowed(lifetime Duration) bool {
 	return lifetime.Seconds().Greater(value.IntOf(0)) && lifetime.Seconds().LessOrEqual(value.IntOf(3600))
 }
 
+// LoginTargetOf: ログインの画面に、認証できるアカウントが決まっていれば必須として、ログイン済みが1つなら候補として渡す
+func (p *Provider) LoginTargetOf(
+	hint value.Option[AccountId],
+	selected value.Option[AccountId],
+	loggedIn value.Set[AccountId],
+) LoginTarget {
+	// session/response/login-required-by-selection: 選択済みのアカウントがあれば、そのアカウントを必須とする
+	if chosen, ok := selected.Get(); ok {
+		return LoginTargetRequired{chosen}
+	}
+	// session/response/login-required-by-hint: 選択済みが無く id_token_hint があれば、そのアカウントを必須とする
+	if hinted, ok := hint.Get(); ok {
+		return LoginTargetRequired{hinted}
+	}
+	// session/response/login-suggested: 必須のアカウントが無ければ、ログイン済みが1つのときはそのアカウントを候補とし、ほかは指定しない
+	if only, ok := p.SoleCandidate(loggedIn).Get(); ok {
+		return LoginTargetSuggested{only}
+	}
+	return LoginTargetAnyAccount{}
+}
+
+// InteractionScreen: 次に必要な操作の画面に、表示に必要な値だけを渡す
+func (p *Provider) InteractionScreen(operation Operation, req AuthRequest, pending PendingState, ctx Context) Screen {
+	// session/response/screen-values: 画面には、操作の種類ごとに、表示に必要な値だけを渡す
+	switch operation2 := operation; operation2 {
+	case OperationCreate:
+		return ScreenCreate{}
+	case OperationSelectAccount:
+		return ScreenSelectAccount{p.SelectableAccounts(req.IdTokenHint, ctx.Session.Keys())}
+	case OperationLogin:
+		return ScreenLogin{p.LoginTargetOf(req.IdTokenHint, pending.Selected, ctx.Session.Keys())}
+	case OperationConsent:
+		return ScreenConsent{
+			ConsentScreen{
+				Account: p.SoleCandidate(p.Candidates(req.IdTokenHint, pending.Selected, ctx.Session.Keys())),
+				Scopes:  req.Scopes,
+			},
+		}
+	default:
+		panic(value.Unexpected(operation2))
+	}
+}
+
+// FailureResponse: 失敗したリクエストの応答を決める
+func (p *Provider) FailureResponse(req AuthRequest, failure Failure) AuthorizationResponse {
+	switch failure2 := failure.(type) {
+	case FailureRedirected:
+		error2 := failure2.Value
+		// session/http/redirect-error: 宛先を検証した後の失敗は、エラーをリダイレクトで返す
+		return AuthorizationResponseRedirect{p.RedirectOf(req, AuthorizationResultErrorReturned{p.ErrorCodeOf(error2)})}
+	case FailureNotRedirected:
+		reason := failure2.Value
+		// session/http/no-redirect: 宛先を信頼できない失敗は、リダイレクトせずに返す
+		return AuthorizationResponseShowError{p.ErrorPage(p.PageReasonOf(reason))}
+	default:
+		panic(value.Unexpected(failure2))
+	}
+}
+
+// AuthorizationResponse: 認可リクエストの状態と、操作したブラウザから、ブラウザに返す応答を決める。request には、識別子に対応するリクエストが無ければ None を渡す。issued には、この操作で発行した認可コードを渡し、refusal には、この操作を拒否した理由を渡す
+func (p *Provider) AuthorizationResponse(input AuthorizationResponseInput) AuthorizationResponse {
+	if req, ok := input.Request.Get(); ok {
+		// session/response/same-browser: リクエストの状態に応じた応答は、開始元のブラウザにだけ返し、ほかのブラウザには固定の画面を返す
+		if p.OriginMatches(input.Actor, req) {
+			// session/http/authorization-response: 操作待ちなら次の手順を求め、コードを発行したか失敗したら、その結果をブラウザに返す
+			switch state := req.State.(type) {
+			case RequestStatePending:
+				pending := state.Value
+				// session/response/next-step: 操作待ちなら、次に必要な操作の画面を返し、必要な操作が済んでいれば、発行の完了を求める
+				switch decision := p.NextOperation(req, pending, input.Context, input.Now).(type) {
+				case DecisionNeedsOperation:
+					needed := decision.Value
+					return AuthorizationResponseInteract{
+						InteractionPage{
+							Client:  req.Client,
+							Screen:  p.InteractionScreen(needed, req, pending, input.Context),
+							Refusal: input.Refusal,
+						},
+					}
+				case DecisionReady:
+					return AuthorizationResponseComplete{}
+				default:
+					panic(value.Unexpected(decision))
+				}
+			case RequestStateIssued:
+				codeId := state.Value
+				if code, ok := input.Issued.Get(); ok {
+					// session/http/issued-code: 返す認可コードは、このリクエストに発行したものに限る
+					if value.Equal(p.CodeIdOf(code), codeId) {
+						return AuthorizationResponseRedirect{p.RedirectOf(req, AuthorizationResultCodeIssued{code})}
+					}
+					return AuthorizationResponseShowError{p.ErrorPage(PageReasonAlreadyCompleted)}
+				}
+				// session/http/already-completed: 発行した操作の応答でなければ、認可コードを返さず、完了したことを示す
+				return AuthorizationResponseShowError{p.ErrorPage(PageReasonAlreadyCompleted)}
+			case RequestStateFailed:
+				failure := state.Value
+				return p.FailureResponse(req, failure)
+			default:
+				panic(value.Unexpected(state))
+			}
+		}
+		return AuthorizationResponseShowError{p.ErrorPage(PageReasonUnknownRequest)}
+	}
+	// session/response/unknown-request: 存在しないリクエストの識別子には、固定の画面を返す
+	return AuthorizationResponseShowError{p.ErrorPage(PageReasonUnknownRequest)}
+}
+
 // StartRequestAction: 利用者のブラウザが認可リクエストを開始する。不正な client_id、redirect_uri、prompt を含む
 func (p *Provider) StartRequestAction(state SessionState, params StartRequestActionInput) StartRequestActionOutcome {
 	value.MustBeSet(params)
@@ -1983,7 +2070,7 @@ func (p *Provider) ConsentAction(state SessionState, params ConsentActionInput) 
 		}(),
 		Consents: state.Consents,
 	}
-	advance, error2, ok := p.GiveConsent(req, params.Actor, ctx, state.Clock).Get()
+	advance, error2, ok := p.GiveConsent(req, params.Actor, params.Account, ctx, state.Clock).Get()
 	if !ok {
 		return ConsentActionOutcomeRefused{error2}
 	}
