@@ -208,6 +208,10 @@ describe("応答の宣言", () => {
     ["mapLit に無いキー", (id) => Page.of("Shown", mapLit(ItemId, intT, [[ItemId.lit("i2"), int(1)]]).at(id)), "mapLit(i2: 1).at(id)"],
     ["キーが分からない Map を mapBy で写した Map", (id) => Page.of("Shown", items.keys().mapBy("other", (other) => items.at(other)).at(id)),
       "items.keys().mapBy(other, items.at(other)).at(id)"],
+    ["入力のキーと定数のキーを持つ mapLit", (id) => Page.of("Shown", mapLit(ItemId, intT, [[id, int(1)], [ItemId.lit("i2"), int(2)]]).at(id)),
+      "mapLit(id: 1, i2: 2).at(id)"],
+    ["同じ定数のキーを2つ持つ mapLit", () => Page.of("Shown", mapLit(ItemId, intT, [[ItemId.lit("i2"), int(1)], [ItemId.lit("i2"), int(2)]]).at(ItemId.lit("i2"))),
+      "mapLit(i2: 1, i2: 2).at(i2)"],
   ])("%sで、キーを確かめずに状態の Map を引くと失敗する", (_label, response, lookup) => {
     expect(reasonsOf(moduleOf(answering(response)))).toContain(`アクション touch: 応答の式が、キーの存在を確かめずに ${lookup} を引いています`);
   });
@@ -226,6 +230,8 @@ describe("応答の宣言", () => {
     ["mapPut で同じキーを加えた直後", (id) => Page.of("Shown", items.put(id, int(1)).at(id))],
     ["mapPut で別のキーを加えた、元の Map にキーがある位置", (id) => ifElse(items.has(id), Page.of("Shown", items.put(ItemId.lit("i2"), int(1)).at(id)), missing)],
     ["mapLit にあるキー", () => Page.of("Shown", mapLit(ItemId, intT, [[ItemId.lit("i2"), int(1)]]).at(ItemId.lit("i2")))],
+    ["項目が1つの mapLit にある入力のキー", (id) => Page.of("Shown", mapLit(ItemId, intT, [[id, int(1)]]).at(id))],
+    ["異なる定数のキーだけの mapLit にあるキー", () => Page.of("Shown", mapLit(ItemId, intT, [[ItemId.lit("i2"), int(1)], [ItemId.lit("i3"), int(2)]]).at(ItemId.lit("i3")))],
   ])("%sで状態の Map を引く応答は、キーが無くても評価に成功する", (_label, response) => {
     const r = lowerActions(moduleOf(answering(response)), { environment: [] });
     if (!r.ok) throw new Error(JSON.stringify(r.error));

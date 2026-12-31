@@ -1,4 +1,4 @@
-import type { ActionDef, ActionStep, Expr, FnDef, MatchBranch, Module, Param, TypeDecl } from "../../ir/ir.ts";
+import type { ActionDef, ActionStep, Expr, FnDef, MapEntry, MatchBranch, Module, Param, TypeDecl } from "../../ir/ir.ts";
 import { Ty } from "../../ir/ir.ts";
 import { Ident, TypeName, VariantName } from "../../ir/name.ts";
 import { walkScopedExpr } from "../../ir/scoped.ts";
@@ -126,13 +126,32 @@ const presentWhen = (cond: Expr, holds: boolean): readonly PresentKey[] => {
   }
 };
 
+const isConstant = (e: Expr): boolean => {
+  switch (e.kind) {
+    case "bool":
+    case "int":
+    case "idLit":
+    case "enumLit":
+    case "strLit":
+    case "durationLit":
+      return true;
+    case "variant":
+      return e.payload === undefined;
+    default:
+      return false;
+  }
+};
+
+const hasDistinctKeys = (entries: readonly MapEntry[]): boolean =>
+  entries.length === 1 || (entries.every((x) => isConstant(x.key)) && new Set(entries.map((x) => JSON.stringify(x.key))).size === entries.length);
+
 const presentIn = (map: Expr, key: Expr, present: readonly PresentKey[]): boolean => {
   if (present.some((p) => same(p.map, map) && same(p.key, key))) return true;
   switch (map.kind) {
     case "mapPut":
       return same(map.key, key) || presentIn(map.map, key, present);
     case "mapLit":
-      return map.entries.some((x) => same(x.key, key));
+      return hasDistinctKeys(map.entries) && map.entries.some((x) => same(x.key, key));
     case "mapBy":
       return map.set.kind === "mapKeys" && presentIn(map.set.map, key, present);
     default:
