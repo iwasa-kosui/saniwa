@@ -1860,16 +1860,15 @@ public final class SessionProvider {
     };
   }
 
-  /** 認可リクエストの開始の応答に含める、リクエストの Cookie の値を決める */
-  public Option<RequestSecret> requestCookieOf(Option<AuthRequest> request, RequestSecret secret, boolean applied) {
+  /** 認可リクエストの開始の応答に含める、リクエストの Cookie の値を決める。リクエストが操作待ちで、値のダイジェストが記録した値と一致すれば、開始を呼び直したときも値を返す */
+  public Option<RequestSecret> requestCookieOf(Option<AuthRequest> request, RequestSecret secret) {
     Valid.all(request, secret);
     return switch (request) {
-      case Option.Some(var req) -> (/* session/response/request-cookie-applied */ applied
-        && /* session/response/request-cookie-pending */ (switch (req.state()) {
-          case RequestState.Pending(var ignored) -> true;
-          case RequestState.Issued(var ignored) -> false;
-          case RequestState.Failed(var ignored) -> false;
-        })
+      case Option.Some(var req) -> (/* session/response/request-cookie-pending */ (switch (req.state()) {
+        case RequestState.Pending(var ignored) -> true;
+        case RequestState.Issued(var ignored) -> false;
+        case RequestState.Failed(var ignored) -> false;
+      })
         && /* session/response/request-cookie-match */ originMatches(Option.some(requestBindingOf(secret)), req))
         ? Option.some(secret)
         : Option.none();
@@ -1878,22 +1877,21 @@ public final class SessionProvider {
     };
   }
 
-  /** 認可リクエストの開始の応答を決める。secret には、この開始のために作ったリクエストの Cookie の値を渡し、applied には、開始が状態に反映されたかを渡す。requestCookie が Some のときだけ、組み込むアプリケーションはその値を Cookie に保存させる */
+  /** 認可リクエストの開始の応答を決める。secret には、この開始のために作ったリクエストの Cookie の値を渡し、開始を呼び直すときは同じ値を渡す。requestCookie が Some のときだけ、組み込むアプリケーションはその値を Cookie に保存させる */
   public StartResponse startResponse(
     Option<AuthRequest> request,
     RequestSecret secret,
     Context context,
     long now,
     Option<AuthorizationCode> issued,
-    Option<Refusal> refusal,
-    boolean applied
+    Option<Refusal> refusal
   ) {
     Valid.all(request, secret, context, now, issued, refusal);
     return new StartResponse(
       authorizationResponse(
         new AuthorizationResponseInput(request, Option.some(requestBindingOf(secret)), context, now, issued, refusal)
       ),
-      requestCookieOf(request, secret, applied)
+      requestCookieOf(request, secret)
     );
   }
 
@@ -1915,8 +1913,7 @@ public final class SessionProvider {
       ),
       state.clock(),
       applied ? Option.some(params.authorizationCode()) : Option.none(),
-      refusal,
-      applied
+      refusal
     );
   }
 

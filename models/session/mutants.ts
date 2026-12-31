@@ -246,17 +246,17 @@ export const mutants: readonly Mutation[] = [
   stub("acceptOlderLogin", "authTimeCoversRequestLogin", "リクエスト内の認証より古いログインでも、認証を求めない", "requestLoginOutdated", () => constantFalse),
   {
     name: "hideRequestCookie",
-    target: "requestCookieReturnedOnce",
+    target: "requestCookieMatchesRequest",
     summary: "開始の応答に、リクエストの Cookie の値を含めない",
     apply: (m) =>
       rewriteFnBody(m, "requestCookieOf", (e) => (e.kind === "some" && e.value.kind === "ref" && e.value.name === "secret" ? none(RequestSecret).expr : e)),
   },
   dropConstraint(
-    "returnCookieAfterCompletion", "requestCookieReturnedOnce", "完了か失敗したリクエストの開始の応答にも、Cookie の値を含める",
+    "returnCookieAfterCompletion", "requestCookieMatchesRequest", "完了か失敗したリクエストの開始の応答にも、Cookie の値を含める",
     "requestCookieOf", "session/response/request-cookie-pending",
   ),
   dropConstraint(
-    "returnUnmatchedCookie", "requestCookieReturnedOnce", "記録した値と一致しない Cookie の値も、開始の応答に含める",
+    "returnUnmatchedCookie", "requestCookieMatchesRequest", "記録した値と一致しない Cookie の値も、開始の応答に含める",
     "requestCookieOf", "session/response/request-cookie-match",
   ),
   {

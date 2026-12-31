@@ -35,7 +35,7 @@ module session {
   type ExchangeInput = { client: ClientId, credentials: ClientCredentials, redirectUri: RedirectUri, verifier: Option_CodeVerifier }
   type Decision = | Decision_NeedsOperation(Operation) | Decision_Ready(AccountId)
   type Authorization = | Authorization_Waiting(PendingState) | Authorization_Granted(Code) | Authorization_Rejected(Failure)
-  type Issuance = { request: RequestId, account: AccountId, code: CodeId }
+  type Issuance = { request: RequestId, browser: BrowserId, account: AccountId, code: CodeId }
   type ApplicationType = | ApplicationType_Web | ApplicationType_Native
   type UriError = | UriError_Unparseable | UriError_PercentEncodedHost | UriError_NotLowercase | UriError_TrailingDotHost | UriError_MissingHost
   type UriScheme = str
@@ -541,7 +541,7 @@ module session {
   }
   
   // コードの発行を検査用の履歴として記録する。発行時点のログインの認証時刻と、リクエスト内の認証の時刻も記録する
-  pure def issuanceOf(request: RequestId, actor: BrowserId, presented: Option_RequestBindingId, code: Code, codeId: CodeId, session: (AccountId -> int), now: int, authenticated: Option_Authentication): Issuance = { request: request, account: code.account, code: codeId }
+  pure def issuanceOf(request: RequestId, actor: BrowserId, presented: Option_RequestBindingId, code: Code, codeId: CodeId, session: (AccountId -> int), now: int, authenticated: Option_Authentication): Issuance = { request: request, browser: actor, account: code.account, code: codeId }
   
   // コードが使用済みか、状態から読み取る
   // 制約 session/code/used-state: 認可コードの使用済みは、コードの状態から読み取る
@@ -825,15 +825,15 @@ module session {
   //   出典: rfc9700/pkce/support RFC 9700 2.1.1 (MUST)
   //   出典: saniwa/attacker/model 設計判断
   //   出典: saniwa/settings/pkce-all-clients 設計判断
-  val injectionPrevented = clientLogins.forall(login => issuances.exists(issuance => ((((issuance.code == login.code) and (login.account == issuance.account)) and (submissions.get(login.session).client == submissions.get(issuance.request).client)) and ((submissions.get(login.session).browser == submissions.get(issuance.request).browser) or (submissions.get(login.session).codeChallenge == submissions.get(issuance.request).codeChallenge)))))
+  val injectionPrevented = clientLogins.forall(login => issuances.exists(issuance => ((((issuance.code == login.code) and (login.account == issuance.account)) and (submissions.get(login.session).client == submissions.get(issuance.request).client)) and ((submissions.get(login.session).browser == issuance.browser) or (submissions.get(login.session).codeChallenge == submissions.get(issuance.request).codeChallenge)))))
   
   val allInvariants = and {
     injectionPrevented,
   }
   
   // PKCE を使わない機密クライアントには、盗んだコードを攻撃者のセッションに注入できる。PKCE を公開クライアントだけに求める設定で残る危険である
-  val reachInjectionWithoutPkce = clientLogins.exists(login => (((submissions.get(login.session).browser == "b2") and issuances.exists(issuance => ((issuance.code == login.code) and (submissions.get(issuance.request).browser == "b1")))) and ((submissions.get(login.session).codeChallenge == Option_CodeChallenge_None) == true)))
+  val reachInjectionWithoutPkce = clientLogins.exists(login => (((submissions.get(login.session).browser == "b2") and issuances.exists(issuance => ((issuance.code == login.code) and (issuance.browser == "b1")))) and ((submissions.get(login.session).codeChallenge == Option_CodeChallenge_None) == true)))
   
   // 攻撃者が、自分のセッションの code_challenge を被害者の認可リクエストに使わせると、盗んだコードを自分のセッションに注入できる。RFC 9700 が PKCE の限界とする危険である
-  val reachInjectionWithChosenChallenge = clientLogins.exists(login => (((submissions.get(login.session).browser == "b2") and issuances.exists(issuance => ((issuance.code == login.code) and (submissions.get(issuance.request).browser == "b1")))) and ((submissions.get(login.session).codeChallenge == Option_CodeChallenge_None) == false)))
+  val reachInjectionWithChosenChallenge = clientLogins.exists(login => (((submissions.get(login.session).browser == "b2") and issuances.exists(issuance => ((issuance.code == login.code) and (issuance.browser == "b1")))) and ((submissions.get(login.session).codeChallenge == Option_CodeChallenge_None) == false)))
 }

@@ -265,7 +265,6 @@ export const startAuthorization = operation(
         clock,
         matchOption(started.get("code"), { Some: () => some(authorizationCode), None: () => none(AuthorizationCode) }),
         none(Refusal),
-        bool(true),
       ),
       (answered) =>
       reply(

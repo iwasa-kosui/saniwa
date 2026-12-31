@@ -12,14 +12,34 @@ import type { Module, ScopeDef } from "../src/ir/ir.ts";
 import { Ident } from "../src/ir/name.ts";
 import { CodeVerifier } from "../models/session/types.ts";
 import { generateScopeQuints } from "../src/pipeline.ts";
+import { actorOnlyReads, assignedVars } from "../src/scope/actor-only.ts";
 import { applyScope } from "../src/scope/apply.ts";
 import { auditScopes } from "../src/scope/audit.ts";
+import { isKnownViolated } from "../src/scope/known.ts";
 
 describe("検査範囲", () => {
   it("静的検査を通り、変異と不変条件の割り当てに漏れがない", () => {
     const r = check(sessionModule);
     expect(r.ok ? [] : r.error).toEqual([]);
     expect(auditScopes(sessionModule, mutants)).toEqual([]);
+  });
+
+  it("登場人物のアクションだけが変える状態変数を読む不変条件の変異は、その状態変数を変える検査範囲で判定する", () => {
+    const dependent = mutants.flatMap((x) => {
+      const vars = actorOnlyReads(x.apply(sessionModule), x.target);
+      return vars.length === 0 ? [] : [{ name: x.name, target: x.target, vars }];
+    });
+    expect(dependent.length).toBeGreaterThan(0);
+    for (const { name, target, vars } of dependent) {
+      const judging = sessionModule.scopes.filter(
+        (s) => s.mutants.some((n) => n === name) && s.invariants.some((n) => n === target) && !isKnownViolated([s], target),
+      );
+      const changing = judging.filter((s) => {
+        const assigned = assignedVars(applyScope(sessionModule, s).actions);
+        return vars.every((v) => assigned.has(v));
+      });
+      expect(changing.map((s) => s.name), name).not.toEqual([]);
+    }
   });
 
   it("検査範囲を適用しても、元のモジュールは変わらない", () => {

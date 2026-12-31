@@ -69,7 +69,8 @@ export const responseScenarioOf = (m: Module): readonly ResponseStep[] => {
   const completion = { rid: "r1", actor: "b1", presented, authorizationCode };
 
   step("開始すると、ログインの画面と、リクエストの Cookie の値を返す", "startRequestAction", start, { tag: "Applied", response: started(interact(login), some(requestSecret)) });
-  step("操作待ちのまま同じ開始をもう一度呼ぶと、リクエストの Cookie の値を返さない", "startRequestAction", start, { tag: "NotApplicable", response: started(interact(login)) });
+  step("操作待ちのまま同じ秘密の値で開始をもう一度呼ぶと、ログインの画面と、リクエストの Cookie の値を返す", "startRequestAction", start, { tag: "NotApplicable", response: started(interact(login), some(requestSecret)) });
+  step("異なる秘密の値で同じ識別子の開始を呼ぶと、Cookie の値を返さず、固定のエラー画面を返す", "startRequestAction", { ...start, requestSecret: silentSecret }, { tag: "NotApplicable", response: started(errorPage("UnknownRequest")) });
   step("リクエストの Cookie が無い操作には、固定のエラー画面を返す", "loginAction", { ...operation, actor: "b2", presented: none }, { tag: "Refused", error: "WrongBrowser", response: errorPage("UnknownRequest") });
   step("別のリクエストの Cookie を示す操作には、同じ固定のエラー画面を返す", "loginAction", { ...operation, presented: some(digestOf(silentSecret)) }, { tag: "Refused", error: "WrongBrowser", response: errorPage("UnknownRequest") });
   step("存在しないリクエストの識別子にも、同じ固定のエラー画面を返す", "loginAction", { ...operation, rid: "r9" }, { tag: "NotApplicable", response: errorPage("UnknownRequest") });

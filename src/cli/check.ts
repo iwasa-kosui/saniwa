@@ -7,6 +7,7 @@ import type { Module } from "../ir/ir.ts";
 import type { Mutation } from "../mutate/mutate.ts";
 import { describePipelineError, generateQuint, generateScopeQuints } from "../pipeline.ts";
 import { Result as Outcome } from "../result.ts";
+import { actorOnlyReads } from "../scope/actor-only.ts";
 import { isKnownViolated, knownViolatedIn } from "../scope/known.ts";
 import { checkOutDir, generatedDir, scopeFileName } from "./paths.ts";
 import { runQuint, verdictOf } from "./quint.ts";
@@ -301,6 +302,12 @@ export const runMutants = async (
       verdict = verdictOf(v);
       by = `quint verify 最大 ${options.steps} ステップ`;
       spent += v.milliseconds;
+    }
+    const unreachable = verdict === "holds" ? actorOnlyReads(mutated, mutant.target) : [];
+    if (unreachable.length > 0) {
+      say(`変異 ${mutant.name} (不変条件 ${mutant.target}): 未判定。不変条件が読む状態変数 ${unreachable.join("、")} は登場人物のアクションだけが変えるため、登場人物のアクションを除くモジュール全体の実行では、検出できないとは判定できません`);
+      unjudged += 1;
+      continue;
     }
     if (verdict !== "violated") undetected += 1;
     say(`変異 ${mutant.name} (不変条件 ${mutant.target}): ${label[verdict]} [${by}] (${(spent / 1000).toFixed(1)} 秒) ${mutant.summary}`);

@@ -3659,24 +3659,17 @@ impl<E: Externs> Rules<E> {
         }
     }
 
-    /// 認可リクエストの開始の応答に含める、リクエストの Cookie の値を決める
+    /// 認可リクエストの開始の応答に含める、リクエストの Cookie の値を決める。リクエストが操作待ちで、値のダイジェストが記録した値と一致すれば、開始を呼び直したときも値を返す
     #[doc(alias = "requestCookieOf")]
-    pub fn request_cookie_of(
-        &self,
-        request: &Option<AuthRequest>,
-        secret: &RequestSecret,
-        applied: bool,
-    ) -> Option<RequestSecret> {
+    pub fn request_cookie_of(&self, request: &Option<AuthRequest>, secret: &RequestSecret) -> Option<RequestSecret> {
         match request {
             Some(req) => {
-                // session/response/request-cookie-applied: リクエストの Cookie の値は、開始が状態に反映されたときだけ返す
-                if applied
-                    // session/response/request-cookie-pending: リクエストの Cookie の値は、開始したリクエストが操作待ちのときだけ返す
-                    && (match &req.state {
-                        RequestState::Pending(_) => true,
-                        RequestState::Issued(_) => false,
-                        RequestState::Failed(_) => false,
-                    })
+                // session/response/request-cookie-pending: リクエストの Cookie の値は、開始したリクエストが操作待ちのときだけ返す
+                if (match &req.state {
+                    RequestState::Pending(_) => true,
+                    RequestState::Issued(_) => false,
+                    RequestState::Failed(_) => false,
+                })
                     // session/response/request-cookie-match: リクエストの Cookie の値は、そのダイジェストがリクエストに記録した値と一致するときだけ返す
                     && self.origin_matches(&Some(self.request_binding_of(secret)), req)
                 {
@@ -3692,7 +3685,7 @@ impl<E: Externs> Rules<E> {
         }
     }
 
-    /// 認可リクエストの開始の応答を決める。secret には、この開始のために作ったリクエストの Cookie の値を渡し、applied には、開始が状態に反映されたかを渡す。requestCookie が Some のときだけ、組み込むアプリケーションはその値を Cookie に保存させる
+    /// 認可リクエストの開始の応答を決める。secret には、この開始のために作ったリクエストの Cookie の値を渡し、開始を呼び直すときは同じ値を渡す。requestCookie が Some のときだけ、組み込むアプリケーションはその値を Cookie に保存させる
     #[doc(alias = "startResponse")]
     pub fn start_response(
         &self,
@@ -3702,7 +3695,6 @@ impl<E: Externs> Rules<E> {
         now: Int,
         issued: &Option<AuthorizationCode>,
         refusal: Option<Refusal>,
-        applied: bool,
     ) -> StartResponse {
         StartResponse {
             page: self.authorization_response(&AuthorizationResponseInput {
@@ -3713,7 +3705,7 @@ impl<E: Externs> Rules<E> {
                 issued: issued.clone(),
                 refusal,
             }),
-            request_cookie: self.request_cookie_of(request, secret, applied),
+            request_cookie: self.request_cookie_of(request, secret),
         }
     }
 
@@ -3741,7 +3733,6 @@ impl<E: Externs> Rules<E> {
             state.clock,
             &(if applied { Some(params.authorization_code.clone()) } else { None }),
             refusal,
-            applied,
         )
     }
 

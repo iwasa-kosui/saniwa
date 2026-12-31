@@ -10,7 +10,9 @@ import type { Ident } from "../src/ir/name.ts";
 import type { Mutation } from "../src/mutate/mutate.ts";
 import { Result } from "../src/result.ts";
 import { isKnownViolated } from "../src/scope/known.ts";
-import { leakingScope, leakReason, moduleWith, sealedScope } from "./support/actors-model.ts";
+import { int, invariant } from "../src/dsl/core.ts";
+import { testConstraint } from "./fixtures/provenance.ts";
+import { attacker, leakingScope, leakReason, moduleWith, sealedScope, sessions, spec } from "./support/actors-model.ts";
 
 const tiny = moduleWith();
 
@@ -139,5 +141,52 @@ describe("TLC を使わない変異の検査", () => {
 
   it("未判定が無ければ、件数を表示しない", async () => {
     expect((await judge([broken])).said).not.toContain("未判定");
+  });
+});
+
+describe("登場人物のアクションを除くと判定できない変異の検査", () => {
+  const settings = defaultTlcSettings();
+  if (!settings.ok) throw new Error(settings.error);
+  const options: CheckOptions = {
+    verify: false, verifyReach: false, mutants: true, mutantsByVerify: false, steps: 2, samples: 10, runSteps: 3,
+    timeoutMs: 60_000, only: undefined, tlc: settings.value, waitMs: 1000,
+  };
+  const sessionsCounted = invariant("sessionsCounted", testConstraint("sessionsCounted"), sessions.keys().size().ge(int(0)));
+  const unviolated = moduleWith({ scopes: [sealedScope], invariants: [...spec.invariants, sessionsCounted] });
+  const unchanged = (name: string, target: string) => ({ name, target, summary: "何も変えない", apply: (m: Module) => m });
+  const violatedAtStart = {
+    name: "violatedAtStart",
+    target: "intruderLearnsNothing",
+    summary: "攻撃者が最初の状態で何かを知っていることを求める",
+    apply: (m: Module): Module => ({
+      ...m,
+      invariants: m.invariants.map((i) =>
+        i.name === "intruderLearnsNothing" ? { ...i, formula: attacker.own.learned.size().gt(int(0)).expr } : i),
+    }),
+  };
+  const judge = async (selected: readonly Mutation[]) => {
+    const said: string[] = [];
+    const undetected = await runMutants(unviolated, selected, options, (line) => said.push(line));
+    return { undetected, said: said.join("\n") };
+  };
+
+  it("登場人物のアクションだけが変える状態変数を読む不変条件の変異は、未判定として理由を表示し、失敗に数えない", async () => {
+    const r = await judge([unchanged("keepRules", "intruderLearnsNothing")]);
+    expect(r.undetected).toBe(0);
+    expect(r.said).toContain("変異 keepRules (不変条件 intruderLearnsNothing): 未判定。不変条件が読む状態変数 intruderLearned は登場人物のアクションだけが変える");
+    expect(r.said).toContain("未判定の変異: 1 件");
+  });
+
+  it("違反を検出できた変異は、未判定にしない", async () => {
+    const r = await judge([violatedAtStart]);
+    expect(r.undetected).toBe(0);
+    expect(r.said).toContain("変異 violatedAtStart (不変条件 intruderLearnsNothing): 違反を検出");
+    expect(r.said).not.toContain("未判定");
+  });
+
+  it("登場人物以外のアクションが変える状態変数だけを読む不変条件は、検出できなければ失敗に数える", async () => {
+    const r = await judge([unchanged("keepSessions", "sessionsCounted")]);
+    expect(r.undetected).toBe(1);
+    expect(r.said).not.toContain("未判定");
   });
 });

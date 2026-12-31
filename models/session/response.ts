@@ -1,5 +1,5 @@
 import {
-  applies, arm, because, bool, boolT, byDecision, constraint, fn1, fn2, fn3, fn4, fn7, ifElse, intT, matchEnum, matchOption, matchSum, none, optionOf, setOf, some,
+  applies, arm, because, bool, byDecision, constraint, fn1, fn2, fn3, fn4, fn6, ifElse, intT, matchEnum, matchOption, matchSum, none, optionOf, setOf, some,
 } from "../../src/dsl/core.ts";
 import type { FnSpec, P, T } from "../../src/dsl/core.ts";
 import { codeIdOf, requestBindingOf } from "./confidential-values.ts";
@@ -202,34 +202,23 @@ export const authorizationResponse = fn1(
 );
 
 // startResponse の中に書くと、生成した Java のコンパイル中に javac 21.0.2 が異常終了する
-export const requestCookieOf = fn3(
-  spec("requestCookieOf", "認可リクエストの開始の応答に含める、リクエストの Cookie の値を決める"),
+export const requestCookieOf = fn2(
+  spec("requestCookieOf", "認可リクエストの開始の応答に含める、リクエストの Cookie の値を決める。リクエストが操作待ちで、値のダイジェストが記録した値と一致すれば、開始を呼び直したときも値を返す"),
   param("request", optionOf(AuthRequest)),
   param("secret", RequestSecret),
-  param("applied", boolT),
   optionOf(RequestSecret),
-  (request, secret, applied) =>
+  (request, secret) =>
     matchOption(request, {
       Some: arm("req", (req) =>
         ifElse(
           constraint(
             {
-              id: "session/response/request-cookie-applied",
-              title: "リクエストの Cookie の値は、開始が状態に反映されたときだけ返す",
+              id: "session/response/request-cookie-pending",
+              title: "リクエストの Cookie の値は、開始したリクエストが操作待ちのときだけ返す",
               basis: [byDecision(dec.requestCookie)],
             },
-            applied,
+            matchSum(req.get("state"), { Pending: () => bool(true), Issued: () => bool(false), Failed: () => bool(false) }),
           )
-            .and(
-              constraint(
-                {
-                  id: "session/response/request-cookie-pending",
-                  title: "リクエストの Cookie の値は、開始したリクエストが操作待ちのときだけ返す",
-                  basis: [byDecision(dec.requestCookie)],
-                },
-                matchSum(req.get("state"), { Pending: () => bool(true), Issued: () => bool(false), Failed: () => bool(false) }),
-              ),
-            )
             .and(
               constraint(
                 {
@@ -250,10 +239,10 @@ export const requestCookieOf = fn3(
     }),
 );
 
-export const startResponse = fn7(
+export const startResponse = fn6(
   spec(
     "startResponse",
-    "認可リクエストの開始の応答を決める。secret には、この開始のために作ったリクエストの Cookie の値を渡し、applied には、開始が状態に反映されたかを渡す。requestCookie が Some のときだけ、組み込むアプリケーションはその値を Cookie に保存させる",
+    "認可リクエストの開始の応答を決める。secret には、この開始のために作ったリクエストの Cookie の値を渡し、開始を呼び直すときは同じ値を渡す。requestCookie が Some のときだけ、組み込むアプリケーションはその値を Cookie に保存させる",
   ),
   param("request", optionOf(AuthRequest)),
   param("secret", RequestSecret),
@@ -261,9 +250,8 @@ export const startResponse = fn7(
   param("now", intT),
   param("issued", optionOf(AuthorizationCode)),
   param("refusal", optionOf(Refusal)),
-  param("applied", boolT),
   StartResponse,
-  (request, secret, context, now, issued, refusal, applied) =>
+  (request, secret, context, now, issued, refusal) =>
     StartResponse.make({
       page: authorizationResponse.call(AuthorizationResponseInput.make({
         request,
@@ -273,7 +261,7 @@ export const startResponse = fn7(
         issued,
         refusal,
       })),
-      requestCookie: requestCookieOf.call(request, secret, applied),
+      requestCookie: requestCookieOf.call(request, secret),
     }),
 );
 

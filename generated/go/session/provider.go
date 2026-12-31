@@ -1979,26 +1979,24 @@ func (p *Provider) AuthorizationResponse(input AuthorizationResponseInput) Autho
 	return AuthorizationResponseShowError{p.ErrorPage(PageReasonUnknownRequest)}
 }
 
-// RequestCookieOf: 認可リクエストの開始の応答に含める、リクエストの Cookie の値を決める
+// RequestCookieOf: 認可リクエストの開始の応答に含める、リクエストの Cookie の値を決める。リクエストが操作待ちで、値のダイジェストが記録した値と一致すれば、開始を呼び直したときも値を返す
 func (p *Provider) RequestCookieOf(
 	request value.Option[AuthRequest],
 	secret RequestSecret,
-	applied bool,
 ) value.Option[RequestSecret] {
 	if req, ok := request.Get(); ok {
-		if /* session/response/request-cookie-applied */ applied &&
-			/* session/response/request-cookie-pending */ func() bool {
-				switch state := req.State.(type) {
-				case RequestStatePending:
-					return true
-				case RequestStateIssued:
-					return false
-				case RequestStateFailed:
-					return false
-				default:
-					panic(value.Unexpected(state))
-				}
-			}() &&
+		if /* session/response/request-cookie-pending */ func() bool {
+			switch state := req.State.(type) {
+			case RequestStatePending:
+				return true
+			case RequestStateIssued:
+				return false
+			case RequestStateFailed:
+				return false
+			default:
+				panic(value.Unexpected(state))
+			}
+		}() &&
 			/* session/response/request-cookie-match */ p.OriginMatches(value.Some(p.RequestBindingOf(secret)), req) {
 			return value.Some(secret)
 		}
@@ -2008,7 +2006,7 @@ func (p *Provider) RequestCookieOf(
 	return value.None[RequestSecret]()
 }
 
-// StartResponse: 認可リクエストの開始の応答を決める。secret には、この開始のために作ったリクエストの Cookie の値を渡し、applied には、開始が状態に反映されたかを渡す。requestCookie が Some のときだけ、組み込むアプリケーションはその値を Cookie に保存させる
+// StartResponse: 認可リクエストの開始の応答を決める。secret には、この開始のために作ったリクエストの Cookie の値を渡し、開始を呼び直すときは同じ値を渡す。requestCookie が Some のときだけ、組み込むアプリケーションはその値を Cookie に保存させる
 func (p *Provider) StartResponse(
 	request value.Option[AuthRequest],
 	secret RequestSecret,
@@ -2016,7 +2014,6 @@ func (p *Provider) StartResponse(
 	now value.Int,
 	issued value.Option[AuthorizationCode],
 	refusal value.Option[Refusal],
-	applied bool,
 ) StartResponse {
 	return StartResponse{
 		Page: p.AuthorizationResponse(
@@ -2029,7 +2026,7 @@ func (p *Provider) StartResponse(
 				Refusal:   refusal,
 			},
 		),
-		RequestCookie: p.RequestCookieOf(request, secret, applied),
+		RequestCookie: p.RequestCookieOf(request, secret),
 	}
 }
 
@@ -2066,7 +2063,6 @@ func (p *Provider) StartRequestActionResponse(
 			return value.None[AuthorizationCode]()
 		}(),
 		refusal,
-		applied,
 	)
 }
 

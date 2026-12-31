@@ -3684,30 +3684,25 @@ export const create = (externs: Externs, config: Config) => {
     }
   };
 
-  /** 認可リクエストの開始の応答に含める、リクエストの Cookie の値を決める */
-  const requestCookieOf = (
-    request: $.Option<AuthRequest>,
-    secret: RequestSecret,
-    applied: boolean
-  ): $.Option<RequestSecret> => {
+  /** 認可リクエストの開始の応答に含める、リクエストの Cookie の値を決める。リクエストが操作待ちで、値のダイジェストが記録した値と一致すれば、開始を呼び直したときも値を返す */
+  const requestCookieOf = (request: $.Option<AuthRequest>, secret: RequestSecret): $.Option<RequestSecret> => {
     switch (request.kind) {
       case "Some": {
         const req = request.value;
-        if (((/* session/response/request-cookie-applied */ applied) &&
-          (/* session/response/request-cookie-pending */ ((): boolean => {
-            const $1 = req.state;
-            switch ($1.kind) {
-              case "Pending": {
-                return true;
-              }
-              case "Issued": {
-                return false;
-              }
-              case "Failed": {
-                return false;
-              }
+        if ((/* session/response/request-cookie-pending */ ((): boolean => {
+          const $1 = req.state;
+          switch ($1.kind) {
+            case "Pending": {
+              return true;
             }
-          })())) &&
+            case "Issued": {
+              return false;
+            }
+            case "Failed": {
+              return false;
+            }
+          }
+        })()) &&
           (/* session/response/request-cookie-match */ originMatches(
             $.some<RequestBindingId>(requestBindingOf(secret)),
             req
@@ -3723,15 +3718,14 @@ export const create = (externs: Externs, config: Config) => {
     }
   };
 
-  /** 認可リクエストの開始の応答を決める。secret には、この開始のために作ったリクエストの Cookie の値を渡し、applied には、開始が状態に反映されたかを渡す。requestCookie が Some のときだけ、組み込むアプリケーションはその値を Cookie に保存させる */
+  /** 認可リクエストの開始の応答を決める。secret には、この開始のために作ったリクエストの Cookie の値を渡し、開始を呼び直すときは同じ値を渡す。requestCookie が Some のときだけ、組み込むアプリケーションはその値を Cookie に保存させる */
   const startResponse = (
     request: $.Option<AuthRequest>,
     secret: RequestSecret,
     context: Context,
     now: $.Int,
     issued: $.Option<AuthorizationCode>,
-    refusal: $.Option<Refusal>,
-    applied: boolean
+    refusal: $.Option<Refusal>
   ): StartResponse => {
     return StartResponse.of({
       page: authorizationResponse(
@@ -3744,7 +3738,7 @@ export const create = (externs: Externs, config: Config) => {
           refusal: refusal
         })
       ),
-      requestCookie: requestCookieOf(request, secret, applied)
+      requestCookie: requestCookieOf(request, secret)
     });
   };
 
@@ -3769,8 +3763,7 @@ export const create = (externs: Externs, config: Config) => {
       }),
       state.clock,
       applied ? $.some<AuthorizationCode>(params.authorizationCode) : $.none<AuthorizationCode>(),
-      refusal,
-      applied
+      refusal
     );
   };
 

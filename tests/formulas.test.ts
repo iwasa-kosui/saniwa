@@ -27,6 +27,7 @@ type World = {
   readonly codes?: Value;
   readonly submissions?: Value;
   readonly failedOperations?: Value;
+  readonly clientLogins?: Value;
 };
 
 const holds = (name: string, world: World): boolean => {
@@ -40,6 +41,7 @@ const holds = (name: string, world: World): boolean => {
     ["codes", world.codes ?? map()],
     ["submissions", world.submissions ?? map()],
     ["failedOperations", world.failedOperations ?? set()],
+    ["clientLogins", world.clientLogins ?? set()],
   ]);
   const r = evaluateExpr(sessionModule, referenceExterns, formulaOf(name), bindings);
   if (!r.ok) throw new Error(`${name}: ${r.error.message}`);
@@ -71,6 +73,13 @@ const issuanceOf = (request: string, account: string, authTime: number, at: numb
   record({ request, browser, presented: some("h1"), account, code: "k1", authTime, at, sessionAt: some(authTime), authenticatedAt });
 
 const duration = (seconds: number): Value => some(seconds);
+
+const submission = (scope: string, browser = "b1", codeChallenge = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"): Value =>
+  record({
+    browser, client: "c1", redirectUri: "https://client.example/callback", prompt: "", maxAge: none, idTokenHint: none,
+    codeChallenge: some(codeChallenge), challengeMethod: "S256", nonce: none, clientState: none,
+    responseType: "code", scope, requestObject: tag("Absent"), malformed: false,
+  });
 
 describe("不変条件 maxAgeHonored", () => {
   const world = (events: Value, at: number): World => ({
@@ -211,12 +220,6 @@ describe("コードの再提示と失効", () => {
 });
 
 describe("不変条件 unsupportedParametersRejected: scope", () => {
-  const submission = (scope: string): Value =>
-    record({
-      browser: "b1", client: "c1", redirectUri: "https://client.example/callback", prompt: "", maxAge: none, idTokenHint: none,
-      codeChallenge: some("E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"), challengeMethod: "S256", nonce: none, clientState: none,
-      responseType: "code", scope, requestObject: tag("Absent"), malformed: false,
-    });
   const world = (scope: string, state: Value): World => ({
     requests: map(["q1", requestOf({ state })]),
     submissions: map(["q1", submission(scope)]),
@@ -322,5 +325,26 @@ describe("到達確認 reachMaxAgeZeroTabs", () => {
 
   it("発行が1つだけなら到達としない", () => {
     expect(holds("reachMaxAgeZeroTabs", { ...reached, issuances: set(issued("q1", 1, 2, some(0))) })).toBe(false);
+  });
+});
+
+describe("不変条件 injectionPrevented", () => {
+  const other = "another-code-challenge";
+  const world = (completedBy: string, waitingChallenge: string): World => ({
+    submissions: map(["q1", submission("openid", "b2")], ["q2", submission("openid", "b2", waitingChallenge)]),
+    issuances: set(issuanceOf("q1", "a1", 0, 0, none, completedBy)),
+    clientLogins: set(record({ session: "q2", code: "k1", account: "a1" })),
+  });
+
+  it("開始と異なるブラウザが完了したコードを、開始したブラウザの別のセッションに注入できれば違反する", () => {
+    expect(holds("injectionPrevented", world("b1", other))).toBe(false);
+  });
+
+  it("発行を操作したブラウザと、応答を待つセッションのブラウザが同じなら成立する", () => {
+    expect(holds("injectionPrevented", world("b2", other))).toBe(true);
+  });
+
+  it("2つのリクエストの code_challenge が同じなら、発行を操作したブラウザが異なっても成立する", () => {
+    expect(holds("injectionPrevented", world("b1", "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"))).toBe(true);
   });
 });

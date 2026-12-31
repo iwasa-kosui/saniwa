@@ -68,7 +68,7 @@ import {
   sessionAtIssuance,
   authorizationResponseBound,
   authTimeCoversRequestLogin,
-  requestCookieReturnedOnce,
+  requestCookieMatchesRequest,
   metadataConsistent,
   singleExchange,
   tokenEndpointResponses,
@@ -780,7 +780,7 @@ export const authorizationResponses = defineScope({
     scenarios: [0, 1, 3],
   }),
   actions: [startRequestAction],
-  invariants: [authorizationResponseBound, metadataConsistent, foreignResponseFixed, requestCookieReturnedOnce],
+  invariants: [authorizationResponseBound, metadataConsistent, foreignResponseFixed, requestCookieMatchesRequest],
   reaches: [reachStateReturned, reachErrorWithState],
   mutants: ["dropClientState", "redirectWith307", "wrongResponseIssuer", "hideIssuerSupport", "redirectUntrusted", "revealIssuedCode", "answerForeignBrowser", "hideRequestCookie", "returnCookieAfterCompletion", "returnUnmatchedCookie"],
   excluded: [

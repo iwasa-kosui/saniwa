@@ -408,7 +408,7 @@ const respondToStart = (rid: RequestIdX, browser: BrowserX, secret: SecretX, cod
     ["refusal", Refusal],
     "applied",
     (refusal: RefusalX, applied) =>
-      startResponse.call(requestAt(rid), secret, contextOf(browser), clock, issuedBy(code, applied), refusal, applied),
+      startResponse.call(requestAt(rid), secret, contextOf(browser), clock, issuedBy(code, applied), refusal),
     inner,
   );
 

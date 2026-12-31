@@ -1,6 +1,6 @@
 module session {
   // 検査範囲 authorizationResponses: 認可エンドポイントの応答とメタデータ。操作待ち、コードの発行、リダイレクトで返す失敗、リダイレクトしない失敗と、state の有無を組み合わせる。深さは1とする
-  // 対象: 不変条件 foreignResponseFixed、requestCookieReturnedOnce。到達確認 reachStateReturned、reachErrorWithState
+  // 対象: 不変条件 foreignResponseFixed、requestCookieMatchesRequest。到達確認 reachStateReturned、reachErrorWithState
   // 影響錐の縮約で除いた状態変数: accounts、tokens、events、cancellations、issuances、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies
   type AccountId = str
   type BrowserId = str
@@ -620,26 +620,24 @@ module session {
     | Option_AuthRequest_None => AuthorizationResponse_ShowError(errorPage(PageReason_UnknownRequest))
   }
   
-  // 認可リクエストの開始の応答に含める、リクエストの Cookie の値を決める
+  // 認可リクエストの開始の応答に含める、リクエストの Cookie の値を決める。リクエストが操作待ちで、値のダイジェストが記録した値と一致すれば、開始を呼び直したときも値を返す
   // 制約 session/response/no-request-cookie-without-request: リクエストが無ければ、リクエストの Cookie の値を返さない
-  //   出典: saniwa/request/cookie 設計判断
-  // 制約 session/response/request-cookie-applied: リクエストの Cookie の値は、開始が状態に反映されたときだけ返す
   //   出典: saniwa/request/cookie 設計判断
   // 制約 session/response/request-cookie-pending: リクエストの Cookie の値は、開始したリクエストが操作待ちのときだけ返す
   //   出典: saniwa/request/cookie 設計判断
   // 制約 session/response/request-cookie-match: リクエストの Cookie の値は、そのダイジェストがリクエストに記録した値と一致するときだけ返す
   //   出典: saniwa/request/cookie 設計判断
-  pure def requestCookieOf(request: Option_AuthRequest, secret: RequestSecret, applied: bool): Option_RequestSecret = match request {
-    | Option_AuthRequest_Some(req) => if (((applied and (match req.state {
+  pure def requestCookieOf(request: Option_AuthRequest, secret: RequestSecret): Option_RequestSecret = match request {
+    | Option_AuthRequest_Some(req) => if (((match req.state {
         | RequestState_Pending(_) => true
         | RequestState_Issued(_) => false
         | RequestState_Failed(_) => false
-      })) and originMatches(Option_RequestBindingId_Some(requestBindingOf(secret)), req))) Option_RequestSecret_Some(secret) else Option_RequestSecret_None
+      }) and originMatches(Option_RequestBindingId_Some(requestBindingOf(secret)), req))) Option_RequestSecret_Some(secret) else Option_RequestSecret_None
     | Option_AuthRequest_None => Option_RequestSecret_None
   }
   
-  // 認可リクエストの開始の応答を決める。secret には、この開始のために作ったリクエストの Cookie の値を渡し、applied には、開始が状態に反映されたかを渡す。requestCookie が Some のときだけ、組み込むアプリケーションはその値を Cookie に保存させる
-  pure def startResponse(request: Option_AuthRequest, secret: RequestSecret, context: Context, now: int, issued: Option_AuthorizationCode, refusal: Option_Refusal, applied: bool): StartResponse = { requestCookie: requestCookieOf(request, secret, applied) }
+  // 認可リクエストの開始の応答を決める。secret には、この開始のために作ったリクエストの Cookie の値を渡し、開始を呼び直すときは同じ値を渡す。requestCookie が Some のときだけ、組み込むアプリケーションはその値を Cookie に保存させる
+  pure def startResponse(request: Option_AuthRequest, secret: RequestSecret, context: Context, now: int, issued: Option_AuthorizationCode, refusal: Option_Refusal): StartResponse = { requestCookie: requestCookieOf(request, secret) }
   
   var sessions: (BrowserId -> (AccountId -> int))
   var consents: Set[Consent]
@@ -718,17 +716,17 @@ module session {
   //   出典: saniwa/response/other-browser 設計判断
   val foreignResponseFixed = (requests.keys().forall(request => Set(Option_RequestBindingId_None, Option_RequestBindingId_Some("h1"), Option_RequestBindingId_Some("h2")).forall(presented => ((presented != Option_RequestBindingId_Some(requests.get(request).binding)) implies browserIds.forall(actor => codeValues.map(issuedValue => Option_AuthorizationCode_Some(issuedValue)).union(Set(Option_AuthorizationCode_None)).forall(issuedCode => Set(Option_Refusal_None, Option_Refusal_Some(Refusal_WrongBrowser), Option_Refusal_Some(Refusal_NotPending), Option_Refusal_Some(Refusal_NotNextOperation), Option_Refusal_Some(Refusal_NotLoggedIn), Option_Refusal_Some(Refusal_UnknownAccount), Option_Refusal_Some(Refusal_AlreadyRegistered), Option_Refusal_Some(Refusal_AccountMismatch)).forall(refused => (authorizationResponse({ request: Option_AuthRequest_Some(requests.get(request)), presented: presented, context: { session: if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), consents: consents }, now: clock, issued: issuedCode, refusal: refused }) == AuthorizationResponse_ShowError({ status: 400, reason: PageReason_UnknownRequest })))))))) and Set(Option_RequestBindingId_None, Option_RequestBindingId_Some("h1"), Option_RequestBindingId_Some("h2")).forall(presented => browserIds.forall(actor => codeValues.map(issuedValue => Option_AuthorizationCode_Some(issuedValue)).union(Set(Option_AuthorizationCode_None)).forall(issuedCode => (authorizationResponse({ request: Option_AuthRequest_None, presented: presented, context: { session: if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), consents: consents }, now: clock, issued: issuedCode, refusal: Option_Refusal_None }) == AuthorizationResponse_ShowError({ status: 400, reason: PageReason_UnknownRequest }))))))
   
-  // 制約 session/invariant/request-cookie-returned-once: 開始の応答は、開始が反映され、リクエストが操作待ちで、値のダイジェストが一致するときだけ、リクエストの Cookie の値を返す
+  // 制約 session/invariant/request-cookie-matches-request: 開始の応答は、開始が状態に反映されたかによらず、リクエストが操作待ちで、値のダイジェストが一致するときだけ、リクエストの Cookie の値を返す
   //   出典: saniwa/request/cookie 設計判断
-  val requestCookieReturnedOnce = browserIds.forall(actor => Set("request_1", "request_2", "request_3").forall(secret => Set(false, true).forall(applied => (requests.keys().forall(request => (startResponse(Option_AuthRequest_Some(requests.get(request)), secret, { session: if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), consents: consents }, clock, Option_AuthorizationCode_None, Option_Refusal_None, applied).requestCookie == (if (((applied and (match requests.get(request).state {
+  val requestCookieMatchesRequest = browserIds.forall(actor => Set("request_1", "request_2", "request_3").forall(secret => (requests.keys().forall(request => (startResponse(Option_AuthRequest_Some(requests.get(request)), secret, { session: if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), consents: consents }, clock, Option_AuthorizationCode_None, Option_Refusal_None).requestCookie == (if (((match requests.get(request).state {
     | RequestState_Pending(_) => true
     | RequestState_Issued(_) => false
     | RequestState_Failed(_) => false
-  })) and (Option_RequestBindingId_Some(requestBindingOf(secret)) == Option_RequestBindingId_Some(requests.get(request).binding)))) Option_RequestSecret_Some(secret) else Option_RequestSecret_None))) and (startResponse(Option_AuthRequest_None, secret, { session: if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), consents: consents }, clock, Option_AuthorizationCode_None, Option_Refusal_None, applied).requestCookie == Option_RequestSecret_None)))))
+  }) and (Option_RequestBindingId_Some(requestBindingOf(secret)) == Option_RequestBindingId_Some(requests.get(request).binding)))) Option_RequestSecret_Some(secret) else Option_RequestSecret_None))) and (startResponse(Option_AuthRequest_None, secret, { session: if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), consents: consents }, clock, Option_AuthorizationCode_None, Option_Refusal_None).requestCookie == Option_RequestSecret_None))))
   
   val allInvariants = and {
     foreignResponseFixed,
-    requestCookieReturnedOnce,
+    requestCookieMatchesRequest,
   }
   
   // state を含む応答で、認可コードを返せる

@@ -717,26 +717,24 @@ module session {
     | Option_AuthRequest_None => AuthorizationResponse_ShowError(errorPage(PageReason_UnknownRequest))
   }
   
-  // 認可リクエストの開始の応答に含める、リクエストの Cookie の値を決める
+  // 認可リクエストの開始の応答に含める、リクエストの Cookie の値を決める。リクエストが操作待ちで、値のダイジェストが記録した値と一致すれば、開始を呼び直したときも値を返す
   // 制約 session/response/no-request-cookie-without-request: リクエストが無ければ、リクエストの Cookie の値を返さない
-  //   出典: saniwa/request/cookie 設計判断
-  // 制約 session/response/request-cookie-applied: リクエストの Cookie の値は、開始が状態に反映されたときだけ返す
   //   出典: saniwa/request/cookie 設計判断
   // 制約 session/response/request-cookie-pending: リクエストの Cookie の値は、開始したリクエストが操作待ちのときだけ返す
   //   出典: saniwa/request/cookie 設計判断
   // 制約 session/response/request-cookie-match: リクエストの Cookie の値は、そのダイジェストがリクエストに記録した値と一致するときだけ返す
   //   出典: saniwa/request/cookie 設計判断
-  pure def requestCookieOf(request: Option_AuthRequest, secret: RequestSecret, applied: bool): Option_RequestSecret = match request {
-    | Option_AuthRequest_Some(req) => if (((applied and (match req.state {
+  pure def requestCookieOf(request: Option_AuthRequest, secret: RequestSecret): Option_RequestSecret = match request {
+    | Option_AuthRequest_Some(req) => if (((match req.state {
         | RequestState_Pending(_) => true
         | RequestState_Issued(_) => false
         | RequestState_Failed(_) => false
-      })) and originMatches(Option_RequestBindingId_Some(requestBindingOf(secret)), req))) Option_RequestSecret_Some(secret) else Option_RequestSecret_None
+      }) and originMatches(Option_RequestBindingId_Some(requestBindingOf(secret)), req))) Option_RequestSecret_Some(secret) else Option_RequestSecret_None
     | Option_AuthRequest_None => Option_RequestSecret_None
   }
   
-  // 認可リクエストの開始の応答を決める。secret には、この開始のために作ったリクエストの Cookie の値を渡し、applied には、開始が状態に反映されたかを渡す。requestCookie が Some のときだけ、組み込むアプリケーションはその値を Cookie に保存させる
-  pure def startResponse(request: Option_AuthRequest, secret: RequestSecret, context: Context, now: int, issued: Option_AuthorizationCode, refusal: Option_Refusal, applied: bool): StartResponse = { page: authorizationResponse({ request: request, presented: Option_RequestBindingId_Some(requestBindingOf(secret)), context: context, now: now, issued: issued, refusal: refusal }), requestCookie: requestCookieOf(request, secret, applied) }
+  // 認可リクエストの開始の応答を決める。secret には、この開始のために作ったリクエストの Cookie の値を渡し、開始を呼び直すときは同じ値を渡す。requestCookie が Some のときだけ、組み込むアプリケーションはその値を Cookie に保存させる
+  pure def startResponse(request: Option_AuthRequest, secret: RequestSecret, context: Context, now: int, issued: Option_AuthorizationCode, refusal: Option_Refusal): StartResponse = { page: authorizationResponse({ request: request, presented: Option_RequestBindingId_Some(requestBindingOf(secret)), context: context, now: now, issued: issued, refusal: refusal }), requestCookie: requestCookieOf(request, secret) }
   
   var accounts: Set[AccountId]
   var sessions: (BrowserId -> (AccountId -> int))
@@ -800,7 +798,7 @@ module session {
     val answered = startResponse(Option_AuthRequest_Some(started.request), requestSecret, ctx, clock, match started.code {
       | Option_Code_Some(_) => Option_AuthorizationCode_Some(authorizationCode)
       | Option_Code_None => Option_AuthorizationCode_None
-    }, Option_Refusal_None, true)
+    }, Option_Refusal_None)
     val response = { setCookie: match request.cookie {
       | Option_BrowserId_Some(_) => Option_BrowserId_None
       | Option_BrowserId_None => Option_BrowserId_Some(browserId)

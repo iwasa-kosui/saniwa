@@ -1042,7 +1042,7 @@ PKCE を必須とする対象の設定。code_challenge の欠落、code_verifie
 - tabIds: t1
 - initialCookies: なし
 - 有効なアクション: startRequestAction
-- 対象の不変条件: authorizationResponseBound、metadataConsistent、foreignResponseFixed、requestCookieReturnedOnce
+- 対象の不変条件: authorizationResponseBound、metadataConsistent、foreignResponseFixed、requestCookieMatchesRequest
 - 到達確認: reachStateReturned、reachErrorWithState
 - 変異: dropClientState、redirectWith307、wrongResponseIssuer、hideIssuerSupport、redirectUntrusted、revealIssuedCode、answerForeignBrowser、hideRequestCookie、returnCookieAfterCompletion、returnUnmatchedCookie
 
@@ -2026,7 +2026,7 @@ scope ごとに、不変条件と到達確認を影響錐が近いものにま�
   - 除いた選択と束縛: 2 個 (除いたアクションのものを含む)
   - 除いたレコードの項目: AuthRequest の codeChallenge、nonce、StartParams の nonce、Code の account、client、redirectUri、codeChallenge、nonce、scopes、authTime、expiresAt、state、Advance の context、Issuance の browser、presented、account、authTime、at、sessionAt、authenticatedAt、UriParts の port
 - 生成物: session.authorizationResponses.3.qnt
-  - 対象の不変条件: foreignResponseFixed、requestCookieReturnedOnce
+  - 対象の不変条件: foreignResponseFixed、requestCookieMatchesRequest
   - 対象の到達確認: reachStateReturned、reachErrorWithState
   - 残した状態変数: sessions、consents、requests、codes、clock、settings
   - 除いた状態変数: accounts、tokens、events、cancellations、issuances、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies
@@ -2129,7 +2129,7 @@ scope ごとに、不変条件と到達確認を影響錐が近いものにま�
   - 除いた定数: accessTokenLifetime、issuer、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、successStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、accountIds、presentedChoices、maxTime、credentialChoices、nonceChoices、clientStateChoices、tabIds、initialCookies、requestSecretsOfTabs
   - 除いた関数: codeLifetimeAllowed、browserIdOf、schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、registeredClientsAllowed、parseServerUri、plainHttpsUri、issuerAllowed、idTokenLifetimeAllowed、nonceClaimOf、idTokenClaimsOf、hintMismatch、authTimeOf、originMatches、acceptOperation、settle、authenticationFor、selectAccount、loginAccount、giveConsent、registerAccount、cancelRequest、completeRequest、logoutAccount、doneOf、authenticatedOf、eventsOf、grantOf、endpointsAllowed、errorCodeOf、echoedState、redirectOf、errorPage、pageReasonOf、checkTokenRequest、tokenErrorOf、tokenErrorResponse、tokenResponse、providerMetadata、tokenActive、tokenFresh、releasedClaims、checkBearerRequest、userInfo、bearerErrorResponse、accessTokenLifetimeAllowed、loginTargetOf、interactionScreen、failureResponse、authorizationResponse、requestCookieOf、startResponse
   - 除いた選択と束縛: 3 個 (除いたアクションのものを含む)
-  - 除いたレコードの項目: AuthRequest の nonce、clientState、state、StartParams の nonce、clientState、Code の account、nonce、scopes、authTime、Token の account、scopes、expiresAt、idToken、state、Context の accounts、Issuance の browser、presented、account、authTime、at、sessionAt、authenticatedAt、UriParts の port
+  - 除いたレコードの項目: AuthRequest の nonce、clientState、state、StartParams の nonce、clientState、Code の account、nonce、scopes、authTime、Token の account、scopes、expiresAt、idToken、state、Context の accounts、Issuance の presented、account、authTime、at、sessionAt、authenticatedAt、UriParts の port
 
 ### codeInjection
 
@@ -2142,7 +2142,7 @@ scope ごとに、不変条件と到達確認を影響錐が近いものにま�
   - 除いた定数: accessTokenLifetime、issuer、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、successStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、accountIds、presentedChoices、maxTime、nonceChoices、clientStateChoices、attackerVerifiers、attackerCredentials、tabIds、initialCookies、requestSecretsOfTabs
   - 除いた関数: codeLifetimeAllowed、browserIdOf、schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、registeredClientsAllowed、parseServerUri、plainHttpsUri、issuerAllowed、idTokenLifetimeAllowed、nonceClaimOf、idTokenClaimsOf、hintMismatch、authTimeOf、originMatches、acceptOperation、settle、authenticationFor、selectAccount、loginAccount、giveConsent、registerAccount、cancelRequest、completeRequest、logoutAccount、doneOf、authenticatedOf、eventsOf、grantOf、endpointsAllowed、errorCodeOf、echoedState、redirectOf、errorPage、pageReasonOf、checkTokenRequest、tokenErrorOf、tokenErrorResponse、tokenResponse、providerMetadata、tokenActive、tokenFresh、releasedClaims、checkBearerRequest、userInfo、bearerErrorResponse、accessTokenLifetimeAllowed、loginTargetOf、interactionScreen、failureResponse、authorizationResponse、requestCookieOf、startResponse
   - 除いた選択と束縛: 3 個 (除いたアクションのものを含む)
-  - 除いたレコードの項目: AuthRequest の nonce、clientState、state、StartParams の nonce、clientState、Code の nonce、scopes、authTime、Token の code、account、client、scopes、expiresAt、idToken、state、Context の accounts、Issuance の browser、presented、authTime、at、sessionAt、authenticatedAt、UriParts の port
+  - 除いたレコードの項目: AuthRequest の nonce、clientState、state、StartParams の nonce、clientState、Code の nonce、scopes、authTime、Token の code、account、client、scopes、expiresAt、idToken、state、Context の accounts、Issuance の presented、authTime、at、sessionAt、authenticatedAt、UriParts の port
 
 ### tabsSharingCookie
 

@@ -168,7 +168,7 @@ export const injectionPrevented = invariant(
       return issuance.get("code").eq(login.get("code"))
         .and(login.get("account").eq(issuance.get("account")))
         .and(waiting.get("client").eq(submitted.get("client")))
-        .and(waiting.get("browser").eq(submitted.get("browser")).or(waiting.get("codeChallenge").eq(submitted.get("codeChallenge"))));
+        .and(waiting.get("browser").eq(issuance.get("browser")).or(waiting.get("codeChallenge").eq(submitted.get("codeChallenge"))));
     })),
 );
 
@@ -201,7 +201,7 @@ export const reachScopeUpgrade = reach(
         .and(requestedScopes.call(submissions.at(first.get("request")).get("scope")).neq(requestedScopes.call(submissions.at(second.get("request")).get("scope")))))),
 );
 const issuedToVictim = (code: ReturnType<typeof CodeId.lit>) =>
-  issuances.exists("issuance", (issuance) => issuance.get("code").eq(code).and(submissions.at(issuance.get("request")).get("browser").eq(BrowserId.lit("b1"))));
+  issuances.exists("issuance", (issuance) => issuance.get("code").eq(code).and(issuance.get("browser").eq(BrowserId.lit("b1"))));
 export const reachAttackerExchange = reach(
   "reachAttackerExchange",
   "攻撃者が選んだ code_challenge の認可リクエストを被害者のブラウザで開始し、認可応答も読むと、公開クライアントのコードを交換できる。残る危険である",

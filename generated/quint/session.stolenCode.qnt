@@ -35,7 +35,7 @@ module session {
   type ExchangeInput = { client: ClientId, credentials: ClientCredentials, redirectUri: RedirectUri, verifier: Option_CodeVerifier }
   type Decision = | Decision_NeedsOperation(Operation) | Decision_Ready(AccountId)
   type Authorization = | Authorization_Waiting(PendingState) | Authorization_Granted(Code) | Authorization_Rejected(Failure)
-  type Issuance = { request: RequestId, code: CodeId }
+  type Issuance = { request: RequestId, browser: BrowserId, code: CodeId }
   type ApplicationType = | ApplicationType_Web | ApplicationType_Native
   type UriError = | UriError_Unparseable | UriError_PercentEncodedHost | UriError_NotLowercase | UriError_TrailingDotHost | UriError_MissingHost
   type UriScheme = str
@@ -541,7 +541,7 @@ module session {
   }
   
   // コードの発行を検査用の履歴として記録する。発行時点のログインの認証時刻と、リクエスト内の認証の時刻も記録する
-  pure def issuanceOf(request: RequestId, actor: BrowserId, presented: Option_RequestBindingId, code: Code, codeId: CodeId, session: (AccountId -> int), now: int, authenticated: Option_Authentication): Issuance = { request: request, code: codeId }
+  pure def issuanceOf(request: RequestId, actor: BrowserId, presented: Option_RequestBindingId, code: Code, codeId: CodeId, session: (AccountId -> int), now: int, authenticated: Option_Authentication): Issuance = { request: request, browser: actor, code: codeId }
   
   // コードが使用済みか、状態から読み取る
   // 制約 session/code/used-state: 認可コードの使用済みは、コードの状態から読み取る
@@ -833,5 +833,5 @@ module session {
   }
   
   // 攻撃者が選んだ code_challenge の認可リクエストを被害者のブラウザで開始し、認可応答も読むと、公開クライアントのコードを交換できる。残る危険である
-  val reachAttackerExchange = attackerGrants.exists(stolen => ((tokens.get(stolen).client == "c4") and issuances.exists(issuance => ((issuance.code == tokens.get(stolen).code) and (submissions.get(issuance.request).browser == "b1")))))
+  val reachAttackerExchange = attackerGrants.exists(stolen => ((tokens.get(stolen).client == "c4") and issuances.exists(issuance => ((issuance.code == tokens.get(stolen).code) and (issuance.browser == "b1")))))
 }

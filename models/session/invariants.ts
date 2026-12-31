@@ -607,29 +607,28 @@ export const foreignResponseFixed = invariant(
 
 const requestSecretValues = setLit(RequestSecret, ...requestSecretRepresentatives.map(([, value]) => RequestSecret.lit(value)));
 
-export const requestCookieReturnedOnce = invariant(
-  "requestCookieReturnedOnce",
+export const requestCookieMatchesRequest = invariant(
+  "requestCookieMatchesRequest",
   {
-    id: "session/invariant/request-cookie-returned-once",
-    title: "開始の応答は、開始が反映され、リクエストが操作待ちで、値のダイジェストが一致するときだけ、リクエストの Cookie の値を返す",
+    id: "session/invariant/request-cookie-matches-request",
+    title: "開始の応答は、開始が状態に反映されたかによらず、リクエストが操作待ちで、値のダイジェストが一致するときだけ、リクエストの Cookie の値を返す",
     basis: [byDecision(dc.requestCookie)],
   },
   browserIds.forall("actor", (actor) =>
-    requestSecretValues.forall("secret", (secret) =>
-      setLit(boolT, bool(false), bool(true)).forall("applied", (applied) => {
-        const cookieFor = (request: RequestOptionX) =>
-          startResponse.call(request, secret, contextOf(actor), clock, none(AuthorizationCode), none(Refusal), applied).get("requestCookie");
-        return requests.keys().forall("request", (rid) => {
-          const awaiting: BoolX = matchSum(requests.at(rid).get("state"), { Pending: () => bool(true), Issued: () => bool(false), Failed: () => bool(false) });
-          return cookieFor(some(requests.at(rid))).eq(
-            ifElse(
-              applied.and(awaiting).and(some(requestBindingOf.call(secret)).eq(bindingOf(rid))),
-              some(secret),
-              none(RequestSecret),
-            ),
-          );
-        }).and(cookieFor(none(AuthRequest)).eq(none(RequestSecret)));
-      }))),
+    requestSecretValues.forall("secret", (secret) => {
+      const cookieFor = (request: RequestOptionX) =>
+        startResponse.call(request, secret, contextOf(actor), clock, none(AuthorizationCode), none(Refusal)).get("requestCookie");
+      return requests.keys().forall("request", (rid) => {
+        const awaiting: BoolX = matchSum(requests.at(rid).get("state"), { Pending: () => bool(true), Issued: () => bool(false), Failed: () => bool(false) });
+        return cookieFor(some(requests.at(rid))).eq(
+          ifElse(
+            awaiting.and(some(requestBindingOf.call(secret)).eq(bindingOf(rid))),
+            some(secret),
+            none(RequestSecret),
+          ),
+        );
+      }).and(cookieFor(none(AuthRequest)).eq(none(RequestSecret)));
+    })),
 );
 
 type OperationX = ReturnType<typeof Operation.of>;
@@ -1446,7 +1445,7 @@ export const reachConflictRejected = reach(
 export const invariants = [
   consentRequired, loginPromptHonored, selectPromptHonored, consentPromptHonored, createPromptHonored,
   nonePendingNever, maxAgeHonored, hintHonored, sessionAtIssuance, authTimeCoversRequestLogin, foreignBrowserDenied, foreignResponseFixed,
-  requestCookieReturnedOnce, operationProgresses, singleExchange,
+  requestCookieMatchesRequest, operationProgresses, singleExchange,
   replayRevokesTokens, exchangeBound, maxAgeZeroAuthenticated, conflictRejected, invalidDestinationNotRedirected,
   redirectUriAllowed, webSecureScheme, portVariesOnlyForNativeLoopback, grantAuthenticated, revokedOnlyByAuthenticated, revokedOnlyByIssuedClient,
   pkceEnforced, idTokenBound, unsupportedParametersRejected, authorizationResponseBound,

@@ -1,7 +1,7 @@
 {
   "format": "saniwa-trace/3",
   "module": "session",
-  "hash": "sha256:aece573a9b970413f138f3f15892eb7e15dc78f751e6a65402c0a90b0f91cd5e",
+  "hash": "sha256:0089da86715bd19fb6a0838081c0f4a8e77c59981367b47e8d3f513cd3108db1",
   "documents": [
     {
       "id": "oidc-core",
@@ -7439,18 +7439,17 @@
     {
       "id": "saniwa/request/cookie",
       "title": "認可リクエストごとの Cookie の値の一致で、操作を受け付ける",
-      "reason": "ログイン状態の Cookie の値でブラウザを照合すると、Cookie の無いブラウザで2つのタブを開いたときに、後の応答が先の値を上書きする。上書きされると、先のタブは操作できなくなる。このため saniwa は、認可リクエストの開始の応答で、そのリクエスト専用の Cookie の値を発行する。操作と完了は、この値のダイジェストがリクエストに記録した値と一致するときだけ受け付ける。照合の手段を指定した規定は、確認した節に見当たらないため、saniwa が決めた。開始と同時に完了か失敗したリクエストには、使わない Cookie を残さないように値を返さない。受け入れることとして、放置したタブの分だけ Cookie が増える。Cookie の有効期間と本数の上限は、saniwa が DSL の規則で判定し、値は組み込むアプリケーションが設定で渡すと決めている。saniwa は、この判定をまだ実装していない。規則は Cookie の削除を指示しない。組み込むアプリケーションは、応答がリダイレクトなら Cookie を削除できる。Cookie の名前にリクエストの識別子を使う場合、組み込むアプリケーションは、識別子をパディングの無い base64url にする。saniwa は識別子の文字の種類を制限しないためである。",
+      "reason": "ログイン状態の Cookie の値でブラウザを照合すると、Cookie の無いブラウザで2つのタブを開いたときに、後の応答が先の値を上書きする。上書きされると、先のタブは操作できなくなる。このため saniwa は、認可リクエストの開始の応答で、そのリクエスト専用の Cookie の値を発行する。操作と完了は、この値のダイジェストがリクエストに記録した値と一致するときだけ受け付ける。照合の手段を指定した規定は、確認した節に見当たらないため、saniwa が決めた。開始と同時に完了か失敗したリクエストには、使わない Cookie を残さないように値を返さない。リクエストが操作待ちで値のダイジェストが一致すれば、同じ値で開始を呼び直したときも値を返す。組み込むアプリケーションが保存に成功した後に応答を失うと、ブラウザは値を受け取っていない。呼び直しで値を返さなければ、利用者はそのリクエストを操作できないためである。値を受け取るのは、記録したダイジェストと一致する値を示した呼び出し元だけなので、別のリクエストの値は漏れない。受け入れることとして、放置したタブの分だけ Cookie が増える。Cookie の有効期間と本数の上限は、saniwa が DSL の規則で判定し、値は組み込むアプリケーションが設定で渡すと決めている。saniwa は、この判定をまだ実装していない。規則は Cookie の削除を指示しない。組み込むアプリケーションは、応答がリダイレクトなら Cookie を削除できる。Cookie の名前にリクエストの識別子を使う場合、組み込むアプリケーションは、識別子をパディングの無い base64url にする。saniwa は識別子の文字の種類を制限しないためである。",
       "relates": [],
       "constraints": [
         "session/request/same-browser",
         "session/response/no-request-cookie-without-request",
-        "session/response/request-cookie-applied",
         "session/response/request-cookie-match",
         "session/response/request-cookie-pending"
       ],
       "invariants": [
         "session/invariant/foreign-browser-denied",
-        "session/invariant/request-cookie-returned-once"
+        "session/invariant/request-cookie-matches-request"
       ]
     },
     {
@@ -12038,20 +12037,6 @@
       ]
     },
     {
-      "id": "session/response/request-cookie-applied",
-      "title": "リクエストの Cookie の値は、開始が状態に反映されたときだけ返す",
-      "kind": "condition",
-      "host": "関数 requestCookieOf",
-      "applied": true,
-      "rule": null,
-      "basis": [
-        {
-          "kind": "decision",
-          "id": "saniwa/request/cookie"
-        }
-      ]
-    },
-    {
       "id": "session/response/request-cookie-match",
       "title": "リクエストの Cookie の値は、そのダイジェストがリクエストに記録した値と一致するときだけ返す",
       "kind": "condition",
@@ -14268,9 +14253,9 @@
       ]
     },
     {
-      "id": "session/invariant/request-cookie-returned-once",
-      "name": "requestCookieReturnedOnce",
-      "title": "開始の応答は、開始が反映され、リクエストが操作待ちで、値のダイジェストが一致するときだけ、リクエストの Cookie の値を返す",
+      "id": "session/invariant/request-cookie-matches-request",
+      "name": "requestCookieMatchesRequest",
+      "title": "開始の応答は、開始が状態に反映されたかによらず、リクエストが操作待ちで、値のダイジェストが一致するときだけ、リクエストの Cookie の値を返す",
       "basis": [
         {
           "kind": "decision",
@@ -14841,8 +14826,8 @@
     },
     {
       "name": "hideRequestCookie",
-      "invariant": "requestCookieReturnedOnce",
-      "invariantId": "session/invariant/request-cookie-returned-once",
+      "invariant": "requestCookieMatchesRequest",
+      "invariantId": "session/invariant/request-cookie-matches-request",
       "summary": "開始の応答に、リクエストの Cookie の値を含めない"
     },
     {
@@ -15033,14 +15018,14 @@
     },
     {
       "name": "returnCookieAfterCompletion",
-      "invariant": "requestCookieReturnedOnce",
-      "invariantId": "session/invariant/request-cookie-returned-once",
+      "invariant": "requestCookieMatchesRequest",
+      "invariantId": "session/invariant/request-cookie-matches-request",
       "summary": "完了か失敗したリクエストの開始の応答にも、Cookie の値を含める"
     },
     {
       "name": "returnUnmatchedCookie",
-      "invariant": "requestCookieReturnedOnce",
-      "invariantId": "session/invariant/request-cookie-returned-once",
+      "invariant": "requestCookieMatchesRequest",
+      "invariantId": "session/invariant/request-cookie-matches-request",
       "summary": "記録した値と一致しない Cookie の値も、開始の応答に含める"
     },
     {
