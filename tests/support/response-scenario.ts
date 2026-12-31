@@ -1,0 +1,77 @@
+import { evaluateFn, key, referenceExterns } from "../../src/eval/eval.ts";
+import type { Value } from "../../src/eval/eval.ts";
+import type { Module } from "../../src/ir/ir.ts";
+import type { Case } from "./wire.ts";
+
+export type ResponseStep = Case & { readonly label: string; readonly expected: string };
+
+const record = (fields: Readonly<Record<string, Value>>): Value => ({ kind: "record", fields });
+const tag = (name: string, payload?: Value): Value => (payload === undefined ? { kind: "variant", tag: name } : { kind: "variant", tag: name, payload });
+const set = (...items: readonly Value[]): Value => ({ kind: "set", items: [...items] });
+const none = tag("None");
+const some = (v: Value): Value => tag("Some", v);
+
+const uri = "https://client.example/callback";
+const challenge = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM";
+export const authorizationCode = "code-1".padEnd(43, "x");
+const silentCode = "code-2".padEnd(43, "x");
+
+const interact = (screen: Value, refusal: Value = none): Value => tag("Interact", record({ client: "c1", screen, refusal }));
+const errorPage = (reason: string): Value => tag("ShowError", record({ status: 400, reason: tag(reason) }));
+const login = tag("Login", tag("AnyAccount"));
+const consent = tag("Consent", record({ account: some("a1"), scopes: set("openid") }));
+const redirect = (code: string): Value =>
+  tag("Redirect", record({ status: 303, destination: uri, result: tag("CodeIssued", code), clientState: some("s1"), issuer: "https://op.example" }));
+
+type Expectation =
+  | { readonly tag: "Applied"; readonly response: Value }
+  | { readonly tag: "Refused"; readonly error: string; readonly response: Value }
+  | { readonly tag: "NotApplicable"; readonly response: Value };
+
+export const responseScenarioOf = (m: Module): readonly ResponseStep[] => {
+  const steps: ResponseStep[] = [];
+  let state: Value = record({
+    accounts: set("a1"),
+    sessions: { kind: "map", entries: [["b1", { kind: "map", entries: [] }]] },
+    consents: set(),
+    requests: { kind: "map", entries: [] },
+    codes: { kind: "map", entries: [] },
+    tokens: { kind: "map", entries: [] },
+    clock: 0,
+    settings: record({ pkce: tag("AllClients") }),
+  });
+  const step = (label: string, fn: string, params: Readonly<Record<string, Value>>, expectation: Expectation): void => {
+    const args = [state, record(params)];
+    const r = evaluateFn(m, referenceExterns, fn, args);
+    if (!r.ok) throw new Error(`${label}: ${r.error.message}`);
+    const payload = typeof r.value === "object" && "kind" in r.value && r.value.kind === "variant" ? r.value.payload : undefined;
+    const fields = payload !== undefined && typeof payload === "object" && "kind" in payload && payload.kind === "record" ? payload.fields : {};
+    if (expectation.tag === "Applied") state = fields["state"] ?? payload ?? state;
+    const expected =
+      expectation.tag === "Applied"
+        ? tag("Applied", record({ state, response: expectation.response }))
+        : expectation.tag === "Refused"
+          ? tag("Refused", record({ error: tag(expectation.error), response: expectation.response }))
+          : tag("NotApplicable", expectation.response);
+    steps.push({ label, fn, args, expected: key(expected) });
+  };
+  const start = {
+    rid: "r1", browser: "b1", client: "c1", uri, raw: "", maxAge: none, hint: none, challenge: some(challenge), nonce: some("n-0S6_WzA2Mj"),
+    clientState: some("s1"), challengeMethod: "S256", responseType: "code", scope: "openid", requestObject: tag("Absent"), malformed: false, authorizationCode,
+  };
+  const operation = { rid: "r1", actor: "b1", account: "a1" };
+  const completion = { rid: "r1", actor: "b1", authorizationCode };
+
+  step("開始すると、ログインの画面を返す", "startRequestAction", start, { tag: "Applied", response: interact(login) });
+  step("別のブラウザの操作には、固定のエラー画面を返す", "loginAction", { ...operation, actor: "b2" }, { tag: "Refused", error: "WrongBrowser", response: errorPage("UnknownRequest") });
+  step("存在しないリクエストの識別子にも、同じ固定のエラー画面を返す", "loginAction", { ...operation, rid: "r9" }, { tag: "NotApplicable", response: errorPage("UnknownRequest") });
+  step("次に必要な操作と異なる操作には、拒否の理由を含む次の画面を返す", "consentAction", operation, { tag: "Refused", error: "NotNextOperation", response: interact(login, some(tag("NotNextOperation"))) });
+  step("ログインすると、同意の画面を返す", "loginAction", operation, { tag: "Applied", response: interact(consent) });
+  step("必要な操作が済むと、発行の完了を求める", "consentAction", operation, { tag: "Applied", response: tag("Complete") });
+  step("完了すると、認可コードを含むリダイレクトを返す", "completeAction", completion, { tag: "Applied", response: redirect(authorizationCode) });
+  step("もう一度完了すると、認可コードを含まない応答を返す", "completeAction", completion, { tag: "Refused", error: "NotPending", response: errorPage("AlreadyCompleted") });
+  const silent = { ...start, rid: "r2", raw: "none", authorizationCode: silentCode };
+  step("prompt=none の開始は、認可コードを含むリダイレクトを返す", "startRequestAction", silent, { tag: "Applied", response: redirect(silentCode) });
+  step("同じ開始をもう一度呼ぶと、認可コードを含まない応答を返す", "startRequestAction", silent, { tag: "NotApplicable", response: errorPage("AlreadyCompleted") });
+  return steps;
+};

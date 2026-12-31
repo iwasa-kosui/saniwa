@@ -175,7 +175,8 @@ const reduce = (m: Module, target: ConeTarget): Result<Reduction, ConeError> => 
     configRules: m.configRules.filter((r) => used.fns.has(r.fn) && used.consts.has(r.const)),
     vars: m.vars.filter((v) => cone.has(v.name)),
     init: { binds: initBinds, assigns },
-    actions: plans.map(({ actor: _actor, ...action }) => action),
+    // 応答は実装にだけ生成するため、Quint には渡さない
+    actions: plans.map(({ actor: _actor, response: _response, ...action }) => action),
     invariants: m.invariants.filter((i) => target.invariants.includes(i.name)),
     reaches: m.reaches.filter((r) => target.reaches.includes(r.name)),
     fnAbstractions: m.fnAbstractions.filter((a) => used.fns.has(a.fn)),

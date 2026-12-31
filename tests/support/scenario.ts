@@ -41,7 +41,7 @@ export const scenarioOf = (m: Module): readonly ScenarioStep[] => {
     if (!r.ok) throw new Error(`${label}: ${r.error.message}`);
     const v = r.value;
     if (typeof v !== "object" || !("kind" in v) || v.kind !== "variant" || v.payload === undefined) return;
-    if (v.tag === "Applied") state = v.payload;
+    if (v.tag === "Applied") state = typeof v.payload === "object" && "kind" in v.payload && v.payload.kind === "record" ? (v.payload.fields["state"] ?? v.payload) : v.payload;
     if (v.tag === "AppliedWithError") state = field(v.payload, "state");
   };
   const authorizationCode = "code-1".padEnd(43, "x");

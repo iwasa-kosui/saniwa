@@ -4,17 +4,21 @@ package saniwa.session;
 import java.util.Objects;
 
 public sealed interface CompleteActionOutcome {
-  record Applied(SessionState value) implements CompleteActionOutcome {
+  record Applied(CompleteActionApplied value) implements CompleteActionOutcome {
     public Applied {
       Objects.requireNonNull(value, "value");
     }
   }
 
-  record Refused(Refusal value) implements CompleteActionOutcome {
+  record Refused(CompleteActionRefused value) implements CompleteActionOutcome {
     public Refused {
       Objects.requireNonNull(value, "value");
     }
   }
 
-  record NotApplicable() implements CompleteActionOutcome {}
+  record NotApplicable(AuthorizationResponse value) implements CompleteActionOutcome {
+    public NotApplicable {
+      Objects.requireNonNull(value, "value");
+    }
+  }
 }

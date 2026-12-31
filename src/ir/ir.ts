@@ -194,6 +194,10 @@ export type ActionStep =
       readonly branches: readonly ActionBranch[];
     };
 
+export type ResponseDef =
+  | { readonly kind: "respond"; readonly ty: Ty; readonly refusal: Param; readonly applied: Ident; readonly body: Expr }
+  | { readonly kind: "withoutResponse"; readonly reason: string };
+
 export type ActionDef = {
   readonly name: Ident;
   readonly summary: string;
@@ -202,6 +206,7 @@ export type ActionDef = {
   readonly actor?: Ident;
   readonly binds: readonly Binding[];
   readonly steps: readonly ActionStep[];
+  readonly response?: ResponseDef;
 };
 
 export type ActorKind = "browser" | "client" | "attacker";

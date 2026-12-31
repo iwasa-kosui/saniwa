@@ -1,6 +1,7 @@
-import type { ActionDef, ActionStep, Expr, FnDef, MatchBranch, Module, Param, TypeDecl } from "../../ir/ir.ts";
+import type { ActionDef, ActionStep, Expr, FnDef, MapEntry, MatchBranch, Module, Param, TypeDecl } from "../../ir/ir.ts";
 import { Ty } from "../../ir/ir.ts";
 import { Ident, TypeName, VariantName } from "../../ir/name.ts";
+import { walkScopedExpr } from "../../ir/scoped.ts";
 import { children, rewriteExpr, walkExpr, walkSteps } from "../../ir/transform.ts";
 import { Typer } from "../../cone/typer.ts";
 import type { TypeEnv } from "../../cone/typer.ts";
@@ -39,6 +40,8 @@ const variantName = (s: string): VariantName => parsed(VariantName.parse(s), s);
 const stateParam = ident("state");
 const inputParam = ident("params");
 const errorField = ident("error");
+const responseField = ident("response");
+const nextStateLocal = ident("nextState");
 const applied = variantName("Applied");
 const appliedWithError = variantName("AppliedWithError");
 const refused = variantName("Refused");
@@ -66,6 +69,14 @@ const describeExpr = (e: Expr): string => {
       return `${describeExpr(e.target)}.${e.name}`;
     case "mapGet":
       return `${describeExpr(e.map)}.at(${describeExpr(e.key)})`;
+    case "mapPut":
+      return `${describeExpr(e.map)}.put(${describeExpr(e.key)}, ${describeExpr(e.value)})`;
+    case "mapLit":
+      return `mapLit(${e.entries.map((x) => `${describeExpr(x.key)}: ${describeExpr(x.value)}`).join(", ")})`;
+    case "mapBy":
+      return `${describeExpr(e.set)}.mapBy(${e.param}, ${describeExpr(e.body)})`;
+    case "mapKeys":
+      return `${describeExpr(e.map)}.keys()`;
     case "call":
       return `${e.fn}(${e.args.map(describeExpr).join(", ")})`;
     case "bool":
@@ -93,6 +104,120 @@ const operands = (e: Expr, wanted: boolean | undefined): readonly { readonly exp
 
 const conjuncts = (e: Expr): readonly Expr[] =>
   e.kind === "constraint" ? conjuncts(e.body) : e.kind === "binary" && e.op === "and" ? [...conjuncts(e.left), ...conjuncts(e.right)] : [e];
+
+type PresentKey = { readonly map: Expr; readonly key: Expr };
+type MapGet = Extract<Expr, { readonly kind: "mapGet" }>;
+
+const presentWhen = (cond: Expr, holds: boolean): readonly PresentKey[] => {
+  switch (cond.kind) {
+    case "constraint":
+      return presentWhen(cond.body, holds);
+    case "not":
+      return presentWhen(cond.operand, !holds);
+    case "contains":
+      return holds && cond.set.kind === "mapKeys" ? [{ map: cond.set.map, key: cond.item }] : [];
+    case "binary":
+      if (cond.op === "and") return holds ? [...presentWhen(cond.left, true), ...presentWhen(cond.right, true)] : [];
+      if (cond.op === "or") return holds ? [] : [...presentWhen(cond.left, false), ...presentWhen(cond.right, false)];
+      if (cond.op === "implies") return holds ? [] : [...presentWhen(cond.left, true), ...presentWhen(cond.right, false)];
+      return [];
+    default:
+      return [];
+  }
+};
+
+const isConstant = (e: Expr): boolean => {
+  switch (e.kind) {
+    case "bool":
+    case "int":
+    case "idLit":
+    case "enumLit":
+    case "strLit":
+    case "durationLit":
+      return true;
+    case "variant":
+      return e.payload === undefined;
+    default:
+      return false;
+  }
+};
+
+const hasDistinctKeys = (entries: readonly MapEntry[]): boolean =>
+  entries.length === 1 || (entries.every((x) => isConstant(x.key)) && new Set(entries.map((x) => JSON.stringify(x.key))).size === entries.length);
+
+const presentIn = (map: Expr, key: Expr, present: readonly PresentKey[]): boolean => {
+  if (present.some((p) => same(p.map, map) && same(p.key, key))) return true;
+  switch (map.kind) {
+    case "mapPut":
+      return same(map.key, key) || presentIn(map.map, key, present);
+    case "mapLit":
+      return hasDistinctKeys(map.entries) && map.entries.some((x) => same(x.key, key));
+    case "mapBy":
+      return map.set.kind === "mapKeys" && presentIn(map.set.map, key, present);
+    default:
+      return false;
+  }
+};
+
+const mentions = (e: Expr, names: readonly Ident[]): boolean => {
+  let found = false;
+  walkExpr(e, (x) => {
+    if (x.kind === "ref" && names.includes(x.name)) found = true;
+  });
+  return found;
+};
+
+const uncheckedGets = (body: Expr): readonly MapGet[] => {
+  const found: MapGet[] = [];
+  const visit = (e: Expr, present: readonly PresentKey[]): void => {
+    const under = (inner: Expr, names: readonly Ident[], added: readonly PresentKey[] = []): void =>
+      visit(inner, [...present.filter((p) => !mentions(p.map, names) && !mentions(p.key, names)), ...added]);
+    const elementOf = (set: Expr, element: Ident, names: readonly Ident[]): readonly PresentKey[] =>
+      set.kind === "mapKeys" && !mentions(set.map, names) ? [{ map: set.map, key: ref(element) }] : [];
+    const given = (inner: Expr, cond: Expr, holds: boolean): void => visit(inner, [...present, ...presentWhen(cond, holds)]);
+    switch (e.kind) {
+      case "if":
+        visit(e.cond, present);
+        given(e.whenTrue, e.cond, true);
+        given(e.whenFalse, e.cond, false);
+        return;
+      case "binary":
+        visit(e.left, present);
+        if (e.op === "and" || e.op === "implies") given(e.right, e.left, true);
+        else if (e.op === "or") given(e.right, e.left, false);
+        else visit(e.right, present);
+        return;
+      case "let":
+        visit(e.value, present);
+        under(e.body, [e.name]);
+        return;
+      case "match":
+        visit(e.scrutinee, present);
+        for (const b of e.branches) under(b.body, b.binder === undefined ? [] : [b.binder]);
+        return;
+      case "quantify":
+      case "mapBy":
+        visit(e.set, present);
+        under(e.body, [e.param], elementOf(e.set, e.param, [e.param]));
+        return;
+      case "fold":
+        visit(e.set, present);
+        visit(e.init, present);
+        under(e.body, [e.acc, e.param], elementOf(e.set, e.param, [e.acc, e.param]));
+        return;
+      case "listFold":
+        visit(e.list, present);
+        visit(e.init, present);
+        under(e.body, [e.acc, e.param]);
+        return;
+      default:
+        if (e.kind === "mapGet" && !presentIn(e.map, e.key, present)) found.push(e);
+        for (const c of children(e)) visit(c, present);
+    }
+  };
+  visit(body, []);
+  return found;
+};
 
 const capitalized = (s: string): string => `${s.charAt(0).toUpperCase()}${s.slice(1)}`;
 
@@ -260,7 +385,9 @@ export const lowerActions = (m: Module, options: LowerOptions): Result<Lowered, 
     }
   };
 
-  const lowerAction = (a: ActionDef): { readonly types: readonly TypeDecl[]; readonly fn: FnDef; readonly generated: readonly Param[] } => {
+  type LoweredAction = { readonly types: readonly TypeDecl[]; readonly fn: FnDef; readonly response?: FnDef; readonly generated: readonly Param[] };
+
+  const lowerAction = (a: ActionDef): LoweredAction => {
     const target = `アクション ${a.name}`;
     const fail = (reason: string): Expr => {
       if (!errors.some((e) => e.target === target && e.reason === reason)) errors.push({ target, reason });
@@ -270,6 +397,14 @@ export const lowerActions = (m: Module, options: LowerOptions): Result<Lowered, 
     const inputType = typeName(`${prefix}Input`);
     const outcomeType = typeName(`${prefix}Outcome`);
     const failureType = typeName(`${prefix}Failure`);
+    const appliedType = typeName(`${prefix}Applied`);
+    const refusedType = typeName(`${prefix}Refused`);
+    const responseName = ident(`${a.name}Response`);
+    const declared = a.response;
+    const responding = declared?.kind === "respond" ? declared : undefined;
+    const hasInput = a.binds.some((b) => b.kind === "pick");
+    if (declared === undefined) fail("応答の宣言がありません。respond か withoutResponse を指定してください");
+    if (declared?.kind === "withoutResponse" && declared.reason.trim() === "") fail("応答を返さない理由がありません");
     const picks: Param[] = [];
     const generated: Param[] = [];
     const refusals: Ty[] = [];
@@ -332,10 +467,26 @@ export const lowerActions = (m: Module, options: LowerOptions): Result<Lowered, 
     const outcome = (name: VariantName, payload?: Expr): Expr =>
       payload === undefined ? { kind: "variant", type: outcomeType, name } : { kind: "variant", type: outcomeType, name, payload };
 
+    const record = (type: TypeName, fields: readonly (readonly [Ident, Expr])[]): Expr =>
+      ({ kind: "record", type, fields: fields.map(([name, value]) => ({ name, value })) });
+
+    const responseAt = (r: NonNullable<typeof responding>, state: Expr, wasApplied: boolean, error?: Expr): Expr => ({
+      kind: "call",
+      fn: responseName,
+      args: [
+        state,
+        ...(hasInput ? [ref(inputParam)] : []),
+        error === undefined ? { kind: "none", inner: r.refusal.ty } : { kind: "some", value: error, inner: r.refusal.ty },
+        wasApplied ? yes : no,
+      ],
+    });
+
     const stopped = (c: Context): Expr => {
-      if (c.failure === undefined) return outcome(notApplicable);
+      const state = ref(stateParam);
+      if (c.failure === undefined) return outcome(notApplicable, responding && responseAt(responding, state, false));
       refusals.push(c.failure.ty);
-      return outcome(refused, inline(c.failure.value));
+      const error = inline(c.failure.value);
+      return outcome(refused, responding === undefined ? error : record(refusedType, [[errorField, error], [responseField, responseAt(responding, state, false, error)]]));
     };
 
     const guarded = (conds: readonly Expr[], c: Context, rest: (next: Context) => Expr): Expr => {
@@ -353,14 +504,22 @@ export const lowerActions = (m: Module, options: LowerOptions): Result<Lowered, 
     const finish = (c: Context): Expr => {
       const updates = c.assigned.map((x) => ({ name: x.variable, value: inline(x.value) }));
       const next: Expr = updates.length === 0 ? ref(stateParam) : { kind: "with", target: ref(stateParam), updates };
-      if (c.failure === undefined) return outcome(applied, next);
+      const shared = responding !== undefined && updates.length > 0;
+      const state = shared ? ref(nextStateLocal) : next;
+      const sharing = (body: Expr): Expr => (shared ? { kind: "let", name: nextStateLocal, value: next, body } : body);
+      if (c.failure === undefined) {
+        return sharing(outcome(applied, responding === undefined
+          ? state
+          : record(appliedType, [[stateParam, state], [responseField, responseAt(responding, state, true)]])));
+      }
       failureSaved = true;
       refusals.push(c.failure.ty);
-      return outcome(appliedWithError, {
-        kind: "record",
-        type: failureType,
-        fields: [{ name: stateParam, value: next }, { name: errorField, value: inline(c.failure.value) }],
-      });
+      const error = inline(c.failure.value);
+      return sharing(outcome(appliedWithError, record(failureType, [
+        [stateParam, state],
+        [errorField, error],
+        ...(responding === undefined ? [] : [[responseField, responseAt(responding, state, true, error)] as const]),
+      ])));
     };
 
     const steps = (all: readonly ActionStep[], c: Context): Expr => {
@@ -428,7 +587,15 @@ export const lowerActions = (m: Module, options: LowerOptions): Result<Lowered, 
       }
     };
     binders(a.steps);
-    const taken = new Set<string>([...m.vars.map((v) => v.name), stateParam, inputParam, errorField]);
+    if (responding !== undefined) {
+      const { name } = responding.refusal;
+      if (name === responding.applied) fail(`拒否の引数と適用の引数が、同じ名前 ${name} です`);
+      for (const argument of [name, responding.applied]) {
+        if (a.binds.some((b) => b.name === argument)) fail(`束縛した名前 ${argument} が、入力か bind で束縛した名前と重なっています`);
+        bound.push(argument);
+      }
+    }
+    const taken = new Set<string>([...m.vars.map((v) => v.name), stateParam, inputParam, errorField, ...(responding === undefined ? [] : [nextStateLocal])]);
     for (const name of bound) {
       if (taken.has(name)) fail(`束縛した名前 ${name} が、状態変数か、生成物が使う名前と重なっています`);
     }
@@ -440,36 +607,65 @@ export const lowerActions = (m: Module, options: LowerOptions): Result<Lowered, 
     };
     for (const b of a.binds) walkExpr(b.kind === "pick" ? b.from : b.value, inner);
     walkSteps(a.steps, inner);
+    if (responding !== undefined) walkExpr(responding.body, inner);
 
     const body = binds(a.binds, { assigned: [], known: [], env: new Map() });
     const [errorTy] = refusals;
     if (errorTy !== undefined && refusals.some((t) => !Ty.equals(t, errorTy))) fail("失敗の型が1つに決まりません");
 
+    const stateAndInput: readonly Param[] = [
+      { name: stateParam, ty: Ty.named(stateType) },
+      ...(picks.length > 0 ? [{ name: inputParam, ty: Ty.named(inputType) }] : []),
+    ];
+
+    const responseFn = (r: NonNullable<typeof responding>): FnDef => {
+      const lets: ReadonlySet<Ident> = new Set(a.binds.filter((b) => b.kind === "let").map((b) => b.name));
+      walkScopedExpr(r.body, new Set([r.refusal.name, r.applied]), (e, local) => {
+        if (e.kind !== "ref" || local.has(e.name) || stateNames.has(e.name) || choices.has(e.name) || picks.some((p) => p.name === e.name)) return;
+        if (history.has(e.name)) fail(`応答の式が、検査だけに使う履歴の変数 ${e.name} を参照しています`);
+        else if (lets.has(e.name)) fail(`応答の式が、bind で束縛した名前 ${e.name} を参照しています。NotApplicable は bind を評価する前に決まることがあります`);
+        else fail(`応答の式が参照できるのは、状態変数、入力、拒否の引数だけです: ${e.name}`);
+      });
+      if (errorTy !== undefined && !Ty.equals(r.refusal.ty, errorTy)) fail("拒否の引数の型が、操作の失敗の型と異なります");
+      for (const get of uncheckedGets(r.body)) {
+        fail(`応答の式が、キーの存在を確かめずに ${describeExpr(get)} を引いています。条件式 (ifElse) でキーの存在を確かめてから引いてください`);
+      }
+      return {
+        name: responseName,
+        summary: `${a.name} の後の状態で、ブラウザに返す応答を決める`,
+        params: [...stateAndInput, { name: r.refusal.name, ty: Ty.option(r.refusal.ty) }, { name: r.applied, ty: Ty.bool }],
+        returns: r.ty,
+        body: inline(r.body),
+      };
+    };
+    const response = responding === undefined ? undefined : responseFn(responding);
+    const responseProperty: readonly Param[] = responding === undefined ? [] : [{ name: responseField, ty: responding.ty }];
+    const stateProperty: Param = { name: stateParam, ty: Ty.named(stateType) };
+
     const types: TypeDecl[] = [];
     if (picks.length > 0) types.push({ kind: "record", name: inputType, fields: picks });
+    if (responding !== undefined) {
+      types.push({ kind: "record", name: appliedType, fields: [stateProperty, ...responseProperty] });
+      if (errorTy !== undefined) types.push({ kind: "record", name: refusedType, fields: [{ name: errorField, ty: errorTy }, ...responseProperty] });
+    }
     if (failureSaved && errorTy !== undefined) {
-      types.push({ kind: "record", name: failureType, fields: [{ name: stateParam, ty: Ty.named(stateType) }, { name: errorField, ty: errorTy }] });
+      types.push({ kind: "record", name: failureType, fields: [stateProperty, { name: errorField, ty: errorTy }, ...responseProperty] });
     }
     types.push({
       kind: "sum",
       name: outcomeType,
       variants: [
-        { name: applied, payload: Ty.named(stateType) },
+        { name: applied, payload: Ty.named(responding === undefined ? stateType : appliedType) },
         ...(failureSaved ? [{ name: appliedWithError, payload: Ty.named(failureType) }] : []),
-        ...(errorTy === undefined ? [] : [{ name: refused, payload: errorTy }]),
-        { name: notApplicable },
+        ...(errorTy === undefined ? [] : [{ name: refused, payload: responding === undefined ? errorTy : Ty.named(refusedType) }]),
+        responding === undefined ? { name: notApplicable } : { name: notApplicable, payload: responding.ty },
       ],
     });
     return {
       types,
       generated,
-      fn: {
-        name: a.name,
-        summary: a.summary,
-        params: [{ name: stateParam, ty: Ty.named(stateType) }, ...(picks.length > 0 ? [{ name: inputParam, ty: Ty.named(inputType) }] : [])],
-        returns: Ty.named(outcomeType),
-        body,
-      },
+      ...(response === undefined ? {} : { response }),
+      fn: { name: a.name, summary: a.summary, params: stateAndInput, returns: Ty.named(outcomeType), body },
     };
   };
 
@@ -477,9 +673,14 @@ export const lowerActions = (m: Module, options: LowerOptions): Result<Lowered, 
   const operations = actions.filter((a) => !options.environment.includes(a.name)).map(lowerAction);
   const added: readonly TypeDecl[] =
     operations.length === 0 ? [] : [{ kind: "record", name: stateType, fields: stateVars }, ...operations.flatMap((o) => o.types)];
-  errors.push(...secretErrors({ ...m, types: [...m.types, ...added], fns: [...m.fns, ...operations.map((o) => o.fn)] }));
+  const responses = operations.flatMap((o) => o.response ?? []);
+  const generatedFns = operations.flatMap((o) => (o.response === undefined ? [o.fn] : [o.response, o.fn]));
+  // 応答の関数は公開しないが、秘密の値を比べていないかは検査する
+  errors.push(...secretErrors({ ...m, types: [...m.types, ...added], fns: [...m.fns, ...generatedFns], publicFns: [...m.publicFns, ...responses.map((f) => f.name)] }));
   for (const t of added) if (m.types.some((x) => x.name === t.name)) errors.push({ target: `型 ${t.name}`, reason: "生成物が使う名前と重なっています" });
   for (const o of operations) if (m.fns.some((f) => f.name === o.fn.name)) errors.push({ target: `関数 ${o.fn.name}`, reason: "アクションと関数の名前が重なっています" });
+  const defined: ReadonlySet<Ident> = new Set([...m.fns, ...m.externs, ...m.consts, ...m.vars, ...m.actions].map((d) => d.name));
+  for (const f of responses) if (defined.has(f.name)) errors.push({ target: `関数 ${f.name}`, reason: "応答の関数の名前が、ほかの定義と重なっています" });
   if (options.deferMappings !== true) errors.push(...unconfirmed);
   if (errors.length > 0) return Result.err(errors);
   const assignedBy = (environment: boolean): ReadonlySet<Ident> => {
@@ -502,7 +703,7 @@ export const lowerActions = (m: Module, options: LowerOptions): Result<Lowered, 
     module: {
       ...m,
       types: [...m.types, ...added],
-      fns: [...m.fns, ...operations.map((o) => o.fn)],
+      fns: [...m.fns, ...generatedFns],
       publicFns: [...m.publicFns, ...operations.map((o) => o.fn.name)],
       vars: [],
       init: { binds: [], assigns: [] },

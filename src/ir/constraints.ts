@@ -1,4 +1,4 @@
-import type { ActionStep, Binding, Expr, InitAssign, Module, OperationDef } from "./ir.ts";
+import type { ActionDef, ActionStep, Binding, Expr, InitAssign, Module, OperationDef, Ty } from "./ir.ts";
 import type { Ident, TypeName } from "./name.ts";
 import type { ConstraintKind, ConstraintMeta } from "./provenance.ts";
 import { referencesFrom } from "./references.ts";
@@ -97,6 +97,10 @@ const bindsNeededBy = (binds: readonly Binding[], assigns: readonly InitAssign[]
   return needed;
 };
 
+const responseExprs = (a: ActionDef): readonly Expr[] => (a.response?.kind === "respond" ? [a.response.body] : []);
+
+const responseTypes = (a: ActionDef): readonly Ty[] => (a.response?.kind === "respond" ? [a.response.ty, a.response.refusal.ty] : []);
+
 const operationRoots = (operations: readonly OperationDef[]): Roots => ({
   exprs: operations.flatMap((o) => [...bindExprs(o.binds), ...stepExprs(o.steps), o.reply]),
   names: [],
@@ -130,10 +134,10 @@ const rootsOf = (m: Module): { readonly op: Roots; readonly checkOnly: Roots } =
         ...bindExprs(m.init.binds.filter((b) => !actorOnly(b))),
         ...opAssigns.map((i) => i.value),
         ...generatedOps.exprs,
-        ...m.actions.filter((a) => a.actor === undefined).flatMap((a) => [...bindExprs(a.binds), ...stepExprs(a.steps)]),
+        ...m.actions.filter((a) => a.actor === undefined).flatMap((a) => [...bindExprs(a.binds), ...stepExprs(a.steps), ...responseExprs(a)]),
       ],
       names: [...m.publicFns, ...m.configRules.flatMap((r) => [r.const, r.fn])],
-      types: [...m.vars.filter((v) => !actorVars.has(v.name)).map((v) => v.ty), ...generatedOps.types],
+      types: [...m.vars.filter((v) => !actorVars.has(v.name)).map((v) => v.ty), ...generatedOps.types, ...m.actions.flatMap(responseTypes)],
     },
     checkOnly: {
       exprs: [
@@ -226,5 +230,5 @@ const collectUses = (m: Module, sites: Sites): readonly ConstraintUse[] => [
   ...(m.operations ?? []).flatMap((o) =>
     conditionsIn(`操作 ${o.name}`, o.modelOnly === undefined ? "action" : "checkOnly", [...bindExprs(o.binds), ...stepExprs(o.steps), o.reply])),
   ...actorConditions(m),
-  ...m.actions.filter((a) => a.actor === undefined).flatMap((a) => conditionsIn(`アクション ${a.name}`, "action", [...bindExprs(a.binds), ...stepExprs(a.steps)])),
+  ...m.actions.filter((a) => a.actor === undefined).flatMap((a) => conditionsIn(`アクション ${a.name}`, "action", [...bindExprs(a.binds), ...stepExprs(a.steps), ...responseExprs(a)])),
 ];

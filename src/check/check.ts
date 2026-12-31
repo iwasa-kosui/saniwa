@@ -687,7 +687,16 @@ export const check = (m: Module, options: CheckOptions = { coverage: true }): Re
   for (const a of m.actions) {
     const loc = `アクション ${a.name}`;
     claim(a.name, "アクション");
-    checkSteps(a.steps, bindScope(a.binds, new Map(), loc), new Set(), loc);
+    const scope = bindScope(a.binds, new Map(), loc);
+    checkSteps(a.steps, scope, new Set(), loc);
+    if (a.response?.kind !== "respond") continue;
+    const { ty, refusal, applied, body } = a.response;
+    validTy(ty, loc);
+    validTy(refusal.ty, loc);
+    if (overlapsOuter(refusal.name, scope)) fail("duplicateName", loc, overlapMessage(refusal.name));
+    const withRefusal = new Map([...scope, [refusal.name, Ty.option(refusal.ty)]]);
+    if (overlapsOuter(applied, withRefusal)) fail("duplicateName", loc, overlapMessage(applied));
+    expect(infer(body, new Map([...withRefusal, [applied, Ty.bool]]), "state", loc, undefined), ty, loc, "応答の式");
   }
 
   for (const o of m.operations ?? []) {

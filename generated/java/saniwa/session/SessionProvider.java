@@ -1825,11 +1825,39 @@ public final class SessionProvider {
     };
   }
 
+  /** startRequestAction の後の状態で、ブラウザに返す応答を決める */
+  public AuthorizationResponse startRequestActionResponse(
+    SessionState state,
+    StartRequestActionInput params,
+    Option<Refusal> refusal,
+    boolean applied
+  ) {
+    Valid.all(state, params, refusal);
+    return authorizationResponse(
+      new AuthorizationResponseInput(
+        state.requests().containsKey(params.rid()) ? Option.some(state.requests().get(params.rid())) : Option.none(),
+        params.browser(),
+        new Context(
+          state.accounts(),
+          state.sessions().containsKey(params.browser())
+            ? state.sessions().get(params.browser())
+            : ValueMap.ofEntries(),
+          state.consents()
+        ),
+        state.clock(),
+        applied ? Option.some(params.authorizationCode()) : Option.none(),
+        refusal
+      )
+    );
+  }
+
   /** 利用者のブラウザが認可リクエストを開始する。不正な client_id、redirect_uri、prompt を含む */
   public StartRequestActionOutcome startRequestAction(SessionState state, StartRequestActionInput params) {
     Valid.all(state, params);
     if (state.requests().containsKey(params.rid())) {
-      return new StartRequestActionOutcome.NotApplicable();
+      return new StartRequestActionOutcome.NotApplicable(
+        startRequestActionResponse(state, params, Option.none(), false)
+      );
     }
     CodeId codeId = codeIdOf(params.authorizationCode());
     Context ctx = new Context(
@@ -1855,24 +1883,59 @@ public final class SessionProvider {
     );
     Started started = startRequest(submitted, ctx, state.clock(), codeId, state.settings());
     return switch (started.code()) {
-      case Option.Some(var code) -> state.codes().containsKey(codeId)
-        ? new StartRequestActionOutcome.NotApplicable()
-        : new StartRequestActionOutcome.Applied(
-          state.withRequests(state.requests().put(params.rid(), started.request())).withCodes(
-            state.codes().put(codeId, code)
-          )
+      case Option.Some(var code) -> {
+        if (state.codes().containsKey(codeId)) {
+          yield new StartRequestActionOutcome.NotApplicable(
+            startRequestActionResponse(state, params, Option.none(), false)
+          );
+        }
+        SessionState nextState = state.withRequests(state.requests().put(params.rid(), started.request())).withCodes(
+          state.codes().put(codeId, code)
         );
-      case Option.None() -> new StartRequestActionOutcome.Applied(
-        state.withRequests(state.requests().put(params.rid(), started.request()))
-      );
+        yield new StartRequestActionOutcome.Applied(
+          new StartRequestActionApplied(nextState, startRequestActionResponse(nextState, params, Option.none(), true))
+        );
+      }
+      case Option.None() -> {
+        SessionState nextState = state.withRequests(state.requests().put(params.rid(), started.request()));
+        yield new StartRequestActionOutcome.Applied(
+          new StartRequestActionApplied(nextState, startRequestActionResponse(nextState, params, Option.none(), true))
+        );
+      }
     };
+  }
+
+  /** selectAccountAction の後の状態で、ブラウザに返す応答を決める */
+  public AuthorizationResponse selectAccountActionResponse(
+    SessionState state,
+    SelectAccountActionInput params,
+    Option<Refusal> refusal,
+    boolean applied
+  ) {
+    Valid.all(state, params, refusal);
+    return authorizationResponse(
+      new AuthorizationResponseInput(
+        state.requests().containsKey(params.rid()) ? Option.some(state.requests().get(params.rid())) : Option.none(),
+        params.actor(),
+        new Context(
+          state.accounts(),
+          state.sessions().containsKey(params.actor()) ? state.sessions().get(params.actor()) : ValueMap.ofEntries(),
+          state.consents()
+        ),
+        state.clock(),
+        Option.none(),
+        refusal
+      )
+    );
   }
 
   /** ブラウザがログイン済みのアカウントを選択する。開始元と異なるブラウザの操作を含む */
   public SelectAccountActionOutcome selectAccountAction(SessionState state, SelectAccountActionInput params) {
     Valid.all(state, params);
     if (!state.requests().containsKey(params.rid())) {
-      return new SelectAccountActionOutcome.NotApplicable();
+      return new SelectAccountActionOutcome.NotApplicable(
+        selectAccountActionResponse(state, params, Option.none(), false)
+      );
     }
     AuthRequest req = state.requests().get(params.rid());
     Context ctx = new Context(
@@ -1881,20 +1944,49 @@ public final class SessionProvider {
       state.consents()
     );
     return switch (selectAccount(req, params.actor(), params.account(), ctx, state.clock())) {
-      case Result.Ok(var advance) -> new SelectAccountActionOutcome.Applied(
-        state.withRequests(state.requests().put(params.rid(), advance.request())).withSessions(
+      case Result.Ok(var advance) -> {
+        SessionState nextState = state.withRequests(state.requests().put(params.rid(), advance.request())).withSessions(
           state.sessions().put(req.browser(), advance.context().session())
-        ).withConsents(advance.context().consents()).withAccounts(advance.context().accounts())
+        ).withConsents(advance.context().consents()).withAccounts(advance.context().accounts());
+        yield new SelectAccountActionOutcome.Applied(
+          new SelectAccountActionApplied(nextState, selectAccountActionResponse(nextState, params, Option.none(), true))
+        );
+      }
+      case Result.Err(var error) -> new SelectAccountActionOutcome.Refused(
+        new SelectAccountActionRefused(error, selectAccountActionResponse(state, params, Option.some(error), false))
       );
-      case Result.Err(var error) -> new SelectAccountActionOutcome.Refused(error);
     };
+  }
+
+  /** loginAction の後の状態で、ブラウザに返す応答を決める */
+  public AuthorizationResponse loginActionResponse(
+    SessionState state,
+    LoginActionInput params,
+    Option<Refusal> refusal,
+    boolean applied
+  ) {
+    Valid.all(state, params, refusal);
+    return authorizationResponse(
+      new AuthorizationResponseInput(
+        state.requests().containsKey(params.rid()) ? Option.some(state.requests().get(params.rid())) : Option.none(),
+        params.actor(),
+        new Context(
+          state.accounts(),
+          state.sessions().containsKey(params.actor()) ? state.sessions().get(params.actor()) : ValueMap.ofEntries(),
+          state.consents()
+        ),
+        state.clock(),
+        Option.none(),
+        refusal
+      )
+    );
   }
 
   /** ブラウザがリクエスト内で認証する */
   public LoginActionOutcome loginAction(SessionState state, LoginActionInput params) {
     Valid.all(state, params);
     if (!state.requests().containsKey(params.rid())) {
-      return new LoginActionOutcome.NotApplicable();
+      return new LoginActionOutcome.NotApplicable(loginActionResponse(state, params, Option.none(), false));
     }
     AuthRequest req = state.requests().get(params.rid());
     Context ctx = new Context(
@@ -1903,20 +1995,49 @@ public final class SessionProvider {
       state.consents()
     );
     return switch (loginAccount(req, params.actor(), params.account(), ctx, state.clock())) {
-      case Result.Ok(var advance) -> new LoginActionOutcome.Applied(
-        state.withRequests(state.requests().put(params.rid(), advance.request())).withSessions(
+      case Result.Ok(var advance) -> {
+        SessionState nextState = state.withRequests(state.requests().put(params.rid(), advance.request())).withSessions(
           state.sessions().put(req.browser(), advance.context().session())
-        ).withConsents(advance.context().consents()).withAccounts(advance.context().accounts())
+        ).withConsents(advance.context().consents()).withAccounts(advance.context().accounts());
+        yield new LoginActionOutcome.Applied(
+          new LoginActionApplied(nextState, loginActionResponse(nextState, params, Option.none(), true))
+        );
+      }
+      case Result.Err(var error) -> new LoginActionOutcome.Refused(
+        new LoginActionRefused(error, loginActionResponse(state, params, Option.some(error), false))
       );
-      case Result.Err(var error) -> new LoginActionOutcome.Refused(error);
     };
+  }
+
+  /** consentAction の後の状態で、ブラウザに返す応答を決める */
+  public AuthorizationResponse consentActionResponse(
+    SessionState state,
+    ConsentActionInput params,
+    Option<Refusal> refusal,
+    boolean applied
+  ) {
+    Valid.all(state, params, refusal);
+    return authorizationResponse(
+      new AuthorizationResponseInput(
+        state.requests().containsKey(params.rid()) ? Option.some(state.requests().get(params.rid())) : Option.none(),
+        params.actor(),
+        new Context(
+          state.accounts(),
+          state.sessions().containsKey(params.actor()) ? state.sessions().get(params.actor()) : ValueMap.ofEntries(),
+          state.consents()
+        ),
+        state.clock(),
+        Option.none(),
+        refusal
+      )
+    );
   }
 
   /** ブラウザがリクエスト内で同意する */
   public ConsentActionOutcome consentAction(SessionState state, ConsentActionInput params) {
     Valid.all(state, params);
     if (!state.requests().containsKey(params.rid())) {
-      return new ConsentActionOutcome.NotApplicable();
+      return new ConsentActionOutcome.NotApplicable(consentActionResponse(state, params, Option.none(), false));
     }
     AuthRequest req = state.requests().get(params.rid());
     Context ctx = new Context(
@@ -1925,20 +2046,49 @@ public final class SessionProvider {
       state.consents()
     );
     return switch (giveConsent(req, params.actor(), params.account(), ctx, state.clock())) {
-      case Result.Ok(var advance) -> new ConsentActionOutcome.Applied(
-        state.withRequests(state.requests().put(params.rid(), advance.request())).withSessions(
+      case Result.Ok(var advance) -> {
+        SessionState nextState = state.withRequests(state.requests().put(params.rid(), advance.request())).withSessions(
           state.sessions().put(req.browser(), advance.context().session())
-        ).withConsents(advance.context().consents()).withAccounts(advance.context().accounts())
+        ).withConsents(advance.context().consents()).withAccounts(advance.context().accounts());
+        yield new ConsentActionOutcome.Applied(
+          new ConsentActionApplied(nextState, consentActionResponse(nextState, params, Option.none(), true))
+        );
+      }
+      case Result.Err(var error) -> new ConsentActionOutcome.Refused(
+        new ConsentActionRefused(error, consentActionResponse(state, params, Option.some(error), false))
       );
-      case Result.Err(var error) -> new ConsentActionOutcome.Refused(error);
     };
+  }
+
+  /** registerAction の後の状態で、ブラウザに返す応答を決める */
+  public AuthorizationResponse registerActionResponse(
+    SessionState state,
+    RegisterActionInput params,
+    Option<Refusal> refusal,
+    boolean applied
+  ) {
+    Valid.all(state, params, refusal);
+    return authorizationResponse(
+      new AuthorizationResponseInput(
+        state.requests().containsKey(params.rid()) ? Option.some(state.requests().get(params.rid())) : Option.none(),
+        params.actor(),
+        new Context(
+          state.accounts(),
+          state.sessions().containsKey(params.actor()) ? state.sessions().get(params.actor()) : ValueMap.ofEntries(),
+          state.consents()
+        ),
+        state.clock(),
+        Option.none(),
+        refusal
+      )
+    );
   }
 
   /** ブラウザがアカウントを新規登録する */
   public RegisterActionOutcome registerAction(SessionState state, RegisterActionInput params) {
     Valid.all(state, params);
     if (!state.requests().containsKey(params.rid())) {
-      return new RegisterActionOutcome.NotApplicable();
+      return new RegisterActionOutcome.NotApplicable(registerActionResponse(state, params, Option.none(), false));
     }
     AuthRequest req = state.requests().get(params.rid());
     Context ctx = new Context(
@@ -1947,35 +2097,93 @@ public final class SessionProvider {
       state.consents()
     );
     return switch (registerAccount(req, params.actor(), params.account(), ctx, state.clock())) {
-      case Result.Ok(var advance) -> new RegisterActionOutcome.Applied(
-        state.withRequests(state.requests().put(params.rid(), advance.request())).withSessions(
+      case Result.Ok(var advance) -> {
+        SessionState nextState = state.withRequests(state.requests().put(params.rid(), advance.request())).withSessions(
           state.sessions().put(req.browser(), advance.context().session())
-        ).withConsents(advance.context().consents()).withAccounts(advance.context().accounts())
+        ).withConsents(advance.context().consents()).withAccounts(advance.context().accounts());
+        yield new RegisterActionOutcome.Applied(
+          new RegisterActionApplied(nextState, registerActionResponse(nextState, params, Option.none(), true))
+        );
+      }
+      case Result.Err(var error) -> new RegisterActionOutcome.Refused(
+        new RegisterActionRefused(error, registerActionResponse(state, params, Option.some(error), false))
       );
-      case Result.Err(var error) -> new RegisterActionOutcome.Refused(error);
     };
+  }
+
+  /** cancelAction の後の状態で、ブラウザに返す応答を決める */
+  public AuthorizationResponse cancelActionResponse(
+    SessionState state,
+    CancelActionInput params,
+    Option<Refusal> refusal,
+    boolean applied
+  ) {
+    Valid.all(state, params, refusal);
+    return authorizationResponse(
+      new AuthorizationResponseInput(
+        state.requests().containsKey(params.rid()) ? Option.some(state.requests().get(params.rid())) : Option.none(),
+        params.actor(),
+        new Context(
+          state.accounts(),
+          state.sessions().containsKey(params.actor()) ? state.sessions().get(params.actor()) : ValueMap.ofEntries(),
+          state.consents()
+        ),
+        state.clock(),
+        Option.none(),
+        refusal
+      )
+    );
   }
 
   /** ブラウザが操作を取り消す */
   public CancelActionOutcome cancelAction(SessionState state, CancelActionInput params) {
     Valid.all(state, params);
     if (!state.requests().containsKey(params.rid())) {
-      return new CancelActionOutcome.NotApplicable();
+      return new CancelActionOutcome.NotApplicable(cancelActionResponse(state, params, Option.none(), false));
     }
     AuthRequest req = state.requests().get(params.rid());
     return switch (cancelRequest(req, params.actor())) {
-      case Result.Ok(var cancelled) -> new CancelActionOutcome.Applied(
-        state.withRequests(state.requests().put(params.rid(), cancelled))
+      case Result.Ok(var cancelled) -> {
+        SessionState nextState = state.withRequests(state.requests().put(params.rid(), cancelled));
+        yield new CancelActionOutcome.Applied(
+          new CancelActionApplied(nextState, cancelActionResponse(nextState, params, Option.none(), true))
+        );
+      }
+      case Result.Err(var error) -> new CancelActionOutcome.Refused(
+        new CancelActionRefused(error, cancelActionResponse(state, params, Option.some(error), false))
       );
-      case Result.Err(var error) -> new CancelActionOutcome.Refused(error);
     };
+  }
+
+  /** completeAction の後の状態で、ブラウザに返す応答を決める */
+  public AuthorizationResponse completeActionResponse(
+    SessionState state,
+    CompleteActionInput params,
+    Option<Refusal> refusal,
+    boolean applied
+  ) {
+    Valid.all(state, params, refusal);
+    return authorizationResponse(
+      new AuthorizationResponseInput(
+        state.requests().containsKey(params.rid()) ? Option.some(state.requests().get(params.rid())) : Option.none(),
+        params.actor(),
+        new Context(
+          state.accounts(),
+          state.sessions().containsKey(params.actor()) ? state.sessions().get(params.actor()) : ValueMap.ofEntries(),
+          state.consents()
+        ),
+        state.clock(),
+        applied ? Option.some(params.authorizationCode()) : Option.none(),
+        refusal
+      )
+    );
   }
 
   /** ブラウザが、必要な操作が済んだリクエストのコードの発行を完了する。開始元と異なるブラウザの操作を含む */
   public CompleteActionOutcome completeAction(SessionState state, CompleteActionInput params) {
     Valid.all(state, params);
     if (!state.requests().containsKey(params.rid())) {
-      return new CompleteActionOutcome.NotApplicable();
+      return new CompleteActionOutcome.NotApplicable(completeActionResponse(state, params, Option.none(), false));
     }
     CodeId codeId = codeIdOf(params.authorizationCode());
     AuthRequest req = state.requests().get(params.rid());
@@ -1986,16 +2194,24 @@ public final class SessionProvider {
     );
     return switch (completeRequest(req, params.actor(), ctx, state.clock(), codeId)) {
       case Result.Ok(var completed) -> switch (completed.code()) {
-        case Option.Some(var code) -> state.codes().containsKey(codeId)
-          ? new CompleteActionOutcome.NotApplicable()
-          : new CompleteActionOutcome.Applied(
-            state.withRequests(state.requests().put(params.rid(), completed.request())).withCodes(
-              state.codes().put(codeId, code)
-            )
+        case Option.Some(var code) -> {
+          if (state.codes().containsKey(codeId)) {
+            yield new CompleteActionOutcome.NotApplicable(completeActionResponse(state, params, Option.none(), false));
+          }
+          SessionState nextState = state.withRequests(
+            state.requests().put(params.rid(), completed.request())
+          ).withCodes(state.codes().put(codeId, code));
+          yield new CompleteActionOutcome.Applied(
+            new CompleteActionApplied(nextState, completeActionResponse(nextState, params, Option.none(), true))
           );
-        case Option.None() -> new CompleteActionOutcome.NotApplicable();
+        }
+        case Option.None() -> new CompleteActionOutcome.NotApplicable(
+          completeActionResponse(state, params, Option.none(), false)
+        );
       };
-      case Result.Err(var error) -> new CompleteActionOutcome.Refused(error);
+      case Result.Err(var error) -> new CompleteActionOutcome.Refused(
+        new CompleteActionRefused(error, completeActionResponse(state, params, Option.some(error), false))
+      );
     };
   }
 

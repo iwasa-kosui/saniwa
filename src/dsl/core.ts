@@ -27,6 +27,7 @@ import type {
   ReachDef,
   ReachEvidence,
   Representative,
+  ResponseDef,
   RuleDecl,
   RuleSeverity,
   RuleSetDef,
@@ -974,10 +975,12 @@ export const extern2 = <A, B, R>(s: ExternSpec, p1: P<A>, p2: P<B>, ret: T<R>): 
   return { ...h, call: (a, b) => extCall(h, [a, b]) };
 };
 
-export type ActionBody = { readonly binds: readonly Binding[]; readonly steps: readonly ActionStep[] };
-export type PlainBody = ActionBody & { readonly exchange?: never; readonly reply?: never };
-export type ReplyBody<R> = ActionBody & { readonly reply: X<R>; readonly exchange?: never };
-export type SendBody = ActionBody & { readonly exchange: Exchange; readonly reply?: never };
+export type ActionBody = { readonly binds: readonly Binding[]; readonly steps: readonly ActionStep[]; readonly response?: ResponseDef };
+export type StepsBody = ActionBody & { readonly response?: never };
+export type DeclaredBody = ActionBody & { readonly response: ResponseDef };
+export type PlainBody = StepsBody & { readonly exchange?: never; readonly reply?: never };
+export type ReplyBody<R> = StepsBody & { readonly reply: X<R>; readonly exchange?: never };
+export type SendBody = StepsBody & { readonly exchange: Exchange; readonly reply?: never };
 
 const picking = <E, B extends ActionBody>(
   name: string,
@@ -1001,7 +1004,23 @@ export const bind = <A, B extends ActionBody>(name: string, value: X<A>, k: (x: 
   const rest = k(new X<A>({ kind: "ref", name: n }, value.t));
   return { ...rest, binds: [{ kind: "let", name: n, value: value.expr }, ...rest.binds] };
 };
-export const steps = (...s: readonly ActionStep[]): ActionBody => ({ binds: [], steps: s });
+export const steps = (...s: readonly ActionStep[]): StepsBody => ({ binds: [], steps: s });
+
+export const respond = <Res, E>(
+  responseT: T<Res>,
+  refusal: P<E>,
+  applied: string,
+  body: (refusal: X<OptD<E>>, applied: X<BoolD>) => X<Res>,
+  inner: PlainBody,
+): DeclaredBody => {
+  const [name, t] = refusal;
+  const n = ident(name);
+  const a = ident(applied);
+  const result = body(new X<OptD<E>>({ kind: "ref", name: n }, optionOf(t)), new X<BoolD>({ kind: "ref", name: a }, boolT));
+  return { ...inner, response: { kind: "respond", ty: responseT.ty, refusal: { name: n, ty: t.ty }, applied: a, body: result.expr } };
+};
+
+export const withoutResponse = (reason: string, inner: PlainBody): DeclaredBody => ({ ...inner, response: { kind: "withoutResponse", reason } });
 
 export const reply = <R>(response: X<R>, ...s: readonly ActionStep[]): ReplyBody<R> => ({ binds: [], steps: s, reply: response });
 
@@ -1157,11 +1176,16 @@ export const stepMatchSum = <N extends string, V>(x: X<SumD<N, V>>, cases: StepS
   branches: buildStepBranches(x.t, cases),
 });
 
-export const action = (name: string, summary: string, body: PlainBody): ActionDef => ({
+export const action = (
+  name: string,
+  summary: string,
+  body: PlainBody | (DeclaredBody & { readonly exchange?: never; readonly reply?: never }),
+): ActionDef => ({
   name: ident(name),
   summary,
   binds: body.binds,
   steps: body.steps,
+  ...(body.response === undefined ? {} : { response: body.response }),
 });
 
 // 攻撃者の動作を宣言する。検査では普通のアクションと同じに動き、実装には生成しない。攻撃者の知識も、検査だけに使う状態として扱う

@@ -16,6 +16,7 @@ import type { Expr, FnDef, Module, TypeDecl } from "../src/ir/ir.ts";
 import { Ident, TypeName, VariantName } from "../src/ir/name.ts";
 import type { Result } from "../src/result.ts";
 import { buildHarness, constRequest, externRequest, harnessSource, parseRequest, runTool } from "./support/go.ts";
+import { responseScenarioOf } from "./support/response-scenario.ts";
 import { scenarioOf } from "./support/scenario.ts";
 import { casesOf, expectedKeys, failed, requestLines, responseKeys } from "./support/wire.ts";
 import type { Case } from "./support/wire.ts";
@@ -110,6 +111,13 @@ describe("Go の生成物", () => {
     fs.copyFileSync(vectorFile, path.join(checks, "testdata", "uri-interpretation.json"));
     expect(runTool("go", ["test", "-race", "./checks"], dir, "", { CGO_ENABLED: "1" })).toMatch(/^ok\s/u);
   }, 300_000);
+});
+
+describe("操作の応答", () => {
+  const scenario = responseScenarioOf(model);
+  it.each(scenario)("$label", (s) => {
+    expect(ask(harness, [s])).toEqual([s.expected]);
+  });
 });
 
 describe("参照の評価器との差分テスト", () => {

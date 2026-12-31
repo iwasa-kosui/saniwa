@@ -149,6 +149,7 @@ export const rewriteModule = (m: Module, f: (e: Expr) => Expr): Module => ({
     ...a,
     binds: a.binds.map((b) => rewriteBinding(b, f)),
     steps: a.steps.map((s) => rewriteStep(s, f)),
+    ...(a.response?.kind === "respond" ? { response: { ...a.response, body: rewriteExpr(a.response.body, f) } } : {}),
   })),
   invariants: m.invariants.map((i) => ({ ...i, formula: rewriteExpr(i.formula, f) })),
   reaches: m.reaches.map((r) => ({ ...r, formula: rewriteExpr(r.formula, f) })),

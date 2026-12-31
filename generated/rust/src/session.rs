@@ -1103,10 +1103,18 @@ pub struct StartRequestActionInput {
     pub authorization_code: AuthorizationCode,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+/// 秘密を含むので、順序とハッシュを持たない
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StartRequestActionApplied {
+    pub state: SessionState,
+    pub response: AuthorizationResponse,
+}
+
+/// 秘密を含むので、順序とハッシュを持たない
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum StartRequestActionOutcome {
-    Applied(SessionState),
-    NotApplicable,
+    Applied(StartRequestActionApplied),
+    NotApplicable(AuthorizationResponse),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -1116,11 +1124,26 @@ pub struct SelectAccountActionInput {
     pub account: AccountId,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+/// 秘密を含むので、順序とハッシュを持たない
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SelectAccountActionApplied {
+    pub state: SessionState,
+    pub response: AuthorizationResponse,
+}
+
+/// 秘密を含むので、順序とハッシュを持たない
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SelectAccountActionRefused {
+    pub error: Refusal,
+    pub response: AuthorizationResponse,
+}
+
+/// 秘密を含むので、順序とハッシュを持たない
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SelectAccountActionOutcome {
-    Applied(SessionState),
-    Refused(Refusal),
-    NotApplicable,
+    Applied(SelectAccountActionApplied),
+    Refused(SelectAccountActionRefused),
+    NotApplicable(AuthorizationResponse),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -1130,11 +1153,26 @@ pub struct LoginActionInput {
     pub account: AccountId,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+/// 秘密を含むので、順序とハッシュを持たない
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LoginActionApplied {
+    pub state: SessionState,
+    pub response: AuthorizationResponse,
+}
+
+/// 秘密を含むので、順序とハッシュを持たない
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LoginActionRefused {
+    pub error: Refusal,
+    pub response: AuthorizationResponse,
+}
+
+/// 秘密を含むので、順序とハッシュを持たない
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LoginActionOutcome {
-    Applied(SessionState),
-    Refused(Refusal),
-    NotApplicable,
+    Applied(LoginActionApplied),
+    Refused(LoginActionRefused),
+    NotApplicable(AuthorizationResponse),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -1144,11 +1182,26 @@ pub struct ConsentActionInput {
     pub account: AccountId,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+/// 秘密を含むので、順序とハッシュを持たない
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ConsentActionApplied {
+    pub state: SessionState,
+    pub response: AuthorizationResponse,
+}
+
+/// 秘密を含むので、順序とハッシュを持たない
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ConsentActionRefused {
+    pub error: Refusal,
+    pub response: AuthorizationResponse,
+}
+
+/// 秘密を含むので、順序とハッシュを持たない
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ConsentActionOutcome {
-    Applied(SessionState),
-    Refused(Refusal),
-    NotApplicable,
+    Applied(ConsentActionApplied),
+    Refused(ConsentActionRefused),
+    NotApplicable(AuthorizationResponse),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -1158,11 +1211,26 @@ pub struct RegisterActionInput {
     pub account: AccountId,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+/// 秘密を含むので、順序とハッシュを持たない
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RegisterActionApplied {
+    pub state: SessionState,
+    pub response: AuthorizationResponse,
+}
+
+/// 秘密を含むので、順序とハッシュを持たない
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RegisterActionRefused {
+    pub error: Refusal,
+    pub response: AuthorizationResponse,
+}
+
+/// 秘密を含むので、順序とハッシュを持たない
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RegisterActionOutcome {
-    Applied(SessionState),
-    Refused(Refusal),
-    NotApplicable,
+    Applied(RegisterActionApplied),
+    Refused(RegisterActionRefused),
+    NotApplicable(AuthorizationResponse),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -1171,11 +1239,26 @@ pub struct CancelActionInput {
     pub actor: BrowserId,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+/// 秘密を含むので、順序とハッシュを持たない
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CancelActionApplied {
+    pub state: SessionState,
+    pub response: AuthorizationResponse,
+}
+
+/// 秘密を含むので、順序とハッシュを持たない
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CancelActionRefused {
+    pub error: Refusal,
+    pub response: AuthorizationResponse,
+}
+
+/// 秘密を含むので、順序とハッシュを持たない
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CancelActionOutcome {
-    Applied(SessionState),
-    Refused(Refusal),
-    NotApplicable,
+    Applied(CancelActionApplied),
+    Refused(CancelActionRefused),
+    NotApplicable(AuthorizationResponse),
 }
 
 /// 秘密を含むので、順序とハッシュを持たない
@@ -1186,11 +1269,26 @@ pub struct CompleteActionInput {
     pub authorization_code: AuthorizationCode,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+/// 秘密を含むので、順序とハッシュを持たない
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CompleteActionApplied {
+    pub state: SessionState,
+    pub response: AuthorizationResponse,
+}
+
+/// 秘密を含むので、順序とハッシュを持たない
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CompleteActionRefused {
+    pub error: Refusal,
+    pub response: AuthorizationResponse,
+}
+
+/// 秘密を含むので、順序とハッシュを持たない
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CompleteActionOutcome {
-    Applied(SessionState),
-    Refused(Refusal),
-    NotApplicable,
+    Applied(CompleteActionApplied),
+    Refused(CompleteActionRefused),
+    NotApplicable(AuthorizationResponse),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -3478,6 +3576,37 @@ impl<E: Externs> Rules<E> {
         }
     }
 
+    /// startRequestAction の後の状態で、ブラウザに返す応答を決める
+    #[doc(alias = "startRequestActionResponse")]
+    pub fn start_request_action_response(
+        &self,
+        state: &SessionState,
+        params: &StartRequestActionInput,
+        refusal: Option<Refusal>,
+        applied: bool,
+    ) -> AuthorizationResponse {
+        self.authorization_response(&AuthorizationResponseInput {
+            request: if state.requests.contains_key(&params.rid) {
+                Some(state.requests[&params.rid].clone())
+            } else {
+                None
+            },
+            actor: params.browser.clone(),
+            context: Context {
+                accounts: state.accounts.clone(),
+                session: if state.sessions.contains_key(&params.browser) {
+                    state.sessions[&params.browser].clone()
+                } else {
+                    Map::new()
+                },
+                consents: state.consents.clone(),
+            },
+            now: state.clock,
+            issued: if applied { Some(params.authorization_code.clone()) } else { None },
+            refusal,
+        })
+    }
+
     /// 利用者のブラウザが認可リクエストを開始する。不正な client_id、redirect_uri、prompt を含む
     #[doc(alias = "startRequestAction")]
     pub fn start_request_action(
@@ -3486,7 +3615,9 @@ impl<E: Externs> Rules<E> {
         params: &StartRequestActionInput,
     ) -> StartRequestActionOutcome {
         if state.requests.contains_key(&params.rid) {
-            return StartRequestActionOutcome::NotApplicable;
+            return StartRequestActionOutcome::NotApplicable(
+                self.start_request_action_response(state, params, None, false),
+            );
         }
         let code_id = self.code_id_of(&params.authorization_code);
         let ctx = Context {
@@ -3518,20 +3649,60 @@ impl<E: Externs> Rules<E> {
         match started.code {
             Some(code) => {
                 if state.codes.contains_key(&code_id) {
-                    StartRequestActionOutcome::NotApplicable
-                } else {
-                    StartRequestActionOutcome::Applied(SessionState {
-                        requests: state.requests.put(params.rid.clone(), started.request),
-                        codes: state.codes.put(code_id.clone(), code),
-                        ..state.clone()
-                    })
+                    return StartRequestActionOutcome::NotApplicable(
+                        self.start_request_action_response(state, params, None, false),
+                    );
                 }
+                let next_state = SessionState {
+                    requests: state.requests.put(params.rid.clone(), started.request),
+                    codes: state.codes.put(code_id.clone(), code),
+                    ..state.clone()
+                };
+                StartRequestActionOutcome::Applied(StartRequestActionApplied {
+                    state: next_state.clone(),
+                    response: self.start_request_action_response(&next_state, params, None, true),
+                })
             }
-            None => StartRequestActionOutcome::Applied(SessionState {
-                requests: state.requests.put(params.rid.clone(), started.request),
-                ..state.clone()
-            }),
+            None => {
+                let next_state =
+                    SessionState { requests: state.requests.put(params.rid.clone(), started.request), ..state.clone() };
+                StartRequestActionOutcome::Applied(StartRequestActionApplied {
+                    state: next_state.clone(),
+                    response: self.start_request_action_response(&next_state, params, None, true),
+                })
+            }
         }
+    }
+
+    /// selectAccountAction の後の状態で、ブラウザに返す応答を決める
+    #[doc(alias = "selectAccountActionResponse")]
+    pub fn select_account_action_response(
+        &self,
+        state: &SessionState,
+        params: &SelectAccountActionInput,
+        refusal: Option<Refusal>,
+        _applied: bool,
+    ) -> AuthorizationResponse {
+        self.authorization_response(&AuthorizationResponseInput {
+            request: if state.requests.contains_key(&params.rid) {
+                Some(state.requests[&params.rid].clone())
+            } else {
+                None
+            },
+            actor: params.actor.clone(),
+            context: Context {
+                accounts: state.accounts.clone(),
+                session: if state.sessions.contains_key(&params.actor) {
+                    state.sessions[&params.actor].clone()
+                } else {
+                    Map::new()
+                },
+                consents: state.consents.clone(),
+            },
+            now: state.clock,
+            issued: None,
+            refusal,
+        })
     }
 
     /// ブラウザがログイン済みのアカウントを選択する。開始元と異なるブラウザの操作を含む
@@ -3542,7 +3713,9 @@ impl<E: Externs> Rules<E> {
         params: &SelectAccountActionInput,
     ) -> SelectAccountActionOutcome {
         if !state.requests.contains_key(&params.rid) {
-            return SelectAccountActionOutcome::NotApplicable;
+            return SelectAccountActionOutcome::NotApplicable(
+                self.select_account_action_response(state, params, None, false),
+            );
         }
         let req = &state.requests[&params.rid];
         let ctx = Context {
@@ -3555,22 +3728,62 @@ impl<E: Externs> Rules<E> {
             consents: state.consents.clone(),
         };
         match self.select_account(req, &params.actor, &params.account, &ctx, state.clock) {
-            Ok(advance) => SelectAccountActionOutcome::Applied(SessionState {
-                requests: state.requests.put(params.rid.clone(), advance.request),
-                sessions: state.sessions.put(req.browser.clone(), advance.context.session),
-                consents: advance.context.consents,
-                accounts: advance.context.accounts,
-                ..state.clone()
+            Ok(advance) => {
+                let next_state = SessionState {
+                    requests: state.requests.put(params.rid.clone(), advance.request),
+                    sessions: state.sessions.put(req.browser.clone(), advance.context.session),
+                    consents: advance.context.consents,
+                    accounts: advance.context.accounts,
+                    ..state.clone()
+                };
+                SelectAccountActionOutcome::Applied(SelectAccountActionApplied {
+                    state: next_state.clone(),
+                    response: self.select_account_action_response(&next_state, params, None, true),
+                })
+            }
+            Err(error) => SelectAccountActionOutcome::Refused(SelectAccountActionRefused {
+                error,
+                response: self.select_account_action_response(state, params, Some(error), false),
             }),
-            Err(error) => SelectAccountActionOutcome::Refused(error),
         }
+    }
+
+    /// loginAction の後の状態で、ブラウザに返す応答を決める
+    #[doc(alias = "loginActionResponse")]
+    pub fn login_action_response(
+        &self,
+        state: &SessionState,
+        params: &LoginActionInput,
+        refusal: Option<Refusal>,
+        _applied: bool,
+    ) -> AuthorizationResponse {
+        self.authorization_response(&AuthorizationResponseInput {
+            request: if state.requests.contains_key(&params.rid) {
+                Some(state.requests[&params.rid].clone())
+            } else {
+                None
+            },
+            actor: params.actor.clone(),
+            context: Context {
+                accounts: state.accounts.clone(),
+                session: if state.sessions.contains_key(&params.actor) {
+                    state.sessions[&params.actor].clone()
+                } else {
+                    Map::new()
+                },
+                consents: state.consents.clone(),
+            },
+            now: state.clock,
+            issued: None,
+            refusal,
+        })
     }
 
     /// ブラウザがリクエスト内で認証する
     #[doc(alias = "loginAction")]
     pub fn login_action(&self, state: &SessionState, params: &LoginActionInput) -> LoginActionOutcome {
         if !state.requests.contains_key(&params.rid) {
-            return LoginActionOutcome::NotApplicable;
+            return LoginActionOutcome::NotApplicable(self.login_action_response(state, params, None, false));
         }
         let req = &state.requests[&params.rid];
         let ctx = Context {
@@ -3583,22 +3796,62 @@ impl<E: Externs> Rules<E> {
             consents: state.consents.clone(),
         };
         match self.login_account(req, &params.actor, &params.account, &ctx, state.clock) {
-            Ok(advance) => LoginActionOutcome::Applied(SessionState {
-                requests: state.requests.put(params.rid.clone(), advance.request),
-                sessions: state.sessions.put(req.browser.clone(), advance.context.session),
-                consents: advance.context.consents,
-                accounts: advance.context.accounts,
-                ..state.clone()
+            Ok(advance) => {
+                let next_state = SessionState {
+                    requests: state.requests.put(params.rid.clone(), advance.request),
+                    sessions: state.sessions.put(req.browser.clone(), advance.context.session),
+                    consents: advance.context.consents,
+                    accounts: advance.context.accounts,
+                    ..state.clone()
+                };
+                LoginActionOutcome::Applied(LoginActionApplied {
+                    state: next_state.clone(),
+                    response: self.login_action_response(&next_state, params, None, true),
+                })
+            }
+            Err(error) => LoginActionOutcome::Refused(LoginActionRefused {
+                error,
+                response: self.login_action_response(state, params, Some(error), false),
             }),
-            Err(error) => LoginActionOutcome::Refused(error),
         }
+    }
+
+    /// consentAction の後の状態で、ブラウザに返す応答を決める
+    #[doc(alias = "consentActionResponse")]
+    pub fn consent_action_response(
+        &self,
+        state: &SessionState,
+        params: &ConsentActionInput,
+        refusal: Option<Refusal>,
+        _applied: bool,
+    ) -> AuthorizationResponse {
+        self.authorization_response(&AuthorizationResponseInput {
+            request: if state.requests.contains_key(&params.rid) {
+                Some(state.requests[&params.rid].clone())
+            } else {
+                None
+            },
+            actor: params.actor.clone(),
+            context: Context {
+                accounts: state.accounts.clone(),
+                session: if state.sessions.contains_key(&params.actor) {
+                    state.sessions[&params.actor].clone()
+                } else {
+                    Map::new()
+                },
+                consents: state.consents.clone(),
+            },
+            now: state.clock,
+            issued: None,
+            refusal,
+        })
     }
 
     /// ブラウザがリクエスト内で同意する
     #[doc(alias = "consentAction")]
     pub fn consent_action(&self, state: &SessionState, params: &ConsentActionInput) -> ConsentActionOutcome {
         if !state.requests.contains_key(&params.rid) {
-            return ConsentActionOutcome::NotApplicable;
+            return ConsentActionOutcome::NotApplicable(self.consent_action_response(state, params, None, false));
         }
         let req = &state.requests[&params.rid];
         let ctx = Context {
@@ -3611,22 +3864,62 @@ impl<E: Externs> Rules<E> {
             consents: state.consents.clone(),
         };
         match self.give_consent(req, &params.actor, &params.account, &ctx, state.clock) {
-            Ok(advance) => ConsentActionOutcome::Applied(SessionState {
-                requests: state.requests.put(params.rid.clone(), advance.request),
-                sessions: state.sessions.put(req.browser.clone(), advance.context.session),
-                consents: advance.context.consents,
-                accounts: advance.context.accounts,
-                ..state.clone()
+            Ok(advance) => {
+                let next_state = SessionState {
+                    requests: state.requests.put(params.rid.clone(), advance.request),
+                    sessions: state.sessions.put(req.browser.clone(), advance.context.session),
+                    consents: advance.context.consents,
+                    accounts: advance.context.accounts,
+                    ..state.clone()
+                };
+                ConsentActionOutcome::Applied(ConsentActionApplied {
+                    state: next_state.clone(),
+                    response: self.consent_action_response(&next_state, params, None, true),
+                })
+            }
+            Err(error) => ConsentActionOutcome::Refused(ConsentActionRefused {
+                error,
+                response: self.consent_action_response(state, params, Some(error), false),
             }),
-            Err(error) => ConsentActionOutcome::Refused(error),
         }
+    }
+
+    /// registerAction の後の状態で、ブラウザに返す応答を決める
+    #[doc(alias = "registerActionResponse")]
+    pub fn register_action_response(
+        &self,
+        state: &SessionState,
+        params: &RegisterActionInput,
+        refusal: Option<Refusal>,
+        _applied: bool,
+    ) -> AuthorizationResponse {
+        self.authorization_response(&AuthorizationResponseInput {
+            request: if state.requests.contains_key(&params.rid) {
+                Some(state.requests[&params.rid].clone())
+            } else {
+                None
+            },
+            actor: params.actor.clone(),
+            context: Context {
+                accounts: state.accounts.clone(),
+                session: if state.sessions.contains_key(&params.actor) {
+                    state.sessions[&params.actor].clone()
+                } else {
+                    Map::new()
+                },
+                consents: state.consents.clone(),
+            },
+            now: state.clock,
+            issued: None,
+            refusal,
+        })
     }
 
     /// ブラウザがアカウントを新規登録する
     #[doc(alias = "registerAction")]
     pub fn register_action(&self, state: &SessionState, params: &RegisterActionInput) -> RegisterActionOutcome {
         if !state.requests.contains_key(&params.rid) {
-            return RegisterActionOutcome::NotApplicable;
+            return RegisterActionOutcome::NotApplicable(self.register_action_response(state, params, None, false));
         }
         let req = &state.requests[&params.rid];
         let ctx = Context {
@@ -3639,38 +3932,116 @@ impl<E: Externs> Rules<E> {
             consents: state.consents.clone(),
         };
         match self.register_account(req, &params.actor, &params.account, &ctx, state.clock) {
-            Ok(advance) => RegisterActionOutcome::Applied(SessionState {
-                requests: state.requests.put(params.rid.clone(), advance.request),
-                sessions: state.sessions.put(req.browser.clone(), advance.context.session),
-                consents: advance.context.consents,
-                accounts: advance.context.accounts,
-                ..state.clone()
+            Ok(advance) => {
+                let next_state = SessionState {
+                    requests: state.requests.put(params.rid.clone(), advance.request),
+                    sessions: state.sessions.put(req.browser.clone(), advance.context.session),
+                    consents: advance.context.consents,
+                    accounts: advance.context.accounts,
+                    ..state.clone()
+                };
+                RegisterActionOutcome::Applied(RegisterActionApplied {
+                    state: next_state.clone(),
+                    response: self.register_action_response(&next_state, params, None, true),
+                })
+            }
+            Err(error) => RegisterActionOutcome::Refused(RegisterActionRefused {
+                error,
+                response: self.register_action_response(state, params, Some(error), false),
             }),
-            Err(error) => RegisterActionOutcome::Refused(error),
         }
+    }
+
+    /// cancelAction の後の状態で、ブラウザに返す応答を決める
+    #[doc(alias = "cancelActionResponse")]
+    pub fn cancel_action_response(
+        &self,
+        state: &SessionState,
+        params: &CancelActionInput,
+        refusal: Option<Refusal>,
+        _applied: bool,
+    ) -> AuthorizationResponse {
+        self.authorization_response(&AuthorizationResponseInput {
+            request: if state.requests.contains_key(&params.rid) {
+                Some(state.requests[&params.rid].clone())
+            } else {
+                None
+            },
+            actor: params.actor.clone(),
+            context: Context {
+                accounts: state.accounts.clone(),
+                session: if state.sessions.contains_key(&params.actor) {
+                    state.sessions[&params.actor].clone()
+                } else {
+                    Map::new()
+                },
+                consents: state.consents.clone(),
+            },
+            now: state.clock,
+            issued: None,
+            refusal,
+        })
     }
 
     /// ブラウザが操作を取り消す
     #[doc(alias = "cancelAction")]
     pub fn cancel_action(&self, state: &SessionState, params: &CancelActionInput) -> CancelActionOutcome {
         if !state.requests.contains_key(&params.rid) {
-            return CancelActionOutcome::NotApplicable;
+            return CancelActionOutcome::NotApplicable(self.cancel_action_response(state, params, None, false));
         }
         let req = &state.requests[&params.rid];
         match self.cancel_request(req, &params.actor) {
-            Ok(cancelled) => CancelActionOutcome::Applied(SessionState {
-                requests: state.requests.put(params.rid.clone(), cancelled),
-                ..state.clone()
+            Ok(cancelled) => {
+                let next_state =
+                    SessionState { requests: state.requests.put(params.rid.clone(), cancelled), ..state.clone() };
+                CancelActionOutcome::Applied(CancelActionApplied {
+                    state: next_state.clone(),
+                    response: self.cancel_action_response(&next_state, params, None, true),
+                })
+            }
+            Err(error) => CancelActionOutcome::Refused(CancelActionRefused {
+                error,
+                response: self.cancel_action_response(state, params, Some(error), false),
             }),
-            Err(error) => CancelActionOutcome::Refused(error),
         }
+    }
+
+    /// completeAction の後の状態で、ブラウザに返す応答を決める
+    #[doc(alias = "completeActionResponse")]
+    pub fn complete_action_response(
+        &self,
+        state: &SessionState,
+        params: &CompleteActionInput,
+        refusal: Option<Refusal>,
+        applied: bool,
+    ) -> AuthorizationResponse {
+        self.authorization_response(&AuthorizationResponseInput {
+            request: if state.requests.contains_key(&params.rid) {
+                Some(state.requests[&params.rid].clone())
+            } else {
+                None
+            },
+            actor: params.actor.clone(),
+            context: Context {
+                accounts: state.accounts.clone(),
+                session: if state.sessions.contains_key(&params.actor) {
+                    state.sessions[&params.actor].clone()
+                } else {
+                    Map::new()
+                },
+                consents: state.consents.clone(),
+            },
+            now: state.clock,
+            issued: if applied { Some(params.authorization_code.clone()) } else { None },
+            refusal,
+        })
     }
 
     /// ブラウザが、必要な操作が済んだリクエストのコードの発行を完了する。開始元と異なるブラウザの操作を含む
     #[doc(alias = "completeAction")]
     pub fn complete_action(&self, state: &SessionState, params: &CompleteActionInput) -> CompleteActionOutcome {
         if !state.requests.contains_key(&params.rid) {
-            return CompleteActionOutcome::NotApplicable;
+            return CompleteActionOutcome::NotApplicable(self.complete_action_response(state, params, None, false));
         }
         let code_id = self.code_id_of(&params.authorization_code);
         let req = &state.requests[&params.rid];
@@ -3687,18 +4058,26 @@ impl<E: Externs> Rules<E> {
             Ok(completed) => match completed.code {
                 Some(code) => {
                     if state.codes.contains_key(&code_id) {
-                        CompleteActionOutcome::NotApplicable
-                    } else {
-                        CompleteActionOutcome::Applied(SessionState {
-                            requests: state.requests.put(params.rid.clone(), completed.request),
-                            codes: state.codes.put(code_id.clone(), code),
-                            ..state.clone()
-                        })
+                        return CompleteActionOutcome::NotApplicable(
+                            self.complete_action_response(state, params, None, false),
+                        );
                     }
+                    let next_state = SessionState {
+                        requests: state.requests.put(params.rid.clone(), completed.request),
+                        codes: state.codes.put(code_id.clone(), code),
+                        ..state.clone()
+                    };
+                    CompleteActionOutcome::Applied(CompleteActionApplied {
+                        state: next_state.clone(),
+                        response: self.complete_action_response(&next_state, params, None, true),
+                    })
                 }
-                None => CompleteActionOutcome::NotApplicable,
+                None => CompleteActionOutcome::NotApplicable(self.complete_action_response(state, params, None, false)),
             },
-            Err(error) => CompleteActionOutcome::Refused(error),
+            Err(error) => CompleteActionOutcome::Refused(CompleteActionRefused {
+                error,
+                response: self.complete_action_response(state, params, Some(error), false),
+            }),
         }
     }
 

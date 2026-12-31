@@ -36,18 +36,20 @@ const fieldsOf = (v: Value | undefined): Readonly<Record<string, Value>> => {
 type Env = ReadonlyMap<string, Value>;
 
 // アクションをそのまま実行する。変換とは独立に書き、変換の結果と比べる。
-// 前提条件を満たさないか、評価が失敗すれば undefined を返す
-const execute = (m: Module, a: ActionDef, state: Env, picks: Readonly<Record<string, Value>>): Env | undefined => {
+type Executed = { readonly tag: "Applied" | "AppliedWithError" | "Refused" | "NotApplicable"; readonly next: Env; readonly error?: Value };
+
+const execute = (m: Module, a: ActionDef, state: Env, picks: Readonly<Record<string, Value>>): Executed => {
   const choices = m.consts.filter((c) => c.role === "choice").map((c) => c.name as string);
   const evaluate = (e: Expr, env: Env): Value | undefined => {
     const r = evaluateExpr(m, referenceExterns, e, env);
     return r.ok ? r.value : undefined;
   };
+  const notApplicable: Executed = { tag: "NotApplicable", next: state };
   let env: Env = state;
   for (const b of a.binds) {
     if (b.kind === "let") {
       const v = evaluate(b.value, env);
-      if (v === undefined) return undefined;
+      if (v === undefined) return notApplicable;
       env = new Map([...env, [b.name, v]]);
       continue;
     }
@@ -57,12 +59,13 @@ const execute = (m: Module, a: ActionDef, state: Env, picks: Readonly<Record<str
     if (b.from.kind !== "quantify") {
       const any: Value = { kind: "set", items: [picked] };
       const from = evaluate(b.from, new Map([...env, ...choices.map((c): [string, Value] => [c, any])]));
-      if (from === undefined || typeof from !== "object" || !("kind" in from) || from.kind !== "set") return undefined;
-      if (!from.items.some((x) => key(x) === key(picked))) return undefined;
+      if (from === undefined || typeof from !== "object" || !("kind" in from) || from.kind !== "set") return notApplicable;
+      if (!from.items.some((x) => key(x) === key(picked))) return notApplicable;
     }
     env = new Map([...env, [b.name, picked]]);
   }
   const next = new Map(state);
+  let error: Value | undefined;
   const run = (steps: readonly ActionStep[], scope: Env): boolean =>
     steps.every((s) => {
       if (s.kind === "require") return evaluate(s.cond, scope) === true;
@@ -77,9 +80,12 @@ const execute = (m: Module, a: ActionDef, state: Env, picks: Readonly<Record<str
       if (v === undefined || typeof v !== "object" || !("kind" in v) || v.kind !== "variant") return false;
       const branch = s.branches.find((b) => b.variant === v.tag);
       if (branch === undefined) throw new Error(`分岐 ${v.tag} がありません`);
+      if (s.scrutineeTy.kind === "result" && v.tag === "Err") error = v.payload;
       return run(branch.steps, branch.binder === undefined || v.payload === undefined ? scope : new Map([...scope, [branch.binder, v.payload]]));
     });
-  return run(a.steps, env) ? next : undefined;
+  const applied = run(a.steps, env);
+  if (error === undefined) return applied ? { tag: "Applied", next } : notApplicable;
+  return applied ? { tag: "AppliedWithError", next, error } : { tag: "Refused", next: state, error };
 };
 
 const scenario = scenarioOf(lowered.module);
@@ -99,26 +105,45 @@ const inputs = new Map(
   }),
 );
 
-type Step = { readonly tag: string; readonly state: string; readonly error?: string };
+type Step = { readonly tag: string; readonly state: string; readonly error?: string; readonly response?: string };
 const none = "変化なし";
+
+const stepOf = (tag: string, state: string, error: Value | undefined, response: Value | undefined): Step => ({
+  tag,
+  state,
+  ...(error === undefined ? {} : { error: key(error) }),
+  ...(response === undefined ? {} : { response: key(response) }),
+});
 
 const viaFunction = (m: Module, name: string, args: readonly Value[]): Step => {
   const r = evaluateFn(m, referenceExterns, name, args);
   if (!r.ok) return { tag: "評価の失敗", state: none };
   const v = r.value;
   if (typeof v !== "object" || !("kind" in v) || v.kind !== "variant") throw new Error("構成子ではありません");
-  const payload = v.payload ?? false;
-  if (v.tag === "Applied") return { tag: v.tag, state: key(payload) };
-  if (v.tag === "Refused") return { tag: v.tag, state: none, error: key(payload) };
-  if (v.tag === "AppliedWithError") return { tag: v.tag, state: key(fieldsOf(payload)["state"] ?? false), error: key(fieldsOf(payload)["error"] ?? false) };
-  return { tag: v.tag, state: none };
+  const { tag, payload = false } = v;
+  const fields = typeof payload === "object" && "kind" in payload && payload.kind === "record" ? payload.fields : {};
+  if (tag === "Applied") return stepOf(tag, key(fields["state"] ?? payload), undefined, fields["response"]);
+  if (tag === "Refused") return stepOf(tag, none, fields["error"] ?? payload, fields["response"]);
+  if (tag === "AppliedWithError") return stepOf(tag, key(fields["state"] ?? false), fields["error"], fields["response"]);
+  return stepOf(tag, none, undefined, v.payload);
 };
 
-const viaAction = (m: Module, name: string, args: readonly Value[]): string => {
+const viaAction = (m: Module, name: string, args: readonly Value[]): Step => {
   const action = m.actions.find((a) => a.name === name);
   if (action === undefined) throw new Error(name);
-  const next = execute(m, action, new Map(Object.entries(fieldsOf(args[0]))), args[1] === undefined ? {} : fieldsOf(args[1]));
-  return next === undefined ? none : key({ kind: "record", fields: Object.fromEntries(next) });
+  const state: Env = new Map(Object.entries(fieldsOf(args[0])));
+  const picks = args[1] === undefined ? {} : fieldsOf(args[1]);
+  const { tag, next, error } = execute(m, action, state, picks);
+  const applied = tag === "Applied" || tag === "AppliedWithError";
+  const respond = (): Value | undefined => {
+    if (action.response?.kind !== "respond") return undefined;
+    const { refusal, applied: appliedName, body } = action.response;
+    const reason: Value = error === undefined ? { kind: "variant", tag: "None" } : { kind: "variant", tag: "Some", payload: error };
+    const r = evaluateExpr(m, referenceExterns, body, new Map([...next, ...Object.entries(picks), [refusal.name, reason], [appliedName, applied]]));
+    if (!r.ok) throw new Error(r.error.message);
+    return r.value;
+  };
+  return stepOf(tag, applied ? key({ kind: "record", fields: Object.fromEntries(next) }) : none, error, respond());
 };
 
 describe("アクションから関数への変換", () => {
@@ -128,9 +153,9 @@ describe("アクションから関数への変換", () => {
     expect(lowered.stateVars).toEqual(["accounts", "sessions", "consents", "requests", "codes", "tokens", "clock", "settings"]);
   });
 
-  it.each(lowered.operations)("%s は、アクションと同じ次の状態になる", (name) => {
+  it.each(lowered.operations)("%s は、アクションと同じ次の状態と応答になる", (name) => {
     const steps = (inputs.get(name) ?? []).map((args) => viaFunction(lowered.module, name, args));
-    expect(steps.map((s) => s.state)).toEqual((inputs.get(name) ?? []).map((args) => viaAction(sessionModule, name, args)));
+    expect(steps).toEqual((inputs.get(name) ?? []).map((args) => viaAction(sessionModule, name, args)));
     expect(steps.filter((s) => s.tag === "評価の失敗")).toEqual([]);
     // 宣言したすべての結果が、少なくとも1回は起きる
     const type = lowered.module.types.find((t) => t.name === `${name.charAt(0).toUpperCase()}${name.slice(1)}Outcome`);
@@ -188,7 +213,10 @@ const reasonsOf = (m: Module): string => {
   const r = lower(m);
   return r.ok ? "" : r.error.map((e) => `${e.target}: ${e.reason}`).join("\n");
 };
-const probed = (probe: ActionDef): Module => ({ ...sessionModule, actions: [...sessionModule.actions, probe] });
+const probed = (probe: ActionDef): Module => ({
+  ...sessionModule,
+  actions: [...sessionModule.actions, { ...probe, response: { kind: "withoutResponse", reason: "確認用の操作のため" } }],
+});
 
 type Condition = (has: X<BoolD>, listed: X<BoolD>) => X<BoolD>;
 const guardedBy = (condition: Condition, before: "none" | "has" = "none"): Module =>
@@ -238,7 +266,7 @@ describe("短絡する条件の中で状態の Map を引くアクション", ()
       { kind: "record", fields: { ...fieldsOf(first.args[0]), sessions: map } },
       { kind: "record", fields: { browser: "b1", account: "a1" } },
     ]);
-    expect(args.map((x) => viaFunction(converted, "probeAction", x).state)).toEqual(args.map((x) => viaAction(m, "probeAction", x)));
+    expect(args.map((x) => viaFunction(converted, "probeAction", x).state)).toEqual(args.map((x) => viaAction(m, "probeAction", x).state));
   });
 });
 
@@ -283,7 +311,7 @@ describe("確認済みのキーで状態の Map を引くアクション", () =>
       { kind: "record", fields: { browser: "b1", account } },
     ]));
     const results = args.map((x) => viaFunction(converted, "probeAction", x));
-    expect(results.map((r) => r.state)).toEqual(args.map((x) => viaAction(m, "probeAction", x)));
+    expect(results.map((r) => r.state)).toEqual(args.map((x) => viaAction(m, "probeAction", x).state));
     expect(results.filter((r) => r.tag === "評価の失敗")).toEqual([]);
     expect(new Set(results.map((r) => r.tag))).toEqual(new Set(["Applied", "NotApplicable"]));
   });
