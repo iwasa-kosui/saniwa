@@ -7,6 +7,7 @@ export type Incoming = {
   readonly headers: Headers;
   readonly query: RequestParameters;
   readonly form: Option<RequestParameters>;
+  readonly encodedForm: string;
 };
 
 const bodyLimit = 64 * 1024;
@@ -30,7 +31,9 @@ const readText = async (request: Request): Promise<Option<string>> => {
 
 export const readIncoming = async (request: Request, url: URL): Promise<Option<Incoming>> => {
   const incoming = { headers: request.headers, query: parametersOf(url.searchParams) };
-  if (request.method !== "POST" || !isForm(request.headers)) return some({ ...incoming, form: none() });
+  if (request.method !== "POST" || !isForm(request.headers)) return some({ ...incoming, form: none(), encodedForm: "" });
   const text = await readText(request);
-  return text.kind === "Some" ? some({ ...incoming, form: some(parametersOf(new URLSearchParams(text.value))) }) : none();
+  if (text.kind === "None") return none();
+  const form = new URLSearchParams(text.value);
+  return some({ ...incoming, form: some(parametersOf(form)), encodedForm: form.toString() });
 };

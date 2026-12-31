@@ -1,12 +1,17 @@
-import { createHash } from "node:crypto";
-import { describe, expect, it } from "vitest";
+import { createHash, scrypt } from "node:crypto";
+import { describe, expect, it, vi } from "vitest";
 import { equals } from "../generated/typescript/runtime.ts";
 import { PkceRequirement } from "../generated/typescript/session.ts";
 import {
-  authorizeWithLogin, callback, clientName, codeOf, createAuthorization, createBrowser, createProvider, credentials, exchange, formBody, issuer, jsonOf,
+  authorizeWithLogin, callback, clientName, codeOf, createAuthorization, createBrowser, createProvider, createRepeatedLogin, credentials, exchange, formBody, issuer, jsonOf,
   locationOf, loginCookieName, pageOf, password, textIn, userInfo, verifiedClaims,
 } from "./support/example-op.ts";
 import type { Provider } from "./support/example-op.ts";
+
+vi.mock("node:crypto", async (importOriginal) => {
+  const original = await importOriginal<typeof import("node:crypto")>();
+  return { ...original, scrypt: vi.fn(original.scrypt) };
+});
 
 const basic = (client: string, secret: string) => ({ authorization: `Basic ${Buffer.from(`${client}:${secret}`).toString("base64")}` });
 
@@ -50,7 +55,7 @@ describe("認可コードフロー", () => {
     const provider = createProvider(["alice"]);
     const browser = createBrowser(provider);
     const authorization = createAuthorization("post", { scope: "openid" });
-    const login = await pageOf(await browser.send("/authorize", formBody(authorization.parameters)));
+    const login = await pageOf(await browser.openByPost(new URLSearchParams(authorization.parameters).toString(), issuer));
     const consent = await pageOf(await browser.submit(login, "login", { username: "alice", password }));
     const code = codeOf(await browser.submit(consent, "consent"));
     const tokens = await jsonOf(await exchange(provider, { client_id: "post", client_secret: credentials.post, code, code_verifier: authorization.verifier }));
@@ -121,7 +126,9 @@ describe("ブラウザの Cookie", () => {
       locationOf(await createBrowser(provider, cookies).open(createAuthorization("public", { prompt: "none" }).parameters)).searchParams.get("error");
     expect(await errorWith(old)).toBe("login_required");
     expect(await errorWith(browser.cookies)).toBeNull();
-    expect((await pageOf(await createBrowser(provider, pending).submit(login, "login", { password }))).title).toBe("エラー");
+    const completed = createBrowser(provider, pending);
+    expect((await pageOf(await completed.submit(login, "login", { password }))).title).toBe("エラー");
+    expect([...completed.cookies.keys()]).toEqual([loginCookieName]);
   });
 
   it("同意の画面で古い Cookie の値を送ると、ログインの画面に戻る", async () => {
@@ -167,16 +174,165 @@ describe("ブラウザの Cookie", () => {
     const before = provider.state();
     const stranger = createBrowser(provider);
     const absent = `/interaction/${"A".repeat(22)}`;
-    for (const operation of ["login", "register", "select-account", "consent", "cancel"]) {
+    for (const operation of ["login", "register", "select-account", "consent", "complete", "cancel"]) {
       const fields = formBody({ username: "alice", password, account: "x" });
       const init = { ...fields, headers: { ...fields.headers, origin: issuer } };
       const other = await pageOf(await stranger.send(login.form("login").action.replace(/login$/u, operation), init));
       const unknown = await pageOf(await stranger.send(`${absent}/${operation}`, init));
-      expect([other.status, other.title]).toEqual([400, "エラー"]);
+      expect([other.status, other.title, other.headers.getSetCookie()]).toEqual([400, "エラー", []]);
       expect(other.body).toBe(unknown.body);
       expect([other.status, [...other.headers]]).toEqual([unknown.status, [...unknown.headers]]);
     }
     expect(equals(provider.state(), before)).toBe(true);
+  });
+});
+
+describe("続行の確認", () => {
+  const openedTwice = async ({ hinted } = { hinted: false }) => {
+    const provider = createProvider(["alice", "bob"]);
+    const first = createAuthorization();
+    const firstTokens = await tokensOf(provider, codeOf(await authorizeWithLogin(createBrowser(provider), first, "alice")), first.verifier);
+    const browser = createBrowser(provider);
+    const authorization = createAuthorization("public", hinted ? { id_token_hint: textIn(firstTokens, "id_token") } : {});
+    const left = await pageOf(await browser.open(createAuthorization().parameters));
+    const right = await pageOf(await browser.open(authorization.parameters));
+    expect((await browser.submit(left, "login", { username: "alice", password })).status).toBe(303);
+    return { provider, browser, authorization, right };
+  };
+
+  it.each([["別のアカウントの正しいパスワード", password], ["誤ったパスワード", "wrong password"]])("%s を送ると、認可コードを返さずに確認の画面を返す", async (_label, sent) => {
+    const { provider, browser, authorization, right } = await openedTwice();
+    const before = provider.state();
+    const response = await browser.submit(right, "login", { username: "bob", password: sent });
+    expect(response.headers.get("location")).toBeNull();
+    const confirmation = await pageOf(response);
+    expect([confirmation.status, confirmation.title, confirmation.notice]).toEqual([200, "続行の確認", "別の画面で手続きが進んだため、続行の確認が必要です。"]);
+    expect(confirmation.body).toContain("<dd>alice</dd>");
+    expect(confirmation.body).not.toContain("bob");
+    expect(equals(provider.state(), before)).toBe(true);
+
+    const redirected = await browser.submit(confirmation, "complete");
+    expect([redirected.status, locationOf(redirected).searchParams.get("state")]).toEqual([303, authorization.state]);
+    const tokens = await tokensOf(provider, codeOf(redirected), authorization.verifier);
+    expect((await jsonOf(await userInfo(provider, textIn(tokens, "access_token")))).get("preferred_username")).toBe("alice");
+  });
+
+  it("確認の画面でキャンセルすると access_denied を返す", async () => {
+    const { browser, right } = await openedTwice();
+    const confirmation = await pageOf(await browser.submit(right, "login", { username: "bob", password }));
+    expect(locationOf(await browser.submit(confirmation, "cancel")).searchParams.get("error")).toBe("access_denied");
+  });
+
+  it("選択済みのアカウントが無く、2つのアカウントでログインしていれば、アカウントを表示しない", async () => {
+    const { browser, right } = await openedTwice({ hinted: true });
+    const other = await pageOf(await browser.open(createAuthorization("public", { prompt: "login" }).parameters));
+    await browser.submit(other, "login", { username: "bob", password });
+    const confirmation = await pageOf(await browser.submit(right, "login", { username: "alice", password: "wrong password" }));
+    expect(confirmation.title).toBe("続行の確認");
+    expect(confirmation.body).not.toContain("アカウント");
+  });
+
+  it("別のタブで同意が済んだ後の同意には、選択済みのアカウントを示す確認の画面を返す", async () => {
+    const provider = createProvider(["alice"]);
+    const browser = createBrowser(provider);
+    const left = await pageOf(await browser.open(createAuthorization().parameters));
+    const right = await pageOf(await browser.open(createAuthorization().parameters));
+    const leftConsent = await pageOf(await browser.submit(left, "login", { username: "alice", password }));
+    const rightConsent = await pageOf(await browser.submit(right, "login", { username: "alice", password }));
+    expect((await browser.submit(rightConsent, "consent")).status).toBe(303);
+    const confirmation = await pageOf(await browser.submit(leftConsent, "consent"));
+    expect(confirmation.title).toBe("続行の確認");
+    expect(confirmation.body).toContain("<dd>alice</dd>");
+    expect((await browser.submit(confirmation, "complete")).status).toBe(303);
+  });
+
+  it("必要な操作が残っていれば、続行の送信では完了せず、次の画面を返す", async () => {
+    const provider = createProvider(["alice"]);
+    const browser = createBrowser(provider);
+    const login = await pageOf(await browser.open(createAuthorization().parameters));
+    const before = provider.state();
+    const complete = { ...formBody({}), headers: { "content-type": "application/x-www-form-urlencoded", origin: issuer } };
+    const answer = await pageOf(await browser.send(login.form("login").action.replace(/login$/u, "complete"), complete));
+    expect([answer.title, answer.notice]).toEqual(["ログイン", "必要な手続きが変更されました。内容を確認してください。"]);
+    expect(equals(provider.state(), before)).toBe(true);
+  });
+
+  it("同じ秘密の値でログインを呼び直すと、確認の画面を返さずに完了する", async () => {
+    const provider = createProvider(["alice"]);
+    const browser = createBrowser(provider);
+    const left = await pageOf(await browser.open(createAuthorization().parameters));
+    const repeated = createRepeatedLogin(provider, left, [...browser.cookies.values()][0] ?? "", "alice");
+    expect(repeated.login().page.kind).toBe("Interact");
+    browser.cookies.set(loginCookieName, repeated.cookie);
+    const consent = await pageOf(await browser.open(createAuthorization().parameters));
+    expect((await browser.submit(consent, "consent")).status).toBe(303);
+    const again = repeated.login();
+    expect([again.page.kind, again.loginCookie.kind]).toEqual(["Redirect", "Some"]);
+  });
+});
+
+describe("別サイトからの POST の認可リクエスト", () => {
+  const clientSite = "https://client.test";
+  const encoded = (parameters: Readonly<Record<string, string>>) => new URLSearchParams(parameters).toString();
+
+  it("ログイン済みの利用者の prompt=none が成功する", async () => {
+    const provider = createProvider(["alice"]);
+    const browser = createBrowser(provider);
+    await authorizeWithLogin(browser, createAuthorization(), "alice");
+    const authorization = createAuthorization("public", { prompt: "none" });
+    const response = await browser.openByPost(encoded(authorization.parameters), clientSite);
+    expect(Object.fromEntries(locationOf(response).searchParams)).toEqual({ from: "op", code: expect.any(String), state: authorization.state, iss: issuer });
+  });
+
+  it("ログイン状態の Cookie が無ければ、重複と空の値を含むパラメーターを変えずに、自分の認可エンドポイントへの GET に移す", async () => {
+    const provider = createProvider();
+    const before = provider.state();
+    const parameters = `${encoded(createAuthorization().parameters)}&scope=openid&prompt=&login_hint=%E3%81%82+%26%23`;
+    const response = await createBrowser(provider).send("/authorize?client_id=ignored", { ...formBody({}), body: parameters }, clientSite);
+    expect([response.status, response.headers.getSetCookie()]).toEqual([303, []]);
+    const location = locationOf(response);
+    expect(`${location.origin}${location.pathname}`).toBe(`${issuer}/authorize`);
+    expect([...location.searchParams]).toEqual([...new URLSearchParams(parameters)]);
+    expect(equals(provider.state(), before)).toBe(true);
+    expect(locationOf(await createBrowser(provider).openByPost(parameters, clientSite)).searchParams.get("error")).toBe("invalid_request");
+  });
+
+  it("ログイン状態の Cookie があれば、GET に移さずに処理する", async () => {
+    const provider = createProvider(["alice"]);
+    const browser = createBrowser(provider);
+    await authorizeWithLogin(browser, createAuthorization(), "alice");
+    const response = await browser.send("/authorize", formBody(createAuthorization().parameters));
+    expect(locationOf(response).searchParams.has("code")).toBe(true);
+  });
+});
+
+describe("エラーの画面になったリクエスト", () => {
+  it("送られたリクエストの Cookie だけを削除する", async () => {
+    const provider = createProvider(["alice"]);
+    const browser = createBrowser(provider);
+    const login = await pageOf(await browser.open(createAuthorization().parameters));
+    const [name = ""] = browser.cookies.keys();
+    const stranger = createBrowser(provider, new Map([[name, "A".repeat(43)], ["other", "kept"]]));
+    const response = await stranger.submit(login, "cancel");
+    expect(response.status).toBe(400);
+    expect(response.headers.getSetCookie()).toEqual([`${name}=; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=0`]);
+    expect([...stranger.cookies.keys()]).toEqual(["other"]);
+  });
+
+  it.each(["login", "register"])("Cookie の一致しない送信と、存在しないリクエストへの送信では、パスワードを計算しない: %s", async (operation) => {
+    const provider = createProvider(["alice"]);
+    const browser = createBrowser(provider);
+    const opened = await pageOf(await browser.open(createAuthorization("public", operation === "register" ? { prompt: "create" } : {}).parameters));
+    const { action } = opened.form(operation);
+    const fields = formBody({ username: operation === "register" ? "bob" : "alice", password });
+    const init = { ...fields, headers: { ...fields.headers, origin: issuer } };
+    vi.mocked(scrypt).mockClear();
+    for (const path of [action, `/interaction/${"A".repeat(22)}/${operation}`]) {
+      expect((await createBrowser(provider).send(path, init)).status).toBe(400);
+    }
+    expect(scrypt).not.toHaveBeenCalled();
+    expect((await browser.send(action, init)).status).toBe(200);
+    expect(scrypt).toHaveBeenCalledTimes(1);
   });
 });
 

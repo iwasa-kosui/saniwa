@@ -1,18 +1,19 @@
 import { err, none } from "../../../generated/typescript/runtime.ts";
-import type { Option, Result } from "../../../generated/typescript/runtime.ts";
+import type { Result } from "../../../generated/typescript/runtime.ts";
 import {
   ChallengeMethodParam, ClientId, ClientState, CodeChallenge, Duration, Nonce, PromptParam, RedirectUri, RequestObjectUse, ResponseTypeParam, ScopeParam,
 } from "../../../generated/typescript/session.ts";
-import type { AccountId } from "../../../generated/typescript/session.ts";
+import type { AccountId, ServerUri } from "../../../generated/typescript/session.ts";
 import type { Rules } from "../config.ts";
 import type { BrowserOperations } from "../execution/browser.ts";
 import type { Issuance } from "../host/random.ts";
 import { orElse } from "../option.ts";
-import { readLoginCookie, requestCookie } from "./cookies.ts";
+import { hasLoginCookie, readLoginCookie, requestCookie } from "./cookies.ts";
 import type { Incoming } from "./incoming.ts";
 import type { Pages } from "./pages.ts";
 import { hasRepeated, noParameters, read, readOr } from "./parameters.ts";
 import type { RequestParameters, TextParser } from "./parameters.ts";
+import { undecided } from "./undecided.ts";
 
 const maxAgeParser: TextParser<Duration> = {
   parse: (input) => (typeof input === "string" && /^[0-9]+$/u.test(input) ? Duration.parse(Number(input)) : err("秒数ではありません")),
@@ -51,13 +52,14 @@ const readQuery = (parameters: RequestParameters, readHint: (text: string) => Re
 
 type Dependencies = {
   readonly rules: Rules;
+  readonly authorizationEndpoint: ServerUri;
   readonly operations: BrowserOperations;
   readonly pages: Pages;
   readonly issue: Issuance;
   readonly readHint: (text: string) => Result<AccountId, unknown>;
 };
 
-export const createAuthorize = ({ rules, operations, pages, issue, readHint }: Dependencies) => {
+export const createAuthorize = ({ rules, authorizationEndpoint, operations, pages, issue, readHint }: Dependencies) => {
   const authorize = async (headers: Headers, parameters: RequestParameters): Promise<Response> => {
     const destination = rules.readDestination(read(parameters, "client_id", ClientId).value, read(parameters, "redirect_uri", RedirectUri).value);
     if (destination.kind === "Err") return pages.error(rules.errorPage(destination.value));
@@ -67,9 +69,9 @@ export const createAuthorize = ({ rules, operations, pages, issue, readHint }: D
     const cookies = started.requestCookie.kind === "Some" ? [requestCookie(started.rid, started.requestCookie.value)] : [];
     return pages.show(started.rid, started.page, cookies, none());
   };
-  const formOf = (form: Option<RequestParameters>) => orElse(form, () => noParameters);
   return {
     get: ({ headers, query }: Incoming) => authorize(headers, query),
-    post: ({ headers, form }: Incoming) => authorize(headers, formOf(form)),
+    post: async ({ headers, form, encodedForm }: Incoming) =>
+      hasLoginCookie(headers) ? authorize(headers, orElse(form, () => noParameters)) : undecided.authorizeByGet(authorizationEndpoint, encodedForm),
   };
 };

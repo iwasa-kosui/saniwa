@@ -12,7 +12,7 @@ import type { Issuance } from "../host/random.ts";
 import { notices } from "../host/views.ts";
 import type { Notice } from "../host/views.ts";
 import { mapOption, orElse } from "../option.ts";
-import { loginCookie, readLoginCookie, readRequestCookie, removedRequestCookie } from "./cookies.ts";
+import { hasRequestCookie, loginCookie, readLoginCookie, readRequestCookie, removedRequestCookie } from "./cookies.ts";
 import type { Incoming } from "./incoming.ts";
 import type { Pages } from "./pages.ts";
 import { noParameters, read } from "./parameters.ts";
@@ -36,22 +36,27 @@ export const createInteraction = ({ rules, operations, pages, issue, origin, aut
   const answered = (operated: Operated): Answer => ({ ...operated, notice: none() });
   const unchanged = (action: BrowserAction, notice: Notice): Answer => ({ ...operations.current(action), notice: some(notice) });
 
+  const whenAvailable = async (action: BrowserAction, run: () => Promise<Answer>): Promise<Answer> => {
+    const found = operations.current(action);
+    return found.page.kind === "ShowError" ? answered(found) : run();
+  };
+
   const credentialsOf = (form: RequestParameters) => ({
     username: read(form, "username", Username).value,
     password: read(form, "password", Password).value,
   });
 
   const byName: ReadonlyMap<string, Operation> = new Map<string, Operation>([
-    ["login", async (action, form) => {
+    ["login", (action, form) => whenAvailable(action, async () => {
       const { username, password } = credentialsOf(form);
       const account = username.kind === "Some" && password.kind === "Some" ? await authenticate(username.value, password.value) : none<AccountId>();
       return account.kind === "Some" ? answered(operations.login(action, account.value)) : unchanged(action, notices.authenticationFailed);
-    }],
-    ["register", async (action, form) => {
+    })],
+    ["register", (action, form) => whenAvailable(action, async () => {
       const { username, password } = credentialsOf(form);
       if (username.kind === "None" || password.kind === "None") return unchanged(action, notices.unusableCredentials);
       return answered(operations.register(action, username.value, await hashPassword(password.value)));
-    }],
+    })],
     ["select-account", async (action, form) => {
       const account = read(form, "account", AccountId).value;
       return account.kind === "Some" ? answered(operations.selectAccount(action, account.value)) : unchanged(action, notices.accountNotSelected);
@@ -60,12 +65,13 @@ export const createInteraction = ({ rules, operations, pages, issue, origin, aut
       const account = read(form, "account", AccountId).value;
       return account.kind === "Some" ? answered(operations.consent(action, account.value)) : unchanged(action, notices.consentUnreadable);
     }],
+    ["complete", async (action) => answered(operations.complete(action))],
     ["cancel", async (action) => answered(operations.cancel(action))],
   ]);
 
-  const cookiesOf = (rid: RequestId, { page, loginCookie: renewed }: Answer): readonly string[] => [
+  const cookiesOf = (headers: Headers, rid: RequestId, { page, loginCookie: renewed }: Answer): readonly string[] => [
     ...orElse(mapOption(renewed, (secret: BrowserSecret) => [loginCookie(secret)]), () => []),
-    ...(page.kind === "Redirect" ? [removedRequestCookie(rid)] : []),
+    ...((page.kind === "Redirect" || page.kind === "ShowError") && hasRequestCookie(headers, rid) ? [removedRequestCookie(rid)] : []),
   ];
 
   return (rid: RequestId, name: string): ((incoming: Incoming) => Promise<Response>) | undefined => {
@@ -79,7 +85,7 @@ export const createInteraction = ({ rules, operations, pages, issue, origin, aut
         presented: mapOption(readRequestCookie(headers, rid), rules.requestBindingOf),
       };
       const answer = await operation(action, orElse(form, () => noParameters));
-      return pages.show(rid, answer.page, cookiesOf(rid, answer), answer.notice);
+      return pages.show(rid, answer.page, cookiesOf(headers, rid, answer), answer.notice);
     };
   };
 };

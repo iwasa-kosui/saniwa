@@ -1,3 +1,5 @@
+import type { ServerUri } from "../../../generated/typescript/session.ts";
+
 const plain = (status: number, message: string, fields: Readonly<Record<string, string>> = {}): Response =>
   new Response(`${message}\n`, {
     status,
@@ -5,6 +7,8 @@ const plain = (status: number, message: string, fields: Readonly<Record<string, 
   });
 
 export const undecided = {
+  authorizeByGet: (authorizationEndpoint: ServerUri, encodedForm: string) =>
+    new Response(null, { status: 303, headers: { location: `${authorizationEndpoint}?${encodedForm}`, "cache-control": "no-store" } }),
   notFound: () => plain(404, "ページが見つかりません。"),
   methodNotAllowed: (allowed: readonly string[]) => plain(405, "このメソッドには対応していません。", { allow: allowed.join(", ") }),
   untrustedOrigin: () => plain(403, "送信元を確認できません。"),

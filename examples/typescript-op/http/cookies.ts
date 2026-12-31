@@ -10,12 +10,19 @@ const attributes = "Path=/; Secure; HttpOnly; SameSite=Lax";
 const loginName = "__Host-saniwa-login";
 const requestName = (rid: RequestId): string => `__Host-saniwa-req-${base64url(Buffer.from(rid, "utf8"))}`;
 
-const readCookie = <T>(headers: Headers, name: string, parser: TextParser<T>): Option<T> => {
+const valuesOf = (headers: Headers, name: string): readonly string[] => {
   const prefix = `${name}=`;
   const pairs = (headers.get("cookie") ?? "").split(";").map((pair) => pair.trim());
-  const [found, ...others] = pairs.filter((pair) => pair.startsWith(prefix));
-  return found === undefined || others.length > 0 ? none() : optionOf(parser.parse(found.slice(prefix.length)));
+  return pairs.filter((pair) => pair.startsWith(prefix)).map((pair) => pair.slice(prefix.length));
 };
+
+const readCookie = <T>(headers: Headers, name: string, parser: TextParser<T>): Option<T> => {
+  const [value, ...others] = valuesOf(headers, name);
+  return value === undefined || others.length > 0 ? none() : optionOf(parser.parse(value));
+};
+
+export const hasLoginCookie = (headers: Headers): boolean => valuesOf(headers, loginName).length > 0;
+export const hasRequestCookie = (headers: Headers, rid: RequestId): boolean => valuesOf(headers, requestName(rid)).length > 0;
 
 export const readLoginCookie = (headers: Headers): Option<BrowserSecret> => readCookie(headers, loginName, BrowserSecret);
 export const readRequestCookie = (headers: Headers, rid: RequestId): Option<RequestSecret> => readCookie(headers, requestName(rid), RequestSecret);

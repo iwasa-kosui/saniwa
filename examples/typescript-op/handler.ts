@@ -51,7 +51,12 @@ export const createHandler = ({ config, store, signingKey, random, reportError }
   const clientOperations = createClientOperations(rules, store, issue);
 
   const authorize = createAuthorize({
-    rules, pages, issue, operations: browserOperations, readHint: (text) => signingKey.readIdTokenHint(text, issuer),
+    rules,
+    pages,
+    issue,
+    authorizationEndpoint: endpoints.authorization,
+    operations: browserOperations,
+    readHint: (text) => signingKey.readIdTokenHint(text, issuer),
   });
   const interaction = createInteraction({
     rules,

@@ -1,4 +1,5 @@
 import type { Option } from "../../../generated/typescript/runtime.ts";
+import { successStatus } from "../../../generated/typescript/session.ts";
 import type { ErrorPage, RequestId } from "../../../generated/typescript/session.ts";
 import type { BrowserPage } from "../execution/browser.ts";
 import type { Notice, Views } from "../host/views.ts";
@@ -12,6 +13,8 @@ export const createPages = (views: Views) => {
       switch (page.kind) {
         case "Interact":
           return htmlResponse(page.value.status, views.interaction(rid, page.value, notice), cookies);
+        case "ConfirmContinuation":
+          return htmlResponse(successStatus, views.continuation(rid, page.value), cookies);
         case "Redirect":
           return redirectResponse(page.value, cookies);
         case "ShowError":

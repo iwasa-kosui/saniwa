@@ -3,6 +3,7 @@ import type {
   AccountId, ClientId, ConsentScreen, InteractionPage, LoginTarget, PageReason, Refusal, RequestId, Screen, ScopeToken,
 } from "../../../generated/typescript/session.ts";
 import type { ClientName } from "../config.ts";
+import type { Continuation } from "../execution/browser.ts";
 import type { Username } from "./accounts.ts";
 import { html } from "./html.ts";
 import type { Html } from "./html.ts";
@@ -133,11 +134,23 @@ ${usernameInput(target)}
     ...(notice.kind === "Some" && notice.value.screen === screen.kind ? [notice.value.text] : []),
   ];
 
+  const alert = (text: string): Html => html`<p class="notice" role="alert">${text}</p>`;
+
   return {
     interaction: (rid: RequestId, page: InteractionPage, notice: Option<Notice>): Html => {
       const { title, content } = contentOf(rid, page.client, page.screen);
-      return layout(title, [...alertsOf(page, notice).map((text) => html`<p class="notice" role="alert">${text}</p>`), ...content]);
+      return layout(title, [...alertsOf(page, notice).map(alert), ...content]);
     },
+    continuation: (rid: RequestId, { client, account }: Continuation): Html =>
+      layout("続行の確認", [
+        alert("別の画面で手続きが進んだため、続行の確認が必要です。"),
+        html`<dl>
+<dt>サービス</dt><dd>${names.client(client)}</dd>
+${account.kind === "Some" ? html`<dt>アカウント</dt><dd>${names.account(account.value)}</dd>` : ""}
+</dl>`,
+        html`<form method="post" action="${pathOf(rid, "complete")}"><button class="primary">続行</button></form>`,
+        cancelForm(rid, html`<button class="quiet">キャンセル</button>`),
+      ]),
     error: (reason: PageReason): Html => layout("エラー", [html`<p>${reasonTexts[reason]}</p>`]),
   };
 };

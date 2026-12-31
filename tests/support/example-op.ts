@@ -1,6 +1,7 @@
 import { createHash, createPublicKey, randomBytes, verify } from "node:crypto";
 import { ClientName, createProviderConfig } from "../../examples/typescript-op/config.ts";
 import type { RegisteredClient } from "../../examples/typescript-op/config.ts";
+import { createBrowserOperations } from "../../examples/typescript-op/execution/browser.ts";
 import { ProviderState } from "../../examples/typescript-op/execution/state.ts";
 import { createHandler } from "../../examples/typescript-op/handler.ts";
 import { Account, AccountDirectory, Password, Username } from "../../examples/typescript-op/host/accounts.ts";
@@ -8,9 +9,9 @@ import { generateSigningKey } from "../../examples/typescript-op/host/keys.ts";
 import { hashPassword } from "../../examples/typescript-op/host/passwords.ts";
 import { createIssuance, systemRandom } from "../../examples/typescript-op/host/random.ts";
 import { createMemoryStore } from "../../examples/typescript-op/store/memory.ts";
-import { int, none, ValueSet } from "../../generated/typescript/runtime.ts";
+import { int, none, some, ValueSet } from "../../generated/typescript/runtime.ts";
 import {
-  ClientAuthentication, ClientId, ClientRegistration, ClientSecret, OpSettings, PkceRequirement, RedirectUri, ServerUri,
+  BrowserSecret, ClientAuthentication, ClientId, ClientRegistration, ClientSecret, OpSettings, PkceRequirement, RedirectUri, RequestId, RequestSecret, ServerUri,
 } from "../../generated/typescript/session.ts";
 import { standardExterns } from "../../generated/typescript/standard.ts";
 
@@ -55,7 +56,7 @@ export const createProvider = (usernames: readonly string[] = [], pkce: PkceRequ
     (state) => ProviderState.at(state, int(now)),
   );
   const handler = createHandler({ config, store, signingKey, random: systemRandom, reportError: (error) => errors.push(error) });
-  return { handler, errors, state: () => store.read((state) => state), advance: (seconds: number) => { now += seconds; } };
+  return { handler, errors, store, state: () => store.read((state) => state), advance: (seconds: number) => { now += seconds; } };
 };
 
 export type Provider = ReturnType<typeof createProvider>;
@@ -108,12 +109,14 @@ export const formBody = (fields: Readonly<Record<string, string>>): RequestInit 
 
 export const createBrowser = (provider: Provider, given: ReadonlyMap<string, string> = new Map()) => {
   const cookies = new Map(given);
-  const send = async (path: string, init: RequestInit = {}): Promise<Response> => {
+  const send = async (path: string, init: RequestInit = {}, initiator: string = issuer): Promise<Response> => {
     const headers = new Headers(init.headers);
-    if (cookies.size > 0) headers.set("cookie", [...cookies].map(([name, value]) => `${name}=${value}`).join("; "));
+    const laxCookiesSent = new URL(initiator).origin === issuer || (init.method ?? "GET") === "GET";
+    if (cookies.size > 0 && laxCookiesSent) headers.set("cookie", [...cookies].map(([name, value]) => `${name}=${value}`).join("; "));
     const response = await provider.handler(new Request(new URL(path, issuer), { ...init, headers }));
     for (const cookie of response.headers.getSetCookie()) {
       const [pair = "", ...attributes] = cookie.split("; ");
+      if (!attributes.includes("SameSite=Lax")) throw new Error("SameSite=Lax の Cookie ではありません");
       const separator = pair.indexOf("=");
       if (attributes.includes("Max-Age=0")) cookies.delete(pair.slice(0, separator));
       else cookies.set(pair.slice(0, separator), pair.slice(separator + 1));
@@ -123,6 +126,11 @@ export const createBrowser = (provider: Provider, given: ReadonlyMap<string, str
   return {
     cookies,
     send,
+    openByPost: async (parameters: string, initiator: string): Promise<Response> => {
+      const response = await send("/authorize", { ...formBody({}), body: parameters }, initiator);
+      const location = response.headers.get("location");
+      return location !== null && new URL(location).origin === issuer ? send(location, {}, initiator) : response;
+    },
     open: (parameters: Readonly<Record<string, string>>) => send(`/authorize?${new URLSearchParams(parameters).toString()}`),
     submit: (page: Page, operation: string, fields: Readonly<Record<string, string>> = {}, origin: string | undefined = issuer) => {
       const form = page.form(operation);
@@ -208,4 +216,18 @@ export const authorizeWithLogin = async (browser: Browser, authorization: Author
   const login = await pageOf(await browser.open(authorization.parameters));
   const consent = await pageOf(await browser.submit(login, "login", { username, password }));
   return browser.submit(consent, "consent");
+};
+
+export const createRepeatedLogin = (provider: Provider, page: Page, requestCookieValue: string, username: string) => {
+  const { rules } = config;
+  const browserSecret = BrowserSecret.from(randomText());
+  const operations = createBrowserOperations(rules, provider.store, { ...issuance, browserSecret: () => browserSecret });
+  const account = AccountDirectory.find(provider.state().directory, Username.from(username));
+  if (account.kind === "None") throw new Error("アカウントがありません");
+  const action = {
+    rid: RequestId.from(page.form("login").action.split("/")[2]),
+    actor: rules.browserIdOf(issuance.browserSecret()),
+    presented: some(rules.requestBindingOf(RequestSecret.from(requestCookieValue))),
+  };
+  return { cookie: browserSecret.reveal(), login: () => operations.login(action, account.value.id) };
 };
