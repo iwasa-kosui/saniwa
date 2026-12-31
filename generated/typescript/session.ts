@@ -21,6 +21,9 @@ export const CodeId = $.idType<CodeId>("CodeId");
 export type TokenId = $.Brand<string, "TokenId">;
 export const TokenId = $.idType<TokenId>("TokenId");
 
+export type RequestBindingId = $.Brand<string, "RequestBindingId">;
+export const RequestBindingId = $.idType<RequestBindingId>("RequestBindingId");
+
 /** session/redirect-uri/absolute: redirect_uri は、絶対 URI として解釈できる文字列である */
 export type RedirectUri = $.Brand<string, "RedirectUri">;
 export const RedirectUri = $.uriType<RedirectUri>("RedirectUri", {});
@@ -192,7 +195,7 @@ export const Consent = {
 };
 
 export type AuthRequest = $.Brand<{
-  readonly browser: BrowserId;
+  readonly binding: RequestBindingId;
   readonly client: ClientId;
   readonly redirectUri: RedirectUri;
   readonly scopes: $.ValueSet<ScopeToken>;
@@ -207,7 +210,7 @@ export type AuthRequest = $.Brand<{
 export const AuthRequest = {
   of: (fields: $.Fields<AuthRequest>): AuthRequest =>
     ({
-      browser: fields.browser,
+      binding: fields.binding,
       client: fields.client,
       redirectUri: fields.redirectUri,
       scopes: fields.scopes,
@@ -752,6 +755,10 @@ export const AccessToken = $.secretType<AccessToken>("AccessToken", { charset: "
 export type BrowserSecret = $.Brand<$.Secret, "BrowserSecret">;
 export const BrowserSecret = $.secretType<BrowserSecret>("BrowserSecret", { charset: "base64url", minLength: 43, maxLength: 43 });
 
+/** session/request-secret/format: 認可リクエストごとの Cookie の値は、256ビットの値を base64url で表した43文字である */
+export type RequestSecret = $.Brand<$.Secret, "RequestSecret">;
+export const RequestSecret = $.secretType<RequestSecret>("RequestSecret", { charset: "base64url", minLength: 43, maxLength: 43 });
+
 /** session/secret-digest/format: client_secret のダイジェストは、SHA-256 の base64url で43文字である */
 export type SecretDigest = $.Brand<string, "SecretDigest">;
 export const SecretDigest = $.stringType<SecretDigest>("SecretDigest", { charset: "base64url", minLength: 43, maxLength: 43 });
@@ -821,9 +828,18 @@ export const AuthorizationResponse = {
   ShowError: (value: ErrorPage): AuthorizationResponse => ({ kind: "ShowError", value }),
 };
 
+export type StartResponse = $.Brand<{
+  readonly page: AuthorizationResponse;
+  readonly requestCookie: $.Option<RequestSecret>;
+}, "StartResponse">;
+export const StartResponse = {
+  of: (fields: $.Fields<StartResponse>): StartResponse =>
+    ({ page: fields.page, requestCookie: fields.requestCookie } as StartResponse),
+};
+
 export type AuthorizationResponseInput = $.Brand<{
   readonly request: $.Option<AuthRequest>;
-  readonly actor: BrowserId;
+  readonly presented: $.Option<RequestBindingId>;
   readonly context: Context;
   readonly now: $.Int;
   readonly issued: $.Option<AuthorizationCode>;
@@ -833,7 +849,7 @@ export const AuthorizationResponseInput = {
   of: (fields: $.Fields<AuthorizationResponseInput>): AuthorizationResponseInput =>
     ({
       request: fields.request,
-      actor: fields.actor,
+      presented: fields.presented,
       context: fields.context,
       now: fields.now,
       issued: fields.issued,
@@ -972,6 +988,7 @@ export type StartRequestActionInput = $.Brand<{
   readonly requestObject: RequestObjectUse;
   readonly malformed: boolean;
   readonly authorizationCode: AuthorizationCode;
+  readonly requestSecret: RequestSecret;
 }, "StartRequestActionInput">;
 export const StartRequestActionInput = {
   of: (fields: $.Fields<StartRequestActionInput>): StartRequestActionInput =>
@@ -991,13 +1008,14 @@ export const StartRequestActionInput = {
       scope: fields.scope,
       requestObject: fields.requestObject,
       malformed: fields.malformed,
-      authorizationCode: fields.authorizationCode
+      authorizationCode: fields.authorizationCode,
+      requestSecret: fields.requestSecret
     } as StartRequestActionInput),
 };
 
 export type StartRequestActionApplied = $.Brand<{
   readonly state: SessionState;
-  readonly response: AuthorizationResponse;
+  readonly response: StartResponse;
 }, "StartRequestActionApplied">;
 export const StartRequestActionApplied = {
   of: (fields: $.Fields<StartRequestActionApplied>): StartRequestActionApplied =>
@@ -1006,20 +1024,26 @@ export const StartRequestActionApplied = {
 
 export type StartRequestActionOutcome =
   | { readonly kind: "Applied"; readonly value: StartRequestActionApplied }
-  | { readonly kind: "NotApplicable"; readonly value: AuthorizationResponse };
+  | { readonly kind: "NotApplicable"; readonly value: StartResponse };
 export const StartRequestActionOutcome = {
   Applied: (value: StartRequestActionApplied): StartRequestActionOutcome => ({ kind: "Applied", value }),
-  NotApplicable: (value: AuthorizationResponse): StartRequestActionOutcome => ({ kind: "NotApplicable", value }),
+  NotApplicable: (value: StartResponse): StartRequestActionOutcome => ({ kind: "NotApplicable", value }),
 };
 
 export type SelectAccountActionInput = $.Brand<{
   readonly rid: RequestId;
   readonly actor: BrowserId;
+  readonly presented: $.Option<RequestBindingId>;
   readonly account: AccountId;
 }, "SelectAccountActionInput">;
 export const SelectAccountActionInput = {
   of: (fields: $.Fields<SelectAccountActionInput>): SelectAccountActionInput =>
-    ({ rid: fields.rid, actor: fields.actor, account: fields.account } as SelectAccountActionInput),
+    ({
+      rid: fields.rid,
+      actor: fields.actor,
+      presented: fields.presented,
+      account: fields.account
+    } as SelectAccountActionInput),
 };
 
 export type SelectAccountActionApplied = $.Brand<{
@@ -1053,11 +1077,17 @@ export const SelectAccountActionOutcome = {
 export type LoginActionInput = $.Brand<{
   readonly rid: RequestId;
   readonly actor: BrowserId;
+  readonly presented: $.Option<RequestBindingId>;
   readonly account: AccountId;
 }, "LoginActionInput">;
 export const LoginActionInput = {
   of: (fields: $.Fields<LoginActionInput>): LoginActionInput =>
-    ({ rid: fields.rid, actor: fields.actor, account: fields.account } as LoginActionInput),
+    ({
+      rid: fields.rid,
+      actor: fields.actor,
+      presented: fields.presented,
+      account: fields.account
+    } as LoginActionInput),
 };
 
 export type LoginActionApplied = $.Brand<{
@@ -1091,11 +1121,17 @@ export const LoginActionOutcome = {
 export type ConsentActionInput = $.Brand<{
   readonly rid: RequestId;
   readonly actor: BrowserId;
+  readonly presented: $.Option<RequestBindingId>;
   readonly account: AccountId;
 }, "ConsentActionInput">;
 export const ConsentActionInput = {
   of: (fields: $.Fields<ConsentActionInput>): ConsentActionInput =>
-    ({ rid: fields.rid, actor: fields.actor, account: fields.account } as ConsentActionInput),
+    ({
+      rid: fields.rid,
+      actor: fields.actor,
+      presented: fields.presented,
+      account: fields.account
+    } as ConsentActionInput),
 };
 
 export type ConsentActionApplied = $.Brand<{
@@ -1129,11 +1165,17 @@ export const ConsentActionOutcome = {
 export type RegisterActionInput = $.Brand<{
   readonly rid: RequestId;
   readonly actor: BrowserId;
+  readonly presented: $.Option<RequestBindingId>;
   readonly account: AccountId;
 }, "RegisterActionInput">;
 export const RegisterActionInput = {
   of: (fields: $.Fields<RegisterActionInput>): RegisterActionInput =>
-    ({ rid: fields.rid, actor: fields.actor, account: fields.account } as RegisterActionInput),
+    ({
+      rid: fields.rid,
+      actor: fields.actor,
+      presented: fields.presented,
+      account: fields.account
+    } as RegisterActionInput),
 };
 
 export type RegisterActionApplied = $.Brand<{
@@ -1167,10 +1209,11 @@ export const RegisterActionOutcome = {
 export type CancelActionInput = $.Brand<{
   readonly rid: RequestId;
   readonly actor: BrowserId;
+  readonly presented: $.Option<RequestBindingId>;
 }, "CancelActionInput">;
 export const CancelActionInput = {
   of: (fields: $.Fields<CancelActionInput>): CancelActionInput =>
-    ({ rid: fields.rid, actor: fields.actor } as CancelActionInput),
+    ({ rid: fields.rid, actor: fields.actor, presented: fields.presented } as CancelActionInput),
 };
 
 export type CancelActionApplied = $.Brand<{
@@ -1204,11 +1247,17 @@ export const CancelActionOutcome = {
 export type CompleteActionInput = $.Brand<{
   readonly rid: RequestId;
   readonly actor: BrowserId;
+  readonly presented: $.Option<RequestBindingId>;
   readonly authorizationCode: AuthorizationCode;
 }, "CompleteActionInput">;
 export const CompleteActionInput = {
   of: (fields: $.Fields<CompleteActionInput>): CompleteActionInput =>
-    ({ rid: fields.rid, actor: fields.actor, authorizationCode: fields.authorizationCode } as CompleteActionInput),
+    ({
+      rid: fields.rid,
+      actor: fields.actor,
+      presented: fields.presented,
+      authorizationCode: fields.authorizationCode
+    } as CompleteActionInput),
 };
 
 export type CompleteActionApplied = $.Brand<{
@@ -1487,6 +1536,8 @@ export type Externs = {
   readonly digestToken: (text: AccessToken) => TokenId;
   /** ブラウザを識別する Cookie の値のダイジェストを計算する (std.digest) */
   readonly digestBrowser: (text: BrowserSecret) => BrowserId;
+  /** 認可リクエストごとの Cookie の値のダイジェストを計算する (std.digest) */
+  readonly digestRequest: (text: RequestSecret) => RequestBindingId;
   /** client_secret のダイジェストを計算する (std.digest) */
   readonly digestClientSecret: (text: ClientSecret) => SecretDigest;
 };
@@ -1586,6 +1637,11 @@ export const create = (externs: Externs, config: Config) => {
   /** Cookie の値から、ブラウザの識別子を求める */
   const browserIdOf = (secret: BrowserSecret): BrowserId => {
     return externs.digestBrowser(secret);
+  };
+
+  /** 認可リクエストごとの Cookie の値から、照合に使う識別子を求める */
+  const requestBindingOf = (secret: RequestSecret): RequestBindingId => {
+    return externs.digestRequest(secret);
   };
 
   /** client_secret から、登録に使うダイジェストを求める */
@@ -2213,7 +2269,7 @@ export const create = (externs: Externs, config: Config) => {
     return prompts.has(Prompt.Login) && !done.has(Operation.Login);
   };
 
-  /** 対象アカウントが開始元のブラウザにログインしていないか判定する */
+  /** 対象アカウントが操作したブラウザにログインしていないか判定する */
   const sessionMissing = (target: $.Option<AccountId>, loggedIn: $.ValueSet<AccountId>): boolean => {
     switch (target.kind) {
       case "Some": {
@@ -2295,6 +2351,29 @@ export const create = (externs: Externs, config: Config) => {
     }
   };
 
+  /** ブラウザのログインの認証時刻が、このリクエスト内の認証の時刻より前か判定する */
+  const requestLoginOutdated = (
+    authenticated: $.Option<Authentication>,
+    target: $.Option<AccountId>,
+    session: $.ValueMap<AccountId, $.Int>
+  ): boolean => {
+    switch (authenticated.kind) {
+      case "Some": {
+        const record = authenticated.value;
+        // session/login/request-record-of-target: このリクエスト内の認証の記録が対象アカウントのもので、ブラウザがそのアカウントにログインしている
+        if (($.equals(target, $.some<AccountId>(record.account))) && session.keys().has(record.account)) {
+          // session/login/older-than-request: ブラウザのログインの認証時刻が、このリクエスト内の認証の時刻より前なら、認証を求める
+          return session.get(record.account) < record.at;
+        }
+        return false;
+      }
+      case "None": {
+        // session/login/no-request-record-not-outdated: リクエスト内の認証の記録が無ければ、ログインが古いとしない
+        return false;
+      }
+    }
+  };
+
   /** 認証が必要か判定する */
   const needsLogin = (
     prompts: $.ValueSet<Prompt>,
@@ -2304,8 +2383,9 @@ export const create = (externs: Externs, config: Config) => {
     maxAge: $.Option<Duration>,
     now: $.Int
   ): boolean => {
-    return (promptedLogin(prompts, pending.done) || sessionMissing(target, session.keys())) ||
-      authStale(target, session, maxAge, now, pending.authenticated);
+    return ((promptedLogin(prompts, pending.done) || sessionMissing(target, session.keys())) ||
+      authStale(target, session, maxAge, now, pending.authenticated)) ||
+      requestLoginOutdated(pending.authenticated, target, session);
   };
 
   /** prompt=consent のリクエスト内の同意が未実施か判定する */
@@ -2445,6 +2525,7 @@ export const create = (externs: Externs, config: Config) => {
     ctx: Context,
     now: $.Int,
     codeId: CodeId,
+    binding: RequestBindingId,
     settings: OpSettings
   ): Started => {
     const $1 = checkDestination(params.client, params.redirectUri);
@@ -2454,7 +2535,7 @@ export const create = (externs: Externs, config: Config) => {
         const reason = $1.value;
         return Started.of({
           request: AuthRequest.of({
-            browser: params.browser,
+            binding: binding,
             client: params.client,
             redirectUri: params.redirectUri,
             scopes: requestedScopes(params.scope),
@@ -2477,7 +2558,7 @@ export const create = (externs: Externs, config: Config) => {
             const error = $2.value;
             return Started.of({
               request: AuthRequest.of({
-                browser: params.browser,
+                binding: binding,
                 client: params.client,
                 redirectUri: params.redirectUri,
                 scopes: requestedScopes(params.scope),
@@ -2499,7 +2580,7 @@ export const create = (externs: Externs, config: Config) => {
                 // session/start/prompt-rejected: prompt を分解できなければ、invalid_request の失敗にする
                 return Started.of({
                   request: AuthRequest.of({
-                    browser: params.browser,
+                    binding: binding,
                     client: params.client,
                     redirectUri: params.redirectUri,
                     scopes: requestedScopes(params.scope),
@@ -2519,7 +2600,7 @@ export const create = (externs: Externs, config: Config) => {
                 if (hasPromptConflict(prompts)) {
                   return Started.of({
                     request: AuthRequest.of({
-                      browser: params.browser,
+                      binding: binding,
                       client: params.client,
                       redirectUri: params.redirectUri,
                       scopes: requestedScopes(params.scope),
@@ -2539,7 +2620,7 @@ export const create = (externs: Externs, config: Config) => {
                   pkceRequired(settings, registeredClients.get(params.client).authentication)) {
                   return Started.of({
                     request: AuthRequest.of({
-                      browser: params.browser,
+                      binding: binding,
                       client: params.client,
                       redirectUri: params.redirectUri,
                       scopes: requestedScopes(params.scope),
@@ -2555,7 +2636,7 @@ export const create = (externs: Externs, config: Config) => {
                   });
                 }
                 const base = AuthRequest.of({
-                  browser: params.browser,
+                  binding: binding,
                   client: params.client,
                   redirectUri: params.redirectUri,
                   scopes: requestedScopes(params.scope),
@@ -2600,21 +2681,21 @@ export const create = (externs: Externs, config: Config) => {
     }
   };
 
-  /** 操作したブラウザがリクエストを開始したブラウザか判定する */
-  const originMatches = (actor: BrowserId, req: AuthRequest): boolean => {
-    // session/request/same-browser: 操作は、リクエストを開始したブラウザからだけ受け付ける
-    return actor === req.browser;
+  /** 提示した値が、リクエストの開始時に発行した Cookie のダイジェストと一致するか判定する */
+  const originMatches = (presented: $.Option<RequestBindingId>, req: AuthRequest): boolean => {
+    // session/request/same-browser: 操作は、リクエストの開始時に発行した Cookie の値を示すブラウザからだけ受け付ける
+    return $.equals(presented, $.some<RequestBindingId>(req.binding));
   };
 
-  /** 操作を受け付けられるか判定する。開始元のブラウザで、操作待ちで、次に必要な操作と一致するときだけ受け付ける */
+  /** 操作を受け付けられるか判定する。リクエストの Cookie の値が一致し、操作待ちで、次に必要な操作と一致するときだけ受け付ける */
   const acceptOperation = (
     req: AuthRequest,
-    actor: BrowserId,
+    presented: $.Option<RequestBindingId>,
     ctx: Context,
     now: $.Int,
     operation: Operation
   ): $.Result<PendingState, Refusal> => {
-    if (!originMatches(actor, req)) {
+    if (!originMatches(presented, req)) {
       return $.err<PendingState, Refusal>(Refusal.WrongBrowser);
     }
     // session/operation/pending-only: 操作は、操作待ちのリクエストだけが受け付ける
@@ -2688,12 +2769,12 @@ export const create = (externs: Externs, config: Config) => {
   /** ログイン済みのアカウントを選択する。別のアカウントを選び直したら、以前の認証の記録を残さない */
   const selectAccount = (
     req: AuthRequest,
-    actor: BrowserId,
+    presented: $.Option<RequestBindingId>,
     account: AccountId,
     ctx: Context,
     now: $.Int
   ): $.Result<Advance, Refusal> => {
-    const $1 = acceptOperation(req, actor, ctx, now, Operation.SelectAccount);
+    const $1 = acceptOperation(req, presented, ctx, now, Operation.SelectAccount);
     switch ($1.kind) {
       case "Err": {
         const refusal = $1.value;
@@ -2701,7 +2782,7 @@ export const create = (externs: Externs, config: Config) => {
       }
       case "Ok": {
         const pending = $1.value;
-        // session/select-account/logged-in: 選択できるのは、開始元のブラウザにログイン済みのアカウントだけである
+        // session/select-account/logged-in: 選択できるのは、操作したブラウザにログイン済みのアカウントだけである
         if (ctx.session.keys().has(account)) {
           return $.ok<Advance, Refusal>(
             settle(
@@ -2721,12 +2802,12 @@ export const create = (externs: Externs, config: Config) => {
   /** リクエスト内で再認証する。選択済みのアカウントがあればそのアカウントだけが認証できる。認証したアカウントと時刻を記録する */
   const loginAccount = (
     req: AuthRequest,
-    actor: BrowserId,
+    presented: $.Option<RequestBindingId>,
     account: AccountId,
     ctx: Context,
     now: $.Int
   ): $.Result<Advance, Refusal> => {
-    const $1 = acceptOperation(req, actor, ctx, now, Operation.Login);
+    const $1 = acceptOperation(req, presented, ctx, now, Operation.Login);
     switch ($1.kind) {
       case "Err": {
         const refusal = $1.value;
@@ -2802,12 +2883,12 @@ export const create = (externs: Externs, config: Config) => {
   /** 対象アカウントが、クライアントが求めた scope のすべてに、このリクエスト内で同意する。account には、同意画面に表示したアカウントを渡す */
   const giveConsent = (
     req: AuthRequest,
-    actor: BrowserId,
+    presented: $.Option<RequestBindingId>,
     account: AccountId,
     ctx: Context,
     now: $.Int
   ): $.Result<Advance, Refusal> => {
-    const $1 = acceptOperation(req, actor, ctx, now, Operation.Consent);
+    const $1 = acceptOperation(req, presented, ctx, now, Operation.Consent);
     switch ($1.kind) {
       case "Err": {
         const refusal = $1.value;
@@ -2850,12 +2931,12 @@ export const create = (externs: Externs, config: Config) => {
   /** アカウントを新規登録し、そのアカウントでログインした状態にする。登録は認証を兼ね、ログインと同じ認証の記録を残す */
   const registerAccount = (
     req: AuthRequest,
-    actor: BrowserId,
+    presented: $.Option<RequestBindingId>,
     account: AccountId,
     ctx: Context,
     now: $.Int
   ): $.Result<Advance, Refusal> => {
-    const $1 = acceptOperation(req, actor, ctx, now, Operation.Create);
+    const $1 = acceptOperation(req, presented, ctx, now, Operation.Create);
     switch ($1.kind) {
       case "Err": {
         const refusal = $1.value;
@@ -2885,8 +2966,8 @@ export const create = (externs: Externs, config: Config) => {
   };
 
   /** 利用者が操作を取り消す。access_denied で失敗にする */
-  const cancelRequest = (req: AuthRequest, actor: BrowserId): $.Result<AuthRequest, Refusal> => {
-    if (!originMatches(actor, req)) {
+  const cancelRequest = (req: AuthRequest, presented: $.Option<RequestBindingId>): $.Result<AuthRequest, Refusal> => {
+    if (!originMatches(presented, req)) {
       return $.err<AuthRequest, Refusal>(Refusal.WrongBrowser);
     }
     // session/cancel/pending-only: 取り消せるのは、操作待ちのリクエストだけである
@@ -2910,12 +2991,12 @@ export const create = (externs: Externs, config: Config) => {
   /** 必要な操作が済んだリクエストにコードを発行する。ログアウトや認証の期限切れで操作が必要ならコードを発行しない */
   const completeRequest = (
     req: AuthRequest,
-    actor: BrowserId,
+    presented: $.Option<RequestBindingId>,
     ctx: Context,
     now: $.Int,
     codeId: CodeId
   ): $.Result<Started, Refusal> => {
-    if (!originMatches(actor, req)) {
+    if (!originMatches(presented, req)) {
       return $.err<Started, Refusal>(Refusal.WrongBrowser);
     }
     // session/complete/pending-only: 発行を完了できるのは、操作待ちのリクエストだけである
@@ -3539,14 +3620,14 @@ export const create = (externs: Externs, config: Config) => {
     }
   };
 
-  /** 認可リクエストの状態と、操作したブラウザから、ブラウザに返す応答を決める。request には、識別子に対応するリクエストが無ければ None を渡す。issued には、この操作で発行した認可コードを渡し、refusal には、この操作を拒否した理由を渡す */
+  /** 認可リクエストの状態と、操作したブラウザから、ブラウザに返す応答を決める。request には、識別子に対応するリクエストが無ければ None を渡す。presented には、ブラウザが送ったリクエストの Cookie の値のダイジェストを渡し、Cookie が無ければ None を渡す。issued には、この操作で発行した認可コードを渡し、refusal には、この操作を拒否した理由を渡す */
   const authorizationResponse = (input: AuthorizationResponseInput): AuthorizationResponse => {
     const $1 = input.request;
     switch ($1.kind) {
       case "Some": {
         const req = $1.value;
-        // session/response/same-browser: リクエストの状態に応じた応答は、開始元のブラウザにだけ返し、ほかのブラウザには固定の画面を返す
-        if (originMatches(input.actor, req)) {
+        // session/response/same-browser: リクエストの状態に応じた応答は、開始時に発行した Cookie の値を示すブラウザにだけ返し、ほかのブラウザには固定の画面を返す
+        if (originMatches(input.presented, req)) {
           // session/http/authorization-response: 操作待ちなら次の手順を求め、コードを発行したか失敗したら、その結果をブラウザに返す
           const $2 = req.state;
           switch ($2.kind) {
@@ -3603,30 +3684,86 @@ export const create = (externs: Externs, config: Config) => {
     }
   };
 
+  /** 認可リクエストの開始の応答に含める、リクエストの Cookie の値を決める。リクエストが操作待ちで、値のダイジェストが記録した値と一致すれば、開始を呼び直したときも値を返す */
+  const requestCookieOf = (request: $.Option<AuthRequest>, secret: RequestSecret): $.Option<RequestSecret> => {
+    switch (request.kind) {
+      case "Some": {
+        const req = request.value;
+        if ((/* session/response/request-cookie-pending */ ((): boolean => {
+          const $1 = req.state;
+          switch ($1.kind) {
+            case "Pending": {
+              return true;
+            }
+            case "Issued": {
+              return false;
+            }
+            case "Failed": {
+              return false;
+            }
+          }
+        })()) &&
+          (/* session/response/request-cookie-match */ originMatches(
+            $.some<RequestBindingId>(requestBindingOf(secret)),
+            req
+          ))) {
+          return $.some<RequestSecret>(secret);
+        }
+        return $.none<RequestSecret>();
+      }
+      case "None": {
+        // session/response/no-request-cookie-without-request: リクエストが無ければ、リクエストの Cookie の値を返さない
+        return $.none<RequestSecret>();
+      }
+    }
+  };
+
+  /** 認可リクエストの開始の応答を決める。secret には、この開始のために作ったリクエストの Cookie の値を渡し、開始を呼び直すときは同じ値を渡す。requestCookie が Some のときだけ、組み込むアプリケーションはその値を Cookie に保存させる */
+  const startResponse = (
+    request: $.Option<AuthRequest>,
+    secret: RequestSecret,
+    context: Context,
+    now: $.Int,
+    issued: $.Option<AuthorizationCode>,
+    refusal: $.Option<Refusal>
+  ): StartResponse => {
+    return StartResponse.of({
+      page: authorizationResponse(
+        AuthorizationResponseInput.of({
+          request: request,
+          presented: $.some<RequestBindingId>(requestBindingOf(secret)),
+          context: context,
+          now: now,
+          issued: issued,
+          refusal: refusal
+        })
+      ),
+      requestCookie: requestCookieOf(request, secret)
+    });
+  };
+
   /** startRequestAction の後の状態で、ブラウザに返す応答を決める */
   const startRequestActionResponse = (
     state: SessionState,
     params: StartRequestActionInput,
     refusal: $.Option<Refusal>,
     applied: boolean
-  ): AuthorizationResponse => {
-    return authorizationResponse(
-      AuthorizationResponseInput.of({
-        request: state.requests.keys().has(params.rid)
-          ? $.some<AuthRequest>(state.requests.get(params.rid))
-          : $.none<AuthRequest>(),
-        actor: params.browser,
-        context: Context.of({
-          accounts: state.accounts,
-          session: state.sessions.keys().has(params.browser)
-            ? state.sessions.get(params.browser)
-            : $.ValueMap.of<AccountId, $.Int>(),
-          consents: state.consents
-        }),
-        now: state.clock,
-        issued: applied ? $.some<AuthorizationCode>(params.authorizationCode) : $.none<AuthorizationCode>(),
-        refusal: refusal
-      })
+  ): StartResponse => {
+    return startResponse(
+      state.requests.keys().has(params.rid)
+        ? $.some<AuthRequest>(state.requests.get(params.rid))
+        : $.none<AuthRequest>(),
+      params.requestSecret,
+      Context.of({
+        accounts: state.accounts,
+        session: state.sessions.keys().has(params.browser)
+          ? state.sessions.get(params.browser)
+          : $.ValueMap.of<AccountId, $.Int>(),
+        consents: state.consents
+      }),
+      state.clock,
+      applied ? $.some<AuthorizationCode>(params.authorizationCode) : $.none<AuthorizationCode>(),
+      refusal
     );
   };
 
@@ -3638,6 +3775,7 @@ export const create = (externs: Externs, config: Config) => {
       );
     }
     const codeId = codeIdOf(params.authorizationCode);
+    const requestBinding = requestBindingOf(params.requestSecret);
     const ctx = Context.of({
       accounts: state.accounts,
       session: state.sessions.keys().has(params.browser)
@@ -3661,7 +3799,7 @@ export const create = (externs: Externs, config: Config) => {
       requestObject: params.requestObject,
       malformed: params.malformed
     });
-    const started = startRequest(submitted, ctx, state.clock, codeId, state.settings);
+    const started = startRequest(submitted, ctx, state.clock, codeId, requestBinding, state.settings);
     const $1 = started.code;
     switch ($1.kind) {
       case "Some": {
@@ -3707,7 +3845,7 @@ export const create = (externs: Externs, config: Config) => {
         request: state.requests.keys().has(params.rid)
           ? $.some<AuthRequest>(state.requests.get(params.rid))
           : $.none<AuthRequest>(),
-        actor: params.actor,
+        presented: params.presented,
         context: Context.of({
           accounts: state.accounts,
           session: state.sessions.keys().has(params.actor)
@@ -3722,7 +3860,7 @@ export const create = (externs: Externs, config: Config) => {
     );
   };
 
-  /** ブラウザがログイン済みのアカウントを選択する。開始元と異なるブラウザの操作を含む */
+  /** ブラウザがログイン済みのアカウントを選択する。開始時と異なるブラウザの操作を含む */
   const selectAccountAction = (state: SessionState, params: SelectAccountActionInput): SelectAccountActionOutcome => {
     if (!state.requests.keys().has(params.rid)) {
       return SelectAccountActionOutcome.NotApplicable(
@@ -3737,7 +3875,7 @@ export const create = (externs: Externs, config: Config) => {
         : $.ValueMap.of<AccountId, $.Int>(),
       consents: state.consents
     });
-    const $1 = selectAccount(req, params.actor, params.account, ctx, state.clock);
+    const $1 = selectAccount(req, params.presented, params.account, ctx, state.clock);
     switch ($1.kind) {
       case "Ok": {
         const advance = $1.value;
@@ -3779,7 +3917,7 @@ export const create = (externs: Externs, config: Config) => {
         request: state.requests.keys().has(params.rid)
           ? $.some<AuthRequest>(state.requests.get(params.rid))
           : $.none<AuthRequest>(),
-        actor: params.actor,
+        presented: params.presented,
         context: Context.of({
           accounts: state.accounts,
           session: state.sessions.keys().has(params.actor)
@@ -3807,7 +3945,7 @@ export const create = (externs: Externs, config: Config) => {
         : $.ValueMap.of<AccountId, $.Int>(),
       consents: state.consents
     });
-    const $1 = loginAccount(req, params.actor, params.account, ctx, state.clock);
+    const $1 = loginAccount(req, params.presented, params.account, ctx, state.clock);
     switch ($1.kind) {
       case "Ok": {
         const advance = $1.value;
@@ -3849,7 +3987,7 @@ export const create = (externs: Externs, config: Config) => {
         request: state.requests.keys().has(params.rid)
           ? $.some<AuthRequest>(state.requests.get(params.rid))
           : $.none<AuthRequest>(),
-        actor: params.actor,
+        presented: params.presented,
         context: Context.of({
           accounts: state.accounts,
           session: state.sessions.keys().has(params.actor)
@@ -3877,7 +4015,7 @@ export const create = (externs: Externs, config: Config) => {
         : $.ValueMap.of<AccountId, $.Int>(),
       consents: state.consents
     });
-    const $1 = giveConsent(req, params.actor, params.account, ctx, state.clock);
+    const $1 = giveConsent(req, params.presented, params.account, ctx, state.clock);
     switch ($1.kind) {
       case "Ok": {
         const advance = $1.value;
@@ -3919,7 +4057,7 @@ export const create = (externs: Externs, config: Config) => {
         request: state.requests.keys().has(params.rid)
           ? $.some<AuthRequest>(state.requests.get(params.rid))
           : $.none<AuthRequest>(),
-        actor: params.actor,
+        presented: params.presented,
         context: Context.of({
           accounts: state.accounts,
           session: state.sessions.keys().has(params.actor)
@@ -3947,7 +4085,7 @@ export const create = (externs: Externs, config: Config) => {
         : $.ValueMap.of<AccountId, $.Int>(),
       consents: state.consents
     });
-    const $1 = registerAccount(req, params.actor, params.account, ctx, state.clock);
+    const $1 = registerAccount(req, params.presented, params.account, ctx, state.clock);
     switch ($1.kind) {
       case "Ok": {
         const advance = $1.value;
@@ -3989,7 +4127,7 @@ export const create = (externs: Externs, config: Config) => {
         request: state.requests.keys().has(params.rid)
           ? $.some<AuthRequest>(state.requests.get(params.rid))
           : $.none<AuthRequest>(),
-        actor: params.actor,
+        presented: params.presented,
         context: Context.of({
           accounts: state.accounts,
           session: state.sessions.keys().has(params.actor)
@@ -4010,7 +4148,7 @@ export const create = (externs: Externs, config: Config) => {
       return CancelActionOutcome.NotApplicable(cancelActionResponse(state, params, $.none<Refusal>(), false));
     }
     const req = state.requests.get(params.rid);
-    const $1 = cancelRequest(req, params.actor);
+    const $1 = cancelRequest(req, params.presented);
     switch ($1.kind) {
       case "Ok": {
         const cancelled = $1.value;
@@ -4046,7 +4184,7 @@ export const create = (externs: Externs, config: Config) => {
         request: state.requests.keys().has(params.rid)
           ? $.some<AuthRequest>(state.requests.get(params.rid))
           : $.none<AuthRequest>(),
-        actor: params.actor,
+        presented: params.presented,
         context: Context.of({
           accounts: state.accounts,
           session: state.sessions.keys().has(params.actor)
@@ -4061,7 +4199,7 @@ export const create = (externs: Externs, config: Config) => {
     );
   };
 
-  /** ブラウザが、必要な操作が済んだリクエストのコードの発行を完了する。開始元と異なるブラウザの操作を含む */
+  /** ブラウザが、必要な操作が済んだリクエストのコードの発行を完了する。開始時と異なるブラウザの操作を含む */
   const completeAction = (state: SessionState, params: CompleteActionInput): CompleteActionOutcome => {
     if (!state.requests.keys().has(params.rid)) {
       return CompleteActionOutcome.NotApplicable(completeActionResponse(state, params, $.none<Refusal>(), false));
@@ -4075,7 +4213,7 @@ export const create = (externs: Externs, config: Config) => {
         : $.ValueMap.of<AccountId, $.Int>(),
       consents: state.consents
     });
-    const $1 = completeRequest(req, params.actor, ctx, state.clock, codeId);
+    const $1 = completeRequest(req, params.presented, ctx, state.clock, codeId);
     switch ($1.kind) {
       case "Ok": {
         const completed = $1.value;
@@ -4195,6 +4333,7 @@ export const create = (externs: Externs, config: Config) => {
     codeIdOf,
     tokenIdOf,
     browserIdOf,
+    requestBindingOf,
     secretDigestOf,
     uriExactMatch,
     parseRedirectUri,
@@ -4238,6 +4377,7 @@ export const create = (externs: Externs, config: Config) => {
     expiredAuth,
     authenticatedInRequest,
     authStale,
+    requestLoginOutdated,
     needsLogin,
     consentPrompted,
     consentMissing,
@@ -4288,6 +4428,8 @@ export const create = (externs: Externs, config: Config) => {
     interactionScreen,
     failureResponse,
     authorizationResponse,
+    requestCookieOf,
+    startResponse,
     startRequestActionResponse,
     startRequestAction,
     selectAccountActionResponse,

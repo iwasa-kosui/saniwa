@@ -81,7 +81,7 @@ describe("max_age の判定: 次に必要な操作", () => {
   const consent = record({ account: a1, client: "c1", scope: "openid" });
   const requestOf = (maxAge: Value, prompts: Value, pending: Value): Value =>
     record({
-      browser: "b1",
+      binding: "h1",
       client: "c1",
       redirectUri: "https://client.example/callback",
       scopes: set("openid"),
@@ -141,13 +141,36 @@ describe("max_age の判定: 次に必要な操作", () => {
     const req = requestOf(limit(1), set(), pending);
     expect(decide(req, contextOf(sessionOf([a1, 0], [a2, 0]), set(consent, record({ account: a2, client: "c1", scope: "openid" }))), 3)).toEqual(needs("Login"));
   });
+
+  it("ブラウザのログインが、このリクエスト内の認証より古ければ、ログインを求めて、発行を完了しない", () => {
+    const pending = pendingOf(some(a1), set(tag("Login"), tag("Consent")), authentication(a1, 1));
+    const req = requestOf(none, set(tag("Login")), pending);
+    const older = contextOf(sessionOf([a1, 0]), set(consent));
+    expect(decide(req, older, 2)).toEqual(needs("Login"));
+    expect(evaluate("completeRequest", [req, some("h1"), older, 2, "k1"])).toEqual(withPayload("Err", tag("NotNextOperation")));
+  });
+
+  it("ブラウザのログインが、このリクエスト内の認証の時刻以後なら、発行できる", () => {
+    const pending = pendingOf(some(a1), set(tag("Login"), tag("Consent")), authentication(a1, 1));
+    const req = requestOf(none, set(tag("Login")), pending);
+    for (const at of [1, 2]) expect(decide(req, contextOf(sessionOf([a1, at]), set(consent)), 2)).toEqual(withPayload("Ready", a1));
+  });
+
+  it("古いログインでは同意も受け付けず、ログインし直した後の認証時刻は、再認証の時刻以後になる", () => {
+    const pending = pendingOf(some(a1), set(tag("Login")), authentication(a1, 1));
+    const req = requestOf(none, set(tag("Login")), pending);
+    const older = contextOf(sessionOf([a1, 0]), set());
+    expect(evaluate("giveConsent", [req, some("h1"), a1, older, 2])).toEqual(withPayload("Err", tag("NotNextOperation")));
+    const reauthenticated = payloadOf(evaluate("loginAccount", [req, some("h1"), a1, older, 2]));
+    expect(fieldOf(fieldOf(reauthenticated, "context"), "session")).toEqual(sessionOf([a1, 2]));
+  });
 });
 
 describe("max_age の判定: 認証の記録の作成", () => {
   const contextOf = (session: Value, accounts: Value): Value => record({ accounts, session, consents: set() });
   const requestOf = (prompts: Value, pending: Value): Value =>
     record({
-      browser: "b1",
+      binding: "h1",
       client: "c1",
       redirectUri: "https://client.example/callback",
       scopes: set("openid"),
@@ -164,7 +187,7 @@ describe("max_age の判定: 認証の記録の作成", () => {
 
   it("ログインは、認証したアカウントと時刻を記録する", () => {
     const req = requestOf(set(tag("Login")), pendingOf(none, set(), none));
-    const result = evaluate("loginAccount", [req, "b1", a1, contextOf(sessionOf(), set(a1)), 2]);
+    const result = evaluate("loginAccount", [req, some("h1"), a1, contextOf(sessionOf(), set(a1)), 2]);
     const advance = advanceOf(result);
     expect(fieldOf(pendingAfter(advance), "authenticated")).toEqual(authentication(a1, 2));
     expect(fieldOf(fieldOf(advance, "context"), "session")).toEqual(sessionOf([a1, 2]));
@@ -172,7 +195,7 @@ describe("max_age の判定: 認証の記録の作成", () => {
 
   it("登録は認証を兼ねるため、ログインと同じ記録を残す", () => {
     const req = requestOf(set(tag("Create")), pendingOf(none, set(), none));
-    const result = evaluate("registerAccount", [req, "b1", a2, contextOf(sessionOf(), set(a1)), 1]);
+    const result = evaluate("registerAccount", [req, some("h1"), a2, contextOf(sessionOf(), set(a1)), 1]);
     const advance = advanceOf(result);
     expect(fieldOf(pendingAfter(advance), "authenticated")).toEqual(authentication(a2, 1));
     expect(fieldOf(pendingAfter(advance), "done")).toEqual(set(tag("Create"), tag("Login")));
@@ -181,7 +204,7 @@ describe("max_age の判定: 認証の記録の作成", () => {
   it("同意は、認証の記録を変えない", () => {
     const pending = pendingOf(some(a1), set(tag("Login")), authentication(a1, 0));
     const req = requestOf(set(), pending);
-    const result = evaluate("giveConsent", [req, "b1", a1, contextOf(sessionOf([a1, 0]), set(a1)), 0]);
+    const result = evaluate("giveConsent", [req, some("h1"), a1, contextOf(sessionOf([a1, 0]), set(a1)), 0]);
     expect(fieldOf(pendingAfter(advanceOf(result)), "authenticated")).toEqual(authentication(a1, 0));
   });
 
@@ -189,16 +212,16 @@ describe("max_age の判定: 認証の記録の作成", () => {
     const pending = pendingOf(some(a1), set(tag("Login")), authentication(a1, 0));
     const req = requestOf(set(tag("SelectAccount")), pending);
     const ctx = contextOf(sessionOf([a1, 0], [a2, 0]), set(a1, a2));
-    const switched = evaluate("selectAccount", [req, "b1", a2, ctx, 1]);
+    const switched = evaluate("selectAccount", [req, some("h1"), a2, ctx, 1]);
     expect(fieldOf(pendingAfter(advanceOf(switched)), "authenticated")).toEqual(none);
-    const same = evaluate("selectAccount", [req, "b1", a1, ctx, 1]);
+    const same = evaluate("selectAccount", [req, some("h1"), a1, ctx, 1]);
     expect(fieldOf(pendingAfter(advanceOf(same)), "authenticated")).toEqual(authentication(a1, 0));
   });
 });
 
 describe("max_age の判定: 発行の履歴", () => {
   const code = (account: string): Value => record({ account, client: "c1", scopes: set("openid"), redirectUri: "https://client.example/callback", codeChallenge: { kind: "variant", tag: "Some", payload: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM" }, nonce: none, authTime: 4, expiresAt: 9, state: tag("Issued") });
-  const issuanceFor = (authenticated: Value, account = a1): Value => evaluate("issuanceOf", ["q1", "b1", code(account), "k1", sessionOf([account, 4]), 5, authenticated]);
+  const issuanceFor = (authenticated: Value, account = a1): Value => evaluate("issuanceOf", ["q1", "b1", some("h1"), code(account), "k1", sessionOf([account, 4]), 5, authenticated]);
 
   it("リクエスト内の認証の時刻を、発行の履歴に記録する", () => {
     expect(fieldOf(issuanceFor(authentication(a1, 2)), "authenticatedAt")).toEqual(some(2));

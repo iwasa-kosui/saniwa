@@ -10,7 +10,7 @@ public sealed interface StartRequestActionOutcome {
     }
   }
 
-  record NotApplicable(AuthorizationResponse value) implements StartRequestActionOutcome {
+  record NotApplicable(StartResponse value) implements StartRequestActionOutcome {
     public NotApplicable {
       Objects.requireNonNull(value, "value");
     }

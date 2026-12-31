@@ -73,6 +73,7 @@ describe("具体定義の保持", () => {
       ["digestCode", "std.digest"],
       ["digestToken", "std.digest"],
       ["digestBrowser", "std.digest"],
+      ["digestRequest", "std.digest"],
       ["digestClientSecret", "std.digest"],
     ]);
   });
@@ -157,16 +158,18 @@ describe("コードの発行の完了", () => {
   const record = (fields: Readonly<Record<string, Value>>): Value => ({ kind: "record", fields });
   const none = variant("None");
   const requestIn = (state: Value): Value =>
-    record({ client: "c1", browser: "b1", prompts: { kind: "set", items: [] }, scopes: { kind: "set", items: ["openid"] }, maxAge: none, idTokenHint: none, state });
+    record({ client: "c1", binding: "h1", prompts: { kind: "set", items: [] }, scopes: { kind: "set", items: ["openid"] }, maxAge: none, idTokenHint: none, state });
   const context = record({ accounts: { kind: "set", items: [] }, session: { kind: "map", entries: [] }, consents: { kind: "set", items: [] } });
 
   it.each([
     ["操作待ち", variant("Pending", record({ selected: none, done: { kind: "set", items: [] }, authenticated: none }))],
     ["発行済み", variant("Issued", "code")],
     ["失敗", variant("Failed", variant("Redirected", variant("AccessDenied")))],
-  ] as const)("開始元と異なるブラウザには、リクエストが%sでも WrongBrowser を返す", (_, state) => {
-    const r = evaluateFn(sessionModule, referenceExterns, "completeRequest", [requestIn(state), "b2", context, 0, "code"]);
-    expect(r.ok && key(r.value)).toBe(key(variant("Err", variant("WrongBrowser"))));
+  ] as const)("リクエストの Cookie が無いか一致しなければ、リクエストが%sでも WrongBrowser を返す", (_, state) => {
+    for (const presented of [none, variant("Some", "h2")]) {
+      const r = evaluateFn(sessionModule, referenceExterns, "completeRequest", [requestIn(state), presented, context, 0, "code"]);
+      expect(r.ok && key(r.value)).toBe(key(variant("Err", variant("WrongBrowser"))));
+    }
   });
 });
 

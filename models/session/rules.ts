@@ -16,6 +16,7 @@ import {
   fn5,
   fn6,
   fn7,
+  fn8,
   ifElse,
   int,
   intT,
@@ -74,6 +75,7 @@ import {
   RedirectError,
   RedirectUri,
   Refusal,
+  RequestBindingId,
   RequestId,
   RequestState,
   ScopeToken,
@@ -543,7 +545,7 @@ export const promptedLogin = fn2(
 );
 
 export const sessionMissing = fn2(
-  spec("sessionMissing", "対象アカウントが開始元のブラウザにログインしていないか判定する"),
+  spec("sessionMissing", "対象アカウントが操作したブラウザにログインしていないか判定する"),
   param("target", optionOf(AccountId)),
   param("loggedIn", setOf(AccountId)),
   boolT,
@@ -656,6 +658,41 @@ export const authStale = fn5(
     }),
 );
 
+export const requestLoginOutdated = fn3(
+  spec("requestLoginOutdated", "ブラウザのログインの認証時刻が、このリクエスト内の認証の時刻より前か判定する"),
+  param("authenticated", optionOf(Authentication)),
+  param("target", optionOf(AccountId)),
+  param("session", mapOf(AccountId, intT)),
+  boolT,
+  (authenticated, target, session) =>
+    matchOption(authenticated, {
+      Some: arm("record", (record) =>
+        ifElse(
+          constraint(
+            {
+              id: "session/login/request-record-of-target",
+              title: "このリクエスト内の認証の記録が対象アカウントのもので、ブラウザがそのアカウントにログインしている",
+              basis: [byDecision(dec.loginNotOlderThanRequest)],
+            },
+            target.eq(some(record.get("account"))).and(session.has(record.get("account"))),
+          ),
+          constraint(
+            {
+              id: "session/login/older-than-request",
+              title: "ブラウザのログインの認証時刻が、このリクエスト内の認証の時刻より前なら、認証を求める",
+              basis: [byDecision(dec.loginNotOlderThanRequest)],
+            },
+            session.at(record.get("account")).lt(record.get("at")),
+          ),
+          bool(false),
+        )),
+      None: because(
+        { id: "session/login/no-request-record-not-outdated", title: "リクエスト内の認証の記録が無ければ、ログインが古いとしない", basis: [byDecision(dec.loginNotOlderThanRequest)] },
+        () => bool(false),
+      ),
+    }),
+);
+
 export const needsLogin = fn6(
   spec("needsLogin", "認証が必要か判定する"),
   param("prompts", setOf(Prompt)),
@@ -668,7 +705,8 @@ export const needsLogin = fn6(
   (prompts, pending, target, session, maxAge, now) =>
     promptedLogin.call(prompts, pending.get("done"))
       .or(sessionMissing.call(target, session.keys()))
-      .or(authStale.call(target, session, maxAge, now, pending.get("authenticated"))),
+      .or(authStale.call(target, session, maxAge, now, pending.get("authenticated")))
+      .or(requestLoginOutdated.call(pending.get("authenticated"), target, session)),
 );
 
 export const consentPrompted = fn2(
@@ -898,18 +936,19 @@ type FailureX = typeof exampleFailure;
 const exampleState = RequestState.of("Failed", exampleFailure);
 type RequestStateX = typeof exampleState;
 
-export const startRequest = fn5(
+export const startRequest = fn6(
   spec("startRequest", "認可リクエストを検証して開始する。宛先の誤りはリダイレクトを伴わない失敗にする"),
   param("params", StartParams),
   param("ctx", Context),
   param("now", intT),
   param("codeId", CodeId),
+  param("binding", RequestBindingId),
   param("settings", OpSettings),
   Started,
-  (params, ctx, now, codeId, settings) => {
+  (params, ctx, now, codeId, binding, settings) => {
     const requestOf = (prompts: PromptsX, state: RequestStateX) =>
       AuthRequest.make({
-        browser: params.get("browser"),
+        binding,
         client: params.get("client"),
         redirectUri: params.get("redirectUri"),
         scopes: requestedScopes.call(params.get("scope")),
@@ -1008,32 +1047,32 @@ export const startRequest = fn5(
 );
 
 export const originMatches = fn2(
-  spec("originMatches", "操作したブラウザがリクエストを開始したブラウザか判定する"),
-  param("actor", BrowserId),
+  spec("originMatches", "提示した値が、リクエストの開始時に発行した Cookie のダイジェストと一致するか判定する"),
+  param("presented", optionOf(RequestBindingId)),
   param("req", AuthRequest),
   boolT,
-  (actor, req) =>
+  (presented, req) =>
     constraint(
       {
         id: "session/request/same-browser",
-        title: "操作は、リクエストを開始したブラウザからだけ受け付ける",
-        basis: [byDecision(dec.sameBrowser)],
+        title: "操作は、リクエストの開始時に発行した Cookie の値を示すブラウザからだけ受け付ける",
+        basis: [byDecision(dec.sameBrowser), byDecision(dec.requestCookie)],
       },
-      actor.eq(req.get("browser")),
+      presented.eq(some(req.get("binding"))),
     ),
 );
 
 export const acceptOperation = fn5(
-  spec("acceptOperation", "操作を受け付けられるか判定する。開始元のブラウザで、操作待ちで、次に必要な操作と一致するときだけ受け付ける"),
+  spec("acceptOperation", "操作を受け付けられるか判定する。リクエストの Cookie の値が一致し、操作待ちで、次に必要な操作と一致するときだけ受け付ける"),
   param("req", AuthRequest),
-  param("actor", BrowserId),
+  param("presented", optionOf(RequestBindingId)),
   param("ctx", Context),
   param("now", intT),
   param("operation", Operation),
   resultOf(PendingState, Refusal),
-  (req, actor, ctx, now, operation) =>
+  (req, presented, ctx, now, operation) =>
     ifElse(
-      originMatches.call(actor, req).not(),
+      originMatches.call(presented, req).not(),
       err(PendingState, Refusal.of("WrongBrowser")),
       matchSum(
         req.get("state"),
@@ -1118,24 +1157,24 @@ export const authenticationFor = fn2(
 export const selectAccount = fn5(
   spec("selectAccount", "ログイン済みのアカウントを選択する。別のアカウントを選び直したら、以前の認証の記録を残さない"),
   param("req", AuthRequest),
-  param("actor", BrowserId),
+  param("presented", optionOf(RequestBindingId)),
   param("account", AccountId),
   param("ctx", Context),
   param("now", intT),
   resultOf(Advance, Refusal),
-  (req, actor, account, ctx, now) =>
-    matchResult(acceptOperation.call(req, actor, ctx, now, Operation.of("SelectAccount")), {
+  (req, presented, account, ctx, now) =>
+    matchResult(acceptOperation.call(req, presented, ctx, now, Operation.of("SelectAccount")), {
       Err: arm("refusal", (refusal) => err(Advance, refusal)),
       Ok: arm("pending", (pending) =>
         ifElse(
           constraint(
             {
               id: "session/select-account/logged-in",
-              title: "選択できるのは、開始元のブラウザにログイン済みのアカウントだけである",
+              title: "選択できるのは、操作したブラウザにログイン済みのアカウントだけである",
               basis: [
                 stricter(
                   rq.corePromptDisplaySelectAccount,
-                  "SHOULD を必ず適用し、選択できるアカウントを開始元のブラウザにログイン済みのものに限る。",
+                  "SHOULD を必ず適用し、選択できるアカウントを操作したブラウザにログイン済みのものに限る。",
                 ),
               ],
             },
@@ -1159,13 +1198,13 @@ export const selectAccount = fn5(
 export const loginAccount = fn5(
   spec("loginAccount", "リクエスト内で再認証する。選択済みのアカウントがあればそのアカウントだけが認証できる。認証したアカウントと時刻を記録する"),
   param("req", AuthRequest),
-  param("actor", BrowserId),
+  param("presented", optionOf(RequestBindingId)),
   param("account", AccountId),
   param("ctx", Context),
   param("now", intT),
   resultOf(Advance, Refusal),
-  (req, actor, account, ctx, now) =>
-    matchResult(acceptOperation.call(req, actor, ctx, now, Operation.of("Login")), {
+  (req, presented, account, ctx, now) =>
+    matchResult(acceptOperation.call(req, presented, ctx, now, Operation.of("Login")), {
       Err: arm("refusal", (refusal) => err(Advance, refusal)),
       Ok: arm("pending", (pending) => {
         const reauthenticated = settle.call(
@@ -1228,13 +1267,13 @@ export const loginAccount = fn5(
 export const giveConsent = fn5(
   spec("giveConsent", "対象アカウントが、クライアントが求めた scope のすべてに、このリクエスト内で同意する。account には、同意画面に表示したアカウントを渡す"),
   param("req", AuthRequest),
-  param("actor", BrowserId),
+  param("presented", optionOf(RequestBindingId)),
   param("account", AccountId),
   param("ctx", Context),
   param("now", intT),
   resultOf(Advance, Refusal),
-  (req, actor, account, ctx, now) =>
-    matchResult(acceptOperation.call(req, actor, ctx, now, Operation.of("Consent")), {
+  (req, presented, account, ctx, now) =>
+    matchResult(acceptOperation.call(req, presented, ctx, now, Operation.of("Consent")), {
       Err: arm("refusal", (refusal) => err(Advance, refusal)),
       Ok: arm("pending", (pending) =>
         matchOption(
@@ -1278,13 +1317,13 @@ export const giveConsent = fn5(
 export const registerAccount = fn5(
   spec("registerAccount", "アカウントを新規登録し、そのアカウントでログインした状態にする。登録は認証を兼ね、ログインと同じ認証の記録を残す"),
   param("req", AuthRequest),
-  param("actor", BrowserId),
+  param("presented", optionOf(RequestBindingId)),
   param("account", AccountId),
   param("ctx", Context),
   param("now", intT),
   resultOf(Advance, Refusal),
-  (req, actor, account, ctx, now) =>
-    matchResult(acceptOperation.call(req, actor, ctx, now, Operation.of("Create")), {
+  (req, presented, account, ctx, now) =>
+    matchResult(acceptOperation.call(req, presented, ctx, now, Operation.of("Create")), {
       Err: arm("refusal", (refusal) => err(Advance, refusal)),
       Ok: arm("pending", (pending) =>
         ifElse(
@@ -1320,11 +1359,11 @@ const cancelOnly =
 export const cancelRequest = fn2(
   spec("cancelRequest", "利用者が操作を取り消す。access_denied で失敗にする"),
   param("req", AuthRequest),
-  param("actor", BrowserId),
+  param("presented", optionOf(RequestBindingId)),
   resultOf(AuthRequest, Refusal),
-  (req, actor) =>
+  (req, presented) =>
     ifElse(
-      originMatches.call(actor, req).not(),
+      originMatches.call(presented, req).not(),
       err(AuthRequest, Refusal.of("WrongBrowser")),
       matchSum(
         req.get("state"),
@@ -1359,14 +1398,14 @@ export const cancelRequest = fn2(
 export const completeRequest = fn5(
   spec("completeRequest", "必要な操作が済んだリクエストにコードを発行する。ログアウトや認証の期限切れで操作が必要ならコードを発行しない"),
   param("req", AuthRequest),
-  param("actor", BrowserId),
+  param("presented", optionOf(RequestBindingId)),
   param("ctx", Context),
   param("now", intT),
   param("codeId", CodeId),
   resultOf(Started, Refusal),
-  (req, actor, ctx, now, codeId) =>
+  (req, presented, ctx, now, codeId) =>
     ifElse(
-      originMatches.call(actor, req).not(),
+      originMatches.call(presented, req).not(),
       err(Started, Refusal.of("WrongBrowser")),
       matchSum(
         req.get("state"),
@@ -1430,7 +1469,7 @@ export const authenticatedOf = fn1(
     }),
 );
 
-export const eventsOf = fn6(
+export const eventsOf = fn7(
   exceptional(
     "eventsOf",
     "操作の前後の差から、起きた操作の事実を検査用の履歴として作る。ログインの事実には、操作の前に max_age を超えた認証があったかも記録する",
@@ -1438,12 +1477,13 @@ export const eventsOf = fn6(
   ),
   param("request", RequestId),
   param("actor", BrowserId),
+  param("presented", optionOf(RequestBindingId)),
   param("before", AuthRequest),
   param("after", AuthRequest),
   param("session", mapOf(AccountId, intT)),
   param("now", intT),
   setOf(Event),
-  (request, actor, before, after, session, now) =>
+  (request, actor, presented, before, after, session, now) =>
     matchSum(after.get("state"), {
       Pending: arm("pending", (pending) =>
         matchOption(pending.get("selected"), {
@@ -1453,6 +1493,7 @@ export const eventsOf = fn6(
                 kind: operation,
                 request,
                 browser: actor,
+                presented,
                 account,
                 replacedExpired: operation.eq(Operation.of("Login")).and(expiredAuth.call(account, session, before.get("maxAge"), now)),
               }))),
@@ -1463,7 +1504,7 @@ export const eventsOf = fn6(
     }),
 );
 
-export const issuanceOf = fn7(
+export const issuanceOf = fn8(
   exceptional(
     "issuanceOf",
     "コードの発行を検査用の履歴として記録する。発行時点のログインの認証時刻と、リクエスト内の認証の時刻も記録する",
@@ -1471,16 +1512,18 @@ export const issuanceOf = fn7(
   ),
   param("request", RequestId),
   param("actor", BrowserId),
+  param("presented", optionOf(RequestBindingId)),
   param("code", Code),
   param("codeId", CodeId),
   param("session", mapOf(AccountId, intT)),
   param("now", intT),
   param("authenticated", optionOf(Authentication)),
   Issuance,
-  (request, actor, code, codeId, session, now, authenticated) =>
+  (request, actor, presented, code, codeId, session, now, authenticated) =>
     Issuance.make({
       request,
       browser: actor,
+      presented,
       account: code.get("account"),
       code: codeId,
       authTime: code.get("authTime"),
@@ -1748,7 +1791,7 @@ export const grantOf = fn4(
 export const ruleFns = [
   s256Challenge, codeLifetimeAllowed, ...secretFns, ...redirectUriFns, ...clientAuthFns, ...idTokenFns, ...parameterFns, checkDestination, promptOfToken, parsePrompt, hasPromptConflict, effectivePrompts,
   hintMismatch, candidates, soleCandidate, selectableAccounts, needsCreate, needsSelect, promptedLogin, sessionMissing, expiredAuth,
-  authenticatedInRequest, authStale, needsLogin, consentPrompted, consentMissing, needsConsent, nextOperation, errorFor, authTimeOf, authorize,
+  authenticatedInRequest, authStale, requestLoginOutdated, needsLogin, consentPrompted, consentMissing, needsConsent, nextOperation, errorFor, authTimeOf, authorize,
   startRequest, originMatches, acceptOperation, settle, authenticationFor, selectAccount, loginAccount, giveConsent, registerAccount,
   cancelRequest, completeRequest, logoutAccount, doneOf, authenticatedOf, eventsOf, issuanceOf, isUsed, replayDetected, clientMatches,
   redirectMatches, verifierMatches, notExpired, exchangeCode, revokeTokensOf, grantOf, ...httpFns, ...userInfoFns,

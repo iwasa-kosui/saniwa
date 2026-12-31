@@ -1,8 +1,8 @@
 # session: 規格の要求と制約の対応
 
 - 形式: saniwa-trace/3
-- ハッシュ: sha256:85e4e5b00efd17b71105412750c9eb7242f96d1de9d441d4fc239a251011f3ba
-- 要求 227 件、設計判断 91 件、制約 268 件、不変条件 37 件、変異 80 件
+- ハッシュ: sha256:0089da86715bd19fb6a0838081c0f4a8e77c59981367b47e8d3f513cd3108db1
+- 要求 227 件、設計判断 94 件、制約 278 件、不変条件 39 件、変異 86 件
 - 引用は、原文を取得して照合した結果を quoteVerified に記録している
 
 ## 要求
@@ -578,7 +578,7 @@
 - 適用する制約:
   - session/prompt-select-account/pending prompt=select_account のリクエスト内の選択が未実施で、選択できるアカウントがあるなら、選択を求める [条件、関数 needsSelect]。要求より厳しくする。理由: SHOULD を必ず適用する。
   - session/prompt/value-select-account select_account を prompt=select_account として解釈する [条件、関数 promptOfToken]。要求の一部だけを適用する。理由: prompt の値の文字列を列挙値に変換するだけで、その値に対する動作は別の制約が扱う。
-  - session/select-account/logged-in 選択できるのは、開始元のブラウザにログイン済みのアカウントだけである [条件、関数 selectAccount]。要求より厳しくする。理由: SHOULD を必ず適用し、選択できるアカウントを開始元のブラウザにログイン済みのものに限る。
+  - session/select-account/logged-in 選択できるのは、操作したブラウザにログイン済みのアカウントだけである [条件、関数 selectAccount]。要求より厳しくする。理由: SHOULD を必ず適用し、選択できるアカウントを操作したブラウザにログイン済みのものに限る。
 - 確認する不変条件:
   - session/invariant/select-prompt-honored prompt=select_account のとき、そのリクエスト内の選択なしにコードを発行しない [selectPromptHonored]。要求より厳しくする。理由: SHOULD を必ず適用する。
 - 検出する変異:
@@ -1689,7 +1689,7 @@
 - 適用する制約:
   - session/http/state-echo 認可リクエストに state があれば、同じ値を応答に含める [分岐の腕、関数 echoedState]。要求どおりに適用する
 - 確認する不変条件:
-  - session/invariant/authorization-response 開始元のブラウザへの応答は、操作待ちなら次に必要な操作の画面か発行の完了の要求である。リダイレクトの応答は、登録と一致した宛先に HTTP 303 で返し、発行者と、リクエストと同じ state と、コードかエラーの一方を持つ。返すコードは、そのリクエストに発行したものである。宛先を信頼できない失敗は、リダイレクトしない [authorizationResponseBound]。要求どおりに適用する
+  - session/invariant/authorization-response 開始時に発行した Cookie の値を示すブラウザへの応答は、操作待ちなら次に必要な操作の画面か発行の完了の要求である。リダイレクトの応答は、登録と一致した宛先に HTTP 303 で返し、発行者と、リクエストと同じ state と、コードかエラーの一方を持つ。返すコードは、そのリクエストに発行したものである。宛先を信頼できない失敗は、リダイレクトしない [authorizationResponseBound]。要求どおりに適用する
 - 検出する変異:
   - acceptOtherAccountConsent: 表示したアカウントと異なる対象の同意を受け付ける (不変条件 authorizationResponseBound)
   - askCompletionEarly: 必要な操作が残っていても、発行の完了を求める (不変条件 authorizationResponseBound)
@@ -1913,6 +1913,7 @@
   - session/access-token/format アクセストークンは、256ビットの値を base64url で表した43文字である [型の制約、型 AccessToken]。要求の一部だけを適用する。理由: 256ビットの乱数を表せる長さと文字集合だけを扱う。乱数で作る処理は純粋関数の外側に置く。この外側の層は未実装で、DSL から設計し直す。
   - session/authorization-code/format 認可コードは、256ビットの値を base64url で表した43文字である [型の制約、型 AuthorizationCode]。要求の一部だけを適用する。理由: 256ビットの乱数を表せる長さと文字集合だけを扱う。乱数で作る処理は純粋関数の外側に置く。この外側の層は未実装で、DSL から設計し直す。
   - session/browser-secret/format ブラウザを識別する Cookie の値は、256ビットの値を base64url で表した43文字である [型の制約、型 BrowserSecret]。要求の一部だけを適用する。理由: 256ビットの乱数を表せる長さと文字集合だけを扱う。乱数で作る処理は純粋関数の外側に置く。この外側の層は未実装で、DSL から設計し直す。
+  - session/request-secret/format 認可リクエストごとの Cookie の値は、256ビットの値を base64url で表した43文字である [型の制約、型 RequestSecret]。要求の一部だけを適用する。理由: 256ビットの乱数を表せる長さと文字集合だけを扱う。乱数で作る処理は純粋関数の外側に置く。この外側の層は未実装で、DSL から設計し直す。
 - 確認する不変条件:
   - なし
 - 検出する変異:
@@ -1959,7 +1960,7 @@
   - session/http/authorization-error-code 認可応答の error は、規格が定める1つのコードとする [match 全体、関数 errorCodeOf]。要求どおりに適用する
   - session/http/redirect-error 宛先を検証した後の失敗は、エラーをリダイレクトで返す [分岐の腕、関数 failureResponse]。要求どおりに適用する
 - 確認する不変条件:
-  - session/invariant/authorization-response 開始元のブラウザへの応答は、操作待ちなら次に必要な操作の画面か発行の完了の要求である。リダイレクトの応答は、登録と一致した宛先に HTTP 303 で返し、発行者と、リクエストと同じ state と、コードかエラーの一方を持つ。返すコードは、そのリクエストに発行したものである。宛先を信頼できない失敗は、リダイレクトしない [authorizationResponseBound]。要求どおりに適用する
+  - session/invariant/authorization-response 開始時に発行した Cookie の値を示すブラウザへの応答は、操作待ちなら次に必要な操作の画面か発行の完了の要求である。リダイレクトの応答は、登録と一致した宛先に HTTP 303 で返し、発行者と、リクエストと同じ state と、コードかエラーの一方を持つ。返すコードは、そのリクエストに発行したものである。宛先を信頼できない失敗は、リダイレクトしない [authorizationResponseBound]。要求どおりに適用する
 - 検出する変異:
   - acceptOtherAccountConsent: 表示したアカウントと異なる対象の同意を受け付ける (不変条件 authorizationResponseBound)
   - askCompletionEarly: 必要な操作が残っていても、発行の完了を求める (不変条件 authorizationResponseBound)
@@ -2132,7 +2133,7 @@
   - session/http/no-redirect 宛先を信頼できない失敗は、リダイレクトせずに返す [分岐の腕、関数 failureResponse]。要求どおりに適用する
   - session/start/destination-rejected 宛先が不正なリクエストは、リダイレクトを伴わない失敗にする [分岐の腕、関数 startRequest]。要求の一部だけを適用する。理由: client_id と redirect_uri が登録値と一致しない場合だけを扱う。欠落と、形式が不正な場合は、入力に含まれない。
 - 確認する不変条件:
-  - session/invariant/authorization-response 開始元のブラウザへの応答は、操作待ちなら次に必要な操作の画面か発行の完了の要求である。リダイレクトの応答は、登録と一致した宛先に HTTP 303 で返し、発行者と、リクエストと同じ state と、コードかエラーの一方を持つ。返すコードは、そのリクエストに発行したものである。宛先を信頼できない失敗は、リダイレクトしない [authorizationResponseBound]。要求どおりに適用する
+  - session/invariant/authorization-response 開始時に発行した Cookie の値を示すブラウザへの応答は、操作待ちなら次に必要な操作の画面か発行の完了の要求である。リダイレクトの応答は、登録と一致した宛先に HTTP 303 で返し、発行者と、リクエストと同じ state と、コードかエラーの一方を持つ。返すコードは、そのリクエストに発行したものである。宛先を信頼できない失敗は、リダイレクトしない [authorizationResponseBound]。要求どおりに適用する
   - session/invariant/invalid-destination-not-redirected client_id か redirect_uri が不正なリクエストは、リダイレクトを伴わない失敗になる [invalidDestinationNotRedirected]。要求の一部だけを適用する。理由: client_id と redirect_uri が登録値と一致しない場合だけを扱う。欠落と、形式が不正な場合は、入力に含まれない。
 - 検出する変異:
   - acceptOtherAccountConsent: 表示したアカウントと異なる対象の同意を受け付ける (不変条件 authorizationResponseBound)
@@ -3345,7 +3346,7 @@
 - 適用する制約:
   - session/config/issuer-value 発行者の識別子を、配備ごとに1つ決める [定数、定数 issuer]。要求どおりに適用する
 - 確認する不変条件:
-  - session/invariant/authorization-response 開始元のブラウザへの応答は、操作待ちなら次に必要な操作の画面か発行の完了の要求である。リダイレクトの応答は、登録と一致した宛先に HTTP 303 で返し、発行者と、リクエストと同じ state と、コードかエラーの一方を持つ。返すコードは、そのリクエストに発行したものである。宛先を信頼できない失敗は、リダイレクトしない [authorizationResponseBound]。要求どおりに適用する
+  - session/invariant/authorization-response 開始時に発行した Cookie の値を示すブラウザへの応答は、操作待ちなら次に必要な操作の画面か発行の完了の要求である。リダイレクトの応答は、登録と一致した宛先に HTTP 303 で返し、発行者と、リクエストと同じ state と、コードかエラーの一方を持つ。返すコードは、そのリクエストに発行したものである。宛先を信頼できない失敗は、リダイレクトしない [authorizationResponseBound]。要求どおりに適用する
 - 検出する変異:
   - acceptOtherAccountConsent: 表示したアカウントと異なる対象の同意を受け付ける (不変条件 authorizationResponseBound)
   - askCompletionEarly: 必要な操作が残っていても、発行の完了を求める (不変条件 authorizationResponseBound)
@@ -3755,7 +3756,7 @@
 - 適用する制約:
   - session/http/redirect-status 認可応答のリダイレクトには HTTP 303 を使う [定数、定数 redirectStatus]。要求どおりに適用する
 - 確認する不変条件:
-  - session/invariant/authorization-response 開始元のブラウザへの応答は、操作待ちなら次に必要な操作の画面か発行の完了の要求である。リダイレクトの応答は、登録と一致した宛先に HTTP 303 で返し、発行者と、リクエストと同じ state と、コードかエラーの一方を持つ。返すコードは、そのリクエストに発行したものである。宛先を信頼できない失敗は、リダイレクトしない [authorizationResponseBound]。要求どおりに適用する
+  - session/invariant/authorization-response 開始時に発行した Cookie の値を示すブラウザへの応答は、操作待ちなら次に必要な操作の画面か発行の完了の要求である。リダイレクトの応答は、登録と一致した宛先に HTTP 303 で返し、発行者と、リクエストと同じ state と、コードかエラーの一方を持つ。返すコードは、そのリクエストに発行したものである。宛先を信頼できない失敗は、リダイレクトしない [authorizationResponseBound]。要求どおりに適用する
 - 検出する変異:
   - acceptOtherAccountConsent: 表示したアカウントと異なる対象の同意を受け付ける (不変条件 authorizationResponseBound)
   - askCompletionEarly: 必要な操作が残っていても、発行の完了を求める (不変条件 authorizationResponseBound)
@@ -3779,7 +3780,7 @@
 - 適用する制約:
   - session/http/redirect-status 認可応答のリダイレクトには HTTP 303 を使う [定数、定数 redirectStatus]。要求どおりに適用する
 - 確認する不変条件:
-  - session/invariant/authorization-response 開始元のブラウザへの応答は、操作待ちなら次に必要な操作の画面か発行の完了の要求である。リダイレクトの応答は、登録と一致した宛先に HTTP 303 で返し、発行者と、リクエストと同じ state と、コードかエラーの一方を持つ。返すコードは、そのリクエストに発行したものである。宛先を信頼できない失敗は、リダイレクトしない [authorizationResponseBound]。要求どおりに適用する
+  - session/invariant/authorization-response 開始時に発行した Cookie の値を示すブラウザへの応答は、操作待ちなら次に必要な操作の画面か発行の完了の要求である。リダイレクトの応答は、登録と一致した宛先に HTTP 303 で返し、発行者と、リクエストと同じ state と、コードかエラーの一方を持つ。返すコードは、そのリクエストに発行したものである。宛先を信頼できない失敗は、リダイレクトしない [authorizationResponseBound]。要求どおりに適用する
 - 検出する変異:
   - acceptOtherAccountConsent: 表示したアカウントと異なる対象の同意を受け付ける (不変条件 authorizationResponseBound)
   - askCompletionEarly: 必要な操作が残っていても、発行の完了を求める (不変条件 authorizationResponseBound)
@@ -3836,7 +3837,7 @@
 
 ### saniwa/attacker/model: RFC 9700 の攻撃者を、知った値だけを使う主体としてモデルに入れる
 
-- 理由: 攻撃者は、自分のブラウザとアカウントを持ち、登録済みのクライアントを1つ運用する (A1)。被害者のブラウザに、攻撃者が選んだ認可リクエストを開始させられる。認可応答を読み (A3)、発行されたアクセストークンを入手する (A5)。攻撃者がコードの交換と注入に使うのは、漏えいで知った認可コードと、自分の code_verifier と、自分の認証情報だけである。漏えいはいつでも起きるとし、認可コードとアクセストークンのどれが漏れるかを制限しない。ブラウザの Cookie の値は、漏えいの対象に含めない。Cookie を植え付ける能力は、別の設計判断 saniwa/attacker/planted-cookie で加える。
+- 理由: 攻撃者は、自分のブラウザとアカウントを持ち、登録済みのクライアントを1つ運用する (A1)。被害者のブラウザに、攻撃者が選んだ認可リクエストを開始させられる。認可応答を読み (A3)、発行されたアクセストークンを入手する (A5)。攻撃者がコードの交換と注入に使うのは、漏えいで知った認可コードと、自分の code_verifier と、自分の認証情報だけである。漏えいはいつでも起きるとし、認可コードとアクセストークンのどれが漏れるかを制限しない。ログイン状態の Cookie の値と認可リクエストごとの Cookie の値は、漏えいの対象に含めない。Cookie を植え付ける能力は、別の設計判断 saniwa/attacker/planted-cookie で加える。
 - 関係する要求: rfc9700/attacker/access-token、rfc9700/attacker/all-types、rfc9700/attacker/authorization-response、rfc9700/attacker/web
 - 根拠にする制約:
   - なし
@@ -3847,7 +3848,7 @@
 
 ### saniwa/attacker/planted-cookie: 攻撃者は、自分が知る Cookie を被害者のブラウザに植え付けられると想定する
 
-- 理由: 攻撃者は、自分で認可を開始すると、OP が発行するブラウザの Cookie の値を知る。saniwa は、攻撃者がこの値を被害者のブラウザに保存させられると想定する。Cookie の名前と属性は、組み込むアプリケーションが決める。__Host- の接頭辞を持つ Cookie は、別のホストから設定できないため、植え付けが難しい。しかし saniwa の中核は、アプリケーションが接頭辞を付けたかを確認できない。このため saniwa の中核は、接頭辞を防御の前提にしない。アプリケーションに __Host- を求める設計判断 saniwa/attacker/boundary は、変えない。この能力は、設計判断 saniwa/attacker/model の攻撃者の能力に加える。攻撃者は、被害者のブラウザに認可リクエストを開始させることと、植え付けを組み合わせられる。植え付けの能力には、被害者の Cookie の値を読むことを含めない。モデルは、Cookie の値とそのダイジェストを区別しない。このため、保存先を読む攻撃者は、このモデルでは検査しない。実際の構成で植え付けがどの程度起きるかは、確認していない。
+- 理由: 攻撃者は、自分で認可を開始すると、OP が発行するブラウザの Cookie の値を知る。saniwa は、攻撃者がこの値を被害者のブラウザに保存させられると想定する。Cookie の名前と属性は、組み込むアプリケーションが決める。__Host- の接頭辞を持つ Cookie は、別のホストから設定できないため、植え付けが難しい。しかし saniwa の中核は、アプリケーションが接頭辞を付けたかを確認できない。このため saniwa の中核は、接頭辞を防御の前提にしない。アプリケーションに __Host- を求める設計判断 saniwa/attacker/boundary は、変えない。この能力は、設計判断 saniwa/attacker/model の攻撃者の能力に加える。攻撃者は、被害者のブラウザに認可リクエストを開始させることと、植え付けを組み合わせられる。植え付けの能力には、被害者の Cookie の値を読むことを含めない。モデルは、Cookie の値とそのダイジェストを区別しない。このため、保存先を読む攻撃者は、このモデルでは検査しない。実際の構成で植え付けがどの程度起きるかは、確認していない。認可リクエストごとの Cookie も、攻撃者が植え付けられる値である。攻撃者が始めたリクエストの値を植え付けると、被害者がそのリクエストを操作しうる。その結果、攻撃者は応答から被害者のアカウント識別子を知り、被害者の同意は攻撃者が始めたリクエストのクライアントと scope に記録される。攻撃者が自分のブラウザから発行を完了しても、対象アカウントがそのブラウザにログインしていなければ、コードは発行しない。認可リクエストごとの Cookie の植え付けと、攻撃者による画面の送信と完了は、まだモデル検査していない。ログイン時に Cookie を替える変更で扱う。組み込むアプリケーションが Cookie を取り違える誤りも、モデル検査していない。
 - 根拠にする制約:
   - session/exposure/planted-cookie 攻撃者が、知っている Cookie を被害者のブラウザに植え付ける
 - 根拠にする不変条件:
@@ -3864,7 +3865,7 @@
 
 ### saniwa/browser/multiple-tabs: 利用者が複数のタブで認可を進めても、どのタブでも操作を続けられる
 
-- 理由: 利用者は、複数のタブで認可を並行して始めることがある。別のタブの操作や応答のために画面の操作が拒否され、次の行動も示されないと、利用者はそのタブの認可を完了できない。saniwa は、この行き止まりを許さないと決めた。拒否した操作にも次の画面を返して、行き止まりを避ける (saniwa/response/next-step)。ただし、認可の開始ごとに別の Cookie を発行し、後の応答が先の Cookie を上書きした場合は、先のタブの操作を別のブラウザの操作と区別できないため、固定の画面になる。この行き止まりは解消しておらず、モデル検査の既知の違反として記録する。
+- 理由: 利用者は、複数のタブで認可を並行して始めることがある。別のタブの操作や応答のために画面の操作が拒否され、次の行動も示されないと、利用者はそのタブの認可を完了できない。saniwa は、この行き止まりを許さないと決めた。拒否した操作にも次の画面を返して、行き止まりを避ける (saniwa/response/next-step)。後の応答がログイン状態の Cookie を上書きしても、先のタブは自分のリクエストの Cookie を送るため、操作を続けられる (saniwa/request/cookie)。ただし、先のタブがログインした後に上書きされた場合は、上書き後の Cookie でログインしていないため、利用者はもう一度ログインする。
 - 根拠にする制約:
   - なし
 - 根拠にする不変条件:
@@ -4142,7 +4143,7 @@
 
 ### saniwa/model/digest-tables: ダイジェストの計算を、代表値の対応表に置き換えて検査する
 
-- 理由: 規則は、ダイジェストを計算して等価比較するだけで、値の中身を見ない。攻撃者は、値を知らなければダイジェストの元の値を示せない。この性質は SHA-256 と256ビットの乱数に依存し、モデルでは前提とする。
+- 理由: 規則は、ダイジェストを計算して等価比較するだけで、値の中身を見ない。攻撃者は、値を知らなければダイジェストの元の値を示せない。この性質は SHA-256 と256ビットの乱数に依存し、モデルでは前提とする。状態数を抑えるため、複数の認可リクエストが同じ代表値の Cookie の値を持つ検査範囲がある。照合は値の一致だけを見るため、偽の違反にはならない。
 - 根拠にする制約:
   - session/model/access-token-representatives アクセストークンを代表値で検査する
   - session/model/authorization-code-representatives 認可コードを代表値で検査する
@@ -4150,6 +4151,8 @@
   - session/model/browser-secret-representatives ブラウザを識別する Cookie の値を代表値で検査する
   - session/model/client-secret-digest-table client_secret のダイジェストを、代表値の対応表に置き換える
   - session/model/code-digest-table 認可コードのダイジェストを、代表値の対応表に置き換える
+  - session/model/request-digest-table 認可リクエストごとの Cookie の値のダイジェストを、代表値の対応表に置き換える
+  - session/model/request-secret-representatives 認可リクエストごとの Cookie の値を代表値で検査する
   - session/model/secret-digest-representatives client_secret のダイジェストを代表値で検査する
   - session/model/token-digest-table アクセストークンのダイジェストを、代表値の対応表に置き換える
 - 根拠にする不変条件:
@@ -4493,6 +4496,18 @@
 - 根拠にする不変条件:
   - なし
 
+### saniwa/request/cookie: 認可リクエストごとの Cookie の値の一致で、操作を受け付ける
+
+- 理由: ログイン状態の Cookie の値でブラウザを照合すると、Cookie の無いブラウザで2つのタブを開いたときに、後の応答が先の値を上書きする。上書きされると、先のタブは操作できなくなる。このため saniwa は、認可リクエストの開始の応答で、そのリクエスト専用の Cookie の値を発行する。操作と完了は、この値のダイジェストがリクエストに記録した値と一致するときだけ受け付ける。照合の手段を指定した規定は、確認した節に見当たらないため、saniwa が決めた。開始と同時に完了か失敗したリクエストには、使わない Cookie を残さないように値を返さない。リクエストが操作待ちで値のダイジェストが一致すれば、同じ値で開始を呼び直したときも値を返す。組み込むアプリケーションが保存に成功した後に応答を失うと、ブラウザは値を受け取っていない。呼び直しで値を返さなければ、利用者はそのリクエストを操作できないためである。値を受け取るのは、記録したダイジェストと一致する値を示した呼び出し元だけなので、別のリクエストの値は漏れない。受け入れることとして、放置したタブの分だけ Cookie が増える。Cookie の有効期間と本数の上限は、saniwa が DSL の規則で判定し、値は組み込むアプリケーションが設定で渡すと決めている。saniwa は、この判定をまだ実装していない。規則は Cookie の削除を指示しない。組み込むアプリケーションは、応答がリダイレクトなら Cookie を削除できる。Cookie の名前にリクエストの識別子を使う場合、組み込むアプリケーションは、識別子をパディングの無い base64url にする。saniwa は識別子の文字の種類を制限しないためである。
+- 根拠にする制約:
+  - session/request/same-browser 操作は、リクエストの開始時に発行した Cookie の値を示すブラウザからだけ受け付ける
+  - session/response/no-request-cookie-without-request リクエストが無ければ、リクエストの Cookie の値を返さない
+  - session/response/request-cookie-match リクエストの Cookie の値は、そのダイジェストがリクエストに記録した値と一致するときだけ返す
+  - session/response/request-cookie-pending リクエストの Cookie の値は、開始したリクエストが操作待ちのときだけ返す
+- 根拠にする不変条件:
+  - session/invariant/foreign-browser-denied 開始時に発行した Cookie の値を示さない操作で、リクエストが進まず、コードも発行しない
+  - session/invariant/request-cookie-matches-request 開始の応答は、開始が状態に反映されたかによらず、リクエストが操作待ちで、値のダイジェストが一致するときだけ、リクエストの Cookie の値を返す
+
 ### saniwa/request/initial-state: リクエストの開始時は操作も選択も無い状態とする
 
 - 理由: リクエストの開始時は、選択済みのアカウントも完了した操作も認証の記録も無い状態とする。開始時の状態を定める要求は取得したデータに無いため、saniwa が決めた。
@@ -4500,6 +4515,24 @@
   - session/request/initial-state リクエストの開始時は操作も選択も無い状態とする
 - 根拠にする不変条件:
   - なし
+
+### saniwa/request/login-not-older-than-request: リクエスト内の認証より古いログイン状態では発行しない
+
+- 理由: そのリクエスト内で再認証した後に、同じアカウントの古いログインを持つブラウザから完了すると、コードの auth_time が再認証より前の時刻になる。クライアントには、再認証していないように見える。saniwa は、この場合にもう一度ログインを求めると決めた。prompt=login の後の auth_time は、必ず再認証の時刻以後になる。受け入れることとして、ログイン状態の Cookie が入れ替わった利用者は、もう一度ログインする。
+- 根拠にする制約:
+  - session/login/no-request-record-not-outdated リクエスト内の認証の記録が無ければ、ログインが古いとしない
+  - session/login/older-than-request ブラウザのログインの認証時刻が、このリクエスト内の認証の時刻より前なら、認証を求める
+  - session/login/request-record-of-target このリクエスト内の認証の記録が対象アカウントのもので、ブラウザがそのアカウントにログインしている
+- 根拠にする不変条件:
+  - session/invariant/auth-time-covers-request-login そのリクエスト内で認証していれば、コードの認証時刻は、その認証の時刻以上である
+
+### saniwa/request/login-state-of-acting-browser: ログイン状態は、操作したブラウザの現在の Cookie から読む
+
+- 理由: ログイン状態の Cookie の値は、リクエストを開始した後に替わることがある。saniwa は、ログイン状態をリクエストに移し替えず、操作したブラウザの現在の Cookie から読むと決めた。リクエストの Cookie が一致すれば、開始時と異なるログイン状態の Cookie でも操作を受け付ける。コードを発行するのは、対象アカウントが操作したブラウザにログインしているときだけである。ログイン状態の Cookie が無い操作には、組み込むアプリケーションが新しい値を発行して渡す。
+- 根拠にする制約:
+  - なし
+- 根拠にする不変条件:
+  - session/invariant/session-at-issuance 発行時点で、対象アカウントが操作したブラウザにログインしていて、その認証時刻がコードの認証時刻と等しい
 
 ### saniwa/request/logout-midway: 途中のログアウトでは発行しない
 
@@ -4519,15 +4552,15 @@
 - 根拠にする不変条件:
   - なし
 
-### saniwa/request/same-browser: 開始元のブラウザだけが操作できる
+### saniwa/request/same-browser: 開始時に発行した Cookie を示すブラウザだけが操作できる
 
 - 理由: 操作をリクエストを開始したブラウザに限る規定は、確認した節に見当たらない。別のブラウザの操作でリクエストが進まないよう、saniwa が決めた。必要な操作が済んだリクエストの発行の完了も対象にする。リクエストの識別子を知る第三者に、コードを受け取らせないためである。別のブラウザには、応答でもリクエストの状態を知らせない (saniwa/response/other-browser)。
 - 根拠にする制約:
-  - session/request/same-browser 操作は、リクエストを開始したブラウザからだけ受け付ける
-  - session/response/same-browser リクエストの状態に応じた応答は、開始元のブラウザにだけ返し、ほかのブラウザには固定の画面を返す
+  - session/request/same-browser 操作は、リクエストの開始時に発行した Cookie の値を示すブラウザからだけ受け付ける
+  - session/response/same-browser リクエストの状態に応じた応答は、開始時に発行した Cookie の値を示すブラウザにだけ返し、ほかのブラウザには固定の画面を返す
 - 根拠にする不変条件:
-  - session/invariant/foreign-browser-denied 開始元と異なるブラウザの操作で、リクエストが進まず、コードも発行しない
-  - session/invariant/foreign-response-fixed 開始元と異なるブラウザと、存在しないリクエストの識別子には、リクエストの状態を含まない同じ固定の画面を返す
+  - session/invariant/foreign-browser-denied 開始時に発行した Cookie の値を示さない操作で、リクエストが進まず、コードも発行しない
+  - session/invariant/foreign-response-fixed 開始時に発行した Cookie の値を示さないブラウザと、存在しないリクエストの識別子には、リクエストの状態を含まない同じ固定の画面を返す
 
 ### saniwa/response/as-data: HTTP の応答は、状態コードとヘッダーと値を持つレコードとして、規則が決める
 
@@ -4538,17 +4571,17 @@
   - session/http/redirect-error 宛先を検証した後の失敗は、エラーをリダイレクトで返す
   - session/http/success-status 成功したトークン応答には HTTP 200 を使う
 - 根拠にする不変条件:
-  - session/invariant/authorization-response 開始元のブラウザへの応答は、操作待ちなら次に必要な操作の画面か発行の完了の要求である。リダイレクトの応答は、登録と一致した宛先に HTTP 303 で返し、発行者と、リクエストと同じ state と、コードかエラーの一方を持つ。返すコードは、そのリクエストに発行したものである。宛先を信頼できない失敗は、リダイレクトしない
+  - session/invariant/authorization-response 開始時に発行した Cookie の値を示すブラウザへの応答は、操作待ちなら次に必要な操作の画面か発行の完了の要求である。リダイレクトの応答は、登録と一致した宛先に HTTP 303 で返し、発行者と、リクエストと同じ state と、コードかエラーの一方を持つ。返すコードは、そのリクエストに発行したものである。宛先を信頼できない失敗は、リダイレクトしない
 
 ### saniwa/response/code-once: 認可コードは、発行した操作の応答で1度だけ返す
 
-- 理由: 保存するのはダイジェストだけなので、発行した後に同じコードをもう一度返すことはできない。同時に送られた2つの操作のうち、発行しなかった側には、完了したことを示す画面を返す。この画面を返すのは、リクエストを開始したブラウザだけである。別のブラウザには、固定の画面を返す (saniwa/response/other-browser)。
+- 理由: 保存するのはダイジェストだけなので、発行した後に同じコードをもう一度返すことはできない。同時に送られた2つの操作のうち、発行しなかった側には、完了したことを示す画面を返す。この画面を返すのは、開始時に発行した Cookie の値を示すブラウザだけである。別のブラウザには、固定の画面を返す (saniwa/response/other-browser)。
 - 関係する要求: rfc6749/access-token/confidential
 - 根拠にする制約:
   - session/http/already-completed 発行した操作の応答でなければ、認可コードを返さず、完了したことを示す
   - session/http/issued-code 返す認可コードは、このリクエストに発行したものに限る
 - 根拠にする不変条件:
-  - session/invariant/authorization-response 開始元のブラウザへの応答は、操作待ちなら次に必要な操作の画面か発行の完了の要求である。リダイレクトの応答は、登録と一致した宛先に HTTP 303 で返し、発行者と、リクエストと同じ state と、コードかエラーの一方を持つ。返すコードは、そのリクエストに発行したものである。宛先を信頼できない失敗は、リダイレクトしない
+  - session/invariant/authorization-response 開始時に発行した Cookie の値を示すブラウザへの応答は、操作待ちなら次に必要な操作の画面か発行の完了の要求である。リダイレクトの応答は、登録と一致した宛先に HTTP 303 で返し、発行者と、リクエストと同じ state と、コードかエラーの一方を持つ。返すコードは、そのリクエストに発行したものである。宛先を信頼できない失敗は、リダイレクトしない
 
 ### saniwa/response/error-page: リダイレクトできない認可リクエストには、HTTP 400 を返す
 
@@ -4559,7 +4592,7 @@
   - session/http/no-redirect 宛先を信頼できない失敗は、リダイレクトせずに返す
   - session/http/page-reason リダイレクトできない失敗の理由を、そのまま画面に示す
 - 根拠にする不変条件:
-  - session/invariant/authorization-response 開始元のブラウザへの応答は、操作待ちなら次に必要な操作の画面か発行の完了の要求である。リダイレクトの応答は、登録と一致した宛先に HTTP 303 で返し、発行者と、リクエストと同じ state と、コードかエラーの一方を持つ。返すコードは、そのリクエストに発行したものである。宛先を信頼できない失敗は、リダイレクトしない
+  - session/invariant/authorization-response 開始時に発行した Cookie の値を示すブラウザへの応答は、操作待ちなら次に必要な操作の画面か発行の完了の要求である。リダイレクトの応答は、登録と一致した宛先に HTTP 303 で返し、発行者と、リクエストと同じ state と、コードかエラーの一方を持つ。返すコードは、そのリクエストに発行したものである。宛先を信頼できない失敗は、リダイレクトしない
 
 ### saniwa/response/iss: すべての認可応答に iss を付け、RFC 9207 に対応する
 
@@ -4569,27 +4602,27 @@
   - session/config/issuer-value 発行者の識別子を、配備ごとに1つ決める
   - session/support/iss-parameter 認可応答の iss への対応を、メタデータで示す
 - 根拠にする不変条件:
-  - session/invariant/authorization-response 開始元のブラウザへの応答は、操作待ちなら次に必要な操作の画面か発行の完了の要求である。リダイレクトの応答は、登録と一致した宛先に HTTP 303 で返し、発行者と、リクエストと同じ state と、コードかエラーの一方を持つ。返すコードは、そのリクエストに発行したものである。宛先を信頼できない失敗は、リダイレクトしない
+  - session/invariant/authorization-response 開始時に発行した Cookie の値を示すブラウザへの応答は、操作待ちなら次に必要な操作の画面か発行の完了の要求である。リダイレクトの応答は、登録と一致した宛先に HTTP 303 で返し、発行者と、リクエストと同じ state と、コードかエラーの一方を持つ。返すコードは、そのリクエストに発行したものである。宛先を信頼できない失敗は、リダイレクトしない
 
 ### saniwa/response/next-step: ブラウザの操作には、拒否でも次の画面を返す
 
-- 理由: 拒否の理由だけを返すと、組み込むアプリケーションは、次に何を表示するかを自分で判断することになる。別のタブの操作で次に必要な操作が変わると、表示中の画面から送った操作は拒否され、利用者はそのタブで先へ進めない。saniwa は、リクエストを開始したブラウザの操作には、拒否した場合でも、状態から決めた次の画面か、発行の完了の要求か、リクエストの結果を返すと決めた。画面に渡すのは、表示に必要な値だけにする。次の画面の操作を受け付けられるアカウントで実行すると、必要な操作が後の段階に進むか、完了か失敗になる。例外は、登録できるアカウントが残っていない prompt=create である。モデル検査で選べるアカウントは2個以下のため、すべてが登録済みの状態に到達する。この状態では、登録の画面から先へ進めず、利用者は操作を取り消すことになる。別のタブの操作や応答が割り込み続ける場合に、認可が必ず完了することまでは保証しない。
+- 理由: 拒否の理由だけを返すと、組み込むアプリケーションは、次に何を表示するかを自分で判断することになる。別のタブの操作で次に必要な操作が変わると、表示中の画面から送った操作は拒否され、利用者はそのタブで先へ進めない。saniwa は、開始時に発行した Cookie の値を示すブラウザの操作には、拒否した場合でも、状態から決めた次の画面か、発行の完了の要求か、リクエストの結果を返すと決めた。画面に渡すのは、表示に必要な値だけにする。次の画面の操作を受け付けられるアカウントで実行すると、必要な操作が後の段階に進むか、完了か失敗になる。例外は、登録できるアカウントが残っていない prompt=create である。モデル検査で選べるアカウントは2個以下のため、すべてが登録済みの状態に到達する。この状態では、登録の画面から先へ進めず、利用者は操作を取り消すことになる。別のタブの操作や応答が割り込み続ける場合に、認可が必ず完了することまでは保証しない。
 - 根拠にする制約:
   - session/response/login-suggested 必須のアカウントが無ければ、ログイン済みが1つのときはそのアカウントを候補とし、ほかは指定しない
   - session/response/next-step 操作待ちなら、次に必要な操作の画面を返し、必要な操作が済んでいれば、発行の完了を求める
   - session/response/screen-values 画面には、操作の種類ごとに、表示に必要な値だけを渡す
 - 根拠にする不変条件:
-  - session/invariant/authorization-response 開始元のブラウザへの応答は、操作待ちなら次に必要な操作の画面か発行の完了の要求である。リダイレクトの応答は、登録と一致した宛先に HTTP 303 で返し、発行者と、リクエストと同じ state と、コードかエラーの一方を持つ。返すコードは、そのリクエストに発行したものである。宛先を信頼できない失敗は、リダイレクトしない
+  - session/invariant/authorization-response 開始時に発行した Cookie の値を示すブラウザへの応答は、操作待ちなら次に必要な操作の画面か発行の完了の要求である。リダイレクトの応答は、登録と一致した宛先に HTTP 303 で返し、発行者と、リクエストと同じ state と、コードかエラーの一方を持つ。返すコードは、そのリクエストに発行したものである。宛先を信頼できない失敗は、リダイレクトしない
   - session/invariant/operation-progress 操作待ちのリクエストで、次に必要な操作を受け付けられるアカウントで実行すると、必要な操作は後の段階に進むか、完了か失敗になる。必要な操作が済んでいれば、発行を完了できる。登録できるアカウントが残っていない prompt=create は除く
 
 ### saniwa/response/other-browser: 別のブラウザには、リクエストの状態を知らせない固定の画面を返す
 
-- 理由: リクエストの識別子を知る第三者に、リクエストの状態を知らせないためである。操作したブラウザがリクエストを開始したブラウザでなければ、状態を調べる前に、固定のエラー画面を返す。画面には、状態、アカウント、state、redirect_uri を含めない。存在しない識別子と同じ画面にするため、応答の内容からは、識別子の有無も区別できない。代わりに、Cookie を失った利用者にも、理由を示せない。
+- 理由: リクエストの識別子を知る第三者に、リクエストの状態を知らせないためである。操作したブラウザが、開始時に発行した Cookie の値を示さなければ、状態を調べる前に、固定のエラー画面を返す。画面には、状態、アカウント、state、redirect_uri を含めない。存在しない識別子と同じ画面にするため、応答の内容からは、識別子の有無も区別できない。代わりに、Cookie を失った利用者にも、理由を示せない。
 - 根拠にする制約:
-  - session/response/same-browser リクエストの状態に応じた応答は、開始元のブラウザにだけ返し、ほかのブラウザには固定の画面を返す
+  - session/response/same-browser リクエストの状態に応じた応答は、開始時に発行した Cookie の値を示すブラウザにだけ返し、ほかのブラウザには固定の画面を返す
   - session/response/unknown-request 存在しないリクエストの識別子には、固定の画面を返す
 - 根拠にする不変条件:
-  - session/invariant/foreign-response-fixed 開始元と異なるブラウザと、存在しないリクエストの識別子には、リクエストの状態を含まない同じ固定の画面を返す
+  - session/invariant/foreign-response-fixed 開始時に発行した Cookie の値を示さないブラウザと、存在しないリクエストの識別子には、リクエストの状態を含まない同じ固定の画面を返す
 
 ### saniwa/scope/openid-required: openid を含まない認可リクエストは、invalid_scope で拒否する
 
@@ -4617,13 +4650,14 @@
 
 ### saniwa/secret/entropy: 推測への対策は、256ビットの乱数で行い、失敗の回数による停止は設けない
 
-- 理由: 認可コードとアクセストークンと client_secret を、暗号用の乱数から256ビットで作ることを前提とする。この前提のもとで、推測できる確率は規格の上限の 2^(-160) を下回り、総当たりは成立しない。client_secret は、登録にダイジェストだけを持つため、元の値の長さも乱数で作られたことも OP は検査できない。値を作る側が、この前提どおりに作らなければ、この根拠は成り立たない。失敗の回数でクライアントを止めると、攻撃者が正しいクライアントを止められるため、設けない。リクエストの量の制限は、手前のプロキシなどで行う。
+- 理由: 認可コードとアクセストークンと client_secret と認可リクエストごとの Cookie の値を、暗号用の乱数から256ビットで作ることを前提とする。この前提のもとで、推測できる確率は規格の上限の 2^(-160) を下回り、総当たりは成立しない。client_secret は、登録にダイジェストだけを持つため、元の値の長さも乱数で作られたことも OP は検査できない。値を作る側が、この前提どおりに作らなければ、この根拠は成り立たない。認可リクエストごとの Cookie の値がほかのリクエストの値と重ならないことも、この前提による。重なりの検査は、全リクエストを調べる条件になるため、実装に入れない。失敗の回数でクライアントを止めると、攻撃者が正しいクライアントを止められるため、設けない。リクエストの量の制限は、手前のプロキシなどで行う。
 - 関係する要求: rfc6749/client-password/brute-force、rfc6749/credentials/no-guessing、rfc6749/credentials/probability
 - 根拠にする制約:
   - session/access-token/format アクセストークンは、256ビットの値を base64url で表した43文字である
   - session/authorization-code/format 認可コードは、256ビットの値を base64url で表した43文字である
   - session/browser-secret/format ブラウザを識別する Cookie の値は、256ビットの値を base64url で表した43文字である
   - session/client-secret/format client_secret は43文字以上256文字以下の base64url の文字列である
+  - session/request-secret/format 認可リクエストごとの Cookie の値は、256ビットの値を base64url で表した43文字である
 - 根拠にする不変条件:
   - なし
 
@@ -4649,7 +4683,7 @@
 
 ### saniwa/storage/digest-only: 認証に使う値は、SHA-256 のダイジェストだけを保存する
 
-- 理由: 認可コード、アクセストークン、client_secret、ブラウザを識別する Cookie の値は、作ったときか受け取ったときだけ平文で扱う。保存する状態と設定にはダイジェストを置く。保存先を読まれても、その値で認証することはできない。どの値も256ビットの乱数から作り、候補を並べて試せないため、ソルトも計算の繰り返しも使わない。秘密の型が保存する状態か設定に現れたら、生成を失敗させる。
+- 理由: 認可コード、アクセストークン、client_secret、ブラウザを識別する Cookie の値、認可リクエストごとの Cookie の値は、作ったときか受け取ったときだけ平文で扱う。保存する状態と設定にはダイジェストを置く。保存先を読まれても、その値で認証することはできない。どの値も256ビットの乱数から作り、候補を並べて試せないため、ソルトも計算の繰り返しも使わない。秘密の型が保存する状態か設定に現れたら、生成を失敗させる。
 - 関係する要求: rfc6749/access-token/confidential、rfc9700/access-token/no-plaintext
 - 根拠にする制約:
   - session/bearer/digest アクセストークンは、ダイジェストで探す
@@ -4658,6 +4692,7 @@
   - session/storage/browser-digest ブラウザは、Cookie の値のダイジェストで識別して保存する
   - session/storage/client-secret-digest client_secret は、ダイジェストだけを登録する
   - session/storage/code-digest 認可コードは、ダイジェストで識別して保存する
+  - session/storage/request-cookie-digest 認可リクエストは、Cookie の値のダイジェストで照合する
   - session/storage/token-digest アクセストークンは、ダイジェストで識別して保存する
 - 根拠にする不変条件:
   - なし
@@ -4786,6 +4821,7 @@
   - providerMetadata
   - registeredClientsAllowed
   - registrationFindings
+  - requestBindingOf
   - tokenErrorOf
   - tokenErrorResponse
   - tokenIdOf

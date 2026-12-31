@@ -116,6 +116,24 @@ func (v TokenId) WriteKey(key *value.Key) {
 	v.text.WriteKey(key)
 }
 
+type RequestBindingId struct{ text value.Text }
+
+// ParseRequestBindingId は、制約に反する文字列をエラーにする。
+func ParseRequestBindingId(input string) (RequestBindingId, error) {
+	parsed, err := value.ParseText("RequestBindingId", input, value.NonEmpty)
+	return RequestBindingId{parsed}, err
+}
+
+// String は、文字列を取り出す。
+func (v RequestBindingId) String() string {
+	return v.text.String()
+}
+
+// WriteKey は、値の比較に使う表現を書き出す。
+func (v RequestBindingId) WriteKey(key *value.Key) {
+	v.text.WriteKey(key)
+}
+
 // session/redirect-uri/absolute: redirect_uri は、絶対 URI として解釈できる文字列である
 type RedirectUri struct{ text value.Text }
 
@@ -656,7 +674,7 @@ func (r Consent) WriteKey(key *value.Key) {
 }
 
 type AuthRequest struct {
-	Browser       BrowserId
+	Binding       RequestBindingId
 	Client        ClientId
 	RedirectUri   RedirectUri
 	Scopes        value.Set[ScopeToken]
@@ -678,7 +696,7 @@ func (r AuthRequest) WithState(next RequestState) AuthRequest {
 // WriteKey は、値の比較に使う表現を書き出す。
 func (r AuthRequest) WriteKey(key *value.Key) {
 	key.Fields(
-		r.Browser,
+		r.Binding,
 		r.Client,
 		r.RedirectUri,
 		r.Scopes,
@@ -1913,6 +1931,55 @@ func (v BrowserSecret) WriteKey(key *value.Key) {
 	v.secret.WriteKey(key)
 }
 
+// session/request-secret/format: 認可リクエストごとの Cookie の値は、256ビットの値を base64url で表した43文字である
+type RequestSecret struct{ secret value.Secret }
+
+// ParseRequestSecret は、制約に反する文字列をエラーにする。
+func ParseRequestSecret(input string) (RequestSecret, error) {
+	parsed, err := value.ParseSecret("RequestSecret", input, value.Base64URL, value.MinLength(43), value.MaxLength(43))
+	return RequestSecret{parsed}, err
+}
+
+// Reveal は、秘密の値を取り出す。
+func (v RequestSecret) Reveal() string {
+	return v.secret.Reveal()
+}
+
+// SameAs は、値が一致するか判定する。比較の時間から値を推測されない。
+func (v RequestSecret) SameAs(other RequestSecret) bool {
+	return v.secret.SameAs(other.secret)
+}
+
+// String は、値を出さない。
+func (v RequestSecret) String() string {
+	return v.secret.String()
+}
+
+// GoString は、値を出さない。
+func (v RequestSecret) GoString() string {
+	return v.secret.GoString()
+}
+
+// Format は、どの書式でも値を出さない。
+func (v RequestSecret) Format(state fmt.State, verb rune) {
+	v.secret.Format(state, verb)
+}
+
+// MarshalText は、値を出さない。
+func (v RequestSecret) MarshalText() ([]byte, error) {
+	return v.secret.MarshalText()
+}
+
+// MarshalJSON は、値を出さない。
+func (v RequestSecret) MarshalJSON() ([]byte, error) {
+	return v.secret.MarshalJSON()
+}
+
+// WriteKey は、値の比較に使う表現を書き出す。
+func (v RequestSecret) WriteKey(key *value.Key) {
+	v.secret.WriteKey(key)
+}
+
 // session/secret-digest/format: client_secret のダイジェストは、SHA-256 の base64url で43文字である
 type SecretDigest struct{ text value.Text }
 
@@ -2129,18 +2196,28 @@ func (v AuthorizationResponseShowError) WriteKey(key *value.Key) {
 	key.Variant("ShowError", v.Value)
 }
 
+type StartResponse struct {
+	Page          AuthorizationResponse
+	RequestCookie value.Option[RequestSecret]
+}
+
+// WriteKey は、値の比較に使う表現を書き出す。
+func (r StartResponse) WriteKey(key *value.Key) {
+	key.Fields(r.Page, r.RequestCookie)
+}
+
 type AuthorizationResponseInput struct {
-	Request value.Option[AuthRequest]
-	Actor   BrowserId
-	Context Context
-	Now     value.Int
-	Issued  value.Option[AuthorizationCode]
-	Refusal value.Option[Refusal]
+	Request   value.Option[AuthRequest]
+	Presented value.Option[RequestBindingId]
+	Context   Context
+	Now       value.Int
+	Issued    value.Option[AuthorizationCode]
+	Refusal   value.Option[Refusal]
 }
 
 // WriteKey は、値の比較に使う表現を書き出す。
 func (r AuthorizationResponseInput) WriteKey(key *value.Key) {
-	key.Fields(r.Request, r.Actor, r.Context, r.Now, r.Issued, r.Refusal)
+	key.Fields(r.Request, r.Presented, r.Context, r.Now, r.Issued, r.Refusal)
 }
 
 type BearerError string
@@ -2373,6 +2450,7 @@ type StartRequestActionInput struct {
 	RequestObject     RequestObjectUse
 	Malformed         bool
 	AuthorizationCode AuthorizationCode
+	RequestSecret     RequestSecret
 }
 
 // WriteKey は、値の比較に使う表現を書き出す。
@@ -2394,12 +2472,13 @@ func (r StartRequestActionInput) WriteKey(key *value.Key) {
 		r.RequestObject,
 		r.Malformed,
 		r.AuthorizationCode,
+		r.RequestSecret,
 	)
 }
 
 type StartRequestActionApplied struct {
 	State    SessionState
-	Response AuthorizationResponse
+	Response StartResponse
 }
 
 // WriteKey は、値の比較に使う表現を書き出す。
@@ -2424,7 +2503,7 @@ func (v StartRequestActionOutcomeApplied) WriteKey(key *value.Key) {
 }
 
 // StartRequestActionOutcomeNotApplicable は、StartRequestActionOutcome の構成子である。
-type StartRequestActionOutcomeNotApplicable struct{ Value AuthorizationResponse }
+type StartRequestActionOutcomeNotApplicable struct{ Value StartResponse }
 
 func (StartRequestActionOutcomeNotApplicable) isStartRequestActionOutcome() {}
 
@@ -2434,14 +2513,15 @@ func (v StartRequestActionOutcomeNotApplicable) WriteKey(key *value.Key) {
 }
 
 type SelectAccountActionInput struct {
-	Rid     RequestId
-	Actor   BrowserId
-	Account AccountId
+	Rid       RequestId
+	Actor     BrowserId
+	Presented value.Option[RequestBindingId]
+	Account   AccountId
 }
 
 // WriteKey は、値の比較に使う表現を書き出す。
 func (r SelectAccountActionInput) WriteKey(key *value.Key) {
-	key.Fields(r.Rid, r.Actor, r.Account)
+	key.Fields(r.Rid, r.Actor, r.Presented, r.Account)
 }
 
 type SelectAccountActionApplied struct {
@@ -2501,14 +2581,15 @@ func (v SelectAccountActionOutcomeNotApplicable) WriteKey(key *value.Key) {
 }
 
 type LoginActionInput struct {
-	Rid     RequestId
-	Actor   BrowserId
-	Account AccountId
+	Rid       RequestId
+	Actor     BrowserId
+	Presented value.Option[RequestBindingId]
+	Account   AccountId
 }
 
 // WriteKey は、値の比較に使う表現を書き出す。
 func (r LoginActionInput) WriteKey(key *value.Key) {
-	key.Fields(r.Rid, r.Actor, r.Account)
+	key.Fields(r.Rid, r.Actor, r.Presented, r.Account)
 }
 
 type LoginActionApplied struct {
@@ -2568,14 +2649,15 @@ func (v LoginActionOutcomeNotApplicable) WriteKey(key *value.Key) {
 }
 
 type ConsentActionInput struct {
-	Rid     RequestId
-	Actor   BrowserId
-	Account AccountId
+	Rid       RequestId
+	Actor     BrowserId
+	Presented value.Option[RequestBindingId]
+	Account   AccountId
 }
 
 // WriteKey は、値の比較に使う表現を書き出す。
 func (r ConsentActionInput) WriteKey(key *value.Key) {
-	key.Fields(r.Rid, r.Actor, r.Account)
+	key.Fields(r.Rid, r.Actor, r.Presented, r.Account)
 }
 
 type ConsentActionApplied struct {
@@ -2635,14 +2717,15 @@ func (v ConsentActionOutcomeNotApplicable) WriteKey(key *value.Key) {
 }
 
 type RegisterActionInput struct {
-	Rid     RequestId
-	Actor   BrowserId
-	Account AccountId
+	Rid       RequestId
+	Actor     BrowserId
+	Presented value.Option[RequestBindingId]
+	Account   AccountId
 }
 
 // WriteKey は、値の比較に使う表現を書き出す。
 func (r RegisterActionInput) WriteKey(key *value.Key) {
-	key.Fields(r.Rid, r.Actor, r.Account)
+	key.Fields(r.Rid, r.Actor, r.Presented, r.Account)
 }
 
 type RegisterActionApplied struct {
@@ -2702,13 +2785,14 @@ func (v RegisterActionOutcomeNotApplicable) WriteKey(key *value.Key) {
 }
 
 type CancelActionInput struct {
-	Rid   RequestId
-	Actor BrowserId
+	Rid       RequestId
+	Actor     BrowserId
+	Presented value.Option[RequestBindingId]
 }
 
 // WriteKey は、値の比較に使う表現を書き出す。
 func (r CancelActionInput) WriteKey(key *value.Key) {
-	key.Fields(r.Rid, r.Actor)
+	key.Fields(r.Rid, r.Actor, r.Presented)
 }
 
 type CancelActionApplied struct {
@@ -2770,12 +2854,13 @@ func (v CancelActionOutcomeNotApplicable) WriteKey(key *value.Key) {
 type CompleteActionInput struct {
 	Rid               RequestId
 	Actor             BrowserId
+	Presented         value.Option[RequestBindingId]
 	AuthorizationCode AuthorizationCode
 }
 
 // WriteKey は、値の比較に使う表現を書き出す。
 func (r CompleteActionInput) WriteKey(key *value.Key) {
-	key.Fields(r.Rid, r.Actor, r.AuthorizationCode)
+	key.Fields(r.Rid, r.Actor, r.Presented, r.AuthorizationCode)
 }
 
 type CompleteActionApplied struct {

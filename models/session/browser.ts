@@ -16,8 +16,10 @@ import {
   generated,
   guard,
   initial,
+  ifElse,
   int,
   invariant,
+  mapLit,
   mapOf,
   matchOption,
   matchResult,
@@ -39,9 +41,10 @@ import {
   unitT,
 } from "../../src/dsl/core.ts";
 import type { SetD, X } from "../../src/dsl/core.ts";
-import { codeIdOf } from "./confidential-values.ts";
+import { requestSecretRepresentatives } from "./abstractions.ts";
+import { codeIdOf, requestBindingOf } from "./confidential-values.ts";
 import { multipleTabs } from "./decisions.ts";
-import { authorizationResponse } from "./response.ts";
+import { authorizationResponse, startResponse } from "./response.ts";
 import { authenticatedOf, completeRequest, giveConsent, loginAccount, startRequest } from "./rules.ts";
 import {
   AccountId,
@@ -62,8 +65,10 @@ import {
   PromptParam,
   RedirectUri,
   Refusal,
+  RequestBindingId,
   RequestId,
   RequestObjectUse,
+  RequestSecret,
   ResponseTypeParam,
   ScopeParam,
   Screen,
@@ -113,7 +118,12 @@ export const Display = defineSum("Display", {
   ErrorDelivered: unitT,
   ErrorShown: PageReason,
 });
-export const BrowserResponse = defineRecord("BrowserResponse", { setCookie: optionOf(BrowserId), request: RequestId, display: Display });
+export const BrowserResponse = defineRecord("BrowserResponse", {
+  setCookie: optionOf(BrowserId),
+  requestCookie: optionOf(RequestBindingId),
+  request: RequestId,
+  display: Display,
+});
 export const TabState = defineSum("TabState", {
   Unopened: unitT,
   Awaiting: BrowserResponse,
@@ -124,9 +134,23 @@ export const TabState = defineSum("TabState", {
 });
 
 export const StartSubmission = defineRecord("StartSubmission", { cookie: optionOf(BrowserId), query: AuthorizationQuery });
-export const LoginSubmission = defineRecord("LoginSubmission", { cookie: BrowserId, request: RequestId, account: AccountId });
-export const ConsentSubmission = defineRecord("ConsentSubmission", { cookie: BrowserId, request: RequestId, account: AccountId });
-export const CompletionSubmission = defineRecord("CompletionSubmission", { cookie: BrowserId, request: RequestId });
+export const LoginSubmission = defineRecord("LoginSubmission", {
+  cookie: BrowserId,
+  requestCookie: optionOf(RequestBindingId),
+  request: RequestId,
+  account: AccountId,
+});
+export const ConsentSubmission = defineRecord("ConsentSubmission", {
+  cookie: BrowserId,
+  requestCookie: optionOf(RequestBindingId),
+  request: RequestId,
+  account: AccountId,
+});
+export const CompletionSubmission = defineRecord("CompletionSubmission", {
+  cookie: BrowserId,
+  requestCookie: optionOf(RequestBindingId),
+  request: RequestId,
+});
 
 export const browserTypes = [
   TabId, AuthorizationQuery, TabScreen, Display, BrowserResponse, TabState, StartSubmission, LoginSubmission, ConsentSubmission, CompletionSubmission,
@@ -139,17 +163,28 @@ export const initialCookies = choice(
   setLit(optionOf(BrowserId), none(BrowserId), some(BrowserId.lit("b1"))),
 );
 
-export const browserConsts = [tabIds, initialCookies] as const;
+export const requestSecretsOfTabs = choice(
+  "requestSecretsOfTabs",
+  mapOf(RequestId, RequestSecret),
+  mapLit(RequestId, RequestSecret, requestSecretRepresentatives.map(([, value], i) => [RequestId.lit(`q${i + 1}`), RequestSecret.lit(value)] as const)),
+);
+
+export const browserConsts = [tabIds, initialCookies, requestSecretsOfTabs] as const;
 
 export const browser = actor("browser", {
   kind: "browser",
-  vars: { jar: actorVar("browserJar", optionOf(BrowserId)), tabs: actorVar("browserTabs", mapOf(TabId, TabState)) },
+  vars: {
+    jar: actorVar("browserJar", optionOf(BrowserId)),
+    requestJar: actorVar("browserRequestJar", mapOf(RequestId, RequestBindingId)),
+    tabs: actorVar("browserTabs", mapOf(TabId, TabState)),
+  },
   innate: [],
 });
 
 export const browserInitialization = pick("initialCookie", initialCookies, (cookie) =>
   steps(
     initial(browser.own.jar, cookie),
+    initial(browser.own.requestJar, mapLit(RequestId, RequestBindingId, [])),
     initial(browser.own.tabs, tabIds.mapBy("tab", () => TabState.of("Unopened"))),
   ));
 
@@ -162,12 +197,14 @@ type CompletionResultX = ReturnType<typeof completeRequest.call>;
 type BoolX = ReturnType<typeof bool>;
 type IssuedX = Parameters<typeof AuthorizationResponseInput.make>[0]["issued"];
 type RefusalX = Parameters<typeof AuthorizationResponseInput.make>[0]["refusal"];
+type PresentedX = Parameters<typeof AuthorizationResponseInput.make>[0]["presented"];
+type PageX = ReturnType<typeof authorizationResponse.call>;
 
 type DisplayX = ReturnType<typeof Display.of>;
 
 // コードを含む応答をタブに残すと、縮約が秘密の値の保存と判定するため、応答の種類だけを残す
-const displayTo = (req: AuthRequestX, actorId: BrowserX, ctx: ContextX, issued: IssuedX, refusal: RefusalX): DisplayX =>
-  matchSum(authorizationResponse.call(AuthorizationResponseInput.make({ request: some(req), actor: actorId, context: ctx, now: clock, issued, refusal })), {
+const displayOf = (page: PageX): DisplayX =>
+  matchSum(page, {
     Interact: arm("page", (page) => Display.of("Prompted", page)),
     Complete: () => Display.of("CompletionAsked"),
     Redirect: arm("redirect", (redirect) =>
@@ -177,6 +214,9 @@ const displayTo = (req: AuthRequestX, actorId: BrowserX, ctx: ContextX, issued: 
       })),
     ShowError: arm("errorPage", (errorPage) => Display.of("ErrorShown", errorPage.get("reason"))),
   });
+
+const displayTo = (req: AuthRequestX, presented: PresentedX, ctx: ContextX, issued: IssuedX, refusal: RefusalX): DisplayX =>
+  displayOf(authorizationResponse.call(AuthorizationResponseInput.make({ request: some(req), presented, context: ctx, now: clock, issued, refusal })));
 
 const notFailed = (req: AuthRequestX): BoolX =>
   matchSum(req.get("state"), { Pending: () => bool(true), Issued: () => bool(true), Failed: () => bool(false) });
@@ -193,6 +233,7 @@ export const startAuthorization = operation(
     generated("rid", requestIds.exclude(requests.keys()), (rid) =>
     generated("browserId", browserIds, (browserId) =>
     generated("authorizationCode", codeValues, (authorizationCode) =>
+    bind("requestSecret", requestSecretsOfTabs.at(rid), (requestSecret) =>
     bind("codeId", codeIdOf.call(authorizationCode), (codeId) =>
     bind("ctx", contextOf(browserId), (ctx) =>
     bind(
@@ -214,50 +255,70 @@ export const startAuthorization = operation(
         malformed: request.get("query").get("malformed"),
       }),
       (submitted) =>
-    bind("started", startRequest.call(submitted, ctx, clock, codeId, settings), (started) =>
+    bind("started", startRequest.call(submitted, ctx, clock, codeId, requestBindingOf.call(requestSecret), settings), (started) =>
+    bind(
+      "answered",
+      startResponse.call(
+        some(started.get("request")),
+        requestSecret,
+        ctx,
+        clock,
+        matchOption(started.get("code"), { Some: () => some(authorizationCode), None: () => none(AuthorizationCode) }),
+        none(Refusal),
+      ),
+      (answered) =>
       reply(
         BrowserResponse.make({
           setCookie: matchOption(request.get("cookie"), { Some: () => none(BrowserId), None: () => some(browserId) }),
+          requestCookie: matchOption(answered.get("requestCookie"), {
+            Some: arm("issuedRequestCookie", (issuedRequestCookie) => some(requestBindingOf.call(issuedRequestCookie))),
+            None: () => none(RequestBindingId),
+          }),
           request: rid,
-          display: displayTo(
-            started.get("request"),
-            browserId,
-            ctx,
-            matchOption(started.get("code"), { Some: () => some(authorizationCode), None: () => none(AuthorizationCode) }),
-            none(Refusal),
-          ),
+          display: displayOf(answered.get("page")),
         }),
         // 操作の pick の集合は要求に依存できないため、選んだ後に絞る
         guard(matchOption(request.get("cookie"), { Some: arm("held", (held) => browserId.eq(held)), None: () => unseen(browserId) })),
         guard(notFailed(started.get("request"))),
         ...recordStarted(rid, submitted, started, codeId),
-      )))))))),
+      )))))))))),
   { modelOnly: "Cookie の発行と画面の表示は組み込むアプリケーションが担うため、ブラウザの振る舞いを検査するときにだけ使う" },
 );
 
-const screenSubmission = (rid: RequestIdX, actorId: BrowserX, run: (req: AuthRequestX, ctx: ContextX) => AdvanceResultX) =>
+const screenSubmission = (
+  rid: RequestIdX,
+  actorId: BrowserX,
+  presented: PresentedX,
+  run: (req: AuthRequestX, ctx: ContextX) => AdvanceResultX,
+) =>
   bind("req", requests.at(rid), (req) =>
   bind("ctx", contextOf(actorId), (ctx) =>
   bind("outcome", run(req, ctx), (outcome) =>
     reply(
       BrowserResponse.make({
         setCookie: none(BrowserId),
+        requestCookie: none(RequestBindingId),
         request: rid,
         display: matchResult(outcome, {
-          Ok: arm("advance", (advance) => displayTo(advance.get("request"), actorId, advance.get("context"), none(AuthorizationCode), none(Refusal))),
-          Err: arm("refusal", (refusal) => displayTo(req, actorId, contextOf(actorId), none(AuthorizationCode), some(refusal))),
+          Ok: arm("advance", (advance) => displayTo(advance.get("request"), presented, advance.get("context"), none(AuthorizationCode), none(Refusal))),
+          Err: arm("refusal", (refusal) => displayTo(req, presented, contextOf(actorId), none(AuthorizationCode), some(refusal))),
         }),
       }),
       stepMatchResult(outcome, {
         Ok: arm("advance", (advance) => [
           guard(notFailed(advance.get("request"))),
-          ...applyAdvance(rid, req, advance, actorId),
+          ...applyAdvance(rid, req, advance, actorId, presented),
         ]),
         Err: () => [],
       }),
     ))));
 
-const completionSubmission = (rid: RequestIdX, actorId: BrowserX, run: (req: AuthRequestX, ctx: ContextX, codeId: ReturnType<typeof CodeId.lit>) => CompletionResultX) =>
+const completionSubmission = (
+  rid: RequestIdX,
+  actorId: BrowserX,
+  presented: PresentedX,
+  run: (req: AuthRequestX, ctx: ContextX, codeId: ReturnType<typeof CodeId.lit>) => CompletionResultX,
+) =>
   generated("authorizationCode", codeValues, (authorizationCode) =>
   bind("codeId", codeIdOf.call(authorizationCode), (codeId) =>
   bind("req", requests.at(rid), (req) =>
@@ -266,24 +327,25 @@ const completionSubmission = (rid: RequestIdX, actorId: BrowserX, run: (req: Aut
     reply(
       BrowserResponse.make({
         setCookie: none(BrowserId),
+        requestCookie: none(RequestBindingId),
         request: rid,
         display: matchResult(completion, {
           Ok: arm("completed", (completed) =>
             displayTo(
               completed.get("request"),
-              actorId,
+              presented,
               ctx,
               matchOption(completed.get("code"), { Some: () => some(authorizationCode), None: () => none(AuthorizationCode) }),
               none(Refusal),
             )),
-          Err: arm("refusal", (refusal) => displayTo(req, actorId, contextOf(actorId), none(AuthorizationCode), some(refusal))),
+          Err: arm("refusal", (refusal) => displayTo(req, presented, contextOf(actorId), none(AuthorizationCode), some(refusal))),
         }),
       }),
       stepMatchResult(completion, {
         Ok: arm("completed", (completed) => [
           stepMatchOption(completed.get("code"), {
             Some: arm("code", (code) =>
-              issueCode(rid, actorId, code, codeId, authenticatedOf.call(req.get("state")), [
+              issueCode(rid, actorId, presented, code, codeId, authenticatedOf.call(req.get("state")), [
                 assign(requests, requests.put(rid, completed.get("request"))),
               ])),
             None: refuse,
@@ -298,8 +360,8 @@ export const submitLogin = operation(
   LoginSubmission,
   BrowserResponse,
   (request) =>
-    screenSubmission(request.get("request"), request.get("cookie"), (req, ctx) =>
-      loginAccount.call(req, request.get("cookie"), request.get("account"), ctx, clock)),
+    screenSubmission(request.get("request"), request.get("cookie"), request.get("requestCookie"), (req, ctx) =>
+      loginAccount.call(req, request.get("requestCookie"), request.get("account"), ctx, clock)),
   { modelOnly: "ログイン画面は組み込むアプリケーションが担うため、ブラウザの振る舞いを検査するときにだけ使う" },
 );
 
@@ -308,8 +370,8 @@ export const submitConsent = operation(
   ConsentSubmission,
   BrowserResponse,
   (request) =>
-    screenSubmission(request.get("request"), request.get("cookie"), (req, ctx) =>
-      giveConsent.call(req, request.get("cookie"), request.get("account"), ctx, clock)),
+    screenSubmission(request.get("request"), request.get("cookie"), request.get("requestCookie"), (req, ctx) =>
+      giveConsent.call(req, request.get("requestCookie"), request.get("account"), ctx, clock)),
   { modelOnly: "同意画面は組み込むアプリケーションが担うため、ブラウザの振る舞いを検査するときにだけ使う" },
 );
 
@@ -318,8 +380,8 @@ export const submitCompletion = operation(
   CompletionSubmission,
   BrowserResponse,
   (request) =>
-    completionSubmission(request.get("request"), request.get("cookie"), (req, ctx, codeId) =>
-      completeRequest.call(req, request.get("cookie"), ctx, clock, codeId)),
+    completionSubmission(request.get("request"), request.get("cookie"), request.get("requestCookie"), (req, ctx, codeId) =>
+      completeRequest.call(req, request.get("requestCookie"), ctx, clock, codeId)),
   { modelOnly: "発行の完了の呼び出しは組み込むアプリケーションが担うため、ブラウザの振る舞いを検査するときにだけ使う" },
 );
 
@@ -370,6 +432,9 @@ const completingRequests = (state: TabStateX): RequestIdsX =>
 const cookiesIn = (jar: typeof browser.own.jar) =>
   matchOption(jar, { Some: arm("held", (held) => setLit(BrowserId, held)), None: () => setLit(BrowserId) });
 
+const requestCookieIn = (jar: typeof browser.own.requestJar, rid: RequestIdX) =>
+  ifElse(jar.has(rid), some(jar.at(rid)), none(RequestBindingId));
+
 const awaiting = (tab: TabX) => (response: ResponseX) => [
   assignOwn(browser.own.tabs, browser.own.tabs.put(tab, TabState.of("Awaiting", response))),
 ];
@@ -391,6 +456,13 @@ export const receiveResponse = actorAction(browser, "receiveResponse", "タブ�
       stepMatchSum(own.tabs.at(tab), {
         Awaiting: arm("received", (received) => [
           assignOwn(own.jar, matchOption(received.get("setCookie"), { Some: arm("issued", (issued) => some(issued)), None: () => own.jar })),
+          assignOwn(
+            own.requestJar,
+            matchOption(received.get("requestCookie"), {
+              Some: arm("issuedForRequest", (issuedForRequest) => own.requestJar.put(received.get("request"), issuedForRequest)),
+              None: () => own.requestJar,
+            }),
+          ),
           assignOwn(
             own.tabs,
             own.tabs.put(tab, matchSum(received.get("display"), {
@@ -415,20 +487,35 @@ export const loginTab = actorAction(browser, "loginTab", "利用者が、タブ�
   pick("screen", screensAsking(own.tabs.at(tab), asksLogin), (screen) =>
   pick("cookie", cookiesIn(own.jar), (cookie) =>
   pick("account", accountIds, (account) =>
-    send(submitLogin, LoginSubmission.make({ cookie, request: screen.get("request"), account }), "response", awaiting(tab)))))));
+    send(
+      submitLogin,
+      LoginSubmission.make({ cookie, requestCookie: requestCookieIn(own.requestJar, screen.get("request")), request: screen.get("request"), account }),
+      "response",
+      awaiting(tab),
+    ))))));
 
 export const consentTab = actorAction(browser, "consentTab", "利用者が、タブに表示された同意画面を送信する", (own) =>
   pick("tab", tabIds, (tab) =>
   pick("screen", screensAsking(own.tabs.at(tab), asksConsent), (screen) =>
   pick("cookie", cookiesIn(own.jar), (cookie) =>
   pick("displayedAccount", displayedAccounts(screen.get("page").get("screen")), (displayedAccount) =>
-    send(submitConsent, ConsentSubmission.make({ cookie, request: screen.get("request"), account: displayedAccount }), "response", awaiting(tab)))))));
+    send(
+      submitConsent,
+      ConsentSubmission.make({ cookie, requestCookie: requestCookieIn(own.requestJar, screen.get("request")), request: screen.get("request"), account: displayedAccount }),
+      "response",
+      awaiting(tab),
+    ))))));
 
 export const completeTab = actorAction(browser, "completeTab", "タブが、求められた発行の完了を送信する", (own) =>
   pick("tab", tabIds, (tab) =>
   pick("completingRequest", completingRequests(own.tabs.at(tab)), (completingRequest) =>
   pick("cookie", cookiesIn(own.jar), (cookie) =>
-    send(submitCompletion, CompletionSubmission.make({ cookie, request: completingRequest }), "response", awaiting(tab))))));
+    send(
+      submitCompletion,
+      CompletionSubmission.make({ cookie, requestCookie: requestCookieIn(own.requestJar, completingRequest), request: completingRequest }),
+      "response",
+      awaiting(tab),
+    )))));
 
 export const browserOperations = [startAuthorization, submitLogin, submitConsent, submitCompletion] as const;
 export const browserActions = [openTab, receiveResponse, loginTab, consentTab, completeTab] as const;

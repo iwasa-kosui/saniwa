@@ -29,7 +29,7 @@ import { notAppliedRequirements } from "./notapplied.ts";
 import { scopes } from "./scopes.ts";
 import { allTypes } from "./types.ts";
 import { accessTokenLifetimeAllowed, userInfoPublicFns } from "./user-info.ts";
-import { browserIdOf, tokenIdOf } from "./confidential-values.ts";
+import { browserIdOf, requestBindingOf, tokenIdOf } from "./confidential-values.ts";
 import { unaddressedRequirements } from "./unaddressed.ts";
 import { actions, consts as universeConsts, initialization, stateVars } from "./world.ts";
 
@@ -44,7 +44,7 @@ export const sessionModule = defineModule({
   externs,
   consts: [codeLifetime, accessTokenLifetime, issuer, idTokenLifetime, registeredClients, loopbackHosts, initialPending, ...parameterConsts, ...claimConsts, ...httpConsts, ...universeConsts, ...browserConsts],
   fns: [...ruleFns, ...responseFns],
-  publicFns: [registrationFindings, ...httpPublicFns, ...responsePublicFns, browserIdOf, tokenIdOf, ...userInfoPublicFns],
+  publicFns: [registrationFindings, ...httpPublicFns, ...responsePublicFns, browserIdOf, requestBindingOf, tokenIdOf, ...userInfoPublicFns],
   ruleSets: [redirectUriFindings, registrationFindings],
   configRules: [
     configRule(codeLifetime, codeLifetimeAllowed),

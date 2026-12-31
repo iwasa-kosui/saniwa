@@ -88,6 +88,19 @@ impl TokenId {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct RequestBindingId(String);
+
+impl RequestBindingId {
+    pub fn parse(text: impl Into<String>) -> Result<Self, ParseError> {
+        check_id("RequestBindingId", text.into()).map(Self)
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
 /// session/redirect-uri/absolute: redirect_uri は、絶対 URI として解釈できる文字列である
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct RedirectUri(String);
@@ -305,7 +318,7 @@ pub struct Consent {
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct AuthRequest {
-    pub browser: BrowserId,
+    pub binding: RequestBindingId,
     pub client: ClientId,
     pub redirect_uri: RedirectUri,
     pub scopes: Set<ScopeToken>,
@@ -928,6 +941,21 @@ impl BrowserSecret {
     }
 }
 
+/// session/request-secret/format: 認可リクエストごとの Cookie の値は、256ビットの値を base64url で表した43文字である
+/// 秘密を含むので、順序とハッシュを持たない
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RequestSecret(Secret);
+
+impl RequestSecret {
+    pub fn parse(text: impl Into<String>) -> Result<Self, ParseError> {
+        check_string("RequestSecret", text.into(), Charset::Base64Url, Some(43), Some(43)).map(Secret::new).map(Self)
+    }
+
+    pub fn reveal(&self) -> &str {
+        self.0.reveal()
+    }
+}
+
 /// session/secret-digest/format: client_secret のダイジェストは、SHA-256 の base64url で43文字である
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct SecretDigest(String);
@@ -1003,9 +1031,16 @@ pub enum AuthorizationResponse {
 
 /// 秘密を含むので、順序とハッシュを持たない
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StartResponse {
+    pub page: AuthorizationResponse,
+    pub request_cookie: Option<RequestSecret>,
+}
+
+/// 秘密を含むので、順序とハッシュを持たない
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AuthorizationResponseInput {
     pub request: Option<AuthRequest>,
-    pub actor: BrowserId,
+    pub presented: Option<RequestBindingId>,
     pub context: Context,
     pub now: Int,
     pub issued: Option<AuthorizationCode>,
@@ -1101,26 +1136,28 @@ pub struct StartRequestActionInput {
     pub request_object: RequestObjectUse,
     pub malformed: bool,
     pub authorization_code: AuthorizationCode,
+    pub request_secret: RequestSecret,
 }
 
 /// 秘密を含むので、順序とハッシュを持たない
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StartRequestActionApplied {
     pub state: SessionState,
-    pub response: AuthorizationResponse,
+    pub response: StartResponse,
 }
 
 /// 秘密を含むので、順序とハッシュを持たない
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum StartRequestActionOutcome {
     Applied(StartRequestActionApplied),
-    NotApplicable(AuthorizationResponse),
+    NotApplicable(StartResponse),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct SelectAccountActionInput {
     pub rid: RequestId,
     pub actor: BrowserId,
+    pub presented: Option<RequestBindingId>,
     pub account: AccountId,
 }
 
@@ -1150,6 +1187,7 @@ pub enum SelectAccountActionOutcome {
 pub struct LoginActionInput {
     pub rid: RequestId,
     pub actor: BrowserId,
+    pub presented: Option<RequestBindingId>,
     pub account: AccountId,
 }
 
@@ -1179,6 +1217,7 @@ pub enum LoginActionOutcome {
 pub struct ConsentActionInput {
     pub rid: RequestId,
     pub actor: BrowserId,
+    pub presented: Option<RequestBindingId>,
     pub account: AccountId,
 }
 
@@ -1208,6 +1247,7 @@ pub enum ConsentActionOutcome {
 pub struct RegisterActionInput {
     pub rid: RequestId,
     pub actor: BrowserId,
+    pub presented: Option<RequestBindingId>,
     pub account: AccountId,
 }
 
@@ -1237,6 +1277,7 @@ pub enum RegisterActionOutcome {
 pub struct CancelActionInput {
     pub rid: RequestId,
     pub actor: BrowserId,
+    pub presented: Option<RequestBindingId>,
 }
 
 /// 秘密を含むので、順序とハッシュを持たない
@@ -1266,6 +1307,7 @@ pub enum CancelActionOutcome {
 pub struct CompleteActionInput {
     pub rid: RequestId,
     pub actor: BrowserId,
+    pub presented: Option<RequestBindingId>,
     pub authorization_code: AuthorizationCode,
 }
 
@@ -1556,6 +1598,10 @@ pub trait Externs {
     #[doc(alias = "digestBrowser")]
     fn digest_browser(&self, text: &BrowserSecret) -> BrowserId;
 
+    /// 認可リクエストごとの Cookie の値のダイジェストを計算する (std.digest)
+    #[doc(alias = "digestRequest")]
+    fn digest_request(&self, text: &RequestSecret) -> RequestBindingId;
+
     /// client_secret のダイジェストを計算する (std.digest)
     #[doc(alias = "digestClientSecret")]
     fn digest_client_secret(&self, text: &ClientSecret) -> SecretDigest;
@@ -1703,6 +1749,12 @@ impl<E: Externs> Rules<E> {
     #[doc(alias = "browserIdOf")]
     pub fn browser_id_of(&self, secret: &BrowserSecret) -> BrowserId {
         self.externs.digest_browser(secret)
+    }
+
+    /// 認可リクエストごとの Cookie の値から、照合に使う識別子を求める
+    #[doc(alias = "requestBindingOf")]
+    pub fn request_binding_of(&self, secret: &RequestSecret) -> RequestBindingId {
+        self.externs.digest_request(secret)
     }
 
     /// client_secret から、登録に使うダイジェストを求める
@@ -2312,7 +2364,7 @@ impl<E: Externs> Rules<E> {
         prompts.contains(&Prompt::Login) && !done.contains(&Operation::Login)
     }
 
-    /// 対象アカウントが開始元のブラウザにログインしていないか判定する
+    /// 対象アカウントが操作したブラウザにログインしていないか判定する
     #[doc(alias = "sessionMissing")]
     pub fn session_missing(&self, target: &Option<AccountId>, logged_in: &Set<AccountId>) -> bool {
         match target {
@@ -2400,6 +2452,31 @@ impl<E: Externs> Rules<E> {
         }
     }
 
+    /// ブラウザのログインの認証時刻が、このリクエスト内の認証の時刻より前か判定する
+    #[doc(alias = "requestLoginOutdated")]
+    pub fn request_login_outdated(
+        &self,
+        authenticated: &Option<Authentication>,
+        target: &Option<AccountId>,
+        session: &Map<AccountId, Int>,
+    ) -> bool {
+        match authenticated {
+            Some(record) => {
+                // session/login/request-record-of-target: このリクエスト内の認証の記録が対象アカウントのもので、ブラウザがそのアカウントにログインしている
+                if *target == Some(record.account.clone()) && session.contains_key(&record.account) {
+                    // session/login/older-than-request: ブラウザのログインの認証時刻が、このリクエスト内の認証の時刻より前なら、認証を求める
+                    session[&record.account] < record.at
+                } else {
+                    false
+                }
+            }
+            None => {
+                // session/login/no-request-record-not-outdated: リクエスト内の認証の記録が無ければ、ログインが古いとしない
+                false
+            }
+        }
+    }
+
     /// 認証が必要か判定する
     #[doc(alias = "needsLogin")]
     pub fn needs_login(
@@ -2414,6 +2491,7 @@ impl<E: Externs> Rules<E> {
         self.prompted_login(prompts, &pending.done)
             || self.session_missing(target, &session.keys())
             || self.auth_stale(target, session, max_age, now, &pending.authenticated)
+            || self.request_login_outdated(&pending.authenticated, target, session)
     }
 
     /// prompt=consent のリクエスト内の同意が未実施か判定する
@@ -2553,6 +2631,7 @@ impl<E: Externs> Rules<E> {
         ctx: &Context,
         now: Int,
         code_id: &CodeId,
+        binding: &RequestBindingId,
         settings: &OpSettings,
     ) -> Started {
         match self.check_destination(&params.client, &params.redirect_uri) {
@@ -2560,7 +2639,7 @@ impl<E: Externs> Rules<E> {
                 // session/start/destination-rejected: 宛先が不正なリクエストは、リダイレクトを伴わない失敗にする
                 Started {
                     request: AuthRequest {
-                        browser: params.browser.clone(),
+                        binding: binding.clone(),
                         client: params.client.clone(),
                         redirect_uri: params.redirect_uri.clone(),
                         scopes: self.requested_scopes(&params.scope),
@@ -2580,7 +2659,7 @@ impl<E: Externs> Rules<E> {
                     // session/start/parameter-rejected: 宛先が正しく、ほかのパラメーターを受け付けられなければ、そのエラーをリダイレクトで返す失敗にする
                     Started {
                         request: AuthRequest {
-                            browser: params.browser.clone(),
+                            binding: binding.clone(),
                             client: params.client.clone(),
                             redirect_uri: params.redirect_uri.clone(),
                             scopes: self.requested_scopes(&params.scope),
@@ -2600,7 +2679,7 @@ impl<E: Externs> Rules<E> {
                         // session/start/prompt-rejected: prompt を分解できなければ、invalid_request の失敗にする
                         Started {
                             request: AuthRequest {
-                                browser: params.browser.clone(),
+                                binding: binding.clone(),
                                 client: params.client.clone(),
                                 redirect_uri: params.redirect_uri.clone(),
                                 scopes: self.requested_scopes(&params.scope),
@@ -2619,7 +2698,7 @@ impl<E: Externs> Rules<E> {
                         if self.has_prompt_conflict(&prompts) {
                             return Started {
                                 request: AuthRequest {
-                                    browser: params.browser.clone(),
+                                    binding: binding.clone(),
                                     client: params.client.clone(),
                                     redirect_uri: params.redirect_uri.clone(),
                                     scopes: self.requested_scopes(&params.scope),
@@ -2641,7 +2720,7 @@ impl<E: Externs> Rules<E> {
                         {
                             return Started {
                                 request: AuthRequest {
-                                    browser: params.browser.clone(),
+                                    binding: binding.clone(),
                                     client: params.client.clone(),
                                     redirect_uri: params.redirect_uri.clone(),
                                     scopes: self.requested_scopes(&params.scope),
@@ -2657,7 +2736,7 @@ impl<E: Externs> Rules<E> {
                             };
                         }
                         let base = AuthRequest {
-                            browser: params.browser.clone(),
+                            binding: binding.clone(),
                             client: params.client.clone(),
                             redirect_uri: params.redirect_uri.clone(),
                             scopes: self.requested_scopes(&params.scope),
@@ -2690,24 +2769,24 @@ impl<E: Externs> Rules<E> {
         }
     }
 
-    /// 操作したブラウザがリクエストを開始したブラウザか判定する
+    /// 提示した値が、リクエストの開始時に発行した Cookie のダイジェストと一致するか判定する
     #[doc(alias = "originMatches")]
-    pub fn origin_matches(&self, actor: &BrowserId, req: &AuthRequest) -> bool {
-        // session/request/same-browser: 操作は、リクエストを開始したブラウザからだけ受け付ける
-        *actor == req.browser
+    pub fn origin_matches(&self, presented: &Option<RequestBindingId>, req: &AuthRequest) -> bool {
+        // session/request/same-browser: 操作は、リクエストの開始時に発行した Cookie の値を示すブラウザからだけ受け付ける
+        *presented == Some(req.binding.clone())
     }
 
-    /// 操作を受け付けられるか判定する。開始元のブラウザで、操作待ちで、次に必要な操作と一致するときだけ受け付ける
+    /// 操作を受け付けられるか判定する。リクエストの Cookie の値が一致し、操作待ちで、次に必要な操作と一致するときだけ受け付ける
     #[doc(alias = "acceptOperation")]
     pub fn accept_operation(
         &self,
         req: &AuthRequest,
-        actor: &BrowserId,
+        presented: &Option<RequestBindingId>,
         ctx: &Context,
         now: Int,
         operation: Operation,
     ) -> Result<PendingState, Refusal> {
-        if !self.origin_matches(actor, req) {
+        if !self.origin_matches(presented, req) {
             return Err(Refusal::WrongBrowser);
         }
         // session/operation/pending-only: 操作は、操作待ちのリクエストだけが受け付ける
@@ -2774,15 +2853,15 @@ impl<E: Externs> Rules<E> {
     pub fn select_account(
         &self,
         req: &AuthRequest,
-        actor: &BrowserId,
+        presented: &Option<RequestBindingId>,
         account: &AccountId,
         ctx: &Context,
         now: Int,
     ) -> Result<Advance, Refusal> {
-        match self.accept_operation(req, actor, ctx, now, Operation::SelectAccount) {
+        match self.accept_operation(req, presented, ctx, now, Operation::SelectAccount) {
             Err(refusal) => Err(refusal),
             Ok(pending) => {
-                // session/select-account/logged-in: 選択できるのは、開始元のブラウザにログイン済みのアカウントだけである
+                // session/select-account/logged-in: 選択できるのは、操作したブラウザにログイン済みのアカウントだけである
                 if ctx.session.contains_key(account) {
                     Ok(self.settle(
                         req,
@@ -2803,12 +2882,12 @@ impl<E: Externs> Rules<E> {
     pub fn login_account(
         &self,
         req: &AuthRequest,
-        actor: &BrowserId,
+        presented: &Option<RequestBindingId>,
         account: &AccountId,
         ctx: &Context,
         now: Int,
     ) -> Result<Advance, Refusal> {
-        match self.accept_operation(req, actor, ctx, now, Operation::Login) {
+        match self.accept_operation(req, presented, ctx, now, Operation::Login) {
             Err(refusal) => Err(refusal),
             Ok(pending) => {
                 // session/login/known-account: 登録済みのアカウントだけが認証できる
@@ -2870,12 +2949,12 @@ impl<E: Externs> Rules<E> {
     pub fn give_consent(
         &self,
         req: &AuthRequest,
-        actor: &BrowserId,
+        presented: &Option<RequestBindingId>,
         account: &AccountId,
         ctx: &Context,
         now: Int,
     ) -> Result<Advance, Refusal> {
-        match self.accept_operation(req, actor, ctx, now, Operation::Consent) {
+        match self.accept_operation(req, presented, ctx, now, Operation::Consent) {
             Err(refusal) => Err(refusal),
             Ok(pending) => {
                 // session/consent/target-required: 対象アカウントが決まらないうちは、同意を受け付けない
@@ -2913,12 +2992,12 @@ impl<E: Externs> Rules<E> {
     pub fn register_account(
         &self,
         req: &AuthRequest,
-        actor: &BrowserId,
+        presented: &Option<RequestBindingId>,
         account: &AccountId,
         ctx: &Context,
         now: Int,
     ) -> Result<Advance, Refusal> {
-        match self.accept_operation(req, actor, ctx, now, Operation::Create) {
+        match self.accept_operation(req, presented, ctx, now, Operation::Create) {
             Err(refusal) => Err(refusal),
             Ok(pending) => {
                 // session/registration/new-account: 登録済みのアカウントは再登録しない
@@ -2943,8 +3022,12 @@ impl<E: Externs> Rules<E> {
 
     /// 利用者が操作を取り消す。access_denied で失敗にする
     #[doc(alias = "cancelRequest")]
-    pub fn cancel_request(&self, req: &AuthRequest, actor: &BrowserId) -> Result<AuthRequest, Refusal> {
-        if !self.origin_matches(actor, req) {
+    pub fn cancel_request(
+        &self,
+        req: &AuthRequest,
+        presented: &Option<RequestBindingId>,
+    ) -> Result<AuthRequest, Refusal> {
+        if !self.origin_matches(presented, req) {
             return Err(Refusal::WrongBrowser);
         }
         // session/cancel/pending-only: 取り消せるのは、操作待ちのリクエストだけである
@@ -2966,12 +3049,12 @@ impl<E: Externs> Rules<E> {
     pub fn complete_request(
         &self,
         req: &AuthRequest,
-        actor: &BrowserId,
+        presented: &Option<RequestBindingId>,
         ctx: &Context,
         now: Int,
         code_id: &CodeId,
     ) -> Result<Started, Refusal> {
-        if !self.origin_matches(actor, req) {
+        if !self.origin_matches(presented, req) {
             return Err(Refusal::WrongBrowser);
         }
         // session/complete/pending-only: 発行を完了できるのは、操作待ちのリクエストだけである
@@ -3527,13 +3610,13 @@ impl<E: Externs> Rules<E> {
         }
     }
 
-    /// 認可リクエストの状態と、操作したブラウザから、ブラウザに返す応答を決める。request には、識別子に対応するリクエストが無ければ None を渡す。issued には、この操作で発行した認可コードを渡し、refusal には、この操作を拒否した理由を渡す
+    /// 認可リクエストの状態と、操作したブラウザから、ブラウザに返す応答を決める。request には、識別子に対応するリクエストが無ければ None を渡す。presented には、ブラウザが送ったリクエストの Cookie の値のダイジェストを渡し、Cookie が無ければ None を渡す。issued には、この操作で発行した認可コードを渡し、refusal には、この操作を拒否した理由を渡す
     #[doc(alias = "authorizationResponse")]
     pub fn authorization_response(&self, input: &AuthorizationResponseInput) -> AuthorizationResponse {
         match &input.request {
             Some(req) => {
-                // session/response/same-browser: リクエストの状態に応じた応答は、開始元のブラウザにだけ返し、ほかのブラウザには固定の画面を返す
-                if self.origin_matches(&input.actor, req) {
+                // session/response/same-browser: リクエストの状態に応じた応答は、開始時に発行した Cookie の値を示すブラウザにだけ返し、ほかのブラウザには固定の画面を返す
+                if self.origin_matches(&input.presented, req) {
                     // session/http/authorization-response: 操作待ちなら次の手順を求め、コードを発行したか失敗したら、その結果をブラウザに返す
                     match &req.state {
                         RequestState::Pending(pending) => {
@@ -3576,6 +3659,56 @@ impl<E: Externs> Rules<E> {
         }
     }
 
+    /// 認可リクエストの開始の応答に含める、リクエストの Cookie の値を決める。リクエストが操作待ちで、値のダイジェストが記録した値と一致すれば、開始を呼び直したときも値を返す
+    #[doc(alias = "requestCookieOf")]
+    pub fn request_cookie_of(&self, request: &Option<AuthRequest>, secret: &RequestSecret) -> Option<RequestSecret> {
+        match request {
+            Some(req) => {
+                // session/response/request-cookie-pending: リクエストの Cookie の値は、開始したリクエストが操作待ちのときだけ返す
+                if (match &req.state {
+                    RequestState::Pending(_) => true,
+                    RequestState::Issued(_) => false,
+                    RequestState::Failed(_) => false,
+                })
+                    // session/response/request-cookie-match: リクエストの Cookie の値は、そのダイジェストがリクエストに記録した値と一致するときだけ返す
+                    && self.origin_matches(&Some(self.request_binding_of(secret)), req)
+                {
+                    Some(secret.clone())
+                } else {
+                    None
+                }
+            }
+            None => {
+                // session/response/no-request-cookie-without-request: リクエストが無ければ、リクエストの Cookie の値を返さない
+                None
+            }
+        }
+    }
+
+    /// 認可リクエストの開始の応答を決める。secret には、この開始のために作ったリクエストの Cookie の値を渡し、開始を呼び直すときは同じ値を渡す。requestCookie が Some のときだけ、組み込むアプリケーションはその値を Cookie に保存させる
+    #[doc(alias = "startResponse")]
+    pub fn start_response(
+        &self,
+        request: &Option<AuthRequest>,
+        secret: &RequestSecret,
+        context: &Context,
+        now: Int,
+        issued: &Option<AuthorizationCode>,
+        refusal: Option<Refusal>,
+    ) -> StartResponse {
+        StartResponse {
+            page: self.authorization_response(&AuthorizationResponseInput {
+                request: request.clone(),
+                presented: Some(self.request_binding_of(secret)),
+                context: context.clone(),
+                now,
+                issued: issued.clone(),
+                refusal,
+            }),
+            request_cookie: self.request_cookie_of(request, secret),
+        }
+    }
+
     /// startRequestAction の後の状態で、ブラウザに返す応答を決める
     #[doc(alias = "startRequestActionResponse")]
     pub fn start_request_action_response(
@@ -3584,15 +3717,11 @@ impl<E: Externs> Rules<E> {
         params: &StartRequestActionInput,
         refusal: Option<Refusal>,
         applied: bool,
-    ) -> AuthorizationResponse {
-        self.authorization_response(&AuthorizationResponseInput {
-            request: if state.requests.contains_key(&params.rid) {
-                Some(state.requests[&params.rid].clone())
-            } else {
-                None
-            },
-            actor: params.browser.clone(),
-            context: Context {
+    ) -> StartResponse {
+        self.start_response(
+            &(if state.requests.contains_key(&params.rid) { Some(state.requests[&params.rid].clone()) } else { None }),
+            &params.request_secret,
+            &Context {
                 accounts: state.accounts.clone(),
                 session: if state.sessions.contains_key(&params.browser) {
                     state.sessions[&params.browser].clone()
@@ -3601,10 +3730,10 @@ impl<E: Externs> Rules<E> {
                 },
                 consents: state.consents.clone(),
             },
-            now: state.clock,
-            issued: if applied { Some(params.authorization_code.clone()) } else { None },
+            state.clock,
+            &(if applied { Some(params.authorization_code.clone()) } else { None }),
             refusal,
-        })
+        )
     }
 
     /// 利用者のブラウザが認可リクエストを開始する。不正な client_id、redirect_uri、prompt を含む
@@ -3620,6 +3749,7 @@ impl<E: Externs> Rules<E> {
             );
         }
         let code_id = self.code_id_of(&params.authorization_code);
+        let request_binding = self.request_binding_of(&params.request_secret);
         let ctx = Context {
             accounts: state.accounts.clone(),
             session: if state.sessions.contains_key(&params.browser) {
@@ -3645,7 +3775,7 @@ impl<E: Externs> Rules<E> {
             request_object: params.request_object,
             malformed: params.malformed,
         };
-        let started = self.start_request(&submitted, &ctx, state.clock, &code_id, &state.settings);
+        let started = self.start_request(&submitted, &ctx, state.clock, &code_id, &request_binding, &state.settings);
         match started.code {
             Some(code) => {
                 if state.codes.contains_key(&code_id) {
@@ -3689,7 +3819,7 @@ impl<E: Externs> Rules<E> {
             } else {
                 None
             },
-            actor: params.actor.clone(),
+            presented: params.presented.clone(),
             context: Context {
                 accounts: state.accounts.clone(),
                 session: if state.sessions.contains_key(&params.actor) {
@@ -3705,7 +3835,7 @@ impl<E: Externs> Rules<E> {
         })
     }
 
-    /// ブラウザがログイン済みのアカウントを選択する。開始元と異なるブラウザの操作を含む
+    /// ブラウザがログイン済みのアカウントを選択する。開始時と異なるブラウザの操作を含む
     #[doc(alias = "selectAccountAction")]
     pub fn select_account_action(
         &self,
@@ -3727,7 +3857,7 @@ impl<E: Externs> Rules<E> {
             },
             consents: state.consents.clone(),
         };
-        match self.select_account(req, &params.actor, &params.account, &ctx, state.clock) {
+        match self.select_account(req, &params.presented, &params.account, &ctx, state.clock) {
             Ok(advance) => {
                 let next_state = SessionState {
                     requests: state.requests.put(params.rid.clone(), advance.request),
@@ -3763,7 +3893,7 @@ impl<E: Externs> Rules<E> {
             } else {
                 None
             },
-            actor: params.actor.clone(),
+            presented: params.presented.clone(),
             context: Context {
                 accounts: state.accounts.clone(),
                 session: if state.sessions.contains_key(&params.actor) {
@@ -3795,7 +3925,7 @@ impl<E: Externs> Rules<E> {
             },
             consents: state.consents.clone(),
         };
-        match self.login_account(req, &params.actor, &params.account, &ctx, state.clock) {
+        match self.login_account(req, &params.presented, &params.account, &ctx, state.clock) {
             Ok(advance) => {
                 let next_state = SessionState {
                     requests: state.requests.put(params.rid.clone(), advance.request),
@@ -3831,7 +3961,7 @@ impl<E: Externs> Rules<E> {
             } else {
                 None
             },
-            actor: params.actor.clone(),
+            presented: params.presented.clone(),
             context: Context {
                 accounts: state.accounts.clone(),
                 session: if state.sessions.contains_key(&params.actor) {
@@ -3863,7 +3993,7 @@ impl<E: Externs> Rules<E> {
             },
             consents: state.consents.clone(),
         };
-        match self.give_consent(req, &params.actor, &params.account, &ctx, state.clock) {
+        match self.give_consent(req, &params.presented, &params.account, &ctx, state.clock) {
             Ok(advance) => {
                 let next_state = SessionState {
                     requests: state.requests.put(params.rid.clone(), advance.request),
@@ -3899,7 +4029,7 @@ impl<E: Externs> Rules<E> {
             } else {
                 None
             },
-            actor: params.actor.clone(),
+            presented: params.presented.clone(),
             context: Context {
                 accounts: state.accounts.clone(),
                 session: if state.sessions.contains_key(&params.actor) {
@@ -3931,7 +4061,7 @@ impl<E: Externs> Rules<E> {
             },
             consents: state.consents.clone(),
         };
-        match self.register_account(req, &params.actor, &params.account, &ctx, state.clock) {
+        match self.register_account(req, &params.presented, &params.account, &ctx, state.clock) {
             Ok(advance) => {
                 let next_state = SessionState {
                     requests: state.requests.put(params.rid.clone(), advance.request),
@@ -3967,7 +4097,7 @@ impl<E: Externs> Rules<E> {
             } else {
                 None
             },
-            actor: params.actor.clone(),
+            presented: params.presented.clone(),
             context: Context {
                 accounts: state.accounts.clone(),
                 session: if state.sessions.contains_key(&params.actor) {
@@ -3990,7 +4120,7 @@ impl<E: Externs> Rules<E> {
             return CancelActionOutcome::NotApplicable(self.cancel_action_response(state, params, None, false));
         }
         let req = &state.requests[&params.rid];
-        match self.cancel_request(req, &params.actor) {
+        match self.cancel_request(req, &params.presented) {
             Ok(cancelled) => {
                 let next_state =
                     SessionState { requests: state.requests.put(params.rid.clone(), cancelled), ..state.clone() };
@@ -4021,7 +4151,7 @@ impl<E: Externs> Rules<E> {
             } else {
                 None
             },
-            actor: params.actor.clone(),
+            presented: params.presented.clone(),
             context: Context {
                 accounts: state.accounts.clone(),
                 session: if state.sessions.contains_key(&params.actor) {
@@ -4037,7 +4167,7 @@ impl<E: Externs> Rules<E> {
         })
     }
 
-    /// ブラウザが、必要な操作が済んだリクエストのコードの発行を完了する。開始元と異なるブラウザの操作を含む
+    /// ブラウザが、必要な操作が済んだリクエストのコードの発行を完了する。開始時と異なるブラウザの操作を含む
     #[doc(alias = "completeAction")]
     pub fn complete_action(&self, state: &SessionState, params: &CompleteActionInput) -> CompleteActionOutcome {
         if !state.requests.contains_key(&params.rid) {
@@ -4054,7 +4184,7 @@ impl<E: Externs> Rules<E> {
             },
             consents: state.consents.clone(),
         };
-        match self.complete_request(req, &params.actor, &ctx, state.clock, &code_id) {
+        match self.complete_request(req, &params.presented, &ctx, state.clock, &code_id) {
             Ok(completed) => match completed.code {
                 Some(code) => {
                     if state.codes.contains_key(&code_id) {

@@ -6,7 +6,7 @@ import saniwa.runtime.Option;
 import saniwa.runtime.ValueSet;
 
 public record AuthRequest(
-  BrowserId browser,
+  RequestBindingId binding,
   ClientId client,
   RedirectUri redirectUri,
   ValueSet<ScopeToken> scopes,
@@ -19,7 +19,7 @@ public record AuthRequest(
   RequestState state
 ) {
   public AuthRequest {
-    Objects.requireNonNull(browser, "browser");
+    Objects.requireNonNull(binding, "binding");
     Objects.requireNonNull(client, "client");
     Objects.requireNonNull(redirectUri, "redirectUri");
     Objects.requireNonNull(scopes, "scopes");
@@ -32,9 +32,9 @@ public record AuthRequest(
     Objects.requireNonNull(state, "state");
   }
 
-  public AuthRequest withBrowser(BrowserId browser) {
+  public AuthRequest withBinding(RequestBindingId binding) {
     return new AuthRequest(
-      browser,
+      binding,
       client,
       redirectUri,
       scopes,
@@ -50,7 +50,7 @@ public record AuthRequest(
 
   public AuthRequest withClient(ClientId client) {
     return new AuthRequest(
-      browser,
+      binding,
       client,
       redirectUri,
       scopes,
@@ -66,7 +66,7 @@ public record AuthRequest(
 
   public AuthRequest withRedirectUri(RedirectUri redirectUri) {
     return new AuthRequest(
-      browser,
+      binding,
       client,
       redirectUri,
       scopes,
@@ -82,7 +82,7 @@ public record AuthRequest(
 
   public AuthRequest withScopes(ValueSet<ScopeToken> scopes) {
     return new AuthRequest(
-      browser,
+      binding,
       client,
       redirectUri,
       scopes,
@@ -98,7 +98,7 @@ public record AuthRequest(
 
   public AuthRequest withPrompts(ValueSet<Prompt> prompts) {
     return new AuthRequest(
-      browser,
+      binding,
       client,
       redirectUri,
       scopes,
@@ -114,7 +114,7 @@ public record AuthRequest(
 
   public AuthRequest withMaxAge(Option<Duration> maxAge) {
     return new AuthRequest(
-      browser,
+      binding,
       client,
       redirectUri,
       scopes,
@@ -130,7 +130,7 @@ public record AuthRequest(
 
   public AuthRequest withIdTokenHint(Option<AccountId> idTokenHint) {
     return new AuthRequest(
-      browser,
+      binding,
       client,
       redirectUri,
       scopes,
@@ -146,7 +146,7 @@ public record AuthRequest(
 
   public AuthRequest withCodeChallenge(Option<CodeChallenge> codeChallenge) {
     return new AuthRequest(
-      browser,
+      binding,
       client,
       redirectUri,
       scopes,
@@ -162,7 +162,7 @@ public record AuthRequest(
 
   public AuthRequest withNonce(Option<Nonce> nonce) {
     return new AuthRequest(
-      browser,
+      binding,
       client,
       redirectUri,
       scopes,
@@ -178,7 +178,7 @@ public record AuthRequest(
 
   public AuthRequest withClientState(Option<ClientState> clientState) {
     return new AuthRequest(
-      browser,
+      binding,
       client,
       redirectUri,
       scopes,
@@ -194,7 +194,7 @@ public record AuthRequest(
 
   public AuthRequest withState(RequestState state) {
     return new AuthRequest(
-      browser,
+      binding,
       client,
       redirectUri,
       scopes,

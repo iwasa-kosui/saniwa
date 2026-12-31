@@ -96,6 +96,11 @@ func (Externs) DigestBrowser(text session.BrowserSecret) session.BrowserId {
 	return value.Must(session.ParseBrowserId(std.Digest(text.Reveal())))
 }
 
+// DigestRequest: 認可リクエストごとの Cookie の値のダイジェストを計算する
+func (Externs) DigestRequest(text session.RequestSecret) session.RequestBindingId {
+	return value.Must(session.ParseRequestBindingId(std.Digest(text.Reveal())))
+}
+
 // DigestClientSecret: client_secret のダイジェストを計算する
 func (Externs) DigestClientSecret(text session.ClientSecret) session.SecretDigest {
 	return value.Must(session.ParseSecretDigest(std.Digest(text.Reveal())))

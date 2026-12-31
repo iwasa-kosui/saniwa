@@ -27,6 +27,8 @@ type Externs interface {
 	DigestToken(text AccessToken) TokenId
 	// DigestBrowser: ブラウザを識別する Cookie の値のダイジェストを計算する (std.digest)
 	DigestBrowser(text BrowserSecret) BrowserId
+	// DigestRequest: 認可リクエストごとの Cookie の値のダイジェストを計算する (std.digest)
+	DigestRequest(text RequestSecret) RequestBindingId
 	// DigestClientSecret: client_secret のダイジェストを計算する (std.digest)
 	DigestClientSecret(text ClientSecret) SecretDigest
 }
@@ -170,6 +172,11 @@ func (p *Provider) TokenIdOf(token AccessToken) TokenId {
 // BrowserIdOf: Cookie の値から、ブラウザの識別子を求める
 func (p *Provider) BrowserIdOf(secret BrowserSecret) BrowserId {
 	return p.externs.DigestBrowser(secret)
+}
+
+// RequestBindingOf: 認可リクエストごとの Cookie の値から、照合に使う識別子を求める
+func (p *Provider) RequestBindingOf(secret RequestSecret) RequestBindingId {
+	return p.externs.DigestRequest(secret)
 }
 
 // SecretDigestOf: client_secret から、登録に使うダイジェストを求める
@@ -762,7 +769,7 @@ func (p *Provider) PromptedLogin(prompts value.Set[Prompt], done value.Set[Opera
 	return prompts.Has(PromptLogin) && !done.Has(OperationLogin)
 }
 
-// SessionMissing: 対象アカウントが開始元のブラウザにログインしていないか判定する
+// SessionMissing: 対象アカウントが操作したブラウザにログインしていないか判定する
 func (p *Provider) SessionMissing(target value.Option[AccountId], loggedIn value.Set[AccountId]) bool {
 	if account, ok := target.Get(); ok {
 		// session/authentication/target-not-logged-in: 対象アカウントがログインしていなければ、認証を試みる
@@ -824,6 +831,24 @@ func (p *Provider) AuthStale(
 	return false
 }
 
+// RequestLoginOutdated: ブラウザのログインの認証時刻が、このリクエスト内の認証の時刻より前か判定する
+func (p *Provider) RequestLoginOutdated(
+	authenticated value.Option[Authentication],
+	target value.Option[AccountId],
+	session value.Map[AccountId, value.Int],
+) bool {
+	if record, ok := authenticated.Get(); ok {
+		// session/login/request-record-of-target: このリクエスト内の認証の記録が対象アカウントのもので、ブラウザがそのアカウントにログインしている
+		if value.Equal(target, value.Some(record.Account)) && session.Has(record.Account) {
+			// session/login/older-than-request: ブラウザのログインの認証時刻が、このリクエスト内の認証の時刻より前なら、認証を求める
+			return session.Get(record.Account).Less(record.At)
+		}
+		return false
+	}
+	// session/login/no-request-record-not-outdated: リクエスト内の認証の記録が無ければ、ログインが古いとしない
+	return false
+}
+
 // NeedsLogin: 認証が必要か判定する
 func (p *Provider) NeedsLogin(
 	prompts value.Set[Prompt],
@@ -835,7 +860,8 @@ func (p *Provider) NeedsLogin(
 ) bool {
 	return p.PromptedLogin(prompts, pending.Done) ||
 		p.SessionMissing(target, session.Keys()) ||
-		p.AuthStale(target, session, maxAge, now, pending.Authenticated)
+		p.AuthStale(target, session, maxAge, now, pending.Authenticated) ||
+		p.RequestLoginOutdated(pending.Authenticated, target, session)
 }
 
 // ConsentPrompted: prompt=consent のリクエスト内の同意が未実施か判定する
@@ -966,13 +992,14 @@ func (p *Provider) StartRequest(
 	ctx Context,
 	now value.Int,
 	codeId CodeId,
+	binding RequestBindingId,
 	settings OpSettings,
 ) Started {
 	if reason, ok := p.CheckDestination(params.Client, params.RedirectUri).Get(); ok {
 		// session/start/destination-rejected: 宛先が不正なリクエストは、リダイレクトを伴わない失敗にする
 		return Started{
 			Request: AuthRequest{
-				Browser:       params.Browser,
+				Binding:       binding,
 				Client:        params.Client,
 				RedirectUri:   params.RedirectUri,
 				Scopes:        p.RequestedScopes(params.Scope),
@@ -991,7 +1018,7 @@ func (p *Provider) StartRequest(
 		// session/start/parameter-rejected: 宛先が正しく、ほかのパラメーターを受け付けられなければ、そのエラーをリダイレクトで返す失敗にする
 		return Started{
 			Request: AuthRequest{
-				Browser:       params.Browser,
+				Binding:       binding,
 				Client:        params.Client,
 				RedirectUri:   params.RedirectUri,
 				Scopes:        p.RequestedScopes(params.Scope),
@@ -1011,7 +1038,7 @@ func (p *Provider) StartRequest(
 		// session/start/prompt-rejected: prompt を分解できなければ、invalid_request の失敗にする
 		return Started{
 			Request: AuthRequest{
-				Browser:       params.Browser,
+				Binding:       binding,
 				Client:        params.Client,
 				RedirectUri:   params.RedirectUri,
 				Scopes:        p.RequestedScopes(params.Scope),
@@ -1029,7 +1056,7 @@ func (p *Provider) StartRequest(
 	if p.HasPromptConflict(prompts) {
 		return Started{
 			Request: AuthRequest{
-				Browser:       params.Browser,
+				Binding:       binding,
 				Client:        params.Client,
 				RedirectUri:   params.RedirectUri,
 				Scopes:        p.RequestedScopes(params.Scope),
@@ -1049,7 +1076,7 @@ func (p *Provider) StartRequest(
 		p.PkceRequired(settings, p.config.RegisteredClients.Get(params.Client).Authentication) {
 		return Started{
 			Request: AuthRequest{
-				Browser:       params.Browser,
+				Binding:       binding,
 				Client:        params.Client,
 				RedirectUri:   params.RedirectUri,
 				Scopes:        p.RequestedScopes(params.Scope),
@@ -1065,7 +1092,7 @@ func (p *Provider) StartRequest(
 		}
 	}
 	base := AuthRequest{
-		Browser:       params.Browser,
+		Binding:       binding,
 		Client:        params.Client,
 		RedirectUri:   params.RedirectUri,
 		Scopes:        p.RequestedScopes(params.Scope),
@@ -1093,21 +1120,21 @@ func (p *Provider) StartRequest(
 	}
 }
 
-// OriginMatches: 操作したブラウザがリクエストを開始したブラウザか判定する
-func (p *Provider) OriginMatches(actor BrowserId, req AuthRequest) bool {
-	// session/request/same-browser: 操作は、リクエストを開始したブラウザからだけ受け付ける
-	return value.Equal(actor, req.Browser)
+// OriginMatches: 提示した値が、リクエストの開始時に発行した Cookie のダイジェストと一致するか判定する
+func (p *Provider) OriginMatches(presented value.Option[RequestBindingId], req AuthRequest) bool {
+	// session/request/same-browser: 操作は、リクエストの開始時に発行した Cookie の値を示すブラウザからだけ受け付ける
+	return value.Equal(presented, value.Some(req.Binding))
 }
 
-// AcceptOperation: 操作を受け付けられるか判定する。開始元のブラウザで、操作待ちで、次に必要な操作と一致するときだけ受け付ける
+// AcceptOperation: 操作を受け付けられるか判定する。リクエストの Cookie の値が一致し、操作待ちで、次に必要な操作と一致するときだけ受け付ける
 func (p *Provider) AcceptOperation(
 	req AuthRequest,
-	actor BrowserId,
+	presented value.Option[RequestBindingId],
 	ctx Context,
 	now value.Int,
 	operation Operation,
 ) value.Result[PendingState, Refusal] {
-	if !p.OriginMatches(actor, req) {
+	if !p.OriginMatches(presented, req) {
 		return value.Err[PendingState](RefusalWrongBrowser)
 	}
 	// session/operation/pending-only: 操作は、操作待ちのリクエストだけが受け付ける
@@ -1176,16 +1203,16 @@ func (p *Provider) AuthenticationFor(
 // SelectAccount: ログイン済みのアカウントを選択する。別のアカウントを選び直したら、以前の認証の記録を残さない
 func (p *Provider) SelectAccount(
 	req AuthRequest,
-	actor BrowserId,
+	presented value.Option[RequestBindingId],
 	account AccountId,
 	ctx Context,
 	now value.Int,
 ) value.Result[Advance, Refusal] {
-	pending, refusal, ok := p.AcceptOperation(req, actor, ctx, now, OperationSelectAccount).Get()
+	pending, refusal, ok := p.AcceptOperation(req, presented, ctx, now, OperationSelectAccount).Get()
 	if !ok {
 		return value.Err[Advance](refusal)
 	}
-	// session/select-account/logged-in: 選択できるのは、開始元のブラウザにログイン済みのアカウントだけである
+	// session/select-account/logged-in: 選択できるのは、操作したブラウザにログイン済みのアカウントだけである
 	if ctx.Session.Has(account) {
 		return value.Ok[Refusal](
 			p.Settle(
@@ -1203,12 +1230,12 @@ func (p *Provider) SelectAccount(
 // LoginAccount: リクエスト内で再認証する。選択済みのアカウントがあればそのアカウントだけが認証できる。認証したアカウントと時刻を記録する
 func (p *Provider) LoginAccount(
 	req AuthRequest,
-	actor BrowserId,
+	presented value.Option[RequestBindingId],
 	account AccountId,
 	ctx Context,
 	now value.Int,
 ) value.Result[Advance, Refusal] {
-	pending, refusal, ok := p.AcceptOperation(req, actor, ctx, now, OperationLogin).Get()
+	pending, refusal, ok := p.AcceptOperation(req, presented, ctx, now, OperationLogin).Get()
 	if !ok {
 		return value.Err[Advance](refusal)
 	}
@@ -1258,12 +1285,12 @@ func (p *Provider) LoginAccount(
 // GiveConsent: 対象アカウントが、クライアントが求めた scope のすべてに、このリクエスト内で同意する。account には、同意画面に表示したアカウントを渡す
 func (p *Provider) GiveConsent(
 	req AuthRequest,
-	actor BrowserId,
+	presented value.Option[RequestBindingId],
 	account AccountId,
 	ctx Context,
 	now value.Int,
 ) value.Result[Advance, Refusal] {
-	pending, refusal, ok := p.AcceptOperation(req, actor, ctx, now, OperationConsent).Get()
+	pending, refusal, ok := p.AcceptOperation(req, presented, ctx, now, OperationConsent).Get()
 	if !ok {
 		return value.Err[Advance](refusal)
 	}
@@ -1295,12 +1322,12 @@ func (p *Provider) GiveConsent(
 // RegisterAccount: アカウントを新規登録し、そのアカウントでログインした状態にする。登録は認証を兼ね、ログインと同じ認証の記録を残す
 func (p *Provider) RegisterAccount(
 	req AuthRequest,
-	actor BrowserId,
+	presented value.Option[RequestBindingId],
 	account AccountId,
 	ctx Context,
 	now value.Int,
 ) value.Result[Advance, Refusal] {
-	pending, refusal, ok := p.AcceptOperation(req, actor, ctx, now, OperationCreate).Get()
+	pending, refusal, ok := p.AcceptOperation(req, presented, ctx, now, OperationCreate).Get()
 	if !ok {
 		return value.Err[Advance](refusal)
 	}
@@ -1320,8 +1347,11 @@ func (p *Provider) RegisterAccount(
 }
 
 // CancelRequest: 利用者が操作を取り消す。access_denied で失敗にする
-func (p *Provider) CancelRequest(req AuthRequest, actor BrowserId) value.Result[AuthRequest, Refusal] {
-	if !p.OriginMatches(actor, req) {
+func (p *Provider) CancelRequest(
+	req AuthRequest,
+	presented value.Option[RequestBindingId],
+) value.Result[AuthRequest, Refusal] {
+	if !p.OriginMatches(presented, req) {
 		return value.Err[AuthRequest](RefusalWrongBrowser)
 	}
 	// session/cancel/pending-only: 取り消せるのは、操作待ちのリクエストだけである
@@ -1341,12 +1371,12 @@ func (p *Provider) CancelRequest(req AuthRequest, actor BrowserId) value.Result[
 // CompleteRequest: 必要な操作が済んだリクエストにコードを発行する。ログアウトや認証の期限切れで操作が必要ならコードを発行しない
 func (p *Provider) CompleteRequest(
 	req AuthRequest,
-	actor BrowserId,
+	presented value.Option[RequestBindingId],
 	ctx Context,
 	now value.Int,
 	codeId CodeId,
 ) value.Result[Started, Refusal] {
-	if !p.OriginMatches(actor, req) {
+	if !p.OriginMatches(presented, req) {
 		return value.Err[Started](RefusalWrongBrowser)
 	}
 	// session/complete/pending-only: 発行を完了できるのは、操作待ちのリクエストだけである
@@ -1900,11 +1930,11 @@ func (p *Provider) FailureResponse(req AuthRequest, failure Failure) Authorizati
 	}
 }
 
-// AuthorizationResponse: 認可リクエストの状態と、操作したブラウザから、ブラウザに返す応答を決める。request には、識別子に対応するリクエストが無ければ None を渡す。issued には、この操作で発行した認可コードを渡し、refusal には、この操作を拒否した理由を渡す
+// AuthorizationResponse: 認可リクエストの状態と、操作したブラウザから、ブラウザに返す応答を決める。request には、識別子に対応するリクエストが無ければ None を渡す。presented には、ブラウザが送ったリクエストの Cookie の値のダイジェストを渡し、Cookie が無ければ None を渡す。issued には、この操作で発行した認可コードを渡し、refusal には、この操作を拒否した理由を渡す
 func (p *Provider) AuthorizationResponse(input AuthorizationResponseInput) AuthorizationResponse {
 	if req, ok := input.Request.Get(); ok {
-		// session/response/same-browser: リクエストの状態に応じた応答は、開始元のブラウザにだけ返し、ほかのブラウザには固定の画面を返す
-		if p.OriginMatches(input.Actor, req) {
+		// session/response/same-browser: リクエストの状態に応じた応答は、開始時に発行した Cookie の値を示すブラウザにだけ返し、ほかのブラウザには固定の画面を返す
+		if p.OriginMatches(input.Presented, req) {
 			// session/http/authorization-response: 操作待ちなら次の手順を求め、コードを発行したか失敗したら、その結果をブラウザに返す
 			switch state := req.State.(type) {
 			case RequestStatePending:
@@ -1949,41 +1979,90 @@ func (p *Provider) AuthorizationResponse(input AuthorizationResponseInput) Autho
 	return AuthorizationResponseShowError{p.ErrorPage(PageReasonUnknownRequest)}
 }
 
+// RequestCookieOf: 認可リクエストの開始の応答に含める、リクエストの Cookie の値を決める。リクエストが操作待ちで、値のダイジェストが記録した値と一致すれば、開始を呼び直したときも値を返す
+func (p *Provider) RequestCookieOf(
+	request value.Option[AuthRequest],
+	secret RequestSecret,
+) value.Option[RequestSecret] {
+	if req, ok := request.Get(); ok {
+		if /* session/response/request-cookie-pending */ func() bool {
+			switch state := req.State.(type) {
+			case RequestStatePending:
+				return true
+			case RequestStateIssued:
+				return false
+			case RequestStateFailed:
+				return false
+			default:
+				panic(value.Unexpected(state))
+			}
+		}() &&
+			/* session/response/request-cookie-match */ p.OriginMatches(value.Some(p.RequestBindingOf(secret)), req) {
+			return value.Some(secret)
+		}
+		return value.None[RequestSecret]()
+	}
+	// session/response/no-request-cookie-without-request: リクエストが無ければ、リクエストの Cookie の値を返さない
+	return value.None[RequestSecret]()
+}
+
+// StartResponse: 認可リクエストの開始の応答を決める。secret には、この開始のために作ったリクエストの Cookie の値を渡し、開始を呼び直すときは同じ値を渡す。requestCookie が Some のときだけ、組み込むアプリケーションはその値を Cookie に保存させる
+func (p *Provider) StartResponse(
+	request value.Option[AuthRequest],
+	secret RequestSecret,
+	context2 Context,
+	now value.Int,
+	issued value.Option[AuthorizationCode],
+	refusal value.Option[Refusal],
+) StartResponse {
+	return StartResponse{
+		Page: p.AuthorizationResponse(
+			AuthorizationResponseInput{
+				Request:   request,
+				Presented: value.Some(p.RequestBindingOf(secret)),
+				Context:   context2,
+				Now:       now,
+				Issued:    issued,
+				Refusal:   refusal,
+			},
+		),
+		RequestCookie: p.RequestCookieOf(request, secret),
+	}
+}
+
 // StartRequestActionResponse: startRequestAction の後の状態で、ブラウザに返す応答を決める
 func (p *Provider) StartRequestActionResponse(
 	state SessionState,
 	params StartRequestActionInput,
 	refusal value.Option[Refusal],
 	applied bool,
-) AuthorizationResponse {
-	return p.AuthorizationResponse(
-		AuthorizationResponseInput{
-			Request: func() value.Option[AuthRequest] {
-				if state.Requests.Has(params.Rid) {
-					return value.Some(state.Requests.Get(params.Rid))
+) StartResponse {
+	return p.StartResponse(
+		func() value.Option[AuthRequest] {
+			if state.Requests.Has(params.Rid) {
+				return value.Some(state.Requests.Get(params.Rid))
+			}
+			return value.None[AuthRequest]()
+		}(),
+		params.RequestSecret,
+		Context{
+			Accounts: state.Accounts,
+			Session: func() value.Map[AccountId, value.Int] {
+				if state.Sessions.Has(params.Browser) {
+					return state.Sessions.Get(params.Browser)
 				}
-				return value.None[AuthRequest]()
+				return value.MapOf[AccountId, value.Int]()
 			}(),
-			Actor: params.Browser,
-			Context: Context{
-				Accounts: state.Accounts,
-				Session: func() value.Map[AccountId, value.Int] {
-					if state.Sessions.Has(params.Browser) {
-						return state.Sessions.Get(params.Browser)
-					}
-					return value.MapOf[AccountId, value.Int]()
-				}(),
-				Consents: state.Consents,
-			},
-			Now: state.Clock,
-			Issued: func() value.Option[AuthorizationCode] {
-				if applied {
-					return value.Some(params.AuthorizationCode)
-				}
-				return value.None[AuthorizationCode]()
-			}(),
-			Refusal: refusal,
+			Consents: state.Consents,
 		},
+		state.Clock,
+		func() value.Option[AuthorizationCode] {
+			if applied {
+				return value.Some(params.AuthorizationCode)
+			}
+			return value.None[AuthorizationCode]()
+		}(),
+		refusal,
 	)
 }
 
@@ -1996,6 +2075,7 @@ func (p *Provider) StartRequestAction(state SessionState, params StartRequestAct
 		}
 	}
 	codeId := p.CodeIdOf(params.AuthorizationCode)
+	requestBinding := p.RequestBindingOf(params.RequestSecret)
 	ctx := Context{
 		Accounts: state.Accounts,
 		Session: func() value.Map[AccountId, value.Int] {
@@ -2022,7 +2102,7 @@ func (p *Provider) StartRequestAction(state SessionState, params StartRequestAct
 		RequestObject:   params.RequestObject,
 		Malformed:       params.Malformed,
 	}
-	started := p.StartRequest(submitted, ctx, state.Clock, codeId, state.Settings)
+	started := p.StartRequest(submitted, ctx, state.Clock, codeId, requestBinding, state.Settings)
 	if code, ok := started.Code.Get(); ok {
 		if state.Codes.Has(codeId) {
 			return StartRequestActionOutcomeNotApplicable{
@@ -2063,7 +2143,7 @@ func (p *Provider) SelectAccountActionResponse(
 				}
 				return value.None[AuthRequest]()
 			}(),
-			Actor: params.Actor,
+			Presented: params.Presented,
 			Context: Context{
 				Accounts: state.Accounts,
 				Session: func() value.Map[AccountId, value.Int] {
@@ -2081,7 +2161,7 @@ func (p *Provider) SelectAccountActionResponse(
 	)
 }
 
-// SelectAccountAction: ブラウザがログイン済みのアカウントを選択する。開始元と異なるブラウザの操作を含む
+// SelectAccountAction: ブラウザがログイン済みのアカウントを選択する。開始時と異なるブラウザの操作を含む
 func (p *Provider) SelectAccountAction(
 	state SessionState,
 	params SelectAccountActionInput,
@@ -2103,7 +2183,7 @@ func (p *Provider) SelectAccountAction(
 		}(),
 		Consents: state.Consents,
 	}
-	advance, error2, ok := p.SelectAccount(req, params.Actor, params.Account, ctx, state.Clock).Get()
+	advance, error2, ok := p.SelectAccount(req, params.Presented, params.Account, ctx, state.Clock).Get()
 	if !ok {
 		return SelectAccountActionOutcomeRefused{
 			SelectAccountActionRefused{
@@ -2138,7 +2218,7 @@ func (p *Provider) LoginActionResponse(
 				}
 				return value.None[AuthRequest]()
 			}(),
-			Actor: params.Actor,
+			Presented: params.Presented,
 			Context: Context{
 				Accounts: state.Accounts,
 				Session: func() value.Map[AccountId, value.Int] {
@@ -2173,7 +2253,7 @@ func (p *Provider) LoginAction(state SessionState, params LoginActionInput) Logi
 		}(),
 		Consents: state.Consents,
 	}
-	advance, error2, ok := p.LoginAccount(req, params.Actor, params.Account, ctx, state.Clock).Get()
+	advance, error2, ok := p.LoginAccount(req, params.Presented, params.Account, ctx, state.Clock).Get()
 	if !ok {
 		return LoginActionOutcomeRefused{
 			LoginActionRefused{Error: error2, Response: p.LoginActionResponse(state, params, value.Some(error2), false)},
@@ -2205,7 +2285,7 @@ func (p *Provider) ConsentActionResponse(
 				}
 				return value.None[AuthRequest]()
 			}(),
-			Actor: params.Actor,
+			Presented: params.Presented,
 			Context: Context{
 				Accounts: state.Accounts,
 				Session: func() value.Map[AccountId, value.Int] {
@@ -2240,7 +2320,7 @@ func (p *Provider) ConsentAction(state SessionState, params ConsentActionInput) 
 		}(),
 		Consents: state.Consents,
 	}
-	advance, error2, ok := p.GiveConsent(req, params.Actor, params.Account, ctx, state.Clock).Get()
+	advance, error2, ok := p.GiveConsent(req, params.Presented, params.Account, ctx, state.Clock).Get()
 	if !ok {
 		return ConsentActionOutcomeRefused{
 			ConsentActionRefused{
@@ -2275,7 +2355,7 @@ func (p *Provider) RegisterActionResponse(
 				}
 				return value.None[AuthRequest]()
 			}(),
-			Actor: params.Actor,
+			Presented: params.Presented,
 			Context: Context{
 				Accounts: state.Accounts,
 				Session: func() value.Map[AccountId, value.Int] {
@@ -2310,7 +2390,7 @@ func (p *Provider) RegisterAction(state SessionState, params RegisterActionInput
 		}(),
 		Consents: state.Consents,
 	}
-	advance, error2, ok := p.RegisterAccount(req, params.Actor, params.Account, ctx, state.Clock).Get()
+	advance, error2, ok := p.RegisterAccount(req, params.Presented, params.Account, ctx, state.Clock).Get()
 	if !ok {
 		return RegisterActionOutcomeRefused{
 			RegisterActionRefused{
@@ -2345,7 +2425,7 @@ func (p *Provider) CancelActionResponse(
 				}
 				return value.None[AuthRequest]()
 			}(),
-			Actor: params.Actor,
+			Presented: params.Presented,
 			Context: Context{
 				Accounts: state.Accounts,
 				Session: func() value.Map[AccountId, value.Int] {
@@ -2370,7 +2450,7 @@ func (p *Provider) CancelAction(state SessionState, params CancelActionInput) Ca
 		return CancelActionOutcomeNotApplicable{p.CancelActionResponse(state, params, value.None[Refusal](), false)}
 	}
 	req := state.Requests.Get(params.Rid)
-	cancelled, error2, ok := p.CancelRequest(req, params.Actor).Get()
+	cancelled, error2, ok := p.CancelRequest(req, params.Presented).Get()
 	if !ok {
 		return CancelActionOutcomeRefused{
 			CancelActionRefused{Error: error2, Response: p.CancelActionResponse(state, params, value.Some(error2), false)},
@@ -2400,7 +2480,7 @@ func (p *Provider) CompleteActionResponse(
 				}
 				return value.None[AuthRequest]()
 			}(),
-			Actor: params.Actor,
+			Presented: params.Presented,
 			Context: Context{
 				Accounts: state.Accounts,
 				Session: func() value.Map[AccountId, value.Int] {
@@ -2423,7 +2503,7 @@ func (p *Provider) CompleteActionResponse(
 	)
 }
 
-// CompleteAction: ブラウザが、必要な操作が済んだリクエストのコードの発行を完了する。開始元と異なるブラウザの操作を含む
+// CompleteAction: ブラウザが、必要な操作が済んだリクエストのコードの発行を完了する。開始時と異なるブラウザの操作を含む
 func (p *Provider) CompleteAction(state SessionState, params CompleteActionInput) CompleteActionOutcome {
 	value.MustBeSet(params)
 	if !state.Requests.Has(params.Rid) {
@@ -2441,7 +2521,7 @@ func (p *Provider) CompleteAction(state SessionState, params CompleteActionInput
 		}(),
 		Consents: state.Consents,
 	}
-	completed, error2, ok := p.CompleteRequest(req, params.Actor, ctx, state.Clock, codeId).Get()
+	completed, error2, ok := p.CompleteRequest(req, params.Presented, ctx, state.Clock, codeId).Get()
 	if !ok {
 		return CompleteActionOutcomeRefused{
 			CompleteActionRefused{

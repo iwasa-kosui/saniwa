@@ -1,12 +1,13 @@
 module session {
-  // 検査範囲 tabsWithoutCookie: Cookie の無いブラウザで同時に開いた2つのタブ。認可の開始ごとに別の Cookie を発行し、後の応答が先の Cookie を上書きする
-  // 対象: 不変条件 loginPromptHonored、consentPromptHonored。到達確認 なし
-  // 影響錐の縮約で除いた状態変数: tokens、cancellations、grants、replayed、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、attackerKnownCookies、attackerCompletedCookies
+  // 検査範囲 tabsWithoutCookie: Cookie の無いブラウザで同時に開いた2つのタブ。認可の開始ごとに別のログイン状態の Cookie を発行し、後の応答が先の値を上書きする。リクエストごとの Cookie は、リクエストごとに残る
+  // 対象: 不変条件 noStuckTab。到達確認 reachTabCompleted、reachTwoTabsCompleted、reachRefusedScreen
+  // 影響錐の縮約で除いた状態変数: tokens、events、cancellations、issuances、grants、replayed、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、attackerKnownCookies、attackerCompletedCookies
   type AccountId = str
   type BrowserId = str
   type ClientId = str
   type RequestId = str
   type CodeId = str
+  type RequestBindingId = str
   type RedirectUri = str
   type CodeVerifier = str
   type CodeChallenge = str
@@ -23,16 +24,14 @@ module session {
   type PendingState = { selected: Option_AccountId, done: Set[Operation], authenticated: Option_Authentication }
   type RequestState = | RequestState_Pending(PendingState) | RequestState_Issued(CodeId) | RequestState_Failed(Failure)
   type Consent = { account: AccountId, client: ClientId, scope: ScopeToken }
-  type AuthRequest = { browser: BrowserId, client: ClientId, scopes: Set[ScopeToken], prompts: Set[Prompt], maxAge: Option_Duration, idTokenHint: Option_AccountId, state: RequestState }
+  type AuthRequest = { binding: RequestBindingId, client: ClientId, scopes: Set[ScopeToken], prompts: Set[Prompt], maxAge: Option_Duration, idTokenHint: Option_AccountId, state: RequestState }
   type StartParams = { browser: BrowserId, client: ClientId, redirectUri: RedirectUri, prompt: PromptParam, maxAge: Option_Duration, idTokenHint: Option_AccountId, codeChallenge: Option_CodeChallenge, challengeMethod: ChallengeMethodParam, responseType: ResponseTypeParam, scope: ScopeParam, requestObject: RequestObjectUse, malformed: bool }
-  type Code = { account: AccountId }
+  type Code = { present: bool }
   type Context = { accounts: Set[AccountId], session: (AccountId -> int), consents: Set[Consent] }
   type Advance = { context: Context, request: AuthRequest }
   type Started = { request: AuthRequest, code: Option_Code }
   type Decision = | Decision_NeedsOperation(Operation) | Decision_Ready(AccountId)
   type Authorization = | Authorization_Waiting(PendingState) | Authorization_Granted(Code) | Authorization_Rejected(Failure)
-  type Event = { kind: Operation, request: RequestId, account: AccountId }
-  type Issuance = { request: RequestId, account: AccountId }
   type ApplicationType = | ApplicationType_Web | ApplicationType_Native
   type UriError = | UriError_Unparseable | UriError_PercentEncodedHost | UriError_NotLowercase | UriError_TrailingDotHost | UriError_MissingHost
   type UriScheme = str
@@ -56,6 +55,7 @@ module session {
   type AuthorizationRedirect = { result: AuthorizationResult }
   type ErrorPage = { reason: PageReason }
   type AuthorizationCode = str
+  type RequestSecret = str
   type SecretDigest = str
   type PageReason = | PageReason_UnknownClient | PageReason_MismatchedRedirectUri | PageReason_AlreadyCompleted | PageReason_UnknownRequest
   type ConsentScreen = { account: Option_AccountId, scopes: Set[ScopeToken] }
@@ -63,17 +63,18 @@ module session {
   type Screen = | Screen_Create | Screen_SelectAccount(Set[AccountId]) | Screen_Login(LoginTarget) | Screen_Consent(ConsentScreen)
   type InteractionPage = { client: ClientId, screen: Screen, refusal: Option_Refusal }
   type AuthorizationResponse = | AuthorizationResponse_Interact(InteractionPage) | AuthorizationResponse_Complete | AuthorizationResponse_Redirect(AuthorizationRedirect) | AuthorizationResponse_ShowError(ErrorPage)
-  type AuthorizationResponseInput = { request: Option_AuthRequest, actor: BrowserId, context: Context, now: int, issued: Option_AuthorizationCode, refusal: Option_Refusal }
+  type StartResponse = { page: AuthorizationResponse, requestCookie: Option_RequestSecret }
+  type AuthorizationResponseInput = { request: Option_AuthRequest, presented: Option_RequestBindingId, context: Context, now: int, issued: Option_AuthorizationCode, refusal: Option_Refusal }
   type TabId = str
   type AuthorizationQuery = { client: ClientId, redirectUri: RedirectUri, prompt: PromptParam, maxAge: Option_Duration, idTokenHint: Option_AccountId, codeChallenge: Option_CodeChallenge, challengeMethod: ChallengeMethodParam, responseType: ResponseTypeParam, scope: ScopeParam, requestObject: RequestObjectUse, malformed: bool }
   type TabScreen = { request: RequestId, page: InteractionPage }
   type Display = | Display_Prompted(InteractionPage) | Display_CompletionAsked | Display_CodeDelivered | Display_ErrorDelivered | Display_ErrorShown(PageReason)
-  type BrowserResponse = { setCookie: Option_BrowserId, request: RequestId, display: Display }
+  type BrowserResponse = { setCookie: Option_BrowserId, requestCookie: Option_RequestBindingId, request: RequestId, display: Display }
   type TabState = | TabState_Unopened | TabState_Awaiting(BrowserResponse) | TabState_Showing(TabScreen) | TabState_Completing(RequestId) | TabState_Completed | TabState_Stuck(PageReason)
   type StartSubmission = { cookie: Option_BrowserId, query: AuthorizationQuery }
-  type LoginSubmission = { cookie: BrowserId, request: RequestId, account: AccountId }
-  type ConsentSubmission = { cookie: BrowserId, request: RequestId, account: AccountId }
-  type CompletionSubmission = { cookie: BrowserId, request: RequestId }
+  type LoginSubmission = { cookie: BrowserId, requestCookie: Option_RequestBindingId, request: RequestId, account: AccountId }
+  type ConsentSubmission = { cookie: BrowserId, requestCookie: Option_RequestBindingId, request: RequestId, account: AccountId }
+  type CompletionSubmission = { cookie: BrowserId, requestCookie: Option_RequestBindingId, request: RequestId }
   type Option_AccountId = | Option_AccountId_Some(AccountId) | Option_AccountId_None
   type Option_ApplicationType = | Option_ApplicationType_Some(ApplicationType) | Option_ApplicationType_None
   type Option_AuthRequest = | Option_AuthRequest_Some(AuthRequest) | Option_AuthRequest_None
@@ -87,6 +88,8 @@ module session {
   type Option_NoRedirectReason = | Option_NoRedirectReason_Some(NoRedirectReason) | Option_NoRedirectReason_None
   type Option_RedirectError = | Option_RedirectError_Some(RedirectError) | Option_RedirectError_None
   type Option_Refusal = | Option_Refusal_Some(Refusal) | Option_Refusal_None
+  type Option_RequestBindingId = | Option_RequestBindingId_Some(RequestBindingId) | Option_RequestBindingId_None
+  type Option_RequestSecret = | Option_RequestSecret_Some(RequestSecret) | Option_RequestSecret_None
   type Option_UriFragment = | Option_UriFragment_Some(UriFragment) | Option_UriFragment_None
   type Option_UriQuery = | Option_UriQuery_Some(UriQuery) | Option_UriQuery_None
   type Option_UriUserinfo = | Option_UriUserinfo_Some(UriUserinfo) | Option_UriUserinfo_None
@@ -120,6 +123,7 @@ module session {
   pure val malformedChoices: Set[bool] = Set(false)
   pure val tabIds: Set[TabId] = Set("t1", "t2")
   pure val initialCookies: Set[Option_BrowserId] = Set(Option_BrowserId_None)
+  pure val requestSecretsOfTabs: (RequestId -> RequestSecret) = Map(("q1", "request_1"), ("q2", "request_2"))
   
   // S256 の code_challenge を code_verifier から計算する
   // Quint 向けの抽象で置換 (具体定義は DSL に保持)
@@ -128,6 +132,10 @@ module session {
   // 認可コードから、保存に使う識別子を求める
   // Quint 向けの抽象で置換 (具体定義は DSL に保持)
   pure def codeIdOf(code: AuthorizationCode): CodeId = if ((code == "code_1")) "k1" else "k2"
+  
+  // 認可リクエストごとの Cookie の値から、照合に使う識別子を求める
+  // Quint 向けの抽象で置換 (具体定義は DSL に保持)
+  pure def requestBindingOf(secret: RequestSecret): RequestBindingId = if ((secret == "request_1")) "h1" else if ((secret == "request_2")) "h2" else "h3"
   
   // redirect_uri が文字列として完全一致するか判定する
   // 制約 session/redirect-uri/exact-match: redirect_uri は文字列として完全に一致する
@@ -351,7 +359,7 @@ module session {
   //   出典: oidc-core/prompt-login/ask OpenID Connect Core 1.0 3.1.2.1 (SHOULD)
   pure def promptedLogin(prompts: Set[Prompt], done: Set[Operation]): bool = (prompts.contains(Prompt_Login) and not(done.contains(Operation_Login)))
   
-  // 対象アカウントが開始元のブラウザにログインしていないか判定する
+  // 対象アカウントが操作したブラウザにログインしていないか判定する
   // 制約 session/authentication/undetermined-needs-login: 対象アカウントが決まらなければ、認証が必要とする
   //   出典: saniwa/target/undetermined-needs-login 設計判断
   // 制約 session/authentication/target-not-logged-in: 対象アカウントがログインしていなければ、認証を試みる
@@ -393,8 +401,20 @@ module session {
     | Option_AccountId_None => false
   }
   
+  // ブラウザのログインの認証時刻が、このリクエスト内の認証の時刻より前か判定する
+  // 制約 session/login/no-request-record-not-outdated: リクエスト内の認証の記録が無ければ、ログインが古いとしない
+  //   出典: saniwa/request/login-not-older-than-request 設計判断
+  // 制約 session/login/request-record-of-target: このリクエスト内の認証の記録が対象アカウントのもので、ブラウザがそのアカウントにログインしている
+  //   出典: saniwa/request/login-not-older-than-request 設計判断
+  // 制約 session/login/older-than-request: ブラウザのログインの認証時刻が、このリクエスト内の認証の時刻より前なら、認証を求める
+  //   出典: saniwa/request/login-not-older-than-request 設計判断
+  pure def requestLoginOutdated(authenticated: Option_Authentication, target: Option_AccountId, session: (AccountId -> int)): bool = match authenticated {
+    | Option_Authentication_Some(record) => if (((target == Option_AccountId_Some(record.account)) and session.keys().contains(record.account))) (session.get(record.account) < record.at) else false
+    | Option_Authentication_None => false
+  }
+  
   // 認証が必要か判定する
-  pure def needsLogin(prompts: Set[Prompt], pending: PendingState, target: Option_AccountId, session: (AccountId -> int), maxAge: Option_Duration, now: int): bool = ((promptedLogin(prompts, pending.done) or sessionMissing(target, session.keys())) or authStale(target, session, maxAge, now, pending.authenticated))
+  pure def needsLogin(prompts: Set[Prompt], pending: PendingState, target: Option_AccountId, session: (AccountId -> int), maxAge: Option_Duration, now: int): bool = (((promptedLogin(prompts, pending.done) or sessionMissing(target, session.keys())) or authStale(target, session, maxAge, now, pending.authenticated)) or requestLoginOutdated(pending.authenticated, target, session))
   
   // prompt=consent のリクエスト内の同意が未実施か判定する
   // 制約 session/prompt-consent/pending: prompt=consent のリクエスト内の同意が未実施なら、同意を求める
@@ -466,7 +486,7 @@ module session {
   //   出典: oidc-core/authenticate/prompt-none-no-interaction OpenID Connect Core 1.0 3.1.2.3 (MUST NOT)
   //   出典: oidc-core/prompt-none/error-sentence OpenID Connect Core 1.0 3.1.2.1 (語なし)
   pure def authorize(req: AuthRequest, pending: PendingState, ctx: Context, now: int): Authorization = match nextOperation(req, pending, ctx, now) {
-    | Decision_Ready(account) => Authorization_Granted({ account: account })
+    | Decision_Ready(account) => Authorization_Granted({ present: true })
     | Decision_NeedsOperation(operation) => if (req.prompts.contains(Prompt_None)) Authorization_Rejected(Failure_Redirected(errorFor(operation))) else Authorization_Waiting(pending)
   }
   
@@ -488,14 +508,14 @@ module session {
   //   出典: saniwa/settings/pkce-requirement 設計判断
   // 制約 session/start/authorization-outcome: 認可の結果を、リクエストの状態に対応づける
   //   出典: saniwa/request/authorization-outcome 設計判断
-  pure def startRequest(params: StartParams, ctx: Context, now: int, codeId: CodeId, settings: OpSettings): Started = match checkDestination(params.client, params.redirectUri) {
-    | Option_NoRedirectReason_Some(reason) => { request: { browser: params.browser, client: params.client, scopes: requestedScopes(params.scope), prompts: Set(), maxAge: params.maxAge, idTokenHint: params.idTokenHint, state: RequestState_Failed(Failure_NotRedirected(reason)) }, code: Option_Code_None }
+  pure def startRequest(params: StartParams, ctx: Context, now: int, codeId: CodeId, binding: RequestBindingId, settings: OpSettings): Started = match checkDestination(params.client, params.redirectUri) {
+    | Option_NoRedirectReason_Some(reason) => { request: { binding: binding, client: params.client, scopes: requestedScopes(params.scope), prompts: Set(), maxAge: params.maxAge, idTokenHint: params.idTokenHint, state: RequestState_Failed(Failure_NotRedirected(reason)) }, code: Option_Code_None }
     | Option_NoRedirectReason_None => match parameterError(params) {
-        | Option_RedirectError_Some(error) => { request: { browser: params.browser, client: params.client, scopes: requestedScopes(params.scope), prompts: Set(), maxAge: params.maxAge, idTokenHint: params.idTokenHint, state: RequestState_Failed(Failure_Redirected(error)) }, code: Option_Code_None }
+        | Option_RedirectError_Some(error) => { request: { binding: binding, client: params.client, scopes: requestedScopes(params.scope), prompts: Set(), maxAge: params.maxAge, idTokenHint: params.idTokenHint, state: RequestState_Failed(Failure_Redirected(error)) }, code: Option_Code_None }
         | Option_RedirectError_None => match parsePrompt(params.prompt) {
-            | Result_Set_Prompt_PromptError_Err(_) => { request: { browser: params.browser, client: params.client, scopes: requestedScopes(params.scope), prompts: Set(), maxAge: params.maxAge, idTokenHint: params.idTokenHint, state: RequestState_Failed(Failure_Redirected(RedirectError_InvalidRequest)) }, code: Option_Code_None }
-            | Result_Set_Prompt_PromptError_Ok(prompts) => if (hasPromptConflict(prompts)) { request: { browser: params.browser, client: params.client, scopes: requestedScopes(params.scope), prompts: prompts, maxAge: params.maxAge, idTokenHint: params.idTokenHint, state: RequestState_Failed(Failure_Redirected(RedirectError_InvalidRequest)) }, code: Option_Code_None } else if (((params.codeChallenge == Option_CodeChallenge_None) and pkceRequired(settings, registeredClients.get(params.client).authentication))) { request: { browser: params.browser, client: params.client, scopes: requestedScopes(params.scope), prompts: prompts, maxAge: params.maxAge, idTokenHint: params.idTokenHint, state: RequestState_Failed(Failure_Redirected(RedirectError_InvalidRequest)) }, code: Option_Code_None } else {
-                val base = { browser: params.browser, client: params.client, scopes: requestedScopes(params.scope), prompts: prompts, maxAge: params.maxAge, idTokenHint: params.idTokenHint, state: RequestState_Pending(initialPending) }
+            | Result_Set_Prompt_PromptError_Err(_) => { request: { binding: binding, client: params.client, scopes: requestedScopes(params.scope), prompts: Set(), maxAge: params.maxAge, idTokenHint: params.idTokenHint, state: RequestState_Failed(Failure_Redirected(RedirectError_InvalidRequest)) }, code: Option_Code_None }
+            | Result_Set_Prompt_PromptError_Ok(prompts) => if (hasPromptConflict(prompts)) { request: { binding: binding, client: params.client, scopes: requestedScopes(params.scope), prompts: prompts, maxAge: params.maxAge, idTokenHint: params.idTokenHint, state: RequestState_Failed(Failure_Redirected(RedirectError_InvalidRequest)) }, code: Option_Code_None } else if (((params.codeChallenge == Option_CodeChallenge_None) and pkceRequired(settings, registeredClients.get(params.client).authentication))) { request: { binding: binding, client: params.client, scopes: requestedScopes(params.scope), prompts: prompts, maxAge: params.maxAge, idTokenHint: params.idTokenHint, state: RequestState_Failed(Failure_Redirected(RedirectError_InvalidRequest)) }, code: Option_Code_None } else {
+                val base = { binding: binding, client: params.client, scopes: requestedScopes(params.scope), prompts: prompts, maxAge: params.maxAge, idTokenHint: params.idTokenHint, state: RequestState_Pending(initialPending) }
                 match authorize(base, initialPending, ctx, now) {
                   | Authorization_Waiting(pending) => { request: base.with("state", RequestState_Pending(pending)), code: Option_Code_None }
                   | Authorization_Granted(code) => { request: base.with("state", RequestState_Issued(codeId)), code: Option_Code_Some(code) }
@@ -506,19 +526,20 @@ module session {
       }
   }
   
-  // 操作したブラウザがリクエストを開始したブラウザか判定する
-  // 制約 session/request/same-browser: 操作は、リクエストを開始したブラウザからだけ受け付ける
+  // 提示した値が、リクエストの開始時に発行した Cookie のダイジェストと一致するか判定する
+  // 制約 session/request/same-browser: 操作は、リクエストの開始時に発行した Cookie の値を示すブラウザからだけ受け付ける
   //   出典: saniwa/request/same-browser 設計判断
-  pure def originMatches(actor: BrowserId, req: AuthRequest): bool = (actor == req.browser)
+  //   出典: saniwa/request/cookie 設計判断
+  pure def originMatches(presented: Option_RequestBindingId, req: AuthRequest): bool = (presented == Option_RequestBindingId_Some(req.binding))
   
-  // 操作を受け付けられるか判定する。開始元のブラウザで、操作待ちで、次に必要な操作と一致するときだけ受け付ける
+  // 操作を受け付けられるか判定する。リクエストの Cookie の値が一致し、操作待ちで、次に必要な操作と一致するときだけ受け付ける
   // 制約 session/operation/pending-only: 操作は、操作待ちのリクエストだけが受け付ける
   //   出典: saniwa/request/pending-only 設計判断
   // 制約 session/operation/none-when-ready: 必要な操作が残っていなければ、操作を受け付けない
   //   出典: saniwa/operation/order 設計判断
   // 制約 session/operation/next-only: 次に必要な操作と一致する操作だけを受け付ける
   //   出典: saniwa/operation/order 設計判断
-  pure def acceptOperation(req: AuthRequest, actor: BrowserId, ctx: Context, now: int, operation: Operation): Result_PendingState_Refusal = if (not(originMatches(actor, req))) Result_PendingState_Refusal_Err(Refusal_WrongBrowser) else match req.state {
+  pure def acceptOperation(req: AuthRequest, presented: Option_RequestBindingId, ctx: Context, now: int, operation: Operation): Result_PendingState_Refusal = if (not(originMatches(presented, req))) Result_PendingState_Refusal_Err(Refusal_WrongBrowser) else match req.state {
     | RequestState_Pending(pending) => match nextOperation(req, pending, ctx, now) {
         | Decision_NeedsOperation(following) => if ((following == operation)) Result_PendingState_Refusal_Ok(pending) else Result_PendingState_Refusal_Err(Refusal_NotNextOperation)
         | Decision_Ready(_) => Result_PendingState_Refusal_Err(Refusal_NotNextOperation)
@@ -539,7 +560,7 @@ module session {
   //   出典: saniwa/login/selected-account-only 設計判断
   // 制約 session/login/selects-account: 選択済みのアカウントが無いままログインしたら、選択も済んだものとする
   //   出典: saniwa/login/selects-account 設計判断
-  pure def loginAccount(req: AuthRequest, actor: BrowserId, account: AccountId, ctx: Context, now: int): Result_Advance_Refusal = match acceptOperation(req, actor, ctx, now, Operation_Login) {
+  pure def loginAccount(req: AuthRequest, presented: Option_RequestBindingId, account: AccountId, ctx: Context, now: int): Result_Advance_Refusal = match acceptOperation(req, presented, ctx, now, Operation_Login) {
     | Result_PendingState_Refusal_Err(refusal) => Result_Advance_Refusal_Err(refusal)
     | Result_PendingState_Refusal_Ok(pending) => if (not(ctx.accounts.contains(account))) Result_Advance_Refusal_Err(Refusal_UnknownAccount) else match pending.selected {
         | Option_AccountId_Some(chosen) => if ((chosen != account)) Result_Advance_Refusal_Err(Refusal_AccountMismatch) else Result_Advance_Refusal_Ok(settle(req, ctx.with("session", ctx.session.put(account, now)), account, pending.done.union(Set(Operation_Login)).union(match pending.selected {
@@ -558,7 +579,7 @@ module session {
   //   出典: saniwa/operation/order 設計判断
   // 制約 session/consent/displayed-account: 同意画面に表示したアカウントが、現在の対象アカウントと異なれば、同意を受け付けない
   //   出典: saniwa/consent/displayed-account 設計判断
-  pure def giveConsent(req: AuthRequest, actor: BrowserId, account: AccountId, ctx: Context, now: int): Result_Advance_Refusal = match acceptOperation(req, actor, ctx, now, Operation_Consent) {
+  pure def giveConsent(req: AuthRequest, presented: Option_RequestBindingId, account: AccountId, ctx: Context, now: int): Result_Advance_Refusal = match acceptOperation(req, presented, ctx, now, Operation_Consent) {
     | Result_PendingState_Refusal_Err(refusal) => Result_Advance_Refusal_Err(refusal)
     | Result_PendingState_Refusal_Ok(pending) => match soleCandidate(candidates(req.idTokenHint, pending.selected, ctx.session.keys())) {
         | Option_AccountId_Some(target) => if ((target != account)) Result_Advance_Refusal_Err(Refusal_AccountMismatch) else Result_Advance_Refusal_Ok(settle(req, ctx.with("consents", ctx.consents.union(req.scopes.map(scope => { account: target, client: req.client, scope: scope }))), target, pending.done.union(Set(Operation_Consent)), pending.authenticated))
@@ -571,7 +592,7 @@ module session {
   //   出典: saniwa/request/pending-only 設計判断
   // 制約 session/complete/grant-only-when-ready: 必要な操作が残っていなければコードを発行し、残っていれば発行しない
   //   出典: saniwa/authorize/grant-when-ready 設計判断
-  pure def completeRequest(req: AuthRequest, actor: BrowserId, ctx: Context, now: int, codeId: CodeId): Result_Started_Refusal = if (not(originMatches(actor, req))) Result_Started_Refusal_Err(Refusal_WrongBrowser) else match req.state {
+  pure def completeRequest(req: AuthRequest, presented: Option_RequestBindingId, ctx: Context, now: int, codeId: CodeId): Result_Started_Refusal = if (not(originMatches(presented, req))) Result_Started_Refusal_Err(Refusal_WrongBrowser) else match req.state {
     | RequestState_Pending(pending) => match authorize(req, pending, ctx, now) {
         | Authorization_Granted(code) => Result_Started_Refusal_Ok({ request: req.with("state", RequestState_Issued(codeId)), code: Option_Code_Some(code) })
         | Authorization_Waiting(_) => Result_Started_Refusal_Err(Refusal_NotNextOperation)
@@ -580,33 +601,6 @@ module session {
     | RequestState_Issued(_) => Result_Started_Refusal_Err(Refusal_NotPending)
     | RequestState_Failed(_) => Result_Started_Refusal_Err(Refusal_NotPending)
   }
-  
-  // リクエストの状態から完了した操作の集合を取り出す
-  pure def doneOf(state: RequestState): Set[Operation] = match state {
-    | RequestState_Pending(pending) => pending.done
-    | RequestState_Issued(_) => Set()
-    | RequestState_Failed(_) => Set()
-  }
-  
-  // リクエストの状態から、リクエスト内の認証の記録を取り出す
-  pure def authenticatedOf(state: RequestState): Option_Authentication = match state {
-    | RequestState_Pending(pending) => pending.authenticated
-    | RequestState_Issued(_) => Option_Authentication_None
-    | RequestState_Failed(_) => Option_Authentication_None
-  }
-  
-  // 操作の前後の差から、起きた操作の事実を検査用の履歴として作る。ログインの事実には、操作の前に max_age を超えた認証があったかも記録する
-  pure def eventsOf(request: RequestId, actor: BrowserId, before: AuthRequest, after: AuthRequest, session: (AccountId -> int), now: int): Set[Event] = match after.state {
-    | RequestState_Pending(pending) => match pending.selected {
-        | Option_AccountId_Some(account) => pending.done.exclude(doneOf(before.state)).map(operation => { kind: operation, request: request, account: account })
-        | Option_AccountId_None => Set()
-      }
-    | RequestState_Issued(_) => Set()
-    | RequestState_Failed(_) => Set()
-  }
-  
-  // コードの発行を検査用の履歴として記録する。発行時点のログインの認証時刻と、リクエスト内の認証の時刻も記録する
-  pure def issuanceOf(request: RequestId, actor: BrowserId, code: Code, codeId: CodeId, session: (AccountId -> int), now: int, authenticated: Option_Authentication): Issuance = { request: request, account: code.account }
   
   // リダイレクトで返すエラーを、error パラメーターの値にする
   // 制約 session/http/authorization-error-code: 認可応答の error は、規格が定める1つのコードとする
@@ -681,10 +675,10 @@ module session {
     | Failure_NotRedirected(reason) => AuthorizationResponse_ShowError(errorPage(pageReasonOf(reason)))
   }
   
-  // 認可リクエストの状態と、操作したブラウザから、ブラウザに返す応答を決める。request には、識別子に対応するリクエストが無ければ None を渡す。issued には、この操作で発行した認可コードを渡し、refusal には、この操作を拒否した理由を渡す
+  // 認可リクエストの状態と、操作したブラウザから、ブラウザに返す応答を決める。request には、識別子に対応するリクエストが無ければ None を渡す。presented には、ブラウザが送ったリクエストの Cookie の値のダイジェストを渡し、Cookie が無ければ None を渡す。issued には、この操作で発行した認可コードを渡し、refusal には、この操作を拒否した理由を渡す
   // 制約 session/response/unknown-request: 存在しないリクエストの識別子には、固定の画面を返す
   //   出典: saniwa/response/other-browser 設計判断
-  // 制約 session/response/same-browser: リクエストの状態に応じた応答は、開始元のブラウザにだけ返し、ほかのブラウザには固定の画面を返す
+  // 制約 session/response/same-browser: リクエストの状態に応じた応答は、開始時に発行した Cookie の値を示すブラウザにだけ返し、ほかのブラウザには固定の画面を返す
   //   出典: saniwa/request/same-browser 設計判断
   //   出典: saniwa/response/other-browser 設計判断
   // 制約 session/http/authorization-response: 操作待ちなら次の手順を求め、コードを発行したか失敗したら、その結果をブラウザに返す
@@ -698,7 +692,7 @@ module session {
   // 制約 session/http/issued-code: 返す認可コードは、このリクエストに発行したものに限る
   //   出典: saniwa/response/code-once 設計判断
   pure def authorizationResponse(input: AuthorizationResponseInput): AuthorizationResponse = match input.request {
-    | Option_AuthRequest_Some(req) => if (originMatches(input.actor, req)) match req.state {
+    | Option_AuthRequest_Some(req) => if (originMatches(input.presented, req)) match req.state {
         | RequestState_Pending(pending) => match nextOperation(req, pending, input.context, input.now) {
             | Decision_NeedsOperation(needed) => AuthorizationResponse_Interact({ client: req.client, screen: interactionScreen(needed, req, pending, input.context), refusal: input.refusal })
             | Decision_Ready(_) => AuthorizationResponse_Complete
@@ -712,17 +706,35 @@ module session {
     | Option_AuthRequest_None => AuthorizationResponse_ShowError(errorPage(PageReason_UnknownRequest))
   }
   
+  // 認可リクエストの開始の応答に含める、リクエストの Cookie の値を決める。リクエストが操作待ちで、値のダイジェストが記録した値と一致すれば、開始を呼び直したときも値を返す
+  // 制約 session/response/no-request-cookie-without-request: リクエストが無ければ、リクエストの Cookie の値を返さない
+  //   出典: saniwa/request/cookie 設計判断
+  // 制約 session/response/request-cookie-pending: リクエストの Cookie の値は、開始したリクエストが操作待ちのときだけ返す
+  //   出典: saniwa/request/cookie 設計判断
+  // 制約 session/response/request-cookie-match: リクエストの Cookie の値は、そのダイジェストがリクエストに記録した値と一致するときだけ返す
+  //   出典: saniwa/request/cookie 設計判断
+  pure def requestCookieOf(request: Option_AuthRequest, secret: RequestSecret): Option_RequestSecret = match request {
+    | Option_AuthRequest_Some(req) => if (((match req.state {
+        | RequestState_Pending(_) => true
+        | RequestState_Issued(_) => false
+        | RequestState_Failed(_) => false
+      }) and originMatches(Option_RequestBindingId_Some(requestBindingOf(secret)), req))) Option_RequestSecret_Some(secret) else Option_RequestSecret_None
+    | Option_AuthRequest_None => Option_RequestSecret_None
+  }
+  
+  // 認可リクエストの開始の応答を決める。secret には、この開始のために作ったリクエストの Cookie の値を渡し、開始を呼び直すときは同じ値を渡す。requestCookie が Some のときだけ、組み込むアプリケーションはその値を Cookie に保存させる
+  pure def startResponse(request: Option_AuthRequest, secret: RequestSecret, context: Context, now: int, issued: Option_AuthorizationCode, refusal: Option_Refusal): StartResponse = { page: authorizationResponse({ request: request, presented: Option_RequestBindingId_Some(requestBindingOf(secret)), context: context, now: now, issued: issued, refusal: refusal }), requestCookie: requestCookieOf(request, secret) }
+  
   var accounts: Set[AccountId]
   var sessions: (BrowserId -> (AccountId -> int))
   var consents: Set[Consent]
   var requests: (RequestId -> AuthRequest)
   var codes: (CodeId -> Code)
   var clock: int
-  var events: Set[Event]
-  var issuances: Set[Issuance]
   var settings: OpSettings
   var submissions: (RequestId -> StartParams)
   var browserJar: Option_BrowserId
+  var browserRequestJar: (RequestId -> RequestBindingId)
   var browserTabs: (TabId -> TabState)
   
   action init = {
@@ -736,11 +748,10 @@ module session {
       requests' = Map(),
       codes' = Map(),
       clock' = 0,
-      events' = Set(),
-      issuances' = Set(),
       settings' = { pkce: pkce },
       submissions' = Map(),
       browserJar' = initialCookie,
+      browserRequestJar' = Map(),
       browserTabs' = tabIds.mapBy(tab => TabState_Unopened),
     }
   }
@@ -766,17 +777,22 @@ module session {
     nondet rid = requestIds.exclude(requests.keys()).oneOf()
     nondet browserId = browserIds.oneOf()
     nondet authorizationCode = codeValues.oneOf()
+    val requestSecret = requestSecretsOfTabs.get(rid)
     val codeId = codeIdOf(authorizationCode)
     val ctx = { accounts: accounts, session: if (sessions.keys().contains(browserId)) sessions.get(browserId) else Map(), consents: consents }
     val submitted = { browser: browserId, client: request.query.client, redirectUri: request.query.redirectUri, prompt: request.query.prompt, maxAge: request.query.maxAge, idTokenHint: request.query.idTokenHint, codeChallenge: request.query.codeChallenge, challengeMethod: request.query.challengeMethod, responseType: request.query.responseType, scope: request.query.scope, requestObject: request.query.requestObject, malformed: request.query.malformed }
-    val started = startRequest(submitted, ctx, clock, codeId, settings)
+    val started = startRequest(submitted, ctx, clock, codeId, requestBindingOf(requestSecret), settings)
+    val answered = startResponse(Option_AuthRequest_Some(started.request), requestSecret, ctx, clock, match started.code {
+      | Option_Code_Some(_) => Option_AuthorizationCode_Some(authorizationCode)
+      | Option_Code_None => Option_AuthorizationCode_None
+    }, Option_Refusal_None)
     val response = { setCookie: match request.cookie {
       | Option_BrowserId_Some(_) => Option_BrowserId_None
       | Option_BrowserId_None => Option_BrowserId_Some(browserId)
-    }, request: rid, display: match authorizationResponse({ request: Option_AuthRequest_Some(started.request), actor: browserId, context: ctx, now: clock, issued: match started.code {
-      | Option_Code_Some(_) => Option_AuthorizationCode_Some(authorizationCode)
-      | Option_Code_None => Option_AuthorizationCode_None
-    }, refusal: Option_Refusal_None }) {
+    }, requestCookie: match answered.requestCookie {
+      | Option_RequestSecret_Some(issuedRequestCookie) => Option_RequestBindingId_Some(requestBindingOf(issuedRequestCookie))
+      | Option_RequestSecret_None => Option_RequestBindingId_None
+    }, request: rid, display: match answered.page {
       | AuthorizationResponse_Interact(page) => Display_Prompted(page)
       | AuthorizationResponse_Complete => Display_CompletionAsked
       | AuthorizationResponse_Redirect(redirect) => match redirect.result {
@@ -802,15 +818,14 @@ module session {
         | Option_Code_Some(code) => all {
           not(codes.keys().contains(codeId)),
           codes' = codes.put(codeId, code),
-          issuances' = issuances.union(Set(issuanceOf(rid, submitted.browser, code, codeId, if (sessions.keys().contains(submitted.browser)) sessions.get(submitted.browser) else Map(), clock, Option_Authentication_None))),
           browserTabs' = browserTabs.put(tab, TabState_Awaiting(response)),
           accounts' = accounts,
           sessions' = sessions,
           consents' = consents,
           clock' = clock,
-          events' = events,
           settings' = settings,
           browserJar' = browserJar,
+          browserRequestJar' = browserRequestJar,
         }
         | Option_Code_None => all {
           browserTabs' = browserTabs.put(tab, TabState_Awaiting(response)),
@@ -819,10 +834,9 @@ module session {
           consents' = consents,
           codes' = codes,
           clock' = clock,
-          events' = events,
-          issuances' = issuances,
           settings' = settings,
           browserJar' = browserJar,
+          browserRequestJar' = browserRequestJar,
         }
       },
     }
@@ -838,6 +852,10 @@ module session {
             | Option_BrowserId_Some(issued) => Option_BrowserId_Some(issued)
             | Option_BrowserId_None => browserJar
           },
+          browserRequestJar' = match received.requestCookie {
+            | Option_RequestBindingId_Some(issuedForRequest) => browserRequestJar.put(received.request, issuedForRequest)
+            | Option_RequestBindingId_None => browserRequestJar
+          },
           browserTabs' = browserTabs.put(tab, match received.display {
             | Display_Prompted(page) => TabState_Showing({ request: received.request, page: page })
             | Display_CompletionAsked => TabState_Completing(received.request)
@@ -851,8 +869,6 @@ module session {
           requests' = requests,
           codes' = codes,
           clock' = clock,
-          events' = events,
-          issuances' = issuances,
           settings' = settings,
           submissions' = submissions,
         }
@@ -864,11 +880,10 @@ module session {
           requests' = requests,
           codes' = codes,
           clock' = clock,
-          events' = events,
-          issuances' = issuances,
           settings' = settings,
           submissions' = submissions,
           browserJar' = browserJar,
+          browserRequestJar' = browserRequestJar,
           browserTabs' = browserTabs,
         }
         | TabState_Showing(_) => all {
@@ -879,11 +894,10 @@ module session {
           requests' = requests,
           codes' = codes,
           clock' = clock,
-          events' = events,
-          issuances' = issuances,
           settings' = settings,
           submissions' = submissions,
           browserJar' = browserJar,
+          browserRequestJar' = browserRequestJar,
           browserTabs' = browserTabs,
         }
         | TabState_Completing(_) => all {
@@ -894,11 +908,10 @@ module session {
           requests' = requests,
           codes' = codes,
           clock' = clock,
-          events' = events,
-          issuances' = issuances,
           settings' = settings,
           submissions' = submissions,
           browserJar' = browserJar,
+          browserRequestJar' = browserRequestJar,
           browserTabs' = browserTabs,
         }
         | TabState_Completed => all {
@@ -909,11 +922,10 @@ module session {
           requests' = requests,
           codes' = codes,
           clock' = clock,
-          events' = events,
-          issuances' = issuances,
           settings' = settings,
           submissions' = submissions,
           browserJar' = browserJar,
+          browserRequestJar' = browserRequestJar,
           browserTabs' = browserTabs,
         }
         | TabState_Stuck(_) => all {
@@ -924,11 +936,10 @@ module session {
           requests' = requests,
           codes' = codes,
           clock' = clock,
-          events' = events,
-          issuances' = issuances,
           settings' = settings,
           submissions' = submissions,
           browserJar' = browserJar,
+          browserRequestJar' = browserRequestJar,
           browserTabs' = browserTabs,
         }
       },
@@ -956,12 +967,12 @@ module session {
       | Option_BrowserId_None => Set()
     }).oneOf()
     nondet account = accountIds.oneOf()
-    val request = { cookie: cookie, request: screen.request, account: account }
+    val request = { cookie: cookie, requestCookie: if (browserRequestJar.keys().contains(screen.request)) Option_RequestBindingId_Some(browserRequestJar.get(screen.request)) else Option_RequestBindingId_None, request: screen.request, account: account }
     val req = requests.get(request.request)
     val ctx = { accounts: accounts, session: if (sessions.keys().contains(request.cookie)) sessions.get(request.cookie) else Map(), consents: consents }
-    val outcome = loginAccount(req, request.cookie, request.account, ctx, clock)
-    val response = { setCookie: Option_BrowserId_None, request: request.request, display: match outcome {
-      | Result_Advance_Refusal_Ok(advance) => match authorizationResponse({ request: Option_AuthRequest_Some(advance.request), actor: request.cookie, context: advance.context, now: clock, issued: Option_AuthorizationCode_None, refusal: Option_Refusal_None }) {
+    val outcome = loginAccount(req, request.requestCookie, request.account, ctx, clock)
+    val response = { setCookie: Option_BrowserId_None, requestCookie: Option_RequestBindingId_None, request: request.request, display: match outcome {
+      | Result_Advance_Refusal_Ok(advance) => match authorizationResponse({ request: Option_AuthRequest_Some(advance.request), presented: request.requestCookie, context: advance.context, now: clock, issued: Option_AuthorizationCode_None, refusal: Option_Refusal_None }) {
           | AuthorizationResponse_Interact(page) => Display_Prompted(page)
           | AuthorizationResponse_Complete => Display_CompletionAsked
           | AuthorizationResponse_Redirect(redirect) => match redirect.result {
@@ -970,7 +981,7 @@ module session {
             }
           | AuthorizationResponse_ShowError(errorPage) => Display_ErrorShown(errorPage.reason)
         }
-      | Result_Advance_Refusal_Err(refusal) => match authorizationResponse({ request: Option_AuthRequest_Some(req), actor: request.cookie, context: { accounts: accounts, session: if (sessions.keys().contains(request.cookie)) sessions.get(request.cookie) else Map(), consents: consents }, now: clock, issued: Option_AuthorizationCode_None, refusal: Option_Refusal_Some(refusal) }) {
+      | Result_Advance_Refusal_Err(refusal) => match authorizationResponse({ request: Option_AuthRequest_Some(req), presented: request.requestCookie, context: { accounts: accounts, session: if (sessions.keys().contains(request.cookie)) sessions.get(request.cookie) else Map(), consents: consents }, now: clock, issued: Option_AuthorizationCode_None, refusal: Option_Refusal_Some(refusal) }) {
           | AuthorizationResponse_Interact(page) => Display_Prompted(page)
           | AuthorizationResponse_Complete => Display_CompletionAsked
           | AuthorizationResponse_Redirect(redirect) => match redirect.result {
@@ -992,14 +1003,13 @@ module session {
           sessions' = sessions.put(request.cookie, advance.context.session),
           consents' = advance.context.consents,
           accounts' = advance.context.accounts,
-          events' = events.union(eventsOf(request.request, request.cookie, req, advance.request, if (sessions.keys().contains(request.cookie)) sessions.get(request.cookie) else Map(), clock)),
           browserTabs' = browserTabs.put(tab, TabState_Awaiting(response)),
           codes' = codes,
           clock' = clock,
-          issuances' = issuances,
           settings' = settings,
           submissions' = submissions,
           browserJar' = browserJar,
+          browserRequestJar' = browserRequestJar,
         }
         | Result_Advance_Refusal_Err(_) => all {
           browserTabs' = browserTabs.put(tab, TabState_Awaiting(response)),
@@ -1009,11 +1019,10 @@ module session {
           requests' = requests,
           codes' = codes,
           clock' = clock,
-          events' = events,
-          issuances' = issuances,
           settings' = settings,
           submissions' = submissions,
           browserJar' = browserJar,
+          browserRequestJar' = browserRequestJar,
         }
       },
     }
@@ -1048,12 +1057,12 @@ module session {
           | Option_AccountId_None => Set()
         }
     }).oneOf()
-    val request = { cookie: cookie, request: screen.request, account: displayedAccount }
+    val request = { cookie: cookie, requestCookie: if (browserRequestJar.keys().contains(screen.request)) Option_RequestBindingId_Some(browserRequestJar.get(screen.request)) else Option_RequestBindingId_None, request: screen.request, account: displayedAccount }
     val req = requests.get(request.request)
     val ctx = { accounts: accounts, session: if (sessions.keys().contains(request.cookie)) sessions.get(request.cookie) else Map(), consents: consents }
-    val outcome = giveConsent(req, request.cookie, request.account, ctx, clock)
-    val response = { setCookie: Option_BrowserId_None, request: request.request, display: match outcome {
-      | Result_Advance_Refusal_Ok(advance) => match authorizationResponse({ request: Option_AuthRequest_Some(advance.request), actor: request.cookie, context: advance.context, now: clock, issued: Option_AuthorizationCode_None, refusal: Option_Refusal_None }) {
+    val outcome = giveConsent(req, request.requestCookie, request.account, ctx, clock)
+    val response = { setCookie: Option_BrowserId_None, requestCookie: Option_RequestBindingId_None, request: request.request, display: match outcome {
+      | Result_Advance_Refusal_Ok(advance) => match authorizationResponse({ request: Option_AuthRequest_Some(advance.request), presented: request.requestCookie, context: advance.context, now: clock, issued: Option_AuthorizationCode_None, refusal: Option_Refusal_None }) {
           | AuthorizationResponse_Interact(page) => Display_Prompted(page)
           | AuthorizationResponse_Complete => Display_CompletionAsked
           | AuthorizationResponse_Redirect(redirect) => match redirect.result {
@@ -1062,7 +1071,7 @@ module session {
             }
           | AuthorizationResponse_ShowError(errorPage) => Display_ErrorShown(errorPage.reason)
         }
-      | Result_Advance_Refusal_Err(refusal) => match authorizationResponse({ request: Option_AuthRequest_Some(req), actor: request.cookie, context: { accounts: accounts, session: if (sessions.keys().contains(request.cookie)) sessions.get(request.cookie) else Map(), consents: consents }, now: clock, issued: Option_AuthorizationCode_None, refusal: Option_Refusal_Some(refusal) }) {
+      | Result_Advance_Refusal_Err(refusal) => match authorizationResponse({ request: Option_AuthRequest_Some(req), presented: request.requestCookie, context: { accounts: accounts, session: if (sessions.keys().contains(request.cookie)) sessions.get(request.cookie) else Map(), consents: consents }, now: clock, issued: Option_AuthorizationCode_None, refusal: Option_Refusal_Some(refusal) }) {
           | AuthorizationResponse_Interact(page) => Display_Prompted(page)
           | AuthorizationResponse_Complete => Display_CompletionAsked
           | AuthorizationResponse_Redirect(redirect) => match redirect.result {
@@ -1084,14 +1093,13 @@ module session {
           sessions' = sessions.put(request.cookie, advance.context.session),
           consents' = advance.context.consents,
           accounts' = advance.context.accounts,
-          events' = events.union(eventsOf(request.request, request.cookie, req, advance.request, if (sessions.keys().contains(request.cookie)) sessions.get(request.cookie) else Map(), clock)),
           browserTabs' = browserTabs.put(tab, TabState_Awaiting(response)),
           codes' = codes,
           clock' = clock,
-          issuances' = issuances,
           settings' = settings,
           submissions' = submissions,
           browserJar' = browserJar,
+          browserRequestJar' = browserRequestJar,
         }
         | Result_Advance_Refusal_Err(_) => all {
           browserTabs' = browserTabs.put(tab, TabState_Awaiting(response)),
@@ -1101,11 +1109,10 @@ module session {
           requests' = requests,
           codes' = codes,
           clock' = clock,
-          events' = events,
-          issuances' = issuances,
           settings' = settings,
           submissions' = submissions,
           browserJar' = browserJar,
+          browserRequestJar' = browserRequestJar,
         }
       },
     }
@@ -1126,14 +1133,14 @@ module session {
       | Option_BrowserId_Some(held) => Set(held)
       | Option_BrowserId_None => Set()
     }).oneOf()
-    val request = { cookie: cookie, request: completingRequest }
+    val request = { cookie: cookie, requestCookie: if (browserRequestJar.keys().contains(completingRequest)) Option_RequestBindingId_Some(browserRequestJar.get(completingRequest)) else Option_RequestBindingId_None, request: completingRequest }
     nondet authorizationCode = codeValues.oneOf()
     val codeId = codeIdOf(authorizationCode)
     val req = requests.get(request.request)
     val ctx = { accounts: accounts, session: if (sessions.keys().contains(request.cookie)) sessions.get(request.cookie) else Map(), consents: consents }
-    val completion = completeRequest(req, request.cookie, ctx, clock, codeId)
-    val response = { setCookie: Option_BrowserId_None, request: request.request, display: match completion {
-      | Result_Started_Refusal_Ok(completed) => match authorizationResponse({ request: Option_AuthRequest_Some(completed.request), actor: request.cookie, context: ctx, now: clock, issued: match completed.code {
+    val completion = completeRequest(req, request.requestCookie, ctx, clock, codeId)
+    val response = { setCookie: Option_BrowserId_None, requestCookie: Option_RequestBindingId_None, request: request.request, display: match completion {
+      | Result_Started_Refusal_Ok(completed) => match authorizationResponse({ request: Option_AuthRequest_Some(completed.request), presented: request.requestCookie, context: ctx, now: clock, issued: match completed.code {
           | Option_Code_Some(_) => Option_AuthorizationCode_Some(authorizationCode)
           | Option_Code_None => Option_AuthorizationCode_None
         }, refusal: Option_Refusal_None }) {
@@ -1145,7 +1152,7 @@ module session {
             }
           | AuthorizationResponse_ShowError(errorPage) => Display_ErrorShown(errorPage.reason)
         }
-      | Result_Started_Refusal_Err(refusal) => match authorizationResponse({ request: Option_AuthRequest_Some(req), actor: request.cookie, context: { accounts: accounts, session: if (sessions.keys().contains(request.cookie)) sessions.get(request.cookie) else Map(), consents: consents }, now: clock, issued: Option_AuthorizationCode_None, refusal: Option_Refusal_Some(refusal) }) {
+      | Result_Started_Refusal_Err(refusal) => match authorizationResponse({ request: Option_AuthRequest_Some(req), presented: request.requestCookie, context: { accounts: accounts, session: if (sessions.keys().contains(request.cookie)) sessions.get(request.cookie) else Map(), consents: consents }, now: clock, issued: Option_AuthorizationCode_None, refusal: Option_Refusal_Some(refusal) }) {
           | AuthorizationResponse_Interact(page) => Display_Prompted(page)
           | AuthorizationResponse_Complete => Display_CompletionAsked
           | AuthorizationResponse_Redirect(redirect) => match redirect.result {
@@ -1163,16 +1170,15 @@ module session {
               not(codes.keys().contains(codeId)),
               requests' = requests.put(request.request, completed.request),
               codes' = codes.put(codeId, code),
-              issuances' = issuances.union(Set(issuanceOf(request.request, request.cookie, code, codeId, if (sessions.keys().contains(request.cookie)) sessions.get(request.cookie) else Map(), clock, authenticatedOf(req.state)))),
               browserTabs' = browserTabs.put(tab, TabState_Awaiting(response)),
               accounts' = accounts,
               sessions' = sessions,
               consents' = consents,
               clock' = clock,
-              events' = events,
               settings' = settings,
               submissions' = submissions,
               browserJar' = browserJar,
+              browserRequestJar' = browserRequestJar,
             }
             | Option_Code_None => all {
               false,
@@ -1183,11 +1189,10 @@ module session {
               requests' = requests,
               codes' = codes,
               clock' = clock,
-              events' = events,
-              issuances' = issuances,
               settings' = settings,
               submissions' = submissions,
               browserJar' = browserJar,
+              browserRequestJar' = browserRequestJar,
             }
           },
         }
@@ -1199,11 +1204,10 @@ module session {
           requests' = requests,
           codes' = codes,
           clock' = clock,
-          events' = events,
-          issuances' = issuances,
           settings' = settings,
           submissions' = submissions,
           browserJar' = browserJar,
+          browserRequestJar' = browserRequestJar,
         }
       },
     }
@@ -1217,17 +1221,34 @@ module session {
     completeTab,
   }
   
-  // 制約 session/invariant/login-prompt-honored: prompt=login のとき、そのリクエスト内の認証なしにコードを発行しない
-  //   出典: oidc-core/authenticate/prompt-login-always OpenID Connect Core 1.0 3.1.2.3 (MUST)
-  //   出典: oidc-core/prompt-login/ask OpenID Connect Core 1.0 3.1.2.1 (SHOULD)
-  val loginPromptHonored = issuances.forall(issuance => (requests.get(issuance.request).prompts.contains(Prompt_Login) implies events.exists(event => (((event.kind == Operation_Login) and (event.request == issuance.request)) and (event.account == issuance.account)))))
-  
-  // 制約 session/invariant/consent-prompt-honored: prompt=consent のとき、そのリクエスト内の同意なしにコードを発行しない
-  //   出典: oidc-core/prompt-consent/ask OpenID Connect Core 1.0 3.1.2.1 (SHOULD)
-  val consentPromptHonored = issuances.forall(issuance => (requests.get(issuance.request).prompts.contains(Prompt_Consent) implies events.exists(event => (((event.kind == Operation_Consent) and (event.request == issuance.request)) and (event.account == issuance.account)))))
+  // 制約 session/invariant/no-stuck-tab: 利用者が複数のタブで認可を進めても、どのタブも、操作を拒否されて次の行動が無い状態にならない
+  //   出典: saniwa/browser/multiple-tabs 設計判断
+  val noStuckTab = tabIds.forall(tab => match browserTabs.get(tab) {
+    | TabState_Unopened => true
+    | TabState_Awaiting(_) => true
+    | TabState_Showing(_) => true
+    | TabState_Completing(_) => true
+    | TabState_Completed => true
+    | TabState_Stuck(_) => false
+  })
   
   val allInvariants = and {
-    loginPromptHonored,
-    consentPromptHonored,
+    noStuckTab,
   }
+  
+  // 1つのタブの認可が完了する
+  val reachTabCompleted = tabIds.exists(tab => (browserTabs.get(tab) == TabState_Completed))
+  
+  // 2つのタブの認可がどちらも完了する
+  val reachTwoTabsCompleted = tabIds.exists(first => ((browserTabs.get(first) == TabState_Completed) and tabIds.exists(second => ((second != first) and (browserTabs.get(second) == TabState_Completed)))))
+  
+  // 操作を拒否されたタブに、次の画面を表示する
+  val reachRefusedScreen = tabIds.exists(tab => match browserTabs.get(tab) {
+    | TabState_Unopened => false
+    | TabState_Awaiting(_) => false
+    | TabState_Showing(shown) => (shown.page.refusal != Option_Refusal_None)
+    | TabState_Completing(_) => false
+    | TabState_Completed => false
+    | TabState_Stuck(_) => false
+  })
 }

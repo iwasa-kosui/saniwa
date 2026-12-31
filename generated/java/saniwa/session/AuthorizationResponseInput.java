@@ -7,7 +7,7 @@ import saniwa.runtime.Option;
 
 public record AuthorizationResponseInput(
   Option<AuthRequest> request,
-  BrowserId actor,
+  Option<RequestBindingId> presented,
   Context context,
   long now,
   Option<AuthorizationCode> issued,
@@ -15,7 +15,7 @@ public record AuthorizationResponseInput(
 ) {
   public AuthorizationResponseInput {
     Objects.requireNonNull(request, "request");
-    Objects.requireNonNull(actor, "actor");
+    Objects.requireNonNull(presented, "presented");
     Objects.requireNonNull(context, "context");
     Ints.requireSafe(now, "now");
     Objects.requireNonNull(issued, "issued");
@@ -23,26 +23,26 @@ public record AuthorizationResponseInput(
   }
 
   public AuthorizationResponseInput withRequest(Option<AuthRequest> request) {
-    return new AuthorizationResponseInput(request, actor, context, now, issued, refusal);
+    return new AuthorizationResponseInput(request, presented, context, now, issued, refusal);
   }
 
-  public AuthorizationResponseInput withActor(BrowserId actor) {
-    return new AuthorizationResponseInput(request, actor, context, now, issued, refusal);
+  public AuthorizationResponseInput withPresented(Option<RequestBindingId> presented) {
+    return new AuthorizationResponseInput(request, presented, context, now, issued, refusal);
   }
 
   public AuthorizationResponseInput withContext(Context context) {
-    return new AuthorizationResponseInput(request, actor, context, now, issued, refusal);
+    return new AuthorizationResponseInput(request, presented, context, now, issued, refusal);
   }
 
   public AuthorizationResponseInput withNow(long now) {
-    return new AuthorizationResponseInput(request, actor, context, now, issued, refusal);
+    return new AuthorizationResponseInput(request, presented, context, now, issued, refusal);
   }
 
   public AuthorizationResponseInput withIssued(Option<AuthorizationCode> issued) {
-    return new AuthorizationResponseInput(request, actor, context, now, issued, refusal);
+    return new AuthorizationResponseInput(request, presented, context, now, issued, refusal);
   }
 
   public AuthorizationResponseInput withRefusal(Option<Refusal> refusal) {
-    return new AuthorizationResponseInput(request, actor, context, now, issued, refusal);
+    return new AuthorizationResponseInput(request, presented, context, now, issued, refusal);
   }
 }

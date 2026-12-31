@@ -1,7 +1,7 @@
 {
   "format": "saniwa-trace/3",
   "module": "session",
-  "hash": "sha256:85e4e5b00efd17b71105412750c9eb7242f96d1de9d441d4fc239a251011f3ba",
+  "hash": "sha256:0089da86715bd19fb6a0838081c0f4a8e77c59981367b47e8d3f513cd3108db1",
   "documents": [
     {
       "id": "oidc-core",
@@ -3388,7 +3388,8 @@
       "constraints": [
         "session/access-token/format",
         "session/authorization-code/format",
-        "session/browser-secret/format"
+        "session/browser-secret/format",
+        "session/request-secret/format"
       ],
       "notCountedConstraints": [],
       "invariants": [],
@@ -6541,7 +6542,7 @@
     {
       "id": "saniwa/attacker/model",
       "title": "RFC 9700 の攻撃者を、知った値だけを使う主体としてモデルに入れる",
-      "reason": "攻撃者は、自分のブラウザとアカウントを持ち、登録済みのクライアントを1つ運用する (A1)。被害者のブラウザに、攻撃者が選んだ認可リクエストを開始させられる。認可応答を読み (A3)、発行されたアクセストークンを入手する (A5)。攻撃者がコードの交換と注入に使うのは、漏えいで知った認可コードと、自分の code_verifier と、自分の認証情報だけである。漏えいはいつでも起きるとし、認可コードとアクセストークンのどれが漏れるかを制限しない。ブラウザの Cookie の値は、漏えいの対象に含めない。Cookie を植え付ける能力は、別の設計判断 saniwa/attacker/planted-cookie で加える。",
+      "reason": "攻撃者は、自分のブラウザとアカウントを持ち、登録済みのクライアントを1つ運用する (A1)。被害者のブラウザに、攻撃者が選んだ認可リクエストを開始させられる。認可応答を読み (A3)、発行されたアクセストークンを入手する (A5)。攻撃者がコードの交換と注入に使うのは、漏えいで知った認可コードと、自分の code_verifier と、自分の認証情報だけである。漏えいはいつでも起きるとし、認可コードとアクセストークンのどれが漏れるかを制限しない。ログイン状態の Cookie の値と認可リクエストごとの Cookie の値は、漏えいの対象に含めない。Cookie を植え付ける能力は、別の設計判断 saniwa/attacker/planted-cookie で加える。",
       "relates": [
         "rfc9700/attacker/access-token",
         "rfc9700/attacker/all-types",
@@ -6558,7 +6559,7 @@
     {
       "id": "saniwa/attacker/planted-cookie",
       "title": "攻撃者は、自分が知る Cookie を被害者のブラウザに植え付けられると想定する",
-      "reason": "攻撃者は、自分で認可を開始すると、OP が発行するブラウザの Cookie の値を知る。saniwa は、攻撃者がこの値を被害者のブラウザに保存させられると想定する。Cookie の名前と属性は、組み込むアプリケーションが決める。__Host- の接頭辞を持つ Cookie は、別のホストから設定できないため、植え付けが難しい。しかし saniwa の中核は、アプリケーションが接頭辞を付けたかを確認できない。このため saniwa の中核は、接頭辞を防御の前提にしない。アプリケーションに __Host- を求める設計判断 saniwa/attacker/boundary は、変えない。この能力は、設計判断 saniwa/attacker/model の攻撃者の能力に加える。攻撃者は、被害者のブラウザに認可リクエストを開始させることと、植え付けを組み合わせられる。植え付けの能力には、被害者の Cookie の値を読むことを含めない。モデルは、Cookie の値とそのダイジェストを区別しない。このため、保存先を読む攻撃者は、このモデルでは検査しない。実際の構成で植え付けがどの程度起きるかは、確認していない。",
+      "reason": "攻撃者は、自分で認可を開始すると、OP が発行するブラウザの Cookie の値を知る。saniwa は、攻撃者がこの値を被害者のブラウザに保存させられると想定する。Cookie の名前と属性は、組み込むアプリケーションが決める。__Host- の接頭辞を持つ Cookie は、別のホストから設定できないため、植え付けが難しい。しかし saniwa の中核は、アプリケーションが接頭辞を付けたかを確認できない。このため saniwa の中核は、接頭辞を防御の前提にしない。アプリケーションに __Host- を求める設計判断 saniwa/attacker/boundary は、変えない。この能力は、設計判断 saniwa/attacker/model の攻撃者の能力に加える。攻撃者は、被害者のブラウザに認可リクエストを開始させることと、植え付けを組み合わせられる。植え付けの能力には、被害者の Cookie の値を読むことを含めない。モデルは、Cookie の値とそのダイジェストを区別しない。このため、保存先を読む攻撃者は、このモデルでは検査しない。実際の構成で植え付けがどの程度起きるかは、確認していない。認可リクエストごとの Cookie も、攻撃者が植え付けられる値である。攻撃者が始めたリクエストの値を植え付けると、被害者がそのリクエストを操作しうる。その結果、攻撃者は応答から被害者のアカウント識別子を知り、被害者の同意は攻撃者が始めたリクエストのクライアントと scope に記録される。攻撃者が自分のブラウザから発行を完了しても、対象アカウントがそのブラウザにログインしていなければ、コードは発行しない。認可リクエストごとの Cookie の植え付けと、攻撃者による画面の送信と完了は、まだモデル検査していない。ログイン時に Cookie を替える変更で扱う。組み込むアプリケーションが Cookie を取り違える誤りも、モデル検査していない。",
       "relates": [],
       "constraints": [
         "session/exposure/planted-cookie"
@@ -6581,7 +6582,7 @@
     {
       "id": "saniwa/browser/multiple-tabs",
       "title": "利用者が複数のタブで認可を進めても、どのタブでも操作を続けられる",
-      "reason": "利用者は、複数のタブで認可を並行して始めることがある。別のタブの操作や応答のために画面の操作が拒否され、次の行動も示されないと、利用者はそのタブの認可を完了できない。saniwa は、この行き止まりを許さないと決めた。拒否した操作にも次の画面を返して、行き止まりを避ける (saniwa/response/next-step)。ただし、認可の開始ごとに別の Cookie を発行し、後の応答が先の Cookie を上書きした場合は、先のタブの操作を別のブラウザの操作と区別できないため、固定の画面になる。この行き止まりは解消しておらず、モデル検査の既知の違反として記録する。",
+      "reason": "利用者は、複数のタブで認可を並行して始めることがある。別のタブの操作や応答のために画面の操作が拒否され、次の行動も示されないと、利用者はそのタブの認可を完了できない。saniwa は、この行き止まりを許さないと決めた。拒否した操作にも次の画面を返して、行き止まりを避ける (saniwa/response/next-step)。後の応答がログイン状態の Cookie を上書きしても、先のタブは自分のリクエストの Cookie を送るため、操作を続けられる (saniwa/request/cookie)。ただし、先のタブがログインした後に上書きされた場合は、上書き後の Cookie でログインしていないため、利用者はもう一度ログインする。",
       "relates": [],
       "constraints": [],
       "invariants": [
@@ -6957,7 +6958,7 @@
     {
       "id": "saniwa/model/digest-tables",
       "title": "ダイジェストの計算を、代表値の対応表に置き換えて検査する",
-      "reason": "規則は、ダイジェストを計算して等価比較するだけで、値の中身を見ない。攻撃者は、値を知らなければダイジェストの元の値を示せない。この性質は SHA-256 と256ビットの乱数に依存し、モデルでは前提とする。",
+      "reason": "規則は、ダイジェストを計算して等価比較するだけで、値の中身を見ない。攻撃者は、値を知らなければダイジェストの元の値を示せない。この性質は SHA-256 と256ビットの乱数に依存し、モデルでは前提とする。状態数を抑えるため、複数の認可リクエストが同じ代表値の Cookie の値を持つ検査範囲がある。照合は値の一致だけを見るため、偽の違反にはならない。",
       "relates": [],
       "constraints": [
         "session/model/access-token-representatives",
@@ -6966,6 +6967,8 @@
         "session/model/browser-secret-representatives",
         "session/model/client-secret-digest-table",
         "session/model/code-digest-table",
+        "session/model/request-digest-table",
+        "session/model/request-secret-representatives",
         "session/model/secret-digest-representatives",
         "session/model/token-digest-table"
       ],
@@ -7434,6 +7437,22 @@
       "invariants": []
     },
     {
+      "id": "saniwa/request/cookie",
+      "title": "認可リクエストごとの Cookie の値の一致で、操作を受け付ける",
+      "reason": "ログイン状態の Cookie の値でブラウザを照合すると、Cookie の無いブラウザで2つのタブを開いたときに、後の応答が先の値を上書きする。上書きされると、先のタブは操作できなくなる。このため saniwa は、認可リクエストの開始の応答で、そのリクエスト専用の Cookie の値を発行する。操作と完了は、この値のダイジェストがリクエストに記録した値と一致するときだけ受け付ける。照合の手段を指定した規定は、確認した節に見当たらないため、saniwa が決めた。開始と同時に完了か失敗したリクエストには、使わない Cookie を残さないように値を返さない。リクエストが操作待ちで値のダイジェストが一致すれば、同じ値で開始を呼び直したときも値を返す。組み込むアプリケーションが保存に成功した後に応答を失うと、ブラウザは値を受け取っていない。呼び直しで値を返さなければ、利用者はそのリクエストを操作できないためである。値を受け取るのは、記録したダイジェストと一致する値を示した呼び出し元だけなので、別のリクエストの値は漏れない。受け入れることとして、放置したタブの分だけ Cookie が増える。Cookie の有効期間と本数の上限は、saniwa が DSL の規則で判定し、値は組み込むアプリケーションが設定で渡すと決めている。saniwa は、この判定をまだ実装していない。規則は Cookie の削除を指示しない。組み込むアプリケーションは、応答がリダイレクトなら Cookie を削除できる。Cookie の名前にリクエストの識別子を使う場合、組み込むアプリケーションは、識別子をパディングの無い base64url にする。saniwa は識別子の文字の種類を制限しないためである。",
+      "relates": [],
+      "constraints": [
+        "session/request/same-browser",
+        "session/response/no-request-cookie-without-request",
+        "session/response/request-cookie-match",
+        "session/response/request-cookie-pending"
+      ],
+      "invariants": [
+        "session/invariant/foreign-browser-denied",
+        "session/invariant/request-cookie-matches-request"
+      ]
+    },
+    {
       "id": "saniwa/request/initial-state",
       "title": "リクエストの開始時は操作も選択も無い状態とする",
       "reason": "リクエストの開始時は、選択済みのアカウントも完了した操作も認証の記録も無い状態とする。開始時の状態を定める要求は取得したデータに無いため、saniwa が決めた。",
@@ -7442,6 +7461,30 @@
         "session/request/initial-state"
       ],
       "invariants": []
+    },
+    {
+      "id": "saniwa/request/login-not-older-than-request",
+      "title": "リクエスト内の認証より古いログイン状態では発行しない",
+      "reason": "そのリクエスト内で再認証した後に、同じアカウントの古いログインを持つブラウザから完了すると、コードの auth_time が再認証より前の時刻になる。クライアントには、再認証していないように見える。saniwa は、この場合にもう一度ログインを求めると決めた。prompt=login の後の auth_time は、必ず再認証の時刻以後になる。受け入れることとして、ログイン状態の Cookie が入れ替わった利用者は、もう一度ログインする。",
+      "relates": [],
+      "constraints": [
+        "session/login/no-request-record-not-outdated",
+        "session/login/older-than-request",
+        "session/login/request-record-of-target"
+      ],
+      "invariants": [
+        "session/invariant/auth-time-covers-request-login"
+      ]
+    },
+    {
+      "id": "saniwa/request/login-state-of-acting-browser",
+      "title": "ログイン状態は、操作したブラウザの現在の Cookie から読む",
+      "reason": "ログイン状態の Cookie の値は、リクエストを開始した後に替わることがある。saniwa は、ログイン状態をリクエストに移し替えず、操作したブラウザの現在の Cookie から読むと決めた。リクエストの Cookie が一致すれば、開始時と異なるログイン状態の Cookie でも操作を受け付ける。コードを発行するのは、対象アカウントが操作したブラウザにログインしているときだけである。ログイン状態の Cookie が無い操作には、組み込むアプリケーションが新しい値を発行して渡す。",
+      "relates": [],
+      "constraints": [],
+      "invariants": [
+        "session/invariant/session-at-issuance"
+      ]
     },
     {
       "id": "saniwa/request/logout-midway",
@@ -7467,7 +7510,7 @@
     },
     {
       "id": "saniwa/request/same-browser",
-      "title": "開始元のブラウザだけが操作できる",
+      "title": "開始時に発行した Cookie を示すブラウザだけが操作できる",
       "reason": "操作をリクエストを開始したブラウザに限る規定は、確認した節に見当たらない。別のブラウザの操作でリクエストが進まないよう、saniwa が決めた。必要な操作が済んだリクエストの発行の完了も対象にする。リクエストの識別子を知る第三者に、コードを受け取らせないためである。別のブラウザには、応答でもリクエストの状態を知らせない (saniwa/response/other-browser)。",
       "relates": [],
       "constraints": [
@@ -7497,7 +7540,7 @@
     {
       "id": "saniwa/response/code-once",
       "title": "認可コードは、発行した操作の応答で1度だけ返す",
-      "reason": "保存するのはダイジェストだけなので、発行した後に同じコードをもう一度返すことはできない。同時に送られた2つの操作のうち、発行しなかった側には、完了したことを示す画面を返す。この画面を返すのは、リクエストを開始したブラウザだけである。別のブラウザには、固定の画面を返す (saniwa/response/other-browser)。",
+      "reason": "保存するのはダイジェストだけなので、発行した後に同じコードをもう一度返すことはできない。同時に送られた2つの操作のうち、発行しなかった側には、完了したことを示す画面を返す。この画面を返すのは、開始時に発行した Cookie の値を示すブラウザだけである。別のブラウザには、固定の画面を返す (saniwa/response/other-browser)。",
       "relates": [
         "rfc6749/access-token/confidential"
       ],
@@ -7544,7 +7587,7 @@
     {
       "id": "saniwa/response/next-step",
       "title": "ブラウザの操作には、拒否でも次の画面を返す",
-      "reason": "拒否の理由だけを返すと、組み込むアプリケーションは、次に何を表示するかを自分で判断することになる。別のタブの操作で次に必要な操作が変わると、表示中の画面から送った操作は拒否され、利用者はそのタブで先へ進めない。saniwa は、リクエストを開始したブラウザの操作には、拒否した場合でも、状態から決めた次の画面か、発行の完了の要求か、リクエストの結果を返すと決めた。画面に渡すのは、表示に必要な値だけにする。次の画面の操作を受け付けられるアカウントで実行すると、必要な操作が後の段階に進むか、完了か失敗になる。例外は、登録できるアカウントが残っていない prompt=create である。モデル検査で選べるアカウントは2個以下のため、すべてが登録済みの状態に到達する。この状態では、登録の画面から先へ進めず、利用者は操作を取り消すことになる。別のタブの操作や応答が割り込み続ける場合に、認可が必ず完了することまでは保証しない。",
+      "reason": "拒否の理由だけを返すと、組み込むアプリケーションは、次に何を表示するかを自分で判断することになる。別のタブの操作で次に必要な操作が変わると、表示中の画面から送った操作は拒否され、利用者はそのタブで先へ進めない。saniwa は、開始時に発行した Cookie の値を示すブラウザの操作には、拒否した場合でも、状態から決めた次の画面か、発行の完了の要求か、リクエストの結果を返すと決めた。画面に渡すのは、表示に必要な値だけにする。次の画面の操作を受け付けられるアカウントで実行すると、必要な操作が後の段階に進むか、完了か失敗になる。例外は、登録できるアカウントが残っていない prompt=create である。モデル検査で選べるアカウントは2個以下のため、すべてが登録済みの状態に到達する。この状態では、登録の画面から先へ進めず、利用者は操作を取り消すことになる。別のタブの操作や応答が割り込み続ける場合に、認可が必ず完了することまでは保証しない。",
       "relates": [],
       "constraints": [
         "session/response/login-suggested",
@@ -7559,7 +7602,7 @@
     {
       "id": "saniwa/response/other-browser",
       "title": "別のブラウザには、リクエストの状態を知らせない固定の画面を返す",
-      "reason": "リクエストの識別子を知る第三者に、リクエストの状態を知らせないためである。操作したブラウザがリクエストを開始したブラウザでなければ、状態を調べる前に、固定のエラー画面を返す。画面には、状態、アカウント、state、redirect_uri を含めない。存在しない識別子と同じ画面にするため、応答の内容からは、識別子の有無も区別できない。代わりに、Cookie を失った利用者にも、理由を示せない。",
+      "reason": "リクエストの識別子を知る第三者に、リクエストの状態を知らせないためである。操作したブラウザが、開始時に発行した Cookie の値を示さなければ、状態を調べる前に、固定のエラー画面を返す。画面には、状態、アカウント、state、redirect_uri を含めない。存在しない識別子と同じ画面にするため、応答の内容からは、識別子の有無も区別できない。代わりに、Cookie を失った利用者にも、理由を示せない。",
       "relates": [],
       "constraints": [
         "session/response/same-browser",
@@ -7606,7 +7649,7 @@
     {
       "id": "saniwa/secret/entropy",
       "title": "推測への対策は、256ビットの乱数で行い、失敗の回数による停止は設けない",
-      "reason": "認可コードとアクセストークンと client_secret を、暗号用の乱数から256ビットで作ることを前提とする。この前提のもとで、推測できる確率は規格の上限の 2^(-160) を下回り、総当たりは成立しない。client_secret は、登録にダイジェストだけを持つため、元の値の長さも乱数で作られたことも OP は検査できない。値を作る側が、この前提どおりに作らなければ、この根拠は成り立たない。失敗の回数でクライアントを止めると、攻撃者が正しいクライアントを止められるため、設けない。リクエストの量の制限は、手前のプロキシなどで行う。",
+      "reason": "認可コードとアクセストークンと client_secret と認可リクエストごとの Cookie の値を、暗号用の乱数から256ビットで作ることを前提とする。この前提のもとで、推測できる確率は規格の上限の 2^(-160) を下回り、総当たりは成立しない。client_secret は、登録にダイジェストだけを持つため、元の値の長さも乱数で作られたことも OP は検査できない。値を作る側が、この前提どおりに作らなければ、この根拠は成り立たない。認可リクエストごとの Cookie の値がほかのリクエストの値と重ならないことも、この前提による。重なりの検査は、全リクエストを調べる条件になるため、実装に入れない。失敗の回数でクライアントを止めると、攻撃者が正しいクライアントを止められるため、設けない。リクエストの量の制限は、手前のプロキシなどで行う。",
       "relates": [
         "rfc6749/client-password/brute-force",
         "rfc6749/credentials/no-guessing",
@@ -7616,7 +7659,8 @@
         "session/access-token/format",
         "session/authorization-code/format",
         "session/browser-secret/format",
-        "session/client-secret/format"
+        "session/client-secret/format",
+        "session/request-secret/format"
       ],
       "invariants": []
     },
@@ -7655,7 +7699,7 @@
     {
       "id": "saniwa/storage/digest-only",
       "title": "認証に使う値は、SHA-256 のダイジェストだけを保存する",
-      "reason": "認可コード、アクセストークン、client_secret、ブラウザを識別する Cookie の値は、作ったときか受け取ったときだけ平文で扱う。保存する状態と設定にはダイジェストを置く。保存先を読まれても、その値で認証することはできない。どの値も256ビットの乱数から作り、候補を並べて試せないため、ソルトも計算の繰り返しも使わない。秘密の型が保存する状態か設定に現れたら、生成を失敗させる。",
+      "reason": "認可コード、アクセストークン、client_secret、ブラウザを識別する Cookie の値、認可リクエストごとの Cookie の値は、作ったときか受け取ったときだけ平文で扱う。保存する状態と設定にはダイジェストを置く。保存先を読まれても、その値で認証することはできない。どの値も256ビットの乱数から作り、候補を並べて試せないため、ソルトも計算の繰り返しも使わない。秘密の型が保存する状態か設定に現れたら、生成を失敗させる。",
       "relates": [
         "rfc6749/access-token/confidential",
         "rfc9700/access-token/no-plaintext"
@@ -7667,6 +7711,7 @@
         "session/storage/browser-digest",
         "session/storage/client-secret-digest",
         "session/storage/code-digest",
+        "session/storage/request-cookie-digest",
         "session/storage/token-digest"
       ],
       "invariants": []
@@ -9659,6 +9704,20 @@
       ]
     },
     {
+      "id": "session/login/no-request-record-not-outdated",
+      "title": "リクエスト内の認証の記録が無ければ、ログインが古いとしない",
+      "kind": "branch",
+      "host": "関数 requestLoginOutdated",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/request/login-not-older-than-request"
+        }
+      ]
+    },
+    {
       "id": "session/login/no-selection-any-account",
       "title": "選択済みのアカウントが無ければ、登録済みのどのアカウントも認証できる",
       "kind": "branch",
@@ -9669,6 +9728,34 @@
         {
           "kind": "decision",
           "id": "saniwa/login/selected-account-only"
+        }
+      ]
+    },
+    {
+      "id": "session/login/older-than-request",
+      "title": "ブラウザのログインの認証時刻が、このリクエスト内の認証の時刻より前なら、認証を求める",
+      "kind": "condition",
+      "host": "関数 requestLoginOutdated",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/request/login-not-older-than-request"
+        }
+      ]
+    },
+    {
+      "id": "session/login/request-record-of-target",
+      "title": "このリクエスト内の認証の記録が対象アカウントのもので、ブラウザがそのアカウントにログインしている",
+      "kind": "condition",
+      "host": "関数 requestLoginOutdated",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/request/login-not-older-than-request"
         }
       ]
     },
@@ -10169,6 +10256,34 @@
           "id": "rfc9700/redirect-uri/exact-match",
           "treatment": "partial",
           "reason": "完全一致と、ポート番号だけを無視する照合の判定を、11個の代表値の同一性と相違で確認する。"
+        }
+      ]
+    },
+    {
+      "id": "session/model/request-digest-table",
+      "title": "認可リクエストごとの Cookie の値のダイジェストを、代表値の対応表に置き換える",
+      "kind": "fnAbstraction",
+      "host": "関数の抽象 requestBindingOf",
+      "applied": false,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/model/digest-tables"
+        }
+      ]
+    },
+    {
+      "id": "session/model/request-secret-representatives",
+      "title": "認可リクエストごとの Cookie の値を代表値で検査する",
+      "kind": "typeAbstraction",
+      "host": "型の抽象 RequestSecret",
+      "applied": false,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/model/digest-tables"
         }
       ]
     },
@@ -11782,6 +11897,26 @@
       ]
     },
     {
+      "id": "session/request-secret/format",
+      "title": "認可リクエストごとの Cookie の値は、256ビットの値を base64url で表した43文字である",
+      "kind": "type",
+      "host": "型 RequestSecret",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "rfc6749/credentials/no-guessing",
+          "treatment": "partial",
+          "reason": "256ビットの乱数を表せる長さと文字集合だけを扱う。乱数で作る処理は純粋関数の外側に置く。この外側の層は未実装で、DSL から設計し直す。"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/secret/entropy"
+        }
+      ]
+    },
+    {
       "id": "session/request/initial-state",
       "title": "リクエストの開始時は操作も選択も無い状態とする",
       "kind": "constant",
@@ -11797,7 +11932,7 @@
     },
     {
       "id": "session/request/same-browser",
-      "title": "操作は、リクエストを開始したブラウザからだけ受け付ける",
+      "title": "操作は、リクエストの開始時に発行した Cookie の値を示すブラウザからだけ受け付ける",
       "kind": "condition",
       "host": "関数 originMatches",
       "applied": true,
@@ -11806,6 +11941,10 @@
         {
           "kind": "decision",
           "id": "saniwa/request/same-browser"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/request/cookie"
         }
       ]
     },
@@ -11884,8 +12023,50 @@
       ]
     },
     {
+      "id": "session/response/no-request-cookie-without-request",
+      "title": "リクエストが無ければ、リクエストの Cookie の値を返さない",
+      "kind": "branch",
+      "host": "関数 requestCookieOf",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/request/cookie"
+        }
+      ]
+    },
+    {
+      "id": "session/response/request-cookie-match",
+      "title": "リクエストの Cookie の値は、そのダイジェストがリクエストに記録した値と一致するときだけ返す",
+      "kind": "condition",
+      "host": "関数 requestCookieOf",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/request/cookie"
+        }
+      ]
+    },
+    {
+      "id": "session/response/request-cookie-pending",
+      "title": "リクエストの Cookie の値は、開始したリクエストが操作待ちのときだけ返す",
+      "kind": "condition",
+      "host": "関数 requestCookieOf",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/request/cookie"
+        }
+      ]
+    },
+    {
       "id": "session/response/same-browser",
-      "title": "リクエストの状態に応じた応答は、開始元のブラウザにだけ返し、ほかのブラウザには固定の画面を返す",
+      "title": "リクエストの状態に応じた応答は、開始時に発行した Cookie の値を示すブラウザにだけ返し、ほかのブラウザには固定の画面を返す",
       "kind": "condition",
       "host": "関数 authorizationResponse",
       "applied": true,
@@ -12062,7 +12243,7 @@
     },
     {
       "id": "session/select-account/logged-in",
-      "title": "選択できるのは、開始元のブラウザにログイン済みのアカウントだけである",
+      "title": "選択できるのは、操作したブラウザにログイン済みのアカウントだけである",
       "kind": "condition",
       "host": "関数 selectAccount",
       "applied": true,
@@ -12072,7 +12253,7 @@
           "kind": "requirement",
           "id": "oidc-core/prompt-select-account/ask",
           "treatment": "stricter",
-          "reason": "SHOULD を必ず適用し、選択できるアカウントを開始元のブラウザにログイン済みのものに限る。"
+          "reason": "SHOULD を必ず適用し、選択できるアカウントを操作したブラウザにログイン済みのものに限る。"
         }
       ]
     },
@@ -12285,6 +12466,20 @@
       "title": "認可コードは、ダイジェストで識別して保存する",
       "kind": "computation",
       "host": "外部関数 digestCode",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/storage/digest-only"
+        }
+      ]
+    },
+    {
+      "id": "session/storage/request-cookie-digest",
+      "title": "認可リクエストは、Cookie の値のダイジェストで照合する",
+      "kind": "computation",
+      "host": "外部関数 digestRequest",
       "applied": true,
       "rule": null,
       "basis": [
@@ -12994,6 +13189,7 @@
     "providerMetadata",
     "registeredClientsAllowed",
     "registrationFindings",
+    "requestBindingOf",
     "tokenErrorOf",
     "tokenErrorResponse",
     "tokenIdOf",
@@ -13121,9 +13317,23 @@
       ]
     },
     {
+      "id": "session/invariant/auth-time-covers-request-login",
+      "name": "authTimeCoversRequestLogin",
+      "title": "そのリクエスト内で認証していれば、コードの認証時刻は、その認証の時刻以上である",
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/request/login-not-older-than-request"
+        }
+      ],
+      "mutants": [
+        "acceptOlderLogin"
+      ]
+    },
+    {
       "id": "session/invariant/authorization-response",
       "name": "authorizationResponseBound",
-      "title": "開始元のブラウザへの応答は、操作待ちなら次に必要な操作の画面か発行の完了の要求である。リダイレクトの応答は、登録と一致した宛先に HTTP 303 で返し、発行者と、リクエストと同じ state と、コードかエラーの一方を持つ。返すコードは、そのリクエストに発行したものである。宛先を信頼できない失敗は、リダイレクトしない",
+      "title": "開始時に発行した Cookie の値を示すブラウザへの応答は、操作待ちなら次に必要な操作の画面か発行の完了の要求である。リダイレクトの応答は、登録と一致した宛先に HTTP 303 で返し、発行者と、リクエストと同じ state と、コードかエラーの一方を持つ。返すコードは、そのリクエストに発行したものである。宛先を信頼できない失敗は、リダイレクトしない",
       "basis": [
         {
           "kind": "requirement",
@@ -13473,14 +13683,19 @@
     {
       "id": "session/invariant/foreign-browser-denied",
       "name": "foreignBrowserDenied",
-      "title": "開始元と異なるブラウザの操作で、リクエストが進まず、コードも発行しない",
+      "title": "開始時に発行した Cookie の値を示さない操作で、リクエストが進まず、コードも発行しない",
       "basis": [
         {
           "kind": "decision",
           "id": "saniwa/request/same-browser"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/request/cookie"
         }
       ],
       "mutants": [
+        "acceptAnyRequestCookie",
         "acceptForeignBrowser",
         "acceptForeignHintMismatch",
         "completeWithoutOriginCheck"
@@ -13489,7 +13704,7 @@
     {
       "id": "session/invariant/foreign-response-fixed",
       "name": "foreignResponseFixed",
-      "title": "開始元と異なるブラウザと、存在しないリクエストの識別子には、リクエストの状態を含まない同じ固定の画面を返す",
+      "title": "開始時に発行した Cookie の値を示さないブラウザと、存在しないリクエストの識別子には、リクエストの状態を含まない同じ固定の画面を返す",
       "basis": [
         {
           "kind": "decision",
@@ -13835,13 +14050,8 @@
       ],
       "mutants": [
         "denyStartingBrowser",
-        "refusalWithoutScreen"
-      ],
-      "knownViolations": [
-        {
-          "scope": "tabsWithoutCookie",
-          "reason": "認可の開始ごとに別の Cookie を発行するため、先のタブの操作は、上書きされた Cookie を付けて WrongBrowser になり、固定の画面になる"
-        }
+        "refusalWithoutScreen",
+        "sharedRequestCookie"
       ]
     },
     {
@@ -14043,6 +14253,22 @@
       ]
     },
     {
+      "id": "session/invariant/request-cookie-matches-request",
+      "name": "requestCookieMatchesRequest",
+      "title": "開始の応答は、開始が状態に反映されたかによらず、リクエストが操作待ちで、値のダイジェストが一致するときだけ、リクエストの Cookie の値を返す",
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/request/cookie"
+        }
+      ],
+      "mutants": [
+        "hideRequestCookie",
+        "returnCookieAfterCompletion",
+        "returnUnmatchedCookie"
+      ]
+    },
+    {
       "id": "session/invariant/revoked-only-by-authenticated",
       "name": "revokedOnlyByAuthenticated",
       "title": "トークンが失効しているなら、そのコードを、トークンの発行先のクライアントが認証に成功して再提示した事実がある。認証に失敗した再提示では失効させない",
@@ -14100,6 +14326,10 @@
         {
           "kind": "decision",
           "id": "saniwa/request/logout-midway"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/request/login-state-of-acting-browser"
         }
       ],
       "mutants": [
@@ -14409,6 +14639,12 @@
       "summary": "authorization_code 以外の grant_type を受け付ける"
     },
     {
+      "name": "acceptAnyRequestCookie",
+      "invariant": "foreignBrowserDenied",
+      "invariantId": "session/invariant/foreign-browser-denied",
+      "summary": "リクエストの Cookie があれば、値の一致を確認せずに操作を受け付ける"
+    },
+    {
       "name": "acceptConflict",
       "invariant": "conflictRejected",
       "invariantId": "session/invariant/conflict-rejected",
@@ -14418,13 +14654,13 @@
       "name": "acceptForeignBrowser",
       "invariant": "foreignBrowserDenied",
       "invariantId": "session/invariant/foreign-browser-denied",
-      "summary": "開始元と異なるブラウザの操作も受け付ける"
+      "summary": "リクエストの Cookie の値を照合せずに、操作を受け付ける"
     },
     {
       "name": "acceptForeignHintMismatch",
       "invariant": "foreignBrowserDenied",
       "invariantId": "session/invariant/foreign-browser-denied",
-      "summary": "id_token_hint と異なるアカウントのログインを、開始元でないブラウザからも受け付ける"
+      "summary": "id_token_hint と異なるアカウントのログインを、リクエストの Cookie の値が一致しないブラウザからも受け付ける"
     },
     {
       "name": "acceptMalformed",
@@ -14449,6 +14685,12 @@
       "invariant": "unsupportedParametersRejected",
       "invariantId": "session/invariant/unsupported-parameters-rejected",
       "summary": "scope に openid が無くても、リクエストを受け付ける"
+    },
+    {
+      "name": "acceptOlderLogin",
+      "invariant": "authTimeCoversRequestLogin",
+      "invariantId": "session/invariant/auth-time-covers-request-login",
+      "summary": "リクエスト内の認証より古いログインでも、認証を求めない"
     },
     {
       "name": "acceptOtherAccountConsent",
@@ -14490,7 +14732,7 @@
       "name": "answerForeignBrowser",
       "invariant": "foreignResponseFixed",
       "invariantId": "session/invariant/foreign-response-fixed",
-      "summary": "応答を決めるときに、開始元のブラウザか照合しない"
+      "summary": "応答を決めるときに、リクエストの Cookie の値を照合しない"
     },
     {
       "name": "askCompletionEarly",
@@ -14520,13 +14762,13 @@
       "name": "completeWithoutOriginCheck",
       "invariant": "foreignBrowserDenied",
       "invariantId": "session/invariant/foreign-browser-denied",
-      "summary": "コードの発行の完了だけ、開始元のブラウザか照合しない"
+      "summary": "コードの発行の完了だけ、リクエストの Cookie の値を照合しない"
     },
     {
       "name": "denyStartingBrowser",
       "invariant": "noStuckTab",
       "invariantId": "session/invariant/no-stuck-tab",
-      "summary": "開始元のブラウザからの操作も拒否する"
+      "summary": "開始時に発行した Cookie の値を示すブラウザからの操作も拒否する"
     },
     {
       "name": "dropChallenge",
@@ -14581,6 +14823,12 @@
       "invariant": "metadataConsistent",
       "invariantId": "session/invariant/metadata-consistent",
       "summary": "iss への対応を、メタデータで否定する"
+    },
+    {
+      "name": "hideRequestCookie",
+      "invariant": "requestCookieMatchesRequest",
+      "invariantId": "session/invariant/request-cookie-matches-request",
+      "summary": "開始の応答に、リクエストの Cookie の値を含めない"
     },
     {
       "name": "ignoreAuthenticationMethod",
@@ -14769,6 +15017,18 @@
       "summary": "コードの発行先のクライアントかを確認する前に使用済みコードの再提示を調べ、認証に成功した別のクライアントの提示でもトークンを失効させる"
     },
     {
+      "name": "returnCookieAfterCompletion",
+      "invariant": "requestCookieMatchesRequest",
+      "invariantId": "session/invariant/request-cookie-matches-request",
+      "summary": "完了か失敗したリクエストの開始の応答にも、Cookie の値を含める"
+    },
+    {
+      "name": "returnUnmatchedCookie",
+      "invariant": "requestCookieMatchesRequest",
+      "invariantId": "session/invariant/request-cookie-matches-request",
+      "summary": "記録した値と一致しない Cookie の値も、開始の応答に含める"
+    },
+    {
       "name": "revealIssuedCode",
       "invariant": "authorizationResponseBound",
       "invariantId": "session/invariant/authorization-response",
@@ -14778,7 +15038,13 @@
       "name": "shareBrowserIdentity",
       "invariant": "attackerCookieNeverSignsInVictim",
       "invariantId": "session/invariant/attacker-cookie-without-victim-login",
-      "summary": "ブラウザを区別せず、すべての認可リクエストを同じブラウザの識別子に結び付け、どのブラウザの操作も受け付ける"
+      "summary": "ブラウザを区別せず、ログイン状態を同じブラウザの識別子に書き込み、どの操作もリクエストの Cookie を照合せずに受け付ける"
+    },
+    {
+      "name": "sharedRequestCookie",
+      "invariant": "noStuckTab",
+      "invariantId": "session/invariant/no-stuck-tab",
+      "summary": "どのリクエストにも、同じ Cookie の値のダイジェストを記録する"
     },
     {
       "name": "showLoginForCreate",

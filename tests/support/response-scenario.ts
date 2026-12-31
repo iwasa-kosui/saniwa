@@ -1,3 +1,4 @@
+import { digestOf } from "../../generated/typescript/std.ts";
 import { evaluateFn, key, referenceExterns } from "../../src/eval/eval.ts";
 import type { Value } from "../../src/eval/eval.ts";
 import type { Module } from "../../src/ir/ir.ts";
@@ -15,11 +16,14 @@ const uri = "https://client.example/callback";
 const challenge = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM";
 export const authorizationCode = "code-1".padEnd(43, "x");
 const silentCode = "code-2".padEnd(43, "x");
+const requestSecret = "request-1".padEnd(43, "x");
+const silentSecret = "request-2".padEnd(43, "x");
 
 const interact = (screen: Value, refusal: Value = none): Value => tag("Interact", record({ client: "c1", screen, refusal }));
 const errorPage = (reason: string): Value => tag("ShowError", record({ status: 400, reason: tag(reason) }));
 const login = tag("Login", tag("AnyAccount"));
 const consent = tag("Consent", record({ account: some("a1"), scopes: set("openid") }));
+const started = (page: Value, requestCookie: Value = none): Value => record({ page, requestCookie });
 const redirect = (code: string): Value =>
   tag("Redirect", record({ status: 303, destination: uri, result: tag("CodeIssued", code), clientState: some("s1"), issuer: "https://op.example" }));
 
@@ -58,20 +62,25 @@ export const responseScenarioOf = (m: Module): readonly ResponseStep[] => {
   const start = {
     rid: "r1", browser: "b1", client: "c1", uri, raw: "", maxAge: none, hint: none, challenge: some(challenge), nonce: some("n-0S6_WzA2Mj"),
     clientState: some("s1"), challengeMethod: "S256", responseType: "code", scope: "openid", requestObject: tag("Absent"), malformed: false, authorizationCode,
+    requestSecret,
   };
-  const operation = { rid: "r1", actor: "b1", account: "a1" };
-  const completion = { rid: "r1", actor: "b1", authorizationCode };
+  const presented = some(digestOf(requestSecret));
+  const operation = { rid: "r1", actor: "b1", presented, account: "a1" };
+  const completion = { rid: "r1", actor: "b1", presented, authorizationCode };
 
-  step("開始すると、ログインの画面を返す", "startRequestAction", start, { tag: "Applied", response: interact(login) });
-  step("別のブラウザの操作には、固定のエラー画面を返す", "loginAction", { ...operation, actor: "b2" }, { tag: "Refused", error: "WrongBrowser", response: errorPage("UnknownRequest") });
+  step("開始すると、ログインの画面と、リクエストの Cookie の値を返す", "startRequestAction", start, { tag: "Applied", response: started(interact(login), some(requestSecret)) });
+  step("操作待ちのまま同じ秘密の値で開始をもう一度呼ぶと、ログインの画面と、リクエストの Cookie の値を返す", "startRequestAction", start, { tag: "NotApplicable", response: started(interact(login), some(requestSecret)) });
+  step("異なる秘密の値で同じ識別子の開始を呼ぶと、Cookie の値を返さず、固定のエラー画面を返す", "startRequestAction", { ...start, requestSecret: silentSecret }, { tag: "NotApplicable", response: started(errorPage("UnknownRequest")) });
+  step("リクエストの Cookie が無い操作には、固定のエラー画面を返す", "loginAction", { ...operation, actor: "b2", presented: none }, { tag: "Refused", error: "WrongBrowser", response: errorPage("UnknownRequest") });
+  step("別のリクエストの Cookie を示す操作には、同じ固定のエラー画面を返す", "loginAction", { ...operation, presented: some(digestOf(silentSecret)) }, { tag: "Refused", error: "WrongBrowser", response: errorPage("UnknownRequest") });
   step("存在しないリクエストの識別子にも、同じ固定のエラー画面を返す", "loginAction", { ...operation, rid: "r9" }, { tag: "NotApplicable", response: errorPage("UnknownRequest") });
   step("次に必要な操作と異なる操作には、拒否の理由を含む次の画面を返す", "consentAction", operation, { tag: "Refused", error: "NotNextOperation", response: interact(login, some(tag("NotNextOperation"))) });
   step("ログインすると、同意の画面を返す", "loginAction", operation, { tag: "Applied", response: interact(consent) });
   step("必要な操作が済むと、発行の完了を求める", "consentAction", operation, { tag: "Applied", response: tag("Complete") });
   step("完了すると、認可コードを含むリダイレクトを返す", "completeAction", completion, { tag: "Applied", response: redirect(authorizationCode) });
   step("もう一度完了すると、認可コードを含まない応答を返す", "completeAction", completion, { tag: "Refused", error: "NotPending", response: errorPage("AlreadyCompleted") });
-  const silent = { ...start, rid: "r2", raw: "none", authorizationCode: silentCode };
-  step("prompt=none の開始は、認可コードを含むリダイレクトを返す", "startRequestAction", silent, { tag: "Applied", response: redirect(silentCode) });
-  step("同じ開始をもう一度呼ぶと、認可コードを含まない応答を返す", "startRequestAction", silent, { tag: "NotApplicable", response: errorPage("AlreadyCompleted") });
+  const silent = { ...start, rid: "r2", raw: "none", authorizationCode: silentCode, requestSecret: silentSecret };
+  step("prompt=none の開始は、認可コードを含むリダイレクトを返し、リクエストの Cookie の値を返さない", "startRequestAction", silent, { tag: "Applied", response: started(redirect(silentCode)) });
+  step("同じ開始をもう一度呼ぶと、認可コードを含まない応答を返す", "startRequestAction", silent, { tag: "NotApplicable", response: started(errorPage("AlreadyCompleted")) });
   return steps;
 };

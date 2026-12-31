@@ -146,7 +146,7 @@ describe("PKCE の設定", () => {
       session: { kind: "map", entries: [["a1", 0]] },
       consents: { kind: "set", items: [record({ account: "a1", client, scope: "openid" })] },
     });
-    const started = run("startRequest", [params, ctx, 0, "k1", settings(pkce)]);
+    const started = run("startRequest", [params, ctx, 0, "k1", "h1", settings(pkce)]);
     if (typeof started !== "object" || !("kind" in started) || started.kind !== "record") throw new Error("レコードではありません");
     const request = started.fields["request"];
     if (typeof request !== "object" || !("kind" in request) || request.kind !== "record") throw new Error("レコードではありません");

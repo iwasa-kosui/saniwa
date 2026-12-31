@@ -18,7 +18,7 @@ import {
 import { clientRepresentatives, digestTables, logicalTime, oidcRepresentatives, promptRepresentatives, uriPartsRepresentatives } from "./decisions.ts";
 import { parseServerUri } from "./id-token.ts";
 import { requestedScopes } from "./parameters.ts";
-import { browserIdOf, codeIdOf, secretDigestOf, tokenIdOf } from "./confidential-values.ts";
+import { browserIdOf, codeIdOf, requestBindingOf, secretDigestOf, tokenIdOf } from "./confidential-values.ts";
 import { isLocalhostName, parseRedirectUri, schemeLabelCount } from "./redirect-uri.ts";
 import { pkceS256, pkceVerifierFormat, rfc9700RedirectExact } from "./requirements.ts";
 import { parsePrompt, s256Challenge } from "./rules.ts";
@@ -44,6 +44,8 @@ import {
   PromptError,
   PromptParam,
   RedirectUri,
+  RequestBindingId,
+  RequestSecret,
   ResponseTypeParam,
   ScopeParam,
   ScopeToken,
@@ -91,6 +93,12 @@ export const accessTokenRepresentatives = [
 export const browserRepresentatives = [
   ["browser_1", "browser-1-abcdefghijklmnopqrstuvwxyz0123456"],
   ["browser_2", "browser-2-abcdefghijklmnopqrstuvwxyz0123456"],
+] as const;
+
+export const requestSecretRepresentatives = [
+  ["request_1", "request-1-abcdefghijklmnopqrstuvwxyz0123456"],
+  ["request_2", "request-2-abcdefghijklmnopqrstuvwxyz0123456"],
+  ["request_3", "request-3-abcdefghijklmnopqrstuvwxyz0123456"],
 ] as const;
 
 export const claimNames = [
@@ -419,6 +427,16 @@ export const typeAbstractions = [
     },
   ),
   abstractRepresentatives(
+    RequestSecret,
+    requestSecretRepresentatives,
+    ["認可リクエストごとの Cookie の値は3つの代表値だけを扱う。推測のしにくさは検査していない。"],
+    {
+      id: "session/model/request-secret-representatives",
+      title: "認可リクエストごとの Cookie の値を代表値で検査する",
+      basis: [byDecision(digestTables)],
+    },
+  ),
+  abstractRepresentatives(
     ClaimName,
     claimNames.map((name) => [`claim_${name}`, name] as const),
     ["クレームの名前は、規則が返す値だけを扱う。"],
@@ -709,6 +727,21 @@ export const fnAbstractions = [
       basis: [byDecision(digestTables)],
     },
     (secret) => ifElse(secret.eq(BrowserSecret.lit(browserRepresentatives[0][1])), BrowserId.lit("b1"), BrowserId.lit("b2")),
+  ),
+  abstractFn1(
+    requestBindingOf,
+    ["SHA-256 の計算の正しさと、異なる値のダイジェストが一致しないことは確認していない。代表値の対応表だけを使う。"],
+    {
+      id: "session/model/request-digest-table",
+      title: "認可リクエストごとの Cookie の値のダイジェストを、代表値の対応表に置き換える",
+      basis: [byDecision(digestTables)],
+    },
+    (secret) =>
+      ifElse(
+        secret.eq(RequestSecret.lit(requestSecretRepresentatives[0][1])),
+        RequestBindingId.lit("h1"),
+        ifElse(secret.eq(RequestSecret.lit(requestSecretRepresentatives[1][1])), RequestBindingId.lit("h2"), RequestBindingId.lit("h3")),
+      ),
   ),
   abstractFn1(
     secretDigestOf,

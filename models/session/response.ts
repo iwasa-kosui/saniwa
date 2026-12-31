@@ -1,15 +1,15 @@
 import {
-  applies, arm, because, byDecision, constraint, fn1, fn2, fn3, fn4, ifElse, matchEnum, matchOption, matchSum, optionOf, setOf,
+  applies, arm, because, bool, byDecision, constraint, fn1, fn2, fn3, fn4, fn6, ifElse, intT, matchEnum, matchOption, matchSum, none, optionOf, setOf, some,
 } from "../../src/dsl/core.ts";
 import type { FnSpec, P, T } from "../../src/dsl/core.ts";
-import { codeIdOf } from "./confidential-values.ts";
+import { codeIdOf, requestBindingOf } from "./confidential-values.ts";
 import * as dec from "./decisions.ts";
 import { errorCodeOf, errorPage, pageReasonOf, redirectOf } from "./http.ts";
 import * as rq from "./requirements.ts";
 import { candidates, nextOperation, originMatches, selectableAccounts, soleCandidate } from "./rules.ts";
 import {
-  AccountId, AuthorizationResponse, AuthorizationResponseInput, AuthorizationResult, AuthRequest, ConsentScreen, Context, Failure,
-  InteractionPage, LoginTarget, Operation, PageReason, PendingState, Screen,
+  AccountId, AuthorizationCode, AuthorizationResponse, AuthorizationResponseInput, AuthorizationResult, AuthRequest, ConsentScreen, Context, Failure,
+  InteractionPage, LoginTarget, Operation, PageReason, PendingState, Refusal, RequestSecret, Screen, StartResponse,
 } from "./types.ts";
 
 const param = <A>(name: string, t: T<A>): P<A> => [name, t];
@@ -118,7 +118,7 @@ export const failureResponse = fn2(
 export const authorizationResponse = fn1(
   spec(
     "authorizationResponse",
-    "認可リクエストの状態と、操作したブラウザから、ブラウザに返す応答を決める。request には、識別子に対応するリクエストが無ければ None を渡す。issued には、この操作で発行した認可コードを渡し、refusal には、この操作を拒否した理由を渡す",
+    "認可リクエストの状態と、操作したブラウザから、ブラウザに返す応答を決める。request には、識別子に対応するリクエストが無ければ None を渡す。presented には、ブラウザが送ったリクエストの Cookie の値のダイジェストを渡し、Cookie が無ければ None を渡す。issued には、この操作で発行した認可コードを渡し、refusal には、この操作を拒否した理由を渡す",
   ),
   param("input", AuthorizationResponseInput),
   AuthorizationResponse,
@@ -181,10 +181,10 @@ export const authorizationResponse = fn1(
           constraint(
             {
               id: "session/response/same-browser",
-              title: "リクエストの状態に応じた応答は、開始元のブラウザにだけ返し、ほかのブラウザには固定の画面を返す",
+              title: "リクエストの状態に応じた応答は、開始時に発行した Cookie の値を示すブラウザにだけ返し、ほかのブラウザには固定の画面を返す",
               basis: [byDecision(dec.sameBrowser), byDecision(dec.fixedScreenForOtherBrowser)],
             },
-            originMatches.call(input.get("actor"), req),
+            originMatches.call(input.get("presented"), req),
           ),
           responseFor(req),
           unavailable(),
@@ -201,5 +201,69 @@ export const authorizationResponse = fn1(
   },
 );
 
-export const responseFns = [loginTargetOf, interactionScreen, failureResponse, authorizationResponse] as const;
+// startResponse の中に書くと、生成した Java のコンパイル中に javac 21.0.2 が異常終了する
+export const requestCookieOf = fn2(
+  spec("requestCookieOf", "認可リクエストの開始の応答に含める、リクエストの Cookie の値を決める。リクエストが操作待ちで、値のダイジェストが記録した値と一致すれば、開始を呼び直したときも値を返す"),
+  param("request", optionOf(AuthRequest)),
+  param("secret", RequestSecret),
+  optionOf(RequestSecret),
+  (request, secret) =>
+    matchOption(request, {
+      Some: arm("req", (req) =>
+        ifElse(
+          constraint(
+            {
+              id: "session/response/request-cookie-pending",
+              title: "リクエストの Cookie の値は、開始したリクエストが操作待ちのときだけ返す",
+              basis: [byDecision(dec.requestCookie)],
+            },
+            matchSum(req.get("state"), { Pending: () => bool(true), Issued: () => bool(false), Failed: () => bool(false) }),
+          )
+            .and(
+              constraint(
+                {
+                  id: "session/response/request-cookie-match",
+                  title: "リクエストの Cookie の値は、そのダイジェストがリクエストに記録した値と一致するときだけ返す",
+                  basis: [byDecision(dec.requestCookie)],
+                },
+                originMatches.call(some(requestBindingOf.call(secret)), req),
+              ),
+            ),
+          some(secret),
+          none(RequestSecret),
+        )),
+      None: because(
+        { id: "session/response/no-request-cookie-without-request", title: "リクエストが無ければ、リクエストの Cookie の値を返さない", basis: [byDecision(dec.requestCookie)] },
+        () => none(RequestSecret),
+      ),
+    }),
+);
+
+export const startResponse = fn6(
+  spec(
+    "startResponse",
+    "認可リクエストの開始の応答を決める。secret には、この開始のために作ったリクエストの Cookie の値を渡し、開始を呼び直すときは同じ値を渡す。requestCookie が Some のときだけ、組み込むアプリケーションはその値を Cookie に保存させる",
+  ),
+  param("request", optionOf(AuthRequest)),
+  param("secret", RequestSecret),
+  param("context", Context),
+  param("now", intT),
+  param("issued", optionOf(AuthorizationCode)),
+  param("refusal", optionOf(Refusal)),
+  StartResponse,
+  (request, secret, context, now, issued, refusal) =>
+    StartResponse.make({
+      page: authorizationResponse.call(AuthorizationResponseInput.make({
+        request,
+        presented: some(requestBindingOf.call(secret)),
+        context,
+        now,
+        issued,
+        refusal,
+      })),
+      requestCookie: requestCookieOf.call(request, secret),
+    }),
+);
+
+export const responseFns = [loginTargetOf, interactionScreen, failureResponse, authorizationResponse, requestCookieOf, startResponse] as const;
 export const responsePublicFns = [authorizationResponse] as const;
