@@ -10,6 +10,9 @@ import type { Value } from "../src/eval/eval.ts";
 import type { Module } from "../src/ir/ir.ts";
 import { generateScopeQuints } from "../src/pipeline.ts";
 import { digestOf } from "../generated/typescript/std.ts";
+import { implementationOptions } from "../src/cli/options.ts";
+import { lowerActions } from "../src/emit/implementation/lower.ts";
+import { responseScenarioOf, unknownClientStart } from "./support/response-scenario.ts";
 
 const record = (fields: Readonly<Record<string, Value>>): Value => ({ kind: "record", fields });
 const tag = (name: string, payload?: Value): Value => (payload === undefined ? { kind: "variant", tag: name } : { kind: "variant", tag: name, payload });
@@ -132,6 +135,41 @@ describe("発行済みと失敗済みのリクエストへの応答", () => {
   it("失敗は、宛先を信頼できればリダイレクトし、信頼できなければ画面で返す", () => {
     expect(respond({ request: some(request({ state: tag("Failed", tag("Redirected", tag("AccessDenied"))) })) })).toContain("access_denied");
     expect(respond({ request: some(request({ state: tag("Failed", tag("NotRedirected", tag("UnknownClient"))) })) })).toBe(errorPage("UnknownClient"));
+  });
+});
+
+describe("認可リクエストの宛先の読み取り", () => {
+  const run = (fn: string, ...args: readonly Value[]): Value => {
+    const r = evaluateFn(sessionModule, referenceExterns, fn, args);
+    if (!r.ok) throw new Error(r.error.message);
+    return r.value;
+  };
+  const read = (client: Value, redirectUri: Value): string => key(run("readDestination", client, redirectUri));
+  const destination = (client: string): string => key(tag("Ok", record({ client, redirectUri: uri })));
+  const unreadable = (reason: string): string => key(tag("Err", tag(reason)));
+
+  it("client_id と redirect_uri の両方を読み取れたら、宛先にする", () => {
+    expect(read(some("c1"), some(uri))).toBe(destination("c1"));
+  });
+
+  it.each([
+    ["client_id だけを読み取れない", none, some(uri), "UnknownClient"],
+    ["redirect_uri だけを読み取れない", some("c1"), none, "MismatchedRedirectUri"],
+    ["両方とも読み取れない", none, none, "UnknownClient"],
+  ] as const)("%s場合は、その理由の 400 の画面にする", (_name, client, redirectUri, reason) => {
+    expect(read(client, redirectUri)).toBe(unreadable(reason));
+    expect(key(run("errorPage", tag(reason)))).toBe(key(record({ status: 400, reason: tag(reason) })));
+  });
+
+  it("未登録の client_id は宛先として読み取り、開始の操作が、読み取れない場合と同じ 400 の画面を返す", () => {
+    expect(read(some("cx"), some(uri))).toBe(destination("cx"));
+    const lowered = lowerActions(sessionModule, implementationOptions);
+    if (!lowered.ok) throw new Error(JSON.stringify(lowered.error));
+    const step = responseScenarioOf(lowered.value.module).find((s) => s.label === unknownClientStart);
+    if (step === undefined) throw new Error("手順がありません");
+    const r = evaluateFn(lowered.value.module, referenceExterns, step.fn, step.args);
+    if (!r.ok) throw new Error(r.error.message);
+    expect(key(r.value)).toBe(step.expected);
   });
 });
 

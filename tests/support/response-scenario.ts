@@ -31,6 +31,7 @@ const started = (page: Value, requestCookie: Value = none): Value => record({ pa
 const signedIn = (page: Value, loginCookie: Value = none): Value => record({ page, loginCookie });
 const redirect = (code: string): Value =>
   tag("Redirect", record({ status: 303, destination: uri, result: tag("CodeIssued", code), clientState: some("s1"), issuer: "https://op.example" }));
+export const unknownClientStart = "未登録の client_id の開始は、UnknownClient の画面を返し、リクエストの Cookie の値を返さない";
 
 type Expectation =
   | { readonly tag: "Applied"; readonly response: Value }
@@ -127,5 +128,20 @@ export const responseScenarioOf = (m: Module): readonly ResponseStep[] => {
   step("ログイン済みの値からの prompt=login の開始は、アカウントを候補にしたログインの画面を返す", "startRequestAction", { ...relogin, browser: digestOf(first), rid: "r6" }, { tag: "Applied", response: started(interact(tag("Login", tag("Suggested", "a1"))), some(requestSecret)) });
   step("次のログインは、発行の完了の要求と、さらに新しい Cookie の値を返す", "loginAction", { ...firstLogin, rid: "r6", actor: digestOf(first), browserSecret: second }, { tag: "Applied", response: signedIn(tag("Complete"), some(second)) });
   step("次のログインの後に届いた先のログインは適用せず、Cookie の値を返さない", "loginAction", firstLogin, { tag: "NotApplicable", response: signedIn(interact(loginAgain)) });
+  const returns = (label: string, fn: string, args: readonly Value[], expected: Value): void => {
+    steps.push({ label, fn, args, expected: key(expected) });
+  };
+  const unreadable = (label: string, client: Value, redirectUri: Value, reason: string): void => {
+    returns(label, "readDestination", [client, redirectUri], tag("Err", tag(reason)));
+  };
+  returns("client_id と redirect_uri を読み取れたら、宛先を返す", "readDestination", [some("c1"), some(uri)], tag("Ok", record({ client: "c1", redirectUri: uri })));
+  unreadable("client_id だけを読み取れなければ、UnknownClient を返す", none, some(uri), "UnknownClient");
+  unreadable("redirect_uri だけを読み取れなければ、MismatchedRedirectUri を返す", some("c1"), none, "MismatchedRedirectUri");
+  unreadable("両方とも読み取れなければ、UnknownClient を返す", none, none, "UnknownClient");
+  for (const reason of ["UnknownClient", "MismatchedRedirectUri"]) {
+    returns(`読み取れない理由 ${reason} の画面は、HTTP 400 とする`, "errorPage", [tag(reason)], record({ status: 400, reason: tag(reason) }));
+  }
+  returns("未登録の client_id も、宛先として読み取る", "readDestination", [some("cx"), some(uri)], tag("Ok", record({ client: "cx", redirectUri: uri })));
+  step(unknownClientStart, "startRequestAction", { ...start, rid: "r7", client: "cx" }, { tag: "Applied", response: started(errorPage("UnknownClient")) });
   return steps;
 };

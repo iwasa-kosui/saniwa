@@ -613,9 +613,9 @@ export const s256Only = defineDecision({
 
 export const malformedParameters = defineDecision({
   id: "saniwa/parameter/malformed",
-  title: "形式に合わないパラメーターと重複したパラメーターは、invalid_request で拒否する",
+  title: "宛先以外のパラメーターが形式に合わないか重複していれば、invalid_request で拒否する",
   reason:
-    "HTTP のリクエストを読む側は、値を規則の型に変換できないか、同じ名前のパラメーターが2つ以上あれば、その事実だけを規則に渡す。リダイレクトしてエラーを返せるかは宛先の検証で決まるため、規則が判定する。",
+    "HTTP のリクエストを読む側は、client_id と redirect_uri 以外のパラメーターについて、値を規則の型に変換できないか、同じ名前のパラメーターが2つ以上あれば、その事実だけを StartParams.malformed で規則に渡す。リダイレクトしてエラーを返せるかは宛先の検証で決まるため、規則が判定する。client_id か redirect_uri を1つの値として読み取れない場合、HTTP のリクエストを読む側は StartParams を作らず、readDestination が画面の理由を決める。",
   relates: [rfcParameterOnce, rfcInvalidRequest],
 });
 
@@ -643,7 +643,8 @@ export const responseAsData = defineDecision({
 export const errorPageStatus = defineDecision({
   id: "saniwa/response/error-page",
   title: "リダイレクトできない認可リクエストには、HTTP 400 を返す",
-  reason: "クライアントか宛先を信頼できないため、利用者のブラウザに直接返す。状態コードを規格は定めない。client_id か redirect_uri が無いか重複したときも、同じ応答を返す。",
+  reason:
+    "クライアントか宛先を信頼できないため、利用者のブラウザに直接返す。状態コードを規格は定めない。client_id か redirect_uri が無いか、2つ以上あるか、形式に合わないときも、同じ応答を返す。外側の層は、値の無いパラメーターを先に除いてから、同じ名前のパラメーターの数を数え、読み取れない値は None として readDestination に渡す。client_id を読み取れなければ、規則は画面の理由を UnknownClient にする。client_id を読み取れて redirect_uri を読み取れなければ、規則は画面の理由を MismatchedRedirectUri にする。readDestination が失敗したら、外側の層は errorPage を呼び、状態を変えず、Cookie を設定せず、リダイレクトしない。",
   relates: [rfcRedirectErrorInform],
 });
 

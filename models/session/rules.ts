@@ -177,7 +177,7 @@ export const s256Challenge = fn1(
 );
 
 const noRedirectPartial =
-  "client_id と redirect_uri が登録値と一致しない場合だけを扱う。欠落と、形式が不正な場合は、入力に含まれない。";
+  "client_id と redirect_uri が登録値と一致しない場合だけを扱う。欠落と、重複と、形式が不正な場合は、readDestination が扱う。";
 
 export const checkDestination = fn2(
   spec("checkDestination", "client_id と redirect_uri が登録済みか検証し、不正ならリダイレクトしない失敗の理由を返す"),

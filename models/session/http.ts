@@ -10,8 +10,8 @@ import { supportedChallengeMethods, supportedResponseTypes, supportedScopes } fr
 import * as rq from "./requirements.ts";
 import { codeIdOf } from "./confidential-values.ts";
 import {
-  AccessToken, AuthorizationRedirect, AuthorizationResult, AuthRequest, ClientState, Endpoints, ErrorCode, ErrorPage, ExchangeError, ExchangeInput, GrantTypeParam,
-  HeaderValue, MetadataValue, NoRedirectReason, PageReason, ProviderMetadata, RedirectError, ServerUri, Token, TokenError, TokenErrorResponse, TokenParams,
+  AccessToken, UnverifiedDestination, AuthorizationRedirect, AuthorizationResult, AuthRequest, ClientId, ClientState, Endpoints, ErrorCode, ErrorPage, ExchangeError, ExchangeInput, GrantTypeParam,
+  HeaderValue, MetadataValue, NoRedirectReason, PageReason, ProviderMetadata, RedirectError, RedirectUri, ServerUri, Token, TokenError, TokenErrorResponse, TokenParams,
   TokenRequest, TokenResponse,
 } from "./types.ts";
 
@@ -213,6 +213,51 @@ export const pageReasonOf = fn1(
     }),
 );
 
+export const readDestination = fn2(
+  spec(
+    "readDestination",
+    "認可リクエストの client_id と redirect_uri を、宛先の候補として読み取る。この規則は、候補を登録値と照合しない。外側の層は、開始の操作が応答に含めた宛先だけにリダイレクトし、候補にはリダイレクトしない。外側の層は、値の無いパラメーターを先に除いてから、同じ名前のパラメーターの数を数える。外側の層は、値が無いか、2つ以上あるか、形式に合わなければ、None を渡す",
+  ),
+  param("client", optionOf(ClientId)),
+  param("redirectUri", optionOf(RedirectUri)),
+  resultOf(UnverifiedDestination, PageReason),
+  (client, redirectUri) =>
+    matchOption(
+      client,
+      {
+        Some: arm("clientId", (clientId) =>
+          matchOption(
+            redirectUri,
+            {
+              Some: arm("uri", (uri) => ok(UnverifiedDestination.make({ client: clientId, redirectUri: uri }), PageReason)),
+              None: () => err(UnverifiedDestination, PageReason.of("MismatchedRedirectUri")),
+            },
+            {
+              id: "session/destination/unreadable-redirect-uri",
+              title: "client_id を読み取れて redirect_uri を1つの値として読み取れなければ、MismatchedRedirectUri の画面にする",
+              basis: [
+                partial(rq.rfcRedirectErrorNoRedirect, "redirect_uri が欠落するか、形式が不正な場合だけを扱う。登録値との一致は checkDestination が扱う。"),
+                partial(rq.rfcParameterOnce, "redirect_uri の重複だけを扱う。"),
+                partial(rq.rfcParameterEmpty, "値の無い redirect_uri を除いた結果が None である場合だけを扱う。値の無いパラメーターを除くのは外側の層である。"),
+                byDecision(dec.errorPageStatus),
+              ],
+            },
+          )),
+        None: () => err(UnverifiedDestination, PageReason.of("UnknownClient")),
+      },
+      {
+        id: "session/destination/unreadable-client",
+        title: "client_id を1つの値として読み取れなければ、UnknownClient の画面にする",
+        basis: [
+          partial(rq.rfcRedirectErrorNoRedirect, "client_id が欠落するか、形式が不正な場合だけを扱う。登録の有無は checkDestination が扱う。"),
+          partial(rq.rfcParameterOnce, "client_id の重複だけを扱う。"),
+          partial(rq.rfcParameterEmpty, "値の無い client_id を除いた結果が None である場合だけを扱う。値の無いパラメーターを除くのは外側の層である。"),
+          byDecision(dec.errorPageStatus),
+        ],
+      },
+    ),
+);
+
 export const checkTokenRequest = fn1(
   spec("checkTokenRequest", "トークンリクエストのパラメーターとクライアントの認証を確かめ、コードの交換の入力にする"),
   param("params", TokenParams),
@@ -399,8 +444,8 @@ export const httpConsts = [
 ] as const;
 
 export const httpFns = [
-  endpointsAllowed, errorCodeOf, echoedState, redirectOf, errorPage, pageReasonOf, checkTokenRequest, tokenErrorOf, tokenErrorResponse, tokenResponse, providerMetadata,
+  endpointsAllowed, errorCodeOf, echoedState, redirectOf, errorPage, pageReasonOf, readDestination, checkTokenRequest, tokenErrorOf, tokenErrorResponse, tokenResponse, providerMetadata,
 ] as const;
 
 /** HTTP の層が呼ぶ規則。状態を変える操作からは呼ばない。HTTP の層は未実装で、DSL から設計し直す */
-export const httpPublicFns = [errorPage, checkTokenRequest, tokenErrorOf, tokenErrorResponse, tokenResponse, providerMetadata] as const;
+export const httpPublicFns = [errorPage, readDestination, checkTokenRequest, tokenErrorOf, tokenErrorResponse, tokenResponse, providerMetadata] as const;

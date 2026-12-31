@@ -1623,6 +1623,22 @@ func (p *Provider) PageReasonOf(reason NoRedirectReason) PageReason {
 	}
 }
 
+// ReadDestination: 認可リクエストの client_id と redirect_uri を、宛先の候補として読み取る。この規則は、候補を登録値と照合しない。外側の層は、開始の操作が応答に含めた宛先だけにリダイレクトし、候補にはリダイレクトしない。外側の層は、値の無いパラメーターを先に除いてから、同じ名前のパラメーターの数を数える。外側の層は、値が無いか、2つ以上あるか、形式に合わなければ、None を渡す
+func (p *Provider) ReadDestination(
+	client value.Option[ClientId],
+	redirectUri value.Option[RedirectUri],
+) value.Result[UnverifiedDestination, PageReason] {
+	// session/destination/unreadable-client: client_id を1つの値として読み取れなければ、UnknownClient の画面にする
+	if clientId, ok := client.Get(); ok {
+		// session/destination/unreadable-redirect-uri: client_id を読み取れて redirect_uri を1つの値として読み取れなければ、MismatchedRedirectUri の画面にする
+		if uri, ok := redirectUri.Get(); ok {
+			return value.Ok[PageReason](UnverifiedDestination{Client: clientId, RedirectUri: uri})
+		}
+		return value.Err[UnverifiedDestination](PageReasonMismatchedRedirectUri)
+	}
+	return value.Err[UnverifiedDestination](PageReasonUnknownClient)
+}
+
 // CheckTokenRequest: トークンリクエストのパラメーターとクライアントの認証を確かめ、コードの交換の入力にする
 func (p *Provider) CheckTokenRequest(params TokenParams) value.Result[TokenRequest, TokenError] {
 	// session/token-request/malformed: 形式の誤り、パラメーターの重複、2つ以上の認証の方法は、invalid_request の失敗にする
