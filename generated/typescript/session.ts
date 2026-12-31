@@ -612,13 +612,13 @@ export const ErrorPage = {
     ({ status: fields.status, reason: fields.reason } as ErrorPage),
 };
 
-export type AuthorizationDestination = $.Brand<{
+export type UnverifiedDestination = $.Brand<{
   readonly client: ClientId;
   readonly redirectUri: RedirectUri;
-}, "AuthorizationDestination">;
-export const AuthorizationDestination = {
-  of: (fields: $.Fields<AuthorizationDestination>): AuthorizationDestination =>
-    ({ client: fields.client, redirectUri: fields.redirectUri } as AuthorizationDestination),
+}, "UnverifiedDestination">;
+export const UnverifiedDestination = {
+  of: (fields: $.Fields<UnverifiedDestination>): UnverifiedDestination =>
+    ({ client: fields.client, redirectUri: fields.redirectUri } as UnverifiedDestination),
 };
 
 export type TokenParams = $.Brand<{
@@ -3292,11 +3292,11 @@ export const create = (externs: Externs, config: Config) => {
     }
   };
 
-  /** 認可リクエストの client_id と redirect_uri から、応答の宛先を読み取る。外側の層は、値の無いパラメーターを先に除いてから、同じ名前のパラメーターの数を数える。外側の層は、値が無いか、2つ以上あるか、形式に合わなければ、None を渡す */
+  /** 認可リクエストの client_id と redirect_uri を、宛先の候補として読み取る。この規則は、候補を登録値と照合しない。外側の層は、開始の操作が応答に含めた宛先だけにリダイレクトし、候補にはリダイレクトしない。外側の層は、値の無いパラメーターを先に除いてから、同じ名前のパラメーターの数を数える。外側の層は、値が無いか、2つ以上あるか、形式に合わなければ、None を渡す */
   const readDestination = (
     client: $.Option<ClientId>,
     redirectUri: $.Option<RedirectUri>
-  ): $.Result<AuthorizationDestination, PageReason> => {
+  ): $.Result<UnverifiedDestination, PageReason> => {
     // session/destination/unreadable-client: client_id を1つの値として読み取れなければ、UnknownClient の画面にする
     switch (client.kind) {
       case "Some": {
@@ -3305,17 +3305,17 @@ export const create = (externs: Externs, config: Config) => {
         switch (redirectUri.kind) {
           case "Some": {
             const uri = redirectUri.value;
-            return $.ok<AuthorizationDestination, PageReason>(
-              AuthorizationDestination.of({ client: clientId, redirectUri: uri })
+            return $.ok<UnverifiedDestination, PageReason>(
+              UnverifiedDestination.of({ client: clientId, redirectUri: uri })
             );
           }
           case "None": {
-            return $.err<AuthorizationDestination, PageReason>(PageReason.MismatchedRedirectUri);
+            return $.err<UnverifiedDestination, PageReason>(PageReason.MismatchedRedirectUri);
           }
         }
       }
       case "None": {
-        return $.err<AuthorizationDestination, PageReason>(PageReason.UnknownClient);
+        return $.err<UnverifiedDestination, PageReason>(PageReason.UnknownClient);
       }
     }
   };

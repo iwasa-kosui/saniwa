@@ -10,7 +10,7 @@ import { supportedChallengeMethods, supportedResponseTypes, supportedScopes } fr
 import * as rq from "./requirements.ts";
 import { codeIdOf } from "./confidential-values.ts";
 import {
-  AccessToken, AuthorizationDestination, AuthorizationRedirect, AuthorizationResult, AuthRequest, ClientId, ClientState, Endpoints, ErrorCode, ErrorPage, ExchangeError, ExchangeInput, GrantTypeParam,
+  AccessToken, UnverifiedDestination, AuthorizationRedirect, AuthorizationResult, AuthRequest, ClientId, ClientState, Endpoints, ErrorCode, ErrorPage, ExchangeError, ExchangeInput, GrantTypeParam,
   HeaderValue, MetadataValue, NoRedirectReason, PageReason, ProviderMetadata, RedirectError, RedirectUri, ServerUri, Token, TokenError, TokenErrorResponse, TokenParams,
   TokenRequest, TokenResponse,
 } from "./types.ts";
@@ -216,11 +216,11 @@ export const pageReasonOf = fn1(
 export const readDestination = fn2(
   spec(
     "readDestination",
-    "認可リクエストの client_id と redirect_uri から、応答の宛先を読み取る。外側の層は、値の無いパラメーターを先に除いてから、同じ名前のパラメーターの数を数える。外側の層は、値が無いか、2つ以上あるか、形式に合わなければ、None を渡す",
+    "認可リクエストの client_id と redirect_uri を、宛先の候補として読み取る。この規則は、候補を登録値と照合しない。外側の層は、開始の操作が応答に含めた宛先だけにリダイレクトし、候補にはリダイレクトしない。外側の層は、値の無いパラメーターを先に除いてから、同じ名前のパラメーターの数を数える。外側の層は、値が無いか、2つ以上あるか、形式に合わなければ、None を渡す",
   ),
   param("client", optionOf(ClientId)),
   param("redirectUri", optionOf(RedirectUri)),
-  resultOf(AuthorizationDestination, PageReason),
+  resultOf(UnverifiedDestination, PageReason),
   (client, redirectUri) =>
     matchOption(
       client,
@@ -229,8 +229,8 @@ export const readDestination = fn2(
           matchOption(
             redirectUri,
             {
-              Some: arm("uri", (uri) => ok(AuthorizationDestination.make({ client: clientId, redirectUri: uri }), PageReason)),
-              None: () => err(AuthorizationDestination, PageReason.of("MismatchedRedirectUri")),
+              Some: arm("uri", (uri) => ok(UnverifiedDestination.make({ client: clientId, redirectUri: uri }), PageReason)),
+              None: () => err(UnverifiedDestination, PageReason.of("MismatchedRedirectUri")),
             },
             {
               id: "session/destination/unreadable-redirect-uri",
@@ -243,7 +243,7 @@ export const readDestination = fn2(
               ],
             },
           )),
-        None: () => err(AuthorizationDestination, PageReason.of("UnknownClient")),
+        None: () => err(UnverifiedDestination, PageReason.of("UnknownClient")),
       },
       {
         id: "session/destination/unreadable-client",
