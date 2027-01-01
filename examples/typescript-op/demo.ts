@@ -42,7 +42,8 @@ export type OpenIdProvider = { readonly handler: Handler; readonly sweep: () => 
 
 export type OpenIdProviderFailure = AccountRegistrationFailure | "ClientIdentifierTaken";
 
-export const createOpenIdProvider = async (
+export const composeOpenIdProvider = async (
+  settings: OpSettings,
   { issuer, users, clients, signingKey, openStore, clock, random, reportError }: OpenIdProviderDependencies,
 ): Promise<Result<OpenIdProvider, OpenIdProviderFailure>> => {
   if (!haveDistinctIds(clients)) return err("ClientIdentifierTaken");
@@ -54,11 +55,14 @@ export const createOpenIdProvider = async (
     directory = registered.value;
   }
 
-  const initial = ProviderState.initial(OpSettings.of({ pkce: PkceRequirement.AllClients }), directory, int(clock()));
+  const initial = ProviderState.initial(settings, directory, int(clock()));
   const config = createProviderConfig(issuer, clients);
   const store = openStore(initial, (state) => ProviderState.at(state, clock()));
   return ok({ handler: createHandler({ config, store, signingKey, random, reportError }), sweep: createSweep(config, store) });
 };
+
+export const createOpenIdProvider = (dependencies: OpenIdProviderDependencies) =>
+  composeOpenIdProvider(OpSettings.of({ pkce: PkceRequirement.AllClients }), dependencies);
 
 export type DemoClientDependencies = {
   readonly issuer: ServerUri;
