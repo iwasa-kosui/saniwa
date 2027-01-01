@@ -281,6 +281,7 @@ export const StartParams = {
 export type Code = $.Brand<{
   readonly account: AccountId;
   readonly client: ClientId;
+  readonly source: RegistrationSource;
   readonly redirectUri: RedirectUri;
   readonly codeChallenge: $.Option<CodeChallenge>;
   readonly nonce: $.Option<Nonce>;
@@ -294,6 +295,7 @@ export const Code = {
     ({
       account: fields.account,
       client: fields.client,
+      source: fields.source,
       redirectUri: fields.redirectUri,
       codeChallenge: fields.codeChallenge,
       nonce: fields.nonce,
@@ -2494,6 +2496,12 @@ export const create = (externs: Externs, config: Config) => {
     return $.err<ClientDocument, DocumentFailure>(DocumentFailure.UnexpectedStatus);
   };
 
+  /** 文書の応答の状態コードが、再試行で成功する場合がある一時的な失敗を示すか判定する */
+  const isTemporaryDocumentStatus = (status: $.Int): boolean => {
+    // session/client-document/temporary-status: 文書の応答の状態コードが 408、429、500から599のいずれかなら、一時的な失敗とする
+    return ((status === $.int(408)) || (status === $.int(429))) || ((status >= $.int(500)) && (status <= $.int(599)));
+  };
+
   /** 文書の client_id が、リクエストの client_id と文字列として一致しなければ、失敗の理由を返す */
   const documentIdentityFailure = (client: ClientId, document: ClientDocument): $.Option<DocumentFailure> => {
     // session/client-document/client-id: 文書は client_id を持ち、その値はリクエストの client_id と文字列として一致する
@@ -2779,7 +2787,7 @@ export const create = (externs: Externs, config: Config) => {
     return $.err<ClientRegistration, DocumentFailure>(DocumentFailure.InvalidClientIdentifier);
   };
 
-  /** 登録済みでない client_id の登録内容を、外側の層が取得した文書から求める。文書を使わない client_id、文書が無い場合、文書の検証に失敗した場合は、リダイレクトしない失敗の理由を返す */
+  /** 登録済みでない client_id の登録内容を、外側の層が取得した文書から求める。文書を使わない client_id、文書が無い場合、文書の検証に失敗した場合は、リダイレクトしない失敗の理由を返す。文書の応答の状態コードが一時的な失敗を示す場合の理由は、文書が無い場合と同じである */
   const discoveredRegistrationOf = (
     client: ClientId,
     document: $.Option<DocumentResponse>
@@ -2799,7 +2807,11 @@ export const create = (externs: Externs, config: Config) => {
           }
           case "Err": {
             // session/destination/document-rejected: 文書の検証に失敗したら、認可リクエストを中止し、リダイレクトしない
-            return $.err<ClientRegistration, NoRedirectReason>(NoRedirectReason.ClientDocumentRejected);
+            return $.err<ClientRegistration, NoRedirectReason>(
+              isTemporaryDocumentStatus(response.status)
+                ? NoRedirectReason.ClientDocumentUnavailable
+                : NoRedirectReason.ClientDocumentRejected
+            );
           }
         }
       }
@@ -2955,7 +2967,7 @@ export const create = (externs: Externs, config: Config) => {
     return $.some<NoRedirectReason>(NoRedirectReason.MismatchedRedirectUri);
   };
 
-  /** 認可の開始で、client_id の登録内容の出どころを決める。登録済みの client_id は事前の登録とし、ほかは文書とする */
+  /** client_id の今の登録内容の出どころを決める。登録済みの client_id は事前の登録とし、ほかは文書とする */
   const registrationSourceOf = (client: ClientId): RegistrationSource => {
     // session/registration-source/preregistered: 登録済みの client_id の出どころは事前の登録とし、登録済みでない client_id の出どころは文書とする
     if (registeredClients.has(client)) {
@@ -3398,6 +3410,7 @@ export const create = (externs: Externs, config: Config) => {
           Code.of({
             account: account,
             client: req.client,
+            source: req.source,
             redirectUri: req.redirectUri,
             codeChallenge: req.codeChallenge,
             nonce: req.nonce,
@@ -4112,10 +4125,10 @@ export const create = (externs: Externs, config: Config) => {
     }
   };
 
-  /** 文書で登録するクライアントのコードが、code_challenge を持つか判定する。登録済みのクライアントのコードは、条件を設けない */
-  const discoveredCodeBound = (code: Code): boolean => {
-    // session/exchange/document-client-challenge: 文書で登録するクライアントとしての交換では、code_challenge の無いコードを拒否する
-    return !usesMetadataDocument(code.client) || (!$.equals(code.codeChallenge, $.none<CodeChallenge>()));
+  /** 認可コードの出どころが、発行先のクライアントの今の出どころと一致するか判定する */
+  const codeSourceMatches = (code: Code): boolean => {
+    // session/exchange/registration-source: 認可コードの出どころがクライアントの今の出どころと異なれば、交換を拒否する
+    return code.source === registrationSourceOf(code.client);
   };
 
   /** コードが有効期限内か判定する */
@@ -4140,7 +4153,7 @@ export const create = (externs: Externs, config: Config) => {
           return $.err<Granted, ExchangeError>(ExchangeError.CodeReplayed);
         }
         if (((redirectMatches(code, input.redirectUri) && verifierMatches(code, input.verifier)) &&
-          discoveredCodeBound(code)) &&
+          codeSourceMatches(code)) &&
           notExpired(code, now)) {
           return $.ok<Granted, ExchangeError>(
             Granted.of({
@@ -5897,6 +5910,7 @@ export const create = (externs: Externs, config: Config) => {
     clientPresentation,
     documentReadLimit,
     readDocument,
+    isTemporaryDocumentStatus,
     documentIdentityFailure,
     documentCredentialFailure,
     singleAuthMethod,
@@ -5973,7 +5987,7 @@ export const create = (externs: Externs, config: Config) => {
     clientMatches,
     redirectMatches,
     verifierMatches,
-    discoveredCodeBound,
+    codeSourceMatches,
     notExpired,
     exchangeCode,
     revokeTokensOf,

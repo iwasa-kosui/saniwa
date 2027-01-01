@@ -115,7 +115,7 @@ describe("読み込めないトークンの記録", () => {
   const openid: Value = { kind: "set", items: ["openid"] };
   const none = tag("None");
   const code = (state: Value): Value =>
-    record({ account: "a1", client: "c1", redirectUri: "https://client.example/callback", codeChallenge: none, nonce: none, scopes: openid, authTime: 0, expiresAt: 100, state });
+    record({ account: "a1", client: "c1", source: tag("Preregistered"), redirectUri: "https://client.example/callback", codeChallenge: none, nonce: none, scopes: openid, authTime: 0, expiresAt: 100, state });
   const idToken = record({ issuer: "https://op.example", subject: "a1", audience: "c1", expiresAt: 200, issuedAt: 0, authTime: 0, nonce: none });
   const token = (expiresAt: number): Value => record({ code: "k1", account: "a1", client: "c1", scopes: openid, expiresAt, idToken, state: tag("Active") });
   const tokens: Value = { kind: "map", entries: [["t1", token(160)]] };

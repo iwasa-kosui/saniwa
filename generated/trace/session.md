@@ -1,8 +1,8 @@
 # session: 規格の要求と制約の対応
 
 - 形式: saniwa-trace/3
-- ハッシュ: sha256:be9ee9b97bdce3d48a6ec7b9fce9f62c9e12a1332308054613a23889bd6ff205
-- 要求 298 件、設計判断 136 件、制約 380 件、不変条件 63 件、変異 140 件
+- ハッシュ: sha256:5c88274a7b8dd188774845ffd12321b35c05d0dcef0068e5d88aea9b32d76389
+- 要求 298 件、設計判断 136 件、制約 381 件、不変条件 63 件、変異 142 件
 - 引用は、原文を取得して照合した結果を quoteVerified に記録している
 
 ## 要求
@@ -328,7 +328,7 @@
   - session/destination/document-unavailable 文書で登録する client_id の文書が無ければ、認可リクエストを中止し、リダイレクトしない [分岐の腕、関数 discoveredRegistrationOf]。要求どおりに適用する
 - 確認する不変条件:
   - session/invariant/document-client-admitted 文書で登録するクライアントのリクエストは、文書の条件をすべて満たし、redirect_uri が文書にあるときだけ、操作を求めるか、コードを発行する。この条件を満たし、ほかのパラメーターも正しく、prompt=none なら利用者がログイン済みで同意済みのリクエストは、失敗にならない [documentClientAdmitted]。要求どおりに適用する
-  - session/invariant/document-failure-screen リダイレクトを伴わない失敗には、HTTP 400 の画面を返す。画面の理由は、文書で登録するクライアントの文書が無い場合、文書の条件を満たさない場合、redirect_uri が一致しない場合、信頼しない宛先への失敗をリダイレクトで返さない場合、どちらの方法でも登録できない client_id の場合で異なる [documentFailureScreen]。要求どおりに適用する
+  - session/invariant/document-failure-screen リダイレクトを伴わない失敗には、HTTP 400 の画面を返す。画面の理由は、文書で登録するクライアントの文書が無いか取得が一時的に失敗した場合、文書の条件を満たさない場合、redirect_uri が一致しない場合、信頼しない宛先への失敗をリダイレクトで返さない場合、どちらの方法でも登録できない client_id の場合で異なる [documentFailureScreen]。要求どおりに適用する
 - 検出する変異:
   - acceptAddressRedirectUri: 127.0.0.1 と [::1] 以外の IP アドレスの redirect_uri を持つ文書を受け入れる (不変条件 documentClientAdmitted)
   - acceptErrorDocument: 状態コードが 200 でない応答の文書を受け入れる (不変条件 documentClientAdmitted)
@@ -336,6 +336,7 @@
   - acceptSecretInDocument: client_secret を含む文書を受け入れる (不変条件 documentClientAdmitted)
   - acceptUnsupportedDocumentMethod: 認証の方式に none の無い文書を受け入れる (不変条件 documentClientAdmitted)
   - hideDocumentFailure: 文書の検証に失敗したことを、未登録のクライアントとして画面に示す (不変条件 documentFailureScreen)
+  - rejectTemporaryFailure: 文書の取得の一時的な失敗を、文書を受け入れない場合と同じ理由にする (不変条件 documentFailureScreen)
 
 #### oauth-cimd/discovery-error/token-endpoint: トークンエンドポイントでは invalid_client を返す
 
@@ -3362,9 +3363,9 @@
 - 引用: is invalid, expired, revoked, does not match the redirection URI used in the authorization request, (原文を取得して照合した)
 - 適用する制約:
   - session/exchange/client-id-match 交換の client_id は、コードの発行先の値と一致する [条件、関数 clientMatches]。要求の一部だけを適用する。理由: invalid_grant を返す場合のうち、この不一致だけを扱う。コードが無効な場合と失効済みの場合は扱わない。
-  - session/exchange/document-client-challenge 文書で登録するクライアントとしての交換では、code_challenge の無いコードを拒否する [条件、関数 discoveredCodeBound]。要求の一部だけを適用する。理由: invalid_grant を返す場合のうち、この不一致だけを扱う。コードが無効な場合と失効済みの場合は扱わない。
   - session/exchange/not-expired 有効期限を過ぎた認可コードは交換できない [条件、関数 notExpired]。要求の一部だけを適用する。理由: invalid_grant を返す場合のうち、この不一致だけを扱う。コードが無効な場合と失効済みの場合は扱わない。
   - session/exchange/redirect-uri-match 交換の redirect_uri は、認可リクエストの値と一致する [条件、関数 redirectMatches]。要求の一部だけを適用する。理由: invalid_grant を返す場合のうち、この不一致だけを扱う。コードが無効な場合と失効済みの場合は扱わない。
+  - session/exchange/registration-source 認可コードの出どころがクライアントの今の出どころと異なれば、交換を拒否する [条件、関数 codeSourceMatches]。要求の一部だけを適用する。理由: invalid_grant を返す場合のうち、この不一致だけを扱う。コードが無効な場合と失効済みの場合は扱わない。
   - session/http/exchange-error 認証の失敗は invalid_client とし、無効なコードと使用済みのコードは区別せず invalid_grant とする [match 全体、関数 tokenErrorOf]。要求どおりに適用する
   - session/http/unknown-code 存在しないコードは、無効なコードと同じ invalid_grant とする [分岐の腕、関数 tokenErrorOf]。要求どおりに適用する
 - 確認する不変条件:
@@ -4757,9 +4758,10 @@
 - 適用する制約:
   - session/start/trusted-destination 開始の失敗をリダイレクトで返すのは、宛先が登録済みのクライアントの redirect_uri のときだけである [条件、関数 startFailureOf]。要求の一部だけを適用する。理由: 失敗したことを画面で知らせることだけを扱う。画面から redirect_uri へ進む選択は設けない。
 - 確認する不変条件:
-  - session/invariant/document-failure-screen リダイレクトを伴わない失敗には、HTTP 400 の画面を返す。画面の理由は、文書で登録するクライアントの文書が無い場合、文書の条件を満たさない場合、redirect_uri が一致しない場合、信頼しない宛先への失敗をリダイレクトで返さない場合、どちらの方法でも登録できない client_id の場合で異なる [documentFailureScreen]。要求の一部だけを適用する。理由: 失敗したことを画面で知らせることだけを扱う。
+  - session/invariant/document-failure-screen リダイレクトを伴わない失敗には、HTTP 400 の画面を返す。画面の理由は、文書で登録するクライアントの文書が無いか取得が一時的に失敗した場合、文書の条件を満たさない場合、redirect_uri が一致しない場合、信頼しない宛先への失敗をリダイレクトで返さない場合、どちらの方法でも登録できない client_id の場合で異なる [documentFailureScreen]。要求の一部だけを適用する。理由: 失敗したことを画面で知らせることだけを扱う。
 - 検出する変異:
   - hideDocumentFailure: 文書の検証に失敗したことを、未登録のクライアントとして画面に示す (不変条件 documentFailureScreen)
+  - rejectTemporaryFailure: 文書の取得の一時的な失敗を、文書を受け入れない場合と同じ理由にする (不変条件 documentFailureScreen)
 
 #### rfc9700/open-redirector/precautions: 攻撃者の宛先へのリダイレクトの脅威に予防策を取る
 
@@ -5174,7 +5176,7 @@
 - 根拠にする制約:
   - session/client-auth/document-client 文書で登録するクライアントは、公開クライアントとして扱い、認証情報を付けた交換を拒否する。登録も文書も使えない client_id は、認証に失敗とする
 - 根拠にする不変条件:
-  - session/invariant/document-client-code-bound 文書で登録するクライアントの認可コードは、開始で文書を受け入れたリクエストに発行したものだけである。認可コードは、そのリクエストの client_id、redirect_uri、code_challenge に束縛され、code_challenge を必ず持つ
+  - session/invariant/document-client-code-bound 認可コードの出どころは、登録済みの client_id では事前の登録であり、ほかの client_id では文書である。文書で登録するクライアントの認可コードは、開始で文書を受け入れたリクエストに発行したものだけである。この認可コードは、そのリクエストの client_id、redirect_uri、code_challenge に束縛され、code_challenge を必ず持つ
 
 ### saniwa/client-document/check-order: 文書の検証は順に行い、最初に見つけた失敗だけを返す
 
@@ -5187,13 +5189,13 @@
 - 根拠にする不変条件:
   - なし
 
-### saniwa/client-document/deregistered-client-codes: 文書で登録するクライアントとしての交換では、code_challenge の無いコードを拒否する
+### saniwa/client-document/deregistered-client-codes: 認可コードの出どころがクライアントの今の出どころと異なれば、交換を拒否する
 
-- 理由: client_id が URL の機密クライアントの登録を取り消すと、その client_id は、文書で登録するクライアントとして扱われる。取り消しの前に発行したコードは、有効期間が過ぎるまで残る。条件を加えなければ、盗んだコードを client_secret なしで交換できる。文書で登録するクライアントのコードは必ず code_challenge を持つため、saniwa は、code_challenge の無いコードを拒否する。取り消した機密クライアントがリクエストに code_challenge を付けていた場合は、交換に code_verifier が必要である。このコードは client_secret なしで交換できるが、盗んだコードだけでは交換できない。
+- 理由: client_id が URL の機密クライアントの登録を取り消すと、saniwa はその client_id を、文書で登録するクライアントとして扱う。取り消しの前に発行した認可コードは、有効期限まで残る。文書で登録するクライアントは、認証情報なしで認証に成功する。saniwa は以前、code_challenge の無いコードだけを拒否していた。この規則は、盗んだコードだけを持つ者は code_verifier を知らないという前提に立っていた。この前提は、攻撃者が code_challenge を選ぶ場合に成り立たない。攻撃者は、自分の code_challenge を付けた認可の URL を被害者に開かせることができる。登録がある間は、攻撃者は漏れたコードを得ても、client_secret が無いので交換できない。登録が取り消されると、攻撃者は認証情報なしで認証を通り、自分の code_verifier でコードを交換できる。このため saniwa は、認可コードに発行元のリクエストの出どころを記録する。saniwa は、交換のときのクライアントの出どころと一致しないコードを、invalid_grant で拒否する。saniwa は、この拒否の応答を、コードに束縛した値の不一致と同じにする。saniwa は、登録の取り消しの前に発行した認可コードを交換しない。文書で登録するクライアントを事前に登録した場合も、saniwa は登録の前に発行した認可コードを交換しない。RFC 6819 の 5.2.3.6 は、クライアントの秘密を失効させて、発行済みの認可コードを無効にする対策を書いている。saniwa は、登録の取り消しでも、取り消しの前の認可コードを無効にする。文書で始めるリクエストには code_challenge が必須なので、文書の出どころの認可コードは必ず code_challenge を持つ。このため saniwa は、交換のときに、文書で登録するクライアントの code_challenge の有無を別に確認しない。残る動作がある。発行済みのアクセストークンは、登録の取り消しの後も、有効期限まで使える。取り消しの後に使用済みのコードを提示する者は、認証情報なしで、そのコードから発行したトークンを失効させることができる。運営者が登録を残したまま認証の方式を公開クライアントに変えると、出どころは変わらないので、saniwa は変更の前の認可コードを拒否しない。
 - 根拠にする制約:
-  - session/exchange/document-client-challenge 文書で登録するクライアントとしての交換では、code_challenge の無いコードを拒否する
+  - session/exchange/registration-source 認可コードの出どころがクライアントの今の出どころと異なれば、交換を拒否する
 - 根拠にする不変条件:
-  - なし
+  - session/invariant/document-client-code-bound 認可コードの出どころは、登録済みの client_id では事前の登録であり、ほかの client_id では文書である。文書で登録するクライアントの認可コードは、開始で文書を受け入れたリクエストに発行したものだけである。この認可コードは、そのリクエストの client_id、redirect_uri、code_challenge に束縛され、code_challenge を必ず持つ
 
 ### saniwa/client-document/encoded-dot-segments: パーセントエンコードしたドットも、パスのドットの要素として拒否する
 
@@ -5253,7 +5255,7 @@
   - session/client-document/none-selectable 文書の認証の方式の候補に none がある。ほかの方式があっても誤りとしない
 - 根拠にする不変条件:
   - session/invariant/document-client-admitted 文書で登録するクライアントのリクエストは、文書の条件をすべて満たし、redirect_uri が文書にあるときだけ、操作を求めるか、コードを発行する。この条件を満たし、ほかのパラメーターも正しく、prompt=none なら利用者がログイン済みで同意済みのリクエストは、失敗にならない
-  - session/invariant/document-client-code-bound 文書で登録するクライアントの認可コードは、開始で文書を受け入れたリクエストに発行したものだけである。認可コードは、そのリクエストの client_id、redirect_uri、code_challenge に束縛され、code_challenge を必ず持つ
+  - session/invariant/document-client-code-bound 認可コードの出どころは、登録済みの client_id では事前の登録であり、ほかの client_id では文書である。文書で登録するクライアントの認可コードは、開始で文書を受け入れたリクエストに発行したものだけである。この認可コードは、そのリクエストの client_id、redirect_uri、code_challenge に束縛され、code_challenge を必ず持つ
 
 ### saniwa/client-document/redirect-address-notation: 文書の https の redirect_uri では、127.0.0.1 と [::1] 以外の IP アドレスを受け入れない
 
@@ -5278,9 +5280,9 @@
 - 根拠にする不変条件:
   - session/invariant/registered-destination-kept 登録済みのクライアントのリクエストは、渡された文書の内容によらず、redirect_uri が登録内容と一致しないときだけ、リダイレクトを伴わない失敗になる
 
-### saniwa/client-document/registration-source: 同意と認可の手続きに、クライアントの登録内容の出どころを記録し、操作のたびに確認する
+### saniwa/client-document/registration-source: 同意、認可の手続き、認可コードに、クライアントの登録内容の出どころを記録して確認する
 
-- 理由: client_id が同じでも、事前の登録の内容と文書の内容は、別の者が決められる。saniwa が2つの出どころを区別しないと、次の攻撃が起きる。1つ目の攻撃は、利用者の操作を待つ認可リクエストがある間に、登録が取り消されるか、設定が Disabled になる場合に起きる。利用者は操作を続けられ、saniwa は同意を記録して認可コードを発行する。文書で登録するクライアントでは、画面からホスト名と端末のアプリの警告も消える。区別しない場合、操作を待つ間に文書から登録へ切り替わると、登録に無い redirect_uri に認可コードが届く。区別しない場合、操作を待つ間に登録から文書へ切り替わると、saniwa は文書と照合していない redirect_uri を使う。2つ目の攻撃は、URL の client_id の登録が取り消された後に起きる。同じ URL に文書を公開した第三者は、登録に対する以前の同意を再利用し、画面を出さずに認可コードを受け取る。このため saniwa は、認可リクエストと同意の記録に出どころを持たせ、同じ出どころの同意だけを使う。saniwa は、操作、取り消し、発行の完了、操作の画面の表示、リダイレクトする失敗の再表示のたびに、リクエストが今も有効かを判定する。事前の登録で始めたリクエストは、client_id が登録済みで、redirect_uri が今の登録内容と一致する間だけ有効である。文書で始めたリクエストは、saniwa がその client_id に文書を使う間だけ有効である。saniwa は、有効でないリクエストの操作を NotPending で拒否し、画面の要求には UnknownClient の画面を返す。saniwa はリダイレクトしない。saniwa は、別のブラウザにクライアントの状態を知らせないために、ブラウザの照合と期限の確認の後でこの判定を行う。この判定は、発行済みの認可コードの交換と、発行済みのアクセストークンには適用しない。RFC 7592 の 2.3 は、クライアントを削除したら、その client_id を認可エンドポイントとトークンエンドポイントで使えなくし、既存の authorization grant を無効にするよう推奨する。saniwa は RFC 7592 の登録の管理に対応しないが、この記述を参考にした。CIMD の 10.4 は、URL の支配を失うと第三者がクライアントの身元を得ると書くが、認可サーバーの対策を定めていない。saniwa は、CIMD の -03、RFC 7591 の 5、RFC 7592 の 2.3、RFC 6749 の 10.2、RFC 6819 の 4.2.3 と 5.2.3 と 5.2.4、OpenID Connect Core 1.0 の 3.1.2.4 を確認した。この範囲に、操作を待つリクエストの扱いを直接定める記述は見つからなかった。残る危険がある。同じ出どころのまま文書の所有者や内容が変わると、saniwa は以前の同意を再利用する。登録を取り消した後に同じ client_id をもう一度登録すると、saniwa は以前の登録に対する同意を再利用する。組み込むアプリケーションは、登録を取り消すときに、そのクライアントの同意の記録を削除する必要がある。
+- 理由: client_id が同じでも、事前の登録の内容と文書の内容は、別の者が決められる。saniwa が2つの出どころを区別しないと、次の攻撃が起きる。1つ目の攻撃は、利用者の操作を待つ認可リクエストがある間に、登録が取り消されるか、設定が Disabled になる場合に起きる。利用者は操作を続けられ、saniwa は同意を記録して認可コードを発行する。文書で登録するクライアントでは、画面からホスト名と端末のアプリの警告も消える。区別しない場合、操作を待つ間に文書から登録へ切り替わると、登録に無い redirect_uri に認可コードが届く。区別しない場合、操作を待つ間に登録から文書へ切り替わると、saniwa は文書と照合していない redirect_uri を使う。2つ目の攻撃は、URL の client_id の登録が取り消された後に起きる。同じ URL に文書を公開した第三者は、登録に対する以前の同意を再利用し、画面を出さずに認可コードを受け取る。このため saniwa は、認可リクエストと同意の記録に出どころを持たせ、同じ出どころの同意だけを使う。saniwa は、操作、取り消し、発行の完了、操作の画面の表示、リダイレクトする失敗の再表示のたびに、リクエストが今も有効かを判定する。事前の登録で始めたリクエストは、client_id が登録済みで、redirect_uri が今の登録内容と一致する間だけ有効である。文書で始めたリクエストは、saniwa がその client_id に文書を使う間だけ有効である。saniwa は、有効でないリクエストの操作を NotPending で拒否し、画面の要求には UnknownClient の画面を返す。saniwa はリダイレクトしない。saniwa は、別のブラウザにクライアントの状態を知らせないために、ブラウザの照合と期限の確認の後でこの判定を行う。saniwa は、認可コードにも出どころを記録し、交換のときに確認する。認可コードの確認の理由は、設計判断 saniwa/client-document/deregistered-client-codes に書く。saniwa は、発行済みのアクセストークンには出どころの確認を適用しない。RFC 7592 の 2.3 は、クライアントを削除したら、その client_id を認可エンドポイントとトークンエンドポイントで使えなくし、既存の authorization grant を無効にするよう推奨する。saniwa は RFC 7592 の登録の管理に対応しないが、この記述を参考にした。CIMD の 10.4 は、URL の支配を失うと第三者がクライアントの身元を得ると書くが、認可サーバーの対策を定めていない。saniwa は、CIMD の -03、RFC 7591 の 5、RFC 7592 の 2.3、RFC 6749 の 10.2、RFC 6819 の 4.2.3 と 5.2.3 と 5.2.4、OpenID Connect Core 1.0 の 3.1.2.4 を確認した。この範囲に、操作を待つリクエストの扱いを直接定める記述は見つからなかった。残る危険がある。同じ出どころのまま文書の所有者や内容が変わると、saniwa は以前の同意を再利用する。登録を取り消した後に同じ client_id をもう一度登録すると、saniwa は以前の登録に対する同意を再利用する。組み込むアプリケーションは、登録を取り消すときに、そのクライアントの同意の記録を削除する必要がある。
 - 関係する要求: rfc6749/client-impersonation/repeated-requests
 - 根拠にする制約:
   - session/consent/missing 求められた scope のどれかに、対象アカウント、クライアント、登録内容の出どころの組の同意が無ければ、prompt が無くても同意を求める
@@ -5295,16 +5297,17 @@
 - 根拠にする不変条件:
   - session/invariant/consent-required 必要な同意なしにコードを発行しない。求められた scope のすべてに、発行したアカウント、クライアント、登録内容の出どころの組の同意が記録されている
 
-### saniwa/client-document/screens: 文書が無い場合と検証に失敗した場合は、異なる理由の画面を HTTP 400 で返す
+### saniwa/client-document/screens: 文書の取得が一時的に失敗した場合と、文書を受け入れない場合は、異なる理由の画面を HTTP 400 で返す
 
-- 理由: 文書が無い場合は、時間をおいた再試行で成功することがある。検証に失敗した場合は、クライアントの提供元が文書を直すまで成功しない。利用者への案内が異なるため、saniwa は、画面の理由を ClientDocumentUnavailable と ClientDocumentRejected に分ける。設定が Disabled の場合と、client_id が文書の URL として正しくない場合は、UnknownClient とする。どの場合もリダイレクトしない。認可エンドポイントで返す状態コードを、草案は定めない。リクエストが指定した URL の失敗でサーバーのエラーを増やさないよう、saniwa は 400 を返す。検証の失敗の詳細は画面に示さず、外側の層が documentRegistration の結果をログに残す。
+- 理由: 文書が無い場合は、時間をおいた再試行で成功することがある。検証に失敗した場合は、クライアントの提供元が文書を直すまで成功しない。利用者への案内が異なるため、saniwa は、画面の理由を ClientDocumentUnavailable と ClientDocumentRejected に分ける。設定が Disabled の場合と、client_id が文書の URL として正しくない場合は、UnknownClient とする。どの場合もリダイレクトしない。認可エンドポイントで返す状態コードを、草案は定めない。リクエストが指定した URL の失敗でサーバーのエラーを増やさないよう、saniwa は 400 を返す。検証の失敗の詳細は画面に示さず、外側の層が documentRegistration の結果をログに残す。CIMD の -03 の 6.1 は、通信の失敗とタイムアウトを一時的な失敗の例に挙げ、取得できたが不正な文書を恒久的な失敗とする。同じ節は、状態コードごとの分類を定めていない。このため saniwa が分類を決めた。saniwa は、状態コードが 408、429、500 から 599 の場合を一時的な失敗とし、画面の理由を ClientDocumentUnavailable とする。saniwa は、404 と 410 を含むほかの 200 以外の状態コードと、文書の検証の失敗を、ClientDocumentRejected とする。RFC 9110 は、503 を一時的な過負荷か保守とし、408 では再送を認める。RFC 6585 は、429 で待ち時間を示せるとする。RFC 9110 は、500、502、504 が一時的か恒久的かを書いていない。saniwa は、サーバー側の失敗は再試行で成功する場合があると判断して、これらを一時的な失敗に含めた。404 は、一時的か恒久的かを示さない状態コードである (RFC 9110 の 15.5.5)。saniwa は、404 は client_id の誤りで返ることが多いと判断して、提供元への連絡を案内する側に残した。
 - 関係する要求: oauth-cimd/client-auth/abort-unsupported、oauth-cimd/discovery-error/abort、oauth-cimd/discovery-error/no-redirect
 - 根拠にする制約:
+  - session/client-document/temporary-status 文書の応答の状態コードが 408、429、500から599のいずれかなら、一時的な失敗とする
   - session/destination/document-rejected 文書の検証に失敗したら、認可リクエストを中止し、リダイレクトしない
   - session/destination/document-unavailable 文書で登録する client_id の文書が無ければ、認可リクエストを中止し、リダイレクトしない
   - session/http/page-reason リダイレクトできない失敗の理由を、そのまま画面に示す
 - 根拠にする不変条件:
-  - session/invariant/document-failure-screen リダイレクトを伴わない失敗には、HTTP 400 の画面を返す。画面の理由は、文書で登録するクライアントの文書が無い場合、文書の条件を満たさない場合、redirect_uri が一致しない場合、信頼しない宛先への失敗をリダイレクトで返さない場合、どちらの方法でも登録できない client_id の場合で異なる
+  - session/invariant/document-failure-screen リダイレクトを伴わない失敗には、HTTP 400 の画面を返す。画面の理由は、文書で登録するクライアントの文書が無いか取得が一時的に失敗した場合、文書の条件を満たさない場合、redirect_uri が一致しない場合、信頼しない宛先への失敗をリダイレクトで返さない場合、どちらの方法でも登録できない client_id の場合で異なる
 
 ### saniwa/client-document/setting: 文書による登録を使うかは、配備ごとに設定で決める
 
@@ -5326,7 +5329,7 @@
   - session/start/failure-kept リダイレクトを伴わない失敗は、理由を変えない
   - session/start/trusted-destination 開始の失敗をリダイレクトで返すのは、宛先が登録済みのクライアントの redirect_uri のときだけである
 - 根拠にする不変条件:
-  - session/invariant/document-failure-screen リダイレクトを伴わない失敗には、HTTP 400 の画面を返す。画面の理由は、文書で登録するクライアントの文書が無い場合、文書の条件を満たさない場合、redirect_uri が一致しない場合、信頼しない宛先への失敗をリダイレクトで返さない場合、どちらの方法でも登録できない client_id の場合で異なる
+  - session/invariant/document-failure-screen リダイレクトを伴わない失敗には、HTTP 400 の画面を返す。画面の理由は、文書で登録するクライアントの文書が無いか取得が一時的に失敗した場合、文書の条件を満たさない場合、redirect_uri が一致しない場合、信頼しない宛先への失敗をリダイレクトで返さない場合、どちらの方法でも登録できない client_id の場合で異なる
   - session/invariant/untrusted-failure-not-redirected 文書で登録するクライアントのリクエストが、利用者の操作なしに失敗したとき、応答はリダイレクトしない
 
 ### saniwa/client-document/unused-properties: 規則が使わない項目を無視し、client_name も規則に渡さない
@@ -6178,7 +6181,7 @@
   - session/http/page-reason リダイレクトできない失敗の理由を、そのまま画面に示す
 - 根拠にする不変条件:
   - session/invariant/authorization-response 期限内のリクエストについて、開始時に発行した Cookie の値を示すブラウザへの応答は、操作待ちなら次に必要な操作の画面か発行の完了の要求である。操作の画面は HTTP 200 で返す。リダイレクトの応答は、登録と一致した宛先に HTTP 303 で返し、発行者と、リクエストと同じ state と、コードかエラーの一方を持つ。返すコードは、そのリクエストに発行したものである。宛先を信頼できない失敗は、リダイレクトしない
-  - session/invariant/document-failure-screen リダイレクトを伴わない失敗には、HTTP 400 の画面を返す。画面の理由は、文書で登録するクライアントの文書が無い場合、文書の条件を満たさない場合、redirect_uri が一致しない場合、信頼しない宛先への失敗をリダイレクトで返さない場合、どちらの方法でも登録できない client_id の場合で異なる
+  - session/invariant/document-failure-screen リダイレクトを伴わない失敗には、HTTP 400 の画面を返す。画面の理由は、文書で登録するクライアントの文書が無いか取得が一時的に失敗した場合、文書の条件を満たさない場合、redirect_uri が一致しない場合、信頼しない宛先への失敗をリダイレクトで返さない場合、どちらの方法でも登録できない client_id の場合で異なる
 
 ### saniwa/response/expired-request: 期限を過ぎた認可リクエストには、存在しないリクエストと同じ画面を返す
 

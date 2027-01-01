@@ -351,6 +351,21 @@ export const readDocument = fn1(
     ),
 );
 
+export const isTemporaryDocumentStatus = fn1(
+  spec("isTemporaryDocumentStatus", "文書の応答の状態コードが、再試行で成功する場合がある一時的な失敗を示すか判定する"),
+  param("status", intT),
+  boolT,
+  (status) =>
+    constraint(
+      {
+        id: "session/client-document/temporary-status",
+        title: "文書の応答の状態コードが 408、429、500から599のいずれかなら、一時的な失敗とする",
+        basis: [byDecision(dec.clientDocumentScreens)],
+      },
+      status.eq(int(408)).or(status.eq(int(429))).or(status.ge(int(500)).and(status.le(int(599)))),
+    ),
+);
+
 export const documentIdentityFailure = fn2(
   spec("documentIdentityFailure", "文書の client_id が、リクエストの client_id と文字列として一致しなければ、失敗の理由を返す"),
   param("client", ClientId),
@@ -770,6 +785,7 @@ export const clientDocumentFns = [
   clientPresentation,
   documentReadLimit,
   readDocument,
+  isTemporaryDocumentStatus,
   documentIdentityFailure,
   documentCredentialFailure,
   singleAuthMethod,

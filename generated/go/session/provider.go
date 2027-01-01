@@ -733,6 +733,14 @@ func (p *Provider) ReadDocument(response DocumentResponse) value.Result[ClientDo
 	return value.Err[ClientDocument, DocumentFailure](DocumentFailureUnexpectedStatus{})
 }
 
+// IsTemporaryDocumentStatus: 文書の応答の状態コードが、再試行で成功する場合がある一時的な失敗を示すか判定する
+func (p *Provider) IsTemporaryDocumentStatus(status value.Int) bool {
+	// session/client-document/temporary-status: 文書の応答の状態コードが 408、429、500から599のいずれかなら、一時的な失敗とする
+	return value.Equal(status, value.IntOf(408)) ||
+		value.Equal(status, value.IntOf(429)) ||
+		(status.GreaterOrEqual(value.IntOf(500)) && status.LessOrEqual(value.IntOf(599)))
+}
+
 // DocumentIdentityFailure: 文書の client_id が、リクエストの client_id と文字列として一致しなければ、失敗の理由を返す
 func (p *Provider) DocumentIdentityFailure(client ClientId, document ClientDocument) value.Option[DocumentFailure] {
 	// session/client-document/client-id: 文書は client_id を持ち、その値はリクエストの client_id と文字列として一致する
@@ -948,7 +956,7 @@ func (p *Provider) DocumentRegistration(
 	return value.Err[ClientRegistration, DocumentFailure](DocumentFailureInvalidClientIdentifier{})
 }
 
-// DiscoveredRegistrationOf: 登録済みでない client_id の登録内容を、外側の層が取得した文書から求める。文書を使わない client_id、文書が無い場合、文書の検証に失敗した場合は、リダイレクトしない失敗の理由を返す
+// DiscoveredRegistrationOf: 登録済みでない client_id の登録内容を、外側の層が取得した文書から求める。文書を使わない client_id、文書が無い場合、文書の検証に失敗した場合は、リダイレクトしない失敗の理由を返す。文書の応答の状態コードが一時的な失敗を示す場合の理由は、文書が無い場合と同じである
 func (p *Provider) DiscoveredRegistrationOf(
 	client ClientId,
 	document value.Option[DocumentResponse],
@@ -961,7 +969,12 @@ func (p *Provider) DiscoveredRegistrationOf(
 		registration, _, ok := p.DocumentRegistration(client, response).Get()
 		if !ok {
 			// session/destination/document-rejected: 文書の検証に失敗したら、認可リクエストを中止し、リダイレクトしない
-			return value.Err[ClientRegistration](NoRedirectReasonClientDocumentRejected)
+			return value.Err[ClientRegistration](func() NoRedirectReason {
+				if p.IsTemporaryDocumentStatus(response.Status) {
+					return NoRedirectReasonClientDocumentUnavailable
+				}
+				return NoRedirectReasonClientDocumentRejected
+			}())
 		}
 		return value.Ok[NoRedirectReason](registration)
 	}
@@ -1118,7 +1131,7 @@ func (p *Provider) CheckDestination(
 	return value.Some(NoRedirectReasonMismatchedRedirectUri)
 }
 
-// RegistrationSourceOf: 認可の開始で、client_id の登録内容の出どころを決める。登録済みの client_id は事前の登録とし、ほかは文書とする
+// RegistrationSourceOf: client_id の今の登録内容の出どころを決める。登録済みの client_id は事前の登録とし、ほかは文書とする
 func (p *Provider) RegistrationSourceOf(client ClientId) RegistrationSource {
 	// session/registration-source/preregistered: 登録済みの client_id の出どころは事前の登録とし、登録済みでない client_id の出どころは文書とする
 	if p.config.RegisteredClients.Has(client) {
@@ -1489,6 +1502,7 @@ func (p *Provider) Authorize(req AuthRequest, pending PendingState, ctx Context,
 			Code{
 				Account:       account,
 				Client:        req.Client,
+				Source:        req.Source,
 				RedirectUri:   req.RedirectUri,
 				CodeChallenge: req.CodeChallenge,
 				Nonce:         req.Nonce,
@@ -2084,10 +2098,10 @@ func (p *Provider) VerifierMatches(code Code, verifier value.Option[CodeVerifier
 	return value.Equal(verifier, value.None[CodeVerifier]())
 }
 
-// DiscoveredCodeBound: 文書で登録するクライアントのコードが、code_challenge を持つか判定する。登録済みのクライアントのコードは、条件を設けない
-func (p *Provider) DiscoveredCodeBound(code Code) bool {
-	// session/exchange/document-client-challenge: 文書で登録するクライアントとしての交換では、code_challenge の無いコードを拒否する
-	return !p.UsesMetadataDocument(code.Client) || !value.Equal(code.CodeChallenge, value.None[CodeChallenge]())
+// CodeSourceMatches: 認可コードの出どころが、発行先のクライアントの今の出どころと一致するか判定する
+func (p *Provider) CodeSourceMatches(code Code) bool {
+	// session/exchange/registration-source: 認可コードの出どころがクライアントの今の出どころと異なれば、交換を拒否する
+	return value.Equal(code.Source, p.RegistrationSourceOf(code.Client))
 }
 
 // NotExpired: コードが有効期限内か判定する
@@ -2113,7 +2127,7 @@ func (p *Provider) ExchangeCode(
 			}
 			if p.RedirectMatches(code, input.RedirectUri) &&
 				p.VerifierMatches(code, input.Verifier) &&
-				p.DiscoveredCodeBound(code) &&
+				p.CodeSourceMatches(code) &&
 				p.NotExpired(code, now) {
 				return value.Ok[ExchangeError](
 					Granted{

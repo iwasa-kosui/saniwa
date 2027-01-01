@@ -276,6 +276,7 @@ export const mutants: readonly Mutation[] = [
   },
   changeField("reuseConsentOfOtherClient", "consentRequired", "どのクライアントのリクエストでも、クライアント c1 への同意があれば同意を求めない", "consentMissing", "client", ClientId.lit("c1").expr),
   stub("skipConsentCheck", "consentRequired", "既存の同意が無くても同意を求めない", "consentMissing", () => constantFalse),
+  changeField("recordWrongCodeSource", "documentClientCodeBound", "認可コードに、リクエストの出どころではなく事前の登録を記録する", "authorize", "source", RegistrationSource.of("Preregistered").expr),
   {
     name: "ignoreConsentSource",
     target: "consentRequired",
@@ -750,6 +751,10 @@ export const mutants: readonly Mutation[] = [
   failConstraint(
     "acceptAddressRedirectUri", "documentClientAdmitted", "127.0.0.1 と [::1] 以外の IP アドレスの redirect_uri を持つ文書を受け入れる",
     "documentAddressFailure", "session/client-document/redirect-addresses",
+  ),
+  failConstraint(
+    "rejectTemporaryFailure", "documentFailureScreen", "文書の取得の一時的な失敗を、文書を受け入れない場合と同じ理由にする",
+    "isTemporaryDocumentStatus", "session/client-document/temporary-status",
   ),
   {
     name: "preferDocument",

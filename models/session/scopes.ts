@@ -1081,7 +1081,7 @@ export const clientDocument = defineScope({
   reaches: [reachDocumentRejected],
   mutants: [
     "acceptOtherClientDocument", "acceptErrorDocument", "acceptSecretInDocument", "acceptUnsupportedDocumentMethod", "preferDocument", "hideDocumentFailure", "hideClientHost",
-    "hideLoopbackDestination", "hideCustomSchemeDestination", "redirectFailureToUntrusted", "hideDocumentSupport", "ignoreDocumentRedirectUri", "acceptAddressRedirectUri", "ignoreConsentSource",
+    "hideLoopbackDestination", "hideCustomSchemeDestination", "redirectFailureToUntrusted", "hideDocumentSupport", "ignoreDocumentRedirectUri", "acceptAddressRedirectUri", "ignoreConsentSource", "recordWrongCodeSource", "rejectTemporaryFailure",
   ],
   excluded: [
     "リクエストの開始の1手だけを探索する。コードの交換は clientDocumentExchange で扱う。client_id の URL は正しい2個の代表値だけを選ぶ。登録済みの client_id は、URL でない c1 だけを選ぶ。URL の条件、URL の client_id を登録した場合、文書の読み取りの上限、IP アドレスの別表記は、評価器の単体テストで確認する。文書の取得、名前の解決、TLS、キャッシュは外側の層の要求であり、確認していない。設定は Enabled だけを選ぶ。Disabled の場合は、評価器の単体テストで確認する。設定と登録内容はモデルの定数のため、認可の開始の後に設定か登録内容が変わる場合はモデルで検査せず、評価器の単体テストで確認する。正直なクライアントの client_id を名乗る文書に、攻撃者の redirect_uri は選ばない",
@@ -1111,7 +1111,7 @@ export const clientDocumentExchange = defineScope({
   reaches: [reachDocumentExchange, reachDocumentChangedExchange, reachAttackerDocumentExchange],
   mutants: ["ignoreDocumentRedirectUri", "acceptDocumentClientCredentials", "documentClientTakesOtherCodes", "ignoreClientBinding"],
   excluded: [
-    "被害者 (a1、b1) と攻撃者 (a2、b2) はログイン済みである。正直なクライアントと c1 には2人が同意し、攻撃者のクライアントの文書には攻撃者だけが同意している。a1 は、攻撃者のクライアントの client_id に、事前の登録の出どころの同意を持つ。同意の操作は扱わない。時刻は進めない。ループバックの redirect_uri の交換は redirectUriExchange で扱う。交換の前に設定を変えるか、クライアントを登録した場合は確認していない。登録を取り消した場合は、評価器の単体テストで確認する",
+    "被害者 (a1、b1) と攻撃者 (a2、b2) はログイン済みである。正直なクライアントと c1 には2人が同意し、攻撃者のクライアントの文書には攻撃者だけが同意している。a1 は、攻撃者のクライアントの client_id に、事前の登録の出どころの同意を持つ。同意の操作は扱わない。時刻は進めない。ループバックの redirect_uri の交換は redirectUriExchange で扱う。設定と登録内容はモデルの定数のため、発行の後に設定か登録内容が変わる交換は、モデルで検査しない。登録の取り消しと、文書から登録への切り替えは、単体テストで確認する。発行の後に設定を変える交換は確認していない",
   ],
 });
 

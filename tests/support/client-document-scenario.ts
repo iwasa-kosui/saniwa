@@ -241,7 +241,9 @@ const discoveredClientScenario: readonly ClientDocumentStep[] = [
   present("どちらの方法でも登録できない client_id には、値を渡さない", "cx", callback, none),
   register("文書で登録する client_id は、受け入れた文書から登録内容を作る", client, some(responseOf({})), accepted),
   register("文書で登録する client_id の文書が無ければ、失敗を返す", client, none, failure("ClientDocumentUnavailable")),
-  register("文書の検証に失敗したら、理由の詳細を含めずに失敗を返す", client, some(responseOf({}, 500)), failure("ClientDocumentRejected")),
+  register("文書の検証に失敗したら、理由の詳細を含めずに失敗を返す", client, some(responseOf({}, 404)), failure("ClientDocumentRejected")),
+  ...[408, 429, 500, 503, 599].map((status) => register(`状態コード ${status} の応答は、一時的な失敗とする`, client, some(responseOf({}, status)), failure("ClientDocumentUnavailable"))),
+  ...[204, 302, 404, 410, 499, 600].map((status) => register(`状態コード ${status} の応答は、文書を受け入れない失敗とする`, client, some(responseOf({}, status)), failure("ClientDocumentRejected"))),
   register("文書を使わない client_id は、文書があっても未登録とする", "cx", some(responseOf({ clientId: some("cx") })), failure("UnknownClient")),
   authenticate("認証情報の無い、文書で登録するクライアントの認証は成功する", client, tag("NoCredentials"), true),
   authenticate("Basic の認証情報を付けた、文書で登録するクライアントの認証は失敗する", client, tag("BasicCredentials", secret), false),
@@ -256,18 +258,21 @@ const discoveredClientScenario: readonly ClientDocumentStep[] = [
   })], tag("Interact", record({ status: 200, client, discovered: presented("client.example", "client.example", "https", false), screen: tag("Login", tag("AnyAccount")), refusal: none }))),
 ];
 
-const exchangedCode = (clientId: string, codeChallenge: Value): Value =>
-  record({ account: "a1", client: clientId, redirectUri: callback, codeChallenge, nonce: none, scopes: set("openid"), authTime: 0, expiresAt: 2, state: tag("Issued") });
-const exchange = (label: string, clientId: string, codeChallenge: Value, verifier: Value, error: string, credentials: Value = tag("NoCredentials")): ClientDocumentStep =>
-  step(label, "exchangeCode", [exchangedCode(clientId, codeChallenge), record({ client: clientId, credentials, redirectUri: callback, verifier }), 0, "t1", "k1"], tag("Err", tag(error)));
+const exchangedCode = (clientId: string, codeChallenge: Value, source: "Preregistered" | "Document"): Value =>
+  record({ account: "a1", client: clientId, source: tag(source), redirectUri: callback, codeChallenge, nonce: none, scopes: set("openid"), authTime: 0, expiresAt: 2, state: tag("Issued") });
+const exchange = (label: string, code: Value, clientId: string, verifier: Value, error: string, credentials: Value = tag("NoCredentials")): ClientDocumentStep =>
+  step(label, "exchangeCode", [code, record({ client: clientId, credentials, redirectUri: callback, verifier }), 0, "t1", "k1"], tag("Err", tag(error)));
 const challenge = some("E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM");
+const matchingVerifier = some("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk");
 
 const deregisteredClientScenario: readonly ClientDocumentStep[] = [
-  exchange("文書で登録するクライアントは、code_challenge の無いコードを交換できない", client, none, none, "InvalidGrant"),
-  exchange("文書で登録するクライアントは、code_challenge のあるコードを、code_verifier なしで交換できない", client, challenge, none, "InvalidGrant"),
-  step("文書で登録するクライアントの code_challenge の無いコードは、条件を満たさない", "discoveredCodeBound", [exchangedCode(client, none)], false),
-  step("文書で登録するクライアントの code_challenge のあるコードは、条件を満たす", "discoveredCodeBound", [exchangedCode(client, challenge)], true),
-  step("登録済みのクライアントの code_challenge の無いコードは、条件を満たす", "discoveredCodeBound", [exchangedCode("c1", none)], true),
+  exchange("登録を取り消す前に発行した、code_challenge の無いコードは交換できない", exchangedCode(client, none, "Preregistered"), client, none, "InvalidGrant"),
+  exchange("登録を取り消す前に発行したコードは、code_verifier が一致しても交換できない", exchangedCode(client, challenge, "Preregistered"), client, matchingVerifier, "InvalidGrant"),
+  exchange("文書で登録するクライアントは、code_challenge のあるコードを、code_verifier なしで交換できない", exchangedCode(client, challenge, "Document"), client, none, "InvalidGrant"),
+  step("登録を取り消す前に発行したコードは、出どころが一致しない", "codeSourceMatches", [exchangedCode(client, challenge, "Preregistered")], false),
+  step("文書で登録するクライアントのコードは、出どころが一致する", "codeSourceMatches", [exchangedCode(client, challenge, "Document")], true),
+  step("登録済みのクライアントのコードは、出どころが一致する", "codeSourceMatches", [exchangedCode("c1", none, "Preregistered")], true),
+  step("文書から登録へ切り替わる前に発行したコードは、出どころが一致しない", "codeSourceMatches", [exchangedCode("c1", challenge, "Document")], false),
   step("登録済みのクライアントの開始の失敗は、リダイレクトで返す", "startFailureOf", ["c1", tag("Redirected", tag("InvalidRequest"))], tag("Redirected", tag("InvalidRequest"))),
   step("文書で登録するクライアントの開始の失敗は、リダイレクトで返さない", "startFailureOf", [client, tag("Redirected", tag("InvalidRequest"))], tag("NotRedirected", tag("UntrustedDestination"))),
   step("文書で登録するクライアントのリダイレクトを伴わない失敗は、理由を変えない", "startFailureOf", [client, tag("NotRedirected", tag("ClientDocumentRejected"))], tag("NotRedirected", tag("ClientDocumentRejected"))),
@@ -291,6 +296,8 @@ export const clientDocumentScenario: readonly ClientDocumentStep[] = [
   ...unusualNameSteps,
   step("状態コードが 200 の応答から、文書を取り出す", "readDocument", [responseOf({})], tag("Ok", record(document))),
   step("状態コードが 404 の応答からは、文書を取り出さない", "readDocument", [responseOf({}, 404)], failure("UnexpectedStatus")),
+  ...[408, 429, 500, 599].map((status) => step(`状態コード ${status} は、一時的な失敗を示す`, "isTemporaryDocumentStatus", [status], true)),
+  ...[404, 410, 499, 600].map((status) => step(`状態コード ${status} は、一時的な失敗を示さない`, "isTemporaryDocumentStatus", [status], false)),
   step("部品がすべての条件を満たせば、認める", "clientIdentifierPartsAllowed", [record({ ...issuerParts, host: "client.example", path: "/client.json" })], true),
   ...dotSegments.map((segment) => step(`パスの要素 ${segment} を見つける`, "hasDotSegment", [`/a/${segment}/b`], true)),
   step("ドットだけでない要素は、見つけない", "hasDotSegment", ["/.a/b./..."], false),

@@ -629,7 +629,7 @@ public final class Harness {
       TokenId issued = TokenId.of("t1");
       TokenId other = TokenId.of("t9");
       Code used = new Code(
-          AccountId.of("a1"), ClientId.of("c1"), RedirectUri.of("https://client.example/callback"), Option.none(), Option.none(), ValueSet.of(ScopeToken.of("openid")), 0, 100,
+          AccountId.of("a1"), ClientId.of("c1"), RegistrationSource.PREREGISTERED, RedirectUri.of("https://client.example/callback"), Option.none(), Option.none(), ValueSet.of(ScopeToken.of("openid")), 0, 100,
           new CodeState.Used(issued));
       for (Map<TokenId, Token> loaded : List.of(Map.<TokenId, Token>of(), Map.of(other, tokenUntil(50)))) {
         ValueMap<TokenId, Token> tokens = ValueMap.lazy(new StoredTokens(loaded, Set.of()));

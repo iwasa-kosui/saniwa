@@ -216,13 +216,22 @@ export const registeredDestinationKept = invariant(
     )),
 );
 
+const temporarilyFailed = (submitted: SubmittedX): BoolX =>
+  matchOption(submitted.get("document"), {
+    Some: arm("received", (received) =>
+      received.get("status").eq(int(408))
+        .or(received.get("status").eq(int(429)))
+        .or(received.get("status").ge(int(500)).and(received.get("status").le(int(599))))),
+    None: () => bool(false),
+  });
+
 const expectedReason = (submitted: SubmittedX, reason: ReturnType<typeof PageReason.of>): BoolX => {
   const discovered = discoverable(submitted.get("client"));
   const isReason = (name: Parameters<typeof PageReason.of>[0]) => reason.eq(PageReason.of(name));
   const unfetched = matchOption(submitted.get("document"), { Some: () => bool(false), None: () => bool(true) });
   return isReason("UnknownClient").eq(registered(submitted.get("client")).or(discovered).not())
-    .and(isReason("ClientDocumentUnavailable").eq(discovered.and(unfetched)))
-    .and(isReason("ClientDocumentRejected").eq(discovered.and(unfetched.not()).and(documentAcceptable(submitted).not())))
+    .and(isReason("ClientDocumentUnavailable").eq(discovered.and(unfetched.or(temporarilyFailed(submitted)))))
+    .and(isReason("ClientDocumentRejected").eq(discovered.and(unfetched.not()).and(temporarilyFailed(submitted).not()).and(documentAcceptable(submitted).not())))
     .and(isReason("UntrustedDestination").eq(discovered.and(admitted(submitted))))
     .and(isReason("MismatchedRedirectUri").eq(registered(submitted.get("client")).or(discovered.and(documentAcceptable(submitted)).and(destinationListed(submitted).not()))));
 };
@@ -232,7 +241,7 @@ export const documentFailureScreen = invariant(
   {
     id: "session/invariant/document-failure-screen",
     title:
-      "リダイレクトを伴わない失敗には、HTTP 400 の画面を返す。画面の理由は、文書で登録するクライアントの文書が無い場合、文書の条件を満たさない場合、redirect_uri が一致しない場合、信頼しない宛先への失敗をリダイレクトで返さない場合、どちらの方法でも登録できない client_id の場合で異なる",
+      "リダイレクトを伴わない失敗には、HTTP 400 の画面を返す。画面の理由は、文書で登録するクライアントの文書が無いか取得が一時的に失敗した場合、文書の条件を満たさない場合、redirect_uri が一致しない場合、信頼しない宛先への失敗をリダイレクトで返さない場合、どちらの方法でも登録できない client_id の場合で異なる",
     basis: [
       applies(rq.cimdNoRedirectOnFailure),
       partial(rq.rfc9700InformUntrusted, "失敗したことを画面で知らせることだけを扱う。"),
@@ -301,12 +310,12 @@ export const documentClientCodeBound = invariant(
   {
     id: "session/invariant/document-client-code-bound",
     title:
-      "文書で登録するクライアントの認可コードは、開始で文書を受け入れたリクエストに発行したものだけである。認可コードは、そのリクエストの client_id、redirect_uri、code_challenge に束縛され、code_challenge を必ず持つ",
-    basis: [byDecision(dc.documentAtStart), byDecision(dc.documentPublicClientOnly)],
+      "認可コードの出どころは、登録済みの client_id では事前の登録であり、ほかの client_id では文書である。文書で登録するクライアントの認可コードは、開始で文書を受け入れたリクエストに発行したものだけである。この認可コードは、そのリクエストの client_id、redirect_uri、code_challenge に束縛され、code_challenge を必ず持つ",
+    basis: [byDecision(dc.documentAtStart), byDecision(dc.documentPublicClientOnly), byDecision(dc.deregisteredClientCodes)],
   },
   codes.keys().forall("codeId", (codeId) => {
     const code = codes.at(codeId);
-    return registered(code.get("client")).or(issuances.exists("issuance", (issuance) => {
+    return code.get("source").eq(expectedSourceOf(code.get("client"))).and(registered(code.get("client")).or(issuances.exists("issuance", (issuance) => {
       const submitted = submissions.at(issuance.get("request"));
       return issuance.get("code").eq(codeId)
         .and(submitted.get("client").eq(code.get("client")))
@@ -315,7 +324,7 @@ export const documentClientCodeBound = invariant(
         .and(code.get("codeChallenge").neq(none(CodeChallenge)))
         .and(discoverable(submitted.get("client")))
         .and(admitted(submitted));
-    }));
+    })));
   }),
 );
 

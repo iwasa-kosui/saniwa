@@ -231,7 +231,7 @@ describe("max_age の判定: 認証の記録の作成", () => {
 });
 
 describe("max_age の判定: 発行の履歴", () => {
-  const code = (account: string): Value => record({ account, client: "c1", scopes: set("openid"), redirectUri: "https://client.example/callback", codeChallenge: { kind: "variant", tag: "Some", payload: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM" }, nonce: none, authTime: 4, expiresAt: 9, state: tag("Issued") });
+  const code = (account: string): Value => record({ account, client: "c1", source: tag("Preregistered"), scopes: set("openid"), redirectUri: "https://client.example/callback", codeChallenge: { kind: "variant", tag: "Some", payload: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM" }, nonce: none, authTime: 4, expiresAt: 9, state: tag("Issued") });
   const issuanceFor = (authenticated: Value, account = a1): Value => evaluate("issuanceOf", ["q1", "b1", some("h1"), code(account), "k1", sessionOf([account, 4]), 5, authenticated]);
 
   it("リクエスト内の認証の時刻を、発行の履歴に記録する", () => {

@@ -457,6 +457,7 @@ export const StartParams = defineRecord("StartParams", {
 export const Code = defineRecord("Code", {
   account: AccountId,
   client: ClientId,
+  source: RegistrationSource,
   redirectUri: RedirectUri,
   codeChallenge: optionOf(CodeChallenge),
   nonce: optionOf(Nonce),

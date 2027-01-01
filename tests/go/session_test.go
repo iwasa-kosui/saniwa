@@ -184,7 +184,7 @@ func TestCodeWithUnloadedTokenIsNotDiscardable(t *testing.T) {
 	p := provider()
 	tokenId := func(id string) session.TokenId { return value.Must(session.ParseTokenId(id)) }
 	expiring := func(at int64) session.Token { return session.Token{ExpiresAt: value.IntOf(at)} }
-	code := session.Code{State: session.CodeStateUsed{Value: tokenId("t1")}}
+	code := session.Code{Source: session.RegistrationSourcePreregistered, State: session.CodeStateUsed{Value: tokenId("t1")}}
 	other := value.EntryOf(tokenId("t9"), expiring(50))
 	discardable := func(present []value.Entry[session.TokenId, session.Token], absent ...session.TokenId) (discardable bool, missing *value.NotLoaded) {
 		missing = value.Attempt(func() {

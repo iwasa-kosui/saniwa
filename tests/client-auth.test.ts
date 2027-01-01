@@ -53,6 +53,7 @@ describe("コードの交換とクライアント認証の順序", () => {
     record({
       account: "a1",
       client: "c1",
+      source: tag("Preregistered"),
       redirectUri: uri,
       codeChallenge: tag("Some", run("s256Challenge", [verifier])),
       nonce: tag("None"),
@@ -166,7 +167,7 @@ describe("PKCE の設定", () => {
   it("code_challenge と code_verifier は、両方あって一致するか、両方無いときだけ受け付ける", () => {
     const matches = (codeChallenge: Value, presented: Value) =>
       run("verifierMatches", [
-        record({ account: "a1", client: "c1", redirectUri: uri, codeChallenge, nonce: tag("None"), authTime: 0, expiresAt: 2, state: tag("Issued") }),
+        record({ account: "a1", client: "c1", source: tag("Preregistered"), redirectUri: uri, codeChallenge, nonce: tag("None"), authTime: 0, expiresAt: 2, state: tag("Issued") }),
         presented,
       ]);
     expect(matches(challenge, tag("Some", verifier))).toBe(true);

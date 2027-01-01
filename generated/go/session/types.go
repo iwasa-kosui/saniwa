@@ -795,6 +795,7 @@ func (r StartParams) WriteKey(key *value.Key) {
 type Code struct {
 	Account       AccountId
 	Client        ClientId
+	Source        RegistrationSource
 	RedirectUri   RedirectUri
 	CodeChallenge value.Option[CodeChallenge]
 	Nonce         value.Option[Nonce]
@@ -812,7 +813,18 @@ func (r Code) WithState(next CodeState) Code {
 
 // WriteKey は、値の比較に使う表現を書き出す。
 func (r Code) WriteKey(key *value.Key) {
-	key.Fields(r.Account, r.Client, r.RedirectUri, r.CodeChallenge, r.Nonce, r.Scopes, r.AuthTime, r.ExpiresAt, r.State)
+	key.Fields(
+		r.Account,
+		r.Client,
+		r.Source,
+		r.RedirectUri,
+		r.CodeChallenge,
+		r.Nonce,
+		r.Scopes,
+		r.AuthTime,
+		r.ExpiresAt,
+		r.State,
+	)
 }
 
 type Token struct {

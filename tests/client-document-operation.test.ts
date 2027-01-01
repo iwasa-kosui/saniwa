@@ -125,6 +125,47 @@ describe("文書で登録するクライアントの開始", () => {
   });
 });
 
+describe("文書の取得の失敗の分類", () => {
+  const served = (status: number, clientId = client): Value =>
+    some(record({
+      status,
+      document: some(record({
+        clientId: some(clientId), redirectUris: set(callback), applicationType: none, authMethods: none, authMethod: none, grantTypes: none, responseTypes: none, credentials: set(),
+      })),
+    }));
+  const pageFor = (document: Value): Value => {
+    const context = record({ accounts: set("a1"), session: { kind: "map", entries: [] }, consents: set() });
+    const params = record({
+      browser: "b1", client, redirectUri: callback, prompt: "", maxAge: none, idTokenHint: none, codeChallenge: some(challenge), challengeMethod: "S256", nonce: none, clientState: none,
+      responseType: "code", scope: "openid", requestObject: tag("Absent"), malformed: false, document,
+    });
+    const request = field(run(enabled, "startRequest", params, context, 0, "k1", "h1", record({ pkce: tag("AllClients") })), "request");
+    return run(enabled, "authorizationResponse", record({ request: some(request), presented: some("h1"), context, now: 0, issued: none, refusal: none }));
+  };
+  const screen = (reason: string): Value => tag("ShowError", record({ status: 400, reason: tag(reason) }));
+
+  it.each([408, 429, 500, 502, 503, 504, 599])("状態コード %i は、一時的な失敗の画面を返し、リダイレクトしない", (status) => {
+    expect(stateAfter(enabled, { document: served(status) })).toBe(notRedirected("ClientDocumentUnavailable"));
+    expect(pageFor(served(status))).toEqual(screen("ClientDocumentUnavailable"));
+  });
+
+  it.each([204, 302, 404, 410, 499, 600])("状態コード %i は、文書を受け入れない画面を返し、リダイレクトしない", (status) => {
+    expect(stateAfter(enabled, { document: served(status) })).toBe(notRedirected("ClientDocumentRejected"));
+    expect(pageFor(served(status))).toEqual(screen("ClientDocumentRejected"));
+  });
+
+  it("状態コードが 200 の不正な文書は、文書を受け入れない画面を返し、リダイレクトしない", () => {
+    const invalid = served(200, "https://attacker.example/client.json");
+    expect(stateAfter(enabled, { document: invalid })).toBe(notRedirected("ClientDocumentRejected"));
+    expect(pageFor(invalid)).toEqual(screen("ClientDocumentRejected"));
+  });
+
+  it("文書の検証の失敗の理由は、状態コードの分類で変えない", () => {
+    const response = record({ status: 503, document: none });
+    expect(run(enabled, "documentRegistration", client, response)).toEqual(tag("Err", tag("UnexpectedStatus")));
+  });
+});
+
 describe("文書で登録するクライアントの交換", () => {
   it("認証情報が無いときだけ認証に成功する", () => {
     expect(authenticated(enabled, client, tag("BasicCredentials", secret))).toBe(false);
@@ -133,7 +174,7 @@ describe("文書で登録するクライアントの交換", () => {
   });
 });
 
-describe("登録を取り消した機密クライアントのコード", () => {
+describe("登録の内容が変わる前に発行したコード", () => {
   const verifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
   const url = session.ClientId.from(client);
   const uri = session.RedirectUri.from(callback);
@@ -148,16 +189,30 @@ describe("登録を取り消した機密クライアントのコード", () => {
     })]]),
   });
   const deregisteredRules = session.create(standardExterns, { ...session.modelConfig, registeredClients: runtime.ValueMap.from<session.ClientId, session.ClientRegistration>([]) });
-  const codeIssued = (codeChallenge: runtime.Option<session.CodeChallenge>): session.Code => {
+  const publicRules = session.create(standardExterns, {
+    ...session.modelConfig,
+    registeredClients: runtime.ValueMap.from([[url, session.ClientRegistration.of({
+      applicationType: runtime.none(), redirectUris: runtime.ValueSet.of(uri), authentication: session.ClientAuthentication.NoAuthentication,
+    })]]),
+  });
+  const published: runtime.Option<session.DocumentResponse> = runtime.some(session.DocumentResponse.of({
+    status: runtime.int(200),
+    document: runtime.some(session.ClientDocument.of({
+      clientId: runtime.some(url), redirectUris: runtime.ValueSet.of(uri), applicationType: runtime.none(), authMethods: runtime.none(), authMethod: runtime.none(),
+      grantTypes: runtime.none(), responseTypes: runtime.none(), credentials: runtime.ValueSet.of(),
+    })),
+  }));
+  const codeIssued = (codeChallenge: runtime.Option<session.CodeChallenge>, rules: typeof registeredRules = registeredRules): session.Code => {
     const openid = session.ScopeToken.from("openid");
-    const { code } = registeredRules.startRequest(
+    const source = rules.registrationSourceOf(url);
+    const { code } = rules.startRequest(
       session.StartParams.of({
         browser: session.BrowserId.from("b1"), client: url, redirectUri: uri, prompt: session.PromptParam.from(""), maxAge: runtime.none(), idTokenHint: runtime.none(), codeChallenge,
         challengeMethod: session.ChallengeMethodParam.from("S256"), nonce: runtime.none(), clientState: runtime.none(), responseType: session.ResponseTypeParam.from("code"),
-        scope: session.ScopeParam.from("openid"), requestObject: session.RequestObjectUse.Absent, malformed: false, document: runtime.none(),
+        scope: session.ScopeParam.from("openid"), requestObject: session.RequestObjectUse.Absent, malformed: false, document: source === session.RegistrationSource.Document ? published : runtime.none(),
       }),
       session.Context.of({
-        accounts: runtime.ValueSet.of(account), session: runtime.ValueMap.from([[account, runtime.int(0)]]), consents: runtime.ValueSet.of(session.Consent.of({ account, client: url, source: session.RegistrationSource.Preregistered, scope: openid })),
+        accounts: runtime.ValueSet.of(account), session: runtime.ValueMap.from([[account, runtime.int(0)]]), consents: runtime.ValueSet.of(session.Consent.of({ account, client: url, source, scope: openid })),
       }),
       runtime.int(0), codeId, session.RequestBindingId.from("h1"), session.OpSettings.of({ pkce: session.PkceRequirement.PublicClients }),
     );
@@ -181,11 +236,25 @@ describe("登録を取り消した機密クライアントのコード", () => {
     expect([exchanged(deregisteredRules, code, withoutCredentials), exchanged(deregisteredRules, code, withSecret)]).toEqual(["InvalidGrant", "InvalidClient"]);
   });
 
-  it("code_challenge のあるコードは、code_verifier が無ければ交換できない", () => {
+  it("code_challenge のあるコードは、登録を取り消した後に、code_verifier が一致しても交換できない", () => {
     const code = codeIssued(runtime.some(session.CodeChallenge.from(challenge)));
     expect([
       exchanged(deregisteredRules, code, withoutCredentials), exchanged(deregisteredRules, code, withoutCredentials, "A".repeat(43)), exchanged(deregisteredRules, code, withoutCredentials, verifier),
-    ]).toEqual(["InvalidGrant", "InvalidGrant", "交換した"]);
+    ]).toEqual(["InvalidGrant", "InvalidGrant", "InvalidGrant"]);
+  });
+
+  it("文書で登録するクライアントに発行したコードは、事前の登録へ切り替えた後に交換できない", () => {
+    const code = codeIssued(runtime.some(session.CodeChallenge.from(challenge)), deregisteredRules);
+    expect([exchanged(registeredRules, code, withSecret, verifier), exchanged(publicRules, code, withoutCredentials, verifier)]).toEqual(["InvalidGrant", "InvalidGrant"]);
+  });
+
+  it("出どころが変わらなければ、事前の登録のクライアントも、文書で登録するクライアントも交換できる", () => {
+    const codeChallenge = runtime.some(session.CodeChallenge.from(challenge));
+    expect([
+      exchanged(registeredRules, codeIssued(codeChallenge), withSecret, verifier),
+      exchanged(publicRules, codeIssued(codeChallenge, publicRules), withoutCredentials, verifier),
+      exchanged(deregisteredRules, codeIssued(codeChallenge, deregisteredRules), withoutCredentials, verifier),
+    ]).toEqual(["交換した", "交換した", "交換した"]);
   });
 });
 

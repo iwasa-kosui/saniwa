@@ -48,6 +48,7 @@ export const documentSamples = {
   http: honest({ redirectUris: uris("http://client.example/callback") }),
   withoutRedirectUri: honest({ redirectUris: uris() }),
   notFound: honest({}, 404),
+  serviceUnavailable: honest({}, 503),
   unreadable: some(DocumentResponse.make({ status: int(200), document: none(ClientDocument) })),
   clientSecret: honest({ credentials: credentials("ClientSecret") }),
   clientSecretExpiry: honest({ credentials: credentials("ClientSecretExpiresAt") }),

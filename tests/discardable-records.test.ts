@@ -41,7 +41,7 @@ const requestIn = (state: Value): Value =>
     expiresAt: 100, state,
   });
 const codeIn = (state: Value): Value =>
-  record({ account: "a1", client: "c1", redirectUri: uri, codeChallenge: some("E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"), nonce: none, scopes: set("openid"), authTime: 0, expiresAt: 100, state });
+  record({ account: "a1", client: "c1", source: tag("Preregistered"), redirectUri: uri, codeChallenge: some("E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"), nonce: none, scopes: set("openid"), authTime: 0, expiresAt: 100, state });
 const tokenIn = (state: Value, expiresAt: number): Value =>
   record({
     code: "k1", account: "a1", client: "c1", scopes: set("openid"), expiresAt, state,
@@ -151,7 +151,7 @@ describe("一部だけを読み込んだトークンの記録", () => {
   });
   const code = (state: session.CodeState) =>
     session.Code.of({
-      account: session.AccountId.from("a1"), client: session.ClientId.from("c1"), redirectUri: session.RedirectUri.from(uri), codeChallenge: runtime.none(), nonce: runtime.none(),
+      account: session.AccountId.from("a1"), client: session.ClientId.from("c1"), source: session.RegistrationSource.Preregistered, redirectUri: session.RedirectUri.from(uri), codeChallenge: runtime.none(), nonce: runtime.none(),
       scopes: runtime.ValueSet.of(session.ScopeToken.from("openid")), authTime: runtime.int(0), expiresAt: runtime.int(100), state,
     });
   const token = (expiresAt: number) =>

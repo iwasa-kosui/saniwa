@@ -1,6 +1,6 @@
 import type { Expr, Module, Ty } from "../../src/ir/ir.ts";
 import { walkExpr } from "../../src/ir/transform.ts";
-import { evaluateExpr, referenceExterns } from "../../src/eval/eval.ts";
+import { evaluateExpr, key, referenceExterns } from "../../src/eval/eval.ts";
 import type { ExternImplementations, Value } from "../../src/eval/eval.ts";
 import { digestOf } from "../../generated/typescript/std.ts";
 
@@ -243,6 +243,10 @@ export const generatorOf = (m: Module, seed: number): Generator => {
           }
           case "record": {
             const fields = Object.fromEntries(d.fields.map((f) => [f.name, value(f.ty)]));
+            if (d.name === "Code" && registrations.length > 0 && next() >= 0.25) {
+              const registered = registrations.some(([client]) => key(client) === key(fields["client"] ?? false));
+              return { kind: "record", fields: { ...fields, source: variant(registered ? "Preregistered" : "Document") } };
+            }
             if (d.name !== "AuthRequest" || registrations.length === 0 || next() < 0.25) return { kind: "record", fields };
             const [client, redirectUri] = choose(registrations, d.name);
             recent.set("ClientId", [client]);

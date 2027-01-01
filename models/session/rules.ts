@@ -91,7 +91,7 @@ import {
   TokenState,
 } from "./types.ts";
 import { clientAuthenticated, clientAuthFns, pkceRequired } from "./client-auth.ts";
-import { clientDocumentFns, documentRegistration, usesMetadataDocument } from "./client-document.ts";
+import { clientDocumentFns, documentRegistration, isTemporaryDocumentStatus, usesMetadataDocument } from "./client-document.ts";
 import * as dec from "./decisions.ts";
 import { effectiveApplicationType, interpretUri, redirectUriFns, redirectUriMatches, registeredClients, uriExactMatch } from "./redirect-uri.ts";
 import { idTokenClaimsOf, idTokenFns, interpretServerUri } from "./id-token.ts";
@@ -211,7 +211,7 @@ const noRedirectPartial =
   "client_id と redirect_uri が登録値と一致しない場合だけを扱う。欠落と、重複と、形式が不正な場合は、readDestination が扱う。";
 
 export const discoveredRegistrationOf = fn2(
-  spec("discoveredRegistrationOf", "登録済みでない client_id の登録内容を、外側の層が取得した文書から求める。文書を使わない client_id、文書が無い場合、文書の検証に失敗した場合は、リダイレクトしない失敗の理由を返す"),
+  spec("discoveredRegistrationOf", "登録済みでない client_id の登録内容を、外側の層が取得した文書から求める。文書を使わない client_id、文書が無い場合、文書の検証に失敗した場合は、リダイレクトしない失敗の理由を返す。文書の応答の状態コードが一時的な失敗を示す場合の理由は、文書が無い場合と同じである"),
   param("client", ClientId),
   param("document", optionOf(DocumentResponse)),
   resultOf(ClientRegistration, NoRedirectReason),
@@ -239,7 +239,15 @@ export const discoveredRegistrationOf = fn2(
                 title: "文書の検証に失敗したら、認可リクエストを中止し、リダイレクトしない",
                 basis: [applies(rq.cimdAbortOnFailure), applies(rq.cimdNoRedirectOnFailure), partial(rq.cimdAuthUnsupported, "認可リクエストの中止だけを扱う。"), byDecision(dec.clientDocumentScreens)],
               },
-              () => err(ClientRegistration, NoRedirectReason.of("ClientDocumentRejected")),
+              () =>
+                err(
+                  ClientRegistration,
+                  ifElse(
+                    isTemporaryDocumentStatus.call(response.get("status")),
+                    NoRedirectReason.of("ClientDocumentUnavailable"),
+                    NoRedirectReason.of("ClientDocumentRejected"),
+                  ),
+                ),
             ),
           })),
         None: because(
@@ -302,7 +310,7 @@ export const checkDestination = fn2(
 );
 
 export const registrationSourceOf = fn1(
-  spec("registrationSourceOf", "認可の開始で、client_id の登録内容の出どころを決める。登録済みの client_id は事前の登録とし、ほかは文書とする"),
+  spec("registrationSourceOf", "client_id の今の登録内容の出どころを決める。登録済みの client_id は事前の登録とし、ほかは文書とする"),
   param("client", ClientId),
   RegistrationSource,
   (client) =>
@@ -1051,6 +1059,7 @@ export const authorize = fn4(
             Code.make({
               account,
               client: req.get("client"),
+              source: req.get("source"),
               redirectUri: req.get("redirectUri"),
               codeChallenge: req.get("codeChallenge"),
               nonce: req.get("nonce"),
@@ -1912,18 +1921,18 @@ export const verifierMatches = fn2(
     }),
 );
 
-export const discoveredCodeBound = fn1(
-  spec("discoveredCodeBound", "文書で登録するクライアントのコードが、code_challenge を持つか判定する。登録済みのクライアントのコードは、条件を設けない"),
+export const codeSourceMatches = fn1(
+  spec("codeSourceMatches", "認可コードの出どころが、発行先のクライアントの今の出どころと一致するか判定する"),
   param("code", Code),
   boolT,
   (code) =>
     constraint(
       {
-        id: "session/exchange/document-client-challenge",
-        title: "文書で登録するクライアントとしての交換では、code_challenge の無いコードを拒否する",
+        id: "session/exchange/registration-source",
+        title: "認可コードの出どころがクライアントの今の出どころと異なれば、交換を拒否する",
         basis: [partial(rq.rfcInvalidGrant, invalidGrantPartial), byDecision(dec.deregisteredClientCodes)],
       },
-      usesMetadataDocument.call(code.get("client")).not().or(code.get("codeChallenge").neq(none(CodeChallenge))),
+      code.get("source").eq(registrationSourceOf.call(code.get("client"))),
     ),
 );
 
@@ -1989,7 +1998,7 @@ export const exchangeCode = fn5(
           ifElse(
             redirectMatches.call(code, input.get("redirectUri"))
               .and(verifierMatches.call(code, input.get("verifier")))
-              .and(discoveredCodeBound.call(code))
+              .and(codeSourceMatches.call(code))
               .and(notExpired.call(code, now)),
             ok(
               Granted.make({
@@ -2071,7 +2080,7 @@ export const ruleFns = [
   authenticatedInRequest, authStale, requestLoginOutdated, needsLogin, consentPrompted, consentMissing, needsConsent, nextOperation, errorFor, authTimeOf, authorize,
   startFailureOf, startRequest, originMatches, requestFresh, acceptOperation, settle, authenticationFor, selectAccount, loginAccount, giveConsent, registerAccount,
   cancelRequest, completeRequest, logoutAccount, renewable, renewSessions, doneOf, authenticatedOf, eventsOf, issuanceOf, isUsed, replayDetected, clientMatches,
-  redirectMatches, verifierMatches, discoveredCodeBound, notExpired, exchangeCode, revokeTokensOf, grantOf, ...httpFns, ...userInfoFns, codeLifetimeAllowed,
+  redirectMatches, verifierMatches, codeSourceMatches, notExpired, exchangeCode, revokeTokensOf, grantOf, ...httpFns, ...userInfoFns, codeLifetimeAllowed,
 ] as const;
 
 export const externs = [asciiBytes, sha256, base64url, interpretUri, interpretServerUri, ...secretExterns] as const;
