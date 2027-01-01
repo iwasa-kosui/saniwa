@@ -28,6 +28,8 @@ const scopedChildren = (e: Expr, bound: Bound, value: boolean): readonly (readon
       return [here(e.set), here(e.init), under(e.body, [e.acc, e.param])];
     case "listFold":
       return [here(e.list), here(e.init), under(e.body, [e.acc, e.param])];
+    case "listFilter":
+      return [here(e.list), under(e.body, [e.param], false)];
     case "binary":
       return e.op === "eq" || e.op === "neq" ? [here(e.left, false), here(e.right, false)] : [here(e.left), here(e.right)];
     case "contains":

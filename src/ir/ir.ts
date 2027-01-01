@@ -119,6 +119,8 @@ export type Expr =
     }
   | { readonly kind: "listLit"; readonly elem: Ty; readonly items: readonly Expr[] }
   | { readonly kind: "split"; readonly value: Expr; readonly separator: string; readonly into: TypeName }
+  | { readonly kind: "join"; readonly list: Expr; readonly separator: string; readonly into: TypeName }
+  | { readonly kind: "listFilter"; readonly list: Expr; readonly param: Ident; readonly body: Expr }
   | {
       readonly kind: "listFold";
       readonly list: Expr;

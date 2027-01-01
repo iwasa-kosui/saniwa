@@ -266,6 +266,14 @@ export const emitJava = (model: Module, options: JavaOptions): Result<JavaOutput
           const binders = [[e.acc, typeOf(e.init, env)], [e.param, elemOf(items, env)]] as const;
           return generic(receiver(items, env), "fold", [expr(e.init, env), lambda(binders, e.body, env)], boxedOf(e.init, env));
         }
+        case "join": {
+          const elem = elemOf(e.list, env);
+          if (elem?.kind !== "named") return fail(target, "join の要素の型を決められません");
+          const joined = [receiver(e.list, env), call(".join", [quote(e.separator), `${file.own(elem.name)}::value`])];
+          return call(`${file.own(e.into)}.of`, [joined]);
+        }
+        case "listFilter":
+          return [receiver(e.list, env), call(".filter", [lambda([[e.param, elemOf(e.list, env)]], e.body, env)])];
         case "split":
           return generic(
             file.library("ValueList"),

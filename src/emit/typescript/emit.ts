@@ -222,6 +222,13 @@ export const emitTypeScript = (model: Module, options: TypeScriptOptions): Resul
           return Doc.list("[", e.items.map((i) => expr(i, env)), "]");
         case "split":
           return call(`$.split<${e.into}>`, [expr(e.value, env), quote(e.separator)]);
+        case "join":
+          return call(`$.join<${e.into}>`, [expr(e.list, env), quote(e.separator)]);
+        case "listFilter": {
+          const elem = elemOf(e.list, env);
+          if (elem === undefined) return fail(target, "listFilter の要素の型を決められません");
+          return call(`$.filterList<${tsType(elem)}>`, [expr(e.list, env), lambda([[e.param, elem]], e.body, env)]);
+        }
         case "listFold": {
           const elem = elemOf(e.list, env);
           if (elem === undefined) return fail(target, "listFold の要素の型を決められません");
