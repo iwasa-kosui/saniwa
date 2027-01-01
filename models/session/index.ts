@@ -17,7 +17,7 @@ import { corsNotApplied, corsUnaddressed } from "./cors-coverage.ts";
 import { documents } from "./documents.ts";
 import { claimConsts } from "./claims.ts";
 import { endpoints, endpointsAllowed, httpConsts, httpPublicFns } from "./http.ts";
-import { idTokenLifetime, idTokenLifetimeAllowed, issuer, issuerAllowed } from "./id-token.ts";
+import { authenticationContext, idTokenLifetime, idTokenLifetimeAllowed, issuer, issuerAllowed } from "./id-token.ts";
 import { invariants, reaches } from "./invariants.ts";
 import { loopbackHosts, redirectUriFindings, registeredClients, registeredClientsAllowed, registrationFindings } from "./redirect-uri.ts";
 import { parseRegisteredScopes, scopeConsts } from "./oauth-scope.ts";
@@ -53,7 +53,7 @@ export const sessionModule = defineModule({
   notApplied: [...notAppliedRequirements, ...clientDocumentNotApplied, ...corsNotApplied],
   types: [...allTypes, ...browserTypes],
   externs: [...externs, interpretClientIdentifier],
-  consts: [codeLifetime, accessTokenLifetime, requestLifetime, requestCookieLimit, issuer, idTokenLifetime, registeredClients, loopbackHosts, initialPending, ...parameterConsts, ...scopeConsts, ...claimConsts, ...httpConsts, ...clientDocumentConsts, ...universeConsts, ...browserConsts, ...cookieAttackerConsts],
+  consts: [codeLifetime, accessTokenLifetime, requestLifetime, requestCookieLimit, issuer, idTokenLifetime, authenticationContext, registeredClients, loopbackHosts, initialPending, ...parameterConsts, ...scopeConsts, ...claimConsts, ...httpConsts, ...clientDocumentConsts, ...universeConsts, ...browserConsts, ...cookieAttackerConsts],
   fns: [...ruleFns, ...responseFns, ...discardableRecordFns],
   publicFns: [registrationFindings, parseRegisteredScopes, ...httpPublicFns, ...responsePublicFns, browserIdOf, requestBindingOf, tokenIdOf, ...userInfoPublicFns, ...discardableRecordFns, ...clientDocumentPublicFns],
   ruleSets: [redirectUriFindings, registrationFindings],
@@ -98,6 +98,7 @@ export const reachDepths: Readonly<Record<string, number>> = {
   reachPostExchange: 2,
   reachExchangeWithoutPkce: 2,
   reachPkceMissing: 1,
+  reachAcrOmitted: 2,
   reachPlainRejected: 1,
   reachStateReturned: 1,
   reachErrorWithState: 1,
@@ -136,6 +137,7 @@ export const reachesWithoutDepth: readonly string[] = [
   "reachMaxAgeHint",
   "reachLoginHint",
   "reachIdTokenNonce",
+  "reachAcrReturned",
   "reachUserInfoClaims",
   "reachAccountMismatch",
   "reachTokenExpired",

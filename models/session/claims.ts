@@ -137,6 +137,7 @@ export const idTokenClaimTable = {
   issuedAt: { name: "iat", presence: "always" },
   authTime: { name: "auth_time", presence: "always" },
   nonce: { name: "nonce", presence: "conditional" },
+  acr: { name: "acr", presence: "configured" },
 } as const satisfies Record<keyof Parameters<typeof IdTokenClaims.make>[0], unknown>;
 
 export const claimNames = (...names: readonly string[]) => setLit(ClaimName, ...names.map((n) => ClaimName.lit(n)));
@@ -154,7 +155,7 @@ export const subjectClaims = constant("subjectClaims", setOf(ClaimName), claimNa
   basis: [applies(rq.discoveryClaimsSupported), applies(rq.coreUserInfoSub), byDecision(dec.metadataByRule), byDecision(dec.claimsMatchResponses)],
 });
 
-export const idTokenClaimNames = constant("idTokenClaimNames", setOf(ClaimName), claimNames(...Object.values(idTokenClaimTable).map((c) => c.name)), {
+export const idTokenClaimNames = constant("idTokenClaimNames", setOf(ClaimName), claimNames(...Object.values(idTokenClaimTable).filter((c) => c.presence !== "configured").map((c) => c.name)), {
   id: "session/user-info/id-token-claims",
   title: "ID Token に含めるクレームの名前を、メタデータで公開する",
   basis: [applies(rq.discoveryClaimsSupported), byDecision(dec.claimsMatchResponses)],

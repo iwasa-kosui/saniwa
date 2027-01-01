@@ -18,6 +18,7 @@ import { Ty } from "../src/ir/ir.ts";
 import type { BinaryOp, Expr, FnDef, Module, Ty as TyType, TypeDecl } from "../src/ir/ir.ts";
 import { Ident, TypeName, VariantName } from "../src/ir/name.ts";
 import { testMeta } from "./fixtures/provenance.ts";
+import { authenticationContextCases, withoutAuthenticationContext } from "./support/authentication-context.ts";
 import { buildModules, grouped, identPositions, moduleOf, nameTable, positions } from "./support/blood-names.ts";
 import { buildHarness, conversionsOf, runBlood } from "./support/blood.ts";
 import { listCases, listFns, listTypes } from "./support/lists.ts";
@@ -146,6 +147,20 @@ describe("client_id の URL の判定と、文書の検証", () => {
 describe("86400秒を超える max_age", () => {
   it("認証からの経過時間が max_age を超えたときだけ、認証を求める", () => {
     expect(answered(maxAgeBoundary)).toEqual(maxAgeBoundary.map((c) => key(c.expected)));
+  });
+});
+
+describe.each(modes)("認証の水準の設定 (--%s)", (mode) => {
+  it("値がある場合と無い場合に、参照の評価器と同じ ID Token とメタデータを返す", () => {
+    expect(answered(authenticationContextCases, {}, mode)).toEqual(expectedKeys(model, authenticationContextCases));
+    expect(answered(authenticationContextCases, { authenticationContext: 0 }, mode))
+      .toEqual(expectedKeys(withoutAuthenticationContext(model), authenticationContextCases));
+  });
+
+  it("スキームの無い値と 0 を受け付けない", () => {
+    const inputs = ["https://op.example/acr/password", "https://op.example/acr#password", "password", "0", ""];
+    const found = harnessOf(mode).ask(inputs.map((input) => ({ parse: "AcrValue", input }))).split("\n").filter((l) => l !== "");
+    expect(found.map((l) => (JSON.parse(l) as { readonly ok?: boolean }).ok)).toEqual([true, true, false, false, false]);
   });
 });
 
@@ -794,7 +809,7 @@ describe("生成できないもの", () => {
     expect(reasons(withBody("uriExactMatch", equalsOne("clock")))).toContain("名前 clock を参照できません");
   });
 
-  it("型に、生成器が扱わない指定があれば失敗する", () => {
+  it("型検査を通らずに加わった、表に無い指定があれば失敗する", () => {
     const extra = { kind: "id" as const, name: typeName("HeldId"), unheard: true };
     const parts = { types: [extra], fns: [fn("sameHeld", { given: named("HeldId") }, Ty.bool, bin("eq", ref("given"), ref("given")))] };
     expect(reasonsAlone(moduleOf("session", [parts]))).toContain("型 HeldId: Blood の生成器が扱わない指定 unheard があります");

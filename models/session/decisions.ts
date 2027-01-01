@@ -1,6 +1,13 @@
 import { defineDecision } from "../../src/dsl/core.ts";
 import {
   coreHint,
+  coreAcrValuesMti,
+  coreAcrValuesVoluntary,
+  coreIdTokenAcr,
+  coreIdTokenAcrRegisteredName,
+  discoveryAcrValuesSupported,
+  rfc9470AcrNecessary,
+  rfc9470MetadataSignal,
   coreRedirectUriAlternateScheme,
   coreRedirectUriHttpConfidential,
   coreRedirectUriNativeHttp,
@@ -673,6 +680,22 @@ export const idTokenLifetimeDecision = defineDecision({
   relates: [coreIdTokenExp],
 });
 
+export const acrDecision = defineDecision({
+  id: "saniwa/id-token/acr",
+  title: "認証の水準は、設定で1つまで渡す",
+  reason:
+    "acr の値は、この OP で設定の時刻より後のすべてのログインが満たす認証の水準を表す。複数の認証の方法がある場合は、すべてのログインが満たす水準だけを設定できる。方法ごとに違う acr を返すには、ログインの記録に方法を加える変更が必要である。新規登録も認証とみなし、同じ水準に含める。別のタブで再ログインしても、設定の時刻より後のログインはどれも同じ水準なので acr の値は変わらない。この場面の記述は、RFC 9700、RFC 6749 の10章、RFC 6819、Core の16章と17章、Discovery の7章、RFC 9470 の9節、RFC 8176 の4節と5節、RFC 6711 の7節に見つからなかった。設定は値と時刻の組とし、片方だけは渡せない。時刻は「この時刻より後のログインは、すべてこの水準を満たす」ことを表す。ID Token の acr は、認証の時刻がこの時刻より後の場合だけ返す。水準を上げるときは時刻も変えるため、古いログインに新しい水準を返さない。切り替えと同じ秒のログインは、どちらの水準か区別できないため acr を省く。複数のサーバーの時計がずれている場合や、古い設定のサーバーが残っている場合は、古い水準のログインの時刻が設定の時刻より後になり得る。規則では検出できないため、組み込む側が、全サーバーの切り替えが終わった時刻に時計のずれの最大を加えた値を渡す。値が無ければ、ID Token の acr、acr_values_supported、claims_supported の acr をすべて省く。値はスキームを持つ URI だけとし、登録名と \"0\" は受け付けない。フラグメントを含む URI は拒否しない。RFC 3986 の absolute-URI より広いが、値は組み込む側だけが決めるため受け入れる。",
+  relates: [coreIdTokenAcr, coreIdTokenAcrRegisteredName, discoveryAcrValuesSupported],
+});
+
+export const acrValuesNotEnforced = defineDecision({
+  id: "saniwa/id-token/acr-values",
+  title: "acr_values で要求された値を満たせなくても、認可を続ける",
+  reason:
+    "Core の 3.1.2.1 は、acr_values を任意の要求とする。Core の 15.1 は、指定されてもエラーにしないことを最低限の対応とする。返す値は設定の値であり、要求された値をそのまま返すことはない。RFC 9470 には対応しない。RFC 9470 の7節は、acr_values_supported の公開を acr_values に従う合図とする。このため、公開が対応の表明と読まれ、クライアントが同じ要求を繰り返す可能性がある。この可能性は受け入れ、文書に書く。",
+  relates: [coreAcrValuesVoluntary, coreAcrValuesMti, rfc9470AcrNecessary, rfc9470MetadataSignal],
+});
+
 export const idTokenWithToken = defineDecision({
   id: "saniwa/id-token/kept-with-token",
   title: "ID Token の内容は、交換で作るアクセストークンの記録に持たせる",
@@ -1292,6 +1315,8 @@ export const decisions = [
   pkceSetting,
   pkceByDefault,
   idTokenLifetimeDecision,
+  acrDecision,
+  acrValuesNotEnforced,
   idTokenWithToken,
   authTimeAlways,
   serverUris,

@@ -82,4 +82,16 @@ export const notAppliedRequirements = [
     rq.rfcGrantTypeCode,
     "RP が主体である。authorization_code 以外の grant_type は、checkTokenRequest が unsupported_grant_type で拒否する。",
   ),
+  notApplied(
+    rq.coreIdTokenAcrRegisteredMeaning,
+    "OP は登録名を受け付けないため、登録名を別の意味で使うことは無い。組み込む側が IANA に登録済みの URI を設定する場合は、登録された意味を満たす責任が組み込む側にある。",
+  ),
+  notApplied(
+    rq.rfc9470AcrNecessary,
+    "SHOULD で OP が主体だが、対象はアクセストークンで、saniwa のアクセストークンは acr を運ばない。エラーにすると、acr_values を希望として送る既存のクライアントのログインが失敗する。",
+  ),
+  notApplied(
+    rq.rfc9470MetadataSignal,
+    "saniwa は RFC 9470 に対応していない。acr_values_supported の公開は、Discovery の任意の項目として行う。",
+  ),
 ] as const;

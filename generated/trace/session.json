@@ -1,7 +1,7 @@
 {
   "format": "saniwa-trace/3",
   "module": "session",
-  "hash": "sha256:c3f41a3f362176470fdfddcb4b7002c4a0a427792fa86ea2930c697ae28971a8",
+  "hash": "sha256:5c1d7b9fc4175fa20abaa5b5d06fec9a21110dbd999765f169109a99d88a14ae",
   "documents": [
     {
       "id": "oauth-cimd",
@@ -217,6 +217,19 @@
         "section": "1.1",
         "url": "https://www.rfc-editor.org/rfc/rfc9207.html#section-1.1",
         "quote": "when, and only when, they appear in all capitals, as shown here.",
+        "quoteVerified": true
+      }
+    },
+    {
+      "id": "rfc9470",
+      "title": "RFC 9470",
+      "version": "RFC 9470",
+      "url": "https://www.rfc-editor.org/rfc/rfc9470.html",
+      "keywordNotice": {
+        "kind": "declared",
+        "section": "1.1",
+        "url": "https://www.rfc-editor.org/rfc/rfc9470.html#section-1.1",
+        "quote": "are to be interpreted as described in BCP 14",
         "quoteVerified": true
       }
     },
@@ -1836,6 +1849,54 @@
       "mutants": []
     },
     {
+      "id": "oidc-core/acr/session-value",
+      "title": "任意の acr の要求には、現在のセッションの acr を返す",
+      "document": "oidc-core",
+      "section": "5.5.1.1",
+      "url": "https://openid.net/specs/openid-connect-core-1_0.html#acrSemantics",
+      "keyword": "SHOULD",
+      "obligation": "推奨",
+      "quote": "the Authorization Server SHOULD return the session's current acr as the value of the acr Claim.",
+      "quoteVerified": true,
+      "subject": "OP",
+      "condition": "acr が任意のクレームで、要求された値を返せないとき",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/config/authentication-context"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "reaches": [],
+      "mutants": []
+    },
+    {
+      "id": "oidc-core/auth-request/acr-values-voluntary",
+      "title": "acr_values は、acr を任意のクレームとして要求する",
+      "document": "oidc-core",
+      "section": "3.1.2.1",
+      "url": "https://openid.net/specs/openid-connect-core-1_0.html#AuthRequest",
+      "keyword": "語なし",
+      "obligation": "記述",
+      "quote": "The acr Claim is requested as a Voluntary Claim by this parameter.",
+      "quoteVerified": true,
+      "subject": "明示なし",
+      "condition": "acr_values パラメーター",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/config/authentication-context"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "reaches": [],
+      "mutants": []
+    },
+    {
       "id": "oidc-core/auth-request/error-response",
       "title": "検証で誤りを見つけたらエラー応答を返す",
       "document": "oidc-core",
@@ -2279,6 +2340,86 @@
       "mutants": [
         "ignoreHint"
       ]
+    },
+    {
+      "id": "oidc-core/id-token/acr",
+      "title": "acr は、行った認証が満たした認証の水準を示す",
+      "document": "oidc-core",
+      "section": "2",
+      "url": "https://openid.net/specs/openid-connect-core-1_0.html#IDToken",
+      "keyword": "OPTIONAL",
+      "obligation": "任意",
+      "quote": "OPTIONAL. Authentication Context Class Reference. String specifying an Authentication Context Class Reference value that identifies the Authentication Context Class that the authentication performed satisfied.",
+      "quoteVerified": true,
+      "subject": "明示なし",
+      "condition": "acr クレーム",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/config/authentication-context",
+        "session/id-token/acr-after-switch"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [
+        "session/invariant/acr-announced",
+        "session/invariant/acr-matches-login"
+      ],
+      "reaches": [],
+      "mutants": [
+        "acrForOldLogin",
+        "acrForSameSecond",
+        "hideAcrClaim",
+        "hideAcrValues",
+        "omitAcr"
+      ]
+    },
+    {
+      "id": "oidc-core/id-token/acr-registered-meaning",
+      "title": "登録名を、登録と違う意味で使わない",
+      "document": "oidc-core",
+      "section": "2",
+      "url": "https://openid.net/specs/openid-connect-core-1_0.html#IDToken",
+      "keyword": "MUST NOT",
+      "obligation": "必須",
+      "quote": "registered names MUST NOT be used with a different meaning than that which is registered.",
+      "quoteVerified": true,
+      "subject": "その他",
+      "condition": "登録名を acr の値に使う者",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": "OP は登録名を受け付けないため、登録名を別の意味で使うことは無い。組み込む側が IANA に登録済みの URI を設定する場合は、登録された意味を満たす責任が組み込む側にある。",
+      "constraints": [],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "reaches": [],
+      "mutants": []
+    },
+    {
+      "id": "oidc-core/id-token/acr-registered-name",
+      "title": "acr の値には、絶対 URI か登録名を使う",
+      "document": "oidc-core",
+      "section": "2",
+      "url": "https://openid.net/specs/openid-connect-core-1_0.html#IDToken",
+      "keyword": "SHOULD",
+      "obligation": "推奨",
+      "quote": "registered name SHOULD be used as the acr value",
+      "quoteVerified": true,
+      "subject": "明示なし",
+      "condition": "acr の値を決めるとき",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/acr-value/format"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "reaches": [],
+      "mutants": []
     },
     {
       "id": "oidc-core/id-token/aud",
@@ -3349,6 +3490,30 @@
       "mutants": []
     },
     {
+      "id": "oidc-core/server-mti/acr-values",
+      "title": "acr_values による認証の水準の要求に対応する",
+      "document": "oidc-core",
+      "section": "15.1",
+      "url": "https://openid.net/specs/openid-connect-core-1_0.html#ServerMTI",
+      "keyword": "MUST",
+      "obligation": "必須",
+      "quote": "OPs MUST support requests for specific Authentication Context Class Reference values via the acr_values parameter",
+      "quoteVerified": true,
+      "subject": "OP",
+      "condition": "acr_values で値を指定されたとき。このパラメーターで最低限必要な対応は、指定されてもエラーにしないことである",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/config/authentication-context"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "reaches": [],
+      "mutants": []
+    },
+    {
       "id": "oidc-core/token-request/client-auth",
       "title": "クライアント認証情報を発行されたクライアントを認証する",
       "document": "oidc-core",
@@ -4247,6 +4412,36 @@
       "mutants": []
     },
     {
+      "id": "oidc-discovery/metadata/acr-values-supported",
+      "title": "対応する認証の水準を、メタデータで示す",
+      "document": "oidc-discovery",
+      "section": "3",
+      "url": "https://openid.net/specs/openid-connect-discovery-1_0.html#ProviderMetadata",
+      "keyword": "OPTIONAL",
+      "obligation": "任意",
+      "quote": "OPTIONAL. JSON array containing a list of the Authentication Context Class References that this OP supports.",
+      "quoteVerified": true,
+      "subject": "明示なし",
+      "condition": "acr_values_supported",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/config/authentication-context",
+        "session/discovery/acr-values"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [
+        "session/invariant/acr-announced"
+      ],
+      "reaches": [],
+      "mutants": [
+        "hideAcrClaim",
+        "hideAcrValues"
+      ]
+    },
+    {
       "id": "oidc-discovery/metadata/authorization-endpoint-https",
       "title": "認可エンドポイントを https とする",
       "document": "oidc-discovery",
@@ -4292,10 +4487,13 @@
       ],
       "notCountedConstraints": [],
       "invariants": [
+        "session/invariant/acr-announced",
         "session/invariant/user-info-claims-published"
       ],
       "reaches": [],
       "mutants": [
+        "hideAcrClaim",
+        "hideAcrValues",
         "hideSupportedClaim"
       ]
     },
@@ -7935,6 +8133,50 @@
       ]
     },
     {
+      "id": "rfc9470/acr-values/necessary",
+      "title": "要求された acr を、要求の成功に必要な条件として扱う",
+      "document": "rfc9470",
+      "section": "5",
+      "url": "https://www.rfc-editor.org/rfc/rfc9470.html#section-5",
+      "keyword": "SHOULD",
+      "obligation": "推奨",
+      "quote": "the authorization server SHOULD consider the requested acr value as necessary for successfully fulfilling the request",
+      "quoteVerified": true,
+      "subject": "OP",
+      "condition": "アクセストークンのために acr_values で認証の水準を要求されたとき",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": "SHOULD で OP が主体だが、対象はアクセストークンで、saniwa のアクセストークンは acr を運ばない。エラーにすると、acr_values を希望として送る既存のクライアントのログインが失敗する。",
+      "constraints": [],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "reaches": [],
+      "mutants": []
+    },
+    {
+      "id": "rfc9470/metadata/honor-signal",
+      "title": "acr_values_supported の公開は、acr_values と max_age に従う合図である",
+      "document": "rfc9470",
+      "section": "7",
+      "url": "https://www.rfc-editor.org/rfc/rfc9470.html#section-7",
+      "keyword": "語なし",
+      "obligation": "記述",
+      "quote": "signals that the authorization server will understand and honor the acr_values and max_age parameters",
+      "quoteVerified": true,
+      "subject": "明示なし",
+      "condition": "acr_values_supported を公開するとき",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": "saniwa は RFC 9470 に対応していない。acr_values_supported の公開は、Discovery の任意の項目として行う。",
+      "constraints": [],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "reaches": [],
+      "mutants": []
+    },
+    {
       "id": "rfc9700/access-token/minimum-privilege",
       "title": "アクセストークンの権限を必要な範囲に限る",
       "document": "rfc9700",
@@ -9540,6 +9782,43 @@
       ]
     },
     {
+      "id": "saniwa/id-token/acr",
+      "title": "認証の水準は、設定で1つまで渡す",
+      "reason": "acr の値は、この OP で設定の時刻より後のすべてのログインが満たす認証の水準を表す。複数の認証の方法がある場合は、すべてのログインが満たす水準だけを設定できる。方法ごとに違う acr を返すには、ログインの記録に方法を加える変更が必要である。新規登録も認証とみなし、同じ水準に含める。別のタブで再ログインしても、設定の時刻より後のログインはどれも同じ水準なので acr の値は変わらない。この場面の記述は、RFC 9700、RFC 6749 の10章、RFC 6819、Core の16章と17章、Discovery の7章、RFC 9470 の9節、RFC 8176 の4節と5節、RFC 6711 の7節に見つからなかった。設定は値と時刻の組とし、片方だけは渡せない。時刻は「この時刻より後のログインは、すべてこの水準を満たす」ことを表す。ID Token の acr は、認証の時刻がこの時刻より後の場合だけ返す。水準を上げるときは時刻も変えるため、古いログインに新しい水準を返さない。切り替えと同じ秒のログインは、どちらの水準か区別できないため acr を省く。複数のサーバーの時計がずれている場合や、古い設定のサーバーが残っている場合は、古い水準のログインの時刻が設定の時刻より後になり得る。規則では検出できないため、組み込む側が、全サーバーの切り替えが終わった時刻に時計のずれの最大を加えた値を渡す。値が無ければ、ID Token の acr、acr_values_supported、claims_supported の acr をすべて省く。値はスキームを持つ URI だけとし、登録名と \"0\" は受け付けない。フラグメントを含む URI は拒否しない。RFC 3986 の absolute-URI より広いが、値は組み込む側だけが決めるため受け入れる。",
+      "relates": [
+        "oidc-core/id-token/acr",
+        "oidc-core/id-token/acr-registered-name",
+        "oidc-discovery/metadata/acr-values-supported"
+      ],
+      "constraints": [
+        "session/acr-value/format",
+        "session/config/authentication-context",
+        "session/discovery/acr-claim",
+        "session/discovery/acr-values",
+        "session/id-token/acr-after-switch",
+        "session/id-token/acr-unconfigured"
+      ],
+      "invariants": [
+        "session/invariant/acr-announced",
+        "session/invariant/acr-matches-login"
+      ]
+    },
+    {
+      "id": "saniwa/id-token/acr-values",
+      "title": "acr_values で要求された値を満たせなくても、認可を続ける",
+      "reason": "Core の 3.1.2.1 は、acr_values を任意の要求とする。Core の 15.1 は、指定されてもエラーにしないことを最低限の対応とする。返す値は設定の値であり、要求された値をそのまま返すことはない。RFC 9470 には対応しない。RFC 9470 の7節は、acr_values_supported の公開を acr_values に従う合図とする。このため、公開が対応の表明と読まれ、クライアントが同じ要求を繰り返す可能性がある。この可能性は受け入れ、文書に書く。",
+      "relates": [
+        "oidc-core/auth-request/acr-values-voluntary",
+        "oidc-core/server-mti/acr-values",
+        "rfc9470/acr-values/necessary",
+        "rfc9470/metadata/honor-signal"
+      ],
+      "constraints": [
+        "session/config/authentication-context"
+      ],
+      "invariants": []
+    },
+    {
       "id": "saniwa/id-token/auth-time-always",
       "title": "auth_time は、max_age の有無によらず ID Token に含める",
       "reason": "max_age が無いときに含めるかは任意である。常に含めれば、含める条件の誤りが起きず、クライアントは認証の新しさをいつでも確かめられる。",
@@ -9696,6 +9975,7 @@
       "reason": "規則は、これらの文字列を等価比較するか、そのまま写すだけである。一致する値と一致しない値があれば、判定の分岐をすべて通る。",
       "relates": [],
       "constraints": [
+        "session/model/acr-representatives",
         "session/model/address-member-name-representatives",
         "session/model/address-text-representatives",
         "session/model/birthdate-representatives",
@@ -11021,6 +11301,26 @@
           "id": "rfc6749/code/revoke-tokens-on-reuse",
           "treatment": "stricter",
           "reason": "SHOULD を必ず適用する。失効は、次のリクエストから効く。"
+        }
+      ]
+    },
+    {
+      "id": "session/acr-value/format",
+      "title": "認証の水準を表す値は、スキームを持つ URI である",
+      "kind": "type",
+      "host": "型 AcrValue",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "oidc-core/id-token/acr-registered-name",
+          "treatment": "stricter",
+          "reason": "登録名を受け付けず、スキームを持つ URI だけを受け付ける。"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/id-token/acr"
         }
       ]
     },
@@ -12714,6 +13014,50 @@
       ]
     },
     {
+      "id": "session/config/authentication-context",
+      "title": "設定の時刻より後のすべてのログインが満たす認証の水準を、配備ごとに1つまで決める",
+      "kind": "constant",
+      "host": "定数 authenticationContext",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "oidc-core/id-token/acr",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "oidc-core/auth-request/acr-values-voluntary",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "oidc-core/acr/session-value",
+          "treatment": "partial",
+          "reason": "設定に値がある場合は、要求された値にかかわらず、認証の時刻が設定の時刻より後のログインにその値を返す。値が無い場合と、認証の時刻が設定の時刻以前の場合は、返せる認証の水準が無いため、acr を返さない。"
+        },
+        {
+          "kind": "requirement",
+          "id": "oidc-core/server-mti/acr-values",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "oidc-discovery/metadata/acr-values-supported",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/id-token/acr"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/id-token/acr-values"
+        }
+      ]
+    },
+    {
       "id": "session/config/client-id-metadata-documents",
       "title": "クライアントのメタデータ文書による登録を使うかを、配備ごとに決める",
       "kind": "constant",
@@ -13319,6 +13663,39 @@
         {
           "kind": "decision",
           "id": "saniwa/storage/used-code"
+        }
+      ]
+    },
+    {
+      "id": "session/discovery/acr-claim",
+      "title": "認証の水準を設定した場合だけ、claims_supported に acr を加える",
+      "kind": "match",
+      "host": "関数 providerMetadata",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/id-token/acr"
+        }
+      ]
+    },
+    {
+      "id": "session/discovery/acr-values",
+      "title": "認証の水準を設定した場合だけ、その値を acr_values_supported で公開する",
+      "kind": "match",
+      "host": "関数 providerMetadata",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "oidc-discovery/metadata/acr-values-supported",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/id-token/acr"
         }
       ]
     },
@@ -14171,6 +14548,39 @@
       ]
     },
     {
+      "id": "session/id-token/acr-after-switch",
+      "title": "認証の時刻が設定の時刻より後の場合だけ、設定の値を acr にする",
+      "kind": "condition",
+      "host": "関数 acrOf",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "oidc-core/id-token/acr",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/id-token/acr"
+        }
+      ]
+    },
+    {
+      "id": "session/id-token/acr-unconfigured",
+      "title": "認証の水準を設定していなければ、acr を返さない",
+      "kind": "branch",
+      "host": "関数 acrOf",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/id-token/acr"
+        }
+      ]
+    },
+    {
       "id": "session/id-token/lifetime",
       "title": "ID Token の有効期間を1時間とする",
       "kind": "constant",
@@ -14510,6 +14920,20 @@
         {
           "kind": "decision",
           "id": "saniwa/model/digest-tables"
+        }
+      ]
+    },
+    {
+      "id": "session/model/acr-representatives",
+      "title": "認証の水準を表す値を代表値で検査する",
+      "kind": "typeAbstraction",
+      "host": "型の抽象 AcrValue",
+      "applied": false,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/model/oidc-representatives"
         }
       ]
     },
@@ -18968,6 +19392,57 @@
   ],
   "invariants": [
     {
+      "id": "session/invariant/acr-announced",
+      "name": "acrAnnounced",
+      "title": "交換で作る ID Token の acr は、メタデータの acr_values_supported に含まれ、その場合の claims_supported は acr を含む。認証の水準を設定していなければ、acr_values_supported は省き、claims_supported は acr を含まない",
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "oidc-core/id-token/acr",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "oidc-discovery/metadata/acr-values-supported",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "oidc-discovery/metadata/claims-supported",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/id-token/acr"
+        }
+      ],
+      "mutants": [
+        "hideAcrClaim",
+        "hideAcrValues"
+      ]
+    },
+    {
+      "id": "session/invariant/acr-matches-login",
+      "name": "acrMatchesLogin",
+      "title": "交換で作るすべての ID Token の acr は、認証の時刻が設定の時刻より後なら設定の値で、そうでなければ省く。認証の水準を設定していなければ省く",
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "oidc-core/id-token/acr",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/id-token/acr"
+        }
+      ],
+      "mutants": [
+        "acrForOldLogin",
+        "acrForSameSecond",
+        "omitAcr"
+      ]
+    },
+    {
       "id": "session/invariant/attacker-cookie-without-victim-login",
       "name": "attackerCookieNeverSignsInVictim",
       "title": "攻撃者が知っているどの Cookie も、被害者がログインしたセッションを指さない。攻撃者自身のアカウントでのログインは数えない",
@@ -21160,6 +21635,18 @@
       "summary": "認証の方式に none の無い文書を受け入れる"
     },
     {
+      "name": "acrForOldLogin",
+      "invariant": "acrMatchesLogin",
+      "invariantId": "session/invariant/acr-matches-login",
+      "summary": "認証の時刻にかかわらず、設定の値を acr にする"
+    },
+    {
+      "name": "acrForSameSecond",
+      "invariant": "acrMatchesLogin",
+      "invariantId": "session/invariant/acr-matches-login",
+      "summary": "認証の時刻が設定の時刻以後なら、設定の値を acr にする"
+    },
+    {
       "name": "allowCodeReuse",
       "invariant": "singleExchange",
       "invariantId": "session/invariant/single-exchange",
@@ -21344,6 +21831,18 @@
       "invariant": "authorizationResponseBound",
       "invariantId": "session/invariant/authorization-response",
       "summary": "アカウントの選択の画面に、選べるアカウントを渡さない"
+    },
+    {
+      "name": "hideAcrClaim",
+      "invariant": "acrAnnounced",
+      "invariantId": "session/invariant/acr-announced",
+      "summary": "メタデータの claims_supported に acr を載せない"
+    },
+    {
+      "name": "hideAcrValues",
+      "invariant": "acrAnnounced",
+      "invariantId": "session/invariant/acr-announced",
+      "summary": "メタデータで acr_values_supported を公開しない"
     },
     {
       "name": "hideClientHost",
@@ -21590,6 +22089,12 @@
       "invariant": "authorizationResponseBound",
       "invariantId": "session/invariant/authorization-response",
       "summary": "選択の画面に、id_token_hint と異なるアカウントも出す"
+    },
+    {
+      "name": "omitAcr",
+      "invariant": "acrMatchesLogin",
+      "invariantId": "session/invariant/acr-matches-login",
+      "summary": "ID Token に acr を含めない"
     },
     {
       "name": "omitIssuedRequestCookie",
@@ -22018,6 +22523,11 @@
       "reason": "選択を得られない場合のうち、利用者の取り消しだけを access_denied で失敗にする (cancelRequest)。prompt=select_account は prompt=none と併用できず、この併用は invalid_request で拒否する。取り消しで失敗することを確認する不変条件は無く、到達確認 (reachCancelled) で到達できることだけを確認する。"
     },
     {
+      "requirement": "oidc-core/server-mti/acr-values",
+      "lacks": "不変条件",
+      "reason": "モデルの認可リクエストは acr_values を持たない。OP は acr_values を読まないため、指定されてもエラーにならない。指定してもログインが成功することは、参考実装の HTTP のテストで確認する。"
+    },
+    {
       "requirement": "oidc-core/token-response/id-token",
       "lacks": "制約と不変条件",
       "reason": "ID Token の内容は交換の規則が必ず作り、トークンに持たせる。署名した文字列を id_token として応答に含めることは、HTTP の層の要求であるため、制約も不変条件も無い。外側の層は未実装で、DSL から設計し直すため、この要求は確認していない。"
@@ -22213,6 +22723,10 @@
       "reason": "登録の入力で認証の方法を省略した場合の既定値である。モデルの登録内容は認証の方法を必ず持ち、省略を表さない。"
     },
     {
+      "requirement": "oidc-core/id-token/acr-registered-meaning",
+      "reason": "OP は登録名を受け付けないため、登録名を別の意味で使うことは無い。組み込む側が IANA に登録済みの URI を設定する場合は、登録された意味を満たす責任が組み込む側にある。"
+    },
+    {
       "requirement": "oidc-core/redirect-uri/required",
       "reason": "RP が主体である。モデルの認可リクエストは redirect_uri を必ず持つ。"
     },
@@ -22299,6 +22813,14 @@
     {
       "requirement": "rfc9110/userinfo/sender-must-not-generate",
       "reason": "主体が送信者で、OP への要求ではない。OP は redirect_uri を受け取る側であり、登録と照合で userinfo を拒否する。この拒否は、userinfo を拒否する設計判断が扱う。"
+    },
+    {
+      "requirement": "rfc9470/acr-values/necessary",
+      "reason": "SHOULD で OP が主体だが、対象はアクセストークンで、saniwa のアクセストークンは acr を運ばない。エラーにすると、acr_values を希望として送る既存のクライアントのログインが失敗する。"
+    },
+    {
+      "requirement": "rfc9470/metadata/honor-signal",
+      "reason": "saniwa は RFC 9470 に対応していない。acr_values_supported の公開は、Discovery の任意の項目として行う。"
     },
     {
       "requirement": "rfc9700/cors/client-accessed-endpoints",

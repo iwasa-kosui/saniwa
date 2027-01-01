@@ -14,6 +14,8 @@ import { reachableOf } from "../implementation/reachable.ts";
 import { Layout } from "./layout.ts";
 import { comment, exported, goModule, goType, quote, reserved, unexported } from "./names.ts";
 import { emitStandard } from "./standard.ts";
+import { checkerOnly, constrained, singleUnit } from "../type-fields.ts";
+import type { TypeFieldUses } from "../type-fields.ts";
 
 export type GoError = { readonly target: string; readonly reason: string };
 
@@ -73,6 +75,17 @@ const comparisons: Readonly<Partial<Record<BinaryOp, string>>> = {
   gt: "Greater",
   ge: "GreaterOrEqual",
 };
+
+export const typeFields = {
+  id: {},
+  enum: { members: "used", failureReason: checkerOnly },
+  record: { fields: "used" },
+  sum: { variants: "used", failures: checkerOnly, failureReason: checkerOnly },
+  string: { ...constrained, secret: "used", charset: "used", minLength: "used", maxLength: "used", notBlank: "used", format: "used" },
+  bytes: { ...constrained, length: "used" },
+  uri: { ...constrained, schemes: "used" },
+  duration: { ...constrained, unit: singleUnit, min: "used", max: "used" },
+} as const satisfies TypeFieldUses;
 
 export const emitGo = (model: Module, options: GoOptions): Result<GoOutput, readonly GoError[]> => {
   const lowered = lowerActions(model, { ...options, deferMappings: true });

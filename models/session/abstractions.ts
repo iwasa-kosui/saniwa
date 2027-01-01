@@ -26,6 +26,7 @@ import { pkceS256, pkceVerifierFormat, rfc9700RedirectExact } from "./requiremen
 import { parsePrompt, s256Challenge } from "./rules.ts";
 import {
   AccessToken,
+  AcrValue,
   AddressMember,
   AddressText,
   AuthorizationCode,
@@ -344,7 +345,19 @@ export const promptTable = [
   ["prompt_upper", "LOGIN", undefined],
 ] as const;
 
+export const acrRepresentatives = [["acr_password", "https://op.example/acr/password"]] as const;
+
 export const typeAbstractions = [
+  abstractRepresentatives(
+    AcrValue,
+    acrRepresentatives,
+    ["認証の水準は1つの代表値だけを扱う。設定に値が無い場合は検査していない。"],
+    {
+      id: "session/model/acr-representatives",
+      title: "認証の水準を表す値を代表値で検査する",
+      basis: [byDecision(oidcRepresentatives)],
+    },
+  ),
   abstractRepresentatives(
     RedirectUri,
     redirectRepresentatives.map(([label, value]) => [label, value] as const),

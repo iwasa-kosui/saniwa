@@ -51,7 +51,7 @@ const directory = registered.value;
 type Settings = { readonly transportSecurity?: TransportSecurityInput; readonly openerPolicy?: OpenerPolicy };
 
 const configured = (transportSecurity: TransportSecurityInput, openerPolicy?: OpenerPolicy, at: string = issuer) =>
-  createProviderConfig(ServerUri.from(at), [client], transportSecurity, defaultLoginThrottle, defaultRequestCapacity, openerPolicy);
+  createProviderConfig(ServerUri.from(at), [client], transportSecurity, int(0), defaultLoginThrottle, defaultRequestCapacity, openerPolicy);
 
 const createProvider = ({ transportSecurity = TransportSecurity.NotSent, openerPolicy }: Settings = {}) => {
   const created = configured(transportSecurity, openerPolicy);

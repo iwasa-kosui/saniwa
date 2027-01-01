@@ -719,6 +719,7 @@ pub struct IdTokenClaims {
     pub issued_at: Int,
     pub auth_time: Int,
     pub nonce: Option<Nonce>,
+    pub acr: Option<AcrValue>,
 }
 
 /// session/scope-param/format: scope は1024文字以下の ASCII の文字列である。空文字列は、パラメーターが無いことを表す
@@ -975,6 +976,7 @@ pub struct ProviderMetadata {
     pub request_uri_parameter_supported: bool,
     pub authorization_response_iss_parameter_supported: bool,
     pub client_id_metadata_document_supported: bool,
+    pub acr_values_supported: Option<Set<AcrValue>>,
 }
 
 /// session/authorization-code/format: 認可コードは、256ビットの値を base64url で表した43文字である
@@ -1415,6 +1417,26 @@ pub struct RegistrationFindings {
     pub violations: Set<RegistrationRule>,
     pub warnings: Set<RegistrationRule>,
     pub unevaluated: Set<RegistrationRule>,
+}
+
+/// session/acr-value/format: 認証の水準を表す値は、スキームを持つ URI である
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct AcrValue(String);
+
+impl AcrValue {
+    pub fn parse(text: impl Into<String>) -> Result<Self, ParseError> {
+        check_uri("AcrValue", text.into(), None).map(Self)
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct AuthenticationContext {
+    pub value: AcrValue,
+    pub satisfied_by_logins_after: Int,
 }
 
 /// session/uri-parts/path-segment: パスを区切った要素は ASCII の文字列である
@@ -2099,6 +2121,8 @@ pub struct Config {
     pub issuer: ServerUri,
     /// session/id-token/lifetime: ID Token の有効期間を1時間とする
     pub id_token_lifetime: Duration,
+    /// session/config/authentication-context: 設定の時刻より後のすべてのログインが満たす認証の水準を、配備ごとに1つまで決める
+    pub authentication_context: Option<AuthenticationContext>,
     /// session/registration/clients: クライアントごとに application_type、登録済みの redirect_uri、認証の方法、要求できる scope を固定する
     pub registered_clients: Map<ClientId, ClientRegistration>,
     /// session/config/endpoints-value: エンドポイントの URL を、配備ごとに決める
@@ -2119,6 +2143,10 @@ impl Config {
             request_cookie_limit: Int::new(2),
             issuer: literal(ServerUri::parse("https://op.example")),
             id_token_lifetime: literal(Duration::parse(3_600)),
+            authentication_context: Some(AuthenticationContext {
+                value: literal(AcrValue::parse("https://op.example/acr/password")),
+                satisfied_by_logins_after: Int::new(1),
+            }),
             registered_clients: literal(Map::parse([
                 (
                     literal(ClientId::parse("c1")),
@@ -2623,6 +2651,21 @@ impl<E: Externs> Rules<E> {
         }
     }
 
+    /// 認証の時刻から、ID Token の acr を決める。設定の時刻より後の認証にだけ、設定の値を返す
+    #[doc(alias = "acrOf")]
+    pub fn acr_of(&self, auth_time: Int) -> Option<AcrValue> {
+        match &self.config.authentication_context {
+            Some(context) => {
+                // session/id-token/acr-after-switch: 認証の時刻が設定の時刻より後の場合だけ、設定の値を acr にする
+                if auth_time > context.satisfied_by_logins_after { Some(context.value.clone()) } else { None }
+            }
+            None => {
+                // session/id-token/acr-unconfigured: 認証の水準を設定していなければ、acr を返さない
+                None
+            }
+        }
+    }
+
     /// 交換するコードと現在時刻から、ID Token の内容を作る
     #[doc(alias = "idTokenClaimsOf")]
     pub fn id_token_claims_of(&self, code: &Code, now: Int) -> IdTokenClaims {
@@ -2634,6 +2677,7 @@ impl<E: Externs> Rules<E> {
             issued_at: now,
             auth_time: code.auth_time,
             nonce: self.nonce_claim_of(code),
+            acr: self.acr_of(code.auth_time),
         }
     }
 
@@ -4780,6 +4824,11 @@ impl<E: Externs> Rules<E> {
                 EMAIL_CLAIMS.clone(),
                 ADDRESS_CLAIMS.clone(),
                 PHONE_CLAIMS.clone(),
+                // session/discovery/acr-claim: 認証の水準を設定した場合だけ、claims_supported に acr を加える
+                match &self.config.authentication_context {
+                    Some(_) => Set::from([literal(ClaimName::parse("acr"))]),
+                    None => Set::new(),
+                },
             ]),
             response_types_supported: SUPPORTED_RESPONSE_TYPES.clone(),
             response_modes_supported: Set::from([literal(MetadataValue::parse("query"))]),
@@ -4803,6 +4852,11 @@ impl<E: Externs> Rules<E> {
             request_uri_parameter_supported: *REQUEST_OBJECT_SUPPORTED,
             authorization_response_iss_parameter_supported: *ISS_IN_RESPONSE_SUPPORTED,
             client_id_metadata_document_supported: self.client_documents_enabled(),
+            // session/discovery/acr-values: 認証の水準を設定した場合だけ、その値を acr_values_supported で公開する
+            acr_values_supported: match &self.config.authentication_context {
+                Some(context) => Some(Set::from([context.value.clone()])),
+                None => None,
+            },
         }
     }
 

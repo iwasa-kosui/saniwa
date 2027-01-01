@@ -40,6 +40,7 @@ describe("署名の鍵の読み込み", () => {
       issuedAt: now,
       authTime: now,
       nonce: some(Nonce.from("nonce")),
+      acr: none(),
     }));
 
     expect(key.readIdTokenHint(token, issuer)).toEqual({ kind: "Ok", value: "subject" });
@@ -217,6 +218,7 @@ const hintFor = (subject: AccountId) => {
     issuedAt: now,
     authTime: now,
     nonce: none<Nonce>(),
+    acr: none(),
   }));
 };
 

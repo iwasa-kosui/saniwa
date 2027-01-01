@@ -89,7 +89,7 @@ export const composeOpenIdProvider = async (
   }: OpenIdProviderDependencies,
 ): Promise<Result<OpenIdProvider, OpenIdProviderFailure>> => {
   if (!haveDistinctIds(clients)) return err("ClientIdentifierTaken");
-  const config = createProviderConfig(issuer, clients, transportSecurity, loginThrottle, requestCapacity, openerPolicy);
+  const config = createProviderConfig(issuer, clients, transportSecurity, int(clock() - 1), loginThrottle, requestCapacity, openerPolicy);
   if (config.kind === "Err") return config;
   const issue = createIssuance(random);
   let directory = AccountDirectory.empty();

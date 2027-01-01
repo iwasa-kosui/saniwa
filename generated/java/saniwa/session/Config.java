@@ -17,6 +17,7 @@ import saniwa.runtime.ValueSet;
  * @param requestCookieLimit session/request/cookie-limit: 1つのブラウザに残すリクエストの Cookie の本数の上限を、2本とする
  * @param issuer session/config/issuer-value: 発行者の識別子を、配備ごとに1つ決める
  * @param idTokenLifetime session/id-token/lifetime: ID Token の有効期間を1時間とする
+ * @param authenticationContext session/config/authentication-context: 設定の時刻より後のすべてのログインが満たす認証の水準を、配備ごとに1つまで決める
  * @param registeredClients session/registration/clients: クライアントごとに application_type、登録済みの redirect_uri、認証の方法、要求できる scope を固定する
  * @param endpoints session/config/endpoints-value: エンドポイントの URL を、配備ごとに決める
  * @param clientIdMetadataDocuments session/config/client-id-metadata-documents: クライアントのメタデータ文書による登録を使うかを、配備ごとに決める
@@ -29,6 +30,7 @@ public record Config(
   long requestCookieLimit,
   ServerUri issuer,
   Duration idTokenLifetime,
+  Option<AuthenticationContext> authenticationContext,
   ValueMap<ClientId, ClientRegistration> registeredClients,
   Endpoints endpoints,
   ClientIdMetadataDocuments clientIdMetadataDocuments,
@@ -41,6 +43,7 @@ public record Config(
     Ints.requireSafe(requestCookieLimit, "requestCookieLimit");
     Objects.requireNonNull(issuer, "issuer");
     Objects.requireNonNull(idTokenLifetime, "idTokenLifetime");
+    Objects.requireNonNull(authenticationContext, "authenticationContext");
     Objects.requireNonNull(registeredClients, "registeredClients");
     Objects.requireNonNull(endpoints, "endpoints");
     Objects.requireNonNull(clientIdMetadataDocuments, "clientIdMetadataDocuments");
@@ -56,6 +59,7 @@ public record Config(
       2L,
       ServerUri.of("https://op.example"),
       Duration.of(3600L),
+      Option.some(new AuthenticationContext(AcrValue.of("https://op.example/acr/password"), 1L)),
       ValueMap.ofEntries(
         Map.entry(
           ClientId.of("c1"),

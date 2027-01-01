@@ -300,6 +300,7 @@ describe("制約つきの型", () => {
     expect(accepted("Duration", [-1, 0, 86400, 86401, Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER + 1])).toEqual([false, true, true, true, true, false]);
     expect(accepted("Digest", [31, 32, 33].map((n) => new Uint8Array(n)))).toEqual([false, true, false]);
     expect(accepted("ClientId", ["", "c1", "あ"])).toEqual([false, true, true]);
+    expect(accepted("AcrValue", ["https://op.example/acr/password", "https://op.example/acr#password", "password", "0", ""])).toEqual([true, true, false, false, false]);
   });
 });
 

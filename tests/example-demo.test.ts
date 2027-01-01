@@ -225,6 +225,7 @@ describe("クライアントアプリの検証", () => {
         issuedAt: now,
         authTime: now,
         nonce: some(Nonce.from(nonces[0])),
+        acr: none(),
         ...changed,
       })),
     }))(send)));

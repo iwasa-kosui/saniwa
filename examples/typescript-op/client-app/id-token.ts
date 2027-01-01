@@ -2,7 +2,7 @@ import { createPublicKey } from "node:crypto";
 import type { KeyObject } from "node:crypto";
 import { err, Int, none, ok, seconds, some, sub } from "../../../generated/typescript/runtime.ts";
 import type { Option, Result } from "../../../generated/typescript/runtime.ts";
-import { AccountId, ClientId, IdTokenClaims, Nonce, ServerUri } from "../../../generated/typescript/session.ts";
+import { AccountId, AcrValue, ClientId, IdTokenClaims, Nonce, ServerUri } from "../../../generated/typescript/session.ts";
 import { membersOf } from "../host/json.ts";
 import type { JsonMembers } from "../host/json.ts";
 import { algorithm, readSignedJwt } from "../host/jwt.ts";
@@ -44,9 +44,11 @@ const claimsOf = (members: JsonMembers): Option<IdTokenClaims> => {
   const issuedAt = Int.parse(members.get("iat"));
   const authTime = Int.parse(members.get("auth_time"));
   const nonce = Nonce.parse(members.get("nonce"));
+  const acr = AcrValue.parse(members.get("acr"));
   if (issuer.kind === "Err" || subject.kind === "Err" || audience.kind === "Err") return none();
   if (expiresAt.kind === "Err" || issuedAt.kind === "Err" || authTime.kind === "Err") return none();
   if (nonce.kind === "Err" && members.has("nonce")) return none();
+  if (acr.kind === "Err" && members.has("acr")) return none();
   return some(IdTokenClaims.of({
     issuer: issuer.value,
     subject: subject.value,
@@ -55,6 +57,7 @@ const claimsOf = (members: JsonMembers): Option<IdTokenClaims> => {
     issuedAt: issuedAt.value,
     authTime: authTime.value,
     nonce: nonce.kind === "Ok" ? some(nonce.value) : none(),
+    acr: acr.kind === "Ok" ? some(acr.value) : none(),
   }));
 };
 

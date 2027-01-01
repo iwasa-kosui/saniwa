@@ -17,14 +17,15 @@ import {
   setOf,
   unitT,
   applies,
+  stricter,
 } from "../../src/dsl/core.ts";
-import { claimValueBounds, clientSecretBounds, durationRange, grantedScope, parameterBounds, promptBounds, serverUris, uriParts,
+import { acrDecision, claimValueBounds, clientSecretBounds, durationRange, grantedScope, parameterBounds, promptBounds, serverUris, uriParts,
   metadataByRule,
   responseAsData,
   storedDigests,
   unguessableSecrets,
 } from "./decisions.ts";
-import { pkceS256, pkceVerifierFormat, rfc6749RedirectAbsolute,
+import { coreIdTokenAcrRegisteredName, pkceS256, pkceVerifierFormat, rfc6749RedirectAbsolute,
   rfcCredentialGuessing,
   rfcErrorCodes,
   rfcPasswordBruteForce,
@@ -219,6 +220,17 @@ export const ServerUri = defineUri("ServerUri", {
     title: "発行者の識別子とエンドポイントは、絶対 URI として解釈できる文字列である",
     basis: [byDecision(serverUris)],
   },
+});
+export const AcrValue = defineUri("AcrValue", {
+  constraint: {
+    id: "session/acr-value/format",
+    title: "認証の水準を表す値は、スキームを持つ URI である",
+    basis: [stricter(coreIdTokenAcrRegisteredName, "登録名を受け付けず、スキームを持つ URI だけを受け付ける。"), byDecision(acrDecision)],
+  },
+});
+export const AuthenticationContext = defineRecord("AuthenticationContext", {
+  value: AcrValue,
+  satisfiedByLoginsAfter: intT,
 });
 export const AsciiBytes = defineBytes("AsciiBytes", {});
 export const Digest = defineBytes("Digest", {
@@ -510,6 +522,7 @@ export const IdTokenClaims = defineRecord("IdTokenClaims", {
   issuedAt: intT,
   authTime: intT,
   nonce: optionOf(Nonce),
+  acr: optionOf(AcrValue),
 });
 
 export const Token = defineRecord("Token", {
@@ -747,6 +760,7 @@ export const ProviderMetadata = defineRecord("ProviderMetadata", {
   requestUriParameterSupported: boolT,
   authorizationResponseIssParameterSupported: boolT,
   clientIdMetadataDocumentSupported: boolT,
+  acrValuesSupported: optionOf(setOf(AcrValue)),
 });
 
 export const allTypes = [
@@ -765,6 +779,8 @@ export const allTypes = [
   DisplayText, EmailAddress, PhoneNumber, Birthdate, TimeZoneName, LanguageTag, AddressText, AddressMember, WebUri, ClaimValue, AccountEmail, AccountPhone, PostalAddress, AccountClaims,
   UserInfo, UserInfoError, UserInfoErrorResponse, BearerErrorResponse, ClientLogin,
   ...registrationKit.types,
+  AcrValue,
+  AuthenticationContext,
   PathSegment, DocumentCredential, DocumentAuthMethod, DocumentGrantType, DocumentResponseType, ClientDocument, DocumentResponse, DocumentFailure,
   ClientIdMetadataDocuments, ClientPresentation,
 ] as const;

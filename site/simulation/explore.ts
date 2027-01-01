@@ -50,6 +50,7 @@ const rules = create(standardExterns, {
   requestCookieLimit: int(10),
   issuer,
   idTokenLifetime: Duration.from(3600),
+  authenticationContext: none(),
   registeredClients: ValueMap.of(
     [publicClient, registrationOf(ClientAuthentication.NoAuthentication)],
     [otherClient, registrationOf(ClientAuthentication.SecretBasic(standardExterns.digestClientSecret(otherSecret)))],

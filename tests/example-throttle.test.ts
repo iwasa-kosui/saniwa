@@ -169,7 +169,7 @@ describe("試行の記録", () => {
   const sweptAt = (current: Saved, now: number) => discardedAt(current, policy, int(now));
 
   it("既定値は、組が15分で5回、送信元が15分で30回、ユーザー名が1時間で100回、新規登録が1時間で10回、認可リクエストが10分で300回である", () => {
-    const configured = createProviderConfig(ServerUri.from(issuer), [], TransportSecurity.NotSent);
+    const configured = createProviderConfig(ServerUri.from(issuer), [], TransportSecurity.NotSent, int(0));
     expect(configured.kind === "Ok" ? configured.value.loginThrottle : configured).toEqual({
       usernameAndSource: { limit: 5, window: 900 },
       source: { limit: 30, window: 900 },
@@ -461,7 +461,7 @@ describe("乱数で作った操作の列", () => {
 });
 
 describe("試行の記録の保存先", () => {
-  const configured = createProviderConfig(ServerUri.from(issuer), [], TransportSecurity.NotSent);
+  const configured = createProviderConfig(ServerUri.from(issuer), [], TransportSecurity.NotSent, int(0));
   if (configured.kind === "Err") throw new Error(configured.value);
   const policy = configured.value.loginThrottle;
   const start = 1_800_000_000;
@@ -674,7 +674,7 @@ describe("試行回数の制限の設定", () => {
 
   it.each(invalid)("不正な値は失敗を返す: %s", async (_label, overrides) => {
     const failure = { kind: "Err", value: "InvalidLoginThrottle" };
-    expect(createProviderConfig(ServerUri.from(issuer), [], TransportSecurity.NotSent, settings(overrides))).toEqual(failure);
+    expect(createProviderConfig(ServerUri.from(issuer), [], TransportSecurity.NotSent, int(0), settings(overrides))).toEqual(failure);
     expect(await createOpenIdProvider({
       issuer: ServerUri.from(issuer), users: [], clients: [], signingKey: await generateSigningKey(), openStore: createMemoryStore,
       openThrottleStore: createMemoryThrottleStore,
@@ -688,7 +688,7 @@ describe("試行回数の制限の設定", () => {
   ])("境界の回数と期間を受け付ける: %s", (_label, attempts, windowSeconds) => {
     const boundary = { attempts, windowSeconds };
     const accepted = { usernameAndSource: boundary, source: boundary, username: boundary, registration: boundary, authorization: boundary };
-    expect(createProviderConfig(ServerUri.from(issuer), [], TransportSecurity.NotSent, accepted).kind).toBe("Ok");
+    expect(createProviderConfig(ServerUri.from(issuer), [], TransportSecurity.NotSent, int(0), accepted).kind).toBe("Ok");
   });
 });
 
