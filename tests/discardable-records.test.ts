@@ -1,4 +1,7 @@
 import { describe, expect, it } from "vitest";
+import * as runtime from "../generated/typescript/runtime.ts";
+import * as session from "../generated/typescript/session.ts";
+import { standardExterns } from "../generated/typescript/standard.ts";
 import { digestOf } from "../generated/typescript/std.ts";
 import { sessionModule } from "../models/session/index.ts";
 import { implementationOptions } from "../src/cli/options.ts";
@@ -101,22 +104,31 @@ describe("消してよいアクセストークン", () => {
 describe("消してよい認可コード", () => {
   const unused = codeIn(tag("Issued"));
   const used = codeIn(tag("Used", tokenId));
+  const withToken = (token: Value): Value => map([tokenId, token]);
 
   it("未使用のコードは、期限の前は消さず、期限から消してよい", () => {
-    expect([0, 99, 100, 101].map((now) => evaluate("codeDiscardable", unused, none, now))).toEqual([false, false, true, true]);
+    expect([0, 99, 100, 101].map((now) => evaluate("codeDiscardable", unused, map(), now))).toEqual([false, false, true, true]);
   });
 
   it.each([["有効", active], ["失効済み", revoked]])("使用済みのコードは、%s のトークンがコードの期限より長く残る間は消さず、トークンの期限から消してよい", (_label, state) => {
-    const judged = [0, 99, 100, 101, 159, 160, 161].map((now) => evaluate("codeDiscardable", used, some(tokenIn(state, 160)), now));
+    const judged = [0, 99, 100, 101, 159, 160, 161].map((now) => evaluate("codeDiscardable", used, withToken(tokenIn(state, 160)), now));
     expect(judged).toEqual([false, false, false, false, false, true, true]);
   });
 
   it("使用済みのコードは、トークンがコードの期限より先に期限を過ぎれば、コードの期限を待たずに消してよい", () => {
-    expect([49, 50].map((now) => evaluate("codeDiscardable", used, some(tokenIn(active, 50)), now))).toEqual([false, true]);
+    expect([49, 50].map((now) => evaluate("codeDiscardable", used, withToken(tokenIn(active, 50)), now))).toEqual([false, true]);
   });
 
   it("使用済みのコードは、発行したトークンの記録が無ければ、期限によらず消してよい", () => {
-    expect([0, 100].map((now) => evaluate("codeDiscardable", used, none, now))).toEqual([true, true]);
+    expect([0, 100].map((now) => evaluate("codeDiscardable", used, map(), now))).toEqual([true, true]);
+  });
+
+  it("使用済みのコードは、別のコードのトークンの期限では判定しない", () => {
+    const other = (expiresAt: number): readonly [Value, Value] => [digestOf("token-9".padEnd(43, "x")), tokenIn(active, expiresAt)];
+    const judge = (tokens: Value) => evaluate("codeDiscardable", used, tokens, 120);
+    expect(judge(map(other(160)))).toBe(true);
+    expect(judge(map(other(50), [tokenId, tokenIn(active, 160)]))).toBe(false);
+    expect(judge(map(other(160), [tokenId, tokenIn(active, 50)]))).toBe(true);
   });
 
   it("使用済みのコードをコードの期限だけで消す誤りは、トークンがコードの期限より長く残る場合に検出できる", () => {
@@ -126,8 +138,52 @@ describe("消してよい認可コード", () => {
         ? { ...e, branches: e.branches.map((b) => (b.variant === "Used" ? { ...unusedBranch, variant: b.variant } : b)) }
         : e;
     });
-    const judge = (m: Module, expiresAt: number, now: number) => evaluateIn(m, "codeDiscardable", used, some(tokenIn(active, expiresAt)), now);
+    const judge = (m: Module, expiresAt: number, now: number) => evaluateIn(m, "codeDiscardable", used, withToken(tokenIn(active, expiresAt)), now);
     expect([judge(mistaken, 160, 100), judge(model, 160, 100)]).toEqual([true, false]);
+  });
+});
+
+describe("一部だけを読み込んだトークンの記録", () => {
+  const rules = session.create(standardExterns, session.modelConfig);
+  const claims = session.IdTokenClaims.of({
+    issuer: session.ServerUri.from("https://op.example"), subject: session.AccountId.from("a1"), audience: session.ClientId.from("c1"),
+    expiresAt: runtime.int(200), issuedAt: runtime.int(0), authTime: runtime.int(0), nonce: runtime.none(),
+  });
+  const code = (state: session.CodeState) =>
+    session.Code.of({
+      account: session.AccountId.from("a1"), client: session.ClientId.from("c1"), redirectUri: session.RedirectUri.from(uri), codeChallenge: runtime.none(), nonce: runtime.none(),
+      scopes: runtime.ValueSet.of(session.ScopeToken.from("openid")), authTime: runtime.int(0), expiresAt: runtime.int(100), state,
+    });
+  const token = (expiresAt: number) =>
+    session.Token.of({
+      code: session.CodeId.from("k1"), account: session.AccountId.from("a1"), client: session.ClientId.from("c1"), scopes: runtime.ValueSet.of(session.ScopeToken.from("openid")),
+      expiresAt: runtime.int(expiresAt), idToken: claims, state: session.TokenState.Active,
+    });
+  const [issued, other] = [session.TokenId.from("t1"), session.TokenId.from("t9")];
+  const used = code(session.CodeState.Used(issued));
+  const judge = (tokens: runtime.ValueMap<session.TokenId, session.Token>, judged = used) => rules.codeDiscardable(judged, tokens, runtime.int(120));
+  const loaded = (present: readonly (readonly [session.TokenId, session.Token])[], absent: readonly session.TokenId[] = []) =>
+    runtime.ValueMap.partial("tokens", present, absent);
+
+  it("使用済みのコードから発行したトークンを読み込んでいなければ、消してよいとは答えずに失敗する", () => {
+    for (const tokens of [loaded([]), loaded([[other, token(50)]]), loaded([[other, token(160)]], [session.TokenId.from("t8")])]) {
+      let missing: unknown;
+      try {
+        judge(tokens);
+      } catch (e) {
+        missing = e;
+      }
+      if (!(missing instanceof runtime.NotLoaded)) throw new Error("読み込んでいないトークンを参照したのに、失敗しません");
+      expect([missing.table, missing.key]).toEqual(["tokens", { value: issued }]);
+    }
+  });
+
+  it("発行したトークンだけを読み込むか、無いことを確認していれば、判定できる", () => {
+    expect([judge(loaded([[issued, token(160)]])), judge(loaded([[issued, token(120)]])), judge(loaded([], [issued]))]).toEqual([false, true, true]);
+  });
+
+  it("未使用のコードの判定では、トークンの記録を参照しない", () => {
+    expect(judge(loaded([]), code(session.CodeState.Issued))).toBe(true);
   });
 });
 
@@ -140,7 +196,7 @@ describe("認可コードの記録を消した後の交換", () => {
   };
   const at = (state: Value, clock: number, codes: Value = fieldOf(state, "codes")): Value => stateWith(codes, fieldOf(state, "tokens"), clock);
   const judged = (m: Module, state: Value, now: number): Value =>
-    evaluateIn(m, "codeDiscardable", entryOf(fieldOf(state, "codes"), codeId), some(entryOf(fieldOf(state, "tokens"), tokenId)), now);
+    evaluateIn(m, "codeDiscardable", entryOf(fieldOf(state, "codes"), codeId), fieldOf(state, "tokens"), now);
   const errorOf = (outcome: Value): string => {
     const { tag: kind, payload } = outcomeOf(outcome);
     const failure = kind === "NotApplicable" ? none : some(kind === "AppliedWithError" ? fieldOf(payload, "error") : payload);

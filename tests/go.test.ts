@@ -16,6 +16,7 @@ import type { Expr, FnDef, Module, TypeDecl } from "../src/ir/ir.ts";
 import { Ident, TypeName, VariantName } from "../src/ir/name.ts";
 import type { Result } from "../src/result.ts";
 import { buildHarness, constRequest, externRequest, harnessSource, parseRequest, runTool } from "./support/go.ts";
+import { clientDocumentScenario, clientIdentifierVectors } from "./support/client-document-scenario.ts";
 import { maxAgeBoundary } from "./support/max-age-boundary.ts";
 import { responseScenarioOf } from "./support/response-scenario.ts";
 import { scenarioOf } from "./support/scenario.ts";
@@ -64,7 +65,7 @@ const vectorCases: readonly Case[] = vectors.vectors
     { fn: "parseRedirectUri", args: [input] },
     ...["Web", "Native"].map((tag): Case => ({ fn: "redirectUriFindings", args: [{ kind: "variant", tag }, input] })),
   ]);
-const cases: readonly Case[] = [...casesOf(model, functions, samples), ...scenarioOf(model), ...vectorCases];
+const cases: readonly Case[] = [...casesOf(model, functions, samples), ...scenarioOf(model), ...clientDocumentScenario, ...clientIdentifierVectors, ...vectorCases];
 const casesByFunction = new Map(functions.map((name) => [name, cases.filter((c) => c.fn === name)]));
 
 const root = path.join(checkOutDir, `go-${process.pid}`);
@@ -81,6 +82,13 @@ beforeAll(() => {
   for (const name of functions) results.set(name, all.filter((_, i) => cases[i]?.fn === name));
 }, 300_000);
 afterAll(() => fs.rmSync(root, { recursive: true, force: true }));
+
+describe("client_id の URL の判定と、文書の検証", () => {
+  it("境界の入力で、定めた結果を返す", () => {
+    const answered = ask(harness, clientDocumentScenario);
+    expect(clientDocumentScenario.map((s, i) => [s.label, answered[i]])).toEqual(clientDocumentScenario.map((s) => [s.label, s.expected]));
+  });
+});
 
 describe("86400秒を超える max_age", () => {
   it("認証からの経過時間が max_age を超えたときだけ、認証を求める", () => {

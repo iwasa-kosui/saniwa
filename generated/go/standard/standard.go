@@ -105,3 +105,29 @@ func (Externs) DigestRequest(text session.RequestSecret) session.RequestBindingI
 func (Externs) DigestClientSecret(text session.ClientSecret) session.SecretDigest {
 	return value.Must(session.ParseSecretDigest(std.Digest(text.Reveal())))
 }
+
+// InterpretClientIdentifier: client_id を URL として部品に分ける。契約は redirect_uri の解釈と同じである
+func (Externs) InterpretClientIdentifier(client session.ClientId) value.Result[session.UriParts, session.UriError] {
+	parts, failure, ok := std.ParseURI(client.String()).Get()
+	if !ok {
+		return value.Err[session.UriParts](value.Must(session.ParseUriError(string(failure))))
+	}
+	return value.Ok[session.UriError](session.UriParts{
+		Scheme:       value.Must(session.ParseUriScheme(parts.Scheme)),
+		HasAuthority: parts.HasAuthority,
+		Userinfo: value.MapOption(parts.Userinfo, func(item string) session.UriUserinfo {
+			return value.Must(session.ParseUriUserinfo(item))
+		}),
+		Host: value.Must(session.ParseUriHost(parts.Host)),
+		Port: value.MapOption(parts.Port, func(item string) session.UriPort {
+			return value.Must(session.ParseUriPort(item))
+		}),
+		Path: value.Must(session.ParseUriPath(parts.Path)),
+		Query: value.MapOption(parts.Query, func(item string) session.UriQuery {
+			return value.Must(session.ParseUriQuery(item))
+		}),
+		Fragment: value.MapOption(parts.Fragment, func(item string) session.UriFragment {
+			return value.Must(session.ParseUriFragment(item))
+		}),
+	})
+}

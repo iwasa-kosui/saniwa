@@ -38,12 +38,16 @@ import saniwa.session.ClientCredentials;
 import saniwa.session.ClientId;
 import saniwa.session.ClientRegistration;
 import saniwa.session.ClientSecret;
+import saniwa.session.Code;
 import saniwa.session.CodeChallenge;
+import saniwa.session.CodeId;
+import saniwa.session.CodeState;
 import saniwa.session.CodeVerifier;
 import saniwa.session.Config;
 import saniwa.session.Consent;
 import saniwa.session.Duration;
 import saniwa.session.Externs;
+import saniwa.session.IdTokenClaims;
 import saniwa.session.OpSettings;
 import saniwa.session.PkceRequirement;
 import saniwa.session.RedirectUri;
@@ -52,6 +56,9 @@ import saniwa.session.ScopeToken;
 import saniwa.session.SessionProvider;
 import saniwa.session.SessionState;
 import saniwa.session.StandardExterns;
+import saniwa.session.Token;
+import saniwa.session.TokenId;
+import saniwa.session.TokenState;
 import saniwa.std.StandardFunctions;
 
 /**
@@ -326,6 +333,7 @@ public final class Harness {
       checks.secrets();
       checks.standard();
       checks.partial();
+      checks.unloadedToken();
       return checks.failures;
     }
 
@@ -574,6 +582,43 @@ public final class Harness {
       unloaded.put("Map.size", () -> map.size());
       unloaded.put("Map.asMap", () -> map.asMap());
       unloaded.forEach((name, action) -> rejects("読み込めない要素を、無いと答えない: " + name, NotLoadedException.class, action));
+    }
+
+    /** 保存先のトークン。読み込めない記録は、無いと答えずに失敗する。 */
+    private record StoredTokens(Map<TokenId, Token> loaded, Set<TokenId> absent) implements EntrySource<TokenId, Token> {
+      @Override
+      public Option<Token> find(TokenId key) {
+        if (loaded.containsKey(key)) return Option.some(loaded.get(key));
+        if (absent.contains(key)) return Option.none();
+        throw new NotLoadedException("tokens");
+      }
+
+      @Override
+      public Map<TokenId, Token> findAll() {
+        throw new NotLoadedException("tokens");
+      }
+    }
+
+    private static Token tokenUntil(long expiresAt) {
+      ServerUri issuer = ServerUri.of("https://op.example");
+      IdTokenClaims claims = new IdTokenClaims(issuer, AccountId.of("a1"), ClientId.of("c1"), 200, 0, 0, Option.none());
+      return new Token(CodeId.of("k1"), AccountId.of("a1"), ClientId.of("c1"), ValueSet.of(ScopeToken.of("openid")), expiresAt, claims, new TokenState.Active());
+    }
+
+    private void unloadedToken() {
+      SessionProvider provider = new SessionProvider(new StandardExterns(), Config.forModelChecking());
+      TokenId issued = TokenId.of("t1");
+      TokenId other = TokenId.of("t9");
+      Code used = new Code(
+          AccountId.of("a1"), ClientId.of("c1"), RedirectUri.of("https://client.example/callback"), Option.none(), Option.none(), ValueSet.of(ScopeToken.of("openid")), 0, 100,
+          new CodeState.Used(issued));
+      for (Map<TokenId, Token> loaded : List.of(Map.<TokenId, Token>of(), Map.of(other, tokenUntil(50)))) {
+        ValueMap<TokenId, Token> tokens = ValueMap.lazy(new StoredTokens(loaded, Set.of()));
+        rejects("読み込めないトークンのコードを、消してよいと答えない", NotLoadedException.class, () -> provider.codeDiscardable(used, tokens, 120));
+      }
+      check("読み込んだトークンが有効なら、コードを残す", !provider.codeDiscardable(used, ValueMap.lazy(new StoredTokens(Map.of(issued, tokenUntil(160)), Set.of())), 120));
+      check("読み込んだトークンが期限切れなら、コードを消してよい", provider.codeDiscardable(used, ValueMap.lazy(new StoredTokens(Map.of(issued, tokenUntil(120)), Set.of())), 120));
+      check("トークンが無いと確認したら、コードを消してよい", provider.codeDiscardable(used, ValueMap.lazy(new StoredTokens(Map.of(other, tokenUntil(160)), Set.of(issued))), 120));
     }
 
     private void secrets() {

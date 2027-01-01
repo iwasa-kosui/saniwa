@@ -64,7 +64,9 @@ export const bearer = constant("bearer", HeaderValue, HeaderValue.lit("Bearer"),
   title: "アクセストークンの種類を Bearer とする",
   basis: [applies(rq.coreTokenTypeBearer)],
 });
-export const supportedGrantTypes = constant("supportedGrantTypes", setOf(GrantTypeParam), setLit(GrantTypeParam, GrantTypeParam.lit("authorization_code")), {
+export const supportedGrantTypeNames = ["authorization_code"] as const;
+
+export const supportedGrantTypes = constant("supportedGrantTypes", setOf(GrantTypeParam), setLit(GrantTypeParam, ...supportedGrantTypeNames.map((v) => GrantTypeParam.lit(v))), {
   id: "session/support/grant-types",
   title: "対応する grant_type を authorization_code だけとする",
   basis: [applies(rq.rfcUnsupportedGrantType), byDecision(dec.metadataByRule)],
@@ -255,7 +257,7 @@ export const readDestination = fn2(
         id: "session/destination/unreadable-client",
         title: "client_id を1つの値として読み取れなければ、UnknownClient の画面にする",
         basis: [
-          partial(rq.rfcRedirectErrorNoRedirect, "client_id が欠落するか、形式が不正な場合だけを扱う。登録の有無は checkDestination が扱う。"),
+          partial(rq.rfcRedirectErrorNoRedirect, "client_id が欠落するか、形式が不正な場合だけを扱う。登録の有無は registrationOf が扱う。"),
           partial(rq.rfcParameterOnce, "client_id の重複だけを扱う。"),
           partial(rq.rfcParameterEmpty, "値の無い client_id を除いた結果が None である場合だけを扱う。値の無いパラメーターを除くのは外側の層である。"),
           byDecision(dec.errorPageStatus),

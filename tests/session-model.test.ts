@@ -75,6 +75,7 @@ describe("具体定義の保持", () => {
       ["digestBrowser", "std.digest"],
       ["digestRequest", "std.digest"],
       ["digestClientSecret", "std.digest"],
+      ["interpretClientIdentifier", "std.uri.parse"],
     ]);
   });
 

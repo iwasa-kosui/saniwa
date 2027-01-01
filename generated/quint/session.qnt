@@ -112,6 +112,13 @@ module session {
   type ClientLogin = { session: RequestId, code: CodeId, account: AccountId }
   type RegistrationRule = | RegistrationRule_RedirectUrisPresent | RegistrationRule_NativePublicClient | RegistrationRule_UriInterpretable | RegistrationRule_NoFragment | RegistrationRule_NoUserinfo | RegistrationRule_WebNoHttp | RegistrationRule_WebNoCustomScheme | RegistrationRule_NativeHttpLoopbackOnly | RegistrationRule_NativeSchemeHasPeriod | RegistrationRule_NativeLocalhostWarned
   type RegistrationFindings = { violations: Set[RegistrationRule], warnings: Set[RegistrationRule], unevaluated: Set[RegistrationRule] }
+  type DocumentCredential = | DocumentCredential_ClientSecret | DocumentCredential_ClientSecretExpiresAt | DocumentCredential_PrivateKey | DocumentCredential_Jwks | DocumentCredential_JwksUri
+  type DocumentAuthMethod = str
+  type DocumentGrantType = str
+  type DocumentResponseType = str
+  type ClientDocument = { clientId: Option_ClientId, redirectUris: Set[RedirectUri], applicationType: Option_ApplicationType, authMethods: Option_Set_DocumentAuthMethod, authMethod: Option_DocumentAuthMethod, grantTypes: Option_Set_DocumentGrantType, responseTypes: Option_Set_DocumentResponseType, credentials: Set[DocumentCredential] }
+  type DocumentResponse = { status: int, document: Option_ClientDocument }
+  type DocumentFailure = | DocumentFailure_InvalidClientIdentifier | DocumentFailure_UnexpectedStatus | DocumentFailure_UnreadableDocument | DocumentFailure_ClientIdMismatch | DocumentFailure_SharedSecretIncluded | DocumentFailure_PrivateKeyIncluded | DocumentFailure_BothKeySourcesIncluded | DocumentFailure_SharedSecretMethod | DocumentFailure_MethodNotListed | DocumentFailure_NoSupportedMethod | DocumentFailure_NoSupportedGrantType | DocumentFailure_NoSupportedResponseType | DocumentFailure_RegistrationRejected(Set[RegistrationRule])
   type TabId = str
   type AuthorizationQuery = { client: ClientId, redirectUri: RedirectUri, prompt: PromptParam, maxAge: Option_Duration, idTokenHint: Option_AccountId, codeChallenge: Option_CodeChallenge, challengeMethod: ChallengeMethodParam, nonce: Option_Nonce, clientState: Option_ClientState, responseType: ResponseTypeParam, scope: ScopeParam, requestObject: RequestObjectUse, malformed: bool }
   type TabScreen = { request: RequestId, page: InteractionPage }
@@ -131,11 +138,14 @@ module session {
   type Option_AuthorizationCode = | Option_AuthorizationCode_Some(AuthorizationCode) | Option_AuthorizationCode_None
   type Option_BrowserId = | Option_BrowserId_Some(BrowserId) | Option_BrowserId_None
   type Option_BrowserSecret = | Option_BrowserSecret_Some(BrowserSecret) | Option_BrowserSecret_None
+  type Option_ClientDocument = | Option_ClientDocument_Some(ClientDocument) | Option_ClientDocument_None
   type Option_ClientId = | Option_ClientId_Some(ClientId) | Option_ClientId_None
   type Option_ClientState = | Option_ClientState_Some(ClientState) | Option_ClientState_None
   type Option_Code = | Option_Code_Some(Code) | Option_Code_None
   type Option_CodeChallenge = | Option_CodeChallenge_Some(CodeChallenge) | Option_CodeChallenge_None
   type Option_CodeVerifier = | Option_CodeVerifier_Some(CodeVerifier) | Option_CodeVerifier_None
+  type Option_DocumentAuthMethod = | Option_DocumentAuthMethod_Some(DocumentAuthMethod) | Option_DocumentAuthMethod_None
+  type Option_DocumentFailure = | Option_DocumentFailure_Some(DocumentFailure) | Option_DocumentFailure_None
   type Option_Duration = | Option_Duration_Some(Duration) | Option_Duration_None
   type Option_ExchangeError = | Option_ExchangeError_Some(ExchangeError) | Option_ExchangeError_None
   type Option_HeaderValue = | Option_HeaderValue_Some(HeaderValue) | Option_HeaderValue_None
@@ -149,6 +159,9 @@ module session {
   type Option_RequestBindingId = | Option_RequestBindingId_Some(RequestBindingId) | Option_RequestBindingId_None
   type Option_RequestCookie = | Option_RequestCookie_Some(RequestCookie) | Option_RequestCookie_None
   type Option_RequestSecret = | Option_RequestSecret_Some(RequestSecret) | Option_RequestSecret_None
+  type Option_Set_DocumentAuthMethod = | Option_Set_DocumentAuthMethod_Some(Set[DocumentAuthMethod]) | Option_Set_DocumentAuthMethod_None
+  type Option_Set_DocumentGrantType = | Option_Set_DocumentGrantType_Some(Set[DocumentGrantType]) | Option_Set_DocumentGrantType_None
+  type Option_Set_DocumentResponseType = | Option_Set_DocumentResponseType_Some(Set[DocumentResponseType]) | Option_Set_DocumentResponseType_None
   type Option_Token = | Option_Token_Some(Token) | Option_Token_None
   type Option_UriFragment = | Option_UriFragment_Some(UriFragment) | Option_UriFragment_None
   type Option_UriPort = | Option_UriPort_Some(UriPort) | Option_UriPort_None
@@ -156,6 +169,9 @@ module session {
   type Option_UriUserinfo = | Option_UriUserinfo_Some(UriUserinfo) | Option_UriUserinfo_None
   type Result_Advance_Refusal = | Result_Advance_Refusal_Ok(Advance) | Result_Advance_Refusal_Err(Refusal)
   type Result_AuthRequest_Refusal = | Result_AuthRequest_Refusal_Ok(AuthRequest) | Result_AuthRequest_Refusal_Err(Refusal)
+  type Result_ClientDocument_DocumentFailure = | Result_ClientDocument_DocumentFailure_Ok(ClientDocument) | Result_ClientDocument_DocumentFailure_Err(DocumentFailure)
+  type Result_ClientRegistration_DocumentFailure = | Result_ClientRegistration_DocumentFailure_Ok(ClientRegistration) | Result_ClientRegistration_DocumentFailure_Err(DocumentFailure)
+  type Result_ClientRegistration_NoRedirectReason = | Result_ClientRegistration_NoRedirectReason_Ok(ClientRegistration) | Result_ClientRegistration_NoRedirectReason_Err(NoRedirectReason)
   type Result_Granted_ExchangeError = | Result_Granted_ExchangeError_Ok(Granted) | Result_Granted_ExchangeError_Err(ExchangeError)
   type Result_PendingState_Refusal = | Result_PendingState_Refusal_Ok(PendingState) | Result_PendingState_Refusal_Err(Refusal)
   type Result_Set_Prompt_PromptError = | Result_Set_Prompt_PromptError_Ok(Set[Prompt]) | Result_Set_Prompt_PromptError_Err(PromptError)
@@ -195,6 +211,10 @@ module session {
   pure val issInResponseSupported: bool = true
   pure val requestObjectSupported: bool = false
   pure val endpoints: Endpoints = { authorization: "server_authorize", token: "server_token", userInfo: "server_userinfo", jwks: "server_jwks" }
+  pure val maxDocumentBytes: int = 5120
+  pure val sharedSecretMethods: Set[DocumentAuthMethod] = Set("client_secret_basic", "client_secret_post", "client_secret_jwt")
+  pure val documentGrantTypes: Set[DocumentGrantType] = Set("authorization_code")
+  pure val documentResponseTypes: Set[DocumentResponseType] = Set("code")
   pure val accountIds: Set[AccountId] = Set("a1", "a2")
   pure val browserIds: Set[BrowserId] = Set("b1", "b2", "b3", "b4", "b5", "b6")
   pure val clientCandidates: Set[ClientId] = Set("c1", "c2", "cx", "c3", "c4")
@@ -237,12 +257,11 @@ module session {
   // Quint 向けの抽象で置換 (具体定義は DSL に保持)
   pure def s256Challenge(verifier: CodeVerifier): CodeChallenge = if ((verifier == "verifier_rfc")) "challenge_rfc" else if ((verifier == "verifier_a")) "challenge_a" else "challenge_b"
   
-  // 設定で渡す認可コードの有効期間が、許す範囲にあるか判定する
-  // 制約 session/config/code-lifetime: 認可コードの有効期間は、1秒以上10分以下とする
-  //   出典: rfc6749/code/expire-shortly RFC 6749 4.1.2 (MUST)
-  //   出典: rfc6749/code/max-lifetime RFC 6749 4.1.2 (RECOMMENDED)
-  //   出典: saniwa/config/checked-at-start 設計判断
-  pure def codeLifetimeAllowed(lifetime: Duration): bool = ((lifetime > 0) and (lifetime <= 600))
+  // 認可の開始で、client_id からクライアントの登録内容を求める。登録内容が無ければ、リダイレクトしない失敗の理由を返す
+  // 制約 session/destination/known-client: client_id が登録済みでなければ、リダイレクトしない
+  //   出典: rfc6749/redirect-error/no-automatic-redirect RFC 6749 4.1.2.1 (MUST NOT)
+  //   出典: oidc-core/auth-request/validate OpenID Connect Core 1.0 3.1.2.2 (MUST)
+  pure def registrationOf(client: ClientId): Result_ClientRegistration_NoRedirectReason = if (not(registeredClients.keys().contains(client))) Result_ClientRegistration_NoRedirectReason_Err(NoRedirectReason_UnknownClient) else Result_ClientRegistration_NoRedirectReason_Ok(registeredClients.get(client))
   
   // 設定で渡す認可リクエストの有効期間が、許す範囲にあるか判定する
   // 制約 session/config/request-lifetime: 認可リクエストの有効期間は、1秒以上86400秒以下とする
@@ -559,15 +578,12 @@ module session {
   //   出典: saniwa/scope/openid-required 設計判断
   pure def parameterError(params: StartParams): Option_RedirectError = if (params.malformed) Option_RedirectError_Some(RedirectError_InvalidRequest) else if ((params.requestObject == RequestObjectUse_Request)) Option_RedirectError_Some(RedirectError_RequestNotSupported) else if ((params.requestObject == RequestObjectUse_RequestUri)) Option_RedirectError_Some(RedirectError_RequestUriNotSupported) else if ((params.responseType == "response_type_empty")) Option_RedirectError_Some(RedirectError_InvalidRequest) else if (not(supportedResponseTypes.contains(params.responseType))) Option_RedirectError_Some(RedirectError_UnsupportedResponseType) else if (not(includesOpenid(requestedScopes(params.scope)))) Option_RedirectError_Some(RedirectError_InvalidScope) else if (challengeMethodSupported(params)) Option_RedirectError_None else Option_RedirectError_Some(RedirectError_InvalidRequest)
   
-  // client_id と redirect_uri が登録済みか検証し、不正ならリダイレクトしない失敗の理由を返す
-  // 制約 session/destination/known-client: client_id が登録済みでなければ、リダイレクトしない
-  //   出典: rfc6749/redirect-error/no-automatic-redirect RFC 6749 4.1.2.1 (MUST NOT)
-  //   出典: oidc-core/auth-request/validate OpenID Connect Core 1.0 3.1.2.2 (MUST)
+  // redirect_uri がクライアントの登録内容と一致するか検証し、一致しなければリダイレクトしない失敗の理由を返す
   // 制約 session/destination/registered-uri: redirect_uri が登録値のいずれかと一致しなければ、リダイレクトしない
   //   出典: rfc6749/redirect-error/no-automatic-redirect RFC 6749 4.1.2.1 (MUST NOT)
   //   出典: oidc-core/redirect-uri/exact-match OpenID Connect Core 1.0 3.1.2.1 (MUST)
   //   出典: oidc-core/auth-request/validate OpenID Connect Core 1.0 3.1.2.2 (MUST)
-  pure def checkDestination(client: ClientId, uri: RedirectUri): Option_NoRedirectReason = if (not(registeredClients.keys().contains(client))) Option_NoRedirectReason_Some(NoRedirectReason_UnknownClient) else if (registeredClients.get(client).redirectUris.exists(registered => redirectUriMatches(effectiveApplicationType(registeredClients.get(client).applicationType), registered, uri))) Option_NoRedirectReason_None else Option_NoRedirectReason_Some(NoRedirectReason_MismatchedRedirectUri)
+  pure def checkDestination(registeredClient: ClientRegistration, uri: RedirectUri): Option_NoRedirectReason = if (registeredClient.redirectUris.exists(registered => redirectUriMatches(effectiveApplicationType(registeredClient.applicationType), registered, uri))) Option_NoRedirectReason_None else Option_NoRedirectReason_Some(NoRedirectReason_MismatchedRedirectUri)
   
   // prompt を空白区切りで分解し、未知の値があれば拒否する
   // Quint 向けの抽象で置換 (具体定義は DSL に保持)
@@ -813,19 +829,22 @@ module session {
   //   出典: saniwa/settings/pkce-requirement 設計判断
   // 制約 session/start/authorization-outcome: 認可の結果を、リクエストの状態に対応づける
   //   出典: saniwa/request/authorization-outcome 設計判断
-  pure def startRequest(params: StartParams, ctx: Context, now: int, codeId: CodeId, binding: RequestBindingId, settings: OpSettings): Started = match checkDestination(params.client, params.redirectUri) {
-    | Option_NoRedirectReason_Some(reason) => { request: { binding: binding, client: params.client, redirectUri: params.redirectUri, scopes: requestedScopes(params.scope), prompts: Set(), maxAge: params.maxAge, idTokenHint: params.idTokenHint, codeChallenge: params.codeChallenge, nonce: params.nonce, clientState: params.clientState, expiresAt: requestExpiryAt(now), state: RequestState_Failed(Failure_NotRedirected(reason)) }, code: Option_Code_None }
-    | Option_NoRedirectReason_None => match parameterError(params) {
-        | Option_RedirectError_Some(error) => { request: { binding: binding, client: params.client, redirectUri: params.redirectUri, scopes: requestedScopes(params.scope), prompts: Set(), maxAge: params.maxAge, idTokenHint: params.idTokenHint, codeChallenge: params.codeChallenge, nonce: params.nonce, clientState: params.clientState, expiresAt: requestExpiryAt(now), state: RequestState_Failed(Failure_Redirected(error)) }, code: Option_Code_None }
-        | Option_RedirectError_None => match parsePrompt(params.prompt) {
-            | Result_Set_Prompt_PromptError_Err(_) => { request: { binding: binding, client: params.client, redirectUri: params.redirectUri, scopes: requestedScopes(params.scope), prompts: Set(), maxAge: params.maxAge, idTokenHint: params.idTokenHint, codeChallenge: params.codeChallenge, nonce: params.nonce, clientState: params.clientState, expiresAt: requestExpiryAt(now), state: RequestState_Failed(Failure_Redirected(RedirectError_InvalidRequest)) }, code: Option_Code_None }
-            | Result_Set_Prompt_PromptError_Ok(prompts) => if (hasPromptConflict(prompts)) { request: { binding: binding, client: params.client, redirectUri: params.redirectUri, scopes: requestedScopes(params.scope), prompts: prompts, maxAge: params.maxAge, idTokenHint: params.idTokenHint, codeChallenge: params.codeChallenge, nonce: params.nonce, clientState: params.clientState, expiresAt: requestExpiryAt(now), state: RequestState_Failed(Failure_Redirected(RedirectError_InvalidRequest)) }, code: Option_Code_None } else if (((params.codeChallenge == Option_CodeChallenge_None) and pkceRequired(settings, registeredClients.get(params.client).authentication))) { request: { binding: binding, client: params.client, redirectUri: params.redirectUri, scopes: requestedScopes(params.scope), prompts: prompts, maxAge: params.maxAge, idTokenHint: params.idTokenHint, codeChallenge: params.codeChallenge, nonce: params.nonce, clientState: params.clientState, expiresAt: requestExpiryAt(now), state: RequestState_Failed(Failure_Redirected(RedirectError_InvalidRequest)) }, code: Option_Code_None } else {
-                val base = { binding: binding, client: params.client, redirectUri: params.redirectUri, scopes: requestedScopes(params.scope), prompts: prompts, maxAge: params.maxAge, idTokenHint: params.idTokenHint, codeChallenge: params.codeChallenge, nonce: params.nonce, clientState: params.clientState, expiresAt: requestExpiryAt(now), state: RequestState_Pending(initialPending) }
-                match authorize(base, initialPending, ctx, now) {
-                  | Authorization_Waiting(pending) => { request: base.with("state", RequestState_Pending(pending)), code: Option_Code_None }
-                  | Authorization_Granted(code) => { request: base.with("state", RequestState_Issued(codeId)), code: Option_Code_Some(code) }
-                  | Authorization_Rejected(failure) => { request: base.with("state", RequestState_Failed(failure)), code: Option_Code_None }
-                }
+  pure def startRequest(params: StartParams, ctx: Context, now: int, codeId: CodeId, binding: RequestBindingId, settings: OpSettings): Started = match registrationOf(params.client) {
+    | Result_ClientRegistration_NoRedirectReason_Err(reason) => { request: { binding: binding, client: params.client, redirectUri: params.redirectUri, scopes: requestedScopes(params.scope), prompts: Set(), maxAge: params.maxAge, idTokenHint: params.idTokenHint, codeChallenge: params.codeChallenge, nonce: params.nonce, clientState: params.clientState, expiresAt: requestExpiryAt(now), state: RequestState_Failed(Failure_NotRedirected(reason)) }, code: Option_Code_None }
+    | Result_ClientRegistration_NoRedirectReason_Ok(registration) => match checkDestination(registration, params.redirectUri) {
+        | Option_NoRedirectReason_Some(reason) => { request: { binding: binding, client: params.client, redirectUri: params.redirectUri, scopes: requestedScopes(params.scope), prompts: Set(), maxAge: params.maxAge, idTokenHint: params.idTokenHint, codeChallenge: params.codeChallenge, nonce: params.nonce, clientState: params.clientState, expiresAt: requestExpiryAt(now), state: RequestState_Failed(Failure_NotRedirected(reason)) }, code: Option_Code_None }
+        | Option_NoRedirectReason_None => match parameterError(params) {
+            | Option_RedirectError_Some(error) => { request: { binding: binding, client: params.client, redirectUri: params.redirectUri, scopes: requestedScopes(params.scope), prompts: Set(), maxAge: params.maxAge, idTokenHint: params.idTokenHint, codeChallenge: params.codeChallenge, nonce: params.nonce, clientState: params.clientState, expiresAt: requestExpiryAt(now), state: RequestState_Failed(Failure_Redirected(error)) }, code: Option_Code_None }
+            | Option_RedirectError_None => match parsePrompt(params.prompt) {
+                | Result_Set_Prompt_PromptError_Err(_) => { request: { binding: binding, client: params.client, redirectUri: params.redirectUri, scopes: requestedScopes(params.scope), prompts: Set(), maxAge: params.maxAge, idTokenHint: params.idTokenHint, codeChallenge: params.codeChallenge, nonce: params.nonce, clientState: params.clientState, expiresAt: requestExpiryAt(now), state: RequestState_Failed(Failure_Redirected(RedirectError_InvalidRequest)) }, code: Option_Code_None }
+                | Result_Set_Prompt_PromptError_Ok(prompts) => if (hasPromptConflict(prompts)) { request: { binding: binding, client: params.client, redirectUri: params.redirectUri, scopes: requestedScopes(params.scope), prompts: prompts, maxAge: params.maxAge, idTokenHint: params.idTokenHint, codeChallenge: params.codeChallenge, nonce: params.nonce, clientState: params.clientState, expiresAt: requestExpiryAt(now), state: RequestState_Failed(Failure_Redirected(RedirectError_InvalidRequest)) }, code: Option_Code_None } else if (((params.codeChallenge == Option_CodeChallenge_None) and pkceRequired(settings, registration.authentication))) { request: { binding: binding, client: params.client, redirectUri: params.redirectUri, scopes: requestedScopes(params.scope), prompts: prompts, maxAge: params.maxAge, idTokenHint: params.idTokenHint, codeChallenge: params.codeChallenge, nonce: params.nonce, clientState: params.clientState, expiresAt: requestExpiryAt(now), state: RequestState_Failed(Failure_Redirected(RedirectError_InvalidRequest)) }, code: Option_Code_None } else {
+                    val base = { binding: binding, client: params.client, redirectUri: params.redirectUri, scopes: requestedScopes(params.scope), prompts: prompts, maxAge: params.maxAge, idTokenHint: params.idTokenHint, codeChallenge: params.codeChallenge, nonce: params.nonce, clientState: params.clientState, expiresAt: requestExpiryAt(now), state: RequestState_Pending(initialPending) }
+                    match authorize(base, initialPending, ctx, now) {
+                      | Authorization_Waiting(pending) => { request: base.with("state", RequestState_Pending(pending)), code: Option_Code_None }
+                      | Authorization_Granted(code) => { request: base.with("state", RequestState_Issued(codeId)), code: Option_Code_Some(code) }
+                      | Authorization_Rejected(failure) => { request: base.with("state", RequestState_Failed(failure)), code: Option_Code_None }
+                    }
+                  }
               }
           }
       }
@@ -1360,6 +1379,13 @@ module session {
   //   出典: saniwa/config/checked-at-start 設計判断
   pure def accessTokenLifetimeAllowed(lifetime: Duration): bool = ((lifetime > 0) and (lifetime <= 3600))
   
+  // 設定で渡す認可コードの有効期間が、許す範囲にあるか判定する
+  // 制約 session/config/code-lifetime: 認可コードの有効期間は、1秒以上10分以下とする
+  //   出典: rfc6749/code/expire-shortly RFC 6749 4.1.2 (MUST)
+  //   出典: rfc6749/code/max-lifetime RFC 6749 4.1.2 (RECOMMENDED)
+  //   出典: saniwa/config/checked-at-start 設計判断
+  pure def codeLifetimeAllowed(lifetime: Duration): bool = ((lifetime > 0) and (lifetime <= 600))
+  
   // ログインの画面に、認証できるアカウントが決まっていれば必須として、ログイン済みが1つなら候補として渡す
   // 制約 session/response/login-required-by-selection: 選択済みのアカウントがあれば、そのアカウントを必須とする
   //   出典: saniwa/login/selected-account-only 設計判断
@@ -1567,20 +1593,211 @@ module session {
   //   出典: saniwa/storage/discardable-records 設計判断
   pure def tokenDiscardable(token: Token, now: int): bool = not(tokenFresh(token, now))
   
-  // 認可コードの記録を消してよいか判定する。token には、使用済みのコードに記録したアクセストークンの識別子に対応する、トークンの記録を渡す。コードが未使用の場合と、対応するトークンの記録が無い場合は、None を渡す。トークンの記録を読み込んでいないだけの場合に、None を渡してはならない。組み込むアプリケーションは、記録の読み出し、判定、削除を、同じトランザクションで行う。記録を消した後の操作には、now より前の時刻を渡さない。複数のサーバーの時計がずれる場合、アプリケーションは、現在時刻からずれの最大の幅を引いた時刻を now に渡す。アプリケーションは、消した記録の識別子を、新しい記録に再利用しない
+  // 認可コードの記録を消してよいか判定する。tokens には、アクセストークンの記録の Map を渡す。規則は、使用済みのコードに記録した識別子で、発行したトークンの記録を tokens から探す。記録が無ければ、規則はコードの記録を消してよいと判定する。このため、アプリケーションは、すべてのトークンの記録を持つ Map か、規則が参照した記録を保存先から読み込む Map を渡す。一部のトークンの記録だけを、すべての記録を持つ Map として渡してはならない。規則が参照した記録を読み込めなかった場合、アプリケーションは、判定の結果を使わず、コードの記録を消さない。組み込むアプリケーションは、記録の読み出し、判定、削除を、同じトランザクションで行う。記録を消した後の操作には、now より前の時刻を渡さない。複数のサーバーの時計がずれる場合、アプリケーションは、現在時刻からずれの最大の幅を引いた時刻を now に渡す。アプリケーションは、消した記録の識別子を、新しい記録に再利用しない
   // 制約 session/discard/expired-code: 未使用の認可コードの記録は、コードの期限を過ぎた後だけ消してよい
   //   出典: saniwa/storage/discardable-records 設計判断
   // 制約 session/discard/used-code-without-token: 使用済みの認可コードの記録は、発行したアクセストークンの記録が無ければ消してよい
   //   出典: saniwa/storage/used-code 設計判断
   // 制約 session/discard/used-code-with-expired-token: 使用済みの認可コードの記録は、コードの期限によらず、発行したアクセストークンが期限を過ぎた後だけ消してよい
   //   出典: saniwa/storage/used-code 設計判断
-  pure def codeDiscardable(code: Code, token: Option_Token, now: int): bool = match code.state {
+  pure def codeDiscardable(code: Code, tokens: (TokenId -> Token), now: int): bool = match code.state {
     | CodeState_Issued => not(notExpired(code, now))
-    | CodeState_Used(_) => match token {
-        | Option_Token_Some(issued) => tokenDiscardable(issued, now)
-        | Option_Token_None => true
+    | CodeState_Used(tokenId) => if (tokens.keys().contains(tokenId)) tokenDiscardable(tokens.get(tokenId), now) else true
+  }
+  
+  // client_id を URL として部品に分ける。解釈できなければ失敗を返す
+  // Quint 向けの抽象で置換 (具体定義は DSL に保持)
+  // 制約 session/client-identifier/interpretation: URL として解釈できない client_id は、失敗として返す
+  //   出典: oauth-cimd/url/https-scheme OAuth Client ID Metadata Document 3 (MUST)
+  //   出典: saniwa/redirect-uri/verbatim-text 設計判断
+  //   出典: saniwa/redirect-uri/lowercase-scheme-and-host 設計判断
+  //   出典: saniwa/redirect-uri/no-percent-encoded-host 設計判断
+  //   出典: saniwa/redirect-uri/no-trailing-dot-host 設計判断
+  //   出典: saniwa/redirect-uri/http-requires-host 設計判断
+  pure def parseClientIdentifier(client: ClientId): Result_UriParts_UriError = if ((client == "client_document")) Result_UriParts_UriError_Ok({ scheme: "scheme_https", hasAuthority: true, userinfo: Option_UriUserinfo_None, host: "host_client", port: Option_UriPort_None, path: "path_client_document", query: Option_UriQuery_None, fragment: Option_UriFragment_None }) else if ((client == "attacker_document")) Result_UriParts_UriError_Ok({ scheme: "scheme_https", hasAuthority: true, userinfo: Option_UriUserinfo_None, host: "host_attacker", port: Option_UriPort_None, path: "path_client_document", query: Option_UriQuery_None, fragment: Option_UriFragment_None }) else Result_UriParts_UriError_Err(UriError_Unparseable)
+  
+  // パスを / で区切った要素に、. か .. を表すものがあるか判定する。ドットを %2e か %2E で書いた要素も対象にする
+  // Quint 向けの抽象で置換 (具体定義は DSL に保持)
+  // 制約 session/client-identifier/dot-segment: パスの要素が . か .. を表す。ドットは %2e か %2E でもよい
+  //   出典: oauth-cimd/url/no-dot-segments OAuth Client ID Metadata Document 3 (MUST NOT)
+  //   出典: saniwa/client-document/encoded-dot-segments 設計判断
+  pure def hasDotSegment(path: UriPath): bool = false
+  
+  // client_id の部品が、発行者の識別子の部品と異なるか判定する。部品は元の文字列の部分文字列なので、部品がすべて等しければ文字列も等しい
+  // 制約 session/client-identifier/not-issuer: client_id は、自分の発行者の識別子と異なる
+  //   出典: oauth-cimd/url/confusion OAuth Client ID Metadata Document 10.1 (SHOULD)
+  //   出典: oauth-cimd/url/confusion-targets OAuth Client ID Metadata Document 10.1 (語なし)
+  //   出典: saniwa/redirect-uri/verbatim-text 設計判断
+  pure def differsFromIssuer(parts: UriParts): bool = match parseServerUri(issuer) {
+    | Result_UriParts_UriError_Ok(issuerParts) => (parts != issuerParts)
+    | Result_UriParts_UriError_Err(_) => false
+  }
+  
+  // client_id の URL の部品が、クライアントのメタデータ文書の URL の条件をすべて満たすか判定する
+  // 制約 session/client-identifier/https: client_id の URL は https である
+  //   出典: oauth-cimd/url/https-scheme OAuth Client ID Metadata Document 3 (MUST)
+  // 制約 session/client-identifier/no-userinfo: client_id の URL は userinfo を含まない
+  //   出典: oauth-cimd/url/no-userinfo OAuth Client ID Metadata Document 3 (MUST NOT)
+  // 制約 session/client-identifier/path: client_id の URL は、空でも / でもないパスを持つ
+  //   出典: oauth-cimd/url/path-required OAuth Client ID Metadata Document 3 (MUST)
+  // 制約 session/client-identifier/no-query: client_id の URL はクエリを含まない
+  //   出典: oauth-cimd/url/no-query OAuth Client ID Metadata Document 3 (SHOULD NOT)
+  // 制約 session/client-identifier/no-fragment: client_id の URL はフラグメントを含まない
+  //   出典: oauth-cimd/url/no-fragment OAuth Client ID Metadata Document 3 (MUST NOT)
+  pure def clientIdentifierPartsAllowed(parts: UriParts): bool = (((((((parts.scheme == "scheme_https") and (parts.userinfo == Option_UriUserinfo_None)) and not(Set("path_none", "path_root").contains(parts.path))) and not(hasDotSegment(parts.path))) and (parts.query == Option_UriQuery_None)) and (parts.fragment == Option_UriFragment_None)) and differsFromIssuer(parts))
+  
+  // client_id が、クライアントのメタデータ文書の URL として正しいか判定する。外側の層は、リクエストの client_id を正規化せずに渡す。この規則は、client_id が登録済みかどうかと、文書による登録を使う設定かどうかを判定しない。このため、外側の層は、この規則の結果だけで文書を取得しない。この規則は、ホストが IP アドレスの client_id も正しいと判定する。外側の層は、名前を解決した後に実際に接続するアドレスを確認し、特別用途の IP アドレス (RFC 6890) には接続しない。ホストが IP アドレスの client_id でも、同じ確認を行う。この規則は、client_id を saniwa 自身の発行者の識別子とだけ比べる。外側の層は、信頼するほかの認可サーバーかリソースサーバーの識別子と、文字列として等しい client_id の文書を使わない
+  // 制約 session/client-identifier/parts: 解釈できた client_id は、部品ごとの条件で判定する。ポートの有無と値は条件にしない
+  //   出典: oauth-cimd/url/port-allowed OAuth Client ID Metadata Document 3 (MAY)
+  //   出典: saniwa/client-document/url-check-only 設計判断
+  // 制約 session/client-identifier/uninterpretable: URL として解釈できない client_id は、クライアントのメタデータ文書の URL ではない
+  //   出典: oauth-cimd/url/https-scheme OAuth Client ID Metadata Document 3 (MUST)
+  //   出典: saniwa/redirect-uri/verbatim-text 設計判断
+  pure def isClientIdentifierUrl(client: ClientId): bool = match parseClientIdentifier(client) {
+    | Result_UriParts_UriError_Ok(parts) => clientIdentifierPartsAllowed(parts)
+    | Result_UriParts_UriError_Err(_) => false
+  }
+  
+  // クライアントのメタデータ文書として読み取る上限のバイト数を返す。外側の層は、本文がこの大きさを超えたら読み取りを打ち切り、documentRegistration の document に None を渡す
+  pure val documentReadLimit: int = maxDocumentBytes
+  
+  // 取得した応答から、検証する文書を取り出す。状態コードが 200 でないか、外側の層が文書を読み取れなかったら、失敗を返す
+  // 制約 session/client-document/status: 文書の応答の状態コードは 200 である
+  //   出典: oauth-cimd/document/status-ok OAuth Client ID Metadata Document 4 (MUST)
+  //   出典: oauth-cimd/discovery/other-status OAuth Client ID Metadata Document 6 (MUST)
+  //   出典: saniwa/client-document/given-by-host 設計判断
+  //   出典: saniwa/client-document/check-order 設計判断
+  // 制約 session/client-document/readable: 外側の層が読み取れなかった文書は、受け入れない
+  //   出典: saniwa/client-document/given-by-host 設計判断
+  pure def readDocument(response: DocumentResponse): Result_ClientDocument_DocumentFailure = if ((response.status == 200)) match response.document {
+    | Option_ClientDocument_Some(document) => Result_ClientDocument_DocumentFailure_Ok(document)
+    | Option_ClientDocument_None => Result_ClientDocument_DocumentFailure_Err(DocumentFailure_UnreadableDocument)
+  } else Result_ClientDocument_DocumentFailure_Err(DocumentFailure_UnexpectedStatus)
+  
+  // 文書の client_id が、リクエストの client_id と文字列として一致しなければ、失敗の理由を返す
+  // 制約 session/client-document/client-id: 文書は client_id を持ち、その値はリクエストの client_id と文字列として一致する
+  //   出典: oauth-cimd/document/client-id OAuth Client ID Metadata Document 4 (MUST)
+  //   出典: oauth-cimd/url/simple-comparison OAuth Client ID Metadata Document 3 (MUST)
+  //   出典: oauth-cimd/url/no-normalization OAuth Client ID Metadata Document 3 (MUST NOT)
+  pure def documentIdentityFailure(client: ClientId, document: ClientDocument): Option_DocumentFailure = if ((document.clientId == Option_ClientId_Some(client))) Option_DocumentFailure_None else Option_DocumentFailure_Some(DocumentFailure_ClientIdMismatch)
+  
+  // 文書が共有の秘密か秘密鍵を含むか、jwks と jwks_uri をどちらも含めば、失敗の理由を返す
+  // 制約 session/client-document/no-client-secret: 文書に client_secret か client_secret_expires_at があれば、受け入れない
+  //   出典: oauth-cimd/restrictions/no-client-secret OAuth Client ID Metadata Document 4.1 (MUST NOT)
+  // 制約 session/client-document/no-private-key: 文書に秘密鍵があれば、受け入れない
+  //   出典: oauth-cimd/restrictions/no-private-key OAuth Client ID Metadata Document 4.1 (MUST NOT)
+  // 制約 session/client-document/one-key-source: 文書に jwks と jwks_uri がどちらもあれば、受け入れない
+  //   出典: oauth-cimd/restrictions/one-key-source OAuth Client ID Metadata Document 4.1 (MUST NOT)
+  pure def documentCredentialFailure(credentials: Set[DocumentCredential]): Option_DocumentFailure = if ((credentials.contains(DocumentCredential_ClientSecret) or credentials.contains(DocumentCredential_ClientSecretExpiresAt))) Option_DocumentFailure_Some(DocumentFailure_SharedSecretIncluded) else if (credentials.contains(DocumentCredential_PrivateKey)) Option_DocumentFailure_Some(DocumentFailure_PrivateKeyIncluded) else if ((credentials.contains(DocumentCredential_Jwks) and credentials.contains(DocumentCredential_JwksUri))) Option_DocumentFailure_Some(DocumentFailure_BothKeySourcesIncluded) else Option_DocumentFailure_None
+  
+  // 文書の token_endpoint_auth_method の値を集合にする。項目が無ければ空集合を返す
+  // 制約 session/client-document/single-auth-method: token_endpoint_auth_method があれば、その値を、宣言した認証の方式として扱う
+  //   出典: oauth-cimd/restrictions/shared-secret-methods OAuth Client ID Metadata Document 4.1 (語なし)
+  //   出典: oauth-cimd/client-auth/method-listed OAuth Client ID Metadata Document 5 (MUST)
+  pure def singleAuthMethod(document: ClientDocument): Set[DocumentAuthMethod] = match document.authMethod {
+    | Option_DocumentAuthMethod_Some(method) => Set(method)
+    | Option_DocumentAuthMethod_None => Set()
+  }
+  
+  // 認証の方式を選ぶ候補を返す。token_endpoint_auth_methods_supported があればその値、無ければ token_endpoint_auth_method の値、どちらも無ければ none とする
+  // 制約 session/client-document/auth-methods-listed: token_endpoint_auth_methods_supported があれば、その値を候補とする
+  //   出典: oauth-cimd/client-auth/recognize-list OAuth Client ID Metadata Document 5 (MUST)
+  // 制約 session/client-document/auth-method-absent: 認証の方式を示す項目がどちらも無ければ、none だけを候補とする
+  //   出典: oauth-cimd/client-auth/none-assumed OAuth Client ID Metadata Document 5 (MUST)
+  //   出典: oauth-cimd/client-auth/no-registration-default OAuth Client ID Metadata Document 5 (MUST NOT)
+  pure def declaredAuthMethods(document: ClientDocument): Set[DocumentAuthMethod] = match document.authMethods {
+    | Option_Set_DocumentAuthMethod_Some(methods) => methods
+    | Option_Set_DocumentAuthMethod_None => if ((document.authMethod == Option_DocumentAuthMethod_None)) Set("none") else singleAuthMethod(document)
+  }
+  
+  // 認証の方式を示す項目が2つともあるとき、token_endpoint_auth_method の値が token_endpoint_auth_methods_supported に含まれるか判定する
+  // 制約 session/client-document/auth-method-listed: 認証の方式を示す項目が2つともあれば、token_endpoint_auth_method の値は token_endpoint_auth_methods_supported に含まれる
+  //   出典: oauth-cimd/client-auth/method-listed OAuth Client ID Metadata Document 5 (MUST)
+  pure def singleAuthMethodListed(document: ClientDocument): bool = match document.authMethods {
+    | Option_Set_DocumentAuthMethod_Some(methods) => singleAuthMethod(document).forall(method => methods.contains(method))
+    | Option_Set_DocumentAuthMethod_None => true
+  }
+  
+  // 文書が共有の秘密を使う認証の方式を宣言するか、2つの項目が食い違うか、none を選べなければ、失敗の理由を返す
+  // 制約 session/client-document/no-shared-secret-method: 文書が共有の秘密を使う認証の方式を1つでも宣言すれば、受け入れない
+  //   出典: oauth-cimd/restrictions/shared-secret-methods OAuth Client ID Metadata Document 4.1 (語なし)
+  // 制約 session/client-document/none-selectable: 文書の認証の方式の候補に none がある。ほかの方式があっても誤りとしない
+  //   出典: oauth-cimd/client-auth/select-supported OAuth Client ID Metadata Document 5 (SHOULD)
+  //   出典: oauth-cimd/client-auth/ignore-unsupported OAuth Client ID Metadata Document 5 (SHOULD NOT)
+  //   出典: oauth-cimd/client-auth/abort-unsupported OAuth Client ID Metadata Document 5 (MUST)
+  //   出典: saniwa/client-document/public-client-only 設計判断
+  pure def documentAuthenticationFailure(document: ClientDocument): Option_DocumentFailure = if (sharedSecretMethods.exists(method => declaredAuthMethods(document).union(singleAuthMethod(document)).contains(method))) Option_DocumentFailure_Some(DocumentFailure_SharedSecretMethod) else if (singleAuthMethodListed(document)) if (declaredAuthMethods(document).contains("none")) Option_DocumentFailure_None else Option_DocumentFailure_Some(DocumentFailure_NoSupportedMethod) else Option_DocumentFailure_Some(DocumentFailure_MethodNotListed)
+  
+  // 文書の grant_types を返す。項目が無ければ authorization_code だけとする
+  // 制約 session/client-document/grant-types-default: 文書に grant_types が無ければ、authorization_code だけを使うものとする
+  //   出典: rfc7591/metadata/grant-types-default RFC 7591 2 (語なし)
+  pure def declaredGrantTypes(document: ClientDocument): Set[DocumentGrantType] = match document.grantTypes {
+    | Option_Set_DocumentGrantType_Some(declared) => declared
+    | Option_Set_DocumentGrantType_None => Set("authorization_code")
+  }
+  
+  // 文書の response_types を返す。項目が無ければ code だけとする
+  // 制約 session/client-document/response-types-default: 文書に response_types が無ければ、code だけを使うものとする
+  //   出典: rfc7591/metadata/response-types-default RFC 7591 2 (語なし)
+  pure def declaredResponseTypes(document: ClientDocument): Set[DocumentResponseType] = match document.responseTypes {
+    | Option_Set_DocumentResponseType_Some(declared) => declared
+    | Option_Set_DocumentResponseType_None => Set("code")
+  }
+  
+  // 文書の grant_types に、OP が対応する値があるか判定する
+  // 制約 session/client-document/grant-types: 文書の grant_types は、OP が対応する値を1つ以上含む
+  //   出典: oauth-cimd/discovery/intersection OAuth Client ID Metadata Document 6 (MUST)
+  //   出典: oauth-cimd/discovery/empty-intersection OAuth Client ID Metadata Document 6 (MUST)
+  pure def supportsDeclaredGrantType(document: ClientDocument): bool = declaredGrantTypes(document).exists(grantType => documentGrantTypes.contains(grantType))
+  
+  // 文書の response_types に、OP が対応する値があるか判定する
+  // 制約 session/client-document/response-types: 文書の response_types は、OP が対応する値を1つ以上含む
+  //   出典: oauth-cimd/discovery/intersection OAuth Client ID Metadata Document 6 (MUST)
+  //   出典: oauth-cimd/discovery/empty-intersection OAuth Client ID Metadata Document 6 (MUST)
+  pure def supportsDeclaredResponseType(document: ClientDocument): bool = declaredResponseTypes(document).exists(responseType => documentResponseTypes.contains(responseType))
+  
+  // 文書の grant_types か response_types に、OP が対応する値が1つも無ければ、失敗の理由を返す
+  pure def documentFlowFailure(document: ClientDocument): Option_DocumentFailure = if (supportsDeclaredGrantType(document)) if (supportsDeclaredResponseType(document)) Option_DocumentFailure_None else Option_DocumentFailure_Some(DocumentFailure_NoSupportedResponseType) else Option_DocumentFailure_Some(DocumentFailure_NoSupportedGrantType)
+  
+  // 文書の client_id、秘密と鍵、認証の方式、グラントと応答の種類を順に調べ、最初に見つけた失敗の理由を返す
+  // 制約 session/client-document/check-order: 文書の検証は順に行い、最初に見つけた失敗を返す
+  //   出典: saniwa/client-document/check-order 設計判断
+  pure def documentFailureOf(client: ClientId, document: ClientDocument): Option_DocumentFailure = match documentIdentityFailure(client, document) {
+    | Option_DocumentFailure_Some(identity) => Option_DocumentFailure_Some(identity)
+    | Option_DocumentFailure_None => match documentCredentialFailure(document.credentials) {
+        | Option_DocumentFailure_Some(credential) => Option_DocumentFailure_Some(credential)
+        | Option_DocumentFailure_None => match documentAuthenticationFailure(document) {
+            | Option_DocumentFailure_Some(authentication) => Option_DocumentFailure_Some(authentication)
+            | Option_DocumentFailure_None => documentFlowFailure(document)
+          }
       }
   }
+  
+  // 文書で登録するクライアントの種別を決める。application_type があればその値、無ければ redirect_uri から決める
+  // 制約 session/client-document/application-type: 文書に application_type が無く、http のループバックの redirect_uri があれば、ネイティブクライアントとする
+  //   出典: saniwa/client-document/application-type-inferred 設計判断
+  pure def documentApplicationType(document: ClientDocument): ApplicationType = match document.applicationType {
+    | Option_ApplicationType_Some(declared) => declared
+    | Option_ApplicationType_None => if (document.redirectUris.exists(uri => isHttpLoopbackUri(uri))) ApplicationType_Native else ApplicationType_Web
+  }
+  
+  // 文書から、公開クライアントの登録内容を作る
+  pure def registrationOfDocument(document: ClientDocument): ClientRegistration = { applicationType: Option_ApplicationType_Some(documentApplicationType(document)), redirectUris: document.redirectUris, authentication: ClientAuthentication_NoAuthentication }
+  
+  // 登録内容が登録時の規則に適合すれば返す。反する規則があれば、その規則を失敗の理由に含めて返す
+  // 制約 session/client-document/registration: 文書から作った登録内容は、登録時の規則に適合する
+  //   出典: oauth-cimd/redirect/registration-required OAuth Client ID Metadata Document 4.2 (MUST)
+  //   出典: saniwa/client-document/check-order 設計判断
+  pure def acceptedRegistration(registration: ClientRegistration): Result_ClientRegistration_DocumentFailure = if ((registrationFindings(registration).violations.size() == 0)) Result_ClientRegistration_DocumentFailure_Ok(registration) else Result_ClientRegistration_DocumentFailure_Err(DocumentFailure_RegistrationRejected(registrationFindings(registration).violations))
+  
+  // 取得したクライアントのメタデータ文書を検証し、登録内容を返す。client には、リクエストの client_id を渡す。client が isClientIdentifierUrl の条件を満たさなければ、文書の内容によらず失敗を返す。外側の層は、client_id の文字列を変えずに取得先の URL とし、リダイレクトを追従せず、受け取った状態コードを status に渡す。外側の層は、本文を JSON のオブジェクトとして読めないか、本文が documentReadLimit を超えるか、ClientDocument に写す項目の型か形式が合わなければ、document に None を渡す。形式に合わない項目を、項目が無いものとして渡してはならない。認証の方式、grant_types、response_types の値は、OP が対応しない値、長い値、ASCII でない値も、除かずにそのまま渡す。空の文字列は値の名前にならないため、形式に合わない値とする。文書に無い項目は、None か空集合で渡す。credentials には、文書にある client_secret、client_secret_expires_at、jwks、jwks_uri を、値によらずすべて入れ、jwks の鍵が秘密鍵か共通鍵の成分を含めば PrivateKey も入れる。応答を受け取れなかったときは、この規則を呼ばない。失敗の理由は、ログと調査に使い、利用者の画面に表示しない
+  pure def documentRegistration(client: ClientId, response: DocumentResponse): Result_ClientRegistration_DocumentFailure = if (isClientIdentifierUrl(client)) match readDocument(response) {
+    | Result_ClientDocument_DocumentFailure_Ok(document) => match documentFailureOf(client, document) {
+        | Option_DocumentFailure_Some(failure) => Result_ClientRegistration_DocumentFailure_Err(failure)
+        | Option_DocumentFailure_None => acceptedRegistration(registrationOfDocument(document))
+      }
+    | Result_ClientDocument_DocumentFailure_Err(unusable) => Result_ClientRegistration_DocumentFailure_Err(unusable)
+  } else Result_ClientRegistration_DocumentFailure_Err(DocumentFailure_InvalidClientIdentifier)
   
   var accounts: Set[AccountId]
   var sessions: (BrowserId -> (AccountId -> int))
@@ -5484,10 +5701,7 @@ module session {
   
   // 制約 session/invariant/discarded-code-has-no-usable-token: 消してよいと判定した認可コードから発行した、有効なアクセストークンは無い。このコードの再提示で失効させる必要のあるトークンは、残っていない
   //   出典: saniwa/storage/used-code 設計判断
-  val discardedCodeHasNoUsableToken = codes.keys().forall(codeId => (codeDiscardable(codes.get(codeId), match codes.get(codeId).state {
-    | CodeState_Issued => Option_Token_None
-    | CodeState_Used(recordedToken) => if (tokens.keys().contains(recordedToken)) Option_Token_Some(tokens.get(recordedToken)) else Option_Token_None
-  }, clock) implies tokens.keys().forall(tokenId => ((tokens.get(tokenId).code == codeId) implies ((tokens.get(tokenId).state == TokenState_Revoked) or (clock >= tokens.get(tokenId).expiresAt))))))
+  val discardedCodeHasNoUsableToken = codes.keys().forall(codeId => (codeDiscardable(codes.get(codeId), tokens, clock) implies tokens.keys().forall(tokenId => ((tokens.get(tokenId).code == codeId) implies ((tokens.get(tokenId).state == TokenState_Revoked) or (clock >= tokens.get(tokenId).expiresAt))))))
   
   // 制約 session/invariant/renewal-keeps-accounts: ログインと新規登録で Cookie の値を替えると、新しい値は、認証したアカウントと、前の値でログイン済みだったすべてのアカウントを持つ。前の値は空になり、ほかの値は変わらない
   //   出典: owasp-asvs/session/renew-on-authentication OWASP Application Security Verification Standard 7.2.4 (語なし)
@@ -5593,7 +5807,7 @@ module session {
   //   出典: oidc-core/auth-request/validate OpenID Connect Core 1.0 3.1.2.2 (MUST)
   val invalidDestinationNotRedirected = requests.keys().forall(request => (not((registeredClients.keys().contains(requests.get(request).client) and registeredClients.get(requests.get(request).client).redirectUris.exists(registered => match parseRedirectUri(registered) {
     | Result_UriParts_UriError_Ok(registeredParts) => match parseRedirectUri(requests.get(request).redirectUri) {
-        | Result_UriParts_UriError_Ok(requestedParts) => ((((((registeredParts.scheme == requestedParts.scheme) and (registeredParts.hasAuthority == requestedParts.hasAuthority)) and (registeredParts.host == requestedParts.host)) and (registeredParts.path == requestedParts.path)) and (registeredParts.query == requestedParts.query)) and ((registeredParts.port == requestedParts.port) or (((effectiveApplicationType(registeredClients.get(requests.get(request).client).applicationType) == ApplicationType_Native) and ((registeredParts.scheme == "scheme_http") and loopbackHosts.contains(registeredParts.host))) and ((requestedParts.scheme == "scheme_http") and loopbackHosts.contains(requestedParts.host)))))
+        | Result_UriParts_UriError_Ok(requestedParts) => ((((((registeredParts.scheme == requestedParts.scheme) and (registeredParts.hasAuthority == requestedParts.hasAuthority)) and (registeredParts.host == requestedParts.host)) and (registeredParts.path == requestedParts.path)) and (registeredParts.query == requestedParts.query)) and ((registeredParts.port == requestedParts.port) or (((registeredClients.keys().contains(requests.get(request).client) and (effectiveApplicationType(registeredClients.get(requests.get(request).client).applicationType) == ApplicationType_Native)) and ((registeredParts.scheme == "scheme_http") and loopbackHosts.contains(registeredParts.host))) and ((requestedParts.scheme == "scheme_http") and loopbackHosts.contains(requestedParts.host)))))
         | Result_UriParts_UriError_Err(_) => false
       }
     | Result_UriParts_UriError_Err(_) => false
@@ -5620,7 +5834,7 @@ module session {
   //   出典: rfc8252/claimed-https/record-client-type RFC 8252 7.2 (REQUIRED)
   val redirectUriAllowed = codes.keys().forall(codeId => (registeredClients.keys().contains(codes.get(codeId).client) and registeredClients.get(codes.get(codeId).client).redirectUris.exists(registered => match parseRedirectUri(registered) {
     | Result_UriParts_UriError_Ok(registeredParts) => match parseRedirectUri(codes.get(codeId).redirectUri) {
-        | Result_UriParts_UriError_Ok(requestedParts) => ((((((registeredParts.scheme == requestedParts.scheme) and (registeredParts.hasAuthority == requestedParts.hasAuthority)) and (registeredParts.host == requestedParts.host)) and (registeredParts.path == requestedParts.path)) and (registeredParts.query == requestedParts.query)) and ((registeredParts.port == requestedParts.port) or (((effectiveApplicationType(registeredClients.get(codes.get(codeId).client).applicationType) == ApplicationType_Native) and ((registeredParts.scheme == "scheme_http") and loopbackHosts.contains(registeredParts.host))) and ((requestedParts.scheme == "scheme_http") and loopbackHosts.contains(requestedParts.host)))))
+        | Result_UriParts_UriError_Ok(requestedParts) => ((((((registeredParts.scheme == requestedParts.scheme) and (registeredParts.hasAuthority == requestedParts.hasAuthority)) and (registeredParts.host == requestedParts.host)) and (registeredParts.path == requestedParts.path)) and (registeredParts.query == requestedParts.query)) and ((registeredParts.port == requestedParts.port) or (((registeredClients.keys().contains(codes.get(codeId).client) and (effectiveApplicationType(registeredClients.get(codes.get(codeId).client).applicationType) == ApplicationType_Native)) and ((registeredParts.scheme == "scheme_http") and loopbackHosts.contains(registeredParts.host))) and ((requestedParts.scheme == "scheme_http") and loopbackHosts.contains(requestedParts.host)))))
         | Result_UriParts_UriError_Err(_) => false
       }
     | Result_UriParts_UriError_Err(_) => false
@@ -5645,7 +5859,7 @@ module session {
   //   出典: saniwa/redirect-uri/loopback-exception-http-only 設計判断
   val portVariesOnlyForNativeLoopback = codes.keys().forall(codeId => (registeredClients.keys().contains(codes.get(codeId).client) implies registeredClients.get(codes.get(codeId).client).redirectUris.forall(registered => match parseRedirectUri(registered) {
     | Result_UriParts_UriError_Ok(registeredParts) => match parseRedirectUri(codes.get(codeId).redirectUri) {
-        | Result_UriParts_UriError_Ok(requestedParts) => (((((((registeredParts.scheme == requestedParts.scheme) and (registeredParts.hasAuthority == requestedParts.hasAuthority)) and (registeredParts.host == requestedParts.host)) and (registeredParts.path == requestedParts.path)) and (registeredParts.query == requestedParts.query)) and (registeredParts.port != requestedParts.port)) implies (((effectiveApplicationType(registeredClients.get(codes.get(codeId).client).applicationType) == ApplicationType_Native) and ((registeredParts.scheme == "scheme_http") and loopbackHosts.contains(registeredParts.host))) and ((requestedParts.scheme == "scheme_http") and loopbackHosts.contains(requestedParts.host))))
+        | Result_UriParts_UriError_Ok(requestedParts) => (((((((registeredParts.scheme == requestedParts.scheme) and (registeredParts.hasAuthority == requestedParts.hasAuthority)) and (registeredParts.host == requestedParts.host)) and (registeredParts.path == requestedParts.path)) and (registeredParts.query == requestedParts.query)) and (registeredParts.port != requestedParts.port)) implies (((registeredClients.keys().contains(codes.get(codeId).client) and (effectiveApplicationType(registeredClients.get(codes.get(codeId).client).applicationType) == ApplicationType_Native)) and ((registeredParts.scheme == "scheme_http") and loopbackHosts.contains(registeredParts.host))) and ((requestedParts.scheme == "scheme_http") and loopbackHosts.contains(requestedParts.host))))
         | Result_UriParts_UriError_Err(_) => true
       }
     | Result_UriParts_UriError_Err(_) => true
@@ -5686,8 +5900,8 @@ module session {
   //   出典: rfc9700/pkce/public-clients RFC 9700 2.1.1 (MUST)
   //   出典: saniwa/settings/pkce-requirement 設計判断
   val pkceEnforced = requests.keys().forall(request => ((requests.get(request).codeChallenge == Option_CodeChallenge_None) implies (match requests.get(request).state {
-    | RequestState_Pending(_) => ((registeredClients.get(requests.get(request).client).authentication != ClientAuthentication_NoAuthentication) and (settings.pkce == PkceRequirement_PublicClients))
-    | RequestState_Issued(_) => ((registeredClients.get(requests.get(request).client).authentication != ClientAuthentication_NoAuthentication) and (settings.pkce == PkceRequirement_PublicClients))
+    | RequestState_Pending(_) => ((registeredClients.keys().contains(requests.get(request).client) and (registeredClients.get(requests.get(request).client).authentication != ClientAuthentication_NoAuthentication)) and (settings.pkce == PkceRequirement_PublicClients))
+    | RequestState_Issued(_) => ((registeredClients.keys().contains(requests.get(request).client) and (registeredClients.get(requests.get(request).client).authentication != ClientAuthentication_NoAuthentication)) and (settings.pkce == PkceRequirement_PublicClients))
     | RequestState_Failed(_) => true
   })))
   
@@ -6069,7 +6283,7 @@ module session {
   val stolenCodeUseless = attackerGrants.forall(stolen => issuances.exists(issuance => ((((issuance.code == tokens.get(stolen).code) and attackerVerifiers.exists(own => ((match own {
     | Option_CodeVerifier_Some(value) => Option_CodeChallenge_Some(s256Challenge(value))
     | Option_CodeVerifier_None => Option_CodeChallenge_None
-  }) == submissions.get(issuance.request).codeChallenge))) and (submissions.get(issuance.request).client == tokens.get(stolen).client)) and ((tokens.get(stolen).client == "c2") or (registeredClients.get(tokens.get(stolen).client).authentication == ClientAuthentication_NoAuthentication)))))
+  }) == submissions.get(issuance.request).codeChallenge))) and (submissions.get(issuance.request).client == tokens.get(stolen).client)) and ((tokens.get(stolen).client == "c2") or (registeredClients.keys().contains(tokens.get(stolen).client) and (registeredClients.get(tokens.get(stolen).client).authentication == ClientAuthentication_NoAuthentication))))))
   
   // 制約 session/invariant/injection-prevented: クライアントが、ほかのブラウザに発行されたコードで利用者をログインさせるのは、2つのブラウザの認可リクエストの code_challenge が同じか、どちらにも無いときだけである。リクエストごとに code_verifier を作るクライアントには、コードを注入できない
   //   出典: rfc9700/code-injection/verifier-mismatch RFC 9700 4.5.3.1 (語なし)

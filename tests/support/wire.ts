@@ -1,6 +1,7 @@
 import { evaluateFn, key, referenceExterns } from "../../src/eval/eval.ts";
 import type { Value } from "../../src/eval/eval.ts";
 import type { Module } from "../../src/ir/ir.ts";
+import { seedOf } from "./seed.ts";
 import { generatorOf } from "./typescript.ts";
 
 // 他の言語の実装と値をやり取りする JSON の形式。
@@ -48,10 +49,10 @@ export const failed = "評価の失敗";
 export type Case = { readonly fn: string; readonly args: readonly Value[] };
 
 export const casesOf = (m: Module, functions: readonly string[], samples: number): readonly Case[] =>
-  functions.flatMap((name, i) => {
+  functions.flatMap((name) => {
     const fn = m.fns.find((f) => f.name === name);
     if (fn === undefined) throw new Error(`関数 ${name} がありません`);
-    const g = generatorOf(m, 1000 + i);
+    const g = generatorOf(m, seedOf("differential", name));
     return Array.from({ length: samples }, () => ({ fn: name, args: g.tuple(fn.params.map((p) => p.ty)) }));
   });
 

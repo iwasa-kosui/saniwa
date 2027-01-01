@@ -15,7 +15,8 @@ import {
   setOf,
   some,
 } from "../../src/dsl/core.ts";
-import { clientRepresentatives, digestTables, logicalTime, oidcRepresentatives, promptRepresentatives, uriPartsRepresentatives } from "./decisions.ts";
+import { hasDotSegment, parseClientIdentifier } from "./client-document.ts";
+import { clientIdentifierRepresentatives, clientRepresentatives, digestTables, logicalTime, oidcRepresentatives, promptRepresentatives, uriPartsRepresentatives } from "./decisions.ts";
 import { parseServerUri } from "./id-token.ts";
 import { requestedScopes } from "./parameters.ts";
 import { browserIdOf, codeIdOf, requestBindingOf, secretDigestOf, tokenIdOf } from "./confidential-values.ts";
@@ -29,6 +30,7 @@ import {
   BrowserSecret,
   ChallengeMethodParam,
   ClaimName,
+  ClientId,
   ClientSecret,
   ClientState,
   ErrorCode,
@@ -238,6 +240,11 @@ export const serverUriPaths: readonly (readonly [string, string])[] = [
   ["https://op.example/jwks", "/jwks"],
 ];
 
+export const clientIdentifierTable = [
+  ["client_document", "https://client.example/client.json", "client.example"],
+  ["attacker_document", "https://attacker.example/client.json", "attacker.example"],
+] as const;
+
 export const schemeRepresentatives = [
   ["scheme_https", "https"],
   ["scheme_http", "http"],
@@ -263,6 +270,8 @@ export const pathRepresentatives = [
   ["path_token", "/token"],
   ["path_jwks", "/jwks"],
   ["path_userinfo", "/userinfo"],
+  ["path_root", "/"],
+  ["path_client_document", "/client.json"],
 ] as const;
 
 export const portRepresentatives = [
@@ -343,7 +352,7 @@ export const typeAbstractions = [
   abstractRepresentatives(
     UriPath,
     pathRepresentatives.map(([label, value]) => [label, value] as const),
-    ["パスは8つの代表値だけを扱う。パーセントエンコードの違いと、ドット区間を含む値は検査していない。"],
+    ["パスは10個の代表値だけを扱う。パーセントエンコードの違いと、ドット区間を含む値は検査していない。"],
     {
       id: "session/model/uri-path-representatives",
       title: "URI のパスを代表値で検査する",
@@ -791,6 +800,47 @@ export const fnAbstractions = [
           ),
         err(UriParts, UriError.of("Unparseable")),
       ),
+  ),
+  abstractFn1(
+    parseClientIdentifier,
+    ["代表の client_id の入力だけを確認する。代表値に無い client_id は、解釈できないものとして扱う。検査では client_id の URL をラベルで表す。ラベルが表す URL の部品が参照実装の解釈と一致することは、モデル検査の外で検証する。"],
+    {
+      id: "session/model/client-identifier-parse-table",
+      title: "client_id の URL の解釈を、代表の client_id と部品の対応表に置き換える",
+      basis: [byDecision(clientIdentifierRepresentatives)],
+    },
+    (client) =>
+      clientIdentifierTable.reduceRight(
+        (rest, [label, , host]) =>
+          ifElse(
+            client.eq(ClientId.lit(label)),
+            ok(
+              UriParts.make({
+                scheme: UriScheme.lit("https"),
+                hasAuthority: bool(true),
+                userinfo: none(UriUserinfo),
+                host: UriHost.lit(host),
+                port: none(UriPort),
+                path: UriPath.lit("/client.json"),
+                query: none(UriQuery),
+                fragment: none(UriFragment),
+              }),
+              UriError,
+            ),
+            rest,
+          ),
+        err(UriParts, UriError.of("Unparseable")),
+      ),
+  ),
+  abstractFn1(
+    hasDotSegment,
+    ["パスの代表値の入力だけを確認する。. か .. を表す要素を持つパスは代表値に無く、検査していない。対応表が具体定義と一致することは、モデル検査の外で検証する。"],
+    {
+      id: "session/model/dot-segment-table",
+      title: "パスのドットの要素の判定を、パスの代表値の対応表に置き換える",
+      basis: [byDecision(clientIdentifierRepresentatives)],
+    },
+    () => bool(false),
   ),
   abstractFn1(
     schemeLabelCount,

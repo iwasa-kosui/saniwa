@@ -1,8 +1,21 @@
 {
   "format": "saniwa-trace/3",
   "module": "session",
-  "hash": "sha256:fe8d74d990199350acf8170af05c815c27cfb0f2a308014b4c0cf4b9590cfabb",
+  "hash": "sha256:51c9910a91ac78585a5653e491fcb6e51620e982d8269250d539b192dad87e6a",
   "documents": [
+    {
+      "id": "oauth-cimd",
+      "title": "OAuth Client ID Metadata Document",
+      "version": "draft-ietf-oauth-client-id-metadata-document-03 (2026-11-02)",
+      "url": "https://www.ietf.org/archive/id/draft-ietf-oauth-client-id-metadata-document-03.txt",
+      "keywordNotice": {
+        "kind": "declared",
+        "section": "2",
+        "url": "https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-2",
+        "quote": "BCP 14 [RFC2119] [RFC8174] when, and only when, they appear in all capitals, as shown here.",
+        "quoteVerified": true
+      }
+    },
     {
       "id": "oidc-core",
       "title": "OpenID Connect Core 1.0",
@@ -117,6 +130,19 @@
       }
     },
     {
+      "id": "rfc7591",
+      "title": "RFC 7591",
+      "version": "RFC 7591",
+      "url": "https://www.rfc-editor.org/rfc/rfc7591.html",
+      "keywordNotice": {
+        "kind": "declared",
+        "section": "1.1",
+        "url": "https://www.rfc-editor.org/rfc/rfc7591.html#section-1.1",
+        "quote": "document are to be interpreted as described in [RFC2119].",
+        "quoteVerified": true
+      }
+    },
+    {
       "id": "rfc7636",
       "title": "RFC 7636",
       "version": "RFC 7636",
@@ -196,6 +222,1357 @@
     }
   ],
   "requirements": [
+    {
+      "id": "oauth-cimd/authorization-response/iss",
+      "title": "認可応答に iss を含める",
+      "document": "oauth-cimd",
+      "section": "7",
+      "url": "https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-7",
+      "keyword": "MUST",
+      "obligation": "必須",
+      "quote": "The authorization response MUST include the iss parameter, as defined in [RFC9207].",
+      "quoteVerified": true,
+      "subject": "明示なし",
+      "condition": "認可応答を返すとき",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "reaches": [],
+      "mutants": []
+    },
+    {
+      "id": "oauth-cimd/cache/http-headers",
+      "title": "HTTP のキャッシュのヘッダーに従う",
+      "document": "oauth-cimd",
+      "section": "6.2",
+      "url": "https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-6.2",
+      "keyword": "SHOULD",
+      "obligation": "推奨",
+      "quote": "The authorization server SHOULD respect HTTP cache headers [RFC9111] when caching client metadata.",
+      "quoteVerified": true,
+      "subject": "OP",
+      "condition": "クライアントのメタデータをキャッシュするとき",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": "SHOULD で OP が主体だが、HTTP のヘッダーの読み取りは外側の層の要求である。文書の取得は純粋関数の外側の層の要求であるため、制約が無い。規則では確認していない。",
+      "constraints": [],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "reaches": [],
+      "mutants": []
+    },
+    {
+      "id": "oauth-cimd/cache/maximum",
+      "title": "キャッシュの期間に上限を設ける",
+      "document": "oauth-cimd",
+      "section": "6.2",
+      "url": "https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-6.2",
+      "keyword": "SHOULD",
+      "obligation": "推奨",
+      "quote": "The authorization server SHOULD enforce a maximum effective cache duration regardless of the cache directives in the response",
+      "quoteVerified": true,
+      "subject": "OP",
+      "condition": "クライアントのメタデータをキャッシュするとき",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": "SHOULD で OP が主体である。後の変更で扱う。キャッシュの期限を決める規則で、上限を設ける。",
+      "constraints": [],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "reaches": [],
+      "mutants": []
+    },
+    {
+      "id": "oauth-cimd/cache/minimum",
+      "title": "指示が無ければ、キャッシュの期間に下限を設ける",
+      "document": "oauth-cimd",
+      "section": "6.2",
+      "url": "https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-6.2",
+      "keyword": "SHOULD",
+      "obligation": "推奨",
+      "quote": "The authorization server SHOULD also enforce a minimum effective cache duration when none is otherwise indicated.",
+      "quoteVerified": true,
+      "subject": "OP",
+      "condition": "応答にキャッシュの期間の指示が無いとき",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": "SHOULD で OP が主体である。後の変更で扱う。キャッシュの期限を決める規則で、下限を設ける。",
+      "constraints": [],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "reaches": [],
+      "mutants": []
+    },
+    {
+      "id": "oauth-cimd/cache/no-errors",
+      "title": "エラーの応答をキャッシュしない",
+      "document": "oauth-cimd",
+      "section": "6.2",
+      "url": "https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-6.2",
+      "keyword": "MUST NOT",
+      "obligation": "必須",
+      "quote": "The authorization server MUST NOT cache error responses.",
+      "quoteVerified": true,
+      "subject": "OP",
+      "condition": "クライアントのメタデータをキャッシュするとき",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "reaches": [],
+      "mutants": []
+    },
+    {
+      "id": "oauth-cimd/cache/no-invalid-documents",
+      "title": "不正な文書をキャッシュしない",
+      "document": "oauth-cimd",
+      "section": "6.2",
+      "url": "https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-6.2",
+      "keyword": "MUST NOT",
+      "obligation": "必須",
+      "quote": "The authorization server also MUST NOT cache documents which are invalid or malformed.",
+      "quoteVerified": true,
+      "subject": "OP",
+      "condition": "クライアントのメタデータをキャッシュするとき",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "reaches": [],
+      "mutants": []
+    },
+    {
+      "id": "oauth-cimd/cache/rate-limit",
+      "title": "繰り返しの取得を避けるため、回数を制限してよい",
+      "document": "oauth-cimd",
+      "section": "6.2",
+      "url": "https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-6.2",
+      "keyword": "MAY",
+      "obligation": "任意",
+      "quote": "The authorization server MAY implement rate limiting or other measures to avoid repeatedly fetching",
+      "quoteVerified": true,
+      "subject": "OP",
+      "condition": "クライアントのメタデータ文書を取得するとき",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": "MAY で OP が主体だが、文書の取得は純粋関数の外側の層の要求であるため、制約が無い。規則では確認していない。",
+      "constraints": [],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "reaches": [],
+      "mutants": []
+    },
+    {
+      "id": "oauth-cimd/client-auth/abort-unsupported",
+      "title": "対応する方式が1つも無ければ、認可リクエストとトークンリクエストを invalid_client で中止する",
+      "document": "oauth-cimd",
+      "section": "5",
+      "url": "https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-5",
+      "keyword": "MUST",
+      "obligation": "必須",
+      "quote": "the authorization server MUST abort the authorization request and token requests with invalid_client.",
+      "quoteVerified": true,
+      "subject": "OP",
+      "condition": "文書が宣言した認証の方式に、認可サーバーが1つも対応していないとき",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/client-document/none-selectable"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "reaches": [],
+      "mutants": []
+    },
+    {
+      "id": "oauth-cimd/client-auth/ignore-unsupported",
+      "title": "対応しない方式が残っていても誤りとしない",
+      "document": "oauth-cimd",
+      "section": "5",
+      "url": "https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-5",
+      "keyword": "SHOULD NOT",
+      "obligation": "推奨",
+      "quote": "that it supports, and SHOULD NOT consider it an error that it does not support the remaining values",
+      "quoteVerified": true,
+      "subject": "OP",
+      "condition": "文書の token_endpoint_auth_methods_supported に、対応する方式としない方式があるとき",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/client-document/none-selectable"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "reaches": [],
+      "mutants": []
+    },
+    {
+      "id": "oauth-cimd/client-auth/method-listed",
+      "title": "token_endpoint_auth_method の値を、token_endpoint_auth_methods_supported に含める",
+      "document": "oauth-cimd",
+      "section": "5",
+      "url": "https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-5",
+      "keyword": "MUST",
+      "obligation": "必須",
+      "quote": "then the value in token_endpoint_auth_method MUST be included within token_endpoint_auth_methods_supported",
+      "quoteVerified": true,
+      "subject": "明示なし",
+      "condition": "文書に2つの項目がどちらもあるとき",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/client-document/auth-method-listed",
+        "session/client-document/single-auth-method"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "reaches": [],
+      "mutants": []
+    },
+    {
+      "id": "oauth-cimd/client-auth/no-registration-default",
+      "title": "token_endpoint_auth_method に RFC 7591 の既定値を使わない",
+      "document": "oauth-cimd",
+      "section": "5",
+      "url": "https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-5",
+      "keyword": "MUST NOT",
+      "obligation": "必須",
+      "quote": "Authorization servers MUST NOT apply the default value of token_endpoint_auth_method defined in Section 2 of [RFC7591],",
+      "quoteVerified": true,
+      "subject": "OP",
+      "condition": "文書に token_endpoint_auth_method が無いとき",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/client-document/auth-method-absent"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "reaches": [],
+      "mutants": []
+    },
+    {
+      "id": "oauth-cimd/client-auth/none-assumed",
+      "title": "認証の方式を示す項目がどちらも無ければ、none とみなす",
+      "document": "oauth-cimd",
+      "section": "5",
+      "url": "https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-5",
+      "keyword": "MUST",
+      "obligation": "必須",
+      "quote": "the authorization server MUST assume the token endpoint authentication method of none.",
+      "quoteVerified": true,
+      "subject": "OP",
+      "condition": "文書に token_endpoint_auth_method も token_endpoint_auth_methods_supported も無いとき",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/client-document/auth-method-absent"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "reaches": [],
+      "mutants": []
+    },
+    {
+      "id": "oauth-cimd/client-auth/recognize-list",
+      "title": "token_endpoint_auth_methods_supported の有無を認識する",
+      "document": "oauth-cimd",
+      "section": "5",
+      "url": "https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-5",
+      "keyword": "MUST",
+      "obligation": "必須",
+      "quote": "Authorization servers MUST recognise the presence of the token_endpoint_auth_methods_supported property, even if they do not",
+      "quoteVerified": true,
+      "subject": "OP",
+      "condition": "文書を読み取るとき",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/client-document/auth-methods-listed"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "reaches": [],
+      "mutants": []
+    },
+    {
+      "id": "oauth-cimd/client-auth/reject-credentials",
+      "title": "none のクライアントが認証情報を送ったら invalid_client で拒否する",
+      "document": "oauth-cimd",
+      "section": "5",
+      "url": "https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-5",
+      "keyword": "MUST",
+      "obligation": "必須",
+      "quote": "the authorization server MUST reject the request with invalid_client.",
+      "quoteVerified": true,
+      "subject": "OP",
+      "condition": "認証の方式が none と決まったクライアントが、トークンリクエストに認証情報を付けたとき",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "reaches": [],
+      "mutants": []
+    },
+    {
+      "id": "oauth-cimd/client-auth/select-supported",
+      "title": "クライアントが挙げた方式から、対応する方式を選ぶ",
+      "document": "oauth-cimd",
+      "section": "5",
+      "url": "https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-5",
+      "keyword": "SHOULD",
+      "obligation": "推奨",
+      "quote": "An authorization server SHOULD select one of the values in token_endpoint_auth_methods_supported that it supports",
+      "quoteVerified": true,
+      "subject": "OP",
+      "condition": "文書に token_endpoint_auth_methods_supported があるとき",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/client-document/none-selectable"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "reaches": [],
+      "mutants": []
+    },
+    {
+      "id": "oauth-cimd/discovery-error/abort",
+      "title": "文書の取得に失敗したら認可リクエストを中止する",
+      "document": "oauth-cimd",
+      "section": "6.1",
+      "url": "https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-6.1",
+      "keyword": "SHOULD",
+      "obligation": "推奨",
+      "quote": "SHOULD abort the authorization request",
+      "quoteVerified": true,
+      "subject": "OP",
+      "condition": "文書の取得を試みて失敗したとき",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": "SHOULD で OP が主体である。後の変更で扱う。認可リクエストの中止は、認可の操作につなぐ変更で加える。",
+      "constraints": [],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "reaches": [],
+      "mutants": []
+    },
+    {
+      "id": "oauth-cimd/discovery-error/inform-user",
+      "title": "文書を取得できないか不正なら、利用者にエラーを知らせる",
+      "document": "oauth-cimd",
+      "section": "6.1",
+      "url": "https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-6.1",
+      "keyword": "SHOULD",
+      "obligation": "推奨",
+      "quote": "and SHOULD inform the user of the error.",
+      "quoteVerified": true,
+      "subject": "OP",
+      "condition": "クライアントのメタデータ文書を取得できないか、文書が不正なとき",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": "SHOULD で OP が主体だが、利用者にエラーを知らせる画面の表示は、画面を持たないヘッドレスなモデルの範囲外である。",
+      "constraints": [],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "reaches": [],
+      "mutants": []
+    },
+    {
+      "id": "oauth-cimd/discovery-error/keep-cached",
+      "title": "一時的な失敗では、キャッシュした正しいメタデータを捨てない",
+      "document": "oauth-cimd",
+      "section": "6.1",
+      "url": "https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-6.1",
+      "keyword": "SHOULD NOT",
+      "obligation": "推奨",
+      "quote": "An authorization server SHOULD NOT discard previously cached valid client metadata on transient failures.",
+      "quoteVerified": true,
+      "subject": "OP",
+      "condition": "文書の取得が一時的に失敗したとき",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": "SHOULD NOT で OP が主体だが、キャッシュの保存は外側の層の要求である。文書の取得は純粋関数の外側の層の要求であるため、制約が無い。規則では確認していない。",
+      "constraints": [],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "reaches": [],
+      "mutants": []
+    },
+    {
+      "id": "oauth-cimd/discovery-error/no-redirect",
+      "title": "文書を取得できないか不正なら、クライアントへリダイレクトしない",
+      "document": "oauth-cimd",
+      "section": "6.1",
+      "url": "https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-6.1",
+      "keyword": "MUST NOT",
+      "obligation": "必須",
+      "quote": "MUST NOT redirect the user agent to the client",
+      "quoteVerified": true,
+      "subject": "OP",
+      "condition": "クライアントのメタデータ文書を取得できないか、文書が不正なとき",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "reaches": [],
+      "mutants": []
+    },
+    {
+      "id": "oauth-cimd/discovery-error/token-endpoint",
+      "title": "トークンエンドポイントでは invalid_client を返す",
+      "document": "oauth-cimd",
+      "section": "6.1",
+      "url": "https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-6.1",
+      "keyword": "MUST",
+      "obligation": "必須",
+      "quote": "At the token endpoint or pushed authorization request endpoint, the authorization server MUST return an invalid_client error,",
+      "quoteVerified": true,
+      "subject": "OP",
+      "condition": "クライアントのメタデータ文書を取得できないか、文書が不正なとき",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "reaches": [],
+      "mutants": []
+    },
+    {
+      "id": "oauth-cimd/discovery/accept-header",
+      "title": "文書の取得で application/json の Accept ヘッダーを送る",
+      "document": "oauth-cimd",
+      "section": "6",
+      "url": "https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-6",
+      "keyword": "SHOULD",
+      "obligation": "推奨",
+      "quote": "The Authorization Server SHOULD send an Accept header of application/json as described in Section 12.5.1 of [RFC9110]",
+      "quoteVerified": true,
+      "subject": "OP",
+      "condition": "クライアントのメタデータ文書を取得するとき",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": "SHOULD で OP が主体だが、文書の取得は純粋関数の外側の層の要求であるため、制約が無い。規則では確認していない。",
+      "constraints": [],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "reaches": [],
+      "mutants": []
+    },
+    {
+      "id": "oauth-cimd/discovery/empty-intersection",
+      "title": "grant_types か response_types の共通部分が空なら拒否する",
+      "document": "oauth-cimd",
+      "section": "6",
+      "url": "https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-6",
+      "keyword": "MUST",
+      "obligation": "必須",
+      "quote": "If the intersection of either of these two properties is empty, the Authorization Server MUST reject the request with",
+      "quoteVerified": true,
+      "subject": "OP",
+      "condition": "文書の grant_types か response_types に、対応する値が無いとき",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/client-document/grant-types",
+        "session/client-document/response-types"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "reaches": [],
+      "mutants": []
+    },
+    {
+      "id": "oauth-cimd/discovery/fetch",
+      "title": "Client Identifier URL から文書を自動で取得する",
+      "document": "oauth-cimd",
+      "section": "6",
+      "url": "https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-6",
+      "keyword": "SHOULD",
+      "obligation": "推奨",
+      "quote": "Authorization servers SHOULD automatically fetch the Client ID Metadata Document at the Client Identifier URL to retrieve",
+      "quoteVerified": true,
+      "subject": "OP",
+      "condition": "client_id が Client Identifier URL であるとき",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": "SHOULD で OP が主体だが、文書の取得は純粋関数の外側の層の要求であるため、制約が無い。規則では確認していない。",
+      "constraints": [],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "reaches": [],
+      "mutants": []
+    },
+    {
+      "id": "oauth-cimd/discovery/intersection",
+      "title": "grant_types と response_types を、対応する値との共通部分に絞る",
+      "document": "oauth-cimd",
+      "section": "6",
+      "url": "https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-6",
+      "keyword": "MUST",
+      "obligation": "必須",
+      "quote": "The Authorization Server MUST filter the grant_types and response_types array-valued fields and find the intersection",
+      "quoteVerified": true,
+      "subject": "OP",
+      "condition": "文書を読み取るとき",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/client-document/grant-types",
+        "session/client-document/response-types",
+        "session/client-document/supported-grant-types",
+        "session/client-document/supported-response-types"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "reaches": [],
+      "mutants": []
+    },
+    {
+      "id": "oauth-cimd/discovery/no-redirect-following",
+      "title": "文書の取得で HTTP のリダイレクトを自動で追従しない",
+      "document": "oauth-cimd",
+      "section": "6",
+      "url": "https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-6",
+      "keyword": "MUST NOT",
+      "obligation": "必須",
+      "quote": "The authorization server MUST NOT automatically follow HTTP redirects when fetching the Client ID Metadata Document.",
+      "quoteVerified": true,
+      "subject": "OP",
+      "condition": "クライアントのメタデータ文書を取得するとき",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "reaches": [],
+      "mutants": []
+    },
+    {
+      "id": "oauth-cimd/discovery/other-status",
+      "title": "200 以外の状態コードをエラーの応答として扱う",
+      "document": "oauth-cimd",
+      "section": "6",
+      "url": "https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-6",
+      "keyword": "MUST",
+      "obligation": "必須",
+      "quote": "The authorization server MUST treat all other HTTP status codes as an error response, as described in Section 6.1.",
+      "quoteVerified": true,
+      "subject": "OP",
+      "condition": "クライアントのメタデータ文書を取得するとき",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/client-document/status"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "reaches": [],
+      "mutants": []
+    },
+    {
+      "id": "oauth-cimd/discovery/refetch",
+      "title": "文書を定期的に取得し直す",
+      "document": "oauth-cimd",
+      "section": "6",
+      "url": "https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-6",
+      "keyword": "SHOULD",
+      "obligation": "推奨",
+      "quote": "Authorization servers SHOULD periodically re-fetch the Client ID Metadata Document as the contents may change over time.",
+      "quoteVerified": true,
+      "subject": "OP",
+      "condition": "クライアントのメタデータをキャッシュするとき",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": "SHOULD で OP が主体だが、文書の取得は純粋関数の外側の層の要求であるため、制約が無い。規則では確認していない。",
+      "constraints": [],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "reaches": [],
+      "mutants": []
+    },
+    {
+      "id": "oauth-cimd/display/hostname",
+      "title": "認可の画面に client_id のホスト名を表示する",
+      "document": "oauth-cimd",
+      "section": "10.6",
+      "url": "https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-10.6",
+      "keyword": "SHOULD",
+      "obligation": "推奨",
+      "quote": "The authorization server SHOULD display the hostname of the client_id on the authorization interface,",
+      "quoteVerified": true,
+      "subject": "OP",
+      "condition": "認可の画面を表示するとき",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": "SHOULD で OP が主体である。後の変更で扱う。画面に渡すホスト名は、認可の操作につなぐ変更で応答に加える。表示は外側の層の要求である。",
+      "constraints": [],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "reaches": [],
+      "mutants": []
+    },
+    {
+      "id": "oauth-cimd/document-size/limit",
+      "title": "読み取って処理するデータの量を制限する",
+      "document": "oauth-cimd",
+      "section": "10.11",
+      "url": "https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-10.11",
+      "keyword": "SHOULD",
+      "obligation": "推奨",
+      "quote": "Instead, authorization servers SHOULD limit the amount of data they read and process when fetching a Client ID Metadata Document",
+      "quoteVerified": true,
+      "subject": "OP",
+      "condition": "クライアントのメタデータ文書を取得するとき",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/client-document/maximum-bytes"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "reaches": [],
+      "mutants": []
+    },
+    {
+      "id": "oauth-cimd/document-size/recommended",
+      "title": "読み取る大きさの上限として5キロバイトを勧める",
+      "document": "oauth-cimd",
+      "section": "10.11",
+      "url": "https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-10.11",
+      "keyword": "語なし",
+      "obligation": "記述",
+      "quote": "The recommended maximum size to read is 5 kilobytes",
+      "quoteVerified": true,
+      "subject": "明示なし",
+      "condition": "クライアントのメタデータ文書を取得するとき",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/client-document/maximum-bytes"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "reaches": [],
+      "mutants": []
+    },
+    {
+      "id": "oauth-cimd/document/client-id",
+      "title": "文書の client_id を Client Identifier URL と一致させる",
+      "document": "oauth-cimd",
+      "section": "4",
+      "url": "https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-4",
+      "keyword": "MUST",
+      "obligation": "必須",
+      "quote": "MUST contain a client_id property whose value MUST match the Client Identifier URL",
+      "quoteVerified": true,
+      "subject": "明示なし",
+      "condition": "クライアントのメタデータ文書を公開するとき",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/client-document/client-id"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "reaches": [],
+      "mutants": []
+    },
+    {
+      "id": "oauth-cimd/document/fetched-url",
+      "title": "文書の client_id を、文書の取得に使った URL と一致させる",
+      "document": "oauth-cimd",
+      "section": "4",
+      "url": "https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-4",
+      "keyword": "MUST",
+      "obligation": "必須",
+      "quote": "which MUST also match the URL that the authorization server used to fetch the document;",
+      "quoteVerified": true,
+      "subject": "明示なし",
+      "condition": "クライアントのメタデータ文書を取得するとき",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "reaches": [],
+      "mutants": []
+    },
+    {
+      "id": "oauth-cimd/document/status-ok",
+      "title": "文書を HTTP 200 で返す",
+      "document": "oauth-cimd",
+      "section": "4",
+      "url": "https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-4",
+      "keyword": "MUST",
+      "obligation": "必須",
+      "quote": "The Client ID Metadata Document MUST be served with a 200 OK HTTP status code.",
+      "quoteVerified": true,
+      "subject": "明示なし",
+      "condition": "クライアントのメタデータ文書を公開するとき",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/client-document/status"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "reaches": [],
+      "mutants": []
+    },
+    {
+      "id": "oauth-cimd/prior-decision/scope",
+      "title": "保存した認可の判断を、Client Identifier URL と resource の組ごとに分ける",
+      "document": "oauth-cimd",
+      "section": "10.12",
+      "url": "https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-10.12",
+      "keyword": "MUST",
+      "obligation": "必須",
+      "quote": "Any mechanism an authorization server uses to persist or reuse a prior authorization decision for a client MUST be scoped",
+      "quoteVerified": true,
+      "subject": "明示なし",
+      "condition": "以前の認可の判断を保存するか、再利用するとき",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "reaches": [],
+      "mutants": []
+    },
+    {
+      "id": "oauth-cimd/privacy/no-user-information",
+      "title": "文書の取得で、Cookie、利用者の情報、不要なヘッダーを送らない",
+      "document": "oauth-cimd",
+      "section": "11.1",
+      "url": "https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-11.1",
+      "keyword": "SHOULD",
+      "obligation": "推奨",
+      "quote": "Authorization servers SHOULD avoid sending cookies, user-specific information, or unnecessary request headers when",
+      "quoteVerified": true,
+      "subject": "OP",
+      "condition": "クライアントのメタデータ文書を取得するとき",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": "SHOULD で OP が主体だが、文書の取得は純粋関数の外側の層の要求であるため、制約が無い。規則では確認していない。",
+      "constraints": [],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "reaches": [],
+      "mutants": []
+    },
+    {
+      "id": "oauth-cimd/redirect/exact-match",
+      "title": "認可リクエストの redirect_uri を、登録した値と文字列として比べる",
+      "document": "oauth-cimd",
+      "section": "4.2",
+      "url": "https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-4.2",
+      "keyword": "MUST",
+      "obligation": "必須",
+      "quote": "and MUST ensure that the redirect URL in an authorization request is an exact match (using simple string comparison) of a registered redirect URL.",
+      "quoteVerified": true,
+      "subject": "OP",
+      "condition": "認可リクエストを受け取ったとき",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "reaches": [],
+      "mutants": []
+    },
+    {
+      "id": "oauth-cimd/redirect/loopback-exception",
+      "title": "ループバックの redirect_uri では、ポートの違いを許す",
+      "document": "oauth-cimd",
+      "section": "4.2",
+      "url": "https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-4.2",
+      "keyword": "語なし",
+      "obligation": "記述",
+      "quote": "An exception is made for redirect URIs on the loopback network interface, which allow for randomly assigned ports.",
+      "quoteVerified": true,
+      "subject": "明示なし",
+      "condition": "redirect_uri がループバックのインターフェースを指すとき",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": "ポートの違いを許す例外である。後の変更で扱う。認可リクエストの redirect_uri との照合は、認可の操作につなぐ変更で加え、既存の redirectUriMatches の例外を使う。",
+      "constraints": [],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "reaches": [],
+      "mutants": []
+    },
+    {
+      "id": "oauth-cimd/redirect/registration-required",
+      "title": "認可サーバーは redirect_uri の登録を求める",
+      "document": "oauth-cimd",
+      "section": "4.2",
+      "url": "https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-4.2",
+      "keyword": "MUST",
+      "obligation": "必須",
+      "quote": "According to [RFC9700], the authorization server MUST require registration of redirect URLs",
+      "quoteVerified": true,
+      "subject": "OP",
+      "condition": "redirect_uri を使うグラントのとき",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/client-document/registration"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "reaches": [],
+      "mutants": []
+    },
+    {
+      "id": "oauth-cimd/restrictions/auth-methods",
+      "title": "認証の方式を示す2つの項目に、禁じられた方式を含めない",
+      "document": "oauth-cimd",
+      "section": "4.1",
+      "url": "https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-4.1",
+      "keyword": "MUST NOT",
+      "obligation": "必須",
+      "quote": "the token_endpoint_auth_method and token_endpoint_auth_methods_supported properties MUST NOT include",
+      "quoteVerified": true,
+      "subject": "明示なし",
+      "condition": "クライアントのメタデータ文書を公開するとき",
+      "leadIn": null,
+      "items": [
+        "oauth-cimd/restrictions/shared-secret-methods"
+      ],
+      "checkedByItems": true,
+      "notApplied": null,
+      "constraints": [],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "reaches": [],
+      "mutants": []
+    },
+    {
+      "id": "oauth-cimd/restrictions/no-client-secret",
+      "title": "文書に client_secret と client_secret_expires_at を含めない",
+      "document": "oauth-cimd",
+      "section": "4.1",
+      "url": "https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-4.1",
+      "keyword": "MUST NOT",
+      "obligation": "必須",
+      "quote": "the client_secret and client_secret_expires_at properties MUST NOT be used",
+      "quoteVerified": true,
+      "subject": "明示なし",
+      "condition": "クライアントのメタデータ文書を公開するとき",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/client-document/no-client-secret"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "reaches": [],
+      "mutants": []
+    },
+    {
+      "id": "oauth-cimd/restrictions/no-private-key",
+      "title": "文書に秘密鍵を含めない",
+      "document": "oauth-cimd",
+      "section": "4.1",
+      "url": "https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-4.1",
+      "keyword": "MUST NOT",
+      "obligation": "必須",
+      "quote": "private key material MUST NOT be included in the Client ID Metadata Document;",
+      "quoteVerified": true,
+      "subject": "明示なし",
+      "condition": "クライアントのメタデータ文書を公開するとき",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/client-document/no-private-key"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "reaches": [],
+      "mutants": []
+    },
+    {
+      "id": "oauth-cimd/restrictions/one-key-source",
+      "title": "jwks_uri と jwks を併記しない",
+      "document": "oauth-cimd",
+      "section": "4.1",
+      "url": "https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-4.1",
+      "keyword": "MUST NOT",
+      "obligation": "必須",
+      "quote": "The \"jwks_uri\" and \"jwks\" parameters MUST NOT both be present in the same request or response, as described in [RFC7591]",
+      "quoteVerified": true,
+      "subject": "明示なし",
+      "condition": "クライアントのメタデータ文書を公開するとき",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/client-document/one-key-source"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "reaches": [],
+      "mutants": []
+    },
+    {
+      "id": "oauth-cimd/restrictions/shared-secret-methods",
+      "title": "共有の秘密を使うすべての方式を禁じる",
+      "document": "oauth-cimd",
+      "section": "4.1",
+      "url": "https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-4.1",
+      "keyword": "語なし",
+      "obligation": "必須",
+      "quote": "or any other method based around a shared symmetric secret",
+      "quoteVerified": true,
+      "subject": "明示なし",
+      "condition": "クライアントのメタデータ文書を公開するとき",
+      "leadIn": {
+        "id": "oauth-cimd/restrictions/auth-methods",
+        "keyword": "MUST NOT",
+        "quote": "the token_endpoint_auth_method and token_endpoint_auth_methods_supported properties MUST NOT include"
+      },
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/client-document/no-shared-secret-method",
+        "session/client-document/shared-secret-methods",
+        "session/client-document/single-auth-method"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "reaches": [],
+      "mutants": []
+    },
+    {
+      "id": "oauth-cimd/server-metadata/support",
+      "title": "対応していることを認可サーバーのメタデータで示す",
+      "document": "oauth-cimd",
+      "section": "8",
+      "url": "https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-8",
+      "keyword": "MUST",
+      "obligation": "必須",
+      "quote": "Authorization servers that publish Authorization Server Metadata [RFC8414] MUST include the following property to signal",
+      "quoteVerified": true,
+      "subject": "OP",
+      "condition": "認可サーバーのメタデータを公開するとき",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "reaches": [],
+      "mutants": []
+    },
+    {
+      "id": "oauth-cimd/ssrf/no-loopback-in-production",
+      "title": "ループバックからの取得を許す例外を、本番の配備で使わない",
+      "document": "oauth-cimd",
+      "section": "10.7",
+      "url": "https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-10.7",
+      "keyword": "MUST NOT",
+      "obligation": "必須",
+      "quote": "Authorization servers MUST NOT apply this exception in production deployments, since doing so would allow",
+      "quoteVerified": true,
+      "subject": "OP",
+      "condition": "本番に配備するとき",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "reaches": [],
+      "mutants": []
+    },
+    {
+      "id": "oauth-cimd/ssrf/special-use-addresses",
+      "title": "特別用途の IP アドレスに解決する URL から取得しない",
+      "document": "oauth-cimd",
+      "section": "10.7",
+      "url": "https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-10.7",
+      "keyword": "MUST NOT",
+      "obligation": "必須",
+      "quote": "Authorization servers MUST NOT fetch a Client ID Metadata Document URL or any URLs contained within",
+      "quoteVerified": true,
+      "subject": "OP",
+      "condition": "文書の URL か、文書に含まれる URL が、特別用途の IP アドレスに解決するとき",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "reaches": [],
+      "mutants": []
+    },
+    {
+      "id": "oauth-cimd/url/client-normalizes",
+      "title": "クライアントは自分の Client Identifier URL を正規化する",
+      "document": "oauth-cimd",
+      "section": "3",
+      "url": "https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-3",
+      "keyword": "SHOULD",
+      "obligation": "推奨",
+      "quote": "The client SHOULD normalize its Client Identifier URL as described in Sections 6.2.2 and 6.2.3 of [RFC3986],",
+      "quoteVerified": true,
+      "subject": "RP",
+      "condition": "クライアントが Client Identifier URL を決めるとき",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": "SHOULD で RP が主体である。OP は、client_id を正規化せずに文字列として比べる。",
+      "constraints": [],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "reaches": [],
+      "mutants": []
+    },
+    {
+      "id": "oauth-cimd/url/confusion",
+      "title": "ほかの主体の識別子と等しい Client Identifier URL を拒否する",
+      "document": "oauth-cimd",
+      "section": "10.1",
+      "url": "https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-10.1",
+      "keyword": "SHOULD",
+      "obligation": "推奨",
+      "quote": "To prevent token confusion attacks, an authorization server SHOULD reject a Client Identifier URL that is equal, using simple",
+      "quoteVerified": true,
+      "subject": "OP",
+      "condition": "client_id が Client Identifier URL であるとき",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/client-identifier/not-issuer"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "reaches": [],
+      "mutants": []
+    },
+    {
+      "id": "oauth-cimd/url/confusion-targets",
+      "title": "比べる相手は、自分の発行者の識別子と、信頼する主体の識別子とする",
+      "document": "oauth-cimd",
+      "section": "10.1",
+      "url": "https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-10.1",
+      "keyword": "語なし",
+      "obligation": "記述",
+      "quote": "to its own issuer identifier, or to the identifier of any authorization server",
+      "quoteVerified": true,
+      "subject": "OP",
+      "condition": "client_id が Client Identifier URL であるとき",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/client-identifier/not-issuer"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "reaches": [],
+      "mutants": []
+    },
+    {
+      "id": "oauth-cimd/url/https-scheme",
+      "title": "Client Identifier URL のスキームを https とする",
+      "document": "oauth-cimd",
+      "section": "3",
+      "url": "https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-3",
+      "keyword": "MUST",
+      "obligation": "必須",
+      "quote": "MUST use the https URL scheme",
+      "quoteVerified": true,
+      "subject": "明示なし",
+      "condition": "client_id が Client Identifier URL であるとき",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/client-identifier/https",
+        "session/client-identifier/interpretation",
+        "session/client-identifier/uninterpretable"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "reaches": [],
+      "mutants": []
+    },
+    {
+      "id": "oauth-cimd/url/no-dot-segments",
+      "title": "Client Identifier URL のパスに . と .. の要素を含めない",
+      "document": "oauth-cimd",
+      "section": "3",
+      "url": "https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-3",
+      "keyword": "MUST NOT",
+      "obligation": "必須",
+      "quote": "MUST NOT contain single-dot or double-dot path components",
+      "quoteVerified": true,
+      "subject": "明示なし",
+      "condition": "client_id が Client Identifier URL であるとき",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/client-identifier/dot-segment"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "reaches": [],
+      "mutants": []
+    },
+    {
+      "id": "oauth-cimd/url/no-fragment",
+      "title": "Client Identifier URL にフラグメントを含めない",
+      "document": "oauth-cimd",
+      "section": "3",
+      "url": "https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-3",
+      "keyword": "MUST NOT",
+      "obligation": "必須",
+      "quote": "MUST NOT contain a fragment component",
+      "quoteVerified": true,
+      "subject": "明示なし",
+      "condition": "client_id が Client Identifier URL であるとき",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/client-identifier/no-fragment"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "reaches": [],
+      "mutants": []
+    },
+    {
+      "id": "oauth-cimd/url/no-normalization",
+      "title": "認可サーバーは Client Identifier URL を正規化せずに比べる",
+      "document": "oauth-cimd",
+      "section": "3",
+      "url": "https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-3",
+      "keyword": "MUST NOT",
+      "obligation": "必須",
+      "quote": "as the Authorization Server MUST NOT normalize Client Identifier URLs when performing comparison.",
+      "quoteVerified": true,
+      "subject": "OP",
+      "condition": "Client Identifier URL を比べるとき",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/client-document/client-id"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "reaches": [],
+      "mutants": []
+    },
+    {
+      "id": "oauth-cimd/url/no-query",
+      "title": "Client Identifier URL にクエリを含めない",
+      "document": "oauth-cimd",
+      "section": "3",
+      "url": "https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-3",
+      "keyword": "SHOULD NOT",
+      "obligation": "推奨",
+      "quote": "SHOULD NOT contain a query component",
+      "quoteVerified": true,
+      "subject": "明示なし",
+      "condition": "client_id が Client Identifier URL であるとき",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/client-identifier/no-query"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "reaches": [],
+      "mutants": []
+    },
+    {
+      "id": "oauth-cimd/url/no-userinfo",
+      "title": "Client Identifier URL に userinfo を含めない",
+      "document": "oauth-cimd",
+      "section": "3",
+      "url": "https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-3",
+      "keyword": "MUST NOT",
+      "obligation": "必須",
+      "quote": "MUST NOT contain a userinfo component defined by [RFC3986]",
+      "quoteVerified": true,
+      "subject": "明示なし",
+      "condition": "client_id が Client Identifier URL であるとき",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/client-identifier/no-userinfo"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "reaches": [],
+      "mutants": []
+    },
+    {
+      "id": "oauth-cimd/url/path-required",
+      "title": "Client Identifier URL に / 以外のパスを含める",
+      "document": "oauth-cimd",
+      "section": "3",
+      "url": "https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-3",
+      "keyword": "MUST",
+      "obligation": "必須",
+      "quote": "MUST contain a path component other than /",
+      "quoteVerified": true,
+      "subject": "明示なし",
+      "condition": "client_id が Client Identifier URL であるとき",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/client-identifier/path"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "reaches": [],
+      "mutants": []
+    },
+    {
+      "id": "oauth-cimd/url/port-allowed",
+      "title": "Client Identifier URL にポートを含めてよい",
+      "document": "oauth-cimd",
+      "section": "3",
+      "url": "https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-3",
+      "keyword": "MAY",
+      "obligation": "任意",
+      "quote": "MAY contain a port",
+      "quoteVerified": true,
+      "subject": "明示なし",
+      "condition": "client_id が Client Identifier URL であるとき",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/client-identifier/parts"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "reaches": [],
+      "mutants": []
+    },
+    {
+      "id": "oauth-cimd/url/simple-comparison",
+      "title": "Client Identifier URL を文字列として比べる",
+      "document": "oauth-cimd",
+      "section": "3",
+      "url": "https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-3",
+      "keyword": "MUST",
+      "obligation": "必須",
+      "quote": "Client Identifier URLs MUST be compared using simple string comparison, as defined in Section 6.2.1 of [RFC3986].",
+      "quoteVerified": true,
+      "subject": "明示なし",
+      "condition": "Client Identifier URL を比べるとき",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/client-document/client-id"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "reaches": [],
+      "mutants": []
+    },
     {
       "id": "oidc-core/access-token/short-lifetime",
       "title": "アクセストークンの有効期間を短くする",
@@ -4940,6 +6317,76 @@
       "mutants": []
     },
     {
+      "id": "rfc7591/metadata/grant-types-default",
+      "title": "grant_types の省略は authorization_code だけを表す",
+      "document": "rfc7591",
+      "section": "2",
+      "url": "https://www.rfc-editor.org/rfc/rfc7591.html#section-2",
+      "keyword": "語なし",
+      "obligation": "記述",
+      "quote": "If omitted, the default behavior is that the client will use only the \"authorization_code\" Grant Type.",
+      "quoteVerified": true,
+      "subject": "RP",
+      "condition": "クライアントのメタデータに grant_types が無いとき",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/client-document/grant-types-default"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "reaches": [],
+      "mutants": []
+    },
+    {
+      "id": "rfc7591/metadata/response-types-default",
+      "title": "response_types の省略は code だけを表す",
+      "document": "rfc7591",
+      "section": "2",
+      "url": "https://www.rfc-editor.org/rfc/rfc7591.html#section-2",
+      "keyword": "語なし",
+      "obligation": "記述",
+      "quote": "If omitted, the default is that the client will use only the \"code\" response type.",
+      "quoteVerified": true,
+      "subject": "RP",
+      "condition": "クライアントのメタデータに response_types が無いとき",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/client-document/response-types-default"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "reaches": [],
+      "mutants": []
+    },
+    {
+      "id": "rfc7591/metadata/unknown-ignored",
+      "title": "理解できないメタデータを無視する",
+      "document": "rfc7591",
+      "section": "2",
+      "url": "https://www.rfc-editor.org/rfc/rfc7591.html#section-2",
+      "keyword": "MUST",
+      "obligation": "必須",
+      "quote": "The authorization server MUST ignore any client metadata sent by the client that it does not understand",
+      "quoteVerified": true,
+      "subject": "OP",
+      "condition": "クライアントが、認可サーバーの理解できないメタデータを送ったとき",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "reaches": [],
+      "mutants": []
+    },
+    {
       "id": "rfc7636/code-challenge-method/default",
       "title": "code_challenge_method は省略でき、既定は plain",
       "document": "rfc7636",
@@ -6765,7 +8212,7 @@
     {
       "id": "saniwa/attacker/planted-request-limits",
       "title": "認可リクエストの Cookie の植え付けで残る2つの危険を、受け入れる",
-      "reason": "攻撃者が、自分が始めた認可リクエストの Cookie を被害者のブラウザに植え付け、そのリクエストの画面を被害者に開かせると、被害者はそのリクエストを操作できる。saniwa は、このとき起きる次の2つの危険を防がず、受け入れると決めた。1つ目の危険は、攻撃者が被害者のアカウント識別子を知ることである。被害者がそのリクエストでログイン、アカウントの選択、同意のどれかを行うと、リクエストの対象アカウントが被害者に決まる。その後に攻撃者が同じリクエストを自分のブラウザから操作すると、OP はログインの画面を返し、認証できるアカウントとして被害者のアカウント識別子を渡す。2つ目の危険は、被害者の同意が、攻撃者が選んだクライアントと scope に記録されることである。記録された同意は、後のリクエストでも使われる。開始時のログイン状態の Cookie とも照合すれば、2つの危険を防げる場合がある。しかし、攻撃者が両方の Cookie を植え付けると、照合しても防げない。照合すると、Cookie の無いブラウザで開いた2つのタブの片方も操作できなくなる。このため saniwa は、この照合を採らなかった。どちらの危険でも、OP は被害者の認可コードを攻撃者への応答で渡さない。モデル検査では、認可コードを渡さないことと、2つの危険に到達することを確認した。組み込むアプリケーションが Cookie の名前に __Host- の接頭辞を付けると、植え付けは難しくなる (saniwa/attacker/boundary)。",
+      "reason": "攻撃者が、自分が始めた認可リクエストの Cookie を被害者のブラウザに植え付け、そのリクエストの画面を被害者に開かせると、被害者はそのリクエストを操作できる。saniwa は、このとき起きる次の2つの危険を防がず、受け入れると決めた。1つ目の危険は、攻撃者が被害者のアカウント識別子を知ることである。被害者がそのリクエストでログイン、アカウントの選択、同意のどれかを行うと、リクエストの対象アカウントが被害者に決まる。その後に攻撃者が同じリクエストを自分のブラウザから操作すると、OP はログインの画面を返し、認証できるアカウントとして被害者のアカウント識別子を渡す。2つ目の危険は、被害者の同意が、攻撃者が選んだクライアントと scope に記録されることである。記録された同意は、後のリクエストでも使われる。開始時のログイン状態の Cookie とも照合すれば、2つの危険を防げる場合がある。しかし、攻撃者が両方の Cookie を植え付けると、照合しても防げない。照合すると、Cookie の無いブラウザで開いた2つのタブの片方も操作できなくなる。このため saniwa は、この照合を採らなかった。どちらの危険でも、OP は被害者の認可コードを攻撃者への応答で渡さない。モデル検査では、認可コードを渡さないことと、2つの危険に到達することを確認した。この手口の記述は、確認した規格の範囲に見つからなかった。確認したのは、RFC 9700 の 2.1、4.7、4.11、4.16、RFC 6749 の 10.2、10.6、10.12、10.13、10.15、RFC 6819 の 4.2.3、4.2.4、4.4.1、5.3.5、OpenID Connect Core 1.0 の 3.1.2.1 から 3.1.2.6 と 16 の各節である。RFC 6749 の 10.12 は、認可エンドポイントの CSRF への対策を求めるが、認可の手続きをブラウザに結び付ける方法を定めていない。組み込むアプリケーションが Cookie の名前に __Host- の接頭辞を付けると、植え付けは難しくなる (saniwa/attacker/boundary)。",
       "relates": [],
       "constraints": [
         "session/exposure/planted-request"
@@ -6858,6 +8305,121 @@
       "invariants": [
         "session/invariant/token-client-read"
       ]
+    },
+    {
+      "id": "saniwa/client-document/application-type-inferred",
+      "title": "文書に application_type が無ければ、redirect_uri から種別を決める",
+      "reason": "登録時の規則は、application_type の省略を web とみなし、web のクライアントに http の redirect_uri を許さない。このままでは、http のループバックだけを載せた端末のアプリの文書を拒否する。saniwa は、http のループバックの redirect_uri が1つでもあればネイティブ、無ければ web とする。文書に application_type があれば、saniwa はその値を変えない。この推定は、文書で登録するクライアントだけに使う。",
+      "relates": [
+        "oidc-dcr/application-type/default-web"
+      ],
+      "constraints": [
+        "session/client-document/application-type"
+      ],
+      "invariants": []
+    },
+    {
+      "id": "saniwa/client-document/check-order",
+      "title": "文書の検証は順に行い、最初に見つけた失敗だけを返す",
+      "reason": "documentRegistration は、client_id が文書の URL として正しいか、応答の状態コード、読み取りの可否、文書の client_id との一致、秘密と鍵、認証の方式、グラントと応答の種類、登録時の規則の順に調べる。草案は順序を定めない。client_id の URL を最初に調べるのは、文書の URL になりえない client_id に、文書の内容によらず登録内容を返さないためである。外側の層が isClientIdentifierUrl を呼ばずに文書を取得しても、規則が拒否する。応答と文書の client_id を次に調べるのは、別の URL の文書の内容を理由として返さないためである。失敗の理由は、ログと、クライアントの開発者の調査に使う。組み込むアプリケーションは、失敗の理由を利用者の画面に表示しない。",
+      "relates": [],
+      "constraints": [
+        "session/client-document/check-order",
+        "session/client-document/registration",
+        "session/client-document/status"
+      ],
+      "invariants": []
+    },
+    {
+      "id": "saniwa/client-document/encoded-dot-segments",
+      "title": "パーセントエンコードしたドットも、パスのドットの要素として拒否する",
+      "reason": "草案は . と .. の要素を禁じるが、%2e の表記に触れない。HTTP のライブラリが %2e%2e を .. と解釈すると、外側の層が取得する URL は client_id と異なる URL になる。このため saniwa は、. の全部か一部を %2e か %2E で書いた要素も拒否する。",
+      "relates": [
+        "oauth-cimd/url/no-dot-segments"
+      ],
+      "constraints": [
+        "session/client-identifier/dot-segment"
+      ],
+      "invariants": []
+    },
+    {
+      "id": "saniwa/client-document/given-by-host",
+      "title": "外側の層が文書を取得し、規則は応答の状態コードと読み取った項目を検証する",
+      "reason": "規則は純粋関数であり、通信できない。外側の層は、client_id の文字列を変えずに取得先の URL とし、リダイレクトを追従せず、受け取った状態コードをそのまま規則に渡す。外側の層は、本文を JSON のオブジェクトとして読めないか、本文が maxDocumentBytes を超えるか、規則が使う項目の型か形式が合わなければ、文書を読み取れなかったと規則に伝える。外側の層が、形式に合わない項目を、項目が無いものとして渡してはならない。規則は、無い認証の方式を none とみなし、無い application_type を redirect_uri から決めるため、誤った文書を受け入れるおそれがある。",
+      "relates": [
+        "oauth-cimd/discovery/no-redirect-following",
+        "oauth-cimd/discovery/other-status",
+        "oauth-cimd/document/fetched-url"
+      ],
+      "constraints": [
+        "session/client-document/readable",
+        "session/client-document/status"
+      ],
+      "invariants": []
+    },
+    {
+      "id": "saniwa/client-document/maximum-bytes",
+      "title": "読み取る文書の上限の5キロバイトを、5120バイトとする",
+      "reason": "草案は5キロバイトを勧めるが、1キロバイトが1000バイトか1024バイトかを定めない。saniwa は、受け入れる文書の多い1024バイトを選ぶ。規則は文書の大きさを測らない。外側の層が上限を読み、超えた文書を読み取れなかったものとして規則に渡す。",
+      "relates": [
+        "oauth-cimd/document-size/limit",
+        "oauth-cimd/document-size/recommended"
+      ],
+      "constraints": [
+        "session/client-document/maximum-bytes"
+      ],
+      "invariants": []
+    },
+    {
+      "id": "saniwa/client-document/public-client-only",
+      "title": "文書で登録するクライアントの認証の方式は none だけとする",
+      "reason": "saniwa は、公開鍵によるクライアント認証に対応していない。文書は誰でも読めるため、共有の秘密も使えない。このため saniwa は、none を選べる文書だけを受け入れ、クライアントを公開クライアントとして扱う。private_key_jwt だけを挙げた文書は、対応する方式が無いものとして拒否する。",
+      "relates": [
+        "oauth-cimd/client-auth/abort-unsupported",
+        "oauth-cimd/client-auth/select-supported"
+      ],
+      "constraints": [
+        "session/client-document/none-selectable"
+      ],
+      "invariants": []
+    },
+    {
+      "id": "saniwa/client-document/unused-properties",
+      "title": "規則が使わない項目を無視し、client_name も規則に渡さない",
+      "reason": "草案は、文書の未知の項目の扱いを定めない。RFC 7591 は、登録のリクエストの未知の項目を無視するよう求めるが、草案は、この要求を文書に適用すると書いていない。saniwa は、同じ扱いを選ぶ。拒否すると、ほかの認可サーバー向けの項目を持つ文書を使えないためである。client_name も使わない。DSL の文字列は ASCII に限るため、日本語の名前を表せない。",
+      "relates": [
+        "rfc7591/metadata/unknown-ignored"
+      ],
+      "constraints": [],
+      "invariants": []
+    },
+    {
+      "id": "saniwa/client-document/url-check-only",
+      "title": "client_id の URL の判定は、登録の有無と設定を見ない",
+      "reason": "isClientIdentifierUrl は、client_id の文字列だけを判定する。事前に登録したクライアントも https の URL を client_id に使えるため、URL として正しいことは、文書を取得してよいことを意味しない。取得してよいかの判定は、認可の操作につなぐ変更で加える。この規則は通信も名前の解決もしないため、ホストが特別用途の IP アドレスを指すかを判定しない。ホストが IP アドレスの client_id も拒否しない。草案は、IP アドレスのホストを禁じていない。この規則は、saniwa が知らない、信頼するほかの認可サーバーとリソースサーバーの識別子とも比べない。この2つの確認は、外側の層が行う。",
+      "relates": [
+        "oauth-cimd/ssrf/special-use-addresses",
+        "oauth-cimd/url/confusion"
+      ],
+      "constraints": [
+        "session/client-identifier/parts"
+      ],
+      "invariants": []
+    },
+    {
+      "id": "saniwa/client-document/value-names",
+      "title": "文書の認証の方式、grant_types、response_types の値は、長さと文字の種類を制限せずに受け取る",
+      "reason": "RFC 7591 は、認証の方式の名前に絶対 URI を認め、grant_types の値に URN を挙げる。リクエストとメタデータの値の上限を文書にも使うと、対応しない長い名前が1つあるだけで、none を選べる文書を読み取れなくなる。草案は、対応しない方式が残っていても誤りとしないよう求める。規則は文書の値を等価比較するだけなので、空でない文字列をそのまま受け取る。長さは、文書の大きさの上限 (maxDocumentBytes) が制限する。外側の層が対応しない値を除いて渡す形にはしない。規則は、単数形の方式が複数形に含まれるかと、共有の秘密を使う方式があるかを、文書の値そのもので判定する。",
+      "relates": [
+        "oauth-cimd/client-auth/ignore-unsupported",
+        "oauth-cimd/client-auth/method-listed",
+        "oauth-cimd/restrictions/shared-secret-methods"
+      ],
+      "constraints": [
+        "session/client-document/supported-grant-types",
+        "session/client-document/supported-response-types"
+      ],
+      "invariants": []
     },
     {
       "id": "saniwa/client-secret/bounds",
@@ -7173,6 +8735,17 @@
       ]
     },
     {
+      "id": "saniwa/model/client-identifier-representatives",
+      "title": "client_id の URL の解釈と、パスのドットの要素の判定を、代表値の対応表で検査する",
+      "reason": "Quint は URL の解釈と文字列の分割を直接表せない。このため、モデル検査は、代表の client_id と部品の対応表を使う。単体テストが、対応表と具体定義の一致を確認する。",
+      "relates": [],
+      "constraints": [
+        "session/model/client-identifier-parse-table",
+        "session/model/dot-segment-table"
+      ],
+      "invariants": []
+    },
+    {
       "id": "saniwa/model/client-secret-representatives",
       "title": "client_secret を2つの代表値で検査する",
       "reason": "照合は等価比較だけなので、一致する値と一致しない値があれば判定の分岐をすべて通る。",
@@ -7443,6 +9016,7 @@
       "reason": "https:/callback や https:///callback は、RFC 3986 の構文では正しい URI である。しかし http と https の URI は、権限部のホストが送り先を決める。ホストが無いと、ループバックの判定とポートの照合の対象が定まらず、利用者のブラウザが別の送り先に読み替える恐れがある。saniwa は、http と https で権限部かホストが無い URI を、解釈できない URI として拒否する。独自スキームは、権限部やホストが無くてもよい。",
       "relates": [],
       "constraints": [
+        "session/client-identifier/interpretation",
         "session/redirect-uri/interpret",
         "session/registration/uri-interpretable"
       ],
@@ -7538,6 +9112,7 @@
         "rfc3986/scheme/lowercase-canonical"
       ],
       "constraints": [
+        "session/client-identifier/interpretation",
         "session/redirect-uri/interpret",
         "session/registration/uri-interpretable"
       ],
@@ -7581,6 +9156,7 @@
         "rfc3986/host/case-insensitive"
       ],
       "constraints": [
+        "session/client-identifier/interpretation",
         "session/redirect-uri/interpret"
       ],
       "invariants": []
@@ -7594,6 +9170,7 @@
         "rfc8252/loopback/any-port"
       ],
       "constraints": [
+        "session/client-identifier/interpretation",
         "session/redirect-uri/interpret"
       ],
       "invariants": []
@@ -7620,12 +9197,14 @@
       "reason": "redirect_uri の規則は、文字列の前方一致や正規表現で判定せず、解釈した部品 (スキーム、権限部の有無、userinfo、ホスト、ポート、パス、クエリ、フラグメント) で判定する。解釈は外部関数に委ね、失敗を返せるものとする。",
       "relates": [],
       "constraints": [
+        "session/client-identifier/interpret",
         "session/redirect-uri/interpret",
         "session/server-uri/interpret",
         "session/uri-parts/fragment",
         "session/uri-parts/host",
         "session/uri-parts/host-label",
         "session/uri-parts/path",
+        "session/uri-parts/path-segment",
         "session/uri-parts/port",
         "session/uri-parts/query",
         "session/uri-parts/scheme",
@@ -7643,6 +9222,10 @@
         "rfc3986/comparison/simple-string-identical"
       ],
       "constraints": [
+        "session/client-identifier/interpret",
+        "session/client-identifier/interpretation",
+        "session/client-identifier/not-issuer",
+        "session/client-identifier/uninterpretable",
         "session/redirect-uri/equal-except-port",
         "session/redirect-uri/interpret",
         "session/redirect-uri/interpretation",
@@ -8137,7 +9720,7 @@
     {
       "id": "saniwa/storage/used-code",
       "title": "使用済みの認可コードの記録は、発行したアクセストークンが期限を過ぎるか無くなるまで残す",
-      "reason": "発行先のクライアントが使用済みの認可コードを再提示すると、saniwa は、そのコードから発行したアクセストークンを失効させる。saniwa は、失効させるトークンを、コードの記録にある識別子で特定する。有効なトークンが残っている間にアプリケーションがコードの記録を消すと、saniwa は再提示を検出できず、トークンを失効させられない。このため saniwa は、発行したトークンの記録が無いか、トークンが期限を過ぎた場合だけ、使用済みのコードの記録を消してよいと決めた。組み込むアプリケーションは、コードの記録と一緒に、そのコードから発行したトークンの記録を規則に渡す。saniwa は、コードの期限に設定のアクセストークンの有効期間を足した時刻で判定する案を採らなかった。アプリケーションが有効期間の設定を短く変えると、変更前に発行したトークンが有効な間に、この時刻が過ぎるためである。saniwa は、アクセストークンのほかに、コードから発行するトークンを持たない。リフレッシュトークンのような別のトークンを加えるときは、この条件を見直す。",
+      "reason": "発行先のクライアントが使用済みの認可コードを再提示すると、saniwa は、そのコードから発行したアクセストークンを失効させる。saniwa は、失効させるトークンを、コードの記録にある識別子で特定する。有効なトークンが残っている間にアプリケーションがコードの記録を消すと、saniwa は再提示を検出できず、トークンを失効させられない。このため saniwa は、発行したトークンの記録が無いか、トークンが期限を過ぎた場合だけ、使用済みのコードの記録を消してよいと決めた。組み込むアプリケーションは、コードの記録と、トークンの記録の Map を規則に渡す。規則は、コードの記録にある識別子で、発行したトークンの記録を Map から探す。saniwa は、アプリケーションが探したトークンの記録を1件だけ受け取る案を採らなかった。その案では、規則は、記録が無い場合と、アプリケーションが記録を読み込み忘れた場合を区別できず、どちらも消してよいと判定する。別のコードから発行したトークンの記録を渡されても、規則は気付かない。採った案でも、アプリケーションが一部の記録だけをすべての記録として渡すと、規則は読み込み忘れに気付かない。このため、アプリケーションは、すべての記録を持つ Map か、規則が参照した記録を保存先から読み込む Map を渡す。読み込みの失敗を規則の呼び出しの失敗にするか、アプリケーションが記録するかは、生成する言語で異なる。どちらの場合も、アプリケーションは、失敗したときの判定の結果を使わず、コードの記録を消さない。saniwa は、コードの期限に設定のアクセストークンの有効期間を足した時刻で判定する案を採らなかった。アプリケーションが有効期間の設定を短く変えると、変更前に発行したトークンが有効な間に、この時刻が過ぎるためである。saniwa は、アクセストークンのほかに、コードから発行するトークンを持たない。リフレッシュトークンのような別のトークンを加えるときは、この条件を見直す。",
       "relates": [
         "rfc6749/code/revoke-tokens-on-reuse"
       ],
@@ -8826,6 +10409,653 @@
       ]
     },
     {
+      "id": "session/client-document/application-type",
+      "title": "文書に application_type が無く、http のループバックの redirect_uri があれば、ネイティブクライアントとする",
+      "kind": "condition",
+      "host": "関数 documentApplicationType",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/client-document/application-type-inferred"
+        }
+      ]
+    },
+    {
+      "id": "session/client-document/auth-method-absent",
+      "title": "認証の方式を示す項目がどちらも無ければ、none だけを候補とする",
+      "kind": "condition",
+      "host": "関数 declaredAuthMethods",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "oauth-cimd/client-auth/none-assumed",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "oauth-cimd/client-auth/no-registration-default",
+          "treatment": "asRequired"
+        }
+      ]
+    },
+    {
+      "id": "session/client-document/auth-method-listed",
+      "title": "認証の方式を示す項目が2つともあれば、token_endpoint_auth_method の値は token_endpoint_auth_methods_supported に含まれる",
+      "kind": "condition",
+      "host": "関数 singleAuthMethodListed",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "oauth-cimd/client-auth/method-listed",
+          "treatment": "asRequired"
+        }
+      ]
+    },
+    {
+      "id": "session/client-document/auth-methods-listed",
+      "title": "token_endpoint_auth_methods_supported があれば、その値を候補とする",
+      "kind": "branch",
+      "host": "関数 declaredAuthMethods",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "oauth-cimd/client-auth/recognize-list",
+          "treatment": "asRequired"
+        }
+      ]
+    },
+    {
+      "id": "session/client-document/check-order",
+      "title": "文書の検証は順に行い、最初に見つけた失敗を返す",
+      "kind": "match",
+      "host": "関数 documentFailureOf",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/client-document/check-order"
+        }
+      ]
+    },
+    {
+      "id": "session/client-document/client-id",
+      "title": "文書は client_id を持ち、その値はリクエストの client_id と文字列として一致する",
+      "kind": "condition",
+      "host": "関数 documentIdentityFailure",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "oauth-cimd/document/client-id",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "oauth-cimd/url/simple-comparison",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "oauth-cimd/url/no-normalization",
+          "treatment": "asRequired"
+        }
+      ]
+    },
+    {
+      "id": "session/client-document/grant-types",
+      "title": "文書の grant_types は、OP が対応する値を1つ以上含む",
+      "kind": "condition",
+      "host": "関数 supportsDeclaredGrantType",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "oauth-cimd/discovery/intersection",
+          "treatment": "partial",
+          "reason": "grant_types の共通部分が空かどうかだけを扱う。"
+        },
+        {
+          "kind": "requirement",
+          "id": "oauth-cimd/discovery/empty-intersection",
+          "treatment": "partial",
+          "reason": "grant_types だけを扱う。文書を拒否することだけを扱う。リクエストへの応答は、認可の操作につなぐ変更で扱う。"
+        }
+      ]
+    },
+    {
+      "id": "session/client-document/grant-types-default",
+      "title": "文書に grant_types が無ければ、authorization_code だけを使うものとする",
+      "kind": "branch",
+      "host": "関数 declaredGrantTypes",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "rfc7591/metadata/grant-types-default",
+          "treatment": "asRequired"
+        }
+      ]
+    },
+    {
+      "id": "session/client-document/maximum-bytes",
+      "title": "クライアントのメタデータ文書として読み取る上限を5120バイトとする",
+      "kind": "constant",
+      "host": "定数 maxDocumentBytes",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "oauth-cimd/document-size/limit",
+          "treatment": "partial",
+          "reason": "上限の値だけを決める。読み取りを打ち切る処理は、外側の層の要求である。"
+        },
+        {
+          "kind": "requirement",
+          "id": "oauth-cimd/document-size/recommended",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/client-document/maximum-bytes"
+        }
+      ]
+    },
+    {
+      "id": "session/client-document/no-client-secret",
+      "title": "文書に client_secret か client_secret_expires_at があれば、受け入れない",
+      "kind": "condition",
+      "host": "関数 documentCredentialFailure",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "oauth-cimd/restrictions/no-client-secret",
+          "treatment": "asRequired"
+        }
+      ]
+    },
+    {
+      "id": "session/client-document/no-private-key",
+      "title": "文書に秘密鍵があれば、受け入れない",
+      "kind": "condition",
+      "host": "関数 documentCredentialFailure",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "oauth-cimd/restrictions/no-private-key",
+          "treatment": "asRequired"
+        }
+      ]
+    },
+    {
+      "id": "session/client-document/no-shared-secret-method",
+      "title": "文書が共有の秘密を使う認証の方式を1つでも宣言すれば、受け入れない",
+      "kind": "condition",
+      "host": "関数 documentAuthenticationFailure",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "oauth-cimd/restrictions/shared-secret-methods",
+          "treatment": "partial",
+          "reason": "草案が名前を挙げた3つの方式だけを扱う。"
+        }
+      ]
+    },
+    {
+      "id": "session/client-document/none-selectable",
+      "title": "文書の認証の方式の候補に none がある。ほかの方式があっても誤りとしない",
+      "kind": "condition",
+      "host": "関数 documentAuthenticationFailure",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "oauth-cimd/client-auth/select-supported",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "oauth-cimd/client-auth/ignore-unsupported",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "oauth-cimd/client-auth/abort-unsupported",
+          "treatment": "partial",
+          "reason": "文書を拒否することだけを扱う。リクエストへの応答は、認可の操作につなぐ変更で扱う。"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/client-document/public-client-only"
+        }
+      ]
+    },
+    {
+      "id": "session/client-document/one-key-source",
+      "title": "文書に jwks と jwks_uri がどちらもあれば、受け入れない",
+      "kind": "condition",
+      "host": "関数 documentCredentialFailure",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "oauth-cimd/restrictions/one-key-source",
+          "treatment": "asRequired"
+        }
+      ]
+    },
+    {
+      "id": "session/client-document/readable",
+      "title": "外側の層が読み取れなかった文書は、受け入れない",
+      "kind": "branch",
+      "host": "関数 readDocument",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/client-document/given-by-host"
+        }
+      ]
+    },
+    {
+      "id": "session/client-document/registration",
+      "title": "文書から作った登録内容は、登録時の規則に適合する",
+      "kind": "condition",
+      "host": "関数 acceptedRegistration",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "oauth-cimd/redirect/registration-required",
+          "treatment": "partial",
+          "reason": "文書が redirect_uri を1つ以上持つことだけを扱う。認可リクエストで登録を求めることは、認可の操作につなぐ変更で扱う。"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/client-document/check-order"
+        }
+      ]
+    },
+    {
+      "id": "session/client-document/response-types",
+      "title": "文書の response_types は、OP が対応する値を1つ以上含む",
+      "kind": "condition",
+      "host": "関数 supportsDeclaredResponseType",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "oauth-cimd/discovery/intersection",
+          "treatment": "partial",
+          "reason": "response_types の共通部分が空かどうかだけを扱う。"
+        },
+        {
+          "kind": "requirement",
+          "id": "oauth-cimd/discovery/empty-intersection",
+          "treatment": "partial",
+          "reason": "response_types だけを扱う。文書を拒否することだけを扱う。リクエストへの応答は、認可の操作につなぐ変更で扱う。"
+        }
+      ]
+    },
+    {
+      "id": "session/client-document/response-types-default",
+      "title": "文書に response_types が無ければ、code だけを使うものとする",
+      "kind": "branch",
+      "host": "関数 declaredResponseTypes",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "rfc7591/metadata/response-types-default",
+          "treatment": "asRequired"
+        }
+      ]
+    },
+    {
+      "id": "session/client-document/shared-secret-methods",
+      "title": "共有の秘密を使う認証の方式は、client_secret_basic、client_secret_post、client_secret_jwt とする",
+      "kind": "constant",
+      "host": "定数 sharedSecretMethods",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "oauth-cimd/restrictions/shared-secret-methods",
+          "treatment": "partial",
+          "reason": "草案が名前を挙げた3つの方式だけを扱う。ほかの方式が共有の秘密を使うかを、saniwa は名前から判定できない。"
+        }
+      ]
+    },
+    {
+      "id": "session/client-document/single-auth-method",
+      "title": "token_endpoint_auth_method があれば、その値を、宣言した認証の方式として扱う",
+      "kind": "branch",
+      "host": "関数 singleAuthMethod",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "oauth-cimd/restrictions/shared-secret-methods",
+          "treatment": "partial",
+          "reason": "token_endpoint_auth_method の値を、調べる対象に含めることだけを扱う。"
+        },
+        {
+          "kind": "requirement",
+          "id": "oauth-cimd/client-auth/method-listed",
+          "treatment": "partial",
+          "reason": "token_endpoint_auth_method の値を取り出すことだけを扱う。"
+        }
+      ]
+    },
+    {
+      "id": "session/client-document/status",
+      "title": "文書の応答の状態コードは 200 である",
+      "kind": "condition",
+      "host": "関数 readDocument",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "oauth-cimd/document/status-ok",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "oauth-cimd/discovery/other-status",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/client-document/given-by-host"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/client-document/check-order"
+        }
+      ]
+    },
+    {
+      "id": "session/client-document/supported-grant-types",
+      "title": "文書の grant_types のうち対応する値は、トークンエンドポイントが対応する grant_type と同じとする",
+      "kind": "constant",
+      "host": "定数 documentGrantTypes",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "oauth-cimd/discovery/intersection",
+          "treatment": "partial",
+          "reason": "grant_types の、OP が対応する値だけを決める。"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/client-document/value-names"
+        }
+      ]
+    },
+    {
+      "id": "session/client-document/supported-response-types",
+      "title": "文書の response_types のうち対応する値は、認可リクエストで対応する response_type と同じとする",
+      "kind": "constant",
+      "host": "定数 documentResponseTypes",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "oauth-cimd/discovery/intersection",
+          "treatment": "partial",
+          "reason": "response_types の、OP が対応する値だけを決める。"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/client-document/value-names"
+        }
+      ]
+    },
+    {
+      "id": "session/client-identifier/dot-segment",
+      "title": "パスの要素が . か .. を表す。ドットは %2e か %2E でもよい",
+      "kind": "condition",
+      "host": "関数 hasDotSegment",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "oauth-cimd/url/no-dot-segments",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/client-document/encoded-dot-segments"
+        }
+      ]
+    },
+    {
+      "id": "session/client-identifier/https",
+      "title": "client_id の URL は https である",
+      "kind": "condition",
+      "host": "関数 clientIdentifierPartsAllowed",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "oauth-cimd/url/https-scheme",
+          "treatment": "asRequired"
+        }
+      ]
+    },
+    {
+      "id": "session/client-identifier/interpret",
+      "title": "client_id を、redirect_uri と同じ契約で部品に分ける",
+      "kind": "computation",
+      "host": "外部関数 interpretClientIdentifier",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/redirect-uri/parts"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/redirect-uri/verbatim-text"
+        }
+      ]
+    },
+    {
+      "id": "session/client-identifier/interpretation",
+      "title": "URL として解釈できない client_id は、失敗として返す",
+      "kind": "match",
+      "host": "関数 parseClientIdentifier",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "oauth-cimd/url/https-scheme",
+          "treatment": "stricter",
+          "reason": "https の URL でも、大文字を含むホスト、パーセントエンコードを含むホスト、末尾がドットのホストは、失敗とする。"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/redirect-uri/verbatim-text"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/redirect-uri/lowercase-scheme-and-host"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/redirect-uri/no-percent-encoded-host"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/redirect-uri/no-trailing-dot-host"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/redirect-uri/http-requires-host"
+        }
+      ]
+    },
+    {
+      "id": "session/client-identifier/no-fragment",
+      "title": "client_id の URL はフラグメントを含まない",
+      "kind": "condition",
+      "host": "関数 clientIdentifierPartsAllowed",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "oauth-cimd/url/no-fragment",
+          "treatment": "asRequired"
+        }
+      ]
+    },
+    {
+      "id": "session/client-identifier/no-query",
+      "title": "client_id の URL はクエリを含まない",
+      "kind": "condition",
+      "host": "関数 clientIdentifierPartsAllowed",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "oauth-cimd/url/no-query",
+          "treatment": "stricter",
+          "reason": "SHOULD NOT を例外なく適用し、クエリを含む client_id を拒否する。"
+        }
+      ]
+    },
+    {
+      "id": "session/client-identifier/no-userinfo",
+      "title": "client_id の URL は userinfo を含まない",
+      "kind": "condition",
+      "host": "関数 clientIdentifierPartsAllowed",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "oauth-cimd/url/no-userinfo",
+          "treatment": "asRequired"
+        }
+      ]
+    },
+    {
+      "id": "session/client-identifier/not-issuer",
+      "title": "client_id は、自分の発行者の識別子と異なる",
+      "kind": "condition",
+      "host": "関数 differsFromIssuer",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "oauth-cimd/url/confusion",
+          "treatment": "partial",
+          "reason": "自分の発行者の識別子との比較だけを扱う。"
+        },
+        {
+          "kind": "requirement",
+          "id": "oauth-cimd/url/confusion-targets",
+          "treatment": "partial",
+          "reason": "自分の発行者の識別子だけを扱う。saniwa は、信頼するほかの認可サーバーとリソースサーバーの識別子を知らない。これらと等しい client_id の文書を使わないことは、外側の層の要求であり、規則では確認していない。"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/redirect-uri/verbatim-text"
+        }
+      ]
+    },
+    {
+      "id": "session/client-identifier/parts",
+      "title": "解釈できた client_id は、部品ごとの条件で判定する。ポートの有無と値は条件にしない",
+      "kind": "branch",
+      "host": "関数 isClientIdentifierUrl",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "oauth-cimd/url/port-allowed",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/client-document/url-check-only"
+        }
+      ]
+    },
+    {
+      "id": "session/client-identifier/path",
+      "title": "client_id の URL は、空でも / でもないパスを持つ",
+      "kind": "condition",
+      "host": "関数 clientIdentifierPartsAllowed",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "oauth-cimd/url/path-required",
+          "treatment": "asRequired"
+        }
+      ]
+    },
+    {
+      "id": "session/client-identifier/uninterpretable",
+      "title": "URL として解釈できない client_id は、クライアントのメタデータ文書の URL ではない",
+      "kind": "branch",
+      "host": "関数 isClientIdentifierUrl",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "oauth-cimd/url/https-scheme",
+          "treatment": "partial",
+          "reason": "URL として解釈できない client_id を拒否することだけを扱う。"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/redirect-uri/verbatim-text"
+        }
+      ]
+    },
+    {
       "id": "session/client-secret/format",
       "title": "client_secret は43文字以上256文字以下の base64url の文字列である",
       "kind": "type",
@@ -9342,7 +11572,7 @@
       "id": "session/destination/known-client",
       "title": "client_id が登録済みでなければ、リダイレクトしない",
       "kind": "condition",
-      "host": "関数 checkDestination",
+      "host": "関数 registrationOf",
       "applied": true,
       "rule": null,
       "basis": [
@@ -9399,7 +11629,7 @@
           "kind": "requirement",
           "id": "rfc6749/redirect-error/no-automatic-redirect",
           "treatment": "partial",
-          "reason": "client_id が欠落するか、形式が不正な場合だけを扱う。登録の有無は checkDestination が扱う。"
+          "reason": "client_id が欠落するか、形式が不正な場合だけを扱う。登録の有無は registrationOf が扱う。"
         },
         {
           "kind": "requirement",
@@ -9530,7 +11760,7 @@
     {
       "id": "session/discard/used-code-without-token",
       "title": "使用済みの認可コードの記録は、発行したアクセストークンの記録が無ければ消してよい",
-      "kind": "branch",
+      "kind": "condition",
       "host": "関数 codeDiscardable",
       "applied": true,
       "rule": null,
@@ -10739,6 +12969,20 @@
       ]
     },
     {
+      "id": "session/model/client-identifier-parse-table",
+      "title": "client_id の URL の解釈を、代表の client_id と部品の対応表に置き換える",
+      "kind": "fnAbstraction",
+      "host": "関数の抽象 parseClientIdentifier",
+      "applied": false,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/model/client-identifier-representatives"
+        }
+      ]
+    },
+    {
       "id": "session/model/client-secret-digest-table",
       "title": "client_secret のダイジェストを、代表値の対応表に置き換える",
       "kind": "fnAbstraction",
@@ -10823,6 +13067,20 @@
           "id": "rfc7636/code-verifier/format",
           "treatment": "partial",
           "reason": "形式の検査は境界での検証として扱い、検査には代表値だけを使う。"
+        }
+      ]
+    },
+    {
+      "id": "session/model/dot-segment-table",
+      "title": "パスのドットの要素の判定を、パスの代表値の対応表に置き換える",
+      "kind": "fnAbstraction",
+      "host": "関数の抽象 hasDotSegment",
+      "applied": false,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/model/client-identifier-representatives"
         }
       ]
     },
@@ -14040,6 +16298,20 @@
       ]
     },
     {
+      "id": "session/uri-parts/path-segment",
+      "title": "パスを区切った要素は ASCII の文字列である",
+      "kind": "type",
+      "host": "型 PathSegment",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/redirect-uri/parts"
+        }
+      ]
+    },
+    {
       "id": "session/uri-parts/port",
       "title": "URI のポートは ASCII の文字列である",
       "kind": "type",
@@ -14299,9 +16571,12 @@
     "checkTokenRequest",
     "codeDiscardable",
     "codeLifetimeAllowed",
+    "documentReadLimit",
+    "documentRegistration",
     "endpointsAllowed",
     "errorPage",
     "idTokenLifetimeAllowed",
+    "isClientIdentifierUrl",
     "issuerAllowed",
     "providerMetadata",
     "readDestination",
@@ -16814,6 +19089,181 @@
   ],
   "unaddressed": [
     {
+      "requirement": "oauth-cimd/authorization-response/iss",
+      "lacks": "制約と不変条件",
+      "reason": "後の変更で扱う。認可応答は、既存の redirectOf が必ず iss を含める。文書で登録したクライアントへの応答は、認可の操作につなぐ変更で加える。"
+    },
+    {
+      "requirement": "oauth-cimd/cache/no-errors",
+      "lacks": "制約と不変条件",
+      "reason": "外側の層は、documentRegistration が登録内容を返した応答だけをキャッシュする。 この処理は外側の層の要求であり、規則では確認していない。"
+    },
+    {
+      "requirement": "oauth-cimd/cache/no-invalid-documents",
+      "lacks": "制約と不変条件",
+      "reason": "外側の層は、documentRegistration が登録内容を返した応答だけをキャッシュする。 この処理は外側の層の要求であり、規則では確認していない。"
+    },
+    {
+      "requirement": "oauth-cimd/client-auth/abort-unsupported",
+      "lacks": "不変条件",
+      "reason": "文書の検証 (documentRegistration) で確認する。この規則を認可の操作から呼ばないため、不変条件は無い。認可の操作につなぐ変更で、不変条件を加える。"
+    },
+    {
+      "requirement": "oauth-cimd/client-auth/method-listed",
+      "lacks": "不変条件",
+      "reason": "文書の検証 (documentRegistration) で確認する。この規則を認可の操作から呼ばないため、不変条件は無い。認可の操作につなぐ変更で、不変条件を加える。"
+    },
+    {
+      "requirement": "oauth-cimd/client-auth/no-registration-default",
+      "lacks": "不変条件",
+      "reason": "文書の検証 (documentRegistration) で確認する。この規則を認可の操作から呼ばないため、不変条件は無い。認可の操作につなぐ変更で、不変条件を加える。"
+    },
+    {
+      "requirement": "oauth-cimd/client-auth/none-assumed",
+      "lacks": "不変条件",
+      "reason": "文書の検証 (documentRegistration) で確認する。この規則を認可の操作から呼ばないため、不変条件は無い。認可の操作につなぐ変更で、不変条件を加える。"
+    },
+    {
+      "requirement": "oauth-cimd/client-auth/recognize-list",
+      "lacks": "不変条件",
+      "reason": "文書の検証 (documentRegistration) で確認する。この規則を認可の操作から呼ばないため、不変条件は無い。認可の操作につなぐ変更で、不変条件を加える。"
+    },
+    {
+      "requirement": "oauth-cimd/client-auth/reject-credentials",
+      "lacks": "制約と不変条件",
+      "reason": "後の変更で扱う。文書で登録したクライアントのトークンリクエストの認証は、認可の操作につなぐ変更で加える。"
+    },
+    {
+      "requirement": "oauth-cimd/discovery-error/no-redirect",
+      "lacks": "制約と不変条件",
+      "reason": "後の変更で扱う。documentRegistration は失敗の理由だけを返す。リダイレクトしない応答は、認可の操作につなぐ変更で加える。"
+    },
+    {
+      "requirement": "oauth-cimd/discovery-error/token-endpoint",
+      "lacks": "制約と不変条件",
+      "reason": "後の変更で扱う。認可コードの交換では文書を取得しない設計とする。文書で登録したクライアントの交換の応答は、認可の操作につなぐ変更で決める。"
+    },
+    {
+      "requirement": "oauth-cimd/discovery/empty-intersection",
+      "lacks": "不変条件",
+      "reason": "文書の検証 (documentRegistration) で確認する。この規則を認可の操作から呼ばないため、不変条件は無い。認可の操作につなぐ変更で、不変条件を加える。"
+    },
+    {
+      "requirement": "oauth-cimd/discovery/intersection",
+      "lacks": "不変条件",
+      "reason": "文書の検証 (documentRegistration) で確認する。この規則を認可の操作から呼ばないため、不変条件は無い。認可の操作につなぐ変更で、不変条件を加える。"
+    },
+    {
+      "requirement": "oauth-cimd/discovery/no-redirect-following",
+      "lacks": "制約と不変条件",
+      "reason": "規則は、3xx を含む 200 以外の状態コードを拒否する。外側の層は、リダイレクトを追従せず、受け取った状態コードを規則に渡す。 この処理は外側の層の要求であり、規則では確認していない。"
+    },
+    {
+      "requirement": "oauth-cimd/discovery/other-status",
+      "lacks": "不変条件",
+      "reason": "文書の検証 (documentRegistration) で確認する。この規則を認可の操作から呼ばないため、不変条件は無い。認可の操作につなぐ変更で、不変条件を加える。"
+    },
+    {
+      "requirement": "oauth-cimd/document/client-id",
+      "lacks": "不変条件",
+      "reason": "文書の検証 (documentRegistration) で確認する。この規則を認可の操作から呼ばないため、不変条件は無い。認可の操作につなぐ変更で、不変条件を加える。"
+    },
+    {
+      "requirement": "oauth-cimd/document/fetched-url",
+      "lacks": "制約と不変条件",
+      "reason": "規則は、文書の client_id をリクエストの client_id と比べる。外側の層は、client_id の文字列を変えずに取得先の URL とする。 この処理は外側の層の要求であり、規則では確認していない。"
+    },
+    {
+      "requirement": "oauth-cimd/document/status-ok",
+      "lacks": "不変条件",
+      "reason": "文書の検証 (documentRegistration) で確認する。この規則を認可の操作から呼ばないため、不変条件は無い。認可の操作につなぐ変更で、不変条件を加える。"
+    },
+    {
+      "requirement": "oauth-cimd/prior-decision/scope",
+      "lacks": "制約と不変条件",
+      "reason": "後の変更で扱う。同意は、既存の規則がクライアントごとに記録する。文書で登録したクライアントの同意は、認可の操作につなぐ変更で加える。resource パラメーターには対応していない。"
+    },
+    {
+      "requirement": "oauth-cimd/redirect/exact-match",
+      "lacks": "制約と不変条件",
+      "reason": "後の変更で扱う。文書から作った登録内容を、認可リクエストの redirect_uri と照合する処理は、認可の操作につなぐ変更で加える。照合には、既存の redirectUriMatches を使う。"
+    },
+    {
+      "requirement": "oauth-cimd/redirect/registration-required",
+      "lacks": "不変条件",
+      "reason": "文書の検証 (documentRegistration) で確認する。この規則を認可の操作から呼ばないため、不変条件は無い。認可の操作につなぐ変更で、不変条件を加える。"
+    },
+    {
+      "requirement": "oauth-cimd/restrictions/no-client-secret",
+      "lacks": "不変条件",
+      "reason": "文書の検証 (documentRegistration) で確認する。この規則を認可の操作から呼ばないため、不変条件は無い。認可の操作につなぐ変更で、不変条件を加える。"
+    },
+    {
+      "requirement": "oauth-cimd/restrictions/no-private-key",
+      "lacks": "不変条件",
+      "reason": "文書の検証 (documentRegistration) で確認する。この規則を認可の操作から呼ばないため、不変条件は無い。認可の操作につなぐ変更で、不変条件を加える。"
+    },
+    {
+      "requirement": "oauth-cimd/restrictions/one-key-source",
+      "lacks": "不変条件",
+      "reason": "文書の検証 (documentRegistration) で確認する。この規則を認可の操作から呼ばないため、不変条件は無い。認可の操作につなぐ変更で、不変条件を加える。"
+    },
+    {
+      "requirement": "oauth-cimd/restrictions/shared-secret-methods",
+      "lacks": "不変条件",
+      "reason": "文書の検証 (documentRegistration) で確認する。この規則を認可の操作から呼ばないため、不変条件は無い。認可の操作につなぐ変更で、不変条件を加える。"
+    },
+    {
+      "requirement": "oauth-cimd/server-metadata/support",
+      "lacks": "制約と不変条件",
+      "reason": "後の変更で扱う。文書による登録を認可の操作で使えないため、対応していると示さない。メタデータの項目は、認可の操作につなぐ変更で加える。"
+    },
+    {
+      "requirement": "oauth-cimd/ssrf/no-loopback-in-production",
+      "lacks": "制約と不変条件",
+      "reason": "外側の層は、ループバックからの取得を許す開発用の例外を、本番の配備で使わない。 この処理は外側の層の要求であり、規則では確認していない。"
+    },
+    {
+      "requirement": "oauth-cimd/ssrf/special-use-addresses",
+      "lacks": "制約と不変条件",
+      "reason": "client_id の URL の判定 (isClientIdentifierUrl) は、ホストが IP アドレスの client_id も正しいと判定する。外側の層は、名前を解決した後に実際に接続するアドレスを確認し、特別用途の IP アドレスには接続しない。 この処理は外側の層の要求であり、規則では確認していない。"
+    },
+    {
+      "requirement": "oauth-cimd/url/https-scheme",
+      "lacks": "不変条件",
+      "reason": "client_id の URL の判定 (isClientIdentifierUrl) で確認する。この規則を認可の操作から呼ばないため、不変条件は無い。認可の操作につなぐ変更で、不変条件を加える。"
+    },
+    {
+      "requirement": "oauth-cimd/url/no-dot-segments",
+      "lacks": "不変条件",
+      "reason": "client_id の URL の判定 (isClientIdentifierUrl) で確認する。この規則を認可の操作から呼ばないため、不変条件は無い。認可の操作につなぐ変更で、不変条件を加える。"
+    },
+    {
+      "requirement": "oauth-cimd/url/no-fragment",
+      "lacks": "不変条件",
+      "reason": "client_id の URL の判定 (isClientIdentifierUrl) で確認する。この規則を認可の操作から呼ばないため、不変条件は無い。認可の操作につなぐ変更で、不変条件を加える。"
+    },
+    {
+      "requirement": "oauth-cimd/url/no-normalization",
+      "lacks": "不変条件",
+      "reason": "文書の検証 (documentRegistration) で確認する。この規則を認可の操作から呼ばないため、不変条件は無い。認可の操作につなぐ変更で、不変条件を加える。"
+    },
+    {
+      "requirement": "oauth-cimd/url/no-userinfo",
+      "lacks": "不変条件",
+      "reason": "client_id の URL の判定 (isClientIdentifierUrl) で確認する。この規則を認可の操作から呼ばないため、不変条件は無い。認可の操作につなぐ変更で、不変条件を加える。"
+    },
+    {
+      "requirement": "oauth-cimd/url/path-required",
+      "lacks": "不変条件",
+      "reason": "client_id の URL の判定 (isClientIdentifierUrl) で確認する。この規則を認可の操作から呼ばないため、不変条件は無い。認可の操作につなぐ変更で、不変条件を加える。"
+    },
+    {
+      "requirement": "oauth-cimd/url/simple-comparison",
+      "lacks": "不変条件",
+      "reason": "文書の検証 (documentRegistration) で確認する。この規則を認可の操作から呼ばないため、不変条件は無い。認可の操作につなぐ変更で、不変条件を加える。"
+    },
+    {
       "requirement": "oidc-core/authorization-endpoint/get-and-post",
       "lacks": "制約と不変条件",
       "reason": "HTTP のメソッドはモデルに無い。GET と POST を受け付けることは、HTTP の層の要求である。外側の層は未実装で、DSL から設計し直すため、この要求は確認していない。"
@@ -16979,6 +19429,11 @@
       "reason": "アクセストークンは、暗号用の乱数から256ビットで作る要求である。乱数の生成は純粋関数の外側に置く。外側の層は未実装で、DSL から設計し直すため、この要求は確認していない。攻撃者のアクションは、知っている値だけを使い、推測は扱わない。"
     },
     {
+      "requirement": "rfc7591/metadata/unknown-ignored",
+      "lacks": "制約と不変条件",
+      "reason": "草案は、この要求を文書に適用すると書いていない。saniwa は、設計判断として同じ扱いを選ぶ。文書の型 (ClientDocument) は規則が使う項目だけを持ち、外側の層がほかの項目を除く。 この処理は外側の層の要求であり、規則では確認していない。"
+    },
+    {
       "requirement": "rfc7636/code-challenge/bind-to-code",
       "lacks": "制約",
       "reason": "code_challenge を認可コードに紐づけることは、認可コードの作成時のフィールドの代入で、条件を持たない。紐づけを制約として書けないため、制約は無い。code_challenge_method は保持せず、S256 だけを扱う。交換で照合する不変条件 (exchangeBound) が、code_challenge の紐づけの欠落を間接的に検出する。"
@@ -17000,6 +19455,62 @@
     }
   ],
   "notApplied": [
+    {
+      "requirement": "oauth-cimd/cache/http-headers",
+      "reason": "SHOULD で OP が主体だが、HTTP のヘッダーの読み取りは外側の層の要求である。文書の取得は純粋関数の外側の層の要求であるため、制約が無い。規則では確認していない。"
+    },
+    {
+      "requirement": "oauth-cimd/cache/maximum",
+      "reason": "SHOULD で OP が主体である。後の変更で扱う。キャッシュの期限を決める規則で、上限を設ける。"
+    },
+    {
+      "requirement": "oauth-cimd/cache/minimum",
+      "reason": "SHOULD で OP が主体である。後の変更で扱う。キャッシュの期限を決める規則で、下限を設ける。"
+    },
+    {
+      "requirement": "oauth-cimd/cache/rate-limit",
+      "reason": "MAY で OP が主体だが、文書の取得は純粋関数の外側の層の要求であるため、制約が無い。規則では確認していない。"
+    },
+    {
+      "requirement": "oauth-cimd/discovery-error/abort",
+      "reason": "SHOULD で OP が主体である。後の変更で扱う。認可リクエストの中止は、認可の操作につなぐ変更で加える。"
+    },
+    {
+      "requirement": "oauth-cimd/discovery-error/inform-user",
+      "reason": "SHOULD で OP が主体だが、利用者にエラーを知らせる画面の表示は、画面を持たないヘッドレスなモデルの範囲外である。"
+    },
+    {
+      "requirement": "oauth-cimd/discovery-error/keep-cached",
+      "reason": "SHOULD NOT で OP が主体だが、キャッシュの保存は外側の層の要求である。文書の取得は純粋関数の外側の層の要求であるため、制約が無い。規則では確認していない。"
+    },
+    {
+      "requirement": "oauth-cimd/discovery/accept-header",
+      "reason": "SHOULD で OP が主体だが、文書の取得は純粋関数の外側の層の要求であるため、制約が無い。規則では確認していない。"
+    },
+    {
+      "requirement": "oauth-cimd/discovery/fetch",
+      "reason": "SHOULD で OP が主体だが、文書の取得は純粋関数の外側の層の要求であるため、制約が無い。規則では確認していない。"
+    },
+    {
+      "requirement": "oauth-cimd/discovery/refetch",
+      "reason": "SHOULD で OP が主体だが、文書の取得は純粋関数の外側の層の要求であるため、制約が無い。規則では確認していない。"
+    },
+    {
+      "requirement": "oauth-cimd/display/hostname",
+      "reason": "SHOULD で OP が主体である。後の変更で扱う。画面に渡すホスト名は、認可の操作につなぐ変更で応答に加える。表示は外側の層の要求である。"
+    },
+    {
+      "requirement": "oauth-cimd/privacy/no-user-information",
+      "reason": "SHOULD で OP が主体だが、文書の取得は純粋関数の外側の層の要求であるため、制約が無い。規則では確認していない。"
+    },
+    {
+      "requirement": "oauth-cimd/redirect/loopback-exception",
+      "reason": "ポートの違いを許す例外である。後の変更で扱う。認可リクエストの redirect_uri との照合は、認可の操作につなぐ変更で加え、既存の redirectUriMatches の例外を使う。"
+    },
+    {
+      "requirement": "oauth-cimd/url/client-normalizes",
+      "reason": "SHOULD で RP が主体である。OP は、client_id を正規化せずに文字列として比べる。"
+    },
     {
       "requirement": "oidc-core/client-auth/default-basic",
       "reason": "登録の入力で認証の方法を省略した場合の既定値である。モデルの登録内容は認証の方法を必ず持ち、省略を表さない。"

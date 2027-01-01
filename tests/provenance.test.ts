@@ -356,6 +356,7 @@ describe("セッションのモデルの要求", () => {
     expect(sessionModule.requirements.filter((r) => r.document === "oidc-dcr")).toHaveLength(9);
     expect(sessionModule.requirements.filter((r) => r.id === "rfc9700/redirect-uri/no-http")).toHaveLength(1);
     expect(sessionModule.documents.map((d) => d.id).sort()).toEqual([
+      "oauth-cimd",
       "oidc-core",
       "oidc-dcr",
       "oidc-discovery",
@@ -365,6 +366,7 @@ describe("セッションのモデルの要求", () => {
       "rfc6265",
       "rfc6749",
       "rfc6750",
+      "rfc7591",
       "rfc7636",
       "rfc8252",
       "rfc8414",

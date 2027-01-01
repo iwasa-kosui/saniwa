@@ -195,4 +195,30 @@ export const owaspAsvs = defineDocument({
   },
 });
 
-export const documents = [oidcCore, oidcPromptCreate, rfc6749, rfc6750, rfc7636, rfc9700, rfc8252, oidcDcr, rfc3986, rfc9110, oidcDiscovery, rfc9207, rfc8414, rfc6265, owaspAsvs] as const;
+export const rfc7591 = defineDocument({
+  id: "rfc7591",
+  title: "RFC 7591",
+  version: "RFC 7591",
+  url: "https://www.rfc-editor.org/rfc/rfc7591.html",
+  keywordNotice: {
+    section: "1.1",
+    url: "https://www.rfc-editor.org/rfc/rfc7591.html#section-1.1",
+    quote: "document are to be interpreted as described in [RFC2119].",
+    quoteVerified: true,
+  },
+});
+
+export const oauthCimd = defineDocument({
+  id: "oauth-cimd",
+  title: "OAuth Client ID Metadata Document",
+  version: "draft-ietf-oauth-client-id-metadata-document-03 (2026-11-02)",
+  url: "https://www.ietf.org/archive/id/draft-ietf-oauth-client-id-metadata-document-03.txt",
+  keywordNotice: {
+    section: "2",
+    url: "https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-2",
+    quote: "BCP 14 [RFC2119] [RFC8174] when, and only when, they appear in all capitals, as shown here.",
+    quoteVerified: true,
+  },
+});
+
+export const documents = [oidcCore, oidcPromptCreate, rfc6749, rfc6750, rfc7636, rfc9700, rfc8252, oidcDcr, rfc3986, rfc9110, oidcDiscovery, rfc9207, rfc8414, rfc6265, owaspAsvs, rfc7591, oauthCimd] as const;

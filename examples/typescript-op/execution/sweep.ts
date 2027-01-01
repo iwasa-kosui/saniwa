@@ -1,8 +1,6 @@
-import { add, none, seconds } from "../../../generated/typescript/runtime.ts";
-import type { Option, ValueMap } from "../../../generated/typescript/runtime.ts";
-import type { Code, SessionState, Token } from "../../../generated/typescript/session.ts";
+import { add, seconds } from "../../../generated/typescript/runtime.ts";
+import type { ValueMap } from "../../../generated/typescript/runtime.ts";
 import type { ProviderConfig } from "../config.ts";
-import { lookup } from "../option.ts";
 import type { Store } from "../store/memory.ts";
 import { ProviderState } from "./state.ts";
 
@@ -19,15 +17,13 @@ const oldestDiscardable = <K, V>(records: ValueMap<K, V>, limit: number, isDisca
   return found;
 };
 
-const issuedToken = ({ tokens }: SessionState, { state }: Code): Option<Token> => (state.kind === "Used" ? lookup(tokens, state.value) : none());
-
 export const createSweep = ({ rules, requestLifetime }: ProviderConfig, store: Store<ProviderState>, limit: number = examinedAtOnce) => (): void =>
   store.transact((state) => {
     const { session, emptiedLogins } = state;
     const now = session.clock;
     const discarded = {
       requests: oldestDiscardable(session.requests, limit, (request) => rules.requestDiscardable(request, now)),
-      codes: oldestDiscardable(session.codes, limit, (code) => rules.codeDiscardable(code, issuedToken(session, code), now)),
+      codes: oldestDiscardable(session.codes, limit, (code) => rules.codeDiscardable(code, session.tokens, now)),
       tokens: oldestDiscardable(session.tokens, limit, (token) => rules.tokenDiscardable(token, now)),
       emptiedLogins: oldestDiscardable(emptiedLogins, limit, (emptiedAt) => now >= add(emptiedAt, seconds(requestLifetime))),
     };

@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 use std::io::{self, BufWriter, Read, Write};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::LazyLock;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Json {
@@ -203,11 +204,22 @@ fn joined<'a, T: Wire + 'a>(items: impl IntoIterator<Item = &'a T>) -> String {
     items.into_iter().map(Wire::write).collect::<Vec<_>>().join(",")
 }
 
-/// 参照した要素だけを渡す読み込み元
+/// 参照した要素だけを渡す読み込み元。SANIWA_UNREADABLE が true なら、どの要素も読み込めず、失敗を覚える
 struct Lazy<K, V>(BTreeMap<K, V>);
+
+static READ_FAILED: AtomicBool = AtomicBool::new(false);
+
+fn is_unreadable() -> bool {
+    static UNREADABLE: LazyLock<bool> = LazyLock::new(|| std::env::var("SANIWA_UNREADABLE").is_ok_and(|value| value == "true"));
+    *UNREADABLE
+}
 
 impl<K: Ord + Clone + Send + Sync, V: Clone + Send + Sync> Source<K, V> for Lazy<K, V> {
     fn read(&self, key: &K) -> Option<V> {
+        if is_unreadable() {
+            READ_FAILED.store(true, Ordering::SeqCst);
+            return None;
+        }
         self.0.get(key).cloned()
     }
 
@@ -296,9 +308,15 @@ impl Table {
     }
 }
 
-/// 規則を呼び出し、panic を失敗として返す
+/// 規則を呼び出し、panic と、読み込みの失敗を、失敗として返す
 pub fn run<T: Wire>(f: impl FnOnce() -> T) -> String {
-    match catch_unwind(AssertUnwindSafe(f)) {
+    READ_FAILED.store(false, Ordering::SeqCst);
+    let result = catch_unwind(AssertUnwindSafe(f));
+    if READ_FAILED.load(Ordering::SeqCst) {
+        let discarded = result.map_or_else(|_| "null".to_owned(), |value| value.write());
+        return format!("{{\"error\":\"読み込みに失敗しました\",\"discarded\":{discarded}}}");
+    }
+    match result {
         Ok(value) => format!("{{\"ok\":{}}}", value.write()),
         Err(payload) => {
             let text = payload.downcast_ref::<String>().cloned();

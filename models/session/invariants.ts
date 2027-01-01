@@ -965,8 +965,6 @@ export const discardedTokenUnobservable = invariant(
     tokenDiscardable.call(tokens.at(tokenId), clock).implies(userInfo.call(some(tokens.at(tokenId)), clock).eq(userInfo.call(none(Token), clock)))),
 );
 
-type TokenOptionX = Parameters<typeof userInfo.call>[0];
-
 export const discardedCodeHasNoUsableToken = invariant(
   "discardedCodeHasNoUsableToken",
   {
@@ -974,18 +972,13 @@ export const discardedCodeHasNoUsableToken = invariant(
     title: "消してよいと判定した認可コードから発行した、有効なアクセストークンは無い。このコードの再提示で失効させる必要のあるトークンは、残っていない",
     basis: [byDecision(dc.usedCodeKept)],
   },
-  codes.keys().forall("codeId", (codeId) => {
-    const issued: TokenOptionX = matchSum(codes.at(codeId).get("state"), {
-      Issued: () => none(Token),
-      Used: arm("recordedToken", (recordedToken) => ifElse(tokens.has(recordedToken), some(tokens.at(recordedToken)), none(Token))),
-    });
-    return codeDiscardable.call(codes.at(codeId), issued, clock).implies(
+  codes.keys().forall("codeId", (codeId) =>
+    codeDiscardable.call(codes.at(codeId), tokens, clock).implies(
       tokens.keys().forall("tokenId", (tokenId) =>
         tokens.at(tokenId).get("code").eq(codeId).implies(
           tokens.at(tokenId).get("state").eq(TokenState.of("Revoked")).or(clock.ge(tokens.at(tokenId).get("expiresAt"))),
         )),
-    );
-  }),
+    )),
 );
 
 type BrowsersX = ReturnType<typeof BrowserId.lit>;
@@ -1335,7 +1328,8 @@ export const idTokenBound = invariant(
 );
 
 const pkceOptional = (client: ReturnType<typeof ClientId.lit>) =>
-  registeredClients.at(client).get("authentication").neq(ClientAuthentication.of("NoAuthentication"))
+  registeredClients.keys().contains(client)
+    .and(registeredClients.at(client).get("authentication").neq(ClientAuthentication.of("NoAuthentication")))
     .and(settings.get("pkce").eq(PkceRequirement.of("PublicClients")));
 
 export const pkceEnforced = invariant(
@@ -1457,7 +1451,8 @@ const withParts = (registered: UriX, requested: UriX, whenParsed: (r: PartsX, u:
 const isHttpLoopback = (p: PartsX) => p.get("scheme").eq(UriScheme.lit("http")).and(loopbackHosts.contains(p.get("host")));
 
 const isNativeClient = (client: ClientX) =>
-  effectiveApplicationType.call(registeredClients.at(client).get("applicationType")).eq(ApplicationType.of("Native"));
+  registeredClients.keys().contains(client)
+    .and(effectiveApplicationType.call(registeredClients.at(client).get("applicationType")).eq(ApplicationType.of("Native")));
 
 const allowedByRegistration = (client: ClientX, uri: UriX) =>
   registeredClients.keys().contains(client).and(

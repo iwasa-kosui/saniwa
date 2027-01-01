@@ -87,6 +87,21 @@ import {
   rfc9700InjectionLimit,
   rfc9700StolenCode,
   rfc9700MinimumPrivilege,
+  cimdAuthIgnoreUnsupported,
+  cimdAuthMethodListed,
+  cimdAuthSelectSupported,
+  cimdAuthUnsupported,
+  cimdDocumentFetchedUrl,
+  cimdIdentifierConfusion,
+  cimdNoRedirectFollowing,
+  cimdOtherStatus,
+  cimdSharedSecretMethodsAny,
+  cimdSizeLimit,
+  cimdSizeRecommended,
+  cimdSpecialUseAddresses,
+  cimdUrlNoDotSegments,
+  dcrApplicationTypeDefault,
+  rfc7591UnknownIgnored,
 } from "./requirements.ts";
 
 export const operationOrder = defineDecision({
@@ -772,6 +787,84 @@ export const metadataByRule = defineDecision({
   relates: [discoveryRequestUriDefault],
 });
 
+export const clientIdentifierRepresentatives = defineDecision({
+  id: "saniwa/model/client-identifier-representatives",
+  title: "client_id の URL の解釈と、パスのドットの要素の判定を、代表値の対応表で検査する",
+  reason:
+    "Quint は URL の解釈と文字列の分割を直接表せない。このため、モデル検査は、代表の client_id と部品の対応表を使う。単体テストが、対応表と具体定義の一致を確認する。",
+});
+
+export const encodedDotSegments = defineDecision({
+  id: "saniwa/client-document/encoded-dot-segments",
+  title: "パーセントエンコードしたドットも、パスのドットの要素として拒否する",
+  reason:
+    "草案は . と .. の要素を禁じるが、%2e の表記に触れない。HTTP のライブラリが %2e%2e を .. と解釈すると、外側の層が取得する URL は client_id と異なる URL になる。このため saniwa は、. の全部か一部を %2e か %2E で書いた要素も拒否する。",
+  relates: [cimdUrlNoDotSegments],
+});
+
+export const clientIdentifierIsNotEnough = defineDecision({
+  id: "saniwa/client-document/url-check-only",
+  title: "client_id の URL の判定は、登録の有無と設定を見ない",
+  reason:
+    "isClientIdentifierUrl は、client_id の文字列だけを判定する。事前に登録したクライアントも https の URL を client_id に使えるため、URL として正しいことは、文書を取得してよいことを意味しない。取得してよいかの判定は、認可の操作につなぐ変更で加える。この規則は通信も名前の解決もしないため、ホストが特別用途の IP アドレスを指すかを判定しない。ホストが IP アドレスの client_id も拒否しない。草案は、IP アドレスのホストを禁じていない。この規則は、saniwa が知らない、信頼するほかの認可サーバーとリソースサーバーの識別子とも比べない。この2つの確認は、外側の層が行う。",
+  relates: [cimdSpecialUseAddresses, cimdIdentifierConfusion],
+});
+
+export const documentGivenByHost = defineDecision({
+  id: "saniwa/client-document/given-by-host",
+  title: "外側の層が文書を取得し、規則は応答の状態コードと読み取った項目を検証する",
+  reason:
+    "規則は純粋関数であり、通信できない。外側の層は、client_id の文字列を変えずに取得先の URL とし、リダイレクトを追従せず、受け取った状態コードをそのまま規則に渡す。外側の層は、本文を JSON のオブジェクトとして読めないか、本文が maxDocumentBytes を超えるか、規則が使う項目の型か形式が合わなければ、文書を読み取れなかったと規則に伝える。外側の層が、形式に合わない項目を、項目が無いものとして渡してはならない。規則は、無い認証の方式を none とみなし、無い application_type を redirect_uri から決めるため、誤った文書を受け入れるおそれがある。",
+  relates: [cimdDocumentFetchedUrl, cimdNoRedirectFollowing, cimdOtherStatus],
+});
+
+export const documentCheckOrder = defineDecision({
+  id: "saniwa/client-document/check-order",
+  title: "文書の検証は順に行い、最初に見つけた失敗だけを返す",
+  reason:
+    "documentRegistration は、client_id が文書の URL として正しいか、応答の状態コード、読み取りの可否、文書の client_id との一致、秘密と鍵、認証の方式、グラントと応答の種類、登録時の規則の順に調べる。草案は順序を定めない。client_id の URL を最初に調べるのは、文書の URL になりえない client_id に、文書の内容によらず登録内容を返さないためである。外側の層が isClientIdentifierUrl を呼ばずに文書を取得しても、規則が拒否する。応答と文書の client_id を次に調べるのは、別の URL の文書の内容を理由として返さないためである。失敗の理由は、ログと、クライアントの開発者の調査に使う。組み込むアプリケーションは、失敗の理由を利用者の画面に表示しない。",
+});
+
+export const documentValueNames = defineDecision({
+  id: "saniwa/client-document/value-names",
+  title: "文書の認証の方式、grant_types、response_types の値は、長さと文字の種類を制限せずに受け取る",
+  reason:
+    "RFC 7591 は、認証の方式の名前に絶対 URI を認め、grant_types の値に URN を挙げる。リクエストとメタデータの値の上限を文書にも使うと、対応しない長い名前が1つあるだけで、none を選べる文書を読み取れなくなる。草案は、対応しない方式が残っていても誤りとしないよう求める。規則は文書の値を等価比較するだけなので、空でない文字列をそのまま受け取る。長さは、文書の大きさの上限 (maxDocumentBytes) が制限する。外側の層が対応しない値を除いて渡す形にはしない。規則は、単数形の方式が複数形に含まれるかと、共有の秘密を使う方式があるかを、文書の値そのもので判定する。",
+  relates: [cimdAuthIgnoreUnsupported, cimdAuthMethodListed, cimdSharedSecretMethodsAny],
+});
+
+export const documentPublicClientOnly = defineDecision({
+  id: "saniwa/client-document/public-client-only",
+  title: "文書で登録するクライアントの認証の方式は none だけとする",
+  reason:
+    "saniwa は、公開鍵によるクライアント認証に対応していない。文書は誰でも読めるため、共有の秘密も使えない。このため saniwa は、none を選べる文書だけを受け入れ、クライアントを公開クライアントとして扱う。private_key_jwt だけを挙げた文書は、対応する方式が無いものとして拒否する。",
+  relates: [cimdAuthSelectSupported, cimdAuthUnsupported],
+});
+
+export const documentApplicationTypeInferred = defineDecision({
+  id: "saniwa/client-document/application-type-inferred",
+  title: "文書に application_type が無ければ、redirect_uri から種別を決める",
+  reason:
+    "登録時の規則は、application_type の省略を web とみなし、web のクライアントに http の redirect_uri を許さない。このままでは、http のループバックだけを載せた端末のアプリの文書を拒否する。saniwa は、http のループバックの redirect_uri が1つでもあればネイティブ、無ければ web とする。文書に application_type があれば、saniwa はその値を変えない。この推定は、文書で登録するクライアントだけに使う。",
+  relates: [dcrApplicationTypeDefault],
+});
+
+export const documentSizeBytes = defineDecision({
+  id: "saniwa/client-document/maximum-bytes",
+  title: "読み取る文書の上限の5キロバイトを、5120バイトとする",
+  reason:
+    "草案は5キロバイトを勧めるが、1キロバイトが1000バイトか1024バイトかを定めない。saniwa は、受け入れる文書の多い1024バイトを選ぶ。規則は文書の大きさを測らない。外側の層が上限を読み、超えた文書を読み取れなかったものとして規則に渡す。",
+  relates: [cimdSizeLimit, cimdSizeRecommended],
+});
+
+export const documentUnusedProperties = defineDecision({
+  id: "saniwa/client-document/unused-properties",
+  title: "規則が使わない項目を無視し、client_name も規則に渡さない",
+  reason:
+    "草案は、文書の未知の項目の扱いを定めない。RFC 7591 は、登録のリクエストの未知の項目を無視するよう求めるが、草案は、この要求を文書に適用すると書いていない。saniwa は、同じ扱いを選ぶ。拒否すると、ほかの認可サーバー向けの項目を持つ文書を使えないためである。client_name も使わない。DSL の文字列は ASCII に限るため、日本語の名前を表せない。",
+  relates: [rfc7591UnknownIgnored],
+});
+
 export const distinctEndpoints = defineDecision({
   id: "saniwa/discovery/distinct-endpoints",
   title: "エンドポイントの URL は、互いに異なる",
@@ -797,7 +890,7 @@ export const usedCodeKept = defineDecision({
   id: "saniwa/storage/used-code",
   title: "使用済みの認可コードの記録は、発行したアクセストークンが期限を過ぎるか無くなるまで残す",
   reason:
-    "発行先のクライアントが使用済みの認可コードを再提示すると、saniwa は、そのコードから発行したアクセストークンを失効させる。saniwa は、失効させるトークンを、コードの記録にある識別子で特定する。有効なトークンが残っている間にアプリケーションがコードの記録を消すと、saniwa は再提示を検出できず、トークンを失効させられない。このため saniwa は、発行したトークンの記録が無いか、トークンが期限を過ぎた場合だけ、使用済みのコードの記録を消してよいと決めた。組み込むアプリケーションは、コードの記録と一緒に、そのコードから発行したトークンの記録を規則に渡す。saniwa は、コードの期限に設定のアクセストークンの有効期間を足した時刻で判定する案を採らなかった。アプリケーションが有効期間の設定を短く変えると、変更前に発行したトークンが有効な間に、この時刻が過ぎるためである。saniwa は、アクセストークンのほかに、コードから発行するトークンを持たない。リフレッシュトークンのような別のトークンを加えるときは、この条件を見直す。",
+    "発行先のクライアントが使用済みの認可コードを再提示すると、saniwa は、そのコードから発行したアクセストークンを失効させる。saniwa は、失効させるトークンを、コードの記録にある識別子で特定する。有効なトークンが残っている間にアプリケーションがコードの記録を消すと、saniwa は再提示を検出できず、トークンを失効させられない。このため saniwa は、発行したトークンの記録が無いか、トークンが期限を過ぎた場合だけ、使用済みのコードの記録を消してよいと決めた。組み込むアプリケーションは、コードの記録と、トークンの記録の Map を規則に渡す。規則は、コードの記録にある識別子で、発行したトークンの記録を Map から探す。saniwa は、アプリケーションが探したトークンの記録を1件だけ受け取る案を採らなかった。その案では、規則は、記録が無い場合と、アプリケーションが記録を読み込み忘れた場合を区別できず、どちらも消してよいと判定する。別のコードから発行したトークンの記録を渡されても、規則は気付かない。採った案でも、アプリケーションが一部の記録だけをすべての記録として渡すと、規則は読み込み忘れに気付かない。このため、アプリケーションは、すべての記録を持つ Map か、規則が参照した記録を保存先から読み込む Map を渡す。読み込みの失敗を規則の呼び出しの失敗にするか、アプリケーションが記録するかは、生成する言語で異なる。どちらの場合も、アプリケーションは、失敗したときの判定の結果を使わず、コードの記録を消さない。saniwa は、コードの期限に設定のアクセストークンの有効期間を足した時刻で判定する案を採らなかった。アプリケーションが有効期間の設定を短く変えると、変更前に発行したトークンが有効な間に、この時刻が過ぎるためである。saniwa は、アクセストークンのほかに、コードから発行するトークンを持たない。リフレッシュトークンのような別のトークンを加えるときは、この条件を見直す。",
   relates: [rfcCodeRevoke],
 });
 
@@ -884,7 +977,7 @@ export const plantedRequestLimits = defineDecision({
   id: "saniwa/attacker/planted-request-limits",
   title: "認可リクエストの Cookie の植え付けで残る2つの危険を、受け入れる",
   reason:
-    "攻撃者が、自分が始めた認可リクエストの Cookie を被害者のブラウザに植え付け、そのリクエストの画面を被害者に開かせると、被害者はそのリクエストを操作できる。saniwa は、このとき起きる次の2つの危険を防がず、受け入れると決めた。1つ目の危険は、攻撃者が被害者のアカウント識別子を知ることである。被害者がそのリクエストでログイン、アカウントの選択、同意のどれかを行うと、リクエストの対象アカウントが被害者に決まる。その後に攻撃者が同じリクエストを自分のブラウザから操作すると、OP はログインの画面を返し、認証できるアカウントとして被害者のアカウント識別子を渡す。2つ目の危険は、被害者の同意が、攻撃者が選んだクライアントと scope に記録されることである。記録された同意は、後のリクエストでも使われる。開始時のログイン状態の Cookie とも照合すれば、2つの危険を防げる場合がある。しかし、攻撃者が両方の Cookie を植え付けると、照合しても防げない。照合すると、Cookie の無いブラウザで開いた2つのタブの片方も操作できなくなる。このため saniwa は、この照合を採らなかった。どちらの危険でも、OP は被害者の認可コードを攻撃者への応答で渡さない。モデル検査では、認可コードを渡さないことと、2つの危険に到達することを確認した。組み込むアプリケーションが Cookie の名前に __Host- の接頭辞を付けると、植え付けは難しくなる (saniwa/attacker/boundary)。",
+    "攻撃者が、自分が始めた認可リクエストの Cookie を被害者のブラウザに植え付け、そのリクエストの画面を被害者に開かせると、被害者はそのリクエストを操作できる。saniwa は、このとき起きる次の2つの危険を防がず、受け入れると決めた。1つ目の危険は、攻撃者が被害者のアカウント識別子を知ることである。被害者がそのリクエストでログイン、アカウントの選択、同意のどれかを行うと、リクエストの対象アカウントが被害者に決まる。その後に攻撃者が同じリクエストを自分のブラウザから操作すると、OP はログインの画面を返し、認証できるアカウントとして被害者のアカウント識別子を渡す。2つ目の危険は、被害者の同意が、攻撃者が選んだクライアントと scope に記録されることである。記録された同意は、後のリクエストでも使われる。開始時のログイン状態の Cookie とも照合すれば、2つの危険を防げる場合がある。しかし、攻撃者が両方の Cookie を植え付けると、照合しても防げない。照合すると、Cookie の無いブラウザで開いた2つのタブの片方も操作できなくなる。このため saniwa は、この照合を採らなかった。どちらの危険でも、OP は被害者の認可コードを攻撃者への応答で渡さない。モデル検査では、認可コードを渡さないことと、2つの危険に到達することを確認した。この手口の記述は、確認した規格の範囲に見つからなかった。確認したのは、RFC 9700 の 2.1、4.7、4.11、4.16、RFC 6749 の 10.2、10.6、10.12、10.13、10.15、RFC 6819 の 4.2.3、4.2.4、4.4.1、5.3.5、OpenID Connect Core 1.0 の 3.1.2.1 から 3.1.2.6 と 16 の各節である。RFC 6749 の 10.12 は、認可エンドポイントの CSRF への対策を求めるが、認可の手続きをブラウザに結び付ける方法を定めていない。組み込むアプリケーションが Cookie の名前に __Host- の接頭辞を付けると、植え付けは難しくなる (saniwa/attacker/boundary)。",
 });
 
 export const luredPublicClient = defineDecision({
@@ -1023,6 +1116,16 @@ export const decisions = [
   clientIdMismatch,
   grantedScope,
   metadataByRule,
+  clientIdentifierRepresentatives,
+  encodedDotSegments,
+  clientIdentifierIsNotEnough,
+  documentGivenByHost,
+  documentCheckOrder,
+  documentValueNames,
+  documentPublicClientOnly,
+  documentApplicationTypeInferred,
+  documentSizeBytes,
+  documentUnusedProperties,
   distinctEndpoints,
   storedDigests,
   discardableRecords,
