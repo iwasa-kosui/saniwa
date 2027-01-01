@@ -245,6 +245,19 @@ func TestConfigIsChecked(t *testing.T) {
 	for _, seconds := range []int64{0, 86401} {
 		refused(identified(seconds), "idTokenLifetime")
 	}
+	requested := func(seconds int64) session.Config {
+		config := session.ModelConfig()
+		config.RequestLifetime = value.Must(session.ParseDuration(seconds))
+		return config
+	}
+	for _, seconds := range []int64{1, 86400} {
+		if err := start(requested(seconds)); err != nil {
+			t.Error(err)
+		}
+	}
+	for _, seconds := range []int64{0, 86401} {
+		refused(requested(seconds), "requestLifetime")
+	}
 
 	withURI := func(uri string) session.Config {
 		config := session.ModelConfig()

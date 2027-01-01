@@ -68,6 +68,8 @@ export const scenarioOf = (m: Module): readonly ScenarioStep[] => {
   step("code_verifier が無ければ交換できない", "exchangeAction", { ...exchange, verifier: none }, "Refused");
   step("コードを交換する", "exchangeAction", exchange, "Applied");
   step("コードを再び提示する", "exchangeAction", { ...exchange, accessToken: "token-2".padEnd(43, "x") }, "AppliedWithError");
+  step("prompt=select_account の認可リクエストを始める", "startRequestAction", { ...start, rid: "r4", browser: renewed, raw: "select_account", challenge: some(challenge) }, "Applied");
+  step("ログイン済みのアカウントを選択する", "selectAccountAction", { rid: "r4", actor: renewed, presented: own, account: "a1" }, "Applied");
   step("ログアウトする", "logoutAction", { browser: renewed, account: "a1" }, "Applied");
   step("none を他の値と併用したリクエストは、失敗として記録する", "startRequestAction", { ...start, rid: "r2", raw: "none login", challenge: some(challenge) }, "Applied");
   step("plain の code_challenge_method は、失敗として記録する", "startRequestAction", { ...start, rid: "r3", challenge: some(challenge), challengeMethod: "plain" }, "Applied");

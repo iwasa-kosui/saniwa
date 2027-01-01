@@ -125,6 +125,16 @@ describe("ID Token の有効期間の設定", () => {
   });
 });
 
+describe("認可リクエストの有効期間の設定", () => {
+  const started = (seconds: number): string =>
+    harness.run(requestLines([{ fn: "requestLifetimeAllowed", args: [1] }]), 0, false, { SANIWA_REQUEST_LIFETIME: String(seconds) });
+
+  it("1秒以上86400秒以下だけを受け付けて起動する", () => {
+    for (const ok of [1, 86400]) expect(responseKeys(started(ok)), String(ok)).toEqual([key(true)]);
+    for (const bad of [0, 86401]) expect(started(bad), String(bad)).toContain("設定 requestLifetime が条件に反しています");
+  });
+});
+
 describe("参照の評価器との差分テスト", () => {
   it("すべての依頼に1つずつ答える", () => {
     expect(actual).toHaveLength(cases.length);
@@ -396,7 +406,7 @@ describe("制約つきの型", () => {
     const state: Value = { kind: "variant", tag: "Issued", payload: "k1" };
     const none: Value = { kind: "variant", tag: "None" };
     const empty: Value = { kind: "set", items: [] };
-    const req: Value = { kind: "record", fields: { binding: "h1", client: "c1", redirectUri: "a:", scopes: { kind: "set", items: ["openid"] }, prompts: empty, maxAge: none, idTokenHint: none, codeChallenge: none, nonce: none, clientState: none, state } };
+    const req: Value = { kind: "record", fields: { binding: "h1", client: "c1", redirectUri: "a:", scopes: { kind: "set", items: ["openid"] }, prompts: empty, maxAge: none, idTokenHint: none, codeChallenge: none, nonce: none, clientState: none, expiresAt: 4, state } };
     const pending: Value = { kind: "record", fields: { selected: { kind: "variant", tag: "Some", payload: "a1" }, done: empty, authenticated: none } };
     const ctx: Value = {
       kind: "record",

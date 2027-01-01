@@ -137,6 +137,7 @@ public final class SessionProvider {
     this.config = Objects.requireNonNull(config, "config");
     Setting.require("codeLifetime", codeLifetimeAllowed(config.codeLifetime()));
     Setting.require("accessTokenLifetime", accessTokenLifetimeAllowed(config.accessTokenLifetime()));
+    Setting.require("requestLifetime", requestLifetimeAllowed(config.requestLifetime()));
     Setting.require("registeredClients", registeredClientsAllowed(config.registeredClients()));
     Setting.require("issuer", issuerAllowed(config.issuer()));
     Setting.require("idTokenLifetime", idTokenLifetimeAllowed(config.idTokenLifetime()));
@@ -154,6 +155,19 @@ public final class SessionProvider {
     Valid.all(lifetime);
     // session/config/code-lifetime: 認可コードの有効期間は、1秒以上10分以下とする
     return lifetime.seconds() > 0L && lifetime.seconds() <= 600L;
+  }
+
+  /** 設定で渡す認可リクエストの有効期間が、許す範囲にあるか判定する */
+  public boolean requestLifetimeAllowed(Duration lifetime) {
+    Valid.all(lifetime);
+    // session/config/request-lifetime: 認可リクエストの有効期間は、1秒以上86400秒以下とする
+    return lifetime.seconds() > 0L && lifetime.seconds() <= 86400L;
+  }
+
+  /** 認可リクエストの期限を、開始時刻に設定の有効期間を足して求める */
+  public long requestExpiryAt(long startedAt) {
+    Valid.all(startedAt);
+    return Ints.add(startedAt, config.requestLifetime().seconds());
   }
 
   /** 認可コードから、保存に使う識別子を求める */
@@ -979,6 +993,7 @@ public final class SessionProvider {
           params.codeChallenge(),
           params.nonce(),
           params.clientState(),
+          requestExpiryAt(now),
           new RequestState.Failed(new Failure.NotRedirected(reason))
         ),
         Option.none()
@@ -997,6 +1012,7 @@ public final class SessionProvider {
             params.codeChallenge(),
             params.nonce(),
             params.clientState(),
+            requestExpiryAt(now),
             new RequestState.Failed(new Failure.Redirected(error))
           ),
           Option.none()
@@ -1015,6 +1031,7 @@ public final class SessionProvider {
               params.codeChallenge(),
               params.nonce(),
               params.clientState(),
+              requestExpiryAt(now),
               new RequestState.Failed(new Failure.Redirected(RedirectError.INVALID_REQUEST))
             ),
             Option.none()
@@ -1033,6 +1050,7 @@ public final class SessionProvider {
                   params.codeChallenge(),
                   params.nonce(),
                   params.clientState(),
+                  requestExpiryAt(now),
                   new RequestState.Failed(new Failure.Redirected(RedirectError.INVALID_REQUEST))
                 ),
                 Option.none()
@@ -1053,6 +1071,7 @@ public final class SessionProvider {
                   params.codeChallenge(),
                   params.nonce(),
                   params.clientState(),
+                  requestExpiryAt(now),
                   new RequestState.Failed(new Failure.Redirected(RedirectError.INVALID_REQUEST))
                 ),
                 Option.none()
@@ -1069,6 +1088,7 @@ public final class SessionProvider {
               params.codeChallenge(),
               params.nonce(),
               params.clientState(),
+              requestExpiryAt(now),
               new RequestState.Pending(INITIAL_PENDING)
             );
             // session/start/authorization-outcome: 認可の結果を、リクエストの状態に対応づける
@@ -1099,7 +1119,14 @@ public final class SessionProvider {
     return presented.equals(Option.<RequestBindingId>some(req.binding()));
   }
 
-  /** 操作を受け付けられるか判定する。リクエストの Cookie の値が一致し、操作待ちで、次に必要な操作と一致するときだけ受け付ける */
+  /** 認可リクエストが期限内か判定する */
+  public boolean requestFresh(AuthRequest req, long now) {
+    Valid.all(req, now);
+    // session/request/not-expired: 認可リクエストは、現在時刻が期限より前の間だけ続けられる
+    return now < req.expiresAt();
+  }
+
+  /** 操作を受け付けられるか判定する。リクエストの Cookie の値が一致し、期限内の操作待ちで、次に必要な操作と一致するときだけ受け付ける */
   public Result<PendingState, Refusal> acceptOperation(
     AuthRequest req,
     Option<RequestBindingId> presented,
@@ -1110,6 +1137,9 @@ public final class SessionProvider {
     Valid.all(req, presented, ctx, now, operation);
     if (!originMatches(presented, req)) {
       return Result.err(Refusal.WRONG_BROWSER);
+    }
+    if (!requestFresh(req, now)) {
+      return Result.err(Refusal.NOT_PENDING);
     }
     // session/operation/pending-only: 操作は、操作待ちのリクエストだけが受け付ける
     return switch (req.state()) {
@@ -1317,11 +1347,14 @@ public final class SessionProvider {
     };
   }
 
-  /** 利用者が操作を取り消す。access_denied で失敗にする */
-  public Result<AuthRequest, Refusal> cancelRequest(AuthRequest req, Option<RequestBindingId> presented) {
-    Valid.all(req, presented);
+  /** 利用者が期限内のリクエストの操作を取り消す。access_denied で失敗にする */
+  public Result<AuthRequest, Refusal> cancelRequest(AuthRequest req, Option<RequestBindingId> presented, long now) {
+    Valid.all(req, presented, now);
     if (!originMatches(presented, req)) {
       return Result.err(Refusal.WRONG_BROWSER);
+    }
+    if (!requestFresh(req, now)) {
+      return Result.err(Refusal.NOT_PENDING);
     }
     // session/cancel/pending-only: 取り消せるのは、操作待ちのリクエストだけである
     return switch (req.state()) {
@@ -1334,7 +1367,7 @@ public final class SessionProvider {
     };
   }
 
-  /** 必要な操作が済んだリクエストにコードを発行する。ログアウトや認証の期限切れで操作が必要ならコードを発行しない */
+  /** 必要な操作が済んだ期限内のリクエストにコードを発行する。ログアウトや認証の期限切れで操作が必要ならコードを発行しない */
   public Result<Started, Refusal> completeRequest(
     AuthRequest req,
     Option<RequestBindingId> presented,
@@ -1345,6 +1378,9 @@ public final class SessionProvider {
     Valid.all(req, presented, ctx, now, codeId);
     if (!originMatches(presented, req)) {
       return Result.err(Refusal.WRONG_BROWSER);
+    }
+    if (!requestFresh(req, now)) {
+      return Result.err(Refusal.NOT_PENDING);
     }
     // session/complete/pending-only: 発行を完了できるのは、操作待ちのリクエストだけである
     return switch (req.state()) {
@@ -1915,10 +1951,25 @@ public final class SessionProvider {
     };
   }
 
-  /** 認可リクエストの状態と、操作したブラウザから、ブラウザに返す応答を決める。request には、識別子に対応するリクエストが無ければ None を渡す。presented には、ブラウザが送ったリクエストの Cookie の値のダイジェストを渡し、Cookie が無ければ None を渡す。issued には、この操作で発行した認可コードを渡し、refusal には、この操作を拒否した理由を渡す */
+  /** 応答を決める対象のリクエストを返す。期限を過ぎたリクエストは、存在しないリクエストとして None にする */
+  public Option<AuthRequest> availableRequest(Option<AuthRequest> request, long now) {
+    Valid.all(request, now);
+    return switch (request) {
+      case Option.Some(var req) -> {
+        // session/response/expired-as-unknown: 期限を過ぎたリクエストへの応答は、リクエストの状態によらず、存在しないリクエストへの応答と同じにする
+        if (requestFresh(req, now)) {
+          yield Option.some(req);
+        }
+        yield Option.none();
+      }
+      case Option.None() -> Option.none();
+    };
+  }
+
+  /** 認可リクエストの状態と、操作したブラウザから、ブラウザに返す応答を決める。request には、識別子に対応するリクエストが無ければ None を渡す。期限を過ぎたリクエストには、存在しないリクエストと同じ応答を返す。presented には、ブラウザが送ったリクエストの Cookie の値のダイジェストを渡し、Cookie が無ければ None を渡す。issued には、この操作で発行した認可コードを渡し、refusal には、この操作を拒否した理由を渡す */
   public AuthorizationResponse authorizationResponse(AuthorizationResponseInput input) {
     Valid.all(input);
-    return switch (input.request()) {
+    return switch (availableRequest(input.request(), input.now())) {
       case Option.Some(var req) -> {
         // session/response/same-browser: リクエストの状態に応じた応答は、開始時に発行した Cookie の値を示すブラウザにだけ返し、ほかのブラウザには固定の画面を返す
         if (originMatches(input.presented(), req)) {
@@ -1962,24 +2013,25 @@ public final class SessionProvider {
     };
   }
 
-  /** 認可リクエストの開始の応答に含める、リクエストの Cookie の値を決める。リクエストが操作待ちで、値のダイジェストが記録した値と一致すれば、開始を呼び直したときも値を返す */
-  public Option<RequestSecret> requestCookieOf(Option<AuthRequest> request, RequestSecret secret) {
-    Valid.all(request, secret);
+  /** 認可リクエストの開始の応答に含める、リクエストの Cookie の値と Max-Age を決める。リクエストが操作待ちで、値のダイジェストが記録した値と一致すれば、開始を呼び直したときも値を返す。Max-Age は、期限までの残り秒数である */
+  public Option<RequestCookie> requestCookieOf(Option<AuthRequest> request, RequestSecret secret, long now) {
+    Valid.all(request, secret, now);
     return switch (request) {
+      // session/response/request-cookie-max-age: リクエストの Cookie の値を返すときは、期限までの残り秒数を Max-Age として含める
       case Option.Some(var req) -> (/* session/response/request-cookie-pending */ (switch (req.state()) {
         case RequestState.Pending(var ignored) -> true;
         case RequestState.Issued(var ignored) -> false;
         case RequestState.Failed(var ignored) -> false;
       })
         && /* session/response/request-cookie-match */ originMatches(Option.some(requestBindingOf(secret)), req))
-        ? Option.some(secret)
+        ? Option.some(new RequestCookie(secret, Ints.sub(req.expiresAt(), now)))
         : Option.none();
       // session/response/no-request-cookie-without-request: リクエストが無ければ、リクエストの Cookie の値を返さない
       case Option.None() -> Option.none();
     };
   }
 
-  /** 認可リクエストの開始の応答を決める。secret には、この開始のために作ったリクエストの Cookie の値を渡し、開始を呼び直すときは同じ値を渡す。requestCookie が Some のときだけ、組み込むアプリケーションはその値を Cookie に保存させる */
+  /** 認可リクエストの開始の応答を決める。secret には、この開始のために作ったリクエストの Cookie の値を渡し、開始を呼び直すときは同じ値を渡す。requestCookie が Some のときだけ、組み込むアプリケーションは、secret を Cookie の値とし、maxAge を Cookie の Max-Age とする */
   public StartResponse startResponse(
     Option<AuthRequest> request,
     RequestSecret secret,
@@ -1993,7 +2045,7 @@ public final class SessionProvider {
       authorizationResponse(
         new AuthorizationResponseInput(request, Option.some(requestBindingOf(secret)), context, now, issued, refusal)
       ),
-      requestCookieOf(request, secret)
+      requestCookieOf(availableRequest(request, now), secret, now)
     );
   }
 
@@ -2028,7 +2080,13 @@ public final class SessionProvider {
     Option<Refusal> refusal
   ) {
     Valid.all(request, presented, context, renewedSession, account, secret, now, refusal);
-    Option<BrowserSecret> loginCookie = loginCookieOf(request, presented, renewedSession, account, secret);
+    Option<BrowserSecret> loginCookie = loginCookieOf(
+      availableRequest(request, now),
+      presented,
+      renewedSession,
+      account,
+      secret
+    );
     return new SignInResponse(
       authorizationResponse(
         new AuthorizationResponseInput(
@@ -2373,7 +2431,7 @@ public final class SessionProvider {
       return new CancelActionOutcome.NotApplicable(cancelActionResponse(state, params, Option.none(), false));
     }
     AuthRequest req = state.requests().get(params.rid());
-    return switch (cancelRequest(req, params.presented())) {
+    return switch (cancelRequest(req, params.presented(), state.clock())) {
       case Result.Ok(var cancelled) -> {
         SessionState nextState = state.withRequests(state.requests().put(params.rid(), cancelled));
         yield new CancelActionOutcome.Applied(

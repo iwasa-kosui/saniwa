@@ -321,6 +321,11 @@ describe("設定値の検証", () => {
     for (const bad of [0, 86401]) expect(start({ idTokenLifetime: session.Duration.from(bad) }), String(bad)).toThrow("設定 idTokenLifetime が条件に反しています");
   });
 
+  it("認可リクエストの有効期間は、1秒以上86400秒以下だけを受け付ける", () => {
+    for (const ok of [1, 86400]) expect(start({ requestLifetime: session.Duration.from(ok) }), String(ok)).not.toThrow();
+    for (const bad of [0, 86401]) expect(start({ requestLifetime: session.Duration.from(bad) }), String(bad)).toThrow("設定 requestLifetime が条件に反しています");
+  });
+
   it("発行者とエンドポイントは、クエリなどを含まない https の URL だけを受け付ける", () => {
     const uri = session.ServerUri.from;
     const at = (changed: Partial<runtime.Fields<session.Endpoints>>) => ({ endpoints: session.Endpoints.of({ ...session.modelConfig.endpoints, ...changed }) });

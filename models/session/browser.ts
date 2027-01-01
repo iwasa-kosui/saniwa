@@ -288,7 +288,7 @@ export const startAuthorization = operation(
         BrowserResponse.make({
           setCookie: matchOption(request.get("cookie"), { Some: () => none(BrowserId), None: () => some(browserId) }),
           requestCookie: matchOption(answered.get("requestCookie"), {
-            Some: arm("issuedRequestCookie", (issuedRequestCookie) => some(requestBindingOf.call(issuedRequestCookie))),
+            Some: arm("issuedRequestCookie", (issuedRequestCookie) => some(requestBindingOf.call(issuedRequestCookie.get("secret")))),
             None: () => none(RequestBindingId),
           }),
           request: rid,

@@ -7,10 +7,10 @@ import { codeIdOf, requestBindingOf } from "./confidential-values.ts";
 import * as dec from "./decisions.ts";
 import { errorCodeOf, errorPage, pageReasonOf, redirectOf, successStatus } from "./http.ts";
 import * as rq from "./requirements.ts";
-import { candidates, nextOperation, originMatches, selectableAccounts, soleCandidate } from "./rules.ts";
+import { candidates, nextOperation, originMatches, requestFresh, selectableAccounts, soleCandidate } from "./rules.ts";
 import {
   AccountId, AuthorizationCode, AuthorizationResponse, AuthorizationResponseInput, AuthorizationResult, AuthRequest, BrowserSecret, ConsentScreen, Context,
-  Failure, InteractionPage, LoginTarget, Operation, PageReason, PendingState, Refusal, RequestBindingId, RequestSecret, Screen, SignInResponse, StartResponse,
+  Failure, InteractionPage, LoginTarget, Operation, PageReason, PendingState, Refusal, RequestBindingId, RequestCookie, RequestSecret, Screen, SignInResponse, StartResponse,
 } from "./types.ts";
 
 const param = <A>(name: string, t: T<A>): P<A> => [name, t];
@@ -116,10 +116,34 @@ export const failureResponse = fn2(
     }),
 );
 
+export const availableRequest = fn2(
+  spec("availableRequest", "応答を決める対象のリクエストを返す。期限を過ぎたリクエストは、存在しないリクエストとして None にする"),
+  param("request", optionOf(AuthRequest)),
+  param("now", intT),
+  optionOf(AuthRequest),
+  (request, now) =>
+    matchOption(request, {
+      Some: arm("req", (req) =>
+        ifElse(
+          constraint(
+            {
+              id: "session/response/expired-as-unknown",
+              title: "期限を過ぎたリクエストへの応答は、リクエストの状態によらず、存在しないリクエストへの応答と同じにする",
+              basis: [byDecision(dec.expiredRequestScreen)],
+            },
+            requestFresh.call(req, now),
+          ),
+          some(req),
+          none(AuthRequest),
+        )),
+      None: () => none(AuthRequest),
+    }),
+);
+
 export const authorizationResponse = fn1(
   spec(
     "authorizationResponse",
-    "認可リクエストの状態と、操作したブラウザから、ブラウザに返す応答を決める。request には、識別子に対応するリクエストが無ければ None を渡す。presented には、ブラウザが送ったリクエストの Cookie の値のダイジェストを渡し、Cookie が無ければ None を渡す。issued には、この操作で発行した認可コードを渡し、refusal には、この操作を拒否した理由を渡す",
+    "認可リクエストの状態と、操作したブラウザから、ブラウザに返す応答を決める。request には、識別子に対応するリクエストが無ければ None を渡す。期限を過ぎたリクエストには、存在しないリクエストと同じ応答を返す。presented には、ブラウザが送ったリクエストの Cookie の値のダイジェストを渡し、Cookie が無ければ None を渡す。issued には、この操作で発行した認可コードを渡し、refusal には、この操作を拒否した理由を渡す",
   ),
   param("input", AuthorizationResponseInput),
   AuthorizationResponse,
@@ -177,7 +201,7 @@ export const authorizationResponse = fn1(
         title: "操作待ちなら次の手順を求め、コードを発行したか失敗したら、その結果をブラウザに返す",
         basis: [byDecision(dec.responseAsData)],
       });
-    return matchOption(input.get("request"), {
+    return matchOption(availableRequest.call(input.get("request"), input.get("now")), {
       Some: arm("req", (req) =>
         ifElse(
           constraint(
@@ -204,14 +228,21 @@ export const authorizationResponse = fn1(
 );
 
 // startResponse の中に書くと、生成した Java のコンパイル中に javac 21.0.2 が異常終了する
-export const requestCookieOf = fn2(
-  spec("requestCookieOf", "認可リクエストの開始の応答に含める、リクエストの Cookie の値を決める。リクエストが操作待ちで、値のダイジェストが記録した値と一致すれば、開始を呼び直したときも値を返す"),
+export const requestCookieOf = fn3(
+  spec("requestCookieOf", "認可リクエストの開始の応答に含める、リクエストの Cookie の値と Max-Age を決める。リクエストが操作待ちで、値のダイジェストが記録した値と一致すれば、開始を呼び直したときも値を返す。Max-Age は、期限までの残り秒数である"),
   param("request", optionOf(AuthRequest)),
   param("secret", RequestSecret),
-  optionOf(RequestSecret),
-  (request, secret) =>
+  param("now", intT),
+  optionOf(RequestCookie),
+  (request, secret, now) =>
     matchOption(request, {
-      Some: arm("req", (req) =>
+      Some: because(
+        {
+          id: "session/response/request-cookie-max-age",
+          title: "リクエストの Cookie の値を返すときは、期限までの残り秒数を Max-Age として含める",
+          basis: [byDecision(dec.requestCookieLifetime)],
+        },
+        arm("req", (req) =>
         ifElse(
           constraint(
             {
@@ -231,12 +262,12 @@ export const requestCookieOf = fn2(
                 originMatches.call(some(requestBindingOf.call(secret)), req),
               ),
             ),
-          some(secret),
-          none(RequestSecret),
-        )),
+          some(RequestCookie.make({ secret, maxAge: req.get("expiresAt").sub(now) })),
+          none(RequestCookie),
+        ))),
       None: because(
         { id: "session/response/no-request-cookie-without-request", title: "リクエストが無ければ、リクエストの Cookie の値を返さない", basis: [byDecision(dec.requestCookie)] },
-        () => none(RequestSecret),
+        () => none(RequestCookie),
       ),
     }),
 );
@@ -244,7 +275,7 @@ export const requestCookieOf = fn2(
 export const startResponse = fn6(
   spec(
     "startResponse",
-    "認可リクエストの開始の応答を決める。secret には、この開始のために作ったリクエストの Cookie の値を渡し、開始を呼び直すときは同じ値を渡す。requestCookie が Some のときだけ、組み込むアプリケーションはその値を Cookie に保存させる",
+    "認可リクエストの開始の応答を決める。secret には、この開始のために作ったリクエストの Cookie の値を渡し、開始を呼び直すときは同じ値を渡す。requestCookie が Some のときだけ、組み込むアプリケーションは、secret を Cookie の値とし、maxAge を Cookie の Max-Age とする",
   ),
   param("request", optionOf(AuthRequest)),
   param("secret", RequestSecret),
@@ -263,7 +294,7 @@ export const startResponse = fn6(
         issued,
         refusal,
       })),
-      requestCookie: requestCookieOf.call(request, secret),
+      requestCookie: requestCookieOf.call(availableRequest.call(request, now), secret, now),
     }),
 );
 
@@ -322,7 +353,7 @@ export const signInResponse = fn8(
   param("refusal", optionOf(Refusal)),
   SignInResponse,
   (request, presented, context, renewedSession, account, secret, now, refusal) =>
-    letIn("loginCookie", loginCookieOf.call(request, presented, renewedSession, account, secret), (loginCookie) =>
+    letIn("loginCookie", loginCookieOf.call(availableRequest.call(request, now), presented, renewedSession, account, secret), (loginCookie) =>
       SignInResponse.make({
         page: authorizationResponse.call(AuthorizationResponseInput.make({
           request,
@@ -343,5 +374,5 @@ export const signInResponse = fn8(
       })),
 );
 
-export const responseFns = [loginTargetOf, interactionScreen, failureResponse, authorizationResponse, requestCookieOf, startResponse, loginCookieOf, signInResponse] as const;
+export const responseFns = [loginTargetOf, interactionScreen, failureResponse, availableRequest, authorizationResponse, requestCookieOf, startResponse, loginCookieOf, signInResponse] as const;
 export const responsePublicFns = [authorizationResponse] as const;

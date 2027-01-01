@@ -4,7 +4,7 @@ package saniwa.session;
 import java.util.Objects;
 import saniwa.runtime.Option;
 
-public record StartResponse(AuthorizationResponse page, Option<RequestSecret> requestCookie) {
+public record StartResponse(AuthorizationResponse page, Option<RequestCookie> requestCookie) {
   public StartResponse {
     Objects.requireNonNull(page, "page");
     Objects.requireNonNull(requestCookie, "requestCookie");
@@ -14,7 +14,7 @@ public record StartResponse(AuthorizationResponse page, Option<RequestSecret> re
     return new StartResponse(page, requestCookie);
   }
 
-  public StartResponse withRequestCookie(Option<RequestSecret> requestCookie) {
+  public StartResponse withRequestCookie(Option<RequestCookie> requestCookie) {
     return new StartResponse(page, requestCookie);
   }
 }

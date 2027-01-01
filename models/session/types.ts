@@ -381,6 +381,7 @@ export const AuthRequest = defineRecord("AuthRequest", {
   codeChallenge: optionOf(CodeChallenge),
   nonce: optionOf(Nonce),
   clientState: optionOf(ClientState),
+  expiresAt: intT,
   state: RequestState,
 });
 
@@ -517,7 +518,8 @@ export const AuthorizationResponse = defineSum("AuthorizationResponse", {
   Redirect: AuthorizationRedirect,
   ShowError: ErrorPage,
 });
-export const StartResponse = defineRecord("StartResponse", { page: AuthorizationResponse, requestCookie: optionOf(RequestSecret) });
+export const RequestCookie = defineRecord("RequestCookie", { secret: RequestSecret, maxAge: intT });
+export const StartResponse = defineRecord("StartResponse", { page: AuthorizationResponse, requestCookie: optionOf(RequestCookie) });
 export const SignInResponse = defineRecord("SignInResponse", { page: AuthorizationResponse, loginCookie: optionOf(BrowserSecret) });
 export const AuthorizationResponseInput = defineRecord("AuthorizationResponseInput", {
   request: optionOf(AuthRequest),
@@ -605,6 +607,6 @@ export const allTypes = [
   Nonce, ServerUri, IdTokenClaims, ScopeParam, ScopeToken, ResponseTypeParam, ChallengeMethodParam, RequestObjectUse,
   ClientState, ErrorCode, HeaderValue, GrantTypeParam, MetadataValue, TokenError, AuthorizationResult, AuthorizationRedirect, ErrorPage, UnverifiedDestination,
   TokenParams, TokenRequest, TokenResponse, TokenErrorResponse, Endpoints, ProviderMetadata,
-  AuthorizationCode, AccessToken, BrowserSecret, RequestSecret, SecretDigest, ClaimName, PageReason, ConsentScreen, LoginTarget, Screen, InteractionPage, AuthorizationResponse, StartResponse, SignInResponse, AuthorizationResponseInput, BearerError, PresentedToken, BearerParams, UserInfo, BearerErrorResponse, ClientLogin,
+  AuthorizationCode, AccessToken, BrowserSecret, RequestSecret, SecretDigest, ClaimName, PageReason, ConsentScreen, LoginTarget, Screen, InteractionPage, AuthorizationResponse, RequestCookie, StartResponse, SignInResponse, AuthorizationResponseInput, BearerError, PresentedToken, BearerParams, UserInfo, BearerErrorResponse, ClientLogin,
   ...registrationKit.types,
 ] as const;

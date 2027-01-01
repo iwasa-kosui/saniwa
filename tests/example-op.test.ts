@@ -148,7 +148,7 @@ describe("ブラウザの Cookie", () => {
     const provider = createProvider(["alice"]);
     const browser = createBrowser(provider);
     const opened = await browser.open(createAuthorization().parameters);
-    expect(opened.headers.getSetCookie()).toEqual([expect.stringMatching(/^__Host-saniwa-req-[A-Za-z0-9_-]+=[A-Za-z0-9_-]{43}; Path=\/; Secure; HttpOnly; SameSite=Lax$/u)]);
+    expect(opened.headers.getSetCookie()).toEqual([expect.stringMatching(/^__Host-saniwa-req-[A-Za-z0-9_-]+=[A-Za-z0-9_-]{43}; Path=\/; Secure; HttpOnly; SameSite=Lax; Max-Age=600$/u)]);
     const loggedIn = await browser.submit(await pageOf(opened), "login", { username: "alice", password });
     expect(loggedIn.headers.getSetCookie()).toEqual([expect.stringMatching(/^__Host-saniwa-login=[A-Za-z0-9_-]{43}; Path=\/; Secure; HttpOnly; SameSite=Lax$/u)]);
   });
@@ -332,6 +332,99 @@ describe("続行の確認", () => {
     expect((await browser.submit(consent, "consent")).status).toBe(303);
     const again = repeated.login();
     expect([again.page.kind, again.loginCookie.kind]).toEqual(["Redirect", "Some"]);
+  });
+});
+
+describe("認可リクエストの期限", () => {
+  const signedIn = async (usernames: readonly string[]) => {
+    const provider = createProvider(["alice", "bob"]);
+    const browser = createBrowser(provider);
+    for (const username of usernames) await authorizeWithLogin(browser, createAuthorization("public", { prompt: "login" }), username);
+    return { provider, browser };
+  };
+  const opened = async (usernames: readonly string[], overrides: Readonly<Record<string, string>> = {}) => {
+    const { provider, browser } = await signedIn(usernames);
+    return { provider, browser, page: await pageOf(await browser.open(createAuthorization("public", overrides).parameters)) };
+  };
+  const stages = {
+    login: async () => ({ ...(await opened([])), fields: { username: "alice", password } }),
+    register: async () => ({ ...(await opened([], { prompt: "create" })), fields: { username: "carol", password } }),
+    "select-account": async () => {
+      const selection = await opened(["alice", "bob"]);
+      return { ...selection, fields: { account: selection.page.form("select-account").buttons[0]?.value ?? "" } };
+    },
+    consent: async () => ({ ...(await opened(["alice"], { prompt: "consent" })), fields: {} }),
+    complete: async () => {
+      const { provider, browser } = await signedIn(["alice"]);
+      browser.cookies.delete(loginCookieName);
+      const right = await pageOf(await browser.open(createAuthorization().parameters));
+      const left = await pageOf(await browser.open(createAuthorization().parameters));
+      await browser.submit(left, "login", { username: "alice", password });
+      return { provider, browser, page: await pageOf(await browser.submit(right, "login", { username: "alice", password: "wrong password" })), fields: {} };
+    },
+    cancel: async () => ({ ...(await opened([])), fields: {} }),
+  };
+  const operations = ["login", "register", "select-account", "consent", "complete", "cancel"] as const;
+
+  it.each(operations)("期限の1秒前の操作を適用する: %s", async (operation) => {
+    const { provider, browser, page, fields } = await stages[operation]();
+    provider.advance(599);
+    const before = provider.state();
+    expect([200, 303]).toContain((await browser.submit(page, operation, fields)).status);
+    expect(equals(provider.state(), before)).toBe(false);
+  });
+
+  it.each(operations.flatMap((operation) => [600, 601].map((seconds) => [operation, seconds] as const)))("期限からは、存在しないリクエストと同じ応答を返す: %s、%i 秒後", async (operation, seconds) => {
+    const { provider, browser, page, fields } = await stages[operation]();
+    provider.advance(seconds);
+    const before = provider.state();
+    const form = page.form(operation);
+    const sent = formBody({ ...form.fields, ...fields });
+    const init = { ...sent, headers: { ...sent.headers, origin: issuer } };
+    const answerTo = async (path: string) => {
+      const response = await pageOf(await browser.send(path, init));
+      return { cookies: response.headers.getSetCookie(), rest: [response.status, response.body, [...response.headers].filter(([name]) => name !== "set-cookie")] };
+    };
+    const expired = await answerTo(form.action);
+    const unknown = await answerTo(`/interaction/${"A".repeat(22)}/${operation}`);
+    expect(expired.rest).toEqual(unknown.rest);
+    expect(expired.rest[0]).toBe(400);
+    expect(expired.rest[1]).toContain("手続きが無効か、有効期限が切れています。サービスの画面から操作をやり直してください。");
+    expect(expired.cookies).toEqual([expect.stringMatching(/^__Host-saniwa-req-[A-Za-z0-9_-]+=; .*; Max-Age=0$/u)]);
+    expect(await answerTo(form.action)).toEqual(unknown);
+    expect(equals(provider.state(), before)).toBe(true);
+  });
+
+  it("操作しても期限を延長せず、期限までのログインは次のリクエストで使える", async () => {
+    const { provider, browser, page, fields } = await stages.login();
+    provider.advance(599);
+    const consent = await pageOf(await browser.submit(page, "login", fields));
+    expect(consent.title).toBe("情報提供の同意");
+    provider.advance(1);
+    expect((await browser.submit(consent, "consent")).status).toBe(400);
+    expect((await pageOf(await browser.open(createAuthorization().parameters))).title).toBe("情報提供の同意");
+  });
+
+  it("期限をまたいで同じ秘密の値でログインを呼び直すと、新しい Cookie の値を返さず、もう一度ログインを求める", async () => {
+    const { provider, browser, page } = await stages.login();
+    const repeated = createRepeatedLogin(provider, page, [...browser.cookies.values()][0] ?? "", "alice");
+    provider.advance(599);
+    expect([repeated.login().loginCookie.kind, repeated.login().loginCookie.kind]).toEqual(["Some", "Some"]);
+    provider.advance(1);
+    const late = repeated.login();
+    expect([late.page.kind, late.loginCookie.kind]).toEqual(["ShowError", "None"]);
+    expect((await pageOf(await browser.open(createAuthorization().parameters))).title).toBe("ログイン");
+  });
+
+  it("期限の前に発行した認可コードは、リクエストの期限の後も交換できる", async () => {
+    const { provider, browser } = await signedIn([]);
+    const authorization = createAuthorization();
+    const login = await pageOf(await browser.open(authorization.parameters));
+    provider.advance(590);
+    const consent = await pageOf(await browser.submit(login, "login", { username: "alice", password }));
+    const code = codeOf(await browser.submit(consent, "consent"));
+    provider.advance(20);
+    expect((await exchange(provider, { client_id: "public", code, code_verifier: authorization.verifier })).status).toBe(200);
   });
 });
 

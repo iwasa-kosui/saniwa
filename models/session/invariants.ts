@@ -30,12 +30,12 @@ import { idTokenLifetime, issuer } from "./id-token.ts";
 import { clientAuthenticated } from "./client-auth.ts";
 import { authorizationResponse, signInResponse, startResponse } from "./response.ts";
 import {
-  accessTokenLifetime, completeRequest, exchangeCode, giveConsent, loginAccount, nextOperation, registerAccount, renewable, renewSessions, s256Challenge, selectAccount,
+  accessTokenLifetime, cancelRequest, completeRequest, exchangeCode, giveConsent, loginAccount, nextOperation, registerAccount, renewable, renewSessions, s256Challenge, selectAccount,
 } from "./rules.ts";
 import { accessTokenRepresentatives, browserRepresentatives, requestSecretRepresentatives, scopeTable, secretRepresentatives } from "./abstractions.ts";
 import { browserIdOf, codeIdOf, requestBindingOf, secretDigestOf } from "./confidential-values.ts";
 import { securityInvariants, securityReaches } from "./security.ts";
-import { AccessToken, AccountId, Advance, ApplicationType, AuthorizationCode, AuthorizationResponse, AuthorizationResponseInput, AuthRequest, BasicCredential, BodySecret, BrowserId, BrowserSecret, CodeId, Context, Decision, ErrorPage, InteractionPage, Refusal, refusalReasons, ChallengeMethodParam, ClientAuthentication, ClientCredentials, ClientId, ClientSecret, ClientState, CodeChallenge, CodeVerifier, Consent, Duration, ErrorCode, ExchangeInput, Failure, GrantTypeParam, HeaderCredentials, HeaderValue, MetadataValue, NoRedirectReason, Nonce, Operation, PageReason, PkceRequirement, Prompt, RedirectError, RedirectUri, RequestBindingId, RequestId, RequestObjectUse, RequestSecret, RequestState, ResponseTypeParam, ScopeParam, ScopeToken, TokenError, TokenId, TokenParams, TokenState, UriParts, UriScheme } from "./types.ts";
+import { AccessToken, AccountId, Advance, ApplicationType, AuthorizationCode, AuthorizationResponse, AuthorizationResponseInput, AuthRequest, BasicCredential, BodySecret, BrowserId, BrowserSecret, CodeId, Context, Decision, ErrorPage, InteractionPage, Refusal, refusalReasons, ChallengeMethodParam, ClientAuthentication, ClientCredentials, ClientId, ClientSecret, ClientState, CodeChallenge, CodeVerifier, Consent, Duration, ErrorCode, ExchangeInput, Failure, GrantTypeParam, HeaderCredentials, HeaderValue, MetadataValue, NoRedirectReason, Nonce, Operation, PageReason, PkceRequirement, Prompt, RedirectError, RedirectUri, RequestBindingId, RequestCookie, RequestId, RequestObjectUse, RequestSecret, RequestState, ResponseTypeParam, ScopeParam, ScopeToken, SignInResponse, StartResponse, TokenError, TokenId, TokenParams, TokenState, UriParts, UriScheme } from "./types.ts";
 import {
   accountIds,
   accounts,
@@ -227,6 +227,7 @@ export const authTimeCoversRequestLogin = invariant(
 );
 
 const bindingOf = (rid: ReturnType<typeof RequestId.lit>) => some(requests.at(rid).get("binding"));
+const expiryOf = (rid: ReturnType<typeof RequestId.lit>) => requests.at(rid).get("expiresAt");
 
 export const foreignBrowserDenied = invariant(
   "foreignBrowserDenied",
@@ -529,7 +530,7 @@ export const authorizationResponseBound = invariant(
   {
     id: "session/invariant/authorization-response",
     title:
-      "開始時に発行した Cookie の値を示すブラウザへの応答は、操作待ちなら次に必要な操作の画面か発行の完了の要求である。操作の画面は HTTP 200 で返す。リダイレクトの応答は、登録と一致した宛先に HTTP 303 で返し、発行者と、リクエストと同じ state と、コードかエラーの一方を持つ。返すコードは、そのリクエストに発行したものである。宛先を信頼できない失敗は、リダイレクトしない",
+      "期限内のリクエストについて、開始時に発行した Cookie の値を示すブラウザへの応答は、操作待ちなら次に必要な操作の画面か発行の完了の要求である。操作の画面は HTTP 200 で返す。リダイレクトの応答は、登録と一致した宛先に HTTP 303 で返し、発行者と、リクエストと同じ state と、コードかエラーの一方を持つ。返すコードは、そのリクエストに発行したものである。宛先を信頼できない失敗は、リダイレクトしない",
     basis: [
       applies(rq.rfcResponseState),
       applies(rq.rfcErrorCodes),
@@ -545,7 +546,7 @@ export const authorizationResponseBound = invariant(
       byDecision(dc.nextStepAfterRefusal),
     ],
   },
-  requests.keys().forall("request", (rid) => browserIds.forall("actor", (actor) => issuedChoices.forall("issuedCode", (issuedCode) => refusalChoices.forall("refused", (refused) =>
+  requests.keys().forall("request", (rid) => clock.lt(expiryOf(rid)).implies(browserIds.forall("actor", (actor) => issuedChoices.forall("issuedCode", (issuedCode) => refusalChoices.forall("refused", (refused) =>
     matchSum(respondedWithCookie(requests.at(rid), actor, issuedCode, refused), {
       Interact: arm("page", (page) =>
         page.get("status").eq(int(200))
@@ -581,7 +582,7 @@ export const authorizationResponseBound = invariant(
                     .and(page.get("reason").neq(PageReason.of("AlreadyCompleted")))),
               })),
           }))),
-    }))))),
+    })))))),
 );
 
 const presentedValues = setLit(
@@ -618,24 +619,53 @@ export const requestCookieMatchesRequest = invariant(
   "requestCookieMatchesRequest",
   {
     id: "session/invariant/request-cookie-matches-request",
-    title: "開始の応答は、開始が状態に反映されたかによらず、リクエストが操作待ちで、値のダイジェストが一致するときだけ、リクエストの Cookie の値を返す",
+    title: "開始の応答は、開始が状態に反映されたかによらず、リクエストが期限内の操作待ちで、値のダイジェストが一致するときだけ、リクエストの Cookie の値を返す",
     basis: [byDecision(dc.requestCookie)],
   },
   browserIds.forall("actor", (actor) =>
     requestSecretValues.forall("secret", (secret) => {
       const cookieFor = (request: RequestOptionX) =>
-        startResponse.call(request, secret, contextOf(actor), clock, none(AuthorizationCode), none(Refusal)).get("requestCookie");
+        matchOption(startResponse.call(request, secret, contextOf(actor), clock, none(AuthorizationCode), none(Refusal)).get("requestCookie"), {
+          Some: arm("cookie", (cookie) => some(cookie.get("secret"))),
+          None: () => none(RequestSecret),
+        });
       return requests.keys().forall("request", (rid) => {
         const awaiting: BoolX = matchSum(requests.at(rid).get("state"), { Pending: () => bool(true), Issued: () => bool(false), Failed: () => bool(false) });
         return cookieFor(some(requests.at(rid))).eq(
           ifElse(
-            awaiting.and(some(requestBindingOf.call(secret)).eq(bindingOf(rid))),
+            awaiting.and(clock.lt(expiryOf(rid))).and(some(requestBindingOf.call(secret)).eq(bindingOf(rid))),
             some(secret),
             none(RequestSecret),
           ),
         );
       }).and(cookieFor(none(AuthRequest)).eq(none(RequestSecret)));
     })),
+);
+
+export const requestCookieExpiresWithRequest = invariant(
+  "requestCookieExpiresWithRequest",
+  {
+    id: "session/invariant/request-cookie-expires-with-request",
+    title: "開始の応答がリクエストの Cookie の値を返すとき、Max-Age は、リクエストの期限までの残り秒数と等しく、1以上である",
+    basis: [byDecision(dc.requestCookieLifetime)],
+  },
+  browserIds.forall("actor", (actor) =>
+    requestSecretValues.forall("secret", (secret) =>
+      requests.keys().forall("request", (rid) =>
+        matchOption(startResponse.call(some(requests.at(rid)), secret, contextOf(actor), clock, none(AuthorizationCode), none(Refusal)).get("requestCookie"), {
+          Some: arm("cookie", (cookie) => clock.add(cookie.get("maxAge")).eq(expiryOf(rid)).and(cookie.get("maxAge").ge(int(1)))),
+          None: () => bool(true),
+        })))),
+);
+
+export const issuedBeforeRequestExpiry = invariant(
+  "issuedBeforeRequestExpiry",
+  {
+    id: "session/invariant/issued-before-request-expiry",
+    title: "コードを発行した時刻は、リクエストの期限より前である",
+    basis: [byDecision(dc.requestLifetimeDecision)],
+  },
+  issuances.forall("issuance", (issuance) => issuance.get("at").lt(expiryOf(issuance.get("request")))),
 );
 
 type OperationX = ReturnType<typeof Operation.of>;
@@ -686,14 +716,14 @@ export const operationProgresses = invariant(
   {
     id: "session/invariant/operation-progress",
     title:
-      "操作待ちのリクエストで、次に必要な操作を受け付けられるアカウントで実行すると、必要な操作は後の段階に進むか、完了か失敗になる。必要な操作が済んでいれば、発行を完了できる。登録できるアカウントが残っていない prompt=create は除く",
+      "期限内の操作待ちのリクエストで、次に必要な操作を受け付けられるアカウントで実行すると、必要な操作は後の段階に進むか、完了か失敗になる。必要な操作が済んでいれば、発行を完了できる。登録できるアカウントが残っていない prompt=create は除く",
     basis: [byDecision(dc.nextStepAfterRefusal), byDecision(dc.operationOrder)],
   },
   requests.keys().forall("request", (rid) =>
     matchSum(requests.at(rid).get("state"), {
       Pending: arm("waiting", (waiting): BoolX => {
         const req = requests.at(rid);
-        return browserIds.forall("actor", (actor) =>
+        return clock.lt(expiryOf(rid)).implies(browserIds.forall("actor", (actor) =>
           matchSum(nextOperation.call(req, waiting, contextOf(actor), clock), {
             NeedsOperation: arm("needed", (needed) =>
               accountIds.exists("account", (account) => matchResult(operated(rid, needed, account, actor), { Ok: () => bool(true), Err: () => bool(false) }))
@@ -709,11 +739,50 @@ export const operationProgresses = invariant(
                 Ok: () => bool(true),
                 Err: () => bool(false),
               }),
-          }));
+          })));
       }),
       Issued: () => bool(true),
       Failed: () => bool(true),
     })),
+);
+
+const browserSecretValues = setLit(BrowserSecret, ...browserRepresentatives.map(([, value]) => BrowserSecret.lit(value)));
+
+const refusedAsNotPending = (refusal: ReturnType<typeof Refusal.of>): BoolX => refusal.eq(Refusal.of("NotPending"));
+
+export const expiredRequestUnavailable = invariant(
+  "expiredRequestUnavailable",
+  {
+    id: "session/invariant/expired-request-unavailable",
+    title:
+      "期限を過ぎたリクエストは、どの状態でも、選択、ログイン、同意、新規登録、取り消し、発行の完了を拒否する。応答は、存在しないリクエストに返す固定の画面と同じで、リクエストの Cookie の値も、ログイン状態の Cookie の新しい値も含まない",
+    basis: [byDecision(dc.requestLifetimeDecision), byDecision(dc.expiredRequestScreen)],
+  },
+  requests.keys().forall("request", (rid) => clock.ge(expiryOf(rid)).implies(
+    browserIds.forall("actor", (actor) => {
+      const expired = some(requests.at(rid));
+      const presented = bindingOf(rid);
+      const operationsRefused = accountIds.forall("account", (account) =>
+        setLit(Operation, Operation.of("Create"), Operation.of("SelectAccount"), Operation.of("Login"), Operation.of("Consent")).forall("operation", (operation) =>
+          matchResult(operated(rid, operation, account, actor), { Ok: () => bool(false), Err: arm("operationRefusal", refusedAsNotPending) })));
+      const cancellationRefused = matchResult(cancelRequest.call(requests.at(rid), presented, clock), {
+        Ok: () => bool(false),
+        Err: arm("cancelRefusal", refusedAsNotPending),
+      });
+      const completionRefused = matchResult(completeRequest.call(requests.at(rid), presented, contextOf(actor), clock, CodeId.lit("completion")), {
+        Ok: () => bool(false),
+        Err: arm("completionRefusal", refusedAsNotPending),
+      });
+      const screenFixed = presentedValues.forall("presented", (shown) => issuedChoices.forall("issuedCode", (issuedCode) => refusalChoices.forall("refused", (refused) =>
+        respondedTo(expired, shown, contextOf(actor), issuedCode, refused).eq(fixedPage))));
+      const startFixed = requestSecretValues.forall("secret", (secret) => issuedChoices.forall("issuedCode", (issuedCode) =>
+        startResponse.call(expired, secret, contextOf(actor), clock, issuedCode, none(Refusal))
+          .eq(StartResponse.make({ page: fixedPage, requestCookie: none(RequestCookie) }))));
+      const signInFixed = presentedValues.forall("presented", (shown) => accountIds.forall("account", (account) => browserSecretValues.forall("browserSecret", (secret) =>
+        signInResponse.call(expired, shown, contextOf(actor), contextOf(browserIdOf.call(secret)).get("session"), account, secret, clock, none(Refusal))
+          .eq(SignInResponse.make({ page: fixedPage, loginCookie: none(BrowserSecret) })))));
+      return operationsRefused.and(cancellationRefused).and(completionRefused).and(screenFixed).and(startFixed).and(signInFixed);
+    }))),
 );
 
 type BrowsersX = ReturnType<typeof BrowserId.lit>;
@@ -761,14 +830,12 @@ export const emptiedCookieStaysEmpty = invariant(
   emptiedCookies.forall("emptied", (emptied) => sessionOf(emptied).keys().size().eq(int(0))),
 );
 
-const browserSecretValues = setLit(BrowserSecret, ...browserRepresentatives.map(([, value]) => BrowserSecret.lit(value)));
-
 export const loginCookieMatchesSession = invariant(
   "loginCookieMatchesSession",
   {
     id: "session/invariant/login-cookie-matches-session",
     title:
-      "ログインと新規登録の応答は、操作が適用されたかによらず、リクエストの Cookie の値が一致し、その値のログイン状態に対象のアカウントがあるときだけ、ログイン状態の Cookie の値を返す",
+      "ログインと新規登録の応答は、操作が適用されたかによらず、リクエストが期限内で、リクエストの Cookie の値が一致し、その値のログイン状態に対象のアカウントがあるときだけ、ログイン状態の Cookie の値を返す",
     basis: [byDecision(dc.loginCookieResponse)],
   },
   browserIds.forall("actor", (actor) => accountIds.forall("account", (account) =>
@@ -779,7 +846,7 @@ export const loginCookieMatchesSession = invariant(
       return presentedValues.forall("presented", (presented) =>
         requests.keys().forall("request", (rid) =>
           cookieFor(some(requests.at(rid)), presented).eq(
-            ifElse(presented.eq(bindingOf(rid)).and(renewedSession.has(account)), some(secret), none(BrowserSecret)),
+            ifElse(clock.lt(expiryOf(rid)).and(presented.eq(bindingOf(rid))).and(renewedSession.has(account)), some(secret), none(BrowserSecret)),
           ))
           .and(cookieFor(none(AuthRequest), presented).eq(none(BrowserSecret))));
     }))),
@@ -1613,10 +1680,25 @@ export const reachSignedInIssuance = reach(
   issuances.exists("issuance", (issuance) => issuance.get("authenticatedAt").neq(none(intT))),
 );
 
+const expiredIn = (name: string, summary: string, state: "Pending" | "Issued" | "Failed") =>
+  reach(
+    name,
+    summary,
+    requests.keys().exists("request", (rid) =>
+      clock.ge(expiryOf(rid)).and(matchSum(requests.at(rid).get("state"), {
+        Pending: () => bool(state === "Pending"),
+        Issued: () => bool(state === "Issued"),
+        Failed: () => bool(state === "Failed"),
+      }))),
+  );
+export const reachPendingExpired = expiredIn("reachPendingExpired", "操作待ちのリクエストが期限を過ぎる", "Pending");
+export const reachIssuedExpired = expiredIn("reachIssuedExpired", "コードを発行したリクエストが期限を過ぎる", "Issued");
+export const reachFailedExpired = expiredIn("reachFailedExpired", "失敗したリクエストが期限を過ぎる", "Failed");
+
 export const invariants = [
   consentRequired, loginPromptHonored, selectPromptHonored, consentPromptHonored, createPromptHonored,
   nonePendingNever, maxAgeHonored, hintHonored, sessionAtIssuance, authTimeCoversRequestLogin, foreignBrowserDenied, foreignResponseFixed,
-  requestCookieMatchesRequest, renewalKeepsAccounts, emptiedCookieStaysEmpty, loginCookieMatchesSession, operationProgresses, singleExchange,
+  requestCookieMatchesRequest, requestCookieExpiresWithRequest, issuedBeforeRequestExpiry, expiredRequestUnavailable, renewalKeepsAccounts, emptiedCookieStaysEmpty, loginCookieMatchesSession, operationProgresses, singleExchange,
   replayRevokesTokens, exchangeBound, maxAgeZeroAuthenticated, conflictRejected, invalidDestinationNotRedirected,
   redirectUriAllowed, webSecureScheme, portVariesOnlyForNativeLoopback, grantAuthenticated, revokedOnlyByAuthenticated, revokedOnlyByIssuedClient,
   pkceEnforced, idTokenBound, unsupportedParametersRejected, authorizationResponseBound,
@@ -1629,5 +1711,5 @@ export const reaches = [
   reachMaxAgeZero, reachMaxAgeZeroConsent, reachMaxAgeZeroTabs, reachHint, reachHintMismatch, reachTwoRequests, reachCancelled, reachLogoutMidway, reachCodeExpired,
   reachConflictRejected, reachSelectLoginConsent, reachMaxAgeHint, reachLoginHint, reachCustomScheme, reachLoopbackPortExchange,
   reachPublicExchange, reachBasicExchange, reachPostExchange, reachExchangeWithoutPkce, reachPkceMissing, reachIdTokenNonce, reachPlainRejected, reachNonOidcRejected,
-  reachStateReturned, reachErrorWithState, reachSignedInIssuance, ...securityReaches,
+  reachStateReturned, reachErrorWithState, reachSignedInIssuance, reachPendingExpired, reachIssuedExpired, reachFailedExpired, ...securityReaches,
 ] as const;

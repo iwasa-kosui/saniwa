@@ -29,7 +29,7 @@ const pending = (selected: Value = none, done: readonly string[] = []): Value =>
 const request = (changed: Readonly<Record<string, Value>> = {}): Value =>
   record({
     binding: "h1", client: "c1", redirectUri: uri, scopes: set("openid"), prompts: set(), maxAge: none, idTokenHint: none,
-    codeChallenge: none, nonce: none, clientState: some("s1"), state: pending(), ...changed,
+    codeChallenge: none, nonce: none, clientState: some("s1"), expiresAt: 4, state: pending(), ...changed,
   });
 
 const context = (session: readonly (readonly [string, number])[] = [], accounts: readonly string[] = ["a1", "a2"]): Value =>

@@ -97,6 +97,7 @@ describe("max_age の判定: 次に必要な操作", () => {
       idTokenHint: none,
       codeChallenge: { kind: "variant", tag: "Some", payload: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM" },
       nonce: none,
+      expiresAt: 4,
       state: withPayload("Pending", pending),
     });
   const pendingOf = (selected: Value, done: Value, authenticated: Value): Value => record({ selected, done, authenticated });
@@ -186,6 +187,7 @@ describe("max_age の判定: 認証の記録の作成", () => {
       idTokenHint: none,
       codeChallenge: { kind: "variant", tag: "Some", payload: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM" },
       nonce: none,
+      expiresAt: 4,
       state: withPayload("Pending", pending),
     });
   const pendingOf = (selected: Value, done: Value, authenticated: Value): Value => record({ selected, done, authenticated });

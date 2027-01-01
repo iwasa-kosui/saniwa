@@ -616,7 +616,7 @@ export const cancelAction = action(
   bind("req", requests.at(rid), (req) =>
     respondToBrowser(rid, actor, presented, undefined,
       steps(
-        stepMatchResult(cancelRequest.call(req, presented), {
+        stepMatchResult(cancelRequest.call(req, presented, clock), {
           Ok: arm("cancelled", (next) => [
             assign(requests, requests.put(rid, next)),
             assign(cancellations, cancellations.union(setLit(Cancellation, Cancellation.make({ request: rid, browser: actor, presented })))),

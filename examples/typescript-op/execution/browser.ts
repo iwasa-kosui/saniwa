@@ -4,7 +4,7 @@ import {
   CancelActionInput, CompleteActionInput, ConsentActionInput, LoginActionInput, RegisterActionInput, SelectAccountActionInput, StartRequestActionInput,
 } from "../../../generated/typescript/session.ts";
 import type {
-  AccountId, AuthorizationCode, AuthorizationResponse, BrowserId, BrowserSecret, ClientId, RequestId, RequestSecret, SessionState, SignInResponse,
+  AccountId, AuthorizationCode, AuthorizationResponse, BrowserId, BrowserSecret, ClientId, RequestCookie, RequestId, SessionState, SignInResponse,
 } from "../../../generated/typescript/session.ts";
 import type { Rules } from "../config.ts";
 import { Account, AccountDirectory } from "../host/accounts.ts";
@@ -20,7 +20,7 @@ export type Continuation = { readonly client: ClientId; readonly account: Option
 export type BrowserPage =
   | Exclude<AuthorizationResponse, { readonly kind: "Complete" }>
   | { readonly kind: "ConfirmContinuation"; readonly value: Continuation };
-export type Started = { readonly rid: RequestId; readonly page: BrowserPage; readonly requestCookie: Option<RequestSecret> };
+export type Started = { readonly rid: RequestId; readonly page: BrowserPage; readonly requestCookie: Option<RequestCookie> };
 export type Operated = { readonly page: BrowserPage; readonly loginCookie: Option<BrowserSecret> };
 
 type Outcome<R> =

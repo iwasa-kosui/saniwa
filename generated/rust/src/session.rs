@@ -328,6 +328,7 @@ pub struct AuthRequest {
     pub code_challenge: Option<CodeChallenge>,
     pub nonce: Option<Nonce>,
     pub client_state: Option<ClientState>,
+    pub expires_at: Int,
     pub state: RequestState,
 }
 
@@ -1069,9 +1070,16 @@ pub enum AuthorizationResponse {
 
 /// 秘密を含むので、順序とハッシュを持たない
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RequestCookie {
+    pub secret: RequestSecret,
+    pub max_age: Int,
+}
+
+/// 秘密を含むので、順序とハッシュを持たない
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StartResponse {
     pub page: AuthorizationResponse,
-    pub request_cookie: Option<RequestSecret>,
+    pub request_cookie: Option<RequestCookie>,
 }
 
 /// 秘密を含むので、順序とハッシュを持たない
@@ -1663,6 +1671,8 @@ pub struct Config {
     pub code_lifetime: Duration,
     /// session/access-token/lifetime: アクセストークンの有効期間を、1時間以下の1秒とする
     pub access_token_lifetime: Duration,
+    /// session/request/lifetime: 認可リクエストの有効期間を、86400秒以下の4秒とする
+    pub request_lifetime: Duration,
     /// session/config/issuer-value: 発行者の識別子を、配備ごとに1つ決める
     pub issuer: ServerUri,
     /// session/id-token/lifetime: ID Token の有効期間を1時間とする
@@ -1679,6 +1689,7 @@ impl Config {
         Self {
             code_lifetime: literal(Duration::parse(2)),
             access_token_lifetime: literal(Duration::parse(1)),
+            request_lifetime: literal(Duration::parse(4)),
             issuer: literal(ServerUri::parse("https://op.example")),
             id_token_lifetime: literal(Duration::parse(3_600)),
             registered_clients: literal(Map::parse([
@@ -1750,6 +1761,9 @@ impl<E: Externs> Rules<E> {
         if !rules.access_token_lifetime_allowed(rules.config.access_token_lifetime) {
             return Err(ConfigError { setting: "accessTokenLifetime" });
         }
+        if !rules.request_lifetime_allowed(rules.config.request_lifetime) {
+            return Err(ConfigError { setting: "requestLifetime" });
+        }
         if !rules.issuer_allowed(&rules.config.issuer) {
             return Err(ConfigError { setting: "issuer" });
         }
@@ -1780,6 +1794,19 @@ impl<E: Externs> Rules<E> {
     pub fn code_lifetime_allowed(&self, lifetime: Duration) -> bool {
         // session/config/code-lifetime: 認可コードの有効期間は、1秒以上10分以下とする
         lifetime.seconds() > Int::new(0) && lifetime.seconds() <= Int::new(600)
+    }
+
+    /// 設定で渡す認可リクエストの有効期間が、許す範囲にあるか判定する
+    #[doc(alias = "requestLifetimeAllowed")]
+    pub fn request_lifetime_allowed(&self, lifetime: Duration) -> bool {
+        // session/config/request-lifetime: 認可リクエストの有効期間は、1秒以上86400秒以下とする
+        lifetime.seconds() > Int::new(0) && lifetime.seconds() <= Int::new(86_400)
+    }
+
+    /// 認可リクエストの期限を、開始時刻に設定の有効期間を足して求める
+    #[doc(alias = "requestExpiryAt")]
+    pub fn request_expiry_at(&self, started_at: Int) -> Int {
+        started_at + self.config.request_lifetime.seconds()
     }
 
     /// 認可コードから、保存に使う識別子を求める
@@ -2698,6 +2725,7 @@ impl<E: Externs> Rules<E> {
                         code_challenge: params.code_challenge.clone(),
                         nonce: params.nonce.clone(),
                         client_state: params.client_state.clone(),
+                        expires_at: self.request_expiry_at(now),
                         state: RequestState::Failed(Failure::NotRedirected(reason)),
                     },
                     code: None,
@@ -2718,6 +2746,7 @@ impl<E: Externs> Rules<E> {
                             code_challenge: params.code_challenge.clone(),
                             nonce: params.nonce.clone(),
                             client_state: params.client_state.clone(),
+                            expires_at: self.request_expiry_at(now),
                             state: RequestState::Failed(Failure::Redirected(error)),
                         },
                         code: None,
@@ -2738,6 +2767,7 @@ impl<E: Externs> Rules<E> {
                                 code_challenge: params.code_challenge.clone(),
                                 nonce: params.nonce.clone(),
                                 client_state: params.client_state.clone(),
+                                expires_at: self.request_expiry_at(now),
                                 state: RequestState::Failed(Failure::Redirected(RedirectError::InvalidRequest)),
                             },
                             code: None,
@@ -2757,6 +2787,7 @@ impl<E: Externs> Rules<E> {
                                     code_challenge: params.code_challenge.clone(),
                                     nonce: params.nonce.clone(),
                                     client_state: params.client_state.clone(),
+                                    expires_at: self.request_expiry_at(now),
                                     state: RequestState::Failed(Failure::Redirected(RedirectError::InvalidRequest)),
                                 },
                                 code: None,
@@ -2779,6 +2810,7 @@ impl<E: Externs> Rules<E> {
                                     code_challenge: params.code_challenge.clone(),
                                     nonce: params.nonce.clone(),
                                     client_state: params.client_state.clone(),
+                                    expires_at: self.request_expiry_at(now),
                                     state: RequestState::Failed(Failure::Redirected(RedirectError::InvalidRequest)),
                                 },
                                 code: None,
@@ -2795,6 +2827,7 @@ impl<E: Externs> Rules<E> {
                             code_challenge: params.code_challenge.clone(),
                             nonce: params.nonce.clone(),
                             client_state: params.client_state.clone(),
+                            expires_at: self.request_expiry_at(now),
                             state: RequestState::Pending(INITIAL_PENDING.clone()),
                         };
                         // session/start/authorization-outcome: 認可の結果を、リクエストの状態に対応づける
@@ -2825,7 +2858,14 @@ impl<E: Externs> Rules<E> {
         *presented == Some(req.binding.clone())
     }
 
-    /// 操作を受け付けられるか判定する。リクエストの Cookie の値が一致し、操作待ちで、次に必要な操作と一致するときだけ受け付ける
+    /// 認可リクエストが期限内か判定する
+    #[doc(alias = "requestFresh")]
+    pub fn request_fresh(&self, req: &AuthRequest, now: Int) -> bool {
+        // session/request/not-expired: 認可リクエストは、現在時刻が期限より前の間だけ続けられる
+        now < req.expires_at
+    }
+
+    /// 操作を受け付けられるか判定する。リクエストの Cookie の値が一致し、期限内の操作待ちで、次に必要な操作と一致するときだけ受け付ける
     #[doc(alias = "acceptOperation")]
     pub fn accept_operation(
         &self,
@@ -2837,6 +2877,9 @@ impl<E: Externs> Rules<E> {
     ) -> Result<PendingState, Refusal> {
         if !self.origin_matches(presented, req) {
             return Err(Refusal::WrongBrowser);
+        }
+        if !self.request_fresh(req, now) {
+            return Err(Refusal::NotPending);
         }
         // session/operation/pending-only: 操作は、操作待ちのリクエストだけが受け付ける
         match &req.state {
@@ -3069,15 +3112,19 @@ impl<E: Externs> Rules<E> {
         }
     }
 
-    /// 利用者が操作を取り消す。access_denied で失敗にする
+    /// 利用者が期限内のリクエストの操作を取り消す。access_denied で失敗にする
     #[doc(alias = "cancelRequest")]
     pub fn cancel_request(
         &self,
         req: &AuthRequest,
         presented: &Option<RequestBindingId>,
+        now: Int,
     ) -> Result<AuthRequest, Refusal> {
         if !self.origin_matches(presented, req) {
             return Err(Refusal::WrongBrowser);
+        }
+        if !self.request_fresh(req, now) {
+            return Err(Refusal::NotPending);
         }
         // session/cancel/pending-only: 取り消せるのは、操作待ちのリクエストだけである
         match &req.state {
@@ -3093,7 +3140,7 @@ impl<E: Externs> Rules<E> {
         }
     }
 
-    /// 必要な操作が済んだリクエストにコードを発行する。ログアウトや認証の期限切れで操作が必要ならコードを発行しない
+    /// 必要な操作が済んだ期限内のリクエストにコードを発行する。ログアウトや認証の期限切れで操作が必要ならコードを発行しない
     #[doc(alias = "completeRequest")]
     pub fn complete_request(
         &self,
@@ -3105,6 +3152,9 @@ impl<E: Externs> Rules<E> {
     ) -> Result<Started, Refusal> {
         if !self.origin_matches(presented, req) {
             return Err(Refusal::WrongBrowser);
+        }
+        if !self.request_fresh(req, now) {
+            return Err(Refusal::NotPending);
         }
         // session/complete/pending-only: 発行を完了できるのは、操作待ちのリクエストだけである
         match &req.state {
@@ -3778,22 +3828,34 @@ impl<E: Externs> Rules<E> {
         }
     }
 
-    /// 認可リクエストの状態と、操作したブラウザから、ブラウザに返す応答を決める。request には、識別子に対応するリクエストが無ければ None を渡す。presented には、ブラウザが送ったリクエストの Cookie の値のダイジェストを渡し、Cookie が無ければ None を渡す。issued には、この操作で発行した認可コードを渡し、refusal には、この操作を拒否した理由を渡す
+    /// 応答を決める対象のリクエストを返す。期限を過ぎたリクエストは、存在しないリクエストとして None にする
+    #[doc(alias = "availableRequest")]
+    pub fn available_request(&self, request: &Option<AuthRequest>, now: Int) -> Option<AuthRequest> {
+        match request {
+            Some(req) => {
+                // session/response/expired-as-unknown: 期限を過ぎたリクエストへの応答は、リクエストの状態によらず、存在しないリクエストへの応答と同じにする
+                if self.request_fresh(req, now) { Some(req.clone()) } else { None }
+            }
+            None => None,
+        }
+    }
+
+    /// 認可リクエストの状態と、操作したブラウザから、ブラウザに返す応答を決める。request には、識別子に対応するリクエストが無ければ None を渡す。期限を過ぎたリクエストには、存在しないリクエストと同じ応答を返す。presented には、ブラウザが送ったリクエストの Cookie の値のダイジェストを渡し、Cookie が無ければ None を渡す。issued には、この操作で発行した認可コードを渡し、refusal には、この操作を拒否した理由を渡す
     #[doc(alias = "authorizationResponse")]
     pub fn authorization_response(&self, input: &AuthorizationResponseInput) -> AuthorizationResponse {
-        match &input.request {
+        match self.available_request(&input.request, input.now) {
             Some(req) => {
                 // session/response/same-browser: リクエストの状態に応じた応答は、開始時に発行した Cookie の値を示すブラウザにだけ返し、ほかのブラウザには固定の画面を返す
-                if self.origin_matches(&input.presented, req) {
+                if self.origin_matches(&input.presented, &req) {
                     // session/http/authorization-response: 操作待ちなら次の手順を求め、コードを発行したか失敗したら、その結果をブラウザに返す
                     match &req.state {
                         RequestState::Pending(pending) => {
                             // session/response/next-step: 操作待ちなら、次に必要な操作の画面を返し、必要な操作が済んでいれば、発行の完了を求める
-                            match self.next_operation(req, pending, &input.context, input.now) {
+                            match self.next_operation(&req, pending, &input.context, input.now) {
                                 Decision::NeedsOperation(needed) => AuthorizationResponse::Interact(InteractionPage {
                                     status: *SUCCESS_STATUS,
                                     client: req.client.clone(),
-                                    screen: self.interaction_screen(needed, req, pending, &input.context),
+                                    screen: self.interaction_screen(needed, &req, pending, &input.context),
                                     refusal: input.refusal,
                                 }),
                                 Decision::Ready(_) => AuthorizationResponse::Complete,
@@ -3804,7 +3866,7 @@ impl<E: Externs> Rules<E> {
                                 // session/http/issued-code: 返す認可コードは、このリクエストに発行したものに限る
                                 if self.code_id_of(code) == *code_id {
                                     AuthorizationResponse::Redirect(
-                                        self.redirect_of(req, &AuthorizationResult::CodeIssued(code.clone())),
+                                        self.redirect_of(&req, &AuthorizationResult::CodeIssued(code.clone())),
                                     )
                                 } else {
                                     AuthorizationResponse::ShowError(self.error_page(PageReason::AlreadyCompleted))
@@ -3815,7 +3877,7 @@ impl<E: Externs> Rules<E> {
                                 AuthorizationResponse::ShowError(self.error_page(PageReason::AlreadyCompleted))
                             }
                         },
-                        RequestState::Failed(failure) => self.failure_response(req, failure),
+                        RequestState::Failed(failure) => self.failure_response(&req, failure),
                     }
                 } else {
                     AuthorizationResponse::ShowError(self.error_page(PageReason::UnknownRequest))
@@ -3828,11 +3890,17 @@ impl<E: Externs> Rules<E> {
         }
     }
 
-    /// 認可リクエストの開始の応答に含める、リクエストの Cookie の値を決める。リクエストが操作待ちで、値のダイジェストが記録した値と一致すれば、開始を呼び直したときも値を返す
+    /// 認可リクエストの開始の応答に含める、リクエストの Cookie の値と Max-Age を決める。リクエストが操作待ちで、値のダイジェストが記録した値と一致すれば、開始を呼び直したときも値を返す。Max-Age は、期限までの残り秒数である
     #[doc(alias = "requestCookieOf")]
-    pub fn request_cookie_of(&self, request: &Option<AuthRequest>, secret: &RequestSecret) -> Option<RequestSecret> {
+    pub fn request_cookie_of(
+        &self,
+        request: &Option<AuthRequest>,
+        secret: &RequestSecret,
+        now: Int,
+    ) -> Option<RequestCookie> {
         match request {
             Some(req) => {
+                // session/response/request-cookie-max-age: リクエストの Cookie の値を返すときは、期限までの残り秒数を Max-Age として含める
                 // session/response/request-cookie-pending: リクエストの Cookie の値は、開始したリクエストが操作待ちのときだけ返す
                 if (match &req.state {
                     RequestState::Pending(_) => true,
@@ -3842,7 +3910,7 @@ impl<E: Externs> Rules<E> {
                     // session/response/request-cookie-match: リクエストの Cookie の値は、そのダイジェストがリクエストに記録した値と一致するときだけ返す
                     && self.origin_matches(&Some(self.request_binding_of(secret)), req)
                 {
-                    Some(secret.clone())
+                    Some(RequestCookie { secret: secret.clone(), max_age: req.expires_at - now })
                 } else {
                     None
                 }
@@ -3854,7 +3922,7 @@ impl<E: Externs> Rules<E> {
         }
     }
 
-    /// 認可リクエストの開始の応答を決める。secret には、この開始のために作ったリクエストの Cookie の値を渡し、開始を呼び直すときは同じ値を渡す。requestCookie が Some のときだけ、組み込むアプリケーションはその値を Cookie に保存させる
+    /// 認可リクエストの開始の応答を決める。secret には、この開始のために作ったリクエストの Cookie の値を渡し、開始を呼び直すときは同じ値を渡す。requestCookie が Some のときだけ、組み込むアプリケーションは、secret を Cookie の値とし、maxAge を Cookie の Max-Age とする
     #[doc(alias = "startResponse")]
     pub fn start_response(
         &self,
@@ -3874,7 +3942,7 @@ impl<E: Externs> Rules<E> {
                 issued: issued.clone(),
                 refusal,
             }),
-            request_cookie: self.request_cookie_of(request, secret),
+            request_cookie: self.request_cookie_of(&self.available_request(request, now), secret, now),
         }
     }
 
@@ -3920,7 +3988,8 @@ impl<E: Externs> Rules<E> {
         now: Int,
         refusal: Option<Refusal>,
     ) -> SignInResponse {
-        let login_cookie = self.login_cookie_of(request, presented, renewed_session, account, secret);
+        let login_cookie =
+            self.login_cookie_of(&self.available_request(request, now), presented, renewed_session, account, secret);
         SignInResponse {
             page: self.authorization_response(&AuthorizationResponseInput {
                 request: request.clone(),
@@ -4363,7 +4432,7 @@ impl<E: Externs> Rules<E> {
             return CancelActionOutcome::NotApplicable(self.cancel_action_response(state, params, None, false));
         }
         let req = &state.requests[&params.rid];
-        match self.cancel_request(req, &params.presented) {
+        match self.cancel_request(req, &params.presented, state.clock) {
             Ok(cancelled) => {
                 let next_state =
                     SessionState { requests: state.requests.put(params.rid.clone(), cancelled), ..state.clone() };
