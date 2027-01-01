@@ -794,7 +794,7 @@ describe("生成できないもの", () => {
     expect(reasons(withBody("uriExactMatch", equalsOne("clock")))).toContain("名前 clock を参照できません");
   });
 
-  it("型に、生成器が扱わない指定があれば失敗する", () => {
+  it("型検査を通らずに加わった、表に無い指定があれば失敗する", () => {
     const extra = { kind: "id" as const, name: typeName("HeldId"), unheard: true };
     const parts = { types: [extra], fns: [fn("sameHeld", { given: named("HeldId") }, Ty.bool, bin("eq", ref("given"), ref("given")))] };
     expect(reasonsAlone(moduleOf("session", [parts]))).toContain("型 HeldId: Blood の生成器が扱わない指定 unheard があります");

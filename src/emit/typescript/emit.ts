@@ -10,6 +10,8 @@ import { Doc } from "../doc.ts";
 import { lowerActions } from "../implementation/lower.ts";
 import { emitStandard } from "./standard.ts";
 import { reachableOf } from "../implementation/reachable.ts";
+import { checkerOnly, constrained, singleUnit } from "../type-fields.ts";
+import type { TypeFieldUses } from "../type-fields.ts";
 
 export type TypeScriptError = { readonly target: string; readonly reason: string };
 
@@ -71,6 +73,17 @@ const refersTo = (e: Expr, name: Ident): boolean => {
 };
 
 const isPrimary = (e: Expr): boolean => !["binary", "if", "strLit", "idLit", "durationLit", "constraint"].includes(e.kind);
+
+export const typeFields = {
+  id: {},
+  enum: { members: "used", failureReason: checkerOnly },
+  record: { fields: "used" },
+  sum: { variants: "used", failures: checkerOnly, failureReason: checkerOnly },
+  string: { ...constrained, secret: "used", charset: "used", minLength: "used", maxLength: "used", notBlank: "used", format: "used" },
+  bytes: { ...constrained, length: "used" },
+  uri: { ...constrained, schemes: "used" },
+  duration: { ...constrained, unit: singleUnit, min: "used", max: "used" },
+} as const satisfies TypeFieldUses;
 
 export const emitTypeScript = (model: Module, options: TypeScriptOptions): Result<TypeScriptOutput, readonly TypeScriptError[]> => {
   const lowered = lowerActions(model, { ...options, deferMappings: true });

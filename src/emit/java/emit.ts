@@ -17,6 +17,8 @@ import {
 } from "./names.ts";
 import type { File } from "./names.ts";
 import { emitStandard } from "./standard.ts";
+import { checkerOnly, constrained, singleUnit } from "../type-fields.ts";
+import type { TypeFieldUses } from "../type-fields.ts";
 
 export type JavaError = { readonly target: string; readonly reason: string };
 
@@ -65,6 +67,17 @@ const quantifiers = { exists: "anyMatch", forall: "allMatch", filter: "filter" }
 const needsStatements = (e: Expr): boolean =>
   e.kind === "let" ||
   (e.kind === "if" && (e.cond.kind === "constraint" || [e.whenTrue, e.whenFalse].some((x) => ["let", "match", "if"].includes(x.kind))));
+
+export const typeFields = {
+  id: {},
+  enum: { members: "used", failureReason: checkerOnly },
+  record: { fields: "used" },
+  sum: { variants: "used", failures: checkerOnly, failureReason: checkerOnly },
+  string: { ...constrained, secret: "used", charset: "used", minLength: "used", maxLength: "used", notBlank: "used", format: "used" },
+  bytes: { ...constrained, length: "used" },
+  uri: { ...constrained, schemes: "used" },
+  duration: { ...constrained, unit: singleUnit, min: "used", max: "used" },
+} as const satisfies TypeFieldUses;
 
 export const emitJava = (model: Module, options: JavaOptions): Result<JavaOutput, readonly JavaError[]> => {
   const lowered = lowerActions(model, { ...options, deferMappings: true });
