@@ -123,7 +123,7 @@ describe("認証の水準", () => {
   });
 
   it("設定の時刻より前にログインした利用者の ID Token は acr を含まず、ほかのクレームと署名の検証は acr がある場合と同じである", async () => {
-    const provider = createProvider(["alice"], PkceRequirement.AllClients, 1_800_000_010);
+    const provider = createProvider(["alice"], PkceRequirement.AllClients, undefined, 1_800_000_010);
     const authorization = createAuthorization();
     const tokens = await tokensOf(provider, codeOf(await authorizeWithLogin(createBrowser(provider), authorization, "alice")), authorization.verifier);
     const claims = await verifiedClaims(provider, textIn(tokens, "id_token"));

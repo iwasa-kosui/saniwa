@@ -55,7 +55,7 @@ export const unaddressedRequirements = [
   unaddressed(
     rq.rfcCredentialGuessing,
     "不変条件",
-    "秘密の値の形式の下限で、推測を防ぐ。モデルに推測の確率が無いため、確認する不変条件は無い。",
+    "認可コードとアクセストークンと client_secret の推測は、秘密の値の形式の下限で防ぐ。利用者のパスワードの推測は、参考実装がパスワードの試行回数を制限して防ぐ。試行回数の制限は生成物の外側の処理であり、モデルには含まれない。モデルに推測の確率も無いため、確認する不変条件は無い。",
   ),
   unaddressed(
     rq.rfcCredentialProbability,

@@ -1,6 +1,7 @@
 import { createHash, createPublicKey, randomBytes, verify } from "node:crypto";
 import { ClientName, createProviderConfig } from "../../examples/typescript-op/config.ts";
-import type { RegisteredClient } from "../../examples/typescript-op/config.ts";
+import type { LoginThrottleSettings, RegisteredClient } from "../../examples/typescript-op/config.ts";
+import { RequestSource } from "../../examples/typescript-op/domain/request-source.ts";
 import { createBrowserOperations } from "../../examples/typescript-op/execution/browser.ts";
 import { ProviderState } from "../../examples/typescript-op/execution/state.ts";
 import { createSweep } from "../../examples/typescript-op/execution/sweep.ts";
@@ -15,6 +16,7 @@ import {
   BrowserSecret, ClientAuthentication, ClientId, ClientRegistration, ClientSecret, OpSettings, PkceRequirement, RedirectUri, RequestId, RequestSecret, ServerUri,
 } from "../../generated/typescript/session.ts";
 import { standardExterns } from "../../generated/typescript/standard.ts";
+import { observeThrottleStore } from "./throttle-store.ts";
 
 export const issuer = "https://op.test";
 export const callback = "https://client.test/callback?from=op";
@@ -32,12 +34,18 @@ const clientOf = (id: string, authentication: ClientAuthentication): RegisteredC
 
 const signingKey = await generateSigningKey();
 const startedAt = 1_800_000_000;
-const configSatisfiedByLoginsAfter = (time: number) => createProviderConfig(ServerUri.from(issuer), [
-  clientOf("basic", ClientAuthentication.SecretBasic(digestOf(credentials.basic))),
-  clientOf("post", ClientAuthentication.SecretPost(digestOf(credentials.post))),
-  clientOf("public", ClientAuthentication.NoAuthentication),
-], int(time));
-const config = configSatisfiedByLoginsAfter(startedAt - 1);
+const configWith = (loginThrottle?: LoginThrottleSettings, satisfiedByLoginsAfter: number = startedAt - 1) => {
+  const created = createProviderConfig(ServerUri.from(issuer), [
+    clientOf("basic", ClientAuthentication.SecretBasic(digestOf(credentials.basic))),
+    clientOf("post", ClientAuthentication.SecretPost(digestOf(credentials.post))),
+    clientOf("public", ClientAuthentication.NoAuthentication),
+  ], int(satisfiedByLoginsAfter), loginThrottle);
+  if (created.kind === "Err") throw new Error(created.value);
+  return created.value;
+};
+const config = configWith();
+
+export const loopback = RequestSource.from("127.0.0.1");
 
 export const password = "correct horse battery";
 const issuance = createIssuance(systemRandom);
@@ -51,22 +59,29 @@ const directoryOf = (usernames: readonly string[]): AccountDirectory =>
     return registered.value;
   }, AccountDirectory.empty());
 
-export const createProvider = (usernames: readonly string[] = [], pkce: PkceRequirement = PkceRequirement.AllClients, satisfiedByLoginsAfter?: number) => {
-  const providerConfig = satisfiedByLoginsAfter === undefined ? config : configSatisfiedByLoginsAfter(satisfiedByLoginsAfter);
+export const createProvider = (
+  usernames: readonly string[] = [], pkce: PkceRequirement = PkceRequirement.AllClients, loginThrottle?: LoginThrottleSettings, satisfiedByLoginsAfter?: number,
+) => {
   let now = startedAt;
   const errors: unknown[] = [];
   const store = createMemoryStore(
     ProviderState.initial(OpSettings.of({ pkce }), directoryOf(usernames), int(now)),
     (state) => ProviderState.at(state, int(now)),
   );
-  const handler = createHandler({ config: providerConfig, store, signingKey, random: systemRandom, reportError: (error) => errors.push(error) });
+  const providerConfig = loginThrottle === undefined && satisfiedByLoginsAfter === undefined ? config : configWith(loginThrottle, satisfiedByLoginsAfter);
+  const throttle = observeThrottleStore();
+  const clock = () => int(now);
+  const handle = createHandler({
+    config: providerConfig, store, throttleStore: throttle.store, signingKey, clock, random: systemRandom, reportError: (error) => errors.push(error),
+  });
   return {
-    handler,
+    handler: (request: Request, source: RequestSource = loopback) => handle(request, source),
+    throttle,
     errors,
     store,
     state: () => store.read((state) => state),
     advance: (seconds: number) => { now += seconds; },
-    sweep: (limit?: number) => createSweep(providerConfig, store, limit)(),
+    sweep: (limit?: number) => createSweep(providerConfig, store, throttle.store, clock, limit)(),
   };
 };
 
@@ -118,13 +133,13 @@ export const formBody = (fields: Readonly<Record<string, string>>): RequestInit 
   body: new URLSearchParams(fields).toString(),
 });
 
-export const createBrowser = (provider: Provider, given: ReadonlyMap<string, string> = new Map()) => {
+export const createBrowser = (provider: Pick<Provider, "handler">, given: ReadonlyMap<string, string> = new Map(), source: RequestSource = loopback) => {
   const cookies = new Map(given);
   const send = async (path: string, init: RequestInit = {}, initiator: string = issuer): Promise<Response> => {
     const headers = new Headers(init.headers);
     const laxCookiesSent = new URL(initiator).origin === issuer || (init.method ?? "GET") === "GET";
     if (cookies.size > 0 && laxCookiesSent) headers.set("cookie", [...cookies].map(([name, value]) => `${name}=${value}`).join("; "));
-    const response = await provider.handler(new Request(new URL(path, issuer), { ...init, headers }));
+    const response = await provider.handler(new Request(new URL(path, issuer), { ...init, headers }), source);
     for (const cookie of response.headers.getSetCookie()) {
       const [pair = "", ...attributes] = cookie.split("; ");
       if (!attributes.includes("SameSite=Lax")) throw new Error("SameSite=Lax の Cookie ではありません");

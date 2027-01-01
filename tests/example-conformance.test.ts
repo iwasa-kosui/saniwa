@@ -18,11 +18,12 @@ import { systemRandom } from "../examples/typescript-op/host/random.ts";
 import type { Handler } from "../examples/typescript-op/http/dispatch.ts";
 import { createCertificate } from "../examples/typescript-op/server/certificate.ts";
 import { createMemoryStore } from "../examples/typescript-op/store/memory.ts";
+import { createMemoryThrottleStore } from "../examples/typescript-op/store/throttle.ts";
 import { int, none, ValueSet } from "../generated/typescript/runtime.ts";
 import { AccountId, ClientAuthentication, ClientRegistration } from "../generated/typescript/session.ts";
 import { standardExterns } from "../generated/typescript/standard.ts";
 import { createVisitor } from "./support/example-demo.ts";
-import { formBody, jsonOf, textIn } from "./support/example-op.ts";
+import { formBody, jsonOf, loopback, textIn } from "./support/example-op.ts";
 
 let directory = "";
 let conformance: ConformanceProvider;
@@ -72,7 +73,7 @@ const exchange = (
     grant_type: "authorization_code", redirect_uri: redirectUri, ...fields, ...(post ? { client_id: client.id, client_secret: secret } : {}),
   });
   const authorization = post ? {} : { authorization: `Basic ${Buffer.from(`${client.id}:${secret}`).toString("base64")}` };
-  return handler(new Request(`${conformanceIssuer}/token`, { ...init, headers: { ...init.headers, ...authorization } }));
+  return handler(new Request(`${conformanceIssuer}/token`, { ...init, headers: { ...init.headers, ...authorization } }), loopback);
 };
 
 const clients = [
@@ -116,6 +117,7 @@ describe("起動と同じ秒のログインの認証の水準", () => {
       clients: [registered(basic, ClientAuthentication.SecretBasic)],
       signingKey: await generateSigningKey(),
       openStore: createMemoryStore,
+      openThrottleStore: createMemoryThrottleStore,
       clock,
       random: systemRandom,
       reportError,
@@ -157,6 +159,7 @@ describe("適合試験用の OpenID Provider", () => {
       clients: [registered(basic, ClientAuthentication.SecretBasic), registered(post, ClientAuthentication.SecretPost)],
       signingKey: await generateSigningKey(),
       openStore: createMemoryStore,
+      openThrottleStore: createMemoryThrottleStore,
       clock: systemClock,
       random: systemRandom,
       reportError: (error) => { throw error; },

@@ -9,7 +9,8 @@ import { base64url } from "../../generated/typescript/std.ts";
 import { createClientApp } from "./client-app/handler.ts";
 import type { Send } from "./client-app/provider.ts";
 import { ClientName, createProviderConfig, haveDistinctIds } from "./config.ts";
-import type { RegisteredClient } from "./config.ts";
+import type { LoginThrottleSettings, RegisteredClient } from "./config.ts";
+import type { InvalidThrottle } from "./domain/login-throttle.ts";
 import { ProviderState } from "./execution/state.ts";
 import { createSweep } from "./execution/sweep.ts";
 import { createHandler } from "./handler.ts";
@@ -24,6 +25,8 @@ import type { Random } from "./host/random.ts";
 import type { Handler } from "./http/dispatch.ts";
 import { createMemoryStore } from "./store/memory.ts";
 import type { OpenStore } from "./store/memory.ts";
+import { createMemoryThrottleStore } from "./store/throttle.ts";
+import type { OpenThrottleStore } from "./store/throttle.ts";
 
 export type User = { readonly id: AccountId; readonly username: Username; readonly password: Password };
 
@@ -33,20 +36,24 @@ export type OpenIdProviderDependencies = {
   readonly clients: readonly RegisteredClient[];
   readonly signingKey: SigningKey;
   readonly openStore: OpenStore;
+  readonly openThrottleStore: OpenThrottleStore;
   readonly clock: Clock;
   readonly random: Random;
   readonly reportError: (error: unknown) => void;
+  readonly loginThrottle?: LoginThrottleSettings;
 };
 
 export type OpenIdProvider = { readonly handler: Handler; readonly sweep: () => void };
 
-export type OpenIdProviderFailure = AccountRegistrationFailure | "ClientIdentifierTaken";
+export type OpenIdProviderFailure = AccountRegistrationFailure | "ClientIdentifierTaken" | InvalidThrottle;
 
 export const composeOpenIdProvider = async (
   settings: OpSettings,
-  { issuer, users, clients, signingKey, openStore, clock, random, reportError }: OpenIdProviderDependencies,
+  { issuer, users, clients, signingKey, openStore, openThrottleStore, clock, random, reportError, loginThrottle }: OpenIdProviderDependencies,
 ): Promise<Result<OpenIdProvider, OpenIdProviderFailure>> => {
   if (!haveDistinctIds(clients)) return err("ClientIdentifierTaken");
+  const config = createProviderConfig(issuer, clients, int(clock() - 1), loginThrottle);
+  if (config.kind === "Err") return config;
   const issue = createIssuance(random);
   let directory = AccountDirectory.empty();
   for (const { id, username, password } of users) {
@@ -56,9 +63,10 @@ export const composeOpenIdProvider = async (
   }
 
   const initial = ProviderState.initial(settings, directory, int(clock()));
-  const config = createProviderConfig(issuer, clients, int(clock() - 1));
   const store = openStore(initial, (state) => ProviderState.at(state, clock()));
-  return ok({ handler: createHandler({ config, store, signingKey, random, reportError }), sweep: createSweep(config, store) });
+  const throttleStore = openThrottleStore();
+  const handler = createHandler({ config: config.value, store, throttleStore, signingKey, clock, random, reportError });
+  return ok({ handler, sweep: createSweep(config.value, store, throttleStore, clock) });
 };
 
 export const createOpenIdProvider = (dependencies: OpenIdProviderDependencies) =>
@@ -111,7 +119,8 @@ export const createDemo = async ({ issuer, clientOrigin, clock, random, reportEr
   const secret = ClientSecret.from(base64url(random(32)));
   const client = createDemoClient({ issuer, clientOrigin, secret, openStore: createMemoryStore, clock, random, reportError });
   const provider = await createOpenIdProvider({
-    issuer, users: [user], clients: [client.registration], signingKey: await generateSigningKey(), openStore: createMemoryStore, clock, random, reportError,
+    issuer, users: [user], clients: [client.registration], signingKey: await generateSigningKey(),
+    openStore: createMemoryStore, openThrottleStore: createMemoryThrottleStore, clock, random, reportError,
   });
   if (provider.kind === "Err") throw new Error("デモの利用者を登録できません");
   const { handler, sweep } = provider.value;
