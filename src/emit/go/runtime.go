@@ -921,6 +921,16 @@ func (l List[T]) Len() int { return len(l.entries()) }
 // All は、要素を先頭から列挙する。
 func (l List[T]) All() iter.Seq[T] { return slices.Values(l.entries()) }
 
+func (l List[T]) Filter(accepts func(T) bool) List[T] {
+	kept := []T{}
+	for _, item := range l.entries() {
+		if accepts(item) {
+			kept = append(kept, item)
+		}
+	}
+	return ListOf(kept...)
+}
+
 // WriteKey は、比較に使う表現を書き出す。
 func (l List[T]) WriteKey(key *Key) {
 	key.count(l.Len())
@@ -949,4 +959,12 @@ func Split[T any](text Text, separator string, into func(Text) T) List[T] {
 		items[i] = into(Text{s: part, valid: true})
 	}
 	return ListOf(items...)
+}
+
+func Join[T, R any](list List[T], separator string, text func(T) Text, into func(Text) R) R {
+	parts := make([]string, 0, list.Len())
+	for item := range list.All() {
+		parts = append(parts, text(item).String())
+	}
+	return into(Text{s: strings.Join(parts, separator), valid: true})
 }

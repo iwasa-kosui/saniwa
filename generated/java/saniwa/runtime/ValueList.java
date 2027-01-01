@@ -7,6 +7,8 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.function.BiFunction;
 import java.util.function.Function;
+import java.util.function.Predicate;
+import java.util.stream.Collectors;
 
 /** 変更できない列。内容で比較し、null を拒否する。 */
 public final class ValueList<T> implements Iterable<T> {
@@ -47,6 +49,14 @@ public final class ValueList<T> implements Iterable<T> {
     A result = Valid.value(initial, "initial");
     for (T item : items) result = step.apply(result, item);
     return result;
+  }
+
+  public ValueList<T> filter(Predicate<? super T> accepts) {
+    return copyOf(items.stream().filter(accepts).toList());
+  }
+
+  public String join(String separator, Function<? super T, String> text) {
+    return items.stream().map(text).collect(Collectors.joining(separator));
   }
 
   /** 変更できない List として返す。 */

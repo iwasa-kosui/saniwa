@@ -34,6 +34,7 @@ const bindersOf = (e: Expr): readonly Ident[] => {
   switch (e.kind) {
     case "quantify":
     case "mapBy":
+    case "listFilter":
       return [e.param];
     case "fold":
     case "listFold":
@@ -307,6 +308,18 @@ export const emitGo = (model: Module, options: GoOptions): Result<GoOutput, read
         }
         case "listLit":
           return call(`value.ListOf${e.items.length === 0 ? `[${goType(e.elem)}]` : typeArgs(e.elem)}`, e.items.map((i) => expr(i, env)));
+        case "join": {
+          const elem = goType(elemOf(e.list, env));
+          return callWith(
+            "value.Join",
+            [expr(e.list, env), quote(e.separator), `func(item ${elem}) value.Text { return item.text }`],
+            `func(text value.Text) ${e.into} { return ${e.into}{text} }`,
+          );
+        }
+        case "listFilter": {
+          const elem = elemOf(e.list, env);
+          return [expr(e.list, env), callWith(".Filter", [], lambda([[e.param, elem]], Ty.bool, e.body, env))];
+        }
         case "split":
           return callWith("value.Split", [[expr(e.value, env), ".text"], quote(e.separator)], `func(text value.Text) ${e.into} { return ${e.into}{text} }`);
         case "mapLit":

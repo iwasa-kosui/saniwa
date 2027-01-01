@@ -140,7 +140,7 @@ export const emitRust = (model: Module, options: RustOptions): Result<RustOutput
   const bodyEmitter = (target: string, constant: boolean) => {
     const bind = (env: Env, name: Ident, t: TyType | undefined, byRef: boolean, scope: Expr): readonly [string, Env] => {
       const base = rustName(name);
-      const local = base === "literal" || base === "split" ? `${base}_` : base;
+      const local = ["literal", "split", "join", "filter_list"].includes(base) ? `${base}_` : base;
       return [local, { locals: new Map([...env.locals, [name, { text: local, byRef, scope }]]), types: Typer.extend(env.types, name, t) }];
     };
 
@@ -303,6 +303,14 @@ export const emitRust = (model: Module, options: RustOptions): Result<RustOutput
         }
         case "listLit":
           return owned(e.items.length === 0 ? call(typed ? "Vec::new" : `Vec::<${rustType(e.elem)}>::new`) : call("Vec::from", array(e.items.map((i) => value(i, env)))));
+        case "join": {
+          const part = `${rustType(elemOf(e.list, env))}::as_str`;
+          return owned(call(rt("join"), toRef(term(e.list, env, false)), text(quote(e.separator)), text(part), text(e.into)));
+        }
+        case "listFilter": {
+          const f = itemClosure(e.param, elemOf(e.list, env), e.body, env, false);
+          return owned(call(rt("filter_list"), toRef(term(e.list, env, false)), f));
+        }
         case "split":
           if (isSecret(typeOf(e.value, env))) return owned(fail(target, "秘密の文字列を分割しています"));
           return owned(call(rt("split"), method(receiver(e.value, env), "as_str"), text(quote(e.separator)), text(e.into)));
