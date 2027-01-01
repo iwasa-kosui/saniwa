@@ -7,6 +7,8 @@ import { RequestCapacity } from "./domain/authorization-limits.ts";
 import type { InvalidCapacity } from "./domain/authorization-limits.ts";
 import { ThrottlePolicy } from "./domain/login-throttle.ts";
 import type { InvalidThrottle } from "./domain/login-throttle.ts";
+import { ResponseProtection } from "./domain/response-protection.ts";
+import type { InvalidOpenerPolicy, InvalidTransportSecurity, OpenerPolicy, TransportSecurityInput } from "./domain/response-protection.ts";
 import { BrowserOrigins } from "./browser-origins.ts";
 
 export type Rules = ReturnType<typeof create>;
@@ -52,12 +54,15 @@ export type ProviderConfig = {
   readonly loginThrottle: ThrottlePolicy;
   readonly requestCapacity: RequestCapacity;
   readonly browserOrigins: BrowserOrigins;
+  readonly protection: ResponseProtection;
 };
 
 export const createProviderConfig = (
-  issuer: ServerUri, clients: readonly RegisteredClient[], throttleSettings: LoginThrottleSettings = defaultLoginThrottle,
-  capacitySetting: number = defaultRequestCapacity,
-): Result<ProviderConfig, InvalidThrottle | InvalidCapacity> => {
+  issuer: ServerUri, clients: readonly RegisteredClient[], transportSecuritySetting: TransportSecurityInput,
+  throttleSettings: LoginThrottleSettings = defaultLoginThrottle, capacitySetting: number = defaultRequestCapacity, openerPolicy?: OpenerPolicy,
+): Result<ProviderConfig, InvalidTransportSecurity | InvalidOpenerPolicy | InvalidThrottle | InvalidCapacity> => {
+  const protection = ResponseProtection.parse(transportSecuritySetting, openerPolicy, issuer);
+  if (protection.kind === "Err") return protection;
   const loginThrottle = ThrottlePolicy.parse(throttleSettings);
   if (loginThrottle.kind === "Err") return loginThrottle;
   const requestCapacity = RequestCapacity.parse(capacitySetting);
@@ -85,6 +90,6 @@ export const createProviderConfig = (
   const browserOrigins = BrowserOrigins.of(clients.map(({ registration }) => registration), rules.effectiveApplicationType);
   return ok({
     issuer, baseUrl, endpoints, clientNames, requestLifetime, rules, loginThrottle: loginThrottle.value, requestCapacity: requestCapacity.value,
-    browserOrigins,
+    browserOrigins, protection: protection.value,
   });
 };

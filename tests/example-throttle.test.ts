@@ -7,6 +7,7 @@ import type { User } from "../examples/typescript-op/demo.ts";
 import { AttemptId, LoginReservation, LoginThrottle, ThrottleEntry, ThrottleKey, ThrottlePolicy } from "../examples/typescript-op/domain/login-throttle.ts";
 import type { AttemptHistory, ThrottleEntries, ThrottleRefusal } from "../examples/typescript-op/domain/login-throttle.ts";
 import { RequestSource } from "../examples/typescript-op/domain/request-source.ts";
+import { TransportSecurity } from "../examples/typescript-op/domain/response-protection.ts";
 import { examinedAtOnce } from "../examples/typescript-op/execution/sweep.ts";
 import { createThrottleOperations } from "../examples/typescript-op/execution/throttle.ts";
 import { Password, Username } from "../examples/typescript-op/host/accounts.ts";
@@ -168,7 +169,7 @@ describe("試行の記録", () => {
   const sweptAt = (current: Saved, now: number) => discardedAt(current, policy, int(now));
 
   it("既定値は、組が15分で5回、送信元が15分で30回、ユーザー名が1時間で100回、新規登録が1時間で10回、認可リクエストが10分で300回である", () => {
-    const configured = createProviderConfig(ServerUri.from(issuer), []);
+    const configured = createProviderConfig(ServerUri.from(issuer), [], TransportSecurity.NotSent);
     expect(configured.kind === "Ok" ? configured.value.loginThrottle : configured).toEqual({
       usernameAndSource: { limit: 5, window: 900 },
       source: { limit: 30, window: 900 },
@@ -460,7 +461,7 @@ describe("乱数で作った操作の列", () => {
 });
 
 describe("試行の記録の保存先", () => {
-  const configured = createProviderConfig(ServerUri.from(issuer), []);
+  const configured = createProviderConfig(ServerUri.from(issuer), [], TransportSecurity.NotSent);
   if (configured.kind === "Err") throw new Error(configured.value);
   const policy = configured.value.loginThrottle;
   const start = 1_800_000_000;
@@ -610,7 +611,7 @@ describe("保存した記録からの再起動", () => {
     const start = async (loginThrottle: LoginThrottleSettings = defaultLoginThrottle) => {
       const provider = await createOpenIdProvider({
         issuer: ServerUri.from(issuer), users: [user], clients: [client], signingKey, openStore: createMemoryStore, openThrottleStore: () => saved,
-        clock: () => int(now), random: systemRandom, reportError: () => undefined, loginThrottle,
+        clock: () => int(now), random: systemRandom, reportError: () => undefined, loginThrottle, transportSecurity: TransportSecurity.NotSent,
       });
       if (provider.kind === "Err") throw new Error(provider.value);
       const { handler } = provider.value;
@@ -672,11 +673,11 @@ describe("試行回数の制限の設定", () => {
 
   it.each(invalid)("不正な値は失敗を返す: %s", async (_label, overrides) => {
     const failure = { kind: "Err", value: "InvalidLoginThrottle" };
-    expect(createProviderConfig(ServerUri.from(issuer), [], settings(overrides))).toEqual(failure);
+    expect(createProviderConfig(ServerUri.from(issuer), [], TransportSecurity.NotSent, settings(overrides))).toEqual(failure);
     expect(await createOpenIdProvider({
       issuer: ServerUri.from(issuer), users: [], clients: [], signingKey: await generateSigningKey(), openStore: createMemoryStore,
       openThrottleStore: createMemoryThrottleStore,
-      clock: () => int(0), random: systemRandom, reportError: () => undefined, loginThrottle: settings(overrides),
+      clock: () => int(0), random: systemRandom, reportError: () => undefined, loginThrottle: settings(overrides), transportSecurity: TransportSecurity.NotSent,
     })).toEqual(failure);
   });
 
@@ -686,7 +687,7 @@ describe("試行回数の制限の設定", () => {
   ])("境界の回数と期間を受け付ける: %s", (_label, attempts, windowSeconds) => {
     const boundary = { attempts, windowSeconds };
     const accepted = { usernameAndSource: boundary, source: boundary, username: boundary, registration: boundary, authorization: boundary };
-    expect(createProviderConfig(ServerUri.from(issuer), [], accepted).kind).toBe("Ok");
+    expect(createProviderConfig(ServerUri.from(issuer), [], TransportSecurity.NotSent, accepted).kind).toBe("Ok");
   });
 });
 

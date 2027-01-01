@@ -1,10 +1,12 @@
 import { none } from "../../../generated/typescript/runtime.ts";
 import type { Option } from "../../../generated/typescript/runtime.ts";
 import type { RequestSource } from "../domain/request-source.ts";
+import type { ResponseProtection } from "../domain/response-protection.ts";
 import { isPreflight, preflightResponse, withCors } from "./cors.ts";
 import type { CorsPolicy } from "./cors.ts";
 import { readIncoming } from "./incoming.ts";
 import type { Incoming } from "./incoming.ts";
+import { withSecurityHeaders } from "./security-headers.ts";
 import { undecided } from "./undecided.ts";
 
 export type Handler = (request: Request, source: RequestSource) => Promise<Response>;
@@ -15,6 +17,7 @@ export const createDispatcher = (
   methodsAt: (path: string) => Option<Methods>,
   reportError: (error: unknown) => void,
   corsAt: (path: string) => Option<CorsPolicy> = () => none(),
+  protection?: ResponseProtection,
 ): Handler => {
   const guarded = async (request: Request, respond: () => Promise<Response>): Promise<Response> => {
     try {
@@ -43,5 +46,5 @@ export const createDispatcher = (
     return withCors(cors.value, request.headers, response);
   };
 
-  return (request, source) => guarded(request, () => respond(request, source));
+  return async (request, source) => withSecurityHeaders(await guarded(request, () => respond(request, source)), protection);
 };
