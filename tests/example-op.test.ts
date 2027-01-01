@@ -278,48 +278,85 @@ describe("続行の確認", () => {
     expect(await usernameOf(provider, await browser.submit(bob, "complete"), authorization.verifier)).toBe("bob");
   });
 
-  const openedWithoutAccount = async () => {
+  const confirmationAfterFailedLogin = async ({ browser, right }: Awaited<ReturnType<typeof openedTwice>>) =>
+    pageOf(await browser.submit(right, "login", { username: "alice", password: "wrong password" }));
+
+  const openedWithAnotherLogin = async () => {
     const opened = await openedTwice({ hinted: true });
-    const { browser, right } = opened;
-    const other = await pageOf(await browser.open(createAuthorization("public", { prompt: "login" }).parameters));
-    await browser.submit(other, "login", { username: "bob", password });
-    const confirmation = await pageOf(await browser.submit(right, "login", { username: "alice", password: "wrong password" }));
-    expect(confirmation.title).toBe("続行の確認");
-    expect(confirmation.body).not.toContain("アカウント");
-    expect(confirmation.form("complete").fields).toEqual({});
-    return { ...opened, confirmation };
+    const other = await pageOf(await opened.browser.open(createAuthorization("public", { prompt: "login" }).parameters));
+    await opened.browser.submit(other, "login", { username: "bob", password });
+    return opened;
   };
 
-  it("アカウントを表示しない確認の画面から続行できる", async () => {
-    const { provider, browser, authorization, confirmation } = await openedWithoutAccount();
+  const posted = (browser: Browser, action: string, body: string) =>
+    browser.send(action, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", origin: issuer }, body });
+
+  it.each([
+    ["誤ったパスワードのログイン", "login", "username=alice&password=wrong+password"],
+    ["別のアカウントの正しいパスワードのログイン", "login", new URLSearchParams({ username: "bob", password }).toString()],
+    ["入力の無いログイン", "login", ""],
+    ["入力の無いアカウント登録", "register", ""],
+    ["アカウントの無い選択", "select-account", ""],
+    ["アカウントの無い同意", "consent", ""],
+  ])("id_token_hint があり2つのアカウントでログイン済みなら、%sの後の確認の画面に、発行の対象のアカウントを表示する", async (_label, operation, body) => {
+    const { provider, browser, authorization, right } = await openedWithAnotherLogin();
+    const [alice] = [...provider.state().session.accounts];
+    const before = provider.state();
+    const confirmation = await pageOf(await posted(browser, right.form("login").action.replace(/login$/u, operation), body));
+    expect([confirmation.status, confirmation.title]).toEqual([200, "続行の確認"]);
+    expect(confirmation.body).toContain("<dd>alice</dd>");
+    expect(confirmation.body).not.toContain("bob");
+    expect(confirmation.form("complete").fields).toEqual({ account: alice });
+    expect(equals(provider.state(), before)).toBe(true);
     expect(await usernameOf(provider, await browser.submit(confirmation, "complete"), authorization.verifier)).toBe("alice");
   });
 
-  it("アカウントを表示しない確認の画面を開いている間に対象が1つに決まると、そのアカウントを表示し直す", async () => {
-    const { provider, browser, authorization, confirmation } = await openedWithoutAccount();
-    await loginTwice(provider, browser, "alice");
-    const before = provider.state();
-    const again = await pageOf(await browser.submit(confirmation, "complete"));
-    expect([again.status, again.title]).toEqual([200, "続行の確認"]);
-    expect(again.body).toContain("<dd>alice</dd>");
-    expect(equals(provider.state(), before)).toBe(true);
-    expect(await usernameOf(provider, await browser.submit(again, "complete"), authorization.verifier)).toBe("alice");
-  });
-
-  it("続行で送られたアカウントが、別の値、欠落、空、重複のどれかなら、完了せずに確認の画面を返す", async () => {
-    const { provider, browser, right } = await openedTwice();
-    const confirmation = await pageOf(await browser.submit(right, "login", { username: "alice", password: "wrong password" }));
+  it.each([
+    ["ログイン済みが1つ", () => openedTwice()],
+    ["id_token_hint があり2つのアカウントでログイン済み", openedWithAnotherLogin],
+  ])("%sのとき、続行で送られたアカウントが、別の値、欠落、空、重複のどれかなら、完了せずに確認の画面を返す", async (_label, open) => {
+    const opened = await open();
+    const { provider, browser } = opened;
+    const confirmation = await confirmationAfterFailedLogin(opened);
     const { action } = confirmation.form("complete");
     const [alice, bob] = [...provider.state().session.accounts];
     const before = provider.state();
     for (const body of [`account=${bob}`, "account=unknown", "", "account=", `account=${alice}&account=${alice}`, `account=${alice}&account=${bob}`]) {
-      const init = { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", origin: issuer }, body };
-      const answer = await pageOf(await browser.send(action, init));
+      const answer = await pageOf(await posted(browser, action, body));
       expect([answer.status, answer.title]).toEqual([200, "続行の確認"]);
       expect(answer.form("complete").fields).toEqual({ account: alice });
     }
     expect(equals(provider.state(), before)).toBe(true);
     expect((await browser.submit(confirmation, "complete")).status).toBe(303);
+  });
+
+  it("選択済みのアカウントがあれば、2つのアカウントでログイン済みでも、そのアカウントを表示する", async () => {
+    const provider = createProvider(["alice", "bob"]);
+    const browser = createBrowser(provider);
+    const authorization = createAuthorization();
+    const first = await pageOf(await browser.open(authorization.parameters));
+    const stale = await pageOf(await browser.submit(first, "login", { username: "alice", password }));
+    await browser.submit(await pageOf(await browser.open(createAuthorization().parameters)), "consent");
+    const other = await pageOf(await browser.open(createAuthorization("public", { prompt: "login" }).parameters));
+    await browser.submit(other, "login", { username: "bob", password });
+    const confirmation = await pageOf(await browser.submit(stale, "consent"));
+    expect(confirmation.title).toBe("続行の確認");
+    expect(confirmation.body).toContain("<dd>alice</dd>");
+    expect(confirmation.body).not.toContain("bob");
+    expect(await usernameOf(provider, await browser.submit(confirmation, "complete"), authorization.verifier)).toBe("alice");
+  });
+
+  it("アカウントが1つに決まらない手続きの完了の送信には、アカウントの選択の画面を返し、発行しない", async () => {
+    const provider = createProvider(["alice", "bob"]);
+    const browser = createBrowser(provider);
+    const stale = await pageOf(await browser.open(createAuthorization().parameters));
+    await authorizeWithLogin(browser, createAuthorization(), "alice");
+    await authorizeWithLogin(browser, createAuthorization("public", { prompt: "login" }), "bob");
+    const [alice] = [...provider.state().session.accounts];
+    const before = provider.state();
+    const answer = await pageOf(await posted(browser, stale.form("login").action.replace(/login$/u, "complete"), `account=${alice}`));
+    expect([answer.status, answer.title]).toEqual([200, "アカウントの選択"]);
+    expect(equals(provider.state(), before)).toBe(true);
   });
 
   it.each([["別のアカウントの正しいパスワード", password], ["誤ったパスワード", "wrong password"]])("%s を送ると、認可コードを返さずに確認の画面を返す", async (_label, sent) => {
