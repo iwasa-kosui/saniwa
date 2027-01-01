@@ -456,6 +456,7 @@ export const defineString = <const N extends string>(
     readonly charset: Charset;
     readonly minLength?: number;
     readonly maxLength?: number;
+    readonly notBlank?: true;
     readonly secret?: true;
     readonly constraint: ConstraintSpec;
   },

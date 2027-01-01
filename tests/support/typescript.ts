@@ -233,7 +233,7 @@ export const generatorOf = (m: Module, seed: number): Generator => {
             return choose([...(pools.get(d.name) ?? [`${d.name.toLowerCase()}1`, `${d.name.toLowerCase()}2`])], d.name);
           case "string":
           case "uri":
-            return choose([...(pools.get(d.name) ?? ["a".repeat(d.kind === "string" ? (d.minLength ?? 1) : 1)])], d.name);
+            return choose([...(pools.get(d.name) ?? ["a".repeat(d.kind !== "string" ? 1 : d.notBlank === true ? Math.max(d.minLength ?? 1, 1) : (d.minLength ?? 1))])], d.name);
           case "bytes":
             return new Uint8Array(d.length ?? 3).map(() => below(256));
         }

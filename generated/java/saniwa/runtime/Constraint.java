@@ -72,7 +72,7 @@ public final class Constraint<T> {
   }
 
   public static Rule<String> charset(Charset charset) {
-    return new Rule<>(charset::accepts, "文字集合 " + charset.name().toLowerCase(Locale.ROOT) + " に含まれない文字があります");
+    return new Rule<>(charset::accepts, "文字集合 " + charset.label() + " に含まれない文字があります");
   }
 
   public static Rule<String> minLength(int limit) {
@@ -81,6 +81,15 @@ public final class Constraint<T> {
 
   public static Rule<String> maxLength(int limit) {
     return new Rule<>(text -> text.codePointCount(0, text.length()) <= limit, "長さが上限 " + limit + " を超えています");
+  }
+
+  public static Rule<String> notBlank() {
+    return new Rule<>(text -> !text.codePoints().allMatch(Constraint::isBlank), "空か、空白だけの文字列です");
+  }
+
+  private static boolean isBlank(int c) {
+    return c >= 0x09 && c <= 0x0d || c == 0x20 || c == 0x85 || c == 0xa0 || c == 0x1680 || c >= 0x2000 && c <= 0x200a
+        || c == 0x2028 || c == 0x2029 || c == 0x202f || c == 0x205f || c == 0x3000;
   }
 
   public static Rule<String> absoluteUri() {

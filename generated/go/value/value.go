@@ -305,6 +305,38 @@ func Base64URL(text string) string { return consistsOf("base64url", text, isBase
 // Unreserved は、RFC 3986 の unreserved の文字だけを許す。
 func Unreserved(text string) string { return consistsOf("unreserved", text, isUnreserved) }
 
+func isText(c rune) bool {
+	return 0x20 <= c && c <= 0x7e || 0xa0 <= c && c <= 0x2027 || 0x202f <= c && c <= 0x2065 || 0x206a <= c && c <= 0xd7ff ||
+		0xe000 <= c && c <= 0xfdcf || 0xfdf0 <= c && c <= 0xfffd || 0x10000 <= c && c&0xffff <= 0xfffd
+}
+
+func isMultilineText(c rune) bool { return c == '\n' || isText(c) }
+
+func isBlank(c rune) bool {
+	return '\t' <= c && c <= '\r' || c == ' ' || c == 0x85 || c == 0xa0 || c == 0x1680 || 0x2000 <= c && c <= 0x200a ||
+		c == 0x2028 || c == 0x2029 || c == 0x202f || c == 0x205f || c == 0x3000
+}
+
+func consistsOfRunes(name, text string, allowed func(c rune) bool) string {
+	if !utf8.ValidString(text) || strings.ContainsFunc(text, func(c rune) bool { return !allowed(c) }) {
+		return "文字集合 " + name + " に含まれない文字があります"
+	}
+	return ""
+}
+
+func UnicodeText(text string) string { return consistsOfRunes("text", text, isText) }
+
+func MultilineText(text string) string {
+	return consistsOfRunes("multilineText", text, isMultilineText)
+}
+
+func NotBlank(text string) string {
+	if !strings.ContainsFunc(text, func(c rune) bool { return !isBlank(c) }) {
+		return "空か、空白だけの文字列です"
+	}
+	return ""
+}
+
 // MinLength は、長さの下限を決める。
 func MinLength(limit int) Rule[string] {
 	return func(text string) string {
