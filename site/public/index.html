@@ -21,6 +21,7 @@
         <summary>目次</summary>
         <ol>
           <li><a href="#overview">目的</a></li>
+          <li><a href="#concept">コンセプト</a></li>
           <li><a href="#basics">OpenID Connect の基礎</a></li>
           <li><a href="#scope">標準仕様への対応</a></li>
           <li><a href="#how">仕組み</a></li>
@@ -87,7 +88,58 @@ isUsed.call(code),</code></pre></figure>
         <h2>目的</h2>
         <p>「Google でログイン」のように、自社のアカウントで外部のアプリケーションにログインできるようにするには、OpenID Provider が必要です。OpenID Provider は、ユーザーを認証し、その結果をアプリケーションに伝えるサーバーです。両者のやり取りは、OpenID Connect という標準仕様で定められています。</p>
         <p>既製の認証サービスや認証サーバーを導入すると、アカウントの管理方法や画面は製品の仕様に制約されます。一方、自社で開発すると、10本を超える RFC と関連仕様を正しく実装する必要があります。実装の不備は、不正ログインや情報漏洩に直結します。</p>
-        <p>saniwa は、次の3つの考え方でこの課題を解決します。</p>
+        <p>saniwa は、標準仕様への準拠と、自由な構築を両立することを目指しています。</p>
+      </section>
+
+      <section id="concept">
+        <h2>コンセプト</h2>
+        <p class="concept-lead">ロジックは検証済みの DSL から生成し、標準仕様への準拠を保証する。開発者は、その制約の中で自由に OpenID Provider を構築する。</p>
+        <figure class="concept" aria-labelledby="concept-caption">
+          <div class="concept-board">
+            <div class="concept-part">
+              <p class="concept-band">標準仕様への準拠を保証する部分</p>
+              <div class="concept-source">
+                <div class="concept-node"><p class="concept-name">標準仕様</p><p>RFC と関連仕様</p></div>
+                <div class="concept-node"><p class="concept-name">DSL</p><p>モデル検査とテストで検証</p></div>
+              </div>
+            </div>
+            <div class="concept-part">
+              <p class="concept-band">自由に構築する部分</p>
+              <div class="concept-slots">
+              <div class="concept-slot" data-slot>
+                <p class="concept-name">データの保存</p>
+                <p class="concept-rule">守るべき制約: 状態の取得から保存までを、アトミックに実行する</p>
+                <div class="concept-options" role="group" aria-label="データの保存のプラグイン" hidden>
+                  <button type="button" class="control" data-valid="true">PostgreSQL</button>
+                  <button type="button" class="control" data-valid="true">DynamoDB</button>
+                  <button type="button" class="control" data-valid="false">排他制御のない保存</button>
+                </div>
+              </div>
+              <div class="concept-slot" data-slot>
+                <p class="concept-name">画面</p>
+                <p class="concept-rule">守るべき制約: フォームの送信元を検証する</p>
+                <div class="concept-options" role="group" aria-label="画面のプラグイン" hidden>
+                  <button type="button" class="control" data-valid="true">サーバーサイドレンダリング</button>
+                  <button type="button" class="control" data-valid="true">シングルページアプリケーション</button>
+                  <button type="button" class="control" data-valid="false">CSRF 対策のない画面</button>
+                </div>
+              </div>
+              <div class="concept-slot" data-slot>
+                <p class="concept-name">認証方法</p>
+                <p class="concept-rule">守るべき制約: ユーザーを認証した時刻を渡す</p>
+                <div class="concept-options" role="group" aria-label="認証方法のプラグイン" hidden>
+                  <button type="button" class="control" data-valid="true">パスワード</button>
+                  <button type="button" class="control" data-valid="true">パスキー</button>
+                  <button type="button" class="control" data-valid="false">認証時刻を渡さない処理</button>
+                </div>
+              </div>
+              </div>
+            </div>
+            <div class="concept-core"><p class="node-title">生成されたロジック</p><p>標準仕様の制約を守る</p></div>
+          </div>
+          <p class="concept-result" aria-live="polite" hidden></p>
+          <figcaption id="concept-caption">プラグインの構想を示す図です。プラグインの仕組みは、まだ提供していません。</figcaption>
+        </figure>
         <h3>ロジックは DSL から生成する</h3>
         <p>標準仕様の要件を DSL で定義し、各言語のロジックを生成します。DSL のルールには、根拠となる RFC の該当箇所を紐づけます。実装が漏れている要件は、静的チェックで検出します。1つの DSL から生成するため、言語ごとの実装差異も防止できます。</p>
         <h3>DSL を検証し、実装の準拠を保証する</h3>
