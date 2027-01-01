@@ -4177,6 +4177,41 @@ impl<E: Externs> Rules<E> {
         }
     }
 
+    /// 認可リクエストの記録を消してよいか判定する。組み込むアプリケーションは、記録の読み出し、判定、削除を、同じトランザクションで行う。記録を消した後の操作には、now より前の時刻を渡さない。複数のサーバーの時計がずれる場合、アプリケーションは、現在時刻からずれの最大の幅を引いた時刻を now に渡す。アプリケーションは、消した記録の識別子を、新しい記録に再利用しない。アプリケーションは、リクエストの期限を越えて、開始を呼び直さない。記録を消した後に同じ識別子で開始を呼び直すと、saniwa は新しいリクエストを開始する
+    #[doc(alias = "requestDiscardable")]
+    pub fn request_discardable(&self, req: &AuthRequest, now: Int) -> bool {
+        // session/discard/expired-request: 認可リクエストの記録は、リクエストの状態によらず、期限を過ぎた後だけ消してよい
+        !self.request_fresh(req, now)
+    }
+
+    /// アクセストークンの記録を消してよいか判定する。組み込むアプリケーションは、記録の読み出し、判定、削除を、同じトランザクションで行う。記録を消した後の操作には、now より前の時刻を渡さない。複数のサーバーの時計がずれる場合、アプリケーションは、現在時刻からずれの最大の幅を引いた時刻を now に渡す。アプリケーションは、消した記録の識別子を、新しい記録に再利用しない
+    #[doc(alias = "tokenDiscardable")]
+    pub fn token_discardable(&self, token: &Token, now: Int) -> bool {
+        // session/discard/expired-token: アクセストークンの記録は、失効したかによらず、期限を過ぎた後だけ消してよい
+        !self.token_fresh(token, now)
+    }
+
+    /// 認可コードの記録を消してよいか判定する。token には、使用済みのコードに記録したアクセストークンの識別子に対応する、トークンの記録を渡す。コードが未使用の場合と、対応するトークンの記録が無い場合は、None を渡す。トークンの記録を読み込んでいないだけの場合に、None を渡してはならない。組み込むアプリケーションは、記録の読み出し、判定、削除を、同じトランザクションで行う。記録を消した後の操作には、now より前の時刻を渡さない。複数のサーバーの時計がずれる場合、アプリケーションは、現在時刻からずれの最大の幅を引いた時刻を now に渡す。アプリケーションは、消した記録の識別子を、新しい記録に再利用しない
+    #[doc(alias = "codeDiscardable")]
+    pub fn code_discardable(&self, code: &Code, token: &Option<Token>, now: Int) -> bool {
+        match &code.state {
+            CodeState::Issued => {
+                // session/discard/expired-code: 未使用の認可コードの記録は、コードの期限を過ぎた後だけ消してよい
+                !self.not_expired(code, now)
+            }
+            CodeState::Used(_) => match token {
+                Some(issued) => {
+                    // session/discard/used-code-with-expired-token: 使用済みの認可コードの記録は、コードの期限によらず、発行したアクセストークンが期限を過ぎた後だけ消してよい
+                    self.token_discardable(issued, now)
+                }
+                None => {
+                    // session/discard/used-code-without-token: 使用済みの認可コードの記録は、発行したアクセストークンの記録が無ければ消してよい
+                    true
+                }
+            },
+        }
+    }
+
     /// startRequestAction の後の状態で、ブラウザに返す応答を決める
     #[doc(alias = "startRequestActionResponse")]
     pub fn start_request_action_response(

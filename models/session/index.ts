@@ -8,6 +8,7 @@ import {
   cookieAttacker, cookieAttackerActions, cookieAttackerExposures, cookieAttackerInitialization, cookieAttackerInvariants, cookieAttackerReaches,
 } from "./cookie-attacker.ts";
 import { decisions } from "./decisions.ts";
+import { discardableRecordFns } from "./discardable-records.ts";
 import { documents } from "./documents.ts";
 import { claimConsts } from "./claims.ts";
 import { endpoints, endpointsAllowed, httpConsts, httpPublicFns } from "./http.ts";
@@ -47,8 +48,8 @@ export const sessionModule = defineModule({
   types: [...allTypes, ...browserTypes],
   externs,
   consts: [codeLifetime, accessTokenLifetime, requestLifetime, requestCookieLimit, issuer, idTokenLifetime, registeredClients, loopbackHosts, initialPending, ...parameterConsts, ...claimConsts, ...httpConsts, ...universeConsts, ...browserConsts],
-  fns: [...ruleFns, ...responseFns],
-  publicFns: [registrationFindings, ...httpPublicFns, ...responsePublicFns, browserIdOf, requestBindingOf, tokenIdOf, ...userInfoPublicFns],
+  fns: [...ruleFns, ...responseFns, ...discardableRecordFns],
+  publicFns: [registrationFindings, ...httpPublicFns, ...responsePublicFns, browserIdOf, requestBindingOf, tokenIdOf, ...userInfoPublicFns, ...discardableRecordFns],
   ruleSets: [redirectUriFindings, registrationFindings],
   configRules: [
     configRule(codeLifetime, codeLifetimeAllowed),

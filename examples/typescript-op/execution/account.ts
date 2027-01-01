@@ -12,7 +12,7 @@ export const createAccountOperations = (rules: Rules, store: Store<ProviderState
   logout: (browser: BrowserId, account: AccountId): LogoutActionOutcome["kind"] =>
     store.transact((state) => {
       const outcome = rules.logoutAction(state.session, LogoutActionInput.of({ browser, account }));
-      return { state: outcome.kind === "Applied" ? ProviderState.advance(state, outcome.value) : state, value: outcome.kind };
+      return { state: outcome.kind === "Applied" ? ProviderState.operate(state, outcome.value, browser) : state, value: outcome.kind };
     }),
 });
 

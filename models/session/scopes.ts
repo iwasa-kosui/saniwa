@@ -76,6 +76,9 @@ import {
   requestCookieExpiresWithRequest,
   issuedBeforeRequestExpiry,
   expiredRequestUnavailable,
+  discardedRequestUnobservable,
+  discardedTokenUnobservable,
+  discardedCodeHasNoUsableToken,
   reachPendingExpired,
   reachIssuedExpired,
   reachFailedExpired,
@@ -646,10 +649,10 @@ export const exchangeReplay = defineScope({
     scenarios: [1, 2],
   }),
   actions: [tick, startRequestAction, exchangeAction, presentForeignCodeAction],
-  invariants: [singleExchange, replayRevokesTokens, revokedOnlyByAuthenticated, revokedOnlyByIssuedClient],
+  invariants: [singleExchange, replayRevokesTokens, revokedOnlyByAuthenticated, revokedOnlyByIssuedClient, discardedCodeHasNoUsableToken],
   reaches: [reachExchange, reachPkceExchange, reachReplayRevoked, reachForeignReplayKept],
-  mutants: ["allowCodeReuse", "keepTokensOnReplay", "replayBeforeClientMatch"],
-  excluded: ["認証情報は、各クライアントの正しい値だけを選ぶ。認証の失敗は clientAuthentication で扱う。束縛した値の不一致は exchangeBinding で扱う。コードの発行までの操作は扱わない。攻撃者の redirect_uri と3つ目の code_verifier は選ばない"],
+  mutants: ["allowCodeReuse", "keepTokensOnReplay", "replayBeforeClientMatch", "discardUsedCode"],
+  excluded: ["認証情報は、各クライアントの正しい値だけを選ぶ。認証の失敗は clientAuthentication で扱う。束縛した値の不一致は exchangeBinding で扱う。コードの発行までの操作は扱わない。攻撃者の redirect_uri と3つ目の code_verifier は選ばない。認可コードとアクセストークンの記録を消す操作は、モデルに含めない。記録を消した後の状態遷移は確認していない。認可コードの有効期間は2、アクセストークンの有効期間は1のため、トークンはコードの期限より長く残らない。このため、使用済みのコードの記録をコードの期限だけで消してよいとする誤りは、検出できない。この誤りと、未使用のコードの記録を消してよい時期は、評価器の単体テストで確認する"],
 });
 
 export const invalidRequest = defineScope({
@@ -883,15 +886,15 @@ export const requestExpiry = defineScope({
   actions: [tick, startRequestAction, loginAction, consentAction, completeAction, cancelAction],
   invariants: [
     expiredRequestUnavailable, issuedBeforeRequestExpiry, requestCookieExpiresWithRequest, requestCookieMatchesRequest, loginCookieMatchesSession,
-    authorizationResponseBound, operationProgresses, foreignResponseFixed,
+    authorizationResponseBound, operationProgresses, foreignResponseFixed, discardedRequestUnobservable,
   ],
   reaches: [reachPendingExpired, reachIssuedExpired, reachFailedExpired, reachSignedInIssuance],
   mutants: [
     "operateExpiredRequest", "cancelExpiredRequest", "completeExpiredRequest", "issueAfterRequestExpiry", "showExpiredRequest", "returnExpiredRequestCookie",
-    "returnExpiredLoginCookie", "fullRequestCookieLifetime",
+    "returnExpiredLoginCookie", "fullRequestCookieLifetime", "discardFreshRequest",
   ],
   excluded: [
-    "リクエスト、アカウント、クライアントは1個、リクエストの有効期間は4、時刻は 0 から 4 までとする。このため、期限を過ぎるのは、時刻 0 に開始したリクエストだけで、期限の時刻ちょうどだけを探索する。期限より後の時刻は、評価器の単体テストで確認する。アカウントの選択と新規登録は、期限を過ぎたリクエストが拒否することだけを確認する。max_age、id_token_hint、prompt=none は選ばない。期限の異なる複数のリクエストは、評価器の単体テストで確認する。ブラウザが Max-Age を過ぎた Cookie を送らなくなることは、モデルに含めない。コードの交換と、リクエストの記録の削除は扱わない。利用者のブラウザは1個を想定し、ログインで値を替えるため、ブラウザの識別子は3個を選ぶ。使った値は移し先にしないため、1回の実行で探索するログインは2回までである",
+    "リクエスト、アカウント、クライアントは1個、リクエストの有効期間は4、時刻は 0 から 4 までとする。このため、期限を過ぎるのは、時刻 0 に開始したリクエストだけで、期限の時刻ちょうどだけを探索する。期限より後の時刻は、評価器の単体テストで確認する。アカウントの選択と新規登録は、期限を過ぎたリクエストが拒否することだけを確認する。max_age、id_token_hint、prompt=none は選ばない。期限の異なる複数のリクエストは、評価器の単体テストで確認する。ブラウザが Max-Age を過ぎた Cookie を送らなくなることは、モデルに含めない。コードの交換は扱わない。リクエストの記録を消す操作は、モデルに含めない。消してよいと判定した記録がある場合と無い場合の応答を、到達した状態ごとに比べる。記録を消した後の状態遷移は確認していない。利用者のブラウザは1個を想定し、ログインで値を替えるため、ブラウザの識別子は3個を選ぶ。使った値は移し先にしないため、1回の実行で探索するログインは2回までである",
   ],
 });
 
@@ -958,11 +961,11 @@ export const accessTokenUse = defineScope({
     scenarios: [1],
   }),
   actions: [tick, startRequestAction, consentAction, completeAction, exchangeAction, leakTokenAction],
-  invariants: [disclosureLimited, bearerRequestChecked, tokenEndpointResponses, consentRequired],
+  invariants: [disclosureLimited, bearerRequestChecked, tokenEndpointResponses, consentRequired, discardedTokenUnobservable, discardedCodeHasNoUsableToken],
   reaches: [reachUserInfoClaims, reachTokenExpired, reachStolenToken],
-  mutants: ["ignoreTokenExpiry", "ignoreTokenRevocation", "releaseAllClaims", "neverExpiringToken", "grantUnrequestedScopes", "acceptQueryToken", "wrongExpiresIn"],
+  mutants: ["ignoreTokenExpiry", "ignoreTokenRevocation", "releaseAllClaims", "neverExpiringToken", "grantUnrequestedScopes", "acceptQueryToken", "wrongExpiresIn", "discardFreshToken", "discardUsedCode"],
   excluded: [
-    "アカウント、ブラウザ、クライアント、リクエストは1個とする。アクセストークンの有効期間は1、時刻は 0 から 2 までとする。クレームの値と、アカウントの削除は確認していない。HTTP の層は未実装で、DSL から設計し直す",
+    "アカウント、ブラウザ、クライアント、リクエストは1個とする。アクセストークンの有効期間は1、時刻は 0 から 2 までとする。クレームの値と、アカウントの削除は確認していない。認可コードとアクセストークンの記録を消す操作は、モデルに含めない。記録を消した後の状態遷移は確認していない。認可コードの有効期間は2、アクセストークンの有効期間は1のため、トークンはコードの期限より長く残らない。このため、使用済みのコードの記録をコードの期限だけで消してよいとする誤りは、検出できない。この誤りと、未使用のコードの記録を消してよい時期は、評価器の単体テストで確認する。HTTP の層は未実装で、DSL から設計し直す",
   ],
 });
 

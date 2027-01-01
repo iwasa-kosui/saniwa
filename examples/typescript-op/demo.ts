@@ -9,6 +9,7 @@ import { createClientApp } from "./client-app/handler.ts";
 import type { Send } from "./client-app/provider.ts";
 import { ClientName, createProviderConfig } from "./config.ts";
 import { ProviderState } from "./execution/state.ts";
+import { createSweep } from "./execution/sweep.ts";
 import { createHandler } from "./handler.ts";
 import { Account, AccountDirectory, Password, Username } from "./host/accounts.ts";
 import type { Clock } from "./host/clock.ts";
@@ -31,6 +32,7 @@ export type DemoDependencies = {
 export type Demo = {
   readonly provider: Handler;
   readonly client: Handler;
+  readonly sweep: () => void;
   readonly user: { readonly username: Username; readonly password: Password };
 };
 
@@ -53,13 +55,9 @@ export const createDemo = async ({ issuer, clientOrigin, clock, random, reportEr
   });
 
   const initial = ProviderState.initial(OpSettings.of({ pkce: PkceRequirement.AllClients }), directory.value, int(clock()));
-  const provider = createHandler({
-    config: createProviderConfig(issuer, [{ id, name: ClientName.from("デモ用クライアント"), registration }]),
-    store: createMemoryStore(initial, (state) => ProviderState.at(state, clock())),
-    signingKey: await generateSigningKey(),
-    random,
-    reportError,
-  });
+  const config = createProviderConfig(issuer, [{ id, name: ClientName.from("デモ用クライアント"), registration }]);
+  const store = createMemoryStore(initial, (state) => ProviderState.at(state, clock()));
+  const provider = createHandler({ config, store, signingKey: await generateSigningKey(), random, reportError });
   const client = createClientApp({ settings: { issuer, id, secret, redirectUri }, send: connect(provider), clock, random, reportError });
-  return { provider, client, user };
+  return { provider, client, sweep: createSweep(config, store), user };
 };

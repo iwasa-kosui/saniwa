@@ -1,6 +1,6 @@
 module session {
   // 検査範囲 accessTokenUse: アクセストークンの期限と失効と、UserInfo が返すクレーム。求める scope と同意、時刻の経過、コードの再提示による失効、攻撃者によるアクセストークンの入手を組み合わせる
-  // 対象: 不変条件 bearerRequestChecked、tokenEndpointResponses、consentRequired。到達確認 reachUserInfoClaims、reachTokenExpired
+  // 対象: 不変条件 bearerRequestChecked、tokenEndpointResponses、consentRequired、discardedTokenUnobservable、discardedCodeHasNoUsableToken。到達確認 reachUserInfoClaims、reachTokenExpired
   // 影響錐の縮約で除いた状態変数: events、cancellations、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies
   type AccountId = str
   type BrowserId = str
@@ -31,7 +31,7 @@ module session {
   type AuthRequest = { binding: RequestBindingId, client: ClientId, redirectUri: RedirectUri, scopes: Set[ScopeToken], prompts: Set[Prompt], maxAge: Option_Duration, idTokenHint: Option_AccountId, codeChallenge: Option_CodeChallenge, expiresAt: int, state: RequestState }
   type StartParams = { browser: BrowserId, client: ClientId, redirectUri: RedirectUri, prompt: PromptParam, maxAge: Option_Duration, idTokenHint: Option_AccountId, codeChallenge: Option_CodeChallenge, challengeMethod: ChallengeMethodParam, responseType: ResponseTypeParam, scope: ScopeParam, requestObject: RequestObjectUse, malformed: bool }
   type Code = { account: AccountId, client: ClientId, redirectUri: RedirectUri, codeChallenge: Option_CodeChallenge, scopes: Set[ScopeToken], expiresAt: int, state: CodeState }
-  type Token = { scopes: Set[ScopeToken], expiresAt: int, state: TokenState }
+  type Token = { code: CodeId, account: AccountId, scopes: Set[ScopeToken], expiresAt: int, state: TokenState }
   type Context = { accounts: Set[AccountId], session: (AccountId -> int), consents: Set[Consent] }
   type Advance = { context: Context, request: AuthRequest }
   type Started = { request: AuthRequest, code: Option_Code }
@@ -73,7 +73,7 @@ module session {
   type BearerError = | BearerError_Unauthenticated | BearerError_InvalidRequest | BearerError_InvalidToken
   type PresentedToken = | PresentedToken_NoToken | PresentedToken_UnreadableToken | PresentedToken_ReadableToken(AccessToken)
   type BearerParams = { malformed: bool, token: PresentedToken }
-  type UserInfo = { claims: Set[ClaimName] }
+  type UserInfo = { status: int, subject: AccountId, claims: Set[ClaimName], cacheControl: HeaderValue }
   type BearerErrorResponse = { status: int, challenge: HeaderValue, cacheControl: HeaderValue }
   type Option_AccountId = | Option_AccountId_Some(AccountId) | Option_AccountId_None
   type Option_ApplicationType = | Option_ApplicationType_Some(ApplicationType) | Option_ApplicationType_None
@@ -732,7 +732,7 @@ module session {
   //   出典: saniwa/exchange/authenticate-before-code 設計判断
   // 制約 session/exchange/issued-client-before-replay: 使用済みかを調べる前に、コードの発行先のクライアントかを確認し、異なれば invalid_grant を返してコードもトークンも変えない
   //   出典: saniwa/exchange/issued-client-before-replay 設計判断
-  pure def exchangeCode(code: Code, input: ExchangeInput, now: int, tokenId: TokenId, codeId: CodeId): Result_Granted_ExchangeError = if (clientAuthenticated(input.client, input.credentials)) if (clientMatches(code, input.client)) if (replayDetected(code)) Result_Granted_ExchangeError_Err(ExchangeError_CodeReplayed) else if (((redirectMatches(code, input.redirectUri) and verifierMatches(code, input.verifier)) and notExpired(code, now))) Result_Granted_ExchangeError_Ok({ code: code.with("state", CodeState_Used(tokenId)), token: { scopes: code.scopes, expiresAt: (now + accessTokenLifetime), state: TokenState_Active } }) else Result_Granted_ExchangeError_Err(ExchangeError_InvalidGrant) else Result_Granted_ExchangeError_Err(ExchangeError_InvalidGrant) else Result_Granted_ExchangeError_Err(ExchangeError_InvalidClient)
+  pure def exchangeCode(code: Code, input: ExchangeInput, now: int, tokenId: TokenId, codeId: CodeId): Result_Granted_ExchangeError = if (clientAuthenticated(input.client, input.credentials)) if (clientMatches(code, input.client)) if (replayDetected(code)) Result_Granted_ExchangeError_Err(ExchangeError_CodeReplayed) else if (((redirectMatches(code, input.redirectUri) and verifierMatches(code, input.verifier)) and notExpired(code, now))) Result_Granted_ExchangeError_Ok({ code: code.with("state", CodeState_Used(tokenId)), token: { code: codeId, account: code.account, scopes: code.scopes, expiresAt: (now + accessTokenLifetime), state: TokenState_Active } }) else Result_Granted_ExchangeError_Err(ExchangeError_InvalidGrant) else Result_Granted_ExchangeError_Err(ExchangeError_InvalidGrant) else Result_Granted_ExchangeError_Err(ExchangeError_InvalidClient)
   
   // コードから発行したトークンを失効させる
   // 制約 session/code/no-token-before-use: 使用済みでないコードから発行したトークンは無い
@@ -831,7 +831,7 @@ module session {
   // 制約 session/user-info/unknown-token: 発行していないアクセストークンは、使えないトークンと同じ invalid_token とする
   //   出典: rfc6750/error/invalid-token RFC 6750 3.1 (SHOULD)
   pure def userInfo(found: Option_Token, now: int): Result_UserInfo_BearerError = match found {
-    | Option_Token_Some(token) => if ((tokenActive(token) and tokenFresh(token, now))) Result_UserInfo_BearerError_Ok({ claims: releasedClaims(token.scopes) }) else Result_UserInfo_BearerError_Err(BearerError_InvalidToken)
+    | Option_Token_Some(token) => if ((tokenActive(token) and tokenFresh(token, now))) Result_UserInfo_BearerError_Ok({ status: successStatus, subject: token.account, claims: releasedClaims(token.scopes), cacheControl: noStore }) else Result_UserInfo_BearerError_Err(BearerError_InvalidToken)
     | Option_Token_None => Result_UserInfo_BearerError_Err(BearerError_InvalidToken)
   }
   
@@ -848,6 +848,26 @@ module session {
     | BearerError_Unauthenticated => { status: unauthorizedStatus, challenge: "header_bearer_realm", cacheControl: noStore }
     | BearerError_InvalidRequest => { status: badRequestStatus, challenge: "header_bearer_invalid_request", cacheControl: noStore }
     | BearerError_InvalidToken => { status: unauthorizedStatus, challenge: "header_bearer_invalid_token", cacheControl: noStore }
+  }
+  
+  // アクセストークンの記録を消してよいか判定する。組み込むアプリケーションは、記録の読み出し、判定、削除を、同じトランザクションで行う。記録を消した後の操作には、now より前の時刻を渡さない。複数のサーバーの時計がずれる場合、アプリケーションは、現在時刻からずれの最大の幅を引いた時刻を now に渡す。アプリケーションは、消した記録の識別子を、新しい記録に再利用しない
+  // 制約 session/discard/expired-token: アクセストークンの記録は、失効したかによらず、期限を過ぎた後だけ消してよい
+  //   出典: saniwa/storage/discardable-records 設計判断
+  pure def tokenDiscardable(token: Token, now: int): bool = not(tokenFresh(token, now))
+  
+  // 認可コードの記録を消してよいか判定する。token には、使用済みのコードに記録したアクセストークンの識別子に対応する、トークンの記録を渡す。コードが未使用の場合と、対応するトークンの記録が無い場合は、None を渡す。トークンの記録を読み込んでいないだけの場合に、None を渡してはならない。組み込むアプリケーションは、記録の読み出し、判定、削除を、同じトランザクションで行う。記録を消した後の操作には、now より前の時刻を渡さない。複数のサーバーの時計がずれる場合、アプリケーションは、現在時刻からずれの最大の幅を引いた時刻を now に渡す。アプリケーションは、消した記録の識別子を、新しい記録に再利用しない
+  // 制約 session/discard/expired-code: 未使用の認可コードの記録は、コードの期限を過ぎた後だけ消してよい
+  //   出典: saniwa/storage/discardable-records 設計判断
+  // 制約 session/discard/used-code-without-token: 使用済みの認可コードの記録は、発行したアクセストークンの記録が無ければ消してよい
+  //   出典: saniwa/storage/used-code 設計判断
+  // 制約 session/discard/used-code-with-expired-token: 使用済みの認可コードの記録は、コードの期限によらず、発行したアクセストークンが期限を過ぎた後だけ消してよい
+  //   出典: saniwa/storage/used-code 設計判断
+  pure def codeDiscardable(code: Code, token: Option_Token, now: int): bool = match code.state {
+    | CodeState_Issued => not(notExpired(code, now))
+    | CodeState_Used(_) => match token {
+        | Option_Token_Some(issued) => tokenDiscardable(issued, now)
+        | Option_Token_None => true
+      }
   }
   
   var accounts: Set[AccountId]
@@ -1117,6 +1137,17 @@ module session {
   //   出典: saniwa/consent/required-without-record 設計判断
   val consentRequired = issuances.forall(issuance => requests.get(issuance.request).scopes.forall(scope => consents.contains({ account: issuance.account, client: requests.get(issuance.request).client, scope: scope })))
   
+  // 制約 session/invariant/discarded-token-unobservable: 消してよいと判定したアクセストークンの記録は、消しても UserInfo の結果が変わらない
+  //   出典: saniwa/storage/discardable-records 設計判断
+  val discardedTokenUnobservable = tokens.keys().forall(tokenId => (tokenDiscardable(tokens.get(tokenId), clock) implies (userInfo(Option_Token_Some(tokens.get(tokenId)), clock) == userInfo(Option_Token_None, clock))))
+  
+  // 制約 session/invariant/discarded-code-has-no-usable-token: 消してよいと判定した認可コードから発行した、有効なアクセストークンは無い。このコードの再提示で失効させる必要のあるトークンは、残っていない
+  //   出典: saniwa/storage/used-code 設計判断
+  val discardedCodeHasNoUsableToken = codes.keys().forall(codeId => (codeDiscardable(codes.get(codeId), match codes.get(codeId).state {
+    | CodeState_Issued => Option_Token_None
+    | CodeState_Used(recordedToken) => if (tokens.keys().contains(recordedToken)) Option_Token_Some(tokens.get(recordedToken)) else Option_Token_None
+  }, clock) implies tokens.keys().forall(tokenId => ((tokens.get(tokenId).code == codeId) implies ((tokens.get(tokenId).state == TokenState_Revoked) or (clock >= tokens.get(tokenId).expiresAt))))))
+  
   // 制約 session/invariant/token-endpoint-responses: コードを交換できなければ、認証の失敗は HTTP 401 と invalid_client と Basic の WWW-Authenticate で、ほかは HTTP 400 と invalid_grant で返す。成功した応答は、アクセストークンの有効期間と、与えた scope を示す。どの応答もキャッシュさせない
   //   出典: rfc6749/token-error/invalid-client-401-must RFC 6749 5.2 (MUST)
   //   出典: rfc6749/token-error/invalid-client-401-may RFC 6749 5.2 (MAY)
@@ -1166,6 +1197,8 @@ module session {
   
   val allInvariants = and {
     consentRequired,
+    discardedTokenUnobservable,
+    discardedCodeHasNoUsableToken,
     tokenEndpointResponses,
     bearerRequestChecked,
   }

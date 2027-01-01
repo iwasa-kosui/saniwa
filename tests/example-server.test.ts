@@ -1,3 +1,4 @@
+import { execFile } from "node:child_process";
 import { EventEmitter, once } from "node:events";
 import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { request as httpsRequest } from "node:https";
@@ -7,9 +8,13 @@ import { networkInterfaces, tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout } from "node:timers/promises";
 import { connect } from "node:tls";
+import { pathToFileURL } from "node:url";
+import { promisify } from "node:util";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { systemClock } from "../examples/typescript-op/host/clock.ts";
 import { systemRandom } from "../examples/typescript-op/host/random.ts";
+import { systemRepeat } from "../examples/typescript-op/host/timer.ts";
+import type { Repeat } from "../examples/typescript-op/host/timer.ts";
 import type { Handler } from "../examples/typescript-op/http/dispatch.ts";
 import { createCertificate } from "../examples/typescript-op/server/certificate.ts";
 import type { Certificate } from "../examples/typescript-op/server/certificate.ts";
@@ -20,6 +25,7 @@ import { clientAddresses, clientOrigin, Port, providerOrigin, readPorts } from "
 import type { Ports } from "../examples/typescript-op/server/settings.ts";
 import { startServers } from "../examples/typescript-op/server/start.ts";
 import type { Running } from "../examples/typescript-op/server/start.ts";
+import { int } from "../generated/typescript/runtime.ts";
 import { createVisitor, logIn } from "./support/example-demo.ts";
 import { callback, createProvider, credentials, issuer } from "./support/example-op.ts";
 
@@ -95,7 +101,7 @@ const freePort = async (): Promise<Port> => {
 const freePorts = async (): Promise<Ports> => ({ provider: await freePort(), client: await freePort() });
 
 const attempt = (ports: Ports, reportError: (error: unknown) => void = () => undefined) =>
-  startServers({ ports, certificate, clock: systemClock, random: systemRandom, reportError });
+  startServers({ ports, certificate, clock: systemClock, random: systemRandom, repeat: systemRepeat, reportError });
 
 const starting = async (ports: Ports, use: (running: Running, errors: readonly unknown[], ports: Ports) => Promise<void>): Promise<void> => {
   const errors: unknown[] = [];
@@ -316,6 +322,72 @@ describe("TLS での待ち受け", () => {
       });
     } finally {
       spy.mockRestore();
+    }
+  });
+
+  it("10秒ごとに期限切れの記録を削除し、削除の失敗を通知し、待ち受けと一緒に停止する", async () => {
+    const repeated: { readonly run: () => void; readonly interval: number }[] = [];
+    let stopped = 0;
+    const repeat: Repeat = (run, interval) => {
+      repeated.push({ run, interval });
+      return () => { stopped += 1; };
+    };
+    const errors: unknown[] = [];
+    let clock = systemClock;
+    const started = await startServers({
+      ports: await freePorts(), certificate, clock: () => clock(), random: systemRandom, repeat, reportError: (error) => errors.push(error),
+    });
+    if (started.kind === "Err") throw new Error(started.value.map(({ kind }) => kind).join());
+    try {
+      expect(repeated.map(({ interval }) => interval)).toEqual([10]);
+      repeated[0]?.run();
+      expect(errors).toEqual([]);
+      const broken = new Error("clock");
+      clock = () => { throw broken; };
+      repeated[0]?.run();
+      expect(errors).toEqual([broken]);
+      expect(stopped).toBe(0);
+    } finally {
+      await started.value.close();
+    }
+    expect(stopped).toBe(1);
+  });
+
+  it("待ち受けに失敗したときは、定期的な削除を始めない", async () => {
+    const ports = await freePorts();
+    const occupying = createServer().listen(ports.provider, "127.0.0.1");
+    await once(occupying, "listening");
+    const repeat = vi.fn<Repeat>(() => () => undefined);
+    try {
+      const started = await startServers({ ports, certificate, clock: systemClock, random: systemRandom, repeat, reportError: () => undefined });
+      expect([started.kind, repeat.mock.calls.length]).toEqual(["Err", 0]);
+    } finally {
+      occupying.close();
+      await once(occupying, "close");
+    }
+  });
+
+  it("定期実行は、プロセスの終了を妨げない", async () => {
+    const timer = pathToFileURL(join(import.meta.dirname, "../examples/typescript-op/host/timer.ts")).href;
+    const program = `import { systemRepeat } from ${JSON.stringify(timer)}; systemRepeat(() => undefined, 3600);`;
+    const exited = await promisify(execFile)(process.execPath, ["--input-type=module", "-e", program], { timeout: 20_000 });
+    expect(exited.stdout).toBe("");
+  });
+
+  it("定期実行は、止めるまで指定した秒数ごとに処理を呼び出す", () => {
+    vi.useFakeTimers();
+    try {
+      const run = vi.fn();
+      const stop = systemRepeat(run, int(10));
+      vi.advanceTimersByTime(9_999);
+      expect(run).toHaveBeenCalledTimes(0);
+      vi.advanceTimersByTime(10_001);
+      expect(run).toHaveBeenCalledTimes(2);
+      stop();
+      vi.advanceTimersByTime(60_000);
+      expect(run).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
     }
   });
 

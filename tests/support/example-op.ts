@@ -3,6 +3,7 @@ import { ClientName, createProviderConfig } from "../../examples/typescript-op/c
 import type { RegisteredClient } from "../../examples/typescript-op/config.ts";
 import { createBrowserOperations } from "../../examples/typescript-op/execution/browser.ts";
 import { ProviderState } from "../../examples/typescript-op/execution/state.ts";
+import { createSweep } from "../../examples/typescript-op/execution/sweep.ts";
 import { createHandler } from "../../examples/typescript-op/handler.ts";
 import { Account, AccountDirectory, Password, Username } from "../../examples/typescript-op/host/accounts.ts";
 import { generateSigningKey } from "../../examples/typescript-op/host/keys.ts";
@@ -56,7 +57,14 @@ export const createProvider = (usernames: readonly string[] = [], pkce: PkceRequ
     (state) => ProviderState.at(state, int(now)),
   );
   const handler = createHandler({ config, store, signingKey, random: systemRandom, reportError: (error) => errors.push(error) });
-  return { handler, errors, store, state: () => store.read((state) => state), advance: (seconds: number) => { now += seconds; } };
+  return {
+    handler,
+    errors,
+    store,
+    state: () => store.read((state) => state),
+    advance: (seconds: number) => { now += seconds; },
+    sweep: (limit?: number) => createSweep(config, store, limit)(),
+  };
 };
 
 export type Provider = ReturnType<typeof createProvider>;
