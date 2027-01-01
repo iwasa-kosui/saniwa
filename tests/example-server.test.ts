@@ -1,5 +1,5 @@
 import { EventEmitter, once } from "node:events";
-import { mkdtemp, rm, stat } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { request as httpsRequest } from "node:https";
 import type { IncomingMessage } from "node:http";
 import { connect as connectTcp, createServer, Server } from "node:net";
@@ -210,12 +210,22 @@ describe("node:http との変換", () => {
 });
 
 describe("TLS の証明書", () => {
-  it("秘密鍵を所有者だけが読める権限で保存し、作り直しても権限を保つ", async () => {
-    expect((await createCertificate(directory)).kind).toBe("Ok");
-    expect((await stat(join(directory, "tls.key"))).mode & 0o777).toBe(0o600);
-    expect((await stat(directory)).mode & 0o777).toBe(0o700);
-    const created = await createCertificate(directory);
-    if (created.kind === "Ok") certificate = created.value;
+  it("秘密鍵を所有者だけが読める権限で保存し、作成の後に削除する", async () => {
+    const parent = join(directory, "recorded");
+    const recorder = join(directory, "record-openssl");
+    const modes = join(directory, "modes");
+    await writeFile(recorder, `#!/bin/sh\nfor path in "$@"; do case "$path" in *tls.key) ls -ld "$path" "$(dirname "$path")" | cut -c1-10 > "${modes}";; esac; done\nexec openssl "$@"\n`, { mode: 0o700 });
+    expect((await createCertificate(parent, recorder)).kind).toBe("Ok");
+    expect((await readFile(modes, "utf8")).trim().split("\n")).toEqual(["drwx------", "-rw-------"]);
+    expect(await readdir(parent)).toEqual([]);
+  });
+
+  it("同じ場所で同時に作成しても、それぞれの証明書を返す", async () => {
+    const parent = join(directory, "parallel");
+    const created = await Promise.all([1, 2, 3].map(() => createCertificate(parent)));
+    expect(created.map(({ kind }) => kind)).toEqual(["Ok", "Ok", "Ok"]);
+    expect(new Set(created.map((each) => (each.kind === "Ok" ? each.value.cert : ""))).size).toBe(3);
+    expect(await readdir(parent)).toEqual([]);
   });
 
   it("openssl が無い場合と、openssl が失敗した場合を区別する", async () => {
@@ -307,6 +317,20 @@ describe("TLS での待ち受け", () => {
     } finally {
       spy.mockRestore();
     }
+  });
+
+  it("TLS の接続を終えていない通信があっても、待ち受けをすぐに終了する", async () => {
+    const listening = await listen({
+      certificate, addresses: clientAddresses, port: 0, originOf: clientOrigin, handler: async () => new Response(null), reportError: () => undefined,
+    });
+    if (listening.kind === "Err") throw new Error(listening.value.kind);
+    const socket = connectTcp(listening.value.port, "127.0.0.1");
+    socket.on("error", () => undefined);
+    await once(socket, "connect");
+    await setTimeout(50);
+    const closed = await Promise.race([listening.value.close().then(() => "closed"), setTimeout(2000, "waiting")]);
+    socket.destroy();
+    expect(closed).toBe("closed");
   });
 
   it("登録していない証明書のサーバーへの通信を拒否する", async () => {
