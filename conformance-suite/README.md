@@ -219,28 +219,14 @@ Expectation.of(ModuleName.from("<モジュール名>"), "<結果>", Reason.from(
 
 ### 既知の警告
 
-現在の参考実装では、次の8件のモジュールが `WARNING` になります。
+現在の参考実装では、`oidcc-claims-essential` の1件が `WARNING` になります。
 そのため、Basic OP の全件の実行は成功になりません。
 
-UserInfo に標準のクレームが不足するモジュールは、次の6件です。
+このモジュールは、`claims` パラメータで `name` を必須のクレームとして要求します。
+参考実装は `claims` パラメータに対応していないため、UserInfo は `name` を返しません。
 
-- `oidcc-scope-profile`
-- `oidcc-scope-email`
-- `oidcc-scope-address`
-- `oidcc-scope-phone`
-- `oidcc-scope-all`
-- `oidcc-alternate-happy-flow`
-
-UserInfo に `name` が無いモジュールは、次の1件です。
-
-- `oidcc-claims-essential`
-
-ID Token に `acr` が無いモジュールは、次の1件です。
-
-- `oidcc-ensure-request-with-acr-values-succeeds`
-
-この8件の警告は、参考実装で修正する対象です。
-利用者は、この8件を `expectations.ts` の一覧に加えないでください。
+この警告は、参考実装で修正する対象です。
+利用者は、このモジュールを `expectations.ts` の一覧に加えないでください。
 
 ## 記録と削除
 
