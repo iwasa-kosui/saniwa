@@ -95,13 +95,27 @@ priv fn is_blank(u: u32) -> bool {
         u == 0x20 ||
         u == 0x85 ||
         u == 0xA0 ||
+        u == 0xAD ||
+        u == 0x34F ||
+        u == 0x61C ||
+        (u >= 0x115F && u <= 0x1160) ||
         u == 0x1680 ||
-        (u >= 0x2000 && u <= 0x200A) ||
-        u == 0x2028 ||
-        u == 0x2029 ||
-        u == 0x202F ||
-        u == 0x205F ||
-        u == 0x3000
+        (u >= 0x17B4 && u <= 0x17B5) ||
+        (u >= 0x180B && u <= 0x180F) ||
+        (u >= 0x2000 && u <= 0x200F) ||
+        (u >= 0x2028 && u <= 0x202F) ||
+        (u >= 0x205F && u <= 0x206F) ||
+        u == 0x2800 ||
+        u == 0x3000 ||
+        u == 0x3164 ||
+        (u >= 0xFE00 && u <= 0xFE0F) ||
+        u == 0xFEFF ||
+        u == 0xFFA0 ||
+        (u >= 0xFFF0 && u <= 0xFFF8) ||
+        (u >= 0x13441 && u <= 0x13442) ||
+        (u >= 0x1BCA0 && u <= 0x1BCA3) ||
+        (u >= 0x1D173 && u <= 0x1D17A) ||
+        (u >= 0xE0000 && u <= 0xE0FFF)
 }
 
 priv fn Charset.allows(c: Charset, u: u32) -> bool {
@@ -152,7 +166,7 @@ pub fn check_non_blank_string(
             return .Ok(())
         }
     }
-    .Err(ParseError.new(type_name, "空か、空白だけの文字列です"))
+    .Err(ParseError.new(type_name, "空か、空白や表示されない文字だけの文字列です"))
 }
 
 priv fn number_of(text: str, from: u64, to: u64) -> Option<u64> {

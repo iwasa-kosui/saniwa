@@ -713,7 +713,7 @@ const formatDescriptions: Readonly<Record<Format, string>> = {
 const describeConstraint = (d: TypeDecl): string => {
   switch (d.kind) {
     case "string":
-      return `文字列型 (文字集合 ${charsetDescriptions[d.charset]}${d.minLength === undefined ? "" : `、長さ ${d.minLength} 以上`}${d.maxLength === undefined ? "" : `、長さ ${d.maxLength} 以下`}${d.notBlank === true ? "、空と空白だけの値は不可" : ""}${d.format === undefined ? "" : `、書式 ${formatDescriptions[d.format]}`}${describeOrigins(d)})`;
+      return `文字列型 (文字集合 ${charsetDescriptions[d.charset]}${d.minLength === undefined ? "" : `、長さ ${d.minLength} 以上`}${d.maxLength === undefined ? "" : `、長さ ${d.maxLength} 以下`}${d.notBlank === true ? "、空と、空白や表示されない文字だけの値は不可" : ""}${d.format === undefined ? "" : `、書式 ${formatDescriptions[d.format]}`}${describeOrigins(d)})`;
     case "uri":
       return `URI 型 (${d.schemes === undefined ? "スキームの制限なし" : `スキーム ${d.schemes.join("、")}`}${describeOrigins(d)})`;
     case "bytes":

@@ -574,7 +574,7 @@ describe("文字集合 text と multilineText、空白だけの値の指定", ()
     expect(describeConstraintViolation(short, "\t\t\t\t\t")).toBe("文字集合 text に含まれない文字があります");
     expect(describeConstraintViolation(short, "     ")).toBe("長さが上限 4 を超えています");
     expect(describeConstraintViolation(short, "")).toBe("長さが下限 1 未満です");
-    expect(describeConstraintViolation(short, " ")).toBe("空か、空白だけの文字列です");
+    expect(describeConstraintViolation(short, " ")).toBe("空か、空白や表示されない文字だけの文字列です");
   });
 
   const errorsAt = (location: string, added: TypeDecl) => {
@@ -606,7 +606,7 @@ describe("文字集合 text と multilineText、空白だけの値の指定", ()
   it("リテラルを、文字集合と空白の指定で検査する", () => {
     expect(literalErrors("ShortText", "山田")).toEqual([]);
     expect(literalErrors("FreeMultilineText", "a\nb")).toEqual([]);
-    expect(literalErrors("ShortText", "\u3000")).toEqual([["invalidLiteral", expect.stringContaining("空か、空白だけの文字列です")]]);
+    expect(literalErrors("ShortText", "\u3000")).toEqual([["invalidLiteral", expect.stringContaining("空か、空白や表示されない文字だけの文字列です")]]);
     expect(literalErrors("FreeText", "a\nb")).toEqual([["invalidLiteral", expect.stringContaining("文字集合 text に含まれない文字があります")]]);
   });
 });
@@ -627,7 +627,7 @@ describe("名前つきの書式", () => {
     const full = declOf("FullBirthDate");
     expect(describeConstraintViolation(full, "\n")).toBe("文字集合 ascii に含まれない文字があります");
     expect(describeConstraintViolation(full, "    ")).toBe("長さが下限 10 未満です");
-    expect(describeConstraintViolation(full, "          ")).toBe("空か、空白だけの文字列です");
+    expect(describeConstraintViolation(full, "          ")).toBe("空か、空白や表示されない文字だけの文字列です");
     expect(describeConstraintViolation(full, "2023-02-29")).toBe("書式 birthdate に合いません");
     expect(describeConstraintViolation(declOf("PhoneNumber"), "12025550123")).toBe("書式 e164 に合いません");
   });
