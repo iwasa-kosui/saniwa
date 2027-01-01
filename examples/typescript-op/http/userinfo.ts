@@ -1,5 +1,6 @@
-import { AccessToken, BearerParams, ClaimName, PresentedToken } from "../../../generated/typescript/session.ts";
-import type { ClientOperations, Inquired } from "../execution/client.ts";
+import { AccessToken, BearerParams, PresentedToken } from "../../../generated/typescript/session.ts";
+import type { ClaimValue } from "../../../generated/typescript/session.ts";
+import type { ClientOperations } from "../execution/client.ts";
 import { orElse } from "../option.ts";
 import { readAuthorizationHeader } from "./authorization-header.ts";
 import type { AuthorizationHeader } from "./authorization-header.ts";
@@ -26,9 +27,23 @@ const readBearerParams = ({ headers, query, form }: Incoming): BearerParams => {
   });
 };
 
-const claimsOf = ({ userInfo, account }: Inquired): Readonly<Record<string, string>> => {
-  const values = [[ClaimName.from("preferred_username"), account.username]] as const;
-  return Object.fromEntries(values.filter(([name]) => userInfo.claims.has(name)));
+type JsonValue = string | number | boolean | Readonly<Record<string, string>>;
+
+const jsonValueOf = (claim: ClaimValue): JsonValue => {
+  switch (claim.kind) {
+    case "Text":
+    case "Email":
+    case "Phone":
+    case "Date":
+    case "Zone":
+    case "Language":
+    case "Link":
+    case "Verified":
+    case "Timestamp":
+      return claim.value;
+    case "Address":
+      return Object.fromEntries(claim.value);
+  }
 };
 
 export const createUserInfo = (operations: ClientOperations) =>
@@ -36,8 +51,11 @@ export const createUserInfo = (operations: ClientOperations) =>
     const inquired = operations.inquire(readBearerParams(incoming));
     if (inquired.kind === "Err") {
       const { status, challenge, cacheControl } = inquired.value;
-      return new Response(null, { status, headers: { "www-authenticate": challenge, "cache-control": cacheControl } });
+      const headers = new Headers({ "cache-control": cacheControl });
+      if (challenge.kind === "Some") headers.set("www-authenticate", challenge.value);
+      return new Response(null, { status, headers });
     }
-    const { status, subject, cacheControl } = inquired.value.userInfo;
-    return jsonResponse(status, { ...claimsOf(inquired.value), sub: subject }, { "cache-control": cacheControl });
+    const { status, subject, claims, cacheControl } = inquired.value;
+    const members = Object.fromEntries([...claims].map(([name, claim]) => [name, jsonValueOf(claim)]));
+    return jsonResponse(status, { ...members, sub: subject }, { "cache-control": cacheControl });
   };

@@ -160,8 +160,8 @@ import { documentSampleNames, documentSet } from "./client-document-samples.ts";
 import type { DocumentSample } from "./client-document-samples.ts";
 import { attackerExchangeAction, injectCodeAction, leakResponseAction, leakTokenAction, presentForeignCodeAction } from "./attacker.ts";
 import {
-  bearerRequestChecked, disclosureLimited, injectionPrevented, reachAttackerExchange, reachInjectionWithChosenChallenge, reachInjectionWithoutPkce, reachScopeUpgrade, reachStolenToken, reachTokenExpired, reachUserInfoClaims,
-  stolenCodeUseless,
+  bearerRequestChecked, disclosureLimited, foreignAttributesWithheld, injectionPrevented, reachAccountMismatch, reachAttackerExchange, reachInjectionWithChosenChallenge, reachInjectionWithoutPkce, reachScopeUpgrade, reachStolenToken, reachTokenExpired, reachUserInfoClaims,
+  stolenCodeUseless, userInfoClaimsPublished,
 } from "./security.ts";
 
 type UriLabel = (typeof redirectRepresentatives)[number][0];
@@ -966,7 +966,7 @@ export const tokenResponses = defineScope({
 export const accessTokenUse = defineScope({
   name: "accessTokenUse",
   summary:
-    "アクセストークンの期限と失効と、UserInfo が返すクレーム。求める scope と同意、時刻の経過、コードの再提示による失効、攻撃者によるアクセストークンの入手を組み合わせる",
+    "アクセストークンの期限と失効と、UserInfo が返すクレーム。求める scope と同意、時刻の経過、コードの再提示による失効、攻撃者によるアクセストークンの入手を組み合わせる。すべての属性に値がある利用者、値が無い利用者、別の利用者の属性を渡す",
   values: valuesOf({
     ...base,
     codes: 1,
@@ -977,11 +977,14 @@ export const accessTokenUse = defineScope({
     scenarios: [1],
   }),
   actions: [tick, startRequestAction, consentAction, completeAction, exchangeAction, leakTokenAction],
-  invariants: [disclosureLimited, bearerRequestChecked, tokenEndpointResponses, consentRequired, discardedTokenUnobservable, discardedCodeHasNoUsableToken],
-  reaches: [reachUserInfoClaims, reachTokenExpired, reachStolenToken],
-  mutants: ["ignoreTokenExpiry", "ignoreTokenRevocation", "releaseAllClaims", "neverExpiringToken", "grantUnrequestedScopes", "acceptQueryToken", "wrongExpiresIn", "discardFreshToken", "discardUsedCode"],
+  invariants: [
+    disclosureLimited, userInfoClaimsPublished, foreignAttributesWithheld, bearerRequestChecked, tokenEndpointResponses, consentRequired,
+    discardedTokenUnobservable, discardedCodeHasNoUsableToken,
+  ],
+  reaches: [reachUserInfoClaims, reachAccountMismatch, reachTokenExpired, reachStolenToken],
+  mutants: ["ignoreTokenExpiry", "ignoreTokenRevocation", "releaseAllClaims", "neverExpiringToken", "grantUnrequestedScopes", "acceptQueryToken", "wrongExpiresIn", "discardFreshToken", "discardUsedCode", "answerWithOtherAccount", "hideSupportedClaim"],
   excluded: [
-    "アカウント、ブラウザ、クライアント、リクエストは1個とする。アクセストークンの有効期間は1、時刻は 0 から 2 までとする。クレームの値と、アカウントの削除は確認していない。認可コードとアクセストークンの記録を消す操作は、モデルに含めない。記録を消した後の状態遷移は確認していない。認可コードの有効期間は2、アクセストークンの有効期間は1のため、トークンはコードの期限より長く残らない。このため、使用済みのコードの記録をコードの期限だけで消してよいとする誤りは、検出できない。この誤りと、未使用のコードの記録を消してよい時期は、評価器の単体テストで確認する。HTTP の層は未実装で、DSL から設計し直す",
+    "アカウント、ブラウザ、クライアント、リクエストは1個とする。アクセストークンの有効期間は1、時刻は 0 から 2 までとする。クレームの値は種類ごとに1つの代表値とし、値の違いは確認していない。属性は、すべてに値がある場合と、すべてに値が無い場合だけを渡す。一部の属性に値がある場合と、アカウントの削除は確認していない。認可コードとアクセストークンの記録を消す操作は、モデルに含めない。記録を消した後の状態遷移は確認していない。認可コードの有効期間は2、アクセストークンの有効期間は1のため、トークンはコードの期限より長く残らない。このため、使用済みのコードの記録をコードの期限だけで消してよいとする誤りは、検出できない。この誤りと、未使用のコードの記録を消してよい時期は、評価器の単体テストで確認する。HTTP の層は未実装で、DSL から設計し直す",
   ],
 });
 

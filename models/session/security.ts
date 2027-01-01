@@ -1,17 +1,19 @@
 import {
-  applies, arm, bool, boolT, byDecision, durationSeconds, ifElse, int, invariant, matchResult, none, partial, reach, setLit, some,
+  applies, arm, bool, boolT, byDecision, durationSeconds, ifElse, int, intT, invariant, matchResult, matchSum, none, partial, reach, setLit, some,
 } from "../../src/dsl/core.ts";
+import { claimValueRepresentatives } from "./abstractions.ts";
 import { addressClaims, emailClaims, phoneClaims, profileClaims } from "./claims.ts";
 import { discoverable } from "./client-document-samples.ts";
 import * as dc from "./decisions.ts";
 import { requestedScopes } from "./oauth-scope.ts";
+import { providerMetadata } from "./http.ts";
 import { registeredClients } from "./redirect-uri.ts";
 import * as rq from "./requirements.ts";
 import { accessTokenLifetime } from "./rules.ts";
 import { tokenIdOf } from "./confidential-values.ts";
 import {
-  AccessToken, AccountId, BearerError, BearerParams, BrowserId, ClaimName, ClientAuthentication, ClientId, CodeChallenge, CodeId, Consent, HeaderValue, PresentedToken, RequestId, Scope, Token,
-  TokenState,
+  AccessToken, AccountClaims, AccountEmail, AccountId, AccountPhone, AddressText, BearerError, BearerParams, Birthdate, BrowserId, ClaimName, ClientAuthentication, ClientId, CodeChallenge, CodeId,
+  Consent, DisplayText, EmailAddress, HeaderValue, LanguageTag, PhoneNumber, PostalAddress, PresentedToken, RequestId, Scope, TimeZoneName, Token, TokenState, UserInfoError, WebUri,
 } from "./types.ts";
 import { bearerErrorResponse, checkBearerRequest, releasedClaims, userInfo } from "./user-info.ts";
 import {
@@ -20,6 +22,68 @@ import {
 
 type RequestX = ReturnType<typeof RequestId.lit>;
 type ClaimsX = ReturnType<typeof releasedClaims.call>;
+type AccountX = ReturnType<typeof AccountId.lit>;
+type AttributesX = ReturnType<typeof AccountClaims.make>;
+
+const displayText = some(DisplayText.lit(claimValueRepresentatives.displayText[0][1]));
+const addressText = some(AddressText.lit(claimValueRepresentatives.addressText[0][1]));
+const webUri = some(WebUri.lit(claimValueRepresentatives.webUri[0][1]));
+
+export const fullAccountClaims = (account: AccountX) => AccountClaims.make({
+  account,
+  name: displayText,
+  givenName: displayText,
+  familyName: displayText,
+  middleName: displayText,
+  nickname: displayText,
+  preferredUsername: displayText,
+  profile: webUri,
+  picture: webUri,
+  website: webUri,
+  gender: displayText,
+  birthdate: some(Birthdate.lit(claimValueRepresentatives.birthdate[0][1])),
+  zoneinfo: some(TimeZoneName.lit(claimValueRepresentatives.timeZone[0][1])),
+  locale: some(LanguageTag.lit(claimValueRepresentatives.language[0][1])),
+  updatedAt: some(int(0)),
+  email: some(AccountEmail.make({ address: EmailAddress.lit(claimValueRepresentatives.emailAddress[0][1]), verified: bool(true) })),
+  phone: some(AccountPhone.make({ number: PhoneNumber.lit(claimValueRepresentatives.phoneNumber[0][1]), verified: bool(false) })),
+  address: some(PostalAddress.make({
+    formatted: addressText, streetAddress: addressText, locality: addressText, region: addressText, postalCode: addressText, country: addressText,
+  })),
+});
+
+const emptyAccountClaims = (account: AccountX) => AccountClaims.make({
+  account,
+  name: none(DisplayText),
+  givenName: none(DisplayText),
+  familyName: none(DisplayText),
+  middleName: none(DisplayText),
+  nickname: none(DisplayText),
+  preferredUsername: none(DisplayText),
+  profile: none(WebUri),
+  picture: none(WebUri),
+  website: none(WebUri),
+  gender: none(DisplayText),
+  birthdate: none(Birthdate),
+  zoneinfo: none(TimeZoneName),
+  locale: none(LanguageTag),
+  updatedAt: none(intT),
+  email: none(AccountEmail),
+  phone: none(AccountPhone),
+  address: none(PostalAddress),
+});
+
+const someoneElse = (owner: AccountX): AccountX => ifElse(owner.eq(AccountId.lit("a1")), AccountId.lit("a2"), AccountId.lit("a1"));
+
+const inquired = (id: ReturnType<typeof tokenIdOf.call>, attributesOf: (owner: AccountX) => AttributesX) =>
+  userInfo.call(
+    ifElse(tokens.has(id), some(tokens.at(id)), none(Token)),
+    clock,
+    ifElse(tokens.has(id), some(attributesOf(tokens.at(id).get("account"))), none(AccountClaims)),
+  );
+const usableToken = (id: ReturnType<typeof tokenIdOf.call>) =>
+  tokens.has(id).and(tokens.at(id).get("state").eq(TokenState.of("Active"))).and(clock.lt(tokens.at(id).get("expiresAt")));
+const invalidToken = UserInfoError.of("Rejected", BearerError.of("InvalidToken"));
 
 const disclosedOnlyWith = (rid: RequestX, released: ClaimsX, account: ReturnType<typeof AccountId.lit>) =>
   ([["Profile", profileClaims], ["Email", emailClaims], ["Address", addressClaims], ["Phone", phoneClaims]] as const)
@@ -53,8 +117,8 @@ export const disclosureLimited = invariant(
   },
   tokenValues.forall("accessToken", (accessToken) => {
     const id = tokenIdOf.call(accessToken);
-    const usable = tokens.has(id).and(tokens.at(id).get("state").eq(TokenState.of("Active"))).and(clock.lt(tokens.at(id).get("expiresAt")));
-    return matchResult(userInfo.call(ifElse(tokens.has(id), some(tokens.at(id)), none(Token)), clock), {
+    const usable = usableToken(id);
+    return matchResult(inquired(id, fullAccountClaims), {
       Ok: arm("info", (info) =>
         usable
           .and(info.get("status").eq(int(200)))
@@ -65,8 +129,50 @@ export const disclosureLimited = invariant(
               .and(issuances.exists("issuance", (issuance) =>
                 issuance.get("code").eq(grant.get("code"))
                   .and(info.get("subject").eq(issuance.get("account")))
-                  .and(disclosedOnlyWith(issuance.get("request"), info.get("claims"), issuance.get("account")))))))),
-      Err: arm("failure", (failure) => usable.not().and(failure.eq(BearerError.of("InvalidToken")))),
+                  .and(disclosedOnlyWith(issuance.get("request"), info.get("claims").keys(), issuance.get("account")))))))),
+      Err: arm("failure", (failure) => usable.not().and(failure.eq(invalidToken))),
+    });
+  }),
+);
+
+export const userInfoClaimsPublished = invariant(
+  "userInfoClaimsPublished",
+  {
+    id: "session/invariant/user-info-claims-published",
+    title: "UserInfo で返すクレームと sub の名前は、メタデータの claims_supported に含まれる。値の無い属性からは、sub のほかにクレームを返さない",
+    basis: [applies(rq.discoveryClaimsSupported), applies(rq.coreUserInfoOmit), byDecision(dc.claimsMatchResponses)],
+  },
+  tokenValues.forall("accessToken", (accessToken) => {
+    const id = tokenIdOf.call(accessToken);
+    const published = providerMetadata.call().get("claimsSupported");
+    const full = matchResult(inquired(id, fullAccountClaims), {
+      Ok: arm("info", (info) => published.contains(ClaimName.lit("sub")).and(info.get("claims").keys().forall("claim", (claim) => published.contains(claim)))),
+      Err: () => bool(true),
+    });
+    const empty = matchResult(inquired(id, emptyAccountClaims), {
+      Ok: arm("info", (info) => info.get("claims").keys().size().eq(int(0))),
+      Err: () => bool(true),
+    });
+    return full.and(empty);
+  }),
+);
+
+export const foreignAttributesWithheld = invariant(
+  "foreignAttributesWithheld",
+  {
+    id: "session/invariant/foreign-attributes-withheld",
+    title: "アクセストークンの利用者と異なる利用者の属性を渡されると、UserInfo は何も返さない。使えるトークンでは、invalid_token と区別できる失敗にする",
+    basis: [byDecision(dc.accountMismatchFailure)],
+  },
+  tokenValues.forall("accessToken", (accessToken) => {
+    const id = tokenIdOf.call(accessToken);
+    return matchResult(inquired(id, (owner) => fullAccountClaims(someoneElse(owner))), {
+      Ok: () => bool(false),
+      Err: arm("failure", (failure) =>
+        matchSum(failure, {
+          Rejected: arm("reason", (reason) => usableToken(id).not().and(reason.eq(BearerError.of("InvalidToken")))),
+          AccountMismatch: () => usableToken(id),
+        })),
     });
   }),
 );
@@ -177,13 +283,11 @@ export const injectionPrevented = invariant(
     })),
 );
 
-const releasedWith = (accessToken: ReturnType<typeof AccessToken.lit>, holds: (claims: ClaimsX) => ReturnType<typeof bool>) => {
-  const id = tokenIdOf.call(accessToken);
-  return matchResult(userInfo.call(ifElse(tokens.has(id), some(tokens.at(id)), none(Token)), clock), {
-    Ok: arm("info", (info) => holds(info.get("claims"))),
+const releasedWith = (accessToken: ReturnType<typeof AccessToken.lit>, holds: (claims: ClaimsX) => ReturnType<typeof bool>) =>
+  matchResult(inquired(tokenIdOf.call(accessToken), fullAccountClaims), {
+    Ok: arm("info", (info) => holds(info.get("claims").keys())),
     Err: () => bool(false),
   });
-};
 export const reachUserInfoClaims = reach("reachUserInfoClaims", "同意した scope のクレームを UserInfo で返せる", tokenValues.exists("accessToken", (accessToken) =>
   releasedWith(accessToken, (claims) => claims.contains(ClaimName.lit("email")))));
 export const reachTokenExpired = reach(
@@ -227,7 +331,18 @@ export const reachInjectionWithChosenChallenge = reach(
   "攻撃者が、自分のセッションの code_challenge を被害者の認可リクエストに使わせると、盗んだコードを自分のセッションに注入できる。RFC 9700 が PKCE の限界とする危険である",
   injected(true),
 );
-export const securityInvariants = [disclosureLimited, bearerRequestChecked, stolenCodeUseless, injectionPrevented] as const;
+export const reachAccountMismatch = reach(
+  "reachAccountMismatch",
+  "使えるアクセストークンに、別の利用者の属性を渡した失敗が起きる",
+  tokenValues.exists("accessToken", (accessToken) =>
+    matchResult(inquired(tokenIdOf.call(accessToken), (owner) => fullAccountClaims(someoneElse(owner))), {
+      Ok: () => bool(false),
+      Err: arm("failure", (failure) => failure.eq(UserInfoError.of("AccountMismatch"))),
+    })),
+);
+export const securityInvariants = [
+  disclosureLimited, userInfoClaimsPublished, foreignAttributesWithheld, bearerRequestChecked, stolenCodeUseless, injectionPrevented,
+] as const;
 export const securityReaches = [
-  reachUserInfoClaims, reachTokenExpired, reachScopeUpgrade, reachStolenToken, reachAttackerExchange, reachInjectionWithoutPkce, reachInjectionWithChosenChallenge,
+  reachUserInfoClaims, reachAccountMismatch, reachTokenExpired, reachScopeUpgrade, reachStolenToken, reachAttackerExchange, reachInjectionWithoutPkce, reachInjectionWithChosenChallenge,
 ] as const;

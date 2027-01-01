@@ -32,6 +32,7 @@ import { boundariesOf, lengthVectorsOf } from "./support/string-lengths.ts";
 import { textModule, textProbesOf, textTypeNames, textVectors } from "./support/text-types.ts";
 import { casesOf, expectedKeys, failed, responseKeys } from "./support/wire.ts";
 import type { Case } from "./support/wire.ts";
+import { userInfoCases } from "./support/user-info-cases.ts";
 
 const bloodDir = implementationDir(implementations.blood);
 const workDir = path.join(checkOutDir, `blood-${process.pid}`);
@@ -64,7 +65,7 @@ const harnessFor = (name: string, sources: ReadonlyMap<string, string>, m: Modul
   );
 
 const samples = 1000;
-const cases: readonly Case[] = [...casesOf(model, functions, samples), ...scenarioOf(model), ...clientDocumentScenario, ...clientIdentifierVectors, ...oauthScopeCases];
+const cases: readonly Case[] = [...casesOf(model, functions, samples), ...scenarioOf(model), ...clientDocumentScenario, ...clientIdentifierVectors, ...oauthScopeCases, ...userInfoCases];
 const expected = expectedKeys(model, cases);
 const onlyOf = (name: string, keys: readonly string[], all: readonly Case[] = cases): readonly string[] => keys.filter((_, i) => all[i]?.fn === name);
 

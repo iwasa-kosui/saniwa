@@ -4,7 +4,8 @@ import {
   CancelActionInput, CompleteActionInput, ConsentActionInput, LoginActionInput, RegisterActionInput, SelectAccountActionInput, StartRequestActionInput,
 } from "../../../generated/typescript/session.ts";
 import type {
-  AccountId, AuthorizationCode, AuthorizationResponse, BrowserId, BrowserSecret, ClientId, RequestBindingId, RequestCookie, RequestId, SessionState, SignInResponse,
+  AccountId, AuthorizationCode, AuthorizationResponse, BrowserId, BrowserSecret, ClientId, ClientPresentation, RequestBindingId, RequestCookie, RequestId, SessionState,
+  SignInResponse,
 } from "../../../generated/typescript/session.ts";
 import type { Rules } from "../config.ts";
 import { RequestCapacity } from "../domain/authorization-limits.ts";
@@ -19,7 +20,7 @@ import type { BrowserAction } from "./state.ts";
 
 export type AuthorizationQuery = Omit<Fields<StartRequestActionInput>, "rid" | "browser" | "requestCookies" | "authorizationCode" | "requestSecret">;
 export type SentRequestCookies = ValueMap<RequestId, Option<RequestBindingId>>;
-export type Continuation = { readonly client: ClientId; readonly account: AccountId };
+export type Continuation = { readonly client: ClientId; readonly discovered: Option<ClientPresentation>; readonly account: AccountId };
 export type BrowserPage =
   | Exclude<AuthorizationResponse, { readonly kind: "Complete" }>
   | { readonly kind: "ConfirmContinuation"; readonly value: Continuation };
@@ -50,7 +51,7 @@ const attempted = <R>(state: ProviderState, browser: BrowserId, outcome: Outcome
 };
 
 export const createBrowserOperations = (rules: Rules, store: Store<ProviderState>, issue: Issuance, capacity: RequestCapacity) => {
-  const continuationOf = (state: ProviderState, action: BrowserAction): Continuation => {
+  const continuationOf = (state: ProviderState, action: BrowserAction): Omit<Continuation, "discovered"> => {
     const { request, context, now } = ProviderState.inquiry(state, action);
     if (request.kind === "None" || request.value.state.kind !== "Pending") throw new Error("続行する認可リクエストがありません");
     const decision = rules.nextOperation(request.value, request.value.state.value, context, now);
@@ -60,7 +61,7 @@ export const createBrowserOperations = (rules: Rules, store: Store<ProviderState
 
   const shown = ({ state, value: page }: Step<ProviderState, AuthorizationResponse>, action: BrowserAction): Step<ProviderState, BrowserPage> => {
     if (page.kind !== "Complete") return { state, value: page };
-    return { state, value: { kind: "ConfirmContinuation", value: continuationOf(state, action) } };
+    return { state, value: { kind: "ConfirmContinuation", value: { ...continuationOf(state, action), discovered: page.value.discovered } } };
   };
 
   const currentIn = (state: ProviderState, action: BrowserAction): Step<ProviderState, BrowserPage> =>

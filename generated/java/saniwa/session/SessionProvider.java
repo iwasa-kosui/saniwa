@@ -3,6 +3,7 @@ package saniwa.session;
 
 import java.util.Objects;
 import saniwa.runtime.Ints;
+import saniwa.runtime.Let;
 import saniwa.runtime.Option;
 import saniwa.runtime.Result;
 import saniwa.runtime.Setting;
@@ -74,6 +75,18 @@ public final class SessionProvider {
   public static final ValueSet<ClaimName> SUBJECT_CLAIMS =
     ValueSet.of(ClaimName.of("sub"));
 
+  /** session/user-info/id-token-claims: ID Token に含めるクレームの名前を、メタデータで公開する */
+  public static final ValueSet<ClaimName> ID_TOKEN_CLAIM_NAMES =
+    ValueSet.of(
+      ClaimName.of("iss"),
+      ClaimName.of("sub"),
+      ClaimName.of("aud"),
+      ClaimName.of("exp"),
+      ClaimName.of("iat"),
+      ClaimName.of("auth_time"),
+      ClaimName.of("nonce")
+    );
+
   /** session/http/redirect-status: 認可応答のリダイレクトには HTTP 303 を使う */
   public static final long REDIRECT_STATUS =
     303L;
@@ -89,6 +102,10 @@ public final class SessionProvider {
   /** session/http/unauthorized-status: クライアントの認証の失敗には HTTP 401 を使う */
   public static final long UNAUTHORIZED_STATUS =
     401L;
+
+  /** session/http/server-error-status: 組み込む側の不具合で応答を作れない UserInfo のリクエストには HTTP 500 を使う */
+  public static final long SERVER_ERROR_STATUS =
+    500L;
 
   /** session/http/client-challenge: 401 の応答に、Basic の WWW-Authenticate を付ける */
   public static final HeaderValue CLIENT_CHALLENGE =
@@ -2414,7 +2431,9 @@ public final class SessionProvider {
       config.endpoints().userInfo(),
       config.endpoints().jwks(),
       SUPPORTED_SCOPES.map(scope -> scopeToken(scope)),
-      SUBJECT_CLAIMS.union(PROFILE_CLAIMS).union(EMAIL_CLAIMS).union(ADDRESS_CLAIMS).union(PHONE_CLAIMS),
+      SUBJECT_CLAIMS.union(ID_TOKEN_CLAIM_NAMES).union(PROFILE_CLAIMS).union(EMAIL_CLAIMS).union(ADDRESS_CLAIMS).union(
+        PHONE_CLAIMS
+      ),
       SUPPORTED_RESPONSE_TYPES,
       ValueSet.of(MetadataValue.of("query")),
       SUPPORTED_GRANT_TYPES,
@@ -2438,6 +2457,233 @@ public final class SessionProvider {
       ISS_IN_RESPONSE_SUPPORTED,
       clientDocumentsEnabled()
     );
+  }
+
+  /** 値がある住所のメンバーを加える */
+  public ValueMap<AddressMember, AddressText> withAddressMember(
+    ValueMap<AddressMember, AddressText> members,
+    AddressMember member,
+    Option<AddressText> text
+  ) {
+    Valid.all(members, member, text);
+    // session/user-info/omit-missing-claim: 値の無いクレームは、応答から省く
+    return switch (text) {
+      case Option.Some(var held) -> members.put(member, held);
+      case Option.None() -> members;
+    };
+  }
+
+  /** 住所の属性から address のクレームの値を作る。値のあるメンバーが無ければ作らない */
+  public Option<ClaimValue> addressValueOf(PostalAddress postal) {
+    Valid.all(postal);
+    ValueMap<AddressMember, AddressText> members = Let.<ValueMap<AddressMember, AddressText>, ValueMap<AddressMember, AddressText>>in(
+      withAddressMember(ValueMap.ofEntries(), AddressMember.of("formatted"), postal.formatted()),
+      members1 -> {
+        ValueMap<AddressMember, AddressText> members2 = withAddressMember(
+          members1,
+          AddressMember.of("street_address"),
+          postal.streetAddress()
+        );
+        ValueMap<AddressMember, AddressText> members3 = withAddressMember(
+          members2,
+          AddressMember.of("locality"),
+          postal.locality()
+        );
+        ValueMap<AddressMember, AddressText> members4 = withAddressMember(
+          members3,
+          AddressMember.of("region"),
+          postal.region()
+        );
+        ValueMap<AddressMember, AddressText> members5 = withAddressMember(
+          members4,
+          AddressMember.of("postal_code"),
+          postal.postalCode()
+        );
+        ValueMap<AddressMember, AddressText> members6 = withAddressMember(
+          members5,
+          AddressMember.of("country"),
+          postal.country()
+        );
+        return members6;
+      }
+    );
+    // session/user-info/omit-empty-address: 住所のメンバーがすべて無ければ、address ごと省く
+    if (members.keys().size() > 0L) {
+      return Option.some(new ClaimValue.Address(members));
+    }
+    return Option.none();
+  }
+
+  /** 値があるクレームを加える */
+  public ValueMap<ClaimName, ClaimValue> withClaim(
+    ValueMap<ClaimName, ClaimValue> claims,
+    ClaimName claimName,
+    Option<ClaimValue> value
+  ) {
+    Valid.all(claims, claimName, value);
+    // session/user-info/omit-missing-claim: 値の無いクレームは、応答から省く
+    return switch (value) {
+      case Option.Some(var held) -> claims.put(claimName, held);
+      case Option.None() -> claims;
+    };
+  }
+
+  /** 利用者の属性から、値があるクレームをすべて作る。返してよいかは判定しない */
+  public ValueMap<ClaimName, ClaimValue> claimValues(AccountClaims attributes) {
+    Valid.all(attributes);
+    ValueMap<ClaimName, ClaimValue> claims1 = withClaim(
+      ValueMap.ofEntries(),
+      ClaimName.of("name"),
+      /* session/user-info/omit-missing-claim */ switch (attributes.name()) {
+        case Option.Some(var held) -> Option.some(new ClaimValue.Text(held));
+        case Option.None() -> Option.none();
+      }
+    );
+    ValueMap<ClaimName, ClaimValue> claims2 = withClaim(
+      claims1,
+      ClaimName.of("family_name"),
+      /* session/user-info/omit-missing-claim */ switch (attributes.familyName()) {
+        case Option.Some(var held) -> Option.some(new ClaimValue.Text(held));
+        case Option.None() -> Option.none();
+      }
+    );
+    ValueMap<ClaimName, ClaimValue> claims3 = withClaim(
+      claims2,
+      ClaimName.of("given_name"),
+      /* session/user-info/omit-missing-claim */ switch (attributes.givenName()) {
+        case Option.Some(var held) -> Option.some(new ClaimValue.Text(held));
+        case Option.None() -> Option.none();
+      }
+    );
+    ValueMap<ClaimName, ClaimValue> claims4 = withClaim(
+      claims3,
+      ClaimName.of("middle_name"),
+      /* session/user-info/omit-missing-claim */ switch (attributes.middleName()) {
+        case Option.Some(var held) -> Option.some(new ClaimValue.Text(held));
+        case Option.None() -> Option.none();
+      }
+    );
+    ValueMap<ClaimName, ClaimValue> claims5 = withClaim(
+      claims4,
+      ClaimName.of("nickname"),
+      /* session/user-info/omit-missing-claim */ switch (attributes.nickname()) {
+        case Option.Some(var held) -> Option.some(new ClaimValue.Text(held));
+        case Option.None() -> Option.none();
+      }
+    );
+    ValueMap<ClaimName, ClaimValue> claims6 = withClaim(
+      claims5,
+      ClaimName.of("preferred_username"),
+      /* session/user-info/omit-missing-claim */ switch (attributes.preferredUsername()) {
+        case Option.Some(var held) -> Option.some(new ClaimValue.Text(held));
+        case Option.None() -> Option.none();
+      }
+    );
+    ValueMap<ClaimName, ClaimValue> claims7 = withClaim(
+      claims6,
+      ClaimName.of("profile"),
+      /* session/user-info/omit-missing-claim */ switch (attributes.profile()) {
+        case Option.Some(var held) -> Option.some(new ClaimValue.Link(held));
+        case Option.None() -> Option.none();
+      }
+    );
+    ValueMap<ClaimName, ClaimValue> claims8 = withClaim(
+      claims7,
+      ClaimName.of("picture"),
+      /* session/user-info/omit-missing-claim */ switch (attributes.picture()) {
+        case Option.Some(var held) -> Option.some(new ClaimValue.Link(held));
+        case Option.None() -> Option.none();
+      }
+    );
+    ValueMap<ClaimName, ClaimValue> claims9 = withClaim(
+      claims8,
+      ClaimName.of("website"),
+      /* session/user-info/omit-missing-claim */ switch (attributes.website()) {
+        case Option.Some(var held) -> Option.some(new ClaimValue.Link(held));
+        case Option.None() -> Option.none();
+      }
+    );
+    ValueMap<ClaimName, ClaimValue> claims10 = withClaim(
+      claims9,
+      ClaimName.of("gender"),
+      /* session/user-info/omit-missing-claim */ switch (attributes.gender()) {
+        case Option.Some(var held) -> Option.some(new ClaimValue.Text(held));
+        case Option.None() -> Option.none();
+      }
+    );
+    ValueMap<ClaimName, ClaimValue> claims11 = withClaim(
+      claims10,
+      ClaimName.of("birthdate"),
+      /* session/user-info/omit-missing-claim */ switch (attributes.birthdate()) {
+        case Option.Some(var held) -> Option.some(new ClaimValue.Date(held));
+        case Option.None() -> Option.none();
+      }
+    );
+    ValueMap<ClaimName, ClaimValue> claims12 = withClaim(
+      claims11,
+      ClaimName.of("zoneinfo"),
+      /* session/user-info/omit-missing-claim */ switch (attributes.zoneinfo()) {
+        case Option.Some(var held) -> Option.some(new ClaimValue.Zone(held));
+        case Option.None() -> Option.none();
+      }
+    );
+    ValueMap<ClaimName, ClaimValue> claims13 = withClaim(
+      claims12,
+      ClaimName.of("locale"),
+      /* session/user-info/omit-missing-claim */ switch (attributes.locale()) {
+        case Option.Some(var held) -> Option.some(new ClaimValue.Language(held));
+        case Option.None() -> Option.none();
+      }
+    );
+    ValueMap<ClaimName, ClaimValue> claims14 = withClaim(
+      claims13,
+      ClaimName.of("updated_at"),
+      /* session/user-info/omit-missing-claim */ switch (attributes.updatedAt()) {
+        case Option.Some(var held) -> Option.some(new ClaimValue.Timestamp(held));
+        case Option.None() -> Option.none();
+      }
+    );
+    ValueMap<ClaimName, ClaimValue> claims15 = withClaim(
+      claims14,
+      ClaimName.of("email"),
+      /* session/user-info/omit-missing-claim */ switch (attributes.email()) {
+        case Option.Some(var held) -> Option.some(new ClaimValue.Email(held.address()));
+        case Option.None() -> Option.none();
+      }
+    );
+    ValueMap<ClaimName, ClaimValue> claims16 = withClaim(
+      claims15,
+      ClaimName.of("email_verified"),
+      /* session/user-info/omit-missing-claim */ switch (attributes.email()) {
+        case Option.Some(var held) -> Option.some(new ClaimValue.Verified(held.verified()));
+        case Option.None() -> Option.none();
+      }
+    );
+    ValueMap<ClaimName, ClaimValue> claims17 = withClaim(
+      claims16,
+      ClaimName.of("address"),
+      /* session/user-info/omit-missing-claim */ switch (attributes.address()) {
+        case Option.Some(var held) -> addressValueOf(held);
+        case Option.None() -> Option.none();
+      }
+    );
+    ValueMap<ClaimName, ClaimValue> claims18 = withClaim(
+      claims17,
+      ClaimName.of("phone_number"),
+      /* session/user-info/omit-missing-claim */ switch (attributes.phone()) {
+        case Option.Some(var held) -> Option.some(new ClaimValue.Phone(held.number()));
+        case Option.None() -> Option.none();
+      }
+    );
+    ValueMap<ClaimName, ClaimValue> claims19 = withClaim(
+      claims18,
+      ClaimName.of("phone_number_verified"),
+      /* session/user-info/omit-missing-claim */ switch (attributes.phone()) {
+        case Option.Some(var held) -> Option.some(new ClaimValue.Verified(held.verified()));
+        case Option.None() -> Option.none();
+      }
+    );
+    return claims19;
   }
 
   /** アクセストークンが失効していないか判定する */
@@ -2469,6 +2715,15 @@ public final class SessionProvider {
     ).union(/* session/user-info/released-by-phone */ scopes.contains(Scope.PHONE) ? PHONE_CLAIMS : ValueSet.of());
   }
 
+  /** 同意した scope と利用者の属性から、UserInfo で返すクレームの名前と値を決める。sub は含めない */
+  public ValueMap<ClaimName, ClaimValue> releasedValues(ValueSet<Scope> scopes, AccountClaims attributes) {
+    Valid.all(scopes, attributes);
+    ValueMap<ClaimName, ClaimValue> available = claimValues(attributes);
+    return releasedClaims(scopes).filter(
+      claim -> /* session/user-info/released-with-value */ available.containsKey(claim)
+    ).associateWith(claim -> available.get(claim));
+  }
+
   /** UserInfo のリクエストから、アクセストークンの識別子を求める */
   public Result<TokenId, BearerError> checkBearerRequest(BearerParams params) {
     Valid.all(params);
@@ -2486,15 +2741,30 @@ public final class SessionProvider {
     };
   }
 
-  /** アクセストークンが使えるか確かめ、返してよいクレームを決める。該当するトークンが無ければ None を渡す */
-  public Result<UserInfo, BearerError> userInfo(Option<Token> found, long now) {
-    Valid.all(found, now);
+  /** アクセストークンが使えるか確かめ、返すクレームを決める。該当するトークンが無ければ found に None を、トークンの利用者がいなければ attributes に None を渡す */
+  public Result<UserInfo, UserInfoError> userInfo(Option<Token> found, long now, Option<AccountClaims> attributes) {
+    Valid.all(found, now, attributes);
     return switch (found) {
-      case Option.Some(var token) -> (tokenActive(token) && tokenFresh(token, now))
-        ? Result.ok(new UserInfo(SUCCESS_STATUS, token.account(), releasedClaims(token.scopes()), NO_STORE))
-        : Result.err(BearerError.INVALID_TOKEN);
+      case Option.Some(var token) -> {
+        if (tokenActive(token) && tokenFresh(token, now)) {
+          yield switch (attributes) {
+            case Option.Some(var known) -> {
+              // session/user-info/account-mismatch: アクセストークンの利用者と異なる利用者の属性は返さず、組み込む側の不具合として失敗にする
+              if (known.account().equals(token.account())) {
+                yield Result.ok(
+                  new UserInfo(SUCCESS_STATUS, token.account(), releasedValues(token.scopes(), known), NO_STORE)
+                );
+              }
+              yield Result.err(new UserInfoError.AccountMismatch());
+            }
+            // session/user-info/unknown-account: 利用者がいなくなったアクセストークンは、使えないトークンと同じ invalid_token とする
+            case Option.None() -> Result.err(new UserInfoError.Rejected(BearerError.INVALID_TOKEN));
+          };
+        }
+        yield Result.err(new UserInfoError.Rejected(BearerError.INVALID_TOKEN));
+      }
       // session/user-info/unknown-token: 発行していないアクセストークンは、使えないトークンと同じ invalid_token とする
-      case Option.None() -> Result.err(BearerError.INVALID_TOKEN);
+      case Option.None() -> Result.err(new UserInfoError.Rejected(BearerError.INVALID_TOKEN));
     };
   }
 
@@ -2518,6 +2788,19 @@ public final class SessionProvider {
         HeaderValue.of("Bearer realm=\"op\", error=\"invalid_token\""),
         NO_STORE
       );
+    };
+  }
+
+  /** UserInfo の失敗を、状態コードと、付ける場合は WWW-Authenticate を持つ応答にする */
+  public UserInfoErrorResponse userInfoErrorResponse(UserInfoError error) {
+    Valid.all(error);
+    // session/user-info/error-response: Bearer の認証の失敗は Bearer のエラー応答で返し、別の利用者の属性を渡された失敗は WWW-Authenticate を付けずに HTTP 500 で返す
+    return switch (error) {
+      case UserInfoError.Rejected(var failure) -> {
+        BearerErrorResponse rejected = bearerErrorResponse(failure);
+        yield new UserInfoErrorResponse(rejected.status(), Option.some(rejected.challenge()), rejected.cacheControl());
+      }
+      case UserInfoError.AccountMismatch() -> new UserInfoErrorResponse(SERVER_ERROR_STATUS, Option.none(), NO_STORE);
     };
   }
 
