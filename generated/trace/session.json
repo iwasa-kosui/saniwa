@@ -1,7 +1,7 @@
 {
   "format": "saniwa-trace/3",
   "module": "session",
-  "hash": "sha256:32eef5c90af979c766f796efb828bf924185d924222a2d1b47d70d9919ec2666",
+  "hash": "sha256:a614607f8e72704677928d76d468586e1dad5f4ba1ea1d125404b3929d9456d1",
   "documents": [
     {
       "id": "oauth-cimd",
@@ -4203,7 +4203,7 @@
       "url": "https://openid.net/specs/openid-connect-discovery-1_0.html#ProviderMetadata",
       "keyword": "RECOMMENDED",
       "obligation": "推奨",
-      "quote": "JSON array containing a list of the Claim Names of the Claims that the OpenID Provider MAY be able to supply values for.",
+      "quote": "RECOMMENDED. JSON array containing a list of the Claim Names of the Claims that the OpenID Provider MAY be able to supply values for.",
       "quoteVerified": true,
       "subject": "明示なし",
       "condition": "claims_supported",
@@ -5849,7 +5849,7 @@
       "url": "https://www.rfc-editor.org/rfc/rfc6749.html#section-5.2",
       "keyword": "MUST",
       "obligation": "必須",
-      "quote": "include the \"WWW-Authenticate\" response header field matching the authentication scheme used by the client.",
+      "quote": "the authorization server MUST respond with an HTTP 401 (Unauthorized) status code and include the \"WWW-Authenticate\" response header field matching the authentication scheme used by the client.",
       "quoteVerified": true,
       "subject": "OP",
       "condition": "invalid_client で、クライアントが Authorization リクエストヘッダーフィールドで認証を試みたとき",
@@ -8321,7 +8321,7 @@
       "url": "https://www.rfc-editor.org/rfc/rfc9700.html#section-2.1.1",
       "keyword": "MUST",
       "obligation": "必須",
-      "quote": "accepted only if a code_challenge parameter was present in the authorization request",
+      "quote": "Authorization servers MUST mitigate PKCE downgrade attacks by ensuring that a token request containing a code_verifier parameter is accepted only if a code_challenge parameter was present in the authorization request",
       "quoteVerified": true,
       "subject": "OP",
       "condition": "トークンリクエストが code_verifier を含むとき",
