@@ -53,10 +53,12 @@ export type Names = {
   readonly account: (id: AccountId) => Option<Username>;
 };
 
-export const createViews = (names: Names, pathOf: (rid: RequestId, operation: string) => string) => {
+export const createViews = (names: Names, pathOf: (rid: RequestId, operation: string) => string, accountPath: string) => {
   const cancelForm = (rid: RequestId, button: Html): Html => html`<form method="post" action="${pathOf(rid, "cancel")}">${button}</form>`;
 
   const service = (client: ClientId): Html => html`<dl><dt>サービス</dt><dd>${names.client(client)}</dd></dl>`;
+
+  const accountsLink = html`<p><a href="${accountPath}" target="_blank" rel="noopener">ログアウトの画面を新しいタブで開く</a></p>`;
 
   const registeredName = (id: AccountId): Username => {
     const name = names.account(id);
@@ -111,6 +113,7 @@ ${usernameInput(target)}
       (account) => html`<button name="account" value="${account}">${registeredName(account)}</button>`,
     )}</form>`,
     cancelForm(rid, html`<button class="quiet">キャンセル</button>`),
+    accountsLink,
   ];
 
   const consent = (rid: RequestId, client: ClientId, { account, scopes }: ConsentScreen): readonly Html[] => {
@@ -126,6 +129,7 @@ ${usernameInput(target)}
 <button class="primary">許可</button>
 </form>`,
       cancelForm(rid, html`<button>拒否</button>`),
+      accountsLink,
     ];
   };
 
@@ -167,6 +171,7 @@ ${account.kind === "Some" ? html`<input type="hidden" name="account" value="${ac
 <button class="primary">続行</button>
 </form>`,
         cancelForm(rid, html`<button class="quiet">キャンセル</button>`),
+        accountsLink,
       ]),
     accounts: (action: string, accounts: Iterable<AccountId>, unfinished: boolean): Html => {
       const forms = [...accounts].map((account) => html`<form method="post" action="${action}">
