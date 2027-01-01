@@ -66,7 +66,14 @@ const same = (a: Expr, b: Expr): boolean => JSON.stringify(a) === JSON.stringify
 const operands = (e: Expr, wanted: boolean | undefined): readonly { readonly expr: Expr; readonly wanted: boolean | undefined; readonly sure: boolean }[] => {
   if (e.kind === "not") return [{ expr: e.operand, wanted: wanted === undefined ? undefined : !wanted, sure: true }];
   if (e.kind === "constraint") return [{ expr: e.body, wanted, sure: true }];
-  if (e.kind === "listFilter") return [{ expr: e.list, wanted: undefined, sure: true }];
+  const always = (...xs: readonly Expr[]) => xs.map((expr) => ({ expr, wanted: undefined, sure: true }));
+  if (e.kind === "listFilter") return always(e.list);
+  if (e.kind === "listFold") return always(e.list, e.init);
+  if (e.kind === "quantify" || e.kind === "mapBy") return always(e.set);
+  if (e.kind === "fold") return always(e.set, e.init);
+  if (e.kind === "if") return always(e.cond);
+  if (e.kind === "match") return always(e.scrutinee);
+  if (e.kind === "let") return always(e.value);
   if (e.kind !== "binary" || (e.op !== "and" && e.op !== "or" && e.op !== "implies")) {
     return children(e).map((expr) => ({ expr, wanted: undefined, sure: true }));
   }
@@ -407,23 +414,22 @@ export const lowerActions = (m: Module, options: LowerOptions): Result<Lowered, 
       });
     };
 
-    // 状態の Map に無いキーを引くと評価が失敗する。先に存在を確かめ、無ければ NotApplicable にする
-    const lookups = (e: Expr, known: readonly Expr[], wanted?: boolean): readonly Expr[] => {
+    // Map に無いキーを引くと評価が失敗する。先に存在を確かめ、無ければ NotApplicable にする
+    const lookups = (e: Expr, where: string, known: readonly Expr[], wanted?: boolean): readonly Expr[] => {
       const found: Expr[] = [];
       const skippable: { readonly get: Expr; readonly has: Expr; readonly earlier: readonly Expr[] }[] = [];
       const unlisted = (has: Expr, earlier: readonly Expr[] = []): boolean => ![...known, ...found, ...earlier].some((k) => same(k, has));
       const visit = (x: Expr, value: boolean | undefined, sure: boolean, earlier: readonly Expr[]): void => {
-        if (["quantify", "fold", "listFold", "mapBy", "if", "match", "let"].includes(x.kind)) return;
         const left = x.kind === "binary" && x.op === "and" && value === true ? conjuncts(x.left) : [];
         operands(x, value).forEach((c, i) => visit(c.expr, c.wanted, sure && c.sure, i === 0 ? earlier : [...earlier, ...left]));
-        if (x.kind !== "mapGet" || x.map.kind !== "ref" || !stateNames.has(x.map.name)) return;
+        if (x.kind !== "mapGet") return;
         const has: Expr = { kind: "contains", set: { kind: "mapKeys", map: x.map }, item: x.key };
         if (!sure) skippable.push({ get: x, has, earlier });
         else if (unlisted(has)) found.push(has);
       };
       visit(e, wanted, true, []);
       for (const x of skippable) {
-        if (unlisted(x.has, x.earlier)) fail(`評価されるとは限らない位置で ${describeExpr(x.get)} を引いています。キーが無いときの結果が評価器と変わります。条件式 (ifElse) でキーの存在を確かめてから引いてください`);
+        if (unlisted(x.has, x.earlier)) fail(`評価されるとは限らない位置で ${describeExpr(x.get)} を引いています。式は${where}です。キーが無いときの結果が評価器と変わります。条件式 (ifElse) でキーの存在を確かめてから引いてください`);
       }
       return found;
     };
@@ -486,19 +492,29 @@ export const lowerActions = (m: Module, options: LowerOptions): Result<Lowered, 
       ])));
     };
 
+    const stepNumbers = new Map<ActionStep, number>();
+    const numberSteps = (all: readonly ActionStep[]): void => {
+      for (const s of all) {
+        stepNumbers.set(s, stepNumbers.size + 1);
+        if (s.kind === "match") for (const b of s.branches) numberSteps(b.steps);
+      }
+    };
+    numberSteps(a.steps);
+
     const steps = (all: readonly ActionStep[], c: Context): Expr => {
       const [s, ...rest] = all;
       if (s === undefined) return finish(c);
+      const at = `手順 ${stepNumbers.get(s)} の `;
       switch (s.kind) {
         case "require":
-          return guarded([...lookups(s.cond, c.known, true), s.cond], c, (next) => steps(rest, next));
+          return guarded([...lookups(s.cond, `${at}require の条件`, c.known, true), s.cond], c, (next) => steps(rest, next));
         case "assign":
           if (history.has(s.variable)) return steps(rest, c);
-          return guarded(lookups(s.value, c.known), c, (next) =>
+          return guarded(lookups(s.value, `${at}${s.variable} への代入の値`, c.known), c, (next) =>
             steps(rest, { ...next, assigned: [...next.assigned, { variable: s.variable, value: s.value }] }));
         case "match": {
           const variants = Typer.variantsOf(typer, s.scrutineeTy);
-          return guarded(lookups(s.scrutinee, c.known), c, (next) => ({
+          return guarded(lookups(s.scrutinee, `${at}match の対象`, c.known), c, (next) => ({
             kind: "match",
             scrutinee: inline(s.scrutinee),
             scrutineeTy: s.scrutineeTy,
@@ -523,7 +539,7 @@ export const lowerActions = (m: Module, options: LowerOptions): Result<Lowered, 
       const [b, ...rest] = all;
       if (b === undefined) return steps(a.steps, c);
       if (b.kind === "let") {
-        return guarded(lookups(b.value, c.known), c, (next) => {
+        return guarded(lookups(b.value, `bind ${b.name} の値`, c.known), c, (next) => {
           const t = Typer.typeOf(typer, b.value, next.env);
           return {
             kind: "let",
@@ -537,7 +553,7 @@ export const lowerActions = (m: Module, options: LowerOptions): Result<Lowered, 
       if (elem === undefined) return fail(`入力 ${b.name} の型を決められません`);
       picks.push({ name: b.name, ty: elem });
       if (b.origin === "generated") generated.push({ name: b.name, ty: elem });
-      return guarded([membership(b.name, b.from, ref(b.name))], { ...c, env: new Map([...c.env, [b.name, elem]]) }, (next) => binds(rest, next));
+      return guarded([...lookups(b.from, `入力 ${b.name} の選択元`, c.known), membership(b.name, b.from, ref(b.name))], { ...c, env: new Map([...c.env, [b.name, elem]]) }, (next) => binds(rest, next));
     };
 
     const bound: Ident[] = a.binds.map((b) => b.name);
