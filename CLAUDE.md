@@ -3,7 +3,7 @@
 ## 概要
 
 - saniwa は、OpenID Connect の規格を TypeScript に埋め込んだ DSL で記述します。
-- saniwa は、この DSL から Quint のモデルと、Java、TypeScript、Go、Rust の OpenID Provider の実装を生成します。
+- saniwa は、この DSL から Quint のモデルと、Java、TypeScript、Go、Rust、Blood の OpenID Provider の実装を生成します。
 - 実装には、型、規則、状態遷移を純粋関数として生成します。状態遷移は、状態と入力から次の状態か失敗を返します。ブラウザから呼ばれる操作は、ブラウザへの応答も返します。
 - 保存、トランザクション、HTTP、署名、時刻、乱数は、純粋関数の外側に置きます。外側の層は未実装で、DSL から設計し直すため、まだ生成しません。
 
