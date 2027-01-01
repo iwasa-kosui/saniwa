@@ -63,7 +63,7 @@ describe("ログイン状態の Cookie の値の入れ替え", () => {
           client: "c1",
           source: { kind: "variant", tag: "Preregistered" },
           redirectUri: "https://client.example/callback",
-          scopes: set("openid"),
+          scopes: set({ kind: "variant", tag: "Openid" }),
           prompts: set({ kind: "variant", tag: "Login" }),
           maxAge: { kind: "variant", tag: "None" },
           idTokenHint: { kind: "variant", tag: "None" },

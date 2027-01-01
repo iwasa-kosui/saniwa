@@ -18,7 +18,7 @@ import {
 import { hasDotSegment, parseClientIdentifier } from "./client-document.ts";
 import { clientIdentifierRepresentatives, clientRepresentatives, digestTables, logicalTime, oidcRepresentatives, promptRepresentatives, uriPartsRepresentatives } from "./decisions.ts";
 import { parseServerUri } from "./id-token.ts";
-import { requestedScopes } from "./parameters.ts";
+import { grantedScope, requestedScopes } from "./oauth-scope.ts";
 import { browserIdOf, codeIdOf, requestBindingOf, secretDigestOf, tokenIdOf } from "./confidential-values.ts";
 import { isAddressHost, isLocalhostName, parseRedirectUri, schemeLabelCount } from "./redirect-uri.ts";
 import { pkceS256, pkceVerifierFormat, rfc9700RedirectExact } from "./requirements.ts";
@@ -49,6 +49,8 @@ import {
   RequestBindingId,
   RequestSecret,
   ResponseTypeParam,
+  GrantedScope,
+  Scope,
   ScopeParam,
   ScopeToken,
   SecretDigest,
@@ -118,14 +120,20 @@ export const nonceRepresentatives = [
 ] as const;
 
 export const scopeTable = [
-  ["scope_openid", "openid", ["openid"]],
-  ["scope_openid_profile", "openid profile", ["openid", "profile"]],
-  ["scope_openid_email", "openid email", ["openid", "email"]],
-  ["scope_openid_contact", "openid address phone", ["openid", "address", "phone"]],
+  ["scope_openid", "openid", ["Openid"]],
+  ["scope_openid_profile", "openid profile", ["Openid", "Profile"]],
+  ["scope_openid_email", "openid email", ["Openid", "Email"]],
+  ["scope_openid_contact", "openid address phone", ["Openid", "Address", "Phone"]],
   ["scope_empty", "", []],
-  ["scope_profile", "profile", ["profile"]],
+  ["scope_profile", "profile", ["Profile"]],
   ["scope_similar", "openid2 OpenID", []],
 ] as const;
+
+const scopeWords = [["Openid", "openid"], ["Profile", "profile"], ["Email", "email"], ["Address", "address"], ["Phone", "phone"]] as const;
+
+export const grantedScopeTable = scopeWords
+  .reduce<readonly (readonly (typeof scopeWords)[number][])[]>((subsets, entry) => [...subsets, ...subsets.map((subset) => [...subset, entry])], [[]])
+  .map((subset) => [subset.map(([member]) => member), subset.map(([, word]) => word).join(" ")] as const);
 
 export const responseTypeRepresentatives = [
   ["response_type_code", "code"],
@@ -533,6 +541,16 @@ export const typeAbstractions = [
     },
   ),
   abstractRepresentatives(
+    GrantedScope,
+    grantedScopeTable.map(([members, value]) => [`granted_scope_${members.length === 0 ? "empty" : value.replaceAll(" ", "_")}`, value] as const),
+    ["応答の scope は、与えた scope の32通りの組み合わせの値だけを扱う。"],
+    {
+      id: "session/model/granted-scope-representatives",
+      title: "応答の scope を代表値で検査する",
+      basis: [byDecision(oidcRepresentatives)],
+    },
+  ),
+  abstractRepresentatives(
     ResponseTypeParam,
     responseTypeRepresentatives,
     ["response_type は3つの代表値だけを扱う。複数の値を空白で区切った response_type は検査していない。"],
@@ -710,8 +728,22 @@ export const fnAbstractions = [
     },
     (scope) =>
       scopeTable.reduceRight(
-        (rest, [, value, understood]) => ifElse(scope.eq(ScopeParam.lit(value)), setLit(ScopeToken, ...understood.map((v) => ScopeToken.lit(v))), rest),
-        setLit(ScopeToken),
+        (rest, [, value, understood]) => ifElse(scope.eq(ScopeParam.lit(value)), setLit(Scope, ...understood.map((v) => Scope.of(v))), rest),
+        setLit(Scope),
+      ),
+  ),
+  abstractFn1(
+    grantedScope,
+    ["列の絞り込みと連結の一般的な振る舞いは確認していない。", "32通りの対応表が具体定義と一致することは、モデル検査の外で検証する。"],
+    {
+      id: "session/model/granted-scope-table",
+      title: "与えた scope の連結を、32通りの対応表に置き換える",
+      basis: [byDecision(oidcRepresentatives)],
+    },
+    (scopes) =>
+      grantedScopeTable.reduceRight(
+        (rest, [members, value]) => ifElse(scopes.eq(setLit(Scope, ...members.map((m) => Scope.of(m)))), GrantedScope.lit(value), rest),
+        GrantedScope.lit(""),
       ),
   ),
   abstractFn1(

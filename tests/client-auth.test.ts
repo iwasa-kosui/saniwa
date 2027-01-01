@@ -58,7 +58,7 @@ describe("コードの交換とクライアント認証の順序", () => {
       codeChallenge: tag("Some", run("s256Challenge", [verifier])),
       nonce: tag("None"),
       authTime: 0,
-      scopes: { kind: "set", items: ["openid"] },
+      scopes: { kind: "set", items: [tag("Openid")] },
       expiresAt: 2,
       state,
     });
@@ -145,7 +145,7 @@ describe("PKCE の設定", () => {
     const ctx = record({
       accounts: { kind: "set", items: ["a1"] },
       session: { kind: "map", entries: [["a1", 0]] },
-      consents: { kind: "set", items: [record({ account: "a1", client, source: tag("Preregistered"), scope: "openid" })] },
+      consents: { kind: "set", items: [record({ account: "a1", client, source: tag("Preregistered"), scope: tag("Openid") })] },
     });
     const started = run("startRequest", [params, ctx, 0, "k1", "h1", settings(pkce)]);
     if (typeof started !== "object" || !("kind" in started) || started.kind !== "record") throw new Error("レコードではありません");

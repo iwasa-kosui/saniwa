@@ -73,11 +73,6 @@ export const unaddressedRequirements = [
     "保存する状態に平文のアクセストークンが現れないことは、モデル検査の前の静的検査で確認し、現れたら生成を失敗させる。通信の経路はモデルに無い。",
   ),
   unaddressed(
-    rq.rfcTokenScope,
-    "制約",
-    "応答の scope は、トークンが持つ scope の代入で、条件を持たないため、制約は無い。求められた scope との一致を、不変条件 (tokenEndpointResponses) で確認する。",
-  ),
-  unaddressed(
     rq.coreUserInfoMethods,
     "制約と不変条件",
     "HTTP のメソッドはモデルに無い。GET と POST を受け付けることは、HTTP の層の要求である。外側の層は未実装で、DSL から設計し直すため、この要求は確認していない。",

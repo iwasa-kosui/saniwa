@@ -28,7 +28,7 @@ const interact = (screen: Value, refusal: Value = none): Value => tag("Interact"
 const errorPage = (reason: string): Value => tag("ShowError", record({ status: 400, reason: tag(reason) }));
 const login = tag("Login", tag("AnyAccount"));
 const loginAgain = tag("Login", tag("Required", "a1"));
-const consent = tag("Consent", record({ account: some("a1"), scopes: set("openid") }));
+const consent = tag("Consent", record({ account: some("a1"), scopes: set(tag("Openid")) }));
 const started = (page: Value, requestCookie: Value = none, ...removed: readonly string[]): Value => record({ page, requestCookie, removedCookies: set(...removed) });
 const requestCookie = (secret: string, maxAge: number): Value => some(record({ secret, maxAge }));
 const signedIn = (page: Value, loginCookie: Value = none): Value => record({ page, loginCookie });
@@ -112,7 +112,7 @@ export const responseScenarioOf = (m: Module): readonly ResponseStep[] => {
   step("同じ開始をもう一度呼ぶと、認可コードを含まない応答を返す", "startRequestAction", silent, { tag: "NotApplicable", response: started(errorPage("AlreadyCompleted")) });
   const registering = { ...start, rid: "r3", raw: "create" };
   const registration = { rid: "r3", actor: "b1", presented, account: "a2", browserSecret: registrationSecret };
-  const registered = tag("Consent", record({ account: some("a2"), scopes: set("openid") }));
+  const registered = tag("Consent", record({ account: some("a2"), scopes: set(tag("Openid")) }));
   step("prompt=create の開始は、新規登録の画面を返す", "startRequestAction", registering, { tag: "Applied", response: started(interact(tag("Create")), requestCookie(requestSecret, 4)) });
   step("新規登録すると、同意の画面と、新しい Cookie の値を返す", "registerAction", registration, { tag: "Applied", response: signedIn(interact(registered), some(registrationSecret)) });
   step("同じ秘密の値で新規登録を呼び直すと、拒否し、同意の画面と、新しい Cookie の値を返す", "registerAction", registration, { tag: "Refused", error: "NotNextOperation", response: signedIn(interact(registered, some(tag("NotNextOperation"))), some(registrationSecret)) });
@@ -140,7 +140,7 @@ export const responseScenarioOf = (m: Module): readonly ResponseStep[] => {
   const beforeExpiry = "browser-7".padEnd(43, "x");
   const expiringLogin = { rid: "r8", actor: digestOf(second), presented, account: "a1", browserSecret: beforeExpiry };
   const expiringOperation = { rid: "r8", actor: digestOf(beforeExpiry), presented, account: "a1" };
-  const expiringConsent = tag("Consent", record({ account: some("a1"), scopes: set("openid") }));
+  const expiringConsent = tag("Consent", record({ account: some("a1"), scopes: set(tag("Openid")) }));
   clockAt(10);
   step("時刻 10 の開始は、有効期間の全体を Max-Age として返す", "startRequestAction", expiring, { tag: "Applied", response: started(interact(tag("Login", tag("Suggested", "a1"))), requestCookie(requestSecret, 4)) });
   clockAt(13);
