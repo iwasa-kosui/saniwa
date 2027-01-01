@@ -99,12 +99,13 @@ import {
   webSecureScheme,
 } from "./invariants.ts";
 import {
-  completeTab, consentTab, initialCookies, loginSecretsOfRenewals, loginTab, noStuckTab, openTab, reachRefusedScreen, reachTabCompleted, reachTwoTabsCompleted, receiveResponse, requestSecretsOfTabs,
-  startBrowsersOfTabs, TabId, tabIds, userAccounts,
+  completeTab, consentTab, initialCookies, loginSecretsOfRenewals, loginTab, noStuckTab, openTab, selectTab, reachRefusedScreen, reachTabCompleted, reachTwoTabsCompleted, receiveResponse, requestSecretsOfTabs,
+  startBrowsersOfTabs, TabId, tabIds, userAccounts, userRequestIds,
 } from "./browser.ts";
 import {
-  attackerCookieNeverSignsInVictim, authorizeWithKnownCookie, obtainCookie, plantCookie, reachVictimLoginBesideAttacker,
-  reachVictimSignsInWithPlantedCookie,
+  attackerAccounts, attackerRequestIds, attackerCookieNeverSignsInVictim, attackerNeverReceivesVictimCode, authorizeWithKnownCookie, cancelAsAttacker, completeAsAttacker,
+  consentAsAttacker, loginAsAttacker, obtainCookie, plantCookie, plantRequest, reachAttackerLearnsVictimAccount, reachAttackerReceivesOwnCode,
+  reachVictimConsentsToAttackerRequest, reachVictimLoginBesideAttacker, reachVictimSignsInWithPlantedCookie, selectAsAttacker,
 } from "./cookie-attacker.ts";
 import { AccessToken, AccountId, AuthorizationCode, BrowserId, BrowserSecret, ChallengeMethodParam, ClientState, ClientCredentials, ClientId, ClientSecret, CodeVerifier, Duration, Nonce, PkceRequirement, PromptParam, RedirectUri, RequestBindingId, RequestId, RequestSecret, RequestObjectUse, ResponseTypeParam, ScopeParam } from "./types.ts";
 import {
@@ -199,6 +200,8 @@ type Choices = {
   readonly scenarios: readonly number[];
   readonly tabs: readonly string[];
   readonly initialCookies: readonly (string | undefined)[];
+  readonly attackerRequests?: readonly string[];
+  readonly userRequests?: readonly string[];
 };
 
 const idSet = <N extends string>(type: IdType<N>, values: readonly string[]) =>
@@ -307,6 +310,9 @@ const valuesOf = (c: Choices) => [
   scopeValue(scenarioChoices, setLit(intT, ...c.scenarios.map((n) => int(n)))),
   scopeValue(tabIds, idSet(TabId, c.tabs)),
   scopeValue(userAccounts, idSet(AccountId, ["a1"])),
+  scopeValue(attackerAccounts, idSet(AccountId, ["a2"])),
+  scopeValue(attackerRequestIds, idSet(RequestId, c.attackerRequests ?? numbered("q", c.requests))),
+  scopeValue(userRequestIds, idSet(RequestId, c.userRequests ?? numbered("q", c.requests))),
   scopeValue(
     initialCookies,
     setLit(cookieChoice, ...c.initialCookies.map((b) => (b === undefined ? none(BrowserId) : some(BrowserId.lit(b))))),
@@ -1173,7 +1179,7 @@ export const plantedCookie = defineScope({
   invariants: cookieInvariants,
   reaches: [reachVictimSignsInWithPlantedCookie, reachTabCompleted],
   mutants: ["skipConsentCheck", "keepCookieOnLogin", "keepOldSession"],
-  excluded: ["アカウントとクライアントとタブは1個、リクエストは3個とする。ブラウザの識別子は6個とし、開始で発行する値とログインで替える値に3個ずつ使う。Cookie の値は再利用しないため、ログインでの値の入れ替えは3回まで探索する。被害者はログインしておらず、最初の Cookie を持たない。攻撃者は、ログインと同意の操作を行わない。Cookie の値とそのダイジェストは区別しない。時刻は進めない。prompt は指定しない。取り消し、アカウントの選択、新規登録、エラー応答は扱わない。攻撃者が始めたリクエストを、植え付けたリクエストの Cookie で被害者が操作することは確認していない。その操作で攻撃者が被害者のアカウント識別子を知ることと、攻撃者が始めたリクエストのクライアントと scope に被害者の同意が記録されることは確認していない。攻撃者が知っている値で画面を送信し、発行を完了することは確認していない。攻撃者は、開始でリクエストの Cookie を送らない。リクエストの Cookie の植え付けで、被害者の手続きの Cookie が削除の対象になることは確認していない。組み込むアプリケーションがリクエストごとの Cookie を取り違えることは確認していない。"],
+  excluded: ["アカウントとクライアントとタブは1個、リクエストは3個とする。ブラウザの識別子は6個とし、開始で発行する値とログインで替える値に3個ずつ使う。Cookie の値は再利用しないため、ログインでの値の入れ替えは3回まで探索する。被害者はログインしておらず、最初の Cookie を持たない。攻撃者は、ログインと同意の操作を行わない。Cookie の値とそのダイジェストは区別しない。時刻は進めない。prompt は指定しない。取り消し、アカウントの選択、新規登録、エラー応答は扱わない。攻撃者が始めたリクエストを被害者が操作することと、攻撃者が画面を送信して発行を完了することは、この範囲では扱わない。この2つは plantedRequest と plantedRequestBesideOwn で扱う。攻撃者は、開始でリクエストの Cookie を送らない。リクエストの Cookie の植え付けで、被害者の手続きの Cookie が削除の対象になることは確認していない。組み込むアプリケーションがリクエストごとの Cookie を取り違えることは確認していない。"],
 });
 
 export const cookieWithoutPlanting = defineScope({
@@ -1184,7 +1190,41 @@ export const cookieWithoutPlanting = defineScope({
   invariants: cookieInvariants,
   reaches: [reachVictimLoginBesideAttacker, reachTabCompleted],
   mutants: ["shareBrowserIdentity", "skipConsentCheck"],
-  excluded: ["アカウントとクライアントとタブは1個、リクエストは3個とする。ブラウザの識別子は6個とし、開始で発行する値とログインで替える値に3個ずつ使う。Cookie の値は再利用しないため、ログインでの値の入れ替えは3回まで探索する。被害者はログインしておらず、最初の Cookie を持たない。攻撃者は、ログインと同意の操作を行わない。Cookie の値とそのダイジェストは区別しない。時刻は進めない。prompt は指定しない。取り消し、アカウントの選択、新規登録、エラー応答は扱わない。攻撃者が始めたリクエストを、植え付けたリクエストの Cookie で被害者が操作することは確認していない。その操作で攻撃者が被害者のアカウント識別子を知ることと、攻撃者が始めたリクエストのクライアントと scope に被害者の同意が記録されることは確認していない。攻撃者が知っている値で画面を送信し、発行を完了することは確認していない。攻撃者は、開始でリクエストの Cookie を送らない。リクエストの Cookie の植え付けで、被害者の手続きの Cookie が削除の対象になることは確認していない。組み込むアプリケーションがリクエストごとの Cookie を取り違えることは確認していない。"],
+  excluded: ["アカウントとクライアントとタブは1個、リクエストは3個とする。ブラウザの識別子は6個とし、開始で発行する値とログインで替える値に3個ずつ使う。Cookie の値は再利用しないため、ログインでの値の入れ替えは3回まで探索する。被害者はログインしておらず、最初の Cookie を持たない。攻撃者は、ログインと同意の操作を行わない。Cookie の値とそのダイジェストは区別しない。時刻は進めない。prompt は指定しない。取り消し、アカウントの選択、新規登録、エラー応答は扱わない。攻撃者が始めたリクエストを被害者が操作することと、攻撃者が画面を送信して発行を完了することは、この範囲では扱わない。この2つは plantedRequest と plantedRequestBesideOwn で扱う。攻撃者は、開始でリクエストの Cookie を送らない。リクエストの Cookie の植え付けで、被害者の手続きの Cookie が削除の対象になることは確認していない。組み込むアプリケーションがリクエストごとの Cookie を取り違えることは確認していない。"],
+});
+
+const attackerOperating: Choices = {
+  ...attackerAndVictim,
+  accounts: ["a1", "a2"],
+  requests: 1,
+  codes: 1,
+  scenarios: [3],
+  initialCookies: [undefined, "b1"],
+};
+
+const attackerOperations = [loginAsAttacker, selectAsAttacker, consentAsAttacker, completeAsAttacker, cancelAsAttacker];
+const plantedRequestActions = [...cookieActions, selectTab, ...attackerOperations, plantCookie, plantRequest];
+
+export const plantedRequest = defineScope({
+  name: "plantedRequest",
+  summary: "攻撃者が、自分が始めたリクエストの Cookie と画面を被害者のブラウザに植え付け、攻撃者と被害者が同じリクエストを操作する。ログイン状態の Cookie の植え付けも組み合わせる",
+  values: valuesOf({ ...attackerOperating, prompts: ["", "login", "consent", "select_account"] }),
+  actions: plantedRequestActions,
+  invariants: [attackerNeverReceivesVictimCode, attackerCookieNeverSignsInVictim, consentRequired],
+  reaches: [reachAttackerReceivesOwnCode, reachAttackerLearnsVictimAccount, reachVictimConsentsToAttackerRequest],
+  mutants: ["deliverCodeWithoutLogin", "deliverCodeThroughKeptCookie"],
+  excluded: ["アカウントは2個、クライアントとタブとリクエストは1個とする。被害者がログインできるのは a1 だけ、攻撃者がログインできるのは a2 だけとする。被害者の最初の状態は、a1 でログイン済みの Cookie を持つか、ログイン状態の Cookie を持たないかのどちらかとする。Cookie を持たない場合も、どの登場人物も知らない識別子 b1 に、a1 のログインが残る。リクエストは1個のため、被害者自身の手続きが並行する場合は plantedRequestBesideOwn で扱う。ブラウザの識別子は6個とする。開始で発行する値とログインで替える値の割り当てを固定する。Cookie の値は再利用しないため、ログインでの値の入れ替えは4回まで探索する。割り当ての順序による動作の違いは確認していない。prompt は、指定なし、login、consent、select_account のどれか1つを選び、値の併用は扱わない。攻撃者が被害者のタブに開かせる画面は、攻撃者がそのリクエストで最後に受け取った画面とする。OP が、被害者のタブが開いた時点の状態で画面を決める動作は確認していない。開かせた画面が古ければ、OP は被害者の操作を拒否し、次の画面を返す。応答を待つタブには、画面を開かせない。攻撃者が操作するのは、自分が始めたリクエストだけとする。被害者が始めたリクエストの識別子と Cookie を攻撃者が知る場合は、確認していない。攻撃者は、開始でリクエストの Cookie を送らない。認可コードの行き先は、OP が応答を返したブラウザだけで判定する。被害者のブラウザからクライアントに認可コードが届いた後の経路は、検査しない。攻撃者が運用するクライアントが被害者の認可コードを受け取る場合も、検査しない。攻撃者が自分のアカウントでログインした Cookie を植え付け、被害者に攻撃者のアカウントで認可を完了させる攻撃には、不変条件を定めていない。Cookie の値とそのダイジェストは区別しない。時刻は進めないため、期限を過ぎたリクエストの操作は確認していない。id_token_hint と max_age は指定しない。開始の失敗、新規登録、ログアウト、被害者による取り消しは扱わない。組み込むアプリケーションがリクエストごとの Cookie を取り違えることは確認していない。"],
+});
+
+export const plantedRequestBesideOwn = defineScope({
+  name: "plantedRequestBesideOwn",
+  summary: "被害者が自分で始めた認可と並行して、攻撃者が、自分が始めたリクエストの Cookie と画面を被害者のブラウザに植え付ける",
+  values: valuesOf({ ...attackerOperating, requests: 2, codes: 2, attackerRequests: ["q1"], userRequests: ["q2"] }),
+  actions: plantedRequestActions,
+  invariants: [attackerNeverReceivesVictimCode, consentRequired],
+  reaches: [reachAttackerReceivesOwnCode, reachTabCompleted],
+  mutants: ["deliverCodeThroughKeptCookie"],
+  excluded: ["アカウントとリクエストは2個、クライアントとタブは1個とする。被害者がログインできるのは a1 だけ、攻撃者がログインできるのは a2 だけとする。被害者の最初の状態は、a1 でログイン済みの Cookie を持つか、ログイン状態の Cookie を持たないかのどちらかとする。Cookie を持たない場合も、どの登場人物も知らない識別子 b1 に、a1 のログインが残る。状態数を抑えるため、q1 は攻撃者だけが始め、q2 は被害者だけが始めるように固定する。このため、攻撃者が2つのリクエストを使う場合と、被害者が2つのリクエストを始める場合は、この範囲では確認していない。タブは1個のため、被害者が自分の手続きの途中で攻撃者の画面を開くと、自分の手続きの画面には戻らない。ブラウザの識別子は6個とする。開始で発行する値とログインで替える値の割り当てを固定する。Cookie の値は再利用しないため、ログインでの値の入れ替えは3回まで探索する。割り当ての順序による動作の違いは確認していない。prompt は指定しない。攻撃者が知る Cookie の値が被害者のログインを指さないことは、この範囲では判定しない。plantedCookie と plantedRequest で判定する。変異 deliverCodeWithoutLogin は、prompt を指定しないとログインの画面が表示されず、認可が進まないため、plantedRequest で検出する。リクエストは2個のため、リクエストの Cookie は本数の上限を超えない。植え付けで被害者の手続きの Cookie が削除の対象になることは確認していない。攻撃者が被害者のタブに開かせる画面は、攻撃者がそのリクエストで最後に受け取った画面とする。OP が、被害者のタブが開いた時点の状態で画面を決める動作は確認していない。開かせた画面が古ければ、OP は被害者の操作を拒否し、次の画面を返す。応答を待つタブには、画面を開かせない。攻撃者が操作するのは、自分が始めたリクエストだけとする。被害者が始めたリクエストの識別子と Cookie を攻撃者が知る場合は、確認していない。攻撃者は、開始でリクエストの Cookie を送らない。認可コードの行き先は、OP が応答を返したブラウザだけで判定する。被害者のブラウザからクライアントに認可コードが届いた後の経路は、検査しない。攻撃者が運用するクライアントが被害者の認可コードを受け取る場合も、検査しない。攻撃者が自分のアカウントでログインした Cookie を植え付け、被害者に攻撃者のアカウントで認可を完了させる攻撃には、不変条件を定めていない。Cookie の値とそのダイジェストは区別しない。時刻は進めないため、期限を過ぎたリクエストの操作は確認していない。id_token_hint と max_age は指定しない。開始の失敗、新規登録、ログアウト、被害者による取り消しは扱わない。組み込むアプリケーションがリクエストごとの Cookie を取り違えることは確認していない。"],
 });
 
 export const scopes = [
@@ -1192,5 +1232,5 @@ export const scopes = [
   maxAge, maxAgeTabs, idTokenHint, maxAgeHint, concurrentRequests, foreignBrowser, foreignBrowserHint, exchangeBinding, exchangeReplay, invalidRequest,
   redirectUriMatch, redirectUriExchange, clientAuthentication, pkceSettings, idToken, requestParameters, authorizationResponses, authorizationScreens, requestExpiry, requestCookies, tokenResponses,
   accessTokenUse, scopeConsent, stolenCode, codeInjection, clientDocument, clientDocumentExchange, tabsSharingCookie, tabsWithoutCookie, tabsControl,
-  plantedCookie, cookieWithoutPlanting,
+  plantedCookie, cookieWithoutPlanting, plantedRequest, plantedRequestBesideOwn,
 ] as const;

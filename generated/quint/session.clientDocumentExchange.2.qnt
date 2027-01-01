@@ -1,7 +1,7 @@
 module session {
   // 検査範囲 clientDocumentExchange: 文書で登録するクライアントのコードの交換。正直なクライアントの文書の redirect_uri が2つのリクエストの間で変わる場合と、攻撃者が自分の文書で登録したクライアントとして、盗んだコードを交換する場合を含む。登録済みの機密クライアントのコードも対象にする
   // 対象: 不変条件 grantAuthenticated、exchangeBound、singleExchange。到達確認 reachDocumentExchange、reachDocumentChangedExchange
-  // 影響錐の縮約で除いた状態変数: accounts、events、cancellations、issuances、replayed、knownTokens、attackerGrants、clientLogins、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies
+  // 影響錐の縮約で除いた状態変数: accounts、events、cancellations、issuances、replayed、knownTokens、attackerGrants、clientLogins、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies、attackerKnownRequestCookies、attackerKnownAccounts、attackerReceivedPages、attackerCodeReceivedRequests
   type AccountId = str
   type BrowserId = str
   type ClientId = str

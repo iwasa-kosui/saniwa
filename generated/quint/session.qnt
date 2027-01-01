@@ -129,8 +129,10 @@ module session {
   type TabState = | TabState_Unopened | TabState_Awaiting(BrowserResponse) | TabState_Showing(TabScreen) | TabState_Completing(RequestId) | TabState_Completed | TabState_Stuck(PageReason)
   type StartSubmission = { cookie: Option_BrowserId, requestCookies: (RequestId -> Option_RequestBindingId), query: AuthorizationQuery }
   type LoginSubmission = { cookie: BrowserId, requestCookie: Option_RequestBindingId, request: RequestId, account: AccountId }
+  type SelectionSubmission = { cookie: BrowserId, requestCookie: Option_RequestBindingId, request: RequestId, account: AccountId }
   type ConsentSubmission = { cookie: BrowserId, requestCookie: Option_RequestBindingId, request: RequestId, account: AccountId }
   type CompletionSubmission = { cookie: BrowserId, requestCookie: Option_RequestBindingId, request: RequestId }
+  type CancellationSubmission = { cookie: BrowserId, requestCookie: Option_RequestBindingId, request: RequestId }
   type Option_AccountId = | Option_AccountId_Some(AccountId) | Option_AccountId_None
   type Option_ApplicationType = | Option_ApplicationType_Some(ApplicationType) | Option_ApplicationType_None
   type Option_AuthRequest = | Option_AuthRequest_Some(AuthRequest) | Option_AuthRequest_None
@@ -248,11 +250,14 @@ module session {
   pure val attackerVerifiers: Set[Option_CodeVerifier] = Set(Option_CodeVerifier_None, Option_CodeVerifier_Some("verifier_a"))
   pure val attackerCredentials: Set[ClientCredentials] = Set(ClientCredentials_NoCredentials, ClientCredentials_PostCredentials("secret_2"))
   pure val tabIds: Set[TabId] = Set("t1", "t2")
+  pure val userRequestIds: Set[RequestId] = Set("q1", "q2", "q3")
   pure val initialCookies: Set[Option_BrowserId] = Set(Option_BrowserId_None, Option_BrowserId_Some("b1"))
   pure val requestSecretsOfTabs: (RequestId -> RequestSecret) = Map(("q1", "request_1"), ("q2", "request_2"), ("q3", "request_3"))
   pure val startBrowsersOfTabs: (RequestId -> BrowserId) = Map(("q1", "b1"), ("q2", "b2"), ("q3", "b3"))
   pure val loginSecretsOfRenewals: (int -> BrowserSecret) = Map((0, "browser_4"), (1, "browser_5"), (2, "browser_6"))
   pure val userAccounts: Set[AccountId] = Set("a1")
+  pure val attackerAccounts: Set[AccountId] = Set("a2")
+  pure val attackerRequestIds: Set[RequestId] = Set("q1", "q2", "q3")
   
   // S256 の code_challenge を code_verifier から計算する
   // Quint 向けの抽象で置換 (具体定義は DSL に保持)
@@ -1955,6 +1960,10 @@ module session {
   var browserTabs: (TabId -> TabState)
   var attackerKnownCookies: Set[BrowserId]
   var attackerCompletedCookies: Set[BrowserId]
+  var attackerKnownRequestCookies: (RequestId -> RequestBindingId)
+  var attackerKnownAccounts: Set[AccountId]
+  var attackerReceivedPages: (RequestId -> InteractionPage)
+  var attackerCodeReceivedRequests: Set[RequestId]
   
   action init = {
     nondet scenario = scenarioChoices.oneOf()
@@ -1987,6 +1996,10 @@ module session {
       browserTabs' = tabIds.mapBy(tab => TabState_Unopened),
       attackerKnownCookies' = Set(),
       attackerCompletedCookies' = Set(),
+      attackerKnownRequestCookies' = Map(),
+      attackerKnownAccounts' = attackerAccounts,
+      attackerReceivedPages' = Map(),
+      attackerCodeReceivedRequests' = Set(),
     }
   }
   
@@ -2020,6 +2033,10 @@ module session {
       browserTabs' = browserTabs,
       attackerKnownCookies' = attackerKnownCookies,
       attackerCompletedCookies' = attackerCompletedCookies,
+      attackerKnownRequestCookies' = attackerKnownRequestCookies,
+      attackerKnownAccounts' = attackerKnownAccounts,
+      attackerReceivedPages' = attackerReceivedPages,
+      attackerCodeReceivedRequests' = attackerCodeReceivedRequests,
     }
   }
   
@@ -2082,6 +2099,10 @@ module session {
           browserTabs' = browserTabs,
           attackerKnownCookies' = attackerKnownCookies,
           attackerCompletedCookies' = attackerCompletedCookies,
+          attackerKnownRequestCookies' = attackerKnownRequestCookies,
+          attackerKnownAccounts' = attackerKnownAccounts,
+          attackerReceivedPages' = attackerReceivedPages,
+          attackerCodeReceivedRequests' = attackerCodeReceivedRequests,
         }
         | Option_Code_None => all {
           accounts' = accounts,
@@ -2108,6 +2129,10 @@ module session {
           browserTabs' = browserTabs,
           attackerKnownCookies' = attackerKnownCookies,
           attackerCompletedCookies' = attackerCompletedCookies,
+          attackerKnownRequestCookies' = attackerKnownRequestCookies,
+          attackerKnownAccounts' = attackerKnownAccounts,
+          attackerReceivedPages' = attackerReceivedPages,
+          attackerCodeReceivedRequests' = attackerCodeReceivedRequests,
         }
       },
     }
@@ -2154,6 +2179,10 @@ module session {
           browserTabs' = browserTabs,
           attackerKnownCookies' = attackerKnownCookies,
           attackerCompletedCookies' = attackerCompletedCookies,
+          attackerKnownRequestCookies' = attackerKnownRequestCookies,
+          attackerKnownAccounts' = attackerKnownAccounts,
+          attackerReceivedPages' = attackerReceivedPages,
+          attackerCodeReceivedRequests' = attackerCodeReceivedRequests,
         }
         | Result_Advance_Refusal_Err(_) => all {
           false,
@@ -2183,6 +2212,10 @@ module session {
           browserTabs' = browserTabs,
           attackerKnownCookies' = attackerKnownCookies,
           attackerCompletedCookies' = attackerCompletedCookies,
+          attackerKnownRequestCookies' = attackerKnownRequestCookies,
+          attackerKnownAccounts' = attackerKnownAccounts,
+          attackerReceivedPages' = attackerReceivedPages,
+          attackerCodeReceivedRequests' = attackerCodeReceivedRequests,
         }
       },
     }
@@ -2232,6 +2265,10 @@ module session {
           browserTabs' = browserTabs,
           attackerKnownCookies' = attackerKnownCookies,
           attackerCompletedCookies' = attackerCompletedCookies,
+          attackerKnownRequestCookies' = attackerKnownRequestCookies,
+          attackerKnownAccounts' = attackerKnownAccounts,
+          attackerReceivedPages' = attackerReceivedPages,
+          attackerCodeReceivedRequests' = attackerCodeReceivedRequests,
         }
         | Result_Advance_Refusal_Err(_) => all {
           false,
@@ -2261,6 +2298,10 @@ module session {
           browserTabs' = browserTabs,
           attackerKnownCookies' = attackerKnownCookies,
           attackerCompletedCookies' = attackerCompletedCookies,
+          attackerKnownRequestCookies' = attackerKnownRequestCookies,
+          attackerKnownAccounts' = attackerKnownAccounts,
+          attackerReceivedPages' = attackerReceivedPages,
+          attackerCodeReceivedRequests' = attackerCodeReceivedRequests,
         }
       },
     }
@@ -2307,6 +2348,10 @@ module session {
           browserTabs' = browserTabs,
           attackerKnownCookies' = attackerKnownCookies,
           attackerCompletedCookies' = attackerCompletedCookies,
+          attackerKnownRequestCookies' = attackerKnownRequestCookies,
+          attackerKnownAccounts' = attackerKnownAccounts,
+          attackerReceivedPages' = attackerReceivedPages,
+          attackerCodeReceivedRequests' = attackerCodeReceivedRequests,
         }
         | Result_Advance_Refusal_Err(_) => all {
           false,
@@ -2336,6 +2381,10 @@ module session {
           browserTabs' = browserTabs,
           attackerKnownCookies' = attackerKnownCookies,
           attackerCompletedCookies' = attackerCompletedCookies,
+          attackerKnownRequestCookies' = attackerKnownRequestCookies,
+          attackerKnownAccounts' = attackerKnownAccounts,
+          attackerReceivedPages' = attackerReceivedPages,
+          attackerCodeReceivedRequests' = attackerCodeReceivedRequests,
         }
       },
     }
@@ -2385,6 +2434,10 @@ module session {
           browserTabs' = browserTabs,
           attackerKnownCookies' = attackerKnownCookies,
           attackerCompletedCookies' = attackerCompletedCookies,
+          attackerKnownRequestCookies' = attackerKnownRequestCookies,
+          attackerKnownAccounts' = attackerKnownAccounts,
+          attackerReceivedPages' = attackerReceivedPages,
+          attackerCodeReceivedRequests' = attackerCodeReceivedRequests,
         }
         | Result_Advance_Refusal_Err(_) => all {
           false,
@@ -2414,6 +2467,10 @@ module session {
           browserTabs' = browserTabs,
           attackerKnownCookies' = attackerKnownCookies,
           attackerCompletedCookies' = attackerCompletedCookies,
+          attackerKnownRequestCookies' = attackerKnownRequestCookies,
+          attackerKnownAccounts' = attackerKnownAccounts,
+          attackerReceivedPages' = attackerReceivedPages,
+          attackerCodeReceivedRequests' = attackerCodeReceivedRequests,
         }
       },
     }
@@ -2454,6 +2511,10 @@ module session {
           browserTabs' = browserTabs,
           attackerKnownCookies' = attackerKnownCookies,
           attackerCompletedCookies' = attackerCompletedCookies,
+          attackerKnownRequestCookies' = attackerKnownRequestCookies,
+          attackerKnownAccounts' = attackerKnownAccounts,
+          attackerReceivedPages' = attackerReceivedPages,
+          attackerCodeReceivedRequests' = attackerCodeReceivedRequests,
         }
         | Result_AuthRequest_Refusal_Err(_) => all {
           false,
@@ -2483,6 +2544,10 @@ module session {
           browserTabs' = browserTabs,
           attackerKnownCookies' = attackerKnownCookies,
           attackerCompletedCookies' = attackerCompletedCookies,
+          attackerKnownRequestCookies' = attackerKnownRequestCookies,
+          attackerKnownAccounts' = attackerKnownAccounts,
+          attackerReceivedPages' = attackerReceivedPages,
+          attackerCodeReceivedRequests' = attackerCodeReceivedRequests,
         }
       },
     }
@@ -2529,6 +2594,10 @@ module session {
               browserTabs' = browserTabs,
               attackerKnownCookies' = attackerKnownCookies,
               attackerCompletedCookies' = attackerCompletedCookies,
+              attackerKnownRequestCookies' = attackerKnownRequestCookies,
+              attackerKnownAccounts' = attackerKnownAccounts,
+              attackerReceivedPages' = attackerReceivedPages,
+              attackerCodeReceivedRequests' = attackerCodeReceivedRequests,
             }
             | Option_Code_None => all {
               false,
@@ -2558,6 +2627,10 @@ module session {
               browserTabs' = browserTabs,
               attackerKnownCookies' = attackerKnownCookies,
               attackerCompletedCookies' = attackerCompletedCookies,
+              attackerKnownRequestCookies' = attackerKnownRequestCookies,
+              attackerKnownAccounts' = attackerKnownAccounts,
+              attackerReceivedPages' = attackerReceivedPages,
+              attackerCodeReceivedRequests' = attackerCodeReceivedRequests,
             }
           },
         }
@@ -2589,6 +2662,10 @@ module session {
           browserTabs' = browserTabs,
           attackerKnownCookies' = attackerKnownCookies,
           attackerCompletedCookies' = attackerCompletedCookies,
+          attackerKnownRequestCookies' = attackerKnownRequestCookies,
+          attackerKnownAccounts' = attackerKnownAccounts,
+          attackerReceivedPages' = attackerReceivedPages,
+          attackerCodeReceivedRequests' = attackerCodeReceivedRequests,
         }
       },
     }
@@ -2627,6 +2704,10 @@ module session {
       browserTabs' = browserTabs,
       attackerKnownCookies' = attackerKnownCookies,
       attackerCompletedCookies' = attackerCompletedCookies,
+      attackerKnownRequestCookies' = attackerKnownRequestCookies,
+      attackerKnownAccounts' = attackerKnownAccounts,
+      attackerReceivedPages' = attackerReceivedPages,
+      attackerCodeReceivedRequests' = attackerCodeReceivedRequests,
     }
   }
   
@@ -2671,6 +2752,10 @@ module session {
           browserTabs' = browserTabs,
           attackerKnownCookies' = attackerKnownCookies,
           attackerCompletedCookies' = attackerCompletedCookies,
+          attackerKnownRequestCookies' = attackerKnownRequestCookies,
+          attackerKnownAccounts' = attackerKnownAccounts,
+          attackerReceivedPages' = attackerReceivedPages,
+          attackerCodeReceivedRequests' = attackerCodeReceivedRequests,
         }
         | Result_Granted_ExchangeError_Err(failure) => all {
           match failure {
@@ -2701,6 +2786,10 @@ module session {
               browserTabs' = browserTabs,
               attackerKnownCookies' = attackerKnownCookies,
               attackerCompletedCookies' = attackerCompletedCookies,
+              attackerKnownRequestCookies' = attackerKnownRequestCookies,
+              attackerKnownAccounts' = attackerKnownAccounts,
+              attackerReceivedPages' = attackerReceivedPages,
+              attackerCodeReceivedRequests' = attackerCodeReceivedRequests,
             }
             | ExchangeError_InvalidGrant => all {
               false,
@@ -2729,6 +2818,10 @@ module session {
               browserTabs' = browserTabs,
               attackerKnownCookies' = attackerKnownCookies,
               attackerCompletedCookies' = attackerCompletedCookies,
+              attackerKnownRequestCookies' = attackerKnownRequestCookies,
+              attackerKnownAccounts' = attackerKnownAccounts,
+              attackerReceivedPages' = attackerReceivedPages,
+              attackerCodeReceivedRequests' = attackerCodeReceivedRequests,
             }
             | ExchangeError_CodeReplayed => all {
               tokens' = revokeTokensOf(tokens, code),
@@ -2756,6 +2849,10 @@ module session {
               browserTabs' = browserTabs,
               attackerKnownCookies' = attackerKnownCookies,
               attackerCompletedCookies' = attackerCompletedCookies,
+              attackerKnownRequestCookies' = attackerKnownRequestCookies,
+              attackerKnownAccounts' = attackerKnownAccounts,
+              attackerReceivedPages' = attackerReceivedPages,
+              attackerCodeReceivedRequests' = attackerCodeReceivedRequests,
             }
           },
         }
@@ -2795,6 +2892,10 @@ module session {
       browserTabs' = browserTabs,
       attackerKnownCookies' = attackerKnownCookies,
       attackerCompletedCookies' = attackerCompletedCookies,
+      attackerKnownRequestCookies' = attackerKnownRequestCookies,
+      attackerKnownAccounts' = attackerKnownAccounts,
+      attackerReceivedPages' = attackerReceivedPages,
+      attackerCodeReceivedRequests' = attackerCodeReceivedRequests,
     }
   }
   
@@ -2830,6 +2931,10 @@ module session {
       browserTabs' = browserTabs,
       attackerKnownCookies' = attackerKnownCookies,
       attackerCompletedCookies' = attackerCompletedCookies,
+      attackerKnownRequestCookies' = attackerKnownRequestCookies,
+      attackerKnownAccounts' = attackerKnownAccounts,
+      attackerReceivedPages' = attackerReceivedPages,
+      attackerCodeReceivedRequests' = attackerCodeReceivedRequests,
     }
   }
   
@@ -2875,6 +2980,10 @@ module session {
           browserTabs' = browserTabs,
           attackerKnownCookies' = attackerKnownCookies,
           attackerCompletedCookies' = attackerCompletedCookies,
+          attackerKnownRequestCookies' = attackerKnownRequestCookies,
+          attackerKnownAccounts' = attackerKnownAccounts,
+          attackerReceivedPages' = attackerReceivedPages,
+          attackerCodeReceivedRequests' = attackerCodeReceivedRequests,
         }
         | Result_Granted_ExchangeError_Err(failure) => all {
           match failure {
@@ -2905,6 +3014,10 @@ module session {
               browserTabs' = browserTabs,
               attackerKnownCookies' = attackerKnownCookies,
               attackerCompletedCookies' = attackerCompletedCookies,
+              attackerKnownRequestCookies' = attackerKnownRequestCookies,
+              attackerKnownAccounts' = attackerKnownAccounts,
+              attackerReceivedPages' = attackerReceivedPages,
+              attackerCodeReceivedRequests' = attackerCodeReceivedRequests,
             }
             | ExchangeError_InvalidGrant => all {
               false,
@@ -2933,6 +3046,10 @@ module session {
               browserTabs' = browserTabs,
               attackerKnownCookies' = attackerKnownCookies,
               attackerCompletedCookies' = attackerCompletedCookies,
+              attackerKnownRequestCookies' = attackerKnownRequestCookies,
+              attackerKnownAccounts' = attackerKnownAccounts,
+              attackerReceivedPages' = attackerReceivedPages,
+              attackerCodeReceivedRequests' = attackerCodeReceivedRequests,
             }
             | ExchangeError_CodeReplayed => all {
               tokens' = revokeTokensOf(tokens, code),
@@ -2960,6 +3077,10 @@ module session {
               browserTabs' = browserTabs,
               attackerKnownCookies' = attackerKnownCookies,
               attackerCompletedCookies' = attackerCompletedCookies,
+              attackerKnownRequestCookies' = attackerKnownRequestCookies,
+              attackerKnownAccounts' = attackerKnownAccounts,
+              attackerReceivedPages' = attackerReceivedPages,
+              attackerCodeReceivedRequests' = attackerCodeReceivedRequests,
             }
           },
         }
@@ -3014,6 +3135,10 @@ module session {
           browserTabs' = browserTabs,
           attackerKnownCookies' = attackerKnownCookies,
           attackerCompletedCookies' = attackerCompletedCookies,
+          attackerKnownRequestCookies' = attackerKnownRequestCookies,
+          attackerKnownAccounts' = attackerKnownAccounts,
+          attackerReceivedPages' = attackerReceivedPages,
+          attackerCodeReceivedRequests' = attackerCodeReceivedRequests,
         }
         | Result_Granted_ExchangeError_Err(failure) => all {
           match failure {
@@ -3044,6 +3169,10 @@ module session {
               browserTabs' = browserTabs,
               attackerKnownCookies' = attackerKnownCookies,
               attackerCompletedCookies' = attackerCompletedCookies,
+              attackerKnownRequestCookies' = attackerKnownRequestCookies,
+              attackerKnownAccounts' = attackerKnownAccounts,
+              attackerReceivedPages' = attackerReceivedPages,
+              attackerCodeReceivedRequests' = attackerCodeReceivedRequests,
             }
             | ExchangeError_InvalidGrant => all {
               false,
@@ -3072,6 +3201,10 @@ module session {
               browserTabs' = browserTabs,
               attackerKnownCookies' = attackerKnownCookies,
               attackerCompletedCookies' = attackerCompletedCookies,
+              attackerKnownRequestCookies' = attackerKnownRequestCookies,
+              attackerKnownAccounts' = attackerKnownAccounts,
+              attackerReceivedPages' = attackerReceivedPages,
+              attackerCodeReceivedRequests' = attackerCodeReceivedRequests,
             }
             | ExchangeError_CodeReplayed => all {
               tokens' = revokeTokensOf(tokens, code),
@@ -3099,6 +3232,10 @@ module session {
               browserTabs' = browserTabs,
               attackerKnownCookies' = attackerKnownCookies,
               attackerCompletedCookies' = attackerCompletedCookies,
+              attackerKnownRequestCookies' = attackerKnownRequestCookies,
+              attackerKnownAccounts' = attackerKnownAccounts,
+              attackerReceivedPages' = attackerReceivedPages,
+              attackerCodeReceivedRequests' = attackerCodeReceivedRequests,
             }
           },
         }
@@ -3142,6 +3279,10 @@ module session {
       browserTabs' = browserTabs,
       attackerKnownCookies' = attackerKnownCookies,
       attackerCompletedCookies' = attackerCompletedCookies,
+      attackerKnownRequestCookies' = attackerKnownRequestCookies,
+      attackerKnownAccounts' = attackerKnownAccounts,
+      attackerReceivedPages' = attackerReceivedPages,
+      attackerCodeReceivedRequests' = attackerCodeReceivedRequests,
     }
   }
   
@@ -3213,6 +3354,7 @@ module session {
           not(codes.keys().contains(codeId)),
           codes' = codes.put(codeId, code),
           issuances' = issuances.union(Set(issuanceOf(rid, submitted.browser, Option_RequestBindingId_Some(started.request.binding), code, codeId, if (sessions.keys().contains(submitted.browser)) sessions.get(submitted.browser) else Map(), clock, Option_Authentication_None))),
+          userRequestIds.contains(response.request),
           browserTabs' = browserTabs.put(tab, TabState_Awaiting(response)),
           accounts' = accounts,
           sessions' = sessions,
@@ -3235,8 +3377,13 @@ module session {
           browserRequestJar' = browserRequestJar,
           attackerKnownCookies' = attackerKnownCookies,
           attackerCompletedCookies' = attackerCompletedCookies,
+          attackerKnownRequestCookies' = attackerKnownRequestCookies,
+          attackerKnownAccounts' = attackerKnownAccounts,
+          attackerReceivedPages' = attackerReceivedPages,
+          attackerCodeReceivedRequests' = attackerCodeReceivedRequests,
         }
         | Option_Code_None => all {
+          userRequestIds.contains(response.request),
           browserTabs' = browserTabs.put(tab, TabState_Awaiting(response)),
           accounts' = accounts,
           sessions' = sessions,
@@ -3261,6 +3408,10 @@ module session {
           browserRequestJar' = browserRequestJar,
           attackerKnownCookies' = attackerKnownCookies,
           attackerCompletedCookies' = attackerCompletedCookies,
+          attackerKnownRequestCookies' = attackerKnownRequestCookies,
+          attackerKnownAccounts' = attackerKnownAccounts,
+          attackerReceivedPages' = attackerReceivedPages,
+          attackerCodeReceivedRequests' = attackerCodeReceivedRequests,
         }
       },
     }
@@ -3310,6 +3461,10 @@ module session {
           emptiedCookies' = emptiedCookies,
           attackerKnownCookies' = attackerKnownCookies,
           attackerCompletedCookies' = attackerCompletedCookies,
+          attackerKnownRequestCookies' = attackerKnownRequestCookies,
+          attackerKnownAccounts' = attackerKnownAccounts,
+          attackerReceivedPages' = attackerReceivedPages,
+          attackerCodeReceivedRequests' = attackerCodeReceivedRequests,
         }
         | TabState_Unopened => all {
           false,
@@ -3339,6 +3494,10 @@ module session {
           browserTabs' = browserTabs,
           attackerKnownCookies' = attackerKnownCookies,
           attackerCompletedCookies' = attackerCompletedCookies,
+          attackerKnownRequestCookies' = attackerKnownRequestCookies,
+          attackerKnownAccounts' = attackerKnownAccounts,
+          attackerReceivedPages' = attackerReceivedPages,
+          attackerCodeReceivedRequests' = attackerCodeReceivedRequests,
         }
         | TabState_Showing(_) => all {
           false,
@@ -3368,6 +3527,10 @@ module session {
           browserTabs' = browserTabs,
           attackerKnownCookies' = attackerKnownCookies,
           attackerCompletedCookies' = attackerCompletedCookies,
+          attackerKnownRequestCookies' = attackerKnownRequestCookies,
+          attackerKnownAccounts' = attackerKnownAccounts,
+          attackerReceivedPages' = attackerReceivedPages,
+          attackerCodeReceivedRequests' = attackerCodeReceivedRequests,
         }
         | TabState_Completing(_) => all {
           false,
@@ -3397,6 +3560,10 @@ module session {
           browserTabs' = browserTabs,
           attackerKnownCookies' = attackerKnownCookies,
           attackerCompletedCookies' = attackerCompletedCookies,
+          attackerKnownRequestCookies' = attackerKnownRequestCookies,
+          attackerKnownAccounts' = attackerKnownAccounts,
+          attackerReceivedPages' = attackerReceivedPages,
+          attackerCodeReceivedRequests' = attackerCodeReceivedRequests,
         }
         | TabState_Completed => all {
           false,
@@ -3426,6 +3593,10 @@ module session {
           browserTabs' = browserTabs,
           attackerKnownCookies' = attackerKnownCookies,
           attackerCompletedCookies' = attackerCompletedCookies,
+          attackerKnownRequestCookies' = attackerKnownRequestCookies,
+          attackerKnownAccounts' = attackerKnownAccounts,
+          attackerReceivedPages' = attackerReceivedPages,
+          attackerCodeReceivedRequests' = attackerCodeReceivedRequests,
         }
         | TabState_Stuck(_) => all {
           false,
@@ -3455,6 +3626,10 @@ module session {
           browserTabs' = browserTabs,
           attackerKnownCookies' = attackerKnownCookies,
           attackerCompletedCookies' = attackerCompletedCookies,
+          attackerKnownRequestCookies' = attackerKnownRequestCookies,
+          attackerKnownAccounts' = attackerKnownAccounts,
+          attackerReceivedPages' = attackerReceivedPages,
+          attackerCodeReceivedRequests' = attackerCodeReceivedRequests,
         }
       },
     }
@@ -3543,6 +3718,10 @@ module session {
           browserRequestJar' = browserRequestJar,
           attackerKnownCookies' = attackerKnownCookies,
           attackerCompletedCookies' = attackerCompletedCookies,
+          attackerKnownRequestCookies' = attackerKnownRequestCookies,
+          attackerKnownAccounts' = attackerKnownAccounts,
+          attackerReceivedPages' = attackerReceivedPages,
+          attackerCodeReceivedRequests' = attackerCodeReceivedRequests,
         }
         | Result_Advance_Refusal_Err(_) => all {
           browserTabs' = browserTabs.put(tab, TabState_Awaiting(response)),
@@ -3571,6 +3750,139 @@ module session {
           browserRequestJar' = browserRequestJar,
           attackerKnownCookies' = attackerKnownCookies,
           attackerCompletedCookies' = attackerCompletedCookies,
+          attackerKnownRequestCookies' = attackerKnownRequestCookies,
+          attackerKnownAccounts' = attackerKnownAccounts,
+          attackerReceivedPages' = attackerReceivedPages,
+          attackerCodeReceivedRequests' = attackerCodeReceivedRequests,
+        }
+      },
+    }
+  }
+  
+  // 利用者が、タブに表示されたアカウントの選択画面で、表示されたアカウントを1つ選んで送信する
+  action selectTab = {
+    nondet tab = tabIds.oneOf()
+    nondet screen = (match browserTabs.get(tab) {
+      | TabState_Showing(shown) => Set(shown)
+      | TabState_Unopened => Set()
+      | TabState_Awaiting(_) => Set()
+      | TabState_Completing(_) => Set()
+      | TabState_Completed => Set()
+      | TabState_Stuck(_) => Set()
+    }).filter(candidate => match candidate.page.screen {
+      | Screen_Create => false
+      | Screen_SelectAccount(_) => true
+      | Screen_Login(_) => false
+      | Screen_Consent(_) => false
+    }).oneOf()
+    nondet cookie = (match browserJar {
+      | Option_BrowserId_Some(held) => Set(held)
+      | Option_BrowserId_None => Set()
+    }).oneOf()
+    nondet selectedAccount = (match screen.page.screen {
+      | Screen_Create => Set()
+      | Screen_SelectAccount(listedAccounts) => listedAccounts
+      | Screen_Login(_) => Set()
+      | Screen_Consent(_) => Set()
+    }).oneOf()
+    val request = { cookie: cookie, requestCookie: if (browserRequestJar.keys().contains(screen.request)) Option_RequestBindingId_Some(browserRequestJar.get(screen.request)) else Option_RequestBindingId_None, request: screen.request, account: selectedAccount }
+    val req = requests.get(request.request)
+    val ctx = { accounts: accounts, session: if (sessions.keys().contains(request.cookie)) sessions.get(request.cookie) else Map(), consents: consents }
+    val outcome = selectAccount(req, request.requestCookie, request.account, ctx, clock)
+    val response = { setCookie: Option_BrowserId_None, requestCookie: Option_RequestBindingId_None, removedCookies: Set(), request: request.request, display: match outcome {
+      | Result_Advance_Refusal_Ok(advance) => match authorizationResponse({ request: Option_AuthRequest_Some(advance.request), presented: request.requestCookie, context: advance.context, now: clock, issued: Option_AuthorizationCode_None, refusal: Option_Refusal_None }) {
+          | AuthorizationResponse_Interact(page) => Display_Prompted(page)
+          | AuthorizationResponse_Complete => Display_CompletionAsked
+          | AuthorizationResponse_Redirect(redirect) => match redirect.result {
+              | AuthorizationResult_CodeIssued(_) => Display_CodeDelivered
+              | AuthorizationResult_ErrorReturned(_) => Display_ErrorDelivered
+            }
+          | AuthorizationResponse_ShowError(errorPage) => Display_ErrorShown(errorPage.reason)
+        }
+      | Result_Advance_Refusal_Err(refusal) => match authorizationResponse({ request: Option_AuthRequest_Some(req), presented: request.requestCookie, context: { accounts: accounts, session: if (sessions.keys().contains(request.cookie)) sessions.get(request.cookie) else Map(), consents: consents }, now: clock, issued: Option_AuthorizationCode_None, refusal: Option_Refusal_Some(refusal) }) {
+          | AuthorizationResponse_Interact(page) => Display_Prompted(page)
+          | AuthorizationResponse_Complete => Display_CompletionAsked
+          | AuthorizationResponse_Redirect(redirect) => match redirect.result {
+              | AuthorizationResult_CodeIssued(_) => Display_CodeDelivered
+              | AuthorizationResult_ErrorReturned(_) => Display_ErrorDelivered
+            }
+          | AuthorizationResponse_ShowError(errorPage) => Display_ErrorShown(errorPage.reason)
+        }
+    } }
+    all {
+      match outcome {
+        | Result_Advance_Refusal_Ok(advance) => all {
+          match advance.request.state {
+            | RequestState_Pending(_) => true
+            | RequestState_Issued(_) => true
+            | RequestState_Failed(_) => false
+          },
+          requests' = requests.put(request.request, advance.request),
+          sessions' = sessions.put(request.cookie, advance.context.session),
+          consents' = advance.context.consents,
+          accounts' = advance.context.accounts,
+          events' = events.union(eventsOf(request.request, request.requestCookie, req, advance.request, if (sessions.keys().contains(request.cookie)) sessions.get(request.cookie) else Map(), clock)),
+          failedOperations' = match advance.request.state {
+            | RequestState_Pending(_) => failedOperations
+            | RequestState_Issued(_) => failedOperations
+            | RequestState_Failed(_) => failedOperations.union(Set({ request: request.request, browser: request.cookie, presented: request.requestCookie }))
+          },
+          browserTabs' = browserTabs.put(tab, TabState_Awaiting(response)),
+          codes' = codes,
+          tokens' = tokens,
+          clock' = clock,
+          cancellations' = cancellations,
+          issuances' = issuances,
+          grants' = grants,
+          replayed' = replayed,
+          settings' = settings,
+          submissions' = submissions,
+          knownCodes' = knownCodes,
+          knownTokens' = knownTokens,
+          attackerGrants' = attackerGrants,
+          clientLogins' = clientLogins,
+          renewedCookies' = renewedCookies,
+          emptiedCookies' = emptiedCookies,
+          browserJar' = browserJar,
+          browserRequestJar' = browserRequestJar,
+          attackerKnownCookies' = attackerKnownCookies,
+          attackerCompletedCookies' = attackerCompletedCookies,
+          attackerKnownRequestCookies' = attackerKnownRequestCookies,
+          attackerKnownAccounts' = attackerKnownAccounts,
+          attackerReceivedPages' = attackerReceivedPages,
+          attackerCodeReceivedRequests' = attackerCodeReceivedRequests,
+        }
+        | Result_Advance_Refusal_Err(_) => all {
+          browserTabs' = browserTabs.put(tab, TabState_Awaiting(response)),
+          accounts' = accounts,
+          sessions' = sessions,
+          consents' = consents,
+          requests' = requests,
+          codes' = codes,
+          tokens' = tokens,
+          clock' = clock,
+          events' = events,
+          cancellations' = cancellations,
+          issuances' = issuances,
+          grants' = grants,
+          replayed' = replayed,
+          settings' = settings,
+          submissions' = submissions,
+          knownCodes' = knownCodes,
+          knownTokens' = knownTokens,
+          attackerGrants' = attackerGrants,
+          clientLogins' = clientLogins,
+          failedOperations' = failedOperations,
+          renewedCookies' = renewedCookies,
+          emptiedCookies' = emptiedCookies,
+          browserJar' = browserJar,
+          browserRequestJar' = browserRequestJar,
+          attackerKnownCookies' = attackerKnownCookies,
+          attackerCompletedCookies' = attackerCompletedCookies,
+          attackerKnownRequestCookies' = attackerKnownRequestCookies,
+          attackerKnownAccounts' = attackerKnownAccounts,
+          attackerReceivedPages' = attackerReceivedPages,
+          attackerCodeReceivedRequests' = attackerCodeReceivedRequests,
         }
       },
     }
@@ -3667,6 +3979,10 @@ module session {
           browserRequestJar' = browserRequestJar,
           attackerKnownCookies' = attackerKnownCookies,
           attackerCompletedCookies' = attackerCompletedCookies,
+          attackerKnownRequestCookies' = attackerKnownRequestCookies,
+          attackerKnownAccounts' = attackerKnownAccounts,
+          attackerReceivedPages' = attackerReceivedPages,
+          attackerCodeReceivedRequests' = attackerCodeReceivedRequests,
         }
         | Result_Advance_Refusal_Err(_) => all {
           browserTabs' = browserTabs.put(tab, TabState_Awaiting(response)),
@@ -3695,6 +4011,10 @@ module session {
           browserRequestJar' = browserRequestJar,
           attackerKnownCookies' = attackerKnownCookies,
           attackerCompletedCookies' = attackerCompletedCookies,
+          attackerKnownRequestCookies' = attackerKnownRequestCookies,
+          attackerKnownAccounts' = attackerKnownAccounts,
+          attackerReceivedPages' = attackerReceivedPages,
+          attackerCodeReceivedRequests' = attackerCodeReceivedRequests,
         }
       },
     }
@@ -3776,6 +4096,10 @@ module session {
               browserRequestJar' = browserRequestJar,
               attackerKnownCookies' = attackerKnownCookies,
               attackerCompletedCookies' = attackerCompletedCookies,
+              attackerKnownRequestCookies' = attackerKnownRequestCookies,
+              attackerKnownAccounts' = attackerKnownAccounts,
+              attackerReceivedPages' = attackerReceivedPages,
+              attackerCodeReceivedRequests' = attackerCodeReceivedRequests,
             }
             | Option_Code_None => all {
               false,
@@ -3805,6 +4129,10 @@ module session {
               browserRequestJar' = browserRequestJar,
               attackerKnownCookies' = attackerKnownCookies,
               attackerCompletedCookies' = attackerCompletedCookies,
+              attackerKnownRequestCookies' = attackerKnownRequestCookies,
+              attackerKnownAccounts' = attackerKnownAccounts,
+              attackerReceivedPages' = attackerReceivedPages,
+              attackerCodeReceivedRequests' = attackerCodeReceivedRequests,
             }
           },
         }
@@ -3835,6 +4163,10 @@ module session {
           browserRequestJar' = browserRequestJar,
           attackerKnownCookies' = attackerKnownCookies,
           attackerCompletedCookies' = attackerCompletedCookies,
+          attackerKnownRequestCookies' = attackerKnownRequestCookies,
+          attackerKnownAccounts' = attackerKnownAccounts,
+          attackerReceivedPages' = attackerReceivedPages,
+          attackerCodeReceivedRequests' = attackerCodeReceivedRequests,
         }
       },
     }
@@ -3906,10 +4238,48 @@ module session {
           not(codes.keys().contains(codeId)),
           codes' = codes.put(codeId, code),
           issuances' = issuances.union(Set(issuanceOf(rid, submitted.browser, Option_RequestBindingId_Some(started.request.binding), code, codeId, if (sessions.keys().contains(submitted.browser)) sessions.get(submitted.browser) else Map(), clock, Option_Authentication_None))),
+          attackerRequestIds.contains(response.request),
           attackerKnownCookies' = attackerKnownCookies.union(match response.setCookie {
             | Option_BrowserId_Some(issuedCookie) => Set(issuedCookie)
             | Option_BrowserId_None => Set()
           }),
+          attackerKnownRequestCookies' = match response.requestCookie {
+            | Option_RequestBindingId_Some(issuedRequestCookie) => attackerKnownRequestCookies.put(response.request, issuedRequestCookie)
+            | Option_RequestBindingId_None => attackerKnownRequestCookies
+          },
+          attackerKnownAccounts' = attackerKnownAccounts.union(match response.display {
+            | Display_Prompted(shownPage) => match shownPage.screen {
+                | Screen_Create => Set()
+                | Screen_SelectAccount(listed) => listed
+                | Screen_Login(loginTarget) => match loginTarget {
+                    | LoginTarget_AnyAccount => Set()
+                    | LoginTarget_Suggested(suggested) => Set(suggested)
+                    | LoginTarget_Required(required) => Set(required)
+                  }
+                | Screen_Consent(consentScreen) => match consentScreen.account {
+                    | Option_AccountId_Some(consenting) => Set(consenting)
+                    | Option_AccountId_None => Set()
+                  }
+              }
+            | Display_CompletionAsked => Set()
+            | Display_CodeDelivered => Set()
+            | Display_ErrorDelivered => Set()
+            | Display_ErrorShown(_) => Set()
+          }),
+          attackerReceivedPages' = match response.display {
+            | Display_Prompted(receivedPage) => attackerReceivedPages.put(response.request, receivedPage.with("refusal", Option_Refusal_None))
+            | Display_CompletionAsked => attackerReceivedPages
+            | Display_CodeDelivered => attackerReceivedPages
+            | Display_ErrorDelivered => attackerReceivedPages
+            | Display_ErrorShown(_) => attackerReceivedPages
+          },
+          attackerCodeReceivedRequests' = match response.display {
+            | Display_Prompted(_) => attackerCodeReceivedRequests
+            | Display_CompletionAsked => attackerCodeReceivedRequests
+            | Display_CodeDelivered => attackerCodeReceivedRequests.union(Set(response.request))
+            | Display_ErrorDelivered => attackerCodeReceivedRequests
+            | Display_ErrorShown(_) => attackerCodeReceivedRequests
+          },
           accounts' = accounts,
           sessions' = sessions,
           consents' = consents,
@@ -3933,10 +4303,48 @@ module session {
           attackerCompletedCookies' = attackerCompletedCookies,
         }
         | Option_Code_None => all {
+          attackerRequestIds.contains(response.request),
           attackerKnownCookies' = attackerKnownCookies.union(match response.setCookie {
             | Option_BrowserId_Some(issuedCookie) => Set(issuedCookie)
             | Option_BrowserId_None => Set()
           }),
+          attackerKnownRequestCookies' = match response.requestCookie {
+            | Option_RequestBindingId_Some(issuedRequestCookie) => attackerKnownRequestCookies.put(response.request, issuedRequestCookie)
+            | Option_RequestBindingId_None => attackerKnownRequestCookies
+          },
+          attackerKnownAccounts' = attackerKnownAccounts.union(match response.display {
+            | Display_Prompted(shownPage) => match shownPage.screen {
+                | Screen_Create => Set()
+                | Screen_SelectAccount(listed) => listed
+                | Screen_Login(loginTarget) => match loginTarget {
+                    | LoginTarget_AnyAccount => Set()
+                    | LoginTarget_Suggested(suggested) => Set(suggested)
+                    | LoginTarget_Required(required) => Set(required)
+                  }
+                | Screen_Consent(consentScreen) => match consentScreen.account {
+                    | Option_AccountId_Some(consenting) => Set(consenting)
+                    | Option_AccountId_None => Set()
+                  }
+              }
+            | Display_CompletionAsked => Set()
+            | Display_CodeDelivered => Set()
+            | Display_ErrorDelivered => Set()
+            | Display_ErrorShown(_) => Set()
+          }),
+          attackerReceivedPages' = match response.display {
+            | Display_Prompted(receivedPage) => attackerReceivedPages.put(response.request, receivedPage.with("refusal", Option_Refusal_None))
+            | Display_CompletionAsked => attackerReceivedPages
+            | Display_CodeDelivered => attackerReceivedPages
+            | Display_ErrorDelivered => attackerReceivedPages
+            | Display_ErrorShown(_) => attackerReceivedPages
+          },
+          attackerCodeReceivedRequests' = match response.display {
+            | Display_Prompted(_) => attackerCodeReceivedRequests
+            | Display_CompletionAsked => attackerCodeReceivedRequests
+            | Display_CodeDelivered => attackerCodeReceivedRequests.union(Set(response.request))
+            | Display_ErrorDelivered => attackerCodeReceivedRequests
+            | Display_ErrorShown(_) => attackerCodeReceivedRequests
+          },
           accounts' = accounts,
           sessions' = sessions,
           consents' = consents,
@@ -4032,12 +4440,50 @@ module session {
           not(codes.keys().contains(codeId)),
           codes' = codes.put(codeId, code),
           issuances' = issuances.union(Set(issuanceOf(rid, submitted.browser, Option_RequestBindingId_Some(started.request.binding), code, codeId, if (sessions.keys().contains(submitted.browser)) sessions.get(submitted.browser) else Map(), clock, Option_Authentication_None))),
+          attackerRequestIds.contains(response.request),
           attackerCompletedCookies' = match response.display {
             | Display_Prompted(_) => attackerCompletedCookies
             | Display_CompletionAsked => attackerCompletedCookies
             | Display_CodeDelivered => attackerCompletedCookies.union(Set(cookie))
             | Display_ErrorDelivered => attackerCompletedCookies
             | Display_ErrorShown(_) => attackerCompletedCookies
+          },
+          attackerKnownRequestCookies' = match response.requestCookie {
+            | Option_RequestBindingId_Some(issuedRequestCookie) => attackerKnownRequestCookies.put(response.request, issuedRequestCookie)
+            | Option_RequestBindingId_None => attackerKnownRequestCookies
+          },
+          attackerKnownAccounts' = attackerKnownAccounts.union(match response.display {
+            | Display_Prompted(shownPage) => match shownPage.screen {
+                | Screen_Create => Set()
+                | Screen_SelectAccount(listed) => listed
+                | Screen_Login(loginTarget) => match loginTarget {
+                    | LoginTarget_AnyAccount => Set()
+                    | LoginTarget_Suggested(suggested) => Set(suggested)
+                    | LoginTarget_Required(required) => Set(required)
+                  }
+                | Screen_Consent(consentScreen) => match consentScreen.account {
+                    | Option_AccountId_Some(consenting) => Set(consenting)
+                    | Option_AccountId_None => Set()
+                  }
+              }
+            | Display_CompletionAsked => Set()
+            | Display_CodeDelivered => Set()
+            | Display_ErrorDelivered => Set()
+            | Display_ErrorShown(_) => Set()
+          }),
+          attackerReceivedPages' = match response.display {
+            | Display_Prompted(receivedPage) => attackerReceivedPages.put(response.request, receivedPage.with("refusal", Option_Refusal_None))
+            | Display_CompletionAsked => attackerReceivedPages
+            | Display_CodeDelivered => attackerReceivedPages
+            | Display_ErrorDelivered => attackerReceivedPages
+            | Display_ErrorShown(_) => attackerReceivedPages
+          },
+          attackerCodeReceivedRequests' = match response.display {
+            | Display_Prompted(_) => attackerCodeReceivedRequests
+            | Display_CompletionAsked => attackerCodeReceivedRequests
+            | Display_CodeDelivered => attackerCodeReceivedRequests.union(Set(response.request))
+            | Display_ErrorDelivered => attackerCodeReceivedRequests
+            | Display_ErrorShown(_) => attackerCodeReceivedRequests
           },
           accounts' = accounts,
           sessions' = sessions,
@@ -4062,12 +4508,50 @@ module session {
           attackerKnownCookies' = attackerKnownCookies,
         }
         | Option_Code_None => all {
+          attackerRequestIds.contains(response.request),
           attackerCompletedCookies' = match response.display {
             | Display_Prompted(_) => attackerCompletedCookies
             | Display_CompletionAsked => attackerCompletedCookies
             | Display_CodeDelivered => attackerCompletedCookies.union(Set(cookie))
             | Display_ErrorDelivered => attackerCompletedCookies
             | Display_ErrorShown(_) => attackerCompletedCookies
+          },
+          attackerKnownRequestCookies' = match response.requestCookie {
+            | Option_RequestBindingId_Some(issuedRequestCookie) => attackerKnownRequestCookies.put(response.request, issuedRequestCookie)
+            | Option_RequestBindingId_None => attackerKnownRequestCookies
+          },
+          attackerKnownAccounts' = attackerKnownAccounts.union(match response.display {
+            | Display_Prompted(shownPage) => match shownPage.screen {
+                | Screen_Create => Set()
+                | Screen_SelectAccount(listed) => listed
+                | Screen_Login(loginTarget) => match loginTarget {
+                    | LoginTarget_AnyAccount => Set()
+                    | LoginTarget_Suggested(suggested) => Set(suggested)
+                    | LoginTarget_Required(required) => Set(required)
+                  }
+                | Screen_Consent(consentScreen) => match consentScreen.account {
+                    | Option_AccountId_Some(consenting) => Set(consenting)
+                    | Option_AccountId_None => Set()
+                  }
+              }
+            | Display_CompletionAsked => Set()
+            | Display_CodeDelivered => Set()
+            | Display_ErrorDelivered => Set()
+            | Display_ErrorShown(_) => Set()
+          }),
+          attackerReceivedPages' = match response.display {
+            | Display_Prompted(receivedPage) => attackerReceivedPages.put(response.request, receivedPage.with("refusal", Option_Refusal_None))
+            | Display_CompletionAsked => attackerReceivedPages
+            | Display_CodeDelivered => attackerReceivedPages
+            | Display_ErrorDelivered => attackerReceivedPages
+            | Display_ErrorShown(_) => attackerReceivedPages
+          },
+          attackerCodeReceivedRequests' = match response.display {
+            | Display_Prompted(_) => attackerCodeReceivedRequests
+            | Display_CompletionAsked => attackerCodeReceivedRequests
+            | Display_CodeDelivered => attackerCodeReceivedRequests.union(Set(response.request))
+            | Display_ErrorDelivered => attackerCodeReceivedRequests
+            | Display_ErrorShown(_) => attackerCodeReceivedRequests
           },
           accounts' = accounts,
           sessions' = sessions,
@@ -4092,6 +4576,904 @@ module session {
           browserRequestJar' = browserRequestJar,
           browserTabs' = browserTabs,
           attackerKnownCookies' = attackerKnownCookies,
+        }
+      },
+    }
+  }
+  
+  // 攻撃者が、自分が始めたリクエストに、攻撃者のアカウントのログインを送信する
+  action loginAsAttacker = {
+    nondet startedRequest = attackerKnownRequestCookies.keys().oneOf()
+    nondet cookie = attackerKnownCookies.oneOf()
+    nondet account = attackerAccounts.oneOf()
+    val request = { cookie: cookie, requestCookie: Option_RequestBindingId_Some(attackerKnownRequestCookies.get(startedRequest)), request: startedRequest, account: account }
+    nondet renewal = loginSecretsOfRenewals.keys().filter(index => (index == renewedCookies.size())).oneOf()
+    val browserSecret = loginSecretsOfRenewals.get(renewal)
+    val req = requests.get(request.request)
+    val ctx = { accounts: accounts, session: if (sessions.keys().contains(request.cookie)) sessions.get(request.cookie) else Map(), consents: consents }
+    val renewed = browserIdOf(browserSecret)
+    val outcome = loginAccount(req, request.requestCookie, request.account, ctx, clock)
+    val signedIn = match outcome {
+      | Result_Advance_Refusal_Ok(advance) => signInResponse(Option_AuthRequest_Some(advance.request), request.requestCookie, advance.context, advance.context.session, request.account, browserSecret, clock, Option_Refusal_None)
+      | Result_Advance_Refusal_Err(refusal) => signInResponse(Option_AuthRequest_Some(req), request.requestCookie, ctx, { accounts: accounts, session: if (sessions.keys().contains(renewed)) sessions.get(renewed) else Map(), consents: consents }.session, request.account, browserSecret, clock, Option_Refusal_Some(refusal))
+    }
+    val response = { setCookie: match signedIn.loginCookie {
+      | Option_BrowserSecret_Some(issuedLoginCookie) => Option_BrowserId_Some(browserIdOf(issuedLoginCookie))
+      | Option_BrowserSecret_None => Option_BrowserId_None
+    }, requestCookie: Option_RequestBindingId_None, removedCookies: Set(), request: request.request, display: match signedIn.page {
+      | AuthorizationResponse_Interact(page) => Display_Prompted(page)
+      | AuthorizationResponse_Complete => Display_CompletionAsked
+      | AuthorizationResponse_Redirect(redirect) => match redirect.result {
+          | AuthorizationResult_CodeIssued(_) => Display_CodeDelivered
+          | AuthorizationResult_ErrorReturned(_) => Display_ErrorDelivered
+        }
+      | AuthorizationResponse_ShowError(errorPage) => Display_ErrorShown(errorPage.reason)
+    } }
+    all {
+      match outcome {
+        | Result_Advance_Refusal_Ok(advance) => all {
+          match advance.request.state {
+            | RequestState_Pending(_) => true
+            | RequestState_Issued(_) => true
+            | RequestState_Failed(_) => false
+          },
+          renewable(request.cookie, renewed, sessions),
+          requests' = requests.put(request.request, advance.request),
+          sessions' = renewSessions(sessions, request.cookie, renewed, advance.context.session),
+          consents' = advance.context.consents,
+          accounts' = advance.context.accounts,
+          events' = events.union(eventsOf(request.request, request.requestCookie, req, advance.request, if (sessions.keys().contains(request.cookie)) sessions.get(request.cookie) else Map(), clock)),
+          failedOperations' = match advance.request.state {
+            | RequestState_Pending(_) => failedOperations
+            | RequestState_Issued(_) => failedOperations
+            | RequestState_Failed(_) => failedOperations.union(Set({ request: request.request, browser: renewed, presented: request.requestCookie }))
+          },
+          renewedCookies' = renewedCookies.union(Set({ previous: request.cookie, renewed: renewed })),
+          emptiedCookies' = emptiedCookies.union(Set(request.cookie)),
+          attackerKnownCookies' = attackerKnownCookies.union(match response.setCookie {
+            | Option_BrowserId_Some(issuedCookie) => Set(issuedCookie)
+            | Option_BrowserId_None => Set()
+          }),
+          attackerKnownAccounts' = attackerKnownAccounts.union(match response.display {
+            | Display_Prompted(shownPage) => match shownPage.screen {
+                | Screen_Create => Set()
+                | Screen_SelectAccount(listed) => listed
+                | Screen_Login(loginTarget) => match loginTarget {
+                    | LoginTarget_AnyAccount => Set()
+                    | LoginTarget_Suggested(suggested) => Set(suggested)
+                    | LoginTarget_Required(required) => Set(required)
+                  }
+                | Screen_Consent(consentScreen) => match consentScreen.account {
+                    | Option_AccountId_Some(consenting) => Set(consenting)
+                    | Option_AccountId_None => Set()
+                  }
+              }
+            | Display_CompletionAsked => Set()
+            | Display_CodeDelivered => Set()
+            | Display_ErrorDelivered => Set()
+            | Display_ErrorShown(_) => Set()
+          }),
+          attackerReceivedPages' = match response.display {
+            | Display_Prompted(receivedPage) => attackerReceivedPages.put(response.request, receivedPage.with("refusal", Option_Refusal_None))
+            | Display_CompletionAsked => attackerReceivedPages
+            | Display_CodeDelivered => attackerReceivedPages
+            | Display_ErrorDelivered => attackerReceivedPages
+            | Display_ErrorShown(_) => attackerReceivedPages
+          },
+          attackerCodeReceivedRequests' = match response.display {
+            | Display_Prompted(_) => attackerCodeReceivedRequests
+            | Display_CompletionAsked => attackerCodeReceivedRequests
+            | Display_CodeDelivered => attackerCodeReceivedRequests.union(Set(response.request))
+            | Display_ErrorDelivered => attackerCodeReceivedRequests
+            | Display_ErrorShown(_) => attackerCodeReceivedRequests
+          },
+          codes' = codes,
+          tokens' = tokens,
+          clock' = clock,
+          cancellations' = cancellations,
+          issuances' = issuances,
+          grants' = grants,
+          replayed' = replayed,
+          settings' = settings,
+          submissions' = submissions,
+          knownCodes' = knownCodes,
+          knownTokens' = knownTokens,
+          attackerGrants' = attackerGrants,
+          clientLogins' = clientLogins,
+          browserJar' = browserJar,
+          browserRequestJar' = browserRequestJar,
+          browserTabs' = browserTabs,
+          attackerCompletedCookies' = attackerCompletedCookies,
+          attackerKnownRequestCookies' = attackerKnownRequestCookies,
+        }
+        | Result_Advance_Refusal_Err(_) => all {
+          attackerKnownCookies' = attackerKnownCookies.union(match response.setCookie {
+            | Option_BrowserId_Some(issuedCookie) => Set(issuedCookie)
+            | Option_BrowserId_None => Set()
+          }),
+          attackerKnownAccounts' = attackerKnownAccounts.union(match response.display {
+            | Display_Prompted(shownPage) => match shownPage.screen {
+                | Screen_Create => Set()
+                | Screen_SelectAccount(listed) => listed
+                | Screen_Login(loginTarget) => match loginTarget {
+                    | LoginTarget_AnyAccount => Set()
+                    | LoginTarget_Suggested(suggested) => Set(suggested)
+                    | LoginTarget_Required(required) => Set(required)
+                  }
+                | Screen_Consent(consentScreen) => match consentScreen.account {
+                    | Option_AccountId_Some(consenting) => Set(consenting)
+                    | Option_AccountId_None => Set()
+                  }
+              }
+            | Display_CompletionAsked => Set()
+            | Display_CodeDelivered => Set()
+            | Display_ErrorDelivered => Set()
+            | Display_ErrorShown(_) => Set()
+          }),
+          attackerReceivedPages' = match response.display {
+            | Display_Prompted(receivedPage) => attackerReceivedPages.put(response.request, receivedPage.with("refusal", Option_Refusal_None))
+            | Display_CompletionAsked => attackerReceivedPages
+            | Display_CodeDelivered => attackerReceivedPages
+            | Display_ErrorDelivered => attackerReceivedPages
+            | Display_ErrorShown(_) => attackerReceivedPages
+          },
+          attackerCodeReceivedRequests' = match response.display {
+            | Display_Prompted(_) => attackerCodeReceivedRequests
+            | Display_CompletionAsked => attackerCodeReceivedRequests
+            | Display_CodeDelivered => attackerCodeReceivedRequests.union(Set(response.request))
+            | Display_ErrorDelivered => attackerCodeReceivedRequests
+            | Display_ErrorShown(_) => attackerCodeReceivedRequests
+          },
+          accounts' = accounts,
+          sessions' = sessions,
+          consents' = consents,
+          requests' = requests,
+          codes' = codes,
+          tokens' = tokens,
+          clock' = clock,
+          events' = events,
+          cancellations' = cancellations,
+          issuances' = issuances,
+          grants' = grants,
+          replayed' = replayed,
+          settings' = settings,
+          submissions' = submissions,
+          knownCodes' = knownCodes,
+          knownTokens' = knownTokens,
+          attackerGrants' = attackerGrants,
+          clientLogins' = clientLogins,
+          failedOperations' = failedOperations,
+          renewedCookies' = renewedCookies,
+          emptiedCookies' = emptiedCookies,
+          browserJar' = browserJar,
+          browserRequestJar' = browserRequestJar,
+          browserTabs' = browserTabs,
+          attackerCompletedCookies' = attackerCompletedCookies,
+          attackerKnownRequestCookies' = attackerKnownRequestCookies,
+        }
+      },
+    }
+  }
+  
+  // 攻撃者が、自分が始めたリクエストに、知っているアカウント識別子の選択を送信する
+  action selectAsAttacker = {
+    nondet startedRequest = attackerKnownRequestCookies.keys().oneOf()
+    nondet cookie = attackerKnownCookies.oneOf()
+    nondet account = attackerKnownAccounts.oneOf()
+    val request = { cookie: cookie, requestCookie: Option_RequestBindingId_Some(attackerKnownRequestCookies.get(startedRequest)), request: startedRequest, account: account }
+    val req = requests.get(request.request)
+    val ctx = { accounts: accounts, session: if (sessions.keys().contains(request.cookie)) sessions.get(request.cookie) else Map(), consents: consents }
+    val outcome = selectAccount(req, request.requestCookie, request.account, ctx, clock)
+    val response = { setCookie: Option_BrowserId_None, requestCookie: Option_RequestBindingId_None, removedCookies: Set(), request: request.request, display: match outcome {
+      | Result_Advance_Refusal_Ok(advance) => match authorizationResponse({ request: Option_AuthRequest_Some(advance.request), presented: request.requestCookie, context: advance.context, now: clock, issued: Option_AuthorizationCode_None, refusal: Option_Refusal_None }) {
+          | AuthorizationResponse_Interact(page) => Display_Prompted(page)
+          | AuthorizationResponse_Complete => Display_CompletionAsked
+          | AuthorizationResponse_Redirect(redirect) => match redirect.result {
+              | AuthorizationResult_CodeIssued(_) => Display_CodeDelivered
+              | AuthorizationResult_ErrorReturned(_) => Display_ErrorDelivered
+            }
+          | AuthorizationResponse_ShowError(errorPage) => Display_ErrorShown(errorPage.reason)
+        }
+      | Result_Advance_Refusal_Err(refusal) => match authorizationResponse({ request: Option_AuthRequest_Some(req), presented: request.requestCookie, context: { accounts: accounts, session: if (sessions.keys().contains(request.cookie)) sessions.get(request.cookie) else Map(), consents: consents }, now: clock, issued: Option_AuthorizationCode_None, refusal: Option_Refusal_Some(refusal) }) {
+          | AuthorizationResponse_Interact(page) => Display_Prompted(page)
+          | AuthorizationResponse_Complete => Display_CompletionAsked
+          | AuthorizationResponse_Redirect(redirect) => match redirect.result {
+              | AuthorizationResult_CodeIssued(_) => Display_CodeDelivered
+              | AuthorizationResult_ErrorReturned(_) => Display_ErrorDelivered
+            }
+          | AuthorizationResponse_ShowError(errorPage) => Display_ErrorShown(errorPage.reason)
+        }
+    } }
+    all {
+      match outcome {
+        | Result_Advance_Refusal_Ok(advance) => all {
+          match advance.request.state {
+            | RequestState_Pending(_) => true
+            | RequestState_Issued(_) => true
+            | RequestState_Failed(_) => false
+          },
+          requests' = requests.put(request.request, advance.request),
+          sessions' = sessions.put(request.cookie, advance.context.session),
+          consents' = advance.context.consents,
+          accounts' = advance.context.accounts,
+          events' = events.union(eventsOf(request.request, request.requestCookie, req, advance.request, if (sessions.keys().contains(request.cookie)) sessions.get(request.cookie) else Map(), clock)),
+          failedOperations' = match advance.request.state {
+            | RequestState_Pending(_) => failedOperations
+            | RequestState_Issued(_) => failedOperations
+            | RequestState_Failed(_) => failedOperations.union(Set({ request: request.request, browser: request.cookie, presented: request.requestCookie }))
+          },
+          attackerKnownAccounts' = attackerKnownAccounts.union(match response.display {
+            | Display_Prompted(shownPage) => match shownPage.screen {
+                | Screen_Create => Set()
+                | Screen_SelectAccount(listed) => listed
+                | Screen_Login(loginTarget) => match loginTarget {
+                    | LoginTarget_AnyAccount => Set()
+                    | LoginTarget_Suggested(suggested) => Set(suggested)
+                    | LoginTarget_Required(required) => Set(required)
+                  }
+                | Screen_Consent(consentScreen) => match consentScreen.account {
+                    | Option_AccountId_Some(consenting) => Set(consenting)
+                    | Option_AccountId_None => Set()
+                  }
+              }
+            | Display_CompletionAsked => Set()
+            | Display_CodeDelivered => Set()
+            | Display_ErrorDelivered => Set()
+            | Display_ErrorShown(_) => Set()
+          }),
+          attackerReceivedPages' = match response.display {
+            | Display_Prompted(receivedPage) => attackerReceivedPages.put(response.request, receivedPage.with("refusal", Option_Refusal_None))
+            | Display_CompletionAsked => attackerReceivedPages
+            | Display_CodeDelivered => attackerReceivedPages
+            | Display_ErrorDelivered => attackerReceivedPages
+            | Display_ErrorShown(_) => attackerReceivedPages
+          },
+          attackerCodeReceivedRequests' = match response.display {
+            | Display_Prompted(_) => attackerCodeReceivedRequests
+            | Display_CompletionAsked => attackerCodeReceivedRequests
+            | Display_CodeDelivered => attackerCodeReceivedRequests.union(Set(response.request))
+            | Display_ErrorDelivered => attackerCodeReceivedRequests
+            | Display_ErrorShown(_) => attackerCodeReceivedRequests
+          },
+          codes' = codes,
+          tokens' = tokens,
+          clock' = clock,
+          cancellations' = cancellations,
+          issuances' = issuances,
+          grants' = grants,
+          replayed' = replayed,
+          settings' = settings,
+          submissions' = submissions,
+          knownCodes' = knownCodes,
+          knownTokens' = knownTokens,
+          attackerGrants' = attackerGrants,
+          clientLogins' = clientLogins,
+          renewedCookies' = renewedCookies,
+          emptiedCookies' = emptiedCookies,
+          browserJar' = browserJar,
+          browserRequestJar' = browserRequestJar,
+          browserTabs' = browserTabs,
+          attackerKnownCookies' = attackerKnownCookies,
+          attackerCompletedCookies' = attackerCompletedCookies,
+          attackerKnownRequestCookies' = attackerKnownRequestCookies,
+        }
+        | Result_Advance_Refusal_Err(_) => all {
+          attackerKnownAccounts' = attackerKnownAccounts.union(match response.display {
+            | Display_Prompted(shownPage) => match shownPage.screen {
+                | Screen_Create => Set()
+                | Screen_SelectAccount(listed) => listed
+                | Screen_Login(loginTarget) => match loginTarget {
+                    | LoginTarget_AnyAccount => Set()
+                    | LoginTarget_Suggested(suggested) => Set(suggested)
+                    | LoginTarget_Required(required) => Set(required)
+                  }
+                | Screen_Consent(consentScreen) => match consentScreen.account {
+                    | Option_AccountId_Some(consenting) => Set(consenting)
+                    | Option_AccountId_None => Set()
+                  }
+              }
+            | Display_CompletionAsked => Set()
+            | Display_CodeDelivered => Set()
+            | Display_ErrorDelivered => Set()
+            | Display_ErrorShown(_) => Set()
+          }),
+          attackerReceivedPages' = match response.display {
+            | Display_Prompted(receivedPage) => attackerReceivedPages.put(response.request, receivedPage.with("refusal", Option_Refusal_None))
+            | Display_CompletionAsked => attackerReceivedPages
+            | Display_CodeDelivered => attackerReceivedPages
+            | Display_ErrorDelivered => attackerReceivedPages
+            | Display_ErrorShown(_) => attackerReceivedPages
+          },
+          attackerCodeReceivedRequests' = match response.display {
+            | Display_Prompted(_) => attackerCodeReceivedRequests
+            | Display_CompletionAsked => attackerCodeReceivedRequests
+            | Display_CodeDelivered => attackerCodeReceivedRequests.union(Set(response.request))
+            | Display_ErrorDelivered => attackerCodeReceivedRequests
+            | Display_ErrorShown(_) => attackerCodeReceivedRequests
+          },
+          accounts' = accounts,
+          sessions' = sessions,
+          consents' = consents,
+          requests' = requests,
+          codes' = codes,
+          tokens' = tokens,
+          clock' = clock,
+          events' = events,
+          cancellations' = cancellations,
+          issuances' = issuances,
+          grants' = grants,
+          replayed' = replayed,
+          settings' = settings,
+          submissions' = submissions,
+          knownCodes' = knownCodes,
+          knownTokens' = knownTokens,
+          attackerGrants' = attackerGrants,
+          clientLogins' = clientLogins,
+          failedOperations' = failedOperations,
+          renewedCookies' = renewedCookies,
+          emptiedCookies' = emptiedCookies,
+          browserJar' = browserJar,
+          browserRequestJar' = browserRequestJar,
+          browserTabs' = browserTabs,
+          attackerKnownCookies' = attackerKnownCookies,
+          attackerCompletedCookies' = attackerCompletedCookies,
+          attackerKnownRequestCookies' = attackerKnownRequestCookies,
+        }
+      },
+    }
+  }
+  
+  // 攻撃者が、自分が始めたリクエストに、知っているアカウント識別子の同意を送信する
+  action consentAsAttacker = {
+    nondet startedRequest = attackerKnownRequestCookies.keys().oneOf()
+    nondet cookie = attackerKnownCookies.oneOf()
+    nondet account = attackerKnownAccounts.oneOf()
+    val request = { cookie: cookie, requestCookie: Option_RequestBindingId_Some(attackerKnownRequestCookies.get(startedRequest)), request: startedRequest, account: account }
+    val req = requests.get(request.request)
+    val ctx = { accounts: accounts, session: if (sessions.keys().contains(request.cookie)) sessions.get(request.cookie) else Map(), consents: consents }
+    val outcome = giveConsent(req, request.requestCookie, request.account, ctx, clock)
+    val response = { setCookie: Option_BrowserId_None, requestCookie: Option_RequestBindingId_None, removedCookies: Set(), request: request.request, display: match outcome {
+      | Result_Advance_Refusal_Ok(advance) => match authorizationResponse({ request: Option_AuthRequest_Some(advance.request), presented: request.requestCookie, context: advance.context, now: clock, issued: Option_AuthorizationCode_None, refusal: Option_Refusal_None }) {
+          | AuthorizationResponse_Interact(page) => Display_Prompted(page)
+          | AuthorizationResponse_Complete => Display_CompletionAsked
+          | AuthorizationResponse_Redirect(redirect) => match redirect.result {
+              | AuthorizationResult_CodeIssued(_) => Display_CodeDelivered
+              | AuthorizationResult_ErrorReturned(_) => Display_ErrorDelivered
+            }
+          | AuthorizationResponse_ShowError(errorPage) => Display_ErrorShown(errorPage.reason)
+        }
+      | Result_Advance_Refusal_Err(refusal) => match authorizationResponse({ request: Option_AuthRequest_Some(req), presented: request.requestCookie, context: { accounts: accounts, session: if (sessions.keys().contains(request.cookie)) sessions.get(request.cookie) else Map(), consents: consents }, now: clock, issued: Option_AuthorizationCode_None, refusal: Option_Refusal_Some(refusal) }) {
+          | AuthorizationResponse_Interact(page) => Display_Prompted(page)
+          | AuthorizationResponse_Complete => Display_CompletionAsked
+          | AuthorizationResponse_Redirect(redirect) => match redirect.result {
+              | AuthorizationResult_CodeIssued(_) => Display_CodeDelivered
+              | AuthorizationResult_ErrorReturned(_) => Display_ErrorDelivered
+            }
+          | AuthorizationResponse_ShowError(errorPage) => Display_ErrorShown(errorPage.reason)
+        }
+    } }
+    all {
+      match outcome {
+        | Result_Advance_Refusal_Ok(advance) => all {
+          match advance.request.state {
+            | RequestState_Pending(_) => true
+            | RequestState_Issued(_) => true
+            | RequestState_Failed(_) => false
+          },
+          requests' = requests.put(request.request, advance.request),
+          sessions' = sessions.put(request.cookie, advance.context.session),
+          consents' = advance.context.consents,
+          accounts' = advance.context.accounts,
+          events' = events.union(eventsOf(request.request, request.requestCookie, req, advance.request, if (sessions.keys().contains(request.cookie)) sessions.get(request.cookie) else Map(), clock)),
+          failedOperations' = match advance.request.state {
+            | RequestState_Pending(_) => failedOperations
+            | RequestState_Issued(_) => failedOperations
+            | RequestState_Failed(_) => failedOperations.union(Set({ request: request.request, browser: request.cookie, presented: request.requestCookie }))
+          },
+          attackerKnownAccounts' = attackerKnownAccounts.union(match response.display {
+            | Display_Prompted(shownPage) => match shownPage.screen {
+                | Screen_Create => Set()
+                | Screen_SelectAccount(listed) => listed
+                | Screen_Login(loginTarget) => match loginTarget {
+                    | LoginTarget_AnyAccount => Set()
+                    | LoginTarget_Suggested(suggested) => Set(suggested)
+                    | LoginTarget_Required(required) => Set(required)
+                  }
+                | Screen_Consent(consentScreen) => match consentScreen.account {
+                    | Option_AccountId_Some(consenting) => Set(consenting)
+                    | Option_AccountId_None => Set()
+                  }
+              }
+            | Display_CompletionAsked => Set()
+            | Display_CodeDelivered => Set()
+            | Display_ErrorDelivered => Set()
+            | Display_ErrorShown(_) => Set()
+          }),
+          attackerReceivedPages' = match response.display {
+            | Display_Prompted(receivedPage) => attackerReceivedPages.put(response.request, receivedPage.with("refusal", Option_Refusal_None))
+            | Display_CompletionAsked => attackerReceivedPages
+            | Display_CodeDelivered => attackerReceivedPages
+            | Display_ErrorDelivered => attackerReceivedPages
+            | Display_ErrorShown(_) => attackerReceivedPages
+          },
+          attackerCodeReceivedRequests' = match response.display {
+            | Display_Prompted(_) => attackerCodeReceivedRequests
+            | Display_CompletionAsked => attackerCodeReceivedRequests
+            | Display_CodeDelivered => attackerCodeReceivedRequests.union(Set(response.request))
+            | Display_ErrorDelivered => attackerCodeReceivedRequests
+            | Display_ErrorShown(_) => attackerCodeReceivedRequests
+          },
+          codes' = codes,
+          tokens' = tokens,
+          clock' = clock,
+          cancellations' = cancellations,
+          issuances' = issuances,
+          grants' = grants,
+          replayed' = replayed,
+          settings' = settings,
+          submissions' = submissions,
+          knownCodes' = knownCodes,
+          knownTokens' = knownTokens,
+          attackerGrants' = attackerGrants,
+          clientLogins' = clientLogins,
+          renewedCookies' = renewedCookies,
+          emptiedCookies' = emptiedCookies,
+          browserJar' = browserJar,
+          browserRequestJar' = browserRequestJar,
+          browserTabs' = browserTabs,
+          attackerKnownCookies' = attackerKnownCookies,
+          attackerCompletedCookies' = attackerCompletedCookies,
+          attackerKnownRequestCookies' = attackerKnownRequestCookies,
+        }
+        | Result_Advance_Refusal_Err(_) => all {
+          attackerKnownAccounts' = attackerKnownAccounts.union(match response.display {
+            | Display_Prompted(shownPage) => match shownPage.screen {
+                | Screen_Create => Set()
+                | Screen_SelectAccount(listed) => listed
+                | Screen_Login(loginTarget) => match loginTarget {
+                    | LoginTarget_AnyAccount => Set()
+                    | LoginTarget_Suggested(suggested) => Set(suggested)
+                    | LoginTarget_Required(required) => Set(required)
+                  }
+                | Screen_Consent(consentScreen) => match consentScreen.account {
+                    | Option_AccountId_Some(consenting) => Set(consenting)
+                    | Option_AccountId_None => Set()
+                  }
+              }
+            | Display_CompletionAsked => Set()
+            | Display_CodeDelivered => Set()
+            | Display_ErrorDelivered => Set()
+            | Display_ErrorShown(_) => Set()
+          }),
+          attackerReceivedPages' = match response.display {
+            | Display_Prompted(receivedPage) => attackerReceivedPages.put(response.request, receivedPage.with("refusal", Option_Refusal_None))
+            | Display_CompletionAsked => attackerReceivedPages
+            | Display_CodeDelivered => attackerReceivedPages
+            | Display_ErrorDelivered => attackerReceivedPages
+            | Display_ErrorShown(_) => attackerReceivedPages
+          },
+          attackerCodeReceivedRequests' = match response.display {
+            | Display_Prompted(_) => attackerCodeReceivedRequests
+            | Display_CompletionAsked => attackerCodeReceivedRequests
+            | Display_CodeDelivered => attackerCodeReceivedRequests.union(Set(response.request))
+            | Display_ErrorDelivered => attackerCodeReceivedRequests
+            | Display_ErrorShown(_) => attackerCodeReceivedRequests
+          },
+          accounts' = accounts,
+          sessions' = sessions,
+          consents' = consents,
+          requests' = requests,
+          codes' = codes,
+          tokens' = tokens,
+          clock' = clock,
+          events' = events,
+          cancellations' = cancellations,
+          issuances' = issuances,
+          grants' = grants,
+          replayed' = replayed,
+          settings' = settings,
+          submissions' = submissions,
+          knownCodes' = knownCodes,
+          knownTokens' = knownTokens,
+          attackerGrants' = attackerGrants,
+          clientLogins' = clientLogins,
+          failedOperations' = failedOperations,
+          renewedCookies' = renewedCookies,
+          emptiedCookies' = emptiedCookies,
+          browserJar' = browserJar,
+          browserRequestJar' = browserRequestJar,
+          browserTabs' = browserTabs,
+          attackerKnownCookies' = attackerKnownCookies,
+          attackerCompletedCookies' = attackerCompletedCookies,
+          attackerKnownRequestCookies' = attackerKnownRequestCookies,
+        }
+      },
+    }
+  }
+  
+  // 攻撃者が、自分が始めたリクエストに、発行の完了を送信する
+  action completeAsAttacker = {
+    nondet startedRequest = attackerKnownRequestCookies.keys().oneOf()
+    nondet cookie = attackerKnownCookies.oneOf()
+    val request = { cookie: cookie, requestCookie: Option_RequestBindingId_Some(attackerKnownRequestCookies.get(startedRequest)), request: startedRequest }
+    nondet authorizationCode = codeValues.oneOf()
+    val codeId = codeIdOf(authorizationCode)
+    val req = requests.get(request.request)
+    val ctx = { accounts: accounts, session: if (sessions.keys().contains(request.cookie)) sessions.get(request.cookie) else Map(), consents: consents }
+    val completion = completeRequest(req, request.requestCookie, ctx, clock, codeId)
+    val response = { setCookie: Option_BrowserId_None, requestCookie: Option_RequestBindingId_None, removedCookies: Set(), request: request.request, display: match completion {
+      | Result_Started_Refusal_Ok(completed) => match authorizationResponse({ request: Option_AuthRequest_Some(completed.request), presented: request.requestCookie, context: ctx, now: clock, issued: match completed.code {
+          | Option_Code_Some(_) => Option_AuthorizationCode_Some(authorizationCode)
+          | Option_Code_None => Option_AuthorizationCode_None
+        }, refusal: Option_Refusal_None }) {
+          | AuthorizationResponse_Interact(page) => Display_Prompted(page)
+          | AuthorizationResponse_Complete => Display_CompletionAsked
+          | AuthorizationResponse_Redirect(redirect) => match redirect.result {
+              | AuthorizationResult_CodeIssued(_) => Display_CodeDelivered
+              | AuthorizationResult_ErrorReturned(_) => Display_ErrorDelivered
+            }
+          | AuthorizationResponse_ShowError(errorPage) => Display_ErrorShown(errorPage.reason)
+        }
+      | Result_Started_Refusal_Err(refusal) => match authorizationResponse({ request: Option_AuthRequest_Some(req), presented: request.requestCookie, context: { accounts: accounts, session: if (sessions.keys().contains(request.cookie)) sessions.get(request.cookie) else Map(), consents: consents }, now: clock, issued: Option_AuthorizationCode_None, refusal: Option_Refusal_Some(refusal) }) {
+          | AuthorizationResponse_Interact(page) => Display_Prompted(page)
+          | AuthorizationResponse_Complete => Display_CompletionAsked
+          | AuthorizationResponse_Redirect(redirect) => match redirect.result {
+              | AuthorizationResult_CodeIssued(_) => Display_CodeDelivered
+              | AuthorizationResult_ErrorReturned(_) => Display_ErrorDelivered
+            }
+          | AuthorizationResponse_ShowError(errorPage) => Display_ErrorShown(errorPage.reason)
+        }
+    } }
+    all {
+      match completion {
+        | Result_Started_Refusal_Ok(completed) => all {
+          match completed.code {
+            | Option_Code_Some(code) => all {
+              not(codes.keys().contains(codeId)),
+              requests' = requests.put(request.request, completed.request),
+              codes' = codes.put(codeId, code),
+              issuances' = issuances.union(Set(issuanceOf(request.request, request.cookie, request.requestCookie, code, codeId, if (sessions.keys().contains(request.cookie)) sessions.get(request.cookie) else Map(), clock, authenticatedOf(req.state)))),
+              attackerKnownAccounts' = attackerKnownAccounts.union(match response.display {
+                | Display_Prompted(shownPage) => match shownPage.screen {
+                    | Screen_Create => Set()
+                    | Screen_SelectAccount(listed) => listed
+                    | Screen_Login(loginTarget) => match loginTarget {
+                        | LoginTarget_AnyAccount => Set()
+                        | LoginTarget_Suggested(suggested) => Set(suggested)
+                        | LoginTarget_Required(required) => Set(required)
+                      }
+                    | Screen_Consent(consentScreen) => match consentScreen.account {
+                        | Option_AccountId_Some(consenting) => Set(consenting)
+                        | Option_AccountId_None => Set()
+                      }
+                  }
+                | Display_CompletionAsked => Set()
+                | Display_CodeDelivered => Set()
+                | Display_ErrorDelivered => Set()
+                | Display_ErrorShown(_) => Set()
+              }),
+              attackerReceivedPages' = match response.display {
+                | Display_Prompted(receivedPage) => attackerReceivedPages.put(response.request, receivedPage.with("refusal", Option_Refusal_None))
+                | Display_CompletionAsked => attackerReceivedPages
+                | Display_CodeDelivered => attackerReceivedPages
+                | Display_ErrorDelivered => attackerReceivedPages
+                | Display_ErrorShown(_) => attackerReceivedPages
+              },
+              attackerCodeReceivedRequests' = match response.display {
+                | Display_Prompted(_) => attackerCodeReceivedRequests
+                | Display_CompletionAsked => attackerCodeReceivedRequests
+                | Display_CodeDelivered => attackerCodeReceivedRequests.union(Set(response.request))
+                | Display_ErrorDelivered => attackerCodeReceivedRequests
+                | Display_ErrorShown(_) => attackerCodeReceivedRequests
+              },
+              accounts' = accounts,
+              sessions' = sessions,
+              consents' = consents,
+              tokens' = tokens,
+              clock' = clock,
+              events' = events,
+              cancellations' = cancellations,
+              grants' = grants,
+              replayed' = replayed,
+              settings' = settings,
+              submissions' = submissions,
+              knownCodes' = knownCodes,
+              knownTokens' = knownTokens,
+              attackerGrants' = attackerGrants,
+              clientLogins' = clientLogins,
+              failedOperations' = failedOperations,
+              renewedCookies' = renewedCookies,
+              emptiedCookies' = emptiedCookies,
+              browserJar' = browserJar,
+              browserRequestJar' = browserRequestJar,
+              browserTabs' = browserTabs,
+              attackerKnownCookies' = attackerKnownCookies,
+              attackerCompletedCookies' = attackerCompletedCookies,
+              attackerKnownRequestCookies' = attackerKnownRequestCookies,
+            }
+            | Option_Code_None => all {
+              false,
+              attackerKnownAccounts' = attackerKnownAccounts.union(match response.display {
+                | Display_Prompted(shownPage) => match shownPage.screen {
+                    | Screen_Create => Set()
+                    | Screen_SelectAccount(listed) => listed
+                    | Screen_Login(loginTarget) => match loginTarget {
+                        | LoginTarget_AnyAccount => Set()
+                        | LoginTarget_Suggested(suggested) => Set(suggested)
+                        | LoginTarget_Required(required) => Set(required)
+                      }
+                    | Screen_Consent(consentScreen) => match consentScreen.account {
+                        | Option_AccountId_Some(consenting) => Set(consenting)
+                        | Option_AccountId_None => Set()
+                      }
+                  }
+                | Display_CompletionAsked => Set()
+                | Display_CodeDelivered => Set()
+                | Display_ErrorDelivered => Set()
+                | Display_ErrorShown(_) => Set()
+              }),
+              attackerReceivedPages' = match response.display {
+                | Display_Prompted(receivedPage) => attackerReceivedPages.put(response.request, receivedPage.with("refusal", Option_Refusal_None))
+                | Display_CompletionAsked => attackerReceivedPages
+                | Display_CodeDelivered => attackerReceivedPages
+                | Display_ErrorDelivered => attackerReceivedPages
+                | Display_ErrorShown(_) => attackerReceivedPages
+              },
+              attackerCodeReceivedRequests' = match response.display {
+                | Display_Prompted(_) => attackerCodeReceivedRequests
+                | Display_CompletionAsked => attackerCodeReceivedRequests
+                | Display_CodeDelivered => attackerCodeReceivedRequests.union(Set(response.request))
+                | Display_ErrorDelivered => attackerCodeReceivedRequests
+                | Display_ErrorShown(_) => attackerCodeReceivedRequests
+              },
+              accounts' = accounts,
+              sessions' = sessions,
+              consents' = consents,
+              requests' = requests,
+              codes' = codes,
+              tokens' = tokens,
+              clock' = clock,
+              events' = events,
+              cancellations' = cancellations,
+              issuances' = issuances,
+              grants' = grants,
+              replayed' = replayed,
+              settings' = settings,
+              submissions' = submissions,
+              knownCodes' = knownCodes,
+              knownTokens' = knownTokens,
+              attackerGrants' = attackerGrants,
+              clientLogins' = clientLogins,
+              failedOperations' = failedOperations,
+              renewedCookies' = renewedCookies,
+              emptiedCookies' = emptiedCookies,
+              browserJar' = browserJar,
+              browserRequestJar' = browserRequestJar,
+              browserTabs' = browserTabs,
+              attackerKnownCookies' = attackerKnownCookies,
+              attackerCompletedCookies' = attackerCompletedCookies,
+              attackerKnownRequestCookies' = attackerKnownRequestCookies,
+            }
+          },
+        }
+        | Result_Started_Refusal_Err(_) => all {
+          attackerKnownAccounts' = attackerKnownAccounts.union(match response.display {
+            | Display_Prompted(shownPage) => match shownPage.screen {
+                | Screen_Create => Set()
+                | Screen_SelectAccount(listed) => listed
+                | Screen_Login(loginTarget) => match loginTarget {
+                    | LoginTarget_AnyAccount => Set()
+                    | LoginTarget_Suggested(suggested) => Set(suggested)
+                    | LoginTarget_Required(required) => Set(required)
+                  }
+                | Screen_Consent(consentScreen) => match consentScreen.account {
+                    | Option_AccountId_Some(consenting) => Set(consenting)
+                    | Option_AccountId_None => Set()
+                  }
+              }
+            | Display_CompletionAsked => Set()
+            | Display_CodeDelivered => Set()
+            | Display_ErrorDelivered => Set()
+            | Display_ErrorShown(_) => Set()
+          }),
+          attackerReceivedPages' = match response.display {
+            | Display_Prompted(receivedPage) => attackerReceivedPages.put(response.request, receivedPage.with("refusal", Option_Refusal_None))
+            | Display_CompletionAsked => attackerReceivedPages
+            | Display_CodeDelivered => attackerReceivedPages
+            | Display_ErrorDelivered => attackerReceivedPages
+            | Display_ErrorShown(_) => attackerReceivedPages
+          },
+          attackerCodeReceivedRequests' = match response.display {
+            | Display_Prompted(_) => attackerCodeReceivedRequests
+            | Display_CompletionAsked => attackerCodeReceivedRequests
+            | Display_CodeDelivered => attackerCodeReceivedRequests.union(Set(response.request))
+            | Display_ErrorDelivered => attackerCodeReceivedRequests
+            | Display_ErrorShown(_) => attackerCodeReceivedRequests
+          },
+          accounts' = accounts,
+          sessions' = sessions,
+          consents' = consents,
+          requests' = requests,
+          codes' = codes,
+          tokens' = tokens,
+          clock' = clock,
+          events' = events,
+          cancellations' = cancellations,
+          issuances' = issuances,
+          grants' = grants,
+          replayed' = replayed,
+          settings' = settings,
+          submissions' = submissions,
+          knownCodes' = knownCodes,
+          knownTokens' = knownTokens,
+          attackerGrants' = attackerGrants,
+          clientLogins' = clientLogins,
+          failedOperations' = failedOperations,
+          renewedCookies' = renewedCookies,
+          emptiedCookies' = emptiedCookies,
+          browserJar' = browserJar,
+          browserRequestJar' = browserRequestJar,
+          browserTabs' = browserTabs,
+          attackerKnownCookies' = attackerKnownCookies,
+          attackerCompletedCookies' = attackerCompletedCookies,
+          attackerKnownRequestCookies' = attackerKnownRequestCookies,
+        }
+      },
+    }
+  }
+  
+  // 攻撃者が、自分が始めたリクエストの取り消しを送信する
+  action cancelAsAttacker = {
+    nondet startedRequest = attackerKnownRequestCookies.keys().oneOf()
+    nondet cookie = attackerKnownCookies.oneOf()
+    val request = { cookie: cookie, requestCookie: Option_RequestBindingId_Some(attackerKnownRequestCookies.get(startedRequest)), request: startedRequest }
+    val req = requests.get(request.request)
+    val cancelled = cancelRequest(req, request.requestCookie, clock)
+    val response = { setCookie: Option_BrowserId_None, requestCookie: Option_RequestBindingId_None, removedCookies: Set(), request: request.request, display: match cancelled {
+      | Result_AuthRequest_Refusal_Ok(failed) => match authorizationResponse({ request: Option_AuthRequest_Some(failed), presented: request.requestCookie, context: { accounts: accounts, session: if (sessions.keys().contains(request.cookie)) sessions.get(request.cookie) else Map(), consents: consents }, now: clock, issued: Option_AuthorizationCode_None, refusal: Option_Refusal_None }) {
+          | AuthorizationResponse_Interact(page) => Display_Prompted(page)
+          | AuthorizationResponse_Complete => Display_CompletionAsked
+          | AuthorizationResponse_Redirect(redirect) => match redirect.result {
+              | AuthorizationResult_CodeIssued(_) => Display_CodeDelivered
+              | AuthorizationResult_ErrorReturned(_) => Display_ErrorDelivered
+            }
+          | AuthorizationResponse_ShowError(errorPage) => Display_ErrorShown(errorPage.reason)
+        }
+      | Result_AuthRequest_Refusal_Err(refusal) => match authorizationResponse({ request: Option_AuthRequest_Some(req), presented: request.requestCookie, context: { accounts: accounts, session: if (sessions.keys().contains(request.cookie)) sessions.get(request.cookie) else Map(), consents: consents }, now: clock, issued: Option_AuthorizationCode_None, refusal: Option_Refusal_Some(refusal) }) {
+          | AuthorizationResponse_Interact(page) => Display_Prompted(page)
+          | AuthorizationResponse_Complete => Display_CompletionAsked
+          | AuthorizationResponse_Redirect(redirect) => match redirect.result {
+              | AuthorizationResult_CodeIssued(_) => Display_CodeDelivered
+              | AuthorizationResult_ErrorReturned(_) => Display_ErrorDelivered
+            }
+          | AuthorizationResponse_ShowError(errorPage) => Display_ErrorShown(errorPage.reason)
+        }
+    } }
+    all {
+      match cancelled {
+        | Result_AuthRequest_Refusal_Ok(failedRequest) => all {
+          requests' = requests.put(request.request, failedRequest),
+          cancellations' = cancellations.union(Set({ request: request.request, browser: request.cookie, presented: request.requestCookie })),
+          attackerKnownAccounts' = attackerKnownAccounts.union(match response.display {
+            | Display_Prompted(shownPage) => match shownPage.screen {
+                | Screen_Create => Set()
+                | Screen_SelectAccount(listed) => listed
+                | Screen_Login(loginTarget) => match loginTarget {
+                    | LoginTarget_AnyAccount => Set()
+                    | LoginTarget_Suggested(suggested) => Set(suggested)
+                    | LoginTarget_Required(required) => Set(required)
+                  }
+                | Screen_Consent(consentScreen) => match consentScreen.account {
+                    | Option_AccountId_Some(consenting) => Set(consenting)
+                    | Option_AccountId_None => Set()
+                  }
+              }
+            | Display_CompletionAsked => Set()
+            | Display_CodeDelivered => Set()
+            | Display_ErrorDelivered => Set()
+            | Display_ErrorShown(_) => Set()
+          }),
+          attackerReceivedPages' = match response.display {
+            | Display_Prompted(receivedPage) => attackerReceivedPages.put(response.request, receivedPage.with("refusal", Option_Refusal_None))
+            | Display_CompletionAsked => attackerReceivedPages
+            | Display_CodeDelivered => attackerReceivedPages
+            | Display_ErrorDelivered => attackerReceivedPages
+            | Display_ErrorShown(_) => attackerReceivedPages
+          },
+          attackerCodeReceivedRequests' = match response.display {
+            | Display_Prompted(_) => attackerCodeReceivedRequests
+            | Display_CompletionAsked => attackerCodeReceivedRequests
+            | Display_CodeDelivered => attackerCodeReceivedRequests.union(Set(response.request))
+            | Display_ErrorDelivered => attackerCodeReceivedRequests
+            | Display_ErrorShown(_) => attackerCodeReceivedRequests
+          },
+          accounts' = accounts,
+          sessions' = sessions,
+          consents' = consents,
+          codes' = codes,
+          tokens' = tokens,
+          clock' = clock,
+          events' = events,
+          issuances' = issuances,
+          grants' = grants,
+          replayed' = replayed,
+          settings' = settings,
+          submissions' = submissions,
+          knownCodes' = knownCodes,
+          knownTokens' = knownTokens,
+          attackerGrants' = attackerGrants,
+          clientLogins' = clientLogins,
+          failedOperations' = failedOperations,
+          renewedCookies' = renewedCookies,
+          emptiedCookies' = emptiedCookies,
+          browserJar' = browserJar,
+          browserRequestJar' = browserRequestJar,
+          browserTabs' = browserTabs,
+          attackerKnownCookies' = attackerKnownCookies,
+          attackerCompletedCookies' = attackerCompletedCookies,
+          attackerKnownRequestCookies' = attackerKnownRequestCookies,
+        }
+        | Result_AuthRequest_Refusal_Err(_) => all {
+          attackerKnownAccounts' = attackerKnownAccounts.union(match response.display {
+            | Display_Prompted(shownPage) => match shownPage.screen {
+                | Screen_Create => Set()
+                | Screen_SelectAccount(listed) => listed
+                | Screen_Login(loginTarget) => match loginTarget {
+                    | LoginTarget_AnyAccount => Set()
+                    | LoginTarget_Suggested(suggested) => Set(suggested)
+                    | LoginTarget_Required(required) => Set(required)
+                  }
+                | Screen_Consent(consentScreen) => match consentScreen.account {
+                    | Option_AccountId_Some(consenting) => Set(consenting)
+                    | Option_AccountId_None => Set()
+                  }
+              }
+            | Display_CompletionAsked => Set()
+            | Display_CodeDelivered => Set()
+            | Display_ErrorDelivered => Set()
+            | Display_ErrorShown(_) => Set()
+          }),
+          attackerReceivedPages' = match response.display {
+            | Display_Prompted(receivedPage) => attackerReceivedPages.put(response.request, receivedPage.with("refusal", Option_Refusal_None))
+            | Display_CompletionAsked => attackerReceivedPages
+            | Display_CodeDelivered => attackerReceivedPages
+            | Display_ErrorDelivered => attackerReceivedPages
+            | Display_ErrorShown(_) => attackerReceivedPages
+          },
+          attackerCodeReceivedRequests' = match response.display {
+            | Display_Prompted(_) => attackerCodeReceivedRequests
+            | Display_CompletionAsked => attackerCodeReceivedRequests
+            | Display_CodeDelivered => attackerCodeReceivedRequests.union(Set(response.request))
+            | Display_ErrorDelivered => attackerCodeReceivedRequests
+            | Display_ErrorShown(_) => attackerCodeReceivedRequests
+          },
+          accounts' = accounts,
+          sessions' = sessions,
+          consents' = consents,
+          requests' = requests,
+          codes' = codes,
+          tokens' = tokens,
+          clock' = clock,
+          events' = events,
+          cancellations' = cancellations,
+          issuances' = issuances,
+          grants' = grants,
+          replayed' = replayed,
+          settings' = settings,
+          submissions' = submissions,
+          knownCodes' = knownCodes,
+          knownTokens' = knownTokens,
+          attackerGrants' = attackerGrants,
+          clientLogins' = clientLogins,
+          failedOperations' = failedOperations,
+          renewedCookies' = renewedCookies,
+          emptiedCookies' = emptiedCookies,
+          browserJar' = browserJar,
+          browserRequestJar' = browserRequestJar,
+          browserTabs' = browserTabs,
+          attackerKnownCookies' = attackerKnownCookies,
+          attackerCompletedCookies' = attackerCompletedCookies,
+          attackerKnownRequestCookies' = attackerKnownRequestCookies,
         }
       },
     }
@@ -4127,6 +5509,57 @@ module session {
       browserTabs' = browserTabs,
       attackerKnownCookies' = attackerKnownCookies,
       attackerCompletedCookies' = attackerCompletedCookies,
+      attackerKnownRequestCookies' = attackerKnownRequestCookies,
+      attackerKnownAccounts' = attackerKnownAccounts,
+      attackerReceivedPages' = attackerReceivedPages,
+      attackerCodeReceivedRequests' = attackerCodeReceivedRequests,
+    }
+  }
+  
+  // 攻撃者が、自分が始めたリクエストの Cookie を被害者のブラウザに植え付け、そのリクエストの画面を被害者のタブに開かせる
+  action plantRequest = {
+    nondet plantedRequest = attackerReceivedPages.keys().oneOf()
+    nondet luredTab = browserTabs.keys().oneOf()
+    all {
+      attackerKnownRequestCookies.keys().contains(plantedRequest),
+      match browserTabs.get(luredTab) {
+        | TabState_Unopened => true
+        | TabState_Awaiting(_) => false
+        | TabState_Showing(_) => true
+        | TabState_Completing(_) => true
+        | TabState_Completed => true
+        | TabState_Stuck(_) => true
+      },
+      browserRequestJar' = browserRequestJar.put(plantedRequest, attackerKnownRequestCookies.get(plantedRequest)),
+      browserTabs' = browserTabs.put(luredTab, TabState_Showing({ request: plantedRequest, page: attackerReceivedPages.get(plantedRequest) })),
+      accounts' = accounts,
+      sessions' = sessions,
+      consents' = consents,
+      requests' = requests,
+      codes' = codes,
+      tokens' = tokens,
+      clock' = clock,
+      events' = events,
+      cancellations' = cancellations,
+      issuances' = issuances,
+      grants' = grants,
+      replayed' = replayed,
+      settings' = settings,
+      submissions' = submissions,
+      knownCodes' = knownCodes,
+      knownTokens' = knownTokens,
+      attackerGrants' = attackerGrants,
+      clientLogins' = clientLogins,
+      failedOperations' = failedOperations,
+      renewedCookies' = renewedCookies,
+      emptiedCookies' = emptiedCookies,
+      browserJar' = browserJar,
+      attackerKnownCookies' = attackerKnownCookies,
+      attackerCompletedCookies' = attackerCompletedCookies,
+      attackerKnownRequestCookies' = attackerKnownRequestCookies,
+      attackerKnownAccounts' = attackerKnownAccounts,
+      attackerReceivedPages' = attackerReceivedPages,
+      attackerCodeReceivedRequests' = attackerCodeReceivedRequests,
     }
   }
   
@@ -4149,11 +5582,18 @@ module session {
     openTab,
     receiveResponse,
     loginTab,
+    selectTab,
     consentTab,
     completeTab,
     obtainCookie,
     authorizeWithKnownCookie,
+    loginAsAttacker,
+    selectAsAttacker,
+    consentAsAttacker,
+    completeAsAttacker,
+    cancelAsAttacker,
     plantCookie,
+    plantRequest,
   }
   
   action stepWithoutActors = any {
@@ -5432,6 +6872,11 @@ module session {
   //   出典: saniwa/request/renew-login-cookie 設計判断
   val attackerCookieNeverSignsInVictim = attackerKnownCookies.forall(cookie => not((if (sessions.keys().contains(cookie)) sessions.get(cookie) else Map()).keys().contains("a1")))
   
+  // 制約 session/invariant/attacker-without-victim-code: 攻撃者への応答で認可コードを渡したどのリクエストも、発行先のアカウントは被害者ではない
+  //   出典: saniwa/attacker/model 設計判断
+  //   出典: saniwa/attacker/planted-cookie 設計判断
+  val attackerNeverReceivesVictimCode = attackerCodeReceivedRequests.forall(received => issuances.forall(issuance => ((issuance.request != received) or (issuance.account != "a1"))))
+  
   val allInvariants = and {
     consentRequired,
     loginPromptHonored,
@@ -5495,6 +6940,7 @@ module session {
     documentClientCodeBound,
     noStuckTab,
     attackerCookieNeverSignsInVictim,
+    attackerNeverReceivesVictimCode,
   }
   
   // prompt=none でコードを発行できる
@@ -5869,4 +7315,17 @@ module session {
   
   // 攻撃者が Cookie を知っている状態で、被害者がログインする
   val reachVictimLoginBesideAttacker = ((attackerKnownCookies.size() > 0) and browserIds.exists(browser => (if (sessions.keys().contains(browser)) sessions.get(browser) else Map()).keys().contains("a1")))
+  
+  // 攻撃者が、自分のアカウントの認可コードを応答で受け取る
+  val reachAttackerReceivesOwnCode = attackerCodeReceivedRequests.exists(received => issuances.exists(issuance => ((issuance.request == received) and attackerAccounts.contains(issuance.account))))
+  
+  // 残る危険。攻撃者が、自分が始めたリクエストへの応答から、被害者のアカウント識別子を知る
+  val reachAttackerLearnsVictimAccount = attackerKnownAccounts.contains("a1")
+  
+  // 残る危険。攻撃者が始めたリクエストのクライアントと scope に、被害者の同意が記録される
+  val reachVictimConsentsToAttackerRequest = attackerKnownRequestCookies.keys().exists(started => match requests.get(started).state {
+    | RequestState_Pending(waiting) => (((waiting.selected == Option_AccountId_Some("a1")) and waiting.done.contains(Operation_Consent)) and requests.get(started).scopes.forall(scope => consents.contains({ account: "a1", client: requests.get(started).client, scope: scope })))
+    | RequestState_Issued(_) => false
+    | RequestState_Failed(_) => false
+  })
 }

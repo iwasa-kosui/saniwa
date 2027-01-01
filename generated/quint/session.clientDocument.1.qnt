@@ -1,7 +1,7 @@
 module session {
   // 検査範囲 clientDocument: クライアントのメタデータ文書による登録と、認可リクエストの開始。正直なクライアント、自分の文書を公開する攻撃者のクライアント、登録済みのクライアント、どちらの方法でも登録できない client_id に、正しい文書、無い文書、検証に失敗する文書を組み合わせる。深さは1とする
   // 対象: 不変条件 untrustedFailureNotRedirected。到達確認 なし
-  // 影響錐の縮約で除いた状態変数: accounts、tokens、events、issuances、grants、replayed、knownCodes、knownTokens、attackerGrants、clientLogins、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies
+  // 影響錐の縮約で除いた状態変数: accounts、tokens、events、issuances、grants、replayed、knownCodes、knownTokens、attackerGrants、clientLogins、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies、attackerKnownRequestCookies、attackerKnownAccounts、attackerReceivedPages、attackerCodeReceivedRequests
   type AccountId = str
   type BrowserId = str
   type ClientId = str

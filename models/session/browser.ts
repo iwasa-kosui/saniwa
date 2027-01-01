@@ -46,7 +46,7 @@ import { browserRepresentatives, requestSecretRepresentatives } from "./abstract
 import { browserIdOf, codeIdOf, requestBindingOf } from "./confidential-values.ts";
 import { multipleTabs } from "./decisions.ts";
 import { authorizationResponse, signInResponse, startResponse } from "./response.ts";
-import { authenticatedOf, completeRequest, giveConsent, loginAccount, startRequest } from "./rules.ts";
+import { authenticatedOf, cancelRequest, completeRequest, giveConsent, loginAccount, selectAccount, startRequest } from "./rules.ts";
 import {
   AccountId,
   AuthorizationCode,
@@ -54,6 +54,7 @@ import {
   AuthRequest,
   BrowserId,
   BrowserSecret,
+  Cancellation,
   ChallengeMethodParam,
   ClientId,
   ClientState,
@@ -80,6 +81,7 @@ import {
 import {
   applyAdvance,
   applySignIn,
+  cancellations,
   clock,
   codeValues,
   contextOf,
@@ -148,6 +150,12 @@ export const LoginSubmission = defineRecord("LoginSubmission", {
   request: RequestId,
   account: AccountId,
 });
+export const SelectionSubmission = defineRecord("SelectionSubmission", {
+  cookie: BrowserId,
+  requestCookie: optionOf(RequestBindingId),
+  request: RequestId,
+  account: AccountId,
+});
 export const ConsentSubmission = defineRecord("ConsentSubmission", {
   cookie: BrowserId,
   requestCookie: optionOf(RequestBindingId),
@@ -159,9 +167,15 @@ export const CompletionSubmission = defineRecord("CompletionSubmission", {
   requestCookie: optionOf(RequestBindingId),
   request: RequestId,
 });
+export const CancellationSubmission = defineRecord("CancellationSubmission", {
+  cookie: BrowserId,
+  requestCookie: optionOf(RequestBindingId),
+  request: RequestId,
+});
 
 export const browserTypes = [
-  TabId, AuthorizationQuery, TabScreen, Display, BrowserResponse, TabState, StartSubmission, LoginSubmission, ConsentSubmission, CompletionSubmission,
+  TabId, AuthorizationQuery, TabScreen, Display, BrowserResponse, TabState, StartSubmission, LoginSubmission, SelectionSubmission, ConsentSubmission, CompletionSubmission,
+  CancellationSubmission,
 ] as const;
 
 export const tabIds = choice("tabIds", setOf(TabId), setLit(TabId, TabId.lit("t1"), TabId.lit("t2")));
@@ -189,7 +203,9 @@ export const loginSecretsOfRenewals = choice(
 );
 export const userAccounts = choice("userAccounts", setOf(AccountId), setLit(AccountId, AccountId.lit("a1")));
 
-export const browserConsts = [tabIds, initialCookies, requestSecretsOfTabs, startBrowsersOfTabs, loginSecretsOfRenewals, userAccounts] as const;
+export const userRequestIds = choice("userRequestIds", setOf(RequestId), setLit(RequestId, RequestId.lit("q1"), RequestId.lit("q2"), RequestId.lit("q3")));
+
+export const browserConsts = [tabIds, userRequestIds, initialCookies, requestSecretsOfTabs, startBrowsersOfTabs, loginSecretsOfRenewals, userAccounts] as const;
 
 export const browser = actor("browser", {
   kind: "browser",
@@ -438,6 +454,16 @@ export const submitLogin = operation(
   { modelOnly: "ログイン画面は組み込むアプリケーションが担うため、ブラウザの振る舞いを検査するときにだけ使う" },
 );
 
+export const submitSelection = operation(
+  "submitSelection",
+  SelectionSubmission,
+  BrowserResponse,
+  (request) =>
+    screenSubmission(request.get("request"), request.get("cookie"), request.get("requestCookie"), (req, ctx) =>
+      selectAccount.call(req, request.get("requestCookie"), request.get("account"), ctx, clock)),
+  { modelOnly: "アカウントの選択画面は組み込むアプリケーションが担うため、ブラウザの振る舞いを検査するときにだけ使う" },
+);
+
 export const submitConsent = operation(
   "submitConsent",
   ConsentSubmission,
@@ -456,6 +482,39 @@ export const submitCompletion = operation(
     completionSubmission(request.get("request"), request.get("cookie"), request.get("requestCookie"), (req, ctx, codeId) =>
       completeRequest.call(req, request.get("requestCookie"), ctx, clock, codeId)),
   { modelOnly: "発行の完了の呼び出しは組み込むアプリケーションが担うため、ブラウザの振る舞いを検査するときにだけ使う" },
+);
+
+export const submitCancellation = operation(
+  "submitCancellation",
+  CancellationSubmission,
+  BrowserResponse,
+  (request) =>
+    bind("req", requests.at(request.get("request")), (req) =>
+    bind("cancelled", cancelRequest.call(req, request.get("requestCookie"), clock), (cancelled) =>
+      reply(
+        BrowserResponse.make({
+          setCookie: none(BrowserId),
+          requestCookie: none(RequestBindingId),
+          removedCookies: setLit(RequestId),
+          request: request.get("request"),
+          display: matchResult(cancelled, {
+            Ok: arm("failed", (failed) =>
+              displayTo(failed, request.get("requestCookie"), contextOf(request.get("cookie")), none(AuthorizationCode), none(Refusal))),
+            Err: arm("refusal", (refusal) =>
+              displayTo(req, request.get("requestCookie"), contextOf(request.get("cookie")), none(AuthorizationCode), some(refusal))),
+          }),
+        }),
+        stepMatchResult(cancelled, {
+          Ok: arm("failedRequest", (failedRequest) => [
+            assign(requests, requests.put(request.get("request"), failedRequest)),
+            assign(cancellations, cancellations.union(setLit(Cancellation, Cancellation.make({
+              request: request.get("request"), browser: request.get("cookie"), presented: request.get("requestCookie"),
+            })))),
+          ]),
+          Err: () => [],
+        }),
+      ))),
+  { modelOnly: "操作の取り消しの呼び出しは組み込むアプリケーションが担うため、ブラウザの振る舞いを検査するときにだけ使う" },
 );
 
 type TabStateX = ReturnType<typeof TabState.of>;
@@ -480,6 +539,8 @@ const screensAsking = (state: TabStateX, asked: (screen: ScreenX) => BoolX): Scr
 
 const asksLogin = (screen: ScreenX): BoolX =>
   matchSum(screen, { Create: () => bool(false), SelectAccount: () => bool(false), Login: () => bool(true), Consent: () => bool(false) });
+const asksSelection = (screen: ScreenX): BoolX =>
+  matchSum(screen, { Create: () => bool(false), SelectAccount: () => bool(true), Login: () => bool(false), Consent: () => bool(false) });
 const asksConsent = (screen: ScreenX): BoolX =>
   matchSum(screen, { Create: () => bool(false), SelectAccount: () => bool(false), Login: () => bool(false), Consent: () => bool(true) });
 
@@ -490,6 +551,14 @@ const displayedAccounts = (screen: ScreenX): AccountIdsX =>
     Login: () => setLit(AccountId),
     Consent: arm("consent", (consent) =>
       matchOption(consent.get("account"), { Some: arm("shownAccount", (shownAccount) => setLit(AccountId, shownAccount)), None: () => setLit(AccountId) })),
+  });
+
+const selectableIn = (screen: ScreenX): AccountIdsX =>
+  matchSum(screen, {
+    Create: () => setLit(AccountId),
+    SelectAccount: arm("listedAccounts", (listedAccounts) => listedAccounts),
+    Login: () => setLit(AccountId),
+    Consent: () => setLit(AccountId),
   });
 
 const completingRequests = (state: TabStateX): RequestIdsX =>
@@ -524,7 +593,7 @@ export const openTab = actorAction(browser, "openTab", "利用者がタブを開
       startAuthorization,
       StartSubmission.make({ cookie: own.jar, requestCookies: requestCookiesSent(own.requestJar), query: AuthorizationQuery.make(query) }),
       "response",
-      awaiting(tab),
+      (response) => [guard(userRequestIds.contains(response.get("request"))), ...awaiting(tab)(response)],
       guard(own.tabs.at(tab).eq(TabState.of("Unopened"))),
     ))));
 
@@ -572,6 +641,18 @@ export const loginTab = actorAction(browser, "loginTab", "利用者が、タブ�
       awaiting(tab),
     ))))));
 
+export const selectTab = actorAction(browser, "selectTab", "利用者が、タブに表示されたアカウントの選択画面で、表示されたアカウントを1つ選んで送信する", (own) =>
+  pick("tab", tabIds, (tab) =>
+  pick("screen", screensAsking(own.tabs.at(tab), asksSelection), (screen) =>
+  pick("cookie", cookiesIn(own.jar), (cookie) =>
+  pick("selectedAccount", selectableIn(screen.get("page").get("screen")), (selectedAccount) =>
+    send(
+      submitSelection,
+      SelectionSubmission.make({ cookie, requestCookie: requestCookieIn(own.requestJar, screen.get("request")), request: screen.get("request"), account: selectedAccount }),
+      "response",
+      awaiting(tab),
+    ))))));
+
 export const consentTab = actorAction(browser, "consentTab", "利用者が、タブに表示された同意画面を送信する", (own) =>
   pick("tab", tabIds, (tab) =>
   pick("screen", screensAsking(own.tabs.at(tab), asksConsent), (screen) =>
@@ -595,8 +676,8 @@ export const completeTab = actorAction(browser, "completeTab", "タブが、求�
       awaiting(tab),
     )))));
 
-export const browserOperations = [startAuthorization, submitLogin, submitConsent, submitCompletion] as const;
-export const browserActions = [openTab, receiveResponse, loginTab, consentTab, completeTab] as const;
+export const browserOperations = [startAuthorization, submitLogin, submitSelection, submitConsent, submitCompletion, submitCancellation] as const;
+export const browserActions = [openTab, receiveResponse, loginTab, selectTab, consentTab, completeTab] as const;
 
 export const noStuckTab = invariant(
   "noStuckTab",

@@ -1,7 +1,7 @@
 module session {
   // 検査範囲 requestCookies: リクエストの Cookie の本数の上限。3個のリクエストの開始の間に時刻が進み、ブラウザが送る Cookie を、有効な値、一致しない値、読み取れない値、無しからリクエストごとに選ぶ
   // 対象: 不変条件 requestCookiesWithinLimit、requestCookiesKeptWithinLimit、olderRequestCookiesRemovedFirst、retainedRequestCookiesMatchLimit、unusableRequestCookiesRemoved、plantedRequestCookiesHarmless。到達確認 reachRequestCookiesOverLimit、reachUnusableRequestCookies
-  // 影響錐の縮約で除いた状態変数: accounts、tokens、events、cancellations、issuances、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies
+  // 影響錐の縮約で除いた状態変数: accounts、tokens、events、cancellations、issuances、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies、attackerKnownRequestCookies、attackerKnownAccounts、attackerReceivedPages、attackerCodeReceivedRequests
   type AccountId = str
   type BrowserId = str
   type ClientId = str

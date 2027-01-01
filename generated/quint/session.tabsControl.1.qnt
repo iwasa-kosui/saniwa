@@ -1,7 +1,7 @@
 module session {
   // 検査範囲 tabsControl: 発行済みの Cookie があるブラウザの2つのタブで、どちらのリクエストも、そのリクエスト内の認証と同意を求める。2つの行き止まりの原因が無い対照
   // 対象: 不変条件 loginPromptHonored、consentPromptHonored。到達確認 なし
-  // 影響錐の縮約で除いた状態変数: tokens、cancellations、grants、replayed、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、emptiedCookies、attackerKnownCookies、attackerCompletedCookies
+  // 影響錐の縮約で除いた状態変数: tokens、cancellations、grants、replayed、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、emptiedCookies、attackerKnownCookies、attackerCompletedCookies、attackerKnownRequestCookies、attackerKnownAccounts、attackerReceivedPages、attackerCodeReceivedRequests
   type AccountId = str
   type BrowserId = str
   type ClientId = str
@@ -165,6 +165,7 @@ module session {
   pure val requestObjectChoices: Set[RequestObjectUse] = Set(RequestObjectUse_Absent)
   pure val malformedChoices: Set[bool] = Set(false)
   pure val tabIds: Set[TabId] = Set("t1", "t2")
+  pure val userRequestIds: Set[RequestId] = Set("q1", "q2")
   pure val initialCookies: Set[Option_BrowserId] = Set(Option_BrowserId_Some("b1"))
   pure val requestSecretsOfTabs: (RequestId -> RequestSecret) = Map(("q1", "request_1"), ("q2", "request_2"))
   pure val startBrowsersOfTabs: (RequestId -> BrowserId) = Map(("q1", "b2"), ("q2", "b3"))
@@ -1403,6 +1404,7 @@ module session {
           not(codes.keys().contains(codeId)),
           codes' = codes.put(codeId, code),
           issuances' = issuances.union(Set(issuanceOf(rid, submitted.browser, Option_RequestBindingId_Some(started.request.binding), code, codeId, if (sessions.keys().contains(submitted.browser)) sessions.get(submitted.browser) else Map(), clock, Option_Authentication_None))),
+          userRequestIds.contains(response.request),
           browserTabs' = browserTabs.put(tab, TabState_Awaiting(response)),
           accounts' = accounts,
           sessions' = sessions,
@@ -1415,6 +1417,7 @@ module session {
           browserRequestJar' = browserRequestJar,
         }
         | Option_Code_None => all {
+          userRequestIds.contains(response.request),
           browserTabs' = browserTabs.put(tab, TabState_Awaiting(response)),
           accounts' = accounts,
           sessions' = sessions,
