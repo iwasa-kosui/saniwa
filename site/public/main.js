@@ -21,6 +21,7 @@ const setUpTabs = (root) => {
     tab.addEventListener("click", () => select(tab));
   }
   list.addEventListener("keydown", (event) => {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
     const current = tabs.indexOf(event.target);
     const next = { ArrowLeft: current - 1, ArrowRight: current + 1, Home: 0, End: tabs.length - 1 }[event.key];
     if (next === undefined) return;
@@ -93,7 +94,7 @@ const setUpContents = () => {
       if (first !== undefined) mark(first);
       else if (sections[0].getBoundingClientRect().top > 0) mark(undefined);
     },
-    { rootMargin: "0px 0px -70% 0px" },
+    { rootMargin: "-16px 0px -70% 0px" },
   );
   for (const section of sections) observer.observe(section);
 };
