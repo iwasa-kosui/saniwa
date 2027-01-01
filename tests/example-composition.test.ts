@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { RegisteredClient } from "../examples/typescript-op/config.ts";
 import { createDemoClient, createOpenIdProvider } from "../examples/typescript-op/demo.ts";
 import type { User } from "../examples/typescript-op/demo.ts";
+import { TransportSecurity } from "../examples/typescript-op/domain/response-protection.ts";
 import { Password, Username } from "../examples/typescript-op/host/accounts.ts";
 import { signingKeyFrom } from "../examples/typescript-op/host/keys.ts";
 import { systemRandom } from "../examples/typescript-op/host/random.ts";
@@ -121,6 +122,7 @@ const compose = async (openProviderStore: OpenStore, openClientStore: OpenStore,
     openStore: openProviderStore,
     openThrottleStore,
     reportError,
+    transportSecurity: TransportSecurity.NotSent,
     ...environment,
   });
   if (provider.kind === "Err") throw new Error(provider.value);
@@ -143,6 +145,7 @@ const provide = (users: readonly User[], clients: readonly RegisteredClient[] = 
   openStore: createMemoryStore,
   openThrottleStore: createMemoryThrottleStore,
   reportError: () => undefined,
+  transportSecurity: TransportSecurity.NotSent,
   ...environment,
 });
 

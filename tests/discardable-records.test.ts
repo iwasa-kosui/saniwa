@@ -10,6 +10,7 @@ import { evaluateFn, key, referenceExterns } from "../src/eval/eval.ts";
 import type { Value } from "../src/eval/eval.ts";
 import type { Module } from "../src/ir/ir.ts";
 import { rewriteFnBody } from "../src/mutate/mutate.ts";
+import { fullAttributes } from "./support/user-info-cases.ts";
 
 const lowered = lowerActions(sessionModule, implementationOptions);
 if (!lowered.ok) throw new Error(JSON.stringify(lowered.error));
@@ -37,11 +38,11 @@ const uri = "https://client.example/callback";
 const pending = tag("Pending", record({ selected: none, done: set(), authenticated: none }));
 const requestIn = (state: Value): Value =>
   record({
-    binding: "h1", client: "c1", redirectUri: uri, scopes: set(tag("Openid")), prompts: set(), maxAge: none, idTokenHint: none, codeChallenge: none, nonce: none, clientState: none,
+    binding: "h1", client: "c1", source: tag("Preregistered"), redirectUri: uri, scopes: set(tag("Openid")), prompts: set(), maxAge: none, idTokenHint: none, codeChallenge: none, nonce: none, clientState: none,
     expiresAt: 100, state,
   });
 const codeIn = (state: Value): Value =>
-  record({ account: "a1", client: "c1", redirectUri: uri, codeChallenge: some("E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"), nonce: none, scopes: set(tag("Openid")), authTime: 0, expiresAt: 100, state });
+  record({ account: "a1", client: "c1", source: tag("Preregistered"), redirectUri: uri, codeChallenge: some("E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"), nonce: none, scopes: set(tag("Openid")), authTime: 0, expiresAt: 100, state });
 const tokenIn = (state: Value, expiresAt: number): Value =>
   record({
     code: "k1", account: "a1", client: "c1", scopes: set(tag("Openid")), expiresAt, state,
@@ -94,8 +95,8 @@ describe("消してよいアクセストークン", () => {
   });
 
   it("消してよい時刻には、UserInfo の結果は記録が無い場合と同じであり、その直前は異なる", () => {
-    const shown = (now: number) => key(evaluate("userInfo", some(tokenIn(active, 100)), now));
-    const unknown = (now: number) => key(evaluate("userInfo", none, now));
+    const shown = (now: number) => key(evaluate("userInfo", some(tokenIn(active, 100)), now, some(fullAttributes())));
+    const unknown = (now: number) => key(evaluate("userInfo", none, now, some(fullAttributes())));
     expect(shown(99)).not.toBe(unknown(99));
     expect([shown(100), shown(101)]).toEqual([unknown(100), unknown(101)]);
   });
@@ -151,7 +152,7 @@ describe("一部だけを読み込んだトークンの記録", () => {
   });
   const code = (state: session.CodeState) =>
     session.Code.of({
-      account: session.AccountId.from("a1"), client: session.ClientId.from("c1"), redirectUri: session.RedirectUri.from(uri), codeChallenge: runtime.none(), nonce: runtime.none(),
+      account: session.AccountId.from("a1"), client: session.ClientId.from("c1"), source: session.RegistrationSource.Preregistered, redirectUri: session.RedirectUri.from(uri), codeChallenge: runtime.none(), nonce: runtime.none(),
       scopes: runtime.ValueSet.of(session.Scope.Openid), authTime: runtime.int(0), expiresAt: runtime.int(100), state,
     });
   const token = (expiresAt: number) =>

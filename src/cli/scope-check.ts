@@ -223,13 +223,11 @@ type Subject = {
   readonly expect: Expectation;
 };
 
-export type Expectation = "holds" | "proved" | "observed" | "violated";
+export type Expectation = "holds" | "observed" | "violated";
 
 export const meets = (expect: Expectation, o: TlcOutcome): boolean => {
   switch (expect) {
     case "holds":
-      return o.kind === "exhausted" || o.kind === "partial";
-    case "proved":
       return o.kind === "exhausted";
     case "observed":
       return o.kind === "observed";
@@ -238,10 +236,8 @@ export const meets = (expect: Expectation, o: TlcOutcome): boolean => {
   }
 };
 
-export const expectationOf = (scopes: readonly ScopeDef[], holding: readonly Ident[]): "holds" | "proved" => {
-  const violated = knownViolatedIn(scopes);
-  return holding.some((name) => violated.has(name)) ? "proved" : "holds";
-};
+export const shortfallOf = (o: TlcOutcome): string =>
+  o.kind === "partial" ? "。時間切れのため判定できません。--tlc-timeout で時間の上限を延ばしてください" : "";
 
 export const runScopeChecks = async (options: ScopeCheckOptions): Promise<number> => {
   const say = (line: string): void => console.log(line);
@@ -310,7 +306,7 @@ export const runScopeChecks = async (options: ScopeCheckOptions): Promise<number
     }
     for (const r of runs) {
       if (meets(subject.expect, r.run.outcome)) continue;
-      const why = subject.expect === "proved" && r.run.outcome.kind === "partial" ? "。既知の違反の対照のため、時間切れでは成立と判定できません" : "";
+      const why = shortfallOf(r.run.outcome);
       fail(`${subject.scope.name} ${subject.label}: 期待した結果ではありません (${r.reduce ? "縮約あり" : "縮約なし"})${why}`);
     }
   };
@@ -338,7 +334,7 @@ export const runScopeChecks = async (options: ScopeCheckOptions): Promise<number
           id: `group${index + 1}-invariants`,
           target,
           property: { kind: "invariant", name: "allInvariants" },
-          expect: expectationOf(sessionModule.scopes, invariants.holding),
+          expect: "holds",
         });
       }
       for (const known of invariants.violated) {

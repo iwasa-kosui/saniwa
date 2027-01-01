@@ -9,7 +9,7 @@ const none: Value = { kind: "variant", tag: "None" };
 const codeAuthenticatedAt = (authTime: number): Value => ({
   kind: "record",
   fields: {
-    account: "a1", client: "c1", redirectUri: "https://client.example/callback", codeChallenge: none, nonce: none,
+    account: "a1", client: "c1", source: { kind: "variant", tag: "Preregistered" }, redirectUri: "https://client.example/callback", codeChallenge: none, nonce: none,
     scopes: { kind: "set", items: [{ kind: "variant", tag: "Openid" }] }, authTime, expiresAt: 100, state: { kind: "variant", tag: "Issued" },
   },
 });

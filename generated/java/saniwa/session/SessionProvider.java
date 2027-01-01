@@ -3,6 +3,7 @@ package saniwa.session;
 
 import java.util.Objects;
 import saniwa.runtime.Ints;
+import saniwa.runtime.Let;
 import saniwa.runtime.Option;
 import saniwa.runtime.Result;
 import saniwa.runtime.Setting;
@@ -74,6 +75,18 @@ public final class SessionProvider {
   public static final ValueSet<ClaimName> SUBJECT_CLAIMS =
     ValueSet.of(ClaimName.of("sub"));
 
+  /** session/user-info/id-token-claims: ID Token に含めるクレームの名前を、メタデータで公開する */
+  public static final ValueSet<ClaimName> ID_TOKEN_CLAIM_NAMES =
+    ValueSet.of(
+      ClaimName.of("iss"),
+      ClaimName.of("sub"),
+      ClaimName.of("aud"),
+      ClaimName.of("exp"),
+      ClaimName.of("iat"),
+      ClaimName.of("auth_time"),
+      ClaimName.of("nonce")
+    );
+
   /** session/http/redirect-status: 認可応答のリダイレクトには HTTP 303 を使う */
   public static final long REDIRECT_STATUS =
     303L;
@@ -89,6 +102,10 @@ public final class SessionProvider {
   /** session/http/unauthorized-status: クライアントの認証の失敗には HTTP 401 を使う */
   public static final long UNAUTHORIZED_STATUS =
     401L;
+
+  /** session/http/server-error-status: 組み込む側の不具合で応答を作れない UserInfo のリクエストには HTTP 500 を使う */
+  public static final long SERVER_ERROR_STATUS =
+    500L;
 
   /** session/http/client-challenge: 401 の応答に、Basic の WWW-Authenticate を付ける */
   public static final HeaderValue CLIENT_CHALLENGE =
@@ -163,16 +180,6 @@ public final class SessionProvider {
   public CodeChallenge s256Challenge(CodeVerifier verifier) {
     Valid.all(verifier);
     return base64url(sha256(asciiBytes(verifier)));
-  }
-
-  /** 認可の開始で、client_id からクライアントの登録内容を求める。登録内容が無ければ、リダイレクトしない失敗の理由を返す */
-  public Result<ClientRegistration, NoRedirectReason> registrationOf(ClientId client) {
-    Valid.all(client);
-    // session/destination/known-client: client_id が登録済みでなければ、リダイレクトしない
-    if (!config.registeredClients().containsKey(client)) {
-      return Result.err(NoRedirectReason.UNKNOWN_CLIENT);
-    }
-    return Result.ok(config.registeredClients().get(client));
   }
 
   /** 設定で渡す認可リクエストの有効期間が、許す範囲にあるか判定する */
@@ -251,6 +258,82 @@ public final class SessionProvider {
       false,
       (found, label) -> /* session/redirect-uri/localhost-name */ label.equals(HostLabel.of("localhost"))
     );
+  }
+
+  /** ホストの1つの要素が、0 から 9 の数字を含むか判定する */
+  public boolean hasDigit(HostLabel label) {
+    Valid.all(label);
+    // session/redirect-uri/digit-in-label: 要素を 0 から 9 のどれかで区切ると、2つ以上に分かれる
+    return ValueList.<HostLabel>split(label.value(), "0", HostLabel::fromSplit).<Long>fold(
+      0L,
+      (count, piece) -> Ints.add(count, 1L)
+    )
+      > 1L
+      || ValueList.<HostLabel>split(label.value(), "1", HostLabel::fromSplit).<Long>fold(
+        0L,
+        (count, piece) -> Ints.add(count, 1L)
+      )
+        > 1L
+      || ValueList.<HostLabel>split(label.value(), "2", HostLabel::fromSplit).<Long>fold(
+        0L,
+        (count, piece) -> Ints.add(count, 1L)
+      )
+        > 1L
+      || ValueList.<HostLabel>split(label.value(), "3", HostLabel::fromSplit).<Long>fold(
+        0L,
+        (count, piece) -> Ints.add(count, 1L)
+      )
+        > 1L
+      || ValueList.<HostLabel>split(label.value(), "4", HostLabel::fromSplit).<Long>fold(
+        0L,
+        (count, piece) -> Ints.add(count, 1L)
+      )
+        > 1L
+      || ValueList.<HostLabel>split(label.value(), "5", HostLabel::fromSplit).<Long>fold(
+        0L,
+        (count, piece) -> Ints.add(count, 1L)
+      )
+        > 1L
+      || ValueList.<HostLabel>split(label.value(), "6", HostLabel::fromSplit).<Long>fold(
+        0L,
+        (count, piece) -> Ints.add(count, 1L)
+      )
+        > 1L
+      || ValueList.<HostLabel>split(label.value(), "7", HostLabel::fromSplit).<Long>fold(
+        0L,
+        (count, piece) -> Ints.add(count, 1L)
+      )
+        > 1L
+      || ValueList.<HostLabel>split(label.value(), "8", HostLabel::fromSplit).<Long>fold(
+        0L,
+        (count, piece) -> Ints.add(count, 1L)
+      )
+        > 1L
+      || ValueList.<HostLabel>split(label.value(), "9", HostLabel::fromSplit).<Long>fold(
+        0L,
+        (count, piece) -> Ints.add(count, 1L)
+      )
+        > 1L;
+  }
+
+  /** ホストが IP アドレスを表すか判定する。コロンを含むホストは IPv6 の表記、最後の要素が数字を含み xn-- を含まないホストは IPv4 の表記とみなす。0x7f.1 や 2130706433 のような別表記も含む */
+  public boolean isAddressHost(UriHost host) {
+    Valid.all(host);
+    // session/redirect-uri/address-host: ホストがコロンを含むか、最後の要素が数字を含み xn-- を含まなければ、IP アドレスとみなす
+    return ValueList.<HostLabel>split(host.value(), ":", HostLabel::fromSplit).<Long>fold(
+      0L,
+      (count, part) -> Ints.add(count, 1L)
+    )
+      > 1L
+      || ValueList.<HostLabel>split(host.value(), ".", HostLabel::fromSplit).<Boolean>fold(
+        false,
+        (found, label) -> hasDigit(label)
+          && ValueList.<HostLabel>split(label.value(), "xn--", HostLabel::fromSplit).<Long>fold(
+            0L,
+            (count, piece) -> Ints.add(count, 1L)
+          )
+            == 1L
+      );
   }
 
   /** 登録内容の application_type を返す。省略されていれば web とする */
@@ -426,44 +509,6 @@ public final class SessionProvider {
     return clients.keys().allMatch(id -> registrationFindings(clients.get(id)).violations().size() == 0L);
   }
 
-  /** 提示された認証情報が、登録した認証の方法と client_secret に一致するか判定する */
-  public boolean credentialsMatch(ClientAuthentication registered, ClientCredentials presented) {
-    Valid.all(registered, presented);
-    return switch (registered) {
-      // session/client-auth/public: 公開クライアントは、認証情報を付けない場合だけ受け付ける
-      case ClientAuthentication.NoAuthentication() -> presented.equals(new ClientCredentials.NoCredentials());
-      // session/client-auth/basic: client_secret_basic のクライアントは、HTTP Basic で送った client_secret が一致する場合だけ受け付ける
-      case ClientAuthentication.SecretBasic(var basicDigest) -> switch (presented) {
-        case ClientCredentials.NoCredentials() -> false;
-        case ClientCredentials.BasicCredentials(var basic) -> secretDigestOf(basic).equals(basicDigest);
-        case ClientCredentials.PostCredentials(var ignored) -> false;
-      };
-      // session/client-auth/post: client_secret_post のクライアントは、リクエスト本文で送った client_secret が一致する場合だけ受け付ける
-      case ClientAuthentication.SecretPost(var postDigest) -> switch (presented) {
-        case ClientCredentials.NoCredentials() -> false;
-        case ClientCredentials.BasicCredentials(var ignored) -> false;
-        case ClientCredentials.PostCredentials(var post) -> secretDigestOf(post).equals(postDigest);
-      };
-    };
-  }
-
-  /** トークンエンドポイントのクライアントが登録済みで、認証情報が登録内容に一致するか判定する */
-  public boolean clientAuthenticated(ClientId client, ClientCredentials credentials) {
-    Valid.all(client, credentials);
-    // session/client-auth/known-client: 登録済みでないクライアントは、認証に失敗とする
-    if (config.registeredClients().containsKey(client)) {
-      return credentialsMatch(config.registeredClients().get(client).authentication(), credentials);
-    }
-    return false;
-  }
-
-  /** OP の設定とクライアントの種別から、認可リクエストに code_challenge を必須とするか判定する */
-  public boolean pkceRequired(OpSettings settings, ClientAuthentication authentication) {
-    Valid.all(settings, authentication);
-    return /* session/pkce/public-required */ authentication.equals(new ClientAuthentication.NoAuthentication())
-      || /* session/pkce/all-required */ (settings.pkce() == PkceRequirement.ALL_CLIENTS);
-  }
-
   /** 発行者の識別子かエンドポイントの URI を部品に分ける。解釈できなければ失敗を返す */
   public Result<UriParts, UriError> parseServerUri(ServerUri uri) {
     Valid.all(uri);
@@ -542,6 +587,457 @@ public final class SessionProvider {
     );
   }
 
+  /** client_id を URL として部品に分ける。解釈できなければ失敗を返す */
+  public Result<UriParts, UriError> parseClientIdentifier(ClientId client) {
+    Valid.all(client);
+    // session/client-identifier/interpretation: URL として解釈できない client_id は、失敗として返す
+    return switch (interpretClientIdentifier(client)) {
+      case Result.Ok(var parts) -> Result.ok(parts);
+      case Result.Err(var failure) -> Result.err(failure);
+    };
+  }
+
+  /** パスを / で区切った要素に、. か .. を表すものがあるか判定する。ドットを %2e か %2E で書いた要素も対象にする */
+  public boolean hasDotSegment(UriPath path) {
+    Valid.all(path);
+    return ValueList.<PathSegment>split(path.value(), "/", PathSegment::fromSplit).<Boolean>fold(
+      false,
+      (found, segment) -> found
+        || /* session/client-identifier/dot-segment */ ValueSet.<PathSegment>of(
+          PathSegment.of("."),
+          PathSegment.of("%2e"),
+          PathSegment.of("%2E"),
+          PathSegment.of(".."),
+          PathSegment.of(".%2e"),
+          PathSegment.of(".%2E"),
+          PathSegment.of("%2e."),
+          PathSegment.of("%2e%2e"),
+          PathSegment.of("%2e%2E"),
+          PathSegment.of("%2E."),
+          PathSegment.of("%2E%2e"),
+          PathSegment.of("%2E%2E")
+        ).contains(segment)
+    );
+  }
+
+  /** client_id の部品が、発行者の識別子の部品と異なるか判定する。部品は元の文字列の部分文字列なので、部品がすべて等しければ文字列も等しい */
+  public boolean differsFromIssuer(UriParts parts) {
+    Valid.all(parts);
+    // session/client-identifier/not-issuer: client_id は、自分の発行者の識別子と異なる
+    return switch (parseServerUri(config.issuer())) {
+      case Result.Ok(var issuerParts) -> !parts.equals(issuerParts);
+      case Result.Err(var ignored) -> false;
+    };
+  }
+
+  /** client_id の URL の部品が、クライアントのメタデータ文書の URL の条件をすべて満たすか判定する */
+  public boolean clientIdentifierPartsAllowed(UriParts parts) {
+    Valid.all(parts);
+    return /* session/client-identifier/https */ parts.scheme().equals(UriScheme.of("https"))
+      && /* session/client-identifier/no-userinfo */ parts.userinfo().equals(Option.<UriUserinfo>none())
+      && /* session/client-identifier/path */ (!ValueSet.<UriPath>of(UriPath.of(""), UriPath.of("/")).contains(
+        parts.path()
+      ))
+      && !hasDotSegment(parts.path())
+      && /* session/client-identifier/no-query */ parts.query().equals(Option.<UriQuery>none())
+      && /* session/client-identifier/no-fragment */ parts.fragment().equals(Option.<UriFragment>none())
+      && differsFromIssuer(parts);
+  }
+
+  /** client_id が、クライアントのメタデータ文書の URL として正しいか判定する。外側の層は、リクエストの client_id を正規化せずに渡す。この規則は、client_id が登録済みかどうかと、文書による登録を使う設定かどうかを判定しない。このため、外側の層は、この規則の結果だけで文書を取得せず、usesMetadataDocument の結果で決める。この規則は、ホストが IP アドレスの client_id も正しいと判定する。外側の層は、名前を解決した後に実際に接続するアドレスを確認し、特別用途の IP アドレス (RFC 6890) には接続しない。ホストが IP アドレスの client_id でも、同じ確認を行う。この規則は、client_id を saniwa 自身の発行者の識別子とだけ比べる。外側の層は、信頼するほかの認可サーバーかリソースサーバーの識別子と、文字列として等しい client_id の文書を使わない */
+  public boolean isClientIdentifierUrl(ClientId client) {
+    Valid.all(client);
+    return switch (parseClientIdentifier(client)) {
+      // session/client-identifier/parts: 解釈できた client_id は、部品ごとの条件で判定する。ポートの有無と値は条件にしない
+      case Result.Ok(var parts) -> clientIdentifierPartsAllowed(parts);
+      // session/client-identifier/uninterpretable: URL として解釈できない client_id は、クライアントのメタデータ文書の URL ではない
+      case Result.Err(var ignored) -> false;
+    };
+  }
+
+  /** クライアントのメタデータ文書による登録を使う設定か判定する */
+  public boolean clientDocumentsEnabled() {
+    // session/client-document/enabled: 設定が Enabled のときだけ、文書による登録を使い、メタデータで対応を示す
+    return config.clientIdMetadataDocuments() == ClientIdMetadataDocuments.ENABLED;
+  }
+
+  /** クライアントのメタデータ文書で登録内容を決める client_id か判定する。設定 clientIdMetadataDocuments が Enabled で、client_id が登録済みでなく、client_id が文書の URL として正しいときだけ、真を返す。外側の層は、認可リクエストの client_id でこの規則を呼び、真のときだけ、client_id の文字列を変えずに取得先の URL として、文書を取得する。外側の層は、受け取った応答を、認可の開始の操作の document に渡す。この規則が偽のときと、応答を受け取れなかったときは、document に None を渡す。外側の層は、コードの交換では文書を取得しない。取得するときに外側の層が守る条件は、isClientIdentifierUrl、documentReadLimit、documentRegistration の説明に従う */
+  public boolean usesMetadataDocument(ClientId client) {
+    Valid.all(client);
+    return clientDocumentsEnabled()
+      && /* session/client-document/not-registered */ (!config.registeredClients().containsKey(client))
+      && isClientIdentifierUrl(client);
+  }
+
+  /** client_id と redirect_uri の部品から、文書で登録したクライアントの画面に表示する値を作る */
+  public ClientPresentation presentationOf(UriParts clientParts, UriParts redirectParts) {
+    Valid.all(clientParts, redirectParts);
+    return new ClientPresentation(
+      clientParts.host(),
+      clientParts.port(),
+      redirectParts.host(),
+      redirectParts.port(),
+      redirectParts.scheme(),
+      /* session/client-document/non-https-destination */ (!redirectParts.scheme().equals(UriScheme.of("https")))
+        || /* session/client-document/loopback-destination */ (LOOPBACK_HOSTS.contains(redirectParts.host())
+          || isLocalhostName(redirectParts.host()))
+    );
+  }
+
+  /** 文書で登録するクライアントについて、画面に表示する値を返す。host と port は client_id のホスト名とポートである。redirectHost、redirectPort、redirectScheme は redirect_uri のホスト名、ポート、スキームである。port と redirectPort は、URL に書かれたポートを持ち、URL にポートが書かれていなければ None になる。mayReachLocalApp は、redirect_uri が利用者の端末のアプリに届く可能性があるときに真になる。https 以外のスキームと、ループバックのホストが該当する。名前を解決した結果は調べない。登録済みのクライアントには None を返す。redirect_uri には、受け付けた認可リクエストの値を渡す。組み込むアプリケーションは host を表示する。port が Some なら、組み込むアプリケーションはポートも表示する。redirectPort が Some なら、組み込むアプリケーションは redirect_uri のポートも表示する。mayReachLocalApp が真なら、組み込むアプリケーションは、利用者の端末のアプリに認可コードを送る可能性があることを警告する。組み込むアプリケーションは、発行の完了の要求で確認の画面を表示する場合も、同じように表示する */
+  public Option<ClientPresentation> clientPresentation(ClientId client, RedirectUri redirectUri) {
+    Valid.all(client, redirectUri);
+    // session/client-document/presented: 文書で登録するクライアントには、client_id のホスト名とポートと、redirect_uri のホスト名、ポート、スキームを、画面に渡す
+    if (usesMetadataDocument(client)) {
+      // session/client-document/presented-parts: 画面に渡す値は、client_id と redirect_uri を URL として解釈できるときだけ作る。受け付けた認可リクエストの値は、どちらも解釈できる
+      return switch (parseClientIdentifier(client)) {
+        // session/client-document/presented-parts: 画面に渡す値は、client_id と redirect_uri を URL として解釈できるときだけ作る。受け付けた認可リクエストの値は、どちらも解釈できる
+        case Result.Ok(var clientParts) -> switch (parseRedirectUri(redirectUri)) {
+          case Result.Ok(var redirectParts) -> Option.some(presentationOf(clientParts, redirectParts));
+          case Result.Err(var ignored) -> Option.none();
+        };
+        case Result.Err(var ignored) -> Option.none();
+      };
+    }
+    return Option.none();
+  }
+
+  /** クライアントのメタデータ文書として読み取る上限のバイト数を返す。外側の層は、本文がこの大きさを超えたら読み取りを打ち切り、documentRegistration の document に None を渡す */
+  public long documentReadLimit() {
+    return MAX_DOCUMENT_BYTES;
+  }
+
+  /** 取得した応答から、検証する文書を取り出す。状態コードが 200 でないか、外側の層が文書を読み取れなかったら、失敗を返す */
+  public Result<ClientDocument, DocumentFailure> readDocument(DocumentResponse response) {
+    Valid.all(response);
+    // session/client-document/status: 文書の応答の状態コードは 200 である
+    if (response.status() == 200L) {
+      return switch (response.document()) {
+        case Option.Some(var document) -> Result.ok(document);
+        // session/client-document/readable: 外側の層が読み取れなかった文書は、受け入れない
+        case Option.None() -> Result.err(new DocumentFailure.UnreadableDocument());
+      };
+    }
+    return Result.err(new DocumentFailure.UnexpectedStatus());
+  }
+
+  /** 文書の応答の状態コードが、再試行で成功する場合がある一時的な失敗を示すか判定する */
+  public boolean isTemporaryDocumentStatus(long status) {
+    Valid.all(status);
+    // session/client-document/temporary-status: 文書の応答の状態コードが 408、429、500から599のいずれかなら、一時的な失敗とする
+    return status == 408L || status == 429L || (status >= 500L && status <= 599L);
+  }
+
+  /** 文書の client_id が、リクエストの client_id と文字列として一致しなければ、失敗の理由を返す */
+  public Option<DocumentFailure> documentIdentityFailure(ClientId client, ClientDocument document) {
+    Valid.all(client, document);
+    // session/client-document/client-id: 文書は client_id を持ち、その値はリクエストの client_id と文字列として一致する
+    if (document.clientId().equals(Option.<ClientId>some(client))) {
+      return Option.none();
+    }
+    return Option.some(new DocumentFailure.ClientIdMismatch());
+  }
+
+  /** 文書が共有の秘密か秘密鍵を含むか、jwks と jwks_uri をどちらも含めば、失敗の理由を返す */
+  public Option<DocumentFailure> documentCredentialFailure(ValueSet<DocumentCredential> credentials) {
+    Valid.all(credentials);
+    // session/client-document/no-client-secret: 文書に client_secret か client_secret_expires_at があれば、受け入れない
+    if (credentials.contains(DocumentCredential.CLIENT_SECRET)
+      || credentials.contains(DocumentCredential.CLIENT_SECRET_EXPIRES_AT)) {
+      return Option.some(new DocumentFailure.SharedSecretIncluded());
+    }
+    // session/client-document/no-private-key: 文書に秘密鍵があれば、受け入れない
+    if (credentials.contains(DocumentCredential.PRIVATE_KEY)) {
+      return Option.some(new DocumentFailure.PrivateKeyIncluded());
+    }
+    // session/client-document/one-key-source: 文書に jwks と jwks_uri がどちらもあれば、受け入れない
+    if (credentials.contains(DocumentCredential.JWKS) && credentials.contains(DocumentCredential.JWKS_URI)) {
+      return Option.some(new DocumentFailure.BothKeySourcesIncluded());
+    }
+    return Option.none();
+  }
+
+  /** 文書の token_endpoint_auth_method の値を集合にする。項目が無ければ空集合を返す */
+  public ValueSet<DocumentAuthMethod> singleAuthMethod(ClientDocument document) {
+    Valid.all(document);
+    return switch (document.authMethod()) {
+      // session/client-document/single-auth-method: token_endpoint_auth_method があれば、その値を、宣言した認証の方式として扱う
+      case Option.Some(var method) -> ValueSet.of(method);
+      case Option.None() -> ValueSet.of();
+    };
+  }
+
+  /** 認証の方式を選ぶ候補を返す。token_endpoint_auth_methods_supported があればその値、無ければ token_endpoint_auth_method の値、どちらも無ければ none とする */
+  public ValueSet<DocumentAuthMethod> declaredAuthMethods(ClientDocument document) {
+    Valid.all(document);
+    return switch (document.authMethods()) {
+      // session/client-document/auth-methods-listed: token_endpoint_auth_methods_supported があれば、その値を候補とする
+      case Option.Some(var methods) -> methods;
+      case Option.None() -> {
+        // session/client-document/auth-method-absent: 認証の方式を示す項目がどちらも無ければ、none だけを候補とする
+        if (document.authMethod().equals(Option.<DocumentAuthMethod>none())) {
+          yield ValueSet.of(DocumentAuthMethod.of("none"));
+        }
+        yield singleAuthMethod(document);
+      }
+    };
+  }
+
+  /** 認証の方式を示す項目が2つともあるとき、token_endpoint_auth_method の値が token_endpoint_auth_methods_supported に含まれるか判定する */
+  public boolean singleAuthMethodListed(ClientDocument document) {
+    Valid.all(document);
+    // session/client-document/auth-method-listed: 認証の方式を示す項目が2つともあれば、token_endpoint_auth_method の値は token_endpoint_auth_methods_supported に含まれる
+    return switch (document.authMethods()) {
+      case Option.Some(var methods) -> singleAuthMethod(document).allMatch(method -> methods.contains(method));
+      case Option.None() -> true;
+    };
+  }
+
+  /** 文書が共有の秘密を使う認証の方式を宣言するか、2つの項目が食い違うか、none を選べなければ、失敗の理由を返す */
+  public Option<DocumentFailure> documentAuthenticationFailure(ClientDocument document) {
+    Valid.all(document);
+    // session/client-document/no-shared-secret-method: 文書が共有の秘密を使う認証の方式を1つでも宣言すれば、受け入れない
+    if (SHARED_SECRET_METHODS.anyMatch(
+      method -> declaredAuthMethods(document).union(singleAuthMethod(document)).contains(method)
+    )) {
+      return Option.some(new DocumentFailure.SharedSecretMethod());
+    }
+    if (singleAuthMethodListed(document)) {
+      // session/client-document/none-selectable: 文書の認証の方式の候補に none がある。ほかの方式があっても誤りとしない
+      if (declaredAuthMethods(document).contains(DocumentAuthMethod.of("none"))) {
+        return Option.none();
+      }
+      return Option.some(new DocumentFailure.NoSupportedMethod());
+    }
+    return Option.some(new DocumentFailure.MethodNotListed());
+  }
+
+  /** 文書の grant_types を返す。項目が無ければ authorization_code だけとする */
+  public ValueSet<DocumentGrantType> declaredGrantTypes(ClientDocument document) {
+    Valid.all(document);
+    return switch (document.grantTypes()) {
+      case Option.Some(var declared) -> declared;
+      // session/client-document/grant-types-default: 文書に grant_types が無ければ、authorization_code だけを使うものとする
+      case Option.None() -> ValueSet.of(DocumentGrantType.of("authorization_code"));
+    };
+  }
+
+  /** 文書の response_types を返す。項目が無ければ code だけとする */
+  public ValueSet<DocumentResponseType> declaredResponseTypes(ClientDocument document) {
+    Valid.all(document);
+    return switch (document.responseTypes()) {
+      case Option.Some(var declared) -> declared;
+      // session/client-document/response-types-default: 文書に response_types が無ければ、code だけを使うものとする
+      case Option.None() -> ValueSet.of(DocumentResponseType.of("code"));
+    };
+  }
+
+  /** 文書の grant_types に、OP が対応する値があるか判定する */
+  public boolean supportsDeclaredGrantType(ClientDocument document) {
+    Valid.all(document);
+    // session/client-document/grant-types: 文書の grant_types は、OP が対応する値を1つ以上含む
+    return declaredGrantTypes(document).anyMatch(grantType -> DOCUMENT_GRANT_TYPES.contains(grantType));
+  }
+
+  /** 文書の response_types に、OP が対応する値があるか判定する */
+  public boolean supportsDeclaredResponseType(ClientDocument document) {
+    Valid.all(document);
+    // session/client-document/response-types: 文書の response_types は、OP が対応する値を1つ以上含む
+    return declaredResponseTypes(document).anyMatch(responseType -> DOCUMENT_RESPONSE_TYPES.contains(responseType));
+  }
+
+  /** 文書の grant_types か response_types に、OP が対応する値が1つも無ければ、失敗の理由を返す */
+  public Option<DocumentFailure> documentFlowFailure(ClientDocument document) {
+    Valid.all(document);
+    if (supportsDeclaredGrantType(document)) {
+      if (supportsDeclaredResponseType(document)) {
+        return Option.none();
+      }
+      return Option.some(new DocumentFailure.NoSupportedResponseType());
+    }
+    return Option.some(new DocumentFailure.NoSupportedGrantType());
+  }
+
+  /** redirect_uri が https で、ホストが 127.0.0.1 と [::1] 以外の IP アドレスの表記か判定する */
+  public boolean isAmbiguousAddressUri(RedirectUri uri) {
+    Valid.all(uri);
+    // session/client-document/redirect-address-uninterpretable: 解釈できない redirect_uri は、登録時の規則が拒否する
+    return switch (parseRedirectUri(uri)) {
+      // session/client-document/redirect-address: 文書の https の redirect_uri のホストは、127.0.0.1 と [::1] を除き、IP アドレスの表記でない
+      case Result.Ok(var parts) -> parts.scheme().equals(UriScheme.of("https")) && isAddressHost(parts.host())
+        && !LOOPBACK_HOSTS.contains(parts.host());
+      case Result.Err(var ignored) -> false;
+    };
+  }
+
+  /** 文書の redirect_uri に、127.0.0.1 と [::1] 以外の IP アドレスの表記があれば、失敗の理由を返す */
+  public Option<DocumentFailure> documentAddressFailure(ClientDocument document) {
+    Valid.all(document);
+    // session/client-document/redirect-addresses: 文書の redirect_uri に、127.0.0.1 と [::1] 以外の IP アドレスの表記が1つでもあれば、受け入れない
+    if (document.redirectUris().anyMatch(uri -> isAmbiguousAddressUri(uri))) {
+      return Option.some(new DocumentFailure.AmbiguousRedirectAddress());
+    }
+    return Option.none();
+  }
+
+  /** 文書の client_id、秘密と鍵、認証の方式、グラントと応答の種類、redirect_uri の IP アドレスの表記を順に調べ、最初に見つけた失敗の理由を返す */
+  public Option<DocumentFailure> documentFailureOf(ClientId client, ClientDocument document) {
+    Valid.all(client, document);
+    // session/client-document/check-order: 文書の検証は順に行い、最初に見つけた失敗を返す
+    return switch (documentIdentityFailure(client, document)) {
+      case Option.Some(var identity) -> Option.some(identity);
+      // session/client-document/check-order: 文書の検証は順に行い、最初に見つけた失敗を返す
+      case Option.None() -> switch (documentCredentialFailure(document.credentials())) {
+        case Option.Some(var credential) -> Option.some(credential);
+        // session/client-document/check-order: 文書の検証は順に行い、最初に見つけた失敗を返す
+        case Option.None() -> switch (documentAuthenticationFailure(document)) {
+          case Option.Some(var authentication) -> Option.some(authentication);
+          // session/client-document/check-order: 文書の検証は順に行い、最初に見つけた失敗を返す
+          case Option.None() -> switch (documentFlowFailure(document)) {
+            case Option.Some(var flow) -> Option.some(flow);
+            case Option.None() -> documentAddressFailure(document);
+          };
+        };
+      };
+    };
+  }
+
+  /** 文書で登録するクライアントの種別を決める。application_type があればその値、無ければ redirect_uri から決める */
+  public ApplicationType documentApplicationType(ClientDocument document) {
+    Valid.all(document);
+    return switch (document.applicationType()) {
+      case Option.Some(var declared) -> declared;
+      case Option.None() -> {
+        // session/client-document/application-type: 文書に application_type が無く、http のループバックの redirect_uri があれば、ネイティブクライアントとする
+        if (document.redirectUris().anyMatch(uri -> isHttpLoopbackUri(uri))) {
+          yield ApplicationType.NATIVE;
+        }
+        yield ApplicationType.WEB;
+      }
+    };
+  }
+
+  /** 文書から、公開クライアントの登録内容を作る */
+  public ClientRegistration registrationOfDocument(ClientDocument document) {
+    Valid.all(document);
+    return new ClientRegistration(
+      Option.some(documentApplicationType(document)),
+      document.redirectUris(),
+      new ClientAuthentication.NoAuthentication()
+    );
+  }
+
+  /** 登録内容が登録時の規則に適合すれば返す。反する規則があれば、その規則を失敗の理由に含めて返す */
+  public Result<ClientRegistration, DocumentFailure> acceptedRegistration(ClientRegistration registration) {
+    Valid.all(registration);
+    // session/client-document/registration: 文書から作った登録内容は、登録時の規則に適合する
+    if (registrationFindings(registration).violations().size() == 0L) {
+      return Result.ok(registration);
+    }
+    return Result.err(new DocumentFailure.RegistrationRejected(registrationFindings(registration).violations()));
+  }
+
+  /** 取得したクライアントのメタデータ文書を検証し、登録内容を返す。client には、リクエストの client_id を渡す。client が isClientIdentifierUrl の条件を満たさなければ、文書の内容によらず失敗を返す。外側の層は、client_id の文字列を変えずに取得先の URL とし、リダイレクトを追従せず、受け取った状態コードを status に渡す。外側の層は、本文を JSON のオブジェクトとして読めないか、本文が documentReadLimit を超えるか、ClientDocument に写す項目の型か形式が合わなければ、document に None を渡す。形式に合わない項目を、項目が無いものとして渡してはならない。認証の方式、grant_types、response_types の値は、OP が対応しない値、長い値、ASCII でない値も、除かずにそのまま渡す。空の文字列は値の名前にならないため、形式に合わない値とする。文書に無い項目は、None か空集合で渡す。credentials には、文書にある client_secret、client_secret_expires_at、jwks、jwks_uri を、値によらずすべて入れ、jwks の鍵が秘密鍵か共通鍵の成分を含めば PrivateKey も入れる。応答を受け取れなかったときは、この規則を呼ばない。失敗の理由は、ログと調査に使い、利用者の画面に表示しない */
+  public Result<ClientRegistration, DocumentFailure> documentRegistration(ClientId client, DocumentResponse response) {
+    Valid.all(client, response);
+    if (isClientIdentifierUrl(client)) {
+      return switch (readDocument(response)) {
+        case Result.Ok(var document) -> switch (documentFailureOf(client, document)) {
+          case Option.Some(var failure) -> Result.err(failure);
+          case Option.None() -> acceptedRegistration(registrationOfDocument(document));
+        };
+        case Result.Err(var unusable) -> Result.err(unusable);
+      };
+    }
+    return Result.err(new DocumentFailure.InvalidClientIdentifier());
+  }
+
+  /** 登録済みでない client_id の登録内容を、外側の層が取得した文書から求める。文書を使わない client_id、文書が無い場合、文書の検証に失敗した場合は、リダイレクトしない失敗の理由を返す。文書の応答の状態コードが一時的な失敗を示す場合の理由は、文書が無い場合と同じである */
+  public Result<ClientRegistration, NoRedirectReason> discoveredRegistrationOf(
+    ClientId client,
+    Option<DocumentResponse> document
+  ) {
+    Valid.all(client, document);
+    // session/destination/known-client: client_id が登録済みでなく、文書でも登録できなければ、リダイレクトしない
+    if (!usesMetadataDocument(client)) {
+      return Result.err(NoRedirectReason.UNKNOWN_CLIENT);
+    }
+    return switch (document) {
+      case Option.Some(var response) -> switch (documentRegistration(client, response)) {
+        case Result.Ok(var registration) -> Result.ok(registration);
+        // session/destination/document-rejected: 文書の検証に失敗したら、認可リクエストを中止し、リダイレクトしない
+        case Result.Err(var ignored) -> Result.err(
+          isTemporaryDocumentStatus(response.status())
+            ? NoRedirectReason.CLIENT_DOCUMENT_UNAVAILABLE
+            : NoRedirectReason.CLIENT_DOCUMENT_REJECTED
+        );
+      };
+      // session/destination/document-unavailable: 文書で登録する client_id の文書が無ければ、認可リクエストを中止し、リダイレクトしない
+      case Option.None() -> Result.err(NoRedirectReason.CLIENT_DOCUMENT_UNAVAILABLE);
+    };
+  }
+
+  /** 認可の開始で、client_id からクライアントの登録内容を求める。登録済みの client_id では、渡された文書を見ない。登録内容が無ければ、リダイレクトしない失敗の理由を返す */
+  public Result<ClientRegistration, NoRedirectReason> registrationOf(
+    ClientId client,
+    Option<DocumentResponse> document
+  ) {
+    Valid.all(client, document);
+    // session/destination/registered-first: client_id が登録済みなら、渡された文書によらず、登録内容を使う
+    if (config.registeredClients().containsKey(client)) {
+      return Result.ok(config.registeredClients().get(client));
+    }
+    return discoveredRegistrationOf(client, document);
+  }
+
+  /** 提示された認証情報が、登録した認証の方法と client_secret に一致するか判定する */
+  public boolean credentialsMatch(ClientAuthentication registered, ClientCredentials presented) {
+    Valid.all(registered, presented);
+    return switch (registered) {
+      // session/client-auth/public: 公開クライアントは、認証情報を付けない場合だけ受け付ける
+      case ClientAuthentication.NoAuthentication() -> presented.equals(new ClientCredentials.NoCredentials());
+      // session/client-auth/basic: client_secret_basic のクライアントは、HTTP Basic で送った client_secret が一致する場合だけ受け付ける
+      case ClientAuthentication.SecretBasic(var basicDigest) -> switch (presented) {
+        case ClientCredentials.NoCredentials() -> false;
+        case ClientCredentials.BasicCredentials(var basic) -> secretDigestOf(basic).equals(basicDigest);
+        case ClientCredentials.PostCredentials(var ignored) -> false;
+      };
+      // session/client-auth/post: client_secret_post のクライアントは、リクエスト本文で送った client_secret が一致する場合だけ受け付ける
+      case ClientAuthentication.SecretPost(var postDigest) -> switch (presented) {
+        case ClientCredentials.NoCredentials() -> false;
+        case ClientCredentials.BasicCredentials(var ignored) -> false;
+        case ClientCredentials.PostCredentials(var post) -> secretDigestOf(post).equals(postDigest);
+      };
+    };
+  }
+
+  /** 登録済みでないクライアントを認証する。文書で登録するクライアントは、認証情報が無いときだけ受け付け、ほかの client_id は、認証に失敗とする */
+  public boolean discoveredClientAuthenticated(ClientId client, ClientCredentials credentials) {
+    Valid.all(client, credentials);
+    // session/client-auth/document-client: 文書で登録するクライアントは、公開クライアントとして扱い、認証情報を付けた交換を拒否する。登録も文書も使えない client_id は、認証に失敗とする
+    if (usesMetadataDocument(client)) {
+      return credentialsMatch(new ClientAuthentication.NoAuthentication(), credentials);
+    }
+    return false;
+  }
+
+  /** トークンエンドポイントのクライアントを認証する。登録済みのクライアントは、認証情報が登録内容に一致するか判定する。文書で登録するクライアントは、公開クライアントとして、認証情報が無いことを確認する。ほかの client_id は、認証に失敗とする */
+  public boolean clientAuthenticated(ClientId client, ClientCredentials credentials) {
+    Valid.all(client, credentials);
+    // session/client-auth/known-client: 登録済みのクライアントは、文書で登録できる client_id でも、登録内容で認証する
+    if (config.registeredClients().containsKey(client)) {
+      return credentialsMatch(config.registeredClients().get(client).authentication(), credentials);
+    }
+    return discoveredClientAuthenticated(client, credentials);
+  }
+
+  /** OP の設定とクライアントの種別から、認可リクエストに code_challenge を必須とするか判定する */
+  public boolean pkceRequired(OpSettings settings, ClientAuthentication authentication) {
+    Valid.all(settings, authentication);
+    return /* session/pkce/public-required */ authentication.equals(new ClientAuthentication.NoAuthentication())
+      || /* session/pkce/all-required */ (settings.pkce() == PkceRequirement.ALL_CLIENTS);
+  }
+
   /** scope の値を、リクエストとメタデータと応答で使う文字列にする */
   public ScopeToken scopeToken(Scope scope) {
     Valid.all(scope);
@@ -601,7 +1097,7 @@ public final class SessionProvider {
       || SUPPORTED_CHALLENGE_METHODS.contains(params.challengeMethod());
   }
 
-  /** 宛先と prompt 以外のパラメーターを検証し、受け付けられなければ、リダイレクトで返すエラーを返す */
+  /** 宛先と prompt 以外のパラメーターを検証し、受け付けられなければ、エラーを返す。エラーをリダイレクトで返すかは startFailureOf が決める */
   public Option<RedirectError> parameterError(StartParams params) {
     Valid.all(params);
     // session/parameter/malformed: 形式に合わないか重複したパラメーターがあれば、invalid_request の失敗にする
@@ -644,6 +1140,37 @@ public final class SessionProvider {
       return Option.none();
     }
     return Option.some(NoRedirectReason.MISMATCHED_REDIRECT_URI);
+  }
+
+  /** client_id の今の登録内容の出どころを決める。登録済みの client_id は事前の登録とし、ほかは文書とする */
+  public RegistrationSource registrationSourceOf(ClientId client) {
+    Valid.all(client);
+    // session/registration-source/preregistered: 登録済みの client_id の出どころは事前の登録とし、登録済みでない client_id の出どころは文書とする
+    if (config.registeredClients().containsKey(client)) {
+      return RegistrationSource.PREREGISTERED;
+    }
+    return RegistrationSource.DOCUMENT;
+  }
+
+  /** 認可リクエストのクライアントが、開始時の出どころのまま、今も有効か判定する */
+  public boolean registrationStillValid(AuthRequest req) {
+    Valid.all(req);
+    // session/request/validity-by-source: リクエストが今も有効かは、開始時の出どころごとに判定する
+    return switch (req.source()) {
+      case PREREGISTERED -> {
+        // session/request/still-registered: 事前の登録で始めたリクエストは、client_id が今も登録済みの間だけ有効である
+        if (config.registeredClients().containsKey(req.client())) {
+          // session/request/registered-destination-kept: 事前の登録で始めたリクエストは、redirect_uri が今の登録内容と一致する間だけ有効である
+          yield switch (checkDestination(config.registeredClients().get(req.client()), req.redirectUri())) {
+            case Option.Some(var ignored) -> false;
+            case Option.None() -> true;
+          };
+        }
+        yield false;
+      }
+      // session/request/still-document: 文書で始めたリクエストは、client_id に文書を使う間だけ有効である
+      case DOCUMENT -> usesMetadataDocument(req.client());
+    };
   }
 
   /** prompt の値の文字列を列挙値へ変換する。大文字小文字を区別する */
@@ -907,18 +1434,19 @@ public final class SessionProvider {
     return prompts.contains(Prompt.CONSENT) && !done.contains(Operation.CONSENT);
   }
 
-  /** 求められた scope のうち、対象アカウントがクライアントに同意していないものがあるか判定する */
+  /** 求められた scope のうち、対象アカウントが、同じ出どころのクライアントに同意していないものがあるか判定する */
   public boolean consentMissing(
     ValueSet<Consent> consents,
     Option<AccountId> target,
     ClientId client,
+    RegistrationSource source,
     ValueSet<Scope> scopes
   ) {
-    Valid.all(consents, target, client, scopes);
+    Valid.all(consents, target, client, source, scopes);
     return switch (target) {
-      // session/consent/missing: 求められた scope のどれかに、対象アカウントとクライアントの組の同意が無ければ、prompt が無くても同意を求める
+      // session/consent/missing: 求められた scope のどれかに、対象アカウント、クライアント、登録内容の出どころの組の同意が無ければ、prompt が無くても同意を求める
       case Option.Some(var account) -> !scopes.allMatch(
-        scope -> consents.contains(new Consent(account, client, scope))
+        scope -> consents.contains(new Consent(account, client, source, scope))
       );
       // session/consent/undetermined-needs-consent: 対象アカウントが決まらなければ、同意が必要とする
       case Option.None() -> true;
@@ -932,10 +1460,11 @@ public final class SessionProvider {
     ValueSet<Consent> consents,
     Option<AccountId> target,
     ClientId client,
+    RegistrationSource source,
     ValueSet<Scope> scopes
   ) {
-    Valid.all(prompts, done, consents, target, client, scopes);
-    return consentPrompted(prompts, done) || consentMissing(consents, target, client, scopes);
+    Valid.all(prompts, done, consents, target, client, source, scopes);
+    return consentPrompted(prompts, done) || consentMissing(consents, target, client, source, scopes);
   }
 
   /** 次に必要な操作を、状態から導出する。順序は create、select_account、login、consent */
@@ -959,7 +1488,7 @@ public final class SessionProvider {
       return new Decision.NeedsOperation(Operation.LOGIN);
     }
     // session/operation-order/consent: login の次に consent を判定する
-    if (needsConsent(prompts, done, ctx.consents(), target, req.client(), req.scopes())) {
+    if (needsConsent(prompts, done, ctx.consents(), target, req.client(), req.source(), req.scopes())) {
       return new Decision.NeedsOperation(Operation.CONSENT);
     }
     // session/target/ready-or-login: 必要な操作が無く対象アカウントが決まっていれば準備完了とし、決まっていなければ認証を求める
@@ -1006,6 +1535,7 @@ public final class SessionProvider {
         new Code(
           account,
           req.client(),
+          req.source(),
           req.redirectUri(),
           req.codeChallenge(),
           req.nonce(),
@@ -1025,7 +1555,23 @@ public final class SessionProvider {
     };
   }
 
-  /** 認可リクエストを検証して開始する。宛先の誤りはリダイレクトを伴わない失敗にする */
+  /** 認可の開始の失敗を、利用者の操作なしにリダイレクトで返してよいか判定し、返してはならなければ、リダイレクトを伴わない失敗に変える。登録済みのクライアントの redirect_uri だけを、信頼する宛先とする */
+  public Failure startFailureOf(ClientId client, Failure failure) {
+    Valid.all(client, failure);
+    // session/start/failure-kept: リダイレクトを伴わない失敗は、理由を変えない
+    return switch (failure) {
+      case Failure.Redirected(var error) -> {
+        // session/start/trusted-destination: 開始の失敗をリダイレクトで返すのは、宛先が登録済みのクライアントの redirect_uri のときだけである
+        if (config.registeredClients().containsKey(client)) {
+          yield new Failure.Redirected(error);
+        }
+        yield new Failure.NotRedirected(NoRedirectReason.UNTRUSTED_DESTINATION);
+      }
+      case Failure.NotRedirected(var reason) -> new Failure.NotRedirected(reason);
+    };
+  }
+
+  /** 認可リクエストを検証して開始する。宛先の誤りと、文書が無いか検証に失敗した場合は、リダイレクトを伴わない失敗にする。文書で登録するクライアントのリクエストは、ほかの理由の失敗でも、リダイレクトを伴わない失敗にする */
   public Started startRequest(
     StartParams params,
     Context ctx,
@@ -1035,12 +1581,13 @@ public final class SessionProvider {
     OpSettings settings
   ) {
     Valid.all(params, ctx, now, codeId, binding, settings);
-    return switch (registrationOf(params.client())) {
+    return switch (registrationOf(params.client(), params.document())) {
       // session/start/destination-rejected: 宛先が不正なリクエストは、リダイレクトを伴わない失敗にする
       case Result.Err(var reason) -> new Started(
         new AuthRequest(
           binding,
           params.client(),
+          registrationSourceOf(params.client()),
           params.redirectUri(),
           requestedScopes(params.scope()),
           ValueSet.of(),
@@ -1050,7 +1597,7 @@ public final class SessionProvider {
           params.nonce(),
           params.clientState(),
           requestExpiryAt(now),
-          new RequestState.Failed(new Failure.NotRedirected(reason))
+          new RequestState.Failed(startFailureOf(params.client(), new Failure.NotRedirected(reason)))
         ),
         Option.none()
       );
@@ -1060,6 +1607,7 @@ public final class SessionProvider {
           new AuthRequest(
             binding,
             params.client(),
+            registrationSourceOf(params.client()),
             params.redirectUri(),
             requestedScopes(params.scope()),
             ValueSet.of(),
@@ -1069,16 +1617,17 @@ public final class SessionProvider {
             params.nonce(),
             params.clientState(),
             requestExpiryAt(now),
-            new RequestState.Failed(new Failure.NotRedirected(reason))
+            new RequestState.Failed(startFailureOf(params.client(), new Failure.NotRedirected(reason)))
           ),
           Option.none()
         );
         case Option.None() -> switch (parameterError(params)) {
-          // session/start/parameter-rejected: 宛先が正しく、ほかのパラメーターを受け付けられなければ、そのエラーをリダイレクトで返す失敗にする
+          // session/start/parameter-rejected: 宛先が正しく、ほかのパラメーターを受け付けられなければ、そのエラーの失敗にする
           case Option.Some(var error) -> new Started(
             new AuthRequest(
               binding,
               params.client(),
+              registrationSourceOf(params.client()),
               params.redirectUri(),
               requestedScopes(params.scope()),
               ValueSet.of(),
@@ -1088,7 +1637,7 @@ public final class SessionProvider {
               params.nonce(),
               params.clientState(),
               requestExpiryAt(now),
-              new RequestState.Failed(new Failure.Redirected(error))
+              new RequestState.Failed(startFailureOf(params.client(), new Failure.Redirected(error)))
             ),
             Option.none()
           );
@@ -1098,6 +1647,7 @@ public final class SessionProvider {
               new AuthRequest(
                 binding,
                 params.client(),
+                registrationSourceOf(params.client()),
                 params.redirectUri(),
                 requestedScopes(params.scope()),
                 ValueSet.of(),
@@ -1107,7 +1657,9 @@ public final class SessionProvider {
                 params.nonce(),
                 params.clientState(),
                 requestExpiryAt(now),
-                new RequestState.Failed(new Failure.Redirected(RedirectError.INVALID_REQUEST))
+                new RequestState.Failed(
+                  startFailureOf(params.client(), new Failure.Redirected(RedirectError.INVALID_REQUEST))
+                )
               ),
               Option.none()
             );
@@ -1117,6 +1669,7 @@ public final class SessionProvider {
                   new AuthRequest(
                     binding,
                     params.client(),
+                    registrationSourceOf(params.client()),
                     params.redirectUri(),
                     requestedScopes(params.scope()),
                     prompts,
@@ -1126,7 +1679,9 @@ public final class SessionProvider {
                     params.nonce(),
                     params.clientState(),
                     requestExpiryAt(now),
-                    new RequestState.Failed(new Failure.Redirected(RedirectError.INVALID_REQUEST))
+                    new RequestState.Failed(
+                      startFailureOf(params.client(), new Failure.Redirected(RedirectError.INVALID_REQUEST))
+                    )
                   ),
                   Option.none()
                 );
@@ -1138,6 +1693,7 @@ public final class SessionProvider {
                   new AuthRequest(
                     binding,
                     params.client(),
+                    registrationSourceOf(params.client()),
                     params.redirectUri(),
                     requestedScopes(params.scope()),
                     prompts,
@@ -1147,7 +1703,9 @@ public final class SessionProvider {
                     params.nonce(),
                     params.clientState(),
                     requestExpiryAt(now),
-                    new RequestState.Failed(new Failure.Redirected(RedirectError.INVALID_REQUEST))
+                    new RequestState.Failed(
+                      startFailureOf(params.client(), new Failure.Redirected(RedirectError.INVALID_REQUEST))
+                    )
                   ),
                   Option.none()
                 );
@@ -1155,6 +1713,7 @@ public final class SessionProvider {
               AuthRequest base = new AuthRequest(
                 binding,
                 params.client(),
+                registrationSourceOf(params.client()),
                 params.redirectUri(),
                 requestedScopes(params.scope()),
                 prompts,
@@ -1177,7 +1736,7 @@ public final class SessionProvider {
                   Option.some(code)
                 );
                 case Authorization.Rejected(var failure) -> new Started(
-                  base.withState(new RequestState.Failed(failure)),
+                  base.withState(new RequestState.Failed(startFailureOf(params.client(), failure))),
                   Option.none()
                 );
               };
@@ -1202,7 +1761,7 @@ public final class SessionProvider {
     return now < req.expiresAt();
   }
 
-  /** 操作を受け付けられるか判定する。リクエストの Cookie の値が一致し、期限内の操作待ちで、次に必要な操作と一致するときだけ受け付ける */
+  /** 操作を受け付けられるか判定する。リクエストの Cookie の値が一致し、期限内の操作待ちで、クライアントが開始時の出どころのまま有効で、次に必要な操作と一致するときだけ受け付ける */
   public Result<PendingState, Refusal> acceptOperation(
     AuthRequest req,
     Option<RequestBindingId> presented,
@@ -1215,6 +1774,9 @@ public final class SessionProvider {
       return Result.err(Refusal.WRONG_BROWSER);
     }
     if (!requestFresh(req, now)) {
+      return Result.err(Refusal.NOT_PENDING);
+    }
+    if (!registrationStillValid(req)) {
       return Result.err(Refusal.NOT_PENDING);
     }
     // session/operation/pending-only: 操作は、操作待ちのリクエストだけが受け付ける
@@ -1381,7 +1943,7 @@ public final class SessionProvider {
             settle(
               req,
               ctx.withConsents(
-                ctx.consents().union(req.scopes().map(scope -> new Consent(target, req.client(), scope)))
+                ctx.consents().union(req.scopes().map(scope -> new Consent(target, req.client(), req.source(), scope)))
               ),
               target,
               pending.done().union(ValueSet.of(Operation.CONSENT)),
@@ -1432,6 +1994,9 @@ public final class SessionProvider {
     if (!requestFresh(req, now)) {
       return Result.err(Refusal.NOT_PENDING);
     }
+    if (!registrationStillValid(req)) {
+      return Result.err(Refusal.NOT_PENDING);
+    }
     // session/cancel/pending-only: 取り消せるのは、操作待ちのリクエストだけである
     return switch (req.state()) {
       // session/cancel/access-denied: 利用者が取り消したら、access_denied で失敗にする
@@ -1456,6 +2021,9 @@ public final class SessionProvider {
       return Result.err(Refusal.WRONG_BROWSER);
     }
     if (!requestFresh(req, now)) {
+      return Result.err(Refusal.NOT_PENDING);
+    }
+    if (!registrationStillValid(req)) {
       return Result.err(Refusal.NOT_PENDING);
     }
     // session/complete/pending-only: 発行を完了できるのは、操作待ちのリクエストだけである
@@ -1546,6 +2114,13 @@ public final class SessionProvider {
     };
   }
 
+  /** 認可コードの出どころが、発行先のクライアントの今の出どころと一致するか判定する */
+  public boolean codeSourceMatches(Code code) {
+    Valid.all(code);
+    // session/exchange/registration-source: 認可コードの出どころがクライアントの今の出どころと異なれば、交換を拒否する
+    return code.source() == registrationSourceOf(code.client());
+  }
+
   /** コードが有効期限内か判定する */
   public boolean notExpired(Code code, long now) {
     Valid.all(code, now);
@@ -1564,8 +2139,8 @@ public final class SessionProvider {
     Valid.all(code, input, now, tokenId, codeId);
     // session/exchange/client-authenticated: 認可コードを調べる前にクライアントを認証し、失敗したら invalid_client を返す
     if (clientAuthenticated(input.client(), input.credentials())) {
-      // session/exchange/issued-client-before-replay: 使用済みかを調べる前に、コードの発行先のクライアントかを確認し、異なれば invalid_grant を返してコードもトークンも変えない
-      if (clientMatches(code, input.client())) {
+      // session/exchange/issued-client-before-replay: 使用済みかを調べる前に、コードの発行先のクライアントと出どころを確認し、どちらかが異なれば invalid_grant を返してコードもトークンも変えない
+      if (clientMatches(code, input.client()) && codeSourceMatches(code)) {
         if (replayDetected(code)) {
           return Result.err(new ExchangeError.CodeReplayed());
         }
@@ -1669,6 +2244,9 @@ public final class SessionProvider {
     return switch (reason) {
       case UNKNOWN_CLIENT -> PageReason.UNKNOWN_CLIENT;
       case MISMATCHED_REDIRECT_URI -> PageReason.MISMATCHED_REDIRECT_URI;
+      case CLIENT_DOCUMENT_UNAVAILABLE -> PageReason.CLIENT_DOCUMENT_UNAVAILABLE;
+      case CLIENT_DOCUMENT_REJECTED -> PageReason.CLIENT_DOCUMENT_REJECTED;
+      case UNTRUSTED_DESTINATION -> PageReason.UNTRUSTED_DESTINATION;
     };
   }
 
@@ -1689,21 +2267,25 @@ public final class SessionProvider {
     };
   }
 
-  /** トークンリクエストが、Authorization ヘッダーと本文の client_secret の両方で認証を試みたか判定する。読み取れない値も、認証の試みに数える */
+  /** トークンリクエストが、Authorization ヘッダーと本文の認証情報の両方か、本文の2つの方法で認証を試みたか判定する。読み取れない値と、対応しない方法の認証情報も、認証の試みに数える */
   public boolean usesTwoMethods(TokenParams params) {
     Valid.all(params);
-    // session/token-request/two-methods: Authorization ヘッダーでの認証の試みと、本文の client_secret での認証の試みの両方があれば、2つの認証の方法の併用とする
+    // session/token-request/two-methods: Authorization ヘッダーでの認証の試みと本文での認証の試みの両方があるか、本文に client_secret と対応しない方法の認証情報の両方があれば、2つの認証の方法の併用とする
     return switch (params.header()) {
-      case HeaderCredentials.NoHeader() -> false;
+      case HeaderCredentials.NoHeader() -> params.bodySecret().equals(new BodySecret.CombinedCredentials());
       case HeaderCredentials.UnusableHeader() -> switch (params.bodySecret()) {
         case BodySecret.NoSecret() -> false;
         case BodySecret.UnreadableSecret() -> true;
         case BodySecret.ReadableSecret(var ignored) -> true;
+        case BodySecret.UnsupportedCredentials() -> true;
+        case BodySecret.CombinedCredentials() -> true;
       };
       case HeaderCredentials.BasicHeader(var ignored) -> switch (params.bodySecret()) {
         case BodySecret.NoSecret() -> false;
         case BodySecret.UnreadableSecret() -> true;
         case BodySecret.ReadableSecret(var ignored_2) -> true;
+        case BodySecret.UnsupportedCredentials() -> true;
+        case BodySecret.CombinedCredentials() -> true;
       };
     };
   }
@@ -1722,35 +2304,39 @@ public final class SessionProvider {
     };
   }
 
-  /** トークンリクエストから、認証するクライアントと認証情報を1組にして取り出す。Authorization ヘッダーか本文の client_secret を読み取れない場合、2つの方法を併用した場合、client_id が無い場合は、None を渡す */
+  /** トークンリクエストから、認証するクライアントと認証情報を1組にして取り出す。Authorization ヘッダーか本文の client_secret を読み取れない場合、対応しない方法の認証情報がある場合、2つの方法を併用した場合、client_id が無い場合は、None を渡す */
   public Option<PresentedClient> presentedClientOf(TokenParams params) {
     Valid.all(params);
     // session/token-request/presented-header: Authorization ヘッダーを読み取れなければ、本文の内容によらず、認証するクライアントを取り出さない
     return switch (params.header()) {
       case HeaderCredentials.NoHeader() -> switch (params.client()) {
-        // session/token-request/presented-body: Authorization ヘッダーが無ければ、本文の client_secret を認証情報にする。client_secret を読み取れなければ、認証するクライアントを取り出さない
+        // session/token-request/presented-body: Authorization ヘッダーが無ければ、本文の client_secret を認証情報にする。client_secret を読み取れないか、対応しない方法の認証情報があれば、認証するクライアントを取り出さない
         case Option.Some(var named) -> switch (params.bodySecret()) {
           case BodySecret.NoSecret() -> Option.some(new PresentedClient(named, new ClientCredentials.NoCredentials()));
           case BodySecret.UnreadableSecret() -> Option.none();
           case BodySecret.ReadableSecret(var sent) -> Option.some(
             new PresentedClient(named, new ClientCredentials.PostCredentials(sent))
           );
+          case BodySecret.UnsupportedCredentials() -> Option.none();
+          case BodySecret.CombinedCredentials() -> Option.none();
         };
         case Option.None() -> Option.none();
       };
       case HeaderCredentials.UnusableHeader() -> Option.none();
-      // session/token-request/presented-basic: Basic の client_id と client_secret は、本文に client_secret が無い場合だけ認証に使う
+      // session/token-request/presented-basic: Basic の client_id と client_secret は、本文に認証情報が無い場合だけ認証に使う
       case HeaderCredentials.BasicHeader(var basic) -> switch (params.bodySecret()) {
         case BodySecret.NoSecret() -> Option.some(
           new PresentedClient(basic.client(), new ClientCredentials.BasicCredentials(basic.secret()))
         );
         case BodySecret.UnreadableSecret() -> Option.none();
         case BodySecret.ReadableSecret(var ignored) -> Option.none();
+        case BodySecret.UnsupportedCredentials() -> Option.none();
+        case BodySecret.CombinedCredentials() -> Option.none();
       };
     };
   }
 
-  /** トークンリクエストのパラメーターとクライアントの認証を確かめ、コードの交換の入力にする。外側の層は、値の無いパラメーターを先に除き、client には本文の client_id だけを渡す。外側の層は、header には、Authorization ヘッダーが無ければ NoHeader を、Basic の client_id と client_secret を読み取れれば BasicHeader を渡し、値が無いか、Basic 以外の方式か、復号できないか、client_id か client_secret が形式に合わなければ UnusableHeader を渡す。外側の層は、方式の名前の大文字と小文字を区別しない。外側の層は、bodySecret には、本文の client_secret が無ければ NoSecret を、形式に合えば ReadableSecret を、形式に合わなければ UnreadableSecret を渡す。外側の層は、Authorization ヘッダーが2つ以上あるか、同じ名前のパラメーターが2つ以上あるか、本文の client_id、grant_type、code、redirect_uri、code_verifier のどれかが形式に合わなければ、malformed を true にする。外側の層は、形式に合わない値を、値が無いものとして渡さない */
+  /** トークンリクエストのパラメーターとクライアントの認証を確かめ、コードの交換の入力にする。外側の層は、値の無いパラメーターを先に除き、client には本文の client_id だけを渡す。外側の層は、header には、Authorization ヘッダーが無ければ NoHeader を、Basic の client_id と client_secret を読み取れれば BasicHeader を渡し、値が無いか、Basic 以外の方式か、復号できないか、client_id か client_secret が形式に合わなければ UnusableHeader を渡す。外側の層は、方式の名前の大文字と小文字を区別しない。外側の層は、bodySecret には、本文の client_secret が無ければ NoSecret を、形式に合えば ReadableSecret を、形式に合わなければ UnreadableSecret を渡す。外側の層は、本文に client_assertion か client_assertion_type があれば、値を検証せずに UnsupportedCredentials を渡し、client_secret もあれば CombinedCredentials を渡す。外側の層は、対応しない方法の認証情報を、認証情報が無いものとして渡さない。外側の層は、Authorization ヘッダーが2つ以上あるか、同じ名前のパラメーターが2つ以上あるか、本文の client_id、grant_type、code、redirect_uri、code_verifier のどれかが形式に合わなければ、malformed を true にする。外側の層は、形式に合わない値を、値が無いものとして渡さない */
   public Result<TokenRequest, TokenError> checkTokenRequest(TokenParams params) {
     Valid.all(params);
     // session/token-request/malformed: 形式の誤り、パラメーターの重複、2つの認証の方法の併用、ヘッダーと本文の client_id の食い違いは、invalid_request の失敗にする
@@ -1862,7 +2448,9 @@ public final class SessionProvider {
       config.endpoints().userInfo(),
       config.endpoints().jwks(),
       SUPPORTED_SCOPES.map(scope -> scopeToken(scope)),
-      SUBJECT_CLAIMS.union(PROFILE_CLAIMS).union(EMAIL_CLAIMS).union(ADDRESS_CLAIMS).union(PHONE_CLAIMS).union(
+      SUBJECT_CLAIMS.union(ID_TOKEN_CLAIM_NAMES).union(PROFILE_CLAIMS).union(EMAIL_CLAIMS).union(ADDRESS_CLAIMS).union(
+        PHONE_CLAIMS
+      ).union(
         /* session/discovery/acr-claim */ switch (config.authenticationContext()) {
           case Option.Some(var ignored) -> ValueSet.of(ClaimName.of("acr"));
           case Option.None() -> ValueSet.of();
@@ -1889,11 +2477,239 @@ public final class SessionProvider {
       REQUEST_OBJECT_SUPPORTED,
       REQUEST_OBJECT_SUPPORTED,
       ISS_IN_RESPONSE_SUPPORTED,
+      clientDocumentsEnabled(),
       /* session/discovery/acr-values */ switch (config.authenticationContext()) {
         case Option.Some(var context) -> Option.some(ValueSet.of(context.value()));
         case Option.None() -> Option.none();
       }
     );
+  }
+
+  /** 値がある住所のメンバーを加える */
+  public ValueMap<AddressMember, AddressText> withAddressMember(
+    ValueMap<AddressMember, AddressText> members,
+    AddressMember member,
+    Option<AddressText> text
+  ) {
+    Valid.all(members, member, text);
+    // session/user-info/omit-missing-claim: 値の無いクレームは、応答から省く
+    return switch (text) {
+      case Option.Some(var held) -> members.put(member, held);
+      case Option.None() -> members;
+    };
+  }
+
+  /** 住所の属性から address のクレームの値を作る。値のあるメンバーが無ければ作らない */
+  public Option<ClaimValue> addressValueOf(PostalAddress postal) {
+    Valid.all(postal);
+    ValueMap<AddressMember, AddressText> members = Let.<ValueMap<AddressMember, AddressText>, ValueMap<AddressMember, AddressText>>in(
+      withAddressMember(ValueMap.ofEntries(), AddressMember.of("formatted"), postal.formatted()),
+      members1 -> {
+        ValueMap<AddressMember, AddressText> members2 = withAddressMember(
+          members1,
+          AddressMember.of("street_address"),
+          postal.streetAddress()
+        );
+        ValueMap<AddressMember, AddressText> members3 = withAddressMember(
+          members2,
+          AddressMember.of("locality"),
+          postal.locality()
+        );
+        ValueMap<AddressMember, AddressText> members4 = withAddressMember(
+          members3,
+          AddressMember.of("region"),
+          postal.region()
+        );
+        ValueMap<AddressMember, AddressText> members5 = withAddressMember(
+          members4,
+          AddressMember.of("postal_code"),
+          postal.postalCode()
+        );
+        ValueMap<AddressMember, AddressText> members6 = withAddressMember(
+          members5,
+          AddressMember.of("country"),
+          postal.country()
+        );
+        return members6;
+      }
+    );
+    // session/user-info/omit-empty-address: 住所のメンバーがすべて無ければ、address ごと省く
+    if (members.keys().size() > 0L) {
+      return Option.some(new ClaimValue.Address(members));
+    }
+    return Option.none();
+  }
+
+  /** 値があるクレームを加える */
+  public ValueMap<ClaimName, ClaimValue> withClaim(
+    ValueMap<ClaimName, ClaimValue> claims,
+    ClaimName claimName,
+    Option<ClaimValue> value
+  ) {
+    Valid.all(claims, claimName, value);
+    // session/user-info/omit-missing-claim: 値の無いクレームは、応答から省く
+    return switch (value) {
+      case Option.Some(var held) -> claims.put(claimName, held);
+      case Option.None() -> claims;
+    };
+  }
+
+  /** 利用者の属性から、値があるクレームをすべて作る。返してよいかは判定しない */
+  public ValueMap<ClaimName, ClaimValue> claimValues(AccountClaims attributes) {
+    Valid.all(attributes);
+    ValueMap<ClaimName, ClaimValue> claims1 = withClaim(
+      ValueMap.ofEntries(),
+      ClaimName.of("name"),
+      /* session/user-info/omit-missing-claim */ switch (attributes.name()) {
+        case Option.Some(var held) -> Option.some(new ClaimValue.Text(held));
+        case Option.None() -> Option.none();
+      }
+    );
+    ValueMap<ClaimName, ClaimValue> claims2 = withClaim(
+      claims1,
+      ClaimName.of("family_name"),
+      /* session/user-info/omit-missing-claim */ switch (attributes.familyName()) {
+        case Option.Some(var held) -> Option.some(new ClaimValue.Text(held));
+        case Option.None() -> Option.none();
+      }
+    );
+    ValueMap<ClaimName, ClaimValue> claims3 = withClaim(
+      claims2,
+      ClaimName.of("given_name"),
+      /* session/user-info/omit-missing-claim */ switch (attributes.givenName()) {
+        case Option.Some(var held) -> Option.some(new ClaimValue.Text(held));
+        case Option.None() -> Option.none();
+      }
+    );
+    ValueMap<ClaimName, ClaimValue> claims4 = withClaim(
+      claims3,
+      ClaimName.of("middle_name"),
+      /* session/user-info/omit-missing-claim */ switch (attributes.middleName()) {
+        case Option.Some(var held) -> Option.some(new ClaimValue.Text(held));
+        case Option.None() -> Option.none();
+      }
+    );
+    ValueMap<ClaimName, ClaimValue> claims5 = withClaim(
+      claims4,
+      ClaimName.of("nickname"),
+      /* session/user-info/omit-missing-claim */ switch (attributes.nickname()) {
+        case Option.Some(var held) -> Option.some(new ClaimValue.Text(held));
+        case Option.None() -> Option.none();
+      }
+    );
+    ValueMap<ClaimName, ClaimValue> claims6 = withClaim(
+      claims5,
+      ClaimName.of("preferred_username"),
+      /* session/user-info/omit-missing-claim */ switch (attributes.preferredUsername()) {
+        case Option.Some(var held) -> Option.some(new ClaimValue.Text(held));
+        case Option.None() -> Option.none();
+      }
+    );
+    ValueMap<ClaimName, ClaimValue> claims7 = withClaim(
+      claims6,
+      ClaimName.of("profile"),
+      /* session/user-info/omit-missing-claim */ switch (attributes.profile()) {
+        case Option.Some(var held) -> Option.some(new ClaimValue.Link(held));
+        case Option.None() -> Option.none();
+      }
+    );
+    ValueMap<ClaimName, ClaimValue> claims8 = withClaim(
+      claims7,
+      ClaimName.of("picture"),
+      /* session/user-info/omit-missing-claim */ switch (attributes.picture()) {
+        case Option.Some(var held) -> Option.some(new ClaimValue.Link(held));
+        case Option.None() -> Option.none();
+      }
+    );
+    ValueMap<ClaimName, ClaimValue> claims9 = withClaim(
+      claims8,
+      ClaimName.of("website"),
+      /* session/user-info/omit-missing-claim */ switch (attributes.website()) {
+        case Option.Some(var held) -> Option.some(new ClaimValue.Link(held));
+        case Option.None() -> Option.none();
+      }
+    );
+    ValueMap<ClaimName, ClaimValue> claims10 = withClaim(
+      claims9,
+      ClaimName.of("gender"),
+      /* session/user-info/omit-missing-claim */ switch (attributes.gender()) {
+        case Option.Some(var held) -> Option.some(new ClaimValue.Text(held));
+        case Option.None() -> Option.none();
+      }
+    );
+    ValueMap<ClaimName, ClaimValue> claims11 = withClaim(
+      claims10,
+      ClaimName.of("birthdate"),
+      /* session/user-info/omit-missing-claim */ switch (attributes.birthdate()) {
+        case Option.Some(var held) -> Option.some(new ClaimValue.Date(held));
+        case Option.None() -> Option.none();
+      }
+    );
+    ValueMap<ClaimName, ClaimValue> claims12 = withClaim(
+      claims11,
+      ClaimName.of("zoneinfo"),
+      /* session/user-info/omit-missing-claim */ switch (attributes.zoneinfo()) {
+        case Option.Some(var held) -> Option.some(new ClaimValue.Zone(held));
+        case Option.None() -> Option.none();
+      }
+    );
+    ValueMap<ClaimName, ClaimValue> claims13 = withClaim(
+      claims12,
+      ClaimName.of("locale"),
+      /* session/user-info/omit-missing-claim */ switch (attributes.locale()) {
+        case Option.Some(var held) -> Option.some(new ClaimValue.Language(held));
+        case Option.None() -> Option.none();
+      }
+    );
+    ValueMap<ClaimName, ClaimValue> claims14 = withClaim(
+      claims13,
+      ClaimName.of("updated_at"),
+      /* session/user-info/omit-missing-claim */ switch (attributes.updatedAt()) {
+        case Option.Some(var held) -> Option.some(new ClaimValue.Timestamp(held));
+        case Option.None() -> Option.none();
+      }
+    );
+    ValueMap<ClaimName, ClaimValue> claims15 = withClaim(
+      claims14,
+      ClaimName.of("email"),
+      /* session/user-info/omit-missing-claim */ switch (attributes.email()) {
+        case Option.Some(var held) -> Option.some(new ClaimValue.Email(held.address()));
+        case Option.None() -> Option.none();
+      }
+    );
+    ValueMap<ClaimName, ClaimValue> claims16 = withClaim(
+      claims15,
+      ClaimName.of("email_verified"),
+      /* session/user-info/omit-missing-claim */ switch (attributes.email()) {
+        case Option.Some(var held) -> Option.some(new ClaimValue.Verified(held.verified()));
+        case Option.None() -> Option.none();
+      }
+    );
+    ValueMap<ClaimName, ClaimValue> claims17 = withClaim(
+      claims16,
+      ClaimName.of("address"),
+      /* session/user-info/omit-missing-claim */ switch (attributes.address()) {
+        case Option.Some(var held) -> addressValueOf(held);
+        case Option.None() -> Option.none();
+      }
+    );
+    ValueMap<ClaimName, ClaimValue> claims18 = withClaim(
+      claims17,
+      ClaimName.of("phone_number"),
+      /* session/user-info/omit-missing-claim */ switch (attributes.phone()) {
+        case Option.Some(var held) -> Option.some(new ClaimValue.Phone(held.number()));
+        case Option.None() -> Option.none();
+      }
+    );
+    ValueMap<ClaimName, ClaimValue> claims19 = withClaim(
+      claims18,
+      ClaimName.of("phone_number_verified"),
+      /* session/user-info/omit-missing-claim */ switch (attributes.phone()) {
+        case Option.Some(var held) -> Option.some(new ClaimValue.Verified(held.verified()));
+        case Option.None() -> Option.none();
+      }
+    );
+    return claims19;
   }
 
   /** アクセストークンが失効していないか判定する */
@@ -1925,6 +2741,15 @@ public final class SessionProvider {
     ).union(/* session/user-info/released-by-phone */ scopes.contains(Scope.PHONE) ? PHONE_CLAIMS : ValueSet.of());
   }
 
+  /** 同意した scope と利用者の属性から、UserInfo で返すクレームの名前と値を決める。sub は含めない */
+  public ValueMap<ClaimName, ClaimValue> releasedValues(ValueSet<Scope> scopes, AccountClaims attributes) {
+    Valid.all(scopes, attributes);
+    ValueMap<ClaimName, ClaimValue> available = claimValues(attributes);
+    return releasedClaims(scopes).filter(
+      claim -> /* session/user-info/released-with-value */ available.containsKey(claim)
+    ).associateWith(claim -> available.get(claim));
+  }
+
   /** UserInfo のリクエストから、アクセストークンの識別子を求める */
   public Result<TokenId, BearerError> checkBearerRequest(BearerParams params) {
     Valid.all(params);
@@ -1942,15 +2767,30 @@ public final class SessionProvider {
     };
   }
 
-  /** アクセストークンが使えるか確かめ、返してよいクレームを決める。該当するトークンが無ければ None を渡す */
-  public Result<UserInfo, BearerError> userInfo(Option<Token> found, long now) {
-    Valid.all(found, now);
+  /** アクセストークンが使えるか確かめ、返すクレームを決める。該当するトークンが無ければ found に None を、トークンの利用者がいなければ attributes に None を渡す */
+  public Result<UserInfo, UserInfoError> userInfo(Option<Token> found, long now, Option<AccountClaims> attributes) {
+    Valid.all(found, now, attributes);
     return switch (found) {
-      case Option.Some(var token) -> (tokenActive(token) && tokenFresh(token, now))
-        ? Result.ok(new UserInfo(SUCCESS_STATUS, token.account(), releasedClaims(token.scopes()), NO_STORE))
-        : Result.err(BearerError.INVALID_TOKEN);
+      case Option.Some(var token) -> {
+        if (tokenActive(token) && tokenFresh(token, now)) {
+          yield switch (attributes) {
+            case Option.Some(var known) -> {
+              // session/user-info/account-mismatch: アクセストークンの利用者と異なる利用者の属性は返さず、組み込む側の不具合として失敗にする
+              if (known.account().equals(token.account())) {
+                yield Result.ok(
+                  new UserInfo(SUCCESS_STATUS, token.account(), releasedValues(token.scopes(), known), NO_STORE)
+                );
+              }
+              yield Result.err(new UserInfoError.AccountMismatch());
+            }
+            // session/user-info/unknown-account: 利用者がいなくなったアクセストークンは、使えないトークンと同じ invalid_token とする
+            case Option.None() -> Result.err(new UserInfoError.Rejected(BearerError.INVALID_TOKEN));
+          };
+        }
+        yield Result.err(new UserInfoError.Rejected(BearerError.INVALID_TOKEN));
+      }
       // session/user-info/unknown-token: 発行していないアクセストークンは、使えないトークンと同じ invalid_token とする
-      case Option.None() -> Result.err(BearerError.INVALID_TOKEN);
+      case Option.None() -> Result.err(new UserInfoError.Rejected(BearerError.INVALID_TOKEN));
     };
   }
 
@@ -1974,6 +2814,19 @@ public final class SessionProvider {
         HeaderValue.of("Bearer realm=\"op\", error=\"invalid_token\""),
         NO_STORE
       );
+    };
+  }
+
+  /** UserInfo の失敗を、状態コードと、付ける場合は WWW-Authenticate を持つ応答にする */
+  public UserInfoErrorResponse userInfoErrorResponse(UserInfoError error) {
+    Valid.all(error);
+    // session/user-info/error-response: Bearer の認証の失敗は Bearer のエラー応答で返し、別の利用者の属性を渡された失敗は WWW-Authenticate を付けずに HTTP 500 で返す
+    return switch (error) {
+      case UserInfoError.Rejected(var failure) -> {
+        BearerErrorResponse rejected = bearerErrorResponse(failure);
+        yield new UserInfoErrorResponse(rejected.status(), Option.some(rejected.challenge()), rejected.cacheControl());
+      }
+      case UserInfoError.AccountMismatch() -> new UserInfoErrorResponse(SERVER_ERROR_STATUS, Option.none(), NO_STORE);
     };
   }
 
@@ -2030,7 +2883,7 @@ public final class SessionProvider {
   public AuthorizationResponse failureResponse(AuthRequest req, Failure failure) {
     Valid.all(req, failure);
     return switch (failure) {
-      // session/http/redirect-error: 宛先を検証した後の失敗は、エラーをリダイレクトで返す
+      // session/http/redirect-error: リダイレクトで返すと決めた失敗は、エラーを redirect_uri へ返す
       case Failure.Redirected(var error) -> new AuthorizationResponse.Redirect(
         redirectOf(req, new AuthorizationResult.ErrorReturned(errorCodeOf(error)))
       );
@@ -2054,15 +2907,29 @@ public final class SessionProvider {
     };
   }
 
-  /** 認可リクエストの状態と、操作したブラウザから、ブラウザに返す応答を決める。request には、識別子に対応するリクエストが無ければ None を渡す。期限を過ぎたリクエストには、存在しないリクエストと同じ応答を返す。presented には、ブラウザが送ったリクエストの Cookie の値のダイジェストを渡し、Cookie が無ければ None を渡す。issued には、この操作で発行した認可コードを渡し、refusal には、この操作を拒否した理由を渡す */
+  /** 操作待ちのリクエストか、失敗をリダイレクトで返すと決めたリクエストで、クライアントが開始時の出どころのまま有効でないか判定する */
+  public boolean registrationWithdrawn(AuthRequest req) {
+    Valid.all(req);
+    // session/response/withdrawn-by-state: 発行済みのリクエストの応答は、クライアントの有効性で変えない
+    return switch (req.state()) {
+      case RequestState.Pending(var ignored) -> !registrationStillValid(req);
+      case RequestState.Issued(var ignored) -> false;
+      // session/response/withdrawn-redirect: 失敗のリクエストは、リダイレクトで返すと決めたものだけを、クライアントの有効性で判定する
+      case RequestState.Failed(var failure) -> switch (failure) {
+        case Failure.Redirected(var ignored) -> !registrationStillValid(req);
+        case Failure.NotRedirected(var ignored) -> false;
+      };
+    };
+  }
+
+  /** 認可リクエストの状態と、操作したブラウザから、ブラウザに返す応答を決める。request には、識別子に対応するリクエストが無ければ None を渡す。期限を過ぎたリクエストには、存在しないリクエストと同じ応答を返す。操作待ちか、リダイレクトで返すと決めた失敗のリクエストで、クライアントが開始時の出どころのまま有効でなければ、リダイレクトせずに、理由を UnknownClient とする画面を返す。presented には、ブラウザが送ったリクエストの Cookie の値のダイジェストを渡し、Cookie が無ければ None を渡す。issued には、この操作で発行した認可コードを渡し、refusal には、この操作を拒否した理由を渡す。画面と発行の完了の要求の discovered は、文書で登録したクライアントのときだけ Some になる。discovered の値は clientPresentation が決める */
   public AuthorizationResponse authorizationResponse(AuthorizationResponseInput input) {
     Valid.all(input);
     return switch (availableRequest(input.request(), input.now())) {
       case Option.Some(var req) -> {
         // session/response/same-browser: リクエストの状態に応じた応答は、開始時に発行した Cookie の値を示すブラウザにだけ返し、ほかのブラウザには固定の画面を返す
         if (originMatches(input.presented(), req)) {
-          // session/http/authorization-response: 操作待ちなら次の手順を求め、コードを発行したか失敗したら、その結果をブラウザに返す
-          yield switch (req.state()) {
+          AuthorizationResponse answered = /* session/http/authorization-response */ switch (req.state()) {
             // session/response/next-step: 操作待ちなら、次に必要な操作の画面を返し、必要な操作が済んでいれば、発行の完了を求める
             case RequestState.Pending(var pending) -> switch (nextOperation(
               req,
@@ -2074,11 +2941,14 @@ public final class SessionProvider {
                 new InteractionPage(
                   SUCCESS_STATUS,
                   req.client(),
+                  clientPresentation(req.client(), req.redirectUri()),
                   interactionScreen(needed, req, pending, input.context()),
                   input.refusal()
                 )
               );
-              case Decision.Ready(var ignored) -> new AuthorizationResponse.Complete();
+              case Decision.Ready(var ignored) -> new AuthorizationResponse.Complete(
+                new CompletionPage(clientPresentation(req.client(), req.redirectUri()))
+              );
             };
             case RequestState.Issued(var codeId) -> switch (input.issued()) {
               case Option.Some(var code) -> {
@@ -2093,6 +2963,11 @@ public final class SessionProvider {
             };
             case RequestState.Failed(var failure) -> failureResponse(req, failure);
           };
+          // session/response/registration-withdrawn: 開始時の出どころでクライアントが有効でないリクエストには、操作の画面も失敗のリダイレクトも返さず、未知のクライアントの画面を返す
+          if (registrationWithdrawn(req)) {
+            yield new AuthorizationResponse.ShowError(errorPage(PageReason.UNKNOWN_CLIENT));
+          }
+          yield answered;
         }
         yield new AuthorizationResponse.ShowError(errorPage(PageReason.UNKNOWN_REQUEST));
       }
@@ -2367,291 +3242,6 @@ public final class SessionProvider {
     };
   }
 
-  /** client_id を URL として部品に分ける。解釈できなければ失敗を返す */
-  public Result<UriParts, UriError> parseClientIdentifier(ClientId client) {
-    Valid.all(client);
-    // session/client-identifier/interpretation: URL として解釈できない client_id は、失敗として返す
-    return switch (interpretClientIdentifier(client)) {
-      case Result.Ok(var parts) -> Result.ok(parts);
-      case Result.Err(var failure) -> Result.err(failure);
-    };
-  }
-
-  /** パスを / で区切った要素に、. か .. を表すものがあるか判定する。ドットを %2e か %2E で書いた要素も対象にする */
-  public boolean hasDotSegment(UriPath path) {
-    Valid.all(path);
-    return ValueList.<PathSegment>split(path.value(), "/", PathSegment::fromSplit).<Boolean>fold(
-      false,
-      (found, segment) -> found
-        || /* session/client-identifier/dot-segment */ ValueSet.<PathSegment>of(
-          PathSegment.of("."),
-          PathSegment.of("%2e"),
-          PathSegment.of("%2E"),
-          PathSegment.of(".."),
-          PathSegment.of(".%2e"),
-          PathSegment.of(".%2E"),
-          PathSegment.of("%2e."),
-          PathSegment.of("%2e%2e"),
-          PathSegment.of("%2e%2E"),
-          PathSegment.of("%2E."),
-          PathSegment.of("%2E%2e"),
-          PathSegment.of("%2E%2E")
-        ).contains(segment)
-    );
-  }
-
-  /** client_id の部品が、発行者の識別子の部品と異なるか判定する。部品は元の文字列の部分文字列なので、部品がすべて等しければ文字列も等しい */
-  public boolean differsFromIssuer(UriParts parts) {
-    Valid.all(parts);
-    // session/client-identifier/not-issuer: client_id は、自分の発行者の識別子と異なる
-    return switch (parseServerUri(config.issuer())) {
-      case Result.Ok(var issuerParts) -> !parts.equals(issuerParts);
-      case Result.Err(var ignored) -> false;
-    };
-  }
-
-  /** client_id の URL の部品が、クライアントのメタデータ文書の URL の条件をすべて満たすか判定する */
-  public boolean clientIdentifierPartsAllowed(UriParts parts) {
-    Valid.all(parts);
-    return /* session/client-identifier/https */ parts.scheme().equals(UriScheme.of("https"))
-      && /* session/client-identifier/no-userinfo */ parts.userinfo().equals(Option.<UriUserinfo>none())
-      && /* session/client-identifier/path */ (!ValueSet.<UriPath>of(UriPath.of(""), UriPath.of("/")).contains(
-        parts.path()
-      ))
-      && !hasDotSegment(parts.path())
-      && /* session/client-identifier/no-query */ parts.query().equals(Option.<UriQuery>none())
-      && /* session/client-identifier/no-fragment */ parts.fragment().equals(Option.<UriFragment>none())
-      && differsFromIssuer(parts);
-  }
-
-  /** client_id が、クライアントのメタデータ文書の URL として正しいか判定する。外側の層は、リクエストの client_id を正規化せずに渡す。この規則は、client_id が登録済みかどうかと、文書による登録を使う設定かどうかを判定しない。このため、外側の層は、この規則の結果だけで文書を取得しない。この規則は、ホストが IP アドレスの client_id も正しいと判定する。外側の層は、名前を解決した後に実際に接続するアドレスを確認し、特別用途の IP アドレス (RFC 6890) には接続しない。ホストが IP アドレスの client_id でも、同じ確認を行う。この規則は、client_id を saniwa 自身の発行者の識別子とだけ比べる。外側の層は、信頼するほかの認可サーバーかリソースサーバーの識別子と、文字列として等しい client_id の文書を使わない */
-  public boolean isClientIdentifierUrl(ClientId client) {
-    Valid.all(client);
-    return switch (parseClientIdentifier(client)) {
-      // session/client-identifier/parts: 解釈できた client_id は、部品ごとの条件で判定する。ポートの有無と値は条件にしない
-      case Result.Ok(var parts) -> clientIdentifierPartsAllowed(parts);
-      // session/client-identifier/uninterpretable: URL として解釈できない client_id は、クライアントのメタデータ文書の URL ではない
-      case Result.Err(var ignored) -> false;
-    };
-  }
-
-  /** クライアントのメタデータ文書として読み取る上限のバイト数を返す。外側の層は、本文がこの大きさを超えたら読み取りを打ち切り、documentRegistration の document に None を渡す */
-  public long documentReadLimit() {
-    return MAX_DOCUMENT_BYTES;
-  }
-
-  /** 取得した応答から、検証する文書を取り出す。状態コードが 200 でないか、外側の層が文書を読み取れなかったら、失敗を返す */
-  public Result<ClientDocument, DocumentFailure> readDocument(DocumentResponse response) {
-    Valid.all(response);
-    // session/client-document/status: 文書の応答の状態コードは 200 である
-    if (response.status() == 200L) {
-      return switch (response.document()) {
-        case Option.Some(var document) -> Result.ok(document);
-        // session/client-document/readable: 外側の層が読み取れなかった文書は、受け入れない
-        case Option.None() -> Result.err(new DocumentFailure.UnreadableDocument());
-      };
-    }
-    return Result.err(new DocumentFailure.UnexpectedStatus());
-  }
-
-  /** 文書の client_id が、リクエストの client_id と文字列として一致しなければ、失敗の理由を返す */
-  public Option<DocumentFailure> documentIdentityFailure(ClientId client, ClientDocument document) {
-    Valid.all(client, document);
-    // session/client-document/client-id: 文書は client_id を持ち、その値はリクエストの client_id と文字列として一致する
-    if (document.clientId().equals(Option.<ClientId>some(client))) {
-      return Option.none();
-    }
-    return Option.some(new DocumentFailure.ClientIdMismatch());
-  }
-
-  /** 文書が共有の秘密か秘密鍵を含むか、jwks と jwks_uri をどちらも含めば、失敗の理由を返す */
-  public Option<DocumentFailure> documentCredentialFailure(ValueSet<DocumentCredential> credentials) {
-    Valid.all(credentials);
-    // session/client-document/no-client-secret: 文書に client_secret か client_secret_expires_at があれば、受け入れない
-    if (credentials.contains(DocumentCredential.CLIENT_SECRET)
-      || credentials.contains(DocumentCredential.CLIENT_SECRET_EXPIRES_AT)) {
-      return Option.some(new DocumentFailure.SharedSecretIncluded());
-    }
-    // session/client-document/no-private-key: 文書に秘密鍵があれば、受け入れない
-    if (credentials.contains(DocumentCredential.PRIVATE_KEY)) {
-      return Option.some(new DocumentFailure.PrivateKeyIncluded());
-    }
-    // session/client-document/one-key-source: 文書に jwks と jwks_uri がどちらもあれば、受け入れない
-    if (credentials.contains(DocumentCredential.JWKS) && credentials.contains(DocumentCredential.JWKS_URI)) {
-      return Option.some(new DocumentFailure.BothKeySourcesIncluded());
-    }
-    return Option.none();
-  }
-
-  /** 文書の token_endpoint_auth_method の値を集合にする。項目が無ければ空集合を返す */
-  public ValueSet<DocumentAuthMethod> singleAuthMethod(ClientDocument document) {
-    Valid.all(document);
-    return switch (document.authMethod()) {
-      // session/client-document/single-auth-method: token_endpoint_auth_method があれば、その値を、宣言した認証の方式として扱う
-      case Option.Some(var method) -> ValueSet.of(method);
-      case Option.None() -> ValueSet.of();
-    };
-  }
-
-  /** 認証の方式を選ぶ候補を返す。token_endpoint_auth_methods_supported があればその値、無ければ token_endpoint_auth_method の値、どちらも無ければ none とする */
-  public ValueSet<DocumentAuthMethod> declaredAuthMethods(ClientDocument document) {
-    Valid.all(document);
-    return switch (document.authMethods()) {
-      // session/client-document/auth-methods-listed: token_endpoint_auth_methods_supported があれば、その値を候補とする
-      case Option.Some(var methods) -> methods;
-      case Option.None() -> {
-        // session/client-document/auth-method-absent: 認証の方式を示す項目がどちらも無ければ、none だけを候補とする
-        if (document.authMethod().equals(Option.<DocumentAuthMethod>none())) {
-          yield ValueSet.of(DocumentAuthMethod.of("none"));
-        }
-        yield singleAuthMethod(document);
-      }
-    };
-  }
-
-  /** 認証の方式を示す項目が2つともあるとき、token_endpoint_auth_method の値が token_endpoint_auth_methods_supported に含まれるか判定する */
-  public boolean singleAuthMethodListed(ClientDocument document) {
-    Valid.all(document);
-    // session/client-document/auth-method-listed: 認証の方式を示す項目が2つともあれば、token_endpoint_auth_method の値は token_endpoint_auth_methods_supported に含まれる
-    return switch (document.authMethods()) {
-      case Option.Some(var methods) -> singleAuthMethod(document).allMatch(method -> methods.contains(method));
-      case Option.None() -> true;
-    };
-  }
-
-  /** 文書が共有の秘密を使う認証の方式を宣言するか、2つの項目が食い違うか、none を選べなければ、失敗の理由を返す */
-  public Option<DocumentFailure> documentAuthenticationFailure(ClientDocument document) {
-    Valid.all(document);
-    // session/client-document/no-shared-secret-method: 文書が共有の秘密を使う認証の方式を1つでも宣言すれば、受け入れない
-    if (SHARED_SECRET_METHODS.anyMatch(
-      method -> declaredAuthMethods(document).union(singleAuthMethod(document)).contains(method)
-    )) {
-      return Option.some(new DocumentFailure.SharedSecretMethod());
-    }
-    if (singleAuthMethodListed(document)) {
-      // session/client-document/none-selectable: 文書の認証の方式の候補に none がある。ほかの方式があっても誤りとしない
-      if (declaredAuthMethods(document).contains(DocumentAuthMethod.of("none"))) {
-        return Option.none();
-      }
-      return Option.some(new DocumentFailure.NoSupportedMethod());
-    }
-    return Option.some(new DocumentFailure.MethodNotListed());
-  }
-
-  /** 文書の grant_types を返す。項目が無ければ authorization_code だけとする */
-  public ValueSet<DocumentGrantType> declaredGrantTypes(ClientDocument document) {
-    Valid.all(document);
-    return switch (document.grantTypes()) {
-      case Option.Some(var declared) -> declared;
-      // session/client-document/grant-types-default: 文書に grant_types が無ければ、authorization_code だけを使うものとする
-      case Option.None() -> ValueSet.of(DocumentGrantType.of("authorization_code"));
-    };
-  }
-
-  /** 文書の response_types を返す。項目が無ければ code だけとする */
-  public ValueSet<DocumentResponseType> declaredResponseTypes(ClientDocument document) {
-    Valid.all(document);
-    return switch (document.responseTypes()) {
-      case Option.Some(var declared) -> declared;
-      // session/client-document/response-types-default: 文書に response_types が無ければ、code だけを使うものとする
-      case Option.None() -> ValueSet.of(DocumentResponseType.of("code"));
-    };
-  }
-
-  /** 文書の grant_types に、OP が対応する値があるか判定する */
-  public boolean supportsDeclaredGrantType(ClientDocument document) {
-    Valid.all(document);
-    // session/client-document/grant-types: 文書の grant_types は、OP が対応する値を1つ以上含む
-    return declaredGrantTypes(document).anyMatch(grantType -> DOCUMENT_GRANT_TYPES.contains(grantType));
-  }
-
-  /** 文書の response_types に、OP が対応する値があるか判定する */
-  public boolean supportsDeclaredResponseType(ClientDocument document) {
-    Valid.all(document);
-    // session/client-document/response-types: 文書の response_types は、OP が対応する値を1つ以上含む
-    return declaredResponseTypes(document).anyMatch(responseType -> DOCUMENT_RESPONSE_TYPES.contains(responseType));
-  }
-
-  /** 文書の grant_types か response_types に、OP が対応する値が1つも無ければ、失敗の理由を返す */
-  public Option<DocumentFailure> documentFlowFailure(ClientDocument document) {
-    Valid.all(document);
-    if (supportsDeclaredGrantType(document)) {
-      if (supportsDeclaredResponseType(document)) {
-        return Option.none();
-      }
-      return Option.some(new DocumentFailure.NoSupportedResponseType());
-    }
-    return Option.some(new DocumentFailure.NoSupportedGrantType());
-  }
-
-  /** 文書の client_id、秘密と鍵、認証の方式、グラントと応答の種類を順に調べ、最初に見つけた失敗の理由を返す */
-  public Option<DocumentFailure> documentFailureOf(ClientId client, ClientDocument document) {
-    Valid.all(client, document);
-    // session/client-document/check-order: 文書の検証は順に行い、最初に見つけた失敗を返す
-    return switch (documentIdentityFailure(client, document)) {
-      case Option.Some(var identity) -> Option.some(identity);
-      // session/client-document/check-order: 文書の検証は順に行い、最初に見つけた失敗を返す
-      case Option.None() -> switch (documentCredentialFailure(document.credentials())) {
-        case Option.Some(var credential) -> Option.some(credential);
-        // session/client-document/check-order: 文書の検証は順に行い、最初に見つけた失敗を返す
-        case Option.None() -> switch (documentAuthenticationFailure(document)) {
-          case Option.Some(var authentication) -> Option.some(authentication);
-          case Option.None() -> documentFlowFailure(document);
-        };
-      };
-    };
-  }
-
-  /** 文書で登録するクライアントの種別を決める。application_type があればその値、無ければ redirect_uri から決める */
-  public ApplicationType documentApplicationType(ClientDocument document) {
-    Valid.all(document);
-    return switch (document.applicationType()) {
-      case Option.Some(var declared) -> declared;
-      case Option.None() -> {
-        // session/client-document/application-type: 文書に application_type が無く、http のループバックの redirect_uri があれば、ネイティブクライアントとする
-        if (document.redirectUris().anyMatch(uri -> isHttpLoopbackUri(uri))) {
-          yield ApplicationType.NATIVE;
-        }
-        yield ApplicationType.WEB;
-      }
-    };
-  }
-
-  /** 文書から、公開クライアントの登録内容を作る */
-  public ClientRegistration registrationOfDocument(ClientDocument document) {
-    Valid.all(document);
-    return new ClientRegistration(
-      Option.some(documentApplicationType(document)),
-      document.redirectUris(),
-      new ClientAuthentication.NoAuthentication()
-    );
-  }
-
-  /** 登録内容が登録時の規則に適合すれば返す。反する規則があれば、その規則を失敗の理由に含めて返す */
-  public Result<ClientRegistration, DocumentFailure> acceptedRegistration(ClientRegistration registration) {
-    Valid.all(registration);
-    // session/client-document/registration: 文書から作った登録内容は、登録時の規則に適合する
-    if (registrationFindings(registration).violations().size() == 0L) {
-      return Result.ok(registration);
-    }
-    return Result.err(new DocumentFailure.RegistrationRejected(registrationFindings(registration).violations()));
-  }
-
-  /** 取得したクライアントのメタデータ文書を検証し、登録内容を返す。client には、リクエストの client_id を渡す。client が isClientIdentifierUrl の条件を満たさなければ、文書の内容によらず失敗を返す。外側の層は、client_id の文字列を変えずに取得先の URL とし、リダイレクトを追従せず、受け取った状態コードを status に渡す。外側の層は、本文を JSON のオブジェクトとして読めないか、本文が documentReadLimit を超えるか、ClientDocument に写す項目の型か形式が合わなければ、document に None を渡す。形式に合わない項目を、項目が無いものとして渡してはならない。認証の方式、grant_types、response_types の値は、OP が対応しない値、長い値、ASCII でない値も、除かずにそのまま渡す。空の文字列は値の名前にならないため、形式に合わない値とする。文書に無い項目は、None か空集合で渡す。credentials には、文書にある client_secret、client_secret_expires_at、jwks、jwks_uri を、値によらずすべて入れ、jwks の鍵が秘密鍵か共通鍵の成分を含めば PrivateKey も入れる。応答を受け取れなかったときは、この規則を呼ばない。失敗の理由は、ログと調査に使い、利用者の画面に表示しない */
-  public Result<ClientRegistration, DocumentFailure> documentRegistration(ClientId client, DocumentResponse response) {
-    Valid.all(client, response);
-    if (isClientIdentifierUrl(client)) {
-      return switch (readDocument(response)) {
-        case Result.Ok(var document) -> switch (documentFailureOf(client, document)) {
-          case Option.Some(var failure) -> Result.err(failure);
-          case Option.None() -> acceptedRegistration(registrationOfDocument(document));
-        };
-        case Result.Err(var unusable) -> Result.err(unusable);
-      };
-    }
-    return Result.err(new DocumentFailure.InvalidClientIdentifier());
-  }
-
   /** startRequestAction の後の状態で、ブラウザに返す応答を決める */
   public StartResponse startRequestActionResponse(
     SessionState state,
@@ -2676,7 +3266,7 @@ public final class SessionProvider {
     );
   }
 
-  /** 利用者のブラウザが認可リクエストを開始する。不正な client_id、redirect_uri、prompt を含む。requestCookies には、ブラウザが送ったリクエストの Cookie の識別子と値のダイジェストを渡す。値を読み取れない Cookie には None を渡す。組み込むアプリケーションは、応答の removedCookies の識別子に対応する Cookie を、ブラウザから削除する */
+  /** 利用者のブラウザが認可リクエストを開始する。不正な client_id、redirect_uri、prompt を含む。requestCookies には、ブラウザが送ったリクエストの Cookie の識別子と値のダイジェストを渡す。値を読み取れない Cookie には None を渡す。組み込むアプリケーションは、応答の removedCookies の識別子に対応する Cookie を、ブラウザから削除する。document には、usesMetadataDocument が client について真を返すときだけ、client の URL から取得した応答を渡す。真を返さないときと、応答を受け取れなかったときは None を渡す */
   public StartRequestActionOutcome startRequestAction(SessionState state, StartRequestActionInput params) {
     Valid.all(state, params);
     if (state.requests().containsKey(params.rid())) {
@@ -2705,7 +3295,8 @@ public final class SessionProvider {
       params.responseType(),
       params.scope(),
       params.requestObject(),
-      params.malformed()
+      params.malformed(),
+      params.document()
     );
     Started started = startRequest(submitted, ctx, state.clock(), codeId, requestBinding, state.settings());
     return switch (started.code()) {

@@ -15,18 +15,28 @@ import {
   setOf,
   some,
 } from "../../src/dsl/core.ts";
+import { addressMemberNames, everyClaimName } from "./claims.ts";
 import { hasDotSegment, parseClientIdentifier } from "./client-document.ts";
 import { clientIdentifierRepresentatives, clientRepresentatives, digestTables, logicalTime, oidcRepresentatives, promptRepresentatives, uriPartsRepresentatives } from "./decisions.ts";
 import { parseServerUri } from "./id-token.ts";
 import { grantedScope, requestedScopes } from "./oauth-scope.ts";
 import { browserIdOf, codeIdOf, requestBindingOf, secretDigestOf, tokenIdOf } from "./confidential-values.ts";
-import { isLocalhostName, parseRedirectUri, schemeLabelCount } from "./redirect-uri.ts";
+import { isAddressHost, isLocalhostName, parseRedirectUri, schemeLabelCount } from "./redirect-uri.ts";
 import { pkceS256, pkceVerifierFormat, rfc9700RedirectExact } from "./requirements.ts";
 import { parsePrompt, s256Challenge } from "./rules.ts";
 import {
   AccessToken,
   AcrValue,
+  AddressMember,
+  AddressText,
   AuthorizationCode,
+  Birthdate,
+  DisplayText,
+  EmailAddress,
+  LanguageTag,
+  PhoneNumber,
+  TimeZoneName,
+  WebUri,
   BrowserId,
   BrowserSecret,
   ChallengeMethodParam,
@@ -110,10 +120,16 @@ export const requestSecretRepresentatives = [
   ["request_3", "request-3-abcdefghijklmnopqrstuvwxyz0123456"],
 ] as const;
 
-export const claimNames = [
-  "sub", "name", "family_name", "given_name", "middle_name", "nickname", "preferred_username", "profile", "picture", "website", "gender", "birthdate", "zoneinfo", "locale", "updated_at",
-  "email", "email_verified", "address", "phone_number", "phone_number_verified", "acr",
-] as const;
+export const claimValueRepresentatives = {
+  displayText: [["display_1", "display text"]],
+  emailAddress: [["email_1", "user@example.com"]],
+  phoneNumber: [["phone_1", "+12025550101"]],
+  birthdate: [["birthdate_1", "2000-01-01"]],
+  timeZone: [["zone_1", "Etc/UTC"]],
+  language: [["language_1", "en-US"]],
+  addressText: [["address_1", "address text"]],
+  webUri: [["web_1", "https://www.example.com/"]],
+} as const;
 
 export const nonceRepresentatives = [
   ["nonce_1", "n-0S6_WzA2Mj"],
@@ -217,6 +233,7 @@ export const redirectRepresentatives = [
   ["uri_loopback_host", "http://localhost:8080/callback"],
   ["uri_web_loopback", "https://127.0.0.1:8443/callback"],
   ["uri_web_loopback_port", "https://127.0.0.1:9443/callback"],
+  ["uri_address", "https://192.0.2.1/callback"],
 ] as const;
 
 type UriLabel = (typeof redirectRepresentatives)[number][0];
@@ -239,6 +256,7 @@ export const uriPartsTable: readonly (readonly [UriLabel, {
   ["uri_loopback_host", { scheme: "http", hasAuthority: true, host: "localhost", port: "8080", path: "/callback" }],
   ["uri_web_loopback", { scheme: "https", hasAuthority: true, host: "127.0.0.1", port: "8443", path: "/callback" }],
   ["uri_web_loopback_port", { scheme: "https", hasAuthority: true, host: "127.0.0.1", port: "9443", path: "/callback" }],
+  ["uri_address", { scheme: "https", hasAuthority: true, host: "192.0.2.1", port: undefined, path: "/callback" }],
 ];
 
 export const serverUriPaths: readonly (readonly [string, string])[] = [
@@ -268,6 +286,7 @@ export const hostRepresentatives = [
   ["host_v6", "[::1]"],
   ["host_localhost", "localhost"],
   ["host_op", "op.example"],
+  ["host_address", "192.0.2.1"],
 ] as const;
 
 export const pathRepresentatives = [
@@ -346,8 +365,8 @@ export const typeAbstractions = [
     ],
     {
       id: "session/model/redirect-uri-representatives",
-      title: "redirect_uri を11個の代表値で検査する",
-      basis: [partial(rfc9700RedirectExact, "完全一致と、ポート番号だけを無視する照合の判定を、11個の代表値の同一性と相違で確認する。")],
+      title: "redirect_uri を12個の代表値で検査する",
+      basis: [partial(rfc9700RedirectExact, "完全一致と、ポート番号だけを無視する照合の判定を、12個の代表値の同一性と相違で確認する。")],
     },
   ),
   abstractRepresentatives(
@@ -363,7 +382,7 @@ export const typeAbstractions = [
   abstractRepresentatives(
     UriHost,
     hostRepresentatives.map(([label, value]) => [label, value] as const),
-    ["ホストは7つの代表値だけを扱う。大文字小文字の違いと、ホストの接尾辞だけが異なる値と、IPv6 の別表記は検査していない。"],
+    ["ホストは8つの代表値だけを扱う。大文字小文字の違いと、ホストの接尾辞だけが異なる値と、IPv6 の別表記は検査していない。"],
     {
       id: "session/model/uri-host-representatives",
       title: "URI のホストを代表値で検査する",
@@ -471,8 +490,98 @@ export const typeAbstractions = [
     },
   ),
   abstractRepresentatives(
+    DisplayText,
+    claimValueRepresentatives.displayText,
+    ["表示用の文字列は1つの代表値だけを扱う。値の違い、長さの上限、文字集合と書式は検査していない。"],
+    {
+      id: "session/model/display-text-representatives",
+      title: "表示用の文字列を代表値で検査する",
+      basis: [byDecision(oidcRepresentatives)],
+    },
+  ),
+  abstractRepresentatives(
+    EmailAddress,
+    claimValueRepresentatives.emailAddress,
+    ["メールアドレスは1つの代表値だけを扱う。値の違い、長さの上限、文字集合と書式は検査していない。"],
+    {
+      id: "session/model/email-address-representatives",
+      title: "メールアドレスを代表値で検査する",
+      basis: [byDecision(oidcRepresentatives)],
+    },
+  ),
+  abstractRepresentatives(
+    PhoneNumber,
+    claimValueRepresentatives.phoneNumber,
+    ["電話番号は1つの代表値だけを扱う。値の違い、長さの上限、文字集合と書式は検査していない。"],
+    {
+      id: "session/model/phone-number-representatives",
+      title: "電話番号を代表値で検査する",
+      basis: [byDecision(oidcRepresentatives)],
+    },
+  ),
+  abstractRepresentatives(
+    Birthdate,
+    claimValueRepresentatives.birthdate,
+    ["生年月日は1つの代表値だけを扱う。値の違い、長さの上限、文字集合と書式は検査していない。"],
+    {
+      id: "session/model/birthdate-representatives",
+      title: "生年月日を代表値で検査する",
+      basis: [byDecision(oidcRepresentatives)],
+    },
+  ),
+  abstractRepresentatives(
+    TimeZoneName,
+    claimValueRepresentatives.timeZone,
+    ["タイムゾーンは1つの代表値だけを扱う。値の違い、長さの上限、文字集合と書式は検査していない。"],
+    {
+      id: "session/model/time-zone-representatives",
+      title: "タイムゾーンを代表値で検査する",
+      basis: [byDecision(oidcRepresentatives)],
+    },
+  ),
+  abstractRepresentatives(
+    LanguageTag,
+    claimValueRepresentatives.language,
+    ["言語は1つの代表値だけを扱う。値の違い、長さの上限、文字集合と書式は検査していない。"],
+    {
+      id: "session/model/language-tag-representatives",
+      title: "言語を代表値で検査する",
+      basis: [byDecision(oidcRepresentatives)],
+    },
+  ),
+  abstractRepresentatives(
+    AddressText,
+    claimValueRepresentatives.addressText,
+    ["住所の文字列は1つの代表値だけを扱う。値の違い、長さの上限、文字集合と書式は検査していない。"],
+    {
+      id: "session/model/address-text-representatives",
+      title: "住所の文字列を代表値で検査する",
+      basis: [byDecision(oidcRepresentatives)],
+    },
+  ),
+  abstractRepresentatives(
+    WebUri,
+    claimValueRepresentatives.webUri,
+    ["profile、picture、website の URIは1つの代表値だけを扱う。値の違い、長さの上限、文字集合と書式は検査していない。"],
+    {
+      id: "session/model/web-uri-representatives",
+      title: "profile、picture、website の URIを代表値で検査する",
+      basis: [byDecision(oidcRepresentatives)],
+    },
+  ),
+  abstractRepresentatives(
+    AddressMember,
+    addressMemberNames.map((name) => [`member_${name}`, name] as const),
+    ["住所のメンバーの名前は、規則が返す値だけを扱う。"],
+    {
+      id: "session/model/address-member-name-representatives",
+      title: "住所のメンバーの名前を代表値で検査する",
+      basis: [byDecision(oidcRepresentatives)],
+    },
+  ),
+  abstractRepresentatives(
     ClaimName,
-    claimNames.map((name) => [`claim_${name}`, name] as const),
+    everyClaimName.map((name) => [`claim_${name}`, name] as const),
     ["クレームの名前は、規則が返す値だけを扱う。"],
     {
       id: "session/model/claim-name-representatives",
@@ -911,5 +1020,15 @@ export const fnAbstractions = [
       basis: [byDecision(uriPartsRepresentatives)],
     },
     (host) => host.eq(UriHost.lit("localhost")),
+  ),
+  abstractFn1(
+    isAddressHost,
+    ["ホストの代表値の入力だけを確認する。対応表が具体定義と一致することは、モデル検査の外で検証する。IP アドレスの別表記は代表値に無く、検査していない。"],
+    {
+      id: "session/model/address-host-table",
+      title: "IP アドレスのホストの判定を、ホストの代表値の対応表に置き換える",
+      basis: [byDecision(uriPartsRepresentatives)],
+    },
+    (host) => host.eq(UriHost.lit("127.0.0.1")).or(host.eq(UriHost.lit("[::1]"))).or(host.eq(UriHost.lit("192.0.2.1"))),
   ),
 ];

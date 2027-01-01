@@ -1,63 +1,74 @@
-import { boxIn, clearDots, travel } from "./ui.js";
+import { clearFlow, follow } from "./ui.js";
+
+// 値は、生成コードの exchangeAction が返す状態とエラー
+const views = {
+  unused: { stamp: "未使用", tone: "", current: ["Issued", "なし"], next: ["Used", "Active"], error: "" },
+  used: { stamp: "使用済み", tone: "bad", current: ["Used", "Active"], next: ["Used", "Revoked"], error: "CodeReplayed" },
+  other: { stamp: "別のクライアント", tone: "bad", current: ["Issued", "なし"], next: ["Issued", "なし"], error: "InvalidGrant" },
+};
 
 export const setUpFunctionFigure = (figure) => {
   const choices = figure.querySelector(".segmented");
   const buttons = [...choices.querySelectorAll("[data-case]")];
   const results = [...figure.querySelectorAll("[data-result]")];
-  const flow = figure.querySelector(".function-flow");
-  const inputs = [...flow.querySelectorAll(".join > .node")];
-  const outputs = [...flow.querySelectorAll("[data-out]")];
-  const main = flow.querySelector(".node-main");
+  const drawings = [...figure.querySelectorAll("svg.art")];
   const live = figure.querySelector("[data-live]");
-  const wide = window.matchMedia("(min-width: 40rem)");
+  let selected = "unused";
   let turn = 0;
 
-  const arm = (selector, side) => parseFloat(getComputedStyle(flow.querySelector(selector))[side]);
-
-  const into = (input) => {
-    const a = boxIn(flow, input);
-    const b = boxIn(flow, main);
-    if (wide.matches) {
-      const bus = a.right + arm(".join", "paddingRight");
-      return [[a.right, a.cy], [bus, a.cy], [bus, b.cy], [b.left, b.cy]];
+  const all = (selector) => [...figure.querySelectorAll(selector)];
+  const write = (slot, value, changed) => {
+    for (const tag of all(`[data-slot="${slot}"]`)) {
+      tag.querySelector("text").textContent = value;
+      tag.dataset.tone = value === "なし" ? "none" : value;
+      tag.classList.toggle("is-changed", changed);
     }
-    const bus = a.bottom + arm(".join", "paddingBottom");
-    return [[a.cx, a.bottom], [a.cx, bus], [b.cx, bus], [b.cx, b.top]];
   };
 
-  const outOf = (output) => {
-    const a = boxIn(flow, main);
-    const b = boxIn(flow, output);
-    if (wide.matches) {
-      const bus = b.left - arm(".function-flow .split", "paddingLeft");
-      return [[a.right, a.cy], [bus, a.cy], [bus, b.cy], [b.left, b.cy]];
+  const draw = (key, returned) => {
+    const view = views[key];
+    ["code", "token"].forEach((name, i) => {
+      write(`current-${name}`, view.current[i], false);
+      write(`next-${name}`, view.next[i], view.next[i] !== view.current[i]);
+    });
+    for (const stamp of all(".f-stamp")) {
+      stamp.dataset.tone = view.tone;
+      stamp.querySelector("text").textContent = view.stamp;
     }
-    const bus = b.top - arm(".function-flow .split", "paddingTop");
-    return [[a.cx, a.bottom], [a.cx, bus], [b.cx, bus], [b.cx, b.top]];
+    for (const error of all(".f-error")) error.textContent = view.error;
+    for (const exit of all("[data-exit]")) exit.classList.toggle("is-closed", !returned.includes(exit.dataset.exit));
   };
 
   const select = async (key, animate) => {
     const current = ++turn;
+    selected = key;
     const result = results.find((item) => item.dataset.result === key);
     const returned = result.dataset.returns.split(" ");
     for (const button of buttons) button.setAttribute("aria-pressed", String(button.dataset.case === key));
     for (const item of results) item.classList.toggle("is-shown", item === result);
-    for (const output of outputs) output.classList.toggle("is-returned", returned.includes(output.dataset.out));
-    clearDots(flow);
+    clearFlow(figure);
     figure.classList.toggle("is-flowing", animate);
+    draw(key, returned);
     if (!animate) return;
     live.textContent = [...result.childNodes]
       .filter((node) => !(node instanceof Element && node.classList.contains("case")))
       .map((node) => node.textContent)
       .join("")
       .trim();
-    await Promise.all(inputs.map((input) => travel(flow, into(input), 350)));
+    const run = (selector) => Promise.all(drawings.flatMap((drawing) => [...drawing.querySelectorAll(selector)]).map((path) => follow(path, 350)));
+    await run("[data-in]");
     if (current !== turn) return;
-    await Promise.all(outputs.filter((output) => returned.includes(output.dataset.out)).map((output) => travel(flow, outOf(output), 350)));
+    await run(returned.map((name) => `[data-out-route="${name}"]`).join(", "));
     if (current === turn) figure.classList.remove("is-flowing");
   };
 
   for (const button of buttons) button.addEventListener("click", () => select(button.dataset.case, true));
+  for (const ticket of all(".f-input")) {
+    ticket.addEventListener("click", () => {
+      const keys = Object.keys(views);
+      select(keys[(keys.indexOf(selected) + 1) % keys.length], true);
+    });
+  }
   choices.hidden = false;
   figure.classList.add("is-enhanced");
   select("unused", false);

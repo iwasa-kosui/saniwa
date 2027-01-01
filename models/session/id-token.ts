@@ -13,6 +13,7 @@ export const issuer = constant("issuer", ServerUri, ServerUri.lit("https://op.ex
   basis: [
     applies(rq.coreIdTokenIss),
     applies(rq.rfc9207Iss),
+    applies(rq.cimdResponseIss),
     applies(rq.rfc9207MetadataIssuer),
     applies(rq.discoveryIssuer),
     byDecision(dec.issuerInResponse),

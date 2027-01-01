@@ -1,7 +1,7 @@
 import { int, add, none, seconds, some, ValueMap, ValueSet } from "../../generated/typescript/runtime.ts";
 import {
   AccessToken, AccountId, AuthorizationCode, AuthorizationResponseInput, BrowserSecret, CancelActionInput, ChallengeMethodParam, ClientAuthentication,
-  ClientCredentials, ClientId, ClientRegistration, ClientSecret, CodeVerifier, CompleteActionInput, ConsentActionInput, Context, create, Duration, Endpoints,
+  ClientCredentials, ClientId, ClientIdMetadataDocuments, ClientRegistration, ClientSecret, CodeVerifier, CompleteActionInput, ConsentActionInput, Context, create, Duration, Endpoints,
   ExchangeActionInput, LoginActionInput, LogoutActionInput, OpSettings, PkceRequirement, PromptParam, RedirectUri, RequestId, RequestObjectUse, RequestSecret,
   ResponseTypeParam, ScopeParam, ServerUri, SessionState, StartRequestActionInput,
 } from "../../generated/typescript/session.ts";
@@ -61,6 +61,7 @@ const rules = create(standardExterns, {
     userInfo: endpointOf("userinfo"),
     jwks: endpointOf("jwks"),
   }),
+  clientIdMetadataDocuments: ClientIdMetadataDocuments.Disabled,
 });
 
 const account = AccountId.from("user");
@@ -167,6 +168,7 @@ const startRequest = (world: World): Step =>
     browser: world.browser,
     requestCookies: ValueMap.of(),
     client: publicClient,
+    document: none(),
     uri: redirectUri,
     raw: PromptParam.from(""),
     maxAge: none(),

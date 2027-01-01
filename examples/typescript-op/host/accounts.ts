@@ -1,5 +1,6 @@
 import { bytesType, err, none, ok, secretType, some, stringType, ValueMap, ValueSet } from "../../../generated/typescript/runtime.ts";
 import type { Brand, Option, Result, Secret } from "../../../generated/typescript/runtime.ts";
+import { AccountClaims, DisplayText } from "../../../generated/typescript/session.ts";
 import type { AccountId } from "../../../generated/typescript/session.ts";
 import { lookup } from "../option.ts";
 
@@ -26,10 +27,44 @@ export const PasswordHash = {
   of: (salt: Salt, digest: PasswordDigest): PasswordHash => ({ [passwordHash]: true, salt, digest }),
 };
 
+export type AccountAttributes = Omit<Parameters<typeof AccountClaims.of>[0], "account">;
+
+const usernameAttributes = (username: Username): AccountAttributes => ({
+  name: none(),
+  givenName: none(),
+  familyName: none(),
+  middleName: none(),
+  nickname: none(),
+  preferredUsername: some(DisplayText.from(username)),
+  profile: none(),
+  picture: none(),
+  website: none(),
+  gender: none(),
+  birthdate: none(),
+  zoneinfo: none(),
+  locale: none(),
+  updatedAt: none(),
+  email: none(),
+  phone: none(),
+  address: none(),
+});
+
 const account: unique symbol = Symbol("Account");
-export type Account = { readonly [account]: true; readonly id: AccountId; readonly username: Username; readonly password: PasswordHash };
+export type Account = {
+  readonly [account]: true;
+  readonly id: AccountId;
+  readonly username: Username;
+  readonly password: PasswordHash;
+  readonly claims: AccountClaims;
+};
 export const Account = {
-  of: (id: AccountId, username: Username, password: PasswordHash): Account => ({ [account]: true, id, username, password }),
+  of: (id: AccountId, username: Username, password: PasswordHash, attributes?: AccountAttributes): Account => ({
+    [account]: true,
+    id,
+    username,
+    password,
+    claims: AccountClaims.of({ ...(attributes ?? usernameAttributes(username)), account: id }),
+  }),
 };
 
 export type SubjectIdentifier = Brand<string, "SubjectIdentifier">;
@@ -52,10 +87,5 @@ export const AccountDirectory = {
   findById: (current: AccountDirectory, id: AccountId): Option<Account> => {
     const found = [...current.accounts].find(([, registered]) => registered.id === id);
     return found === undefined ? none() : some(found[1]);
-  },
-  get: (current: AccountDirectory, id: AccountId): Account => {
-    const found = AccountDirectory.findById(current, id);
-    if (found.kind === "None") throw new Error("アカウントの記録がありません");
-    return found.value;
   },
 };

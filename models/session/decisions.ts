@@ -30,6 +30,7 @@ import {
   rfcAccessDenied,
   rfcCodeExpire,
   rfcCodeLifetime,
+  rfcRepeatedAuthorization,
   rfc3986HostCaseInsensitive,
   rfc3986HostLowercase,
   rfc3986SchemeLowercase,
@@ -85,6 +86,10 @@ import {
   coreAccessTokenLifetime,
   coreUserInfoOmit,
   coreUserInfoSub,
+  coreScopeProfile,
+  coreScopeEmail,
+  coreScopePhone,
+  discoveryClaimsSupported,
   bearerNoUrl,
   bearerForm,
   rfc9700AttackerTypes,
@@ -94,19 +99,30 @@ import {
   rfc9700InjectionLimit,
   rfc9700StolenCode,
   rfc9700MinimumPrivilege,
+  cimdAbortOnFailure,
   cimdAuthIgnoreUnsupported,
   cimdAuthMethodListed,
+  cimdAuthRejectCredentials,
   cimdAuthSelectSupported,
   cimdAuthUnsupported,
   cimdDocumentFetchedUrl,
+  cimdHostnameDisplay,
   cimdIdentifierConfusion,
+  cimdLoopbackFetchProduction,
+  cimdMetadataSupport,
   cimdNoRedirectFollowing,
+  cimdNoRedirectOnFailure,
   cimdOtherStatus,
   cimdSharedSecretMethodsAny,
   cimdSizeLimit,
   cimdSizeRecommended,
   cimdSpecialUseAddresses,
+  cimdTokenEndpointFailure,
   cimdUrlNoDotSegments,
+  rfc9700AuthenticateBeforeRedirect,
+  rfc9700InformUntrusted,
+  rfc9700RedirectPrecautions,
+  rfc9700RedirectTrustedOnly,
   dcrApplicationTypeDefault,
   rfc7591UnknownIgnored,
   rfc6265SessionFixation,
@@ -375,11 +391,19 @@ export const selectRequired = defineDecision({
   relates: [corePromptDisplaySelectAccount],
 });
 
+export const registrationSourceRecorded = defineDecision({
+  id: "saniwa/client-document/registration-source",
+  title: "同意、認可の手続き、認可コードに、クライアントの登録内容の出どころを記録して確認する",
+  reason:
+    "client_id が同じでも、事前の登録の内容と文書の内容は、別の者が決められる。saniwa が2つの出どころを区別しないと、次の攻撃が起きる。1つ目の攻撃は、利用者の操作を待つ認可リクエストがある間に、登録が取り消されるか、設定が Disabled になる場合に起きる。利用者は操作を続けられ、saniwa は同意を記録して認可コードを発行する。文書で登録するクライアントでは、画面からホスト名と端末のアプリの警告も消える。区別しない場合、操作を待つ間に文書から登録へ切り替わると、登録に無い redirect_uri に認可コードが届く。区別しない場合、操作を待つ間に登録から文書へ切り替わると、saniwa は文書と照合していない redirect_uri を使う。2つ目の攻撃は、URL の client_id の登録が取り消された後に起きる。同じ URL に文書を公開した第三者は、登録に対する以前の同意を再利用し、画面を出さずに認可コードを受け取る。このため saniwa は、認可リクエストと同意の記録に出どころを持たせ、同じ出どころの同意だけを使う。saniwa は、操作、取り消し、発行の完了、操作の画面の表示、リダイレクトする失敗の再表示のたびに、リクエストが今も有効かを判定する。事前の登録で始めたリクエストは、client_id が登録済みで、redirect_uri が今の登録内容と一致する間だけ有効である。文書で始めたリクエストは、saniwa がその client_id に文書を使う間だけ有効である。saniwa は、有効でないリクエストの操作を NotPending で拒否し、画面の要求には UnknownClient の画面を返す。saniwa はリダイレクトしない。saniwa は、別のブラウザにクライアントの状態を知らせないために、ブラウザの照合と期限の確認の後でこの判定を行う。saniwa は、認可コードにも出どころを記録し、交換のときに確認する。認可コードの確認の理由は、設計判断 saniwa/client-document/deregistered-client-codes に書く。saniwa は、発行済みのアクセストークンには出どころの確認を適用しない。RFC 7592 の 2.3 は、クライアントを削除したら、その client_id を認可エンドポイントとトークンエンドポイントで使えなくし、既存の authorization grant を無効にするよう推奨する。saniwa は RFC 7592 の登録の管理に対応しないが、この記述を参考にした。CIMD の 10.4 は、URL の支配を失うと第三者がクライアントの身元を得ると書くが、認可サーバーの対策を定めていない。saniwa は、CIMD の -03、RFC 7591 の 5、RFC 7592 の 2.3、RFC 6749 の 10.2、RFC 6819 の 4.2.3 と 5.2.3 と 5.2.4、OpenID Connect Core 1.0 の 3.1.2.4 を確認した。この範囲に、操作を待つリクエストの扱いを直接定める記述は見つからなかった。残る危険がある。同じ出どころのまま文書の所有者や内容が変わると、saniwa は以前の同意を再利用する。登録を取り消した後に同じ client_id をもう一度登録すると、saniwa は以前の登録に対する同意を再利用する。組み込むアプリケーションは、登録を取り消すときに、そのクライアントの同意の記録を削除する必要がある。",
+  relates: [rfcRepeatedAuthorization],
+});
+
 export const consentRequiredDecision = defineDecision({
   id: "saniwa/consent/required-without-record",
   title: "求められた scope のすべてに同意が無ければ、同意を必須とする",
   reason:
-    "同意が無ければ prompt が無くても同意を必須とする。prompt が無いときの同意の扱いは確認した節に見当たらないため、saniwa が決めた。同意は、アカウントとクライアントと scope の組で記録する。以前より広い範囲を求められたら、もう一度同意を求める。",
+    "同意が無ければ prompt が無くても同意を必須とする。prompt が無いときの同意の扱いは確認した節に見当たらないため、saniwa が決めた。同意は、アカウント、client_id、登録内容の出どころ、scope の組で記録する。以前より広い範囲を求められたら、もう一度同意を求める。",
   relates: [corePromptDisplayConsent, rfc9700MinimumPrivilege],
 });
 
@@ -569,6 +593,14 @@ export const unreadableClientCredentials = defineDecision({
   relates: [rfcInvalidClient],
 });
 
+export const unsupportedCredentials = defineDecision({
+  id: "saniwa/client-auth/unsupported-credentials",
+  title: "対応しない方法の認証情報は、クライアントの認証の失敗とする",
+  reason:
+    "saniwa は、client_assertion を使う JWT の認証に対応しない。client_assertion か client_assertion_type を無視すると、公開クライアントの認証の試みを、認証情報の無いリクエストとして受け付けてしまう。外側の層は、値を検証せず、対応しない方法の認証情報があることを規則に伝える。規則は、登録済みの公開クライアントを含むすべてのクライアントで、invalid_client を返す。Authorization ヘッダーか client_secret を併用したリクエストは、2つの認証の方法の併用として invalid_request にする。",
+  relates: [rfcInvalidClient, cimdAuthRejectCredentials],
+});
+
 export const tokenOfCode = defineDecision({
   id: "saniwa/token/of-code",
   title: "コードから発行したトークンは、使用済みのコードに記録した識別子で特定する",
@@ -589,7 +621,7 @@ export const issuedClientBeforeReplay = defineDecision({
   id: "saniwa/exchange/issued-client-before-replay",
   title: "使用済みかを調べる前にコードの発行先のクライアントかを確認し、失効させるのは発行先のクライアントが再提示したときに限る",
   reason:
-    "順序は、クライアント認証、発行先のクライアントかの確認、使用済みかの判定とする。使用済みのコードを知る攻撃者が、別のクライアントや認証情報の要らない公開クライアントを名乗って提示しても、被害者のクライアントのトークンは失効しない。発行先と異なるクライアントの提示は invalid_grant とし、コードもトークンも変えない。残る危険は、公開クライアントが client_id を名乗るだけで認証されないことである。その公開クライアントに発行した使用済みのコードを知る攻撃者は、公開クライアントとして提示して、そのトークンを失効させられる。この危険を受け入れる代わりに、再提示の検知を発行先のクライアントに限り、ほかのクライアントによるトークンの失効を防ぐ。",
+    "順序は、クライアント認証、発行先のクライアントと出どころの確認、使用済みかの判定とする。使用済みのコードを知る攻撃者が、別のクライアントや認証情報の要らない公開クライアントを名乗って提示しても、被害者のクライアントのトークンは失効しない。発行先と異なるクライアントの提示は invalid_grant とし、コードもトークンも変えない。残る危険は、公開クライアントが client_id を名乗るだけで認証されないことである。その公開クライアントに発行した使用済みのコードを知る攻撃者は、公開クライアントとして提示して、そのトークンを失効させられる。この危険を受け入れる代わりに、再提示の検知を発行先のクライアントに限り、ほかのクライアントによるトークンの失効を防ぐ。",
   relates: [rfcCodeRevoke],
 });
 
@@ -831,7 +863,7 @@ export const clientIdentifierIsNotEnough = defineDecision({
   id: "saniwa/client-document/url-check-only",
   title: "client_id の URL の判定は、登録の有無と設定を見ない",
   reason:
-    "isClientIdentifierUrl は、client_id の文字列だけを判定する。事前に登録したクライアントも https の URL を client_id に使えるため、URL として正しいことは、文書を取得してよいことを意味しない。取得してよいかの判定は、認可の操作につなぐ変更で加える。この規則は通信も名前の解決もしないため、ホストが特別用途の IP アドレスを指すかを判定しない。ホストが IP アドレスの client_id も拒否しない。草案は、IP アドレスのホストを禁じていない。この規則は、saniwa が知らない、信頼するほかの認可サーバーとリソースサーバーの識別子とも比べない。この2つの確認は、外側の層が行う。",
+    "isClientIdentifierUrl は、client_id の文字列だけを判定する。事前に登録したクライアントも https の URL を client_id に使えるため、URL として正しいことは、文書を取得してよいことを意味しない。取得してよいかは、登録の有無と設定も見る usesMetadataDocument が判定する。この規則は通信も名前の解決もしないため、ホストが特別用途の IP アドレスを指すかを判定しない。ホストが IP アドレスの client_id も拒否しない。草案は、IP アドレスのホストを禁じていない。この規則は、saniwa が知らない、信頼するほかの認可サーバーとリソースサーバーの識別子とも比べない。この2つの確認は、外側の層が行う。",
   relates: [cimdSpecialUseAddresses, cimdIdentifierConfusion],
 });
 
@@ -847,7 +879,7 @@ export const documentCheckOrder = defineDecision({
   id: "saniwa/client-document/check-order",
   title: "文書の検証は順に行い、最初に見つけた失敗だけを返す",
   reason:
-    "documentRegistration は、client_id が文書の URL として正しいか、応答の状態コード、読み取りの可否、文書の client_id との一致、秘密と鍵、認証の方式、グラントと応答の種類、登録時の規則の順に調べる。草案は順序を定めない。client_id の URL を最初に調べるのは、文書の URL になりえない client_id に、文書の内容によらず登録内容を返さないためである。外側の層が isClientIdentifierUrl を呼ばずに文書を取得しても、規則が拒否する。応答と文書の client_id を次に調べるのは、別の URL の文書の内容を理由として返さないためである。失敗の理由は、ログと、クライアントの開発者の調査に使う。組み込むアプリケーションは、失敗の理由を利用者の画面に表示しない。",
+    "documentRegistration は、client_id が文書の URL として正しいか、応答の状態コード、読み取りの可否、文書の client_id との一致、秘密と鍵、認証の方式、グラントと応答の種類、redirect_uri の IP アドレスの表記、登録時の規則の順に調べる。草案は順序を定めない。client_id の URL を最初に調べるのは、文書の URL になりえない client_id に、文書の内容によらず登録内容を返さないためである。外側の層が isClientIdentifierUrl を呼ばずに文書を取得しても、規則が拒否する。応答と文書の client_id を次に調べるのは、別の URL の文書の内容を理由として返さないためである。失敗の理由は、ログと、クライアントの開発者の調査に使う。組み込むアプリケーションは、失敗の理由を利用者の画面に表示しない。",
 });
 
 export const documentValueNames = defineDecision({
@@ -888,6 +920,91 @@ export const documentUnusedProperties = defineDecision({
   reason:
     "草案は、文書の未知の項目の扱いを定めない。RFC 7591 は、登録のリクエストの未知の項目を無視するよう求めるが、草案は、この要求を文書に適用すると書いていない。saniwa は、同じ扱いを選ぶ。拒否すると、ほかの認可サーバー向けの項目を持つ文書を使えないためである。client_name も使わない。DSL の文字列は ASCII に限るため、日本語の名前を表せない。",
   relates: [rfc7591UnknownIgnored],
+});
+
+export const clientDocumentSetting = defineDecision({
+  id: "saniwa/client-document/setting",
+  title: "文書による登録を使うかは、配備ごとに設定で決める",
+  reason:
+    "文書による登録を使うと、事前に登録していないクライアントも認可リクエストを始められる。外側の層は、リクエストが指定した URL に接続することになる。この2つを受け入れるかは配備ごとに異なるため、saniwa は、設定 clientIdMetadataDocuments で Disabled か Enabled を選ばせる。Disabled では、文書を渡しても、登録済みでない client_id を拒否する。設定を真偽の値にしないのは、Go の実装が、真偽の値の設定漏れを検出できないためである。saniwa は、設定に従って、対応の有無をメタデータに明示する。",
+  relates: [cimdMetadataSupport],
+});
+
+export const registeredClientFirst = defineDecision({
+  id: "saniwa/client-document/registered-first",
+  title: "登録済みの client_id では、文書より登録内容を優先する",
+  reason:
+    "事前に登録したクライアントも、https の URL を client_id に使える。文書を優先すると、URL の内容を変えられる者が、登録済みの redirect_uri とクライアント認証を変更できる。このため saniwa は、登録済みの client_id では、渡された文書を見ない。外側の層は、登録済みの client_id の文書を取得しない。",
+});
+
+export const documentAtStart = defineDecision({
+  id: "saniwa/client-document/at-start",
+  title: "文書は認可の開始の入力として渡し、コードの交換では取得しない",
+  reason:
+    "文書を状態に保存すると、認証していないリクエストが、保存する記録を増やせる。saniwa は、文書を開始の入力として検証し、受け入れた結果を、認可リクエストと認可コードが持つ client_id、redirect_uri、code_challenge に残す。文書で登録するクライアントとして始めたリクエストの認可コードは、開始で文書を受け入れたときだけ存在する。交換は、認可コードに束縛した値と照合し、文書を取得しない。この結果、一度も使われていない client_id で交換すると、invalid_client でなく invalid_grant になる。クライアントが文書を変更しても、進行中のリクエストは、開始のときに受け入れた redirect_uri で続く。文書から削除した redirect_uri は、認可リクエストと認可コードの期限までは使われる。文書による登録を使う配備では、認可リクエストの有効期間を600秒程度にする。",
+  relates: [cimdTokenEndpointFailure, cimdAuthRejectCredentials],
+});
+
+export const clientDocumentScreens = defineDecision({
+  id: "saniwa/client-document/screens",
+  title: "文書の取得が一時的に失敗した場合と、文書を受け入れない場合は、異なる理由の画面を HTTP 400 で返す",
+  reason:
+    "文書が無い場合は、時間をおいた再試行で成功することがある。検証に失敗した場合は、クライアントの提供元が文書を直すまで成功しない。利用者への案内が異なるため、saniwa は、画面の理由を ClientDocumentUnavailable と ClientDocumentRejected に分ける。設定が Disabled の場合と、client_id が文書の URL として正しくない場合は、UnknownClient とする。どの場合もリダイレクトしない。認可エンドポイントで返す状態コードを、草案は定めない。リクエストが指定した URL の失敗でサーバーのエラーを増やさないよう、saniwa は 400 を返す。検証の失敗の詳細は画面に示さず、外側の層が documentRegistration の結果をログに残す。CIMD の -03 の 6.1 は、通信の失敗とタイムアウトを一時的な失敗の例に挙げ、取得できたが不正な文書を恒久的な失敗とする。同じ節は、状態コードごとの分類を定めていない。このため saniwa が分類を決めた。saniwa は、状態コードが 408、429、500 から 599 の場合を一時的な失敗とし、画面の理由を ClientDocumentUnavailable とする。saniwa は、404 と 410 を含むほかの 200 以外の状態コードと、文書の検証の失敗を、ClientDocumentRejected とする。RFC 9110 は、503 を一時的な過負荷か保守とし、408 では再送を認める。RFC 6585 は、429 で待ち時間を示せるとする。RFC 9110 は、500、502、504 が一時的か恒久的かを書いていない。saniwa は、サーバー側の失敗は再試行で成功する場合があると判断して、これらを一時的な失敗に含めた。404 は、一時的か恒久的かを示さない状態コードである (RFC 9110 の 15.5.5)。saniwa は、404 は client_id の誤りで返ることが多いと判断して、提供元への連絡を案内する側に残した。",
+  relates: [cimdAbortOnFailure, cimdNoRedirectOnFailure, cimdAuthUnsupported],
+});
+
+export const discoveredClientPresentation = defineDecision({
+  id: "saniwa/client-document/presentation",
+  title: "文書で登録したクライアントの操作の画面と発行の完了の要求に、client_id のホスト名と redirect_uri の宛先を渡す",
+  reason:
+    "文書の名前とロゴは、クライアントの自己申告である。ホスト名は、文書を公開できる者を示す。saniwa は、画面の応答にホスト名を含め、自己申告の名前を渡さない。同意の画面だけでなく、ログイン、アカウントの選択、新規登録の画面にも渡す。利用者が認証情報を入力する前に、相手を示すためである。組み込むアプリケーションは、発行の完了の要求を受けて、確認の画面を表示する場合がある。このため saniwa は、発行の完了の要求にも、同じ値を含める。client_id と redirect_uri は、ポートを持てる。利用者は、同じホストの別のポートで文書を公開する者を、ホスト名だけでは区別できない。このため saniwa は、client_id と redirect_uri の URL に書かれたポートを渡し、ポートがあれば組み込むアプリケーションが表示する。CIMD の 10.6 は、client_id のホスト名の表示を SHOULD で求めるが、ポートの表示を求めない。ポートを渡すことは、saniwa の設計判断である。saniwa は URI を正規化しないので、URL に既定の 443 が書かれていれば 443 を渡し、ポートが書かれていなければ None を渡す。redirect_uri が利用者の端末のアプリに届くなら、端末の別のアプリが、ほかのクライアントの client_id を使って認可コードを受け取れる。このため saniwa は、端末のアプリに届く可能性を渡し、組み込むアプリケーションが警告を表示する。可能性があるとするのは、https 以外のスキームと、ループバックのホストである。独自スキームは端末のアプリを起動し、https のループバックも端末にコードを送る。https の名前がループバックのアドレスに解決されるかと、端末のアプリが https の URL を引き受けるかは、規則では判定できない。必要な操作が無いリクエストでは、画面を出さずに認可コードをリダイレクトで返す。利用者がログイン済みで、同意を記録済みの場合である。この場合、利用者はホスト名も警告も見ない。国際化ドメイン名は xn-- の表記のまま渡す。登録済みのクライアントの表示名は、組み込むアプリケーションが持つ。",
+  relates: [cimdHostnameDisplay],
+});
+
+export const untrustedDestination = defineDecision({
+  id: "saniwa/client-document/untrusted-destination",
+  title: "文書で登録するクライアントの redirect_uri を信頼せず、開始の失敗をリダイレクトで返さない",
+  reason:
+    "文書は誰でも公開できる。開始の失敗をリダイレクトで返すと、攻撃者は、誤ったパラメーターや prompt=none のリンクを利用者に開かせるだけで、利用者を自分のサイトへ移動させられる。RFC 9700 の 4.11.2 は、この攻撃を挙げ、信頼する redirect_uri にだけ自動でリダイレクトするよう求める。saniwa は、文書で登録するクライアントの開始の失敗では、理由を UntrustedDestination とする画面を返す。画面は失敗を知らせるだけで、redirect_uri へ進む選択を設けない。prompt=none が禁じるのは、認証と同意の画面である。失敗を知らせる画面は、利用者に操作を求めない。OpenID Connect Core 1.0 の 3.1.2.6 は、redirect_uri が有効なら、エラーを redirect_uri へ返すことを求める。文書で登録するクライアントには、この要求を適用しない。クライアントは、開始の失敗を受け取れない。受け付けたリクエストを利用者が画面で操作した後の失敗は、ホスト名を画面に渡した後なので、リダイレクトで返す。クライアントが有効でなくなった場合は、リダイレクトしない。このため、残る危険がある。利用者がログインの前か後に手続きを取り消すと、OP は信頼しない宛先へエラーをリダイレクトする。RFC 9700 の 4.11.2 は、利用者が拒否したときのリダイレクトも悪用の例に挙げる。saniwa は、この危険を受け入れる。prompt=none で、利用者がログイン済みで同意済みなら、認可コードをリダイレクトで返す。",
+  relates: [rfc9700RedirectPrecautions, rfc9700RedirectTrustedOnly, rfc9700InformUntrusted],
+});
+
+export const trustedRegisteredDestination = defineDecision({
+  id: "saniwa/response/trusted-registered-destination",
+  title: "登録済みのクライアントの redirect_uri を信頼し、利用者の認証より前でもエラーをリダイレクトで返す",
+  reason:
+    "登録済みのクライアントの redirect_uri は、OP の運営者が登録した値である。saniwa は、この値を信頼する宛先とする。RFC 9700 の 4.11.2 は、リダイレクトの前に必ず利用者を認証し、必要なら認証情報の入力を求めるよう要求する。認証情報の入力を求める義務には、silent authentication の例外がある。saniwa は、パラメーターの誤り、prompt=none の失敗、ログインの前の取り消しを、利用者の認証より前にリダイレクトするため、この要求を一部しか満たさない。prompt=none の失敗を不適合に数えるのは、saniwa の厳しい側の読み方である。OpenID Connect Core 1.0 の 3.1.2.6 は、redirect_uri が有効なら、エラーを redirect_uri へ返すことを求め、認証を条件にしない。prompt=none では、未認証の利用者にログインの画面を表示できない。saniwa は、登録済みのクライアントには Core の要求を優先する。運営者は、信頼できない redirect_uri を登録しない。",
+  relates: [rfc9700AuthenticateBeforeRedirect, rfc9700RedirectTrustedOnly],
+});
+
+export const deregisteredClientCodes = defineDecision({
+  id: "saniwa/client-document/deregistered-client-codes",
+  title: "認可コードの出どころがクライアントの今の出どころと異なれば、交換を拒否する",
+  reason:
+    "client_id が URL の機密クライアントの登録を取り消すと、saniwa はその client_id を、文書で登録するクライアントとして扱う。取り消しの前に発行した認可コードは、有効期限まで残る。文書で登録するクライアントは、認証情報なしで認証に成功する。saniwa は以前、code_challenge の無いコードだけを拒否していた。この規則は、盗んだコードだけを持つ者は code_verifier を知らないという前提に立っていた。この前提は、攻撃者が code_challenge を選ぶ場合に成り立たない。攻撃者は、自分の code_challenge を付けた認可の URL を被害者に開かせることができる。登録がある間は、攻撃者は漏れたコードを得ても、client_secret が無いので交換できない。登録が取り消されると、攻撃者は認証情報なしで認証を通り、自分の code_verifier でコードを交換できる。このため saniwa は、認可コードに発行元のリクエストの出どころを記録する。saniwa は、交換のときのクライアントの出どころと一致しないコードを、invalid_grant で拒否する。saniwa は、この拒否の応答を、コードに束縛した値の不一致と同じにする。saniwa は、登録の取り消しの前に発行した認可コードを交換しない。文書で登録するクライアントを事前に登録した場合も、saniwa は登録の前に発行した認可コードを交換しない。RFC 6819 の 5.2.3.6 は、クライアントの秘密を失効させて、発行済みの認可コードを無効にする対策を書いている。saniwa は、登録の取り消しでも、取り消しの前の認可コードを無効にする。文書で始めるリクエストには code_challenge が必須なので、文書の出どころの認可コードは必ず code_challenge を持つ。このため saniwa は、交換のときに、文書で登録するクライアントの code_challenge の有無を別に確認しない。残る動作がある。発行済みのアクセストークンは、登録の取り消しの後も、有効期限まで使える。saniwa は、出どころの確認を、使用済みかの判定より前に行う。このため、登録の取り消しの後に使用済みのコードを提示する者がいても、saniwa は invalid_grant を返し、そのコードから発行したトークンを失効させない。RFC 6749 の 4.1.2 は、認可コードが2回以上使われたときに、発行済みのトークンを失効させることを SHOULD で求める。saniwa は、出どころが異なるコードの再提示には、この失効を適用しない。登録の取り消しの後は、認証情報を持たない第三者も認証を通るので、この失効を適用すると、第三者が正規のトークンを失効させられるためである。この代わりに saniwa は、正規の利用者の漏れたコードが登録の取り消しの後に再提示されても、トークンを失効させない。運営者が登録を残したまま認証の方式を公開クライアントに変えると、出どころは変わらないので、saniwa は変更の前の認可コードを拒否しない。",
+});
+
+export const redirectAddressNotation = defineDecision({
+  id: "saniwa/client-document/redirect-address-notation",
+  title: "文書の https の redirect_uri では、127.0.0.1 と [::1] 以外の IP アドレスを受け入れない",
+  reason:
+    "ブラウザは、127.1、2130706433、0x7f.0.0.1、[0:0:0:0:0:0:0:1]、[::ffff:127.0.0.1] をループバックのアドレスと解釈する。127.0.0.2 のような 127.0.0.0/8 のほかのアドレスも、利用者の端末を指す。表記を1つずつ判定すると、漏れた表記で、端末のアプリに届くことを利用者に示せない。このため saniwa は、表記を判定する代わりに、文書に IP アドレスの redirect_uri があれば文書を拒否する。インターネット上の IP アドレスを使う https の redirect_uri も拒否する。正しい表記の 127.0.0.1 と [::1] は受け入れ、端末のアプリに届く可能性があると示す。IPv4 の表記は、ホストの最後の要素が数字を含むかで見分ける。公開の最上位ドメインの名前で数字を含むのは、xn-- で始まる国際化ドメイン名だけであるため、xn-- を含む要素は除く。この判定は、最後の要素に数字を含むホスト名を、IP アドレスでなくても拒否する。app1 のような1要素のホスト名と、独自の最上位ドメインが該当する。CIMD の文書は公開のホスト名を使う前提のため、saniwa はこの制限を受け入れる。https でない redirect_uri は、表記によらず、端末のアプリに届く可能性があると示す。この条件は、文書で登録するクライアントだけに使う。",
+});
+
+export const documentFetchConditions = defineDecision({
+  id: "saniwa/client-document/fetch-conditions",
+  title: "文書の取得を安全に行うことは、外側の層の要求とする",
+  reason:
+    "認可の開始は認証なしで呼べるため、誰でも外側の層に URL を取得させられる。外側の層は、名前を解決した後に実際に接続するアドレスを確認し、特別用途の IP アドレスに接続しない。確認と接続で名前を別々に解決すると、その間に答えを変えられる。IPv4 のアドレスを埋め込んだ IPv6 のアドレスも確認する。外側の層は、要求に Cookie、利用者の情報、Referer を付けず、TLS の証明書を検証し、取得の時間に上限を設ける。外側の層は、送信元と取得先ごとに取得の回数を制限し、同じ URL の同時の取得を1回にまとめ、取得を状態の保存のトランザクションの外で行う。規則は通信しないため、これらの条件を確認していない。",
+  relates: [cimdSpecialUseAddresses, cimdLoopbackFetchProduction, cimdNoRedirectFollowing],
+});
+
+export const documentPublishers = defineDecision({
+  id: "saniwa/model/document-publishers",
+  title: "検査では、正直なクライアントの client_id を名乗る文書を、正直なクライアントだけが公開する",
+  reason:
+    "攻撃者は、自分の URL に任意の文書を公開できる。正直なクライアントの URL から攻撃者の文書が返ることは、TLS の検証と、外側の層が取得先の URL を変えないことで防ぐ。検査は、正直なクライアントの client_id と攻撃者の redirect_uri を組み合わせた文書を選ばない。攻撃者の文書が正直なクライアントの URL から返る場合は、文書の client_id が異なるときだけを検査する。",
+  relates: [cimdDocumentFetchedUrl],
 });
 
 export const distinctEndpoints = defineDecision({
@@ -961,10 +1078,50 @@ export const codeShownOnce = defineDecision({
 
 export const userInfoByHost = defineDecision({
   id: "saniwa/userinfo/values-from-host",
-  title: "クレームの値は、組み込むアプリケーションが渡す",
+  title: "利用者の属性は組み込むアプリケーションが渡し、返すクレームと値は規則が決める",
   reason:
-    "利用者の属性は、アプリケーションが持つ。規則は、どのクレームを返してよいかと、sub を決める。許さないクレームと、値の無いクレームを応答から除くことは、HTTP の層の要求とする。HTTP の層は未実装で、DSL から設計し直す。アカウントが無くなっていれば、invalid_token を返す。",
+    "利用者の属性は、アプリケーションが持つ。アプリケーションは、属性を型の値として渡す。規則は、返すクレームの JSON の名前と値を決め、許さないクレームと値の無いクレームを除く。アカウントが無くなっていれば、invalid_token を返す。",
   relates: [coreUserInfoOmit, coreUserInfoSub],
+});
+
+export const claimsMatchResponses = defineDecision({
+  id: "saniwa/userinfo/claims-supported-matches-response",
+  title: "claims_supported は、UserInfo か ID Token で返すことのあるクレームと一致させる",
+  reason:
+    "OpenID Connect Discovery 1.0 は、claims_supported に、値を返せる可能性のあるクレームを示すことを勧める。saniwa は標準より厳しくし、公開する内容と応答を一致させる。このため、クレームの JSON の名前は DSL の1か所で定義し、UserInfo の値の組み立てとメタデータの両方に使う。",
+  relates: [discoveryClaimsSupported],
+});
+
+export const accountMismatchFailure = defineDecision({
+  id: "saniwa/userinfo/account-mismatch",
+  title: "別の利用者の属性を渡された場合は、HTTP 500 の失敗とする",
+  reason:
+    "アクセストークンの利用者と異なる利用者の属性が渡るのは、組み込むアプリケーションの不具合である。クライアントがトークンを取り直しても解消しないため、利用者の不在や invalid_token と区別し、Bearer の認証エラーとして返さない。属性は返さない。",
+  relates: [coreUserInfoSub],
+});
+
+export const verifiedWithValue = defineDecision({
+  id: "saniwa/userinfo/verified-with-value",
+  title: "メールアドレスと電話番号は、確認済みかどうかと1組にして受け取る",
+  reason:
+    "値と確認の結果を別々に受け取ると、値を替えた後に古い確認の結果が残る組み合わせと、値の無い確認の結果を作れる。1組にして、値がある場合だけ email_verified と phone_number_verified を返す。",
+  relates: [coreScopeEmail, coreScopePhone],
+});
+
+export const unverifiedReturned = defineDecision({
+  id: "saniwa/userinfo/unverified-returned",
+  title: "確認していないメールアドレスと電話番号も、false を添えて返す",
+  reason:
+    "OpenID Connect Core 1.0 の 5.1 の定義は、email_verified と phone_number_verified の値に false を認める。確認していないことは false で伝わるため、値を省かない。値を信頼するかどうかは、クライアントが判断する。",
+  relates: [coreScopeEmail, coreScopePhone],
+});
+
+export const claimValueBounds = defineDecision({
+  id: "saniwa/userinfo/claim-value-bounds",
+  title: "クレームの値は ASCII の文字列とし、意味ごとに長さの上限を設ける。URI の値は http と https だけを許す",
+  reason:
+    "空の文字列は、値が無いことと区別できないため受け付けない。長さの上限は、表示用の文字列を256文字、住所の文字列を1024文字、メールアドレスを254文字、電話番号を32文字、生年月日を10文字、タイムゾーンと言語を64文字とする。文字集合は、いまは ASCII だけとし、日本語の値と、メールアドレス、電話番号、生年月日の書式は検査しない。profile、picture、website はクライアントがリンクや画像の参照に使うため、http と https 以外のスキームを受け付けない。ホストの有無、URI に含まれる認証情報、URI の長さは検査しない。値は組み込む側が登録し、クライアントは変えられない。",
+  relates: [coreScopeProfile],
 });
 
 export const bearerMethods = defineDecision({
@@ -1032,7 +1189,7 @@ export const nextStepAfterRefusal = defineDecision({
   id: "saniwa/response/next-step",
   title: "ブラウザの操作には、拒否でも次の画面を返す",
   reason:
-    "拒否の理由だけを返すと、組み込むアプリケーションは、次に何を表示するかを自分で判断することになる。別のタブの操作で次に必要な操作が変わると、表示中の画面から送った操作は拒否され、利用者はそのタブで先へ進めない。saniwa は、開始時に発行した Cookie の値を示すブラウザの期限内の操作には、拒否した場合でも、状態から決めた次の画面か、発行の完了の要求か、リクエストの結果を返すと決めた。画面に渡すのは、表示に必要な値だけにする。次の画面の操作を受け付けられるアカウントで実行すると、必要な操作が後の段階に進むか、完了か失敗になる。例外は、登録できるアカウントが残っていない prompt=create である。モデル検査で選べるアカウントは2個以下のため、すべてが登録済みの状態に到達する。この状態では、登録の画面から先へ進めず、利用者は操作を取り消すことになる。別のタブの操作や応答が割り込み続ける場合に、認可が必ず完了することまでは保証しない。",
+    "拒否の理由だけを返すと、組み込むアプリケーションは、次に何を表示するかを自分で判断することになる。別のタブの操作で次に必要な操作が変わると、表示中の画面から送った操作は拒否され、利用者はそのタブで先へ進めない。saniwa は、開始時に発行した Cookie の値を示すブラウザの期限内の操作には、拒否した場合でも、状態から決めた次の画面か、発行の完了の要求か、リクエストの結果を返すと決めた。クライアントが有効でなくなったリクエストには、saniwa はこれらを返さず、理由を UnknownClient とする画面を返す。画面に渡すのは、表示に必要な値だけにする。次の画面の操作を受け付けられるアカウントで実行すると、必要な操作が後の段階に進むか、完了か失敗になる。例外は、登録できるアカウントが残っていない prompt=create である。モデル検査で選べるアカウントは2個以下のため、すべてが登録済みの状態に到達する。この状態では、登録の画面から先へ進めず、利用者は操作を取り消すことになる。別のタブの操作や応答が割り込み続ける場合に、認可が必ず完了することまでは保証しない。",
 });
 
 export const fixedScreenForOtherBrowser = defineDecision({
@@ -1086,6 +1243,7 @@ export const decisions = [
   createAuthenticates,
   noDuplicateAccount,
   selectRequired,
+  registrationSourceRecorded,
   consentRequiredDecision,
   maxAgeReauth,
   logoutMidway,
@@ -1112,6 +1270,7 @@ export const decisions = [
   registeredMethodOnly,
   publicWithoutCredentials,
   unreadableClientCredentials,
+  unsupportedCredentials,
   authenticateBeforeCode,
   issuedClientBeforeReplay,
   tokenOfCode,
@@ -1154,6 +1313,17 @@ export const decisions = [
   documentApplicationTypeInferred,
   documentSizeBytes,
   documentUnusedProperties,
+  clientDocumentSetting,
+  registeredClientFirst,
+  documentAtStart,
+  clientDocumentScreens,
+  discoveredClientPresentation,
+  untrustedDestination,
+  trustedRegisteredDestination,
+  deregisteredClientCodes,
+  redirectAddressNotation,
+  documentFetchConditions,
+  documentPublishers,
   distinctEndpoints,
   storedDigests,
   discardableRecords,
@@ -1164,6 +1334,11 @@ export const decisions = [
   consentAllOrNothing,
   codeShownOnce,
   userInfoByHost,
+  claimsMatchResponses,
+  accountMismatchFailure,
+  verifiedWithValue,
+  unverifiedReturned,
+  claimValueBounds,
   bearerMethods,
   attackerModel,
   attackerBoundary,

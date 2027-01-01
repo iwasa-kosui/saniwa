@@ -174,6 +174,6 @@ switch (command) {
     process.exitCode = gen();
     break;
   default:
-    console.error("使い方: gen [--target quint | typescript | go | java | rust] | check");
+    console.error("使い方: gen [--target quint | typescript | go | java | rust | blood] | check");
     process.exitCode = 2;
 }

@@ -8,12 +8,14 @@ import { ClientName } from "../config.ts";
 import type { LoginThrottleSettings, RegisteredClient } from "../config.ts";
 import { composeOpenIdProvider } from "../demo.ts";
 import type { OpenIdProvider, User } from "../demo.ts";
+import { TransportSecurity } from "../domain/response-protection.ts";
 import { Password, Username } from "../host/accounts.ts";
 import type { Clock } from "../host/clock.ts";
 import { generateSigningKey } from "../host/keys.ts";
 import type { Random } from "../host/random.ts";
 import { createMemoryStore } from "../store/memory.ts";
 import { createMemoryThrottleStore } from "../store/throttle.ts";
+import { conformanceAttributes } from "./attributes.ts";
 import { conformanceIssuer, redirectUri } from "./settings.ts";
 
 export type ClientCredentials = { readonly id: ClientId; readonly secret: ClientSecret };
@@ -34,6 +36,7 @@ const loginThrottle: LoginThrottleSettings = {
   source: { attempts: 1_000, windowSeconds: 900 },
   username: { attempts: 1_000, windowSeconds: 3600 },
   registration: { attempts: 1_000, windowSeconds: 3600 },
+  authorization: { attempts: 1_000, windowSeconds: 600 },
 };
 
 export type ConformanceProvider = OpenIdProvider & { readonly credentials: Credentials };
@@ -49,7 +52,9 @@ const registrationOf = ({ id, secret }: ClientCredentials, authenticationOf: typ
 });
 
 export const createConformanceProvider = async ({ clock, random, reportError }: ConformanceDependencies): Promise<ConformanceProvider> => {
-  const user = { id: AccountId.from("conformance-user"), username: Username.from("conformance"), password: Password.from(base64url(random(16))) };
+  const user = {
+    id: AccountId.from("conformance-user"), username: Username.from("conformance"), password: Password.from(base64url(random(16))), attributes: conformanceAttributes,
+  };
   const issued = (id: string): ClientCredentials => ({ id: ClientId.from(id), secret: ClientSecret.from(base64url(random(32))) });
   const clients = { basic: issued("conformance-basic"), basic2: issued("conformance-basic2"), post: issued("conformance-post") };
   const provider = await composeOpenIdProvider(OpSettings.of({ pkce: PkceRequirement.PublicClients }), {
@@ -63,6 +68,7 @@ export const createConformanceProvider = async ({ clock, random, reportError }: 
     signingKey: await generateSigningKey(),
     openStore: createMemoryStore,
     openThrottleStore: createMemoryThrottleStore,
+    transportSecurity: TransportSecurity.NotSent,
     loginThrottle,
     clock,
     random,

@@ -104,7 +104,7 @@ export const conversionsOf = (m: Module, o: HarnessOptions): string => {
     "use crate::{Json, Table, Wire, hex, quoted, run, tagged};\nuse saniwa_session::runtime::{ConfigError, Int, Map, Set};\nuse saniwa_session::session::*;\n",
     ...types.map(conversion),
     `impl Externs for Table {\n${externs.join("\n")}}\n`,
-    "pub fn rules(table: Table) -> Result<Rules<Table>, ConfigError> {\n    let mut config = Config::model_checking();\n    if std::env::var(\"SANIWA_NO_AUTHENTICATION_CONTEXT\").is_ok() {\n        config.authentication_context = None;\n    }\n    if let Ok(seconds) = std::env::var(\"SANIWA_ID_TOKEN_LIFETIME\") {\n        config.id_token_lifetime = Duration::parse(seconds.parse().expect(\"秒数ではありません\")).expect(\"型の制約に反します\");\n    }\n    if let Ok(seconds) = std::env::var(\"SANIWA_REQUEST_LIFETIME\") {\n        config.request_lifetime = Duration::parse(seconds.parse().expect(\"秒数ではありません\")).expect(\"型の制約に反します\");\n    }\n    if let Ok(limit) = std::env::var(\"SANIWA_REQUEST_COOKIE_LIMIT\") {\n        config.request_cookie_limit = Int::new(limit.parse().expect(\"本数ではありません\"));\n    }\n    Rules::new(table, config)\n}\n",
+    "pub fn rules(table: Table) -> Result<Rules<Table>, ConfigError> {\n    let mut config = Config::model_checking();\n    if std::env::var(\"SANIWA_NO_AUTHENTICATION_CONTEXT\").is_ok() {\n        config.authentication_context = None;\n    }\n    if let Ok(seconds) = std::env::var(\"SANIWA_ID_TOKEN_LIFETIME\") {\n        config.id_token_lifetime = Duration::parse(seconds.parse().expect(\"秒数ではありません\")).expect(\"型の制約に反します\");\n    }\n    if let Ok(seconds) = std::env::var(\"SANIWA_REQUEST_LIFETIME\") {\n        config.request_lifetime = Duration::parse(seconds.parse().expect(\"秒数ではありません\")).expect(\"型の制約に反します\");\n    }\n    if let Ok(limit) = std::env::var(\"SANIWA_REQUEST_COOKIE_LIMIT\") {\n        config.request_cookie_limit = Int::new(limit.parse().expect(\"本数ではありません\"));\n    }\n    if std::env::var(\"SANIWA_CLIENT_ID_METADATA_DOCUMENTS\").is_ok_and(|setting| setting == \"Disabled\") {\n        config.client_id_metadata_documents = ClientIdMetadataDocuments::Disabled;\n    }\n    Rules::new(table, config)\n}\n",
     `pub fn dispatch(rules: &Rules<Table>, request: &Json) -> String {\n${lookup("parse", parses)}${lookup("const", consts)}${lookup("definition", definitions)}    let args = request.get("args").items();\n    match request.get("fn").text() {\n${calls.map((c) => `        ${c}\n`).join("")}        other => panic!("関数 {other} がありません"),\n    }\n}\n`,
   ].join("\n");
 };
@@ -163,6 +163,12 @@ const cargo = (args: readonly string[], cwd: string, target: string): string => 
   const r = cargoRun(args, cwd, target, true);
   if (r.status !== 0) throw new Error(`cargo ${args.join(" ")} が失敗しました:\n${r.stderr}${r.stdout}`);
   return r.stderr;
+};
+
+export const runLibraryTests = (crate: string): string => {
+  const r = cargoRun(["test", "--offline", "--lib"], crate, path.join(crate, "target"), true);
+  if (r.status !== 0) throw new Error(`cargo test が失敗しました:\n${r.stderr}${r.stdout}`);
+  return r.stdout;
 };
 
 export type Harness = {

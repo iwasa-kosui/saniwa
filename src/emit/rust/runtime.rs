@@ -107,6 +107,8 @@ pub enum Charset {
     Ascii,
     Base64Url,
     Unreserved,
+    Text,
+    MultilineText,
 }
 
 impl Charset {
@@ -115,15 +117,104 @@ impl Charset {
             Self::Ascii => "ascii",
             Self::Base64Url => "base64url",
             Self::Unreserved => "unreserved",
+            Self::Text => "text",
+            Self::MultilineText => "multilineText",
         }
     }
 
-    const fn allows(self, byte: u8) -> bool {
+    const fn allows(self, c: char) -> bool {
         match self {
-            Self::Ascii => matches!(byte, 0x20..=0x7e),
-            Self::Base64Url => byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'),
-            Self::Unreserved => byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~'),
+            Self::Ascii => matches!(c, ' '..='~'),
+            Self::Base64Url => c.is_ascii_alphanumeric() || matches!(c, '_' | '-'),
+            Self::Unreserved => c.is_ascii_alphanumeric() || matches!(c, '-' | '.' | '_' | '~'),
+            Self::Text => is_text(c),
+            Self::MultilineText => c == '\n' || is_text(c),
         }
+    }
+}
+
+const fn is_text(c: char) -> bool {
+    matches!(
+        c,
+        '\u{20}'..='\u{7e}'
+            | '\u{a0}'..='\u{2027}'
+            | '\u{202f}'..='\u{2065}'
+            | '\u{206a}'..='\u{d7ff}'
+            | '\u{e000}'..='\u{fdcf}'
+            | '\u{fdf0}'..='\u{fffd}'
+    ) || c as u32 >= 0x10000 && c as u32 & 0xffff <= 0xfffd
+}
+
+const fn is_blank(c: char) -> bool {
+    matches!(
+        c,
+        '\t'..='\r'
+            | ' '
+            | '\u{85}'
+            | '\u{a0}'
+            | '\u{1680}'
+            | '\u{2000}'..='\u{200a}'
+            | '\u{2028}'
+            | '\u{2029}'
+            | '\u{202f}'
+            | '\u{205f}'
+            | '\u{3000}'
+    )
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Format {
+    Birthdate,
+    E164,
+}
+
+impl Format {
+    const fn name(self) -> &'static str {
+        match self {
+            Self::Birthdate => "birthdate",
+            Self::E164 => "e164",
+        }
+    }
+
+    fn accepts(self, text: &str) -> bool {
+        match self {
+            Self::Birthdate => is_birthdate(text.as_bytes()),
+            Self::E164 => is_e164(text.as_bytes()),
+        }
+    }
+}
+
+fn number_of(digits: &[u8]) -> Option<u64> {
+    digits.iter().try_fold(0, |number, digit| digit.is_ascii_digit().then(|| number * 10 + u64::from(digit - b'0')))
+}
+
+const fn days_in(year: u64, month: u64) -> u64 {
+    match month {
+        2 if year % 4 == 0 && (year % 100 != 0 || year % 400 == 0) => 29,
+        2 => 28,
+        4 | 6 | 9 | 11 => 30,
+        _ => 31,
+    }
+}
+
+fn is_birthdate(text: &[u8]) -> bool {
+    if text.len() == 4 {
+        return number_of(text).is_some_and(|year| year >= 1);
+    }
+    if text.len() != 10 || text[4] != b'-' || text[7] != b'-' {
+        return false;
+    }
+    let (Some(year), Some(month), Some(day)) = (number_of(&text[..4]), number_of(&text[5..7]), number_of(&text[8..]))
+    else {
+        return false;
+    };
+    (1..=12).contains(&month) && (1..=days_in(year, month)).contains(&day)
+}
+
+fn is_e164(text: &[u8]) -> bool {
+    match text {
+        [b'+', b'1'..=b'9', rest @ ..] => (1..=14).contains(&rest.len()) && number_of(rest).is_some(),
+        _ => false,
     }
 }
 
@@ -173,16 +264,58 @@ pub fn check_string(
     min_length: Option<usize>,
     max_length: Option<usize>,
 ) -> Result<String, ParseError> {
-    if !text.bytes().all(|byte| charset.allows(byte)) {
+    if !text.chars().all(|c| charset.allows(c)) {
         return Err(ParseError::new(type_name, format!("文字集合 {} に含まれない文字があります", charset.name())));
     }
-    if let Some(min) = min_length.filter(|min| text.len() < *min) {
-        return Err(ParseError::new(type_name, format!("長さが下限 {min} 未満です")));
-    }
-    if let Some(max) = max_length.filter(|max| text.len() > *max) {
-        return Err(ParseError::new(type_name, format!("長さが上限 {max} を超えています")));
+    check_length(type_name, &text, min_length, max_length)?;
+    Ok(text)
+}
+
+pub fn check_non_blank_string(
+    type_name: &'static str,
+    text: String,
+    charset: Charset,
+    min_length: Option<usize>,
+    max_length: Option<usize>,
+) -> Result<String, ParseError> {
+    let text = check_string(type_name, text, charset, min_length, max_length)?;
+    if text.chars().all(is_blank) {
+        return Err(ParseError::new(type_name, "空か、空白だけの文字列です"));
     }
     Ok(text)
+}
+
+pub fn check_formatted_string(
+    type_name: &'static str,
+    text: String,
+    charset: Charset,
+    min_length: Option<usize>,
+    max_length: Option<usize>,
+    not_blank: bool,
+    format: Format,
+) -> Result<String, ParseError> {
+    let checker = if not_blank { check_non_blank_string } else { check_string };
+    let text = checker(type_name, text, charset, min_length, max_length)?;
+    if !format.accepts(&text) {
+        return Err(ParseError::new(type_name, format!("書式 {} に合いません", format.name())));
+    }
+    Ok(text)
+}
+
+fn check_length(
+    type_name: &'static str,
+    text: &str,
+    min_length: Option<usize>,
+    max_length: Option<usize>,
+) -> Result<(), ParseError> {
+    let length = text.chars().count();
+    if let Some(min) = min_length.filter(|min| length < *min) {
+        return Err(ParseError::new(type_name, format!("長さが下限 {min} 未満です")));
+    }
+    if let Some(max) = max_length.filter(|max| length > *max) {
+        return Err(ParseError::new(type_name, format!("長さが上限 {max} を超えています")));
+    }
+    Ok(())
 }
 
 /// スキームを持つ URI の構文に合うか検査する。`schemes` が無ければ、どのスキームも許す

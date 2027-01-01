@@ -1,12 +1,15 @@
-import { equals, none, some } from "../../../generated/typescript/runtime.ts";
-import type { Fields, Option, ValueMap, ValueSet } from "../../../generated/typescript/runtime.ts";
+import { equals, int, none, ok, some } from "../../../generated/typescript/runtime.ts";
+import type { Fields, Option, Result, ValueMap, ValueSet } from "../../../generated/typescript/runtime.ts";
 import {
   CancelActionInput, CompleteActionInput, ConsentActionInput, LoginActionInput, RegisterActionInput, SelectAccountActionInput, StartRequestActionInput,
 } from "../../../generated/typescript/session.ts";
 import type {
-  AccountId, AuthorizationCode, AuthorizationResponse, BrowserId, BrowserSecret, ClientId, RequestBindingId, RequestCookie, RequestId, SessionState, SignInResponse,
+  AccountId, AuthorizationCode, AuthorizationResponse, BrowserId, BrowserSecret, ClientId, ClientPresentation, RequestBindingId, RequestCookie, RequestId, SessionState,
+  SignInResponse,
 } from "../../../generated/typescript/session.ts";
 import type { Rules } from "../config.ts";
+import { RequestCapacity } from "../domain/authorization-limits.ts";
+import type { CapacityReached } from "../domain/authorization-limits.ts";
 import { Account, AccountDirectory } from "../host/accounts.ts";
 import type { PasswordHash, Username } from "../host/accounts.ts";
 import type { Issuance } from "../host/random.ts";
@@ -17,7 +20,7 @@ import type { BrowserAction } from "./state.ts";
 
 export type AuthorizationQuery = Omit<Fields<StartRequestActionInput>, "rid" | "browser" | "requestCookies" | "authorizationCode" | "requestSecret">;
 export type SentRequestCookies = ValueMap<RequestId, Option<RequestBindingId>>;
-export type Continuation = { readonly client: ClientId; readonly account: Option<AccountId> };
+export type Continuation = { readonly client: ClientId; readonly discovered: Option<ClientPresentation>; readonly account: AccountId };
 export type BrowserPage =
   | Exclude<AuthorizationResponse, { readonly kind: "Complete" }>
   | { readonly kind: "ConfirmContinuation"; readonly value: Continuation };
@@ -47,20 +50,18 @@ const attempted = <R>(state: ProviderState, browser: BrowserId, outcome: Outcome
   }
 };
 
-export const createBrowserOperations = (rules: Rules, store: Store<ProviderState>, issue: Issuance) => {
-  const continuationOf = (state: ProviderState, action: BrowserAction): Option<Continuation> => {
-    const { request, context } = ProviderState.inquiry(state, action);
-    return mapOption(request, ({ client, state: progress }) => {
-      const selected = progress.kind === "Pending" ? progress.value.selected : none<AccountId>();
-      return { client, account: selected.kind === "Some" ? selected : rules.soleCandidate(context.session.keys()) };
-    });
+export const createBrowserOperations = (rules: Rules, store: Store<ProviderState>, issue: Issuance, capacity: RequestCapacity) => {
+  const continuationOf = (state: ProviderState, action: BrowserAction): Omit<Continuation, "discovered"> => {
+    const { request, context, now } = ProviderState.inquiry(state, action);
+    if (request.kind === "None" || request.value.state.kind !== "Pending") throw new Error("続行する認可リクエストがありません");
+    const decision = rules.nextOperation(request.value, request.value.state.value, context, now);
+    if (decision.kind !== "Ready") throw new Error("続行するアカウントがありません");
+    return { client: request.value.client, account: decision.value };
   };
 
   const shown = ({ state, value: page }: Step<ProviderState, AuthorizationResponse>, action: BrowserAction): Step<ProviderState, BrowserPage> => {
     if (page.kind !== "Complete") return { state, value: page };
-    const continuation = continuationOf(state, action);
-    if (continuation.kind === "None") throw new Error("続行する認可リクエストがありません");
-    return { state, value: { kind: "ConfirmContinuation", value: continuation.value } };
+    return { state, value: { kind: "ConfirmContinuation", value: { ...continuationOf(state, action), discovered: page.value.discovered } } };
   };
 
   const currentIn = (state: ProviderState, action: BrowserAction): Step<ProviderState, BrowserPage> =>
@@ -94,28 +95,32 @@ export const createBrowserOperations = (rules: Rules, store: Store<ProviderState
   };
 
   return {
-    start: (browser: BrowserId, requestCookies: SentRequestCookies, query: AuthorizationQuery): Started => {
+    start: (browser: BrowserId, requestCookies: SentRequestCookies, query: AuthorizationQuery): Result<Started, CapacityReached> => {
       const rid = issue.requestId();
       const requestSecret = issue.requestSecret();
       const authorizationCode = issue.authorizationCode();
       const action = { rid, actor: browser, presented: some(rules.requestBindingOf(requestSecret)) };
-      return store.transact((state) => {
+      return store.transact((state): Step<ProviderState, Result<Started, CapacityReached>> => {
+        const admitted = RequestCapacity.admit(capacity, int(state.session.requests.size));
+        if (admitted.kind === "Err") return { state, value: admitted };
         const input = StartRequestActionInput.of({ ...query, rid, browser, requestCookies, authorizationCode, requestSecret });
         const started = attempted(state, browser, rules.startRequestAction(state.session, input));
         const { page, requestCookie, removedCookies } = started.value;
         const next = settled({ ...started, value: page }, action, authorizationCode);
-        return { state: next.state, value: { rid, page: next.value, requestCookie, removedCookies } };
+        return { state: next.state, value: ok({ rid, page: next.value, requestCookie, removedCookies }) };
       });
     },
     current: (action: BrowserAction): Operated => ({
       page: store.read((state) => currentIn(state, action).value),
       loginCookie: none(),
     }),
-    complete: (action: BrowserAction, displayed: Option<AccountId>): Operated => {
+    complete: (action: BrowserAction, confirmed: Option<AccountId>): Operated => {
       const authorizationCode = issue.authorizationCode();
       const page = store.transact((state) => {
-        const target = orElse(mapOption(continuationOf(state, action), ({ account }) => account), () => none<AccountId>());
-        return equals(target, displayed) ? completed(state, action, authorizationCode) : currentIn(state, action);
+        const current = currentIn(state, action);
+        return current.value.kind === "ConfirmContinuation" && !equals(some(current.value.value.account), confirmed)
+          ? current
+          : completed(state, action, authorizationCode);
       });
       return { page, loginCookie: none() };
     },

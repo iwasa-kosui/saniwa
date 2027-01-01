@@ -58,7 +58,7 @@ describe("参照の評価器の認証の水準", () => {
 
 describe("TypeScript の生成物の認証の水準", () => {
   const codeAuthenticatedAt = (authTime: number) => session.Code.of({
-    account: session.AccountId.from("a1"), client: session.ClientId.from("c1"), redirectUri: session.RedirectUri.from("https://client.example/callback"),
+    account: session.AccountId.from("a1"), client: session.ClientId.from("c1"), source: session.RegistrationSource.Preregistered, redirectUri: session.RedirectUri.from("https://client.example/callback"),
     codeChallenge: none(), nonce: none(), scopes: ValueSet.of(session.Scope.Openid), authTime: int(authTime), expiresAt: int(100), state: session.CodeState.Issued,
   });
   const rulesWith = (authenticationContext: session.Config["authenticationContext"]) =>
@@ -113,7 +113,7 @@ describe("検査範囲 authenticationContext の手順の実行", () => {
     let state: Value = record({
       accounts: set("a1"),
       sessions: map(["b1", map(["a1", 0])]),
-      consents: set(record({ account: "a1", client: "c1", scope: tag("Openid") })),
+      consents: set(record({ account: "a1", client: "c1", source: tag("Preregistered"), scope: tag("Openid") })),
       requests: map(),
       codes: map(),
       tokens: map(),
@@ -133,7 +133,7 @@ describe("検査範囲 authenticationContext の手順の実行", () => {
     apply("startRequestAction", {
       rid: "q1", browser: "b1", requestCookies: map(), client: "c1", uri, raw: loginRequired ? "login" : "", maxAge: noneValue, hint: noneValue, nonce: noneValue,
       clientState: noneValue, challengeMethod: "S256", responseType: "code", scope: "openid", requestObject: tag("Absent"), malformed: false,
-      challenge: someValue(challenge), authorizationCode, requestSecret,
+      challenge: someValue(challenge), authorizationCode, requestSecret, document: noneValue,
     });
     if (loginRequired) {
       apply("loginAction", { rid: "q1", actor: "b1", presented, account: "a1", browserSecret });

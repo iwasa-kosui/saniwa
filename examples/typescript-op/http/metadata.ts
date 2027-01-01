@@ -24,6 +24,7 @@ export const createDiscovery = (metadata: ProviderMetadata) => async (): Promise
     request_parameter_supported: metadata.requestParameterSupported,
     request_uri_parameter_supported: metadata.requestUriParameterSupported,
     authorization_response_iss_parameter_supported: metadata.authorizationResponseIssParameterSupported,
+    client_id_metadata_document_supported: metadata.clientIdMetadataDocumentSupported,
   });
 
 export const createJwks = (key: PublicJwk) => async (): Promise<Response> => jsonResponse(successStatus, { keys: [key] });

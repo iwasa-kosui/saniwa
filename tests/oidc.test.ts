@@ -5,6 +5,7 @@ import { sessionModule } from "../models/session/index.ts";
 import { evaluateFn, key, referenceExterns } from "../src/eval/eval.ts";
 import type { Value } from "../src/eval/eval.ts";
 import { fuzzyScopeParams, scopeSubsets } from "./support/oauth-scope-cases.ts";
+import { fullAttributes } from "./support/user-info-cases.ts";
 
 const record = (fields: Readonly<Record<string, Value>>): Value => ({ kind: "record", fields });
 const tag = (name: string, payload?: Value): Value => (payload === undefined ? { kind: "variant", tag: name } : { kind: "variant", tag: name, payload });
@@ -78,7 +79,7 @@ describe("認可リクエストのパラメーターの検証", () => {
     record({
       browser: "b1", client: "c1", redirectUri: "https://client.example/callback", prompt: "", maxAge: none, idTokenHint: none,
       codeChallenge: some("E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"), challengeMethod: "S256", nonce: none, clientState: none,
-      responseType: "code", scope: "openid", requestObject: tag("Absent"), malformed: false, ...changed,
+      responseType: "code", scope: "openid", requestObject: tag("Absent"), malformed: false, document: none, ...changed,
     });
   const errorOf = (changed: Readonly<Record<string, Value>>): string => key(run("parameterError", params(changed)));
   const expected = (name: string): string => key(some(tag(name)));
@@ -201,11 +202,13 @@ describe("アクセストークンと UserInfo の規則", () => {
       account: "a1", client: "c1", code: "k1", state: tag("Active"), scopes: { kind: "set", items: [tag("Openid"), tag("Email")] }, expiresAt: 100,
       idToken: record({ issuer: "https://op.example", subject: "a1", audience: "c1", issuedAt: 0, expiresAt: 100, authTime: 0, nonce: none, acr: none }), ...changed,
     });
-  const invalid = key(tag("Err", tag("InvalidToken")));
+  const invalid = key(tag("Err", tag("Rejected", tag("InvalidToken"))));
 
   it("期限の直前まで使え、期限からは使えない", () => {
-    expect(key(run("userInfo", some(token()), 99))).toContain("email_verified");
-    for (const [found, now] of [[some(token()), 100], [some(token({ state: tag("Revoked") })), 0], [none, 0]] as const) expect(key(run("userInfo", found, now))).toBe(invalid);
+    expect(key(run("userInfo", some(token()), 99, some(fullAttributes())))).toContain("email_verified");
+    for (const [found, now] of [[some(token()), 100], [some(token({ state: tag("Revoked") })), 0], [none, 0]] as const) {
+      expect(key(run("userInfo", found, now, some(fullAttributes())))).toBe(invalid);
+    }
   });
 
   it("scope ごとに、OpenID Connect Core 5.4 のクレームだけを返す", () => {

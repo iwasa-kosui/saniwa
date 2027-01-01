@@ -43,6 +43,7 @@ import {
   steps,
   stricter,
   notApplied,
+  numberedAnchors,
   unaddressed,
 } from "../src/dsl/core.ts";
 import type { FnSpec } from "../src/dsl/core.ts";
@@ -102,7 +103,11 @@ describe("強さの語と強制の度合い", () => {
   });
 
   it("OP が主体か主体が明示されていない必須の要求だけが、未対応の検査の対象になる", () => {
-    const op = (keyword: (typeof keywords)[number], subject: "OP" | "RP" | "明示なし" | "利用者") => ({ ...testRequirement.def, keyword, subject });
+    const op = (keyword: (typeof keywords)[number], subject: "OP" | "RP" | "明示なし" | "利用者") => ({
+      ...testRequirement.def,
+      statement: { ...testRequirement.def.statement, level: keyword },
+      applicability: { ...testRequirement.def.applicability, subject },
+    });
     const needs = (r: ReturnType<typeof op>) => Requirement.needsAddressing([r], r);
     expect(needs(op("MUST NOT", "OP"))).toBe(true);
     expect(needs(op("SHALL", "OP"))).toBe(true);
@@ -137,20 +142,20 @@ const docSpec = {
   title: "試験用の文書",
   version: "試験",
   url: "https://example.test/doc",
-  keywordNotice: { section: "1", url: "https://example.test/doc#notation", quote: "試験用の宣言", quoteVerified: true },
+  sections: numberedAnchors,
+  keywordNotice: { section: "1", quote: "試験用の宣言", verified: true },
 } as const;
 
 const reqSpec = {
   id: "test-doc/sample/requirement",
   title: "試験用の要求",
-  document: defineDocument(docSpec),
-  section: "2",
-  url: "https://example.test/doc#requirement",
-  keyword: "MUST",
-  quote: "試験用の引用",
-  quoteVerified: true,
-  subject: "RP",
-  condition: "なし",
+  source: defineDocument(docSpec).section("2"),
+  statement: {
+    level: "MUST",
+    quote: "試験用の引用 MUST",
+    verified: true,
+  },
+  applicability: { subject: "RP", condition: "なし" },
 } as const;
 
 describe("静的検査: 出典の無い制約と理由の無い扱い", () => {
@@ -287,7 +292,12 @@ describe("静的検査: 補助関数に隠した判断", () => {
 });
 
 describe("静的検査: 未対応の必須の要求", () => {
-  const opMust = defineRequirement({ ...reqSpec, id: "test-doc/op/must", keyword: "MUST NOT", subject: "OP" });
+  const opMust = defineRequirement({
+    ...reqSpec,
+    id: "test-doc/op/must",
+    statement: { ...reqSpec.statement, level: "MUST NOT", quote: "試験用の引用 MUST NOT" },
+    applicability: { ...reqSpec.applicability, subject: "OP" },
+  });
   const opConstraint = { id: "test/op-constraint", title: "OP の制約", basis: [applies(opMust)] } as const;
   const opInvariant = invariant("opInv", { id: "test/op-invariant", title: "OP の不変条件", basis: [applies(opMust)] }, x.ge(int(0)));
   const withOp = (extra: Partial<Parameters<typeof defineModule>[0]>): Module =>
@@ -359,30 +369,30 @@ describe("セッションのモデルの要求", () => {
   const find = (id: string) => sessionModule.requirements.find((r) => r.id === id);
 
   it("強さと主体は取得したデータの値になっている", () => {
-    expect(find("oidc-core/prompt-none/no-ui")?.keyword).toBe("MUST NOT");
-    expect(find("rfc6749/redirect-error/no-automatic-redirect")?.keyword).toBe("MUST NOT");
-    expect(find("rfc6749/redirect-endpoint/no-fragment")?.keyword).toBe("MUST NOT");
-    expect(find("rfc6749/error-response/error-code")?.keyword).toBe("REQUIRED");
-    expect(find("oidc-core/error-code/account-selection-required")?.keyword).toBe("REQUIRED");
-    expect(find("oidc-core/error-code/account-selection-required")?.subject).toBe("利用者");
-    expect(find("oidc-core/prompt/unknown-value")?.keyword).toBe("MAY");
-    expect(find("oidc-prompt-create/prompt-create/no-combination")?.keyword).toBe("RECOMMENDED");
-    expect(find("rfc6749/redirect-error/inform-owner")?.keyword).toBe("SHOULD");
+    expect(find("oidc-core/prompt-none/no-ui")?.statement.level).toBe("MUST NOT");
+    expect(find("rfc6749/redirect-error/no-automatic-redirect")?.statement.level).toBe("MUST NOT");
+    expect(find("rfc6749/redirect-endpoint/no-fragment")?.statement.level).toBe("MUST NOT");
+    expect(find("rfc6749/error-response/error-code")?.statement.level).toBe("REQUIRED");
+    expect(find("oidc-core/error-code/account-selection-required")?.statement.level).toBe("REQUIRED");
+    expect(find("oidc-core/error-code/account-selection-required")?.applicability.subject).toBe("利用者");
+    expect(find("oidc-core/prompt/unknown-value")?.statement.level).toBe("MAY");
+    expect(find("oidc-prompt-create/prompt-create/no-combination")?.statement.level).toBe("RECOMMENDED");
+    expect(find("rfc6749/redirect-error/inform-owner")?.statement.level).toBe("SHOULD");
   });
 
   it("1つの文に混ざっていた強さの異なる要求が分かれている", () => {
-    expect(find("oidc-core/prompt-login/ask")?.keyword).toBe("SHOULD");
-    expect(find("oidc-core/prompt-login/error-if-cannot")?.keyword).toBe("MUST");
-    expect(find("oidc-core/auth-request/sub-positive-only")?.keyword).toBe("MUST");
-    expect(find("oidc-core/auth-request/sub-other-user")?.keyword).toBe("MUST NOT");
-    expect(find("rfc7636/code-challenge/bind-to-code")?.keyword).toBe("MUST");
-    expect(find("rfc7636/code-challenge/no-expose")?.keyword).toBe("MUST NOT");
+    expect(find("oidc-core/prompt-login/ask")?.statement.level).toBe("SHOULD");
+    expect(find("oidc-core/prompt-login/error-if-cannot")?.statement.level).toBe("MUST");
+    expect(find("oidc-core/auth-request/sub-positive-only")?.statement.level).toBe("MUST");
+    expect(find("oidc-core/auth-request/sub-other-user")?.statement.level).toBe("MUST NOT");
+    expect(find("rfc7636/code-challenge/bind-to-code")?.statement.level).toBe("MUST");
+    expect(find("rfc7636/code-challenge/no-expose")?.statement.level).toBe("MUST NOT");
   });
 
   it("引用は原文を取得して照合したものだけで、RFC 8252 と Dynamic Client Registration の要求を含む", () => {
-    expect(sessionModule.requirements.every((r) => r.quoteVerified)).toBe(true);
-    expect(sessionModule.requirements.filter((r) => r.document === "rfc8252")).toHaveLength(17);
-    expect(sessionModule.requirements.filter((r) => r.document === "oidc-dcr")).toHaveLength(9);
+    expect(sessionModule.requirements.every((r) => r.statement.verified)).toBe(true);
+    expect(sessionModule.requirements.filter((r) => r.source.document === "rfc8252")).toHaveLength(17);
+    expect(sessionModule.requirements.filter((r) => r.source.document === "oidc-dcr")).toHaveLength(9);
     expect(sessionModule.requirements.filter((r) => r.id === "rfc9700/redirect-uri/no-http")).toHaveLength(1);
     expect(sessionModule.documents.map((d) => d.id).sort()).toEqual([
       "oauth-cimd",
@@ -409,7 +419,7 @@ describe("セッションのモデルの要求", () => {
 
   it("強さの語の解釈の宣言を持つ文書は、すべて照合済みで、宣言の無い文書は宣言なしと記録する", () => {
     const declared = sessionModule.documents.flatMap((d) => (d.keywordNotice.kind === "declared" ? [d] : []));
-    expect(declared.filter((d) => d.keywordNotice.kind === "declared" && !d.keywordNotice.quoteVerified)).toEqual([]);
+    expect(declared.filter((d) => d.keywordNotice.kind === "declared" && !d.keywordNotice.verified)).toEqual([]);
     expect(sessionModule.documents.filter((d) => d.keywordNotice.kind === "none").map((d) => d.id)).toEqual(["rfc3986", "owasp-asvs"]);
   });
 

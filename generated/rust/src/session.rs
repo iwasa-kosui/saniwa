@@ -255,6 +255,9 @@ pub enum RedirectError {
 pub enum NoRedirectReason {
     UnknownClient,
     MismatchedRedirectUri,
+    ClientDocumentUnavailable,
+    ClientDocumentRejected,
+    UntrustedDestination,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -318,10 +321,17 @@ pub enum RequestState {
     Failed(Failure),
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum RegistrationSource {
+    Preregistered,
+    Document,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Consent {
     pub account: AccountId,
     pub client: ClientId,
+    pub source: RegistrationSource,
     pub scope: Scope,
 }
 
@@ -329,6 +339,7 @@ pub struct Consent {
 pub struct AuthRequest {
     pub binding: RequestBindingId,
     pub client: ClientId,
+    pub source: RegistrationSource,
     pub redirect_uri: RedirectUri,
     pub scopes: Set<Scope>,
     pub prompts: Set<Prompt>,
@@ -357,12 +368,14 @@ pub struct StartParams {
     pub scope: ScopeParam,
     pub request_object: RequestObjectUse,
     pub malformed: bool,
+    pub document: Option<DocumentResponse>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Code {
     pub account: AccountId,
     pub client: ClientId,
+    pub source: RegistrationSource,
     pub redirect_uri: RedirectUri,
     pub code_challenge: Option<CodeChallenge>,
     pub nonce: Option<Nonce>,
@@ -645,6 +658,8 @@ pub enum BodySecret {
     NoSecret,
     UnreadableSecret,
     ReadableSecret(ClientSecret),
+    UnsupportedCredentials,
+    CombinedCredentials,
 }
 
 /// 秘密を含むので、順序とハッシュを持たない
@@ -954,6 +969,7 @@ pub struct ProviderMetadata {
     pub request_parameter_supported: bool,
     pub request_uri_parameter_supported: bool,
     pub authorization_response_iss_parameter_supported: bool,
+    pub client_id_metadata_document_supported: bool,
     pub acr_values_supported: Option<Set<AcrValue>>,
 }
 
@@ -1051,6 +1067,9 @@ impl ClaimName {
 pub enum PageReason {
     UnknownClient,
     MismatchedRedirectUri,
+    ClientDocumentUnavailable,
+    ClientDocumentRejected,
+    UntrustedDestination,
     AlreadyCompleted,
     UnknownRequest,
 }
@@ -1080,15 +1099,21 @@ pub enum Screen {
 pub struct InteractionPage {
     pub status: Int,
     pub client: ClientId,
+    pub discovered: Option<ClientPresentation>,
     pub screen: Screen,
     pub refusal: Option<Refusal>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct CompletionPage {
+    pub discovered: Option<ClientPresentation>,
 }
 
 /// 秘密を含むので、順序とハッシュを持たない
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AuthorizationResponse {
     Interact(InteractionPage),
-    Complete,
+    Complete(CompletionPage),
     Redirect(AuthorizationRedirect),
     ShowError(ErrorPage),
 }
@@ -1154,11 +1179,208 @@ pub struct BearerParams {
     pub token: PresentedToken,
 }
 
+/// session/claim-value/display-text: 表示用のクレームの値は1文字以上256文字以下の ASCII の文字列である
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct DisplayText(String);
+
+impl DisplayText {
+    pub fn parse(text: impl Into<String>) -> Result<Self, ParseError> {
+        check_string("DisplayText", text.into(), Charset::Ascii, Some(1), Some(256)).map(Self)
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+/// session/claim-value/email-address: メールアドレスは1文字以上254文字以下の ASCII の文字列である
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct EmailAddress(String);
+
+impl EmailAddress {
+    pub fn parse(text: impl Into<String>) -> Result<Self, ParseError> {
+        check_string("EmailAddress", text.into(), Charset::Ascii, Some(1), Some(254)).map(Self)
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+/// session/claim-value/phone-number: 電話番号は1文字以上32文字以下の ASCII の文字列である
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct PhoneNumber(String);
+
+impl PhoneNumber {
+    pub fn parse(text: impl Into<String>) -> Result<Self, ParseError> {
+        check_string("PhoneNumber", text.into(), Charset::Ascii, Some(1), Some(32)).map(Self)
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+/// session/claim-value/birthdate: 生年月日は1文字以上10文字以下の ASCII の文字列である
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Birthdate(String);
+
+impl Birthdate {
+    pub fn parse(text: impl Into<String>) -> Result<Self, ParseError> {
+        check_string("Birthdate", text.into(), Charset::Ascii, Some(1), Some(10)).map(Self)
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+/// session/claim-value/time-zone: タイムゾーンは1文字以上64文字以下の ASCII の文字列である
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct TimeZoneName(String);
+
+impl TimeZoneName {
+    pub fn parse(text: impl Into<String>) -> Result<Self, ParseError> {
+        check_string("TimeZoneName", text.into(), Charset::Ascii, Some(1), Some(64)).map(Self)
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+/// session/claim-value/language-tag: 言語は1文字以上64文字以下の ASCII の文字列である
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct LanguageTag(String);
+
+impl LanguageTag {
+    pub fn parse(text: impl Into<String>) -> Result<Self, ParseError> {
+        check_string("LanguageTag", text.into(), Charset::Ascii, Some(1), Some(64)).map(Self)
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+/// session/claim-value/address-text: 住所の文字列は1文字以上1024文字以下の ASCII の文字列である
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct AddressText(String);
+
+impl AddressText {
+    pub fn parse(text: impl Into<String>) -> Result<Self, ParseError> {
+        check_string("AddressText", text.into(), Charset::Ascii, Some(1), Some(1_024)).map(Self)
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+/// session/claim-value/address-member-name: 住所のメンバーの名前は1文字以上64文字以下の ASCII の文字列である
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct AddressMember(String);
+
+impl AddressMember {
+    pub fn parse(text: impl Into<String>) -> Result<Self, ParseError> {
+        check_string("AddressMember", text.into(), Charset::Ascii, Some(1), Some(64)).map(Self)
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+/// session/claim-value/web-uri: profile、picture、website のクレームの値は、スキームが http か https の絶対 URI である
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct WebUri(String);
+
+impl WebUri {
+    pub fn parse(text: impl Into<String>) -> Result<Self, ParseError> {
+        check_uri("WebUri", text.into(), Some(&["http", "https"])).map(Self)
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum ClaimValue {
+    Text(DisplayText),
+    Email(EmailAddress),
+    Phone(PhoneNumber),
+    Date(Birthdate),
+    Zone(TimeZoneName),
+    Language(LanguageTag),
+    Link(WebUri),
+    Verified(bool),
+    Timestamp(Int),
+    Address(Map<AddressMember, AddressText>),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct AccountEmail {
+    pub address: EmailAddress,
+    pub verified: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct AccountPhone {
+    pub number: PhoneNumber,
+    pub verified: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct PostalAddress {
+    pub formatted: Option<AddressText>,
+    pub street_address: Option<AddressText>,
+    pub locality: Option<AddressText>,
+    pub region: Option<AddressText>,
+    pub postal_code: Option<AddressText>,
+    pub country: Option<AddressText>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct AccountClaims {
+    pub account: AccountId,
+    pub name: Option<DisplayText>,
+    pub given_name: Option<DisplayText>,
+    pub family_name: Option<DisplayText>,
+    pub middle_name: Option<DisplayText>,
+    pub nickname: Option<DisplayText>,
+    pub preferred_username: Option<DisplayText>,
+    pub profile: Option<WebUri>,
+    pub picture: Option<WebUri>,
+    pub website: Option<WebUri>,
+    pub gender: Option<DisplayText>,
+    pub birthdate: Option<Birthdate>,
+    pub zoneinfo: Option<TimeZoneName>,
+    pub locale: Option<LanguageTag>,
+    pub updated_at: Option<Int>,
+    pub email: Option<AccountEmail>,
+    pub phone: Option<AccountPhone>,
+    pub address: Option<PostalAddress>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct UserInfo {
     pub status: Int,
     pub subject: AccountId,
-    pub claims: Set<ClaimName>,
+    pub claims: Map<ClaimName, ClaimValue>,
+    pub cache_control: HeaderValue,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum UserInfoError {
+    Rejected(BearerError),
+    AccountMismatch,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct UserInfoErrorResponse {
+    pub status: Int,
+    pub challenge: Option<HeaderValue>,
     pub cache_control: HeaderValue,
 }
 
@@ -1304,7 +1526,24 @@ pub enum DocumentFailure {
     NoSupportedMethod,
     NoSupportedGrantType,
     NoSupportedResponseType,
+    AmbiguousRedirectAddress,
     RegistrationRejected(Set<RegistrationRule>),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum ClientIdMetadataDocuments {
+    Disabled,
+    Enabled,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct ClientPresentation {
+    pub host: UriHost,
+    pub port: Option<UriPort>,
+    pub redirect_host: UriHost,
+    pub redirect_port: Option<UriPort>,
+    pub redirect_scheme: UriScheme,
+    pub may_reach_local_app: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -1338,6 +1577,7 @@ pub struct StartRequestActionInput {
     pub scope: ScopeParam,
     pub request_object: RequestObjectUse,
     pub malformed: bool,
+    pub document: Option<DocumentResponse>,
     pub authorization_code: AuthorizationCode,
     pub request_secret: RequestSecret,
 }
@@ -1716,6 +1956,20 @@ pub static PHONE_CLAIMS: LazyLock<Set<ClaimName>> = LazyLock::new(|| {
 #[doc(alias = "subjectClaims")]
 pub static SUBJECT_CLAIMS: LazyLock<Set<ClaimName>> = LazyLock::new(|| Set::from([literal(ClaimName::parse("sub"))]));
 
+/// session/user-info/id-token-claims: ID Token に含めるクレームの名前を、メタデータで公開する
+#[doc(alias = "idTokenClaimNames")]
+pub static ID_TOKEN_CLAIM_NAMES: LazyLock<Set<ClaimName>> = LazyLock::new(|| {
+    Set::from([
+        literal(ClaimName::parse("iss")),
+        literal(ClaimName::parse("sub")),
+        literal(ClaimName::parse("aud")),
+        literal(ClaimName::parse("exp")),
+        literal(ClaimName::parse("iat")),
+        literal(ClaimName::parse("auth_time")),
+        literal(ClaimName::parse("nonce")),
+    ])
+});
+
 /// session/http/redirect-status: 認可応答のリダイレクトには HTTP 303 を使う
 #[doc(alias = "redirectStatus")]
 pub static REDIRECT_STATUS: LazyLock<Int> = LazyLock::new(|| Int::new(303));
@@ -1731,6 +1985,10 @@ pub static BAD_REQUEST_STATUS: LazyLock<Int> = LazyLock::new(|| Int::new(400));
 /// session/http/unauthorized-status: クライアントの認証の失敗には HTTP 401 を使う
 #[doc(alias = "unauthorizedStatus")]
 pub static UNAUTHORIZED_STATUS: LazyLock<Int> = LazyLock::new(|| Int::new(401));
+
+/// session/http/server-error-status: 組み込む側の不具合で応答を作れない UserInfo のリクエストには HTTP 500 を使う
+#[doc(alias = "serverErrorStatus")]
+pub static SERVER_ERROR_STATUS: LazyLock<Int> = LazyLock::new(|| Int::new(500));
 
 /// session/http/client-challenge: 401 の応答に、Basic の WWW-Authenticate を付ける
 #[doc(alias = "clientChallenge")]
@@ -1856,6 +2114,8 @@ pub struct Config {
     pub registered_clients: Map<ClientId, ClientRegistration>,
     /// session/config/endpoints-value: エンドポイントの URL を、配備ごとに決める
     pub endpoints: Endpoints,
+    /// session/config/client-id-metadata-documents: クライアントのメタデータ文書による登録を使うかを、配備ごとに決める
+    pub client_id_metadata_documents: ClientIdMetadataDocuments,
 }
 
 impl Config {
@@ -1920,6 +2180,7 @@ impl Config {
                 user_info: literal(ServerUri::parse("https://op.example/userinfo")),
                 jwks: literal(ServerUri::parse("https://op.example/jwks")),
             },
+            client_id_metadata_documents: ClientIdMetadataDocuments::Enabled,
         }
     }
 }
@@ -1970,17 +2231,6 @@ impl<E: Externs> Rules<E> {
     #[doc(alias = "s256Challenge")]
     pub fn s256_challenge(&self, verifier: &CodeVerifier) -> CodeChallenge {
         self.externs.base64url(&self.externs.sha256(&self.externs.ascii_bytes(verifier)))
-    }
-
-    /// 認可の開始で、client_id からクライアントの登録内容を求める。登録内容が無ければ、リダイレクトしない失敗の理由を返す
-    #[doc(alias = "registrationOf")]
-    pub fn registration_of(&self, client: &ClientId) -> Result<ClientRegistration, NoRedirectReason> {
-        // session/destination/known-client: client_id が登録済みでなければ、リダイレクトしない
-        if !self.config.registered_clients.contains_key(client) {
-            Err(NoRedirectReason::UnknownClient)
-        } else {
-            Ok(self.config.registered_clients[client].clone())
-        }
     }
 
     /// 設定で渡す認可リクエストの有効期間が、許す範囲にあるか判定する
@@ -2056,6 +2306,46 @@ impl<E: Externs> Rules<E> {
             // session/redirect-uri/localhost-name: ホストの最後の要素が localhost である
             label.as_str() == "localhost"
         })
+    }
+
+    /// ホストの1つの要素が、0 から 9 の数字を含むか判定する
+    #[doc(alias = "hasDigit")]
+    pub fn has_digit(&self, label: &HostLabel) -> bool {
+        // session/redirect-uri/digit-in-label: 要素を 0 から 9 のどれかで区切ると、2つ以上に分かれる
+        split(label.as_str(), "0", HostLabel).iter().fold(Int::new(0), |count, _piece| count + Int::new(1))
+            > Int::new(1)
+            || split(label.as_str(), "1", HostLabel).iter().fold(Int::new(0), |count, _piece| count + Int::new(1))
+                > Int::new(1)
+            || split(label.as_str(), "2", HostLabel).iter().fold(Int::new(0), |count, _piece| count + Int::new(1))
+                > Int::new(1)
+            || split(label.as_str(), "3", HostLabel).iter().fold(Int::new(0), |count, _piece| count + Int::new(1))
+                > Int::new(1)
+            || split(label.as_str(), "4", HostLabel).iter().fold(Int::new(0), |count, _piece| count + Int::new(1))
+                > Int::new(1)
+            || split(label.as_str(), "5", HostLabel).iter().fold(Int::new(0), |count, _piece| count + Int::new(1))
+                > Int::new(1)
+            || split(label.as_str(), "6", HostLabel).iter().fold(Int::new(0), |count, _piece| count + Int::new(1))
+                > Int::new(1)
+            || split(label.as_str(), "7", HostLabel).iter().fold(Int::new(0), |count, _piece| count + Int::new(1))
+                > Int::new(1)
+            || split(label.as_str(), "8", HostLabel).iter().fold(Int::new(0), |count, _piece| count + Int::new(1))
+                > Int::new(1)
+            || split(label.as_str(), "9", HostLabel).iter().fold(Int::new(0), |count, _piece| count + Int::new(1))
+                > Int::new(1)
+    }
+
+    /// ホストが IP アドレスを表すか判定する。コロンを含むホストは IPv6 の表記、最後の要素が数字を含み xn-- を含まないホストは IPv4 の表記とみなす。0x7f.1 や 2130706433 のような別表記も含む
+    #[doc(alias = "isAddressHost")]
+    pub fn is_address_host(&self, host: &UriHost) -> bool {
+        // session/redirect-uri/address-host: ホストがコロンを含むか、最後の要素が数字を含み xn-- を含まなければ、IP アドレスとみなす
+        split(host.as_str(), ":", HostLabel).iter().fold(Int::new(0), |count, _part| count + Int::new(1)) > Int::new(1)
+            || split(host.as_str(), ".", HostLabel).iter().fold(false, |_found, label| {
+                self.has_digit(label)
+                    && split(label.as_str(), "xn--", HostLabel)
+                        .iter()
+                        .fold(Int::new(0), |count, _piece| count + Int::new(1))
+                        == Int::new(1)
+            })
     }
 
     /// 登録内容の application_type を返す。省略されていれば web とする
@@ -2281,53 +2571,6 @@ impl<E: Externs> Rules<E> {
         clients.keys().iter().all(|id| self.registration_findings(&clients[id]).violations.size() == Int::new(0))
     }
 
-    /// 提示された認証情報が、登録した認証の方法と client_secret に一致するか判定する
-    #[doc(alias = "credentialsMatch")]
-    pub fn credentials_match(&self, registered: &ClientAuthentication, presented: &ClientCredentials) -> bool {
-        match registered {
-            ClientAuthentication::NoAuthentication => {
-                // session/client-auth/public: 公開クライアントは、認証情報を付けない場合だけ受け付ける
-                matches!(presented, ClientCredentials::NoCredentials)
-            }
-            ClientAuthentication::SecretBasic(basic_digest) => {
-                // session/client-auth/basic: client_secret_basic のクライアントは、HTTP Basic で送った client_secret が一致する場合だけ受け付ける
-                match presented {
-                    ClientCredentials::NoCredentials => false,
-                    ClientCredentials::BasicCredentials(basic) => self.secret_digest_of(basic) == *basic_digest,
-                    ClientCredentials::PostCredentials(_) => false,
-                }
-            }
-            ClientAuthentication::SecretPost(post_digest) => {
-                // session/client-auth/post: client_secret_post のクライアントは、リクエスト本文で送った client_secret が一致する場合だけ受け付ける
-                match presented {
-                    ClientCredentials::NoCredentials => false,
-                    ClientCredentials::BasicCredentials(_) => false,
-                    ClientCredentials::PostCredentials(post) => self.secret_digest_of(post) == *post_digest,
-                }
-            }
-        }
-    }
-
-    /// トークンエンドポイントのクライアントが登録済みで、認証情報が登録内容に一致するか判定する
-    #[doc(alias = "clientAuthenticated")]
-    pub fn client_authenticated(&self, client: &ClientId, credentials: &ClientCredentials) -> bool {
-        // session/client-auth/known-client: 登録済みでないクライアントは、認証に失敗とする
-        if self.config.registered_clients.contains_key(client) {
-            self.credentials_match(&self.config.registered_clients[client].authentication, credentials)
-        } else {
-            false
-        }
-    }
-
-    /// OP の設定とクライアントの種別から、認可リクエストに code_challenge を必須とするか判定する
-    #[doc(alias = "pkceRequired")]
-    pub fn pkce_required(&self, settings: &OpSettings, authentication: &ClientAuthentication) -> bool {
-        // session/pkce/public-required: 公開クライアントには、設定によらず PKCE を必須とする
-        *authentication == ClientAuthentication::NoAuthentication
-            // session/pkce/all-required: 設定がすべてのクライアントを対象とするなら、機密クライアントにも PKCE を必須とする
-            || settings.pkce == PkceRequirement::AllClients
-    }
-
     /// 発行者の識別子かエンドポイントの URI を部品に分ける。解釈できなければ失敗を返す
     #[doc(alias = "parseServerUri")]
     pub fn parse_server_uri(&self, uri: &ServerUri) -> Result<UriParts, UriError> {
@@ -2409,6 +2652,526 @@ impl<E: Externs> Rules<E> {
         }
     }
 
+    /// client_id を URL として部品に分ける。解釈できなければ失敗を返す
+    #[doc(alias = "parseClientIdentifier")]
+    pub fn parse_client_identifier(&self, client: &ClientId) -> Result<UriParts, UriError> {
+        // session/client-identifier/interpretation: URL として解釈できない client_id は、失敗として返す
+        match self.externs.interpret_client_identifier(client) {
+            Ok(parts) => Ok(parts),
+            Err(failure) => Err(failure),
+        }
+    }
+
+    /// パスを / で区切った要素に、. か .. を表すものがあるか判定する。ドットを %2e か %2E で書いた要素も対象にする
+    #[doc(alias = "hasDotSegment")]
+    pub fn has_dot_segment(&self, path: &UriPath) -> bool {
+        split(path.as_str(), "/", PathSegment).iter().fold(false, |found, segment| {
+            found
+                // session/client-identifier/dot-segment: パスの要素が . か .. を表す。ドットは %2e か %2E でもよい
+                || Set::from([
+                    literal(PathSegment::parse(".")),
+                    literal(PathSegment::parse("%2e")),
+                    literal(PathSegment::parse("%2E")),
+                    literal(PathSegment::parse("..")),
+                    literal(PathSegment::parse(".%2e")),
+                    literal(PathSegment::parse(".%2E")),
+                    literal(PathSegment::parse("%2e.")),
+                    literal(PathSegment::parse("%2e%2e")),
+                    literal(PathSegment::parse("%2e%2E")),
+                    literal(PathSegment::parse("%2E.")),
+                    literal(PathSegment::parse("%2E%2e")),
+                    literal(PathSegment::parse("%2E%2E")),
+                ])
+                    .contains(segment)
+        })
+    }
+
+    /// client_id の部品が、発行者の識別子の部品と異なるか判定する。部品は元の文字列の部分文字列なので、部品がすべて等しければ文字列も等しい
+    #[doc(alias = "differsFromIssuer")]
+    pub fn differs_from_issuer(&self, parts: &UriParts) -> bool {
+        // session/client-identifier/not-issuer: client_id は、自分の発行者の識別子と異なる
+        match self.parse_server_uri(&self.config.issuer) {
+            Ok(issuer_parts) => *parts != issuer_parts,
+            Err(_) => false,
+        }
+    }
+
+    /// client_id の URL の部品が、クライアントのメタデータ文書の URL の条件をすべて満たすか判定する
+    #[doc(alias = "clientIdentifierPartsAllowed")]
+    pub fn client_identifier_parts_allowed(&self, parts: &UriParts) -> bool {
+        // session/client-identifier/https: client_id の URL は https である
+        parts.scheme.as_str() == "https"
+            // session/client-identifier/no-userinfo: client_id の URL は userinfo を含まない
+            && parts.userinfo.is_none()
+            // session/client-identifier/path: client_id の URL は、空でも / でもないパスを持つ
+            && !Set::from([literal(UriPath::parse("")), literal(UriPath::parse("/"))]).contains(&parts.path)
+            && !self.has_dot_segment(&parts.path)
+            // session/client-identifier/no-query: client_id の URL はクエリを含まない
+            && parts.query.is_none()
+            // session/client-identifier/no-fragment: client_id の URL はフラグメントを含まない
+            && parts.fragment.is_none()
+            && self.differs_from_issuer(parts)
+    }
+
+    /// client_id が、クライアントのメタデータ文書の URL として正しいか判定する。外側の層は、リクエストの client_id を正規化せずに渡す。この規則は、client_id が登録済みかどうかと、文書による登録を使う設定かどうかを判定しない。このため、外側の層は、この規則の結果だけで文書を取得せず、usesMetadataDocument の結果で決める。この規則は、ホストが IP アドレスの client_id も正しいと判定する。外側の層は、名前を解決した後に実際に接続するアドレスを確認し、特別用途の IP アドレス (RFC 6890) には接続しない。ホストが IP アドレスの client_id でも、同じ確認を行う。この規則は、client_id を saniwa 自身の発行者の識別子とだけ比べる。外側の層は、信頼するほかの認可サーバーかリソースサーバーの識別子と、文字列として等しい client_id の文書を使わない
+    #[doc(alias = "isClientIdentifierUrl")]
+    pub fn is_client_identifier_url(&self, client: &ClientId) -> bool {
+        match self.parse_client_identifier(client) {
+            Ok(parts) => {
+                // session/client-identifier/parts: 解釈できた client_id は、部品ごとの条件で判定する。ポートの有無と値は条件にしない
+                self.client_identifier_parts_allowed(&parts)
+            }
+            Err(_) => {
+                // session/client-identifier/uninterpretable: URL として解釈できない client_id は、クライアントのメタデータ文書の URL ではない
+                false
+            }
+        }
+    }
+
+    /// クライアントのメタデータ文書による登録を使う設定か判定する
+    #[doc(alias = "clientDocumentsEnabled")]
+    pub fn client_documents_enabled(&self) -> bool {
+        // session/client-document/enabled: 設定が Enabled のときだけ、文書による登録を使い、メタデータで対応を示す
+        self.config.client_id_metadata_documents == ClientIdMetadataDocuments::Enabled
+    }
+
+    /// クライアントのメタデータ文書で登録内容を決める client_id か判定する。設定 clientIdMetadataDocuments が Enabled で、client_id が登録済みでなく、client_id が文書の URL として正しいときだけ、真を返す。外側の層は、認可リクエストの client_id でこの規則を呼び、真のときだけ、client_id の文字列を変えずに取得先の URL として、文書を取得する。外側の層は、受け取った応答を、認可の開始の操作の document に渡す。この規則が偽のときと、応答を受け取れなかったときは、document に None を渡す。外側の層は、コードの交換では文書を取得しない。取得するときに外側の層が守る条件は、isClientIdentifierUrl、documentReadLimit、documentRegistration の説明に従う
+    #[doc(alias = "usesMetadataDocument")]
+    pub fn uses_metadata_document(&self, client: &ClientId) -> bool {
+        self.client_documents_enabled()
+            // session/client-document/not-registered: 登録済みの client_id には、文書を使わない
+            && !self.config.registered_clients.contains_key(client)
+            && self.is_client_identifier_url(client)
+    }
+
+    /// client_id と redirect_uri の部品から、文書で登録したクライアントの画面に表示する値を作る
+    #[doc(alias = "presentationOf")]
+    pub fn presentation_of(&self, client_parts: &UriParts, redirect_parts: &UriParts) -> ClientPresentation {
+        ClientPresentation {
+            host: client_parts.host.clone(),
+            port: client_parts.port.clone(),
+            redirect_host: redirect_parts.host.clone(),
+            redirect_port: redirect_parts.port.clone(),
+            redirect_scheme: redirect_parts.scheme.clone(),
+            // session/client-document/non-https-destination: redirect_uri のスキームが https でなければ、利用者の端末のアプリに届く可能性があると示す
+            may_reach_local_app: redirect_parts.scheme.as_str() != "https"
+                // session/client-document/loopback-destination: redirect_uri のホストが 127.0.0.1、[::1]、localhost か、末尾の要素が localhost の名前なら、スキームによらず、利用者の端末のアプリに届く可能性があると示す
+                || (LOOPBACK_HOSTS.contains(&redirect_parts.host) || self.is_localhost_name(&redirect_parts.host)),
+        }
+    }
+
+    /// 文書で登録するクライアントについて、画面に表示する値を返す。host と port は client_id のホスト名とポートである。redirectHost、redirectPort、redirectScheme は redirect_uri のホスト名、ポート、スキームである。port と redirectPort は、URL に書かれたポートを持ち、URL にポートが書かれていなければ None になる。mayReachLocalApp は、redirect_uri が利用者の端末のアプリに届く可能性があるときに真になる。https 以外のスキームと、ループバックのホストが該当する。名前を解決した結果は調べない。登録済みのクライアントには None を返す。redirect_uri には、受け付けた認可リクエストの値を渡す。組み込むアプリケーションは host を表示する。port が Some なら、組み込むアプリケーションはポートも表示する。redirectPort が Some なら、組み込むアプリケーションは redirect_uri のポートも表示する。mayReachLocalApp が真なら、組み込むアプリケーションは、利用者の端末のアプリに認可コードを送る可能性があることを警告する。組み込むアプリケーションは、発行の完了の要求で確認の画面を表示する場合も、同じように表示する
+    #[doc(alias = "clientPresentation")]
+    pub fn client_presentation(&self, client: &ClientId, redirect_uri: &RedirectUri) -> Option<ClientPresentation> {
+        // session/client-document/presented: 文書で登録するクライアントには、client_id のホスト名とポートと、redirect_uri のホスト名、ポート、スキームを、画面に渡す
+        if self.uses_metadata_document(client) {
+            // session/client-document/presented-parts: 画面に渡す値は、client_id と redirect_uri を URL として解釈できるときだけ作る。受け付けた認可リクエストの値は、どちらも解釈できる
+            match self.parse_client_identifier(client) {
+                Ok(client_parts) => {
+                    // session/client-document/presented-parts: 画面に渡す値は、client_id と redirect_uri を URL として解釈できるときだけ作る。受け付けた認可リクエストの値は、どちらも解釈できる
+                    match self.parse_redirect_uri(redirect_uri) {
+                        Ok(redirect_parts) => Some(self.presentation_of(&client_parts, &redirect_parts)),
+                        Err(_) => None,
+                    }
+                }
+                Err(_) => None,
+            }
+        } else {
+            None
+        }
+    }
+
+    /// クライアントのメタデータ文書として読み取る上限のバイト数を返す。外側の層は、本文がこの大きさを超えたら読み取りを打ち切り、documentRegistration の document に None を渡す
+    #[doc(alias = "documentReadLimit")]
+    pub fn document_read_limit(&self) -> Int {
+        *MAX_DOCUMENT_BYTES
+    }
+
+    /// 取得した応答から、検証する文書を取り出す。状態コードが 200 でないか、外側の層が文書を読み取れなかったら、失敗を返す
+    #[doc(alias = "readDocument")]
+    pub fn read_document(&self, response: &DocumentResponse) -> Result<ClientDocument, DocumentFailure> {
+        // session/client-document/status: 文書の応答の状態コードは 200 である
+        if response.status == Int::new(200) {
+            match &response.document {
+                Some(document) => Ok(document.clone()),
+                None => {
+                    // session/client-document/readable: 外側の層が読み取れなかった文書は、受け入れない
+                    Err(DocumentFailure::UnreadableDocument)
+                }
+            }
+        } else {
+            Err(DocumentFailure::UnexpectedStatus)
+        }
+    }
+
+    /// 文書の応答の状態コードが、再試行で成功する場合がある一時的な失敗を示すか判定する
+    #[doc(alias = "isTemporaryDocumentStatus")]
+    pub fn is_temporary_document_status(&self, status: Int) -> bool {
+        // session/client-document/temporary-status: 文書の応答の状態コードが 408、429、500から599のいずれかなら、一時的な失敗とする
+        status == Int::new(408) || status == Int::new(429) || (status >= Int::new(500) && status <= Int::new(599))
+    }
+
+    /// 文書の client_id が、リクエストの client_id と文字列として一致しなければ、失敗の理由を返す
+    #[doc(alias = "documentIdentityFailure")]
+    pub fn document_identity_failure(&self, client: &ClientId, document: &ClientDocument) -> Option<DocumentFailure> {
+        // session/client-document/client-id: 文書は client_id を持ち、その値はリクエストの client_id と文字列として一致する
+        if document.client_id == Some(client.clone()) { None } else { Some(DocumentFailure::ClientIdMismatch) }
+    }
+
+    /// 文書が共有の秘密か秘密鍵を含むか、jwks と jwks_uri をどちらも含めば、失敗の理由を返す
+    #[doc(alias = "documentCredentialFailure")]
+    pub fn document_credential_failure(&self, credentials: &Set<DocumentCredential>) -> Option<DocumentFailure> {
+        // session/client-document/no-client-secret: 文書に client_secret か client_secret_expires_at があれば、受け入れない
+        if credentials.contains(&DocumentCredential::ClientSecret)
+            || credentials.contains(&DocumentCredential::ClientSecretExpiresAt)
+        {
+            return Some(DocumentFailure::SharedSecretIncluded);
+        }
+        // session/client-document/no-private-key: 文書に秘密鍵があれば、受け入れない
+        if credentials.contains(&DocumentCredential::PrivateKey) {
+            return Some(DocumentFailure::PrivateKeyIncluded);
+        }
+        // session/client-document/one-key-source: 文書に jwks と jwks_uri がどちらもあれば、受け入れない
+        if credentials.contains(&DocumentCredential::Jwks) && credentials.contains(&DocumentCredential::JwksUri) {
+            Some(DocumentFailure::BothKeySourcesIncluded)
+        } else {
+            None
+        }
+    }
+
+    /// 文書の token_endpoint_auth_method の値を集合にする。項目が無ければ空集合を返す
+    #[doc(alias = "singleAuthMethod")]
+    pub fn single_auth_method(&self, document: &ClientDocument) -> Set<DocumentAuthMethod> {
+        match &document.auth_method {
+            Some(method) => {
+                // session/client-document/single-auth-method: token_endpoint_auth_method があれば、その値を、宣言した認証の方式として扱う
+                Set::from([method.clone()])
+            }
+            None => Set::new(),
+        }
+    }
+
+    /// 認証の方式を選ぶ候補を返す。token_endpoint_auth_methods_supported があればその値、無ければ token_endpoint_auth_method の値、どちらも無ければ none とする
+    #[doc(alias = "declaredAuthMethods")]
+    pub fn declared_auth_methods(&self, document: &ClientDocument) -> Set<DocumentAuthMethod> {
+        match &document.auth_methods {
+            Some(methods) => {
+                // session/client-document/auth-methods-listed: token_endpoint_auth_methods_supported があれば、その値を候補とする
+                methods.clone()
+            }
+            None => {
+                // session/client-document/auth-method-absent: 認証の方式を示す項目がどちらも無ければ、none だけを候補とする
+                if document.auth_method.is_none() {
+                    Set::from([literal(DocumentAuthMethod::parse("none"))])
+                } else {
+                    self.single_auth_method(document)
+                }
+            }
+        }
+    }
+
+    /// 認証の方式を示す項目が2つともあるとき、token_endpoint_auth_method の値が token_endpoint_auth_methods_supported に含まれるか判定する
+    #[doc(alias = "singleAuthMethodListed")]
+    pub fn single_auth_method_listed(&self, document: &ClientDocument) -> bool {
+        // session/client-document/auth-method-listed: 認証の方式を示す項目が2つともあれば、token_endpoint_auth_method の値は token_endpoint_auth_methods_supported に含まれる
+        match &document.auth_methods {
+            Some(methods) => self.single_auth_method(document).iter().all(|method| methods.contains(method)),
+            None => true,
+        }
+    }
+
+    /// 文書が共有の秘密を使う認証の方式を宣言するか、2つの項目が食い違うか、none を選べなければ、失敗の理由を返す
+    #[doc(alias = "documentAuthenticationFailure")]
+    pub fn document_authentication_failure(&self, document: &ClientDocument) -> Option<DocumentFailure> {
+        // session/client-document/no-shared-secret-method: 文書が共有の秘密を使う認証の方式を1つでも宣言すれば、受け入れない
+        if SHARED_SECRET_METHODS.iter().any(|method| {
+            self.declared_auth_methods(document).union(&self.single_auth_method(document)).contains(method)
+        }) {
+            return Some(DocumentFailure::SharedSecretMethod);
+        }
+        if self.single_auth_method_listed(document) {
+            // session/client-document/none-selectable: 文書の認証の方式の候補に none がある。ほかの方式があっても誤りとしない
+            if self.declared_auth_methods(document).contains(&literal(DocumentAuthMethod::parse("none"))) {
+                None
+            } else {
+                Some(DocumentFailure::NoSupportedMethod)
+            }
+        } else {
+            Some(DocumentFailure::MethodNotListed)
+        }
+    }
+
+    /// 文書の grant_types を返す。項目が無ければ authorization_code だけとする
+    #[doc(alias = "declaredGrantTypes")]
+    pub fn declared_grant_types(&self, document: &ClientDocument) -> Set<DocumentGrantType> {
+        match &document.grant_types {
+            Some(declared) => declared.clone(),
+            None => {
+                // session/client-document/grant-types-default: 文書に grant_types が無ければ、authorization_code だけを使うものとする
+                Set::from([literal(DocumentGrantType::parse("authorization_code"))])
+            }
+        }
+    }
+
+    /// 文書の response_types を返す。項目が無ければ code だけとする
+    #[doc(alias = "declaredResponseTypes")]
+    pub fn declared_response_types(&self, document: &ClientDocument) -> Set<DocumentResponseType> {
+        match &document.response_types {
+            Some(declared) => declared.clone(),
+            None => {
+                // session/client-document/response-types-default: 文書に response_types が無ければ、code だけを使うものとする
+                Set::from([literal(DocumentResponseType::parse("code"))])
+            }
+        }
+    }
+
+    /// 文書の grant_types に、OP が対応する値があるか判定する
+    #[doc(alias = "supportsDeclaredGrantType")]
+    pub fn supports_declared_grant_type(&self, document: &ClientDocument) -> bool {
+        // session/client-document/grant-types: 文書の grant_types は、OP が対応する値を1つ以上含む
+        self.declared_grant_types(document).iter().any(|grant_type| DOCUMENT_GRANT_TYPES.contains(grant_type))
+    }
+
+    /// 文書の response_types に、OP が対応する値があるか判定する
+    #[doc(alias = "supportsDeclaredResponseType")]
+    pub fn supports_declared_response_type(&self, document: &ClientDocument) -> bool {
+        // session/client-document/response-types: 文書の response_types は、OP が対応する値を1つ以上含む
+        self.declared_response_types(document)
+            .iter()
+            .any(|response_type| DOCUMENT_RESPONSE_TYPES.contains(response_type))
+    }
+
+    /// 文書の grant_types か response_types に、OP が対応する値が1つも無ければ、失敗の理由を返す
+    #[doc(alias = "documentFlowFailure")]
+    pub fn document_flow_failure(&self, document: &ClientDocument) -> Option<DocumentFailure> {
+        if self.supports_declared_grant_type(document) {
+            if self.supports_declared_response_type(document) {
+                None
+            } else {
+                Some(DocumentFailure::NoSupportedResponseType)
+            }
+        } else {
+            Some(DocumentFailure::NoSupportedGrantType)
+        }
+    }
+
+    /// redirect_uri が https で、ホストが 127.0.0.1 と \[::1\] 以外の IP アドレスの表記か判定する
+    #[doc(alias = "isAmbiguousAddressUri")]
+    pub fn is_ambiguous_address_uri(&self, uri: &RedirectUri) -> bool {
+        // session/client-document/redirect-address-uninterpretable: 解釈できない redirect_uri は、登録時の規則が拒否する
+        match self.parse_redirect_uri(uri) {
+            Ok(parts) => {
+                // session/client-document/redirect-address: 文書の https の redirect_uri のホストは、127.0.0.1 と [::1] を除き、IP アドレスの表記でない
+                parts.scheme.as_str() == "https"
+                    && self.is_address_host(&parts.host)
+                    && !LOOPBACK_HOSTS.contains(&parts.host)
+            }
+            Err(_) => false,
+        }
+    }
+
+    /// 文書の redirect_uri に、127.0.0.1 と \[::1\] 以外の IP アドレスの表記があれば、失敗の理由を返す
+    #[doc(alias = "documentAddressFailure")]
+    pub fn document_address_failure(&self, document: &ClientDocument) -> Option<DocumentFailure> {
+        // session/client-document/redirect-addresses: 文書の redirect_uri に、127.0.0.1 と [::1] 以外の IP アドレスの表記が1つでもあれば、受け入れない
+        if document.redirect_uris.iter().any(|uri| self.is_ambiguous_address_uri(uri)) {
+            Some(DocumentFailure::AmbiguousRedirectAddress)
+        } else {
+            None
+        }
+    }
+
+    /// 文書の client_id、秘密と鍵、認証の方式、グラントと応答の種類、redirect_uri の IP アドレスの表記を順に調べ、最初に見つけた失敗の理由を返す
+    #[doc(alias = "documentFailureOf")]
+    pub fn document_failure_of(&self, client: &ClientId, document: &ClientDocument) -> Option<DocumentFailure> {
+        // session/client-document/check-order: 文書の検証は順に行い、最初に見つけた失敗を返す
+        match self.document_identity_failure(client, document) {
+            Some(identity) => Some(identity),
+            None => {
+                // session/client-document/check-order: 文書の検証は順に行い、最初に見つけた失敗を返す
+                match self.document_credential_failure(&document.credentials) {
+                    Some(credential) => Some(credential),
+                    None => {
+                        // session/client-document/check-order: 文書の検証は順に行い、最初に見つけた失敗を返す
+                        match self.document_authentication_failure(document) {
+                            Some(authentication) => Some(authentication),
+                            None => {
+                                // session/client-document/check-order: 文書の検証は順に行い、最初に見つけた失敗を返す
+                                match self.document_flow_failure(document) {
+                                    Some(flow) => Some(flow),
+                                    None => self.document_address_failure(document),
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// 文書で登録するクライアントの種別を決める。application_type があればその値、無ければ redirect_uri から決める
+    #[doc(alias = "documentApplicationType")]
+    pub fn document_application_type(&self, document: &ClientDocument) -> ApplicationType {
+        match document.application_type {
+            Some(declared) => declared,
+            None => {
+                // session/client-document/application-type: 文書に application_type が無く、http のループバックの redirect_uri があれば、ネイティブクライアントとする
+                if document.redirect_uris.iter().any(|uri| self.is_http_loopback_uri(uri)) {
+                    ApplicationType::Native
+                } else {
+                    ApplicationType::Web
+                }
+            }
+        }
+    }
+
+    /// 文書から、公開クライアントの登録内容を作る
+    #[doc(alias = "registrationOfDocument")]
+    pub fn registration_of_document(&self, document: &ClientDocument) -> ClientRegistration {
+        ClientRegistration {
+            application_type: Some(self.document_application_type(document)),
+            redirect_uris: document.redirect_uris.clone(),
+            authentication: ClientAuthentication::NoAuthentication,
+        }
+    }
+
+    /// 登録内容が登録時の規則に適合すれば返す。反する規則があれば、その規則を失敗の理由に含めて返す
+    #[doc(alias = "acceptedRegistration")]
+    pub fn accepted_registration(
+        &self,
+        registration: &ClientRegistration,
+    ) -> Result<ClientRegistration, DocumentFailure> {
+        // session/client-document/registration: 文書から作った登録内容は、登録時の規則に適合する
+        if self.registration_findings(registration).violations.size() == Int::new(0) {
+            Ok(registration.clone())
+        } else {
+            Err(DocumentFailure::RegistrationRejected(self.registration_findings(registration).violations))
+        }
+    }
+
+    /// 取得したクライアントのメタデータ文書を検証し、登録内容を返す。client には、リクエストの client_id を渡す。client が isClientIdentifierUrl の条件を満たさなければ、文書の内容によらず失敗を返す。外側の層は、client_id の文字列を変えずに取得先の URL とし、リダイレクトを追従せず、受け取った状態コードを status に渡す。外側の層は、本文を JSON のオブジェクトとして読めないか、本文が documentReadLimit を超えるか、ClientDocument に写す項目の型か形式が合わなければ、document に None を渡す。形式に合わない項目を、項目が無いものとして渡してはならない。認証の方式、grant_types、response_types の値は、OP が対応しない値、長い値、ASCII でない値も、除かずにそのまま渡す。空の文字列は値の名前にならないため、形式に合わない値とする。文書に無い項目は、None か空集合で渡す。credentials には、文書にある client_secret、client_secret_expires_at、jwks、jwks_uri を、値によらずすべて入れ、jwks の鍵が秘密鍵か共通鍵の成分を含めば PrivateKey も入れる。応答を受け取れなかったときは、この規則を呼ばない。失敗の理由は、ログと調査に使い、利用者の画面に表示しない
+    #[doc(alias = "documentRegistration")]
+    pub fn document_registration(
+        &self,
+        client: &ClientId,
+        response: &DocumentResponse,
+    ) -> Result<ClientRegistration, DocumentFailure> {
+        if self.is_client_identifier_url(client) {
+            match self.read_document(response) {
+                Ok(document) => match self.document_failure_of(client, &document) {
+                    Some(failure) => Err(failure),
+                    None => self.accepted_registration(&self.registration_of_document(&document)),
+                },
+                Err(unusable) => Err(unusable),
+            }
+        } else {
+            Err(DocumentFailure::InvalidClientIdentifier)
+        }
+    }
+
+    /// 登録済みでない client_id の登録内容を、外側の層が取得した文書から求める。文書を使わない client_id、文書が無い場合、文書の検証に失敗した場合は、リダイレクトしない失敗の理由を返す。文書の応答の状態コードが一時的な失敗を示す場合の理由は、文書が無い場合と同じである
+    #[doc(alias = "discoveredRegistrationOf")]
+    pub fn discovered_registration_of(
+        &self,
+        client: &ClientId,
+        document: &Option<DocumentResponse>,
+    ) -> Result<ClientRegistration, NoRedirectReason> {
+        // session/destination/known-client: client_id が登録済みでなく、文書でも登録できなければ、リダイレクトしない
+        if !self.uses_metadata_document(client) {
+            return Err(NoRedirectReason::UnknownClient);
+        }
+        match document {
+            Some(response) => match self.document_registration(client, response) {
+                Ok(registration) => Ok(registration),
+                Err(_) => {
+                    // session/destination/document-rejected: 文書の検証に失敗したら、認可リクエストを中止し、リダイレクトしない
+                    Err(if self.is_temporary_document_status(response.status) {
+                        NoRedirectReason::ClientDocumentUnavailable
+                    } else {
+                        NoRedirectReason::ClientDocumentRejected
+                    })
+                }
+            },
+            None => {
+                // session/destination/document-unavailable: 文書で登録する client_id の文書が無ければ、認可リクエストを中止し、リダイレクトしない
+                Err(NoRedirectReason::ClientDocumentUnavailable)
+            }
+        }
+    }
+
+    /// 認可の開始で、client_id からクライアントの登録内容を求める。登録済みの client_id では、渡された文書を見ない。登録内容が無ければ、リダイレクトしない失敗の理由を返す
+    #[doc(alias = "registrationOf")]
+    pub fn registration_of(
+        &self,
+        client: &ClientId,
+        document: &Option<DocumentResponse>,
+    ) -> Result<ClientRegistration, NoRedirectReason> {
+        // session/destination/registered-first: client_id が登録済みなら、渡された文書によらず、登録内容を使う
+        if self.config.registered_clients.contains_key(client) {
+            Ok(self.config.registered_clients[client].clone())
+        } else {
+            self.discovered_registration_of(client, document)
+        }
+    }
+
+    /// 提示された認証情報が、登録した認証の方法と client_secret に一致するか判定する
+    #[doc(alias = "credentialsMatch")]
+    pub fn credentials_match(&self, registered: &ClientAuthentication, presented: &ClientCredentials) -> bool {
+        match registered {
+            ClientAuthentication::NoAuthentication => {
+                // session/client-auth/public: 公開クライアントは、認証情報を付けない場合だけ受け付ける
+                matches!(presented, ClientCredentials::NoCredentials)
+            }
+            ClientAuthentication::SecretBasic(basic_digest) => {
+                // session/client-auth/basic: client_secret_basic のクライアントは、HTTP Basic で送った client_secret が一致する場合だけ受け付ける
+                match presented {
+                    ClientCredentials::NoCredentials => false,
+                    ClientCredentials::BasicCredentials(basic) => self.secret_digest_of(basic) == *basic_digest,
+                    ClientCredentials::PostCredentials(_) => false,
+                }
+            }
+            ClientAuthentication::SecretPost(post_digest) => {
+                // session/client-auth/post: client_secret_post のクライアントは、リクエスト本文で送った client_secret が一致する場合だけ受け付ける
+                match presented {
+                    ClientCredentials::NoCredentials => false,
+                    ClientCredentials::BasicCredentials(_) => false,
+                    ClientCredentials::PostCredentials(post) => self.secret_digest_of(post) == *post_digest,
+                }
+            }
+        }
+    }
+
+    /// 登録済みでないクライアントを認証する。文書で登録するクライアントは、認証情報が無いときだけ受け付け、ほかの client_id は、認証に失敗とする
+    #[doc(alias = "discoveredClientAuthenticated")]
+    pub fn discovered_client_authenticated(&self, client: &ClientId, credentials: &ClientCredentials) -> bool {
+        // session/client-auth/document-client: 文書で登録するクライアントは、公開クライアントとして扱い、認証情報を付けた交換を拒否する。登録も文書も使えない client_id は、認証に失敗とする
+        if self.uses_metadata_document(client) {
+            self.credentials_match(&ClientAuthentication::NoAuthentication, credentials)
+        } else {
+            false
+        }
+    }
+
+    /// トークンエンドポイントのクライアントを認証する。登録済みのクライアントは、認証情報が登録内容に一致するか判定する。文書で登録するクライアントは、公開クライアントとして、認証情報が無いことを確認する。ほかの client_id は、認証に失敗とする
+    #[doc(alias = "clientAuthenticated")]
+    pub fn client_authenticated(&self, client: &ClientId, credentials: &ClientCredentials) -> bool {
+        // session/client-auth/known-client: 登録済みのクライアントは、文書で登録できる client_id でも、登録内容で認証する
+        if self.config.registered_clients.contains_key(client) {
+            self.credentials_match(&self.config.registered_clients[client].authentication, credentials)
+        } else {
+            self.discovered_client_authenticated(client, credentials)
+        }
+    }
+
+    /// OP の設定とクライアントの種別から、認可リクエストに code_challenge を必須とするか判定する
+    #[doc(alias = "pkceRequired")]
+    pub fn pkce_required(&self, settings: &OpSettings, authentication: &ClientAuthentication) -> bool {
+        // session/pkce/public-required: 公開クライアントには、設定によらず PKCE を必須とする
+        *authentication == ClientAuthentication::NoAuthentication
+            // session/pkce/all-required: 設定がすべてのクライアントを対象とするなら、機密クライアントにも PKCE を必須とする
+            || settings.pkce == PkceRequirement::AllClients
+    }
+
     /// scope の値を、リクエストとメタデータと応答で使う文字列にする
     #[doc(alias = "scopeToken")]
     pub fn scope_token(&self, scope: Scope) -> ScopeToken {
@@ -2474,7 +3237,7 @@ impl<E: Externs> Rules<E> {
         params.code_challenge.is_none() || SUPPORTED_CHALLENGE_METHODS.contains(&params.challenge_method)
     }
 
-    /// 宛先と prompt 以外のパラメーターを検証し、受け付けられなければ、リダイレクトで返すエラーを返す
+    /// 宛先と prompt 以外のパラメーターを検証し、受け付けられなければ、エラーを返す。エラーをリダイレクトで返すかは startFailureOf が決める
     #[doc(alias = "parameterError")]
     pub fn parameter_error(&self, params: &StartParams) -> Option<RedirectError> {
         // session/parameter/malformed: 形式に合わないか重複したパラメーターがあれば、invalid_request の失敗にする
@@ -2522,6 +3285,41 @@ impl<E: Externs> Rules<E> {
             None
         } else {
             Some(NoRedirectReason::MismatchedRedirectUri)
+        }
+    }
+
+    /// client_id の今の登録内容の出どころを決める。登録済みの client_id は事前の登録とし、ほかは文書とする
+    #[doc(alias = "registrationSourceOf")]
+    pub fn registration_source_of(&self, client: &ClientId) -> RegistrationSource {
+        // session/registration-source/preregistered: 登録済みの client_id の出どころは事前の登録とし、登録済みでない client_id の出どころは文書とする
+        if self.config.registered_clients.contains_key(client) {
+            RegistrationSource::Preregistered
+        } else {
+            RegistrationSource::Document
+        }
+    }
+
+    /// 認可リクエストのクライアントが、開始時の出どころのまま、今も有効か判定する
+    #[doc(alias = "registrationStillValid")]
+    pub fn registration_still_valid(&self, req: &AuthRequest) -> bool {
+        // session/request/validity-by-source: リクエストが今も有効かは、開始時の出どころごとに判定する
+        match req.source {
+            RegistrationSource::Preregistered => {
+                // session/request/still-registered: 事前の登録で始めたリクエストは、client_id が今も登録済みの間だけ有効である
+                if self.config.registered_clients.contains_key(&req.client) {
+                    // session/request/registered-destination-kept: 事前の登録で始めたリクエストは、redirect_uri が今の登録内容と一致する間だけ有効である
+                    match self.check_destination(&self.config.registered_clients[&req.client], &req.redirect_uri) {
+                        Some(_) => false,
+                        None => true,
+                    }
+                } else {
+                    false
+                }
+            }
+            RegistrationSource::Document => {
+                // session/request/still-document: 文書で始めたリクエストは、client_id に文書を使う間だけ有効である
+                self.uses_metadata_document(&req.client)
+            }
         }
     }
 
@@ -2822,20 +3620,21 @@ impl<E: Externs> Rules<E> {
         prompts.contains(&Prompt::Consent) && !done.contains(&Operation::Consent)
     }
 
-    /// 求められた scope のうち、対象アカウントがクライアントに同意していないものがあるか判定する
+    /// 求められた scope のうち、対象アカウントが、同じ出どころのクライアントに同意していないものがあるか判定する
     #[doc(alias = "consentMissing")]
     pub fn consent_missing(
         &self,
         consents: &Set<Consent>,
         target: &Option<AccountId>,
         client: &ClientId,
+        source: RegistrationSource,
         scopes: &Set<Scope>,
     ) -> bool {
         match target {
             Some(account) => {
-                // session/consent/missing: 求められた scope のどれかに、対象アカウントとクライアントの組の同意が無ければ、prompt が無くても同意を求める
+                // session/consent/missing: 求められた scope のどれかに、対象アカウント、クライアント、登録内容の出どころの組の同意が無ければ、prompt が無くても同意を求める
                 !scopes.iter().all(|&scope| {
-                    consents.contains(&Consent { account: account.clone(), client: client.clone(), scope })
+                    consents.contains(&Consent { account: account.clone(), client: client.clone(), source, scope })
                 })
             }
             None => {
@@ -2854,9 +3653,10 @@ impl<E: Externs> Rules<E> {
         consents: &Set<Consent>,
         target: &Option<AccountId>,
         client: &ClientId,
+        source: RegistrationSource,
         scopes: &Set<Scope>,
     ) -> bool {
-        self.consent_prompted(prompts, done) || self.consent_missing(consents, target, client, scopes)
+        self.consent_prompted(prompts, done) || self.consent_missing(consents, target, client, source, scopes)
     }
 
     /// 次に必要な操作を、状態から導出する。順序は create、select_account、login、consent
@@ -2880,7 +3680,7 @@ impl<E: Externs> Rules<E> {
             return Decision::NeedsOperation(Operation::Login);
         }
         // session/operation-order/consent: login の次に consent を判定する
-        if self.needs_consent(&prompts, done, &ctx.consents, &target, &req.client, &req.scopes) {
+        if self.needs_consent(&prompts, done, &ctx.consents, &target, &req.client, req.source, &req.scopes) {
             return Decision::NeedsOperation(Operation::Consent);
         }
         // session/target/ready-or-login: 必要な操作が無く対象アカウントが決まっていれば準備完了とし、決まっていなければ認証を求める
@@ -2920,6 +3720,7 @@ impl<E: Externs> Rules<E> {
                 Authorization::Granted(Code {
                     account: account.clone(),
                     client: req.client.clone(),
+                    source: req.source,
                     redirect_uri: req.redirect_uri.clone(),
                     code_challenge: req.code_challenge.clone(),
                     nonce: req.nonce.clone(),
@@ -2940,7 +3741,24 @@ impl<E: Externs> Rules<E> {
         }
     }
 
-    /// 認可リクエストを検証して開始する。宛先の誤りはリダイレクトを伴わない失敗にする
+    /// 認可の開始の失敗を、利用者の操作なしにリダイレクトで返してよいか判定し、返してはならなければ、リダイレクトを伴わない失敗に変える。登録済みのクライアントの redirect_uri だけを、信頼する宛先とする
+    #[doc(alias = "startFailureOf")]
+    pub fn start_failure_of(&self, client: &ClientId, failure: &Failure) -> Failure {
+        // session/start/failure-kept: リダイレクトを伴わない失敗は、理由を変えない
+        match failure {
+            Failure::Redirected(error) => {
+                // session/start/trusted-destination: 開始の失敗をリダイレクトで返すのは、宛先が登録済みのクライアントの redirect_uri のときだけである
+                if self.config.registered_clients.contains_key(client) {
+                    Failure::Redirected(*error)
+                } else {
+                    Failure::NotRedirected(NoRedirectReason::UntrustedDestination)
+                }
+            }
+            Failure::NotRedirected(reason) => Failure::NotRedirected(*reason),
+        }
+    }
+
+    /// 認可リクエストを検証して開始する。宛先の誤りと、文書が無いか検証に失敗した場合は、リダイレクトを伴わない失敗にする。文書で登録するクライアントのリクエストは、ほかの理由の失敗でも、リダイレクトを伴わない失敗にする
     #[doc(alias = "startRequest")]
     pub fn start_request(
         &self,
@@ -2951,13 +3769,14 @@ impl<E: Externs> Rules<E> {
         binding: &RequestBindingId,
         settings: &OpSettings,
     ) -> Started {
-        match self.registration_of(&params.client) {
+        match self.registration_of(&params.client, &params.document) {
             Err(reason) => {
                 // session/start/destination-rejected: 宛先が不正なリクエストは、リダイレクトを伴わない失敗にする
                 Started {
                     request: AuthRequest {
                         binding: binding.clone(),
                         client: params.client.clone(),
+                        source: self.registration_source_of(&params.client),
                         redirect_uri: params.redirect_uri.clone(),
                         scopes: self.requested_scopes(&params.scope),
                         prompts: Set::new(),
@@ -2967,7 +3786,9 @@ impl<E: Externs> Rules<E> {
                         nonce: params.nonce.clone(),
                         client_state: params.client_state.clone(),
                         expires_at: self.request_expiry_at(now),
-                        state: RequestState::Failed(Failure::NotRedirected(reason)),
+                        state: RequestState::Failed(
+                            self.start_failure_of(&params.client, &Failure::NotRedirected(reason)),
+                        ),
                     },
                     code: None,
                 }
@@ -2979,6 +3800,7 @@ impl<E: Externs> Rules<E> {
                         request: AuthRequest {
                             binding: binding.clone(),
                             client: params.client.clone(),
+                            source: self.registration_source_of(&params.client),
                             redirect_uri: params.redirect_uri.clone(),
                             scopes: self.requested_scopes(&params.scope),
                             prompts: Set::new(),
@@ -2988,18 +3810,21 @@ impl<E: Externs> Rules<E> {
                             nonce: params.nonce.clone(),
                             client_state: params.client_state.clone(),
                             expires_at: self.request_expiry_at(now),
-                            state: RequestState::Failed(Failure::NotRedirected(reason)),
+                            state: RequestState::Failed(
+                                self.start_failure_of(&params.client, &Failure::NotRedirected(reason)),
+                            ),
                         },
                         code: None,
                     }
                 }
                 None => match self.parameter_error(params) {
                     Some(error) => {
-                        // session/start/parameter-rejected: 宛先が正しく、ほかのパラメーターを受け付けられなければ、そのエラーをリダイレクトで返す失敗にする
+                        // session/start/parameter-rejected: 宛先が正しく、ほかのパラメーターを受け付けられなければ、そのエラーの失敗にする
                         Started {
                             request: AuthRequest {
                                 binding: binding.clone(),
                                 client: params.client.clone(),
+                                source: self.registration_source_of(&params.client),
                                 redirect_uri: params.redirect_uri.clone(),
                                 scopes: self.requested_scopes(&params.scope),
                                 prompts: Set::new(),
@@ -3009,7 +3834,9 @@ impl<E: Externs> Rules<E> {
                                 nonce: params.nonce.clone(),
                                 client_state: params.client_state.clone(),
                                 expires_at: self.request_expiry_at(now),
-                                state: RequestState::Failed(Failure::Redirected(error)),
+                                state: RequestState::Failed(
+                                    self.start_failure_of(&params.client, &Failure::Redirected(error)),
+                                ),
                             },
                             code: None,
                         }
@@ -3021,6 +3848,7 @@ impl<E: Externs> Rules<E> {
                                 request: AuthRequest {
                                     binding: binding.clone(),
                                     client: params.client.clone(),
+                                    source: self.registration_source_of(&params.client),
                                     redirect_uri: params.redirect_uri.clone(),
                                     scopes: self.requested_scopes(&params.scope),
                                     prompts: Set::new(),
@@ -3030,7 +3858,10 @@ impl<E: Externs> Rules<E> {
                                     nonce: params.nonce.clone(),
                                     client_state: params.client_state.clone(),
                                     expires_at: self.request_expiry_at(now),
-                                    state: RequestState::Failed(Failure::Redirected(RedirectError::InvalidRequest)),
+                                    state: RequestState::Failed(self.start_failure_of(
+                                        &params.client,
+                                        &Failure::Redirected(RedirectError::InvalidRequest),
+                                    )),
                                 },
                                 code: None,
                             }
@@ -3041,6 +3872,7 @@ impl<E: Externs> Rules<E> {
                                     request: AuthRequest {
                                         binding: binding.clone(),
                                         client: params.client.clone(),
+                                        source: self.registration_source_of(&params.client),
                                         redirect_uri: params.redirect_uri.clone(),
                                         scopes: self.requested_scopes(&params.scope),
                                         prompts: prompts.clone(),
@@ -3050,7 +3882,10 @@ impl<E: Externs> Rules<E> {
                                         nonce: params.nonce.clone(),
                                         client_state: params.client_state.clone(),
                                         expires_at: self.request_expiry_at(now),
-                                        state: RequestState::Failed(Failure::Redirected(RedirectError::InvalidRequest)),
+                                        state: RequestState::Failed(self.start_failure_of(
+                                            &params.client,
+                                            &Failure::Redirected(RedirectError::InvalidRequest),
+                                        )),
                                     },
                                     code: None,
                                 };
@@ -3063,6 +3898,7 @@ impl<E: Externs> Rules<E> {
                                     request: AuthRequest {
                                         binding: binding.clone(),
                                         client: params.client.clone(),
+                                        source: self.registration_source_of(&params.client),
                                         redirect_uri: params.redirect_uri.clone(),
                                         scopes: self.requested_scopes(&params.scope),
                                         prompts: prompts.clone(),
@@ -3072,7 +3908,10 @@ impl<E: Externs> Rules<E> {
                                         nonce: params.nonce.clone(),
                                         client_state: params.client_state.clone(),
                                         expires_at: self.request_expiry_at(now),
-                                        state: RequestState::Failed(Failure::Redirected(RedirectError::InvalidRequest)),
+                                        state: RequestState::Failed(self.start_failure_of(
+                                            &params.client,
+                                            &Failure::Redirected(RedirectError::InvalidRequest),
+                                        )),
                                     },
                                     code: None,
                                 };
@@ -3080,6 +3919,7 @@ impl<E: Externs> Rules<E> {
                             let base = AuthRequest {
                                 binding: binding.clone(),
                                 client: params.client.clone(),
+                                source: self.registration_source_of(&params.client),
                                 redirect_uri: params.redirect_uri.clone(),
                                 scopes: self.requested_scopes(&params.scope),
                                 prompts: prompts.clone(),
@@ -3105,7 +3945,10 @@ impl<E: Externs> Rules<E> {
                                     code: Some(code),
                                 },
                                 Authorization::Rejected(failure) => Started {
-                                    request: AuthRequest { state: RequestState::Failed(failure), ..base.clone() },
+                                    request: AuthRequest {
+                                        state: RequestState::Failed(self.start_failure_of(&params.client, &failure)),
+                                        ..base.clone()
+                                    },
                                     code: None,
                                 },
                             }
@@ -3130,7 +3973,7 @@ impl<E: Externs> Rules<E> {
         now < req.expires_at
     }
 
-    /// 操作を受け付けられるか判定する。リクエストの Cookie の値が一致し、期限内の操作待ちで、次に必要な操作と一致するときだけ受け付ける
+    /// 操作を受け付けられるか判定する。リクエストの Cookie の値が一致し、期限内の操作待ちで、クライアントが開始時の出どころのまま有効で、次に必要な操作と一致するときだけ受け付ける
     #[doc(alias = "acceptOperation")]
     pub fn accept_operation(
         &self,
@@ -3144,6 +3987,9 @@ impl<E: Externs> Rules<E> {
             return Err(Refusal::WrongBrowser);
         }
         if !self.request_fresh(req, now) {
+            return Err(Refusal::NotPending);
+        }
+        if !self.registration_still_valid(req) {
             return Err(Refusal::NotPending);
         }
         // session/operation/pending-only: 操作は、操作待ちのリクエストだけが受け付ける
@@ -3328,6 +4174,7 @@ impl<E: Externs> Rules<E> {
                                     consents: ctx.consents.union(&req.scopes.map(|&scope| Consent {
                                         account: target.clone(),
                                         client: req.client.clone(),
+                                        source: req.source,
                                         scope,
                                     })),
                                     ..ctx.clone()
@@ -3391,6 +4238,9 @@ impl<E: Externs> Rules<E> {
         if !self.request_fresh(req, now) {
             return Err(Refusal::NotPending);
         }
+        if !self.registration_still_valid(req) {
+            return Err(Refusal::NotPending);
+        }
         // session/cancel/pending-only: 取り消せるのは、操作待ちのリクエストだけである
         match &req.state {
             RequestState::Pending(_) => {
@@ -3419,6 +4269,9 @@ impl<E: Externs> Rules<E> {
             return Err(Refusal::WrongBrowser);
         }
         if !self.request_fresh(req, now) {
+            return Err(Refusal::NotPending);
+        }
+        if !self.registration_still_valid(req) {
             return Err(Refusal::NotPending);
         }
         // session/complete/pending-only: 発行を完了できるのは、操作待ちのリクエストだけである
@@ -3519,6 +4372,13 @@ impl<E: Externs> Rules<E> {
         }
     }
 
+    /// 認可コードの出どころが、発行先のクライアントの今の出どころと一致するか判定する
+    #[doc(alias = "codeSourceMatches")]
+    pub fn code_source_matches(&self, code: &Code) -> bool {
+        // session/exchange/registration-source: 認可コードの出どころがクライアントの今の出どころと異なれば、交換を拒否する
+        code.source == self.registration_source_of(&code.client)
+    }
+
     /// コードが有効期限内か判定する
     #[doc(alias = "notExpired")]
     pub fn not_expired(&self, code: &Code, now: Int) -> bool {
@@ -3538,8 +4398,8 @@ impl<E: Externs> Rules<E> {
     ) -> Result<Granted, ExchangeError> {
         // session/exchange/client-authenticated: 認可コードを調べる前にクライアントを認証し、失敗したら invalid_client を返す
         if self.client_authenticated(&input.client, &input.credentials) {
-            // session/exchange/issued-client-before-replay: 使用済みかを調べる前に、コードの発行先のクライアントかを確認し、異なれば invalid_grant を返してコードもトークンも変えない
-            if self.client_matches(code, &input.client) {
+            // session/exchange/issued-client-before-replay: 使用済みかを調べる前に、コードの発行先のクライアントと出どころを確認し、どちらかが異なれば invalid_grant を返してコードもトークンも変えない
+            if self.client_matches(code, &input.client) && self.code_source_matches(code) {
                 if self.replay_detected(code) {
                     return Err(ExchangeError::CodeReplayed);
                 }
@@ -3659,6 +4519,9 @@ impl<E: Externs> Rules<E> {
         match reason {
             NoRedirectReason::UnknownClient => PageReason::UnknownClient,
             NoRedirectReason::MismatchedRedirectUri => PageReason::MismatchedRedirectUri,
+            NoRedirectReason::ClientDocumentUnavailable => PageReason::ClientDocumentUnavailable,
+            NoRedirectReason::ClientDocumentRejected => PageReason::ClientDocumentRejected,
+            NoRedirectReason::UntrustedDestination => PageReason::UntrustedDestination,
         }
     }
 
@@ -3682,21 +4545,25 @@ impl<E: Externs> Rules<E> {
         }
     }
 
-    /// トークンリクエストが、Authorization ヘッダーと本文の client_secret の両方で認証を試みたか判定する。読み取れない値も、認証の試みに数える
+    /// トークンリクエストが、Authorization ヘッダーと本文の認証情報の両方か、本文の2つの方法で認証を試みたか判定する。読み取れない値と、対応しない方法の認証情報も、認証の試みに数える
     #[doc(alias = "usesTwoMethods")]
     pub fn uses_two_methods(&self, params: &TokenParams) -> bool {
-        // session/token-request/two-methods: Authorization ヘッダーでの認証の試みと、本文の client_secret での認証の試みの両方があれば、2つの認証の方法の併用とする
+        // session/token-request/two-methods: Authorization ヘッダーでの認証の試みと本文での認証の試みの両方があるか、本文に client_secret と対応しない方法の認証情報の両方があれば、2つの認証の方法の併用とする
         match &params.header {
-            HeaderCredentials::NoHeader => false,
+            HeaderCredentials::NoHeader => matches!(params.body_secret, BodySecret::CombinedCredentials),
             HeaderCredentials::UnusableHeader => match &params.body_secret {
                 BodySecret::NoSecret => false,
                 BodySecret::UnreadableSecret => true,
                 BodySecret::ReadableSecret(_) => true,
+                BodySecret::UnsupportedCredentials => true,
+                BodySecret::CombinedCredentials => true,
             },
             HeaderCredentials::BasicHeader(_) => match &params.body_secret {
                 BodySecret::NoSecret => false,
                 BodySecret::UnreadableSecret => true,
                 BodySecret::ReadableSecret(_) => true,
+                BodySecret::UnsupportedCredentials => true,
+                BodySecret::CombinedCredentials => true,
             },
         }
     }
@@ -3715,14 +4582,14 @@ impl<E: Externs> Rules<E> {
         }
     }
 
-    /// トークンリクエストから、認証するクライアントと認証情報を1組にして取り出す。Authorization ヘッダーか本文の client_secret を読み取れない場合、2つの方法を併用した場合、client_id が無い場合は、None を渡す
+    /// トークンリクエストから、認証するクライアントと認証情報を1組にして取り出す。Authorization ヘッダーか本文の client_secret を読み取れない場合、対応しない方法の認証情報がある場合、2つの方法を併用した場合、client_id が無い場合は、None を渡す
     #[doc(alias = "presentedClientOf")]
     pub fn presented_client_of(&self, params: &TokenParams) -> Option<PresentedClient> {
         // session/token-request/presented-header: Authorization ヘッダーを読み取れなければ、本文の内容によらず、認証するクライアントを取り出さない
         match &params.header {
             HeaderCredentials::NoHeader => match &params.client {
                 Some(named) => {
-                    // session/token-request/presented-body: Authorization ヘッダーが無ければ、本文の client_secret を認証情報にする。client_secret を読み取れなければ、認証するクライアントを取り出さない
+                    // session/token-request/presented-body: Authorization ヘッダーが無ければ、本文の client_secret を認証情報にする。client_secret を読み取れないか、対応しない方法の認証情報があれば、認証するクライアントを取り出さない
                     match &params.body_secret {
                         BodySecret::NoSecret => Some(PresentedClient {
                             client: named.clone(),
@@ -3733,13 +4600,15 @@ impl<E: Externs> Rules<E> {
                             client: named.clone(),
                             credentials: ClientCredentials::PostCredentials(sent.clone()),
                         }),
+                        BodySecret::UnsupportedCredentials => None,
+                        BodySecret::CombinedCredentials => None,
                     }
                 }
                 None => None,
             },
             HeaderCredentials::UnusableHeader => None,
             HeaderCredentials::BasicHeader(basic) => {
-                // session/token-request/presented-basic: Basic の client_id と client_secret は、本文に client_secret が無い場合だけ認証に使う
+                // session/token-request/presented-basic: Basic の client_id と client_secret は、本文に認証情報が無い場合だけ認証に使う
                 match &params.body_secret {
                     BodySecret::NoSecret => Some(PresentedClient {
                         client: basic.client.clone(),
@@ -3747,12 +4616,14 @@ impl<E: Externs> Rules<E> {
                     }),
                     BodySecret::UnreadableSecret => None,
                     BodySecret::ReadableSecret(_) => None,
+                    BodySecret::UnsupportedCredentials => None,
+                    BodySecret::CombinedCredentials => None,
                 }
             }
         }
     }
 
-    /// トークンリクエストのパラメーターとクライアントの認証を確かめ、コードの交換の入力にする。外側の層は、値の無いパラメーターを先に除き、client には本文の client_id だけを渡す。外側の層は、header には、Authorization ヘッダーが無ければ NoHeader を、Basic の client_id と client_secret を読み取れれば BasicHeader を渡し、値が無いか、Basic 以外の方式か、復号できないか、client_id か client_secret が形式に合わなければ UnusableHeader を渡す。外側の層は、方式の名前の大文字と小文字を区別しない。外側の層は、bodySecret には、本文の client_secret が無ければ NoSecret を、形式に合えば ReadableSecret を、形式に合わなければ UnreadableSecret を渡す。外側の層は、Authorization ヘッダーが2つ以上あるか、同じ名前のパラメーターが2つ以上あるか、本文の client_id、grant_type、code、redirect_uri、code_verifier のどれかが形式に合わなければ、malformed を true にする。外側の層は、形式に合わない値を、値が無いものとして渡さない
+    /// トークンリクエストのパラメーターとクライアントの認証を確かめ、コードの交換の入力にする。外側の層は、値の無いパラメーターを先に除き、client には本文の client_id だけを渡す。外側の層は、header には、Authorization ヘッダーが無ければ NoHeader を、Basic の client_id と client_secret を読み取れれば BasicHeader を渡し、値が無いか、Basic 以外の方式か、復号できないか、client_id か client_secret が形式に合わなければ UnusableHeader を渡す。外側の層は、方式の名前の大文字と小文字を区別しない。外側の層は、bodySecret には、本文の client_secret が無ければ NoSecret を、形式に合えば ReadableSecret を、形式に合わなければ UnreadableSecret を渡す。外側の層は、本文に client_assertion か client_assertion_type があれば、値を検証せずに UnsupportedCredentials を渡し、client_secret もあれば CombinedCredentials を渡す。外側の層は、対応しない方法の認証情報を、認証情報が無いものとして渡さない。外側の層は、Authorization ヘッダーが2つ以上あるか、同じ名前のパラメーターが2つ以上あるか、本文の client_id、grant_type、code、redirect_uri、code_verifier のどれかが形式に合わなければ、malformed を true にする。外側の層は、形式に合わない値を、値が無いものとして渡さない
     #[doc(alias = "checkTokenRequest")]
     pub fn check_token_request(&self, params: &TokenParams) -> Result<TokenRequest, TokenError> {
         // session/token-request/malformed: 形式の誤り、パラメーターの重複、2つの認証の方法の併用、ヘッダーと本文の client_id の食い違いは、invalid_request の失敗にする
@@ -3883,6 +4754,7 @@ impl<E: Externs> Rules<E> {
             scopes_supported: SUPPORTED_SCOPES.map(|&scope| self.scope_token(scope)),
             claims_supported: Set::union_all([
                 SUBJECT_CLAIMS.clone(),
+                ID_TOKEN_CLAIM_NAMES.clone(),
                 PROFILE_CLAIMS.clone(),
                 EMAIL_CLAIMS.clone(),
                 ADDRESS_CLAIMS.clone(),
@@ -3914,12 +4786,245 @@ impl<E: Externs> Rules<E> {
             request_parameter_supported: *REQUEST_OBJECT_SUPPORTED,
             request_uri_parameter_supported: *REQUEST_OBJECT_SUPPORTED,
             authorization_response_iss_parameter_supported: *ISS_IN_RESPONSE_SUPPORTED,
+            client_id_metadata_document_supported: self.client_documents_enabled(),
             // session/discovery/acr-values: 認証の水準を設定した場合だけ、その値を acr_values_supported で公開する
             acr_values_supported: match &self.config.authentication_context {
                 Some(context) => Some(Set::from([context.value.clone()])),
                 None => None,
             },
         }
+    }
+
+    /// 値がある住所のメンバーを加える
+    #[doc(alias = "withAddressMember")]
+    pub fn with_address_member(
+        &self,
+        members: &Map<AddressMember, AddressText>,
+        member: &AddressMember,
+        text: &Option<AddressText>,
+    ) -> Map<AddressMember, AddressText> {
+        // session/user-info/omit-missing-claim: 値の無いクレームは、応答から省く
+        match text {
+            Some(held) => members.put(member.clone(), held.clone()),
+            None => members.clone(),
+        }
+    }
+
+    /// 住所の属性から address のクレームの値を作る。値のあるメンバーが無ければ作らない
+    #[doc(alias = "addressValueOf")]
+    pub fn address_value_of(&self, postal: &PostalAddress) -> Option<ClaimValue> {
+        let members = {
+            let members1 =
+                self.with_address_member(&Map::new(), &literal(AddressMember::parse("formatted")), &postal.formatted);
+            let members2 = self.with_address_member(
+                &members1,
+                &literal(AddressMember::parse("street_address")),
+                &postal.street_address,
+            );
+            let members3 =
+                self.with_address_member(&members2, &literal(AddressMember::parse("locality")), &postal.locality);
+            let members4 =
+                self.with_address_member(&members3, &literal(AddressMember::parse("region")), &postal.region);
+            let members5 =
+                self.with_address_member(&members4, &literal(AddressMember::parse("postal_code")), &postal.postal_code);
+            let members6 =
+                self.with_address_member(&members5, &literal(AddressMember::parse("country")), &postal.country);
+            members6
+        };
+        // session/user-info/omit-empty-address: 住所のメンバーがすべて無ければ、address ごと省く
+        if members.keys().size() > Int::new(0) { Some(ClaimValue::Address(members.clone())) } else { None }
+    }
+
+    /// 値があるクレームを加える
+    #[doc(alias = "withClaim")]
+    pub fn with_claim(
+        &self,
+        claims: &Map<ClaimName, ClaimValue>,
+        claim_name: &ClaimName,
+        value: &Option<ClaimValue>,
+    ) -> Map<ClaimName, ClaimValue> {
+        // session/user-info/omit-missing-claim: 値の無いクレームは、応答から省く
+        match value {
+            Some(held) => claims.put(claim_name.clone(), held.clone()),
+            None => claims.clone(),
+        }
+    }
+
+    /// 利用者の属性から、値があるクレームをすべて作る。返してよいかは判定しない
+    #[doc(alias = "claimValues")]
+    pub fn claim_values(&self, attributes: &AccountClaims) -> Map<ClaimName, ClaimValue> {
+        let claims1 = self.with_claim(
+            &Map::new(),
+            &literal(ClaimName::parse("name")),
+            // session/user-info/omit-missing-claim: 値の無いクレームは、応答から省く
+            &(match &attributes.name {
+                Some(held) => Some(ClaimValue::Text(held.clone())),
+                None => None,
+            }),
+        );
+        let claims2 = self.with_claim(
+            &claims1,
+            &literal(ClaimName::parse("family_name")),
+            // session/user-info/omit-missing-claim: 値の無いクレームは、応答から省く
+            &(match &attributes.family_name {
+                Some(held) => Some(ClaimValue::Text(held.clone())),
+                None => None,
+            }),
+        );
+        let claims3 = self.with_claim(
+            &claims2,
+            &literal(ClaimName::parse("given_name")),
+            // session/user-info/omit-missing-claim: 値の無いクレームは、応答から省く
+            &(match &attributes.given_name {
+                Some(held) => Some(ClaimValue::Text(held.clone())),
+                None => None,
+            }),
+        );
+        let claims4 = self.with_claim(
+            &claims3,
+            &literal(ClaimName::parse("middle_name")),
+            // session/user-info/omit-missing-claim: 値の無いクレームは、応答から省く
+            &(match &attributes.middle_name {
+                Some(held) => Some(ClaimValue::Text(held.clone())),
+                None => None,
+            }),
+        );
+        let claims5 = self.with_claim(
+            &claims4,
+            &literal(ClaimName::parse("nickname")),
+            // session/user-info/omit-missing-claim: 値の無いクレームは、応答から省く
+            &(match &attributes.nickname {
+                Some(held) => Some(ClaimValue::Text(held.clone())),
+                None => None,
+            }),
+        );
+        let claims6 = self.with_claim(
+            &claims5,
+            &literal(ClaimName::parse("preferred_username")),
+            // session/user-info/omit-missing-claim: 値の無いクレームは、応答から省く
+            &(match &attributes.preferred_username {
+                Some(held) => Some(ClaimValue::Text(held.clone())),
+                None => None,
+            }),
+        );
+        let claims7 = self.with_claim(
+            &claims6,
+            &literal(ClaimName::parse("profile")),
+            // session/user-info/omit-missing-claim: 値の無いクレームは、応答から省く
+            &(match &attributes.profile {
+                Some(held) => Some(ClaimValue::Link(held.clone())),
+                None => None,
+            }),
+        );
+        let claims8 = self.with_claim(
+            &claims7,
+            &literal(ClaimName::parse("picture")),
+            // session/user-info/omit-missing-claim: 値の無いクレームは、応答から省く
+            &(match &attributes.picture {
+                Some(held) => Some(ClaimValue::Link(held.clone())),
+                None => None,
+            }),
+        );
+        let claims9 = self.with_claim(
+            &claims8,
+            &literal(ClaimName::parse("website")),
+            // session/user-info/omit-missing-claim: 値の無いクレームは、応答から省く
+            &(match &attributes.website {
+                Some(held) => Some(ClaimValue::Link(held.clone())),
+                None => None,
+            }),
+        );
+        let claims10 = self.with_claim(
+            &claims9,
+            &literal(ClaimName::parse("gender")),
+            // session/user-info/omit-missing-claim: 値の無いクレームは、応答から省く
+            &(match &attributes.gender {
+                Some(held) => Some(ClaimValue::Text(held.clone())),
+                None => None,
+            }),
+        );
+        let claims11 = self.with_claim(
+            &claims10,
+            &literal(ClaimName::parse("birthdate")),
+            // session/user-info/omit-missing-claim: 値の無いクレームは、応答から省く
+            &(match &attributes.birthdate {
+                Some(held) => Some(ClaimValue::Date(held.clone())),
+                None => None,
+            }),
+        );
+        let claims12 = self.with_claim(
+            &claims11,
+            &literal(ClaimName::parse("zoneinfo")),
+            // session/user-info/omit-missing-claim: 値の無いクレームは、応答から省く
+            &(match &attributes.zoneinfo {
+                Some(held) => Some(ClaimValue::Zone(held.clone())),
+                None => None,
+            }),
+        );
+        let claims13 = self.with_claim(
+            &claims12,
+            &literal(ClaimName::parse("locale")),
+            // session/user-info/omit-missing-claim: 値の無いクレームは、応答から省く
+            &(match &attributes.locale {
+                Some(held) => Some(ClaimValue::Language(held.clone())),
+                None => None,
+            }),
+        );
+        let claims14 = self.with_claim(
+            &claims13,
+            &literal(ClaimName::parse("updated_at")),
+            // session/user-info/omit-missing-claim: 値の無いクレームは、応答から省く
+            &(match attributes.updated_at {
+                Some(held) => Some(ClaimValue::Timestamp(held)),
+                None => None,
+            }),
+        );
+        let claims15 = self.with_claim(
+            &claims14,
+            &literal(ClaimName::parse("email")),
+            // session/user-info/omit-missing-claim: 値の無いクレームは、応答から省く
+            &(match &attributes.email {
+                Some(held) => Some(ClaimValue::Email(held.address.clone())),
+                None => None,
+            }),
+        );
+        let claims16 = self.with_claim(
+            &claims15,
+            &literal(ClaimName::parse("email_verified")),
+            // session/user-info/omit-missing-claim: 値の無いクレームは、応答から省く
+            &(match &attributes.email {
+                Some(held) => Some(ClaimValue::Verified(held.verified)),
+                None => None,
+            }),
+        );
+        let claims17 = self.with_claim(
+            &claims16,
+            &literal(ClaimName::parse("address")),
+            // session/user-info/omit-missing-claim: 値の無いクレームは、応答から省く
+            &(match &attributes.address {
+                Some(held) => self.address_value_of(held),
+                None => None,
+            }),
+        );
+        let claims18 = self.with_claim(
+            &claims17,
+            &literal(ClaimName::parse("phone_number")),
+            // session/user-info/omit-missing-claim: 値の無いクレームは、応答から省く
+            &(match &attributes.phone {
+                Some(held) => Some(ClaimValue::Phone(held.number.clone())),
+                None => None,
+            }),
+        );
+        let claims19 = self.with_claim(
+            &claims18,
+            &literal(ClaimName::parse("phone_number_verified")),
+            // session/user-info/omit-missing-claim: 値の無いクレームは、応答から省く
+            &(match &attributes.phone {
+                Some(held) => Some(ClaimValue::Verified(held.verified)),
+                None => None,
+            }),
+        );
+        claims19
     }
 
     /// アクセストークンが失効していないか判定する
@@ -3954,6 +5059,18 @@ impl<E: Externs> Rules<E> {
         ])
     }
 
+    /// 同意した scope と利用者の属性から、UserInfo で返すクレームの名前と値を決める。sub は含めない
+    #[doc(alias = "releasedValues")]
+    pub fn released_values(&self, scopes: &Set<Scope>, attributes: &AccountClaims) -> Map<ClaimName, ClaimValue> {
+        let available = self.claim_values(attributes);
+        self.released_claims(scopes)
+            .filter(|claim| {
+                // session/user-info/released-with-value: 返してよいクレームのうち、値があるものだけを返す
+                available.contains_key(claim)
+            })
+            .to_map(|claim| available[claim].clone())
+    }
+
     /// UserInfo のリクエストから、アクセストークンの識別子を求める
     #[doc(alias = "checkBearerRequest")]
     pub fn check_bearer_request(&self, params: &BearerParams) -> Result<TokenId, BearerError> {
@@ -3977,25 +5094,43 @@ impl<E: Externs> Rules<E> {
         }
     }
 
-    /// アクセストークンが使えるか確かめ、返してよいクレームを決める。該当するトークンが無ければ None を渡す
+    /// アクセストークンが使えるか確かめ、返すクレームを決める。該当するトークンが無ければ found に None を、トークンの利用者がいなければ attributes に None を渡す
     #[doc(alias = "userInfo")]
-    pub fn user_info(&self, found: &Option<Token>, now: Int) -> Result<UserInfo, BearerError> {
+    pub fn user_info(
+        &self,
+        found: &Option<Token>,
+        now: Int,
+        attributes: &Option<AccountClaims>,
+    ) -> Result<UserInfo, UserInfoError> {
         match found {
             Some(token) => {
                 if self.token_active(token) && self.token_fresh(token, now) {
-                    Ok(UserInfo {
-                        status: *SUCCESS_STATUS,
-                        subject: token.account.clone(),
-                        claims: self.released_claims(&token.scopes),
-                        cache_control: NO_STORE.clone(),
-                    })
+                    match attributes {
+                        Some(known) => {
+                            // session/user-info/account-mismatch: アクセストークンの利用者と異なる利用者の属性は返さず、組み込む側の不具合として失敗にする
+                            if known.account == token.account {
+                                Ok(UserInfo {
+                                    status: *SUCCESS_STATUS,
+                                    subject: token.account.clone(),
+                                    claims: self.released_values(&token.scopes, known),
+                                    cache_control: NO_STORE.clone(),
+                                })
+                            } else {
+                                Err(UserInfoError::AccountMismatch)
+                            }
+                        }
+                        None => {
+                            // session/user-info/unknown-account: 利用者がいなくなったアクセストークンは、使えないトークンと同じ invalid_token とする
+                            Err(UserInfoError::Rejected(BearerError::InvalidToken))
+                        }
+                    }
                 } else {
-                    Err(BearerError::InvalidToken)
+                    Err(UserInfoError::Rejected(BearerError::InvalidToken))
                 }
             }
             None => {
                 // session/user-info/unknown-token: 発行していないアクセストークンは、使えないトークンと同じ invalid_token とする
-                Err(BearerError::InvalidToken)
+                Err(UserInfoError::Rejected(BearerError::InvalidToken))
             }
         }
     }
@@ -4020,6 +5155,25 @@ impl<E: Externs> Rules<E> {
                 challenge: literal(HeaderValue::parse("Bearer realm=\"op\", error=\"invalid_token\"")),
                 cache_control: NO_STORE.clone(),
             },
+        }
+    }
+
+    /// UserInfo の失敗を、状態コードと、付ける場合は WWW-Authenticate を持つ応答にする
+    #[doc(alias = "userInfoErrorResponse")]
+    pub fn user_info_error_response(&self, error: &UserInfoError) -> UserInfoErrorResponse {
+        // session/user-info/error-response: Bearer の認証の失敗は Bearer のエラー応答で返し、別の利用者の属性を渡された失敗は WWW-Authenticate を付けずに HTTP 500 で返す
+        match error {
+            UserInfoError::Rejected(failure) => {
+                let rejected = self.bearer_error_response(*failure);
+                UserInfoErrorResponse {
+                    status: rejected.status,
+                    challenge: Some(rejected.challenge),
+                    cache_control: rejected.cache_control,
+                }
+            }
+            UserInfoError::AccountMismatch => {
+                UserInfoErrorResponse { status: *SERVER_ERROR_STATUS, challenge: None, cache_control: NO_STORE.clone() }
+            }
         }
     }
 
@@ -4098,7 +5252,7 @@ impl<E: Externs> Rules<E> {
     pub fn failure_response(&self, req: &AuthRequest, failure: &Failure) -> AuthorizationResponse {
         match failure {
             Failure::Redirected(error) => {
-                // session/http/redirect-error: 宛先を検証した後の失敗は、エラーをリダイレクトで返す
+                // session/http/redirect-error: リダイレクトで返すと決めた失敗は、エラーを redirect_uri へ返す
                 AuthorizationResponse::Redirect(
                     self.redirect_of(req, &AuthorizationResult::ErrorReturned(self.error_code_of(*error))),
                 )
@@ -4122,7 +5276,24 @@ impl<E: Externs> Rules<E> {
         }
     }
 
-    /// 認可リクエストの状態と、操作したブラウザから、ブラウザに返す応答を決める。request には、識別子に対応するリクエストが無ければ None を渡す。期限を過ぎたリクエストには、存在しないリクエストと同じ応答を返す。presented には、ブラウザが送ったリクエストの Cookie の値のダイジェストを渡し、Cookie が無ければ None を渡す。issued には、この操作で発行した認可コードを渡し、refusal には、この操作を拒否した理由を渡す
+    /// 操作待ちのリクエストか、失敗をリダイレクトで返すと決めたリクエストで、クライアントが開始時の出どころのまま有効でないか判定する
+    #[doc(alias = "registrationWithdrawn")]
+    pub fn registration_withdrawn(&self, req: &AuthRequest) -> bool {
+        // session/response/withdrawn-by-state: 発行済みのリクエストの応答は、クライアントの有効性で変えない
+        match &req.state {
+            RequestState::Pending(_) => !self.registration_still_valid(req),
+            RequestState::Issued(_) => false,
+            RequestState::Failed(failure) => {
+                // session/response/withdrawn-redirect: 失敗のリクエストは、リダイレクトで返すと決めたものだけを、クライアントの有効性で判定する
+                match failure {
+                    Failure::Redirected(_) => !self.registration_still_valid(req),
+                    Failure::NotRedirected(_) => false,
+                }
+            }
+        }
+    }
+
+    /// 認可リクエストの状態と、操作したブラウザから、ブラウザに返す応答を決める。request には、識別子に対応するリクエストが無ければ None を渡す。期限を過ぎたリクエストには、存在しないリクエストと同じ応答を返す。操作待ちか、リダイレクトで返すと決めた失敗のリクエストで、クライアントが開始時の出どころのまま有効でなければ、リダイレクトせずに、理由を UnknownClient とする画面を返す。presented には、ブラウザが送ったリクエストの Cookie の値のダイジェストを渡し、Cookie が無ければ None を渡す。issued には、この操作で発行した認可コードを渡し、refusal には、この操作を拒否した理由を渡す。画面と発行の完了の要求の discovered は、文書で登録したクライアントのときだけ Some になる。discovered の値は clientPresentation が決める
     #[doc(alias = "authorizationResponse")]
     pub fn authorization_response(&self, input: &AuthorizationResponseInput) -> AuthorizationResponse {
         match self.available_request(&input.request, input.now) {
@@ -4130,17 +5301,20 @@ impl<E: Externs> Rules<E> {
                 // session/response/same-browser: リクエストの状態に応じた応答は、開始時に発行した Cookie の値を示すブラウザにだけ返し、ほかのブラウザには固定の画面を返す
                 if self.origin_matches(&input.presented, &req) {
                     // session/http/authorization-response: 操作待ちなら次の手順を求め、コードを発行したか失敗したら、その結果をブラウザに返す
-                    match &req.state {
+                    let answered = match &req.state {
                         RequestState::Pending(pending) => {
                             // session/response/next-step: 操作待ちなら、次に必要な操作の画面を返し、必要な操作が済んでいれば、発行の完了を求める
                             match self.next_operation(&req, pending, &input.context, input.now) {
                                 Decision::NeedsOperation(needed) => AuthorizationResponse::Interact(InteractionPage {
                                     status: *SUCCESS_STATUS,
                                     client: req.client.clone(),
+                                    discovered: self.client_presentation(&req.client, &req.redirect_uri),
                                     screen: self.interaction_screen(needed, &req, pending, &input.context),
                                     refusal: input.refusal,
                                 }),
-                                Decision::Ready(_) => AuthorizationResponse::Complete,
+                                Decision::Ready(_) => AuthorizationResponse::Complete(CompletionPage {
+                                    discovered: self.client_presentation(&req.client, &req.redirect_uri),
+                                }),
                             }
                         }
                         RequestState::Issued(code_id) => match &input.issued {
@@ -4160,6 +5334,12 @@ impl<E: Externs> Rules<E> {
                             }
                         },
                         RequestState::Failed(failure) => self.failure_response(&req, failure),
+                    };
+                    // session/response/registration-withdrawn: 開始時の出どころでクライアントが有効でないリクエストには、操作の画面も失敗のリダイレクトも返さず、未知のクライアントの画面を返す
+                    if self.registration_withdrawn(&req) {
+                        AuthorizationResponse::ShowError(self.error_page(PageReason::UnknownClient))
+                    } else {
+                        answered
                     }
                 } else {
                     AuthorizationResponse::ShowError(self.error_page(PageReason::UnknownRequest))
@@ -4479,331 +5659,6 @@ impl<E: Externs> Rules<E> {
         }
     }
 
-    /// client_id を URL として部品に分ける。解釈できなければ失敗を返す
-    #[doc(alias = "parseClientIdentifier")]
-    pub fn parse_client_identifier(&self, client: &ClientId) -> Result<UriParts, UriError> {
-        // session/client-identifier/interpretation: URL として解釈できない client_id は、失敗として返す
-        match self.externs.interpret_client_identifier(client) {
-            Ok(parts) => Ok(parts),
-            Err(failure) => Err(failure),
-        }
-    }
-
-    /// パスを / で区切った要素に、. か .. を表すものがあるか判定する。ドットを %2e か %2E で書いた要素も対象にする
-    #[doc(alias = "hasDotSegment")]
-    pub fn has_dot_segment(&self, path: &UriPath) -> bool {
-        split(path.as_str(), "/", PathSegment).iter().fold(false, |found, segment| {
-            found
-                // session/client-identifier/dot-segment: パスの要素が . か .. を表す。ドットは %2e か %2E でもよい
-                || Set::from([
-                    literal(PathSegment::parse(".")),
-                    literal(PathSegment::parse("%2e")),
-                    literal(PathSegment::parse("%2E")),
-                    literal(PathSegment::parse("..")),
-                    literal(PathSegment::parse(".%2e")),
-                    literal(PathSegment::parse(".%2E")),
-                    literal(PathSegment::parse("%2e.")),
-                    literal(PathSegment::parse("%2e%2e")),
-                    literal(PathSegment::parse("%2e%2E")),
-                    literal(PathSegment::parse("%2E.")),
-                    literal(PathSegment::parse("%2E%2e")),
-                    literal(PathSegment::parse("%2E%2E")),
-                ])
-                    .contains(segment)
-        })
-    }
-
-    /// client_id の部品が、発行者の識別子の部品と異なるか判定する。部品は元の文字列の部分文字列なので、部品がすべて等しければ文字列も等しい
-    #[doc(alias = "differsFromIssuer")]
-    pub fn differs_from_issuer(&self, parts: &UriParts) -> bool {
-        // session/client-identifier/not-issuer: client_id は、自分の発行者の識別子と異なる
-        match self.parse_server_uri(&self.config.issuer) {
-            Ok(issuer_parts) => *parts != issuer_parts,
-            Err(_) => false,
-        }
-    }
-
-    /// client_id の URL の部品が、クライアントのメタデータ文書の URL の条件をすべて満たすか判定する
-    #[doc(alias = "clientIdentifierPartsAllowed")]
-    pub fn client_identifier_parts_allowed(&self, parts: &UriParts) -> bool {
-        // session/client-identifier/https: client_id の URL は https である
-        parts.scheme.as_str() == "https"
-            // session/client-identifier/no-userinfo: client_id の URL は userinfo を含まない
-            && parts.userinfo.is_none()
-            // session/client-identifier/path: client_id の URL は、空でも / でもないパスを持つ
-            && !Set::from([literal(UriPath::parse("")), literal(UriPath::parse("/"))]).contains(&parts.path)
-            && !self.has_dot_segment(&parts.path)
-            // session/client-identifier/no-query: client_id の URL はクエリを含まない
-            && parts.query.is_none()
-            // session/client-identifier/no-fragment: client_id の URL はフラグメントを含まない
-            && parts.fragment.is_none()
-            && self.differs_from_issuer(parts)
-    }
-
-    /// client_id が、クライアントのメタデータ文書の URL として正しいか判定する。外側の層は、リクエストの client_id を正規化せずに渡す。この規則は、client_id が登録済みかどうかと、文書による登録を使う設定かどうかを判定しない。このため、外側の層は、この規則の結果だけで文書を取得しない。この規則は、ホストが IP アドレスの client_id も正しいと判定する。外側の層は、名前を解決した後に実際に接続するアドレスを確認し、特別用途の IP アドレス (RFC 6890) には接続しない。ホストが IP アドレスの client_id でも、同じ確認を行う。この規則は、client_id を saniwa 自身の発行者の識別子とだけ比べる。外側の層は、信頼するほかの認可サーバーかリソースサーバーの識別子と、文字列として等しい client_id の文書を使わない
-    #[doc(alias = "isClientIdentifierUrl")]
-    pub fn is_client_identifier_url(&self, client: &ClientId) -> bool {
-        match self.parse_client_identifier(client) {
-            Ok(parts) => {
-                // session/client-identifier/parts: 解釈できた client_id は、部品ごとの条件で判定する。ポートの有無と値は条件にしない
-                self.client_identifier_parts_allowed(&parts)
-            }
-            Err(_) => {
-                // session/client-identifier/uninterpretable: URL として解釈できない client_id は、クライアントのメタデータ文書の URL ではない
-                false
-            }
-        }
-    }
-
-    /// クライアントのメタデータ文書として読み取る上限のバイト数を返す。外側の層は、本文がこの大きさを超えたら読み取りを打ち切り、documentRegistration の document に None を渡す
-    #[doc(alias = "documentReadLimit")]
-    pub fn document_read_limit(&self) -> Int {
-        *MAX_DOCUMENT_BYTES
-    }
-
-    /// 取得した応答から、検証する文書を取り出す。状態コードが 200 でないか、外側の層が文書を読み取れなかったら、失敗を返す
-    #[doc(alias = "readDocument")]
-    pub fn read_document(&self, response: &DocumentResponse) -> Result<ClientDocument, DocumentFailure> {
-        // session/client-document/status: 文書の応答の状態コードは 200 である
-        if response.status == Int::new(200) {
-            match &response.document {
-                Some(document) => Ok(document.clone()),
-                None => {
-                    // session/client-document/readable: 外側の層が読み取れなかった文書は、受け入れない
-                    Err(DocumentFailure::UnreadableDocument)
-                }
-            }
-        } else {
-            Err(DocumentFailure::UnexpectedStatus)
-        }
-    }
-
-    /// 文書の client_id が、リクエストの client_id と文字列として一致しなければ、失敗の理由を返す
-    #[doc(alias = "documentIdentityFailure")]
-    pub fn document_identity_failure(&self, client: &ClientId, document: &ClientDocument) -> Option<DocumentFailure> {
-        // session/client-document/client-id: 文書は client_id を持ち、その値はリクエストの client_id と文字列として一致する
-        if document.client_id == Some(client.clone()) { None } else { Some(DocumentFailure::ClientIdMismatch) }
-    }
-
-    /// 文書が共有の秘密か秘密鍵を含むか、jwks と jwks_uri をどちらも含めば、失敗の理由を返す
-    #[doc(alias = "documentCredentialFailure")]
-    pub fn document_credential_failure(&self, credentials: &Set<DocumentCredential>) -> Option<DocumentFailure> {
-        // session/client-document/no-client-secret: 文書に client_secret か client_secret_expires_at があれば、受け入れない
-        if credentials.contains(&DocumentCredential::ClientSecret)
-            || credentials.contains(&DocumentCredential::ClientSecretExpiresAt)
-        {
-            return Some(DocumentFailure::SharedSecretIncluded);
-        }
-        // session/client-document/no-private-key: 文書に秘密鍵があれば、受け入れない
-        if credentials.contains(&DocumentCredential::PrivateKey) {
-            return Some(DocumentFailure::PrivateKeyIncluded);
-        }
-        // session/client-document/one-key-source: 文書に jwks と jwks_uri がどちらもあれば、受け入れない
-        if credentials.contains(&DocumentCredential::Jwks) && credentials.contains(&DocumentCredential::JwksUri) {
-            Some(DocumentFailure::BothKeySourcesIncluded)
-        } else {
-            None
-        }
-    }
-
-    /// 文書の token_endpoint_auth_method の値を集合にする。項目が無ければ空集合を返す
-    #[doc(alias = "singleAuthMethod")]
-    pub fn single_auth_method(&self, document: &ClientDocument) -> Set<DocumentAuthMethod> {
-        match &document.auth_method {
-            Some(method) => {
-                // session/client-document/single-auth-method: token_endpoint_auth_method があれば、その値を、宣言した認証の方式として扱う
-                Set::from([method.clone()])
-            }
-            None => Set::new(),
-        }
-    }
-
-    /// 認証の方式を選ぶ候補を返す。token_endpoint_auth_methods_supported があればその値、無ければ token_endpoint_auth_method の値、どちらも無ければ none とする
-    #[doc(alias = "declaredAuthMethods")]
-    pub fn declared_auth_methods(&self, document: &ClientDocument) -> Set<DocumentAuthMethod> {
-        match &document.auth_methods {
-            Some(methods) => {
-                // session/client-document/auth-methods-listed: token_endpoint_auth_methods_supported があれば、その値を候補とする
-                methods.clone()
-            }
-            None => {
-                // session/client-document/auth-method-absent: 認証の方式を示す項目がどちらも無ければ、none だけを候補とする
-                if document.auth_method.is_none() {
-                    Set::from([literal(DocumentAuthMethod::parse("none"))])
-                } else {
-                    self.single_auth_method(document)
-                }
-            }
-        }
-    }
-
-    /// 認証の方式を示す項目が2つともあるとき、token_endpoint_auth_method の値が token_endpoint_auth_methods_supported に含まれるか判定する
-    #[doc(alias = "singleAuthMethodListed")]
-    pub fn single_auth_method_listed(&self, document: &ClientDocument) -> bool {
-        // session/client-document/auth-method-listed: 認証の方式を示す項目が2つともあれば、token_endpoint_auth_method の値は token_endpoint_auth_methods_supported に含まれる
-        match &document.auth_methods {
-            Some(methods) => self.single_auth_method(document).iter().all(|method| methods.contains(method)),
-            None => true,
-        }
-    }
-
-    /// 文書が共有の秘密を使う認証の方式を宣言するか、2つの項目が食い違うか、none を選べなければ、失敗の理由を返す
-    #[doc(alias = "documentAuthenticationFailure")]
-    pub fn document_authentication_failure(&self, document: &ClientDocument) -> Option<DocumentFailure> {
-        // session/client-document/no-shared-secret-method: 文書が共有の秘密を使う認証の方式を1つでも宣言すれば、受け入れない
-        if SHARED_SECRET_METHODS.iter().any(|method| {
-            self.declared_auth_methods(document).union(&self.single_auth_method(document)).contains(method)
-        }) {
-            return Some(DocumentFailure::SharedSecretMethod);
-        }
-        if self.single_auth_method_listed(document) {
-            // session/client-document/none-selectable: 文書の認証の方式の候補に none がある。ほかの方式があっても誤りとしない
-            if self.declared_auth_methods(document).contains(&literal(DocumentAuthMethod::parse("none"))) {
-                None
-            } else {
-                Some(DocumentFailure::NoSupportedMethod)
-            }
-        } else {
-            Some(DocumentFailure::MethodNotListed)
-        }
-    }
-
-    /// 文書の grant_types を返す。項目が無ければ authorization_code だけとする
-    #[doc(alias = "declaredGrantTypes")]
-    pub fn declared_grant_types(&self, document: &ClientDocument) -> Set<DocumentGrantType> {
-        match &document.grant_types {
-            Some(declared) => declared.clone(),
-            None => {
-                // session/client-document/grant-types-default: 文書に grant_types が無ければ、authorization_code だけを使うものとする
-                Set::from([literal(DocumentGrantType::parse("authorization_code"))])
-            }
-        }
-    }
-
-    /// 文書の response_types を返す。項目が無ければ code だけとする
-    #[doc(alias = "declaredResponseTypes")]
-    pub fn declared_response_types(&self, document: &ClientDocument) -> Set<DocumentResponseType> {
-        match &document.response_types {
-            Some(declared) => declared.clone(),
-            None => {
-                // session/client-document/response-types-default: 文書に response_types が無ければ、code だけを使うものとする
-                Set::from([literal(DocumentResponseType::parse("code"))])
-            }
-        }
-    }
-
-    /// 文書の grant_types に、OP が対応する値があるか判定する
-    #[doc(alias = "supportsDeclaredGrantType")]
-    pub fn supports_declared_grant_type(&self, document: &ClientDocument) -> bool {
-        // session/client-document/grant-types: 文書の grant_types は、OP が対応する値を1つ以上含む
-        self.declared_grant_types(document).iter().any(|grant_type| DOCUMENT_GRANT_TYPES.contains(grant_type))
-    }
-
-    /// 文書の response_types に、OP が対応する値があるか判定する
-    #[doc(alias = "supportsDeclaredResponseType")]
-    pub fn supports_declared_response_type(&self, document: &ClientDocument) -> bool {
-        // session/client-document/response-types: 文書の response_types は、OP が対応する値を1つ以上含む
-        self.declared_response_types(document)
-            .iter()
-            .any(|response_type| DOCUMENT_RESPONSE_TYPES.contains(response_type))
-    }
-
-    /// 文書の grant_types か response_types に、OP が対応する値が1つも無ければ、失敗の理由を返す
-    #[doc(alias = "documentFlowFailure")]
-    pub fn document_flow_failure(&self, document: &ClientDocument) -> Option<DocumentFailure> {
-        if self.supports_declared_grant_type(document) {
-            if self.supports_declared_response_type(document) {
-                None
-            } else {
-                Some(DocumentFailure::NoSupportedResponseType)
-            }
-        } else {
-            Some(DocumentFailure::NoSupportedGrantType)
-        }
-    }
-
-    /// 文書の client_id、秘密と鍵、認証の方式、グラントと応答の種類を順に調べ、最初に見つけた失敗の理由を返す
-    #[doc(alias = "documentFailureOf")]
-    pub fn document_failure_of(&self, client: &ClientId, document: &ClientDocument) -> Option<DocumentFailure> {
-        // session/client-document/check-order: 文書の検証は順に行い、最初に見つけた失敗を返す
-        match self.document_identity_failure(client, document) {
-            Some(identity) => Some(identity),
-            None => {
-                // session/client-document/check-order: 文書の検証は順に行い、最初に見つけた失敗を返す
-                match self.document_credential_failure(&document.credentials) {
-                    Some(credential) => Some(credential),
-                    None => {
-                        // session/client-document/check-order: 文書の検証は順に行い、最初に見つけた失敗を返す
-                        match self.document_authentication_failure(document) {
-                            Some(authentication) => Some(authentication),
-                            None => self.document_flow_failure(document),
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    /// 文書で登録するクライアントの種別を決める。application_type があればその値、無ければ redirect_uri から決める
-    #[doc(alias = "documentApplicationType")]
-    pub fn document_application_type(&self, document: &ClientDocument) -> ApplicationType {
-        match document.application_type {
-            Some(declared) => declared,
-            None => {
-                // session/client-document/application-type: 文書に application_type が無く、http のループバックの redirect_uri があれば、ネイティブクライアントとする
-                if document.redirect_uris.iter().any(|uri| self.is_http_loopback_uri(uri)) {
-                    ApplicationType::Native
-                } else {
-                    ApplicationType::Web
-                }
-            }
-        }
-    }
-
-    /// 文書から、公開クライアントの登録内容を作る
-    #[doc(alias = "registrationOfDocument")]
-    pub fn registration_of_document(&self, document: &ClientDocument) -> ClientRegistration {
-        ClientRegistration {
-            application_type: Some(self.document_application_type(document)),
-            redirect_uris: document.redirect_uris.clone(),
-            authentication: ClientAuthentication::NoAuthentication,
-        }
-    }
-
-    /// 登録内容が登録時の規則に適合すれば返す。反する規則があれば、その規則を失敗の理由に含めて返す
-    #[doc(alias = "acceptedRegistration")]
-    pub fn accepted_registration(
-        &self,
-        registration: &ClientRegistration,
-    ) -> Result<ClientRegistration, DocumentFailure> {
-        // session/client-document/registration: 文書から作った登録内容は、登録時の規則に適合する
-        if self.registration_findings(registration).violations.size() == Int::new(0) {
-            Ok(registration.clone())
-        } else {
-            Err(DocumentFailure::RegistrationRejected(self.registration_findings(registration).violations))
-        }
-    }
-
-    /// 取得したクライアントのメタデータ文書を検証し、登録内容を返す。client には、リクエストの client_id を渡す。client が isClientIdentifierUrl の条件を満たさなければ、文書の内容によらず失敗を返す。外側の層は、client_id の文字列を変えずに取得先の URL とし、リダイレクトを追従せず、受け取った状態コードを status に渡す。外側の層は、本文を JSON のオブジェクトとして読めないか、本文が documentReadLimit を超えるか、ClientDocument に写す項目の型か形式が合わなければ、document に None を渡す。形式に合わない項目を、項目が無いものとして渡してはならない。認証の方式、grant_types、response_types の値は、OP が対応しない値、長い値、ASCII でない値も、除かずにそのまま渡す。空の文字列は値の名前にならないため、形式に合わない値とする。文書に無い項目は、None か空集合で渡す。credentials には、文書にある client_secret、client_secret_expires_at、jwks、jwks_uri を、値によらずすべて入れ、jwks の鍵が秘密鍵か共通鍵の成分を含めば PrivateKey も入れる。応答を受け取れなかったときは、この規則を呼ばない。失敗の理由は、ログと調査に使い、利用者の画面に表示しない
-    #[doc(alias = "documentRegistration")]
-    pub fn document_registration(
-        &self,
-        client: &ClientId,
-        response: &DocumentResponse,
-    ) -> Result<ClientRegistration, DocumentFailure> {
-        if self.is_client_identifier_url(client) {
-            match self.read_document(response) {
-                Ok(document) => match self.document_failure_of(client, &document) {
-                    Some(failure) => Err(failure),
-                    None => self.accepted_registration(&self.registration_of_document(&document)),
-                },
-                Err(unusable) => Err(unusable),
-            }
-        } else {
-            Err(DocumentFailure::InvalidClientIdentifier)
-        }
-    }
-
     /// startRequestAction の後の状態で、ブラウザに返す応答を決める
     #[doc(alias = "startRequestActionResponse")]
     pub fn start_request_action_response(
@@ -4833,7 +5688,7 @@ impl<E: Externs> Rules<E> {
         )
     }
 
-    /// 利用者のブラウザが認可リクエストを開始する。不正な client_id、redirect_uri、prompt を含む。requestCookies には、ブラウザが送ったリクエストの Cookie の識別子と値のダイジェストを渡す。値を読み取れない Cookie には None を渡す。組み込むアプリケーションは、応答の removedCookies の識別子に対応する Cookie を、ブラウザから削除する
+    /// 利用者のブラウザが認可リクエストを開始する。不正な client_id、redirect_uri、prompt を含む。requestCookies には、ブラウザが送ったリクエストの Cookie の識別子と値のダイジェストを渡す。値を読み取れない Cookie には None を渡す。組み込むアプリケーションは、応答の removedCookies の識別子に対応する Cookie を、ブラウザから削除する。document には、usesMetadataDocument が client について真を返すときだけ、client の URL から取得した応答を渡す。真を返さないときと、応答を受け取れなかったときは None を渡す
     #[doc(alias = "startRequestAction")]
     pub fn start_request_action(
         &self,
@@ -4871,6 +5726,7 @@ impl<E: Externs> Rules<E> {
             scope: params.scope.clone(),
             request_object: params.request_object,
             malformed: params.malformed,
+            document: params.document.clone(),
         };
         let started = self.start_request(&submitted, &ctx, state.clock, &code_id, &request_binding, &state.settings);
         match started.code {
