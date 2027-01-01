@@ -16,6 +16,9 @@ export const notices = {
   unusableCredentials: { screen: "Create", text: "ユーザー名またはパスワードの形式が正しくありません。" },
   accountNotSelected: { screen: "SelectAccount", text: "アカウントを選択してください。" },
   consentUnreadable: { screen: "Consent", text: "同意を確認できませんでした。内容を確認し、もう一度操作してください。" },
+  tooManyLogins: { screen: "Login", text: "ログインの試行回数が上限に達しました。しばらく時間をおいてから、もう一度操作してください。" },
+  loginInProgress: { screen: "Login", text: "ほかのログインを処理しています。しばらくしてから、もう一度操作してください。" },
+  tooManyRegistrations: { screen: "Create", text: "アカウント登録の試行回数が上限に達しました。しばらく時間をおいてから、もう一度操作してください。" },
 } as const satisfies Readonly<Record<string, Notice>>;
 
 const refusalTexts: Readonly<Record<Refusal, string>> = {
@@ -151,8 +154,9 @@ ${usernameInput(target)}
       const { title, content } = contentOf(rid, page.client, page.screen);
       return layout(title, [...alertsOf(page, notice).map(alert), ...content]);
     },
-    continuation: (rid: RequestId, { client, account }: Continuation): Html =>
+    continuation: (rid: RequestId, { client, account }: Continuation, notice: Option<string>): Html =>
       layout("続行の確認", [
+        ...(notice.kind === "Some" ? [alert(notice.value)] : []),
         alert("別の画面で手続きが進んだため、続行の確認が必要です。"),
         html`<dl>
 <dt>サービス</dt><dd>${names.client(client)}</dd>
@@ -175,6 +179,7 @@ ${account.kind === "Some" ? html`<input type="hidden" name="account" value="${ac
         ...(forms.length > 0 ? forms : [html`<p>ログイン中のアカウントはありません。</p>`]),
       ]);
     },
+    throttled: (text: string): Html => layout("試行回数の制限", [alert(text)]),
     error: (reason: PageReason): Html => layout("エラー", [html`<p>${reasonTexts[reason]}</p>`]),
   };
 };
