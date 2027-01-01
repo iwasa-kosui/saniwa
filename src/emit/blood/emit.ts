@@ -12,6 +12,8 @@ import { reachableOf } from "../implementation/reachable.ts";
 import { Layout } from "./layout.ts";
 import type { Block, Node, Statement } from "./layout.ts";
 import { braced, collisionsOf, comment, constName, doc, externParamName, indented, integer, keywords, localName, memberName, plainMember, quote, typeText } from "./names.ts";
+import { checkerOnly, constrained, singleUnit } from "../type-fields.ts";
+import type { TypeFieldUses } from "../type-fields.ts";
 
 export type BloodError = { readonly target: string; readonly reason: string };
 
@@ -42,16 +44,16 @@ const takenTypes: readonly string[] = [
 const charsets: Readonly<Record<Charset, string>> = { ascii: "Ascii", base64url: "Base64Url", unreserved: "Unreserved", text: "Text", multilineText: "MultilineText" };
 const formatChecks: Readonly<Record<Format, string>> = { birthdate: "check_birthdate", e164: "check_e164" };
 
-const handledFields: { readonly [K in TypeDecl["kind"]]: readonly (keyof Extract<TypeDecl, { readonly kind: K }>)[] } = {
-  id: ["kind", "name"],
-  enum: ["kind", "name", "members", "failureReason"],
-  record: ["kind", "name", "fields"],
-  sum: ["kind", "name", "variants", "failures", "failureReason"],
-  string: ["kind", "name", "secret", "charset", "minLength", "maxLength", "notBlank", "format", "constraint"],
-  bytes: ["kind", "name", "length", "constraint"],
-  uri: ["kind", "name", "schemes", "constraint"],
-  duration: ["kind", "name", "unit", "min", "max", "constraint"],
-};
+export const typeFields = {
+  id: {},
+  enum: { members: "used", failureReason: checkerOnly },
+  record: { fields: "used" },
+  sum: { variants: "used", failures: checkerOnly, failureReason: checkerOnly },
+  string: { ...constrained, secret: "used", charset: "used", minLength: "used", maxLength: "used", notBlank: "used", format: "used" },
+  bytes: { ...constrained, length: "used" },
+  uri: { ...constrained, schemes: "used" },
+  duration: { ...constrained, unit: singleUnit, min: "used", max: "used" },
+} as const satisfies TypeFieldUses;
 
 const { text, paren, noted, not: negation, infix, member, inside } = Layout;
 const call = (callee: string, ...args: readonly Node[]): Node => ({ kind: "call", callee, args });
@@ -707,8 +709,8 @@ export const emitBlood = (model: Module, options: BloodOptions): Result<BloodOut
   const types = m.types.filter((t) => reachable.types.has(t.name));
   for (const t of types) bounded(Ty.named(t.name));
   for (const t of types) {
-    const handled: readonly string[] = handledFields[t.kind];
-    for (const key of Object.keys(t)) if (!handled.includes(key)) fail(`型 ${t.name}`, `Blood の生成器が扱わない指定 ${key} があります`);
+    const handled = typeFields[t.kind];
+    for (const key of Object.keys(t)) if (key !== "kind" && key !== "name" && !Object.hasOwn(handled, key)) fail(`型 ${t.name}`, `Blood の生成器が扱わない指定 ${key} があります`);
   }
 
   const embeddedConst = (c: ConstDef): string => {

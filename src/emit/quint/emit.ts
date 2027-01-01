@@ -16,6 +16,8 @@ import type { Ident } from "../../ir/name.ts";
 import { walkExpr } from "../../ir/transform.ts";
 import { Result } from "../../result.ts";
 import { knownViolatedIn } from "../../scope/known.ts";
+import { checkerOnly, constrained } from "../type-fields.ts";
+import type { TypeFieldUses } from "../type-fields.ts";
 
 export type GenerationError = { readonly target: string; readonly reason: string };
 
@@ -157,6 +159,32 @@ export const stepWithoutActors = "stepWithoutActors";
 
 export const hasStepWithoutActors = (m: Module): boolean =>
   m.actions.some((a) => a.actor !== undefined) && m.actions.some((a) => a.actor === undefined);
+
+const abstracted = { unused: "値を代表値に抽象するので、モデルには使わず、検査しない内容の一覧にだけ記録する" } as const;
+
+export const typeFields = {
+  id: {},
+  enum: { members: "used", failureReason: checkerOnly },
+  record: { fields: "used" },
+  sum: { variants: "used", failures: checkerOnly, failureReason: checkerOnly },
+  string: {
+    ...constrained,
+    secret: { unused: "代表値に抽象するので、秘密かどうかを区別しない" },
+    charset: abstracted,
+    minLength: abstracted,
+    maxLength: abstracted,
+    notBlank: abstracted,
+    format: abstracted,
+  },
+  bytes: { ...constrained, length: abstracted },
+  uri: { ...constrained, schemes: abstracted },
+  duration: {
+    ...constrained,
+    unit: "used",
+    min: { unused: "整数に抽象し、値の範囲は検査しない" },
+    max: { unused: "整数に抽象し、値の範囲は検査しない" },
+  },
+} as const satisfies TypeFieldUses;
 
 export const emitQuint = (
   m: Module,
