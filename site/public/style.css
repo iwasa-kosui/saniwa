@@ -1978,6 +1978,7 @@ button[aria-disabled="true"] {
 
   .sequence.is-enhanced .seq-controls .control {
     padding-inline: 0.45rem;
+    white-space: nowrap;
   }
 
   .sequence.is-enhanced .seq-controls .control[data-action="play"] {
@@ -2105,6 +2106,16 @@ button[aria-disabled="true"] {
 
   .sequence .seq-board {
     padding-bottom: 0.25rem;
+  }
+}
+
+@media (max-width: 22.49rem) {
+  .sequence.is-enhanced .seq-controls {
+    gap: 0.2rem;
+  }
+
+  .sequence.is-enhanced .seq-controls .control {
+    padding-inline: 0.3rem;
   }
 }
 

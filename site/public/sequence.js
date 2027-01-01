@@ -122,7 +122,10 @@ export const setUpSequence = (figure) => {
     const button = toButton(step.querySelector(".msg-label"));
     step.querySelector(".msg").addEventListener("click", () => {
       following = false;
+      const top = step.getBoundingClientRect().top;
       apply(Playback.jump(i));
+      // 上の吹き出しが閉じても、押した段階が指の位置に残るようにする
+      window.scrollBy({ top: step.getBoundingClientRect().top - top, behavior: "instant" });
     });
     button.setAttribute("aria-describedby", `sequence-route-${i}`);
     step.querySelector(".route").id = `sequence-route-${i}`;

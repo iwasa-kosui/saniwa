@@ -96,6 +96,15 @@ export const setUpSimulator = (root) => {
     if (current === turn && done.every(Boolean)) showMachines(state);
   };
 
+  const revealCurrent = () => {
+    const current = history.querySelectorAll("button")[Math.max(run.cursor - 1, 0)];
+    if (current === undefined) return;
+    const frame = history.getBoundingClientRect();
+    const box = current.getBoundingClientRect();
+    if (box.bottom > frame.bottom) history.scrollTop += box.bottom - frame.bottom + 4;
+    else if (box.top < frame.top) history.scrollTop -= frame.top - box.top + 4;
+  };
+
   const renderHistory = () => {
     const focused = [...history.querySelectorAll("button")].indexOf(document.activeElement);
     history.replaceChildren(...run.history.map((step, i) => {
@@ -116,13 +125,7 @@ export const setUpSimulator = (root) => {
     }));
     const buttons = [...history.querySelectorAll("button")];
     if (focused >= 0) buttons[Math.min(focused, buttons.length - 1)]?.focus({ preventScroll: true });
-    const current = buttons[Math.max(run.cursor - 1, 0)];
-    if (current !== undefined) {
-      const frame = history.getBoundingClientRect();
-      const box = current.getBoundingClientRect();
-      if (box.bottom > frame.bottom) history.scrollTop += box.bottom - frame.bottom + 4;
-      else if (box.top < frame.top) history.scrollTop -= frame.top - box.top + 4;
-    }
+    revealCurrent();
   };
 
   // 狭い画面では実行できない操作が隠れるので、フォーカスを次の操作か結果欄へ移す
@@ -180,11 +183,19 @@ export const setUpSimulator = (root) => {
     if (run.playing) timer = window.setTimeout(() => update(Run.forward(table, run)), 1400);
   };
 
-  const on = (button, act) => button.addEventListener("click", () => {
-    if (button.getAttribute("aria-disabled") !== "true") act();
+  const on = (button, act) => button.addEventListener("click", (event) => {
+    if (button.getAttribute("aria-disabled") !== "true") act(event);
   });
   for (const button of scenarioButtons) on(button, () => update(Run.choose(run, button.dataset.scenario)));
-  for (const button of operationButtons) on(button, () => update(Run.perform(table, run, button.dataset.operation)));
+  // 狭い画面では実行した操作が隠れて別の操作に入れ替わるので、長押しと連打で続けて実行しない
+  for (const button of operationButtons) {
+    on(button, (event) => {
+      if (!narrow.matches || event.detail <= 1) update(Run.perform(table, run, button.dataset.operation));
+    });
+    button.addEventListener("keydown", (event) => {
+      if (narrow.matches && event.repeat && event.key === "Enter") event.preventDefault();
+    });
+  }
   on(player("play"), () => update(run.playing ? Run.pause(run) : Run.play(run)));
   on(player("back"), () => update(Run.back(run)));
   on(player("forward"), () => update(Run.forward(table, Run.pause(run))));
@@ -200,6 +211,10 @@ export const setUpSimulator = (root) => {
     showMachines(table.states[Run.stateAt(table, run)]);
   });
   arrange();
+  // 閉じている間は位置を測れないので、開いたときに現在の項目まで送る
+  fold.addEventListener("toggle", () => {
+    if (fold.open) revealCurrent();
+  });
   fallback.hidden = true;
   panel.hidden = false;
   root.classList.add("is-enhanced");
