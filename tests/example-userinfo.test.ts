@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { demoAttributes } from "../examples/typescript-op/demo.ts";
 import type { AccountAttributes } from "../examples/typescript-op/host/accounts.ts";
 import { createUserInfo } from "../examples/typescript-op/http/userinfo.ts";
-import { err, none, some } from "../generated/typescript/runtime.ts";
+import { err, int, none, some } from "../generated/typescript/runtime.ts";
 import * as session from "../generated/typescript/session.ts";
 import { standardExterns } from "../generated/typescript/standard.ts";
 import {
@@ -89,7 +89,7 @@ describe("参考実装の UserInfo", () => {
       },
       inquire: () => err(rules.userInfoErrorResponse(session.UserInfoError.AccountMismatch)),
     });
-    const response = await handle({ headers: new Headers(), query: new Map(), form: none(), encodedForm: "", source: loopback });
+    const response = await handle({ headers: new Headers(), query: new Map(), form: none(), encodedForm: "", source: loopback, querySize: int(0), formSize: int(0) });
     expect([response.status, response.headers.get("www-authenticate"), response.headers.get("cache-control")]).toEqual([500, null, "no-store"]);
     expect(await response.text()).toBe("");
   });
