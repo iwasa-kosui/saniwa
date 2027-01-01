@@ -6,7 +6,9 @@ import { createAccountOperations } from "./execution/account.ts";
 import { createBrowserOperations } from "./execution/browser.ts";
 import { createClientOperations } from "./execution/client.ts";
 import type { ProviderState } from "./execution/state.ts";
+import { createThrottleOperations } from "./execution/throttle.ts";
 import { AccountDirectory } from "./host/accounts.ts";
+import type { Clock } from "./host/clock.ts";
 import type { SigningKey } from "./host/keys.ts";
 import { authenticate, hashPassword } from "./host/passwords.ts";
 import { createIssuance } from "./host/random.ts";
@@ -14,6 +16,7 @@ import type { Random } from "./host/random.ts";
 import { createViews } from "./host/views.ts";
 import { createAccount } from "./http/account.ts";
 import { createAuthorize } from "./http/authorize.ts";
+import { CorsPolicy } from "./http/cors.ts";
 import { createDispatcher } from "./http/dispatch.ts";
 import type { Handler, Methods } from "./http/dispatch.ts";
 import { createInteraction } from "./http/interaction.ts";
@@ -23,18 +26,21 @@ import { createToken } from "./http/token.ts";
 import { createUserInfo } from "./http/userinfo.ts";
 import { mapOption } from "./option.ts";
 import type { Store } from "./store/memory.ts";
+import type { ThrottleStore } from "./store/throttle.ts";
 
 export type HandlerDependencies = {
   readonly config: ProviderConfig;
   readonly store: Store<ProviderState>;
+  readonly throttleStore: ThrottleStore;
   readonly signingKey: SigningKey;
+  readonly clock: Clock;
   readonly random: Random;
   readonly reportError: (error: unknown) => void;
 };
 
 const requestIdPattern = /^[A-Za-z0-9_-]{22}$/u;
 
-export const createHandler = ({ config, store, signingKey, random, reportError }: HandlerDependencies): Handler => {
+export const createHandler = ({ config, store, throttleStore, signingKey, clock, random, reportError }: HandlerDependencies): Handler => {
   const { rules, issuer, baseUrl, endpoints, clientNames } = config;
   const issue = createIssuance(random);
   const unmatched = issue.unmatchedPassword();
@@ -50,6 +56,7 @@ export const createHandler = ({ config, store, signingKey, random, reportError }
   const pages = createPages(views);
   const browserOperations = createBrowserOperations(rules, store, issue);
   const clientOperations = createClientOperations(rules, store, issue);
+  const throttle = createThrottleOperations(config.loginThrottle, throttleStore, clock, issue.attemptId);
 
   const authorize = createAuthorize({
     rules,
@@ -64,6 +71,7 @@ export const createHandler = ({ config, store, signingKey, random, reportError }
     pages,
     issue,
     operations: browserOperations,
+    throttle,
     origin,
     authenticate: (username, password) => authenticate(accountOf((directory) => AccountDirectory.find(directory, username)), password, unmatched),
     hashPassword: (password) => hashPassword(password, issue.salt()),
@@ -71,14 +79,31 @@ export const createHandler = ({ config, store, signingKey, random, reportError }
   const userInfo = createUserInfo(clientOperations);
   const account = createAccount({ rules, views, issue, origin, path: accountPath, operations: createAccountOperations(rules, store) });
 
+  const tokenPath = new URL(endpoints.token).pathname;
+  const userInfoPath = new URL(endpoints.userInfo).pathname;
+  const jwksPath = new URL(endpoints.jwks).pathname;
+  const discoveryPath = new URL(`${baseUrl}/.well-known/openid-configuration`).pathname;
+
   const routes: ReadonlyMap<string, Methods> = new Map<string, Methods>([
     [new URL(endpoints.authorization).pathname, new Map([["GET", authorize.get], ["POST", authorize.post]])],
-    [new URL(endpoints.token).pathname, new Map([["POST", createToken(clientOperations, signingKey.signIdToken)]])],
-    [new URL(endpoints.userInfo).pathname, new Map([["GET", userInfo], ["POST", userInfo]])],
-    [new URL(endpoints.jwks).pathname, new Map([["GET", createJwks(signingKey.publicJwk)]])],
-    [new URL(`${baseUrl}/.well-known/openid-configuration`).pathname, new Map([["GET", createDiscovery(rules.providerMetadata())]])],
+    [tokenPath, new Map([["POST", createToken(clientOperations, signingKey.signIdToken)]])],
+    [userInfoPath, new Map([["GET", userInfo], ["POST", userInfo]])],
+    [jwksPath, new Map([["GET", createJwks(signingKey.publicJwk)]])],
+    [discoveryPath, new Map([["GET", createDiscovery(rules.providerMetadata())]])],
     [accountPath, new Map([["GET", account.show], ["POST", account.logout]])],
   ]);
+
+  const registeredOrigins = CorsPolicy.RegisteredOrigins(config.browserOrigins);
+  const corsPolicies: ReadonlyMap<string, CorsPolicy> = new Map([
+    [tokenPath, registeredOrigins],
+    [userInfoPath, registeredOrigins],
+    [jwksPath, CorsPolicy.AnyOrigin],
+    [discoveryPath, CorsPolicy.AnyOrigin],
+  ]);
+  const corsAt = (path: string): Option<CorsPolicy> => {
+    const policy = corsPolicies.get(path);
+    return policy === undefined ? none() : some(policy);
+  };
 
   const interactionAt = (path: string): Option<Methods> => {
     if (!path.startsWith(interactionPrefix)) return none();
@@ -93,5 +118,5 @@ export const createHandler = ({ config, store, signingKey, random, reportError }
     return methods === undefined ? interactionAt(path) : some(methods);
   };
 
-  return createDispatcher(methodsAt, reportError);
+  return createDispatcher(methodsAt, reportError, corsAt);
 };

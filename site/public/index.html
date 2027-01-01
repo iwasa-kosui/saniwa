@@ -11,7 +11,7 @@
   <link rel="canonical" href="https://saniwa.kosui.me/">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/style.css">
-  <script src="/main.js" defer></script>
+  <script type="module" src="/main.js"></script>
 </head>
 <body>
   <a class="skip" href="#main">本文へ移動</a>
@@ -20,9 +20,10 @@
       <details open>
         <summary>目次</summary>
         <ol>
-          <li><a href="#overview">概要</a></li>
+          <li><a href="#overview">目的</a></li>
+          <li><a href="#concept">コンセプト</a></li>
           <li><a href="#basics">OpenID Connect の基礎</a></li>
-          <li><a href="#scope">対応状況</a></li>
+          <li><a href="#scope">標準仕様への対応</a></li>
           <li><a href="#how">仕組み</a></li>
           <li><a href="#trace">仕様からコードまで</a></li>
           <li><a href="#demo">動作例</a></li>
@@ -36,101 +37,697 @@
     <main id="main" tabindex="-1">
       <header class="hero">
         <h1>saniwa</h1>
-        <p class="lead">saniwa は、TypeScript の DSL で記述した OpenID Connect の標準仕様から OpenID Provider のコアロジックを生成するプロジェクトです。同じ DSL から、モデル検査に使う Quint のモデルも生成します。</p>
-        <p class="note">現在開発中のため、本番環境での利用は想定していません。ソースコードは非公開です。記載内容は2027年1月1日時点のものです。</p>
+        <p class="lead">saniwa は、標準仕様の制約を守りながら、自由に OpenID Provider を構築できるようにするためのプロジェクトです。標準仕様を DSL で記述して検証し、そこから4つの言語のロジックを生成します。</p>
+        <p class="note">現在開発中のため、本番環境での利用は想定していません。ソースコードは非公開です。</p>
         <figure class="pipeline">
-          <div class="pipeline-flow" role="img" aria-label="RFC や OpenID Connect Core などの標準仕様をもとに DSL を書き、DSL から Quint のモデルと、TypeScript・Java・Go・Rust のコードを生成する流れの図">
-            <div class="node">
-              <p class="node-title">標準仕様</p>
-              <p>RFC、OpenID Connect Core など</p>
-            </div>
-            <div class="link"></div>
-            <div class="node node-main">
-              <p class="node-title">DSL</p>
-              <p>型、ルール、状態遷移</p>
-            </div>
-            <div class="link link-plain"></div>
-            <div class="branches">
-              <div class="node">
-                <p class="node-title">Quint のモデル</p>
-                <p>モデル検査で設計の不備を検出</p>
-              </div>
-              <div class="node">
-                <p class="node-title">TypeScript / Java / Go / Rust</p>
-                <p>アプリケーションに組み込み</p>
-              </div>
+          <div class="pipeline-flow" role="group" aria-label="RFC や OpenID Connect Core などの標準仕様をもとに DSL を書き、DSL から Quint のモデルと、TypeScript・Java・Go・Rust のコードを生成する流れの図">
+            <div class="node" data-stage="spec"><span class="node-title">標準仕様</span> <span class="node-sub">RFC、OpenID Connect Core など</span></div>
+            <div class="link" data-link="spec"></div>
+            <div class="node node-main" data-stage="dsl"><span class="node-title">DSL</span> <span class="node-sub">型、ルール、状態遷移</span></div>
+            <div class="link link-plain" data-link="dsl"></div>
+            <div class="branches split">
+              <div class="node" data-stage="quint"><span class="node-title">Quint のモデル</span> <span class="node-sub">モデル検査で設計の不備を検出</span></div>
+              <div class="node" data-stage="code"><span class="node-title">TypeScript / Java / Go / Rust</span> <span class="node-sub">アプリケーションに組み込み</span></div>
             </div>
           </div>
           <figcaption>4言語のコードは、Quint を経由せず DSL から直接生成します。</figcaption>
         </figure>
+        <div class="pipeline-detail">
+          <p class="detail-topic">認可コードは1回しか使用できない</p>
+          <div class="panels">
+            <div class="panel" data-panel="spec">
+              <p class="panel-title">標準仕様</p>
+              <p class="panel-text">RFC 6749 の要件です。</p>
+              <blockquote lang="en" cite="https://www.rfc-editor.org/rfc/rfc6749.html#section-4.1.2">
+                <p>the authorization server MUST deny the request</p>
+              </blockquote>
+            </div>
+            <div class="panel" data-panel="dsl">
+              <p class="panel-title">DSL</p>
+              <p class="panel-text">根拠となる要件とともに、ルールを定義します。</p>
+              <figure class="excerpt"><figcaption>models/session/rules.ts</figcaption><pre tabindex="0" role="group" aria-label="models/session/rules.ts の抜粋" data-source="models/session/rules.ts"><code>id: "session/code/replay-denied",
+<span class="gap">…</span>
+isUsed.call(code),</code></pre></figure>
+            </div>
+            <div class="panel" data-panel="quint">
+              <p class="panel-title">Quint のモデル</p>
+              <p class="panel-text">モデル検査の対象となる定義が生成されます。</p>
+              <figure class="excerpt"><figcaption>generated/quint/session.qnt</figcaption><pre tabindex="0" role="group" aria-label="generated/quint/session.qnt の抜粋" data-source="generated/quint/session.qnt"><code>pure def replayDetected(code: Code): bool = isUsed(code)</code></pre></figure>
+            </div>
+            <div class="panel" data-panel="code">
+              <p class="panel-title">TypeScript / Java / Go / Rust</p>
+              <p class="panel-text">各言語の関数が生成されます。</p>
+              <figure class="excerpt"><figcaption>generated/typescript/session.ts</figcaption><pre tabindex="0" role="group" aria-label="generated/typescript/session.ts の抜粋" data-source="generated/typescript/session.ts"><code>const replayDetected = (code: Code): boolean =&gt; {</code></pre></figure>
+            </div>
+          </div>
+          <p class="visually-hidden" aria-live="polite" data-live></p>
+        </div>
       </header>
 
       <section id="overview">
-        <h2>概要</h2>
-        <p>OpenID Connect は、「Google でログイン」のようなシングルサインオンやソーシャルログインに広く使われている認証の標準仕様です。アカウントを管理し、ユーザーを認証するサーバーを OpenID Provider と呼びます。</p>
-        <p>OpenID Provider の開発では、10本を超える RFC と関連仕様への準拠が求められます。実装の不備は、不正ログインや情報漏洩に直結します。saniwa は、次の3つの課題の解決を目的としています。</p>
-        <h3>仕様と実装のトレーサビリティ</h3>
-        <p>開発が進むと、コードが仕様のどの要件に対応しているのかを追跡しにくくなります。saniwa では、DSL のルールに RFC の該当箇所を紐づけて管理します。実装が漏れている要件は、静的チェックで検出します。</p>
-        <h3>単体テストでは検出できない脆弱性</h3>
-        <p>個々のバリデーションが正しくても、複数タブでの並行操作や攻撃者の介入によって脆弱性が生じることがあります。saniwa では、DSL から生成したモデルでさまざまな操作順序を検証します。</p>
-        <h3>言語間の実装差異</h3>
-        <p>同じ仕様を複数の言語で個別に実装すると、挙動に差異が生じます。saniwa は、共通の DSL から TypeScript、Java、Go、Rust のコードを生成し、挙動を統一します。</p>
-        <dl class="stats">
-          <div><dt>登録済みの仕様の要件</dt><dd>293件</dd></div>
-          <div><dt>独自の設計判断</dt><dd>123件</dd></div>
-          <div><dt>不変条件</dt><dd>56件</dd></div>
-          <div><dt>生成する言語</dt><dd>4</dd></div>
-        </dl>
+        <h2>目的</h2>
+        <p>「Google でログイン」のように、自社のアカウントで外部のアプリケーションにログインできるようにするには、OpenID Provider が必要です。OpenID Provider は、ユーザーを認証し、その結果をアプリケーションに伝えるサーバーです。両者のやり取りは、OpenID Connect という標準仕様で定められています。</p>
+        <p>既製の認証サービスや認証サーバーを導入すると、アカウントの管理方法や画面は製品の仕様に制約されます。一方、自社で開発すると、10本を超える RFC と関連仕様を正しく実装する必要があります。実装の不備は、不正ログインや情報漏洩に直結します。</p>
+        <p>saniwa は、標準仕様への準拠と、自由な構築を両立することを目指しています。</p>
+      </section>
+
+      <section id="concept">
+        <h2>コンセプト</h2>
+        <p class="concept-lead">ロジックは検証済みの DSL から生成し、標準仕様への準拠を保証する。開発者は、その制約の中で自由に OpenID Provider を構築する。</p>
+        <figure class="concept" aria-labelledby="concept-caption">
+          <div class="concept-toolbar">
+            <button type="button" class="control concept-play" hidden>検証の流れを再生</button>
+          </div>
+          <svg class="concept-art concept-wide" viewBox="0 0 780 696" role="img" aria-label="標準仕様の要件を DSL のルールに対応づけて状態を検証し、生成されたロジックに、差し込み口と形の合うプラグインの部品を組み込む図">
+            <path class="c-zone" d="M12,0H768Q780,0 780,12V284Q780,296 768,296H316Q304,296 304,308V684Q304,696 292,696H12Q0,696 0,684V12Q0,0 12,0Z"/>
+            <text class="c-band" x="32" y="32">標準仕様への準拠を保証する部分</text>
+            <text class="c-band" x="328" y="324">自由に構築する部分</text>
+            <rect class="c-sheet" x="32" y="56" width="176" height="112" rx="6"/>
+            <text class="c-doc" x="44" y="74">RFC 6749</text>
+            <rect class="c-sheet" x="40" y="80" width="176" height="112" rx="6"/>
+            <text class="c-doc" x="52" y="98">RFC 7636</text>
+            <rect class="c-sheet" x="48" y="104" width="176" height="112" rx="6"/>
+            <text class="c-doc" x="60" y="122">OpenID Connect Core</text>
+            <g class="c-req" data-req="0"><rect class="c-mark" x="54" y="132" width="170" height="16"/><rect class="c-key" x="60" y="138" width="132" height="4" rx="2"/></g>
+            <g class="c-req" data-req="1"><rect class="c-mark" x="54" y="160" width="170" height="16"/><rect class="c-key" x="60" y="166" width="148" height="4" rx="2"/></g>
+            <g class="c-req" data-req="2"><rect class="c-mark" x="54" y="188" width="170" height="16"/><rect class="c-key" x="60" y="194" width="116" height="4" rx="2"/></g>
+            <rect class="c-bar" x="60" y="152" width="152" height="4" rx="2"/>
+            <rect class="c-bar" x="60" y="180" width="108" height="4" rx="2"/>
+            <rect class="c-sheet" x="312" y="56" width="160" height="160" rx="6"/>
+            <g class="c-rule" data-rule="0"><rect class="c-mark" x="312" y="76" width="154" height="32"/><rect class="c-key" x="328" y="84" width="88" height="4" rx="2"/><rect class="c-key" x="344" y="96" width="72" height="4" rx="2"/></g>
+            <g class="c-rule" data-rule="1"><rect class="c-mark" x="312" y="124" width="154" height="32"/><rect class="c-key" x="328" y="132" width="72" height="4" rx="2"/><rect class="c-key" x="344" y="144" width="96" height="4" rx="2"/></g>
+            <g class="c-rule" data-rule="2"><rect class="c-mark" x="312" y="172" width="154" height="32"/><rect class="c-key" x="328" y="180" width="96" height="4" rx="2"/><rect class="c-key" x="344" y="192" width="56" height="4" rx="2"/></g>
+            <rect class="c-bar" x="328" y="68" width="56" height="4" rx="2"/>
+            <rect class="c-bar" x="344" y="114" width="80" height="4" rx="2"/>
+            <rect class="c-bar" x="344" y="162" width="64" height="4" rx="2"/>
+            <rect class="c-bar" x="328" y="204" width="40" height="4" rx="2"/>
+            <g class="c-wire" data-wire="0"><path class="c-link" d="M224,140C264,140 272,92 312,92" pathLength="1"/><circle class="c-end c-from" cx="224" cy="140" r="3"/><circle class="c-end c-to" cx="312" cy="92" r="3"/></g>
+            <g class="c-wire" data-wire="1"><path class="c-link" d="M224,168C264,168 272,140 312,140" pathLength="1"/><circle class="c-end c-from" cx="224" cy="168" r="3"/><circle class="c-end c-to" cx="312" cy="140" r="3"/></g>
+            <g class="c-wire" data-wire="2"><path class="c-link" d="M224,196C264,196 272,188 312,188" pathLength="1"/><circle class="c-end c-from" cx="224" cy="196" r="3"/><circle class="c-end c-to" cx="312" cy="188" r="3"/></g>
+            <g class="c-step"><path class="c-link" d="M480,136H545" pathLength="1"/><path class="c-head" d="M553,136l-9,-5v10Z"/></g>
+            <path class="c-edge" data-layer="1" d="M560,136L600,112"/>
+            <path class="c-edge" data-layer="1" d="M560,136L600,160"/>
+            <path class="c-edge" data-layer="2" d="M600,112L640,88"/>
+            <path class="c-edge" data-layer="2" d="M600,112L640,136"/>
+            <path class="c-edge" data-layer="2" d="M600,160L640,136"/>
+            <path class="c-edge" data-layer="2" d="M600,160L640,184"/>
+            <path class="c-edge" data-layer="3" d="M640,88L680,112"/>
+            <path class="c-edge" data-layer="3" d="M640,136L680,112"/>
+            <path class="c-edge" data-layer="3" d="M640,136L680,160"/>
+            <path class="c-edge" data-layer="3" d="M640,184L680,160"/>
+            <path class="c-edge" data-layer="4" d="M680,112L720,136"/>
+            <path class="c-edge" data-layer="4" d="M680,160L720,136"/>
+            <circle class="c-node" data-layer="0" data-order="0" cx="560" cy="136" r="7"/>
+            <circle class="c-node" data-layer="1" data-order="0" cx="600" cy="112" r="7"/>
+            <circle class="c-node" data-layer="1" data-order="1" cx="600" cy="160" r="7"/>
+            <circle class="c-node" data-layer="2" data-order="0" cx="640" cy="88" r="7"/>
+            <circle class="c-node" data-layer="2" data-order="1" cx="640" cy="136" r="7"/>
+            <circle class="c-node" data-layer="2" data-order="2" cx="640" cy="184" r="7"/>
+            <circle class="c-node" data-layer="3" data-order="0" cx="680" cy="112" r="7"/>
+            <circle class="c-node" data-layer="3" data-order="1" cx="680" cy="160" r="7"/>
+            <circle class="c-node" data-layer="4" data-order="0" cx="720" cy="136" r="7"/>
+            <g class="c-check"><circle cx="722" cy="200" r="14"/><path d="M716,200l4,5l8,-9" pathLength="1"/></g>
+            <text class="c-caption" x="128" y="248" text-anchor="middle">標準仕様</text>
+            <text class="c-caption" x="392" y="248" text-anchor="middle">DSL</text>
+            <text class="c-caption" x="640" y="248" text-anchor="middle">検証</text>
+            <g class="c-feed"><path class="c-link" d="M640,260V264Q640,276 628,276H166Q154,276 154,288V312" pathLength="1"/><path class="c-head" d="M154,320l-5,-9h10Z"/></g>
+            <path class="c-pulse" d="M40,320H296Q304,320 304,328V372C294.67,369.33 285.33,366.67 276,364C276,377.33 276,390.67 276,404C285.33,401.33 294.67,398.67 304,396V476C296.85,476 290.25,479.81 286.68,486C283.11,492.19 283.11,499.81 286.68,506C290.25,512.19 296.85,516 304,516V588C294.67,594.67 285.33,601.33 276,608C276,608 276,608 276,608C285.33,614.67 294.67,621.33 304,628V664Q304,672 296,672H40Q32,672 32,664V328Q32,320 40,320Z"/>
+            <path class="c-block" d="M40,320H296Q304,320 304,328V372C294.67,369.33 285.33,366.67 276,364C276,377.33 276,390.67 276,404C285.33,401.33 294.67,398.67 304,396V476C296.85,476 290.25,479.81 286.68,486C283.11,492.19 283.11,499.81 286.68,506C290.25,512.19 296.85,516 304,516V588C294.67,594.67 285.33,601.33 276,608C276,608 276,608 276,608C285.33,614.67 294.67,621.33 304,628V664Q304,672 296,672H40Q32,672 32,664V328Q32,320 40,320Z"/>
+            <text class="c-block-title" x="154" y="492" text-anchor="middle">生成されたロジック</text>
+            <text class="c-block-sub" x="154" y="520" text-anchor="middle">TypeScript / Java / Go / Rust</text>
+            <g class="c-part" data-part="0" data-x="304" data-y="384" data-width="400" data-height="96" data-bad="44" data-away="72" data-fit="0,12 -9.33,14.67 -18.67,17.33 -28,20 -28,6.67 -28,-6.67 -28,-20 -18.67,-17.33 -9.33,-14.67 0,-12" data-clash="0,28 -9.33,28 -18.67,28 -28,28 -28,9.33 -28,-9.33 -28,-28 -18.67,-28 -9.33,-28 0,-28" transform="translate(304 384)">
+              <path class="c-body" d="M0,-48H392Q400,-48 400,-40V40Q400,48 392,48H0V12C-9.33,14.67 -18.67,17.33 -28,20C-28,6.67 -28,-6.67 -28,-20C-18.67,-17.33 -9.33,-14.67 0,-12Z"/>
+              <path class="c-icon" transform="translate(31 -17)" d="M7,-4L-7,-7V7L7,4Z"/>
+              <text class="c-label" x="46" y="-12">データの保存</text>
+              <text class="c-value" x="24" y="24">PostgreSQL</text>
+            </g>
+            <path class="c-cross" data-cross="0" transform="translate(312 384)" d="M-5,-5L5,5M5,-5L-5,5"/>
+            <g class="c-part" data-part="1" data-x="304" data-y="496" data-width="400" data-height="96" data-bad="44" data-away="72" data-fit="0,20 -7.15,20 -13.75,16.19 -17.32,10 -20.89,3.81 -20.89,-3.81 -17.32,-10 -13.75,-16.19 -7.15,-20 0,-20" data-clash="0,28 -9.33,28 -18.67,28 -28,28 -28,9.33 -28,-9.33 -28,-28 -18.67,-28 -9.33,-28 0,-28" transform="translate(304 496)">
+              <path class="c-body" d="M0,-48H392Q400,-48 400,-40V40Q400,48 392,48H0V20C-7.15,20 -13.75,16.19 -17.32,10C-20.89,3.81 -20.89,-3.81 -17.32,-10C-13.75,-16.19 -7.15,-20 0,-20Z"/>
+              <path class="c-icon" transform="translate(31 -17)" d="M4,-8A8,8 0 0 0 4,8Z"/>
+              <text class="c-label" x="46" y="-12">画面</text>
+              <text class="c-value" x="24" y="24">サーバーサイドレンダリング</text>
+            </g>
+            <path class="c-cross" data-cross="1" transform="translate(312 496)" d="M-5,-5L5,5M5,-5L-5,5"/>
+            <g class="c-part" data-part="2" data-x="304" data-y="608" data-width="400" data-height="96" data-bad="44" data-away="72" data-fit="0,20 -9.33,13.33 -18.67,6.67 -28,0 -28,0 -28,0 -28,0 -18.67,-6.67 -9.33,-13.33 0,-20" data-clash="0,28 -9.33,28 -18.67,28 -28,28 -28,9.33 -28,-9.33 -28,-28 -18.67,-28 -9.33,-28 0,-28" transform="translate(304 608)">
+              <path class="c-body" d="M0,-48H392Q400,-48 400,-40V40Q400,48 392,48H0V20C-9.33,13.33 -18.67,6.67 -28,0C-28,0 -28,0 -28,0C-18.67,-6.67 -9.33,-13.33 0,-20Z"/>
+              <path class="c-icon" transform="translate(31 -17)" d="M7,-8L-7,0L7,8Z"/>
+              <text class="c-label" x="46" y="-12">認証方法</text>
+              <text class="c-value" x="24" y="24">パスワード</text>
+            </g>
+            <path class="c-cross" data-cross="2" transform="translate(312 608)" d="M-5,-5L5,5M5,-5L-5,5"/>
+          </svg>
+          <svg class="concept-art concept-narrow" viewBox="0 0 340 1120" role="img" aria-label="標準仕様の要件を DSL のルールに対応づけて状態を検証し、生成されたロジックに、差し込み口と形の合うプラグインの部品を組み込む図">
+            <path class="c-zone" d="M12,0H328Q340,0 340,12V652Q340,664 328,664H104Q92,664 92,676V1108Q92,1120 80,1120H12Q0,1120 0,1108V12Q0,0 12,0Z"/>
+            <text class="c-band" x="16" y="28">標準仕様への準拠を保証する部分</text>
+            <rect class="c-sheet" x="24" y="48" width="176" height="112" rx="6"/>
+            <text class="c-doc" x="36" y="66">RFC 6749</text>
+            <rect class="c-sheet" x="32" y="72" width="176" height="112" rx="6"/>
+            <text class="c-doc" x="44" y="90">RFC 7636</text>
+            <rect class="c-sheet" x="40" y="96" width="176" height="112" rx="6"/>
+            <text class="c-doc" x="52" y="114">OpenID Connect Core</text>
+            <g class="c-req" data-req="0"><rect class="c-mark" x="46" y="124" width="170" height="16"/><rect class="c-key" x="52" y="130" width="132" height="4" rx="2"/></g>
+            <g class="c-req" data-req="1"><rect class="c-mark" x="46" y="152" width="170" height="16"/><rect class="c-key" x="52" y="158" width="148" height="4" rx="2"/></g>
+            <g class="c-req" data-req="2"><rect class="c-mark" x="46" y="180" width="170" height="16"/><rect class="c-key" x="52" y="186" width="116" height="4" rx="2"/></g>
+            <rect class="c-bar" x="52" y="144" width="152" height="4" rx="2"/>
+            <rect class="c-bar" x="52" y="172" width="108" height="4" rx="2"/>
+            <text class="c-caption" x="128" y="232" text-anchor="middle">標準仕様</text>
+            <rect class="c-sheet" x="40" y="256" width="176" height="160" rx="6"/>
+            <g class="c-rule" data-rule="2"><rect class="c-mark" x="46" y="276" width="170" height="32"/><rect class="c-key" x="56" y="284" width="88" height="4" rx="2"/><rect class="c-key" x="72" y="296" width="72" height="4" rx="2"/></g>
+            <g class="c-rule" data-rule="1"><rect class="c-mark" x="46" y="324" width="170" height="32"/><rect class="c-key" x="56" y="332" width="72" height="4" rx="2"/><rect class="c-key" x="72" y="344" width="96" height="4" rx="2"/></g>
+            <g class="c-rule" data-rule="0"><rect class="c-mark" x="46" y="372" width="170" height="32"/><rect class="c-key" x="56" y="380" width="96" height="4" rx="2"/><rect class="c-key" x="72" y="392" width="56" height="4" rx="2"/></g>
+            <rect class="c-bar" x="56" y="268" width="56" height="4" rx="2"/>
+            <rect class="c-bar" x="72" y="314" width="80" height="4" rx="2"/>
+            <rect class="c-bar" x="72" y="362" width="64" height="4" rx="2"/>
+            <rect class="c-bar" x="56" y="404" width="40" height="4" rx="2"/>
+            <g class="c-wire" data-wire="0"><path class="c-link" d="M216,132C328,132 328,388 216,388" pathLength="1"/><circle class="c-end c-from" cx="216" cy="132" r="3"/><circle class="c-end c-to" cx="216" cy="388" r="3"/></g>
+            <g class="c-wire" data-wire="1"><path class="c-link" d="M216,160C292,160 292,340 216,340" pathLength="1"/><circle class="c-end c-from" cx="216" cy="160" r="3"/><circle class="c-end c-to" cx="216" cy="340" r="3"/></g>
+            <g class="c-wire" data-wire="2"><path class="c-link" d="M216,188C256,188 256,292 216,292" pathLength="1"/><circle class="c-end c-from" cx="216" cy="188" r="3"/><circle class="c-end c-to" cx="216" cy="292" r="3"/></g>
+            <text class="c-caption" x="128" y="440" text-anchor="middle">DSL</text>
+            <g class="c-step"><path class="c-link" d="M128,450V469" pathLength="1"/><path class="c-head" d="M128,477l-5,-9h10Z"/></g>
+            <path class="c-edge" data-layer="1" d="M128,484L104,516"/>
+            <path class="c-edge" data-layer="1" d="M128,484L152,516"/>
+            <path class="c-edge" data-layer="2" d="M104,516L80,548"/>
+            <path class="c-edge" data-layer="2" d="M104,516L128,548"/>
+            <path class="c-edge" data-layer="2" d="M152,516L128,548"/>
+            <path class="c-edge" data-layer="2" d="M152,516L176,548"/>
+            <path class="c-edge" data-layer="3" d="M80,548L104,580"/>
+            <path class="c-edge" data-layer="3" d="M128,548L104,580"/>
+            <path class="c-edge" data-layer="3" d="M128,548L152,580"/>
+            <path class="c-edge" data-layer="3" d="M176,548L152,580"/>
+            <path class="c-edge" data-layer="4" d="M104,580L128,612"/>
+            <path class="c-edge" data-layer="4" d="M152,580L128,612"/>
+            <circle class="c-node" data-layer="0" data-order="0" cx="128" cy="484" r="7"/>
+            <circle class="c-node" data-layer="1" data-order="0" cx="104" cy="516" r="7"/>
+            <circle class="c-node" data-layer="1" data-order="1" cx="152" cy="516" r="7"/>
+            <circle class="c-node" data-layer="2" data-order="0" cx="80" cy="548" r="7"/>
+            <circle class="c-node" data-layer="2" data-order="1" cx="128" cy="548" r="7"/>
+            <circle class="c-node" data-layer="2" data-order="2" cx="176" cy="548" r="7"/>
+            <circle class="c-node" data-layer="3" data-order="0" cx="104" cy="580" r="7"/>
+            <circle class="c-node" data-layer="3" data-order="1" cx="152" cy="580" r="7"/>
+            <circle class="c-node" data-layer="4" data-order="0" cx="128" cy="612" r="7"/>
+            <g class="c-check"><circle cx="188" cy="612" r="14"/><path d="M182,612l4,5l8,-9" pathLength="1"/></g>
+            <text class="c-caption" x="128" y="644" text-anchor="middle">検証</text>
+            <g class="c-feed"><path class="c-link" d="M104,639H62Q50,639 50,651V672" pathLength="1"/><path class="c-head" d="M50,680l-5,-9h10Z"/></g>
+            <path class="c-pulse" d="M16,680H84Q92,680 92,688V851C85.33,848.67 78.67,846.33 72,844C72,854.67 72,865.33 72,876C78.67,873.67 85.33,871.33 92,869V944C86.28,944 81,947.05 78.14,952C75.29,956.95 75.29,963.05 78.14,968C81,972.95 86.28,976 92,976V1044C85.33,1049.33 78.67,1054.67 72,1060C72,1060 72,1060 72,1060C78.67,1065.33 85.33,1070.67 92,1076V1104Q92,1112 84,1112H16Q8,1112 8,1104V688Q8,680 16,680Z"/>
+            <path class="c-block" d="M16,680H84Q92,680 92,688V851C85.33,848.67 78.67,846.33 72,844C72,854.67 72,865.33 72,876C78.67,873.67 85.33,871.33 92,869V944C86.28,944 81,947.05 78.14,952C75.29,956.95 75.29,963.05 78.14,968C81,972.95 86.28,976 92,976V1044C85.33,1049.33 78.67,1054.67 72,1060C72,1060 72,1060 72,1060C78.67,1065.33 85.33,1070.67 92,1076V1104Q92,1112 84,1112H16Q8,1112 8,1104V688Q8,680 16,680Z"/>
+            <text class="c-block-title" x="50" y="712" text-anchor="middle">生成</text>
+            <text class="c-block-title" x="50" y="732" text-anchor="middle">された</text>
+            <text class="c-block-title" x="50" y="752" text-anchor="middle">ロジック</text>
+            <text class="c-block-sub" x="50" y="780" text-anchor="middle">TypeScript</text>
+            <text class="c-block-sub" x="50" y="798" text-anchor="middle">Java</text>
+            <text class="c-block-sub" x="50" y="816" text-anchor="middle">Go</text>
+            <text class="c-block-sub" x="50" y="834" text-anchor="middle">Rust</text>
+            <text class="c-band" x="106" y="804">自由に構築する部分</text>
+            <g class="c-part" data-part="0" data-x="92" data-y="860" data-width="200" data-height="88" data-bad="32" data-away="44" data-fit="0,9 -6.67,11.33 -13.33,13.67 -20,16 -20,5.33 -20,-5.33 -20,-16 -13.33,-13.67 -6.67,-11.33 0,-9" data-clash="0,22 -6.67,22 -13.33,22 -20,22 -20,7.33 -20,-7.33 -20,-22 -13.33,-22 -6.67,-22 0,-22" transform="translate(92 860)">
+              <path class="c-body" d="M0,-44H192Q200,-44 200,-36V36Q200,44 192,44H0V9C-6.67,11.33 -13.33,13.67 -20,16C-20,5.33 -20,-5.33 -20,-16C-13.33,-13.67 -6.67,-11.33 0,-9Z"/>
+              <path class="c-icon" transform="translate(21 -23)" d="M7,-4L-7,-7V7L7,4Z"/>
+              <text class="c-label" x="36" y="-18">データの保存</text>
+              <text class="c-value" x="14" y="16"><tspan x="14" dy="0">PostgreSQL</tspan></text>
+            </g>
+            <path class="c-cross" data-cross="0" transform="translate(98 860)" d="M-5,-5L5,5M5,-5L-5,5"/>
+            <g class="c-part" data-part="1" data-x="92" data-y="960" data-width="200" data-height="88" data-bad="32" data-away="44" data-fit="0,16 -5.72,16 -11,12.95 -13.86,8 -16.71,3.05 -16.71,-3.05 -13.86,-8 -11,-12.95 -5.72,-16 0,-16" data-clash="0,22 -6.67,22 -13.33,22 -20,22 -20,7.33 -20,-7.33 -20,-22 -13.33,-22 -6.67,-22 0,-22" transform="translate(92 960)">
+              <path class="c-body" d="M0,-44H192Q200,-44 200,-36V36Q200,44 192,44H0V16C-5.72,16 -11,12.95 -13.86,8C-16.71,3.05 -16.71,-3.05 -13.86,-8C-11,-12.95 -5.72,-16 0,-16Z"/>
+              <path class="c-icon" transform="translate(21 -23)" d="M4,-8A8,8 0 0 0 4,8Z"/>
+              <text class="c-label" x="36" y="-18">画面</text>
+              <text class="c-value" x="14" y="7"><tspan x="14" dy="0">サーバーサイド</tspan><tspan x="14" dy="22">レンダリング</tspan></text>
+            </g>
+            <path class="c-cross" data-cross="1" transform="translate(98 960)" d="M-5,-5L5,5M5,-5L-5,5"/>
+            <g class="c-part" data-part="2" data-x="92" data-y="1060" data-width="200" data-height="88" data-bad="32" data-away="44" data-fit="0,16 -6.67,10.67 -13.33,5.33 -20,0 -20,0 -20,0 -20,0 -13.33,-5.33 -6.67,-10.67 0,-16" data-clash="0,22 -6.67,22 -13.33,22 -20,22 -20,7.33 -20,-7.33 -20,-22 -13.33,-22 -6.67,-22 0,-22" transform="translate(92 1060)">
+              <path class="c-body" d="M0,-44H192Q200,-44 200,-36V36Q200,44 192,44H0V16C-6.67,10.67 -13.33,5.33 -20,0C-20,0 -20,0 -20,0C-13.33,-5.33 -6.67,-10.67 0,-16Z"/>
+              <path class="c-icon" transform="translate(21 -23)" d="M7,-8L-7,0L7,8Z"/>
+              <text class="c-label" x="36" y="-18">認証方法</text>
+              <text class="c-value" x="14" y="16"><tspan x="14" dy="0">パスワード</tspan></text>
+            </g>
+            <path class="c-cross" data-cross="2" transform="translate(98 1060)" d="M-5,-5L5,5M5,-5L-5,5"/>
+          </svg>
+          <div class="concept-slots">
+            <div class="concept-slot" data-slot>
+              <p class="concept-name"><svg class="concept-icon" viewBox="-8 -8 16 16" aria-hidden="true"><path d="M7,-4L-7,-7V7L7,4Z"/></svg>データの保存</p>
+              <p class="concept-rule">守るべき制約: 状態の取得から保存までを、アトミックに実行する</p>
+              <div class="concept-options" role="group" aria-label="データの保存のプラグイン" hidden>
+                <button type="button" class="control" data-valid="true">PostgreSQL</button>
+                <button type="button" class="control" data-valid="true">DynamoDB</button>
+                <button type="button" class="control" data-valid="false">排他制御のない保存</button>
+              </div>
+            </div>
+            <div class="concept-slot" data-slot>
+              <p class="concept-name"><svg class="concept-icon" viewBox="-8 -8 16 16" aria-hidden="true"><path d="M4,-8A8,8 0 0 0 4,8Z"/></svg>画面</p>
+              <p class="concept-rule">守るべき制約: フォームの送信元を検証する</p>
+              <div class="concept-options" role="group" aria-label="画面のプラグイン" hidden>
+                <button type="button" class="control" data-valid="true" data-lines="サーバーサイド|レンダリング">サーバーサイドレンダリング</button>
+                <button type="button" class="control" data-valid="true" data-lines="シングルページ|アプリケーション">シングルページアプリケーション</button>
+                <button type="button" class="control" data-valid="false">CSRF 対策のない画面</button>
+              </div>
+            </div>
+            <div class="concept-slot" data-slot>
+              <p class="concept-name"><svg class="concept-icon" viewBox="-8 -8 16 16" aria-hidden="true"><path d="M7,-8L-7,0L7,8Z"/></svg>認証方法</p>
+              <p class="concept-rule">守るべき制約: ユーザーを認証した時刻を渡す</p>
+              <div class="concept-options" role="group" aria-label="認証方法のプラグイン" hidden>
+                <button type="button" class="control" data-valid="true">パスワード</button>
+                <button type="button" class="control" data-valid="true">パスキー</button>
+                <button type="button" class="control" data-valid="false">認証時刻を渡さない処理</button>
+              </div>
+            </div>
+          </div>
+          <p class="concept-result" aria-live="polite" hidden></p>
+          <figcaption id="concept-caption">プラグインの構想を示す図です。プラグインの仕組みは、まだ提供していません。</figcaption>
+        </figure>
+        <h3>ロジックは DSL から生成する</h3>
+        <p>標準仕様の要件を DSL で定義し、各言語のロジックを生成します。DSL のルールには、根拠となる RFC の該当箇所を紐づけます。実装が漏れている要件は、静的チェックで検出します。1つの DSL から生成するため、言語ごとの実装差異も防止できます。</p>
+        <h3>DSL を検証し、実装の準拠を保証する</h3>
+        <p>個々のバリデーションが正しくても、複数タブでの並行操作や攻撃者の介入によって脆弱性が生じることがあります。そのため、DSL から生成したモデルで、さまざまな操作順序を検証します。生成コードの実行結果が DSL の評価結果と一致することも、テストで確認します。</p>
+        <p>検証済みの DSL から実装を生成することで、標準仕様への準拠を保証する設計です。現時点で保証できる範囲は、<a href="#verification">検証</a>で説明します。</p>
+        <h3>制約の中で、自由に構築する</h3>
+        <p>データベース、画面、認証方法などは、プラグインとして自由に組み合わせられるようにします。プラグインが守るべき制約は型やスキーマで表現し、違反を実装の段階で検出します。依存型を備えた言語では、より複雑な制約も型で表現し、コンパイル時に検証することを目指しています。</p>
+        <p>現在は、リクエストの検証や状態遷移などの判定を生成コードが担い、入力と出力を型で制限しています。プラグインの仕組みと、依存型を備えた言語への対応は、今後の開発項目です。</p>
       </section>
 
       <section id="basics">
         <h2>OpenID Connect の基礎</h2>
         <p>OpenID Connect では、ログイン機能を利用するアプリケーションを「クライアント」と呼びます。クライアントはユーザーの認証を OpenID Provider に委任し、認証結果を受け取ります。標準的な処理フローは次のとおりです。</p>
+        <p>発行されるトークンは2種類です。「ID Token」は、ユーザーの識別子や認証日時を含む署名付きのトークンです。「アクセストークン」は、API からユーザー情報を取得する際の認可に使用します。</p>
         <figure class="sequence" aria-labelledby="sequence-caption">
           <figcaption id="sequence-caption">認可コードフロー</figcaption>
+          <div class="seq-controls" hidden>
+            <button type="button" class="control" data-action="play">再生</button>
+            <button type="button" class="control" data-action="prev">前へ</button>
+            <button type="button" class="control" data-action="next">次へ</button>
+            <button type="button" class="control" data-action="overview">全体表示</button>
+            <span class="seq-progress"><span class="seq-count"></span><span class="seq-bar" aria-hidden="true"><span></span></span></span>
+          </div>
           <div class="parties" aria-hidden="true">
-            <span>ユーザー</span>
+            <span>ブラウザ</span>
             <span>クライアント</span>
             <span>OpenID Provider</span>
           </div>
-          <ol>
-            <li><div class="message span-12"><p class="route">ユーザー → クライアント</p><p>ログインを開始</p></div></li>
-            <li><div class="message span-23"><p class="route">クライアント → OpenID Provider</p><p>認可リクエスト <span class="via">ブラウザ経由</span></p></div></li>
-            <li><div class="message span-13"><p class="route">ユーザー → OpenID Provider</p><p>ログイン、情報提供への同意</p></div></li>
-            <li><div class="message span-23 back"><p class="route">OpenID Provider → クライアント</p><p>認可コード <span class="via">ブラウザ経由</span></p></div></li>
-            <li><div class="message span-23"><p class="route">クライアント → OpenID Provider</p><p>トークンリクエスト <span class="via">直接通信</span></p></div></li>
-            <li><div class="message span-23 back"><p class="route">OpenID Provider → クライアント</p><p>ID Token とアクセストークン <span class="via">直接通信</span></p></div></li>
-          </ol>
+          <div class="seq-board">
+            <div class="lifelines" aria-hidden="true"><i></i><i></i><i></i></div>
+            <div class="phase">
+              <p class="phase-name">認可リクエスト</p>
+              <ol>
+              <li class="step span01">
+                <div class="msg">
+                  <p class="route">ブラウザ → クライアント</p>
+                  <span class="msg-label"><span class="msg-name"><span class="no">1</span> ログインを開始</span></span>
+                  <span class="arrow" aria-hidden="true"></span>
+                </div>
+                <div class="after act1">
+                  <div class="bubble at1">
+                    <p class="bubble-title"><span class="no">1</span> ログインごとに乱数を生成</p>
+                    <p>state、nonce、code_verifier を推測できない値で生成し、ブラウザのセッションに紐づけて保存します。</p>
+                  </div>
+                </div>
+              </li>
+              <li class="step span01">
+                <div class="msg act1">
+                  <p class="route">クライアント → ブラウザ</p>
+                  <span class="msg-label"><span class="msg-name"><span class="no">2</span> 認可エンドポイントへリダイレクト</span><span class="msg-params"><span>client_id</span> <span>redirect_uri</span> <span>scope</span> <span>state</span> <span>nonce</span> <span>code_challenge</span></span></span>
+                  <span class="arrow back reply" aria-hidden="true"></span>
+                </div>
+                <div class="after"></div>
+              </li>
+              <li class="step span02">
+                <div class="msg">
+                  <p class="route">ブラウザ → OpenID Provider</p>
+                  <span class="msg-label"><span class="msg-name"><span class="no">3</span> 認可リクエスト</span></span>
+                  <span class="arrow" aria-hidden="true"></span>
+                </div>
+                <div class="after act2">
+                  <div class="bubble at2">
+                    <p class="bubble-title"><span class="no">3</span> redirect_uri を完全一致で検証</p>
+                    <p>事前に登録された値と比較します。例外は、ネイティブアプリのループバック宛てのポート番号だけです。一致しない場合はリダイレクトせず、エラー画面を表示します。認可コードが攻撃者の URL に送信されることを防ぐためです。</p>
+                  </div>
+                </div>
+              </li>
+              </ol>
+            </div>
+            <div class="phase">
+              <p class="phase-name">ユーザー認証と同意</p>
+              <ol>
+              <li class="step span02">
+                <div class="msg act2">
+                  <p class="route">OpenID Provider → ブラウザ</p>
+                  <span class="msg-label"><span class="msg-name"><span class="no">4</span> ログイン画面、同意画面</span></span>
+                  <span class="arrow back reply" aria-hidden="true"></span>
+                </div>
+                <div class="after">
+                  <div class="bubble at2">
+                    <p class="bubble-title"><span class="no">4</span> 画面を攻撃から保護</p>
+                    <p>ログイン画面と同意画面には、CSRF とクリックジャッキングへの対策が必要です。</p>
+                  </div>
+                </div>
+              </li>
+              <li class="step span02">
+                <div class="msg">
+                  <p class="route">ブラウザ → OpenID Provider</p>
+                  <span class="msg-label"><span class="msg-name"><span class="no">5</span> 認証情報と同意を送信</span></span>
+                  <span class="arrow" aria-hidden="true"></span>
+                </div>
+                <div class="after act2"></div>
+              </li>
+              </ol>
+            </div>
+            <div class="phase">
+              <p class="phase-name">認可レスポンス</p>
+              <ol>
+              <li class="step span02">
+                <div class="msg act2">
+                  <p class="route">OpenID Provider → ブラウザ</p>
+                  <span class="msg-label"><span class="msg-name"><span class="no">6</span> redirect_uri へリダイレクト</span><span class="msg-params"><span>code</span> <span>state</span> <span>iss</span></span></span>
+                  <span class="arrow back reply" aria-hidden="true"></span>
+                </div>
+                <div class="after"></div>
+              </li>
+              <li class="step span01">
+                <div class="msg">
+                  <p class="route">ブラウザ → クライアント</p>
+                  <span class="msg-label"><span class="msg-name"><span class="no">7</span> 認可レスポンス</span><span class="msg-params"><span>code</span> <span>state</span> <span>iss</span></span></span>
+                  <span class="arrow" aria-hidden="true"></span>
+                </div>
+                <div class="after act1">
+                  <div class="bubble at1">
+                    <p class="bubble-title"><span class="no">7</span> state と iss を検証</p>
+                    <p>state が保存した値と一致しない場合は、処理を中断します。攻撃者の認可コードを受け入れる CSRF 攻撃を防ぐためです。複数の OpenID Provider を利用する場合は、iss を確認してレスポンスの送信元の取り違えを防ぎます。</p>
+                  </div>
+                </div>
+              </li>
+              </ol>
+            </div>
+            <div class="phase">
+              <p class="phase-name">トークンの取得 <span class="phase-sub">ブラウザを経由しないサーバー間通信</span></p>
+              <ol>
+              <li class="step span12">
+                <div class="msg act1">
+                  <p class="route">クライアント → OpenID Provider</p>
+                  <span class="msg-label"><span class="msg-name"><span class="no">8</span> トークンリクエスト</span><span class="msg-params"><span>code</span> <span>code_verifier</span> <span>redirect_uri</span></span></span>
+                  <span class="arrow" aria-hidden="true"></span>
+                </div>
+                <div class="after act1 act2">
+                  <div class="bubble at2">
+                    <p class="bubble-title"><span class="no">8</span> 認可コードと code_verifier を検証</p>
+                    <p>認可コードは有効期限を短く設定し、使用を1回に制限します。code_verifier のハッシュ値が code_challenge と一致することも確認します。認可コードが漏洩しても、code_verifier がなければトークンは取得できません。</p>
+                  </div>
+                </div>
+              </li>
+              <li class="step span12">
+                <div class="msg act1 act2">
+                  <p class="route">OpenID Provider → クライアント</p>
+                  <span class="msg-label"><span class="msg-name"><span class="no">9</span> トークンレスポンス</span><span class="msg-params"><span>id_token</span> <span>access_token</span></span></span>
+                  <span class="arrow back reply" aria-hidden="true"></span>
+                </div>
+                <div class="after act1">
+                  <div class="bubble at1">
+                    <p class="bubble-title"><span class="no">9</span> ID Token を検証</p>
+                    <p>署名、iss、aud、exp を検証し、nonce が送信した値と一致することを確認します。検証が完了するまでは、ログイン済みとして扱いません。</p>
+                  </div>
+                </div>
+              </li>
+              </ol>
+            </div>
+            <div class="phase">
+              <p class="phase-name">ユーザー情報の取得</p>
+              <ol>
+              <li class="step span12">
+                <div class="msg act1">
+                  <p class="route">クライアント → OpenID Provider</p>
+                  <span class="msg-label"><span class="msg-name"><span class="no">10</span> UserInfo リクエスト</span><span class="msg-params"><span>access_token</span></span></span>
+                  <span class="arrow" aria-hidden="true"></span>
+                </div>
+                <div class="after act1 act2"></div>
+              </li>
+              <li class="step span12">
+                <div class="msg act1 act2">
+                  <p class="route">OpenID Provider → クライアント</p>
+                  <span class="msg-label"><span class="msg-name"><span class="no">11</span> ユーザー情報</span><span class="msg-params"><span>sub</span> <span>など</span></span></span>
+                  <span class="arrow back reply" aria-hidden="true"></span>
+                </div>
+                <div class="after act1">
+                  <div class="bubble at1">
+                    <p class="bubble-title"><span class="no">11</span> sub を照合</p>
+                    <p>ID Token の sub と一致しない場合は、取得した情報を使用しません。</p>
+                  </div>
+                </div>
+              </li>
+              <li class="step span01">
+                <div class="msg act1">
+                  <p class="route">クライアント → ブラウザ</p>
+                  <span class="msg-label"><span class="msg-name"><span class="no">12</span> ログイン完了</span></span>
+                  <span class="arrow back reply" aria-hidden="true"></span>
+                </div>
+                <div class="after"></div>
+              </li>
+              </ol>
+            </div>
+          </div>
+          <p class="visually-hidden" aria-live="polite" data-live></p>
         </figure>
-        <p>認証が完了すると、OpenID Provider はブラウザのリダイレクトを介してクライアントに「認可コード」を渡します。クライアントは認可コードをトークンエンドポイントに送信し、トークンを取得します。</p>
-        <p>発行されるトークンは2種類です。「ID Token」は、ユーザーの識別子や認証日時を含む署名付きのトークンです。「アクセストークン」は、API からユーザー情報を取得する際の認可に使用します。</p>
-        <p>認可コードはブラウザを経由するため、漏洩するリスクがあります。対策として「PKCE」という拡張仕様を使用し、認可リクエストの送信元だけがトークンを取得できるようにします。</p>
+        <p>OpenID Provider 側の検証のうち、redirect_uri、認可コード、code_verifier の検証は生成コードに含まれます。</p>
       </section>
 
       <section id="scope">
-        <h2>対応状況</h2>
-        <h3>対応機能</h3>
+        <h2>標準仕様への対応</h2>
+        <p>saniwa が対応するのは、認可コードフローによるログインです。アカウントの登録と選択、情報提供への同意、OpenID Provider 側でのログアウトにも対応しています。</p>
+        <p>標準仕様ごとに、満たす要件とその実現方法、できないことを示します。</p>
+        <div class="tabs standards" data-tabs>
+          <div class="tablist" aria-label="標準仕様" hidden>
+            <button type="button" id="tab-std-core" aria-controls="panel-std-core">OpenID Connect Core</button>
+            <button type="button" id="tab-std-oauth" aria-controls="panel-std-oauth">OAuth 2.0 (RFC 6749)</button>
+            <button type="button" id="tab-std-pkce" aria-controls="panel-std-pkce">PKCE (RFC 7636)</button>
+            <button type="button" id="tab-std-bcp" aria-controls="panel-std-bcp">セキュリティ推奨事項 (RFC 9700)</button>
+            <button type="button" id="tab-std-iss" aria-controls="panel-std-iss">発行者の識別 (RFC 9207)</button>
+            <button type="button" id="tab-std-native" aria-controls="panel-std-native">ネイティブアプリ (RFC 8252)</button>
+            <button type="button" id="tab-std-bearer" aria-controls="panel-std-bearer">アクセストークンの利用 (RFC 6750)</button>
+            <button type="button" id="tab-std-discovery" aria-controls="panel-std-discovery">OpenID Connect Discovery</button>
+          </div>
+          <div class="tabpanel" id="panel-std-core">
+            <h4>OpenID Connect Core</h4>
+            <p>ログインの手順、ID Token、UserInfo を規定する仕様です。</p>
+            <div class="standard">
+              <div>
+                <h5>満たす要件と実現方法</h5>
+                <dl>
+                  <dt>登録済みの宛先にだけ応答する</dt>
+                  <dd>リクエストの <code>redirect_uri</code> を登録値と完全一致で比較します。例外は、ネイティブアプリのループバック宛てのポート番号だけです。一致しない場合はリダイレクトせず、エラー画面の内容を返します。</dd>
+                  <dt>再認証やログイン画面の省略の指定に従う</dt>
+                  <dd><code>prompt=login</code> では認証済みでも再認証を求め、<code>prompt=none</code> で操作が必要な場合はエラーを返します。<code>max_age</code> を指定すると、認証からの経過時間が上限を超えた場合に再認証を求めます。条件を満たすまで、認可コードは発行しません。</dd>
+                  <dt>リクエストと ID Token を対応づける</dt>
+                  <dd>リクエストの <code>nonce</code> を認可コードとともに保存し、ID Token の内容に設定します。</dd>
+                  <dt>指定と異なるユーザーをログインさせない</dt>
+                  <dd><code>id_token_hint</code> が示すユーザーと異なるアカウントには、認可コードを発行しません。</dd>
+                  <dt>ユーザー情報の開示を同意の範囲に限定する</dt>
+                  <dd>アクセストークンの有効性を確認し、同意した scope に対応するクレームだけを開示対象として返します。</dd>
+                </dl>
+              </div>
+              <div class="cannot">
+                <h5>できないこと</h5>
+                <ul>
+                  <li>インプリシットフローとハイブリッドフロー</li>
+                  <li><code>request</code>、<code>request_uri</code>、<code>claims</code> パラメーター</li>
+                  <li>クライアントごとに異なる <code>sub</code> の発行</li>
+                  <li>ID Token の暗号化と、UserInfo の署名</li>
+                  <li>名前やメールアドレスなど、クレームの値の提供。値はアプリケーション側で設定します</li>
+                </ul>
+              </div>
+            </div>
+          </div>
+          <div class="tabpanel" id="panel-std-oauth">
+            <h4>OAuth 2.0 (RFC 6749)</h4>
+            <p>OpenID Connect の土台となる認可の仕様です。</p>
+            <div class="standard">
+              <div>
+                <h5>満たす要件と実現方法</h5>
+                <dl>
+                  <dt>認可コードの使用を1回に制限する</dt>
+                  <dd>使用済みの認可コードにはエラーを返します。同じクライアントからの再送の場合は、発行済みのアクセストークンも無効化します。<a href="#trace">コードの例</a></dd>
+                  <dt>認可コードを短時間で失効させる</dt>
+                  <dd>有効期限の上限は10分です。上限を超える設定は、起動時の検証でエラーになります。</dd>
+                  <dt>クライアントを認証する</dt>
+                  <dd>クライアントごとに登録した認証方式だけを受け付けます。複数の方式を併用したリクエストは拒否します。</dd>
+                  <dt>トークンをキャッシュさせない</dt>
+                  <dd>トークンレスポンスの内容に <code>Cache-Control: no-store</code> を含めます。</dd>
+                </dl>
+              </div>
+              <div class="cannot">
+                <h5>できないこと</h5>
+                <ul>
+                  <li>リフレッシュトークンやクライアントクレデンシャルズなど、認可コード以外のグラントタイプ</li>
+                  <li><code>openid</code> を含まない、OAuth 2.0 単独の認可</li>
+                  <li>API ごとの独自の scope。指定しても無視されます</li>
+                </ul>
+              </div>
+            </div>
+          </div>
+          <div class="tabpanel" id="panel-std-pkce">
+            <h4>PKCE (RFC 7636)</h4>
+            <p>認可コードの漏洩による不正利用を防ぐ仕様です。</p>
+            <div class="standard">
+              <div>
+                <h5>満たす要件と実現方法</h5>
+                <dl>
+                  <dt>安全な方式だけを受け付ける</dt>
+                  <dd>SHA-256 を使う <code>S256</code> だけに対応します。<code>plain</code> と方式の省略はエラーになります。</dd>
+                  <dt>認可リクエストの送信元を確認する</dt>
+                  <dd><code>code_verifier</code> のハッシュ値を <code>code_challenge</code> と比較し、一致しない場合はトークンを発行しません。</dd>
+                  <dt>PKCE の使用を必須にする</dt>
+                  <dd>公開クライアントには常に要求します。設定により、すべてのクライアントを対象にすることもできます。</dd>
+                </dl>
+              </div>
+              <div class="cannot">
+                <h5>できないこと</h5>
+                <ul>
+                  <li><code>plain</code> だけに対応する古いクライアントの接続</li>
+                </ul>
+              </div>
+            </div>
+          </div>
+          <div class="tabpanel" id="panel-std-bcp">
+            <h4>セキュリティ推奨事項 (RFC 9700)</h4>
+            <p>OAuth 2.0 の最新のセキュリティ対策をまとめた文書です。</p>
+            <div class="standard">
+              <div>
+                <h5>満たす要件と実現方法</h5>
+                <dl>
+                  <dt>PKCE の回避を防ぐ</dt>
+                  <dd>PKCE を使用せずに発行した認可コードに対して <code>code_verifier</code> が送信された場合は、リクエストを拒否します。</dd>
+                  <dt>認可コードを暗号化されない通信で送らない</dt>
+                  <dd>Web アプリケーションの <code>redirect_uri</code> に HTTP の URL が含まれる場合は、クライアントの登録内容の検証でエラーになります。</dd>
+                  <dt>リダイレクトでパスワードを転送しない</dt>
+                  <dd>認可レスポンスのステータスコードには 303 を使用します。307 を使用すると、ログインフォームの送信内容が転送されるためです。</dd>
+                  <dt>アクセストークンを平文で保存しない</dt>
+                  <dd>保存する状態には、アクセストークンのハッシュ値だけを含めます。</dd>
+                </dl>
+              </div>
+              <div class="cannot">
+                <h5>できないこと</h5>
+                <ul>
+                  <li>DPoP や mTLS による、アクセストークンの送信者の限定</li>
+                  <li>攻撃者が開始した認可フローをユーザーに操作させる攻撃の完全な防止</li>
+                </ul>
+              </div>
+            </div>
+          </div>
+          <div class="tabpanel" id="panel-std-iss">
+            <h4>発行者の識別 (RFC 9207)</h4>
+            <p>認可レスポンスの送信元を示し、取り違えを防ぐ仕様です。</p>
+            <div class="standard">
+              <div>
+                <h5>満たす要件と実現方法</h5>
+                <dl>
+                  <dt>認可レスポンスに発行者を含める</dt>
+                  <dd>成功とエラーのどちらのレスポンスにも <code>iss</code> を含めます。</dd>
+                  <dt>対応していることを公開する</dt>
+                  <dd>Discovery のメタデータに、対応を示す項目を含めます。</dd>
+                </dl>
+              </div>
+              <div class="cannot">
+                <h5>できないこと</h5>
+                <ul>
+                  <li>受信した <code>iss</code> の検証。クライアント側で実装します</li>
+                </ul>
+              </div>
+            </div>
+          </div>
+          <div class="tabpanel" id="panel-std-native">
+            <h4>ネイティブアプリ (RFC 8252)</h4>
+            <p>スマートフォンやデスクトップのアプリケーション向けの推奨事項です。</p>
+            <div class="standard">
+              <div>
+                <h5>満たす要件と実現方法</h5>
+                <dl>
+                  <dt>端末内への応答でポートの違いを許可する</dt>
+                  <dd>ネイティブアプリの HTTP のループバック宛てに限り、登録値と異なるポート番号を許可します。</dd>
+                  <dt>シークレットを持たせない</dt>
+                  <dd>ネイティブアプリにクライアントシークレットを登録すると、エラーになります。</dd>
+                  <dt>独自スキームの衝突を減らす</dt>
+                  <dd>ピリオドを含まない独自スキームの登録を拒否します。</dd>
+                </dl>
+              </div>
+              <div class="cannot">
+                <h5>できないこと</h5>
+                <ul>
+                  <li>独自スキームが、所有するドメイン名に基づくかどうかの確認</li>
+                </ul>
+              </div>
+            </div>
+          </div>
+          <div class="tabpanel" id="panel-std-bearer">
+            <h4>アクセストークンの利用 (RFC 6750)</h4>
+            <p>アクセストークンを使って API を呼び出す方法の仕様です。</p>
+            <div class="standard">
+              <div>
+                <h5>満たす要件と実現方法</h5>
+                <dl>
+                  <dt>エラーの原因を区別する</dt>
+                  <dd>トークンがない場合、リクエストの形式が誤っている場合、トークンが無効な場合を区別し、対応する <code>WWW-Authenticate</code> の内容を返します。</dd>
+                  <dt>有効期間を制限する</dt>
+                  <dd>アクセストークンの有効期間の上限は1時間です。上限を超える設定は、起動時の検証でエラーになります。</dd>
+                </dl>
+              </div>
+              <div class="cannot">
+                <h5>できないこと</h5>
+                <ul>
+                  <li>scope の不足を示す <code>insufficient_scope</code> エラー</li>
+                </ul>
+              </div>
+            </div>
+          </div>
+          <div class="tabpanel" id="panel-std-discovery">
+            <h4>OpenID Connect Discovery</h4>
+            <p>OpenID Provider の設定をクライアントに公開する仕様です。</p>
+            <div class="standard">
+              <div>
+                <h5>満たす要件と実現方法</h5>
+                <dl>
+                  <dt>公開する設定と実際の動作を一致させる</dt>
+                  <dd>メタデータは、認可やトークンの発行と同じ定義から作成します。</dd>
+                  <dt>エンドポイントを HTTPS に限定する</dt>
+                  <dd>HTTPS 以外の URL を設定すると、起動時の検証でエラーになります。</dd>
+                </dl>
+              </div>
+              <div class="cannot">
+                <h5>できないこと</h5>
+                <ul>
+                  <li>署名鍵の公開。アプリケーション側で実装します</li>
+                </ul>
+              </div>
+            </div>
+          </div>
+        </div>
+        <h3>そのほかにできないこと</h3>
         <ul>
-          <li>認可コードフローと PKCE (S256)</li>
-          <li>ログイン、アカウント登録、アカウント選択、同意</li>
-          <li><code>prompt</code> と <code>max_age</code> による再認証</li>
-          <li>トークンエンドポイントと UserInfo エンドポイント</li>
-          <li>Discovery のメタデータ</li>
-          <li>OpenID Provider 側でのログアウト</li>
-        </ul>
-        <h3>未対応の機能</h3>
-        <ul>
-          <li>リフレッシュトークン</li>
           <li>クライアントを起点とするログアウト</li>
-          <li>動的クライアント登録</li>
-          <li>Client ID Metadata Document</li>
+          <li>ログアウト時の、発行済みアクセストークンの無効化</li>
+          <li>ログインセッションの有効期限の設定</li>
+          <li>トークンの失効とイントロスペクションのエンドポイント</li>
+          <li>動的クライアント登録と Client ID Metadata Document</li>
         </ul>
-        <p>Client ID Metadata Document は、メタデータのバリデーションのみ実装済みです。認可フローでは利用できません。</p>
-        <h3>生成対象外の機能</h3>
-        <p>saniwa の生成対象は、ビジネスロジックのみです。画面、HTTP サーバー、データの永続化、ID Token の署名は含みません。現在時刻の取得と乱数の生成も、アプリケーション側で実装します。</p>
-        <h3>要件の対応状況</h3>
-        <p>登録済みの要件293件のうち、73件は実装または検証が未完了です。この73件には、TLS や署名など、アプリケーション側で対応する要件も含まれます。また、クライアント側の要件など35件は対象外としています。未完了と対象外の要件は、理由とともに一覧で管理しています。</p>
-        <p>OpenID Foundation の認定は取得していません。</p>
+        <p>Client ID Metadata Document は、メタデータのバリデーションと、認可フローの処理まで実装済みです。メタデータをネットワークから取得する処理は未実装のため、参考実装では無効にしています。</p>
+        <p>画面、HTTP サーバー、データの永続化、ID Token の署名は、生成の対象外です。アプリケーション側で必要な実装は、<a href="#embed">組み込み方</a>で説明します。</p>
+        <h3>対応する値</h3>
+        <dl class="values">
+          <dt><code>response_type</code></dt>
+          <dd><code>code</code></dd>
+          <dt><code>grant_type</code></dt>
+          <dd><code>authorization_code</code></dd>
+          <dt><code>code_challenge_method</code></dt>
+          <dd><code>S256</code></dd>
+          <dt>クライアント認証</dt>
+          <dd><code>client_secret_basic</code> <code>client_secret_post</code> <code>none</code></dd>
+          <dt><code>scope</code></dt>
+          <dd><code>openid</code> <code>profile</code> <code>email</code> <code>address</code> <code>phone</code></dd>
+          <dt><code>prompt</code></dt>
+          <dd><code>none</code> <code>login</code> <code>consent</code> <code>select_account</code> <code>create</code></dd>
+          <dt>ID Token の署名</dt>
+          <dd><code>RS256</code></dd>
+        </dl>
+        <p><code>response_type</code> や <code>grant_type</code> に未対応の値を指定すると、エラーになります。<code>claims</code>、<code>acr_values</code>、<code>ui_locales</code>、<code>display</code>、<code>login_hint</code> は、指定しても無視されます。</p>
+        <h3>対応範囲の考え方</h3>
+        <p>ここに示したのは主な要件で、各仕様のすべての要件を満たすことを示すものではありません。実装または検証が未完了の要件は、理由とともに一覧で管理しています。OpenID Foundation の認定は取得していません。</p>
+        <h3>開発予定</h3>
+        <p>データベースや画面などを、プラグインとして追加できる仕組みを提供する予定です。プラグインが守るべき制約は、型やスキーマで表現します。</p>
+        <p>生成する言語に、<a href="https://github.com/lyren-lang/lyren">Lyren</a> と <a href="https://github.com/anomalyco/blood">Blood</a> を追加する予定です。Lyren は依存型を備え、プログラムの性質を証明できる言語です。プラグインの制約の表現にも、依存型を活用する方針です。実行用のコードに加えて、不変条件の証明の生成を目指しています。Blood では、実行用のコードを生成します。</p>
+        <p>どちらの言語も開発初期の段階で、互換性は保証されていません。saniwa の対応は試作の段階で、現時点では利用できません。</p>
       </section>
 
       <section id="how">
@@ -141,20 +738,30 @@
         <h3>生成されるコード</h3>
         <p>状態遷移は、副作用のない純粋関数として生成されます。現在の状態と入力を引数に取り、次の状態またはエラーを返します。ブラウザからのリクエストを処理する関数は、レスポンスの内容も返します。</p>
         <figure class="function">
-          <div class="function-flow" role="img" aria-label="現在の状態と入力を状態遷移の関数に渡すと、次の状態、エラー、レスポンスが返る図">
-            <div class="stack">
+          <div class="segmented" role="group" aria-label="入力" hidden>
+            <button type="button" class="control" data-case="unused">未使用の認可コード</button>
+            <button type="button" class="control" data-case="used">使用済みの認可コード</button>
+            <button type="button" class="control" data-case="other">別のクライアントの認可コード</button>
+          </div>
+          <div class="function-flow" role="img" aria-label="現在の状態と入力を状態遷移の関数に渡すと、次の状態とエラーが返る図">
+            <div class="stack join">
               <p class="node">現在の状態</p>
               <p class="node">入力</p>
             </div>
             <div class="link"></div>
-            <p class="node node-main">状態遷移</p>
-            <div class="link"></div>
-            <div class="stack">
-              <p class="node">次の状態</p>
-              <p class="node node-bad">エラー</p>
-              <p class="node">レスポンス</p>
+            <p class="node node-main"><code>exchangeAction</code></p>
+            <div class="link link-plain"></div>
+            <div class="stack split">
+              <p class="node" data-out="state">次の状態</p>
+              <p class="node node-bad" data-out="error">エラー</p>
             </div>
           </div>
+          <ul class="swap results">
+            <li data-result="unused" data-returns="state"><span class="case">未使用の認可コード</span> <code>Applied</code> トークンを発行した状態が返されます。</li>
+            <li data-result="used" data-returns="state error"><span class="case">使用済みの認可コード</span> <code>AppliedWithError</code> トークンを無効化した状態とエラーが返されます。</li>
+            <li data-result="other" data-returns="error"><span class="case">別のクライアントの認可コード</span> <code>Refused</code> エラーが返されます。状態は更新されません。</li>
+          </ul>
+          <p class="visually-hidden" aria-live="polite" data-live></p>
         </figure>
         <p>データベースや Web フレームワークに依存しないため、既存のアプリケーションにも組み込めます。サーバーを起動せずに、関数単位でテストできます。</p>
         <h3>状態遷移の一覧</h3>
@@ -324,19 +931,10 @@ val singleExchange = grants.forall(first =&gt; grants.forall(second =&gt; ((firs
 
       <section id="demo">
         <h2>動作例</h2>
-        <p>同じ認可コードを2回使用した場合の、認可コードとアクセストークンの状態の変化を示します。</p>
-        <div class="demo" data-demo>
-          <div class="demo-controls" hidden>
-            <button type="button" data-move="-1">前へ</button>
-            <div class="steps">
-              <button type="button" data-step aria-controls="stage-issued">発行直後</button>
-              <button type="button" data-step aria-controls="stage-first">1回目</button>
-              <button type="button" data-step aria-controls="stage-second">2回目</button>
-            </div>
-            <button type="button" data-move="1">次へ</button>
-          </div>
-          <div aria-live="polite">
-            <div class="stage" id="stage-issued">
+        <p>ログインからトークンの取得までの状態遷移を、ブラウザ上で確認できます。結果は、生成コードを実行して取得した実際の値です。</p>
+        <div class="simulator" data-simulator>
+          <ol class="sim-static">
+            <li id="stage-issued">
               <h3>発行直後</h3>
               <dl>
                 <div><dt>認可コード</dt><dd><code>Issued</code></dd></div>
@@ -344,8 +942,8 @@ val singleExchange = grants.forall(first =&gt; grants.forall(second =&gt; ((firs
                 <div><dt><code>exchangeAction</code> の戻り値</dt><dd>なし</dd></div>
               </dl>
               <p>ユーザーのログインと同意が完了し、認可コードが発行された状態です。</p>
-            </div>
-            <div class="stage" id="stage-first">
+            </li>
+            <li id="stage-first">
               <h3>1回目</h3>
               <dl>
                 <div><dt>認可コード</dt><dd><code>Used</code></dd></div>
@@ -353,8 +951,8 @@ val singleExchange = grants.forall(first =&gt; grants.forall(second =&gt; ((firs
                 <div><dt><code>exchangeAction</code> の戻り値</dt><dd><code>Applied</code></dd></div>
               </dl>
               <p>クライアントが認可コードを送信し、アクセストークンを取得しました。認可コードは使用済みになります。</p>
-            </div>
-            <div class="stage" id="stage-second">
+            </li>
+            <li id="stage-second">
               <h3>2回目</h3>
               <dl>
                 <div><dt>認可コード</dt><dd><code>Used</code></dd></div>
@@ -362,7 +960,68 @@ val singleExchange = grants.forall(first =&gt; grants.forall(second =&gt; ((firs
                 <div><dt><code>exchangeAction</code> の戻り値</dt><dd class="bad"><code>AppliedWithError</code> / <code>CodeReplayed</code></dd></div>
               </dl>
               <p>同じクライアントから、使用済みの認可コードが再送されました。認可コードが漏洩している可能性があるため、エラーを返すとともに発行済みのアクセストークンを無効化します。</p>
+            </li>
+          </ol>
+          <div class="sim" hidden>
+            <div class="segmented" role="group" aria-label="シナリオ">
+              <button type="button" class="control" data-scenario="free">自由に操作</button>
+              <button type="button" class="control" data-scenario="login">通常のログイン</button>
+              <button type="button" class="control" data-scenario="reuse">認可コードの再使用</button>
+              <button type="button" class="control" data-scenario="leak">認可コードの漏洩</button>
             </div>
+            <div class="sim-player">
+              <button type="button" class="control" data-player="play">再生</button>
+              <button type="button" class="control" data-player="back">前へ</button>
+              <button type="button" class="control" data-player="forward">次へ</button>
+              <button type="button" class="control" data-player="reset">リセット</button>
+              <span class="sim-count"></span>
+            </div>
+            <div class="sim-machines">
+              <div class="machine" data-machine="session">
+                <p class="machine-title">ログインセッション</p>
+              </div>
+              <div class="machine" data-machine="request">
+                <p class="machine-title">認可リクエスト</p>
+              </div>
+              <div class="machine" data-machine="code">
+                <p class="machine-title">認可コード</p>
+                <p class="sim-expired">有効期限切れ</p>
+              </div>
+              <div class="machine" data-machine="token">
+                <p class="machine-title">アクセストークン</p>
+              </div>
+            </div>
+            <div class="sim-result">
+              <p class="sim-outcome"><code data-outcome></code> <code data-error></code></p>
+              <p data-sentence></p>
+            </div>
+            <div class="swap sim-notes"></div>
+            <div class="sim-operations">
+              <div class="sim-group" role="group" aria-labelledby="sim-user">
+                <p id="sim-user">ユーザー</p>
+                <button type="button" class="control" data-operation="startRequest">認可リクエスト</button>
+                <button type="button" class="control" data-operation="login">ログイン</button>
+                <button type="button" class="control" data-operation="consent">同意</button>
+                <button type="button" class="control" data-operation="cancel">キャンセル</button>
+                <button type="button" class="control" data-operation="logout">ログアウト</button>
+              </div>
+              <div class="sim-group" role="group" aria-labelledby="sim-system">
+                <p id="sim-system">システム</p>
+                <button type="button" class="control" data-operation="complete">認可コードの発行</button>
+                <button type="button" class="control" data-operation="exchange">トークンリクエスト</button>
+              </div>
+              <div class="sim-group" role="group" aria-labelledby="sim-abnormal">
+                <p id="sim-abnormal">異常系</p>
+                <button type="button" class="control" data-operation="exchangeWrongVerifier">誤った code_verifier を送信</button>
+                <button type="button" class="control" data-operation="exchangeOtherClient">別のクライアントから送信</button>
+                <button type="button" class="control" data-operation="wait">有効期限の経過</button>
+              </div>
+            </div>
+            <div class="sim-history">
+              <p id="sim-history-title">実行履歴</p>
+              <ol tabindex="-1" aria-labelledby="sim-history-title"></ol>
+            </div>
+            <p class="visually-hidden" aria-live="polite" data-live></p>
           </div>
         </div>
         <p>別のクライアントから使用済みの認可コードが送信された場合は、エラーのみを返します。第三者によるアクセストークンの無効化を防ぐためです。</p>
@@ -373,7 +1032,7 @@ val singleExchange = grants.forall(first =&gt; grants.forall(second =&gt; ((firs
   | { readonly kind: "AppliedWithError"; readonly value: ExchangeActionFailure }
   | { readonly kind: "Refused"; readonly value: ExchangeError }
   | { readonly kind: "NotApplicable" };</code></pre></figure>
-        <p><code>Applied</code> は正常終了です。返された状態を保存します。<code>AppliedWithError</code> は、状態の更新を伴うエラーです。上記の2回目のように、返された状態を保存してからエラーレスポンスを返します。</p>
+        <p><code>Applied</code> は正常終了です。返された状態を保存します。<code>AppliedWithError</code> は、状態の更新を伴うエラーです。使用済みの認可コードが再送された場合のように、返された状態を保存してからエラーレスポンスを返します。</p>
         <p><code>Refused</code> と <code>NotApplicable</code> は、状態の更新を伴わないエラーです。<code>NotApplicable</code> は、存在しない認可コードが指定された場合などに返されます。</p>
       </section>
 
@@ -388,7 +1047,7 @@ val singleExchange = grants.forall(first =&gt; grants.forall(second =&gt; ((firs
           <li>生成コードが最新の DSL と一致し、各言語で正常にコンパイルできること</li>
         </ul>
         <h3>手動でのモデル検査</h3>
-        <p>モデル検査は実行時間が長いため、CI には組み込まず手動で実行しています。検証範囲を40個に分割し、モデル検査ツールの TLC で到達可能な状態を探索します。122件のミューテーションテストも、手動で実行します。</p>
+        <p>モデル検査は実行時間が長いため、CI には組み込まず手動で実行しています。検証範囲を分割し、モデル検査ツールの TLC で到達可能な状態を探索します。ミューテーションテストも、手動で実行します。</p>
         <h3>検証の制約</h3>
         <p>モデル検査は、実装の正しさを完全に保証するものではありません。検証対象は、アカウント2件、認可リクエスト3件といった限定的な規模のモデルです。制限時間内に探索が完了しない場合も、違反が検出されなければ合格としています。</p>
         <p>通信の盗聴やサーバーへの不正侵入は、検証の対象外です。HTTP 通信やデータの永続化など、アプリケーション側の実装も対象に含みません。</p>
@@ -399,44 +1058,52 @@ val singleExchange = grants.forall(first =&gt; grants.forall(second =&gt; ((firs
         <p>アプリケーションは、リクエストを入力データに変換して状態遷移の関数を呼び出します。返された状態を保存した後、レスポンスを返却します。</p>
         <figure class="embedding">
           <ol class="embedding-flow">
-            <li class="node">リクエスト受信</li>
-            <li class="node">入力データ変換</li>
-            <li class="node generated">状態遷移<span class="visually-hidden">: 生成コード</span></li>
-            <li class="node">状態保存</li>
-            <li class="node">レスポンス返却</li>
+            <li class="node" data-stage="receive">リクエスト受信</li>
+            <li class="node" data-stage="input">入力データ変換</li>
+            <li class="node generated" data-stage="transition">状態遷移<span class="visually-hidden">: 生成コード</span></li>
+            <li class="node" data-stage="store">状態保存</li>
+            <li class="node" data-stage="respond">レスポンス返却</li>
           </ol>
+          <ul class="swap stage-notes">
+            <li data-note="receive"><span class="case">リクエスト受信</span> トークンエンドポイントでリクエストを受信します。</li>
+            <li data-note="input"><span class="case">入力データ変換</span> リクエストを検証し、入力データに変換します。</li>
+            <li data-note="transition"><span class="case">状態遷移</span> <code>exchangeAction</code> を呼び出します。</li>
+            <li data-note="store"><span class="case">状態保存</span> 返された状態をトランザクション内で保存します。</li>
+            <li data-note="respond"><span class="case">レスポンス返却</span> レスポンスをクライアントに返却します。</li>
+          </ul>
+          <p class="visually-hidden" aria-live="polite" data-live></p>
           <figcaption class="legend" aria-hidden="true">
             <span class="key generated">生成コード</span>
             <span class="key">アプリケーション側で実装</span>
           </figcaption>
         </figure>
         <p>参考実装のトークンエンドポイントでは、次のように <code>exchangeAction</code> を呼び出しています。</p>
-        <figure class="excerpt"><figcaption>examples/typescript-op/execution/client.ts</figcaption><pre tabindex="0" role="group" aria-label="examples/typescript-op/execution/client.ts の抜粋" data-source="examples/typescript-op/execution/client.ts"><code>const checked = rules.checkTokenRequest(params);
-if (checked.kind === "Err") return err(rules.tokenErrorResponse(checked.value));
-const { code, input } = checked.value;
-const accessToken = issue.accessToken();
-return store.transact((state) =&gt; {
-  const outcome = rules.exchangeAction(state.session, ExchangeActionInput.of({
-    codeId: code,
-    client: input.client,
-    credentials: input.credentials,
-    uri: input.redirectUri,
-    verifier: input.verifier,
-    accessToken,
-  }));
-  switch (outcome.kind) {
-    case "Applied": {
-      const token = outcome.value.tokens.get(rules.tokenIdOf(accessToken));
-      const response = rules.tokenResponse(accessToken, token, outcome.value.clock);
-      return { state: ProviderState.advance(state, outcome.value), value: ok({ response, idToken: token.idToken }) };
-    }
-    case "AppliedWithError":
-      return { state: ProviderState.advance(state, outcome.value.state), value: rejected(some(outcome.value.error)) };
-    case "Refused":
-      return { state, value: rejected(some(outcome.value)) };
-    case "NotApplicable":
-      return { state, value: rejected(none()) };
-  }</code></pre></figure>
+        <figure class="excerpt"><figcaption>examples/typescript-op/execution/client.ts</figcaption><pre tabindex="0" role="group" aria-label="examples/typescript-op/execution/client.ts の抜粋" data-source="examples/typescript-op/execution/client.ts"><code><span class="line" data-stage="input">const checked = rules.checkTokenRequest(params);</span>
+<span class="line" data-stage="input">if (checked.kind === "Err") return err(rules.tokenErrorResponse(checked.value));</span>
+<span class="line" data-stage="input">const { code, input } = checked.value;</span>
+<span class="line" data-stage="input">const accessToken = issue.accessToken();</span>
+<span class="line" data-stage="store">return store.transact((state) =&gt; {</span>
+<span class="line" data-stage="transition">  const outcome = rules.exchangeAction(state.session, ExchangeActionInput.of({</span>
+<span class="line" data-stage="transition">    codeId: code,</span>
+<span class="line" data-stage="transition">    client: input.client,</span>
+<span class="line" data-stage="transition">    credentials: input.credentials,</span>
+<span class="line" data-stage="transition">    uri: input.redirectUri,</span>
+<span class="line" data-stage="transition">    verifier: input.verifier,</span>
+<span class="line" data-stage="transition">    accessToken,</span>
+<span class="line" data-stage="transition">  }));</span>
+<span class="line">  switch (outcome.kind) {</span>
+<span class="line">    case "Applied": {</span>
+<span class="line">      const token = outcome.value.tokens.get(rules.tokenIdOf(accessToken));</span>
+<span class="line" data-stage="respond">      const response = rules.tokenResponse(accessToken, token, outcome.value.clock);</span>
+<span class="line" data-stage="store respond">      return { state: ProviderState.advance(state, outcome.value), value: ok({ response, idToken: token.idToken }) };</span>
+<span class="line">    }</span>
+<span class="line">    case "AppliedWithError":</span>
+<span class="line" data-stage="store respond">      return { state: ProviderState.advance(state, outcome.value.state), value: rejected(some(outcome.value.error)) };</span>
+<span class="line">    case "Refused":</span>
+<span class="line" data-stage="respond">      return { state, value: rejected(some(outcome.value)) };</span>
+<span class="line">    case "NotApplicable":</span>
+<span class="line" data-stage="respond">      return { state, value: rejected(none()) };</span>
+<span class="line">  }</span></code></pre></figure>
         <p><code>store.transact</code> は、状態の取得から保存までをアトミックに実行する関数です。参考実装は状態をインメモリで管理しているため、同期処理によって排他制御を実現しています。</p>
         <figure class="excerpt"><figcaption>examples/typescript-op/store/memory.ts</figcaption><pre tabindex="0" role="group" aria-label="examples/typescript-op/store/memory.ts の抜粋" data-source="examples/typescript-op/store/memory.ts"><code>transact: (run) =&gt; {
   const { state, value } = run(refresh(current));
@@ -505,7 +1172,7 @@ return store.transact((state) =&gt; {
         <ul>
           <li>データはインメモリで管理するため、サーバーを停止すると失われます。</li>
           <li>マルチプロセス構成には対応していません。</li>
-          <li>パスワードの試行回数の制限は未実装です。</li>
+          <li>パスワードの試行回数の制限は、多数の送信元からの攻撃を完全には防げません。</li>
           <li>ログインセッションの有効期限は未実装です。</li>
           <li>攻撃者が開始した認可フローをユーザーに操作させる攻撃への対策は、完全ではありません。</li>
         </ul>

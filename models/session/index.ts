@@ -12,6 +12,7 @@ import { discardableRecordFns } from "./discardable-records.ts";
 import { clientDocumentConsts, clientDocumentPublicFns, interpretClientIdentifier } from "./client-document.ts";
 import { clientDocumentInvariants, clientDocumentReaches } from "./client-document-invariants.ts";
 import { clientDocumentNotApplied, clientDocumentUnaddressed } from "./client-document-coverage.ts";
+import { corsNotApplied, corsUnaddressed } from "./cors-coverage.ts";
 import { documents } from "./documents.ts";
 import { claimConsts } from "./claims.ts";
 import { endpoints, endpointsAllowed, httpConsts, httpPublicFns } from "./http.ts";
@@ -46,8 +47,8 @@ export const sessionModule = defineModule({
   documents,
   requirements,
   decisions,
-  unaddressed: [...unaddressedRequirements, ...clientDocumentUnaddressed],
-  notApplied: [...notAppliedRequirements, ...clientDocumentNotApplied],
+  unaddressed: [...unaddressedRequirements, ...clientDocumentUnaddressed, ...corsUnaddressed],
+  notApplied: [...notAppliedRequirements, ...clientDocumentNotApplied, ...corsNotApplied],
   types: [...allTypes, ...browserTypes],
   externs: [...externs, interpretClientIdentifier],
   consts: [codeLifetime, accessTokenLifetime, requestLifetime, requestCookieLimit, issuer, idTokenLifetime, registeredClients, loopbackHosts, initialPending, ...parameterConsts, ...claimConsts, ...httpConsts, ...clientDocumentConsts, ...universeConsts, ...browserConsts, ...cookieAttackerConsts],

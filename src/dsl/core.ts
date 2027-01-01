@@ -524,6 +524,18 @@ export const split = <A extends string, B extends string>(
   into: StringType<B>,
 ): X<ListD<StrD<B>>> => new X<ListD<StrD<B>>>({ kind: "split", value: value.expr, separator, into: into.name }, listOf(into));
 
+export const join = <A extends string, B extends string>(
+  list: X<ListD<StrD<A>>>,
+  separator: string,
+  into: StringType<B>,
+): X<StrD<B>> => new X<StrD<B>>({ kind: "join", list: list.expr, separator, into: into.name }, into);
+
+export const listFilter = <E>(list: X<ListD<E>>, param: string, f: (x: X<E>) => X<BoolD>): X<ListD<E>> => {
+  const p = ident(param);
+  const body = f(new X<E>({ kind: "ref", name: p }, rawList(list.t)));
+  return new X<ListD<E>>({ kind: "listFilter", list: list.expr, param: p, body: body.expr }, list.t);
+};
+
 type SumCases<V, R> = {
   readonly [K in keyof V]: V[K] extends UnitD ? (() => R) | JustifiedThunk<R> : ArmOf<V[K], R> | (() => R) | JustifiedThunk<R>;
 };

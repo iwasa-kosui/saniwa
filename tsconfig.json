@@ -18,5 +18,5 @@
     "skipLibCheck": true,
     "types": ["node"]
   },
-  "include": ["vitest.config.ts", "src", "tests", "models", "generated/typescript", "examples"]
+  "include": ["vitest.config.ts", "src", "tests", "models", "generated/typescript", "examples", "site/simulation", "conformance-suite"]
 }

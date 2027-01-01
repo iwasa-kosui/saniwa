@@ -17,6 +17,7 @@ import { Ty } from "../src/ir/ir.ts";
 import type { BinaryOp, Expr, FnDef, Module, Ty as TyType } from "../src/ir/ir.ts";
 import { Ident, TypeName, VariantName } from "../src/ir/name.ts";
 import { testMeta } from "./fixtures/provenance.ts";
+import { listCases, listFns, listTypes } from "./support/lists.ts";
 import { buildHarness, conversionsOf, externTable } from "./support/rust.ts";
 import type { Harness } from "./support/rust.ts";
 import { clientDocumentScenario, clientIdentifierVectors } from "./support/client-document-scenario.ts";
@@ -290,6 +291,7 @@ const extraFns = (): readonly FnDef[] => {
   const table = Ty.map(Ty.int, Ty.int);
 
   return [
+    ...listFns,
     fn("extraFilter", { numbers: Ty.set(Ty.int), limit: Ty.int }, Ty.set(Ty.int), quantify("filter", ref("numbers"), "n", bin("gt", ref("n"), ref("limit")))),
     fn("extraForall", { consents: Ty.set(named("Consent")), client: named("ClientId") }, Ty.bool, quantify("forall", ref("consents"), "c", bin("neq", field(ref("c"), "client"), ref("client")))),
     fn("extraMapSet", { consents: Ty.set(named("Consent")) }, Ty.set(account), quantify("mapSet", ref("consents"), "c", field(ref("c"), "account"))),
@@ -347,10 +349,12 @@ const extraFns = (): readonly FnDef[] => {
 
 describe("差分テストの感度", () => {
   const extras = extraFns();
-  const extended: Module = { ...sessionModule, fns: [...sessionModule.fns, ...extras], publicFns: [...sessionModule.publicFns, ...extras.map((f) => f.name)] };
+  const extended: Module = {
+    ...sessionModule, types: [...sessionModule.types, ...listTypes], fns: [...sessionModule.fns, ...extras], publicFns: [...sessionModule.publicFns, ...extras.map((f) => f.name)],
+  };
   const lowered = implementationOf(extended);
   const extraNames = extras.map((f) => f.name as string);
-  const extraCases = casesOf(lowered, extraNames, 300);
+  const extraCases = [...casesOf(lowered, extraNames, 300), ...listCases];
   const fewCases = [...casesOf(model, functions, 200), ...scenarioOf(model)];
   const all = [...fewCases, ...extraCases];
   const allExpected = expectedKeys(lowered, all);

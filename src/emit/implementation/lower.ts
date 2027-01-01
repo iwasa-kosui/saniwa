@@ -66,6 +66,7 @@ const same = (a: Expr, b: Expr): boolean => JSON.stringify(a) === JSON.stringify
 const operands = (e: Expr, wanted: boolean | undefined): readonly { readonly expr: Expr; readonly wanted: boolean | undefined; readonly sure: boolean }[] => {
   if (e.kind === "not") return [{ expr: e.operand, wanted: wanted === undefined ? undefined : !wanted, sure: true }];
   if (e.kind === "constraint") return [{ expr: e.body, wanted, sure: true }];
+  if (e.kind === "listFilter") return [{ expr: e.list, wanted: undefined, sure: true }];
   if (e.kind !== "binary" || (e.op !== "and" && e.op !== "or" && e.op !== "implies")) {
     return children(e).map((expr) => ({ expr, wanted: undefined, sure: true }));
   }
@@ -165,6 +166,10 @@ const uncheckedGets = (body: Expr): readonly MapGet[] => {
         visit(e.list, present);
         visit(e.init, present);
         under(e.body, [e.acc, e.param]);
+        return;
+      case "listFilter":
+        visit(e.list, present);
+        under(e.body, [e.param]);
         return;
       default:
         if (e.kind === "mapGet" && !presentIn(e.map, e.key, present)) found.push(e);
@@ -269,6 +274,9 @@ const secretErrors = (m: Module): readonly LowerError[] => {
         visit(from, env);
         visit(e.init, env);
         visit(e.body, Typer.extend(Typer.extend(env, e.acc, type(e.init)), e.param, Typer.elemOf(type(from))));
+      } else if (e.kind === "listFilter") {
+        visit(e.list, env);
+        visit(e.body, Typer.extend(env, e.param, Typer.elemOf(type(e.list))));
       } else for (const c of children(e)) visit(c, env);
     };
     visit(f.body, new Map(f.params.map((p) => [p.name, p.ty])));

@@ -256,4 +256,17 @@ export const oauthCimd = defineDocument({
   },
 });
 
-export const documents = [oidcCore, oidcPromptCreate, rfc6749, rfc6750, rfc7636, rfc9700, rfc8252, oidcDcr, rfc3986, rfc9110, oidcDiscovery, rfc9207, rfc8414, rfc6265, owaspAsvs, rfc7591, oauthCimd] as const;
+export const rfc10017 = defineDocument({
+  id: "rfc10017",
+  title: "RFC 10017",
+  version: "RFC 10017",
+  url: "https://www.rfc-editor.org/rfc/rfc10017.html",
+  sections: numberedAnchors,
+  keywordNotice: {
+    section: "2",
+    quote: "when, and only when, they appear in all capitals, as shown here.",
+    verified: true,
+  },
+});
+
+export const documents = [oidcCore, oidcPromptCreate, rfc6749, rfc6750, rfc7636, rfc9700, rfc8252, oidcDcr, rfc3986, rfc9110, oidcDiscovery, rfc9207, rfc8414, rfc6265, owaspAsvs, rfc7591, oauthCimd, rfc10017] as const;

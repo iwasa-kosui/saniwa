@@ -3,7 +3,7 @@ import { sessionModule } from "../models/session/index.ts";
 import { check } from "../src/check/check.ts";
 import type { CheckErrorKind } from "../src/check/check.ts";
 import { Ty } from "../src/ir/ir.ts";
-import type { ActionDef, ActionStep, Expr, FnDef, Module } from "../src/ir/ir.ts";
+import type { ActionDef, ActionStep, Expr, FnDef, Module, TypeDecl } from "../src/ir/ir.ts";
 import { Ident, IdValue, RuntimeKey, TypeName } from "../src/ir/name.ts";
 
 const must = <T>(r: { readonly ok: true; readonly value: T } | { readonly ok: false; readonly error: unknown }): T => {
@@ -288,5 +288,189 @@ describe("秘密の保存", () => {
   it("攻撃者の知識は、規則が読まない限り、保存する状態とみなさない", () => {
     const honest = withAction("leakTokenAction", (a) => ({ name: a.name, summary: a.summary, binds: a.binds, steps: a.steps }));
     expect(kindsOf(honest)).toContain("storedSecret");
+  });
+});
+
+describe("ASCII を前提とする標準の部品", () => {
+  const errorsWith = (runtime: string, param: string) => {
+    const extern = sessionModule.externs[0];
+    if (extern === undefined) throw new Error("外部関数がありません");
+    const added = { ...extern, name: ident("probe"), params: [{ name: ident("text"), ty: Ty.named(typeName(param)) }], runtime: must(RuntimeKey.parse(runtime)) };
+    const r = check({ ...sessionModule, externs: [...sessionModule.externs, added] }, { coverage: false });
+    return r.ok ? [] : r.error.filter((e) => e.location === "外部関数 probe.text").map((e) => [e.kind, e.message]);
+  };
+
+  it("文字集合が ascii の範囲の文字列型と URI 型は渡せる", () => {
+    for (const runtime of ["std.ascii", "std.digest"]) {
+      for (const param of ["PromptParam", "CodeChallenge", "CodeVerifier", "RedirectUri"]) expect(errorsWith(runtime, param), `${runtime} ${param}`).toEqual([]);
+    }
+  });
+
+  it("文字集合の制約が無い型を渡せば検出する", () => {
+    for (const runtime of ["std.ascii", "std.digest"]) {
+      expect(errorsWith(runtime, "ClientId")).toEqual([["typeMismatch", `標準の部品 ${runtime} に渡す型 ClientId の文字集合が ascii の範囲ではありません`]]);
+    }
+  });
+});
+
+describe("列の連結と絞り込み", () => {
+  const string = (name: string, options: Partial<Extract<TypeDecl, { readonly kind: "string" }>> = {}): TypeDecl =>
+    ({ kind: "string", charset: "ascii", ...options, name: typeName(name) });
+  const types: readonly TypeDecl[] = [
+    string("Word"),
+    string("SecretWord", { secret: true }),
+    string("Joined"),
+    string("ZeroMinimum", { minLength: 0 }),
+    string("SecretJoined", { secret: true }),
+    string("Narrow", { charset: "base64url" }),
+    string("Bounded", { maxLength: 10 }),
+    string("Required", { minLength: 1 }),
+    string("Encoded", { charset: "base64url" }),
+    string("Safe", { charset: "unreserved" }),
+    { kind: "uri", name: typeName("WordUri") },
+  ];
+  const named = (name: string): Ty => Ty.named(typeName(name));
+  const words = Ty.list(named("Word"));
+  const ref = (name: string): Expr => ({ kind: "ref", name: ident(name) });
+  const errorsOf = (given: Ty, returns: Ty, body: Expr) => {
+    const fn: FnDef = { name: ident("listSample"), summary: "確認用", params: [{ name: ident("given"), ty: given }], returns, body };
+    const r = check({ ...sessionModule, types: [...sessionModule.types, ...types], fns: [...sessionModule.fns, fn] }, { coverage: false });
+    return r.ok ? [] : r.error.filter((e) => e.location === "関数 listSample").map((e) => [e.kind, e.message]);
+  };
+  const joinErrors = (given: Ty, into = "Joined", separator = " ") =>
+    errorsOf(given, named(into), { kind: "join", list: ref("given"), separator, into: typeName(into) });
+
+  it("文字列の列を、制約を必ず満たす型に連結できる", () => {
+    expect(joinErrors(words)).toEqual([]);
+    expect(joinErrors(words, "ZeroMinimum")).toEqual([]);
+  });
+
+  it("join の対象が列でなければ検出する", () => {
+    expect(joinErrors(Ty.set(named("Word")))).toEqual([["typeMismatch", "join の対象が List ではありません"]]);
+  });
+
+  it("join の要素が、文字列型でないか秘密であれば検出する", () => {
+    for (const elem of [Ty.int, named("WordUri"), Ty.list(named("Word"))]) {
+      expect(joinErrors(Ty.list(elem))).toEqual([["typeMismatch", "join の要素型が文字列型ではありません"]]);
+    }
+    expect(joinErrors(Ty.list(named("SecretWord")))).toEqual([["typeMismatch", "join の要素型 SecretWord が秘密です"]]);
+  });
+
+  it("join の結果の型が、文字列型でないか秘密であれば検出する", () => {
+    expect(joinErrors(words, "WordUri")).toEqual([["typeMismatch", "join の結果の型 WordUri が文字列型ではありません"]]);
+    expect(joinErrors(words, "SecretJoined")).toEqual([["typeMismatch", "join の結果の型 SecretJoined が秘密です"]]);
+  });
+
+  it("join の結果の型の制約を、連結した値が満たすとは限らなければ検出する", () => {
+    expect(joinErrors(words, "Narrow", "-")).toEqual([["typeMismatch", "join の要素型 Word の文字集合 ascii が、結果の型 Narrow の文字集合 base64url に含まれません"]]);
+    expect(joinErrors(words, "Bounded")).toEqual([["typeMismatch", "join の結果の型 Bounded に長さの上限があります"]]);
+    expect(joinErrors(words, "Required")).toEqual([["typeMismatch", "join の結果の型 Required の長さの下限が 0 ではありません"]]);
+  });
+
+  it("join の区切りが、空か結果の型の制約に反すれば検出する", () => {
+    expect(joinErrors(words, "Joined", "")).toEqual([["invalidLiteral", "join の区切りが空です"]]);
+    expect(joinErrors(words, "Joined", "\n")).toEqual([["invalidLiteral", "join の区切りが型 Joined の制約に反します: 文字集合 ascii に含まれない文字があります"]]);
+  });
+
+  const listOf = (name: string): Ty => Ty.list(named(name));
+  const splitErrors = (from: string, into: string, separator = " ") =>
+    errorsOf(named(from), listOf(into), { kind: "split", value: ref("given"), separator, into: typeName(into) });
+
+  it("join の要素の文字集合が結果の型の文字集合に含まれれば、連結できる", () => {
+    expect(joinErrors(listOf("Encoded"), "Encoded", "-")).toEqual([]);
+    expect(joinErrors(listOf("Encoded"), "Safe", ".")).toEqual([]);
+    expect(joinErrors(listOf("Safe"), "Safe", "~")).toEqual([]);
+    expect(joinErrors(listOf("Safe"), "Joined")).toEqual([]);
+  });
+
+  it("join の要素の文字集合が結果の型の文字集合に含まれなければ検出する", () => {
+    expect(joinErrors(listOf("Safe"), "Encoded", "-")).toEqual([["typeMismatch", "join の要素型 Safe の文字集合 unreserved が、結果の型 Encoded の文字集合 base64url に含まれません"]]);
+    expect(joinErrors(words, "Safe", "-")).toEqual([["typeMismatch", "join の要素型 Word の文字集合 ascii が、結果の型 Safe の文字集合 unreserved に含まれません"]]);
+    expect(joinErrors(listOf("Encoded"), "Encoded", " ")).toEqual([["invalidLiteral", "join の区切りが型 Encoded の制約に反します: 文字集合 base64url に含まれない文字があります"]]);
+  });
+
+  it("split の対象の文字集合が要素型の文字集合に含まれれば、分割できる", () => {
+    expect(splitErrors("Encoded", "Safe")).toEqual([]);
+    expect(splitErrors("Safe", "Word")).toEqual([]);
+    expect(splitErrors("Word", "Bounded")).toEqual([]);
+  });
+
+  it("split の対象の文字集合が要素型の文字集合に含まれなければ検出する", () => {
+    expect(splitErrors("Safe", "Encoded")).toEqual([["typeMismatch", "split の対象の型 Safe の文字集合 unreserved が、要素型 Encoded の文字集合 base64url に含まれません"]]);
+    expect(splitErrors("Word", "Safe")).toEqual([["typeMismatch", "split の対象の型 Word の文字集合 ascii が、要素型 Safe の文字集合 unreserved に含まれません"]]);
+  });
+
+  it("秘密の型を対象にする split を検出する", () => {
+    expect(splitErrors("SecretWord", "Word")).toEqual([["typeMismatch", "split の対象の型 SecretWord が秘密です"]]);
+  });
+
+  it("秘密の型を要素型にする split を検出する", () => {
+    expect(splitErrors("Word", "SecretWord")).toEqual([["typeMismatch", "split の要素型 SecretWord が秘密です"]]);
+  });
+
+  it("ID 型を対象にする split を検出する", () => {
+    expect(splitErrors("ClientId", "Word")).toEqual([["typeMismatch", "split の対象の型 ClientId に文字集合の制約がありません"]]);
+  });
+
+  it("URI 型は、ascii の要素型に分割できる", () => {
+    expect(splitErrors("WordUri", "Word", "/")).toEqual([]);
+  });
+
+  it("URI 型を base64url の要素型に分割すれば検出する", () => {
+    expect(splitErrors("WordUri", "Encoded", "/")).toEqual([["typeMismatch", "split の対象の型 WordUri の文字集合 ascii が、要素型 Encoded の文字集合 base64url に含まれません"]]);
+  });
+
+  it("split と join の区切りの、対になっていないサロゲートを検出する", () => {
+    expect(splitErrors("Word", "Word", "\uD800")).toEqual([["invalidLiteral", "split の区切りに対になっていないサロゲートがあります"]]);
+    expect(joinErrors(words, "Joined", "\uDC00")).toEqual([["invalidLiteral", "join の区切りが型 Joined の制約に反します: 対になっていないサロゲートがあります"]]);
+  });
+
+  const literalErrors = (value: string) => errorsOf(words, named("WordUri"), { kind: "strLit", type: typeName("WordUri"), value });
+  const representativeErrors = (value: string) => {
+    const r = check({
+      ...sessionModule,
+      typeAbstractions: sessionModule.typeAbstractions.map((a) =>
+        a.kind === "representatives" && a.concrete === "RedirectUri"
+          ? { ...a, representatives: [...a.representatives, { label: must(IdValue.parse("uri_added")), value }] }
+          : a),
+    }, { coverage: false });
+    return r.ok ? [] : r.error.map((e) => [e.kind, e.message]);
+  };
+  const outsideAscii = "文字集合 ascii に含まれない文字があります";
+
+  it("リテラルの、対になっていないサロゲートを検出する", () => {
+    expect(literalErrors("https://client.example/\uD800")).toEqual([["invalidLiteral", expect.stringContaining("対になっていないサロゲートがあります")]]);
+    expect(literalErrors("https://client.example/\uD83D\uDE00")).toEqual([["invalidLiteral", expect.stringContaining(outsideAscii)]]);
+  });
+
+  it("代表値の、対になっていないサロゲートを検出する", () => {
+    expect(representativeErrors("https://client.example/\uDFFF")).toEqual([["invalidAbstraction", "代表値 uri_added の具体値が型の制約に反します: 対になっていないサロゲートがあります"]]);
+    expect(representativeErrors("https://client.example/\uD83D\uDE00")).toEqual([["invalidAbstraction", `代表値 uri_added の具体値が型の制約に反します: ${outsideAscii}`]]);
+  });
+
+  it("URI の値の、ASCII の範囲外の文字を検出する", () => {
+    expect(literalErrors("https://client.example/あ")).toEqual([["invalidLiteral", expect.stringContaining(outsideAscii)]]);
+    expect(representativeErrors("https://client.example/あ")).toEqual([["invalidAbstraction", `代表値 uri_added の具体値が型の制約に反します: ${outsideAscii}`]]);
+    expect(literalErrors("https://client.example/%E3%81%82")).toEqual([]);
+    expect(representativeErrors("https://client.example/%E3%81%82")).toEqual([]);
+  });
+
+  const filtered = (body: Expr, param = "word"): Expr => ({ kind: "listFilter", list: ref("given"), param: ident(param), body });
+  const truth: Expr = { kind: "bool", value: true };
+
+  it("listFilter の結果は、対象と同じ型の列になる", () => {
+    expect(errorsOf(words, words, filtered(truth))).toEqual([]);
+  });
+
+  it("listFilter の条件が真偽でなければ検出する", () => {
+    expect(errorsOf(words, words, filtered(ref("word")))).toEqual([["typeMismatch", expect.stringContaining("述語の型が一致しません")]]);
+  });
+
+  it("listFilter の対象が列でなければ検出する", () => {
+    expect(errorsOf(Ty.set(named("Word")), words, filtered(truth))).toEqual([["typeMismatch", "listFilter の対象が List ではありません"]]);
+  });
+
+  it("listFilter の変数が外側の束縛と重なれば検出する", () => {
+    expect(errorsOf(words, words, filtered(truth, "given")).map(([kind]) => kind)).toEqual(["duplicateName"]);
   });
 });

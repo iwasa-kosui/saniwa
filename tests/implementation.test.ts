@@ -7,8 +7,9 @@ import { AccountId, Authentication, BrowserId, CodeVerifier } from "../models/se
 import { accountIds, browserIds, challengeOf, clock, codeValues, sessions, verifierChoices } from "../models/session/world.ts";
 import { implementationOptions } from "../src/cli/options.ts";
 import { codeIdOf } from "../models/session/confidential-values.ts";
-import { action, arm, assign, bind, bool, guard, ifElse, int, matchOption, pick, setLit, some, steps } from "../src/dsl/core.ts";
+import { action, arm, assign, bind, bool, boolT, guard, ifElse, int, listFilter, listLit, matchOption, pick, setLit, some, steps } from "../src/dsl/core.ts";
 import type { BoolD, SetD, X } from "../src/dsl/core.ts";
+import { emitBlood } from "../src/emit/blood/emit.ts";
 import { emitGo } from "../src/emit/go/emit.ts";
 import { lowerActions } from "../src/emit/implementation/lower.ts";
 import { emitJava } from "../src/emit/java/emit.ts";
@@ -297,6 +298,7 @@ describe("確認済みのキーで状態の Map を引くアクション", () =>
     ["先の前提条件の and の左の項で確かめた", ({ has, listed, own, other }) => [has.and(own), other.or(listed)], "browserIds"],
     ["先の前提条件の and の右の項で確かめた", ({ has, listed, own, other }) => [own.and(has), other.or(listed)], "browserIds"],
     ["keys().exclude から選んだ", ({ listed, other }) => [other.or(listed)], "keys().exclude"],
+    ["絞り込む一覧の中で引いた", ({ listed }) => [listFilter(listLit(boolT, listed), "held", (held) => held).eq(listLit(boolT, bool(true)))], "browserIds"],
   ])("%s キーは、引けて、アクションと同じ次の状態になる", (_label, conditions, picked) => {
     const m = guardedInTurn(conditions, picked);
     const converted = must(m).module;
@@ -363,7 +365,7 @@ describe("検査のための定数を写像した集合から選ぶ入力", () =
     expect(reasonsOf({ ...sessionModule, externs })).toContain("アクション startRequestAction: 入力 challenge の集合は、検査のための定数を写像しています");
   });
 
-  it.each([["TypeScript", emitTypeScript], ["Go", emitGo], ["Java", emitJava], ["Rust", emitRust]] as const)("%s の生成は、確認できない写像で失敗する", (_language, emit) => {
+  it.each([["TypeScript", emitTypeScript], ["Go", emitGo], ["Java", emitJava], ["Rust", emitRust], ["Blood", emitBlood]] as const)("%s の生成は、確認できない写像で失敗する", (_language, emit) => {
     const probe = action("probeAction", "確認用の操作", pick("chosen", accountIds.map("v", () => AccountId.lit("a1")), () => steps(assign(clock, clock.add(int(1))))));
     const r = emit(probed(probe), implementationOptions);
     expect(r.ok ? "" : r.error.map((e) => `${e.target}: ${e.reason}`).join("\n")).toContain(refused);
@@ -382,7 +384,7 @@ describe("std.sha256 の結果の型の長さ", () => {
     types: sessionModule.types.map((t) => (t.name !== "Digest" || t.kind !== "bytes" ? t : { kind: t.kind, name: t.name, ...(length === undefined ? {} : { length }) })),
   });
   const refusal = "外部関数 sha256: std.sha256 の結果は32バイトですが、型 Digest の長さは 16 バイトです";
-  const emitters = [["TypeScript", emitTypeScript], ["Go", emitGo], ["Java", emitJava], ["Rust", emitRust]] as const;
+  const emitters = [["TypeScript", emitTypeScript], ["Go", emitGo], ["Java", emitJava], ["Rust", emitRust], ["Blood", emitBlood]] as const;
 
   it.each(emitters)("32バイトではない型を宣言すると、%s の生成が失敗する", (_language, emit) => {
     const r = emit(sized(16), implementationOptions);
