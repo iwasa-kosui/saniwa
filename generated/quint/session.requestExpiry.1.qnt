@@ -1,7 +1,7 @@
 module session {
   // 検査範囲 requestExpiry: 認可リクエストの期限。開始からログイン、同意、取り消し、発行の完了までの間に時刻が進み、操作待ち、発行済み、失敗のリクエストが期限を過ぎる
   // 対象: 不変条件 issuedBeforeRequestExpiry、authorizationResponseBound。到達確認 reachSignedInIssuance
-  // 影響錐の縮約で除いた状態変数: tokens、events、cancellations、grants、replayed、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies
+  // 影響錐の縮約で除いた状態変数: tokens、events、cancellations、grants、replayed、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies、attackerKnownRequestCookies、attackerKnownAccounts、attackerReceivedPages、attackerCodeReceivedRequests
   type AccountId = str
   type BrowserId = str
   type ClientId = str

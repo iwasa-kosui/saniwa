@@ -68,6 +68,9 @@ const keepOnlyAuthenticated = (m: Module, fn: string): Module =>
   rewriteFnBody(m, fn, (e) =>
     e.kind === "mapPut" && e.map.kind === "field" && e.map.name === "session" ? { ...e, map: mapLit(AccountId, intT, []).expr } : e);
 
+const withoutRenewal = (m: Module): Module =>
+  rewriteFnBody(m, "renewSessions", (e) => (e.kind === "ref" && e.name === "renewed" ? { ...e, name: identOf("current") } : e));
+
 const allowEmptied = (e: Extract<Expr, { readonly kind: "constraint" }>): Expr => {
   const absent = e.body;
   if (absent.kind !== "not" || absent.operand.kind !== "contains" || absent.operand.set.kind !== "mapKeys") {
@@ -518,8 +521,18 @@ export const mutants: readonly Mutation[] = [
     name: "keepCookieOnLogin",
     target: "attackerCookieNeverSignsInVictim",
     summary: "ログインと新規登録の移し先を今の値にして、Cookie の値を替えない",
-    apply: (m) => rewriteFnBody(m, "renewSessions", (e) => (e.kind === "ref" && e.name === "renewed" ? { ...e, name: identOf("current") } : e)),
+    apply: withoutRenewal,
   },
+  {
+    name: "deliverCodeThroughKeptCookie",
+    target: "attackerNeverReceivesVictimCode",
+    summary: "ログインと新規登録の移し先を今の値にして、攻撃者が知る Cookie の値を、被害者のログインに使い続ける",
+    apply: withoutRenewal,
+  },
+  stub(
+    "deliverCodeWithoutLogin", "attackerNeverReceivesVictimCode", "対象アカウントがログインしていないブラウザから完了しても、コードを発行する",
+    "sessionMissing", () => constantFalse,
+  ),
   {
     name: "keepOldSession",
     target: "attackerCookieNeverSignsInVictim",

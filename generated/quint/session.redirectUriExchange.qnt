@@ -1,7 +1,7 @@
 module session {
   // 検査範囲 redirectUriExchange: ネイティブクライアントのループバックで、登録と異なるポートの redirect_uri を使って発行したコードを、同じ URI で交換できる。交換では、認可リクエストの URI とポートまで完全に一致する値だけを受け付ける
   // 対象: 不変条件 exchangeBound、singleExchange、redirectUriAllowed。到達確認 reachLoopbackPortExchange
-  // 影響錐の縮約で除いた状態変数: accounts、events、cancellations、issuances、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies
+  // 影響錐の縮約で除いた状態変数: accounts、events、cancellations、issuances、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies、attackerKnownRequestCookies、attackerKnownAccounts、attackerReceivedPages、attackerCodeReceivedRequests
   type AccountId = str
   type BrowserId = str
   type ClientId = str

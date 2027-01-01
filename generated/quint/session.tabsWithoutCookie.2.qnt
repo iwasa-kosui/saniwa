@@ -1,7 +1,7 @@
 module session {
   // 検査範囲 tabsWithoutCookie: Cookie の無いブラウザで同時に開いた2つのタブ。認可の開始ごとに別のログイン状態の Cookie を発行し、後の応答が先の値を上書きする。リクエストごとの Cookie は、リクエストごとに残る
   // 対象: 不変条件 noStuckTab。到達確認 reachTabCompleted、reachTwoTabsCompleted、reachRefusedScreen
-  // 影響錐の縮約で除いた状態変数: tokens、events、cancellations、issuances、grants、replayed、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、emptiedCookies、attackerKnownCookies、attackerCompletedCookies
+  // 影響錐の縮約で除いた状態変数: tokens、events、cancellations、issuances、grants、replayed、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、emptiedCookies、attackerKnownCookies、attackerCompletedCookies、attackerKnownRequestCookies、attackerKnownAccounts、attackerReceivedPages、attackerCodeReceivedRequests
   type AccountId = str
   type BrowserId = str
   type ClientId = str
@@ -132,6 +132,7 @@ module session {
   pure val requestObjectChoices: Set[RequestObjectUse] = Set(RequestObjectUse_Absent)
   pure val malformedChoices: Set[bool] = Set(false)
   pure val tabIds: Set[TabId] = Set("t1", "t2")
+  pure val userRequestIds: Set[RequestId] = Set("q1", "q2")
   pure val initialCookies: Set[Option_BrowserId] = Set(Option_BrowserId_None)
   pure val requestSecretsOfTabs: (RequestId -> RequestSecret) = Map(("q1", "request_1"), ("q2", "request_2"))
   pure val startBrowsersOfTabs: (RequestId -> BrowserId) = Map(("q1", "b1"), ("q2", "b2"))
@@ -961,6 +962,7 @@ module session {
         | Option_Code_Some(code) => all {
           not(codes.keys().contains(codeId)),
           codes' = codes.put(codeId, code),
+          userRequestIds.contains(response.request),
           browserTabs' = browserTabs.put(tab, TabState_Awaiting(response)),
           accounts' = accounts,
           sessions' = sessions,
@@ -972,6 +974,7 @@ module session {
           browserRequestJar' = browserRequestJar,
         }
         | Option_Code_None => all {
+          userRequestIds.contains(response.request),
           browserTabs' = browserTabs.put(tab, TabState_Awaiting(response)),
           accounts' = accounts,
           sessions' = sessions,

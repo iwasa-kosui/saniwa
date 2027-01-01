@@ -5,7 +5,7 @@ import {
   browser, browserActions, browserConsts, browserInitialization, browserInvariants, browserOperations, browserReaches, browserTypes,
 } from "./browser.ts";
 import {
-  cookieAttacker, cookieAttackerActions, cookieAttackerExposures, cookieAttackerInitialization, cookieAttackerInvariants, cookieAttackerReaches,
+  cookieAttacker, cookieAttackerActions, cookieAttackerConsts, cookieAttackerExposures, cookieAttackerInitialization, cookieAttackerInvariants, cookieAttackerReaches,
 } from "./cookie-attacker.ts";
 import { decisions } from "./decisions.ts";
 import { discardableRecordFns } from "./discardable-records.ts";
@@ -47,7 +47,7 @@ export const sessionModule = defineModule({
   notApplied: notAppliedRequirements,
   types: [...allTypes, ...browserTypes],
   externs,
-  consts: [codeLifetime, accessTokenLifetime, requestLifetime, requestCookieLimit, issuer, idTokenLifetime, registeredClients, loopbackHosts, initialPending, ...parameterConsts, ...claimConsts, ...httpConsts, ...universeConsts, ...browserConsts],
+  consts: [codeLifetime, accessTokenLifetime, requestLifetime, requestCookieLimit, issuer, idTokenLifetime, registeredClients, loopbackHosts, initialPending, ...parameterConsts, ...claimConsts, ...httpConsts, ...universeConsts, ...browserConsts, ...cookieAttackerConsts],
   fns: [...ruleFns, ...responseFns, ...discardableRecordFns],
   publicFns: [registrationFindings, ...httpPublicFns, ...responsePublicFns, browserIdOf, requestBindingOf, tokenIdOf, ...userInfoPublicFns, ...discardableRecordFns],
   ruleSets: [redirectUriFindings, registrationFindings],
@@ -135,6 +135,9 @@ export const reachesWithoutDepth: readonly string[] = [
   "reachSignedInIssuance",
   "reachVictimSignsInWithPlantedCookie",
   "reachVictimLoginBesideAttacker",
+  "reachAttackerReceivesOwnCode",
+  "reachAttackerLearnsVictimAccount",
+  "reachVictimConsentsToAttackerRequest",
   "reachPendingExpired",
   "reachIssuedExpired",
   "reachFailedExpired",

@@ -43,8 +43,11 @@ Quint の検査は、次の抽象を前提にしている。抽象で置き換�
 - attackerVerifiers: 2 個の値の集合から選ぶ
 - attackerCredentials: 2 個の値の集合から選ぶ
 - tabIds: 2 個の値の集合から選ぶ
+- userRequestIds: 3 個の値の集合から選ぶ
 - initialCookies: 2 個の値の集合から選ぶ
 - userAccounts: 1 個の値の集合から選ぶ
+- attackerAccounts: 1 個の値の集合から選ぶ
+- attackerRequestIds: 3 個の値の集合から選ぶ
 - 時刻: 0 から maxTime までの整数。期間は秒を論理時刻の目盛りとして扱う
 
 ## 型の抽象
@@ -137,6 +140,9 @@ prompt=none。画面を表示せず、操作が必要ならエラーを返す。
 - scenarioChoices: 0、1、2、3
 - tabIds: t1
 - userAccounts: a1
+- attackerAccounts: a2
+- attackerRequestIds: q1、q2
+- userRequestIds: q1、q2
 - initialCookies: なし
 - 有効なアクション: tick、startRequestAction、logoutAction
 - 対象の不変条件: nonePendingNever、consentRequired、maxAgeHonored、maxAgeZeroAuthenticated、hintHonored、sessionAtIssuance
@@ -180,6 +186,9 @@ prompt=login。認証済みでも、そのリクエスト内で再認証する�
 - scenarioChoices: 0、1、2、3
 - tabIds: t1
 - userAccounts: a1
+- attackerAccounts: a2
+- attackerRequestIds: q1、q2
+- userRequestIds: q1、q2
 - initialCookies: なし
 - 有効なアクション: tick、startRequestAction、loginAction、consentAction、completeAction、cancelAction、logoutAction
 - 対象の不変条件: loginPromptHonored、consentRequired、sessionAtIssuance、authTimeCoversRequestLogin、operationProgresses
@@ -223,6 +232,9 @@ prompt=login と id_token_hint の同時使用。ヒントのアカウントと�
 - scenarioChoices: 0、1、2、3
 - tabIds: t1
 - userAccounts: a1
+- attackerAccounts: a2
+- attackerRequestIds: q1、q2
+- userRequestIds: q1、q2
 - initialCookies: なし
 - 有効なアクション: tick、startRequestAction、loginAction、consentAction、completeAction、cancelAction、logoutAction
 - 対象の不変条件: loginPromptHonored、hintHonored、consentRequired、sessionAtIssuance
@@ -266,6 +278,9 @@ prompt=consent。既存の同意があっても、そのリクエスト内で同
 - scenarioChoices: 0、1、2、3
 - tabIds: t1
 - userAccounts: a1
+- attackerAccounts: a2
+- attackerRequestIds: q1、q2
+- userRequestIds: q1、q2
 - initialCookies: なし
 - 有効なアクション: tick、startRequestAction、loginAction、consentAction、completeAction、cancelAction、logoutAction
 - 対象の不変条件: consentPromptHonored、consentRequired、sessionAtIssuance、operationProgresses
@@ -309,6 +324,9 @@ prompt=select_account。ログイン済みのアカウントを、そのリク�
 - scenarioChoices: 0、1、2、3
 - tabIds: t1
 - userAccounts: a1
+- attackerAccounts: a2
+- attackerRequestIds: q1、q2
+- userRequestIds: q1、q2
 - initialCookies: なし
 - 有効なアクション: tick、startRequestAction、selectAccountAction、loginAction、consentAction、completeAction、cancelAction、logoutAction
 - 対象の不変条件: selectPromptHonored、consentRequired、sessionAtIssuance、foreignBrowserDenied、operationProgresses
@@ -352,6 +370,9 @@ prompt=create。そのリクエスト内で新規登録し、登録したアカ�
 - scenarioChoices: 0、1、2
 - tabIds: t1
 - userAccounts: a1
+- attackerAccounts: a2
+- attackerRequestIds: q1、q2
+- userRequestIds: q1、q2
 - initialCookies: なし
 - 有効なアクション: tick、startRequestAction、registerAction、loginAction、consentAction、completeAction、cancelAction、logoutAction
 - 対象の不変条件: createPromptHonored、consentRequired、sessionAtIssuance、foreignBrowserDenied、operationProgresses
@@ -395,6 +416,9 @@ prompt の指定なし。未認証なら認証し、同意が無ければ同意�
 - scenarioChoices: 0、1、2、3
 - tabIds: t1
 - userAccounts: a1
+- attackerAccounts: a2
+- attackerRequestIds: q1、q2
+- userRequestIds: q1、q2
 - initialCookies: なし
 - 有効なアクション: tick、startRequestAction、selectAccountAction、loginAction、consentAction、completeAction、cancelAction、logoutAction
 - 対象の不変条件: consentRequired、sessionAtIssuance、hintHonored、operationProgresses、renewalKeepsAccounts、emptiedCookieStaysEmpty
@@ -438,6 +462,9 @@ prompt の指定なし。未認証なら認証し、同意が無ければ同意�
 - scenarioChoices: 1、2、3
 - tabIds: t1
 - userAccounts: a1
+- attackerAccounts: a2
+- attackerRequestIds: q1、q2
+- userRequestIds: q1、q2
 - initialCookies: なし
 - 有効なアクション: tick、startRequestAction、selectAccountAction、loginAction、consentAction、completeAction、cancelAction
 - 対象の不変条件: loginPromptHonored、consentPromptHonored、selectPromptHonored、consentRequired
@@ -481,6 +508,9 @@ max_age と時刻の経過。max_age=0 は prompt=login と同じ扱いになる
 - scenarioChoices: 0、1、2
 - tabIds: t1
 - userAccounts: a1
+- attackerAccounts: a2
+- attackerRequestIds: q1、q2
+- userRequestIds: q1、q2
 - initialCookies: なし
 - 有効なアクション: tick、startRequestAction、loginAction、consentAction、completeAction、logoutAction
 - 対象の不変条件: maxAgeHonored、maxAgeZeroAuthenticated、consentRequired、sessionAtIssuance
@@ -524,6 +554,9 @@ max_age と時刻の経過。max_age=0 は prompt=login と同じ扱いになる
 - scenarioChoices: 0、1
 - tabIds: t1
 - userAccounts: a1
+- attackerAccounts: a2
+- attackerRequestIds: q1、q2
+- userRequestIds: q1、q2
 - initialCookies: なし
 - 有効なアクション: tick、startRequestAction、loginAction、consentAction、completeAction、logoutAction
 - 対象の不変条件: maxAgeHonored、maxAgeZeroAuthenticated、consentRequired、sessionAtIssuance
@@ -567,6 +600,9 @@ id_token_hint と複数アカウント。ヒントと異なるアカウントで
 - scenarioChoices: 1、2、3
 - tabIds: t1
 - userAccounts: a1
+- attackerAccounts: a2
+- attackerRequestIds: q1、q2
+- userRequestIds: q1、q2
 - initialCookies: なし
 - 有効なアクション: tick、startRequestAction、selectAccountAction、loginAction、consentAction、completeAction、logoutAction
 - 対象の不変条件: hintHonored、maxAgeHonored、maxAgeZeroAuthenticated、consentRequired、sessionAtIssuance
@@ -610,6 +646,9 @@ max_age=1 と id_token_hint の同時使用と時刻の経過。max_age を超�
 - scenarioChoices: 1、2、3
 - tabIds: t1
 - userAccounts: a1
+- attackerAccounts: a2
+- attackerRequestIds: q1、q2
+- userRequestIds: q1、q2
 - initialCookies: なし
 - 有効なアクション: tick、startRequestAction、selectAccountAction、loginAction、consentAction、completeAction、logoutAction
 - 対象の不変条件: hintHonored、maxAgeHonored、consentRequired、sessionAtIssuance
@@ -653,6 +692,9 @@ max_age=1 と id_token_hint の同時使用と時刻の経過。max_age を超�
 - scenarioChoices: 0、1
 - tabIds: t1
 - userAccounts: a1
+- attackerAccounts: a2
+- attackerRequestIds: q1、q2
+- userRequestIds: q1、q2
 - initialCookies: なし
 - 有効なアクション: tick、startRequestAction、loginAction、consentAction、completeAction、logoutAction
 - 対象の不変条件: loginPromptHonored、consentRequired、sessionAtIssuance
@@ -696,6 +738,9 @@ max_age=1 と id_token_hint の同時使用と時刻の経過。max_age を超�
 - scenarioChoices: 0、1
 - tabIds: t1
 - userAccounts: a1
+- attackerAccounts: a2
+- attackerRequestIds: q1、q2
+- userRequestIds: q1、q2
 - initialCookies: なし
 - 有効なアクション: tick、startRequestAction、loginAction、consentAction、completeAction、cancelAction、logoutAction
 - 対象の不変条件: foreignBrowserDenied、foreignResponseFixed、loginPromptHonored、consentRequired、sessionAtIssuance
@@ -739,6 +784,9 @@ id_token_hint と異なるアカウントのログインを、リクエストの
 - scenarioChoices: 0、1
 - tabIds: t1
 - userAccounts: a1
+- attackerAccounts: a2
+- attackerRequestIds: q1、q2
+- userRequestIds: q1、q2
 - initialCookies: なし
 - 有効なアクション: startRequestAction、loginAction、consentAction、completeAction
 - 対象の不変条件: foreignBrowserDenied
@@ -782,6 +830,9 @@ id_token_hint と異なるアカウントのログインを、リクエストの
 - scenarioChoices: 1、2
 - tabIds: t1
 - userAccounts: a1
+- attackerAccounts: a2
+- attackerRequestIds: q1、q2
+- userRequestIds: q1、q2
 - initialCookies: なし
 - 有効なアクション: tick、startRequestAction、exchangeAction
 - 対象の不変条件: exchangeBound、singleExchange
@@ -825,6 +876,9 @@ id_token_hint と異なるアカウントのログインを、リクエストの
 - scenarioChoices: 1、2
 - tabIds: t1
 - userAccounts: a1
+- attackerAccounts: a2
+- attackerRequestIds: q1、q2
+- userRequestIds: q1、q2
 - initialCookies: なし
 - 有効なアクション: tick、startRequestAction、exchangeAction、presentForeignCodeAction
 - 対象の不変条件: singleExchange、replayRevokesTokens、revokedOnlyByAuthenticated、revokedOnlyByIssuedClient、discardedCodeHasNoUsableToken
@@ -868,6 +922,9 @@ id_token_hint と異なるアカウントのログインを、リクエストの
 - scenarioChoices: 0、1、2、3
 - tabIds: t1
 - userAccounts: a1
+- attackerAccounts: a2
+- attackerRequestIds: q1
+- userRequestIds: q1
 - initialCookies: なし
 - 有効なアクション: startRequestAction
 - 対象の不変条件: conflictRejected、invalidDestinationNotRedirected、nonePendingNever、consentRequired、hintHonored、maxAgeHonored、sessionAtIssuance
@@ -911,6 +968,9 @@ redirect_uri の照合。登録済みの URI との完全一致と、ネイテ�
 - scenarioChoices: 4
 - tabIds: t1
 - userAccounts: a1
+- attackerAccounts: a2
+- attackerRequestIds: q1
+- userRequestIds: q1
 - initialCookies: なし
 - 有効なアクション: startRequestAction
 - 対象の不変条件: redirectUriAllowed、webSecureScheme、portVariesOnlyForNativeLoopback、invalidDestinationNotRedirected
@@ -954,6 +1014,9 @@ redirect_uri の照合。登録済みの URI との完全一致と、ネイテ�
 - scenarioChoices: 4
 - tabIds: t1
 - userAccounts: a1
+- attackerAccounts: a2
+- attackerRequestIds: q1
+- userRequestIds: q1
 - initialCookies: なし
 - 有効なアクション: startRequestAction、exchangeAction
 - 対象の不変条件: exchangeBound、singleExchange、redirectUriAllowed
@@ -997,6 +1060,9 @@ redirect_uri の照合。登録済みの URI との完全一致と、ネイテ�
 - scenarioChoices: 4
 - tabIds: t1
 - userAccounts: a1
+- attackerAccounts: a2
+- attackerRequestIds: q1、q2
+- userRequestIds: q1、q2
 - initialCookies: なし
 - 有効なアクション: startRequestAction、exchangeAction、presentForeignCodeAction
 - 対象の不変条件: grantAuthenticated、revokedOnlyByAuthenticated、revokedOnlyByIssuedClient、replayRevokesTokens、exchangeBound、singleExchange
@@ -1040,6 +1106,9 @@ PKCE を必須とする対象の設定。code_challenge の欠落、code_verifie
 - scenarioChoices: 0、4
 - tabIds: t1
 - userAccounts: a1
+- attackerAccounts: a2
+- attackerRequestIds: q1、q2
+- userRequestIds: q1、q2
 - initialCookies: なし
 - 有効なアクション: startRequestAction、exchangeAction
 - 対象の不変条件: pkceEnforced、exchangeBound
@@ -1083,6 +1152,9 @@ PKCE を必須とする対象の設定。code_challenge の欠落、code_verifie
 - scenarioChoices: 2
 - tabIds: t1
 - userAccounts: a1
+- attackerAccounts: a2
+- attackerRequestIds: q1、q2
+- userRequestIds: q1、q2
 - initialCookies: なし
 - 有効なアクション: tick、startRequestAction、exchangeAction
 - 対象の不変条件: idTokenBound、singleExchange
@@ -1126,6 +1198,9 @@ PKCE を必須とする対象の設定。code_challenge の欠落、code_verifie
 - scenarioChoices: 0、1
 - tabIds: t1
 - userAccounts: a1
+- attackerAccounts: a2
+- attackerRequestIds: q1
+- userRequestIds: q1
 - initialCookies: なし
 - 有効なアクション: startRequestAction
 - 対象の不変条件: unsupportedParametersRejected、pkceEnforced、invalidDestinationNotRedirected
@@ -1169,6 +1244,9 @@ PKCE を必須とする対象の設定。code_challenge の欠落、code_verifie
 - scenarioChoices: 0、1、3
 - tabIds: t1
 - userAccounts: a1
+- attackerAccounts: a2
+- attackerRequestIds: q1
+- userRequestIds: q1
 - initialCookies: なし
 - 有効なアクション: startRequestAction
 - 対象の不変条件: authorizationResponseBound、metadataConsistent、foreignResponseFixed、requestCookieMatchesRequest
@@ -1212,6 +1290,9 @@ PKCE を必須とする対象の設定。code_challenge の欠落、code_verifie
 - scenarioChoices: 0、1、2
 - tabIds: t1
 - userAccounts: a1
+- attackerAccounts: a2
+- attackerRequestIds: q1
+- userRequestIds: q1
 - initialCookies: なし
 - 有効なアクション: startRequestAction、selectAccountAction、registerAction、loginAction、consentAction、completeAction
 - 対象の不変条件: authorizationResponseBound、loginCookieMatchesSession
@@ -1255,6 +1336,9 @@ PKCE を必須とする対象の設定。code_challenge の欠落、code_verifie
 - scenarioChoices: 0、1
 - tabIds: t1
 - userAccounts: a1
+- attackerAccounts: a2
+- attackerRequestIds: q1
+- userRequestIds: q1
 - initialCookies: なし
 - 有効なアクション: tick、startRequestAction、loginAction、consentAction、completeAction、cancelAction
 - 対象の不変条件: expiredRequestUnavailable、issuedBeforeRequestExpiry、requestCookieExpiresWithRequest、requestCookieMatchesRequest、loginCookieMatchesSession、authorizationResponseBound、operationProgresses、foreignResponseFixed、discardedRequestUnobservable
@@ -1298,6 +1382,9 @@ PKCE を必須とする対象の設定。code_challenge の欠落、code_verifie
 - scenarioChoices: 1
 - tabIds: t1
 - userAccounts: a1
+- attackerAccounts: a2
+- attackerRequestIds: q1、q2、q3
+- userRequestIds: q1、q2、q3
 - initialCookies: なし
 - 有効なアクション: tick、startRequestAction
 - 対象の不変条件: requestCookiesWithinLimit、requestCookiesKeptWithinLimit、olderRequestCookiesRemovedFirst、retainedRequestCookiesMatchLimit、unusableRequestCookiesRemoved、plantedRequestCookiesHarmless
@@ -1341,6 +1428,9 @@ PKCE を必須とする対象の設定。code_challenge の欠落、code_verifie
 - scenarioChoices: 4
 - tabIds: t1
 - userAccounts: a1
+- attackerAccounts: a2
+- attackerRequestIds: q1
+- userRequestIds: q1
 - initialCookies: なし
 - 有効なアクション: tick、startRequestAction、exchangeAction
 - 対象の不変条件: tokenEndpointResponses、tokenRequestChecked、tokenClientRead、metadataConsistent
@@ -1384,6 +1474,9 @@ PKCE を必須とする対象の設定。code_challenge の欠落、code_verifie
 - scenarioChoices: 1
 - tabIds: t1
 - userAccounts: a1
+- attackerAccounts: a2
+- attackerRequestIds: q1
+- userRequestIds: q1
 - initialCookies: なし
 - 有効なアクション: tick、startRequestAction、consentAction、completeAction、exchangeAction、leakTokenAction
 - 対象の不変条件: disclosureLimited、bearerRequestChecked、tokenEndpointResponses、consentRequired、discardedTokenUnobservable、discardedCodeHasNoUsableToken
@@ -1427,6 +1520,9 @@ scope ごとの同意。同意した範囲と異なる scope を求める2つ目
 - scenarioChoices: 0、1、3
 - tabIds: t1
 - userAccounts: a1
+- attackerAccounts: a2
+- attackerRequestIds: q1、q2
+- userRequestIds: q1、q2
 - initialCookies: なし
 - 有効なアクション: startRequestAction、loginAction、consentAction、completeAction
 - 対象の不変条件: consentRequired
@@ -1470,6 +1566,9 @@ scope ごとの同意。同意した範囲と異なる scope を求める2つ目
 - scenarioChoices: 5
 - tabIds: t1
 - userAccounts: a1
+- attackerAccounts: a2
+- attackerRequestIds: q1、q2
+- userRequestIds: q1、q2
 - initialCookies: なし
 - 有効なアクション: startRequestAction、leakResponseAction、attackerExchangeAction
 - 対象の不変条件: stolenCodeUseless
@@ -1513,6 +1612,9 @@ scope ごとの同意。同意した範囲と異なる scope を求める2つ目
 - scenarioChoices: 5
 - tabIds: t1
 - userAccounts: a1
+- attackerAccounts: a2
+- attackerRequestIds: q1、q2
+- userRequestIds: q1、q2
 - initialCookies: なし
 - 有効なアクション: startRequestAction、leakResponseAction、injectCodeAction
 - 対象の不変条件: injectionPrevented
@@ -1556,6 +1658,9 @@ scope ごとの同意。同意した範囲と異なる scope を求める2つ目
 - scenarioChoices: 0
 - tabIds: t1、t2
 - userAccounts: a1
+- attackerAccounts: a2
+- attackerRequestIds: q1、q2
+- userRequestIds: q1、q2
 - initialCookies: b1
 - 有効なアクション: openTab、receiveResponse、loginTab、consentTab、completeTab
 - 対象の不変条件: noStuckTab、consentRequired
@@ -1599,6 +1704,9 @@ Cookie の無いブラウザで同時に開いた2つのタブ。認可の開始
 - scenarioChoices: 0
 - tabIds: t1、t2
 - userAccounts: a1
+- attackerAccounts: a2
+- attackerRequestIds: q1、q2
+- userRequestIds: q1、q2
 - initialCookies: なし
 - 有効なアクション: openTab、receiveResponse、loginTab、consentTab、completeTab
 - 対象の不変条件: noStuckTab、loginPromptHonored、consentPromptHonored
@@ -1642,6 +1750,9 @@ Cookie の無いブラウザで同時に開いた2つのタブ。認可の開始
 - scenarioChoices: 0
 - tabIds: t1、t2
 - userAccounts: a1
+- attackerAccounts: a2
+- attackerRequestIds: q1、q2
+- userRequestIds: q1、q2
 - initialCookies: b1
 - 有効なアクション: openTab、receiveResponse、loginTab、consentTab、completeTab
 - 対象の不変条件: noStuckTab、loginPromptHonored、consentPromptHonored
@@ -1685,6 +1796,9 @@ Cookie の無いブラウザで同時に開いた2つのタブ。認可の開始
 - scenarioChoices: 0
 - tabIds: t1
 - userAccounts: a1
+- attackerAccounts: a2
+- attackerRequestIds: q1、q2、q3
+- userRequestIds: q1、q2、q3
 - initialCookies: なし
 - 有効なアクション: obtainCookie、authorizeWithKnownCookie、openTab、receiveResponse、loginTab、consentTab、completeTab、plantCookie
 - 対象の不変条件: attackerCookieNeverSignsInVictim、consentRequired
@@ -1728,11 +1842,106 @@ Cookie の無いブラウザで同時に開いた2つのタブ。認可の開始
 - scenarioChoices: 0
 - tabIds: t1
 - userAccounts: a1
+- attackerAccounts: a2
+- attackerRequestIds: q1、q2、q3
+- userRequestIds: q1、q2、q3
 - initialCookies: なし
 - 有効なアクション: obtainCookie、authorizeWithKnownCookie、openTab、receiveResponse、loginTab、consentTab、completeTab
 - 対象の不変条件: attackerCookieNeverSignsInVictim、consentRequired
 - 到達確認: reachVictimLoginBesideAttacker、reachTabCompleted
 - 変異: shareBrowserIdentity、skipConsentCheck
+
+### plantedRequest
+
+攻撃者が、自分が始めたリクエストの Cookie と画面を被害者のブラウザに植え付け、攻撃者と被害者が同じリクエストを操作する。ログイン状態の Cookie の植え付けも組み合わせる
+
+- accountIds: a1、a2
+- browserIds: b1、b2、b3、b4、b5、b6
+- browserSecrets: browser_1、browser_2、browser_3、browser_4、browser_5、browser_6
+- startBrowsersOfTabs: (式)
+- loginSecretsOfRenewals: (式)
+- clientCandidates: c1
+- requestIds: q1
+- codeValues: code_1
+- tokenValues: token_1
+- requestSecrets: request_1
+- presentedChoices: h1
+- requestCookieChoices: (式)
+- requestSecretsOfTabs: (式)
+- maxTime: 0
+- maxAgeChoices: なし
+- hintChoices: なし
+- uriChoices: uri_callback
+- promptChoices: prompt_empty、prompt_login、prompt_consent、prompt_select_account
+- verifierChoices: verifier_rfc
+- credentialChoices: (式)
+- pkceChoices: (式)
+- nonceChoices: なし
+- clientStateChoices: なし
+- responseTypeChoices: response_type_code
+- scopeChoices: scope_openid
+- challengeMethodChoices: method_s256
+- requestObjectChoices: (式)
+- malformedChoices: (式)
+- attackerVerifiers: なし、verifier_a
+- attackerCredentials: (式)、(式)
+- scenarioChoices: 3
+- tabIds: t1
+- userAccounts: a1
+- attackerAccounts: a2
+- attackerRequestIds: q1
+- userRequestIds: q1
+- initialCookies: なし、b1
+- 有効なアクション: obtainCookie、authorizeWithKnownCookie、openTab、receiveResponse、loginTab、consentTab、completeTab、selectTab、loginAsAttacker、selectAsAttacker、consentAsAttacker、completeAsAttacker、cancelAsAttacker、plantCookie、plantRequest
+- 対象の不変条件: attackerNeverReceivesVictimCode、attackerCookieNeverSignsInVictim、consentRequired
+- 到達確認: reachAttackerReceivesOwnCode、reachAttackerLearnsVictimAccount、reachVictimConsentsToAttackerRequest
+- 変異: deliverCodeWithoutLogin、deliverCodeThroughKeptCookie
+
+### plantedRequestBesideOwn
+
+被害者が自分で始めた認可と並行して、攻撃者が、自分が始めたリクエストの Cookie と画面を被害者のブラウザに植え付ける
+
+- accountIds: a1、a2
+- browserIds: b1、b2、b3、b4、b5、b6
+- browserSecrets: browser_1、browser_2、browser_3、browser_4、browser_5、browser_6
+- startBrowsersOfTabs: (式)
+- loginSecretsOfRenewals: (式)
+- clientCandidates: c1
+- requestIds: q1、q2
+- codeValues: code_1、code_2
+- tokenValues: token_1
+- requestSecrets: request_1
+- presentedChoices: h1
+- requestCookieChoices: (式)
+- requestSecretsOfTabs: (式)
+- maxTime: 0
+- maxAgeChoices: なし
+- hintChoices: なし
+- uriChoices: uri_callback
+- promptChoices: prompt_empty
+- verifierChoices: verifier_rfc
+- credentialChoices: (式)
+- pkceChoices: (式)
+- nonceChoices: なし
+- clientStateChoices: なし
+- responseTypeChoices: response_type_code
+- scopeChoices: scope_openid
+- challengeMethodChoices: method_s256
+- requestObjectChoices: (式)
+- malformedChoices: (式)
+- attackerVerifiers: なし、verifier_a
+- attackerCredentials: (式)、(式)
+- scenarioChoices: 3
+- tabIds: t1
+- userAccounts: a1
+- attackerAccounts: a2
+- attackerRequestIds: q1
+- userRequestIds: q2
+- initialCookies: なし、b1
+- 有効なアクション: obtainCookie、authorizeWithKnownCookie、openTab、receiveResponse、loginTab、consentTab、completeTab、selectTab、loginAsAttacker、selectAsAttacker、consentAsAttacker、completeAsAttacker、cancelAsAttacker、plantCookie、plantRequest
+- 対象の不変条件: attackerNeverReceivesVictimCode、consentRequired
+- 到達確認: reachAttackerReceivesOwnCode、reachTabCompleted
+- 変異: deliverCodeThroughKeptCookie
 
 ## scope の値の絞り込みで検査から外れるもの (判定に影響する)
 
@@ -1774,15 +1983,19 @@ Cookie の無いブラウザで同時に開いた2つのタブ。認可の開始
 - tabsSharingCookie: アカウントとクライアントは1個、タブとリクエストは2個、Cookie は発行済みの b1 だけを選ぶ。時刻は進めない。ブラウザの識別子は6個とする。Cookie の値は再利用しないため、ログインでの値の入れ替えは5回まで探索する。prompt は指定しない。取り消し、アカウントの選択、新規登録、エラー応答は扱わない。リクエストは2個のため、リクエストの Cookie は本数の上限を超えない。上限を超えたときに続けられなくなるタブは確認していない。組み込むアプリケーションがリクエストごとの Cookie を取り違えることは確認していない。
 - tabsWithoutCookie: アカウントとクライアントは1個、タブとリクエストは2個、最初の Cookie は無い状態だけを選ぶ。時刻は進めない。ブラウザの識別子は6個とする。Cookie の値は再利用しないため、ログインでの値の入れ替えは4回まで探索する。別のタブの操作で次に必要な操作が変わらないように、prompt は login consent だけを選ぶ。取り消し、アカウントの選択、新規登録、エラー応答は扱わない。リクエストは2個のため、リクエストの Cookie は本数の上限を超えない。上限を超えたときに続けられなくなるタブは確認していない。組み込むアプリケーションがリクエストごとの Cookie を取り違えることは確認していない。
 - tabsControl: アカウントとクライアントは1個、タブとリクエストは2個、Cookie は発行済みの b1 だけを選ぶ。時刻は進めない。ブラウザの識別子は6個とする。Cookie の値は再利用しないため、ログインでの値の入れ替えは5回まで探索する。prompt は login consent だけを選ぶ。取り消し、アカウントの選択、新規登録、エラー応答は扱わない。リクエストは2個のため、リクエストの Cookie は本数の上限を超えない。上限を超えたときに続けられなくなるタブは確認していない。組み込むアプリケーションがリクエストごとの Cookie を取り違えることは確認していない。
-- plantedCookie: アカウントとクライアントとタブは1個、リクエストは3個とする。ブラウザの識別子は6個とし、開始で発行する値とログインで替える値に3個ずつ使う。Cookie の値は再利用しないため、ログインでの値の入れ替えは3回まで探索する。被害者はログインしておらず、最初の Cookie を持たない。攻撃者は、ログインと同意の操作を行わない。Cookie の値とそのダイジェストは区別しない。時刻は進めない。prompt は指定しない。取り消し、アカウントの選択、新規登録、エラー応答は扱わない。攻撃者が始めたリクエストを、植え付けたリクエストの Cookie で被害者が操作することは確認していない。その操作で攻撃者が被害者のアカウント識別子を知ることと、攻撃者が始めたリクエストのクライアントと scope に被害者の同意が記録されることは確認していない。攻撃者が知っている値で画面を送信し、発行を完了することは確認していない。攻撃者は、開始でリクエストの Cookie を送らない。リクエストの Cookie の植え付けで、被害者の手続きの Cookie が削除の対象になることは確認していない。組み込むアプリケーションがリクエストごとの Cookie を取り違えることは確認していない。
-- cookieWithoutPlanting: アカウントとクライアントとタブは1個、リクエストは3個とする。ブラウザの識別子は6個とし、開始で発行する値とログインで替える値に3個ずつ使う。Cookie の値は再利用しないため、ログインでの値の入れ替えは3回まで探索する。被害者はログインしておらず、最初の Cookie を持たない。攻撃者は、ログインと同意の操作を行わない。Cookie の値とそのダイジェストは区別しない。時刻は進めない。prompt は指定しない。取り消し、アカウントの選択、新規登録、エラー応答は扱わない。攻撃者が始めたリクエストを、植え付けたリクエストの Cookie で被害者が操作することは確認していない。その操作で攻撃者が被害者のアカウント識別子を知ることと、攻撃者が始めたリクエストのクライアントと scope に被害者の同意が記録されることは確認していない。攻撃者が知っている値で画面を送信し、発行を完了することは確認していない。攻撃者は、開始でリクエストの Cookie を送らない。リクエストの Cookie の植え付けで、被害者の手続きの Cookie が削除の対象になることは確認していない。組み込むアプリケーションがリクエストごとの Cookie を取り違えることは確認していない。
+- plantedCookie: アカウントとクライアントとタブは1個、リクエストは3個とする。ブラウザの識別子は6個とし、開始で発行する値とログインで替える値に3個ずつ使う。Cookie の値は再利用しないため、ログインでの値の入れ替えは3回まで探索する。被害者はログインしておらず、最初の Cookie を持たない。攻撃者は、ログインと同意の操作を行わない。Cookie の値とそのダイジェストは区別しない。時刻は進めない。prompt は指定しない。取り消し、アカウントの選択、新規登録、エラー応答は扱わない。攻撃者が始めたリクエストを被害者が操作することと、攻撃者が画面を送信して発行を完了することは、この範囲では扱わない。この2つは plantedRequest と plantedRequestBesideOwn で扱う。攻撃者は、開始でリクエストの Cookie を送らない。リクエストの Cookie の植え付けで、被害者の手続きの Cookie が削除の対象になることは確認していない。組み込むアプリケーションがリクエストごとの Cookie を取り違えることは確認していない。
+- cookieWithoutPlanting: アカウントとクライアントとタブは1個、リクエストは3個とする。ブラウザの識別子は6個とし、開始で発行する値とログインで替える値に3個ずつ使う。Cookie の値は再利用しないため、ログインでの値の入れ替えは3回まで探索する。被害者はログインしておらず、最初の Cookie を持たない。攻撃者は、ログインと同意の操作を行わない。Cookie の値とそのダイジェストは区別しない。時刻は進めない。prompt は指定しない。取り消し、アカウントの選択、新規登録、エラー応答は扱わない。攻撃者が始めたリクエストを被害者が操作することと、攻撃者が画面を送信して発行を完了することは、この範囲では扱わない。この2つは plantedRequest と plantedRequestBesideOwn で扱う。攻撃者は、開始でリクエストの Cookie を送らない。リクエストの Cookie の植え付けで、被害者の手続きの Cookie が削除の対象になることは確認していない。組み込むアプリケーションがリクエストごとの Cookie を取り違えることは確認していない。
+- plantedRequest: アカウントは2個、クライアントとタブとリクエストは1個とする。被害者がログインできるのは a1 だけ、攻撃者がログインできるのは a2 だけとする。被害者の最初の状態は、a1 でログイン済みの Cookie を持つか、ログイン状態の Cookie を持たないかのどちらかとする。Cookie を持たない場合も、どの登場人物も知らない識別子 b1 に、a1 のログインが残る。リクエストは1個のため、被害者自身の手続きが並行する場合は plantedRequestBesideOwn で扱う。ブラウザの識別子は6個とする。開始で発行する値とログインで替える値の割り当てを固定する。Cookie の値は再利用しないため、ログインでの値の入れ替えは4回まで探索する。割り当ての順序による動作の違いは確認していない。prompt は、指定なし、login、consent、select_account のどれか1つを選び、値の併用は扱わない。攻撃者が被害者のタブに開かせる画面は、攻撃者がそのリクエストで最後に受け取った画面とする。OP が、被害者のタブが開いた時点の状態で画面を決める動作は確認していない。開かせた画面が古ければ、OP は被害者の操作を拒否し、次の画面を返す。応答を待つタブには、画面を開かせない。攻撃者が操作するのは、自分が始めたリクエストだけとする。被害者が始めたリクエストの識別子と Cookie を攻撃者が知る場合は、確認していない。攻撃者は、開始でリクエストの Cookie を送らない。認可コードの行き先は、OP が応答を返したブラウザだけで判定する。被害者のブラウザからクライアントに認可コードが届いた後の経路は、検査しない。攻撃者が運用するクライアントが被害者の認可コードを受け取る場合も、検査しない。攻撃者が自分のアカウントでログインした Cookie を植え付け、被害者に攻撃者のアカウントで認可を完了させる攻撃には、不変条件を定めていない。Cookie の値とそのダイジェストは区別しない。時刻は進めないため、期限を過ぎたリクエストの操作は確認していない。id_token_hint と max_age は指定しない。開始の失敗、新規登録、ログアウト、被害者による取り消しは扱わない。組み込むアプリケーションがリクエストごとの Cookie を取り違えることは確認していない。
+- plantedRequestBesideOwn: アカウントとリクエストは2個、クライアントとタブは1個とする。被害者がログインできるのは a1 だけ、攻撃者がログインできるのは a2 だけとする。被害者の最初の状態は、a1 でログイン済みの Cookie を持つか、ログイン状態の Cookie を持たないかのどちらかとする。Cookie を持たない場合も、どの登場人物も知らない識別子 b1 に、a1 のログインが残る。状態数を抑えるため、q1 は攻撃者だけが始め、q2 は被害者だけが始めるように固定する。このため、攻撃者が2つのリクエストを使う場合と、被害者が2つのリクエストを始める場合は、この範囲では確認していない。タブは1個のため、被害者が自分の手続きの途中で攻撃者の画面を開くと、自分の手続きの画面には戻らない。ブラウザの識別子は6個とする。開始で発行する値とログインで替える値の割り当てを固定する。Cookie の値は再利用しないため、ログインでの値の入れ替えは3回まで探索する。割り当ての順序による動作の違いは確認していない。prompt は指定しない。攻撃者が知る Cookie の値が被害者のログインを指さないことは、この範囲では判定しない。plantedCookie と plantedRequest で判定する。変異 deliverCodeWithoutLogin は、prompt を指定しないとログインの画面が表示されず、認可が進まないため、plantedRequest で検出する。リクエストは2個のため、リクエストの Cookie は本数の上限を超えない。植え付けで被害者の手続きの Cookie が削除の対象になることは確認していない。攻撃者が被害者のタブに開かせる画面は、攻撃者がそのリクエストで最後に受け取った画面とする。OP が、被害者のタブが開いた時点の状態で画面を決める動作は確認していない。開かせた画面が古ければ、OP は被害者の操作を拒否し、次の画面を返す。応答を待つタブには、画面を開かせない。攻撃者が操作するのは、自分が始めたリクエストだけとする。被害者が始めたリクエストの識別子と Cookie を攻撃者が知る場合は、確認していない。攻撃者は、開始でリクエストの Cookie を送らない。認可コードの行き先は、OP が応答を返したブラウザだけで判定する。被害者のブラウザからクライアントに認可コードが届いた後の経路は、検査しない。攻撃者が運用するクライアントが被害者の認可コードを受け取る場合も、検査しない。攻撃者が自分のアカウントでログインした Cookie を植え付け、被害者に攻撃者のアカウントで認可を完了させる攻撃には、不変条件を定めていない。Cookie の値とそのダイジェストは区別しない。時刻は進めないため、期限を過ぎたリクエストの操作は確認していない。id_token_hint と max_age は指定しない。開始の失敗、新規登録、ログアウト、被害者による取り消しは扱わない。組み込むアプリケーションがリクエストごとの Cookie を取り違えることは確認していない。
 
 ## 実装へ生成しない操作
 
 - startAuthorization: Cookie の発行と画面の表示は組み込むアプリケーションが担うため、ブラウザの振る舞いを検査するときにだけ使う
 - submitLogin: ログイン画面は組み込むアプリケーションが担うため、ブラウザの振る舞いを検査するときにだけ使う
+- submitSelection: アカウントの選択画面は組み込むアプリケーションが担うため、ブラウザの振る舞いを検査するときにだけ使う
 - submitConsent: 同意画面は組み込むアプリケーションが担うため、ブラウザの振る舞いを検査するときにだけ使う
 - submitCompletion: 発行の完了の呼び出しは組み込むアプリケーションが担うため、ブラウザの振る舞いを検査するときにだけ使う
+- submitCancellation: 操作の取り消しの呼び出しは組み込むアプリケーションが担うため、ブラウザの振る舞いを検査するときにだけ使う
 
 ## 影響錐の縮約で除いたもの (判定に影響しない)
 
@@ -1798,9 +2011,9 @@ scope ごとに、不変条件と到達確認を影響錐が近いものにま�
   - 対象の不変条件: consentRequired、maxAgeHonored、maxAgeZeroAuthenticated、hintHonored、sessionAtIssuance
   - 対象の到達確認: reachNone、reachMaxAge
   - 残した状態変数: sessions、consents、requests、codes、clock、events、issuances、settings
-  - 除いた状態変数: accounts、tokens、cancellations、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies
+  - 除いた状態変数: accounts、tokens、cancellations、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies、attackerKnownRequestCookies、attackerKnownAccounts、attackerReceivedPages、attackerCodeReceivedRequests
   - 除いたアクション: なし
-  - 除いた定数: codeLifetime、accessTokenLifetime、requestLifetime、requestCookieLimit、issuer、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、successStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、tokenValues、browserSecrets、presentedChoices、requestCookieChoices、credentialChoices、nonceChoices、clientStateChoices、attackerVerifiers、attackerCredentials、tabIds、initialCookies、requestSecretsOfTabs、startBrowsersOfTabs、loginSecretsOfRenewals、userAccounts
+  - 除いた定数: codeLifetime、accessTokenLifetime、requestLifetime、requestCookieLimit、issuer、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、successStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、tokenValues、browserSecrets、presentedChoices、requestCookieChoices、credentialChoices、nonceChoices、clientStateChoices、attackerVerifiers、attackerCredentials、tabIds、userRequestIds、initialCookies、requestSecretsOfTabs、startBrowsersOfTabs、loginSecretsOfRenewals、userAccounts、attackerAccounts、attackerRequestIds
   - 除いた関数: codeLifetimeAllowed、requestLifetimeAllowed、requestExpiryAt、tokenIdOf、browserIdOf、secretDigestOf、schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、registeredClientsAllowed、credentialsMatch、clientAuthenticated、parseServerUri、plainHttpsUri、issuerAllowed、idTokenLifetimeAllowed、nonceClaimOf、idTokenClaimsOf、hintMismatch、originMatches、requestFresh、acceptOperation、settle、authenticationFor、selectAccount、loginAccount、giveConsent、registerAccount、cancelRequest、completeRequest、renewable、renewSessions、doneOf、authenticatedOf、eventsOf、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf、endpointsAllowed、errorCodeOf、echoedState、redirectOf、errorPage、pageReasonOf、readDestination、usesTwoMethods、clientIdsDiffer、presentedClientOf、checkTokenRequest、tokenErrorOf、tokenErrorResponse、tokenResponse、providerMetadata、tokenActive、tokenFresh、releasedClaims、checkBearerRequest、userInfo、bearerErrorResponse、accessTokenLifetimeAllowed、loginTargetOf、interactionScreen、failureResponse、availableRequest、authorizationResponse、requestCookieOf、requestCookieLimitAllowed、recordedRequest、requestCookieCounted、requestCookieCapacity、earliestRequestExpiry、dropRequestCookiesAt、retainRequestCookie、retainedRequestCookies、removedRequestCookies、startResponse、loginCookieOf、signInResponse、requestDiscardable、tokenDiscardable、codeDiscardable
   - 除いた選択と束縛: 4 個 (除いたアクションのものを含む)
   - 除いたレコードの項目: AuthRequest の redirectUri、codeChallenge、nonce、clientState、expiresAt、state、StartParams の nonce、clientState、Code の client、redirectUri、codeChallenge、nonce、scopes、expiresAt、state、Context の accounts、Event の presented、replacedExpired、Issuance の browser、presented、code、authenticatedAt、UriParts の port
@@ -1808,9 +2021,9 @@ scope ごとに、不変条件と到達確認を影響錐が近いものにま�
   - 対象の不変条件: nonePendingNever
   - 対象の到達確認: なし
   - 残した状態変数: sessions、consents、requests、codes、clock、settings
-  - 除いた状態変数: accounts、tokens、events、cancellations、issuances、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies
+  - 除いた状態変数: accounts、tokens、events、cancellations、issuances、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies、attackerKnownRequestCookies、attackerKnownAccounts、attackerReceivedPages、attackerCodeReceivedRequests
   - 除いたアクション: なし
-  - 除いた定数: codeLifetime、accessTokenLifetime、requestLifetime、requestCookieLimit、issuer、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、successStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、tokenValues、browserSecrets、presentedChoices、requestCookieChoices、credentialChoices、nonceChoices、clientStateChoices、attackerVerifiers、attackerCredentials、tabIds、initialCookies、requestSecretsOfTabs、startBrowsersOfTabs、loginSecretsOfRenewals、userAccounts
+  - 除いた定数: codeLifetime、accessTokenLifetime、requestLifetime、requestCookieLimit、issuer、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、successStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、tokenValues、browserSecrets、presentedChoices、requestCookieChoices、credentialChoices、nonceChoices、clientStateChoices、attackerVerifiers、attackerCredentials、tabIds、userRequestIds、initialCookies、requestSecretsOfTabs、startBrowsersOfTabs、loginSecretsOfRenewals、userAccounts、attackerAccounts、attackerRequestIds
   - 除いた関数: codeLifetimeAllowed、requestLifetimeAllowed、requestExpiryAt、tokenIdOf、browserIdOf、secretDigestOf、schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、registeredClientsAllowed、credentialsMatch、clientAuthenticated、parseServerUri、plainHttpsUri、issuerAllowed、idTokenLifetimeAllowed、nonceClaimOf、idTokenClaimsOf、hintMismatch、authTimeOf、originMatches、requestFresh、acceptOperation、settle、authenticationFor、selectAccount、loginAccount、giveConsent、registerAccount、cancelRequest、completeRequest、renewable、renewSessions、doneOf、authenticatedOf、eventsOf、issuanceOf、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf、endpointsAllowed、errorCodeOf、echoedState、redirectOf、errorPage、pageReasonOf、readDestination、usesTwoMethods、clientIdsDiffer、presentedClientOf、checkTokenRequest、tokenErrorOf、tokenErrorResponse、tokenResponse、providerMetadata、tokenActive、tokenFresh、releasedClaims、checkBearerRequest、userInfo、bearerErrorResponse、accessTokenLifetimeAllowed、loginTargetOf、interactionScreen、failureResponse、availableRequest、authorizationResponse、requestCookieOf、requestCookieLimitAllowed、recordedRequest、requestCookieCounted、requestCookieCapacity、earliestRequestExpiry、dropRequestCookiesAt、retainRequestCookie、retainedRequestCookies、removedRequestCookies、startResponse、loginCookieOf、signInResponse、requestDiscardable、tokenDiscardable、codeDiscardable
   - 除いた選択と束縛: 4 個 (除いたアクションのものを含む)
   - 除いたレコードの項目: AuthRequest の binding、redirectUri、codeChallenge、nonce、clientState、expiresAt、StartParams の browser、nonce、clientState、Code の account、client、redirectUri、codeChallenge、nonce、scopes、authTime、expiresAt、state、Context の accounts、UriParts の port
@@ -1821,9 +2034,9 @@ scope ごとに、不変条件と到達確認を影響錐が近いものにま�
   - 対象の不変条件: loginPromptHonored、consentRequired、sessionAtIssuance、authTimeCoversRequestLogin
   - 対象の到達確認: reachLogin
   - 残した状態変数: accounts、sessions、consents、requests、codes、clock、events、issuances、settings
-  - 除いた状態変数: tokens、cancellations、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies
+  - 除いた状態変数: tokens、cancellations、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies、attackerKnownRequestCookies、attackerKnownAccounts、attackerReceivedPages、attackerCodeReceivedRequests
   - 除いたアクション: なし
-  - 除いた定数: codeLifetime、accessTokenLifetime、requestCookieLimit、issuer、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、successStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、tokenValues、requestCookieChoices、credentialChoices、nonceChoices、clientStateChoices、attackerVerifiers、attackerCredentials、tabIds、initialCookies、requestSecretsOfTabs、startBrowsersOfTabs、loginSecretsOfRenewals、userAccounts
+  - 除いた定数: codeLifetime、accessTokenLifetime、requestCookieLimit、issuer、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、successStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、tokenValues、requestCookieChoices、credentialChoices、nonceChoices、clientStateChoices、attackerVerifiers、attackerCredentials、tabIds、userRequestIds、initialCookies、requestSecretsOfTabs、startBrowsersOfTabs、loginSecretsOfRenewals、userAccounts、attackerAccounts、attackerRequestIds
   - 除いた関数: codeLifetimeAllowed、requestLifetimeAllowed、tokenIdOf、secretDigestOf、schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、registeredClientsAllowed、credentialsMatch、clientAuthenticated、parseServerUri、plainHttpsUri、issuerAllowed、idTokenLifetimeAllowed、nonceClaimOf、idTokenClaimsOf、selectAccount、registerAccount、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf、endpointsAllowed、errorCodeOf、echoedState、redirectOf、errorPage、pageReasonOf、readDestination、usesTwoMethods、clientIdsDiffer、presentedClientOf、checkTokenRequest、tokenErrorOf、tokenErrorResponse、tokenResponse、providerMetadata、tokenActive、tokenFresh、releasedClaims、checkBearerRequest、userInfo、bearerErrorResponse、accessTokenLifetimeAllowed、loginTargetOf、interactionScreen、failureResponse、availableRequest、authorizationResponse、requestCookieOf、requestCookieLimitAllowed、recordedRequest、requestCookieCounted、requestCookieCapacity、earliestRequestExpiry、dropRequestCookiesAt、retainRequestCookie、retainedRequestCookies、removedRequestCookies、startResponse、loginCookieOf、signInResponse、requestDiscardable、tokenDiscardable、codeDiscardable
   - 除いた選択と束縛: 5 個 (除いたアクションのものを含む)
   - 除いたレコードの項目: AuthRequest の redirectUri、codeChallenge、nonce、clientState、StartParams の nonce、clientState、Code の client、redirectUri、codeChallenge、nonce、scopes、expiresAt、state、Event の presented、replacedExpired、Issuance の browser、presented、code、at、UriParts の port
@@ -1831,9 +2044,9 @@ scope ごとに、不変条件と到達確認を影響錐が近いものにま�
   - 対象の不変条件: operationProgresses
   - 対象の到達確認: reachCancelled、reachLogoutMidway
   - 残した状態変数: accounts、sessions、consents、requests、codes、clock、cancellations、settings
-  - 除いた状態変数: tokens、events、issuances、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies
+  - 除いた状態変数: tokens、events、issuances、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies、attackerKnownRequestCookies、attackerKnownAccounts、attackerReceivedPages、attackerCodeReceivedRequests
   - 除いたアクション: なし
-  - 除いた定数: codeLifetime、accessTokenLifetime、requestCookieLimit、issuer、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、successStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、tokenValues、requestCookieChoices、credentialChoices、nonceChoices、clientStateChoices、attackerVerifiers、attackerCredentials、tabIds、initialCookies、requestSecretsOfTabs、startBrowsersOfTabs、loginSecretsOfRenewals、userAccounts
+  - 除いた定数: codeLifetime、accessTokenLifetime、requestCookieLimit、issuer、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、successStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、tokenValues、requestCookieChoices、credentialChoices、nonceChoices、clientStateChoices、attackerVerifiers、attackerCredentials、tabIds、userRequestIds、initialCookies、requestSecretsOfTabs、startBrowsersOfTabs、loginSecretsOfRenewals、userAccounts、attackerAccounts、attackerRequestIds
   - 除いた関数: codeLifetimeAllowed、requestLifetimeAllowed、tokenIdOf、secretDigestOf、schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、registeredClientsAllowed、credentialsMatch、clientAuthenticated、parseServerUri、plainHttpsUri、issuerAllowed、idTokenLifetimeAllowed、nonceClaimOf、idTokenClaimsOf、authTimeOf、doneOf、authenticatedOf、eventsOf、issuanceOf、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf、endpointsAllowed、errorCodeOf、echoedState、redirectOf、errorPage、pageReasonOf、readDestination、usesTwoMethods、clientIdsDiffer、presentedClientOf、checkTokenRequest、tokenErrorOf、tokenErrorResponse、tokenResponse、providerMetadata、tokenActive、tokenFresh、releasedClaims、checkBearerRequest、userInfo、bearerErrorResponse、accessTokenLifetimeAllowed、loginTargetOf、interactionScreen、failureResponse、availableRequest、authorizationResponse、requestCookieOf、requestCookieLimitAllowed、recordedRequest、requestCookieCounted、requestCookieCapacity、earliestRequestExpiry、dropRequestCookiesAt、retainRequestCookie、retainedRequestCookies、removedRequestCookies、startResponse、loginCookieOf、signInResponse、requestDiscardable、tokenDiscardable、codeDiscardable
   - 除いた選択と束縛: 4 個 (除いたアクションのものを含む)
   - 除いたレコードの項目: AuthRequest の redirectUri、codeChallenge、nonce、clientState、StartParams の browser、nonce、clientState、Code の account、client、redirectUri、codeChallenge、nonce、scopes、authTime、expiresAt、state、UriParts の port
@@ -1844,9 +2057,9 @@ scope ごとに、不変条件と到達確認を影響錐が近いものにま�
   - 対象の不変条件: loginPromptHonored、hintHonored、consentRequired、sessionAtIssuance
   - 対象の到達確認: reachLoginHint
   - 残した状態変数: accounts、sessions、consents、requests、codes、clock、events、issuances、settings
-  - 除いた状態変数: tokens、cancellations、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies
+  - 除いた状態変数: tokens、cancellations、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies、attackerKnownRequestCookies、attackerKnownAccounts、attackerReceivedPages、attackerCodeReceivedRequests
   - 除いたアクション: なし
-  - 除いた定数: codeLifetime、accessTokenLifetime、requestCookieLimit、issuer、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、successStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、tokenValues、requestCookieChoices、credentialChoices、nonceChoices、clientStateChoices、attackerVerifiers、attackerCredentials、tabIds、initialCookies、requestSecretsOfTabs、startBrowsersOfTabs、loginSecretsOfRenewals、userAccounts
+  - 除いた定数: codeLifetime、accessTokenLifetime、requestCookieLimit、issuer、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、successStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、tokenValues、requestCookieChoices、credentialChoices、nonceChoices、clientStateChoices、attackerVerifiers、attackerCredentials、tabIds、userRequestIds、initialCookies、requestSecretsOfTabs、startBrowsersOfTabs、loginSecretsOfRenewals、userAccounts、attackerAccounts、attackerRequestIds
   - 除いた関数: codeLifetimeAllowed、requestLifetimeAllowed、tokenIdOf、secretDigestOf、schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、registeredClientsAllowed、credentialsMatch、clientAuthenticated、parseServerUri、plainHttpsUri、issuerAllowed、idTokenLifetimeAllowed、nonceClaimOf、idTokenClaimsOf、authenticationFor、selectAccount、registerAccount、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf、endpointsAllowed、errorCodeOf、echoedState、redirectOf、errorPage、pageReasonOf、readDestination、usesTwoMethods、clientIdsDiffer、presentedClientOf、checkTokenRequest、tokenErrorOf、tokenErrorResponse、tokenResponse、providerMetadata、tokenActive、tokenFresh、releasedClaims、checkBearerRequest、userInfo、bearerErrorResponse、accessTokenLifetimeAllowed、loginTargetOf、interactionScreen、failureResponse、availableRequest、authorizationResponse、requestCookieOf、requestCookieLimitAllowed、recordedRequest、requestCookieCounted、requestCookieCapacity、earliestRequestExpiry、dropRequestCookiesAt、retainRequestCookie、retainedRequestCookies、removedRequestCookies、startResponse、loginCookieOf、signInResponse、requestDiscardable、tokenDiscardable、codeDiscardable
   - 除いた選択と束縛: 5 個 (除いたアクションのものを含む)
   - 除いたレコードの項目: AuthRequest の redirectUri、codeChallenge、nonce、clientState、StartParams の nonce、clientState、Code の client、redirectUri、codeChallenge、nonce、scopes、expiresAt、state、Event の presented、replacedExpired、Issuance の browser、presented、code、at、authenticatedAt、UriParts の port
@@ -1854,9 +2067,9 @@ scope ごとに、不変条件と到達確認を影響錐が近いものにま�
   - 対象の不変条件: なし
   - 対象の到達確認: reachHintMismatch
   - 残した状態変数: accounts、sessions、consents、requests、codes、clock、settings、failedOperations
-  - 除いた状態変数: tokens、events、cancellations、issuances、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies
+  - 除いた状態変数: tokens、events、cancellations、issuances、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies、attackerKnownRequestCookies、attackerKnownAccounts、attackerReceivedPages、attackerCodeReceivedRequests
   - 除いたアクション: なし
-  - 除いた定数: codeLifetime、accessTokenLifetime、requestCookieLimit、issuer、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、successStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、tokenValues、requestCookieChoices、credentialChoices、nonceChoices、clientStateChoices、attackerVerifiers、attackerCredentials、tabIds、initialCookies、requestSecretsOfTabs、startBrowsersOfTabs、loginSecretsOfRenewals、userAccounts
+  - 除いた定数: codeLifetime、accessTokenLifetime、requestCookieLimit、issuer、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、successStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、tokenValues、requestCookieChoices、credentialChoices、nonceChoices、clientStateChoices、attackerVerifiers、attackerCredentials、tabIds、userRequestIds、initialCookies、requestSecretsOfTabs、startBrowsersOfTabs、loginSecretsOfRenewals、userAccounts、attackerAccounts、attackerRequestIds
   - 除いた関数: codeLifetimeAllowed、requestLifetimeAllowed、tokenIdOf、secretDigestOf、schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、registeredClientsAllowed、credentialsMatch、clientAuthenticated、parseServerUri、plainHttpsUri、issuerAllowed、idTokenLifetimeAllowed、nonceClaimOf、idTokenClaimsOf、authTimeOf、authenticationFor、selectAccount、registerAccount、doneOf、authenticatedOf、eventsOf、issuanceOf、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf、endpointsAllowed、errorCodeOf、echoedState、redirectOf、errorPage、pageReasonOf、readDestination、usesTwoMethods、clientIdsDiffer、presentedClientOf、checkTokenRequest、tokenErrorOf、tokenErrorResponse、tokenResponse、providerMetadata、tokenActive、tokenFresh、releasedClaims、checkBearerRequest、userInfo、bearerErrorResponse、accessTokenLifetimeAllowed、loginTargetOf、interactionScreen、failureResponse、availableRequest、authorizationResponse、requestCookieOf、requestCookieLimitAllowed、recordedRequest、requestCookieCounted、requestCookieCapacity、earliestRequestExpiry、dropRequestCookiesAt、retainRequestCookie、retainedRequestCookies、removedRequestCookies、startResponse、loginCookieOf、signInResponse、requestDiscardable、tokenDiscardable、codeDiscardable
   - 除いた選択と束縛: 5 個 (除いたアクションのものを含む)
   - 除いたレコードの項目: AuthRequest の redirectUri、codeChallenge、nonce、clientState、StartParams の browser、nonce、clientState、Code の account、client、redirectUri、codeChallenge、nonce、scopes、authTime、expiresAt、state、FailedOperation の presented、UriParts の port
@@ -1867,9 +2080,9 @@ scope ごとに、不変条件と到達確認を影響錐が近いものにま�
   - 対象の不変条件: consentPromptHonored、consentRequired、sessionAtIssuance
   - 対象の到達確認: reachConsent、reachSignedInIssuance
   - 残した状態変数: accounts、sessions、consents、requests、codes、clock、events、issuances、settings
-  - 除いた状態変数: tokens、cancellations、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies
+  - 除いた状態変数: tokens、cancellations、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies、attackerKnownRequestCookies、attackerKnownAccounts、attackerReceivedPages、attackerCodeReceivedRequests
   - 除いたアクション: なし
-  - 除いた定数: codeLifetime、accessTokenLifetime、requestCookieLimit、issuer、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、successStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、tokenValues、requestCookieChoices、credentialChoices、nonceChoices、clientStateChoices、attackerVerifiers、attackerCredentials、tabIds、initialCookies、requestSecretsOfTabs、startBrowsersOfTabs、loginSecretsOfRenewals、userAccounts
+  - 除いた定数: codeLifetime、accessTokenLifetime、requestCookieLimit、issuer、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、successStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、tokenValues、requestCookieChoices、credentialChoices、nonceChoices、clientStateChoices、attackerVerifiers、attackerCredentials、tabIds、userRequestIds、initialCookies、requestSecretsOfTabs、startBrowsersOfTabs、loginSecretsOfRenewals、userAccounts、attackerAccounts、attackerRequestIds
   - 除いた関数: codeLifetimeAllowed、requestLifetimeAllowed、tokenIdOf、secretDigestOf、schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、registeredClientsAllowed、credentialsMatch、clientAuthenticated、parseServerUri、plainHttpsUri、issuerAllowed、idTokenLifetimeAllowed、nonceClaimOf、idTokenClaimsOf、selectAccount、registerAccount、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf、endpointsAllowed、errorCodeOf、echoedState、redirectOf、errorPage、pageReasonOf、readDestination、usesTwoMethods、clientIdsDiffer、presentedClientOf、checkTokenRequest、tokenErrorOf、tokenErrorResponse、tokenResponse、providerMetadata、tokenActive、tokenFresh、releasedClaims、checkBearerRequest、userInfo、bearerErrorResponse、accessTokenLifetimeAllowed、loginTargetOf、interactionScreen、failureResponse、availableRequest、authorizationResponse、requestCookieOf、requestCookieLimitAllowed、recordedRequest、requestCookieCounted、requestCookieCapacity、earliestRequestExpiry、dropRequestCookiesAt、retainRequestCookie、retainedRequestCookies、removedRequestCookies、startResponse、loginCookieOf、signInResponse、requestDiscardable、tokenDiscardable、codeDiscardable
   - 除いた選択と束縛: 5 個 (除いたアクションのものを含む)
   - 除いたレコードの項目: AuthRequest の redirectUri、codeChallenge、nonce、clientState、StartParams の nonce、clientState、Code の client、redirectUri、codeChallenge、nonce、scopes、expiresAt、state、Event の presented、replacedExpired、Issuance の browser、presented、code、at、UriParts の port
@@ -1877,9 +2090,9 @@ scope ごとに、不変条件と到達確認を影響錐が近いものにま�
   - 対象の不変条件: operationProgresses
   - 対象の到達確認: reachCancelled、reachLogoutMidway
   - 残した状態変数: accounts、sessions、consents、requests、codes、clock、cancellations、settings
-  - 除いた状態変数: tokens、events、issuances、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies
+  - 除いた状態変数: tokens、events、issuances、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies、attackerKnownRequestCookies、attackerKnownAccounts、attackerReceivedPages、attackerCodeReceivedRequests
   - 除いたアクション: なし
-  - 除いた定数: codeLifetime、accessTokenLifetime、requestCookieLimit、issuer、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、successStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、tokenValues、requestCookieChoices、credentialChoices、nonceChoices、clientStateChoices、attackerVerifiers、attackerCredentials、tabIds、initialCookies、requestSecretsOfTabs、startBrowsersOfTabs、loginSecretsOfRenewals、userAccounts
+  - 除いた定数: codeLifetime、accessTokenLifetime、requestCookieLimit、issuer、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、successStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、tokenValues、requestCookieChoices、credentialChoices、nonceChoices、clientStateChoices、attackerVerifiers、attackerCredentials、tabIds、userRequestIds、initialCookies、requestSecretsOfTabs、startBrowsersOfTabs、loginSecretsOfRenewals、userAccounts、attackerAccounts、attackerRequestIds
   - 除いた関数: codeLifetimeAllowed、requestLifetimeAllowed、tokenIdOf、secretDigestOf、schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、registeredClientsAllowed、credentialsMatch、clientAuthenticated、parseServerUri、plainHttpsUri、issuerAllowed、idTokenLifetimeAllowed、nonceClaimOf、idTokenClaimsOf、authTimeOf、doneOf、authenticatedOf、eventsOf、issuanceOf、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf、endpointsAllowed、errorCodeOf、echoedState、redirectOf、errorPage、pageReasonOf、readDestination、usesTwoMethods、clientIdsDiffer、presentedClientOf、checkTokenRequest、tokenErrorOf、tokenErrorResponse、tokenResponse、providerMetadata、tokenActive、tokenFresh、releasedClaims、checkBearerRequest、userInfo、bearerErrorResponse、accessTokenLifetimeAllowed、loginTargetOf、interactionScreen、failureResponse、availableRequest、authorizationResponse、requestCookieOf、requestCookieLimitAllowed、recordedRequest、requestCookieCounted、requestCookieCapacity、earliestRequestExpiry、dropRequestCookiesAt、retainRequestCookie、retainedRequestCookies、removedRequestCookies、startResponse、loginCookieOf、signInResponse、requestDiscardable、tokenDiscardable、codeDiscardable
   - 除いた選択と束縛: 4 個 (除いたアクションのものを含む)
   - 除いたレコードの項目: AuthRequest の redirectUri、codeChallenge、nonce、clientState、StartParams の browser、nonce、clientState、Code の account、client、redirectUri、codeChallenge、nonce、scopes、authTime、expiresAt、state、UriParts の port
@@ -1890,9 +2103,9 @@ scope ごとに、不変条件と到達確認を影響錐が近いものにま�
   - 対象の不変条件: foreignBrowserDenied
   - 対象の到達確認: なし
   - 残した状態変数: accounts、sessions、consents、requests、codes、clock、events、cancellations、issuances、settings、failedOperations
-  - 除いた状態変数: tokens、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies
+  - 除いた状態変数: tokens、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies、attackerKnownRequestCookies、attackerKnownAccounts、attackerReceivedPages、attackerCodeReceivedRequests
   - 除いたアクション: なし
-  - 除いた定数: codeLifetime、accessTokenLifetime、requestCookieLimit、issuer、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、successStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、tokenValues、requestCookieChoices、credentialChoices、nonceChoices、clientStateChoices、attackerVerifiers、attackerCredentials、tabIds、initialCookies、requestSecretsOfTabs、startBrowsersOfTabs、loginSecretsOfRenewals、userAccounts
+  - 除いた定数: codeLifetime、accessTokenLifetime、requestCookieLimit、issuer、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、successStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、tokenValues、requestCookieChoices、credentialChoices、nonceChoices、clientStateChoices、attackerVerifiers、attackerCredentials、tabIds、userRequestIds、initialCookies、requestSecretsOfTabs、startBrowsersOfTabs、loginSecretsOfRenewals、userAccounts、attackerAccounts、attackerRequestIds
   - 除いた関数: codeLifetimeAllowed、requestLifetimeAllowed、tokenIdOf、secretDigestOf、schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、registeredClientsAllowed、credentialsMatch、clientAuthenticated、parseServerUri、plainHttpsUri、issuerAllowed、idTokenLifetimeAllowed、nonceClaimOf、idTokenClaimsOf、authTimeOf、registerAccount、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf、endpointsAllowed、errorCodeOf、echoedState、redirectOf、errorPage、pageReasonOf、readDestination、usesTwoMethods、clientIdsDiffer、presentedClientOf、checkTokenRequest、tokenErrorOf、tokenErrorResponse、tokenResponse、providerMetadata、tokenActive、tokenFresh、releasedClaims、checkBearerRequest、userInfo、bearerErrorResponse、accessTokenLifetimeAllowed、loginTargetOf、interactionScreen、failureResponse、availableRequest、authorizationResponse、requestCookieOf、requestCookieLimitAllowed、recordedRequest、requestCookieCounted、requestCookieCapacity、earliestRequestExpiry、dropRequestCookiesAt、retainRequestCookie、retainedRequestCookies、removedRequestCookies、startResponse、loginCookieOf、signInResponse、requestDiscardable、tokenDiscardable、codeDiscardable
   - 除いた選択と束縛: 5 個 (除いたアクションのものを含む)
   - 除いたレコードの項目: AuthRequest の redirectUri、codeChallenge、nonce、clientState、StartParams の nonce、clientState、Code の account、client、redirectUri、codeChallenge、nonce、scopes、authTime、expiresAt、state、Event の kind、account、replacedExpired、Cancellation の browser、FailedOperation の browser、Issuance の browser、account、code、authTime、at、sessionAt、authenticatedAt、UriParts の port
@@ -1900,9 +2113,9 @@ scope ごとに、不変条件と到達確認を影響錐が近いものにま�
   - 対象の不変条件: selectPromptHonored、consentRequired、sessionAtIssuance
   - 対象の到達確認: reachSelectAccount、reachSignedInIssuance
   - 残した状態変数: accounts、sessions、consents、requests、codes、clock、events、issuances、settings
-  - 除いた状態変数: tokens、cancellations、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies
+  - 除いた状態変数: tokens、cancellations、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies、attackerKnownRequestCookies、attackerKnownAccounts、attackerReceivedPages、attackerCodeReceivedRequests
   - 除いたアクション: なし
-  - 除いた定数: codeLifetime、accessTokenLifetime、requestCookieLimit、issuer、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、successStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、tokenValues、requestCookieChoices、credentialChoices、nonceChoices、clientStateChoices、attackerVerifiers、attackerCredentials、tabIds、initialCookies、requestSecretsOfTabs、startBrowsersOfTabs、loginSecretsOfRenewals、userAccounts
+  - 除いた定数: codeLifetime、accessTokenLifetime、requestCookieLimit、issuer、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、successStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、tokenValues、requestCookieChoices、credentialChoices、nonceChoices、clientStateChoices、attackerVerifiers、attackerCredentials、tabIds、userRequestIds、initialCookies、requestSecretsOfTabs、startBrowsersOfTabs、loginSecretsOfRenewals、userAccounts、attackerAccounts、attackerRequestIds
   - 除いた関数: codeLifetimeAllowed、requestLifetimeAllowed、tokenIdOf、secretDigestOf、schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、registeredClientsAllowed、credentialsMatch、clientAuthenticated、parseServerUri、plainHttpsUri、issuerAllowed、idTokenLifetimeAllowed、nonceClaimOf、idTokenClaimsOf、registerAccount、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf、endpointsAllowed、errorCodeOf、echoedState、redirectOf、errorPage、pageReasonOf、readDestination、usesTwoMethods、clientIdsDiffer、presentedClientOf、checkTokenRequest、tokenErrorOf、tokenErrorResponse、tokenResponse、providerMetadata、tokenActive、tokenFresh、releasedClaims、checkBearerRequest、userInfo、bearerErrorResponse、accessTokenLifetimeAllowed、loginTargetOf、interactionScreen、failureResponse、availableRequest、authorizationResponse、requestCookieOf、requestCookieLimitAllowed、recordedRequest、requestCookieCounted、requestCookieCapacity、earliestRequestExpiry、dropRequestCookiesAt、retainRequestCookie、retainedRequestCookies、removedRequestCookies、startResponse、loginCookieOf、signInResponse、requestDiscardable、tokenDiscardable、codeDiscardable
   - 除いた選択と束縛: 5 個 (除いたアクションのものを含む)
   - 除いたレコードの項目: AuthRequest の redirectUri、codeChallenge、nonce、clientState、StartParams の nonce、clientState、Code の client、redirectUri、codeChallenge、nonce、scopes、expiresAt、state、Event の presented、replacedExpired、Issuance の browser、presented、code、at、UriParts の port
@@ -1910,9 +2123,9 @@ scope ごとに、不変条件と到達確認を影響錐が近いものにま�
   - 対象の不変条件: operationProgresses
   - 対象の到達確認: reachCancelled、reachLogoutMidway
   - 残した状態変数: accounts、sessions、consents、requests、codes、clock、cancellations、settings
-  - 除いた状態変数: tokens、events、issuances、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies
+  - 除いた状態変数: tokens、events、issuances、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies、attackerKnownRequestCookies、attackerKnownAccounts、attackerReceivedPages、attackerCodeReceivedRequests
   - 除いたアクション: なし
-  - 除いた定数: codeLifetime、accessTokenLifetime、requestCookieLimit、issuer、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、successStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、tokenValues、requestCookieChoices、credentialChoices、nonceChoices、clientStateChoices、attackerVerifiers、attackerCredentials、tabIds、initialCookies、requestSecretsOfTabs、startBrowsersOfTabs、loginSecretsOfRenewals、userAccounts
+  - 除いた定数: codeLifetime、accessTokenLifetime、requestCookieLimit、issuer、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、successStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、tokenValues、requestCookieChoices、credentialChoices、nonceChoices、clientStateChoices、attackerVerifiers、attackerCredentials、tabIds、userRequestIds、initialCookies、requestSecretsOfTabs、startBrowsersOfTabs、loginSecretsOfRenewals、userAccounts、attackerAccounts、attackerRequestIds
   - 除いた関数: codeLifetimeAllowed、requestLifetimeAllowed、tokenIdOf、secretDigestOf、schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、registeredClientsAllowed、credentialsMatch、clientAuthenticated、parseServerUri、plainHttpsUri、issuerAllowed、idTokenLifetimeAllowed、nonceClaimOf、idTokenClaimsOf、authTimeOf、doneOf、authenticatedOf、eventsOf、issuanceOf、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf、endpointsAllowed、errorCodeOf、echoedState、redirectOf、errorPage、pageReasonOf、readDestination、usesTwoMethods、clientIdsDiffer、presentedClientOf、checkTokenRequest、tokenErrorOf、tokenErrorResponse、tokenResponse、providerMetadata、tokenActive、tokenFresh、releasedClaims、checkBearerRequest、userInfo、bearerErrorResponse、accessTokenLifetimeAllowed、loginTargetOf、interactionScreen、failureResponse、availableRequest、authorizationResponse、requestCookieOf、requestCookieLimitAllowed、recordedRequest、requestCookieCounted、requestCookieCapacity、earliestRequestExpiry、dropRequestCookiesAt、retainRequestCookie、retainedRequestCookies、removedRequestCookies、startResponse、loginCookieOf、signInResponse、requestDiscardable、tokenDiscardable、codeDiscardable
   - 除いた選択と束縛: 4 個 (除いたアクションのものを含む)
   - 除いたレコードの項目: AuthRequest の redirectUri、codeChallenge、nonce、clientState、StartParams の browser、nonce、clientState、Code の account、client、redirectUri、codeChallenge、nonce、scopes、authTime、expiresAt、state、UriParts の port
@@ -1923,9 +2136,9 @@ scope ごとに、不変条件と到達確認を影響錐が近いものにま�
   - 対象の不変条件: foreignBrowserDenied
   - 対象の到達確認: なし
   - 残した状態変数: accounts、sessions、consents、requests、codes、clock、events、cancellations、issuances、settings、failedOperations
-  - 除いた状態変数: tokens、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies
+  - 除いた状態変数: tokens、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies、attackerKnownRequestCookies、attackerKnownAccounts、attackerReceivedPages、attackerCodeReceivedRequests
   - 除いたアクション: なし
-  - 除いた定数: codeLifetime、accessTokenLifetime、requestCookieLimit、issuer、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、successStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、tokenValues、requestCookieChoices、credentialChoices、nonceChoices、clientStateChoices、attackerVerifiers、attackerCredentials、tabIds、initialCookies、requestSecretsOfTabs、startBrowsersOfTabs、loginSecretsOfRenewals、userAccounts
+  - 除いた定数: codeLifetime、accessTokenLifetime、requestCookieLimit、issuer、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、successStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、tokenValues、requestCookieChoices、credentialChoices、nonceChoices、clientStateChoices、attackerVerifiers、attackerCredentials、tabIds、userRequestIds、initialCookies、requestSecretsOfTabs、startBrowsersOfTabs、loginSecretsOfRenewals、userAccounts、attackerAccounts、attackerRequestIds
   - 除いた関数: codeLifetimeAllowed、requestLifetimeAllowed、tokenIdOf、secretDigestOf、schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、registeredClientsAllowed、credentialsMatch、clientAuthenticated、parseServerUri、plainHttpsUri、issuerAllowed、idTokenLifetimeAllowed、nonceClaimOf、idTokenClaimsOf、authTimeOf、authenticationFor、selectAccount、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf、endpointsAllowed、errorCodeOf、echoedState、redirectOf、errorPage、pageReasonOf、readDestination、usesTwoMethods、clientIdsDiffer、presentedClientOf、checkTokenRequest、tokenErrorOf、tokenErrorResponse、tokenResponse、providerMetadata、tokenActive、tokenFresh、releasedClaims、checkBearerRequest、userInfo、bearerErrorResponse、accessTokenLifetimeAllowed、loginTargetOf、interactionScreen、failureResponse、availableRequest、authorizationResponse、requestCookieOf、requestCookieLimitAllowed、recordedRequest、requestCookieCounted、requestCookieCapacity、earliestRequestExpiry、dropRequestCookiesAt、retainRequestCookie、retainedRequestCookies、removedRequestCookies、startResponse、loginCookieOf、signInResponse、requestDiscardable、tokenDiscardable、codeDiscardable
   - 除いた選択と束縛: 5 個 (除いたアクションのものを含む)
   - 除いたレコードの項目: AuthRequest の redirectUri、codeChallenge、nonce、clientState、StartParams の nonce、clientState、Code の account、client、redirectUri、codeChallenge、nonce、scopes、authTime、expiresAt、state、Event の kind、account、replacedExpired、Cancellation の browser、FailedOperation の browser、Issuance の browser、account、code、authTime、at、sessionAt、authenticatedAt、UriParts の port
@@ -1933,9 +2146,9 @@ scope ごとに、不変条件と到達確認を影響錐が近いものにま�
   - 対象の不変条件: createPromptHonored、consentRequired、sessionAtIssuance
   - 対象の到達確認: reachCreate
   - 残した状態変数: accounts、sessions、consents、requests、codes、clock、events、issuances、settings
-  - 除いた状態変数: tokens、cancellations、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies
+  - 除いた状態変数: tokens、cancellations、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies、attackerKnownRequestCookies、attackerKnownAccounts、attackerReceivedPages、attackerCodeReceivedRequests
   - 除いたアクション: なし
-  - 除いた定数: codeLifetime、accessTokenLifetime、requestCookieLimit、issuer、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、successStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、tokenValues、requestCookieChoices、credentialChoices、nonceChoices、clientStateChoices、attackerVerifiers、attackerCredentials、tabIds、initialCookies、requestSecretsOfTabs、startBrowsersOfTabs、loginSecretsOfRenewals、userAccounts
+  - 除いた定数: codeLifetime、accessTokenLifetime、requestCookieLimit、issuer、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、successStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、tokenValues、requestCookieChoices、credentialChoices、nonceChoices、clientStateChoices、attackerVerifiers、attackerCredentials、tabIds、userRequestIds、initialCookies、requestSecretsOfTabs、startBrowsersOfTabs、loginSecretsOfRenewals、userAccounts、attackerAccounts、attackerRequestIds
   - 除いた関数: codeLifetimeAllowed、requestLifetimeAllowed、tokenIdOf、secretDigestOf、schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、registeredClientsAllowed、credentialsMatch、clientAuthenticated、parseServerUri、plainHttpsUri、issuerAllowed、idTokenLifetimeAllowed、nonceClaimOf、idTokenClaimsOf、authenticationFor、selectAccount、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf、endpointsAllowed、errorCodeOf、echoedState、redirectOf、errorPage、pageReasonOf、readDestination、usesTwoMethods、clientIdsDiffer、presentedClientOf、checkTokenRequest、tokenErrorOf、tokenErrorResponse、tokenResponse、providerMetadata、tokenActive、tokenFresh、releasedClaims、checkBearerRequest、userInfo、bearerErrorResponse、accessTokenLifetimeAllowed、loginTargetOf、interactionScreen、failureResponse、availableRequest、authorizationResponse、requestCookieOf、requestCookieLimitAllowed、recordedRequest、requestCookieCounted、requestCookieCapacity、earliestRequestExpiry、dropRequestCookiesAt、retainRequestCookie、retainedRequestCookies、removedRequestCookies、startResponse、loginCookieOf、signInResponse、requestDiscardable、tokenDiscardable、codeDiscardable
   - 除いた選択と束縛: 5 個 (除いたアクションのものを含む)
   - 除いたレコードの項目: AuthRequest の redirectUri、codeChallenge、nonce、clientState、StartParams の nonce、clientState、Code の client、redirectUri、codeChallenge、nonce、scopes、expiresAt、state、Event の presented、replacedExpired、Issuance の browser、presented、code、at、authenticatedAt、UriParts の port
@@ -1943,9 +2156,9 @@ scope ごとに、不変条件と到達確認を影響錐が近いものにま�
   - 対象の不変条件: operationProgresses
   - 対象の到達確認: reachCancelled、reachLogoutMidway
   - 残した状態変数: accounts、sessions、consents、requests、codes、clock、cancellations、settings
-  - 除いた状態変数: tokens、events、issuances、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies
+  - 除いた状態変数: tokens、events、issuances、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies、attackerKnownRequestCookies、attackerKnownAccounts、attackerReceivedPages、attackerCodeReceivedRequests
   - 除いたアクション: なし
-  - 除いた定数: codeLifetime、accessTokenLifetime、requestCookieLimit、issuer、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、successStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、tokenValues、requestCookieChoices、credentialChoices、nonceChoices、clientStateChoices、attackerVerifiers、attackerCredentials、tabIds、initialCookies、requestSecretsOfTabs、startBrowsersOfTabs、loginSecretsOfRenewals、userAccounts
+  - 除いた定数: codeLifetime、accessTokenLifetime、requestCookieLimit、issuer、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、successStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、tokenValues、requestCookieChoices、credentialChoices、nonceChoices、clientStateChoices、attackerVerifiers、attackerCredentials、tabIds、userRequestIds、initialCookies、requestSecretsOfTabs、startBrowsersOfTabs、loginSecretsOfRenewals、userAccounts、attackerAccounts、attackerRequestIds
   - 除いた関数: codeLifetimeAllowed、requestLifetimeAllowed、tokenIdOf、secretDigestOf、schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、registeredClientsAllowed、credentialsMatch、clientAuthenticated、parseServerUri、plainHttpsUri、issuerAllowed、idTokenLifetimeAllowed、nonceClaimOf、idTokenClaimsOf、authTimeOf、doneOf、authenticatedOf、eventsOf、issuanceOf、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf、endpointsAllowed、errorCodeOf、echoedState、redirectOf、errorPage、pageReasonOf、readDestination、usesTwoMethods、clientIdsDiffer、presentedClientOf、checkTokenRequest、tokenErrorOf、tokenErrorResponse、tokenResponse、providerMetadata、tokenActive、tokenFresh、releasedClaims、checkBearerRequest、userInfo、bearerErrorResponse、accessTokenLifetimeAllowed、loginTargetOf、interactionScreen、failureResponse、availableRequest、authorizationResponse、requestCookieOf、requestCookieLimitAllowed、recordedRequest、requestCookieCounted、requestCookieCapacity、earliestRequestExpiry、dropRequestCookiesAt、retainRequestCookie、retainedRequestCookies、removedRequestCookies、startResponse、loginCookieOf、signInResponse、requestDiscardable、tokenDiscardable、codeDiscardable
   - 除いた選択と束縛: 4 個 (除いたアクションのものを含む)
   - 除いたレコードの項目: AuthRequest の redirectUri、codeChallenge、nonce、clientState、StartParams の browser、nonce、clientState、Code の account、client、redirectUri、codeChallenge、nonce、scopes、authTime、expiresAt、state、UriParts の port
@@ -1956,9 +2169,9 @@ scope ごとに、不変条件と到達確認を影響錐が近いものにま�
   - 対象の不変条件: consentRequired、sessionAtIssuance、hintHonored、operationProgresses、renewalKeepsAccounts
   - 対象の到達確認: reachNoPrompt、reachLogoutMidway、reachSignedInIssuance
   - 残した状態変数: accounts、sessions、consents、requests、codes、clock、issuances、settings
-  - 除いた状態変数: tokens、events、cancellations、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies
+  - 除いた状態変数: tokens、events、cancellations、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies、attackerKnownRequestCookies、attackerKnownAccounts、attackerReceivedPages、attackerCodeReceivedRequests
   - 除いたアクション: なし
-  - 除いた定数: codeLifetime、accessTokenLifetime、requestCookieLimit、issuer、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、successStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、tokenValues、requestCookieChoices、credentialChoices、nonceChoices、clientStateChoices、attackerVerifiers、attackerCredentials、tabIds、initialCookies、requestSecretsOfTabs、startBrowsersOfTabs、loginSecretsOfRenewals、userAccounts
+  - 除いた定数: codeLifetime、accessTokenLifetime、requestCookieLimit、issuer、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、successStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、tokenValues、requestCookieChoices、credentialChoices、nonceChoices、clientStateChoices、attackerVerifiers、attackerCredentials、tabIds、userRequestIds、initialCookies、requestSecretsOfTabs、startBrowsersOfTabs、loginSecretsOfRenewals、userAccounts、attackerAccounts、attackerRequestIds
   - 除いた関数: codeLifetimeAllowed、requestLifetimeAllowed、tokenIdOf、secretDigestOf、schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、registeredClientsAllowed、credentialsMatch、clientAuthenticated、parseServerUri、plainHttpsUri、issuerAllowed、idTokenLifetimeAllowed、nonceClaimOf、idTokenClaimsOf、doneOf、eventsOf、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf、endpointsAllowed、errorCodeOf、echoedState、redirectOf、errorPage、pageReasonOf、readDestination、usesTwoMethods、clientIdsDiffer、presentedClientOf、checkTokenRequest、tokenErrorOf、tokenErrorResponse、tokenResponse、providerMetadata、tokenActive、tokenFresh、releasedClaims、checkBearerRequest、userInfo、bearerErrorResponse、accessTokenLifetimeAllowed、loginTargetOf、interactionScreen、failureResponse、availableRequest、authorizationResponse、requestCookieOf、requestCookieLimitAllowed、recordedRequest、requestCookieCounted、requestCookieCapacity、earliestRequestExpiry、dropRequestCookiesAt、retainRequestCookie、retainedRequestCookies、removedRequestCookies、startResponse、loginCookieOf、signInResponse、requestDiscardable、tokenDiscardable、codeDiscardable
   - 除いた選択と束縛: 5 個 (除いたアクションのものを含む)
   - 除いたレコードの項目: AuthRequest の redirectUri、codeChallenge、nonce、clientState、StartParams の nonce、clientState、Code の client、redirectUri、codeChallenge、nonce、scopes、expiresAt、state、Issuance の browser、presented、code、at、UriParts の port
@@ -1966,9 +2179,9 @@ scope ごとに、不変条件と到達確認を影響錐が近いものにま�
   - 対象の不変条件: emptiedCookieStaysEmpty
   - 対象の到達確認: なし
   - 残した状態変数: accounts、sessions、consents、requests、codes、clock、settings、emptiedCookies
-  - 除いた状態変数: tokens、events、cancellations、issuances、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、renewedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies
+  - 除いた状態変数: tokens、events、cancellations、issuances、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、renewedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies、attackerKnownRequestCookies、attackerKnownAccounts、attackerReceivedPages、attackerCodeReceivedRequests
   - 除いたアクション: なし
-  - 除いた定数: codeLifetime、accessTokenLifetime、requestCookieLimit、issuer、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、successStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、tokenValues、requestCookieChoices、credentialChoices、nonceChoices、clientStateChoices、attackerVerifiers、attackerCredentials、tabIds、initialCookies、requestSecretsOfTabs、startBrowsersOfTabs、loginSecretsOfRenewals、userAccounts
+  - 除いた定数: codeLifetime、accessTokenLifetime、requestCookieLimit、issuer、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、successStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、tokenValues、requestCookieChoices、credentialChoices、nonceChoices、clientStateChoices、attackerVerifiers、attackerCredentials、tabIds、userRequestIds、initialCookies、requestSecretsOfTabs、startBrowsersOfTabs、loginSecretsOfRenewals、userAccounts、attackerAccounts、attackerRequestIds
   - 除いた関数: codeLifetimeAllowed、requestLifetimeAllowed、tokenIdOf、secretDigestOf、schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、registeredClientsAllowed、credentialsMatch、clientAuthenticated、parseServerUri、plainHttpsUri、issuerAllowed、idTokenLifetimeAllowed、nonceClaimOf、idTokenClaimsOf、authTimeOf、registerAccount、doneOf、authenticatedOf、eventsOf、issuanceOf、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf、endpointsAllowed、errorCodeOf、echoedState、redirectOf、errorPage、pageReasonOf、readDestination、usesTwoMethods、clientIdsDiffer、presentedClientOf、checkTokenRequest、tokenErrorOf、tokenErrorResponse、tokenResponse、providerMetadata、tokenActive、tokenFresh、releasedClaims、checkBearerRequest、userInfo、bearerErrorResponse、accessTokenLifetimeAllowed、loginTargetOf、interactionScreen、failureResponse、availableRequest、authorizationResponse、requestCookieOf、requestCookieLimitAllowed、recordedRequest、requestCookieCounted、requestCookieCapacity、earliestRequestExpiry、dropRequestCookiesAt、retainRequestCookie、retainedRequestCookies、removedRequestCookies、startResponse、loginCookieOf、signInResponse、requestDiscardable、tokenDiscardable、codeDiscardable
   - 除いた選択と束縛: 5 個 (除いたアクションのものを含む)
   - 除いたレコードの項目: AuthRequest の redirectUri、codeChallenge、nonce、clientState、StartParams の browser、nonce、clientState、Code の account、client、redirectUri、codeChallenge、nonce、scopes、authTime、expiresAt、state、UriParts の port
@@ -1976,9 +2189,9 @@ scope ごとに、不変条件と到達確認を影響錐が近いものにま�
   - 対象の不変条件: なし
   - 対象の到達確認: reachCancelled
   - 残した状態変数: accounts、sessions、consents、requests、codes、clock、cancellations、settings
-  - 除いた状態変数: tokens、events、issuances、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies
+  - 除いた状態変数: tokens、events、issuances、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies、attackerKnownRequestCookies、attackerKnownAccounts、attackerReceivedPages、attackerCodeReceivedRequests
   - 除いたアクション: なし
-  - 除いた定数: codeLifetime、accessTokenLifetime、requestCookieLimit、issuer、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、successStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、tokenValues、requestCookieChoices、credentialChoices、nonceChoices、clientStateChoices、attackerVerifiers、attackerCredentials、tabIds、initialCookies、requestSecretsOfTabs、startBrowsersOfTabs、loginSecretsOfRenewals、userAccounts
+  - 除いた定数: codeLifetime、accessTokenLifetime、requestCookieLimit、issuer、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、successStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、tokenValues、requestCookieChoices、credentialChoices、nonceChoices、clientStateChoices、attackerVerifiers、attackerCredentials、tabIds、userRequestIds、initialCookies、requestSecretsOfTabs、startBrowsersOfTabs、loginSecretsOfRenewals、userAccounts、attackerAccounts、attackerRequestIds
   - 除いた関数: codeLifetimeAllowed、requestLifetimeAllowed、tokenIdOf、secretDigestOf、schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、registeredClientsAllowed、credentialsMatch、clientAuthenticated、parseServerUri、plainHttpsUri、issuerAllowed、idTokenLifetimeAllowed、nonceClaimOf、idTokenClaimsOf、authTimeOf、registerAccount、doneOf、authenticatedOf、eventsOf、issuanceOf、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf、endpointsAllowed、errorCodeOf、echoedState、redirectOf、errorPage、pageReasonOf、readDestination、usesTwoMethods、clientIdsDiffer、presentedClientOf、checkTokenRequest、tokenErrorOf、tokenErrorResponse、tokenResponse、providerMetadata、tokenActive、tokenFresh、releasedClaims、checkBearerRequest、userInfo、bearerErrorResponse、accessTokenLifetimeAllowed、loginTargetOf、interactionScreen、failureResponse、availableRequest、authorizationResponse、requestCookieOf、requestCookieLimitAllowed、recordedRequest、requestCookieCounted、requestCookieCapacity、earliestRequestExpiry、dropRequestCookiesAt、retainRequestCookie、retainedRequestCookies、removedRequestCookies、startResponse、loginCookieOf、signInResponse、requestDiscardable、tokenDiscardable、codeDiscardable
   - 除いた選択と束縛: 4 個 (除いたアクションのものを含む)
   - 除いたレコードの項目: AuthRequest の redirectUri、codeChallenge、nonce、clientState、StartParams の browser、nonce、clientState、Code の account、client、redirectUri、codeChallenge、nonce、scopes、authTime、expiresAt、state、UriParts の port
@@ -1989,9 +2202,9 @@ scope ごとに、不変条件と到達確認を影響錐が近いものにま�
   - 対象の不変条件: loginPromptHonored、consentPromptHonored、selectPromptHonored、consentRequired
   - 対象の到達確認: reachLoginConsent、reachSelectLogin、reachSelectLoginConsent
   - 残した状態変数: accounts、sessions、consents、requests、codes、clock、events、issuances、settings
-  - 除いた状態変数: tokens、cancellations、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies
+  - 除いた状態変数: tokens、cancellations、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies、attackerKnownRequestCookies、attackerKnownAccounts、attackerReceivedPages、attackerCodeReceivedRequests
   - 除いたアクション: なし
-  - 除いた定数: codeLifetime、accessTokenLifetime、requestCookieLimit、issuer、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、successStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、tokenValues、requestCookieChoices、credentialChoices、nonceChoices、clientStateChoices、attackerVerifiers、attackerCredentials、tabIds、initialCookies、requestSecretsOfTabs、startBrowsersOfTabs、loginSecretsOfRenewals、userAccounts
+  - 除いた定数: codeLifetime、accessTokenLifetime、requestCookieLimit、issuer、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、successStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、tokenValues、requestCookieChoices、credentialChoices、nonceChoices、clientStateChoices、attackerVerifiers、attackerCredentials、tabIds、userRequestIds、initialCookies、requestSecretsOfTabs、startBrowsersOfTabs、loginSecretsOfRenewals、userAccounts、attackerAccounts、attackerRequestIds
   - 除いた関数: codeLifetimeAllowed、requestLifetimeAllowed、tokenIdOf、secretDigestOf、schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、registeredClientsAllowed、credentialsMatch、clientAuthenticated、parseServerUri、plainHttpsUri、issuerAllowed、idTokenLifetimeAllowed、nonceClaimOf、idTokenClaimsOf、authTimeOf、registerAccount、logoutAccount、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf、endpointsAllowed、errorCodeOf、echoedState、redirectOf、errorPage、pageReasonOf、readDestination、usesTwoMethods、clientIdsDiffer、presentedClientOf、checkTokenRequest、tokenErrorOf、tokenErrorResponse、tokenResponse、providerMetadata、tokenActive、tokenFresh、releasedClaims、checkBearerRequest、userInfo、bearerErrorResponse、accessTokenLifetimeAllowed、loginTargetOf、interactionScreen、failureResponse、availableRequest、authorizationResponse、requestCookieOf、requestCookieLimitAllowed、recordedRequest、requestCookieCounted、requestCookieCapacity、earliestRequestExpiry、dropRequestCookiesAt、retainRequestCookie、retainedRequestCookies、removedRequestCookies、startResponse、loginCookieOf、signInResponse、requestDiscardable、tokenDiscardable、codeDiscardable
   - 除いた選択と束縛: 5 個 (除いたアクションのものを含む)
   - 除いたレコードの項目: AuthRequest の redirectUri、codeChallenge、nonce、clientState、StartParams の nonce、clientState、Code の client、redirectUri、codeChallenge、nonce、scopes、authTime、expiresAt、state、Event の presented、replacedExpired、Issuance の browser、presented、code、authTime、at、sessionAt、authenticatedAt、UriParts の port
@@ -2002,9 +2215,9 @@ scope ごとに、不変条件と到達確認を影響錐が近いものにま�
   - 対象の不変条件: maxAgeHonored、maxAgeZeroAuthenticated、consentRequired、sessionAtIssuance
   - 対象の到達確認: reachMaxAge、reachMaxAgeStale、reachMaxAgeZero、reachMaxAgeZeroConsent
   - 残した状態変数: accounts、sessions、consents、requests、codes、clock、events、issuances、settings
-  - 除いた状態変数: tokens、cancellations、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies
+  - 除いた状態変数: tokens、cancellations、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies、attackerKnownRequestCookies、attackerKnownAccounts、attackerReceivedPages、attackerCodeReceivedRequests
   - 除いたアクション: なし
-  - 除いた定数: codeLifetime、accessTokenLifetime、requestCookieLimit、issuer、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、successStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、tokenValues、requestCookieChoices、credentialChoices、nonceChoices、clientStateChoices、attackerVerifiers、attackerCredentials、tabIds、initialCookies、requestSecretsOfTabs、startBrowsersOfTabs、loginSecretsOfRenewals、userAccounts
+  - 除いた定数: codeLifetime、accessTokenLifetime、requestCookieLimit、issuer、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、successStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、tokenValues、requestCookieChoices、credentialChoices、nonceChoices、clientStateChoices、attackerVerifiers、attackerCredentials、tabIds、userRequestIds、initialCookies、requestSecretsOfTabs、startBrowsersOfTabs、loginSecretsOfRenewals、userAccounts、attackerAccounts、attackerRequestIds
   - 除いた関数: codeLifetimeAllowed、requestLifetimeAllowed、tokenIdOf、secretDigestOf、schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、registeredClientsAllowed、credentialsMatch、clientAuthenticated、parseServerUri、plainHttpsUri、issuerAllowed、idTokenLifetimeAllowed、nonceClaimOf、idTokenClaimsOf、authenticationFor、selectAccount、registerAccount、cancelRequest、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf、endpointsAllowed、errorCodeOf、echoedState、redirectOf、errorPage、pageReasonOf、readDestination、usesTwoMethods、clientIdsDiffer、presentedClientOf、checkTokenRequest、tokenErrorOf、tokenErrorResponse、tokenResponse、providerMetadata、tokenActive、tokenFresh、releasedClaims、checkBearerRequest、userInfo、bearerErrorResponse、accessTokenLifetimeAllowed、loginTargetOf、interactionScreen、failureResponse、availableRequest、authorizationResponse、requestCookieOf、requestCookieLimitAllowed、recordedRequest、requestCookieCounted、requestCookieCapacity、earliestRequestExpiry、dropRequestCookiesAt、retainRequestCookie、retainedRequestCookies、removedRequestCookies、startResponse、loginCookieOf、signInResponse、requestDiscardable、tokenDiscardable、codeDiscardable
   - 除いた選択と束縛: 4 個 (除いたアクションのものを含む)
   - 除いたレコードの項目: AuthRequest の redirectUri、codeChallenge、nonce、clientState、StartParams の nonce、clientState、Code の client、redirectUri、codeChallenge、nonce、scopes、expiresAt、state、Event の presented、Issuance の browser、presented、code、authenticatedAt、UriParts の port
@@ -2015,9 +2228,9 @@ scope ごとに、不変条件と到達確認を影響錐が近いものにま�
   - 対象の不変条件: maxAgeHonored、maxAgeZeroAuthenticated、consentRequired、sessionAtIssuance
   - 対象の到達確認: reachMaxAgeZeroTabs
   - 残した状態変数: accounts、sessions、consents、requests、codes、clock、events、issuances、settings
-  - 除いた状態変数: tokens、cancellations、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies
+  - 除いた状態変数: tokens、cancellations、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies、attackerKnownRequestCookies、attackerKnownAccounts、attackerReceivedPages、attackerCodeReceivedRequests
   - 除いたアクション: なし
-  - 除いた定数: codeLifetime、accessTokenLifetime、requestCookieLimit、issuer、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、successStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、tokenValues、requestCookieChoices、credentialChoices、nonceChoices、clientStateChoices、attackerVerifiers、attackerCredentials、tabIds、initialCookies、requestSecretsOfTabs、startBrowsersOfTabs、loginSecretsOfRenewals、userAccounts
+  - 除いた定数: codeLifetime、accessTokenLifetime、requestCookieLimit、issuer、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、successStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、tokenValues、requestCookieChoices、credentialChoices、nonceChoices、clientStateChoices、attackerVerifiers、attackerCredentials、tabIds、userRequestIds、initialCookies、requestSecretsOfTabs、startBrowsersOfTabs、loginSecretsOfRenewals、userAccounts、attackerAccounts、attackerRequestIds
   - 除いた関数: codeLifetimeAllowed、requestLifetimeAllowed、tokenIdOf、secretDigestOf、schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、registeredClientsAllowed、credentialsMatch、clientAuthenticated、parseServerUri、plainHttpsUri、issuerAllowed、idTokenLifetimeAllowed、nonceClaimOf、idTokenClaimsOf、selectAccount、registerAccount、cancelRequest、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf、endpointsAllowed、errorCodeOf、echoedState、redirectOf、errorPage、pageReasonOf、readDestination、usesTwoMethods、clientIdsDiffer、presentedClientOf、checkTokenRequest、tokenErrorOf、tokenErrorResponse、tokenResponse、providerMetadata、tokenActive、tokenFresh、releasedClaims、checkBearerRequest、userInfo、bearerErrorResponse、accessTokenLifetimeAllowed、loginTargetOf、interactionScreen、failureResponse、availableRequest、authorizationResponse、requestCookieOf、requestCookieLimitAllowed、recordedRequest、requestCookieCounted、requestCookieCapacity、earliestRequestExpiry、dropRequestCookiesAt、retainRequestCookie、retainedRequestCookies、removedRequestCookies、startResponse、loginCookieOf、signInResponse、requestDiscardable、tokenDiscardable、codeDiscardable
   - 除いた選択と束縛: 4 個 (除いたアクションのものを含む)
   - 除いたレコードの項目: AuthRequest の redirectUri、codeChallenge、nonce、clientState、StartParams の nonce、clientState、Code の client、redirectUri、codeChallenge、nonce、scopes、expiresAt、state、Event の presented、replacedExpired、Issuance の presented、code、UriParts の port
@@ -2028,9 +2241,9 @@ scope ごとに、不変条件と到達確認を影響錐が近いものにま�
   - 対象の不変条件: hintHonored、maxAgeHonored、maxAgeZeroAuthenticated、consentRequired、sessionAtIssuance
   - 対象の到達確認: reachHint、reachMaxAgeHint、reachSignedInIssuance
   - 残した状態変数: accounts、sessions、consents、requests、codes、clock、events、issuances、settings
-  - 除いた状態変数: tokens、cancellations、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies
+  - 除いた状態変数: tokens、cancellations、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies、attackerKnownRequestCookies、attackerKnownAccounts、attackerReceivedPages、attackerCodeReceivedRequests
   - 除いたアクション: なし
-  - 除いた定数: codeLifetime、accessTokenLifetime、requestCookieLimit、issuer、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、successStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、tokenValues、requestCookieChoices、credentialChoices、nonceChoices、clientStateChoices、attackerVerifiers、attackerCredentials、tabIds、initialCookies、requestSecretsOfTabs、startBrowsersOfTabs、loginSecretsOfRenewals、userAccounts
+  - 除いた定数: codeLifetime、accessTokenLifetime、requestCookieLimit、issuer、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、successStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、tokenValues、requestCookieChoices、credentialChoices、nonceChoices、clientStateChoices、attackerVerifiers、attackerCredentials、tabIds、userRequestIds、initialCookies、requestSecretsOfTabs、startBrowsersOfTabs、loginSecretsOfRenewals、userAccounts、attackerAccounts、attackerRequestIds
   - 除いた関数: codeLifetimeAllowed、requestLifetimeAllowed、tokenIdOf、secretDigestOf、schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、registeredClientsAllowed、credentialsMatch、clientAuthenticated、parseServerUri、plainHttpsUri、issuerAllowed、idTokenLifetimeAllowed、nonceClaimOf、idTokenClaimsOf、registerAccount、cancelRequest、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf、endpointsAllowed、errorCodeOf、echoedState、redirectOf、errorPage、pageReasonOf、readDestination、usesTwoMethods、clientIdsDiffer、presentedClientOf、checkTokenRequest、tokenErrorOf、tokenErrorResponse、tokenResponse、providerMetadata、tokenActive、tokenFresh、releasedClaims、checkBearerRequest、userInfo、bearerErrorResponse、accessTokenLifetimeAllowed、loginTargetOf、interactionScreen、failureResponse、availableRequest、authorizationResponse、requestCookieOf、requestCookieLimitAllowed、recordedRequest、requestCookieCounted、requestCookieCapacity、earliestRequestExpiry、dropRequestCookiesAt、retainRequestCookie、retainedRequestCookies、removedRequestCookies、startResponse、loginCookieOf、signInResponse、requestDiscardable、tokenDiscardable、codeDiscardable
   - 除いた選択と束縛: 4 個 (除いたアクションのものを含む)
   - 除いたレコードの項目: AuthRequest の redirectUri、codeChallenge、nonce、clientState、StartParams の nonce、clientState、Code の client、redirectUri、codeChallenge、nonce、scopes、expiresAt、state、Event の presented、replacedExpired、Issuance の browser、presented、code、UriParts の port
@@ -2038,9 +2251,9 @@ scope ごとに、不変条件と到達確認を影響錐が近いものにま�
   - 対象の不変条件: なし
   - 対象の到達確認: reachHintMismatch
   - 残した状態変数: accounts、sessions、consents、requests、codes、clock、settings、failedOperations
-  - 除いた状態変数: tokens、events、cancellations、issuances、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies
+  - 除いた状態変数: tokens、events、cancellations、issuances、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies、attackerKnownRequestCookies、attackerKnownAccounts、attackerReceivedPages、attackerCodeReceivedRequests
   - 除いたアクション: なし
-  - 除いた定数: codeLifetime、accessTokenLifetime、requestCookieLimit、issuer、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、successStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、tokenValues、requestCookieChoices、credentialChoices、nonceChoices、clientStateChoices、attackerVerifiers、attackerCredentials、tabIds、initialCookies、requestSecretsOfTabs、startBrowsersOfTabs、loginSecretsOfRenewals、userAccounts
+  - 除いた定数: codeLifetime、accessTokenLifetime、requestCookieLimit、issuer、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、successStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、tokenValues、requestCookieChoices、credentialChoices、nonceChoices、clientStateChoices、attackerVerifiers、attackerCredentials、tabIds、userRequestIds、initialCookies、requestSecretsOfTabs、startBrowsersOfTabs、loginSecretsOfRenewals、userAccounts、attackerAccounts、attackerRequestIds
   - 除いた関数: codeLifetimeAllowed、requestLifetimeAllowed、tokenIdOf、secretDigestOf、schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、registeredClientsAllowed、credentialsMatch、clientAuthenticated、parseServerUri、plainHttpsUri、issuerAllowed、idTokenLifetimeAllowed、nonceClaimOf、idTokenClaimsOf、authTimeOf、registerAccount、cancelRequest、doneOf、authenticatedOf、eventsOf、issuanceOf、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf、endpointsAllowed、errorCodeOf、echoedState、redirectOf、errorPage、pageReasonOf、readDestination、usesTwoMethods、clientIdsDiffer、presentedClientOf、checkTokenRequest、tokenErrorOf、tokenErrorResponse、tokenResponse、providerMetadata、tokenActive、tokenFresh、releasedClaims、checkBearerRequest、userInfo、bearerErrorResponse、accessTokenLifetimeAllowed、loginTargetOf、interactionScreen、failureResponse、availableRequest、authorizationResponse、requestCookieOf、requestCookieLimitAllowed、recordedRequest、requestCookieCounted、requestCookieCapacity、earliestRequestExpiry、dropRequestCookiesAt、retainRequestCookie、retainedRequestCookies、removedRequestCookies、startResponse、loginCookieOf、signInResponse、requestDiscardable、tokenDiscardable、codeDiscardable
   - 除いた選択と束縛: 4 個 (除いたアクションのものを含む)
   - 除いたレコードの項目: AuthRequest の redirectUri、codeChallenge、nonce、clientState、StartParams の browser、nonce、clientState、Code の account、client、redirectUri、codeChallenge、nonce、scopes、authTime、expiresAt、state、FailedOperation の presented、UriParts の port
@@ -2051,9 +2264,9 @@ scope ごとに、不変条件と到達確認を影響錐が近いものにま�
   - 対象の不変条件: hintHonored、maxAgeHonored、consentRequired、sessionAtIssuance
   - 対象の到達確認: reachMaxAgeHint、reachMaxAgeStale
   - 残した状態変数: accounts、sessions、consents、requests、codes、clock、events、issuances、settings
-  - 除いた状態変数: tokens、cancellations、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies
+  - 除いた状態変数: tokens、cancellations、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies、attackerKnownRequestCookies、attackerKnownAccounts、attackerReceivedPages、attackerCodeReceivedRequests
   - 除いたアクション: なし
-  - 除いた定数: codeLifetime、accessTokenLifetime、requestCookieLimit、issuer、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、successStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、tokenValues、requestCookieChoices、credentialChoices、nonceChoices、clientStateChoices、attackerVerifiers、attackerCredentials、tabIds、initialCookies、requestSecretsOfTabs、startBrowsersOfTabs、loginSecretsOfRenewals、userAccounts
+  - 除いた定数: codeLifetime、accessTokenLifetime、requestCookieLimit、issuer、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、successStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、tokenValues、requestCookieChoices、credentialChoices、nonceChoices、clientStateChoices、attackerVerifiers、attackerCredentials、tabIds、userRequestIds、initialCookies、requestSecretsOfTabs、startBrowsersOfTabs、loginSecretsOfRenewals、userAccounts、attackerAccounts、attackerRequestIds
   - 除いた関数: codeLifetimeAllowed、requestLifetimeAllowed、tokenIdOf、secretDigestOf、schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、registeredClientsAllowed、credentialsMatch、clientAuthenticated、parseServerUri、plainHttpsUri、issuerAllowed、idTokenLifetimeAllowed、nonceClaimOf、idTokenClaimsOf、registerAccount、cancelRequest、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf、endpointsAllowed、errorCodeOf、echoedState、redirectOf、errorPage、pageReasonOf、readDestination、usesTwoMethods、clientIdsDiffer、presentedClientOf、checkTokenRequest、tokenErrorOf、tokenErrorResponse、tokenResponse、providerMetadata、tokenActive、tokenFresh、releasedClaims、checkBearerRequest、userInfo、bearerErrorResponse、accessTokenLifetimeAllowed、loginTargetOf、interactionScreen、failureResponse、availableRequest、authorizationResponse、requestCookieOf、requestCookieLimitAllowed、recordedRequest、requestCookieCounted、requestCookieCapacity、earliestRequestExpiry、dropRequestCookiesAt、retainRequestCookie、retainedRequestCookies、removedRequestCookies、startResponse、loginCookieOf、signInResponse、requestDiscardable、tokenDiscardable、codeDiscardable
   - 除いた選択と束縛: 4 個 (除いたアクションのものを含む)
   - 除いたレコードの項目: AuthRequest の redirectUri、codeChallenge、nonce、clientState、StartParams の nonce、clientState、Code の client、redirectUri、codeChallenge、nonce、scopes、expiresAt、state、Event の presented、Issuance の browser、presented、code、authenticatedAt、UriParts の port
@@ -2064,9 +2277,9 @@ scope ごとに、不変条件と到達確認を影響錐が近いものにま�
   - 対象の不変条件: loginPromptHonored、consentRequired、sessionAtIssuance
   - 対象の到達確認: reachTwoRequests、reachLogin
   - 残した状態変数: accounts、sessions、consents、requests、codes、clock、events、issuances、settings
-  - 除いた状態変数: tokens、cancellations、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies
+  - 除いた状態変数: tokens、cancellations、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies、attackerKnownRequestCookies、attackerKnownAccounts、attackerReceivedPages、attackerCodeReceivedRequests
   - 除いたアクション: なし
-  - 除いた定数: codeLifetime、accessTokenLifetime、requestCookieLimit、issuer、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、successStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、tokenValues、requestCookieChoices、credentialChoices、nonceChoices、clientStateChoices、attackerVerifiers、attackerCredentials、tabIds、initialCookies、requestSecretsOfTabs、startBrowsersOfTabs、loginSecretsOfRenewals、userAccounts
+  - 除いた定数: codeLifetime、accessTokenLifetime、requestCookieLimit、issuer、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、successStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、tokenValues、requestCookieChoices、credentialChoices、nonceChoices、clientStateChoices、attackerVerifiers、attackerCredentials、tabIds、userRequestIds、initialCookies、requestSecretsOfTabs、startBrowsersOfTabs、loginSecretsOfRenewals、userAccounts、attackerAccounts、attackerRequestIds
   - 除いた関数: codeLifetimeAllowed、requestLifetimeAllowed、tokenIdOf、secretDigestOf、schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、registeredClientsAllowed、credentialsMatch、clientAuthenticated、parseServerUri、plainHttpsUri、issuerAllowed、idTokenLifetimeAllowed、nonceClaimOf、idTokenClaimsOf、authenticationFor、selectAccount、registerAccount、cancelRequest、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf、endpointsAllowed、errorCodeOf、echoedState、redirectOf、errorPage、pageReasonOf、readDestination、usesTwoMethods、clientIdsDiffer、presentedClientOf、checkTokenRequest、tokenErrorOf、tokenErrorResponse、tokenResponse、providerMetadata、tokenActive、tokenFresh、releasedClaims、checkBearerRequest、userInfo、bearerErrorResponse、accessTokenLifetimeAllowed、loginTargetOf、interactionScreen、failureResponse、availableRequest、authorizationResponse、requestCookieOf、requestCookieLimitAllowed、recordedRequest、requestCookieCounted、requestCookieCapacity、earliestRequestExpiry、dropRequestCookiesAt、retainRequestCookie、retainedRequestCookies、removedRequestCookies、startResponse、loginCookieOf、signInResponse、requestDiscardable、tokenDiscardable、codeDiscardable
   - 除いた選択と束縛: 4 個 (除いたアクションのものを含む)
   - 除いたレコードの項目: AuthRequest の redirectUri、codeChallenge、nonce、clientState、StartParams の nonce、clientState、Code の client、redirectUri、codeChallenge、nonce、scopes、expiresAt、state、Event の presented、replacedExpired、Issuance の browser、presented、code、at、authenticatedAt、UriParts の port
@@ -2077,9 +2290,9 @@ scope ごとに、不変条件と到達確認を影響錐が近いものにま�
   - 対象の不変条件: foreignBrowserDenied
   - 対象の到達確認: なし
   - 残した状態変数: accounts、sessions、consents、requests、codes、clock、events、cancellations、issuances、settings、failedOperations
-  - 除いた状態変数: tokens、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies
+  - 除いた状態変数: tokens、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies、attackerKnownRequestCookies、attackerKnownAccounts、attackerReceivedPages、attackerCodeReceivedRequests
   - 除いたアクション: なし
-  - 除いた定数: codeLifetime、accessTokenLifetime、requestCookieLimit、issuer、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、successStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、tokenValues、requestCookieChoices、credentialChoices、nonceChoices、clientStateChoices、attackerVerifiers、attackerCredentials、tabIds、initialCookies、requestSecretsOfTabs、startBrowsersOfTabs、loginSecretsOfRenewals、userAccounts
+  - 除いた定数: codeLifetime、accessTokenLifetime、requestCookieLimit、issuer、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、successStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、tokenValues、requestCookieChoices、credentialChoices、nonceChoices、clientStateChoices、attackerVerifiers、attackerCredentials、tabIds、userRequestIds、initialCookies、requestSecretsOfTabs、startBrowsersOfTabs、loginSecretsOfRenewals、userAccounts、attackerAccounts、attackerRequestIds
   - 除いた関数: codeLifetimeAllowed、requestLifetimeAllowed、tokenIdOf、secretDigestOf、schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、registeredClientsAllowed、credentialsMatch、clientAuthenticated、parseServerUri、plainHttpsUri、issuerAllowed、idTokenLifetimeAllowed、nonceClaimOf、idTokenClaimsOf、authTimeOf、authenticationFor、selectAccount、registerAccount、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf、endpointsAllowed、errorCodeOf、echoedState、redirectOf、errorPage、pageReasonOf、readDestination、usesTwoMethods、clientIdsDiffer、presentedClientOf、checkTokenRequest、tokenErrorOf、tokenErrorResponse、tokenResponse、providerMetadata、tokenActive、tokenFresh、releasedClaims、checkBearerRequest、userInfo、bearerErrorResponse、accessTokenLifetimeAllowed、loginTargetOf、interactionScreen、failureResponse、availableRequest、authorizationResponse、requestCookieOf、requestCookieLimitAllowed、recordedRequest、requestCookieCounted、requestCookieCapacity、earliestRequestExpiry、dropRequestCookiesAt、retainRequestCookie、retainedRequestCookies、removedRequestCookies、startResponse、loginCookieOf、signInResponse、requestDiscardable、tokenDiscardable、codeDiscardable
   - 除いた選択と束縛: 5 個 (除いたアクションのものを含む)
   - 除いたレコードの項目: AuthRequest の redirectUri、codeChallenge、nonce、clientState、StartParams の nonce、clientState、Code の account、client、redirectUri、codeChallenge、nonce、scopes、authTime、expiresAt、state、Event の kind、account、replacedExpired、Cancellation の browser、FailedOperation の browser、Issuance の browser、account、code、authTime、at、sessionAt、authenticatedAt、UriParts の port
@@ -2087,9 +2300,9 @@ scope ごとに、不変条件と到達確認を影響錐が近いものにま�
   - 対象の不変条件: loginPromptHonored、consentRequired、sessionAtIssuance
   - 対象の到達確認: reachLogin
   - 残した状態変数: accounts、sessions、consents、requests、codes、clock、events、issuances、settings
-  - 除いた状態変数: tokens、cancellations、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies
+  - 除いた状態変数: tokens、cancellations、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies、attackerKnownRequestCookies、attackerKnownAccounts、attackerReceivedPages、attackerCodeReceivedRequests
   - 除いたアクション: なし
-  - 除いた定数: codeLifetime、accessTokenLifetime、requestCookieLimit、issuer、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、successStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、tokenValues、requestCookieChoices、credentialChoices、nonceChoices、clientStateChoices、attackerVerifiers、attackerCredentials、tabIds、initialCookies、requestSecretsOfTabs、startBrowsersOfTabs、loginSecretsOfRenewals、userAccounts
+  - 除いた定数: codeLifetime、accessTokenLifetime、requestCookieLimit、issuer、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、successStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、tokenValues、requestCookieChoices、credentialChoices、nonceChoices、clientStateChoices、attackerVerifiers、attackerCredentials、tabIds、userRequestIds、initialCookies、requestSecretsOfTabs、startBrowsersOfTabs、loginSecretsOfRenewals、userAccounts、attackerAccounts、attackerRequestIds
   - 除いた関数: codeLifetimeAllowed、requestLifetimeAllowed、tokenIdOf、secretDigestOf、schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、registeredClientsAllowed、credentialsMatch、clientAuthenticated、parseServerUri、plainHttpsUri、issuerAllowed、idTokenLifetimeAllowed、nonceClaimOf、idTokenClaimsOf、authenticationFor、selectAccount、registerAccount、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf、endpointsAllowed、errorCodeOf、echoedState、redirectOf、errorPage、pageReasonOf、readDestination、usesTwoMethods、clientIdsDiffer、presentedClientOf、checkTokenRequest、tokenErrorOf、tokenErrorResponse、tokenResponse、providerMetadata、tokenActive、tokenFresh、releasedClaims、checkBearerRequest、userInfo、bearerErrorResponse、accessTokenLifetimeAllowed、loginTargetOf、interactionScreen、failureResponse、availableRequest、authorizationResponse、requestCookieOf、requestCookieLimitAllowed、recordedRequest、requestCookieCounted、requestCookieCapacity、earliestRequestExpiry、dropRequestCookiesAt、retainRequestCookie、retainedRequestCookies、removedRequestCookies、startResponse、loginCookieOf、signInResponse、requestDiscardable、tokenDiscardable、codeDiscardable
   - 除いた選択と束縛: 5 個 (除いたアクションのものを含む)
   - 除いたレコードの項目: AuthRequest の redirectUri、codeChallenge、nonce、clientState、StartParams の nonce、clientState、Code の client、redirectUri、codeChallenge、nonce、scopes、expiresAt、state、Event の presented、replacedExpired、Issuance の browser、presented、code、at、authenticatedAt、UriParts の port
@@ -2097,9 +2310,9 @@ scope ごとに、不変条件と到達確認を影響錐が近いものにま�
   - 対象の不変条件: foreignResponseFixed
   - 対象の到達確認: reachCancelled
   - 残した状態変数: accounts、sessions、consents、requests、codes、clock、cancellations、settings
-  - 除いた状態変数: tokens、events、issuances、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies
+  - 除いた状態変数: tokens、events、issuances、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies、attackerKnownRequestCookies、attackerKnownAccounts、attackerReceivedPages、attackerCodeReceivedRequests
   - 除いたアクション: なし
-  - 除いた定数: codeLifetime、accessTokenLifetime、requestCookieLimit、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、tokenValues、requestCookieChoices、credentialChoices、nonceChoices、attackerVerifiers、attackerCredentials、tabIds、initialCookies、requestSecretsOfTabs、startBrowsersOfTabs、loginSecretsOfRenewals、userAccounts
+  - 除いた定数: codeLifetime、accessTokenLifetime、requestCookieLimit、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、tokenValues、requestCookieChoices、credentialChoices、nonceChoices、attackerVerifiers、attackerCredentials、tabIds、userRequestIds、initialCookies、requestSecretsOfTabs、startBrowsersOfTabs、loginSecretsOfRenewals、userAccounts、attackerAccounts、attackerRequestIds
   - 除いた関数: codeLifetimeAllowed、requestLifetimeAllowed、tokenIdOf、secretDigestOf、schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、registeredClientsAllowed、credentialsMatch、clientAuthenticated、parseServerUri、plainHttpsUri、issuerAllowed、idTokenLifetimeAllowed、nonceClaimOf、idTokenClaimsOf、authTimeOf、authenticationFor、selectAccount、registerAccount、doneOf、authenticatedOf、eventsOf、issuanceOf、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf、endpointsAllowed、readDestination、usesTwoMethods、clientIdsDiffer、presentedClientOf、checkTokenRequest、tokenErrorOf、tokenErrorResponse、tokenResponse、providerMetadata、tokenActive、tokenFresh、releasedClaims、checkBearerRequest、userInfo、bearerErrorResponse、accessTokenLifetimeAllowed、requestCookieOf、requestCookieLimitAllowed、recordedRequest、requestCookieCounted、requestCookieCapacity、earliestRequestExpiry、dropRequestCookiesAt、retainRequestCookie、retainedRequestCookies、removedRequestCookies、startResponse、loginCookieOf、signInResponse、requestDiscardable、tokenDiscardable、codeDiscardable
   - 除いた選択と束縛: 3 個 (除いたアクションのものを含む)
   - 除いたレコードの項目: AuthRequest の codeChallenge、nonce、StartParams の browser、nonce、Code の account、client、redirectUri、codeChallenge、nonce、scopes、authTime、expiresAt、state、UriParts の port
@@ -2110,9 +2323,9 @@ scope ごとに、不変条件と到達確認を影響錐が近いものにま�
   - 対象の不変条件: foreignBrowserDenied
   - 対象の到達確認: なし
   - 残した状態変数: accounts、sessions、consents、requests、codes、clock、events、cancellations、issuances、settings、failedOperations
-  - 除いた状態変数: tokens、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies
+  - 除いた状態変数: tokens、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies、attackerKnownRequestCookies、attackerKnownAccounts、attackerReceivedPages、attackerCodeReceivedRequests
   - 除いたアクション: なし
-  - 除いた定数: codeLifetime、accessTokenLifetime、requestCookieLimit、issuer、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、successStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、tokenValues、requestCookieChoices、credentialChoices、nonceChoices、clientStateChoices、attackerVerifiers、attackerCredentials、tabIds、initialCookies、requestSecretsOfTabs、startBrowsersOfTabs、loginSecretsOfRenewals、userAccounts
+  - 除いた定数: codeLifetime、accessTokenLifetime、requestCookieLimit、issuer、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、successStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、tokenValues、requestCookieChoices、credentialChoices、nonceChoices、clientStateChoices、attackerVerifiers、attackerCredentials、tabIds、userRequestIds、initialCookies、requestSecretsOfTabs、startBrowsersOfTabs、loginSecretsOfRenewals、userAccounts、attackerAccounts、attackerRequestIds
   - 除いた関数: codeLifetimeAllowed、requestLifetimeAllowed、tokenIdOf、secretDigestOf、schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、registeredClientsAllowed、credentialsMatch、clientAuthenticated、parseServerUri、plainHttpsUri、issuerAllowed、idTokenLifetimeAllowed、nonceClaimOf、idTokenClaimsOf、authTimeOf、authenticationFor、selectAccount、registerAccount、cancelRequest、logoutAccount、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf、endpointsAllowed、errorCodeOf、echoedState、redirectOf、errorPage、pageReasonOf、readDestination、usesTwoMethods、clientIdsDiffer、presentedClientOf、checkTokenRequest、tokenErrorOf、tokenErrorResponse、tokenResponse、providerMetadata、tokenActive、tokenFresh、releasedClaims、checkBearerRequest、userInfo、bearerErrorResponse、accessTokenLifetimeAllowed、loginTargetOf、interactionScreen、failureResponse、availableRequest、authorizationResponse、requestCookieOf、requestCookieLimitAllowed、recordedRequest、requestCookieCounted、requestCookieCapacity、earliestRequestExpiry、dropRequestCookiesAt、retainRequestCookie、retainedRequestCookies、removedRequestCookies、startResponse、loginCookieOf、signInResponse、requestDiscardable、tokenDiscardable、codeDiscardable
   - 除いた選択と束縛: 4 個 (除いたアクションのものを含む)
   - 除いたレコードの項目: AuthRequest の redirectUri、codeChallenge、nonce、clientState、StartParams の nonce、clientState、Code の account、client、redirectUri、codeChallenge、nonce、scopes、authTime、expiresAt、state、Event の kind、account、replacedExpired、Cancellation の browser、FailedOperation の browser、Issuance の browser、account、code、authTime、at、sessionAt、authenticatedAt、UriParts の port
@@ -2120,9 +2333,9 @@ scope ごとに、不変条件と到達確認を影響錐が近いものにま�
   - 対象の不変条件: なし
   - 対象の到達確認: reachHintMismatch
   - 残した状態変数: accounts、sessions、consents、requests、codes、clock、settings、failedOperations
-  - 除いた状態変数: tokens、events、cancellations、issuances、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies
+  - 除いた状態変数: tokens、events、cancellations、issuances、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies、attackerKnownRequestCookies、attackerKnownAccounts、attackerReceivedPages、attackerCodeReceivedRequests
   - 除いたアクション: なし
-  - 除いた定数: codeLifetime、accessTokenLifetime、requestCookieLimit、issuer、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、successStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、tokenValues、requestCookieChoices、credentialChoices、nonceChoices、clientStateChoices、attackerVerifiers、attackerCredentials、tabIds、initialCookies、requestSecretsOfTabs、startBrowsersOfTabs、loginSecretsOfRenewals、userAccounts
+  - 除いた定数: codeLifetime、accessTokenLifetime、requestCookieLimit、issuer、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、successStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、tokenValues、requestCookieChoices、credentialChoices、nonceChoices、clientStateChoices、attackerVerifiers、attackerCredentials、tabIds、userRequestIds、initialCookies、requestSecretsOfTabs、startBrowsersOfTabs、loginSecretsOfRenewals、userAccounts、attackerAccounts、attackerRequestIds
   - 除いた関数: codeLifetimeAllowed、requestLifetimeAllowed、tokenIdOf、secretDigestOf、schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、registeredClientsAllowed、credentialsMatch、clientAuthenticated、parseServerUri、plainHttpsUri、issuerAllowed、idTokenLifetimeAllowed、nonceClaimOf、idTokenClaimsOf、authTimeOf、authenticationFor、selectAccount、registerAccount、cancelRequest、logoutAccount、doneOf、authenticatedOf、eventsOf、issuanceOf、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf、endpointsAllowed、errorCodeOf、echoedState、redirectOf、errorPage、pageReasonOf、readDestination、usesTwoMethods、clientIdsDiffer、presentedClientOf、checkTokenRequest、tokenErrorOf、tokenErrorResponse、tokenResponse、providerMetadata、tokenActive、tokenFresh、releasedClaims、checkBearerRequest、userInfo、bearerErrorResponse、accessTokenLifetimeAllowed、loginTargetOf、interactionScreen、failureResponse、availableRequest、authorizationResponse、requestCookieOf、requestCookieLimitAllowed、recordedRequest、requestCookieCounted、requestCookieCapacity、earliestRequestExpiry、dropRequestCookiesAt、retainRequestCookie、retainedRequestCookies、removedRequestCookies、startResponse、loginCookieOf、signInResponse、requestDiscardable、tokenDiscardable、codeDiscardable
   - 除いた選択と束縛: 4 個 (除いたアクションのものを含む)
   - 除いたレコードの項目: AuthRequest の redirectUri、codeChallenge、nonce、clientState、StartParams の browser、nonce、clientState、Code の account、client、redirectUri、codeChallenge、nonce、scopes、authTime、expiresAt、state、FailedOperation の presented、UriParts の port
@@ -2133,9 +2346,9 @@ scope ごとに、不変条件と到達確認を影響錐が近いものにま�
   - 対象の不変条件: exchangeBound、singleExchange
   - 対象の到達確認: reachExchange、reachCodeExpired
   - 残した状態変数: sessions、consents、requests、codes、tokens、clock、grants、settings
-  - 除いた状態変数: accounts、events、cancellations、issuances、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies
+  - 除いた状態変数: accounts、events、cancellations、issuances、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies、attackerKnownRequestCookies、attackerKnownAccounts、attackerReceivedPages、attackerCodeReceivedRequests
   - 除いたアクション: なし
-  - 除いた定数: accessTokenLifetime、requestLifetime、requestCookieLimit、issuer、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、successStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、accountIds、browserSecrets、presentedChoices、requestCookieChoices、nonceChoices、clientStateChoices、attackerVerifiers、attackerCredentials、tabIds、initialCookies、requestSecretsOfTabs、startBrowsersOfTabs、loginSecretsOfRenewals、userAccounts
+  - 除いた定数: accessTokenLifetime、requestLifetime、requestCookieLimit、issuer、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、successStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、accountIds、browserSecrets、presentedChoices、requestCookieChoices、nonceChoices、clientStateChoices、attackerVerifiers、attackerCredentials、tabIds、userRequestIds、initialCookies、requestSecretsOfTabs、startBrowsersOfTabs、loginSecretsOfRenewals、userAccounts、attackerAccounts、attackerRequestIds
   - 除いた関数: codeLifetimeAllowed、requestLifetimeAllowed、requestExpiryAt、browserIdOf、schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、registeredClientsAllowed、parseServerUri、plainHttpsUri、issuerAllowed、idTokenLifetimeAllowed、nonceClaimOf、idTokenClaimsOf、hintMismatch、authTimeOf、originMatches、requestFresh、acceptOperation、settle、authenticationFor、selectAccount、loginAccount、giveConsent、registerAccount、cancelRequest、completeRequest、logoutAccount、renewable、renewSessions、doneOf、authenticatedOf、eventsOf、issuanceOf、endpointsAllowed、errorCodeOf、echoedState、redirectOf、errorPage、pageReasonOf、readDestination、usesTwoMethods、clientIdsDiffer、presentedClientOf、checkTokenRequest、tokenErrorOf、tokenErrorResponse、tokenResponse、providerMetadata、tokenActive、tokenFresh、releasedClaims、checkBearerRequest、userInfo、bearerErrorResponse、accessTokenLifetimeAllowed、loginTargetOf、interactionScreen、failureResponse、availableRequest、authorizationResponse、requestCookieOf、requestCookieLimitAllowed、recordedRequest、requestCookieCounted、requestCookieCapacity、earliestRequestExpiry、dropRequestCookiesAt、retainRequestCookie、retainedRequestCookies、removedRequestCookies、startResponse、loginCookieOf、signInResponse、requestDiscardable、tokenDiscardable、codeDiscardable
   - 除いた選択と束縛: 4 個 (除いたアクションのものを含む)
   - 除いたレコードの項目: AuthRequest の binding、nonce、clientState、expiresAt、state、StartParams の browser、nonce、clientState、Code の account、nonce、scopes、authTime、Token の code、account、client、scopes、expiresAt、idToken、state、Context の accounts、UriParts の port
@@ -2146,9 +2359,9 @@ scope ごとに、不変条件と到達確認を影響錐が近いものにま�
   - 対象の不変条件: singleExchange、discardedCodeHasNoUsableToken
   - 対象の到達確認: reachExchange、reachPkceExchange
   - 残した状態変数: sessions、consents、requests、codes、tokens、clock、grants、settings
-  - 除いた状態変数: accounts、events、cancellations、issuances、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies
+  - 除いた状態変数: accounts、events、cancellations、issuances、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies、attackerKnownRequestCookies、attackerKnownAccounts、attackerReceivedPages、attackerCodeReceivedRequests
   - 除いたアクション: presentForeignCodeAction
-  - 除いた定数: requestLifetime、requestCookieLimit、issuer、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、successStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、accountIds、browserSecrets、presentedChoices、requestCookieChoices、nonceChoices、clientStateChoices、attackerVerifiers、attackerCredentials、tabIds、initialCookies、requestSecretsOfTabs、startBrowsersOfTabs、loginSecretsOfRenewals、userAccounts
+  - 除いた定数: requestLifetime、requestCookieLimit、issuer、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、successStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、accountIds、browserSecrets、presentedChoices、requestCookieChoices、nonceChoices、clientStateChoices、attackerVerifiers、attackerCredentials、tabIds、userRequestIds、initialCookies、requestSecretsOfTabs、startBrowsersOfTabs、loginSecretsOfRenewals、userAccounts、attackerAccounts、attackerRequestIds
   - 除いた関数: codeLifetimeAllowed、requestLifetimeAllowed、requestExpiryAt、browserIdOf、schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、registeredClientsAllowed、parseServerUri、plainHttpsUri、issuerAllowed、idTokenLifetimeAllowed、nonceClaimOf、idTokenClaimsOf、hintMismatch、authTimeOf、originMatches、requestFresh、acceptOperation、settle、authenticationFor、selectAccount、loginAccount、giveConsent、registerAccount、cancelRequest、completeRequest、logoutAccount、renewable、renewSessions、doneOf、authenticatedOf、eventsOf、issuanceOf、endpointsAllowed、errorCodeOf、echoedState、redirectOf、errorPage、pageReasonOf、readDestination、usesTwoMethods、clientIdsDiffer、presentedClientOf、checkTokenRequest、tokenErrorOf、tokenErrorResponse、tokenResponse、providerMetadata、tokenActive、releasedClaims、checkBearerRequest、userInfo、bearerErrorResponse、accessTokenLifetimeAllowed、loginTargetOf、interactionScreen、failureResponse、availableRequest、authorizationResponse、requestCookieOf、requestCookieLimitAllowed、recordedRequest、requestCookieCounted、requestCookieCapacity、earliestRequestExpiry、dropRequestCookiesAt、retainRequestCookie、retainedRequestCookies、removedRequestCookies、startResponse、loginCookieOf、signInResponse、requestDiscardable
   - 除いた選択と束縛: 8 個 (除いたアクションのものを含む)
   - 除いたレコードの項目: AuthRequest の binding、nonce、clientState、expiresAt、state、StartParams の browser、nonce、clientState、Code の account、nonce、scopes、authTime、Token の account、client、scopes、idToken、Context の accounts、UriParts の port
@@ -2156,9 +2369,9 @@ scope ごとに、不変条件と到達確認を影響錐が近いものにま�
   - 対象の不変条件: replayRevokesTokens、revokedOnlyByAuthenticated、revokedOnlyByIssuedClient
   - 対象の到達確認: reachReplayRevoked、reachForeignReplayKept
   - 残した状態変数: sessions、consents、requests、codes、tokens、clock、replayed、settings
-  - 除いた状態変数: accounts、events、cancellations、issuances、grants、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies
+  - 除いた状態変数: accounts、events、cancellations、issuances、grants、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies、attackerKnownRequestCookies、attackerKnownAccounts、attackerReceivedPages、attackerCodeReceivedRequests
   - 除いたアクション: なし
-  - 除いた定数: accessTokenLifetime、requestLifetime、requestCookieLimit、issuer、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、successStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、accountIds、browserSecrets、presentedChoices、requestCookieChoices、nonceChoices、clientStateChoices、attackerVerifiers、attackerCredentials、tabIds、initialCookies、requestSecretsOfTabs、startBrowsersOfTabs、loginSecretsOfRenewals、userAccounts
+  - 除いた定数: accessTokenLifetime、requestLifetime、requestCookieLimit、issuer、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、successStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、accountIds、browserSecrets、presentedChoices、requestCookieChoices、nonceChoices、clientStateChoices、attackerVerifiers、attackerCredentials、tabIds、userRequestIds、initialCookies、requestSecretsOfTabs、startBrowsersOfTabs、loginSecretsOfRenewals、userAccounts、attackerAccounts、attackerRequestIds
   - 除いた関数: codeLifetimeAllowed、requestLifetimeAllowed、requestExpiryAt、browserIdOf、schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、registeredClientsAllowed、parseServerUri、plainHttpsUri、issuerAllowed、idTokenLifetimeAllowed、nonceClaimOf、idTokenClaimsOf、hintMismatch、authTimeOf、originMatches、requestFresh、acceptOperation、settle、authenticationFor、selectAccount、loginAccount、giveConsent、registerAccount、cancelRequest、completeRequest、logoutAccount、renewable、renewSessions、doneOf、authenticatedOf、eventsOf、issuanceOf、grantOf、endpointsAllowed、errorCodeOf、echoedState、redirectOf、errorPage、pageReasonOf、readDestination、usesTwoMethods、clientIdsDiffer、presentedClientOf、checkTokenRequest、tokenErrorOf、tokenErrorResponse、tokenResponse、providerMetadata、tokenActive、tokenFresh、releasedClaims、checkBearerRequest、userInfo、bearerErrorResponse、accessTokenLifetimeAllowed、loginTargetOf、interactionScreen、failureResponse、availableRequest、authorizationResponse、requestCookieOf、requestCookieLimitAllowed、recordedRequest、requestCookieCounted、requestCookieCapacity、earliestRequestExpiry、dropRequestCookiesAt、retainRequestCookie、retainedRequestCookies、removedRequestCookies、startResponse、loginCookieOf、signInResponse、requestDiscardable、tokenDiscardable、codeDiscardable
   - 除いた選択と束縛: 4 個 (除いたアクションのものを含む)
   - 除いたレコードの項目: AuthRequest の binding、nonce、clientState、expiresAt、state、StartParams の browser、nonce、clientState、Code の account、nonce、scopes、authTime、Token の account、scopes、expiresAt、idToken、Context の accounts、UriParts の port
@@ -2169,9 +2382,9 @@ scope ごとに、不変条件と到達確認を影響錐が近いものにま�
   - 対象の不変条件: consentRequired、hintHonored、maxAgeHonored、sessionAtIssuance
   - 対象の到達確認: なし
   - 残した状態変数: sessions、consents、requests、codes、clock、events、issuances、settings
-  - 除いた状態変数: accounts、tokens、cancellations、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies
+  - 除いた状態変数: accounts、tokens、cancellations、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies、attackerKnownRequestCookies、attackerKnownAccounts、attackerReceivedPages、attackerCodeReceivedRequests
   - 除いたアクション: なし
-  - 除いた定数: codeLifetime、accessTokenLifetime、requestLifetime、requestCookieLimit、issuer、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、successStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、accountIds、tokenValues、browserSecrets、presentedChoices、requestCookieChoices、maxTime、credentialChoices、nonceChoices、clientStateChoices、attackerVerifiers、attackerCredentials、tabIds、initialCookies、requestSecretsOfTabs、startBrowsersOfTabs、loginSecretsOfRenewals、userAccounts
+  - 除いた定数: codeLifetime、accessTokenLifetime、requestLifetime、requestCookieLimit、issuer、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、successStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、accountIds、tokenValues、browserSecrets、presentedChoices、requestCookieChoices、maxTime、credentialChoices、nonceChoices、clientStateChoices、attackerVerifiers、attackerCredentials、tabIds、userRequestIds、initialCookies、requestSecretsOfTabs、startBrowsersOfTabs、loginSecretsOfRenewals、userAccounts、attackerAccounts、attackerRequestIds
   - 除いた関数: codeLifetimeAllowed、requestLifetimeAllowed、requestExpiryAt、tokenIdOf、browserIdOf、secretDigestOf、schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、registeredClientsAllowed、credentialsMatch、clientAuthenticated、parseServerUri、plainHttpsUri、issuerAllowed、idTokenLifetimeAllowed、nonceClaimOf、idTokenClaimsOf、hintMismatch、originMatches、requestFresh、acceptOperation、settle、authenticationFor、selectAccount、loginAccount、giveConsent、registerAccount、cancelRequest、completeRequest、logoutAccount、renewable、renewSessions、doneOf、authenticatedOf、eventsOf、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf、endpointsAllowed、errorCodeOf、echoedState、redirectOf、errorPage、pageReasonOf、readDestination、usesTwoMethods、clientIdsDiffer、presentedClientOf、checkTokenRequest、tokenErrorOf、tokenErrorResponse、tokenResponse、providerMetadata、tokenActive、tokenFresh、releasedClaims、checkBearerRequest、userInfo、bearerErrorResponse、accessTokenLifetimeAllowed、loginTargetOf、interactionScreen、failureResponse、availableRequest、authorizationResponse、requestCookieOf、requestCookieLimitAllowed、recordedRequest、requestCookieCounted、requestCookieCapacity、earliestRequestExpiry、dropRequestCookiesAt、retainRequestCookie、retainedRequestCookies、removedRequestCookies、startResponse、loginCookieOf、signInResponse、requestDiscardable、tokenDiscardable、codeDiscardable
   - 除いた選択と束縛: 4 個 (除いたアクションのものを含む)
   - 除いたレコードの項目: AuthRequest の redirectUri、codeChallenge、nonce、clientState、expiresAt、state、StartParams の nonce、clientState、Code の client、redirectUri、codeChallenge、nonce、scopes、expiresAt、state、Context の accounts、Event の presented、replacedExpired、Issuance の browser、presented、code、authenticatedAt、UriParts の port
@@ -2179,9 +2392,9 @@ scope ごとに、不変条件と到達確認を影響錐が近いものにま�
   - 対象の不変条件: conflictRejected、invalidDestinationNotRedirected、nonePendingNever
   - 対象の到達確認: reachNoRedirect、reachConflictRejected
   - 残した状態変数: sessions、consents、requests、codes、clock、settings
-  - 除いた状態変数: accounts、tokens、events、cancellations、issuances、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies
+  - 除いた状態変数: accounts、tokens、events、cancellations、issuances、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies、attackerKnownRequestCookies、attackerKnownAccounts、attackerReceivedPages、attackerCodeReceivedRequests
   - 除いたアクション: なし
-  - 除いた定数: codeLifetime、accessTokenLifetime、requestLifetime、requestCookieLimit、issuer、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、successStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、accountIds、tokenValues、browserSecrets、presentedChoices、requestCookieChoices、maxTime、credentialChoices、nonceChoices、clientStateChoices、attackerVerifiers、attackerCredentials、tabIds、initialCookies、requestSecretsOfTabs、startBrowsersOfTabs、loginSecretsOfRenewals、userAccounts
+  - 除いた定数: codeLifetime、accessTokenLifetime、requestLifetime、requestCookieLimit、issuer、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、successStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、accountIds、tokenValues、browserSecrets、presentedChoices、requestCookieChoices、maxTime、credentialChoices、nonceChoices、clientStateChoices、attackerVerifiers、attackerCredentials、tabIds、userRequestIds、initialCookies、requestSecretsOfTabs、startBrowsersOfTabs、loginSecretsOfRenewals、userAccounts、attackerAccounts、attackerRequestIds
   - 除いた関数: codeLifetimeAllowed、requestLifetimeAllowed、requestExpiryAt、tokenIdOf、browserIdOf、secretDigestOf、schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、registeredClientsAllowed、credentialsMatch、clientAuthenticated、parseServerUri、plainHttpsUri、issuerAllowed、idTokenLifetimeAllowed、nonceClaimOf、idTokenClaimsOf、hintMismatch、authTimeOf、originMatches、requestFresh、acceptOperation、settle、authenticationFor、selectAccount、loginAccount、giveConsent、registerAccount、cancelRequest、completeRequest、logoutAccount、renewable、renewSessions、doneOf、authenticatedOf、eventsOf、issuanceOf、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf、endpointsAllowed、errorCodeOf、echoedState、redirectOf、errorPage、pageReasonOf、readDestination、usesTwoMethods、clientIdsDiffer、presentedClientOf、checkTokenRequest、tokenErrorOf、tokenErrorResponse、tokenResponse、providerMetadata、tokenActive、tokenFresh、releasedClaims、checkBearerRequest、userInfo、bearerErrorResponse、accessTokenLifetimeAllowed、loginTargetOf、interactionScreen、failureResponse、availableRequest、authorizationResponse、requestCookieOf、requestCookieLimitAllowed、recordedRequest、requestCookieCounted、requestCookieCapacity、earliestRequestExpiry、dropRequestCookiesAt、retainRequestCookie、retainedRequestCookies、removedRequestCookies、startResponse、loginCookieOf、signInResponse、requestDiscardable、tokenDiscardable、codeDiscardable
   - 除いた選択と束縛: 4 個 (除いたアクションのものを含む)
   - 除いたレコードの項目: AuthRequest の binding、codeChallenge、nonce、clientState、expiresAt、StartParams の browser、nonce、clientState、Code の account、client、redirectUri、codeChallenge、nonce、scopes、authTime、expiresAt、state、Context の accounts
@@ -2192,9 +2405,9 @@ scope ごとに、不変条件と到達確認を影響錐が近いものにま�
   - 対象の不変条件: redirectUriAllowed、webSecureScheme、portVariesOnlyForNativeLoopback、invalidDestinationNotRedirected
   - 対象の到達確認: reachCustomScheme
   - 残した状態変数: sessions、consents、requests、codes、clock、settings
-  - 除いた状態変数: accounts、tokens、events、cancellations、issuances、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies
+  - 除いた状態変数: accounts、tokens、events、cancellations、issuances、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies、attackerKnownRequestCookies、attackerKnownAccounts、attackerReceivedPages、attackerCodeReceivedRequests
   - 除いたアクション: なし
-  - 除いた定数: codeLifetime、accessTokenLifetime、requestLifetime、requestCookieLimit、issuer、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、successStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、accountIds、tokenValues、browserSecrets、presentedChoices、requestCookieChoices、maxTime、credentialChoices、nonceChoices、clientStateChoices、attackerVerifiers、attackerCredentials、tabIds、initialCookies、requestSecretsOfTabs、startBrowsersOfTabs、loginSecretsOfRenewals、userAccounts
+  - 除いた定数: codeLifetime、accessTokenLifetime、requestLifetime、requestCookieLimit、issuer、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、successStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、accountIds、tokenValues、browserSecrets、presentedChoices、requestCookieChoices、maxTime、credentialChoices、nonceChoices、clientStateChoices、attackerVerifiers、attackerCredentials、tabIds、userRequestIds、initialCookies、requestSecretsOfTabs、startBrowsersOfTabs、loginSecretsOfRenewals、userAccounts、attackerAccounts、attackerRequestIds
   - 除いた関数: codeLifetimeAllowed、requestLifetimeAllowed、requestExpiryAt、tokenIdOf、browserIdOf、secretDigestOf、schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、registeredClientsAllowed、credentialsMatch、clientAuthenticated、parseServerUri、plainHttpsUri、issuerAllowed、idTokenLifetimeAllowed、nonceClaimOf、idTokenClaimsOf、hintMismatch、authTimeOf、originMatches、requestFresh、acceptOperation、settle、authenticationFor、selectAccount、loginAccount、giveConsent、registerAccount、cancelRequest、completeRequest、logoutAccount、renewable、renewSessions、doneOf、authenticatedOf、eventsOf、issuanceOf、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf、endpointsAllowed、errorCodeOf、echoedState、redirectOf、errorPage、pageReasonOf、readDestination、usesTwoMethods、clientIdsDiffer、presentedClientOf、checkTokenRequest、tokenErrorOf、tokenErrorResponse、tokenResponse、providerMetadata、tokenActive、tokenFresh、releasedClaims、checkBearerRequest、userInfo、bearerErrorResponse、accessTokenLifetimeAllowed、loginTargetOf、interactionScreen、failureResponse、availableRequest、authorizationResponse、requestCookieOf、requestCookieLimitAllowed、recordedRequest、requestCookieCounted、requestCookieCapacity、earliestRequestExpiry、dropRequestCookiesAt、retainRequestCookie、retainedRequestCookies、removedRequestCookies、startResponse、loginCookieOf、signInResponse、requestDiscardable、tokenDiscardable、codeDiscardable
   - 除いた選択と束縛: 4 個 (除いたアクションのものを含む)
   - 除いたレコードの項目: AuthRequest の binding、codeChallenge、nonce、clientState、expiresAt、StartParams の browser、nonce、clientState、Code の account、codeChallenge、nonce、scopes、authTime、expiresAt、state、Context の accounts
@@ -2205,9 +2418,9 @@ scope ごとに、不変条件と到達確認を影響錐が近いものにま�
   - 対象の不変条件: exchangeBound、singleExchange、redirectUriAllowed
   - 対象の到達確認: reachLoopbackPortExchange
   - 残した状態変数: sessions、consents、requests、codes、tokens、clock、grants、settings
-  - 除いた状態変数: accounts、events、cancellations、issuances、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies
+  - 除いた状態変数: accounts、events、cancellations、issuances、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies、attackerKnownRequestCookies、attackerKnownAccounts、attackerReceivedPages、attackerCodeReceivedRequests
   - 除いたアクション: なし
-  - 除いた定数: accessTokenLifetime、requestLifetime、requestCookieLimit、issuer、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、successStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、accountIds、browserSecrets、presentedChoices、requestCookieChoices、maxTime、nonceChoices、clientStateChoices、attackerVerifiers、attackerCredentials、tabIds、initialCookies、requestSecretsOfTabs、startBrowsersOfTabs、loginSecretsOfRenewals、userAccounts
+  - 除いた定数: accessTokenLifetime、requestLifetime、requestCookieLimit、issuer、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、successStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、accountIds、browserSecrets、presentedChoices、requestCookieChoices、maxTime、nonceChoices、clientStateChoices、attackerVerifiers、attackerCredentials、tabIds、userRequestIds、initialCookies、requestSecretsOfTabs、startBrowsersOfTabs、loginSecretsOfRenewals、userAccounts、attackerAccounts、attackerRequestIds
   - 除いた関数: codeLifetimeAllowed、requestLifetimeAllowed、requestExpiryAt、browserIdOf、schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、registeredClientsAllowed、parseServerUri、plainHttpsUri、issuerAllowed、idTokenLifetimeAllowed、nonceClaimOf、idTokenClaimsOf、hintMismatch、authTimeOf、originMatches、requestFresh、acceptOperation、settle、authenticationFor、selectAccount、loginAccount、giveConsent、registerAccount、cancelRequest、completeRequest、logoutAccount、renewable、renewSessions、doneOf、authenticatedOf、eventsOf、issuanceOf、endpointsAllowed、errorCodeOf、echoedState、redirectOf、errorPage、pageReasonOf、readDestination、usesTwoMethods、clientIdsDiffer、presentedClientOf、checkTokenRequest、tokenErrorOf、tokenErrorResponse、tokenResponse、providerMetadata、tokenActive、tokenFresh、releasedClaims、checkBearerRequest、userInfo、bearerErrorResponse、accessTokenLifetimeAllowed、loginTargetOf、interactionScreen、failureResponse、availableRequest、authorizationResponse、requestCookieOf、requestCookieLimitAllowed、recordedRequest、requestCookieCounted、requestCookieCapacity、earliestRequestExpiry、dropRequestCookiesAt、retainRequestCookie、retainedRequestCookies、removedRequestCookies、startResponse、loginCookieOf、signInResponse、requestDiscardable、tokenDiscardable、codeDiscardable
   - 除いた選択と束縛: 4 個 (除いたアクションのものを含む)
   - 除いたレコードの項目: AuthRequest の binding、nonce、clientState、expiresAt、state、StartParams の browser、nonce、clientState、Code の account、nonce、scopes、authTime、Token の code、account、client、scopes、expiresAt、idToken、state、Context の accounts、Grant の credentials
@@ -2218,9 +2431,9 @@ scope ごとに、不変条件と到達確認を影響錐が近いものにま�
   - 対象の不変条件: grantAuthenticated、exchangeBound、singleExchange
   - 対象の到達確認: reachPublicExchange、reachBasicExchange、reachPostExchange
   - 残した状態変数: sessions、consents、requests、codes、tokens、clock、grants、settings
-  - 除いた状態変数: accounts、events、cancellations、issuances、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies
+  - 除いた状態変数: accounts、events、cancellations、issuances、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies、attackerKnownRequestCookies、attackerKnownAccounts、attackerReceivedPages、attackerCodeReceivedRequests
   - 除いたアクション: presentForeignCodeAction
-  - 除いた定数: accessTokenLifetime、requestLifetime、requestCookieLimit、issuer、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、successStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、accountIds、browserSecrets、presentedChoices、requestCookieChoices、maxTime、nonceChoices、clientStateChoices、attackerVerifiers、attackerCredentials、tabIds、initialCookies、requestSecretsOfTabs、startBrowsersOfTabs、loginSecretsOfRenewals、userAccounts
+  - 除いた定数: accessTokenLifetime、requestLifetime、requestCookieLimit、issuer、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、successStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、accountIds、browserSecrets、presentedChoices、requestCookieChoices、maxTime、nonceChoices、clientStateChoices、attackerVerifiers、attackerCredentials、tabIds、userRequestIds、initialCookies、requestSecretsOfTabs、startBrowsersOfTabs、loginSecretsOfRenewals、userAccounts、attackerAccounts、attackerRequestIds
   - 除いた関数: codeLifetimeAllowed、requestLifetimeAllowed、requestExpiryAt、browserIdOf、schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、registeredClientsAllowed、parseServerUri、plainHttpsUri、issuerAllowed、idTokenLifetimeAllowed、nonceClaimOf、idTokenClaimsOf、hintMismatch、authTimeOf、originMatches、requestFresh、acceptOperation、settle、authenticationFor、selectAccount、loginAccount、giveConsent、registerAccount、cancelRequest、completeRequest、logoutAccount、renewable、renewSessions、doneOf、authenticatedOf、eventsOf、issuanceOf、endpointsAllowed、errorCodeOf、echoedState、redirectOf、errorPage、pageReasonOf、readDestination、usesTwoMethods、clientIdsDiffer、presentedClientOf、checkTokenRequest、tokenErrorOf、tokenErrorResponse、tokenResponse、providerMetadata、tokenActive、tokenFresh、releasedClaims、checkBearerRequest、userInfo、bearerErrorResponse、accessTokenLifetimeAllowed、loginTargetOf、interactionScreen、failureResponse、availableRequest、authorizationResponse、requestCookieOf、requestCookieLimitAllowed、recordedRequest、requestCookieCounted、requestCookieCapacity、earliestRequestExpiry、dropRequestCookiesAt、retainRequestCookie、retainedRequestCookies、removedRequestCookies、startResponse、loginCookieOf、signInResponse、requestDiscardable、tokenDiscardable、codeDiscardable
   - 除いた選択と束縛: 8 個 (除いたアクションのものを含む)
   - 除いたレコードの項目: AuthRequest の binding、nonce、clientState、expiresAt、state、StartParams の browser、nonce、clientState、Code の account、nonce、scopes、authTime、Token の code、account、client、scopes、expiresAt、idToken、state、Context の accounts、UriParts の port
@@ -2228,9 +2441,9 @@ scope ごとに、不変条件と到達確認を影響錐が近いものにま�
   - 対象の不変条件: revokedOnlyByAuthenticated、revokedOnlyByIssuedClient、replayRevokesTokens
   - 対象の到達確認: reachReplayRevoked、reachForeignReplayKept
   - 残した状態変数: sessions、consents、requests、codes、tokens、clock、replayed、settings
-  - 除いた状態変数: accounts、events、cancellations、issuances、grants、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies
+  - 除いた状態変数: accounts、events、cancellations、issuances、grants、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies、attackerKnownRequestCookies、attackerKnownAccounts、attackerReceivedPages、attackerCodeReceivedRequests
   - 除いたアクション: なし
-  - 除いた定数: accessTokenLifetime、requestLifetime、requestCookieLimit、issuer、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、successStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、accountIds、browserSecrets、presentedChoices、requestCookieChoices、maxTime、nonceChoices、clientStateChoices、attackerVerifiers、attackerCredentials、tabIds、initialCookies、requestSecretsOfTabs、startBrowsersOfTabs、loginSecretsOfRenewals、userAccounts
+  - 除いた定数: accessTokenLifetime、requestLifetime、requestCookieLimit、issuer、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、successStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、accountIds、browserSecrets、presentedChoices、requestCookieChoices、maxTime、nonceChoices、clientStateChoices、attackerVerifiers、attackerCredentials、tabIds、userRequestIds、initialCookies、requestSecretsOfTabs、startBrowsersOfTabs、loginSecretsOfRenewals、userAccounts、attackerAccounts、attackerRequestIds
   - 除いた関数: codeLifetimeAllowed、requestLifetimeAllowed、requestExpiryAt、browserIdOf、schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、registeredClientsAllowed、parseServerUri、plainHttpsUri、issuerAllowed、idTokenLifetimeAllowed、nonceClaimOf、idTokenClaimsOf、hintMismatch、authTimeOf、originMatches、requestFresh、acceptOperation、settle、authenticationFor、selectAccount、loginAccount、giveConsent、registerAccount、cancelRequest、completeRequest、logoutAccount、renewable、renewSessions、doneOf、authenticatedOf、eventsOf、issuanceOf、grantOf、endpointsAllowed、errorCodeOf、echoedState、redirectOf、errorPage、pageReasonOf、readDestination、usesTwoMethods、clientIdsDiffer、presentedClientOf、checkTokenRequest、tokenErrorOf、tokenErrorResponse、tokenResponse、providerMetadata、tokenActive、tokenFresh、releasedClaims、checkBearerRequest、userInfo、bearerErrorResponse、accessTokenLifetimeAllowed、loginTargetOf、interactionScreen、failureResponse、availableRequest、authorizationResponse、requestCookieOf、requestCookieLimitAllowed、recordedRequest、requestCookieCounted、requestCookieCapacity、earliestRequestExpiry、dropRequestCookiesAt、retainRequestCookie、retainedRequestCookies、removedRequestCookies、startResponse、loginCookieOf、signInResponse、requestDiscardable、tokenDiscardable、codeDiscardable
   - 除いた選択と束縛: 4 個 (除いたアクションのものを含む)
   - 除いたレコードの項目: AuthRequest の binding、nonce、clientState、expiresAt、state、StartParams の browser、nonce、clientState、Code の account、nonce、scopes、authTime、Token の account、scopes、expiresAt、idToken、Context の accounts、UriParts の port
@@ -2241,9 +2454,9 @@ scope ごとに、不変条件と到達確認を影響錐が近いものにま�
   - 対象の不変条件: pkceEnforced、exchangeBound
   - 対象の到達確認: reachExchangeWithoutPkce、reachPkceMissing、reachPublicExchange
   - 残した状態変数: sessions、consents、requests、codes、tokens、clock、grants、settings
-  - 除いた状態変数: accounts、events、cancellations、issuances、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies
+  - 除いた状態変数: accounts、events、cancellations、issuances、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies、attackerKnownRequestCookies、attackerKnownAccounts、attackerReceivedPages、attackerCodeReceivedRequests
   - 除いたアクション: なし
-  - 除いた定数: accessTokenLifetime、requestLifetime、requestCookieLimit、issuer、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、successStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、accountIds、browserSecrets、presentedChoices、requestCookieChoices、maxTime、nonceChoices、clientStateChoices、attackerVerifiers、attackerCredentials、tabIds、initialCookies、requestSecretsOfTabs、startBrowsersOfTabs、loginSecretsOfRenewals、userAccounts
+  - 除いた定数: accessTokenLifetime、requestLifetime、requestCookieLimit、issuer、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、successStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、accountIds、browserSecrets、presentedChoices、requestCookieChoices、maxTime、nonceChoices、clientStateChoices、attackerVerifiers、attackerCredentials、tabIds、userRequestIds、initialCookies、requestSecretsOfTabs、startBrowsersOfTabs、loginSecretsOfRenewals、userAccounts、attackerAccounts、attackerRequestIds
   - 除いた関数: codeLifetimeAllowed、requestLifetimeAllowed、requestExpiryAt、browserIdOf、schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、registeredClientsAllowed、parseServerUri、plainHttpsUri、issuerAllowed、idTokenLifetimeAllowed、nonceClaimOf、idTokenClaimsOf、hintMismatch、authTimeOf、originMatches、requestFresh、acceptOperation、settle、authenticationFor、selectAccount、loginAccount、giveConsent、registerAccount、cancelRequest、completeRequest、logoutAccount、renewable、renewSessions、doneOf、authenticatedOf、eventsOf、issuanceOf、endpointsAllowed、errorCodeOf、echoedState、redirectOf、errorPage、pageReasonOf、readDestination、usesTwoMethods、clientIdsDiffer、presentedClientOf、checkTokenRequest、tokenErrorOf、tokenErrorResponse、tokenResponse、providerMetadata、tokenActive、tokenFresh、releasedClaims、checkBearerRequest、userInfo、bearerErrorResponse、accessTokenLifetimeAllowed、loginTargetOf、interactionScreen、failureResponse、availableRequest、authorizationResponse、requestCookieOf、requestCookieLimitAllowed、recordedRequest、requestCookieCounted、requestCookieCapacity、earliestRequestExpiry、dropRequestCookiesAt、retainRequestCookie、retainedRequestCookies、removedRequestCookies、startResponse、loginCookieOf、signInResponse、requestDiscardable、tokenDiscardable、codeDiscardable
   - 除いた選択と束縛: 4 個 (除いたアクションのものを含む)
   - 除いたレコードの項目: AuthRequest の binding、nonce、clientState、expiresAt、StartParams の browser、nonce、clientState、Code の account、nonce、scopes、authTime、Token の code、account、client、scopes、expiresAt、idToken、state、Context の accounts、Grant の token、UriParts の port
@@ -2254,9 +2467,9 @@ scope ごとに、不変条件と到達確認を影響錐が近いものにま�
   - 対象の不変条件: idTokenBound、singleExchange
   - 対象の到達確認: reachIdTokenNonce
   - 残した状態変数: sessions、consents、requests、codes、tokens、clock、issuances、grants、settings
-  - 除いた状態変数: accounts、events、cancellations、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies
+  - 除いた状態変数: accounts、events、cancellations、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies、attackerKnownRequestCookies、attackerKnownAccounts、attackerReceivedPages、attackerCodeReceivedRequests
   - 除いたアクション: なし
-  - 除いた定数: accessTokenLifetime、requestLifetime、requestCookieLimit、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、successStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、accountIds、browserSecrets、presentedChoices、requestCookieChoices、clientStateChoices、attackerVerifiers、attackerCredentials、tabIds、initialCookies、requestSecretsOfTabs、startBrowsersOfTabs、loginSecretsOfRenewals、userAccounts
+  - 除いた定数: accessTokenLifetime、requestLifetime、requestCookieLimit、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、successStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、accountIds、browserSecrets、presentedChoices、requestCookieChoices、clientStateChoices、attackerVerifiers、attackerCredentials、tabIds、userRequestIds、initialCookies、requestSecretsOfTabs、startBrowsersOfTabs、loginSecretsOfRenewals、userAccounts、attackerAccounts、attackerRequestIds
   - 除いた関数: codeLifetimeAllowed、requestLifetimeAllowed、requestExpiryAt、browserIdOf、schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、registeredClientsAllowed、parseServerUri、plainHttpsUri、issuerAllowed、idTokenLifetimeAllowed、hintMismatch、originMatches、requestFresh、acceptOperation、settle、authenticationFor、selectAccount、loginAccount、giveConsent、registerAccount、cancelRequest、completeRequest、logoutAccount、renewable、renewSessions、doneOf、authenticatedOf、eventsOf、endpointsAllowed、errorCodeOf、echoedState、redirectOf、errorPage、pageReasonOf、readDestination、usesTwoMethods、clientIdsDiffer、presentedClientOf、checkTokenRequest、tokenErrorOf、tokenErrorResponse、tokenResponse、providerMetadata、tokenActive、tokenFresh、releasedClaims、checkBearerRequest、userInfo、bearerErrorResponse、accessTokenLifetimeAllowed、loginTargetOf、interactionScreen、failureResponse、availableRequest、authorizationResponse、requestCookieOf、requestCookieLimitAllowed、recordedRequest、requestCookieCounted、requestCookieCapacity、earliestRequestExpiry、dropRequestCookiesAt、retainRequestCookie、retainedRequestCookies、removedRequestCookies、startResponse、loginCookieOf、signInResponse、requestDiscardable、tokenDiscardable、codeDiscardable
   - 除いた選択と束縛: 3 個 (除いたアクションのものを含む)
   - 除いたレコードの項目: AuthRequest の clientState、expiresAt、state、StartParams の clientState、Code の scopes、Token の code、account、client、scopes、expiresAt、state、Context の accounts、Issuance の browser、presented、at、sessionAt、authenticatedAt、Grant の credentials、redirectUri、verifier、UriParts の port
@@ -2267,9 +2480,9 @@ scope ごとに、不変条件と到達確認を影響錐が近いものにま�
   - 対象の不変条件: unsupportedParametersRejected、pkceEnforced、invalidDestinationNotRedirected
   - 対象の到達確認: reachPlainRejected、reachNonOidcRejected
   - 残した状態変数: sessions、consents、requests、codes、clock、settings、submissions
-  - 除いた状態変数: accounts、tokens、events、cancellations、issuances、grants、replayed、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies
+  - 除いた状態変数: accounts、tokens、events、cancellations、issuances、grants、replayed、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies、attackerKnownRequestCookies、attackerKnownAccounts、attackerReceivedPages、attackerCodeReceivedRequests
   - 除いたアクション: なし
-  - 除いた定数: codeLifetime、accessTokenLifetime、requestLifetime、requestCookieLimit、issuer、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、successStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、accountIds、tokenValues、browserSecrets、presentedChoices、requestCookieChoices、maxTime、credentialChoices、nonceChoices、clientStateChoices、attackerVerifiers、attackerCredentials、tabIds、initialCookies、requestSecretsOfTabs、startBrowsersOfTabs、loginSecretsOfRenewals、userAccounts
+  - 除いた定数: codeLifetime、accessTokenLifetime、requestLifetime、requestCookieLimit、issuer、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、successStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、accountIds、tokenValues、browserSecrets、presentedChoices、requestCookieChoices、maxTime、credentialChoices、nonceChoices、clientStateChoices、attackerVerifiers、attackerCredentials、tabIds、userRequestIds、initialCookies、requestSecretsOfTabs、startBrowsersOfTabs、loginSecretsOfRenewals、userAccounts、attackerAccounts、attackerRequestIds
   - 除いた関数: codeLifetimeAllowed、requestLifetimeAllowed、requestExpiryAt、tokenIdOf、browserIdOf、secretDigestOf、schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、registeredClientsAllowed、credentialsMatch、clientAuthenticated、parseServerUri、plainHttpsUri、issuerAllowed、idTokenLifetimeAllowed、nonceClaimOf、idTokenClaimsOf、hintMismatch、authTimeOf、originMatches、requestFresh、acceptOperation、settle、authenticationFor、selectAccount、loginAccount、giveConsent、registerAccount、cancelRequest、completeRequest、logoutAccount、renewable、renewSessions、doneOf、authenticatedOf、eventsOf、issuanceOf、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf、endpointsAllowed、errorCodeOf、echoedState、redirectOf、errorPage、pageReasonOf、readDestination、usesTwoMethods、clientIdsDiffer、presentedClientOf、checkTokenRequest、tokenErrorOf、tokenErrorResponse、tokenResponse、providerMetadata、tokenActive、tokenFresh、releasedClaims、checkBearerRequest、userInfo、bearerErrorResponse、accessTokenLifetimeAllowed、loginTargetOf、interactionScreen、failureResponse、availableRequest、authorizationResponse、requestCookieOf、requestCookieLimitAllowed、recordedRequest、requestCookieCounted、requestCookieCapacity、earliestRequestExpiry、dropRequestCookiesAt、retainRequestCookie、retainedRequestCookies、removedRequestCookies、startResponse、loginCookieOf、signInResponse、requestDiscardable、tokenDiscardable、codeDiscardable
   - 除いた選択と束縛: 4 個 (除いたアクションのものを含む)
   - 除いたレコードの項目: AuthRequest の binding、nonce、clientState、expiresAt、StartParams の browser、nonce、clientState、Code の account、client、redirectUri、codeChallenge、nonce、scopes、authTime、expiresAt、state、Context の accounts
@@ -2280,9 +2493,9 @@ scope ごとに、不変条件と到達確認を影響錐が近いものにま�
   - 対象の不変条件: metadataConsistent
   - 対象の到達確認: なし
   - 残した状態変数: sessions、consents、requests、codes、tokens、clock、grants、settings、submissions
-  - 除いた状態変数: accounts、events、cancellations、issuances、replayed、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies
+  - 除いた状態変数: accounts、events、cancellations、issuances、replayed、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies、attackerKnownRequestCookies、attackerKnownAccounts、attackerReceivedPages、attackerCodeReceivedRequests
   - 除いたアクション: なし
-  - 除いた定数: codeLifetime、accessTokenLifetime、requestCookieLimit、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、successStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、requestObjectSupported、endpoints、accountIds、tokenValues、browserSecrets、presentedChoices、requestCookieChoices、credentialChoices、nonceChoices、clientStateChoices、attackerVerifiers、attackerCredentials、tabIds、initialCookies、requestSecretsOfTabs、startBrowsersOfTabs、loginSecretsOfRenewals、userAccounts
+  - 除いた定数: codeLifetime、accessTokenLifetime、requestCookieLimit、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、successStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、requestObjectSupported、endpoints、accountIds、tokenValues、browserSecrets、presentedChoices、requestCookieChoices、credentialChoices、nonceChoices、clientStateChoices、attackerVerifiers、attackerCredentials、tabIds、userRequestIds、initialCookies、requestSecretsOfTabs、startBrowsersOfTabs、loginSecretsOfRenewals、userAccounts、attackerAccounts、attackerRequestIds
   - 除いた関数: codeLifetimeAllowed、requestLifetimeAllowed、tokenIdOf、browserIdOf、secretDigestOf、schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、registeredClientsAllowed、credentialsMatch、clientAuthenticated、parseServerUri、plainHttpsUri、issuerAllowed、idTokenLifetimeAllowed、nonceClaimOf、idTokenClaimsOf、hintMismatch、authTimeOf、acceptOperation、settle、authenticationFor、selectAccount、loginAccount、giveConsent、registerAccount、cancelRequest、completeRequest、logoutAccount、renewable、renewSessions、doneOf、authenticatedOf、eventsOf、issuanceOf、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf、endpointsAllowed、echoedState、readDestination、usesTwoMethods、clientIdsDiffer、presentedClientOf、checkTokenRequest、tokenErrorOf、tokenErrorResponse、tokenResponse、tokenActive、tokenFresh、releasedClaims、checkBearerRequest、userInfo、bearerErrorResponse、accessTokenLifetimeAllowed、loginTargetOf、interactionScreen、requestCookieOf、requestCookieLimitAllowed、recordedRequest、requestCookieCounted、requestCookieCapacity、earliestRequestExpiry、dropRequestCookiesAt、retainRequestCookie、retainedRequestCookies、removedRequestCookies、startResponse、loginCookieOf、signInResponse、requestDiscardable、tokenDiscardable、codeDiscardable
   - 除いた選択と束縛: 4 個 (除いたアクションのものを含む)
   - 除いたレコードの項目: AuthRequest の redirectUri、codeChallenge、nonce、clientState、StartParams の browser、nonce、clientState、Code の account、client、redirectUri、codeChallenge、nonce、scopes、authTime、expiresAt、state、Token の code、account、client、scopes、expiresAt、state、Context の accounts、Grant の code、client、credentials、redirectUri、verifier、at、UriParts の port、IdTokenClaims の subject、audience、expiresAt、issuedAt、authTime、nonce、AuthorizationRedirect の status、destination、clientState、ErrorPage の status、reason、ProviderMetadata の authorizationEndpoint、tokenEndpoint、userinfoEndpoint、jwksUri、claimsSupported、responseModesSupported、grantTypesSupported、subjectTypesSupported、tokenEndpointAuthMethodsSupported、promptValuesSupported、requestParameterSupported、requestUriParameterSupported、InteractionPage の status、client、screen、refusal、AuthorizationResponseInput の refusal
@@ -2290,9 +2503,9 @@ scope ごとに、不変条件と到達確認を影響錐が近いものにま�
   - 対象の不変条件: authorizationResponseBound
   - 対象の到達確認: なし
   - 残した状態変数: accounts、sessions、consents、requests、codes、clock、issuances、settings、submissions
-  - 除いた状態変数: tokens、events、cancellations、grants、replayed、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies
+  - 除いた状態変数: tokens、events、cancellations、grants、replayed、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies、attackerKnownRequestCookies、attackerKnownAccounts、attackerReceivedPages、attackerCodeReceivedRequests
   - 除いたアクション: なし
-  - 除いた定数: codeLifetime、accessTokenLifetime、requestCookieLimit、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、tokenValues、browserSecrets、presentedChoices、requestCookieChoices、credentialChoices、nonceChoices、attackerVerifiers、attackerCredentials、tabIds、initialCookies、requestSecretsOfTabs、startBrowsersOfTabs、loginSecretsOfRenewals、userAccounts
+  - 除いた定数: codeLifetime、accessTokenLifetime、requestCookieLimit、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、tokenValues、browserSecrets、presentedChoices、requestCookieChoices、credentialChoices、nonceChoices、attackerVerifiers、attackerCredentials、tabIds、userRequestIds、initialCookies、requestSecretsOfTabs、startBrowsersOfTabs、loginSecretsOfRenewals、userAccounts、attackerAccounts、attackerRequestIds
   - 除いた関数: codeLifetimeAllowed、requestLifetimeAllowed、tokenIdOf、browserIdOf、secretDigestOf、schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、registeredClientsAllowed、credentialsMatch、clientAuthenticated、parseServerUri、plainHttpsUri、issuerAllowed、idTokenLifetimeAllowed、nonceClaimOf、idTokenClaimsOf、authTimeOf、registerAccount、cancelRequest、completeRequest、logoutAccount、renewable、renewSessions、doneOf、authenticatedOf、eventsOf、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf、endpointsAllowed、readDestination、usesTwoMethods、clientIdsDiffer、presentedClientOf、checkTokenRequest、tokenErrorOf、tokenErrorResponse、tokenResponse、providerMetadata、tokenActive、tokenFresh、releasedClaims、checkBearerRequest、userInfo、bearerErrorResponse、accessTokenLifetimeAllowed、requestCookieOf、requestCookieLimitAllowed、recordedRequest、requestCookieCounted、requestCookieCapacity、earliestRequestExpiry、dropRequestCookiesAt、retainRequestCookie、retainedRequestCookies、removedRequestCookies、startResponse、loginCookieOf、signInResponse、requestDiscardable、tokenDiscardable、codeDiscardable
   - 除いた選択と束縛: 3 個 (除いたアクションのものを含む)
   - 除いたレコードの項目: AuthRequest の codeChallenge、nonce、StartParams の nonce、Code の account、client、redirectUri、codeChallenge、nonce、scopes、authTime、expiresAt、state、Advance の context、Issuance の browser、presented、account、authTime、at、sessionAt、authenticatedAt、UriParts の port
@@ -2300,9 +2513,9 @@ scope ごとに、不変条件と到達確認を影響錐が近いものにま�
   - 対象の不変条件: foreignResponseFixed、requestCookieMatchesRequest
   - 対象の到達確認: reachStateReturned、reachErrorWithState
   - 残した状態変数: sessions、consents、requests、codes、clock、settings
-  - 除いた状態変数: accounts、tokens、events、cancellations、issuances、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies
+  - 除いた状態変数: accounts、tokens、events、cancellations、issuances、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies、attackerKnownRequestCookies、attackerKnownAccounts、attackerReceivedPages、attackerCodeReceivedRequests
   - 除いたアクション: なし
-  - 除いた定数: codeLifetime、accessTokenLifetime、requestCookieLimit、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、accountIds、tokenValues、browserSecrets、presentedChoices、requestCookieChoices、credentialChoices、nonceChoices、attackerVerifiers、attackerCredentials、tabIds、initialCookies、requestSecretsOfTabs、startBrowsersOfTabs、loginSecretsOfRenewals、userAccounts
+  - 除いた定数: codeLifetime、accessTokenLifetime、requestCookieLimit、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、accountIds、tokenValues、browserSecrets、presentedChoices、requestCookieChoices、credentialChoices、nonceChoices、attackerVerifiers、attackerCredentials、tabIds、userRequestIds、initialCookies、requestSecretsOfTabs、startBrowsersOfTabs、loginSecretsOfRenewals、userAccounts、attackerAccounts、attackerRequestIds
   - 除いた関数: codeLifetimeAllowed、requestLifetimeAllowed、tokenIdOf、browserIdOf、secretDigestOf、schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、registeredClientsAllowed、credentialsMatch、clientAuthenticated、parseServerUri、plainHttpsUri、issuerAllowed、idTokenLifetimeAllowed、nonceClaimOf、idTokenClaimsOf、hintMismatch、authTimeOf、acceptOperation、settle、authenticationFor、selectAccount、loginAccount、giveConsent、registerAccount、cancelRequest、completeRequest、logoutAccount、renewable、renewSessions、doneOf、authenticatedOf、eventsOf、issuanceOf、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf、endpointsAllowed、readDestination、usesTwoMethods、clientIdsDiffer、presentedClientOf、checkTokenRequest、tokenErrorOf、tokenErrorResponse、tokenResponse、providerMetadata、tokenActive、tokenFresh、releasedClaims、checkBearerRequest、userInfo、bearerErrorResponse、accessTokenLifetimeAllowed、requestCookieLimitAllowed、requestCookieCounted、requestCookieCapacity、earliestRequestExpiry、dropRequestCookiesAt、retainRequestCookie、retainedRequestCookies、removedRequestCookies、loginCookieOf、signInResponse、requestDiscardable、tokenDiscardable、codeDiscardable
   - 除いた選択と束縛: 3 個 (除いたアクションのものを含む)
   - 除いたレコードの項目: AuthRequest の codeChallenge、nonce、StartParams の browser、nonce、Code の account、client、redirectUri、codeChallenge、nonce、scopes、authTime、expiresAt、state、Context の accounts、UriParts の port、RequestCookie の maxAge、StartResponse の page、removedCookies
@@ -2313,9 +2526,9 @@ scope ごとに、不変条件と到達確認を影響錐が近いものにま�
   - 対象の不変条件: authorizationResponseBound
   - 対象の到達確認: reachSelectAccount、reachCreate、reachLogin、reachConsent
   - 残した状態変数: accounts、sessions、consents、requests、codes、clock、issuances、settings、submissions
-  - 除いた状態変数: tokens、events、cancellations、grants、replayed、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies
+  - 除いた状態変数: tokens、events、cancellations、grants、replayed、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies、attackerKnownRequestCookies、attackerKnownAccounts、attackerReceivedPages、attackerCodeReceivedRequests
   - 除いたアクション: なし
-  - 除いた定数: codeLifetime、accessTokenLifetime、requestCookieLimit、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、tokenValues、requestCookieChoices、credentialChoices、nonceChoices、attackerVerifiers、attackerCredentials、tabIds、initialCookies、requestSecretsOfTabs、startBrowsersOfTabs、loginSecretsOfRenewals、userAccounts
+  - 除いた定数: codeLifetime、accessTokenLifetime、requestCookieLimit、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、tokenValues、requestCookieChoices、credentialChoices、nonceChoices、attackerVerifiers、attackerCredentials、tabIds、userRequestIds、initialCookies、requestSecretsOfTabs、startBrowsersOfTabs、loginSecretsOfRenewals、userAccounts、attackerAccounts、attackerRequestIds
   - 除いた関数: codeLifetimeAllowed、requestLifetimeAllowed、tokenIdOf、secretDigestOf、schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、registeredClientsAllowed、credentialsMatch、clientAuthenticated、parseServerUri、plainHttpsUri、issuerAllowed、idTokenLifetimeAllowed、nonceClaimOf、idTokenClaimsOf、authTimeOf、cancelRequest、logoutAccount、doneOf、eventsOf、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf、endpointsAllowed、readDestination、usesTwoMethods、clientIdsDiffer、presentedClientOf、checkTokenRequest、tokenErrorOf、tokenErrorResponse、tokenResponse、providerMetadata、tokenActive、tokenFresh、releasedClaims、checkBearerRequest、userInfo、bearerErrorResponse、accessTokenLifetimeAllowed、requestCookieOf、requestCookieLimitAllowed、recordedRequest、requestCookieCounted、requestCookieCapacity、earliestRequestExpiry、dropRequestCookiesAt、retainRequestCookie、retainedRequestCookies、removedRequestCookies、startResponse、loginCookieOf、signInResponse、requestDiscardable、tokenDiscardable、codeDiscardable
   - 除いた選択と束縛: 3 個 (除いたアクションのものを含む)
   - 除いたレコードの項目: AuthRequest の codeChallenge、nonce、StartParams の nonce、Code の account、client、redirectUri、codeChallenge、nonce、scopes、authTime、expiresAt、state、Issuance の browser、presented、account、authTime、at、sessionAt、authenticatedAt、UriParts の port
@@ -2323,9 +2536,9 @@ scope ごとに、不変条件と到達確認を影響錐が近いものにま�
   - 対象の不変条件: loginCookieMatchesSession
   - 対象の到達確認: なし
   - 残した状態変数: accounts、sessions、consents、requests、codes、clock、settings
-  - 除いた状態変数: tokens、events、cancellations、issuances、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies
+  - 除いた状態変数: tokens、events、cancellations、issuances、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies、attackerKnownRequestCookies、attackerKnownAccounts、attackerReceivedPages、attackerCodeReceivedRequests
   - 除いたアクション: なし
-  - 除いた定数: codeLifetime、accessTokenLifetime、requestCookieLimit、issuer、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、successStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、tokenValues、requestCookieChoices、credentialChoices、nonceChoices、clientStateChoices、attackerVerifiers、attackerCredentials、tabIds、initialCookies、requestSecretsOfTabs、startBrowsersOfTabs、loginSecretsOfRenewals、userAccounts
+  - 除いた定数: codeLifetime、accessTokenLifetime、requestCookieLimit、issuer、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、successStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、tokenValues、requestCookieChoices、credentialChoices、nonceChoices、clientStateChoices、attackerVerifiers、attackerCredentials、tabIds、userRequestIds、initialCookies、requestSecretsOfTabs、startBrowsersOfTabs、loginSecretsOfRenewals、userAccounts、attackerAccounts、attackerRequestIds
   - 除いた関数: codeLifetimeAllowed、requestLifetimeAllowed、tokenIdOf、secretDigestOf、schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、registeredClientsAllowed、credentialsMatch、clientAuthenticated、parseServerUri、plainHttpsUri、issuerAllowed、idTokenLifetimeAllowed、nonceClaimOf、idTokenClaimsOf、authTimeOf、cancelRequest、logoutAccount、doneOf、authenticatedOf、eventsOf、issuanceOf、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf、endpointsAllowed、errorCodeOf、echoedState、redirectOf、errorPage、pageReasonOf、readDestination、usesTwoMethods、clientIdsDiffer、presentedClientOf、checkTokenRequest、tokenErrorOf、tokenErrorResponse、tokenResponse、providerMetadata、tokenActive、tokenFresh、releasedClaims、checkBearerRequest、userInfo、bearerErrorResponse、accessTokenLifetimeAllowed、loginTargetOf、interactionScreen、failureResponse、authorizationResponse、requestCookieOf、requestCookieLimitAllowed、recordedRequest、requestCookieCounted、requestCookieCapacity、earliestRequestExpiry、dropRequestCookiesAt、retainRequestCookie、retainedRequestCookies、removedRequestCookies、startResponse、requestDiscardable、tokenDiscardable、codeDiscardable
   - 除いた選択と束縛: 4 個 (除いたアクションのものを含む)
   - 除いたレコードの項目: AuthRequest の redirectUri、codeChallenge、nonce、clientState、StartParams の browser、nonce、clientState、Code の account、client、redirectUri、codeChallenge、nonce、scopes、authTime、expiresAt、state、UriParts の port、SignInResponse の page
@@ -2336,9 +2549,9 @@ scope ごとに、不変条件と到達確認を影響錐が近いものにま�
   - 対象の不変条件: issuedBeforeRequestExpiry、authorizationResponseBound
   - 対象の到達確認: reachSignedInIssuance
   - 残した状態変数: accounts、sessions、consents、requests、codes、clock、issuances、settings、submissions
-  - 除いた状態変数: tokens、events、cancellations、grants、replayed、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies
+  - 除いた状態変数: tokens、events、cancellations、grants、replayed、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies、attackerKnownRequestCookies、attackerKnownAccounts、attackerReceivedPages、attackerCodeReceivedRequests
   - 除いたアクション: なし
-  - 除いた定数: codeLifetime、accessTokenLifetime、requestCookieLimit、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、tokenValues、requestCookieChoices、credentialChoices、nonceChoices、attackerVerifiers、attackerCredentials、tabIds、initialCookies、requestSecretsOfTabs、startBrowsersOfTabs、loginSecretsOfRenewals、userAccounts
+  - 除いた定数: codeLifetime、accessTokenLifetime、requestCookieLimit、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、tokenValues、requestCookieChoices、credentialChoices、nonceChoices、attackerVerifiers、attackerCredentials、tabIds、userRequestIds、initialCookies、requestSecretsOfTabs、startBrowsersOfTabs、loginSecretsOfRenewals、userAccounts、attackerAccounts、attackerRequestIds
   - 除いた関数: codeLifetimeAllowed、requestLifetimeAllowed、tokenIdOf、secretDigestOf、schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、registeredClientsAllowed、credentialsMatch、clientAuthenticated、parseServerUri、plainHttpsUri、issuerAllowed、idTokenLifetimeAllowed、nonceClaimOf、idTokenClaimsOf、authTimeOf、registerAccount、logoutAccount、doneOf、eventsOf、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf、endpointsAllowed、readDestination、usesTwoMethods、clientIdsDiffer、presentedClientOf、checkTokenRequest、tokenErrorOf、tokenErrorResponse、tokenResponse、providerMetadata、tokenActive、tokenFresh、releasedClaims、checkBearerRequest、userInfo、bearerErrorResponse、accessTokenLifetimeAllowed、requestCookieOf、requestCookieLimitAllowed、recordedRequest、requestCookieCounted、requestCookieCapacity、earliestRequestExpiry、dropRequestCookiesAt、retainRequestCookie、retainedRequestCookies、removedRequestCookies、startResponse、loginCookieOf、signInResponse、requestDiscardable、tokenDiscardable、codeDiscardable
   - 除いた選択と束縛: 4 個 (除いたアクションのものを含む)
   - 除いたレコードの項目: AuthRequest の codeChallenge、nonce、StartParams の nonce、Code の client、redirectUri、codeChallenge、nonce、scopes、authTime、expiresAt、state、Issuance の browser、presented、account、authTime、sessionAt、UriParts の port
@@ -2346,9 +2559,9 @@ scope ごとに、不変条件と到達確認を影響錐が近いものにま�
   - 対象の不変条件: expiredRequestUnavailable、requestCookieExpiresWithRequest、requestCookieMatchesRequest、loginCookieMatchesSession、operationProgresses、foreignResponseFixed、discardedRequestUnobservable
   - 対象の到達確認: reachPendingExpired、reachIssuedExpired、reachFailedExpired
   - 残した状態変数: accounts、sessions、consents、requests、codes、clock、settings
-  - 除いた状態変数: tokens、events、cancellations、issuances、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies
+  - 除いた状態変数: tokens、events、cancellations、issuances、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies、attackerKnownRequestCookies、attackerKnownAccounts、attackerReceivedPages、attackerCodeReceivedRequests
   - 除いたアクション: なし
-  - 除いた定数: codeLifetime、accessTokenLifetime、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、tokenValues、requestCookieChoices、credentialChoices、nonceChoices、attackerVerifiers、attackerCredentials、tabIds、initialCookies、requestSecretsOfTabs、startBrowsersOfTabs、loginSecretsOfRenewals、userAccounts
+  - 除いた定数: codeLifetime、accessTokenLifetime、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、tokenValues、requestCookieChoices、credentialChoices、nonceChoices、attackerVerifiers、attackerCredentials、tabIds、userRequestIds、initialCookies、requestSecretsOfTabs、startBrowsersOfTabs、loginSecretsOfRenewals、userAccounts、attackerAccounts、attackerRequestIds
   - 除いた関数: codeLifetimeAllowed、requestLifetimeAllowed、tokenIdOf、secretDigestOf、schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、registeredClientsAllowed、credentialsMatch、clientAuthenticated、parseServerUri、plainHttpsUri、issuerAllowed、idTokenLifetimeAllowed、nonceClaimOf、idTokenClaimsOf、authTimeOf、logoutAccount、doneOf、authenticatedOf、eventsOf、issuanceOf、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf、endpointsAllowed、readDestination、usesTwoMethods、clientIdsDiffer、presentedClientOf、checkTokenRequest、tokenErrorOf、tokenErrorResponse、tokenResponse、providerMetadata、tokenActive、tokenFresh、releasedClaims、checkBearerRequest、userInfo、bearerErrorResponse、accessTokenLifetimeAllowed、requestCookieLimitAllowed、tokenDiscardable、codeDiscardable
   - 除いた選択と束縛: 4 個 (除いたアクションのものを含む)
   - 除いたレコードの項目: AuthRequest の codeChallenge、nonce、StartParams の browser、nonce、Code の account、client、redirectUri、codeChallenge、nonce、scopes、authTime、expiresAt、state、UriParts の port
@@ -2359,9 +2572,9 @@ scope ごとに、不変条件と到達確認を影響錐が近いものにま�
   - 対象の不変条件: requestCookiesWithinLimit、requestCookiesKeptWithinLimit、olderRequestCookiesRemovedFirst、retainedRequestCookiesMatchLimit、unusableRequestCookiesRemoved、plantedRequestCookiesHarmless
   - 対象の到達確認: reachRequestCookiesOverLimit、reachUnusableRequestCookies
   - 残した状態変数: sessions、consents、requests、codes、clock、settings
-  - 除いた状態変数: accounts、tokens、events、cancellations、issuances、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies
+  - 除いた状態変数: accounts、tokens、events、cancellations、issuances、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies、attackerKnownRequestCookies、attackerKnownAccounts、attackerReceivedPages、attackerCodeReceivedRequests
   - 除いたアクション: なし
-  - 除いた定数: codeLifetime、accessTokenLifetime、issuer、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、successStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、accountIds、tokenValues、browserSecrets、presentedChoices、credentialChoices、nonceChoices、clientStateChoices、attackerVerifiers、attackerCredentials、tabIds、initialCookies、requestSecretsOfTabs、startBrowsersOfTabs、loginSecretsOfRenewals、userAccounts
+  - 除いた定数: codeLifetime、accessTokenLifetime、issuer、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、successStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、accountIds、tokenValues、browserSecrets、presentedChoices、credentialChoices、nonceChoices、clientStateChoices、attackerVerifiers、attackerCredentials、tabIds、userRequestIds、initialCookies、requestSecretsOfTabs、startBrowsersOfTabs、loginSecretsOfRenewals、userAccounts、attackerAccounts、attackerRequestIds
   - 除いた関数: codeLifetimeAllowed、requestLifetimeAllowed、tokenIdOf、browserIdOf、secretDigestOf、schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、registeredClientsAllowed、credentialsMatch、clientAuthenticated、parseServerUri、plainHttpsUri、issuerAllowed、idTokenLifetimeAllowed、nonceClaimOf、idTokenClaimsOf、hintMismatch、authTimeOf、acceptOperation、settle、authenticationFor、selectAccount、loginAccount、giveConsent、registerAccount、cancelRequest、completeRequest、logoutAccount、renewable、renewSessions、doneOf、authenticatedOf、eventsOf、issuanceOf、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf、endpointsAllowed、errorCodeOf、echoedState、redirectOf、errorPage、pageReasonOf、readDestination、usesTwoMethods、clientIdsDiffer、presentedClientOf、checkTokenRequest、tokenErrorOf、tokenErrorResponse、tokenResponse、providerMetadata、tokenActive、tokenFresh、releasedClaims、checkBearerRequest、userInfo、bearerErrorResponse、accessTokenLifetimeAllowed、loginTargetOf、interactionScreen、failureResponse、authorizationResponse、requestCookieLimitAllowed、loginCookieOf、signInResponse、requestDiscardable、tokenDiscardable、codeDiscardable
   - 除いた選択と束縛: 4 個 (除いたアクションのものを含む)
   - 除いたレコードの項目: AuthRequest の redirectUri、codeChallenge、nonce、clientState、StartParams の browser、nonce、clientState、Code の account、client、redirectUri、codeChallenge、nonce、scopes、authTime、expiresAt、state、Context の accounts、UriParts の port、RequestCookie の secret、maxAge、StartResponse の page
@@ -2372,9 +2585,9 @@ scope ごとに、不変条件と到達確認を影響錐が近いものにま�
   - 対象の不変条件: metadataConsistent
   - 対象の到達確認: reachPublicExchange、reachBasicExchange
   - 残した状態変数: sessions、consents、requests、codes、tokens、clock、grants、settings、submissions
-  - 除いた状態変数: accounts、events、cancellations、issuances、replayed、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies
+  - 除いた状態変数: accounts、events、cancellations、issuances、replayed、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies、attackerKnownRequestCookies、attackerKnownAccounts、attackerReceivedPages、attackerCodeReceivedRequests
   - 除いたアクション: なし
-  - 除いた定数: accessTokenLifetime、requestCookieLimit、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、successStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、requestObjectSupported、endpoints、accountIds、browserSecrets、presentedChoices、requestCookieChoices、nonceChoices、clientStateChoices、attackerVerifiers、attackerCredentials、tabIds、initialCookies、requestSecretsOfTabs、startBrowsersOfTabs、loginSecretsOfRenewals、userAccounts
+  - 除いた定数: accessTokenLifetime、requestCookieLimit、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、successStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、requestObjectSupported、endpoints、accountIds、browserSecrets、presentedChoices、requestCookieChoices、nonceChoices、clientStateChoices、attackerVerifiers、attackerCredentials、tabIds、userRequestIds、initialCookies、requestSecretsOfTabs、startBrowsersOfTabs、loginSecretsOfRenewals、userAccounts、attackerAccounts、attackerRequestIds
   - 除いた関数: codeLifetimeAllowed、requestLifetimeAllowed、browserIdOf、schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、registeredClientsAllowed、parseServerUri、plainHttpsUri、issuerAllowed、idTokenLifetimeAllowed、nonceClaimOf、hintMismatch、authTimeOf、acceptOperation、settle、authenticationFor、selectAccount、loginAccount、giveConsent、registerAccount、cancelRequest、completeRequest、logoutAccount、renewable、renewSessions、doneOf、authenticatedOf、eventsOf、issuanceOf、endpointsAllowed、echoedState、readDestination、usesTwoMethods、clientIdsDiffer、presentedClientOf、checkTokenRequest、tokenErrorOf、tokenErrorResponse、tokenResponse、tokenActive、tokenFresh、releasedClaims、checkBearerRequest、userInfo、bearerErrorResponse、accessTokenLifetimeAllowed、loginTargetOf、interactionScreen、requestCookieOf、requestCookieLimitAllowed、recordedRequest、requestCookieCounted、requestCookieCapacity、earliestRequestExpiry、dropRequestCookiesAt、retainRequestCookie、retainedRequestCookies、removedRequestCookies、startResponse、loginCookieOf、signInResponse、requestDiscardable、tokenDiscardable、codeDiscardable
   - 除いた選択と束縛: 4 個 (除いたアクションのものを含む)
   - 除いたレコードの項目: AuthRequest の nonce、clientState、StartParams の browser、nonce、clientState、Code の account、nonce、scopes、authTime、Token の code、account、client、scopes、expiresAt、state、Context の accounts、Grant の code、client、redirectUri、verifier、at、UriParts の port、IdTokenClaims の subject、audience、expiresAt、issuedAt、authTime、nonce、AuthorizationRedirect の status、destination、clientState、ErrorPage の status、reason、ProviderMetadata の authorizationEndpoint、tokenEndpoint、userinfoEndpoint、jwksUri、claimsSupported、responseModesSupported、grantTypesSupported、subjectTypesSupported、tokenEndpointAuthMethodsSupported、promptValuesSupported、requestParameterSupported、requestUriParameterSupported、InteractionPage の status、client、screen、refusal、AuthorizationResponseInput の refusal
@@ -2382,9 +2595,9 @@ scope ごとに、不変条件と到達確認を影響錐が近いものにま�
   - 対象の不変条件: tokenEndpointResponses、tokenRequestChecked、tokenClientRead
   - 対象の到達確認: なし
   - 残した状態変数: sessions、consents、requests、codes、tokens、clock、settings
-  - 除いた状態変数: accounts、events、cancellations、issuances、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies
+  - 除いた状態変数: accounts、events、cancellations、issuances、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies、attackerKnownRequestCookies、attackerKnownAccounts、attackerReceivedPages、attackerCodeReceivedRequests
   - 除いたアクション: なし
-  - 除いた定数: requestLifetime、requestCookieLimit、issuer、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、accountIds、browserSecrets、presentedChoices、requestCookieChoices、nonceChoices、clientStateChoices、attackerVerifiers、attackerCredentials、tabIds、initialCookies、requestSecretsOfTabs、startBrowsersOfTabs、loginSecretsOfRenewals、userAccounts
+  - 除いた定数: requestLifetime、requestCookieLimit、issuer、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、accountIds、browserSecrets、presentedChoices、requestCookieChoices、nonceChoices、clientStateChoices、attackerVerifiers、attackerCredentials、tabIds、userRequestIds、initialCookies、requestSecretsOfTabs、startBrowsersOfTabs、loginSecretsOfRenewals、userAccounts、attackerAccounts、attackerRequestIds
   - 除いた関数: codeLifetimeAllowed、requestLifetimeAllowed、requestExpiryAt、browserIdOf、schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、registeredClientsAllowed、parseServerUri、plainHttpsUri、issuerAllowed、idTokenLifetimeAllowed、nonceClaimOf、idTokenClaimsOf、hintMismatch、authTimeOf、originMatches、requestFresh、acceptOperation、settle、authenticationFor、selectAccount、loginAccount、giveConsent、registerAccount、cancelRequest、completeRequest、logoutAccount、renewable、renewSessions、doneOf、authenticatedOf、eventsOf、issuanceOf、grantOf、endpointsAllowed、errorCodeOf、echoedState、redirectOf、errorPage、pageReasonOf、readDestination、providerMetadata、tokenActive、tokenFresh、releasedClaims、checkBearerRequest、userInfo、bearerErrorResponse、accessTokenLifetimeAllowed、loginTargetOf、interactionScreen、failureResponse、availableRequest、authorizationResponse、requestCookieOf、requestCookieLimitAllowed、recordedRequest、requestCookieCounted、requestCookieCapacity、earliestRequestExpiry、dropRequestCookiesAt、retainRequestCookie、retainedRequestCookies、removedRequestCookies、startResponse、loginCookieOf、signInResponse、requestDiscardable、tokenDiscardable、codeDiscardable
   - 除いた選択と束縛: 4 個 (除いたアクションのものを含む)
   - 除いたレコードの項目: AuthRequest の binding、nonce、clientState、expiresAt、state、StartParams の browser、nonce、clientState、Code の account、nonce、authTime、Token の code、account、client、idToken、state、Context の accounts、UriParts の port
@@ -2395,9 +2608,9 @@ scope ごとに、不変条件と到達確認を影響錐が近いものにま�
   - 対象の不変条件: disclosureLimited
   - 対象の到達確認: なし
   - 残した状態変数: accounts、sessions、consents、requests、codes、tokens、clock、issuances、grants、settings、submissions
-  - 除いた状態変数: events、cancellations、replayed、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies
+  - 除いた状態変数: events、cancellations、replayed、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies、attackerKnownRequestCookies、attackerKnownAccounts、attackerReceivedPages、attackerCodeReceivedRequests
   - 除いたアクション: leakTokenAction
-  - 除いた定数: requestCookieLimit、issuer、idTokenLifetime、subjectClaims、redirectStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、browserSecrets、requestCookieChoices、nonceChoices、clientStateChoices、attackerVerifiers、attackerCredentials、tabIds、initialCookies、requestSecretsOfTabs、startBrowsersOfTabs、loginSecretsOfRenewals、userAccounts
+  - 除いた定数: requestCookieLimit、issuer、idTokenLifetime、subjectClaims、redirectStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、browserSecrets、requestCookieChoices、nonceChoices、clientStateChoices、attackerVerifiers、attackerCredentials、tabIds、userRequestIds、initialCookies、requestSecretsOfTabs、startBrowsersOfTabs、loginSecretsOfRenewals、userAccounts、attackerAccounts、attackerRequestIds
   - 除いた関数: codeLifetimeAllowed、requestLifetimeAllowed、browserIdOf、schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、registeredClientsAllowed、parseServerUri、plainHttpsUri、issuerAllowed、idTokenLifetimeAllowed、nonceClaimOf、idTokenClaimsOf、authTimeOf、authenticationFor、selectAccount、loginAccount、registerAccount、cancelRequest、logoutAccount、renewable、renewSessions、doneOf、eventsOf、endpointsAllowed、errorCodeOf、echoedState、redirectOf、errorPage、pageReasonOf、readDestination、usesTwoMethods、clientIdsDiffer、presentedClientOf、checkTokenRequest、tokenErrorOf、tokenErrorResponse、tokenResponse、providerMetadata、checkBearerRequest、bearerErrorResponse、accessTokenLifetimeAllowed、loginTargetOf、interactionScreen、failureResponse、availableRequest、authorizationResponse、requestCookieOf、requestCookieLimitAllowed、recordedRequest、requestCookieCounted、requestCookieCapacity、earliestRequestExpiry、dropRequestCookiesAt、retainRequestCookie、retainedRequestCookies、removedRequestCookies、startResponse、loginCookieOf、signInResponse、requestDiscardable、tokenDiscardable、codeDiscardable
   - 除いた選択と束縛: 5 個 (除いたアクションのものを含む)
   - 除いたレコードの項目: AuthRequest の nonce、clientState、StartParams の nonce、clientState、Code の nonce、authTime、Token の code、client、idToken、Issuance の browser、presented、authTime、at、sessionAt、authenticatedAt、Grant の client、credentials、redirectUri、verifier、UriParts の port
@@ -2405,9 +2618,9 @@ scope ごとに、不変条件と到達確認を影響錐が近いものにま�
   - 対象の不変条件: bearerRequestChecked、tokenEndpointResponses、consentRequired、discardedTokenUnobservable、discardedCodeHasNoUsableToken
   - 対象の到達確認: reachUserInfoClaims、reachTokenExpired
   - 残した状態変数: accounts、sessions、consents、requests、codes、tokens、clock、issuances、settings
-  - 除いた状態変数: events、cancellations、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies
+  - 除いた状態変数: events、cancellations、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies、attackerKnownRequestCookies、attackerKnownAccounts、attackerReceivedPages、attackerCodeReceivedRequests
   - 除いたアクション: leakTokenAction
-  - 除いた定数: requestCookieLimit、issuer、idTokenLifetime、subjectClaims、redirectStatus、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、browserSecrets、requestCookieChoices、nonceChoices、clientStateChoices、attackerVerifiers、attackerCredentials、tabIds、initialCookies、requestSecretsOfTabs、startBrowsersOfTabs、loginSecretsOfRenewals、userAccounts
+  - 除いた定数: requestCookieLimit、issuer、idTokenLifetime、subjectClaims、redirectStatus、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、browserSecrets、requestCookieChoices、nonceChoices、clientStateChoices、attackerVerifiers、attackerCredentials、tabIds、userRequestIds、initialCookies、requestSecretsOfTabs、startBrowsersOfTabs、loginSecretsOfRenewals、userAccounts、attackerAccounts、attackerRequestIds
   - 除いた関数: codeLifetimeAllowed、requestLifetimeAllowed、browserIdOf、schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、registeredClientsAllowed、parseServerUri、plainHttpsUri、issuerAllowed、idTokenLifetimeAllowed、nonceClaimOf、idTokenClaimsOf、authTimeOf、authenticationFor、selectAccount、loginAccount、registerAccount、cancelRequest、logoutAccount、renewable、renewSessions、doneOf、eventsOf、grantOf、endpointsAllowed、errorCodeOf、echoedState、redirectOf、errorPage、pageReasonOf、readDestination、usesTwoMethods、clientIdsDiffer、presentedClientOf、checkTokenRequest、providerMetadata、accessTokenLifetimeAllowed、loginTargetOf、interactionScreen、failureResponse、availableRequest、authorizationResponse、requestCookieOf、requestCookieLimitAllowed、recordedRequest、requestCookieCounted、requestCookieCapacity、earliestRequestExpiry、dropRequestCookiesAt、retainRequestCookie、retainedRequestCookies、removedRequestCookies、startResponse、loginCookieOf、signInResponse、requestDiscardable
   - 除いた選択と束縛: 5 個 (除いたアクションのものを含む)
   - 除いたレコードの項目: AuthRequest の nonce、clientState、StartParams の nonce、clientState、Code の nonce、authTime、Token の client、idToken、Issuance の browser、presented、code、authTime、at、sessionAt、authenticatedAt、UriParts の port
@@ -2415,9 +2628,9 @@ scope ごとに、不変条件と到達確認を影響錐が近いものにま�
   - 対象の不変条件: なし
   - 対象の到達確認: reachStolenToken
   - 残した状態変数: accounts、sessions、consents、requests、codes、tokens、clock、settings、knownTokens
-  - 除いた状態変数: events、cancellations、issuances、grants、replayed、submissions、knownCodes、attackerGrants、clientLogins、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies
+  - 除いた状態変数: events、cancellations、issuances、grants、replayed、submissions、knownCodes、attackerGrants、clientLogins、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies、attackerKnownRequestCookies、attackerKnownAccounts、attackerReceivedPages、attackerCodeReceivedRequests
   - 除いたアクション: なし
-  - 除いた定数: requestCookieLimit、issuer、idTokenLifetime、subjectClaims、redirectStatus、successStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、browserSecrets、requestCookieChoices、nonceChoices、clientStateChoices、attackerVerifiers、attackerCredentials、tabIds、initialCookies、requestSecretsOfTabs、startBrowsersOfTabs、loginSecretsOfRenewals、userAccounts
+  - 除いた定数: requestCookieLimit、issuer、idTokenLifetime、subjectClaims、redirectStatus、successStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、browserSecrets、requestCookieChoices、nonceChoices、clientStateChoices、attackerVerifiers、attackerCredentials、tabIds、userRequestIds、initialCookies、requestSecretsOfTabs、startBrowsersOfTabs、loginSecretsOfRenewals、userAccounts、attackerAccounts、attackerRequestIds
   - 除いた関数: codeLifetimeAllowed、requestLifetimeAllowed、browserIdOf、schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、registeredClientsAllowed、parseServerUri、plainHttpsUri、issuerAllowed、idTokenLifetimeAllowed、nonceClaimOf、idTokenClaimsOf、authTimeOf、authenticationFor、selectAccount、loginAccount、registerAccount、cancelRequest、logoutAccount、renewable、renewSessions、doneOf、authenticatedOf、eventsOf、issuanceOf、grantOf、endpointsAllowed、errorCodeOf、echoedState、redirectOf、errorPage、pageReasonOf、readDestination、usesTwoMethods、clientIdsDiffer、presentedClientOf、checkTokenRequest、tokenErrorOf、tokenErrorResponse、tokenResponse、providerMetadata、checkBearerRequest、bearerErrorResponse、accessTokenLifetimeAllowed、loginTargetOf、interactionScreen、failureResponse、availableRequest、authorizationResponse、requestCookieOf、requestCookieLimitAllowed、recordedRequest、requestCookieCounted、requestCookieCapacity、earliestRequestExpiry、dropRequestCookiesAt、retainRequestCookie、retainedRequestCookies、removedRequestCookies、startResponse、loginCookieOf、signInResponse、requestDiscardable、tokenDiscardable、codeDiscardable
   - 除いた選択と束縛: 4 個 (除いたアクションのものを含む)
   - 除いたレコードの項目: AuthRequest の nonce、clientState、StartParams の browser、nonce、clientState、Code の account、nonce、authTime、Token の code、account、client、idToken、UriParts の port、UserInfo の status、subject、cacheControl
@@ -2428,9 +2641,9 @@ scope ごとに、不変条件と到達確認を影響錐が近いものにま�
   - 対象の不変条件: consentRequired
   - 対象の到達確認: reachScopeUpgrade、reachSignedInIssuance
   - 残した状態変数: accounts、sessions、consents、requests、codes、clock、issuances、settings、submissions
-  - 除いた状態変数: tokens、events、cancellations、grants、replayed、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies
+  - 除いた状態変数: tokens、events、cancellations、grants、replayed、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies、attackerKnownRequestCookies、attackerKnownAccounts、attackerReceivedPages、attackerCodeReceivedRequests
   - 除いたアクション: なし
-  - 除いた定数: codeLifetime、accessTokenLifetime、requestCookieLimit、issuer、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、successStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、tokenValues、requestCookieChoices、credentialChoices、nonceChoices、clientStateChoices、attackerVerifiers、attackerCredentials、tabIds、initialCookies、requestSecretsOfTabs、startBrowsersOfTabs、loginSecretsOfRenewals、userAccounts
+  - 除いた定数: codeLifetime、accessTokenLifetime、requestCookieLimit、issuer、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、successStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、tokenValues、requestCookieChoices、credentialChoices、nonceChoices、clientStateChoices、attackerVerifiers、attackerCredentials、tabIds、userRequestIds、initialCookies、requestSecretsOfTabs、startBrowsersOfTabs、loginSecretsOfRenewals、userAccounts、attackerAccounts、attackerRequestIds
   - 除いた関数: codeLifetimeAllowed、requestLifetimeAllowed、tokenIdOf、secretDigestOf、schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、registeredClientsAllowed、credentialsMatch、clientAuthenticated、parseServerUri、plainHttpsUri、issuerAllowed、idTokenLifetimeAllowed、nonceClaimOf、idTokenClaimsOf、authTimeOf、selectAccount、registerAccount、cancelRequest、logoutAccount、doneOf、eventsOf、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf、endpointsAllowed、errorCodeOf、echoedState、redirectOf、errorPage、pageReasonOf、readDestination、usesTwoMethods、clientIdsDiffer、presentedClientOf、checkTokenRequest、tokenErrorOf、tokenErrorResponse、tokenResponse、providerMetadata、tokenActive、tokenFresh、releasedClaims、checkBearerRequest、userInfo、bearerErrorResponse、accessTokenLifetimeAllowed、loginTargetOf、interactionScreen、failureResponse、availableRequest、authorizationResponse、requestCookieOf、requestCookieLimitAllowed、recordedRequest、requestCookieCounted、requestCookieCapacity、earliestRequestExpiry、dropRequestCookiesAt、retainRequestCookie、retainedRequestCookies、removedRequestCookies、startResponse、loginCookieOf、signInResponse、requestDiscardable、tokenDiscardable、codeDiscardable
   - 除いた選択と束縛: 4 個 (除いたアクションのものを含む)
   - 除いたレコードの項目: AuthRequest の redirectUri、codeChallenge、nonce、clientState、StartParams の nonce、clientState、Code の client、redirectUri、codeChallenge、nonce、scopes、authTime、expiresAt、state、Issuance の browser、presented、code、authTime、at、sessionAt、UriParts の port
@@ -2441,9 +2654,9 @@ scope ごとに、不変条件と到達確認を影響錐が近いものにま�
   - 対象の不変条件: stolenCodeUseless
   - 対象の到達確認: reachAttackerExchange
   - 残した状態変数: sessions、consents、requests、codes、tokens、clock、issuances、settings、submissions、knownCodes、attackerGrants
-  - 除いた状態変数: accounts、events、cancellations、grants、replayed、knownTokens、clientLogins、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies
+  - 除いた状態変数: accounts、events、cancellations、grants、replayed、knownTokens、clientLogins、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies、attackerKnownRequestCookies、attackerKnownAccounts、attackerReceivedPages、attackerCodeReceivedRequests
   - 除いたアクション: なし
-  - 除いた定数: accessTokenLifetime、requestLifetime、requestCookieLimit、issuer、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、successStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、accountIds、browserSecrets、presentedChoices、requestCookieChoices、maxTime、credentialChoices、nonceChoices、clientStateChoices、tabIds、initialCookies、requestSecretsOfTabs、startBrowsersOfTabs、loginSecretsOfRenewals、userAccounts
+  - 除いた定数: accessTokenLifetime、requestLifetime、requestCookieLimit、issuer、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、successStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、accountIds、browserSecrets、presentedChoices、requestCookieChoices、maxTime、credentialChoices、nonceChoices、clientStateChoices、tabIds、userRequestIds、initialCookies、requestSecretsOfTabs、startBrowsersOfTabs、loginSecretsOfRenewals、userAccounts、attackerAccounts、attackerRequestIds
   - 除いた関数: codeLifetimeAllowed、requestLifetimeAllowed、requestExpiryAt、browserIdOf、schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、registeredClientsAllowed、parseServerUri、plainHttpsUri、issuerAllowed、idTokenLifetimeAllowed、nonceClaimOf、idTokenClaimsOf、hintMismatch、authTimeOf、originMatches、requestFresh、acceptOperation、settle、authenticationFor、selectAccount、loginAccount、giveConsent、registerAccount、cancelRequest、completeRequest、logoutAccount、renewable、renewSessions、doneOf、authenticatedOf、eventsOf、grantOf、endpointsAllowed、errorCodeOf、echoedState、redirectOf、errorPage、pageReasonOf、readDestination、usesTwoMethods、clientIdsDiffer、presentedClientOf、checkTokenRequest、tokenErrorOf、tokenErrorResponse、tokenResponse、providerMetadata、tokenActive、tokenFresh、releasedClaims、checkBearerRequest、userInfo、bearerErrorResponse、accessTokenLifetimeAllowed、loginTargetOf、interactionScreen、failureResponse、availableRequest、authorizationResponse、requestCookieOf、requestCookieLimitAllowed、recordedRequest、requestCookieCounted、requestCookieCapacity、earliestRequestExpiry、dropRequestCookiesAt、retainRequestCookie、retainedRequestCookies、removedRequestCookies、startResponse、loginCookieOf、signInResponse、requestDiscardable、tokenDiscardable、codeDiscardable
   - 除いた選択と束縛: 4 個 (除いたアクションのものを含む)
   - 除いたレコードの項目: AuthRequest の nonce、clientState、expiresAt、state、StartParams の nonce、clientState、Code の account、nonce、scopes、authTime、Token の account、scopes、expiresAt、idToken、state、Context の accounts、Issuance の presented、account、authTime、at、sessionAt、authenticatedAt、UriParts の port
@@ -2454,9 +2667,9 @@ scope ごとに、不変条件と到達確認を影響錐が近いものにま�
   - 対象の不変条件: injectionPrevented
   - 対象の到達確認: reachInjectionWithoutPkce、reachInjectionWithChosenChallenge
   - 残した状態変数: sessions、consents、requests、codes、tokens、clock、issuances、settings、submissions、knownCodes、clientLogins
-  - 除いた状態変数: accounts、events、cancellations、grants、replayed、knownTokens、attackerGrants、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies
+  - 除いた状態変数: accounts、events、cancellations、grants、replayed、knownTokens、attackerGrants、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies、attackerKnownRequestCookies、attackerKnownAccounts、attackerReceivedPages、attackerCodeReceivedRequests
   - 除いたアクション: なし
-  - 除いた定数: accessTokenLifetime、requestLifetime、requestCookieLimit、issuer、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、successStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、accountIds、browserSecrets、presentedChoices、requestCookieChoices、maxTime、nonceChoices、clientStateChoices、attackerVerifiers、attackerCredentials、tabIds、initialCookies、requestSecretsOfTabs、startBrowsersOfTabs、loginSecretsOfRenewals、userAccounts
+  - 除いた定数: accessTokenLifetime、requestLifetime、requestCookieLimit、issuer、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、successStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、accountIds、browserSecrets、presentedChoices、requestCookieChoices、maxTime、nonceChoices、clientStateChoices、attackerVerifiers、attackerCredentials、tabIds、userRequestIds、initialCookies、requestSecretsOfTabs、startBrowsersOfTabs、loginSecretsOfRenewals、userAccounts、attackerAccounts、attackerRequestIds
   - 除いた関数: codeLifetimeAllowed、requestLifetimeAllowed、requestExpiryAt、browserIdOf、schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、registeredClientsAllowed、parseServerUri、plainHttpsUri、issuerAllowed、idTokenLifetimeAllowed、nonceClaimOf、idTokenClaimsOf、hintMismatch、authTimeOf、originMatches、requestFresh、acceptOperation、settle、authenticationFor、selectAccount、loginAccount、giveConsent、registerAccount、cancelRequest、completeRequest、logoutAccount、renewable、renewSessions、doneOf、authenticatedOf、eventsOf、grantOf、endpointsAllowed、errorCodeOf、echoedState、redirectOf、errorPage、pageReasonOf、readDestination、usesTwoMethods、clientIdsDiffer、presentedClientOf、checkTokenRequest、tokenErrorOf、tokenErrorResponse、tokenResponse、providerMetadata、tokenActive、tokenFresh、releasedClaims、checkBearerRequest、userInfo、bearerErrorResponse、accessTokenLifetimeAllowed、loginTargetOf、interactionScreen、failureResponse、availableRequest、authorizationResponse、requestCookieOf、requestCookieLimitAllowed、recordedRequest、requestCookieCounted、requestCookieCapacity、earliestRequestExpiry、dropRequestCookiesAt、retainRequestCookie、retainedRequestCookies、removedRequestCookies、startResponse、loginCookieOf、signInResponse、requestDiscardable、tokenDiscardable、codeDiscardable
   - 除いた選択と束縛: 4 個 (除いたアクションのものを含む)
   - 除いたレコードの項目: AuthRequest の nonce、clientState、expiresAt、state、StartParams の nonce、clientState、Code の nonce、scopes、authTime、Token の code、account、client、scopes、expiresAt、idToken、state、Context の accounts、Issuance の presented、authTime、at、sessionAt、authenticatedAt、UriParts の port
@@ -2467,9 +2680,9 @@ scope ごとに、不変条件と到達確認を影響錐が近いものにま�
   - 対象の不変条件: noStuckTab、consentRequired
   - 対象の到達確認: reachTabCompleted、reachTwoTabsCompleted、reachRefusedScreen
   - 残した状態変数: accounts、sessions、consents、requests、codes、clock、issuances、settings、submissions、renewedCookies、browserJar、browserRequestJar、browserTabs
-  - 除いた状態変数: tokens、events、cancellations、grants、replayed、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、emptiedCookies、attackerKnownCookies、attackerCompletedCookies
+  - 除いた状態変数: tokens、events、cancellations、grants、replayed、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、emptiedCookies、attackerKnownCookies、attackerCompletedCookies、attackerKnownRequestCookies、attackerKnownAccounts、attackerReceivedPages、attackerCodeReceivedRequests
   - 除いたアクション: なし
-  - 除いた定数: codeLifetime、accessTokenLifetime、issuer、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、accountIds、tokenValues、requestSecrets、browserSecrets、presentedChoices、requestCookieChoices、credentialChoices、nonceChoices、clientStateChoices、attackerVerifiers、attackerCredentials
+  - 除いた定数: codeLifetime、accessTokenLifetime、issuer、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、accountIds、tokenValues、requestSecrets、browserSecrets、presentedChoices、requestCookieChoices、credentialChoices、nonceChoices、clientStateChoices、attackerVerifiers、attackerCredentials、attackerAccounts、attackerRequestIds
   - 除いた関数: codeLifetimeAllowed、requestLifetimeAllowed、tokenIdOf、secretDigestOf、schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、registeredClientsAllowed、credentialsMatch、clientAuthenticated、parseServerUri、plainHttpsUri、issuerAllowed、idTokenLifetimeAllowed、nonceClaimOf、idTokenClaimsOf、authTimeOf、authenticationFor、selectAccount、registerAccount、cancelRequest、logoutAccount、doneOf、eventsOf、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf、endpointsAllowed、echoedState、readDestination、usesTwoMethods、clientIdsDiffer、presentedClientOf、checkTokenRequest、tokenErrorOf、tokenErrorResponse、tokenResponse、providerMetadata、tokenActive、tokenFresh、releasedClaims、checkBearerRequest、userInfo、bearerErrorResponse、accessTokenLifetimeAllowed、requestCookieLimitAllowed、requestDiscardable、tokenDiscardable、codeDiscardable
   - 除いた選択と束縛: 2 個 (除いたアクションのものを含む)
   - 除いたレコードの項目: AuthRequest の redirectUri、codeChallenge、nonce、clientState、StartParams の nonce、clientState、Code の client、redirectUri、codeChallenge、nonce、scopes、authTime、expiresAt、state、Issuance の browser、presented、code、authTime、at、sessionAt、authenticatedAt、UriParts の port、AuthorizationRedirect の status、destination、clientState、issuer、ErrorPage の status、RequestCookie の maxAge
@@ -2480,9 +2693,9 @@ scope ごとに、不変条件と到達確認を影響錐が近いものにま�
   - 対象の不変条件: loginPromptHonored、consentPromptHonored
   - 対象の到達確認: なし
   - 残した状態変数: accounts、sessions、consents、requests、codes、clock、events、issuances、settings、submissions、renewedCookies、browserJar、browserRequestJar、browserTabs
-  - 除いた状態変数: tokens、cancellations、grants、replayed、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、emptiedCookies、attackerKnownCookies、attackerCompletedCookies
+  - 除いた状態変数: tokens、cancellations、grants、replayed、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、emptiedCookies、attackerKnownCookies、attackerCompletedCookies、attackerKnownRequestCookies、attackerKnownAccounts、attackerReceivedPages、attackerCodeReceivedRequests
   - 除いたアクション: なし
-  - 除いた定数: codeLifetime、accessTokenLifetime、issuer、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、accountIds、tokenValues、requestSecrets、browserSecrets、presentedChoices、requestCookieChoices、credentialChoices、nonceChoices、clientStateChoices、attackerVerifiers、attackerCredentials
+  - 除いた定数: codeLifetime、accessTokenLifetime、issuer、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、accountIds、tokenValues、requestSecrets、browserSecrets、presentedChoices、requestCookieChoices、credentialChoices、nonceChoices、clientStateChoices、attackerVerifiers、attackerCredentials、attackerAccounts、attackerRequestIds
   - 除いた関数: codeLifetimeAllowed、requestLifetimeAllowed、tokenIdOf、secretDigestOf、schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、registeredClientsAllowed、credentialsMatch、clientAuthenticated、parseServerUri、plainHttpsUri、issuerAllowed、idTokenLifetimeAllowed、nonceClaimOf、idTokenClaimsOf、authTimeOf、authenticationFor、selectAccount、registerAccount、cancelRequest、logoutAccount、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf、endpointsAllowed、echoedState、readDestination、usesTwoMethods、clientIdsDiffer、presentedClientOf、checkTokenRequest、tokenErrorOf、tokenErrorResponse、tokenResponse、providerMetadata、tokenActive、tokenFresh、releasedClaims、checkBearerRequest、userInfo、bearerErrorResponse、accessTokenLifetimeAllowed、requestCookieLimitAllowed、requestDiscardable、tokenDiscardable、codeDiscardable
   - 除いた選択と束縛: 2 個 (除いたアクションのものを含む)
   - 除いたレコードの項目: AuthRequest の redirectUri、codeChallenge、nonce、clientState、StartParams の nonce、clientState、Code の client、redirectUri、codeChallenge、nonce、scopes、authTime、expiresAt、state、Event の presented、replacedExpired、Issuance の browser、presented、code、authTime、at、sessionAt、authenticatedAt、UriParts の port、AuthorizationRedirect の status、destination、clientState、issuer、ErrorPage の status、RequestCookie の maxAge
@@ -2490,9 +2703,9 @@ scope ごとに、不変条件と到達確認を影響錐が近いものにま�
   - 対象の不変条件: noStuckTab
   - 対象の到達確認: reachTabCompleted、reachTwoTabsCompleted、reachRefusedScreen
   - 残した状態変数: accounts、sessions、consents、requests、codes、clock、settings、submissions、renewedCookies、browserJar、browserRequestJar、browserTabs
-  - 除いた状態変数: tokens、events、cancellations、issuances、grants、replayed、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、emptiedCookies、attackerKnownCookies、attackerCompletedCookies
+  - 除いた状態変数: tokens、events、cancellations、issuances、grants、replayed、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、emptiedCookies、attackerKnownCookies、attackerCompletedCookies、attackerKnownRequestCookies、attackerKnownAccounts、attackerReceivedPages、attackerCodeReceivedRequests
   - 除いたアクション: なし
-  - 除いた定数: codeLifetime、accessTokenLifetime、issuer、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、accountIds、tokenValues、requestSecrets、browserSecrets、presentedChoices、requestCookieChoices、credentialChoices、nonceChoices、clientStateChoices、attackerVerifiers、attackerCredentials
+  - 除いた定数: codeLifetime、accessTokenLifetime、issuer、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、accountIds、tokenValues、requestSecrets、browserSecrets、presentedChoices、requestCookieChoices、credentialChoices、nonceChoices、clientStateChoices、attackerVerifiers、attackerCredentials、attackerAccounts、attackerRequestIds
   - 除いた関数: codeLifetimeAllowed、requestLifetimeAllowed、tokenIdOf、secretDigestOf、schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、registeredClientsAllowed、credentialsMatch、clientAuthenticated、parseServerUri、plainHttpsUri、issuerAllowed、idTokenLifetimeAllowed、nonceClaimOf、idTokenClaimsOf、authTimeOf、authenticationFor、selectAccount、registerAccount、cancelRequest、logoutAccount、doneOf、authenticatedOf、eventsOf、issuanceOf、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf、endpointsAllowed、echoedState、readDestination、usesTwoMethods、clientIdsDiffer、presentedClientOf、checkTokenRequest、tokenErrorOf、tokenErrorResponse、tokenResponse、providerMetadata、tokenActive、tokenFresh、releasedClaims、checkBearerRequest、userInfo、bearerErrorResponse、accessTokenLifetimeAllowed、requestCookieLimitAllowed、requestDiscardable、tokenDiscardable、codeDiscardable
   - 除いた選択と束縛: 2 個 (除いたアクションのものを含む)
   - 除いたレコードの項目: AuthRequest の redirectUri、codeChallenge、nonce、clientState、StartParams の nonce、clientState、Code の account、client、redirectUri、codeChallenge、nonce、scopes、authTime、expiresAt、state、UriParts の port、AuthorizationRedirect の status、destination、clientState、issuer、ErrorPage の status、RequestCookie の maxAge
@@ -2503,9 +2716,9 @@ scope ごとに、不変条件と到達確認を影響錐が近いものにま�
   - 対象の不変条件: loginPromptHonored、consentPromptHonored
   - 対象の到達確認: なし
   - 残した状態変数: accounts、sessions、consents、requests、codes、clock、events、issuances、settings、submissions、renewedCookies、browserJar、browserRequestJar、browserTabs
-  - 除いた状態変数: tokens、cancellations、grants、replayed、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、emptiedCookies、attackerKnownCookies、attackerCompletedCookies
+  - 除いた状態変数: tokens、cancellations、grants、replayed、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、emptiedCookies、attackerKnownCookies、attackerCompletedCookies、attackerKnownRequestCookies、attackerKnownAccounts、attackerReceivedPages、attackerCodeReceivedRequests
   - 除いたアクション: なし
-  - 除いた定数: codeLifetime、accessTokenLifetime、issuer、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、accountIds、tokenValues、requestSecrets、browserSecrets、presentedChoices、requestCookieChoices、credentialChoices、nonceChoices、clientStateChoices、attackerVerifiers、attackerCredentials
+  - 除いた定数: codeLifetime、accessTokenLifetime、issuer、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、accountIds、tokenValues、requestSecrets、browserSecrets、presentedChoices、requestCookieChoices、credentialChoices、nonceChoices、clientStateChoices、attackerVerifiers、attackerCredentials、attackerAccounts、attackerRequestIds
   - 除いた関数: codeLifetimeAllowed、requestLifetimeAllowed、tokenIdOf、secretDigestOf、schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、registeredClientsAllowed、credentialsMatch、clientAuthenticated、parseServerUri、plainHttpsUri、issuerAllowed、idTokenLifetimeAllowed、nonceClaimOf、idTokenClaimsOf、authTimeOf、authenticationFor、selectAccount、registerAccount、cancelRequest、logoutAccount、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf、endpointsAllowed、echoedState、readDestination、usesTwoMethods、clientIdsDiffer、presentedClientOf、checkTokenRequest、tokenErrorOf、tokenErrorResponse、tokenResponse、providerMetadata、tokenActive、tokenFresh、releasedClaims、checkBearerRequest、userInfo、bearerErrorResponse、accessTokenLifetimeAllowed、requestCookieLimitAllowed、requestDiscardable、tokenDiscardable、codeDiscardable
   - 除いた選択と束縛: 2 個 (除いたアクションのものを含む)
   - 除いたレコードの項目: AuthRequest の redirectUri、codeChallenge、nonce、clientState、StartParams の nonce、clientState、Code の client、redirectUri、codeChallenge、nonce、scopes、authTime、expiresAt、state、Event の presented、replacedExpired、Issuance の browser、presented、code、authTime、at、sessionAt、authenticatedAt、UriParts の port、AuthorizationRedirect の status、destination、clientState、issuer、ErrorPage の status、RequestCookie の maxAge
@@ -2513,9 +2726,9 @@ scope ごとに、不変条件と到達確認を影響錐が近いものにま�
   - 対象の不変条件: noStuckTab
   - 対象の到達確認: reachTabCompleted、reachTwoTabsCompleted
   - 残した状態変数: accounts、sessions、consents、requests、codes、clock、settings、submissions、renewedCookies、browserJar、browserRequestJar、browserTabs
-  - 除いた状態変数: tokens、events、cancellations、issuances、grants、replayed、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、emptiedCookies、attackerKnownCookies、attackerCompletedCookies
+  - 除いた状態変数: tokens、events、cancellations、issuances、grants、replayed、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、emptiedCookies、attackerKnownCookies、attackerCompletedCookies、attackerKnownRequestCookies、attackerKnownAccounts、attackerReceivedPages、attackerCodeReceivedRequests
   - 除いたアクション: なし
-  - 除いた定数: codeLifetime、accessTokenLifetime、issuer、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、accountIds、tokenValues、requestSecrets、browserSecrets、presentedChoices、requestCookieChoices、credentialChoices、nonceChoices、clientStateChoices、attackerVerifiers、attackerCredentials
+  - 除いた定数: codeLifetime、accessTokenLifetime、issuer、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、accountIds、tokenValues、requestSecrets、browserSecrets、presentedChoices、requestCookieChoices、credentialChoices、nonceChoices、clientStateChoices、attackerVerifiers、attackerCredentials、attackerAccounts、attackerRequestIds
   - 除いた関数: codeLifetimeAllowed、requestLifetimeAllowed、tokenIdOf、secretDigestOf、schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、registeredClientsAllowed、credentialsMatch、clientAuthenticated、parseServerUri、plainHttpsUri、issuerAllowed、idTokenLifetimeAllowed、nonceClaimOf、idTokenClaimsOf、authTimeOf、authenticationFor、selectAccount、registerAccount、cancelRequest、logoutAccount、doneOf、authenticatedOf、eventsOf、issuanceOf、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf、endpointsAllowed、echoedState、readDestination、usesTwoMethods、clientIdsDiffer、presentedClientOf、checkTokenRequest、tokenErrorOf、tokenErrorResponse、tokenResponse、providerMetadata、tokenActive、tokenFresh、releasedClaims、checkBearerRequest、userInfo、bearerErrorResponse、accessTokenLifetimeAllowed、requestCookieLimitAllowed、requestDiscardable、tokenDiscardable、codeDiscardable
   - 除いた選択と束縛: 2 個 (除いたアクションのものを含む)
   - 除いたレコードの項目: AuthRequest の redirectUri、codeChallenge、nonce、clientState、StartParams の nonce、clientState、Code の account、client、redirectUri、codeChallenge、nonce、scopes、authTime、expiresAt、state、UriParts の port、AuthorizationRedirect の status、destination、clientState、issuer、ErrorPage の status、RequestCookie の maxAge
@@ -2526,11 +2739,11 @@ scope ごとに、不変条件と到達確認を影響錐が近いものにま�
   - 対象の不変条件: attackerCookieNeverSignsInVictim、consentRequired
   - 対象の到達確認: reachVictimSignsInWithPlantedCookie、reachTabCompleted
   - 残した状態変数: accounts、sessions、consents、requests、codes、clock、issuances、settings、submissions、renewedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies
-  - 除いた状態変数: tokens、events、cancellations、grants、replayed、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、emptiedCookies、attackerCompletedCookies
+  - 除いた状態変数: tokens、events、cancellations、grants、replayed、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、emptiedCookies、attackerCompletedCookies、attackerKnownRequestCookies、attackerKnownAccounts、attackerReceivedPages、attackerCodeReceivedRequests
   - 除いたアクション: なし
-  - 除いた定数: codeLifetime、accessTokenLifetime、issuer、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、accountIds、tokenValues、requestSecrets、browserSecrets、presentedChoices、requestCookieChoices、credentialChoices、nonceChoices、clientStateChoices、attackerCredentials
+  - 除いた定数: codeLifetime、accessTokenLifetime、issuer、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、accountIds、tokenValues、requestSecrets、browserSecrets、presentedChoices、requestCookieChoices、credentialChoices、nonceChoices、clientStateChoices、attackerCredentials、attackerAccounts
   - 除いた関数: codeLifetimeAllowed、requestLifetimeAllowed、tokenIdOf、secretDigestOf、schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、registeredClientsAllowed、credentialsMatch、clientAuthenticated、parseServerUri、plainHttpsUri、issuerAllowed、idTokenLifetimeAllowed、nonceClaimOf、idTokenClaimsOf、authTimeOf、authenticationFor、selectAccount、registerAccount、cancelRequest、logoutAccount、doneOf、eventsOf、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf、endpointsAllowed、echoedState、readDestination、usesTwoMethods、clientIdsDiffer、presentedClientOf、checkTokenRequest、tokenErrorOf、tokenErrorResponse、tokenResponse、providerMetadata、tokenActive、tokenFresh、releasedClaims、checkBearerRequest、userInfo、bearerErrorResponse、accessTokenLifetimeAllowed、requestCookieLimitAllowed、requestDiscardable、tokenDiscardable、codeDiscardable
-  - 除いた選択と束縛: 8 個 (除いたアクションのものを含む)
+  - 除いた選択と束縛: 6 個 (除いたアクションのものを含む)
   - 除いたレコードの項目: AuthRequest の redirectUri、codeChallenge、nonce、clientState、StartParams の nonce、clientState、Code の client、redirectUri、codeChallenge、nonce、scopes、authTime、expiresAt、state、Issuance の browser、presented、code、authTime、at、sessionAt、authenticatedAt、UriParts の port、AuthorizationRedirect の status、destination、clientState、issuer、ErrorPage の status、RequestCookie の maxAge
 
 ### cookieWithoutPlanting
@@ -2539,9 +2752,55 @@ scope ごとに、不変条件と到達確認を影響錐が近いものにま�
   - 対象の不変条件: attackerCookieNeverSignsInVictim、consentRequired
   - 対象の到達確認: reachVictimLoginBesideAttacker、reachTabCompleted
   - 残した状態変数: accounts、sessions、consents、requests、codes、clock、issuances、settings、submissions、renewedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies
+  - 除いた状態変数: tokens、events、cancellations、grants、replayed、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、emptiedCookies、attackerCompletedCookies、attackerKnownRequestCookies、attackerKnownAccounts、attackerReceivedPages、attackerCodeReceivedRequests
+  - 除いたアクション: なし
+  - 除いた定数: codeLifetime、accessTokenLifetime、issuer、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、accountIds、tokenValues、requestSecrets、browserSecrets、presentedChoices、requestCookieChoices、credentialChoices、nonceChoices、clientStateChoices、attackerCredentials、attackerAccounts
+  - 除いた関数: codeLifetimeAllowed、requestLifetimeAllowed、tokenIdOf、secretDigestOf、schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、registeredClientsAllowed、credentialsMatch、clientAuthenticated、parseServerUri、plainHttpsUri、issuerAllowed、idTokenLifetimeAllowed、nonceClaimOf、idTokenClaimsOf、authTimeOf、authenticationFor、selectAccount、registerAccount、cancelRequest、logoutAccount、doneOf、eventsOf、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf、endpointsAllowed、echoedState、readDestination、usesTwoMethods、clientIdsDiffer、presentedClientOf、checkTokenRequest、tokenErrorOf、tokenErrorResponse、tokenResponse、providerMetadata、tokenActive、tokenFresh、releasedClaims、checkBearerRequest、userInfo、bearerErrorResponse、accessTokenLifetimeAllowed、requestCookieLimitAllowed、requestDiscardable、tokenDiscardable、codeDiscardable
+  - 除いた選択と束縛: 6 個 (除いたアクションのものを含む)
+  - 除いたレコードの項目: AuthRequest の redirectUri、codeChallenge、nonce、clientState、StartParams の nonce、clientState、Code の client、redirectUri、codeChallenge、nonce、scopes、authTime、expiresAt、state、Issuance の browser、presented、code、authTime、at、sessionAt、authenticatedAt、UriParts の port、AuthorizationRedirect の status、destination、clientState、issuer、ErrorPage の status、RequestCookie の maxAge
+
+### plantedRequest
+
+- 生成物: session.plantedRequest.1.qnt
+  - 対象の不変条件: attackerNeverReceivesVictimCode、consentRequired
+  - 対象の到達確認: reachAttackerReceivesOwnCode
+  - 残した状態変数: accounts、sessions、consents、requests、codes、clock、issuances、settings、submissions、renewedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerKnownRequestCookies、attackerKnownAccounts、attackerReceivedPages、attackerCodeReceivedRequests
   - 除いた状態変数: tokens、events、cancellations、grants、replayed、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、emptiedCookies、attackerCompletedCookies
   - 除いたアクション: なし
   - 除いた定数: codeLifetime、accessTokenLifetime、issuer、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、accountIds、tokenValues、requestSecrets、browserSecrets、presentedChoices、requestCookieChoices、credentialChoices、nonceChoices、clientStateChoices、attackerCredentials
-  - 除いた関数: codeLifetimeAllowed、requestLifetimeAllowed、tokenIdOf、secretDigestOf、schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、registeredClientsAllowed、credentialsMatch、clientAuthenticated、parseServerUri、plainHttpsUri、issuerAllowed、idTokenLifetimeAllowed、nonceClaimOf、idTokenClaimsOf、authTimeOf、authenticationFor、selectAccount、registerAccount、cancelRequest、logoutAccount、doneOf、eventsOf、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf、endpointsAllowed、echoedState、readDestination、usesTwoMethods、clientIdsDiffer、presentedClientOf、checkTokenRequest、tokenErrorOf、tokenErrorResponse、tokenResponse、providerMetadata、tokenActive、tokenFresh、releasedClaims、checkBearerRequest、userInfo、bearerErrorResponse、accessTokenLifetimeAllowed、requestCookieLimitAllowed、requestDiscardable、tokenDiscardable、codeDiscardable
-  - 除いた選択と束縛: 8 個 (除いたアクションのものを含む)
+  - 除いた関数: codeLifetimeAllowed、requestLifetimeAllowed、tokenIdOf、secretDigestOf、schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、registeredClientsAllowed、credentialsMatch、clientAuthenticated、parseServerUri、plainHttpsUri、issuerAllowed、idTokenLifetimeAllowed、nonceClaimOf、idTokenClaimsOf、authTimeOf、registerAccount、logoutAccount、doneOf、eventsOf、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf、endpointsAllowed、echoedState、readDestination、usesTwoMethods、clientIdsDiffer、presentedClientOf、checkTokenRequest、tokenErrorOf、tokenErrorResponse、tokenResponse、providerMetadata、tokenActive、tokenFresh、releasedClaims、checkBearerRequest、userInfo、bearerErrorResponse、accessTokenLifetimeAllowed、requestCookieLimitAllowed、requestDiscardable、tokenDiscardable、codeDiscardable
+  - 除いた選択と束縛: 6 個 (除いたアクションのものを含む)
   - 除いたレコードの項目: AuthRequest の redirectUri、codeChallenge、nonce、clientState、StartParams の nonce、clientState、Code の client、redirectUri、codeChallenge、nonce、scopes、authTime、expiresAt、state、Issuance の browser、presented、code、authTime、at、sessionAt、authenticatedAt、UriParts の port、AuthorizationRedirect の status、destination、clientState、issuer、ErrorPage の status、RequestCookie の maxAge
+- 生成物: session.plantedRequest.2.qnt
+  - 対象の不変条件: attackerCookieNeverSignsInVictim
+  - 対象の到達確認: reachAttackerLearnsVictimAccount、reachVictimConsentsToAttackerRequest
+  - 残した状態変数: accounts、sessions、consents、requests、codes、clock、settings、submissions、renewedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerKnownRequestCookies、attackerKnownAccounts、attackerReceivedPages
+  - 除いた状態変数: tokens、events、cancellations、issuances、grants、replayed、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、emptiedCookies、attackerCompletedCookies、attackerCodeReceivedRequests
+  - 除いたアクション: なし
+  - 除いた定数: codeLifetime、accessTokenLifetime、issuer、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、accountIds、tokenValues、requestSecrets、browserSecrets、presentedChoices、requestCookieChoices、credentialChoices、nonceChoices、clientStateChoices、attackerCredentials
+  - 除いた関数: codeLifetimeAllowed、requestLifetimeAllowed、tokenIdOf、secretDigestOf、schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、registeredClientsAllowed、credentialsMatch、clientAuthenticated、parseServerUri、plainHttpsUri、issuerAllowed、idTokenLifetimeAllowed、nonceClaimOf、idTokenClaimsOf、authTimeOf、registerAccount、logoutAccount、doneOf、authenticatedOf、eventsOf、issuanceOf、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf、endpointsAllowed、echoedState、readDestination、usesTwoMethods、clientIdsDiffer、presentedClientOf、checkTokenRequest、tokenErrorOf、tokenErrorResponse、tokenResponse、providerMetadata、tokenActive、tokenFresh、releasedClaims、checkBearerRequest、userInfo、bearerErrorResponse、accessTokenLifetimeAllowed、requestCookieLimitAllowed、requestDiscardable、tokenDiscardable、codeDiscardable
+  - 除いた選択と束縛: 6 個 (除いたアクションのものを含む)
+  - 除いたレコードの項目: AuthRequest の redirectUri、codeChallenge、nonce、clientState、StartParams の nonce、clientState、Code の account、client、redirectUri、codeChallenge、nonce、scopes、authTime、expiresAt、state、UriParts の port、AuthorizationRedirect の status、destination、clientState、issuer、ErrorPage の status、RequestCookie の maxAge
+
+### plantedRequestBesideOwn
+
+- 生成物: session.plantedRequestBesideOwn.1.qnt
+  - 対象の不変条件: attackerNeverReceivesVictimCode、consentRequired
+  - 対象の到達確認: reachAttackerReceivesOwnCode
+  - 残した状態変数: accounts、sessions、consents、requests、codes、clock、issuances、settings、submissions、renewedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerKnownRequestCookies、attackerKnownAccounts、attackerReceivedPages、attackerCodeReceivedRequests
+  - 除いた状態変数: tokens、events、cancellations、grants、replayed、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、emptiedCookies、attackerCompletedCookies
+  - 除いたアクション: なし
+  - 除いた定数: codeLifetime、accessTokenLifetime、issuer、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、accountIds、tokenValues、requestSecrets、browserSecrets、presentedChoices、requestCookieChoices、credentialChoices、nonceChoices、clientStateChoices、attackerCredentials
+  - 除いた関数: codeLifetimeAllowed、requestLifetimeAllowed、tokenIdOf、secretDigestOf、schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、registeredClientsAllowed、credentialsMatch、clientAuthenticated、parseServerUri、plainHttpsUri、issuerAllowed、idTokenLifetimeAllowed、nonceClaimOf、idTokenClaimsOf、authTimeOf、registerAccount、logoutAccount、doneOf、eventsOf、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf、endpointsAllowed、echoedState、readDestination、usesTwoMethods、clientIdsDiffer、presentedClientOf、checkTokenRequest、tokenErrorOf、tokenErrorResponse、tokenResponse、providerMetadata、tokenActive、tokenFresh、releasedClaims、checkBearerRequest、userInfo、bearerErrorResponse、accessTokenLifetimeAllowed、requestCookieLimitAllowed、requestDiscardable、tokenDiscardable、codeDiscardable
+  - 除いた選択と束縛: 6 個 (除いたアクションのものを含む)
+  - 除いたレコードの項目: AuthRequest の redirectUri、codeChallenge、nonce、clientState、StartParams の nonce、clientState、Code の client、redirectUri、codeChallenge、nonce、scopes、authTime、expiresAt、state、Issuance の browser、presented、code、authTime、at、sessionAt、authenticatedAt、UriParts の port、AuthorizationRedirect の status、destination、clientState、issuer、ErrorPage の status、RequestCookie の maxAge
+- 生成物: session.plantedRequestBesideOwn.2.qnt
+  - 対象の不変条件: なし
+  - 対象の到達確認: reachTabCompleted
+  - 残した状態変数: accounts、sessions、consents、requests、codes、clock、settings、submissions、renewedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerKnownRequestCookies、attackerKnownAccounts、attackerReceivedPages
+  - 除いた状態変数: tokens、events、cancellations、issuances、grants、replayed、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、emptiedCookies、attackerCompletedCookies、attackerCodeReceivedRequests
+  - 除いたアクション: なし
+  - 除いた定数: codeLifetime、accessTokenLifetime、issuer、idTokenLifetime、profileClaims、emailClaims、addressClaims、phoneClaims、subjectClaims、redirectStatus、badRequestStatus、unauthorizedStatus、clientChallenge、noStore、noCache、bearer、supportedGrantTypes、signingAlgorithms、issInResponseSupported、requestObjectSupported、endpoints、accountIds、tokenValues、requestSecrets、browserSecrets、presentedChoices、requestCookieChoices、credentialChoices、nonceChoices、clientStateChoices、attackerCredentials
+  - 除いた関数: codeLifetimeAllowed、requestLifetimeAllowed、tokenIdOf、secretDigestOf、schemeLabelCount、isLocalhostName、mergeFindings、redirectUriFindings、registrationFindings、registeredClientsAllowed、credentialsMatch、clientAuthenticated、parseServerUri、plainHttpsUri、issuerAllowed、idTokenLifetimeAllowed、nonceClaimOf、idTokenClaimsOf、authTimeOf、registerAccount、logoutAccount、doneOf、authenticatedOf、eventsOf、issuanceOf、isUsed、replayDetected、clientMatches、redirectMatches、verifierMatches、notExpired、exchangeCode、revokeTokensOf、grantOf、endpointsAllowed、echoedState、readDestination、usesTwoMethods、clientIdsDiffer、presentedClientOf、checkTokenRequest、tokenErrorOf、tokenErrorResponse、tokenResponse、providerMetadata、tokenActive、tokenFresh、releasedClaims、checkBearerRequest、userInfo、bearerErrorResponse、accessTokenLifetimeAllowed、requestCookieLimitAllowed、requestDiscardable、tokenDiscardable、codeDiscardable
+  - 除いた選択と束縛: 6 個 (除いたアクションのものを含む)
+  - 除いたレコードの項目: AuthRequest の redirectUri、codeChallenge、nonce、clientState、StartParams の nonce、clientState、Code の account、client、redirectUri、codeChallenge、nonce、scopes、authTime、expiresAt、state、UriParts の port、AuthorizationRedirect の status、destination、clientState、issuer、ErrorPage の status、RequestCookie の maxAge

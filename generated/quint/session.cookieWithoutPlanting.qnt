@@ -1,7 +1,7 @@
 module session {
   // 検査範囲 cookieWithoutPlanting: 攻撃者と被害者がそれぞれの Cookie で認可を進め、Cookie の植え付けが起きない対照
   // 対象: 不変条件 attackerCookieNeverSignsInVictim、consentRequired。到達確認 reachVictimLoginBesideAttacker、reachTabCompleted
-  // 影響錐の縮約で除いた状態変数: tokens、events、cancellations、grants、replayed、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、emptiedCookies、attackerCompletedCookies
+  // 影響錐の縮約で除いた状態変数: tokens、events、cancellations、grants、replayed、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、emptiedCookies、attackerCompletedCookies、attackerKnownRequestCookies、attackerKnownAccounts、attackerReceivedPages、attackerCodeReceivedRequests
   type AccountId = str
   type BrowserId = str
   type ClientId = str
@@ -134,11 +134,13 @@ module session {
   pure val malformedChoices: Set[bool] = Set(false)
   pure val attackerVerifiers: Set[Option_CodeVerifier] = Set(Option_CodeVerifier_None, Option_CodeVerifier_Some("verifier_a"))
   pure val tabIds: Set[TabId] = Set("t1")
+  pure val userRequestIds: Set[RequestId] = Set("q1", "q2", "q3")
   pure val initialCookies: Set[Option_BrowserId] = Set(Option_BrowserId_None)
   pure val requestSecretsOfTabs: (RequestId -> RequestSecret) = Map(("q1", "request_1"), ("q2", "request_2"), ("q3", "request_3"))
   pure val startBrowsersOfTabs: (RequestId -> BrowserId) = Map(("q1", "b1"), ("q2", "b2"), ("q3", "b3"))
   pure val loginSecretsOfRenewals: (int -> BrowserSecret) = Map((0, "browser_4"), (1, "browser_5"), (2, "browser_6"))
   pure val userAccounts: Set[AccountId] = Set("a1")
+  pure val attackerRequestIds: Set[RequestId] = Set("q1", "q2", "q3")
   
   // S256 の code_challenge を code_verifier から計算する
   // Quint 向けの抽象で置換 (具体定義は DSL に保持)
@@ -978,6 +980,7 @@ module session {
           not(codes.keys().contains(codeId)),
           codes' = codes.put(codeId, code),
           issuances' = issuances.union(Set(issuanceOf(rid, submitted.browser, Option_RequestBindingId_Some(started.request.binding), code, codeId, if (sessions.keys().contains(submitted.browser)) sessions.get(submitted.browser) else Map(), clock, Option_Authentication_None))),
+          userRequestIds.contains(response.request),
           browserTabs' = browserTabs.put(tab, TabState_Awaiting(response)),
           accounts' = accounts,
           sessions' = sessions,
@@ -990,6 +993,7 @@ module session {
           attackerKnownCookies' = attackerKnownCookies,
         }
         | Option_Code_None => all {
+          userRequestIds.contains(response.request),
           browserTabs' = browserTabs.put(tab, TabState_Awaiting(response)),
           accounts' = accounts,
           sessions' = sessions,
@@ -1481,6 +1485,7 @@ module session {
           not(codes.keys().contains(codeId)),
           codes' = codes.put(codeId, code),
           issuances' = issuances.union(Set(issuanceOf(rid, submitted.browser, Option_RequestBindingId_Some(started.request.binding), code, codeId, if (sessions.keys().contains(submitted.browser)) sessions.get(submitted.browser) else Map(), clock, Option_Authentication_None))),
+          attackerRequestIds.contains(response.request),
           attackerKnownCookies' = attackerKnownCookies.union(match response.setCookie {
             | Option_BrowserId_Some(issuedCookie) => Set(issuedCookie)
             | Option_BrowserId_None => Set()
@@ -1496,6 +1501,7 @@ module session {
           browserTabs' = browserTabs,
         }
         | Option_Code_None => all {
+          attackerRequestIds.contains(response.request),
           attackerKnownCookies' = attackerKnownCookies.union(match response.setCookie {
             | Option_BrowserId_Some(issuedCookie) => Set(issuedCookie)
             | Option_BrowserId_None => Set()
@@ -1545,6 +1551,25 @@ module session {
     val ctx = { accounts: accounts, session: if (sessions.keys().contains(browserId)) sessions.get(browserId) else Map(), consents: consents }
     val submitted = { browser: browserId, client: request.query.client, redirectUri: request.query.redirectUri, prompt: request.query.prompt, maxAge: request.query.maxAge, idTokenHint: request.query.idTokenHint, codeChallenge: request.query.codeChallenge, challengeMethod: request.query.challengeMethod, responseType: request.query.responseType, scope: request.query.scope, requestObject: request.query.requestObject, malformed: request.query.malformed }
     val started = startRequest(submitted, ctx, clock, codeId, requestBindingOf(requestSecret), settings)
+    val answered = startResponse(requests.put(rid, started.request), rid, requestSecret, request.requestCookies, ctx, clock, match started.code {
+      | Option_Code_Some(_) => Option_AuthorizationCode_Some(authorizationCode)
+      | Option_Code_None => Option_AuthorizationCode_None
+    }, Option_Refusal_None)
+    val response = { setCookie: match request.cookie {
+      | Option_BrowserId_Some(_) => Option_BrowserId_None
+      | Option_BrowserId_None => Option_BrowserId_Some(browserId)
+    }, requestCookie: match answered.requestCookie {
+      | Option_RequestCookie_Some(issuedRequestCookie) => Option_RequestBindingId_Some(requestBindingOf(issuedRequestCookie.secret))
+      | Option_RequestCookie_None => Option_RequestBindingId_None
+    }, removedCookies: answered.removedCookies, request: rid, display: match answered.page {
+      | AuthorizationResponse_Interact(page) => Display_Prompted(page)
+      | AuthorizationResponse_Complete => Display_CompletionAsked
+      | AuthorizationResponse_Redirect(redirect) => match redirect.result {
+          | AuthorizationResult_CodeIssued(_) => Display_CodeDelivered
+          | AuthorizationResult_ErrorReturned(_) => Display_ErrorDelivered
+        }
+      | AuthorizationResponse_ShowError(errorPage) => Display_ErrorShown(errorPage.reason)
+    } }
     all {
       match request.cookie {
         | Option_BrowserId_Some(_) => true
@@ -1562,6 +1587,7 @@ module session {
           not(codes.keys().contains(codeId)),
           codes' = codes.put(codeId, code),
           issuances' = issuances.union(Set(issuanceOf(rid, submitted.browser, Option_RequestBindingId_Some(started.request.binding), code, codeId, if (sessions.keys().contains(submitted.browser)) sessions.get(submitted.browser) else Map(), clock, Option_Authentication_None))),
+          attackerRequestIds.contains(response.request),
           accounts' = accounts,
           sessions' = sessions,
           consents' = consents,
@@ -1574,6 +1600,7 @@ module session {
           attackerKnownCookies' = attackerKnownCookies,
         }
         | Option_Code_None => all {
+          attackerRequestIds.contains(response.request),
           accounts' = accounts,
           sessions' = sessions,
           consents' = consents,
