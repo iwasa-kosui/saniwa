@@ -20,12 +20,14 @@ import type { Value } from "../src/eval/eval.ts";
 import type { Expr, FnDef, Module } from "../src/ir/ir.ts";
 import { Ident } from "../src/ir/name.ts";
 import { clientDocumentScenario, clientIdentifierVectors } from "./support/client-document-scenario.ts";
+import { listCases, listFns, listTypes } from "./support/lists.ts";
 import { maxAgeBoundary } from "./support/max-age-boundary.ts";
 import { responseScenarioOf } from "./support/response-scenario.ts";
 import { scenarioOf } from "./support/scenario.ts";
 import { seedOf } from "./support/seed.ts";
 import { adaptExterns, fromTypeScript, generatorOf, toTypeScript } from "./support/typescript.ts";
 import type { Runtime } from "./support/typescript.ts";
+import { casesOf, expectedKeys } from "./support/wire.ts";
 
 const emitted = (m: Module, configurable: readonly string[] = implementationOptions.configurable) => emitTypeScript(m, { ...implementationOptions, configurable });
 const output = emitted(sessionModule);
@@ -206,6 +208,36 @@ describe("差分テストの感度", () => {
     const detected = functions.filter((name) =>
       (inputs.get(name) ?? []).slice(0, 300).some((args, i) => actual(rt, broken, name, args) !== results.get(name)?.[i]));
     expect(detected.length).toBeGreaterThan(0);
+  });
+});
+
+describe("列の絞り込みと連結の生成", () => {
+  const dir = path.join(checkOutDir, `typescript-lists-${process.pid}`);
+  afterAll(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+  it("生成した関数が、参照の評価器と同じ結果を返す", async () => {
+    const small: Module = {
+      ...sessionModule, types: listTypes, externs: [], consts: [], fns: listFns, publicFns: listFns.map((f) => f.name), ruleSets: [], configRules: [],
+      vars: [], init: { binds: [], assigns: [] }, actions: [], invariants: [], reaches: [], typeAbstractions: [], fnAbstractions: [], scopes: [],
+    };
+    const r = emitTypeScript(small, { configurable: [], environment: [] });
+    if (!r.ok) throw new Error(JSON.stringify(r.error));
+    fs.mkdirSync(dir, { recursive: true });
+    fs.copyFileSync(typescriptRuntime, path.join(dir, "runtime.ts"));
+    fs.writeFileSync(path.join(dir, "session.ts"), r.value.source);
+    const rt: Runtime = await import(pathToFileURL(path.join(dir, "runtime.ts")).href);
+    const module: Loaded = await import(pathToFileURL(path.join(dir, "session.ts")).href);
+    if (typeof module.create !== "function") throw new Error("create がありません");
+    const impl: Implementation = module.create({}, module.modelConfig);
+    const requested = [...casesOf(small, r.value.functions, 200), ...listCases];
+    const found = requested.map(({ fn: name, args }) => {
+      const fn = fnOf(small, name);
+      const f = impl[name];
+      if (typeof f !== "function") throw new Error(`生成した関数 ${name} がありません`);
+      return key(fromTypeScript(small, fn.returns, f(...fn.params.map((p, i) => toTypeScript(small, rt, p.ty, args[i] ?? false)))));
+    });
+    expect([...r.value.functions].sort()).toEqual(listFns.map((f) => f.name as string).sort());
+    expect(found).toEqual(expectedKeys(small, requested));
   });
 });
 

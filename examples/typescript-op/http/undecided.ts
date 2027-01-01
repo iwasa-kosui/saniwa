@@ -1,5 +1,6 @@
 import { int } from "../../../generated/typescript/runtime.ts";
 import type { ServerUri } from "../../../generated/typescript/session.ts";
+import type { ThrottlePeriod } from "../domain/login-throttle.ts";
 import type { Html } from "../host/html.ts";
 import { browserHeaders, htmlResponse } from "./responses.ts";
 
@@ -15,6 +16,7 @@ export const undecided = {
   seeOther: (location: string, cookies: readonly string[] = []) => new Response(null, { status: 303, headers: browserHeaders(cookies, { location }) }),
   loginRejected: (body: Html, cookies: readonly string[]) => htmlResponse(int(400), body, cookies),
   providerUnavailable: (body: Html, cookies: readonly string[]) => htmlResponse(int(502), body, cookies),
+  tooManyAttempts: (body: Html, retryAfter: ThrottlePeriod) => htmlResponse(int(429), body, [], { "retry-after": String(retryAfter) }),
   unreadableRequest: () => plain(400, "リクエストを解釈できません。"),
   notFound: () => plain(404, "ページが見つかりません。"),
   methodNotAllowed: (allowed: readonly string[]) => plain(405, "このメソッドには対応していません。", { allow: allowed.join(", ") }),

@@ -1,0 +1,73 @@
+import { none, ValueSet } from "../../../generated/typescript/runtime.ts";
+import {
+  AccountId, ClientAuthentication, ClientId, ClientRegistration, ClientSecret, OpSettings, PkceRequirement,
+} from "../../../generated/typescript/session.ts";
+import { standardExterns } from "../../../generated/typescript/standard.ts";
+import { base64url } from "../../../generated/typescript/std.ts";
+import { ClientName } from "../config.ts";
+import type { LoginThrottleSettings, RegisteredClient } from "../config.ts";
+import { composeOpenIdProvider } from "../demo.ts";
+import type { OpenIdProvider, User } from "../demo.ts";
+import { Password, Username } from "../host/accounts.ts";
+import type { Clock } from "../host/clock.ts";
+import { generateSigningKey } from "../host/keys.ts";
+import type { Random } from "../host/random.ts";
+import { createMemoryStore } from "../store/memory.ts";
+import { createMemoryThrottleStore } from "../store/throttle.ts";
+import { conformanceIssuer, redirectUri } from "./settings.ts";
+
+export type ClientCredentials = { readonly id: ClientId; readonly secret: ClientSecret };
+
+export type Credentials = {
+  readonly user: User;
+  readonly clients: { readonly basic: ClientCredentials; readonly basic2: ClientCredentials; readonly post: ClientCredentials };
+};
+
+export type ConformanceDependencies = {
+  readonly clock: Clock;
+  readonly random: Random;
+  readonly reportError: (error: unknown) => void;
+};
+
+const loginThrottle: LoginThrottleSettings = {
+  usernameAndSource: { attempts: 1_000, windowSeconds: 900 },
+  source: { attempts: 1_000, windowSeconds: 900 },
+  username: { attempts: 1_000, windowSeconds: 3600 },
+  registration: { attempts: 1_000, windowSeconds: 3600 },
+};
+
+export type ConformanceProvider = OpenIdProvider & { readonly credentials: Credentials };
+
+const registrationOf = ({ id, secret }: ClientCredentials, authenticationOf: typeof ClientAuthentication.SecretBasic): RegisteredClient => ({
+  id,
+  name: ClientName.from("適合試験用クライアント"),
+  registration: ClientRegistration.of({
+    applicationType: none(),
+    redirectUris: ValueSet.of(redirectUri),
+    authentication: authenticationOf(standardExterns.digestClientSecret(secret)),
+  }),
+});
+
+export const createConformanceProvider = async ({ clock, random, reportError }: ConformanceDependencies): Promise<ConformanceProvider> => {
+  const user = { id: AccountId.from("conformance-user"), username: Username.from("conformance"), password: Password.from(base64url(random(16))) };
+  const issued = (id: string): ClientCredentials => ({ id: ClientId.from(id), secret: ClientSecret.from(base64url(random(32))) });
+  const clients = { basic: issued("conformance-basic"), basic2: issued("conformance-basic2"), post: issued("conformance-post") };
+  const provider = await composeOpenIdProvider(OpSettings.of({ pkce: PkceRequirement.PublicClients }), {
+    issuer: conformanceIssuer,
+    users: [user],
+    clients: [
+      registrationOf(clients.basic, ClientAuthentication.SecretBasic),
+      registrationOf(clients.basic2, ClientAuthentication.SecretBasic),
+      registrationOf(clients.post, ClientAuthentication.SecretPost),
+    ],
+    signingKey: await generateSigningKey(),
+    openStore: createMemoryStore,
+    openThrottleStore: createMemoryThrottleStore,
+    loginThrottle,
+    clock,
+    random,
+    reportError,
+  });
+  if (provider.kind === "Err") throw new Error("適合試験の利用者を登録できません");
+  return { ...provider.value, credentials: { user, clients } };
+};

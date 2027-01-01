@@ -5,6 +5,8 @@ export type Store<S> = {
   readonly transact: <T>(run: (state: S) => Step<S, T>) => T;
 };
 
+export type OpenStore = <S>(initial: S, refresh: (state: S) => S) => Store<S>;
+
 export const createMemoryStore = <S>(initial: S, refresh: (state: S) => S): Store<S> => {
   let current = initial;
   return {

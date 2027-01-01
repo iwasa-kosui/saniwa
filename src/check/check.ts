@@ -62,6 +62,28 @@ const charsetPatterns: Readonly<Record<Charset, RegExp>> = {
   unreserved: /^[A-Za-z0-9\-._~]*$/u,
 };
 
+const charsetInclusion: Readonly<Record<Charset, Readonly<Record<Charset, boolean>>>> = {
+  ascii: { ascii: true, base64url: false, unreserved: false },
+  base64url: { ascii: true, base64url: true, unreserved: true },
+  unreserved: { ascii: true, base64url: false, unreserved: true },
+};
+const isWithinCharset = (inner: Charset | undefined, outer: Charset): boolean => inner !== undefined && charsetInclusion[inner][outer];
+const charsetOf = (decl: TypeDecl | undefined): Charset | undefined => {
+  switch (decl?.kind) {
+    case "string":
+      return decl.charset;
+    case "uri":
+      return "ascii";
+    default:
+      return undefined;
+  }
+};
+
+const asciiOnlyRuntimes: ReadonlySet<string> = new Set(["std.ascii", "std.digest"]);
+
+const loneSurrogate = /\p{Surrogate}/u;
+const loneSurrogateMessage = "対になっていないサロゲートがあります";
+
 export const describeConstraintViolation = (decl: TypeDecl, value: string): string | undefined => {
   switch (decl.kind) {
     case "string": {
@@ -87,6 +109,12 @@ export const describeConstraintViolation = (decl: TypeDecl, value: string): stri
     default:
       return "値を持てない型です";
   }
+};
+
+const describeWrittenViolation = (decl: TypeDecl, value: string): string | undefined => {
+  if (loneSurrogate.test(value)) return loneSurrogateMessage;
+  if (decl.kind === "uri" && !charsetPatterns.ascii.test(value)) return "文字集合 ascii に含まれない文字があります";
+  return describeConstraintViolation(decl, value);
 };
 
 export type CheckOptions = { readonly coverage: boolean };
@@ -174,7 +202,6 @@ export const check = (m: Module, options: CheckOptions = { coverage: true }): Re
   }
 
   const declOf = (t: TyType): TypeDecl | undefined => (t.kind === "named" ? types.get(t.name) : undefined);
-  const isStringKind = (t: TyType): boolean => declOf(t)?.kind === "string";
 
   const showTy = Ty.show;
   const expect = (actual: TyType | undefined, expected: TyType, location: string, what: string): void => {
@@ -192,6 +219,12 @@ export const check = (m: Module, options: CheckOptions = { coverage: true }): Re
     validTy(e.returns, `外部関数 ${e.name}`);
     if (e.failure !== undefined) validTy(e.failure, `外部関数 ${e.name}`);
     fnSigs.set(e.name, { params: e.params, returns: signatureOfExtern(e), index: -1 });
+    if (!asciiOnlyRuntimes.has(e.runtime)) continue;
+    for (const p of e.params) {
+      if (!isWithinCharset(charsetOf(declOf(p.ty)), "ascii")) {
+        fail("typeMismatch", `外部関数 ${e.name}.${p.name}`, `標準の部品 ${e.runtime} に渡す型 ${showTy(p.ty)} の文字集合が ascii の範囲ではありません`);
+      }
+    }
   }
 
   const consts = new Map<string, TyType>();
@@ -271,7 +304,7 @@ export const check = (m: Module, options: CheckOptions = { coverage: true }): Re
         const d = types.get(e.type);
         if (d?.kind !== "string" && d?.kind !== "uri") fail("typeMismatch", location, `型 ${e.type} は文字列型でも URI 型でもありません`);
         else {
-          const v = describeConstraintViolation(d, e.value);
+          const v = describeWrittenViolation(d, e.value);
           if (v !== undefined) fail("invalidLiteral", location, `リテラル ${JSON.stringify(e.value)} が型 ${e.type} の制約に反します: ${v}`);
         }
         return Ty.named(e.type);
@@ -510,10 +543,45 @@ export const check = (m: Module, options: CheckOptions = { coverage: true }): Re
       }
       case "split": {
         const v = go(e.value);
-        if (v !== undefined && !isStringKind(v)) fail("typeMismatch", location, "split の対象が文字列型ではありません");
-        if (types.get(e.into)?.kind !== "string") fail("typeMismatch", location, `split の要素型 ${e.into} が文字列型ではありません`);
+        const from = v === undefined ? undefined : declOf(v);
+        const sourceCharset = charsetOf(from);
+        if (v !== undefined && sourceCharset === undefined) fail("typeMismatch", location, `split の対象の型 ${showTy(v)} に文字集合の制約がありません`);
+        if (from?.kind === "string" && from.secret === true) fail("typeMismatch", location, `split の対象の型 ${from.name} が秘密です`);
+        const into = types.get(e.into);
+        if (into?.kind !== "string") fail("typeMismatch", location, `split の要素型 ${e.into} が文字列型ではありません`);
+        else {
+          if (into.secret === true) fail("typeMismatch", location, `split の要素型 ${into.name} が秘密です`);
+          if (from !== undefined && sourceCharset !== undefined && !isWithinCharset(sourceCharset, into.charset)) {
+            fail("typeMismatch", location, `split の対象の型 ${from.name} の文字集合 ${sourceCharset} が、要素型 ${into.name} の文字集合 ${into.charset} に含まれません`);
+          }
+        }
         if (e.separator.length === 0) fail("invalidLiteral", location, "split の区切りが空です");
+        if (loneSurrogate.test(e.separator)) fail("invalidLiteral", location, `split の区切りに${loneSurrogateMessage}`);
         return Ty.list(Ty.named(e.into));
+      }
+      case "join": {
+        const l = go(e.list);
+        const elem = l?.kind === "list" ? declOf(l.elem) : undefined;
+        if (l !== undefined && l.kind !== "list") fail("typeMismatch", location, "join の対象が List ではありません");
+        else if (l !== undefined) {
+          if (elem?.kind !== "string") fail("typeMismatch", location, "join の要素型が文字列型ではありません");
+          else if (elem.secret === true) fail("typeMismatch", location, `join の要素型 ${elem.name} が秘密です`);
+        }
+        if (e.separator.length === 0) fail("invalidLiteral", location, "join の区切りが空です");
+        const into = types.get(e.into);
+        if (into?.kind !== "string") {
+          fail("typeMismatch", location, `join の結果の型 ${e.into} が文字列型ではありません`);
+        } else {
+          if (into.secret === true) fail("typeMismatch", location, `join の結果の型 ${e.into} が秘密です`);
+          if (elem?.kind === "string" && !isWithinCharset(charsetOf(elem), into.charset)) {
+            fail("typeMismatch", location, `join の要素型 ${elem.name} の文字集合 ${elem.charset} が、結果の型 ${into.name} の文字集合 ${into.charset} に含まれません`);
+          }
+          if (into.maxLength !== undefined) fail("typeMismatch", location, `join の結果の型 ${e.into} に長さの上限があります`);
+          if (into.minLength !== undefined && into.minLength > 0) fail("typeMismatch", location, `join の結果の型 ${e.into} の長さの下限が 0 ではありません`);
+          const violation = e.separator.length === 0 ? undefined : describeWrittenViolation(into, e.separator);
+          if (violation !== undefined) fail("invalidLiteral", location, `join の区切りが型 ${e.into} の制約に反します: ${violation}`);
+        }
+        return Ty.named(e.into);
       }
       case "listFold": {
         const l = go(e.list);
@@ -525,6 +593,14 @@ export const check = (m: Module, options: CheckOptions = { coverage: true }): Re
         const bt = go(e.body, inner);
         if (init !== undefined) expect(bt, init, location, "listFold の本体");
         return init;
+      }
+      case "listFilter": {
+        const l = go(e.list);
+        if (l !== undefined && l.kind !== "list") fail("typeMismatch", location, "listFilter の対象が List ではありません");
+        bound(e.param, scope);
+        const bt = go(e.body, extend(scope, e.param, l?.kind === "list" ? l.elem : undefined));
+        expect(bt, Ty.bool, location, "述語");
+        return l?.kind === "list" ? l : undefined;
       }
       case "mapLit": {
         validTy(e.key, location);
@@ -815,7 +891,7 @@ export const check = (m: Module, options: CheckOptions = { coverage: true }): Re
     if (new Set(a.representatives.map((r) => r.label)).size !== a.representatives.length) fail("invalidAbstraction", loc, "代表値の名前が重複しています");
     if (new Set(a.representatives.map((r) => r.value)).size !== a.representatives.length) fail("invalidAbstraction", loc, "代表値が指す具体値が重複しています");
     for (const r of a.representatives) {
-      const v = describeConstraintViolation(d, r.value);
+      const v = describeWrittenViolation(d, r.value);
       if (v !== undefined) fail("invalidAbstraction", loc, `代表値 ${r.label} の具体値が型の制約に反します: ${v}`);
     }
   }

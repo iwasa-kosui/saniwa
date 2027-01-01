@@ -16,6 +16,9 @@ export const notices = {
   unusableCredentials: { screen: "Create", text: "ユーザー名またはパスワードの形式が正しくありません。" },
   accountNotSelected: { screen: "SelectAccount", text: "アカウントを選択してください。" },
   consentUnreadable: { screen: "Consent", text: "同意を確認できませんでした。内容を確認し、もう一度操作してください。" },
+  tooManyLogins: { screen: "Login", text: "ログインの試行回数が上限に達しました。しばらく時間をおいてから、もう一度操作してください。" },
+  loginInProgress: { screen: "Login", text: "ほかのログインを処理しています。しばらくしてから、もう一度操作してください。" },
+  tooManyRegistrations: { screen: "Create", text: "アカウント登録の試行回数が上限に達しました。しばらく時間をおいてから、もう一度操作してください。" },
 } as const satisfies Readonly<Record<string, Notice>>;
 
 const refusalTexts: Readonly<Record<Refusal, string>> = {
@@ -50,7 +53,7 @@ const scopeText = (scope: ScopeToken): string => scopeTexts.get(scope) ?? scope;
 
 export type Names = {
   readonly client: (id: ClientId) => ClientName;
-  readonly account: (id: AccountId) => Username;
+  readonly account: (id: AccountId) => Option<Username>;
 };
 
 export const createViews = (names: Names, pathOf: (rid: RequestId, operation: string) => string) => {
@@ -58,14 +61,24 @@ export const createViews = (names: Names, pathOf: (rid: RequestId, operation: st
 
   const service = (client: ClientId): Html => html`<dl><dt>サービス</dt><dd>${names.client(client)}</dd></dl>`;
 
+  const registeredName = (id: AccountId): Username => {
+    const name = names.account(id);
+    if (name.kind === "None") throw new Error("アカウントの記録がありません");
+    return name.value;
+  };
+
+  const anyUsernameInput = html`<input id="username" name="username" autocomplete="username" maxlength="64" required autofocus>`;
+
   const usernameInput = (target: LoginTarget): Html => {
     switch (target.kind) {
       case "AnyAccount":
-        return html`<input id="username" name="username" autocomplete="username" maxlength="64" required autofocus>`;
+        return anyUsernameInput;
       case "Suggested":
-        return html`<input id="username" name="username" autocomplete="username" maxlength="64" required value="${names.account(target.value)}">`;
-      case "Required":
-        return html`<input id="username" name="username" autocomplete="username" readonly value="${names.account(target.value)}">`;
+        return html`<input id="username" name="username" autocomplete="username" maxlength="64" required value="${registeredName(target.value)}">`;
+      case "Required": {
+        const name = names.account(target.value);
+        return name.kind === "Some" ? html`<input id="username" name="username" autocomplete="username" readonly value="${name.value}">` : anyUsernameInput;
+      }
     }
   };
 
@@ -98,7 +111,7 @@ ${usernameInput(target)}
   const selectAccount = (rid: RequestId, client: ClientId, accounts: Iterable<AccountId>): readonly Html[] => [
     service(client),
     html`<form method="post" action="${pathOf(rid, "select-account")}">${[...accounts].map(
-      (account) => html`<button name="account" value="${account}">${names.account(account)}</button>`,
+      (account) => html`<button name="account" value="${account}">${registeredName(account)}</button>`,
     )}</form>`,
     cancelForm(rid, html`<button class="quiet">キャンセル</button>`),
   ];
@@ -108,7 +121,7 @@ ${usernameInput(target)}
     return [
       html`<dl>
 <dt>サービス</dt><dd>${names.client(client)}</dd>
-<dt>アカウント</dt><dd>${names.account(account.value)}</dd>
+<dt>アカウント</dt><dd>${registeredName(account.value)}</dd>
 <dt>提供する情報</dt><dd><ul>${[...scopes].map((scope) => html`<li>${scopeText(scope)}</li>`)}</ul></dd>
 </dl>`,
       html`<form method="post" action="${pathOf(rid, "consent")}">
@@ -144,12 +157,13 @@ ${usernameInput(target)}
       const { title, content } = contentOf(rid, page.client, page.screen);
       return layout(title, [...alertsOf(page, notice).map(alert), ...content]);
     },
-    continuation: (rid: RequestId, { client, account }: Continuation): Html =>
+    continuation: (rid: RequestId, { client, account }: Continuation, notice: Option<string>): Html =>
       layout("続行の確認", [
+        ...(notice.kind === "Some" ? [alert(notice.value)] : []),
         alert("別の画面で手続きが進んだため、続行の確認が必要です。"),
         html`<dl>
 <dt>サービス</dt><dd>${names.client(client)}</dd>
-${account.kind === "Some" ? html`<dt>アカウント</dt><dd>${names.account(account.value)}</dd>` : ""}
+${account.kind === "Some" ? html`<dt>アカウント</dt><dd>${registeredName(account.value)}</dd>` : ""}
 </dl>`,
         html`<form method="post" action="${pathOf(rid, "complete")}">
 ${account.kind === "Some" ? html`<input type="hidden" name="account" value="${account.value}">` : ""}
@@ -159,15 +173,16 @@ ${account.kind === "Some" ? html`<input type="hidden" name="account" value="${ac
       ]),
     accounts: (action: string, accounts: Iterable<AccountId>, unfinished: boolean): Html => {
       const forms = [...accounts].map((account) => html`<form method="post" action="${action}">
-<dl><dt>ユーザー名</dt><dd>${names.account(account)}</dd></dl>
+<dl><dt>ユーザー名</dt><dd>${registeredName(account)}</dd></dl>
 <input type="hidden" name="account" value="${account}">
-<button aria-label="${names.account(account)} をログアウト">ログアウト</button>
+<button aria-label="${registeredName(account)} をログアウト">ログアウト</button>
 </form>`);
       return layout("ログイン中のアカウント", [
         ...(unfinished ? [alert("ログアウトを適用できませんでした。ログイン中のアカウントを確認してください。")] : []),
         ...(forms.length > 0 ? forms : [html`<p>ログイン中のアカウントはありません。</p>`]),
       ]);
     },
+    throttled: (text: string): Html => layout("試行回数の制限", [alert(text)]),
     error: (reason: PageReason): Html => layout("エラー", [html`<p>${reasonTexts[reason]}</p>`]),
   };
 };

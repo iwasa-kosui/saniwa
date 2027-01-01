@@ -1,8 +1,8 @@
 # session: 規格の要求と制約の対応
 
 - 形式: saniwa-trace/3
-- ハッシュ: sha256:a61760f5e0a9139c3aa3f848b89e7eca5cbfd249c96b3747d6982c8dff9bca43
-- 要求 298 件、設計判断 136 件、制約 381 件、不変条件 63 件、変異 142 件
+- ハッシュ: sha256:32eef5c90af979c766f796efb828bf924185d924222a2d1b47d70d9919ec2666
+- 要求 304 件、設計判断 137 件、制約 381 件、不変条件 63 件、変異 142 件
 - 引用は、原文を取得して照合した結果を quoteVerified に記録している
 
 ## 要求
@@ -2062,7 +2062,7 @@
 - 条件: UserInfo エンドポイント
 - 節: 5.3 https://openid.net/specs/openid-connect-core-1_0.html#UserInfo
 - 引用: The UserInfo Endpoint SHOULD support the use of Cross-Origin Resource Sharing (CORS) (原文を取得して照合した)
-- 適用しない。理由: モデルにブラウザの HTTP の処理が無いため、制約が無い。UserInfo の応答に Access-Control-Allow-Origin を付けることは、HTTP の層の要求である。外側の層は未実装で、DSL から設計し直すため、この要求は確認していない。
+- 適用しない。理由: モデルに HTTP の層が無いため、制約と不変条件が無い。CORS の応答は HTTP の層の処理である。TypeScript の参考実装 (examples/typescript-op/http/cors.ts) は手書きのコードで UserInfo エンドポイントの CORS に対応し、tests/example-cors.test.ts がその動作を確認している。生成するコードは CORS に対応しない。
 - 適用する制約:
   - なし
 - 確認する不変条件:
@@ -2308,6 +2308,51 @@
 - 検出する変異:
   - なし
 
+#### oidc-discovery/cors/authorization-endpoint: 認可エンドポイントで CORS を使わない
+
+- 強さ: NOT RECOMMENDED (推奨)
+- 主体: OP
+- 条件: 認可エンドポイント
+- 節: 3 https://openid.net/specs/openid-connect-discovery-1_0.html#ProviderMetadata
+- 引用: The use of CORS at the Authorization Endpoint is NOT RECOMMENDED as it is redirected to by the client and not directly accessed. (原文を取得して照合した)
+- 適用しない。理由: NOT RECOMMENDED で OP が主体である。モデルに HTTP の層が無いため、制約と不変条件が無い。CORS の応答は HTTP の層の処理である。TypeScript の参考実装 (examples/typescript-op/http/cors.ts) の手書きのコードは、認可エンドポイントに CORS のヘッダーを付けない。tests/example-cors.test.ts がその動作を確認している。生成するコードは CORS に対応しない。
+- 適用する制約:
+  - なし
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
+
+#### oidc-discovery/cors/client-accessed-endpoints: クライアントが直接呼ぶエンドポイントで CORS に対応する
+
+- 強さ: SHOULD (推奨)
+- 主体: OP
+- 条件: トークン、UserInfo、jwks_uri、Dynamic Client Registration などのエンドポイント
+- 節: 3 https://openid.net/specs/openid-connect-discovery-1_0.html#ProviderMetadata
+- 引用: The Token Endpoint, UserInfo Endpoint, jwks_uri endpoint, Dynamic Client Registration Endpoint, and any other endpoints directly accessed by Clients SHOULD support the use of Cross-Origin Resource Sharing (CORS) (原文を取得して照合した)
+- 適用しない。理由: SHOULD で OP が主体である。モデルに HTTP の層が無いため、制約と不変条件が無い。CORS の応答は HTTP の層の処理である。TypeScript の参考実装 (examples/typescript-op/http/cors.ts) は手書きのコードで対応し、tests/example-cors.test.ts がその動作を確認している。参考実装が対応するのは、トークンエンドポイント、UserInfo、jwks_uri、openid-configuration である。参考実装に Dynamic Client Registration のエンドポイントは無い。生成するコードは CORS に対応しない。
+- 適用する制約:
+  - なし
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
+
+#### oidc-discovery/cors/openid-configuration: openid-configuration のエンドポイントで CORS に対応する
+
+- 強さ: SHOULD (推奨)
+- 主体: OP
+- 条件: openid-configuration のエンドポイント
+- 節: 4 https://openid.net/specs/openid-connect-discovery-1_0.html#ProviderConfig
+- 引用: The openid-configuration endpoint SHOULD support the use of Cross-Origin Resource Sharing (CORS) (原文を取得して照合した)
+- 適用しない。理由: SHOULD で OP が主体である。モデルに HTTP の層が無いため、制約と不変条件が無い。CORS の応答は HTTP の層の処理である。TypeScript の参考実装 (examples/typescript-op/http/cors.ts) は手書きのコードで対応し、tests/example-cors.test.ts がその動作を確認している。参考実装は openid-configuration を全オリジンに許可する。生成するコードは CORS に対応しない。
+- 適用する制約:
+  - なし
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
+
 #### oidc-discovery/metadata/authorization-endpoint-https: 認可エンドポイントを https とする
 
 - 強さ: MUST (必須)
@@ -2514,6 +2559,29 @@
   - session/invariant/renewal-keeps-accounts ログインと新規登録で Cookie の値を替えると、新しい値は、認証したアカウントと、前の値でログイン済みだったすべてのアカウントを持つ。前の値は空になり、ほかの値は変わらない [renewalKeepsAccounts]。要求の一部だけを適用する。理由: 今の値からログイン状態を外すことを扱う。別のアカウントの引き継ぎと、新規登録を対象に含めることは、設計判断による。
 - 検出する変異:
   - dropOtherAccounts: 新しい値には認証したアカウントだけを移し、ログイン済みの別のアカウントを引き継がない (不変条件 renewalKeepsAccounts)
+
+### RFC 10017
+
+- 識別子: rfc10017
+- 版: RFC 10017
+- URL: https://www.rfc-editor.org/rfc/rfc10017.html
+- 強さの語の解釈の宣言: 節 2 https://www.rfc-editor.org/rfc/rfc10017.html#section-2
+  - 引用: when, and only when, they appear in all capitals, as shown here. (原文を取得して照合した)
+
+#### rfc10017/cors/necessary-headers: ブラウザのアプリケーションに必要な CORS のヘッダーを返す
+
+- 強さ: MUST (必須)
+- 主体: OP
+- 条件: ブラウザのアプリケーションが認可サーバーかリソースサーバーを別のオリジンから呼ぶとき
+- 節: 6.3.3.4 https://www.rfc-editor.org/rfc/rfc10017.html#section-6.3.3.4
+- 引用: The authorization server and the resource server MUST send necessary CORS headers (defined in [Fetch]) to enable the application to make the necessary cross-origin requests. (原文を取得して照合した)
+- 未対応: 制約と不変条件が無い。理由: モデルに HTTP の層が無いため、制約と不変条件が無い。CORS の応答は HTTP の層の処理である。TypeScript の参考実装 (examples/typescript-op/http/cors.ts) は手書きのコードで対応し、tests/example-cors.test.ts がその動作を確認している。参考実装は Discovery と JWKS を全オリジンに許可する。参考実装はトークンエンドポイントと UserInfo を登録済みの公開 web クライアントのオリジンに許可する。生成するコードは CORS に対応しない。
+- 適用する制約:
+  - なし
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
 
 ### RFC 3986
 
@@ -2962,7 +3030,7 @@
 - 条件: 認証に使う値を発行するとき
 - 節: 10.10 https://www.rfc-editor.org/rfc/rfc6749.html#section-10.10
 - 引用: The authorization server MUST prevent attackers from guessing access tokens, authorization codes, refresh tokens, resource owner passwords, and client credentials. (原文を取得して照合した)
-- 未対応: 不変条件が無い。理由: 秘密の値の形式の下限で、推測を防ぐ。モデルに推測の確率が無いため、確認する不変条件は無い。
+- 未対応: 不変条件が無い。理由: 認可コードとアクセストークンと client_secret の推測は、秘密の値の形式の下限で防ぐ。利用者のパスワードの推測は、参考実装がパスワードの試行回数を制限して防ぐ。試行回数の制限は生成物の外側の処理であり、モデルには含まれない。モデルに推測の確率も無いため、確認する不変条件は無い。
 - 適用する制約:
   - session/access-token/format アクセストークンは、256ビットの値を base64url で表した43文字である [型の制約、型 AccessToken]。要求の一部だけを適用する。理由: 256ビットの乱数を表せる長さと文字集合だけを扱う。乱数で作る処理は純粋関数の外側に置く。この外側の層は未実装で、DSL から設計し直す。
   - session/authorization-code/format 認可コードは、256ビットの値を base64url で表した43文字である [型の制約、型 AuthorizationCode]。要求の一部だけを適用する。理由: 256ビットの乱数を表せる長さと文字集合だけを扱う。乱数で作る処理は純粋関数の外側に置く。この外側の層は未実装で、DSL から設計し直す。
@@ -4734,6 +4802,36 @@
 - 検出する変異:
   - injectWithoutVerifier: code_verifier を照合せず、盗んだコードを別のセッションに注入できる (不変条件 injectionPrevented)
 
+#### rfc9700/cors/authorization-endpoint: 認可エンドポイントで CORS に対応しない
+
+- 強さ: MUST NOT (必須)
+- 主体: OP
+- 条件: 認可エンドポイント
+- 節: 2.6 https://www.rfc-editor.org/rfc/rfc9700.html#section-2.6
+- 引用: CORS MUST NOT be supported at the authorization endpoint, as the client does not access this endpoint directly (原文を取得して照合した)
+- 未対応: 制約と不変条件が無い。理由: モデルに HTTP の層が無いため、制約と不変条件が無い。CORS の応答は HTTP の層の処理である。TypeScript の参考実装 (examples/typescript-op/http/cors.ts) の手書きのコードは、認可エンドポイントに CORS のヘッダーを付けない。tests/example-cors.test.ts がその動作を確認している。生成するコードは CORS に対応しない。
+- 適用する制約:
+  - なし
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
+
+#### rfc9700/cors/client-accessed-endpoints: クライアントが直接呼ぶエンドポイントで CORS に対応してよい
+
+- 強さ: MAY (任意)
+- 主体: OP
+- 条件: トークン、メタデータ、jwks_uri、Dynamic Client Registration のエンドポイント
+- 節: 2.6 https://www.rfc-editor.org/rfc/rfc9700.html#section-2.6
+- 引用: endpoints directly accessed by such clients including the Token Endpoint, Authorization Server Metadata Endpoint, jwks_uri Endpoint, and Dynamic Client Registration Endpoint MAY support the use of Cross-Origin Resource Sharing (CORS) (原文を取得して照合した)
+- 適用しない。理由: MAY で OP が主体である。モデルに HTTP の層が無いため、制約と不変条件が無い。CORS の応答は HTTP の層の処理である。TypeScript の参考実装 (examples/typescript-op/http/cors.ts) は手書きのコードで対応し、tests/example-cors.test.ts がその動作を確認している。参考実装が対応するのは、トークンエンドポイント、UserInfo、openid-configuration、jwks_uri である。参考実装に Dynamic Client Registration のエンドポイントは無い。生成するコードは CORS に対応しない。
+- 適用する制約:
+  - なし
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
+
 #### rfc9700/open-redirector/authenticate-first: リダイレクトの前に利用者を認証し、silent authentication を除いて必要なら認証情報の入力を求める
 
 - 強さ: MUST (必須)
@@ -5476,6 +5574,14 @@
 - 根拠にする不変条件:
   - session/invariant/consent-required 必要な同意なしにコードを発行しない。求められた scope のすべてに、発行したアカウント、クライアント、登録内容の出どころの組の同意が記録されている
   - session/invariant/disclosure-limited UserInfo が利用者の情報を返すのは、発行してから有効期間が過ぎておらず、失効もしていないアクセストークンに対してだけである。返すのは、コードを発行した利用者の、認可リクエストが求めて利用者が同意した scope のクレームだけである。誰がトークンを持っているかによらない
+
+### saniwa/cors/outside-generated-code: CORS の許可の判定とヘッダーは、生成するコードに含めない
+
+- 理由: saniwa は、CORS の許可の判定とヘッダーを生成するコードに含めず、参考実装の HTTP の層に置く。理由は、CORS がブラウザと HTTP の層の間の取り決めで状態と規則の結果に影響せず、生成の対象に HTTP の層がまだ無いためである。この決定により、生成したコードを組み込むアプリケーションは、CORS を自分で実装する必要がある。許可の範囲はアプリケーションごとに異なる可能性がある。参考実装は、Discovery と JWKS を全オリジンに許可する。参考実装は、トークンエンドポイントと UserInfo を特定のオリジンに許可する。そのオリジンは、クライアント認証を使わない登録済みの web クライアントが持つ https のリダイレクト URI のオリジンである。参考実装は、認可エンドポイントでは CORS に対応しない。参考実装は、対象のクライアント全体のオリジンの和集合で許可を判定する。プリフライトの要求には client_id が無い。参考実装は、実際の要求でもオリジンとクライアントの組を照合しない。そのため、あるクライアントのオリジンのページは、別のクライアント宛ての応答も読み取れる。RFC 10017 の6.3.3.4節は、組の照合を可能な方法として説明し、必須としていない。CORS は応答の読み取りを制御する仕組みである。CORS は認可や CSRF の対策ではない。saniwa が確認した標準は、RFC 9700 の2.6節、RFC 10017 の6.3.3.4節、OpenID Connect Core 1.0 の5.3節、OpenID Connect Discovery 1.0 の3章と4章である。saniwa は、RFC 6749、RFC 6750、RFC 6819、RFC 8414 には CORS の記述を見つけていない。
+- 根拠にする制約:
+  - なし
+- 根拠にする不変条件:
+  - なし
 
 ### saniwa/discovery/by-rule: メタデータは、設定と、検証に使う定数から作る
 
@@ -6288,9 +6394,9 @@
 - 根拠にする不変条件:
   - なし
 
-### saniwa/secret/entropy: 推測への対策は、256ビットの乱数で行い、失敗の回数による停止は設けない
+### saniwa/secret/entropy: 秘密の値の推測への対策は、256ビットの乱数で行い、失敗の回数によるクライアントの停止は設けない
 
-- 理由: 認可コードとアクセストークンと client_secret と、ログイン状態の Cookie の値と、認可リクエストごとの Cookie の値を、暗号用の乱数から256ビットで作ることを前提とする。この前提のもとで、推測できる確率は規格の上限の 2^(-160) を下回り、総当たりは成立しない。client_secret は、登録にダイジェストだけを持つため、元の値の長さも乱数で作られたことも OP は検査できない。値を作る側が、この前提どおりに作らなければ、この根拠は成り立たない。認可リクエストごとの Cookie の値がほかのリクエストの値と重ならないことも、ログイン状態の Cookie の新しい値が過去の値と重ならないことも、この前提による。認可リクエストごとの Cookie の値の重なりの検査は、全リクエストを調べる条件になるため、実装に入れない。ログイン状態の移し先については、今の値と異なり、状態にキーが無いことを調べる。保存の層がキーを消した値については、重なりを調べないため、この前提による。失敗の回数でクライアントを止めると、攻撃者が正しいクライアントを止められるため、設けない。リクエストの量の制限は、手前のプロキシなどで行う。
+- 理由: 認可コードとアクセストークンと client_secret と、ログイン状態の Cookie の値と、認可リクエストごとの Cookie の値を、暗号用の乱数から256ビットで作ることを前提とする。この前提のもとで、推測できる確率は規格の上限の 2^(-160) を下回り、総当たりは成立しない。client_secret は、登録にダイジェストだけを持つため、元の値の長さも乱数で作られたことも OP は検査できない。値を作る側が、この前提どおりに作らなければ、この根拠は成り立たない。認可リクエストごとの Cookie の値がほかのリクエストの値と重ならないことも、ログイン状態の Cookie の新しい値が過去の値と重ならないことも、この前提による。認可リクエストごとの Cookie の値の重なりの検査は、全リクエストを調べる条件になるため、実装に入れない。ログイン状態の移し先については、今の値と異なり、状態にキーが無いことを調べる。保存の層がキーを消した値については、重なりを調べないため、この前提による。失敗の回数でクライアントを止めると、攻撃者が正しいクライアントを止められるため、設けない。リクエストの量の制限は、手前のプロキシなどで行う。利用者のパスワードはこの前提の対象ではないため、本人確認を担うアプリケーションが試行回数を制限する。
 - 関係する要求: rfc6749/client-password/brute-force、rfc6749/credentials/no-guessing、rfc6749/credentials/probability
 - 根拠にする制約:
   - session/access-token/format アクセストークンは、256ビットの値を base64url で表した43文字である
@@ -6560,13 +6666,14 @@ OP が主体か主体が明示されていない必須の要求のうち、適�
 - oidc-discovery/metadata/jwks-uri-https: 不変条件が無い。設定の規則 (endpointsAllowed) で、起動時に確認する。設定の値は状態に無いため、不変条件は無い。
 - oidc-discovery/metadata/token-endpoint-https: 不変条件が無い。設定の規則 (endpointsAllowed) で、起動時に確認する。設定の値は状態に無いため、不変条件は無い。
 - oidc-discovery/metadata/userinfo-endpoint-https: 不変条件が無い。設定の規則 (endpointsAllowed) で、起動時に確認する。設定の値は状態に無いため、不変条件は無い。
+- rfc10017/cors/necessary-headers: 制約と不変条件が無い。モデルに HTTP の層が無いため、制約と不変条件が無い。CORS の応答は HTTP の層の処理である。TypeScript の参考実装 (examples/typescript-op/http/cors.ts) は手書きのコードで対応し、tests/example-cors.test.ts がその動作を確認している。参考実装は Discovery と JWKS を全オリジンに許可する。参考実装はトークンエンドポイントと UserInfo を登録済みの公開 web クライアントのオリジンに許可する。生成するコードは CORS に対応しない。
 - rfc6749/access-token/confidential: 不変条件が無い。保存する状態に平文のアクセストークンが現れないことは、モデル検査の前の静的検査で確認し、現れたら生成を失敗させる。通信の経路はモデルに無い。
 - rfc6749/access-token/unguessable: 制約と不変条件が無い。アクセストークンは、暗号用の乱数から256ビットで作る要求である。乱数の生成は純粋関数の外側に置く。外側の層は未実装で、DSL から設計し直すため、この要求は確認していない。攻撃者のアクションは、知っている値だけを使い、推測は扱わない。
 - rfc6749/authorization-endpoint/empty-as-omitted: 不変条件が無い。response_type と scope は、空の値を無いものとして扱う (parameterError)。client_id と redirect_uri は、空の値を除いた後に値が無ければ、readDestination がリダイレクトしない失敗にする。client_id と redirect_uri を含むパラメーターの空の値を規則に渡す前に除くことは、HTTP の層の要求である。外側の層は未実装で、DSL から設計し直すため、この要求は確認していない。パラメーター全体について空の値を検査する不変条件は無い。
 - rfc6749/client-password/basic-supported: 不変条件が無い。client_secret_basic で認証した交換が成功できることは、到達確認 (reachBasicExchange) で確認する。checkTokenRequest は、Authorization ヘッダーから読み取った Basic の client_id と client_secret か、読み取れなかったという事実を受け取る。Authorization ヘッダーの解析と、base64、UTF-8、form-urlencoded の復号は、HTTP の層の要求である。外側の層は未実装で、DSL から設計し直すため、HTTP Basic の提供全体は確認していない。
 - rfc6749/client-password/brute-force: 不変条件が無い。client_secret の形式として、43文字以上の base64url であることだけを検査する。登録にはダイジェストだけを持つため、元の値の長さも乱数で作られたことも検査できない。256ビットの乱数で足りるという根拠は、client_secret を作る側が、暗号用の乱数から256ビットで作ることを前提とする。この前提は、モデルでも確認できない。モデルに推測の確率が無いため、総当たりへの保護を確認する不変条件も無い。
 - rfc6749/client-password/tls: 制約と不変条件が無い。モデルに通信の経路が無いため、TLS を求める制約も、確認する不変条件も無い。
-- rfc6749/credentials/no-guessing: 不変条件が無い。秘密の値の形式の下限で、推測を防ぐ。モデルに推測の確率が無いため、確認する不変条件は無い。
+- rfc6749/credentials/no-guessing: 不変条件が無い。認可コードとアクセストークンと client_secret の推測は、秘密の値の形式の下限で防ぐ。利用者のパスワードの推測は、参考実装がパスワードの試行回数を制限して防ぐ。試行回数の制限は生成物の外側の処理であり、モデルには含まれない。モデルに推測の確率も無いため、確認する不変条件は無い。
 - rfc6749/credentials/probability: 制約と不変条件が無い。認可コードとアクセストークンは、暗号用の乱数から256ビットで作る要求である。乱数の生成は純粋関数の外側に置く。外側の層は未実装で、DSL から設計し直すため、この要求は確認していない。モデルに確率が無いため、制約も不変条件も無い。
 - rfc6749/redirect-endpoint/no-fragment: 不変条件が無い。フラグメントを含まないことは、登録時の規則 (registrationFindings) で確認する。モデルの検査の代表値にフラグメントを含む値は無く、モデル検査の不変条件では確認していない。
 - rfc6749/redirect-uri/query-retained: 制約と不変条件が無い。規則は、登録と一致した redirect_uri をそのまま宛先として返す。応答のパラメーターをクエリに加える処理は HTTP の層の要求であるため、制約も不変条件も無い。外側の層は未実装で、DSL から設計し直すため、この要求は確認していない。
@@ -6577,6 +6684,7 @@ OP が主体か主体が明示されていない必須の要求のうち、適�
 - rfc7636/code-challenge/no-expose: 制約と不変条件が無い。code_challenge を他者が取り出せる形でクライアントのリクエストに含めないことは、モデルに通信の経路と第三者が無いため、扱っていない。
 - rfc8252/client-auth/shared-secret-as-public: 不変条件が無い。ネイティブクライアントの認証情報は、登録時の規則 (registrationFindings) で拒否する。モデル検査の不変条件では確認していない。
 - rfc9207/iss/https-url: 不変条件が無い。設定の規則 (issuerAllowed) で、起動時に確認する。設定の値は状態に無いため、不変条件は無い。
+- rfc9700/cors/authorization-endpoint: 制約と不変条件が無い。モデルに HTTP の層が無いため、制約と不変条件が無い。CORS の応答は HTTP の層の処理である。TypeScript の参考実装 (examples/typescript-op/http/cors.ts) の手書きのコードは、認可エンドポイントに CORS のヘッダーを付けない。tests/example-cors.test.ts がその動作を確認している。生成するコードは CORS に対応しない。
 
 ## 適用しない要求の一覧
 
@@ -6596,9 +6704,12 @@ OP が主体でない要求と、任意の要求のうち、どの制約も不�
 - oidc-core/client-auth/default-basic: 登録の入力で認証の方法を省略した場合の既定値である。モデルの登録内容は認証の方法を必ず持ち、省略を表さない。
 - oidc-core/redirect-uri/required: RP が主体である。モデルの認可リクエストは redirect_uri を必ず持つ。
 - oidc-core/token-request/redirect-uri-omitted: MAY で、redirect_uri の無い交換を受け付けない。checkTokenRequest が invalid_request で拒否する。
-- oidc-core/userinfo/cors: モデルにブラウザの HTTP の処理が無いため、制約が無い。UserInfo の応答に Access-Control-Allow-Origin を付けることは、HTTP の層の要求である。外側の層は未実装で、DSL から設計し直すため、この要求は確認していない。
+- oidc-core/userinfo/cors: モデルに HTTP の層が無いため、制約と不変条件が無い。CORS の応答は HTTP の層の処理である。TypeScript の参考実装 (examples/typescript-op/http/cors.ts) は手書きのコードで UserInfo エンドポイントの CORS に対応し、tests/example-cors.test.ts がその動作を確認している。生成するコードは CORS に対応しない。
 - oidc-core/userinfo/omit-missing: モデルにクレームの値が無いため、制約が無い。値の無いクレームを応答から除くことは、HTTP の層の要求である。外側の層は未実装で、DSL から設計し直すため、この要求は確認していない。
 - oidc-dcr/application-type/web-no-localhost: Implicit Grant を使う web クライアントに限る要求で、RP が主体である。モデルにグラント種別が無いため適用しない。web クライアントのホスト名の localhost は、設計判断により制限しない。
+- oidc-discovery/cors/authorization-endpoint: NOT RECOMMENDED で OP が主体である。モデルに HTTP の層が無いため、制約と不変条件が無い。CORS の応答は HTTP の層の処理である。TypeScript の参考実装 (examples/typescript-op/http/cors.ts) の手書きのコードは、認可エンドポイントに CORS のヘッダーを付けない。tests/example-cors.test.ts がその動作を確認している。生成するコードは CORS に対応しない。
+- oidc-discovery/cors/client-accessed-endpoints: SHOULD で OP が主体である。モデルに HTTP の層が無いため、制約と不変条件が無い。CORS の応答は HTTP の層の処理である。TypeScript の参考実装 (examples/typescript-op/http/cors.ts) は手書きのコードで対応し、tests/example-cors.test.ts がその動作を確認している。参考実装が対応するのは、トークンエンドポイント、UserInfo、jwks_uri、openid-configuration である。参考実装に Dynamic Client Registration のエンドポイントは無い。生成するコードは CORS に対応しない。
+- oidc-discovery/cors/openid-configuration: SHOULD で OP が主体である。モデルに HTTP の層が無いため、制約と不変条件が無い。CORS の応答は HTTP の層の処理である。TypeScript の参考実装 (examples/typescript-op/http/cors.ts) は手書きのコードで対応し、tests/example-cors.test.ts がその動作を確認している。参考実装は openid-configuration を全オリジンに許可する。生成するコードは CORS に対応しない。
 - rfc6749/redirect-endpoint/warn-without-tls: SHOULD で OP が主体だが、TLS を使えないときの警告は、画面の表示であり、ヘッドレスなモデルの範囲外である。redirect_uri は、web クライアントには https だけを許す。ネイティブクライアントには、https のほか、http のループバックと独自スキームも許し、この2つは TLS を使わない。いずれの場合も警告は出さない。
 - rfc6749/redirect-error/inform-owner: SHOULD で OP が主体だが、資源所有者にエラーを知らせる画面の表示は、画面を持たないヘッドレスなモデルの範囲外である。リダイレクトを伴わない失敗は、失敗の状態として呼び出し側に返す。
 - rfc6749/token-endpoint/client-authenticate: クライアントが主体で、OP の動作ではない。OP が認証を求めることは、rfc6749/token-request/require-client-auth で扱う。
@@ -6614,6 +6725,7 @@ OP が主体でない要求と、任意の要求のうち、どの制約も不�
 - rfc8252/loopback/listen-only-loopback: 語なしで RP が主体である。ループバックのインターフェースだけで待ち受けることはクライアントの動作で、OP の動作ではない。
 - rfc8252/registration/platform-info: MAY で OP が主体だが、OS 固有の識別情報の登録はモデルに無い。
 - rfc9110/userinfo/sender-must-not-generate: 主体が送信者で、OP への要求ではない。OP は redirect_uri を受け取る側であり、登録と照合で userinfo を拒否する。この拒否は、userinfo を拒否する設計判断が扱う。
+- rfc9700/cors/client-accessed-endpoints: MAY で OP が主体である。モデルに HTTP の層が無いため、制約と不変条件が無い。CORS の応答は HTTP の層の処理である。TypeScript の参考実装 (examples/typescript-op/http/cors.ts) は手書きのコードで対応し、tests/example-cors.test.ts がその動作を確認している。参考実装が対応するのは、トークンエンドポイント、UserInfo、openid-configuration、jwks_uri である。参考実装に Dynamic Client Registration のエンドポイントは無い。生成するコードは CORS に対応しない。
 
 ## 判断の例外の一覧
 
