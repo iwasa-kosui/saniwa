@@ -53,7 +53,7 @@ const render = (discovered: Option<ClientPresentation>, nameOf: (id: ClientId) =
       label,
       views.interaction(rid, InteractionPage.of({ status: successStatus, client, discovered, screen, refusal: none() }), none()).toString(),
     ]),
-    ["完了の確認", views.continuation(rid, { client, discovered, account: some(account) }, none()).toString()] as const,
+    ["完了の確認", views.continuation(rid, { client, discovered, account }, none()).toString()] as const,
   ];
 };
 
