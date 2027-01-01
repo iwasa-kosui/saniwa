@@ -4,6 +4,7 @@ import { BrowserOrigins } from "../examples/typescript-op/browser-origins.ts";
 import { ClientName, createProviderConfig } from "../examples/typescript-op/config.ts";
 import type { RegisteredClient } from "../examples/typescript-op/config.ts";
 import type { RequestSource } from "../examples/typescript-op/domain/request-source.ts";
+import { TransportSecurity } from "../examples/typescript-op/domain/response-protection.ts";
 import { ProviderState } from "../examples/typescript-op/execution/state.ts";
 import { createSweep } from "../examples/typescript-op/execution/sweep.ts";
 import { createHandler } from "../examples/typescript-op/handler.ts";
@@ -55,7 +56,7 @@ const created = createProviderConfig(ServerUri.from(issuer), [
     ClientAuthentication.NoAuthentication,
     ApplicationType.Native,
   )),
-]);
+], TransportSecurity.NotSent);
 if (created.kind === "Err") throw new Error(created.value);
 const config = created.value;
 
@@ -210,7 +211,7 @@ describe("許可するオリジン", () => {
   it("URL として解析できないリダイレクト URI があっても設定を作成し、ほかの URI のオリジンだけを許可する", () => {
     const tolerant = createProviderConfig(ServerUri.from(issuer), [
       clientOf("public", registrationOf(["https://1.2.3.400/cb", "https://valid.test/callback"])),
-    ]);
+    ], TransportSecurity.NotSent);
     if (tolerant.kind === "Err") throw new Error(tolerant.value);
     const { browserOrigins } = tolerant.value;
     expect(BrowserOrigins.match(browserOrigins, "https://valid.test")).toEqual(some("https://valid.test"));

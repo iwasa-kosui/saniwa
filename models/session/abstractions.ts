@@ -15,6 +15,7 @@ import {
   setOf,
   some,
 } from "../../src/dsl/core.ts";
+import { addressMemberNames, everyClaimName } from "./claims.ts";
 import { hasDotSegment, parseClientIdentifier } from "./client-document.ts";
 import { clientIdentifierRepresentatives, clientRepresentatives, digestTables, logicalTime, oidcRepresentatives, promptRepresentatives, uriPartsRepresentatives } from "./decisions.ts";
 import { parseServerUri } from "./id-token.ts";
@@ -25,7 +26,16 @@ import { pkceS256, pkceVerifierFormat, rfc9700RedirectExact } from "./requiremen
 import { parsePrompt, s256Challenge } from "./rules.ts";
 import {
   AccessToken,
+  AddressMember,
+  AddressText,
   AuthorizationCode,
+  Birthdate,
+  DisplayText,
+  EmailAddress,
+  LanguageTag,
+  PhoneNumber,
+  TimeZoneName,
+  WebUri,
   BrowserId,
   BrowserSecret,
   ChallengeMethodParam,
@@ -110,10 +120,16 @@ export const requestSecretRepresentatives = [
   ["request_3", "request-3-abcdefghijklmnopqrstuvwxyz0123456"],
 ] as const;
 
-export const claimNames = [
-  "sub", "name", "family_name", "given_name", "middle_name", "nickname", "preferred_username", "profile", "picture", "website", "gender", "birthdate", "zoneinfo", "locale", "updated_at",
-  "email", "email_verified", "address", "phone_number", "phone_number_verified",
-] as const;
+export const claimValueRepresentatives = {
+  displayText: [["display_1", "display text"]],
+  emailAddress: [["email_1", "user@example.com"]],
+  phoneNumber: [["phone_1", "+12025550101"]],
+  birthdate: [["birthdate_1", "2000-01-01"]],
+  timeZone: [["zone_1", "Etc/UTC"]],
+  language: [["language_1", "en-US"]],
+  addressText: [["address_1", "address text"]],
+  webUri: [["web_1", "https://www.example.com/"]],
+} as const;
 
 export const nonceRepresentatives = [
   ["nonce_1", "n-0S6_WzA2Mj"],
@@ -462,8 +478,98 @@ export const typeAbstractions = [
     },
   ),
   abstractRepresentatives(
+    DisplayText,
+    claimValueRepresentatives.displayText,
+    ["表示用の文字列は1つの代表値だけを扱う。値の違い、長さの上限、文字集合と書式は検査していない。"],
+    {
+      id: "session/model/display-text-representatives",
+      title: "表示用の文字列を代表値で検査する",
+      basis: [byDecision(oidcRepresentatives)],
+    },
+  ),
+  abstractRepresentatives(
+    EmailAddress,
+    claimValueRepresentatives.emailAddress,
+    ["メールアドレスは1つの代表値だけを扱う。値の違い、長さの上限、文字集合と書式は検査していない。"],
+    {
+      id: "session/model/email-address-representatives",
+      title: "メールアドレスを代表値で検査する",
+      basis: [byDecision(oidcRepresentatives)],
+    },
+  ),
+  abstractRepresentatives(
+    PhoneNumber,
+    claimValueRepresentatives.phoneNumber,
+    ["電話番号は1つの代表値だけを扱う。値の違い、長さの上限、文字集合と書式は検査していない。"],
+    {
+      id: "session/model/phone-number-representatives",
+      title: "電話番号を代表値で検査する",
+      basis: [byDecision(oidcRepresentatives)],
+    },
+  ),
+  abstractRepresentatives(
+    Birthdate,
+    claimValueRepresentatives.birthdate,
+    ["生年月日は1つの代表値だけを扱う。値の違い、長さの上限、文字集合と書式は検査していない。"],
+    {
+      id: "session/model/birthdate-representatives",
+      title: "生年月日を代表値で検査する",
+      basis: [byDecision(oidcRepresentatives)],
+    },
+  ),
+  abstractRepresentatives(
+    TimeZoneName,
+    claimValueRepresentatives.timeZone,
+    ["タイムゾーンは1つの代表値だけを扱う。値の違い、長さの上限、文字集合と書式は検査していない。"],
+    {
+      id: "session/model/time-zone-representatives",
+      title: "タイムゾーンを代表値で検査する",
+      basis: [byDecision(oidcRepresentatives)],
+    },
+  ),
+  abstractRepresentatives(
+    LanguageTag,
+    claimValueRepresentatives.language,
+    ["言語は1つの代表値だけを扱う。値の違い、長さの上限、文字集合と書式は検査していない。"],
+    {
+      id: "session/model/language-tag-representatives",
+      title: "言語を代表値で検査する",
+      basis: [byDecision(oidcRepresentatives)],
+    },
+  ),
+  abstractRepresentatives(
+    AddressText,
+    claimValueRepresentatives.addressText,
+    ["住所の文字列は1つの代表値だけを扱う。値の違い、長さの上限、文字集合と書式は検査していない。"],
+    {
+      id: "session/model/address-text-representatives",
+      title: "住所の文字列を代表値で検査する",
+      basis: [byDecision(oidcRepresentatives)],
+    },
+  ),
+  abstractRepresentatives(
+    WebUri,
+    claimValueRepresentatives.webUri,
+    ["profile、picture、website の URIは1つの代表値だけを扱う。値の違い、長さの上限、文字集合と書式は検査していない。"],
+    {
+      id: "session/model/web-uri-representatives",
+      title: "profile、picture、website の URIを代表値で検査する",
+      basis: [byDecision(oidcRepresentatives)],
+    },
+  ),
+  abstractRepresentatives(
+    AddressMember,
+    addressMemberNames.map((name) => [`member_${name}`, name] as const),
+    ["住所のメンバーの名前は、規則が返す値だけを扱う。"],
+    {
+      id: "session/model/address-member-name-representatives",
+      title: "住所のメンバーの名前を代表値で検査する",
+      basis: [byDecision(oidcRepresentatives)],
+    },
+  ),
+  abstractRepresentatives(
     ClaimName,
-    claimNames.map((name) => [`claim_${name}`, name] as const),
+    everyClaimName.map((name) => [`claim_${name}`, name] as const),
     ["クレームの名前は、規則が返す値だけを扱う。"],
     {
       id: "session/model/claim-name-representatives",

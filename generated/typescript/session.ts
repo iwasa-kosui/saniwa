@@ -1034,10 +1034,152 @@ export const BearerParams = {
     ({ malformed: fields.malformed, token: fields.token } as BearerParams),
 };
 
+/** session/claim-value/display-text: 表示用のクレームの値は1文字以上256文字以下の ASCII の文字列である */
+export type DisplayText = $.Brand<string, "DisplayText">;
+export const DisplayText = $.stringType<DisplayText>("DisplayText", { charset: "ascii", minLength: 1, maxLength: 256 });
+
+/** session/claim-value/email-address: メールアドレスは1文字以上254文字以下の ASCII の文字列である */
+export type EmailAddress = $.Brand<string, "EmailAddress">;
+export const EmailAddress = $.stringType<EmailAddress>("EmailAddress", { charset: "ascii", minLength: 1, maxLength: 254 });
+
+/** session/claim-value/phone-number: 電話番号は1文字以上32文字以下の ASCII の文字列である */
+export type PhoneNumber = $.Brand<string, "PhoneNumber">;
+export const PhoneNumber = $.stringType<PhoneNumber>("PhoneNumber", { charset: "ascii", minLength: 1, maxLength: 32 });
+
+/** session/claim-value/birthdate: 生年月日は1文字以上10文字以下の ASCII の文字列である */
+export type Birthdate = $.Brand<string, "Birthdate">;
+export const Birthdate = $.stringType<Birthdate>("Birthdate", { charset: "ascii", minLength: 1, maxLength: 10 });
+
+/** session/claim-value/time-zone: タイムゾーンは1文字以上64文字以下の ASCII の文字列である */
+export type TimeZoneName = $.Brand<string, "TimeZoneName">;
+export const TimeZoneName = $.stringType<TimeZoneName>("TimeZoneName", { charset: "ascii", minLength: 1, maxLength: 64 });
+
+/** session/claim-value/language-tag: 言語は1文字以上64文字以下の ASCII の文字列である */
+export type LanguageTag = $.Brand<string, "LanguageTag">;
+export const LanguageTag = $.stringType<LanguageTag>("LanguageTag", { charset: "ascii", minLength: 1, maxLength: 64 });
+
+/** session/claim-value/address-text: 住所の文字列は1文字以上1024文字以下の ASCII の文字列である */
+export type AddressText = $.Brand<string, "AddressText">;
+export const AddressText = $.stringType<AddressText>("AddressText", { charset: "ascii", minLength: 1, maxLength: 1024 });
+
+/** session/claim-value/address-member-name: 住所のメンバーの名前は1文字以上64文字以下の ASCII の文字列である */
+export type AddressMember = $.Brand<string, "AddressMember">;
+export const AddressMember = $.stringType<AddressMember>("AddressMember", { charset: "ascii", minLength: 1, maxLength: 64 });
+
+/** session/claim-value/web-uri: profile、picture、website のクレームの値は、スキームが http か https の絶対 URI である */
+export type WebUri = $.Brand<string, "WebUri">;
+export const WebUri = $.uriType<WebUri>("WebUri", { schemes: ["http","https"] });
+
+export type ClaimValue =
+  | { readonly kind: "Text"; readonly value: DisplayText }
+  | { readonly kind: "Email"; readonly value: EmailAddress }
+  | { readonly kind: "Phone"; readonly value: PhoneNumber }
+  | { readonly kind: "Date"; readonly value: Birthdate }
+  | { readonly kind: "Zone"; readonly value: TimeZoneName }
+  | { readonly kind: "Language"; readonly value: LanguageTag }
+  | { readonly kind: "Link"; readonly value: WebUri }
+  | { readonly kind: "Verified"; readonly value: boolean }
+  | { readonly kind: "Timestamp"; readonly value: $.Int }
+  | { readonly kind: "Address"; readonly value: $.ValueMap<AddressMember, AddressText> };
+export const ClaimValue = {
+  Text: (value: DisplayText): ClaimValue => ({ kind: "Text", value }),
+  Email: (value: EmailAddress): ClaimValue => ({ kind: "Email", value }),
+  Phone: (value: PhoneNumber): ClaimValue => ({ kind: "Phone", value }),
+  Date: (value: Birthdate): ClaimValue => ({ kind: "Date", value }),
+  Zone: (value: TimeZoneName): ClaimValue => ({ kind: "Zone", value }),
+  Language: (value: LanguageTag): ClaimValue => ({ kind: "Language", value }),
+  Link: (value: WebUri): ClaimValue => ({ kind: "Link", value }),
+  Verified: (value: boolean): ClaimValue => ({ kind: "Verified", value }),
+  Timestamp: (value: $.Int): ClaimValue => ({ kind: "Timestamp", value }),
+  Address: (value: $.ValueMap<AddressMember, AddressText>): ClaimValue => ({ kind: "Address", value }),
+};
+
+export type AccountEmail = $.Brand<{
+  readonly address: EmailAddress;
+  readonly verified: boolean;
+}, "AccountEmail">;
+export const AccountEmail = {
+  of: (fields: $.Fields<AccountEmail>): AccountEmail =>
+    ({ address: fields.address, verified: fields.verified } as AccountEmail),
+};
+
+export type AccountPhone = $.Brand<{
+  readonly number: PhoneNumber;
+  readonly verified: boolean;
+}, "AccountPhone">;
+export const AccountPhone = {
+  of: (fields: $.Fields<AccountPhone>): AccountPhone =>
+    ({ number: fields.number, verified: fields.verified } as AccountPhone),
+};
+
+export type PostalAddress = $.Brand<{
+  readonly formatted: $.Option<AddressText>;
+  readonly streetAddress: $.Option<AddressText>;
+  readonly locality: $.Option<AddressText>;
+  readonly region: $.Option<AddressText>;
+  readonly postalCode: $.Option<AddressText>;
+  readonly country: $.Option<AddressText>;
+}, "PostalAddress">;
+export const PostalAddress = {
+  of: (fields: $.Fields<PostalAddress>): PostalAddress =>
+    ({
+      formatted: fields.formatted,
+      streetAddress: fields.streetAddress,
+      locality: fields.locality,
+      region: fields.region,
+      postalCode: fields.postalCode,
+      country: fields.country
+    } as PostalAddress),
+};
+
+export type AccountClaims = $.Brand<{
+  readonly account: AccountId;
+  readonly name: $.Option<DisplayText>;
+  readonly givenName: $.Option<DisplayText>;
+  readonly familyName: $.Option<DisplayText>;
+  readonly middleName: $.Option<DisplayText>;
+  readonly nickname: $.Option<DisplayText>;
+  readonly preferredUsername: $.Option<DisplayText>;
+  readonly profile: $.Option<WebUri>;
+  readonly picture: $.Option<WebUri>;
+  readonly website: $.Option<WebUri>;
+  readonly gender: $.Option<DisplayText>;
+  readonly birthdate: $.Option<Birthdate>;
+  readonly zoneinfo: $.Option<TimeZoneName>;
+  readonly locale: $.Option<LanguageTag>;
+  readonly updatedAt: $.Option<$.Int>;
+  readonly email: $.Option<AccountEmail>;
+  readonly phone: $.Option<AccountPhone>;
+  readonly address: $.Option<PostalAddress>;
+}, "AccountClaims">;
+export const AccountClaims = {
+  of: (fields: $.Fields<AccountClaims>): AccountClaims =>
+    ({
+      account: fields.account,
+      name: fields.name,
+      givenName: fields.givenName,
+      familyName: fields.familyName,
+      middleName: fields.middleName,
+      nickname: fields.nickname,
+      preferredUsername: fields.preferredUsername,
+      profile: fields.profile,
+      picture: fields.picture,
+      website: fields.website,
+      gender: fields.gender,
+      birthdate: fields.birthdate,
+      zoneinfo: fields.zoneinfo,
+      locale: fields.locale,
+      updatedAt: fields.updatedAt,
+      email: fields.email,
+      phone: fields.phone,
+      address: fields.address
+    } as AccountClaims),
+};
+
 export type UserInfo = $.Brand<{
   readonly status: $.Int;
   readonly subject: AccountId;
-  readonly claims: $.ValueSet<ClaimName>;
+  readonly claims: $.ValueMap<ClaimName, ClaimValue>;
   readonly cacheControl: HeaderValue;
 }, "UserInfo">;
 export const UserInfo = {
@@ -1048,6 +1190,28 @@ export const UserInfo = {
       claims: fields.claims,
       cacheControl: fields.cacheControl
     } as UserInfo),
+};
+
+export type UserInfoError =
+  | { readonly kind: "Rejected"; readonly value: BearerError }
+  | { readonly kind: "AccountMismatch" };
+export const UserInfoError = {
+  Rejected: (value: BearerError): UserInfoError => ({ kind: "Rejected", value }),
+  AccountMismatch: { kind: "AccountMismatch" } as UserInfoError,
+};
+
+export type UserInfoErrorResponse = $.Brand<{
+  readonly status: $.Int;
+  readonly challenge: $.Option<HeaderValue>;
+  readonly cacheControl: HeaderValue;
+}, "UserInfoErrorResponse">;
+export const UserInfoErrorResponse = {
+  of: (fields: $.Fields<UserInfoErrorResponse>): UserInfoErrorResponse =>
+    ({
+      status: fields.status,
+      challenge: fields.challenge,
+      cacheControl: fields.cacheControl
+    } as UserInfoErrorResponse),
 };
 
 export type BearerErrorResponse = $.Brand<{
@@ -1757,6 +1921,17 @@ export const phoneClaims: $.ValueSet<ClaimName> = $.ValueSet.of<ClaimName>(
 /** session/user-info/subject-claim: scope によらず返すクレームを sub とし、ほかのクレームと合わせてメタデータで公開する */
 export const subjectClaims: $.ValueSet<ClaimName> = $.ValueSet.of<ClaimName>("sub" as ClaimName);
 
+/** session/user-info/id-token-claims: ID Token に含めるクレームの名前を、メタデータで公開する */
+export const idTokenClaimNames: $.ValueSet<ClaimName> = $.ValueSet.of<ClaimName>(
+  "iss" as ClaimName,
+  "sub" as ClaimName,
+  "aud" as ClaimName,
+  "exp" as ClaimName,
+  "iat" as ClaimName,
+  "auth_time" as ClaimName,
+  "nonce" as ClaimName
+);
+
 /** session/http/redirect-status: 認可応答のリダイレクトには HTTP 303 を使う */
 export const redirectStatus: $.Int = $.int(303);
 
@@ -1768,6 +1943,9 @@ export const badRequestStatus: $.Int = $.int(400);
 
 /** session/http/unauthorized-status: クライアントの認証の失敗には HTTP 401 を使う */
 export const unauthorizedStatus: $.Int = $.int(401);
+
+/** session/http/server-error-status: 組み込む側の不具合で応答を作れない UserInfo のリクエストには HTTP 500 を使う */
+export const serverErrorStatus: $.Int = $.int(500);
 
 /** session/http/client-challenge: 401 の応答に、Basic の WWW-Authenticate を付ける */
 export const clientChallenge: HeaderValue = "Basic realm=\"op\", charset=\"UTF-8\"" as HeaderValue;
@@ -4748,7 +4926,9 @@ export const create = (externs: Externs, config: Config) => {
       userinfoEndpoint: endpoints.userInfo,
       jwksUri: endpoints.jwks,
       scopesSupported: supportedScopes.map((scope) => scopeToken(scope)),
-      claimsSupported: subjectClaims.union(profileClaims).union(emailClaims).union(addressClaims).union(phoneClaims),
+      claimsSupported: subjectClaims.union(idTokenClaimNames).union(profileClaims).union(emailClaims).union(
+        addressClaims
+      ).union(phoneClaims),
       responseTypesSupported: supportedResponseTypes,
       responseModesSupported: $.ValueSet.of<MetadataValue>("query" as MetadataValue),
       grantTypesSupported: supportedGrantTypes,
@@ -4772,6 +4952,392 @@ export const create = (externs: Externs, config: Config) => {
       authorizationResponseIssParameterSupported: issInResponseSupported,
       clientIdMetadataDocumentSupported: clientDocumentsEnabled()
     });
+  };
+
+  /** 値がある住所のメンバーを加える */
+  const withAddressMember = (
+    members: $.ValueMap<AddressMember, AddressText>,
+    member: AddressMember,
+    text: $.Option<AddressText>
+  ): $.ValueMap<AddressMember, AddressText> => {
+    // session/user-info/omit-missing-claim: 値の無いクレームは、応答から省く
+    switch (text.kind) {
+      case "Some": {
+        const held = text.value;
+        return members.put(member, held);
+      }
+      case "None": {
+        return members;
+      }
+    }
+  };
+
+  /** 住所の属性から address のクレームの値を作る。値のあるメンバーが無ければ作らない */
+  const addressValueOf = (postal: PostalAddress): $.Option<ClaimValue> => {
+    const members = ((): $.ValueMap<AddressMember, AddressText> => {
+      const members1 = withAddressMember(
+        $.ValueMap.of<AddressMember, AddressText>(),
+        "formatted" as AddressMember,
+        postal.formatted
+      );
+      const members2 = withAddressMember(members1, "street_address" as AddressMember, postal.streetAddress);
+      const members3 = withAddressMember(members2, "locality" as AddressMember, postal.locality);
+      const members4 = withAddressMember(members3, "region" as AddressMember, postal.region);
+      const members5 = withAddressMember(members4, "postal_code" as AddressMember, postal.postalCode);
+      const members6 = withAddressMember(members5, "country" as AddressMember, postal.country);
+      return members6;
+    })();
+    // session/user-info/omit-empty-address: 住所のメンバーがすべて無ければ、address ごと省く
+    if (members.keys().size > $.int(0)) {
+      return $.some<ClaimValue>(ClaimValue.Address(members));
+    }
+    return $.none<ClaimValue>();
+  };
+
+  /** 値があるクレームを加える */
+  const withClaim = (
+    claims: $.ValueMap<ClaimName, ClaimValue>,
+    claimName: ClaimName,
+    value: $.Option<ClaimValue>
+  ): $.ValueMap<ClaimName, ClaimValue> => {
+    // session/user-info/omit-missing-claim: 値の無いクレームは、応答から省く
+    switch (value.kind) {
+      case "Some": {
+        const held = value.value;
+        return claims.put(claimName, held);
+      }
+      case "None": {
+        return claims;
+      }
+    }
+  };
+
+  /** 利用者の属性から、値があるクレームをすべて作る。返してよいかは判定しない */
+  const claimValues = (attributes: AccountClaims): $.ValueMap<ClaimName, ClaimValue> => {
+    const claims1 = withClaim(
+      $.ValueMap.of<ClaimName, ClaimValue>(),
+      "name" as ClaimName,
+      ((): $.Option<ClaimValue> => {
+        // session/user-info/omit-missing-claim: 値の無いクレームは、応答から省く
+        const $1 = attributes.name;
+        switch ($1.kind) {
+          case "Some": {
+            const held = $1.value;
+            return $.some<ClaimValue>(ClaimValue.Text(held));
+          }
+          case "None": {
+            return $.none<ClaimValue>();
+          }
+        }
+      })()
+    );
+    const claims2 = withClaim(
+      claims1,
+      "family_name" as ClaimName,
+      ((): $.Option<ClaimValue> => {
+        // session/user-info/omit-missing-claim: 値の無いクレームは、応答から省く
+        const $2 = attributes.familyName;
+        switch ($2.kind) {
+          case "Some": {
+            const held_2 = $2.value;
+            return $.some<ClaimValue>(ClaimValue.Text(held_2));
+          }
+          case "None": {
+            return $.none<ClaimValue>();
+          }
+        }
+      })()
+    );
+    const claims3 = withClaim(
+      claims2,
+      "given_name" as ClaimName,
+      ((): $.Option<ClaimValue> => {
+        // session/user-info/omit-missing-claim: 値の無いクレームは、応答から省く
+        const $3 = attributes.givenName;
+        switch ($3.kind) {
+          case "Some": {
+            const held_3 = $3.value;
+            return $.some<ClaimValue>(ClaimValue.Text(held_3));
+          }
+          case "None": {
+            return $.none<ClaimValue>();
+          }
+        }
+      })()
+    );
+    const claims4 = withClaim(
+      claims3,
+      "middle_name" as ClaimName,
+      ((): $.Option<ClaimValue> => {
+        // session/user-info/omit-missing-claim: 値の無いクレームは、応答から省く
+        const $4 = attributes.middleName;
+        switch ($4.kind) {
+          case "Some": {
+            const held_4 = $4.value;
+            return $.some<ClaimValue>(ClaimValue.Text(held_4));
+          }
+          case "None": {
+            return $.none<ClaimValue>();
+          }
+        }
+      })()
+    );
+    const claims5 = withClaim(
+      claims4,
+      "nickname" as ClaimName,
+      ((): $.Option<ClaimValue> => {
+        // session/user-info/omit-missing-claim: 値の無いクレームは、応答から省く
+        const $5 = attributes.nickname;
+        switch ($5.kind) {
+          case "Some": {
+            const held_5 = $5.value;
+            return $.some<ClaimValue>(ClaimValue.Text(held_5));
+          }
+          case "None": {
+            return $.none<ClaimValue>();
+          }
+        }
+      })()
+    );
+    const claims6 = withClaim(
+      claims5,
+      "preferred_username" as ClaimName,
+      ((): $.Option<ClaimValue> => {
+        // session/user-info/omit-missing-claim: 値の無いクレームは、応答から省く
+        const $6 = attributes.preferredUsername;
+        switch ($6.kind) {
+          case "Some": {
+            const held_6 = $6.value;
+            return $.some<ClaimValue>(ClaimValue.Text(held_6));
+          }
+          case "None": {
+            return $.none<ClaimValue>();
+          }
+        }
+      })()
+    );
+    const claims7 = withClaim(
+      claims6,
+      "profile" as ClaimName,
+      ((): $.Option<ClaimValue> => {
+        // session/user-info/omit-missing-claim: 値の無いクレームは、応答から省く
+        const $7 = attributes.profile;
+        switch ($7.kind) {
+          case "Some": {
+            const held_7 = $7.value;
+            return $.some<ClaimValue>(ClaimValue.Link(held_7));
+          }
+          case "None": {
+            return $.none<ClaimValue>();
+          }
+        }
+      })()
+    );
+    const claims8 = withClaim(
+      claims7,
+      "picture" as ClaimName,
+      ((): $.Option<ClaimValue> => {
+        // session/user-info/omit-missing-claim: 値の無いクレームは、応答から省く
+        const $8 = attributes.picture;
+        switch ($8.kind) {
+          case "Some": {
+            const held_8 = $8.value;
+            return $.some<ClaimValue>(ClaimValue.Link(held_8));
+          }
+          case "None": {
+            return $.none<ClaimValue>();
+          }
+        }
+      })()
+    );
+    const claims9 = withClaim(
+      claims8,
+      "website" as ClaimName,
+      ((): $.Option<ClaimValue> => {
+        // session/user-info/omit-missing-claim: 値の無いクレームは、応答から省く
+        const $9 = attributes.website;
+        switch ($9.kind) {
+          case "Some": {
+            const held_9 = $9.value;
+            return $.some<ClaimValue>(ClaimValue.Link(held_9));
+          }
+          case "None": {
+            return $.none<ClaimValue>();
+          }
+        }
+      })()
+    );
+    const claims10 = withClaim(
+      claims9,
+      "gender" as ClaimName,
+      ((): $.Option<ClaimValue> => {
+        // session/user-info/omit-missing-claim: 値の無いクレームは、応答から省く
+        const $10 = attributes.gender;
+        switch ($10.kind) {
+          case "Some": {
+            const held_10 = $10.value;
+            return $.some<ClaimValue>(ClaimValue.Text(held_10));
+          }
+          case "None": {
+            return $.none<ClaimValue>();
+          }
+        }
+      })()
+    );
+    const claims11 = withClaim(
+      claims10,
+      "birthdate" as ClaimName,
+      ((): $.Option<ClaimValue> => {
+        // session/user-info/omit-missing-claim: 値の無いクレームは、応答から省く
+        const $11 = attributes.birthdate;
+        switch ($11.kind) {
+          case "Some": {
+            const held_11 = $11.value;
+            return $.some<ClaimValue>(ClaimValue.Date(held_11));
+          }
+          case "None": {
+            return $.none<ClaimValue>();
+          }
+        }
+      })()
+    );
+    const claims12 = withClaim(
+      claims11,
+      "zoneinfo" as ClaimName,
+      ((): $.Option<ClaimValue> => {
+        // session/user-info/omit-missing-claim: 値の無いクレームは、応答から省く
+        const $12 = attributes.zoneinfo;
+        switch ($12.kind) {
+          case "Some": {
+            const held_12 = $12.value;
+            return $.some<ClaimValue>(ClaimValue.Zone(held_12));
+          }
+          case "None": {
+            return $.none<ClaimValue>();
+          }
+        }
+      })()
+    );
+    const claims13 = withClaim(
+      claims12,
+      "locale" as ClaimName,
+      ((): $.Option<ClaimValue> => {
+        // session/user-info/omit-missing-claim: 値の無いクレームは、応答から省く
+        const $13 = attributes.locale;
+        switch ($13.kind) {
+          case "Some": {
+            const held_13 = $13.value;
+            return $.some<ClaimValue>(ClaimValue.Language(held_13));
+          }
+          case "None": {
+            return $.none<ClaimValue>();
+          }
+        }
+      })()
+    );
+    const claims14 = withClaim(
+      claims13,
+      "updated_at" as ClaimName,
+      ((): $.Option<ClaimValue> => {
+        // session/user-info/omit-missing-claim: 値の無いクレームは、応答から省く
+        const $14 = attributes.updatedAt;
+        switch ($14.kind) {
+          case "Some": {
+            const held_14 = $14.value;
+            return $.some<ClaimValue>(ClaimValue.Timestamp(held_14));
+          }
+          case "None": {
+            return $.none<ClaimValue>();
+          }
+        }
+      })()
+    );
+    const claims15 = withClaim(
+      claims14,
+      "email" as ClaimName,
+      ((): $.Option<ClaimValue> => {
+        // session/user-info/omit-missing-claim: 値の無いクレームは、応答から省く
+        const $15 = attributes.email;
+        switch ($15.kind) {
+          case "Some": {
+            const held_15 = $15.value;
+            return $.some<ClaimValue>(ClaimValue.Email(held_15.address));
+          }
+          case "None": {
+            return $.none<ClaimValue>();
+          }
+        }
+      })()
+    );
+    const claims16 = withClaim(
+      claims15,
+      "email_verified" as ClaimName,
+      ((): $.Option<ClaimValue> => {
+        // session/user-info/omit-missing-claim: 値の無いクレームは、応答から省く
+        const $16 = attributes.email;
+        switch ($16.kind) {
+          case "Some": {
+            const held_16 = $16.value;
+            return $.some<ClaimValue>(ClaimValue.Verified(held_16.verified));
+          }
+          case "None": {
+            return $.none<ClaimValue>();
+          }
+        }
+      })()
+    );
+    const claims17 = withClaim(
+      claims16,
+      "address" as ClaimName,
+      ((): $.Option<ClaimValue> => {
+        // session/user-info/omit-missing-claim: 値の無いクレームは、応答から省く
+        const $17 = attributes.address;
+        switch ($17.kind) {
+          case "Some": {
+            const held_17 = $17.value;
+            return addressValueOf(held_17);
+          }
+          case "None": {
+            return $.none<ClaimValue>();
+          }
+        }
+      })()
+    );
+    const claims18 = withClaim(
+      claims17,
+      "phone_number" as ClaimName,
+      ((): $.Option<ClaimValue> => {
+        // session/user-info/omit-missing-claim: 値の無いクレームは、応答から省く
+        const $18 = attributes.phone;
+        switch ($18.kind) {
+          case "Some": {
+            const held_18 = $18.value;
+            return $.some<ClaimValue>(ClaimValue.Phone(held_18.number));
+          }
+          case "None": {
+            return $.none<ClaimValue>();
+          }
+        }
+      })()
+    );
+    const claims19 = withClaim(
+      claims18,
+      "phone_number_verified" as ClaimName,
+      ((): $.Option<ClaimValue> => {
+        // session/user-info/omit-missing-claim: 値の無いクレームは、応答から省く
+        const $19 = attributes.phone;
+        switch ($19.kind) {
+          case "Some": {
+            const held_19 = $19.value;
+            return $.some<ClaimValue>(ClaimValue.Verified(held_19.verified));
+          }
+          case "None": {
+            return $.none<ClaimValue>();
+          }
+        }
+      })()
+    );
+    return claims19;
   };
 
   /** アクセストークンが失効していないか判定する */
@@ -4809,6 +5375,14 @@ export const create = (externs: Externs, config: Config) => {
     );
   };
 
+  /** 同意した scope と利用者の属性から、UserInfo で返すクレームの名前と値を決める。sub は含めない */
+  const releasedValues = (scopes: $.ValueSet<Scope>, attributes: AccountClaims): $.ValueMap<ClaimName, ClaimValue> => {
+    const available = claimValues(attributes);
+    return releasedClaims(scopes).filter(
+      (claim) => /* session/user-info/released-with-value */ available.has(claim)
+    ).toMap((claim_2) => available.get(claim_2));
+  };
+
   /** UserInfo のリクエストから、アクセストークンの識別子を求める */
   const checkBearerRequest = (params: BearerParams): $.Result<TokenId, BearerError> => {
     // session/bearer/malformed: 2つ以上の方法で送られたアクセストークンと、URL で送られたアクセストークンは、使わずに invalid_request の失敗にする
@@ -4833,26 +5407,43 @@ export const create = (externs: Externs, config: Config) => {
     }
   };
 
-  /** アクセストークンが使えるか確かめ、返してよいクレームを決める。該当するトークンが無ければ None を渡す */
-  const userInfo = (found: $.Option<Token>, now: $.Int): $.Result<UserInfo, BearerError> => {
+  /** アクセストークンが使えるか確かめ、返すクレームを決める。該当するトークンが無ければ found に None を、トークンの利用者がいなければ attributes に None を渡す */
+  const userInfo = (
+    found: $.Option<Token>,
+    now: $.Int,
+    attributes: $.Option<AccountClaims>
+  ): $.Result<UserInfo, UserInfoError> => {
     switch (found.kind) {
       case "Some": {
         const token = found.value;
         if (tokenActive(token) && tokenFresh(token, now)) {
-          return $.ok<UserInfo, BearerError>(
-            UserInfo.of({
-              status: successStatus,
-              subject: token.account,
-              claims: releasedClaims(token.scopes),
-              cacheControl: noStore
-            })
-          );
+          switch (attributes.kind) {
+            case "Some": {
+              const known = attributes.value;
+              // session/user-info/account-mismatch: アクセストークンの利用者と異なる利用者の属性は返さず、組み込む側の不具合として失敗にする
+              if (known.account === token.account) {
+                return $.ok<UserInfo, UserInfoError>(
+                  UserInfo.of({
+                    status: successStatus,
+                    subject: token.account,
+                    claims: releasedValues(token.scopes, known),
+                    cacheControl: noStore
+                  })
+                );
+              }
+              return $.err<UserInfo, UserInfoError>(UserInfoError.AccountMismatch);
+            }
+            case "None": {
+              // session/user-info/unknown-account: 利用者がいなくなったアクセストークンは、使えないトークンと同じ invalid_token とする
+              return $.err<UserInfo, UserInfoError>(UserInfoError.Rejected(BearerError.InvalidToken));
+            }
+          }
         }
-        return $.err<UserInfo, BearerError>(BearerError.InvalidToken);
+        return $.err<UserInfo, UserInfoError>(UserInfoError.Rejected(BearerError.InvalidToken));
       }
       case "None": {
         // session/user-info/unknown-token: 発行していないアクセストークンは、使えないトークンと同じ invalid_token とする
-        return $.err<UserInfo, BearerError>(BearerError.InvalidToken);
+        return $.err<UserInfo, UserInfoError>(UserInfoError.Rejected(BearerError.InvalidToken));
       }
     }
   };
@@ -4879,6 +5470,29 @@ export const create = (externs: Externs, config: Config) => {
         return BearerErrorResponse.of({
           status: unauthorizedStatus,
           challenge: "Bearer realm=\"op\", error=\"invalid_token\"" as HeaderValue,
+          cacheControl: noStore
+        });
+      }
+    }
+  };
+
+  /** UserInfo の失敗を、状態コードと、付ける場合は WWW-Authenticate を持つ応答にする */
+  const userInfoErrorResponse = (error: UserInfoError): UserInfoErrorResponse => {
+    // session/user-info/error-response: Bearer の認証の失敗は Bearer のエラー応答で返し、別の利用者の属性を渡された失敗は WWW-Authenticate を付けずに HTTP 500 で返す
+    switch (error.kind) {
+      case "Rejected": {
+        const failure = error.value;
+        const rejected = bearerErrorResponse(failure);
+        return UserInfoErrorResponse.of({
+          status: rejected.status,
+          challenge: $.some<HeaderValue>(rejected.challenge),
+          cacheControl: rejected.cacheControl
+        });
+      }
+      case "AccountMismatch": {
+        return UserInfoErrorResponse.of({
+          status: serverErrorStatus,
+          challenge: $.none<HeaderValue>(),
           cacheControl: noStore
         });
       }
@@ -6134,12 +6748,18 @@ export const create = (externs: Externs, config: Config) => {
     tokenErrorResponse,
     tokenResponse,
     providerMetadata,
+    withAddressMember,
+    addressValueOf,
+    withClaim,
+    claimValues,
     tokenActive,
     tokenFresh,
     releasedClaims,
+    releasedValues,
     checkBearerRequest,
     userInfo,
     bearerErrorResponse,
+    userInfoErrorResponse,
     accessTokenLifetimeAllowed,
     codeLifetimeAllowed,
     loginTargetOf,

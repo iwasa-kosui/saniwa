@@ -1193,11 +1193,217 @@ pub struct BearerParams {
     pub token: PresentedToken
 }
 
+/// session/claim-value/display-text: 表示用のクレームの値は1文字以上256文字以下の ASCII の文字列である
+@derive(std.Eq, std.Hash)
+pub struct DisplayText {
+    priv text: str
+}
+
+pub fn DisplayText.parse(text: str) -> Result<DisplayText, saniwa.ParseError> {
+    match saniwa.check_string("DisplayText", text, .Ascii, .Some(1), .Some(256)) {
+        .Ok(_) => .Ok(DisplayText { text: text.clone() }),
+        .Err(error) => .Err(error.clone()),
+    }
+}
+
+pub fn DisplayText.as_str(value: DisplayText) -> view str { value.text }
+
+/// session/claim-value/email-address: メールアドレスは1文字以上254文字以下の ASCII の文字列である
+@derive(std.Eq, std.Hash)
+pub struct EmailAddress {
+    priv text: str
+}
+
+pub fn EmailAddress.parse(text: str) -> Result<EmailAddress, saniwa.ParseError> {
+    match saniwa.check_string("EmailAddress", text, .Ascii, .Some(1), .Some(254)) {
+        .Ok(_) => .Ok(EmailAddress { text: text.clone() }),
+        .Err(error) => .Err(error.clone()),
+    }
+}
+
+pub fn EmailAddress.as_str(value: EmailAddress) -> view str { value.text }
+
+/// session/claim-value/phone-number: 電話番号は1文字以上32文字以下の ASCII の文字列である
+@derive(std.Eq, std.Hash)
+pub struct PhoneNumber {
+    priv text: str
+}
+
+pub fn PhoneNumber.parse(text: str) -> Result<PhoneNumber, saniwa.ParseError> {
+    match saniwa.check_string("PhoneNumber", text, .Ascii, .Some(1), .Some(32)) {
+        .Ok(_) => .Ok(PhoneNumber { text: text.clone() }),
+        .Err(error) => .Err(error.clone()),
+    }
+}
+
+pub fn PhoneNumber.as_str(value: PhoneNumber) -> view str { value.text }
+
+/// session/claim-value/birthdate: 生年月日は1文字以上10文字以下の ASCII の文字列である
+@derive(std.Eq, std.Hash)
+pub struct Birthdate {
+    priv text: str
+}
+
+pub fn Birthdate.parse(text: str) -> Result<Birthdate, saniwa.ParseError> {
+    match saniwa.check_string("Birthdate", text, .Ascii, .Some(1), .Some(10)) {
+        .Ok(_) => .Ok(Birthdate { text: text.clone() }),
+        .Err(error) => .Err(error.clone()),
+    }
+}
+
+pub fn Birthdate.as_str(value: Birthdate) -> view str { value.text }
+
+/// session/claim-value/time-zone: タイムゾーンは1文字以上64文字以下の ASCII の文字列である
+@derive(std.Eq, std.Hash)
+pub struct TimeZoneName {
+    priv text: str
+}
+
+pub fn TimeZoneName.parse(text: str) -> Result<TimeZoneName, saniwa.ParseError> {
+    match saniwa.check_string("TimeZoneName", text, .Ascii, .Some(1), .Some(64)) {
+        .Ok(_) => .Ok(TimeZoneName { text: text.clone() }),
+        .Err(error) => .Err(error.clone()),
+    }
+}
+
+pub fn TimeZoneName.as_str(value: TimeZoneName) -> view str { value.text }
+
+/// session/claim-value/language-tag: 言語は1文字以上64文字以下の ASCII の文字列である
+@derive(std.Eq, std.Hash)
+pub struct LanguageTag {
+    priv text: str
+}
+
+pub fn LanguageTag.parse(text: str) -> Result<LanguageTag, saniwa.ParseError> {
+    match saniwa.check_string("LanguageTag", text, .Ascii, .Some(1), .Some(64)) {
+        .Ok(_) => .Ok(LanguageTag { text: text.clone() }),
+        .Err(error) => .Err(error.clone()),
+    }
+}
+
+pub fn LanguageTag.as_str(value: LanguageTag) -> view str { value.text }
+
+/// session/claim-value/address-text: 住所の文字列は1文字以上1024文字以下の ASCII の文字列である
+@derive(std.Eq, std.Hash)
+pub struct AddressText {
+    priv text: str
+}
+
+pub fn AddressText.parse(text: str) -> Result<AddressText, saniwa.ParseError> {
+    match saniwa.check_string("AddressText", text, .Ascii, .Some(1), .Some(1_024)) {
+        .Ok(_) => .Ok(AddressText { text: text.clone() }),
+        .Err(error) => .Err(error.clone()),
+    }
+}
+
+pub fn AddressText.as_str(value: AddressText) -> view str { value.text }
+
+/// session/claim-value/address-member-name: 住所のメンバーの名前は1文字以上64文字以下の ASCII の文字列である
+@derive(std.Eq, std.Hash)
+pub struct AddressMember {
+    priv text: str
+}
+
+pub fn AddressMember.parse(text: str) -> Result<AddressMember, saniwa.ParseError> {
+    match saniwa.check_string("AddressMember", text, .Ascii, .Some(1), .Some(64)) {
+        .Ok(_) => .Ok(AddressMember { text: text.clone() }),
+        .Err(error) => .Err(error.clone()),
+    }
+}
+
+pub fn AddressMember.as_str(value: AddressMember) -> view str { value.text }
+
+/// session/claim-value/web-uri: profile、picture、website のクレームの値は、スキームが http か https の絶対 URI である
+@derive(std.Eq, std.Hash)
+pub struct WebUri {
+    priv text: str
+}
+
+pub fn WebUri.parse(text: str) -> Result<WebUri, saniwa.ParseError> {
+    match saniwa.check_uri("WebUri", text, .Some(["http", "https"])) {
+        .Ok(_) => .Ok(WebUri { text: text.clone() }),
+        .Err(error) => .Err(error.clone()),
+    }
+}
+
+pub fn WebUri.as_str(value: WebUri) -> view str { value.text }
+
+@derive(std.Eq)
+pub enum ClaimValue {
+    Text(DisplayText),
+    Email(EmailAddress),
+    Phone(PhoneNumber),
+    Date(Birthdate),
+    Zone(TimeZoneName),
+    Language(LanguageTag),
+    Link(WebUri),
+    Verified(bool),
+    Timestamp(saniwa.Int),
+    Address(Map<AddressMember, AddressText>),
+}
+
+@derive(std.Eq, std.Hash)
+pub struct AccountEmail {
+    pub address: EmailAddress
+    pub verified: bool
+}
+
+@derive(std.Eq, std.Hash)
+pub struct AccountPhone {
+    pub number: PhoneNumber
+    pub verified: bool
+}
+
+@derive(std.Eq, std.Hash)
+pub struct PostalAddress {
+    pub formatted: Option<AddressText>
+    pub street_address: Option<AddressText>
+    pub locality: Option<AddressText>
+    pub r#region: Option<AddressText>
+    pub postal_code: Option<AddressText>
+    pub country: Option<AddressText>
+}
+
+@derive(std.Eq, std.Hash)
+pub struct AccountClaims {
+    pub account: AccountId
+    pub name: Option<DisplayText>
+    pub given_name: Option<DisplayText>
+    pub family_name: Option<DisplayText>
+    pub middle_name: Option<DisplayText>
+    pub nickname: Option<DisplayText>
+    pub preferred_username: Option<DisplayText>
+    pub profile: Option<WebUri>
+    pub picture: Option<WebUri>
+    pub website: Option<WebUri>
+    pub gender: Option<DisplayText>
+    pub birthdate: Option<Birthdate>
+    pub zoneinfo: Option<TimeZoneName>
+    pub locale: Option<LanguageTag>
+    pub updated_at: Option<saniwa.Int>
+    pub email: Option<AccountEmail>
+    pub phone: Option<AccountPhone>
+    pub address: Option<PostalAddress>
+}
+
 @derive(std.Eq)
 pub struct UserInfo {
     pub status: saniwa.Int
     pub subject: AccountId
-    pub claims: Set<ClaimName>
+    pub claims: Map<ClaimName, ClaimValue>
+    pub cache_control: HeaderValue
+}
+
+@derive(std.Eq, std.Hash)
+pub enum UserInfoError {
+    Rejected(BearerError),
+    AccountMismatch,
+}
+
+@derive(std.Eq, std.Hash)
+pub struct UserInfoErrorResponse {
+    pub status: saniwa.Int
+    pub challenge: Option<HeaderValue>
     pub cache_control: HeaderValue
 }
 
@@ -1710,6 +1916,17 @@ pub const PHONE_CLAIMS: Set<ClaimName> = saniwa.set_of<ClaimName>([
 /// session/user-info/subject-claim: scope によらず返すクレームを sub とし、ほかのクレームと合わせてメタデータで公開する
 pub const SUBJECT_CLAIMS: Set<ClaimName> = saniwa.set_of<ClaimName>([ClaimName { text: "sub" }])
 
+/// session/user-info/id-token-claims: ID Token に含めるクレームの名前を、メタデータで公開する
+pub const ID_TOKEN_CLAIM_NAMES: Set<ClaimName> = saniwa.set_of<ClaimName>([
+    ClaimName { text: "iss" },
+    ClaimName { text: "sub" },
+    ClaimName { text: "aud" },
+    ClaimName { text: "exp" },
+    ClaimName { text: "iat" },
+    ClaimName { text: "auth_time" },
+    ClaimName { text: "nonce" },
+])
+
 /// session/http/redirect-status: 認可応答のリダイレクトには HTTP 303 を使う
 pub const REDIRECT_STATUS: saniwa.Int = saniwa.Int.new(303)
 
@@ -1721,6 +1938,9 @@ pub const BAD_REQUEST_STATUS: saniwa.Int = saniwa.Int.new(400)
 
 /// session/http/unauthorized-status: クライアントの認証の失敗には HTTP 401 を使う
 pub const UNAUTHORIZED_STATUS: saniwa.Int = saniwa.Int.new(401)
+
+/// session/http/server-error-status: 組み込む側の不具合で応答を作れない UserInfo のリクエストには HTTP 500 を使う
+pub const SERVER_ERROR_STATUS: saniwa.Int = saniwa.Int.new(500)
 
 /// session/http/client-challenge: 401 の応答に、Basic の WWW-Authenticate を付ける
 pub const CLIENT_CHALLENGE: HeaderValue = HeaderValue { text: "Basic realm=\"op\", charset=\"UTF-8\"" }
@@ -4716,7 +4936,10 @@ pub fn Rules.provider_metadata<E: Externs>(rules: Rules<E>) -> ProviderMetadata 
         scopes_supported: saniwa.set_map(SUPPORTED_SCOPES, { r#scope => rules.scope_token(r#scope) }),
         claims_supported: saniwa.set_union(
             saniwa.set_union(
-                saniwa.set_union(saniwa.set_union(SUBJECT_CLAIMS, PROFILE_CLAIMS), EMAIL_CLAIMS),
+                saniwa.set_union(
+                    saniwa.set_union(saniwa.set_union(SUBJECT_CLAIMS, ID_TOKEN_CLAIM_NAMES), PROFILE_CLAIMS),
+                    EMAIL_CLAIMS,
+                ),
                 ADDRESS_CLAIMS,
             ),
             PHONE_CLAIMS,
@@ -4744,6 +4967,237 @@ pub fn Rules.provider_metadata<E: Externs>(rules: Rules<E>) -> ProviderMetadata 
         authorization_response_iss_parameter_supported: ISS_IN_RESPONSE_SUPPORTED,
         client_id_metadata_document_supported: rules.client_documents_enabled(),
     }
+}
+
+/// 値がある住所のメンバーを加える
+pub fn Rules.with_address_member<E: Externs>(
+    rules: Rules<E>,
+    members: Map<AddressMember, AddressText>,
+    member: AddressMember,
+    text: Option<AddressText>,
+) -> Map<AddressMember, AddressText> {
+    // session/user-info/omit-missing-claim: 値の無いクレームは、応答から省く
+    match text {
+        .Some(held) => saniwa.map_put(members, member.clone(), held.clone()),
+        .None => members.clone(),
+    }
+}
+
+/// 住所の属性から address のクレームの値を作る。値のあるメンバーが無ければ作らない
+pub fn Rules.address_value_of<E: Externs>(rules: Rules<E>, postal: PostalAddress) -> Option<ClaimValue> {
+    let members = ({
+        let members1 = rules.with_address_member(
+            Map.new<AddressMember, AddressText>(),
+            AddressMember { text: "formatted" },
+            postal.formatted,
+        )
+        let members2 = rules.with_address_member(
+            members1,
+            AddressMember { text: "street_address" },
+            postal.street_address,
+        )
+        let members3 = rules.with_address_member(members2, AddressMember { text: "locality" }, postal.locality)
+        let members4 = rules.with_address_member(members3, AddressMember { text: "region" }, postal.r#region)
+        let members5 = rules.with_address_member(members4, AddressMember { text: "postal_code" }, postal.postal_code)
+        let members6 = rules.with_address_member(members5, AddressMember { text: "country" }, postal.country)
+        members6.clone()
+    })
+    // session/user-info/omit-empty-address: 住所のメンバーがすべて無ければ、address ごと省く
+    if saniwa.set_size(saniwa.map_keys(members)) > saniwa.Int.new(0) {
+        .Some(ClaimValue.Address(members.clone()))
+    } else {
+        .None
+    }
+}
+
+/// 値があるクレームを加える
+pub fn Rules.with_claim<E: Externs>(
+    rules: Rules<E>,
+    claims: Map<ClaimName, ClaimValue>,
+    claim_name: ClaimName,
+    value: Option<ClaimValue>,
+) -> Map<ClaimName, ClaimValue> {
+    // session/user-info/omit-missing-claim: 値の無いクレームは、応答から省く
+    match value {
+        .Some(held) => saniwa.map_put(claims, claim_name.clone(), held.clone()),
+        .None => claims.clone(),
+    }
+}
+
+/// 利用者の属性から、値があるクレームをすべて作る。返してよいかは判定しない
+pub fn Rules.claim_values<E: Externs>(rules: Rules<E>, attributes: AccountClaims) -> Map<ClaimName, ClaimValue> {
+    let claims1 = rules.with_claim(
+        Map.new<ClaimName, ClaimValue>(),
+        ClaimName { text: "name" },
+        // session/user-info/omit-missing-claim: 値の無いクレームは、応答から省く
+        match attributes.name {
+            .Some(held) => .Some(ClaimValue.Text(held.clone())),
+            .None => .None,
+        },
+    )
+    let claims2 = rules.with_claim(
+        claims1,
+        ClaimName { text: "family_name" },
+        // session/user-info/omit-missing-claim: 値の無いクレームは、応答から省く
+        match attributes.family_name {
+            .Some(held) => .Some(ClaimValue.Text(held.clone())),
+            .None => .None,
+        },
+    )
+    let claims3 = rules.with_claim(
+        claims2,
+        ClaimName { text: "given_name" },
+        // session/user-info/omit-missing-claim: 値の無いクレームは、応答から省く
+        match attributes.given_name {
+            .Some(held) => .Some(ClaimValue.Text(held.clone())),
+            .None => .None,
+        },
+    )
+    let claims4 = rules.with_claim(
+        claims3,
+        ClaimName { text: "middle_name" },
+        // session/user-info/omit-missing-claim: 値の無いクレームは、応答から省く
+        match attributes.middle_name {
+            .Some(held) => .Some(ClaimValue.Text(held.clone())),
+            .None => .None,
+        },
+    )
+    let claims5 = rules.with_claim(
+        claims4,
+        ClaimName { text: "nickname" },
+        // session/user-info/omit-missing-claim: 値の無いクレームは、応答から省く
+        match attributes.nickname {
+            .Some(held) => .Some(ClaimValue.Text(held.clone())),
+            .None => .None,
+        },
+    )
+    let claims6 = rules.with_claim(
+        claims5,
+        ClaimName { text: "preferred_username" },
+        // session/user-info/omit-missing-claim: 値の無いクレームは、応答から省く
+        match attributes.preferred_username {
+            .Some(held) => .Some(ClaimValue.Text(held.clone())),
+            .None => .None,
+        },
+    )
+    let claims7 = rules.with_claim(
+        claims6,
+        ClaimName { text: "profile" },
+        // session/user-info/omit-missing-claim: 値の無いクレームは、応答から省く
+        match attributes.profile {
+            .Some(held) => .Some(ClaimValue.Link(held.clone())),
+            .None => .None,
+        },
+    )
+    let claims8 = rules.with_claim(
+        claims7,
+        ClaimName { text: "picture" },
+        // session/user-info/omit-missing-claim: 値の無いクレームは、応答から省く
+        match attributes.picture {
+            .Some(held) => .Some(ClaimValue.Link(held.clone())),
+            .None => .None,
+        },
+    )
+    let claims9 = rules.with_claim(
+        claims8,
+        ClaimName { text: "website" },
+        // session/user-info/omit-missing-claim: 値の無いクレームは、応答から省く
+        match attributes.website {
+            .Some(held) => .Some(ClaimValue.Link(held.clone())),
+            .None => .None,
+        },
+    )
+    let claims10 = rules.with_claim(
+        claims9,
+        ClaimName { text: "gender" },
+        // session/user-info/omit-missing-claim: 値の無いクレームは、応答から省く
+        match attributes.gender {
+            .Some(held) => .Some(ClaimValue.Text(held.clone())),
+            .None => .None,
+        },
+    )
+    let claims11 = rules.with_claim(
+        claims10,
+        ClaimName { text: "birthdate" },
+        // session/user-info/omit-missing-claim: 値の無いクレームは、応答から省く
+        match attributes.birthdate {
+            .Some(held) => .Some(ClaimValue.Date(held.clone())),
+            .None => .None,
+        },
+    )
+    let claims12 = rules.with_claim(
+        claims11,
+        ClaimName { text: "zoneinfo" },
+        // session/user-info/omit-missing-claim: 値の無いクレームは、応答から省く
+        match attributes.zoneinfo {
+            .Some(held) => .Some(ClaimValue.Zone(held.clone())),
+            .None => .None,
+        },
+    )
+    let claims13 = rules.with_claim(
+        claims12,
+        ClaimName { text: "locale" },
+        // session/user-info/omit-missing-claim: 値の無いクレームは、応答から省く
+        match attributes.locale {
+            .Some(held) => .Some(ClaimValue.Language(held.clone())),
+            .None => .None,
+        },
+    )
+    let claims14 = rules.with_claim(
+        claims13,
+        ClaimName { text: "updated_at" },
+        // session/user-info/omit-missing-claim: 値の無いクレームは、応答から省く
+        match attributes.updated_at {
+            .Some(held) => .Some(ClaimValue.Timestamp(held)),
+            .None => .None,
+        },
+    )
+    let claims15 = rules.with_claim(
+        claims14,
+        ClaimName { text: "email" },
+        // session/user-info/omit-missing-claim: 値の無いクレームは、応答から省く
+        match attributes.email {
+            .Some(held) => .Some(ClaimValue.Email(held.address.clone())),
+            .None => .None,
+        },
+    )
+    let claims16 = rules.with_claim(
+        claims15,
+        ClaimName { text: "email_verified" },
+        // session/user-info/omit-missing-claim: 値の無いクレームは、応答から省く
+        match attributes.email {
+            .Some(held) => .Some(ClaimValue.Verified(held.verified)),
+            .None => .None,
+        },
+    )
+    let claims17 = rules.with_claim(
+        claims16,
+        ClaimName { text: "address" },
+        // session/user-info/omit-missing-claim: 値の無いクレームは、応答から省く
+        match attributes.address {
+            .Some(held) => rules.address_value_of(held),
+            .None => .None,
+        },
+    )
+    let claims18 = rules.with_claim(
+        claims17,
+        ClaimName { text: "phone_number" },
+        // session/user-info/omit-missing-claim: 値の無いクレームは、応答から省く
+        match attributes.phone {
+            .Some(held) => .Some(ClaimValue.Phone(held.number.clone())),
+            .None => .None,
+        },
+    )
+    let claims19 = rules.with_claim(
+        claims18,
+        ClaimName { text: "phone_number_verified" },
+        // session/user-info/omit-missing-claim: 値の無いクレームは、応答から省く
+        match attributes.phone {
+            .Some(held) => .Some(ClaimValue.Verified(held.verified)),
+            .None => .None,
+        },
+    )
+    claims19.clone()
 }
 
 /// アクセストークンが失効していないか判定する
@@ -4779,6 +5233,22 @@ pub fn Rules.released_claims<E: Externs>(rules: Rules<E>, scopes: Set<Scope>) ->
     )
 }
 
+/// 同意した scope と利用者の属性から、UserInfo で返すクレームの名前と値を決める。sub は含めない
+pub fn Rules.released_values<E: Externs>(
+    rules: Rules<E>,
+    scopes: Set<Scope>,
+    attributes: AccountClaims,
+) -> Map<ClaimName, ClaimValue> {
+    let available = rules.claim_values(attributes)
+    saniwa.map_by(
+        saniwa.set_filter(rules.released_claims(scopes), { claim =>
+            // session/user-info/released-with-value: 返してよいクレームのうち、値があるものだけを返す
+            available.contains(claim)
+        }),
+        { claim => saniwa.map_at(available, claim) },
+    )
+}
+
 /// UserInfo のリクエストから、アクセストークンの識別子を求める
 pub fn Rules.check_bearer_request<E: Externs>(rules: Rules<E>, params: BearerParams) -> Result<TokenId, BearerError> {
     // session/bearer/malformed: 2つ以上の方法で送られたアクセストークンと、URL で送られたアクセストークンは、使わずに invalid_request の失敗にする
@@ -4801,26 +5271,40 @@ pub fn Rules.check_bearer_request<E: Externs>(rules: Rules<E>, params: BearerPar
     }
 }
 
-/// アクセストークンが使えるか確かめ、返してよいクレームを決める。該当するトークンが無ければ None を渡す
+/// アクセストークンが使えるか確かめ、返すクレームを決める。該当するトークンが無ければ found に None を、トークンの利用者がいなければ attributes に None を渡す
 pub fn Rules.user_info<E: Externs>(
     rules: Rules<E>,
     found: Option<Token>,
     now: saniwa.Int,
-) -> Result<UserInfo, BearerError> {
+    attributes: Option<AccountClaims>,
+) -> Result<UserInfo, UserInfoError> {
     match found {
         .Some(token) => if rules.token_active(token) && rules.token_fresh(token, now) {
-            .Ok(UserInfo {
-                status: SUCCESS_STATUS,
-                subject: token.account.clone(),
-                claims: rules.released_claims(token.scopes),
-                cache_control: NO_STORE.clone(),
-            })
+            match attributes {
+                .Some(known) => {
+                    // session/user-info/account-mismatch: アクセストークンの利用者と異なる利用者の属性は返さず、組み込む側の不具合として失敗にする
+                    if known.account == token.account {
+                        .Ok(UserInfo {
+                            status: SUCCESS_STATUS,
+                            subject: token.account.clone(),
+                            claims: rules.released_values(token.scopes, known),
+                            cache_control: NO_STORE.clone(),
+                        })
+                    } else {
+                        .Err(UserInfoError.AccountMismatch)
+                    }
+                }
+                .None => {
+                    // session/user-info/unknown-account: 利用者がいなくなったアクセストークンは、使えないトークンと同じ invalid_token とする
+                    .Err(UserInfoError.Rejected(BearerError.InvalidToken))
+                }
+            }
         } else {
-            .Err(BearerError.InvalidToken)
+            .Err(UserInfoError.Rejected(BearerError.InvalidToken))
         },
         .None => {
             // session/user-info/unknown-token: 発行していないアクセストークンは、使えないトークンと同じ invalid_token とする
-            .Err(BearerError.InvalidToken)
+            .Err(UserInfoError.Rejected(BearerError.InvalidToken))
         }
     }
 }
@@ -4842,6 +5326,26 @@ pub fn Rules.bearer_error_response<E: Externs>(rules: Rules<E>, error: BearerErr
         .InvalidToken => BearerErrorResponse {
             status: UNAUTHORIZED_STATUS,
             challenge: HeaderValue { text: "Bearer realm=\"op\", error=\"invalid_token\"" },
+            cache_control: NO_STORE.clone(),
+        },
+    }
+}
+
+/// UserInfo の失敗を、状態コードと、付ける場合は WWW-Authenticate を持つ応答にする
+pub fn Rules.user_info_error_response<E: Externs>(rules: Rules<E>, error: UserInfoError) -> UserInfoErrorResponse {
+    // session/user-info/error-response: Bearer の認証の失敗は Bearer のエラー応答で返し、別の利用者の属性を渡された失敗は WWW-Authenticate を付けずに HTTP 500 で返す
+    match error {
+        .Rejected(failure) => {
+            let rejected = rules.bearer_error_response(failure)
+            UserInfoErrorResponse {
+                status: rejected.status,
+                challenge: .Some(rejected.challenge.clone()),
+                cache_control: rejected.cache_control.clone(),
+            }
+        }
+        .AccountMismatch => UserInfoErrorResponse {
+            status: SERVER_ERROR_STATUS,
+            challenge: .None,
             cache_control: NO_STORE.clone(),
         },
     }

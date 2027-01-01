@@ -15,6 +15,7 @@ export const oidcCore = defineDocument({
     "3.1.3.1": "TokenRequest",
     "3.1.3.2": "TokenRequestValidation",
     "3.1.3.3": "TokenResponse",
+    "5.1": "StandardClaims",
     "5.3": "UserInfo",
     "5.3.2": "UserInfoResponse",
     "5.3.3": "UserInfoError",

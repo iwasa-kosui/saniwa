@@ -1,9 +1,11 @@
 import type {
   ActionStep,
   Binding,
+  Charset,
   Expr,
   FnAbstraction,
   FnDef,
+  Format,
   Module,
   Ty as TyType,
   TypeAbstraction,
@@ -667,10 +669,23 @@ const describeOrigins = (d: TypeDecl): string => {
   return meta === undefined ? "" : `、制約 ${meta.id} の根拠 ${meta.basis.map((b) => b.id).join("、")}`;
 };
 
+const charsetDescriptions: Readonly<Record<Charset, string>> = {
+  ascii: "ascii",
+  base64url: "base64url",
+  unreserved: "unreserved",
+  text: "text (制御文字、改行、行と段落の区切り、双方向の埋め込みと分離の制御、非文字を除く Unicode の文字)",
+  multilineText: "multilineText (text の文字と改行 LF)",
+};
+
+const formatDescriptions: Readonly<Record<Format, string>> = {
+  birthdate: "birthdate (実在する YYYY-MM-DD、年を省略した 0000-MM-DD、年だけの YYYY)",
+  e164: "e164 (+ の後に、1から9で始まる2桁から15桁の数字)",
+};
+
 const describeConstraint = (d: TypeDecl): string => {
   switch (d.kind) {
     case "string":
-      return `文字列型 (文字集合 ${d.charset}${d.minLength === undefined ? "" : `、長さ ${d.minLength} 以上`}${d.maxLength === undefined ? "" : `、長さ ${d.maxLength} 以下`}${describeOrigins(d)})`;
+      return `文字列型 (文字集合 ${charsetDescriptions[d.charset]}${d.minLength === undefined ? "" : `、長さ ${d.minLength} 以上`}${d.maxLength === undefined ? "" : `、長さ ${d.maxLength} 以下`}${d.notBlank === true ? "、空と空白だけの値は不可" : ""}${d.format === undefined ? "" : `、書式 ${formatDescriptions[d.format]}`}${describeOrigins(d)})`;
     case "uri":
       return `URI 型 (${d.schemes === undefined ? "スキームの制限なし" : `スキーム ${d.schemes.join("、")}`}${describeOrigins(d)})`;
     case "bytes":

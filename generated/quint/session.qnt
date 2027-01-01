@@ -112,7 +112,23 @@ module session {
   type BearerError = | BearerError_Unauthenticated | BearerError_InvalidRequest | BearerError_InvalidToken
   type PresentedToken = | PresentedToken_NoToken | PresentedToken_UnreadableToken | PresentedToken_ReadableToken(AccessToken)
   type BearerParams = { malformed: bool, token: PresentedToken }
-  type UserInfo = { status: int, subject: AccountId, claims: Set[ClaimName], cacheControl: HeaderValue }
+  type DisplayText = str
+  type EmailAddress = str
+  type PhoneNumber = str
+  type Birthdate = str
+  type TimeZoneName = str
+  type LanguageTag = str
+  type AddressText = str
+  type AddressMember = str
+  type WebUri = str
+  type ClaimValue = | ClaimValue_Text(DisplayText) | ClaimValue_Email(EmailAddress) | ClaimValue_Phone(PhoneNumber) | ClaimValue_Date(Birthdate) | ClaimValue_Zone(TimeZoneName) | ClaimValue_Language(LanguageTag) | ClaimValue_Link(WebUri) | ClaimValue_Verified(bool) | ClaimValue_Timestamp(int) | ClaimValue_Address((AddressMember -> AddressText))
+  type AccountEmail = { address: EmailAddress, verified: bool }
+  type AccountPhone = { number: PhoneNumber, verified: bool }
+  type PostalAddress = { formatted: Option_AddressText, streetAddress: Option_AddressText, locality: Option_AddressText, region: Option_AddressText, postalCode: Option_AddressText, country: Option_AddressText }
+  type AccountClaims = { account: AccountId, name: Option_DisplayText, givenName: Option_DisplayText, familyName: Option_DisplayText, middleName: Option_DisplayText, nickname: Option_DisplayText, preferredUsername: Option_DisplayText, profile: Option_WebUri, picture: Option_WebUri, website: Option_WebUri, gender: Option_DisplayText, birthdate: Option_Birthdate, zoneinfo: Option_TimeZoneName, locale: Option_LanguageTag, updatedAt: Option_Int, email: Option_AccountEmail, phone: Option_AccountPhone, address: Option_PostalAddress }
+  type UserInfo = { status: int, subject: AccountId, claims: (ClaimName -> ClaimValue), cacheControl: HeaderValue }
+  type UserInfoError = | UserInfoError_Rejected(BearerError) | UserInfoError_AccountMismatch
+  type UserInfoErrorResponse = { status: int, challenge: Option_HeaderValue, cacheControl: HeaderValue }
   type BearerErrorResponse = { status: int, challenge: HeaderValue, cacheControl: HeaderValue }
   type ClientLogin = { session: RequestId, code: CodeId, account: AccountId }
   type RegistrationRule = | RegistrationRule_RedirectUrisPresent | RegistrationRule_NativePublicClient | RegistrationRule_UriInterpretable | RegistrationRule_NoFragment | RegistrationRule_NoUserinfo | RegistrationRule_WebNoHttp | RegistrationRule_WebNoCustomScheme | RegistrationRule_NativeHttpLoopbackOnly | RegistrationRule_NativeSchemeHasPeriod | RegistrationRule_NativeLocalhostWarned | RegistrationRule_ScopesIncludeOpenid
@@ -138,13 +154,19 @@ module session {
   type ConsentSubmission = { cookie: BrowserId, requestCookie: Option_RequestBindingId, request: RequestId, account: AccountId }
   type CompletionSubmission = { cookie: BrowserId, requestCookie: Option_RequestBindingId, request: RequestId }
   type CancellationSubmission = { cookie: BrowserId, requestCookie: Option_RequestBindingId, request: RequestId }
+  type Option_AccountClaims = | Option_AccountClaims_Some(AccountClaims) | Option_AccountClaims_None
+  type Option_AccountEmail = | Option_AccountEmail_Some(AccountEmail) | Option_AccountEmail_None
   type Option_AccountId = | Option_AccountId_Some(AccountId) | Option_AccountId_None
+  type Option_AccountPhone = | Option_AccountPhone_Some(AccountPhone) | Option_AccountPhone_None
+  type Option_AddressText = | Option_AddressText_Some(AddressText) | Option_AddressText_None
   type Option_ApplicationType = | Option_ApplicationType_Some(ApplicationType) | Option_ApplicationType_None
   type Option_AuthRequest = | Option_AuthRequest_Some(AuthRequest) | Option_AuthRequest_None
   type Option_Authentication = | Option_Authentication_Some(Authentication) | Option_Authentication_None
   type Option_AuthorizationCode = | Option_AuthorizationCode_Some(AuthorizationCode) | Option_AuthorizationCode_None
+  type Option_Birthdate = | Option_Birthdate_Some(Birthdate) | Option_Birthdate_None
   type Option_BrowserId = | Option_BrowserId_Some(BrowserId) | Option_BrowserId_None
   type Option_BrowserSecret = | Option_BrowserSecret_Some(BrowserSecret) | Option_BrowserSecret_None
+  type Option_ClaimValue = | Option_ClaimValue_Some(ClaimValue) | Option_ClaimValue_None
   type Option_ClientDocument = | Option_ClientDocument_Some(ClientDocument) | Option_ClientDocument_None
   type Option_ClientId = | Option_ClientId_Some(ClientId) | Option_ClientId_None
   type Option_ClientPresentation = | Option_ClientPresentation_Some(ClientPresentation) | Option_ClientPresentation_None
@@ -152,6 +174,7 @@ module session {
   type Option_Code = | Option_Code_Some(Code) | Option_Code_None
   type Option_CodeChallenge = | Option_CodeChallenge_Some(CodeChallenge) | Option_CodeChallenge_None
   type Option_CodeVerifier = | Option_CodeVerifier_Some(CodeVerifier) | Option_CodeVerifier_None
+  type Option_DisplayText = | Option_DisplayText_Some(DisplayText) | Option_DisplayText_None
   type Option_DocumentAuthMethod = | Option_DocumentAuthMethod_Some(DocumentAuthMethod) | Option_DocumentAuthMethod_None
   type Option_DocumentFailure = | Option_DocumentFailure_Some(DocumentFailure) | Option_DocumentFailure_None
   type Option_DocumentResponse = | Option_DocumentResponse_Some(DocumentResponse) | Option_DocumentResponse_None
@@ -159,8 +182,10 @@ module session {
   type Option_ExchangeError = | Option_ExchangeError_Some(ExchangeError) | Option_ExchangeError_None
   type Option_HeaderValue = | Option_HeaderValue_Some(HeaderValue) | Option_HeaderValue_None
   type Option_Int = | Option_Int_Some(int) | Option_Int_None
+  type Option_LanguageTag = | Option_LanguageTag_Some(LanguageTag) | Option_LanguageTag_None
   type Option_NoRedirectReason = | Option_NoRedirectReason_Some(NoRedirectReason) | Option_NoRedirectReason_None
   type Option_Nonce = | Option_Nonce_Some(Nonce) | Option_Nonce_None
+  type Option_PostalAddress = | Option_PostalAddress_Some(PostalAddress) | Option_PostalAddress_None
   type Option_PresentedClient = | Option_PresentedClient_Some(PresentedClient) | Option_PresentedClient_None
   type Option_RedirectError = | Option_RedirectError_Some(RedirectError) | Option_RedirectError_None
   type Option_RedirectUri = | Option_RedirectUri_Some(RedirectUri) | Option_RedirectUri_None
@@ -171,11 +196,13 @@ module session {
   type Option_Set_DocumentAuthMethod = | Option_Set_DocumentAuthMethod_Some(Set[DocumentAuthMethod]) | Option_Set_DocumentAuthMethod_None
   type Option_Set_DocumentGrantType = | Option_Set_DocumentGrantType_Some(Set[DocumentGrantType]) | Option_Set_DocumentGrantType_None
   type Option_Set_DocumentResponseType = | Option_Set_DocumentResponseType_Some(Set[DocumentResponseType]) | Option_Set_DocumentResponseType_None
+  type Option_TimeZoneName = | Option_TimeZoneName_Some(TimeZoneName) | Option_TimeZoneName_None
   type Option_Token = | Option_Token_Some(Token) | Option_Token_None
   type Option_UriFragment = | Option_UriFragment_Some(UriFragment) | Option_UriFragment_None
   type Option_UriPort = | Option_UriPort_Some(UriPort) | Option_UriPort_None
   type Option_UriQuery = | Option_UriQuery_Some(UriQuery) | Option_UriQuery_None
   type Option_UriUserinfo = | Option_UriUserinfo_Some(UriUserinfo) | Option_UriUserinfo_None
+  type Option_WebUri = | Option_WebUri_Some(WebUri) | Option_WebUri_None
   type Result_Advance_Refusal = | Result_Advance_Refusal_Ok(Advance) | Result_Advance_Refusal_Err(Refusal)
   type Result_AuthRequest_Refusal = | Result_AuthRequest_Refusal_Ok(AuthRequest) | Result_AuthRequest_Refusal_Err(Refusal)
   type Result_ClientDocument_DocumentFailure = | Result_ClientDocument_DocumentFailure_Ok(ClientDocument) | Result_ClientDocument_DocumentFailure_Err(DocumentFailure)
@@ -190,7 +217,7 @@ module session {
   type Result_TokenRequest_TokenError = | Result_TokenRequest_TokenError_Ok(TokenRequest) | Result_TokenRequest_TokenError_Err(TokenError)
   type Result_UnverifiedDestination_PageReason = | Result_UnverifiedDestination_PageReason_Ok(UnverifiedDestination) | Result_UnverifiedDestination_PageReason_Err(PageReason)
   type Result_UriParts_UriError = | Result_UriParts_UriError_Ok(UriParts) | Result_UriParts_UriError_Err(UriError)
-  type Result_UserInfo_BearerError = | Result_UserInfo_BearerError_Ok(UserInfo) | Result_UserInfo_BearerError_Err(BearerError)
+  type Result_UserInfo_UserInfoError = | Result_UserInfo_UserInfoError_Ok(UserInfo) | Result_UserInfo_UserInfoError_Err(UserInfoError)
   pure val codeLifetime: Duration = 2
   pure val accessTokenLifetime: Duration = 1
   pure val requestLifetime: Duration = 4
@@ -208,10 +235,12 @@ module session {
   pure val addressClaims: Set[ClaimName] = Set("claim_address")
   pure val phoneClaims: Set[ClaimName] = Set("claim_phone_number", "claim_phone_number_verified")
   pure val subjectClaims: Set[ClaimName] = Set("claim_sub")
+  pure val idTokenClaimNames: Set[ClaimName] = Set("claim_iss", "claim_sub", "claim_aud", "claim_exp", "claim_iat", "claim_auth_time", "claim_nonce")
   pure val redirectStatus: int = 303
   pure val successStatus: int = 200
   pure val badRequestStatus: int = 400
   pure val unauthorizedStatus: int = 401
+  pure val serverErrorStatus: int = 500
   pure val clientChallenge: HeaderValue = "header_basic"
   pure val noStore: HeaderValue = "header_no_store"
   pure val noCache: HeaderValue = "header_no_cache"
@@ -1705,7 +1734,172 @@ module session {
   pure def tokenResponse(accessToken: AccessToken, token: Token, now: int): TokenResponse = { status: successStatus, accessToken: accessToken, tokenType: bearer, expiresIn: (token.expiresAt - now), scope: grantedScope(token.scopes), cacheControl: noStore, pragma: noCache }
   
   // OP のメタデータを、設定と、検証に使う定数から作る。組み込むアプリケーションは、このメタデータを返す discovery の成功の応答と、JWK Set の成功の応答に、状態コードとして successStatus を使う
-  pure val providerMetadata: ProviderMetadata = { issuer: issuer, authorizationEndpoint: endpoints.authorization, tokenEndpoint: endpoints.token, userinfoEndpoint: endpoints.userInfo, jwksUri: endpoints.jwks, scopesSupported: supportedScopes.map(scope => scopeToken(scope)), claimsSupported: subjectClaims.union(profileClaims).union(emailClaims).union(addressClaims).union(phoneClaims), responseTypesSupported: supportedResponseTypes, responseModesSupported: Set("metadata_query"), grantTypesSupported: supportedGrantTypes, subjectTypesSupported: Set("metadata_public"), idTokenSigningAlgValuesSupported: signingAlgorithms, tokenEndpointAuthMethodsSupported: Set("metadata_client_secret_basic", "metadata_client_secret_post", "metadata_none"), codeChallengeMethodsSupported: supportedChallengeMethods, promptValuesSupported: Set("metadata_none", "metadata_login", "metadata_consent", "metadata_select_account", "metadata_create"), requestParameterSupported: requestObjectSupported, requestUriParameterSupported: requestObjectSupported, authorizationResponseIssParameterSupported: issInResponseSupported, clientIdMetadataDocumentSupported: clientDocumentsEnabled }
+  pure val providerMetadata: ProviderMetadata = { issuer: issuer, authorizationEndpoint: endpoints.authorization, tokenEndpoint: endpoints.token, userinfoEndpoint: endpoints.userInfo, jwksUri: endpoints.jwks, scopesSupported: supportedScopes.map(scope => scopeToken(scope)), claimsSupported: subjectClaims.union(idTokenClaimNames).union(profileClaims).union(emailClaims).union(addressClaims).union(phoneClaims), responseTypesSupported: supportedResponseTypes, responseModesSupported: Set("metadata_query"), grantTypesSupported: supportedGrantTypes, subjectTypesSupported: Set("metadata_public"), idTokenSigningAlgValuesSupported: signingAlgorithms, tokenEndpointAuthMethodsSupported: Set("metadata_client_secret_basic", "metadata_client_secret_post", "metadata_none"), codeChallengeMethodsSupported: supportedChallengeMethods, promptValuesSupported: Set("metadata_none", "metadata_login", "metadata_consent", "metadata_select_account", "metadata_create"), requestParameterSupported: requestObjectSupported, requestUriParameterSupported: requestObjectSupported, authorizationResponseIssParameterSupported: issInResponseSupported, clientIdMetadataDocumentSupported: clientDocumentsEnabled }
+  
+  // 値がある住所のメンバーを加える
+  // 制約 session/user-info/omit-missing-claim: 値の無いクレームは、応答から省く
+  //   出典: oidc-core/userinfo/omit-missing OpenID Connect Core 1.0 5.3.2 (SHOULD)
+  //   出典: saniwa/userinfo/values-from-host 設計判断
+  pure def withAddressMember(members: (AddressMember -> AddressText), member: AddressMember, text: Option_AddressText): (AddressMember -> AddressText) = match text {
+    | Option_AddressText_Some(held) => members.put(member, held)
+    | Option_AddressText_None => members
+  }
+  
+  // 住所の属性から address のクレームの値を作る。値のあるメンバーが無ければ作らない
+  // 制約 session/user-info/omit-empty-address: 住所のメンバーがすべて無ければ、address ごと省く
+  //   出典: oidc-core/userinfo/omit-missing OpenID Connect Core 1.0 5.3.2 (SHOULD)
+  //   出典: saniwa/userinfo/values-from-host 設計判断
+  pure def addressValueOf(postal: PostalAddress): Option_ClaimValue = {
+    val members = {
+      val members1 = withAddressMember(Map(), "member_formatted", postal.formatted)
+      {
+        val members2 = withAddressMember(members1, "member_street_address", postal.streetAddress)
+        {
+          val members3 = withAddressMember(members2, "member_locality", postal.locality)
+          {
+            val members4 = withAddressMember(members3, "member_region", postal.region)
+            {
+              val members5 = withAddressMember(members4, "member_postal_code", postal.postalCode)
+              {
+                val members6 = withAddressMember(members5, "member_country", postal.country)
+                members6
+              }
+            }
+          }
+        }
+      }
+    }
+    if ((members.keys().size() > 0)) Option_ClaimValue_Some(ClaimValue_Address(members)) else Option_ClaimValue_None
+  }
+  
+  // 値があるクレームを加える
+  // 制約 session/user-info/omit-missing-claim: 値の無いクレームは、応答から省く
+  //   出典: oidc-core/userinfo/omit-missing OpenID Connect Core 1.0 5.3.2 (SHOULD)
+  //   出典: saniwa/userinfo/values-from-host 設計判断
+  pure def withClaim(claims: (ClaimName -> ClaimValue), claimName: ClaimName, value: Option_ClaimValue): (ClaimName -> ClaimValue) = match value {
+    | Option_ClaimValue_Some(held) => claims.put(claimName, held)
+    | Option_ClaimValue_None => claims
+  }
+  
+  // 利用者の属性から、値があるクレームをすべて作る。返してよいかは判定しない
+  // 制約 session/user-info/omit-missing-claim: 値の無いクレームは、応答から省く
+  //   出典: oidc-core/userinfo/omit-missing OpenID Connect Core 1.0 5.3.2 (SHOULD)
+  //   出典: saniwa/userinfo/values-from-host 設計判断
+  pure def claimValues(attributes: AccountClaims): (ClaimName -> ClaimValue) = {
+    val claims1 = withClaim(Map(), "claim_name", match attributes.name {
+      | Option_DisplayText_Some(held) => Option_ClaimValue_Some(ClaimValue_Text(held))
+      | Option_DisplayText_None => Option_ClaimValue_None
+    })
+    {
+      val claims2 = withClaim(claims1, "claim_family_name", match attributes.familyName {
+        | Option_DisplayText_Some(held) => Option_ClaimValue_Some(ClaimValue_Text(held))
+        | Option_DisplayText_None => Option_ClaimValue_None
+      })
+      {
+        val claims3 = withClaim(claims2, "claim_given_name", match attributes.givenName {
+          | Option_DisplayText_Some(held) => Option_ClaimValue_Some(ClaimValue_Text(held))
+          | Option_DisplayText_None => Option_ClaimValue_None
+        })
+        {
+          val claims4 = withClaim(claims3, "claim_middle_name", match attributes.middleName {
+            | Option_DisplayText_Some(held) => Option_ClaimValue_Some(ClaimValue_Text(held))
+            | Option_DisplayText_None => Option_ClaimValue_None
+          })
+          {
+            val claims5 = withClaim(claims4, "claim_nickname", match attributes.nickname {
+              | Option_DisplayText_Some(held) => Option_ClaimValue_Some(ClaimValue_Text(held))
+              | Option_DisplayText_None => Option_ClaimValue_None
+            })
+            {
+              val claims6 = withClaim(claims5, "claim_preferred_username", match attributes.preferredUsername {
+                | Option_DisplayText_Some(held) => Option_ClaimValue_Some(ClaimValue_Text(held))
+                | Option_DisplayText_None => Option_ClaimValue_None
+              })
+              {
+                val claims7 = withClaim(claims6, "claim_profile", match attributes.profile {
+                  | Option_WebUri_Some(held) => Option_ClaimValue_Some(ClaimValue_Link(held))
+                  | Option_WebUri_None => Option_ClaimValue_None
+                })
+                {
+                  val claims8 = withClaim(claims7, "claim_picture", match attributes.picture {
+                    | Option_WebUri_Some(held) => Option_ClaimValue_Some(ClaimValue_Link(held))
+                    | Option_WebUri_None => Option_ClaimValue_None
+                  })
+                  {
+                    val claims9 = withClaim(claims8, "claim_website", match attributes.website {
+                      | Option_WebUri_Some(held) => Option_ClaimValue_Some(ClaimValue_Link(held))
+                      | Option_WebUri_None => Option_ClaimValue_None
+                    })
+                    {
+                      val claims10 = withClaim(claims9, "claim_gender", match attributes.gender {
+                        | Option_DisplayText_Some(held) => Option_ClaimValue_Some(ClaimValue_Text(held))
+                        | Option_DisplayText_None => Option_ClaimValue_None
+                      })
+                      {
+                        val claims11 = withClaim(claims10, "claim_birthdate", match attributes.birthdate {
+                          | Option_Birthdate_Some(held) => Option_ClaimValue_Some(ClaimValue_Date(held))
+                          | Option_Birthdate_None => Option_ClaimValue_None
+                        })
+                        {
+                          val claims12 = withClaim(claims11, "claim_zoneinfo", match attributes.zoneinfo {
+                            | Option_TimeZoneName_Some(held) => Option_ClaimValue_Some(ClaimValue_Zone(held))
+                            | Option_TimeZoneName_None => Option_ClaimValue_None
+                          })
+                          {
+                            val claims13 = withClaim(claims12, "claim_locale", match attributes.locale {
+                              | Option_LanguageTag_Some(held) => Option_ClaimValue_Some(ClaimValue_Language(held))
+                              | Option_LanguageTag_None => Option_ClaimValue_None
+                            })
+                            {
+                              val claims14 = withClaim(claims13, "claim_updated_at", match attributes.updatedAt {
+                                | Option_Int_Some(held) => Option_ClaimValue_Some(ClaimValue_Timestamp(held))
+                                | Option_Int_None => Option_ClaimValue_None
+                              })
+                              {
+                                val claims15 = withClaim(claims14, "claim_email", match attributes.email {
+                                  | Option_AccountEmail_Some(held) => Option_ClaimValue_Some(ClaimValue_Email(held.address))
+                                  | Option_AccountEmail_None => Option_ClaimValue_None
+                                })
+                                {
+                                  val claims16 = withClaim(claims15, "claim_email_verified", match attributes.email {
+                                    | Option_AccountEmail_Some(held) => Option_ClaimValue_Some(ClaimValue_Verified(held.verified))
+                                    | Option_AccountEmail_None => Option_ClaimValue_None
+                                  })
+                                  {
+                                    val claims17 = withClaim(claims16, "claim_address", match attributes.address {
+                                      | Option_PostalAddress_Some(held) => addressValueOf(held)
+                                      | Option_PostalAddress_None => Option_ClaimValue_None
+                                    })
+                                    {
+                                      val claims18 = withClaim(claims17, "claim_phone_number", match attributes.phone {
+                                        | Option_AccountPhone_Some(held) => Option_ClaimValue_Some(ClaimValue_Phone(held.number))
+                                        | Option_AccountPhone_None => Option_ClaimValue_None
+                                      })
+                                      {
+                                        val claims19 = withClaim(claims18, "claim_phone_number_verified", match attributes.phone {
+                                          | Option_AccountPhone_Some(held) => Option_ClaimValue_Some(ClaimValue_Verified(held.verified))
+                                          | Option_AccountPhone_None => Option_ClaimValue_None
+                                        })
+                                        claims19
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
   
   // アクセストークンが失効していないか判定する
   // 制約 session/access-token/not-revoked: 失効したアクセストークンは使えない
@@ -1738,6 +1932,15 @@ module session {
   //   出典: saniwa/scope/standard 設計判断
   pure def releasedClaims(scopes: Set[Scope]): Set[ClaimName] = (if (scopes.contains(Scope_Profile)) profileClaims else Set()).union(if (scopes.contains(Scope_Email)) emailClaims else Set()).union(if (scopes.contains(Scope_Address)) addressClaims else Set()).union(if (scopes.contains(Scope_Phone)) phoneClaims else Set())
   
+  // 同意した scope と利用者の属性から、UserInfo で返すクレームの名前と値を決める。sub は含めない
+  // 制約 session/user-info/released-with-value: 返してよいクレームのうち、値があるものだけを返す
+  //   出典: oidc-core/userinfo/omit-missing OpenID Connect Core 1.0 5.3.2 (SHOULD)
+  //   出典: saniwa/userinfo/values-from-host 設計判断
+  pure def releasedValues(scopes: Set[Scope], attributes: AccountClaims): (ClaimName -> ClaimValue) = {
+    val available = claimValues(attributes)
+    releasedClaims(scopes).filter(claim => available.keys().contains(claim)).mapBy(claim => available.get(claim))
+  }
+  
   // UserInfo のリクエストから、アクセストークンの識別子を求める
   // 制約 session/bearer/malformed: 2つ以上の方法で送られたアクセストークンと、URL で送られたアクセストークンは、使わずに invalid_request の失敗にする
   //   出典: rfc6750/request/one-method RFC 6750 2 (MUST NOT)
@@ -1756,12 +1959,20 @@ module session {
     | PresentedToken_ReadableToken(value) => Result_TokenId_BearerError_Ok(tokenIdOf(value))
   }
   
-  // アクセストークンが使えるか確かめ、返してよいクレームを決める。該当するトークンが無ければ None を渡す
+  // アクセストークンが使えるか確かめ、返すクレームを決める。該当するトークンが無ければ found に None を、トークンの利用者がいなければ attributes に None を渡す
   // 制約 session/user-info/unknown-token: 発行していないアクセストークンは、使えないトークンと同じ invalid_token とする
   //   出典: rfc6750/error/invalid-token RFC 6750 3.1 (SHOULD)
-  pure def userInfo(found: Option_Token, now: int): Result_UserInfo_BearerError = match found {
-    | Option_Token_Some(token) => if ((tokenActive(token) and tokenFresh(token, now))) Result_UserInfo_BearerError_Ok({ status: successStatus, subject: token.account, claims: releasedClaims(token.scopes), cacheControl: noStore }) else Result_UserInfo_BearerError_Err(BearerError_InvalidToken)
-    | Option_Token_None => Result_UserInfo_BearerError_Err(BearerError_InvalidToken)
+  // 制約 session/user-info/unknown-account: 利用者がいなくなったアクセストークンは、使えないトークンと同じ invalid_token とする
+  //   出典: rfc6750/error/invalid-token RFC 6750 3.1 (SHOULD)
+  //   出典: saniwa/userinfo/values-from-host 設計判断
+  // 制約 session/user-info/account-mismatch: アクセストークンの利用者と異なる利用者の属性は返さず、組み込む側の不具合として失敗にする
+  //   出典: saniwa/userinfo/account-mismatch 設計判断
+  pure def userInfo(found: Option_Token, now: int, attributes: Option_AccountClaims): Result_UserInfo_UserInfoError = match found {
+    | Option_Token_Some(token) => if ((tokenActive(token) and tokenFresh(token, now))) match attributes {
+        | Option_AccountClaims_Some(known) => if ((known.account == token.account)) Result_UserInfo_UserInfoError_Ok({ status: successStatus, subject: token.account, claims: releasedValues(token.scopes, known), cacheControl: noStore }) else Result_UserInfo_UserInfoError_Err(UserInfoError_AccountMismatch)
+        | Option_AccountClaims_None => Result_UserInfo_UserInfoError_Err(UserInfoError_Rejected(BearerError_InvalidToken))
+      } else Result_UserInfo_UserInfoError_Err(UserInfoError_Rejected(BearerError_InvalidToken))
+    | Option_Token_None => Result_UserInfo_UserInfoError_Err(UserInfoError_Rejected(BearerError_InvalidToken))
   }
   
   // UserInfo のエラーを、状態コードと WWW-Authenticate を持つ応答にする
@@ -1777,6 +1988,18 @@ module session {
     | BearerError_Unauthenticated => { status: unauthorizedStatus, challenge: "header_bearer_realm", cacheControl: noStore }
     | BearerError_InvalidRequest => { status: badRequestStatus, challenge: "header_bearer_invalid_request", cacheControl: noStore }
     | BearerError_InvalidToken => { status: unauthorizedStatus, challenge: "header_bearer_invalid_token", cacheControl: noStore }
+  }
+  
+  // UserInfo の失敗を、状態コードと、付ける場合は WWW-Authenticate を持つ応答にする
+  // 制約 session/user-info/error-response: Bearer の認証の失敗は Bearer のエラー応答で返し、別の利用者の属性を渡された失敗は WWW-Authenticate を付けずに HTTP 500 で返す
+  //   出典: oidc-core/userinfo/error OpenID Connect Core 1.0 5.3.3 (語なし)
+  //   出典: saniwa/userinfo/account-mismatch 設計判断
+  pure def userInfoErrorResponse(error: UserInfoError): UserInfoErrorResponse = match error {
+    | UserInfoError_Rejected(failure) => {
+        val rejected = bearerErrorResponse(failure)
+        { status: rejected.status, challenge: Option_HeaderValue_Some(rejected.challenge), cacheControl: rejected.cacheControl }
+      }
+    | UserInfoError_AccountMismatch => { status: serverErrorStatus, challenge: Option_HeaderValue_None, cacheControl: noStore }
   }
   
   // 設定で渡すアクセストークンの有効期間が、許す範囲にあるか判定する
@@ -5936,7 +6159,7 @@ module session {
   
   // 制約 session/invariant/discarded-token-unobservable: 消してよいと判定したアクセストークンの記録は、消しても UserInfo の結果が変わらない
   //   出典: saniwa/storage/discardable-records 設計判断
-  val discardedTokenUnobservable = tokens.keys().forall(tokenId => (tokenDiscardable(tokens.get(tokenId), clock) implies (userInfo(Option_Token_Some(tokens.get(tokenId)), clock) == userInfo(Option_Token_None, clock))))
+  val discardedTokenUnobservable = tokens.keys().forall(tokenId => (tokenDiscardable(tokens.get(tokenId), clock) implies (userInfo(Option_Token_Some(tokens.get(tokenId)), clock, Option_AccountClaims_Some({ account: tokens.get(tokenId).account, name: Option_DisplayText_Some("display_1"), givenName: Option_DisplayText_Some("display_1"), familyName: Option_DisplayText_Some("display_1"), middleName: Option_DisplayText_Some("display_1"), nickname: Option_DisplayText_Some("display_1"), preferredUsername: Option_DisplayText_Some("display_1"), profile: Option_WebUri_Some("web_1"), picture: Option_WebUri_Some("web_1"), website: Option_WebUri_Some("web_1"), gender: Option_DisplayText_Some("display_1"), birthdate: Option_Birthdate_Some("birthdate_1"), zoneinfo: Option_TimeZoneName_Some("zone_1"), locale: Option_LanguageTag_Some("language_1"), updatedAt: Option_Int_Some(0), email: Option_AccountEmail_Some({ address: "email_1", verified: true }), phone: Option_AccountPhone_Some({ number: "phone_1", verified: false }), address: Option_PostalAddress_Some({ formatted: Option_AddressText_Some("address_1"), streetAddress: Option_AddressText_Some("address_1"), locality: Option_AddressText_Some("address_1"), region: Option_AddressText_Some("address_1"), postalCode: Option_AddressText_Some("address_1"), country: Option_AddressText_Some("address_1") }) })) == userInfo(Option_Token_None, clock, Option_AccountClaims_Some({ account: tokens.get(tokenId).account, name: Option_DisplayText_Some("display_1"), givenName: Option_DisplayText_Some("display_1"), familyName: Option_DisplayText_Some("display_1"), middleName: Option_DisplayText_Some("display_1"), nickname: Option_DisplayText_Some("display_1"), preferredUsername: Option_DisplayText_Some("display_1"), profile: Option_WebUri_Some("web_1"), picture: Option_WebUri_Some("web_1"), website: Option_WebUri_Some("web_1"), gender: Option_DisplayText_Some("display_1"), birthdate: Option_Birthdate_Some("birthdate_1"), zoneinfo: Option_TimeZoneName_Some("zone_1"), locale: Option_LanguageTag_Some("language_1"), updatedAt: Option_Int_Some(0), email: Option_AccountEmail_Some({ address: "email_1", verified: true }), phone: Option_AccountPhone_Some({ number: "phone_1", verified: false }), address: Option_PostalAddress_Some({ formatted: Option_AddressText_Some("address_1"), streetAddress: Option_AddressText_Some("address_1"), locality: Option_AddressText_Some("address_1"), region: Option_AddressText_Some("address_1"), postalCode: Option_AddressText_Some("address_1"), country: Option_AddressText_Some("address_1") }) })))))
   
   // 制約 session/invariant/discarded-code-has-no-usable-token: 消してよいと判定した認可コードから発行した、有効なアクセストークンは無い。このコードの再提示で失効させる必要のあるトークンは、残っていない
   //   出典: saniwa/storage/used-code 設計判断
@@ -6490,9 +6713,31 @@ module session {
   //   出典: saniwa/access-token/lifetime 設計判断
   //   出典: saniwa/consent/required-without-record 設計判断
   //   出典: saniwa/attacker/model 設計判断
-  val disclosureLimited = tokenValues.forall(accessToken => match userInfo(if (tokens.keys().contains(tokenIdOf(accessToken))) Option_Token_Some(tokens.get(tokenIdOf(accessToken))) else Option_Token_None, clock) {
-    | Result_UserInfo_BearerError_Ok(info) => (((((tokens.keys().contains(tokenIdOf(accessToken)) and (tokens.get(tokenIdOf(accessToken)).state == TokenState_Active)) and (clock < tokens.get(tokenIdOf(accessToken)).expiresAt)) and (info.status == 200)) and (info.cacheControl == "header_no_store")) and grants.exists(grant => (((grant.token == tokenIdOf(accessToken)) and (clock < (grant.at + accessTokenLifetime))) and issuances.exists(issuance => (((issuance.code == grant.code) and (info.subject == issuance.account)) and ((((info.claims.exists(claim => profileClaims.contains(claim)) implies (requestedScopes(submissions.get(issuance.request).scope).contains(Scope_Profile) and consents.contains({ account: issuance.account, client: submissions.get(issuance.request).client, source: if (registeredClients.keys().contains(submissions.get(issuance.request).client)) RegistrationSource_Preregistered else RegistrationSource_Document, scope: Scope_Profile }))) and (info.claims.exists(claim => emailClaims.contains(claim)) implies (requestedScopes(submissions.get(issuance.request).scope).contains(Scope_Email) and consents.contains({ account: issuance.account, client: submissions.get(issuance.request).client, source: if (registeredClients.keys().contains(submissions.get(issuance.request).client)) RegistrationSource_Preregistered else RegistrationSource_Document, scope: Scope_Email })))) and (info.claims.exists(claim => addressClaims.contains(claim)) implies (requestedScopes(submissions.get(issuance.request).scope).contains(Scope_Address) and consents.contains({ account: issuance.account, client: submissions.get(issuance.request).client, source: if (registeredClients.keys().contains(submissions.get(issuance.request).client)) RegistrationSource_Preregistered else RegistrationSource_Document, scope: Scope_Address })))) and (info.claims.exists(claim => phoneClaims.contains(claim)) implies (requestedScopes(submissions.get(issuance.request).scope).contains(Scope_Phone) and consents.contains({ account: issuance.account, client: submissions.get(issuance.request).client, source: if (registeredClients.keys().contains(submissions.get(issuance.request).client)) RegistrationSource_Preregistered else RegistrationSource_Document, scope: Scope_Phone })))))))))
-    | Result_UserInfo_BearerError_Err(failure) => (not(((tokens.keys().contains(tokenIdOf(accessToken)) and (tokens.get(tokenIdOf(accessToken)).state == TokenState_Active)) and (clock < tokens.get(tokenIdOf(accessToken)).expiresAt))) and (failure == BearerError_InvalidToken))
+  val disclosureLimited = tokenValues.forall(accessToken => match userInfo(if (tokens.keys().contains(tokenIdOf(accessToken))) Option_Token_Some(tokens.get(tokenIdOf(accessToken))) else Option_Token_None, clock, if (tokens.keys().contains(tokenIdOf(accessToken))) Option_AccountClaims_Some({ account: tokens.get(tokenIdOf(accessToken)).account, name: Option_DisplayText_Some("display_1"), givenName: Option_DisplayText_Some("display_1"), familyName: Option_DisplayText_Some("display_1"), middleName: Option_DisplayText_Some("display_1"), nickname: Option_DisplayText_Some("display_1"), preferredUsername: Option_DisplayText_Some("display_1"), profile: Option_WebUri_Some("web_1"), picture: Option_WebUri_Some("web_1"), website: Option_WebUri_Some("web_1"), gender: Option_DisplayText_Some("display_1"), birthdate: Option_Birthdate_Some("birthdate_1"), zoneinfo: Option_TimeZoneName_Some("zone_1"), locale: Option_LanguageTag_Some("language_1"), updatedAt: Option_Int_Some(0), email: Option_AccountEmail_Some({ address: "email_1", verified: true }), phone: Option_AccountPhone_Some({ number: "phone_1", verified: false }), address: Option_PostalAddress_Some({ formatted: Option_AddressText_Some("address_1"), streetAddress: Option_AddressText_Some("address_1"), locality: Option_AddressText_Some("address_1"), region: Option_AddressText_Some("address_1"), postalCode: Option_AddressText_Some("address_1"), country: Option_AddressText_Some("address_1") }) }) else Option_AccountClaims_None) {
+    | Result_UserInfo_UserInfoError_Ok(info) => (((((tokens.keys().contains(tokenIdOf(accessToken)) and (tokens.get(tokenIdOf(accessToken)).state == TokenState_Active)) and (clock < tokens.get(tokenIdOf(accessToken)).expiresAt)) and (info.status == 200)) and (info.cacheControl == "header_no_store")) and grants.exists(grant => (((grant.token == tokenIdOf(accessToken)) and (clock < (grant.at + accessTokenLifetime))) and issuances.exists(issuance => (((issuance.code == grant.code) and (info.subject == issuance.account)) and ((((info.claims.keys().exists(claim => profileClaims.contains(claim)) implies (requestedScopes(submissions.get(issuance.request).scope).contains(Scope_Profile) and consents.contains({ account: issuance.account, client: submissions.get(issuance.request).client, source: if (registeredClients.keys().contains(submissions.get(issuance.request).client)) RegistrationSource_Preregistered else RegistrationSource_Document, scope: Scope_Profile }))) and (info.claims.keys().exists(claim => emailClaims.contains(claim)) implies (requestedScopes(submissions.get(issuance.request).scope).contains(Scope_Email) and consents.contains({ account: issuance.account, client: submissions.get(issuance.request).client, source: if (registeredClients.keys().contains(submissions.get(issuance.request).client)) RegistrationSource_Preregistered else RegistrationSource_Document, scope: Scope_Email })))) and (info.claims.keys().exists(claim => addressClaims.contains(claim)) implies (requestedScopes(submissions.get(issuance.request).scope).contains(Scope_Address) and consents.contains({ account: issuance.account, client: submissions.get(issuance.request).client, source: if (registeredClients.keys().contains(submissions.get(issuance.request).client)) RegistrationSource_Preregistered else RegistrationSource_Document, scope: Scope_Address })))) and (info.claims.keys().exists(claim => phoneClaims.contains(claim)) implies (requestedScopes(submissions.get(issuance.request).scope).contains(Scope_Phone) and consents.contains({ account: issuance.account, client: submissions.get(issuance.request).client, source: if (registeredClients.keys().contains(submissions.get(issuance.request).client)) RegistrationSource_Preregistered else RegistrationSource_Document, scope: Scope_Phone })))))))))
+    | Result_UserInfo_UserInfoError_Err(failure) => (not(((tokens.keys().contains(tokenIdOf(accessToken)) and (tokens.get(tokenIdOf(accessToken)).state == TokenState_Active)) and (clock < tokens.get(tokenIdOf(accessToken)).expiresAt))) and (failure == UserInfoError_Rejected(BearerError_InvalidToken)))
+  })
+  
+  // 制約 session/invariant/user-info-claims-published: UserInfo で返すクレームと sub の名前は、メタデータの claims_supported に含まれる。値の無い属性からは、sub のほかにクレームを返さない
+  //   出典: oidc-discovery/metadata/claims-supported OpenID Connect Discovery 1.0 3 (RECOMMENDED)
+  //   出典: oidc-core/userinfo/omit-missing OpenID Connect Core 1.0 5.3.2 (SHOULD)
+  //   出典: saniwa/userinfo/claims-supported-matches-response 設計判断
+  val userInfoClaimsPublished = tokenValues.forall(accessToken => ((match userInfo(if (tokens.keys().contains(tokenIdOf(accessToken))) Option_Token_Some(tokens.get(tokenIdOf(accessToken))) else Option_Token_None, clock, if (tokens.keys().contains(tokenIdOf(accessToken))) Option_AccountClaims_Some({ account: tokens.get(tokenIdOf(accessToken)).account, name: Option_DisplayText_Some("display_1"), givenName: Option_DisplayText_Some("display_1"), familyName: Option_DisplayText_Some("display_1"), middleName: Option_DisplayText_Some("display_1"), nickname: Option_DisplayText_Some("display_1"), preferredUsername: Option_DisplayText_Some("display_1"), profile: Option_WebUri_Some("web_1"), picture: Option_WebUri_Some("web_1"), website: Option_WebUri_Some("web_1"), gender: Option_DisplayText_Some("display_1"), birthdate: Option_Birthdate_Some("birthdate_1"), zoneinfo: Option_TimeZoneName_Some("zone_1"), locale: Option_LanguageTag_Some("language_1"), updatedAt: Option_Int_Some(0), email: Option_AccountEmail_Some({ address: "email_1", verified: true }), phone: Option_AccountPhone_Some({ number: "phone_1", verified: false }), address: Option_PostalAddress_Some({ formatted: Option_AddressText_Some("address_1"), streetAddress: Option_AddressText_Some("address_1"), locality: Option_AddressText_Some("address_1"), region: Option_AddressText_Some("address_1"), postalCode: Option_AddressText_Some("address_1"), country: Option_AddressText_Some("address_1") }) }) else Option_AccountClaims_None) {
+    | Result_UserInfo_UserInfoError_Ok(info) => (providerMetadata.claimsSupported.contains("claim_sub") and info.claims.keys().forall(claim => providerMetadata.claimsSupported.contains(claim)))
+    | Result_UserInfo_UserInfoError_Err(_) => true
+  }) and (match userInfo(if (tokens.keys().contains(tokenIdOf(accessToken))) Option_Token_Some(tokens.get(tokenIdOf(accessToken))) else Option_Token_None, clock, if (tokens.keys().contains(tokenIdOf(accessToken))) Option_AccountClaims_Some({ account: tokens.get(tokenIdOf(accessToken)).account, name: Option_DisplayText_None, givenName: Option_DisplayText_None, familyName: Option_DisplayText_None, middleName: Option_DisplayText_None, nickname: Option_DisplayText_None, preferredUsername: Option_DisplayText_None, profile: Option_WebUri_None, picture: Option_WebUri_None, website: Option_WebUri_None, gender: Option_DisplayText_None, birthdate: Option_Birthdate_None, zoneinfo: Option_TimeZoneName_None, locale: Option_LanguageTag_None, updatedAt: Option_Int_None, email: Option_AccountEmail_None, phone: Option_AccountPhone_None, address: Option_PostalAddress_None }) else Option_AccountClaims_None) {
+    | Result_UserInfo_UserInfoError_Ok(info) => (info.claims.keys().size() == 0)
+    | Result_UserInfo_UserInfoError_Err(_) => true
+  })))
+  
+  // 制約 session/invariant/foreign-attributes-withheld: アクセストークンの利用者と異なる利用者の属性を渡されると、UserInfo は何も返さない。使えるトークンでは、invalid_token と区別できる失敗にする
+  //   出典: saniwa/userinfo/account-mismatch 設計判断
+  val foreignAttributesWithheld = tokenValues.forall(accessToken => match userInfo(if (tokens.keys().contains(tokenIdOf(accessToken))) Option_Token_Some(tokens.get(tokenIdOf(accessToken))) else Option_Token_None, clock, if (tokens.keys().contains(tokenIdOf(accessToken))) Option_AccountClaims_Some({ account: if ((tokens.get(tokenIdOf(accessToken)).account == "a1")) "a2" else "a1", name: Option_DisplayText_Some("display_1"), givenName: Option_DisplayText_Some("display_1"), familyName: Option_DisplayText_Some("display_1"), middleName: Option_DisplayText_Some("display_1"), nickname: Option_DisplayText_Some("display_1"), preferredUsername: Option_DisplayText_Some("display_1"), profile: Option_WebUri_Some("web_1"), picture: Option_WebUri_Some("web_1"), website: Option_WebUri_Some("web_1"), gender: Option_DisplayText_Some("display_1"), birthdate: Option_Birthdate_Some("birthdate_1"), zoneinfo: Option_TimeZoneName_Some("zone_1"), locale: Option_LanguageTag_Some("language_1"), updatedAt: Option_Int_Some(0), email: Option_AccountEmail_Some({ address: "email_1", verified: true }), phone: Option_AccountPhone_Some({ number: "phone_1", verified: false }), address: Option_PostalAddress_Some({ formatted: Option_AddressText_Some("address_1"), streetAddress: Option_AddressText_Some("address_1"), locality: Option_AddressText_Some("address_1"), region: Option_AddressText_Some("address_1"), postalCode: Option_AddressText_Some("address_1"), country: Option_AddressText_Some("address_1") }) }) else Option_AccountClaims_None) {
+    | Result_UserInfo_UserInfoError_Ok(_) => false
+    | Result_UserInfo_UserInfoError_Err(failure) => match failure {
+        | UserInfoError_Rejected(reason) => (not(((tokens.keys().contains(tokenIdOf(accessToken)) and (tokens.get(tokenIdOf(accessToken)).state == TokenState_Active)) and (clock < tokens.get(tokenIdOf(accessToken)).expiresAt))) and (reason == BearerError_InvalidToken))
+        | UserInfoError_AccountMismatch => ((tokens.keys().contains(tokenIdOf(accessToken)) and (tokens.get(tokenIdOf(accessToken)).state == TokenState_Active)) and (clock < tokens.get(tokenIdOf(accessToken)).expiresAt))
+      }
   })
   
   // 制約 session/invariant/bearer-request-checked: UserInfo のアクセストークンを調べるのは、1つの方法で送られたときだけである。形式の誤りは HTTP 400 と invalid_request、使えないトークンは HTTP 401 と invalid_token、認証情報の無いリクエストは HTTP 401 で、エラーコードを付けずに返す
@@ -7057,6 +7302,8 @@ module session {
     metadataConsistent,
     scopesWithinRegistration,
     disclosureLimited,
+    userInfoClaimsPublished,
+    foreignAttributesWithheld,
     bearerRequestChecked,
     stolenCodeUseless,
     injectionPrevented,
@@ -7344,9 +7591,15 @@ module session {
   val reachScopeWithoutOpenidRejected = requests.keys().exists(request => (((requests.get(request).scopes.size() > 0) and not(requests.get(request).scopes.contains(Scope_Openid))) and (requests.get(request).state == RequestState_Failed(Failure_Redirected(RedirectError_InvalidScope)))))
   
   // 同意した scope のクレームを UserInfo で返せる
-  val reachUserInfoClaims = tokenValues.exists(accessToken => match userInfo(if (tokens.keys().contains(tokenIdOf(accessToken))) Option_Token_Some(tokens.get(tokenIdOf(accessToken))) else Option_Token_None, clock) {
-    | Result_UserInfo_BearerError_Ok(info) => info.claims.contains("claim_email")
-    | Result_UserInfo_BearerError_Err(_) => false
+  val reachUserInfoClaims = tokenValues.exists(accessToken => match userInfo(if (tokens.keys().contains(tokenIdOf(accessToken))) Option_Token_Some(tokens.get(tokenIdOf(accessToken))) else Option_Token_None, clock, if (tokens.keys().contains(tokenIdOf(accessToken))) Option_AccountClaims_Some({ account: tokens.get(tokenIdOf(accessToken)).account, name: Option_DisplayText_Some("display_1"), givenName: Option_DisplayText_Some("display_1"), familyName: Option_DisplayText_Some("display_1"), middleName: Option_DisplayText_Some("display_1"), nickname: Option_DisplayText_Some("display_1"), preferredUsername: Option_DisplayText_Some("display_1"), profile: Option_WebUri_Some("web_1"), picture: Option_WebUri_Some("web_1"), website: Option_WebUri_Some("web_1"), gender: Option_DisplayText_Some("display_1"), birthdate: Option_Birthdate_Some("birthdate_1"), zoneinfo: Option_TimeZoneName_Some("zone_1"), locale: Option_LanguageTag_Some("language_1"), updatedAt: Option_Int_Some(0), email: Option_AccountEmail_Some({ address: "email_1", verified: true }), phone: Option_AccountPhone_Some({ number: "phone_1", verified: false }), address: Option_PostalAddress_Some({ formatted: Option_AddressText_Some("address_1"), streetAddress: Option_AddressText_Some("address_1"), locality: Option_AddressText_Some("address_1"), region: Option_AddressText_Some("address_1"), postalCode: Option_AddressText_Some("address_1"), country: Option_AddressText_Some("address_1") }) }) else Option_AccountClaims_None) {
+    | Result_UserInfo_UserInfoError_Ok(info) => info.claims.keys().contains("claim_email")
+    | Result_UserInfo_UserInfoError_Err(_) => false
+  })
+  
+  // 使えるアクセストークンに、別の利用者の属性を渡した失敗が起きる
+  val reachAccountMismatch = tokenValues.exists(accessToken => match userInfo(if (tokens.keys().contains(tokenIdOf(accessToken))) Option_Token_Some(tokens.get(tokenIdOf(accessToken))) else Option_Token_None, clock, if (tokens.keys().contains(tokenIdOf(accessToken))) Option_AccountClaims_Some({ account: if ((tokens.get(tokenIdOf(accessToken)).account == "a1")) "a2" else "a1", name: Option_DisplayText_Some("display_1"), givenName: Option_DisplayText_Some("display_1"), familyName: Option_DisplayText_Some("display_1"), middleName: Option_DisplayText_Some("display_1"), nickname: Option_DisplayText_Some("display_1"), preferredUsername: Option_DisplayText_Some("display_1"), profile: Option_WebUri_Some("web_1"), picture: Option_WebUri_Some("web_1"), website: Option_WebUri_Some("web_1"), gender: Option_DisplayText_Some("display_1"), birthdate: Option_Birthdate_Some("birthdate_1"), zoneinfo: Option_TimeZoneName_Some("zone_1"), locale: Option_LanguageTag_Some("language_1"), updatedAt: Option_Int_Some(0), email: Option_AccountEmail_Some({ address: "email_1", verified: true }), phone: Option_AccountPhone_Some({ number: "phone_1", verified: false }), address: Option_PostalAddress_Some({ formatted: Option_AddressText_Some("address_1"), streetAddress: Option_AddressText_Some("address_1"), locality: Option_AddressText_Some("address_1"), region: Option_AddressText_Some("address_1"), postalCode: Option_AddressText_Some("address_1"), country: Option_AddressText_Some("address_1") }) }) else Option_AccountClaims_None) {
+    | Result_UserInfo_UserInfoError_Ok(_) => false
+    | Result_UserInfo_UserInfoError_Err(failure) => (failure == UserInfoError_AccountMismatch)
   })
   
   // 失効していないアクセストークンが、有効期限を過ぎて使えなくなる
@@ -7356,9 +7609,9 @@ module session {
   val reachScopeUpgrade = issuances.exists(first => issuances.exists(second => (((first.account == second.account) and (submissions.get(first.request).client == submissions.get(second.request).client)) and (requestedScopes(submissions.get(first.request).scope) != requestedScopes(submissions.get(second.request).scope)))))
   
   // 攻撃者が、入手したアクセストークンで、期限までの間に利用者の情報を得る。漏れたトークンを使う者は区別できないため、残る危険である
-  val reachStolenToken = knownTokens.exists(accessToken => match userInfo(if (tokens.keys().contains(tokenIdOf(accessToken))) Option_Token_Some(tokens.get(tokenIdOf(accessToken))) else Option_Token_None, clock) {
-    | Result_UserInfo_BearerError_Ok(info) => info.claims.contains("claim_email")
-    | Result_UserInfo_BearerError_Err(_) => false
+  val reachStolenToken = knownTokens.exists(accessToken => match userInfo(if (tokens.keys().contains(tokenIdOf(accessToken))) Option_Token_Some(tokens.get(tokenIdOf(accessToken))) else Option_Token_None, clock, if (tokens.keys().contains(tokenIdOf(accessToken))) Option_AccountClaims_Some({ account: tokens.get(tokenIdOf(accessToken)).account, name: Option_DisplayText_Some("display_1"), givenName: Option_DisplayText_Some("display_1"), familyName: Option_DisplayText_Some("display_1"), middleName: Option_DisplayText_Some("display_1"), nickname: Option_DisplayText_Some("display_1"), preferredUsername: Option_DisplayText_Some("display_1"), profile: Option_WebUri_Some("web_1"), picture: Option_WebUri_Some("web_1"), website: Option_WebUri_Some("web_1"), gender: Option_DisplayText_Some("display_1"), birthdate: Option_Birthdate_Some("birthdate_1"), zoneinfo: Option_TimeZoneName_Some("zone_1"), locale: Option_LanguageTag_Some("language_1"), updatedAt: Option_Int_Some(0), email: Option_AccountEmail_Some({ address: "email_1", verified: true }), phone: Option_AccountPhone_Some({ number: "phone_1", verified: false }), address: Option_PostalAddress_Some({ formatted: Option_AddressText_Some("address_1"), streetAddress: Option_AddressText_Some("address_1"), locality: Option_AddressText_Some("address_1"), region: Option_AddressText_Some("address_1"), postalCode: Option_AddressText_Some("address_1"), country: Option_AddressText_Some("address_1") }) }) else Option_AccountClaims_None) {
+    | Result_UserInfo_UserInfoError_Ok(info) => info.claims.keys().contains("claim_email")
+    | Result_UserInfo_UserInfoError_Err(_) => false
   })
   
   // 攻撃者が選んだ code_challenge の認可リクエストを被害者のブラウザで開始し、認可応答も読むと、公開クライアントのコードを交換できる。残る危険である

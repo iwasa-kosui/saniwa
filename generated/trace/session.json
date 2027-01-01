@@ -1,7 +1,7 @@
 {
   "format": "saniwa-trace/3",
   "module": "session",
-  "hash": "sha256:6cf7c86c5d8f61bfcdeac786625a83307ea6e7ba8bb787448a5f6febbbf058cc",
+  "hash": "sha256:c3f41a3f362176470fdfddcb4b7002c4a0a427792fa86ea2930c697ae28971a8",
   "documents": [
     {
       "id": "oauth-cimd",
@@ -2090,6 +2090,72 @@
       "mutants": []
     },
     {
+      "id": "oidc-core/claims/email-syntax",
+      "title": "email の値は RFC 5322 の addr-spec の構文に従う",
+      "document": "oidc-core",
+      "section": "5.1",
+      "url": "https://openid.net/specs/openid-connect-core-1_0.html#StandardClaims",
+      "keyword": "MUST",
+      "obligation": "必須",
+      "quote": "Its value MUST conform to the RFC 5322 [RFC5322] addr-spec syntax.",
+      "quoteVerified": true,
+      "subject": "OP",
+      "condition": "email のクレームを返すとき",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "reaches": [],
+      "mutants": []
+    },
+    {
+      "id": "oidc-core/claims/picture-image",
+      "title": "picture の URL は画像ファイルを指す",
+      "document": "oidc-core",
+      "section": "5.1",
+      "url": "https://openid.net/specs/openid-connect-core-1_0.html#StandardClaims",
+      "keyword": "MUST",
+      "obligation": "必須",
+      "quote": "This URL MUST refer to an image file (for example, a PNG, JPEG, or GIF image file), rather than to a Web page containing an image.",
+      "quoteVerified": true,
+      "subject": "OP",
+      "condition": "picture のクレームを返すとき",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "reaches": [],
+      "mutants": []
+    },
+    {
+      "id": "oidc-core/claims/verified-phone-format",
+      "title": "確認済みの電話番号は E.164 の形式で表し、内線は RFC 3966 の形式で表す",
+      "document": "oidc-core",
+      "section": "5.1",
+      "url": "https://openid.net/specs/openid-connect-core-1_0.html#StandardClaims",
+      "keyword": "MUST",
+      "obligation": "必須",
+      "quote": "When true, the phone_number Claim MUST be in E.164 format and any extensions MUST be represented in RFC 3966 format.",
+      "quoteVerified": true,
+      "subject": "OP",
+      "condition": "phone_number_verified が true のとき",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "reaches": [],
+      "mutants": []
+    },
+    {
       "id": "oidc-core/client-auth/default-basic",
       "title": "認証の方法を登録しなければ client_secret_basic とする",
       "document": "oidc-core",
@@ -3747,7 +3813,8 @@
       "checkedByItems": false,
       "notApplied": null,
       "constraints": [
-        "session/bearer/error-response"
+        "session/bearer/error-response",
+        "session/user-info/error-response"
       ],
       "notCountedConstraints": [],
       "invariants": [
@@ -3795,12 +3862,20 @@
       "leadIn": null,
       "items": [],
       "checkedByItems": false,
-      "notApplied": "モデルにクレームの値が無いため、制約が無い。値の無いクレームを応答から除くことは、HTTP の層の要求である。外側の層は未実装で、DSL から設計し直すため、この要求は確認していない。",
-      "constraints": [],
+      "notApplied": null,
+      "constraints": [
+        "session/user-info/omit-empty-address",
+        "session/user-info/omit-missing-claim",
+        "session/user-info/released-with-value"
+      ],
       "notCountedConstraints": [],
-      "invariants": [],
+      "invariants": [
+        "session/invariant/user-info-claims-published"
+      ],
       "reaches": [],
-      "mutants": []
+      "mutants": [
+        "hideSupportedClaim"
+      ]
     },
     {
       "id": "oidc-core/userinfo/sub",
@@ -4212,12 +4287,17 @@
       "checkedByItems": false,
       "notApplied": null,
       "constraints": [
+        "session/user-info/id-token-claims",
         "session/user-info/subject-claim"
       ],
       "notCountedConstraints": [],
-      "invariants": [],
+      "invariants": [
+        "session/invariant/user-info-claims-published"
+      ],
       "reaches": [],
-      "mutants": []
+      "mutants": [
+        "hideSupportedClaim"
+      ]
     },
     {
       "id": "oidc-discovery/metadata/issuer-identical",
@@ -6528,6 +6608,7 @@
         "session/access-token/not-revoked",
         "session/bearer/error-response",
         "session/bearer/unreadable",
+        "session/user-info/unknown-account",
         "session/user-info/unknown-token"
       ],
       "notCountedConstraints": [],
@@ -9615,23 +9696,32 @@
       "reason": "規則は、これらの文字列を等価比較するか、そのまま写すだけである。一致する値と一致しない値があれば、判定の分岐をすべて通る。",
       "relates": [],
       "constraints": [
+        "session/model/address-member-name-representatives",
+        "session/model/address-text-representatives",
+        "session/model/birthdate-representatives",
         "session/model/challenge-method-representatives",
         "session/model/claim-name-representatives",
         "session/model/client-state-representatives",
+        "session/model/display-text-representatives",
+        "session/model/email-address-representatives",
         "session/model/error-code-representatives",
         "session/model/grant-type-representatives",
         "session/model/granted-scope-representatives",
         "session/model/granted-scope-table",
         "session/model/header-value-representatives",
+        "session/model/language-tag-representatives",
         "session/model/metadata-value-representatives",
         "session/model/nonce-representatives",
+        "session/model/phone-number-representatives",
         "session/model/registered-scopes-table",
         "session/model/requested-scopes-table",
         "session/model/response-type-representatives",
         "session/model/scope-param-representatives",
         "session/model/scope-token-representatives",
         "session/model/server-uri-parse-table",
-        "session/model/server-uri-representatives"
+        "session/model/server-uri-representatives",
+        "session/model/time-zone-representatives",
+        "session/model/web-uri-representatives"
       ],
       "invariants": []
     },
@@ -10738,6 +10828,57 @@
       "invariants": []
     },
     {
+      "id": "saniwa/userinfo/account-mismatch",
+      "title": "別の利用者の属性を渡された場合は、HTTP 500 の失敗とする",
+      "reason": "アクセストークンの利用者と異なる利用者の属性が渡るのは、組み込むアプリケーションの不具合である。クライアントがトークンを取り直しても解消しないため、利用者の不在や invalid_token と区別し、Bearer の認証エラーとして返さない。属性は返さない。",
+      "relates": [
+        "oidc-core/userinfo/sub"
+      ],
+      "constraints": [
+        "session/http/server-error-status",
+        "session/user-info/account-mismatch",
+        "session/user-info/error-response"
+      ],
+      "invariants": [
+        "session/invariant/foreign-attributes-withheld"
+      ]
+    },
+    {
+      "id": "saniwa/userinfo/claim-value-bounds",
+      "title": "クレームの値は ASCII の文字列とし、意味ごとに長さの上限を設ける。URI の値は http と https だけを許す",
+      "reason": "空の文字列は、値が無いことと区別できないため受け付けない。長さの上限は、表示用の文字列を256文字、住所の文字列を1024文字、メールアドレスを254文字、電話番号を32文字、生年月日を10文字、タイムゾーンと言語を64文字とする。文字集合は、いまは ASCII だけとし、日本語の値と、メールアドレス、電話番号、生年月日の書式は検査しない。profile、picture、website はクライアントがリンクや画像の参照に使うため、http と https 以外のスキームを受け付けない。ホストの有無、URI に含まれる認証情報、URI の長さは検査しない。値は組み込む側が登録し、クライアントは変えられない。",
+      "relates": [
+        "oidc-core/scope/profile"
+      ],
+      "constraints": [
+        "session/claim-value/address-member-name",
+        "session/claim-value/address-text",
+        "session/claim-value/birthdate",
+        "session/claim-value/display-text",
+        "session/claim-value/email-address",
+        "session/claim-value/language-tag",
+        "session/claim-value/phone-number",
+        "session/claim-value/time-zone",
+        "session/claim-value/web-uri"
+      ],
+      "invariants": []
+    },
+    {
+      "id": "saniwa/userinfo/claims-supported-matches-response",
+      "title": "claims_supported は、UserInfo か ID Token で返すことのあるクレームと一致させる",
+      "reason": "OpenID Connect Discovery 1.0 は、claims_supported に、値を返せる可能性のあるクレームを示すことを勧める。saniwa は標準より厳しくし、公開する内容と応答を一致させる。このため、クレームの JSON の名前は DSL の1か所で定義し、UserInfo の値の組み立てとメタデータの両方に使う。",
+      "relates": [
+        "oidc-discovery/metadata/claims-supported"
+      ],
+      "constraints": [
+        "session/user-info/id-token-claims",
+        "session/user-info/subject-claim"
+      ],
+      "invariants": [
+        "session/invariant/user-info-claims-published"
+      ]
+    },
+    {
       "id": "saniwa/userinfo/no-query-token",
       "title": "アクセストークンは Authorization ヘッダーか本文で受け取り、URL では受け取らない",
       "reason": "URL はログや履歴に残る。クエリに access_token があれば、使わずに invalid_request を返す。",
@@ -10753,12 +10894,39 @@
       ]
     },
     {
+      "id": "saniwa/userinfo/unverified-returned",
+      "title": "確認していないメールアドレスと電話番号も、false を添えて返す",
+      "reason": "OpenID Connect Core 1.0 の 5.1 の定義は、email_verified と phone_number_verified の値に false を認める。確認していないことは false で伝わるため、値を省かない。値を信頼するかどうかは、クライアントが判断する。",
+      "relates": [
+        "oidc-core/scope/email",
+        "oidc-core/scope/phone"
+      ],
+      "constraints": [],
+      "invariants": []
+    },
+    {
       "id": "saniwa/userinfo/values-from-host",
-      "title": "クレームの値は、組み込むアプリケーションが渡す",
-      "reason": "利用者の属性は、アプリケーションが持つ。規則は、どのクレームを返してよいかと、sub を決める。許さないクレームと、値の無いクレームを応答から除くことは、HTTP の層の要求とする。HTTP の層は未実装で、DSL から設計し直す。アカウントが無くなっていれば、invalid_token を返す。",
+      "title": "利用者の属性は組み込むアプリケーションが渡し、返すクレームと値は規則が決める",
+      "reason": "利用者の属性は、アプリケーションが持つ。アプリケーションは、属性を型の値として渡す。規則は、返すクレームの JSON の名前と値を決め、許さないクレームと値の無いクレームを除く。アカウントが無くなっていれば、invalid_token を返す。",
       "relates": [
         "oidc-core/userinfo/omit-missing",
         "oidc-core/userinfo/sub"
+      ],
+      "constraints": [
+        "session/user-info/omit-empty-address",
+        "session/user-info/omit-missing-claim",
+        "session/user-info/released-with-value",
+        "session/user-info/unknown-account"
+      ],
+      "invariants": []
+    },
+    {
+      "id": "saniwa/userinfo/verified-with-value",
+      "title": "メールアドレスと電話番号は、確認済みかどうかと1組にして受け取る",
+      "reason": "値と確認の結果を別々に受け取ると、値を替えた後に古い確認の結果が残る組み合わせと、値の無い確認の結果を作れる。1組にして、値がある場合だけ email_verified と phone_number_verified を返す。",
+      "relates": [
+        "oidc-core/scope/email",
+        "oidc-core/scope/phone"
       ],
       "constraints": [],
       "invariants": []
@@ -11163,6 +11331,132 @@
         {
           "kind": "decision",
           "id": "saniwa/discovery/by-rule"
+        }
+      ]
+    },
+    {
+      "id": "session/claim-value/address-member-name",
+      "title": "住所のメンバーの名前は1文字以上64文字以下の ASCII の文字列である",
+      "kind": "type",
+      "host": "型 AddressMember",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/userinfo/claim-value-bounds"
+        }
+      ]
+    },
+    {
+      "id": "session/claim-value/address-text",
+      "title": "住所の文字列は1文字以上1024文字以下の ASCII の文字列である",
+      "kind": "type",
+      "host": "型 AddressText",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/userinfo/claim-value-bounds"
+        }
+      ]
+    },
+    {
+      "id": "session/claim-value/birthdate",
+      "title": "生年月日は1文字以上10文字以下の ASCII の文字列である",
+      "kind": "type",
+      "host": "型 Birthdate",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/userinfo/claim-value-bounds"
+        }
+      ]
+    },
+    {
+      "id": "session/claim-value/display-text",
+      "title": "表示用のクレームの値は1文字以上256文字以下の ASCII の文字列である",
+      "kind": "type",
+      "host": "型 DisplayText",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/userinfo/claim-value-bounds"
+        }
+      ]
+    },
+    {
+      "id": "session/claim-value/email-address",
+      "title": "メールアドレスは1文字以上254文字以下の ASCII の文字列である",
+      "kind": "type",
+      "host": "型 EmailAddress",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/userinfo/claim-value-bounds"
+        }
+      ]
+    },
+    {
+      "id": "session/claim-value/language-tag",
+      "title": "言語は1文字以上64文字以下の ASCII の文字列である",
+      "kind": "type",
+      "host": "型 LanguageTag",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/userinfo/claim-value-bounds"
+        }
+      ]
+    },
+    {
+      "id": "session/claim-value/phone-number",
+      "title": "電話番号は1文字以上32文字以下の ASCII の文字列である",
+      "kind": "type",
+      "host": "型 PhoneNumber",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/userinfo/claim-value-bounds"
+        }
+      ]
+    },
+    {
+      "id": "session/claim-value/time-zone",
+      "title": "タイムゾーンは1文字以上64文字以下の ASCII の文字列である",
+      "kind": "type",
+      "host": "型 TimeZoneName",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/userinfo/claim-value-bounds"
+        }
+      ]
+    },
+    {
+      "id": "session/claim-value/web-uri",
+      "title": "profile、picture、website のクレームの値は、スキームが http か https の絶対 URI である",
+      "kind": "type",
+      "host": "型 WebUri",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/userinfo/claim-value-bounds"
         }
       ]
     },
@@ -13727,6 +14021,20 @@
       ]
     },
     {
+      "id": "session/http/server-error-status",
+      "title": "組み込む側の不具合で応答を作れない UserInfo のリクエストには HTTP 500 を使う",
+      "kind": "constant",
+      "host": "定数 serverErrorStatus",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/userinfo/account-mismatch"
+        }
+      ]
+    },
+    {
       "id": "session/http/state-echo",
       "title": "認可リクエストに state があれば、同じ値を応答に含める",
       "kind": "branch",
@@ -14220,6 +14528,34 @@
       ]
     },
     {
+      "id": "session/model/address-member-name-representatives",
+      "title": "住所のメンバーの名前を代表値で検査する",
+      "kind": "typeAbstraction",
+      "host": "型の抽象 AddressMember",
+      "applied": false,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/model/oidc-representatives"
+        }
+      ]
+    },
+    {
+      "id": "session/model/address-text-representatives",
+      "title": "住所の文字列を代表値で検査する",
+      "kind": "typeAbstraction",
+      "host": "型の抽象 AddressText",
+      "applied": false,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/model/oidc-representatives"
+        }
+      ]
+    },
+    {
       "id": "session/model/authorization-code-representatives",
       "title": "認可コードを代表値で検査する",
       "kind": "typeAbstraction",
@@ -14230,6 +14566,20 @@
         {
           "kind": "decision",
           "id": "saniwa/model/digest-tables"
+        }
+      ]
+    },
+    {
+      "id": "session/model/birthdate-representatives",
+      "title": "生年月日を代表値で検査する",
+      "kind": "typeAbstraction",
+      "host": "型の抽象 Birthdate",
+      "applied": false,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/model/oidc-representatives"
         }
       ]
     },
@@ -14392,6 +14742,20 @@
       ]
     },
     {
+      "id": "session/model/display-text-representatives",
+      "title": "表示用の文字列を代表値で検査する",
+      "kind": "typeAbstraction",
+      "host": "型の抽象 DisplayText",
+      "applied": false,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/model/oidc-representatives"
+        }
+      ]
+    },
+    {
       "id": "session/model/dot-segment-table",
       "title": "パスのドットの要素の判定を、パスの代表値の対応表に置き換える",
       "kind": "fnAbstraction",
@@ -14416,6 +14780,20 @@
         {
           "kind": "decision",
           "id": "saniwa/model/logical-time"
+        }
+      ]
+    },
+    {
+      "id": "session/model/email-address-representatives",
+      "title": "メールアドレスを代表値で検査する",
+      "kind": "typeAbstraction",
+      "host": "型の抽象 EmailAddress",
+      "applied": false,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/model/oidc-representatives"
         }
       ]
     },
@@ -14490,6 +14868,20 @@
       ]
     },
     {
+      "id": "session/model/language-tag-representatives",
+      "title": "言語を代表値で検査する",
+      "kind": "typeAbstraction",
+      "host": "型の抽象 LanguageTag",
+      "applied": false,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/model/oidc-representatives"
+        }
+      ]
+    },
+    {
       "id": "session/model/localhost-name-table",
       "title": "localhost の名前の判定を、ホストの代表値の対応表に置き換える",
       "kind": "fnAbstraction",
@@ -14522,6 +14914,20 @@
       "title": "nonce を代表値で検査する",
       "kind": "typeAbstraction",
       "host": "型の抽象 Nonce",
+      "applied": false,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/model/oidc-representatives"
+        }
+      ]
+    },
+    {
+      "id": "session/model/phone-number-representatives",
+      "title": "電話番号を代表値で検査する",
+      "kind": "typeAbstraction",
+      "host": "型の抽象 PhoneNumber",
       "applied": false,
       "rule": null,
       "basis": [
@@ -14760,6 +15166,20 @@
       ]
     },
     {
+      "id": "session/model/time-zone-representatives",
+      "title": "タイムゾーンを代表値で検査する",
+      "kind": "typeAbstraction",
+      "host": "型の抽象 TimeZoneName",
+      "applied": false,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/model/oidc-representatives"
+        }
+      ]
+    },
+    {
       "id": "session/model/token-digest-table",
       "title": "アクセストークンのダイジェストを、代表値の対応表に置き換える",
       "kind": "fnAbstraction",
@@ -14882,6 +15302,20 @@
         {
           "kind": "decision",
           "id": "saniwa/model/uri-parts-representatives"
+        }
+      ]
+    },
+    {
+      "id": "session/model/web-uri-representatives",
+      "title": "profile、picture、website の URIを代表値で検査する",
+      "kind": "typeAbstraction",
+      "host": "型の抽象 WebUri",
+      "applied": false,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/model/oidc-representatives"
         }
       ]
     },
@@ -18076,6 +18510,20 @@
       ]
     },
     {
+      "id": "session/user-info/account-mismatch",
+      "title": "アクセストークンの利用者と異なる利用者の属性は返さず、組み込む側の不具合として失敗にする",
+      "kind": "condition",
+      "host": "関数 userInfo",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/userinfo/account-mismatch"
+        }
+      ]
+    },
+    {
       "id": "session/user-info/address-claims",
       "title": "address の scope で返してよいクレームを、address とする",
       "kind": "constant",
@@ -18102,6 +18550,82 @@
           "kind": "requirement",
           "id": "oidc-core/scope/email",
           "treatment": "asRequired"
+        }
+      ]
+    },
+    {
+      "id": "session/user-info/error-response",
+      "title": "Bearer の認証の失敗は Bearer のエラー応答で返し、別の利用者の属性を渡された失敗は WWW-Authenticate を付けずに HTTP 500 で返す",
+      "kind": "match",
+      "host": "関数 userInfoErrorResponse",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "oidc-core/userinfo/error",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/userinfo/account-mismatch"
+        }
+      ]
+    },
+    {
+      "id": "session/user-info/id-token-claims",
+      "title": "ID Token に含めるクレームの名前を、メタデータで公開する",
+      "kind": "constant",
+      "host": "定数 idTokenClaimNames",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "oidc-discovery/metadata/claims-supported",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/userinfo/claims-supported-matches-response"
+        }
+      ]
+    },
+    {
+      "id": "session/user-info/omit-empty-address",
+      "title": "住所のメンバーがすべて無ければ、address ごと省く",
+      "kind": "condition",
+      "host": "関数 addressValueOf",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "oidc-core/userinfo/omit-missing",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/userinfo/values-from-host"
+        }
+      ]
+    },
+    {
+      "id": "session/user-info/omit-missing-claim",
+      "title": "値の無いクレームは、応答から省く",
+      "kind": "match",
+      "host": "関数 withAddressMember",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "oidc-core/userinfo/omit-missing",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/userinfo/values-from-host"
         }
       ]
     },
@@ -18216,6 +18740,25 @@
       ]
     },
     {
+      "id": "session/user-info/released-with-value",
+      "title": "返してよいクレームのうち、値があるものだけを返す",
+      "kind": "condition",
+      "host": "関数 releasedValues",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "oidc-core/userinfo/omit-missing",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/userinfo/values-from-host"
+        }
+      ]
+    },
+    {
       "id": "session/user-info/subject-claim",
       "title": "scope によらず返すクレームを sub とし、ほかのクレームと合わせてメタデータで公開する",
       "kind": "constant",
@@ -18236,6 +18779,30 @@
         {
           "kind": "decision",
           "id": "saniwa/discovery/by-rule"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/userinfo/claims-supported-matches-response"
+        }
+      ]
+    },
+    {
+      "id": "session/user-info/unknown-account",
+      "title": "利用者がいなくなったアクセストークンは、使えないトークンと同じ invalid_token とする",
+      "kind": "branch",
+      "host": "関数 userInfo",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "rfc6750/error/invalid-token",
+          "treatment": "partial",
+          "reason": "利用者がいないトークンだけを扱う。"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/userinfo/values-from-host"
         }
       ]
     },
@@ -18289,6 +18856,7 @@
     "tokenIdOf",
     "tokenResponse",
     "userInfo",
+    "userInfoErrorResponse",
     "usesMetadataDocument"
   ],
   "uncountedConstraints": [],
@@ -19146,6 +19714,20 @@
         "returnExpiredLoginCookie",
         "returnExpiredRequestCookie",
         "showExpiredRequest"
+      ]
+    },
+    {
+      "id": "session/invariant/foreign-attributes-withheld",
+      "name": "foreignAttributesWithheld",
+      "title": "アクセストークンの利用者と異なる利用者の属性を渡されると、UserInfo は何も返さない。使えるトークンでは、invalid_token と区別できる失敗にする",
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/userinfo/account-mismatch"
+        }
+      ],
+      "mutants": [
+        "answerWithOtherAccount"
       ]
     },
     {
@@ -20371,6 +20953,30 @@
       ]
     },
     {
+      "id": "session/invariant/user-info-claims-published",
+      "name": "userInfoClaimsPublished",
+      "title": "UserInfo で返すクレームと sub の名前は、メタデータの claims_supported に含まれる。値の無い属性からは、sub のほかにクレームを返さない",
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "oidc-discovery/metadata/claims-supported",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "oidc-core/userinfo/omit-missing",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/userinfo/claims-supported-matches-response"
+        }
+      ],
+      "mutants": [
+        "hideSupportedClaim"
+      ]
+    },
+    {
       "id": "session/invariant/web-secure-scheme",
       "name": "webSecureScheme",
       "title": "web のクライアントに、https 以外のスキーム (http と独自スキーム) の redirect_uri でコードを発行しない",
@@ -20564,6 +21170,12 @@
       "invariant": "foreignResponseFixed",
       "invariantId": "session/invariant/foreign-response-fixed",
       "summary": "応答を決めるときに、リクエストの Cookie の値を照合しない"
+    },
+    {
+      "name": "answerWithOtherAccount",
+      "invariant": "foreignAttributesWithheld",
+      "invariantId": "session/invariant/foreign-attributes-withheld",
+      "summary": "アクセストークンの利用者と異なる利用者の属性でも、クレームを返す"
     },
     {
       "name": "askCompletionEarly",
@@ -20780,6 +21392,12 @@
       "invariant": "requestCookieMatchesRequest",
       "invariantId": "session/invariant/request-cookie-matches-request",
       "summary": "開始の応答に、リクエストの Cookie の値を含めない"
+    },
+    {
+      "name": "hideSupportedClaim",
+      "invariant": "userInfoClaimsPublished",
+      "invariantId": "session/invariant/user-info-claims-published",
+      "summary": "claims_supported から email を外す"
     },
     {
       "name": "ignoreAuthenticationMethod",
@@ -21340,6 +21958,21 @@
       "reason": "HTTP のメソッドはモデルに無い。GET と POST を受け付けることは、HTTP の層の要求である。外側の層は未実装で、DSL から設計し直すため、この要求は確認していない。"
     },
     {
+      "requirement": "oidc-core/claims/email-syntax",
+      "lacks": "制約と不変条件",
+      "reason": "EmailAddress は文字集合と長さだけを検査し、addr-spec の構文を検査しない。値は組み込む側が登録する。組み込む側は、この要求を満たす値だけを渡す。"
+    },
+    {
+      "requirement": "oidc-core/claims/picture-image",
+      "lacks": "制約と不変条件",
+      "reason": "WebUri はスキームと URI の文字だけを検査し、参照先が画像であるかを検査しない。値は組み込む側が登録する。組み込む側は、この要求を満たす値だけを渡す。"
+    },
+    {
+      "requirement": "oidc-core/claims/verified-phone-format",
+      "lacks": "制約と不変条件",
+      "reason": "PhoneNumber は文字集合と長さだけを検査し、確認済みの場合も E.164 と RFC 3966 の形式を検査しない。値は組み込む側が登録する。組み込む側は、この要求を満たす値だけを渡す。"
+    },
+    {
       "requirement": "oidc-core/id-token/aud",
       "lacks": "制約",
       "reason": "aud は、コードが持つ client_id の代入で、条件を持たないため、制約は無い。交換したクライアントとの一致を、不変条件 (idTokenBound) で確認する。"
@@ -21590,10 +22223,6 @@
     {
       "requirement": "oidc-core/userinfo/cors",
       "reason": "モデルに HTTP の層が無いため、制約と不変条件が無い。CORS の応答は HTTP の層の処理である。TypeScript の参考実装 (examples/typescript-op/http/cors.ts) は手書きのコードで UserInfo エンドポイントの CORS に対応し、tests/example-cors.test.ts がその動作を確認している。生成するコードは CORS に対応しない。"
-    },
-    {
-      "requirement": "oidc-core/userinfo/omit-missing",
-      "reason": "モデルにクレームの値が無いため、制約が無い。値の無いクレームを応答から除くことは、HTTP の層の要求である。外側の層は未実装で、DSL から設計し直すため、この要求は確認していない。"
     },
     {
       "requirement": "oidc-dcr/application-type/web-no-localhost",

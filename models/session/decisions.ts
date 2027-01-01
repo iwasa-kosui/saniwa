@@ -81,6 +81,10 @@ import {
   coreAccessTokenLifetime,
   coreUserInfoOmit,
   coreUserInfoSub,
+  coreScopeProfile,
+  coreScopeEmail,
+  coreScopePhone,
+  discoveryClaimsSupported,
   bearerNoUrl,
   bearerForm,
   rfc9700AttackerTypes,
@@ -1085,10 +1089,50 @@ export const codeShownOnce = defineDecision({
 
 export const userInfoByHost = defineDecision({
   id: "saniwa/userinfo/values-from-host",
-  title: "クレームの値は、組み込むアプリケーションが渡す",
+  title: "利用者の属性は組み込むアプリケーションが渡し、返すクレームと値は規則が決める",
   reason:
-    "利用者の属性は、アプリケーションが持つ。規則は、どのクレームを返してよいかと、sub を決める。許さないクレームと、値の無いクレームを応答から除くことは、HTTP の層の要求とする。HTTP の層は未実装で、DSL から設計し直す。アカウントが無くなっていれば、invalid_token を返す。",
+    "利用者の属性は、アプリケーションが持つ。アプリケーションは、属性を型の値として渡す。規則は、返すクレームの JSON の名前と値を決め、許さないクレームと値の無いクレームを除く。アカウントが無くなっていれば、invalid_token を返す。",
   relates: [coreUserInfoOmit, coreUserInfoSub],
+});
+
+export const claimsMatchResponses = defineDecision({
+  id: "saniwa/userinfo/claims-supported-matches-response",
+  title: "claims_supported は、UserInfo か ID Token で返すことのあるクレームと一致させる",
+  reason:
+    "OpenID Connect Discovery 1.0 は、claims_supported に、値を返せる可能性のあるクレームを示すことを勧める。saniwa は標準より厳しくし、公開する内容と応答を一致させる。このため、クレームの JSON の名前は DSL の1か所で定義し、UserInfo の値の組み立てとメタデータの両方に使う。",
+  relates: [discoveryClaimsSupported],
+});
+
+export const accountMismatchFailure = defineDecision({
+  id: "saniwa/userinfo/account-mismatch",
+  title: "別の利用者の属性を渡された場合は、HTTP 500 の失敗とする",
+  reason:
+    "アクセストークンの利用者と異なる利用者の属性が渡るのは、組み込むアプリケーションの不具合である。クライアントがトークンを取り直しても解消しないため、利用者の不在や invalid_token と区別し、Bearer の認証エラーとして返さない。属性は返さない。",
+  relates: [coreUserInfoSub],
+});
+
+export const verifiedWithValue = defineDecision({
+  id: "saniwa/userinfo/verified-with-value",
+  title: "メールアドレスと電話番号は、確認済みかどうかと1組にして受け取る",
+  reason:
+    "値と確認の結果を別々に受け取ると、値を替えた後に古い確認の結果が残る組み合わせと、値の無い確認の結果を作れる。1組にして、値がある場合だけ email_verified と phone_number_verified を返す。",
+  relates: [coreScopeEmail, coreScopePhone],
+});
+
+export const unverifiedReturned = defineDecision({
+  id: "saniwa/userinfo/unverified-returned",
+  title: "確認していないメールアドレスと電話番号も、false を添えて返す",
+  reason:
+    "OpenID Connect Core 1.0 の 5.1 の定義は、email_verified と phone_number_verified の値に false を認める。確認していないことは false で伝わるため、値を省かない。値を信頼するかどうかは、クライアントが判断する。",
+  relates: [coreScopeEmail, coreScopePhone],
+});
+
+export const claimValueBounds = defineDecision({
+  id: "saniwa/userinfo/claim-value-bounds",
+  title: "クレームの値は ASCII の文字列とし、意味ごとに長さの上限を設ける。URI の値は http と https だけを許す",
+  reason:
+    "空の文字列は、値が無いことと区別できないため受け付けない。長さの上限は、表示用の文字列を256文字、住所の文字列を1024文字、メールアドレスを254文字、電話番号を32文字、生年月日を10文字、タイムゾーンと言語を64文字とする。文字集合は、いまは ASCII だけとし、日本語の値と、メールアドレス、電話番号、生年月日の書式は検査しない。profile、picture、website はクライアントがリンクや画像の参照に使うため、http と https 以外のスキームを受け付けない。ホストの有無、URI に含まれる認証情報、URI の長さは検査しない。値は組み込む側が登録し、クライアントは変えられない。",
+  relates: [coreScopeProfile],
 });
 
 export const bearerMethods = defineDecision({
@@ -1303,6 +1347,11 @@ export const decisions = [
   consentAllOrNothing,
   codeShownOnce,
   userInfoByHost,
+  claimsMatchResponses,
+  accountMismatchFailure,
+  verifiedWithValue,
+  unverifiedReturned,
+  claimValueBounds,
   bearerMethods,
   attackerModel,
   attackerBoundary,

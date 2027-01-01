@@ -43,7 +43,7 @@ import {
 import { accessTokenRepresentatives, browserRepresentatives, grantedScopeTable, requestSecretRepresentatives, scopeTable, secretRepresentatives } from "./abstractions.ts";
 import { browserIdOf, codeIdOf, requestBindingOf, secretDigestOf } from "./confidential-values.ts";
 import { userInfo } from "./user-info.ts";
-import { securityInvariants, securityReaches } from "./security.ts";
+import { fullAccountClaims, securityInvariants, securityReaches } from "./security.ts";
 import { AccessToken, AccountId, Advance, ApplicationType, AuthorizationCode, AuthorizationResponse, AuthorizationResponseInput, AuthRequest, BasicCredential, BodySecret, BrowserId, BrowserSecret, CodeId, Context, Decision, ErrorPage, InteractionPage, Refusal, refusalReasons, ChallengeMethodParam, ClientAuthentication, ClientCredentials, ClientId, ClientSecret, ClientState, CodeChallenge, CodeVerifier, Consent, Duration, ErrorCode, ExchangeInput, Failure, GrantTypeParam, HeaderCredentials, HeaderValue, MetadataValue, NoRedirectReason, Nonce, Operation, PageReason, PkceRequirement, Prompt, RedirectError, RedirectUri, RequestBindingId, RequestCookie, RequestId, RequestObjectUse, RequestSecret, RequestState, ResponseTypeParam, GrantedScope, Scope, ScopeParam, ScopeToken, SignInResponse, StartResponse, Token, TokenError, TokenId, TokenParams, TokenState, UriParts, UriScheme } from "./types.ts";
 import {
   accountIds,
@@ -1014,7 +1014,9 @@ export const discardedTokenUnobservable = invariant(
     basis: [byDecision(dc.discardableRecords)],
   },
   tokens.keys().forall("tokenId", (tokenId) =>
-    tokenDiscardable.call(tokens.at(tokenId), clock).implies(userInfo.call(some(tokens.at(tokenId)), clock).eq(userInfo.call(none(Token), clock)))),
+    tokenDiscardable.call(tokens.at(tokenId), clock).implies(
+      userInfo.call(some(tokens.at(tokenId)), clock, some(fullAccountClaims(tokens.at(tokenId).get("account"))))
+        .eq(userInfo.call(none(Token), clock, some(fullAccountClaims(tokens.at(tokenId).get("account"))))))),
 );
 
 export const discardedCodeHasNoUsableToken = invariant(

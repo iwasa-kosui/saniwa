@@ -18,7 +18,7 @@ import {
   unitT,
   applies,
 } from "../../src/dsl/core.ts";
-import { clientSecretBounds, durationRange, grantedScope, parameterBounds, promptBounds, serverUris, uriParts,
+import { claimValueBounds, clientSecretBounds, durationRange, grantedScope, parameterBounds, promptBounds, serverUris, uriParts,
   metadataByRule,
   responseAsData,
   storedDigests,
@@ -134,6 +134,28 @@ export const ClaimName = defineString("ClaimName", {
     id: "session/claim-name/format",
     title: "クレームの名前は1文字以上64文字以下の ASCII の文字列である",
     basis: [byDecision(metadataByRule)],
+  },
+});
+const claimText = (id: string, title: string, maxLength: number) => ({
+  charset: "ascii" as const,
+  minLength: 1,
+  maxLength,
+  constraint: { id, title, basis: [byDecision(claimValueBounds)] as const },
+});
+export const DisplayText = defineString("DisplayText", claimText("session/claim-value/display-text", "表示用のクレームの値は1文字以上256文字以下の ASCII の文字列である", 256));
+export const EmailAddress = defineString("EmailAddress", claimText("session/claim-value/email-address", "メールアドレスは1文字以上254文字以下の ASCII の文字列である", 254));
+export const PhoneNumber = defineString("PhoneNumber", claimText("session/claim-value/phone-number", "電話番号は1文字以上32文字以下の ASCII の文字列である", 32));
+export const Birthdate = defineString("Birthdate", claimText("session/claim-value/birthdate", "生年月日は1文字以上10文字以下の ASCII の文字列である", 10));
+export const TimeZoneName = defineString("TimeZoneName", claimText("session/claim-value/time-zone", "タイムゾーンは1文字以上64文字以下の ASCII の文字列である", 64));
+export const LanguageTag = defineString("LanguageTag", claimText("session/claim-value/language-tag", "言語は1文字以上64文字以下の ASCII の文字列である", 64));
+export const AddressText = defineString("AddressText", claimText("session/claim-value/address-text", "住所の文字列は1文字以上1024文字以下の ASCII の文字列である", 1024));
+export const AddressMember = defineString("AddressMember", claimText("session/claim-value/address-member-name", "住所のメンバーの名前は1文字以上64文字以下の ASCII の文字列である", 64));
+export const WebUri = defineUri("WebUri", {
+  schemes: ["http", "https"],
+  constraint: {
+    id: "session/claim-value/web-uri",
+    title: "profile、picture、website のクレームの値は、スキームが http か https の絶対 URI である",
+    basis: [byDecision(claimValueBounds)],
   },
 });
 export const Nonce = defineString("Nonce", {
@@ -644,10 +666,58 @@ export const TokenErrorResponse = defineRecord("TokenErrorResponse", {
 export const BearerError = defineEnum("BearerError", ["Unauthenticated", "InvalidRequest", "InvalidToken"]);
 export const PresentedToken = defineSum("PresentedToken", { NoToken: unitT, UnreadableToken: unitT, ReadableToken: AccessToken });
 export const BearerParams = defineRecord("BearerParams", { malformed: boolT, token: PresentedToken });
+export const ClaimValue = defineSum("ClaimValue", {
+  Text: DisplayText,
+  Email: EmailAddress,
+  Phone: PhoneNumber,
+  Date: Birthdate,
+  Zone: TimeZoneName,
+  Language: LanguageTag,
+  Link: WebUri,
+  Verified: boolT,
+  Timestamp: intT,
+  Address: mapOf(AddressMember, AddressText),
+});
+export const AccountEmail = defineRecord("AccountEmail", { address: EmailAddress, verified: boolT });
+export const AccountPhone = defineRecord("AccountPhone", { number: PhoneNumber, verified: boolT });
+export const PostalAddress = defineRecord("PostalAddress", {
+  formatted: optionOf(AddressText),
+  streetAddress: optionOf(AddressText),
+  locality: optionOf(AddressText),
+  region: optionOf(AddressText),
+  postalCode: optionOf(AddressText),
+  country: optionOf(AddressText),
+});
+export const AccountClaims = defineRecord("AccountClaims", {
+  account: AccountId,
+  name: optionOf(DisplayText),
+  givenName: optionOf(DisplayText),
+  familyName: optionOf(DisplayText),
+  middleName: optionOf(DisplayText),
+  nickname: optionOf(DisplayText),
+  preferredUsername: optionOf(DisplayText),
+  profile: optionOf(WebUri),
+  picture: optionOf(WebUri),
+  website: optionOf(WebUri),
+  gender: optionOf(DisplayText),
+  birthdate: optionOf(Birthdate),
+  zoneinfo: optionOf(TimeZoneName),
+  locale: optionOf(LanguageTag),
+  updatedAt: optionOf(intT),
+  email: optionOf(AccountEmail),
+  phone: optionOf(AccountPhone),
+  address: optionOf(PostalAddress),
+});
 export const UserInfo = defineRecord("UserInfo", {
   status: intT,
   subject: AccountId,
-  claims: setOf(ClaimName),
+  claims: mapOf(ClaimName, ClaimValue),
+  cacheControl: HeaderValue,
+});
+export const UserInfoError = defineSum("UserInfoError", { Rejected: BearerError, AccountMismatch: unitT });
+export const UserInfoErrorResponse = defineRecord("UserInfoErrorResponse", {
+  status: intT,
+  challenge: optionOf(HeaderValue),
   cacheControl: HeaderValue,
 });
 export const BearerErrorResponse = defineRecord("BearerErrorResponse", {
@@ -691,7 +761,9 @@ export const allTypes = [
   Nonce, ServerUri, IdTokenClaims, ScopeParam, ScopeToken, GrantedScope, ResponseTypeParam, ChallengeMethodParam, RequestObjectUse,
   ClientState, ErrorCode, HeaderValue, GrantTypeParam, MetadataValue, TokenError, AuthorizationResult, AuthorizationRedirect, ErrorPage, UnverifiedDestination,
   TokenParams, TokenRequest, TokenResponse, TokenErrorResponse, Endpoints, ProviderMetadata,
-  AuthorizationCode, AccessToken, BrowserSecret, RequestSecret, SecretDigest, ClaimName, PageReason, ConsentScreen, LoginTarget, Screen, InteractionPage, CompletionPage, AuthorizationResponse, RequestCookie, RequestCookieRetention, StartResponse, SignInResponse, AuthorizationResponseInput, BearerError, PresentedToken, BearerParams, UserInfo, BearerErrorResponse, ClientLogin,
+  AuthorizationCode, AccessToken, BrowserSecret, RequestSecret, SecretDigest, ClaimName, PageReason, ConsentScreen, LoginTarget, Screen, InteractionPage, CompletionPage, AuthorizationResponse, RequestCookie, RequestCookieRetention, StartResponse, SignInResponse, AuthorizationResponseInput, BearerError, PresentedToken, BearerParams,
+  DisplayText, EmailAddress, PhoneNumber, Birthdate, TimeZoneName, LanguageTag, AddressText, AddressMember, WebUri, ClaimValue, AccountEmail, AccountPhone, PostalAddress, AccountClaims,
+  UserInfo, UserInfoError, UserInfoErrorResponse, BearerErrorResponse, ClientLogin,
   ...registrationKit.types,
   PathSegment, DocumentCredential, DocumentAuthMethod, DocumentGrantType, DocumentResponseType, ClientDocument, DocumentResponse, DocumentFailure,
   ClientIdMetadataDocuments, ClientPresentation,

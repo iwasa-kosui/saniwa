@@ -11,6 +11,7 @@ import { ClientName } from "../typescript-op/config.ts";
 import type { RegisteredClient } from "../typescript-op/config.ts";
 import { createOpenIdProvider } from "../typescript-op/demo.ts";
 import type { User } from "../typescript-op/demo.ts";
+import { TransportSecurity } from "../typescript-op/domain/response-protection.ts";
 import { Password, Username } from "../typescript-op/host/accounts.ts";
 import { systemClock } from "../typescript-op/host/clock.ts";
 import { generateSigningKey } from "../typescript-op/host/keys.ts";
@@ -67,7 +68,7 @@ export const startServers = async (reportError: (error: unknown) => void): Promi
   const user = { id: AccountId.from("cors-check-user"), username: Username.from("demo"), password: Password.from(base64url(systemRandom(16))) };
   const provider = await createOpenIdProvider({
     issuer: origins.provider, users: [user], clients: [client], signingKey: await generateSigningKey(), openStore: createMemoryStore,
-    openThrottleStore: createMemoryThrottleStore, clock: systemClock, random: systemRandom, reportError,
+    openThrottleStore: createMemoryThrottleStore, clock: systemClock, random: systemRandom, reportError, transportSecurity: TransportSecurity.NotSent,
   });
   if (provider.kind === "Err") return err({ kind: "ProviderRejected" });
   const { handler, sweep } = provider.value;

@@ -10,6 +10,7 @@ import { createConformanceProvider } from "../examples/typescript-op/conformance
 import type { ClientCredentials, ConformanceProvider } from "../examples/typescript-op/conformance/provider.ts";
 import { conformanceIssuer, redirectUri } from "../examples/typescript-op/conformance/settings.ts";
 import { createOpenIdProvider } from "../examples/typescript-op/demo.ts";
+import { TransportSecurity } from "../examples/typescript-op/domain/response-protection.ts";
 import { systemClock } from "../examples/typescript-op/host/clock.ts";
 import { generateSigningKey } from "../examples/typescript-op/host/keys.ts";
 import { systemRandom } from "../examples/typescript-op/host/random.ts";
@@ -115,6 +116,7 @@ describe("適合試験用の OpenID Provider", () => {
       clock: systemClock,
       random: systemRandom,
       reportError: (error) => { throw error; },
+      transportSecurity: TransportSecurity.NotSent,
     });
     if (provider.kind === "Err") throw new Error(provider.value);
     for (const client of [basic, post]) {
