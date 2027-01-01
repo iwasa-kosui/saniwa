@@ -363,7 +363,9 @@ describe("合成したモジュールの生成", () => {
   const int = (value: number): Expr => ({ kind: "int", value });
   const ref = (name: string): Expr => ({ kind: "ref", name: ident(name) });
   const bin = (op: Extract<Expr, { readonly kind: "binary" }>["op"], left: Expr, right: Expr): Expr => ({ kind: "binary", op, left, right });
-  const types: readonly TypeDecl[] = [...sessionModule.types.filter((t) => ["CodeState", "TokenId", "ClientSecret"].includes(t.name)), ...listTypes];
+  const types: readonly TypeDecl[] = [...sessionModule.types.filter((t) => ["CodeState", "TokenId", "ClientSecret"].includes(t.name)), ...listTypes, {
+    kind: "sum", name: typeName("Holder"), variants: [{ name: variantName("Kept"), payload: { kind: "map", key: { kind: "named", name: typeName("CodeState") }, value: { kind: "named", name: typeName("CodeState") } } }],
+  }];
   const stateType = typeName("CodeState");
   const issued = variantName("Issued");
   const usedState = variantName("Used");
@@ -408,6 +410,9 @@ describe("合成したモジュールの生成", () => {
       kind: "mapGet", map: { kind: "mapLit", key: boolTy, value: intTy, entries: [{ key: { kind: "bool", value: true }, value: ref("n") }] }, key: bin("eq", ref("n"), int(1)),
     }),
     fn("sameSecret", [{ name: ident("a"), ty: secretTy }, { name: ident("b"), ty: secretTy }], boolTy, bin("eq", ref("a"), ref("b"))),
+    fn("kept", [{ name: ident("states"), ty: { kind: "map", key: stateTy, value: stateTy } }], { kind: "named", name: typeName("Holder") }, {
+      kind: "variant", type: typeName("Holder"), name: variantName("Kept"), payload: ref("states"),
+    }),
     fn("results", [{ name: ident("r"), ty: { kind: "result", ok: stateTy, err: intTy } }], { kind: "result", ok: intTy, err: stateTy }, {
       kind: "match", scrutinee: ref("r"), scrutineeTy: { kind: "result", ok: stateTy, err: intTy },
       branches: [
