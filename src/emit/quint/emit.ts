@@ -23,11 +23,12 @@ export type UncheckedItem = {
   readonly text: string;
 };
 
-type UnrepresentableKind = "split" | "listFold" | "listLit";
+type UnrepresentableKind = "split" | "join" | "listFold" | "listFilter" | "listLit";
 type Origin = "root" | "fnBody" | "abstractionBody";
 type OwnedExpr = { readonly owner: string; readonly origin: Origin; readonly expr: Expr };
 
-const unrepresentableText = (kind: UnrepresentableKind): string => (kind === "split" ? "文字列の分割" : "列の式");
+const unrepresentableText = (kind: UnrepresentableKind): string =>
+  kind === "split" ? "文字列の分割" : kind === "join" ? "文字列の連結" : "列の式";
 
 const remedyOf = (origin: Origin): string => {
   switch (origin) {
@@ -143,6 +144,7 @@ const typeNamesOfExpr = (e: Expr): readonly string[] => {
     case "representatives":
       return [e.type];
     case "split":
+    case "join":
       return [e.into];
     default:
       return [];
@@ -227,7 +229,7 @@ export const emitQuint = (
 
   for (const item of exprsByOwner) {
     walkExpr(item.expr, (e) => {
-      if (e.kind === "split" || e.kind === "listFold" || e.kind === "listLit") {
+      if (e.kind === "split" || e.kind === "join" || e.kind === "listFold" || e.kind === "listFilter" || e.kind === "listLit") {
         fail(item.owner, `${unrepresentableText(e.kind)}は Quint に直接写せません。${remedyOf(item.origin)}`);
       }
     });
@@ -462,7 +464,9 @@ export const emitQuint = (
       case "representatives":
         return `reps_${e.type}`;
       case "split":
+      case "join":
       case "listFold":
+      case "listFilter":
       case "listLit":
         return unrepresentable(e.kind);
     }

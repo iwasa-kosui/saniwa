@@ -80,6 +80,10 @@ export const mapChildren = (e: Expr, f: (child: Expr) => Expr): Expr => {
       return { kind: e.kind, set: f(e.set), init: f(e.init), acc: e.acc, param: e.param, body: f(e.body) };
     case "split":
       return { kind: e.kind, value: f(e.value), separator: e.separator, into: e.into };
+    case "join":
+      return { kind: e.kind, list: f(e.list), separator: e.separator, into: e.into };
+    case "listFilter":
+      return { kind: e.kind, list: f(e.list), param: e.param, body: f(e.body) };
     case "listFold":
       return { kind: e.kind, list: f(e.list), init: f(e.init), acc: e.acc, param: e.param, body: f(e.body) };
     case "mapLit":

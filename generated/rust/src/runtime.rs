@@ -263,3 +263,11 @@ pub fn split<T>(text: &str, separator: &str, wrap: impl Fn(String) -> T) -> Vec<
     }
     text.split(separator).map(|part| wrap(part.to_owned())).collect()
 }
+
+pub fn join<T, R>(items: &[T], separator: &str, text: impl Fn(&T) -> &str, wrap: impl Fn(String) -> R) -> R {
+    wrap(items.iter().map(text).collect::<Vec<_>>().join(separator))
+}
+
+pub fn filter_list<T: Clone>(items: &[T], accepts: impl Fn(&T) -> bool) -> Vec<T> {
+    items.iter().filter(|item| accepts(item)).cloned().collect()
+}

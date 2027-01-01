@@ -166,6 +166,10 @@ const uncheckedGets = (body: Expr): readonly MapGet[] => {
         visit(e.init, present);
         under(e.body, [e.acc, e.param]);
         return;
+      case "listFilter":
+        visit(e.list, present);
+        under(e.body, [e.param]);
+        return;
       default:
         if (e.kind === "mapGet" && !presentIn(e.map, e.key, present)) found.push(e);
         for (const c of children(e)) visit(c, present);
@@ -269,6 +273,9 @@ const secretErrors = (m: Module): readonly LowerError[] => {
         visit(from, env);
         visit(e.init, env);
         visit(e.body, Typer.extend(Typer.extend(env, e.acc, type(e.init)), e.param, Typer.elemOf(type(from))));
+      } else if (e.kind === "listFilter") {
+        visit(e.list, env);
+        visit(e.body, Typer.extend(env, e.param, Typer.elemOf(type(e.list))));
       } else for (const c of children(e)) visit(c, env);
     };
     visit(f.body, new Map(f.params.map((p) => [p.name, p.ty])));
@@ -405,7 +412,7 @@ export const lowerActions = (m: Module, options: LowerOptions): Result<Lowered, 
       const skippable: { readonly get: Expr; readonly has: Expr; readonly earlier: readonly Expr[] }[] = [];
       const unlisted = (has: Expr, earlier: readonly Expr[] = []): boolean => ![...known, ...found, ...earlier].some((k) => same(k, has));
       const visit = (x: Expr, value: boolean | undefined, sure: boolean, earlier: readonly Expr[]): void => {
-        if (["quantify", "fold", "listFold", "mapBy", "if", "match", "let"].includes(x.kind)) return;
+        if (["quantify", "fold", "listFold", "listFilter", "mapBy", "if", "match", "let"].includes(x.kind)) return;
         const left = x.kind === "binary" && x.op === "and" && value === true ? conjuncts(x.left) : [];
         operands(x, value).forEach((c, i) => visit(c.expr, c.wanted, sure && c.sure, i === 0 ? earlier : [...earlier, ...left]));
         if (x.kind !== "mapGet" || x.map.kind !== "ref" || !stateNames.has(x.map.name)) return;

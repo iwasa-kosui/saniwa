@@ -515,6 +515,28 @@ export const check = (m: Module, options: CheckOptions = { coverage: true }): Re
         if (e.separator.length === 0) fail("invalidLiteral", location, "split の区切りが空です");
         return Ty.list(Ty.named(e.into));
       }
+      case "join": {
+        const l = go(e.list);
+        if (l !== undefined && l.kind !== "list") fail("typeMismatch", location, "join の対象が List ではありません");
+        else if (l !== undefined) {
+          const elem = declOf(l.elem);
+          if (elem?.kind !== "string") fail("typeMismatch", location, "join の要素型が文字列型ではありません");
+          else if (elem.secret === true) fail("typeMismatch", location, `join の要素型 ${elem.name} が秘密です`);
+        }
+        if (e.separator.length === 0) fail("invalidLiteral", location, "join の区切りが空です");
+        const into = types.get(e.into);
+        if (into?.kind !== "string") {
+          fail("typeMismatch", location, `join の結果の型 ${e.into} が文字列型ではありません`);
+        } else {
+          if (into.secret === true) fail("typeMismatch", location, `join の結果の型 ${e.into} が秘密です`);
+          if (into.charset !== "ascii") fail("typeMismatch", location, `join の結果の型 ${e.into} の文字集合が ascii ではありません`);
+          if (into.maxLength !== undefined) fail("typeMismatch", location, `join の結果の型 ${e.into} に長さの上限があります`);
+          if (into.minLength !== undefined && into.minLength > 0) fail("typeMismatch", location, `join の結果の型 ${e.into} の長さの下限が 0 ではありません`);
+          const violation = e.separator.length === 0 ? undefined : describeConstraintViolation(into, e.separator);
+          if (violation !== undefined) fail("invalidLiteral", location, `join の区切りが型 ${e.into} の制約に反します: ${violation}`);
+        }
+        return Ty.named(e.into);
+      }
       case "listFold": {
         const l = go(e.list);
         const init = go(e.init);
@@ -525,6 +547,14 @@ export const check = (m: Module, options: CheckOptions = { coverage: true }): Re
         const bt = go(e.body, inner);
         if (init !== undefined) expect(bt, init, location, "listFold の本体");
         return init;
+      }
+      case "listFilter": {
+        const l = go(e.list);
+        if (l !== undefined && l.kind !== "list") fail("typeMismatch", location, "listFilter の対象が List ではありません");
+        bound(e.param, scope);
+        const bt = go(e.body, extend(scope, e.param, l?.kind === "list" ? l.elem : undefined));
+        expect(bt, Ty.bool, location, "述語");
+        return l?.kind === "list" ? l : undefined;
       }
       case "mapLit": {
         validTy(e.key, location);
