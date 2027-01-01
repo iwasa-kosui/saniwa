@@ -44,7 +44,7 @@ export const Run = Object.freeze({
   jump: (run, cursor) => make(run.scenario, run.history, cursor, false),
   choose: (run, scenario) => (scenario === "free" ? make("free", run.history.slice(0, run.cursor), run.cursor, false) : Run.start(scenario)),
   reset: (run) => make(run.scenario, [], 0, false),
-  play: (run) => (run.cursor >= total(run) ? make(run.scenario, [], 0, true) : make(run.scenario, run.history, run.cursor, true)),
+  play: (run) => make(run.scenario, run.history, run.cursor >= total(run) ? 0 : run.cursor, true),
   pause: (run) => (run.playing ? make(run.scenario, run.history, run.cursor, false) : run),
   // 画面の印に使う。操作の可否は遷移表だけで決まる
   suggested: (table, run) => {
