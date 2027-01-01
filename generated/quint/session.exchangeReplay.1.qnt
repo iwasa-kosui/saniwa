@@ -1,6 +1,6 @@
 module session {
   // 検査範囲 exchangeReplay: コードの再提示と失効。使用済みコードの再提示を拒否し、発行先のクライアントが再提示したときだけ、発行済みのトークンを失効させる。被害者のクライアントが交換した後に、別のクライアントが認証に成功して提示しても、トークンを失効させない
-  // 対象: 不変条件 singleExchange。到達確認 reachExchange、reachPkceExchange
+  // 対象: 不変条件 singleExchange、discardedCodeHasNoUsableToken。到達確認 reachExchange、reachPkceExchange
   // 影響錐の縮約で除いた状態変数: accounts、events、cancellations、issuances、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies
   type AccountId = str
   type BrowserId = str
@@ -22,13 +22,14 @@ module session {
   type Failure = | Failure_Redirected(RedirectError) | Failure_NotRedirected(NoRedirectReason)
   type ExchangeError = | ExchangeError_InvalidClient | ExchangeError_InvalidGrant | ExchangeError_CodeReplayed
   type CodeState = | CodeState_Issued | CodeState_Used(TokenId)
+  type TokenState = | TokenState_Active | TokenState_Revoked
   type Authentication = { account: AccountId, at: int }
   type PendingState = { selected: Option_AccountId, done: Set[Operation], authenticated: Option_Authentication }
   type Consent = { account: AccountId, client: ClientId, scope: ScopeToken }
   type AuthRequest = { client: ClientId, redirectUri: RedirectUri, scopes: Set[ScopeToken], prompts: Set[Prompt], maxAge: Option_Duration, idTokenHint: Option_AccountId, codeChallenge: Option_CodeChallenge }
   type StartParams = { client: ClientId, redirectUri: RedirectUri, prompt: PromptParam, maxAge: Option_Duration, idTokenHint: Option_AccountId, codeChallenge: Option_CodeChallenge, challengeMethod: ChallengeMethodParam, responseType: ResponseTypeParam, scope: ScopeParam, requestObject: RequestObjectUse, malformed: bool }
   type Code = { client: ClientId, redirectUri: RedirectUri, codeChallenge: Option_CodeChallenge, expiresAt: int, state: CodeState }
-  type Token = { present: bool }
+  type Token = { code: CodeId, expiresAt: int, state: TokenState }
   type Context = { session: (AccountId -> int), consents: Set[Consent] }
   type Started = { request: AuthRequest, code: Option_Code }
   type Granted = { code: Code, token: Token }
@@ -76,6 +77,7 @@ module session {
   type Result_Set_Prompt_PromptError = | Result_Set_Prompt_PromptError_Ok(Set[Prompt]) | Result_Set_Prompt_PromptError_Err(PromptError)
   type Result_UriParts_UriError = | Result_UriParts_UriError_Ok(UriParts) | Result_UriParts_UriError_Err(UriError)
   pure val codeLifetime: Duration = 2
+  pure val accessTokenLifetime: Duration = 1
   pure val registeredClients: (ClientId -> ClientRegistration) = Map(("c1", { applicationType: Option_ApplicationType_None, redirectUris: Set("uri_callback"), authentication: ClientAuthentication_SecretBasic("digest_1") }), ("c2", { applicationType: Option_ApplicationType_Some(ApplicationType_Web), redirectUris: Set("uri_callback_slash"), authentication: ClientAuthentication_SecretPost("digest_2") }), ("c3", { applicationType: Option_ApplicationType_Some(ApplicationType_Native), redirectUris: Set("uri_custom", "uri_loopback", "uri_web_loopback"), authentication: ClientAuthentication_NoAuthentication }), ("c4", { applicationType: Option_ApplicationType_Some(ApplicationType_Web), redirectUris: Set("uri_web_loopback"), authentication: ClientAuthentication_NoAuthentication }))
   pure val loopbackHosts: Set[UriHost] = Set("host_v4", "host_v6", "host_localhost")
   pure val initialPending: PendingState = { selected: Option_AccountId_None, done: Set(), authenticated: Option_Authentication_None }
@@ -607,7 +609,7 @@ module session {
   //   出典: saniwa/exchange/authenticate-before-code 設計判断
   // 制約 session/exchange/issued-client-before-replay: 使用済みかを調べる前に、コードの発行先のクライアントかを確認し、異なれば invalid_grant を返してコードもトークンも変えない
   //   出典: saniwa/exchange/issued-client-before-replay 設計判断
-  pure def exchangeCode(code: Code, input: ExchangeInput, now: int, tokenId: TokenId, codeId: CodeId): Result_Granted_ExchangeError = if (clientAuthenticated(input.client, input.credentials)) if (clientMatches(code, input.client)) if (replayDetected(code)) Result_Granted_ExchangeError_Err(ExchangeError_CodeReplayed) else if (((redirectMatches(code, input.redirectUri) and verifierMatches(code, input.verifier)) and notExpired(code, now))) Result_Granted_ExchangeError_Ok({ code: code.with("state", CodeState_Used(tokenId)), token: { present: true } }) else Result_Granted_ExchangeError_Err(ExchangeError_InvalidGrant) else Result_Granted_ExchangeError_Err(ExchangeError_InvalidGrant) else Result_Granted_ExchangeError_Err(ExchangeError_InvalidClient)
+  pure def exchangeCode(code: Code, input: ExchangeInput, now: int, tokenId: TokenId, codeId: CodeId): Result_Granted_ExchangeError = if (clientAuthenticated(input.client, input.credentials)) if (clientMatches(code, input.client)) if (replayDetected(code)) Result_Granted_ExchangeError_Err(ExchangeError_CodeReplayed) else if (((redirectMatches(code, input.redirectUri) and verifierMatches(code, input.verifier)) and notExpired(code, now))) Result_Granted_ExchangeError_Ok({ code: code.with("state", CodeState_Used(tokenId)), token: { code: codeId, expiresAt: (now + accessTokenLifetime), state: TokenState_Active } }) else Result_Granted_ExchangeError_Err(ExchangeError_InvalidGrant) else Result_Granted_ExchangeError_Err(ExchangeError_InvalidGrant) else Result_Granted_ExchangeError_Err(ExchangeError_InvalidClient)
   
   // コードから発行したトークンを失効させる
   // 制約 session/code/no-token-before-use: 使用済みでないコードから発行したトークンは無い
@@ -618,11 +620,35 @@ module session {
   //   出典: saniwa/token/of-code 設計判断
   pure def revokeTokensOf(tokens: (TokenId -> Token), code: Code): (TokenId -> Token) = match code.state {
     | CodeState_Issued => tokens
-    | CodeState_Used(tokenId) => if (tokens.keys().contains(tokenId)) tokens.put(tokenId, tokens.get(tokenId)) else tokens
+    | CodeState_Used(tokenId) => if (tokens.keys().contains(tokenId)) tokens.put(tokenId, tokens.get(tokenId).with("state", TokenState_Revoked)) else tokens
   }
   
   // コードの交換の成功を検査用の履歴として記録する
   pure def grantOf(codeId: CodeId, input: ExchangeInput, tokenId: TokenId, now: int): Grant = { code: codeId, token: tokenId, client: input.client, credentials: input.credentials, redirectUri: input.redirectUri, verifier: input.verifier, at: now }
+  
+  // アクセストークンが有効期限内か判定する
+  // 制約 session/access-token/not-expired: 有効期限を過ぎたアクセストークンは使えない
+  //   出典: rfc6750/token/lifetime-limited RFC 6750 5.2 (MUST)
+  //   出典: rfc6750/error/invalid-token RFC 6750 3.1 (SHOULD)
+  //   出典: saniwa/access-token/lifetime 設計判断
+  pure def tokenFresh(token: Token, now: int): bool = (now < token.expiresAt)
+  
+  // アクセストークンの記録を消してよいか判定する。組み込むアプリケーションは、記録の読み出し、判定、削除を、同じトランザクションで行う。記録を消した後の操作には、now より前の時刻を渡さない。複数のサーバーの時計がずれる場合、アプリケーションは、現在時刻からずれの最大の幅を引いた時刻を now に渡す。アプリケーションは、消した記録の識別子を、新しい記録に再利用しない
+  // 制約 session/discard/expired-token: アクセストークンの記録は、失効したかによらず、期限を過ぎた後だけ消してよい
+  //   出典: saniwa/storage/discardable-records 設計判断
+  pure def tokenDiscardable(token: Token, now: int): bool = not(tokenFresh(token, now))
+  
+  // 認可コードの記録を消してよいか判定する。tokens には、アクセストークンの記録の Map を渡す。規則は、使用済みのコードに記録した識別子で、発行したトークンの記録を tokens から探す。記録が無ければ、規則はコードの記録を消してよいと判定する。このため、アプリケーションは、すべてのトークンの記録を持つ Map か、規則が参照した記録を保存先から読み込む Map を渡す。一部のトークンの記録だけを、すべての記録を持つ Map として渡してはならない。規則が参照した記録を読み込めなかった場合、アプリケーションは、判定の結果を使わず、コードの記録を消さない。組み込むアプリケーションは、記録の読み出し、判定、削除を、同じトランザクションで行う。記録を消した後の操作には、now より前の時刻を渡さない。複数のサーバーの時計がずれる場合、アプリケーションは、現在時刻からずれの最大の幅を引いた時刻を now に渡す。アプリケーションは、消した記録の識別子を、新しい記録に再利用しない
+  // 制約 session/discard/expired-code: 未使用の認可コードの記録は、コードの期限を過ぎた後だけ消してよい
+  //   出典: saniwa/storage/discardable-records 設計判断
+  // 制約 session/discard/used-code-without-token: 使用済みの認可コードの記録は、発行したアクセストークンの記録が無ければ消してよい
+  //   出典: saniwa/storage/used-code 設計判断
+  // 制約 session/discard/used-code-with-expired-token: 使用済みの認可コードの記録は、コードの期限によらず、発行したアクセストークンが期限を過ぎた後だけ消してよい
+  //   出典: saniwa/storage/used-code 設計判断
+  pure def codeDiscardable(code: Code, tokens: (TokenId -> Token), now: int): bool = match code.state {
+    | CodeState_Issued => not(notExpired(code, now))
+    | CodeState_Used(tokenId) => if (tokens.keys().contains(tokenId)) tokenDiscardable(tokens.get(tokenId), now) else true
+  }
   
   var sessions: (BrowserId -> (AccountId -> int))
   var consents: Set[Consent]
@@ -784,6 +810,10 @@ module session {
     exchangeAction,
   }
   
+  // 制約 session/invariant/discarded-code-has-no-usable-token: 消してよいと判定した認可コードから発行した、有効なアクセストークンは無い。このコードの再提示で失効させる必要のあるトークンは、残っていない
+  //   出典: saniwa/storage/used-code 設計判断
+  val discardedCodeHasNoUsableToken = codes.keys().forall(codeId => (codeDiscardable(codes.get(codeId), tokens, clock) implies tokens.keys().forall(tokenId => ((tokens.get(tokenId).code == codeId) implies ((tokens.get(tokenId).state == TokenState_Revoked) or (clock >= tokens.get(tokenId).expiresAt))))))
+  
   // 制約 session/invariant/single-exchange: 1つのコードの交換は最大1回成功する
   //   出典: rfc6749/code/reuse-denied RFC 6749 4.1.2 (MUST)
   //   出典: oidc-core/token-request/code-unused OpenID Connect Core 1.0 3.1.3.2 (語なし)
@@ -792,6 +822,7 @@ module session {
   val singleExchange = grants.forall(first => grants.forall(second => ((first.code == second.code) implies (first.token == second.token))))
   
   val allInvariants = and {
+    discardedCodeHasNoUsableToken,
     singleExchange,
   }
   

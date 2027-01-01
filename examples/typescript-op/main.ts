@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import { systemClock } from "./host/clock.ts";
 import { systemRandom } from "./host/random.ts";
+import { systemRepeat } from "./host/timer.ts";
 import { createCertificate } from "./server/certificate.ts";
 import type { CertificateFailure } from "./server/certificate.ts";
 import type { ListenFailure } from "./server/listen.ts";
@@ -37,7 +38,9 @@ const start = async (): Promise<void> => {
   if (ports.kind === "Err") return fail(settingsFailureTexts[ports.value]);
   const certificate = await createCertificate(join(import.meta.dirname, ".local"));
   if (certificate.kind === "Err") return fail(certificateFailureTexts[certificate.value]);
-  const started = await startServers({ ports: ports.value, certificate: certificate.value, clock: systemClock, random: systemRandom, reportError });
+  const started = await startServers({
+    ports: ports.value, certificate: certificate.value, clock: systemClock, random: systemRandom, repeat: systemRepeat, reportError,
+  });
   if (started.kind === "Err") {
     return fail([...started.value.map(listenFailureText), "--op-port と --client-port で別のポートを指定してください。"].join("\n"));
   }

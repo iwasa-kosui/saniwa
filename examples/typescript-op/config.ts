@@ -20,6 +20,7 @@ export type ProviderConfig = {
   readonly baseUrl: string;
   readonly endpoints: Endpoints;
   readonly clientNames: ValueMap<ClientId, ClientName>;
+  readonly requestLifetime: Duration;
   readonly rules: Rules;
 };
 
@@ -31,15 +32,16 @@ export const createProviderConfig = (issuer: ServerUri, clients: readonly Regist
     userInfo: ServerUri.from(`${baseUrl}/userinfo`),
     jwks: ServerUri.from(`${baseUrl}/jwks`),
   });
+  const requestLifetime = Duration.from(600);
   const rules = create(standardExterns, {
     codeLifetime: Duration.from(60),
     accessTokenLifetime: Duration.from(600),
-    requestLifetime: Duration.from(600),
+    requestLifetime,
     requestCookieLimit: int(10),
     issuer,
     idTokenLifetime: Duration.from(3600),
     registeredClients: ValueMap.from(clients.map(({ id, registration }) => [id, registration] as const)),
     endpoints,
   });
-  return { issuer, baseUrl, endpoints, clientNames: ValueMap.from(clients.map(({ id, name }) => [id, name] as const)), rules };
+  return { issuer, baseUrl, endpoints, clientNames: ValueMap.from(clients.map(({ id, name }) => [id, name] as const)), requestLifetime, rules };
 };

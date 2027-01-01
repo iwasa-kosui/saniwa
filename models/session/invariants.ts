@@ -30,6 +30,7 @@ import { effectiveApplicationType, loopbackHosts, parseRedirectUri, registeredCl
 import { checkTokenRequest, providerMetadata, tokenErrorOf, tokenErrorResponse, tokenResponse } from "./http.ts";
 import { idTokenLifetime, issuer } from "./id-token.ts";
 import { clientAuthenticated } from "./client-auth.ts";
+import { codeDiscardable, requestDiscardable, tokenDiscardable } from "./discardable-records.ts";
 import { requestCookieLimit, retainedRequestCookies } from "./request-cookie-limit.ts";
 import { authorizationResponse, signInResponse, startResponse } from "./response.ts";
 import {
@@ -37,8 +38,9 @@ import {
 } from "./rules.ts";
 import { accessTokenRepresentatives, browserRepresentatives, requestSecretRepresentatives, scopeTable, secretRepresentatives } from "./abstractions.ts";
 import { browserIdOf, codeIdOf, requestBindingOf, secretDigestOf } from "./confidential-values.ts";
+import { userInfo } from "./user-info.ts";
 import { securityInvariants, securityReaches } from "./security.ts";
-import { AccessToken, AccountId, Advance, ApplicationType, AuthorizationCode, AuthorizationResponse, AuthorizationResponseInput, AuthRequest, BasicCredential, BodySecret, BrowserId, BrowserSecret, CodeId, Context, Decision, ErrorPage, InteractionPage, Refusal, refusalReasons, ChallengeMethodParam, ClientAuthentication, ClientCredentials, ClientId, ClientSecret, ClientState, CodeChallenge, CodeVerifier, Consent, Duration, ErrorCode, ExchangeInput, Failure, GrantTypeParam, HeaderCredentials, HeaderValue, MetadataValue, NoRedirectReason, Nonce, Operation, PageReason, PkceRequirement, Prompt, RedirectError, RedirectUri, RequestBindingId, RequestCookie, RequestId, RequestObjectUse, RequestSecret, RequestState, ResponseTypeParam, ScopeParam, ScopeToken, SignInResponse, StartResponse, TokenError, TokenId, TokenParams, TokenState, UriParts, UriScheme } from "./types.ts";
+import { AccessToken, AccountId, Advance, ApplicationType, AuthorizationCode, AuthorizationResponse, AuthorizationResponseInput, AuthRequest, BasicCredential, BodySecret, BrowserId, BrowserSecret, CodeId, Context, Decision, ErrorPage, InteractionPage, Refusal, refusalReasons, ChallengeMethodParam, ClientAuthentication, ClientCredentials, ClientId, ClientSecret, ClientState, CodeChallenge, CodeVerifier, Consent, Duration, ErrorCode, ExchangeInput, Failure, GrantTypeParam, HeaderCredentials, HeaderValue, MetadataValue, NoRedirectReason, Nonce, Operation, PageReason, PkceRequirement, Prompt, RedirectError, RedirectUri, RequestBindingId, RequestCookie, RequestId, RequestObjectUse, RequestSecret, RequestState, ResponseTypeParam, ScopeParam, ScopeToken, SignInResponse, StartResponse, Token, TokenError, TokenId, TokenParams, TokenState, UriParts, UriScheme } from "./types.ts";
 import {
   accountIds,
   accounts,
@@ -918,6 +920,65 @@ export const expiredRequestUnavailable = invariant(
           .eq(SignInResponse.make({ page: fixedPage, loginCookie: none(BrowserSecret) })))));
       return operationsRefused.and(cancellationRefused).and(completionRefused).and(screenFixed).and(startFixed).and(signInFixed);
     }))),
+);
+
+export const discardedRequestUnobservable = invariant(
+  "discardedRequestUnobservable",
+  {
+    id: "session/invariant/discarded-request-unobservable",
+    title:
+      "消してよいと判定した認可リクエストの記録は、消しても応答が変わらない。画面の応答と、ログインと新規登録の応答は、記録がある場合と無い場合で同じである。ブラウザがそのリクエストの Cookie を送って別のリクエストを開始したときに、削除する Cookie も同じである",
+    basis: [byDecision(dc.discardableRecords)],
+  },
+  requests.keys().forall("request", (rid) => requestDiscardable.call(requests.at(rid), clock).implies(
+    browserIds.forall("actor", (actor) => {
+      const recorded = some(requests.at(rid));
+      const remaining = requests.keys().exclude(setLit(RequestId, rid)).mapBy("kept", (kept) => requests.at(kept));
+      const screenUnchanged = presentedValues.forall("presented", (shown) => issuedChoices.forall("issuedCode", (issuedCode) => refusalChoices.forall("refused", (refused) =>
+        respondedTo(recorded, shown, contextOf(actor), issuedCode, refused)
+          .eq(respondedTo(none(AuthRequest), shown, contextOf(actor), none(AuthorizationCode), none(Refusal))))));
+      const signInUnchanged = presentedValues.forall("presented", (shown) => accountIds.forall("account", (account) => browserSecretValues.forall("browserSecret", (secret) => {
+        const signedIn = (request: RequestOptionX, refusal: RefusalX) =>
+          signInResponse.call(request, shown, contextOf(actor), contextOf(browserIdOf.call(secret)).get("session"), account, secret, clock, refusal);
+        return refusalChoices.forall("refused", (refused) => signedIn(recorded, refused).eq(signedIn(none(AuthRequest), none(Refusal))));
+      })));
+      const otherStartUnchanged = requestSecretValues.forall("secret", (secret) => presentedValues.forall("presented", (shown) => {
+        const started = (records: RequestsX) =>
+          startResponse.call(
+            records, RequestId.lit("another"), secret, mapLit(RequestId, optionOf(RequestBindingId), [[rid, shown]]), contextOf(actor), clock, none(AuthorizationCode),
+            none(Refusal),
+          );
+        return started(requests).eq(started(remaining));
+      }));
+      return screenUnchanged.and(signInUnchanged).and(otherStartUnchanged);
+    }))),
+);
+
+export const discardedTokenUnobservable = invariant(
+  "discardedTokenUnobservable",
+  {
+    id: "session/invariant/discarded-token-unobservable",
+    title: "消してよいと判定したアクセストークンの記録は、消しても UserInfo の結果が変わらない",
+    basis: [byDecision(dc.discardableRecords)],
+  },
+  tokens.keys().forall("tokenId", (tokenId) =>
+    tokenDiscardable.call(tokens.at(tokenId), clock).implies(userInfo.call(some(tokens.at(tokenId)), clock).eq(userInfo.call(none(Token), clock)))),
+);
+
+export const discardedCodeHasNoUsableToken = invariant(
+  "discardedCodeHasNoUsableToken",
+  {
+    id: "session/invariant/discarded-code-has-no-usable-token",
+    title: "消してよいと判定した認可コードから発行した、有効なアクセストークンは無い。このコードの再提示で失効させる必要のあるトークンは、残っていない",
+    basis: [byDecision(dc.usedCodeKept)],
+  },
+  codes.keys().forall("codeId", (codeId) =>
+    codeDiscardable.call(codes.at(codeId), tokens, clock).implies(
+      tokens.keys().forall("tokenId", (tokenId) =>
+        tokens.at(tokenId).get("code").eq(codeId).implies(
+          tokens.at(tokenId).get("state").eq(TokenState.of("Revoked")).or(clock.ge(tokens.at(tokenId).get("expiresAt"))),
+        )),
+    )),
 );
 
 type BrowsersX = ReturnType<typeof BrowserId.lit>;
@@ -1851,7 +1912,8 @@ export const invariants = [
   consentRequired, loginPromptHonored, selectPromptHonored, consentPromptHonored, createPromptHonored,
   nonePendingNever, maxAgeHonored, hintHonored, sessionAtIssuance, authTimeCoversRequestLogin, foreignBrowserDenied, foreignResponseFixed,
   requestCookieMatchesRequest, requestCookieExpiresWithRequest, issuedBeforeRequestExpiry, requestCookiesWithinLimit, requestCookiesKeptWithinLimit, olderRequestCookiesRemovedFirst,
-  retainedRequestCookiesMatchLimit, unusableRequestCookiesRemoved, plantedRequestCookiesHarmless, expiredRequestUnavailable, renewalKeepsAccounts, emptiedCookieStaysEmpty, loginCookieMatchesSession, operationProgresses, singleExchange,
+  retainedRequestCookiesMatchLimit, unusableRequestCookiesRemoved, plantedRequestCookiesHarmless, expiredRequestUnavailable,
+  discardedRequestUnobservable, discardedTokenUnobservable, discardedCodeHasNoUsableToken, renewalKeepsAccounts, emptiedCookieStaysEmpty, loginCookieMatchesSession, operationProgresses, singleExchange,
   replayRevokesTokens, exchangeBound, maxAgeZeroAuthenticated, conflictRejected, invalidDestinationNotRedirected,
   redirectUriAllowed, webSecureScheme, portVariesOnlyForNativeLoopback, grantAuthenticated, revokedOnlyByAuthenticated, revokedOnlyByIssuedClient,
   pkceEnforced, idTokenBound, unsupportedParametersRejected, authorizationResponseBound,

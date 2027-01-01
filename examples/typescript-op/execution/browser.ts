@@ -36,10 +36,10 @@ type Outcome<R> =
 
 type Attempt<R> = Step<ProviderState, R> & { readonly applied: boolean };
 
-const attempted = <R>(state: ProviderState, outcome: Outcome<R>): Attempt<R> => {
+const attempted = <R>(state: ProviderState, browser: BrowserId, outcome: Outcome<R>): Attempt<R> => {
   switch (outcome.kind) {
     case "Applied":
-      return { state: ProviderState.advance(state, outcome.value.state), value: outcome.value.response, applied: true };
+      return { state: ProviderState.operate(state, outcome.value.state, browser), value: outcome.value.response, applied: true };
     case "Refused":
       return { state, value: outcome.value.response, applied: false };
     case "NotApplicable":
@@ -67,7 +67,7 @@ export const createBrowserOperations = (rules: Rules, store: Store<ProviderState
     shown({ state, value: rules.authorizationResponse(ProviderState.inquiry(state, action)) }, action);
 
   const completed = (state: ProviderState, action: BrowserAction, authorizationCode: AuthorizationCode): Step<ProviderState, BrowserPage> =>
-    shown(attempted(state, rules.completeAction(state.session, CompleteActionInput.of({ ...action, authorizationCode }))), action);
+    shown(attempted(state, action.actor, rules.completeAction(state.session, CompleteActionInput.of({ ...action, authorizationCode }))), action);
 
   const settled = (attempt: Attempt<AuthorizationResponse>, action: BrowserAction, authorizationCode: AuthorizationCode): Step<ProviderState, BrowserPage> =>
     attempt.applied && attempt.value.kind === "Complete" ? completed(attempt.state, action, authorizationCode) : shown(attempt, action);
@@ -101,7 +101,7 @@ export const createBrowserOperations = (rules: Rules, store: Store<ProviderState
       const action = { rid, actor: browser, presented: some(rules.requestBindingOf(requestSecret)) };
       return store.transact((state) => {
         const input = StartRequestActionInput.of({ ...query, rid, browser, requestCookies, authorizationCode, requestSecret });
-        const started = attempted(state, rules.startRequestAction(state.session, input));
+        const started = attempted(state, browser, rules.startRequestAction(state.session, input));
         const { page, requestCookie, removedCookies } = started.value;
         const next = settled({ ...started, value: page }, action, authorizationCode);
         return { state: next.state, value: { rid, page: next.value, requestCookie, removedCookies } };
@@ -120,21 +120,21 @@ export const createBrowserOperations = (rules: Rules, store: Store<ProviderState
       return { page, loginCookie: none() };
     },
     selectAccount: (action: BrowserAction, account: AccountId): Operated =>
-      operate(action, (state) => attempted(state, rules.selectAccountAction(state.session, SelectAccountActionInput.of({ ...action, account })))),
+      operate(action, (state) => attempted(state, action.actor, rules.selectAccountAction(state.session, SelectAccountActionInput.of({ ...action, account })))),
     consent: (action: BrowserAction, account: AccountId): Operated =>
-      operate(action, (state) => attempted(state, rules.consentAction(state.session, ConsentActionInput.of({ ...action, account })))),
+      operate(action, (state) => attempted(state, action.actor, rules.consentAction(state.session, ConsentActionInput.of({ ...action, account })))),
     cancel: (action: BrowserAction): Operated =>
-      operate(action, (state) => attempted(state, rules.cancelAction(state.session, CancelActionInput.of(action)))),
+      operate(action, (state) => attempted(state, action.actor, rules.cancelAction(state.session, CancelActionInput.of(action)))),
     login: (action: BrowserAction, account: AccountId): Operated =>
       signIn(action, (state, browserSecret) =>
-        attempted(state, rules.loginAction(state.session, LoginActionInput.of({ ...action, account, browserSecret })))),
+        attempted(state, action.actor, rules.loginAction(state.session, LoginActionInput.of({ ...action, account, browserSecret })))),
     register: (action: BrowserAction, username: Username, password: PasswordHash): Operated => {
       const newAccount = issue.accountId();
       return signIn(action, (state, browserSecret) => {
         const account = orElse(mapOption(AccountDirectory.find(state.directory, username), ({ id }) => id), () => newAccount);
         const outcome = rules.registerAction(state.session, RegisterActionInput.of({ ...action, account, browserSecret }));
-        if (outcome.kind !== "Applied") return attempted(state, outcome);
-        const registered = ProviderState.register(state, outcome.value.state, Account.of(account, username, password));
+        if (outcome.kind !== "Applied") return attempted(state, action.actor, outcome);
+        const registered = ProviderState.register(state, outcome.value.state, action.actor, Account.of(account, username, password));
         if (registered.kind === "Err") throw new Error(`アカウントを記録できません: ${registered.value}`);
         return { state: registered.value, value: outcome.value.response, applied: true };
       });

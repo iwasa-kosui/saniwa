@@ -1551,6 +1551,29 @@ module session {
     }, now: now, issued: Option_AuthorizationCode_None, refusal: refusal }), loginCookie: loginCookie }
   }
   
+  // 認可リクエストの記録を消してよいか判定する。組み込むアプリケーションは、記録の読み出し、判定、削除を、同じトランザクションで行う。記録を消した後の操作には、now より前の時刻を渡さない。複数のサーバーの時計がずれる場合、アプリケーションは、現在時刻からずれの最大の幅を引いた時刻を now に渡す。アプリケーションは、消した記録の識別子を、新しい記録に再利用しない。アプリケーションは、リクエストの期限を越えて、開始を呼び直さない。記録を消した後に同じ識別子で開始を呼び直すと、saniwa は新しいリクエストを開始する
+  // 制約 session/discard/expired-request: 認可リクエストの記録は、リクエストの状態によらず、期限を過ぎた後だけ消してよい
+  //   出典: saniwa/storage/discardable-records 設計判断
+  //   出典: saniwa/response/expired-request 設計判断
+  pure def requestDiscardable(req: AuthRequest, now: int): bool = not(requestFresh(req, now))
+  
+  // アクセストークンの記録を消してよいか判定する。組み込むアプリケーションは、記録の読み出し、判定、削除を、同じトランザクションで行う。記録を消した後の操作には、now より前の時刻を渡さない。複数のサーバーの時計がずれる場合、アプリケーションは、現在時刻からずれの最大の幅を引いた時刻を now に渡す。アプリケーションは、消した記録の識別子を、新しい記録に再利用しない
+  // 制約 session/discard/expired-token: アクセストークンの記録は、失効したかによらず、期限を過ぎた後だけ消してよい
+  //   出典: saniwa/storage/discardable-records 設計判断
+  pure def tokenDiscardable(token: Token, now: int): bool = not(tokenFresh(token, now))
+  
+  // 認可コードの記録を消してよいか判定する。tokens には、アクセストークンの記録の Map を渡す。規則は、使用済みのコードに記録した識別子で、発行したトークンの記録を tokens から探す。記録が無ければ、規則はコードの記録を消してよいと判定する。このため、アプリケーションは、すべてのトークンの記録を持つ Map か、規則が参照した記録を保存先から読み込む Map を渡す。一部のトークンの記録だけを、すべての記録を持つ Map として渡してはならない。規則が参照した記録を読み込めなかった場合、アプリケーションは、判定の結果を使わず、コードの記録を消さない。組み込むアプリケーションは、記録の読み出し、判定、削除を、同じトランザクションで行う。記録を消した後の操作には、now より前の時刻を渡さない。複数のサーバーの時計がずれる場合、アプリケーションは、現在時刻からずれの最大の幅を引いた時刻を now に渡す。アプリケーションは、消した記録の識別子を、新しい記録に再利用しない
+  // 制約 session/discard/expired-code: 未使用の認可コードの記録は、コードの期限を過ぎた後だけ消してよい
+  //   出典: saniwa/storage/discardable-records 設計判断
+  // 制約 session/discard/used-code-without-token: 使用済みの認可コードの記録は、発行したアクセストークンの記録が無ければ消してよい
+  //   出典: saniwa/storage/used-code 設計判断
+  // 制約 session/discard/used-code-with-expired-token: 使用済みの認可コードの記録は、コードの期限によらず、発行したアクセストークンが期限を過ぎた後だけ消してよい
+  //   出典: saniwa/storage/used-code 設計判断
+  pure def codeDiscardable(code: Code, tokens: (TokenId -> Token), now: int): bool = match code.state {
+    | CodeState_Issued => not(notExpired(code, now))
+    | CodeState_Used(tokenId) => if (tokens.keys().contains(tokenId)) tokenDiscardable(tokens.get(tokenId), now) else true
+  }
+  
   var accounts: Set[AccountId]
   var sessions: (BrowserId -> (AccountId -> int))
   var consents: Set[Consent]
@@ -4008,6 +4031,18 @@ module session {
     | Result_Started_Refusal_Err(completionRefusal) => (completionRefusal == Refusal_NotPending)
   })) and Set(Option_RequestBindingId_None, Option_RequestBindingId_Some("h1"), Option_RequestBindingId_Some("h2")).forall(presented => codeValues.map(issuedValue => Option_AuthorizationCode_Some(issuedValue)).union(Set(Option_AuthorizationCode_None)).forall(issuedCode => Set(Option_Refusal_None, Option_Refusal_Some(Refusal_WrongBrowser), Option_Refusal_Some(Refusal_NotPending), Option_Refusal_Some(Refusal_NotNextOperation), Option_Refusal_Some(Refusal_NotLoggedIn), Option_Refusal_Some(Refusal_UnknownAccount), Option_Refusal_Some(Refusal_AlreadyRegistered), Option_Refusal_Some(Refusal_AccountMismatch)).forall(refused => (authorizationResponse({ request: Option_AuthRequest_Some(requests.get(request)), presented: presented, context: { accounts: accounts, session: if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), consents: consents }, now: clock, issued: issuedCode, refusal: refused }) == AuthorizationResponse_ShowError({ status: 400, reason: PageReason_UnknownRequest })))))) and Set("request_1", "request_2", "request_3").forall(secret => codeValues.map(issuedValue => Option_AuthorizationCode_Some(issuedValue)).union(Set(Option_AuthorizationCode_None)).forall(issuedCode => (startResponse(requests, request, secret, Map(), { accounts: accounts, session: if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), consents: consents }, clock, issuedCode, Option_Refusal_None) == { page: AuthorizationResponse_ShowError({ status: 400, reason: PageReason_UnknownRequest }), requestCookie: Option_RequestCookie_None, removedCookies: Set() })))) and Set(Option_RequestBindingId_None, Option_RequestBindingId_Some("h1"), Option_RequestBindingId_Some("h2")).forall(presented => accountIds.forall(account => Set("browser_1", "browser_2", "browser_3", "browser_4", "browser_5", "browser_6").forall(browserSecret => (signInResponse(Option_AuthRequest_Some(requests.get(request)), presented, { accounts: accounts, session: if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), consents: consents }, { accounts: accounts, session: if (sessions.keys().contains(browserIdOf(browserSecret))) sessions.get(browserIdOf(browserSecret)) else Map(), consents: consents }.session, account, browserSecret, clock, Option_Refusal_None) == { page: AuthorizationResponse_ShowError({ status: 400, reason: PageReason_UnknownRequest }), loginCookie: Option_BrowserSecret_None }))))))))
   
+  // 制約 session/invariant/discarded-request-unobservable: 消してよいと判定した認可リクエストの記録は、消しても応答が変わらない。画面の応答と、ログインと新規登録の応答は、記録がある場合と無い場合で同じである。ブラウザがそのリクエストの Cookie を送って別のリクエストを開始したときに、削除する Cookie も同じである
+  //   出典: saniwa/storage/discardable-records 設計判断
+  val discardedRequestUnobservable = requests.keys().forall(request => (requestDiscardable(requests.get(request), clock) implies browserIds.forall(actor => ((Set(Option_RequestBindingId_None, Option_RequestBindingId_Some("h1"), Option_RequestBindingId_Some("h2")).forall(presented => codeValues.map(issuedValue => Option_AuthorizationCode_Some(issuedValue)).union(Set(Option_AuthorizationCode_None)).forall(issuedCode => Set(Option_Refusal_None, Option_Refusal_Some(Refusal_WrongBrowser), Option_Refusal_Some(Refusal_NotPending), Option_Refusal_Some(Refusal_NotNextOperation), Option_Refusal_Some(Refusal_NotLoggedIn), Option_Refusal_Some(Refusal_UnknownAccount), Option_Refusal_Some(Refusal_AlreadyRegistered), Option_Refusal_Some(Refusal_AccountMismatch)).forall(refused => (authorizationResponse({ request: Option_AuthRequest_Some(requests.get(request)), presented: presented, context: { accounts: accounts, session: if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), consents: consents }, now: clock, issued: issuedCode, refusal: refused }) == authorizationResponse({ request: Option_AuthRequest_None, presented: presented, context: { accounts: accounts, session: if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), consents: consents }, now: clock, issued: Option_AuthorizationCode_None, refusal: Option_Refusal_None }))))) and Set(Option_RequestBindingId_None, Option_RequestBindingId_Some("h1"), Option_RequestBindingId_Some("h2")).forall(presented => accountIds.forall(account => Set("browser_1", "browser_2", "browser_3", "browser_4", "browser_5", "browser_6").forall(browserSecret => Set(Option_Refusal_None, Option_Refusal_Some(Refusal_WrongBrowser), Option_Refusal_Some(Refusal_NotPending), Option_Refusal_Some(Refusal_NotNextOperation), Option_Refusal_Some(Refusal_NotLoggedIn), Option_Refusal_Some(Refusal_UnknownAccount), Option_Refusal_Some(Refusal_AlreadyRegistered), Option_Refusal_Some(Refusal_AccountMismatch)).forall(refused => (signInResponse(Option_AuthRequest_Some(requests.get(request)), presented, { accounts: accounts, session: if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), consents: consents }, { accounts: accounts, session: if (sessions.keys().contains(browserIdOf(browserSecret))) sessions.get(browserIdOf(browserSecret)) else Map(), consents: consents }.session, account, browserSecret, clock, refused) == signInResponse(Option_AuthRequest_None, presented, { accounts: accounts, session: if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), consents: consents }, { accounts: accounts, session: if (sessions.keys().contains(browserIdOf(browserSecret))) sessions.get(browserIdOf(browserSecret)) else Map(), consents: consents }.session, account, browserSecret, clock, Option_Refusal_None))))))) and Set("request_1", "request_2", "request_3").forall(secret => Set(Option_RequestBindingId_None, Option_RequestBindingId_Some("h1"), Option_RequestBindingId_Some("h2")).forall(presented => (startResponse(requests, "another", secret, Map((request, presented)), { accounts: accounts, session: if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), consents: consents }, clock, Option_AuthorizationCode_None, Option_Refusal_None) == startResponse(requests.keys().exclude(Set(request)).mapBy(kept => requests.get(kept)), "another", secret, Map((request, presented)), { accounts: accounts, session: if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), consents: consents }, clock, Option_AuthorizationCode_None, Option_Refusal_None))))))))
+  
+  // 制約 session/invariant/discarded-token-unobservable: 消してよいと判定したアクセストークンの記録は、消しても UserInfo の結果が変わらない
+  //   出典: saniwa/storage/discardable-records 設計判断
+  val discardedTokenUnobservable = tokens.keys().forall(tokenId => (tokenDiscardable(tokens.get(tokenId), clock) implies (userInfo(Option_Token_Some(tokens.get(tokenId)), clock) == userInfo(Option_Token_None, clock))))
+  
+  // 制約 session/invariant/discarded-code-has-no-usable-token: 消してよいと判定した認可コードから発行した、有効なアクセストークンは無い。このコードの再提示で失効させる必要のあるトークンは、残っていない
+  //   出典: saniwa/storage/used-code 設計判断
+  val discardedCodeHasNoUsableToken = codes.keys().forall(codeId => (codeDiscardable(codes.get(codeId), tokens, clock) implies tokens.keys().forall(tokenId => ((tokens.get(tokenId).code == codeId) implies ((tokens.get(tokenId).state == TokenState_Revoked) or (clock >= tokens.get(tokenId).expiresAt))))))
+  
   // 制約 session/invariant/renewal-keeps-accounts: ログインと新規登録で Cookie の値を替えると、新しい値は、認証したアカウントと、前の値でログイン済みだったすべてのアカウントを持つ。前の値は空になり、ほかの値は変わらない
   //   出典: owasp-asvs/session/renew-on-authentication OWASP Application Security Verification Standard 7.2.4 (語なし)
   //   出典: saniwa/request/carry-accounts-on-renewal 設計判断
@@ -4638,6 +4673,9 @@ module session {
     unusableRequestCookiesRemoved,
     plantedRequestCookiesHarmless,
     expiredRequestUnavailable,
+    discardedRequestUnobservable,
+    discardedTokenUnobservable,
+    discardedCodeHasNoUsableToken,
     renewalKeepsAccounts,
     emptiedCookieStaysEmpty,
     loginCookieMatchesSession,

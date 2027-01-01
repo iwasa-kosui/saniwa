@@ -331,6 +331,18 @@ export const mutants: readonly Mutation[] = [
     "requestCookieOf", "maxAge", durationSeconds(requestLifetime).expr,
   ),
   dropConstraint(
+    "discardFreshRequest", "discardedRequestUnobservable", "期限を過ぎていない認可リクエストの記録を、消してよいと判定する",
+    "requestDiscardable", "session/discard/expired-request",
+  ),
+  dropConstraint(
+    "discardFreshToken", "discardedTokenUnobservable", "期限を過ぎていないアクセストークンの記録を、消してよいと判定する",
+    "tokenDiscardable", "session/discard/expired-token",
+  ),
+  dropConstraint(
+    "discardUsedCode", "discardedCodeHasNoUsableToken", "発行したアクセストークンの期限を確認せずに、使用済みの認可コードの記録を消してよいと判定する",
+    "codeDiscardable", "session/discard/used-code-with-expired-token",
+  ),
+  dropConstraint(
     "ignoreRequestCookieLimit", "requestCookiesWithinLimit", "上限を超えても、続行に使えるリクエストの Cookie を削除しない",
     "retainRequestCookie", "session/response/retain-newer-request-cookie",
   ),
