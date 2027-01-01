@@ -14,6 +14,7 @@ import { generateSigningKey } from "../host/keys.ts";
 import type { Random } from "../host/random.ts";
 import { createMemoryStore } from "../store/memory.ts";
 import { createMemoryThrottleStore } from "../store/throttle.ts";
+import { conformanceAttributes } from "./attributes.ts";
 import { conformanceIssuer, redirectUri } from "./settings.ts";
 
 export type ClientCredentials = { readonly id: ClientId; readonly secret: ClientSecret };
@@ -49,7 +50,9 @@ const registrationOf = ({ id, secret }: ClientCredentials, authenticationOf: typ
 });
 
 export const createConformanceProvider = async ({ clock, random, reportError }: ConformanceDependencies): Promise<ConformanceProvider> => {
-  const user = { id: AccountId.from("conformance-user"), username: Username.from("conformance"), password: Password.from(base64url(random(16))) };
+  const user = {
+    id: AccountId.from("conformance-user"), username: Username.from("conformance"), password: Password.from(base64url(random(16))), attributes: conformanceAttributes,
+  };
   const issued = (id: string): ClientCredentials => ({ id: ClientId.from(id), secret: ClientSecret.from(base64url(random(32))) });
   const clients = { basic: issued("conformance-basic"), basic2: issued("conformance-basic2"), post: issued("conformance-post") };
   const provider = await composeOpenIdProvider(OpSettings.of({ pkce: PkceRequirement.PublicClients }), {
