@@ -1,15 +1,13 @@
 import { join } from "node:path";
-import { createDemo } from "./demo.ts";
 import { systemClock } from "./host/clock.ts";
 import { systemRandom } from "./host/random.ts";
 import { createCertificate } from "./server/certificate.ts";
 import type { CertificateFailure } from "./server/certificate.ts";
-import { createHttpsSend } from "./server/https-send.ts";
-import { listen } from "./server/listen.ts";
-import type { Listening } from "./server/listen.ts";
+import type { ListenFailure } from "./server/listen.ts";
 import { describeError } from "./server/report.ts";
-import { clientOrigin, providerOrigin, readPorts } from "./server/settings.ts";
+import { readPorts } from "./server/settings.ts";
 import type { SettingsFailure } from "./server/settings.ts";
+import { startServers } from "./server/start.ts";
 
 const settingsFailureTexts: Readonly<Record<SettingsFailure, string>> = {
   UnknownArgument: "引数を解釈できません。--op-port と --client-port だけを指定できます。",
@@ -29,14 +27,9 @@ const fail = (message: string): void => {
   process.exitCode = 1;
 };
 
-const listenOn = async (certificate: Parameters<typeof listen>[0], ports: readonly number[]): Promise<readonly Listening[] | undefined> => {
-  const attempts = await Promise.allSettled(ports.map((port) => listen(certificate, port)));
-  const listening = attempts.flatMap((attempt) => (attempt.status === "fulfilled" ? [attempt.value] : []));
-  if (listening.length === ports.length) return listening;
-  await Promise.all(listening.map(({ close }) => close()));
-  const unavailable = ports.filter((_, index) => attempts[index]?.status === "rejected");
-  fail(`ポート ${unavailable.join("、")} で待ち受けできません。--op-port と --client-port で別のポートを指定してください。`);
-  return undefined;
+const listenFailureText = ({ kind, address, port }: ListenFailure): string => {
+  const endpoint = `${address === "::1" ? "[::1]" : address}:${port}`;
+  return kind === "AddressInUse" ? `${endpoint} は別のプロセスが使用しています。` : `${endpoint} で待ち受けできません。`;
 };
 
 const start = async (): Promise<void> => {
@@ -44,25 +37,14 @@ const start = async (): Promise<void> => {
   if (ports.kind === "Err") return fail(settingsFailureTexts[ports.value]);
   const certificate = await createCertificate(join(import.meta.dirname, ".local"));
   if (certificate.kind === "Err") return fail(certificateFailureTexts[certificate.value]);
-  const listening = await listenOn(certificate.value, [ports.value.provider, ports.value.client]);
-  const [provider, client] = listening ?? [];
-  if (provider === undefined || client === undefined) return;
-
-  const issuer = providerOrigin(provider.port);
-  const application = clientOrigin(client.port);
-  const demo = await createDemo({
-    issuer,
-    clientOrigin: application,
-    clock: systemClock,
-    random: systemRandom,
-    reportError,
-    connect: () => createHttpsSend(certificate.value.cert),
-  });
-  provider.serve(issuer, demo.provider, reportError);
-  client.serve(application, demo.client, reportError);
+  const started = await startServers({ ports: ports.value, certificate: certificate.value, clock: systemClock, random: systemRandom, reportError });
+  if (started.kind === "Err") {
+    return fail([...started.value.map(listenFailureText), "--op-port と --client-port で別のポートを指定してください。"].join("\n"));
+  }
+  const { issuer, application, user, close } = started.value;
 
   const stop = (): void => {
-    Promise.all([provider.close(), client.close()]).catch(reportError);
+    close().catch(reportError);
   };
   process.once("SIGINT", stop);
   process.once("SIGTERM", stop);
@@ -71,8 +53,8 @@ const start = async (): Promise<void> => {
 
 クライアント      ${application}
 OpenID Provider   ${issuer}
-ユーザー名        ${demo.user.username}
-パスワード        ${demo.user.password.reveal()}
+ユーザー名        ${user.username}
+パスワード        ${user.password.reveal()}
 
 Ctrl+C で終了します。`);
 };

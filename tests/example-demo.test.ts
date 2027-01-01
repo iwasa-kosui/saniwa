@@ -4,9 +4,10 @@ import { generateSigningKey } from "../examples/typescript-op/host/keys.ts";
 import { parseMembers } from "../examples/typescript-op/host/json.ts";
 import { add, int, none, some } from "../generated/typescript/runtime.ts";
 import { AccountId, ClientId, IdTokenClaims, Nonce, ServerUri } from "../generated/typescript/session.ts";
+import { digestOf } from "../generated/typescript/std.ts";
 import { clientOrigin, createVisitor, logIn, providerOrigin, startDemo } from "./support/example-demo.ts";
-import type { RunningDemo, Visit } from "./support/example-demo.ts";
-import { loginCookieName, pageOf } from "./support/example-op.ts";
+import type { RunningDemo, Visit, Visitor } from "./support/example-demo.ts";
+import { loginCookieName } from "./support/example-op.ts";
 
 const accountUrl = new URL("/account", providerOrigin);
 
@@ -25,6 +26,9 @@ const rewritten = (path: string, name: string, value: string) => (url: URL): URL
   changed.searchParams.set(name, value);
   return changed;
 };
+
+const attemptCookies = (visitor: Visitor): readonly string[] =>
+  [...visitor.cookiesAt(clientOrigin).keys()].filter((name) => name.startsWith("__Host-saniwa-client-attempt"));
 
 const expectRejected = async (demo: RunningDemo, visit: Visit, notice: string): Promise<void> => {
   expect([visit.page.status, visit.page.title, visit.page.notice]).toEqual([400, "ログインエラー", notice]);
@@ -101,12 +105,58 @@ describe("クライアントアプリのログイン", () => {
 });
 
 describe("クライアントアプリの検証", () => {
-  it("state が一致しない認可レスポンスを拒否し、進行中のログインは継続できる", async () => {
+  it("2つのタブで始めたログインを、交互に進めて両方とも完了する", async () => {
+    const demo = await startDemo();
+    const visitor = createVisitor(demo);
+    const first = await visitor.submit(await visitor.open(), "login", { prompt: "login" });
+    const second = await visitor.submit(await visitor.open(), "login", { prompt: "login" });
+    expect(attemptCookies(visitor)).toHaveLength(2);
+
+    const consent = await visitor.submit(first, "login", demo.credentials);
+    expect((await visitor.submit(consent, "consent")).page.title).toBe("ログイン結果");
+    expect(attemptCookies(visitor)).toHaveLength(1);
+    expect((await visitor.submit(second, "login", demo.credentials)).page.title).toBe("ログイン結果");
+    expect(attemptCookies(visitor)).toEqual([]);
+    expect(demo.errors).toEqual([]);
+  });
+
+  it("片方のタブのログインが失敗しても、もう片方のタブのログインは完了する", async () => {
+    const demo = await startDemo();
+    const visitor = createVisitor(demo);
+    const first = await visitor.submit(await visitor.open(), "login");
+    const second = await visitor.submit(await visitor.open(), "login");
+    await expectRejected(demo, await visitor.submit(first, "cancel"), "OpenID Provider がエラーを返しました。");
+    const consent = await visitor.submit(second, "login", demo.credentials);
+    expect((await visitor.submit(consent, "consent")).page.title).toBe("ログイン結果");
+  });
+
+  it("手続きの Cookie は、state を含まない名前と、手続きの有効期間と同じ Max-Age を持つ", async () => {
+    const demo = await startDemo();
+    const response = await demo.client(new Request(new URL("/login", clientOrigin), { method: "POST", headers: { origin: clientOrigin } }));
+    const state = new URL(response.headers.get("location") ?? "").searchParams.get("state") ?? "";
+    const [cookie = "", ...others] = response.headers.getSetCookie();
+    expect(others).toEqual([]);
+    expect(cookie).toMatch(/^__Host-saniwa-client-attempt-[\w-]{43}=[\w-]{43}; Path=\/; Secure; HttpOnly; SameSite=Lax; Max-Age=600$/u);
+    expect(cookie).not.toContain(state);
+  });
+
+  it("別の手続きの Cookie の値を state に対応する名前で送っても、state の不一致として拒否する", async () => {
+    const demo = await startDemo();
+    const visitor = createVisitor(demo);
+    await visitor.submit(await visitor.open(), "login");
+    const cookies = visitor.cookiesAt(clientOrigin);
+    const [secret = ""] = cookies.values();
+    cookies.set(`__Host-saniwa-client-attempt-${digestOf("other")}`, secret);
+    const forged = new URL(`/callback?code=${"a".repeat(43)}&state=other&iss=${encodeURIComponent(providerOrigin)}`, clientOrigin);
+    await expectRejected(demo, await visitor.visit(forged), "認可レスポンスの state が一致しません。");
+  });
+
+  it("知らない state の認可レスポンスを拒否し、進行中のログインは継続できる", async () => {
     const demo = await startDemo();
     const visitor = createVisitor(demo);
     const login = await visitor.submit(await visitor.open(), "login");
     const forged = new URL(`/callback?code=${"a".repeat(43)}&state=other&iss=${encodeURIComponent(providerOrigin)}`, clientOrigin);
-    await expectRejected(demo, await visitor.visit(forged), "認可レスポンスの state が一致しません。");
+    await expectRejected(demo, await visitor.visit(forged), "ログインの手続きが見つかりません。");
 
     const consent = await visitor.submit(login, "login", demo.credentials);
     expect((await visitor.submit(consent, "consent")).page.title).toBe("ログイン結果");
@@ -247,10 +297,24 @@ describe("アカウントの画面", () => {
     expect((await visitor.visit(accountUrl)).page.body).toContain("<dd>demo</dd>");
   });
 
-  it("アカウントの指定が無い送信を、ログアウトの完了と表示しない", async () => {
+  it("ログアウトを二重に送信しても、適用できなかったとは通知しない", async () => {
     const demo = await startDemo();
-    const response = await demo.provider(new Request(accountUrl, { method: "POST", headers: { origin: providerOrigin } }));
-    const page = await pageOf(await demo.provider(new Request(new URL(response.headers.get("location") ?? "", accountUrl))));
-    expect(page.notice).toBe("ログアウトを適用できませんでした。ログイン中のアカウントを確認してください。");
+    const visitor = createVisitor(demo);
+    await logIn(demo, visitor);
+    const accounts = await visitor.visit(accountUrl);
+    await visitor.submit(accounts, "account");
+    const { page } = await visitor.submit(accounts, "account");
+    expect([page.status, page.notice]).toEqual([200, undefined]);
+    expect(page.body).toContain("ログイン中のアカウントはありません。");
+  });
+
+  it.each(["", "account=", "account=other", "account=a&account=b"])("対象のアカウントがログイン中でない送信では通知しない: %s", async (body) => {
+    const demo = await startDemo();
+    const visitor = createVisitor(demo);
+    await logIn(demo, visitor);
+    const headers = { "content-type": "application/x-www-form-urlencoded", origin: providerOrigin };
+    const { page } = await visitor.visit(accountUrl, { method: "POST", headers, body });
+    expect([page.status, page.notice]).toEqual([200, undefined]);
+    expect(page.body).toContain("<dd>demo</dd>");
   });
 });

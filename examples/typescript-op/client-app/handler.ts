@@ -18,7 +18,7 @@ import { lookup, mapOption, orElse } from "../option.ts";
 import { createMemoryStore } from "../store/memory.ts";
 import { createProviderConnection } from "./provider.ts";
 import type { ClientSettings, LoginFailure, Send } from "./provider.ts";
-import { ClientAppState, LoginAttempt } from "./state.ts";
+import { attemptLifetime, ClientAppState, LoginAttempt } from "./state.ts";
 import type { Callback, CallbackResult, Login } from "./state.ts";
 import { AttemptId, AttemptSecret, createClientIssuance, LoginId, LoginSecret } from "./values.ts";
 import { createClientViews } from "./views.ts";
@@ -31,7 +31,7 @@ export type ClientAppDependencies = {
   readonly reportError: (error: unknown) => void;
 };
 
-const attemptCookie = "__Host-saniwa-client-attempt";
+const attemptCookie = (state: ClientState): string => `__Host-saniwa-client-attempt-${digestOf(state)}`;
 const loginCookie = "__Host-saniwa-client-login";
 const cookie = (name: string, secret: AttemptSecret | LoginSecret): string => `${name}=${secret.reveal()}; ${attributes}`;
 const removed = (name: string): string => `${name}=; ${attributes}; Max-Age=0`;
@@ -99,25 +99,28 @@ export const createClientApp = ({ settings, send, clock, random, reportError }: 
       ...(maxAge.value.kind === "Some" ? { max_age: String(maxAge.value.value) } : {}),
     };
     for (const [name, value] of Object.entries(query)) destination.searchParams.set(name, value);
-    return undecided.seeOther(destination.href, [cookie(attemptCookie, secret)]);
+    return undecided.seeOther(destination.href, [`${cookie(attemptCookie(attempt.state), secret)}; Max-Age=${attemptLifetime}`]);
   };
 
   const receive = async ({ headers, query }: Incoming): Promise<Response> => {
-    const secret = readCookie(headers, attemptCookie, AttemptSecret);
-    if (secret.kind === "None") return undecided.loginRejected(views.callbackFailed({ kind: "AttemptNotFound" }), []);
-    const accepted = store.transact((state) => ClientAppState.receive(state, AttemptId.of(secret.value), callbackOf(query), issuer));
+    const received = callbackOf(query);
+    const name = mapOption(received.state, attemptCookie);
+    const secret = name.kind === "Some" ? readCookie(headers, name.value, AttemptSecret) : none<AttemptSecret>();
+    if (name.kind === "None" || secret.kind === "None") return undecided.loginRejected(views.callbackFailed({ kind: "AttemptNotFound" }), []);
+    const accepted = store.transact((state) => ClientAppState.receive(state, AttemptId.of(secret.value), received, issuer));
     if (accepted.kind === "Err") {
-      return undecided.loginRejected(views.callbackFailed(accepted.value), accepted.value.kind === "StateMismatch" ? [] : [removed(attemptCookie)]);
+      const pending = accepted.value.kind === "AttemptNotFound" || accepted.value.kind === "StateMismatch";
+      return undecided.loginRejected(views.callbackFailed(accepted.value), pending ? [] : [removed(name.value)]);
     }
     const login = await provider.logIn(accepted.value, clock);
-    if (login.kind === "Err") return failed(login.value, [removed(attemptCookie)]);
+    if (login.kind === "Err") return failed(login.value, [removed(name.value)]);
     const loginSecret = issue.loginSecret();
     const previous = loginIdOf(headers);
     store.transact((state) => {
       const current = previous.kind === "Some" ? ClientAppState.logOut(state, previous.value) : state;
       return { state: ClientAppState.logIn(current, LoginId.of(loginSecret), login.value), value: undefined };
     });
-    return undecided.seeOther("/", [cookie(loginCookie, loginSecret), removed(attemptCookie)]);
+    return undecided.seeOther("/", [cookie(loginCookie, loginSecret), removed(name.value)]);
   };
 
   const end = async ({ headers }: Incoming): Promise<Response> => {

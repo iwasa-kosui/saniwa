@@ -2,11 +2,12 @@ import { EventEmitter, once } from "node:events";
 import { mkdtemp, rm, stat } from "node:fs/promises";
 import { request as httpsRequest } from "node:https";
 import type { IncomingMessage } from "node:http";
-import { connect } from "node:tls";
-import { tmpdir } from "node:os";
+import { connect as connectTcp, createServer, Server } from "node:net";
+import { networkInterfaces, tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { createDemo } from "../examples/typescript-op/demo.ts";
+import { setTimeout } from "node:timers/promises";
+import { connect } from "node:tls";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { systemClock } from "../examples/typescript-op/host/clock.ts";
 import { systemRandom } from "../examples/typescript-op/host/random.ts";
 import type { Handler } from "../examples/typescript-op/http/dispatch.ts";
@@ -14,9 +15,11 @@ import { createCertificate } from "../examples/typescript-op/server/certificate.
 import type { Certificate } from "../examples/typescript-op/server/certificate.ts";
 import { createHttpsSend } from "../examples/typescript-op/server/https-send.ts";
 import { listen } from "../examples/typescript-op/server/listen.ts";
-import type { Listening } from "../examples/typescript-op/server/listen.ts";
 import { describeError } from "../examples/typescript-op/server/report.ts";
-import { clientOrigin, providerOrigin, readPorts } from "../examples/typescript-op/server/settings.ts";
+import { clientAddresses, clientOrigin, Port, providerOrigin, readPorts } from "../examples/typescript-op/server/settings.ts";
+import type { Ports } from "../examples/typescript-op/server/settings.ts";
+import { startServers } from "../examples/typescript-op/server/start.ts";
+import type { Running } from "../examples/typescript-op/server/start.ts";
 import { createVisitor, logIn } from "./support/example-demo.ts";
 import { callback, createProvider, credentials, issuer } from "./support/example-op.ts";
 
@@ -34,12 +37,19 @@ afterAll(() => rm(directory, { recursive: true, force: true }));
 
 const serving = async <T>(handler: Handler, use: (port: number, errors: readonly unknown[]) => Promise<T>, origin?: string): Promise<T> => {
   const errors: unknown[] = [];
-  const listening = await listen(certificate, 0);
+  const listening = await listen({
+    certificate,
+    addresses: clientAddresses,
+    port: 0,
+    originOf: (port) => origin ?? providerOrigin(port),
+    handler,
+    reportError: (error) => errors.push(error),
+  });
+  if (listening.kind === "Err") throw new Error(listening.value.kind);
   try {
-    listening.serve(origin ?? providerOrigin(listening.port), handler, (error) => errors.push(error));
-    return await use(listening.port, errors);
+    return await use(listening.value.port, errors);
   } finally {
-    await listening.close();
+    await listening.value.close();
   }
 };
 
@@ -55,6 +65,50 @@ const exchangeRaw = (port: number, method: string, path: string, headers: readon
       incoming.on("error", reject);
     }).on("error", reject).end(body);
   });
+
+const canConnect = (host: string, port: number): Promise<boolean> =>
+  new Promise((resolve) => {
+    const socket = connectTcp({ host, port });
+    socket.once("connect", () => {
+      socket.destroy();
+      resolve(true);
+    });
+    socket.once("error", () => resolve(false));
+  });
+
+const firstAnswer = async (port: number, path: string): Promise<number | undefined> => {
+  while (!(await canConnect("127.0.0.1", port))) await setTimeout(1);
+  return Promise.race([exchangeRaw(port, "GET", path, []).then(({ status }) => status), setTimeout(5_000, undefined)]);
+};
+
+const freePort = async (): Promise<Port> => {
+  const server = createServer().listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const address = server.address();
+  const port = Port.parse(typeof address === "object" && address !== null ? String(address.port) : undefined);
+  server.close();
+  await once(server, "close");
+  if (port.kind === "Err") throw new Error(port.value);
+  return port.value;
+};
+
+const freePorts = async (): Promise<Ports> => ({ provider: await freePort(), client: await freePort() });
+
+const attempt = (ports: Ports, reportError: (error: unknown) => void = () => undefined) =>
+  startServers({ ports, certificate, clock: systemClock, random: systemRandom, reportError });
+
+const starting = async (ports: Ports, use: (running: Running, errors: readonly unknown[], ports: Ports) => Promise<void>): Promise<void> => {
+  const errors: unknown[] = [];
+  const started = await attempt(ports, (error) => errors.push(error));
+  if (started.kind === "Err") throw new Error(started.value.map(({ kind }) => kind).join());
+  try {
+    await use(started.value, errors, ports);
+  } finally {
+    await started.value.close();
+  }
+};
+
+const hasIpv6Loopback = Object.values(networkInterfaces()).some((addresses) => addresses?.some(({ address }) => address === "::1"));
 
 const form = ["Content-Type", "application/x-www-form-urlencoded"];
 
@@ -201,25 +255,57 @@ describe("エラーの通知", () => {
 });
 
 describe("TLS での待ち受け", () => {
-  const closeAll = (servers: readonly Listening[]) => Promise.all(servers.map(({ close }) => close()));
-
   it("空きポートで OpenID Provider とクライアントを起動し、証明書を検証する通信でログインを完了する", async () => {
-    const errors: unknown[] = [];
-    const reportError = (error: unknown) => errors.push(error);
-    const [provider, client] = [await listen(certificate, 0), await listen(certificate, 0)];
-    try {
-      const [issuerUri, application] = [providerOrigin(provider.port), clientOrigin(client.port)];
+    await starting(await freePorts(), async ({ issuer: provider, application, user }, errors) => {
       const send = createHttpsSend(certificate.cert);
-      const demo = await createDemo({ issuer: issuerUri, clientOrigin: application, clock: systemClock, random: systemRandom, reportError, connect: () => send });
-      provider.serve(issuerUri, demo.provider, reportError);
-      client.serve(application, demo.client, reportError);
-
-      const running = { provider: send, client: send, credentials: { username: demo.user.username, password: demo.user.password.reveal() } };
-      const result = await logIn(running, createVisitor(running, { provider: issuerUri, client: application }));
+      const running = { provider: send, client: send, credentials: { username: user.username, password: user.password.reveal() } };
+      const result = await logIn(running, createVisitor(running, { provider, client: application }));
       expect([result.url.href, result.page.title]).toEqual([`${application}/`, "ログイン結果"]);
       expect(errors).toEqual([]);
+    });
+  });
+
+  it("起動の途中でも、接続を受け付けたリクエストには応答する", async () => {
+    const ports = await freePorts();
+    const answers = Promise.all([firstAnswer(ports.provider, "/jwks"), firstAnswer(ports.client, "/")]);
+    await starting(ports, async () => expect(await answers).toEqual([200, 200]));
+  });
+
+  it.skipIf(!hasIpv6Loopback)("OpenID Provider は 127.0.0.1 と ::1 で、クライアントは 127.0.0.1 だけで待ち受ける", async () => {
+    await starting(await freePorts(), async (_running, _errors, ports) => {
+      const reachable = await Promise.all([ports.provider, ports.client].flatMap((port) => ["127.0.0.1", "::1"].map((host) => canConnect(host, port))));
+      expect(reachable).toEqual([true, true, true, false]);
+    });
+  });
+
+  const addresses = hasIpv6Loopback ? (["127.0.0.1", "::1"] as const) : (["127.0.0.1"] as const);
+  it.each(addresses)("%s のポートが使用中なら、起動を失敗にして、ほかの待ち受けも終了する", async (address) => {
+    const ports = await freePorts();
+    const occupying = createServer().listen(ports.provider, address);
+    await once(occupying, "listening");
+    try {
+      expect(await attempt(ports)).toEqual({ kind: "Err", value: [{ kind: "AddressInUse", address, port: ports.provider }] });
+      const others = [["127.0.0.1", ports.client], ...(address === "::1" ? [["127.0.0.1", ports.provider] as const] : [])] as const;
+      for (const [host, port] of others) expect(await canConnect(host, port)).toBe(false);
     } finally {
-      await closeAll([provider, client]);
+      occupying.close();
+      await once(occupying, "close");
+    }
+  });
+
+  it.each(["EADDRNOTAVAIL", "EAFNOSUPPORT"])("IPv6 のループバックが無ければ、127.0.0.1 だけで待ち受ける: %s", async (code) => {
+    const original = Server.prototype.listen;
+    const spy = vi.spyOn(Server.prototype, "listen").mockImplementation(function (this: Server, ...args: unknown[]): Server {
+      if (args[1] !== "::1") return Reflect.apply(original, this, args);
+      process.nextTick(() => this.emit("error", Object.assign(new Error("listen"), { code })));
+      return this;
+    });
+    try {
+      await starting(await freePorts(), async (_running, _errors, ports) => {
+        expect(await Promise.all(["127.0.0.1", "::1"].map((host) => canConnect(host, ports.provider)))).toEqual([true, false]);
+      });
+    } finally {
+      spy.mockRestore();
     }
   });
 

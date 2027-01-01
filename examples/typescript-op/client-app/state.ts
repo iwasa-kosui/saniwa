@@ -8,7 +8,7 @@ import { lookup } from "../option.ts";
 import type { Step } from "../store/memory.ts";
 import type { AttemptId, LoginId } from "./values.ts";
 
-const attemptLifetime = int(600);
+export const attemptLifetime = int(600);
 
 const attempt: unique symbol = Symbol("LoginAttempt");
 export type LoginAttempt = {

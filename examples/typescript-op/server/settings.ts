@@ -15,9 +15,11 @@ export const Port = {
 export type Ports = { readonly provider: Port; readonly client: Port };
 export type SettingsFailure = "UnknownArgument" | "InvalidPort" | "SamePort";
 
-export const loopbackAddress = "127.0.0.1";
+export type LoopbackAddress = "127.0.0.1" | "::1";
+export const providerAddresses: readonly LoopbackAddress[] = ["127.0.0.1", "::1"];
+export const clientAddresses: readonly LoopbackAddress[] = ["127.0.0.1"];
 export const providerOrigin = (port: number): ServerUri => ServerUri.from(new URL(`https://localhost:${port}`).origin);
-export const clientOrigin = (port: number): ServerUri => ServerUri.from(new URL(`https://${loopbackAddress}:${port}`).origin);
+export const clientOrigin = (port: number): ServerUri => ServerUri.from(new URL(`https://127.0.0.1:${port}`).origin);
 
 const readArguments = (args: readonly string[]) => {
   try {

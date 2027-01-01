@@ -26,13 +26,16 @@ const unfinished = "logout-unfinished";
 export const createAccount = ({ rules, operations, views, issue, origin, path }: Dependencies) => {
   const browserOf = (headers: Headers): BrowserId => rules.browserIdOf(orElse(readLoginCookie(headers), issue.browserSecret));
   return {
-    show: async ({ headers, query }: Incoming): Promise<Response> =>
-      htmlResponse(successStatus, views.accounts(path, operations.loggedIn(browserOf(headers)), query.has(unfinished)), []),
+    show: async ({ headers, query }: Incoming): Promise<Response> => {
+      const accounts = operations.loggedIn(browserOf(headers));
+      const target = read(query, unfinished, AccountId).value;
+      return htmlResponse(successStatus, views.accounts(path, accounts, target.kind === "Some" && accounts.has(target.value)), []);
+    },
     logout: async ({ headers, form }: Incoming): Promise<Response> => {
       if (!sentFrom(headers, origin)) return undecided.untrustedOrigin();
       const account = read(orElse(form, () => noParameters), "account", AccountId).value;
-      const applied = account.kind === "Some" && operations.logout(browserOf(headers), account.value) === "Applied";
-      return undecided.seeOther(applied ? path : `${path}?${unfinished}=1`);
+      if (account.kind === "None" || operations.logout(browserOf(headers), account.value) === "Applied") return undecided.seeOther(path);
+      return undecided.seeOther(`${path}?${new URLSearchParams({ [unfinished]: account.value }).toString()}`);
     },
   };
 };
