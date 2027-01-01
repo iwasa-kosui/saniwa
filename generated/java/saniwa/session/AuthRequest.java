@@ -9,6 +9,7 @@ import saniwa.runtime.ValueSet;
 public record AuthRequest(
   RequestBindingId binding,
   ClientId client,
+  RegistrationSource source,
   RedirectUri redirectUri,
   ValueSet<ScopeToken> scopes,
   ValueSet<Prompt> prompts,
@@ -23,6 +24,7 @@ public record AuthRequest(
   public AuthRequest {
     Objects.requireNonNull(binding, "binding");
     Objects.requireNonNull(client, "client");
+    Objects.requireNonNull(source, "source");
     Objects.requireNonNull(redirectUri, "redirectUri");
     Objects.requireNonNull(scopes, "scopes");
     Objects.requireNonNull(prompts, "prompts");
@@ -39,6 +41,7 @@ public record AuthRequest(
     return new AuthRequest(
       binding,
       client,
+      source,
       redirectUri,
       scopes,
       prompts,
@@ -56,6 +59,25 @@ public record AuthRequest(
     return new AuthRequest(
       binding,
       client,
+      source,
+      redirectUri,
+      scopes,
+      prompts,
+      maxAge,
+      idTokenHint,
+      codeChallenge,
+      nonce,
+      clientState,
+      expiresAt,
+      state
+    );
+  }
+
+  public AuthRequest withSource(RegistrationSource source) {
+    return new AuthRequest(
+      binding,
+      client,
+      source,
       redirectUri,
       scopes,
       prompts,
@@ -73,6 +95,7 @@ public record AuthRequest(
     return new AuthRequest(
       binding,
       client,
+      source,
       redirectUri,
       scopes,
       prompts,
@@ -90,6 +113,7 @@ public record AuthRequest(
     return new AuthRequest(
       binding,
       client,
+      source,
       redirectUri,
       scopes,
       prompts,
@@ -107,6 +131,7 @@ public record AuthRequest(
     return new AuthRequest(
       binding,
       client,
+      source,
       redirectUri,
       scopes,
       prompts,
@@ -124,6 +149,7 @@ public record AuthRequest(
     return new AuthRequest(
       binding,
       client,
+      source,
       redirectUri,
       scopes,
       prompts,
@@ -141,6 +167,7 @@ public record AuthRequest(
     return new AuthRequest(
       binding,
       client,
+      source,
       redirectUri,
       scopes,
       prompts,
@@ -158,6 +185,7 @@ public record AuthRequest(
     return new AuthRequest(
       binding,
       client,
+      source,
       redirectUri,
       scopes,
       prompts,
@@ -175,6 +203,7 @@ public record AuthRequest(
     return new AuthRequest(
       binding,
       client,
+      source,
       redirectUri,
       scopes,
       prompts,
@@ -192,6 +221,7 @@ public record AuthRequest(
     return new AuthRequest(
       binding,
       client,
+      source,
       redirectUri,
       scopes,
       prompts,
@@ -209,6 +239,7 @@ public record AuthRequest(
     return new AuthRequest(
       binding,
       client,
+      source,
       redirectUri,
       scopes,
       prompts,
@@ -226,6 +257,7 @@ public record AuthRequest(
     return new AuthRequest(
       binding,
       client,
+      source,
       redirectUri,
       scopes,
       prompts,

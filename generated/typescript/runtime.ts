@@ -56,6 +56,14 @@ export const idType = <T>(type: string): Parser<T> =>
     return /\p{Surrogate}/u.test(v) ? "対になっていないサロゲートがあります" : undefined;
   });
 
+const lengthViolation = (text: string, limits: { readonly minLength?: number; readonly maxLength?: number }): string | undefined => {
+  let length = 0;
+  for (const _ of text) length += 1;
+  if (limits.minLength !== undefined && length < limits.minLength) return `長さが下限 ${limits.minLength} 未満です`;
+  if (limits.maxLength !== undefined && length > limits.maxLength) return `長さが上限 ${limits.maxLength} を超えています`;
+  return undefined;
+};
+
 export const stringType = <T>(
   type: string,
   limits: { readonly charset: keyof typeof charsets; readonly minLength?: number; readonly maxLength?: number },
@@ -63,9 +71,7 @@ export const stringType = <T>(
   parserOf(type, (v) => {
     if (typeof v !== "string") return "文字列ではありません";
     if (!charsets[limits.charset].test(v)) return `文字集合 ${limits.charset} に含まれない文字があります`;
-    if (limits.minLength !== undefined && v.length < limits.minLength) return `長さが下限 ${limits.minLength} 未満です`;
-    if (limits.maxLength !== undefined && v.length > limits.maxLength) return `長さが上限 ${limits.maxLength} を超えています`;
-    return undefined;
+    return lengthViolation(v, limits);
   });
 
 /** 秘密の文字列。比較の時間から内容を推測されず、ログや JSON に値を出さない。値が要るときだけ reveal を使う */

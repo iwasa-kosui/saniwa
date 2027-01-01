@@ -430,6 +430,58 @@ export const rfc9700MinimumPrivilege = defineRequirement({
   condition: "アクセストークンを発行するとき",
 });
 
+export const rfc9700RedirectPrecautions = defineRequirement({
+  id: "rfc9700/open-redirector/precautions",
+  title: "攻撃者の宛先へのリダイレクトの脅威に予防策を取る",
+  document: rfc9700,
+  section: "4.11.2",
+  url: "https://www.rfc-editor.org/rfc/rfc9700.html#section-4.11.2",
+  keyword: "MUST",
+  quote: "The authorization server MUST take precautions to prevent these threats.",
+  quoteVerified: true,
+  subject: "OP",
+  condition: "攻撃者が、自分の redirect_uri を登録したクライアントで認可リクエストを送るとき",
+});
+
+export const rfc9700AuthenticateBeforeRedirect = defineRequirement({
+  id: "rfc9700/open-redirector/authenticate-first",
+  title: "リダイレクトの前に利用者を認証し、silent authentication を除いて必要なら認証情報の入力を求める",
+  document: rfc9700,
+  section: "4.11.2",
+  url: "https://www.rfc-editor.org/rfc/rfc9700.html#section-4.11.2",
+  keyword: "MUST",
+  quote: "The authorization server MUST always authenticate the user first and, with the exception of the silent authentication use case, prompt the user for credentials when needed, before redirecting the user.",
+  quoteVerified: true,
+  subject: "OP",
+  condition: "利用者をリダイレクトするとき",
+});
+
+export const rfc9700RedirectTrustedOnly = defineRequirement({
+  id: "rfc9700/open-redirector/trusted-only",
+  title: "信頼する redirect_uri にだけ自動でリダイレクトする",
+  document: rfc9700,
+  section: "4.11.2",
+  url: "https://www.rfc-editor.org/rfc/rfc9700.html#section-4.11.2",
+  keyword: "SHOULD",
+  quote: "The authorization server SHOULD only automatically redirect the user agent if it trusts the redirection URI.",
+  quoteVerified: true,
+  subject: "OP",
+  condition: "利用者の操作なしにリダイレクトするとき",
+});
+
+export const rfc9700InformUntrusted = defineRequirement({
+  id: "rfc9700/open-redirector/inform-user",
+  title: "信頼しない redirect_uri であることを利用者に知らせ、判断を任せてよい",
+  document: rfc9700,
+  section: "4.11.2",
+  url: "https://www.rfc-editor.org/rfc/rfc9700.html#section-4.11.2",
+  keyword: "MAY",
+  quote: "If the URI is not trusted, the authorization server MAY inform the user and rely on the user to make the correct decision.",
+  quoteVerified: true,
+  subject: "OP",
+  condition: "redirect_uri を信頼しないとき",
+});
+
 export const rfc9700AttackerTypes = defineRequirement({
   id: "rfc9700/attacker/all-types",
   title: "起こりうるすべての種類の攻撃者を考慮する",
@@ -556,6 +608,10 @@ export const tokenRequirements = [
   rfcCredentialProbability,
   rfc9700NoPlaintext,
   rfc9700MinimumPrivilege,
+  rfc9700RedirectPrecautions,
+  rfc9700AuthenticateBeforeRedirect,
+  rfc9700RedirectTrustedOnly,
+  rfc9700InformUntrusted,
   rfc9700AttackerTypes,
   rfc9700WebAttacker,
   rfc9700ResponseLeak,

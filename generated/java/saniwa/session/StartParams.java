@@ -18,7 +18,8 @@ public record StartParams(
   ResponseTypeParam responseType,
   ScopeParam scope,
   RequestObjectUse requestObject,
-  boolean malformed
+  boolean malformed,
+  Option<DocumentResponse> document
 ) {
   public StartParams {
     Objects.requireNonNull(browser, "browser");
@@ -34,6 +35,7 @@ public record StartParams(
     Objects.requireNonNull(responseType, "responseType");
     Objects.requireNonNull(scope, "scope");
     Objects.requireNonNull(requestObject, "requestObject");
+    Objects.requireNonNull(document, "document");
   }
 
   public StartParams withBrowser(BrowserId browser) {
@@ -51,7 +53,8 @@ public record StartParams(
       responseType,
       scope,
       requestObject,
-      malformed
+      malformed,
+      document
     );
   }
 
@@ -70,7 +73,8 @@ public record StartParams(
       responseType,
       scope,
       requestObject,
-      malformed
+      malformed,
+      document
     );
   }
 
@@ -89,7 +93,8 @@ public record StartParams(
       responseType,
       scope,
       requestObject,
-      malformed
+      malformed,
+      document
     );
   }
 
@@ -108,7 +113,8 @@ public record StartParams(
       responseType,
       scope,
       requestObject,
-      malformed
+      malformed,
+      document
     );
   }
 
@@ -127,7 +133,8 @@ public record StartParams(
       responseType,
       scope,
       requestObject,
-      malformed
+      malformed,
+      document
     );
   }
 
@@ -146,7 +153,8 @@ public record StartParams(
       responseType,
       scope,
       requestObject,
-      malformed
+      malformed,
+      document
     );
   }
 
@@ -165,7 +173,8 @@ public record StartParams(
       responseType,
       scope,
       requestObject,
-      malformed
+      malformed,
+      document
     );
   }
 
@@ -184,7 +193,8 @@ public record StartParams(
       responseType,
       scope,
       requestObject,
-      malformed
+      malformed,
+      document
     );
   }
 
@@ -203,7 +213,8 @@ public record StartParams(
       responseType,
       scope,
       requestObject,
-      malformed
+      malformed,
+      document
     );
   }
 
@@ -222,7 +233,8 @@ public record StartParams(
       responseType,
       scope,
       requestObject,
-      malformed
+      malformed,
+      document
     );
   }
 
@@ -241,7 +253,8 @@ public record StartParams(
       responseType,
       scope,
       requestObject,
-      malformed
+      malformed,
+      document
     );
   }
 
@@ -260,7 +273,8 @@ public record StartParams(
       responseType,
       scope,
       requestObject,
-      malformed
+      malformed,
+      document
     );
   }
 
@@ -279,7 +293,8 @@ public record StartParams(
       responseType,
       scope,
       requestObject,
-      malformed
+      malformed,
+      document
     );
   }
 
@@ -298,7 +313,28 @@ public record StartParams(
       responseType,
       scope,
       requestObject,
-      malformed
+      malformed,
+      document
+    );
+  }
+
+  public StartParams withDocument(Option<DocumentResponse> document) {
+    return new StartParams(
+      browser,
+      client,
+      redirectUri,
+      prompt,
+      maxAge,
+      idTokenHint,
+      codeChallenge,
+      challengeMethod,
+      nonce,
+      clientState,
+      responseType,
+      scope,
+      requestObject,
+      malformed,
+      document
     );
   }
 }

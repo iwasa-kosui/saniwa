@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
+import * as session from "../generated/typescript/session.ts";
 import { sessionModule } from "../models/session/index.ts";
-import { check } from "../src/check/check.ts";
+import { check, describeConstraintViolation } from "../src/check/check.ts";
 import type { CheckErrorKind } from "../src/check/check.ts";
 import { Ty } from "../src/ir/ir.ts";
 import type { ActionDef, ActionStep, Expr, FnDef, Module, TypeDecl } from "../src/ir/ir.ts";
@@ -472,5 +473,36 @@ describe("列の連結と絞り込み", () => {
 
   it("listFilter の変数が外側の束縛と重なれば検出する", () => {
     expect(errorsOf(words, words, filtered(truth, "given")).map(([kind]) => kind)).toEqual(["duplicateName"]);
+  });
+});
+
+describe("文字列型の長さの境界", () => {
+  type StringDecl = Extract<TypeDecl, { readonly kind: "string" }>;
+  const strings = sessionModule.types.flatMap((d) => (d.kind === "string" ? [d] : []));
+  const parsers: Readonly<Record<string, unknown>> = session;
+  const lengthsOf = (d: StringDecl): readonly number[] => [...new Set([
+    ...(d.minLength === undefined || d.minLength === 0 ? [] : [d.minLength - 1]),
+    d.minLength ?? 0,
+    ...(d.maxLength === undefined ? [] : [d.maxLength, d.maxLength + 1]),
+  ])];
+  const withinLimits = (d: StringDecl, length: number): boolean =>
+    (d.minLength === undefined || length >= d.minLength) && (d.maxLength === undefined || length <= d.maxLength);
+  const parserOf = (name: string): ((value: string) => boolean) => {
+    const parser = parsers[name];
+    if (typeof parser !== "object" || parser === null || !("parse" in parser) || typeof parser.parse !== "function") throw new Error(`${name} に parse がありません`);
+    const { parse } = parser;
+    return (value) => parse(value).kind === "Ok";
+  };
+
+  it("コードポイント数で数えても、UTF-16 の長さやバイト数と同じ値を受け入れる", () => {
+    expect(strings.length).toBeGreaterThan(0);
+    for (const d of strings) {
+      const parse = parserOf(d.name);
+      const judged = (accepts: (value: string) => boolean) => lengthsOf(d).map((length) => ({ type: d.name, length, accepted: accepts("a".repeat(length)) }));
+      const utf16 = judged((value) => withinLimits(d, value.length));
+      expect(judged((value) => withinLimits(d, Buffer.byteLength(value, "utf8")))).toEqual(utf16);
+      expect(judged((value) => describeConstraintViolation(d, value) === undefined)).toEqual(utf16);
+      expect(judged(parse)).toEqual(utf16);
+    }
   });
 });
