@@ -1,5 +1,5 @@
-import { equals, none, some } from "../../../generated/typescript/runtime.ts";
-import type { Fields, Option, ValueMap, ValueSet } from "../../../generated/typescript/runtime.ts";
+import { equals, int, none, ok, some } from "../../../generated/typescript/runtime.ts";
+import type { Fields, Option, Result, ValueMap, ValueSet } from "../../../generated/typescript/runtime.ts";
 import {
   CancelActionInput, CompleteActionInput, ConsentActionInput, LoginActionInput, RegisterActionInput, SelectAccountActionInput, StartRequestActionInput,
 } from "../../../generated/typescript/session.ts";
@@ -7,6 +7,8 @@ import type {
   AccountId, AuthorizationCode, AuthorizationResponse, BrowserId, BrowserSecret, ClientId, RequestBindingId, RequestCookie, RequestId, SessionState, SignInResponse,
 } from "../../../generated/typescript/session.ts";
 import type { Rules } from "../config.ts";
+import { RequestCapacity } from "../domain/authorization-limits.ts";
+import type { CapacityReached } from "../domain/authorization-limits.ts";
 import { Account, AccountDirectory } from "../host/accounts.ts";
 import type { PasswordHash, Username } from "../host/accounts.ts";
 import type { Issuance } from "../host/random.ts";
@@ -47,7 +49,7 @@ const attempted = <R>(state: ProviderState, browser: BrowserId, outcome: Outcome
   }
 };
 
-export const createBrowserOperations = (rules: Rules, store: Store<ProviderState>, issue: Issuance) => {
+export const createBrowserOperations = (rules: Rules, store: Store<ProviderState>, issue: Issuance, capacity: RequestCapacity) => {
   const continuationOf = (state: ProviderState, action: BrowserAction): Option<Continuation> => {
     const { request, context } = ProviderState.inquiry(state, action);
     return mapOption(request, ({ client, state: progress }) => {
@@ -94,17 +96,19 @@ export const createBrowserOperations = (rules: Rules, store: Store<ProviderState
   };
 
   return {
-    start: (browser: BrowserId, requestCookies: SentRequestCookies, query: AuthorizationQuery): Started => {
+    start: (browser: BrowserId, requestCookies: SentRequestCookies, query: AuthorizationQuery): Result<Started, CapacityReached> => {
       const rid = issue.requestId();
       const requestSecret = issue.requestSecret();
       const authorizationCode = issue.authorizationCode();
       const action = { rid, actor: browser, presented: some(rules.requestBindingOf(requestSecret)) };
-      return store.transact((state) => {
+      return store.transact((state): Step<ProviderState, Result<Started, CapacityReached>> => {
+        const admitted = RequestCapacity.admit(capacity, int(state.session.requests.size));
+        if (admitted.kind === "Err") return { state, value: admitted };
         const input = StartRequestActionInput.of({ ...query, rid, browser, requestCookies, authorizationCode, requestSecret });
         const started = attempted(state, browser, rules.startRequestAction(state.session, input));
         const { page, requestCookie, removedCookies } = started.value;
         const next = settled({ ...started, value: page }, action, authorizationCode);
-        return { state: next.state, value: { rid, page: next.value, requestCookie, removedCookies } };
+        return { state: next.state, value: ok({ rid, page: next.value, requestCookie, removedCookies }) };
       });
     },
     current: (action: BrowserAction): Operated => ({

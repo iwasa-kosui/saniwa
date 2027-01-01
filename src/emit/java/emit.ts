@@ -422,7 +422,12 @@ export const emitJava = (model: Module, options: JavaOptions): Result<JavaOutput
       case "id":
         return ["notEmpty()", "wellFormed()"];
       case "string":
-        return [`charset(${file.library("Charset")}.${d.charset.toUpperCase()})`, ...limit("minLength", d.minLength), ...limit("maxLength", d.maxLength)];
+        return [
+          `charset(${file.library("Charset")}.${constantName(d.charset)})`,
+          ...limit("minLength", d.minLength),
+          ...limit("maxLength", d.maxLength),
+          ...(d.notBlank === true ? ["notBlank()"] : []),
+        ];
       case "uri":
         return ["absoluteUri()", ...(d.schemes === undefined ? [] : [`schemes(${d.schemes.map(quote).join(", ")})`])];
       case "bytes":

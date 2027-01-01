@@ -9,6 +9,7 @@ import type {
   Ty as TyType,
   TypeDecl,
 } from "../ir/ir.ts";
+import { blankRanges, multilineTextRanges, onlyWithin, textRanges } from "../ir/charsets.ts";
 import { describeExpr } from "../ir/describe.ts";
 import { Ty } from "../ir/ir.ts";
 import { duplicableKeys } from "../ir/map-keys.ts";
@@ -60,12 +61,17 @@ const charsetPatterns: Readonly<Record<Charset, RegExp>> = {
   ascii: /^[\x20-\x7e]*$/u,
   base64url: /^[A-Za-z0-9_-]*$/u,
   unreserved: /^[A-Za-z0-9\-._~]*$/u,
+  text: onlyWithin(textRanges),
+  multilineText: onlyWithin(multilineTextRanges),
 };
+const blankPattern = onlyWithin(blankRanges);
 
 const charsetInclusion: Readonly<Record<Charset, Readonly<Record<Charset, boolean>>>> = {
-  ascii: { ascii: true, base64url: false, unreserved: false },
-  base64url: { ascii: true, base64url: true, unreserved: true },
-  unreserved: { ascii: true, base64url: false, unreserved: true },
+  ascii: { ascii: true, base64url: false, unreserved: false, text: true, multilineText: true },
+  base64url: { ascii: true, base64url: true, unreserved: true, text: true, multilineText: true },
+  unreserved: { ascii: true, base64url: false, unreserved: true, text: true, multilineText: true },
+  text: { ascii: false, base64url: false, unreserved: false, text: true, multilineText: true },
+  multilineText: { ascii: false, base64url: false, unreserved: false, text: false, multilineText: true },
 };
 const isWithinCharset = (inner: Charset | undefined, outer: Charset): boolean => inner !== undefined && charsetInclusion[inner][outer];
 const charsetOf = (decl: TypeDecl | undefined): Charset | undefined => {
@@ -91,6 +97,7 @@ export const describeConstraintViolation = (decl: TypeDecl, value: string): stri
       const length = [...value].length;
       if (decl.minLength !== undefined && length < decl.minLength) return `長さが下限 ${decl.minLength} 未満です`;
       if (decl.maxLength !== undefined && length > decl.maxLength) return `長さが上限 ${decl.maxLength} を超えています`;
+      if (decl.notBlank === true && blankPattern.test(value)) return "空か、空白だけの文字列です";
       return undefined;
     }
     case "uri": {
@@ -189,6 +196,8 @@ export const check = (m: Module, options: CheckOptions = { coverage: true }): Re
         if (t.minLength !== undefined && t.maxLength !== undefined && t.minLength > t.maxLength) {
           fail("invalidConstraint", loc, "長さの下限が上限を超えています");
         }
+        if (t.notBlank === true && t.maxLength === 0) fail("invalidConstraint", loc, "空白だけの値を拒否する型の長さの上限が 0 です");
+        if (t.secret === true && !isWithinCharset(t.charset, "ascii")) fail("invalidConstraint", loc, `秘密の型には文字集合 ${t.charset} を指定できません`);
         break;
       }
       case "duration": {
@@ -552,6 +561,7 @@ export const check = (m: Module, options: CheckOptions = { coverage: true }): Re
         if (into?.kind !== "string") fail("typeMismatch", location, `split の要素型 ${e.into} が文字列型ではありません`);
         else {
           if (into.secret === true) fail("typeMismatch", location, `split の要素型 ${into.name} が秘密です`);
+          if (into.notBlank === true) fail("typeMismatch", location, `split の要素型 ${into.name} は空白だけの値を拒否します`);
           if (from !== undefined && sourceCharset !== undefined && !isWithinCharset(sourceCharset, into.charset)) {
             fail("typeMismatch", location, `split の対象の型 ${from.name} の文字集合 ${sourceCharset} が、要素型 ${into.name} の文字集合 ${into.charset} に含まれません`);
           }
@@ -579,6 +589,7 @@ export const check = (m: Module, options: CheckOptions = { coverage: true }): Re
           }
           if (into.maxLength !== undefined) fail("typeMismatch", location, `join の結果の型 ${e.into} に長さの上限があります`);
           if (into.minLength !== undefined && into.minLength > 0) fail("typeMismatch", location, `join の結果の型 ${e.into} の長さの下限が 0 ではありません`);
+          if (into.notBlank === true) fail("typeMismatch", location, `join の結果の型 ${e.into} は空白だけの値を拒否します`);
           const violation = e.separator.length === 0 ? undefined : describeWrittenViolation(into, e.separator);
           if (violation !== undefined) fail("invalidLiteral", location, `join の区切りが型 ${e.into} の制約に反します: ${violation}`);
         }

@@ -61,7 +61,7 @@ const verdict = async (scopeName: string, invariantName: string): Promise<Verdic
   return verdictOf(run);
 };
 
-describe("2つのタブを使うブラウザ", () => {
+describe.concurrent("2つのタブを使うブラウザ", () => {
   it.each([
     ["tabsSharingCookie", "noStuckTab", "holds"],
     ["tabsSharingCookie", "neverShownNotNextOperation", "violated"],

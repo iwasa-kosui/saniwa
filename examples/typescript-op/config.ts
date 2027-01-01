@@ -3,6 +3,8 @@ import type { Brand, Result } from "../../generated/typescript/runtime.ts";
 import { ClientIdMetadataDocuments, create, Duration, Endpoints, ServerUri } from "../../generated/typescript/session.ts";
 import type { ClientId, ClientRegistration } from "../../generated/typescript/session.ts";
 import { standardExterns } from "../../generated/typescript/standard.ts";
+import { RequestCapacity } from "./domain/authorization-limits.ts";
+import type { InvalidCapacity } from "./domain/authorization-limits.ts";
 import { ThrottlePolicy } from "./domain/login-throttle.ts";
 import type { InvalidThrottle } from "./domain/login-throttle.ts";
 import { BrowserOrigins } from "./browser-origins.ts";
@@ -27,6 +29,7 @@ export type LoginThrottleSettings = {
   readonly source: WindowSettings;
   readonly username: WindowSettings;
   readonly registration: WindowSettings;
+  readonly authorization: WindowSettings;
 };
 
 export const defaultLoginThrottle: LoginThrottleSettings = {
@@ -34,7 +37,10 @@ export const defaultLoginThrottle: LoginThrottleSettings = {
   source: { attempts: 30, windowSeconds: 900 },
   username: { attempts: 100, windowSeconds: 3600 },
   registration: { attempts: 10, windowSeconds: 3600 },
+  authorization: { attempts: 300, windowSeconds: 600 },
 };
+
+export const defaultRequestCapacity = 10_000;
 
 export type ProviderConfig = {
   readonly issuer: ServerUri;
@@ -44,14 +50,18 @@ export type ProviderConfig = {
   readonly requestLifetime: Duration;
   readonly rules: Rules;
   readonly loginThrottle: ThrottlePolicy;
+  readonly requestCapacity: RequestCapacity;
   readonly browserOrigins: BrowserOrigins;
 };
 
 export const createProviderConfig = (
   issuer: ServerUri, clients: readonly RegisteredClient[], throttleSettings: LoginThrottleSettings = defaultLoginThrottle,
-): Result<ProviderConfig, InvalidThrottle> => {
+  capacitySetting: number = defaultRequestCapacity,
+): Result<ProviderConfig, InvalidThrottle | InvalidCapacity> => {
   const loginThrottle = ThrottlePolicy.parse(throttleSettings);
   if (loginThrottle.kind === "Err") return loginThrottle;
+  const requestCapacity = RequestCapacity.parse(capacitySetting);
+  if (requestCapacity.kind === "Err") return requestCapacity;
   const baseUrl = issuer.replace(/\/$/u, "");
   const endpoints = Endpoints.of({
     authorization: ServerUri.from(`${baseUrl}/authorize`),
@@ -73,5 +83,8 @@ export const createProviderConfig = (
   });
   const clientNames = ValueMap.from(clients.map(({ id, name }) => [id, name] as const));
   const browserOrigins = BrowserOrigins.of(clients.map(({ registration }) => registration), rules.effectiveApplicationType);
-  return ok({ issuer, baseUrl, endpoints, clientNames, requestLifetime, rules, loginThrottle: loginThrottle.value, browserOrigins });
+  return ok({
+    issuer, baseUrl, endpoints, clientNames, requestLifetime, rules, loginThrottle: loginThrottle.value, requestCapacity: requestCapacity.value,
+    browserOrigins,
+  });
 };

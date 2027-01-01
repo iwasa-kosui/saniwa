@@ -24,6 +24,7 @@ import { responseScenarioOf } from "./support/response-scenario.ts";
 import { scenarioOf } from "./support/scenario.ts";
 import { boundariesOf, lengthVectorsOf } from "./support/string-lengths.ts";
 import { synthetic, syntheticCases } from "./support/synthetic.ts";
+import { textModule, textProbesOf } from "./support/text-types.ts";
 import { casesOf, expectedKeys, failed, requestLines, responseKeys } from "./support/wire.ts";
 import type { Case, Wire } from "./support/wire.ts";
 import { userInfoCases } from "./support/user-info-cases.ts";
@@ -43,6 +44,8 @@ if (!output.ok) throw new Error(JSON.stringify(output.error));
 const { files, functions, omittedFunctions, operations } = output.value;
 const other = emitJava(synthetic, { configurable: [], environment: [] });
 if (!other.ok) throw new Error(JSON.stringify(other.error));
+const texts = emitJava(textModule, { configurable: [], environment: [] });
+if (!texts.ok) throw new Error(JSON.stringify(texts.error));
 
 const otherFunctions = other.value.functions;
 
@@ -119,7 +122,7 @@ const orCleanUp = <T>(f: () => T): T => {
 };
 
 const compiled = orCleanUp(() => javac(classes, [
-  ...written(path.join(dir, "source"), new Map([...files, ...other.value.files])),
+  ...written(path.join(dir, "source"), new Map([...files, ...other.value.files, ...texts.value.files])),
   ...harnessSources,
 ]));
 const setup = path.join(dir, "setup.json");
@@ -407,6 +410,14 @@ describe("文字列の長さ", () => {
     const probes = lengthVectorsOf("java").flatMap((v) => boundariesOf(v.length).map((b) => ({ ...b, name: v.name, text: v.text })));
     const answered = ask(probes.map((p) => ({ fn: `$${p.limit}`, args: [p.value, p.text] })));
     expect(probes.map((p, i) => [p.name, p.limit, p.value, answered[i]])).toEqual(probes.map((p) => [p.name, p.limit, p.value, key(p.accepted)]));
+  });
+});
+
+describe("文字集合 text と multilineText", () => {
+  it("型の parse が、表のとおりに受け付ける", () => {
+    const probes = textProbesOf("java");
+    const answered = ask(probes.map((p) => ({ fn: "$accepts", args: [`saniwa.texts.${p.type}`, p.text] })));
+    expect(probes.map((p, i) => [p.name, p.type, answered[i]])).toEqual(probes.map((p) => [p.name, p.type, key(p.accepted)]));
   });
 });
 

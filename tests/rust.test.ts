@@ -26,6 +26,7 @@ import { oauthScopeCases } from "./support/oauth-scope-cases.ts";
 import { responseScenarioOf } from "./support/response-scenario.ts";
 import { scenarioOf } from "./support/scenario.ts";
 import { boundariesOf, lengthVectorsOf } from "./support/string-lengths.ts";
+import { textModule, textProbesOf } from "./support/text-types.ts";
 import { casesOf, expectedKeys, failed, requestLines, responseKeys } from "./support/wire.ts";
 import type { Case } from "./support/wire.ts";
 import { userInfoCases } from "./support/user-info-cases.ts";
@@ -484,9 +485,9 @@ describe("制約つきの型", () => {
   });
 });
 
-describe("文字列の長さ", () => {
-  const literal = (text: string): string => `"${[...text].map((c) => `\\u{${(c.codePointAt(0) ?? 0).toString(16)}}`).join("")}"`;
+const literal = (text: string): string => `"${[...text].map((c) => `\\u{${(c.codePointAt(0) ?? 0).toString(16)}}`).join("")}"`;
 
+describe("文字列の長さ", () => {
   it("コードポイント数で数える (Rust の文字列は UTF-8 なので、対になっていないサロゲートは対象外)", () => {
     const crate = path.join(workDir, "lengths");
     fs.mkdirSync(path.join(crate, "src"), { recursive: true });
@@ -500,6 +501,27 @@ describe("文字列の長さ", () => {
       }));
     const probe = `\n#[cfg(test)]\nmod length_tests {\n    #[test]\n    fn counts_code_points() {\n${asserts.join("")}    }\n}\n`;
     fs.writeFileSync(path.join(crate, "src", "runtime.rs"), `${fs.readFileSync(path.join(rustDir, "src", "runtime.rs"), "utf8")}${probe}`);
+    expect(runLibraryTests(crate)).toContain("test result: ok. 1 passed");
+  }, buildTimeout);
+});
+
+describe("文字集合 text と multilineText", () => {
+  it("型の parse が、表のとおりに受け付ける", () => {
+    const crate = path.join(workDir, "texts");
+    const r = emitRust(textModule, { configurable: [], environment: [] });
+    if (!r.ok) throw new Error(JSON.stringify(r.error));
+    for (const [name, content] of r.value.files) {
+      const file = path.join(crate, name);
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, content);
+    }
+    fs.appendFileSync(path.join(crate, "Cargo.toml"), "\n[workspace]\n");
+    const format = spawnSync("cargo", ["fmt", "--all", "--check"], { cwd: crate, encoding: "utf8" });
+    expect(`${format.stdout}${format.stderr}`).toBe("");
+    const asserts = textProbesOf("rust").map((p) =>
+      `        assert_eq!(super::${p.type}::parse(${literal(p.text)}).is_ok(), ${p.accepted}, ${literal(`${p.name} ${p.type}`)});\n`);
+    const probe = `\n#[cfg(test)]\nmod text_tests {\n    #[test]\n    fn accepts_listed_texts() {\n${asserts.join("")}    }\n}\n`;
+    fs.appendFileSync(path.join(crate, "src", "texts.rs"), probe);
     expect(runLibraryTests(crate)).toContain("test result: ok. 1 passed");
   }, buildTimeout);
 });

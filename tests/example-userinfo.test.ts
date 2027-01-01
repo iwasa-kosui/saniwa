@@ -13,7 +13,7 @@ import {
 const everyScope = "openid profile email address phone";
 
 const inquire = async (attributes: AccountAttributes) => {
-  const provider = createProvider(["alice"], session.PkceRequirement.AllClients, undefined, attributes);
+  const provider = createProvider(["alice"], session.PkceRequirement.AllClients, undefined, undefined, attributes);
   const authorization = createAuthorization("public", { scope: everyScope });
   const code = codeOf(await authorizeWithLogin(createBrowser(provider), authorization, "alice"));
   const tokens = await jsonOf(await exchange(provider, { client_id: "public", code, code_verifier: authorization.verifier }));
