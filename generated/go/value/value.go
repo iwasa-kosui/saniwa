@@ -305,6 +305,98 @@ func Base64URL(text string) string { return consistsOf("base64url", text, isBase
 // Unreserved は、RFC 3986 の unreserved の文字だけを許す。
 func Unreserved(text string) string { return consistsOf("unreserved", text, isUnreserved) }
 
+func isText(c rune) bool {
+	return 0x20 <= c && c <= 0x7e || 0xa0 <= c && c <= 0x2027 || 0x202f <= c && c <= 0x2065 || 0x206a <= c && c <= 0xd7ff ||
+		0xe000 <= c && c <= 0xfdcf || 0xfdf0 <= c && c <= 0xfffd || 0x10000 <= c && c&0xffff <= 0xfffd
+}
+
+func isMultilineText(c rune) bool { return c == '\n' || isText(c) }
+
+func isBlank(c rune) bool {
+	return '\t' <= c && c <= '\r' || c == ' ' || c == 0x85 || c == 0xa0 || c == 0x1680 || 0x2000 <= c && c <= 0x200a ||
+		c == 0x2028 || c == 0x2029 || c == 0x202f || c == 0x205f || c == 0x3000
+}
+
+func consistsOfRunes(name, text string, allowed func(c rune) bool) string {
+	if !utf8.ValidString(text) || strings.ContainsFunc(text, func(c rune) bool { return !allowed(c) }) {
+		return "文字集合 " + name + " に含まれない文字があります"
+	}
+	return ""
+}
+
+func UnicodeText(text string) string { return consistsOfRunes("text", text, isText) }
+
+func MultilineText(text string) string {
+	return consistsOfRunes("multilineText", text, isMultilineText)
+}
+
+func NotBlank(text string) string {
+	if !strings.ContainsFunc(text, func(c rune) bool { return !isBlank(c) }) {
+		return "空か、空白だけの文字列です"
+	}
+	return ""
+}
+
+func numberOf(text string) (int64, bool) {
+	number := int64(0)
+	for i := range len(text) {
+		if text[i] < '0' || text[i] > '9' {
+			return 0, false
+		}
+		number = number*10 + int64(text[i]-'0')
+	}
+	return number, true
+}
+
+func daysIn(year, month int64) int64 {
+	switch {
+	case month == 2 && year%4 == 0 && (year%100 != 0 || year%400 == 0):
+		return 29
+	case month == 2:
+		return 28
+	case month == 4 || month == 6 || month == 9 || month == 11:
+		return 30
+	default:
+		return 31
+	}
+}
+
+func isBirthdate(text string) bool {
+	if len(text) == 4 {
+		year, ok := numberOf(text)
+		return ok && year >= 1
+	}
+	if len(text) != 10 || text[4] != '-' || text[7] != '-' {
+		return false
+	}
+	year, yearOK := numberOf(text[:4])
+	month, monthOK := numberOf(text[5:7])
+	day, dayOK := numberOf(text[8:])
+	return yearOK && monthOK && dayOK && 1 <= month && month <= 12 && 1 <= day && day <= daysIn(year, month)
+}
+
+func isE164(text string) bool {
+	if len(text) < 3 || len(text) > 16 || text[0] != '+' || text[1] == '0' {
+		return false
+	}
+	_, ok := numberOf(text[1:])
+	return ok
+}
+
+func BirthdateFormat(text string) string {
+	if !isBirthdate(text) {
+		return "書式 birthdate に合いません"
+	}
+	return ""
+}
+
+func E164Format(text string) string {
+	if !isE164(text) {
+		return "書式 e164 に合いません"
+	}
+	return ""
+}
+
 // MinLength は、長さの下限を決める。
 func MinLength(limit int) Rule[string] {
 	return func(text string) string {

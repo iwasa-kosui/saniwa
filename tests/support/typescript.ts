@@ -1,4 +1,4 @@
-import type { Expr, Module, Ty } from "../../src/ir/ir.ts";
+import type { Expr, Format, Module, Ty, TypeDecl } from "../../src/ir/ir.ts";
 import { walkExpr } from "../../src/ir/transform.ts";
 import { evaluateExpr, key, referenceExterns } from "../../src/eval/eval.ts";
 import type { ExternImplementations, Value } from "../../src/eval/eval.ts";
@@ -131,6 +131,17 @@ export const adaptExterns = (m: Module, rt: Runtime, implementations: ExternImpl
     ]),
   );
 
+const formatSamples: Readonly<Record<Format, readonly string[]>> = {
+  birthdate: ["1990-04-01", "1985"],
+  e164: Array.from({ length: 14 }, (_, i) => `+1${"0".repeat(i + 1)}`),
+};
+
+const samplesOf = (d: TypeDecl): readonly string[] => {
+  if (d.kind !== "string") return ["a"];
+  if (d.format === undefined) return ["a".repeat(d.notBlank === true ? Math.max(d.minLength ?? 1, 1) : (d.minLength ?? 1))];
+  return formatSamples[d.format].filter((x) => x.length >= (d.minLength ?? 0) && x.length <= (d.maxLength ?? Number.POSITIVE_INFINITY));
+};
+
 export type Generator = { readonly tuple: (ts: readonly Ty[]) => readonly Value[] };
 
 const registrationsOf = (m: Module): readonly (readonly [Value, Value])[] => {
@@ -258,7 +269,7 @@ export const generatorOf = (m: Module, seed: number): Generator => {
             return choose([...(pools.get(d.name) ?? [`${d.name.toLowerCase()}1`, `${d.name.toLowerCase()}2`])], d.name);
           case "string":
           case "uri":
-            return choose([...(pools.get(d.name) ?? ["a".repeat(d.kind === "string" ? (d.minLength ?? 1) : 1)])], d.name);
+            return choose([...(pools.get(d.name) ?? samplesOf(d))], d.name);
           case "bytes":
             return new Uint8Array(d.length ?? 3).map(() => below(256));
         }

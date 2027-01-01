@@ -23,6 +23,8 @@ import { maxAgeBoundary } from "./support/max-age-boundary.ts";
 import { responseScenarioOf } from "./support/response-scenario.ts";
 import { scenarioOf } from "./support/scenario.ts";
 import { lengthVectorsFile } from "./support/string-lengths.ts";
+import { textModule, textVectorsFile } from "./support/text-types.ts";
+import { formatModule, formatVectorsFile } from "./support/format-types.ts";
 import { casesOf, expectedKeys, failed, requestLines, responseKeys } from "./support/wire.ts";
 import type { Case } from "./support/wire.ts";
 
@@ -297,6 +299,46 @@ describe("制約つきの型", () => {
     expect(accepted("Digest", [31, 32, 33].map((n) => new Uint8Array(n)))).toEqual([false, true, false]);
     expect(accepted("ClientId", ["", "c1", "あ"])).toEqual([false, true, true]);
   });
+});
+
+describe("文字集合 text と multilineText", () => {
+  it("型の parse が表のとおりに受け付け、不正な UTF-8 を拒否する", () => {
+    const r = emitGo(textModule, { configurable: [], environment: [] });
+    if (!r.ok) throw new Error(JSON.stringify(r.error));
+    const dir = path.join(root, "texts");
+    for (const [name, source] of r.value.files) {
+      const file = path.join(dir, name);
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, source);
+    }
+    fs.copyFileSync(path.join(import.meta.dirname, "support", "text_types_test.go"), path.join(dir, "texts", "text_types_test.go"));
+    fs.mkdirSync(path.join(dir, "texts", "testdata"));
+    fs.copyFileSync(textVectorsFile, path.join(dir, "texts", "testdata", path.basename(textVectorsFile)));
+    expect(runTool("gofmt", ["-l", dir], dir)).toBe("");
+    expect(runTool("go", ["vet", "./..."], dir)).toBe("");
+    const log = runTool("go", ["test", "-v", "./texts"], dir);
+    expect(log).toContain("--- PASS: TestTextCharsets");
+    expect(log).toContain("--- PASS: TestInvalidUTF8");
+  }, 300_000);
+});
+
+describe("名前つきの書式", () => {
+  it("型の parse が、表のとおりに受け付ける", () => {
+    const r = emitGo(formatModule, { configurable: [], environment: [] });
+    if (!r.ok) throw new Error(JSON.stringify(r.error));
+    const dir = path.join(root, "formats");
+    for (const [name, source] of r.value.files) {
+      const file = path.join(dir, name);
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, source);
+    }
+    fs.copyFileSync(path.join(import.meta.dirname, "support", "format_types_test.go"), path.join(dir, "formats", "format_types_test.go"));
+    fs.mkdirSync(path.join(dir, "formats", "testdata"));
+    fs.copyFileSync(formatVectorsFile, path.join(dir, "formats", "testdata", path.basename(formatVectorsFile)));
+    expect(runTool("gofmt", ["-l", dir], dir)).toBe("");
+    expect(runTool("go", ["vet", "./..."], dir)).toBe("");
+    expect(runTool("go", ["test", "-v", "./formats"], dir)).toContain("--- PASS: TestStringFormats");
+  }, 300_000);
 });
 
 describe("文字列のリテラル", () => {

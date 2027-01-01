@@ -941,7 +941,8 @@ isUsed.call(code),</code></pre></figure>
           <li>ログアウト時の、発行済みアクセストークンの無効化</li>
           <li>ログインセッションの有効期限の設定</li>
           <li>トークンの失効とイントロスペクションのエンドポイント</li>
-          <li>動的クライアント登録と Client ID Metadata Document</li>
+          <li>動的クライアント登録</li>
+          <li>Client ID Metadata Document のネットワークからの取得</li>
         </ul>
         <p>Client ID Metadata Document は、メタデータのバリデーションと、認可フローの処理まで実装済みです。メタデータをネットワークから取得する処理は未実装のため、参考実装では無効にしています。</p>
         <p>画面、HTTP サーバー、データの永続化、ID Token の署名は、生成の対象外です。アプリケーション側で必要な実装は、<a href="#embed">組み込み方</a>で説明します。</p>
@@ -1122,14 +1123,13 @@ isUsed.call(code),</code></pre></figure>
             <figure class="excerpt"><figcaption>models/session/requirements.ts</figcaption><pre tabindex="0" role="group" aria-label="models/session/requirements.ts の抜粋" data-source="models/session/requirements.ts"><code>export const rfcCodeReuse = defineRequirement({
   id: "rfc6749/code/reuse-denied",
   title: "使用済みの認可コードを拒否する",
-  document: rfc6749,
-  section: "4.1.2",
-  url: "https://www.rfc-editor.org/rfc/rfc6749.html#section-4.1.2",
-  keyword: "MUST",
-  quote: "If an authorization code is used more than once, the authorization server MUST deny the request",
-  quoteVerified: true,
-  subject: "OP",
-  condition: "認可コードが2回以上使われたとき",
+  source: rfc6749.section("4.1.2"),
+  statement: {
+    level: "MUST",
+    quote: "If an authorization code is used more than once, the authorization server MUST deny the request",
+    verified: true,
+  },
+  applicability: { subject: "OP", condition: "認可コードが2回以上使われたとき" },
 });</code></pre></figure>
           </li>
           <li>

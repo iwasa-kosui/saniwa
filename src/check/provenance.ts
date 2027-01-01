@@ -60,10 +60,10 @@ export const checkProvenance = (m: Module, fail: Fail, coverage: boolean): void 
   const hasLeadCycle = (r: RequirementDef): boolean => {
     const visited = new Set<string>([r.id]);
     let current = r;
-    while (current.leadIn !== undefined) {
-      if (visited.has(current.leadIn)) return true;
-      visited.add(current.leadIn);
-      const next = requirements.get(current.leadIn);
+    while (current.statement.leadIn !== undefined) {
+      if (visited.has(current.statement.leadIn)) return true;
+      visited.add(current.statement.leadIn);
+      const next = requirements.get(current.statement.leadIn);
       if (next === undefined) return false;
       current = next;
     }
@@ -73,20 +73,22 @@ export const checkProvenance = (m: Module, fail: Fail, coverage: boolean): void 
     const loc = `要求 ${r.id}`;
     if (known.has(r.id)) fail("duplicateName", loc, "要求の識別子が重複しています");
     known.add(r.id);
-    const source = documents.get(r.document);
-    if (source === undefined) fail("undefinedReference", loc, `文書 ${r.document} が宣言されていません`);
-    else if (source.keywordNotice.kind === "none" && r.keyword !== "語なし") {
-      fail("invalidSource", loc, `文書 ${r.document} は強さの語の解釈を宣言していないため、強さの語を持つ要求を置けません`);
+    const { document, url } = r.source;
+    const { level, quote, leadIn } = r.statement;
+    const source = documents.get(document);
+    if (source === undefined) fail("undefinedReference", loc, `文書 ${document} が宣言されていません`);
+    else if (source.keywordNotice.kind === "none" && level !== "語なし") {
+      fail("invalidSource", loc, `文書 ${document} は強さの語の解釈を宣言していないため、強さの語を持つ要求を置けません`);
     }
-    if (!r.id.startsWith(`${r.document}/`)) fail("invalidSource", loc, `識別子は文書の識別子 ${r.document} と / で始まらなければなりません`);
-    if (blank(r.title) || blank(r.quote) || blank(r.url) || blank(r.condition)) {
+    if (!r.id.startsWith(`${document}/`)) fail("invalidSource", loc, `識別子は文書の識別子 ${document} と / で始まらなければなりません`);
+    if (blank(r.title) || blank(quote) || blank(url) || blank(r.applicability.condition)) {
       fail("invalidSource", loc, "名称、引用、URL、条件のいずれかが空です");
     }
-    if (r.leadIn !== undefined) {
-      const lead = m.requirements.find((x) => x.id === r.leadIn);
-      if (lead === undefined) fail("undefinedReference", loc, `強さが掛かる元の要求 ${r.leadIn} が宣言されていません`);
-      else if (lead.document !== r.document) fail("invalidSource", loc, `強さが掛かる元の要求 ${r.leadIn} は、同じ文書の要求でなければなりません`);
-      if (r.keyword !== "語なし") fail("invalidSource", loc, "強さの語を持つ要求には、強さが掛かる元の要求を指定できません");
+    if (leadIn !== undefined) {
+      const lead = m.requirements.find((x) => x.id === leadIn);
+      if (lead === undefined) fail("undefinedReference", loc, `強さが掛かる元の要求 ${leadIn} が宣言されていません`);
+      else if (lead.source.document !== document) fail("invalidSource", loc, `強さが掛かる元の要求 ${leadIn} は、同じ文書の要求でなければなりません`);
+      if (level !== "語なし") fail("invalidSource", loc, "強さの語を持つ要求には、強さが掛かる元の要求を指定できません");
       if (hasLeadCycle(r)) fail("invalidSource", loc, "強さが掛かる元の要求の参照が循環しています");
     }
   }
@@ -190,7 +192,7 @@ export const checkProvenance = (m: Module, fail: Fail, coverage: boolean): void 
   const demonstrated = new Set<string>(m.reaches.flatMap((r) => (r.evidence ?? []).map((e) => e.requirement)));
   const referenced = new Set<string>([...uses.filter(isCounted).flatMap((u) => Basis.requirementIds(u.meta.basis)), ...demonstrated]);
   for (const r of m.requirements) {
-    const loc = `要求 ${r.id} (${r.keyword})`;
+    const loc = `要求 ${r.id} (${r.statement.level})`;
     const reason = notApplied.get(r.id);
     if (reason !== undefined && referenced.has(r.id)) {
       fail("unreferencedRequirement", loc, "制約か不変条件が参照しているため、適用しない要求の一覧から外してください");
@@ -207,7 +209,7 @@ export const checkProvenance = (m: Module, fail: Fail, coverage: boolean): void 
     const covered = requirementCoverage(uses, r.id);
     const lack = lackOf(covered.constraints.length > 0, covered.invariants.length > 0 || demonstrated.has(r.id));
     const listed = unaddressed.get(r.id);
-    const loc = `要求 ${r.id} (${r.keyword})`;
+    const loc = `要求 ${r.id} (${r.statement.level})`;
     if (lack === undefined) {
       if (listed !== undefined) fail("unaddressedRequirement", loc, `適用する制約と、確認する不変条件か到達確認が揃っているため、未対応の一覧から外してください`);
     } else if (listed === undefined) {

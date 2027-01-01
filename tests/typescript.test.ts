@@ -25,6 +25,8 @@ import { maxAgeBoundary } from "./support/max-age-boundary.ts";
 import { responseScenarioOf } from "./support/response-scenario.ts";
 import { scenarioOf } from "./support/scenario.ts";
 import { seedOf } from "./support/seed.ts";
+import { textModule, textProbesOf, textTypeNames } from "./support/text-types.ts";
+import { formatModule, formatProbes, formatTypeNames, formatTypes } from "./support/format-types.ts";
 import { boundariesOf, lengthVectorsOf } from "./support/string-lengths.ts";
 import { adaptExterns, fromTypeScript, generatorOf, toTypeScript } from "./support/typescript.ts";
 import type { Runtime } from "./support/typescript.ts";
@@ -307,6 +309,56 @@ describe("文字列の長さ", () => {
     const probes = lengthVectorsOf("typescript").flatMap((v) => boundariesOf(v.length).map((b) => ({ ...b, name: v.name, text: v.text })));
     expect(probes.map((p) => [p.name, p.limit, p.value, lengthViolation(p.text, { [p.limit]: p.value }) === undefined]))
       .toEqual(probes.map((p) => [p.name, p.limit, p.value, p.accepted]));
+  });
+});
+
+describe("文字集合 text と multilineText", () => {
+  const dir = path.join(checkOutDir, `typescript-texts-${process.pid}`);
+  afterAll(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+  it("型の parse が、表のとおりに受け付ける", async () => {
+    const r = emitTypeScript(textModule, { configurable: [], environment: [] });
+    if (!r.ok) throw new Error(JSON.stringify(r.error));
+    fs.mkdirSync(dir, { recursive: true });
+    fs.copyFileSync(typescriptRuntime, path.join(dir, "runtime.ts"));
+    const file = path.join(dir, "texts.ts");
+    fs.writeFileSync(file, r.value.source);
+    const texts: Readonly<Record<string, runtime.Parser<unknown>>> = await import(pathToFileURL(file).href);
+    const probes = textProbesOf("typescript");
+    expect(probes.map((p) => [p.name, p.type, texts[p.type]?.parse(p.text).kind === "Ok"])).toEqual(probes.map((p) => [p.name, p.type, p.accepted]));
+  });
+
+  it("テスト用の入力の生成器が、制約を満たす値を作る", () => {
+    const required = textModule.types.map((d) => (d.kind === "string" && d.notBlank === true ? { ...d, minLength: 0 } : d));
+    const m: Module = { ...textModule, types: required };
+    const values = generatorOf(m, 1).tuple(textTypeNames.map((name) => textModule.fns.find((f) => f.name === `same${name}`)!.params[0]!.ty));
+    expect(values.map((v, i) => describeConstraintViolation(required[i]!, String(v)))).toEqual(textTypeNames.map(() => undefined));
+  });
+});
+
+describe("名前つきの書式", () => {
+  const dir = path.join(checkOutDir, `typescript-formats-${process.pid}`);
+  afterAll(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+  it("型の parse が、表のとおりに受け付ける", async () => {
+    const r = emitTypeScript(formatModule, { configurable: [], environment: [] });
+    if (!r.ok) throw new Error(JSON.stringify(r.error));
+    fs.mkdirSync(dir, { recursive: true });
+    fs.copyFileSync(typescriptRuntime, path.join(dir, "runtime.ts"));
+    const file = path.join(dir, "formats.ts");
+    fs.writeFileSync(file, r.value.source);
+    const formats: Readonly<Record<string, runtime.Parser<unknown>>> = await import(pathToFileURL(file).href);
+    const probes = formatProbes();
+    expect(probes.map((p) => [p.name, p.type, formats[p.type]?.parse(p.text).kind === "Ok"])).toEqual(probes.map((p) => [p.name, p.type, p.accepted]));
+  });
+
+  it("テスト用の入力の生成器が、書式に合う値を作る", () => {
+    const g = generatorOf(formatModule, 1);
+    const types = formatTypeNames.map((name) => formatModule.fns.find((f) => f.name === `same${name}`)!.params[0]!.ty);
+    for (let i = 0; i < 200; i += 1) {
+      const values = g.tuple(types);
+      expect(values.map((v, j) => describeConstraintViolation(formatTypes[j]!, String(v)))).toEqual(types.map(() => undefined));
+    }
   });
 });
 
