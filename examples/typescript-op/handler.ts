@@ -1,4 +1,4 @@
-import { none, some } from "../../generated/typescript/runtime.ts";
+import { err, none, some } from "../../generated/typescript/runtime.ts";
 import type { Option } from "../../generated/typescript/runtime.ts";
 import { RequestId } from "../../generated/typescript/session.ts";
 import type { ProviderConfig } from "./config.ts";
@@ -56,7 +56,11 @@ export const createHandler = ({ config, store, signingKey, random, reportError }
     issue,
     authorizationEndpoint: endpoints.authorization,
     operations: browserOperations,
-    readHint: (text) => signingKey.readIdTokenHint(text, issuer),
+    readHint: (text) => {
+      const hint = signingKey.readIdTokenHint(text, issuer);
+      if (hint.kind === "Err") return hint;
+      return accountOf((directory) => AccountDirectory.ids(directory).has(hint.value)) ? hint : err("UnverifiedHint");
+    },
   });
   const interaction = createInteraction({
     rules,

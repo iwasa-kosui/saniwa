@@ -1,7 +1,7 @@
 import { err, int, none, ok, ValueSet } from "../../generated/typescript/runtime.ts";
 import type { Result } from "../../generated/typescript/runtime.ts";
 import {
-  ClientAuthentication, ClientId, ClientRegistration, ClientSecret, OpSettings, PkceRequirement, RedirectUri,
+  AccountId, ClientAuthentication, ClientId, ClientRegistration, ClientSecret, OpSettings, PkceRequirement, RedirectUri,
 } from "../../generated/typescript/session.ts";
 import type { ServerUri } from "../../generated/typescript/session.ts";
 import { standardExterns } from "../../generated/typescript/standard.ts";
@@ -14,7 +14,7 @@ import { ProviderState } from "./execution/state.ts";
 import { createSweep } from "./execution/sweep.ts";
 import { createHandler } from "./handler.ts";
 import { Account, AccountDirectory, Password, Username } from "./host/accounts.ts";
-import type { AccountConflict } from "./host/accounts.ts";
+import type { AccountRegistrationFailure } from "./host/accounts.ts";
 import type { Clock } from "./host/clock.ts";
 import { generateSigningKey } from "./host/keys.ts";
 import type { SigningKey } from "./host/keys.ts";
@@ -25,7 +25,7 @@ import type { Handler } from "./http/dispatch.ts";
 import { createMemoryStore } from "./store/memory.ts";
 import type { OpenStore } from "./store/memory.ts";
 
-export type User = { readonly username: Username; readonly password: Password };
+export type User = { readonly id: AccountId; readonly username: Username; readonly password: Password };
 
 export type OpenIdProviderDependencies = {
   readonly issuer: ServerUri;
@@ -42,11 +42,11 @@ export type OpenIdProvider = { readonly handler: Handler; readonly sweep: () => 
 
 export const createOpenIdProvider = async (
   { issuer, users, clients, signingKey, openStore, clock, random, reportError }: OpenIdProviderDependencies,
-): Promise<Result<OpenIdProvider, AccountConflict>> => {
+): Promise<Result<OpenIdProvider, AccountRegistrationFailure>> => {
   const issue = createIssuance(random);
   let directory = AccountDirectory.empty();
-  for (const { username, password } of users) {
-    const registered = AccountDirectory.register(directory, Account.of(issue.accountId(), username, await hashPassword(password, issue.salt())));
+  for (const { id, username, password } of users) {
+    const registered = AccountDirectory.register(directory, Account.of(id, username, await hashPassword(password, issue.salt())));
     if (registered.kind === "Err") return err(registered.value);
     directory = registered.value;
   }
@@ -100,7 +100,7 @@ export type Demo = {
 };
 
 export const createDemo = async ({ issuer, clientOrigin, clock, random, reportError, connect }: DemoDependencies): Promise<Demo> => {
-  const user = { username: Username.from("demo"), password: Password.from(base64url(random(16))) };
+  const user = { id: AccountId.from("demo-user"), username: Username.from("demo"), password: Password.from(base64url(random(16))) };
   const secret = ClientSecret.from(base64url(random(32)));
   const client = createDemoClient({ issuer, clientOrigin, secret, openStore: createMemoryStore, clock, random, reportError });
   const provider = await createOpenIdProvider({

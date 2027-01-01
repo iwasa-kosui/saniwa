@@ -24,7 +24,7 @@ export type SigningKey = {
   readonly readIdTokenHint: (text: string, issuer: ServerUri) => Result<AccountId, "UnverifiedHint">;
 };
 
-export type SigningKeyFailure = "NotRsa" | "ModulusTooShort" | "Unusable";
+export type SigningKeyFailure = "NotRsa" | "ModulusTooShort" | "PublicExponentOutOfRange" | "Unusable";
 
 const minimumModulusBits = 2048;
 const probe = Buffer.from("saniwa", "ascii");
@@ -61,6 +61,12 @@ const signsFor = (privateKey: KeyObject, publicKey: KeyObject) => {
   }
 };
 
+// FIPS 186-5 5.4(e)。範囲外の指数では、署名が入力と同じ値になる鍵を作れる
+const hasAllowedExponent = (privateKey: KeyObject) => {
+  const exponent = privateKey.asymmetricKeyDetails?.publicExponent;
+  return exponent !== undefined && exponent > 2n ** 16n && exponent < 2n ** 256n && exponent % 2n === 1n;
+};
+
 export const signingKeyFrom = (jwk: unknown): Result<SigningKey, SigningKeyFailure> => {
   if (!signingAlgorithms.has(algorithm)) throw new Error("規則が定める署名のアルゴリズムに対応していません");
   const members = membersOf(jwk);
@@ -70,6 +76,7 @@ export const signingKeyFrom = (jwk: unknown): Result<SigningKey, SigningKeyFailu
   if (loaded.kind === "None") return err("Unusable");
   const privateKey = loaded.value;
   if ((privateKey.asymmetricKeyDetails?.modulusLength ?? 0) < minimumModulusBits) return err("ModulusTooShort");
+  if (!hasAllowedExponent(privateKey)) return err("PublicExponentOutOfRange");
   const publicKey = createPublicKey(privateKey);
   if (!signsFor(privateKey, publicKey)) return err("Unusable");
   const publicJwk = publicJwkOf(publicKey);
