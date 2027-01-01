@@ -6,7 +6,9 @@ import { createAccountOperations } from "./execution/account.ts";
 import { createBrowserOperations } from "./execution/browser.ts";
 import { createClientOperations } from "./execution/client.ts";
 import type { ProviderState } from "./execution/state.ts";
+import { createThrottleOperations } from "./execution/throttle.ts";
 import { AccountDirectory } from "./host/accounts.ts";
+import type { Clock } from "./host/clock.ts";
 import type { SigningKey } from "./host/keys.ts";
 import { authenticate, hashPassword } from "./host/passwords.ts";
 import { createIssuance } from "./host/random.ts";
@@ -24,18 +26,21 @@ import { createToken } from "./http/token.ts";
 import { createUserInfo } from "./http/userinfo.ts";
 import { mapOption } from "./option.ts";
 import type { Store } from "./store/memory.ts";
+import type { ThrottleStore } from "./store/throttle.ts";
 
 export type HandlerDependencies = {
   readonly config: ProviderConfig;
   readonly store: Store<ProviderState>;
+  readonly throttleStore: ThrottleStore;
   readonly signingKey: SigningKey;
+  readonly clock: Clock;
   readonly random: Random;
   readonly reportError: (error: unknown) => void;
 };
 
 const requestIdPattern = /^[A-Za-z0-9_-]{22}$/u;
 
-export const createHandler = ({ config, store, signingKey, random, reportError }: HandlerDependencies): Handler => {
+export const createHandler = ({ config, store, throttleStore, signingKey, clock, random, reportError }: HandlerDependencies): Handler => {
   const { rules, issuer, baseUrl, endpoints, clientNames } = config;
   const issue = createIssuance(random);
   const unmatched = issue.unmatchedPassword();
@@ -51,6 +56,7 @@ export const createHandler = ({ config, store, signingKey, random, reportError }
   const pages = createPages(views);
   const browserOperations = createBrowserOperations(rules, store, issue);
   const clientOperations = createClientOperations(rules, store, issue);
+  const throttle = createThrottleOperations(config.loginThrottle, throttleStore, clock, issue.attemptId);
 
   const authorize = createAuthorize({
     rules,
@@ -65,6 +71,7 @@ export const createHandler = ({ config, store, signingKey, random, reportError }
     pages,
     issue,
     operations: browserOperations,
+    throttle,
     origin,
     authenticate: (username, password) => authenticate(accountOf((directory) => AccountDirectory.find(directory, username)), password, unmatched),
     hashPassword: (password) => hashPassword(password, issue.salt()),

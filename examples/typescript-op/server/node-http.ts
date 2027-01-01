@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { finished } from "node:stream/promises";
+import { RequestSource } from "../domain/request-source.ts";
 import type { Handler } from "../http/dispatch.ts";
 import { undecided } from "../http/undecided.ts";
 
@@ -38,7 +39,8 @@ export const createListener = (origin: string, handler: Handler, reportError: (e
     outgoing.on("finish", () => incoming.resume());
     const respond = async (): Promise<void> => {
       const request = requestOf(incoming, origin, controller.signal);
-      const response = request === undefined ? undecided.unreadableRequest() : await handler(request);
+      const source = RequestSource.parse(incoming.socket.remoteAddress);
+      const response = request === undefined || source.kind === "Err" ? undecided.unreadableRequest() : await handler(request, source.value);
       if (!incoming.complete) await finished(incoming.resume());
       if (!controller.signal.aborted) await send(response, outgoing);
     };
