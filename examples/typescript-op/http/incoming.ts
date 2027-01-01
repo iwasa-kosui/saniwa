@@ -1,10 +1,12 @@
 import { none, some } from "../../../generated/typescript/runtime.ts";
 import type { Option } from "../../../generated/typescript/runtime.ts";
+import type { RequestSource } from "../domain/request-source.ts";
 import { parametersOf } from "./parameters.ts";
 import type { RequestParameters } from "./parameters.ts";
 
 export type Incoming = {
   readonly headers: Headers;
+  readonly source: RequestSource;
   readonly query: RequestParameters;
   readonly form: Option<RequestParameters>;
   readonly encodedForm: string;
@@ -29,8 +31,8 @@ const readText = async (request: Request): Promise<Option<string>> => {
   return some(Buffer.concat(chunks).toString("utf8"));
 };
 
-export const readIncoming = async (request: Request, url: URL): Promise<Option<Incoming>> => {
-  const incoming = { headers: request.headers, query: parametersOf(url.searchParams) };
+export const readIncoming = async (request: Request, url: URL, source: RequestSource): Promise<Option<Incoming>> => {
+  const incoming = { headers: request.headers, source, query: parametersOf(url.searchParams) };
   if (request.method !== "POST" || !isForm(request.headers)) return some({ ...incoming, form: none(), encodedForm: "" });
   const text = await readText(request);
   if (text.kind === "None") return none();

@@ -5,7 +5,7 @@ import {
 import { standardExterns } from "../../../generated/typescript/standard.ts";
 import { base64url } from "../../../generated/typescript/std.ts";
 import { ClientName } from "../config.ts";
-import type { RegisteredClient } from "../config.ts";
+import type { LoginThrottleSettings, RegisteredClient } from "../config.ts";
 import { composeOpenIdProvider } from "../demo.ts";
 import type { OpenIdProvider, User } from "../demo.ts";
 import { Password, Username } from "../host/accounts.ts";
@@ -13,6 +13,7 @@ import type { Clock } from "../host/clock.ts";
 import { generateSigningKey } from "../host/keys.ts";
 import type { Random } from "../host/random.ts";
 import { createMemoryStore } from "../store/memory.ts";
+import { createMemoryThrottleStore } from "../store/throttle.ts";
 import { conformanceIssuer, redirectUri } from "./settings.ts";
 
 export type ClientCredentials = { readonly id: ClientId; readonly secret: ClientSecret };
@@ -26,6 +27,13 @@ export type ConformanceDependencies = {
   readonly clock: Clock;
   readonly random: Random;
   readonly reportError: (error: unknown) => void;
+};
+
+const loginThrottle: LoginThrottleSettings = {
+  usernameAndSource: { attempts: 1_000, windowSeconds: 900 },
+  source: { attempts: 1_000, windowSeconds: 900 },
+  username: { attempts: 1_000, windowSeconds: 3600 },
+  registration: { attempts: 1_000, windowSeconds: 3600 },
 };
 
 export type ConformanceProvider = OpenIdProvider & { readonly credentials: Credentials };
@@ -54,6 +62,8 @@ export const createConformanceProvider = async ({ clock, random, reportError }: 
     ],
     signingKey: await generateSigningKey(),
     openStore: createMemoryStore,
+    openThrottleStore: createMemoryThrottleStore,
+    loginThrottle,
     clock,
     random,
     reportError,
