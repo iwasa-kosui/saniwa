@@ -2401,12 +2401,14 @@ impl<E: Externs> Rules<E> {
     /// scope の空白で区切った値のうち、対応するものを集める。大文字小文字を区別し、ほかの値は無視する
     #[doc(alias = "requestedScopes")]
     pub fn requested_scopes(&self, scope: &ScopeParam) -> Set<Scope> {
-        let requested = split(scope.as_str(), " ", ScopeToken)
-            .iter()
-            .fold(Set::<ScopeToken>::new(), |collected, token| collected.union(&Set::from([token.clone()])));
+        let requested = split(scope.as_str(), " ", ScopeToken);
         SUPPORTED_SCOPES.iter().fold(Set::<Scope>::new(), |found, &supported| {
             // session/scope/understood: 認可リクエストの scope のうち、理解する値だけを使い、ほかは無視する
-            if requested.contains(&self.scope_token(supported)) { found.union(&Set::from([supported])) } else { found }
+            if requested.iter().fold(false, |seen, token| seen || *token == self.scope_token(supported)) {
+                found.union(&Set::from([supported]))
+            } else {
+                found
+            }
         })
     }
 

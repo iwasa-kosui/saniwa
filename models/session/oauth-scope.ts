@@ -1,4 +1,4 @@
-import { applies, byDecision, constant, constraint, fn1, ifElse, join, letIn, listFilter, listLit, matchEnum, setLit, setOf, split } from "../../src/dsl/core.ts";
+import { applies, bool, byDecision, constant, constraint, fn1, ifElse, join, letIn, listFilter, listLit, matchEnum, setLit, setOf, split } from "../../src/dsl/core.ts";
 import type { FnSpec, P, T } from "../../src/dsl/core.ts";
 import * as dec from "./decisions.ts";
 import * as rq from "./requirements.ts";
@@ -47,7 +47,7 @@ export const requestedScopes = fn1(
   (scope) =>
     letIn(
       "requested",
-      split(scope, " ", ScopeToken).listFold(setLit(ScopeToken), "collected", "token", (collected, token) => collected.union(setLit(ScopeToken, token))),
+      split(scope, " ", ScopeToken),
       (requested) =>
         supportedScopes.fold(setLit(Scope), "found", "supported", (found, supported) =>
           ifElse(
@@ -57,7 +57,7 @@ export const requestedScopes = fn1(
                 title: "認可リクエストの scope のうち、理解する値だけを使い、ほかは無視する",
                 basis: [applies(rq.coreScopeUnknownIgnored), byDecision(dec.standardScopes)],
               },
-              requested.contains(scopeToken.call(supported)),
+              requested.listFold(bool(false), "seen", "token", (seen, token) => seen.or(token.eq(scopeToken.call(supported)))),
             ),
             found.union(setLit(Scope, supported)),
             found,
