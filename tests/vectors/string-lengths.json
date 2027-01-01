@@ -1,0 +1,14 @@
+{
+  "vectors": [
+    { "name": "空文字列", "text": "", "length": 0, "languages": ["typescript", "java", "go", "rust"] },
+    { "name": "ASCII の1文字", "text": "a", "length": 1, "languages": ["typescript", "java", "go", "rust"] },
+    { "name": "ひらがな", "text": "\u3042", "length": 1, "languages": ["typescript", "java", "go", "rust"] },
+    { "name": "補助面の漢字", "text": "\ud842\udfb7", "length": 1, "languages": ["typescript", "java", "go", "rust"] },
+    { "name": "絵文字", "text": "\ud83d\ude00", "length": 1, "languages": ["typescript", "java", "go", "rust"] },
+    { "name": "ゼロ幅接合子でつないだ絵文字", "text": "\ud83d\udc68\u200d\ud83d\udc69\u200d\ud83d\udc67", "length": 5, "languages": ["typescript", "java", "go", "rust"] },
+    { "name": "結合文字", "text": "\u304b\u3099", "length": 2, "languages": ["typescript", "java", "go", "rust"] },
+    { "name": "異体字セレクタ付きの漢字", "text": "\u845b\udb40\udd00", "length": 2, "languages": ["typescript", "java", "go", "rust"] },
+    { "name": "対になっていない上位サロゲート", "text": "\ud83d", "length": 1, "languages": ["typescript", "java"] },
+    { "name": "対になっていない下位サロゲート", "text": "\ude00", "length": 1, "languages": ["typescript", "java"] }
+  ]
+}

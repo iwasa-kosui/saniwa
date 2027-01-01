@@ -88,8 +88,9 @@ export const describeConstraintViolation = (decl: TypeDecl, value: string): stri
   switch (decl.kind) {
     case "string": {
       if (!charsetPatterns[decl.charset].test(value)) return `文字集合 ${decl.charset} に含まれない文字があります`;
-      if (decl.minLength !== undefined && value.length < decl.minLength) return `長さが下限 ${decl.minLength} 未満です`;
-      if (decl.maxLength !== undefined && value.length > decl.maxLength) return `長さが上限 ${decl.maxLength} を超えています`;
+      const length = [...value].length;
+      if (decl.minLength !== undefined && length < decl.minLength) return `長さが下限 ${decl.minLength} 未満です`;
+      if (decl.maxLength !== undefined && length > decl.maxLength) return `長さが上限 ${decl.maxLength} を超えています`;
       return undefined;
     }
     case "uri": {
