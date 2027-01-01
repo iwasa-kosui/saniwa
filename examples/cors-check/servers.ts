@@ -22,6 +22,7 @@ import { listen } from "../typescript-op/server/listen.ts";
 import type { ListenFailure } from "../typescript-op/server/listen.ts";
 import { clientAddresses, clientOrigin, providerAddresses, providerOrigin } from "../typescript-op/server/settings.ts";
 import { createMemoryStore } from "../typescript-op/store/memory.ts";
+import { createMemoryThrottleStore } from "../typescript-op/store/throttle.ts";
 import { createPage } from "./page.ts";
 
 const providerPort = 18443;
@@ -65,7 +66,7 @@ export const startServers = async (reportError: (error: unknown) => void): Promi
   const user = { id: AccountId.from("cors-check-user"), username: Username.from("demo"), password: Password.from(base64url(systemRandom(16))) };
   const provider = await createOpenIdProvider({
     issuer: origins.provider, users: [user], clients: [client], signingKey: await generateSigningKey(), openStore: createMemoryStore,
-    clock: systemClock, random: systemRandom, reportError,
+    openThrottleStore: createMemoryThrottleStore, clock: systemClock, random: systemRandom, reportError,
   });
   if (provider.kind === "Err") return err({ kind: "ProviderRejected" });
   const { handler, sweep } = provider.value;

@@ -4,7 +4,7 @@ import { systemRandom } from "../../examples/typescript-op/host/random.ts";
 import type { Handler } from "../../examples/typescript-op/http/dispatch.ts";
 import { int } from "../../generated/typescript/runtime.ts";
 import { ServerUri } from "../../generated/typescript/session.ts";
-import { formBody, pageOf } from "./example-op.ts";
+import { formBody, loopback, pageOf } from "./example-op.ts";
 import type { Page } from "./example-op.ts";
 
 export const providerOrigin = "https://localhost:8443";
@@ -19,10 +19,12 @@ export const startDemo = async (intercept: (send: Send) => Send = (send) => send
     clock: () => int(now),
     random: systemRandom,
     reportError: (error) => errors.push(error),
-    connect: (provider) => intercept(provider),
+    connect: (provider) => intercept((request) => provider(request, loopback)),
   });
   return {
     ...demo,
+    provider: (request: Request) => demo.provider(request, loopback),
+    client: (request: Request) => demo.client(request, loopback),
     errors,
     credentials: { username: demo.user.username, password: demo.user.password.reveal() },
     now: () => int(now),
@@ -37,7 +39,7 @@ export type Visit = { readonly url: URL; readonly page: Page; readonly redirects
 export const claimsIn = ({ page }: Visit): ReadonlyMap<string, string> =>
   new Map([...page.body.matchAll(/<dt>([^<]*)<\/dt><dd>([^<]*)<\/dd>/gu)].map(([, name = "", value = ""]) => [name, value]));
 
-type Handlers = Pick<RunningDemo, "provider" | "client">;
+type Handlers = { readonly provider: Handler; readonly client: Handler };
 type Origins = { readonly provider: string; readonly client: string };
 
 const origins: Origins = { provider: providerOrigin, client: clientOrigin };
@@ -56,7 +58,7 @@ export const createVisitor = ({ provider, client }: Handlers, at: Origins = orig
     const { handler, cookies } = siteOf(url.origin);
     const headers = new Headers(init.headers);
     if (cookies.size > 0) headers.set("cookie", [...cookies].map(([name, value]) => `${name}=${value}`).join("; "));
-    const response = await handler(new Request(url, { ...init, headers }));
+    const response = await handler(new Request(url, { ...init, headers }), loopback);
     for (const cookie of response.headers.getSetCookie()) {
       const [pair = "", ...attributes] = cookie.split("; ");
       const separator = pair.indexOf("=");
