@@ -281,7 +281,8 @@ isUsed.call(code),</code></pre></figure>
 
       <section id="scope">
         <h2>標準仕様への対応</h2>
-        <p>saniwa が対応するのは、認可コードフローによるログインです。標準仕様ごとに、満たす要件とその実現方法、できないことを示します。</p>
+        <p>saniwa が対応するのは、認可コードフローによるログインです。アカウントの登録と選択、情報提供への同意、OpenID Provider 側でのログアウトにも対応しています。</p>
+        <p>標準仕様ごとに、満たす要件とその実現方法、できないことを示します。</p>
         <div class="tabs standards" data-tabs>
           <div class="tablist" aria-label="標準仕様" hidden>
             <button type="button" id="tab-std-core" aria-controls="panel-std-core">OpenID Connect Core</button>
@@ -301,9 +302,9 @@ isUsed.call(code),</code></pre></figure>
                 <h5>満たす要件と実現方法</h5>
                 <dl>
                   <dt>登録済みの宛先にだけ応答する</dt>
-                  <dd>リクエストの <code>redirect_uri</code> を登録値と完全一致で比較します。一致しない場合はリダイレクトせず、エラー画面の内容を返します。</dd>
+                  <dd>リクエストの <code>redirect_uri</code> を登録値と完全一致で比較します。例外は、ネイティブアプリのループバック宛てのポート番号だけです。一致しない場合はリダイレクトせず、エラー画面の内容を返します。</dd>
                   <dt>再認証やログイン画面の省略の指定に従う</dt>
-                  <dd><code>prompt=login</code> では認証済みでも再認証を求め、<code>prompt=none</code> で操作が必要な場合はエラーを返します。条件を満たすまで、認可コードは発行しません。</dd>
+                  <dd><code>prompt=login</code> では認証済みでも再認証を求め、<code>prompt=none</code> で操作が必要な場合はエラーを返します。<code>max_age</code> を指定すると、認証からの経過時間が上限を超えた場合に再認証を求めます。条件を満たすまで、認可コードは発行しません。</dd>
                   <dt>リクエストと ID Token を対応づける</dt>
                   <dd>リクエストの <code>nonce</code> を認可コードとともに保存し、ID Token の内容に設定します。</dd>
                   <dt>指定と異なるユーザーをログインさせない</dt>
