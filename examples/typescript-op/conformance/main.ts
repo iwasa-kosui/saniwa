@@ -37,18 +37,20 @@ const start = async (): Promise<void> => {
   if (opened.kind === "Err") return fail(opened.value.map(listenFailureText).join("\n"));
   const { close } = opened.value;
 
+  const written = writeCredentials(credentialsPath, credentials);
+  let stopping: Promise<void> | undefined;
+  const stop = (): void => {
+    stopping ??= written.catch(() => undefined).then(() => removeCredentials(credentialsPath)).catch(reportError).then(close).catch(reportError);
+  };
+  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(signal, stop);
+
   try {
-    await writeCredentials(credentialsPath, credentials);
+    await written;
   } catch (error) {
     await close();
     throw error;
   }
-
-  const stop = (): void => {
-    removeCredentials(credentialsPath).catch(reportError).then(close).catch(reportError);
-  };
-  process.once("SIGINT", stop);
-  process.once("SIGTERM", stop);
+  if (stopping !== undefined) return;
 
   console.log(`saniwa の適合試験専用の OpenID Provider を起動しました。公開環境では使用しないでください。
 
