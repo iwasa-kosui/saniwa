@@ -417,19 +417,25 @@ export const lowerActions = (m: Module, options: LowerOptions): Result<Lowered, 
     // Map に無いキーを引くと評価が失敗する。先に存在を確かめ、無ければ NotApplicable にする
     const lookups = (e: Expr, where: string, known: readonly Expr[], wanted?: boolean): readonly Expr[] => {
       const found: Expr[] = [];
-      const skippable: { readonly get: Expr; readonly has: Expr; readonly earlier: readonly Expr[] }[] = [];
-      const unlisted = (has: Expr, earlier: readonly Expr[] = []): boolean => ![...known, ...found, ...earlier].some((k) => same(k, has));
-      const visit = (x: Expr, value: boolean | undefined, sure: boolean, earlier: readonly Expr[]): void => {
+      const skippable: { readonly get: MapGet; readonly earlier: readonly Expr[]; readonly assumed: readonly PresentKey[] }[] = [];
+      const hasKey = (get: MapGet): Expr => ({ kind: "contains", set: { kind: "mapKeys", map: get.map }, item: get.key });
+      const held = (get: MapGet, assumed: readonly PresentKey[]): boolean =>
+        presentIn(get.map, get.key, [...assumed, ...[...known, ...found].flatMap((k) => presentWhen(k, true))]);
+      const visit = (x: Expr, value: boolean | undefined, sure: boolean, earlier: readonly Expr[], assumed: readonly PresentKey[]): void => {
         const left = x.kind === "binary" && x.op === "and" && value === true ? conjuncts(x.left) : [];
-        operands(x, value).forEach((c, i) => visit(c.expr, c.wanted, sure && c.sure, i === 0 ? earlier : [...earlier, ...left]));
+        const shortCircuit = x.kind === "binary" && (x.op === "and" || x.op === "or" || x.op === "implies") ? x : undefined;
+        // 条件の前に置く確認は短絡より先に評価するので、その中では外側の左辺で分かる存在を前提にしない
+        const inherited = x.kind === "mapGet" && sure ? [] : assumed;
+        const onRight = shortCircuit === undefined ? inherited : [...inherited, ...presentWhen(shortCircuit.left, shortCircuit.op !== "or")];
+        operands(x, value).forEach((c, i) =>
+          visit(c.expr, c.wanted, sure && c.sure, i === 0 ? earlier : [...earlier, ...left], i === 0 ? inherited : onRight));
         if (x.kind !== "mapGet") return;
-        const has: Expr = { kind: "contains", set: { kind: "mapKeys", map: x.map }, item: x.key };
-        if (!sure) skippable.push({ get: x, has, earlier });
-        else if (unlisted(has)) found.push(has);
+        if (!sure) skippable.push({ get: x, earlier, assumed });
+        else if (!held(x, [])) found.push(hasKey(x));
       };
-      visit(e, wanted, true, []);
+      visit(e, wanted, true, [], []);
       for (const x of skippable) {
-        if (unlisted(x.has, x.earlier)) fail(`評価されるとは限らない位置で ${describeExpr(x.get)} を引いています。式は${where}です。キーが無いときの結果が評価器と変わります。条件式 (ifElse) でキーの存在を確かめてから引いてください`);
+        if (!held(x.get, x.assumed) && !x.earlier.some((k) => same(k, hasKey(x.get)))) fail(`評価されるとは限らない位置で ${describeExpr(x.get)} を引いています。式は${where}です。キーが無いときの結果が評価器と変わります。条件式 (ifElse) でキーの存在を確かめてから引いてください`);
       }
       return found;
     };
@@ -523,10 +529,12 @@ export const lowerActions = (m: Module, options: LowerOptions): Result<Lowered, 
               const failed = s.scrutineeTy.kind === "result" && b.variant === errVariant;
               const binder = b.binder ?? (failed ? errorField : undefined);
               const env = binder === undefined || payload === undefined ? next.env : new Map([...next.env, [binder, payload]]);
+              // 腕の束縛が同じ名前を隠すので、その名前を含む確認は引き継がない
+              const known = binder === undefined ? next.known : next.known.filter((k) => !mentions(k, [binder]));
               const inner: Context =
                 failed && binder !== undefined && payload !== undefined
-                  ? { ...next, env, failure: { value: ref(binder), ty: payload } }
-                  : { ...next, env };
+                  ? { ...next, env, known, failure: { value: ref(binder), ty: payload } }
+                  : { ...next, env, known };
               const body = steps([...b.steps, ...rest], inner);
               return binder === undefined ? { variant: b.variant, body } : { variant: b.variant, binder, body };
             }),
