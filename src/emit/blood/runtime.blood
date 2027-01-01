@@ -62,6 +62,8 @@ pub enum Charset {
     Ascii,
     Base64Url,
     Unreserved,
+    Text,
+    MultilineText,
 }
 
 priv fn Charset.name(c: Charset) -> str {
@@ -69,6 +71,8 @@ priv fn Charset.name(c: Charset) -> str {
         .Ascii => "ascii",
         .Base64Url => "base64url",
         .Unreserved => "unreserved",
+        .Text => "text",
+        .MultilineText => "multilineText",
     }
 }
 
@@ -76,11 +80,37 @@ priv fn is_letter(b: u8) -> bool { (b >= 'A' && b <= 'Z') || (b >= 'a' && b <= '
 
 priv fn is_alphanumeric(b: u8) -> bool { is_letter(b) || (b >= '0' && b <= '9') }
 
-priv fn Charset.allows(c: Charset, b: u8) -> bool {
+priv fn is_text(u: u32) -> bool {
+    (u >= 0x20 && u <= 0x7E) ||
+        (u >= 0xA0 && u <= 0x2027) ||
+        (u >= 0x202F && u <= 0x2065) ||
+        (u >= 0x206A && u <= 0xD7FF) ||
+        (u >= 0xE000 && u <= 0xFDCF) ||
+        (u >= 0xFDF0 && u <= 0xFFFD) ||
+        (u >= 0x10000 && u % 0x10000 <= 0xFFFD)
+}
+
+priv fn is_blank(u: u32) -> bool {
+    (u >= 0x09 && u <= 0x0D) ||
+        u == 0x20 ||
+        u == 0x85 ||
+        u == 0xA0 ||
+        u == 0x1680 ||
+        (u >= 0x2000 && u <= 0x200A) ||
+        u == 0x2028 ||
+        u == 0x2029 ||
+        u == 0x202F ||
+        u == 0x205F ||
+        u == 0x3000
+}
+
+priv fn Charset.allows(c: Charset, u: u32) -> bool {
     match c {
-        .Ascii => b >= ' ' && b <= '~',
-        .Base64Url => is_alphanumeric(b) || b == '_' || b == '-',
-        .Unreserved => is_alphanumeric(b) || b == '-' || b == '.' || b == '_' || b == '~',
+        .Ascii => u >= ' ' && u <= '~',
+        .Base64Url => u < 0x80 && (is_alphanumeric(u.to_u8()) || u == '_' || u == '-'),
+        .Unreserved => u < 0x80 && (is_alphanumeric(u.to_u8()) || u == '-' || u == '.' || u == '_' || u == '~'),
+        .Text => is_text(u),
+        .MultilineText => u == '\n' || is_text(u),
     }
 }
 
@@ -99,12 +129,30 @@ pub fn check_string(
     min_length: Option<u64>,
     max_length: Option<u64>,
 ) -> Result<(), ParseError> {
-    for i in 0..text.len() {
-        if !charset.allows(text.byte(i)) {
+    for ch in text.chars() {
+        let u: u32 = ch
+        if !charset.allows(u) {
             return .Err(ParseError.new(type_name, "文字集合 ${charset.name()} に含まれない文字があります"))
         }
     }
     check_length(type_name, text, min_length, max_length)
+}
+
+pub fn check_non_blank_string(
+    type_name: str,
+    text: str,
+    charset: Charset,
+    min_length: Option<u64>,
+    max_length: Option<u64>,
+) -> Result<(), ParseError> {
+    check_string(type_name, text, charset, min_length, max_length)?
+    for ch in text.chars() {
+        let u: u32 = ch
+        if !is_blank(u) {
+            return .Ok(())
+        }
+    }
+    .Err(ParseError.new(type_name, "空か、空白だけの文字列です"))
 }
 
 priv fn check_length(

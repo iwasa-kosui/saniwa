@@ -42,11 +42,17 @@ const parserOf = <T>(type: string, violation: (input: unknown) => string | undef
 
 export const Int: Parser<Int> = parserOf("Int", (v) => (isInt(v) ? undefined : "安全な整数ではありません"));
 
+const textRanges = `\\x20-\\x7e\\xa0-\\u2027\\u202f-\\u2065\\u206a-\\ud7ff\\ue000-\\ufdcf\\ufdf0-\\ufffd${Array.from({ length: 16 }, (_, i) => `\\u{${(i + 1).toString(16)}0000}-\\u{${(i + 1).toString(16)}fffd}`).join("")}`;
+
 const charsets = {
   ascii: /^[\x20-\x7e]*$/u,
   base64url: /^[A-Za-z0-9_-]*$/u,
   unreserved: /^[A-Za-z0-9\-._~]*$/u,
+  text: new RegExp(`^[${textRanges}]*$`, "u"),
+  multilineText: new RegExp(`^[\\x0a${textRanges}]*$`, "u"),
 } as const;
+
+const blank = /^[\t-\r\x20\x85\xa0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]*$/u;
 
 export const idType = <T>(type: string): Parser<T> =>
   parserOf(type, (v) => {
@@ -66,12 +72,12 @@ const lengthViolation = (text: string, limits: { readonly minLength?: number; re
 
 export const stringType = <T>(
   type: string,
-  limits: { readonly charset: keyof typeof charsets; readonly minLength?: number; readonly maxLength?: number },
+  limits: { readonly charset: keyof typeof charsets; readonly minLength?: number; readonly maxLength?: number; readonly notBlank?: true },
 ): Parser<T> =>
   parserOf(type, (v) => {
     if (typeof v !== "string") return "文字列ではありません";
     if (!charsets[limits.charset].test(v)) return `文字集合 ${limits.charset} に含まれない文字があります`;
-    return lengthViolation(v, limits);
+    return lengthViolation(v, limits) ?? (limits.notBlank === true && blank.test(v) ? "空か、空白だけの文字列です" : undefined);
   });
 
 /** 秘密の文字列。比較の時間から内容を推測されず、ログや JSON に値を出さない。値が要るときだけ reveal を使う */

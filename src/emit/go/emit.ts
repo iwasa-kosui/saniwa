@@ -511,8 +511,9 @@ export const emitGo = (model: Module, options: GoOptions): Result<GoOutput, read
         case "id":
           return scalar(d, texts, ["value.NonEmpty"], textAccessor(d));
         case "string": {
-          const charset = { ascii: "ASCII", base64url: "Base64URL", unreserved: "Unreserved" }[d.charset];
-          const rules = [`value.${charset}`, ...limit("MinLength", d.minLength), ...limit("MaxLength", d.maxLength)];
+          const charset = { ascii: "ASCII", base64url: "Base64URL", unreserved: "Unreserved", text: "UnicodeText", multilineText: "MultilineText" }[d.charset];
+          const blank = d.notBlank === true ? ["value.NotBlank"] : [];
+          const rules = [`value.${charset}`, ...limit("MinLength", d.minLength), ...limit("MaxLength", d.maxLength), ...blank];
           return d.secret === true ? scalar(d, secrets, rules, secretAccessors(d)) : scalar(d, texts, rules, textAccessor(d));
         }
         case "uri":
