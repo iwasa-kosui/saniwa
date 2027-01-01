@@ -32,7 +32,7 @@ const reasonTexts: Readonly<Record<PageReason, string>> = {
   UnknownClient: "リクエスト元のサービスを確認できません。サービスの提供元に問い合わせてください。",
   MismatchedRedirectUri: "サービスの戻り先を確認できません。サービスの提供元に問い合わせてください。",
   AlreadyCompleted: "この手続きは完了しています。サービスの画面を確認してください。",
-  UnknownRequest: "手続きを続行できません。サービスの画面から操作をやり直してください。",
+  UnknownRequest: "手続きが無効か、有効期限が切れています。サービスの画面から操作をやり直してください。",
 };
 
 const scopeTexts: ReadonlyMap<string, string> = new Map([

@@ -1,4 +1,4 @@
-import { int, intT, mapLit, none, setLit } from "../../src/dsl/core.ts";
+import { durationSeconds, int, intT, mapLit, none, setLit } from "../../src/dsl/core.ts";
 import type { Expr, Module } from "../../src/ir/ir.ts";
 import { Ident, VariantName } from "../../src/ir/name.ts";
 import { rewriteExpr, rewriteModule } from "../../src/ir/transform.ts";
@@ -6,7 +6,8 @@ import { constantFalse, constantTrue, replaceCalls, rewriteFnBody } from "../../
 import type { Mutation } from "../../src/mutate/mutate.ts";
 import { profileClaims } from "./claims.ts";
 import { supportedScopes } from "./parameters.ts";
-import { AccountId, AuthorizationRedirect, AuthorizationResponse, AuthorizationResult, BrowserId, BrowserSecret, ClientId, ClientState, ErrorCode, ErrorPage, HeaderValue, LoginTarget, Nonce, Operation, PageReason, RedirectUri, Refusal, RequestBindingId, RequestSecret, Screen, ServerUri } from "./types.ts";
+import { requestLifetime } from "./rules.ts";
+import { AccountId, AuthorizationRedirect, AuthorizationResponse, AuthorizationResult, BrowserId, BrowserSecret, ClientId, ClientState, ErrorCode, ErrorPage, HeaderValue, LoginTarget, Nonce, Operation, PageReason, RedirectUri, Refusal, RequestBindingId, RequestCookie, Screen, ServerUri } from "./types.ts";
 
 const first = (args: readonly Expr[]): Expr => args[0] ?? constantFalse;
 
@@ -85,6 +86,20 @@ const dropConstraint = (name: string, target: string, summary: string, fn: strin
   target,
   summary,
   apply: (m) => rewriteFnBody(m, fn, (e) => (e.kind === "constraint" && e.constraint.id === id ? constantTrue : e)),
+});
+
+const ignoreRequestExpiry = (name: string, target: string, summary: string, fn: string): Mutation => ({
+  name,
+  target,
+  summary,
+  apply: (m) => rewriteFnBody(m, fn, (e) => (e.kind === "call" && e.fn === "requestFresh" ? constantTrue : e)),
+});
+
+const answerExpiredRequest = (name: string, summary: string, fn: string): Mutation => ({
+  name,
+  target: "expiredRequestUnavailable",
+  summary,
+  apply: (m) => rewriteFnBody(m, fn, (e) => (e.kind === "call" && e.fn === "availableRequest" ? first(e.args) : e)),
 });
 
 export const mutants: readonly Mutation[] = [
@@ -283,7 +298,7 @@ export const mutants: readonly Mutation[] = [
     target: "requestCookieMatchesRequest",
     summary: "開始の応答に、リクエストの Cookie の値を含めない",
     apply: (m) =>
-      rewriteFnBody(m, "requestCookieOf", (e) => (e.kind === "some" && e.value.kind === "ref" && e.value.name === "secret" ? none(RequestSecret).expr : e)),
+      rewriteFnBody(m, "requestCookieOf", (e) => (e.kind === "some" && e.value.kind === "record" && e.value.type === "RequestCookie" ? none(RequestCookie).expr : e)),
   },
   dropConstraint(
     "returnCookieAfterCompletion", "requestCookieMatchesRequest", "完了か失敗したリクエストの開始の応答にも、Cookie の値を含める",
@@ -292,6 +307,17 @@ export const mutants: readonly Mutation[] = [
   dropConstraint(
     "returnUnmatchedCookie", "requestCookieMatchesRequest", "記録した値と一致しない Cookie の値も、開始の応答に含める",
     "requestCookieOf", "session/response/request-cookie-match",
+  ),
+  ignoreRequestExpiry("operateExpiredRequest", "expiredRequestUnavailable", "期限を過ぎたリクエストの選択、ログイン、同意、新規登録を受け付ける", "acceptOperation"),
+  ignoreRequestExpiry("cancelExpiredRequest", "expiredRequestUnavailable", "期限を過ぎたリクエストの取り消しを受け付ける", "cancelRequest"),
+  ignoreRequestExpiry("completeExpiredRequest", "expiredRequestUnavailable", "期限を過ぎたリクエストの発行の完了を受け付ける", "completeRequest"),
+  ignoreRequestExpiry("issueAfterRequestExpiry", "issuedBeforeRequestExpiry", "リクエストの期限の後に、コードを発行する", "completeRequest"),
+  answerExpiredRequest("showExpiredRequest", "期限を過ぎたリクエストの状態で、画面とリダイレクトを決める", "authorizationResponse"),
+  answerExpiredRequest("returnExpiredRequestCookie", "期限を過ぎたリクエストの開始の呼び直しに、リクエストの Cookie の値を返す", "startResponse"),
+  answerExpiredRequest("returnExpiredLoginCookie", "期限を過ぎたリクエストのログインと新規登録の呼び直しに、ログイン状態の Cookie の値を返す", "signInResponse"),
+  changeField(
+    "fullRequestCookieLifetime", "requestCookieExpiresWithRequest", "開始の呼び直しでも、リクエストの Cookie の Max-Age を有効期間の全体にする",
+    "requestCookieOf", "maxAge", durationSeconds(requestLifetime).expr,
   ),
   {
     name: "completeWithoutOriginCheck",

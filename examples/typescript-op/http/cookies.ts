@@ -2,7 +2,7 @@ import { base64url } from "../../../generated/typescript/std.ts";
 import { none } from "../../../generated/typescript/runtime.ts";
 import type { Option } from "../../../generated/typescript/runtime.ts";
 import { BrowserSecret, RequestSecret } from "../../../generated/typescript/session.ts";
-import type { RequestId } from "../../../generated/typescript/session.ts";
+import type { RequestCookie, RequestId } from "../../../generated/typescript/session.ts";
 import { optionOf } from "../option.ts";
 import type { TextParser } from "./parameters.ts";
 
@@ -28,5 +28,5 @@ export const readLoginCookie = (headers: Headers): Option<BrowserSecret> => read
 export const readRequestCookie = (headers: Headers, rid: RequestId): Option<RequestSecret> => readCookie(headers, requestName(rid), RequestSecret);
 
 export const loginCookie = (secret: BrowserSecret): string => `${loginName}=${secret.reveal()}; ${attributes}`;
-export const requestCookie = (rid: RequestId, secret: RequestSecret): string => `${requestName(rid)}=${secret.reveal()}; ${attributes}`;
+export const requestCookie = (rid: RequestId, { secret, maxAge }: RequestCookie): string => `${requestName(rid)}=${secret.reveal()}; ${attributes}; Max-Age=${maxAge}`;
 export const removedRequestCookie = (rid: RequestId): string => `${requestName(rid)}=; ${attributes}; Max-Age=0`;

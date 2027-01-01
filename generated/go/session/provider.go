@@ -39,6 +39,8 @@ type Config struct {
 	CodeLifetime Duration
 	// session/access-token/lifetime: アクセストークンの有効期間を、1時間以下の1秒とする
 	AccessTokenLifetime Duration
+	// session/request/lifetime: 認可リクエストの有効期間を、86400秒以下の4秒とする
+	RequestLifetime Duration
 	// session/config/issuer-value: 発行者の識別子を、配備ごとに1つ決める
 	Issuer ServerUri
 	// session/id-token/lifetime: ID Token の有効期間を1時間とする
@@ -54,6 +56,7 @@ func ModelConfig() Config {
 	return Config{
 		CodeLifetime:        value.Must(ParseDuration(2)),
 		AccessTokenLifetime: value.Must(ParseDuration(1)),
+		RequestLifetime:     value.Must(ParseDuration(4)),
 		Issuer:              value.Must(ParseServerUri("https://op.example")),
 		IdTokenLifetime:     value.Must(ParseDuration(3600)),
 		RegisteredClients: value.MapOf(
@@ -121,6 +124,7 @@ func New(externs Externs, config Config) (*Provider, error) {
 	value.MustBeSet(
 		config.CodeLifetime,
 		config.AccessTokenLifetime,
+		config.RequestLifetime,
 		config.Issuer,
 		config.IdTokenLifetime,
 		config.RegisteredClients,
@@ -132,6 +136,9 @@ func New(externs Externs, config Config) (*Provider, error) {
 	}
 	if !p.AccessTokenLifetimeAllowed(config.AccessTokenLifetime) {
 		return nil, &value.ConfigError{Name: "accessTokenLifetime"}
+	}
+	if !p.RequestLifetimeAllowed(config.RequestLifetime) {
+		return nil, &value.ConfigError{Name: "requestLifetime"}
 	}
 	if !p.RegisteredClientsAllowed(config.RegisteredClients) {
 		return nil, &value.ConfigError{Name: "registeredClients"}
@@ -157,6 +164,17 @@ func (p *Provider) S256Challenge(verifier CodeVerifier) CodeChallenge {
 func (p *Provider) CodeLifetimeAllowed(lifetime Duration) bool {
 	// session/config/code-lifetime: 認可コードの有効期間は、1秒以上10分以下とする
 	return lifetime.Seconds().Greater(value.IntOf(0)) && lifetime.Seconds().LessOrEqual(value.IntOf(600))
+}
+
+// RequestLifetimeAllowed: 設定で渡す認可リクエストの有効期間が、許す範囲にあるか判定する
+func (p *Provider) RequestLifetimeAllowed(lifetime Duration) bool {
+	// session/config/request-lifetime: 認可リクエストの有効期間は、1秒以上86400秒以下とする
+	return lifetime.Seconds().Greater(value.IntOf(0)) && lifetime.Seconds().LessOrEqual(value.IntOf(86400))
+}
+
+// RequestExpiryAt: 認可リクエストの期限を、開始時刻に設定の有効期間を足して求める
+func (p *Provider) RequestExpiryAt(startedAt value.Int) value.Int {
+	return startedAt.Add(p.config.RequestLifetime.Seconds())
 }
 
 // CodeIdOf: 認可コードから、保存に使う識別子を求める
@@ -1009,6 +1027,7 @@ func (p *Provider) StartRequest(
 				CodeChallenge: params.CodeChallenge,
 				Nonce:         params.Nonce,
 				ClientState:   params.ClientState,
+				ExpiresAt:     p.RequestExpiryAt(now),
 				State:         RequestStateFailed{FailureNotRedirected{reason}},
 			},
 			Code: value.None[Code](),
@@ -1028,6 +1047,7 @@ func (p *Provider) StartRequest(
 				CodeChallenge: params.CodeChallenge,
 				Nonce:         params.Nonce,
 				ClientState:   params.ClientState,
+				ExpiresAt:     p.RequestExpiryAt(now),
 				State:         RequestStateFailed{FailureRedirected{error2}},
 			},
 			Code: value.None[Code](),
@@ -1048,6 +1068,7 @@ func (p *Provider) StartRequest(
 				CodeChallenge: params.CodeChallenge,
 				Nonce:         params.Nonce,
 				ClientState:   params.ClientState,
+				ExpiresAt:     p.RequestExpiryAt(now),
 				State:         RequestStateFailed{FailureRedirected{RedirectErrorInvalidRequest}},
 			},
 			Code: value.None[Code](),
@@ -1066,6 +1087,7 @@ func (p *Provider) StartRequest(
 				CodeChallenge: params.CodeChallenge,
 				Nonce:         params.Nonce,
 				ClientState:   params.ClientState,
+				ExpiresAt:     p.RequestExpiryAt(now),
 				State:         RequestStateFailed{FailureRedirected{RedirectErrorInvalidRequest}},
 			},
 			Code: value.None[Code](),
@@ -1086,6 +1108,7 @@ func (p *Provider) StartRequest(
 				CodeChallenge: params.CodeChallenge,
 				Nonce:         params.Nonce,
 				ClientState:   params.ClientState,
+				ExpiresAt:     p.RequestExpiryAt(now),
 				State:         RequestStateFailed{FailureRedirected{RedirectErrorInvalidRequest}},
 			},
 			Code: value.None[Code](),
@@ -1102,6 +1125,7 @@ func (p *Provider) StartRequest(
 		CodeChallenge: params.CodeChallenge,
 		Nonce:         params.Nonce,
 		ClientState:   params.ClientState,
+		ExpiresAt:     p.RequestExpiryAt(now),
 		State:         RequestStatePending{initialPending},
 	}
 	// session/start/authorization-outcome: 認可の結果を、リクエストの状態に対応づける
@@ -1126,7 +1150,13 @@ func (p *Provider) OriginMatches(presented value.Option[RequestBindingId], req A
 	return value.Equal(presented, value.Some(req.Binding))
 }
 
-// AcceptOperation: 操作を受け付けられるか判定する。リクエストの Cookie の値が一致し、操作待ちで、次に必要な操作と一致するときだけ受け付ける
+// RequestFresh: 認可リクエストが期限内か判定する
+func (p *Provider) RequestFresh(req AuthRequest, now value.Int) bool {
+	// session/request/not-expired: 認可リクエストは、現在時刻が期限より前の間だけ続けられる
+	return now.Less(req.ExpiresAt)
+}
+
+// AcceptOperation: 操作を受け付けられるか判定する。リクエストの Cookie の値が一致し、期限内の操作待ちで、次に必要な操作と一致するときだけ受け付ける
 func (p *Provider) AcceptOperation(
 	req AuthRequest,
 	presented value.Option[RequestBindingId],
@@ -1136,6 +1166,9 @@ func (p *Provider) AcceptOperation(
 ) value.Result[PendingState, Refusal] {
 	if !p.OriginMatches(presented, req) {
 		return value.Err[PendingState](RefusalWrongBrowser)
+	}
+	if !p.RequestFresh(req, now) {
+		return value.Err[PendingState](RefusalNotPending)
 	}
 	// session/operation/pending-only: 操作は、操作待ちのリクエストだけが受け付ける
 	switch state := req.State.(type) {
@@ -1346,13 +1379,17 @@ func (p *Provider) RegisterAccount(
 	)
 }
 
-// CancelRequest: 利用者が操作を取り消す。access_denied で失敗にする
+// CancelRequest: 利用者が期限内のリクエストの操作を取り消す。access_denied で失敗にする
 func (p *Provider) CancelRequest(
 	req AuthRequest,
 	presented value.Option[RequestBindingId],
+	now value.Int,
 ) value.Result[AuthRequest, Refusal] {
 	if !p.OriginMatches(presented, req) {
 		return value.Err[AuthRequest](RefusalWrongBrowser)
+	}
+	if !p.RequestFresh(req, now) {
+		return value.Err[AuthRequest](RefusalNotPending)
 	}
 	// session/cancel/pending-only: 取り消せるのは、操作待ちのリクエストだけである
 	switch state := req.State.(type) {
@@ -1368,7 +1405,7 @@ func (p *Provider) CancelRequest(
 	}
 }
 
-// CompleteRequest: 必要な操作が済んだリクエストにコードを発行する。ログアウトや認証の期限切れで操作が必要ならコードを発行しない
+// CompleteRequest: 必要な操作が済んだ期限内のリクエストにコードを発行する。ログアウトや認証の期限切れで操作が必要ならコードを発行しない
 func (p *Provider) CompleteRequest(
 	req AuthRequest,
 	presented value.Option[RequestBindingId],
@@ -1378,6 +1415,9 @@ func (p *Provider) CompleteRequest(
 ) value.Result[Started, Refusal] {
 	if !p.OriginMatches(presented, req) {
 		return value.Err[Started](RefusalWrongBrowser)
+	}
+	if !p.RequestFresh(req, now) {
+		return value.Err[Started](RefusalNotPending)
 	}
 	// session/complete/pending-only: 発行を完了できるのは、操作待ちのリクエストだけである
 	switch state := req.State.(type) {
@@ -2063,9 +2103,21 @@ func (p *Provider) FailureResponse(req AuthRequest, failure Failure) Authorizati
 	}
 }
 
-// AuthorizationResponse: 認可リクエストの状態と、操作したブラウザから、ブラウザに返す応答を決める。request には、識別子に対応するリクエストが無ければ None を渡す。presented には、ブラウザが送ったリクエストの Cookie の値のダイジェストを渡し、Cookie が無ければ None を渡す。issued には、この操作で発行した認可コードを渡し、refusal には、この操作を拒否した理由を渡す
+// AvailableRequest: 応答を決める対象のリクエストを返す。期限を過ぎたリクエストは、存在しないリクエストとして None にする
+func (p *Provider) AvailableRequest(request value.Option[AuthRequest], now value.Int) value.Option[AuthRequest] {
+	if req, ok := request.Get(); ok {
+		// session/response/expired-as-unknown: 期限を過ぎたリクエストへの応答は、リクエストの状態によらず、存在しないリクエストへの応答と同じにする
+		if p.RequestFresh(req, now) {
+			return value.Some(req)
+		}
+		return value.None[AuthRequest]()
+	}
+	return value.None[AuthRequest]()
+}
+
+// AuthorizationResponse: 認可リクエストの状態と、操作したブラウザから、ブラウザに返す応答を決める。request には、識別子に対応するリクエストが無ければ None を渡す。期限を過ぎたリクエストには、存在しないリクエストと同じ応答を返す。presented には、ブラウザが送ったリクエストの Cookie の値のダイジェストを渡し、Cookie が無ければ None を渡す。issued には、この操作で発行した認可コードを渡し、refusal には、この操作を拒否した理由を渡す
 func (p *Provider) AuthorizationResponse(input AuthorizationResponseInput) AuthorizationResponse {
-	if req, ok := input.Request.Get(); ok {
+	if req, ok := p.AvailableRequest(input.Request, input.Now).Get(); ok {
 		// session/response/same-browser: リクエストの状態に応じた応答は、開始時に発行した Cookie の値を示すブラウザにだけ返し、ほかのブラウザには固定の画面を返す
 		if p.OriginMatches(input.Presented, req) {
 			// session/http/authorization-response: 操作待ちなら次の手順を求め、コードを発行したか失敗したら、その結果をブラウザに返す
@@ -2113,12 +2165,14 @@ func (p *Provider) AuthorizationResponse(input AuthorizationResponseInput) Autho
 	return AuthorizationResponseShowError{p.ErrorPage(PageReasonUnknownRequest)}
 }
 
-// RequestCookieOf: 認可リクエストの開始の応答に含める、リクエストの Cookie の値を決める。リクエストが操作待ちで、値のダイジェストが記録した値と一致すれば、開始を呼び直したときも値を返す
+// RequestCookieOf: 認可リクエストの開始の応答に含める、リクエストの Cookie の値と Max-Age を決める。リクエストが操作待ちで、値のダイジェストが記録した値と一致すれば、開始を呼び直したときも値を返す。Max-Age は、期限までの残り秒数である
 func (p *Provider) RequestCookieOf(
 	request value.Option[AuthRequest],
 	secret RequestSecret,
-) value.Option[RequestSecret] {
+	now value.Int,
+) value.Option[RequestCookie] {
 	if req, ok := request.Get(); ok {
+		// session/response/request-cookie-max-age: リクエストの Cookie の値を返すときは、期限までの残り秒数を Max-Age として含める
 		if /* session/response/request-cookie-pending */ func() bool {
 			switch state := req.State.(type) {
 			case RequestStatePending:
@@ -2132,15 +2186,15 @@ func (p *Provider) RequestCookieOf(
 			}
 		}() &&
 			/* session/response/request-cookie-match */ p.OriginMatches(value.Some(p.RequestBindingOf(secret)), req) {
-			return value.Some(secret)
+			return value.Some(RequestCookie{Secret: secret, MaxAge: req.ExpiresAt.Sub(now)})
 		}
-		return value.None[RequestSecret]()
+		return value.None[RequestCookie]()
 	}
 	// session/response/no-request-cookie-without-request: リクエストが無ければ、リクエストの Cookie の値を返さない
-	return value.None[RequestSecret]()
+	return value.None[RequestCookie]()
 }
 
-// StartResponse: 認可リクエストの開始の応答を決める。secret には、この開始のために作ったリクエストの Cookie の値を渡し、開始を呼び直すときは同じ値を渡す。requestCookie が Some のときだけ、組み込むアプリケーションはその値を Cookie に保存させる
+// StartResponse: 認可リクエストの開始の応答を決める。secret には、この開始のために作ったリクエストの Cookie の値を渡し、開始を呼び直すときは同じ値を渡す。requestCookie が Some のときだけ、組み込むアプリケーションは、secret を Cookie の値とし、maxAge を Cookie の Max-Age とする
 func (p *Provider) StartResponse(
 	request value.Option[AuthRequest],
 	secret RequestSecret,
@@ -2160,7 +2214,7 @@ func (p *Provider) StartResponse(
 				Refusal:   refusal,
 			},
 		),
-		RequestCookie: p.RequestCookieOf(request, secret),
+		RequestCookie: p.RequestCookieOf(p.AvailableRequest(request, now), secret, now),
 	}
 }
 
@@ -2194,7 +2248,7 @@ func (p *Provider) SignInResponse(
 	now value.Int,
 	refusal value.Option[Refusal],
 ) SignInResponse {
-	loginCookie := p.LoginCookieOf(request, presented, renewedSession, account, secret)
+	loginCookie := p.LoginCookieOf(p.AvailableRequest(request, now), presented, renewedSession, account, secret)
 	return SignInResponse{
 		Page: p.AuthorizationResponse(
 			AuthorizationResponseInput{
@@ -2654,7 +2708,7 @@ func (p *Provider) CancelAction(state SessionState, params CancelActionInput) Ca
 		return CancelActionOutcomeNotApplicable{p.CancelActionResponse(state, params, value.None[Refusal](), false)}
 	}
 	req := state.Requests.Get(params.Rid)
-	cancelled, error2, ok := p.CancelRequest(req, params.Presented).Get()
+	cancelled, error2, ok := p.CancelRequest(req, params.Presented, state.Clock).Get()
 	if !ok {
 		return CancelActionOutcomeRefused{
 			CancelActionRefused{Error: error2, Response: p.CancelActionResponse(state, params, value.Some(error2), false)},

@@ -73,6 +73,12 @@ import {
   renewalKeepsAccounts,
   emptiedCookieStaysEmpty,
   requestCookieMatchesRequest,
+  requestCookieExpiresWithRequest,
+  issuedBeforeRequestExpiry,
+  expiredRequestUnavailable,
+  reachPendingExpired,
+  reachIssuedExpired,
+  reachFailedExpired,
   metadataConsistent,
   singleExchange,
   tokenEndpointResponses,
@@ -847,6 +853,31 @@ export const authorizationScreens = defineScope({
   ],
 });
 
+export const requestExpiry = defineScope({
+  name: "requestExpiry",
+  summary: "認可リクエストの期限。開始からログイン、同意、取り消し、発行の完了までの間に時刻が進み、操作待ち、発行済み、失敗のリクエストが期限を過ぎる",
+  values: valuesOf({
+    ...base,
+    browsers: ["b1", "b2", "b3"],
+    maxTime: 4,
+    prompts: ["", "login"],
+    scenarios: [0, 1],
+  }),
+  actions: [tick, startRequestAction, loginAction, consentAction, completeAction, cancelAction],
+  invariants: [
+    expiredRequestUnavailable, issuedBeforeRequestExpiry, requestCookieExpiresWithRequest, requestCookieMatchesRequest, loginCookieMatchesSession,
+    authorizationResponseBound, operationProgresses, foreignResponseFixed,
+  ],
+  reaches: [reachPendingExpired, reachIssuedExpired, reachFailedExpired, reachSignedInIssuance],
+  mutants: [
+    "operateExpiredRequest", "cancelExpiredRequest", "completeExpiredRequest", "issueAfterRequestExpiry", "showExpiredRequest", "returnExpiredRequestCookie",
+    "returnExpiredLoginCookie", "fullRequestCookieLifetime",
+  ],
+  excluded: [
+    "リクエスト、アカウント、クライアントは1個、リクエストの有効期間は4、時刻は 0 から 4 までとする。このため、期限を過ぎるのは、時刻 0 に開始したリクエストだけで、期限の時刻ちょうどだけを探索する。期限より後の時刻は、評価器の単体テストで確認する。アカウントの選択と新規登録は、期限を過ぎたリクエストが拒否することだけを確認する。max_age、id_token_hint、prompt=none は選ばない。期限の異なる複数のリクエストは、評価器の単体テストで確認する。ブラウザが Max-Age を過ぎた Cookie を送らなくなることは、モデルに含めない。コードの交換と、リクエストの記録の削除は扱わない。利用者のブラウザは1個を想定し、ログインで値を替えるため、ブラウザの識別子は3個を選ぶ。使った値は移し先にしないため、1回の実行で探索するログインは2回までである",
+  ],
+});
+
 export const tokenResponses = defineScope({
   name: "tokenResponses",
   summary:
@@ -1042,7 +1073,7 @@ export const cookieWithoutPlanting = defineScope({
 export const scopes = [
   promptNone, promptLogin, promptLoginHint, promptConsent, promptSelectAccount, promptCreate, promptAbsent, promptCombination,
   maxAge, maxAgeTabs, idTokenHint, maxAgeHint, concurrentRequests, foreignBrowser, foreignBrowserHint, exchangeBinding, exchangeReplay, invalidRequest,
-  redirectUriMatch, redirectUriExchange, clientAuthentication, pkceSettings, idToken, requestParameters, authorizationResponses, authorizationScreens, tokenResponses,
+  redirectUriMatch, redirectUriExchange, clientAuthentication, pkceSettings, idToken, requestParameters, authorizationResponses, authorizationScreens, requestExpiry, tokenResponses,
   accessTokenUse, scopeConsent, stolenCode, codeInjection, tabsSharingCookie, tabsWithoutCookie, tabsControl,
   plantedCookie, cookieWithoutPlanting,
 ] as const;

@@ -2,6 +2,7 @@
 package saniwa.session;
 
 import java.util.Objects;
+import saniwa.runtime.Ints;
 import saniwa.runtime.Option;
 import saniwa.runtime.ValueSet;
 
@@ -16,6 +17,7 @@ public record AuthRequest(
   Option<CodeChallenge> codeChallenge,
   Option<Nonce> nonce,
   Option<ClientState> clientState,
+  long expiresAt,
   RequestState state
 ) {
   public AuthRequest {
@@ -29,6 +31,7 @@ public record AuthRequest(
     Objects.requireNonNull(codeChallenge, "codeChallenge");
     Objects.requireNonNull(nonce, "nonce");
     Objects.requireNonNull(clientState, "clientState");
+    Ints.requireSafe(expiresAt, "expiresAt");
     Objects.requireNonNull(state, "state");
   }
 
@@ -44,6 +47,7 @@ public record AuthRequest(
       codeChallenge,
       nonce,
       clientState,
+      expiresAt,
       state
     );
   }
@@ -60,6 +64,7 @@ public record AuthRequest(
       codeChallenge,
       nonce,
       clientState,
+      expiresAt,
       state
     );
   }
@@ -76,6 +81,7 @@ public record AuthRequest(
       codeChallenge,
       nonce,
       clientState,
+      expiresAt,
       state
     );
   }
@@ -92,6 +98,7 @@ public record AuthRequest(
       codeChallenge,
       nonce,
       clientState,
+      expiresAt,
       state
     );
   }
@@ -108,6 +115,7 @@ public record AuthRequest(
       codeChallenge,
       nonce,
       clientState,
+      expiresAt,
       state
     );
   }
@@ -124,6 +132,7 @@ public record AuthRequest(
       codeChallenge,
       nonce,
       clientState,
+      expiresAt,
       state
     );
   }
@@ -140,6 +149,7 @@ public record AuthRequest(
       codeChallenge,
       nonce,
       clientState,
+      expiresAt,
       state
     );
   }
@@ -156,6 +166,7 @@ public record AuthRequest(
       codeChallenge,
       nonce,
       clientState,
+      expiresAt,
       state
     );
   }
@@ -172,6 +183,7 @@ public record AuthRequest(
       codeChallenge,
       nonce,
       clientState,
+      expiresAt,
       state
     );
   }
@@ -188,6 +200,24 @@ public record AuthRequest(
       codeChallenge,
       nonce,
       clientState,
+      expiresAt,
+      state
+    );
+  }
+
+  public AuthRequest withExpiresAt(long expiresAt) {
+    return new AuthRequest(
+      binding,
+      client,
+      redirectUri,
+      scopes,
+      prompts,
+      maxAge,
+      idTokenHint,
+      codeChallenge,
+      nonce,
+      clientState,
+      expiresAt,
       state
     );
   }
@@ -204,6 +234,7 @@ public record AuthRequest(
       codeChallenge,
       nonce,
       clientState,
+      expiresAt,
       state
     );
   }

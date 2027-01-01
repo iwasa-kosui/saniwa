@@ -69,6 +69,7 @@ describe("ログイン状態の Cookie の値の入れ替え", () => {
           codeChallenge: { kind: "variant", tag: "None" },
           nonce: { kind: "variant", tag: "None" },
           clientState: { kind: "variant", tag: "None" },
+          expiresAt: 4,
           state: {
             kind: "variant",
             tag: "Pending",

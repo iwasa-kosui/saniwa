@@ -684,6 +684,7 @@ type AuthRequest struct {
 	CodeChallenge value.Option[CodeChallenge]
 	Nonce         value.Option[Nonce]
 	ClientState   value.Option[ClientState]
+	ExpiresAt     value.Int
 	State         RequestState
 }
 
@@ -706,6 +707,7 @@ func (r AuthRequest) WriteKey(key *value.Key) {
 		r.CodeChallenge,
 		r.Nonce,
 		r.ClientState,
+		r.ExpiresAt,
 		r.State,
 	)
 }
@@ -2300,9 +2302,19 @@ func (v AuthorizationResponseShowError) WriteKey(key *value.Key) {
 	key.Variant("ShowError", v.Value)
 }
 
+type RequestCookie struct {
+	Secret RequestSecret
+	MaxAge value.Int
+}
+
+// WriteKey は、値の比較に使う表現を書き出す。
+func (r RequestCookie) WriteKey(key *value.Key) {
+	key.Fields(r.Secret, r.MaxAge)
+}
+
 type StartResponse struct {
 	Page          AuthorizationResponse
-	RequestCookie value.Option[RequestSecret]
+	RequestCookie value.Option[RequestCookie]
 }
 
 // WriteKey は、値の比較に使う表現を書き出す。

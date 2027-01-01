@@ -12,6 +12,7 @@ import saniwa.runtime.ValueSet;
  *
  * @param codeLifetime session/code/lifetime: 認可コードの有効期間を、最長10分以下の2秒とする
  * @param accessTokenLifetime session/access-token/lifetime: アクセストークンの有効期間を、1時間以下の1秒とする
+ * @param requestLifetime session/request/lifetime: 認可リクエストの有効期間を、86400秒以下の4秒とする
  * @param issuer session/config/issuer-value: 発行者の識別子を、配備ごとに1つ決める
  * @param idTokenLifetime session/id-token/lifetime: ID Token の有効期間を1時間とする
  * @param registeredClients session/registration/clients: クライアントごとに application_type、登録済みの redirect_uri、認証の方法を固定する
@@ -20,6 +21,7 @@ import saniwa.runtime.ValueSet;
 public record Config(
   Duration codeLifetime,
   Duration accessTokenLifetime,
+  Duration requestLifetime,
   ServerUri issuer,
   Duration idTokenLifetime,
   ValueMap<ClientId, ClientRegistration> registeredClients,
@@ -28,6 +30,7 @@ public record Config(
   public Config {
     Objects.requireNonNull(codeLifetime, "codeLifetime");
     Objects.requireNonNull(accessTokenLifetime, "accessTokenLifetime");
+    Objects.requireNonNull(requestLifetime, "requestLifetime");
     Objects.requireNonNull(issuer, "issuer");
     Objects.requireNonNull(idTokenLifetime, "idTokenLifetime");
     Objects.requireNonNull(registeredClients, "registeredClients");
@@ -39,6 +42,7 @@ public record Config(
     return new Config(
       Duration.of(2L),
       Duration.of(1L),
+      Duration.of(4L),
       ServerUri.of("https://op.example"),
       Duration.of(3600L),
       ValueMap.ofEntries(

@@ -127,6 +127,31 @@ export const accessTokenLifetime = constant("accessTokenLifetime", Duration, Dur
   title: "アクセストークンの有効期間を、1時間以下の1秒とする",
   basis: [applies(rq.bearerLifetimeLimited), applies(rq.bearerShortLived), byDecision(dec.accessTokenLifetimeDecision)],
 });
+export const requestLifetime = constant("requestLifetime", Duration, Duration.seconds(4), {
+  id: "session/request/lifetime",
+  title: "認可リクエストの有効期間を、86400秒以下の4秒とする",
+  basis: [byDecision(dec.requestLifetimeDecision)],
+});
+export const requestLifetimeAllowed = fn1(
+  spec("requestLifetimeAllowed", "設定で渡す認可リクエストの有効期間が、許す範囲にあるか判定する"),
+  param("lifetime", Duration),
+  boolT,
+  (lifetime) =>
+    constraint(
+      {
+        id: "session/config/request-lifetime",
+        title: "認可リクエストの有効期間は、1秒以上86400秒以下とする",
+        basis: [byDecision(dec.requestLifetimeDecision), byDecision(dec.configChecked)],
+      },
+      durationSeconds(lifetime).gt(int(0)).and(durationSeconds(lifetime).le(int(86400))),
+    ),
+);
+export const requestExpiryAt = fn1(
+  spec("requestExpiryAt", "認可リクエストの期限を、開始時刻に設定の有効期間を足して求める"),
+  param("startedAt", intT),
+  intT,
+  (startedAt) => startedAt.add(durationSeconds(requestLifetime)),
+);
 export const initialPending = constant(
   "initialPending",
   PendingState,
@@ -958,6 +983,7 @@ export const startRequest = fn6(
         codeChallenge: params.get("codeChallenge"),
         clientState: params.get("clientState"),
         nonce: params.get("nonce"),
+        expiresAt: requestExpiryAt.call(now),
         state,
       });
     const failed = (prompts: PromptsX, failure: FailureX) =>
@@ -1062,8 +1088,24 @@ export const originMatches = fn2(
     ),
 );
 
+export const requestFresh = fn2(
+  spec("requestFresh", "認可リクエストが期限内か判定する"),
+  param("req", AuthRequest),
+  param("now", intT),
+  boolT,
+  (req, now) =>
+    constraint(
+      {
+        id: "session/request/not-expired",
+        title: "認可リクエストは、現在時刻が期限より前の間だけ続けられる",
+        basis: [byDecision(dec.requestLifetimeDecision), byDecision(dec.expiredRequestScreen)],
+      },
+      now.lt(req.get("expiresAt")),
+    ),
+);
+
 export const acceptOperation = fn5(
-  spec("acceptOperation", "操作を受け付けられるか判定する。リクエストの Cookie の値が一致し、操作待ちで、次に必要な操作と一致するときだけ受け付ける"),
+  spec("acceptOperation", "操作を受け付けられるか判定する。リクエストの Cookie の値が一致し、期限内の操作待ちで、次に必要な操作と一致するときだけ受け付ける"),
   param("req", AuthRequest),
   param("presented", optionOf(RequestBindingId)),
   param("ctx", Context),
@@ -1074,6 +1116,9 @@ export const acceptOperation = fn5(
     ifElse(
       originMatches.call(presented, req).not(),
       err(PendingState, Refusal.of("WrongBrowser")),
+    ifElse(
+      requestFresh.call(req, now).not(),
+      err(PendingState, Refusal.of("NotPending")),
       matchSum(
         req.get("state"),
         {
@@ -1105,8 +1150,7 @@ export const acceptOperation = fn5(
           title: "操作は、操作待ちのリクエストだけが受け付ける",
           basis: [byDecision(dec.pendingOnly)],
         },
-      ),
-    ),
+      ))),
 );
 
 export const settle = fn5(
@@ -1356,15 +1400,19 @@ export const registerAccount = fn5(
 const cancelOnly =
   "利用者が操作を取り消した場合だけを扱う。規格は login_required などを typically と例示するだけで特定のコードを義務づけないため、取り消しには access_denied を返す。";
 
-export const cancelRequest = fn2(
-  spec("cancelRequest", "利用者が操作を取り消す。access_denied で失敗にする"),
+export const cancelRequest = fn3(
+  spec("cancelRequest", "利用者が期限内のリクエストの操作を取り消す。access_denied で失敗にする"),
   param("req", AuthRequest),
   param("presented", optionOf(RequestBindingId)),
+  param("now", intT),
   resultOf(AuthRequest, Refusal),
-  (req, presented) =>
+  (req, presented, now) =>
     ifElse(
       originMatches.call(presented, req).not(),
       err(AuthRequest, Refusal.of("WrongBrowser")),
+    ifElse(
+      requestFresh.call(req, now).not(),
+      err(AuthRequest, Refusal.of("NotPending")),
       matchSum(
         req.get("state"),
         {
@@ -1391,12 +1439,11 @@ export const cancelRequest = fn2(
           title: "取り消せるのは、操作待ちのリクエストだけである",
           basis: [byDecision(dec.pendingOnly)],
         },
-      ),
-    ),
+      ))),
 );
 
 export const completeRequest = fn5(
-  spec("completeRequest", "必要な操作が済んだリクエストにコードを発行する。ログアウトや認証の期限切れで操作が必要ならコードを発行しない"),
+  spec("completeRequest", "必要な操作が済んだ期限内のリクエストにコードを発行する。ログアウトや認証の期限切れで操作が必要ならコードを発行しない"),
   param("req", AuthRequest),
   param("presented", optionOf(RequestBindingId)),
   param("ctx", Context),
@@ -1407,6 +1454,9 @@ export const completeRequest = fn5(
     ifElse(
       originMatches.call(presented, req).not(),
       err(Started, Refusal.of("WrongBrowser")),
+    ifElse(
+      requestFresh.call(req, now).not(),
+      err(Started, Refusal.of("NotPending")),
       matchSum(
         req.get("state"),
         {
@@ -1433,8 +1483,7 @@ export const completeRequest = fn5(
           title: "発行を完了できるのは、操作待ちのリクエストだけである",
           basis: [byDecision(dec.pendingOnly)],
         },
-      ),
-    ),
+      ))),
 );
 
 export const logoutAccount = fn2(
@@ -1815,10 +1864,10 @@ export const grantOf = fn4(
 );
 
 export const ruleFns = [
-  s256Challenge, codeLifetimeAllowed, ...secretFns, ...redirectUriFns, ...clientAuthFns, ...idTokenFns, ...parameterFns, checkDestination, promptOfToken, parsePrompt, hasPromptConflict, effectivePrompts,
+  s256Challenge, codeLifetimeAllowed, requestLifetimeAllowed, requestExpiryAt, ...secretFns, ...redirectUriFns, ...clientAuthFns, ...idTokenFns, ...parameterFns, checkDestination, promptOfToken, parsePrompt, hasPromptConflict, effectivePrompts,
   hintMismatch, candidates, soleCandidate, selectableAccounts, needsCreate, needsSelect, promptedLogin, sessionMissing, expiredAuth,
   authenticatedInRequest, authStale, requestLoginOutdated, needsLogin, consentPrompted, consentMissing, needsConsent, nextOperation, errorFor, authTimeOf, authorize,
-  startRequest, originMatches, acceptOperation, settle, authenticationFor, selectAccount, loginAccount, giveConsent, registerAccount,
+  startRequest, originMatches, requestFresh, acceptOperation, settle, authenticationFor, selectAccount, loginAccount, giveConsent, registerAccount,
   cancelRequest, completeRequest, logoutAccount, renewable, renewSessions, doneOf, authenticatedOf, eventsOf, issuanceOf, isUsed, replayDetected, clientMatches,
   redirectMatches, verifierMatches, notExpired, exchangeCode, revokeTokensOf, grantOf, ...httpFns, ...userInfoFns,
 ] as const;

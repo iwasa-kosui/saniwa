@@ -205,6 +205,7 @@ export type AuthRequest = $.Brand<{
   readonly codeChallenge: $.Option<CodeChallenge>;
   readonly nonce: $.Option<Nonce>;
   readonly clientState: $.Option<ClientState>;
+  readonly expiresAt: $.Int;
   readonly state: RequestState;
 }, "AuthRequest">;
 export const AuthRequest = {
@@ -220,6 +221,7 @@ export const AuthRequest = {
       codeChallenge: fields.codeChallenge,
       nonce: fields.nonce,
       clientState: fields.clientState,
+      expiresAt: fields.expiresAt,
       state: fields.state
     } as AuthRequest),
 };
@@ -883,9 +885,18 @@ export const AuthorizationResponse = {
   ShowError: (value: ErrorPage): AuthorizationResponse => ({ kind: "ShowError", value }),
 };
 
+export type RequestCookie = $.Brand<{
+  readonly secret: RequestSecret;
+  readonly maxAge: $.Int;
+}, "RequestCookie">;
+export const RequestCookie = {
+  of: (fields: $.Fields<RequestCookie>): RequestCookie =>
+    ({ secret: fields.secret, maxAge: fields.maxAge } as RequestCookie),
+};
+
 export type StartResponse = $.Brand<{
   readonly page: AuthorizationResponse;
-  readonly requestCookie: $.Option<RequestSecret>;
+  readonly requestCookie: $.Option<RequestCookie>;
 }, "StartResponse">;
 export const StartResponse = {
   of: (fields: $.Fields<StartResponse>): StartResponse =>
@@ -1616,6 +1627,8 @@ export type Config = {
   readonly codeLifetime: Duration;
   /** session/access-token/lifetime: アクセストークンの有効期間を、1時間以下の1秒とする */
   readonly accessTokenLifetime: Duration;
+  /** session/request/lifetime: 認可リクエストの有効期間を、86400秒以下の4秒とする */
+  readonly requestLifetime: Duration;
   /** session/config/issuer-value: 発行者の識別子を、配備ごとに1つ決める */
   readonly issuer: ServerUri;
   /** session/id-token/lifetime: ID Token の有効期間を1時間とする */
@@ -1630,6 +1643,7 @@ export type Config = {
 export const modelConfig: Config = {
   codeLifetime: 2 as Duration,
   accessTokenLifetime: 1 as Duration,
+  requestLifetime: 4 as Duration,
   issuer: "https://op.example" as ServerUri,
   idTokenLifetime: 3600 as Duration,
   registeredClients: $.ValueMap.of<ClientId, ClientRegistration>(
@@ -1679,7 +1693,15 @@ export const modelConfig: Config = {
 };
 
 export const create = (externs: Externs, config: Config) => {
-  const { codeLifetime, accessTokenLifetime, issuer, idTokenLifetime, registeredClients, endpoints } = config;
+  const {
+    codeLifetime,
+    accessTokenLifetime,
+    requestLifetime,
+    issuer,
+    idTokenLifetime,
+    registeredClients,
+    endpoints
+  } = config;
 
   /** S256 の code_challenge を code_verifier から計算する */
   const s256Challenge = (verifier: CodeVerifier): CodeChallenge => {
@@ -1690,6 +1712,17 @@ export const create = (externs: Externs, config: Config) => {
   const codeLifetimeAllowed = (lifetime: Duration): boolean => {
     // session/config/code-lifetime: 認可コードの有効期間は、1秒以上10分以下とする
     return ($.seconds(lifetime) > $.int(0)) && ($.seconds(lifetime) <= $.int(600));
+  };
+
+  /** 設定で渡す認可リクエストの有効期間が、許す範囲にあるか判定する */
+  const requestLifetimeAllowed = (lifetime: Duration): boolean => {
+    // session/config/request-lifetime: 認可リクエストの有効期間は、1秒以上86400秒以下とする
+    return ($.seconds(lifetime) > $.int(0)) && ($.seconds(lifetime) <= $.int(86400));
+  };
+
+  /** 認可リクエストの期限を、開始時刻に設定の有効期間を足して求める */
+  const requestExpiryAt = (startedAt: $.Int): $.Int => {
+    return $.add(startedAt, $.seconds(requestLifetime));
   };
 
   /** 認可コードから、保存に使う識別子を求める */
@@ -2613,6 +2646,7 @@ export const create = (externs: Externs, config: Config) => {
             codeChallenge: params.codeChallenge,
             nonce: params.nonce,
             clientState: params.clientState,
+            expiresAt: requestExpiryAt(now),
             state: RequestState.Failed(Failure.NotRedirected(reason))
           }),
           code: $.none<Code>()
@@ -2636,6 +2670,7 @@ export const create = (externs: Externs, config: Config) => {
                 codeChallenge: params.codeChallenge,
                 nonce: params.nonce,
                 clientState: params.clientState,
+                expiresAt: requestExpiryAt(now),
                 state: RequestState.Failed(Failure.Redirected(error))
               }),
               code: $.none<Code>()
@@ -2658,6 +2693,7 @@ export const create = (externs: Externs, config: Config) => {
                     codeChallenge: params.codeChallenge,
                     nonce: params.nonce,
                     clientState: params.clientState,
+                    expiresAt: requestExpiryAt(now),
                     state: RequestState.Failed(Failure.Redirected(RedirectError.InvalidRequest))
                   }),
                   code: $.none<Code>()
@@ -2678,6 +2714,7 @@ export const create = (externs: Externs, config: Config) => {
                       codeChallenge: params.codeChallenge,
                       nonce: params.nonce,
                       clientState: params.clientState,
+                      expiresAt: requestExpiryAt(now),
                       state: RequestState.Failed(Failure.Redirected(RedirectError.InvalidRequest))
                     }),
                     code: $.none<Code>()
@@ -2698,6 +2735,7 @@ export const create = (externs: Externs, config: Config) => {
                       codeChallenge: params.codeChallenge,
                       nonce: params.nonce,
                       clientState: params.clientState,
+                      expiresAt: requestExpiryAt(now),
                       state: RequestState.Failed(Failure.Redirected(RedirectError.InvalidRequest))
                     }),
                     code: $.none<Code>()
@@ -2714,6 +2752,7 @@ export const create = (externs: Externs, config: Config) => {
                   codeChallenge: params.codeChallenge,
                   nonce: params.nonce,
                   clientState: params.clientState,
+                  expiresAt: requestExpiryAt(now),
                   state: RequestState.Pending(initialPending)
                 });
                 // session/start/authorization-outcome: 認可の結果を、リクエストの状態に対応づける
@@ -2755,7 +2794,13 @@ export const create = (externs: Externs, config: Config) => {
     return $.equals(presented, $.some<RequestBindingId>(req.binding));
   };
 
-  /** 操作を受け付けられるか判定する。リクエストの Cookie の値が一致し、操作待ちで、次に必要な操作と一致するときだけ受け付ける */
+  /** 認可リクエストが期限内か判定する */
+  const requestFresh = (req: AuthRequest, now: $.Int): boolean => {
+    // session/request/not-expired: 認可リクエストは、現在時刻が期限より前の間だけ続けられる
+    return now < req.expiresAt;
+  };
+
+  /** 操作を受け付けられるか判定する。リクエストの Cookie の値が一致し、期限内の操作待ちで、次に必要な操作と一致するときだけ受け付ける */
   const acceptOperation = (
     req: AuthRequest,
     presented: $.Option<RequestBindingId>,
@@ -2765,6 +2810,9 @@ export const create = (externs: Externs, config: Config) => {
   ): $.Result<PendingState, Refusal> => {
     if (!originMatches(presented, req)) {
       return $.err<PendingState, Refusal>(Refusal.WrongBrowser);
+    }
+    if (!requestFresh(req, now)) {
+      return $.err<PendingState, Refusal>(Refusal.NotPending);
     }
     // session/operation/pending-only: 操作は、操作待ちのリクエストだけが受け付ける
     const $1 = req.state;
@@ -3033,10 +3081,17 @@ export const create = (externs: Externs, config: Config) => {
     }
   };
 
-  /** 利用者が操作を取り消す。access_denied で失敗にする */
-  const cancelRequest = (req: AuthRequest, presented: $.Option<RequestBindingId>): $.Result<AuthRequest, Refusal> => {
+  /** 利用者が期限内のリクエストの操作を取り消す。access_denied で失敗にする */
+  const cancelRequest = (
+    req: AuthRequest,
+    presented: $.Option<RequestBindingId>,
+    now: $.Int
+  ): $.Result<AuthRequest, Refusal> => {
     if (!originMatches(presented, req)) {
       return $.err<AuthRequest, Refusal>(Refusal.WrongBrowser);
+    }
+    if (!requestFresh(req, now)) {
+      return $.err<AuthRequest, Refusal>(Refusal.NotPending);
     }
     // session/cancel/pending-only: 取り消せるのは、操作待ちのリクエストだけである
     const $1 = req.state;
@@ -3056,7 +3111,7 @@ export const create = (externs: Externs, config: Config) => {
     }
   };
 
-  /** 必要な操作が済んだリクエストにコードを発行する。ログアウトや認証の期限切れで操作が必要ならコードを発行しない */
+  /** 必要な操作が済んだ期限内のリクエストにコードを発行する。ログアウトや認証の期限切れで操作が必要ならコードを発行しない */
   const completeRequest = (
     req: AuthRequest,
     presented: $.Option<RequestBindingId>,
@@ -3066,6 +3121,9 @@ export const create = (externs: Externs, config: Config) => {
   ): $.Result<Started, Refusal> => {
     if (!originMatches(presented, req)) {
       return $.err<Started, Refusal>(Refusal.WrongBrowser);
+    }
+    if (!requestFresh(req, now)) {
+      return $.err<Started, Refusal>(Refusal.NotPending);
     }
     // session/complete/pending-only: 発行を完了できるのは、操作待ちのリクエストだけである
     const $1 = req.state;
@@ -3864,9 +3922,26 @@ export const create = (externs: Externs, config: Config) => {
     }
   };
 
-  /** 認可リクエストの状態と、操作したブラウザから、ブラウザに返す応答を決める。request には、識別子に対応するリクエストが無ければ None を渡す。presented には、ブラウザが送ったリクエストの Cookie の値のダイジェストを渡し、Cookie が無ければ None を渡す。issued には、この操作で発行した認可コードを渡し、refusal には、この操作を拒否した理由を渡す */
+  /** 応答を決める対象のリクエストを返す。期限を過ぎたリクエストは、存在しないリクエストとして None にする */
+  const availableRequest = (request: $.Option<AuthRequest>, now: $.Int): $.Option<AuthRequest> => {
+    switch (request.kind) {
+      case "Some": {
+        const req = request.value;
+        // session/response/expired-as-unknown: 期限を過ぎたリクエストへの応答は、リクエストの状態によらず、存在しないリクエストへの応答と同じにする
+        if (requestFresh(req, now)) {
+          return $.some<AuthRequest>(req);
+        }
+        return $.none<AuthRequest>();
+      }
+      case "None": {
+        return $.none<AuthRequest>();
+      }
+    }
+  };
+
+  /** 認可リクエストの状態と、操作したブラウザから、ブラウザに返す応答を決める。request には、識別子に対応するリクエストが無ければ None を渡す。期限を過ぎたリクエストには、存在しないリクエストと同じ応答を返す。presented には、ブラウザが送ったリクエストの Cookie の値のダイジェストを渡し、Cookie が無ければ None を渡す。issued には、この操作で発行した認可コードを渡し、refusal には、この操作を拒否した理由を渡す */
   const authorizationResponse = (input: AuthorizationResponseInput): AuthorizationResponse => {
-    const $1 = input.request;
+    const $1 = availableRequest(input.request, input.now);
     switch ($1.kind) {
       case "Some": {
         const req = $1.value;
@@ -3929,10 +4004,15 @@ export const create = (externs: Externs, config: Config) => {
     }
   };
 
-  /** 認可リクエストの開始の応答に含める、リクエストの Cookie の値を決める。リクエストが操作待ちで、値のダイジェストが記録した値と一致すれば、開始を呼び直したときも値を返す */
-  const requestCookieOf = (request: $.Option<AuthRequest>, secret: RequestSecret): $.Option<RequestSecret> => {
+  /** 認可リクエストの開始の応答に含める、リクエストの Cookie の値と Max-Age を決める。リクエストが操作待ちで、値のダイジェストが記録した値と一致すれば、開始を呼び直したときも値を返す。Max-Age は、期限までの残り秒数である */
+  const requestCookieOf = (
+    request: $.Option<AuthRequest>,
+    secret: RequestSecret,
+    now: $.Int
+  ): $.Option<RequestCookie> => {
     switch (request.kind) {
       case "Some": {
+        // session/response/request-cookie-max-age: リクエストの Cookie の値を返すときは、期限までの残り秒数を Max-Age として含める
         const req = request.value;
         if ((/* session/response/request-cookie-pending */ ((): boolean => {
           const $1 = req.state;
@@ -3952,18 +4032,18 @@ export const create = (externs: Externs, config: Config) => {
             $.some<RequestBindingId>(requestBindingOf(secret)),
             req
           ))) {
-          return $.some<RequestSecret>(secret);
+          return $.some<RequestCookie>(RequestCookie.of({ secret: secret, maxAge: $.sub(req.expiresAt, now) }));
         }
-        return $.none<RequestSecret>();
+        return $.none<RequestCookie>();
       }
       case "None": {
         // session/response/no-request-cookie-without-request: リクエストが無ければ、リクエストの Cookie の値を返さない
-        return $.none<RequestSecret>();
+        return $.none<RequestCookie>();
       }
     }
   };
 
-  /** 認可リクエストの開始の応答を決める。secret には、この開始のために作ったリクエストの Cookie の値を渡し、開始を呼び直すときは同じ値を渡す。requestCookie が Some のときだけ、組み込むアプリケーションはその値を Cookie に保存させる */
+  /** 認可リクエストの開始の応答を決める。secret には、この開始のために作ったリクエストの Cookie の値を渡し、開始を呼び直すときは同じ値を渡す。requestCookie が Some のときだけ、組み込むアプリケーションは、secret を Cookie の値とし、maxAge を Cookie の Max-Age とする */
   const startResponse = (
     request: $.Option<AuthRequest>,
     secret: RequestSecret,
@@ -3983,7 +4063,7 @@ export const create = (externs: Externs, config: Config) => {
           refusal: refusal
         })
       ),
-      requestCookie: requestCookieOf(request, secret)
+      requestCookie: requestCookieOf(availableRequest(request, now), secret, now)
     });
   };
 
@@ -4022,7 +4102,7 @@ export const create = (externs: Externs, config: Config) => {
     now: $.Int,
     refusal: $.Option<Refusal>
   ): SignInResponse => {
-    const loginCookie = loginCookieOf(request, presented, renewedSession, account, secret);
+    const loginCookie = loginCookieOf(availableRequest(request, now), presented, renewedSession, account, secret);
     return SignInResponse.of({
       page: authorizationResponse(
         AuthorizationResponseInput.of({
@@ -4466,7 +4546,7 @@ export const create = (externs: Externs, config: Config) => {
       return CancelActionOutcome.NotApplicable(cancelActionResponse(state, params, $.none<Refusal>(), false));
     }
     const req = state.requests.get(params.rid);
-    const $1 = cancelRequest(req, params.presented);
+    const $1 = cancelRequest(req, params.presented, state.clock);
     switch ($1.kind) {
       case "Ok": {
         const cancelled = $1.value;
@@ -4641,6 +4721,7 @@ export const create = (externs: Externs, config: Config) => {
 
   $.requireConfig("codeLifetime", codeLifetimeAllowed(codeLifetime));
   $.requireConfig("accessTokenLifetime", accessTokenLifetimeAllowed(accessTokenLifetime));
+  $.requireConfig("requestLifetime", requestLifetimeAllowed(requestLifetime));
   $.requireConfig("registeredClients", registeredClientsAllowed(registeredClients));
   $.requireConfig("issuer", issuerAllowed(issuer));
   $.requireConfig("idTokenLifetime", idTokenLifetimeAllowed(idTokenLifetime));
@@ -4648,6 +4729,8 @@ export const create = (externs: Externs, config: Config) => {
   return {
     s256Challenge,
     codeLifetimeAllowed,
+    requestLifetimeAllowed,
+    requestExpiryAt,
     codeIdOf,
     tokenIdOf,
     browserIdOf,
@@ -4706,6 +4789,7 @@ export const create = (externs: Externs, config: Config) => {
     authorize,
     startRequest,
     originMatches,
+    requestFresh,
     acceptOperation,
     settle,
     authenticationFor,
@@ -4751,6 +4835,7 @@ export const create = (externs: Externs, config: Config) => {
     loginTargetOf,
     interactionScreen,
     failureResponse,
+    availableRequest,
     authorizationResponse,
     requestCookieOf,
     startResponse,

@@ -23,9 +23,12 @@ import {
   codeLifetimeAllowed,
   externs,
   initialPending,
+  requestLifetime,
+  requestLifetimeAllowed,
   ruleFns,
 } from "./rules.ts";
 import { notAppliedRequirements } from "./notapplied.ts";
+import { requestExpiryAbstraction } from "./request-expiry.ts";
 import { scopes } from "./scopes.ts";
 import { allTypes } from "./types.ts";
 import { accessTokenLifetimeAllowed, userInfoPublicFns } from "./user-info.ts";
@@ -42,13 +45,14 @@ export const sessionModule = defineModule({
   notApplied: notAppliedRequirements,
   types: [...allTypes, ...browserTypes],
   externs,
-  consts: [codeLifetime, accessTokenLifetime, issuer, idTokenLifetime, registeredClients, loopbackHosts, initialPending, ...parameterConsts, ...claimConsts, ...httpConsts, ...universeConsts, ...browserConsts],
+  consts: [codeLifetime, accessTokenLifetime, requestLifetime, issuer, idTokenLifetime, registeredClients, loopbackHosts, initialPending, ...parameterConsts, ...claimConsts, ...httpConsts, ...universeConsts, ...browserConsts],
   fns: [...ruleFns, ...responseFns],
   publicFns: [registrationFindings, ...httpPublicFns, ...responsePublicFns, browserIdOf, requestBindingOf, tokenIdOf, ...userInfoPublicFns],
   ruleSets: [redirectUriFindings, registrationFindings],
   configRules: [
     configRule(codeLifetime, codeLifetimeAllowed),
     configRule(accessTokenLifetime, accessTokenLifetimeAllowed),
+    configRule(requestLifetime, requestLifetimeAllowed),
     configRule(registeredClients, registeredClientsAllowed),
     configRule(issuer, issuerAllowed),
     configRule(idTokenLifetime, idTokenLifetimeAllowed),
@@ -67,7 +71,7 @@ export const sessionModule = defineModule({
   invariants: [...invariants, ...browserInvariants, ...cookieAttackerInvariants],
   reaches: [...reaches, ...browserReaches, ...cookieAttackerReaches],
   typeAbstractions,
-  fnAbstractions,
+  fnAbstractions: [...fnAbstractions, requestExpiryAbstraction],
   scopes,
 });
 
@@ -128,4 +132,7 @@ export const reachesWithoutDepth: readonly string[] = [
   "reachSignedInIssuance",
   "reachVictimSignsInWithPlantedCookie",
   "reachVictimLoginBesideAttacker",
+  "reachPendingExpired",
+  "reachIssuedExpired",
+  "reachFailedExpired",
 ];
