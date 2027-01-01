@@ -15,6 +15,8 @@ export type RegisteredClient = {
   readonly registration: ClientRegistration;
 };
 
+export const haveDistinctIds = (clients: readonly RegisteredClient[]) => new Set(clients.map(({ id }) => id)).size === clients.length;
+
 export type ProviderConfig = {
   readonly issuer: ServerUri;
   readonly baseUrl: string;

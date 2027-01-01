@@ -1,5 +1,6 @@
 import { generateKeyPairSync } from "node:crypto";
 import { describe, expect, it } from "vitest";
+import type { RegisteredClient } from "../examples/typescript-op/config.ts";
 import { createDemoClient, createOpenIdProvider } from "../examples/typescript-op/demo.ts";
 import type { User } from "../examples/typescript-op/demo.ts";
 import { Password, Username } from "../examples/typescript-op/host/accounts.ts";
@@ -129,10 +130,10 @@ const signIn = async (openProviderStore: OpenStore, openClientStore: OpenStore) 
   return { errors, signingKey, handler, result };
 };
 
-const provideWithoutClients = (users: readonly User[]) => createOpenIdProvider({
+const provide = (users: readonly User[], clients: readonly RegisteredClient[] = []) => createOpenIdProvider({
   issuer: ServerUri.from(providerOrigin),
   users,
-  clients: [],
+  clients,
   signingKey: loaded(privateJwk),
   openStore: createMemoryStore,
   reportError: () => undefined,
@@ -154,16 +155,16 @@ describe("OpenID Provider とデモ用クライアントの組み立て", () => 
   });
 
   it("同じユーザー名の利用者が重複すると失敗を返す", async () => {
-    expect(await provideWithoutClients([user, user])).toEqual({ kind: "Err", value: "UsernameTaken" });
+    expect(await provide([user, user])).toEqual({ kind: "Err", value: "UsernameTaken" });
   });
 
   it("同じ id の利用者が重複すると失敗を返す", async () => {
     const users = [user, { ...user, username: Username.from("bob") }];
-    expect(await provideWithoutClients(users)).toEqual({ kind: "Err", value: "IdentifierTaken" });
+    expect(await provide(users)).toEqual({ kind: "Err", value: "IdentifierTaken" });
   });
 
   it("渡した id が 255 文字の ASCII なら、組み立てに成功する", async () => {
-    const provider = await provideWithoutClients([{ ...user, id: AccountId.from("a".repeat(255)) }]);
+    const provider = await provide([{ ...user, id: AccountId.from("a".repeat(255)) }]);
     expect(provider.kind).toBe("Ok");
   });
 
@@ -171,8 +172,20 @@ describe("OpenID Provider とデモ用クライアントの組み立て", () => 
     ["256 文字", "a".repeat(256)],
     ["ASCII 以外の文字", "利用者"],
   ])("渡した id が sub の制限に合わなければ失敗を返す: %s", async (_label, id) => {
-    const provider = await provideWithoutClients([{ ...user, id: AccountId.from(id) }]);
+    const provider = await provide([{ ...user, id: AccountId.from(id) }]);
     expect(provider).toEqual({ kind: "Err", value: "IdentifierNotAllowed" });
+  });
+
+  it("同じ id のクライアントが重複すると失敗を返す", async () => {
+    const { registration } = createDemoClient({
+      issuer: ServerUri.from(providerOrigin),
+      clientOrigin: ServerUri.from(clientOrigin),
+      secret: ClientSecret.from("s".repeat(43)),
+      openStore: createMemoryStore,
+      reportError: () => undefined,
+      ...environment,
+    });
+    expect(await provide([user], [registration, registration])).toEqual({ kind: "Err", value: "ClientIdentifierTaken" });
   });
 
   it("同じ利用者で組み立て直しても、渡した id を sub としてログインを完了する", async () => {
@@ -197,25 +210,60 @@ const hintFor = (subject: AccountId) => {
   }));
 };
 
-const authorizeWithHint = async (idTokenHint: string) => {
-  const { errors, handler } = await compose(createMemoryStore, createMemoryStore);
-  const { parameters } = createAuthorization("demo-client", { redirect_uri: `${clientOrigin}/callback`, id_token_hint: idTokenHint });
-  const response = await handler(new Request(`${providerOrigin}/authorize?${new URLSearchParams(parameters).toString()}`));
-  const location = response.headers.get("location");
-  const error = location === null ? null : new URL(location).searchParams.get("error");
-  return { status: response.status, error, title: (await pageOf(response)).title, errors };
+const authorizationUrl = (overrides: Readonly<Record<string, string>>): URL => {
+  const { parameters } = createAuthorization("demo-client", { redirect_uri: `${clientOrigin}/callback`, ...overrides });
+  return new URL(`/authorize?${new URLSearchParams(parameters).toString()}`, providerOrigin);
 };
 
-describe("id_token_hint の利用者の確認", () => {
-  it("登録の無い利用者のヒントは、検証できないヒントと同じ応答になる", async () => {
-    const unregistered = await authorizeWithHint(hintFor(AccountId.from("user-removed")));
-    const unverifiable = await authorizeWithHint("unverifiable");
+const authorize = async (overrides: Readonly<Record<string, string>>) => {
+  const { errors, handler } = await compose(createMemoryStore, createMemoryStore);
+  const response = await handler(new Request(authorizationUrl(overrides)));
+  const location = response.headers.get("location");
+  const error = location === null ? null : new URL(location).searchParams.get("error");
+  const { title, body } = await pageOf(response);
+  return { response: { status: response.status, error, title, errors }, body: body.replace(/interaction\/[\w-]{22}\//gu, "interaction/rid/") };
+};
 
-    expect(unregistered).toEqual(unverifiable);
-    expect(unregistered).toEqual({ status: 303, error: "invalid_request", title: "", errors: [] });
+const unregisteredHint = () => ({ id_token_hint: hintFor(AccountId.from("user-removed")) });
+const loginPage = { status: 200, error: null, title: "ログイン", errors: [] };
+
+describe("id_token_hint の利用者の確認", () => {
+  it("登録の無い利用者のヒントで prompt=none なら、login_required を返す", async () => {
+    const { response } = await authorize({ prompt: "none", ...unregisteredHint() });
+    expect(response).toEqual({ status: 303, error: "login_required", title: "", errors: [] });
+  });
+
+  it("登録の無い利用者のヒントなら、ヒントが無いときと同じログイン画面を返す", async () => {
+    const hinted = await authorize(unregisteredHint());
+    const plain = await authorize({});
+
+    expect(hinted.response).toEqual(loginPage);
+    expect(hinted.body).toBe(plain.body);
+    expect(hinted.body).not.toContain("user-removed");
+  });
+
+  it("登録の無い利用者のヒントで別の利用者がログインすると、コードを発行せず login_required を返す", async () => {
+    const { errors, handler, client } = await compose(createMemoryStore, createMemoryStore);
+    const visitor = createVisitor({ provider: handler, client: client.connect(handler) });
+    const login = await visitor.visit(authorizationUrl(unregisteredHint()));
+    const { redirects } = await visitor.submit(login, "login", { username: user.username, password: user.password.reveal() });
+    const parameters = redirects[0]?.searchParams;
+
+    expect([parameters?.get("error"), parameters?.has("code")]).toEqual(["login_required", false]);
+    expect(errors).toEqual([]);
+  });
+
+  it.each([
+    ["login", "ログイン"],
+    ["create", "アカウント登録"],
+    ["select_account", "ログイン"],
+  ])("登録の無い利用者のヒントでも、画面を返す: prompt=%s", async (prompt, title) => {
+    const { response } = await authorize({ prompt, ...unregisteredHint() });
+    expect(response).toEqual({ ...loginPage, title });
   });
 
   it("登録済みの利用者のヒントなら、ログイン画面を返す", async () => {
-    expect(await authorizeWithHint(hintFor(user.id))).toEqual({ status: 200, error: null, title: "ログイン", errors: [] });
+    const { response } = await authorize({ id_token_hint: hintFor(user.id) });
+    expect(response).toEqual(loginPage);
   });
 });

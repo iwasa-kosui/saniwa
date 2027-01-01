@@ -8,7 +8,7 @@ import { standardExterns } from "../../generated/typescript/standard.ts";
 import { base64url } from "../../generated/typescript/std.ts";
 import { createClientApp } from "./client-app/handler.ts";
 import type { Send } from "./client-app/provider.ts";
-import { ClientName, createProviderConfig } from "./config.ts";
+import { ClientName, createProviderConfig, haveDistinctIds } from "./config.ts";
 import type { RegisteredClient } from "./config.ts";
 import { ProviderState } from "./execution/state.ts";
 import { createSweep } from "./execution/sweep.ts";
@@ -40,9 +40,12 @@ export type OpenIdProviderDependencies = {
 
 export type OpenIdProvider = { readonly handler: Handler; readonly sweep: () => void };
 
+export type OpenIdProviderFailure = AccountRegistrationFailure | "ClientIdentifierTaken";
+
 export const createOpenIdProvider = async (
   { issuer, users, clients, signingKey, openStore, clock, random, reportError }: OpenIdProviderDependencies,
-): Promise<Result<OpenIdProvider, AccountRegistrationFailure>> => {
+): Promise<Result<OpenIdProvider, OpenIdProviderFailure>> => {
+  if (!haveDistinctIds(clients)) return err("ClientIdentifierTaken");
   const issue = createIssuance(random);
   let directory = AccountDirectory.empty();
   for (const { id, username, password } of users) {

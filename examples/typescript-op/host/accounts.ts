@@ -1,4 +1,4 @@
-import { bytesType, err, ok, secretType, stringType, ValueMap, ValueSet } from "../../../generated/typescript/runtime.ts";
+import { bytesType, err, none, ok, secretType, some, stringType, ValueMap, ValueSet } from "../../../generated/typescript/runtime.ts";
 import type { Brand, Option, Result, Secret } from "../../../generated/typescript/runtime.ts";
 import type { AccountId } from "../../../generated/typescript/session.ts";
 import { lookup } from "../option.ts";
@@ -49,9 +49,13 @@ export const AccountDirectory = {
   },
   ids: (current: AccountDirectory): ValueSet<AccountId> => ValueSet.from([...current.accounts].map(([, { id }]) => id)),
   find: (current: AccountDirectory, username: Username): Option<Account> => lookup(current.accounts, username),
-  get: (current: AccountDirectory, id: AccountId): Account => {
+  findById: (current: AccountDirectory, id: AccountId): Option<Account> => {
     const found = [...current.accounts].find(([, registered]) => registered.id === id);
-    if (found === undefined) throw new Error("アカウントの記録がありません");
-    return found[1];
+    return found === undefined ? none() : some(found[1]);
+  },
+  get: (current: AccountDirectory, id: AccountId): Account => {
+    const found = AccountDirectory.findById(current, id);
+    if (found.kind === "None") throw new Error("アカウントの記録がありません");
+    return found.value;
   },
 };

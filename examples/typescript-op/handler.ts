@@ -1,4 +1,4 @@
-import { err, none, some } from "../../generated/typescript/runtime.ts";
+import { none, some } from "../../generated/typescript/runtime.ts";
 import type { Option } from "../../generated/typescript/runtime.ts";
 import { RequestId } from "../../generated/typescript/session.ts";
 import type { ProviderConfig } from "./config.ts";
@@ -21,6 +21,7 @@ import { createDiscovery, createJwks } from "./http/metadata.ts";
 import { createPages } from "./http/pages.ts";
 import { createToken } from "./http/token.ts";
 import { createUserInfo } from "./http/userinfo.ts";
+import { mapOption } from "./option.ts";
 import type { Store } from "./store/memory.ts";
 
 export type HandlerDependencies = {
@@ -43,7 +44,7 @@ export const createHandler = ({ config, store, signingKey, random, reportError }
   const accountPath = new URL(`${baseUrl}/account`).pathname;
   const interactionPrefix = `${new URL(`${baseUrl}/interaction`).pathname}/`;
   const views = createViews(
-    { client: (id) => clientNames.get(id), account: (id) => accountOf((directory) => AccountDirectory.get(directory, id).username) },
+    { client: (id) => clientNames.get(id), account: (id) => accountOf((directory) => mapOption(AccountDirectory.findById(directory, id), ({ username }) => username)) },
     (rid, operation) => `${interactionPrefix}${rid}/${operation}`,
   );
   const pages = createPages(views);
@@ -56,11 +57,7 @@ export const createHandler = ({ config, store, signingKey, random, reportError }
     issue,
     authorizationEndpoint: endpoints.authorization,
     operations: browserOperations,
-    readHint: (text) => {
-      const hint = signingKey.readIdTokenHint(text, issuer);
-      if (hint.kind === "Err") return hint;
-      return accountOf((directory) => AccountDirectory.ids(directory).has(hint.value)) ? hint : err("UnverifiedHint");
-    },
+    readHint: (text) => signingKey.readIdTokenHint(text, issuer),
   });
   const interaction = createInteraction({
     rules,
