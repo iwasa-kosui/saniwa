@@ -9,6 +9,7 @@ import { genImplementation, implementationDir, implementations } from "../src/cl
 import { implementationOptions } from "../src/cli/options.ts";
 import { checkOutDir } from "../src/cli/paths.ts";
 import { emitGo, goRuntime, goStd } from "../src/emit/go/emit.ts";
+import { quote } from "../src/emit/go/names.ts";
 import { lowerActions } from "../src/emit/implementation/lower.ts";
 import { evaluateExpr, key, referenceExterns } from "../src/eval/eval.ts";
 import type { Value } from "../src/eval/eval.ts";
@@ -284,6 +285,16 @@ describe("制約つきの型", () => {
     expect(accepted("Duration", [-1, 0, 86400, 86401, Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER + 1])).toEqual([false, true, true, true, true, false]);
     expect(accepted("Digest", [31, 32, 33].map((n) => new Uint8Array(n)))).toEqual([false, true, false]);
     expect(accepted("ClientId", ["", "c1", "あ"])).toEqual([false, true, true]);
+  });
+});
+
+describe("文字列のリテラル", () => {
+  it("U+FEFF は、エスケープして出力する", () => {
+    expect(quote("a\uFEFFb\uFEFF")).toBe('"a\\uFEFFb\\uFEFF"');
+  });
+
+  it("ほかの文字の出力は、JSON の文字列と同じにする", () => {
+    for (const s of ["", "a b", "\"\\\n", "あ", "\u2028", "\uD83D\uDE00"]) expect(quote(s), s).toBe(JSON.stringify(s));
   });
 });
 
