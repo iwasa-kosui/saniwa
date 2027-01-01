@@ -4,7 +4,7 @@ import { defaultLoginThrottle, createProviderConfig } from "../examples/typescri
 import type { LoginThrottleSettings, RegisteredClient } from "../examples/typescript-op/config.ts";
 import { createOpenIdProvider } from "../examples/typescript-op/demo.ts";
 import type { User } from "../examples/typescript-op/demo.ts";
-import { CounterKey, LoginThrottle } from "../examples/typescript-op/domain/login-throttle.ts";
+import { LoginThrottle, ThrottleKey, ThrottlePolicy } from "../examples/typescript-op/domain/login-throttle.ts";
 import type { LoginReservation } from "../examples/typescript-op/domain/login-throttle.ts";
 import { RequestSource } from "../examples/typescript-op/domain/request-source.ts";
 import { Password, Username } from "../examples/typescript-op/host/accounts.ts";
@@ -53,15 +53,16 @@ const answerOf = ({ status, title, notice, headers }: Page) => [status, title, n
 const refusedFor = (seconds: number) => [429, "ログイン", tooManyLogins, String(seconds)];
 const rejected = [200, "ログイン", failed, null];
 
-const counterIn = ({ counters }: LoginThrottle, key: CounterKey) => (counters.has(key) ? counters.get(key) : undefined);
-const countersOf = (provider: Provider, username = "alice", address = "192.0.2.1") => {
+const recordsIn = ({ histories }: LoginThrottle, key: ThrottleKey) => (histories.has(key) ? histories.get(key) : []);
+const kindsIn = (current: LoginThrottle, key: ThrottleKey) => recordsIn(current, key).map(({ kind }) => kind);
+const keysFor = (username = "alice", address = "192.0.2.1") => {
   const here = source(address);
   const name = Username.from(username);
-  const keys = [CounterKey.usernameAndSource(name, here), CounterKey.source(here), CounterKey.username(name)];
-  return keys.map((key) => counterIn(provider.throttle(), key));
+  return [ThrottleKey.usernameAndSource(name, here), ThrottleKey.source(here), ThrottleKey.username(name)] as const;
 };
-const counted = (failures: number, pending = 0) =>
-  expect.objectContaining({ kind: "Counting", failures, pending: Array.from({ length: pending }, () => expect.anything()) });
+const kindsOf = (provider: Provider) => keysFor().map((key) => kindsIn(provider.throttle(), key));
+const failures = (count: number) => Array.from({ length: count }, () => "Failed");
+const verifications = (count: number) => Array.from({ length: count }, () => "Verifying");
 const busy = [429, "ログイン", inProgress, "1"];
 
 describe("送信元の単位", () => {
@@ -83,197 +84,176 @@ describe("送信元の単位", () => {
   });
 });
 
-describe("カウンタの状態遷移", () => {
-  const configured = createProviderConfig(ServerUri.from(issuer), []);
-  if (configured.kind === "Err") throw new Error(configured.value);
-  const policy = configured.value.loginThrottle;
+describe("試行の記録", () => {
+  const policyOf = (overrides: Partial<LoginThrottleSettings> = {}) => {
+    const parsed = ThrottlePolicy.parse(settings(overrides));
+    if (parsed.kind === "Err") throw new Error(parsed.value);
+    return parsed.value;
+  };
+  const policy = policyOf();
   const alice = Username.from("alice");
   const here = source("192.0.2.1");
-  const keys = [CounterKey.usernameAndSource(alice, here), CounterKey.source(here), CounterKey.username(alice)] as const;
+  const keys = keysFor();
   const [pair, bySource, byUsername] = keys;
   const start = int(1000);
 
-  const attempt = (current: LoginThrottle, now: Int = start) => LoginThrottle.reserveLogin(current, policy, alice, here, now);
-  const refusalAt = (current: LoginThrottle, now: Int = start) => {
-    const attempted = attempt(current, now);
+  const attempt = (current: LoginThrottle, now: Int = start, rules: ThrottlePolicy = policy) =>
+    LoginThrottle.reserveLogin(current, rules, alice, here, now);
+  const refusalAt = (current: LoginThrottle, now: Int = start, rules: ThrottlePolicy = policy) => {
+    const attempted = attempt(current, now, rules);
     return attempted.kind === "Err" ? attempted.value.refusal : "Ok";
   };
-  const reserve = (current: LoginThrottle, now: Int = start) => {
-    const attempted = attempt(current, now);
+  const reserve = (current: LoginThrottle, now: Int = start, rules: ThrottlePolicy = policy) => {
+    const attempted = attempt(current, now, rules);
     if (attempted.kind === "Err") throw new Error(attempted.value.refusal.kind);
     return attempted.value;
   };
-  const reserved = (count: number): { readonly throttle: LoginThrottle; readonly reservations: readonly LoginReservation[] } => {
+  const reservedAt = (times: readonly number[], rules: ThrottlePolicy = policy) => {
     let throttle = LoginThrottle.empty();
     const reservations: LoginReservation[] = [];
-    for (let i = 0; i < count; i += 1) {
-      const attempted = reserve(throttle);
+    for (const time of times) {
+      const attempted = reserve(throttle, int(time), rules);
       throttle = attempted.throttle;
       reservations.push(attempted.reservation);
     }
     return { throttle, reservations };
   };
-  const failAll = (current: LoginThrottle, reservations: readonly LoginReservation[], now: Int = start) =>
-    reservations.reduce((throttle, each) => LoginThrottle.fail(throttle, policy, each, now), current);
-  const failed = (count: number) => {
-    const { throttle, reservations } = reserved(count);
-    return failAll(throttle, reservations);
+  const reserved = (count: number) => reservedAt(Array.from({ length: count }, () => 1000));
+  const failedAt = (times: readonly number[], rules: ThrottlePolicy = policy) => {
+    const { throttle, reservations } = reservedAt(times, rules);
+    return reservations.reduce((current, each) => LoginThrottle.fail(current, rules, each, int(Math.max(...times))), throttle);
   };
-  const first = (reservations: readonly LoginReservation[]): LoginReservation => {
-    const [found] = reservations;
+  const pick = (reservations: readonly LoginReservation[], index = 0): LoginReservation => {
+    const found = reservations[index];
     if (found === undefined) throw new Error("予約がありません");
     return found;
   };
   const sweptAt = (current: LoginThrottle, now: number) => LoginThrottle.discardLapsed(current, policy, int(now));
-  const countersIn = (current: LoginThrottle) => keys.map((key) => counterIn(current, key));
 
-  it("既定値は、組が15分で5回、送信元が15分で30回、ユーザー名が1時間で100回、新規登録が1時間で10回、照合の制限時間が30秒である", () => {
-    expect(policy).toEqual({
-      usernameAndSource: { limit: 5, window: 900, block: 900 },
-      source: { limit: 30, window: 900, block: 900 },
-      username: { limit: 100, window: 3600, block: 3600 },
-      registration: { limit: 10, window: 3600, block: 3600 },
-      verificationTimeout: 30,
+  it("既定値は、組が15分で5回、送信元が15分で30回、ユーザー名が1時間で100回、新規登録が1時間で10回である", () => {
+    const configured = createProviderConfig(ServerUri.from(issuer), []);
+    expect(configured.kind === "Ok" ? configured.value.loginThrottle : configured).toEqual({
+      usernameAndSource: { limit: 5, window: 900 },
+      source: { limit: 30, window: 900 },
+      username: { limit: 100, window: 3600 },
+      registration: { limit: 10, window: 3600 },
     });
   });
 
-  it("予約は照合中として数え、失敗が確定するまで停止しない", () => {
+  it("照合中の記録を足して上限になる場合は、記録を増やさず Busy で断る", () => {
     const { throttle } = reserved(5);
-    expect(countersIn(throttle)).toEqual([counted(0, 5), counted(0, 5), counted(0, 5)]);
-    expect(refusalAt(throttle)).toEqual({ kind: "Busy", retryAfter: 1 });
+    expect(keys.map((key) => kindsIn(throttle, key))).toEqual([verifications(5), verifications(5), verifications(5)]);
+    const refused = attempt(throttle);
+    expect(refused.kind === "Err" ? refused.value : "Ok").toEqual({ throttle, refusal: { kind: "Busy", retryAfter: 1 } });
   });
 
-  it("確定した失敗が上限に達した時刻から停止し、停止が終わる時刻に数え直す", () => {
-    const { throttle, reservations } = reserved(5);
-    const blocked = failAll(throttle, reservations, int(1010));
-    expect(counterIn(blocked, pair)).toMatchObject({ kind: "Blocked", until: 1910 });
-    expect(refusalAt(blocked, int(1909))).toEqual({ kind: "Blocked", retryAfter: 1 });
-    expect(counterIn(reserve(blocked, int(1910)).throttle, pair)).toEqual(counted(0, 1));
+  it("失敗は試行の時刻で記録し、古い試行が期間の外に出るたびに1回ずつ受け付ける", () => {
+    const { throttle, reservations } = reservedAt([1000, 1100, 1200, 1300, 1400]);
+    const failed = reservations.reduce((current, each) => LoginThrottle.fail(current, policy, each, int(1500)), throttle);
+    expect(recordsIn(failed, pair).map(({ kind, at }) => [kind, at])).toEqual([1000, 1100, 1200, 1300, 1400].map((at) => ["Failed", at]));
+    expect(refusalAt(failed, int(1500))).toEqual({ kind: "LimitReached", retryAfter: 400 });
+    const next = reserve(failed, int(1900));
+    const again = LoginThrottle.fail(next.throttle, policy, next.reservation, int(1900));
+    expect(refusalAt(again, int(1900))).toEqual({ kind: "LimitReached", retryAfter: 100 });
+    expect(refusalAt(again, int(2000))).toBe("Ok");
   });
 
-  it("成功すると、組のカウンタを消し、ほかのカウンタはその試行の予約だけを取り消す", () => {
-    const { throttle, reservations } = reserved(1);
-    const again = reserve(failed(4));
-    expect([...LoginThrottle.succeed(throttle, policy, first(reservations), start).counters]).toEqual([]);
-    const after = LoginThrottle.succeed(again.throttle, policy, again.reservation, start);
-    expect(countersIn(after)).toEqual([undefined, counted(4), counted(4)]);
-  });
-
-  it("組のカウンタを消した後に、照合中のほかの予約が確定しても、回数は負にならない", () => {
-    const { throttle, reservations: [a, b, c] } = reserved(3);
-    if (a === undefined || b === undefined || c === undefined) throw new Error("予約がありません");
-    const succeeded = LoginThrottle.succeed(throttle, policy, a, start);
-    expect(countersIn(succeeded)).toEqual([counted(0, 2), counted(0, 2), counted(0, 2)]);
-    const settled = LoginThrottle.succeed(LoginThrottle.fail(succeeded, policy, b, start), policy, c, start);
-    expect(countersIn(settled)).toEqual([undefined, counted(1), counted(1)]);
-  });
-
-  it("照合中の予約は、期限の前に時間枠が終わると、次の時間枠に引き継ぐ", () => {
+  it("時間の区切りの前後に試行を集中させても、どの15分間にも5回を超えて受け付けない", () => {
+    const times = [1000, 1899, 1899, 1899, 1899, 1899, 1900, 1900, 1900, 1900, 1900];
     let throttle = LoginThrottle.empty();
-    for (let i = 0; i < 5; i += 1) throttle = reserve(throttle, int(i === 0 ? 1000 : 1890)).throttle;
-    const carried = sweptAt(throttle, 1905);
-    expect(counterIn(carried, pair)).toEqual(counted(0, 4));
-    expect(counterIn(reserve(carried, int(1905)).throttle, pair)).toEqual(counted(0, 5));
+    const accepted: number[] = [];
+    for (const time of times) {
+      const attempted = attempt(throttle, int(time));
+      throttle = attempted.value.throttle;
+      if (attempted.kind === "Ok") {
+        accepted.push(time);
+        throttle = LoginThrottle.fail(throttle, policy, attempted.value.reservation, int(time));
+      }
+    }
+    expect(accepted).toEqual([1000, 1899, 1899, 1899, 1899, 1900]);
+    expect(refusalAt(throttle, int(1900))).toEqual({ kind: "LimitReached", retryAfter: 899 });
   });
 
-  it("期限を過ぎたカウンタだけを削除する", () => {
-    const throttle = failed(1);
-    expect(sweptAt(throttle, 1899).counters.size).toBe(3);
-    expect([...sweptAt(throttle, 1900).counters].map(([key]) => key)).toEqual([byUsername]);
-    expect([...sweptAt(throttle, 4600).counters]).toEqual([]);
-    expect(counterIn(throttle, bySource)).toEqual(counted(1));
+  it("成功すると、組の失敗の記録を消して照合中の記録を残し、送信元とユーザー名は自分の記録だけを消す", () => {
+    const { throttle, reservations } = reserved(4);
+    const failed = LoginThrottle.fail(throttle, policy, pick(reservations), start);
+    const succeeded = LoginThrottle.succeed(failed, policy, pick(reservations, 1), start);
+    expect(recordsIn(succeeded, pair).map(({ id }) => id)).toEqual([pick(reservations, 2).id, pick(reservations, 3).id]);
+    expect([kindsIn(succeeded, bySource), kindsIn(succeeded, byUsername)]).toEqual(
+      Array.from({ length: 2 }, () => ["Failed", "Verifying", "Verifying"]),
+    );
   });
 
-  it("上限の数の予約が確定されないと、期限までは照合中とし、期限から停止して、停止の後は受け付ける", () => {
-    const { throttle } = reserved(5);
-    expect(refusalAt(throttle, int(1029))).toEqual({ kind: "Busy", retryAfter: 1 });
-    expect(refusalAt(throttle, int(1030))).toEqual({ kind: "Blocked", retryAfter: 900 });
-    expect(refusalAt(throttle, int(1929))).toEqual({ kind: "Blocked", retryAfter: 1 });
-    expect(refusalAt(throttle, int(1930))).toBe("Ok");
-  });
-
-  it("定期的な削除は、期限を過ぎた予約を失敗にしてから、期限を過ぎたカウンタを削除する", () => {
-    const { throttle } = reserved(5);
-    const swept = sweptAt(throttle, 1500);
-    expect(counterIn(swept, pair)).toMatchObject({ kind: "Blocked", until: 1930 });
-    expect(counterIn(swept, bySource)).toEqual(counted(5));
-    expect(counterIn(sweptAt(swept, 1930), pair)).toBeUndefined();
-    expect([...sweptAt(throttle, 9000).counters]).toEqual([]);
-  });
-
-  it("期限を過ぎた後に届いた失敗の確定は、失敗を二重に数えない", () => {
+  it("記録がすべて無くなったキーは削除する", () => {
     const { throttle, reservation } = reserve(LoginThrottle.empty());
-    const late = LoginThrottle.fail(throttle, policy, reservation, int(1040));
-    expect(countersIn(late)).toEqual([counted(1), counted(1), counted(1)]);
+    expect([...LoginThrottle.succeed(throttle, policy, reservation, start).histories]).toEqual([]);
   });
 
-  it("期限を過ぎた後に届いた成功の確定は、組のカウンタを消し、送信元とユーザー名を変えない", () => {
-    const { throttle, reservation } = reserve(LoginThrottle.empty());
-    const late = LoginThrottle.succeed(throttle, policy, reservation, int(1030));
-    expect(countersIn(late)).toEqual([undefined, counted(1), counted(1)]);
-    const blocking = reserved(5);
-    const cleared = LoginThrottle.succeed(blocking.throttle, policy, first(blocking.reservations), int(1030));
-    expect(countersIn(cleared)).toEqual([undefined, counted(5), counted(5)]);
-  });
-
-  it("期限を過ぎた予約の確定は、後の予約を取り除かない", () => {
+  it("自分の記録がもう無いキーは、照合の結果で変更しない", () => {
     const old = reserve(LoginThrottle.empty());
-    const next = reserve(old.throttle, int(1035));
-    const failedLate = LoginThrottle.fail(next.throttle, policy, old.reservation, int(1040));
-    expect(countersIn(failedLate)).toEqual([counted(1, 1), counted(1, 1), counted(1, 1)]);
-    const succeededLate = LoginThrottle.succeed(next.throttle, policy, old.reservation, int(1040));
-    expect(countersIn(succeededLate)).toEqual([counted(0, 1), counted(1, 1), counted(1, 1)]);
+    const next = reserve(old.throttle, int(1100));
+    const failed = LoginThrottle.fail(next.throttle, policy, next.reservation, int(1100));
+    for (const transition of [LoginThrottle.fail, LoginThrottle.succeed]) {
+      const late = transition(failed, policy, old.reservation, int(1900));
+      expect(recordsIn(late, pair).map(({ id, kind }) => [id, kind])).toEqual([[next.reservation.id, "Failed"]]);
+      expect(recordsIn(late, bySource).map(({ id }) => id)).toEqual([next.reservation.id]);
+    }
+    const emptied = LoginThrottle.succeed(old.throttle, policy, old.reservation, start);
+    expect([...LoginThrottle.fail(emptied, policy, old.reservation, start).histories]).toEqual([]);
   });
 
-  it("期限が同じ予約は、確定した予約だけを取り除く", () => {
-    const { throttle, reservations: [a, b, c] } = reserved(3);
-    if (a === undefined || b === undefined || c === undefined) throw new Error("予約がありません");
-    const succeeded = LoginThrottle.succeed(throttle, policy, b, int(1001));
-    const settled = LoginThrottle.fail(succeeded, policy, a, int(1002));
-    expect(counterIn(settled, pair)).toMatchObject({ failures: 1, pending: [{ id: c.id, expiresAt: 1030 }] });
-    expect(countersIn(sweptAt(settled, 1030))).toEqual([counted(2), counted(2), counted(2)]);
-  });
-
-  it("カウンタを削除した後の予約は、前の予約と同じ識別子にならない", () => {
+  it("記録を削除した後の試行は、前の試行と同じ識別子にならない", () => {
     const old = reserve(LoginThrottle.empty());
     const emptied = LoginThrottle.succeed(old.throttle, policy, old.reservation, start);
     const next = reserve(emptied);
     expect(next.reservation.id).not.toBe(old.reservation.id);
-    expect(countersIn(LoginThrottle.fail(next.throttle, policy, old.reservation, start))).toEqual([counted(0, 1), counted(0, 1), counted(0, 1)]);
+    expect(kindsIn(LoginThrottle.fail(next.throttle, policy, old.reservation, start), pair)).toEqual(verifications(1));
   });
 
-  it("時間枠をまたぐ予約の期限は、時刻の順に処理し、終わった時間枠の失敗を残さない", () => {
-    const { throttle } = reserve(reserve(LoginThrottle.empty()).throttle, int(1890));
-    expect(counterIn(sweptAt(throttle, 1910), pair)).toEqual(counted(0, 1));
-    const after = sweptAt(throttle, 1925);
-    expect(counterIn(after, pair)).toMatchObject({ kind: "Counting", failures: 1, pending: [], resetsAt: 2820 });
-    expect(counterIn(sweptAt(throttle, 2820), pair)).toBeUndefined();
+  it("照合中の記録を足して上限になる場合でも、30秒を過ぎた照合中の記録は失敗とみなして案内する", () => {
+    const { throttle } = reserved(5);
+    expect(refusalAt(throttle, int(1029))).toEqual({ kind: "Busy", retryAfter: 1 });
+    expect(refusalAt(throttle, int(1030))).toEqual({ kind: "LimitReached", retryAfter: 870 });
+    expect(refusalAt(throttle, int(1899))).toEqual({ kind: "LimitReached", retryAfter: 1 });
+    expect(refusalAt(throttle, int(1900))).toBe("Ok");
   });
 
-  it("時間枠の終わりをまたいだ予約が期限で上限に達すると、その期限の時刻から停止する", () => {
-    let throttle = sweptAt(reserve(LoginThrottle.empty()).throttle, 1890);
-    for (let i = 0; i < 4; i += 1) throttle = reserve(throttle, int(1890)).throttle;
-    throttle = reserve(throttle, int(1900)).throttle;
-    expect(counterIn(sweptAt(throttle, 1925), pair)).toEqual(counted(4, 1));
-    expect(counterIn(sweptAt(throttle, 1935), pair)).toMatchObject({ kind: "Blocked", until: 2830 });
+  it("複数のキーで断る場合は、最も長い待ち時間を返し、1つでも失敗だけで上限なら上限の案内にする", () => {
+    const rules = policyOf({
+      usernameAndSource: { attempts: 2, windowSeconds: 900 },
+      source: { attempts: 2, windowSeconds: 600 },
+      username: { attempts: 2, windowSeconds: 3600 },
+    });
+    expect(refusalAt(failedAt([1000, 1000], rules), start, rules)).toEqual({ kind: "LimitReached", retryAfter: 3600 });
+    const { throttle, reservations } = reservedAt([1000, 1000], rules);
+    const mixed = reservations.reduce((current, each) => LoginThrottle.fail(current, rules, each, start), throttle);
+    const otherSource = LoginThrottle.reserveLogin(mixed, rules, Username.from("bob"), here, start);
+    expect(otherSource.kind === "Err" ? otherSource.value.refusal : "Ok").toEqual({ kind: "LimitReached", retryAfter: 600 });
   });
 
-  it("時計が戻ると、停止の終わりを現在の時刻に停止時間を足した時刻まで早める", () => {
-    const blocked = failed(5);
-    expect(counterIn(sweptAt(blocked, 500), pair)).toMatchObject({ kind: "Blocked", until: 1400 });
-    expect(refusalAt(blocked, int(500))).toEqual({ kind: "Blocked", retryAfter: 900 });
+  it("上限を下げた設定では、超過した数の記録が期間の外に出るまでの時間を返す", () => {
+    const saved = failedAt([1000, 1010, 1020, 1030, 1040]);
+    const lowered = policyOf({ usernameAndSource: { attempts: 2, windowSeconds: 900 } });
+    expect(refusalAt(saved, int(1040), lowered)).toEqual({ kind: "LimitReached", retryAfter: 890 });
+    expect(refusalAt(saved, int(1929), lowered)).toEqual({ kind: "LimitReached", retryAfter: 1 });
+    expect(refusalAt(saved, int(1930), lowered)).toBe("Ok");
+  });
+
+  it("定期的な削除は、期間を過ぎた記録と、記録が無くなったキーを削除する", () => {
+    const throttle = failedAt([1000, 1100]);
+    expect(recordsIn(sweptAt(throttle, 1899), pair)).toHaveLength(2);
+    expect(recordsIn(sweptAt(throttle, 1900), pair).map(({ at }) => at)).toEqual([1100]);
+    expect([...sweptAt(throttle, 2000).histories].map(([key]) => key)).toEqual([byUsername]);
+    expect([...sweptAt(throttle, 4700).histories]).toEqual([]);
+  });
+
+  it("時計が戻ると、後の時刻の記録を現在の時刻に補正し、断った場合も保存する", () => {
+    const blocked = failedAt([1000, 1000, 1000, 1000, 1000]);
     const refused = attempt(blocked, int(500));
-    expect(refused.kind === "Err" ? counterIn(refused.value.throttle, pair) : undefined).toMatchObject({ until: 1400 });
-  });
-
-  it("時計が戻ると、時間枠と予約の期限を早め、自分の予約だけを確定できる", () => {
-    const one = reserve(LoginThrottle.empty());
-    const other = reserve(one.throttle, int(1005));
-    const back = sweptAt(other.throttle, 100);
-    expect(counterIn(back, pair)).toMatchObject({ resetsAt: 1000, pending: [{ id: one.reservation.id, expiresAt: 130 }, { id: other.reservation.id, expiresAt: 130 }] });
-    const succeeded = LoginThrottle.succeed(back, policy, other.reservation, int(101));
-    expect(counterIn(succeeded, bySource)).toMatchObject({ pending: [{ id: one.reservation.id }] });
-    expect(countersIn(LoginThrottle.fail(succeeded, policy, one.reservation, int(102)))).toEqual([counted(1), counted(1), counted(1)]);
+    if (refused.kind === "Ok") throw new Error("断られていません");
+    expect(refused.value.refusal).toEqual({ kind: "LimitReached", retryAfter: 900 });
+    expect(recordsIn(refused.value.throttle, pair).map(({ at }) => at)).toEqual([500, 500, 500, 500, 500]);
+    expect(refusalAt(refused.value.throttle, int(1400))).toBe("Ok");
   });
 });
 
@@ -294,116 +274,160 @@ describe("乱数で作った操作の列", () => {
     if (found === undefined) throw new Error("候補がありません");
     return found;
   };
+  const policyFrom = (below: (n: number) => number) => {
+    const rule = () => ({ attempts: 1 + below(4), windowSeconds: 20 + below(60) });
+    const parsed = ThrottlePolicy.parse({ usernameAndSource: rule(), source: rule(), username: rule(), registration: rule() });
+    if (parsed.kind === "Err") throw new Error(parsed.value);
+    return parsed.value;
+  };
 
-  type Open = { readonly reservation: LoginReservation; readonly deadline: number; readonly keys: readonly CounterKey[] };
+  type Logged = {
+    readonly username: Username;
+    readonly from: RequestSource;
+    readonly at: number;
+    readonly outcome: "verifying" | "failed" | "succeeded";
+    readonly cleared: boolean;
+  };
+  type Unit = "usernameAndSource" | "source" | "username";
+  const units: readonly Unit[] = ["usernameAndSource", "source", "username"];
+  const matches: Readonly<Record<Unit, (a: Logged, username: Username, from: RequestSource) => boolean>> = {
+    usernameAndSource: (a, username, from) => a.username === username && a.from === from && !a.cleared,
+    source: (a, _username, from) => a.from === from,
+    username: (a, username) => a.username === username,
+  };
+  const countedIn = (log: readonly Logged[], unit: Unit, username: Username, from: RequestSource, after: number, until: number) =>
+    log.filter((a) => a.outcome !== "succeeded" && a.at > after && a.at <= until && matches[unit](a, username, from));
 
-  const run = (seed: number, clockMovesBack: boolean) => {
-    const below = generatorOf(seed);
-    const rule = () => ({ attempts: 1 + below(4), windowSeconds: 3 + below(8) });
-    const pairRule = rule();
-    const configured = createProviderConfig(ServerUri.from(issuer), [], {
-      usernameAndSource: { ...pairRule, blockSeconds: pairRule.windowSeconds + below(6) },
-      source: rule(),
-      username: rule(),
-      registration: rule(),
-      verificationTimeoutSeconds: 1 + below(2),
+  const expectedFor = (log: readonly Logged[], policy: ThrottlePolicy, username: Username, from: RequestSource, now: number) => {
+    const full = units.flatMap((unit) => {
+      const { limit, window } = policy[unit];
+      const counted = countedIn(log, unit, username, from, now - window, now);
+      const times = counted.map(({ at }) => at).toSorted((a, b) => a - b);
+      const wait = (times[times.length - limit] ?? Number.NaN) + window - now;
+      const byFailures = counted.filter(({ outcome, at }) => outcome === "failed" || now - at >= 30).length >= limit;
+      return times.length >= limit ? [{ wait, byFailures }] : [];
     });
-    if (configured.kind === "Err") throw new Error(configured.value);
-    const policy = configured.value.loginThrottle;
-    const timeout = Number(policy.verificationTimeout);
-    const keysOf = (username: Username, from: RequestSource) =>
-      [[CounterKey.usernameAndSource(username, from), policy.usernameAndSource], [CounterKey.source(from), policy.source], [CounterKey.username(username), policy.username]] as const;
+    if (full.length === 0) return "Ok";
+    return full.some(({ byFailures }) => byFailures)
+      ? { kind: "LimitReached", retryAfter: Math.max(...full.map(({ wait }) => wait)) }
+      : { kind: "Busy", retryAfter: 1 };
+  };
 
+  const compare = (seed: number, seen: Set<string>) => {
+    const below = generatorOf(seed);
+    const policy = policyFrom(below);
     let now = 1_000_000;
-    let swept = LoginThrottle.empty();
-    let untouched = LoginThrottle.empty();
-    let open: Open[] = [];
-    const settle = (transition: typeof LoginThrottle.fail) => {
-      if (open.length === 0) return;
-      const chosen = pick(below, open);
-      swept = transition(swept, policy, chosen.reservation, int(now));
-      untouched = transition(untouched, policy, chosen.reservation, int(now));
-      open = open.filter((each) => each !== chosen);
-    };
+    let throttle = LoginThrottle.empty();
+    let log: readonly Logged[] = [];
+    let open: readonly { readonly index: number; readonly reservation: LoginReservation }[] = [];
 
     for (let step = 0; step < 300; step += 1) {
-      const operation = below(6);
-      if (operation <= 1) {
+      const operation = below(7);
+      if (operation <= 2) {
         const [username, from] = [pick(below, usernames), pick(below, sources)];
-        const attempted = LoginThrottle.reserveLogin(swept, policy, username, from, int(now));
-        const compared = LoginThrottle.reserveLogin(untouched, policy, username, from, int(now));
-        if (!clockMovesBack) expect(attempted.kind === "Ok" ? "Ok" : attempted.value.refusal).toEqual(compared.kind === "Ok" ? "Ok" : compared.value.refusal);
-        swept = attempted.value.throttle;
-        untouched = compared.value.throttle;
+        const expected = expectedFor(log, policy, username, from, now);
+        const attempted = LoginThrottle.reserveLogin(throttle, policy, username, from, int(now));
+        throttle = attempted.value.throttle;
+        expect(attempted.kind === "Ok" ? "Ok" : attempted.value.refusal).toEqual(expected);
+        seen.add(attempted.kind === "Ok" ? "Ok" : attempted.value.refusal.kind);
         if (attempted.kind === "Ok") {
-          open.push({ reservation: attempted.value.reservation, deadline: now + timeout, keys: keysOf(username, from).map(([key]) => key) });
-        } else {
-          const longest = Math.max(...keysOf(username, from).map(([, { block }]) => Number(block)));
-          expect(Number(attempted.value.refusal.retryAfter)).toBeLessThanOrEqual(longest);
+          open = [...open, { index: log.length, reservation: attempted.value.reservation }];
+          log = [...log, { username, from, at: now, outcome: "verifying", cleared: false }];
+        } else if (attempted.value.refusal.kind === "LimitReached") {
+          const until = now + attempted.value.refusal.retryAfter;
+          expect(LoginThrottle.reserveLogin(throttle, policy, username, from, int(until - 1)).kind).toBe("Err");
+          expect(LoginThrottle.reserveLogin(throttle, policy, username, from, int(until)).kind).toBe("Ok");
         }
-      } else if (operation === 2) {
-        settle(LoginThrottle.succeed);
-      } else if (operation === 3) {
-        settle(LoginThrottle.fail);
-      } else if (operation === 4) {
-        const backwards = clockMovesBack && below(3) === 0;
-        now += backwards ? -below(below(3) === 0 ? 100_000 : 10) : below(below(5) === 0 ? (clockMovesBack ? 100_000 : 20) : 3);
+      } else if ((operation === 3 || operation === 4) && open.length > 0) {
+        const succeeds = operation === 3 && below(2) === 0;
+        const chosen = pick(below, open);
+        open = open.filter((each) => each !== chosen);
+        throttle = (succeeds ? LoginThrottle.succeed : LoginThrottle.fail)(throttle, policy, chosen.reservation, int(now));
+        const own = log[chosen.index];
+        if (own === undefined) throw new Error("記録がありません");
+        const clears = succeeds && own.at > now - policy.usernameAndSource.window;
+        log = log.map((each, index): Logged => {
+          if (index === chosen.index) return { ...each, outcome: succeeds ? "succeeded" : "failed" };
+          return clears && each.outcome === "failed" && each.username === own.username && each.from === own.from
+            ? { ...each, cleared: true }
+            : each;
+        });
+      } else if (operation === 5) {
+        now += below(below(6) === 0 ? 60 : 4);
       } else {
-        swept = LoginThrottle.discardLapsed(swept, policy, int(now));
-      }
-
-      const current = LoginThrottle.discardLapsed(swept, policy, int(now));
-      for (const username of usernames) {
-        for (const from of sources) {
-          for (const [key, { limit, window, block }] of keysOf(username, from)) {
-            const counter = counterIn(current, key);
-            if (counter === undefined) continue;
-            if (counter.kind === "Blocked") {
-              expect(counter.until - now).toBeGreaterThan(0);
-              expect(counter.until - now).toBeLessThanOrEqual(block);
-              continue;
-            }
-            expect(counter.failures + counter.pending.length).toBeLessThanOrEqual(limit);
-            expect(counter.resetsAt - now).toBeLessThanOrEqual(window);
-            for (const { expiresAt } of counter.pending) {
-              expect(expiresAt - now).toBeGreaterThan(0);
-              expect(expiresAt - now).toBeLessThanOrEqual(timeout);
-            }
-            const ids = counter.pending.map(({ id }) => id);
-            const unsettled = open.filter(({ keys }) => keys.includes(key));
-            expect(ids.filter((id) => !unsettled.some(({ reservation }) => reservation.id === id))).toEqual([]);
-            if (!clockMovesBack) {
-              expect(ids).toEqual(unsettled.filter(({ deadline }) => deadline > now).map(({ reservation }) => reservation.id));
-            }
-          }
-        }
+        throttle = LoginThrottle.discardLapsed(throttle, policy, int(now));
       }
     }
 
-    const later = int(now + 100);
-    const observed = [swept, untouched].map((state) => LoginThrottle.discardLapsed(state, policy, int(now)));
-    for (const state of observed) {
+    for (const { at } of log) {
       for (const username of usernames) {
         for (const from of sources) {
-          expect(LoginThrottle.reserveLogin(state, policy, username, from, later).kind).toBe("Ok");
+          for (const unit of units) {
+            const { limit, window } = policy[unit];
+            expect(countedIn(log, unit, username, from, at - window, at).length).toBeLessThanOrEqual(limit);
+          }
         }
       }
     }
   };
 
-  it("時刻が戻らなければ、照合中と失敗の合計は上限を超えず、削除の時期は結果を変えない", () => {
-    for (let index = 0; index < 40; index += 1) run(seedOf("operation", `login-throttle:${index}`), false);
+  it("時刻が戻らなければ、素朴な総当たりの計算と一致し、どの期間にも上限を超えて照合しない", () => {
+    const seen = new Set<string>();
+    for (let index = 0; index < 40; index += 1) compare(seedOf("operation", `login-throttle:${index}`), seen);
+    expect([...seen].toSorted()).toEqual(["Busy", "LimitReached", "Ok"]);
   });
 
-  it("時計が進み、戻っても、期限は設定の時間を超えず、いずれ受け付ける", () => {
-    for (let index = 0; index < 40; index += 1) run(seedOf("operation", `login-throttle-clock:${index}`), true);
+  const moveClock = (seed: number) => {
+    const below = generatorOf(seed);
+    const policy = policyFrom(below);
+    const longest = Math.max(...Object.values(policy).map(({ window }) => window));
+    let now = 1_000_000;
+    let throttle = LoginThrottle.empty();
+    let open: readonly LoginReservation[] = [];
+
+    for (let step = 0; step < 300; step += 1) {
+      const operation = below(6);
+      if (operation <= 2) {
+        const attempted = LoginThrottle.reserveLogin(throttle, policy, pick(below, usernames), pick(below, sources), int(now));
+        throttle = attempted.value.throttle;
+        if (attempted.kind === "Ok") open = [...open, attempted.value.reservation];
+        else expect(attempted.value.refusal.retryAfter).toBeLessThanOrEqual(longest);
+      } else if (operation === 3 && open.length > 0) {
+        const chosen = pick(below, open);
+        open = open.filter((each) => each !== chosen);
+        throttle = (below(2) === 0 ? LoginThrottle.succeed : LoginThrottle.fail)(throttle, policy, chosen, int(now));
+      } else if (operation === 4) {
+        now += below(3) === 0 ? -below(below(3) === 0 ? 100_000 : 10) : below(below(5) === 0 ? 100_000 : 4);
+      } else {
+        throttle = LoginThrottle.discardLapsed(throttle, policy, int(now));
+      }
+
+      for (const [{ unit }, history] of LoginThrottle.discardLapsed(throttle, policy, int(now)).histories) {
+        const { limit, window } = policy[unit];
+        const times = history.map(({ at }) => at);
+        expect(times.length).toBeLessThanOrEqual(limit);
+        expect(times).toEqual(times.toSorted((a, b) => a - b));
+        expect(times.every((at) => at <= now && at > now - window)).toBe(true);
+      }
+    }
+
+    const swept = LoginThrottle.discardLapsed(throttle, policy, int(now));
+    for (const username of usernames) {
+      for (const from of sources) {
+        expect(LoginThrottle.reserveLogin(swept, policy, username, from, int(now + longest)).kind).toBe("Ok");
+      }
+    }
+  };
+
+  it("時計が進み、戻っても、記録は上限と期間を超えず、期間が過ぎれば受け付ける", () => {
+    for (let index = 0; index < 40; index += 1) moveClock(seedOf("operation", `login-throttle-clock:${index}`));
   });
 });
 
 describe("時計の進みと戻り", () => {
   const loggedIn = async (provider: Provider) => (await (await visitorAt(provider)).logIn("alice", password)).title;
 
-  it("時計が1日進んだ状態で定期的な削除が実行されても、時刻が戻った後の停止は15分で終わる", async () => {
+  it("時計が1日進んだ状態で定期的な削除が実行されても、時刻が戻った後の待ち時間は15分で終わる", async () => {
     const provider = createProvider(["alice"]);
     provider.advance(86_400);
     provider.sweep();
@@ -415,7 +439,7 @@ describe("時計の進みと戻り", () => {
     expect(await loggedIn(provider)).toBe("情報提供の同意");
   });
 
-  it("時計が進んでいる間に始まった停止は、時刻が戻った後に停止時間を超えて続かない", async () => {
+  it("時計が進んでいる間の失敗は、時刻が戻った後に期間を超えて数えない", async () => {
     const provider = createProvider(["alice"]);
     provider.advance(86_400);
     const visitor = await visitorAt(provider);
@@ -426,8 +450,8 @@ describe("時計の進みと戻り", () => {
     expect(await loggedIn(provider)).toBe("情報提供の同意");
   });
 
-  it("停止時間が604,800秒で時計が1秒戻っても、429 を返す", async () => {
-    const week = { attempts: 1, windowSeconds: 604_800, blockSeconds: 604_800 };
+  it("期間が604,800秒で時計が1秒戻っても、429 を返す", async () => {
+    const week = { attempts: 1, windowSeconds: 604_800 };
     const provider = createProvider(["alice"], undefined, settings({ usernameAndSource: week }));
     const visitor = await visitorAt(provider);
     provider.advance(10);
@@ -438,7 +462,7 @@ describe("時計の進みと戻り", () => {
   });
 });
 
-describe("照合の途中で停止したプロセス", () => {
+describe("保存した記録からの再起動", () => {
   const persisted = (): OpenStore => {
     let saved: unknown;
     return <S>(initial: S, refresh: (state: S) => S): Store<S> => {
@@ -462,14 +486,14 @@ describe("照合の途中で停止したプロセス", () => {
   };
   const user: User = { id: AccountId.from("user-alice"), username: Username.from("alice"), password: Password.from(password) };
 
-  it("予約を保存した状態から組み立て直しても、期限と停止時間が過ぎれば再びログインできる", async () => {
+  const restartable = async () => {
     let now = 1_800_000_000;
     const openThrottleStore = persisted();
     const signingKey = await generateSigningKey();
-    const start = async () => {
+    const start = async (loginThrottle: LoginThrottleSettings = defaultLoginThrottle) => {
       const provider = await createOpenIdProvider({
         issuer: ServerUri.from(issuer), users: [user], clients: [client], signingKey, openStore: createMemoryStore, openThrottleStore,
-        clock: () => int(now), random: systemRandom, reportError: () => undefined,
+        clock: () => int(now), random: systemRandom, reportError: () => undefined, loginThrottle,
       });
       if (provider.kind === "Err") throw new Error(provider.value);
       const { handler } = provider.value;
@@ -478,9 +502,13 @@ describe("照合の途中で停止したプロセス", () => {
     const opened = async (provider: Awaited<ReturnType<typeof start>>) => {
       const browser = createBrowser(provider);
       const page = await pageOf(await browser.open(createAuthorization().parameters));
-      return async () => pageOf(await browser.submit(page, "login", { username: "alice", password }));
+      return async (secret = password) => pageOf(await browser.submit(page, "login", { username: "alice", password: secret }));
     };
+    return { start, opened, advance: (seconds: number) => { now += seconds; } };
+  };
 
+  it("照合中の記録を保存した状態から組み立て直しても、30秒後に上限の案内となり、期間が過ぎれば再びログインできる", async () => {
+    const { start, opened, advance } = await restartable();
     const stopped = await opened(await start());
     vi.mocked(scrypt).mockClear();
     for (let i = 0; i < 5; i += 1) {
@@ -491,9 +519,26 @@ describe("照合の途中で停止したプロセス", () => {
 
     const restarted = await start();
     expect(answerOf(await (await opened(restarted))())).toEqual(busy);
-    now += 30;
-    expect(answerOf(await (await opened(restarted))())).toEqual(refusedFor(900));
-    now += 900;
+    advance(29);
+    expect(answerOf(await (await opened(restarted))())).toEqual(busy);
+    advance(1);
+    expect(answerOf(await (await opened(restarted))())).toEqual(refusedFor(870));
+    advance(870);
+    expect((await (await opened(restarted))()).title).toBe("情報提供の同意");
+  });
+
+  it("上限を下げて組み立て直すと、上限の案内と、下げた上限未満になるまでの待ち時間を返す", async () => {
+    const { start, opened, advance } = await restartable();
+    const logIn = await opened(await start());
+    for (let i = 0; i < 5; i += 1) {
+      if (i > 0) advance(10);
+      expect(answerOf(await logIn(wrong))).toEqual(rejected);
+    }
+    const restarted = await start(settings({ usernameAndSource: { attempts: 2, windowSeconds: 900 } }));
+    expect(answerOf(await (await opened(restarted))())).toEqual(refusedFor(890));
+    advance(889);
+    expect(answerOf(await (await opened(restarted))())).toEqual(refusedFor(1));
+    advance(1);
     expect((await (await opened(restarted))()).title).toBe("情報提供の同意");
   });
 });
@@ -502,17 +547,10 @@ describe("試行回数の制限の設定", () => {
   const invalid: readonly (readonly [string, Partial<LoginThrottleSettings>])[] = [
     ["回数が0", { source: { attempts: 0, windowSeconds: 900 } }],
     ["回数が整数でない", { username: { attempts: 1.5, windowSeconds: 900 } }],
-    ["時間枠が0秒", { registration: { attempts: 10, windowSeconds: 0 } }],
-    ["停止が0秒", { usernameAndSource: { attempts: 5, windowSeconds: 900, blockSeconds: 0 } }],
-    ["時間枠が数値でない", { usernameAndSource: { attempts: 5, windowSeconds: Number.NaN, blockSeconds: 900 } }],
-    ["回数が上限を超える", { source: { attempts: 1_000_001, windowSeconds: 900 } }],
-    ["時間枠が上限を超える", { username: { attempts: 100, windowSeconds: 604_801 } }],
-    ["停止が上限を超える", { usernameAndSource: { attempts: 5, windowSeconds: 900, blockSeconds: 604_801 } }],
-    ["停止が時間枠より短い", { usernameAndSource: { attempts: 5, windowSeconds: 900, blockSeconds: 899 } }],
-    ["照合の制限時間が0秒", { verificationTimeoutSeconds: 0 }],
-    ["照合の制限時間が整数でない", { verificationTimeoutSeconds: 1.5 }],
-    ["照合の制限時間が組の時間枠以上", { verificationTimeoutSeconds: 900 }],
-    ["時間枠が既定の照合の制限時間以下", { registration: { attempts: 10, windowSeconds: 30 } }],
+    ["期間が0秒", { registration: { attempts: 10, windowSeconds: 0 } }],
+    ["期間が数値でない", { usernameAndSource: { attempts: 5, windowSeconds: Number.NaN } }],
+    ["回数が上限を超える", { source: { attempts: 10_001, windowSeconds: 900 } }],
+    ["期間が上限を超える", { username: { attempts: 100, windowSeconds: 604_801 } }],
   ];
 
   it.each(invalid)("不正な値は失敗を返す: %s", async (_label, overrides) => {
@@ -526,13 +564,11 @@ describe("試行回数の制限の設定", () => {
   });
 
   it.each([
-    ["下限", 1, 2, 1],
-    ["上限", 1_000_000, 604_800, 604_799],
-  ])("境界の回数と時間を受け付ける: %s", (_label, attempts, windowSeconds, verificationTimeoutSeconds) => {
+    ["下限", 1, 1],
+    ["上限", 10_000, 604_800],
+  ])("境界の回数と期間を受け付ける: %s", (_label, attempts, windowSeconds) => {
     const boundary = { attempts, windowSeconds };
-    const accepted = {
-      usernameAndSource: { ...boundary, blockSeconds: windowSeconds }, source: boundary, username: boundary, registration: boundary, verificationTimeoutSeconds,
-    };
+    const accepted = { usernameAndSource: boundary, source: boundary, username: boundary, registration: boundary };
     expect(createProviderConfig(ServerUri.from(issuer), [], accepted).kind).toBe("Ok");
   });
 });
@@ -550,8 +586,8 @@ describe("ログインの試行回数の制限", () => {
     expect(vi.mocked(scrypt)).not.toHaveBeenCalled();
   });
 
-  it("429 の後、認可リクエストの状態を変えず、停止が終われば同じ画面からログインできる", async () => {
-    const provider = createProvider(["alice"], undefined, settings({ usernameAndSource: { attempts: 2, windowSeconds: 60, blockSeconds: 60 } }));
+  it("429 の後、認可リクエストの状態を変えず、期間が過ぎれば同じ画面からログインできる", async () => {
+    const provider = createProvider(["alice"], undefined, settings({ usernameAndSource: { attempts: 2, windowSeconds: 60 } }));
     const visitor = await visitorAt(provider);
     await times(2, () => visitor.logIn());
     const before = provider.state().session.requests;
@@ -564,7 +600,7 @@ describe("ログインの試行回数の制限", () => {
     expect([consent.status, consent.title]).toEqual([200, "情報提供の同意"]);
   });
 
-  it("既定値の停止が終わると、新しい認可リクエストでログインできる", async () => {
+  it("既定値の期間が過ぎると、新しい認可リクエストでログインできる", async () => {
     const provider = createProvider(["alice"]);
     const visitor = await visitorAt(provider);
     await times(5, () => visitor.logIn());
@@ -572,28 +608,28 @@ describe("ログインの試行回数の制限", () => {
     expect((await (await visitorAt(provider)).logIn("alice", password)).title).toBe("情報提供の同意");
   });
 
-  it("成功すると組のカウンタを消し、送信元とユーザー名のカウンタには失敗だけを残す", async () => {
+  it("成功すると組の失敗の記録を消し、送信元とユーザー名には失敗の記録を残す", async () => {
     const provider = createProvider(["alice"]);
     const first = await visitorAt(provider);
     await times(4, () => first.logIn());
     expect((await first.logIn("alice", password)).title).toBe("情報提供の同意");
-    expect(countersOf(provider)).toEqual([undefined, counted(4), counted(4)]);
+    expect(kindsOf(provider)).toEqual([[], failures(4), failures(4)]);
     const second = await visitorAt(provider);
     expect((await times(6, () => second.logIn())).map(answerOf)).toEqual([...Array.from({ length: 5 }, () => rejected), refusedFor(900)]);
   });
 
-  it("断った試行は、どのカウンタにも数えない", async () => {
+  it("断った試行は、記録しない", async () => {
     const provider = createProvider(["alice"]);
     const visitor = await visitorAt(provider);
     await times(25, () => visitor.logIn());
-    expect(countersOf(provider)).toEqual([expect.objectContaining({ kind: "Blocked" }), counted(5), counted(5)]);
+    expect(kindsOf(provider)).toEqual([failures(5), failures(5), failures(5)]);
   });
 
   it("形式が不正な入力は、照合しないので数えない", async () => {
     const provider = createProvider(["alice"]);
     const visitor = await visitorAt(provider);
     expect((await times(6, () => visitor.logIn("alice", "short"))).map(answerOf)).toEqual(Array.from({ length: 6 }, () => rejected));
-    expect(provider.throttle().counters.size).toBe(0);
+    expect(provider.throttle().histories.size).toBe(0);
   });
 
   it("登録の無いユーザー名も同じように数え、同じ応答を返す", async () => {
@@ -608,7 +644,7 @@ describe("ログインの試行回数の制限", () => {
     expect(unknownAnswers.map(({ status }) => status)).toEqual([200, 200, 200, 200, 200, 429]);
   });
 
-  it("並行する試行は、上限の回数だけを照合し、確定した後は停止する", async () => {
+  it("並行する12件の試行は5件だけを照合し、失敗が確定した後は上限の案内を返す", async () => {
     const provider = createProvider(["alice"]);
     const visitor = await visitorAt(provider);
     vi.mocked(scrypt).mockClear();
@@ -618,7 +654,7 @@ describe("ログインの試行回数の制限", () => {
     expect(answerOf(await visitor.logIn("alice", password))).toEqual(refusedFor(900));
   });
 
-  it("照合中の予約で上限になる試行は、停止にせず Retry-After: 1 で断る", async () => {
+  it("正しいパスワードを2回同時に送ると、1回目は成功し、2回目は Retry-After: 1 で断る", async () => {
     const provider = createProvider(["alice"]);
     const visitor = await visitorAt(provider);
     await times(4, () => visitor.logIn());
@@ -626,7 +662,7 @@ describe("ログインの試行回数の制限", () => {
     expect([one.status, one.title]).toEqual([200, "情報提供の同意"]);
     expect(answerOf(other)).toEqual(busy);
     expect([other.headers.get("cache-control"), other.form("login").action]).toEqual(["no-store", visitor.page.form("login").action]);
-    expect(countersOf(provider)).toEqual([undefined, counted(4), counted(4)]);
+    expect(kindsOf(provider)).toEqual([[], failures(4), failures(4)]);
     expect((await (await visitorAt(provider)).logIn("alice", password)).title).toBe("情報提供の同意");
   });
 
@@ -649,7 +685,7 @@ describe("ログインの試行回数の制限", () => {
     const failing = ((...args: readonly unknown[]) => (args.at(-1) as (error: Error) => void)(broken)) as unknown as typeof scrypt;
     for (let i = 0; i < 5; i += 1) vi.mocked(scrypt).mockImplementationOnce(failing);
     expect((await visitor.logIn()).status).toBe(500);
-    expect(countersOf(provider)).toEqual([counted(1), counted(1), counted(1)]);
+    expect(kindsOf(provider)).toEqual([failures(1), failures(1), failures(1)]);
     await times(4, () => visitor.logIn());
     expect(answerOf(await visitor.logIn("alice", password))).toEqual(refusedFor(900));
     expect(provider.errors).toEqual(Array.from({ length: 5 }, () => broken));
@@ -680,7 +716,7 @@ describe("ログインの試行回数の制限", () => {
   });
 
   it("IPv6 の /64 と IPv4 射影アドレスを、同じ送信元として数える", async () => {
-    const provider = createProvider(["alice"], undefined, settings({ usernameAndSource: { attempts: 1, windowSeconds: 900, blockSeconds: 900 } }));
+    const provider = createProvider(["alice"], undefined, settings({ usernameAndSource: { attempts: 1, windowSeconds: 900 } }));
     const statusAt = async (address: string) => (await (await visitorAt(provider, address)).logIn()).status;
     expect([
       await statusAt("2001:db8:1:2::1"),
@@ -691,18 +727,18 @@ describe("ログインの試行回数の制限", () => {
     ]).toEqual([200, 429, 200, 200, 429]);
   });
 
-  it("期限を過ぎたカウンタは、定期的な削除で消える", async () => {
+  it("期間を過ぎた記録は、定期的な削除で消える", async () => {
     const provider = createProvider(["alice"]);
     await (await visitorAt(provider)).logIn();
     provider.advance(899);
     provider.sweep();
-    expect(provider.throttle().counters.size).toBe(3);
+    expect(provider.throttle().histories.size).toBe(3);
     provider.advance(1);
     provider.sweep();
-    expect(provider.throttle().counters.size).toBe(1);
+    expect(provider.throttle().histories.size).toBe(1);
     provider.advance(2700);
     provider.sweep();
-    expect(provider.throttle().counters.size).toBe(0);
+    expect(provider.throttle().histories.size).toBe(0);
   });
 });
 
@@ -721,7 +757,7 @@ describe("新規登録の試行回数の制限", () => {
     expect((await (await creating(provider, "192.0.2.2")).register("user-10")).title).toBe("情報提供の同意");
   });
 
-  it("停止が終われば、同じ画面から登録できる", async () => {
+  it("期間が過ぎれば、同じ画面から登録できる", async () => {
     const provider = createProvider([], undefined, settings({ registration: { attempts: 1, windowSeconds: 60 } }));
     await (await creating(provider)).register("first");
     const visitor = await creating(provider);

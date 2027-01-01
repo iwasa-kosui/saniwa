@@ -1,250 +1,195 @@
-import { add, durationType, err, int, none, ok, seconds, some, sub, ValueMap } from "../../../generated/typescript/runtime.ts";
+import { add, durationType, err, none, ok, seconds, some, sub, ValueMap } from "../../../generated/typescript/runtime.ts";
 import type { Brand, Int, Option, Result } from "../../../generated/typescript/runtime.ts";
 import type { Username } from "../host/accounts.ts";
-import { lookup } from "../option.ts";
+import { lookup, orElse } from "../option.ts";
 import type { RequestSource } from "./request-source.ts";
 
 export type InvalidThrottle = "InvalidLoginThrottle";
 
 export type AttemptLimit = Brand<number, "AttemptLimit">;
 const isAttemptLimit = (input: unknown): input is AttemptLimit =>
-  typeof input === "number" && Number.isSafeInteger(input) && input >= 1 && input <= 1_000_000;
+  typeof input === "number" && Number.isSafeInteger(input) && input >= 1 && input <= 10_000;
 export const AttemptLimit = {
   parse: (input: unknown): Result<AttemptLimit, InvalidThrottle> => (isAttemptLimit(input) ? ok(input) : err("InvalidLoginThrottle")),
-};
-
-export type AttemptCount = Brand<number, "AttemptCount">;
-export const AttemptCount = {
-  none: 0 as AttemptCount,
-  next: (count: AttemptCount): AttemptCount => (count + 1) as AttemptCount,
-  total: (failures: AttemptCount, pending: readonly PendingReservation[]): AttemptCount => (failures + pending.length) as AttemptCount,
 };
 
 export type ThrottlePeriod = Brand<number, "ThrottlePeriod">;
 export const ThrottlePeriod = durationType<ThrottlePeriod>("ThrottlePeriod", { min: 1, max: 604_800 });
 
-export type ThrottleRule = { readonly limit: AttemptLimit; readonly window: ThrottlePeriod; readonly block: ThrottlePeriod };
+export type ThrottleRuleInput = { readonly attempts: unknown; readonly windowSeconds: unknown };
+export type ThrottleRule = { readonly limit: AttemptLimit; readonly window: ThrottlePeriod };
 export const ThrottleRule = {
-  parse: (attempts: unknown, windowSeconds: unknown, blockSeconds: unknown): Result<ThrottleRule, InvalidThrottle> => {
+  parse: ({ attempts, windowSeconds }: ThrottleRuleInput): Result<ThrottleRule, InvalidThrottle> => {
     const limit = AttemptLimit.parse(attempts);
     const window = ThrottlePeriod.parse(windowSeconds);
-    const block = ThrottlePeriod.parse(blockSeconds);
-    return limit.kind === "Ok" && window.kind === "Ok" && block.kind === "Ok" && block.value >= window.value
-      ? ok({ limit: limit.value, window: window.value, block: block.value })
-      : err("InvalidLoginThrottle");
+    return limit.kind === "Ok" && window.kind === "Ok" ? ok({ limit: limit.value, window: window.value }) : err("InvalidLoginThrottle");
   },
 };
 
-export type VerificationTimeout = Brand<number, "VerificationTimeout">;
-export const VerificationTimeout = durationType<VerificationTimeout>("VerificationTimeout", { min: 1, max: 604_800 });
-
-export type ThrottleRules = {
+export type ThrottlePolicy = {
   readonly usernameAndSource: ThrottleRule;
   readonly source: ThrottleRule;
   readonly username: ThrottleRule;
   readonly registration: ThrottleRule;
 };
-export type ThrottlePolicy = ThrottleRules & { readonly verificationTimeout: VerificationTimeout };
+type ThrottleUnit = keyof ThrottlePolicy;
 export const ThrottlePolicy = {
-  parse: (rules: ThrottleRules, timeoutSeconds: unknown): Result<ThrottlePolicy, InvalidThrottle> => {
-    const timeout = VerificationTimeout.parse(timeoutSeconds);
-    return timeout.kind === "Ok" && Object.values(rules).every((rule) => seconds(timeout.value) < seconds(rule.window))
-      ? ok({ ...rules, verificationTimeout: timeout.value })
+  parse: (input: Readonly<Record<ThrottleUnit, ThrottleRuleInput>>): Result<ThrottlePolicy, InvalidThrottle> => {
+    const usernameAndSource = ThrottleRule.parse(input.usernameAndSource);
+    const source = ThrottleRule.parse(input.source);
+    const username = ThrottleRule.parse(input.username);
+    const registration = ThrottleRule.parse(input.registration);
+    return usernameAndSource.kind === "Ok" && source.kind === "Ok" && username.kind === "Ok" && registration.kind === "Ok"
+      ? ok({ usernameAndSource: usernameAndSource.value, source: source.value, username: username.value, registration: registration.value })
       : err("InvalidLoginThrottle");
   },
 };
 
-export type Deadline = Brand<number, "Deadline">;
-export const Deadline = {
-  after: (now: Int, timeout: VerificationTimeout): Deadline => add(now, seconds(timeout)) as number as Deadline,
-  earlier: (a: Deadline, b: Deadline): Deadline => (a <= b ? a : b),
+export type AttemptId = Brand<number, "AttemptId">;
+export const AttemptId = {
+  none: 0 as AttemptId,
+  next: (id: AttemptId): AttemptId => (id + 1) as AttemptId,
 };
 
-export type ReservationId = Brand<number, "ReservationId">;
-export const ReservationId = {
-  none: 0 as ReservationId,
-  next: (id: ReservationId): ReservationId => (id + 1) as ReservationId,
+const attempt: unique symbol = Symbol("AttemptRecord");
+export type Verifying = { readonly [attempt]: true; readonly kind: "Verifying"; readonly id: AttemptId; readonly at: Int };
+export type Failed = { readonly [attempt]: true; readonly kind: "Failed"; readonly id: AttemptId; readonly at: Int };
+export type AttemptRecord = Verifying | Failed;
+
+const presumedFailedAfter = ThrottlePeriod.from(30);
+
+export const AttemptRecord = {
+  verifying: (id: AttemptId, at: Int): Verifying => ({ [attempt]: true, kind: "Verifying", id, at }),
+  failed: ({ id, at }: Verifying): Failed => ({ [attempt]: true, kind: "Failed", id, at }),
+  notAfter: (record: AttemptRecord, now: Int): AttemptRecord => (record.at <= now ? record : { ...record, at: now }),
+  countsAsFailed: (record: AttemptRecord, now: Int) => record.kind === "Failed" || add(record.at, seconds(presumedFailedAfter)) <= now,
 };
 
-export type PendingReservation = { readonly id: ReservationId; readonly expiresAt: Deadline };
+export type AttemptHistory = readonly AttemptRecord[];
+export const AttemptHistory = {
+  none: [] as AttemptHistory,
+  recent: (history: AttemptHistory, { window }: ThrottleRule, now: Int): AttemptHistory =>
+    history.map((record) => AttemptRecord.notAfter(record, now)).filter((record) => record.at > sub(now, seconds(window))),
+  started: (history: AttemptHistory, id: AttemptId, now: Int): AttemptHistory => [...history, AttemptRecord.verifying(id, now)],
+  failed: (history: AttemptHistory, id: AttemptId): AttemptHistory =>
+    history.map((record) => (record.id === id && record.kind === "Verifying" ? AttemptRecord.failed(record) : record)),
+  withdrawn: (history: AttemptHistory, id: AttemptId): AttemptHistory => history.filter((record) => record.id !== id),
+  cleared: (history: AttemptHistory, id: AttemptId): AttemptHistory =>
+    history.some((record) => record.id === id) ? history.filter((record) => record.kind === "Verifying" && record.id !== id) : history,
+  wait: (history: AttemptHistory, { limit, window }: ThrottleRule, now: Int): Option<ThrottlePeriod> => {
+    const freeing = history[history.length - limit];
+    return freeing === undefined ? none() : some(ThrottlePeriod.from(sub(add(freeing.at, seconds(window)), now)));
+  },
+  reachedByFailures: (history: AttemptHistory, { limit }: ThrottleRule, now: Int) =>
+    history.filter((record) => AttemptRecord.countsAsFailed(record, now)).length >= limit,
+};
 
-export type ThrottleRefusal = { readonly kind: "Blocked" | "Busy"; readonly retryAfter: ThrottlePeriod };
+export type ThrottleRefusal = { readonly kind: "LimitReached" | "Busy"; readonly retryAfter: ThrottlePeriod };
 
 const inProgressRetry = ThrottlePeriod.from(1);
 
-type CounterUnit = keyof ThrottleRules;
-
-const counter: unique symbol = Symbol("Counter");
-export type Counting = {
-  readonly [counter]: true;
-  readonly kind: "Counting";
-  readonly unit: CounterUnit;
-  readonly resetsAt: Int;
-  readonly failures: AttemptCount;
-  readonly pending: readonly PendingReservation[];
-};
-export type Blocked = { readonly [counter]: true; readonly kind: "Blocked"; readonly unit: CounterUnit; readonly until: Int };
-export type Counter = Counting | Blocked;
-
-const counting = (unit: CounterUnit, resetsAt: Int, failures: AttemptCount, pending: readonly PendingReservation[]): Counting =>
-  ({ [counter]: true, kind: "Counting", unit, resetsAt, failures, pending });
-const blocked = (unit: CounterUnit, until: Int): Blocked => ({ [counter]: true, kind: "Blocked", unit, until });
-
-const corrected = (current: Counter, policy: ThrottlePolicy, now: Int): Counter => {
-  const { window, block } = policy[current.unit];
-  const noLaterThan = (time: Int, period: ThrottlePeriod) => int(Math.min(time, add(now, seconds(period))));
-  if (current.kind === "Blocked") return blocked(current.unit, noLaterThan(current.until, block));
-  const latest = Deadline.after(now, policy.verificationTimeout);
-  const pending = current.pending.map(({ id, expiresAt }) => ({ id, expiresAt: Deadline.earlier(expiresAt, latest) }));
-  return counting(current.unit, noLaterThan(current.resetsAt, window), current.failures, pending);
+const refusalOf = (checked: readonly (readonly [AttemptHistory, ThrottleRule])[], now: Int): Option<ThrottleRefusal> => {
+  const waits = checked.flatMap(([history, rule]) => {
+    const wait = AttemptHistory.wait(history, rule, now);
+    return wait.kind === "Some" ? [wait.value] : [];
+  });
+  if (waits.length === 0) return none();
+  return some(checked.some(([history, rule]) => AttemptHistory.reachedByFailures(history, rule, now))
+    ? { kind: "LimitReached", retryAfter: ThrottlePeriod.from(Math.max(...waits)) }
+    : { kind: "Busy", retryAfter: inProgressRetry });
 };
 
-const windowAt = (current: Counting, rule: ThrottleRule, time: Int): Counting =>
-  time < current.resetsAt ? current : counting(current.unit, add(time, seconds(rule.window)), AttemptCount.none, current.pending);
-
-const failedAt = (current: Counting, rule: ThrottleRule, time: Int): Counter => {
-  const { unit, resetsAt, failures, pending } = windowAt(current, rule, time);
-  const failed = AttemptCount.next(failures);
-  return failed >= rule.limit ? blocked(unit, add(time, seconds(rule.block))) : counting(unit, resetsAt, failed, pending);
+export type ThrottleSubject = Brand<string, "ThrottleSubject">;
+export type ThrottleKey = { readonly unit: ThrottleUnit; readonly subject: ThrottleSubject };
+const keyFor = (unit: ThrottleUnit, ...parts: readonly (Username | RequestSource)[]): ThrottleKey =>
+  ({ unit, subject: JSON.stringify(parts) as ThrottleSubject });
+export const ThrottleKey = {
+  usernameAndSource: (username: Username, source: RequestSource): ThrottleKey => keyFor("usernameAndSource", username, source),
+  source: (source: RequestSource): ThrottleKey => keyFor("source", source),
+  username: (username: Username): ThrottleKey => keyFor("username", username),
+  registration: (source: RequestSource): ThrottleKey => keyFor("registration", source),
 };
 
-const expired = (current: Counting, rule: ThrottleRule, now: Int): Counter => {
-  const due = current.pending.filter(({ expiresAt }) => expiresAt <= now);
-  const waiting = current.pending.filter(({ expiresAt }) => expiresAt > now);
-  return due.reduce<Counter>(
-    (state, { expiresAt }) => (state.kind === "Blocked" ? state : failedAt(state, rule, int(expiresAt))),
-    counting(current.unit, current.resetsAt, current.failures, waiting),
-  );
-};
+type Histories = ValueMap<ThrottleKey, AttemptHistory>;
 
-const kept = (remaining: Counting): Option<Counter> =>
-  remaining.failures === AttemptCount.none && remaining.pending.length === 0 ? none() : some(remaining);
+const historyIn = (histories: Histories, key: ThrottleKey): AttemptHistory => orElse(lookup(histories, key), () => AttemptHistory.none);
 
-type Settlement = (current: Counting, remaining: readonly PendingReservation[]) => Option<Counter>;
-
-const settled = (found: Option<Counter>, policy: ThrottlePolicy, now: Int, id: ReservationId, settle: Settlement): Option<Counter> => {
-  const live = Counter.advance(found, policy, now);
-  if (live.kind === "None" || live.value.kind === "Blocked") return live;
-  const remaining = live.value.pending.filter((each) => each.id !== id);
-  return remaining.length === live.value.pending.length ? live : settle(live.value, remaining);
-};
-
-export const Counter = {
-  advance: (found: Option<Counter>, policy: ThrottlePolicy, now: Int): Option<Counter> => {
-    if (found.kind === "None") return found;
-    const bounded = corrected(found.value, policy, now);
-    const current = bounded.kind === "Counting" ? expired(bounded, policy[bounded.unit], now) : bounded;
-    if (current.kind === "Blocked") return now < current.until ? some(current) : none();
-    return kept(now < current.resetsAt ? current : counting(current.unit, current.resetsAt, AttemptCount.none, current.pending));
-  },
-  reserve: (
-    found: Option<Counter>, unit: CounterUnit, policy: ThrottlePolicy, now: Int, id: ReservationId,
-  ): Result<Counting, ThrottleRefusal> => {
-    const live = Counter.advance(found, policy, now);
-    if (live.kind === "Some" && live.value.kind === "Blocked") {
-      return err({ kind: "Blocked", retryAfter: ThrottlePeriod.from(sub(live.value.until, now)) });
-    }
-    const rule = policy[unit];
-    const base = live.kind === "Some" && live.value.kind === "Counting" ? live.value : counting(unit, now, AttemptCount.none, []);
-    const { resetsAt, failures, pending } = windowAt(base, rule, now);
-    if (AttemptCount.total(failures, pending) >= rule.limit) return err({ kind: "Busy", retryAfter: inProgressRetry });
-    return ok(counting(unit, resetsAt, failures, [...pending, { id, expiresAt: Deadline.after(now, policy.verificationTimeout) }]));
-  },
-  fail: (found: Option<Counter>, policy: ThrottlePolicy, now: Int, id: ReservationId): Option<Counter> =>
-    settled(found, policy, now, id, ({ unit, resetsAt, failures }, remaining) =>
-      some(failedAt(counting(unit, resetsAt, failures, remaining), policy[unit], now))),
-  withdraw: (found: Option<Counter>, policy: ThrottlePolicy, now: Int, id: ReservationId): Option<Counter> =>
-    settled(found, policy, now, id, ({ unit, resetsAt, failures }, remaining) => kept(counting(unit, resetsAt, failures, remaining))),
-  clear: (found: Option<Counter>, policy: ThrottlePolicy, now: Int, id: ReservationId): Option<Counter> => {
-    const live = Counter.advance(found, policy, now);
-    if (live.kind === "None" || live.value.kind === "Blocked") return none();
-    const { unit, resetsAt, pending } = live.value;
-    return kept(counting(unit, resetsAt, AttemptCount.none, pending.filter((each) => each.id !== id)));
-  },
-};
-
-export type CounterKey = Brand<string, "CounterKey">;
-const counterKey = (unit: CounterUnit, ...parts: readonly (Username | RequestSource)[]): CounterKey => JSON.stringify([unit, ...parts]) as CounterKey;
-export const CounterKey = {
-  usernameAndSource: (username: Username, source: RequestSource): CounterKey => counterKey("usernameAndSource", username, source),
-  source: (source: RequestSource): CounterKey => counterKey("source", source),
-  username: (username: Username): CounterKey => counterKey("username", username),
-  registration: (source: RequestSource): CounterKey => counterKey("registration", source),
+const stored = (histories: Histories, key: ThrottleKey, history: AttemptHistory): Histories => {
+  if (history.length > 0) return histories.put(key, history);
+  return histories.has(key)
+    ? ValueMap.from([...histories].filter(([{ unit, subject }]) => unit !== key.unit || subject !== key.subject))
+    : histories;
 };
 
 const throttle: unique symbol = Symbol("LoginThrottle");
-export type LoginThrottle = { readonly [throttle]: true; readonly issued: ReservationId; readonly counters: ValueMap<CounterKey, Counter> };
+export type LoginThrottle = { readonly [throttle]: true; readonly issued: AttemptId; readonly histories: Histories };
 
 const reservation: unique symbol = Symbol("LoginReservation");
 export type LoginReservation = {
   readonly [reservation]: true;
-  readonly id: ReservationId;
-  readonly pair: CounterKey;
-  readonly source: CounterKey;
-  readonly username: CounterKey;
+  readonly id: AttemptId;
+  readonly pair: ThrottleKey;
+  readonly source: ThrottleKey;
+  readonly username: ThrottleKey;
 };
 
 export type LoginAttempted = { readonly throttle: LoginThrottle; readonly reservation: LoginReservation };
 export type LoginRefused = { readonly throttle: LoginThrottle; readonly refusal: ThrottleRefusal };
 
-const throttleOf = (issued: ReservationId, counters: ValueMap<CounterKey, Counter>): LoginThrottle => ({ [throttle]: true, issued, counters });
+const throttleOf = (issued: AttemptId, histories: Histories): LoginThrottle => ({ [throttle]: true, issued, histories });
 
-const replaced = (counters: ValueMap<CounterKey, Counter>, key: CounterKey, next: Option<Counter>): ValueMap<CounterKey, Counter> => {
-  if (next.kind === "Some") return counters.put(key, next.value);
-  return counters.has(key) ? ValueMap.from([...counters].filter(([found]) => found !== key)) : counters;
+type Admitted = { readonly throttle: LoginThrottle; readonly id: AttemptId };
+
+const admit = (
+  { issued, histories }: LoginThrottle, policy: ThrottlePolicy, keys: readonly ThrottleKey[], now: Int,
+): Result<Admitted, LoginRefused> => {
+  const current = keys.reduce((all, key) => stored(all, key, AttemptHistory.recent(historyIn(all, key), policy[key.unit], now)), histories);
+  const refusal = refusalOf(keys.map((key) => [historyIn(current, key), policy[key.unit]] as const), now);
+  if (refusal.kind === "Some") return err({ throttle: throttleOf(issued, current), refusal: refusal.value });
+  const id = AttemptId.next(issued);
+  const added = keys.reduce((all, key) => all.put(key, AttemptHistory.started(historyIn(all, key), id, now)), current);
+  return ok({ throttle: throttleOf(id, added), id });
 };
 
-type Transition = (found: Option<Counter>, policy: ThrottlePolicy, now: Int, id: ReservationId) => Option<Counter>;
+type Settlement = (history: AttemptHistory, id: AttemptId) => AttemptHistory;
 
 const settle = (
-  { issued, counters }: LoginThrottle, changes: readonly (readonly [CounterKey, Transition])[], policy: ThrottlePolicy, now: Int, id: ReservationId,
+  { issued, histories }: LoginThrottle, policy: ThrottlePolicy, changes: readonly (readonly [ThrottleKey, Settlement])[], id: AttemptId, now: Int,
 ): LoginThrottle =>
-  throttleOf(issued, changes.reduce((all, [key, transition]) => replaced(all, key, transition(lookup(all, key), policy, now, id)), counters));
-
-type Requested = readonly (readonly [CounterKey, CounterUnit])[];
-type Taken = { readonly throttle: LoginThrottle; readonly id: ReservationId };
-
-const reserveAll = (
-  { issued, counters }: LoginThrottle, requested: Requested, policy: ThrottlePolicy, now: Int,
-): Result<Taken, LoginRefused> => {
-  const advanced = requested.reduce((all, [key]) => replaced(all, key, Counter.advance(lookup(all, key), policy, now)), counters);
-  const id = ReservationId.next(issued);
-  const outcomes = requested.map(([key, unit]) => [key, Counter.reserve(lookup(advanced, key), unit, policy, now, id)] as const);
-  const refusals = outcomes.flatMap(([, outcome]) => (outcome.kind === "Err" ? [outcome.value] : []));
-  const [longest] = refusals.filter(({ kind }) => kind === "Blocked").toSorted((a, b) => b.retryAfter - a.retryAfter);
-  const refusal = longest ?? refusals[0];
-  if (refusal !== undefined) return err({ throttle: throttleOf(issued, advanced), refusal });
-  const updated = outcomes.reduce((all, [key, outcome]) => (outcome.kind === "Ok" ? all.put(key, outcome.value) : all), advanced);
-  return ok({ throttle: throttleOf(id, updated), id });
-};
+  throttleOf(issued, changes.reduce(
+    (all, [key, settlement]) => stored(all, key, settlement(AttemptHistory.recent(historyIn(all, key), policy[key.unit], now), id)),
+    histories,
+  ));
 
 export const LoginThrottle = {
-  empty: (): LoginThrottle => throttleOf(ReservationId.none, ValueMap.of()),
+  empty: (): LoginThrottle => throttleOf(AttemptId.none, ValueMap.of()),
   reserveLogin: (
     current: LoginThrottle, policy: ThrottlePolicy, username: Username, source: RequestSource, now: Int,
   ): Result<LoginAttempted, LoginRefused> => {
     const keys = {
-      pair: CounterKey.usernameAndSource(username, source),
-      source: CounterKey.source(source),
-      username: CounterKey.username(username),
+      pair: ThrottleKey.usernameAndSource(username, source),
+      source: ThrottleKey.source(source),
+      username: ThrottleKey.username(username),
     };
-    const taken = reserveAll(current, [[keys.pair, "usernameAndSource"], [keys.source, "source"], [keys.username, "username"]], policy, now);
-    return taken.kind === "Ok"
-      ? ok({ throttle: taken.value.throttle, reservation: { [reservation]: true, id: taken.value.id, ...keys } })
-      : taken;
+    const admitted = admit(current, policy, [keys.pair, keys.source, keys.username], now);
+    return admitted.kind === "Ok"
+      ? ok({ throttle: admitted.value.throttle, reservation: { [reservation]: true, id: admitted.value.id, ...keys } })
+      : admitted;
   },
   fail: (current: LoginThrottle, policy: ThrottlePolicy, { id, pair, source, username }: LoginReservation, now: Int): LoginThrottle =>
-    settle(current, [[pair, Counter.fail], [source, Counter.fail], [username, Counter.fail]], policy, now, id),
+    settle(current, policy, [[pair, AttemptHistory.failed], [source, AttemptHistory.failed], [username, AttemptHistory.failed]], id, now),
   succeed: (current: LoginThrottle, policy: ThrottlePolicy, { id, pair, source, username }: LoginReservation, now: Int): LoginThrottle =>
-    settle(current, [[pair, Counter.clear], [source, Counter.withdraw], [username, Counter.withdraw]], policy, now, id),
+    settle(current, policy, [[pair, AttemptHistory.cleared], [source, AttemptHistory.withdrawn], [username, AttemptHistory.withdrawn]], id, now),
   reserveRegistration: (current: LoginThrottle, policy: ThrottlePolicy, source: RequestSource, now: Int): Result<LoginThrottle, LoginRefused> => {
-    const key = CounterKey.registration(source);
-    const taken = reserveAll(current, [[key, "registration"]], policy, now);
-    return taken.kind === "Ok" ? ok(settle(taken.value.throttle, [[key, Counter.fail]], policy, now, taken.value.id)) : taken;
+    const key = ThrottleKey.registration(source);
+    const admitted = admit(current, policy, [key], now);
+    return admitted.kind === "Ok"
+      ? ok(settle(admitted.value.throttle, policy, [[key, AttemptHistory.failed]], admitted.value.id, now))
+      : admitted;
   },
-  discardLapsed: ({ issued, counters }: LoginThrottle, policy: ThrottlePolicy, now: Int): LoginThrottle =>
-    throttleOf(issued, ValueMap.from([...counters].flatMap(([key, value]) => {
-      const next = Counter.advance(some(value), policy, now);
-      return next.kind === "Some" ? [[key, next.value] as const] : [];
+  discardLapsed: ({ issued, histories }: LoginThrottle, policy: ThrottlePolicy, now: Int): LoginThrottle =>
+    throttleOf(issued, ValueMap.from([...histories].flatMap(([key, history]) => {
+      const recent = AttemptHistory.recent(history, policy[key.unit], now);
+      return recent.length > 0 ? [[key, recent] as const] : [];
     }))),
 };

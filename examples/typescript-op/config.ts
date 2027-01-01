@@ -1,9 +1,9 @@
-import { err, idType, int, ok, ValueMap } from "../../generated/typescript/runtime.ts";
+import { idType, int, ok, ValueMap } from "../../generated/typescript/runtime.ts";
 import type { Brand, Result } from "../../generated/typescript/runtime.ts";
 import { create, Duration, Endpoints, ServerUri } from "../../generated/typescript/session.ts";
 import type { ClientId, ClientRegistration } from "../../generated/typescript/session.ts";
 import { standardExterns } from "../../generated/typescript/standard.ts";
-import { ThrottlePolicy, ThrottleRule } from "./domain/login-throttle.ts";
+import { ThrottlePolicy } from "./domain/login-throttle.ts";
 import type { InvalidThrottle } from "./domain/login-throttle.ts";
 
 export type Rules = ReturnType<typeof create>;
@@ -22,33 +22,17 @@ export const haveDistinctIds = (clients: readonly RegisteredClient[]) => new Set
 type WindowSettings = { readonly attempts: number; readonly windowSeconds: number };
 
 export type LoginThrottleSettings = {
-  readonly usernameAndSource: WindowSettings & { readonly blockSeconds: number };
+  readonly usernameAndSource: WindowSettings;
   readonly source: WindowSettings;
   readonly username: WindowSettings;
   readonly registration: WindowSettings;
-  readonly verificationTimeoutSeconds: number;
 };
 
 export const defaultLoginThrottle: LoginThrottleSettings = {
-  usernameAndSource: { attempts: 5, windowSeconds: 900, blockSeconds: 900 },
+  usernameAndSource: { attempts: 5, windowSeconds: 900 },
   source: { attempts: 30, windowSeconds: 900 },
   username: { attempts: 100, windowSeconds: 3600 },
   registration: { attempts: 10, windowSeconds: 3600 },
-  verificationTimeoutSeconds: 30,
-};
-
-const throttlePolicyOf = (
-  { usernameAndSource, source, username, registration, verificationTimeoutSeconds }: LoginThrottleSettings,
-): Result<ThrottlePolicy, InvalidThrottle> => {
-  const blockedForWindow = ({ attempts, windowSeconds }: WindowSettings) => ThrottleRule.parse(attempts, windowSeconds, windowSeconds);
-  const pair = ThrottleRule.parse(usernameAndSource.attempts, usernameAndSource.windowSeconds, usernameAndSource.blockSeconds);
-  const [bySource, byUsername, byRegistration] = [blockedForWindow(source), blockedForWindow(username), blockedForWindow(registration)];
-  return pair.kind === "Ok" && bySource.kind === "Ok" && byUsername.kind === "Ok" && byRegistration.kind === "Ok"
-    ? ThrottlePolicy.parse(
-      { usernameAndSource: pair.value, source: bySource.value, username: byUsername.value, registration: byRegistration.value },
-      verificationTimeoutSeconds,
-    )
-    : err("InvalidLoginThrottle");
 };
 
 export type ProviderConfig = {
@@ -64,7 +48,7 @@ export type ProviderConfig = {
 export const createProviderConfig = (
   issuer: ServerUri, clients: readonly RegisteredClient[], throttleSettings: LoginThrottleSettings = defaultLoginThrottle,
 ): Result<ProviderConfig, InvalidThrottle> => {
-  const loginThrottle = throttlePolicyOf(throttleSettings);
+  const loginThrottle = ThrottlePolicy.parse(throttleSettings);
   if (loginThrottle.kind === "Err") return loginThrottle;
   const baseUrl = issuer.replace(/\/$/u, "");
   const endpoints = Endpoints.of({
