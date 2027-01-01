@@ -25,6 +25,7 @@ import { maxAgeBoundary } from "./support/max-age-boundary.ts";
 import { responseScenarioOf } from "./support/response-scenario.ts";
 import { scenarioOf } from "./support/scenario.ts";
 import { seedOf } from "./support/seed.ts";
+import { boundariesOf, lengthVectorsOf } from "./support/string-lengths.ts";
 import { adaptExterns, fromTypeScript, generatorOf, toTypeScript } from "./support/typescript.ts";
 import type { Runtime } from "./support/typescript.ts";
 import { casesOf, expectedKeys } from "./support/wire.ts";
@@ -290,6 +291,22 @@ describe("外部関数の標準の実装", () => {
       expect(r.kind === "Ok" ? { ok: Object.fromEntries(Object.entries(r.value).map(([k, v]) => [k, plain(v)])) } : { error: r.value }, input).toEqual(ok === undefined ? { error } : { ok });
     }
     expect(file.vectors.length).toBeGreaterThan(100);
+  });
+});
+
+describe("文字列の長さ", () => {
+  const dir = path.join(checkOutDir, `typescript-lengths-${process.pid}`);
+  afterAll(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+  it("コードポイント数で数える (対になっていないサロゲートは1と数える)", async () => {
+    fs.mkdirSync(dir, { recursive: true });
+    const file = path.join(dir, "runtime.ts");
+    fs.writeFileSync(file, `${fs.readFileSync(typescriptRuntime, "utf8")}\nexport { lengthViolation };\n`);
+    const { lengthViolation }: { readonly lengthViolation: (text: string, limits: { readonly minLength?: number; readonly maxLength?: number }) => string | undefined } =
+      await import(pathToFileURL(file).href);
+    const probes = lengthVectorsOf("typescript").flatMap((v) => boundariesOf(v.length).map((b) => ({ ...b, name: v.name, text: v.text })));
+    expect(probes.map((p) => [p.name, p.limit, p.value, lengthViolation(p.text, { [p.limit]: p.value }) === undefined]))
+      .toEqual(probes.map((p) => [p.name, p.limit, p.value, p.accepted]));
   });
 });
 

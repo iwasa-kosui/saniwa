@@ -18,12 +18,13 @@ import type { BinaryOp, Expr, FnDef, Module, Ty as TyType } from "../src/ir/ir.t
 import { Ident, TypeName, VariantName } from "../src/ir/name.ts";
 import { testMeta } from "./fixtures/provenance.ts";
 import { listCases, listFns, listTypes } from "./support/lists.ts";
-import { buildHarness, conversionsOf, externTable } from "./support/rust.ts";
+import { buildHarness, conversionsOf, externTable, runLibraryTests } from "./support/rust.ts";
 import type { Harness } from "./support/rust.ts";
 import { clientDocumentScenario, clientIdentifierVectors } from "./support/client-document-scenario.ts";
 import { maxAgeBoundary } from "./support/max-age-boundary.ts";
 import { responseScenarioOf } from "./support/response-scenario.ts";
 import { scenarioOf } from "./support/scenario.ts";
+import { boundariesOf, lengthVectorsOf } from "./support/string-lengths.ts";
 import { casesOf, expectedKeys, failed, requestLines, responseKeys } from "./support/wire.ts";
 import type { Case } from "./support/wire.ts";
 
@@ -470,6 +471,26 @@ describe("制約つきの型", () => {
     const authentication: Value = { kind: "variant", tag: "Some", payload: { kind: "record", fields: { account: "a1", at: 0 } } };
     expect(responseKeys(harness.run(requestLines([{ fn: "authenticatedInRequest", args: [authentication, "a1", { kind: "map", entries: [] }] }, { fn: "hintMismatch", args: [none, "a1"] }])))).toEqual(["false", "false"]);
   });
+});
+
+describe("文字列の長さ", () => {
+  const literal = (text: string): string => `"${[...text].map((c) => `\\u{${(c.codePointAt(0) ?? 0).toString(16)}}`).join("")}"`;
+
+  it("コードポイント数で数える (Rust の文字列は UTF-8 なので、対になっていないサロゲートは対象外)", () => {
+    const crate = path.join(workDir, "lengths");
+    fs.mkdirSync(path.join(crate, "src"), { recursive: true });
+    for (const name of ["Cargo.lock", "src/collections.rs"]) fs.copyFileSync(path.join(rustDir, name), path.join(crate, name));
+    fs.writeFileSync(path.join(crate, "Cargo.toml"), `${fs.readFileSync(path.join(rustDir, "Cargo.toml"), "utf8")}\n[workspace]\n`);
+    fs.writeFileSync(path.join(crate, "src", "lib.rs"), "pub mod collections;\npub mod runtime;\n");
+    const asserts = lengthVectorsOf("rust").flatMap((v) =>
+      boundariesOf(v.length).map((b) => {
+        const limits = b.limit === "minLength" ? `Some(${b.value}), None` : `None, Some(${b.value})`;
+        return `        assert_eq!(super::check_length("Probe", ${literal(v.text)}, ${limits}).is_ok(), ${b.accepted}, ${literal(`${v.name} ${b.limit} ${b.value}`)});\n`;
+      }));
+    const probe = `\n#[cfg(test)]\nmod length_tests {\n    #[test]\n    fn counts_code_points() {\n${asserts.join("")}    }\n}\n`;
+    fs.writeFileSync(path.join(crate, "src", "runtime.rs"), `${fs.readFileSync(path.join(rustDir, "src", "runtime.rs"), "utf8")}${probe}`);
+    expect(runLibraryTests(crate)).toContain("test result: ok. 1 passed");
+  }, buildTimeout);
 });
 
 describe("生成物の依存", () => {

@@ -76,11 +76,11 @@ public final class Constraint<T> {
   }
 
   public static Rule<String> minLength(int limit) {
-    return new Rule<>(text -> text.length() >= limit, "長さが下限 " + limit + " 未満です");
+    return new Rule<>(text -> text.codePointCount(0, text.length()) >= limit, "長さが下限 " + limit + " 未満です");
   }
 
   public static Rule<String> maxLength(int limit) {
-    return new Rule<>(text -> text.length() <= limit, "長さが上限 " + limit + " を超えています");
+    return new Rule<>(text -> text.codePointCount(0, text.length()) <= limit, "長さが上限 " + limit + " を超えています");
   }
 
   public static Rule<String> absoluteUri() {
