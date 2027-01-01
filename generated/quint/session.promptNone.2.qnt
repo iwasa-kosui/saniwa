@@ -515,7 +515,7 @@ module session {
     }
   }
   
-  // 利用者のブラウザが認可リクエストを開始する。不正な client_id、redirect_uri、prompt を含む
+  // 利用者のブラウザが認可リクエストを開始する。不正な client_id、redirect_uri、prompt を含む。requestCookies には、ブラウザが送ったリクエストの Cookie の識別子と値のダイジェストを渡す。値を読み取れない Cookie には None を渡す。組み込むアプリケーションは、応答の removedCookies の識別子に対応する Cookie を、ブラウザから削除する
   action startRequestAction = {
     nondet rid = requestIds.exclude(requests.keys()).oneOf()
     nondet browser = browserIds.oneOf()

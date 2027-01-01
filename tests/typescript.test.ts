@@ -274,6 +274,21 @@ describe("一部だけを読み込んだ集合と Map", () => {
     expect([map.get("a"), map.has("b"), map.keys().has("b"), map.put("c", 3).get("c")]).toEqual([1, false, false, 3]);
     for (const f of [() => map.get("c"), () => map.keys().has("c"), () => map.size, () => [...map], () => [...map.keys()]]) expect(f).toThrow($.NotLoaded);
   });
+
+  it("Map のキーの有無は、キーの集合を作らずに Map に直接尋ね、読み込んでいないキーには同じ失敗を返す", () => {
+    expect(source).not.toMatch(/\.keys\(\)\s*\.has\(/u);
+    const map = runtime.ValueMap.partial("t", [["a", 1]], ["b"]).put("c", 3);
+    const answerOf = (ask: () => boolean) => {
+      try {
+        return ask();
+      } catch (e) {
+        if (e instanceof runtime.NotLoaded) return [e.table, e.key];
+        throw e;
+      }
+    };
+    expect(["a", "b", "c", "d"].map((key) => answerOf(() => map.has(key)))).toEqual([true, false, true, ["t", { value: "d" }]]);
+    for (const key of ["a", "b", "c", "d"]) expect(answerOf(() => map.has(key)), key).toEqual(answerOf(() => map.keys().has(key)));
+  });
 });
 
 describe("制約つきの型", () => {
@@ -324,6 +339,11 @@ describe("設定値の検証", () => {
   it("認可リクエストの有効期間は、1秒以上86400秒以下だけを受け付ける", () => {
     for (const ok of [1, 86400]) expect(start({ requestLifetime: session.Duration.from(ok) }), String(ok)).not.toThrow();
     for (const bad of [0, 86401]) expect(start({ requestLifetime: session.Duration.from(bad) }), String(bad)).toThrow("設定 requestLifetime が条件に反しています");
+  });
+
+  it("リクエストの Cookie の本数の上限は、2以上49以下だけを受け付ける", () => {
+    for (const ok of [2, 49]) expect(start({ requestCookieLimit: runtime.int(ok) }), String(ok)).not.toThrow();
+    for (const bad of [-1, 0, 1, 50]) expect(start({ requestCookieLimit: runtime.int(bad) }), String(bad)).toThrow("設定 requestCookieLimit が条件に反しています");
   });
 
   it("発行者とエンドポイントは、クエリなどを含まない https の URL だけを受け付ける", () => {

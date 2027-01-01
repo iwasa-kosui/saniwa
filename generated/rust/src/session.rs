@@ -1075,11 +1075,18 @@ pub struct RequestCookie {
     pub max_age: Int,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct RequestCookieRetention {
+    pub candidates: Set<RequestId>,
+    pub dropped_until: Option<Int>,
+}
+
 /// 秘密を含むので、順序とハッシュを持たない
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StartResponse {
     pub page: AuthorizationResponse,
     pub request_cookie: Option<RequestCookie>,
+    pub removed_cookies: Set<RequestId>,
 }
 
 /// 秘密を含むので、順序とハッシュを持たない
@@ -1175,6 +1182,7 @@ pub struct SessionState {
 pub struct StartRequestActionInput {
     pub rid: RequestId,
     pub browser: BrowserId,
+    pub request_cookies: Map<RequestId, Option<RequestBindingId>>,
     pub client: ClientId,
     pub uri: RedirectUri,
     pub raw: PromptParam,
@@ -1673,6 +1681,8 @@ pub struct Config {
     pub access_token_lifetime: Duration,
     /// session/request/lifetime: 認可リクエストの有効期間を、86400秒以下の4秒とする
     pub request_lifetime: Duration,
+    /// session/request/cookie-limit: 1つのブラウザに残すリクエストの Cookie の本数の上限を、2本とする
+    pub request_cookie_limit: Int,
     /// session/config/issuer-value: 発行者の識別子を、配備ごとに1つ決める
     pub issuer: ServerUri,
     /// session/id-token/lifetime: ID Token の有効期間を1時間とする
@@ -1690,6 +1700,7 @@ impl Config {
             code_lifetime: literal(Duration::parse(2)),
             access_token_lifetime: literal(Duration::parse(1)),
             request_lifetime: literal(Duration::parse(4)),
+            request_cookie_limit: Int::new(2),
             issuer: literal(ServerUri::parse("https://op.example")),
             id_token_lifetime: literal(Duration::parse(3_600)),
             registered_clients: literal(Map::parse([
@@ -1763,6 +1774,9 @@ impl<E: Externs> Rules<E> {
         }
         if !rules.request_lifetime_allowed(rules.config.request_lifetime) {
             return Err(ConfigError { setting: "requestLifetime" });
+        }
+        if !rules.request_cookie_limit_allowed(rules.config.request_cookie_limit) {
+            return Err(ConfigError { setting: "requestCookieLimit" });
         }
         if !rules.issuer_allowed(&rules.config.issuer) {
             return Err(ConfigError { setting: "issuer" });
@@ -3922,17 +3936,172 @@ impl<E: Externs> Rules<E> {
         }
     }
 
-    /// 認可リクエストの開始の応答を決める。secret には、この開始のために作ったリクエストの Cookie の値を渡し、開始を呼び直すときは同じ値を渡す。requestCookie が Some のときだけ、組み込むアプリケーションは、secret を Cookie の値とし、maxAge を Cookie の Max-Age とする
+    /// 設定で渡すリクエストの Cookie の本数の上限が、許す範囲にあるか判定する
+    #[doc(alias = "requestCookieLimitAllowed")]
+    pub fn request_cookie_limit_allowed(&self, limit: Int) -> bool {
+        // session/config/request-cookie-limit: リクエストの Cookie の本数の上限は、2以上49以下とする
+        limit >= Int::new(2) && limit <= Int::new(49)
+    }
+
+    /// 識別子に対応するリクエストの記録を返す。記録が無ければ None を返す
+    #[doc(alias = "recordedRequest")]
+    pub fn recorded_request(&self, requests: &Map<RequestId, AuthRequest>, rid: &RequestId) -> Option<AuthRequest> {
+        // session/response/recorded-request: 識別子に対応する記録が無ければ、存在しないリクエストとして扱う
+        if requests.contains_key(rid) { Some(requests[rid].clone()) } else { None }
+    }
+
+    /// ブラウザが送ったリクエストの Cookie を、本数に数えるか判定する。リクエストの続行に使える Cookie だけを数える
+    #[doc(alias = "requestCookieCounted")]
+    pub fn request_cookie_counted(
+        &self,
+        request: &Option<AuthRequest>,
+        presented: &Option<RequestBindingId>,
+        now: Int,
+    ) -> bool {
+        match request {
+            Some(req) => {
+                // session/response/count-fresh-request-cookie: 期限を過ぎたリクエストの Cookie は、本数に数えず、削除の対象にする
+                self.request_fresh(req, now)
+                    // session/response/count-matching-request-cookie: 値がリクエストの記録と一致しない Cookie と、値を読み取れない Cookie は、本数に数えず、削除の対象にする
+                    && self.origin_matches(presented, req)
+                    // session/response/count-pending-request-cookie: 操作待ちでないリクエストの Cookie は、本数に数えず、削除の対象にする
+                    && (match &req.state {
+                        RequestState::Pending(_) => true,
+                        RequestState::Issued(_) => false,
+                        RequestState::Failed(_) => false,
+                    })
+            }
+            None => {
+                // session/response/count-recorded-request-cookie: 記録の無いリクエストの Cookie は、本数に数えず、削除の対象にする
+                false
+            }
+        }
+    }
+
+    /// ブラウザが送ったリクエストの Cookie のうち、残せる本数を決める。issued には、この開始で発行する Cookie を渡す
+    #[doc(alias = "requestCookieCapacity")]
+    pub fn request_cookie_capacity(&self, issued: &Option<RequestCookie>) -> Int {
+        // session/response/count-issued-request-cookie: この開始で Cookie を発行するときは、発行する1本を含めて上限に収める
+        match issued {
+            Some(_) => self.config.request_cookie_limit - Int::new(1),
+            None => self.config.request_cookie_limit,
+        }
+    }
+
+    /// リクエストの期限のうち、最も早いものを求める。first には、比較を始めるリクエストの識別子を渡す
+    #[doc(alias = "earliestRequestExpiry")]
+    pub fn earliest_request_expiry(
+        &self,
+        requests: &Map<RequestId, AuthRequest>,
+        rids: &Set<RequestId>,
+        first: &RequestId,
+    ) -> Int {
+        rids.iter().fold(requests[first].expires_at, |earliest, rid| {
+            // session/response/earliest-request-expiry: 本数に数える Cookie の新旧は、リクエストの期限で比べる
+            if requests[rid].expires_at < earliest { requests[rid].expires_at } else { earliest }
+        })
+    }
+
+    /// 残す候補のリクエストの Cookie から、期限が expiry のものをすべて落とし、落とした期限を記録する
+    #[doc(alias = "dropRequestCookiesAt")]
+    pub fn drop_request_cookies_at(
+        &self,
+        requests: &Map<RequestId, AuthRequest>,
+        held: &Set<RequestId>,
+        expiry: Int,
+    ) -> RequestCookieRetention {
+        RequestCookieRetention {
+            candidates: held.iter().fold(held.clone(), |kept, rid| {
+                // session/response/drop-request-cookies-of-same-expiry: 期限が同じ Cookie は、識別子で順序を決めず、まとめて落とす
+                if requests[rid].expires_at == expiry { kept.exclude(&Set::from([rid.clone()])) } else { kept }
+            }),
+            dropped_until: Some(expiry),
+        }
+    }
+
+    /// 本数に数えるリクエストの Cookie を1本加えて、残す候補を決め直す。候補が残せる本数を超えたら、期限が最も早い候補を落とす。retention の droppedUntil は、それまでに落とした Cookie の最も遅い期限である
+    #[doc(alias = "retainRequestCookie")]
+    pub fn retain_request_cookie(
+        &self,
+        requests: &Map<RequestId, AuthRequest>,
+        retention: &RequestCookieRetention,
+        rid: &RequestId,
+        capacity: Int,
+    ) -> RequestCookieRetention {
+        let held = retention.candidates.union(&Set::from([rid.clone()]));
+        // session/response/skip-older-request-cookie: 落とした Cookie と期限が同じか、それより早い Cookie は残さない
+        if match retention.dropped_until {
+            Some(dropped) => requests[rid].expires_at <= dropped,
+            None => false,
+        } {
+            return retention.clone();
+        }
+        // session/response/retain-newer-request-cookie: 候補の数が残せる本数以下なら、候補をすべて残す
+        if held.size() <= capacity {
+            RequestCookieRetention { candidates: held.clone(), ..retention.clone() }
+        } else {
+            self.drop_request_cookies_at(requests, &held, self.earliest_request_expiry(requests, &held, rid))
+        }
+    }
+
+    /// ブラウザが送ったリクエストの Cookie のうち、ブラウザに残すものの識別子を集める。excluded には、対象から除くリクエストの識別子を渡し、capacity には、残せる本数を渡す。残すのは、本数に数える Cookie のうち、期限が同じか遅いものの数が、自身を含めて残せる本数以下のものである。結果は、Cookie を調べる順序によらない
+    #[doc(alias = "retainedRequestCookies")]
+    pub fn retained_request_cookies(
+        &self,
+        requests: &Map<RequestId, AuthRequest>,
+        request_cookies: &Map<RequestId, Option<RequestBindingId>>,
+        excluded: &RequestId,
+        now: Int,
+        capacity: Int,
+    ) -> Set<RequestId> {
+        request_cookies
+            .keys()
+            .exclude(&Set::from([excluded.clone()]))
+            .iter()
+            .fold(RequestCookieRetention { candidates: Set::new(), dropped_until: None }, |retention, rid| {
+                if self.request_cookie_counted(&self.recorded_request(requests, rid), &request_cookies[rid], now) {
+                    self.retain_request_cookie(requests, &retention, rid, capacity)
+                } else {
+                    retention
+                }
+            })
+            .candidates
+    }
+
+    /// 認可リクエストの開始の応答で、ブラウザから削除するリクエストの Cookie の識別子を決める。rid には、この開始のリクエストの識別子を渡す。このリクエストの Cookie と、残す Cookie を除いて、ブラウザが送ったすべてのリクエストの Cookie を削除の対象にする
+    #[doc(alias = "removedRequestCookies")]
+    pub fn removed_request_cookies(
+        &self,
+        requests: &Map<RequestId, AuthRequest>,
+        request_cookies: &Map<RequestId, Option<RequestBindingId>>,
+        rid: &RequestId,
+        now: Int,
+        issued: &Option<RequestCookie>,
+    ) -> Set<RequestId> {
+        request_cookies.keys().exclude(&Set::from([rid.clone()])).exclude(&self.retained_request_cookies(
+            requests,
+            request_cookies,
+            rid,
+            now,
+            self.request_cookie_capacity(issued),
+        ))
+    }
+
+    /// 認可リクエストの開始の応答を決める。requests には、この開始のリクエストと、requestCookies の識別子に対応するリクエストの記録を渡す。secret には、この開始のために作ったリクエストの Cookie の値を渡し、開始を呼び直すときは同じ値を渡す。requestCookies には、ブラウザが送ったリクエストの Cookie を、Cookie の名前から作った識別子と、値から作ったダイジェストの組で渡す。値を読み取れない Cookie には None を渡す。requestCookie が Some のときだけ、組み込むアプリケーションは、secret を Cookie の値とし、maxAge を Cookie の Max-Age とする。組み込むアプリケーションは、removedCookies の識別子に対応する Cookie を、ブラウザから削除する。名前から識別子を作れないリクエストの Cookie は、渡さずに削除する
     #[doc(alias = "startResponse")]
     pub fn start_response(
         &self,
-        request: &Option<AuthRequest>,
+        requests: &Map<RequestId, AuthRequest>,
+        rid: &RequestId,
         secret: &RequestSecret,
+        request_cookies: &Map<RequestId, Option<RequestBindingId>>,
         context: &Context,
         now: Int,
         issued: &Option<AuthorizationCode>,
         refusal: Option<Refusal>,
     ) -> StartResponse {
+        let request = self.recorded_request(requests, rid);
+        let request_cookie = self.request_cookie_of(&self.available_request(&request, now), secret, now);
         StartResponse {
             page: self.authorization_response(&AuthorizationResponseInput {
                 request: request.clone(),
@@ -3942,7 +4111,8 @@ impl<E: Externs> Rules<E> {
                 issued: issued.clone(),
                 refusal,
             }),
-            request_cookie: self.request_cookie_of(&self.available_request(request, now), secret, now),
+            request_cookie: request_cookie.clone(),
+            removed_cookies: self.removed_request_cookies(requests, request_cookies, rid, now, &request_cookie),
         }
     }
 
@@ -4017,8 +4187,10 @@ impl<E: Externs> Rules<E> {
         applied: bool,
     ) -> StartResponse {
         self.start_response(
-            &(if state.requests.contains_key(&params.rid) { Some(state.requests[&params.rid].clone()) } else { None }),
+            &state.requests,
+            &params.rid,
             &params.request_secret,
+            &params.request_cookies,
             &Context {
                 accounts: state.accounts.clone(),
                 session: if state.sessions.contains_key(&params.browser) {
@@ -4034,7 +4206,7 @@ impl<E: Externs> Rules<E> {
         )
     }
 
-    /// 利用者のブラウザが認可リクエストを開始する。不正な client_id、redirect_uri、prompt を含む
+    /// 利用者のブラウザが認可リクエストを開始する。不正な client_id、redirect_uri、prompt を含む。requestCookies には、ブラウザが送ったリクエストの Cookie の識別子と値のダイジェストを渡す。値を読み取れない Cookie には None を渡す。組み込むアプリケーションは、応答の removedCookies の識別子に対応する Cookie を、ブラウザから削除する
     #[doc(alias = "startRequestAction")]
     pub fn start_request_action(
         &self,

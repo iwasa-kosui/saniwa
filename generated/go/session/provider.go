@@ -41,6 +41,8 @@ type Config struct {
 	AccessTokenLifetime Duration
 	// session/request/lifetime: 認可リクエストの有効期間を、86400秒以下の4秒とする
 	RequestLifetime Duration
+	// session/request/cookie-limit: 1つのブラウザに残すリクエストの Cookie の本数の上限を、2本とする
+	RequestCookieLimit value.Int
 	// session/config/issuer-value: 発行者の識別子を、配備ごとに1つ決める
 	Issuer ServerUri
 	// session/id-token/lifetime: ID Token の有効期間を1時間とする
@@ -57,6 +59,7 @@ func ModelConfig() Config {
 		CodeLifetime:        value.Must(ParseDuration(2)),
 		AccessTokenLifetime: value.Must(ParseDuration(1)),
 		RequestLifetime:     value.Must(ParseDuration(4)),
+		RequestCookieLimit:  value.IntOf(2),
 		Issuer:              value.Must(ParseServerUri("https://op.example")),
 		IdTokenLifetime:     value.Must(ParseDuration(3600)),
 		RegisteredClients: value.MapOf(
@@ -125,6 +128,7 @@ func New(externs Externs, config Config) (*Provider, error) {
 		config.CodeLifetime,
 		config.AccessTokenLifetime,
 		config.RequestLifetime,
+		config.RequestCookieLimit,
 		config.Issuer,
 		config.IdTokenLifetime,
 		config.RegisteredClients,
@@ -139,6 +143,9 @@ func New(externs Externs, config Config) (*Provider, error) {
 	}
 	if !p.RequestLifetimeAllowed(config.RequestLifetime) {
 		return nil, &value.ConfigError{Name: "requestLifetime"}
+	}
+	if !p.RequestCookieLimitAllowed(config.RequestCookieLimit) {
+		return nil, &value.ConfigError{Name: "requestCookieLimit"}
 	}
 	if !p.RegisteredClientsAllowed(config.RegisteredClients) {
 		return nil, &value.ConfigError{Name: "registeredClients"}
@@ -2194,15 +2201,162 @@ func (p *Provider) RequestCookieOf(
 	return value.None[RequestCookie]()
 }
 
-// StartResponse: 認可リクエストの開始の応答を決める。secret には、この開始のために作ったリクエストの Cookie の値を渡し、開始を呼び直すときは同じ値を渡す。requestCookie が Some のときだけ、組み込むアプリケーションは、secret を Cookie の値とし、maxAge を Cookie の Max-Age とする
-func (p *Provider) StartResponse(
+// RequestCookieLimitAllowed: 設定で渡すリクエストの Cookie の本数の上限が、許す範囲にあるか判定する
+func (p *Provider) RequestCookieLimitAllowed(limit value.Int) bool {
+	// session/config/request-cookie-limit: リクエストの Cookie の本数の上限は、2以上49以下とする
+	return limit.GreaterOrEqual(value.IntOf(2)) && limit.LessOrEqual(value.IntOf(49))
+}
+
+// RecordedRequest: 識別子に対応するリクエストの記録を返す。記録が無ければ None を返す
+func (p *Provider) RecordedRequest(
+	requests value.Map[RequestId, AuthRequest],
+	rid RequestId,
+) value.Option[AuthRequest] {
+	// session/response/recorded-request: 識別子に対応する記録が無ければ、存在しないリクエストとして扱う
+	if requests.Has(rid) {
+		return value.Some(requests.Get(rid))
+	}
+	return value.None[AuthRequest]()
+}
+
+// RequestCookieCounted: ブラウザが送ったリクエストの Cookie を、本数に数えるか判定する。リクエストの続行に使える Cookie だけを数える
+func (p *Provider) RequestCookieCounted(
 	request value.Option[AuthRequest],
+	presented value.Option[RequestBindingId],
+	now value.Int,
+) bool {
+	if req, ok := request.Get(); ok {
+		return /* session/response/count-fresh-request-cookie */ p.RequestFresh(req, now) &&
+			/* session/response/count-matching-request-cookie */ p.OriginMatches(presented, req) &&
+			/* session/response/count-pending-request-cookie */ func() bool {
+				switch state := req.State.(type) {
+				case RequestStatePending:
+					return true
+				case RequestStateIssued:
+					return false
+				case RequestStateFailed:
+					return false
+				default:
+					panic(value.Unexpected(state))
+				}
+			}()
+	}
+	// session/response/count-recorded-request-cookie: 記録の無いリクエストの Cookie は、本数に数えず、削除の対象にする
+	return false
+}
+
+// RequestCookieCapacity: ブラウザが送ったリクエストの Cookie のうち、残せる本数を決める。issued には、この開始で発行する Cookie を渡す
+func (p *Provider) RequestCookieCapacity(issued value.Option[RequestCookie]) value.Int {
+	// session/response/count-issued-request-cookie: この開始で Cookie を発行するときは、発行する1本を含めて上限に収める
+	if issued.IsSome() {
+		return p.config.RequestCookieLimit.Sub(value.IntOf(1))
+	}
+	return p.config.RequestCookieLimit
+}
+
+// EarliestRequestExpiry: リクエストの期限のうち、最も早いものを求める。first には、比較を始めるリクエストの識別子を渡す
+func (p *Provider) EarliestRequestExpiry(
+	requests value.Map[RequestId, AuthRequest],
+	rids value.Set[RequestId],
+	first RequestId,
+) value.Int {
+	return value.FoldSet(rids, requests.Get(first).ExpiresAt, func(earliest value.Int, rid RequestId) value.Int {
+		// session/response/earliest-request-expiry: 本数に数える Cookie の新旧は、リクエストの期限で比べる
+		if requests.Get(rid).ExpiresAt.Less(earliest) {
+			return requests.Get(rid).ExpiresAt
+		}
+		return earliest
+	})
+}
+
+// DropRequestCookiesAt: 残す候補のリクエストの Cookie から、期限が expiry のものをすべて落とし、落とした期限を記録する
+func (p *Provider) DropRequestCookiesAt(
+	requests value.Map[RequestId, AuthRequest],
+	held value.Set[RequestId],
+	expiry value.Int,
+) RequestCookieRetention {
+	return RequestCookieRetention{
+		Candidates: value.FoldSet(held, held, func(kept value.Set[RequestId], rid RequestId) value.Set[RequestId] {
+			// session/response/drop-request-cookies-of-same-expiry: 期限が同じ Cookie は、識別子で順序を決めず、まとめて落とす
+			if value.Equal(requests.Get(rid).ExpiresAt, expiry) {
+				return kept.Exclude(value.SetOf(rid))
+			}
+			return kept
+		}),
+		DroppedUntil: value.Some(expiry),
+	}
+}
+
+// RetainRequestCookie: 本数に数えるリクエストの Cookie を1本加えて、残す候補を決め直す。候補が残せる本数を超えたら、期限が最も早い候補を落とす。retention の droppedUntil は、それまでに落とした Cookie の最も遅い期限である
+func (p *Provider) RetainRequestCookie(
+	requests value.Map[RequestId, AuthRequest],
+	retention RequestCookieRetention,
+	rid RequestId,
+	capacity value.Int,
+) RequestCookieRetention {
+	held := retention.Candidates.Union(value.SetOf(rid))
+	// session/response/skip-older-request-cookie: 落とした Cookie と期限が同じか、それより早い Cookie は残さない
+	if func() bool {
+		if dropped, ok := retention.DroppedUntil.Get(); ok {
+			return requests.Get(rid).ExpiresAt.LessOrEqual(dropped)
+		}
+		return false
+	}() {
+		return retention
+	}
+	// session/response/retain-newer-request-cookie: 候補の数が残せる本数以下なら、候補をすべて残す
+	if held.Size().LessOrEqual(capacity) {
+		return retention.WithCandidates(held)
+	}
+	return p.DropRequestCookiesAt(requests, held, p.EarliestRequestExpiry(requests, held, rid))
+}
+
+// RetainedRequestCookies: ブラウザが送ったリクエストの Cookie のうち、ブラウザに残すものの識別子を集める。excluded には、対象から除くリクエストの識別子を渡し、capacity には、残せる本数を渡す。残すのは、本数に数える Cookie のうち、期限が同じか遅いものの数が、自身を含めて残せる本数以下のものである。結果は、Cookie を調べる順序によらない
+func (p *Provider) RetainedRequestCookies(
+	requests value.Map[RequestId, AuthRequest],
+	requestCookies value.Map[RequestId, value.Option[RequestBindingId]],
+	excluded RequestId,
+	now value.Int,
+	capacity value.Int,
+) value.Set[RequestId] {
+	return value.FoldSet(
+		requestCookies.Keys().Exclude(value.SetOf(excluded)),
+		RequestCookieRetention{Candidates: value.SetOf[RequestId](), DroppedUntil: value.None[value.Int]()},
+		func(retention RequestCookieRetention, rid RequestId) RequestCookieRetention {
+			if p.RequestCookieCounted(p.RecordedRequest(requests, rid), requestCookies.Get(rid), now) {
+				return p.RetainRequestCookie(requests, retention, rid, capacity)
+			}
+			return retention
+		},
+	).Candidates
+}
+
+// RemovedRequestCookies: 認可リクエストの開始の応答で、ブラウザから削除するリクエストの Cookie の識別子を決める。rid には、この開始のリクエストの識別子を渡す。このリクエストの Cookie と、残す Cookie を除いて、ブラウザが送ったすべてのリクエストの Cookie を削除の対象にする
+func (p *Provider) RemovedRequestCookies(
+	requests value.Map[RequestId, AuthRequest],
+	requestCookies value.Map[RequestId, value.Option[RequestBindingId]],
+	rid RequestId,
+	now value.Int,
+	issued value.Option[RequestCookie],
+) value.Set[RequestId] {
+	return requestCookies.Keys().Exclude(value.SetOf(rid)).Exclude(
+		p.RetainedRequestCookies(requests, requestCookies, rid, now, p.RequestCookieCapacity(issued)),
+	)
+}
+
+// StartResponse: 認可リクエストの開始の応答を決める。requests には、この開始のリクエストと、requestCookies の識別子に対応するリクエストの記録を渡す。secret には、この開始のために作ったリクエストの Cookie の値を渡し、開始を呼び直すときは同じ値を渡す。requestCookies には、ブラウザが送ったリクエストの Cookie を、Cookie の名前から作った識別子と、値から作ったダイジェストの組で渡す。値を読み取れない Cookie には None を渡す。requestCookie が Some のときだけ、組み込むアプリケーションは、secret を Cookie の値とし、maxAge を Cookie の Max-Age とする。組み込むアプリケーションは、removedCookies の識別子に対応する Cookie を、ブラウザから削除する。名前から識別子を作れないリクエストの Cookie は、渡さずに削除する
+func (p *Provider) StartResponse(
+	requests value.Map[RequestId, AuthRequest],
+	rid RequestId,
 	secret RequestSecret,
+	requestCookies value.Map[RequestId, value.Option[RequestBindingId]],
 	context2 Context,
 	now value.Int,
 	issued value.Option[AuthorizationCode],
 	refusal value.Option[Refusal],
 ) StartResponse {
+	request := p.RecordedRequest(requests, rid)
+	requestCookie := p.RequestCookieOf(p.AvailableRequest(request, now), secret, now)
 	return StartResponse{
 		Page: p.AuthorizationResponse(
 			AuthorizationResponseInput{
@@ -2214,7 +2368,8 @@ func (p *Provider) StartResponse(
 				Refusal:   refusal,
 			},
 		),
-		RequestCookie: p.RequestCookieOf(p.AvailableRequest(request, now), secret, now),
+		RequestCookie:  requestCookie,
+		RemovedCookies: p.RemovedRequestCookies(requests, requestCookies, rid, now, requestCookie),
 	}
 }
 
@@ -2278,13 +2433,10 @@ func (p *Provider) StartRequestActionResponse(
 	applied bool,
 ) StartResponse {
 	return p.StartResponse(
-		func() value.Option[AuthRequest] {
-			if state.Requests.Has(params.Rid) {
-				return value.Some(state.Requests.Get(params.Rid))
-			}
-			return value.None[AuthRequest]()
-		}(),
+		state.Requests,
+		params.Rid,
 		params.RequestSecret,
+		params.RequestCookies,
 		Context{
 			Accounts: state.Accounts,
 			Session: func() value.Map[AccountId, value.Int] {
@@ -2306,7 +2458,7 @@ func (p *Provider) StartRequestActionResponse(
 	)
 }
 
-// StartRequestAction: 利用者のブラウザが認可リクエストを開始する。不正な client_id、redirect_uri、prompt を含む
+// StartRequestAction: 利用者のブラウザが認可リクエストを開始する。不正な client_id、redirect_uri、prompt を含む。requestCookies には、ブラウザが送ったリクエストの Cookie の識別子と値のダイジェストを渡す。値を読み取れない Cookie には None を渡す。組み込むアプリケーションは、応答の removedCookies の識別子に対応する Cookie を、ブラウザから削除する
 func (p *Provider) StartRequestAction(state SessionState, params StartRequestActionInput) StartRequestActionOutcome {
 	value.MustBeSet(params)
 	if state.Requests.Has(params.Rid) {

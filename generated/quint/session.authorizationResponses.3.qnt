@@ -661,8 +661,20 @@ module session {
     | Option_AuthRequest_None => Option_RequestCookie_None
   }
   
-  // 認可リクエストの開始の応答を決める。secret には、この開始のために作ったリクエストの Cookie の値を渡し、開始を呼び直すときは同じ値を渡す。requestCookie が Some のときだけ、組み込むアプリケーションは、secret を Cookie の値とし、maxAge を Cookie の Max-Age とする
-  pure def startResponse(request: Option_AuthRequest, secret: RequestSecret, context: Context, now: int, issued: Option_AuthorizationCode, refusal: Option_Refusal): StartResponse = { requestCookie: requestCookieOf(availableRequest(request, now), secret, now) }
+  // 識別子に対応するリクエストの記録を返す。記録が無ければ None を返す
+  // 制約 session/response/recorded-request: 識別子に対応する記録が無ければ、存在しないリクエストとして扱う
+  //   出典: saniwa/response/other-browser 設計判断
+  //   出典: saniwa/request/unusable-cookies 設計判断
+  pure def recordedRequest(requests: (RequestId -> AuthRequest), rid: RequestId): Option_AuthRequest = if (requests.keys().contains(rid)) Option_AuthRequest_Some(requests.get(rid)) else Option_AuthRequest_None
+  
+  // 認可リクエストの開始の応答を決める。requests には、この開始のリクエストと、requestCookies の識別子に対応するリクエストの記録を渡す。secret には、この開始のために作ったリクエストの Cookie の値を渡し、開始を呼び直すときは同じ値を渡す。requestCookies には、ブラウザが送ったリクエストの Cookie を、Cookie の名前から作った識別子と、値から作ったダイジェストの組で渡す。値を読み取れない Cookie には None を渡す。requestCookie が Some のときだけ、組み込むアプリケーションは、secret を Cookie の値とし、maxAge を Cookie の Max-Age とする。組み込むアプリケーションは、removedCookies の識別子に対応する Cookie を、ブラウザから削除する。名前から識別子を作れないリクエストの Cookie は、渡さずに削除する
+  pure def startResponse(requests: (RequestId -> AuthRequest), rid: RequestId, secret: RequestSecret, requestCookies: (RequestId -> Option_RequestBindingId), context: Context, now: int, issued: Option_AuthorizationCode, refusal: Option_Refusal): StartResponse = {
+    val request = recordedRequest(requests, rid)
+    {
+      val requestCookie = requestCookieOf(availableRequest(request, now), secret, now)
+      { requestCookie: requestCookie }
+    }
+  }
   
   var sessions: (BrowserId -> (AccountId -> int))
   var consents: Set[Consent]
@@ -684,7 +696,7 @@ module session {
     }
   }
   
-  // 利用者のブラウザが認可リクエストを開始する。不正な client_id、redirect_uri、prompt を含む
+  // 利用者のブラウザが認可リクエストを開始する。不正な client_id、redirect_uri、prompt を含む。requestCookies には、ブラウザが送ったリクエストの Cookie の識別子と値のダイジェストを渡す。値を読み取れない Cookie には None を渡す。組み込むアプリケーションは、応答の removedCookies の識別子に対応する Cookie を、ブラウザから削除する
   action startRequestAction = {
     nondet rid = requestIds.exclude(requests.keys()).oneOf()
     nondet browser = browserIds.oneOf()
@@ -743,17 +755,17 @@ module session {
   
   // 制約 session/invariant/request-cookie-matches-request: 開始の応答は、開始が状態に反映されたかによらず、リクエストが期限内の操作待ちで、値のダイジェストが一致するときだけ、リクエストの Cookie の値を返す
   //   出典: saniwa/request/cookie 設計判断
-  val requestCookieMatchesRequest = browserIds.forall(actor => Set("request_1", "request_2", "request_3").forall(secret => (requests.keys().forall(request => ((match startResponse(Option_AuthRequest_Some(requests.get(request)), secret, { session: if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), consents: consents }, clock, Option_AuthorizationCode_None, Option_Refusal_None).requestCookie {
+  val requestCookieMatchesRequest = browserIds.forall(actor => Set("request_1", "request_2", "request_3").forall(secret => (requests.keys().forall(request => ((match startResponse(requests, request, secret, Map(), { session: if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), consents: consents }, clock, Option_AuthorizationCode_None, Option_Refusal_None).requestCookie {
     | Option_RequestCookie_Some(cookie) => Option_RequestSecret_Some(cookie.secret)
     | Option_RequestCookie_None => Option_RequestSecret_None
   }) == (if ((((match requests.get(request).state {
     | RequestState_Pending(_) => true
     | RequestState_Issued(_) => false
     | RequestState_Failed(_) => false
-  }) and (clock < requests.get(request).expiresAt)) and (Option_RequestBindingId_Some(requestBindingOf(secret)) == Option_RequestBindingId_Some(requests.get(request).binding)))) Option_RequestSecret_Some(secret) else Option_RequestSecret_None))) and ((match startResponse(Option_AuthRequest_None, secret, { session: if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), consents: consents }, clock, Option_AuthorizationCode_None, Option_Refusal_None).requestCookie {
+  }) and (clock < requests.get(request).expiresAt)) and (Option_RequestBindingId_Some(requestBindingOf(secret)) == Option_RequestBindingId_Some(requests.get(request).binding)))) Option_RequestSecret_Some(secret) else Option_RequestSecret_None))) and requestIds.forall(request => ((match startResponse(Map(), request, secret, Map(), { session: if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), consents: consents }, clock, Option_AuthorizationCode_None, Option_Refusal_None).requestCookie {
     | Option_RequestCookie_Some(cookie) => Option_RequestSecret_Some(cookie.secret)
     | Option_RequestCookie_None => Option_RequestSecret_None
-  }) == Option_RequestSecret_None))))
+  }) == Option_RequestSecret_None)))))
   
   val allInvariants = and {
     foreignResponseFixed,

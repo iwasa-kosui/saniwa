@@ -100,7 +100,8 @@ module session {
   type InteractionPage = { status: int, client: ClientId, screen: Screen, refusal: Option_Refusal }
   type AuthorizationResponse = | AuthorizationResponse_Interact(InteractionPage) | AuthorizationResponse_Complete | AuthorizationResponse_Redirect(AuthorizationRedirect) | AuthorizationResponse_ShowError(ErrorPage)
   type RequestCookie = { secret: RequestSecret, maxAge: int }
-  type StartResponse = { page: AuthorizationResponse, requestCookie: Option_RequestCookie }
+  type RequestCookieRetention = { candidates: Set[RequestId], droppedUntil: Option_Int }
+  type StartResponse = { page: AuthorizationResponse, requestCookie: Option_RequestCookie, removedCookies: Set[RequestId] }
   type SignInResponse = { page: AuthorizationResponse, loginCookie: Option_BrowserSecret }
   type AuthorizationResponseInput = { request: Option_AuthRequest, presented: Option_RequestBindingId, context: Context, now: int, issued: Option_AuthorizationCode, refusal: Option_Refusal }
   type BearerError = | BearerError_Unauthenticated | BearerError_InvalidRequest | BearerError_InvalidToken
@@ -115,9 +116,9 @@ module session {
   type AuthorizationQuery = { client: ClientId, redirectUri: RedirectUri, prompt: PromptParam, maxAge: Option_Duration, idTokenHint: Option_AccountId, codeChallenge: Option_CodeChallenge, challengeMethod: ChallengeMethodParam, nonce: Option_Nonce, clientState: Option_ClientState, responseType: ResponseTypeParam, scope: ScopeParam, requestObject: RequestObjectUse, malformed: bool }
   type TabScreen = { request: RequestId, page: InteractionPage }
   type Display = | Display_Prompted(InteractionPage) | Display_CompletionAsked | Display_CodeDelivered | Display_ErrorDelivered | Display_ErrorShown(PageReason)
-  type BrowserResponse = { setCookie: Option_BrowserId, requestCookie: Option_RequestBindingId, request: RequestId, display: Display }
+  type BrowserResponse = { setCookie: Option_BrowserId, requestCookie: Option_RequestBindingId, removedCookies: Set[RequestId], request: RequestId, display: Display }
   type TabState = | TabState_Unopened | TabState_Awaiting(BrowserResponse) | TabState_Showing(TabScreen) | TabState_Completing(RequestId) | TabState_Completed | TabState_Stuck(PageReason)
-  type StartSubmission = { cookie: Option_BrowserId, query: AuthorizationQuery }
+  type StartSubmission = { cookie: Option_BrowserId, requestCookies: (RequestId -> Option_RequestBindingId), query: AuthorizationQuery }
   type LoginSubmission = { cookie: BrowserId, requestCookie: Option_RequestBindingId, request: RequestId, account: AccountId }
   type ConsentSubmission = { cookie: BrowserId, requestCookie: Option_RequestBindingId, request: RequestId, account: AccountId }
   type CompletionSubmission = { cookie: BrowserId, requestCookie: Option_RequestBindingId, request: RequestId }
@@ -165,6 +166,7 @@ module session {
   pure val codeLifetime: Duration = 2
   pure val accessTokenLifetime: Duration = 1
   pure val requestLifetime: Duration = 4
+  pure val requestCookieLimit: int = 2
   pure val issuer: ServerUri = "server_issuer"
   pure val idTokenLifetime: Duration = 3600
   pure val registeredClients: (ClientId -> ClientRegistration) = Map(("c1", { applicationType: Option_ApplicationType_None, redirectUris: Set("uri_callback"), authentication: ClientAuthentication_SecretBasic("digest_1") }), ("c2", { applicationType: Option_ApplicationType_Some(ApplicationType_Web), redirectUris: Set("uri_callback_slash"), authentication: ClientAuthentication_SecretPost("digest_2") }), ("c3", { applicationType: Option_ApplicationType_Some(ApplicationType_Native), redirectUris: Set("uri_custom", "uri_loopback", "uri_web_loopback"), authentication: ClientAuthentication_NoAuthentication }), ("c4", { applicationType: Option_ApplicationType_Some(ApplicationType_Web), redirectUris: Set("uri_web_loopback"), authentication: ClientAuthentication_NoAuthentication }))
@@ -200,6 +202,7 @@ module session {
   pure val requestSecrets: Set[RequestSecret] = Set("request_1", "request_2")
   pure val browserSecrets: Set[BrowserSecret] = Set("browser_1", "browser_2", "browser_3", "browser_4", "browser_5", "browser_6")
   pure val presentedChoices: Set[Option_RequestBindingId] = Set(Option_RequestBindingId_None, Option_RequestBindingId_Some("h1"), Option_RequestBindingId_Some("h2"))
+  pure val requestCookieChoices: Set[(RequestId -> Option_RequestBindingId)] = Set(Map(), Map(("q3", Option_RequestBindingId_None)), Map(("q3", Option_RequestBindingId_Some("h1"))), Map(("q3", Option_RequestBindingId_Some("h2"))), Map(("q2", Option_RequestBindingId_None)), Map(("q2", Option_RequestBindingId_None), ("q3", Option_RequestBindingId_None)), Map(("q2", Option_RequestBindingId_None), ("q3", Option_RequestBindingId_Some("h1"))), Map(("q2", Option_RequestBindingId_None), ("q3", Option_RequestBindingId_Some("h2"))), Map(("q2", Option_RequestBindingId_Some("h1"))), Map(("q2", Option_RequestBindingId_Some("h1")), ("q3", Option_RequestBindingId_None)), Map(("q2", Option_RequestBindingId_Some("h1")), ("q3", Option_RequestBindingId_Some("h1"))), Map(("q2", Option_RequestBindingId_Some("h1")), ("q3", Option_RequestBindingId_Some("h2"))), Map(("q2", Option_RequestBindingId_Some("h2"))), Map(("q2", Option_RequestBindingId_Some("h2")), ("q3", Option_RequestBindingId_None)), Map(("q2", Option_RequestBindingId_Some("h2")), ("q3", Option_RequestBindingId_Some("h1"))), Map(("q2", Option_RequestBindingId_Some("h2")), ("q3", Option_RequestBindingId_Some("h2"))), Map(("q1", Option_RequestBindingId_None)), Map(("q1", Option_RequestBindingId_None), ("q3", Option_RequestBindingId_None)), Map(("q1", Option_RequestBindingId_None), ("q3", Option_RequestBindingId_Some("h1"))), Map(("q1", Option_RequestBindingId_None), ("q3", Option_RequestBindingId_Some("h2"))), Map(("q1", Option_RequestBindingId_None), ("q2", Option_RequestBindingId_None)), Map(("q1", Option_RequestBindingId_None), ("q2", Option_RequestBindingId_None), ("q3", Option_RequestBindingId_None)), Map(("q1", Option_RequestBindingId_None), ("q2", Option_RequestBindingId_None), ("q3", Option_RequestBindingId_Some("h1"))), Map(("q1", Option_RequestBindingId_None), ("q2", Option_RequestBindingId_None), ("q3", Option_RequestBindingId_Some("h2"))), Map(("q1", Option_RequestBindingId_None), ("q2", Option_RequestBindingId_Some("h1"))), Map(("q1", Option_RequestBindingId_None), ("q2", Option_RequestBindingId_Some("h1")), ("q3", Option_RequestBindingId_None)), Map(("q1", Option_RequestBindingId_None), ("q2", Option_RequestBindingId_Some("h1")), ("q3", Option_RequestBindingId_Some("h1"))), Map(("q1", Option_RequestBindingId_None), ("q2", Option_RequestBindingId_Some("h1")), ("q3", Option_RequestBindingId_Some("h2"))), Map(("q1", Option_RequestBindingId_None), ("q2", Option_RequestBindingId_Some("h2"))), Map(("q1", Option_RequestBindingId_None), ("q2", Option_RequestBindingId_Some("h2")), ("q3", Option_RequestBindingId_None)), Map(("q1", Option_RequestBindingId_None), ("q2", Option_RequestBindingId_Some("h2")), ("q3", Option_RequestBindingId_Some("h1"))), Map(("q1", Option_RequestBindingId_None), ("q2", Option_RequestBindingId_Some("h2")), ("q3", Option_RequestBindingId_Some("h2"))), Map(("q1", Option_RequestBindingId_Some("h1"))), Map(("q1", Option_RequestBindingId_Some("h1")), ("q3", Option_RequestBindingId_None)), Map(("q1", Option_RequestBindingId_Some("h1")), ("q3", Option_RequestBindingId_Some("h1"))), Map(("q1", Option_RequestBindingId_Some("h1")), ("q3", Option_RequestBindingId_Some("h2"))), Map(("q1", Option_RequestBindingId_Some("h1")), ("q2", Option_RequestBindingId_None)), Map(("q1", Option_RequestBindingId_Some("h1")), ("q2", Option_RequestBindingId_None), ("q3", Option_RequestBindingId_None)), Map(("q1", Option_RequestBindingId_Some("h1")), ("q2", Option_RequestBindingId_None), ("q3", Option_RequestBindingId_Some("h1"))), Map(("q1", Option_RequestBindingId_Some("h1")), ("q2", Option_RequestBindingId_None), ("q3", Option_RequestBindingId_Some("h2"))), Map(("q1", Option_RequestBindingId_Some("h1")), ("q2", Option_RequestBindingId_Some("h1"))), Map(("q1", Option_RequestBindingId_Some("h1")), ("q2", Option_RequestBindingId_Some("h1")), ("q3", Option_RequestBindingId_None)), Map(("q1", Option_RequestBindingId_Some("h1")), ("q2", Option_RequestBindingId_Some("h1")), ("q3", Option_RequestBindingId_Some("h1"))), Map(("q1", Option_RequestBindingId_Some("h1")), ("q2", Option_RequestBindingId_Some("h1")), ("q3", Option_RequestBindingId_Some("h2"))), Map(("q1", Option_RequestBindingId_Some("h1")), ("q2", Option_RequestBindingId_Some("h2"))), Map(("q1", Option_RequestBindingId_Some("h1")), ("q2", Option_RequestBindingId_Some("h2")), ("q3", Option_RequestBindingId_None)), Map(("q1", Option_RequestBindingId_Some("h1")), ("q2", Option_RequestBindingId_Some("h2")), ("q3", Option_RequestBindingId_Some("h1"))), Map(("q1", Option_RequestBindingId_Some("h1")), ("q2", Option_RequestBindingId_Some("h2")), ("q3", Option_RequestBindingId_Some("h2"))), Map(("q1", Option_RequestBindingId_Some("h2"))), Map(("q1", Option_RequestBindingId_Some("h2")), ("q3", Option_RequestBindingId_None)), Map(("q1", Option_RequestBindingId_Some("h2")), ("q3", Option_RequestBindingId_Some("h1"))), Map(("q1", Option_RequestBindingId_Some("h2")), ("q3", Option_RequestBindingId_Some("h2"))), Map(("q1", Option_RequestBindingId_Some("h2")), ("q2", Option_RequestBindingId_None)), Map(("q1", Option_RequestBindingId_Some("h2")), ("q2", Option_RequestBindingId_None), ("q3", Option_RequestBindingId_None)), Map(("q1", Option_RequestBindingId_Some("h2")), ("q2", Option_RequestBindingId_None), ("q3", Option_RequestBindingId_Some("h1"))), Map(("q1", Option_RequestBindingId_Some("h2")), ("q2", Option_RequestBindingId_None), ("q3", Option_RequestBindingId_Some("h2"))), Map(("q1", Option_RequestBindingId_Some("h2")), ("q2", Option_RequestBindingId_Some("h1"))), Map(("q1", Option_RequestBindingId_Some("h2")), ("q2", Option_RequestBindingId_Some("h1")), ("q3", Option_RequestBindingId_None)), Map(("q1", Option_RequestBindingId_Some("h2")), ("q2", Option_RequestBindingId_Some("h1")), ("q3", Option_RequestBindingId_Some("h1"))), Map(("q1", Option_RequestBindingId_Some("h2")), ("q2", Option_RequestBindingId_Some("h1")), ("q3", Option_RequestBindingId_Some("h2"))), Map(("q1", Option_RequestBindingId_Some("h2")), ("q2", Option_RequestBindingId_Some("h2"))), Map(("q1", Option_RequestBindingId_Some("h2")), ("q2", Option_RequestBindingId_Some("h2")), ("q3", Option_RequestBindingId_None)), Map(("q1", Option_RequestBindingId_Some("h2")), ("q2", Option_RequestBindingId_Some("h2")), ("q3", Option_RequestBindingId_Some("h1"))), Map(("q1", Option_RequestBindingId_Some("h2")), ("q2", Option_RequestBindingId_Some("h2")), ("q3", Option_RequestBindingId_Some("h2"))))
   pure val maxTime: int = 3
   pure val maxAgeChoices: Set[Option_Duration] = Set(Option_Duration_None, Option_Duration_Some(0), Option_Duration_Some(1))
   pure val hintChoices: Set[Option_AccountId] = Set(Option_AccountId_None, Option_AccountId_Some("a1"), Option_AccountId_Some("a2"))
@@ -1449,8 +1452,81 @@ module session {
     | Option_AuthRequest_None => Option_RequestCookie_None
   }
   
-  // 認可リクエストの開始の応答を決める。secret には、この開始のために作ったリクエストの Cookie の値を渡し、開始を呼び直すときは同じ値を渡す。requestCookie が Some のときだけ、組み込むアプリケーションは、secret を Cookie の値とし、maxAge を Cookie の Max-Age とする
-  pure def startResponse(request: Option_AuthRequest, secret: RequestSecret, context: Context, now: int, issued: Option_AuthorizationCode, refusal: Option_Refusal): StartResponse = { page: authorizationResponse({ request: request, presented: Option_RequestBindingId_Some(requestBindingOf(secret)), context: context, now: now, issued: issued, refusal: refusal }), requestCookie: requestCookieOf(availableRequest(request, now), secret, now) }
+  // 設定で渡すリクエストの Cookie の本数の上限が、許す範囲にあるか判定する
+  // 制約 session/config/request-cookie-limit: リクエストの Cookie の本数の上限は、2以上49以下とする
+  //   出典: saniwa/request/cookie-limit 設計判断
+  //   出典: saniwa/config/checked-at-start 設計判断
+  pure def requestCookieLimitAllowed(limit: int): bool = ((limit >= 2) and (limit <= 49))
+  
+  // 識別子に対応するリクエストの記録を返す。記録が無ければ None を返す
+  // 制約 session/response/recorded-request: 識別子に対応する記録が無ければ、存在しないリクエストとして扱う
+  //   出典: saniwa/response/other-browser 設計判断
+  //   出典: saniwa/request/unusable-cookies 設計判断
+  pure def recordedRequest(requests: (RequestId -> AuthRequest), rid: RequestId): Option_AuthRequest = if (requests.keys().contains(rid)) Option_AuthRequest_Some(requests.get(rid)) else Option_AuthRequest_None
+  
+  // ブラウザが送ったリクエストの Cookie を、本数に数えるか判定する。リクエストの続行に使える Cookie だけを数える
+  // 制約 session/response/count-recorded-request-cookie: 記録の無いリクエストの Cookie は、本数に数えず、削除の対象にする
+  //   出典: saniwa/request/unusable-cookies 設計判断
+  // 制約 session/response/count-fresh-request-cookie: 期限を過ぎたリクエストの Cookie は、本数に数えず、削除の対象にする
+  //   出典: saniwa/request/unusable-cookies 設計判断
+  // 制約 session/response/count-matching-request-cookie: 値がリクエストの記録と一致しない Cookie と、値を読み取れない Cookie は、本数に数えず、削除の対象にする
+  //   出典: saniwa/request/unusable-cookies 設計判断
+  // 制約 session/response/count-pending-request-cookie: 操作待ちでないリクエストの Cookie は、本数に数えず、削除の対象にする
+  //   出典: saniwa/request/unusable-cookies 設計判断
+  pure def requestCookieCounted(request: Option_AuthRequest, presented: Option_RequestBindingId, now: int): bool = match request {
+    | Option_AuthRequest_Some(req) => ((requestFresh(req, now) and originMatches(presented, req)) and (match req.state {
+        | RequestState_Pending(_) => true
+        | RequestState_Issued(_) => false
+        | RequestState_Failed(_) => false
+      }))
+    | Option_AuthRequest_None => false
+  }
+  
+  // ブラウザが送ったリクエストの Cookie のうち、残せる本数を決める。issued には、この開始で発行する Cookie を渡す
+  // 制約 session/response/count-issued-request-cookie: この開始で Cookie を発行するときは、発行する1本を含めて上限に収める
+  //   出典: saniwa/request/cookie-limit 設計判断
+  pure def requestCookieCapacity(issued: Option_RequestCookie): int = match issued {
+    | Option_RequestCookie_Some(_) => (requestCookieLimit - 1)
+    | Option_RequestCookie_None => requestCookieLimit
+  }
+  
+  // リクエストの期限のうち、最も早いものを求める。first には、比較を始めるリクエストの識別子を渡す
+  // 制約 session/response/earliest-request-expiry: 本数に数える Cookie の新旧は、リクエストの期限で比べる
+  //   出典: saniwa/request/cookie-limit 設計判断
+  pure def earliestRequestExpiry(requests: (RequestId -> AuthRequest), rids: Set[RequestId], first: RequestId): int = rids.fold(requests.get(first).expiresAt, (earliest, rid) => if ((requests.get(rid).expiresAt < earliest)) requests.get(rid).expiresAt else earliest)
+  
+  // 残す候補のリクエストの Cookie から、期限が expiry のものをすべて落とし、落とした期限を記録する
+  // 制約 session/response/drop-request-cookies-of-same-expiry: 期限が同じ Cookie は、識別子で順序を決めず、まとめて落とす
+  //   出典: saniwa/request/cookie-limit 設計判断
+  pure def dropRequestCookiesAt(requests: (RequestId -> AuthRequest), held: Set[RequestId], expiry: int): RequestCookieRetention = { candidates: held.fold(held, (kept, rid) => if ((requests.get(rid).expiresAt == expiry)) kept.exclude(Set(rid)) else kept), droppedUntil: Option_Int_Some(expiry) }
+  
+  // 本数に数えるリクエストの Cookie を1本加えて、残す候補を決め直す。候補が残せる本数を超えたら、期限が最も早い候補を落とす。retention の droppedUntil は、それまでに落とした Cookie の最も遅い期限である
+  // 制約 session/response/skip-older-request-cookie: 落とした Cookie と期限が同じか、それより早い Cookie は残さない
+  //   出典: saniwa/request/cookie-limit 設計判断
+  // 制約 session/response/retain-newer-request-cookie: 候補の数が残せる本数以下なら、候補をすべて残す
+  //   出典: saniwa/request/cookie-limit 設計判断
+  pure def retainRequestCookie(requests: (RequestId -> AuthRequest), retention: RequestCookieRetention, rid: RequestId, capacity: int): RequestCookieRetention = {
+    val held = retention.candidates.union(Set(rid))
+    if (match retention.droppedUntil {
+      | Option_Int_Some(dropped) => (requests.get(rid).expiresAt <= dropped)
+      | Option_Int_None => false
+    }) retention else if ((held.size() <= capacity)) retention.with("candidates", held) else dropRequestCookiesAt(requests, held, earliestRequestExpiry(requests, held, rid))
+  }
+  
+  // ブラウザが送ったリクエストの Cookie のうち、ブラウザに残すものの識別子を集める。excluded には、対象から除くリクエストの識別子を渡し、capacity には、残せる本数を渡す。残すのは、本数に数える Cookie のうち、期限が同じか遅いものの数が、自身を含めて残せる本数以下のものである。結果は、Cookie を調べる順序によらない
+  pure def retainedRequestCookies(requests: (RequestId -> AuthRequest), requestCookies: (RequestId -> Option_RequestBindingId), excluded: RequestId, now: int, capacity: int): Set[RequestId] = requestCookies.keys().exclude(Set(excluded)).fold({ candidates: Set(), droppedUntil: Option_Int_None }, (retention, rid) => if (requestCookieCounted(recordedRequest(requests, rid), requestCookies.get(rid), now)) retainRequestCookie(requests, retention, rid, capacity) else retention).candidates
+  
+  // 認可リクエストの開始の応答で、ブラウザから削除するリクエストの Cookie の識別子を決める。rid には、この開始のリクエストの識別子を渡す。このリクエストの Cookie と、残す Cookie を除いて、ブラウザが送ったすべてのリクエストの Cookie を削除の対象にする
+  pure def removedRequestCookies(requests: (RequestId -> AuthRequest), requestCookies: (RequestId -> Option_RequestBindingId), rid: RequestId, now: int, issued: Option_RequestCookie): Set[RequestId] = requestCookies.keys().exclude(Set(rid)).exclude(retainedRequestCookies(requests, requestCookies, rid, now, requestCookieCapacity(issued)))
+  
+  // 認可リクエストの開始の応答を決める。requests には、この開始のリクエストと、requestCookies の識別子に対応するリクエストの記録を渡す。secret には、この開始のために作ったリクエストの Cookie の値を渡し、開始を呼び直すときは同じ値を渡す。requestCookies には、ブラウザが送ったリクエストの Cookie を、Cookie の名前から作った識別子と、値から作ったダイジェストの組で渡す。値を読み取れない Cookie には None を渡す。requestCookie が Some のときだけ、組み込むアプリケーションは、secret を Cookie の値とし、maxAge を Cookie の Max-Age とする。組み込むアプリケーションは、removedCookies の識別子に対応する Cookie を、ブラウザから削除する。名前から識別子を作れないリクエストの Cookie は、渡さずに削除する
+  pure def startResponse(requests: (RequestId -> AuthRequest), rid: RequestId, secret: RequestSecret, requestCookies: (RequestId -> Option_RequestBindingId), context: Context, now: int, issued: Option_AuthorizationCode, refusal: Option_Refusal): StartResponse = {
+    val request = recordedRequest(requests, rid)
+    {
+      val requestCookie = requestCookieOf(availableRequest(request, now), secret, now)
+      { page: authorizationResponse({ request: request, presented: Option_RequestBindingId_Some(requestBindingOf(secret)), context: context, now: now, issued: issued, refusal: refusal }), requestCookie: requestCookie, removedCookies: removedRequestCookies(requests, requestCookies, rid, now, requestCookie) }
+    }
+  }
   
   // ログインと新規登録の応答に含める、ログイン状態の Cookie の値を決める。リクエストの Cookie の値が一致し、新しい値のログイン状態に対象のアカウントがあれば、操作を適用しなかった呼び直しでも値を返す
   // 制約 session/response/no-login-cookie-without-request: リクエストが無ければ、ログイン状態の Cookie の値を返さない
@@ -1569,10 +1645,11 @@ module session {
     }
   }
   
-  // 利用者のブラウザが認可リクエストを開始する。不正な client_id、redirect_uri、prompt を含む
+  // 利用者のブラウザが認可リクエストを開始する。不正な client_id、redirect_uri、prompt を含む。requestCookies には、ブラウザが送ったリクエストの Cookie の識別子と値のダイジェストを渡す。値を読み取れない Cookie には None を渡す。組み込むアプリケーションは、応答の removedCookies の識別子に対応する Cookie を、ブラウザから削除する
   action startRequestAction = {
     nondet rid = requestIds.exclude(requests.keys()).oneOf()
     nondet browser = browserIds.oneOf()
+    nondet requestCookies = requestCookieChoices.oneOf()
     nondet client = clientCandidates.oneOf()
     nondet uri = uriChoices.oneOf()
     nondet raw = promptChoices.oneOf()
@@ -2708,7 +2785,7 @@ module session {
     nondet scope = scopeChoices.oneOf()
     nondet requestObject = requestObjectChoices.oneOf()
     nondet malformed = malformedChoices.oneOf()
-    val request = { cookie: browserJar, query: { client: client, redirectUri: uri, prompt: raw, maxAge: maxAge, idTokenHint: hint, codeChallenge: challenge, challengeMethod: challengeMethod, nonce: nonce, clientState: clientState, responseType: responseType, scope: scope, requestObject: requestObject, malformed: malformed } }
+    val request = { cookie: browserJar, requestCookies: browserRequestJar.keys().mapBy(sent => Option_RequestBindingId_Some(browserRequestJar.get(sent))), query: { client: client, redirectUri: uri, prompt: raw, maxAge: maxAge, idTokenHint: hint, codeChallenge: challenge, challengeMethod: challengeMethod, nonce: nonce, clientState: clientState, responseType: responseType, scope: scope, requestObject: requestObject, malformed: malformed } }
     nondet rid = requestIds.exclude(requests.keys()).oneOf()
     val browserId = match request.cookie {
       | Option_BrowserId_Some(held) => held
@@ -2720,7 +2797,7 @@ module session {
     val ctx = { accounts: accounts, session: if (sessions.keys().contains(browserId)) sessions.get(browserId) else Map(), consents: consents }
     val submitted = { browser: browserId, client: request.query.client, redirectUri: request.query.redirectUri, prompt: request.query.prompt, maxAge: request.query.maxAge, idTokenHint: request.query.idTokenHint, codeChallenge: request.query.codeChallenge, challengeMethod: request.query.challengeMethod, nonce: request.query.nonce, clientState: request.query.clientState, responseType: request.query.responseType, scope: request.query.scope, requestObject: request.query.requestObject, malformed: request.query.malformed }
     val started = startRequest(submitted, ctx, clock, codeId, requestBindingOf(requestSecret), settings)
-    val answered = startResponse(Option_AuthRequest_Some(started.request), requestSecret, ctx, clock, match started.code {
+    val answered = startResponse(requests.put(rid, started.request), rid, requestSecret, request.requestCookies, ctx, clock, match started.code {
       | Option_Code_Some(_) => Option_AuthorizationCode_Some(authorizationCode)
       | Option_Code_None => Option_AuthorizationCode_None
     }, Option_Refusal_None)
@@ -2730,7 +2807,7 @@ module session {
     }, requestCookie: match answered.requestCookie {
       | Option_RequestCookie_Some(issuedRequestCookie) => Option_RequestBindingId_Some(requestBindingOf(issuedRequestCookie.secret))
       | Option_RequestCookie_None => Option_RequestBindingId_None
-    }, request: rid, display: match answered.page {
+    }, removedCookies: answered.removedCookies, request: rid, display: match answered.page {
       | AuthorizationResponse_Interact(page) => Display_Prompted(page)
       | AuthorizationResponse_Complete => Display_CompletionAsked
       | AuthorizationResponse_Redirect(redirect) => match redirect.result {
@@ -2821,8 +2898,8 @@ module session {
             | Option_BrowserId_None => browserJar
           },
           browserRequestJar' = match received.requestCookie {
-            | Option_RequestBindingId_Some(issuedForRequest) => browserRequestJar.put(received.request, issuedForRequest)
-            | Option_RequestBindingId_None => browserRequestJar
+            | Option_RequestBindingId_Some(issuedForRequest) => browserRequestJar.keys().exclude(received.removedCookies).mapBy(remaining => browserRequestJar.get(remaining)).put(received.request, issuedForRequest)
+            | Option_RequestBindingId_None => browserRequestJar.keys().exclude(received.removedCookies).mapBy(remaining => browserRequestJar.get(remaining))
           },
           browserTabs' = browserTabs.put(tab, match received.display {
             | Display_Prompted(page) => TabState_Showing({ request: received.request, page: page })
@@ -3039,7 +3116,7 @@ module session {
     val response = { setCookie: match signedIn.loginCookie {
       | Option_BrowserSecret_Some(issuedLoginCookie) => Option_BrowserId_Some(browserIdOf(issuedLoginCookie))
       | Option_BrowserSecret_None => Option_BrowserId_None
-    }, requestCookie: Option_RequestBindingId_None, request: request.request, display: match signedIn.page {
+    }, requestCookie: Option_RequestBindingId_None, removedCookies: Set(), request: request.request, display: match signedIn.page {
       | AuthorizationResponse_Interact(page) => Display_Prompted(page)
       | AuthorizationResponse_Complete => Display_CompletionAsked
       | AuthorizationResponse_Redirect(redirect) => match redirect.result {
@@ -3153,7 +3230,7 @@ module session {
     val req = requests.get(request.request)
     val ctx = { accounts: accounts, session: if (sessions.keys().contains(request.cookie)) sessions.get(request.cookie) else Map(), consents: consents }
     val outcome = giveConsent(req, request.requestCookie, request.account, ctx, clock)
-    val response = { setCookie: Option_BrowserId_None, requestCookie: Option_RequestBindingId_None, request: request.request, display: match outcome {
+    val response = { setCookie: Option_BrowserId_None, requestCookie: Option_RequestBindingId_None, removedCookies: Set(), request: request.request, display: match outcome {
       | Result_Advance_Refusal_Ok(advance) => match authorizationResponse({ request: Option_AuthRequest_Some(advance.request), presented: request.requestCookie, context: advance.context, now: clock, issued: Option_AuthorizationCode_None, refusal: Option_Refusal_None }) {
           | AuthorizationResponse_Interact(page) => Display_Prompted(page)
           | AuthorizationResponse_Complete => Display_CompletionAsked
@@ -3265,7 +3342,7 @@ module session {
     val req = requests.get(request.request)
     val ctx = { accounts: accounts, session: if (sessions.keys().contains(request.cookie)) sessions.get(request.cookie) else Map(), consents: consents }
     val completion = completeRequest(req, request.requestCookie, ctx, clock, codeId)
-    val response = { setCookie: Option_BrowserId_None, requestCookie: Option_RequestBindingId_None, request: request.request, display: match completion {
+    val response = { setCookie: Option_BrowserId_None, requestCookie: Option_RequestBindingId_None, removedCookies: Set(), request: request.request, display: match completion {
       | Result_Started_Refusal_Ok(completed) => match authorizationResponse({ request: Option_AuthRequest_Some(completed.request), presented: request.requestCookie, context: ctx, now: clock, issued: match completed.code {
           | Option_Code_Some(_) => Option_AuthorizationCode_Some(authorizationCode)
           | Option_Code_None => Option_AuthorizationCode_None
@@ -3402,7 +3479,7 @@ module session {
     nondet scope = scopeChoices.oneOf()
     nondet requestObject = requestObjectChoices.oneOf()
     nondet malformed = malformedChoices.oneOf()
-    val request = { cookie: Option_BrowserId_None, query: { client: client, redirectUri: uri, prompt: raw, maxAge: maxAge, idTokenHint: hint, codeChallenge: challenge, challengeMethod: challengeMethod, nonce: nonce, clientState: clientState, responseType: responseType, scope: scope, requestObject: requestObject, malformed: malformed } }
+    val request = { cookie: Option_BrowserId_None, requestCookies: Map(), query: { client: client, redirectUri: uri, prompt: raw, maxAge: maxAge, idTokenHint: hint, codeChallenge: challenge, challengeMethod: challengeMethod, nonce: nonce, clientState: clientState, responseType: responseType, scope: scope, requestObject: requestObject, malformed: malformed } }
     nondet rid = requestIds.exclude(requests.keys()).oneOf()
     val browserId = match request.cookie {
       | Option_BrowserId_Some(held) => held
@@ -3414,7 +3491,7 @@ module session {
     val ctx = { accounts: accounts, session: if (sessions.keys().contains(browserId)) sessions.get(browserId) else Map(), consents: consents }
     val submitted = { browser: browserId, client: request.query.client, redirectUri: request.query.redirectUri, prompt: request.query.prompt, maxAge: request.query.maxAge, idTokenHint: request.query.idTokenHint, codeChallenge: request.query.codeChallenge, challengeMethod: request.query.challengeMethod, nonce: request.query.nonce, clientState: request.query.clientState, responseType: request.query.responseType, scope: request.query.scope, requestObject: request.query.requestObject, malformed: request.query.malformed }
     val started = startRequest(submitted, ctx, clock, codeId, requestBindingOf(requestSecret), settings)
-    val answered = startResponse(Option_AuthRequest_Some(started.request), requestSecret, ctx, clock, match started.code {
+    val answered = startResponse(requests.put(rid, started.request), rid, requestSecret, request.requestCookies, ctx, clock, match started.code {
       | Option_Code_Some(_) => Option_AuthorizationCode_Some(authorizationCode)
       | Option_Code_None => Option_AuthorizationCode_None
     }, Option_Refusal_None)
@@ -3424,7 +3501,7 @@ module session {
     }, requestCookie: match answered.requestCookie {
       | Option_RequestCookie_Some(issuedRequestCookie) => Option_RequestBindingId_Some(requestBindingOf(issuedRequestCookie.secret))
       | Option_RequestCookie_None => Option_RequestBindingId_None
-    }, request: rid, display: match answered.page {
+    }, removedCookies: answered.removedCookies, request: rid, display: match answered.page {
       | AuthorizationResponse_Interact(page) => Display_Prompted(page)
       | AuthorizationResponse_Complete => Display_CompletionAsked
       | AuthorizationResponse_Redirect(redirect) => match redirect.result {
@@ -3528,7 +3605,7 @@ module session {
     nondet scope = scopeChoices.oneOf()
     nondet requestObject = requestObjectChoices.oneOf()
     nondet malformed = malformedChoices.oneOf()
-    val request = { cookie: Option_BrowserId_Some(cookie), query: { client: client, redirectUri: uri, prompt: raw, maxAge: maxAge, idTokenHint: hint, codeChallenge: challenge, challengeMethod: challengeMethod, nonce: nonce, clientState: clientState, responseType: responseType, scope: scope, requestObject: requestObject, malformed: malformed } }
+    val request = { cookie: Option_BrowserId_Some(cookie), requestCookies: Map(), query: { client: client, redirectUri: uri, prompt: raw, maxAge: maxAge, idTokenHint: hint, codeChallenge: challenge, challengeMethod: challengeMethod, nonce: nonce, clientState: clientState, responseType: responseType, scope: scope, requestObject: requestObject, malformed: malformed } }
     nondet rid = requestIds.exclude(requests.keys()).oneOf()
     val browserId = match request.cookie {
       | Option_BrowserId_Some(held) => held
@@ -3540,7 +3617,7 @@ module session {
     val ctx = { accounts: accounts, session: if (sessions.keys().contains(browserId)) sessions.get(browserId) else Map(), consents: consents }
     val submitted = { browser: browserId, client: request.query.client, redirectUri: request.query.redirectUri, prompt: request.query.prompt, maxAge: request.query.maxAge, idTokenHint: request.query.idTokenHint, codeChallenge: request.query.codeChallenge, challengeMethod: request.query.challengeMethod, nonce: request.query.nonce, clientState: request.query.clientState, responseType: request.query.responseType, scope: request.query.scope, requestObject: request.query.requestObject, malformed: request.query.malformed }
     val started = startRequest(submitted, ctx, clock, codeId, requestBindingOf(requestSecret), settings)
-    val answered = startResponse(Option_AuthRequest_Some(started.request), requestSecret, ctx, clock, match started.code {
+    val answered = startResponse(requests.put(rid, started.request), rid, requestSecret, request.requestCookies, ctx, clock, match started.code {
       | Option_Code_Some(_) => Option_AuthorizationCode_Some(authorizationCode)
       | Option_Code_None => Option_AuthorizationCode_None
     }, Option_Refusal_None)
@@ -3550,7 +3627,7 @@ module session {
     }, requestCookie: match answered.requestCookie {
       | Option_RequestCookie_Some(issuedRequestCookie) => Option_RequestBindingId_Some(requestBindingOf(issuedRequestCookie.secret))
       | Option_RequestCookie_None => Option_RequestBindingId_None
-    }, request: rid, display: match answered.page {
+    }, removedCookies: answered.removedCookies, request: rid, display: match answered.page {
       | AuthorizationResponse_Interact(page) => Display_Prompted(page)
       | AuthorizationResponse_Complete => Display_CompletionAsked
       | AuthorizationResponse_Redirect(redirect) => match redirect.result {
@@ -3795,21 +3872,21 @@ module session {
   
   // 制約 session/invariant/request-cookie-matches-request: 開始の応答は、開始が状態に反映されたかによらず、リクエストが期限内の操作待ちで、値のダイジェストが一致するときだけ、リクエストの Cookie の値を返す
   //   出典: saniwa/request/cookie 設計判断
-  val requestCookieMatchesRequest = browserIds.forall(actor => Set("request_1", "request_2", "request_3").forall(secret => (requests.keys().forall(request => ((match startResponse(Option_AuthRequest_Some(requests.get(request)), secret, { accounts: accounts, session: if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), consents: consents }, clock, Option_AuthorizationCode_None, Option_Refusal_None).requestCookie {
+  val requestCookieMatchesRequest = browserIds.forall(actor => Set("request_1", "request_2", "request_3").forall(secret => (requests.keys().forall(request => ((match startResponse(requests, request, secret, Map(), { accounts: accounts, session: if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), consents: consents }, clock, Option_AuthorizationCode_None, Option_Refusal_None).requestCookie {
     | Option_RequestCookie_Some(cookie) => Option_RequestSecret_Some(cookie.secret)
     | Option_RequestCookie_None => Option_RequestSecret_None
   }) == (if ((((match requests.get(request).state {
     | RequestState_Pending(_) => true
     | RequestState_Issued(_) => false
     | RequestState_Failed(_) => false
-  }) and (clock < requests.get(request).expiresAt)) and (Option_RequestBindingId_Some(requestBindingOf(secret)) == Option_RequestBindingId_Some(requests.get(request).binding)))) Option_RequestSecret_Some(secret) else Option_RequestSecret_None))) and ((match startResponse(Option_AuthRequest_None, secret, { accounts: accounts, session: if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), consents: consents }, clock, Option_AuthorizationCode_None, Option_Refusal_None).requestCookie {
+  }) and (clock < requests.get(request).expiresAt)) and (Option_RequestBindingId_Some(requestBindingOf(secret)) == Option_RequestBindingId_Some(requests.get(request).binding)))) Option_RequestSecret_Some(secret) else Option_RequestSecret_None))) and requestIds.forall(request => ((match startResponse(Map(), request, secret, Map(), { accounts: accounts, session: if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), consents: consents }, clock, Option_AuthorizationCode_None, Option_Refusal_None).requestCookie {
     | Option_RequestCookie_Some(cookie) => Option_RequestSecret_Some(cookie.secret)
     | Option_RequestCookie_None => Option_RequestSecret_None
-  }) == Option_RequestSecret_None))))
+  }) == Option_RequestSecret_None)))))
   
   // 制約 session/invariant/request-cookie-expires-with-request: 開始の応答がリクエストの Cookie の値を返すとき、Max-Age は、リクエストの期限までの残り秒数と等しく、1以上である
   //   出典: saniwa/request/cookie-max-age 設計判断
-  val requestCookieExpiresWithRequest = browserIds.forall(actor => Set("request_1", "request_2", "request_3").forall(secret => requests.keys().forall(request => match startResponse(Option_AuthRequest_Some(requests.get(request)), secret, { accounts: accounts, session: if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), consents: consents }, clock, Option_AuthorizationCode_None, Option_Refusal_None).requestCookie {
+  val requestCookieExpiresWithRequest = browserIds.forall(actor => Set("request_1", "request_2", "request_3").forall(secret => requests.keys().forall(request => match startResponse(requests, request, secret, Map(), { accounts: accounts, session: if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), consents: consents }, clock, Option_AuthorizationCode_None, Option_Refusal_None).requestCookie {
     | Option_RequestCookie_Some(cookie) => (((clock + cookie.maxAge) == requests.get(request).expiresAt) and (cookie.maxAge >= 1))
     | Option_RequestCookie_None => true
   })))
@@ -3817,6 +3894,105 @@ module session {
   // 制約 session/invariant/issued-before-request-expiry: コードを発行した時刻は、リクエストの期限より前である
   //   出典: saniwa/request/lifetime 設計判断
   val issuedBeforeRequestExpiry = issuances.forall(issuance => (issuance.at < requests.get(issuance.request).expiresAt))
+  
+  // 制約 session/invariant/request-cookies-within-limit: ブラウザが開始の応答に従って Cookie を保存し削除すると、続行に使えるリクエストの Cookie は、上限以下になる。開始の呼び直しに、最初の開始と異なる秘密の値を渡す場合は除く
+  //   出典: saniwa/request/cookie-limit 設計判断
+  //   出典: saniwa/request/cookie-limit-limits 設計判断
+  val requestCookiesWithinLimit = browserIds.forall(actor => Set("request_1", "request_2", "request_3").forall(secret => requestCookieChoices.forall(sentCookies => requests.keys().forall(request => {
+    val answered = startResponse(requests, request, secret, sentCookies, { accounts: accounts, session: if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), consents: consents }, clock, Option_AuthorizationCode_None, Option_Refusal_None)
+    ((Option_RequestBindingId_Some(requestBindingOf(secret)) == Option_RequestBindingId_Some(requests.get(request).binding)) implies ((requests.keys().filter(valid => (((sentCookies.keys().contains(valid) and (sentCookies.get(valid) == Option_RequestBindingId_Some(requests.get(valid).binding))) and (clock < requests.get(valid).expiresAt)) and (match requests.get(valid).state {
+      | RequestState_Pending(_) => true
+      | RequestState_Issued(_) => false
+      | RequestState_Failed(_) => false
+    }))).exclude(answered.removedCookies).exclude(Set(request)).size() + (if ((((match answered.requestCookie {
+      | Option_RequestCookie_Some(_) => 1
+      | Option_RequestCookie_None => 0
+    }) == 1) or requests.keys().filter(valid => (((sentCookies.keys().contains(valid) and (sentCookies.get(valid) == Option_RequestBindingId_Some(requests.get(valid).binding))) and (clock < requests.get(valid).expiresAt)) and (match requests.get(valid).state {
+      | RequestState_Pending(_) => true
+      | RequestState_Issued(_) => false
+      | RequestState_Failed(_) => false
+    }))).contains(request))) 1 else 0)) <= requestCookieLimit))
+  }))))
+  
+  // 制約 session/invariant/request-cookies-kept-within-limit: ほかのリクエストの続行に使える Cookie と、今回発行する Cookie の合計が上限以下なら、開始の応答は、続行に使える Cookie の削除を指示しない
+  //   出典: saniwa/request/cookie-limit 設計判断
+  //   出典: saniwa/browser/multiple-tabs 設計判断
+  val requestCookiesKeptWithinLimit = browserIds.forall(actor => Set("request_1", "request_2", "request_3").forall(secret => requestCookieChoices.forall(sentCookies => requests.keys().forall(request => {
+    val answered = startResponse(requests, request, secret, sentCookies, { accounts: accounts, session: if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), consents: consents }, clock, Option_AuthorizationCode_None, Option_Refusal_None)
+    (((requests.keys().filter(valid => (((sentCookies.keys().contains(valid) and (sentCookies.get(valid) == Option_RequestBindingId_Some(requests.get(valid).binding))) and (clock < requests.get(valid).expiresAt)) and (match requests.get(valid).state {
+      | RequestState_Pending(_) => true
+      | RequestState_Issued(_) => false
+      | RequestState_Failed(_) => false
+    }))).exclude(Set(request)).size() + (match answered.requestCookie {
+      | Option_RequestCookie_Some(_) => 1
+      | Option_RequestCookie_None => 0
+    })) <= requestCookieLimit) implies requests.keys().filter(valid => (((sentCookies.keys().contains(valid) and (sentCookies.get(valid) == Option_RequestBindingId_Some(requests.get(valid).binding))) and (clock < requests.get(valid).expiresAt)) and (match requests.get(valid).state {
+      | RequestState_Pending(_) => true
+      | RequestState_Issued(_) => false
+      | RequestState_Failed(_) => false
+    }))).forall(usable => not(answered.removedCookies.contains(usable))))
+  }))))
+  
+  // 制約 session/invariant/older-request-cookies-removed-first: 開始の応答が削除を指示する、続行に使える Cookie の期限は、残すどの Cookie の期限よりも早い。削除を指示するのは、期限が同じか遅い Cookie と今回発行する Cookie の合計が上限を超えるときだけである
+  //   出典: saniwa/request/cookie-limit 設計判断
+  val olderRequestCookiesRemovedFirst = browserIds.forall(actor => Set("request_1", "request_2", "request_3").forall(secret => requestCookieChoices.forall(sentCookies => requests.keys().forall(request => {
+    val answered = startResponse(requests, request, secret, sentCookies, { accounts: accounts, session: if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), consents: consents }, clock, Option_AuthorizationCode_None, Option_Refusal_None)
+    requests.keys().filter(valid => (((sentCookies.keys().contains(valid) and (sentCookies.get(valid) == Option_RequestBindingId_Some(requests.get(valid).binding))) and (clock < requests.get(valid).expiresAt)) and (match requests.get(valid).state {
+      | RequestState_Pending(_) => true
+      | RequestState_Issued(_) => false
+      | RequestState_Failed(_) => false
+    }))).exclude(Set(request)).forall(older => (answered.removedCookies.contains(older) implies (requests.keys().filter(valid => (((sentCookies.keys().contains(valid) and (sentCookies.get(valid) == Option_RequestBindingId_Some(requests.get(valid).binding))) and (clock < requests.get(valid).expiresAt)) and (match requests.get(valid).state {
+      | RequestState_Pending(_) => true
+      | RequestState_Issued(_) => false
+      | RequestState_Failed(_) => false
+    }))).exclude(Set(request)).forall(newer => (answered.removedCookies.contains(newer) or (requests.get(older).expiresAt < requests.get(newer).expiresAt))) and ((requests.keys().filter(valid => (((sentCookies.keys().contains(valid) and (sentCookies.get(valid) == Option_RequestBindingId_Some(requests.get(valid).binding))) and (clock < requests.get(valid).expiresAt)) and (match requests.get(valid).state {
+      | RequestState_Pending(_) => true
+      | RequestState_Issued(_) => false
+      | RequestState_Failed(_) => false
+    }))).exclude(Set(request)).filter(later => (requests.get(later).expiresAt >= requests.get(older).expiresAt)).size() + (match answered.requestCookie {
+      | Option_RequestCookie_Some(_) => 1
+      | Option_RequestCookie_None => 0
+    })) > requestCookieLimit))))
+  }))))
+  
+  // 制約 session/invariant/retained-request-cookies-match-limit: 残せる本数が1本でも2本でも、残すリクエストの Cookie は、続行に使える Cookie のうち、期限が同じか遅いものの数が、自身を含めて残せる本数以下のものと一致する
+  //   出典: saniwa/request/cookie-limit 設計判断
+  val retainedRequestCookiesMatchLimit = requestCookieChoices.forall(sentCookies => Set(1, 2).forall(capacity => (retainedRequestCookies(requests, sentCookies, "unsent", clock, capacity) == requests.keys().filter(valid => (((sentCookies.keys().contains(valid) and (sentCookies.get(valid) == Option_RequestBindingId_Some(requests.get(valid).binding))) and (clock < requests.get(valid).expiresAt)) and (match requests.get(valid).state {
+    | RequestState_Pending(_) => true
+    | RequestState_Issued(_) => false
+    | RequestState_Failed(_) => false
+  }))).filter(kept => (requests.keys().filter(valid => (((sentCookies.keys().contains(valid) and (sentCookies.get(valid) == Option_RequestBindingId_Some(requests.get(valid).binding))) and (clock < requests.get(valid).expiresAt)) and (match requests.get(valid).state {
+    | RequestState_Pending(_) => true
+    | RequestState_Issued(_) => false
+    | RequestState_Failed(_) => false
+  }))).filter(later => (requests.get(later).expiresAt >= requests.get(kept).expiresAt)).size() <= capacity)))))
+  
+  // 制約 session/invariant/unusable-request-cookies-removed: 開始の応答は、ブラウザが送った Cookie のうち、記録が無いもの、期限を過ぎたもの、値が一致しないもの、操作待ちでないものの削除を、必ず指示する。今回の開始のリクエストの Cookie と、ブラウザが送っていない Cookie の削除は、指示しない
+  //   出典: saniwa/request/unusable-cookies 設計判断
+  val unusableRequestCookiesRemoved = browserIds.forall(actor => Set("request_1", "request_2", "request_3").forall(secret => requestCookieChoices.forall(sentCookies => requests.keys().forall(request => {
+    val answered = startResponse(requests, request, secret, sentCookies, { accounts: accounts, session: if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), consents: consents }, clock, Option_AuthorizationCode_None, Option_Refusal_None)
+    (sentCookies.keys().forall(presentedCookie => (((presentedCookie != request) and not(requests.keys().filter(valid => (((sentCookies.keys().contains(valid) and (sentCookies.get(valid) == Option_RequestBindingId_Some(requests.get(valid).binding))) and (clock < requests.get(valid).expiresAt)) and (match requests.get(valid).state {
+      | RequestState_Pending(_) => true
+      | RequestState_Issued(_) => false
+      | RequestState_Failed(_) => false
+    }))).contains(presentedCookie))) implies answered.removedCookies.contains(presentedCookie))) and answered.removedCookies.forall(removedCookie => ((removedCookie != request) and sentCookies.keys().contains(removedCookie))))
+  }))))
+  
+  // 制約 session/invariant/planted-request-cookies-harmless: 続行に使えない値の Cookie をブラウザに植え付けても、開始の応答が削除を指示する、続行に使える Cookie は変わらない。正規の手続きの Cookie を上書きする場合は除く
+  //   出典: saniwa/request/unusable-cookies 設計判断
+  //   出典: saniwa/request/cookie-limit-limits 設計判断
+  val plantedRequestCookiesHarmless = browserIds.forall(actor => Set("request_1", "request_2", "request_3").forall(secret => requestCookieChoices.forall(sentCookies => requests.keys().forall(request => {
+    val answered = startResponse(requests, request, secret, sentCookies, { accounts: accounts, session: if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), consents: consents }, clock, Option_AuthorizationCode_None, Option_Refusal_None)
+    requests.keys().filter(valid => (((sentCookies.keys().contains(valid) and (sentCookies.get(valid) == Option_RequestBindingId_Some(requests.get(valid).binding))) and (clock < requests.get(valid).expiresAt)) and (match requests.get(valid).state {
+      | RequestState_Pending(_) => true
+      | RequestState_Issued(_) => false
+      | RequestState_Failed(_) => false
+    }))).forall(usable => (answered.removedCookies.contains(usable) == startResponse(requests, request, secret, requests.keys().filter(valid => (((sentCookies.keys().contains(valid) and (sentCookies.get(valid) == Option_RequestBindingId_Some(requests.get(valid).binding))) and (clock < requests.get(valid).expiresAt)) and (match requests.get(valid).state {
+      | RequestState_Pending(_) => true
+      | RequestState_Issued(_) => false
+      | RequestState_Failed(_) => false
+    }))).mapBy(genuine => sentCookies.get(genuine)), { accounts: accounts, session: if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), consents: consents }, clock, Option_AuthorizationCode_None, Option_Refusal_None).removedCookies.contains(usable)))
+  }))))
   
   // 制約 session/invariant/expired-request-unavailable: 期限を過ぎたリクエストは、どの状態でも、選択、ログイン、同意、新規登録、取り消し、発行の完了を拒否する。応答は、存在しないリクエストに返す固定の画面と同じで、リクエストの Cookie の値も、ログイン状態の Cookie の新しい値も含まない
   //   出典: saniwa/request/lifetime 設計判断
@@ -3830,7 +4006,7 @@ module session {
   })) and (match completeRequest(requests.get(request), Option_RequestBindingId_Some(requests.get(request).binding), { accounts: accounts, session: if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), consents: consents }, clock, "completion") {
     | Result_Started_Refusal_Ok(_) => false
     | Result_Started_Refusal_Err(completionRefusal) => (completionRefusal == Refusal_NotPending)
-  })) and Set(Option_RequestBindingId_None, Option_RequestBindingId_Some("h1"), Option_RequestBindingId_Some("h2")).forall(presented => codeValues.map(issuedValue => Option_AuthorizationCode_Some(issuedValue)).union(Set(Option_AuthorizationCode_None)).forall(issuedCode => Set(Option_Refusal_None, Option_Refusal_Some(Refusal_WrongBrowser), Option_Refusal_Some(Refusal_NotPending), Option_Refusal_Some(Refusal_NotNextOperation), Option_Refusal_Some(Refusal_NotLoggedIn), Option_Refusal_Some(Refusal_UnknownAccount), Option_Refusal_Some(Refusal_AlreadyRegistered), Option_Refusal_Some(Refusal_AccountMismatch)).forall(refused => (authorizationResponse({ request: Option_AuthRequest_Some(requests.get(request)), presented: presented, context: { accounts: accounts, session: if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), consents: consents }, now: clock, issued: issuedCode, refusal: refused }) == AuthorizationResponse_ShowError({ status: 400, reason: PageReason_UnknownRequest })))))) and Set("request_1", "request_2", "request_3").forall(secret => codeValues.map(issuedValue => Option_AuthorizationCode_Some(issuedValue)).union(Set(Option_AuthorizationCode_None)).forall(issuedCode => (startResponse(Option_AuthRequest_Some(requests.get(request)), secret, { accounts: accounts, session: if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), consents: consents }, clock, issuedCode, Option_Refusal_None) == { page: AuthorizationResponse_ShowError({ status: 400, reason: PageReason_UnknownRequest }), requestCookie: Option_RequestCookie_None })))) and Set(Option_RequestBindingId_None, Option_RequestBindingId_Some("h1"), Option_RequestBindingId_Some("h2")).forall(presented => accountIds.forall(account => Set("browser_1", "browser_2", "browser_3", "browser_4", "browser_5", "browser_6").forall(browserSecret => (signInResponse(Option_AuthRequest_Some(requests.get(request)), presented, { accounts: accounts, session: if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), consents: consents }, { accounts: accounts, session: if (sessions.keys().contains(browserIdOf(browserSecret))) sessions.get(browserIdOf(browserSecret)) else Map(), consents: consents }.session, account, browserSecret, clock, Option_Refusal_None) == { page: AuthorizationResponse_ShowError({ status: 400, reason: PageReason_UnknownRequest }), loginCookie: Option_BrowserSecret_None }))))))))
+  })) and Set(Option_RequestBindingId_None, Option_RequestBindingId_Some("h1"), Option_RequestBindingId_Some("h2")).forall(presented => codeValues.map(issuedValue => Option_AuthorizationCode_Some(issuedValue)).union(Set(Option_AuthorizationCode_None)).forall(issuedCode => Set(Option_Refusal_None, Option_Refusal_Some(Refusal_WrongBrowser), Option_Refusal_Some(Refusal_NotPending), Option_Refusal_Some(Refusal_NotNextOperation), Option_Refusal_Some(Refusal_NotLoggedIn), Option_Refusal_Some(Refusal_UnknownAccount), Option_Refusal_Some(Refusal_AlreadyRegistered), Option_Refusal_Some(Refusal_AccountMismatch)).forall(refused => (authorizationResponse({ request: Option_AuthRequest_Some(requests.get(request)), presented: presented, context: { accounts: accounts, session: if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), consents: consents }, now: clock, issued: issuedCode, refusal: refused }) == AuthorizationResponse_ShowError({ status: 400, reason: PageReason_UnknownRequest })))))) and Set("request_1", "request_2", "request_3").forall(secret => codeValues.map(issuedValue => Option_AuthorizationCode_Some(issuedValue)).union(Set(Option_AuthorizationCode_None)).forall(issuedCode => (startResponse(requests, request, secret, Map(), { accounts: accounts, session: if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), consents: consents }, clock, issuedCode, Option_Refusal_None) == { page: AuthorizationResponse_ShowError({ status: 400, reason: PageReason_UnknownRequest }), requestCookie: Option_RequestCookie_None, removedCookies: Set() })))) and Set(Option_RequestBindingId_None, Option_RequestBindingId_Some("h1"), Option_RequestBindingId_Some("h2")).forall(presented => accountIds.forall(account => Set("browser_1", "browser_2", "browser_3", "browser_4", "browser_5", "browser_6").forall(browserSecret => (signInResponse(Option_AuthRequest_Some(requests.get(request)), presented, { accounts: accounts, session: if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), consents: consents }, { accounts: accounts, session: if (sessions.keys().contains(browserIdOf(browserSecret))) sessions.get(browserIdOf(browserSecret)) else Map(), consents: consents }.session, account, browserSecret, clock, Option_Refusal_None) == { page: AuthorizationResponse_ShowError({ status: 400, reason: PageReason_UnknownRequest }), loginCookie: Option_BrowserSecret_None }))))))))
   
   // 制約 session/invariant/renewal-keeps-accounts: ログインと新規登録で Cookie の値を替えると、新しい値は、認証したアカウントと、前の値でログイン済みだったすべてのアカウントを持つ。前の値は空になり、ほかの値は変わらない
   //   出典: owasp-asvs/session/renew-on-authentication OWASP Application Security Verification Standard 7.2.4 (語なし)
@@ -4455,6 +4631,12 @@ module session {
     requestCookieMatchesRequest,
     requestCookieExpiresWithRequest,
     issuedBeforeRequestExpiry,
+    requestCookiesWithinLimit,
+    requestCookiesKeptWithinLimit,
+    olderRequestCookiesRemovedFirst,
+    retainedRequestCookiesMatchLimit,
+    unusableRequestCookiesRemoved,
+    plantedRequestCookiesHarmless,
     expiredRequestUnavailable,
     renewalKeepsAccounts,
     emptiedCookieStaysEmpty,
@@ -4730,6 +4912,24 @@ module session {
     | RequestState_Issued(_) => false
     | RequestState_Failed(_) => true
   })))
+  
+  // 上限より多いリクエストが、期限内の操作待ちになる。最も早い期限は、ほかの期限と異なる
+  val reachRequestCookiesOverLimit = (((requests.keys().size() == 3) and requests.keys().forall(request => ((clock < requests.get(request).expiresAt) and (match requests.get(request).state {
+    | RequestState_Pending(_) => true
+    | RequestState_Issued(_) => false
+    | RequestState_Failed(_) => false
+  })))) and requests.keys().exists(oldest => requests.keys().forall(other => ((other == oldest) or (requests.get(oldest).expiresAt < requests.get(other).expiresAt)))))
+  
+  // 期限を過ぎたリクエストと、発行済みか失敗のリクエストがあるときに、操作待ちのリクエストが始まる
+  val reachUnusableRequestCookies = ((requests.keys().exists(expired => (clock >= requests.get(expired).expiresAt)) and requests.keys().exists(finished => ((clock < requests.get(finished).expiresAt) and not(match requests.get(finished).state {
+    | RequestState_Pending(_) => true
+    | RequestState_Issued(_) => false
+    | RequestState_Failed(_) => false
+  })))) and requests.keys().exists(waiting => ((clock < requests.get(waiting).expiresAt) and (match requests.get(waiting).state {
+    | RequestState_Pending(_) => true
+    | RequestState_Issued(_) => false
+    | RequestState_Failed(_) => false
+  }))))
   
   // 同意した scope のクレームを UserInfo で返せる
   val reachUserInfoClaims = tokenValues.exists(accessToken => match userInfo(if (tokens.keys().contains(tokenIdOf(accessToken))) Option_Token_Some(tokens.get(tokenIdOf(accessToken))) else Option_Token_None, clock) {

@@ -50,7 +50,7 @@ export const scenarioOf = (m: Module): readonly ScenarioStep[] => {
   const other = some(digestOf("request-2".padEnd(43, "x")));
   const browserSecret = "browser-1".padEnd(43, "x");
   const renewed = digestOf(browserSecret);
-  const start = { browser: "b1", client: "c1", uri, raw: "", maxAge: none, hint: none, nonce: some("n-0S6_WzA2Mj"), clientState: tag("None"), challengeMethod: "S256", responseType: "code", scope: "openid", requestObject: tag("Absent"), malformed: false, authorizationCode, requestSecret };
+  const start = { browser: "b1", requestCookies: { kind: "map", entries: [] } as const, client: "c1", uri, raw: "", maxAge: none, hint: none, nonce: some("n-0S6_WzA2Mj"), clientState: tag("None"), challengeMethod: "S256", responseType: "code", scope: "openid", requestObject: tag("Absent"), malformed: false, authorizationCode, requestSecret };
   const exchange = { codeId: digestOf(authorizationCode), client: "c1", credentials: tag("BasicCredentials", "secret-of-client-1-abcdefghijklmnopqrstuvwx"), uri, verifier: some(verifier), accessToken: "token-1".padEnd(43, "x") };
 
   step("認可リクエストを始める", "startRequestAction", { ...start, rid: "r1", challenge: some(challenge) }, "Applied");

@@ -1,4 +1,4 @@
-import { bool, boolT, defineScope, int, intT, mapLit, ModelDefinitionError, none, optionOf, scopeValue, setLit, some } from "../../src/dsl/core.ts";
+import { bool, boolT, defineScope, int, intT, mapLit, mapOf, ModelDefinitionError, none, optionOf, scopeValue, setLit, some } from "../../src/dsl/core.ts";
 import type { IdType } from "../../src/dsl/core.ts";
 import { accessTokenRepresentatives, browserRepresentatives, challengeMethodRepresentatives, clientStateRepresentatives, codeRepresentatives, nonceRepresentatives, promptTable, redirectRepresentatives, requestSecretRepresentatives, responseTypeRepresentatives, scopeTable, secretRepresentatives, verifierRepresentatives } from "./abstractions.ts";
 import {
@@ -79,6 +79,14 @@ import {
   reachPendingExpired,
   reachIssuedExpired,
   reachFailedExpired,
+  requestCookiesWithinLimit,
+  requestCookiesKeptWithinLimit,
+  olderRequestCookiesRemovedFirst,
+  retainedRequestCookiesMatchLimit,
+  unusableRequestCookiesRemoved,
+  plantedRequestCookiesHarmless,
+  reachRequestCookiesOverLimit,
+  reachUnusableRequestCookies,
   metadataConsistent,
   singleExchange,
   tokenEndpointResponses,
@@ -120,6 +128,9 @@ import {
   presentedChoices,
   promptChoices,
   registerAction,
+  requestCookieChoices,
+  requestCookiesOf,
+  everySentCookies,
   requestIds,
   requestObjectChoices,
   requestSecrets,
@@ -135,6 +146,7 @@ import {
   attackerCredentials,
   attackerVerifiers,
 } from "./world.ts";
+import type { SentCookies } from "./world.ts";
 import { attackerExchangeAction, injectCodeAction, leakResponseAction, leakTokenAction, presentForeignCodeAction } from "./attacker.ts";
 import {
   bearerRequestChecked, disclosureLimited, injectionPrevented, reachAttackerExchange, reachInjectionWithChosenChallenge, reachInjectionWithoutPkce, reachScopeUpgrade, reachStolenToken, reachTokenExpired, reachUserInfoClaims,
@@ -157,6 +169,7 @@ type Choices = {
   readonly tokens: number;
   readonly requestSecrets: number;
   readonly presented: readonly (string | undefined)[];
+  readonly requestCookies: readonly SentCookies[];
   readonly maxTime: number;
   readonly maxAges: readonly (number | undefined)[];
   readonly hints: readonly (string | undefined)[];
@@ -194,6 +207,8 @@ const hintChoice = optionOf(AccountId);
 const cookieChoice = optionOf(BrowserId);
 
 const presentedChoice = optionOf(RequestBindingId);
+
+const requestCookieMap = mapOf(RequestId, presentedChoice);
 
 const credentialsOf = (c: CredentialChoice) =>
   c === "none"
@@ -236,6 +251,7 @@ const valuesOf = (c: Choices) => [
     presentedChoices,
     setLit(presentedChoice, ...c.presented.map((p) => (p === undefined ? none(RequestBindingId) : some(RequestBindingId.lit(p))))),
   ),
+  scopeValue(requestCookieChoices, setLit(requestCookieMap, ...c.requestCookies.map(requestCookiesOf))),
   scopeValue(
     requestSecretsOfTabs,
     mapLit(
@@ -294,6 +310,7 @@ const base: Choices = {
   tokens: 1,
   requestSecrets: 1,
   presented: ["h1"],
+  requestCookies: [[]],
   maxTime: 0,
   maxAges: [undefined],
   hints: [undefined],
@@ -878,6 +895,35 @@ export const requestExpiry = defineScope({
   ],
 });
 
+export const requestCookies = defineScope({
+  name: "requestCookies",
+  summary:
+    "リクエストの Cookie の本数の上限。3個のリクエストの開始の間に時刻が進み、ブラウザが送る Cookie を、有効な値、一致しない値、読み取れない値、無しからリクエストごとに選ぶ",
+  values: valuesOf({
+    ...base,
+    requests: 3,
+    requestSecrets: 2,
+    requestCookies: everySentCookies,
+    maxTime: 4,
+    prompts: ["", "login", "none login"],
+    scenarios: [1],
+  }),
+  actions: [tick, startRequestAction],
+  invariants: [
+    requestCookiesWithinLimit, requestCookiesKeptWithinLimit, olderRequestCookiesRemovedFirst, retainedRequestCookiesMatchLimit,
+    unusableRequestCookiesRemoved, plantedRequestCookiesHarmless,
+  ],
+  reaches: [reachRequestCookiesOverLimit, reachUnusableRequestCookies],
+  mutants: [
+    "ignoreRequestCookieLimit", "omitIssuedRequestCookie", "removeEveryRequestCookie", "removeNewerRequestCookies", "keepUnusableRequestCookies",
+    "removeStartedRequestCookie", "countExpiredRequestCookies", "countFinishedRequestCookies", "countPlantedRequestCookies",
+    "forgetDroppedRequestCookies",
+  ],
+  excluded: [
+    "リクエストは3個、上限は2本、リクエストの有効期間は4、時刻は 0 から 4 までとする。アカウント、クライアント、ブラウザは1個とし、操作はリクエストの開始だけを選ぶ。期限は、時刻 0 に開始したリクエストと、時刻 1 以後に開始したリクエストの2種類になる。時刻 1 以後に開始したリクエストどうしの新旧は区別しない。3種類以上の期限、3以上の上限、4本以上の Cookie は、評価器の単体テストで確認する。送られた Cookie を調べる順序は1通りだけを探索する。順序によらず結果が同じになることも、評価器の単体テストで確認する。リクエストの Cookie の値は2種類とし、2個以上のリクエストが同じ値を持つ場合も含む。送られる Cookie は、ブラウザの状態によらずに選ぶ。削除の指示に従ったブラウザが次の開始で送る Cookie と、同時に送った開始で一時的に上限を超えることは、モデルに含めない",
+  ],
+});
+
 export const tokenResponses = defineScope({
   name: "tokenResponses",
   summary:
@@ -1012,7 +1058,7 @@ export const tabsSharingCookie = defineScope({
   invariants: [noStuckTab, consentRequired],
   reaches: [reachTabCompleted, reachTwoTabsCompleted, reachRefusedScreen],
   mutants: ["skipConsentCheck", "refusalWithoutScreen"],
-  excluded: ["アカウントとクライアントは1個、タブとリクエストは2個、Cookie は発行済みの b1 だけを選ぶ。時刻は進めない。ブラウザの識別子は6個とする。Cookie の値は再利用しないため、ログインでの値の入れ替えは5回まで探索する。prompt は指定しない。取り消し、アカウントの選択、新規登録、エラー応答は扱わない。組み込むアプリケーションがリクエストごとの Cookie を取り違えることは確認していない。"],
+  excluded: ["アカウントとクライアントは1個、タブとリクエストは2個、Cookie は発行済みの b1 だけを選ぶ。時刻は進めない。ブラウザの識別子は6個とする。Cookie の値は再利用しないため、ログインでの値の入れ替えは5回まで探索する。prompt は指定しない。取り消し、アカウントの選択、新規登録、エラー応答は扱わない。リクエストは2個のため、リクエストの Cookie は本数の上限を超えない。上限を超えたときに続けられなくなるタブは確認していない。組み込むアプリケーションがリクエストごとの Cookie を取り違えることは確認していない。"],
 });
 
 export const tabsWithoutCookie = defineScope({
@@ -1022,8 +1068,8 @@ export const tabsWithoutCookie = defineScope({
   actions: tabActions,
   invariants: promptedTabInvariants,
   reaches: [reachTabCompleted, reachTwoTabsCompleted, reachRefusedScreen],
-  mutants: ["skipLoginPrompt", "skipConsentPrompt", "refusalWithoutScreen", "denyStartingBrowser", "sharedRequestCookie"],
-  excluded: ["アカウントとクライアントは1個、タブとリクエストは2個、最初の Cookie は無い状態だけを選ぶ。時刻は進めない。ブラウザの識別子は6個とする。Cookie の値は再利用しないため、ログインでの値の入れ替えは4回まで探索する。別のタブの操作で次に必要な操作が変わらないように、prompt は login consent だけを選ぶ。取り消し、アカウントの選択、新規登録、エラー応答は扱わない。組み込むアプリケーションがリクエストごとの Cookie を取り違えることは確認していない。"],
+  mutants: ["skipLoginPrompt", "skipConsentPrompt", "refusalWithoutScreen", "denyStartingBrowser", "sharedRequestCookie", "removeOtherTabCookies"],
+  excluded: ["アカウントとクライアントは1個、タブとリクエストは2個、最初の Cookie は無い状態だけを選ぶ。時刻は進めない。ブラウザの識別子は6個とする。Cookie の値は再利用しないため、ログインでの値の入れ替えは4回まで探索する。別のタブの操作で次に必要な操作が変わらないように、prompt は login consent だけを選ぶ。取り消し、アカウントの選択、新規登録、エラー応答は扱わない。リクエストは2個のため、リクエストの Cookie は本数の上限を超えない。上限を超えたときに続けられなくなるタブは確認していない。組み込むアプリケーションがリクエストごとの Cookie を取り違えることは確認していない。"],
 });
 
 export const tabsControl = defineScope({
@@ -1034,7 +1080,7 @@ export const tabsControl = defineScope({
   invariants: promptedTabInvariants,
   reaches: [reachTabCompleted, reachTwoTabsCompleted],
   mutants: ["denyStartingBrowser", "skipLoginPrompt", "skipConsentPrompt"],
-  excluded: ["アカウントとクライアントは1個、タブとリクエストは2個、Cookie は発行済みの b1 だけを選ぶ。時刻は進めない。ブラウザの識別子は6個とする。Cookie の値は再利用しないため、ログインでの値の入れ替えは5回まで探索する。prompt は login consent だけを選ぶ。取り消し、アカウントの選択、新規登録、エラー応答は扱わない。組み込むアプリケーションがリクエストごとの Cookie を取り違えることは確認していない。"],
+  excluded: ["アカウントとクライアントは1個、タブとリクエストは2個、Cookie は発行済みの b1 だけを選ぶ。時刻は進めない。ブラウザの識別子は6個とする。Cookie の値は再利用しないため、ログインでの値の入れ替えは5回まで探索する。prompt は login consent だけを選ぶ。取り消し、アカウントの選択、新規登録、エラー応答は扱わない。リクエストは2個のため、リクエストの Cookie は本数の上限を超えない。上限を超えたときに続けられなくなるタブは確認していない。組み込むアプリケーションがリクエストごとの Cookie を取り違えることは確認していない。"],
 });
 
 const attackerAndVictim: Choices = {
@@ -1056,7 +1102,7 @@ export const plantedCookie = defineScope({
   invariants: cookieInvariants,
   reaches: [reachVictimSignsInWithPlantedCookie, reachTabCompleted],
   mutants: ["skipConsentCheck", "keepCookieOnLogin", "keepOldSession"],
-  excluded: ["アカウントとクライアントとタブは1個、リクエストは3個とする。ブラウザの識別子は6個とし、開始で発行する値とログインで替える値に3個ずつ使う。Cookie の値は再利用しないため、ログインでの値の入れ替えは3回まで探索する。被害者はログインしておらず、最初の Cookie を持たない。攻撃者は、ログインと同意の操作を行わない。Cookie の値とそのダイジェストは区別しない。時刻は進めない。prompt は指定しない。取り消し、アカウントの選択、新規登録、エラー応答は扱わない。攻撃者が始めたリクエストを、植え付けたリクエストの Cookie で被害者が操作することは確認していない。その操作で攻撃者が被害者のアカウント識別子を知ることと、攻撃者が始めたリクエストのクライアントと scope に被害者の同意が記録されることは確認していない。攻撃者が知っている値で画面を送信し、発行を完了することは確認していない。組み込むアプリケーションがリクエストごとの Cookie を取り違えることは確認していない。"],
+  excluded: ["アカウントとクライアントとタブは1個、リクエストは3個とする。ブラウザの識別子は6個とし、開始で発行する値とログインで替える値に3個ずつ使う。Cookie の値は再利用しないため、ログインでの値の入れ替えは3回まで探索する。被害者はログインしておらず、最初の Cookie を持たない。攻撃者は、ログインと同意の操作を行わない。Cookie の値とそのダイジェストは区別しない。時刻は進めない。prompt は指定しない。取り消し、アカウントの選択、新規登録、エラー応答は扱わない。攻撃者が始めたリクエストを、植え付けたリクエストの Cookie で被害者が操作することは確認していない。その操作で攻撃者が被害者のアカウント識別子を知ることと、攻撃者が始めたリクエストのクライアントと scope に被害者の同意が記録されることは確認していない。攻撃者が知っている値で画面を送信し、発行を完了することは確認していない。攻撃者は、開始でリクエストの Cookie を送らない。リクエストの Cookie の植え付けで、被害者の手続きの Cookie が削除の対象になることは確認していない。組み込むアプリケーションがリクエストごとの Cookie を取り違えることは確認していない。"],
 });
 
 export const cookieWithoutPlanting = defineScope({
@@ -1067,13 +1113,13 @@ export const cookieWithoutPlanting = defineScope({
   invariants: cookieInvariants,
   reaches: [reachVictimLoginBesideAttacker, reachTabCompleted],
   mutants: ["shareBrowserIdentity", "skipConsentCheck"],
-  excluded: ["アカウントとクライアントとタブは1個、リクエストは3個とする。ブラウザの識別子は6個とし、開始で発行する値とログインで替える値に3個ずつ使う。Cookie の値は再利用しないため、ログインでの値の入れ替えは3回まで探索する。被害者はログインしておらず、最初の Cookie を持たない。攻撃者は、ログインと同意の操作を行わない。Cookie の値とそのダイジェストは区別しない。時刻は進めない。prompt は指定しない。取り消し、アカウントの選択、新規登録、エラー応答は扱わない。攻撃者が始めたリクエストを、植え付けたリクエストの Cookie で被害者が操作することは確認していない。その操作で攻撃者が被害者のアカウント識別子を知ることと、攻撃者が始めたリクエストのクライアントと scope に被害者の同意が記録されることは確認していない。攻撃者が知っている値で画面を送信し、発行を完了することは確認していない。組み込むアプリケーションがリクエストごとの Cookie を取り違えることは確認していない。"],
+  excluded: ["アカウントとクライアントとタブは1個、リクエストは3個とする。ブラウザの識別子は6個とし、開始で発行する値とログインで替える値に3個ずつ使う。Cookie の値は再利用しないため、ログインでの値の入れ替えは3回まで探索する。被害者はログインしておらず、最初の Cookie を持たない。攻撃者は、ログインと同意の操作を行わない。Cookie の値とそのダイジェストは区別しない。時刻は進めない。prompt は指定しない。取り消し、アカウントの選択、新規登録、エラー応答は扱わない。攻撃者が始めたリクエストを、植え付けたリクエストの Cookie で被害者が操作することは確認していない。その操作で攻撃者が被害者のアカウント識別子を知ることと、攻撃者が始めたリクエストのクライアントと scope に被害者の同意が記録されることは確認していない。攻撃者が知っている値で画面を送信し、発行を完了することは確認していない。攻撃者は、開始でリクエストの Cookie を送らない。リクエストの Cookie の植え付けで、被害者の手続きの Cookie が削除の対象になることは確認していない。組み込むアプリケーションがリクエストごとの Cookie を取り違えることは確認していない。"],
 });
 
 export const scopes = [
   promptNone, promptLogin, promptLoginHint, promptConsent, promptSelectAccount, promptCreate, promptAbsent, promptCombination,
   maxAge, maxAgeTabs, idTokenHint, maxAgeHint, concurrentRequests, foreignBrowser, foreignBrowserHint, exchangeBinding, exchangeReplay, invalidRequest,
-  redirectUriMatch, redirectUriExchange, clientAuthentication, pkceSettings, idToken, requestParameters, authorizationResponses, authorizationScreens, requestExpiry, tokenResponses,
+  redirectUriMatch, redirectUriExchange, clientAuthentication, pkceSettings, idToken, requestParameters, authorizationResponses, authorizationScreens, requestExpiry, requestCookies, tokenResponses,
   accessTokenUse, scopeConsent, stolenCode, codeInjection, tabsSharingCookie, tabsWithoutCookie, tabsControl,
   plantedCookie, cookieWithoutPlanting,
 ] as const;

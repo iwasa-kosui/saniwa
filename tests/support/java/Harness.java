@@ -470,12 +470,15 @@ public final class Harness {
       String requestLifetime = "設定 requestLifetime が条件に反しています";
       for (long seconds : new long[] {1, 86400}) startsWith("認可リクエストの有効期間 " + seconds, "起動した", withRequestLifetime(valid, Duration.of(seconds)));
       for (long seconds : new long[] {0, 86401}) startsWith("認可リクエストの有効期間 " + seconds, requestLifetime, withRequestLifetime(valid, Duration.of(seconds)));
+      String requestCookieLimit = "設定 requestCookieLimit が条件に反しています";
+      for (long limit : new long[] {2, 49}) startsWith("リクエストの Cookie の本数の上限 " + limit, "起動した", withRequestCookieLimit(valid, limit));
+      for (long limit : new long[] {-1, 0, 1, 50}) startsWith("リクエストの Cookie の本数の上限 " + limit, requestCookieLimit, withRequestCookieLimit(valid, limit));
       String clients = "設定 registeredClients が条件に反しています";
       startsWith("適合するクライアント", "起動した", withClient(valid, "https://other.example/callback"));
       startsWith("フラグメントを持つ redirect_uri", clients, withClient(valid, "https://other.example/callback#x"));
       startsWith("http の redirect_uri", clients, withClient(valid, "http://other.example/callback"));
       for (String issuer : new String[] {"http://op.example", "https://op.example?a=1", "https://op.example#a"})
-        startsWith("発行者 " + issuer, "設定 issuer が条件に反しています", new Config(valid.codeLifetime(), valid.accessTokenLifetime(), valid.requestLifetime(), ServerUri.of(issuer), valid.idTokenLifetime(), valid.registeredClients(), valid.endpoints()));
+        startsWith("発行者 " + issuer, "設定 issuer が条件に反しています", new Config(valid.codeLifetime(), valid.accessTokenLifetime(), valid.requestLifetime(), valid.requestCookieLimit(), ServerUri.of(issuer), valid.idTokenLifetime(), valid.registeredClients(), valid.endpoints()));
     }
 
     private static Config withLifetime(Duration codeLifetime) {
@@ -484,21 +487,25 @@ public final class Harness {
 
     private static Config withLifetimes(Duration codeLifetime, Duration accessTokenLifetime) {
       Config checked = Config.forModelChecking();
-      return new Config(codeLifetime, accessTokenLifetime, checked.requestLifetime(), checked.issuer(), checked.idTokenLifetime(), checked.registeredClients(), checked.endpoints());
+      return new Config(codeLifetime, accessTokenLifetime, checked.requestLifetime(), checked.requestCookieLimit(), checked.issuer(), checked.idTokenLifetime(), checked.registeredClients(), checked.endpoints());
     }
 
     private static Config withIdTokenLifetime(Config config, Duration idTokenLifetime) {
-      return new Config(config.codeLifetime(), config.accessTokenLifetime(), config.requestLifetime(), config.issuer(), idTokenLifetime, config.registeredClients(), config.endpoints());
+      return new Config(config.codeLifetime(), config.accessTokenLifetime(), config.requestLifetime(), config.requestCookieLimit(), config.issuer(), idTokenLifetime, config.registeredClients(), config.endpoints());
     }
 
     private static Config withRequestLifetime(Config config, Duration requestLifetime) {
-      return new Config(config.codeLifetime(), config.accessTokenLifetime(), requestLifetime, config.issuer(), config.idTokenLifetime(), config.registeredClients(), config.endpoints());
+      return new Config(config.codeLifetime(), config.accessTokenLifetime(), requestLifetime, config.requestCookieLimit(), config.issuer(), config.idTokenLifetime(), config.registeredClients(), config.endpoints());
+    }
+
+    private static Config withRequestCookieLimit(Config config, long requestCookieLimit) {
+      return new Config(config.codeLifetime(), config.accessTokenLifetime(), config.requestLifetime(), requestCookieLimit, config.issuer(), config.idTokenLifetime(), config.registeredClients(), config.endpoints());
     }
 
     private static Config withClient(Config config, String uri) {
       ClientRegistration registered = config.registeredClients().get(ClientId.of("c1"));
       return new Config(
-        config.codeLifetime(), config.accessTokenLifetime(), config.requestLifetime(), config.issuer(), config.idTokenLifetime(),
+        config.codeLifetime(), config.accessTokenLifetime(), config.requestLifetime(), config.requestCookieLimit(), config.issuer(), config.idTokenLifetime(),
         config.registeredClients().put(ClientId.of("added"), registered.withRedirectUris(ValueSet.of(RedirectUri.of(uri)))), config.endpoints());
     }
 

@@ -428,6 +428,80 @@ describe("認可リクエストの期限", () => {
   });
 });
 
+describe("認可リクエストごとの Cookie の本数の上限", () => {
+  const prefix = "__Host-saniwa-req-";
+  const namesIn = (browser: Browser) => [...browser.cookies.keys()].filter((name) => name.startsWith(prefix));
+  const removedBy = (response: Response) =>
+    response.headers.getSetCookie().filter((cookie) => cookie.endsWith("; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=0")).map((cookie) => cookie.slice(0, cookie.indexOf("=")));
+  const abandoned = async (count: number) => {
+    const provider = createProvider(["alice"]);
+    const browser = createBrowser(provider);
+    const pages = [];
+    for (let i = 0; i < count; i += 1) {
+      const response = await browser.open(createAuthorization().parameters);
+      expect(removedBy(response)).toEqual([]);
+      pages.push(await pageOf(response));
+      provider.advance(1);
+    }
+    return { provider, browser, pages, names: namesIn(browser) };
+  };
+
+  it("放置した手続きが上限を超えると、最も古い Cookie だけを削除し、新しい手続きを完了できる", async () => {
+    const { provider, browser, pages, names } = await abandoned(10);
+    expect(names).toHaveLength(10);
+    const authorization = createAuthorization();
+    const opened = await browser.open(authorization.parameters);
+    expect(removedBy(opened)).toEqual(names.slice(0, 1));
+    expect(namesIn(browser)).toHaveLength(10);
+    expect(namesIn(browser).slice(0, 9)).toEqual(names.slice(1));
+
+    const consent = await pageOf(await browser.submit(await pageOf(opened), "login", { username: "alice", password }));
+    const code = codeOf(await browser.submit(consent, "consent"));
+    expect((await exchange(provider, { client_id: "public", code, code_verifier: authorization.verifier })).status).toBe(200);
+
+    const [oldest, second] = pages;
+    if (oldest === undefined || second === undefined) throw new Error("放置した手続きがありません");
+    expect((await pageOf(await browser.submit(oldest, "login", { username: "alice", password }))).title).toBe("エラー");
+    const continuation = await pageOf(await browser.submit(second, "login", { username: "alice", password }));
+    expect((await browser.submit(continuation, "complete")).status).toBe(303);
+  });
+
+  it("Cookie を発行しない開始は、上限ちょうどの Cookie を残し、記録の無い Cookie を削除する", async () => {
+    const { browser, names } = await abandoned(10);
+    const redirected = await browser.open(createAuthorization("public", { prompt: "none" }).parameters);
+    expect([redirected.status, removedBy(redirected)]).toEqual([303, []]);
+    const unknown = `${prefix}${Buffer.from("unknown").toString("base64url")}`;
+    browser.cookies.set(unknown, "A".repeat(43));
+    const again = await browser.open(createAuthorization("public", { prompt: "none" }).parameters);
+    expect([again.status, removedBy(again)]).toEqual([303, [unknown]]);
+    expect(namesIn(browser)).toEqual(names);
+  });
+
+  it("名前から識別子を作れない Cookie、記録の無い Cookie、値を読み取れない Cookie を削除し、ほかの Cookie を残す", async () => {
+    const { browser, names } = await abandoned(9);
+    const [first = ""] = names;
+    browser.cookies.set(first, "unreadable");
+    const nameOf = (text: string) => `${prefix}${Buffer.from(text).toString("base64url")}`;
+    const unidentified = [prefix, `${prefix}%%%`, `${nameOf("rest")}~`, `${prefix}_w`];
+    const unknown = Array.from({ length: 30 }, (_, i) => nameOf(`planted-${i}`));
+    for (const name of [...unidentified, ...unknown]) browser.cookies.set(name, "A".repeat(43));
+    browser.cookies.set("other", "1");
+    const opened = await browser.open(createAuthorization().parameters);
+    expect(opened.status).toBe(200);
+    expect(removedBy(opened).sort()).toEqual([first, ...unidentified, ...unknown].sort());
+    expect(namesIn(browser).slice(0, 8)).toEqual(names.slice(1));
+    expect(browser.cookies.get("other")).toBe("1");
+  });
+
+  it("同じ名前の Cookie が2つあれば、値を読み取れない Cookie として削除する", async () => {
+    const { provider, browser, names: [name = ""] } = await abandoned(1);
+    const value = browser.cookies.get(name) ?? "";
+    const path = `/authorize?${new URLSearchParams(createAuthorization().parameters).toString()}`;
+    const response = await provider.handler(new Request(new URL(path, issuer), { headers: { cookie: `${name}=${value}; ${name}=${value}` } }));
+    expect(removedBy(response)).toEqual([name]);
+  });
+});
+
 describe("別サイトからの POST の認可リクエスト", () => {
   const clientSite = "https://client.test";
   const encoded = (parameters: Readonly<Record<string, string>>) => new URLSearchParams(parameters).toString();

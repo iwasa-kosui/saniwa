@@ -135,6 +135,16 @@ describe("認可リクエストの有効期間の設定", () => {
   });
 });
 
+describe("リクエストの Cookie の本数の上限の設定", () => {
+  const started = (limit: number): string =>
+    harness.run(requestLines([{ fn: "requestCookieLimitAllowed", args: [2] }]), 0, false, { SANIWA_REQUEST_COOKIE_LIMIT: String(limit) });
+
+  it("2以上49以下だけを受け付けて起動する", () => {
+    for (const ok of [2, 49]) expect(responseKeys(started(ok)), String(ok)).toEqual([key(true)]);
+    for (const bad of [-1, 0, 1, 50]) expect(started(bad), String(bad)).toContain("設定 requestCookieLimit が条件に反しています");
+  });
+});
+
 describe("参照の評価器との差分テスト", () => {
   it("すべての依頼に1つずつ答える", () => {
     expect(actual).toHaveLength(cases.length);
