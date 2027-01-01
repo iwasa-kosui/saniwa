@@ -162,6 +162,37 @@ func TestIncompleteInputsPanic(t *testing.T) {
 	})
 }
 
+// 読み込んでいないトークンを、無いものとして扱うと、有効なトークンを失効させられなくなる
+func TestCodeWithUnloadedTokenIsNotDiscardable(t *testing.T) {
+	p := provider()
+	tokenId := func(id string) session.TokenId { return value.Must(session.ParseTokenId(id)) }
+	expiring := func(at int64) session.Token { return session.Token{ExpiresAt: value.IntOf(at)} }
+	code := session.Code{State: session.CodeStateUsed{Value: tokenId("t1")}}
+	other := value.EntryOf(tokenId("t9"), expiring(50))
+	discardable := func(present []value.Entry[session.TokenId, session.Token], absent ...session.TokenId) (discardable bool, missing *value.NotLoaded) {
+		missing = value.Attempt(func() {
+			discardable = p.CodeDiscardable(code, value.PartialMap("tokens", present, absent), value.IntOf(120))
+		})
+		return discardable, missing
+	}
+	type entries = []value.Entry[session.TokenId, session.Token]
+	for _, present := range []entries{nil, {other}} {
+		got, missing := discardable(present)
+		if got || missing == nil || missing.Table != "tokens" || missing.Key != tokenId("t1") || missing.Whole {
+			t.Errorf("読み込んでいないトークンを参照したことが分かりません: %v %+v", got, missing)
+		}
+	}
+	if got, missing := discardable(entries{other, value.EntryOf(tokenId("t1"), expiring(160))}); got || missing != nil {
+		t.Errorf("有効なトークンが残るコードを、消してよいと判定しました: %v %+v", got, missing)
+	}
+	if got, missing := discardable(entries{value.EntryOf(tokenId("t1"), expiring(120))}); !got || missing != nil {
+		t.Errorf("トークンの期限を過ぎたコードを、消してよいと判定しません: %v %+v", got, missing)
+	}
+	if got, missing := discardable(entries{other}, tokenId("t1")); !got || missing != nil {
+		t.Errorf("トークンの無いコードを、消してよいと判定しません: %v %+v", got, missing)
+	}
+}
+
 func TestIntegers(t *testing.T) {
 	limit := value.IntOf(1<<53 - 1)
 	mustPanic(t, "安全な整数ではありません", func() { limit.Add(value.IntOf(1)) })

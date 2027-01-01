@@ -108,6 +108,29 @@ describe("操作の応答", () => {
   });
 });
 
+describe("読み込めないトークンの記録", () => {
+  const record = (fields: Readonly<Record<string, Value>>): Value => ({ kind: "record", fields });
+  const tag = (name: string, payload?: Value): Value => (payload === undefined ? { kind: "variant", tag: name } : { kind: "variant", tag: name, payload });
+  const openid: Value = { kind: "set", items: ["openid"] };
+  const none = tag("None");
+  const code = (state: Value): Value =>
+    record({ account: "a1", client: "c1", redirectUri: "https://client.example/callback", codeChallenge: none, nonce: none, scopes: openid, authTime: 0, expiresAt: 100, state });
+  const idToken = record({ issuer: "https://op.example", subject: "a1", audience: "c1", expiresAt: 200, issuedAt: 0, authTime: 0, nonce: none });
+  const token = (expiresAt: number): Value => record({ code: "k1", account: "a1", client: "c1", scopes: openid, expiresAt, idToken, state: tag("Active") });
+  const tokens: Value = { kind: "map", entries: [["t1", token(160)]] };
+  const judged = (state: Value, lazy: boolean, variables: Readonly<Record<string, string>> = {}): unknown =>
+    JSON.parse(harness.run(requestLines([{ fn: "codeDiscardable", args: [code(state), tokens, 120] }]), 0, lazy, variables));
+
+  it("読み込みに成功すれば、有効なトークンが残るコードを残す", () => {
+    expect([judged(tag("Used", "t1"), false), judged(tag("Used", "t1"), true)]).toEqual([{ ok: false }, { ok: false }]);
+  });
+
+  it("読み込みに失敗すると、規則は消してよいと答えるため、失敗を覚えた呼び出し側が判定を捨てる", () => {
+    expect(judged(tag("Used", "t1"), true, { SANIWA_UNREADABLE: "true" })).toEqual({ error: "読み込みに失敗しました", discarded: true });
+    expect(judged(tag("Issued"), true, { SANIWA_UNREADABLE: "true" })).toEqual({ ok: true });
+  });
+});
+
 describe("86400秒を超える max_age", () => {
   it("認証からの経過時間が max_age を超えたときだけ、認証を求める", () => {
     const answered = responseKeys(harness.run(requestLines(maxAgeBoundary)));

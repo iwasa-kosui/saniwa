@@ -1,8 +1,8 @@
-import { arm, because, bool, boolT, byDecision, constraint, fn2, fn3, intT, matchOption, matchSum, optionOf } from "../../src/dsl/core.ts";
+import { arm, bool, boolT, byDecision, constraint, fn2, fn3, ifElse, intT, mapOf, matchSum } from "../../src/dsl/core.ts";
 import type { FnSpec, P, T } from "../../src/dsl/core.ts";
 import * as dec from "./decisions.ts";
 import { notExpired, requestFresh } from "./rules.ts";
-import { AuthRequest, Code, Token } from "./types.ts";
+import { AuthRequest, Code, Token, TokenId } from "./types.ts";
 import { tokenFresh } from "./user-info.ts";
 
 const param = <A>(name: string, t: T<A>): P<A> => [name, t];
@@ -46,13 +46,13 @@ export const tokenDiscardable = fn2(
 export const codeDiscardable = fn3(
   spec(
     "codeDiscardable",
-    `認可コードの記録を消してよいか判定する。token には、使用済みのコードに記録したアクセストークンの識別子に対応する、トークンの記録を渡す。コードが未使用の場合と、対応するトークンの記録が無い場合は、None を渡す。トークンの記録を読み込んでいないだけの場合に、None を渡してはならない。${hostDuties}`,
+    `認可コードの記録を消してよいか判定する。tokens には、アクセストークンの記録の Map を渡す。規則は、使用済みのコードに記録した識別子で、発行したトークンの記録を tokens から探す。記録が無ければ、規則はコードの記録を消してよいと判定する。このため、アプリケーションは、すべてのトークンの記録を持つ Map か、規則が参照した記録を保存先から読み込む Map を渡す。一部のトークンの記録だけを、すべての記録を持つ Map として渡してはならない。規則が参照した記録を読み込めなかった場合、アプリケーションは、判定の結果を使わず、コードの記録を消さない。${hostDuties}`,
   ),
   param("code", Code),
-  param("token", optionOf(Token)),
+  param("tokens", mapOf(TokenId, Token)),
   param("now", intT),
   boolT,
-  (code, token, now) =>
+  (code, tokens, now) =>
     matchSum(code.get("state"), {
       Issued: () =>
         constraint(
@@ -63,26 +63,26 @@ export const codeDiscardable = fn3(
           },
           notExpired.call(code, now).not(),
         ),
-      Used: () =>
-        matchOption(token, {
-          Some: arm("issued", (issued) =>
-            constraint(
-              {
-                id: "session/discard/used-code-with-expired-token",
-                title: "使用済みの認可コードの記録は、コードの期限によらず、発行したアクセストークンが期限を過ぎた後だけ消してよい",
-                basis: [byDecision(dec.usedCodeKept)],
-              },
-              tokenDiscardable.call(issued, now),
-            )),
-          None: because(
+      Used: arm("tokenId", (tokenId) =>
+        ifElse(
+          constraint(
             {
               id: "session/discard/used-code-without-token",
               title: "使用済みの認可コードの記録は、発行したアクセストークンの記録が無ければ消してよい",
               basis: [byDecision(dec.usedCodeKept)],
             },
-            () => bool(true),
+            tokens.has(tokenId),
           ),
-        }),
+          constraint(
+            {
+              id: "session/discard/used-code-with-expired-token",
+              title: "使用済みの認可コードの記録は、コードの期限によらず、発行したアクセストークンが期限を過ぎた後だけ消してよい",
+              basis: [byDecision(dec.usedCodeKept)],
+            },
+            tokenDiscardable.call(tokens.at(tokenId), now),
+          ),
+          bool(true),
+        )),
     }),
 );
 
