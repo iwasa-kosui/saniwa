@@ -1,3 +1,8 @@
+import { setUpEmbedding } from "./embedding.js";
+import { setUpFunctionFigure } from "./function-figure.js";
+import { setUpPipeline } from "./pipeline.js";
+import { setUpSequence } from "./sequence.js";
+
 const controlledBy = (button) => document.getElementById(button.getAttribute("aria-controls"));
 
 const setUpTabs = (root) => {
@@ -31,33 +36,6 @@ const setUpTabs = (root) => {
     tab.focus();
   });
   select(tabs[0]);
-};
-
-const setUpDemo = (root) => {
-  const controls = root.querySelector(".demo-controls");
-  const steps = [...controls.querySelectorAll("[data-step]")];
-  const moves = [...controls.querySelectorAll("[data-move]")];
-  let current = 0;
-  const show = (index) => {
-    current = index;
-    steps.forEach((step, i) => {
-      if (i === index) step.setAttribute("aria-current", "step");
-      else step.removeAttribute("aria-current");
-      controlledBy(step).hidden = i !== index;
-    });
-    for (const move of moves) {
-      // disabled にするとフォーカスが失われる
-      const target = index + Number(move.dataset.move);
-      move.setAttribute("aria-disabled", String(target < 0 || target >= steps.length));
-    }
-  };
-  for (const heading of root.querySelectorAll(".stage h3")) heading.hidden = true;
-  steps.forEach((step, i) => step.addEventListener("click", () => show(i)));
-  for (const move of moves) {
-    move.addEventListener("click", () => show(Math.min(Math.max(current + Number(move.dataset.move), 0), steps.length - 1)));
-  }
-  controls.hidden = false;
-  show(0);
 };
 
 const setUpContents = () => {
@@ -101,4 +79,9 @@ const setUpContents = () => {
 
 setUpContents();
 for (const root of document.querySelectorAll("[data-tabs]")) setUpTabs(root);
-for (const root of document.querySelectorAll("[data-demo]")) setUpDemo(root);
+setUpPipeline(document.querySelector(".pipeline"), document.querySelector(".pipeline-detail"));
+setUpSequence(document.querySelector(".sequence"));
+setUpFunctionFigure(document.querySelector(".function"));
+setUpEmbedding(document.querySelector(".embedding"), document.querySelector('[data-source="examples/typescript-op/execution/client.ts"]'));
+// 遷移表を読み込めない場合も、ほかの図と静的な説明は使えるようにする
+import("./simulator.js").then(({ setUpSimulator }) => setUpSimulator(document.querySelector("[data-simulator]")));
