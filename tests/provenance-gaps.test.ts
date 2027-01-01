@@ -35,6 +35,7 @@ import {
   letIn,
   matchResult,
   notApplied,
+  numberedAnchors,
   ok,
   optionOf,
   reach,
@@ -47,10 +48,11 @@ import {
   unaddressed,
   unitT,
 } from "../src/dsl/core.ts";
-import type { ConstraintSpec, FnSpec, IntD, X } from "../src/dsl/core.ts";
+import type { ConstraintSpec, FnSpec, IntD, RequirementHandle, X } from "../src/dsl/core.ts";
 import { collectConstraints } from "../src/ir/constraints.ts";
 import type { ActionStep, Module } from "../src/ir/ir.ts";
 import { Requirement } from "../src/ir/provenance.ts";
+import type { Keyword, Subject } from "../src/ir/provenance.ts";
 import { buildTrace, renderTraceMarkdown } from "../src/trace/trace.ts";
 import { testConstraint, testProvenance, testRequirement } from "./fixtures/provenance.ts";
 
@@ -95,22 +97,28 @@ const doc = defineDocument({
   title: "試験用の文書",
   version: "試験",
   url: "https://example.test/doc",
+  sections: numberedAnchors,
   keywordNotice: { section: "1", url: "https://example.test/doc#notation", quote: "試験用の宣言", quoteVerified: true },
 });
 
-const requirementOf = (id: string, overrides: Partial<Parameters<typeof defineRequirement>[0]> = {}) =>
+type RequirementOverrides = {
+  readonly level?: Keyword;
+  readonly subject?: Subject;
+  readonly quote?: string;
+  readonly leadIn?: RequirementHandle;
+};
+const requirementOf = (id: string, { level = "MUST", subject = "RP", quote = "試験用の引用", leadIn }: RequirementOverrides = {}) =>
   defineRequirement({
     id: `test-doc/${id}`,
     title: "試験用の要求",
-    document: doc,
-    section: "2",
-    url: "https://example.test/doc#requirement",
-    keyword: "MUST",
-    quote: "試験用の引用",
-    quoteVerified: true,
-    subject: "RP",
-    condition: "なし",
-    ...overrides,
+    source: doc.section("2"),
+    statement: {
+      level,
+      quote,
+      verified: true,
+      ...(leadIn === undefined ? {} : { leadIn }),
+    },
+    applicability: { subject, condition: "なし" },
   });
 
 const specFor = (name: string, requirement: ReturnType<typeof requirementOf>): ConstraintSpec => ({
@@ -120,7 +128,7 @@ const specFor = (name: string, requirement: ReturnType<typeof requirementOf>): C
 });
 
 describe("trace は、静的検査と同じ関数で制約の適用の有無を計算する", () => {
-  const opMust = requirementOf("op/must", { keyword: "MUST NOT", subject: "OP" });
+  const opMust = requirementOf("op/must", { level: "MUST NOT", subject: "OP" });
   const shared = specFor("shared", opMust);
   const withShared = (extra: Partial<ModuleSpec>): Module =>
     probe([], {
@@ -167,7 +175,7 @@ describe("trace は、静的検査と同じ関数で制約の適用の有無を�
 });
 
 describe("参照済みとみなす制約は、適用する制約と不変条件だけにする", () => {
-  const other = requirementOf("other/must", { keyword: "MUST", subject: "RP" });
+  const other = requirementOf("other/must", { level: "MUST", subject: "RP" });
   const otherSpec = specFor("other", other);
   const withOther = (extra: Partial<ModuleSpec>): Module =>
     probe([], { requirements: [testRequirement, other], ...extra });
@@ -213,10 +221,10 @@ describe("参照済みとみなす制約は、適用する制約と不変条件�
 });
 
 describe("箇条書きの前の文は、検査の対象になる項目が1つ以上あるときだけ、個別の検査を免れる", () => {
-  const lead = requirementOf("list/lead", { keyword: "MUST", subject: "OP", quote: "The server MUST:" });
-  const itemOp = requirementOf("list/item-op", { keyword: "語なし", subject: "OP", leadIn: lead });
-  const itemRp = requirementOf("list/item-rp", { keyword: "語なし", subject: "RP", leadIn: lead });
-  const itemUser = requirementOf("list/item-user", { keyword: "語なし", subject: "利用者", leadIn: lead });
+  const lead = requirementOf("list/lead", { level: "MUST", subject: "OP", quote: "The server MUST:" });
+  const itemOp = requirementOf("list/item-op", { level: "語なし", subject: "OP", leadIn: lead });
+  const itemRp = requirementOf("list/item-rp", { level: "語なし", subject: "RP", leadIn: lead });
+  const itemUser = requirementOf("list/item-user", { level: "語なし", subject: "利用者", leadIn: lead });
   const withList = (items: readonly (typeof lead)[], extra: Partial<ModuleSpec> = {}): Module =>
     probe([], { requirements: [testRequirement, lead, ...items], ...extra });
   const needs = (m: Module, r: typeof lead): boolean => Requirement.needsAddressing(m.requirements, r.def);
@@ -254,20 +262,20 @@ describe("箇条書きの前の文は、検査の対象になる項目が1つ以
   });
 
   it("前の文の主体が OP でなくても、OP が主体の項目を検査する", () => {
-    const rpLead = requirementOf("list/rp-lead", { keyword: "MUST", subject: "RP" });
-    const opItem = requirementOf("list/rp-item", { keyword: "語なし", subject: "OP", leadIn: rpLead });
+    const rpLead = requirementOf("list/rp-lead", { level: "MUST", subject: "RP" });
+    const opItem = requirementOf("list/rp-item", { level: "語なし", subject: "OP", leadIn: rpLead });
     const m = probe([], { requirements: [testRequirement, rpLead, opItem] });
     expect(needs(m, rpLead)).toBe(false);
     expect(needs(m, opItem)).toBe(true);
   });
 
   it("項目の連鎖でも、検査の対象になる項目が末端にあれば、途中の項目と前の文は個別に検査しない", () => {
-    const mid = requirementOf("list/mid", { keyword: "語なし", subject: "RP", leadIn: lead });
-    const leaf = requirementOf("list/leaf", { keyword: "語なし", subject: "OP", leadIn: mid });
+    const mid = requirementOf("list/mid", { level: "語なし", subject: "RP", leadIn: lead });
+    const leaf = requirementOf("list/leaf", { level: "語なし", subject: "OP", leadIn: mid });
     const m = withList([mid, leaf]);
     expect(needs(m, lead)).toBe(false);
     expect(needs(m, leaf)).toBe(true);
-    const rpLeaf = requirementOf("list/leaf-rp", { keyword: "語なし", subject: "RP", leadIn: mid });
+    const rpLeaf = requirementOf("list/leaf-rp", { level: "語なし", subject: "RP", leadIn: mid });
     expect(needs(withList([mid, rpLeaf]), lead)).toBe(true);
   });
 
@@ -282,13 +290,13 @@ describe("箇条書きの前の文は、検査の対象になる項目が1つ以
   });
 
   it("項目がすべて検査の対象外で、前の文も対象外なら、前の文を参照されていない要求として拒否する", () => {
-    const rpLead = requirementOf("list/rp-lead-only", { keyword: "MUST", subject: "RP" });
-    const rpItem = requirementOf("list/rp-lead-item", { keyword: "語なし", subject: "RP", leadIn: rpLead });
+    const rpLead = requirementOf("list/rp-lead-only", { level: "MUST", subject: "RP" });
+    const rpItem = requirementOf("list/rp-lead-item", { level: "語なし", subject: "RP", leadIn: rpLead });
     const rp = probe([], { requirements: [testRequirement, rpLead, rpItem], notApplied: [notApplied(rpItem, "RP が主体のため")] });
     expect(kindsOf(rp)).toContain("unreferencedRequirement");
     expect(check(rp).ok).toBe(false);
-    const shouldLead = requirementOf("list/should-lead", { keyword: "SHOULD", subject: "OP" });
-    const shouldItem = requirementOf("list/should-item", { keyword: "語なし", subject: "OP", leadIn: shouldLead });
+    const shouldLead = requirementOf("list/should-lead", { level: "SHOULD", subject: "OP" });
+    const shouldItem = requirementOf("list/should-item", { level: "語なし", subject: "OP", leadIn: shouldLead });
     const should = probe([], {
       requirements: [testRequirement, shouldLead, shouldItem],
       notApplied: [notApplied(shouldItem, "SHOULD のため")],
@@ -307,7 +315,7 @@ describe("箇条書きの前の文は、検査の対象になる項目が1つ以
   });
 
   it("モデルの前の文は、規格の箇条書きのすべての項目を登録している", () => {
-    const itemsOf = (id: string): number => sessionModule.requirements.filter((r) => r.leadIn === id).length;
+    const itemsOf = (id: string): number => sessionModule.requirements.filter((r) => r.statement.leadIn === id).length;
     expect(itemsOf("rfc6749/token-request/lead-in")).toBe(5);
     expect(itemsOf("oidc-core/token-request/validate")).toBe(6);
   });

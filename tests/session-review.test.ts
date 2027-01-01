@@ -50,8 +50,8 @@ describe("セッションのモデル: エラーコードの根拠", () => {
 
 describe("セッションのモデル: 認可コードの有効期限", () => {
   it("失効させる MUST と最長10分の推奨を要求として登録している", () => {
-    expect(requirement("rfc6749/code/expire-shortly")).toMatchObject({ keyword: "MUST", section: "4.1.2" });
-    expect(requirement("rfc6749/code/max-lifetime")).toMatchObject({ keyword: "RECOMMENDED", section: "4.1.2" });
+    expect(requirement("rfc6749/code/expire-shortly")).toMatchObject({ statement: { level: "MUST" }, source: { section: "4.1.2" } });
+    expect(requirement("rfc6749/code/max-lifetime")).toMatchObject({ statement: { level: "RECOMMENDED" }, source: { section: "4.1.2" } });
   });
 
   it("有効期間の定数、期限の判定、交換の不変条件は規格の要求を根拠にし、設計判断は検査用の2秒の選択だけに残す", () => {
@@ -76,15 +76,15 @@ describe("セッションのモデル: 箇条書きの項目と元の文", () =>
   it("交換時の client_id と redirect_uri の項目は、項目自体の語を持たず、リスト冒頭の MUST から強さを導く", () => {
     for (const id of ["rfc6749/token-request/client-id-match", "rfc6749/token-request/redirect-uri-match"]) {
       const r = requirement(id);
-      expect(r?.keyword, id).toBe("語なし");
-      expect(r?.leadIn, id).toBe("rfc6749/token-request/lead-in");
+      expect(r?.statement.level, id).toBe("語なし");
+      expect(r?.statement.leadIn, id).toBe("rfc6749/token-request/lead-in");
       expect(r === undefined ? undefined : Requirement.effectiveObligation(sessionModule.requirements, r), id).toBe("必須");
     }
-    expect(requirement("rfc6749/token-request/lead-in")).toMatchObject({ keyword: "MUST", quote: "The authorization server MUST:" });
+    expect(requirement("rfc6749/token-request/lead-in")).toMatchObject({ statement: { level: "MUST", quote: "The authorization server MUST:" } });
   });
 
   it("元の文だけを根拠にした制約を残さず、項目の要求に結ぶ", () => {
-    const leads = new Set<string>(sessionModule.requirements.flatMap((r): readonly string[] => (r.leadIn === undefined ? [] : [r.leadIn])));
+    const leads = new Set<string>(sessionModule.requirements.flatMap((r): readonly string[] => (r.statement.leadIn === undefined ? [] : [r.statement.leadIn])));
     expect(leads.size).toBeGreaterThan(0);
     for (const u of uses) {
       for (const id of requirementIdsIn(u.meta.basis)) expect(leads.has(id), `${u.meta.id} ${id}`).toBe(false);
@@ -124,7 +124,7 @@ describe("セッションのモデル: 判断の根拠と適用しない要求",
   });
 
   it("主体が明示されていない必須の要求は、原文の主体のまま、制約と不変条件か理由つきの未対応の一覧で扱う", () => {
-    const unstated = sessionModule.requirements.filter((r) => r.subject === "明示なし" && Requirement.needsAddressing(sessionModule.requirements, r));
+    const unstated = sessionModule.requirements.filter((r) => r.applicability.subject === "明示なし" && Requirement.needsAddressing(sessionModule.requirements, r));
     expect(unstated.map((r) => r.id).sort()).toEqual(
       expect.arrayContaining([
         "oidc-core/redirect-uri/exact-match",
@@ -200,7 +200,7 @@ describe("セッションのモデル: 再提示の失効と文書の記述", ()
   });
 
   it("認可エンドポイントの https の要求の引用は、原文の文だけで、次の項目名を含まない", () => {
-    expect(requirement("oidc-discovery/metadata/authorization-endpoint-https")?.quote).toBe(
+    expect(requirement("oidc-discovery/metadata/authorization-endpoint-https")?.statement.quote).toBe(
       "This URL MUST use the https scheme and MAY contain port, path, and query parameter components.",
     );
   });

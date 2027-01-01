@@ -1,4 +1,4 @@
-import { applies, defineDocument, defineRequirement } from "../../src/dsl/core.ts";
+import { applies, defineDocument, defineRequirement, numberedAnchors } from "../../src/dsl/core.ts";
 import type { ConstraintSpec } from "../../src/dsl/core.ts";
 import { ConstraintId } from "../../src/ir/name.ts";
 import type { ConstraintMeta } from "../../src/ir/provenance.ts";
@@ -8,20 +8,20 @@ export const testDocument = defineDocument({
   title: "試験用の文書",
   version: "試験",
   url: "https://example.test/doc",
+  sections: numberedAnchors,
   keywordNotice: { section: "1", url: "https://example.test/doc#notation", quote: "試験用の宣言", quoteVerified: true },
 });
 
 export const testRequirement = defineRequirement({
   id: "test-doc/sample/requirement",
   title: "試験用の要求",
-  document: testDocument,
-  section: "2",
-  url: "https://example.test/doc#requirement",
-  keyword: "MUST",
-  quote: "試験用の引用",
-  quoteVerified: true,
-  subject: "RP",
-  condition: "なし",
+  source: testDocument.section("2"),
+  statement: {
+    level: "MUST",
+    quote: "試験用の引用",
+    verified: true,
+  },
+  applicability: { subject: "RP", condition: "なし" },
 });
 
 export const testProvenance = {

@@ -162,21 +162,21 @@ export const buildTrace = (m: Module, mutants: readonly MutantRef[]): Trace => {
     requirements: byId(m.requirements.map((r) => {
       const covered = requirementCoverage(uses, r.id);
       const invariantIds = covered.invariants.map((u) => u.meta.id);
-      const lead = m.requirements.find((x) => x.id === r.leadIn);
+      const lead = m.requirements.find((x) => x.id === r.statement.leadIn);
       return {
         id: r.id,
         title: r.title,
-        document: r.document,
-        section: r.section,
-        url: r.url,
-        keyword: r.keyword,
+        document: r.source.document,
+        section: r.source.section,
+        url: r.source.url,
+        keyword: r.statement.level,
         obligation: Requirement.effectiveObligation(m.requirements, r),
-        quote: r.quote,
-        quoteVerified: r.quoteVerified,
-        subject: r.subject,
-        condition: r.condition,
-        leadIn: lead === undefined ? null : { id: lead.id as string, keyword: lead.keyword, quote: lead.quote },
-        items: sorted(m.requirements.filter((x) => x.leadIn === r.id).map((x) => x.id)),
+        quote: r.statement.quote,
+        quoteVerified: r.statement.verified,
+        subject: r.applicability.subject,
+        condition: r.applicability.condition,
+        leadIn: lead === undefined ? null : { id: lead.id as string, keyword: lead.statement.level, quote: lead.statement.quote },
+        items: sorted(m.requirements.filter((x) => x.statement.leadIn === r.id).map((x) => x.id)),
         checkedByItems: Requirement.checkedByItems(m.requirements, r),
         notApplied: m.notApplied.find((n) => n.requirement === r.id)?.reason ?? null,
         constraints: sorted(covered.constraints.map((u) => u.meta.id)),

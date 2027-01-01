@@ -30,6 +30,7 @@ import {
   matchResult,
   matchSum,
   notApplied,
+  numberedAnchors,
   none,
   ok,
   optionOf,
@@ -44,9 +45,10 @@ import {
   unitT,
   arm,
 } from "../src/dsl/core.ts";
-import type { ConstraintSpec, FnSpec } from "../src/dsl/core.ts";
+import type { ConstraintSpec, FnSpec, RequirementHandle } from "../src/dsl/core.ts";
 import type { Module } from "../src/ir/ir.ts";
 import { RequirementId } from "../src/ir/name.ts";
+import type { Keyword, Subject } from "../src/ir/provenance.ts";
 import { buildTrace, renderTraceMarkdown } from "../src/trace/trace.ts";
 import { testConstraint, testProvenance, testRequirement } from "./fixtures/provenance.ts";
 
@@ -88,31 +90,37 @@ const docSpec = {
   title: "試験用の文書",
   version: "試験",
   url: "https://example.test/doc",
+  sections: numberedAnchors,
   keywordNotice: { section: "1", url: "https://example.test/doc#notation", quote: "試験用の宣言", quoteVerified: true },
 } as const;
 const doc = defineDocument(docSpec);
-const reqSpec = {
-  id: "test-doc/sample/requirement",
-  title: "試験用の要求",
-  document: doc,
-  section: "2",
-  url: "https://example.test/doc#requirement",
-  keyword: "MUST",
-  quote: "試験用の引用",
-  quoteVerified: true,
-  subject: "RP",
-  condition: "なし",
-} as const;
 const idOf = (text: string): RequirementId => {
   const parsed = RequirementId.parse(text);
   if (!parsed.ok) throw new Error(`識別子が不正です: ${text}`);
   return parsed.value;
 };
-const requirementOf = (id: string, overrides: Partial<Parameters<typeof defineRequirement>[0]> = {}) =>
-  defineRequirement({ ...reqSpec, id: `test-doc/${id}`, ...overrides });
+type RequirementOverrides = {
+  readonly level?: Keyword;
+  readonly subject?: Subject;
+  readonly quote?: string;
+  readonly leadIn?: RequirementHandle;
+};
+const requirementOf = (id: string, { level = "MUST", subject = "RP", quote = "試験用の引用", leadIn }: RequirementOverrides = {}) =>
+  defineRequirement({
+    id: `test-doc/${id}`,
+    title: "試験用の要求",
+    source: doc.section("2"),
+    statement: {
+      level,
+      quote,
+      verified: true,
+      ...(leadIn === undefined ? {} : { leadIn }),
+    },
+    applicability: { subject, condition: "なし" },
+  });
 
 describe("制約を見つけた場所", () => {
-  const opMust = requirementOf("op/must", { keyword: "MUST NOT", subject: "OP" });
+  const opMust = requirementOf("op/must", { level: "MUST NOT", subject: "OP" });
   const opSpec = (id: string): ConstraintSpec => ({ id: `test/${id}`, title: id, basis: [{ kind: "requirement", id: opMust.def.id, treatment: { kind: "asRequired" } }] });
   const withOp = (extra: Partial<ModuleSpec>): Module =>
     probe([], { requirements: [testRequirement, opMust], notApplied: [notApplied(testRequirement, "RP が主体のため")], ...extra });
@@ -189,8 +197,8 @@ describe("制約を見つけた場所", () => {
 });
 
 describe("主体が明示されていない必須の要求", () => {
-  const unstated = requirementOf("unstated/must", { keyword: "MUST", subject: "明示なし" });
-  const description = requirementOf("unstated/description", { keyword: "語なし", subject: "明示なし" });
+  const unstated = requirementOf("unstated/must", { level: "MUST", subject: "明示なし" });
+  const description = requirementOf("unstated/description", { level: "語なし", subject: "明示なし" });
 
   it("対応が無ければ拒否し、理由つきで未対応の一覧に載せれば通す", () => {
     expect(kindsOf(probe([], { requirements: [testRequirement, unstated] }))).toContain("unaddressedRequirement");
@@ -198,14 +206,14 @@ describe("主体が明示されていない必須の要求", () => {
   });
 
   it("原文の主体は書き換えず、語なしの要求は未対応の検査の対象にしない", () => {
-    expect(unstated.def.subject).toBe("明示なし");
+    expect(unstated.def.applicability.subject).toBe("明示なし");
     expect(kindsOf(probe([], { requirements: [testRequirement, description], notApplied: [notApplied(description, "叙述である")] }))).toEqual([]);
   });
 });
 
 describe("箇条書きの項目に掛かる強さ", () => {
-  const lead = requirementOf("list/lead", { keyword: "MUST", subject: "OP", quote: "The server MUST:" });
-  const item = requirementOf("list/item", { keyword: "語なし", subject: "OP", quote: "check the thing", leadIn: lead });
+  const lead = requirementOf("list/lead", { level: "MUST", subject: "OP", quote: "The server MUST:" });
+  const item = requirementOf("list/item", { level: "語なし", subject: "OP", quote: "check the thing", leadIn: lead });
   const withList = (extra: Partial<ModuleSpec> = {}): Module =>
     probe([], { requirements: [testRequirement, lead, item], ...extra });
 
@@ -222,21 +230,21 @@ describe("箇条書きの項目に掛かる強さ", () => {
   });
 
   it("存在しない参照を拒否する", () => {
-    const dangling = defineRequirement({ ...reqSpec, id: "test-doc/list/dangling", keyword: "語なし", leadIn: lead });
-    const broken = { def: { ...dangling.def, leadIn: idOf("test-doc/list/missing") } };
+    const dangling = requirementOf("list/dangling", { level: "語なし", leadIn: lead });
+    const broken = { def: { ...dangling.def, statement: { ...dangling.def.statement, leadIn: idOf("test-doc/list/missing") } } };
     expect(kindsOf(probe([], { requirements: [testRequirement, broken], notApplied: [notApplied(broken, "理由")] }))).toContain("undefinedReference");
   });
 
   it("参照の循環を拒否する", () => {
-    const a = { def: { ...item.def, id: idOf("test-doc/cycle/a"), leadIn: idOf("test-doc/cycle/b") } };
-    const b = { def: { ...item.def, id: idOf("test-doc/cycle/b"), leadIn: idOf("test-doc/cycle/a") } };
+    const a = { def: { ...item.def, id: idOf("test-doc/cycle/a"), statement: { ...item.def.statement, leadIn: idOf("test-doc/cycle/b") } } };
+    const b = { def: { ...item.def, id: idOf("test-doc/cycle/b"), statement: { ...item.def.statement, leadIn: idOf("test-doc/cycle/a") } } };
     const m = probe([], { requirements: [testRequirement, a, b], notApplied: [notApplied(a, "理由"), notApplied(b, "理由")] });
     const r = check(m);
     expect(r.ok ? [] : r.error.map((e) => e.message)).toContain("強さが掛かる元の要求の参照が循環しています");
   });
 
   it("項目自体が強さの語を持つなら拒否する", () => {
-    const own = requirementOf("list/own", { keyword: "SHOULD", subject: "OP", leadIn: lead });
+    const own = requirementOf("list/own", { level: "SHOULD", subject: "OP", leadIn: lead });
     expect(kindsOf(probe([], { requirements: [testRequirement, lead, own], unaddressed: [] }))).toContain("invalidSource");
   });
 
@@ -252,7 +260,7 @@ describe("箇条書きの項目に掛かる強さ", () => {
 });
 
 describe("参照されない要求", () => {
-  const lonely = requirementOf("lonely/must", { keyword: "MUST", subject: "RP" });
+  const lonely = requirementOf("lonely/must", { level: "MUST", subject: "RP" });
 
   it("制約からも未対応の一覧からも参照されない要求を拒否する", () => {
     expect(kindsOf(probe([], { requirements: [testRequirement, lonely] }))).toContain("unreferencedRequirement");
@@ -271,7 +279,7 @@ describe("参照されない要求", () => {
   });
 
   it("OP が主体で必須の要求は、適用しない要求の一覧に載せられない", () => {
-    const opMust = requirementOf("lonely/op", { keyword: "MUST", subject: "OP" });
+    const opMust = requirementOf("lonely/op", { level: "MUST", subject: "OP" });
     expect(kindsOf(probe([], { requirements: [testRequirement, opMust], notApplied: [notApplied(opMust, "理由")] }))).toContain("invalidSource");
   });
 

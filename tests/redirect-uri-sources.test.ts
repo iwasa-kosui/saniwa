@@ -55,30 +55,32 @@ describe("強さの語の解釈の宣言", () => {
   });
 
   it("宣言の無い文書の要求は、強さの語を持たない", () => {
-    for (const r of sessionModule.requirements.filter((x) => x.document === "rfc3986")) expect(r.keyword, r.id).toBe("語なし");
+    for (const r of sessionModule.requirements.filter((x) => x.source.document === "rfc3986")) expect(r.statement.level, r.id).toBe("語なし");
   });
 });
 
 describe("redirect_uri の要求", () => {
   it("RFC 6749 の 3.1.2 の絶対 URI の要求を、引用つきで持つ", () => {
     expect(requirement("rfc6749/redirect-endpoint/absolute-uri")).toMatchObject({
-      section: "3.1.2",
-      keyword: "MUST",
-      quote: "The redirection endpoint URI MUST be an absolute URI as defined by [RFC3986] Section 4.3.",
-      quoteVerified: true,
-      subject: "明示なし",
+      source: { section: "3.1.2" },
+      statement: {
+        level: "MUST",
+        quote: "The redirection endpoint URI MUST be an absolute URI as defined by [RFC3986] Section 4.3.",
+        verified: true,
+      },
+      applicability: { subject: "明示なし" },
     });
   });
 
   it("RFC 3986 と RFC 9110 の要求を、データの強さと主体で持つ", () => {
-    expect(requirement("rfc3986/scheme/lowercase-canonical")).toMatchObject({ section: "3.1", keyword: "語なし", quoteVerified: true });
-    expect(requirement("rfc3986/host/case-insensitive")).toMatchObject({ section: "3.2.2", keyword: "語なし" });
-    expect(requirement("rfc3986/host/lowercase-producers")).toMatchObject({ section: "3.2.2", keyword: "語なし" });
-    expect(requirement("rfc3986/comparison/simple-string-identical")).toMatchObject({ section: "6.2.1", keyword: "語なし" });
-    expect(requirement("rfc3986/comparison/simple-string-codepoint")).toMatchObject({ section: "6.2.1", keyword: "語なし" });
-    expect(requirement("rfc3986/userinfo/user-password-deprecated")).toMatchObject({ section: "3.2.1", keyword: "語なし" });
-    expect(requirement("rfc9110/userinfo/sender-must-not-generate")).toMatchObject({ section: "4.2.4", keyword: "MUST NOT", subject: "その他" });
-    expect(requirement("rfc9110/userinfo/recipient-treat-as-error")).toMatchObject({ section: "4.2.4", keyword: "SHOULD", subject: "その他" });
+    expect(requirement("rfc3986/scheme/lowercase-canonical")).toMatchObject({ source: { section: "3.1" }, statement: { level: "語なし", verified: true } });
+    expect(requirement("rfc3986/host/case-insensitive")).toMatchObject({ source: { section: "3.2.2" }, statement: { level: "語なし" } });
+    expect(requirement("rfc3986/host/lowercase-producers")).toMatchObject({ source: { section: "3.2.2" }, statement: { level: "語なし" } });
+    expect(requirement("rfc3986/comparison/simple-string-identical")).toMatchObject({ source: { section: "6.2.1" }, statement: { level: "語なし" } });
+    expect(requirement("rfc3986/comparison/simple-string-codepoint")).toMatchObject({ source: { section: "6.2.1" }, statement: { level: "語なし" } });
+    expect(requirement("rfc3986/userinfo/user-password-deprecated")).toMatchObject({ source: { section: "3.2.1" }, statement: { level: "語なし" } });
+    expect(requirement("rfc9110/userinfo/sender-must-not-generate")).toMatchObject({ source: { section: "4.2.4" }, statement: { level: "MUST NOT" }, applicability: { subject: "その他" } });
+    expect(requirement("rfc9110/userinfo/recipient-treat-as-error")).toMatchObject({ source: { section: "4.2.4" }, statement: { level: "SHOULD" }, applicability: { subject: "その他" } });
   });
 
   it("絶対 URI に限る規則の根拠は、設計判断ではなく RFC 6749 の要求である", () => {
