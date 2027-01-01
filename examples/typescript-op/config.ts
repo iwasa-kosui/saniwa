@@ -3,8 +3,8 @@ import type { Brand, Result } from "../../generated/typescript/runtime.ts";
 import { create, Duration, Endpoints, ServerUri } from "../../generated/typescript/session.ts";
 import type { ClientId, ClientRegistration } from "../../generated/typescript/session.ts";
 import { standardExterns } from "../../generated/typescript/standard.ts";
-import { ThrottleRule } from "./domain/login-throttle.ts";
-import type { InvalidThrottle, ThrottlePolicy } from "./domain/login-throttle.ts";
+import { ThrottlePolicy, ThrottleRule } from "./domain/login-throttle.ts";
+import type { InvalidThrottle } from "./domain/login-throttle.ts";
 
 export type Rules = ReturnType<typeof create>;
 
@@ -26,6 +26,7 @@ export type LoginThrottleSettings = {
   readonly source: WindowSettings;
   readonly username: WindowSettings;
   readonly registration: WindowSettings;
+  readonly verificationTimeoutSeconds: number;
 };
 
 export const defaultLoginThrottle: LoginThrottleSettings = {
@@ -33,14 +34,20 @@ export const defaultLoginThrottle: LoginThrottleSettings = {
   source: { attempts: 30, windowSeconds: 900 },
   username: { attempts: 100, windowSeconds: 3600 },
   registration: { attempts: 10, windowSeconds: 3600 },
+  verificationTimeoutSeconds: 30,
 };
 
-const throttlePolicyOf = ({ usernameAndSource, source, username, registration }: LoginThrottleSettings): Result<ThrottlePolicy, InvalidThrottle> => {
+const throttlePolicyOf = (
+  { usernameAndSource, source, username, registration, verificationTimeoutSeconds }: LoginThrottleSettings,
+): Result<ThrottlePolicy, InvalidThrottle> => {
   const blockedForWindow = ({ attempts, windowSeconds }: WindowSettings) => ThrottleRule.parse(attempts, windowSeconds, windowSeconds);
   const pair = ThrottleRule.parse(usernameAndSource.attempts, usernameAndSource.windowSeconds, usernameAndSource.blockSeconds);
   const [bySource, byUsername, byRegistration] = [blockedForWindow(source), blockedForWindow(username), blockedForWindow(registration)];
   return pair.kind === "Ok" && bySource.kind === "Ok" && byUsername.kind === "Ok" && byRegistration.kind === "Ok"
-    ? ok({ usernameAndSource: pair.value, source: bySource.value, username: byUsername.value, registration: byRegistration.value })
+    ? ThrottlePolicy.parse(
+      { usernameAndSource: pair.value, source: bySource.value, username: byUsername.value, registration: byRegistration.value },
+      verificationTimeoutSeconds,
+    )
     : err("InvalidLoginThrottle");
 };
 

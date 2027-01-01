@@ -12,12 +12,14 @@ export const createThrottleOperations = (policy: ThrottlePolicy, store: Store<Lo
       const attempted = LoginThrottle.reserveLogin(state, policy, username, source, now());
       return attempted.kind === "Ok"
         ? { state: attempted.value.throttle, value: ok(attempted.value.reservation) }
-        : { state, value: err(attempted.value) };
+        : { state: attempted.value.throttle, value: err(attempted.value.refusal) };
     }),
   reserveRegistration: (source: RequestSource): Result<void, ThrottleRefusal> =>
     store.transact((state) => {
       const reserved = LoginThrottle.reserveRegistration(state, policy, source, now());
-      return reserved.kind === "Ok" ? { state: reserved.value, value: ok(undefined) } : { state, value: err(reserved.value) };
+      return reserved.kind === "Ok"
+        ? { state: reserved.value, value: ok(undefined) }
+        : { state: reserved.value.throttle, value: err(reserved.value.refusal) };
     }),
   fail: (reservation: LoginReservation): void =>
     store.transact((state) => ({ state: LoginThrottle.fail(state, policy, reservation, now()), value: undefined })),

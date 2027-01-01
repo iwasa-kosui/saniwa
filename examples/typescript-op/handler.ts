@@ -9,6 +9,7 @@ import { createClientOperations } from "./execution/client.ts";
 import type { ProviderState } from "./execution/state.ts";
 import { createThrottleOperations } from "./execution/throttle.ts";
 import { AccountDirectory } from "./host/accounts.ts";
+import type { Clock } from "./host/clock.ts";
 import type { SigningKey } from "./host/keys.ts";
 import { authenticate, hashPassword } from "./host/passwords.ts";
 import { createIssuance } from "./host/random.ts";
@@ -31,13 +32,14 @@ export type HandlerDependencies = {
   readonly store: Store<ProviderState>;
   readonly throttleStore: Store<LoginThrottle>;
   readonly signingKey: SigningKey;
+  readonly clock: Clock;
   readonly random: Random;
   readonly reportError: (error: unknown) => void;
 };
 
 const requestIdPattern = /^[A-Za-z0-9_-]{22}$/u;
 
-export const createHandler = ({ config, store, throttleStore, signingKey, random, reportError }: HandlerDependencies): Handler => {
+export const createHandler = ({ config, store, throttleStore, signingKey, clock, random, reportError }: HandlerDependencies): Handler => {
   const { rules, issuer, baseUrl, endpoints, clientNames } = config;
   const issue = createIssuance(random);
   const unmatched = issue.unmatchedPassword();
@@ -53,7 +55,7 @@ export const createHandler = ({ config, store, throttleStore, signingKey, random
   const pages = createPages(views);
   const browserOperations = createBrowserOperations(rules, store, issue);
   const clientOperations = createClientOperations(rules, store, issue);
-  const throttle = createThrottleOperations(config.loginThrottle, throttleStore, () => store.read(({ session }) => session.clock));
+  const throttle = createThrottleOperations(config.loginThrottle, throttleStore, clock);
 
   const authorize = createAuthorize({
     rules,

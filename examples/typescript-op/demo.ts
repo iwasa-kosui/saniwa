@@ -63,8 +63,8 @@ export const createOpenIdProvider = async (
   const initial = ProviderState.initial(OpSettings.of({ pkce: PkceRequirement.AllClients }), directory, int(clock()));
   const store = openStore(initial, (state) => ProviderState.at(state, clock()));
   const throttleStore = openThrottleStore(LoginThrottle.empty(), (state) => state);
-  const handler = createHandler({ config: config.value, store, throttleStore, signingKey, random, reportError });
-  return ok({ handler, sweep: createSweep(config.value, store, throttleStore) });
+  const handler = createHandler({ config: config.value, store, throttleStore, signingKey, clock, random, reportError });
+  return ok({ handler, sweep: createSweep(config.value, store, throttleStore, clock) });
 };
 
 export type DemoClientDependencies = {

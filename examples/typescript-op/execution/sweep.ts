@@ -2,6 +2,7 @@ import { add, seconds } from "../../../generated/typescript/runtime.ts";
 import type { ValueMap } from "../../../generated/typescript/runtime.ts";
 import type { ProviderConfig } from "../config.ts";
 import { LoginThrottle } from "../domain/login-throttle.ts";
+import type { Clock } from "../host/clock.ts";
 import type { Store } from "../store/memory.ts";
 import { ProviderState } from "./state.ts";
 
@@ -19,9 +20,13 @@ const oldestDiscardable = <K, V>(records: ValueMap<K, V>, limit: number, isDisca
 };
 
 export const createSweep = (
-  { rules, requestLifetime }: ProviderConfig, store: Store<ProviderState>, throttleStore: Store<LoginThrottle>, limit: number = examinedAtOnce,
+  { rules, requestLifetime, loginThrottle }: ProviderConfig,
+  store: Store<ProviderState>,
+  throttleStore: Store<LoginThrottle>,
+  clock: Clock,
+  limit: number = examinedAtOnce,
 ) => (): void => {
-  const sweptAt = store.transact((state) => {
+  store.transact((state) => {
     const { session, emptiedLogins } = state;
     const now = session.clock;
     const discarded = {
@@ -30,7 +35,8 @@ export const createSweep = (
       tokens: oldestDiscardable(session.tokens, limit, (token) => rules.tokenDiscardable(token, now)),
       emptiedLogins: oldestDiscardable(emptiedLogins, limit, (emptiedAt) => now >= add(emptiedAt, seconds(requestLifetime))),
     };
-    return { state: ProviderState.discard(state, discarded), value: now };
+    return { state: ProviderState.discard(state, discarded), value: undefined };
   });
-  throttleStore.transact((state) => ({ state: LoginThrottle.discardLapsed(state, sweptAt), value: undefined }));
+  const sweptAt = clock();
+  throttleStore.transact((state) => ({ state: LoginThrottle.discardLapsed(state, loginThrottle, sweptAt), value: undefined }));
 };

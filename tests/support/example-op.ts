@@ -67,8 +67,9 @@ export const createProvider = (usernames: readonly string[] = [], pkce: PkceRequ
   );
   const providerConfig = loginThrottle === undefined ? config : configWith(loginThrottle);
   const throttleStore = createMemoryStore(LoginThrottle.empty(), (state) => state);
+  const clock = () => int(now);
   const handle = createHandler({
-    config: providerConfig, store, throttleStore, signingKey, random: systemRandom, reportError: (error) => errors.push(error),
+    config: providerConfig, store, throttleStore, signingKey, clock, random: systemRandom, reportError: (error) => errors.push(error),
   });
   return {
     handler: (request: Request, source: RequestSource = loopback) => handle(request, source),
@@ -77,7 +78,7 @@ export const createProvider = (usernames: readonly string[] = [], pkce: PkceRequ
     store,
     state: () => store.read((state) => state),
     advance: (seconds: number) => { now += seconds; },
-    sweep: (limit?: number) => createSweep(providerConfig, store, throttleStore, limit)(),
+    sweep: (limit?: number) => createSweep(providerConfig, store, throttleStore, clock, limit)(),
   };
 };
 
@@ -129,7 +130,7 @@ export const formBody = (fields: Readonly<Record<string, string>>): RequestInit 
   body: new URLSearchParams(fields).toString(),
 });
 
-export const createBrowser = (provider: Provider, given: ReadonlyMap<string, string> = new Map(), source: RequestSource = loopback) => {
+export const createBrowser = (provider: Pick<Provider, "handler">, given: ReadonlyMap<string, string> = new Map(), source: RequestSource = loopback) => {
   const cookies = new Map(given);
   const send = async (path: string, init: RequestInit = {}, initiator: string = issuer): Promise<Response> => {
     const headers = new Headers(init.headers);
