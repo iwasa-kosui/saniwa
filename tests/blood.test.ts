@@ -23,6 +23,7 @@ import { buildHarness, conversionsOf, runBlood } from "./support/blood.ts";
 import { listCases, listFns, listTypes } from "./support/lists.ts";
 import type { Harness, Mode, Settings } from "./support/blood.ts";
 import { clientDocumentScenario, clientIdentifierVectors } from "./support/client-document-scenario.ts";
+import { formatModule, formatProbes } from "./support/format-types.ts";
 import { maxAgeBoundary } from "./support/max-age-boundary.ts";
 import { oauthScopeCases } from "./support/oauth-scope-cases.ts";
 import { responseScenarioOf } from "./support/response-scenario.ts";
@@ -753,6 +754,27 @@ describe.each(modes)("文字集合 text と multilineText (--%s)", (mode) => {
     expect(probes.length).toBeGreaterThan(0);
     const found = accepted(probes);
     expect(probes.map((p, i) => [p.name, p.type, found[i]])).toEqual(probes.map((p) => [p.name, p.type, true]));
+  });
+});
+
+describe.each(modes)("名前つきの書式 (--%s)", (mode) => {
+  const formats: Module = { ...formatModule, name: ident("session") };
+  let harness: Harness;
+  beforeAll(() => {
+    const r = emittedAlone({ module: formats, configurable: [] });
+    if (!r.ok) throw new Error(JSON.stringify(r.error));
+    harness = harnessFor(`formats-${mode}`, r.value.files, formats, r.value.functions, mode);
+  }, buildTimeout);
+
+  it("型の parse が、表のとおりに受け付ける", () => {
+    const probes = formatProbes();
+    const found = harness.ask(probes.map((p) => ({ parse: p.type, input: p.text }))).split("\n").map((l) => {
+      const r: { readonly ok?: boolean } = JSON.parse(l);
+      if (r.ok === undefined) throw new Error(l);
+      return r.ok;
+    });
+    expect(probes.map((p, i) => [p.name, p.type, found[i]])).toEqual(probes.map((p) => [p.name, p.type, p.accepted]));
+    expect(harness.log).not.toContain("warning");
   });
 });
 

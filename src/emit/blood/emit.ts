@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import { Typer } from "../../cone/typer.ts";
 import type { TypeEnv } from "../../cone/typer.ts";
-import type { BinaryOp, Charset, ConstDef, Expr, ExternDecl, FieldInit, FnDef, MatchBranch, Module, Param, RuleDecl, Ty as TyType, TypeDecl } from "../../ir/ir.ts";
+import type { BinaryOp, Charset, ConstDef, Expr, ExternDecl, FieldInit, FnDef, Format, MatchBranch, Module, Param, RuleDecl, Ty as TyType, TypeDecl } from "../../ir/ir.ts";
 import { Ty } from "../../ir/ir.ts";
 import type { Ident, TypeName } from "../../ir/name.ts";
 import type { ConstraintMeta } from "../../ir/provenance.ts";
@@ -40,13 +40,14 @@ const takenTypes: readonly string[] = [
 ];
 
 const charsets: Readonly<Record<Charset, string>> = { ascii: "Ascii", base64url: "Base64Url", unreserved: "Unreserved", text: "Text", multilineText: "MultilineText" };
+const formatChecks: Readonly<Record<Format, string>> = { birthdate: "check_birthdate", e164: "check_e164" };
 
 const handledFields: { readonly [K in TypeDecl["kind"]]: readonly (keyof Extract<TypeDecl, { readonly kind: K }>)[] } = {
   id: ["kind", "name"],
   enum: ["kind", "name", "members", "failureReason"],
   record: ["kind", "name", "fields"],
   sum: ["kind", "name", "variants", "failures", "failureReason"],
-  string: ["kind", "name", "secret", "charset", "minLength", "maxLength", "notBlank", "constraint"],
+  string: ["kind", "name", "secret", "charset", "minLength", "maxLength", "notBlank", "format", "constraint"],
   bytes: ["kind", "name", "length", "constraint"],
   uri: ["kind", "name", "schemes", "constraint"],
   duration: ["kind", "name", "unit", "min", "max", "constraint"],
@@ -590,7 +591,8 @@ export const emitBlood = (model: Module, options: BloodOptions): Result<BloodOut
         return items(textType(d, `saniwa.check_id(${name}, text)`));
       case "string": {
         const checker = d.notBlank === true ? "check_non_blank_string" : "check_string";
-        return items(textType(d, `saniwa.${checker}(${name}, text, .${charsets[d.charset]}, ${option(d.minLength)}, ${option(d.maxLength)})`));
+        const checked = `saniwa.${checker}(${name}, text, .${charsets[d.charset]}, ${option(d.minLength)}, ${option(d.maxLength)})`;
+        return items(textType(d, d.format === undefined ? checked : `saniwa.${formatChecks[d.format]}(${name}, text, ${checked})`));
       }
       case "uri": {
         const schemes = d.schemes === undefined ? ".None" : `.Some([${d.schemes.map(quote).join(", ")}])`;

@@ -337,6 +337,66 @@ func NotBlank(text string) string {
 	return ""
 }
 
+func numberOf(text string) (int64, bool) {
+	number := int64(0)
+	for i := range len(text) {
+		if text[i] < '0' || text[i] > '9' {
+			return 0, false
+		}
+		number = number*10 + int64(text[i]-'0')
+	}
+	return number, true
+}
+
+func daysIn(year, month int64) int64 {
+	switch {
+	case month == 2 && year%4 == 0 && (year%100 != 0 || year%400 == 0):
+		return 29
+	case month == 2:
+		return 28
+	case month == 4 || month == 6 || month == 9 || month == 11:
+		return 30
+	default:
+		return 31
+	}
+}
+
+func isBirthdate(text string) bool {
+	if len(text) == 4 {
+		year, ok := numberOf(text)
+		return ok && year >= 1
+	}
+	if len(text) != 10 || text[4] != '-' || text[7] != '-' {
+		return false
+	}
+	year, yearOK := numberOf(text[:4])
+	month, monthOK := numberOf(text[5:7])
+	day, dayOK := numberOf(text[8:])
+	return yearOK && monthOK && dayOK && 1 <= month && month <= 12 && 1 <= day && day <= daysIn(year, month)
+}
+
+func isE164(text string) bool {
+	if len(text) < 3 || len(text) > 16 || text[0] != '+' || text[1] == '0' {
+		return false
+	}
+	_, ok := numberOf(text[1:])
+	return ok
+}
+
+func BirthdateFormat(text string) string {
+	if !isBirthdate(text) {
+		return "書式 birthdate に合いません"
+	}
+	return ""
+}
+
+func E164Format(text string) string {
+	if !isE164(text) {
+		return "書式 e164 に合いません"
+	}
+	return ""
+}
+
 // MinLength は、長さの下限を決める。
 func MinLength(limit int) Rule[string] {
 	return func(text string) string {

@@ -267,6 +267,26 @@ describe("抽象の宣言が無いときの Quint の生成", () => {
     }
   });
 
+  it("名前つきの書式を持つ型も、抽象が無ければ失敗し、抽象があれば検査から外れた内容に書式を示す", () => {
+    const samples = { birthdate: (i: number) => `${1990 + i}-04-01`, e164: (i: number) => `+1202555${String(100 + i).padStart(4, "0")}` };
+    for (const format of ["birthdate", "e164"] as const) {
+      const changed: Module = {
+        ...sessionModule,
+        types: sessionModule.types.map((t) => (t.kind === "string" && t.name === "UriQuery" ? { ...t, format } : t)),
+        typeAbstractions: sessionModule.typeAbstractions.map((a) =>
+          a.kind === "representatives" && a.concrete === "UriQuery"
+            ? { ...a, representatives: a.representatives.map((x, i) => ({ ...x, value: samples[format](i) })) }
+            : a),
+      };
+      const item = generated(changed).unchecked.find((u) => u.category === "型の抽象" && u.target === "UriQuery");
+      expect(item?.text, format).toContain(`書式 ${format} (`);
+      const r = without(changed, (m) => ({ ...m, typeAbstractions: m.typeAbstractions.filter((a) => a.concrete !== "UriQuery") }));
+      expect(r.ok, format).toBe(false);
+      if (!r.ok && r.error.stage === "emit") expect(r.error.errors.map((e) => e.target), format).toContain("型 UriQuery");
+      else expect.fail(format);
+    }
+  });
+
   it("代表値に無い文字列リテラルがあれば失敗する", () => {
     const r = without(sessionModule, (m) => ({
       ...m,
