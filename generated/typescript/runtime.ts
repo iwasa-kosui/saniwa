@@ -54,6 +54,34 @@ const charsets = {
 
 const blank = /^[\t-\r\x20\x85\xa0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]*$/u;
 
+const numberOf = (text: string): number | undefined => {
+  let number = 0;
+  for (const c of text) {
+    const digit = "0123456789".indexOf(c);
+    if (digit < 0) return undefined;
+    number = number * 10 + digit;
+  }
+  return number;
+};
+
+const daysIn = (year: number, month: number): number => {
+  if (month === 2) return year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0) ? 29 : 28;
+  return month === 4 || month === 6 || month === 9 || month === 11 ? 30 : 31;
+};
+
+const formats: Readonly<Record<"birthdate" | "e164", (text: string) => boolean>> = {
+  birthdate: (text) => {
+    if (text.length === 4) return (numberOf(text) ?? 0) >= 1;
+    if (text.length !== 10 || text[4] !== "-" || text[7] !== "-") return false;
+    const year = numberOf(text.slice(0, 4));
+    const month = numberOf(text.slice(5, 7));
+    const day = numberOf(text.slice(8));
+    if (year === undefined || month === undefined || day === undefined) return false;
+    return month >= 1 && month <= 12 && day >= 1 && day <= daysIn(year, month);
+  },
+  e164: (text) => text.length >= 3 && text.length <= 16 && text[0] === "+" && text[1] !== "0" && numberOf(text.slice(1)) !== undefined,
+};
+
 export const idType = <T>(type: string): Parser<T> =>
   parserOf(type, (v) => {
     if (typeof v !== "string") return "文字列ではありません";
@@ -72,12 +100,14 @@ const lengthViolation = (text: string, limits: { readonly minLength?: number; re
 
 export const stringType = <T>(
   type: string,
-  limits: { readonly charset: keyof typeof charsets; readonly minLength?: number; readonly maxLength?: number; readonly notBlank?: true },
+  limits: { readonly charset: keyof typeof charsets; readonly minLength?: number; readonly maxLength?: number; readonly notBlank?: true; readonly format?: keyof typeof formats },
 ): Parser<T> =>
   parserOf(type, (v) => {
     if (typeof v !== "string") return "文字列ではありません";
     if (!charsets[limits.charset].test(v)) return `文字集合 ${limits.charset} に含まれない文字があります`;
-    return lengthViolation(v, limits) ?? (limits.notBlank === true && blank.test(v) ? "空か、空白だけの文字列です" : undefined);
+    const violation = lengthViolation(v, limits) ?? (limits.notBlank === true && blank.test(v) ? "空か、空白だけの文字列です" : undefined);
+    if (violation !== undefined) return violation;
+    return limits.format === undefined || formats[limits.format](v) ? undefined : `書式 ${limits.format} に合いません`;
   });
 
 /** 秘密の文字列。比較の時間から内容を推測されず、ログや JSON に値を出さない。値が要るときだけ reveal を使う */

@@ -365,8 +365,8 @@ export const emitTypeScript = (model: Module, options: TypeScriptOptions): Resul
       case "id":
         return branded(d, "string", "idType");
       case "string":
-        if (d.secret === true) return [constraint, branded(d, "$.Secret", "secretType", limitsOf([["charset", d.charset], ["minLength", d.minLength], ["maxLength", d.maxLength], ["notBlank", d.notBlank]]))];
-        return [constraint, branded(d, "string", "stringType", limitsOf([["charset", d.charset], ["minLength", d.minLength], ["maxLength", d.maxLength], ["notBlank", d.notBlank]]))];
+        if (d.secret === true) return [constraint, branded(d, "$.Secret", "secretType", limitsOf([["charset", d.charset], ["minLength", d.minLength], ["maxLength", d.maxLength], ["notBlank", d.notBlank], ["format", d.format]]))];
+        return [constraint, branded(d, "string", "stringType", limitsOf([["charset", d.charset], ["minLength", d.minLength], ["maxLength", d.maxLength], ["notBlank", d.notBlank], ["format", d.format]]))];
       case "uri":
         return [constraint, branded(d, "string", "uriType", limitsOf([["schemes", d.schemes]]))];
       case "bytes":
