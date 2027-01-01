@@ -28,7 +28,8 @@ jobs:
       - id: scope
         run: |
           value=generation
-          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+          # 基点を後から main に変えても CI は再実行されないので、ほかのブランチが基点なら省かない
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] && [ "$GITHUB_BASE_REF" = main ]; then
             value="$(git diff --name-only --no-renames HEAD^1 HEAD | .github/scripts/changed-scope.sh)"
           fi
           echo "$value"
