@@ -92,6 +92,43 @@ public final class Constraint<T> {
         || c == 0x2028 || c == 0x2029 || c == 0x202f || c == 0x205f || c == 0x3000;
   }
 
+  public static Rule<String> birthdate() {
+    return new Rule<>(Constraint::isBirthdate, "書式 birthdate に合いません");
+  }
+
+  public static Rule<String> e164() {
+    return new Rule<>(Constraint::isE164, "書式 e164 に合いません");
+  }
+
+  private static long numberOf(String text) {
+    long number = 0;
+    for (int i = 0; i < text.length(); i += 1) {
+      char c = text.charAt(i);
+      if (c < '0' || c > '9') return -1;
+      number = number * 10 + (c - '0');
+    }
+    return number;
+  }
+
+  private static long daysIn(long year, long month) {
+    if (month == 2) return year % 4 == 0 && (year % 100 != 0 || year % 400 == 0) ? 29 : 28;
+    return month == 4 || month == 6 || month == 9 || month == 11 ? 30 : 31;
+  }
+
+  private static boolean isBirthdate(String text) {
+    if (text.length() == 4) return numberOf(text) >= 1;
+    if (text.length() != 10 || text.charAt(4) != '-' || text.charAt(7) != '-') return false;
+    long year = numberOf(text.substring(0, 4));
+    long month = numberOf(text.substring(5, 7));
+    long day = numberOf(text.substring(8));
+    return year >= 0 && month >= 1 && month <= 12 && day >= 1 && day <= daysIn(year, month);
+  }
+
+  private static boolean isE164(String text) {
+    return text.length() >= 3 && text.length() <= 16 && text.charAt(0) == '+' && text.charAt(1) != '0'
+        && numberOf(text.substring(1)) >= 0;
+  }
+
   public static Rule<String> absoluteUri() {
     return new Rule<>(text -> ABSOLUTE_URI.matcher(text).matches(), "スキームを持つ URI ではありません");
   }

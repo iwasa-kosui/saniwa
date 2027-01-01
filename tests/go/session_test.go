@@ -20,7 +20,7 @@ import (
 func account(id string) session.AccountId { return value.Must(session.ParseAccountId(id)) }
 func client(id string) session.ClientId   { return value.Must(session.ParseClientId(id)) }
 func consent(id string) session.Consent {
-	return session.Consent{Account: account(id), Client: client("c1"), Source: session.RegistrationSourcePreregistered, Scope: value.Must(session.ParseScopeToken("openid"))}
+	return session.Consent{Account: account(id), Client: client("c1"), Source: session.RegistrationSourcePreregistered, Scope: session.ScopeOpenid}
 }
 
 func mustPanic(t *testing.T, reason string, run func()) {

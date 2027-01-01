@@ -105,7 +105,7 @@ import {
   RequestSecret,
   ResponseTypeParam,
   ScopeParam,
-  ScopeToken,
+  Scope,
   SignInResponse,
   StartParams,
   StartResponse,
@@ -274,7 +274,7 @@ const a1 = AccountId.lit("a1");
 const a2 = AccountId.lit("a2");
 const emptySession = mapLit(AccountId, intT, []);
 const consentOf = (account: typeof a1, client: string, source: "Preregistered" | "Document" = "Preregistered") =>
-  Consent.make({ account, client: ClientId.lit(client), source: RegistrationSource.of(source), scope: ScopeToken.lit("openid") });
+  Consent.make({ account, client: ClientId.lit(client), source: RegistrationSource.of(source), scope: Scope.of("Openid") });
 export const expectedSourceOf = (client: ReturnType<typeof ClientId.lit>) =>
   ifElse(registeredClients.keys().contains(client), RegistrationSource.of("Preregistered"), RegistrationSource.of("Document"));
 

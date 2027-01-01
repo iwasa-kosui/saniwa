@@ -227,10 +227,10 @@ const authenticate = (label: string, clientId: string, credentials: Value, expec
 const complete = (label: string, clientId: string, source: "Preregistered" | "Document", redirectUri: string, discovered: Value): ClientDocumentStep =>
   step(label, "authorizationResponse", [record({
     request: some(record({
-      binding: "h1", client: clientId, source: tag(source), redirectUri, scopes: set("openid"), prompts: set(), maxAge: none, idTokenHint: none, codeChallenge: none, nonce: none, clientState: none, expiresAt: 4,
+      binding: "h1", client: clientId, source: tag(source), redirectUri, scopes: set(tag("Openid")), prompts: set(), maxAge: none, idTokenHint: none, codeChallenge: none, nonce: none, clientState: none, expiresAt: 4,
       state: tag("Pending", record({ selected: none, done: set(), authenticated: none })),
     })),
-    presented: some("h1"), context: record({ accounts: set("a1"), session: { kind: "map", entries: [["a1", 0]] }, consents: set(record({ account: "a1", client: clientId, source: tag(source), scope: "openid" })) }),
+    presented: some("h1"), context: record({ accounts: set("a1"), session: { kind: "map", entries: [["a1", 0]] }, consents: set(record({ account: "a1", client: clientId, source: tag(source), scope: tag("Openid") })) }),
     now: 0, issued: none, refusal: none,
   })], tag("Complete", record({ discovered })));
 
@@ -265,7 +265,7 @@ const discoveredClientScenario: readonly ClientDocumentStep[] = [
   authenticate("文書を使わない client_id の認証は失敗する", "cx", tag("NoCredentials"), false),
   step("文書で登録したクライアントのログインの画面に、ホスト名を含める", "authorizationResponse", [record({
     request: some(record({
-      binding: "h1", client, source: tag("Document"), redirectUri: callback, scopes: set("openid"), prompts: set(), maxAge: none, idTokenHint: none, codeChallenge: none, nonce: none, clientState: none, expiresAt: 4,
+      binding: "h1", client, source: tag("Document"), redirectUri: callback, scopes: set(tag("Openid")), prompts: set(), maxAge: none, idTokenHint: none, codeChallenge: none, nonce: none, clientState: none, expiresAt: 4,
       state: tag("Pending", record({ selected: none, done: set(), authenticated: none })),
     })),
     presented: some("h1"), context: record({ accounts: set("a1"), session: { kind: "map", entries: [] }, consents: set() }), now: 0, issued: none, refusal: none,
@@ -276,11 +276,11 @@ const discoveredClientScenario: readonly ClientDocumentStep[] = [
 ];
 
 const exchangedCode = (clientId: string, codeChallenge: Value, source: "Preregistered" | "Document"): Value =>
-  record({ account: "a1", client: clientId, source: tag(source), redirectUri: callback, codeChallenge, nonce: none, scopes: set("openid"), authTime: 0, expiresAt: 2, state: tag("Issued") });
+  record({ account: "a1", client: clientId, source: tag(source), redirectUri: callback, codeChallenge, nonce: none, scopes: set(tag("Openid")), authTime: 0, expiresAt: 2, state: tag("Issued") });
 const exchange = (label: string, code: Value, clientId: string, verifier: Value, error: string, credentials: Value = tag("NoCredentials")): ClientDocumentStep =>
   step(label, "exchangeCode", [code, record({ client: clientId, credentials, redirectUri: callback, verifier }), 0, "t1", "k1"], tag("Err", tag(error)));
 const usedCode = (clientId: string, source: "Preregistered" | "Document"): Value =>
-  record({ account: "a1", client: clientId, source: tag(source), redirectUri: callback, codeChallenge: challenge, nonce: none, scopes: set("openid"), authTime: 0, expiresAt: 2, state: tag("Used", "t1") });
+  record({ account: "a1", client: clientId, source: tag(source), redirectUri: callback, codeChallenge: challenge, nonce: none, scopes: set(tag("Openid")), authTime: 0, expiresAt: 2, state: tag("Used", "t1") });
 const challenge = some("E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM");
 const matchingVerifier = some("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk");
 

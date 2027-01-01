@@ -5,7 +5,7 @@ import java.util.Objects;
 import saniwa.runtime.Option;
 import saniwa.runtime.ValueSet;
 
-public record ConsentScreen(Option<AccountId> account, ValueSet<ScopeToken> scopes) {
+public record ConsentScreen(Option<AccountId> account, ValueSet<Scope> scopes) {
   public ConsentScreen {
     Objects.requireNonNull(account, "account");
     Objects.requireNonNull(scopes, "scopes");
@@ -15,7 +15,7 @@ public record ConsentScreen(Option<AccountId> account, ValueSet<ScopeToken> scop
     return new ConsentScreen(account, scopes);
   }
 
-  public ConsentScreen withScopes(ValueSet<ScopeToken> scopes) {
+  public ConsentScreen withScopes(ValueSet<Scope> scopes) {
     return new ConsentScreen(account, scopes);
   }
 }

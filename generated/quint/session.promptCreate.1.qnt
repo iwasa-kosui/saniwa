@@ -14,6 +14,7 @@ module session {
   type PromptParam = str
   type Duration = int
   type Prompt = | Prompt_None | Prompt_Login | Prompt_Consent | Prompt_SelectAccount | Prompt_Create
+  type Scope = | Scope_Openid | Scope_Profile | Scope_Email | Scope_Address | Scope_Phone
   type Operation = | Operation_Create | Operation_SelectAccount | Operation_Login | Operation_Consent
   type RedirectError = | RedirectError_InvalidRequest | RedirectError_LoginRequired | RedirectError_AccountSelectionRequired | RedirectError_ConsentRequired | RedirectError_AccessDenied | RedirectError_UnsupportedResponseType | RedirectError_InvalidScope | RedirectError_RequestNotSupported | RedirectError_RequestUriNotSupported
   type NoRedirectReason = | NoRedirectReason_UnknownClient | NoRedirectReason_MismatchedRedirectUri | NoRedirectReason_ClientDocumentUnavailable | NoRedirectReason_ClientDocumentRejected | NoRedirectReason_UntrustedDestination
@@ -24,8 +25,8 @@ module session {
   type PendingState = { selected: Option_AccountId, done: Set[Operation], authenticated: Option_Authentication }
   type RequestState = | RequestState_Pending(PendingState) | RequestState_Issued(CodeId) | RequestState_Failed(Failure)
   type RegistrationSource = | RegistrationSource_Preregistered | RegistrationSource_Document
-  type Consent = { account: AccountId, client: ClientId, source: RegistrationSource, scope: ScopeToken }
-  type AuthRequest = { binding: RequestBindingId, client: ClientId, source: RegistrationSource, redirectUri: RedirectUri, scopes: Set[ScopeToken], prompts: Set[Prompt], maxAge: Option_Duration, idTokenHint: Option_AccountId, expiresAt: int, state: RequestState }
+  type Consent = { account: AccountId, client: ClientId, source: RegistrationSource, scope: Scope }
+  type AuthRequest = { binding: RequestBindingId, client: ClientId, source: RegistrationSource, redirectUri: RedirectUri, scopes: Set[Scope], prompts: Set[Prompt], maxAge: Option_Duration, idTokenHint: Option_AccountId, expiresAt: int, state: RequestState }
   type StartParams = { browser: BrowserId, client: ClientId, redirectUri: RedirectUri, prompt: PromptParam, maxAge: Option_Duration, idTokenHint: Option_AccountId, codeChallenge: Option_CodeChallenge, challengeMethod: ChallengeMethodParam, responseType: ResponseTypeParam, scope: ScopeParam, requestObject: RequestObjectUse, malformed: bool, document: Option_DocumentResponse }
   type Code = { present: bool }
   type Context = { accounts: Set[AccountId], session: (AccountId -> int), consents: Set[Consent] }
@@ -53,7 +54,6 @@ module session {
   type ClientRegistration = { applicationType: Option_ApplicationType, redirectUris: Set[RedirectUri], authentication: ClientAuthentication }
   type ServerUri = str
   type ScopeParam = str
-  type ScopeToken = str
   type ResponseTypeParam = str
   type ChallengeMethodParam = str
   type RequestObjectUse = | RequestObjectUse_Absent | RequestObjectUse_Request | RequestObjectUse_RequestUri
@@ -109,7 +109,7 @@ module session {
   pure val initialPending: PendingState = { selected: Option_AccountId_None, done: Set(), authenticated: Option_Authentication_None }
   pure val supportedResponseTypes: Set[ResponseTypeParam] = Set("response_type_code")
   pure val supportedChallengeMethods: Set[ChallengeMethodParam] = Set("method_s256")
-  pure val supportedScopes: Set[ScopeToken] = Set("scope_token_openid", "scope_token_profile", "scope_token_email", "scope_token_address", "scope_token_phone")
+  pure val supportedScopes: Set[Scope] = Set(Scope_Openid, Scope_Profile, Scope_Email, Scope_Address, Scope_Phone)
   pure val clientIdMetadataDocuments: ClientIdMetadataDocuments = ClientIdMetadataDocuments_Enabled
   pure val sharedSecretMethods: Set[DocumentAuthMethod] = Set("client_secret_basic", "client_secret_post", "client_secret_jwt")
   pure val documentGrantTypes: Set[DocumentGrantType] = Set("authorization_code")
@@ -573,14 +573,14 @@ module session {
   // 制約 session/scope/understood: 認可リクエストの scope のうち、理解する値だけを使い、ほかは無視する
   //   出典: oidc-core/scope/unknown-ignored OpenID Connect Core 1.0 3.1.2.1 (SHOULD)
   //   出典: saniwa/scope/standard 設計判断
-  pure def requestedScopes(scope: ScopeParam): Set[ScopeToken] = if ((scope == "scope_openid")) Set("scope_token_openid") else if ((scope == "scope_openid_profile")) Set("scope_token_openid", "scope_token_profile") else if ((scope == "scope_openid_email")) Set("scope_token_openid", "scope_token_email") else if ((scope == "scope_openid_contact")) Set("scope_token_openid", "scope_token_address", "scope_token_phone") else if ((scope == "scope_empty")) Set() else if ((scope == "scope_profile")) Set("scope_token_profile") else if ((scope == "scope_similar")) Set() else Set()
+  pure def requestedScopes(scope: ScopeParam): Set[Scope] = if ((scope == "scope_openid")) Set(Scope_Openid) else if ((scope == "scope_openid_profile")) Set(Scope_Openid, Scope_Profile) else if ((scope == "scope_openid_email")) Set(Scope_Openid, Scope_Email) else if ((scope == "scope_openid_contact")) Set(Scope_Openid, Scope_Address, Scope_Phone) else if ((scope == "scope_empty")) Set() else if ((scope == "scope_profile")) Set(Scope_Profile) else if ((scope == "scope_similar")) Set() else Set()
   
   // 求められた scope に openid があるか判定する
   // 制約 session/scope/openid: 認可リクエストの scope は openid を含む
   //   出典: oidc-core/scope/openid OpenID Connect Core 1.0 3.1.2.1 (MUST)
   //   出典: oidc-core/token-request/oidc-request OpenID Connect Core 1.0 3.1.3.2 (語なし)
   //   出典: saniwa/scope/openid-required 設計判断
-  pure def includesOpenid(scopes: Set[ScopeToken]): bool = scopes.contains("scope_token_openid")
+  pure def includesOpenid(scopes: Set[Scope]): bool = scopes.contains(Scope_Openid)
   
   // code_challenge があるとき、変換の方法が S256 か判定する。方法が無ければ plain を意味するため、対応しない
   // 制約 session/pkce/method-supported: code_challenge があれば、code_challenge_method は S256 でなければならない。省略は plain を意味するため受け付けない
@@ -802,13 +802,13 @@ module session {
   //   出典: rfc6749/client-impersonation/repeated-requests RFC 6749 10.2 (SHOULD NOT)
   //   出典: saniwa/consent/required-without-record 設計判断
   //   出典: saniwa/client-document/registration-source 設計判断
-  pure def consentMissing(consents: Set[Consent], target: Option_AccountId, client: ClientId, source: RegistrationSource, scopes: Set[ScopeToken]): bool = match target {
+  pure def consentMissing(consents: Set[Consent], target: Option_AccountId, client: ClientId, source: RegistrationSource, scopes: Set[Scope]): bool = match target {
     | Option_AccountId_Some(account) => not(scopes.forall(scope => consents.contains({ account: account, client: client, source: source, scope: scope })))
     | Option_AccountId_None => true
   }
   
   // 同意が必要か判定する
-  pure def needsConsent(prompts: Set[Prompt], done: Set[Operation], consents: Set[Consent], target: Option_AccountId, client: ClientId, source: RegistrationSource, scopes: Set[ScopeToken]): bool = (consentPrompted(prompts, done) or consentMissing(consents, target, client, source, scopes))
+  pure def needsConsent(prompts: Set[Prompt], done: Set[Operation], consents: Set[Consent], target: Option_AccountId, client: ClientId, source: RegistrationSource, scopes: Set[Scope]): bool = (consentPrompted(prompts, done) or consentMissing(consents, target, client, source, scopes))
   
   // 次に必要な操作を、状態から導出する。順序は create、select_account、login、consent
   // 制約 session/operation-order/create: create を最初に判定する
@@ -1084,7 +1084,7 @@ module session {
     all {
       accounts' = if ((scenario >= 2)) Set("a1", "a2") else Set("a1"),
       sessions' = browserIds.filter(candidate => (((candidate == "b1") and (scenario >= 1)) or ((candidate == "b2") and (scenario >= 5)))).mapBy(browser => if ((browser == "b2")) Map(("a2", 0)) else if ((scenario == 2)) Map(("a1", 0), ("a2", 0)) else Map(("a1", 0))),
-      consents' = if ((scenario == 1)) Set({ account: "a1", client: "c1", source: RegistrationSource_Preregistered, scope: "scope_token_openid" }) else if ((scenario == 2)) Set({ account: "a1", client: "c1", source: RegistrationSource_Preregistered, scope: "scope_token_openid" }, { account: "a2", client: "c1", source: RegistrationSource_Preregistered, scope: "scope_token_openid" }) else if ((scenario == 4)) Set({ account: "a1", client: "c1", source: RegistrationSource_Preregistered, scope: "scope_token_openid" }, { account: "a1", client: "c2", source: RegistrationSource_Preregistered, scope: "scope_token_openid" }, { account: "a1", client: "c3", source: RegistrationSource_Preregistered, scope: "scope_token_openid" }, { account: "a1", client: "c4", source: RegistrationSource_Preregistered, scope: "scope_token_openid" }) else if ((scenario == 5)) Set({ account: "a1", client: "c1", source: RegistrationSource_Preregistered, scope: "scope_token_openid" }, { account: "a2", client: "c1", source: RegistrationSource_Preregistered, scope: "scope_token_openid" }, { account: "a1", client: "c2", source: RegistrationSource_Preregistered, scope: "scope_token_openid" }, { account: "a2", client: "c2", source: RegistrationSource_Preregistered, scope: "scope_token_openid" }, { account: "a1", client: "c4", source: RegistrationSource_Preregistered, scope: "scope_token_openid" }, { account: "a2", client: "c4", source: RegistrationSource_Preregistered, scope: "scope_token_openid" }) else if ((scenario == 6)) Set({ account: "a1", client: "c1", source: RegistrationSource_Preregistered, scope: "scope_token_openid" }, { account: "a2", client: "c1", source: RegistrationSource_Preregistered, scope: "scope_token_openid" }, { account: "a1", client: "client_document", source: RegistrationSource_Document, scope: "scope_token_openid" }, { account: "a2", client: "client_document", source: RegistrationSource_Document, scope: "scope_token_openid" }, { account: "a2", client: "attacker_document", source: RegistrationSource_Document, scope: "scope_token_openid" }, { account: "a1", client: "attacker_document", source: RegistrationSource_Preregistered, scope: "scope_token_openid" }) else Set(),
+      consents' = if ((scenario == 1)) Set({ account: "a1", client: "c1", source: RegistrationSource_Preregistered, scope: Scope_Openid }) else if ((scenario == 2)) Set({ account: "a1", client: "c1", source: RegistrationSource_Preregistered, scope: Scope_Openid }, { account: "a2", client: "c1", source: RegistrationSource_Preregistered, scope: Scope_Openid }) else if ((scenario == 4)) Set({ account: "a1", client: "c1", source: RegistrationSource_Preregistered, scope: Scope_Openid }, { account: "a1", client: "c2", source: RegistrationSource_Preregistered, scope: Scope_Openid }, { account: "a1", client: "c3", source: RegistrationSource_Preregistered, scope: Scope_Openid }, { account: "a1", client: "c4", source: RegistrationSource_Preregistered, scope: Scope_Openid }) else if ((scenario == 5)) Set({ account: "a1", client: "c1", source: RegistrationSource_Preregistered, scope: Scope_Openid }, { account: "a2", client: "c1", source: RegistrationSource_Preregistered, scope: Scope_Openid }, { account: "a1", client: "c2", source: RegistrationSource_Preregistered, scope: Scope_Openid }, { account: "a2", client: "c2", source: RegistrationSource_Preregistered, scope: Scope_Openid }, { account: "a1", client: "c4", source: RegistrationSource_Preregistered, scope: Scope_Openid }, { account: "a2", client: "c4", source: RegistrationSource_Preregistered, scope: Scope_Openid }) else if ((scenario == 6)) Set({ account: "a1", client: "c1", source: RegistrationSource_Preregistered, scope: Scope_Openid }, { account: "a2", client: "c1", source: RegistrationSource_Preregistered, scope: Scope_Openid }, { account: "a1", client: "client_document", source: RegistrationSource_Document, scope: Scope_Openid }, { account: "a2", client: "client_document", source: RegistrationSource_Document, scope: Scope_Openid }, { account: "a2", client: "attacker_document", source: RegistrationSource_Document, scope: Scope_Openid }, { account: "a1", client: "attacker_document", source: RegistrationSource_Preregistered, scope: Scope_Openid }) else Set(),
       requests' = Map(),
       codes' = Map(),
       clock' = 0,

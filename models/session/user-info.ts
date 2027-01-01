@@ -7,7 +7,7 @@ import * as dec from "./decisions.ts";
 import { badRequestStatus, noStore, successStatus, unauthorizedStatus } from "./http.ts";
 import * as rq from "./requirements.ts";
 import { tokenIdOf } from "./confidential-values.ts";
-import { BearerError, BearerErrorResponse, BearerParams, ClaimName, Duration, HeaderValue, ScopeToken, Token, TokenId, UserInfo } from "./types.ts";
+import { BearerError, BearerErrorResponse, BearerParams, ClaimName, Duration, HeaderValue, Scope, Token, TokenId, UserInfo } from "./types.ts";
 
 const param = <A>(name: string, t: T<A>): P<A> => [name, t];
 const spec = (name: string, summary: string): FnSpec => ({ name, summary });
@@ -45,23 +45,26 @@ export const tokenFresh = fn2(
 
 export const releasedClaims = fn1(
   spec("releasedClaims", "同意した scope から、UserInfo で返してよいクレームの名前を決める。sub は含めない"),
-  param("scopes", setOf(ScopeToken)),
+  param("scopes", setOf(Scope)),
   setOf(ClaimName),
   (scopes) => {
-    const when = (scope: string, claims: typeof profileClaims) =>
+    const when = (name: "profile" | "email" | "address" | "phone", scope: ReturnType<typeof Scope.of>, claims: typeof profileClaims) =>
       ifElse(
         constraint(
           {
-            id: `session/user-info/released-by-${scope}`,
-            title: `${scope} の scope があるときだけ、対応するクレームを返す`,
+            id: `session/user-info/released-by-${name}`,
+            title: `${name} の scope があるときだけ、対応するクレームを返す`,
             basis: [stricter(rq.rfc9700MinimumPrivilege, "SHOULD を例外なく適用し、求められていない範囲のクレームを返さない。"), byDecision(dec.standardScopes)],
           },
-          scopes.contains(ScopeToken.lit(scope)),
+          scopes.contains(scope),
         ),
         claims,
         claimNames(),
       );
-    return when("profile", profileClaims).union(when("email", emailClaims)).union(when("address", addressClaims)).union(when("phone", phoneClaims));
+    return when("profile", Scope.of("Profile"), profileClaims)
+      .union(when("email", Scope.of("Email"), emailClaims))
+      .union(when("address", Scope.of("Address"), addressClaims))
+      .union(when("phone", Scope.of("Phone"), phoneClaims));
   },
 );
 

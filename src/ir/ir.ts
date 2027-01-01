@@ -20,6 +20,7 @@ export type Ty =
   | { readonly kind: "result"; readonly ok: Ty; readonly err: Ty };
 
 export type Charset = "ascii" | "base64url" | "unreserved" | "text" | "multilineText";
+export type Format = "birthdate" | "e164";
 
 export type FieldDecl = { readonly name: Ident; readonly ty: Ty };
 export type VariantDecl = { readonly name: VariantName; readonly payload?: Ty };
@@ -44,6 +45,7 @@ export type TypeDecl =
       readonly minLength?: number;
       readonly maxLength?: number;
       readonly notBlank?: true;
+      readonly format?: Format;
       readonly constraint?: ConstraintMeta;
     }
   | { readonly kind: "bytes"; readonly name: TypeName; readonly length?: number; readonly constraint?: ConstraintMeta }

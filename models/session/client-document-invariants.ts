@@ -10,7 +10,7 @@ import * as rq from "./requirements.ts";
 import { authorizationResponse } from "./response.ts";
 import {
   ApplicationType, AuthorizationCode, AuthorizationResponseInput, ChallengeMethodParam, ClientDocument, ClientId, ClientPresentation, CodeChallenge, CompletionPage, Consent, DocumentAuthMethod, DocumentCredential, DocumentGrantType,
-  DocumentResponseType, Failure, NoRedirectReason, PageReason, PromptParam, Refusal, RequestId, RequestObjectUse, RequestState, ResponseTypeParam, ScopeParam, ScopeToken, StartParams, UriHost, UriScheme,
+  DocumentResponseType, Failure, NoRedirectReason, PageReason, PromptParam, Refusal, RequestId, RequestObjectUse, RequestState, ResponseTypeParam, Scope, ScopeParam, StartParams, UriHost, UriScheme,
 } from "./types.ts";
 import { attackerGrants, browserIds, cancellations, clock, codes, consents, contextOf, expectedSourceOf, failedOperations, grants, issuances, requests, sessionOf, submissions, tokens } from "./world.ts";
 
@@ -117,7 +117,7 @@ const failed = (rid: RequestX): BoolX =>
 
 const silentlyAuthorized = (submitted: SubmittedX): BoolX =>
   sessionOf(submitted.get("browser")).keys().exists("account", (account) =>
-    consents.contains(Consent.make({ account, client: submitted.get("client"), source: expectedSourceOf(submitted.get("client")), scope: ScopeToken.lit("openid") })));
+    consents.contains(Consent.make({ account, client: submitted.get("client"), source: expectedSourceOf(submitted.get("client")), scope: Scope.of("Openid") })));
 
 const parametersAccepted = (submitted: SubmittedX): BoolX =>
   submitted.get("malformed").not()

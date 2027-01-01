@@ -11,6 +11,7 @@ import type {
 } from "../ir/ir.ts";
 import { blankRanges, multilineTextRanges, onlyWithin, textRanges } from "../ir/charsets.ts";
 import { describeExpr } from "../ir/describe.ts";
+import { formats } from "../ir/formats.ts";
 import { Ty } from "../ir/ir.ts";
 import { duplicableKeys } from "../ir/map-keys.ts";
 import { Result } from "../result.ts";
@@ -98,6 +99,7 @@ export const describeConstraintViolation = (decl: TypeDecl, value: string): stri
       if (decl.minLength !== undefined && length < decl.minLength) return `長さが下限 ${decl.minLength} 未満です`;
       if (decl.maxLength !== undefined && length > decl.maxLength) return `長さが上限 ${decl.maxLength} を超えています`;
       if (decl.notBlank === true && blankPattern.test(value)) return "空か、空白だけの文字列です";
+      if (decl.format !== undefined && !formats[decl.format].matches(value)) return `書式 ${decl.format} に合いません`;
       return undefined;
     }
     case "uri": {
@@ -198,6 +200,12 @@ export const check = (m: Module, options: CheckOptions = { coverage: true }): Re
         }
         if (t.notBlank === true && t.maxLength === 0) fail("invalidConstraint", loc, "空白だけの値を拒否する型の長さの上限が 0 です");
         if (t.secret === true && !isWithinCharset(t.charset, "ascii")) fail("invalidConstraint", loc, `秘密の型には文字集合 ${t.charset} を指定できません`);
+        if (t.format !== undefined) {
+          if (t.charset !== "ascii") fail("invalidConstraint", loc, `書式 ${t.format} は、文字集合 ascii の型にだけ指定できます`);
+          if (t.secret === true) fail("invalidConstraint", loc, "秘密の型には書式を指定できません");
+          const fits = formats[t.format].lengths.some((n) => n >= (t.minLength ?? 0) && n <= (t.maxLength ?? Number.POSITIVE_INFINITY));
+          if (!fits) fail("invalidConstraint", loc, `書式 ${t.format} に合う長さの値がありません`);
+        }
         break;
       }
       case "duration": {
@@ -562,6 +570,7 @@ export const check = (m: Module, options: CheckOptions = { coverage: true }): Re
         else {
           if (into.secret === true) fail("typeMismatch", location, `split の要素型 ${into.name} が秘密です`);
           if (into.notBlank === true) fail("typeMismatch", location, `split の要素型 ${into.name} は空白だけの値を拒否します`);
+          if (into.format !== undefined) fail("typeMismatch", location, `split の要素型 ${into.name} に書式 ${into.format} があります`);
           if (from !== undefined && sourceCharset !== undefined && !isWithinCharset(sourceCharset, into.charset)) {
             fail("typeMismatch", location, `split の対象の型 ${from.name} の文字集合 ${sourceCharset} が、要素型 ${into.name} の文字集合 ${into.charset} に含まれません`);
           }
@@ -590,6 +599,7 @@ export const check = (m: Module, options: CheckOptions = { coverage: true }): Re
           if (into.maxLength !== undefined) fail("typeMismatch", location, `join の結果の型 ${e.into} に長さの上限があります`);
           if (into.minLength !== undefined && into.minLength > 0) fail("typeMismatch", location, `join の結果の型 ${e.into} の長さの下限が 0 ではありません`);
           if (into.notBlank === true) fail("typeMismatch", location, `join の結果の型 ${e.into} は空白だけの値を拒否します`);
+          if (into.format !== undefined) fail("typeMismatch", location, `join の結果の型 ${e.into} に書式 ${into.format} があります`);
           const violation = e.separator.length === 0 ? undefined : describeWrittenViolation(into, e.separator);
           if (violation !== undefined) fail("invalidLiteral", location, `join の区切りが型 ${e.into} の制約に反します: ${violation}`);
         }

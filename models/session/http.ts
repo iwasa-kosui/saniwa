@@ -7,7 +7,8 @@ import { clientAuthenticated } from "./client-auth.ts";
 import { clientDocumentsEnabled } from "./client-document.ts";
 import * as dec from "./decisions.ts";
 import { issuer, plainHttpsUri } from "./id-token.ts";
-import { errorToRegisteredClient, supportedChallengeMethods, supportedGrantTypeNames, supportedResponseTypes, supportedScopes } from "./parameters.ts";
+import { grantedScope, scopeToken, supportedScopes } from "./oauth-scope.ts";
+import { errorToRegisteredClient, supportedChallengeMethods, supportedGrantTypeNames, supportedResponseTypes } from "./parameters.ts";
 import * as rq from "./requirements.ts";
 import { codeIdOf } from "./confidential-values.ts";
 import {
@@ -547,7 +548,7 @@ export const tokenResponse = fn3(
       accessToken,
       tokenType: bearer,
       expiresIn: token.get("expiresAt").sub(now),
-      scope: token.get("scopes"),
+      scope: grantedScope.call(token.get("scopes")),
       cacheControl: noStore,
       pragma: noCache,
     }),
@@ -565,7 +566,7 @@ export const providerMetadata = fn0(
       tokenEndpoint: endpoints.get("token"),
       userinfoEndpoint: endpoints.get("userInfo"),
       jwksUri: endpoints.get("jwks"),
-      scopesSupported: supportedScopes,
+      scopesSupported: supportedScopes.map("scope", (scope) => scopeToken.call(scope)),
       claimsSupported: subjectClaims.union(profileClaims).union(emailClaims).union(addressClaims).union(phoneClaims),
       responseTypesSupported: supportedResponseTypes,
       responseModesSupported: metadataValues("query"),

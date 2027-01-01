@@ -162,6 +162,62 @@ const fn is_blank(c: char) -> bool {
     )
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Format {
+    Birthdate,
+    E164,
+}
+
+impl Format {
+    const fn name(self) -> &'static str {
+        match self {
+            Self::Birthdate => "birthdate",
+            Self::E164 => "e164",
+        }
+    }
+
+    fn accepts(self, text: &str) -> bool {
+        match self {
+            Self::Birthdate => is_birthdate(text.as_bytes()),
+            Self::E164 => is_e164(text.as_bytes()),
+        }
+    }
+}
+
+fn number_of(digits: &[u8]) -> Option<u64> {
+    digits.iter().try_fold(0, |number, digit| digit.is_ascii_digit().then(|| number * 10 + u64::from(digit - b'0')))
+}
+
+const fn days_in(year: u64, month: u64) -> u64 {
+    match month {
+        2 if year % 4 == 0 && (year % 100 != 0 || year % 400 == 0) => 29,
+        2 => 28,
+        4 | 6 | 9 | 11 => 30,
+        _ => 31,
+    }
+}
+
+fn is_birthdate(text: &[u8]) -> bool {
+    if text.len() == 4 {
+        return number_of(text).is_some_and(|year| year >= 1);
+    }
+    if text.len() != 10 || text[4] != b'-' || text[7] != b'-' {
+        return false;
+    }
+    let (Some(year), Some(month), Some(day)) = (number_of(&text[..4]), number_of(&text[5..7]), number_of(&text[8..]))
+    else {
+        return false;
+    };
+    (1..=12).contains(&month) && (1..=days_in(year, month)).contains(&day)
+}
+
+fn is_e164(text: &[u8]) -> bool {
+    match text {
+        [b'+', b'1'..=b'9', rest @ ..] => (1..=14).contains(&rest.len()) && number_of(rest).is_some(),
+        _ => false,
+    }
+}
+
 /// 秘密の文字列。`Debug` は値を出さない。順序とハッシュを持たないので、集合の要素や Map のキーにはできない
 #[derive(Clone, Eq)]
 pub struct Secret(String);
@@ -225,6 +281,23 @@ pub fn check_non_blank_string(
     let text = check_string(type_name, text, charset, min_length, max_length)?;
     if text.chars().all(is_blank) {
         return Err(ParseError::new(type_name, "空か、空白だけの文字列です"));
+    }
+    Ok(text)
+}
+
+pub fn check_formatted_string(
+    type_name: &'static str,
+    text: String,
+    charset: Charset,
+    min_length: Option<usize>,
+    max_length: Option<usize>,
+    not_blank: bool,
+    format: Format,
+) -> Result<String, ParseError> {
+    let checker = if not_blank { check_non_blank_string } else { check_string };
+    let text = checker(type_name, text, charset, min_length, max_length)?;
+    if !format.accepts(&text) {
+        return Err(ParseError::new(type_name, format!("書式 {} に合いません", format.name())));
     }
     Ok(text)
 }

@@ -22,10 +22,12 @@ import { buildHarness, conversionsOf, externTable, runLibraryTests } from "./sup
 import type { Harness } from "./support/rust.ts";
 import { clientDocumentScenario, clientIdentifierVectors } from "./support/client-document-scenario.ts";
 import { maxAgeBoundary } from "./support/max-age-boundary.ts";
+import { oauthScopeCases } from "./support/oauth-scope-cases.ts";
 import { responseScenarioOf } from "./support/response-scenario.ts";
 import { scenarioOf } from "./support/scenario.ts";
 import { boundariesOf, lengthVectorsOf } from "./support/string-lengths.ts";
 import { textModule, textProbesOf } from "./support/text-types.ts";
+import { formatModule, formatProbes } from "./support/format-types.ts";
 import { casesOf, expectedKeys, failed, requestLines, responseKeys } from "./support/wire.ts";
 import type { Case } from "./support/wire.ts";
 
@@ -53,7 +55,7 @@ const harnessFor = (name: string, crate: string, m: Module, fns: readonly string
   buildHarness(path.join(workDir, name), crate, conversionsOf(m, { functions: fns, types: typesOf(m), configurable: implementationOptions.configurable }), externTable(m, []));
 
 const samples = 1000;
-const cases: readonly Case[] = [...casesOf(model, functions, samples), ...scenarioOf(model), ...clientDocumentScenario, ...clientIdentifierVectors];
+const cases: readonly Case[] = [...casesOf(model, functions, samples), ...scenarioOf(model), ...clientDocumentScenario, ...clientIdentifierVectors, ...oauthScopeCases];
 const expected = expectedKeys(model, cases);
 const onlyOf = (name: string, keys: readonly string[], all: readonly Case[] = cases): readonly string[] => keys.filter((_, i) => all[i]?.fn === name);
 
@@ -115,7 +117,7 @@ describe("操作の応答", () => {
 describe("読み込めないトークンの記録", () => {
   const record = (fields: Readonly<Record<string, Value>>): Value => ({ kind: "record", fields });
   const tag = (name: string, payload?: Value): Value => (payload === undefined ? { kind: "variant", tag: name } : { kind: "variant", tag: name, payload });
-  const openid: Value = { kind: "set", items: ["openid"] };
+  const openid: Value = { kind: "set", items: [tag("Openid")] };
   const none = tag("None");
   const code = (state: Value): Value =>
     record({ account: "a1", client: "c1", source: tag("Preregistered"), redirectUri: "https://client.example/callback", codeChallenge: none, nonce: none, scopes: openid, authTime: 0, expiresAt: 100, state });
@@ -462,11 +464,11 @@ describe("制約つきの型", () => {
     const state: Value = { kind: "variant", tag: "Issued", payload: "k1" };
     const none: Value = { kind: "variant", tag: "None" };
     const empty: Value = { kind: "set", items: [] };
-    const req: Value = { kind: "record", fields: { binding: "h1", client: "c1", source: { kind: "variant", tag: "Preregistered" }, redirectUri: "a:", scopes: { kind: "set", items: ["openid"] }, prompts: empty, maxAge: none, idTokenHint: none, codeChallenge: none, nonce: none, clientState: none, expiresAt: 4, state } };
+    const req: Value = { kind: "record", fields: { binding: "h1", client: "c1", source: { kind: "variant", tag: "Preregistered" }, redirectUri: "a:", scopes: { kind: "set", items: [{ kind: "variant", tag: "Openid" }] }, prompts: empty, maxAge: none, idTokenHint: none, codeChallenge: none, nonce: none, clientState: none, expiresAt: 4, state } };
     const pending: Value = { kind: "record", fields: { selected: { kind: "variant", tag: "Some", payload: "a1" }, done: empty, authenticated: none } };
     const ctx: Value = {
       kind: "record",
-      fields: { accounts: empty, session: { kind: "map", entries: [["a1", 0]] }, consents: { kind: "set", items: [{ kind: "record", fields: { account: "a1", client: "c1", source: { kind: "variant", tag: "Preregistered" }, scope: "openid" } }] } },
+      fields: { accounts: empty, session: { kind: "map", entries: [["a1", 0]] }, consents: { kind: "set", items: [{ kind: "record", fields: { account: "a1", client: "c1", source: { kind: "variant", tag: "Preregistered" }, scope: { kind: "variant", tag: "Openid" } } }] } },
     };
     // code の有効期限は now に2秒を足した時刻になる
     const at = (now: number): string => harness.run(requestLines([{ fn: "authorize", args: [req, pending, ctx, now] }]));
@@ -520,6 +522,27 @@ describe("文字集合 text と multilineText", () => {
       `        assert_eq!(super::${p.type}::parse(${literal(p.text)}).is_ok(), ${p.accepted}, ${literal(`${p.name} ${p.type}`)});\n`);
     const probe = `\n#[cfg(test)]\nmod text_tests {\n    #[test]\n    fn accepts_listed_texts() {\n${asserts.join("")}    }\n}\n`;
     fs.appendFileSync(path.join(crate, "src", "texts.rs"), probe);
+    expect(runLibraryTests(crate)).toContain("test result: ok. 1 passed");
+  }, buildTimeout);
+});
+
+describe("名前つきの書式", () => {
+  it("型の parse が、表のとおりに受け付ける", () => {
+    const r = emitRust(formatModule, { configurable: [], environment: [] });
+    if (!r.ok) throw new Error(JSON.stringify(r.error));
+    const crate = path.join(workDir, "formats");
+    for (const [name, content] of r.value.files) {
+      const file = path.join(crate, name);
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, content);
+    }
+    fs.appendFileSync(path.join(crate, "Cargo.toml"), "\n[workspace]\n");
+    const format = spawnSync("cargo", ["fmt", "--all", "--check"], { cwd: crate, encoding: "utf8" });
+    expect(`${format.stdout}${format.stderr}`).toBe("");
+    const asserts = formatProbes().map((p) =>
+      `        assert_eq!(super::${p.type}::parse(${literal(p.text)}).is_ok(), ${p.accepted}, ${literal(`${p.name} ${p.type}`)});\n`);
+    const probe = `\n#[cfg(test)]\nmod format_tests {\n    #[test]\n    fn accepts_listed_formats() {\n${asserts.join("")}    }\n}\n`;
+    fs.appendFileSync(path.join(crate, "src", "formats.rs"), probe);
     expect(runLibraryTests(crate)).toContain("test result: ok. 1 passed");
   }, buildTimeout);
 });
