@@ -128,6 +128,7 @@ import {
   logoutAction,
   maxAgeChoices,
   malformedChoices,
+  documentChoices,
   maxTime,
   nonceChoices,
   pkceChoices,
@@ -153,6 +154,12 @@ import {
   attackerVerifiers,
 } from "./world.ts";
 import type { SentCookies } from "./world.ts";
+import {
+  discoveredClientPresented, documentClientAdmitted, documentClientCodeBound, documentFailureScreen, documentSupportAnnounced, untrustedFailureNotRedirected, reachAttackerDocumentExchange, reachDocumentChangedExchange,
+  reachDocumentExchange, reachDocumentRejected, registeredDestinationKept,
+} from "./client-document-invariants.ts";
+import { documentSampleNames, documentSet } from "./client-document-samples.ts";
+import type { DocumentSample } from "./client-document-samples.ts";
 import { attackerExchangeAction, injectCodeAction, leakResponseAction, leakTokenAction, presentForeignCodeAction } from "./attacker.ts";
 import {
   bearerRequestChecked, disclosureLimited, injectionPrevented, reachAttackerExchange, reachInjectionWithChosenChallenge, reachInjectionWithoutPkce, reachScopeUpgrade, reachStolenToken, reachTokenExpired, reachUserInfoClaims,
@@ -191,6 +198,7 @@ type Choices = {
   readonly challengeMethods: readonly (typeof challengeMethodRepresentatives)[number][1][];
   readonly requestObjects: readonly ("Absent" | "Request" | "RequestUri")[];
   readonly malformed: readonly boolean[];
+  readonly documents: readonly DocumentSample[];
   readonly scenarios: readonly number[];
   readonly tabs: readonly string[];
   readonly initialCookies: readonly (string | undefined)[];
@@ -298,6 +306,7 @@ const valuesOf = (c: Choices) => [
   scopeValue(challengeMethodChoices, setLit(ChallengeMethodParam, ...c.challengeMethods.map((v) => ChallengeMethodParam.lit(v)))),
   scopeValue(requestObjectChoices, setLit(RequestObjectUse, ...c.requestObjects.map((v) => RequestObjectUse.of(v)))),
   scopeValue(malformedChoices, setLit(boolT, ...c.malformed.map((v) => bool(v)))),
+  scopeValue(documentChoices, documentSet(c.documents)),
   scopeValue(attackerVerifiers, setLit(optionOf(CodeVerifier), none(CodeVerifier), some(CodeVerifier.lit(concreteOf(verifierRepresentatives, "verifier_a"))))),
   scopeValue(attackerCredentials, setLit(ClientCredentials, credentialsOf("none"), credentialsOf(["post", "secret_2"]))),
   scopeValue(scenarioChoices, setLit(intT, ...c.scenarios.map((n) => int(n)))),
@@ -337,6 +346,7 @@ const base: Choices = {
   challengeMethods: ["S256"],
   requestObjects: ["Absent"],
   malformed: [false],
+  documents: ["unavailable"],
   scenarios: [1],
   tabs: ["t1"],
   initialCookies: [undefined],
@@ -710,7 +720,7 @@ export const redirectUriMatch = defineScope({
   reaches: [reachCustomScheme],
   mutants: ["webPortException", "loopbackAnyScheme", "ignoreHostDifference", "ignorePathDifference", "registerWebHttp"],
   excluded: [
-    "リクエストの開始の1手だけを探索する。コードの交換は redirectUriExchange で扱う。クライアントは web (c1 と c4) とネイティブ (c3) の3個、リクエストは1個、redirect_uri は11個の代表値のうち9個を選ぶ。クエリ、userinfo、フラグメント、大文字小文字、パーセントエンコード、ホストの接尾辞、IPv6 の別表記を含む URI は代表値に無い。これらの照合は、評価器の単体テストで確認する",
+    "リクエストの開始の1手だけを探索する。コードの交換は redirectUriExchange で扱う。クライアントは web (c1 と c4) とネイティブ (c3) の3個、リクエストは1個、redirect_uri は12個の代表値のうち9個を選ぶ。クエリ、userinfo、フラグメント、大文字小文字、パーセントエンコード、ホストの接尾辞、IPv6 の別表記を含む URI は代表値に無い。これらの照合は、評価器の単体テストで確認する",
   ],
 });
 
@@ -938,7 +948,7 @@ export const requestCookies = defineScope({
 export const tokenResponses = defineScope({
   name: "tokenResponses",
   summary:
-    "トークンエンドポイントの応答。到達するコードの状態ごとに、クライアント、認証情報、code_verifier、grant_type、形式の誤り、パラメーターの欠落をすべて組み合わせて、規則を直接確かめる。認証情報の読み取り結果は、Authorization ヘッダー、本文の client_secret、本文の client_id を組み合わせて確かめる",
+    "トークンエンドポイントの応答。到達するコードの状態ごとに、クライアント、認証情報、code_verifier、grant_type、形式の誤り、パラメーターの欠落をすべて組み合わせて、規則を直接確かめる。認証情報の読み取り結果は、Authorization ヘッダー、本文の認証情報、本文の client_id を組み合わせて確かめる",
   values: valuesOf({
     ...base,
     clients: ["c1", "c3", "cx"],
@@ -951,7 +961,7 @@ export const tokenResponses = defineScope({
   actions: [tick, startRequestAction, exchangeAction],
   invariants: [tokenEndpointResponses, tokenRequestChecked, tokenClientRead, metadataConsistent],
   reaches: [reachPublicExchange, reachBasicExchange],
-  mutants: ["invalidClientAs400", "dropChallenge", "cacheableTokens", "skipTokenClientAuth", "acceptAnyGrantType", "ignoreUnusableHeader", "acceptTwoAuthMethods", "acceptClientIdMismatch", "wrongMetadataIssuer"],
+  mutants: ["invalidClientAs400", "dropChallenge", "cacheableTokens", "skipTokenClientAuth", "acceptAnyGrantType", "ignoreUnusableHeader", "acceptTwoAuthMethods", "ignoreUnsupportedCredentials", "acceptCombinedCredentials", "acceptClientIdMismatch", "wrongMetadataIssuer"],
   excluded: ["該当するコードの無い交換は、評価器の単体テストで確認する。JSON への書き出しと ID Token の署名は扱わない"],
 });
 
@@ -1066,6 +1076,64 @@ export const codeInjection = defineScope({
   mutants: ["injectWithoutVerifier"],
   excluded: [
     "被害者 (a1、b1) と攻撃者 (a2、b2) はログイン済みで、同意も済んでいる。クライアントは、応答を待つセッションの code_verifier と自分の認証情報で交換する。state と nonce によるクライアント側の検証は、モデルに含めない。時刻は進めない",
+  ],
+});
+
+export const clientDocument = defineScope({
+  name: "clientDocument",
+  summary:
+    "クライアントのメタデータ文書による登録と、認可リクエストの開始。正直なクライアント、自分の文書を公開する攻撃者のクライアント、登録済みのクライアント、どちらの方法でも登録できない client_id に、正しい文書、無い文書、検証に失敗する文書を組み合わせる。深さは1とする",
+  values: valuesOf({
+    ...base,
+    accounts: ["a1", "a2"],
+    browsers: ["b1", "b2"],
+    clients: ["client_document", "attacker_document", "c1", "cx"],
+    uris: ["uri_callback", "uri_callback_slash", "uri_attacker", "uri_http", "uri_custom", "uri_loopback", "uri_loopback_port", "uri_loopback_path", "uri_web_loopback", "uri_address"],
+    prompts: ["", "none", "create", "select_account"],
+    verifiers: [undefined, "verifier_rfc"],
+    pkce: ["PublicClients", "AllClients"],
+    scenarios: [0, 3, 6],
+    documents: documentSampleNames,
+  }),
+  actions: [startRequestAction],
+  invariants: [
+    documentClientAdmitted, untrustedFailureNotRedirected, registeredDestinationKept, documentFailureScreen, discoveredClientPresented, documentSupportAnnounced, documentClientCodeBound,
+    invalidDestinationNotRedirected, authorizationResponseBound, consentRequired, pkceEnforced,
+  ],
+  reaches: [reachDocumentRejected],
+  mutants: [
+    "acceptOtherClientDocument", "acceptErrorDocument", "acceptSecretInDocument", "acceptUnsupportedDocumentMethod", "preferDocument", "hideDocumentFailure", "hideClientHost",
+    "hideLoopbackDestination", "hideCustomSchemeDestination", "redirectFailureToUntrusted", "hideDocumentSupport", "ignoreDocumentRedirectUri", "acceptAddressRedirectUri", "ignoreConsentSource", "recordWrongCodeSource", "rejectTemporaryFailure",
+  ],
+  excluded: [
+    "リクエストの開始の1手だけを探索する。コードの交換は clientDocumentExchange で扱う。client_id の URL は正しい2個の代表値だけを選ぶ。登録済みの client_id は、URL でない c1 だけを選ぶ。URL の条件、URL の client_id を登録した場合、文書の読み取りの上限、IP アドレスの別表記は、評価器の単体テストで確認する。文書の取得、名前の解決、TLS、キャッシュは外側の層の要求であり、確認していない。設定は Enabled だけを選ぶ。Disabled の場合は、評価器の単体テストで確認する。設定と登録内容はモデルの定数のため、認可の開始の後に設定か登録内容が変わる場合はモデルで検査せず、評価器の単体テストで確認する。正直なクライアントの client_id を名乗る文書に、攻撃者の redirect_uri は選ばない",
+  ],
+});
+
+export const clientDocumentExchange = defineScope({
+  name: "clientDocumentExchange",
+  summary:
+    "文書で登録するクライアントのコードの交換。正直なクライアントの文書の redirect_uri が2つのリクエストの間で変わる場合と、攻撃者が自分の文書で登録したクライアントとして、盗んだコードを交換する場合を含む。登録済みの機密クライアントのコードも対象にする",
+  values: valuesOf({
+    ...base,
+    accounts: ["a1", "a2"],
+    browsers: ["b1", "b2"],
+    clients: ["client_document", "attacker_document", "c1"],
+    requests: 2,
+    codes: 2,
+    tokens: 2,
+    uris: ["uri_callback", "uri_callback_slash", "uri_attacker"],
+    verifiers: ["verifier_rfc", "verifier_a"],
+    credentials: ["none", ["basic", "secret_1"]],
+    scenarios: [6],
+    documents: ["unavailable", "accepted", "moved", "attacker"],
+  }),
+  actions: [startRequestAction, leakResponseAction, attackerExchangeAction, exchangeAction],
+  invariants: [documentClientCodeBound, grantAuthenticated, exchangeBound, stolenCodeUseless, singleExchange],
+  reaches: [reachDocumentExchange, reachDocumentChangedExchange, reachAttackerDocumentExchange],
+  mutants: ["ignoreDocumentRedirectUri", "acceptDocumentClientCredentials", "documentClientTakesOtherCodes", "ignoreClientBinding"],
+  excluded: [
+    "被害者 (a1、b1) と攻撃者 (a2、b2) はログイン済みである。正直なクライアントと c1 には2人が同意し、攻撃者のクライアントの文書には攻撃者だけが同意している。a1 は、攻撃者のクライアントの client_id に、事前の登録の出どころの同意を持つ。同意の操作は扱わない。時刻は進めない。ループバックの redirect_uri の交換は redirectUriExchange で扱う。設定と登録内容はモデルの定数のため、発行の後に設定か登録内容が変わる交換は、モデルで検査しない。登録の取り消しと、文書から登録への切り替えは、単体テストで確認する。発行の後に設定を変える交換は確認していない",
   ],
 });
 
@@ -1185,6 +1253,6 @@ export const scopes = [
   promptNone, promptLogin, promptLoginHint, promptConsent, promptSelectAccount, promptCreate, promptAbsent, promptCombination,
   maxAge, maxAgeTabs, idTokenHint, maxAgeHint, concurrentRequests, foreignBrowser, foreignBrowserHint, exchangeBinding, exchangeReplay, invalidRequest,
   redirectUriMatch, redirectUriExchange, clientAuthentication, pkceSettings, idToken, requestParameters, authorizationResponses, authorizationScreens, requestExpiry, requestCookies, tokenResponses,
-  accessTokenUse, scopeConsent, clientScopes, stolenCode, codeInjection, tabsSharingCookie, tabsWithoutCookie, tabsControl,
+  accessTokenUse, scopeConsent, clientScopes, stolenCode, codeInjection, clientDocument, clientDocumentExchange, tabsSharingCookie, tabsWithoutCookie, tabsControl,
   plantedCookie, cookieWithoutPlanting, plantedRequest, plantedRequestBesideOwn,
 ] as const;

@@ -35,7 +35,7 @@ const unregisteredScopeStart: Case = {
     record({
       browser: "b1", client: "c2", redirectUri: "https://client.example/callback/", prompt: "", maxAge: none, idTokenHint: none,
       codeChallenge: tag("Some", "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"), challengeMethod: "S256", nonce: none, clientState: none,
-      responseType: "code", scope: "openid profile email", requestObject: tag("Absent"), malformed: false,
+      responseType: "code", scope: "openid profile email", requestObject: tag("Absent"), malformed: false, document: none,
     }),
     record({ accounts: { kind: "set", items: [] }, session: { kind: "map", entries: [] }, consents: { kind: "set", items: [] } }),
     0,

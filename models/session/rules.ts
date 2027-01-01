@@ -15,6 +15,7 @@ import {
   fn4,
   fn5,
   fn6,
+  fn7,
   fn8,
   ifElse,
   int,
@@ -22,6 +23,7 @@ import {
   letIn,
   mapLit,
   mapOf,
+  matchEnum,
   matchOption,
   matchResult,
   matchSum,
@@ -57,6 +59,7 @@ import {
   Context,
   Decision,
   Digest,
+  DocumentResponse,
   Duration,
   Event,
   ExchangeError,
@@ -76,6 +79,7 @@ import {
   RedirectError,
   RedirectUri,
   Refusal,
+  RegistrationSource,
   RequestBindingId,
   RequestId,
   RequestState,
@@ -87,11 +91,12 @@ import {
   TokenState,
 } from "./types.ts";
 import { clientAuthenticated, clientAuthFns, pkceRequired } from "./client-auth.ts";
+import { clientDocumentFns, documentRegistration, isTemporaryDocumentStatus, usesMetadataDocument } from "./client-document.ts";
 import * as dec from "./decisions.ts";
 import { effectiveApplicationType, interpretUri, redirectUriFns, redirectUriMatches, registeredClients, uriExactMatch } from "./redirect-uri.ts";
 import { idTokenClaimsOf, idTokenFns, interpretServerUri } from "./id-token.ts";
 import { requestedScopes, scopeFns } from "./oauth-scope.ts";
-import { parameterError, parameterFns } from "./parameters.ts";
+import { errorToRegisteredClient, parameterError, parameterFns } from "./parameters.ts";
 import { secretExterns, secretFns } from "./confidential-values.ts";
 import { userInfoFns } from "./user-info.ts";
 import { httpFns } from "./http.ts";
@@ -206,25 +211,75 @@ export const s256Challenge = fn1(
 const noRedirectPartial =
   "client_id と redirect_uri が登録値と一致しない場合だけを扱う。欠落と、重複と、形式が不正な場合は、readDestination が扱う。";
 
-export const registrationOf = fn1(
-  spec("registrationOf", "認可の開始で、client_id からクライアントの登録内容を求める。登録内容が無ければ、リダイレクトしない失敗の理由を返す"),
+export const discoveredRegistrationOf = fn2(
+  spec("discoveredRegistrationOf", "登録済みでない client_id の登録内容を、外側の層が取得した文書から求める。文書を使わない client_id、文書が無い場合、文書の検証に失敗した場合は、リダイレクトしない失敗の理由を返す。文書の応答の状態コードが一時的な失敗を示す場合の理由は、文書が無い場合と同じである"),
   param("client", ClientId),
+  param("document", optionOf(DocumentResponse)),
   resultOf(ClientRegistration, NoRedirectReason),
-  (client) =>
+  (client, document) =>
     ifElse(
       constraint(
         {
           id: "session/destination/known-client",
-          title: "client_id が登録済みでなければ、リダイレクトしない",
+          title: "client_id が登録済みでなく、文書でも登録できなければ、リダイレクトしない",
           basis: [
             partial(rq.rfcRedirectErrorNoRedirect, noRedirectPartial),
             partial(rq.coreRequestValidation, "client_id と redirect_uri だけを検証する。他のパラメーターの検証は未対応。"),
           ],
         },
-        registeredClients.keys().contains(client).not(),
+        usesMetadataDocument.call(client).not(),
       ),
       err(ClientRegistration, NoRedirectReason.of("UnknownClient")),
+      matchOption(document, {
+        Some: arm("response", (response) =>
+          matchResult(documentRegistration.call(client, response), {
+            Ok: arm("registration", (registration) => ok(registration, NoRedirectReason)),
+            Err: because(
+              {
+                id: "session/destination/document-rejected",
+                title: "文書の検証に失敗したら、認可リクエストを中止し、リダイレクトしない",
+                basis: [applies(rq.cimdAbortOnFailure), applies(rq.cimdNoRedirectOnFailure), partial(rq.cimdAuthUnsupported, "認可リクエストの中止だけを扱う。"), byDecision(dec.clientDocumentScreens)],
+              },
+              () =>
+                err(
+                  ClientRegistration,
+                  ifElse(
+                    isTemporaryDocumentStatus.call(response.get("status")),
+                    NoRedirectReason.of("ClientDocumentUnavailable"),
+                    NoRedirectReason.of("ClientDocumentRejected"),
+                  ),
+                ),
+            ),
+          })),
+        None: because(
+          {
+            id: "session/destination/document-unavailable",
+            title: "文書で登録する client_id の文書が無ければ、認可リクエストを中止し、リダイレクトしない",
+            basis: [applies(rq.cimdAbortOnFailure), applies(rq.cimdNoRedirectOnFailure), byDecision(dec.clientDocumentScreens)],
+          },
+          () => err(ClientRegistration, NoRedirectReason.of("ClientDocumentUnavailable")),
+        ),
+      }),
+    ),
+);
+
+export const registrationOf = fn2(
+  spec("registrationOf", "認可の開始で、client_id からクライアントの登録内容を求める。登録済みの client_id では、渡された文書を見ない。登録内容が無ければ、リダイレクトしない失敗の理由を返す"),
+  param("client", ClientId),
+  param("document", optionOf(DocumentResponse)),
+  resultOf(ClientRegistration, NoRedirectReason),
+  (client, document) =>
+    ifElse(
+      constraint(
+        {
+          id: "session/destination/registered-first",
+          title: "client_id が登録済みなら、渡された文書によらず、登録内容を使う",
+          basis: [byDecision(dec.registeredClientFirst)],
+        },
+        registeredClients.keys().contains(client),
+      ),
       ok(registeredClients.at(client), NoRedirectReason),
+      discoveredRegistrationOf.call(client, document),
     ),
 );
 
@@ -242,6 +297,8 @@ export const checkDestination = fn2(
           basis: [
             partial(rq.rfcRedirectErrorNoRedirect, noRedirectPartial),
             applies(rq.coreRedirectUriExact),
+            applies(rq.cimdRedirectExact),
+            applies(rq.cimdRedirectLoopback),
             partial(rq.coreRequestValidation, "client_id と redirect_uri だけを検証する。他のパラメーターの検証は未対応。"),
           ],
         },
@@ -250,6 +307,72 @@ export const checkDestination = fn2(
       ),
       none(NoRedirectReason),
       some(NoRedirectReason.of("MismatchedRedirectUri")),
+    ),
+);
+
+export const registrationSourceOf = fn1(
+  spec("registrationSourceOf", "client_id の今の登録内容の出どころを決める。登録済みの client_id は事前の登録とし、ほかは文書とする"),
+  param("client", ClientId),
+  RegistrationSource,
+  (client) =>
+    ifElse(
+      constraint(
+        {
+          id: "session/registration-source/preregistered",
+          title: "登録済みの client_id の出どころは事前の登録とし、登録済みでない client_id の出どころは文書とする",
+          basis: [byDecision(dec.registrationSourceRecorded), byDecision(dec.registeredClientFirst)],
+        },
+        registeredClients.keys().contains(client),
+      ),
+      RegistrationSource.of("Preregistered"),
+      RegistrationSource.of("Document"),
+    ),
+);
+
+export const registrationStillValid = fn1(
+  spec("registrationStillValid", "認可リクエストのクライアントが、開始時の出どころのまま、今も有効か判定する"),
+  param("req", AuthRequest),
+  boolT,
+  (req) =>
+    matchEnum(
+      req.get("source"),
+      {
+        Preregistered: () =>
+          ifElse(
+            constraint(
+              {
+                id: "session/request/still-registered",
+                title: "事前の登録で始めたリクエストは、client_id が今も登録済みの間だけ有効である",
+                basis: [byDecision(dec.registrationSourceRecorded)],
+              },
+              registeredClients.keys().contains(req.get("client")),
+            ),
+            matchOption(
+              checkDestination.call(registeredClients.at(req.get("client")), req.get("redirectUri")),
+              { Some: () => bool(false), None: () => bool(true) },
+              {
+                id: "session/request/registered-destination-kept",
+                title: "事前の登録で始めたリクエストは、redirect_uri が今の登録内容と一致する間だけ有効である",
+                basis: [byDecision(dec.registrationSourceRecorded)],
+              },
+            ),
+            bool(false),
+          ),
+        Document: () =>
+          constraint(
+            {
+              id: "session/request/still-document",
+              title: "文書で始めたリクエストは、client_id に文書を使う間だけ有効である",
+              basis: [byDecision(dec.registrationSourceRecorded), byDecision(dec.clientDocumentSetting)],
+            },
+            usesMetadataDocument.call(req.get("client")),
+          ),
+      },
+      {
+        id: "session/request/validity-by-source",
+        title: "リクエストが今も有効かは、開始時の出どころごとに判定する",
+        basis: [byDecision(dec.registrationSourceRecorded)],
+      },
     ),
 );
 
@@ -338,7 +461,7 @@ export const parsePrompt = fn1(
       })),
 );
 
-const conflictOnly = "検証で見つけるエラーのうち、prompt の値の併用だけを扱う。";
+const conflictOnly = `検証で見つけるエラーのうち、prompt の値の併用だけを扱う。${errorToRegisteredClient}`;
 
 export const hasPromptConflict = fn1(
   spec("hasPromptConflict", "none または create を他の値と併用していないか判定する"),
@@ -349,7 +472,7 @@ export const hasPromptConflict = fn1(
       {
         id: "session/prompt/none-alone",
         title: "none を他の値と併用したらエラーにする",
-        basis: [applies(rq.coreNoneCombination), partial(rq.coreRequestValidationError, conflictOnly)],
+        basis: [partial(rq.coreNoneCombination, errorToRegisteredClient), partial(rq.coreRequestValidationError, conflictOnly)],
       },
       prompts.contains(Prompt.of("None")).and(prompts.size().gt(int(1))),
     ).or(
@@ -412,7 +535,7 @@ export const hintMismatch = fn2(
             id: "session/hint/subject-mismatch",
             title: "id_token_hint の利用者と異なるアカウントには肯定応答を返さない",
             basis: [
-              applies(rq.coreHint),
+              partial(rq.coreHint, errorToRegisteredClient),
               partial(rq.coreSubOtherUser, hintAsSub),
               partial(rq.coreSubPositiveOnly, hintAsSub),
               partial(
@@ -760,23 +883,29 @@ export const consentPrompted = fn2(
     ),
 );
 
-export const consentMissing = fn4(
-  spec("consentMissing", "求められた scope のうち、対象アカウントがクライアントに同意していないものがあるか判定する"),
+export const consentMissing = fn5(
+  spec("consentMissing", "求められた scope のうち、対象アカウントが、同じ出どころのクライアントに同意していないものがあるか判定する"),
   param("consents", setOf(Consent)),
   param("target", optionOf(AccountId)),
   param("client", ClientId),
+  param("source", RegistrationSource),
   param("scopes", setOf(Scope)),
   boolT,
-  (consents, target, client, scopes) =>
+  (consents, target, client, source, scopes) =>
     matchOption(target, {
       Some: arm("account", (account) =>
         constraint(
           {
             id: "session/consent/missing",
-            title: "求められた scope のどれかに、対象アカウントとクライアントの組の同意が無ければ、prompt が無くても同意を求める",
-            basis: [byDecision(dec.consentRequiredDecision)],
+            title: "求められた scope のどれかに、対象アカウント、クライアント、登録内容の出どころの組の同意が無ければ、prompt が無くても同意を求める",
+            basis: [
+              partial(rq.cimdDecisionScope, "同意をクライアントごとに記録することだけを扱う。resource パラメーターには対応していない。"),
+              partial(rq.rfcRepeatedAuthorization, "登録に対する同意を、文書で登録するクライアントのリクエストに使わない。文書で登録するクライアントと、登録済みの公開クライアントは認証しないが、同じ出どころの以前の同意があれば、画面を出さずに認可コードを返す。"),
+              byDecision(dec.consentRequiredDecision),
+              byDecision(dec.registrationSourceRecorded),
+            ],
           },
-          scopes.forall("scope", (scope) => consents.contains(Consent.make({ account, client, scope }))).not(),
+          scopes.forall("scope", (scope) => consents.contains(Consent.make({ account, client, source, scope }))).not(),
         )),
       None: because(
         { id: "session/consent/undetermined-needs-consent", title: "対象アカウントが決まらなければ、同意が必要とする", basis: [byDecision(dec.undeterminedTarget)] },
@@ -785,17 +914,18 @@ export const consentMissing = fn4(
     }),
 );
 
-export const needsConsent = fn6(
+export const needsConsent = fn7(
   spec("needsConsent", "同意が必要か判定する"),
   param("prompts", setOf(Prompt)),
   param("done", setOf(Operation)),
   param("consents", setOf(Consent)),
   param("target", optionOf(AccountId)),
   param("client", ClientId),
+  param("source", RegistrationSource),
   param("scopes", setOf(Scope)),
   boolT,
-  (prompts, done, consents, target, client, scopes) =>
-    consentPrompted.call(prompts, done).or(consentMissing.call(consents, target, client, scopes)),
+  (prompts, done, consents, target, client, source, scopes) =>
+    consentPrompted.call(prompts, done).or(consentMissing.call(consents, target, client, source, scopes)),
 );
 
 export const nextOperation = fn4(
@@ -832,7 +962,7 @@ export const nextOperation = fn4(
       ifElse(
         constraint(
           { id: "session/operation-order/consent", title: "login の次に consent を判定する", basis: [byDecision(dec.operationOrder)] },
-          needsConsent.call(prompts, done, ctx.get("consents"), target, req.get("client"), req.get("scopes")),
+          needsConsent.call(prompts, done, ctx.get("consents"), target, req.get("client"), req.get("source"), req.get("scopes")),
         ),
         Decision.of("NeedsOperation", Operation.of("Consent")),
         matchOption(
@@ -870,7 +1000,7 @@ export const errorFor = fn1(
         {
           id: "session/error-code/login-required",
           title: "prompt=none で認証が必要なときは login_required を返す",
-          basis: [applies(rq.corePromptNoneError), applies(rq.coreErrorsMay)],
+          basis: [partial(rq.corePromptNoneError, errorToRegisteredClient), applies(rq.coreErrorsMay)],
         },
         operation.eq(Operation.of("Login")),
       ),
@@ -930,6 +1060,7 @@ export const authorize = fn4(
             Code.make({
               account,
               client: req.get("client"),
+              source: req.get("source"),
               redirectUri: req.get("redirectUri"),
               codeChallenge: req.get("codeChallenge"),
               nonce: req.get("nonce"),
@@ -948,11 +1079,11 @@ export const authorize = fn4(
               title: "prompt=none のときは画面を表示せず、操作が必要ならエラーで拒否する",
               basis: [
                 applies(rq.corePromptNone),
-                applies(rq.corePromptNoneError),
+                partial(rq.corePromptNoneError, errorToRegisteredClient),
                 applies(rq.corePromptNoneNoInteraction),
                 partial(
                   rq.corePromptNoneErrorSentence,
-                  "利用者が未認証の場合と、同意が無い場合にエラーを返す。クライアントに事前設定された同意が無い場合と、その他の処理の条件は扱わない。",
+                  `利用者が未認証の場合と、同意が無い場合にエラーを返す。クライアントに事前設定された同意が無い場合と、その他の処理の条件は扱わない。${errorToRegisteredClient}`,
                 ),
               ],
             },
@@ -966,6 +1097,9 @@ export const authorize = fn4(
 
 const exampleScopes = setLit(Scope);
 type ScopesX = typeof exampleScopes;
+const registeredBeforeAuthentication =
+  "文書で登録するクライアントの開始の失敗だけを扱う。登録済みのクライアントでは、prompt=none の失敗を含む開始の失敗を、利用者の認証の前にリダイレクトする。ログインの前の取り消しでは、登録済みのクライアントと文書で登録するクライアントのどちらでも、認証の前にリダイレクトする。";
+
 const examplePrompts = setLit(Prompt);
 type PromptsX = typeof examplePrompts;
 const exampleFailure = Failure.of("Redirected", RedirectError.of("InvalidRequest"));
@@ -975,8 +1109,43 @@ type RequestStateX = typeof exampleState;
 const exampleReason = NoRedirectReason.of("UnknownClient");
 type ReasonX = typeof exampleReason;
 
+export const startFailureOf = fn2(
+  spec("startFailureOf", "認可の開始の失敗を、利用者の操作なしにリダイレクトで返してよいか判定し、返してはならなければ、リダイレクトを伴わない失敗に変える。登録済みのクライアントの redirect_uri だけを、信頼する宛先とする"),
+  param("client", ClientId),
+  param("failure", Failure),
+  Failure,
+  (client, failure) =>
+    matchSum(failure, {
+      Redirected: arm("error", (error) =>
+        ifElse(
+          constraint(
+            {
+              id: "session/start/trusted-destination",
+              title: "開始の失敗をリダイレクトで返すのは、宛先が登録済みのクライアントの redirect_uri のときだけである",
+              basis: [
+                partial(rq.rfc9700RedirectTrustedOnly, "利用者が操作する前の失敗にだけ適用する。ログイン済みで同意済みの利用者には、信頼しない宛先にも、操作なしで認可コードをリダイレクトで返す。"),
+                partial(rq.rfc9700RedirectPrecautions, "文書で登録するクライアントの開始の失敗だけを扱う。"),
+                partial(rq.rfc9700AuthenticateBeforeRedirect, registeredBeforeAuthentication),
+                partial(rq.rfc9700InformUntrusted, "失敗したことを画面で知らせることだけを扱う。画面から redirect_uri へ進む選択は設けない。"),
+                byDecision(dec.untrustedDestination),
+                byDecision(dec.trustedRegisteredDestination),
+              ],
+            },
+            registeredClients.keys().contains(client),
+          ),
+          Failure.of("Redirected", error),
+          Failure.of("NotRedirected", NoRedirectReason.of("UntrustedDestination")),
+        )),
+      NotRedirected: arm("reason", (reason) => Failure.of("NotRedirected", reason)),
+    }, {
+      id: "session/start/failure-kept",
+      title: "リダイレクトを伴わない失敗は、理由を変えない",
+      basis: [byDecision(dec.untrustedDestination)],
+    }),
+);
+
 export const startRequest = fn6(
-  spec("startRequest", "認可リクエストを検証して開始する。宛先の誤りはリダイレクトを伴わない失敗にする"),
+  spec("startRequest", "認可リクエストを検証して開始する。宛先の誤りと、文書が無いか検証に失敗した場合は、リダイレクトを伴わない失敗にする。文書で登録するクライアントのリクエストは、ほかの理由の失敗でも、リダイレクトを伴わない失敗にする"),
   param("params", StartParams),
   param("ctx", Context),
   param("now", intT),
@@ -989,6 +1158,7 @@ export const startRequest = fn6(
       AuthRequest.make({
         binding,
         client: params.get("client"),
+        source: registrationSourceOf.call(params.get("client")),
         redirectUri: params.get("redirectUri"),
         scopes,
         prompts,
@@ -1001,7 +1171,7 @@ export const startRequest = fn6(
         state,
       });
     const failed = (scopes: ScopesX, prompts: PromptsX, failure: FailureX) =>
-      Started.make({ request: requestOf(scopes, prompts, RequestState.of("Failed", failure)), code: none(Code) });
+      Started.make({ request: requestOf(scopes, prompts, RequestState.of("Failed", startFailureOf.call(params.get("client"), failure))), code: none(Code) });
     const destinationRejected = because(
       {
         id: "session/start/destination-rejected",
@@ -1013,7 +1183,7 @@ export const startRequest = fn6(
       },
       arm("reason", (reason: ReasonX) => failed(setLit(Scope), setLit(Prompt), Failure.of("NotRedirected", reason))),
     );
-    return matchResult(registrationOf.call(params.get("client")), {
+    return matchResult(registrationOf.call(params.get("client"), params.get("document")), {
       Err: destinationRejected,
       Ok: arm("registration", (registration) =>
       matchOption(checkDestination.call(registration, params.get("redirectUri")), {
@@ -1038,9 +1208,9 @@ export const startRequest = fn6(
         Some: because(
           {
             id: "session/start/parameter-rejected",
-            title: "宛先が正しく、ほかのパラメーターを受け付けられなければ、そのエラーをリダイレクトで返す失敗にする",
+            title: "宛先が正しく、ほかのパラメーターを受け付けられなければ、そのエラーの失敗にする",
             basis: [
-              partial(rq.coreRequestValidationError, "検証で見つけるエラーのうち、形式、response_type、scope、request、request_uri、code_challenge_method の誤りだけを扱う。"),
+              partial(rq.coreRequestValidationError, `検証で見つけるエラーのうち、形式、response_type、scope、request、request_uri、code_challenge_method の誤りだけを扱う。${errorToRegisteredClient}`),
               byDecision(dec.parameterOrder),
             ],
           },
@@ -1055,7 +1225,7 @@ export const startRequest = fn6(
               basis: [
                 applies(rq.corePromptUnknownValue),
                 partial(rq.rfcInvalidRequest, "invalid_request の定義のうち、不正なパラメーターの値だけを扱う。"),
-                partial(rq.coreRequestValidationError, "検証で見つけるエラーのうち、理解できない prompt の値だけを扱う。"),
+                partial(rq.coreRequestValidationError, `検証で見つけるエラーのうち、理解できない prompt の値だけを扱う。${errorToRegisteredClient}`),
                 byDecision(dec.rejectUnknownPrompt),
               ],
             },
@@ -1071,7 +1241,7 @@ export const startRequest = fn6(
                     id: "session/start/pkce-missing",
                     title: "PKCE が必須のクライアントのリクエストに code_challenge が無ければ、invalid_request の失敗にする",
                     basis: [
-                      applies(rq.pkceMissingChallenge),
+                      partial(rq.pkceMissingChallenge, errorToRegisteredClient),
                       partial(rq.rfcInvalidRequest, "invalid_request の定義のうち、必須のパラメーターの欠落だけを扱う。"),
                       byDecision(dec.pkceSetting),
                     ],
@@ -1089,7 +1259,7 @@ export const startRequest = fn6(
                       Granted: arm("code", (code) =>
                         Started.make({ request: base.with({ state: RequestState.of("Issued", codeId) }), code: some(code) })),
                       Rejected: arm("failure", (failure) =>
-                        Started.make({ request: base.with({ state: RequestState.of("Failed", failure) }), code: none(Code) })),
+                        Started.make({ request: base.with({ state: RequestState.of("Failed", startFailureOf.call(params.get("client"), failure)) }), code: none(Code) })),
                     },
                     {
                       id: "session/start/authorization-outcome",
@@ -1139,7 +1309,7 @@ export const requestFresh = fn2(
 );
 
 export const acceptOperation = fn5(
-  spec("acceptOperation", "操作を受け付けられるか判定する。リクエストの Cookie の値が一致し、期限内の操作待ちで、次に必要な操作と一致するときだけ受け付ける"),
+  spec("acceptOperation", "操作を受け付けられるか判定する。リクエストの Cookie の値が一致し、期限内の操作待ちで、クライアントが開始時の出どころのまま有効で、次に必要な操作と一致するときだけ受け付ける"),
   param("req", AuthRequest),
   param("presented", optionOf(RequestBindingId)),
   param("ctx", Context),
@@ -1152,6 +1322,9 @@ export const acceptOperation = fn5(
       err(PendingState, Refusal.of("WrongBrowser")),
     ifElse(
       requestFresh.call(req, now).not(),
+      err(PendingState, Refusal.of("NotPending")),
+    ifElse(
+      registrationStillValid.call(req).not(),
       err(PendingState, Refusal.of("NotPending")),
       matchSum(
         req.get("state"),
@@ -1184,7 +1357,7 @@ export const acceptOperation = fn5(
           title: "操作は、操作待ちのリクエストだけが受け付ける",
           basis: [byDecision(dec.pendingOnly)],
         },
-      ))),
+      )))),
 );
 
 export const settle = fn5(
@@ -1372,7 +1545,7 @@ export const giveConsent = fn5(
                   settle.call(
                     req,
                     ctx.with({
-                      consents: ctx.get("consents").union(req.get("scopes").map("scope", (scope) => Consent.make({ account: target, client: req.get("client"), scope }))),
+                      consents: ctx.get("consents").union(req.get("scopes").map("scope", (scope) => Consent.make({ account: target, client: req.get("client"), source: req.get("source"), scope }))),
                     }),
                     target,
                     pending.get("done").union(setLit(Operation, Operation.of("Consent"))),
@@ -1447,6 +1620,9 @@ export const cancelRequest = fn3(
     ifElse(
       requestFresh.call(req, now).not(),
       err(AuthRequest, Refusal.of("NotPending")),
+    ifElse(
+      registrationStillValid.call(req).not(),
+      err(AuthRequest, Refusal.of("NotPending")),
       matchSum(
         req.get("state"),
         {
@@ -1473,7 +1649,7 @@ export const cancelRequest = fn3(
           title: "取り消せるのは、操作待ちのリクエストだけである",
           basis: [byDecision(dec.pendingOnly)],
         },
-      ))),
+      )))),
 );
 
 export const completeRequest = fn5(
@@ -1490,6 +1666,9 @@ export const completeRequest = fn5(
       err(Started, Refusal.of("WrongBrowser")),
     ifElse(
       requestFresh.call(req, now).not(),
+      err(Started, Refusal.of("NotPending")),
+    ifElse(
+      registrationStillValid.call(req).not(),
       err(Started, Refusal.of("NotPending")),
       matchSum(
         req.get("state"),
@@ -1517,7 +1696,7 @@ export const completeRequest = fn5(
           title: "発行を完了できるのは、操作待ちのリクエストだけである",
           basis: [byDecision(dec.pendingOnly)],
         },
-      ))),
+      )))),
 );
 
 export const logoutAccount = fn2(
@@ -1760,6 +1939,21 @@ export const verifierMatches = fn2(
     }),
 );
 
+export const codeSourceMatches = fn1(
+  spec("codeSourceMatches", "認可コードの出どころが、発行先のクライアントの今の出どころと一致するか判定する"),
+  param("code", Code),
+  boolT,
+  (code) =>
+    constraint(
+      {
+        id: "session/exchange/registration-source",
+        title: "認可コードの出どころがクライアントの今の出どころと異なれば、交換を拒否する",
+        basis: [partial(rq.rfcInvalidGrant, invalidGrantPartial), byDecision(dec.deregisteredClientCodes)],
+      },
+      code.get("source").eq(registrationSourceOf.call(code.get("client"))),
+    ),
+);
+
 export const notExpired = fn2(
   spec("notExpired", "コードが有効期限内か判定する"),
   param("code", Code),
@@ -1811,10 +2005,10 @@ export const exchangeCode = fn5(
         constraint(
           {
             id: "session/exchange/issued-client-before-replay",
-            title: "使用済みかを調べる前に、コードの発行先のクライアントかを確認し、異なれば invalid_grant を返してコードもトークンも変えない",
-            basis: [byDecision(dec.issuedClientBeforeReplay)],
+            title: "使用済みかを調べる前に、コードの発行先のクライアントと出どころを確認し、どちらかが異なれば invalid_grant を返してコードもトークンも変えない",
+            basis: [byDecision(dec.issuedClientBeforeReplay), byDecision(dec.deregisteredClientCodes)],
           },
-          clientMatches.call(code, input.get("client")),
+          clientMatches.call(code, input.get("client")).and(codeSourceMatches.call(code)),
         ),
         ifElse(
           replayDetected.call(code),
@@ -1865,8 +2059,9 @@ export const revokeTokensOf = fn2(
               id: "session/code/revoke-tokens",
               title: "再提示されたコードから発行したトークンを失効させる",
               basis: [
-                partial(rq.rfcCodeRevoke, "SHOULD のうち、発行先のクライアントが再提示したときだけ失効させる。発行先と異なるクライアントの提示で失効させると、攻撃者が別のクライアントのトークンを失効させられるため、適用しない。"),
+                partial(rq.rfcCodeRevoke, "SHOULD のうち、発行先のクライアントが、出どころの変わらないコードを再提示したときだけ失効させる。発行先と異なるクライアントの提示で失効させると、攻撃者が別のクライアントのトークンを失効させられるため、適用しない。出どころが変わったコードの提示で失効させると、認証情報を持たない第三者が正規のトークンを失効させられるため、適用しない。"),
                 byDecision(dec.issuedClientBeforeReplay),
+                byDecision(dec.deregisteredClientCodes),
                 byDecision(dec.tokenOfCode),
               ],
             },
@@ -1898,12 +2093,12 @@ export const grantOf = fn4(
 );
 
 export const ruleFns = [
-  s256Challenge, registrationOf, requestLifetimeAllowed, requestExpiryAt, ...secretFns, ...redirectUriFns, ...clientAuthFns, ...idTokenFns, ...scopeFns, ...parameterFns, checkDestination, promptOfToken, parsePrompt, hasPromptConflict, effectivePrompts,
+  s256Challenge, requestLifetimeAllowed, requestExpiryAt, ...secretFns, ...redirectUriFns, ...idTokenFns, ...clientDocumentFns, discoveredRegistrationOf, registrationOf, ...clientAuthFns, ...scopeFns, ...parameterFns, checkDestination, registrationSourceOf, registrationStillValid, promptOfToken, parsePrompt, hasPromptConflict, effectivePrompts,
   hintMismatch, candidates, soleCandidate, selectableAccounts, needsCreate, needsSelect, promptedLogin, sessionMissing, expiredAuth,
   authenticatedInRequest, authStale, requestLoginOutdated, needsLogin, consentPrompted, consentMissing, needsConsent, nextOperation, errorFor, authTimeOf, authorize,
-  startRequest, originMatches, requestFresh, acceptOperation, settle, authenticationFor, selectAccount, loginAccount, giveConsent, registerAccount,
+  startFailureOf, startRequest, originMatches, requestFresh, acceptOperation, settle, authenticationFor, selectAccount, loginAccount, giveConsent, registerAccount,
   cancelRequest, completeRequest, logoutAccount, renewable, renewSessions, doneOf, authenticatedOf, eventsOf, issuanceOf, isUsed, replayDetected, clientMatches,
-  redirectMatches, verifierMatches, notExpired, exchangeCode, revokeTokensOf, grantOf, ...httpFns, ...userInfoFns, codeLifetimeAllowed,
+  redirectMatches, verifierMatches, codeSourceMatches, notExpired, exchangeCode, revokeTokensOf, grantOf, ...httpFns, ...userInfoFns, codeLifetimeAllowed,
 ] as const;
 
 export const externs = [asciiBytes, sha256, base64url, interpretUri, interpretServerUri, ...secretExterns] as const;

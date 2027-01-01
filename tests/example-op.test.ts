@@ -18,6 +18,12 @@ const basic = (client: string, secret: string) => ({ authorization: `Basic ${Buf
 const tokensOf = async (provider: Provider, code: string, verifier: string) =>
   jsonOf(await exchange(provider, { client_id: "public", code, code_verifier: verifier }));
 
+const aliceHint = async (provider: Provider) => {
+  const authorization = createAuthorization();
+  const code = codeOf(await authorizeWithLogin(createBrowser(provider), authorization, "alice"));
+  return textIn(await tokensOf(provider, code, authorization.verifier), "id_token");
+};
+
 describe("認可コードフロー", () => {
   it("新規登録、同意、コードの交換、ID Token の検証、UserInfo まで完了する", async () => {
     const provider = createProvider();
@@ -86,6 +92,34 @@ describe("認可コードフロー", () => {
     const forged = `${hint.slice(0, hint.lastIndexOf("."))}.${Buffer.alloc(256).toString("base64url")}`;
     const rejected = await browser.open(createAuthorization("public", { prompt: "none", id_token_hint: forged }).parameters);
     expect(locationOf(rejected).searchParams.get("error")).toBe("invalid_request");
+  });
+
+  it("ログイン中の利用者が id_token_hint の利用者と異なれば、prompt=none は login_required を返す", async () => {
+    const provider = createProvider(["alice", "bob"]);
+    const hint = await aliceHint(provider);
+    const browser = createBrowser(provider);
+    await authorizeWithLogin(browser, createAuthorization(), "bob");
+    expect(locationOf(await browser.open(createAuthorization("public", { prompt: "none" }).parameters)).searchParams.has("code")).toBe(true);
+
+    const authorization = createAuthorization("public", { prompt: "none", id_token_hint: hint });
+    const response = await browser.open(authorization.parameters);
+    expect(response.status).toBe(303);
+    expect(Object.fromEntries(locationOf(response).searchParams)).toEqual({ from: "op", error: "login_required", state: authorization.state, iss: issuer });
+  });
+
+  it("id_token_hint の利用者と異なる登録済みの利用者がログインすると、認可コードを発行せず login_required を返す", async () => {
+    const provider = createProvider(["alice", "bob"]);
+    const hint = await aliceHint(provider);
+    codeOf(await authorizeWithLogin(createBrowser(provider), createAuthorization(), "bob"));
+    const browser = createBrowser(provider);
+    const authorization = createAuthorization("public", { prompt: "login", id_token_hint: hint });
+    const login = await pageOf(await browser.open(authorization.parameters));
+    const issued = provider.state().session.codes.size;
+    const response = await browser.submit(login, "login", { username: "bob", password });
+
+    expect(response.status).toBe(303);
+    expect(Object.fromEntries(locationOf(response).searchParams)).toEqual({ from: "op", error: "login_required", state: authorization.state, iss: issuer });
+    expect(provider.state().session.codes.size).toBe(issued);
   });
 
   it("2つのアカウントでログインしていれば、選択したアカウントで完了する", async () => {
@@ -706,6 +740,12 @@ describe("トークンエンドポイント", () => {
     ["ヘッダーと本文の client_id の食い違い", "basic", { client_id: "public" }, basic("basic", credentials.basic), 400, "invalid_request"],
     ["復号できない Basic", "basic", {}, { authorization: "Basic %%%" }, 401, "invalid_client"],
     ["正しくない client_secret", "basic", {}, basic("basic", credentials.post), 401, "invalid_client"],
+    ["公開クライアントの client_assertion", "public", { client_id: "public", client_assertion: "a.b.c" }, {}, 401, "invalid_client"],
+    ["公開クライアントの client_assertion_type だけ", "public", { client_id: "public", client_assertion_type: "urn:ietf:params:oauth:client-assertion-type:jwt-bearer" }, {}, 401, "invalid_client"],
+    ["client_id の無い client_assertion", "public", { client_assertion: "a.b.c" }, {}, 401, "invalid_client"],
+    ["Basic と client_assertion の併用", "basic", { client_assertion: "a.b.c" }, basic("basic", credentials.basic), 400, "invalid_request"],
+    ["client_secret と client_assertion の併用", "post", { client_id: "post", client_secret: credentials.post, client_assertion: "a.b.c" }, {}, 400, "invalid_request"],
+    ["形式に合わない client_secret と client_assertion の併用", "post", { client_id: "post", client_secret: "short", client_assertion: "a.b.c" }, {}, 400, "invalid_request"],
     ["形式に合わない本文の client_secret", "post", { client_id: "post", client_secret: "short" }, {}, 401, "invalid_client"],
     ["形式に合わない code_verifier", "public", { client_id: "public", code_verifier: "short" }, {}, 400, "invalid_request"],
     ["対応しない grant_type", "public", { client_id: "public", grant_type: "password" }, {}, 400, "unsupported_grant_type"],

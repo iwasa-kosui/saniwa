@@ -52,7 +52,7 @@ const params = (changed: Readonly<Record<string, Value>>): Value =>
   record({
     browser: "b1", client: "c1", redirectUri: uri, prompt: "", maxAge: none_, idTokenHint: none_,
     codeChallenge: some("E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"), challengeMethod: "S256", nonce: none_, clientState: none_,
-    responseType: "code", scope: "openid", requestObject: tag("Absent"), malformed: false, ...changed,
+    responseType: "code", scope: "openid", requestObject: tag("Absent"), malformed: false, document: none_, ...changed,
   });
 const context = record({ accounts: { kind: "set", items: ["a1"] }, session: { kind: "map", entries: [] }, consents: { kind: "set", items: [] } });
 const startIn = (m: Module, changed: Readonly<Record<string, Value>>): Value =>
@@ -106,7 +106,7 @@ describe("クライアントの登録内容による scope の制限", () => {
 
   it("登録内容を減らしても、発行済みのコードから作るトークンの scope は変わらない", () => {
     const code = record({
-      account: "a1", client: "c1", redirectUri: uri, codeChallenge: none_, nonce: none_, scopes: scopesValue(["Openid", "Profile"]), authTime: 0, expiresAt: 2, state: tag("Issued"),
+      account: "a1", client: "c1", source: tag("Preregistered"), redirectUri: uri, codeChallenge: none_, nonce: none_, scopes: scopesValue(["Openid", "Profile"]), authTime: 0, expiresAt: 2, state: tag("Issued"),
     });
     const input = record({ client: "c1", credentials: tag("BasicCredentials", "secret-of-client-1-abcdefghijklmnopqrstuvwx"), redirectUri: uri, verifier: none_ });
     const exchanged = runIn(registeringOnly(["Openid"]), "exchangeCode", code, input, 0, "t1", "k1");

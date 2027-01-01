@@ -1,6 +1,6 @@
 import { idType, int, ok, ValueMap, ValueSet } from "../../generated/typescript/runtime.ts";
 import type { Brand, Result } from "../../generated/typescript/runtime.ts";
-import { create, Duration, Endpoints, Scope, ServerUri } from "../../generated/typescript/session.ts";
+import { ClientIdMetadataDocuments, create, Duration, Endpoints, Scope, ServerUri } from "../../generated/typescript/session.ts";
 import type { ClientId, ClientRegistration } from "../../generated/typescript/session.ts";
 import { standardExterns } from "../../generated/typescript/standard.ts";
 import { ThrottlePolicy } from "./domain/login-throttle.ts";
@@ -69,6 +69,7 @@ export const createProviderConfig = (
     idTokenLifetime: Duration.from(3600),
     registeredClients: ValueMap.from(clients.map(({ id, registration }) => [id, registration] as const)),
     endpoints,
+    clientIdMetadataDocuments: ClientIdMetadataDocuments.Disabled,
     documentClientScopes: ValueSet.of(Scope.Openid),
   });
   const clientNames = ValueMap.from(clients.map(({ id, name }) => [id, name] as const));

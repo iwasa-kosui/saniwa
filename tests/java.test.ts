@@ -22,6 +22,7 @@ import { maxAgeBoundary } from "./support/max-age-boundary.ts";
 import { oauthScopeCases } from "./support/oauth-scope-cases.ts";
 import { responseScenarioOf } from "./support/response-scenario.ts";
 import { scenarioOf } from "./support/scenario.ts";
+import { boundariesOf, lengthVectorsOf } from "./support/string-lengths.ts";
 import { synthetic, syntheticCases } from "./support/synthetic.ts";
 import { casesOf, expectedKeys, failed, requestLines, responseKeys } from "./support/wire.ts";
 import type { Case, Wire } from "./support/wire.ts";
@@ -397,6 +398,14 @@ describe("制約つきの型", () => {
       ...probes("saniwa.synthetic.Label", false, ["abcd", null]),
     ];
     expect(ask(all.map((p) => ({ fn: "$accepts", args: [p.type, p.input] })))).toEqual(all.map((p) => key(p.ok)));
+  });
+});
+
+describe("文字列の長さ", () => {
+  it("コードポイント数で数える (対になっていないサロゲートは1と数える)", () => {
+    const probes = lengthVectorsOf("java").flatMap((v) => boundariesOf(v.length).map((b) => ({ ...b, name: v.name, text: v.text })));
+    const answered = ask(probes.map((p) => ({ fn: `$${p.limit}`, args: [p.value, p.text] })));
+    expect(probes.map((p, i) => [p.name, p.limit, p.value, answered[i]])).toEqual(probes.map((p) => [p.name, p.limit, p.value, key(p.accepted)]));
   });
 });
 

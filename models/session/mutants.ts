@@ -8,7 +8,7 @@ import { profileClaims } from "./claims.ts";
 import { supportedScopes } from "./oauth-scope.ts";
 import { recordedRequest, requestCookieCounted } from "./request-cookie-limit.ts";
 import { requestLifetime } from "./rules.ts";
-import { AccountId, AuthorizationRedirect, AuthorizationResponse, AuthorizationResult, BrowserId, BrowserSecret, ClientId, ClientState, ErrorCode, ErrorPage, HeaderValue, LoginTarget, Nonce, Operation, PageReason, RedirectUri, Refusal, RequestBindingId, RequestCookie, RequestId, Screen, ServerUri } from "./types.ts";
+import { AccountId, AuthorizationRedirect, AuthorizationResponse, AuthorizationResult, BrowserId, BrowserSecret, ClientId, ClientPresentation, ClientState, CompletionPage, DocumentResponse, ErrorCode, ErrorPage, HeaderValue, LoginTarget, NoRedirectReason, Nonce, Operation, PageReason, RedirectUri, Refusal, RegistrationSource, RequestBindingId, RequestCookie, RequestId, Screen, ServerUri } from "./types.ts";
 
 const first = (args: readonly Expr[]): Expr => args[0] ?? constantFalse;
 
@@ -90,6 +90,13 @@ const dropConstraint = (name: string, target: string, summary: string, fn: strin
   target,
   summary,
   apply: (m) => rewriteFnBody(m, fn, (e) => (e.kind === "constraint" && e.constraint.id === id ? constantTrue : e)),
+});
+
+const failConstraint = (name: string, target: string, summary: string, fn: string, id: string): Mutation => ({
+  name,
+  target,
+  summary,
+  apply: (m) => rewriteFnBody(m, fn, (e) => (e.kind === "constraint" && e.constraint.id === id ? constantFalse : e)),
 });
 
 const countedCookie = (cookies: Expr, rid: Ident): Expr => ({
@@ -273,6 +280,22 @@ export const mutants: readonly Mutation[] = [
   },
   changeField("reuseConsentOfOtherClient", "consentRequired", "どのクライアントのリクエストでも、クライアント c1 への同意があれば同意を求めない", "consentMissing", "client", ClientId.lit("c1").expr),
   stub("skipConsentCheck", "consentRequired", "既存の同意が無くても同意を求めない", "consentMissing", () => constantFalse),
+  changeField("recordWrongCodeSource", "documentClientCodeBound", "認可コードに、リクエストの出どころではなく事前の登録を記録する", "authorize", "source", RegistrationSource.of("Preregistered").expr),
+  {
+    name: "ignoreConsentSource",
+    target: "consentRequired",
+    summary: "登録内容の出どころが異なる同意も、同意として使う",
+    apply: (m) =>
+      rewriteFnBody(m, "consentMissing", (e) => {
+        if (e.kind !== "contains" || e.item.kind !== "record") return e;
+        const item = e.item;
+        const from = (source: "Preregistered" | "Document"): Expr => ({
+          ...e,
+          item: { ...item, fields: item.fields.map((f) => (f.name === "source" ? { ...f, value: RegistrationSource.of(source).expr } : f)) },
+        });
+        return { kind: "binary", op: "or", left: from("Preregistered"), right: from("Document") };
+      }),
+  },
   stub("skipLoginPrompt", "loginPromptHonored", "prompt=login でもリクエスト内の認証を求めない", "promptedLogin", () => constantFalse),
   {
     name: "skipSelectPrompt",
@@ -467,7 +490,7 @@ export const mutants: readonly Mutation[] = [
     summary: "必要な操作が残っていても、発行の完了を求める",
     apply: (m) =>
       rewriteFnBody(m, "authorizationResponse", (e) =>
-        e.kind === "variant" && e.name === "Interact" ? AuthorizationResponse.of("Complete").expr : e),
+        e.kind === "variant" && e.name === "Interact" ? AuthorizationResponse.of("Complete", CompletionPage.make({ discovered: none(ClientPresentation) })).expr : e),
   },
   {
     name: "offerMismatchedAccounts",
@@ -712,5 +735,102 @@ export const mutants: readonly Mutation[] = [
     summary: "code_challenge の無いコードを、code_verifier を付けて交換できる",
     apply: (m) =>
       rewriteFnBody(m, "verifierMatches", (e) => (e.kind === "binary" && e.op === "eq" && e.right.kind === "none" ? constantTrue : e)),
+  },
+  dropConstraint(
+    "acceptOtherClientDocument", "documentClientAdmitted", "文書の client_id が、リクエストの client_id と異なっていても受け入れる",
+    "documentIdentityFailure", "session/client-document/client-id",
+  ),
+  dropConstraint(
+    "acceptErrorDocument", "documentClientAdmitted", "状態コードが 200 でない応答の文書を受け入れる",
+    "readDocument", "session/client-document/status",
+  ),
+  failConstraint(
+    "acceptSecretInDocument", "documentClientAdmitted", "client_secret を含む文書を受け入れる",
+    "documentCredentialFailure", "session/client-document/no-client-secret",
+  ),
+  dropConstraint(
+    "acceptUnsupportedDocumentMethod", "documentClientAdmitted", "認証の方式に none の無い文書を受け入れる",
+    "documentAuthenticationFailure", "session/client-document/none-selectable",
+  ),
+  failConstraint(
+    "acceptAddressRedirectUri", "documentClientAdmitted", "127.0.0.1 と [::1] 以外の IP アドレスの redirect_uri を持つ文書を受け入れる",
+    "documentAddressFailure", "session/client-document/redirect-addresses",
+  ),
+  failConstraint(
+    "rejectTemporaryFailure", "documentFailureScreen", "文書の取得の一時的な失敗を、文書を受け入れない場合と同じ理由にする",
+    "isTemporaryDocumentStatus", "session/client-document/temporary-status",
+  ),
+  {
+    name: "preferDocument",
+    target: "registeredDestinationKept",
+    summary: "登録済みのクライアントでも、文書の内容を登録内容より優先する。URL の client_id を登録した場合を、どの client_id も URL とみなすことで表す",
+    apply: (m) =>
+      rewriteFnBody(
+        rewriteFnBody(replaceCalls(m, "isClientIdentifierUrl", () => constantTrue), "usesMetadataDocument", (e) => (e.kind === "constraint" && e.constraint.id === "session/client-document/not-registered" ? constantTrue : e)),
+        "registrationOf",
+        (e) =>
+          e.kind === "constraint" && e.constraint.id === "session/destination/registered-first"
+            ? { kind: "binary", op: "and", left: e, right: { kind: "binary", op: "eq", left: { kind: "ref", name: identOf("document") }, right: none(DocumentResponse).expr } }
+            : e,
+      ),
+  },
+  {
+    name: "hideDocumentFailure",
+    target: "documentFailureScreen",
+    summary: "文書の検証に失敗したことを、未登録のクライアントとして画面に示す",
+    apply: (m) =>
+      rewriteFnBody(m, "pageReasonOf", (e) => (e.kind === "enumLit" && e.member === "ClientDocumentRejected" ? PageReason.of("UnknownClient").expr : e)),
+  },
+  stub("hideClientHost", "discoveredClientPresented", "文書で登録するクライアントの画面に、ホスト名を渡さない", "clientPresentation", () => none(ClientPresentation).expr),
+  failConstraint(
+    "hideLoopbackDestination", "discoveredClientPresented", "https のループバックの redirect_uri を、端末のアプリに届かない宛先と示す",
+    "presentationOf", "session/client-document/loopback-destination",
+  ),
+  failConstraint(
+    "hideCustomSchemeDestination", "discoveredClientPresented", "独自スキームの redirect_uri を、端末のアプリに届かない宛先と示す",
+    "presentationOf", "session/client-document/non-https-destination",
+  ),
+  dropConstraint(
+    "redirectFailureToUntrusted", "untrustedFailureNotRedirected", "文書で登録するクライアントの開始の失敗を、redirect_uri へのリダイレクトで返す",
+    "startFailureOf", "session/start/trusted-destination",
+  ),
+  {
+    name: "ignoreUnsupportedCredentials",
+    target: "tokenClientRead",
+    summary: "対応しない方法の認証情報を、認証情報が無いものとして扱う",
+    apply: (m) =>
+      rewriteFnBody(m, "presentedClientOf", (e) => {
+        if (e.kind !== "match") return e;
+        const absent = e.branches.find((b) => b.variant === "NoSecret");
+        return absent === undefined
+          ? e
+          : { ...e, branches: e.branches.map((b) => (b.variant === "UnsupportedCredentials" ? { ...absent, variant: b.variant } : b)) };
+      }),
+  },
+  {
+    name: "acceptCombinedCredentials",
+    target: "tokenClientRead",
+    summary: "client_secret と対応しない方法の認証情報の併用を、invalid_request で拒否しない",
+    apply: (m) =>
+      rewriteFnBody(m, "usesTwoMethods", (e) =>
+        e.kind === "binary" && e.op === "eq" && e.right.kind === "variant" && e.right.name === "CombinedCredentials" ? constantFalse : e),
+  },
+  changeField("hideDocumentSupport", "documentSupportAnnounced", "文書による登録を使う設定でも、メタデータで対応を否定する", "providerMetadata", "clientIdMetadataDocumentSupported", constantFalse),
+  stub("ignoreDocumentRedirectUri", "documentClientCodeBound", "redirect_uri を、文書から作った登録内容と照合しない", "checkDestination", () => none(NoRedirectReason).expr),
+  {
+    name: "acceptDocumentClientCredentials",
+    target: "grantAuthenticated",
+    summary: "文書で登録するクライアントが、認証情報を付けた交換も受け付ける",
+    apply: (m) => rewriteFnBody(m, "discoveredClientAuthenticated", (e) => (e.kind === "call" && e.fn === "credentialsMatch" ? constantTrue : e)),
+  },
+  {
+    name: "documentClientTakesOtherCodes",
+    target: "stolenCodeUseless",
+    summary: "攻撃者が文書で登録したクライアントは、ほかのクライアントに発行されたコードも交換できる",
+    apply: (m) =>
+      rewriteFnBody(m, "clientMatches", (e) =>
+        e.kind === "constraint"
+          ? { ...e, body: { kind: "binary", op: "or", left: e.body, right: { kind: "binary", op: "eq", left: { kind: "ref", name: identOf("client") }, right: ClientId.lit("attacker_document").expr } } }
+          : e),
   },
 ];

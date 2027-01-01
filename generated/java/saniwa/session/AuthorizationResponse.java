@@ -10,7 +10,11 @@ public sealed interface AuthorizationResponse {
     }
   }
 
-  record Complete() implements AuthorizationResponse {}
+  record Complete(CompletionPage value) implements AuthorizationResponse {
+    public Complete {
+      Objects.requireNonNull(value, "value");
+    }
+  }
 
   record Redirect(AuthorizationRedirect value) implements AuthorizationResponse {
     public Redirect {

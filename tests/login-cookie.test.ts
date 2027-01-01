@@ -61,6 +61,7 @@ describe("ログイン状態の Cookie の値の入れ替え", () => {
         record({
           binding: digestOf("request-1".padEnd(43, "x")),
           client: "c1",
+          source: { kind: "variant", tag: "Preregistered" },
           redirectUri: "https://client.example/callback",
           scopes: set({ kind: "variant", tag: "Openid" }),
           prompts: set({ kind: "variant", tag: "Login" }),
