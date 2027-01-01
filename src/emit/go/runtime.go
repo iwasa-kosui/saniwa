@@ -313,8 +313,12 @@ func isText(c rune) bool {
 func isMultilineText(c rune) bool { return c == '\n' || isText(c) }
 
 func isBlank(c rune) bool {
-	return '\t' <= c && c <= '\r' || c == ' ' || c == 0x85 || c == 0xa0 || c == 0x1680 || 0x2000 <= c && c <= 0x200a ||
-		c == 0x2028 || c == 0x2029 || c == 0x202f || c == 0x205f || c == 0x3000
+	return '\t' <= c && c <= '\r' || c == ' ' || c == 0x85 || c == 0xa0 || c == 0xad || c == 0x34f || c == 0x61c ||
+		0x115f <= c && c <= 0x1160 || c == 0x1680 || 0x17b4 <= c && c <= 0x17b5 || 0x180b <= c && c <= 0x180f ||
+		0x2000 <= c && c <= 0x200f || 0x2028 <= c && c <= 0x202f || 0x205f <= c && c <= 0x206f || c == 0x2800 ||
+		c == 0x3000 || c == 0x3164 || 0xfe00 <= c && c <= 0xfe0f || c == 0xfeff || c == 0xffa0 ||
+		0xfff0 <= c && c <= 0xfff8 || 0x13441 <= c && c <= 0x13442 || 0x1bca0 <= c && c <= 0x1bca3 ||
+		0x1d173 <= c && c <= 0x1d17a || 0xe0000 <= c && c <= 0xe0fff
 }
 
 func consistsOfRunes(name, text string, allowed func(c rune) bool) string {
@@ -332,7 +336,7 @@ func MultilineText(text string) string {
 
 func NotBlank(text string) string {
 	if !strings.ContainsFunc(text, func(c rune) bool { return !isBlank(c) }) {
-		return "空か、空白だけの文字列です"
+		return "空か、空白や表示されない文字だけの文字列です"
 	}
 	return ""
 }

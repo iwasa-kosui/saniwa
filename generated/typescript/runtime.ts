@@ -52,7 +52,9 @@ const charsets = {
   multilineText: new RegExp(`^[\\x0a${textRanges}]*$`, "u"),
 } as const;
 
-const blank = /^[\t-\r\x20\x85\xa0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]*$/u;
+const blankRanges = `\\t-\\r\\x20\\x85\\xa0\\xad\\u034f\\u061c\\u115f-\\u1160\\u1680\\u17b4-\\u17b5\\u180b-\\u180f\\u2000-\\u200f\\u2028-\\u202f\\u205f-\\u206f\\u2800\\u3000\\u3164\\ufe00-\\ufe0f\\ufeff\\uffa0\\ufff0-\\ufff8\\u{13441}-\\u{13442}\\u{1bca0}-\\u{1bca3}\\u{1d173}-\\u{1d17a}\\u{e0000}-\\u{e0fff}`;
+
+const blank = new RegExp(`^[${blankRanges}]*$`, "u");
 
 const numberOf = (text: string): number | undefined => {
   let number = 0;
@@ -105,7 +107,7 @@ export const stringType = <T>(
   parserOf(type, (v) => {
     if (typeof v !== "string") return "文字列ではありません";
     if (!charsets[limits.charset].test(v)) return `文字集合 ${limits.charset} に含まれない文字があります`;
-    const violation = lengthViolation(v, limits) ?? (limits.notBlank === true && blank.test(v) ? "空か、空白だけの文字列です" : undefined);
+    const violation = lengthViolation(v, limits) ?? (limits.notBlank === true && blank.test(v) ? "空か、空白や表示されない文字だけの文字列です" : undefined);
     if (violation !== undefined) return violation;
     return limits.format === undefined || formats[limits.format](v) ? undefined : `書式 ${limits.format} に合いません`;
   });

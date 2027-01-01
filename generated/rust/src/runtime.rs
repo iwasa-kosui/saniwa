@@ -152,13 +152,27 @@ const fn is_blank(c: char) -> bool {
             | ' '
             | '\u{85}'
             | '\u{a0}'
+            | '\u{ad}'
+            | '\u{34f}'
+            | '\u{61c}'
+            | '\u{115f}'..='\u{1160}'
             | '\u{1680}'
-            | '\u{2000}'..='\u{200a}'
-            | '\u{2028}'
-            | '\u{2029}'
-            | '\u{202f}'
-            | '\u{205f}'
+            | '\u{17b4}'..='\u{17b5}'
+            | '\u{180b}'..='\u{180f}'
+            | '\u{2000}'..='\u{200f}'
+            | '\u{2028}'..='\u{202f}'
+            | '\u{205f}'..='\u{206f}'
+            | '\u{2800}'
             | '\u{3000}'
+            | '\u{3164}'
+            | '\u{fe00}'..='\u{fe0f}'
+            | '\u{feff}'
+            | '\u{ffa0}'
+            | '\u{fff0}'..='\u{fff8}'
+            | '\u{13441}'..='\u{13442}'
+            | '\u{1bca0}'..='\u{1bca3}'
+            | '\u{1d173}'..='\u{1d17a}'
+            | '\u{e0000}'..='\u{e0fff}'
     )
 }
 
@@ -280,7 +294,7 @@ pub fn check_non_blank_string(
 ) -> Result<String, ParseError> {
     let text = check_string(type_name, text, charset, min_length, max_length)?;
     if text.chars().all(is_blank) {
-        return Err(ParseError::new(type_name, "空か、空白だけの文字列です"));
+        return Err(ParseError::new(type_name, "空か、空白や表示されない文字だけの文字列です"));
     }
     Ok(text)
 }

@@ -98,7 +98,7 @@ export const describeConstraintViolation = (decl: TypeDecl, value: string): stri
       const length = [...value].length;
       if (decl.minLength !== undefined && length < decl.minLength) return `長さが下限 ${decl.minLength} 未満です`;
       if (decl.maxLength !== undefined && length > decl.maxLength) return `長さが上限 ${decl.maxLength} を超えています`;
-      if (decl.notBlank === true && blankPattern.test(value)) return "空か、空白だけの文字列です";
+      if (decl.notBlank === true && blankPattern.test(value)) return "空か、空白や表示されない文字だけの文字列です";
       if (decl.format !== undefined && !formats[decl.format].matches(value)) return `書式 ${decl.format} に合いません`;
       return undefined;
     }

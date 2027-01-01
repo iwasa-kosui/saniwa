@@ -259,7 +259,7 @@ describe("抽象の宣言が無いときの Quint の生成", () => {
       };
       const item = generated(changed).unchecked.find((u) => u.category === "型の抽象" && u.target === "Nonce");
       expect(item?.text, charset).toContain(`文字集合 ${charset} (`);
-      expect(item?.text, charset).toContain("空と空白だけの値は不可");
+      expect(item?.text, charset).toContain("空と、空白や表示されない文字だけの値は不可");
       const r = without(changed, (m) => ({ ...m, typeAbstractions: m.typeAbstractions.filter((a) => a.concrete !== "Nonce") }));
       expect(r.ok, charset).toBe(false);
       if (!r.ok && r.error.stage === "emit") expect(r.error.errors.map((e) => e.target), charset).toContain("型 Nonce");
