@@ -8,6 +8,7 @@ import { ClientName } from "../config.ts";
 import type { LoginThrottleSettings, RegisteredClient } from "../config.ts";
 import { composeOpenIdProvider } from "../demo.ts";
 import type { OpenIdProvider, User } from "../demo.ts";
+import { TransportSecurity } from "../domain/response-protection.ts";
 import { Password, Username } from "../host/accounts.ts";
 import type { Clock } from "../host/clock.ts";
 import { generateSigningKey } from "../host/keys.ts";
@@ -64,6 +65,7 @@ export const createConformanceProvider = async ({ clock, random, reportError }: 
     signingKey: await generateSigningKey(),
     openStore: createMemoryStore,
     openThrottleStore: createMemoryThrottleStore,
+    transportSecurity: TransportSecurity.NotSent,
     loginThrottle,
     clock,
     random,

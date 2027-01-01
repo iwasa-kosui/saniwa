@@ -4,6 +4,7 @@ import type { LoginThrottleSettings, RegisteredClient } from "../examples/typesc
 import { createOpenIdProvider } from "../examples/typescript-op/demo.ts";
 import { ThrottleKey } from "../examples/typescript-op/domain/login-throttle.ts";
 import { RequestSource } from "../examples/typescript-op/domain/request-source.ts";
+import { TransportSecurity } from "../examples/typescript-op/domain/response-protection.ts";
 import { generateSigningKey } from "../examples/typescript-op/host/keys.ts";
 import { systemRandom } from "../examples/typescript-op/host/random.ts";
 import { createMemoryStore } from "../examples/typescript-op/store/memory.ts";
@@ -250,9 +251,10 @@ describe("認可リクエストの制限の設定", () => {
   const composed = async (requestCapacity?: number) => createOpenIdProvider({
     issuer: ServerUri.from(issuer), users: [], clients: [client], signingKey: await generateSigningKey(), openStore: createMemoryStore,
     openThrottleStore: createMemoryThrottleStore, clock: () => int(1_800_000_000), random: systemRandom, reportError: () => undefined,
+    transportSecurity: TransportSecurity.NotSent,
     ...(requestCapacity === undefined ? {} : { requestCapacity }),
   });
-  const configured = (requestCapacity?: number) => createProviderConfig(ServerUri.from(issuer), [], defaultLoginThrottle, requestCapacity);
+  const configured = (requestCapacity?: number) => createProviderConfig(ServerUri.from(issuer), [], TransportSecurity.NotSent, defaultLoginThrottle, requestCapacity);
 
   it("件数の上限の既定値は10000である", () => {
     const config = configured();

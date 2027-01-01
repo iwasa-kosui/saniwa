@@ -120,5 +120,5 @@ export const createHandler = ({ config, store, throttleStore, signingKey, clock,
     return methods === undefined ? interactionAt(path) : some(methods);
   };
 
-  return createDispatcher(methodsAt, reportError, corsAt);
+  return createDispatcher(methodsAt, reportError, corsAt, config.protection);
 };
