@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { bloodVersion } from "../../src/emit/blood/emit.ts";
-import { constName, localName, memberName, typeText } from "../../src/emit/blood/names.ts";
+import { constName, memberName, typeText } from "../../src/emit/blood/names.ts";
 import type { Module, Ty, TypeDecl } from "../../src/ir/ir.ts";
 import { externTable } from "./rust.ts";
 import { requestLines } from "./wire.ts";
@@ -196,7 +196,7 @@ export const conversionsOf = (m: Module, o: HarnessOptions): string => {
     }
     const result: Ty = x.failure === undefined ? x.returns : { kind: "result", ok: x.returns, err: x.failure };
     visit(result);
-    const argument = localName(p.name);
+    const argument = "argument_";
     const key = d.kind === "bytes" ? `std.enc.hex_str(${argument}.as_bytes())` : `${argument}.${isSecret(d) ? "reveal" : "as_str"}()`;
     return {
       method: [

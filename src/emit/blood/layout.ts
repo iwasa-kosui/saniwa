@@ -24,6 +24,7 @@ export type Statement =
 export type Block = { readonly statements: readonly Statement[]; readonly value: Node };
 
 export type Size = { readonly lets: number; readonly operators: number; readonly elseIfs: number };
+export type Depth = { readonly nesting: number; readonly chain: number };
 
 const maxWidth = 120;
 const step = 4;
@@ -308,6 +309,49 @@ const sizeOfBlock = (b: Block): Size =>
     sizeOfNode(b.value),
   ]);
 
+const deepest = (depths: readonly Depth[]): Depth =>
+  depths.reduce((a, b) => ({ nesting: Math.max(a.nesting, b.nesting), chain: Math.max(a.chain, b.chain) }), { nesting: 0, chain: 0 });
+const deeper = (d: Depth, nesting: number, chain: number): Depth => ({ nesting: d.nesting + nesting, chain: d.chain + chain });
+
+const depthOfNode = (n: Node): Depth => {
+  switch (n.kind) {
+    case "text":
+      return deepest([]);
+    case "noted":
+      return depthOfNode(n.node);
+    case "infix":
+      return deeper(deepest(n.operands.map(depthOfNode)), 1, n.operands.length - 1);
+    case "if": {
+      const next = elseIfOf(n.whenFalse);
+      return deepest([
+        deeper(depthOfNode(n.cond), 1, 1),
+        deeper(depthOfBlock(n.whenTrue), 1, 2),
+        next === undefined ? deeper(depthOfBlock(n.whenFalse), 1, 2) : deeper(depthOfNode(next), 0, 1),
+      ]);
+    }
+    case "match":
+      return deepest([deeper(depthOfNode(n.scrutinee), 1, 1), ...n.arms.map((a) => deeper(depthOfBlock(a.body), 1, 2))]);
+    case "closure":
+      return deeper(depthOfBlock(n.body), 1, 2);
+    case "block":
+      return deeper(depthOfBlock(n.block), 1, 1);
+    default:
+      return deeper(deepest(childrenOf(n).map(depthOfNode)), 1, 1);
+  }
+};
+
+const depthOfBlock = (b: Block): Depth => {
+  const found: Depth[] = [];
+  let lets = 0;
+  for (const s of b.statements) {
+    if (s.kind === "let") {
+      found.push(deeper(depthOfNode(s.value), 0, lets));
+      lets += 1;
+    } else found.push(deeper(depthOfNode(s.cond), 1, lets + 1), deeper(depthOfNode(s.value), 1, lets + 2));
+  }
+  return deepest([...found, deeper(depthOfNode(b.value), 0, lets)]);
+};
+
 const text = (s: string): Node => ({ kind: "text", text: s });
 
 const inside = (n: Node, f: (n: Node) => Node): Node => (n.kind === "noted" ? { ...n, node: inside(n.node, f) } : f(n));
@@ -339,5 +383,6 @@ export const Layout = {
   writeBlock,
   write,
   sizeOf: sizeOfBlock,
+  depthOf: depthOfBlock,
   maxWidth,
 };

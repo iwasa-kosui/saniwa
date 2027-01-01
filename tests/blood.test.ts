@@ -18,6 +18,7 @@ import { Ty } from "../src/ir/ir.ts";
 import type { BinaryOp, Expr, FnDef, Module, Ty as TyType } from "../src/ir/ir.ts";
 import { Ident, TypeName, VariantName } from "../src/ir/name.ts";
 import { testMeta } from "./fixtures/provenance.ts";
+import { buildModules, grouped, identPositions, moduleOf, nameTable, positions } from "./support/blood-names.ts";
 import { buildHarness, conversionsOf, runBlood } from "./support/blood.ts";
 import type { Harness, Mode, Settings } from "./support/blood.ts";
 import { clientDocumentScenario, clientIdentifierVectors } from "./support/client-document-scenario.ts";
@@ -473,6 +474,161 @@ describe("生成物の依存と版の固定", () => {
   it("規則のパッケージはほかのパッケージに依存せず、コンパイラの版を固定する", () => {
     expect(files.get("package.blood")).not.toContain("deps");
     expect(files.get("workspace.blood")).toContain('toolchain: "0.0.30"');
+  });
+});
+
+const emittedAlone = (x: { readonly module: Module; readonly configurable: readonly string[] }) =>
+  emitBlood(x.module, { environment: [], configurable: x.configurable });
+const reasonsAlone = (x: { readonly module: Module; readonly configurable: readonly string[] }): string => {
+  const r = emittedAlone(x);
+  return r.ok ? "" : r.error.map((e) => `${e.target}: ${e.reason}`).join("\n");
+};
+const builtAlone = (name: string, x: { readonly module: Module; readonly configurable: readonly string[] }): string => {
+  const r = emittedAlone(x);
+  if (!r.ok) throw new Error(JSON.stringify(r.error));
+  const lowered = lowerActions(x.module, { environment: [] });
+  if (!lowered.ok) throw new Error(JSON.stringify(lowered.error));
+  const m = lowered.value.module;
+  const conversions = conversionsOf(m, { functions: r.value.functions, types: m.types.map((t) => t.name), configurable: x.configurable });
+  return buildHarness(path.join(workDir, name), cache, r.value.files, m, conversions).log;
+};
+
+describe("出力する名前", () => {
+  const refusedModules = [
+    "break", "bundle", "catch", "continue", "copy", "default", "defer", "ensures", "enum", "errdefer", "extern", "fail", "fails", "fn", "for", "fork",
+    "impl", "is", "layer", "let", "linear", "loop", "move", "mut", "namespace", "needs", "priv", "provide", "pub", "quote", "race", "recur", "region",
+    "requires", "return", "scope", "self", "service", "shareable", "struct", "test", "trait", "try", "view", "where", "while", "blood", "tests",
+    "workspace", "package", "runtime", "saniwa", "std",
+  ];
+  const refused: Readonly<Record<string, readonly string[]>> = {
+    function: ["copy", "clone", "config", "new"],
+    extern: ["copy", "clone", "toOwned"],
+    type: [
+      "Copy", "Self", "Clone", "Eq", "Err", "Hash", "None", "Ok", "Option", "Result", "Show", "Some", "Vec", "Config", "E", "Externs", "Rules",
+      "Secret", "Charset", "ConfigError", "Discard", "Ord", "ParseError", "RuleDefinition", "RuleSeverity", "Storable", "String",
+    ],
+    member: ["Self"],
+    variant: ["Self"],
+  };
+  const accepted = new Map(Object.entries(positions).map(([position, { build, words }]) =>
+    [position, words.filter((w) => emittedAlone(moduleOf("session", [build([w])])).ok)]));
+  const modules = new Map(nameTable.ident.flatMap((name) => {
+    const r = emittedAlone(moduleOf(name, [identPositions.function(["heldOne"])]));
+    return r.ok ? [[name, r.value.files] as const] : [];
+  }));
+
+  it("予約語と、生成物が使う名前は、位置ごとに決まった名前だけが生成を失敗にする", () => {
+    for (const [position, { words }] of Object.entries(positions)) {
+      const found = words.filter((w) => !accepted.get(position)?.includes(w));
+      expect(found.toSorted(), position).toEqual([...(refused[position] ?? [])].toSorted());
+    }
+    expect(nameTable.ident.filter((w) => !modules.has(w)).toSorted()).toEqual(refusedModules.toSorted());
+  });
+
+  it("位置の分け方は、すべての位置を1回ずつ含む", () => {
+    expect(Object.values(grouped).flat().toSorted()).toEqual(Object.keys(positions).toSorted());
+  });
+
+  it.each(Object.entries(grouped))("生成できる名前は、まとめてコンパイルできる: %s", (group, members) => {
+    const parts = members.flatMap((position) => positions[position]?.build(accepted.get(position) ?? []) ?? []);
+    expect(builtAlone(`names-${group}`, moduleOf("session", parts))).not.toContain("warning");
+  }, buildTimeout);
+
+  it("生成できるモジュール名は、まとめてコンパイルできる", () => {
+    expect(buildModules(path.join(workDir, "names-modules"), cache, modules)).not.toContain("warning");
+  }, buildTimeout);
+
+  it("生成するファイルの名前が、大文字と小文字の違いを除いて重なれば失敗する", () => {
+    for (const name of ["workspace", "workSpace", "package", "runtime", "runTime"]) {
+      expect(reasonsAlone(moduleOf(name, [identPositions.function(["heldOne"])])), name).toContain("生成するファイルの名前が重なっています");
+    }
+  });
+
+  it("秘密の型の設定を持つ Config は、比較を導出せずにコンパイルできる", () => {
+    const secret = named("HeldSecret");
+    const parts = {
+      types: [{ kind: "string" as const, name: typeName("HeldSecret"), charset: "ascii" as const, secret: true as const }],
+      consts: [{ name: ident("heldKey"), ty: secret, value: { kind: "strLit" as const, type: typeName("HeldSecret"), value: "k" }, role: "fixed" as const }],
+      fns: [fn("matchesKey", { given: secret }, Ty.bool, bin("eq", ref("heldKey"), ref("given")))],
+      configurable: ["heldKey"],
+    };
+    const r = emittedAlone(moduleOf("session", [parts]));
+    if (!r.ok) throw new Error(JSON.stringify(r.error));
+    expect(r.value.files.get("session.blood")).not.toContain("@derive(std.Eq)\npub struct Config");
+    const dir = path.join(workDir, "secret-config");
+    fs.mkdirSync(dir, { recursive: true });
+    for (const [name, content] of r.value.files) fs.writeFileSync(path.join(dir, name), content);
+    expect(runBlood(["check"], dir, cache)).not.toContain("warning");
+  }, buildTimeout);
+});
+
+describe("入れ子の深さ", () => {
+  const optional = Ty.option(Ty.int);
+  const call = (name: string, ...args: readonly Expr[]): Expr => ({ kind: "call", fn: ident(name), args });
+  const some = (value: Expr): Expr => ({ kind: "some", value, inner: Ty.int });
+  const match = (scrutinee: Expr, binder: string, present: Expr, absent: Expr): Expr => ({
+    kind: "match",
+    scrutinee,
+    scrutineeTy: optional,
+    branches: [{ variant: variantName("Some"), binder: ident(binder), body: present }, { variant: variantName("None"), body: absent }],
+  });
+  const nest = (count: number, base: Expr, step: (inner: Expr, i: number) => Expr): Expr => Array.from({ length: count }, (_, i) => i).reduce(step, base);
+  const calls = (count: number): Expr => nest(count, ref("a"), (x) => call("deepId", x));
+  const elseIfs = (count: number): Expr => Array.from({ length: count }, (_, i) => i).reduceRight<Expr>((rest, i) => cond(ref("f"), int(i), rest), int(-1));
+  const sequence = (count: number, first: Expr, last: (bound: Expr) => Expr): Expr =>
+    Array.from({ length: count }, (_, i) => i).reduceRight<Expr>((body, i) => letIn(`y${i}`, i === 0 ? first : ref(`y${i - 1}`), body), last(ref(`y${count - 1}`)));
+  const conjunction = (count: number): Expr => Array.from({ length: count }, () => ref("f")).reduce((left, right) => bin("and", left, right));
+
+  const shapes: Readonly<Record<string, { readonly returns: TyType; readonly body: (n: number) => Expr }>> = {
+    call: { returns: Ty.int, body: calls },
+    addReceiver: { returns: Ty.int, body: (n) => nest(n, ref("a"), (x) => bin("add", x, ref("a"))) },
+    matchArm: { returns: Ty.int, body: (n) => nest(n, ref("a"), (x, i) => match(ref("o"), `v${i}`, x, int(0))) },
+    matchScrutinee: { returns: optional, body: (n) => nest(n, ref("o"), (x, i) => match(x, `v${i}`, some(ref(`v${i}`)), ref("o"))) },
+    ifTrue: { returns: Ty.int, body: (n) => nest(n, ref("a"), (x) => cond(ref("f"), x, int(0))) },
+    ifCondition: { returns: Ty.bool, body: (n) => nest(n, ref("f"), (x) => cond(x, ref("g"), ref("f"))) },
+    andOr: { returns: Ty.bool, body: (n) => nest(n, ref("f"), (x, i) => bin(i % 2 === 0 ? "and" : "or", ref("g"), x)) },
+    closure: { returns: Ty.bool, body: (n) => nest(n, ref("f"), (x, i) => ({ kind: "quantify", op: "exists", set: ref("s"), param: ident(`p${i}`), body: x })) },
+    letValue: { returns: Ty.int, body: (n) => nest(n, ref("a"), (x, i) => letIn(`w${i}`, x, ref(`w${i}`))) },
+    payload: { returns: Ty.int, body: (n) => nest(n, ref("a"), (x) => call("deepUnwrap", some(x))) },
+    letsAndCalls: { returns: Ty.int, body: (n) => sequence(n, ref("a"), (y) => bin("add", y, calls(40))) },
+    letsAndElseIfs: { returns: Ty.int, body: (n) => sequence(n, ref("a"), (y) => bin("add", y, call("deepId", elseIfs(300)))) },
+  };
+  const helpers = [
+    fn("deepId", { a: Ty.int }, Ty.int, ref("a")),
+    fn("deepUnwrap", { o: optional }, Ty.int, match(ref("o"), "v", ref("v"), int(0))),
+  ];
+  const params = { a: Ty.int, f: Ty.bool, g: Ty.bool, o: optional, s: Ty.set(Ty.int) };
+  const shaped = (name: string, n: number): FnDef => {
+    const shape = shapes[name];
+    if (shape === undefined) throw new Error(name);
+    return fn(`deep${name.charAt(0).toUpperCase()}${name.slice(1)}`, params, shape.returns, shape.body(n));
+  };
+  const alone = (fns: readonly FnDef[]) => moduleOf("session", [{ fns: [...helpers, ...fns] }]);
+  const largest = (name: string): number => {
+    let [good, bad] = [1, 600];
+    while (bad - good > 1) {
+      const n = Math.floor((good + bad) / 2);
+      if (reasonsAlone(alone([shaped(name, n)])) === "") good = n;
+      else bad = n;
+    }
+    return good;
+  };
+  const found = Object.fromEntries(Object.keys(shapes).map((name) => [name, largest(name)]));
+
+  it("種類ごとに、上限を超えれば生成を失敗にする", () => {
+    expect(found).toEqual({ call: 48, addReceiver: 48, matchArm: 47, matchScrutinee: 47, ifTrue: 47, ifCondition: 48, andOr: 24, closure: 24, letValue: 49, payload: 24, letsAndCalls: 464, letsAndElseIfs: 201 });
+  });
+
+  it("受け付ける最大の形は、コンパイルできる", () => {
+    expect(builtAlone("deepest", alone(Object.entries(found).map(([name, n]) => shaped(name, n))))).not.toContain("warning");
+  }, buildTimeout);
+
+  it("let と && を合わせた深さと、定数の値の深さも、上限を超えれば失敗する", () => {
+    const mixed = fn("deepMixed", params, Ty.bool, sequence(300, ref("f"), (y) => bin("and", y, conjunction(300))));
+    expect(reasonsAlone(alone([mixed]))).toContain("let、&&、||、else if、式の入れ子を合わせた深さ");
+    const value = nest(49, int(0), (x) => bin("add", x, int(1)));
+    const parts = { consts: [{ name: ident("deepConstant"), ty: Ty.int, value, role: "fixed" as const }], fns: [fn("usesConstant", {}, Ty.int, ref("deepConstant"))] };
+    expect(reasonsAlone(moduleOf("session", [parts]))).toContain("定数 deepConstant: 式の入れ子の深さが");
   });
 });
 

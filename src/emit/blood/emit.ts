@@ -11,7 +11,7 @@ import { lowerActions } from "../implementation/lower.ts";
 import { reachableOf } from "../implementation/reachable.ts";
 import { Layout } from "./layout.ts";
 import type { Block, Node, Statement } from "./layout.ts";
-import { braced, collisionsOf, comment, constName, doc, indented, integer, localName, memberName, plainMember, quote, typeText } from "./names.ts";
+import { braced, collisionsOf, comment, constName, doc, externParamName, indented, integer, keywords, localName, memberName, plainMember, quote, typeText } from "./names.ts";
 
 export type BloodError = { readonly target: string; readonly reason: string };
 
@@ -27,12 +27,14 @@ export type BloodOutput = {
 export const bloodVersion = "0.0.30";
 
 const limit = 500;
+const nestingLimit = 48;
+const chainLimit = 505;
 
 const fixedSources = ["runtime.blood"];
 
 const takenTypes: readonly string[] = [
   "Charset", "Clone", "Config", "ConfigError", "Copy", "Discard", "E", "Eq", "Err", "Externs", "Hash", "Map", "None", "Ok", "Option", "Ord", "ParseError",
-  "Result", "RuleDefinition", "RuleSeverity", "Rules", "Secret", "Self", "Set", "Show", "Some", "Storable", "Vec",
+  "Result", "RuleDefinition", "RuleSeverity", "Rules", "Secret", "Self", "Set", "Show", "Some", "Storable", "String", "Vec",
 ];
 
 const charsets: Readonly<Record<Charset, string>> = { ascii: "Ascii", base64url: "Base64Url", unreserved: "Unreserved" };
@@ -557,7 +559,10 @@ export const emitBlood = (model: Module, options: BloodOptions): Result<BloodOut
     for (const [label, n] of counted) {
       if (n > limit) fail(target, `1つの関数に並ぶ ${label} が ${n} 個あります。確認した上限は ${limit} 個です`);
     }
-    return body;
+    const depth = Layout.depthOf(body);
+    if (depth.nesting > nestingLimit) fail(target, `式の入れ子の深さが ${depth.nesting} です。上限は ${nestingLimit} です`);
+    if (depth.chain > chainLimit) fail(target, `let、&&、||、else if、式の入れ子を合わせた深さが ${depth.chain} です。上限は ${chainLimit} です`);
+    return depth.nesting > nestingLimit || depth.chain > chainLimit ? blockOf(text("()")) : body;
   };
 
   const fnDef = (f: FnDef): string => {
@@ -572,7 +577,7 @@ export const emitBlood = (model: Module, options: BloodOptions): Result<BloodOut
     ].join("\n");
   };
 
-  const constValue = (c: ConstDef): Node => bodyEmitter(`定数 ${c.name}`, true).value(c.value, emptyEnv);
+  const constValue = (c: ConstDef): Node => within(`定数 ${c.name}`, blockOf(bodyEmitter(`定数 ${c.name}`, true).value(c.value, emptyEnv))).value;
   const constNote = (c: ConstDef): readonly string[] => (c.constraint === undefined ? [] : [doc(noteOf(c.constraint))]);
 
   const externFn = (x: ExternDecl): string =>
@@ -580,7 +585,7 @@ export const emitBlood = (model: Module, options: BloodOptions): Result<BloodOut
       doc(`${x.summary} (${x.runtime})${x.contract === undefined ? "" : `。契約のテストベクター: ${x.contract.vectors}`}`),
       signature(
         `fn ${memberName(x.name)}`,
-        ["e: Self", ...x.params.map((p) => `${localName(p.name)}: ${bloodType(p.ty)}`)],
+        ["e: Self", ...x.params.map((p) => `${externParamName(p.name)}: ${bloodType(p.ty)}`)],
         bloodType(x.failure === undefined ? x.returns : Ty.result(x.returns, x.failure)),
         4,
       ),
@@ -616,9 +621,13 @@ export const emitBlood = (model: Module, options: BloodOptions): Result<BloodOut
     if (names.includes("Self")) fail(`型 ${t.name}`, "構成子 Self は、Blood の予約語と重なっています");
   }
   for (const f of m.fns) if (["new", "config", "clone"].includes(plainMember(f.name))) fail(`名前 ${f.name}`, "生成物が使う名前と重なっています");
+  const reservedMethods = [...m.fns.filter((f) => plainMember(f.name) === "copy"), ...m.externs.filter((x) => ["copy", "clone", "to_owned"].includes(plainMember(x.name)))];
+  for (const f of reservedMethods) fail(`名前 ${f.name}`, "Blood が予約するメソッド名と重なっています");
   for (const [first, second, written] of collisionsOf(m)) fail(`名前 ${second}`, `生成物で ${first} と同じ名前 ${written} になります`);
   for (const c of m.consts) if (m.types.some((t) => (t.name as string) === constName(c.name))) fail(`定数 ${c.name}`, "生成物が使う名前と重なっています");
   if (["runtime", "saniwa", "std"].includes(m.name)) fail(`モジュール ${m.name}`, "ランタイムの名前と重なっています");
+  if (keywords.has(m.name) || m.name === "blood") fail(`モジュール ${m.name}`, "Blood の予約語と重なっています");
+  if (m.name === "tests") fail(`モジュール ${m.name}`, "Blood がテストとして扱うファイルの名前になります");
   for (const name of options.configurable) {
     if (constDefs.get(name)?.role !== "fixed") fail(`設定 ${name}`, "モデルに、値を固定した定数としての宣言がありません");
   }
@@ -649,10 +658,10 @@ export const emitBlood = (model: Module, options: BloodOptions): Result<BloodOut
     ...ruleDefinitions(),
     ...embedded.map(embeddedConst),
     `/// 配備ごとに実装を渡す外部関数\n${braced("pub trait Externs", externs.map(externFn), "\n\n")}`,
-    `/// 配備ごとに値を渡す設定\n@derive(std.Eq)\n${braced(
-      "pub struct Config",
-      configured.map((c) => [...constNote(c), `pub ${memberName(c.name)}: ${bloodType(c.ty)}`].join("\n")),
-    )}`,
+    `/// 配備ごとに値を渡す設定\n${[
+      ...attributes(configured.some((c) => holdsSecret(c.ty)) ? [] : ["std.Eq"]),
+      braced("pub struct Config", configured.map((c) => [...constNote(c), `pub ${memberName(c.name)}: ${bloodType(c.ty)}`].join("\n"))),
+    ].join("\n")}`,
     `/// モデル検査で使う設定。本番では使わない\npub fn Config.model_checking() -> Config {\n    ${Layout.write(
       { kind: "struct", name: "Config", fields: configured.map((c) => ({ name: memberName(c.name), value: constValue(c) })) },
       4,
@@ -666,8 +675,6 @@ export const emitBlood = (model: Module, options: BloodOptions): Result<BloodOut
   ];
 
   const packageName = `saniwa-${m.name.replace(/[A-Z]/gu, (c) => `-${c.toLowerCase()}`)}`;
-  if (errors.length > 0) return Result.err(errors);
-
   const header = [
     `// ${m.name}: DSL から生成した OpenID Provider の規則。手で編集しない。DSL を変更し、pnpm gen で再生成する。`,
     "//",
@@ -697,11 +704,15 @@ export const emitBlood = (model: Module, options: BloodOptions): Result<BloodOut
     "",
   ].join("\n");
 
-  const files = new Map<string, string>([
+  const written: readonly (readonly [string, string])[] = [
     ["workspace.blood", workspace],
     ["package.blood", manifest],
     ...fixedSources.map((file) => [file, fs.readFileSync(new URL(`./${file}`, import.meta.url), "utf8")] as const),
     [`${m.name}.blood`, source],
-  ]);
+  ];
+  const overlapping = new Set(written.map(([name]) => name.toLowerCase())).size !== written.length;
+  if (overlapping) fail(`モジュール ${m.name}`, "生成するファイルの名前が重なっています");
+  if (errors.length > 0) return Result.err(errors);
+  const files = new Map<string, string>(written);
   return Result.ok({ files, functions: fns.map((f) => f.name), omittedFunctions: omitted.map((f) => f.name), operations });
 };

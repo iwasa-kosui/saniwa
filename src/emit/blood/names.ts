@@ -1,10 +1,10 @@
 import type { Module, Ty } from "../../ir/ir.ts";
 import { walkExpr } from "../../ir/transform.ts";
 
-const keywords: ReadonlySet<string> = new Set([
+export const keywords: ReadonlySet<string> = new Set([
   "all", "as", "assert", "break", "bundle", "catch", "const", "continue", "copy", "default", "defer", "else", "ensures", "enum",
   "errdefer", "extern", "fail", "fails", "false", "fn", "for", "fork", "from", "if", "impl", "in", "is", "layer", "let", "linear",
-  "loop", "match", "move", "mut", "namespace", "needs", "provide", "pub", "quote", "race", "race_ok", "recur", "region",
+  "loop", "match", "move", "mut", "namespace", "needs", "priv", "provide", "pub", "quote", "race", "race_ok", "recur", "region",
   "requires", "return", "scope", "self", "service", "shareable", "struct", "test", "trait", "true", "try", "type", "view", "where",
   "while", "with_timeout",
 ]);
@@ -22,6 +22,8 @@ export const memberName = escaped(plainMember);
 
 export const plainLocal = renamed(aliasedLocals);
 export const localName = escaped(plainLocal);
+
+export const externParamName = escaped(renamed(new Set([...aliasedLocals, "e"])));
 
 export const constName = (name: string): string => snake(name).toUpperCase();
 
