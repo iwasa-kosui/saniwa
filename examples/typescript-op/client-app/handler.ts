@@ -15,7 +15,7 @@ import type { RequestParameters } from "../http/parameters.ts";
 import { htmlResponse } from "../http/responses.ts";
 import { undecided } from "../http/undecided.ts";
 import { lookup, mapOption, orElse } from "../option.ts";
-import { createMemoryStore } from "../store/memory.ts";
+import type { OpenStore } from "../store/memory.ts";
 import { createProviderConnection } from "./provider.ts";
 import type { ClientSettings, LoginFailure, Send } from "./provider.ts";
 import { attemptLifetime, ClientAppState, LoginAttempt } from "./state.ts";
@@ -26,6 +26,7 @@ import { createClientViews } from "./views.ts";
 export type ClientAppDependencies = {
   readonly settings: ClientSettings;
   readonly send: Send;
+  readonly openStore: OpenStore;
   readonly clock: Clock;
   readonly random: Random;
   readonly reportError: (error: unknown) => void;
@@ -50,11 +51,11 @@ const callbackOf = (query: RequestParameters): Callback => ({
   result: resultOf(query),
 });
 
-export const createClientApp = ({ settings, send, clock, random, reportError }: ClientAppDependencies): Handler => {
+export const createClientApp = ({ settings, send, openStore, clock, random, reportError }: ClientAppDependencies): Handler => {
   const { issuer, id, redirectUri } = settings;
   const callback = new URL(redirectUri);
   const issue = createClientIssuance(random);
-  const store = createMemoryStore(ClientAppState.initial(), (state) => ClientAppState.at(state, clock()));
+  const store = openStore(ClientAppState.initial(), (state) => ClientAppState.at(state, clock()));
   const provider = createProviderConnection(settings, send, reportError);
   const views = createClientViews(ServerUri.from(`${issuer.replace(/\/$/u, "")}/account`));
 

@@ -3,7 +3,7 @@ import type { Int, Option, Result } from "../../../generated/typescript/runtime.
 import { AuthorizationResponseInput, Context, SessionState } from "../../../generated/typescript/session.ts";
 import type { BrowserId, CodeId, OpSettings, RequestBindingId, RequestId, TokenId } from "../../../generated/typescript/session.ts";
 import { AccountDirectory } from "../host/accounts.ts";
-import type { Account, AccountConflict } from "../host/accounts.ts";
+import type { Account, AccountRegistrationFailure } from "../host/accounts.ts";
 import { lookup, orElse } from "../option.ts";
 
 export type BrowserAction = {
@@ -63,7 +63,7 @@ export const ProviderState = {
     session,
     emptiedLogins: emptiedAfter(state, session, browser),
   }),
-  register: (state: ProviderState, session: SessionState, browser: BrowserId, account: Account): Result<ProviderState, AccountConflict> => {
+  register: (state: ProviderState, session: SessionState, browser: BrowserId, account: Account): Result<ProviderState, AccountRegistrationFailure> => {
     const registered = AccountDirectory.register(state.directory, account);
     return registered.kind === "Ok" ? ok({ ...ProviderState.operate(state, session, browser), directory: registered.value }) : registered;
   },
