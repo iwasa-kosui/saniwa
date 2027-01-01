@@ -54,7 +54,7 @@ export const createHandler = ({ config, store, throttleStore, signingKey, clock,
     (rid, operation) => `${interactionPrefix}${rid}/${operation}`,
   );
   const pages = createPages(views);
-  const browserOperations = createBrowserOperations(rules, store, issue);
+  const browserOperations = createBrowserOperations(rules, store, issue, config.requestCapacity);
   const clientOperations = createClientOperations(rules, store, issue);
   const throttle = createThrottleOperations(config.loginThrottle, throttleStore, clock, issue.attemptId);
 
@@ -64,6 +64,7 @@ export const createHandler = ({ config, store, throttleStore, signingKey, clock,
     issue,
     authorizationEndpoint: endpoints.authorization,
     operations: browserOperations,
+    throttle,
     readHint: (text) => signingKey.readIdTokenHint(text, issuer),
   });
   const interaction = createInteraction({
