@@ -281,7 +281,7 @@ SANIWA_OP_PORT=9443 SANIWA_CLIENT_PORT=9444 pnpm example
 pnpm example:conformance
 ```
 
-開発者は、この適合試験をまだ実行していません。
+適合試験の実行方法と既知の警告は、[適合試験の README](../../conformance-suite/README.md) に記載しています。
 
 ### 既定の起動との違い
 
