@@ -3,4 +3,5 @@ node_modules
 _apalache-out
 *.log
 examples/typescript-op/.local
+conformance-suite/.local
 .wrangler/

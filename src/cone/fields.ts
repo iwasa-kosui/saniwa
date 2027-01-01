@@ -30,6 +30,8 @@ const childEnvs = (typer: Typer, e: Expr, env: TypeEnv): readonly TypeEnv[] => {
       const withAcc = Typer.extend(env, e.acc, Typer.typeOf(typer, e.init, env));
       return [env, env, Typer.extend(withAcc, e.param, Typer.elemOf(Typer.typeOf(typer, e.list, env)))];
     }
+    case "listFilter":
+      return [env, Typer.extend(env, e.param, Typer.elemOf(Typer.typeOf(typer, e.list, env)))];
     case "match": {
       const variants = Typer.variantsOf(typer, Typer.typeOf(typer, e.scrutinee, env));
       return [
