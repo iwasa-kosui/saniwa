@@ -351,7 +351,7 @@ describe("続行の確認", () => {
     const before = provider.state();
     const complete = { ...formBody({}), headers: { "content-type": "application/x-www-form-urlencoded", origin: issuer } };
     const answer = await pageOf(await browser.send(login.form("login").action.replace(/login$/u, "complete"), complete));
-    expect([answer.title, answer.notice]).toEqual(["ログイン", undefined]);
+    expect([answer.title, answer.notice]).toEqual(["ログイン", "必要な手続きが変更されました。内容を確認してください。"]);
     expect(equals(provider.state(), before)).toBe(true);
   });
 
