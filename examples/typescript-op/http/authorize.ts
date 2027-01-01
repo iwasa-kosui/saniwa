@@ -74,7 +74,7 @@ export const createAuthorize = ({ rules, authorizationEndpoint, operations, thro
     const { client, redirectUri } = destination.value;
     const { identified, unidentified } = readRequestCookies(headers);
     const sent = ValueMap.from(identified.map(([rid, secret]) => [rid, mapOption(secret, rules.requestBindingOf)] as const));
-    const opened = operations.start(browser, sent, { client, uri: redirectUri, ...readQuery(parameters, readHint) });
+    const opened = operations.start(browser, sent, { client, uri: redirectUri, ...readQuery(parameters, readHint), document: none() });
     if (opened.kind === "Err") {
       throttle.withdrawAuthorization(reserved.value);
       return undecided.overCapacity();

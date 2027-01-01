@@ -308,7 +308,7 @@ func Unreserved(text string) string { return consistsOf("unreserved", text, isUn
 // MinLength は、長さの下限を決める。
 func MinLength(limit int) Rule[string] {
 	return func(text string) string {
-		if len(text) < limit {
+		if utf8.RuneCountInString(text) < limit {
 			return fmt.Sprintf("長さが下限 %d 未満です", limit)
 		}
 		return ""
@@ -318,7 +318,7 @@ func MinLength(limit int) Rule[string] {
 // MaxLength は、長さの上限を決める。
 func MaxLength(limit int) Rule[string] {
 	return func(text string) string {
-		if len(text) > limit {
+		if utf8.RuneCountInString(text) > limit {
 			return fmt.Sprintf("長さが上限 %d を超えています", limit)
 		}
 		return ""

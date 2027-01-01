@@ -7,6 +7,7 @@ import {
   some, stateVar, stepMatchOption, steps,
 } from "../src/dsl/core.ts";
 import { runQuint } from "../src/cli/quint.ts";
+import { emitBlood } from "../src/emit/blood/emit.ts";
 import { emitGo } from "../src/emit/go/emit.ts";
 import { lowerActions } from "../src/emit/implementation/lower.ts";
 import { reachableOf } from "../src/emit/implementation/reachable.ts";
@@ -224,7 +225,7 @@ describe("生成からの除外", () => {
   const options = { configurable: [], environment: [] };
   const unsupported = operation("direct", SessionId, AccountId, (request) => reply(sessions.at(request), guard(sessions.has(request))));
 
-  it.each([["TypeScript", emitTypeScript], ["Go", emitGo], ["Java", emitJava], ["Rust", emitRust]] as const)(
+  it.each([["TypeScript", emitTypeScript], ["Go", emitGo], ["Java", emitJava], ["Rust", emitRust], ["Blood", emitBlood]] as const)(
     "%s の生成は、modelOnly の無い操作があると失敗する",
     (_language, emit) => {
       const r = emit(moduleWith({ operations: [whoami, unsupported] }), options);
@@ -242,7 +243,7 @@ describe("生成からの除外", () => {
     expect(reachableOf(tiny).historyVars).toEqual(["browserCookie", "browserShown", "intruderStolen", "intruderLearned"]);
   });
 
-  it.each([["TypeScript", emitTypeScript], ["Go", emitGo], ["Java", emitJava], ["Rust", emitRust]] as const)(
+  it.each([["TypeScript", emitTypeScript], ["Go", emitGo], ["Java", emitJava], ["Rust", emitRust], ["Blood", emitBlood]] as const)(
     "%s の生成物に、登場人物が現れない",
     (_language, emit) => {
       const r = emit(tiny, options);

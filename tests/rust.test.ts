@@ -18,12 +18,13 @@ import type { BinaryOp, Expr, FnDef, Module, Ty as TyType } from "../src/ir/ir.t
 import { Ident, TypeName, VariantName } from "../src/ir/name.ts";
 import { testMeta } from "./fixtures/provenance.ts";
 import { listCases, listFns, listTypes } from "./support/lists.ts";
-import { buildHarness, conversionsOf, externTable } from "./support/rust.ts";
+import { buildHarness, conversionsOf, externTable, runLibraryTests } from "./support/rust.ts";
 import type { Harness } from "./support/rust.ts";
 import { clientDocumentScenario, clientIdentifierVectors } from "./support/client-document-scenario.ts";
 import { maxAgeBoundary } from "./support/max-age-boundary.ts";
 import { responseScenarioOf } from "./support/response-scenario.ts";
 import { scenarioOf } from "./support/scenario.ts";
+import { boundariesOf, lengthVectorsOf } from "./support/string-lengths.ts";
 import { casesOf, expectedKeys, failed, requestLines, responseKeys } from "./support/wire.ts";
 import type { Case } from "./support/wire.ts";
 
@@ -116,7 +117,7 @@ describe("読み込めないトークンの記録", () => {
   const openid: Value = { kind: "set", items: ["openid"] };
   const none = tag("None");
   const code = (state: Value): Value =>
-    record({ account: "a1", client: "c1", redirectUri: "https://client.example/callback", codeChallenge: none, nonce: none, scopes: openid, authTime: 0, expiresAt: 100, state });
+    record({ account: "a1", client: "c1", source: tag("Preregistered"), redirectUri: "https://client.example/callback", codeChallenge: none, nonce: none, scopes: openid, authTime: 0, expiresAt: 100, state });
   const idToken = record({ issuer: "https://op.example", subject: "a1", audience: "c1", expiresAt: 200, issuedAt: 0, authTime: 0, nonce: none });
   const token = (expiresAt: number): Value => record({ code: "k1", account: "a1", client: "c1", scopes: openid, expiresAt, idToken, state: tag("Active") });
   const tokens: Value = { kind: "map", entries: [["t1", token(160)]] };
@@ -174,6 +175,15 @@ describe("リクエストの Cookie の本数の上限の設定", () => {
   it("2以上49以下だけを受け付けて起動する", () => {
     for (const ok of [2, 49]) expect(responseKeys(started(ok)), String(ok)).toEqual([key(true)]);
     for (const bad of [-1, 0, 1, 50]) expect(started(bad), String(bad)).toContain("設定 requestCookieLimit が条件に反しています");
+  });
+});
+
+describe("クライアントのメタデータ文書による登録の設定", () => {
+  it("Disabled では、文書の URL として正しい client_id にも、文書を使わない", () => {
+    const requested = [{ fn: "usesMetadataDocument", args: ["https://client.example/client.json"] }];
+    const answered = (variables: Readonly<Record<string, string>>): readonly string[] =>
+      responseKeys(harness.run(externTable(model, requested) + requestLines(requested), 0, false, variables));
+    expect([answered({}), answered({ SANIWA_CLIENT_ID_METADATA_DOCUMENTS: "Disabled" })]).toEqual([[key(true)], [key(false)]]);
   });
 });
 
@@ -451,11 +461,11 @@ describe("制約つきの型", () => {
     const state: Value = { kind: "variant", tag: "Issued", payload: "k1" };
     const none: Value = { kind: "variant", tag: "None" };
     const empty: Value = { kind: "set", items: [] };
-    const req: Value = { kind: "record", fields: { binding: "h1", client: "c1", redirectUri: "a:", scopes: { kind: "set", items: ["openid"] }, prompts: empty, maxAge: none, idTokenHint: none, codeChallenge: none, nonce: none, clientState: none, expiresAt: 4, state } };
+    const req: Value = { kind: "record", fields: { binding: "h1", client: "c1", source: { kind: "variant", tag: "Preregistered" }, redirectUri: "a:", scopes: { kind: "set", items: ["openid"] }, prompts: empty, maxAge: none, idTokenHint: none, codeChallenge: none, nonce: none, clientState: none, expiresAt: 4, state } };
     const pending: Value = { kind: "record", fields: { selected: { kind: "variant", tag: "Some", payload: "a1" }, done: empty, authenticated: none } };
     const ctx: Value = {
       kind: "record",
-      fields: { accounts: empty, session: { kind: "map", entries: [["a1", 0]] }, consents: { kind: "set", items: [{ kind: "record", fields: { account: "a1", client: "c1", scope: "openid" } }] } },
+      fields: { accounts: empty, session: { kind: "map", entries: [["a1", 0]] }, consents: { kind: "set", items: [{ kind: "record", fields: { account: "a1", client: "c1", source: { kind: "variant", tag: "Preregistered" }, scope: "openid" } }] } },
     };
     // code の有効期限は now に2秒を足した時刻になる
     const at = (now: number): string => harness.run(requestLines([{ fn: "authorize", args: [req, pending, ctx, now] }]));
@@ -470,6 +480,26 @@ describe("制約つきの型", () => {
     const authentication: Value = { kind: "variant", tag: "Some", payload: { kind: "record", fields: { account: "a1", at: 0 } } };
     expect(responseKeys(harness.run(requestLines([{ fn: "authenticatedInRequest", args: [authentication, "a1", { kind: "map", entries: [] }] }, { fn: "hintMismatch", args: [none, "a1"] }])))).toEqual(["false", "false"]);
   });
+});
+
+describe("文字列の長さ", () => {
+  const literal = (text: string): string => `"${[...text].map((c) => `\\u{${(c.codePointAt(0) ?? 0).toString(16)}}`).join("")}"`;
+
+  it("コードポイント数で数える (Rust の文字列は UTF-8 なので、対になっていないサロゲートは対象外)", () => {
+    const crate = path.join(workDir, "lengths");
+    fs.mkdirSync(path.join(crate, "src"), { recursive: true });
+    for (const name of ["Cargo.lock", "src/collections.rs"]) fs.copyFileSync(path.join(rustDir, name), path.join(crate, name));
+    fs.writeFileSync(path.join(crate, "Cargo.toml"), `${fs.readFileSync(path.join(rustDir, "Cargo.toml"), "utf8")}\n[workspace]\n`);
+    fs.writeFileSync(path.join(crate, "src", "lib.rs"), "pub mod collections;\npub mod runtime;\n");
+    const asserts = lengthVectorsOf("rust").flatMap((v) =>
+      boundariesOf(v.length).map((b) => {
+        const limits = b.limit === "minLength" ? `Some(${b.value}), None` : `None, Some(${b.value})`;
+        return `        assert_eq!(super::check_length("Probe", ${literal(v.text)}, ${limits}).is_ok(), ${b.accepted}, ${literal(`${v.name} ${b.limit} ${b.value}`)});\n`;
+      }));
+    const probe = `\n#[cfg(test)]\nmod length_tests {\n    #[test]\n    fn counts_code_points() {\n${asserts.join("")}    }\n}\n`;
+    fs.writeFileSync(path.join(crate, "src", "runtime.rs"), `${fs.readFileSync(path.join(rustDir, "src", "runtime.rs"), "utf8")}${probe}`);
+    expect(runLibraryTests(crate)).toContain("test result: ok. 1 passed");
+  }, buildTimeout);
 });
 
 describe("生成物の依存", () => {

@@ -78,7 +78,7 @@ const submission = (scope: string, browser = "b1", codeChallenge = "E9Melhoa2Owv
   record({
     browser, client: "c1", redirectUri: "https://client.example/callback", prompt: "", maxAge: none, idTokenHint: none,
     codeChallenge: some(codeChallenge), challengeMethod: "S256", nonce: none, clientState: none,
-    responseType: "code", scope, requestObject: tag("Absent"), malformed: false,
+    responseType: "code", scope, requestObject: tag("Absent"), malformed: false, document: none,
   });
 
 describe("不変条件 maxAgeHonored", () => {
