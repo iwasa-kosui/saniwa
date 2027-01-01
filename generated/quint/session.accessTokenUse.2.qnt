@@ -97,6 +97,7 @@ module session {
   type BearerErrorResponse = { status: int, challenge: HeaderValue, cacheControl: HeaderValue }
   type RegistrationRule = | RegistrationRule_RedirectUrisPresent | RegistrationRule_NativePublicClient | RegistrationRule_UriInterpretable | RegistrationRule_NoFragment | RegistrationRule_NoUserinfo | RegistrationRule_WebNoHttp | RegistrationRule_WebNoCustomScheme | RegistrationRule_NativeHttpLoopbackOnly | RegistrationRule_NativeSchemeHasPeriod | RegistrationRule_NativeLocalhostWarned
   type RegistrationFindings = { violations: Set[RegistrationRule] }
+  type AuthenticationContext = { present: bool }
   type DocumentCredential = | DocumentCredential_ClientSecret | DocumentCredential_ClientSecretExpiresAt | DocumentCredential_PrivateKey | DocumentCredential_Jwks | DocumentCredential_JwksUri
   type DocumentAuthMethod = str
   type DocumentGrantType = str
@@ -112,6 +113,7 @@ module session {
   type Option_AddressText = | Option_AddressText_Some(AddressText) | Option_AddressText_None
   type Option_ApplicationType = | Option_ApplicationType_Some(ApplicationType) | Option_ApplicationType_None
   type Option_Authentication = | Option_Authentication_Some(Authentication) | Option_Authentication_None
+  type Option_AuthenticationContext = | Option_AuthenticationContext_Some(AuthenticationContext) | Option_AuthenticationContext_None
   type Option_Birthdate = | Option_Birthdate_Some(Birthdate) | Option_Birthdate_None
   type Option_ClaimValue = | Option_ClaimValue_Some(ClaimValue) | Option_ClaimValue_None
   type Option_ClientDocument = | Option_ClientDocument_Some(ClientDocument) | Option_ClientDocument_None
@@ -157,6 +159,7 @@ module session {
   pure val accessTokenLifetime: Duration = 1
   pure val requestLifetime: Duration = 4
   pure val issuer: ServerUri = "server_issuer"
+  pure val authenticationContext: Option_AuthenticationContext = Option_AuthenticationContext_Some({ present: true })
   pure val registeredClients: (ClientId -> ClientRegistration) = Map(("c1", { applicationType: Option_ApplicationType_None, redirectUris: Set("uri_callback"), authentication: ClientAuthentication_SecretBasic("digest_1") }), ("c2", { applicationType: Option_ApplicationType_Some(ApplicationType_Web), redirectUris: Set("uri_callback_slash"), authentication: ClientAuthentication_SecretPost("digest_2") }), ("c3", { applicationType: Option_ApplicationType_Some(ApplicationType_Native), redirectUris: Set("uri_custom", "uri_loopback", "uri_web_loopback"), authentication: ClientAuthentication_NoAuthentication }), ("c4", { applicationType: Option_ApplicationType_Some(ApplicationType_Web), redirectUris: Set("uri_web_loopback"), authentication: ClientAuthentication_NoAuthentication }))
   pure val loopbackHosts: Set[UriHost] = Set("host_v4", "host_v6", "host_localhost")
   pure val initialPending: PendingState = { selected: Option_AccountId_None, done: Set(), authenticated: Option_Authentication_None }
@@ -1240,7 +1243,12 @@ module session {
   pure def tokenResponse(accessToken: AccessToken, token: Token, now: int): TokenResponse = { status: successStatus, accessToken: accessToken, tokenType: bearer, expiresIn: (token.expiresAt - now), scope: grantedScope(token.scopes), cacheControl: noStore, pragma: noCache }
   
   // OP のメタデータを、設定と、検証に使う定数から作る。組み込むアプリケーションは、このメタデータを返す discovery の成功の応答と、JWK Set の成功の応答に、状態コードとして successStatus を使う
-  pure val providerMetadata: ProviderMetadata = { claimsSupported: subjectClaims.union(idTokenClaimNames).union(profileClaims).union(emailClaims).union(addressClaims).union(phoneClaims) }
+  // 制約 session/discovery/acr-claim: 認証の水準を設定した場合だけ、claims_supported に acr を加える
+  //   出典: saniwa/id-token/acr 設計判断
+  pure val providerMetadata: ProviderMetadata = { claimsSupported: subjectClaims.union(idTokenClaimNames).union(profileClaims).union(emailClaims).union(addressClaims).union(phoneClaims).union(match authenticationContext {
+    | Option_AuthenticationContext_Some(_) => Set("claim_acr")
+    | Option_AuthenticationContext_None => Set()
+  }) }
   
   // 値がある住所のメンバーを加える
   // 制約 session/user-info/omit-missing-claim: 値の無いクレームは、応答から省く

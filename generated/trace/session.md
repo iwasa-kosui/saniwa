@@ -1,8 +1,8 @@
 # session: 規格の要求と制約の対応
 
 - 形式: saniwa-trace/3
-- ハッシュ: sha256:a33a081d3ff5dfee228bc2fd6c224c5dd5dd84597d3f6c27f82c972f55e1ef02
-- 要求 307 件、設計判断 142 件、制約 412 件、不変条件 65 件、変異 144 件
+- ハッシュ: sha256:e0d7be9178d80b2fdd9829c307396673418f95e8ede0027ab5f2896afeb8c45f
+- 要求 316 件、設計判断 144 件、制約 419 件、不変条件 67 件、変異 149 件
 - 引用は、原文を取得して照合した結果を quoteVerified に記録している
 
 ## 要求
@@ -990,6 +990,34 @@
 - 検出する変異:
   - なし
 
+#### oidc-core/acr/session-value: 任意の acr の要求には、現在のセッションの acr を返す
+
+- 強さ: SHOULD (推奨)
+- 主体: OP
+- 条件: acr が任意のクレームで、要求された値を返せないとき
+- 節: 5.5.1.1 https://openid.net/specs/openid-connect-core-1_0.html#acrSemantics
+- 引用: the Authorization Server SHOULD return the session's current acr as the value of the acr Claim. (原文を取得して照合した)
+- 適用する制約:
+  - session/config/authentication-context 設定の時刻より後のすべてのログインが満たす認証の水準を、配備ごとに1つまで決める [定数、定数 authenticationContext]。要求の一部だけを適用する。理由: 設定に値がある場合は、要求された値にかかわらず、認証の時刻が設定の時刻より後のログインにその値を返す。値が無い場合と、認証の時刻が設定の時刻以前の場合は、返せる認証の水準が無いため、acr を返さない。
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
+
+#### oidc-core/auth-request/acr-values-voluntary: acr_values は、acr を任意のクレームとして要求する
+
+- 強さ: 語なし (記述)
+- 主体: 明示なし
+- 条件: acr_values パラメーター
+- 節: 3.1.2.1 https://openid.net/specs/openid-connect-core-1_0.html#AuthRequest
+- 引用: The acr Claim is requested as a Voluntary Claim by this parameter. (原文を取得して照合した)
+- 適用する制約:
+  - session/config/authentication-context 設定の時刻より後のすべてのログインが満たす認証の水準を、配備ごとに1つまで決める [定数、定数 authenticationContext]。要求どおりに適用する
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
+
 #### oidc-core/auth-request/error-response: 検証で誤りを見つけたらエラー応答を返す
 
 - 強さ: MUST (必須)
@@ -1243,6 +1271,55 @@
   - session/invariant/hint-honored id_token_hint と異なるアカウントにコードを発行しない [hintHonored]。要求の一部だけを適用する。理由: 利用者が操作する前の失敗でエラーを redirect_uri へ返すのは、登録済みのクライアントのリクエストだけである。文書で登録するクライアントのリクエストが利用者の操作の前に失敗すると、画面を返す。
 - 検出する変異:
   - ignoreHint: id_token_hint と異なるアカウントを拒否しない (不変条件 hintHonored)
+
+#### oidc-core/id-token/acr: acr は、行った認証が満たした認証の水準を示す
+
+- 強さ: OPTIONAL (任意)
+- 主体: 明示なし
+- 条件: acr クレーム
+- 節: 2 https://openid.net/specs/openid-connect-core-1_0.html#IDToken
+- 引用: OPTIONAL. Authentication Context Class Reference. String specifying an Authentication Context Class Reference value that identifies the Authentication Context Class that the authentication performed satisfied. (原文を取得して照合した)
+- 適用する制約:
+  - session/config/authentication-context 設定の時刻より後のすべてのログインが満たす認証の水準を、配備ごとに1つまで決める [定数、定数 authenticationContext]。要求どおりに適用する
+  - session/id-token/acr-after-switch 認証の時刻が設定の時刻より後の場合だけ、設定の値を acr にする [条件、関数 acrOf]。要求どおりに適用する
+- 確認する不変条件:
+  - session/invariant/acr-announced 交換で作る ID Token の acr は、メタデータの acr_values_supported に含まれ、その場合の claims_supported は acr を含む。認証の水準を設定していなければ、acr_values_supported は省き、claims_supported は acr を含まない [acrAnnounced]。要求どおりに適用する
+  - session/invariant/acr-matches-login 交換で作るすべての ID Token の acr は、認証の時刻が設定の時刻より後なら設定の値で、そうでなければ省く。認証の水準を設定していなければ省く [acrMatchesLogin]。要求どおりに適用する
+- 検出する変異:
+  - acrForOldLogin: 認証の時刻にかかわらず、設定の値を acr にする (不変条件 acrMatchesLogin)
+  - acrForSameSecond: 認証の時刻が設定の時刻以後なら、設定の値を acr にする (不変条件 acrMatchesLogin)
+  - hideAcrClaim: メタデータの claims_supported に acr を載せない (不変条件 acrAnnounced)
+  - hideAcrValues: メタデータで acr_values_supported を公開しない (不変条件 acrAnnounced)
+  - omitAcr: ID Token に acr を含めない (不変条件 acrMatchesLogin)
+
+#### oidc-core/id-token/acr-registered-meaning: 登録名を、登録と違う意味で使わない
+
+- 強さ: MUST NOT (必須)
+- 主体: その他
+- 条件: 登録名を acr の値に使う者
+- 節: 2 https://openid.net/specs/openid-connect-core-1_0.html#IDToken
+- 引用: registered names MUST NOT be used with a different meaning than that which is registered. (原文を取得して照合した)
+- 適用しない。理由: OP は登録名を受け付けないため、登録名を別の意味で使うことは無い。組み込む側が IANA に登録済みの URI を設定する場合は、登録された意味を満たす責任が組み込む側にある。
+- 適用する制約:
+  - なし
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
+
+#### oidc-core/id-token/acr-registered-name: acr の値には、絶対 URI か登録名を使う
+
+- 強さ: SHOULD (推奨)
+- 主体: 明示なし
+- 条件: acr の値を決めるとき
+- 節: 2 https://openid.net/specs/openid-connect-core-1_0.html#IDToken
+- 引用: registered name SHOULD be used as the acr value (原文を取得して照合した)
+- 適用する制約:
+  - session/acr-value/format 認証の水準を表す値は、スキームを持つ URI である [型の制約、型 AcrValue]。要求より厳しくする。理由: 登録名を受け付けず、スキームを持つ URI だけを受け付ける。
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
 
 #### oidc-core/id-token/aud: aud に、要求したクライアントの client_id を含める
 
@@ -1850,6 +1927,21 @@
 - 検出する変異:
   - なし
 
+#### oidc-core/server-mti/acr-values: acr_values による認証の水準の要求に対応する
+
+- 強さ: MUST (必須)
+- 主体: OP
+- 条件: acr_values で値を指定されたとき。このパラメーターで最低限必要な対応は、指定されてもエラーにしないことである
+- 節: 15.1 https://openid.net/specs/openid-connect-core-1_0.html#ServerMTI
+- 引用: OPs MUST support requests for specific Authentication Context Class Reference values via the acr_values parameter (原文を取得して照合した)
+- 未対応: 不変条件が無い。理由: モデルの認可リクエストは acr_values を持たない。OP は acr_values を読まないため、指定されてもエラーにならない。指定してもログインが成功することは、参考実装の HTTP のテストで確認する。
+- 適用する制約:
+  - session/config/authentication-context 設定の時刻より後のすべてのログインが満たす認証の水準を、配備ごとに1つまで決める [定数、定数 authenticationContext]。要求どおりに適用する
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
+
 #### oidc-core/token-request/client-auth: クライアント認証情報を発行されたクライアントを認証する
 
 - 強さ: 語なし (必須)
@@ -2400,6 +2492,22 @@
 - 検出する変異:
   - なし
 
+#### oidc-discovery/metadata/acr-values-supported: 対応する認証の水準を、メタデータで示す
+
+- 強さ: OPTIONAL (任意)
+- 主体: 明示なし
+- 条件: acr_values_supported
+- 節: 3 https://openid.net/specs/openid-connect-discovery-1_0.html#ProviderMetadata
+- 引用: OPTIONAL. JSON array containing a list of the Authentication Context Class References that this OP supports. (原文を取得して照合した)
+- 適用する制約:
+  - session/config/authentication-context 設定の時刻より後のすべてのログインが満たす認証の水準を、配備ごとに1つまで決める [定数、定数 authenticationContext]。要求どおりに適用する
+  - session/discovery/acr-values 認証の水準を設定した場合だけ、その値を acr_values_supported で公開する [match 全体、関数 providerMetadata]。要求どおりに適用する
+- 確認する不変条件:
+  - session/invariant/acr-announced 交換で作る ID Token の acr は、メタデータの acr_values_supported に含まれ、その場合の claims_supported は acr を含む。認証の水準を設定していなければ、acr_values_supported は省き、claims_supported は acr を含まない [acrAnnounced]。要求どおりに適用する
+- 検出する変異:
+  - hideAcrClaim: メタデータの claims_supported に acr を載せない (不変条件 acrAnnounced)
+  - hideAcrValues: メタデータで acr_values_supported を公開しない (不変条件 acrAnnounced)
+
 #### oidc-discovery/metadata/authorization-endpoint-https: 認可エンドポイントを https とする
 
 - 強さ: MUST (必須)
@@ -2426,8 +2534,11 @@
   - session/user-info/id-token-claims ID Token に含めるクレームの名前を、メタデータで公開する [定数、定数 idTokenClaimNames]。要求どおりに適用する
   - session/user-info/subject-claim scope によらず返すクレームを sub とし、ほかのクレームと合わせてメタデータで公開する [定数、定数 subjectClaims]。要求どおりに適用する
 - 確認する不変条件:
+  - session/invariant/acr-announced 交換で作る ID Token の acr は、メタデータの acr_values_supported に含まれ、その場合の claims_supported は acr を含む。認証の水準を設定していなければ、acr_values_supported は省き、claims_supported は acr を含まない [acrAnnounced]。要求どおりに適用する
   - session/invariant/user-info-claims-published UserInfo で返すクレームと sub の名前は、メタデータの claims_supported に含まれる。値の無い属性からは、sub のほかにクレームを返さない [userInfoClaimsPublished]。要求どおりに適用する
 - 検出する変異:
+  - hideAcrClaim: メタデータの claims_supported に acr を載せない (不変条件 acrAnnounced)
+  - hideAcrValues: メタデータで acr_values_supported を公開しない (不変条件 acrAnnounced)
   - hideSupportedClaim: claims_supported から email を外す (不変条件 userInfoClaimsPublished)
 
 #### oidc-discovery/metadata/issuer-identical: メタデータの issuer を、ID Token の iss と同じ値にする
@@ -4665,6 +4776,44 @@
   - hideIssuerSupport: iss への対応を、メタデータで否定する (不変条件 metadataConsistent)
   - wrongMetadataIssuer: メタデータの issuer を、ID Token の iss と異なる値にする (不変条件 metadataConsistent)
 
+### RFC 9470
+
+- 識別子: rfc9470
+- 版: RFC 9470
+- URL: https://www.rfc-editor.org/rfc/rfc9470.html
+- 強さの語の解釈の宣言: 節 1.1 https://www.rfc-editor.org/rfc/rfc9470.html#section-1.1
+  - 引用: are to be interpreted as described in BCP 14 (原文を取得して照合した)
+
+#### rfc9470/acr-values/necessary: 要求された acr を、要求の成功に必要な条件として扱う
+
+- 強さ: SHOULD (推奨)
+- 主体: OP
+- 条件: アクセストークンのために acr_values で認証の水準を要求されたとき
+- 節: 5 https://www.rfc-editor.org/rfc/rfc9470.html#section-5
+- 引用: the authorization server SHOULD consider the requested acr value as necessary for successfully fulfilling the request (原文を取得して照合した)
+- 適用しない。理由: SHOULD で OP が主体だが、対象はアクセストークンで、saniwa のアクセストークンは acr を運ばない。エラーにすると、acr_values を希望として送る既存のクライアントのログインが失敗する。
+- 適用する制約:
+  - なし
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
+
+#### rfc9470/metadata/honor-signal: acr_values_supported の公開は、acr_values と max_age に従う合図である
+
+- 強さ: 語なし (記述)
+- 主体: 明示なし
+- 条件: acr_values_supported を公開するとき
+- 節: 7 https://www.rfc-editor.org/rfc/rfc9470.html#section-7
+- 引用: signals that the authorization server will understand and honor the acr_values and max_age parameters (原文を取得して照合した)
+- 適用しない。理由: saniwa は RFC 9470 に対応していない。acr_values_supported の公開は、Discovery の任意の項目として行う。
+- 適用する制約:
+  - なし
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
+
 ### RFC 9700
 
 - 識別子: rfc9700
@@ -5687,6 +5836,30 @@
   - session/invariant/replay-revokes-tokens 認証に成功した発行先のクライアントが再提示したコードのトークンは有効でない
   - session/invariant/revoked-only-by-issued-client トークンが失効しているなら、そのコードを、コードの発行先のクライアントが認証に成功して再提示した事実がある。ほかのクライアントの提示では失効させない
 
+### saniwa/id-token/acr: 認証の水準は、設定で1つまで渡す
+
+- 理由: acr の値は、この OP で設定の時刻より後のすべてのログインが満たす認証の水準を表す。複数の認証の方法がある場合は、すべてのログインが満たす水準だけを設定できる。方法ごとに違う acr を返すには、ログインの記録に方法を加える変更が必要である。新規登録も認証とみなし、同じ水準に含める。別のタブで再ログインしても、設定の時刻より後のログインはどれも同じ水準なので acr の値は変わらない。この場面の記述は、RFC 9700、RFC 6749 の10章、RFC 6819、Core の16章と17章、Discovery の7章、RFC 9470 の9節、RFC 8176 の4節と5節、RFC 6711 の7節に見つからなかった。設定は値と時刻の組とし、片方だけは渡せない。時刻は「この時刻より後のログインは、すべてこの水準を満たす」ことを表す。ID Token の acr は、認証の時刻がこの時刻より後の場合だけ返す。水準を上げるときは時刻も変えるため、古いログインに新しい水準を返さない。切り替えと同じ秒のログインは、どちらの水準か区別できないため acr を省く。複数のサーバーの時計がずれている場合や、古い設定のサーバーが残っている場合は、古い水準のログインの時刻が設定の時刻より後になり得る。規則では検出できないため、組み込む側が、全サーバーの切り替えが終わった時刻に時計のずれの最大を加えた値を渡す。値が無ければ、ID Token の acr、acr_values_supported、claims_supported の acr をすべて省く。値はスキームを持つ URI だけとし、登録名と "0" は受け付けない。フラグメントを含む URI は拒否しない。RFC 3986 の absolute-URI より広いが、値は組み込む側だけが決めるため受け入れる。
+- 関係する要求: oidc-core/id-token/acr、oidc-core/id-token/acr-registered-name、oidc-discovery/metadata/acr-values-supported
+- 根拠にする制約:
+  - session/acr-value/format 認証の水準を表す値は、スキームを持つ URI である
+  - session/config/authentication-context 設定の時刻より後のすべてのログインが満たす認証の水準を、配備ごとに1つまで決める
+  - session/discovery/acr-claim 認証の水準を設定した場合だけ、claims_supported に acr を加える
+  - session/discovery/acr-values 認証の水準を設定した場合だけ、その値を acr_values_supported で公開する
+  - session/id-token/acr-after-switch 認証の時刻が設定の時刻より後の場合だけ、設定の値を acr にする
+  - session/id-token/acr-unconfigured 認証の水準を設定していなければ、acr を返さない
+- 根拠にする不変条件:
+  - session/invariant/acr-announced 交換で作る ID Token の acr は、メタデータの acr_values_supported に含まれ、その場合の claims_supported は acr を含む。認証の水準を設定していなければ、acr_values_supported は省き、claims_supported は acr を含まない
+  - session/invariant/acr-matches-login 交換で作るすべての ID Token の acr は、認証の時刻が設定の時刻より後なら設定の値で、そうでなければ省く。認証の水準を設定していなければ省く
+
+### saniwa/id-token/acr-values: acr_values で要求された値を満たせなくても、認可を続ける
+
+- 理由: Core の 3.1.2.1 は、acr_values を任意の要求とする。Core の 15.1 は、指定されてもエラーにしないことを最低限の対応とする。返す値は設定の値であり、要求された値をそのまま返すことはない。RFC 9470 には対応しない。RFC 9470 の7節は、acr_values_supported の公開を acr_values に従う合図とする。このため、公開が対応の表明と読まれ、クライアントが同じ要求を繰り返す可能性がある。この可能性は受け入れ、文書に書く。
+- 関係する要求: oidc-core/auth-request/acr-values-voluntary、oidc-core/server-mti/acr-values、rfc9470/acr-values/necessary、rfc9470/metadata/honor-signal
+- 根拠にする制約:
+  - session/config/authentication-context 設定の時刻より後のすべてのログインが満たす認証の水準を、配備ごとに1つまで決める
+- 根拠にする不変条件:
+  - なし
+
 ### saniwa/id-token/auth-time-always: auth_time は、max_age の有無によらず ID Token に含める
 
 - 理由: max_age が無いときに含めるかは任意である。常に含めれば、含める条件の誤りが起きず、クライアントは認証の新しさをいつでも確かめられる。
@@ -5808,6 +5981,7 @@
 
 - 理由: 規則は、これらの文字列を等価比較するか、そのまま写すだけである。一致する値と一致しない値があれば、判定の分岐をすべて通る。
 - 根拠にする制約:
+  - session/model/acr-representatives 認証の水準を表す値を代表値で検査する
   - session/model/address-member-name-representatives 住所のメンバーの名前を代表値で検査する
   - session/model/address-text-representatives 住所の文字列を代表値で検査する
   - session/model/birthdate-representatives 生年月日を代表値で検査する
@@ -6779,6 +6953,7 @@ OP が主体か主体が明示されていない必須の要求のうち、適�
 - oidc-core/prompt-consent/error-if-cannot: 不変条件が無い。同意を得られない場合のうち、利用者の取り消しだけを access_denied で失敗にする (cancelRequest)。prompt=consent は prompt=none と併用できず、この併用は invalid_request で拒否する。取り消しで失敗することを確認する不変条件は無く、到達確認 (reachCancelled) で到達できることだけを確認する。
 - oidc-core/prompt-login/error-if-cannot: 不変条件が無い。再認証できない場合のうち、利用者の取り消しは access_denied で失敗にし (cancelRequest)、id_token_hint と異なるアカウントでのログインは login_required で失敗にする (hintMismatch と settle)。prompt=login は prompt=none と併用できず、この併用は invalid_request で拒否する。これらの失敗を確認する不変条件は無く、到達確認 (reachCancelled、reachHintMismatch、reachConflictRejected) で到達できることだけを確認する。
 - oidc-core/prompt-select-account/error-if-cannot: 不変条件が無い。選択を得られない場合のうち、利用者の取り消しだけを access_denied で失敗にする (cancelRequest)。prompt=select_account は prompt=none と併用できず、この併用は invalid_request で拒否する。取り消しで失敗することを確認する不変条件は無く、到達確認 (reachCancelled) で到達できることだけを確認する。
+- oidc-core/server-mti/acr-values: 不変条件が無い。モデルの認可リクエストは acr_values を持たない。OP は acr_values を読まないため、指定されてもエラーにならない。指定してもログインが成功することは、参考実装の HTTP のテストで確認する。
 - oidc-core/token-response/id-token: 制約と不変条件が無い。ID Token の内容は交換の規則が必ず作り、トークンに持たせる。署名した文字列を id_token として応答に含めることは、HTTP の層の要求であるため、制約も不変条件も無い。外側の層は未実装で、DSL から設計し直すため、この要求は確認していない。
 - oidc-core/userinfo/bearer: 制約と不変条件が無い。HTTP のヘッダーはモデルに無い。Bearer のアクセストークンを読み取ることは、HTTP の層の要求である。外側の層は未実装で、DSL から設計し直すため、この要求は確認していない。
 - oidc-core/userinfo/content-type: 制約と不変条件が無い。応答の本文の形式はモデルに無い。application/json で返すことは、HTTP の層の要求である。外側の層は未実装で、DSL から設計し直すため、この要求は確認していない。
@@ -6825,6 +7000,7 @@ OP が主体でない要求と、任意の要求のうち、どの制約も不�
 - oauth-cimd/privacy/no-user-information: SHOULD で OP が主体だが、文書の取得は純粋関数の外側の層の要求であるため、制約が無い。規則では確認していない。
 - oauth-cimd/url/client-normalizes: SHOULD で RP が主体である。OP は、client_id を正規化せずに文字列として比べる。
 - oidc-core/client-auth/default-basic: 登録の入力で認証の方法を省略した場合の既定値である。モデルの登録内容は認証の方法を必ず持ち、省略を表さない。
+- oidc-core/id-token/acr-registered-meaning: OP は登録名を受け付けないため、登録名を別の意味で使うことは無い。組み込む側が IANA に登録済みの URI を設定する場合は、登録された意味を満たす責任が組み込む側にある。
 - oidc-core/redirect-uri/required: RP が主体である。モデルの認可リクエストは redirect_uri を必ず持つ。
 - oidc-core/token-request/redirect-uri-omitted: MAY で、redirect_uri の無い交換を受け付けない。checkTokenRequest が invalid_request で拒否する。
 - oidc-core/userinfo/cors: モデルに HTTP の層が無いため、制約と不変条件が無い。CORS の応答は HTTP の層の処理である。TypeScript の参考実装 (examples/typescript-op/http/cors.ts) は手書きのコードで UserInfo エンドポイントの CORS に対応し、tests/example-cors.test.ts がその動作を確認している。生成するコードは CORS に対応しない。
@@ -6847,6 +7023,8 @@ OP が主体でない要求と、任意の要求のうち、どの制約も不�
 - rfc8252/loopback/listen-only-loopback: 語なしで RP が主体である。ループバックのインターフェースだけで待ち受けることはクライアントの動作で、OP の動作ではない。
 - rfc8252/registration/platform-info: MAY で OP が主体だが、OS 固有の識別情報の登録はモデルに無い。
 - rfc9110/userinfo/sender-must-not-generate: 主体が送信者で、OP への要求ではない。OP は redirect_uri を受け取る側であり、登録と照合で userinfo を拒否する。この拒否は、userinfo を拒否する設計判断が扱う。
+- rfc9470/acr-values/necessary: SHOULD で OP が主体だが、対象はアクセストークンで、saniwa のアクセストークンは acr を運ばない。エラーにすると、acr_values を希望として送る既存のクライアントのログインが失敗する。
+- rfc9470/metadata/honor-signal: saniwa は RFC 9470 に対応していない。acr_values_supported の公開は、Discovery の任意の項目として行う。
 - rfc9700/cors/client-accessed-endpoints: MAY で OP が主体である。モデルに HTTP の層が無いため、制約と不変条件が無い。CORS の応答は HTTP の層の処理である。TypeScript の参考実装 (examples/typescript-op/http/cors.ts) は手書きのコードで対応し、tests/example-cors.test.ts がその動作を確認している。参考実装が対応するのは、トークンエンドポイント、UserInfo、openid-configuration、jwks_uri である。参考実装に Dynamic Client Registration のエンドポイントは無い。生成するコードは CORS に対応しない。
 
 ## 判断の例外の一覧

@@ -91,6 +91,7 @@ export const signingKeyFrom = (jwk: unknown): Result<SigningKey, SigningKeyFailu
         iat: claims.issuedAt,
         auth_time: claims.authTime,
         ...(claims.nonce.kind === "Some" ? { nonce: claims.nonce.value } : {}),
+        ...(claims.acr.kind === "Some" ? { acr: claims.acr.value } : {}),
       })}`;
       return `${content}.${sign(digestAlgorithm, Buffer.from(content, "ascii"), privateKey).toString("base64url")}`;
     },

@@ -18,6 +18,11 @@ export const unaddressedRequirements = [
     "選択を得られない場合のうち、利用者の取り消しだけを access_denied で失敗にする (cancelRequest)。prompt=select_account は prompt=none と併用できず、この併用は invalid_request で拒否する。取り消しで失敗することを確認する不変条件は無く、到達確認 (reachCancelled) で到達できることだけを確認する。",
   ),
   unaddressed(
+    rq.coreAcrValuesMti,
+    "不変条件",
+    "モデルの認可リクエストは acr_values を持たない。OP は acr_values を読まないため、指定されてもエラーにならない。指定してもログインが成功することは、参考実装の HTTP のテストで確認する。",
+  ),
+  unaddressed(
     rq.pkceBinding,
     "制約",
     "code_challenge を認可コードに紐づけることは、認可コードの作成時のフィールドの代入で、条件を持たない。紐づけを制約として書けないため、制約は無い。code_challenge_method は保持せず、S256 だけを扱う。交換で照合する不変条件 (exchangeBound) が、code_challenge の紐づけの欠落を間接的に検出する。",

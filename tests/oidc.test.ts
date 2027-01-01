@@ -200,7 +200,7 @@ describe("アクセストークンと UserInfo の規則", () => {
   const token = (changed: Readonly<Record<string, Value>> = {}): Value =>
     record({
       account: "a1", client: "c1", code: "k1", state: tag("Active"), scopes: { kind: "set", items: [tag("Openid"), tag("Email")] }, expiresAt: 100,
-      idToken: record({ issuer: "https://op.example", subject: "a1", audience: "c1", issuedAt: 0, expiresAt: 100, authTime: 0, nonce: none }), ...changed,
+      idToken: record({ issuer: "https://op.example", subject: "a1", audience: "c1", issuedAt: 0, expiresAt: 100, authTime: 0, nonce: none, acr: none }), ...changed,
     });
   const invalid = key(tag("Err", tag("Rejected", tag("InvalidToken"))));
 

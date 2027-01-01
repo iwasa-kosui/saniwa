@@ -35,12 +35,13 @@ const clientOf = (id: string, authentication: ClientAuthentication): RegisteredC
 });
 
 const signingKey = await generateSigningKey();
-const configWith = (loginThrottle?: LoginThrottleSettings, requestCapacity?: number) => {
+const startedAt = 1_800_000_000;
+const configWith = (loginThrottle?: LoginThrottleSettings, requestCapacity?: number, satisfiedByLoginsAfter: number = startedAt - 1) => {
   const created = createProviderConfig(ServerUri.from(issuer), [
     clientOf("basic", ClientAuthentication.SecretBasic(digestOf(credentials.basic))),
     clientOf("post", ClientAuthentication.SecretPost(digestOf(credentials.post))),
     clientOf("public", ClientAuthentication.NoAuthentication),
-  ], TransportSecurity.NotSent, loginThrottle, requestCapacity);
+  ], TransportSecurity.NotSent, int(satisfiedByLoginsAfter), loginThrottle, requestCapacity);
   if (created.kind === "Err") throw new Error(created.value);
   return created.value;
 };
@@ -63,14 +64,17 @@ const directoryOf = (usernames: readonly string[], attributes?: AccountAttribute
 export const createProvider = (
   usernames: readonly string[] = [], pkce: PkceRequirement = PkceRequirement.AllClients, loginThrottle?: LoginThrottleSettings, requestCapacity?: number,
   attributes?: AccountAttributes,
+  satisfiedByLoginsAfter?: number,
 ) => {
-  let now = 1_800_000_000;
+  let now = startedAt;
   const errors: unknown[] = [];
   const store = createMemoryStore(
     ProviderState.initial(OpSettings.of({ pkce }), directoryOf(usernames, attributes), int(now)),
     (state) => ProviderState.at(state, int(now)),
   );
-  const providerConfig = loginThrottle === undefined && requestCapacity === undefined ? config : configWith(loginThrottle, requestCapacity);
+  const providerConfig = loginThrottle === undefined && requestCapacity === undefined && satisfiedByLoginsAfter === undefined
+    ? config
+    : configWith(loginThrottle, requestCapacity, satisfiedByLoginsAfter);
   const throttle = observeThrottleStore();
   const clock = () => int(now);
   const handle = createHandler({

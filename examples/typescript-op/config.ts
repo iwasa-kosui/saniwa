@@ -1,6 +1,6 @@
-import { idType, int, ok, ValueMap } from "../../generated/typescript/runtime.ts";
-import type { Brand, Result } from "../../generated/typescript/runtime.ts";
-import { ClientIdMetadataDocuments, create, Duration, Endpoints, ServerUri } from "../../generated/typescript/session.ts";
+import { idType, int, ok, some, ValueMap } from "../../generated/typescript/runtime.ts";
+import type { Brand, Int, Result } from "../../generated/typescript/runtime.ts";
+import { AcrValue, AuthenticationContext, ClientIdMetadataDocuments, create, Duration, Endpoints, ServerUri } from "../../generated/typescript/session.ts";
 import type { ClientId, ClientRegistration } from "../../generated/typescript/session.ts";
 import { standardExterns } from "../../generated/typescript/standard.ts";
 import { RequestCapacity } from "./domain/authorization-limits.ts";
@@ -58,7 +58,7 @@ export type ProviderConfig = {
 };
 
 export const createProviderConfig = (
-  issuer: ServerUri, clients: readonly RegisteredClient[], transportSecuritySetting: TransportSecurityInput,
+  issuer: ServerUri, clients: readonly RegisteredClient[], transportSecuritySetting: TransportSecurityInput, satisfiedByLoginsAfter: Int,
   throttleSettings: LoginThrottleSettings = defaultLoginThrottle, capacitySetting: number = defaultRequestCapacity, openerPolicy?: OpenerPolicy,
 ): Result<ProviderConfig, InvalidTransportSecurity | InvalidOpenerPolicy | InvalidThrottle | InvalidCapacity> => {
   const protection = ResponseProtection.parse(transportSecuritySetting, openerPolicy, issuer);
@@ -82,6 +82,7 @@ export const createProviderConfig = (
     requestCookieLimit: int(10),
     issuer,
     idTokenLifetime: Duration.from(3600),
+    authenticationContext: some(AuthenticationContext.of({ value: AcrValue.from(`${baseUrl}/acr/password`), satisfiedByLoginsAfter })),
     registeredClients: ValueMap.from(clients.map(({ id, registration }) => [id, registration] as const)),
     endpoints,
     clientIdMetadataDocuments: ClientIdMetadataDocuments.Disabled,

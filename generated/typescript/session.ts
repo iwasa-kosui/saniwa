@@ -587,6 +587,7 @@ export type IdTokenClaims = $.Brand<{
   readonly issuedAt: $.Int;
   readonly authTime: $.Int;
   readonly nonce: $.Option<Nonce>;
+  readonly acr: $.Option<AcrValue>;
 }, "IdTokenClaims">;
 export const IdTokenClaims = {
   of: (fields: $.Fields<IdTokenClaims>): IdTokenClaims =>
@@ -597,7 +598,8 @@ export const IdTokenClaims = {
       expiresAt: fields.expiresAt,
       issuedAt: fields.issuedAt,
       authTime: fields.authTime,
-      nonce: fields.nonce
+      nonce: fields.nonce,
+      acr: fields.acr
     } as IdTokenClaims),
 };
 
@@ -805,6 +807,7 @@ export type ProviderMetadata = $.Brand<{
   readonly requestUriParameterSupported: boolean;
   readonly authorizationResponseIssParameterSupported: boolean;
   readonly clientIdMetadataDocumentSupported: boolean;
+  readonly acrValuesSupported: $.Option<$.ValueSet<AcrValue>>;
 }, "ProviderMetadata">;
 export const ProviderMetadata = {
   of: (fields: $.Fields<ProviderMetadata>): ProviderMetadata =>
@@ -827,7 +830,8 @@ export const ProviderMetadata = {
       requestParameterSupported: fields.requestParameterSupported,
       requestUriParameterSupported: fields.requestUriParameterSupported,
       authorizationResponseIssParameterSupported: fields.authorizationResponseIssParameterSupported,
-      clientIdMetadataDocumentSupported: fields.clientIdMetadataDocumentSupported
+      clientIdMetadataDocumentSupported: fields.clientIdMetadataDocumentSupported,
+      acrValuesSupported: fields.acrValuesSupported
     } as ProviderMetadata),
 };
 
@@ -1255,6 +1259,19 @@ export const RegistrationFindings = {
       warnings: fields.warnings,
       unevaluated: fields.unevaluated
     } as RegistrationFindings),
+};
+
+/** session/acr-value/format: 認証の水準を表す値は、スキームを持つ URI である */
+export type AcrValue = $.Brand<string, "AcrValue">;
+export const AcrValue = $.uriType<AcrValue>("AcrValue", {});
+
+export type AuthenticationContext = $.Brand<{
+  readonly value: AcrValue;
+  readonly satisfiedByLoginsAfter: $.Int;
+}, "AuthenticationContext">;
+export const AuthenticationContext = {
+  of: (fields: $.Fields<AuthenticationContext>): AuthenticationContext =>
+    ({ value: fields.value, satisfiedByLoginsAfter: fields.satisfiedByLoginsAfter } as AuthenticationContext),
 };
 
 /** session/uri-parts/path-segment: パスを区切った要素は ASCII の文字列である */
@@ -2020,6 +2037,8 @@ export type Config = {
   readonly issuer: ServerUri;
   /** session/id-token/lifetime: ID Token の有効期間を1時間とする */
   readonly idTokenLifetime: Duration;
+  /** session/config/authentication-context: 設定の時刻より後のすべてのログインが満たす認証の水準を、配備ごとに1つまで決める */
+  readonly authenticationContext: $.Option<AuthenticationContext>;
   /** session/registration/clients: クライアントごとに application_type、登録済みの redirect_uri、認証の方法を固定する */
   readonly registeredClients: $.ValueMap<ClientId, ClientRegistration>;
   /** session/config/endpoints-value: エンドポイントの URL を、配備ごとに決める */
@@ -2036,6 +2055,9 @@ export const modelConfig: Config = {
   requestCookieLimit: $.int(2),
   issuer: "https://op.example" as ServerUri,
   idTokenLifetime: 3600 as Duration,
+  authenticationContext: $.some<AuthenticationContext>(
+    AuthenticationContext.of({ value: "https://op.example/acr/password" as AcrValue, satisfiedByLoginsAfter: $.int(1) })
+  ),
   registeredClients: $.ValueMap.of<ClientId, ClientRegistration>(
     [
       "c1" as ClientId,
@@ -2091,6 +2113,7 @@ export const create = (externs: Externs, config: Config) => {
     requestCookieLimit,
     issuer,
     idTokenLifetime,
+    authenticationContext,
     registeredClients,
     endpoints,
     clientIdMetadataDocuments
@@ -2526,6 +2549,25 @@ export const create = (externs: Externs, config: Config) => {
     }
   };
 
+  /** 認証の時刻から、ID Token の acr を決める。設定の時刻より後の認証にだけ、設定の値を返す */
+  const acrOf = (authTime: $.Int): $.Option<AcrValue> => {
+    const $1 = authenticationContext;
+    switch ($1.kind) {
+      case "Some": {
+        const context = $1.value;
+        // session/id-token/acr-after-switch: 認証の時刻が設定の時刻より後の場合だけ、設定の値を acr にする
+        if (authTime > context.satisfiedByLoginsAfter) {
+          return $.some<AcrValue>(context.value);
+        }
+        return $.none<AcrValue>();
+      }
+      case "None": {
+        // session/id-token/acr-unconfigured: 認証の水準を設定していなければ、acr を返さない
+        return $.none<AcrValue>();
+      }
+    }
+  };
+
   /** 交換するコードと現在時刻から、ID Token の内容を作る */
   const idTokenClaimsOf = (code: Code, now: $.Int): IdTokenClaims => {
     return IdTokenClaims.of({
@@ -2535,7 +2577,8 @@ export const create = (externs: Externs, config: Config) => {
       expiresAt: $.add(now, $.seconds(idTokenLifetime)),
       issuedAt: now,
       authTime: code.authTime,
-      nonce: nonceClaimOf(code)
+      nonce: nonceClaimOf(code),
+      acr: acrOf(code.authTime)
     });
   };
 
@@ -4874,7 +4917,20 @@ export const create = (externs: Externs, config: Config) => {
       scopesSupported: supportedScopes.map((scope) => scopeToken(scope)),
       claimsSupported: subjectClaims.union(idTokenClaimNames).union(profileClaims).union(emailClaims).union(
         addressClaims
-      ).union(phoneClaims),
+      ).union(phoneClaims).union(
+        ((): $.ValueSet<ClaimName> => {
+          // session/discovery/acr-claim: 認証の水準を設定した場合だけ、claims_supported に acr を加える
+          const $1 = authenticationContext;
+          switch ($1.kind) {
+            case "Some": {
+              return $.ValueSet.of<ClaimName>("acr" as ClaimName);
+            }
+            case "None": {
+              return $.ValueSet.of<ClaimName>();
+            }
+          }
+        })()
+      ),
       responseTypesSupported: supportedResponseTypes,
       responseModesSupported: $.ValueSet.of<MetadataValue>("query" as MetadataValue),
       grantTypesSupported: supportedGrantTypes,
@@ -4896,7 +4952,20 @@ export const create = (externs: Externs, config: Config) => {
       requestParameterSupported: requestObjectSupported,
       requestUriParameterSupported: requestObjectSupported,
       authorizationResponseIssParameterSupported: issInResponseSupported,
-      clientIdMetadataDocumentSupported: clientDocumentsEnabled()
+      clientIdMetadataDocumentSupported: clientDocumentsEnabled(),
+      acrValuesSupported: ((): $.Option<$.ValueSet<AcrValue>> => {
+        // session/discovery/acr-values: 認証の水準を設定した場合だけ、その値を acr_values_supported で公開する
+        const $2 = authenticationContext;
+        switch ($2.kind) {
+          case "Some": {
+            const context = $2.value;
+            return $.some<$.ValueSet<AcrValue>>($.ValueSet.of<AcrValue>(context.value));
+          }
+          case "None": {
+            return $.none<$.ValueSet<AcrValue>>();
+          }
+        }
+      })()
     });
   };
 
@@ -6580,6 +6649,7 @@ export const create = (externs: Externs, config: Config) => {
     issuerAllowed,
     idTokenLifetimeAllowed,
     nonceClaimOf,
+    acrOf,
     idTokenClaimsOf,
     parseClientIdentifier,
     hasDotSegment,

@@ -35,6 +35,9 @@ import saniwa.runtime.ValueList;
 import saniwa.runtime.ValueMap;
 import saniwa.runtime.ValueSet;
 import saniwa.session.AccountId;
+import saniwa.session.AcrValue;
+import saniwa.session.AuthenticationContext;
+import saniwa.session.ClaimName;
 import saniwa.session.ClientCredentials;
 import saniwa.session.ClientId;
 import saniwa.session.ClientIdMetadataDocuments;
@@ -52,6 +55,7 @@ import saniwa.session.Externs;
 import saniwa.session.IdTokenClaims;
 import saniwa.session.OpSettings;
 import saniwa.session.PkceRequirement;
+import saniwa.session.ProviderMetadata;
 import saniwa.session.RedirectUri;
 import saniwa.session.RegistrationSource;
 import saniwa.session.ServerUri;
@@ -340,6 +344,7 @@ public final class Harness {
       checks.standard();
       checks.partial();
       checks.unloadedToken();
+      checks.authenticationContext();
       return checks.failures;
     }
 
@@ -492,7 +497,7 @@ public final class Harness {
       startsWith("フラグメントを持つ redirect_uri", clients, withClient(valid, "https://other.example/callback#x"));
       startsWith("http の redirect_uri", clients, withClient(valid, "http://other.example/callback"));
       for (String issuer : new String[] {"http://op.example", "https://op.example?a=1", "https://op.example#a"})
-        startsWith("発行者 " + issuer, "設定 issuer が条件に反しています", new Config(valid.codeLifetime(), valid.accessTokenLifetime(), valid.requestLifetime(), valid.requestCookieLimit(), ServerUri.of(issuer), valid.idTokenLifetime(), valid.registeredClients(), valid.endpoints(), valid.clientIdMetadataDocuments()));
+        startsWith("発行者 " + issuer, "設定 issuer が条件に反しています", new Config(valid.codeLifetime(), valid.accessTokenLifetime(), valid.requestLifetime(), valid.requestCookieLimit(), ServerUri.of(issuer), valid.idTokenLifetime(), valid.authenticationContext(), valid.registeredClients(), valid.endpoints(), valid.clientIdMetadataDocuments()));
     }
 
     private void clientIdMetadataDocuments() {
@@ -508,7 +513,7 @@ public final class Harness {
     }
 
     private static Config withClientIdMetadataDocuments(Config config, ClientIdMetadataDocuments setting) {
-      return new Config(config.codeLifetime(), config.accessTokenLifetime(), config.requestLifetime(), config.requestCookieLimit(), config.issuer(), config.idTokenLifetime(), config.registeredClients(), config.endpoints(), setting);
+      return new Config(config.codeLifetime(), config.accessTokenLifetime(), config.requestLifetime(), config.requestCookieLimit(), config.issuer(), config.idTokenLifetime(), config.authenticationContext(), config.registeredClients(), config.endpoints(), setting);
     }
 
     private static Config withLifetime(Duration codeLifetime) {
@@ -517,26 +522,56 @@ public final class Harness {
 
     private static Config withLifetimes(Duration codeLifetime, Duration accessTokenLifetime) {
       Config checked = Config.forModelChecking();
-      return new Config(codeLifetime, accessTokenLifetime, checked.requestLifetime(), checked.requestCookieLimit(), checked.issuer(), checked.idTokenLifetime(), checked.registeredClients(), checked.endpoints(), checked.clientIdMetadataDocuments());
+      return new Config(codeLifetime, accessTokenLifetime, checked.requestLifetime(), checked.requestCookieLimit(), checked.issuer(), checked.idTokenLifetime(), checked.authenticationContext(), checked.registeredClients(), checked.endpoints(), checked.clientIdMetadataDocuments());
     }
 
     private static Config withIdTokenLifetime(Config config, Duration idTokenLifetime) {
-      return new Config(config.codeLifetime(), config.accessTokenLifetime(), config.requestLifetime(), config.requestCookieLimit(), config.issuer(), idTokenLifetime, config.registeredClients(), config.endpoints(), config.clientIdMetadataDocuments());
+      return new Config(config.codeLifetime(), config.accessTokenLifetime(), config.requestLifetime(), config.requestCookieLimit(), config.issuer(), idTokenLifetime, config.authenticationContext(), config.registeredClients(), config.endpoints(), config.clientIdMetadataDocuments());
     }
 
     private static Config withRequestLifetime(Config config, Duration requestLifetime) {
-      return new Config(config.codeLifetime(), config.accessTokenLifetime(), requestLifetime, config.requestCookieLimit(), config.issuer(), config.idTokenLifetime(), config.registeredClients(), config.endpoints(), config.clientIdMetadataDocuments());
+      return new Config(config.codeLifetime(), config.accessTokenLifetime(), requestLifetime, config.requestCookieLimit(), config.issuer(), config.idTokenLifetime(), config.authenticationContext(), config.registeredClients(), config.endpoints(), config.clientIdMetadataDocuments());
     }
 
     private static Config withRequestCookieLimit(Config config, long requestCookieLimit) {
-      return new Config(config.codeLifetime(), config.accessTokenLifetime(), config.requestLifetime(), requestCookieLimit, config.issuer(), config.idTokenLifetime(), config.registeredClients(), config.endpoints(), config.clientIdMetadataDocuments());
+      return new Config(config.codeLifetime(), config.accessTokenLifetime(), config.requestLifetime(), requestCookieLimit, config.issuer(), config.idTokenLifetime(), config.authenticationContext(), config.registeredClients(), config.endpoints(), config.clientIdMetadataDocuments());
     }
 
     private static Config withClient(Config config, String uri) {
       ClientRegistration registered = config.registeredClients().get(ClientId.of("c1"));
       return new Config(
-        config.codeLifetime(), config.accessTokenLifetime(), config.requestLifetime(), config.requestCookieLimit(), config.issuer(), config.idTokenLifetime(),
+        config.codeLifetime(), config.accessTokenLifetime(), config.requestLifetime(), config.requestCookieLimit(), config.issuer(), config.idTokenLifetime(), config.authenticationContext(),
         config.registeredClients().put(ClientId.of("added"), registered.withRedirectUris(ValueSet.of(RedirectUri.of(uri)))), config.endpoints(), config.clientIdMetadataDocuments());
+    }
+
+    private void authenticationContext() {
+      for (String input : List.of("password", "0")) {
+        check("スキームの無い acr を拒否する: " + input, AcrValue.parse(input) instanceof Result.Err);
+      }
+      Config valid = Config.forModelChecking();
+      AcrValue acr = AcrValue.of("https://op.example/acr/password");
+      AuthenticationContext context = new AuthenticationContext(acr, 1);
+      for (Option<AuthenticationContext> configured : List.of(Option.some(context), Option.<AuthenticationContext>none())) {
+        SessionProvider provider = new SessionProvider(new StandardExterns(), withAuthenticationContext(valid, configured));
+        boolean present = !configured.equals(Option.<AuthenticationContext>none());
+        Option<ValueSet<AcrValue>> announced = present ? Option.some(ValueSet.of(acr)) : Option.none();
+        ProviderMetadata metadata = provider.providerMetadata();
+        for (long authTime : new long[] {0, 1, 2}) {
+          Code code = new Code(
+              AccountId.of("a1"), ClientId.of("c1"), RegistrationSource.PREREGISTERED, RedirectUri.of("https://client.example/callback"), Option.none(), Option.none(), ValueSet.of(Scope.OPENID), authTime, 100,
+              new CodeState.Issued());
+          Option<AcrValue> expected = present && authTime > 1 ? Option.some(acr) : Option.none();
+          check("ID Token の acr が認証の時刻と設定に従う: " + present + " " + authTime, provider.idTokenClaimsOf(code, 2).acr().equals(expected));
+        }
+        check("acr_values_supported が設定と一致する: " + present, metadata.acrValuesSupported().equals(announced));
+        check("claims_supported の acr が設定と一致する: " + present, metadata.claimsSupported().contains(ClaimName.of("acr")) == present);
+      }
+    }
+
+    private static Config withAuthenticationContext(Config config, Option<AuthenticationContext> authenticationContext) {
+      return new Config(
+        config.codeLifetime(), config.accessTokenLifetime(), config.requestLifetime(), config.requestCookieLimit(), config.issuer(), config.idTokenLifetime(),
+        authenticationContext, config.registeredClients(), config.endpoints(), config.clientIdMetadataDocuments());
     }
 
     private void standard() {
@@ -623,7 +658,7 @@ public final class Harness {
 
     private static Token tokenUntil(long expiresAt) {
       ServerUri issuer = ServerUri.of("https://op.example");
-      IdTokenClaims claims = new IdTokenClaims(issuer, AccountId.of("a1"), ClientId.of("c1"), 200, 0, 0, Option.none());
+      IdTokenClaims claims = new IdTokenClaims(issuer, AccountId.of("a1"), ClientId.of("c1"), 200, 0, 0, Option.none(), Option.none());
       return new Token(CodeId.of("k1"), AccountId.of("a1"), ClientId.of("c1"), ValueSet.of(Scope.OPENID), expiresAt, claims, new TokenState.Active());
     }
 

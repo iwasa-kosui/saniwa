@@ -556,6 +556,22 @@ public final class SessionProvider {
     };
   }
 
+  /** 認証の時刻から、ID Token の acr を決める。設定の時刻より後の認証にだけ、設定の値を返す */
+  public Option<AcrValue> acrOf(long authTime) {
+    Valid.all(authTime);
+    return switch (config.authenticationContext()) {
+      case Option.Some(var context) -> {
+        // session/id-token/acr-after-switch: 認証の時刻が設定の時刻より後の場合だけ、設定の値を acr にする
+        if (authTime > context.satisfiedByLoginsAfter()) {
+          yield Option.some(context.value());
+        }
+        yield Option.none();
+      }
+      // session/id-token/acr-unconfigured: 認証の水準を設定していなければ、acr を返さない
+      case Option.None() -> Option.none();
+    };
+  }
+
   /** 交換するコードと現在時刻から、ID Token の内容を作る */
   public IdTokenClaims idTokenClaimsOf(Code code, long now) {
     Valid.all(code, now);
@@ -566,7 +582,8 @@ public final class SessionProvider {
       Ints.add(now, config.idTokenLifetime().seconds()),
       now,
       code.authTime(),
-      nonceClaimOf(code)
+      nonceClaimOf(code),
+      acrOf(code.authTime())
     );
   }
 
@@ -2433,6 +2450,11 @@ public final class SessionProvider {
       SUPPORTED_SCOPES.map(scope -> scopeToken(scope)),
       SUBJECT_CLAIMS.union(ID_TOKEN_CLAIM_NAMES).union(PROFILE_CLAIMS).union(EMAIL_CLAIMS).union(ADDRESS_CLAIMS).union(
         PHONE_CLAIMS
+      ).union(
+        /* session/discovery/acr-claim */ switch (config.authenticationContext()) {
+          case Option.Some(var ignored) -> ValueSet.of(ClaimName.of("acr"));
+          case Option.None() -> ValueSet.of();
+        }
       ),
       SUPPORTED_RESPONSE_TYPES,
       ValueSet.of(MetadataValue.of("query")),
@@ -2455,7 +2477,11 @@ public final class SessionProvider {
       REQUEST_OBJECT_SUPPORTED,
       REQUEST_OBJECT_SUPPORTED,
       ISS_IN_RESPONSE_SUPPORTED,
-      clientDocumentsEnabled()
+      clientDocumentsEnabled(),
+      /* session/discovery/acr-values */ switch (config.authenticationContext()) {
+        case Option.Some(var context) -> Option.some(ValueSet.of(context.value()));
+        case Option.None() -> Option.none();
+      }
     );
   }
 

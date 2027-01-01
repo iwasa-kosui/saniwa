@@ -249,6 +249,7 @@ export const conversionsOf = (m: Module, o: HarnessOptions): string => {
   const settings = consts
     .filter((c) => o.configurable.includes(c.name))
     .flatMap((c) => {
+      if (c.ty.kind === "option") return [`"${c.name}" => {\n            config.${memberName(c.name)} = .None\n        }`];
       const d = c.ty.kind === "named" ? declOf(c.ty.name) : undefined;
       const parse = d?.kind === "duration" ? `session.${d.name}.parse` : c.ty.kind === "int" ? "saniwa.Int.parse" : undefined;
       return parse === undefined ? [] : [`"${c.name}" => {\n            config.${memberName(c.name)} = ${parsedBy(parse, "value").replaceAll("\n    ", "\n            ")}\n        }`];

@@ -195,6 +195,7 @@ const enabledRules = () =>
     requestCookieLimit: int(10),
     issuer: ServerUri.from("https://op.test"),
     idTokenLifetime: Duration.from(3600),
+    authenticationContext: none(),
     registeredClients: ValueMap.of(),
     endpoints: Endpoints.of({
       authorization: ServerUri.from("https://op.test/authorize"),

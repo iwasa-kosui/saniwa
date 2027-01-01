@@ -3,6 +3,7 @@ import { idTokenClaimTable } from "../models/session/claims.ts";
 import { sessionModule } from "../models/session/index.ts";
 import { evaluateFn, key, referenceExterns } from "../src/eval/eval.ts";
 import type { Value } from "../src/eval/eval.ts";
+import { withoutAuthenticationContext } from "./support/authentication-context.ts";
 import { scopeSubsets } from "./support/oauth-scope-cases.ts";
 import {
   accessTokenWith, accountEmail, accountPhone, attributesWith, emptyAttributes, fullAttributes, fullValues, none, postalAddress, some,
@@ -135,13 +136,22 @@ describe("公開するクレーム", () => {
   it("claims_supported は、UserInfo と ID Token で返すクレームと一致する", () => {
     const userInfo = namesOf(releasedTo(fullAttributes()));
     expect(published()).toEqual([...new Set(["sub", ...userInfo, ...idTokenNames])].toSorted());
-    expect(published()).toEqual(["sub", ...Object.values(standard).flat(), "iss", "aud", "exp", "iat", "auth_time", "nonce"].toSorted());
+    expect(published()).toEqual(["sub", ...Object.values(standard).flat(), "iss", "aud", "exp", "iat", "auth_time", "nonce", "acr"].toSorted());
   });
 
-  it("ID Token の項目と、公開する名前の一覧は、過不足なく対応し、省略できる項目だけを条件によって返す", () => {
+  it("認証の水準を設定していなければ、設定がある場合だけ返すクレームを公開しない", () => {
+    const r = evaluateFn(withoutAuthenticationContext(sessionModule), referenceExterns, "providerMetadata", []);
+    if (!r.ok) throw new Error(r.error.message);
+    const configured = Object.values(idTokenClaimTable).filter((c) => c.presence === "configured").map((c) => String(c.name));
+    expect(configured).toEqual(["acr"]);
+    expect(itemsOf(fieldOf(r.value, "claimsSupported")).map(String).toSorted()).toEqual(published().filter((name) => !configured.includes(name)));
+  });
+
+  it("ID Token の項目と、公開する名前の一覧は、過不足なく対応し、省略できる項目だけを条件か設定によって返す", () => {
     const declared = sessionModule.types.find((t) => t.name === "IdTokenClaims");
     if (declared?.kind !== "record") throw new Error("IdTokenClaims がありません");
-    const fields = declared.fields.map((f) => [f.name as string, f.ty.kind === "option" ? "conditional" : "always"]);
-    expect(Object.entries(idTokenClaimTable).map(([field, { presence }]) => [field, presence])).toEqual(fields);
+    const fields = declared.fields.map((f) => [f.name as string, f.ty.kind === "option"]);
+    expect(Object.entries(idTokenClaimTable).map(([field, { presence }]) => [field, presence !== "always"])).toEqual(fields);
+    expect(Object.entries(idTokenClaimTable).filter(([, { presence }]) => presence === "configured").map(([field]) => field)).toEqual(["acr"]);
   });
 });

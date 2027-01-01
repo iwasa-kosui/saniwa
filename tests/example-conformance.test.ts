@@ -10,7 +10,9 @@ import { createConformanceProvider } from "../examples/typescript-op/conformance
 import type { ClientCredentials, ConformanceProvider } from "../examples/typescript-op/conformance/provider.ts";
 import { conformanceIssuer, redirectUri } from "../examples/typescript-op/conformance/settings.ts";
 import { createOpenIdProvider } from "../examples/typescript-op/demo.ts";
+import type { User } from "../examples/typescript-op/demo.ts";
 import { TransportSecurity } from "../examples/typescript-op/domain/response-protection.ts";
+import { Password, Username } from "../examples/typescript-op/host/accounts.ts";
 import { systemClock } from "../examples/typescript-op/host/clock.ts";
 import { generateSigningKey } from "../examples/typescript-op/host/keys.ts";
 import { systemRandom } from "../examples/typescript-op/host/random.ts";
@@ -18,8 +20,8 @@ import type { Handler } from "../examples/typescript-op/http/dispatch.ts";
 import { createCertificate } from "../examples/typescript-op/server/certificate.ts";
 import { createMemoryStore } from "../examples/typescript-op/store/memory.ts";
 import { createMemoryThrottleStore } from "../examples/typescript-op/store/throttle.ts";
-import { none, ValueSet } from "../generated/typescript/runtime.ts";
-import { ClientAuthentication, ClientRegistration } from "../generated/typescript/session.ts";
+import { int, none, ValueSet } from "../generated/typescript/runtime.ts";
+import { AccountId, ClientAuthentication, ClientRegistration } from "../generated/typescript/session.ts";
 import { standardExterns } from "../generated/typescript/standard.ts";
 import { createVisitor } from "./support/example-demo.ts";
 import { formBody, jsonOf, loopback, textIn } from "./support/example-op.ts";
@@ -47,9 +49,13 @@ const authorize = async (provider: Handler, client: ClientCredentials, extra: Re
   return { visitor, result: await visitor.visit(new URL(`${conformanceIssuer}/authorize?${parameters.toString()}`)) };
 };
 
-const codeFor = async (client: ClientCredentials, extra: Readonly<Record<string, string>> = {}): Promise<string> => {
-  const { username, password } = conformance.credentials.user;
-  const { visitor, result: login } = await authorize(conformance.handler, client, extra);
+const codeFor = async (
+  client: ClientCredentials,
+  extra: Readonly<Record<string, string>> = {},
+  target: { readonly handler: Handler; readonly user: User } = { handler: conformance.handler, user: conformance.credentials.user },
+): Promise<string> => {
+  const { username, password } = target.user;
+  const { visitor, result: login } = await authorize(target.handler, client, extra);
   const answered = await visitor.submit(login, "login", { username, password: password.reveal() });
   const granted = answered.url.searchParams.has("code") ? answered : await visitor.submit(answered, "consent");
   const code = granted.url.searchParams.get("code");
@@ -59,14 +65,16 @@ const codeFor = async (client: ClientCredentials, extra: Readonly<Record<string,
 
 type Authentication = "client_secret_basic" | "client_secret_post";
 
-const exchange = (client: ClientCredentials, authentication: Authentication, fields: Readonly<Record<string, string>>): Promise<Response> => {
+const exchange = (
+  client: ClientCredentials, authentication: Authentication, fields: Readonly<Record<string, string>>, handler: Handler = conformance.handler,
+): Promise<Response> => {
   const secret = client.secret.reveal();
   const post = authentication === "client_secret_post";
   const init = formBody({
     grant_type: "authorization_code", redirect_uri: redirectUri, ...fields, ...(post ? { client_id: client.id, client_secret: secret } : {}),
   });
   const authorization = post ? {} : { authorization: `Basic ${Buffer.from(`${client.id}:${secret}`).toString("base64")}` };
-  return conformance.handler(new Request(`${conformanceIssuer}/token`, { ...init, headers: { ...init.headers, ...authorization } }), loopback);
+  return handler(new Request(`${conformanceIssuer}/token`, { ...init, headers: { ...init.headers, ...authorization } }), loopback);
 };
 
 const clients = [
@@ -74,6 +82,55 @@ const clients = [
   ["basic2", "client_secret_basic"],
   ["post", "client_secret_post"],
 ] as const;
+
+const registered = ({ id, secret }: ClientCredentials, authenticationOf: typeof ClientAuthentication.SecretBasic): RegisteredClient => ({
+  id,
+  name: ClientName.from("client"),
+  registration: ClientRegistration.of({
+    applicationType: none(), redirectUris: ValueSet.of(redirectUri), authentication: authenticationOf(standardExterns.digestClientSecret(secret)),
+  }),
+});
+
+const acrOf = async (response: Response): Promise<unknown> => {
+  const [, payload = ""] = textIn(await jsonOf(response), "id_token").split(".");
+  const claims: unknown = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
+  return typeof claims === "object" && claims !== null && "acr" in claims ? claims.acr : undefined;
+};
+
+describe("起動と同じ秒のログインの認証の水準", () => {
+  const clock = () => int(1_800_000_000);
+  const reportError = (error: unknown) => { throw error; };
+  const configured = `${conformanceIssuer}/acr/password`;
+
+  it("createConformanceProvider は、acr を返す", async () => {
+    const provider = await createConformanceProvider({ clock, random: systemRandom, reportError });
+    const client = provider.credentials.clients.basic;
+    const code = await codeFor(client, {}, { handler: provider.handler, user: provider.credentials.user });
+    expect(await acrOf(await exchange(client, "client_secret_basic", { code }, provider.handler))).toBe(configured);
+  });
+
+  it("createOpenIdProvider は、acr を返す", async () => {
+    const { basic } = conformance.credentials.clients;
+    const user = { id: AccountId.from("user-alice"), username: Username.from("alice"), password: Password.from("correct horse battery") };
+    const provider = await createOpenIdProvider({
+      issuer: conformanceIssuer,
+      users: [user],
+      clients: [registered(basic, ClientAuthentication.SecretBasic)],
+      signingKey: await generateSigningKey(),
+      openStore: createMemoryStore,
+      openThrottleStore: createMemoryThrottleStore,
+      clock,
+      random: systemRandom,
+      reportError,
+      transportSecurity: TransportSecurity.NotSent,
+    });
+    if (provider.kind === "Err") throw new Error(provider.value);
+    const verifier = randomText();
+    const challenge = createHash("sha256").update(verifier).digest("base64url");
+    const code = await codeFor(basic, { code_challenge: challenge, code_challenge_method: "S256" }, { handler: provider.value.handler, user });
+    expect(await acrOf(await exchange(basic, "client_secret_basic", { code, code_verifier: verifier }, provider.value.handler))).toBe(configured);
+  });
+});
 
 describe("適合試験用の OpenID Provider", () => {
   it.each(clients)("code_challenge なしで取得したコードを、トークンに交換できる: %s", async (name, authentication) => {
@@ -98,13 +155,6 @@ describe("適合試験用の OpenID Provider", () => {
 
   it("既定の OpenID Provider は、同じ種類のクライアントの code_challenge なしのリクエストを拒否する", async () => {
     const { basic, post } = conformance.credentials.clients;
-    const registered = ({ id, secret }: ClientCredentials, authenticationOf: typeof ClientAuthentication.SecretBasic): RegisteredClient => ({
-      id,
-      name: ClientName.from("client"),
-      registration: ClientRegistration.of({
-        applicationType: none(), redirectUris: ValueSet.of(redirectUri), authentication: authenticationOf(standardExterns.digestClientSecret(secret)),
-      }),
-    });
     const provider = await createOpenIdProvider({
       issuer: conformanceIssuer,
       users: [],

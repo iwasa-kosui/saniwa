@@ -254,7 +254,7 @@ describe("認可リクエストの制限の設定", () => {
     transportSecurity: TransportSecurity.NotSent,
     ...(requestCapacity === undefined ? {} : { requestCapacity }),
   });
-  const configured = (requestCapacity?: number) => createProviderConfig(ServerUri.from(issuer), [], TransportSecurity.NotSent, defaultLoginThrottle, requestCapacity);
+  const configured = (requestCapacity?: number) => createProviderConfig(ServerUri.from(issuer), [], TransportSecurity.NotSent, int(0), defaultLoginThrottle, requestCapacity);
 
   it("件数の上限の既定値は10000である", () => {
     const config = configured();

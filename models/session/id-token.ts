@@ -1,8 +1,8 @@
-import { applies, arm, because, bool, boolT, byDecision, constant, constraint, durationSeconds, err, extern1Failing, fn1, fn2, int, intT, matchOption, matchResult, none, ok, optionOf, resultOf, some } from "../../src/dsl/core.ts";
+import { applies, arm, because, bool, boolT, byDecision, constant, constraint, durationSeconds, err, extern1Failing, fn1, fn2, ifElse, int, intT, matchOption, matchResult, none, ok, optionOf, partial, resultOf, some } from "../../src/dsl/core.ts";
 import type { FnSpec, P, T } from "../../src/dsl/core.ts";
 import * as dec from "./decisions.ts";
 import * as rq from "./requirements.ts";
-import { Code, Duration, IdTokenClaims, Nonce, ServerUri, UriError, UriFragment, UriParts, UriQuery, UriScheme, UriUserinfo } from "./types.ts";
+import { AcrValue, AuthenticationContext, Code, Duration, IdTokenClaims, Nonce, ServerUri, UriError, UriFragment, UriParts, UriQuery, UriScheme, UriUserinfo } from "./types.ts";
 
 const param = <A>(name: string, t: T<A>): P<A> => [name, t];
 const spec = (name: string, summary: string): FnSpec => ({ name, summary });
@@ -25,6 +25,23 @@ export const idTokenLifetime = constant("idTokenLifetime", Duration, Duration.se
   id: "session/id-token/lifetime",
   title: "ID Token の有効期間を1時間とする",
   basis: [applies(rq.coreIdTokenExp), byDecision(dec.idTokenLifetimeDecision)],
+});
+
+export const authenticationContext = constant("authenticationContext", optionOf(AuthenticationContext), some(AuthenticationContext.make({
+  value: AcrValue.lit("https://op.example/acr/password"),
+  satisfiedByLoginsAfter: int(1),
+})), {
+  id: "session/config/authentication-context",
+  title: "設定の時刻より後のすべてのログインが満たす認証の水準を、配備ごとに1つまで決める",
+  basis: [
+    applies(rq.coreIdTokenAcr),
+    applies(rq.coreAcrValuesVoluntary),
+    partial(rq.coreAcrSessionValue, "設定に値がある場合は、要求された値にかかわらず、認証の時刻が設定の時刻より後のログインにその値を返す。値が無い場合と、認証の時刻が設定の時刻以前の場合は、返せる認証の水準が無いため、acr を返さない。"),
+    applies(rq.coreAcrValuesMti),
+    applies(rq.discoveryAcrValuesSupported),
+    byDecision(dec.acrDecision),
+    byDecision(dec.acrValuesNotEnforced),
+  ],
 });
 
 export const interpretServerUri = extern1Failing(
@@ -133,6 +150,36 @@ export const nonceClaimOf = fn1(
     }),
 );
 
+export const acrOf = fn1(
+  spec("acrOf", "認証の時刻から、ID Token の acr を決める。設定の時刻より後の認証にだけ、設定の値を返す"),
+  param("authTime", intT),
+  optionOf(AcrValue),
+  (authTime) =>
+    matchOption(authenticationContext, {
+      Some: arm("context", (context) =>
+        ifElse(
+          constraint(
+            {
+              id: "session/id-token/acr-after-switch",
+              title: "認証の時刻が設定の時刻より後の場合だけ、設定の値を acr にする",
+              basis: [applies(rq.coreIdTokenAcr), byDecision(dec.acrDecision)],
+            },
+            authTime.gt(context.get("satisfiedByLoginsAfter")),
+          ),
+          some(context.get("value")),
+          none(AcrValue),
+        )),
+      None: because(
+        {
+          id: "session/id-token/acr-unconfigured",
+          title: "認証の水準を設定していなければ、acr を返さない",
+          basis: [byDecision(dec.acrDecision)],
+        },
+        () => none(AcrValue),
+      ),
+    }),
+);
+
 export const idTokenClaimsOf = fn2(
   spec("idTokenClaimsOf", "交換するコードと現在時刻から、ID Token の内容を作る"),
   param("code", Code),
@@ -147,7 +194,8 @@ export const idTokenClaimsOf = fn2(
       issuedAt: now,
       authTime: code.get("authTime"),
       nonce: nonceClaimOf.call(code),
+      acr: acrOf.call(code.get("authTime")),
     }),
 );
 
-export const idTokenFns = [parseServerUri, plainHttpsUri, issuerAllowed, idTokenLifetimeAllowed, nonceClaimOf, idTokenClaimsOf] as const;
+export const idTokenFns = [parseServerUri, plainHttpsUri, issuerAllowed, idTokenLifetimeAllowed, nonceClaimOf, acrOf, idTokenClaimsOf] as const;

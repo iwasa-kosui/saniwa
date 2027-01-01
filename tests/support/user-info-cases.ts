@@ -55,7 +55,7 @@ export const emptyAttributes = (account = "a1"): Value => attributesWith({}, acc
 export const accessTokenWith = (scopes: Value, account = "a1"): Value =>
   record({
     code: "k1", account, client: "c1", scopes, expiresAt: 100, state: tag("Active"),
-    idToken: record({ issuer: "https://op.example", subject: account, audience: "c1", expiresAt: 100, issuedAt: 0, authTime: 0, nonce: none }),
+    idToken: record({ issuer: "https://op.example", subject: account, audience: "c1", expiresAt: 100, issuedAt: 0, authTime: 0, nonce: none, acr: none }),
   });
 
 const everyScope: Value = { kind: "set", items: ["Openid", "Profile", "Email", "Address", "Phone"].map((name) => tag(name)) };

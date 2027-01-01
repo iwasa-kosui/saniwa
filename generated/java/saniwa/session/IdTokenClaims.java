@@ -12,7 +12,8 @@ public record IdTokenClaims(
   long expiresAt,
   long issuedAt,
   long authTime,
-  Option<Nonce> nonce
+  Option<Nonce> nonce,
+  Option<AcrValue> acr
 ) {
   public IdTokenClaims {
     Objects.requireNonNull(issuer, "issuer");
@@ -22,33 +23,38 @@ public record IdTokenClaims(
     Ints.requireSafe(issuedAt, "issuedAt");
     Ints.requireSafe(authTime, "authTime");
     Objects.requireNonNull(nonce, "nonce");
+    Objects.requireNonNull(acr, "acr");
   }
 
   public IdTokenClaims withIssuer(ServerUri issuer) {
-    return new IdTokenClaims(issuer, subject, audience, expiresAt, issuedAt, authTime, nonce);
+    return new IdTokenClaims(issuer, subject, audience, expiresAt, issuedAt, authTime, nonce, acr);
   }
 
   public IdTokenClaims withSubject(AccountId subject) {
-    return new IdTokenClaims(issuer, subject, audience, expiresAt, issuedAt, authTime, nonce);
+    return new IdTokenClaims(issuer, subject, audience, expiresAt, issuedAt, authTime, nonce, acr);
   }
 
   public IdTokenClaims withAudience(ClientId audience) {
-    return new IdTokenClaims(issuer, subject, audience, expiresAt, issuedAt, authTime, nonce);
+    return new IdTokenClaims(issuer, subject, audience, expiresAt, issuedAt, authTime, nonce, acr);
   }
 
   public IdTokenClaims withExpiresAt(long expiresAt) {
-    return new IdTokenClaims(issuer, subject, audience, expiresAt, issuedAt, authTime, nonce);
+    return new IdTokenClaims(issuer, subject, audience, expiresAt, issuedAt, authTime, nonce, acr);
   }
 
   public IdTokenClaims withIssuedAt(long issuedAt) {
-    return new IdTokenClaims(issuer, subject, audience, expiresAt, issuedAt, authTime, nonce);
+    return new IdTokenClaims(issuer, subject, audience, expiresAt, issuedAt, authTime, nonce, acr);
   }
 
   public IdTokenClaims withAuthTime(long authTime) {
-    return new IdTokenClaims(issuer, subject, audience, expiresAt, issuedAt, authTime, nonce);
+    return new IdTokenClaims(issuer, subject, audience, expiresAt, issuedAt, authTime, nonce, acr);
   }
 
   public IdTokenClaims withNonce(Option<Nonce> nonce) {
-    return new IdTokenClaims(issuer, subject, audience, expiresAt, issuedAt, authTime, nonce);
+    return new IdTokenClaims(issuer, subject, audience, expiresAt, issuedAt, authTime, nonce, acr);
+  }
+
+  public IdTokenClaims withAcr(Option<AcrValue> acr) {
+    return new IdTokenClaims(issuer, subject, audience, expiresAt, issuedAt, authTime, nonce, acr);
   }
 }

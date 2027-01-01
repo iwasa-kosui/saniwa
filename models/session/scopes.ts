@@ -13,6 +13,8 @@ import {
   grantAuthenticated,
   hintHonored,
   idTokenBound,
+  acrAnnounced,
+  acrMatchesLogin,
   invalidDestinationNotRedirected,
   loginPromptHonored,
   maxAgeHonored,
@@ -33,6 +35,8 @@ import {
   reachHint,
   reachHintMismatch,
   reachIdTokenNonce,
+  reachAcrOmitted,
+  reachAcrReturned,
   reachLogin,
   reachLoginConsent,
   reachLogoutMidway,
@@ -816,6 +820,27 @@ export const idToken = defineScope({
   ],
 });
 
+export const authenticationContext = defineScope({
+  name: "authenticationContext",
+  summary:
+    "認証の時刻と ID Token の acr。認証の時刻が設定の時刻より前、同じ、後の場合を扱い、設定の時刻より後の認証にだけ設定の値を返す。返した値はメタデータの公開と食い違わない",
+  values: valuesOf({
+    ...base,
+    browsers: ["b1", "b2"],
+    maxTime: 2,
+    prompts: ["", "login"],
+    credentials: [["basic", "secret_1"]],
+    scenarios: [1],
+  }),
+  actions: [tick, startRequestAction, loginAction, completeAction, exchangeAction],
+  invariants: [acrMatchesLogin, acrAnnounced],
+  reaches: [reachAcrReturned, reachAcrOmitted],
+  mutants: ["omitAcr", "acrForOldLogin", "acrForSameSecond", "hideAcrValues", "hideAcrClaim"],
+  excluded: [
+    "認証の水準を設定していない場合は、単体テストで確認する。複数のアカウントとリクエストは扱わない。利用者は a1、クライアントは c1 とする。a1 は時刻 0 でログイン済みで、同意済みである。時刻は 0 から 2 まで、設定の時刻は 1 とする。同意、アカウントの選択、新規登録、取り消し、ログアウトは扱わない",
+  ],
+});
+
 export const requestParameters = defineScope({
   name: "requestParameters",
   summary:
@@ -1233,7 +1258,7 @@ export const plantedRequestBesideOwn = defineScope({
 export const scopes = [
   promptNone, promptLogin, promptLoginHint, promptConsent, promptSelectAccount, promptCreate, promptAbsent, promptCombination,
   maxAge, maxAgeTabs, idTokenHint, maxAgeHint, concurrentRequests, foreignBrowser, foreignBrowserHint, exchangeBinding, exchangeReplay, invalidRequest,
-  redirectUriMatch, redirectUriExchange, clientAuthentication, pkceSettings, idToken, requestParameters, authorizationResponses, authorizationScreens, requestExpiry, requestCookies, tokenResponses,
+  redirectUriMatch, redirectUriExchange, clientAuthentication, pkceSettings, idToken, authenticationContext, requestParameters, authorizationResponses, authorizationScreens, requestExpiry, requestCookies, tokenResponses,
   accessTokenUse, scopeConsent, stolenCode, codeInjection, clientDocument, clientDocumentExchange, tabsSharingCookie, tabsWithoutCookie, tabsControl,
   plantedCookie, cookieWithoutPlanting, plantedRequest, plantedRequestBesideOwn,
 ] as const;

@@ -20,6 +20,7 @@ import { testMeta } from "./fixtures/provenance.ts";
 import { listCases, listFns, listTypes } from "./support/lists.ts";
 import { buildHarness, conversionsOf, externTable, runLibraryTests } from "./support/rust.ts";
 import type { Harness } from "./support/rust.ts";
+import { authenticationContextCases, withoutAuthenticationContext } from "./support/authentication-context.ts";
 import { clientDocumentScenario, clientIdentifierVectors } from "./support/client-document-scenario.ts";
 import { maxAgeBoundary } from "./support/max-age-boundary.ts";
 import { oauthScopeCases } from "./support/oauth-scope-cases.ts";
@@ -122,7 +123,7 @@ describe("読み込めないトークンの記録", () => {
   const none = tag("None");
   const code = (state: Value): Value =>
     record({ account: "a1", client: "c1", source: tag("Preregistered"), redirectUri: "https://client.example/callback", codeChallenge: none, nonce: none, scopes: openid, authTime: 0, expiresAt: 100, state });
-  const idToken = record({ issuer: "https://op.example", subject: "a1", audience: "c1", expiresAt: 200, issuedAt: 0, authTime: 0, nonce: none });
+  const idToken = record({ issuer: "https://op.example", subject: "a1", audience: "c1", expiresAt: 200, issuedAt: 0, authTime: 0, nonce: none, acr: none });
   const token = (expiresAt: number): Value => record({ code: "k1", account: "a1", client: "c1", scopes: openid, expiresAt, idToken, state: tag("Active") });
   const tokens: Value = { kind: "map", entries: [["t1", token(160)]] };
   const judged = (state: Value, lazy: boolean, variables: Readonly<Record<string, string>> = {}): unknown =>
@@ -159,6 +160,16 @@ describe("ID Token の有効期間の設定", () => {
   it("1秒以上86400秒以下だけを受け付けて起動する", () => {
     for (const ok of [1, 86400]) expect(responseKeys(started(ok)), String(ok)).toEqual([key(true)]);
     for (const bad of [0, 86401]) expect(started(bad), String(bad)).toContain("設定 idTokenLifetime が条件に反しています");
+  });
+});
+
+describe("認証の水準の設定", () => {
+  const answered = (variables: Readonly<Record<string, string>>): readonly string[] =>
+    responseKeys(harness.run(requestLines(authenticationContextCases), 0, false, variables));
+
+  it("値がある場合と無い場合に、参照の評価器と同じ ID Token とメタデータを返す", () => {
+    expect(answered({})).toEqual(expectedKeys(model, authenticationContextCases));
+    expect(answered({ SANIWA_NO_AUTHENTICATION_CONTEXT: "1" })).toEqual(expectedKeys(withoutAuthenticationContext(model), authenticationContextCases));
   });
 });
 
@@ -456,6 +467,7 @@ describe("制約つきの型", () => {
     const uris = ["https://client.example/callback", "com.example.app:/callback", "http://[::1]:80/a?b=%20#c", "", "/callback", "1a:/x", ":", "a:", "https://a/ b", "https://a/%zz", "https://a/%2", "https://a/%", "https://あ/", "a\n:/"];
     same("RedirectUri", session.RedirectUri, [...uris, ...vectors.vectors.map((v) => v.input)]);
     same("Duration", session.Duration, [-1, 0, 1, 86400, 86401, Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER + 1]);
+    same("AcrValue", session.AcrValue, ["https://op.example/acr/password", "https://op.example/acr#password", "password", "0", ""]);
     same("ClientId", session.ClientId, ["", "c1", "あ"]);
     expect(accepts("Duration", [-1, 86401, Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER + 1])).toEqual([false, true, true, false]);
   });

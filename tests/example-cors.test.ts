@@ -55,7 +55,7 @@ const created = createProviderConfig(ServerUri.from(issuer), [
     ClientAuthentication.NoAuthentication,
     ApplicationType.Native,
   )),
-], TransportSecurity.NotSent);
+], TransportSecurity.NotSent, int(0));
 if (created.kind === "Err") throw new Error(created.value);
 const config = created.value;
 
@@ -210,7 +210,7 @@ describe("許可するオリジン", () => {
   it("URL として解析できないリダイレクト URI があっても設定を作成し、ほかの URI のオリジンだけを許可する", () => {
     const tolerant = createProviderConfig(ServerUri.from(issuer), [
       clientOf("public", registrationOf(["https://1.2.3.400/cb", "https://valid.test/callback"])),
-    ], TransportSecurity.NotSent);
+    ], TransportSecurity.NotSent, int(0));
     if (tolerant.kind === "Err") throw new Error(tolerant.value);
     const { browserOrigins } = tolerant.value;
     expect(BrowserOrigins.match(browserOrigins, "https://valid.test")).toEqual(some("https://valid.test"));

@@ -49,6 +49,7 @@ describe("認可コードフロー", () => {
     const claims = await verifiedClaims(provider, textIn(tokens, "id_token"));
     expect(Object.fromEntries(claims)).toEqual({
       iss: issuer, sub: expect.any(String), aud: "basic", iat: 1_800_000_000, exp: 1_800_003_600, auth_time: 1_800_000_000, nonce: authorization.nonce,
+      acr: `${issuer}/acr/password`,
     });
 
     const info = await userInfo(provider, textIn(tokens, "access_token"));
@@ -138,6 +139,44 @@ describe("認可コードフロー", () => {
     const response = await browser.submit(login, "cancel");
     expect([response.status, locationOf(response).searchParams.get("error")]).toEqual([303, "access_denied"]);
     expect(browser.cookies.size).toBe(0);
+  });
+});
+
+describe("認証の水準", () => {
+  const configured = `${issuer}/acr/password`;
+
+  it("ID Token の acr は、discovery の acr_values_supported と claims_supported に一致する", async () => {
+    const provider = createProvider(["alice"]);
+    const authorization = createAuthorization();
+    const tokens = await tokensOf(provider, codeOf(await authorizeWithLogin(createBrowser(provider), authorization, "alice")), authorization.verifier);
+    const claims = await verifiedClaims(provider, textIn(tokens, "id_token"));
+    const metadata = await jsonOf(await provider.handler(new Request(`${issuer}/.well-known/openid-configuration`)));
+    expect(claims.get("acr")).toBe(configured);
+    expect(metadata.get("acr_values_supported")).toEqual([configured]);
+    expect(metadata.get("claims_supported")).toContain("acr");
+  });
+
+  it("設定の時刻より前にログインした利用者の ID Token は acr を含まず、ほかのクレームと署名の検証は acr がある場合と同じである", async () => {
+    const provider = createProvider(["alice"], PkceRequirement.AllClients, undefined, undefined, undefined, 1_800_000_010);
+    const authorization = createAuthorization();
+    const tokens = await tokensOf(provider, codeOf(await authorizeWithLogin(createBrowser(provider), authorization, "alice")), authorization.verifier);
+    const claims = await verifiedClaims(provider, textIn(tokens, "id_token"));
+    expect(Object.fromEntries(claims)).toEqual({
+      iss: issuer, sub: expect.any(String), aud: "public", iat: 1_800_000_000, exp: 1_800_003_600, auth_time: 1_800_000_000, nonce: authorization.nonce,
+    });
+    const metadata = await jsonOf(await provider.handler(new Request(`${issuer}/.well-known/openid-configuration`)));
+    expect(metadata.get("acr_values_supported")).toEqual([configured]);
+  });
+
+  it("acr_values に別の値を指定してもログインが成功し、prompt=none でも設定の値を返す", async () => {
+    const provider = createProvider(["alice"]);
+    const browser = createBrowser(provider);
+    const acrOf = async (response: Response, verifier: string) =>
+      (await verifiedClaims(provider, textIn(await tokensOf(provider, codeOf(response), verifier), "id_token"))).get("acr");
+    const first = createAuthorization("public", { acr_values: "urn:example:other" });
+    expect(await acrOf(await authorizeWithLogin(browser, first, "alice"), first.verifier)).toBe(configured);
+    const silent = createAuthorization("public", { prompt: "none", acr_values: "urn:example:other" });
+    expect(await acrOf(await browser.open(silent.parameters), silent.verifier)).toBe(configured);
   });
 });
 

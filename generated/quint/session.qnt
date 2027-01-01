@@ -67,7 +67,7 @@ module session {
   type ClientRegistration = { applicationType: Option_ApplicationType, redirectUris: Set[RedirectUri], authentication: ClientAuthentication }
   type Nonce = str
   type ServerUri = str
-  type IdTokenClaims = { issuer: ServerUri, subject: AccountId, audience: ClientId, expiresAt: int, issuedAt: int, authTime: int, nonce: Option_Nonce }
+  type IdTokenClaims = { issuer: ServerUri, subject: AccountId, audience: ClientId, expiresAt: int, issuedAt: int, authTime: int, nonce: Option_Nonce, acr: Option_AcrValue }
   type ScopeParam = str
   type ScopeToken = str
   type GrantedScope = str
@@ -89,7 +89,7 @@ module session {
   type TokenResponse = { status: int, accessToken: AccessToken, tokenType: HeaderValue, expiresIn: int, scope: GrantedScope, cacheControl: HeaderValue, pragma: HeaderValue }
   type TokenErrorResponse = { status: int, error: ErrorCode, challenge: Option_HeaderValue, cacheControl: HeaderValue, pragma: HeaderValue }
   type Endpoints = { authorization: ServerUri, token: ServerUri, userInfo: ServerUri, jwks: ServerUri }
-  type ProviderMetadata = { issuer: ServerUri, authorizationEndpoint: ServerUri, tokenEndpoint: ServerUri, userinfoEndpoint: ServerUri, jwksUri: ServerUri, scopesSupported: Set[ScopeToken], claimsSupported: Set[ClaimName], responseTypesSupported: Set[ResponseTypeParam], responseModesSupported: Set[MetadataValue], grantTypesSupported: Set[GrantTypeParam], subjectTypesSupported: Set[MetadataValue], idTokenSigningAlgValuesSupported: Set[MetadataValue], tokenEndpointAuthMethodsSupported: Set[MetadataValue], codeChallengeMethodsSupported: Set[ChallengeMethodParam], promptValuesSupported: Set[MetadataValue], requestParameterSupported: bool, requestUriParameterSupported: bool, authorizationResponseIssParameterSupported: bool, clientIdMetadataDocumentSupported: bool }
+  type ProviderMetadata = { issuer: ServerUri, authorizationEndpoint: ServerUri, tokenEndpoint: ServerUri, userinfoEndpoint: ServerUri, jwksUri: ServerUri, scopesSupported: Set[ScopeToken], claimsSupported: Set[ClaimName], responseTypesSupported: Set[ResponseTypeParam], responseModesSupported: Set[MetadataValue], grantTypesSupported: Set[GrantTypeParam], subjectTypesSupported: Set[MetadataValue], idTokenSigningAlgValuesSupported: Set[MetadataValue], tokenEndpointAuthMethodsSupported: Set[MetadataValue], codeChallengeMethodsSupported: Set[ChallengeMethodParam], promptValuesSupported: Set[MetadataValue], requestParameterSupported: bool, requestUriParameterSupported: bool, authorizationResponseIssParameterSupported: bool, clientIdMetadataDocumentSupported: bool, acrValuesSupported: Option_Set_AcrValue }
   type AuthorizationCode = str
   type AccessToken = str
   type BrowserSecret = str
@@ -132,6 +132,8 @@ module session {
   type ClientLogin = { session: RequestId, code: CodeId, account: AccountId }
   type RegistrationRule = | RegistrationRule_RedirectUrisPresent | RegistrationRule_NativePublicClient | RegistrationRule_UriInterpretable | RegistrationRule_NoFragment | RegistrationRule_NoUserinfo | RegistrationRule_WebNoHttp | RegistrationRule_WebNoCustomScheme | RegistrationRule_NativeHttpLoopbackOnly | RegistrationRule_NativeSchemeHasPeriod | RegistrationRule_NativeLocalhostWarned
   type RegistrationFindings = { violations: Set[RegistrationRule], warnings: Set[RegistrationRule], unevaluated: Set[RegistrationRule] }
+  type AcrValue = str
+  type AuthenticationContext = { value: AcrValue, satisfiedByLoginsAfter: int }
   type DocumentCredential = | DocumentCredential_ClientSecret | DocumentCredential_ClientSecretExpiresAt | DocumentCredential_PrivateKey | DocumentCredential_Jwks | DocumentCredential_JwksUri
   type DocumentAuthMethod = str
   type DocumentGrantType = str
@@ -157,10 +159,12 @@ module session {
   type Option_AccountEmail = | Option_AccountEmail_Some(AccountEmail) | Option_AccountEmail_None
   type Option_AccountId = | Option_AccountId_Some(AccountId) | Option_AccountId_None
   type Option_AccountPhone = | Option_AccountPhone_Some(AccountPhone) | Option_AccountPhone_None
+  type Option_AcrValue = | Option_AcrValue_Some(AcrValue) | Option_AcrValue_None
   type Option_AddressText = | Option_AddressText_Some(AddressText) | Option_AddressText_None
   type Option_ApplicationType = | Option_ApplicationType_Some(ApplicationType) | Option_ApplicationType_None
   type Option_AuthRequest = | Option_AuthRequest_Some(AuthRequest) | Option_AuthRequest_None
   type Option_Authentication = | Option_Authentication_Some(Authentication) | Option_Authentication_None
+  type Option_AuthenticationContext = | Option_AuthenticationContext_Some(AuthenticationContext) | Option_AuthenticationContext_None
   type Option_AuthorizationCode = | Option_AuthorizationCode_Some(AuthorizationCode) | Option_AuthorizationCode_None
   type Option_Birthdate = | Option_Birthdate_Some(Birthdate) | Option_Birthdate_None
   type Option_BrowserId = | Option_BrowserId_Some(BrowserId) | Option_BrowserId_None
@@ -192,6 +196,7 @@ module session {
   type Option_RequestBindingId = | Option_RequestBindingId_Some(RequestBindingId) | Option_RequestBindingId_None
   type Option_RequestCookie = | Option_RequestCookie_Some(RequestCookie) | Option_RequestCookie_None
   type Option_RequestSecret = | Option_RequestSecret_Some(RequestSecret) | Option_RequestSecret_None
+  type Option_Set_AcrValue = | Option_Set_AcrValue_Some(Set[AcrValue]) | Option_Set_AcrValue_None
   type Option_Set_DocumentAuthMethod = | Option_Set_DocumentAuthMethod_Some(Set[DocumentAuthMethod]) | Option_Set_DocumentAuthMethod_None
   type Option_Set_DocumentGrantType = | Option_Set_DocumentGrantType_Some(Set[DocumentGrantType]) | Option_Set_DocumentGrantType_None
   type Option_Set_DocumentResponseType = | Option_Set_DocumentResponseType_Some(Set[DocumentResponseType]) | Option_Set_DocumentResponseType_None
@@ -222,6 +227,7 @@ module session {
   pure val requestCookieLimit: int = 2
   pure val issuer: ServerUri = "server_issuer"
   pure val idTokenLifetime: Duration = 3600
+  pure val authenticationContext: Option_AuthenticationContext = Option_AuthenticationContext_Some({ value: "acr_password", satisfiedByLoginsAfter: 1 })
   pure val registeredClients: (ClientId -> ClientRegistration) = Map(("c1", { applicationType: Option_ApplicationType_None, redirectUris: Set("uri_callback"), authentication: ClientAuthentication_SecretBasic("digest_1") }), ("c2", { applicationType: Option_ApplicationType_Some(ApplicationType_Web), redirectUris: Set("uri_callback_slash"), authentication: ClientAuthentication_SecretPost("digest_2") }), ("c3", { applicationType: Option_ApplicationType_Some(ApplicationType_Native), redirectUris: Set("uri_custom", "uri_loopback", "uri_web_loopback"), authentication: ClientAuthentication_NoAuthentication }), ("c4", { applicationType: Option_ApplicationType_Some(ApplicationType_Web), redirectUris: Set("uri_web_loopback"), authentication: ClientAuthentication_NoAuthentication }))
   pure val loopbackHosts: Set[UriHost] = Set("host_v4", "host_v6", "host_localhost")
   pure val initialPending: PendingState = { selected: Option_AccountId_None, done: Set(), authenticated: Option_Authentication_None }
@@ -520,8 +526,19 @@ module session {
     | Option_Nonce_None => Option_Nonce_None
   }
   
+  // 認証の時刻から、ID Token の acr を決める。設定の時刻より後の認証にだけ、設定の値を返す
+  // 制約 session/id-token/acr-unconfigured: 認証の水準を設定していなければ、acr を返さない
+  //   出典: saniwa/id-token/acr 設計判断
+  // 制約 session/id-token/acr-after-switch: 認証の時刻が設定の時刻より後の場合だけ、設定の値を acr にする
+  //   出典: oidc-core/id-token/acr OpenID Connect Core 1.0 2 (OPTIONAL)
+  //   出典: saniwa/id-token/acr 設計判断
+  pure def acrOf(authTime: int): Option_AcrValue = match authenticationContext {
+    | Option_AuthenticationContext_Some(context) => if ((authTime > context.satisfiedByLoginsAfter)) Option_AcrValue_Some(context.value) else Option_AcrValue_None
+    | Option_AuthenticationContext_None => Option_AcrValue_None
+  }
+  
   // 交換するコードと現在時刻から、ID Token の内容を作る
-  pure def idTokenClaimsOf(code: Code, now: int): IdTokenClaims = { issuer: issuer, subject: code.account, audience: code.client, expiresAt: (now + idTokenLifetime), issuedAt: now, authTime: code.authTime, nonce: nonceClaimOf(code) }
+  pure def idTokenClaimsOf(code: Code, now: int): IdTokenClaims = { issuer: issuer, subject: code.account, audience: code.client, expiresAt: (now + idTokenLifetime), issuedAt: now, authTime: code.authTime, nonce: nonceClaimOf(code), acr: acrOf(code.authTime) }
   
   // client_id を URL として部品に分ける。解釈できなければ失敗を返す
   // Quint 向けの抽象で置換 (具体定義は DSL に保持)
@@ -1709,7 +1726,18 @@ module session {
   pure def tokenResponse(accessToken: AccessToken, token: Token, now: int): TokenResponse = { status: successStatus, accessToken: accessToken, tokenType: bearer, expiresIn: (token.expiresAt - now), scope: grantedScope(token.scopes), cacheControl: noStore, pragma: noCache }
   
   // OP のメタデータを、設定と、検証に使う定数から作る。組み込むアプリケーションは、このメタデータを返す discovery の成功の応答と、JWK Set の成功の応答に、状態コードとして successStatus を使う
-  pure val providerMetadata: ProviderMetadata = { issuer: issuer, authorizationEndpoint: endpoints.authorization, tokenEndpoint: endpoints.token, userinfoEndpoint: endpoints.userInfo, jwksUri: endpoints.jwks, scopesSupported: supportedScopes.map(scope => scopeToken(scope)), claimsSupported: subjectClaims.union(idTokenClaimNames).union(profileClaims).union(emailClaims).union(addressClaims).union(phoneClaims), responseTypesSupported: supportedResponseTypes, responseModesSupported: Set("metadata_query"), grantTypesSupported: supportedGrantTypes, subjectTypesSupported: Set("metadata_public"), idTokenSigningAlgValuesSupported: signingAlgorithms, tokenEndpointAuthMethodsSupported: Set("metadata_client_secret_basic", "metadata_client_secret_post", "metadata_none"), codeChallengeMethodsSupported: supportedChallengeMethods, promptValuesSupported: Set("metadata_none", "metadata_login", "metadata_consent", "metadata_select_account", "metadata_create"), requestParameterSupported: requestObjectSupported, requestUriParameterSupported: requestObjectSupported, authorizationResponseIssParameterSupported: issInResponseSupported, clientIdMetadataDocumentSupported: clientDocumentsEnabled }
+  // 制約 session/discovery/acr-claim: 認証の水準を設定した場合だけ、claims_supported に acr を加える
+  //   出典: saniwa/id-token/acr 設計判断
+  // 制約 session/discovery/acr-values: 認証の水準を設定した場合だけ、その値を acr_values_supported で公開する
+  //   出典: oidc-discovery/metadata/acr-values-supported OpenID Connect Discovery 1.0 3 (OPTIONAL)
+  //   出典: saniwa/id-token/acr 設計判断
+  pure val providerMetadata: ProviderMetadata = { issuer: issuer, authorizationEndpoint: endpoints.authorization, tokenEndpoint: endpoints.token, userinfoEndpoint: endpoints.userInfo, jwksUri: endpoints.jwks, scopesSupported: supportedScopes.map(scope => scopeToken(scope)), claimsSupported: subjectClaims.union(idTokenClaimNames).union(profileClaims).union(emailClaims).union(addressClaims).union(phoneClaims).union(match authenticationContext {
+    | Option_AuthenticationContext_Some(_) => Set("claim_acr")
+    | Option_AuthenticationContext_None => Set()
+  }), responseTypesSupported: supportedResponseTypes, responseModesSupported: Set("metadata_query"), grantTypesSupported: supportedGrantTypes, subjectTypesSupported: Set("metadata_public"), idTokenSigningAlgValuesSupported: signingAlgorithms, tokenEndpointAuthMethodsSupported: Set("metadata_client_secret_basic", "metadata_client_secret_post", "metadata_none"), codeChallengeMethodsSupported: supportedChallengeMethods, promptValuesSupported: Set("metadata_none", "metadata_login", "metadata_consent", "metadata_select_account", "metadata_create"), requestParameterSupported: requestObjectSupported, requestUriParameterSupported: requestObjectSupported, authorizationResponseIssParameterSupported: issInResponseSupported, clientIdMetadataDocumentSupported: clientDocumentsEnabled, acrValuesSupported: match authenticationContext {
+    | Option_AuthenticationContext_Some(context) => Option_Set_AcrValue_Some(Set(context.value))
+    | Option_AuthenticationContext_None => Option_Set_AcrValue_None
+  } }
   
   // 値がある住所のメンバーを加える
   // 制約 session/user-info/omit-missing-claim: 値の無いクレームは、応答から省く
@@ -6357,6 +6385,30 @@ module session {
   //   出典: saniwa/id-token/auth-time-always 設計判断
   val idTokenBound = grants.forall(grant => issuances.exists(issuance => ((((((((issuance.code == grant.code) and (tokens.get(grant.token).idToken.issuer == issuer)) and (tokens.get(grant.token).idToken.subject == issuance.account)) and (tokens.get(grant.token).idToken.audience == grant.client)) and (tokens.get(grant.token).idToken.authTime == issuance.authTime)) and (tokens.get(grant.token).idToken.nonce == requests.get(issuance.request).nonce)) and (tokens.get(grant.token).idToken.issuedAt == grant.at)) and (tokens.get(grant.token).idToken.expiresAt == (grant.at + idTokenLifetime)))))
   
+  // 制約 session/invariant/acr-matches-login: 交換で作るすべての ID Token の acr は、認証の時刻が設定の時刻より後なら設定の値で、そうでなければ省く。認証の水準を設定していなければ省く
+  //   出典: oidc-core/id-token/acr OpenID Connect Core 1.0 2 (OPTIONAL)
+  //   出典: saniwa/id-token/acr 設計判断
+  val acrMatchesLogin = grants.forall(grant => match authenticationContext {
+    | Option_AuthenticationContext_Some(context) => if ((tokens.get(grant.token).idToken.authTime > context.satisfiedByLoginsAfter)) (tokens.get(grant.token).idToken.acr == Option_AcrValue_Some(context.value)) else (tokens.get(grant.token).idToken.acr == Option_AcrValue_None)
+    | Option_AuthenticationContext_None => (tokens.get(grant.token).idToken.acr == Option_AcrValue_None)
+  })
+  
+  // 制約 session/invariant/acr-announced: 交換で作る ID Token の acr は、メタデータの acr_values_supported に含まれ、その場合の claims_supported は acr を含む。認証の水準を設定していなければ、acr_values_supported は省き、claims_supported は acr を含まない
+  //   出典: oidc-core/id-token/acr OpenID Connect Core 1.0 2 (OPTIONAL)
+  //   出典: oidc-discovery/metadata/acr-values-supported OpenID Connect Discovery 1.0 3 (OPTIONAL)
+  //   出典: oidc-discovery/metadata/claims-supported OpenID Connect Discovery 1.0 3 (RECOMMENDED)
+  //   出典: saniwa/id-token/acr 設計判断
+  val acrAnnounced = ((match authenticationContext {
+    | Option_AuthenticationContext_Some(_) => true
+    | Option_AuthenticationContext_None => ((providerMetadata.acrValuesSupported == Option_Set_AcrValue_None) and not(providerMetadata.claimsSupported.contains("claim_acr")))
+  }) and grants.forall(grant => match tokens.get(grant.token).idToken.acr {
+    | Option_AcrValue_Some(acr) => match providerMetadata.acrValuesSupported {
+        | Option_Set_AcrValue_Some(supported) => (supported.contains(acr) and providerMetadata.claimsSupported.contains("claim_acr"))
+        | Option_Set_AcrValue_None => false
+      }
+    | Option_AcrValue_None => true
+  }))
+  
   // 制約 session/invariant/unsupported-parameters-rejected: 形式に合わないか重複したパラメーター、request、request_uri、code 以外の response_type、openid の無い scope、S256 以外の code_challenge_method を含むリクエストは、操作待ちにもコード発行済みにもならず、対応するエラーで失敗する
   //   出典: rfc6749/authorization-endpoint/parameter-once RFC 6749 3.1 (MUST NOT)
   //   出典: oidc-core/request-object/request-not-supported OpenID Connect Core 1.0 6.1 (MUST)
@@ -7262,6 +7314,8 @@ module session {
     revokedOnlyByIssuedClient,
     pkceEnforced,
     idTokenBound,
+    acrMatchesLogin,
+    acrAnnounced,
     unsupportedParametersRejected,
     authorizationResponseBound,
     tokenEndpointResponses,
@@ -7476,6 +7530,15 @@ module session {
   
   // 認証より後の時刻に、nonce を含む ID Token を発行できる
   val reachIdTokenNonce = grants.exists(grant => ((tokens.get(grant.token).idToken.nonce != Option_Nonce_None) and (tokens.get(grant.token).idToken.authTime < tokens.get(grant.token).idToken.issuedAt)))
+  
+  // acr を含む ID Token を発行できる
+  val reachAcrReturned = grants.exists(grant => (tokens.get(grant.token).idToken.acr != Option_AcrValue_None))
+  
+  // ログインが設定の時刻より古いため、acr を省いた ID Token を発行できる
+  val reachAcrOmitted = grants.exists(grant => match authenticationContext {
+    | Option_AuthenticationContext_Some(context) => ((tokens.get(grant.token).idToken.acr == Option_AcrValue_None) and (tokens.get(grant.token).idToken.authTime <= context.satisfiedByLoginsAfter))
+    | Option_AuthenticationContext_None => false
+  })
   
   // code_challenge_method を省略したことだけを理由に、リクエストが invalid_request で失敗する
   val reachPlainRejected = requests.keys().exists(request => (((((submissions.get(request).challengeMethod == "method_empty") and (submissions.get(request).codeChallenge != Option_CodeChallenge_None)) and not(submissions.get(request).malformed)) and (submissions.get(request).responseType == "response_type_code")) and (requests.get(request).state == RequestState_Failed(Failure_Redirected(RedirectError_InvalidRequest)))))

@@ -20,6 +20,7 @@ export const oidcCore = defineDocument({
     "5.3.2": "UserInfoResponse",
     "5.3.3": "UserInfoError",
     "5.4": "ScopeClaims",
+    "5.5.1.1": "acrSemantics",
     "6.1": "RequestObject",
     "6.2": "RequestUriParameter",
     "9": "ClientAuthentication",
@@ -257,6 +258,19 @@ export const oauthCimd = defineDocument({
   },
 });
 
+export const rfc9470 = defineDocument({
+  id: "rfc9470",
+  title: "RFC 9470",
+  version: "RFC 9470",
+  url: "https://www.rfc-editor.org/rfc/rfc9470.html",
+  sections: numberedAnchors,
+  keywordNotice: {
+    section: "1.1",
+    quote: "are to be interpreted as described in BCP 14",
+    verified: true,
+  },
+});
+
 export const rfc10017 = defineDocument({
   id: "rfc10017",
   title: "RFC 10017",
@@ -270,4 +284,4 @@ export const rfc10017 = defineDocument({
   },
 });
 
-export const documents = [oidcCore, oidcPromptCreate, rfc6749, rfc6750, rfc7636, rfc9700, rfc8252, oidcDcr, rfc3986, rfc9110, oidcDiscovery, rfc9207, rfc8414, rfc6265, owaspAsvs, rfc7591, oauthCimd, rfc10017] as const;
+export const documents = [oidcCore, oidcPromptCreate, rfc6749, rfc6750, rfc7636, rfc9700, rfc8252, oidcDcr, rfc3986, rfc9110, oidcDiscovery, rfc9207, rfc8414, rfc6265, owaspAsvs, rfc7591, oauthCimd, rfc9470, rfc10017] as const;

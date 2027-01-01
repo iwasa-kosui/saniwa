@@ -1,4 +1,4 @@
-import { durationSeconds, int, intT, mapLit, none, setLit } from "../../src/dsl/core.ts";
+import { durationSeconds, int, intT, mapLit, none, setLit, setOf } from "../../src/dsl/core.ts";
 import type { Expr, Module } from "../../src/ir/ir.ts";
 import { Ident, VariantName } from "../../src/ir/name.ts";
 import { rewriteExpr, rewriteModule } from "../../src/ir/transform.ts";
@@ -8,7 +8,7 @@ import { addressClaims, claimNames, idTokenClaimNames, phoneClaims, profileClaim
 import { supportedScopes } from "./oauth-scope.ts";
 import { recordedRequest, requestCookieCounted } from "./request-cookie-limit.ts";
 import { requestLifetime } from "./rules.ts";
-import { AccountId, AuthorizationRedirect, AuthorizationResponse, AuthorizationResult, BrowserId, BrowserSecret, ClientId, ClientPresentation, ClientState, CompletionPage, DocumentResponse, ErrorCode, ErrorPage, HeaderValue, LoginTarget, NoRedirectReason, Nonce, Operation, PageReason, RedirectUri, Refusal, RegistrationSource, RequestBindingId, RequestCookie, RequestId, Screen, ServerUri } from "./types.ts";
+import { AccountId, AcrValue, AuthorizationRedirect, AuthorizationResponse, AuthorizationResult, BrowserId, BrowserSecret, ClientId, ClientPresentation, ClientState, CompletionPage, DocumentResponse, ErrorCode, ErrorPage, HeaderValue, LoginTarget, NoRedirectReason, Nonce, Operation, PageReason, RedirectUri, Refusal, RegistrationSource, RequestBindingId, RequestCookie, RequestId, Screen, ServerUri } from "./types.ts";
 
 const first = (args: readonly Expr[]): Expr => args[0] ?? constantFalse;
 
@@ -281,6 +281,23 @@ export const mutants: readonly Mutation[] = [
         const issued = e.fields.find((f) => f.name === "issuedAt");
         return issued === undefined ? e : { ...e, fields: e.fields.map((f) => (f.name === "authTime" ? { ...f, value: issued.value } : f)) };
       }),
+  },
+  changeField("omitAcr", "acrMatchesLogin", "ID Token に acr を含めない", "idTokenClaimsOf", "acr", none(AcrValue).expr),
+  dropConstraint("acrForOldLogin", "acrMatchesLogin", "認証の時刻にかかわらず、設定の値を acr にする", "acrOf", "session/id-token/acr-after-switch"),
+  {
+    name: "acrForSameSecond",
+    target: "acrMatchesLogin",
+    summary: "認証の時刻が設定の時刻以後なら、設定の値を acr にする",
+    apply: (m) => rewriteFnBody(m, "acrOf", (e) => (e.kind === "binary" && e.op === "gt" ? { ...e, op: "ge" } : e)),
+  },
+  changeField("hideAcrValues", "acrAnnounced", "メタデータで acr_values_supported を公開しない", "providerMetadata", "acrValuesSupported", none(setOf(AcrValue)).expr),
+  {
+    name: "hideAcrClaim",
+    target: "acrAnnounced",
+    summary: "メタデータの claims_supported に acr を載せない",
+    apply: (m) =>
+      rewriteFnBody(m, "providerMetadata", (e) =>
+        e.kind === "setLit" && e.items.some((item) => item.kind === "strLit" && item.value === "acr") ? { ...e, items: [] } : e),
   },
   changeField("reuseConsentOfOtherClient", "consentRequired", "どのクライアントのリクエストでも、クライアント c1 への同意があれば同意を求めない", "consentMissing", "client", ClientId.lit("c1").expr),
   stub("skipConsentCheck", "consentRequired", "既存の同意が無くても同意を求めない", "consentMissing", () => constantFalse),
