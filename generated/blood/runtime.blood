@@ -155,6 +155,58 @@ pub fn check_non_blank_string(
     .Err(ParseError.new(type_name, "空か、空白だけの文字列です"))
 }
 
+priv fn number_of(text: str, from: u64, to: u64) -> Option<u64> {
+    let number: u64 = 0
+    for i in from..to {
+        let b = text.byte(i)
+        if b < '0' || b > '9' { return .None }
+        number = number * 10 + (b - '0').to_u64()
+    }
+    .Some(number)
+}
+
+priv fn days_in(year: u64, month: u64) -> u64 {
+    match month {
+        2 => if year % 4 == 0 && (year % 100 != 0 || year % 400 == 0) { 29 } else { 28 },
+        4 | 6 | 9 | 11 => 30,
+        _ => 31,
+    }
+}
+
+priv fn is_birthdate(text: str) -> bool {
+    if text.len() == 4 {
+        let .Some(year) = number_of(text, 0, 4) else { return false }
+        return year >= 1
+    }
+    if text.len() != 10 || text.byte(4) != '-' || text.byte(7) != '-' { return false }
+    let .Some(year) = number_of(text, 0, 4) else { return false }
+    let .Some(month) = number_of(text, 5, 7) else { return false }
+    let .Some(day) = number_of(text, 8, 10) else { return false }
+    month >= 1 && month <= 12 && day >= 1 && day <= days_in(year, month)
+}
+
+priv fn is_e164(text: str) -> bool {
+    text.len() >= 3 && text.len() <= 16 && text.byte(0) == '+' && text.byte(1) != '0' && number_of(text, 1, text.len()).is_some()
+}
+
+priv fn check_format(type_name: str, format: str, matched: bool) -> Result<(), ParseError> {
+    if matched {
+        .Ok(())
+    } else {
+        .Err(ParseError.new(type_name, "書式 $format に合いません"))
+    }
+}
+
+pub fn check_birthdate(type_name: str, text: str, move checked: Result<(), ParseError>) -> Result<(), ParseError> {
+    checked?
+    check_format(type_name, "birthdate", is_birthdate(text))
+}
+
+pub fn check_e164(type_name: str, text: str, move checked: Result<(), ParseError>) -> Result<(), ParseError> {
+    checked?
+    check_format(type_name, "e164", is_e164(text))
+}
+
 priv fn check_length(
     type_name: str,
     text: str,
