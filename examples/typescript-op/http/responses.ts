@@ -14,10 +14,10 @@ export const browserHeaders = (cookies: readonly string[], fields: HeaderFields)
   return headers;
 };
 
-export const htmlResponse = (status: Int, body: Html, cookies: readonly string[]): Response =>
+export const htmlResponse = (status: Int, body: Html, cookies: readonly string[], fields: HeaderFields = {}): Response =>
   new Response(body.toString(), {
     status,
-    headers: browserHeaders(cookies, { "content-type": "text/html; charset=utf-8", "content-security-policy": contentSecurityPolicy }),
+    headers: browserHeaders(cookies, { "content-type": "text/html; charset=utf-8", "content-security-policy": contentSecurityPolicy, ...fields }),
   });
 
 const locationOf = ({ destination, result, clientState, issuer }: AuthorizationRedirect): string => {

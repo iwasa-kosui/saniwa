@@ -2,10 +2,12 @@ import { none, some } from "../../generated/typescript/runtime.ts";
 import type { Option } from "../../generated/typescript/runtime.ts";
 import { RequestId } from "../../generated/typescript/session.ts";
 import type { ProviderConfig } from "./config.ts";
+import type { LoginThrottle } from "./domain/login-throttle.ts";
 import { createAccountOperations } from "./execution/account.ts";
 import { createBrowserOperations } from "./execution/browser.ts";
 import { createClientOperations } from "./execution/client.ts";
 import type { ProviderState } from "./execution/state.ts";
+import { createThrottleOperations } from "./execution/throttle.ts";
 import { AccountDirectory } from "./host/accounts.ts";
 import type { SigningKey } from "./host/keys.ts";
 import { authenticate, hashPassword } from "./host/passwords.ts";
@@ -27,6 +29,7 @@ import type { Store } from "./store/memory.ts";
 export type HandlerDependencies = {
   readonly config: ProviderConfig;
   readonly store: Store<ProviderState>;
+  readonly throttleStore: Store<LoginThrottle>;
   readonly signingKey: SigningKey;
   readonly random: Random;
   readonly reportError: (error: unknown) => void;
@@ -34,7 +37,7 @@ export type HandlerDependencies = {
 
 const requestIdPattern = /^[A-Za-z0-9_-]{22}$/u;
 
-export const createHandler = ({ config, store, signingKey, random, reportError }: HandlerDependencies): Handler => {
+export const createHandler = ({ config, store, throttleStore, signingKey, random, reportError }: HandlerDependencies): Handler => {
   const { rules, issuer, baseUrl, endpoints, clientNames } = config;
   const issue = createIssuance(random);
   const unmatched = issue.unmatchedPassword();
@@ -50,6 +53,7 @@ export const createHandler = ({ config, store, signingKey, random, reportError }
   const pages = createPages(views);
   const browserOperations = createBrowserOperations(rules, store, issue);
   const clientOperations = createClientOperations(rules, store, issue);
+  const throttle = createThrottleOperations(config.loginThrottle, throttleStore, () => store.read(({ session }) => session.clock));
 
   const authorize = createAuthorize({
     rules,
@@ -64,6 +68,7 @@ export const createHandler = ({ config, store, signingKey, random, reportError }
     pages,
     issue,
     operations: browserOperations,
+    throttle,
     origin,
     authenticate: (username, password) => authenticate(accountOf((directory) => AccountDirectory.find(directory, username)), password, unmatched),
     hashPassword: (password) => hashPassword(password, issue.salt()),

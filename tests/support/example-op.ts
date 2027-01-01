@@ -1,6 +1,8 @@
 import { createHash, createPublicKey, randomBytes, verify } from "node:crypto";
 import { ClientName, createProviderConfig } from "../../examples/typescript-op/config.ts";
-import type { RegisteredClient } from "../../examples/typescript-op/config.ts";
+import type { LoginThrottleSettings, RegisteredClient } from "../../examples/typescript-op/config.ts";
+import { LoginThrottle } from "../../examples/typescript-op/domain/login-throttle.ts";
+import { RequestSource } from "../../examples/typescript-op/domain/request-source.ts";
 import { createBrowserOperations } from "../../examples/typescript-op/execution/browser.ts";
 import { ProviderState } from "../../examples/typescript-op/execution/state.ts";
 import { createSweep } from "../../examples/typescript-op/execution/sweep.ts";
@@ -31,11 +33,18 @@ const clientOf = (id: string, authentication: ClientAuthentication): RegisteredC
 });
 
 const signingKey = await generateSigningKey();
-const config = createProviderConfig(ServerUri.from(issuer), [
-  clientOf("basic", ClientAuthentication.SecretBasic(digestOf(credentials.basic))),
-  clientOf("post", ClientAuthentication.SecretPost(digestOf(credentials.post))),
-  clientOf("public", ClientAuthentication.NoAuthentication),
-]);
+const configWith = (loginThrottle?: LoginThrottleSettings) => {
+  const created = createProviderConfig(ServerUri.from(issuer), [
+    clientOf("basic", ClientAuthentication.SecretBasic(digestOf(credentials.basic))),
+    clientOf("post", ClientAuthentication.SecretPost(digestOf(credentials.post))),
+    clientOf("public", ClientAuthentication.NoAuthentication),
+  ], loginThrottle);
+  if (created.kind === "Err") throw new Error(created.value);
+  return created.value;
+};
+const config = configWith();
+
+export const loopback = RequestSource.from("127.0.0.1");
 
 export const password = "correct horse battery";
 const issuance = createIssuance(systemRandom);
@@ -49,21 +58,26 @@ const directoryOf = (usernames: readonly string[]): AccountDirectory =>
     return registered.value;
   }, AccountDirectory.empty());
 
-export const createProvider = (usernames: readonly string[] = [], pkce: PkceRequirement = PkceRequirement.AllClients) => {
+export const createProvider = (usernames: readonly string[] = [], pkce: PkceRequirement = PkceRequirement.AllClients, loginThrottle?: LoginThrottleSettings) => {
   let now = 1_800_000_000;
   const errors: unknown[] = [];
   const store = createMemoryStore(
     ProviderState.initial(OpSettings.of({ pkce }), directoryOf(usernames), int(now)),
     (state) => ProviderState.at(state, int(now)),
   );
-  const handler = createHandler({ config, store, signingKey, random: systemRandom, reportError: (error) => errors.push(error) });
+  const providerConfig = loginThrottle === undefined ? config : configWith(loginThrottle);
+  const throttleStore = createMemoryStore(LoginThrottle.empty(), (state) => state);
+  const handle = createHandler({
+    config: providerConfig, store, throttleStore, signingKey, random: systemRandom, reportError: (error) => errors.push(error),
+  });
   return {
-    handler,
+    handler: (request: Request, source: RequestSource = loopback) => handle(request, source),
+    throttle: () => throttleStore.read((state) => state),
     errors,
     store,
     state: () => store.read((state) => state),
     advance: (seconds: number) => { now += seconds; },
-    sweep: (limit?: number) => createSweep(config, store, limit)(),
+    sweep: (limit?: number) => createSweep(providerConfig, store, throttleStore, limit)(),
   };
 };
 
@@ -115,13 +129,13 @@ export const formBody = (fields: Readonly<Record<string, string>>): RequestInit 
   body: new URLSearchParams(fields).toString(),
 });
 
-export const createBrowser = (provider: Provider, given: ReadonlyMap<string, string> = new Map()) => {
+export const createBrowser = (provider: Provider, given: ReadonlyMap<string, string> = new Map(), source: RequestSource = loopback) => {
   const cookies = new Map(given);
   const send = async (path: string, init: RequestInit = {}, initiator: string = issuer): Promise<Response> => {
     const headers = new Headers(init.headers);
     const laxCookiesSent = new URL(initiator).origin === issuer || (init.method ?? "GET") === "GET";
     if (cookies.size > 0 && laxCookiesSent) headers.set("cookie", [...cookies].map(([name, value]) => `${name}=${value}`).join("; "));
-    const response = await provider.handler(new Request(new URL(path, issuer), { ...init, headers }));
+    const response = await provider.handler(new Request(new URL(path, issuer), { ...init, headers }), source);
     for (const cookie of response.headers.getSetCookie()) {
       const [pair = "", ...attributes] = cookie.split("; ");
       if (!attributes.includes("SameSite=Lax")) throw new Error("SameSite=Lax の Cookie ではありません");
