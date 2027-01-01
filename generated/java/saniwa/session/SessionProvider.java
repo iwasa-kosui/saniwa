@@ -541,16 +541,12 @@ public final class SessionProvider {
   /** scope の空白で区切った値のうち、対応するものを集める。大文字小文字を区別し、ほかの値は無視する */
   public ValueSet<Scope> requestedScopes(ScopeParam scope) {
     Valid.all(scope);
-    ValueSet<ScopeToken> requested = ValueList.<ScopeToken>split(
-      scope.value(),
-      " ",
-      ScopeToken::fromSplit
-    ).<ValueSet<ScopeToken>>fold(ValueSet.of(), (collected, token) -> collected.union(ValueSet.of(token)));
+    ValueList<ScopeToken> requested = ValueList.split(scope.value(), " ", ScopeToken::fromSplit);
     return SUPPORTED_SCOPES.<ValueSet<Scope>>fold(
       ValueSet.of(),
       (found, supported) -> {
         // session/scope/understood: 認可リクエストの scope のうち、理解する値だけを使い、ほかは無視する
-        if (requested.contains(scopeToken(supported))) {
+        if (requested.<Boolean>fold(false, (seen, token) -> seen || token.equals(scopeToken(supported)))) {
           return found.union(ValueSet.of(supported));
         }
         return found;

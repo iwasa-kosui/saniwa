@@ -599,16 +599,12 @@ func (p *Provider) ScopeToken(scope Scope) ScopeToken {
 
 // RequestedScopes: scope の空白で区切った値のうち、対応するものを集める。大文字小文字を区別し、ほかの値は無視する
 func (p *Provider) RequestedScopes(scope ScopeParam) value.Set[Scope] {
-	requested := value.FoldList(
-		value.Split(scope.text, " ", func(text value.Text) ScopeToken { return ScopeToken{text} }),
-		value.SetOf[ScopeToken](),
-		func(collected value.Set[ScopeToken], token ScopeToken) value.Set[ScopeToken] {
-			return collected.Union(value.SetOf(token))
-		},
-	)
+	requested := value.Split(scope.text, " ", func(text value.Text) ScopeToken { return ScopeToken{text} })
 	return value.FoldSet(supportedScopes, value.SetOf[Scope](), func(found value.Set[Scope], supported Scope) value.Set[Scope] {
 		// session/scope/understood: 認可リクエストの scope のうち、理解する値だけを使い、ほかは無視する
-		if requested.Has(p.ScopeToken(supported)) {
+		if value.FoldList(requested, false, func(seen bool, token ScopeToken) bool {
+			return seen || value.Equal(token, p.ScopeToken(supported))
+		}) {
 			return found.Union(value.SetOf(supported))
 		}
 		return found

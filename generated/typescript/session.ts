@@ -2289,14 +2289,14 @@ export const create = (externs: Externs, config: Config) => {
 
   /** scope の空白で区切った値のうち、対応するものを集める。大文字小文字を区別し、ほかの値は無視する */
   const requestedScopes = (scope: ScopeParam): $.ValueSet<Scope> => {
-    const requested = $.foldList<$.ValueSet<ScopeToken>, ScopeToken>(
-      $.split<ScopeToken>(scope, " "),
-      $.ValueSet.of<ScopeToken>(),
-      (collected, token) => collected.union($.ValueSet.of<ScopeToken>(token))
-    );
+    const requested = $.split<ScopeToken>(scope, " ");
     return supportedScopes.fold<$.ValueSet<Scope>>(
       $.ValueSet.of<Scope>(),
-      (found, supported) => (/* session/scope/understood */ requested.has(scopeToken(supported)))
+      (found, supported) => (/* session/scope/understood */ $.foldList<boolean, ScopeToken>(
+        requested,
+        false,
+        (seen, token) => seen || (token === scopeToken(supported))
+      ))
         ? found.union($.ValueSet.of<Scope>(supported))
         : found
     );
