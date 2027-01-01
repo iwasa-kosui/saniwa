@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { base64url } from "../../../generated/typescript/std.ts";
 import { AccessToken, AccountId, AuthorizationCode, BrowserSecret, RequestId, RequestSecret } from "../../../generated/typescript/session.ts";
+import { AttemptId } from "../domain/login-throttle.ts";
 import { PasswordDigest, PasswordHash, Salt } from "./accounts.ts";
 
 export type Random = (size: number) => Uint8Array;
@@ -13,6 +14,7 @@ const secretBytes = 32;
 export const createIssuance = (random: Random) => ({
   requestId: () => RequestId.from(base64url(random(identifierBytes))),
   accountId: () => AccountId.from(base64url(random(identifierBytes))),
+  attemptId: () => AttemptId.from(base64url(random(identifierBytes))),
   requestSecret: () => RequestSecret.from(base64url(random(secretBytes))),
   browserSecret: () => BrowserSecret.from(base64url(random(secretBytes))),
   authorizationCode: () => AuthorizationCode.from(base64url(random(secretBytes))),

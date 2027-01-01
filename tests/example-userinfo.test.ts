@@ -7,12 +7,13 @@ import * as session from "../generated/typescript/session.ts";
 import { standardExterns } from "../generated/typescript/standard.ts";
 import {
   authorizeWithLogin, codeOf, createAuthorization, createBrowser, createProvider, exchange, issuer, jsonOf, textIn, userInfo, verifiedClaims,
+  loopback,
 } from "./support/example-op.ts";
 
 const everyScope = "openid profile email address phone";
 
 const inquire = async (attributes: AccountAttributes) => {
-  const provider = createProvider(["alice"], session.PkceRequirement.AllClients, attributes);
+  const provider = createProvider(["alice"], session.PkceRequirement.AllClients, undefined, attributes);
   const authorization = createAuthorization("public", { scope: everyScope });
   const code = codeOf(await authorizeWithLogin(createBrowser(provider), authorization, "alice"));
   const tokens = await jsonOf(await exchange(provider, { client_id: "public", code, code_verifier: authorization.verifier }));
@@ -88,7 +89,7 @@ describe("参考実装の UserInfo", () => {
       },
       inquire: () => err(rules.userInfoErrorResponse(session.UserInfoError.AccountMismatch)),
     });
-    const response = await handle({ headers: new Headers(), query: new Map(), form: none(), encodedForm: "" });
+    const response = await handle({ headers: new Headers(), query: new Map(), form: none(), encodedForm: "", source: loopback });
     expect([response.status, response.headers.get("www-authenticate"), response.headers.get("cache-control")]).toEqual([500, null, "no-store"]);
     expect(await response.text()).toBe("");
   });

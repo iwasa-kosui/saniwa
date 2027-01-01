@@ -108,6 +108,7 @@ import {
   rfc7591UnknownIgnored,
   rfc6265SessionFixation,
 } from "./requirements.ts";
+import { corsOutsideGeneratedCode } from "./cors-decisions.ts";
 
 export const operationOrder = defineDecision({
   id: "saniwa/operation/order",
@@ -901,9 +902,9 @@ export const usedCodeKept = defineDecision({
 
 export const unguessableSecrets = defineDecision({
   id: "saniwa/secret/entropy",
-  title: "推測への対策は、256ビットの乱数で行い、失敗の回数による停止は設けない",
+  title: "秘密の値の推測への対策は、256ビットの乱数で行い、失敗の回数によるクライアントの停止は設けない",
   reason:
-    "認可コードとアクセストークンと client_secret と、ログイン状態の Cookie の値と、認可リクエストごとの Cookie の値を、暗号用の乱数から256ビットで作ることを前提とする。この前提のもとで、推測できる確率は規格の上限の 2^(-160) を下回り、総当たりは成立しない。client_secret は、登録にダイジェストだけを持つため、元の値の長さも乱数で作られたことも OP は検査できない。値を作る側が、この前提どおりに作らなければ、この根拠は成り立たない。認可リクエストごとの Cookie の値がほかのリクエストの値と重ならないことも、ログイン状態の Cookie の新しい値が過去の値と重ならないことも、この前提による。認可リクエストごとの Cookie の値の重なりの検査は、全リクエストを調べる条件になるため、実装に入れない。ログイン状態の移し先については、今の値と異なり、状態にキーが無いことを調べる。保存の層がキーを消した値については、重なりを調べないため、この前提による。失敗の回数でクライアントを止めると、攻撃者が正しいクライアントを止められるため、設けない。リクエストの量の制限は、手前のプロキシなどで行う。",
+    "認可コードとアクセストークンと client_secret と、ログイン状態の Cookie の値と、認可リクエストごとの Cookie の値を、暗号用の乱数から256ビットで作ることを前提とする。この前提のもとで、推測できる確率は規格の上限の 2^(-160) を下回り、総当たりは成立しない。client_secret は、登録にダイジェストだけを持つため、元の値の長さも乱数で作られたことも OP は検査できない。値を作る側が、この前提どおりに作らなければ、この根拠は成り立たない。認可リクエストごとの Cookie の値がほかのリクエストの値と重ならないことも、ログイン状態の Cookie の新しい値が過去の値と重ならないことも、この前提による。認可リクエストごとの Cookie の値の重なりの検査は、全リクエストを調べる条件になるため、実装に入れない。ログイン状態の移し先については、今の値と異なり、状態にキーが無いことを調べる。保存の層がキーを消した値については、重なりを調べないため、この前提による。失敗の回数でクライアントを止めると、攻撃者が正しいクライアントを止められるため、設けない。リクエストの量の制限は、手前のプロキシなどで行う。利用者のパスワードはこの前提の対象ではないため、本人確認を担うアプリケーションが試行回数を制限する。",
   relates: [rfcCredentialProbability, rfcCredentialGuessing, rfcPasswordBruteForce],
 });
 
@@ -1198,4 +1199,5 @@ export const decisions = [
   nextStepAfterRefusal,
   fixedScreenForOtherBrowser,
   displayedAccountConsent,
+  corsOutsideGeneratedCode,
 ] as const;

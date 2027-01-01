@@ -130,6 +130,17 @@ describe("node:http との変換", () => {
     }, issuer);
   });
 
+  it("接続元のアドレスを送信元として渡し、X-Forwarded-For と Forwarded を使わない", async () => {
+    const sources: string[] = [];
+    await serving(async (_request, source) => {
+      sources.push(source);
+      return new Response(null);
+    }, async (port) => {
+      await exchangeRaw(port, "GET", "/", ["X-Forwarded-For", "192.0.2.1", "Forwarded", "for=192.0.2.2"]);
+      expect(sources).toEqual(["127.0.0.1"]);
+    });
+  });
+
   it("複数の Set-Cookie を別々のヘッダーで返す", async () => {
     const cookies = ["a=1; Path=/", "b=2; Expires=Fri, 01 Jan 2027 00:00:00 GMT"];
     await serving(async () => {
@@ -198,9 +209,9 @@ describe("node:http との変換", () => {
     const provider = createProvider();
     const progress = new EventEmitter();
     const [started, handled] = [once(progress, "started"), once(progress, "handled")];
-    const reported = await serving(async (request) => {
+    const reported = await serving(async (request, source) => {
       progress.emit("started");
-      const response = await provider.handler(request);
+      const response = await provider.handler(request, source);
       progress.emit("handled");
       return response;
     }, async (port, errors) => {
