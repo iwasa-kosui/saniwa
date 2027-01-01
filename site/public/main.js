@@ -1,3 +1,4 @@
+import { setUpConcept } from "./concept.js";
 import { setUpEmbedding } from "./embedding.js";
 import { setUpFunctionFigure } from "./function-figure.js";
 import { setUpPipeline } from "./pipeline.js";
@@ -80,6 +81,7 @@ const setUpContents = () => {
 setUpContents();
 for (const root of document.querySelectorAll("[data-tabs]")) setUpTabs(root);
 setUpPipeline(document.querySelector(".pipeline"), document.querySelector(".pipeline-detail"));
+setUpConcept(document.querySelector(".concept"));
 setUpSequence(document.querySelector(".sequence"));
 setUpFunctionFigure(document.querySelector(".function"));
 setUpEmbedding(document.querySelector(".embedding"), document.querySelector('[data-source="examples/typescript-op/execution/client.ts"]'));

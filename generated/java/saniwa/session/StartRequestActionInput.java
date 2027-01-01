@@ -22,6 +22,7 @@ public record StartRequestActionInput(
   ScopeParam scope,
   RequestObjectUse requestObject,
   boolean malformed,
+  Option<DocumentResponse> document,
   AuthorizationCode authorizationCode,
   RequestSecret requestSecret
 ) {
@@ -41,6 +42,7 @@ public record StartRequestActionInput(
     Objects.requireNonNull(responseType, "responseType");
     Objects.requireNonNull(scope, "scope");
     Objects.requireNonNull(requestObject, "requestObject");
+    Objects.requireNonNull(document, "document");
     Objects.requireNonNull(authorizationCode, "authorizationCode");
     Objects.requireNonNull(requestSecret, "requestSecret");
   }
@@ -63,6 +65,7 @@ public record StartRequestActionInput(
       scope,
       requestObject,
       malformed,
+      document,
       authorizationCode,
       requestSecret
     );
@@ -86,6 +89,7 @@ public record StartRequestActionInput(
       scope,
       requestObject,
       malformed,
+      document,
       authorizationCode,
       requestSecret
     );
@@ -109,6 +113,7 @@ public record StartRequestActionInput(
       scope,
       requestObject,
       malformed,
+      document,
       authorizationCode,
       requestSecret
     );
@@ -132,6 +137,7 @@ public record StartRequestActionInput(
       scope,
       requestObject,
       malformed,
+      document,
       authorizationCode,
       requestSecret
     );
@@ -155,6 +161,7 @@ public record StartRequestActionInput(
       scope,
       requestObject,
       malformed,
+      document,
       authorizationCode,
       requestSecret
     );
@@ -178,6 +185,7 @@ public record StartRequestActionInput(
       scope,
       requestObject,
       malformed,
+      document,
       authorizationCode,
       requestSecret
     );
@@ -201,6 +209,7 @@ public record StartRequestActionInput(
       scope,
       requestObject,
       malformed,
+      document,
       authorizationCode,
       requestSecret
     );
@@ -224,6 +233,7 @@ public record StartRequestActionInput(
       scope,
       requestObject,
       malformed,
+      document,
       authorizationCode,
       requestSecret
     );
@@ -247,6 +257,7 @@ public record StartRequestActionInput(
       scope,
       requestObject,
       malformed,
+      document,
       authorizationCode,
       requestSecret
     );
@@ -270,6 +281,7 @@ public record StartRequestActionInput(
       scope,
       requestObject,
       malformed,
+      document,
       authorizationCode,
       requestSecret
     );
@@ -293,6 +305,7 @@ public record StartRequestActionInput(
       scope,
       requestObject,
       malformed,
+      document,
       authorizationCode,
       requestSecret
     );
@@ -316,6 +329,7 @@ public record StartRequestActionInput(
       scope,
       requestObject,
       malformed,
+      document,
       authorizationCode,
       requestSecret
     );
@@ -339,6 +353,7 @@ public record StartRequestActionInput(
       scope,
       requestObject,
       malformed,
+      document,
       authorizationCode,
       requestSecret
     );
@@ -362,6 +377,7 @@ public record StartRequestActionInput(
       scope,
       requestObject,
       malformed,
+      document,
       authorizationCode,
       requestSecret
     );
@@ -385,6 +401,7 @@ public record StartRequestActionInput(
       scope,
       requestObject,
       malformed,
+      document,
       authorizationCode,
       requestSecret
     );
@@ -408,6 +425,31 @@ public record StartRequestActionInput(
       scope,
       requestObject,
       malformed,
+      document,
+      authorizationCode,
+      requestSecret
+    );
+  }
+
+  public StartRequestActionInput withDocument(Option<DocumentResponse> document) {
+    return new StartRequestActionInput(
+      rid,
+      browser,
+      requestCookies,
+      client,
+      uri,
+      raw,
+      maxAge,
+      hint,
+      challenge,
+      nonce,
+      clientState,
+      challengeMethod,
+      responseType,
+      scope,
+      requestObject,
+      malformed,
+      document,
       authorizationCode,
       requestSecret
     );
@@ -431,6 +473,7 @@ public record StartRequestActionInput(
       scope,
       requestObject,
       malformed,
+      document,
       authorizationCode,
       requestSecret
     );
@@ -454,6 +497,7 @@ public record StartRequestActionInput(
       scope,
       requestObject,
       malformed,
+      document,
       authorizationCode,
       requestSecret
     );

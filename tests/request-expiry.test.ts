@@ -52,7 +52,7 @@ const at = (state: Value, clock: number): Value => {
 const start = (changed: Readonly<Record<string, Value>> = {}): Value =>
   record({
     rid: "r1", browser: "b1", requestCookies: map(), client: "c1", uri, raw: "", maxAge: none, hint: none, challenge: some("E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"), nonce: none,
-    clientState: some("s1"), challengeMethod: "S256", responseType: "code", scope: "openid", requestObject: tag("Absent"), malformed: false, authorizationCode,
+    clientState: some("s1"), challengeMethod: "S256", responseType: "code", scope: "openid", requestObject: tag("Absent"), malformed: false, document: none, authorizationCode,
     requestSecret, ...changed,
   });
 const applied = (fn: string, state: Value, params: Value): Value => {
@@ -74,7 +74,7 @@ const responseTo = (outcome: Value): Value => {
 const operation = (changed: Readonly<Record<string, Value>> = {}): Readonly<Record<string, Value>> => ({ rid: "r1", actor: "b1", presented, ...changed });
 const signIn = (account: string): Readonly<Record<string, Value>> => operation({ account, browserSecret });
 const loggedIn = map(["b1", map(["a1", 0])]);
-const consented = set(record({ account: "a1", client: "c1", scope: tag("Openid") }));
+const consented = set(record({ account: "a1", client: "c1", source: tag("Preregistered"), scope: tag("Openid") }));
 
 const stages: readonly (readonly [string, string, () => Value, Readonly<Record<string, Value>>])[] = [
   ["選択", "selectAccountAction", () => applied("startRequestAction", stateWith({ sessions: map(["b1", map(["a1", 0], ["a2", 0])]) }), start()), operation({ account: "a1" })],

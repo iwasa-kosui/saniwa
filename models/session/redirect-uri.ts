@@ -292,6 +292,41 @@ export const isLocalhostName = fn1(
       )),
 );
 
+export const hasDigit = fn1(
+  spec("hasDigit", "ホストの1つの要素が、0 から 9 の数字を含むか判定する"),
+  param("label", HostLabel),
+  boolT,
+  (label) =>
+    constraint(
+      {
+        id: "session/redirect-uri/digit-in-label",
+        title: "要素を 0 から 9 のどれかで区切ると、2つ以上に分かれる",
+        basis: [byDecision(dec.redirectAddressNotation)],
+      },
+      ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"]
+        .map((digit) => split(label, digit, HostLabel).listFold(int(0), "count", "piece", (count) => count.add(int(1))).gt(int(1)))
+        .reduce((found, x) => found.or(x)),
+    ),
+);
+
+export const isAddressHost = fn1(
+  spec("isAddressHost", "ホストが IP アドレスを表すか判定する。コロンを含むホストは IPv6 の表記、最後の要素が数字を含み xn-- を含まないホストは IPv4 の表記とみなす。0x7f.1 や 2130706433 のような別表記も含む"),
+  param("host", UriHost),
+  boolT,
+  (host) =>
+    constraint(
+      {
+        id: "session/redirect-uri/address-host",
+        title: "ホストがコロンを含むか、最後の要素が数字を含み xn-- を含まなければ、IP アドレスとみなす",
+        basis: [byDecision(dec.redirectAddressNotation)],
+      },
+      split(host, ":", HostLabel).listFold(int(0), "count", "part", (count) => count.add(int(1))).gt(int(1)).or(
+        split(host, ".", HostLabel).listFold(bool(false), "found", "label", (_found, label) =>
+          hasDigit.call(label).and(split(label, "xn--", HostLabel).listFold(int(0), "count", "piece", (count) => count.add(int(1))).eq(int(1)))),
+      ),
+    ),
+);
+
 export const effectiveApplicationType = fn1(
   spec("effectiveApplicationType", "登録内容の application_type を返す。省略されていれば web とする"),
   param("declared", optionOf(ApplicationType)),
@@ -646,6 +681,8 @@ export const redirectUriFns = [
   parseRedirectUri,
   schemeLabelCount,
   isLocalhostName,
+  hasDigit,
+  isAddressHost,
   effectiveApplicationType,
   isHttpLoopbackUri,
   uriPartsEqualExceptPort,

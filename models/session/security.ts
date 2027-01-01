@@ -2,6 +2,7 @@ import {
   applies, arm, bool, boolT, byDecision, durationSeconds, ifElse, int, invariant, matchResult, none, partial, reach, setLit, some,
 } from "../../src/dsl/core.ts";
 import { addressClaims, emailClaims, phoneClaims, profileClaims } from "./claims.ts";
+import { discoverable } from "./client-document-samples.ts";
 import * as dc from "./decisions.ts";
 import { requestedScopes } from "./oauth-scope.ts";
 import { registeredClients } from "./redirect-uri.ts";
@@ -14,7 +15,7 @@ import {
 } from "./types.ts";
 import { bearerErrorResponse, checkBearerRequest, releasedClaims, userInfo } from "./user-info.ts";
 import {
-  attackerGrants, attackerVerifiers, challengeOf, clientLogins, clock, consents, grants, issuances, knownTokens, submissions, tokens, tokenValues,
+  attackerGrants, attackerVerifiers, challengeOf, clientLogins, clock, consents, expectedSourceOf, grants, issuances, knownTokens, submissions, tokens, tokenValues,
 } from "./world.ts";
 
 type RequestX = ReturnType<typeof RequestId.lit>;
@@ -25,7 +26,7 @@ const disclosedOnlyWith = (rid: RequestX, released: ClaimsX, account: ReturnType
     .map(([scope, claims]) =>
       released.exists("claim", (claim) => claims.contains(claim)).implies(
         requestedScopes.call(submissions.at(rid).get("scope")).contains(Scope.of(scope))
-          .and(consents.contains(Consent.make({ account, client: submissions.at(rid).get("client"), scope: Scope.of(scope) }))),
+          .and(consents.contains(Consent.make({ account, client: submissions.at(rid).get("client"), source: expectedSourceOf(submissions.at(rid).get("client")), scope: Scope.of(scope) }))),
       ))
     .reduce((all, x) => all.and(x));
 
@@ -123,7 +124,7 @@ export const stolenCodeUseless = invariant(
   {
     id: "session/invariant/stolen-code-useless",
     title:
-      "攻撃者が交換できるのは、攻撃者が選んだ code_challenge の認可リクエストに発行されたコードで、しかも公開クライアントか、攻撃者が運用するクライアントに発行されたものだけである。クライアントが始めたリクエストのコードと、ほかの機密クライアントのコードは、盗んでも交換できない",
+      "攻撃者が交換できるのは、攻撃者が選んだ code_challenge の認可リクエストに発行されたコードで、しかも公開クライアントか、攻撃者が運用するクライアントに発行されたものだけである。クライアントが始めたリクエストのコードと、ほかの機密クライアントのコードは、盗んでも交換できない。文書で登録するクライアントは、公開クライアントとして扱う",
     basis: [
       applies(rq.rfc9700WebAttacker),
       applies(rq.rfc9700ResponseLeak),
@@ -143,6 +144,7 @@ export const stolenCodeUseless = invariant(
         .and(attackerVerifiers.exists("own", (own) => challengeOf(own).eq(submitted.get("codeChallenge"))))
         .and(submitted.get("client").eq(token.get("client")))
         .and(token.get("client").eq(attackerClient)
+          .or(discoverable(token.get("client")))
           .or(
             registeredClients.keys().contains(token.get("client"))
               .and(registeredClients.at(token.get("client")).get("authentication").eq(ClientAuthentication.of("NoAuthentication"))),

@@ -67,7 +67,7 @@ export const createAuthorize = ({ rules, authorizationEndpoint, operations, page
     const { client, redirectUri } = destination.value;
     const { identified, unidentified } = readRequestCookies(headers);
     const sent = ValueMap.from(identified.map(([rid, secret]) => [rid, mapOption(secret, rules.requestBindingOf)] as const));
-    const started = operations.start(browser, sent, { client, uri: redirectUri, ...readQuery(parameters, readHint) });
+    const started = operations.start(browser, sent, { client, uri: redirectUri, ...readQuery(parameters, readHint), document: none() });
     const cookies = [
       ...orElse(mapOption(started.requestCookie, (issued) => [requestCookie(started.rid, issued)]), () => []),
       ...[...started.removedCookies].map(removedRequestCookie),
