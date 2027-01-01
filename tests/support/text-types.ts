@@ -53,7 +53,7 @@ export const textModule: Module = {
   scopes: [],
 };
 
-export type TextLanguage = "typescript" | "java" | "go" | "rust";
+export type TextLanguage = "typescript" | "java" | "go" | "rust" | "blood";
 export type TextVector = { readonly name: string; readonly text: string; readonly accepted: readonly TextTypeName[]; readonly languages: readonly TextLanguage[] };
 export type TextProbe = { readonly name: string; readonly type: TextTypeName; readonly text: string; readonly accepted: boolean };
 

@@ -454,6 +454,10 @@ export const emitGo = (model: Module, options: GoOptions): Result<GoOutput, read
     claim(name, "生成物の共通部分");
   }
 
+  // gofmt は、型の表記が30文字以上の構造体を1行に書かない
+  const holder = (name: string, field: string, holds: string): Doc =>
+    holds.length < 30 ? `type ${name} struct{ ${field} ${holds} }` : Layout.block(`type ${name} struct {`, [`${field} ${holds}`]);
+
   const method = (receiver: string, head: string, lines: readonly Doc[], doc?: string): readonly Doc[] => [
     "",
     ...(doc === undefined ? [] : [`// ${doc}`]),
@@ -567,7 +571,7 @@ export const emitGo = (model: Module, options: GoOptions): Result<GoOutput, read
               return [
                 "",
                 `// ${name} は、${d.name} の構成子である。`,
-                `type ${name} struct{${v.payload === undefined ? "" : ` Value ${goType(v.payload)} `}}`,
+                v.payload === undefined ? `type ${name} struct{}` : holder(name, "Value", goType(v.payload)),
                 "",
                 `func (${name}) is${d.name}() {}`,
                 ...writeKey(v.payload === undefined ? name : `v ${name}`, [`key.Variant(${quote(v.name)}${v.payload === undefined ? "" : ", v.Value"})`]),

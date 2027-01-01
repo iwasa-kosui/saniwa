@@ -1,0 +1,395 @@
+// 生成した規則が使う型と関数。値はすべて不変として扱い、集合と Map は内容で比較する。
+namespace saniwa
+
+@derive(std.Eq, std.Show)
+pub struct ParseError {
+    pub type_name: str
+    pub reason: str
+}
+
+pub fn ParseError.new(type_name: str, reason: str) -> ParseError {
+    ParseError { type_name: type_name.clone(), reason: reason.clone() }
+}
+
+@derive(std.Eq, std.Show)
+pub struct ConfigError {
+    pub setting: str
+}
+
+const INT_MAX: i64 = 9_007_199_254_740_991
+const INT_MIN: i64 = -9_007_199_254_740_991
+
+/// どの言語の実装でも正確に表せる範囲 (絶対値が 2^53 - 1 以下) の整数
+@derive(Copy, std.Eq, std.Ord, std.Hash)
+pub struct Int {
+    priv value: i64
+}
+
+pub fn Int.parse(value: i64) -> Result<Int, ParseError> {
+    if value >= INT_MIN && value <= INT_MAX {
+        .Ok(Int { value })
+    } else {
+        .Err(ParseError.new("Int", "安全な整数ではありません: $value"))
+    }
+}
+
+/// 範囲を外れた値を渡すと trap し、プロセスが終了する。外部から受け取った値には `parse` を使う
+pub fn Int.new(value: i64) -> Int requires value >= INT_MIN && value <= INT_MAX { Int { value } }
+
+pub fn Int.get(n: Int) -> i64 { n.value }
+
+/// 結果が範囲を外れると trap し、プロセスが終了する
+pub fn Int.add(a: Int, b: Int) -> Int { Int.new(a.value + b.value) }
+
+/// 結果が範囲を外れると trap し、プロセスが終了する
+pub fn Int.sub(a: Int, b: Int) -> Int { Int.new(a.value - b.value) }
+
+/// 秘密の文字列。Eq、Hash、Show を持たないので、`==`、集合の要素、補間は検査で拒否される
+pub struct Secret {
+    priv inner: std.Redacted<str>
+}
+
+pub fn Secret.new(text: str) -> Secret { Secret { inner: std.Redacted.new(text.clone()) } }
+
+/// 値を取り出す。取り出した値は、比較の時間やログから漏れうる
+pub fn Secret.reveal(s: Secret) -> view str from { s } { s.inner.expose() }
+
+/// 最初に異なる文字で止まらない。長さの違いは時間に現れる
+pub fn Secret.same_as(a: Secret, b: Secret) -> bool { a.inner.eq_str(b.inner.expose()) }
+
+@derive(Copy)
+pub enum Charset {
+    Ascii,
+    Base64Url,
+    Unreserved,
+    Text,
+    MultilineText,
+}
+
+priv fn Charset.name(c: Charset) -> str {
+    match c {
+        .Ascii => "ascii",
+        .Base64Url => "base64url",
+        .Unreserved => "unreserved",
+        .Text => "text",
+        .MultilineText => "multilineText",
+    }
+}
+
+priv fn is_letter(b: u8) -> bool { (b >= 'A' && b <= 'Z') || (b >= 'a' && b <= 'z') }
+
+priv fn is_alphanumeric(b: u8) -> bool { is_letter(b) || (b >= '0' && b <= '9') }
+
+priv fn is_text(u: u32) -> bool {
+    (u >= 0x20 && u <= 0x7E) ||
+        (u >= 0xA0 && u <= 0x2027) ||
+        (u >= 0x202F && u <= 0x2065) ||
+        (u >= 0x206A && u <= 0xD7FF) ||
+        (u >= 0xE000 && u <= 0xFDCF) ||
+        (u >= 0xFDF0 && u <= 0xFFFD) ||
+        (u >= 0x10000 && u % 0x10000 <= 0xFFFD)
+}
+
+priv fn is_blank(u: u32) -> bool {
+    (u >= 0x09 && u <= 0x0D) ||
+        u == 0x20 ||
+        u == 0x85 ||
+        u == 0xA0 ||
+        u == 0x1680 ||
+        (u >= 0x2000 && u <= 0x200A) ||
+        u == 0x2028 ||
+        u == 0x2029 ||
+        u == 0x202F ||
+        u == 0x205F ||
+        u == 0x3000
+}
+
+priv fn Charset.allows(c: Charset, u: u32) -> bool {
+    match c {
+        .Ascii => u >= ' ' && u <= '~',
+        .Base64Url => u < 0x80 && (is_alphanumeric(u.to_u8()) || u == '_' || u == '-'),
+        .Unreserved => u < 0x80 && (is_alphanumeric(u.to_u8()) || u == '-' || u == '.' || u == '_' || u == '~'),
+        .Text => is_text(u),
+        .MultilineText => u == '\n' || is_text(u),
+    }
+}
+
+pub fn check_id(type_name: str, text: str) -> Result<(), ParseError> {
+    if text.is_empty() {
+        .Err(ParseError.new(type_name, "空の文字列です"))
+    } else {
+        .Ok(())
+    }
+}
+
+pub fn check_string(
+    type_name: str,
+    text: str,
+    charset: Charset,
+    min_length: Option<u64>,
+    max_length: Option<u64>,
+) -> Result<(), ParseError> {
+    for ch in text.chars() {
+        let u: u32 = ch
+        if !charset.allows(u) {
+            return .Err(ParseError.new(type_name, "文字集合 ${charset.name()} に含まれない文字があります"))
+        }
+    }
+    check_length(type_name, text, min_length, max_length)
+}
+
+pub fn check_non_blank_string(
+    type_name: str,
+    text: str,
+    charset: Charset,
+    min_length: Option<u64>,
+    max_length: Option<u64>,
+) -> Result<(), ParseError> {
+    check_string(type_name, text, charset, min_length, max_length)?
+    for ch in text.chars() {
+        let u: u32 = ch
+        if !is_blank(u) {
+            return .Ok(())
+        }
+    }
+    .Err(ParseError.new(type_name, "空か、空白だけの文字列です"))
+}
+
+priv fn check_length(
+    type_name: str,
+    text: str,
+    min_length: Option<u64>,
+    max_length: Option<u64>,
+) -> Result<(), ParseError> {
+    let length = std.text.char_count(text)
+    if min_length is .Some(min) && length < min {
+        return .Err(ParseError.new(type_name, "長さが下限 $min 未満です"))
+    }
+    if max_length is .Some(max) && length > max {
+        return .Err(ParseError.new(type_name, "長さが上限 $max を超えています"))
+    }
+    .Ok(())
+}
+
+priv fn is_hex(b: u8) -> bool {
+    (b >= '0' && b <= '9') || (b >= 'A' && b <= 'F') || (b >= 'a' && b <= 'f')
+}
+
+priv fn is_uri_symbol(b: u8) -> bool {
+    match b {
+        '-' | '.' | '_' | '~' | ':' | '/' | '?' | '#' | '[' | ']' | '@' => true,
+        '!' | '$' | '&' | '\'' | '(' | ')' | '*' | '+' | ',' | ';' | '=' => true,
+        _ => false,
+    }
+}
+
+priv fn has_uri_characters_only(text: str, from: u64) -> bool {
+    loop (i: u64 = from) {
+        if i >= text.len() { break true }
+        let b = text.byte(i)
+        if b == '%' {
+            if i + 2 >= text.len() || !is_hex(text.byte(i + 1)) || !is_hex(text.byte(i + 2)) { break false }
+            continue(i + 3)
+        }
+        if !is_alphanumeric(b) && !is_uri_symbol(b) { break false }
+        continue(i + 1)
+    }
+}
+
+priv fn scheme_length(text: str) -> Option<u64> {
+    loop (i: u64 = 0) {
+        if i >= text.len() { break .None }
+        let b = text.byte(i)
+        if b == ':' { break if i == 0 { .None } else { .Some(i) } }
+        if i == 0 && !is_letter(b) { break .None }
+        if !is_alphanumeric(b) && b != '+' && b != '-' && b != '.' { break .None }
+        continue(i + 1)
+    }
+}
+
+priv fn lowercase(b: u8) -> u8 { if b >= 'A' && b <= 'Z' { b + 32 } else { b } }
+
+priv fn scheme_is(text: str, length: u64, allowed: str) -> bool {
+    if allowed.len() != length { return false }
+    for i in 0..length {
+        if lowercase(text.byte(i)) != allowed.byte(i) { return false }
+    }
+    true
+}
+
+/// スキームを持つ URI の構文に合うか検査する。`schemes` が無ければ、どのスキームも許す
+pub fn check_uri(type_name: str, text: str, schemes: Option<Vec<str>>) -> Result<(), ParseError> {
+    let length = scheme_length(text) ?? 0
+    if length == 0 || !has_uri_characters_only(text, length + 1) {
+        return .Err(ParseError.new(type_name, "スキームを持つ URI ではありません"))
+    }
+    if schemes is .Some(allowed) && !allowed.view_of().any({ scheme => scheme_is(text, length, scheme) }) {
+        return .Err(ParseError.new(type_name, "許可されていないスキームです"))
+    }
+    .Ok(())
+}
+
+pub fn check_bytes(type_name: str, actual: u64, length: Option<u64>) -> Result<(), ParseError> {
+    if length is .Some(wanted) && actual != wanted {
+        return .Err(ParseError.new(type_name, "長さが $wanted バイトではありません"))
+    }
+    .Ok(())
+}
+
+pub fn check_seconds(type_name: str, seconds: i64, min: Option<i64>, max: Option<i64>) -> Result<Int, ParseError> {
+    if seconds < INT_MIN || seconds > INT_MAX {
+        return .Err(ParseError.new(type_name, "秒数が安全な整数ではありません"))
+    }
+    if min is .Some(lower) && seconds < lower {
+        return .Err(ParseError.new(type_name, "下限 $lower 秒未満です"))
+    }
+    if max is .Some(upper) && seconds > upper {
+        return .Err(ParseError.new(type_name, "上限 $upper 秒を超えています"))
+    }
+    .Ok(Int.new(seconds))
+}
+
+@derive(Copy, std.Eq, std.Show)
+pub enum RuleSeverity {
+    Violation,
+    Warning,
+}
+
+/// 規則の識別子ごとの、制約と重さ。`constraint` と `field` は DSL での名前である
+@derive(std.Eq, std.Show)
+pub struct RuleDefinition {
+    pub constraint: str
+    pub title: str
+    pub field: str
+    pub severity: RuleSeverity
+}
+
+/// 文字列を区切り、要素ごとに `wrap` を適用する。空の文字列は、要素の無い列にする
+pub fn split<T: std.Storable>(move text: str, separator: str, wrap: str -> T) -> Vec<T> {
+    let out: Vec<T> = []
+    if !text.is_empty() {
+        for part in text.split(separator) {
+            out.push(wrap(part))
+        }
+    }
+    out
+}
+
+pub fn join<T: std.Storable>(items: [T], separator: str, text: T -> str) -> str {
+    let parts: Vec<str> = []
+    for item in items {
+        parts.push(text(item))
+    }
+    std.text.join(parts, separator)
+}
+
+pub fn filter_list<T: std.Clone + std.Storable>(items: [T], keep: T -> bool) -> Vec<T> {
+    let out: Vec<T> = []
+    for item in items {
+        if keep(item) {
+            out.push(item.clone())
+        }
+    }
+    out
+}
+
+pub fn set_of<T: std.Eq + std.Hash + std.Storable>(move items: Vec<T>) -> Set<T> {
+    let out: Set<T> = Set.new()
+    for x in move items {
+        let _ = out.insert(move x)
+    }
+    out
+}
+
+pub fn list_of<T: std.Storable>(move items: Vec<T>) -> Vec<T> { items }
+
+pub fn set_any<T: std.Eq + std.Hash>(s: Set<T>, f: T -> bool) -> bool { s.items_view().any({ x => f(x) }) }
+
+pub fn set_all<T: std.Eq + std.Hash>(s: Set<T>, f: T -> bool) -> bool { s.items_view().all({ x => f(x) }) }
+
+pub fn set_fold<T: std.Eq + std.Hash + std.Storable, A: std.Storable>(s: Set<T>, move init: A, f: (move A, T) -> A) -> A {
+    fold(s.items_view(), move init, f)
+}
+
+pub fn set_size<T: std.Eq + std.Hash>(s: Set<T>) -> Int { Int.new(s.len().to_i64()) }
+
+pub fn set_union<T: std.Eq + std.Hash + std.Clone + std.Storable>(a: Set<T>, b: Set<T>) -> Set<T> {
+    std.Set.union(a.clone(), b.clone())
+}
+
+pub fn set_exclude<T: std.Eq + std.Hash + std.Clone + std.Storable>(a: Set<T>, b: Set<T>) -> Set<T> {
+    let out = a.clone()
+    out.retain({ x => !b.contains(x) })
+    out
+}
+
+pub fn set_filter<T: std.Eq + std.Hash + std.Clone + std.Storable>(s: Set<T>, keep: T -> bool) -> Set<T> {
+    let out = s.clone()
+    out.retain({ x => keep(x) })
+    out
+}
+
+pub fn set_map<T: std.Eq + std.Hash + std.Storable, U: std.Eq + std.Hash + std.Storable>(s: Set<T>, f: T -> U) -> Set<U> {
+    let out: Set<U> = Set.new()
+    for x in s.items_view() {
+        let _ = out.insert(f(x))
+    }
+    out
+}
+
+pub fn map_of<K: std.Eq + std.Hash + std.Storable, V: std.Storable>(move entries: Vec<(K, V)>) -> Map<K, V> {
+    let out: Map<K, V> = Map.new()
+    for entry in move entries {
+        let (k, v) = entry
+        assert !out.contains(k)
+        out.insert(move k, move v)
+    }
+    out
+}
+
+pub fn map_keys<K: std.Eq + std.Hash + std.Clone + std.Storable, V: std.Clone + std.Storable>(m: Map<K, V>) -> Set<K> {
+    let out: Set<K> = Set.new()
+    for entry in move m.clone().into_entries() {
+        let (k, _) = entry
+        let _ = out.insert(move k)
+    }
+    out
+}
+
+pub fn map_by<K: std.Eq + std.Hash + std.Clone + std.Storable, V: std.Storable>(s: Set<K>, f: K -> V) -> Map<K, V> {
+    let out: Map<K, V> = Map.new()
+    for k in move s.clone().items() {
+        let v = f(k)
+        out.insert(move k, move v)
+    }
+    out
+}
+
+pub fn map_put<K: std.Eq + std.Hash + std.Clone + std.Storable, V: std.Clone + std.Storable>(
+    m: Map<K, V>,
+    move k: K,
+    move v: V,
+) -> Map<K, V> {
+    let out = m.clone()
+    out.insert(move k, move v)
+    out
+}
+
+/// キーが無ければ trap し、プロセスが終了する
+pub fn map_at<K: std.Eq + std.Hash + std.Clone, V: std.Clone>(m: Map<K, V>, k: K) -> V {
+    match m.get_cloned(k) {
+        .Some(v) => v,
+        .None => {
+            assert false
+            map_at(m, k)
+        }
+    }
+}
+
+pub fn fold<T: std.Storable, A: std.Storable>(items: [T], move init: A, f: (move A, T) -> A) -> A {
+    let acc = init
+    for x in items {
+        acc = f(move acc, x)
+    }
+    acc
+}

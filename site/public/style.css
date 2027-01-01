@@ -242,39 +242,6 @@ footer {
   margin: 0;
 }
 
-.stats {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 1rem;
-  margin: 2.5rem 0 0;
-}
-
-.stats div {
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  padding-top: 0.5rem;
-  border-top: 1px solid var(--line);
-}
-
-.stats dt {
-  color: var(--muted);
-  font-size: 0.85rem;
-  line-height: 1.6;
-}
-
-.stats dd {
-  margin: 0;
-  color: var(--accent);
-  font-size: 1.6rem;
-}
-
-@media (min-width: 40rem) {
-  .stats {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
-}
-
 .transitions {
   padding: 0;
   list-style: none;
@@ -1947,5 +1914,419 @@ button[aria-disabled="true"] {
     grid-column: 1 / -1;
     margin: 0 auto;
     width: 100%;
+  }
+}
+
+.standards > .tabpanel {
+  margin-top: 1rem;
+}
+
+.standard h5 {
+  margin: 0;
+  color: var(--accent);
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.standard dl {
+  margin: 0 0 1rem;
+}
+
+.standard dt {
+  margin-top: 0.9rem;
+  font-weight: 600;
+}
+
+.standard dd {
+  margin: 0;
+}
+
+.standard .cannot {
+  padding: 1rem 1.25rem;
+  border-radius: 6px;
+  background: var(--surface);
+}
+
+.standard .cannot h5 {
+  color: var(--bad);
+}
+
+.standard .cannot ul {
+  margin: 0.5rem 0 0;
+  padding-left: 1.2rem;
+}
+
+.values dt {
+  margin-top: 0.75rem;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.values dd {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  margin: 0;
+}
+
+@media (min-width: 48rem) {
+  .standard {
+    display: grid;
+    grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr);
+    gap: 2rem;
+    align-items: start;
+  }
+
+  .values {
+    display: grid;
+    grid-template-columns: 14rem minmax(0, 1fr);
+  }
+
+  .values dt,
+  .values dd {
+    margin: 0;
+    padding: 0.45rem 0;
+    border-bottom: 1px solid var(--line);
+  }
+}
+
+.standards > .tablist {
+  gap: 0.5rem;
+  border-bottom: 0;
+}
+
+.standards > .tablist button {
+  min-height: 2.5rem;
+  margin: 0;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+.standards > .tablist button[aria-selected="true"] {
+  border-color: var(--accent);
+  background: var(--soft);
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+
+.concept-lead {
+  padding-left: 1rem;
+  border-left: 3px solid var(--accent);
+  font-size: 1.1rem;
+  font-weight: 600;
+}
+
+.concept {
+  margin: 1.5rem 0;
+  container-type: inline-size;
+}
+
+@media (min-width: 1080px) {
+  .concept {
+    margin-right: calc(-1 * clamp(0px, (100vw - 68rem) / 2 + 1rem, 28px));
+  }
+}
+
+.concept-toolbar {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 0.5rem;
+}
+
+.concept-art {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin: 0 auto;
+}
+
+.concept-wide {
+  display: none;
+}
+
+.concept-narrow {
+  max-width: 23rem;
+}
+
+.concept-art text {
+  fill: var(--text);
+}
+
+.concept-art :is(.c-sheet, .c-edge, .c-link, .c-node, .c-body, .c-cross, .c-check > *) {
+  stroke-width: 1.5;
+}
+
+.concept-art .c-zone {
+  fill: var(--surface);
+}
+
+.concept-art .c-band {
+  fill: var(--accent);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.concept-art .c-caption {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.concept-art .c-sheet {
+  fill: var(--bg);
+  stroke: var(--muted);
+}
+
+.concept-art .c-doc {
+  fill: var(--muted);
+  font-size: 14px;
+}
+
+.concept-art .c-bar {
+  fill: var(--line);
+}
+
+.concept-art .c-mark {
+  fill: var(--soft);
+}
+
+.concept-art :is(.c-key, .c-end, .c-head, .c-icon) {
+  fill: var(--accent);
+}
+
+.concept-art .c-link {
+  fill: none;
+  stroke: var(--accent);
+  stroke-dasharray: 1 1;
+}
+
+.concept-art .c-edge {
+  stroke: var(--accent);
+}
+
+.concept-art .c-node {
+  fill: var(--accent);
+  stroke: var(--accent);
+}
+
+.concept-art .c-check circle {
+  fill: var(--bg);
+  stroke: var(--accent);
+}
+
+.concept-art .c-check path {
+  fill: none;
+  stroke: var(--accent);
+  stroke-dasharray: 1 1;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.concept-art .c-block {
+  fill: var(--accent);
+}
+
+.concept-art .c-pulse {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 10;
+  stroke-linejoin: round;
+  opacity: 0;
+}
+
+.concept-art .c-block-title {
+  fill: var(--bg);
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.concept-narrow .c-block-title {
+  font-size: 14px;
+}
+
+.concept-art .c-block-sub {
+  fill: var(--bg);
+  font-size: 14px;
+}
+
+.concept-narrow .c-block-sub {
+  font-size: 13px;
+}
+
+.concept.is-ready .c-part {
+  cursor: pointer;
+  user-select: none;
+}
+
+.concept-art .c-body {
+  fill: var(--soft);
+  stroke: var(--accent);
+}
+
+@media (hover: hover) {
+  .concept.is-ready .c-part:not(.is-broken):hover .c-body {
+    fill: color-mix(in srgb, var(--accent) 20%, var(--bg));
+  }
+}
+
+.concept-art .c-label {
+  fill: var(--muted);
+  font-size: 14px;
+}
+
+.concept-art .c-value {
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.concept-narrow .c-value {
+  font-size: 16px;
+}
+
+.concept-art .c-cross {
+  fill: none;
+  stroke: var(--bad);
+  stroke-linecap: round;
+  visibility: hidden;
+}
+
+.concept-art .c-cross.is-shown {
+  visibility: visible;
+}
+
+.concept-art .c-part.is-broken .c-body {
+  fill: var(--bg);
+  stroke: var(--bad);
+  stroke-dasharray: 6 4;
+}
+
+.concept-art .c-part.is-broken .c-icon {
+  fill: var(--bad);
+}
+
+.concept-art .c-part.is-broken text {
+  fill: var(--bad);
+}
+
+.concept-art .c-dot {
+  fill: var(--accent);
+  stroke: var(--bg);
+  stroke-width: 1.5;
+}
+
+.concept.is-playing :is(.c-req, .c-rule):not(.is-lit) .c-mark {
+  fill: none;
+}
+
+.concept.is-playing :is(.c-req, .c-rule):not(.is-lit) .c-key {
+  fill: var(--line);
+}
+
+.concept.is-playing .c-wire:not(.is-started) .c-from,
+.concept.is-playing .c-wire:not(.is-lit) .c-to,
+.concept.is-playing :is(.c-step, .c-feed):not(.is-lit) .c-head,
+.concept.is-playing .c-check:not(.is-lit) {
+  visibility: hidden;
+}
+
+.concept.is-playing .c-node:not(.is-lit) {
+  fill: var(--bg);
+  stroke: var(--muted);
+}
+
+.concept.is-playing .c-edge:not(.is-lit) {
+  stroke: var(--line);
+}
+
+.concept-slots {
+  display: grid;
+  gap: 1.25rem;
+  margin-top: 1rem;
+}
+
+.concept-slot p {
+  margin: 0;
+}
+
+.concept-name {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-weight: 600;
+}
+
+.concept-icon {
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+  fill: var(--accent);
+}
+
+.concept-rule {
+  color: var(--muted);
+  font-size: 0.85rem;
+  line-height: 1.6;
+}
+
+.concept-slot.is-broken .concept-rule {
+  color: var(--bad);
+  font-weight: 600;
+}
+
+.concept-slot.is-broken .concept-icon {
+  fill: var(--bad);
+}
+
+.concept-options {
+  display: grid;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+
+.concept-options .control {
+  padding-inline: 0.25rem;
+  font-size: 0.85rem;
+}
+
+.concept-options .control[data-valid="false"][aria-pressed="true"] {
+  border-color: var(--bad);
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--bad);
+  color: var(--bad);
+}
+
+.concept-result {
+  min-height: 1.85em;
+  margin: 0.75rem 0 0;
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.concept.is-broken .concept-result {
+  color: var(--bad);
+}
+
+.concept figcaption {
+  margin-top: 0.75rem;
+}
+
+@container (min-width: 42rem) {
+  .concept-wide {
+    display: block;
+  }
+
+  .concept-narrow {
+    display: none;
+  }
+
+  .concept-slots {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-rows: auto auto auto;
+    column-gap: 0.75rem;
+    row-gap: 0;
+  }
+
+  .concept-slot {
+    display: grid;
+    grid-row: 1 / -1;
+    grid-template-rows: subgrid;
   }
 }

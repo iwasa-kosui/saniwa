@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 
-export type LengthLanguage = "typescript" | "java" | "go" | "rust";
+export type LengthLanguage = "typescript" | "java" | "go" | "rust" | "blood";
 export type LengthVector = { readonly name: string; readonly text: string; readonly length: number; readonly languages: readonly LengthLanguage[] };
 export type LengthBoundary = { readonly limit: "minLength" | "maxLength"; readonly value: number; readonly accepted: boolean };
 

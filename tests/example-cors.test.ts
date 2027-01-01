@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { BrowserOrigins } from "../examples/typescript-op/browser-origins.ts";
 import { ClientName, createProviderConfig } from "../examples/typescript-op/config.ts";
 import type { RegisteredClient } from "../examples/typescript-op/config.ts";
+import type { RequestSource } from "../examples/typescript-op/domain/request-source.ts";
 import { ProviderState } from "../examples/typescript-op/execution/state.ts";
 import { createSweep } from "../examples/typescript-op/execution/sweep.ts";
 import { createHandler } from "../examples/typescript-op/handler.ts";
@@ -19,9 +20,10 @@ import {
 } from "../generated/typescript/session.ts";
 import { standardExterns } from "../generated/typescript/standard.ts";
 import {
-  authorizeWithLogin, callback, codeOf, createAuthorization, createBrowser, exchange, formBody, issuer, jsonOf, pageOf, password, textIn,
+  authorizeWithLogin, callback, codeOf, createAuthorization, createBrowser, exchange, formBody, issuer, jsonOf, loopback, pageOf, password, textIn,
 } from "./support/example-op.ts";
 import type { Provider } from "./support/example-op.ts";
+import { observeThrottleStore } from "./support/throttle-store.ts";
 
 const randomText = (): string => randomBytes(32).toString("base64url");
 const secrets = { basic: randomText(), post: randomText() };
@@ -42,7 +44,7 @@ const registrationOf = (
 const clientOf = (id: string, registration: ClientRegistration): RegisteredClient => ({ id: ClientId.from(id), name: ClientName.from(id), registration });
 
 const signingKey = await generateSigningKey();
-const config = createProviderConfig(ServerUri.from(issuer), [
+const created = createProviderConfig(ServerUri.from(issuer), [
   clientOf("public", registrationOf([callback])),
   clientOf("spa", registrationOf(["https://spa.test:443/callback"], ClientAuthentication.NoAuthentication, ApplicationType.Web)),
   clientOf("basic", registrationOf(["https://basic.test/callback"], ClientAuthentication.SecretBasic(digestOf(secrets.basic)))),
@@ -53,6 +55,8 @@ const config = createProviderConfig(ServerUri.from(issuer), [
     ApplicationType.Native,
   )),
 ]);
+if (created.kind === "Err") throw new Error(created.value);
+const config = created.value;
 
 const issuance = createIssuance(systemRandom);
 const registered = AccountDirectory.register(
@@ -90,18 +94,23 @@ const createProvider = () => {
       return memory.transact(run);
     },
   };
-  const handle = createHandler({ config, store, signingKey, random: systemRandom, reportError: (error) => errors.push(error) });
+  const throttle = observeThrottleStore();
+  const clock = () => int(now);
+  const handle = createHandler({
+    config, store, throttleStore: throttle.store, signingKey, clock, random: systemRandom, reportError: (error) => errors.push(error),
+  });
   return {
-    handler: async (request: Request) => {
-      const response = await handle(request);
+    handler: async (request: Request, source: RequestSource = loopback) => {
+      const response = await handle(request, source);
       responses.push(response);
       return response;
     },
+    throttle,
     errors,
     store,
     state: () => store.read((state) => state),
     advance: (seconds: number) => { now += seconds; },
-    sweep: (limit?: number) => createSweep(config, store, limit)(),
+    sweep: (limit?: number) => createSweep(config, store, throttle.store, clock, limit)(),
     breakStore: () => { broken = true; },
   };
 };
@@ -198,9 +207,11 @@ describe("許可するオリジン", () => {
   });
 
   it("URL として解析できないリダイレクト URI があっても設定を作成し、ほかの URI のオリジンだけを許可する", () => {
-    const { browserOrigins } = createProviderConfig(ServerUri.from(issuer), [
+    const tolerant = createProviderConfig(ServerUri.from(issuer), [
       clientOf("public", registrationOf(["https://1.2.3.400/cb", "https://valid.test/callback"])),
     ]);
+    if (tolerant.kind === "Err") throw new Error(tolerant.value);
+    const { browserOrigins } = tolerant.value;
     expect(BrowserOrigins.match(browserOrigins, "https://valid.test")).toEqual(some("https://valid.test"));
     expect(BrowserOrigins.match(browserOrigins, "https://1.2.3.400")).toEqual(none());
   });
