@@ -108,6 +108,10 @@ const typeOf = (typer: Typer, e: Expr, env: TypeEnv): TyType | undefined => {
       return go(e.init);
     case "split":
       return Ty.list(Ty.named(e.into));
+    case "join":
+      return Ty.named(e.into);
+    case "listFilter":
+      return go(e.list);
     case "mapLit":
       return Ty.map(e.key, e.value);
     case "mapBy": {

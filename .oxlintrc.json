@@ -1,0 +1,13 @@
+{
+  "overrides": [
+    {
+      "files": ["examples/**", "src/**", "models/**", "site/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          { "patterns": [{ "group": ["**/conformance/**"], "message": "適合試験専用の設定です。conformance/ の外から使わないでください。" }] }
+        ]
+      }
+    }
+  ]
+}

@@ -3,6 +3,7 @@ import { Ty } from "../../src/ir/ir.ts";
 import type { BinaryOp, Expr, FnDef, MatchBranch, Module, QuantifierOp, TypeDecl } from "../../src/ir/ir.ts";
 import { Ident, TypeName, VariantName } from "../../src/ir/name.ts";
 import { testMeta } from "../fixtures/provenance.ts";
+import { listCases, listFns, listTypes } from "./lists.ts";
 import type { Case } from "./wire.ts";
 
 const must = <T>(r: { readonly ok: true; readonly value: T } | { readonly ok: false; readonly error: unknown }): T => {
@@ -51,6 +52,7 @@ const types: readonly TypeDecl[] = [
       { name: variantName("Empty") },
     ],
   },
+  ...listTypes,
 ];
 
 const fn = (name: string, params: Readonly<Record<string, Ty>>, returns: Ty, body: Expr): FnDef => ({
@@ -135,6 +137,7 @@ const fns: readonly FnDef[] = [
     left: match(ref("c"), named("Color"), { ...branch("Red", { kind: "setLit", elem: named("Color"), items: [] }), constraint: testMeta("red") }, branch("DarkBlue", { kind: "setLit", elem: named("Color"), items: [ref("c")] })),
     right: { kind: "setLit", elem: named("Color"), items: [] },
   }),
+  ...listFns,
 ];
 
 // session のモデルが使わない式と、名前の衝突を集めたモデル
@@ -195,4 +198,5 @@ export const syntheticCases: readonly Case[] = [
   { fn: "samePassword", args: ["abc", "abd"] },
   { fn: "samePassword", args: ["abc", "abcd"] },
   { fn: "isTwo", args: ["a.b"] },
+  ...listCases,
 ];
