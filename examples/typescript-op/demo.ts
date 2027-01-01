@@ -10,7 +10,6 @@ import { createClientApp } from "./client-app/handler.ts";
 import type { Send } from "./client-app/provider.ts";
 import { ClientName, createProviderConfig, haveDistinctIds } from "./config.ts";
 import type { LoginThrottleSettings, RegisteredClient } from "./config.ts";
-import { LoginThrottle } from "./domain/login-throttle.ts";
 import type { InvalidThrottle } from "./domain/login-throttle.ts";
 import { ProviderState } from "./execution/state.ts";
 import { createSweep } from "./execution/sweep.ts";
@@ -26,6 +25,8 @@ import type { Random } from "./host/random.ts";
 import type { Handler } from "./http/dispatch.ts";
 import { createMemoryStore } from "./store/memory.ts";
 import type { OpenStore } from "./store/memory.ts";
+import { createMemoryThrottleStore } from "./store/throttle.ts";
+import type { OpenThrottleStore } from "./store/throttle.ts";
 
 export type User = { readonly id: AccountId; readonly username: Username; readonly password: Password };
 
@@ -35,7 +36,7 @@ export type OpenIdProviderDependencies = {
   readonly clients: readonly RegisteredClient[];
   readonly signingKey: SigningKey;
   readonly openStore: OpenStore;
-  readonly openThrottleStore: OpenStore;
+  readonly openThrottleStore: OpenThrottleStore;
   readonly clock: Clock;
   readonly random: Random;
   readonly reportError: (error: unknown) => void;
@@ -63,7 +64,7 @@ export const composeOpenIdProvider = async (
 
   const initial = ProviderState.initial(settings, directory, int(clock()));
   const store = openStore(initial, (state) => ProviderState.at(state, clock()));
-  const throttleStore = openThrottleStore(LoginThrottle.empty(), (state) => state);
+  const throttleStore = openThrottleStore();
   const handler = createHandler({ config: config.value, store, throttleStore, signingKey, clock, random, reportError });
   return ok({ handler, sweep: createSweep(config.value, store, throttleStore, clock) });
 };
@@ -119,7 +120,7 @@ export const createDemo = async ({ issuer, clientOrigin, clock, random, reportEr
   const client = createDemoClient({ issuer, clientOrigin, secret, openStore: createMemoryStore, clock, random, reportError });
   const provider = await createOpenIdProvider({
     issuer, users: [user], clients: [client.registration], signingKey: await generateSigningKey(),
-    openStore: createMemoryStore, openThrottleStore: createMemoryStore, clock, random, reportError,
+    openStore: createMemoryStore, openThrottleStore: createMemoryThrottleStore, clock, random, reportError,
   });
   if (provider.kind === "Err") throw new Error("デモの利用者を登録できません");
   const { handler, sweep } = provider.value;

@@ -1,7 +1,6 @@
 import { createHash, createPublicKey, randomBytes, verify } from "node:crypto";
 import { ClientName, createProviderConfig } from "../../examples/typescript-op/config.ts";
 import type { LoginThrottleSettings, RegisteredClient } from "../../examples/typescript-op/config.ts";
-import { LoginThrottle } from "../../examples/typescript-op/domain/login-throttle.ts";
 import { RequestSource } from "../../examples/typescript-op/domain/request-source.ts";
 import { createBrowserOperations } from "../../examples/typescript-op/execution/browser.ts";
 import { ProviderState } from "../../examples/typescript-op/execution/state.ts";
@@ -17,6 +16,7 @@ import {
   BrowserSecret, ClientAuthentication, ClientId, ClientRegistration, ClientSecret, OpSettings, PkceRequirement, RedirectUri, RequestId, RequestSecret, ServerUri,
 } from "../../generated/typescript/session.ts";
 import { standardExterns } from "../../generated/typescript/standard.ts";
+import { observeThrottleStore } from "./throttle-store.ts";
 
 export const issuer = "https://op.test";
 export const callback = "https://client.test/callback?from=op";
@@ -66,19 +66,19 @@ export const createProvider = (usernames: readonly string[] = [], pkce: PkceRequ
     (state) => ProviderState.at(state, int(now)),
   );
   const providerConfig = loginThrottle === undefined ? config : configWith(loginThrottle);
-  const throttleStore = createMemoryStore(LoginThrottle.empty(), (state) => state);
+  const throttle = observeThrottleStore();
   const clock = () => int(now);
   const handle = createHandler({
-    config: providerConfig, store, throttleStore, signingKey, clock, random: systemRandom, reportError: (error) => errors.push(error),
+    config: providerConfig, store, throttleStore: throttle.store, signingKey, clock, random: systemRandom, reportError: (error) => errors.push(error),
   });
   return {
     handler: (request: Request, source: RequestSource = loopback) => handle(request, source),
-    throttle: () => throttleStore.read((state) => state),
+    throttle,
     errors,
     store,
     state: () => store.read((state) => state),
     advance: (seconds: number) => { now += seconds; },
-    sweep: (limit?: number) => createSweep(providerConfig, store, throttleStore, clock, limit)(),
+    sweep: (limit?: number) => createSweep(providerConfig, store, throttle.store, clock, limit)(),
   };
 };
 

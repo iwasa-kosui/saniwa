@@ -4,6 +4,7 @@ import type { ProviderConfig } from "../config.ts";
 import { LoginThrottle } from "../domain/login-throttle.ts";
 import type { Clock } from "../host/clock.ts";
 import type { Store } from "../store/memory.ts";
+import type { ThrottleStore } from "../store/throttle.ts";
 import { ProviderState } from "./state.ts";
 
 export const examinedAtOnce = 1000;
@@ -22,7 +23,7 @@ const oldestDiscardable = <K, V>(records: ValueMap<K, V>, limit: number, isDisca
 export const createSweep = (
   { rules, requestLifetime, loginThrottle }: ProviderConfig,
   store: Store<ProviderState>,
-  throttleStore: Store<LoginThrottle>,
+  throttleStore: ThrottleStore,
   clock: Clock,
   limit: number = examinedAtOnce,
 ) => (): void => {
@@ -38,5 +39,5 @@ export const createSweep = (
     return { state: ProviderState.discard(state, discarded), value: undefined };
   });
   const sweptAt = clock();
-  throttleStore.transact((state) => ({ state: LoginThrottle.discardLapsed(state, loginThrottle, sweptAt), value: undefined }));
+  throttleStore.discard(limit, (entry) => LoginThrottle.discardLapsed(entry, loginThrottle, sweptAt));
 };

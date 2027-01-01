@@ -2,7 +2,6 @@ import { none, some } from "../../generated/typescript/runtime.ts";
 import type { Option } from "../../generated/typescript/runtime.ts";
 import { RequestId } from "../../generated/typescript/session.ts";
 import type { ProviderConfig } from "./config.ts";
-import type { LoginThrottle } from "./domain/login-throttle.ts";
 import { createAccountOperations } from "./execution/account.ts";
 import { createBrowserOperations } from "./execution/browser.ts";
 import { createClientOperations } from "./execution/client.ts";
@@ -26,11 +25,12 @@ import { createToken } from "./http/token.ts";
 import { createUserInfo } from "./http/userinfo.ts";
 import { mapOption } from "./option.ts";
 import type { Store } from "./store/memory.ts";
+import type { ThrottleStore } from "./store/throttle.ts";
 
 export type HandlerDependencies = {
   readonly config: ProviderConfig;
   readonly store: Store<ProviderState>;
-  readonly throttleStore: Store<LoginThrottle>;
+  readonly throttleStore: ThrottleStore;
   readonly signingKey: SigningKey;
   readonly clock: Clock;
   readonly random: Random;
@@ -55,7 +55,7 @@ export const createHandler = ({ config, store, throttleStore, signingKey, clock,
   const pages = createPages(views);
   const browserOperations = createBrowserOperations(rules, store, issue);
   const clientOperations = createClientOperations(rules, store, issue);
-  const throttle = createThrottleOperations(config.loginThrottle, throttleStore, clock);
+  const throttle = createThrottleOperations(config.loginThrottle, throttleStore, clock, issue.attemptId);
 
   const authorize = createAuthorize({
     rules,

@@ -4,20 +4,24 @@ import { defaultLoginThrottle, createProviderConfig } from "../examples/typescri
 import type { LoginThrottleSettings, RegisteredClient } from "../examples/typescript-op/config.ts";
 import { createOpenIdProvider } from "../examples/typescript-op/demo.ts";
 import type { User } from "../examples/typescript-op/demo.ts";
-import { LoginThrottle, ThrottleKey, ThrottlePolicy } from "../examples/typescript-op/domain/login-throttle.ts";
-import type { LoginReservation } from "../examples/typescript-op/domain/login-throttle.ts";
+import { AttemptId, LoginReservation, LoginThrottle, ThrottleEntry, ThrottleKey, ThrottlePolicy } from "../examples/typescript-op/domain/login-throttle.ts";
+import type { AttemptHistory, ThrottleEntries, ThrottleRefusal } from "../examples/typescript-op/domain/login-throttle.ts";
 import { RequestSource } from "../examples/typescript-op/domain/request-source.ts";
+import { examinedAtOnce } from "../examples/typescript-op/execution/sweep.ts";
+import { createThrottleOperations } from "../examples/typescript-op/execution/throttle.ts";
 import { Password, Username } from "../examples/typescript-op/host/accounts.ts";
 import { generateSigningKey } from "../examples/typescript-op/host/keys.ts";
 import { systemRandom } from "../examples/typescript-op/host/random.ts";
 import { createMemoryStore } from "../examples/typescript-op/store/memory.ts";
-import type { OpenStore, Store } from "../examples/typescript-op/store/memory.ts";
-import { int, none, ValueSet } from "../generated/typescript/runtime.ts";
-import type { Int } from "../generated/typescript/runtime.ts";
+import { createMemoryThrottleStore } from "../examples/typescript-op/store/throttle.ts";
+import type { ThrottleStore } from "../examples/typescript-op/store/throttle.ts";
+import { equals, err, int, none, ok, ValueMap, ValueSet } from "../generated/typescript/runtime.ts";
+import type { Int, Result } from "../generated/typescript/runtime.ts";
 import { AccountId, ClientAuthentication, ClientId, ClientRegistration, RedirectUri, ServerUri } from "../generated/typescript/session.ts";
 import { callback, clientName, createAuthorization, createBrowser, createProvider, issuer, locationOf, loopback, pageOf, password } from "./support/example-op.ts";
 import type { Browser, Page, Provider } from "./support/example-op.ts";
 import { seedOf } from "./support/seed.ts";
+import { observeThrottleStore } from "./support/throttle-store.ts";
 
 vi.mock("node:crypto", async (importOriginal) => {
   const original = await importOriginal<typeof import("node:crypto")>();
@@ -53,14 +57,44 @@ const answerOf = ({ status, title, notice, headers }: Page) => [status, title, n
 const refusedFor = (seconds: number) => [429, "ログイン", tooManyLogins, String(seconds)];
 const rejected = [200, "ログイン", failed, null];
 
-const recordsIn = ({ histories }: LoginThrottle, key: ThrottleKey) => (histories.has(key) ? histories.get(key) : []);
-const kindsIn = (current: LoginThrottle, key: ThrottleKey) => recordsIn(current, key).map(({ kind }) => kind);
+type Saved = ValueMap<ThrottleKey, AttemptHistory>;
+const nothingSaved: Saved = ValueMap.of();
+const recordsIn = (saved: Saved, key: ThrottleKey): AttemptHistory => (saved.has(key) ? saved.get(key) : []);
+const kindsIn = (saved: Saved, key: ThrottleKey) => recordsIn(saved, key).map(({ kind }) => kind);
+const entriesIn = (saved: Saved, keys: readonly ThrottleKey[]): ThrottleEntries => keys.map((key) => ThrottleEntry.of(key, recordsIn(saved, key)));
+const written = (saved: Saved, entries: ThrottleEntries): Saved =>
+  ValueMap.from([
+    ...[...saved].filter(([key]) => !entries.some((entry) => equals(entry.key, key))),
+    ...entries.filter(({ history }) => history.length > 0).map(({ key, history }) => [key, history] as const),
+  ]);
+
+let issued = 0;
+const nextId = () => AttemptId.from(`attempt-${(issued += 1)}`);
+
+type Reserved = Result<
+  { readonly saved: Saved; readonly reservation: LoginReservation }, { readonly saved: Saved; readonly refusal: ThrottleRefusal }
+>;
+const reserveLogin = (saved: Saved, rules: ThrottlePolicy, username: Username, from: RequestSource, now: Int): Reserved => {
+  const reservation = LoginReservation.of(nextId(), username, from);
+  const decided = LoginThrottle.reserveLogin(entriesIn(saved, LoginReservation.keys(reservation)), rules, reservation.id, now);
+  return decided.kind === "Ok"
+    ? ok({ saved: written(saved, decided.value), reservation })
+    : err({ saved: written(saved, decided.value.entries), refusal: decided.value.refusal });
+};
+const settledBy = (transition: typeof LoginThrottle.fail) =>
+  (saved: Saved, rules: ThrottlePolicy, reservation: LoginReservation, now: Int): Saved =>
+    written(saved, transition(entriesIn(saved, LoginReservation.keys(reservation)), rules, reservation.id, now));
+const failLogin = settledBy(LoginThrottle.fail);
+const succeedLogin = settledBy(LoginThrottle.succeed);
+const discardedAt = (saved: Saved, rules: ThrottlePolicy, now: Int): Saved =>
+  written(saved, [...saved].map(([key, history]) => LoginThrottle.discardLapsed(ThrottleEntry.of(key, history), rules, now)));
+
 const keysFor = (username = "alice", address = "192.0.2.1") => {
   const here = source(address);
   const name = Username.from(username);
   return [ThrottleKey.usernameAndSource(name, here), ThrottleKey.source(here), ThrottleKey.username(name)] as const;
 };
-const kindsOf = (provider: Provider) => keysFor().map((key) => kindsIn(provider.throttle(), key));
+const kindsOf = (provider: Provider) => keysFor().map((key) => provider.throttle.history(key).map(({ kind }) => kind));
 const failures = (count: number) => Array.from({ length: count }, () => "Failed");
 const verifications = (count: number) => Array.from({ length: count }, () => "Verifying");
 const busy = [429, "ログイン", inProgress, "1"];
@@ -75,6 +109,10 @@ describe("送信元の単位", () => {
     ["2001:db8::1", "2001:db8:0:0::/64"],
     ["fe80::1%en0", "fe80:0:0:0::/64"],
     ["::1", "0:0:0:0::/64"],
+    ["64:ff9b::192.0.2.1", "192.0.2.1"],
+    ["64:FF9B::c000:201", "192.0.2.1"],
+    ["64:ff9b::1:c000:201", "64:ff9b:0:0::/64"],
+    ["64:ff9b:1::c000:201", "64:ff9b:1:0::/64"],
   ])("%s は %s として数える", (address, expected) => {
     expect(RequestSource.parse(address)).toEqual({ kind: "Ok", value: expected });
   });
@@ -97,23 +135,22 @@ describe("試行の記録", () => {
   const [pair, bySource, byUsername] = keys;
   const start = int(1000);
 
-  const attempt = (current: LoginThrottle, now: Int = start, rules: ThrottlePolicy = policy) =>
-    LoginThrottle.reserveLogin(current, rules, alice, here, now);
-  const refusalAt = (current: LoginThrottle, now: Int = start, rules: ThrottlePolicy = policy) => {
+  const attempt = (current: Saved, now: Int = start, rules: ThrottlePolicy = policy) => reserveLogin(current, rules, alice, here, now);
+  const refusalAt = (current: Saved, now: Int = start, rules: ThrottlePolicy = policy) => {
     const attempted = attempt(current, now, rules);
     return attempted.kind === "Err" ? attempted.value.refusal : "Ok";
   };
-  const reserve = (current: LoginThrottle, now: Int = start, rules: ThrottlePolicy = policy) => {
+  const reserve = (current: Saved, now: Int = start, rules: ThrottlePolicy = policy) => {
     const attempted = attempt(current, now, rules);
     if (attempted.kind === "Err") throw new Error(attempted.value.refusal.kind);
     return attempted.value;
   };
   const reservedAt = (times: readonly number[], rules: ThrottlePolicy = policy) => {
-    let throttle = LoginThrottle.empty();
+    let throttle = nothingSaved;
     const reservations: LoginReservation[] = [];
     for (const time of times) {
       const attempted = reserve(throttle, int(time), rules);
-      throttle = attempted.throttle;
+      throttle = attempted.saved;
       reservations.push(attempted.reservation);
     }
     return { throttle, reservations };
@@ -121,14 +158,14 @@ describe("試行の記録", () => {
   const reserved = (count: number) => reservedAt(Array.from({ length: count }, () => 1000));
   const failedAt = (times: readonly number[], rules: ThrottlePolicy = policy) => {
     const { throttle, reservations } = reservedAt(times, rules);
-    return reservations.reduce((current, each) => LoginThrottle.fail(current, rules, each, int(Math.max(...times))), throttle);
+    return reservations.reduce((current, each) => failLogin(current, rules, each, int(Math.max(...times))), throttle);
   };
   const pick = (reservations: readonly LoginReservation[], index = 0): LoginReservation => {
     const found = reservations[index];
     if (found === undefined) throw new Error("予約がありません");
     return found;
   };
-  const sweptAt = (current: LoginThrottle, now: number) => LoginThrottle.discardLapsed(current, policy, int(now));
+  const sweptAt = (current: Saved, now: number) => discardedAt(current, policy, int(now));
 
   it("既定値は、組が15分で5回、送信元が15分で30回、ユーザー名が1時間で100回、新規登録が1時間で10回である", () => {
     const configured = createProviderConfig(ServerUri.from(issuer), []);
@@ -144,30 +181,31 @@ describe("試行の記録", () => {
     const { throttle } = reserved(5);
     expect(keys.map((key) => kindsIn(throttle, key))).toEqual([verifications(5), verifications(5), verifications(5)]);
     const refused = attempt(throttle);
-    expect(refused.kind === "Err" ? refused.value : "Ok").toEqual({ throttle, refusal: { kind: "Busy", retryAfter: 1 } });
+    expect(refused.kind === "Err" ? refused.value.refusal : "Ok").toEqual({ kind: "Busy", retryAfter: 1 });
+    expect(keys.map((key) => recordsIn(refused.value.saved, key))).toEqual(keys.map((key) => recordsIn(throttle, key)));
   });
 
   it("失敗は試行の時刻で記録し、古い試行が期間の外に出るたびに1回ずつ受け付ける", () => {
     const { throttle, reservations } = reservedAt([1000, 1100, 1200, 1300, 1400]);
-    const failed = reservations.reduce((current, each) => LoginThrottle.fail(current, policy, each, int(1500)), throttle);
+    const failed = reservations.reduce((current, each) => failLogin(current, policy, each, int(1500)), throttle);
     expect(recordsIn(failed, pair).map(({ kind, at }) => [kind, at])).toEqual([1000, 1100, 1200, 1300, 1400].map((at) => ["Failed", at]));
     expect(refusalAt(failed, int(1500))).toEqual({ kind: "LimitReached", retryAfter: 400 });
     const next = reserve(failed, int(1900));
-    const again = LoginThrottle.fail(next.throttle, policy, next.reservation, int(1900));
+    const again = failLogin(next.saved, policy, next.reservation, int(1900));
     expect(refusalAt(again, int(1900))).toEqual({ kind: "LimitReached", retryAfter: 100 });
     expect(refusalAt(again, int(2000))).toBe("Ok");
   });
 
   it("時間の区切りの前後に試行を集中させても、どの15分間にも5回を超えて受け付けない", () => {
     const times = [1000, 1899, 1899, 1899, 1899, 1899, 1900, 1900, 1900, 1900, 1900];
-    let throttle = LoginThrottle.empty();
+    let throttle = nothingSaved;
     const accepted: number[] = [];
     for (const time of times) {
       const attempted = attempt(throttle, int(time));
-      throttle = attempted.value.throttle;
+      throttle = attempted.value.saved;
       if (attempted.kind === "Ok") {
         accepted.push(time);
-        throttle = LoginThrottle.fail(throttle, policy, attempted.value.reservation, int(time));
+        throttle = failLogin(throttle, policy, attempted.value.reservation, int(time));
       }
     }
     expect(accepted).toEqual([1000, 1899, 1899, 1899, 1899, 1900]);
@@ -176,38 +214,32 @@ describe("試行の記録", () => {
 
   it("成功すると、組の失敗の記録を消して照合中の記録を残し、送信元とユーザー名は自分の記録だけを消す", () => {
     const { throttle, reservations } = reserved(4);
-    const failed = LoginThrottle.fail(throttle, policy, pick(reservations), start);
-    const succeeded = LoginThrottle.succeed(failed, policy, pick(reservations, 1), start);
+    const failed = failLogin(throttle, policy, pick(reservations), start);
+    const succeeded = succeedLogin(failed, policy, pick(reservations, 1), start);
     expect(recordsIn(succeeded, pair).map(({ id }) => id)).toEqual([pick(reservations, 2).id, pick(reservations, 3).id]);
     expect([kindsIn(succeeded, bySource), kindsIn(succeeded, byUsername)]).toEqual(
       Array.from({ length: 2 }, () => ["Failed", "Verifying", "Verifying"]),
     );
   });
 
-  it("記録がすべて無くなったキーは削除する", () => {
-    const { throttle, reservation } = reserve(LoginThrottle.empty());
-    expect([...LoginThrottle.succeed(throttle, policy, reservation, start).histories]).toEqual([]);
+  it("ほかに記録が無いキーは、試行が成功すると記録が空になる", () => {
+    const reservation = LoginReservation.of(nextId(), alice, here);
+    const admitted = LoginThrottle.reserveLogin(entriesIn(nothingSaved, keys), policy, reservation.id, start);
+    if (admitted.kind === "Err") throw new Error(admitted.value.refusal.kind);
+    expect(LoginThrottle.succeed(admitted.value, policy, reservation.id, start).map(({ history }) => history)).toEqual([[], [], []]);
   });
 
   it("自分の記録がもう無いキーは、照合の結果で変更しない", () => {
-    const old = reserve(LoginThrottle.empty());
-    const next = reserve(old.throttle, int(1100));
-    const failed = LoginThrottle.fail(next.throttle, policy, next.reservation, int(1100));
-    for (const transition of [LoginThrottle.fail, LoginThrottle.succeed]) {
+    const old = reserve(nothingSaved);
+    const next = reserve(old.saved, int(1100));
+    const failed = failLogin(next.saved, policy, next.reservation, int(1100));
+    for (const transition of [failLogin, succeedLogin]) {
       const late = transition(failed, policy, old.reservation, int(1900));
       expect(recordsIn(late, pair).map(({ id, kind }) => [id, kind])).toEqual([[next.reservation.id, "Failed"]]);
       expect(recordsIn(late, bySource).map(({ id }) => id)).toEqual([next.reservation.id]);
     }
-    const emptied = LoginThrottle.succeed(old.throttle, policy, old.reservation, start);
-    expect([...LoginThrottle.fail(emptied, policy, old.reservation, start).histories]).toEqual([]);
-  });
-
-  it("記録を削除した後の試行は、前の試行と同じ識別子にならない", () => {
-    const old = reserve(LoginThrottle.empty());
-    const emptied = LoginThrottle.succeed(old.throttle, policy, old.reservation, start);
-    const next = reserve(emptied);
-    expect(next.reservation.id).not.toBe(old.reservation.id);
-    expect(kindsIn(LoginThrottle.fail(next.throttle, policy, old.reservation, start), pair)).toEqual(verifications(1));
+    const emptied = succeedLogin(old.saved, policy, old.reservation, start);
+    expect([...failLogin(emptied, policy, old.reservation, start)]).toEqual([]);
   });
 
   it("照合中の記録を足して上限になる場合でも、30秒を過ぎた照合中の記録は失敗とみなして案内する", () => {
@@ -226,8 +258,8 @@ describe("試行の記録", () => {
     });
     expect(refusalAt(failedAt([1000, 1000], rules), start, rules)).toEqual({ kind: "LimitReached", retryAfter: 3600 });
     const { throttle, reservations } = reservedAt([1000, 1000], rules);
-    const mixed = reservations.reduce((current, each) => LoginThrottle.fail(current, rules, each, start), throttle);
-    const otherSource = LoginThrottle.reserveLogin(mixed, rules, Username.from("bob"), here, start);
+    const mixed = reservations.reduce((current, each) => failLogin(current, rules, each, start), throttle);
+    const otherSource = reserveLogin(mixed, rules, Username.from("bob"), here, start);
     expect(otherSource.kind === "Err" ? otherSource.value.refusal : "Ok").toEqual({ kind: "LimitReached", retryAfter: 600 });
   });
 
@@ -243,8 +275,8 @@ describe("試行の記録", () => {
     const throttle = failedAt([1000, 1100]);
     expect(recordsIn(sweptAt(throttle, 1899), pair)).toHaveLength(2);
     expect(recordsIn(sweptAt(throttle, 1900), pair).map(({ at }) => at)).toEqual([1100]);
-    expect([...sweptAt(throttle, 2000).histories].map(([key]) => key)).toEqual([byUsername]);
-    expect([...sweptAt(throttle, 4700).histories]).toEqual([]);
+    expect([...sweptAt(throttle, 2000)].map(([key]) => key)).toEqual([byUsername]);
+    expect([...sweptAt(throttle, 4700)]).toEqual([]);
   });
 
   it("時計が戻ると、後の時刻の記録を現在の時刻に補正し、断った場合も保存する", () => {
@@ -252,8 +284,8 @@ describe("試行の記録", () => {
     const refused = attempt(blocked, int(500));
     if (refused.kind === "Ok") throw new Error("断られていません");
     expect(refused.value.refusal).toEqual({ kind: "LimitReached", retryAfter: 900 });
-    expect(recordsIn(refused.value.throttle, pair).map(({ at }) => at)).toEqual([500, 500, 500, 500, 500]);
-    expect(refusalAt(refused.value.throttle, int(1400))).toBe("Ok");
+    expect(recordsIn(refused.value.saved, pair).map(({ at }) => at)).toEqual([500, 500, 500, 500, 500]);
+    expect(refusalAt(refused.value.saved, int(1400))).toBe("Ok");
   });
 });
 
@@ -317,7 +349,7 @@ describe("乱数で作った操作の列", () => {
     const below = generatorOf(seed);
     const policy = policyFrom(below);
     let now = 1_000_000;
-    let throttle = LoginThrottle.empty();
+    let throttle = nothingSaved;
     let log: readonly Logged[] = [];
     let open: readonly { readonly index: number; readonly reservation: LoginReservation }[] = [];
 
@@ -326,8 +358,8 @@ describe("乱数で作った操作の列", () => {
       if (operation <= 2) {
         const [username, from] = [pick(below, usernames), pick(below, sources)];
         const expected = expectedFor(log, policy, username, from, now);
-        const attempted = LoginThrottle.reserveLogin(throttle, policy, username, from, int(now));
-        throttle = attempted.value.throttle;
+        const attempted = reserveLogin(throttle, policy, username, from, int(now));
+        throttle = attempted.value.saved;
         expect(attempted.kind === "Ok" ? "Ok" : attempted.value.refusal).toEqual(expected);
         seen.add(attempted.kind === "Ok" ? "Ok" : attempted.value.refusal.kind);
         if (attempted.kind === "Ok") {
@@ -335,14 +367,14 @@ describe("乱数で作った操作の列", () => {
           log = [...log, { username, from, at: now, outcome: "verifying", cleared: false }];
         } else if (attempted.value.refusal.kind === "LimitReached") {
           const until = now + attempted.value.refusal.retryAfter;
-          expect(LoginThrottle.reserveLogin(throttle, policy, username, from, int(until - 1)).kind).toBe("Err");
-          expect(LoginThrottle.reserveLogin(throttle, policy, username, from, int(until)).kind).toBe("Ok");
+          expect(reserveLogin(throttle, policy, username, from, int(until - 1)).kind).toBe("Err");
+          expect(reserveLogin(throttle, policy, username, from, int(until)).kind).toBe("Ok");
         }
       } else if ((operation === 3 || operation === 4) && open.length > 0) {
         const succeeds = operation === 3 && below(2) === 0;
         const chosen = pick(below, open);
         open = open.filter((each) => each !== chosen);
-        throttle = (succeeds ? LoginThrottle.succeed : LoginThrottle.fail)(throttle, policy, chosen.reservation, int(now));
+        throttle = (succeeds ? succeedLogin : failLogin)(throttle, policy, chosen.reservation, int(now));
         const own = log[chosen.index];
         if (own === undefined) throw new Error("記録がありません");
         const clears = succeeds && own.at > now - policy.usernameAndSource.window;
@@ -355,7 +387,7 @@ describe("乱数で作った操作の列", () => {
       } else if (operation === 5) {
         now += below(below(6) === 0 ? 60 : 4);
       } else {
-        throttle = LoginThrottle.discardLapsed(throttle, policy, int(now));
+        throttle = discardedAt(throttle, policy, int(now));
       }
     }
 
@@ -382,27 +414,27 @@ describe("乱数で作った操作の列", () => {
     const policy = policyFrom(below);
     const longest = Math.max(...Object.values(policy).map(({ window }) => window));
     let now = 1_000_000;
-    let throttle = LoginThrottle.empty();
+    let throttle = nothingSaved;
     let open: readonly LoginReservation[] = [];
 
     for (let step = 0; step < 300; step += 1) {
       const operation = below(6);
       if (operation <= 2) {
-        const attempted = LoginThrottle.reserveLogin(throttle, policy, pick(below, usernames), pick(below, sources), int(now));
-        throttle = attempted.value.throttle;
+        const attempted = reserveLogin(throttle, policy, pick(below, usernames), pick(below, sources), int(now));
+        throttle = attempted.value.saved;
         if (attempted.kind === "Ok") open = [...open, attempted.value.reservation];
         else expect(attempted.value.refusal.retryAfter).toBeLessThanOrEqual(longest);
       } else if (operation === 3 && open.length > 0) {
         const chosen = pick(below, open);
         open = open.filter((each) => each !== chosen);
-        throttle = (below(2) === 0 ? LoginThrottle.succeed : LoginThrottle.fail)(throttle, policy, chosen, int(now));
+        throttle = (below(2) === 0 ? succeedLogin : failLogin)(throttle, policy, chosen, int(now));
       } else if (operation === 4) {
         now += below(3) === 0 ? -below(below(3) === 0 ? 100_000 : 10) : below(below(5) === 0 ? 100_000 : 4);
       } else {
-        throttle = LoginThrottle.discardLapsed(throttle, policy, int(now));
+        throttle = discardedAt(throttle, policy, int(now));
       }
 
-      for (const [{ unit }, history] of LoginThrottle.discardLapsed(throttle, policy, int(now)).histories) {
+      for (const [{ unit }, history] of discardedAt(throttle, policy, int(now))) {
         const { limit, window } = policy[unit];
         const times = history.map(({ at }) => at);
         expect(times.length).toBeLessThanOrEqual(limit);
@@ -411,16 +443,112 @@ describe("乱数で作った操作の列", () => {
       }
     }
 
-    const swept = LoginThrottle.discardLapsed(throttle, policy, int(now));
+    const swept = discardedAt(throttle, policy, int(now));
     for (const username of usernames) {
       for (const from of sources) {
-        expect(LoginThrottle.reserveLogin(swept, policy, username, from, int(now + longest)).kind).toBe("Ok");
+        expect(reserveLogin(swept, policy, username, from, int(now + longest)).kind).toBe("Ok");
       }
     }
   };
 
   it("時計が進み、戻っても、記録は上限と期間を超えず、期間が過ぎれば受け付ける", () => {
     for (let index = 0; index < 40; index += 1) moveClock(seedOf("operation", `login-throttle-clock:${index}`));
+  });
+});
+
+describe("試行の記録の保存先", () => {
+  const configured = createProviderConfig(ServerUri.from(issuer), []);
+  if (configured.kind === "Err") throw new Error(configured.value);
+  const policy = configured.value.loginThrottle;
+  const start = 1_800_000_000;
+  const addressOf = (index: number) => source(`10.${index >> 16}.${(index >> 8) & 255}.${index & 255}`);
+  const operationsOn = (store: ThrottleStore, now: () => Int = () => int(start)) => createThrottleOperations(policy, store, now, nextId);
+
+  const register = (store: ThrottleStore, index: number) => operationsOn(store).reserveRegistration(addressOf(index));
+  const keptKeysIn = (store: ThrottleStore, limit: number) => {
+    const subjects: string[] = [];
+    store.discard(limit, (entry) => {
+      subjects.push(entry.key.subject);
+      return entry;
+    });
+    return subjects;
+  };
+
+  it("記録が空になったキーは、保存先から削除する", () => {
+    const store = createMemoryThrottleStore();
+    const operations = operationsOn(store);
+    const reserved = operations.reserveLogin(Username.from("alice"), source("192.0.2.1"));
+    if (reserved.kind === "Err") throw new Error(reserved.value.kind);
+    expect(keptKeysIn(store, 10)).toHaveLength(3);
+    operations.succeed(reserved.value);
+    expect(keptKeysIn(store, 10)).toEqual([]);
+  });
+
+  it("定期的な削除は、1回に指定の件数のキーを調べ、繰り返すとすべてのキーを調べる", () => {
+    const store = createMemoryThrottleStore();
+    for (let index = 0; index < 25; index += 1) register(store, index);
+    const examined = [keptKeysIn(store, 10), keptKeysIn(store, 10), keptKeysIn(store, 10)];
+    expect(examined.map(({ length }) => length)).toEqual([10, 10, 10]);
+    expect(new Set(examined.flat()).size).toBe(25);
+    expect(new Set(keptKeysIn(store, 100))).toEqual(new Set(examined.flat()));
+  });
+
+  it("新しいキーが削除の件数以上に増え続けても、調べたキーを後の回で再び調べる", () => {
+    const store = createMemoryThrottleStore();
+    register(store, 0);
+    let seen = 0;
+    for (let round = 0; round < 40; round += 1) {
+      register(store, 2 * round + 1);
+      register(store, 2 * round + 2);
+      seen += keptKeysIn(store, 2).filter((subject) => subject === ThrottleKey.registration(addressOf(0)).subject).length;
+    }
+    expect(seen).toBeGreaterThan(1);
+  });
+
+  it("期間の長いキーの記録が先に残っていても、期間を過ぎたほかの記録を削除する", () => {
+    const observed = observeThrottleStore();
+    for (let index = 0; index < 5; index += 1) register(observed.store, index);
+    const operations = operationsOn(observed.store);
+    for (let index = 0; index < 5; index += 1) operations.reserveLogin(Username.from(`user-${index}`), addressOf(index));
+    const later = int(start + 900);
+    for (let round = 0; round < 10; round += 1) {
+      observed.store.discard(2, (entry) => LoginThrottle.discardLapsed(entry, policy, later));
+    }
+    expect(observed.entries().map(({ key }) => key.unit).toSorted()).toEqual(
+      ["registration", "username"].flatMap((unit) => Array.from({ length: 5 }, () => unit)),
+    );
+  });
+
+  it("1回の操作で読み書きするキーと、1回の削除で調べるキーの数は、保存したキーの総数が増えても変わらない", () => {
+    const provider = createProvider(["alice"]);
+    const { store } = provider.throttle;
+    const others = 2 * examinedAtOnce + 500;
+    for (let index = 0; index < others; index += 1) register(store, index);
+    expect(provider.throttle.entries()).toHaveLength(others);
+
+    const operations = operationsOn(store);
+    const transactedBy = (run: () => void) => {
+      const before = provider.throttle.transacted().length;
+      run();
+      return provider.throttle.transacted().slice(before);
+    };
+    const login = () => operations.reserveLogin(Username.from("alice"), source("192.0.2.1"));
+    const reserved = () => {
+      const found = login();
+      if (found.kind === "Err") throw new Error(found.value.kind);
+      return found.value;
+    };
+    const three = [{ read: 3, written: 3 }];
+    let reservation = reserved();
+    expect(transactedBy(() => operations.fail(reservation))).toEqual(three);
+    expect(transactedBy(() => { reservation = reserved(); })).toEqual(three);
+    expect(transactedBy(() => operations.succeed(reservation))).toEqual(three);
+    for (let i = 0; i < 5; i += 1) login();
+    expect(transactedBy(() => expect(login().kind).toBe("Err"))).toEqual(three);
+    expect(transactedBy(() => operations.reserveRegistration(source("192.0.2.1")))).toEqual([{ read: 1, written: 1 }]);
+
+    provider.sweep();
+    expect(provider.throttle.examined()).toBe(examinedAtOnce);
   });
 });
 
@@ -463,20 +591,6 @@ describe("時計の進みと戻り", () => {
 });
 
 describe("保存した記録からの再起動", () => {
-  const persisted = (): OpenStore => {
-    let saved: unknown;
-    return <S>(initial: S, refresh: (state: S) => S): Store<S> => {
-      const store = createMemoryStore(saved === undefined ? initial : (saved as S), refresh);
-      return {
-        read: store.read,
-        transact: (run) => store.transact((state) => {
-          const step = run(state);
-          saved = step.state;
-          return step;
-        }),
-      };
-    };
-  };
   const client: RegisteredClient = {
     id: ClientId.from("public"),
     name: clientName as RegisteredClient["name"],
@@ -488,11 +602,11 @@ describe("保存した記録からの再起動", () => {
 
   const restartable = async () => {
     let now = 1_800_000_000;
-    const openThrottleStore = persisted();
+    const saved = createMemoryThrottleStore();
     const signingKey = await generateSigningKey();
     const start = async (loginThrottle: LoginThrottleSettings = defaultLoginThrottle) => {
       const provider = await createOpenIdProvider({
-        issuer: ServerUri.from(issuer), users: [user], clients: [client], signingKey, openStore: createMemoryStore, openThrottleStore,
+        issuer: ServerUri.from(issuer), users: [user], clients: [client], signingKey, openStore: createMemoryStore, openThrottleStore: () => saved,
         clock: () => int(now), random: systemRandom, reportError: () => undefined, loginThrottle,
       });
       if (provider.kind === "Err") throw new Error(provider.value);
@@ -558,7 +672,7 @@ describe("試行回数の制限の設定", () => {
     expect(createProviderConfig(ServerUri.from(issuer), [], settings(overrides))).toEqual(failure);
     expect(await createOpenIdProvider({
       issuer: ServerUri.from(issuer), users: [], clients: [], signingKey: await generateSigningKey(), openStore: createMemoryStore,
-      openThrottleStore: createMemoryStore,
+      openThrottleStore: createMemoryThrottleStore,
       clock: () => int(0), random: systemRandom, reportError: () => undefined, loginThrottle: settings(overrides),
     })).toEqual(failure);
   });
@@ -629,7 +743,7 @@ describe("ログインの試行回数の制限", () => {
     const provider = createProvider(["alice"]);
     const visitor = await visitorAt(provider);
     expect((await times(6, () => visitor.logIn("alice", "short"))).map(answerOf)).toEqual(Array.from({ length: 6 }, () => rejected));
-    expect(provider.throttle().histories.size).toBe(0);
+    expect(provider.throttle.entries()).toEqual([]);
   });
 
   it("登録の無いユーザー名も同じように数え、同じ応答を返す", async () => {
@@ -732,13 +846,13 @@ describe("ログインの試行回数の制限", () => {
     await (await visitorAt(provider)).logIn();
     provider.advance(899);
     provider.sweep();
-    expect(provider.throttle().histories.size).toBe(3);
+    expect(provider.throttle.entries()).toHaveLength(3);
     provider.advance(1);
     provider.sweep();
-    expect(provider.throttle().histories.size).toBe(1);
+    expect(provider.throttle.entries()).toHaveLength(1);
     provider.advance(2700);
     provider.sweep();
-    expect(provider.throttle().histories.size).toBe(0);
+    expect(provider.throttle.entries()).toEqual([]);
   });
 });
 

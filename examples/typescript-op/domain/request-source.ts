@@ -6,12 +6,14 @@ export type RequestSource = Brand<string, "RequestSource">;
 
 const groupsIn = (part = "") => (part === "" ? [] : part.split(":").map((group) => Number.parseInt(group, 16)));
 
+const ipv4Prefixes = [[0, 0, 0, 0, 0, 0xffff], [0x64, 0xff9b, 0, 0, 0, 0]];
+
 const sourceOfIpv6 = (address = "") => {
   const [head, tail] = new URL(`http://[${address.split("%")[0]}]`).hostname.slice(1, -1).split("::");
   const [left, right] = [groupsIn(head), groupsIn(tail)];
   const groups = [...left, ...Array.from({ length: 8 - left.length - right.length }, () => 0), ...right];
-  const mapped = groups.slice(0, 5).every((group) => group === 0) && groups[5] === 0xffff;
-  return mapped
+  const carriesIpv4 = ipv4Prefixes.some((prefix) => prefix.every((group, index) => groups[index] === group));
+  return carriesIpv4
     ? groups.slice(6).flatMap((group) => [group >> 8, group & 0xff]).join(".")
     : `${groups.slice(0, 4).map((group) => group.toString(16)).join(":")}::/64`;
 };

@@ -1,7 +1,6 @@
-import { add, durationType, err, none, ok, seconds, some, sub, ValueMap } from "../../../generated/typescript/runtime.ts";
+import { add, durationType, err, idType, none, ok, seconds, some, sub } from "../../../generated/typescript/runtime.ts";
 import type { Brand, Int, Option, Result } from "../../../generated/typescript/runtime.ts";
 import type { Username } from "../host/accounts.ts";
-import { lookup, orElse } from "../option.ts";
 import type { RequestSource } from "./request-source.ts";
 
 export type InvalidThrottle = "InvalidLoginThrottle";
@@ -45,11 +44,8 @@ export const ThrottlePolicy = {
   },
 };
 
-export type AttemptId = Brand<number, "AttemptId">;
-export const AttemptId = {
-  none: 0 as AttemptId,
-  next: (id: AttemptId): AttemptId => (id + 1) as AttemptId,
-};
+export type AttemptId = Brand<string, "AttemptId">;
+export const AttemptId = idType<AttemptId>("AttemptId");
 
 const attempt: unique symbol = Symbol("AttemptRecord");
 export type Verifying = { readonly [attempt]: true; readonly kind: "Verifying"; readonly id: AttemptId; readonly at: Int };
@@ -110,19 +106,13 @@ export const ThrottleKey = {
   registration: (source: RequestSource): ThrottleKey => keyFor("registration", source),
 };
 
-type Histories = ValueMap<ThrottleKey, AttemptHistory>;
-
-const historyIn = (histories: Histories, key: ThrottleKey): AttemptHistory => orElse(lookup(histories, key), () => AttemptHistory.none);
-
-const stored = (histories: Histories, key: ThrottleKey, history: AttemptHistory): Histories => {
-  if (history.length > 0) return histories.put(key, history);
-  return histories.has(key)
-    ? ValueMap.from([...histories].filter(([{ unit, subject }]) => unit !== key.unit || subject !== key.subject))
-    : histories;
+const entry: unique symbol = Symbol("ThrottleEntry");
+export type ThrottleEntry = { readonly [entry]: true; readonly key: ThrottleKey; readonly history: AttemptHistory };
+export const ThrottleEntry = {
+  of: (key: ThrottleKey, history: AttemptHistory): ThrottleEntry => ({ [entry]: true, key, history }),
+  empty: (key: ThrottleKey): ThrottleEntry => ThrottleEntry.of(key, AttemptHistory.none),
 };
-
-const throttle: unique symbol = Symbol("LoginThrottle");
-export type LoginThrottle = { readonly [throttle]: true; readonly issued: AttemptId; readonly histories: Histories };
+export type ThrottleEntries = readonly ThrottleEntry[];
 
 const reservation: unique symbol = Symbol("LoginReservation");
 export type LoginReservation = {
@@ -132,64 +122,49 @@ export type LoginReservation = {
   readonly source: ThrottleKey;
   readonly username: ThrottleKey;
 };
+export const LoginReservation = {
+  of: (id: AttemptId, username: Username, source: RequestSource): LoginReservation => ({
+    [reservation]: true,
+    id,
+    pair: ThrottleKey.usernameAndSource(username, source),
+    source: ThrottleKey.source(source),
+    username: ThrottleKey.username(username),
+  }),
+  keys: ({ pair, source, username }: LoginReservation): readonly ThrottleKey[] => [pair, source, username],
+};
 
-export type LoginAttempted = { readonly throttle: LoginThrottle; readonly reservation: LoginReservation };
-export type LoginRefused = { readonly throttle: LoginThrottle; readonly refusal: ThrottleRefusal };
+export type AttemptRefused = { readonly entries: ThrottleEntries; readonly refusal: ThrottleRefusal };
 
-const throttleOf = (issued: AttemptId, histories: Histories): LoginThrottle => ({ [throttle]: true, issued, histories });
+const recentAt = ({ key, history }: ThrottleEntry, policy: ThrottlePolicy, now: Int): ThrottleEntry =>
+  ThrottleEntry.of(key, AttemptHistory.recent(history, policy[key.unit], now));
 
-type Admitted = { readonly throttle: LoginThrottle; readonly id: AttemptId };
-
-const admit = (
-  { issued, histories }: LoginThrottle, policy: ThrottlePolicy, keys: readonly ThrottleKey[], now: Int,
-): Result<Admitted, LoginRefused> => {
-  const current = keys.reduce((all, key) => stored(all, key, AttemptHistory.recent(historyIn(all, key), policy[key.unit], now)), histories);
-  const refusal = refusalOf(keys.map((key) => [historyIn(current, key), policy[key.unit]] as const), now);
-  if (refusal.kind === "Some") return err({ throttle: throttleOf(issued, current), refusal: refusal.value });
-  const id = AttemptId.next(issued);
-  const added = keys.reduce((all, key) => all.put(key, AttemptHistory.started(historyIn(all, key), id, now)), current);
-  return ok({ throttle: throttleOf(id, added), id });
+const admit = (entries: ThrottleEntries, policy: ThrottlePolicy, id: AttemptId, now: Int): Result<ThrottleEntries, AttemptRefused> => {
+  const current = entries.map((each) => recentAt(each, policy, now));
+  const refusal = refusalOf(current.map(({ key, history }) => [history, policy[key.unit]] as const), now);
+  return refusal.kind === "Some"
+    ? err({ entries: current, refusal: refusal.value })
+    : ok(current.map(({ key, history }) => ThrottleEntry.of(key, AttemptHistory.started(history, id, now))));
 };
 
 type Settlement = (history: AttemptHistory, id: AttemptId) => AttemptHistory;
 
 const settle = (
-  { issued, histories }: LoginThrottle, policy: ThrottlePolicy, changes: readonly (readonly [ThrottleKey, Settlement])[], id: AttemptId, now: Int,
-): LoginThrottle =>
-  throttleOf(issued, changes.reduce(
-    (all, [key, settlement]) => stored(all, key, settlement(AttemptHistory.recent(historyIn(all, key), policy[key.unit], now), id)),
-    histories,
-  ));
+  entries: ThrottleEntries, policy: ThrottlePolicy, id: AttemptId, now: Int, settlementFor: (unit: ThrottleUnit) => Settlement,
+): ThrottleEntries =>
+  entries.map((each) => {
+    const { key, history } = recentAt(each, policy, now);
+    return ThrottleEntry.of(key, settlementFor(key.unit)(history, id));
+  });
 
 export const LoginThrottle = {
-  empty: (): LoginThrottle => throttleOf(AttemptId.none, ValueMap.of()),
-  reserveLogin: (
-    current: LoginThrottle, policy: ThrottlePolicy, username: Username, source: RequestSource, now: Int,
-  ): Result<LoginAttempted, LoginRefused> => {
-    const keys = {
-      pair: ThrottleKey.usernameAndSource(username, source),
-      source: ThrottleKey.source(source),
-      username: ThrottleKey.username(username),
-    };
-    const admitted = admit(current, policy, [keys.pair, keys.source, keys.username], now);
-    return admitted.kind === "Ok"
-      ? ok({ throttle: admitted.value.throttle, reservation: { [reservation]: true, id: admitted.value.id, ...keys } })
-      : admitted;
+  reserveLogin: admit,
+  fail: (entries: ThrottleEntries, policy: ThrottlePolicy, id: AttemptId, now: Int): ThrottleEntries =>
+    settle(entries, policy, id, now, () => AttemptHistory.failed),
+  succeed: (entries: ThrottleEntries, policy: ThrottlePolicy, id: AttemptId, now: Int): ThrottleEntries =>
+    settle(entries, policy, id, now, (unit) => (unit === "usernameAndSource" ? AttemptHistory.cleared : AttemptHistory.withdrawn)),
+  reserveRegistration: (entries: ThrottleEntries, policy: ThrottlePolicy, id: AttemptId, now: Int): Result<ThrottleEntries, AttemptRefused> => {
+    const admitted = admit(entries, policy, id, now);
+    return admitted.kind === "Ok" ? ok(settle(admitted.value, policy, id, now, () => AttemptHistory.failed)) : admitted;
   },
-  fail: (current: LoginThrottle, policy: ThrottlePolicy, { id, pair, source, username }: LoginReservation, now: Int): LoginThrottle =>
-    settle(current, policy, [[pair, AttemptHistory.failed], [source, AttemptHistory.failed], [username, AttemptHistory.failed]], id, now),
-  succeed: (current: LoginThrottle, policy: ThrottlePolicy, { id, pair, source, username }: LoginReservation, now: Int): LoginThrottle =>
-    settle(current, policy, [[pair, AttemptHistory.cleared], [source, AttemptHistory.withdrawn], [username, AttemptHistory.withdrawn]], id, now),
-  reserveRegistration: (current: LoginThrottle, policy: ThrottlePolicy, source: RequestSource, now: Int): Result<LoginThrottle, LoginRefused> => {
-    const key = ThrottleKey.registration(source);
-    const admitted = admit(current, policy, [key], now);
-    return admitted.kind === "Ok"
-      ? ok(settle(admitted.value.throttle, policy, [[key, AttemptHistory.failed]], admitted.value.id, now))
-      : admitted;
-  },
-  discardLapsed: ({ issued, histories }: LoginThrottle, policy: ThrottlePolicy, now: Int): LoginThrottle =>
-    throttleOf(issued, ValueMap.from([...histories].flatMap(([key, history]) => {
-      const recent = AttemptHistory.recent(history, policy[key.unit], now);
-      return recent.length > 0 ? [[key, recent] as const] : [];
-    }))),
+  discardLapsed: recentAt,
 };

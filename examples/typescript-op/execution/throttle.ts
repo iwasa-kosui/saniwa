@@ -1,30 +1,40 @@
 import { err, ok } from "../../../generated/typescript/runtime.ts";
 import type { Int, Result } from "../../../generated/typescript/runtime.ts";
-import { LoginThrottle } from "../domain/login-throttle.ts";
-import type { LoginReservation, ThrottlePolicy, ThrottleRefusal } from "../domain/login-throttle.ts";
+import { LoginReservation, LoginThrottle, ThrottleKey } from "../domain/login-throttle.ts";
+import type { AttemptId, AttemptRefused, ThrottleEntries, ThrottlePolicy, ThrottleRefusal } from "../domain/login-throttle.ts";
 import type { RequestSource } from "../domain/request-source.ts";
 import type { Username } from "../host/accounts.ts";
-import type { Store } from "../store/memory.ts";
+import type { ThrottleStore } from "../store/throttle.ts";
 
-export const createThrottleOperations = (policy: ThrottlePolicy, store: Store<LoginThrottle>, now: () => Int) => ({
-  reserveLogin: (username: Username, source: RequestSource): Result<LoginReservation, ThrottleRefusal> =>
-    store.transact((state) => {
-      const attempted = LoginThrottle.reserveLogin(state, policy, username, source, now());
-      return attempted.kind === "Ok"
-        ? { state: attempted.value.throttle, value: ok(attempted.value.reservation) }
-        : { state: attempted.value.throttle, value: err(attempted.value.refusal) };
-    }),
-  reserveRegistration: (source: RequestSource): Result<void, ThrottleRefusal> =>
-    store.transact((state) => {
-      const reserved = LoginThrottle.reserveRegistration(state, policy, source, now());
-      return reserved.kind === "Ok"
-        ? { state: reserved.value, value: ok(undefined) }
-        : { state: reserved.value.throttle, value: err(reserved.value.refusal) };
-    }),
-  fail: (reservation: LoginReservation): void =>
-    store.transact((state) => ({ state: LoginThrottle.fail(state, policy, reservation, now()), value: undefined })),
-  succeed: (reservation: LoginReservation): void =>
-    store.transact((state) => ({ state: LoginThrottle.succeed(state, policy, reservation, now()), value: undefined })),
-});
+export const createThrottleOperations = (policy: ThrottlePolicy, store: ThrottleStore, now: () => Int, issueId: () => AttemptId) => {
+  const attempted = <T>(
+    keys: readonly ThrottleKey[], decide: (entries: ThrottleEntries) => Result<ThrottleEntries, AttemptRefused>, admitted: T,
+  ): Result<T, ThrottleRefusal> =>
+    store.transact(keys, (entries) => {
+      const decided = decide(entries);
+      return decided.kind === "Ok"
+        ? { state: decided.value, value: ok(admitted) }
+        : { state: decided.value.entries, value: err(decided.value.refusal) };
+    });
+
+  return {
+    reserveLogin: (username: Username, source: RequestSource): Result<LoginReservation, ThrottleRefusal> => {
+      const reservation = LoginReservation.of(issueId(), username, source);
+      return attempted(
+        LoginReservation.keys(reservation), (entries) => LoginThrottle.reserveLogin(entries, policy, reservation.id, now()), reservation,
+      );
+    },
+    reserveRegistration: (source: RequestSource): Result<void, ThrottleRefusal> =>
+      attempted([ThrottleKey.registration(source)], (entries) => LoginThrottle.reserveRegistration(entries, policy, issueId(), now()), undefined),
+    fail: (reservation: LoginReservation): void =>
+      store.transact(LoginReservation.keys(reservation), (entries) => ({
+        state: LoginThrottle.fail(entries, policy, reservation.id, now()), value: undefined,
+      })),
+    succeed: (reservation: LoginReservation): void =>
+      store.transact(LoginReservation.keys(reservation), (entries) => ({
+        state: LoginThrottle.succeed(entries, policy, reservation.id, now()), value: undefined,
+      })),
+  };
+};
 
 export type ThrottleOperations = ReturnType<typeof createThrottleOperations>;
