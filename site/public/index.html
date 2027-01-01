@@ -4,9 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>saniwa ドキュメント</title>
-  <meta name="description" content="saniwa は、OpenID Connect の標準仕様を TypeScript の DSL で記述し、4言語の OpenID Provider のコアロジックを生成するプロジェクトです。">
+  <meta name="description" content="saniwa は、OpenID Connect の標準仕様を TypeScript の DSL で記述し、5言語の OpenID Provider のコアロジックを生成するプロジェクトです。">
   <meta property="og:title" content="saniwa ドキュメント">
-  <meta property="og:description" content="saniwa は、OpenID Connect の標準仕様を TypeScript の DSL で記述し、4言語の OpenID Provider のコアロジックを生成するプロジェクトです。">
+  <meta property="og:description" content="saniwa は、OpenID Connect の標準仕様を TypeScript の DSL で記述し、5言語の OpenID Provider のコアロジックを生成するプロジェクトです。">
   <meta property="og:url" content="https://saniwa.kosui.me/">
   <link rel="canonical" href="https://saniwa.kosui.me/">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
@@ -37,10 +37,10 @@
     <main id="main" tabindex="-1">
       <header class="hero">
         <h1>saniwa</h1>
-        <p class="lead">saniwa は、標準仕様の制約を守りながら、自由に OpenID Provider を構築できるようにするためのプロジェクトです。標準仕様を DSL で記述して検証し、そこから4つの言語のロジックを生成します。</p>
-        <p class="note">現在開発中のため、本番環境での利用は想定していません。ソースコードは非公開です。</p>
+        <p class="lead">saniwa は、標準仕様の制約を守りながら、自由に OpenID Provider を構築できるようにするためのプロジェクトです。標準仕様を DSL で記述して検証し、そこから5つの言語のロジックを生成します。</p>
+        <p class="note">現在開発中のため、本番環境での利用は想定していません。ソースコードは <a href="https://github.com/iwasa-kosui/saniwa">GitHub</a> で、MIT ライセンスのもと公開しています。</p>
         <figure class="pipeline">
-          <svg class="art art-wide" viewBox="0 0 780 256" role="img" aria-label="RFC や OpenID Connect Core などの標準仕様をもとに DSL を書き、DSL から Quint のモデルと、TypeScript・Java・Go・Rust のコードを生成する流れの図">
+          <svg class="art art-wide" viewBox="0 0 780 256" role="img" aria-label="RFC や OpenID Connect Core などの標準仕様をもとに DSL を書き、DSL から Quint のモデルと、TypeScript・Java・Go・Rust・Blood のコードを生成する流れの図">
             <g class="p-pick" data-pick="spec">
               <rect class="c-halo" x="6" y="62" width="232" height="192" rx="12"/>
               <rect class="c-sheet" x="58" y="74" width="112" height="112" rx="6"/>
@@ -75,61 +75,64 @@
               <text class="c-sub" x="324" y="246" text-anchor="middle">型、ルール、状態遷移</text>
             </g>
             <g class="p-pick" data-pick="quint">
-              <rect class="c-halo" x="408" y="2" width="368" height="112" rx="12"/>
-              <rect class="c-sheet" x="430" y="8" width="104" height="100" rx="6"/>
-              <path class="c-edge" d="M448,40L471,24"/>
-              <path class="c-edge" d="M448,40L471,56"/>
-              <path class="c-edge" d="M471,24L494,24"/>
-              <path class="c-edge" d="M471,56L494,56"/>
-              <path class="c-edge" d="M471,24L494,56"/>
-              <path class="c-edge" d="M494,24L517,40"/>
-              <path class="c-edge" d="M494,56L517,40"/>
-              <circle class="c-node" cx="448" cy="40" r="5"/>
-              <circle class="c-node" cx="471" cy="24" r="5"/>
-              <circle class="c-node" cx="471" cy="56" r="5"/>
-              <circle class="c-node" cx="494" cy="24" r="5"/>
-              <circle class="c-node" cx="494" cy="56" r="5"/>
-              <circle class="c-node" cx="517" cy="40" r="5"/>
+              <rect class="c-halo" x="408" y="2" width="368" height="104" rx="12"/>
+              <rect class="c-sheet" x="430" y="8" width="104" height="94" rx="6"/>
+              <path class="c-edge" d="M448,38L471,22"/>
+              <path class="c-edge" d="M448,38L471,54"/>
+              <path class="c-edge" d="M471,22L494,22"/>
+              <path class="c-edge" d="M471,54L494,54"/>
+              <path class="c-edge" d="M471,22L494,54"/>
+              <path class="c-edge" d="M494,22L517,38"/>
+              <path class="c-edge" d="M494,54L517,38"/>
+              <circle class="c-node" cx="448" cy="38" r="5"/>
+              <circle class="c-node" cx="471" cy="22" r="5"/>
+              <circle class="c-node" cx="471" cy="54" r="5"/>
+              <circle class="c-node" cx="494" cy="22" r="5"/>
+              <circle class="c-node" cx="494" cy="54" r="5"/>
+              <circle class="c-node" cx="517" cy="38" r="5"/>
               <g class="p-req">
-                <rect class="c-mark" x="430" y="76" width="104" height="16"/>
-                <path class="c-key" d="M440,80l4,4l-4,4l-4,-4Z"/>
-                <rect class="c-key" x="449" y="82" width="77" height="4" rx="2"/>
+                <rect class="c-mark" x="430" y="72" width="104" height="16"/>
+                <path class="c-key" d="M440,76l4,4l-4,4l-4,-4Z"/>
+                <rect class="c-key" x="449" y="78" width="77" height="4" rx="2"/>
               </g>
               <text class="c-caption" x="544" y="52">Quint のモデル</text>
               <text class="c-sub" x="544" y="74">モデル検査で設計の不備を検出</text>
             </g>
             <g class="p-pick" data-pick="code">
-              <rect class="c-halo" x="408" y="116" width="368" height="114" rx="12"/>
-              <rect class="c-sheet" x="412" y="120" width="104" height="50" rx="4"/>
-              <text class="c-doc" x="420" y="135">TypeScript</text>
-              <rect class="c-sheet" x="418" y="138" width="104" height="50" rx="4"/>
-              <text class="c-doc" x="426" y="153">Java</text>
-              <rect class="c-sheet" x="424" y="156" width="104" height="50" rx="4"/>
-              <text class="c-doc" x="432" y="171">Go</text>
-              <rect class="c-sheet" x="430" y="174" width="104" height="50" rx="4"/>
-              <text class="c-doc" x="438" y="189">Rust</text>
+              <rect class="c-halo" x="402" y="108" width="374" height="120" rx="12"/>
+              <rect class="c-sheet" x="406" y="112" width="104" height="46" rx="4"/>
+              <text class="c-doc" x="414" y="125">TypeScript</text>
+              <rect class="c-sheet" x="412" y="128" width="104" height="46" rx="4"/>
+              <text class="c-doc" x="420" y="141">Java</text>
+              <rect class="c-sheet" x="418" y="144" width="104" height="46" rx="4"/>
+              <text class="c-doc" x="426" y="157">Go</text>
+              <rect class="c-sheet" x="424" y="160" width="104" height="46" rx="4"/>
+              <text class="c-doc" x="432" y="173">Rust</text>
+              <rect class="c-sheet" x="430" y="176" width="104" height="46" rx="4"/>
+              <text class="c-doc" x="438" y="189">Blood</text>
               <g class="p-req">
-                <rect class="c-mark" x="430" y="204" width="104" height="16"/>
-                <path class="c-key" d="M440,208l4,4l-4,4l-4,-4Z"/>
-                <rect class="c-key" x="449" y="210" width="77" height="4" rx="2"/>
+                <rect class="c-mark" x="430" y="200" width="104" height="16"/>
+                <path class="c-key" d="M440,204l4,4l-4,4l-4,-4Z"/>
+                <rect class="c-key" x="449" y="206" width="77" height="4" rx="2"/>
               </g>
-              <text class="c-caption" x="544" y="170">TypeScript / Java / Go / Rust</text>
-              <text class="c-sub" x="544" y="192">アプリケーションに組み込み</text>
+              <text class="c-caption" x="544" y="156">TypeScript / Java / Go /</text>
+              <text class="c-caption" x="544" y="176">Rust / Blood</text>
+              <text class="c-sub" x="544" y="198">アプリケーションに組み込み</text>
             </g>
             <g class="p-route" data-route="spec-dsl">
               <path class="c-link" d="M186,150H256"/>
               <path class="c-head" d="M264,150l-9,-5v10Z"/>
             </g>
             <g class="p-route" data-route="dsl-quint">
-              <path class="c-link" d="M384,150H392Q402,150 402,140V94Q402,84 412,84H422"/>
-              <path class="c-head" d="M430,84l-9,-5v10Z"/>
+              <path class="c-link" d="M384,150H392Q402,150 402,140V90Q402,80 412,80H422"/>
+              <path class="c-head" d="M430,80l-9,-5v10Z"/>
             </g>
             <g class="p-route" data-route="dsl-code">
-              <path class="c-link" d="M384,150H392Q402,150 402,160V202Q402,212 412,212H422"/>
-              <path class="c-head" d="M430,212l-9,-5v10Z"/>
+              <path class="c-link" d="M384,150H392Q402,150 402,160V198Q402,208 412,208H422"/>
+              <path class="c-head" d="M430,208l-9,-5v10Z"/>
             </g>
           </svg>
-          <svg class="art art-narrow" viewBox="0 0 340 312" role="img" aria-label="RFC や OpenID Connect Core などの標準仕様をもとに DSL を書き、DSL から Quint のモデルと、TypeScript・Java・Go・Rust のコードを生成する流れの図">
+          <svg class="art art-narrow" viewBox="0 0 340 318" role="img" aria-label="RFC や OpenID Connect Core などの標準仕様をもとに DSL を書き、DSL から Quint のモデルと、TypeScript・Java・Go・Rust・Blood のコードを生成する流れの図">
             <g class="p-pick" data-pick="spec">
               <rect class="c-halo" x="8" y="2" width="160" height="130" rx="12"/>
               <text class="c-caption" x="86" y="18" text-anchor="middle">標準仕様</text>
@@ -161,7 +164,7 @@
               <rect class="c-bar" x="232" y="116" width="36" height="4" rx="2"/>
             </g>
             <g class="p-pick" data-pick="quint">
-              <rect class="c-halo" x="4" y="154" width="160" height="156" rx="12"/>
+              <rect class="c-halo" x="4" y="154" width="160" height="162" rx="12"/>
               <rect class="c-sheet" x="44" y="158" width="84" height="76" rx="4"/>
               <path class="c-edge" d="M58,184L77,171"/>
               <path class="c-edge" d="M58,184L77,197"/>
@@ -181,28 +184,30 @@
                 <path class="c-key" d="M54,214l4,4l-4,4l-4,-4Z"/>
                 <rect class="c-key" x="63" y="216" width="57" height="4" rx="2"/>
               </g>
-              <text class="c-caption" x="86" y="258" text-anchor="middle">Quint のモデル</text>
-              <text class="c-sub" x="86" y="275" text-anchor="middle">モデル検査で設計の</text>
-              <text class="c-sub" x="86" y="289" text-anchor="middle">不備を検出</text>
+              <text class="c-caption" x="86" y="264" text-anchor="middle">Quint のモデル</text>
+              <text class="c-sub" x="86" y="281" text-anchor="middle">モデル検査で設計の</text>
+              <text class="c-sub" x="86" y="295" text-anchor="middle">不備を検出</text>
             </g>
             <g class="p-pick" data-pick="code">
-              <rect class="c-halo" x="168" y="154" width="168" height="156" rx="12"/>
-              <rect class="c-sheet" x="196" y="158" width="88" height="40" rx="4"/>
-              <text class="c-doc" x="204" y="170">TypeScript</text>
-              <rect class="c-sheet" x="201" y="173" width="88" height="40" rx="4"/>
-              <text class="c-doc" x="209" y="185">Java</text>
-              <rect class="c-sheet" x="206" y="188" width="88" height="40" rx="4"/>
-              <text class="c-doc" x="214" y="200">Go</text>
-              <rect class="c-sheet" x="211" y="203" width="88" height="40" rx="4"/>
-              <text class="c-doc" x="219" y="215">Rust</text>
+              <rect class="c-halo" x="168" y="154" width="168" height="162" rx="12"/>
+              <rect class="c-sheet" x="191" y="158" width="88" height="36" rx="4"/>
+              <text class="c-doc" x="199" y="168">TypeScript</text>
+              <rect class="c-sheet" x="196" y="171" width="88" height="36" rx="4"/>
+              <text class="c-doc" x="204" y="181">Java</text>
+              <rect class="c-sheet" x="201" y="184" width="88" height="36" rx="4"/>
+              <text class="c-doc" x="209" y="194">Go</text>
+              <rect class="c-sheet" x="206" y="197" width="88" height="36" rx="4"/>
+              <text class="c-doc" x="214" y="207">Rust</text>
+              <rect class="c-sheet" x="211" y="210" width="88" height="36" rx="4"/>
+              <text class="c-doc" x="219" y="220">Blood</text>
               <g class="p-req">
-                <rect class="c-mark" x="211" y="218" width="88" height="16"/>
-                <path class="c-key" d="M221,222l4,4l-4,4l-4,-4Z"/>
-                <rect class="c-key" x="230" y="224" width="61" height="4" rx="2"/>
+                <rect class="c-mark" x="211" y="226" width="88" height="16"/>
+                <path class="c-key" d="M221,230l4,4l-4,4l-4,-4Z"/>
+                <rect class="c-key" x="230" y="232" width="61" height="4" rx="2"/>
               </g>
-              <text class="c-caption" x="252" y="258" text-anchor="middle">TypeScript / Java /</text>
-              <text class="c-caption" x="252" y="275" text-anchor="middle">Go / Rust</text>
-              <text class="c-sub" x="252" y="292" text-anchor="middle">アプリケーションに組み込み</text>
+              <text class="c-caption" x="252" y="264" text-anchor="middle">TypeScript / Java /</text>
+              <text class="c-caption" x="252" y="281" text-anchor="middle">Go / Rust / Blood</text>
+              <text class="c-sub" x="252" y="298" text-anchor="middle">アプリケーションに組み込み</text>
             </g>
             <g class="p-route" data-route="spec-dsl">
               <path class="c-link" d="M128,102H206"/>
@@ -217,7 +222,7 @@
               <path class="c-head" d="M252,158l-5,-9h10Z"/>
             </g>
           </svg>
-          <figcaption>4言語のコードは、Quint を経由せず DSL から直接生成します。</figcaption>
+          <figcaption>5言語のコードは、Quint を経由せず DSL から直接生成します。</figcaption>
         </figure>
         <div class="pipeline-detail">
           <p class="detail-topic"><svg class="req-icon" viewBox="0 0 28 16" aria-hidden="true"><rect class="c-mark" x="0" y="0" width="28" height="16"/><path class="c-key" d="M8,4l4,4l-4,4l-4,-4Z"/><rect class="c-key" x="15" y="6" width="10" height="4" rx="2"/></svg>認可コードは1回しか使用できない</p>
@@ -225,7 +230,7 @@
             <button type="button" class="control" data-pick="spec">標準仕様</button>
             <button type="button" class="control" data-pick="dsl">DSL</button>
             <button type="button" class="control" data-pick="quint">Quint のモデル</button>
-            <button type="button" class="control" data-pick="code">TypeScript / Java / Go / Rust</button>
+            <button type="button" class="control" data-pick="code">TypeScript / Java / Go / Rust / Blood</button>
           </div>
           <div class="panels">
             <div class="panel" data-panel="spec">
@@ -248,7 +253,7 @@ isUsed.call(code),</code></pre></figure>
               <figure class="excerpt"><figcaption>generated/quint/session.qnt</figcaption><pre tabindex="0" role="group" aria-label="generated/quint/session.qnt の抜粋" data-source="generated/quint/session.qnt"><code>pure def replayDetected(code: Code): bool = isUsed(code)</code></pre></figure>
             </div>
             <div class="panel" data-panel="code">
-              <p class="panel-title">TypeScript / Java / Go / Rust</p>
+              <p class="panel-title">TypeScript / Java / Go / Rust / Blood</p>
               <p class="panel-text">各言語の関数が生成されます。</p>
               <figure class="excerpt"><figcaption>generated/typescript/session.ts</figcaption><pre tabindex="0" role="group" aria-label="generated/typescript/session.ts の抜粋" data-source="generated/typescript/session.ts"><code>const replayDetected = (code: Code): boolean =&gt; {</code></pre></figure>
             </div>
@@ -362,8 +367,9 @@ isUsed.call(code),</code></pre></figure>
             <text class="c-sub" x="268" y="343">DSL の評価結果と比較テスト</text>
             <path class="c-pulse" d="M40,368H296Q304,368 304,376V420C294.67,417.33 285.33,414.67 276,412C276,425.33 276,438.67 276,452C285.33,449.33 294.67,446.67 304,444V524C296.85,524 290.25,527.81 286.68,534C283.11,540.19 283.11,547.81 286.68,554C290.25,560.19 296.85,564 304,564V636C294.67,642.67 285.33,649.33 276,656C276,656 276,656 276,656C285.33,662.67 294.67,669.33 304,676V712Q304,720 296,720H40Q32,720 32,712V376Q32,368 40,368Z"/>
             <path class="c-block" d="M40,368H296Q304,368 304,376V420C294.67,417.33 285.33,414.67 276,412C276,425.33 276,438.67 276,452C285.33,449.33 294.67,446.67 304,444V524C296.85,524 290.25,527.81 286.68,534C283.11,540.19 283.11,547.81 286.68,554C290.25,560.19 296.85,564 304,564V636C294.67,642.67 285.33,649.33 276,656C276,656 276,656 276,656C285.33,662.67 294.67,669.33 304,676V712Q304,720 296,720H40Q32,720 32,712V376Q32,368 40,368Z"/>
-            <text class="c-block-title" x="154" y="540" text-anchor="middle">生成されたロジック</text>
-            <text class="c-block-sub" x="154" y="568" text-anchor="middle">TypeScript / Java / Go / Rust</text>
+            <text class="c-block-title" x="154" y="532" text-anchor="middle">生成されたロジック</text>
+            <text class="c-block-sub" x="154" y="560" text-anchor="middle">TypeScript / Java / Go /</text>
+            <text class="c-block-sub" x="154" y="580" text-anchor="middle">Rust / Blood</text>
             <g class="c-part" data-part="0" data-x="304" data-y="432" data-width="400" data-height="96" data-bad="44" data-away="72" data-fit="0,12 -9.33,14.67 -18.67,17.33 -28,20 -28,6.67 -28,-6.67 -28,-20 -18.67,-17.33 -9.33,-14.67 0,-12" data-clash="0,28 -9.33,28 -18.67,28 -28,28 -28,9.33 -28,-9.33 -28,-28 -18.67,-28 -9.33,-28 0,-28" transform="translate(304 432)">
               <path class="c-body" d="M0,-48H392Q400,-48 400,-40V40Q400,48 392,48H0V12C-9.33,14.67 -18.67,17.33 -28,20C-28,6.67 -28,-6.67 -28,-20C-18.67,-17.33 -9.33,-14.67 0,-12Z"/>
               <path class="c-icon" d="M7,-4L-7,-7V7L7,4Z" transform="translate(31 -17)"/>
@@ -466,10 +472,11 @@ isUsed.call(code),</code></pre></figure>
             <path class="c-block" d="M16,200H84Q92,200 92,208V241C86.67,239.33 81.33,237.67 76,236C76,244 76,252 76,260C81.33,258.33 86.67,256.67 92,255V292C87.71,292 83.75,294.29 81.61,298C79.46,301.71 79.46,306.29 81.61,310C83.75,313.71 87.71,316 92,316V348C86.67,352 81.33,356 76,360C76,360 76,360 76,360C81.33,364 86.67,368 92,372V388Q92,396 84,396H16Q8,396 8,388V208Q8,200 16,200Z"/>
             <text class="c-block-title" x="46" y="220" text-anchor="middle">生成された</text>
             <text class="c-block-title" x="46" y="237" text-anchor="middle">ロジック</text>
-            <text class="c-block-sub" x="44" y="322" text-anchor="middle">TypeScript</text>
-            <text class="c-block-sub" x="44" y="337" text-anchor="middle">Java</text>
-            <text class="c-block-sub" x="44" y="352" text-anchor="middle">Go</text>
-            <text class="c-block-sub" x="44" y="367" text-anchor="middle">Rust</text>
+            <text class="c-block-sub" x="44" y="321" text-anchor="middle">TypeScript</text>
+            <text class="c-block-sub" x="44" y="336" text-anchor="middle">Java</text>
+            <text class="c-block-sub" x="44" y="351" text-anchor="middle">Go</text>
+            <text class="c-block-sub" x="44" y="366" text-anchor="middle">Rust</text>
+            <text class="c-block-sub" x="44" y="381" text-anchor="middle">Blood</text>
             <text class="c-band" x="104" y="214">自由に構築する部分</text>
             <g class="c-part" data-part="0" data-x="92" data-y="248" data-width="204" data-height="48" data-bad="28" data-away="44" data-fit="0,7 -5.33,8.67 -10.67,10.33 -16,12 -16,4 -16,-4 -16,-12 -10.67,-10.33 -5.33,-8.67 0,-7" data-clash="0,17 -5.33,17 -10.67,17 -16,17 -16,5.67 -16,-5.67 -16,-17 -10.67,-17 -5.33,-17 0,-17" transform="translate(92 248)">
               <path class="c-body" d="M0,-24H196Q204,-24 204,-16V16Q204,24 196,24H0V7C-5.33,8.67 -10.67,10.33 -16,12C-16,4 -16,-4 -16,-12C-10.67,-10.33 -5.33,-8.67 0,-7Z"/>
@@ -958,10 +965,11 @@ isUsed.call(code),</code></pre></figure>
         <p><code>response_type</code> や <code>grant_type</code> に未対応の値を指定すると、エラーになります。<code>claims</code>、<code>acr_values</code>、<code>ui_locales</code>、<code>display</code>、<code>login_hint</code> は、指定しても無視されます。</p>
         <h3>対応範囲の考え方</h3>
         <p>ここに示したのは主な要件で、各仕様のすべての要件を満たすことを示すものではありません。実装または検証が未完了の要件は、理由とともに一覧で管理しています。OpenID Foundation の認定は取得していません。</p>
+        <p><a href="https://github.com/anomalyco/blood">Blood</a> は開発初期の言語で、互換性が保証されていません。Blood の生成コードは、比較と評価を目的としています。本番環境での使用は推奨しません。</p>
         <h3>開発予定</h3>
         <p>データベースや画面などを、プラグインとして追加できる仕組みを提供する予定です。プラグインが守るべき制約は、型やスキーマで表現します。</p>
-        <p>生成する言語に、<a href="https://github.com/lyren-lang/lyren">Lyren</a> と <a href="https://github.com/anomalyco/blood">Blood</a> を追加する予定です。Lyren は依存型を備え、プログラムの性質を証明できる言語です。プラグインの制約の表現にも、依存型を活用する方針です。実行用のコードに加えて、不変条件の証明の生成を目指しています。Blood では、実行用のコードを生成します。</p>
-        <p>どちらの言語も開発初期の段階で、互換性は保証されていません。saniwa の対応は試作の段階で、現時点では利用できません。</p>
+        <p>生成する言語に、<a href="https://github.com/lyren-lang/lyren">Lyren</a> を追加する予定です。Lyren は依存型を備え、プログラムの性質を証明できる言語です。プラグインの制約の表現にも、依存型を活用する方針です。実行用のコードに加えて、不変条件の証明の生成を目指しています。</p>
+        <p>Lyren は開発初期の段階で、互換性は保証されていません。saniwa の対応は試作の段階で、現時点では利用できません。</p>
       </section>
 
       <section id="how">
@@ -1149,13 +1157,14 @@ isUsed.call(code),</code></pre></figure>
           </li>
           <li>
             <h3>コードの生成</h3>
-            <p>このルールから、4言語の関数が生成されます。コメントにルールの ID が出力されるため、生成コードから DSL の定義を参照できます。</p>
+            <p>このルールから、5言語の関数が生成されます。コメントにルールの ID が出力されるため、生成コードから DSL の定義を参照できます。</p>
             <div class="tabs" data-tabs>
               <div class="tablist" aria-label="言語" hidden>
                 <button type="button" id="tab-typescript" aria-controls="panel-typescript">TypeScript</button>
                 <button type="button" id="tab-java" aria-controls="panel-java">Java</button>
                 <button type="button" id="tab-go" aria-controls="panel-go">Go</button>
                 <button type="button" id="tab-rust" aria-controls="panel-rust">Rust</button>
+                <button type="button" id="tab-blood" aria-controls="panel-blood">Blood</button>
               </div>
               <div class="tabpanel" id="panel-typescript">
                 <h4>TypeScript</h4>
@@ -1189,6 +1198,14 @@ func (p *Provider) ReplayDetected(code Code) bool {
 pub fn replay_detected(&amp;self, code: &amp;Code) -&gt; bool {
     // session/code/replay-denied: 使用済みの認可コードの再提示を拒否する
     self.is_used(code)
+}</code></pre></figure>
+              </div>
+              <div class="tabpanel" id="panel-blood">
+                <h4>Blood</h4>
+                <figure class="excerpt"><figcaption>generated/blood/session.blood</figcaption><pre tabindex="0" role="group" aria-label="generated/blood/session.blood の抜粋" data-source="generated/blood/session.blood"><code>/// 使用済みコードの再提示か判定する
+pub fn Rules.replay_detected&lt;E: Externs&gt;(rules: Rules&lt;E&gt;, code: Code) -&gt; bool {
+    // session/code/replay-denied: 使用済みの認可コードの再提示を拒否する
+    rules.is_used(code)
 }</code></pre></figure>
               </div>
             </div>
@@ -1358,7 +1375,7 @@ val singleExchange = grants.forall(first =&gt; grants.forall(second =&gt; ((firs
         <p>Pull Request ごとに、次の項目を自動で検証しています。</p>
         <ul>
           <li>要件とルールの対応に漏れがないこと。未対応の要件は、理由の登録を必須としています</li>
-          <li>4言語の生成コードの実行結果が、DSL の評価結果と一致すること。関数ごとに1,000件のテストデータで比較します</li>
+          <li>5言語の生成コードの実行結果が、DSL の評価結果と一致すること。関数ごとに1,000件のテストデータで比較します</li>
           <li>複数タブでの操作と Cookie を悪用した攻撃で、主要な不変条件に違反しないこと。ランダムな操作シナリオを最大10,000件実行します</li>
           <li>生成コードが最新の DSL と一致し、各言語で正常にコンパイルできること</li>
         </ul>
@@ -1385,8 +1402,8 @@ val singleExchange = grants.forall(first =&gt; grants.forall(second =&gt; ((firs
             <rect class="c-bar" x="28" y="120" width="44" height="4" rx="2"/>
             <rect class="c-bar" x="28" y="138" width="56" height="4" rx="2"/>
             <text class="c-caption" x="60" y="256" text-anchor="middle">クライアント</text>
-            <rect class="e-transaction" x="480" y="40" width="248" height="344" rx="12"/>
-            <text class="c-note e-transaction-label" x="494" y="58">トランザクション</text>
+            <rect class="e-transaction" x="464" y="36" width="264" height="348" rx="12"/>
+            <text class="c-note e-transaction-label" x="478" y="57">トランザクション</text>
             <g class="e-stage" data-pick="receive">
               <path class="e-hit" d="M106,66H260V110H106Z"/>
               <path class="c-link e-path" d="M104,96H256" data-route="receive"/>
@@ -1435,7 +1452,7 @@ val singleExchange = grants.forall(first =&gt; grants.forall(second =&gt; ((firs
             <circle class="e-dot" cx="34" cy="12" r="2.5"/>
             <text class="c-caption" x="56" y="34" text-anchor="middle">クライアント</text>
             <rect class="e-transaction" x="150" y="70" width="186" height="166" rx="10"/>
-            <text class="c-note e-transaction-label" x="144" y="228" text-anchor="end">トランザクション</text>
+            <text class="c-note e-transaction-label" x="140" y="228" text-anchor="end">トランザクション</text>
             <g class="e-stage" data-pick="receive">
               <path class="e-hit" d="M46,42H164V62H46Z"/>
               <path class="c-link e-path" d="M56,40V74" data-route="receive"/>
@@ -1458,10 +1475,10 @@ val singleExchange = grants.forall(first =&gt; grants.forall(second =&gt; ((firs
               <text class="c-note" x="222" y="186" text-anchor="end">現在の状態</text>
             </g>
             <g class="e-stage" data-pick="store">
-              <path class="e-hit" d="M284,170H334V192H284Z"/>
-              <path class="c-link e-path" d="M280,136V184" data-route="store"/>
-              <path class="c-head" d="M280,192l-5,-9h10Z"/>
-              <text class="c-note" x="286" y="186">状態保存</text>
+              <path class="e-hit" d="M276,170H326V192H276Z"/>
+              <path class="c-link e-path" d="M272,136V184" data-route="store"/>
+              <path class="c-head" d="M272,192l-5,-9h10Z"/>
+              <text class="c-note" x="278" y="186">状態保存</text>
               <g class="e-node">
                 <path class="e-db" d="M204,198v28a52,6 0 0 0 104,0v-28"/>
                 <ellipse class="e-db" cx="256" cy="198" rx="52" ry="6"/>
@@ -1551,7 +1568,6 @@ val singleExchange = grants.forall(first =&gt; grants.forall(second =&gt; ((firs
       <section id="example">
         <h2>参考実装</h2>
         <p>リポジトリの <code>examples/typescript-op</code> に、画面を備えた OpenID Provider とデモ用クライアントを用意しています。対応言語は TypeScript のみです。</p>
-        <p class="note">ソースコードは非公開のため、実行にはリポジトリへのアクセス権が必要です。</p>
         <h3>動作環境</h3>
         <ul>
           <li>Node.js 24 以上</li>
@@ -1560,6 +1576,11 @@ val singleExchange = grants.forall(first =&gt; grants.forall(second =&gt; ((firs
         </ul>
         <h3>実行手順</h3>
         <ol class="procedure">
+          <li>
+            <h4>リポジトリの取得</h4>
+            <pre tabindex="0" role="group" aria-label="リポジトリを取得するコマンド"><code>git clone https://github.com/iwasa-kosui/saniwa.git
+cd saniwa</code></pre>
+          </li>
           <li>
             <h4>依存パッケージのインストール</h4>
             <pre tabindex="0" role="group" aria-label="依存パッケージのインストールコマンド"><code>pnpm install</code></pre>
