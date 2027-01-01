@@ -702,7 +702,7 @@ isUsed.call(code),</code></pre></figure>
           <li>トークンの失効とイントロスペクションのエンドポイント</li>
           <li>動的クライアント登録と Client ID Metadata Document</li>
         </ul>
-        <p>Client ID Metadata Document は、メタデータのバリデーションのみ実装済みです。認可フローでは利用できません。</p>
+        <p>Client ID Metadata Document は、メタデータのバリデーションと、認可フローの処理まで実装済みです。メタデータをネットワークから取得する処理は未実装のため、参考実装では無効にしています。</p>
         <p>画面、HTTP サーバー、データの永続化、ID Token の署名は、生成の対象外です。アプリケーション側で必要な実装は、<a href="#embed">組み込み方</a>で説明します。</p>
         <h3>対応する値</h3>
         <dl class="values">

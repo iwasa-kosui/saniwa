@@ -1592,6 +1592,19 @@ export const rfcPublicAuthNotRelied = defineRequirement({
   condition: "公開クライアントに認証の方法を設けたとき",
 });
 
+export const rfcRepeatedAuthorization = defineRequirement({
+  id: "rfc6749/client-impersonation/repeated-requests",
+  title: "クライアントを確かめずに、繰り返しの認可リクエストを自動で処理しない",
+  document: rfc6749,
+  section: "10.2",
+  url: "https://www.rfc-editor.org/rfc/rfc6749.html#section-10.2",
+  keyword: "SHOULD NOT",
+  quote: "The authorization server SHOULD NOT process repeated authorization requests automatically (without active resource owner interaction) without authenticating the client or relying on other measures to ensure that the repeated request comes from the original client and not an impersonator.",
+  quoteVerified: true,
+  subject: "OP",
+  condition: "同じクライアントを名乗る認可リクエストが繰り返されたとき",
+});
+
 export const rfcSingleAuthMethod = defineRequirement({
   id: "rfc6749/client-auth/single-method",
   title: "1つのリクエストで複数の認証の方法を使わない",
@@ -2639,6 +2652,7 @@ export const requirements = [
   rfc9110UserinfoRecipient,
   rfcClientIdNotAlone,
   rfcPublicAuthNotRelied,
+  rfcRepeatedAuthorization,
   rfcSingleAuthMethod,
   rfcBasicSupported,
   rfcBodyCredentials,

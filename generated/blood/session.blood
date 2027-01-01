@@ -266,6 +266,9 @@ pub enum RedirectError {
 pub enum NoRedirectReason {
     UnknownClient,
     MismatchedRedirectUri,
+    ClientDocumentUnavailable,
+    ClientDocumentRejected,
+    UntrustedDestination,
 }
 
 @derive(Copy, std.Eq, std.Hash, std.Show)
@@ -329,10 +332,17 @@ pub enum RequestState {
     Failed(Failure),
 }
 
+@derive(Copy, std.Eq, std.Hash, std.Show)
+pub enum RegistrationSource {
+    Preregistered,
+    Document,
+}
+
 @derive(std.Eq, std.Hash)
 pub struct Consent {
     pub account: AccountId
     pub client: ClientId
+    pub source: RegistrationSource
     pub r#scope: ScopeToken
 }
 
@@ -340,6 +350,7 @@ pub struct Consent {
 pub struct AuthRequest {
     pub binding: RequestBindingId
     pub client: ClientId
+    pub source: RegistrationSource
     pub redirect_uri: RedirectUri
     pub scopes: Set<ScopeToken>
     pub prompts: Set<Prompt>
@@ -352,7 +363,7 @@ pub struct AuthRequest {
     pub state: RequestState
 }
 
-@derive(std.Eq, std.Hash)
+@derive(std.Eq)
 pub struct StartParams {
     pub browser: BrowserId
     pub client: ClientId
@@ -368,12 +379,14 @@ pub struct StartParams {
     pub r#scope: ScopeParam
     pub request_object: RequestObjectUse
     pub malformed: bool
+    pub document: Option<DocumentResponse>
 }
 
 @derive(std.Eq)
 pub struct Code {
     pub account: AccountId
     pub client: ClientId
+    pub source: RegistrationSource
     pub redirect_uri: RedirectUri
     pub code_challenge: Option<CodeChallenge>
     pub nonce: Option<Nonce>
@@ -656,6 +669,8 @@ pub enum BodySecret {
     NoSecret,
     UnreadableSecret,
     ReadableSecret(ClientSecret),
+    UnsupportedCredentials,
+    CombinedCredentials,
 }
 
 pub struct PresentedClient {
@@ -949,6 +964,7 @@ pub struct ProviderMetadata {
     pub request_parameter_supported: bool
     pub request_uri_parameter_supported: bool
     pub authorization_response_iss_parameter_supported: bool
+    pub client_id_metadata_document_supported: bool
 }
 
 /// session/authorization-code/format: 認可コードは、256ビットの値を base64url で表した43文字である
@@ -1049,6 +1065,9 @@ pub fn ClaimName.as_str(value: ClaimName) -> view str { value.text }
 pub enum PageReason {
     UnknownClient,
     MismatchedRedirectUri,
+    ClientDocumentUnavailable,
+    ClientDocumentRejected,
+    UntrustedDestination,
     AlreadyCompleted,
     UnknownRequest,
 }
@@ -1078,13 +1097,19 @@ pub enum Screen {
 pub struct InteractionPage {
     pub status: saniwa.Int
     pub client: ClientId
+    pub discovered: Option<ClientPresentation>
     pub screen: Screen
     pub refusal: Option<Refusal>
 }
 
+@derive(std.Eq, std.Hash)
+pub struct CompletionPage {
+    pub discovered: Option<ClientPresentation>
+}
+
 pub enum AuthorizationResponse {
     Interact(InteractionPage),
-    Complete,
+    Complete(CompletionPage),
     Redirect(AuthorizationRedirect),
     ShowError(ErrorPage),
 }
@@ -1272,7 +1297,24 @@ pub enum DocumentFailure {
     NoSupportedMethod,
     NoSupportedGrantType,
     NoSupportedResponseType,
+    AmbiguousRedirectAddress,
     RegistrationRejected(Set<RegistrationRule>),
+}
+
+@derive(Copy, std.Eq, std.Hash, std.Show)
+pub enum ClientIdMetadataDocuments {
+    Disabled,
+    Enabled,
+}
+
+@derive(std.Eq, std.Hash)
+pub struct ClientPresentation {
+    pub host: UriHost
+    pub port: Option<UriPort>
+    pub redirect_host: UriHost
+    pub redirect_port: Option<UriPort>
+    pub redirect_scheme: UriScheme
+    pub may_reach_local_app: bool
 }
 
 @derive(std.Eq)
@@ -1304,6 +1346,7 @@ pub struct StartRequestActionInput {
     pub r#scope: ScopeParam
     pub request_object: RequestObjectUse
     pub malformed: bool
+    pub document: Option<DocumentResponse>
     pub authorization_code: AuthorizationCode
     pub request_secret: RequestSecret
 }
@@ -1743,6 +1786,8 @@ pub struct Config {
     pub registered_clients: Map<ClientId, ClientRegistration>
     /// session/config/endpoints-value: エンドポイントの URL を、配備ごとに決める
     pub endpoints: Endpoints
+    /// session/config/client-id-metadata-documents: クライアントのメタデータ文書による登録を使うかを、配備ごとに決める
+    pub client_id_metadata_documents: ClientIdMetadataDocuments
 }
 
 /// モデル検査で使う設定。本番では使わない
@@ -1808,6 +1853,7 @@ pub fn Config.model_checking() -> Config {
             user_info: ServerUri { text: "https://op.example/userinfo" },
             jwks: ServerUri { text: "https://op.example/jwks" },
         },
+        client_id_metadata_documents: ClientIdMetadataDocuments.Enabled,
     }
 }
 
@@ -1852,19 +1898,6 @@ pub fn Rules.config<E: Externs>(rules: Rules<E>) -> view Config { rules.config }
 /// S256 の code_challenge を code_verifier から計算する
 pub fn Rules.s256_challenge<E: Externs>(rules: Rules<E>, verifier: CodeVerifier) -> CodeChallenge {
     rules.externs.base64url(rules.externs.sha256(rules.externs.ascii_bytes(verifier)))
-}
-
-/// 認可の開始で、client_id からクライアントの登録内容を求める。登録内容が無ければ、リダイレクトしない失敗の理由を返す
-pub fn Rules.registration_of<E: Externs>(
-    rules: Rules<E>,
-    client: ClientId,
-) -> Result<ClientRegistration, NoRedirectReason> {
-    // session/destination/known-client: client_id が登録済みでなければ、リダイレクトしない
-    if !rules.config.registered_clients.contains(client) {
-        .Err(NoRedirectReason.UnknownClient)
-    } else {
-        .Ok(saniwa.map_at(rules.config.registered_clients, client))
-    }
 }
 
 /// 設定で渡す認可リクエストの有効期間が、許す範囲にあるか判定する
@@ -1933,6 +1966,91 @@ pub fn Rules.is_localhost_name<E: Externs>(rules: Rules<E>, host: UriHost) -> bo
         // session/redirect-uri/localhost-name: ホストの最後の要素が localhost である
         label.as_str() == "localhost"
     })
+}
+
+/// ホストの1つの要素が、0 から 9 の数字を含むか判定する
+pub fn Rules.has_digit<E: Externs>(rules: Rules<E>, label: HostLabel) -> bool {
+    // session/redirect-uri/digit-in-label: 要素を 0 から 9 のどれかで区切ると、2つ以上に分かれる
+    saniwa.fold(
+        saniwa.split(label.as_str().to_owned(), "0", { part => HostLabel { text: part.clone() } }),
+        saniwa.Int.new(0),
+        { move count: saniwa.Int, _piece => count.add(saniwa.Int.new(1)) },
+    ) >
+        saniwa.Int.new(1) ||
+        saniwa.fold(
+            saniwa.split(label.as_str().to_owned(), "1", { part => HostLabel { text: part.clone() } }),
+            saniwa.Int.new(0),
+            { move count: saniwa.Int, _piece => count.add(saniwa.Int.new(1)) },
+        ) >
+            saniwa.Int.new(1) ||
+        saniwa.fold(
+            saniwa.split(label.as_str().to_owned(), "2", { part => HostLabel { text: part.clone() } }),
+            saniwa.Int.new(0),
+            { move count: saniwa.Int, _piece => count.add(saniwa.Int.new(1)) },
+        ) >
+            saniwa.Int.new(1) ||
+        saniwa.fold(
+            saniwa.split(label.as_str().to_owned(), "3", { part => HostLabel { text: part.clone() } }),
+            saniwa.Int.new(0),
+            { move count: saniwa.Int, _piece => count.add(saniwa.Int.new(1)) },
+        ) >
+            saniwa.Int.new(1) ||
+        saniwa.fold(
+            saniwa.split(label.as_str().to_owned(), "4", { part => HostLabel { text: part.clone() } }),
+            saniwa.Int.new(0),
+            { move count: saniwa.Int, _piece => count.add(saniwa.Int.new(1)) },
+        ) >
+            saniwa.Int.new(1) ||
+        saniwa.fold(
+            saniwa.split(label.as_str().to_owned(), "5", { part => HostLabel { text: part.clone() } }),
+            saniwa.Int.new(0),
+            { move count: saniwa.Int, _piece => count.add(saniwa.Int.new(1)) },
+        ) >
+            saniwa.Int.new(1) ||
+        saniwa.fold(
+            saniwa.split(label.as_str().to_owned(), "6", { part => HostLabel { text: part.clone() } }),
+            saniwa.Int.new(0),
+            { move count: saniwa.Int, _piece => count.add(saniwa.Int.new(1)) },
+        ) >
+            saniwa.Int.new(1) ||
+        saniwa.fold(
+            saniwa.split(label.as_str().to_owned(), "7", { part => HostLabel { text: part.clone() } }),
+            saniwa.Int.new(0),
+            { move count: saniwa.Int, _piece => count.add(saniwa.Int.new(1)) },
+        ) >
+            saniwa.Int.new(1) ||
+        saniwa.fold(
+            saniwa.split(label.as_str().to_owned(), "8", { part => HostLabel { text: part.clone() } }),
+            saniwa.Int.new(0),
+            { move count: saniwa.Int, _piece => count.add(saniwa.Int.new(1)) },
+        ) >
+            saniwa.Int.new(1) ||
+        saniwa.fold(
+            saniwa.split(label.as_str().to_owned(), "9", { part => HostLabel { text: part.clone() } }),
+            saniwa.Int.new(0),
+            { move count: saniwa.Int, _piece => count.add(saniwa.Int.new(1)) },
+        ) >
+            saniwa.Int.new(1)
+}
+
+/// ホストが IP アドレスを表すか判定する。コロンを含むホストは IPv6 の表記、最後の要素が数字を含み xn-- を含まないホストは IPv4 の表記とみなす。0x7f.1 や 2130706433 のような別表記も含む
+pub fn Rules.is_address_host<E: Externs>(rules: Rules<E>, host: UriHost) -> bool {
+    // session/redirect-uri/address-host: ホストがコロンを含むか、最後の要素が数字を含み xn-- を含まなければ、IP アドレスとみなす
+    saniwa.fold(
+        saniwa.split(host.as_str().to_owned(), ":", { part => HostLabel { text: part.clone() } }),
+        saniwa.Int.new(0),
+        { move count: saniwa.Int, _part => count.add(saniwa.Int.new(1)) },
+    ) >
+        saniwa.Int.new(1) ||
+        saniwa.fold(saniwa.split(host.as_str().to_owned(), ".", { part => HostLabel { text: part.clone() } }), false, { move _found: bool, label =>
+            rules.has_digit(label) &&
+                saniwa.fold(
+                    saniwa.split(label.as_str().to_owned(), "xn--", { part => HostLabel { text: part.clone() } }),
+                    saniwa.Int.new(0),
+                    { move count: saniwa.Int, _piece => count.add(saniwa.Int.new(1)) },
+                ) ==
+                    saniwa.Int.new(1)
+        })
 }
 
 /// 登録内容の application_type を返す。省略されていれば web とする
@@ -2198,62 +2316,6 @@ pub fn Rules.registered_clients_allowed<E: Externs>(
     })
 }
 
-/// 提示された認証情報が、登録した認証の方法と client_secret に一致するか判定する
-pub fn Rules.credentials_match<E: Externs>(
-    rules: Rules<E>,
-    registered: ClientAuthentication,
-    presented: ClientCredentials,
-) -> bool {
-    match registered {
-        .NoAuthentication => {
-            // session/client-auth/public: 公開クライアントは、認証情報を付けない場合だけ受け付ける
-            presented is .NoCredentials
-        }
-        .SecretBasic(basic_digest) => {
-            // session/client-auth/basic: client_secret_basic のクライアントは、HTTP Basic で送った client_secret が一致する場合だけ受け付ける
-            match presented {
-                .NoCredentials => false,
-                .BasicCredentials(basic) => rules.secret_digest_of(basic) == basic_digest,
-                .PostCredentials(_) => false,
-            }
-        }
-        .SecretPost(post_digest) => {
-            // session/client-auth/post: client_secret_post のクライアントは、リクエスト本文で送った client_secret が一致する場合だけ受け付ける
-            match presented {
-                .NoCredentials => false,
-                .BasicCredentials(_) => false,
-                .PostCredentials(post) => rules.secret_digest_of(post) == post_digest,
-            }
-        }
-    }
-}
-
-/// トークンエンドポイントのクライアントが登録済みで、認証情報が登録内容に一致するか判定する
-pub fn Rules.client_authenticated<E: Externs>(
-    rules: Rules<E>,
-    client: ClientId,
-    credentials: ClientCredentials,
-) -> bool {
-    // session/client-auth/known-client: 登録済みでないクライアントは、認証に失敗とする
-    if rules.config.registered_clients.contains(client) {
-        rules.credentials_match(saniwa.map_at(rules.config.registered_clients, client).authentication, credentials)
-    } else {
-        false
-    }
-}
-
-/// OP の設定とクライアントの種別から、認可リクエストに code_challenge を必須とするか判定する
-pub fn Rules.pkce_required<E: Externs>(
-    rules: Rules<E>,
-    settings: OpSettings,
-    authentication: ClientAuthentication,
-) -> bool {
-    // session/pkce/public-required: 公開クライアントには、設定によらず PKCE を必須とする
-    authentication == ClientAuthentication.NoAuthentication ||
-        // session/pkce/all-required: 設定がすべてのクライアントを対象とするなら、機密クライアントにも PKCE を必須とする
-        settings.pkce == PkceRequirement.AllClients
-}
-
 /// 発行者の識別子かエンドポイントの URI を部品に分ける。解釈できなければ失敗を返す
 pub fn Rules.parse_server_uri<E: Externs>(rules: Rules<E>, uri: ServerUri) -> Result<UriParts, UriError> {
     // session/server-uri/interpretation: 解釈できない発行者の識別子とエンドポイントは、失敗として返す
@@ -2311,6 +2373,539 @@ pub fn Rules.id_token_claims_of<E: Externs>(rules: Rules<E>, code: Code, now: sa
     }
 }
 
+/// client_id を URL として部品に分ける。解釈できなければ失敗を返す
+pub fn Rules.parse_client_identifier<E: Externs>(rules: Rules<E>, client: ClientId) -> Result<UriParts, UriError> {
+    // session/client-identifier/interpretation: URL として解釈できない client_id は、失敗として返す
+    match rules.externs.interpret_client_identifier(client) {
+        .Ok(parts) => .Ok(parts.clone()),
+        .Err(failure) => .Err(failure),
+    }
+}
+
+/// パスを / で区切った要素に、. か .. を表すものがあるか判定する。ドットを %2e か %2E で書いた要素も対象にする
+pub fn Rules.has_dot_segment<E: Externs>(rules: Rules<E>, path: UriPath) -> bool {
+    saniwa.fold(saniwa.split(path.as_str().to_owned(), "/", { part => PathSegment { text: part.clone() } }), false, { move found: bool, segment =>
+        found ||
+            // session/client-identifier/dot-segment: パスの要素が . か .. を表す。ドットは %2e か %2E でもよい
+            saniwa.set_of<PathSegment>([
+                PathSegment { text: "." },
+                PathSegment { text: "%2e" },
+                PathSegment { text: "%2E" },
+                PathSegment { text: ".." },
+                PathSegment { text: ".%2e" },
+                PathSegment { text: ".%2E" },
+                PathSegment { text: "%2e." },
+                PathSegment { text: "%2e%2e" },
+                PathSegment { text: "%2e%2E" },
+                PathSegment { text: "%2E." },
+                PathSegment { text: "%2E%2e" },
+                PathSegment { text: "%2E%2E" },
+            ]).contains(segment)
+    })
+}
+
+/// client_id の部品が、発行者の識別子の部品と異なるか判定する。部品は元の文字列の部分文字列なので、部品がすべて等しければ文字列も等しい
+pub fn Rules.differs_from_issuer<E: Externs>(rules: Rules<E>, parts: UriParts) -> bool {
+    // session/client-identifier/not-issuer: client_id は、自分の発行者の識別子と異なる
+    match rules.parse_server_uri(rules.config.issuer) {
+        .Ok(issuer_parts) => parts != issuer_parts,
+        .Err(_) => false,
+    }
+}
+
+/// client_id の URL の部品が、クライアントのメタデータ文書の URL の条件をすべて満たすか判定する
+pub fn Rules.client_identifier_parts_allowed<E: Externs>(rules: Rules<E>, parts: UriParts) -> bool {
+    // session/client-identifier/https: client_id の URL は https である
+    parts.scheme.as_str() == "https" &&
+        // session/client-identifier/no-userinfo: client_id の URL は userinfo を含まない
+        parts.userinfo.is_none() &&
+        // session/client-identifier/path: client_id の URL は、空でも / でもないパスを持つ
+        !saniwa.set_of<UriPath>([UriPath { text: "" }, UriPath { text: "/" }]).contains(parts.path) &&
+        !rules.has_dot_segment(parts.path) &&
+        // session/client-identifier/no-query: client_id の URL はクエリを含まない
+        parts.query.is_none() &&
+        // session/client-identifier/no-fragment: client_id の URL はフラグメントを含まない
+        parts.fragment.is_none() &&
+        rules.differs_from_issuer(parts)
+}
+
+/// client_id が、クライアントのメタデータ文書の URL として正しいか判定する。外側の層は、リクエストの client_id を正規化せずに渡す。この規則は、client_id が登録済みかどうかと、文書による登録を使う設定かどうかを判定しない。このため、外側の層は、この規則の結果だけで文書を取得せず、usesMetadataDocument の結果で決める。この規則は、ホストが IP アドレスの client_id も正しいと判定する。外側の層は、名前を解決した後に実際に接続するアドレスを確認し、特別用途の IP アドレス (RFC 6890) には接続しない。ホストが IP アドレスの client_id でも、同じ確認を行う。この規則は、client_id を saniwa 自身の発行者の識別子とだけ比べる。外側の層は、信頼するほかの認可サーバーかリソースサーバーの識別子と、文字列として等しい client_id の文書を使わない
+pub fn Rules.is_client_identifier_url<E: Externs>(rules: Rules<E>, client: ClientId) -> bool {
+    match rules.parse_client_identifier(client) {
+        .Ok(parts) => {
+            // session/client-identifier/parts: 解釈できた client_id は、部品ごとの条件で判定する。ポートの有無と値は条件にしない
+            rules.client_identifier_parts_allowed(parts)
+        }
+        .Err(_) => {
+            // session/client-identifier/uninterpretable: URL として解釈できない client_id は、クライアントのメタデータ文書の URL ではない
+            false
+        }
+    }
+}
+
+/// クライアントのメタデータ文書による登録を使う設定か判定する
+pub fn Rules.client_documents_enabled<E: Externs>(rules: Rules<E>) -> bool {
+    // session/client-document/enabled: 設定が Enabled のときだけ、文書による登録を使い、メタデータで対応を示す
+    rules.config.client_id_metadata_documents == ClientIdMetadataDocuments.Enabled
+}
+
+/// クライアントのメタデータ文書で登録内容を決める client_id か判定する。設定 clientIdMetadataDocuments が Enabled で、client_id が登録済みでなく、client_id が文書の URL として正しいときだけ、真を返す。外側の層は、認可リクエストの client_id でこの規則を呼び、真のときだけ、client_id の文字列を変えずに取得先の URL として、文書を取得する。外側の層は、受け取った応答を、認可の開始の操作の document に渡す。この規則が偽のときと、応答を受け取れなかったときは、document に None を渡す。外側の層は、コードの交換では文書を取得しない。取得するときに外側の層が守る条件は、isClientIdentifierUrl、documentReadLimit、documentRegistration の説明に従う
+pub fn Rules.uses_metadata_document<E: Externs>(rules: Rules<E>, client: ClientId) -> bool {
+    rules.client_documents_enabled() &&
+        // session/client-document/not-registered: 登録済みの client_id には、文書を使わない
+        !rules.config.registered_clients.contains(client) &&
+        rules.is_client_identifier_url(client)
+}
+
+/// client_id と redirect_uri の部品から、文書で登録したクライアントの画面に表示する値を作る
+pub fn Rules.presentation_of<E: Externs>(
+    rules: Rules<E>,
+    client_parts: UriParts,
+    redirect_parts: UriParts,
+) -> ClientPresentation {
+    ClientPresentation {
+        host: client_parts.host.clone(),
+        port: client_parts.port.clone(),
+        redirect_host: redirect_parts.host.clone(),
+        redirect_port: redirect_parts.port.clone(),
+        redirect_scheme: redirect_parts.scheme.clone(),
+        // session/client-document/non-https-destination: redirect_uri のスキームが https でなければ、利用者の端末のアプリに届く可能性があると示す
+        may_reach_local_app: redirect_parts.scheme.as_str() != "https" ||
+            // session/client-document/loopback-destination: redirect_uri のホストが 127.0.0.1、[::1]、localhost か、末尾の要素が localhost の名前なら、スキームによらず、利用者の端末のアプリに届く可能性があると示す
+            (LOOPBACK_HOSTS.contains(redirect_parts.host) || rules.is_localhost_name(redirect_parts.host)),
+    }
+}
+
+/// 文書で登録するクライアントについて、画面に表示する値を返す。host と port は client_id のホスト名とポートである。redirectHost、redirectPort、redirectScheme は redirect_uri のホスト名、ポート、スキームである。port と redirectPort は、URL に書かれたポートを持ち、URL にポートが書かれていなければ None になる。mayReachLocalApp は、redirect_uri が利用者の端末のアプリに届く可能性があるときに真になる。https 以外のスキームと、ループバックのホストが該当する。名前を解決した結果は調べない。登録済みのクライアントには None を返す。redirect_uri には、受け付けた認可リクエストの値を渡す。組み込むアプリケーションは host を表示する。port が Some なら、組み込むアプリケーションはポートも表示する。redirectPort が Some なら、組み込むアプリケーションは redirect_uri のポートも表示する。mayReachLocalApp が真なら、組み込むアプリケーションは、利用者の端末のアプリに認可コードを送る可能性があることを警告する。組み込むアプリケーションは、発行の完了の要求で確認の画面を表示する場合も、同じように表示する
+pub fn Rules.client_presentation<E: Externs>(
+    rules: Rules<E>,
+    client: ClientId,
+    redirect_uri: RedirectUri,
+) -> Option<ClientPresentation> {
+    // session/client-document/presented: 文書で登録するクライアントには、client_id のホスト名とポートと、redirect_uri のホスト名、ポート、スキームを、画面に渡す
+    if rules.uses_metadata_document(client) {
+        // session/client-document/presented-parts: 画面に渡す値は、client_id と redirect_uri を URL として解釈できるときだけ作る。受け付けた認可リクエストの値は、どちらも解釈できる
+        match rules.parse_client_identifier(client) {
+            .Ok(client_parts) => {
+                // session/client-document/presented-parts: 画面に渡す値は、client_id と redirect_uri を URL として解釈できるときだけ作る。受け付けた認可リクエストの値は、どちらも解釈できる
+                match rules.parse_redirect_uri(redirect_uri) {
+                    .Ok(redirect_parts) => .Some(rules.presentation_of(client_parts, redirect_parts)),
+                    .Err(_) => .None,
+                }
+            }
+            .Err(_) => .None,
+        }
+    } else {
+        .None
+    }
+}
+
+/// クライアントのメタデータ文書として読み取る上限のバイト数を返す。外側の層は、本文がこの大きさを超えたら読み取りを打ち切り、documentRegistration の document に None を渡す
+pub fn Rules.document_read_limit<E: Externs>(rules: Rules<E>) -> saniwa.Int {
+    MAX_DOCUMENT_BYTES
+}
+
+/// 取得した応答から、検証する文書を取り出す。状態コードが 200 でないか、外側の層が文書を読み取れなかったら、失敗を返す
+pub fn Rules.read_document<E: Externs>(
+    rules: Rules<E>,
+    response: DocumentResponse,
+) -> Result<ClientDocument, DocumentFailure> {
+    // session/client-document/status: 文書の応答の状態コードは 200 である
+    if response.status == saniwa.Int.new(200) {
+        match response.document {
+            .Some(document) => .Ok(document.clone()),
+            .None => {
+                // session/client-document/readable: 外側の層が読み取れなかった文書は、受け入れない
+                .Err(DocumentFailure.UnreadableDocument)
+            }
+        }
+    } else {
+        .Err(DocumentFailure.UnexpectedStatus)
+    }
+}
+
+/// 文書の応答の状態コードが、再試行で成功する場合がある一時的な失敗を示すか判定する
+pub fn Rules.is_temporary_document_status<E: Externs>(rules: Rules<E>, status: saniwa.Int) -> bool {
+    // session/client-document/temporary-status: 文書の応答の状態コードが 408、429、500から599のいずれかなら、一時的な失敗とする
+    status == saniwa.Int.new(408) ||
+        status == saniwa.Int.new(429) ||
+        (status >= saniwa.Int.new(500) && status <= saniwa.Int.new(599))
+}
+
+/// 文書の client_id が、リクエストの client_id と文字列として一致しなければ、失敗の理由を返す
+pub fn Rules.document_identity_failure<E: Externs>(
+    rules: Rules<E>,
+    client: ClientId,
+    document: ClientDocument,
+) -> Option<DocumentFailure> {
+    // session/client-document/client-id: 文書は client_id を持ち、その値はリクエストの client_id と文字列として一致する
+    if document.client_id == .Some(client.clone()) { .None } else { .Some(DocumentFailure.ClientIdMismatch) }
+}
+
+/// 文書が共有の秘密か秘密鍵を含むか、jwks と jwks_uri をどちらも含めば、失敗の理由を返す
+pub fn Rules.document_credential_failure<E: Externs>(
+    rules: Rules<E>,
+    credentials: Set<DocumentCredential>,
+) -> Option<DocumentFailure> {
+    // session/client-document/no-client-secret: 文書に client_secret か client_secret_expires_at があれば、受け入れない
+    if credentials.contains(DocumentCredential.ClientSecret) ||
+            credentials.contains(DocumentCredential.ClientSecretExpiresAt) {
+        return .Some(DocumentFailure.SharedSecretIncluded)
+    }
+    // session/client-document/no-private-key: 文書に秘密鍵があれば、受け入れない
+    if credentials.contains(DocumentCredential.PrivateKey) {
+        return .Some(DocumentFailure.PrivateKeyIncluded)
+    }
+    // session/client-document/one-key-source: 文書に jwks と jwks_uri がどちらもあれば、受け入れない
+    if credentials.contains(DocumentCredential.Jwks) && credentials.contains(DocumentCredential.JwksUri) {
+        .Some(DocumentFailure.BothKeySourcesIncluded)
+    } else {
+        .None
+    }
+}
+
+/// 文書の token_endpoint_auth_method の値を集合にする。項目が無ければ空集合を返す
+pub fn Rules.single_auth_method<E: Externs>(rules: Rules<E>, document: ClientDocument) -> Set<DocumentAuthMethod> {
+    match document.auth_method {
+        .Some(method) => {
+            // session/client-document/single-auth-method: token_endpoint_auth_method があれば、その値を、宣言した認証の方式として扱う
+            saniwa.set_of<DocumentAuthMethod>([method.clone()])
+        }
+        .None => Set.new<DocumentAuthMethod>(),
+    }
+}
+
+/// 認証の方式を選ぶ候補を返す。token_endpoint_auth_methods_supported があればその値、無ければ token_endpoint_auth_method の値、どちらも無ければ none とする
+pub fn Rules.declared_auth_methods<E: Externs>(rules: Rules<E>, document: ClientDocument) -> Set<DocumentAuthMethod> {
+    match document.auth_methods {
+        .Some(methods) => {
+            // session/client-document/auth-methods-listed: token_endpoint_auth_methods_supported があれば、その値を候補とする
+            methods.clone()
+        }
+        .None => {
+            // session/client-document/auth-method-absent: 認証の方式を示す項目がどちらも無ければ、none だけを候補とする
+            if document.auth_method.is_none() {
+                saniwa.set_of<DocumentAuthMethod>([DocumentAuthMethod { text: "none" }])
+            } else {
+                rules.single_auth_method(document)
+            }
+        }
+    }
+}
+
+/// 認証の方式を示す項目が2つともあるとき、token_endpoint_auth_method の値が token_endpoint_auth_methods_supported に含まれるか判定する
+pub fn Rules.single_auth_method_listed<E: Externs>(rules: Rules<E>, document: ClientDocument) -> bool {
+    // session/client-document/auth-method-listed: 認証の方式を示す項目が2つともあれば、token_endpoint_auth_method の値は token_endpoint_auth_methods_supported に含まれる
+    match document.auth_methods {
+        .Some(methods) => saniwa.set_all(rules.single_auth_method(document), { method => methods.contains(method) }),
+        .None => true,
+    }
+}
+
+/// 文書が共有の秘密を使う認証の方式を宣言するか、2つの項目が食い違うか、none を選べなければ、失敗の理由を返す
+pub fn Rules.document_authentication_failure<E: Externs>(
+    rules: Rules<E>,
+    document: ClientDocument,
+) -> Option<DocumentFailure> {
+    // session/client-document/no-shared-secret-method: 文書が共有の秘密を使う認証の方式を1つでも宣言すれば、受け入れない
+    if saniwa.set_any(SHARED_SECRET_METHODS, { method =>
+            saniwa.set_union(rules.declared_auth_methods(document), rules.single_auth_method(document)).contains(method)
+        }) {
+        return .Some(DocumentFailure.SharedSecretMethod)
+    }
+    if rules.single_auth_method_listed(document) {
+        // session/client-document/none-selectable: 文書の認証の方式の候補に none がある。ほかの方式があっても誤りとしない
+        if rules.declared_auth_methods(document).contains(DocumentAuthMethod { text: "none" }) {
+            .None
+        } else {
+            .Some(DocumentFailure.NoSupportedMethod)
+        }
+    } else {
+        .Some(DocumentFailure.MethodNotListed)
+    }
+}
+
+/// 文書の grant_types を返す。項目が無ければ authorization_code だけとする
+pub fn Rules.declared_grant_types<E: Externs>(rules: Rules<E>, document: ClientDocument) -> Set<DocumentGrantType> {
+    match document.grant_types {
+        .Some(declared) => declared.clone(),
+        .None => {
+            // session/client-document/grant-types-default: 文書に grant_types が無ければ、authorization_code だけを使うものとする
+            saniwa.set_of<DocumentGrantType>([DocumentGrantType { text: "authorization_code" }])
+        }
+    }
+}
+
+/// 文書の response_types を返す。項目が無ければ code だけとする
+pub fn Rules.declared_response_types<E: Externs>(
+    rules: Rules<E>,
+    document: ClientDocument,
+) -> Set<DocumentResponseType> {
+    match document.response_types {
+        .Some(declared) => declared.clone(),
+        .None => {
+            // session/client-document/response-types-default: 文書に response_types が無ければ、code だけを使うものとする
+            saniwa.set_of<DocumentResponseType>([DocumentResponseType { text: "code" }])
+        }
+    }
+}
+
+/// 文書の grant_types に、OP が対応する値があるか判定する
+pub fn Rules.supports_declared_grant_type<E: Externs>(rules: Rules<E>, document: ClientDocument) -> bool {
+    // session/client-document/grant-types: 文書の grant_types は、OP が対応する値を1つ以上含む
+    saniwa.set_any(rules.declared_grant_types(document), { grant_type => DOCUMENT_GRANT_TYPES.contains(grant_type) })
+}
+
+/// 文書の response_types に、OP が対応する値があるか判定する
+pub fn Rules.supports_declared_response_type<E: Externs>(rules: Rules<E>, document: ClientDocument) -> bool {
+    // session/client-document/response-types: 文書の response_types は、OP が対応する値を1つ以上含む
+    saniwa.set_any(rules.declared_response_types(document), { response_type =>
+        DOCUMENT_RESPONSE_TYPES.contains(response_type)
+    })
+}
+
+/// 文書の grant_types か response_types に、OP が対応する値が1つも無ければ、失敗の理由を返す
+pub fn Rules.document_flow_failure<E: Externs>(rules: Rules<E>, document: ClientDocument) -> Option<DocumentFailure> {
+    if rules.supports_declared_grant_type(document) {
+        if rules.supports_declared_response_type(document) {
+            .None
+        } else {
+            .Some(DocumentFailure.NoSupportedResponseType)
+        }
+    } else {
+        .Some(DocumentFailure.NoSupportedGrantType)
+    }
+}
+
+/// redirect_uri が https で、ホストが 127.0.0.1 と [::1] 以外の IP アドレスの表記か判定する
+pub fn Rules.is_ambiguous_address_uri<E: Externs>(rules: Rules<E>, uri: RedirectUri) -> bool {
+    // session/client-document/redirect-address-uninterpretable: 解釈できない redirect_uri は、登録時の規則が拒否する
+    match rules.parse_redirect_uri(uri) {
+        .Ok(parts) => {
+            // session/client-document/redirect-address: 文書の https の redirect_uri のホストは、127.0.0.1 と [::1] を除き、IP アドレスの表記でない
+            parts.scheme.as_str() == "https" &&
+                rules.is_address_host(parts.host) &&
+                !LOOPBACK_HOSTS.contains(parts.host)
+        }
+        .Err(_) => false,
+    }
+}
+
+/// 文書の redirect_uri に、127.0.0.1 と [::1] 以外の IP アドレスの表記があれば、失敗の理由を返す
+pub fn Rules.document_address_failure<E: Externs>(
+    rules: Rules<E>,
+    document: ClientDocument,
+) -> Option<DocumentFailure> {
+    // session/client-document/redirect-addresses: 文書の redirect_uri に、127.0.0.1 と [::1] 以外の IP アドレスの表記が1つでもあれば、受け入れない
+    if saniwa.set_any(document.redirect_uris, { uri => rules.is_ambiguous_address_uri(uri) }) {
+        .Some(DocumentFailure.AmbiguousRedirectAddress)
+    } else {
+        .None
+    }
+}
+
+/// 文書の client_id、秘密と鍵、認証の方式、グラントと応答の種類、redirect_uri の IP アドレスの表記を順に調べ、最初に見つけた失敗の理由を返す
+pub fn Rules.document_failure_of<E: Externs>(
+    rules: Rules<E>,
+    client: ClientId,
+    document: ClientDocument,
+) -> Option<DocumentFailure> {
+    // session/client-document/check-order: 文書の検証は順に行い、最初に見つけた失敗を返す
+    match rules.document_identity_failure(client, document) {
+        .Some(identity) => .Some(identity.clone()),
+        .None => {
+            // session/client-document/check-order: 文書の検証は順に行い、最初に見つけた失敗を返す
+            match rules.document_credential_failure(document.credentials) {
+                .Some(credential) => .Some(credential.clone()),
+                .None => {
+                    // session/client-document/check-order: 文書の検証は順に行い、最初に見つけた失敗を返す
+                    match rules.document_authentication_failure(document) {
+                        .Some(authentication) => .Some(authentication.clone()),
+                        .None => {
+                            // session/client-document/check-order: 文書の検証は順に行い、最初に見つけた失敗を返す
+                            match rules.document_flow_failure(document) {
+                                .Some(flow) => .Some(flow.clone()),
+                                .None => rules.document_address_failure(document),
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// 文書で登録するクライアントの種別を決める。application_type があればその値、無ければ redirect_uri から決める
+pub fn Rules.document_application_type<E: Externs>(rules: Rules<E>, document: ClientDocument) -> ApplicationType {
+    match document.application_type {
+        .Some(declared) => declared,
+        .None => {
+            // session/client-document/application-type: 文書に application_type が無く、http のループバックの redirect_uri があれば、ネイティブクライアントとする
+            if saniwa.set_any(document.redirect_uris, { uri => rules.is_http_loopback_uri(uri) }) {
+                ApplicationType.Native
+            } else {
+                ApplicationType.Web
+            }
+        }
+    }
+}
+
+/// 文書から、公開クライアントの登録内容を作る
+pub fn Rules.registration_of_document<E: Externs>(rules: Rules<E>, document: ClientDocument) -> ClientRegistration {
+    ClientRegistration {
+        application_type: .Some(rules.document_application_type(document)),
+        redirect_uris: document.redirect_uris.clone(),
+        authentication: ClientAuthentication.NoAuthentication,
+    }
+}
+
+/// 登録内容が登録時の規則に適合すれば返す。反する規則があれば、その規則を失敗の理由に含めて返す
+pub fn Rules.accepted_registration<E: Externs>(
+    rules: Rules<E>,
+    registration: ClientRegistration,
+) -> Result<ClientRegistration, DocumentFailure> {
+    // session/client-document/registration: 文書から作った登録内容は、登録時の規則に適合する
+    if saniwa.set_size(rules.registration_findings(registration).violations) == saniwa.Int.new(0) {
+        .Ok(registration.clone())
+    } else {
+        .Err(DocumentFailure.RegistrationRejected(rules.registration_findings(registration).violations.clone()))
+    }
+}
+
+/// 取得したクライアントのメタデータ文書を検証し、登録内容を返す。client には、リクエストの client_id を渡す。client が isClientIdentifierUrl の条件を満たさなければ、文書の内容によらず失敗を返す。外側の層は、client_id の文字列を変えずに取得先の URL とし、リダイレクトを追従せず、受け取った状態コードを status に渡す。外側の層は、本文を JSON のオブジェクトとして読めないか、本文が documentReadLimit を超えるか、ClientDocument に写す項目の型か形式が合わなければ、document に None を渡す。形式に合わない項目を、項目が無いものとして渡してはならない。認証の方式、grant_types、response_types の値は、OP が対応しない値、長い値、ASCII でない値も、除かずにそのまま渡す。空の文字列は値の名前にならないため、形式に合わない値とする。文書に無い項目は、None か空集合で渡す。credentials には、文書にある client_secret、client_secret_expires_at、jwks、jwks_uri を、値によらずすべて入れ、jwks の鍵が秘密鍵か共通鍵の成分を含めば PrivateKey も入れる。応答を受け取れなかったときは、この規則を呼ばない。失敗の理由は、ログと調査に使い、利用者の画面に表示しない
+pub fn Rules.document_registration<E: Externs>(
+    rules: Rules<E>,
+    client: ClientId,
+    response: DocumentResponse,
+) -> Result<ClientRegistration, DocumentFailure> {
+    if rules.is_client_identifier_url(client) {
+        match rules.read_document(response) {
+            .Ok(document) => match rules.document_failure_of(client, document) {
+                .Some(failure) => .Err(failure.clone()),
+                .None => rules.accepted_registration(rules.registration_of_document(document)),
+            },
+            .Err(unusable) => .Err(unusable.clone()),
+        }
+    } else {
+        .Err(DocumentFailure.InvalidClientIdentifier)
+    }
+}
+
+/// 登録済みでない client_id の登録内容を、外側の層が取得した文書から求める。文書を使わない client_id、文書が無い場合、文書の検証に失敗した場合は、リダイレクトしない失敗の理由を返す。文書の応答の状態コードが一時的な失敗を示す場合の理由は、文書が無い場合と同じである
+pub fn Rules.discovered_registration_of<E: Externs>(
+    rules: Rules<E>,
+    client: ClientId,
+    document: Option<DocumentResponse>,
+) -> Result<ClientRegistration, NoRedirectReason> {
+    // session/destination/known-client: client_id が登録済みでなく、文書でも登録できなければ、リダイレクトしない
+    if !rules.uses_metadata_document(client) {
+        return .Err(NoRedirectReason.UnknownClient)
+    }
+    match document {
+        .Some(response) => match rules.document_registration(client, response) {
+            .Ok(registration) => .Ok(registration.clone()),
+            .Err(_) => {
+                // session/destination/document-rejected: 文書の検証に失敗したら、認可リクエストを中止し、リダイレクトしない
+                .Err(
+                    if rules.is_temporary_document_status(response.status) {
+                        NoRedirectReason.ClientDocumentUnavailable
+                    } else {
+                        NoRedirectReason.ClientDocumentRejected
+                    },
+                )
+            }
+        },
+        .None => {
+            // session/destination/document-unavailable: 文書で登録する client_id の文書が無ければ、認可リクエストを中止し、リダイレクトしない
+            .Err(NoRedirectReason.ClientDocumentUnavailable)
+        }
+    }
+}
+
+/// 認可の開始で、client_id からクライアントの登録内容を求める。登録済みの client_id では、渡された文書を見ない。登録内容が無ければ、リダイレクトしない失敗の理由を返す
+pub fn Rules.registration_of<E: Externs>(
+    rules: Rules<E>,
+    client: ClientId,
+    document: Option<DocumentResponse>,
+) -> Result<ClientRegistration, NoRedirectReason> {
+    // session/destination/registered-first: client_id が登録済みなら、渡された文書によらず、登録内容を使う
+    if rules.config.registered_clients.contains(client) {
+        .Ok(saniwa.map_at(rules.config.registered_clients, client))
+    } else {
+        rules.discovered_registration_of(client, document)
+    }
+}
+
+/// 提示された認証情報が、登録した認証の方法と client_secret に一致するか判定する
+pub fn Rules.credentials_match<E: Externs>(
+    rules: Rules<E>,
+    registered: ClientAuthentication,
+    presented: ClientCredentials,
+) -> bool {
+    match registered {
+        .NoAuthentication => {
+            // session/client-auth/public: 公開クライアントは、認証情報を付けない場合だけ受け付ける
+            presented is .NoCredentials
+        }
+        .SecretBasic(basic_digest) => {
+            // session/client-auth/basic: client_secret_basic のクライアントは、HTTP Basic で送った client_secret が一致する場合だけ受け付ける
+            match presented {
+                .NoCredentials => false,
+                .BasicCredentials(basic) => rules.secret_digest_of(basic) == basic_digest,
+                .PostCredentials(_) => false,
+            }
+        }
+        .SecretPost(post_digest) => {
+            // session/client-auth/post: client_secret_post のクライアントは、リクエスト本文で送った client_secret が一致する場合だけ受け付ける
+            match presented {
+                .NoCredentials => false,
+                .BasicCredentials(_) => false,
+                .PostCredentials(post) => rules.secret_digest_of(post) == post_digest,
+            }
+        }
+    }
+}
+
+/// 登録済みでないクライアントを認証する。文書で登録するクライアントは、認証情報が無いときだけ受け付け、ほかの client_id は、認証に失敗とする
+pub fn Rules.discovered_client_authenticated<E: Externs>(
+    rules: Rules<E>,
+    client: ClientId,
+    credentials: ClientCredentials,
+) -> bool {
+    // session/client-auth/document-client: 文書で登録するクライアントは、公開クライアントとして扱い、認証情報を付けた交換を拒否する。登録も文書も使えない client_id は、認証に失敗とする
+    if rules.uses_metadata_document(client) {
+        rules.credentials_match(ClientAuthentication.NoAuthentication, credentials)
+    } else {
+        false
+    }
+}
+
+/// トークンエンドポイントのクライアントを認証する。登録済みのクライアントは、認証情報が登録内容に一致するか判定する。文書で登録するクライアントは、公開クライアントとして、認証情報が無いことを確認する。ほかの client_id は、認証に失敗とする
+pub fn Rules.client_authenticated<E: Externs>(
+    rules: Rules<E>,
+    client: ClientId,
+    credentials: ClientCredentials,
+) -> bool {
+    // session/client-auth/known-client: 登録済みのクライアントは、文書で登録できる client_id でも、登録内容で認証する
+    if rules.config.registered_clients.contains(client) {
+        rules.credentials_match(saniwa.map_at(rules.config.registered_clients, client).authentication, credentials)
+    } else {
+        rules.discovered_client_authenticated(client, credentials)
+    }
+}
+
+/// OP の設定とクライアントの種別から、認可リクエストに code_challenge を必須とするか判定する
+pub fn Rules.pkce_required<E: Externs>(
+    rules: Rules<E>,
+    settings: OpSettings,
+    authentication: ClientAuthentication,
+) -> bool {
+    // session/pkce/public-required: 公開クライアントには、設定によらず PKCE を必須とする
+    authentication == ClientAuthentication.NoAuthentication ||
+        // session/pkce/all-required: 設定がすべてのクライアントを対象とするなら、機密クライアントにも PKCE を必須とする
+        settings.pkce == PkceRequirement.AllClients
+}
+
 /// scope の空白で区切った値のうち、対応するものを集める。大文字小文字を区別し、ほかの値は無視する
 pub fn Rules.requested_scopes<E: Externs>(rules: Rules<E>, r#scope: ScopeParam) -> Set<ScopeToken> {
     saniwa.fold(
@@ -2339,7 +2934,7 @@ pub fn Rules.challenge_method_supported<E: Externs>(rules: Rules<E>, params: Sta
     params.code_challenge.is_none() || SUPPORTED_CHALLENGE_METHODS.contains(params.challenge_method)
 }
 
-/// 宛先と prompt 以外のパラメーターを検証し、受け付けられなければ、リダイレクトで返すエラーを返す
+/// 宛先と prompt 以外のパラメーターを検証し、受け付けられなければ、エラーを返す。エラーをリダイレクトで返すかは startFailureOf が決める
 pub fn Rules.parameter_error<E: Externs>(rules: Rules<E>, params: StartParams) -> Option<RedirectError> {
     // session/parameter/malformed: 形式に合わないか重複したパラメーターがあれば、invalid_request の失敗にする
     if params.malformed {
@@ -2385,6 +2980,42 @@ pub fn Rules.check_destination<E: Externs>(
         .None
     } else {
         .Some(NoRedirectReason.MismatchedRedirectUri)
+    }
+}
+
+/// client_id の今の登録内容の出どころを決める。登録済みの client_id は事前の登録とし、ほかは文書とする
+pub fn Rules.registration_source_of<E: Externs>(rules: Rules<E>, client: ClientId) -> RegistrationSource {
+    // session/registration-source/preregistered: 登録済みの client_id の出どころは事前の登録とし、登録済みでない client_id の出どころは文書とする
+    if rules.config.registered_clients.contains(client) {
+        RegistrationSource.Preregistered
+    } else {
+        RegistrationSource.Document
+    }
+}
+
+/// 認可リクエストのクライアントが、開始時の出どころのまま、今も有効か判定する
+pub fn Rules.registration_still_valid<E: Externs>(rules: Rules<E>, req: AuthRequest) -> bool {
+    // session/request/validity-by-source: リクエストが今も有効かは、開始時の出どころごとに判定する
+    match req.source {
+        .Preregistered => {
+            // session/request/still-registered: 事前の登録で始めたリクエストは、client_id が今も登録済みの間だけ有効である
+            if rules.config.registered_clients.contains(req.client) {
+                // session/request/registered-destination-kept: 事前の登録で始めたリクエストは、redirect_uri が今の登録内容と一致する間だけ有効である
+                match rules.check_destination(
+                        saniwa.map_at(rules.config.registered_clients, req.client),
+                        req.redirect_uri,
+                    ) {
+                    .Some(_) => false,
+                    .None => true,
+                }
+            } else {
+                false
+            }
+        }
+        .Document => {
+            // session/request/still-document: 文書で始めたリクエストは、client_id に文書を使う間だけ有効である
+            rules.uses_metadata_document(req.client)
+        }
     }
 }
 
@@ -2684,21 +3315,23 @@ pub fn Rules.consent_prompted<E: Externs>(rules: Rules<E>, prompts: Set<Prompt>,
     prompts.contains(Prompt.Consent) && !done.contains(Operation.Consent)
 }
 
-/// 求められた scope のうち、対象アカウントがクライアントに同意していないものがあるか判定する
+/// 求められた scope のうち、対象アカウントが、同じ出どころのクライアントに同意していないものがあるか判定する
 pub fn Rules.consent_missing<E: Externs>(
     rules: Rules<E>,
     consents: Set<Consent>,
     target: Option<AccountId>,
     client: ClientId,
+    source: RegistrationSource,
     scopes: Set<ScopeToken>,
 ) -> bool {
     match target {
         .Some(account) => {
-            // session/consent/missing: 求められた scope のどれかに、対象アカウントとクライアントの組の同意が無ければ、prompt が無くても同意を求める
+            // session/consent/missing: 求められた scope のどれかに、対象アカウント、クライアント、登録内容の出どころの組の同意が無ければ、prompt が無くても同意を求める
             !saniwa.set_all(scopes, { r#scope =>
                 consents.contains(Consent {
                     account: account.clone(),
                     client: client.clone(),
+                    source,
                     r#scope: r#scope.clone(),
                 })
             })
@@ -2718,9 +3351,10 @@ pub fn Rules.needs_consent<E: Externs>(
     consents: Set<Consent>,
     target: Option<AccountId>,
     client: ClientId,
+    source: RegistrationSource,
     scopes: Set<ScopeToken>,
 ) -> bool {
-    rules.consent_prompted(prompts, done) || rules.consent_missing(consents, target, client, scopes)
+    rules.consent_prompted(prompts, done) || rules.consent_missing(consents, target, client, source, scopes)
 }
 
 /// 次に必要な操作を、状態から導出する。順序は create、select_account、login、consent
@@ -2749,7 +3383,7 @@ pub fn Rules.next_operation<E: Externs>(
         return Decision.NeedsOperation(Operation.Login)
     }
     // session/operation-order/consent: login の次に consent を判定する
-    if rules.needs_consent(prompts, done, ctx.consents, target, req.client, req.scopes) {
+    if rules.needs_consent(prompts, done, ctx.consents, target, req.client, req.source, req.scopes) {
         return Decision.NeedsOperation(Operation.Consent)
     }
     // session/target/ready-or-login: 必要な操作が無く対象アカウントが決まっていれば準備完了とし、決まっていなければ認証を求める
@@ -2798,6 +3432,7 @@ pub fn Rules.authorize<E: Externs>(
             Authorization.Granted(Code {
                 account: account.clone(),
                 client: req.client.clone(),
+                source: req.source,
                 redirect_uri: req.redirect_uri.clone(),
                 code_challenge: req.code_challenge.clone(),
                 nonce: req.nonce.clone(),
@@ -2818,7 +3453,23 @@ pub fn Rules.authorize<E: Externs>(
     }
 }
 
-/// 認可リクエストを検証して開始する。宛先の誤りはリダイレクトを伴わない失敗にする
+/// 認可の開始の失敗を、利用者の操作なしにリダイレクトで返してよいか判定し、返してはならなければ、リダイレクトを伴わない失敗に変える。登録済みのクライアントの redirect_uri だけを、信頼する宛先とする
+pub fn Rules.start_failure_of<E: Externs>(rules: Rules<E>, client: ClientId, failure: Failure) -> Failure {
+    // session/start/failure-kept: リダイレクトを伴わない失敗は、理由を変えない
+    match failure {
+        .Redirected(error) => {
+            // session/start/trusted-destination: 開始の失敗をリダイレクトで返すのは、宛先が登録済みのクライアントの redirect_uri のときだけである
+            if rules.config.registered_clients.contains(client) {
+                Failure.Redirected(error)
+            } else {
+                Failure.NotRedirected(NoRedirectReason.UntrustedDestination)
+            }
+        }
+        .NotRedirected(reason) => Failure.NotRedirected(reason),
+    }
+}
+
+/// 認可リクエストを検証して開始する。宛先の誤りと、文書が無いか検証に失敗した場合は、リダイレクトを伴わない失敗にする。文書で登録するクライアントのリクエストは、ほかの理由の失敗でも、リダイレクトを伴わない失敗にする
 pub fn Rules.start_request<E: Externs>(
     rules: Rules<E>,
     params: StartParams,
@@ -2828,13 +3479,14 @@ pub fn Rules.start_request<E: Externs>(
     binding: RequestBindingId,
     settings: OpSettings,
 ) -> Started {
-    match rules.registration_of(params.client) {
+    match rules.registration_of(params.client, params.document) {
         .Err(reason) => {
             // session/start/destination-rejected: 宛先が不正なリクエストは、リダイレクトを伴わない失敗にする
             Started {
                 request: AuthRequest {
                     binding: binding.clone(),
                     client: params.client.clone(),
+                    source: rules.registration_source_of(params.client),
                     redirect_uri: params.redirect_uri.clone(),
                     scopes: rules.requested_scopes(params.r#scope),
                     prompts: Set.new<Prompt>(),
@@ -2844,7 +3496,7 @@ pub fn Rules.start_request<E: Externs>(
                     nonce: params.nonce.clone(),
                     client_state: params.client_state.clone(),
                     expires_at: rules.request_expiry_at(now),
-                    state: RequestState.Failed(Failure.NotRedirected(reason)),
+                    state: RequestState.Failed(rules.start_failure_of(params.client, Failure.NotRedirected(reason))),
                 },
                 code: .None,
             }
@@ -2856,6 +3508,7 @@ pub fn Rules.start_request<E: Externs>(
                     request: AuthRequest {
                         binding: binding.clone(),
                         client: params.client.clone(),
+                        source: rules.registration_source_of(params.client),
                         redirect_uri: params.redirect_uri.clone(),
                         scopes: rules.requested_scopes(params.r#scope),
                         prompts: Set.new<Prompt>(),
@@ -2865,18 +3518,21 @@ pub fn Rules.start_request<E: Externs>(
                         nonce: params.nonce.clone(),
                         client_state: params.client_state.clone(),
                         expires_at: rules.request_expiry_at(now),
-                        state: RequestState.Failed(Failure.NotRedirected(reason)),
+                        state: RequestState.Failed(
+                            rules.start_failure_of(params.client, Failure.NotRedirected(reason)),
+                        ),
                     },
                     code: .None,
                 }
             }
             .None => match rules.parameter_error(params) {
                 .Some(error) => {
-                    // session/start/parameter-rejected: 宛先が正しく、ほかのパラメーターを受け付けられなければ、そのエラーをリダイレクトで返す失敗にする
+                    // session/start/parameter-rejected: 宛先が正しく、ほかのパラメーターを受け付けられなければ、そのエラーの失敗にする
                     Started {
                         request: AuthRequest {
                             binding: binding.clone(),
                             client: params.client.clone(),
+                            source: rules.registration_source_of(params.client),
                             redirect_uri: params.redirect_uri.clone(),
                             scopes: rules.requested_scopes(params.r#scope),
                             prompts: Set.new<Prompt>(),
@@ -2886,7 +3542,9 @@ pub fn Rules.start_request<E: Externs>(
                             nonce: params.nonce.clone(),
                             client_state: params.client_state.clone(),
                             expires_at: rules.request_expiry_at(now),
-                            state: RequestState.Failed(Failure.Redirected(error)),
+                            state: RequestState.Failed(
+                                rules.start_failure_of(params.client, Failure.Redirected(error)),
+                            ),
                         },
                         code: .None,
                     }
@@ -2898,6 +3556,7 @@ pub fn Rules.start_request<E: Externs>(
                             request: AuthRequest {
                                 binding: binding.clone(),
                                 client: params.client.clone(),
+                                source: rules.registration_source_of(params.client),
                                 redirect_uri: params.redirect_uri.clone(),
                                 scopes: rules.requested_scopes(params.r#scope),
                                 prompts: Set.new<Prompt>(),
@@ -2907,7 +3566,12 @@ pub fn Rules.start_request<E: Externs>(
                                 nonce: params.nonce.clone(),
                                 client_state: params.client_state.clone(),
                                 expires_at: rules.request_expiry_at(now),
-                                state: RequestState.Failed(Failure.Redirected(RedirectError.InvalidRequest)),
+                                state: RequestState.Failed(
+                                    rules.start_failure_of(
+                                        params.client,
+                                        Failure.Redirected(RedirectError.InvalidRequest),
+                                    ),
+                                ),
                             },
                             code: .None,
                         }
@@ -2918,6 +3582,7 @@ pub fn Rules.start_request<E: Externs>(
                                 request: AuthRequest {
                                     binding: binding.clone(),
                                     client: params.client.clone(),
+                                    source: rules.registration_source_of(params.client),
                                     redirect_uri: params.redirect_uri.clone(),
                                     scopes: rules.requested_scopes(params.r#scope),
                                     prompts: prompts.clone(),
@@ -2927,7 +3592,12 @@ pub fn Rules.start_request<E: Externs>(
                                     nonce: params.nonce.clone(),
                                     client_state: params.client_state.clone(),
                                     expires_at: rules.request_expiry_at(now),
-                                    state: RequestState.Failed(Failure.Redirected(RedirectError.InvalidRequest)),
+                                    state: RequestState.Failed(
+                                        rules.start_failure_of(
+                                            params.client,
+                                            Failure.Redirected(RedirectError.InvalidRequest),
+                                        ),
+                                    ),
                                 },
                                 code: .None,
                             }
@@ -2939,6 +3609,7 @@ pub fn Rules.start_request<E: Externs>(
                                 request: AuthRequest {
                                     binding: binding.clone(),
                                     client: params.client.clone(),
+                                    source: rules.registration_source_of(params.client),
                                     redirect_uri: params.redirect_uri.clone(),
                                     scopes: rules.requested_scopes(params.r#scope),
                                     prompts: prompts.clone(),
@@ -2948,7 +3619,12 @@ pub fn Rules.start_request<E: Externs>(
                                     nonce: params.nonce.clone(),
                                     client_state: params.client_state.clone(),
                                     expires_at: rules.request_expiry_at(now),
-                                    state: RequestState.Failed(Failure.Redirected(RedirectError.InvalidRequest)),
+                                    state: RequestState.Failed(
+                                        rules.start_failure_of(
+                                            params.client,
+                                            Failure.Redirected(RedirectError.InvalidRequest),
+                                        ),
+                                    ),
                                 },
                                 code: .None,
                             }
@@ -2956,6 +3632,7 @@ pub fn Rules.start_request<E: Externs>(
                         let base = AuthRequest {
                             binding: binding.clone(),
                             client: params.client.clone(),
+                            source: rules.registration_source_of(params.client),
                             redirect_uri: params.redirect_uri.clone(),
                             scopes: rules.requested_scopes(params.r#scope),
                             prompts: prompts.clone(),
@@ -2973,6 +3650,7 @@ pub fn Rules.start_request<E: Externs>(
                                 request: AuthRequest {
                                     binding: base.binding.clone(),
                                     client: base.client.clone(),
+                                    source: base.source,
                                     redirect_uri: base.redirect_uri.clone(),
                                     scopes: base.scopes.clone(),
                                     prompts: base.prompts.clone(),
@@ -2990,6 +3668,7 @@ pub fn Rules.start_request<E: Externs>(
                                 request: AuthRequest {
                                     binding: base.binding.clone(),
                                     client: base.client.clone(),
+                                    source: base.source,
                                     redirect_uri: base.redirect_uri.clone(),
                                     scopes: base.scopes.clone(),
                                     prompts: base.prompts.clone(),
@@ -3007,6 +3686,7 @@ pub fn Rules.start_request<E: Externs>(
                                 request: AuthRequest {
                                     binding: base.binding.clone(),
                                     client: base.client.clone(),
+                                    source: base.source,
                                     redirect_uri: base.redirect_uri.clone(),
                                     scopes: base.scopes.clone(),
                                     prompts: base.prompts.clone(),
@@ -3016,7 +3696,7 @@ pub fn Rules.start_request<E: Externs>(
                                     nonce: base.nonce.clone(),
                                     client_state: base.client_state.clone(),
                                     expires_at: base.expires_at,
-                                    state: RequestState.Failed(failure.clone()),
+                                    state: RequestState.Failed(rules.start_failure_of(params.client, failure)),
                                 },
                                 code: .None,
                             },
@@ -3044,7 +3724,7 @@ pub fn Rules.request_fresh<E: Externs>(rules: Rules<E>, req: AuthRequest, now: s
     now < req.expires_at
 }
 
-/// 操作を受け付けられるか判定する。リクエストの Cookie の値が一致し、期限内の操作待ちで、次に必要な操作と一致するときだけ受け付ける
+/// 操作を受け付けられるか判定する。リクエストの Cookie の値が一致し、期限内の操作待ちで、クライアントが開始時の出どころのまま有効で、次に必要な操作と一致するときだけ受け付ける
 pub fn Rules.accept_operation<E: Externs>(
     rules: Rules<E>,
     req: AuthRequest,
@@ -3057,6 +3737,9 @@ pub fn Rules.accept_operation<E: Externs>(
         return .Err(Refusal.WrongBrowser)
     }
     if !rules.request_fresh(req, now) {
+        return .Err(Refusal.NotPending)
+    }
+    if !rules.registration_still_valid(req) {
         return .Err(Refusal.NotPending)
     }
     // session/operation/pending-only: 操作は、操作待ちのリクエストだけが受け付ける
@@ -3090,6 +3773,7 @@ pub fn Rules.settle<E: Externs>(
         request: AuthRequest {
             binding: req.binding.clone(),
             client: req.client.clone(),
+            source: req.source,
             redirect_uri: req.redirect_uri.clone(),
             scopes: req.scopes.clone(),
             prompts: req.prompts.clone(),
@@ -3266,6 +3950,7 @@ pub fn Rules.give_consent<E: Externs>(
                                             Consent {
                                                 account: target.clone(),
                                                 client: req.client.clone(),
+                                                source: req.source,
                                                 r#scope: r#scope.clone(),
                                             }
                                         }),
@@ -3331,6 +4016,9 @@ pub fn Rules.cancel_request<E: Externs>(
     if !rules.request_fresh(req, now) {
         return .Err(Refusal.NotPending)
     }
+    if !rules.registration_still_valid(req) {
+        return .Err(Refusal.NotPending)
+    }
     // session/cancel/pending-only: 取り消せるのは、操作待ちのリクエストだけである
     match req.state {
         .Pending(_) => {
@@ -3338,6 +4026,7 @@ pub fn Rules.cancel_request<E: Externs>(
             .Ok(AuthRequest {
                 binding: req.binding.clone(),
                 client: req.client.clone(),
+                source: req.source,
                 redirect_uri: req.redirect_uri.clone(),
                 scopes: req.scopes.clone(),
                 prompts: req.prompts.clone(),
@@ -3370,6 +4059,9 @@ pub fn Rules.complete_request<E: Externs>(
     if !rules.request_fresh(req, now) {
         return .Err(Refusal.NotPending)
     }
+    if !rules.registration_still_valid(req) {
+        return .Err(Refusal.NotPending)
+    }
     // session/complete/pending-only: 発行を完了できるのは、操作待ちのリクエストだけである
     match req.state {
         .Pending(pending) => {
@@ -3379,6 +4071,7 @@ pub fn Rules.complete_request<E: Externs>(
                     request: AuthRequest {
                         binding: req.binding.clone(),
                         client: req.client.clone(),
+                        source: req.source,
                         redirect_uri: req.redirect_uri.clone(),
                         scopes: req.scopes.clone(),
                         prompts: req.prompts.clone(),
@@ -3484,6 +4177,12 @@ pub fn Rules.verifier_matches<E: Externs>(rules: Rules<E>, code: Code, verifier:
     }
 }
 
+/// 認可コードの出どころが、発行先のクライアントの今の出どころと一致するか判定する
+pub fn Rules.code_source_matches<E: Externs>(rules: Rules<E>, code: Code) -> bool {
+    // session/exchange/registration-source: 認可コードの出どころがクライアントの今の出どころと異なれば、交換を拒否する
+    code.source == rules.registration_source_of(code.client)
+}
+
 /// コードが有効期限内か判定する
 pub fn Rules.not_expired<E: Externs>(rules: Rules<E>, code: Code, now: saniwa.Int) -> bool {
     // session/exchange/not-expired: 有効期限を過ぎた認可コードは交換できない
@@ -3501,8 +4200,8 @@ pub fn Rules.exchange_code<E: Externs>(
 ) -> Result<Granted, ExchangeError> {
     // session/exchange/client-authenticated: 認可コードを調べる前にクライアントを認証し、失敗したら invalid_client を返す
     if rules.client_authenticated(input.client, input.credentials) {
-        // session/exchange/issued-client-before-replay: 使用済みかを調べる前に、コードの発行先のクライアントかを確認し、異なれば invalid_grant を返してコードもトークンも変えない
-        if rules.client_matches(code, input.client) {
+        // session/exchange/issued-client-before-replay: 使用済みかを調べる前に、コードの発行先のクライアントと出どころを確認し、どちらかが異なれば invalid_grant を返してコードもトークンも変えない
+        if rules.client_matches(code, input.client) && rules.code_source_matches(code) {
             if rules.replay_detected(code) {
                 return .Err(ExchangeError.CodeReplayed)
             }
@@ -3513,6 +4212,7 @@ pub fn Rules.exchange_code<E: Externs>(
                     code: Code {
                         account: code.account.clone(),
                         client: code.client.clone(),
+                        source: code.source,
                         redirect_uri: code.redirect_uri.clone(),
                         code_challenge: code.code_challenge.clone(),
                         nonce: code.nonce.clone(),
@@ -3647,6 +4347,9 @@ pub fn Rules.page_reason_of<E: Externs>(rules: Rules<E>, reason: NoRedirectReaso
     match reason {
         .UnknownClient => PageReason.UnknownClient,
         .MismatchedRedirectUri => PageReason.MismatchedRedirectUri,
+        .ClientDocumentUnavailable => PageReason.ClientDocumentUnavailable,
+        .ClientDocumentRejected => PageReason.ClientDocumentRejected,
+        .UntrustedDestination => PageReason.UntrustedDestination,
     }
 }
 
@@ -3669,20 +4372,24 @@ pub fn Rules.read_destination<E: Externs>(
     }
 }
 
-/// トークンリクエストが、Authorization ヘッダーと本文の client_secret の両方で認証を試みたか判定する。読み取れない値も、認証の試みに数える
+/// トークンリクエストが、Authorization ヘッダーと本文の認証情報の両方か、本文の2つの方法で認証を試みたか判定する。読み取れない値と、対応しない方法の認証情報も、認証の試みに数える
 pub fn Rules.uses_two_methods<E: Externs>(rules: Rules<E>, params: TokenParams) -> bool {
-    // session/token-request/two-methods: Authorization ヘッダーでの認証の試みと、本文の client_secret での認証の試みの両方があれば、2つの認証の方法の併用とする
+    // session/token-request/two-methods: Authorization ヘッダーでの認証の試みと本文での認証の試みの両方があるか、本文に client_secret と対応しない方法の認証情報の両方があれば、2つの認証の方法の併用とする
     match params.header {
-        .NoHeader => false,
+        .NoHeader => params.body_secret is .CombinedCredentials,
         .UnusableHeader => match params.body_secret {
             .NoSecret => false,
             .UnreadableSecret => true,
             .ReadableSecret(_) => true,
+            .UnsupportedCredentials => true,
+            .CombinedCredentials => true,
         },
         .BasicHeader(_) => match params.body_secret {
             .NoSecret => false,
             .UnreadableSecret => true,
             .ReadableSecret(_) => true,
+            .UnsupportedCredentials => true,
+            .CombinedCredentials => true,
         },
     }
 }
@@ -3700,13 +4407,13 @@ pub fn Rules.client_ids_differ<E: Externs>(rules: Rules<E>, params: TokenParams)
     }
 }
 
-/// トークンリクエストから、認証するクライアントと認証情報を1組にして取り出す。Authorization ヘッダーか本文の client_secret を読み取れない場合、2つの方法を併用した場合、client_id が無い場合は、None を渡す
+/// トークンリクエストから、認証するクライアントと認証情報を1組にして取り出す。Authorization ヘッダーか本文の client_secret を読み取れない場合、対応しない方法の認証情報がある場合、2つの方法を併用した場合、client_id が無い場合は、None を渡す
 pub fn Rules.presented_client_of<E: Externs>(rules: Rules<E>, params: TokenParams) -> Option<PresentedClient> {
     // session/token-request/presented-header: Authorization ヘッダーを読み取れなければ、本文の内容によらず、認証するクライアントを取り出さない
     match params.header {
         .NoHeader => match params.client {
             .Some(named) => {
-                // session/token-request/presented-body: Authorization ヘッダーが無ければ、本文の client_secret を認証情報にする。client_secret を読み取れなければ、認証するクライアントを取り出さない
+                // session/token-request/presented-body: Authorization ヘッダーが無ければ、本文の client_secret を認証情報にする。client_secret を読み取れないか、対応しない方法の認証情報があれば、認証するクライアントを取り出さない
                 match params.body_secret {
                     .NoSecret => .Some(PresentedClient {
                         client: named.clone(),
@@ -3717,13 +4424,15 @@ pub fn Rules.presented_client_of<E: Externs>(rules: Rules<E>, params: TokenParam
                         client: named.clone(),
                         credentials: ClientCredentials.PostCredentials(sent.clone()),
                     }),
+                    .UnsupportedCredentials => .None,
+                    .CombinedCredentials => .None,
                 }
             }
             .None => .None,
         },
         .UnusableHeader => .None,
         .BasicHeader(basic) => {
-            // session/token-request/presented-basic: Basic の client_id と client_secret は、本文に client_secret が無い場合だけ認証に使う
+            // session/token-request/presented-basic: Basic の client_id と client_secret は、本文に認証情報が無い場合だけ認証に使う
             match params.body_secret {
                 .NoSecret => .Some(PresentedClient {
                     client: basic.client.clone(),
@@ -3731,12 +4440,14 @@ pub fn Rules.presented_client_of<E: Externs>(rules: Rules<E>, params: TokenParam
                 }),
                 .UnreadableSecret => .None,
                 .ReadableSecret(_) => .None,
+                .UnsupportedCredentials => .None,
+                .CombinedCredentials => .None,
             }
         }
     }
 }
 
-/// トークンリクエストのパラメーターとクライアントの認証を確かめ、コードの交換の入力にする。外側の層は、値の無いパラメーターを先に除き、client には本文の client_id だけを渡す。外側の層は、header には、Authorization ヘッダーが無ければ NoHeader を、Basic の client_id と client_secret を読み取れれば BasicHeader を渡し、値が無いか、Basic 以外の方式か、復号できないか、client_id か client_secret が形式に合わなければ UnusableHeader を渡す。外側の層は、方式の名前の大文字と小文字を区別しない。外側の層は、bodySecret には、本文の client_secret が無ければ NoSecret を、形式に合えば ReadableSecret を、形式に合わなければ UnreadableSecret を渡す。外側の層は、Authorization ヘッダーが2つ以上あるか、同じ名前のパラメーターが2つ以上あるか、本文の client_id、grant_type、code、redirect_uri、code_verifier のどれかが形式に合わなければ、malformed を true にする。外側の層は、形式に合わない値を、値が無いものとして渡さない
+/// トークンリクエストのパラメーターとクライアントの認証を確かめ、コードの交換の入力にする。外側の層は、値の無いパラメーターを先に除き、client には本文の client_id だけを渡す。外側の層は、header には、Authorization ヘッダーが無ければ NoHeader を、Basic の client_id と client_secret を読み取れれば BasicHeader を渡し、値が無いか、Basic 以外の方式か、復号できないか、client_id か client_secret が形式に合わなければ UnusableHeader を渡す。外側の層は、方式の名前の大文字と小文字を区別しない。外側の層は、bodySecret には、本文の client_secret が無ければ NoSecret を、形式に合えば ReadableSecret を、形式に合わなければ UnreadableSecret を渡す。外側の層は、本文に client_assertion か client_assertion_type があれば、値を検証せずに UnsupportedCredentials を渡し、client_secret もあれば CombinedCredentials を渡す。外側の層は、対応しない方法の認証情報を、認証情報が無いものとして渡さない。外側の層は、Authorization ヘッダーが2つ以上あるか、同じ名前のパラメーターが2つ以上あるか、本文の client_id、grant_type、code、redirect_uri、code_verifier のどれかが形式に合わなければ、malformed を true にする。外側の層は、形式に合わない値を、値が無いものとして渡さない
 pub fn Rules.check_token_request<E: Externs>(rules: Rules<E>, params: TokenParams) -> Result<TokenRequest, TokenError> {
     // session/token-request/malformed: 形式の誤り、パラメーターの重複、2つの認証の方法の併用、ヘッダーと本文の client_id の食い違いは、invalid_request の失敗にする
     if params.malformed ||
@@ -3892,6 +4603,7 @@ pub fn Rules.provider_metadata<E: Externs>(rules: Rules<E>) -> ProviderMetadata 
         request_parameter_supported: REQUEST_OBJECT_SUPPORTED,
         request_uri_parameter_supported: REQUEST_OBJECT_SUPPORTED,
         authorization_response_iss_parameter_supported: ISS_IN_RESPONSE_SUPPORTED,
+        client_id_metadata_document_supported: rules.client_documents_enabled(),
     }
 }
 
@@ -4072,7 +4784,7 @@ pub fn Rules.failure_response<E: Externs>(
 ) -> AuthorizationResponse {
     match failure {
         .Redirected(error) => {
-            // session/http/redirect-error: 宛先を検証した後の失敗は、エラーをリダイレクトで返す
+            // session/http/redirect-error: リダイレクトで返すと決めた失敗は、エラーを redirect_uri へ返す
             AuthorizationResponse.Redirect(
                 rules.redirect_of(req, AuthorizationResult.ErrorReturned(rules.error_code_of(error))),
             )
@@ -4099,7 +4811,23 @@ pub fn Rules.available_request<E: Externs>(
     }
 }
 
-/// 認可リクエストの状態と、操作したブラウザから、ブラウザに返す応答を決める。request には、識別子に対応するリクエストが無ければ None を渡す。期限を過ぎたリクエストには、存在しないリクエストと同じ応答を返す。presented には、ブラウザが送ったリクエストの Cookie の値のダイジェストを渡し、Cookie が無ければ None を渡す。issued には、この操作で発行した認可コードを渡し、refusal には、この操作を拒否した理由を渡す
+/// 操作待ちのリクエストか、失敗をリダイレクトで返すと決めたリクエストで、クライアントが開始時の出どころのまま有効でないか判定する
+pub fn Rules.registration_withdrawn<E: Externs>(rules: Rules<E>, req: AuthRequest) -> bool {
+    // session/response/withdrawn-by-state: 発行済みのリクエストの応答は、クライアントの有効性で変えない
+    match req.state {
+        .Pending(_) => !rules.registration_still_valid(req),
+        .Issued(_) => false,
+        .Failed(failure) => {
+            // session/response/withdrawn-redirect: 失敗のリクエストは、リダイレクトで返すと決めたものだけを、クライアントの有効性で判定する
+            match failure {
+                .Redirected(_) => !rules.registration_still_valid(req),
+                .NotRedirected(_) => false,
+            }
+        }
+    }
+}
+
+/// 認可リクエストの状態と、操作したブラウザから、ブラウザに返す応答を決める。request には、識別子に対応するリクエストが無ければ None を渡す。期限を過ぎたリクエストには、存在しないリクエストと同じ応答を返す。操作待ちか、リダイレクトで返すと決めた失敗のリクエストで、クライアントが開始時の出どころのまま有効でなければ、リダイレクトせずに、理由を UnknownClient とする画面を返す。presented には、ブラウザが送ったリクエストの Cookie の値のダイジェストを渡し、Cookie が無ければ None を渡す。issued には、この操作で発行した認可コードを渡し、refusal には、この操作を拒否した理由を渡す。画面と発行の完了の要求の discovered は、文書で登録したクライアントのときだけ Some になる。discovered の値は clientPresentation が決める
 pub fn Rules.authorization_response<E: Externs>(
     rules: Rules<E>,
     input: AuthorizationResponseInput,
@@ -4109,17 +4837,20 @@ pub fn Rules.authorization_response<E: Externs>(
             // session/response/same-browser: リクエストの状態に応じた応答は、開始時に発行した Cookie の値を示すブラウザにだけ返し、ほかのブラウザには固定の画面を返す
             if rules.origin_matches(input.presented, req) {
                 // session/http/authorization-response: 操作待ちなら次の手順を求め、コードを発行したか失敗したら、その結果をブラウザに返す
-                match req.state {
+                let answered = match req.state {
                     .Pending(pending) => {
                         // session/response/next-step: 操作待ちなら、次に必要な操作の画面を返し、必要な操作が済んでいれば、発行の完了を求める
                         match rules.next_operation(req, pending, input.context, input.now) {
                             .NeedsOperation(needed) => AuthorizationResponse.Interact(InteractionPage {
                                 status: SUCCESS_STATUS,
                                 client: req.client.clone(),
+                                discovered: rules.client_presentation(req.client, req.redirect_uri),
                                 screen: rules.interaction_screen(needed, req, pending, input.context),
                                 refusal: input.refusal,
                             }),
-                            .Ready(_) => AuthorizationResponse.Complete,
+                            .Ready(_) => AuthorizationResponse.Complete(CompletionPage {
+                                discovered: rules.client_presentation(req.client, req.redirect_uri),
+                            }),
                         }
                     }
                     .Issued(code_id) => match input.issued {
@@ -4139,6 +4870,12 @@ pub fn Rules.authorization_response<E: Externs>(
                         }
                     },
                     .Failed(failure) => rules.failure_response(req, failure),
+                }
+                // session/response/registration-withdrawn: 開始時の出どころでクライアントが有効でないリクエストには、操作の画面も失敗のリダイレクトも返さず、未知のクライアントの画面を返す
+                if rules.registration_withdrawn(req) {
+                    AuthorizationResponse.ShowError(rules.error_page(PageReason.UnknownClient))
+                } else {
+                    answered.clone()
                 }
             } else {
                 AuthorizationResponse.ShowError(rules.error_page(PageReason.UnknownRequest))
@@ -4466,326 +5203,6 @@ pub fn Rules.code_discardable<E: Externs>(
     }
 }
 
-/// client_id を URL として部品に分ける。解釈できなければ失敗を返す
-pub fn Rules.parse_client_identifier<E: Externs>(rules: Rules<E>, client: ClientId) -> Result<UriParts, UriError> {
-    // session/client-identifier/interpretation: URL として解釈できない client_id は、失敗として返す
-    match rules.externs.interpret_client_identifier(client) {
-        .Ok(parts) => .Ok(parts.clone()),
-        .Err(failure) => .Err(failure),
-    }
-}
-
-/// パスを / で区切った要素に、. か .. を表すものがあるか判定する。ドットを %2e か %2E で書いた要素も対象にする
-pub fn Rules.has_dot_segment<E: Externs>(rules: Rules<E>, path: UriPath) -> bool {
-    saniwa.fold(saniwa.split(path.as_str().to_owned(), "/", { part => PathSegment { text: part.clone() } }), false, { move found: bool, segment =>
-        found ||
-            // session/client-identifier/dot-segment: パスの要素が . か .. を表す。ドットは %2e か %2E でもよい
-            saniwa.set_of<PathSegment>([
-                PathSegment { text: "." },
-                PathSegment { text: "%2e" },
-                PathSegment { text: "%2E" },
-                PathSegment { text: ".." },
-                PathSegment { text: ".%2e" },
-                PathSegment { text: ".%2E" },
-                PathSegment { text: "%2e." },
-                PathSegment { text: "%2e%2e" },
-                PathSegment { text: "%2e%2E" },
-                PathSegment { text: "%2E." },
-                PathSegment { text: "%2E%2e" },
-                PathSegment { text: "%2E%2E" },
-            ]).contains(segment)
-    })
-}
-
-/// client_id の部品が、発行者の識別子の部品と異なるか判定する。部品は元の文字列の部分文字列なので、部品がすべて等しければ文字列も等しい
-pub fn Rules.differs_from_issuer<E: Externs>(rules: Rules<E>, parts: UriParts) -> bool {
-    // session/client-identifier/not-issuer: client_id は、自分の発行者の識別子と異なる
-    match rules.parse_server_uri(rules.config.issuer) {
-        .Ok(issuer_parts) => parts != issuer_parts,
-        .Err(_) => false,
-    }
-}
-
-/// client_id の URL の部品が、クライアントのメタデータ文書の URL の条件をすべて満たすか判定する
-pub fn Rules.client_identifier_parts_allowed<E: Externs>(rules: Rules<E>, parts: UriParts) -> bool {
-    // session/client-identifier/https: client_id の URL は https である
-    parts.scheme.as_str() == "https" &&
-        // session/client-identifier/no-userinfo: client_id の URL は userinfo を含まない
-        parts.userinfo.is_none() &&
-        // session/client-identifier/path: client_id の URL は、空でも / でもないパスを持つ
-        !saniwa.set_of<UriPath>([UriPath { text: "" }, UriPath { text: "/" }]).contains(parts.path) &&
-        !rules.has_dot_segment(parts.path) &&
-        // session/client-identifier/no-query: client_id の URL はクエリを含まない
-        parts.query.is_none() &&
-        // session/client-identifier/no-fragment: client_id の URL はフラグメントを含まない
-        parts.fragment.is_none() &&
-        rules.differs_from_issuer(parts)
-}
-
-/// client_id が、クライアントのメタデータ文書の URL として正しいか判定する。外側の層は、リクエストの client_id を正規化せずに渡す。この規則は、client_id が登録済みかどうかと、文書による登録を使う設定かどうかを判定しない。このため、外側の層は、この規則の結果だけで文書を取得しない。この規則は、ホストが IP アドレスの client_id も正しいと判定する。外側の層は、名前を解決した後に実際に接続するアドレスを確認し、特別用途の IP アドレス (RFC 6890) には接続しない。ホストが IP アドレスの client_id でも、同じ確認を行う。この規則は、client_id を saniwa 自身の発行者の識別子とだけ比べる。外側の層は、信頼するほかの認可サーバーかリソースサーバーの識別子と、文字列として等しい client_id の文書を使わない
-pub fn Rules.is_client_identifier_url<E: Externs>(rules: Rules<E>, client: ClientId) -> bool {
-    match rules.parse_client_identifier(client) {
-        .Ok(parts) => {
-            // session/client-identifier/parts: 解釈できた client_id は、部品ごとの条件で判定する。ポートの有無と値は条件にしない
-            rules.client_identifier_parts_allowed(parts)
-        }
-        .Err(_) => {
-            // session/client-identifier/uninterpretable: URL として解釈できない client_id は、クライアントのメタデータ文書の URL ではない
-            false
-        }
-    }
-}
-
-/// クライアントのメタデータ文書として読み取る上限のバイト数を返す。外側の層は、本文がこの大きさを超えたら読み取りを打ち切り、documentRegistration の document に None を渡す
-pub fn Rules.document_read_limit<E: Externs>(rules: Rules<E>) -> saniwa.Int {
-    MAX_DOCUMENT_BYTES
-}
-
-/// 取得した応答から、検証する文書を取り出す。状態コードが 200 でないか、外側の層が文書を読み取れなかったら、失敗を返す
-pub fn Rules.read_document<E: Externs>(
-    rules: Rules<E>,
-    response: DocumentResponse,
-) -> Result<ClientDocument, DocumentFailure> {
-    // session/client-document/status: 文書の応答の状態コードは 200 である
-    if response.status == saniwa.Int.new(200) {
-        match response.document {
-            .Some(document) => .Ok(document.clone()),
-            .None => {
-                // session/client-document/readable: 外側の層が読み取れなかった文書は、受け入れない
-                .Err(DocumentFailure.UnreadableDocument)
-            }
-        }
-    } else {
-        .Err(DocumentFailure.UnexpectedStatus)
-    }
-}
-
-/// 文書の client_id が、リクエストの client_id と文字列として一致しなければ、失敗の理由を返す
-pub fn Rules.document_identity_failure<E: Externs>(
-    rules: Rules<E>,
-    client: ClientId,
-    document: ClientDocument,
-) -> Option<DocumentFailure> {
-    // session/client-document/client-id: 文書は client_id を持ち、その値はリクエストの client_id と文字列として一致する
-    if document.client_id == .Some(client.clone()) { .None } else { .Some(DocumentFailure.ClientIdMismatch) }
-}
-
-/// 文書が共有の秘密か秘密鍵を含むか、jwks と jwks_uri をどちらも含めば、失敗の理由を返す
-pub fn Rules.document_credential_failure<E: Externs>(
-    rules: Rules<E>,
-    credentials: Set<DocumentCredential>,
-) -> Option<DocumentFailure> {
-    // session/client-document/no-client-secret: 文書に client_secret か client_secret_expires_at があれば、受け入れない
-    if credentials.contains(DocumentCredential.ClientSecret) ||
-            credentials.contains(DocumentCredential.ClientSecretExpiresAt) {
-        return .Some(DocumentFailure.SharedSecretIncluded)
-    }
-    // session/client-document/no-private-key: 文書に秘密鍵があれば、受け入れない
-    if credentials.contains(DocumentCredential.PrivateKey) {
-        return .Some(DocumentFailure.PrivateKeyIncluded)
-    }
-    // session/client-document/one-key-source: 文書に jwks と jwks_uri がどちらもあれば、受け入れない
-    if credentials.contains(DocumentCredential.Jwks) && credentials.contains(DocumentCredential.JwksUri) {
-        .Some(DocumentFailure.BothKeySourcesIncluded)
-    } else {
-        .None
-    }
-}
-
-/// 文書の token_endpoint_auth_method の値を集合にする。項目が無ければ空集合を返す
-pub fn Rules.single_auth_method<E: Externs>(rules: Rules<E>, document: ClientDocument) -> Set<DocumentAuthMethod> {
-    match document.auth_method {
-        .Some(method) => {
-            // session/client-document/single-auth-method: token_endpoint_auth_method があれば、その値を、宣言した認証の方式として扱う
-            saniwa.set_of<DocumentAuthMethod>([method.clone()])
-        }
-        .None => Set.new<DocumentAuthMethod>(),
-    }
-}
-
-/// 認証の方式を選ぶ候補を返す。token_endpoint_auth_methods_supported があればその値、無ければ token_endpoint_auth_method の値、どちらも無ければ none とする
-pub fn Rules.declared_auth_methods<E: Externs>(rules: Rules<E>, document: ClientDocument) -> Set<DocumentAuthMethod> {
-    match document.auth_methods {
-        .Some(methods) => {
-            // session/client-document/auth-methods-listed: token_endpoint_auth_methods_supported があれば、その値を候補とする
-            methods.clone()
-        }
-        .None => {
-            // session/client-document/auth-method-absent: 認証の方式を示す項目がどちらも無ければ、none だけを候補とする
-            if document.auth_method.is_none() {
-                saniwa.set_of<DocumentAuthMethod>([DocumentAuthMethod { text: "none" }])
-            } else {
-                rules.single_auth_method(document)
-            }
-        }
-    }
-}
-
-/// 認証の方式を示す項目が2つともあるとき、token_endpoint_auth_method の値が token_endpoint_auth_methods_supported に含まれるか判定する
-pub fn Rules.single_auth_method_listed<E: Externs>(rules: Rules<E>, document: ClientDocument) -> bool {
-    // session/client-document/auth-method-listed: 認証の方式を示す項目が2つともあれば、token_endpoint_auth_method の値は token_endpoint_auth_methods_supported に含まれる
-    match document.auth_methods {
-        .Some(methods) => saniwa.set_all(rules.single_auth_method(document), { method => methods.contains(method) }),
-        .None => true,
-    }
-}
-
-/// 文書が共有の秘密を使う認証の方式を宣言するか、2つの項目が食い違うか、none を選べなければ、失敗の理由を返す
-pub fn Rules.document_authentication_failure<E: Externs>(
-    rules: Rules<E>,
-    document: ClientDocument,
-) -> Option<DocumentFailure> {
-    // session/client-document/no-shared-secret-method: 文書が共有の秘密を使う認証の方式を1つでも宣言すれば、受け入れない
-    if saniwa.set_any(SHARED_SECRET_METHODS, { method =>
-            saniwa.set_union(rules.declared_auth_methods(document), rules.single_auth_method(document)).contains(method)
-        }) {
-        return .Some(DocumentFailure.SharedSecretMethod)
-    }
-    if rules.single_auth_method_listed(document) {
-        // session/client-document/none-selectable: 文書の認証の方式の候補に none がある。ほかの方式があっても誤りとしない
-        if rules.declared_auth_methods(document).contains(DocumentAuthMethod { text: "none" }) {
-            .None
-        } else {
-            .Some(DocumentFailure.NoSupportedMethod)
-        }
-    } else {
-        .Some(DocumentFailure.MethodNotListed)
-    }
-}
-
-/// 文書の grant_types を返す。項目が無ければ authorization_code だけとする
-pub fn Rules.declared_grant_types<E: Externs>(rules: Rules<E>, document: ClientDocument) -> Set<DocumentGrantType> {
-    match document.grant_types {
-        .Some(declared) => declared.clone(),
-        .None => {
-            // session/client-document/grant-types-default: 文書に grant_types が無ければ、authorization_code だけを使うものとする
-            saniwa.set_of<DocumentGrantType>([DocumentGrantType { text: "authorization_code" }])
-        }
-    }
-}
-
-/// 文書の response_types を返す。項目が無ければ code だけとする
-pub fn Rules.declared_response_types<E: Externs>(
-    rules: Rules<E>,
-    document: ClientDocument,
-) -> Set<DocumentResponseType> {
-    match document.response_types {
-        .Some(declared) => declared.clone(),
-        .None => {
-            // session/client-document/response-types-default: 文書に response_types が無ければ、code だけを使うものとする
-            saniwa.set_of<DocumentResponseType>([DocumentResponseType { text: "code" }])
-        }
-    }
-}
-
-/// 文書の grant_types に、OP が対応する値があるか判定する
-pub fn Rules.supports_declared_grant_type<E: Externs>(rules: Rules<E>, document: ClientDocument) -> bool {
-    // session/client-document/grant-types: 文書の grant_types は、OP が対応する値を1つ以上含む
-    saniwa.set_any(rules.declared_grant_types(document), { grant_type => DOCUMENT_GRANT_TYPES.contains(grant_type) })
-}
-
-/// 文書の response_types に、OP が対応する値があるか判定する
-pub fn Rules.supports_declared_response_type<E: Externs>(rules: Rules<E>, document: ClientDocument) -> bool {
-    // session/client-document/response-types: 文書の response_types は、OP が対応する値を1つ以上含む
-    saniwa.set_any(rules.declared_response_types(document), { response_type =>
-        DOCUMENT_RESPONSE_TYPES.contains(response_type)
-    })
-}
-
-/// 文書の grant_types か response_types に、OP が対応する値が1つも無ければ、失敗の理由を返す
-pub fn Rules.document_flow_failure<E: Externs>(rules: Rules<E>, document: ClientDocument) -> Option<DocumentFailure> {
-    if rules.supports_declared_grant_type(document) {
-        if rules.supports_declared_response_type(document) {
-            .None
-        } else {
-            .Some(DocumentFailure.NoSupportedResponseType)
-        }
-    } else {
-        .Some(DocumentFailure.NoSupportedGrantType)
-    }
-}
-
-/// 文書の client_id、秘密と鍵、認証の方式、グラントと応答の種類を順に調べ、最初に見つけた失敗の理由を返す
-pub fn Rules.document_failure_of<E: Externs>(
-    rules: Rules<E>,
-    client: ClientId,
-    document: ClientDocument,
-) -> Option<DocumentFailure> {
-    // session/client-document/check-order: 文書の検証は順に行い、最初に見つけた失敗を返す
-    match rules.document_identity_failure(client, document) {
-        .Some(identity) => .Some(identity.clone()),
-        .None => {
-            // session/client-document/check-order: 文書の検証は順に行い、最初に見つけた失敗を返す
-            match rules.document_credential_failure(document.credentials) {
-                .Some(credential) => .Some(credential.clone()),
-                .None => {
-                    // session/client-document/check-order: 文書の検証は順に行い、最初に見つけた失敗を返す
-                    match rules.document_authentication_failure(document) {
-                        .Some(authentication) => .Some(authentication.clone()),
-                        .None => rules.document_flow_failure(document),
-                    }
-                }
-            }
-        }
-    }
-}
-
-/// 文書で登録するクライアントの種別を決める。application_type があればその値、無ければ redirect_uri から決める
-pub fn Rules.document_application_type<E: Externs>(rules: Rules<E>, document: ClientDocument) -> ApplicationType {
-    match document.application_type {
-        .Some(declared) => declared,
-        .None => {
-            // session/client-document/application-type: 文書に application_type が無く、http のループバックの redirect_uri があれば、ネイティブクライアントとする
-            if saniwa.set_any(document.redirect_uris, { uri => rules.is_http_loopback_uri(uri) }) {
-                ApplicationType.Native
-            } else {
-                ApplicationType.Web
-            }
-        }
-    }
-}
-
-/// 文書から、公開クライアントの登録内容を作る
-pub fn Rules.registration_of_document<E: Externs>(rules: Rules<E>, document: ClientDocument) -> ClientRegistration {
-    ClientRegistration {
-        application_type: .Some(rules.document_application_type(document)),
-        redirect_uris: document.redirect_uris.clone(),
-        authentication: ClientAuthentication.NoAuthentication,
-    }
-}
-
-/// 登録内容が登録時の規則に適合すれば返す。反する規則があれば、その規則を失敗の理由に含めて返す
-pub fn Rules.accepted_registration<E: Externs>(
-    rules: Rules<E>,
-    registration: ClientRegistration,
-) -> Result<ClientRegistration, DocumentFailure> {
-    // session/client-document/registration: 文書から作った登録内容は、登録時の規則に適合する
-    if saniwa.set_size(rules.registration_findings(registration).violations) == saniwa.Int.new(0) {
-        .Ok(registration.clone())
-    } else {
-        .Err(DocumentFailure.RegistrationRejected(rules.registration_findings(registration).violations.clone()))
-    }
-}
-
-/// 取得したクライアントのメタデータ文書を検証し、登録内容を返す。client には、リクエストの client_id を渡す。client が isClientIdentifierUrl の条件を満たさなければ、文書の内容によらず失敗を返す。外側の層は、client_id の文字列を変えずに取得先の URL とし、リダイレクトを追従せず、受け取った状態コードを status に渡す。外側の層は、本文を JSON のオブジェクトとして読めないか、本文が documentReadLimit を超えるか、ClientDocument に写す項目の型か形式が合わなければ、document に None を渡す。形式に合わない項目を、項目が無いものとして渡してはならない。認証の方式、grant_types、response_types の値は、OP が対応しない値、長い値、ASCII でない値も、除かずにそのまま渡す。空の文字列は値の名前にならないため、形式に合わない値とする。文書に無い項目は、None か空集合で渡す。credentials には、文書にある client_secret、client_secret_expires_at、jwks、jwks_uri を、値によらずすべて入れ、jwks の鍵が秘密鍵か共通鍵の成分を含めば PrivateKey も入れる。応答を受け取れなかったときは、この規則を呼ばない。失敗の理由は、ログと調査に使い、利用者の画面に表示しない
-pub fn Rules.document_registration<E: Externs>(
-    rules: Rules<E>,
-    client: ClientId,
-    response: DocumentResponse,
-) -> Result<ClientRegistration, DocumentFailure> {
-    if rules.is_client_identifier_url(client) {
-        match rules.read_document(response) {
-            .Ok(document) => match rules.document_failure_of(client, document) {
-                .Some(failure) => .Err(failure.clone()),
-                .None => rules.accepted_registration(rules.registration_of_document(document)),
-            },
-            .Err(unusable) => .Err(unusable.clone()),
-        }
-    } else {
-        .Err(DocumentFailure.InvalidClientIdentifier)
-    }
-}
-
 /// startRequestAction の後の状態で、ブラウザに返す応答を決める
 pub fn Rules.start_request_action_response<E: Externs>(
     rules: Rules<E>,
@@ -4814,7 +5231,7 @@ pub fn Rules.start_request_action_response<E: Externs>(
     )
 }
 
-/// 利用者のブラウザが認可リクエストを開始する。不正な client_id、redirect_uri、prompt を含む。requestCookies には、ブラウザが送ったリクエストの Cookie の識別子と値のダイジェストを渡す。値を読み取れない Cookie には None を渡す。組み込むアプリケーションは、応答の removedCookies の識別子に対応する Cookie を、ブラウザから削除する
+/// 利用者のブラウザが認可リクエストを開始する。不正な client_id、redirect_uri、prompt を含む。requestCookies には、ブラウザが送ったリクエストの Cookie の識別子と値のダイジェストを渡す。値を読み取れない Cookie には None を渡す。組み込むアプリケーションは、応答の removedCookies の識別子に対応する Cookie を、ブラウザから削除する。document には、usesMetadataDocument が client について真を返すときだけ、client の URL から取得した応答を渡す。真を返さないときと、応答を受け取れなかったときは None を渡す
 pub fn Rules.start_request_action<E: Externs>(
     rules: Rules<E>,
     state: SessionState,
@@ -4849,6 +5266,7 @@ pub fn Rules.start_request_action<E: Externs>(
         r#scope: params.r#scope.clone(),
         request_object: params.request_object,
         malformed: params.malformed,
+        document: params.document.clone(),
     }
     let started = rules.start_request(submitted, ctx, state.clock, code_id, request_binding, state.settings)
     match started.code {

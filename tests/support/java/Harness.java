@@ -37,6 +37,7 @@ import saniwa.runtime.ValueSet;
 import saniwa.session.AccountId;
 import saniwa.session.ClientCredentials;
 import saniwa.session.ClientId;
+import saniwa.session.ClientIdMetadataDocuments;
 import saniwa.session.ClientRegistration;
 import saniwa.session.ClientSecret;
 import saniwa.session.Code;
@@ -52,6 +53,7 @@ import saniwa.session.IdTokenClaims;
 import saniwa.session.OpSettings;
 import saniwa.session.PkceRequirement;
 import saniwa.session.RedirectUri;
+import saniwa.session.RegistrationSource;
 import saniwa.session.ServerUri;
 import saniwa.session.ScopeToken;
 import saniwa.session.SessionProvider;
@@ -333,6 +335,7 @@ public final class Harness {
       checks.equality();
       checks.limits();
       checks.settings();
+      checks.clientIdMetadataDocuments();
       checks.secrets();
       checks.standard();
       checks.partial();
@@ -369,7 +372,7 @@ public final class Harness {
       rejects("ValueMap が null の値を拒否する", npe, () -> ValueMap.copyOf(nullValue));
       rejects("ValueMap.put が null を拒否する", npe, () -> ValueMap.<AccountId, Long>ofEntries().put(account, null));
       rejects("ValueSet.map が null を拒否する", npe, () -> ValueSet.of(account).map(x -> null));
-      rejects("レコードが null を拒否する", npe, () -> new Consent(account, null, ScopeToken.of("openid")));
+      rejects("レコードが null を拒否する", npe, () -> new Consent(account, null, RegistrationSource.PREREGISTERED, ScopeToken.of("openid")));
       rejects("値の型が null を拒否する", IllegalArgumentException.class, () -> AccountId.of(null));
       // 設定の検査が使う URI の解釈だけは、正しく動かす
       Externs standard = new StandardExterns();
@@ -416,8 +419,8 @@ public final class Harness {
 
     private void equality() {
       AccountId account = AccountId.of("a1");
-      Consent consent = new Consent(account, ClientId.of("c1"), ScopeToken.of("openid"));
-      check("レコードを値で比較する", ValueSet.of(consent, new Consent(AccountId.of("a1"), ClientId.of("c1"), ScopeToken.of("openid"))).size() == 1);
+      Consent consent = new Consent(account, ClientId.of("c1"), RegistrationSource.PREREGISTERED, ScopeToken.of("openid"));
+      check("レコードを値で比較する", ValueSet.of(consent, new Consent(AccountId.of("a1"), ClientId.of("c1"), RegistrationSource.PREREGISTERED, ScopeToken.of("openid"))).size() == 1);
       check("入れ子の集合を順序によらず比較する", ValueSet.of(ValueSet.of(1L, 2L)).equals(ValueSet.of(ValueSet.of(2L, 1L))));
       check("集合のハッシュが順序によらない", ValueSet.of(1L, 2L).hashCode() == ValueSet.of(2L, 1L).hashCode());
       check("Map を順序によらず比較する", ValueMap.ofEntries(Map.entry(1L, 1L), Map.entry(2L, 2L)).equals(ValueMap.ofEntries(Map.entry(2L, 2L), Map.entry(1L, 1L))));
@@ -489,7 +492,23 @@ public final class Harness {
       startsWith("フラグメントを持つ redirect_uri", clients, withClient(valid, "https://other.example/callback#x"));
       startsWith("http の redirect_uri", clients, withClient(valid, "http://other.example/callback"));
       for (String issuer : new String[] {"http://op.example", "https://op.example?a=1", "https://op.example#a"})
-        startsWith("発行者 " + issuer, "設定 issuer が条件に反しています", new Config(valid.codeLifetime(), valid.accessTokenLifetime(), valid.requestLifetime(), valid.requestCookieLimit(), ServerUri.of(issuer), valid.idTokenLifetime(), valid.registeredClients(), valid.endpoints()));
+        startsWith("発行者 " + issuer, "設定 issuer が条件に反しています", new Config(valid.codeLifetime(), valid.accessTokenLifetime(), valid.requestLifetime(), valid.requestCookieLimit(), ServerUri.of(issuer), valid.idTokenLifetime(), valid.registeredClients(), valid.endpoints(), valid.clientIdMetadataDocuments()));
+    }
+
+    private void clientIdMetadataDocuments() {
+      Config valid = Config.forModelChecking();
+      ClientId document = ClientId.of("https://client.example/client.json");
+      for (ClientIdMetadataDocuments setting : ClientIdMetadataDocuments.values()) {
+        SessionProvider provider = new SessionProvider(new StandardExterns(), withClientIdMetadataDocuments(valid, setting));
+        boolean enabled = setting == ClientIdMetadataDocuments.ENABLED;
+        check("文書を使う判定は、設定 " + setting + " に従う", provider.usesMetadataDocument(document) == enabled);
+        check("メタデータは、設定 " + setting + " に従う", provider.providerMetadata().clientIdMetadataDocumentSupported() == enabled);
+      }
+      rejects("文書による登録の設定漏れを拒否する", NullPointerException.class, () -> withClientIdMetadataDocuments(valid, null));
+    }
+
+    private static Config withClientIdMetadataDocuments(Config config, ClientIdMetadataDocuments setting) {
+      return new Config(config.codeLifetime(), config.accessTokenLifetime(), config.requestLifetime(), config.requestCookieLimit(), config.issuer(), config.idTokenLifetime(), config.registeredClients(), config.endpoints(), setting);
     }
 
     private static Config withLifetime(Duration codeLifetime) {
@@ -498,26 +517,26 @@ public final class Harness {
 
     private static Config withLifetimes(Duration codeLifetime, Duration accessTokenLifetime) {
       Config checked = Config.forModelChecking();
-      return new Config(codeLifetime, accessTokenLifetime, checked.requestLifetime(), checked.requestCookieLimit(), checked.issuer(), checked.idTokenLifetime(), checked.registeredClients(), checked.endpoints());
+      return new Config(codeLifetime, accessTokenLifetime, checked.requestLifetime(), checked.requestCookieLimit(), checked.issuer(), checked.idTokenLifetime(), checked.registeredClients(), checked.endpoints(), checked.clientIdMetadataDocuments());
     }
 
     private static Config withIdTokenLifetime(Config config, Duration idTokenLifetime) {
-      return new Config(config.codeLifetime(), config.accessTokenLifetime(), config.requestLifetime(), config.requestCookieLimit(), config.issuer(), idTokenLifetime, config.registeredClients(), config.endpoints());
+      return new Config(config.codeLifetime(), config.accessTokenLifetime(), config.requestLifetime(), config.requestCookieLimit(), config.issuer(), idTokenLifetime, config.registeredClients(), config.endpoints(), config.clientIdMetadataDocuments());
     }
 
     private static Config withRequestLifetime(Config config, Duration requestLifetime) {
-      return new Config(config.codeLifetime(), config.accessTokenLifetime(), requestLifetime, config.requestCookieLimit(), config.issuer(), config.idTokenLifetime(), config.registeredClients(), config.endpoints());
+      return new Config(config.codeLifetime(), config.accessTokenLifetime(), requestLifetime, config.requestCookieLimit(), config.issuer(), config.idTokenLifetime(), config.registeredClients(), config.endpoints(), config.clientIdMetadataDocuments());
     }
 
     private static Config withRequestCookieLimit(Config config, long requestCookieLimit) {
-      return new Config(config.codeLifetime(), config.accessTokenLifetime(), config.requestLifetime(), requestCookieLimit, config.issuer(), config.idTokenLifetime(), config.registeredClients(), config.endpoints());
+      return new Config(config.codeLifetime(), config.accessTokenLifetime(), config.requestLifetime(), requestCookieLimit, config.issuer(), config.idTokenLifetime(), config.registeredClients(), config.endpoints(), config.clientIdMetadataDocuments());
     }
 
     private static Config withClient(Config config, String uri) {
       ClientRegistration registered = config.registeredClients().get(ClientId.of("c1"));
       return new Config(
         config.codeLifetime(), config.accessTokenLifetime(), config.requestLifetime(), config.requestCookieLimit(), config.issuer(), config.idTokenLifetime(),
-        config.registeredClients().put(ClientId.of("added"), registered.withRedirectUris(ValueSet.of(RedirectUri.of(uri)))), config.endpoints());
+        config.registeredClients().put(ClientId.of("added"), registered.withRedirectUris(ValueSet.of(RedirectUri.of(uri)))), config.endpoints(), config.clientIdMetadataDocuments());
     }
 
     private void standard() {
@@ -613,7 +632,7 @@ public final class Harness {
       TokenId issued = TokenId.of("t1");
       TokenId other = TokenId.of("t9");
       Code used = new Code(
-          AccountId.of("a1"), ClientId.of("c1"), RedirectUri.of("https://client.example/callback"), Option.none(), Option.none(), ValueSet.of(ScopeToken.of("openid")), 0, 100,
+          AccountId.of("a1"), ClientId.of("c1"), RegistrationSource.PREREGISTERED, RedirectUri.of("https://client.example/callback"), Option.none(), Option.none(), ValueSet.of(ScopeToken.of("openid")), 0, 100,
           new CodeState.Used(issued));
       for (Map<TokenId, Token> loaded : List.of(Map.<TokenId, Token>of(), Map.of(other, tokenUntil(50)))) {
         ValueMap<TokenId, Token> tokens = ValueMap.lazy(new StoredTokens(loaded, Set.of()));

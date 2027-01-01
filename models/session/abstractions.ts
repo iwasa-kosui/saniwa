@@ -20,7 +20,7 @@ import { clientIdentifierRepresentatives, clientRepresentatives, digestTables, l
 import { parseServerUri } from "./id-token.ts";
 import { requestedScopes } from "./parameters.ts";
 import { browserIdOf, codeIdOf, requestBindingOf, secretDigestOf, tokenIdOf } from "./confidential-values.ts";
-import { isLocalhostName, parseRedirectUri, schemeLabelCount } from "./redirect-uri.ts";
+import { isAddressHost, isLocalhostName, parseRedirectUri, schemeLabelCount } from "./redirect-uri.ts";
 import { pkceS256, pkceVerifierFormat, rfc9700RedirectExact } from "./requirements.ts";
 import { parsePrompt, s256Challenge } from "./rules.ts";
 import {
@@ -208,6 +208,7 @@ export const redirectRepresentatives = [
   ["uri_loopback_host", "http://localhost:8080/callback"],
   ["uri_web_loopback", "https://127.0.0.1:8443/callback"],
   ["uri_web_loopback_port", "https://127.0.0.1:9443/callback"],
+  ["uri_address", "https://192.0.2.1/callback"],
 ] as const;
 
 type UriLabel = (typeof redirectRepresentatives)[number][0];
@@ -230,6 +231,7 @@ export const uriPartsTable: readonly (readonly [UriLabel, {
   ["uri_loopback_host", { scheme: "http", hasAuthority: true, host: "localhost", port: "8080", path: "/callback" }],
   ["uri_web_loopback", { scheme: "https", hasAuthority: true, host: "127.0.0.1", port: "8443", path: "/callback" }],
   ["uri_web_loopback_port", { scheme: "https", hasAuthority: true, host: "127.0.0.1", port: "9443", path: "/callback" }],
+  ["uri_address", { scheme: "https", hasAuthority: true, host: "192.0.2.1", port: undefined, path: "/callback" }],
 ];
 
 export const serverUriPaths: readonly (readonly [string, string])[] = [
@@ -259,6 +261,7 @@ export const hostRepresentatives = [
   ["host_v6", "[::1]"],
   ["host_localhost", "localhost"],
   ["host_op", "op.example"],
+  ["host_address", "192.0.2.1"],
 ] as const;
 
 export const pathRepresentatives = [
@@ -325,8 +328,8 @@ export const typeAbstractions = [
     ],
     {
       id: "session/model/redirect-uri-representatives",
-      title: "redirect_uri を11個の代表値で検査する",
-      basis: [partial(rfc9700RedirectExact, "完全一致と、ポート番号だけを無視する照合の判定を、11個の代表値の同一性と相違で確認する。")],
+      title: "redirect_uri を12個の代表値で検査する",
+      basis: [partial(rfc9700RedirectExact, "完全一致と、ポート番号だけを無視する照合の判定を、12個の代表値の同一性と相違で確認する。")],
     },
   ),
   abstractRepresentatives(
@@ -342,7 +345,7 @@ export const typeAbstractions = [
   abstractRepresentatives(
     UriHost,
     hostRepresentatives.map(([label, value]) => [label, value] as const),
-    ["ホストは7つの代表値だけを扱う。大文字小文字の違いと、ホストの接尾辞だけが異なる値と、IPv6 の別表記は検査していない。"],
+    ["ホストは8つの代表値だけを扱う。大文字小文字の違いと、ホストの接尾辞だけが異なる値と、IPv6 の別表記は検査していない。"],
     {
       id: "session/model/uri-host-representatives",
       title: "URI のホストを代表値で検査する",
@@ -866,5 +869,15 @@ export const fnAbstractions = [
       basis: [byDecision(uriPartsRepresentatives)],
     },
     (host) => host.eq(UriHost.lit("localhost")),
+  ),
+  abstractFn1(
+    isAddressHost,
+    ["ホストの代表値の入力だけを確認する。対応表が具体定義と一致することは、モデル検査の外で検証する。IP アドレスの別表記は代表値に無く、検査していない。"],
+    {
+      id: "session/model/address-host-table",
+      title: "IP アドレスのホストの判定を、ホストの代表値の対応表に置き換える",
+      basis: [byDecision(uriPartsRepresentatives)],
+    },
+    (host) => host.eq(UriHost.lit("127.0.0.1")).or(host.eq(UriHost.lit("[::1]"))).or(host.eq(UriHost.lit("192.0.2.1"))),
   ),
 ];

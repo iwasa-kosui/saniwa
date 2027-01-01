@@ -59,7 +59,7 @@ describe("認可リクエストのパラメーターの検証", () => {
     record({
       browser: "b1", client: "c1", redirectUri: "https://client.example/callback", prompt: "", maxAge: none, idTokenHint: none,
       codeChallenge: some("E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"), challengeMethod: "S256", nonce: none, clientState: none,
-      responseType: "code", scope: "openid", requestObject: tag("Absent"), malformed: false, ...changed,
+      responseType: "code", scope: "openid", requestObject: tag("Absent"), malformed: false, document: none, ...changed,
     });
   const errorOf = (changed: Readonly<Record<string, Value>>): string => key(run("parameterError", params(changed)));
   const expected = (name: string): string => key(some(tag(name)));
