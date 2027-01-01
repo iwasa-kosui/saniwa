@@ -17,8 +17,9 @@ import saniwa.runtime.ValueSet;
  * @param requestCookieLimit session/request/cookie-limit: 1つのブラウザに残すリクエストの Cookie の本数の上限を、2本とする
  * @param issuer session/config/issuer-value: 発行者の識別子を、配備ごとに1つ決める
  * @param idTokenLifetime session/id-token/lifetime: ID Token の有効期間を1時間とする
- * @param registeredClients session/registration/clients: クライアントごとに application_type、登録済みの redirect_uri、認証の方法を固定する
+ * @param registeredClients session/registration/clients: クライアントごとに application_type、登録済みの redirect_uri、認証の方法、要求できる scope を固定する
  * @param endpoints session/config/endpoints-value: エンドポイントの URL を、配備ごとに決める
+ * @param documentClientScopes session/client-document/scopes: 文書で登録するクライアントに許可する scope は openid だけとし、文書の scope の値は使わない
  */
 public record Config(
   Duration codeLifetime,
@@ -28,7 +29,8 @@ public record Config(
   ServerUri issuer,
   Duration idTokenLifetime,
   ValueMap<ClientId, ClientRegistration> registeredClients,
-  Endpoints endpoints
+  Endpoints endpoints,
+  ValueSet<Scope> documentClientScopes
 ) {
   public Config {
     Objects.requireNonNull(codeLifetime, "codeLifetime");
@@ -39,6 +41,7 @@ public record Config(
     Objects.requireNonNull(idTokenLifetime, "idTokenLifetime");
     Objects.requireNonNull(registeredClients, "registeredClients");
     Objects.requireNonNull(endpoints, "endpoints");
+    Objects.requireNonNull(documentClientScopes, "documentClientScopes");
   }
 
   /** モデル検査で使う設定。本番では使わない */
@@ -56,7 +59,8 @@ public record Config(
           new ClientRegistration(
             Option.none(),
             ValueSet.of(RedirectUri.of("https://client.example/callback")),
-            new ClientAuthentication.SecretBasic(SecretDigest.of("SEo5Oba9s6cF06CdL5Qqorx0wpXIDpia33J-AUzdFwQ"))
+            new ClientAuthentication.SecretBasic(SecretDigest.of("SEo5Oba9s6cF06CdL5Qqorx0wpXIDpia33J-AUzdFwQ")),
+            ValueSet.of(Scope.OPENID, Scope.PROFILE, Scope.EMAIL, Scope.ADDRESS, Scope.PHONE)
           )
         ),
         Map.entry(
@@ -64,7 +68,8 @@ public record Config(
           new ClientRegistration(
             Option.some(ApplicationType.WEB),
             ValueSet.of(RedirectUri.of("https://client.example/callback/")),
-            new ClientAuthentication.SecretPost(SecretDigest.of("vkQFZd9v6QSgA2ovLfLpPJgAY_JFGmmFAZzWD5ZosZ4"))
+            new ClientAuthentication.SecretPost(SecretDigest.of("vkQFZd9v6QSgA2ovLfLpPJgAY_JFGmmFAZzWD5ZosZ4")),
+            ValueSet.of(Scope.OPENID, Scope.PROFILE)
           )
         ),
         Map.entry(
@@ -76,7 +81,8 @@ public record Config(
               RedirectUri.of("http://127.0.0.1:8080/callback"),
               RedirectUri.of("https://127.0.0.1:8443/callback")
             ),
-            new ClientAuthentication.NoAuthentication()
+            new ClientAuthentication.NoAuthentication(),
+            ValueSet.of(Scope.OPENID, Scope.PROFILE, Scope.EMAIL, Scope.ADDRESS, Scope.PHONE)
           )
         ),
         Map.entry(
@@ -84,7 +90,8 @@ public record Config(
           new ClientRegistration(
             Option.some(ApplicationType.WEB),
             ValueSet.of(RedirectUri.of("https://127.0.0.1:8443/callback")),
-            new ClientAuthentication.NoAuthentication()
+            new ClientAuthentication.NoAuthentication(),
+            ValueSet.of(Scope.OPENID, Scope.PROFILE, Scope.EMAIL, Scope.ADDRESS, Scope.PHONE)
           )
         )
       ),
@@ -93,7 +100,8 @@ public record Config(
         ServerUri.of("https://op.example/token"),
         ServerUri.of("https://op.example/userinfo"),
         ServerUri.of("https://op.example/jwks")
-      )
+      ),
+      ValueSet.of(Scope.OPENID)
     );
   }
 }

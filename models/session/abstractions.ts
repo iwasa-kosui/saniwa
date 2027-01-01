@@ -18,7 +18,7 @@ import {
 import { hasDotSegment, parseClientIdentifier } from "./client-document.ts";
 import { clientIdentifierRepresentatives, clientRepresentatives, digestTables, logicalTime, oidcRepresentatives, promptRepresentatives, uriPartsRepresentatives } from "./decisions.ts";
 import { parseServerUri } from "./id-token.ts";
-import { grantedScope, requestedScopes } from "./oauth-scope.ts";
+import { grantedScope, parseRegisteredScopes, requestedScopes } from "./oauth-scope.ts";
 import { browserIdOf, codeIdOf, requestBindingOf, secretDigestOf, tokenIdOf } from "./confidential-values.ts";
 import { isLocalhostName, parseRedirectUri, schemeLabelCount } from "./redirect-uri.ts";
 import { pkceS256, pkceVerifierFormat, rfc9700RedirectExact } from "./requirements.ts";
@@ -52,6 +52,7 @@ import {
   GrantedScope,
   Scope,
   ScopeParam,
+  RegisteredScopeError,
   ScopeToken,
   SecretDigest,
   ServerUri,
@@ -727,6 +728,27 @@ export const fnAbstractions = [
       scopeTable.reduceRight(
         (rest, [, value, understood]) => ifElse(scope.eq(ScopeParam.lit(value)), setLit(Scope, ...understood.map((v) => Scope.of(v))), rest),
         setLit(Scope),
+      ),
+  ),
+  abstractFn1(
+    parseRegisteredScopes,
+    ["空白区切りの分解の一般的な振る舞いは確認していない。代表値の入力だけを確認する。", "代表値の対応表が具体定義と一致することは、モデル検査の外で検証する。"],
+    {
+      id: "session/model/registered-scopes-table",
+      title: "登録する scope の解析を、代表値の対応表に置き換える",
+      basis: [byDecision(oidcRepresentatives)],
+    },
+    (raw) =>
+      scopeTable.reduceRight(
+        (rest, [, value, understood]) =>
+          ifElse(
+            raw.eq(ScopeParam.lit(value)),
+            value.split(" ").every((word) => word === "" || scopeWords.some(([, supported]) => supported === word))
+              ? ok(setLit(Scope, ...understood.map((v) => Scope.of(v))), RegisteredScopeError)
+              : err(setOf(Scope), RegisteredScopeError.of("UnknownValue")),
+            rest,
+          ),
+        err(setOf(Scope), RegisteredScopeError.of("UnknownValue")),
       ),
   ),
   abstractFn1(

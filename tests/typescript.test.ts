@@ -408,6 +408,9 @@ describe("設定値の検証", () => {
     });
     expect(start(withUri("https://other.example/callback"))).not.toThrow();
     for (const bad of ["https://other.example/callback#x", "http://other.example/callback"]) expect(start(withUri(bad)), bad).toThrow("設定 registeredClients");
+    const withoutOpenid = session.ClientRegistration.of({ ...first[1], scopes: runtime.ValueSet.of(session.Scope.Profile) });
+    expect(start({ registeredClients: session.modelConfig.registeredClients.put(session.ClientId.from("added"), withoutOpenid) })).toThrow("設定 registeredClients");
+    expect(start({ documentClientScopes: runtime.ValueSet.of(session.Scope.Profile) })).toThrow("設定 documentClientScopes");
   });
 });
 

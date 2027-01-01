@@ -8,23 +8,29 @@ import saniwa.runtime.ValueSet;
 public record ClientRegistration(
   Option<ApplicationType> applicationType,
   ValueSet<RedirectUri> redirectUris,
-  ClientAuthentication authentication
+  ClientAuthentication authentication,
+  ValueSet<Scope> scopes
 ) {
   public ClientRegistration {
     Objects.requireNonNull(applicationType, "applicationType");
     Objects.requireNonNull(redirectUris, "redirectUris");
     Objects.requireNonNull(authentication, "authentication");
+    Objects.requireNonNull(scopes, "scopes");
   }
 
   public ClientRegistration withApplicationType(Option<ApplicationType> applicationType) {
-    return new ClientRegistration(applicationType, redirectUris, authentication);
+    return new ClientRegistration(applicationType, redirectUris, authentication, scopes);
   }
 
   public ClientRegistration withRedirectUris(ValueSet<RedirectUri> redirectUris) {
-    return new ClientRegistration(applicationType, redirectUris, authentication);
+    return new ClientRegistration(applicationType, redirectUris, authentication, scopes);
   }
 
   public ClientRegistration withAuthentication(ClientAuthentication authentication) {
-    return new ClientRegistration(applicationType, redirectUris, authentication);
+    return new ClientRegistration(applicationType, redirectUris, authentication, scopes);
+  }
+
+  public ClientRegistration withScopes(ValueSet<Scope> scopes) {
+    return new ClientRegistration(applicationType, redirectUris, authentication, scopes);
   }
 }

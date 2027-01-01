@@ -137,6 +137,10 @@ export const mutants: readonly Mutation[] = [
     apply: (m) =>
       rewriteFnBody(m, "startRequest", (e) => (e.kind === "call" && e.fn === "requestedScopes" ? supportedScopes.expr : e)),
   },
+  dropConstraint(
+    "ignoreClientScopes", "scopesWithinRegistration", "クライアントの登録内容に無い scope も与える",
+    "startRequest", "session/start/registered-scope",
+  ),
   {
     name: "ignoreScopeConsent",
     target: "consentRequired",

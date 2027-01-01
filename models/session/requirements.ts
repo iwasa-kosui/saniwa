@@ -3,10 +3,12 @@ import { oidcCore, oidcDcr, oidcPromptCreate, rfc3986, rfc6749, rfc7636, rfc8252
 import { clientDocumentRequirements } from "./client-document-requirements.ts";
 import { tokenRequirements } from "./token-requirements.ts";
 import { corsRequirements } from "./cors-requirements.ts";
+import { clientScopeRequirements } from "./client-scope-requirements.ts";
 
 export * from "./client-document-requirements.ts";
 export * from "./token-requirements.ts";
 export * from "./cors-requirements.ts";
+export * from "./client-scope-requirements.ts";
 
 export const coreRequestValidation = defineRequirement({
   id: "oidc-core/auth-request/validate",
@@ -2711,4 +2713,5 @@ export const requirements = [
   ...tokenRequirements,
   ...clientDocumentRequirements,
   ...corsRequirements,
+  ...clientScopeRequirements,
 ] as const;

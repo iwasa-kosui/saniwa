@@ -30,6 +30,7 @@ describe("検査に使う対応表", () => {
       const expected = key({ kind: "set", items: understood.map((member) => tag(member)) });
       expect(key(run("requestedScopes", scope)), scope).toBe(expected);
       expect(key(abstracted("requestedScopes", scope)), scope).toBe(expected);
+      expect(key(abstracted("parseRegisteredScopes", scope)), scope).toBe(key(run("parseRegisteredScopes", scope)));
     }
     expect(responseTypeRepresentatives.map(([, v]) => v)).toContain("code");
   });
@@ -80,7 +81,11 @@ describe("認可リクエストのパラメーターの検証", () => {
       codeChallenge: some("E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"), challengeMethod: "S256", nonce: none, clientState: none,
       responseType: "code", scope: "openid", requestObject: tag("Absent"), malformed: false, ...changed,
     });
-  const errorOf = (changed: Readonly<Record<string, Value>>): string => key(run("parameterError", params(changed)));
+  const errorOf = (changed: Readonly<Record<string, Value>>): string => {
+    const given = params(changed);
+    const scope = typeof changed["scope"] === "string" ? changed["scope"] : "openid";
+    return key(run("parameterError", given, run("requestedScopes", scope)));
+  };
   const expected = (name: string): string => key(some(tag(name)));
 
   it("受け付ける値では、エラーを返さない", () => {

@@ -28,6 +28,7 @@ import type { ConstraintSpec } from "../../src/dsl/core.ts";
 import * as dc from "./decisions.ts";
 import * as rq from "./requirements.ts";
 import { effectiveApplicationType, loopbackHosts, parseRedirectUri, registeredClients } from "./redirect-uri.ts";
+import { requestedScopes } from "./oauth-scope.ts";
 import { checkTokenRequest, providerMetadata, tokenErrorOf, tokenErrorResponse, tokenResponse } from "./http.ts";
 import { idTokenLifetime, issuer } from "./id-token.ts";
 import { clientAuthenticated } from "./client-auth.ts";
@@ -98,6 +99,36 @@ export const consentRequired = invariant(
         client: requests.at(issuance.get("request")).get("client"),
         scope,
       })))),
+);
+
+const noScopes = setLit(Scope);
+
+const withinRegistration = (client: ReturnType<typeof ClientId.lit>, scopes: typeof noScopes) =>
+  scopes.forall("scope", (scope) => registeredClients.keys().contains(client).and(registeredClients.at(client).get("scopes").contains(scope)));
+
+export const scopesWithinRegistration = invariant(
+  "scopesWithinRegistration",
+  {
+    id: "session/invariant/scopes-within-registration",
+    title: "認可リクエスト、認可コード、アクセストークンの scope は、クライアントの登録内容に含まれる",
+    basis: [
+      applies(rq.rfcScopeMayIgnore),
+      applies(rq.rfcScopeByClient),
+      applies(rq.rfc9700MinimumPrivilege),
+      byDecision(dc.scopeLimitedByRegistration),
+    ],
+  },
+  requests.keys().forall("request", (rid) => withinRegistration(requests.at(rid).get("client"), requests.at(rid).get("scopes")))
+    .and(codes.keys().forall("code", (code) => withinRegistration(codes.at(code).get("client"), codes.at(code).get("scopes"))))
+    .and(tokens.keys().forall("token", (token) => withinRegistration(tokens.at(token).get("client"), tokens.at(token).get("scopes")))),
+);
+
+export const reachUnregisteredScopeDropped = reach(
+  "reachUnregisteredScopeDropped",
+  "登録内容に無い scope を含むリクエストが、その scope を除いてコードの発行まで進む",
+  requests.keys().exists("request", (rid) =>
+    requestedScopes.call(submissions.at(rid).get("scope")).exists("scope", (scope) => requests.at(rid).get("scopes").contains(scope).not())
+      .and(matchSum(requests.at(rid).get("state"), { Pending: () => bool(false), Issued: () => bool(true), Failed: () => bool(false) }))),
 );
 
 export const loginPromptHonored = promptHonored(
@@ -1921,7 +1952,7 @@ export const invariants = [
   replayRevokesTokens, exchangeBound, maxAgeZeroAuthenticated, conflictRejected, invalidDestinationNotRedirected,
   redirectUriAllowed, webSecureScheme, portVariesOnlyForNativeLoopback, grantAuthenticated, revokedOnlyByAuthenticated, revokedOnlyByIssuedClient,
   pkceEnforced, idTokenBound, unsupportedParametersRejected, authorizationResponseBound,
-  tokenEndpointResponses, tokenRequestChecked, tokenClientRead, metadataConsistent, ...securityInvariants,
+  tokenEndpointResponses, tokenRequestChecked, tokenClientRead, metadataConsistent, scopesWithinRegistration, ...securityInvariants,
 ] as const;
 
 export const reaches = [
@@ -1931,5 +1962,5 @@ export const reaches = [
   reachConflictRejected, reachSelectLoginConsent, reachMaxAgeHint, reachLoginHint, reachCustomScheme, reachLoopbackPortExchange,
   reachPublicExchange, reachBasicExchange, reachPostExchange, reachExchangeWithoutPkce, reachPkceMissing, reachIdTokenNonce, reachPlainRejected, reachNonOidcRejected,
   reachStateReturned, reachErrorWithState, reachSignedInIssuance, reachPendingExpired, reachIssuedExpired, reachFailedExpired,
-  reachRequestCookiesOverLimit, reachUnusableRequestCookies, ...securityReaches,
+  reachRequestCookiesOverLimit, reachUnusableRequestCookies, reachUnregisteredScopeDropped, ...securityReaches,
 ] as const;

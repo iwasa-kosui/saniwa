@@ -18,7 +18,7 @@ import { createCertificate } from "../examples/typescript-op/server/certificate.
 import { createMemoryStore } from "../examples/typescript-op/store/memory.ts";
 import { createMemoryThrottleStore } from "../examples/typescript-op/store/throttle.ts";
 import { none, ValueSet } from "../generated/typescript/runtime.ts";
-import { ClientAuthentication, ClientRegistration } from "../generated/typescript/session.ts";
+import { ClientAuthentication, ClientRegistration, Scope } from "../generated/typescript/session.ts";
 import { standardExterns } from "../generated/typescript/standard.ts";
 import { createVisitor } from "./support/example-demo.ts";
 import { formBody, jsonOf, loopback } from "./support/example-op.ts";
@@ -102,6 +102,7 @@ describe("適合試験用の OpenID Provider", () => {
       name: ClientName.from("client"),
       registration: ClientRegistration.of({
         applicationType: none(), redirectUris: ValueSet.of(redirectUri), authentication: authenticationOf(standardExterns.digestClientSecret(secret)),
+        scopes: ValueSet.of(Scope.Openid),
       }),
     });
     const provider = await createOpenIdProvider({

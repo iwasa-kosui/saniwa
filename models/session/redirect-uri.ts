@@ -43,6 +43,8 @@ import {
   SecretDigest,
   RedirectUri,
   registrationKit,
+  Scope,
+  scopeMembers,
   HostLabel,
   SchemeLabel,
   UriError,
@@ -61,6 +63,8 @@ const native = ApplicationType.of("Native");
 const https = UriScheme.lit("https");
 const http = UriScheme.lit("http");
 
+const everyScope = setLit(Scope, ...scopeMembers.map((member) => Scope.of(member)));
+
 export const registeredClients = constant(
   "registeredClients",
   mapOf(ClientId, ClientRegistration),
@@ -71,6 +75,7 @@ export const registeredClients = constant(
         applicationType: none(ApplicationType),
         redirectUris: setLit(RedirectUri, RedirectUri.lit("https://client.example/callback")),
         authentication: ClientAuthentication.of("SecretBasic", SecretDigest.lit("SEo5Oba9s6cF06CdL5Qqorx0wpXIDpia33J-AUzdFwQ")),
+        scopes: everyScope,
       }),
     ],
     [
@@ -79,6 +84,7 @@ export const registeredClients = constant(
         applicationType: some(ApplicationType.of("Web")),
         redirectUris: setLit(RedirectUri, RedirectUri.lit("https://client.example/callback/")),
         authentication: ClientAuthentication.of("SecretPost", SecretDigest.lit("vkQFZd9v6QSgA2ovLfLpPJgAY_JFGmmFAZzWD5ZosZ4")),
+        scopes: setLit(Scope, Scope.of("Openid"), Scope.of("Profile")),
       }),
     ],
     [
@@ -92,6 +98,7 @@ export const registeredClients = constant(
           RedirectUri.lit("https://127.0.0.1:8443/callback"),
         ),
         authentication: ClientAuthentication.of("NoAuthentication"),
+        scopes: everyScope,
       }),
     ],
     [
@@ -100,12 +107,13 @@ export const registeredClients = constant(
         applicationType: some(ApplicationType.of("Web")),
         redirectUris: setLit(RedirectUri, RedirectUri.lit("https://127.0.0.1:8443/callback")),
         authentication: ClientAuthentication.of("NoAuthentication"),
+        scopes: everyScope,
       }),
     ],
   ]),
   {
     id: "session/registration/clients",
-    title: "クライアントごとに application_type、登録済みの redirect_uri、認証の方法を固定する",
+    title: "クライアントごとに application_type、登録済みの redirect_uri、認証の方法、要求できる scope を固定する",
     basis: [
       stricter(
         rq.rfcRegistrationRequired,
@@ -117,6 +125,7 @@ export const registeredClients = constant(
       byDecision(dec.fixedRedirectUris),
       byDecision(dec.applicationTypeSeparate),
       byDecision(dec.clientTypeFromAuthentication),
+      byDecision(dec.scopeLimitedByRegistration),
     ],
   },
 );
@@ -585,6 +594,17 @@ export const registrationFindings = ruleFn1(
   param("registration", ClientRegistration),
   (registration) => ({
     rules: [
+      {
+        member: "ScopesIncludeOpenid",
+        constraint: {
+          id: "session/registration/scopes-openid",
+          title: "登録する scope は openid を含む",
+          basis: [byDecision(dec.openidOnly)],
+        },
+        field: "scopes",
+        severity: "violation",
+        holds: registration.get("scopes").contains(Scope.of("Openid")),
+      },
       {
         member: "RedirectUrisPresent",
         constraint: {

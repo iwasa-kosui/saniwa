@@ -62,6 +62,20 @@ describe("認可コードフロー", () => {
     expect([...(await jsonOf(await userInfo(provider, textIn(tokens, "access_token")))).keys()]).toEqual(["sub"]);
   });
 
+  it("登録内容に無い scope は、同意画面、トークン応答、UserInfo に含めない", async () => {
+    const provider = createProvider(["alice"]);
+    const browser = createBrowser(provider);
+    const authorization = createAuthorization("openid-only", { scope: "openid profile" });
+    const login = await pageOf(await browser.open(authorization.parameters));
+    const consent = await pageOf(await browser.submit(login, "login", { username: "alice", password }));
+    expect([consent.body.includes("利用者の識別子"), consent.body.includes("プロフィール")]).toEqual([true, false]);
+    const code = codeOf(await browser.submit(consent, "consent"));
+    const tokens = await jsonOf(await exchange(provider, { client_id: "openid-only", code, code_verifier: authorization.verifier }));
+    expect(tokens.get("scope")).toBe("openid");
+    expect([...(await jsonOf(await userInfo(provider, textIn(tokens, "access_token")))).keys()]).toEqual(["sub"]);
+    expect(provider.errors).toEqual([]);
+  });
+
   it("ログイン済みで同意済みなら画面を表示せず、id_token_hint の利用者が一致するときだけ成功する", async () => {
     const provider = createProvider(["alice"]);
     const browser = createBrowser(provider);

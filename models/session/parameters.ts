@@ -1,7 +1,6 @@
-import { applies, boolT, byDecision, constant, constraint, fn1, ifElse, none, optionOf, partial, setLit, setOf, some, stricter } from "../../src/dsl/core.ts";
+import { applies, boolT, byDecision, constant, constraint, fn1, fn2, ifElse, none, optionOf, partial, setLit, setOf, some, stricter } from "../../src/dsl/core.ts";
 import type { FnSpec, P, T } from "../../src/dsl/core.ts";
 import * as dec from "./decisions.ts";
-import { requestedScopes } from "./oauth-scope.ts";
 import * as rq from "./requirements.ts";
 import { ChallengeMethodParam, CodeChallenge, RedirectError, RequestObjectUse, ResponseTypeParam, Scope, StartParams } from "./types.ts";
 
@@ -56,11 +55,12 @@ export const challengeMethodSupported = fn1(
     ),
 );
 
-export const parameterError = fn1(
-  spec("parameterError", "宛先と prompt 以外のパラメーターを検証し、受け付けられなければ、リダイレクトで返すエラーを返す"),
+export const parameterError = fn2(
+  spec("parameterError", "宛先と prompt 以外のパラメーターを検証し、受け付けられなければ、リダイレクトで返すエラーを返す。scopes には、理解する scope のうち、クライアントの登録内容に含まれる値を渡す"),
   param("params", StartParams),
+  param("scopes", setOf(Scope)),
   optionOf(RedirectError),
-  (params) =>
+  (params, scopes) =>
     ifElse(
       constraint(
         {
@@ -137,7 +137,7 @@ export const parameterError = fn1(
             byDecision(dec.openidOnly),
           ],
         },
-        includesOpenid.call(requestedScopes.call(params.get("scope"))).not(),
+        includesOpenid.call(scopes).not(),
       ),
       some(RedirectError.of("InvalidScope")),
     ifElse(

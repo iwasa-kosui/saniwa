@@ -9,7 +9,7 @@ import {
 } from "./cookie-attacker.ts";
 import { decisions } from "./decisions.ts";
 import { discardableRecordFns } from "./discardable-records.ts";
-import { clientDocumentConsts, clientDocumentFns, clientDocumentPublicFns, interpretClientIdentifier } from "./client-document.ts";
+import { clientDocumentConsts, clientDocumentFns, clientDocumentPublicFns, documentClientScopes, documentClientScopesAllowed, interpretClientIdentifier } from "./client-document.ts";
 import { clientDocumentNotApplied, clientDocumentUnaddressed } from "./client-document-coverage.ts";
 import { corsNotApplied, corsUnaddressed } from "./cors-coverage.ts";
 import { documents } from "./documents.ts";
@@ -18,7 +18,7 @@ import { endpoints, endpointsAllowed, httpConsts, httpPublicFns } from "./http.t
 import { idTokenLifetime, idTokenLifetimeAllowed, issuer, issuerAllowed } from "./id-token.ts";
 import { invariants, reaches } from "./invariants.ts";
 import { loopbackHosts, redirectUriFindings, registeredClients, registeredClientsAllowed, registrationFindings } from "./redirect-uri.ts";
-import { scopeConsts } from "./oauth-scope.ts";
+import { parseRegisteredScopes, scopeConsts } from "./oauth-scope.ts";
 import { parameterConsts } from "./parameters.ts";
 import { requestCookieLimit, requestCookieLimitAllowed } from "./request-cookie-limit.ts";
 import { requirements } from "./requirements.ts";
@@ -53,7 +53,7 @@ export const sessionModule = defineModule({
   externs: [...externs, interpretClientIdentifier],
   consts: [codeLifetime, accessTokenLifetime, requestLifetime, requestCookieLimit, issuer, idTokenLifetime, registeredClients, loopbackHosts, initialPending, ...parameterConsts, ...scopeConsts, ...claimConsts, ...httpConsts, ...clientDocumentConsts, ...universeConsts, ...browserConsts, ...cookieAttackerConsts],
   fns: [...ruleFns, ...responseFns, ...discardableRecordFns, ...clientDocumentFns],
-  publicFns: [registrationFindings, ...httpPublicFns, ...responsePublicFns, browserIdOf, requestBindingOf, tokenIdOf, ...userInfoPublicFns, ...discardableRecordFns, ...clientDocumentPublicFns],
+  publicFns: [registrationFindings, parseRegisteredScopes, ...httpPublicFns, ...responsePublicFns, browserIdOf, requestBindingOf, tokenIdOf, ...userInfoPublicFns, ...discardableRecordFns, ...clientDocumentPublicFns],
   ruleSets: [redirectUriFindings, registrationFindings],
   configRules: [
     configRule(codeLifetime, codeLifetimeAllowed),
@@ -61,6 +61,7 @@ export const sessionModule = defineModule({
     configRule(requestLifetime, requestLifetimeAllowed),
     configRule(requestCookieLimit, requestCookieLimitAllowed),
     configRule(registeredClients, registeredClientsAllowed),
+    configRule(documentClientScopes, documentClientScopesAllowed),
     configRule(issuer, issuerAllowed),
     configRule(idTokenLifetime, idTokenLifetimeAllowed),
     configRule(endpoints, endpointsAllowed),
@@ -131,6 +132,7 @@ export const reachesWithoutDepth: readonly string[] = [
   "reachUserInfoClaims",
   "reachTokenExpired",
   "reachScopeUpgrade",
+  "reachUnregisteredScopeDropped",
   "reachStolenToken",
   "reachAttackerExchange",
   "reachTabCompleted",

@@ -97,7 +97,7 @@ describe("コードの交換とクライアント認証の順序", () => {
 describe("登録時の規則: ネイティブクライアントの認証情報", () => {
   const violations = (type: Value, authentication: Value) => {
     const redirectUris: Value = { kind: "set", items: ["https://client.example/callback"] };
-    const r = evaluateRuleSet(sessionModule, referenceExterns, "registrationFindings", [record({ applicationType: type, redirectUris, authentication })]);
+    const r = evaluateRuleSet(sessionModule, referenceExterns, "registrationFindings", [record({ applicationType: type, redirectUris, authentication, scopes: { kind: "set", items: [tag("Openid")] } })]);
     if (!r.ok) throw new Error(r.error.message);
     return r.value.violations;
   };

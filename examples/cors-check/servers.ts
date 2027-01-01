@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { err, int, ok, some, ValueSet } from "../../generated/typescript/runtime.ts";
 import type { Result } from "../../generated/typescript/runtime.ts";
 import {
-  AccountId, ApplicationType, ClientAuthentication, ClientId, ClientRegistration, RedirectUri,
+  AccountId, ApplicationType, ClientAuthentication, ClientId, ClientRegistration, RedirectUri, Scope,
 } from "../../generated/typescript/session.ts";
 import type { ServerUri } from "../../generated/typescript/session.ts";
 import { base64url } from "../../generated/typescript/std.ts";
@@ -61,6 +61,7 @@ export const startServers = async (reportError: (error: unknown) => void): Promi
       applicationType: some(ApplicationType.Web),
       redirectUris: ValueSet.of(redirectUri),
       authentication: ClientAuthentication.NoAuthentication,
+      scopes: ValueSet.of(Scope.Openid, Scope.Profile),
     }),
   };
   const user = { id: AccountId.from("cors-check-user"), username: Username.from("demo"), password: Password.from(base64url(systemRandom(16))) };

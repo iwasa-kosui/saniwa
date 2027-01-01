@@ -38,6 +38,23 @@ OpenID Provider は、次の機能を提供します。
 - UserInfo の `sub` の検証
 - デモ用クライアントだけを対象とするログアウト
 
+### クライアントの scope
+
+クライアントが要求できる scope は、登録内容の `scopes` で許可します。
+`scopes` には `openid` を含める必要があります。
+`openid` を含まない登録内容があると、OpenID Provider は起動しません。
+登録する値を空白区切りの文字列で受け取る場合は、生成物の `parseRegisteredScopes` で解析します。
+この関数は、対応しない値を含む文字列をエラーにします。
+
+認可リクエストに許可されていない scope があっても、OpenID Provider はエラーを返しません。
+OpenID Provider は、その scope を除いて処理を続けます。
+同意画面、アクセストークン、UserInfo が扱うのは、残った scope だけです。
+クライアントは、与えられた scope をトークン応答の `scope` で確認できます。
+除いた後に `openid` が残らない場合、OpenID Provider は `invalid_scope` を返します。
+
+デモ用クライアントには `openid` と `profile` を許可しています。
+適合試験用の `conformance-basic` には5つの scope をすべて許可し、ほかの2つのクライアントには `openid` だけを許可しています。
+
 ### CORS
 
 OpenID Provider は CORS に対応します。

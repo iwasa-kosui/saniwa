@@ -13,7 +13,7 @@ import { createIssuance, systemRandom } from "../../examples/typescript-op/host/
 import { createMemoryStore } from "../../examples/typescript-op/store/memory.ts";
 import { int, none, some, ValueSet } from "../../generated/typescript/runtime.ts";
 import {
-  BrowserSecret, ClientAuthentication, ClientId, ClientRegistration, ClientSecret, OpSettings, PkceRequirement, RedirectUri, RequestId, RequestSecret, ServerUri,
+  BrowserSecret, ClientAuthentication, ClientId, ClientRegistration, ClientSecret, OpSettings, PkceRequirement, RedirectUri, RequestId, RequestSecret, Scope, ServerUri,
 } from "../../generated/typescript/session.ts";
 import { standardExterns } from "../../generated/typescript/standard.ts";
 import { observeThrottleStore } from "./throttle-store.ts";
@@ -26,10 +26,12 @@ const randomText = (): string => randomBytes(32).toString("base64url");
 export const credentials = { basic: randomText(), post: randomText() };
 const digestOf = (text: string) => standardExterns.digestClientSecret(ClientSecret.from(text));
 
-const clientOf = (id: string, authentication: ClientAuthentication): RegisteredClient => ({
+const everyScope = ValueSet.of(Scope.Openid, Scope.Profile, Scope.Email, Scope.Address, Scope.Phone);
+
+const clientOf = (id: string, authentication: ClientAuthentication, scopes = everyScope): RegisteredClient => ({
   id: ClientId.from(id),
   name: ClientName.from(clientName),
-  registration: ClientRegistration.of({ applicationType: none(), redirectUris: ValueSet.of(RedirectUri.from(callback)), authentication }),
+  registration: ClientRegistration.of({ applicationType: none(), redirectUris: ValueSet.of(RedirectUri.from(callback)), authentication, scopes }),
 });
 
 const signingKey = await generateSigningKey();
@@ -38,6 +40,7 @@ const configWith = (loginThrottle?: LoginThrottleSettings) => {
     clientOf("basic", ClientAuthentication.SecretBasic(digestOf(credentials.basic))),
     clientOf("post", ClientAuthentication.SecretPost(digestOf(credentials.post))),
     clientOf("public", ClientAuthentication.NoAuthentication),
+    clientOf("openid-only", ClientAuthentication.NoAuthentication, ValueSet.of(Scope.Openid)),
   ], loginThrottle);
   if (created.kind === "Err") throw new Error(created.value);
   return created.value;

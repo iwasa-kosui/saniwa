@@ -95,7 +95,7 @@ type Changed = Partial<Readonly<Record<keyof typeof document, Value>>>;
 
 const responseOf = (changed: Changed, status = 200): Value => record({ status, document: some(record({ ...document, ...changed })) });
 const registered = (applicationType: "Web" | "Native", ...redirectUris: readonly string[]): Value =>
-  tag("Ok", record({ applicationType: some(tag(applicationType)), redirectUris: set(...redirectUris), authentication: tag("NoAuthentication") }));
+  tag("Ok", record({ applicationType: some(tag(applicationType)), redirectUris: set(...redirectUris), authentication: tag("NoAuthentication"), scopes: set(tag("Openid")) }));
 const failure = (name: string): Value => tag("Err", tag(name));
 const rejectedBy = (...rules: readonly string[]): Value => tag("Err", tag("RegistrationRejected", set(...rules.map((r) => tag(r)))));
 
