@@ -2313,13 +2313,14 @@ func (r RequestCookie) WriteKey(key *value.Key) {
 }
 
 type StartResponse struct {
-	Page          AuthorizationResponse
-	RequestCookie value.Option[RequestCookie]
+	Page           AuthorizationResponse
+	RequestCookie  value.Option[RequestCookie]
+	RemovedCookies value.Set[RequestId]
 }
 
 // WriteKey は、値の比較に使う表現を書き出す。
 func (r StartResponse) WriteKey(key *value.Key) {
-	key.Fields(r.Page, r.RequestCookie)
+	key.Fields(r.Page, r.RequestCookie, r.RemovedCookies)
 }
 
 type SignInResponse struct {
@@ -2562,6 +2563,7 @@ func (r SessionState) WriteKey(key *value.Key) {
 type StartRequestActionInput struct {
 	Rid               RequestId
 	Browser           BrowserId
+	RequestCookies    value.Map[RequestId, value.Option[RequestBindingId]]
 	Client            ClientId
 	Uri               RedirectUri
 	Raw               PromptParam
@@ -2584,6 +2586,7 @@ func (r StartRequestActionInput) WriteKey(key *value.Key) {
 	key.Fields(
 		r.Rid,
 		r.Browser,
+		r.RequestCookies,
 		r.Client,
 		r.Uri,
 		r.Raw,

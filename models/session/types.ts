@@ -519,7 +519,11 @@ export const AuthorizationResponse = defineSum("AuthorizationResponse", {
   ShowError: ErrorPage,
 });
 export const RequestCookie = defineRecord("RequestCookie", { secret: RequestSecret, maxAge: intT });
-export const StartResponse = defineRecord("StartResponse", { page: AuthorizationResponse, requestCookie: optionOf(RequestCookie) });
+export const StartResponse = defineRecord("StartResponse", {
+  page: AuthorizationResponse,
+  requestCookie: optionOf(RequestCookie),
+  removedCookies: setOf(RequestId),
+});
 export const SignInResponse = defineRecord("SignInResponse", { page: AuthorizationResponse, loginCookie: optionOf(BrowserSecret) });
 export const AuthorizationResponseInput = defineRecord("AuthorizationResponseInput", {
   request: optionOf(AuthRequest),

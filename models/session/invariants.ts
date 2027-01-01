@@ -10,6 +10,8 @@ import {
   int,
   intT,
   invariant,
+  letIn,
+  mapLit,
   matchOption,
   matchResult,
   matchSum,
@@ -28,6 +30,7 @@ import { effectiveApplicationType, loopbackHosts, parseRedirectUri, registeredCl
 import { checkTokenRequest, providerMetadata, tokenErrorOf, tokenErrorResponse, tokenResponse } from "./http.ts";
 import { idTokenLifetime, issuer } from "./id-token.ts";
 import { clientAuthenticated } from "./client-auth.ts";
+import { requestCookieLimit } from "./request-cookie-limit.ts";
 import { authorizationResponse, signInResponse, startResponse } from "./response.ts";
 import {
   accessTokenLifetime, cancelRequest, completeRequest, exchangeCode, giveConsent, loginAccount, nextOperation, registerAccount, renewable, renewSessions, s256Challenge, selectAccount,
@@ -53,6 +56,8 @@ import {
   grants,
   issuances,
   replayed,
+  requestCookieChoices,
+  requestIds,
   requests,
   sessions,
   sessionOf,
@@ -615,6 +620,12 @@ export const foreignResponseFixed = invariant(
 
 const requestSecretValues = setLit(RequestSecret, ...requestSecretRepresentatives.map(([, value]) => RequestSecret.lit(value)));
 
+type RequestIdX = ReturnType<typeof RequestId.lit>;
+type RequestsX = Parameters<typeof startResponse.call>[0];
+type RequestCookiesX = Parameters<typeof startResponse.call>[3];
+
+const noRequestCookies = mapLit(RequestId, optionOf(RequestBindingId), []);
+
 export const requestCookieMatchesRequest = invariant(
   "requestCookieMatchesRequest",
   {
@@ -624,21 +635,21 @@ export const requestCookieMatchesRequest = invariant(
   },
   browserIds.forall("actor", (actor) =>
     requestSecretValues.forall("secret", (secret) => {
-      const cookieFor = (request: RequestOptionX) =>
-        matchOption(startResponse.call(request, secret, contextOf(actor), clock, none(AuthorizationCode), none(Refusal)).get("requestCookie"), {
+      const cookieFor = (recorded: RequestsX, rid: RequestIdX) =>
+        matchOption(startResponse.call(recorded, rid, secret, noRequestCookies, contextOf(actor), clock, none(AuthorizationCode), none(Refusal)).get("requestCookie"), {
           Some: arm("cookie", (cookie) => some(cookie.get("secret"))),
           None: () => none(RequestSecret),
         });
       return requests.keys().forall("request", (rid) => {
         const awaiting: BoolX = matchSum(requests.at(rid).get("state"), { Pending: () => bool(true), Issued: () => bool(false), Failed: () => bool(false) });
-        return cookieFor(some(requests.at(rid))).eq(
+        return cookieFor(requests, rid).eq(
           ifElse(
             awaiting.and(clock.lt(expiryOf(rid))).and(some(requestBindingOf.call(secret)).eq(bindingOf(rid))),
             some(secret),
             none(RequestSecret),
           ),
         );
-      }).and(cookieFor(none(AuthRequest)).eq(none(RequestSecret)));
+      }).and(requestIds.forall("request", (rid) => cookieFor(mapLit(RequestId, AuthRequest, []), rid).eq(none(RequestSecret))));
     })),
 );
 
@@ -652,7 +663,7 @@ export const requestCookieExpiresWithRequest = invariant(
   browserIds.forall("actor", (actor) =>
     requestSecretValues.forall("secret", (secret) =>
       requests.keys().forall("request", (rid) =>
-        matchOption(startResponse.call(some(requests.at(rid)), secret, contextOf(actor), clock, none(AuthorizationCode), none(Refusal)).get("requestCookie"), {
+        matchOption(startResponse.call(requests, rid, secret, noRequestCookies, contextOf(actor), clock, none(AuthorizationCode), none(Refusal)).get("requestCookie"), {
           Some: arm("cookie", (cookie) => clock.add(cookie.get("maxAge")).eq(expiryOf(rid)).and(cookie.get("maxAge").ge(int(1)))),
           None: () => bool(true),
         })))),
@@ -668,9 +679,116 @@ export const issuedBeforeRequestExpiry = invariant(
   issuances.forall("issuance", (issuance) => issuance.get("at").lt(expiryOf(issuance.get("request")))),
 );
 
+const awaitingOperation = (rid: RequestIdX): BoolX =>
+  matchSum(requests.at(rid).get("state"), { Pending: () => bool(true), Issued: () => bool(false), Failed: () => bool(false) });
+
+const validRequestCookies = (sent: RequestCookiesX) =>
+  requests.keys().filter("valid", (valid) =>
+    sent.has(valid)
+      .and(sent.at(valid).eq(bindingOf(valid)))
+      .and(clock.lt(expiryOf(valid)))
+      .and(awaitingOperation(valid)));
+
+type Start = {
+  readonly rid: RequestIdX;
+  readonly secret: ReturnType<typeof RequestSecret.lit>;
+  readonly sent: RequestCookiesX;
+  readonly actor: ActorX;
+};
+
+const startedWith = ({ rid, secret, sent, actor }: Start) =>
+  startResponse.call(requests, rid, secret, sent, contextOf(actor), clock, none(AuthorizationCode), none(Refusal));
+
+const everyStart = (holds: (start: Start, started: ReturnType<typeof startedWith>) => BoolX): BoolX =>
+  browserIds.forall("actor", (actor) =>
+    requestSecretValues.forall("secret", (secret) =>
+      requestCookieChoices.forall("sentCookies", (sent) =>
+        requests.keys().forall("request", (rid) =>
+          letIn("answered", startedWith({ rid, secret, sent, actor }), (answered) => holds({ rid, secret, sent, actor }, answered))))));
+
+const issuedCount = (started: ReturnType<typeof startedWith>) =>
+  matchOption(started.get("requestCookie"), { Some: () => int(1), None: () => int(0) });
+
+export const requestCookiesWithinLimit = invariant(
+  "requestCookiesWithinLimit",
+  {
+    id: "session/invariant/request-cookies-within-limit",
+    title:
+      "ブラウザが開始の応答に従って Cookie を保存し削除すると、続行に使えるリクエストの Cookie は、上限以下になる。開始の呼び直しに、最初の開始と異なる秘密の値を渡す場合は除く",
+    basis: [byDecision(dc.requestCookieLimitDecision), byDecision(dc.requestCookieLimitRisks)],
+  },
+  everyStart(({ rid, secret, sent }, started) =>
+    some(requestBindingOf.call(secret)).eq(bindingOf(rid)).implies(
+      validRequestCookies(sent).exclude(started.get("removedCookies")).exclude(setLit(RequestId, rid)).size().add(
+        ifElse(issuedCount(started).eq(int(1)).or(validRequestCookies(sent).contains(rid)), int(1), int(0)),
+      ).le(requestCookieLimit),
+    )),
+);
+
+export const requestCookiesKeptWithinLimit = invariant(
+  "requestCookiesKeptWithinLimit",
+  {
+    id: "session/invariant/request-cookies-kept-within-limit",
+    title: "ほかのリクエストの続行に使える Cookie と、今回発行する Cookie の合計が上限以下なら、開始の応答は、続行に使える Cookie の削除を指示しない",
+    basis: [byDecision(dc.requestCookieLimitDecision), byDecision(dc.multipleTabs)],
+  },
+  everyStart(({ rid, sent }, started) =>
+    validRequestCookies(sent).exclude(setLit(RequestId, rid)).size().add(issuedCount(started)).le(requestCookieLimit).implies(
+      validRequestCookies(sent).forall("usable", (usable) => started.get("removedCookies").contains(usable).not()),
+    )),
+);
+
+export const olderRequestCookiesRemovedFirst = invariant(
+  "olderRequestCookiesRemovedFirst",
+  {
+    id: "session/invariant/older-request-cookies-removed-first",
+    title:
+      "開始の応答が削除を指示する、続行に使える Cookie の期限は、残すどの Cookie の期限よりも早い。削除を指示するのは、期限が同じか遅い Cookie と今回発行する Cookie の合計が上限を超えるときだけである",
+    basis: [byDecision(dc.requestCookieLimitDecision)],
+  },
+  everyStart(({ rid, sent }, started) => {
+    const others = validRequestCookies(sent).exclude(setLit(RequestId, rid));
+    const removed = started.get("removedCookies");
+    return others.forall("older", (older) => removed.contains(older).implies(
+      others.forall("newer", (newer) => removed.contains(newer).or(expiryOf(older).lt(expiryOf(newer))))
+        .and(others.filter("later", (later) => expiryOf(later).ge(expiryOf(older))).size().add(issuedCount(started)).gt(requestCookieLimit)),
+    ));
+  }),
+);
+
+export const unusableRequestCookiesRemoved = invariant(
+  "unusableRequestCookiesRemoved",
+  {
+    id: "session/invariant/unusable-request-cookies-removed",
+    title:
+      "開始の応答は、ブラウザが送った Cookie のうち、記録が無いもの、期限を過ぎたもの、値が一致しないもの、操作待ちでないものの削除を、必ず指示する。今回の開始のリクエストの Cookie と、ブラウザが送っていない Cookie の削除は、指示しない",
+    basis: [byDecision(dc.unusableRequestCookies)],
+  },
+  everyStart(({ rid, sent }, started) => {
+    const removed = started.get("removedCookies");
+    return sent.keys().forall("presentedCookie", (presentedCookie) =>
+      presentedCookie.neq(rid).and(validRequestCookies(sent).contains(presentedCookie).not()).implies(removed.contains(presentedCookie)))
+      .and(removed.forall("removedCookie", (removedCookie) => removedCookie.neq(rid).and(sent.has(removedCookie))));
+  }),
+);
+
+export const plantedRequestCookiesHarmless = invariant(
+  "plantedRequestCookiesHarmless",
+  {
+    id: "session/invariant/planted-request-cookies-harmless",
+    title:
+      "続行に使えない値の Cookie をブラウザに植え付けても、開始の応答が削除を指示する、続行に使える Cookie は変わらない。正規の手続きの Cookie を上書きする場合は除く",
+    basis: [byDecision(dc.unusableRequestCookies), byDecision(dc.requestCookieLimitRisks)],
+  },
+  everyStart((start, started) => {
+    const valid = validRequestCookies(start.sent);
+    const unplanted = startedWith({ ...start, sent: valid.mapBy("genuine", (genuine) => start.sent.at(genuine)) }).get("removedCookies");
+    return valid.forall("usable", (usable) => started.get("removedCookies").contains(usable).eq(unplanted.contains(usable)));
+  }),
+);
+
 type OperationX = ReturnType<typeof Operation.of>;
 type AdvanceX = ReturnType<typeof Advance.make>;
-type RequestIdX = ReturnType<typeof RequestId.lit>;
 
 const stageOf = (operation: OperationX) =>
   ifElse(
@@ -776,8 +894,8 @@ export const expiredRequestUnavailable = invariant(
       const screenFixed = presentedValues.forall("presented", (shown) => issuedChoices.forall("issuedCode", (issuedCode) => refusalChoices.forall("refused", (refused) =>
         respondedTo(expired, shown, contextOf(actor), issuedCode, refused).eq(fixedPage))));
       const startFixed = requestSecretValues.forall("secret", (secret) => issuedChoices.forall("issuedCode", (issuedCode) =>
-        startResponse.call(expired, secret, contextOf(actor), clock, issuedCode, none(Refusal))
-          .eq(StartResponse.make({ page: fixedPage, requestCookie: none(RequestCookie) }))));
+        startResponse.call(requests, rid, secret, noRequestCookies, contextOf(actor), clock, issuedCode, none(Refusal))
+          .eq(StartResponse.make({ page: fixedPage, requestCookie: none(RequestCookie), removedCookies: setLit(RequestId) }))));
       const signInFixed = presentedValues.forall("presented", (shown) => accountIds.forall("account", (account) => browserSecretValues.forall("browserSecret", (secret) =>
         signInResponse.call(expired, shown, contextOf(actor), contextOf(browserIdOf.call(secret)).get("session"), account, secret, clock, none(Refusal))
           .eq(SignInResponse.make({ page: fixedPage, loginCookie: none(BrowserSecret) })))));
@@ -1695,10 +1813,28 @@ export const reachPendingExpired = expiredIn("reachPendingExpired", "操作待�
 export const reachIssuedExpired = expiredIn("reachIssuedExpired", "コードを発行したリクエストが期限を過ぎる", "Issued");
 export const reachFailedExpired = expiredIn("reachFailedExpired", "失敗したリクエストが期限を過ぎる", "Failed");
 
+const startedRequests = (count: number) => requests.keys().size().eq(int(count));
+
+export const reachRequestCookiesOverLimit = reach(
+  "reachRequestCookiesOverLimit",
+  "上限より多いリクエストが、期限内の操作待ちになる。最も早い期限は、ほかの期限と異なる",
+  startedRequests(3).and(requests.keys().forall("request", (rid) => clock.lt(expiryOf(rid)).and(awaitingOperation(rid))))
+    .and(requests.keys().exists("oldest", (oldest) =>
+      requests.keys().forall("other", (other) => other.eq(oldest).or(expiryOf(oldest).lt(expiryOf(other)))))),
+);
+export const reachUnusableRequestCookies = reach(
+  "reachUnusableRequestCookies",
+  "期限を過ぎたリクエストと、発行済みか失敗のリクエストがあるときに、操作待ちのリクエストが始まる",
+  requests.keys().exists("expired", (expired) => clock.ge(expiryOf(expired)))
+    .and(requests.keys().exists("finished", (finished) => clock.lt(expiryOf(finished)).and(awaitingOperation(finished).not())))
+    .and(requests.keys().exists("waiting", (waiting) => clock.lt(expiryOf(waiting)).and(awaitingOperation(waiting)))),
+);
+
 export const invariants = [
   consentRequired, loginPromptHonored, selectPromptHonored, consentPromptHonored, createPromptHonored,
   nonePendingNever, maxAgeHonored, hintHonored, sessionAtIssuance, authTimeCoversRequestLogin, foreignBrowserDenied, foreignResponseFixed,
-  requestCookieMatchesRequest, requestCookieExpiresWithRequest, issuedBeforeRequestExpiry, expiredRequestUnavailable, renewalKeepsAccounts, emptiedCookieStaysEmpty, loginCookieMatchesSession, operationProgresses, singleExchange,
+  requestCookieMatchesRequest, requestCookieExpiresWithRequest, issuedBeforeRequestExpiry, requestCookiesWithinLimit, requestCookiesKeptWithinLimit, olderRequestCookiesRemovedFirst,
+  unusableRequestCookiesRemoved, plantedRequestCookiesHarmless, expiredRequestUnavailable, renewalKeepsAccounts, emptiedCookieStaysEmpty, loginCookieMatchesSession, operationProgresses, singleExchange,
   replayRevokesTokens, exchangeBound, maxAgeZeroAuthenticated, conflictRejected, invalidDestinationNotRedirected,
   redirectUriAllowed, webSecureScheme, portVariesOnlyForNativeLoopback, grantAuthenticated, revokedOnlyByAuthenticated, revokedOnlyByIssuedClient,
   pkceEnforced, idTokenBound, unsupportedParametersRejected, authorizationResponseBound,
@@ -1711,5 +1847,6 @@ export const reaches = [
   reachMaxAgeZero, reachMaxAgeZeroConsent, reachMaxAgeZeroTabs, reachHint, reachHintMismatch, reachTwoRequests, reachCancelled, reachLogoutMidway, reachCodeExpired,
   reachConflictRejected, reachSelectLoginConsent, reachMaxAgeHint, reachLoginHint, reachCustomScheme, reachLoopbackPortExchange,
   reachPublicExchange, reachBasicExchange, reachPostExchange, reachExchangeWithoutPkce, reachPkceMissing, reachIdTokenNonce, reachPlainRejected, reachNonOidcRejected,
-  reachStateReturned, reachErrorWithState, reachSignedInIssuance, reachPendingExpired, reachIssuedExpired, reachFailedExpired, ...securityReaches,
+  reachStateReturned, reachErrorWithState, reachSignedInIssuance, reachPendingExpired, reachIssuedExpired, reachFailedExpired,
+  reachRequestCookiesOverLimit, reachUnusableRequestCookies, ...securityReaches,
 ] as const;

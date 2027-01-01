@@ -1,16 +1,17 @@
 import {
-  applies, arm, because, bool, byDecision, constraint, fn1, fn2, fn3, fn4, fn5, fn6, fn8, ifElse, intT, letIn, mapOf, matchEnum, matchOption, matchSum, none,
+  applies, arm, because, bool, byDecision, constraint, fn1, fn2, fn3, fn4, fn5, fn8, ifElse, intT, letIn, mapOf, matchEnum, matchOption, matchSum, none,
   optionOf, setOf, some,
 } from "../../src/dsl/core.ts";
 import type { FnSpec, P, T } from "../../src/dsl/core.ts";
 import { codeIdOf, requestBindingOf } from "./confidential-values.ts";
 import * as dec from "./decisions.ts";
 import { errorCodeOf, errorPage, pageReasonOf, redirectOf, successStatus } from "./http.ts";
+import { recordedRequest, removedRequestCookies, requestCookieLimitFns } from "./request-cookie-limit.ts";
 import * as rq from "./requirements.ts";
 import { candidates, nextOperation, originMatches, requestFresh, selectableAccounts, soleCandidate } from "./rules.ts";
 import {
   AccountId, AuthorizationCode, AuthorizationResponse, AuthorizationResponseInput, AuthorizationResult, AuthRequest, BrowserSecret, ConsentScreen, Context,
-  Failure, InteractionPage, LoginTarget, Operation, PageReason, PendingState, Refusal, RequestBindingId, RequestCookie, RequestSecret, Screen, SignInResponse, StartResponse,
+  Failure, InteractionPage, LoginTarget, Operation, PageReason, PendingState, Refusal, RequestBindingId, RequestCookie, RequestId, RequestSecret, Screen, SignInResponse, StartResponse,
 } from "./types.ts";
 
 const param = <A>(name: string, t: T<A>): P<A> => [name, t];
@@ -272,30 +273,35 @@ export const requestCookieOf = fn3(
     }),
 );
 
-export const startResponse = fn6(
+export const startResponse = fn8(
   spec(
     "startResponse",
-    "認可リクエストの開始の応答を決める。secret には、この開始のために作ったリクエストの Cookie の値を渡し、開始を呼び直すときは同じ値を渡す。requestCookie が Some のときだけ、組み込むアプリケーションは、secret を Cookie の値とし、maxAge を Cookie の Max-Age とする",
+    "認可リクエストの開始の応答を決める。requests には、この開始のリクエストと、requestCookies の識別子に対応するリクエストの記録を渡す。secret には、この開始のために作ったリクエストの Cookie の値を渡し、開始を呼び直すときは同じ値を渡す。requestCookies には、ブラウザが送ったリクエストの Cookie を、Cookie の名前から作った識別子と、値から作ったダイジェストの組で渡す。値を読み取れない Cookie には None を渡す。requestCookie が Some のときだけ、組み込むアプリケーションは、secret を Cookie の値とし、maxAge を Cookie の Max-Age とする。組み込むアプリケーションは、removedCookies の識別子に対応する Cookie を、ブラウザから削除する。名前から識別子を作れないリクエストの Cookie は、渡さずに削除する",
   ),
-  param("request", optionOf(AuthRequest)),
+  param("requests", mapOf(RequestId, AuthRequest)),
+  param("rid", RequestId),
   param("secret", RequestSecret),
+  param("requestCookies", mapOf(RequestId, optionOf(RequestBindingId))),
   param("context", Context),
   param("now", intT),
   param("issued", optionOf(AuthorizationCode)),
   param("refusal", optionOf(Refusal)),
   StartResponse,
-  (request, secret, context, now, issued, refusal) =>
-    StartResponse.make({
-      page: authorizationResponse.call(AuthorizationResponseInput.make({
-        request,
-        presented: some(requestBindingOf.call(secret)),
-        context,
-        now,
-        issued,
-        refusal,
-      })),
-      requestCookie: requestCookieOf.call(availableRequest.call(request, now), secret, now),
-    }),
+  (requests, rid, secret, requestCookies, context, now, issued, refusal) =>
+    letIn("request", recordedRequest.call(requests, rid), (request) =>
+    letIn("requestCookie", requestCookieOf.call(availableRequest.call(request, now), secret, now), (requestCookie) =>
+      StartResponse.make({
+        page: authorizationResponse.call(AuthorizationResponseInput.make({
+          request,
+          presented: some(requestBindingOf.call(secret)),
+          context,
+          now,
+          issued,
+          refusal,
+        })),
+        requestCookie,
+        removedCookies: removedRequestCookies.call(requests, requestCookies, rid, now, requestCookie),
+      }))),
 );
 
 export const loginCookieOf = fn5(
@@ -374,5 +380,5 @@ export const signInResponse = fn8(
       })),
 );
 
-export const responseFns = [loginTargetOf, interactionScreen, failureResponse, availableRequest, authorizationResponse, requestCookieOf, startResponse, loginCookieOf, signInResponse] as const;
+export const responseFns = [loginTargetOf, interactionScreen, failureResponse, availableRequest, authorizationResponse, requestCookieOf, ...requestCookieLimitFns, startResponse, loginCookieOf, signInResponse] as const;
 export const responsePublicFns = [authorizationResponse] as const;

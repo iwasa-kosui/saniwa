@@ -67,16 +67,16 @@ module session {
   type InteractionPage = { status: int, client: ClientId, screen: Screen, refusal: Option_Refusal }
   type AuthorizationResponse = | AuthorizationResponse_Interact(InteractionPage) | AuthorizationResponse_Complete | AuthorizationResponse_Redirect(AuthorizationRedirect) | AuthorizationResponse_ShowError(ErrorPage)
   type RequestCookie = { secret: RequestSecret }
-  type StartResponse = { page: AuthorizationResponse, requestCookie: Option_RequestCookie }
+  type StartResponse = { page: AuthorizationResponse, requestCookie: Option_RequestCookie, removedCookies: Set[RequestId] }
   type SignInResponse = { page: AuthorizationResponse, loginCookie: Option_BrowserSecret }
   type AuthorizationResponseInput = { request: Option_AuthRequest, presented: Option_RequestBindingId, context: Context, now: int, issued: Option_AuthorizationCode, refusal: Option_Refusal }
   type TabId = str
   type AuthorizationQuery = { client: ClientId, redirectUri: RedirectUri, prompt: PromptParam, maxAge: Option_Duration, idTokenHint: Option_AccountId, codeChallenge: Option_CodeChallenge, challengeMethod: ChallengeMethodParam, responseType: ResponseTypeParam, scope: ScopeParam, requestObject: RequestObjectUse, malformed: bool }
   type TabScreen = { request: RequestId, page: InteractionPage }
   type Display = | Display_Prompted(InteractionPage) | Display_CompletionAsked | Display_CodeDelivered | Display_ErrorDelivered | Display_ErrorShown(PageReason)
-  type BrowserResponse = { setCookie: Option_BrowserId, requestCookie: Option_RequestBindingId, request: RequestId, display: Display }
+  type BrowserResponse = { setCookie: Option_BrowserId, requestCookie: Option_RequestBindingId, removedCookies: Set[RequestId], request: RequestId, display: Display }
   type TabState = | TabState_Unopened | TabState_Awaiting(BrowserResponse) | TabState_Showing(TabScreen) | TabState_Completing(RequestId) | TabState_Completed | TabState_Stuck(PageReason)
-  type StartSubmission = { cookie: Option_BrowserId, query: AuthorizationQuery }
+  type StartSubmission = { cookie: Option_BrowserId, requestCookies: (RequestId -> Option_RequestBindingId), query: AuthorizationQuery }
   type LoginSubmission = { cookie: BrowserId, requestCookie: Option_RequestBindingId, request: RequestId, account: AccountId }
   type ConsentSubmission = { cookie: BrowserId, requestCookie: Option_RequestBindingId, request: RequestId, account: AccountId }
   type CompletionSubmission = { cookie: BrowserId, requestCookie: Option_RequestBindingId, request: RequestId }
@@ -105,6 +105,7 @@ module session {
   type Result_Started_Refusal = | Result_Started_Refusal_Ok(Started) | Result_Started_Refusal_Err(Refusal)
   type Result_UriParts_UriError = | Result_UriParts_UriError_Ok(UriParts) | Result_UriParts_UriError_Err(UriError)
   pure val requestLifetime: Duration = 4
+  pure val requestCookieLimit: int = 2
   pure val registeredClients: (ClientId -> ClientRegistration) = Map(("c1", { applicationType: Option_ApplicationType_None, redirectUris: Set("uri_callback"), authentication: ClientAuthentication_SecretBasic("digest_1") }), ("c2", { applicationType: Option_ApplicationType_Some(ApplicationType_Web), redirectUris: Set("uri_callback_slash"), authentication: ClientAuthentication_SecretPost("digest_2") }), ("c3", { applicationType: Option_ApplicationType_Some(ApplicationType_Native), redirectUris: Set("uri_custom", "uri_loopback", "uri_web_loopback"), authentication: ClientAuthentication_NoAuthentication }), ("c4", { applicationType: Option_ApplicationType_Some(ApplicationType_Web), redirectUris: Set("uri_web_loopback"), authentication: ClientAuthentication_NoAuthentication }))
   pure val loopbackHosts: Set[UriHost] = Set("host_v4", "host_v6", "host_localhost")
   pure val initialPending: PendingState = { selected: Option_AccountId_None, done: Set(), authenticated: Option_Authentication_None }
@@ -778,8 +779,57 @@ module session {
     | Option_AuthRequest_None => Option_RequestCookie_None
   }
   
-  // 認可リクエストの開始の応答を決める。secret には、この開始のために作ったリクエストの Cookie の値を渡し、開始を呼び直すときは同じ値を渡す。requestCookie が Some のときだけ、組み込むアプリケーションは、secret を Cookie の値とし、maxAge を Cookie の Max-Age とする
-  pure def startResponse(request: Option_AuthRequest, secret: RequestSecret, context: Context, now: int, issued: Option_AuthorizationCode, refusal: Option_Refusal): StartResponse = { page: authorizationResponse({ request: request, presented: Option_RequestBindingId_Some(requestBindingOf(secret)), context: context, now: now, issued: issued, refusal: refusal }), requestCookie: requestCookieOf(availableRequest(request, now), secret, now) }
+  // 識別子に対応するリクエストの記録を返す。記録が無ければ None を返す
+  // 制約 session/response/recorded-request: 識別子に対応する記録が無ければ、存在しないリクエストとして扱う
+  //   出典: saniwa/response/other-browser 設計判断
+  //   出典: saniwa/request/unusable-cookies 設計判断
+  pure def recordedRequest(requests: (RequestId -> AuthRequest), rid: RequestId): Option_AuthRequest = if (requests.keys().contains(rid)) Option_AuthRequest_Some(requests.get(rid)) else Option_AuthRequest_None
+  
+  // ブラウザが送ったリクエストの Cookie を、本数に数えるか判定する。リクエストの続行に使える Cookie だけを数える
+  // 制約 session/response/count-recorded-request-cookie: 記録の無いリクエストの Cookie は、本数に数えず、削除の対象にする
+  //   出典: saniwa/request/unusable-cookies 設計判断
+  // 制約 session/response/count-fresh-request-cookie: 期限を過ぎたリクエストの Cookie は、本数に数えず、削除の対象にする
+  //   出典: saniwa/request/unusable-cookies 設計判断
+  // 制約 session/response/count-matching-request-cookie: 値がリクエストの記録と一致しない Cookie と、値を読み取れない Cookie は、本数に数えず、削除の対象にする
+  //   出典: saniwa/request/unusable-cookies 設計判断
+  // 制約 session/response/count-pending-request-cookie: 操作待ちでないリクエストの Cookie は、本数に数えず、削除の対象にする
+  //   出典: saniwa/request/unusable-cookies 設計判断
+  pure def requestCookieCounted(request: Option_AuthRequest, presented: Option_RequestBindingId, now: int): bool = match request {
+    | Option_AuthRequest_Some(req) => ((requestFresh(req, now) and originMatches(presented, req)) and (match req.state {
+        | RequestState_Pending(_) => true
+        | RequestState_Issued(_) => false
+        | RequestState_Failed(_) => false
+      }))
+    | Option_AuthRequest_None => false
+  }
+  
+  // ブラウザが送ったリクエストの Cookie のうち、本数に数えるものの識別子を集める
+  pure def countedRequestCookies(requests: (RequestId -> AuthRequest), requestCookies: (RequestId -> Option_RequestBindingId), now: int): Set[RequestId] = requestCookies.keys().fold(Set(), (found, candidate) => if (requestCookieCounted(recordedRequest(requests, candidate), requestCookies.get(candidate), now)) found.union(Set(candidate)) else found)
+  
+  // ブラウザが送ったリクエストの Cookie のうち、残せる本数を決める。issued には、この開始で発行する Cookie を渡す
+  // 制約 session/response/count-issued-request-cookie: この開始で Cookie を発行するときは、発行する1本を含めて上限に収める
+  //   出典: saniwa/request/cookie-limit 設計判断
+  pure def requestCookieCapacity(issued: Option_RequestCookie): int = match issued {
+    | Option_RequestCookie_Some(_) => (requestCookieLimit - 1)
+    | Option_RequestCookie_None => requestCookieLimit
+  }
+  
+  // 本数に数えるリクエストの Cookie のうち、ブラウザに残すものの識別子を集める。capacity には、残せる本数を渡す
+  // 制約 session/response/retain-newer-request-cookie: 本数に数える Cookie は、期限が同じか遅い Cookie の数が、自身を含めて残せる本数以下のときだけ残す
+  //   出典: saniwa/request/cookie-limit 設計判断
+  pure def retainedRequestCookies(requests: (RequestId -> AuthRequest), counted: Set[RequestId], capacity: int): Set[RequestId] = counted.fold(Set(), (found, candidate) => if ((counted.filter(other => (requests.get(other).expiresAt >= requests.get(candidate).expiresAt)).size() <= capacity)) found.union(Set(candidate)) else found)
+  
+  // 認可リクエストの開始の応答で、ブラウザから削除するリクエストの Cookie の識別子を決める。rid には、この開始のリクエストの識別子を渡す。このリクエストの Cookie と、残す Cookie を除いて、ブラウザが送ったすべてのリクエストの Cookie を削除の対象にする
+  pure def removedRequestCookies(requests: (RequestId -> AuthRequest), requestCookies: (RequestId -> Option_RequestBindingId), rid: RequestId, now: int, issued: Option_RequestCookie): Set[RequestId] = requestCookies.keys().exclude(Set(rid)).exclude(retainedRequestCookies(requests, countedRequestCookies(requests, requestCookies, now).exclude(Set(rid)), requestCookieCapacity(issued)))
+  
+  // 認可リクエストの開始の応答を決める。requests には、この開始のリクエストと、requestCookies の識別子に対応するリクエストの記録を渡す。secret には、この開始のために作ったリクエストの Cookie の値を渡し、開始を呼び直すときは同じ値を渡す。requestCookies には、ブラウザが送ったリクエストの Cookie を、Cookie の名前から作った識別子と、値から作ったダイジェストの組で渡す。値を読み取れない Cookie には None を渡す。requestCookie が Some のときだけ、組み込むアプリケーションは、secret を Cookie の値とし、maxAge を Cookie の Max-Age とする。組み込むアプリケーションは、removedCookies の識別子に対応する Cookie を、ブラウザから削除する。名前から識別子を作れないリクエストの Cookie は、渡さずに削除する
+  pure def startResponse(requests: (RequestId -> AuthRequest), rid: RequestId, secret: RequestSecret, requestCookies: (RequestId -> Option_RequestBindingId), context: Context, now: int, issued: Option_AuthorizationCode, refusal: Option_Refusal): StartResponse = {
+    val request = recordedRequest(requests, rid)
+    {
+      val requestCookie = requestCookieOf(availableRequest(request, now), secret, now)
+      { page: authorizationResponse({ request: request, presented: Option_RequestBindingId_Some(requestBindingOf(secret)), context: context, now: now, issued: issued, refusal: refusal }), requestCookie: requestCookie, removedCookies: removedRequestCookies(requests, requestCookies, rid, now, requestCookie) }
+    }
+  }
   
   // ログインと新規登録の応答に含める、ログイン状態の Cookie の値を決める。リクエストの Cookie の値が一致し、新しい値のログイン状態に対象のアカウントがあれば、操作を適用しなかった呼び直しでも値を返す
   // 制約 session/response/no-login-cookie-without-request: リクエストが無ければ、ログイン状態の Cookie の値を返さない
@@ -856,7 +906,7 @@ module session {
     nondet scope = scopeChoices.oneOf()
     nondet requestObject = requestObjectChoices.oneOf()
     nondet malformed = malformedChoices.oneOf()
-    val request = { cookie: browserJar, query: { client: client, redirectUri: uri, prompt: raw, maxAge: maxAge, idTokenHint: hint, codeChallenge: challenge, challengeMethod: challengeMethod, responseType: responseType, scope: scope, requestObject: requestObject, malformed: malformed } }
+    val request = { cookie: browserJar, requestCookies: browserRequestJar.keys().mapBy(sent => Option_RequestBindingId_Some(browserRequestJar.get(sent))), query: { client: client, redirectUri: uri, prompt: raw, maxAge: maxAge, idTokenHint: hint, codeChallenge: challenge, challengeMethod: challengeMethod, responseType: responseType, scope: scope, requestObject: requestObject, malformed: malformed } }
     nondet rid = requestIds.exclude(requests.keys()).oneOf()
     val browserId = match request.cookie {
       | Option_BrowserId_Some(held) => held
@@ -868,7 +918,7 @@ module session {
     val ctx = { accounts: accounts, session: if (sessions.keys().contains(browserId)) sessions.get(browserId) else Map(), consents: consents }
     val submitted = { browser: browserId, client: request.query.client, redirectUri: request.query.redirectUri, prompt: request.query.prompt, maxAge: request.query.maxAge, idTokenHint: request.query.idTokenHint, codeChallenge: request.query.codeChallenge, challengeMethod: request.query.challengeMethod, responseType: request.query.responseType, scope: request.query.scope, requestObject: request.query.requestObject, malformed: request.query.malformed }
     val started = startRequest(submitted, ctx, clock, codeId, requestBindingOf(requestSecret), settings)
-    val answered = startResponse(Option_AuthRequest_Some(started.request), requestSecret, ctx, clock, match started.code {
+    val answered = startResponse(requests.put(rid, started.request), rid, requestSecret, request.requestCookies, ctx, clock, match started.code {
       | Option_Code_Some(_) => Option_AuthorizationCode_Some(authorizationCode)
       | Option_Code_None => Option_AuthorizationCode_None
     }, Option_Refusal_None)
@@ -878,7 +928,7 @@ module session {
     }, requestCookie: match answered.requestCookie {
       | Option_RequestCookie_Some(issuedRequestCookie) => Option_RequestBindingId_Some(requestBindingOf(issuedRequestCookie.secret))
       | Option_RequestCookie_None => Option_RequestBindingId_None
-    }, request: rid, display: match answered.page {
+    }, removedCookies: answered.removedCookies, request: rid, display: match answered.page {
       | AuthorizationResponse_Interact(page) => Display_Prompted(page)
       | AuthorizationResponse_Complete => Display_CompletionAsked
       | AuthorizationResponse_Redirect(redirect) => match redirect.result {
@@ -943,8 +993,8 @@ module session {
             | Option_BrowserId_None => browserJar
           },
           browserRequestJar' = match received.requestCookie {
-            | Option_RequestBindingId_Some(issuedForRequest) => browserRequestJar.put(received.request, issuedForRequest)
-            | Option_RequestBindingId_None => browserRequestJar
+            | Option_RequestBindingId_Some(issuedForRequest) => browserRequestJar.keys().exclude(received.removedCookies).mapBy(remaining => browserRequestJar.get(remaining)).put(received.request, issuedForRequest)
+            | Option_RequestBindingId_None => browserRequestJar.keys().exclude(received.removedCookies).mapBy(remaining => browserRequestJar.get(remaining))
           },
           browserTabs' = browserTabs.put(tab, match received.display {
             | Display_Prompted(page) => TabState_Showing({ request: received.request, page: page })
@@ -1083,7 +1133,7 @@ module session {
     val response = { setCookie: match signedIn.loginCookie {
       | Option_BrowserSecret_Some(issuedLoginCookie) => Option_BrowserId_Some(browserIdOf(issuedLoginCookie))
       | Option_BrowserSecret_None => Option_BrowserId_None
-    }, requestCookie: Option_RequestBindingId_None, request: request.request, display: match signedIn.page {
+    }, requestCookie: Option_RequestBindingId_None, removedCookies: Set(), request: request.request, display: match signedIn.page {
       | AuthorizationResponse_Interact(page) => Display_Prompted(page)
       | AuthorizationResponse_Complete => Display_CompletionAsked
       | AuthorizationResponse_Redirect(redirect) => match redirect.result {
@@ -1167,7 +1217,7 @@ module session {
     val req = requests.get(request.request)
     val ctx = { accounts: accounts, session: if (sessions.keys().contains(request.cookie)) sessions.get(request.cookie) else Map(), consents: consents }
     val outcome = giveConsent(req, request.requestCookie, request.account, ctx, clock)
-    val response = { setCookie: Option_BrowserId_None, requestCookie: Option_RequestBindingId_None, request: request.request, display: match outcome {
+    val response = { setCookie: Option_BrowserId_None, requestCookie: Option_RequestBindingId_None, removedCookies: Set(), request: request.request, display: match outcome {
       | Result_Advance_Refusal_Ok(advance) => match authorizationResponse({ request: Option_AuthRequest_Some(advance.request), presented: request.requestCookie, context: advance.context, now: clock, issued: Option_AuthorizationCode_None, refusal: Option_Refusal_None }) {
           | AuthorizationResponse_Interact(page) => Display_Prompted(page)
           | AuthorizationResponse_Complete => Display_CompletionAsked
@@ -1249,7 +1299,7 @@ module session {
     val req = requests.get(request.request)
     val ctx = { accounts: accounts, session: if (sessions.keys().contains(request.cookie)) sessions.get(request.cookie) else Map(), consents: consents }
     val completion = completeRequest(req, request.requestCookie, ctx, clock, codeId)
-    val response = { setCookie: Option_BrowserId_None, requestCookie: Option_RequestBindingId_None, request: request.request, display: match completion {
+    val response = { setCookie: Option_BrowserId_None, requestCookie: Option_RequestBindingId_None, removedCookies: Set(), request: request.request, display: match completion {
       | Result_Started_Refusal_Ok(completed) => match authorizationResponse({ request: Option_AuthRequest_Some(completed.request), presented: request.requestCookie, context: ctx, now: clock, issued: match completed.code {
           | Option_Code_Some(_) => Option_AuthorizationCode_Some(authorizationCode)
           | Option_Code_None => Option_AuthorizationCode_None

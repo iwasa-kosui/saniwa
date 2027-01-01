@@ -3,10 +3,12 @@ package saniwa.session;
 
 import java.util.Objects;
 import saniwa.runtime.Option;
+import saniwa.runtime.ValueMap;
 
 public record StartRequestActionInput(
   RequestId rid,
   BrowserId browser,
+  ValueMap<RequestId, Option<RequestBindingId>> requestCookies,
   ClientId client,
   RedirectUri uri,
   PromptParam raw,
@@ -26,6 +28,7 @@ public record StartRequestActionInput(
   public StartRequestActionInput {
     Objects.requireNonNull(rid, "rid");
     Objects.requireNonNull(browser, "browser");
+    Objects.requireNonNull(requestCookies, "requestCookies");
     Objects.requireNonNull(client, "client");
     Objects.requireNonNull(uri, "uri");
     Objects.requireNonNull(raw, "raw");
@@ -46,6 +49,7 @@ public record StartRequestActionInput(
     return new StartRequestActionInput(
       rid,
       browser,
+      requestCookies,
       client,
       uri,
       raw,
@@ -68,6 +72,30 @@ public record StartRequestActionInput(
     return new StartRequestActionInput(
       rid,
       browser,
+      requestCookies,
+      client,
+      uri,
+      raw,
+      maxAge,
+      hint,
+      challenge,
+      nonce,
+      clientState,
+      challengeMethod,
+      responseType,
+      scope,
+      requestObject,
+      malformed,
+      authorizationCode,
+      requestSecret
+    );
+  }
+
+  public StartRequestActionInput withRequestCookies(ValueMap<RequestId, Option<RequestBindingId>> requestCookies) {
+    return new StartRequestActionInput(
+      rid,
+      browser,
+      requestCookies,
       client,
       uri,
       raw,
@@ -90,6 +118,7 @@ public record StartRequestActionInput(
     return new StartRequestActionInput(
       rid,
       browser,
+      requestCookies,
       client,
       uri,
       raw,
@@ -112,6 +141,7 @@ public record StartRequestActionInput(
     return new StartRequestActionInput(
       rid,
       browser,
+      requestCookies,
       client,
       uri,
       raw,
@@ -134,6 +164,7 @@ public record StartRequestActionInput(
     return new StartRequestActionInput(
       rid,
       browser,
+      requestCookies,
       client,
       uri,
       raw,
@@ -156,6 +187,7 @@ public record StartRequestActionInput(
     return new StartRequestActionInput(
       rid,
       browser,
+      requestCookies,
       client,
       uri,
       raw,
@@ -178,6 +210,7 @@ public record StartRequestActionInput(
     return new StartRequestActionInput(
       rid,
       browser,
+      requestCookies,
       client,
       uri,
       raw,
@@ -200,6 +233,7 @@ public record StartRequestActionInput(
     return new StartRequestActionInput(
       rid,
       browser,
+      requestCookies,
       client,
       uri,
       raw,
@@ -222,6 +256,7 @@ public record StartRequestActionInput(
     return new StartRequestActionInput(
       rid,
       browser,
+      requestCookies,
       client,
       uri,
       raw,
@@ -244,6 +279,7 @@ public record StartRequestActionInput(
     return new StartRequestActionInput(
       rid,
       browser,
+      requestCookies,
       client,
       uri,
       raw,
@@ -266,6 +302,7 @@ public record StartRequestActionInput(
     return new StartRequestActionInput(
       rid,
       browser,
+      requestCookies,
       client,
       uri,
       raw,
@@ -288,6 +325,7 @@ public record StartRequestActionInput(
     return new StartRequestActionInput(
       rid,
       browser,
+      requestCookies,
       client,
       uri,
       raw,
@@ -310,6 +348,7 @@ public record StartRequestActionInput(
     return new StartRequestActionInput(
       rid,
       browser,
+      requestCookies,
       client,
       uri,
       raw,
@@ -332,6 +371,7 @@ public record StartRequestActionInput(
     return new StartRequestActionInput(
       rid,
       browser,
+      requestCookies,
       client,
       uri,
       raw,
@@ -354,6 +394,7 @@ public record StartRequestActionInput(
     return new StartRequestActionInput(
       rid,
       browser,
+      requestCookies,
       client,
       uri,
       raw,
@@ -376,6 +417,7 @@ public record StartRequestActionInput(
     return new StartRequestActionInput(
       rid,
       browser,
+      requestCookies,
       client,
       uri,
       raw,
@@ -398,6 +440,7 @@ public record StartRequestActionInput(
     return new StartRequestActionInput(
       rid,
       browser,
+      requestCookies,
       client,
       uri,
       raw,

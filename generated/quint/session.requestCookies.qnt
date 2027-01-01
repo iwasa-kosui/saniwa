@@ -1,0 +1,783 @@
+module session {
+  // 検査範囲 requestCookies: リクエストの Cookie の本数の上限。3個のリクエストの開始の間に時刻が進み、ブラウザが送る Cookie を、有効な値、一致しない値、読み取れない値、無しからリクエストごとに選ぶ
+  // 対象: 不変条件 requestCookiesWithinLimit、requestCookiesKeptWithinLimit、olderRequestCookiesRemovedFirst、unusableRequestCookiesRemoved、plantedRequestCookiesHarmless。到達確認 reachRequestCookiesOverLimit、reachUnusableRequestCookies
+  // 影響錐の縮約で除いた状態変数: accounts、tokens、events、cancellations、issuances、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies
+  type AccountId = str
+  type BrowserId = str
+  type ClientId = str
+  type RequestId = str
+  type CodeId = str
+  type RequestBindingId = str
+  type RedirectUri = str
+  type CodeVerifier = str
+  type CodeChallenge = str
+  type PromptParam = str
+  type Duration = int
+  type Prompt = | Prompt_None | Prompt_Login | Prompt_Consent | Prompt_SelectAccount | Prompt_Create
+  type Operation = | Operation_Create | Operation_SelectAccount | Operation_Login | Operation_Consent
+  type RedirectError = | RedirectError_InvalidRequest | RedirectError_LoginRequired | RedirectError_AccountSelectionRequired | RedirectError_ConsentRequired | RedirectError_AccessDenied | RedirectError_UnsupportedResponseType | RedirectError_InvalidScope | RedirectError_RequestNotSupported | RedirectError_RequestUriNotSupported
+  type NoRedirectReason = | NoRedirectReason_UnknownClient | NoRedirectReason_MismatchedRedirectUri
+  type PromptError = | PromptError_UnknownValue
+  type Refusal = | Refusal_WrongBrowser | Refusal_NotPending | Refusal_NotNextOperation | Refusal_NotLoggedIn | Refusal_UnknownAccount | Refusal_AlreadyRegistered | Refusal_AccountMismatch
+  type Failure = | Failure_Redirected(RedirectError) | Failure_NotRedirected(NoRedirectReason)
+  type Authentication = { account: AccountId, at: int }
+  type PendingState = { selected: Option_AccountId, done: Set[Operation], authenticated: Option_Authentication }
+  type RequestState = | RequestState_Pending(PendingState) | RequestState_Issued(CodeId) | RequestState_Failed(Failure)
+  type Consent = { account: AccountId, client: ClientId, scope: ScopeToken }
+  type AuthRequest = { binding: RequestBindingId, client: ClientId, scopes: Set[ScopeToken], prompts: Set[Prompt], maxAge: Option_Duration, idTokenHint: Option_AccountId, expiresAt: int, state: RequestState }
+  type StartParams = { client: ClientId, redirectUri: RedirectUri, prompt: PromptParam, maxAge: Option_Duration, idTokenHint: Option_AccountId, codeChallenge: Option_CodeChallenge, challengeMethod: ChallengeMethodParam, responseType: ResponseTypeParam, scope: ScopeParam, requestObject: RequestObjectUse, malformed: bool }
+  type Code = { present: bool }
+  type Context = { session: (AccountId -> int), consents: Set[Consent] }
+  type Started = { request: AuthRequest, code: Option_Code }
+  type Decision = | Decision_NeedsOperation(Operation) | Decision_Ready(AccountId)
+  type Authorization = | Authorization_Waiting(PendingState) | Authorization_Granted(Code) | Authorization_Rejected(Failure)
+  type ApplicationType = | ApplicationType_Web | ApplicationType_Native
+  type UriError = | UriError_Unparseable | UriError_PercentEncodedHost | UriError_NotLowercase | UriError_TrailingDotHost | UriError_MissingHost
+  type UriScheme = str
+  type UriHost = str
+  type UriPath = str
+  type UriQuery = str
+  type UriUserinfo = str
+  type UriFragment = str
+  type UriParts = { scheme: UriScheme, hasAuthority: bool, userinfo: Option_UriUserinfo, host: UriHost, path: UriPath, query: Option_UriQuery, fragment: Option_UriFragment }
+  type PkceRequirement = | PkceRequirement_PublicClients | PkceRequirement_AllClients
+  type OpSettings = { pkce: PkceRequirement }
+  type ClientAuthentication = | ClientAuthentication_NoAuthentication | ClientAuthentication_SecretBasic(SecretDigest) | ClientAuthentication_SecretPost(SecretDigest)
+  type ClientRegistration = { applicationType: Option_ApplicationType, redirectUris: Set[RedirectUri], authentication: ClientAuthentication }
+  type ScopeParam = str
+  type ScopeToken = str
+  type ResponseTypeParam = str
+  type ChallengeMethodParam = str
+  type RequestObjectUse = | RequestObjectUse_Absent | RequestObjectUse_Request | RequestObjectUse_RequestUri
+  type AuthorizationCode = str
+  type RequestSecret = str
+  type SecretDigest = str
+  type RequestCookie = { present: bool }
+  type StartResponse = { requestCookie: Option_RequestCookie, removedCookies: Set[RequestId] }
+  type Option_AccountId = | Option_AccountId_Some(AccountId) | Option_AccountId_None
+  type Option_ApplicationType = | Option_ApplicationType_Some(ApplicationType) | Option_ApplicationType_None
+  type Option_AuthRequest = | Option_AuthRequest_Some(AuthRequest) | Option_AuthRequest_None
+  type Option_Authentication = | Option_Authentication_Some(Authentication) | Option_Authentication_None
+  type Option_AuthorizationCode = | Option_AuthorizationCode_Some(AuthorizationCode) | Option_AuthorizationCode_None
+  type Option_Code = | Option_Code_Some(Code) | Option_Code_None
+  type Option_CodeChallenge = | Option_CodeChallenge_Some(CodeChallenge) | Option_CodeChallenge_None
+  type Option_CodeVerifier = | Option_CodeVerifier_Some(CodeVerifier) | Option_CodeVerifier_None
+  type Option_Duration = | Option_Duration_Some(Duration) | Option_Duration_None
+  type Option_NoRedirectReason = | Option_NoRedirectReason_Some(NoRedirectReason) | Option_NoRedirectReason_None
+  type Option_RedirectError = | Option_RedirectError_Some(RedirectError) | Option_RedirectError_None
+  type Option_Refusal = | Option_Refusal_Some(Refusal) | Option_Refusal_None
+  type Option_RequestBindingId = | Option_RequestBindingId_Some(RequestBindingId) | Option_RequestBindingId_None
+  type Option_RequestCookie = | Option_RequestCookie_Some(RequestCookie) | Option_RequestCookie_None
+  type Option_UriFragment = | Option_UriFragment_Some(UriFragment) | Option_UriFragment_None
+  type Option_UriQuery = | Option_UriQuery_Some(UriQuery) | Option_UriQuery_None
+  type Option_UriUserinfo = | Option_UriUserinfo_Some(UriUserinfo) | Option_UriUserinfo_None
+  type Result_Set_Prompt_PromptError = | Result_Set_Prompt_PromptError_Ok(Set[Prompt]) | Result_Set_Prompt_PromptError_Err(PromptError)
+  type Result_UriParts_UriError = | Result_UriParts_UriError_Ok(UriParts) | Result_UriParts_UriError_Err(UriError)
+  pure val requestLifetime: Duration = 4
+  pure val requestCookieLimit: int = 2
+  pure val registeredClients: (ClientId -> ClientRegistration) = Map(("c1", { applicationType: Option_ApplicationType_None, redirectUris: Set("uri_callback"), authentication: ClientAuthentication_SecretBasic("digest_1") }), ("c2", { applicationType: Option_ApplicationType_Some(ApplicationType_Web), redirectUris: Set("uri_callback_slash"), authentication: ClientAuthentication_SecretPost("digest_2") }), ("c3", { applicationType: Option_ApplicationType_Some(ApplicationType_Native), redirectUris: Set("uri_custom", "uri_loopback", "uri_web_loopback"), authentication: ClientAuthentication_NoAuthentication }), ("c4", { applicationType: Option_ApplicationType_Some(ApplicationType_Web), redirectUris: Set("uri_web_loopback"), authentication: ClientAuthentication_NoAuthentication }))
+  pure val loopbackHosts: Set[UriHost] = Set("host_v4", "host_v6", "host_localhost")
+  pure val initialPending: PendingState = { selected: Option_AccountId_None, done: Set(), authenticated: Option_Authentication_None }
+  pure val supportedResponseTypes: Set[ResponseTypeParam] = Set("response_type_code")
+  pure val supportedChallengeMethods: Set[ChallengeMethodParam] = Set("method_s256")
+  pure val supportedScopes: Set[ScopeToken] = Set("scope_token_openid", "scope_token_profile", "scope_token_email", "scope_token_address", "scope_token_phone")
+  pure val browserIds: Set[BrowserId] = Set("b1")
+  pure val clientCandidates: Set[ClientId] = Set("c1")
+  pure val requestIds: Set[RequestId] = Set("q1", "q2", "q3")
+  pure val codeValues: Set[AuthorizationCode] = Set("code_1")
+  pure val requestSecrets: Set[RequestSecret] = Set("request_1", "request_2")
+  pure val requestCookieChoices: Set[(RequestId -> Option_RequestBindingId)] = Set(Map(), Map(("q3", Option_RequestBindingId_None)), Map(("q3", Option_RequestBindingId_Some("h1"))), Map(("q3", Option_RequestBindingId_Some("h2"))), Map(("q2", Option_RequestBindingId_None)), Map(("q2", Option_RequestBindingId_None), ("q3", Option_RequestBindingId_None)), Map(("q2", Option_RequestBindingId_None), ("q3", Option_RequestBindingId_Some("h1"))), Map(("q2", Option_RequestBindingId_None), ("q3", Option_RequestBindingId_Some("h2"))), Map(("q2", Option_RequestBindingId_Some("h1"))), Map(("q2", Option_RequestBindingId_Some("h1")), ("q3", Option_RequestBindingId_None)), Map(("q2", Option_RequestBindingId_Some("h1")), ("q3", Option_RequestBindingId_Some("h1"))), Map(("q2", Option_RequestBindingId_Some("h1")), ("q3", Option_RequestBindingId_Some("h2"))), Map(("q2", Option_RequestBindingId_Some("h2"))), Map(("q2", Option_RequestBindingId_Some("h2")), ("q3", Option_RequestBindingId_None)), Map(("q2", Option_RequestBindingId_Some("h2")), ("q3", Option_RequestBindingId_Some("h1"))), Map(("q2", Option_RequestBindingId_Some("h2")), ("q3", Option_RequestBindingId_Some("h2"))), Map(("q1", Option_RequestBindingId_None)), Map(("q1", Option_RequestBindingId_None), ("q3", Option_RequestBindingId_None)), Map(("q1", Option_RequestBindingId_None), ("q3", Option_RequestBindingId_Some("h1"))), Map(("q1", Option_RequestBindingId_None), ("q3", Option_RequestBindingId_Some("h2"))), Map(("q1", Option_RequestBindingId_None), ("q2", Option_RequestBindingId_None)), Map(("q1", Option_RequestBindingId_None), ("q2", Option_RequestBindingId_None), ("q3", Option_RequestBindingId_None)), Map(("q1", Option_RequestBindingId_None), ("q2", Option_RequestBindingId_None), ("q3", Option_RequestBindingId_Some("h1"))), Map(("q1", Option_RequestBindingId_None), ("q2", Option_RequestBindingId_None), ("q3", Option_RequestBindingId_Some("h2"))), Map(("q1", Option_RequestBindingId_None), ("q2", Option_RequestBindingId_Some("h1"))), Map(("q1", Option_RequestBindingId_None), ("q2", Option_RequestBindingId_Some("h1")), ("q3", Option_RequestBindingId_None)), Map(("q1", Option_RequestBindingId_None), ("q2", Option_RequestBindingId_Some("h1")), ("q3", Option_RequestBindingId_Some("h1"))), Map(("q1", Option_RequestBindingId_None), ("q2", Option_RequestBindingId_Some("h1")), ("q3", Option_RequestBindingId_Some("h2"))), Map(("q1", Option_RequestBindingId_None), ("q2", Option_RequestBindingId_Some("h2"))), Map(("q1", Option_RequestBindingId_None), ("q2", Option_RequestBindingId_Some("h2")), ("q3", Option_RequestBindingId_None)), Map(("q1", Option_RequestBindingId_None), ("q2", Option_RequestBindingId_Some("h2")), ("q3", Option_RequestBindingId_Some("h1"))), Map(("q1", Option_RequestBindingId_None), ("q2", Option_RequestBindingId_Some("h2")), ("q3", Option_RequestBindingId_Some("h2"))), Map(("q1", Option_RequestBindingId_Some("h1"))), Map(("q1", Option_RequestBindingId_Some("h1")), ("q3", Option_RequestBindingId_None)), Map(("q1", Option_RequestBindingId_Some("h1")), ("q3", Option_RequestBindingId_Some("h1"))), Map(("q1", Option_RequestBindingId_Some("h1")), ("q3", Option_RequestBindingId_Some("h2"))), Map(("q1", Option_RequestBindingId_Some("h1")), ("q2", Option_RequestBindingId_None)), Map(("q1", Option_RequestBindingId_Some("h1")), ("q2", Option_RequestBindingId_None), ("q3", Option_RequestBindingId_None)), Map(("q1", Option_RequestBindingId_Some("h1")), ("q2", Option_RequestBindingId_None), ("q3", Option_RequestBindingId_Some("h1"))), Map(("q1", Option_RequestBindingId_Some("h1")), ("q2", Option_RequestBindingId_None), ("q3", Option_RequestBindingId_Some("h2"))), Map(("q1", Option_RequestBindingId_Some("h1")), ("q2", Option_RequestBindingId_Some("h1"))), Map(("q1", Option_RequestBindingId_Some("h1")), ("q2", Option_RequestBindingId_Some("h1")), ("q3", Option_RequestBindingId_None)), Map(("q1", Option_RequestBindingId_Some("h1")), ("q2", Option_RequestBindingId_Some("h1")), ("q3", Option_RequestBindingId_Some("h1"))), Map(("q1", Option_RequestBindingId_Some("h1")), ("q2", Option_RequestBindingId_Some("h1")), ("q3", Option_RequestBindingId_Some("h2"))), Map(("q1", Option_RequestBindingId_Some("h1")), ("q2", Option_RequestBindingId_Some("h2"))), Map(("q1", Option_RequestBindingId_Some("h1")), ("q2", Option_RequestBindingId_Some("h2")), ("q3", Option_RequestBindingId_None)), Map(("q1", Option_RequestBindingId_Some("h1")), ("q2", Option_RequestBindingId_Some("h2")), ("q3", Option_RequestBindingId_Some("h1"))), Map(("q1", Option_RequestBindingId_Some("h1")), ("q2", Option_RequestBindingId_Some("h2")), ("q3", Option_RequestBindingId_Some("h2"))), Map(("q1", Option_RequestBindingId_Some("h2"))), Map(("q1", Option_RequestBindingId_Some("h2")), ("q3", Option_RequestBindingId_None)), Map(("q1", Option_RequestBindingId_Some("h2")), ("q3", Option_RequestBindingId_Some("h1"))), Map(("q1", Option_RequestBindingId_Some("h2")), ("q3", Option_RequestBindingId_Some("h2"))), Map(("q1", Option_RequestBindingId_Some("h2")), ("q2", Option_RequestBindingId_None)), Map(("q1", Option_RequestBindingId_Some("h2")), ("q2", Option_RequestBindingId_None), ("q3", Option_RequestBindingId_None)), Map(("q1", Option_RequestBindingId_Some("h2")), ("q2", Option_RequestBindingId_None), ("q3", Option_RequestBindingId_Some("h1"))), Map(("q1", Option_RequestBindingId_Some("h2")), ("q2", Option_RequestBindingId_None), ("q3", Option_RequestBindingId_Some("h2"))), Map(("q1", Option_RequestBindingId_Some("h2")), ("q2", Option_RequestBindingId_Some("h1"))), Map(("q1", Option_RequestBindingId_Some("h2")), ("q2", Option_RequestBindingId_Some("h1")), ("q3", Option_RequestBindingId_None)), Map(("q1", Option_RequestBindingId_Some("h2")), ("q2", Option_RequestBindingId_Some("h1")), ("q3", Option_RequestBindingId_Some("h1"))), Map(("q1", Option_RequestBindingId_Some("h2")), ("q2", Option_RequestBindingId_Some("h1")), ("q3", Option_RequestBindingId_Some("h2"))), Map(("q1", Option_RequestBindingId_Some("h2")), ("q2", Option_RequestBindingId_Some("h2"))), Map(("q1", Option_RequestBindingId_Some("h2")), ("q2", Option_RequestBindingId_Some("h2")), ("q3", Option_RequestBindingId_None)), Map(("q1", Option_RequestBindingId_Some("h2")), ("q2", Option_RequestBindingId_Some("h2")), ("q3", Option_RequestBindingId_Some("h1"))), Map(("q1", Option_RequestBindingId_Some("h2")), ("q2", Option_RequestBindingId_Some("h2")), ("q3", Option_RequestBindingId_Some("h2"))))
+  pure val maxTime: int = 4
+  pure val maxAgeChoices: Set[Option_Duration] = Set(Option_Duration_None)
+  pure val hintChoices: Set[Option_AccountId] = Set(Option_AccountId_None)
+  pure val uriChoices: Set[RedirectUri] = Set("uri_callback")
+  pure val promptChoices: Set[PromptParam] = Set("prompt_empty", "prompt_login", "prompt_none_login")
+  pure val verifierChoices: Set[Option_CodeVerifier] = Set(Option_CodeVerifier_Some("verifier_rfc"))
+  pure val pkceChoices: Set[PkceRequirement] = Set(PkceRequirement_AllClients)
+  pure val scenarioChoices: Set[int] = Set(1)
+  pure val responseTypeChoices: Set[ResponseTypeParam] = Set("response_type_code")
+  pure val scopeChoices: Set[ScopeParam] = Set("scope_openid")
+  pure val challengeMethodChoices: Set[ChallengeMethodParam] = Set("method_s256")
+  pure val requestObjectChoices: Set[RequestObjectUse] = Set(RequestObjectUse_Absent)
+  pure val malformedChoices: Set[bool] = Set(false)
+  
+  // S256 の code_challenge を code_verifier から計算する
+  // Quint 向けの抽象で置換 (具体定義は DSL に保持)
+  pure def s256Challenge(verifier: CodeVerifier): CodeChallenge = if ((verifier == "verifier_rfc")) "challenge_rfc" else if ((verifier == "verifier_a")) "challenge_a" else "challenge_b"
+  
+  // 認可リクエストの期限を、開始時刻に設定の有効期間を足して求める
+  // Quint 向けの抽象で置換 (具体定義は DSL に保持)
+  pure def requestExpiryAt(startedAt: int): int = if (((startedAt + requestLifetime) > maxTime)) (maxTime + 1) else (startedAt + requestLifetime)
+  
+  // 認可コードから、保存に使う識別子を求める
+  // Quint 向けの抽象で置換 (具体定義は DSL に保持)
+  pure def codeIdOf(code: AuthorizationCode): CodeId = if ((code == "code_1")) "k1" else "k2"
+  
+  // 認可リクエストごとの Cookie の値から、照合に使う識別子を求める
+  // Quint 向けの抽象で置換 (具体定義は DSL に保持)
+  pure def requestBindingOf(secret: RequestSecret): RequestBindingId = if ((secret == "request_1")) "h1" else if ((secret == "request_2")) "h2" else "h3"
+  
+  // redirect_uri が文字列として完全一致するか判定する
+  // 制約 session/redirect-uri/exact-match: redirect_uri は文字列として完全に一致する
+  //   出典: rfc9700/redirect-uri/exact-match RFC 9700 2.1 (MUST)
+  //   出典: rfc9700/redirect-uri/exact-equal RFC 9700 4.1.3 (MUST)
+  //   出典: oidc-core/redirect-uri/exact-match OpenID Connect Core 1.0 3.1.2.1 (MUST)
+  //   出典: oidc-dcr/redirect-uris/exact-match OpenID Connect Dynamic Client Registration 1.0 2 (MUST)
+  //   出典: rfc8252/registration/complete-redirect-uri RFC 8252 8.4 (MUST)
+  //   出典: rfc3986/comparison/simple-string-identical RFC 3986 6.2.1 (語なし)
+  //   出典: rfc3986/comparison/simple-string-codepoint RFC 3986 6.2.1 (語なし)
+  pure def uriExactMatch(left: RedirectUri, right: RedirectUri): bool = (left == right)
+  
+  // redirect_uri を部品に分ける。解釈できなければ失敗を返す
+  // Quint 向けの抽象で置換 (具体定義は DSL に保持)
+  // 制約 session/redirect-uri/interpretation: 解釈できない redirect_uri は、失敗として返す
+  //   出典: rfc6749/redirect-endpoint/absolute-uri RFC 6749 3.1.2 (MUST)
+  //   出典: saniwa/redirect-uri/verbatim-text 設計判断
+  pure def parseRedirectUri(uri: RedirectUri): Result_UriParts_UriError = if ((uri == "uri_callback")) Result_UriParts_UriError_Ok({ scheme: "scheme_https", hasAuthority: true, userinfo: Option_UriUserinfo_None, host: "host_client", path: "path_callback", query: Option_UriQuery_None, fragment: Option_UriFragment_None }) else if ((uri == "uri_callback_slash")) Result_UriParts_UriError_Ok({ scheme: "scheme_https", hasAuthority: true, userinfo: Option_UriUserinfo_None, host: "host_client", path: "path_callback_slash", query: Option_UriQuery_None, fragment: Option_UriFragment_None }) else if ((uri == "uri_attacker")) Result_UriParts_UriError_Ok({ scheme: "scheme_https", hasAuthority: true, userinfo: Option_UriUserinfo_None, host: "host_attacker", path: "path_callback", query: Option_UriQuery_None, fragment: Option_UriFragment_None }) else if ((uri == "uri_http")) Result_UriParts_UriError_Ok({ scheme: "scheme_http", hasAuthority: true, userinfo: Option_UriUserinfo_None, host: "host_client", path: "path_callback", query: Option_UriQuery_None, fragment: Option_UriFragment_None }) else if ((uri == "uri_custom")) Result_UriParts_UriError_Ok({ scheme: "scheme_custom", hasAuthority: false, userinfo: Option_UriUserinfo_None, host: "host_none", path: "path_callback", query: Option_UriQuery_None, fragment: Option_UriFragment_None }) else if ((uri == "uri_loopback")) Result_UriParts_UriError_Ok({ scheme: "scheme_http", hasAuthority: true, userinfo: Option_UriUserinfo_None, host: "host_v4", path: "path_callback", query: Option_UriQuery_None, fragment: Option_UriFragment_None }) else if ((uri == "uri_loopback_port")) Result_UriParts_UriError_Ok({ scheme: "scheme_http", hasAuthority: true, userinfo: Option_UriUserinfo_None, host: "host_v4", path: "path_callback", query: Option_UriQuery_None, fragment: Option_UriFragment_None }) else if ((uri == "uri_loopback_path")) Result_UriParts_UriError_Ok({ scheme: "scheme_http", hasAuthority: true, userinfo: Option_UriUserinfo_None, host: "host_v4", path: "path_other", query: Option_UriQuery_None, fragment: Option_UriFragment_None }) else if ((uri == "uri_loopback_host")) Result_UriParts_UriError_Ok({ scheme: "scheme_http", hasAuthority: true, userinfo: Option_UriUserinfo_None, host: "host_localhost", path: "path_callback", query: Option_UriQuery_None, fragment: Option_UriFragment_None }) else if ((uri == "uri_web_loopback")) Result_UriParts_UriError_Ok({ scheme: "scheme_https", hasAuthority: true, userinfo: Option_UriUserinfo_None, host: "host_v4", path: "path_callback", query: Option_UriQuery_None, fragment: Option_UriFragment_None }) else if ((uri == "uri_web_loopback_port")) Result_UriParts_UriError_Ok({ scheme: "scheme_https", hasAuthority: true, userinfo: Option_UriUserinfo_None, host: "host_v4", path: "path_callback", query: Option_UriQuery_None, fragment: Option_UriFragment_None }) else Result_UriParts_UriError_Err(UriError_Unparseable)
+  
+  // 登録内容の application_type を返す。省略されていれば web とする
+  // 制約 session/registration/application-type-default: application_type が省略されていれば web とする
+  //   出典: oidc-dcr/application-type/default-web OpenID Connect Dynamic Client Registration 1.0 2 (語なし)
+  //   出典: saniwa/client/application-type-not-client-type 設計判断
+  pure def effectiveApplicationType(declared: Option_ApplicationType): ApplicationType = match declared {
+    | Option_ApplicationType_Some(declaredType) => declaredType
+    | Option_ApplicationType_None => ApplicationType_Web
+  }
+  
+  // redirect_uri のスキームが http で、ホストがループバックのホストか判定する
+  // 制約 session/redirect-uri/unparseable-no-match: 解釈できない redirect_uri は、ループバックにも、ポート以外が一致するものにも当たらない
+  //   出典: saniwa/redirect-uri/verbatim-text 設計判断
+  // 制約 session/redirect-uri/http-loopback: redirect_uri のスキームが http で、ホストが、ループバックのホストである
+  //   出典: oidc-core/redirect-uri/native-http OpenID Connect Core 1.0 3.1.2.1 (MAY)
+  //   出典: rfc8252/loopback/any-port RFC 8252 7.3 (MUST)
+  //   出典: saniwa/redirect-uri/localhost-port-exception 設計判断
+  //   出典: saniwa/redirect-uri/loopback-exception-http-only 設計判断
+  //   出典: saniwa/redirect-uri/loopback-literal-hosts 設計判断
+  pure def isHttpLoopbackUri(uri: RedirectUri): bool = match parseRedirectUri(uri) {
+    | Result_UriParts_UriError_Ok(parts) => ((parts.scheme == "scheme_http") and loopbackHosts.contains(parts.host))
+    | Result_UriParts_UriError_Err(_) => false
+  }
+  
+  // 2つの URI の部品が、ポート以外すべて一致し、どちらも userinfo とフラグメントを含まないか判定する
+  // 制約 session/redirect-uri/equal-except-port: ポート以外の部品がすべて一致し、userinfo もフラグメントも含まない
+  //   出典: rfc8252/registration/loopback-exact-except-port RFC 8252 8.4 (語なし)
+  //   出典: rfc9700/redirect-uri/localhost-port RFC 9700 4.1.3 (MUST)
+  //   出典: saniwa/redirect-uri/no-userinfo 設計判断
+  //   出典: saniwa/redirect-uri/verbatim-text 設計判断
+  pure def uriPartsEqualExceptPort(left: UriParts, right: UriParts): bool = (((((((((left.scheme == right.scheme) and (left.hasAuthority == right.hasAuthority)) and (left.host == right.host)) and (left.path == right.path)) and (left.query == right.query)) and (left.userinfo == Option_UriUserinfo_None)) and (right.userinfo == Option_UriUserinfo_None)) and (left.fragment == Option_UriFragment_None)) and (right.fragment == Option_UriFragment_None))
+  
+  // 2つの redirect_uri が、ポート以外の元の文字列として一致するか判定する。どちらかが解釈できなければ一致としない
+  // 制約 session/redirect-uri/unparseable-no-match: 解釈できない redirect_uri は、ループバックにも、ポート以外が一致するものにも当たらない
+  //   出典: saniwa/redirect-uri/verbatim-text 設計判断
+  pure def redirectUriEqualExceptPort(left: RedirectUri, right: RedirectUri): bool = match parseRedirectUri(left) {
+    | Result_UriParts_UriError_Ok(leftParts) => match parseRedirectUri(right) {
+        | Result_UriParts_UriError_Ok(rightParts) => uriPartsEqualExceptPort(leftParts, rightParts)
+        | Result_UriParts_UriError_Err(_) => false
+      }
+    | Result_UriParts_UriError_Err(_) => false
+  }
+  
+  // 認可リクエストの redirect_uri が、登録済みの redirect_uri に一致するか判定する。登録済みの値との完全一致か、ネイティブクライアントの http のループバックでポートだけが異なる場合に一致とする
+  // 制約 session/redirect-uri/loopback-port-exception: ネイティブクライアントの http のループバックの redirect_uri は、ポート番号だけを無視して一致とする
+  //   出典: rfc9700/redirect-uri/localhost-port RFC 9700 4.1.3 (MUST)
+  //   出典: rfc8252/loopback/any-port RFC 8252 7.3 (MUST)
+  //   出典: rfc9700/redirect-uri/exact-match RFC 9700 2.1 (MUST)
+  //   出典: rfc8252/registration/complete-redirect-uri RFC 8252 8.4 (MUST)
+  //   出典: saniwa/redirect-uri/localhost-port-exception 設計判断
+  //   出典: saniwa/redirect-uri/loopback-exception-http-only 設計判断
+  pure def redirectUriMatches(applicationType: ApplicationType, registered: RedirectUri, requested: RedirectUri): bool = (uriExactMatch(registered, requested) or ((((applicationType == ApplicationType_Native) and isHttpLoopbackUri(registered)) and isHttpLoopbackUri(requested)) and redirectUriEqualExceptPort(registered, requested)))
+  
+  // OP の設定とクライアントの種別から、認可リクエストに code_challenge を必須とするか判定する
+  // 制約 session/pkce/public-required: 公開クライアントには、設定によらず PKCE を必須とする
+  //   出典: rfc9700/pkce/public-clients RFC 9700 2.1.1 (MUST)
+  //   出典: saniwa/client/type-from-authentication 設計判断
+  //   出典: saniwa/settings/pkce-requirement 設計判断
+  // 制約 session/pkce/all-required: 設定がすべてのクライアントを対象とするなら、機密クライアントにも PKCE を必須とする
+  //   出典: rfc9700/pkce/confidential-clients RFC 9700 2.1.1 (RECOMMENDED)
+  //   出典: saniwa/settings/pkce-requirement 設計判断
+  //   出典: saniwa/settings/pkce-all-clients 設計判断
+  pure def pkceRequired(settings: OpSettings, authentication: ClientAuthentication): bool = ((authentication == ClientAuthentication_NoAuthentication) or (settings.pkce == PkceRequirement_AllClients))
+  
+  // scope の空白で区切った値のうち、対応するものを集める。大文字小文字を区別し、ほかの値は無視する
+  // Quint 向けの抽象で置換 (具体定義は DSL に保持)
+  // 制約 session/scope/understood: 認可リクエストの scope のうち、理解する値だけを使い、ほかは無視する
+  //   出典: oidc-core/scope/unknown-ignored OpenID Connect Core 1.0 3.1.2.1 (SHOULD)
+  //   出典: saniwa/scope/standard 設計判断
+  pure def requestedScopes(scope: ScopeParam): Set[ScopeToken] = if ((scope == "scope_openid")) Set("scope_token_openid") else if ((scope == "scope_openid_profile")) Set("scope_token_openid", "scope_token_profile") else if ((scope == "scope_openid_email")) Set("scope_token_openid", "scope_token_email") else if ((scope == "scope_openid_contact")) Set("scope_token_openid", "scope_token_address", "scope_token_phone") else if ((scope == "scope_empty")) Set() else if ((scope == "scope_profile")) Set("scope_token_profile") else if ((scope == "scope_similar")) Set() else Set()
+  
+  // 求められた scope に openid があるか判定する
+  // 制約 session/scope/openid: 認可リクエストの scope は openid を含む
+  //   出典: oidc-core/scope/openid OpenID Connect Core 1.0 3.1.2.1 (MUST)
+  //   出典: oidc-core/token-request/oidc-request OpenID Connect Core 1.0 3.1.3.2 (語なし)
+  //   出典: saniwa/scope/openid-required 設計判断
+  pure def includesOpenid(scopes: Set[ScopeToken]): bool = scopes.contains("scope_token_openid")
+  
+  // code_challenge があるとき、変換の方法が S256 か判定する。方法が無ければ plain を意味するため、対応しない
+  // 制約 session/pkce/method-supported: code_challenge があれば、code_challenge_method は S256 でなければならない。省略は plain を意味するため受け付けない
+  //   出典: rfc7636/code-challenge-method/unsupported-error RFC 7636 4.4.1 (MUST)
+  //   出典: rfc7636/code-challenge-method/default RFC 7636 4.3 (OPTIONAL)
+  //   出典: saniwa/pkce/s256-only 設計判断
+  pure def challengeMethodSupported(params: StartParams): bool = ((params.codeChallenge == Option_CodeChallenge_None) or supportedChallengeMethods.contains(params.challengeMethod))
+  
+  // 宛先と prompt 以外のパラメーターを検証し、受け付けられなければ、リダイレクトで返すエラーを返す
+  // 制約 session/parameter/malformed: 形式に合わないか重複したパラメーターがあれば、invalid_request の失敗にする
+  //   出典: rfc6749/authorization-endpoint/parameter-once RFC 6749 3.1 (MUST NOT)
+  //   出典: rfc6749/error-response/invalid-request RFC 6749 4.1.2.1 (語なし)
+  //   出典: saniwa/parameter/malformed 設計判断
+  //   出典: saniwa/parameter/check-order 設計判断
+  // 制約 session/parameter/request-object: request パラメーターがあれば、request_not_supported の失敗にする
+  //   出典: oidc-core/request-object/request-not-supported OpenID Connect Core 1.0 6.1 (MUST)
+  // 制約 session/parameter/request-uri: request_uri パラメーターがあれば、request_uri_not_supported の失敗にする
+  //   出典: oidc-core/request-object/request-uri-not-supported OpenID Connect Core 1.0 6.2 (MUST)
+  // 制約 session/parameter/response-type-missing: response_type が無ければ、invalid_request の失敗にする
+  //   出典: rfc6749/response-type/missing-or-unknown RFC 6749 3.1.1 (MUST)
+  //   出典: rfc6749/error-response/invalid-request RFC 6749 4.1.2.1 (語なし)
+  //   出典: rfc6749/authorization-endpoint/empty-as-omitted RFC 6749 3.1 (MUST)
+  // 制約 session/parameter/response-type-code: response_type が code でなければ、unsupported_response_type の失敗にする
+  //   出典: rfc6749/response-type/missing-or-unknown RFC 6749 3.1.1 (MUST)
+  //   出典: rfc6749/error-response/unsupported-response-type RFC 6749 4.1.2.1 (語なし)
+  // 制約 session/parameter/scope-openid: scope に openid が無ければ、invalid_scope の失敗にする
+  //   出典: rfc6749/error-response/invalid-scope RFC 6749 4.1.2.1 (語なし)
+  //   出典: saniwa/scope/openid-required 設計判断
+  pure def parameterError(params: StartParams): Option_RedirectError = if (params.malformed) Option_RedirectError_Some(RedirectError_InvalidRequest) else if ((params.requestObject == RequestObjectUse_Request)) Option_RedirectError_Some(RedirectError_RequestNotSupported) else if ((params.requestObject == RequestObjectUse_RequestUri)) Option_RedirectError_Some(RedirectError_RequestUriNotSupported) else if ((params.responseType == "response_type_empty")) Option_RedirectError_Some(RedirectError_InvalidRequest) else if (not(supportedResponseTypes.contains(params.responseType))) Option_RedirectError_Some(RedirectError_UnsupportedResponseType) else if (not(includesOpenid(requestedScopes(params.scope)))) Option_RedirectError_Some(RedirectError_InvalidScope) else if (challengeMethodSupported(params)) Option_RedirectError_None else Option_RedirectError_Some(RedirectError_InvalidRequest)
+  
+  // client_id と redirect_uri が登録済みか検証し、不正ならリダイレクトしない失敗の理由を返す
+  // 制約 session/destination/known-client: client_id が登録済みでなければ、リダイレクトしない
+  //   出典: rfc6749/redirect-error/no-automatic-redirect RFC 6749 4.1.2.1 (MUST NOT)
+  //   出典: oidc-core/auth-request/validate OpenID Connect Core 1.0 3.1.2.2 (MUST)
+  // 制約 session/destination/registered-uri: redirect_uri が登録値のいずれかと一致しなければ、リダイレクトしない
+  //   出典: rfc6749/redirect-error/no-automatic-redirect RFC 6749 4.1.2.1 (MUST NOT)
+  //   出典: oidc-core/redirect-uri/exact-match OpenID Connect Core 1.0 3.1.2.1 (MUST)
+  //   出典: oidc-core/auth-request/validate OpenID Connect Core 1.0 3.1.2.2 (MUST)
+  pure def checkDestination(client: ClientId, uri: RedirectUri): Option_NoRedirectReason = if (not(registeredClients.keys().contains(client))) Option_NoRedirectReason_Some(NoRedirectReason_UnknownClient) else if (registeredClients.get(client).redirectUris.exists(registered => redirectUriMatches(effectiveApplicationType(registeredClients.get(client).applicationType), registered, uri))) Option_NoRedirectReason_None else Option_NoRedirectReason_Some(NoRedirectReason_MismatchedRedirectUri)
+  
+  // prompt を空白区切りで分解し、未知の値があれば拒否する
+  // Quint 向けの抽象で置換 (具体定義は DSL に保持)
+  // 制約 session/prompt/unknown-value-rejected: 理解できない prompt の値は、無視せずエラーにする
+  //   出典: oidc-core/prompt/unknown-value OpenID Connect Core 1.0 3.1.2.1 (MAY)
+  //   出典: saniwa/prompt/reject-unknown-value 設計判断
+  pure def parsePrompt(raw: PromptParam): Result_Set_Prompt_PromptError = if ((raw == "prompt_empty")) Result_Set_Prompt_PromptError_Ok(Set()) else if ((raw == "prompt_none")) Result_Set_Prompt_PromptError_Ok(Set(Prompt_None)) else if ((raw == "prompt_login")) Result_Set_Prompt_PromptError_Ok(Set(Prompt_Login)) else if ((raw == "prompt_consent")) Result_Set_Prompt_PromptError_Ok(Set(Prompt_Consent)) else if ((raw == "prompt_select_account")) Result_Set_Prompt_PromptError_Ok(Set(Prompt_SelectAccount)) else if ((raw == "prompt_create")) Result_Set_Prompt_PromptError_Ok(Set(Prompt_Create)) else if ((raw == "prompt_none_login")) Result_Set_Prompt_PromptError_Ok(Set(Prompt_None, Prompt_Login)) else if ((raw == "prompt_create_login")) Result_Set_Prompt_PromptError_Ok(Set(Prompt_Create, Prompt_Login)) else if ((raw == "prompt_login_consent")) Result_Set_Prompt_PromptError_Ok(Set(Prompt_Login, Prompt_Consent)) else if ((raw == "prompt_select_account_login")) Result_Set_Prompt_PromptError_Ok(Set(Prompt_SelectAccount, Prompt_Login)) else if ((raw == "prompt_select_account_login_consent")) Result_Set_Prompt_PromptError_Ok(Set(Prompt_SelectAccount, Prompt_Login, Prompt_Consent)) else if ((raw == "prompt_unknown")) Result_Set_Prompt_PromptError_Err(PromptError_UnknownValue) else if ((raw == "prompt_double_space")) Result_Set_Prompt_PromptError_Err(PromptError_UnknownValue) else if ((raw == "prompt_upper")) Result_Set_Prompt_PromptError_Err(PromptError_UnknownValue) else Result_Set_Prompt_PromptError_Err(PromptError_UnknownValue)
+  
+  // none または create を他の値と併用していないか判定する
+  // 制約 session/prompt/none-alone: none を他の値と併用したらエラーにする
+  //   出典: oidc-core/prompt-none/combination-error OpenID Connect Core 1.0 3.1.2.1 (語なし)
+  //   出典: oidc-core/auth-request/error-response OpenID Connect Core 1.0 3.1.2.2 (MUST)
+  // 制約 session/prompt/create-alone: create を他の値と併用したらエラーにする
+  //   出典: oidc-prompt-create/prompt-create/no-combination Initiating User Registration via OpenID Connect 1.0 4 (RECOMMENDED)
+  //   出典: oidc-core/auth-request/error-response OpenID Connect Core 1.0 3.1.2.2 (MUST)
+  pure def hasPromptConflict(prompts: Set[Prompt]): bool = ((prompts.contains(Prompt_None) and (prompts.size() > 1)) or (prompts.contains(Prompt_Create) and (prompts.size() > 1)))
+  
+  // max_age=0 を prompt=login と同じ扱いにした prompt の集合を返す
+  // 制約 session/max-age/absent-keeps-prompts: max_age が無ければ、prompt を変えない
+  //   出典: saniwa/parameter/absent-not-applied 設計判断
+  // 制約 session/max-age/zero-is-login: max_age=0 を prompt=login と同じ扱いにする
+  //   出典: oidc-core/max-age/zero-is-login OpenID Connect Core 1.0 3.1.2.1 (語なし)
+  pure def effectivePrompts(prompts: Set[Prompt], maxAge: Option_Duration): Set[Prompt] = match maxAge {
+    | Option_Duration_Some(limit) => if ((limit == 0)) prompts.union(Set(Prompt_Login)) else prompts
+    | Option_Duration_None => prompts
+  }
+  
+  // 対象アカウントの候補を、選択済み、id_token_hint、ログイン済みの順に決める
+  // 制約 session/target/candidates-selected-first: 選択済みのアカウントがあれば、それだけを候補にする
+  //   出典: saniwa/target/candidate-priority 設計判断
+  // 制約 session/target/candidates-hint-before-logged-in: 選択済みが無ければ、id_token_hint のアカウントをログイン済みのアカウントより先に候補にする
+  //   出典: saniwa/target/candidate-priority 設計判断
+  pure def candidates(hint: Option_AccountId, selected: Option_AccountId, loggedIn: Set[AccountId]): Set[AccountId] = match selected {
+    | Option_AccountId_Some(chosen) => Set(chosen)
+    | Option_AccountId_None => match hint {
+        | Option_AccountId_Some(hinted) => Set(hinted)
+        | Option_AccountId_None => loggedIn
+      }
+  }
+  
+  // 候補がちょうど1つのときだけ、そのアカウントを返す
+  // 制約 session/target/sole-candidate: 対象アカウントは、候補がちょうど1つのときだけ決まる
+  //   出典: saniwa/account-selection/required-when-ambiguous 設計判断
+  pure def soleCandidate(pool: Set[AccountId]): Option_AccountId = if ((pool.size() == 1)) pool.fold(Option_AccountId_None, (found, account) => Option_AccountId_Some(account)) else Option_AccountId_None
+  
+  // ログイン済みのアカウントのうち、選んでも id_token_hint と矛盾しないものを返す
+  // 制約 session/target/selectable-without-hint: id_token_hint が無ければ、ログイン済みのすべてのアカウントを選択できる
+  //   出典: saniwa/parameter/absent-not-applied 設計判断
+  // 制約 session/target/selectable-hinted: id_token_hint があれば、そのアカウントがログイン済みのときに限り、それだけを選択できる
+  //   出典: oidc-core/auth-request/sub-positive-only OpenID Connect Core 1.0 3.1.2.2 (MUST)
+  //   出典: saniwa/target/candidate-priority 設計判断
+  pure def selectableAccounts(hint: Option_AccountId, loggedIn: Set[AccountId]): Set[AccountId] = match hint {
+    | Option_AccountId_Some(hinted) => if (loggedIn.contains(hinted)) Set(hinted) else Set()
+    | Option_AccountId_None => loggedIn
+  }
+  
+  // prompt=create が未実施か判定する
+  // 制約 session/prompt-create/pending: prompt=create のリクエスト内の登録が未実施なら、登録を求める
+  //   出典: oidc-prompt-create/prompt-create/client-may-request Initiating User Registration via OpenID Connect 1.0 4 (MAY)
+  pure def needsCreate(prompts: Set[Prompt], done: Set[Operation]): bool = (prompts.contains(Prompt_Create) and not(done.contains(Operation_Create)))
+  
+  // アカウントの選択が必要か判定する
+  // 制約 session/prompt-select-account/pending: prompt=select_account のリクエスト内の選択が未実施で、選択できるアカウントがあるなら、選択を求める
+  //   出典: oidc-core/prompt-select-account/ask OpenID Connect Core 1.0 3.1.2.1 (SHOULD)
+  // 制約 session/prompt-select-account/ambiguous-target: 候補が複数で対象が決まらないなら、prompt が無くても選択を求める
+  //   出典: saniwa/account-selection/required-when-ambiguous 設計判断
+  //   出典: oidc-core/error-code/account-selection-required OpenID Connect Core 1.0 3.1.2.6 (REQUIRED)
+  //   出典: oidc-core/error-code/account-selection-multiple-accounts OpenID Connect Core 1.0 3.1.2.6 (MAY)
+  pure def needsSelect(prompts: Set[Prompt], done: Set[Operation], pool: Set[AccountId], selectable: Set[AccountId]): bool = (((prompts.contains(Prompt_SelectAccount) and not(done.contains(Operation_SelectAccount))) and (selectable.size() > 0)) or (pool.size() > 1))
+  
+  // prompt=login のリクエスト内の認証が未実施か判定する
+  // 制約 session/prompt-login/pending: prompt=login のリクエスト内の認証が未実施なら、認証済みでも再認証を求める
+  //   出典: oidc-core/authenticate/prompt-login-always OpenID Connect Core 1.0 3.1.2.3 (MUST)
+  //   出典: oidc-core/prompt-login/ask OpenID Connect Core 1.0 3.1.2.1 (SHOULD)
+  pure def promptedLogin(prompts: Set[Prompt], done: Set[Operation]): bool = (prompts.contains(Prompt_Login) and not(done.contains(Operation_Login)))
+  
+  // 対象アカウントが操作したブラウザにログインしていないか判定する
+  // 制約 session/authentication/undetermined-needs-login: 対象アカウントが決まらなければ、認証が必要とする
+  //   出典: saniwa/target/undetermined-needs-login 設計判断
+  // 制約 session/authentication/target-not-logged-in: 対象アカウントがログインしていなければ、認証を試みる
+  //   出典: oidc-core/authenticate/attempt-cases OpenID Connect Core 1.0 3.1.2.3 (MUST)
+  pure def sessionMissing(target: Option_AccountId, loggedIn: Set[AccountId]): bool = match target {
+    | Option_AccountId_Some(account) => not(loggedIn.contains(account))
+    | Option_AccountId_None => true
+  }
+  
+  // アカウントの最後の認証からの経過時間が max_age を超えているか判定する
+  // 制約 session/max-age/absent-not-expired: max_age が無ければ、期限切れとしない
+  //   出典: saniwa/parameter/absent-not-applied 設計判断
+  // 制約 session/max-age/has-authentication: アカウントの最後の認証の記録がある
+  //   出典: oidc-core/max-age/reauthenticate OpenID Connect Core 1.0 3.1.2.1 (MUST)
+  // 制約 session/max-age/expired: 最後の認証からの経過時間が max_age を超えたら、再認証を試みる
+  //   出典: oidc-core/max-age/reauthenticate OpenID Connect Core 1.0 3.1.2.1 (MUST)
+  pure def expiredAuth(account: AccountId, session: (AccountId -> int), maxAge: Option_Duration, now: int): bool = match maxAge {
+    | Option_Duration_Some(limit) => if (session.keys().contains(account)) ((now - session.get(account)) > limit) else false
+    | Option_Duration_None => false
+  }
+  
+  // アカウントがこのリクエスト内で認証し、ブラウザのログインの認証時刻がその記録の時刻以上か判定する
+  // 制約 session/max-age/no-request-authentication: リクエスト内の認証の記録が無ければ、認証していないとする
+  //   出典: saniwa/max-age/reauth-within-request 設計判断
+  // 制約 session/max-age/request-login-recorded: このリクエスト内で認証した記録のアカウントが対象で、ブラウザにログインしている
+  //   出典: saniwa/max-age/reauth-within-request 設計判断
+  // 制約 session/max-age/login-not-older: ブラウザのログインの認証時刻が、このリクエスト内の認証の時刻以上である
+  //   出典: saniwa/max-age/reauth-within-request 設計判断
+  pure def authenticatedInRequest(authenticated: Option_Authentication, account: AccountId, session: (AccountId -> int)): bool = match authenticated {
+    | Option_Authentication_Some(record) => if (((record.account == account) and session.keys().contains(account))) (session.get(account) >= record.at) else false
+    | Option_Authentication_None => false
+  }
+  
+  // 最後の認証からの経過時間が max_age を超え、かつこのリクエスト内で認証していないか判定する
+  // 制約 session/max-age/no-target-not-stale: 対象アカウントが決まらなければ、期限切れの判定をしない
+  //   出典: saniwa/target/undetermined-needs-login 設計判断
+  pure def authStale(target: Option_AccountId, session: (AccountId -> int), maxAge: Option_Duration, now: int, authenticated: Option_Authentication): bool = match target {
+    | Option_AccountId_Some(account) => (expiredAuth(account, session, maxAge, now) and not(authenticatedInRequest(authenticated, account, session)))
+    | Option_AccountId_None => false
+  }
+  
+  // ブラウザのログインの認証時刻が、このリクエスト内の認証の時刻より前か判定する
+  // 制約 session/login/no-request-record-not-outdated: リクエスト内の認証の記録が無ければ、ログインが古いとしない
+  //   出典: saniwa/request/login-not-older-than-request 設計判断
+  // 制約 session/login/request-record-of-target: このリクエスト内の認証の記録が対象アカウントのもので、ブラウザがそのアカウントにログインしている
+  //   出典: saniwa/request/login-not-older-than-request 設計判断
+  // 制約 session/login/older-than-request: ブラウザのログインの認証時刻が、このリクエスト内の認証の時刻より前なら、認証を求める
+  //   出典: saniwa/request/login-not-older-than-request 設計判断
+  pure def requestLoginOutdated(authenticated: Option_Authentication, target: Option_AccountId, session: (AccountId -> int)): bool = match authenticated {
+    | Option_Authentication_Some(record) => if (((target == Option_AccountId_Some(record.account)) and session.keys().contains(record.account))) (session.get(record.account) < record.at) else false
+    | Option_Authentication_None => false
+  }
+  
+  // 認証が必要か判定する
+  pure def needsLogin(prompts: Set[Prompt], pending: PendingState, target: Option_AccountId, session: (AccountId -> int), maxAge: Option_Duration, now: int): bool = (((promptedLogin(prompts, pending.done) or sessionMissing(target, session.keys())) or authStale(target, session, maxAge, now, pending.authenticated)) or requestLoginOutdated(pending.authenticated, target, session))
+  
+  // prompt=consent のリクエスト内の同意が未実施か判定する
+  // 制約 session/prompt-consent/pending: prompt=consent のリクエスト内の同意が未実施なら、同意を求める
+  //   出典: oidc-core/prompt-consent/ask OpenID Connect Core 1.0 3.1.2.1 (SHOULD)
+  pure def consentPrompted(prompts: Set[Prompt], done: Set[Operation]): bool = (prompts.contains(Prompt_Consent) and not(done.contains(Operation_Consent)))
+  
+  // 求められた scope のうち、対象アカウントがクライアントに同意していないものがあるか判定する
+  // 制約 session/consent/undetermined-needs-consent: 対象アカウントが決まらなければ、同意が必要とする
+  //   出典: saniwa/target/undetermined-needs-login 設計判断
+  // 制約 session/consent/missing: 求められた scope のどれかに、対象アカウントとクライアントの組の同意が無ければ、prompt が無くても同意を求める
+  //   出典: saniwa/consent/required-without-record 設計判断
+  pure def consentMissing(consents: Set[Consent], target: Option_AccountId, client: ClientId, scopes: Set[ScopeToken]): bool = match target {
+    | Option_AccountId_Some(account) => not(scopes.forall(scope => consents.contains({ account: account, client: client, scope: scope })))
+    | Option_AccountId_None => true
+  }
+  
+  // 同意が必要か判定する
+  pure def needsConsent(prompts: Set[Prompt], done: Set[Operation], consents: Set[Consent], target: Option_AccountId, client: ClientId, scopes: Set[ScopeToken]): bool = (consentPrompted(prompts, done) or consentMissing(consents, target, client, scopes))
+  
+  // 次に必要な操作を、状態から導出する。順序は create、select_account、login、consent
+  // 制約 session/operation-order/create: create を最初に判定する
+  //   出典: saniwa/operation/order 設計判断
+  // 制約 session/operation-order/select-account: create の次に select_account を判定する
+  //   出典: saniwa/operation/order 設計判断
+  // 制約 session/operation-order/login: select_account の次に login を判定する
+  //   出典: saniwa/operation/order 設計判断
+  // 制約 session/operation-order/consent: login の次に consent を判定する
+  //   出典: saniwa/operation/order 設計判断
+  // 制約 session/target/ready-or-login: 必要な操作が無く対象アカウントが決まっていれば準備完了とし、決まっていなければ認証を求める
+  //   出典: saniwa/operation/order 設計判断
+  //   出典: saniwa/target/undetermined-needs-login 設計判断
+  pure def nextOperation(req: AuthRequest, pending: PendingState, ctx: Context, now: int): Decision = {
+    val prompts = effectivePrompts(req.prompts, req.maxAge)
+    {
+      val done = pending.done
+      {
+        val loggedIn = ctx.session.keys()
+        {
+          val pool = candidates(req.idTokenHint, pending.selected, loggedIn)
+          {
+            val target = soleCandidate(pool)
+            if (needsCreate(prompts, done)) Decision_NeedsOperation(Operation_Create) else if (needsSelect(prompts, done, pool, selectableAccounts(req.idTokenHint, loggedIn))) Decision_NeedsOperation(Operation_SelectAccount) else if (needsLogin(prompts, pending, target, ctx.session, req.maxAge, now)) Decision_NeedsOperation(Operation_Login) else if (needsConsent(prompts, done, ctx.consents, target, req.client, req.scopes)) Decision_NeedsOperation(Operation_Consent) else match target {
+              | Option_AccountId_Some(account) => Decision_Ready(account)
+              | Option_AccountId_None => Decision_NeedsOperation(Operation_Login)
+            }
+          }
+        }
+      }
+    }
+  }
+  
+  // prompt=none のときに、画面なしでは実行できない操作に対応するエラーコードを返す
+  // 制約 session/error-code/account-selection-required: prompt=none で選択が必要なときは account_selection_required を返す
+  //   出典: oidc-core/error-code/none-may-return OpenID Connect Core 1.0 3.1.2.6 (MAY)
+  //   出典: oidc-core/error-code/account-selection-required OpenID Connect Core 1.0 3.1.2.6 (REQUIRED)
+  // 制約 session/error-code/login-required: prompt=none で認証が必要なときは login_required を返す
+  //   出典: oidc-core/authenticate/prompt-none-error OpenID Connect Core 1.0 3.1.2.3 (MUST)
+  //   出典: oidc-core/error-code/none-may-return OpenID Connect Core 1.0 3.1.2.6 (MAY)
+  // 制約 session/error-code/consent-required: prompt=none で同意が必要なときは consent_required を返す
+  //   出典: oidc-core/error-code/none-may-return OpenID Connect Core 1.0 3.1.2.6 (MAY)
+  pure def errorFor(operation: Operation): RedirectError = if ((operation == Operation_SelectAccount)) RedirectError_AccountSelectionRequired else if ((operation == Operation_Login)) RedirectError_LoginRequired else if ((operation == Operation_Consent)) RedirectError_ConsentRequired else RedirectError_InvalidRequest
+  
+  // 必要な操作が残っていなければコードを発行し、prompt=none で操作が必要なら失敗にし、それ以外は操作待ちにする
+  // 制約 session/authorize/grant-when-ready: 必要な操作が残っていなければ、コードを発行する
+  //   出典: saniwa/authorize/grant-when-ready 設計判断
+  // 制約 session/prompt-none/no-waiting: prompt=none のときは画面を表示せず、操作が必要ならエラーで拒否する
+  //   出典: oidc-core/prompt-none/no-ui OpenID Connect Core 1.0 3.1.2.1 (MUST NOT)
+  //   出典: oidc-core/authenticate/prompt-none-error OpenID Connect Core 1.0 3.1.2.3 (MUST)
+  //   出典: oidc-core/authenticate/prompt-none-no-interaction OpenID Connect Core 1.0 3.1.2.3 (MUST NOT)
+  //   出典: oidc-core/prompt-none/error-sentence OpenID Connect Core 1.0 3.1.2.1 (語なし)
+  pure def authorize(req: AuthRequest, pending: PendingState, ctx: Context, now: int): Authorization = match nextOperation(req, pending, ctx, now) {
+    | Decision_Ready(account) => Authorization_Granted({ present: true })
+    | Decision_NeedsOperation(operation) => if (req.prompts.contains(Prompt_None)) Authorization_Rejected(Failure_Redirected(errorFor(operation))) else Authorization_Waiting(pending)
+  }
+  
+  // 認可リクエストを検証して開始する。宛先の誤りはリダイレクトを伴わない失敗にする
+  // 制約 session/start/destination-rejected: 宛先が不正なリクエストは、リダイレクトを伴わない失敗にする
+  //   出典: rfc6749/redirect-error/no-automatic-redirect RFC 6749 4.1.2.1 (MUST NOT)
+  //   出典: oidc-core/auth-request/validate OpenID Connect Core 1.0 3.1.2.2 (MUST)
+  // 制約 session/start/parameter-rejected: 宛先が正しく、ほかのパラメーターを受け付けられなければ、そのエラーをリダイレクトで返す失敗にする
+  //   出典: oidc-core/auth-request/error-response OpenID Connect Core 1.0 3.1.2.2 (MUST)
+  //   出典: saniwa/parameter/check-order 設計判断
+  // 制約 session/start/prompt-rejected: prompt を分解できなければ、invalid_request の失敗にする
+  //   出典: oidc-core/prompt/unknown-value OpenID Connect Core 1.0 3.1.2.1 (MAY)
+  //   出典: rfc6749/error-response/invalid-request RFC 6749 4.1.2.1 (語なし)
+  //   出典: oidc-core/auth-request/error-response OpenID Connect Core 1.0 3.1.2.2 (MUST)
+  //   出典: saniwa/prompt/reject-unknown-value 設計判断
+  // 制約 session/start/pkce-missing: PKCE が必須のクライアントのリクエストに code_challenge が無ければ、invalid_request の失敗にする
+  //   出典: rfc7636/code-challenge/missing-error RFC 7636 4.4.1 (MUST)
+  //   出典: rfc6749/error-response/invalid-request RFC 6749 4.1.2.1 (語なし)
+  //   出典: saniwa/settings/pkce-requirement 設計判断
+  // 制約 session/start/authorization-outcome: 認可の結果を、リクエストの状態に対応づける
+  //   出典: saniwa/request/authorization-outcome 設計判断
+  pure def startRequest(params: StartParams, ctx: Context, now: int, codeId: CodeId, binding: RequestBindingId, settings: OpSettings): Started = match checkDestination(params.client, params.redirectUri) {
+    | Option_NoRedirectReason_Some(reason) => { request: { binding: binding, client: params.client, scopes: requestedScopes(params.scope), prompts: Set(), maxAge: params.maxAge, idTokenHint: params.idTokenHint, expiresAt: requestExpiryAt(now), state: RequestState_Failed(Failure_NotRedirected(reason)) }, code: Option_Code_None }
+    | Option_NoRedirectReason_None => match parameterError(params) {
+        | Option_RedirectError_Some(error) => { request: { binding: binding, client: params.client, scopes: requestedScopes(params.scope), prompts: Set(), maxAge: params.maxAge, idTokenHint: params.idTokenHint, expiresAt: requestExpiryAt(now), state: RequestState_Failed(Failure_Redirected(error)) }, code: Option_Code_None }
+        | Option_RedirectError_None => match parsePrompt(params.prompt) {
+            | Result_Set_Prompt_PromptError_Err(_) => { request: { binding: binding, client: params.client, scopes: requestedScopes(params.scope), prompts: Set(), maxAge: params.maxAge, idTokenHint: params.idTokenHint, expiresAt: requestExpiryAt(now), state: RequestState_Failed(Failure_Redirected(RedirectError_InvalidRequest)) }, code: Option_Code_None }
+            | Result_Set_Prompt_PromptError_Ok(prompts) => if (hasPromptConflict(prompts)) { request: { binding: binding, client: params.client, scopes: requestedScopes(params.scope), prompts: prompts, maxAge: params.maxAge, idTokenHint: params.idTokenHint, expiresAt: requestExpiryAt(now), state: RequestState_Failed(Failure_Redirected(RedirectError_InvalidRequest)) }, code: Option_Code_None } else if (((params.codeChallenge == Option_CodeChallenge_None) and pkceRequired(settings, registeredClients.get(params.client).authentication))) { request: { binding: binding, client: params.client, scopes: requestedScopes(params.scope), prompts: prompts, maxAge: params.maxAge, idTokenHint: params.idTokenHint, expiresAt: requestExpiryAt(now), state: RequestState_Failed(Failure_Redirected(RedirectError_InvalidRequest)) }, code: Option_Code_None } else {
+                val base = { binding: binding, client: params.client, scopes: requestedScopes(params.scope), prompts: prompts, maxAge: params.maxAge, idTokenHint: params.idTokenHint, expiresAt: requestExpiryAt(now), state: RequestState_Pending(initialPending) }
+                match authorize(base, initialPending, ctx, now) {
+                  | Authorization_Waiting(pending) => { request: base.with("state", RequestState_Pending(pending)), code: Option_Code_None }
+                  | Authorization_Granted(code) => { request: base.with("state", RequestState_Issued(codeId)), code: Option_Code_Some(code) }
+                  | Authorization_Rejected(failure) => { request: base.with("state", RequestState_Failed(failure)), code: Option_Code_None }
+                }
+              }
+          }
+      }
+  }
+  
+  // 提示した値が、リクエストの開始時に発行した Cookie のダイジェストと一致するか判定する
+  // 制約 session/request/same-browser: 操作は、リクエストの開始時に発行した Cookie の値を示すブラウザからだけ受け付ける
+  //   出典: saniwa/request/same-browser 設計判断
+  //   出典: saniwa/request/cookie 設計判断
+  pure def originMatches(presented: Option_RequestBindingId, req: AuthRequest): bool = (presented == Option_RequestBindingId_Some(req.binding))
+  
+  // 認可リクエストが期限内か判定する
+  // 制約 session/request/not-expired: 認可リクエストは、現在時刻が期限より前の間だけ続けられる
+  //   出典: saniwa/request/lifetime 設計判断
+  //   出典: saniwa/response/expired-request 設計判断
+  pure def requestFresh(req: AuthRequest, now: int): bool = (now < req.expiresAt)
+  
+  // 応答を決める対象のリクエストを返す。期限を過ぎたリクエストは、存在しないリクエストとして None にする
+  // 制約 session/response/expired-as-unknown: 期限を過ぎたリクエストへの応答は、リクエストの状態によらず、存在しないリクエストへの応答と同じにする
+  //   出典: saniwa/response/expired-request 設計判断
+  pure def availableRequest(request: Option_AuthRequest, now: int): Option_AuthRequest = match request {
+    | Option_AuthRequest_Some(req) => if (requestFresh(req, now)) Option_AuthRequest_Some(req) else Option_AuthRequest_None
+    | Option_AuthRequest_None => Option_AuthRequest_None
+  }
+  
+  // 認可リクエストの開始の応答に含める、リクエストの Cookie の値と Max-Age を決める。リクエストが操作待ちで、値のダイジェストが記録した値と一致すれば、開始を呼び直したときも値を返す。Max-Age は、期限までの残り秒数である
+  // 制約 session/response/request-cookie-max-age: リクエストの Cookie の値を返すときは、期限までの残り秒数を Max-Age として含める
+  //   出典: saniwa/request/cookie-max-age 設計判断
+  // 制約 session/response/no-request-cookie-without-request: リクエストが無ければ、リクエストの Cookie の値を返さない
+  //   出典: saniwa/request/cookie 設計判断
+  // 制約 session/response/request-cookie-pending: リクエストの Cookie の値は、開始したリクエストが操作待ちのときだけ返す
+  //   出典: saniwa/request/cookie 設計判断
+  // 制約 session/response/request-cookie-match: リクエストの Cookie の値は、そのダイジェストがリクエストに記録した値と一致するときだけ返す
+  //   出典: saniwa/request/cookie 設計判断
+  pure def requestCookieOf(request: Option_AuthRequest, secret: RequestSecret, now: int): Option_RequestCookie = match request {
+    | Option_AuthRequest_Some(req) => if (((match req.state {
+        | RequestState_Pending(_) => true
+        | RequestState_Issued(_) => false
+        | RequestState_Failed(_) => false
+      }) and originMatches(Option_RequestBindingId_Some(requestBindingOf(secret)), req))) Option_RequestCookie_Some({ present: true }) else Option_RequestCookie_None
+    | Option_AuthRequest_None => Option_RequestCookie_None
+  }
+  
+  // 識別子に対応するリクエストの記録を返す。記録が無ければ None を返す
+  // 制約 session/response/recorded-request: 識別子に対応する記録が無ければ、存在しないリクエストとして扱う
+  //   出典: saniwa/response/other-browser 設計判断
+  //   出典: saniwa/request/unusable-cookies 設計判断
+  pure def recordedRequest(requests: (RequestId -> AuthRequest), rid: RequestId): Option_AuthRequest = if (requests.keys().contains(rid)) Option_AuthRequest_Some(requests.get(rid)) else Option_AuthRequest_None
+  
+  // ブラウザが送ったリクエストの Cookie を、本数に数えるか判定する。リクエストの続行に使える Cookie だけを数える
+  // 制約 session/response/count-recorded-request-cookie: 記録の無いリクエストの Cookie は、本数に数えず、削除の対象にする
+  //   出典: saniwa/request/unusable-cookies 設計判断
+  // 制約 session/response/count-fresh-request-cookie: 期限を過ぎたリクエストの Cookie は、本数に数えず、削除の対象にする
+  //   出典: saniwa/request/unusable-cookies 設計判断
+  // 制約 session/response/count-matching-request-cookie: 値がリクエストの記録と一致しない Cookie と、値を読み取れない Cookie は、本数に数えず、削除の対象にする
+  //   出典: saniwa/request/unusable-cookies 設計判断
+  // 制約 session/response/count-pending-request-cookie: 操作待ちでないリクエストの Cookie は、本数に数えず、削除の対象にする
+  //   出典: saniwa/request/unusable-cookies 設計判断
+  pure def requestCookieCounted(request: Option_AuthRequest, presented: Option_RequestBindingId, now: int): bool = match request {
+    | Option_AuthRequest_Some(req) => ((requestFresh(req, now) and originMatches(presented, req)) and (match req.state {
+        | RequestState_Pending(_) => true
+        | RequestState_Issued(_) => false
+        | RequestState_Failed(_) => false
+      }))
+    | Option_AuthRequest_None => false
+  }
+  
+  // ブラウザが送ったリクエストの Cookie のうち、本数に数えるものの識別子を集める
+  pure def countedRequestCookies(requests: (RequestId -> AuthRequest), requestCookies: (RequestId -> Option_RequestBindingId), now: int): Set[RequestId] = requestCookies.keys().fold(Set(), (found, candidate) => if (requestCookieCounted(recordedRequest(requests, candidate), requestCookies.get(candidate), now)) found.union(Set(candidate)) else found)
+  
+  // ブラウザが送ったリクエストの Cookie のうち、残せる本数を決める。issued には、この開始で発行する Cookie を渡す
+  // 制約 session/response/count-issued-request-cookie: この開始で Cookie を発行するときは、発行する1本を含めて上限に収める
+  //   出典: saniwa/request/cookie-limit 設計判断
+  pure def requestCookieCapacity(issued: Option_RequestCookie): int = match issued {
+    | Option_RequestCookie_Some(_) => (requestCookieLimit - 1)
+    | Option_RequestCookie_None => requestCookieLimit
+  }
+  
+  // 本数に数えるリクエストの Cookie のうち、ブラウザに残すものの識別子を集める。capacity には、残せる本数を渡す
+  // 制約 session/response/retain-newer-request-cookie: 本数に数える Cookie は、期限が同じか遅い Cookie の数が、自身を含めて残せる本数以下のときだけ残す
+  //   出典: saniwa/request/cookie-limit 設計判断
+  pure def retainedRequestCookies(requests: (RequestId -> AuthRequest), counted: Set[RequestId], capacity: int): Set[RequestId] = counted.fold(Set(), (found, candidate) => if ((counted.filter(other => (requests.get(other).expiresAt >= requests.get(candidate).expiresAt)).size() <= capacity)) found.union(Set(candidate)) else found)
+  
+  // 認可リクエストの開始の応答で、ブラウザから削除するリクエストの Cookie の識別子を決める。rid には、この開始のリクエストの識別子を渡す。このリクエストの Cookie と、残す Cookie を除いて、ブラウザが送ったすべてのリクエストの Cookie を削除の対象にする
+  pure def removedRequestCookies(requests: (RequestId -> AuthRequest), requestCookies: (RequestId -> Option_RequestBindingId), rid: RequestId, now: int, issued: Option_RequestCookie): Set[RequestId] = requestCookies.keys().exclude(Set(rid)).exclude(retainedRequestCookies(requests, countedRequestCookies(requests, requestCookies, now).exclude(Set(rid)), requestCookieCapacity(issued)))
+  
+  // 認可リクエストの開始の応答を決める。requests には、この開始のリクエストと、requestCookies の識別子に対応するリクエストの記録を渡す。secret には、この開始のために作ったリクエストの Cookie の値を渡し、開始を呼び直すときは同じ値を渡す。requestCookies には、ブラウザが送ったリクエストの Cookie を、Cookie の名前から作った識別子と、値から作ったダイジェストの組で渡す。値を読み取れない Cookie には None を渡す。requestCookie が Some のときだけ、組み込むアプリケーションは、secret を Cookie の値とし、maxAge を Cookie の Max-Age とする。組み込むアプリケーションは、removedCookies の識別子に対応する Cookie を、ブラウザから削除する。名前から識別子を作れないリクエストの Cookie は、渡さずに削除する
+  pure def startResponse(requests: (RequestId -> AuthRequest), rid: RequestId, secret: RequestSecret, requestCookies: (RequestId -> Option_RequestBindingId), context: Context, now: int, issued: Option_AuthorizationCode, refusal: Option_Refusal): StartResponse = {
+    val request = recordedRequest(requests, rid)
+    {
+      val requestCookie = requestCookieOf(availableRequest(request, now), secret, now)
+      { requestCookie: requestCookie, removedCookies: removedRequestCookies(requests, requestCookies, rid, now, requestCookie) }
+    }
+  }
+  
+  var sessions: (BrowserId -> (AccountId -> int))
+  var consents: Set[Consent]
+  var requests: (RequestId -> AuthRequest)
+  var codes: (CodeId -> Code)
+  var clock: int
+  var settings: OpSettings
+  
+  action init = {
+    nondet scenario = scenarioChoices.oneOf()
+    nondet pkce = pkceChoices.oneOf()
+    all {
+      sessions' = browserIds.filter(candidate => (((candidate == "b1") and (scenario >= 1)) or ((candidate == "b2") and (scenario == 5)))).mapBy(browser => if ((browser == "b2")) Map(("a2", 0)) else if ((scenario == 2)) Map(("a1", 0), ("a2", 0)) else Map(("a1", 0))),
+      consents' = if ((scenario == 1)) Set({ account: "a1", client: "c1", scope: "scope_token_openid" }) else if ((scenario == 2)) Set({ account: "a1", client: "c1", scope: "scope_token_openid" }, { account: "a2", client: "c1", scope: "scope_token_openid" }) else if ((scenario == 4)) Set({ account: "a1", client: "c1", scope: "scope_token_openid" }, { account: "a1", client: "c2", scope: "scope_token_openid" }, { account: "a1", client: "c3", scope: "scope_token_openid" }, { account: "a1", client: "c4", scope: "scope_token_openid" }) else if ((scenario == 5)) Set({ account: "a1", client: "c1", scope: "scope_token_openid" }, { account: "a2", client: "c1", scope: "scope_token_openid" }, { account: "a1", client: "c2", scope: "scope_token_openid" }, { account: "a2", client: "c2", scope: "scope_token_openid" }, { account: "a1", client: "c4", scope: "scope_token_openid" }, { account: "a2", client: "c4", scope: "scope_token_openid" }) else Set(),
+      requests' = Map(),
+      codes' = Map(),
+      clock' = 0,
+      settings' = { pkce: pkce },
+    }
+  }
+  
+  // 時刻が1進む
+  action tick = {
+    all {
+      (clock < maxTime),
+      clock' = (clock + 1),
+      sessions' = sessions,
+      consents' = consents,
+      requests' = requests,
+      codes' = codes,
+      settings' = settings,
+    }
+  }
+  
+  // 利用者のブラウザが認可リクエストを開始する。不正な client_id、redirect_uri、prompt を含む。requestCookies には、ブラウザが送ったリクエストの Cookie の識別子と値のダイジェストを渡す。値を読み取れない Cookie には None を渡す。組み込むアプリケーションは、応答の removedCookies の識別子に対応する Cookie を、ブラウザから削除する
+  action startRequestAction = {
+    nondet rid = requestIds.exclude(requests.keys()).oneOf()
+    nondet browser = browserIds.oneOf()
+    nondet client = clientCandidates.oneOf()
+    nondet uri = uriChoices.oneOf()
+    nondet raw = promptChoices.oneOf()
+    nondet maxAge = maxAgeChoices.oneOf()
+    nondet hint = hintChoices.oneOf()
+    nondet challenge = verifierChoices.map(verifier => match verifier {
+      | Option_CodeVerifier_Some(value) => Option_CodeChallenge_Some(s256Challenge(value))
+      | Option_CodeVerifier_None => Option_CodeChallenge_None
+    }).oneOf()
+    nondet challengeMethod = challengeMethodChoices.oneOf()
+    nondet responseType = responseTypeChoices.oneOf()
+    nondet scope = scopeChoices.oneOf()
+    nondet requestObject = requestObjectChoices.oneOf()
+    nondet malformed = malformedChoices.oneOf()
+    nondet authorizationCode = codeValues.oneOf()
+    nondet requestSecret = requestSecrets.oneOf()
+    val codeId = codeIdOf(authorizationCode)
+    val requestBinding = requestBindingOf(requestSecret)
+    val ctx = { session: if (sessions.keys().contains(browser)) sessions.get(browser) else Map(), consents: consents }
+    val submitted = { client: client, redirectUri: uri, prompt: raw, maxAge: maxAge, idTokenHint: hint, codeChallenge: challenge, challengeMethod: challengeMethod, responseType: responseType, scope: scope, requestObject: requestObject, malformed: malformed }
+    val started = startRequest(submitted, ctx, clock, codeId, requestBinding, settings)
+    all {
+      requests' = requests.put(rid, started.request),
+      match started.code {
+        | Option_Code_Some(code) => all {
+          not(codes.keys().contains(codeId)),
+          codes' = codes.put(codeId, code),
+          sessions' = sessions,
+          consents' = consents,
+          clock' = clock,
+          settings' = settings,
+        }
+        | Option_Code_None => all {
+          sessions' = sessions,
+          consents' = consents,
+          codes' = codes,
+          clock' = clock,
+          settings' = settings,
+        }
+      },
+    }
+  }
+  
+  action step = any {
+    tick,
+    startRequestAction,
+  }
+  
+  // 制約 session/invariant/request-cookies-within-limit: ブラウザが開始の応答に従って Cookie を保存し削除すると、続行に使えるリクエストの Cookie は、上限以下になる。開始の呼び直しに、最初の開始と異なる秘密の値を渡す場合は除く
+  //   出典: saniwa/request/cookie-limit 設計判断
+  //   出典: saniwa/request/cookie-limit-limits 設計判断
+  val requestCookiesWithinLimit = browserIds.forall(actor => Set("request_1", "request_2", "request_3").forall(secret => requestCookieChoices.forall(sentCookies => requests.keys().forall(request => {
+    val answered = startResponse(requests, request, secret, sentCookies, { session: if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), consents: consents }, clock, Option_AuthorizationCode_None, Option_Refusal_None)
+    ((Option_RequestBindingId_Some(requestBindingOf(secret)) == Option_RequestBindingId_Some(requests.get(request).binding)) implies ((requests.keys().filter(valid => (((sentCookies.keys().contains(valid) and (sentCookies.get(valid) == Option_RequestBindingId_Some(requests.get(valid).binding))) and (clock < requests.get(valid).expiresAt)) and (match requests.get(valid).state {
+      | RequestState_Pending(_) => true
+      | RequestState_Issued(_) => false
+      | RequestState_Failed(_) => false
+    }))).exclude(answered.removedCookies).exclude(Set(request)).size() + (if ((((match answered.requestCookie {
+      | Option_RequestCookie_Some(_) => 1
+      | Option_RequestCookie_None => 0
+    }) == 1) or requests.keys().filter(valid => (((sentCookies.keys().contains(valid) and (sentCookies.get(valid) == Option_RequestBindingId_Some(requests.get(valid).binding))) and (clock < requests.get(valid).expiresAt)) and (match requests.get(valid).state {
+      | RequestState_Pending(_) => true
+      | RequestState_Issued(_) => false
+      | RequestState_Failed(_) => false
+    }))).contains(request))) 1 else 0)) <= requestCookieLimit))
+  }))))
+  
+  // 制約 session/invariant/request-cookies-kept-within-limit: ほかのリクエストの続行に使える Cookie と、今回発行する Cookie の合計が上限以下なら、開始の応答は、続行に使える Cookie の削除を指示しない
+  //   出典: saniwa/request/cookie-limit 設計判断
+  //   出典: saniwa/browser/multiple-tabs 設計判断
+  val requestCookiesKeptWithinLimit = browserIds.forall(actor => Set("request_1", "request_2", "request_3").forall(secret => requestCookieChoices.forall(sentCookies => requests.keys().forall(request => {
+    val answered = startResponse(requests, request, secret, sentCookies, { session: if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), consents: consents }, clock, Option_AuthorizationCode_None, Option_Refusal_None)
+    (((requests.keys().filter(valid => (((sentCookies.keys().contains(valid) and (sentCookies.get(valid) == Option_RequestBindingId_Some(requests.get(valid).binding))) and (clock < requests.get(valid).expiresAt)) and (match requests.get(valid).state {
+      | RequestState_Pending(_) => true
+      | RequestState_Issued(_) => false
+      | RequestState_Failed(_) => false
+    }))).exclude(Set(request)).size() + (match answered.requestCookie {
+      | Option_RequestCookie_Some(_) => 1
+      | Option_RequestCookie_None => 0
+    })) <= requestCookieLimit) implies requests.keys().filter(valid => (((sentCookies.keys().contains(valid) and (sentCookies.get(valid) == Option_RequestBindingId_Some(requests.get(valid).binding))) and (clock < requests.get(valid).expiresAt)) and (match requests.get(valid).state {
+      | RequestState_Pending(_) => true
+      | RequestState_Issued(_) => false
+      | RequestState_Failed(_) => false
+    }))).forall(usable => not(answered.removedCookies.contains(usable))))
+  }))))
+  
+  // 制約 session/invariant/older-request-cookies-removed-first: 開始の応答が削除を指示する、続行に使える Cookie の期限は、残すどの Cookie の期限よりも早い。削除を指示するのは、期限が同じか遅い Cookie と今回発行する Cookie の合計が上限を超えるときだけである
+  //   出典: saniwa/request/cookie-limit 設計判断
+  val olderRequestCookiesRemovedFirst = browserIds.forall(actor => Set("request_1", "request_2", "request_3").forall(secret => requestCookieChoices.forall(sentCookies => requests.keys().forall(request => {
+    val answered = startResponse(requests, request, secret, sentCookies, { session: if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), consents: consents }, clock, Option_AuthorizationCode_None, Option_Refusal_None)
+    requests.keys().filter(valid => (((sentCookies.keys().contains(valid) and (sentCookies.get(valid) == Option_RequestBindingId_Some(requests.get(valid).binding))) and (clock < requests.get(valid).expiresAt)) and (match requests.get(valid).state {
+      | RequestState_Pending(_) => true
+      | RequestState_Issued(_) => false
+      | RequestState_Failed(_) => false
+    }))).exclude(Set(request)).forall(older => (answered.removedCookies.contains(older) implies (requests.keys().filter(valid => (((sentCookies.keys().contains(valid) and (sentCookies.get(valid) == Option_RequestBindingId_Some(requests.get(valid).binding))) and (clock < requests.get(valid).expiresAt)) and (match requests.get(valid).state {
+      | RequestState_Pending(_) => true
+      | RequestState_Issued(_) => false
+      | RequestState_Failed(_) => false
+    }))).exclude(Set(request)).forall(newer => (answered.removedCookies.contains(newer) or (requests.get(older).expiresAt < requests.get(newer).expiresAt))) and ((requests.keys().filter(valid => (((sentCookies.keys().contains(valid) and (sentCookies.get(valid) == Option_RequestBindingId_Some(requests.get(valid).binding))) and (clock < requests.get(valid).expiresAt)) and (match requests.get(valid).state {
+      | RequestState_Pending(_) => true
+      | RequestState_Issued(_) => false
+      | RequestState_Failed(_) => false
+    }))).exclude(Set(request)).filter(later => (requests.get(later).expiresAt >= requests.get(older).expiresAt)).size() + (match answered.requestCookie {
+      | Option_RequestCookie_Some(_) => 1
+      | Option_RequestCookie_None => 0
+    })) > requestCookieLimit))))
+  }))))
+  
+  // 制約 session/invariant/unusable-request-cookies-removed: 開始の応答は、ブラウザが送った Cookie のうち、記録が無いもの、期限を過ぎたもの、値が一致しないもの、操作待ちでないものの削除を、必ず指示する。今回の開始のリクエストの Cookie と、ブラウザが送っていない Cookie の削除は、指示しない
+  //   出典: saniwa/request/unusable-cookies 設計判断
+  val unusableRequestCookiesRemoved = browserIds.forall(actor => Set("request_1", "request_2", "request_3").forall(secret => requestCookieChoices.forall(sentCookies => requests.keys().forall(request => {
+    val answered = startResponse(requests, request, secret, sentCookies, { session: if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), consents: consents }, clock, Option_AuthorizationCode_None, Option_Refusal_None)
+    (sentCookies.keys().forall(presentedCookie => (((presentedCookie != request) and not(requests.keys().filter(valid => (((sentCookies.keys().contains(valid) and (sentCookies.get(valid) == Option_RequestBindingId_Some(requests.get(valid).binding))) and (clock < requests.get(valid).expiresAt)) and (match requests.get(valid).state {
+      | RequestState_Pending(_) => true
+      | RequestState_Issued(_) => false
+      | RequestState_Failed(_) => false
+    }))).contains(presentedCookie))) implies answered.removedCookies.contains(presentedCookie))) and answered.removedCookies.forall(removedCookie => ((removedCookie != request) and sentCookies.keys().contains(removedCookie))))
+  }))))
+  
+  // 制約 session/invariant/planted-request-cookies-harmless: 続行に使えない値の Cookie をブラウザに植え付けても、開始の応答が削除を指示する、続行に使える Cookie は変わらない。正規の手続きの Cookie を上書きする場合は除く
+  //   出典: saniwa/request/unusable-cookies 設計判断
+  //   出典: saniwa/request/cookie-limit-limits 設計判断
+  val plantedRequestCookiesHarmless = browserIds.forall(actor => Set("request_1", "request_2", "request_3").forall(secret => requestCookieChoices.forall(sentCookies => requests.keys().forall(request => {
+    val answered = startResponse(requests, request, secret, sentCookies, { session: if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), consents: consents }, clock, Option_AuthorizationCode_None, Option_Refusal_None)
+    requests.keys().filter(valid => (((sentCookies.keys().contains(valid) and (sentCookies.get(valid) == Option_RequestBindingId_Some(requests.get(valid).binding))) and (clock < requests.get(valid).expiresAt)) and (match requests.get(valid).state {
+      | RequestState_Pending(_) => true
+      | RequestState_Issued(_) => false
+      | RequestState_Failed(_) => false
+    }))).forall(usable => (answered.removedCookies.contains(usable) == startResponse(requests, request, secret, requests.keys().filter(valid => (((sentCookies.keys().contains(valid) and (sentCookies.get(valid) == Option_RequestBindingId_Some(requests.get(valid).binding))) and (clock < requests.get(valid).expiresAt)) and (match requests.get(valid).state {
+      | RequestState_Pending(_) => true
+      | RequestState_Issued(_) => false
+      | RequestState_Failed(_) => false
+    }))).mapBy(genuine => sentCookies.get(genuine)), { session: if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), consents: consents }, clock, Option_AuthorizationCode_None, Option_Refusal_None).removedCookies.contains(usable)))
+  }))))
+  
+  val allInvariants = and {
+    requestCookiesWithinLimit,
+    requestCookiesKeptWithinLimit,
+    olderRequestCookiesRemovedFirst,
+    unusableRequestCookiesRemoved,
+    plantedRequestCookiesHarmless,
+  }
+  
+  // 上限より多いリクエストが、期限内の操作待ちになる。最も早い期限は、ほかの期限と異なる
+  val reachRequestCookiesOverLimit = (((requests.keys().size() == 3) and requests.keys().forall(request => ((clock < requests.get(request).expiresAt) and (match requests.get(request).state {
+    | RequestState_Pending(_) => true
+    | RequestState_Issued(_) => false
+    | RequestState_Failed(_) => false
+  })))) and requests.keys().exists(oldest => requests.keys().forall(other => ((other == oldest) or (requests.get(oldest).expiresAt < requests.get(other).expiresAt)))))
+  
+  // 期限を過ぎたリクエストと、発行済みか失敗のリクエストがあるときに、操作待ちのリクエストが始まる
+  val reachUnusableRequestCookies = ((requests.keys().exists(expired => (clock >= requests.get(expired).expiresAt)) and requests.keys().exists(finished => ((clock < requests.get(finished).expiresAt) and not(match requests.get(finished).state {
+    | RequestState_Pending(_) => true
+    | RequestState_Issued(_) => false
+    | RequestState_Failed(_) => false
+  })))) and requests.keys().exists(waiting => ((clock < requests.get(waiting).expiresAt) and (match requests.get(waiting).state {
+    | RequestState_Pending(_) => true
+    | RequestState_Issued(_) => false
+    | RequestState_Failed(_) => false
+  }))))
+}

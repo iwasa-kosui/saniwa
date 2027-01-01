@@ -9,6 +9,7 @@ export type ResponseStep = Case & { readonly label: string; readonly expected: s
 const record = (fields: Readonly<Record<string, Value>>): Value => ({ kind: "record", fields });
 const tag = (name: string, payload?: Value): Value => (payload === undefined ? { kind: "variant", tag: name } : { kind: "variant", tag: name, payload });
 const set = (...items: readonly Value[]): Value => ({ kind: "set", items: [...items] });
+const map = (...entries: readonly (readonly [Value, Value])[]): Value => ({ kind: "map", entries: entries.map(([k, v]) => [k, v]) });
 const none = tag("None");
 const some = (v: Value): Value => tag("Some", v);
 
@@ -27,11 +28,12 @@ const errorPage = (reason: string): Value => tag("ShowError", record({ status: 4
 const login = tag("Login", tag("AnyAccount"));
 const loginAgain = tag("Login", tag("Required", "a1"));
 const consent = tag("Consent", record({ account: some("a1"), scopes: set("openid") }));
-const started = (page: Value, requestCookie: Value = none): Value => record({ page, requestCookie });
+const started = (page: Value, requestCookie: Value = none, ...removed: readonly string[]): Value => record({ page, requestCookie, removedCookies: set(...removed) });
 const requestCookie = (secret: string, maxAge: number): Value => some(record({ secret, maxAge }));
 const signedIn = (page: Value, loginCookie: Value = none): Value => record({ page, loginCookie });
-const redirect = (code: string): Value =>
-  tag("Redirect", record({ status: 303, destination: uri, result: tag("CodeIssued", code), clientState: some("s1"), issuer: "https://op.example" }));
+const redirectWith = (result: Value): Value =>
+  tag("Redirect", record({ status: 303, destination: uri, result, clientState: some("s1"), issuer: "https://op.example" }));
+const redirect = (code: string): Value => redirectWith(tag("CodeIssued", code));
 export const unknownClientStart = "未登録の client_id の開始は、UnknownClient の画面を返し、リクエストの Cookie の値を返さない";
 
 type Expectation =
@@ -80,7 +82,7 @@ export const responseScenarioOf = (m: Module): readonly ResponseStep[] => {
     steps.push({ label, fn: "logoutAction", args, expected: key(tag("Applied", state)) });
   };
   const start = {
-    rid: "r1", browser: "b1", client: "c1", uri, raw: "", maxAge: none, hint: none, challenge: some(challenge), nonce: some("n-0S6_WzA2Mj"),
+    rid: "r1", browser: "b1", requestCookies: map(), client: "c1", uri, raw: "", maxAge: none, hint: none, challenge: some(challenge), nonce: some("n-0S6_WzA2Mj"),
     clientState: some("s1"), challengeMethod: "S256", responseType: "code", scope: "openid", requestObject: tag("Absent"), malformed: false, authorizationCode,
     requestSecret,
   };
@@ -168,6 +170,27 @@ export const responseScenarioOf = (m: Module): readonly ResponseStep[] => {
   }
   returns("未登録の client_id も、宛先として読み取る", "readDestination", [some("cx"), some(uri)], tag("Ok", record({ client: "cx", redirectUri: uri })));
   step(unknownClientStart, "startRequestAction", { ...start, rid: "r7", client: "cx" }, { tag: "Applied", response: started(errorPage("UnknownClient")) });
+  const guest = { ...start, browser: "b9" };
+  const sent = (...rids: readonly string[]) => rids.map((rid) => [rid, presented] as const);
+  const opened = (maxAge: number, ...removed: readonly string[]) => started(interact(login), requestCookie(requestSecret, maxAge), ...removed);
+  clockAt(20);
+  step("上限より少ない Cookie を送る開始は、記録の無い Cookie、期限を過ぎた Cookie、値を読み取れない Cookie だけを削除させる", "startRequestAction",
+    { ...guest, rid: "s1", requestCookies: map(["r8", presented], ["r99", presented], ["r1", none]) }, { tag: "Applied", response: opened(4, "r1", "r8", "r99") });
+  clockAt(21);
+  step("上限ちょうどになる開始は、Cookie を削除させない", "startRequestAction", { ...guest, rid: "s2", requestCookies: map(...sent("s1")) }, { tag: "Applied", response: opened(4) });
+  const third = { ...guest, rid: "s3", requestCookies: map(...sent("s1", "s2")) };
+  clockAt(22);
+  step("上限を超える開始は、期限の最も早い Cookie だけを削除させる", "startRequestAction", third, { tag: "Applied", response: opened(4, "s1") });
+  step("同じ開始の呼び直しは、発行した Cookie を削除の対象から除く", "startRequestAction", { ...third, requestCookies: map(...sent("s1", "s2", "s3")) }, { tag: "NotApplicable", response: opened(4, "s1") });
+  const failing = { ...guest, raw: "none", requestCookies: map(...sent("s2", "s3")) };
+  const loginRequired = redirectWith(tag("ErrorReturned", "login_required"));
+  step("Cookie を発行しない開始は、上限ちょうどの Cookie を残す", "startRequestAction", { ...failing, rid: "s4" }, { tag: "Applied", response: started(loginRequired) });
+  step("Cookie を発行しない開始も、上限を超える Cookie と失敗したリクエストの Cookie を削除させる", "startRequestAction",
+    { ...failing, rid: "s5", requestCookies: map(...sent("s1", "s2", "s3", "s4")) }, { tag: "Applied", response: started(loginRequired, none, "s1", "s4") });
+  step("一致しない値の Cookie は本数に数えず、正規の手続きの Cookie を残す", "startRequestAction",
+    { ...guest, rid: "s6", requestCookies: map(["s2", some(digestOf(silentSecret))], ...sent("s3")) }, { tag: "Applied", response: opened(4, "s2") });
+  step("期限が同じ Cookie は、残せる本数を超えると、どちらも削除させる", "startRequestAction",
+    { ...guest, rid: "s7", requestCookies: map(...sent("s3", "s6")) }, { tag: "Applied", response: opened(4, "s3", "s6") });
   const basicSecret = "secret-of-client-1-abcdefghijklmnopqrstuvwx";
   const postSecret = "secret-of-client-2-abcdefghijklmnopqrstuvwx";
   const basicHeader = tag("BasicHeader", record({ client: "c1", secret: basicSecret }));

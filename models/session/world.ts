@@ -143,6 +143,20 @@ export const presentedChoices = choice(
   setOf(optionOf(RequestBindingId)),
   setLit(optionOf(RequestBindingId), none(RequestBindingId), some(RequestBindingId.lit("h1")), some(RequestBindingId.lit("h2"))),
 );
+const requestCookieMap = mapOf(RequestId, optionOf(RequestBindingId));
+export type SentCookies = readonly (readonly [request: string, binding: string | undefined])[];
+export const requestCookiesOf = (cookies: SentCookies) =>
+  mapLit(
+    RequestId,
+    optionOf(RequestBindingId),
+    cookies.map(([request, binding]) =>
+      [RequestId.lit(request), binding === undefined ? none(RequestBindingId) : some(RequestBindingId.lit(binding))] as const),
+  );
+export const everySentCookies: readonly SentCookies[] = ["q1", "q2", "q3"].reduce<readonly SentCookies[]>(
+  (all, request) => all.flatMap((cookies) => [cookies, ...[undefined, "h1", "h2"].map((binding) => [...cookies, [request, binding] as const])]),
+  [[]],
+);
+export const requestCookieChoices = choice("requestCookieChoices", setOf(requestCookieMap), setLit(requestCookieMap, ...everySentCookies.map(requestCookiesOf)));
 export const maxTime = choice("maxTime", intT, int(3));
 export const maxAgeChoices = choice(
   "maxAgeChoices",
@@ -332,6 +346,7 @@ type StartParamsX = ReturnType<typeof StartParams.make>;
 type StartedX = ReturnType<typeof startRequest.call>;
 type PresentedX = Parameters<typeof completeRequest.call>[1];
 type RefusalX = Parameters<typeof AuthorizationResponseInput.make>[0]["refusal"];
+type RequestCookiesX = Parameters<typeof startResponse.call>[3];
 type SecretX = ReturnType<typeof RequestSecret.lit>;
 type BrowserSecretX = ReturnType<typeof BrowserSecret.lit>;
 type AccountIdX = ReturnType<typeof AccountId.lit>;
@@ -447,13 +462,20 @@ const respondToBrowser = (
     inner,
   );
 
-const respondToStart = (rid: RequestIdX, browser: BrowserX, secret: SecretX, code: AuthorizationCodeX, inner: PlainBody): DeclaredBody =>
+const respondToStart = (
+  rid: RequestIdX,
+  browser: BrowserX,
+  requestCookies: RequestCookiesX,
+  secret: SecretX,
+  code: AuthorizationCodeX,
+  inner: PlainBody,
+): DeclaredBody =>
   respond(
     StartResponse,
     ["refusal", Refusal],
     "applied",
     (refusal: RefusalX, applied) =>
-      startResponse.call(requestAt(rid), secret, contextOf(browser), clock, issuedBy(code, applied), refusal),
+      startResponse.call(requests, rid, secret, requestCookies, contextOf(browser), clock, issuedBy(code, applied), refusal),
     inner,
   );
 
@@ -515,9 +537,10 @@ export const pickAuthorizationQuery = <B extends ActionBody>(
 
 export const startRequestAction = action(
   "startRequestAction",
-  "利用者のブラウザが認可リクエストを開始する。不正な client_id、redirect_uri、prompt を含む",
+  "利用者のブラウザが認可リクエストを開始する。不正な client_id、redirect_uri、prompt を含む。requestCookies には、ブラウザが送ったリクエストの Cookie の識別子と値のダイジェストを渡す。値を読み取れない Cookie には None を渡す。組み込むアプリケーションは、応答の removedCookies の識別子に対応する Cookie を、ブラウザから削除する",
   generated("rid", requestIds.exclude(requests.keys()), (rid) =>
   pick("browser", browserIds, (browser) =>
+  pick("requestCookies", requestCookieChoices, (requestCookies) =>
   pickAuthorizationQuery((query) =>
   generated("authorizationCode", codeValues, (authorizationCode) =>
   generated("requestSecret", requestSecrets, (requestSecret) =>
@@ -526,9 +549,9 @@ export const startRequestAction = action(
   bind("ctx", contextOf(browser), (ctx) =>
   bind("submitted", StartParams.make({ browser, ...query }), (submitted) =>
   bind("started", startRequest.call(submitted, ctx, clock, codeId, requestBinding, settings), (started) =>
-    respondToStart(rid, browser, requestSecret, authorizationCode,
+    respondToStart(rid, browser, requestCookies, requestSecret, authorizationCode,
       steps(...recordStarted(rid, submitted, started, codeId))),
-  )))))))))),
+  ))))))))))),
 );
 
 export const selectAccountAction = action(
@@ -741,7 +764,7 @@ export const actions = [
 ] as const;
 
 export const consts = [
-  accountIds, browserIds, clientCandidates, requestIds, codeValues, tokenValues, requestSecrets, browserSecrets, presentedChoices, maxTime, maxAgeChoices, hintChoices,
+  accountIds, browserIds, clientCandidates, requestIds, codeValues, tokenValues, requestSecrets, browserSecrets, presentedChoices, requestCookieChoices, maxTime, maxAgeChoices, hintChoices,
   uriChoices, promptChoices, verifierChoices, credentialChoices, pkceChoices, scenarioChoices, nonceChoices, clientStateChoices,
   responseTypeChoices, scopeChoices, challengeMethodChoices, requestObjectChoices, malformedChoices, attackerVerifiers, attackerCredentials,
 ] as const;

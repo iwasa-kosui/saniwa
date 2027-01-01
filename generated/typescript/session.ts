@@ -897,10 +897,15 @@ export const RequestCookie = {
 export type StartResponse = $.Brand<{
   readonly page: AuthorizationResponse;
   readonly requestCookie: $.Option<RequestCookie>;
+  readonly removedCookies: $.ValueSet<RequestId>;
 }, "StartResponse">;
 export const StartResponse = {
   of: (fields: $.Fields<StartResponse>): StartResponse =>
-    ({ page: fields.page, requestCookie: fields.requestCookie } as StartResponse),
+    ({
+      page: fields.page,
+      requestCookie: fields.requestCookie,
+      removedCookies: fields.removedCookies
+    } as StartResponse),
 };
 
 export type SignInResponse = $.Brand<{
@@ -1049,6 +1054,7 @@ export const SessionState = {
 export type StartRequestActionInput = $.Brand<{
   readonly rid: RequestId;
   readonly browser: BrowserId;
+  readonly requestCookies: $.ValueMap<RequestId, $.Option<RequestBindingId>>;
   readonly client: ClientId;
   readonly uri: RedirectUri;
   readonly raw: PromptParam;
@@ -1070,6 +1076,7 @@ export const StartRequestActionInput = {
     ({
       rid: fields.rid,
       browser: fields.browser,
+      requestCookies: fields.requestCookies,
       client: fields.client,
       uri: fields.uri,
       raw: fields.raw,
@@ -1629,6 +1636,8 @@ export type Config = {
   readonly accessTokenLifetime: Duration;
   /** session/request/lifetime: 認可リクエストの有効期間を、86400秒以下の4秒とする */
   readonly requestLifetime: Duration;
+  /** session/request/cookie-limit: 1つのブラウザに残すリクエストの Cookie の本数の上限を、2本とする */
+  readonly requestCookieLimit: $.Int;
   /** session/config/issuer-value: 発行者の識別子を、配備ごとに1つ決める */
   readonly issuer: ServerUri;
   /** session/id-token/lifetime: ID Token の有効期間を1時間とする */
@@ -1644,6 +1653,7 @@ export const modelConfig: Config = {
   codeLifetime: 2 as Duration,
   accessTokenLifetime: 1 as Duration,
   requestLifetime: 4 as Duration,
+  requestCookieLimit: $.int(2),
   issuer: "https://op.example" as ServerUri,
   idTokenLifetime: 3600 as Duration,
   registeredClients: $.ValueMap.of<ClientId, ClientRegistration>(
@@ -1697,6 +1707,7 @@ export const create = (externs: Externs, config: Config) => {
     codeLifetime,
     accessTokenLifetime,
     requestLifetime,
+    requestCookieLimit,
     issuer,
     idTokenLifetime,
     registeredClients,
@@ -4043,15 +4054,132 @@ export const create = (externs: Externs, config: Config) => {
     }
   };
 
-  /** 認可リクエストの開始の応答を決める。secret には、この開始のために作ったリクエストの Cookie の値を渡し、開始を呼び直すときは同じ値を渡す。requestCookie が Some のときだけ、組み込むアプリケーションは、secret を Cookie の値とし、maxAge を Cookie の Max-Age とする */
-  const startResponse = (
+  /** 設定で渡すリクエストの Cookie の本数の上限が、許す範囲にあるか判定する */
+  const requestCookieLimitAllowed = (limit: $.Int): boolean => {
+    // session/config/request-cookie-limit: リクエストの Cookie の本数の上限は、2以上49以下とする
+    return (limit >= $.int(2)) && (limit <= $.int(49));
+  };
+
+  /** 識別子に対応するリクエストの記録を返す。記録が無ければ None を返す */
+  const recordedRequest = (requests: $.ValueMap<RequestId, AuthRequest>, rid: RequestId): $.Option<AuthRequest> => {
+    // session/response/recorded-request: 識別子に対応する記録が無ければ、存在しないリクエストとして扱う
+    if (requests.keys().has(rid)) {
+      return $.some<AuthRequest>(requests.get(rid));
+    }
+    return $.none<AuthRequest>();
+  };
+
+  /** ブラウザが送ったリクエストの Cookie を、本数に数えるか判定する。リクエストの続行に使える Cookie だけを数える */
+  const requestCookieCounted = (
     request: $.Option<AuthRequest>,
+    presented: $.Option<RequestBindingId>,
+    now: $.Int
+  ): boolean => {
+    switch (request.kind) {
+      case "Some": {
+        const req = request.value;
+        return ((/* session/response/count-fresh-request-cookie */ requestFresh(req, now)) &&
+          (/* session/response/count-matching-request-cookie */ originMatches(presented, req))) &&
+          (/* session/response/count-pending-request-cookie */ ((): boolean => {
+            const $1 = req.state;
+            switch ($1.kind) {
+              case "Pending": {
+                return true;
+              }
+              case "Issued": {
+                return false;
+              }
+              case "Failed": {
+                return false;
+              }
+            }
+          })());
+      }
+      case "None": {
+        // session/response/count-recorded-request-cookie: 記録の無いリクエストの Cookie は、本数に数えず、削除の対象にする
+        return false;
+      }
+    }
+  };
+
+  /** ブラウザが送ったリクエストの Cookie のうち、本数に数えるものの識別子を集める */
+  const countedRequestCookies = (
+    requests: $.ValueMap<RequestId, AuthRequest>,
+    requestCookies: $.ValueMap<RequestId, $.Option<RequestBindingId>>,
+    now: $.Int
+  ): $.ValueSet<RequestId> => {
+    return requestCookies.keys().fold<$.ValueSet<RequestId>>(
+      $.ValueSet.of<RequestId>(),
+      (found, candidate) => requestCookieCounted(
+        recordedRequest(requests, candidate),
+        requestCookies.get(candidate),
+        now
+      )
+        ? found.union($.ValueSet.of<RequestId>(candidate))
+        : found
+    );
+  };
+
+  /** ブラウザが送ったリクエストの Cookie のうち、残せる本数を決める。issued には、この開始で発行する Cookie を渡す */
+  const requestCookieCapacity = (issued: $.Option<RequestCookie>): $.Int => {
+    // session/response/count-issued-request-cookie: この開始で Cookie を発行するときは、発行する1本を含めて上限に収める
+    switch (issued.kind) {
+      case "Some": {
+        return $.sub(requestCookieLimit, $.int(1));
+      }
+      case "None": {
+        return requestCookieLimit;
+      }
+    }
+  };
+
+  /** 本数に数えるリクエストの Cookie のうち、ブラウザに残すものの識別子を集める。capacity には、残せる本数を渡す */
+  const retainedRequestCookies = (
+    requests: $.ValueMap<RequestId, AuthRequest>,
+    counted: $.ValueSet<RequestId>,
+    capacity: $.Int
+  ): $.ValueSet<RequestId> => {
+    return counted.fold<$.ValueSet<RequestId>>(
+      $.ValueSet.of<RequestId>(),
+      (found, candidate) => (/* session/response/retain-newer-request-cookie */ (counted.filter(
+        (other) => requests.get(other).expiresAt >= requests.get(candidate).expiresAt
+      ).size <=
+        capacity))
+        ? found.union($.ValueSet.of<RequestId>(candidate))
+        : found
+    );
+  };
+
+  /** 認可リクエストの開始の応答で、ブラウザから削除するリクエストの Cookie の識別子を決める。rid には、この開始のリクエストの識別子を渡す。このリクエストの Cookie と、残す Cookie を除いて、ブラウザが送ったすべてのリクエストの Cookie を削除の対象にする */
+  const removedRequestCookies = (
+    requests: $.ValueMap<RequestId, AuthRequest>,
+    requestCookies: $.ValueMap<RequestId, $.Option<RequestBindingId>>,
+    rid: RequestId,
+    now: $.Int,
+    issued: $.Option<RequestCookie>
+  ): $.ValueSet<RequestId> => {
+    return requestCookies.keys().exclude($.ValueSet.of<RequestId>(rid)).exclude(
+      retainedRequestCookies(
+        requests,
+        countedRequestCookies(requests, requestCookies, now).exclude($.ValueSet.of<RequestId>(rid)),
+        requestCookieCapacity(issued)
+      )
+    );
+  };
+
+  /** 認可リクエストの開始の応答を決める。requests には、この開始のリクエストと、requestCookies の識別子に対応するリクエストの記録を渡す。secret には、この開始のために作ったリクエストの Cookie の値を渡し、開始を呼び直すときは同じ値を渡す。requestCookies には、ブラウザが送ったリクエストの Cookie を、Cookie の名前から作った識別子と、値から作ったダイジェストの組で渡す。値を読み取れない Cookie には None を渡す。requestCookie が Some のときだけ、組み込むアプリケーションは、secret を Cookie の値とし、maxAge を Cookie の Max-Age とする。組み込むアプリケーションは、removedCookies の識別子に対応する Cookie を、ブラウザから削除する。名前から識別子を作れないリクエストの Cookie は、渡さずに削除する */
+  const startResponse = (
+    requests: $.ValueMap<RequestId, AuthRequest>,
+    rid: RequestId,
     secret: RequestSecret,
+    requestCookies: $.ValueMap<RequestId, $.Option<RequestBindingId>>,
     context: Context,
     now: $.Int,
     issued: $.Option<AuthorizationCode>,
     refusal: $.Option<Refusal>
   ): StartResponse => {
+    const request = recordedRequest(requests, rid);
+    const requestCookie = requestCookieOf(availableRequest(request, now), secret, now);
     return StartResponse.of({
       page: authorizationResponse(
         AuthorizationResponseInput.of({
@@ -4063,7 +4191,8 @@ export const create = (externs: Externs, config: Config) => {
           refusal: refusal
         })
       ),
-      requestCookie: requestCookieOf(availableRequest(request, now), secret, now)
+      requestCookie: requestCookie,
+      removedCookies: removedRequestCookies(requests, requestCookies, rid, now, requestCookie)
     });
   };
 
@@ -4136,10 +4265,10 @@ export const create = (externs: Externs, config: Config) => {
     applied: boolean
   ): StartResponse => {
     return startResponse(
-      state.requests.keys().has(params.rid)
-        ? $.some<AuthRequest>(state.requests.get(params.rid))
-        : $.none<AuthRequest>(),
+      state.requests,
+      params.rid,
       params.requestSecret,
+      params.requestCookies,
       Context.of({
         accounts: state.accounts,
         session: state.sessions.keys().has(params.browser)
@@ -4153,7 +4282,7 @@ export const create = (externs: Externs, config: Config) => {
     );
   };
 
-  /** 利用者のブラウザが認可リクエストを開始する。不正な client_id、redirect_uri、prompt を含む */
+  /** 利用者のブラウザが認可リクエストを開始する。不正な client_id、redirect_uri、prompt を含む。requestCookies には、ブラウザが送ったリクエストの Cookie の識別子と値のダイジェストを渡す。値を読み取れない Cookie には None を渡す。組み込むアプリケーションは、応答の removedCookies の識別子に対応する Cookie を、ブラウザから削除する */
   const startRequestAction = (state: SessionState, params: StartRequestActionInput): StartRequestActionOutcome => {
     if (state.requests.keys().has(params.rid)) {
       return StartRequestActionOutcome.NotApplicable(
@@ -4722,6 +4851,7 @@ export const create = (externs: Externs, config: Config) => {
   $.requireConfig("codeLifetime", codeLifetimeAllowed(codeLifetime));
   $.requireConfig("accessTokenLifetime", accessTokenLifetimeAllowed(accessTokenLifetime));
   $.requireConfig("requestLifetime", requestLifetimeAllowed(requestLifetime));
+  $.requireConfig("requestCookieLimit", requestCookieLimitAllowed(requestCookieLimit));
   $.requireConfig("registeredClients", registeredClientsAllowed(registeredClients));
   $.requireConfig("issuer", issuerAllowed(issuer));
   $.requireConfig("idTokenLifetime", idTokenLifetimeAllowed(idTokenLifetime));
@@ -4838,6 +4968,13 @@ export const create = (externs: Externs, config: Config) => {
     availableRequest,
     authorizationResponse,
     requestCookieOf,
+    requestCookieLimitAllowed,
+    recordedRequest,
+    requestCookieCounted,
+    countedRequestCookies,
+    requestCookieCapacity,
+    retainedRequestCookies,
+    removedRequestCookies,
     startResponse,
     loginCookieOf,
     signInResponse,

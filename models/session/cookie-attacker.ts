@@ -9,9 +9,11 @@ import {
   initial,
   int,
   invariant,
+  mapLit,
   matchOption,
   matchSum,
   none,
+  optionOf,
   partial,
   pick,
   reach,
@@ -24,7 +26,7 @@ import {
 import * as rq from "./requirements.ts";
 import { AuthorizationQuery, browser, startAuthorization, StartSubmission } from "./browser.ts";
 import { cookiePlanting, renewedLoginCookie } from "./decisions.ts";
-import { AccountId, BrowserId } from "./types.ts";
+import { AccountId, BrowserId, RequestBindingId, RequestId } from "./types.ts";
 import {
   attackerVerifiers,
   browserIds,
@@ -62,11 +64,13 @@ export const cookieAttackerInitialization = steps(
   initial(cookieAttacker.own.completedCookies, setLit(BrowserId)),
 );
 
+const noRequestCookies = mapLit(RequestId, optionOf(RequestBindingId), []);
+
 export const obtainCookie = actorAction(cookieAttacker, "obtainCookie", "攻撃者が Cookie を付けずに認可を開始し、応答の Cookie を知る", (own) =>
   pickAuthorizationQuery((query) =>
     send(
       startAuthorization,
-      StartSubmission.make({ cookie: none(BrowserId), query: AuthorizationQuery.make(query) }),
+      StartSubmission.make({ cookie: none(BrowserId), requestCookies: noRequestCookies, query: AuthorizationQuery.make(query) }),
       "response",
       (response) => [
         assignOwn(
@@ -84,7 +88,7 @@ export const authorizeWithKnownCookie = actorAction(cookieAttacker, "authorizeWi
   pickAuthorizationQuery((query) =>
     send(
       startAuthorization,
-      StartSubmission.make({ cookie: some(cookie), query: AuthorizationQuery.make(query) }),
+      StartSubmission.make({ cookie: some(cookie), requestCookies: noRequestCookies, query: AuthorizationQuery.make(query) }),
       "response",
       (response) => [
         assignOwn(

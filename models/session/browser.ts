@@ -123,6 +123,7 @@ export const Display = defineSum("Display", {
 export const BrowserResponse = defineRecord("BrowserResponse", {
   setCookie: optionOf(BrowserId),
   requestCookie: optionOf(RequestBindingId),
+  removedCookies: setOf(RequestId),
   request: RequestId,
   display: Display,
 });
@@ -135,7 +136,11 @@ export const TabState = defineSum("TabState", {
   Stuck: PageReason,
 });
 
-export const StartSubmission = defineRecord("StartSubmission", { cookie: optionOf(BrowserId), query: AuthorizationQuery });
+export const StartSubmission = defineRecord("StartSubmission", {
+  cookie: optionOf(BrowserId),
+  requestCookies: mapOf(RequestId, optionOf(RequestBindingId)),
+  query: AuthorizationQuery,
+});
 export const LoginSubmission = defineRecord("LoginSubmission", {
   cookie: BrowserId,
   requestCookie: optionOf(RequestBindingId),
@@ -276,8 +281,10 @@ export const startAuthorization = operation(
     bind(
       "answered",
       startResponse.call(
-        some(started.get("request")),
+        requests.put(rid, started.get("request")),
+        rid,
         requestSecret,
+        request.get("requestCookies"),
         ctx,
         clock,
         matchOption(started.get("code"), { Some: () => some(authorizationCode), None: () => none(AuthorizationCode) }),
@@ -291,6 +298,7 @@ export const startAuthorization = operation(
             Some: arm("issuedRequestCookie", (issuedRequestCookie) => some(requestBindingOf.call(issuedRequestCookie.get("secret")))),
             None: () => none(RequestBindingId),
           }),
+          removedCookies: answered.get("removedCookies"),
           request: rid,
           display: displayOf(answered.get("page")),
         }),
@@ -315,6 +323,7 @@ const screenSubmission = (
       BrowserResponse.make({
         setCookie: none(BrowserId),
         requestCookie: none(RequestBindingId),
+        removedCookies: setLit(RequestId),
         request: rid,
         display: matchResult(outcome, {
           Ok: arm("advance", (advance) => displayTo(advance.get("request"), presented, advance.get("context"), none(AuthorizationCode), none(Refusal))),
@@ -345,6 +354,7 @@ const completionSubmission = (
       BrowserResponse.make({
         setCookie: none(BrowserId),
         requestCookie: none(RequestBindingId),
+        removedCookies: setLit(RequestId),
         request: rid,
         display: matchResult(completion, {
           Ok: arm("completed", (completed) =>
@@ -399,6 +409,7 @@ const signInSubmission = (
           None: () => none(BrowserId),
         }),
         requestCookie: none(RequestBindingId),
+        removedCookies: setLit(RequestId),
         request: rid,
         display: displayOf(signedIn.get("page")),
       }),
@@ -495,6 +506,11 @@ const cookiesIn = (jar: typeof browser.own.jar) =>
 const requestCookieIn = (jar: typeof browser.own.requestJar, rid: RequestIdX) =>
   ifElse(jar.has(rid), some(jar.at(rid)), none(RequestBindingId));
 
+const requestCookiesSent = (jar: typeof browser.own.requestJar) => jar.keys().mapBy("sent", (sent) => some(jar.at(sent)));
+
+const requestCookiesAfter = (jar: typeof browser.own.requestJar, response: ResponseX) =>
+  jar.keys().exclude(response.get("removedCookies")).mapBy("remaining", (remaining) => jar.at(remaining));
+
 const awaiting = (tab: TabX) => (response: ResponseX) => [
   assignOwn(browser.own.tabs, browser.own.tabs.put(tab, TabState.of("Awaiting", response))),
 ];
@@ -504,7 +520,7 @@ export const openTab = actorAction(browser, "openTab", "利用者がタブを開
   pickAuthorizationQuery((query) =>
     send(
       startAuthorization,
-      StartSubmission.make({ cookie: own.jar, query: AuthorizationQuery.make(query) }),
+      StartSubmission.make({ cookie: own.jar, requestCookies: requestCookiesSent(own.requestJar), query: AuthorizationQuery.make(query) }),
       "response",
       awaiting(tab),
       guard(own.tabs.at(tab).eq(TabState.of("Unopened"))),
@@ -519,8 +535,8 @@ export const receiveResponse = actorAction(browser, "receiveResponse", "タブ�
           assignOwn(
             own.requestJar,
             matchOption(received.get("requestCookie"), {
-              Some: arm("issuedForRequest", (issuedForRequest) => own.requestJar.put(received.get("request"), issuedForRequest)),
-              None: () => own.requestJar,
+              Some: arm("issuedForRequest", (issuedForRequest) => requestCookiesAfter(own.requestJar, received).put(received.get("request"), issuedForRequest)),
+              None: () => requestCookiesAfter(own.requestJar, received),
             }),
           ),
           assignOwn(

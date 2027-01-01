@@ -326,6 +326,11 @@ describe("設定値の検証", () => {
     for (const bad of [0, 86401]) expect(start({ requestLifetime: session.Duration.from(bad) }), String(bad)).toThrow("設定 requestLifetime が条件に反しています");
   });
 
+  it("リクエストの Cookie の本数の上限は、2以上49以下だけを受け付ける", () => {
+    for (const ok of [2, 49]) expect(start({ requestCookieLimit: runtime.int(ok) }), String(ok)).not.toThrow();
+    for (const bad of [-1, 0, 1, 50]) expect(start({ requestCookieLimit: runtime.int(bad) }), String(bad)).toThrow("設定 requestCookieLimit が条件に反しています");
+  });
+
   it("発行者とエンドポイントは、クエリなどを含まない https の URL だけを受け付ける", () => {
     const uri = session.ServerUri.from;
     const at = (changed: Partial<runtime.Fields<session.Endpoints>>) => ({ endpoints: session.Endpoints.of({ ...session.modelConfig.endpoints, ...changed }) });

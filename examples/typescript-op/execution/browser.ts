@@ -1,10 +1,10 @@
 import { equals, none, some } from "../../../generated/typescript/runtime.ts";
-import type { Fields, Option } from "../../../generated/typescript/runtime.ts";
+import type { Fields, Option, ValueMap, ValueSet } from "../../../generated/typescript/runtime.ts";
 import {
   CancelActionInput, CompleteActionInput, ConsentActionInput, LoginActionInput, RegisterActionInput, SelectAccountActionInput, StartRequestActionInput,
 } from "../../../generated/typescript/session.ts";
 import type {
-  AccountId, AuthorizationCode, AuthorizationResponse, BrowserId, BrowserSecret, ClientId, RequestCookie, RequestId, SessionState, SignInResponse,
+  AccountId, AuthorizationCode, AuthorizationResponse, BrowserId, BrowserSecret, ClientId, RequestBindingId, RequestCookie, RequestId, SessionState, SignInResponse,
 } from "../../../generated/typescript/session.ts";
 import type { Rules } from "../config.ts";
 import { Account, AccountDirectory } from "../host/accounts.ts";
@@ -15,12 +15,18 @@ import type { Step, Store } from "../store/memory.ts";
 import { ProviderState } from "./state.ts";
 import type { BrowserAction } from "./state.ts";
 
-export type AuthorizationQuery = Omit<Fields<StartRequestActionInput>, "rid" | "browser" | "authorizationCode" | "requestSecret">;
+export type AuthorizationQuery = Omit<Fields<StartRequestActionInput>, "rid" | "browser" | "requestCookies" | "authorizationCode" | "requestSecret">;
+export type SentRequestCookies = ValueMap<RequestId, Option<RequestBindingId>>;
 export type Continuation = { readonly client: ClientId; readonly account: Option<AccountId> };
 export type BrowserPage =
   | Exclude<AuthorizationResponse, { readonly kind: "Complete" }>
   | { readonly kind: "ConfirmContinuation"; readonly value: Continuation };
-export type Started = { readonly rid: RequestId; readonly page: BrowserPage; readonly requestCookie: Option<RequestCookie> };
+export type Started = {
+  readonly rid: RequestId;
+  readonly page: BrowserPage;
+  readonly requestCookie: Option<RequestCookie>;
+  readonly removedCookies: ValueSet<RequestId>;
+};
 export type Operated = { readonly page: BrowserPage; readonly loginCookie: Option<BrowserSecret> };
 
 type Outcome<R> =
@@ -88,17 +94,17 @@ export const createBrowserOperations = (rules: Rules, store: Store<ProviderState
   };
 
   return {
-    start: (browser: BrowserId, query: AuthorizationQuery): Started => {
+    start: (browser: BrowserId, requestCookies: SentRequestCookies, query: AuthorizationQuery): Started => {
       const rid = issue.requestId();
       const requestSecret = issue.requestSecret();
       const authorizationCode = issue.authorizationCode();
       const action = { rid, actor: browser, presented: some(rules.requestBindingOf(requestSecret)) };
       return store.transact((state) => {
-        const input = StartRequestActionInput.of({ ...query, rid, browser, authorizationCode, requestSecret });
+        const input = StartRequestActionInput.of({ ...query, rid, browser, requestCookies, authorizationCode, requestSecret });
         const started = attempted(state, rules.startRequestAction(state.session, input));
-        const { page, requestCookie } = started.value;
+        const { page, requestCookie, removedCookies } = started.value;
         const next = settled({ ...started, value: page }, action, authorizationCode);
-        return { state: next.state, value: { rid, page: next.value, requestCookie } };
+        return { state: next.state, value: { rid, page: next.value, requestCookie, removedCookies } };
       });
     },
     current: (action: BrowserAction): Operated => ({

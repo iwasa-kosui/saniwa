@@ -15,6 +15,7 @@ import { idTokenLifetime, idTokenLifetimeAllowed, issuer, issuerAllowed } from "
 import { invariants, reaches } from "./invariants.ts";
 import { loopbackHosts, redirectUriFindings, registeredClients, registeredClientsAllowed, registrationFindings } from "./redirect-uri.ts";
 import { parameterConsts } from "./parameters.ts";
+import { requestCookieLimit, requestCookieLimitAllowed } from "./request-cookie-limit.ts";
 import { requirements } from "./requirements.ts";
 import { responseFns, responsePublicFns } from "./response.ts";
 import {
@@ -45,7 +46,7 @@ export const sessionModule = defineModule({
   notApplied: notAppliedRequirements,
   types: [...allTypes, ...browserTypes],
   externs,
-  consts: [codeLifetime, accessTokenLifetime, requestLifetime, issuer, idTokenLifetime, registeredClients, loopbackHosts, initialPending, ...parameterConsts, ...claimConsts, ...httpConsts, ...universeConsts, ...browserConsts],
+  consts: [codeLifetime, accessTokenLifetime, requestLifetime, requestCookieLimit, issuer, idTokenLifetime, registeredClients, loopbackHosts, initialPending, ...parameterConsts, ...claimConsts, ...httpConsts, ...universeConsts, ...browserConsts],
   fns: [...ruleFns, ...responseFns],
   publicFns: [registrationFindings, ...httpPublicFns, ...responsePublicFns, browserIdOf, requestBindingOf, tokenIdOf, ...userInfoPublicFns],
   ruleSets: [redirectUriFindings, registrationFindings],
@@ -53,6 +54,7 @@ export const sessionModule = defineModule({
     configRule(codeLifetime, codeLifetimeAllowed),
     configRule(accessTokenLifetime, accessTokenLifetimeAllowed),
     configRule(requestLifetime, requestLifetimeAllowed),
+    configRule(requestCookieLimit, requestCookieLimitAllowed),
     configRule(registeredClients, registeredClientsAllowed),
     configRule(issuer, issuerAllowed),
     configRule(idTokenLifetime, idTokenLifetimeAllowed),
@@ -135,4 +137,6 @@ export const reachesWithoutDepth: readonly string[] = [
   "reachPendingExpired",
   "reachIssuedExpired",
   "reachFailedExpired",
+  "reachRequestCookiesOverLimit",
+  "reachUnusableRequestCookies",
 ];

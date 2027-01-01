@@ -51,7 +51,7 @@ const at = (state: Value, clock: number): Value => {
 };
 const start = (changed: Readonly<Record<string, Value>> = {}): Value =>
   record({
-    rid: "r1", browser: "b1", client: "c1", uri, raw: "", maxAge: none, hint: none, challenge: some("E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"), nonce: none,
+    rid: "r1", browser: "b1", requestCookies: map(), client: "c1", uri, raw: "", maxAge: none, hint: none, challenge: some("E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"), nonce: none,
     clientState: some("s1"), challengeMethod: "S256", responseType: "code", scope: "openid", requestObject: tag("Absent"), malformed: false, authorizationCode,
     requestSecret, ...changed,
   });

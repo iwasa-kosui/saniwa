@@ -138,6 +138,7 @@ public final class SessionProvider {
     Setting.require("codeLifetime", codeLifetimeAllowed(config.codeLifetime()));
     Setting.require("accessTokenLifetime", accessTokenLifetimeAllowed(config.accessTokenLifetime()));
     Setting.require("requestLifetime", requestLifetimeAllowed(config.requestLifetime()));
+    Setting.require("requestCookieLimit", requestCookieLimitAllowed(config.requestCookieLimit()));
     Setting.require("registeredClients", registeredClientsAllowed(config.registeredClients()));
     Setting.require("issuer", issuerAllowed(config.issuer()));
     Setting.require("idTokenLifetime", idTokenLifetimeAllowed(config.idTokenLifetime()));
@@ -2031,21 +2032,126 @@ public final class SessionProvider {
     };
   }
 
-  /** 認可リクエストの開始の応答を決める。secret には、この開始のために作ったリクエストの Cookie の値を渡し、開始を呼び直すときは同じ値を渡す。requestCookie が Some のときだけ、組み込むアプリケーションは、secret を Cookie の値とし、maxAge を Cookie の Max-Age とする */
+  /** 設定で渡すリクエストの Cookie の本数の上限が、許す範囲にあるか判定する */
+  public boolean requestCookieLimitAllowed(long limit) {
+    Valid.all(limit);
+    // session/config/request-cookie-limit: リクエストの Cookie の本数の上限は、2以上49以下とする
+    return limit >= 2L && limit <= 49L;
+  }
+
+  /** 識別子に対応するリクエストの記録を返す。記録が無ければ None を返す */
+  public Option<AuthRequest> recordedRequest(ValueMap<RequestId, AuthRequest> requests, RequestId rid) {
+    Valid.all(requests, rid);
+    // session/response/recorded-request: 識別子に対応する記録が無ければ、存在しないリクエストとして扱う
+    if (requests.containsKey(rid)) {
+      return Option.some(requests.get(rid));
+    }
+    return Option.none();
+  }
+
+  /** ブラウザが送ったリクエストの Cookie を、本数に数えるか判定する。リクエストの続行に使える Cookie だけを数える */
+  public boolean requestCookieCounted(Option<AuthRequest> request, Option<RequestBindingId> presented, long now) {
+    Valid.all(request, presented, now);
+    return switch (request) {
+      case Option.Some(var req) -> /* session/response/count-fresh-request-cookie */ requestFresh(req, now)
+        && /* session/response/count-matching-request-cookie */ originMatches(presented, req)
+        && /* session/response/count-pending-request-cookie */ (switch (req.state()) {
+          case RequestState.Pending(var ignored) -> true;
+          case RequestState.Issued(var ignored) -> false;
+          case RequestState.Failed(var ignored) -> false;
+        });
+      // session/response/count-recorded-request-cookie: 記録の無いリクエストの Cookie は、本数に数えず、削除の対象にする
+      case Option.None() -> false;
+    };
+  }
+
+  /** ブラウザが送ったリクエストの Cookie のうち、本数に数えるものの識別子を集める */
+  public ValueSet<RequestId> countedRequestCookies(
+    ValueMap<RequestId, AuthRequest> requests,
+    ValueMap<RequestId, Option<RequestBindingId>> requestCookies,
+    long now
+  ) {
+    Valid.all(requests, requestCookies, now);
+    return requestCookies.keys().<ValueSet<RequestId>>fold(
+      ValueSet.of(),
+      (found, candidate) -> requestCookieCounted(
+        recordedRequest(requests, candidate),
+        requestCookies.get(candidate),
+        now
+      )
+        ? found.union(ValueSet.of(candidate))
+        : found
+    );
+  }
+
+  /** ブラウザが送ったリクエストの Cookie のうち、残せる本数を決める。issued には、この開始で発行する Cookie を渡す */
+  public long requestCookieCapacity(Option<RequestCookie> issued) {
+    Valid.all(issued);
+    // session/response/count-issued-request-cookie: この開始で Cookie を発行するときは、発行する1本を含めて上限に収める
+    return switch (issued) {
+      case Option.Some(var ignored) -> Ints.sub(config.requestCookieLimit(), 1L);
+      case Option.None() -> config.requestCookieLimit();
+    };
+  }
+
+  /** 本数に数えるリクエストの Cookie のうち、ブラウザに残すものの識別子を集める。capacity には、残せる本数を渡す */
+  public ValueSet<RequestId> retainedRequestCookies(
+    ValueMap<RequestId, AuthRequest> requests,
+    ValueSet<RequestId> counted,
+    long capacity
+  ) {
+    Valid.all(requests, counted, capacity);
+    return counted.<ValueSet<RequestId>>fold(
+      ValueSet.of(),
+      (found, candidate) -> {
+        // session/response/retain-newer-request-cookie: 本数に数える Cookie は、期限が同じか遅い Cookie の数が、自身を含めて残せる本数以下のときだけ残す
+        if (counted.filter(other -> requests.get(other).expiresAt() >= requests.get(candidate).expiresAt()).size()
+          <= capacity) {
+          return found.union(ValueSet.of(candidate));
+        }
+        return found;
+      }
+    );
+  }
+
+  /** 認可リクエストの開始の応答で、ブラウザから削除するリクエストの Cookie の識別子を決める。rid には、この開始のリクエストの識別子を渡す。このリクエストの Cookie と、残す Cookie を除いて、ブラウザが送ったすべてのリクエストの Cookie を削除の対象にする */
+  public ValueSet<RequestId> removedRequestCookies(
+    ValueMap<RequestId, AuthRequest> requests,
+    ValueMap<RequestId, Option<RequestBindingId>> requestCookies,
+    RequestId rid,
+    long now,
+    Option<RequestCookie> issued
+  ) {
+    Valid.all(requests, requestCookies, rid, now, issued);
+    return requestCookies.keys().exclude(ValueSet.of(rid)).exclude(
+      retainedRequestCookies(
+        requests,
+        countedRequestCookies(requests, requestCookies, now).exclude(ValueSet.of(rid)),
+        requestCookieCapacity(issued)
+      )
+    );
+  }
+
+  /** 認可リクエストの開始の応答を決める。requests には、この開始のリクエストと、requestCookies の識別子に対応するリクエストの記録を渡す。secret には、この開始のために作ったリクエストの Cookie の値を渡し、開始を呼び直すときは同じ値を渡す。requestCookies には、ブラウザが送ったリクエストの Cookie を、Cookie の名前から作った識別子と、値から作ったダイジェストの組で渡す。値を読み取れない Cookie には None を渡す。requestCookie が Some のときだけ、組み込むアプリケーションは、secret を Cookie の値とし、maxAge を Cookie の Max-Age とする。組み込むアプリケーションは、removedCookies の識別子に対応する Cookie を、ブラウザから削除する。名前から識別子を作れないリクエストの Cookie は、渡さずに削除する */
   public StartResponse startResponse(
-    Option<AuthRequest> request,
+    ValueMap<RequestId, AuthRequest> requests,
+    RequestId rid,
     RequestSecret secret,
+    ValueMap<RequestId, Option<RequestBindingId>> requestCookies,
     Context context,
     long now,
     Option<AuthorizationCode> issued,
     Option<Refusal> refusal
   ) {
-    Valid.all(request, secret, context, now, issued, refusal);
+    Valid.all(requests, rid, secret, requestCookies, context, now, issued, refusal);
+    Option<AuthRequest> request = recordedRequest(requests, rid);
+    Option<RequestCookie> requestCookie = requestCookieOf(availableRequest(request, now), secret, now);
     return new StartResponse(
       authorizationResponse(
         new AuthorizationResponseInput(request, Option.some(requestBindingOf(secret)), context, now, issued, refusal)
       ),
-      requestCookieOf(availableRequest(request, now), secret, now)
+      requestCookie,
+      removedRequestCookies(requests, requestCookies, rid, now, requestCookie)
     );
   }
 
@@ -2114,8 +2220,10 @@ public final class SessionProvider {
   ) {
     Valid.all(state, params, refusal);
     return startResponse(
-      state.requests().containsKey(params.rid()) ? Option.some(state.requests().get(params.rid())) : Option.none(),
+      state.requests(),
+      params.rid(),
       params.requestSecret(),
+      params.requestCookies(),
       new Context(
         state.accounts(),
         state.sessions().containsKey(params.browser()) ? state.sessions().get(params.browser()) : ValueMap.ofEntries(),
@@ -2127,7 +2235,7 @@ public final class SessionProvider {
     );
   }
 
-  /** 利用者のブラウザが認可リクエストを開始する。不正な client_id、redirect_uri、prompt を含む */
+  /** 利用者のブラウザが認可リクエストを開始する。不正な client_id、redirect_uri、prompt を含む。requestCookies には、ブラウザが送ったリクエストの Cookie の識別子と値のダイジェストを渡す。値を読み取れない Cookie には None を渡す。組み込むアプリケーションは、応答の removedCookies の識別子に対応する Cookie を、ブラウザから削除する */
   public StartRequestActionOutcome startRequestAction(SessionState state, StartRequestActionInput params) {
     Valid.all(state, params);
     if (state.requests().containsKey(params.rid())) {

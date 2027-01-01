@@ -258,6 +258,19 @@ func TestConfigIsChecked(t *testing.T) {
 	for _, seconds := range []int64{0, 86401} {
 		refused(requested(seconds), "requestLifetime")
 	}
+	limited := func(limit int64) session.Config {
+		config := session.ModelConfig()
+		config.RequestCookieLimit = value.IntOf(limit)
+		return config
+	}
+	for _, limit := range []int64{2, 49} {
+		if err := start(limited(limit)); err != nil {
+			t.Error(err)
+		}
+	}
+	for _, limit := range []int64{-1, 0, 1, 50} {
+		refused(limited(limit), "requestCookieLimit")
+	}
 
 	withURI := func(uri string) session.Config {
 		config := session.ModelConfig()

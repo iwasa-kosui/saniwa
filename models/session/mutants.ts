@@ -6,8 +6,9 @@ import { constantFalse, constantTrue, replaceCalls, rewriteFnBody } from "../../
 import type { Mutation } from "../../src/mutate/mutate.ts";
 import { profileClaims } from "./claims.ts";
 import { supportedScopes } from "./parameters.ts";
+import { countedRequestCookies, requestCookieLimit } from "./request-cookie-limit.ts";
 import { requestLifetime } from "./rules.ts";
-import { AccountId, AuthorizationRedirect, AuthorizationResponse, AuthorizationResult, BrowserId, BrowserSecret, ClientId, ClientState, ErrorCode, ErrorPage, HeaderValue, LoginTarget, Nonce, Operation, PageReason, RedirectUri, Refusal, RequestBindingId, RequestCookie, Screen, ServerUri } from "./types.ts";
+import { AccountId, AuthorizationRedirect, AuthorizationResponse, AuthorizationResult, BrowserId, BrowserSecret, ClientId, ClientState, ErrorCode, ErrorPage, HeaderValue, LoginTarget, Nonce, Operation, PageReason, RedirectUri, Refusal, RequestBindingId, RequestCookie, RequestId, Screen, ServerUri } from "./types.ts";
 
 const first = (args: readonly Expr[]): Expr => args[0] ?? constantFalse;
 
@@ -318,6 +319,53 @@ export const mutants: readonly Mutation[] = [
   changeField(
     "fullRequestCookieLifetime", "requestCookieExpiresWithRequest", "開始の呼び直しでも、リクエストの Cookie の Max-Age を有効期間の全体にする",
     "requestCookieOf", "maxAge", durationSeconds(requestLifetime).expr,
+  ),
+  dropConstraint(
+    "ignoreRequestCookieLimit", "requestCookiesWithinLimit", "上限を超えても、続行に使えるリクエストの Cookie を削除しない",
+    "retainedRequestCookies", "session/response/retain-newer-request-cookie",
+  ),
+  stub("omitIssuedRequestCookie", "requestCookiesWithinLimit", "今回発行するリクエストの Cookie を、本数に含めない", "requestCookieCapacity", () => requestCookieLimit.expr),
+  stub(
+    "removeEveryRequestCookie", "requestCookiesKeptWithinLimit", "上限を超えなくても、ほかのリクエストの Cookie をすべて削除する",
+    "retainedRequestCookies", () => setLit(RequestId).expr,
+  ),
+  stub(
+    "removeOtherTabCookies", "noStuckTab", "新しいタブの開始で、ほかのタブのリクエストの Cookie を、上限によらず削除する",
+    "retainedRequestCookies", () => setLit(RequestId).expr,
+  ),
+  {
+    name: "removeNewerRequestCookies",
+    target: "olderRequestCookiesRemovedFirst",
+    summary: "上限を超えると、期限の遅いリクエストの Cookie から削除する",
+    apply: (m) => rewriteFnBody(m, "retainedRequestCookies", (e) => (e.kind === "binary" && e.op === "ge" ? { ...e, op: "le" } : e)),
+  },
+  {
+    name: "keepUnusableRequestCookies",
+    target: "unusableRequestCookiesRemoved",
+    summary: "続行に使えないリクエストの Cookie を削除しない",
+    apply: (m) =>
+      rewriteFnBody(m, "removedRequestCookies", (e) =>
+        e.kind === "mapKeys"
+          ? { kind: "call", fn: countedRequestCookies.name, args: [{ kind: "ref", name: identOf("requests") }, e.map, { kind: "ref", name: identOf("now") }] }
+          : e),
+  },
+  {
+    name: "removeStartedRequestCookie",
+    target: "unusableRequestCookiesRemoved",
+    summary: "今回の開始のリクエストの Cookie も、削除の対象にする",
+    apply: (m) => rewriteFnBody(m, "removedRequestCookies", (e) => (e.kind === "exclude" && e.right.kind === "setLit" ? e.left : e)),
+  },
+  dropConstraint(
+    "countExpiredRequestCookies", "unusableRequestCookiesRemoved", "期限を過ぎたリクエストの Cookie を、本数に数える",
+    "requestCookieCounted", "session/response/count-fresh-request-cookie",
+  ),
+  dropConstraint(
+    "countFinishedRequestCookies", "unusableRequestCookiesRemoved", "発行済みと失敗のリクエストの Cookie を、本数に数える",
+    "requestCookieCounted", "session/response/count-pending-request-cookie",
+  ),
+  dropConstraint(
+    "countPlantedRequestCookies", "plantedRequestCookiesHarmless", "値が記録と一致しないリクエストの Cookie を、本数に数える",
+    "requestCookieCounted", "session/response/count-matching-request-cookie",
   ),
   {
     name: "completeWithoutOriginCheck",

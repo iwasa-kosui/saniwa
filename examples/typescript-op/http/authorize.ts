@@ -1,4 +1,4 @@
-import { err, none } from "../../../generated/typescript/runtime.ts";
+import { err, none, ValueMap } from "../../../generated/typescript/runtime.ts";
 import type { Result } from "../../../generated/typescript/runtime.ts";
 import {
   ChallengeMethodParam, ClientId, ClientState, CodeChallenge, Duration, Nonce, PromptParam, RedirectUri, RequestObjectUse, ResponseTypeParam, ScopeParam,
@@ -7,8 +7,8 @@ import type { AccountId, ServerUri } from "../../../generated/typescript/session
 import type { Rules } from "../config.ts";
 import type { BrowserOperations } from "../execution/browser.ts";
 import type { Issuance } from "../host/random.ts";
-import { orElse } from "../option.ts";
-import { hasLoginCookie, readLoginCookie, requestCookie } from "./cookies.ts";
+import { mapOption, orElse } from "../option.ts";
+import { hasLoginCookie, readLoginCookie, readRequestCookies, removedCookie, removedRequestCookie, requestCookie } from "./cookies.ts";
 import type { Incoming } from "./incoming.ts";
 import type { Pages } from "./pages.ts";
 import { hasRepeated, noParameters, read, readOr } from "./parameters.ts";
@@ -65,8 +65,14 @@ export const createAuthorize = ({ rules, authorizationEndpoint, operations, page
     if (destination.kind === "Err") return pages.error(rules.errorPage(destination.value));
     const browser = rules.browserIdOf(orElse(readLoginCookie(headers), issue.browserSecret));
     const { client, redirectUri } = destination.value;
-    const started = operations.start(browser, { client, uri: redirectUri, ...readQuery(parameters, readHint) });
-    const cookies = started.requestCookie.kind === "Some" ? [requestCookie(started.rid, started.requestCookie.value)] : [];
+    const { identified, unidentified } = readRequestCookies(headers);
+    const sent = ValueMap.from(identified.map(([rid, secret]) => [rid, mapOption(secret, rules.requestBindingOf)] as const));
+    const started = operations.start(browser, sent, { client, uri: redirectUri, ...readQuery(parameters, readHint) });
+    const cookies = [
+      ...orElse(mapOption(started.requestCookie, (issued) => [requestCookie(started.rid, issued)]), () => []),
+      ...[...started.removedCookies].map(removedRequestCookie),
+      ...unidentified.map(removedCookie),
+    ];
     return pages.show(started.rid, started.page, cookies, none());
   };
   return {
