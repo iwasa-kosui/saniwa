@@ -1,7 +1,7 @@
 module session {
   // 検査範囲 stolenCode: 攻撃者が認可応答を読み、コードを自分で交換する。被害者のブラウザでは、クライアントが始めたリクエストと、攻撃者が code_challenge を選んだリクエストの両方が起きる。公開クライアント、機密クライアント、攻撃者が運用するクライアントを組み合わせる
   // 対象: 不変条件 stolenCodeUseless。到達確認 reachAttackerExchange
-  // 影響錐の縮約で除いた状態変数: accounts、events、cancellations、grants、replayed、knownTokens、clientLogins、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies
+  // 影響錐の縮約で除いた状態変数: accounts、events、cancellations、grants、replayed、knownTokens、clientLogins、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies、attackerKnownRequestCookies、attackerKnownAccounts、attackerReceivedPages、attackerCodeReceivedRequests
   type AccountId = str
   type BrowserId = str
   type ClientId = str

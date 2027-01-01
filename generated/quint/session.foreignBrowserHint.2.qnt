@@ -1,7 +1,7 @@
 module session {
   // 検査範囲 foreignBrowserHint: id_token_hint と異なるアカウントのログインを、リクエストの Cookie の値が一致しないブラウザから試みる。失敗になる操作も、開始時に発行した値を示すブラウザからだけ受け付ける
   // 対象: 不変条件 なし。到達確認 reachHintMismatch
-  // 影響錐の縮約で除いた状態変数: tokens、events、cancellations、issuances、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies
+  // 影響錐の縮約で除いた状態変数: tokens、events、cancellations、issuances、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies、attackerKnownRequestCookies、attackerKnownAccounts、attackerReceivedPages、attackerCodeReceivedRequests
   type AccountId = str
   type BrowserId = str
   type ClientId = str
