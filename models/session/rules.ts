@@ -57,6 +57,7 @@ import {
   Context,
   Decision,
   Digest,
+  DocumentResponse,
   Duration,
   Event,
   ExchangeError,
@@ -87,6 +88,7 @@ import {
   TokenState,
 } from "./types.ts";
 import { clientAuthenticated, clientAuthFns, pkceRequired } from "./client-auth.ts";
+import { clientDocumentFns, documentRegistration, usesMetadataDocument } from "./client-document.ts";
 import * as dec from "./decisions.ts";
 import { effectiveApplicationType, interpretUri, redirectUriFns, redirectUriMatches, registeredClients, uriExactMatch } from "./redirect-uri.ts";
 import { idTokenClaimsOf, idTokenFns, interpretServerUri } from "./id-token.ts";
@@ -205,25 +207,67 @@ export const s256Challenge = fn1(
 const noRedirectPartial =
   "client_id と redirect_uri が登録値と一致しない場合だけを扱う。欠落と、重複と、形式が不正な場合は、readDestination が扱う。";
 
-export const registrationOf = fn1(
-  spec("registrationOf", "認可の開始で、client_id からクライアントの登録内容を求める。登録内容が無ければ、リダイレクトしない失敗の理由を返す"),
+export const discoveredRegistrationOf = fn2(
+  spec("discoveredRegistrationOf", "登録済みでない client_id の登録内容を、外側の層が取得した文書から求める。文書を使わない client_id、文書が無い場合、文書の検証に失敗した場合は、リダイレクトしない失敗の理由を返す"),
   param("client", ClientId),
+  param("document", optionOf(DocumentResponse)),
   resultOf(ClientRegistration, NoRedirectReason),
-  (client) =>
+  (client, document) =>
     ifElse(
       constraint(
         {
           id: "session/destination/known-client",
-          title: "client_id が登録済みでなければ、リダイレクトしない",
+          title: "client_id が登録済みでなく、文書でも登録できなければ、リダイレクトしない",
           basis: [
             partial(rq.rfcRedirectErrorNoRedirect, noRedirectPartial),
             partial(rq.coreRequestValidation, "client_id と redirect_uri だけを検証する。他のパラメーターの検証は未対応。"),
           ],
         },
-        registeredClients.keys().contains(client).not(),
+        usesMetadataDocument.call(client).not(),
       ),
       err(ClientRegistration, NoRedirectReason.of("UnknownClient")),
+      matchOption(document, {
+        Some: arm("response", (response) =>
+          matchResult(documentRegistration.call(client, response), {
+            Ok: arm("registration", (registration) => ok(registration, NoRedirectReason)),
+            Err: because(
+              {
+                id: "session/destination/document-rejected",
+                title: "文書の検証に失敗したら、認可リクエストを中止し、リダイレクトしない",
+                basis: [applies(rq.cimdAbortOnFailure), applies(rq.cimdNoRedirectOnFailure), partial(rq.cimdAuthUnsupported, "認可リクエストの中止だけを扱う。"), byDecision(dec.clientDocumentScreens)],
+              },
+              () => err(ClientRegistration, NoRedirectReason.of("ClientDocumentRejected")),
+            ),
+          })),
+        None: because(
+          {
+            id: "session/destination/document-unavailable",
+            title: "文書で登録する client_id の文書が無ければ、認可リクエストを中止し、リダイレクトしない",
+            basis: [applies(rq.cimdAbortOnFailure), applies(rq.cimdNoRedirectOnFailure), byDecision(dec.clientDocumentScreens)],
+          },
+          () => err(ClientRegistration, NoRedirectReason.of("ClientDocumentUnavailable")),
+        ),
+      }),
+    ),
+);
+
+export const registrationOf = fn2(
+  spec("registrationOf", "認可の開始で、client_id からクライアントの登録内容を求める。登録済みの client_id では、渡された文書を見ない。登録内容が無ければ、リダイレクトしない失敗の理由を返す"),
+  param("client", ClientId),
+  param("document", optionOf(DocumentResponse)),
+  resultOf(ClientRegistration, NoRedirectReason),
+  (client, document) =>
+    ifElse(
+      constraint(
+        {
+          id: "session/destination/registered-first",
+          title: "client_id が登録済みなら、渡された文書によらず、登録内容を使う",
+          basis: [byDecision(dec.registeredClientFirst)],
+        },
+        registeredClients.keys().contains(client),
+      ),
       ok(registeredClients.at(client), NoRedirectReason),
+      discoveredRegistrationOf.call(client, document),
     ),
 );
 
@@ -241,6 +285,8 @@ export const checkDestination = fn2(
           basis: [
             partial(rq.rfcRedirectErrorNoRedirect, noRedirectPartial),
             applies(rq.coreRedirectUriExact),
+            applies(rq.cimdRedirectExact),
+            applies(rq.cimdRedirectLoopback),
             partial(rq.coreRequestValidation, "client_id と redirect_uri だけを検証する。他のパラメーターの検証は未対応。"),
           ],
         },
@@ -773,7 +819,7 @@ export const consentMissing = fn4(
           {
             id: "session/consent/missing",
             title: "求められた scope のどれかに、対象アカウントとクライアントの組の同意が無ければ、prompt が無くても同意を求める",
-            basis: [byDecision(dec.consentRequiredDecision)],
+            basis: [partial(rq.cimdDecisionScope, "同意をクライアントごとに記録することだけを扱う。resource パラメーターには対応していない。"), byDecision(dec.consentRequiredDecision)],
           },
           scopes.forall("scope", (scope) => consents.contains(Consent.make({ account, client, scope }))).not(),
         )),
@@ -973,7 +1019,7 @@ const exampleReason = NoRedirectReason.of("UnknownClient");
 type ReasonX = typeof exampleReason;
 
 export const startRequest = fn6(
-  spec("startRequest", "認可リクエストを検証して開始する。宛先の誤りはリダイレクトを伴わない失敗にする"),
+  spec("startRequest", "認可リクエストを検証して開始する。宛先の誤りと、文書が無いか検証に失敗した場合は、リダイレクトを伴わない失敗にする"),
   param("params", StartParams),
   param("ctx", Context),
   param("now", intT),
@@ -1010,7 +1056,7 @@ export const startRequest = fn6(
       },
       arm("reason", (reason: ReasonX) => failed(setLit(Prompt), Failure.of("NotRedirected", reason))),
     );
-    return matchResult(registrationOf.call(params.get("client")), {
+    return matchResult(registrationOf.call(params.get("client"), params.get("document")), {
       Err: destinationRejected,
       Ok: arm("registration", (registration) =>
       matchOption(checkDestination.call(registration, params.get("redirectUri")), {
@@ -1880,7 +1926,7 @@ export const grantOf = fn4(
 );
 
 export const ruleFns = [
-  s256Challenge, registrationOf, requestLifetimeAllowed, requestExpiryAt, ...secretFns, ...redirectUriFns, ...clientAuthFns, ...idTokenFns, ...parameterFns, checkDestination, promptOfToken, parsePrompt, hasPromptConflict, effectivePrompts,
+  s256Challenge, requestLifetimeAllowed, requestExpiryAt, ...secretFns, ...redirectUriFns, ...idTokenFns, ...clientDocumentFns, discoveredRegistrationOf, registrationOf, ...clientAuthFns, ...parameterFns, checkDestination, promptOfToken, parsePrompt, hasPromptConflict, effectivePrompts,
   hintMismatch, candidates, soleCandidate, selectableAccounts, needsCreate, needsSelect, promptedLogin, sessionMissing, expiredAuth,
   authenticatedInRequest, authStale, requestLoginOutdated, needsLogin, consentPrompted, consentMissing, needsConsent, nextOperation, errorFor, authTimeOf, authorize,
   startRequest, originMatches, requestFresh, acceptOperation, settle, authenticationFor, selectAccount, loginAccount, giveConsent, registerAccount,

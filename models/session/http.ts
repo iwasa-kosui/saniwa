@@ -4,9 +4,10 @@ import {
 import type { BoolD, FnSpec, P, T, X } from "../../src/dsl/core.ts";
 import { addressClaims, emailClaims, phoneClaims, profileClaims, subjectClaims } from "./claims.ts";
 import { clientAuthenticated } from "./client-auth.ts";
+import { clientDocumentsEnabled } from "./client-document.ts";
 import * as dec from "./decisions.ts";
 import { issuer, plainHttpsUri } from "./id-token.ts";
-import { supportedChallengeMethods, supportedResponseTypes, supportedScopes } from "./parameters.ts";
+import { supportedChallengeMethods, supportedGrantTypeNames, supportedResponseTypes, supportedScopes } from "./parameters.ts";
 import * as rq from "./requirements.ts";
 import { codeIdOf } from "./confidential-values.ts";
 import {
@@ -64,7 +65,6 @@ export const bearer = constant("bearer", HeaderValue, HeaderValue.lit("Bearer"),
   title: "アクセストークンの種類を Bearer とする",
   basis: [applies(rq.coreTokenTypeBearer)],
 });
-export const supportedGrantTypeNames = ["authorization_code"] as const;
 
 export const supportedGrantTypes = constant("supportedGrantTypes", setOf(GrantTypeParam), setLit(GrantTypeParam, ...supportedGrantTypeNames.map((v) => GrantTypeParam.lit(v))), {
   id: "session/support/grant-types",
@@ -214,10 +214,12 @@ export const pageReasonOf = fn1(
     matchEnum(reason, {
       UnknownClient: () => PageReason.of("UnknownClient"),
       MismatchedRedirectUri: () => PageReason.of("MismatchedRedirectUri"),
+      ClientDocumentUnavailable: () => PageReason.of("ClientDocumentUnavailable"),
+      ClientDocumentRejected: () => PageReason.of("ClientDocumentRejected"),
     }, {
       id: "session/http/page-reason",
       title: "リダイレクトできない失敗の理由を、そのまま画面に示す",
-      basis: [byDecision(dec.errorPageStatus)],
+      basis: [byDecision(dec.errorPageStatus), byDecision(dec.clientDocumentScreens)],
     }),
 );
 
@@ -568,6 +570,7 @@ export const providerMetadata = fn0(
       requestParameterSupported: requestObjectSupported,
       requestUriParameterSupported: requestObjectSupported,
       authorizationResponseIssParameterSupported: issInResponseSupported,
+      clientIdMetadataDocumentSupported: clientDocumentsEnabled.call(),
     }),
 );
 

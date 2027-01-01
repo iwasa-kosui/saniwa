@@ -1,6 +1,6 @@
 import { idType, int, ValueMap } from "../../generated/typescript/runtime.ts";
 import type { Brand } from "../../generated/typescript/runtime.ts";
-import { create, Duration, Endpoints, ServerUri } from "../../generated/typescript/session.ts";
+import { ClientIdMetadataDocuments, create, Duration, Endpoints, ServerUri } from "../../generated/typescript/session.ts";
 import type { ClientId, ClientRegistration } from "../../generated/typescript/session.ts";
 import { standardExterns } from "../../generated/typescript/standard.ts";
 
@@ -42,6 +42,7 @@ export const createProviderConfig = (issuer: ServerUri, clients: readonly Regist
     idTokenLifetime: Duration.from(3600),
     registeredClients: ValueMap.from(clients.map(({ id, registration }) => [id, registration] as const)),
     endpoints,
+    clientIdMetadataDocuments: ClientIdMetadataDocuments.Disabled,
   });
   return { issuer, baseUrl, endpoints, clientNames: ValueMap.from(clients.map(({ id, name }) => [id, name] as const)), requestLifetime, rules };
 };

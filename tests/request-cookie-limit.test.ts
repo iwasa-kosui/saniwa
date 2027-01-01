@@ -227,7 +227,7 @@ describe("開始の操作と、削除の指示", () => {
       requestCookies: runtime.ValueMap.from(sent.map((id) => [session.RequestId.from(id), runtime.some(rules.requestBindingOf(secretOf(id)))] as const)),
       client: session.ClientId.from("c1"), uri, raw: session.PromptParam.from(""), maxAge: runtime.none(), hint: runtime.none(), challenge: runtime.none(),
       nonce: runtime.none(), clientState: runtime.none(), challengeMethod: session.ChallengeMethodParam.from(""), responseType: session.ResponseTypeParam.from("code"),
-      scope: session.ScopeParam.from("openid"), requestObject: session.RequestObjectUse.Absent, malformed: false,
+      scope: session.ScopeParam.from("openid"), requestObject: session.RequestObjectUse.Absent, malformed: false, document: runtime.none(),
       authorizationCode: session.AuthorizationCode.from(digestOf(`code ${rid}`)), requestSecret: secretOf(rid),
     }));
     if (outcome.kind !== "Applied") throw new Error(outcome.kind);

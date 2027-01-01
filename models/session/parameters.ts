@@ -5,6 +5,7 @@ import * as rq from "./requirements.ts";
 import { ChallengeMethodParam, CodeChallenge, RedirectError, RequestObjectUse, ResponseTypeParam, ScopeParam, ScopeToken, StartParams } from "./types.ts";
 
 export const supportedResponseTypeNames = ["code"] as const;
+export const supportedGrantTypeNames = ["authorization_code"] as const;
 
 export const supportedResponseTypes = constant("supportedResponseTypes", setOf(ResponseTypeParam), setLit(ResponseTypeParam, ...supportedResponseTypeNames.map((v) => ResponseTypeParam.lit(v))), {
   id: "session/support/response-types",

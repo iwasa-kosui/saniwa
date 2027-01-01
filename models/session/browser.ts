@@ -60,6 +60,7 @@ import {
   CodeChallenge,
   CodeId,
   Context,
+  DocumentResponse,
   Duration,
   InteractionPage,
   Nonce,
@@ -275,6 +276,7 @@ export const startAuthorization = operation(
         scope: request.get("query").get("scope"),
         requestObject: request.get("query").get("requestObject"),
         malformed: request.get("query").get("malformed"),
+        document: none(DocumentResponse),
       }),
       (submitted) =>
     bind("started", startRequest.call(submitted, ctx, clock, codeId, requestBindingOf.call(requestSecret), settings), (started) =>

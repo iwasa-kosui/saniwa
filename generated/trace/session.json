@@ -1,7 +1,7 @@
 {
   "format": "saniwa-trace/3",
   "module": "session",
-  "hash": "sha256:c3435b4d0df729342f8077ddf694a630f75356c14e857bb1f8d381e9ccb64f01",
+  "hash": "sha256:b3761cd41e0e40b2c211e4c27fe86467ffda9fd40789364d227c9bd143d365c4",
   "documents": [
     {
       "id": "oauth-cimd",
@@ -238,11 +238,28 @@
       "items": [],
       "checkedByItems": false,
       "notApplied": null,
-      "constraints": [],
+      "constraints": [
+        "session/config/issuer-value"
+      ],
       "notCountedConstraints": [],
-      "invariants": [],
+      "invariants": [
+        "session/invariant/authorization-response"
+      ],
       "reaches": [],
-      "mutants": []
+      "mutants": [
+        "acceptOtherAccountConsent",
+        "askCompletionEarly",
+        "dropClientState",
+        "hideAccountChoices",
+        "offerMismatchedAccounts",
+        "redirectUntrusted",
+        "redirectWith307",
+        "revealIssuedCode",
+        "screenWith400",
+        "showLoginForCreate",
+        "suggestRequiredAccount",
+        "wrongResponseIssuer"
+      ]
     },
     {
       "id": "oauth-cimd/cache/http-headers",
@@ -393,12 +410,20 @@
       "checkedByItems": false,
       "notApplied": null,
       "constraints": [
-        "session/client-document/none-selectable"
+        "session/client-document/none-selectable",
+        "session/destination/document-rejected"
       ],
       "notCountedConstraints": [],
-      "invariants": [],
+      "invariants": [
+        "session/invariant/document-client-admitted"
+      ],
       "reaches": [],
-      "mutants": []
+      "mutants": [
+        "acceptErrorDocument",
+        "acceptOtherClientDocument",
+        "acceptSecretInDocument",
+        "acceptUnsupportedDocumentMethod"
+      ]
     },
     {
       "id": "oauth-cimd/client-auth/ignore-unsupported",
@@ -445,9 +470,16 @@
         "session/client-document/single-auth-method"
       ],
       "notCountedConstraints": [],
-      "invariants": [],
+      "invariants": [
+        "session/invariant/document-client-admitted"
+      ],
       "reaches": [],
-      "mutants": []
+      "mutants": [
+        "acceptErrorDocument",
+        "acceptOtherClientDocument",
+        "acceptSecretInDocument",
+        "acceptUnsupportedDocumentMethod"
+      ]
     },
     {
       "id": "oauth-cimd/client-auth/no-registration-default",
@@ -469,9 +501,16 @@
         "session/client-document/auth-method-absent"
       ],
       "notCountedConstraints": [],
-      "invariants": [],
+      "invariants": [
+        "session/invariant/document-client-admitted"
+      ],
       "reaches": [],
-      "mutants": []
+      "mutants": [
+        "acceptErrorDocument",
+        "acceptOtherClientDocument",
+        "acceptSecretInDocument",
+        "acceptUnsupportedDocumentMethod"
+      ]
     },
     {
       "id": "oauth-cimd/client-auth/none-assumed",
@@ -493,9 +532,16 @@
         "session/client-document/auth-method-absent"
       ],
       "notCountedConstraints": [],
-      "invariants": [],
+      "invariants": [
+        "session/invariant/document-client-admitted"
+      ],
       "reaches": [],
-      "mutants": []
+      "mutants": [
+        "acceptErrorDocument",
+        "acceptOtherClientDocument",
+        "acceptSecretInDocument",
+        "acceptUnsupportedDocumentMethod"
+      ]
     },
     {
       "id": "oauth-cimd/client-auth/recognize-list",
@@ -517,9 +563,16 @@
         "session/client-document/auth-methods-listed"
       ],
       "notCountedConstraints": [],
-      "invariants": [],
+      "invariants": [
+        "session/invariant/document-client-admitted"
+      ],
       "reaches": [],
-      "mutants": []
+      "mutants": [
+        "acceptErrorDocument",
+        "acceptOtherClientDocument",
+        "acceptSecretInDocument",
+        "acceptUnsupportedDocumentMethod"
+      ]
     },
     {
       "id": "oauth-cimd/client-auth/reject-credentials",
@@ -537,11 +590,20 @@
       "items": [],
       "checkedByItems": false,
       "notApplied": null,
-      "constraints": [],
+      "constraints": [
+        "session/client-auth/document-client"
+      ],
       "notCountedConstraints": [],
-      "invariants": [],
+      "invariants": [
+        "session/invariant/grant-authenticated"
+      ],
       "reaches": [],
-      "mutants": []
+      "mutants": [
+        "acceptDocumentClientCredentials",
+        "ignoreAuthenticationMethod",
+        "ignoreClientSecret",
+        "skipClientAuthentication"
+      ]
     },
     {
       "id": "oauth-cimd/client-auth/select-supported",
@@ -582,12 +644,22 @@
       "leadIn": null,
       "items": [],
       "checkedByItems": false,
-      "notApplied": "SHOULD で OP が主体である。後の変更で扱う。認可リクエストの中止は、認可の操作につなぐ変更で加える。",
-      "constraints": [],
+      "notApplied": null,
+      "constraints": [
+        "session/destination/document-rejected",
+        "session/destination/document-unavailable"
+      ],
       "notCountedConstraints": [],
-      "invariants": [],
+      "invariants": [
+        "session/invariant/document-client-admitted"
+      ],
       "reaches": [],
-      "mutants": []
+      "mutants": [
+        "acceptErrorDocument",
+        "acceptOtherClientDocument",
+        "acceptSecretInDocument",
+        "acceptUnsupportedDocumentMethod"
+      ]
     },
     {
       "id": "oauth-cimd/discovery-error/inform-user",
@@ -649,11 +721,23 @@
       "items": [],
       "checkedByItems": false,
       "notApplied": null,
-      "constraints": [],
+      "constraints": [
+        "session/destination/document-rejected",
+        "session/destination/document-unavailable"
+      ],
       "notCountedConstraints": [],
-      "invariants": [],
+      "invariants": [
+        "session/invariant/document-client-admitted",
+        "session/invariant/document-failure-screen"
+      ],
       "reaches": [],
-      "mutants": []
+      "mutants": [
+        "acceptErrorDocument",
+        "acceptOtherClientDocument",
+        "acceptSecretInDocument",
+        "acceptUnsupportedDocumentMethod",
+        "hideDocumentFailure"
+      ]
     },
     {
       "id": "oauth-cimd/discovery-error/token-endpoint",
@@ -671,7 +755,9 @@
       "items": [],
       "checkedByItems": false,
       "notApplied": null,
-      "constraints": [],
+      "constraints": [
+        "session/client-auth/document-client"
+      ],
       "notCountedConstraints": [],
       "invariants": [],
       "reaches": [],
@@ -720,9 +806,16 @@
         "session/client-document/response-types"
       ],
       "notCountedConstraints": [],
-      "invariants": [],
+      "invariants": [
+        "session/invariant/document-client-admitted"
+      ],
       "reaches": [],
-      "mutants": []
+      "mutants": [
+        "acceptErrorDocument",
+        "acceptOtherClientDocument",
+        "acceptSecretInDocument",
+        "acceptUnsupportedDocumentMethod"
+      ]
     },
     {
       "id": "oauth-cimd/discovery/fetch",
@@ -769,9 +862,16 @@
         "session/client-document/supported-response-types"
       ],
       "notCountedConstraints": [],
-      "invariants": [],
+      "invariants": [
+        "session/invariant/document-client-admitted"
+      ],
       "reaches": [],
-      "mutants": []
+      "mutants": [
+        "acceptErrorDocument",
+        "acceptOtherClientDocument",
+        "acceptSecretInDocument",
+        "acceptUnsupportedDocumentMethod"
+      ]
     },
     {
       "id": "oauth-cimd/discovery/no-redirect-following",
@@ -815,9 +915,16 @@
         "session/client-document/status"
       ],
       "notCountedConstraints": [],
-      "invariants": [],
+      "invariants": [
+        "session/invariant/document-client-admitted"
+      ],
       "reaches": [],
-      "mutants": []
+      "mutants": [
+        "acceptErrorDocument",
+        "acceptOtherClientDocument",
+        "acceptSecretInDocument",
+        "acceptUnsupportedDocumentMethod"
+      ]
     },
     {
       "id": "oauth-cimd/discovery/refetch",
@@ -856,12 +963,19 @@
       "leadIn": null,
       "items": [],
       "checkedByItems": false,
-      "notApplied": "SHOULD で OP が主体である。後の変更で扱う。画面に渡すホスト名は、認可の操作につなぐ変更で応答に加える。表示は外側の層の要求である。",
-      "constraints": [],
+      "notApplied": null,
+      "constraints": [
+        "session/client-document/presented"
+      ],
       "notCountedConstraints": [],
-      "invariants": [],
+      "invariants": [
+        "session/invariant/discovered-client-presented"
+      ],
       "reaches": [],
-      "mutants": []
+      "mutants": [
+        "hideClientHost",
+        "hideLoopbackDestination"
+      ]
     },
     {
       "id": "oauth-cimd/document-size/limit",
@@ -931,9 +1045,16 @@
         "session/client-document/client-id"
       ],
       "notCountedConstraints": [],
-      "invariants": [],
+      "invariants": [
+        "session/invariant/document-client-admitted"
+      ],
       "reaches": [],
-      "mutants": []
+      "mutants": [
+        "acceptErrorDocument",
+        "acceptOtherClientDocument",
+        "acceptSecretInDocument",
+        "acceptUnsupportedDocumentMethod"
+      ]
     },
     {
       "id": "oauth-cimd/document/fetched-url",
@@ -977,9 +1098,16 @@
         "session/client-document/status"
       ],
       "notCountedConstraints": [],
-      "invariants": [],
+      "invariants": [
+        "session/invariant/document-client-admitted"
+      ],
       "reaches": [],
-      "mutants": []
+      "mutants": [
+        "acceptErrorDocument",
+        "acceptOtherClientDocument",
+        "acceptSecretInDocument",
+        "acceptUnsupportedDocumentMethod"
+      ]
     },
     {
       "id": "oauth-cimd/prior-decision/scope",
@@ -997,11 +1125,19 @@
       "items": [],
       "checkedByItems": false,
       "notApplied": null,
-      "constraints": [],
+      "constraints": [
+        "session/consent/missing"
+      ],
       "notCountedConstraints": [],
-      "invariants": [],
+      "invariants": [
+        "session/invariant/consent-required"
+      ],
       "reaches": [],
-      "mutants": []
+      "mutants": [
+        "ignoreScopeConsent",
+        "reuseConsentOfOtherClient",
+        "skipConsentCheck"
+      ]
     },
     {
       "id": "oauth-cimd/privacy/no-user-information",
@@ -1041,11 +1177,20 @@
       "items": [],
       "checkedByItems": false,
       "notApplied": null,
-      "constraints": [],
+      "constraints": [
+        "session/destination/registered-uri"
+      ],
       "notCountedConstraints": [],
-      "invariants": [],
+      "invariants": [
+        "session/invariant/document-client-admitted"
+      ],
       "reaches": [],
-      "mutants": []
+      "mutants": [
+        "acceptErrorDocument",
+        "acceptOtherClientDocument",
+        "acceptSecretInDocument",
+        "acceptUnsupportedDocumentMethod"
+      ]
     },
     {
       "id": "oauth-cimd/redirect/loopback-exception",
@@ -1062,12 +1207,21 @@
       "leadIn": null,
       "items": [],
       "checkedByItems": false,
-      "notApplied": "ポートの違いを許す例外である。後の変更で扱う。認可リクエストの redirect_uri との照合は、認可の操作につなぐ変更で加え、既存の redirectUriMatches の例外を使う。",
-      "constraints": [],
+      "notApplied": null,
+      "constraints": [
+        "session/destination/registered-uri"
+      ],
       "notCountedConstraints": [],
-      "invariants": [],
+      "invariants": [
+        "session/invariant/document-client-admitted"
+      ],
       "reaches": [],
-      "mutants": []
+      "mutants": [
+        "acceptErrorDocument",
+        "acceptOtherClientDocument",
+        "acceptSecretInDocument",
+        "acceptUnsupportedDocumentMethod"
+      ]
     },
     {
       "id": "oauth-cimd/redirect/registration-required",
@@ -1089,9 +1243,16 @@
         "session/client-document/registration"
       ],
       "notCountedConstraints": [],
-      "invariants": [],
+      "invariants": [
+        "session/invariant/document-client-admitted"
+      ],
       "reaches": [],
-      "mutants": []
+      "mutants": [
+        "acceptErrorDocument",
+        "acceptOtherClientDocument",
+        "acceptSecretInDocument",
+        "acceptUnsupportedDocumentMethod"
+      ]
     },
     {
       "id": "oauth-cimd/restrictions/auth-methods",
@@ -1137,9 +1298,16 @@
         "session/client-document/no-client-secret"
       ],
       "notCountedConstraints": [],
-      "invariants": [],
+      "invariants": [
+        "session/invariant/document-client-admitted"
+      ],
       "reaches": [],
-      "mutants": []
+      "mutants": [
+        "acceptErrorDocument",
+        "acceptOtherClientDocument",
+        "acceptSecretInDocument",
+        "acceptUnsupportedDocumentMethod"
+      ]
     },
     {
       "id": "oauth-cimd/restrictions/no-private-key",
@@ -1161,9 +1329,16 @@
         "session/client-document/no-private-key"
       ],
       "notCountedConstraints": [],
-      "invariants": [],
+      "invariants": [
+        "session/invariant/document-client-admitted"
+      ],
       "reaches": [],
-      "mutants": []
+      "mutants": [
+        "acceptErrorDocument",
+        "acceptOtherClientDocument",
+        "acceptSecretInDocument",
+        "acceptUnsupportedDocumentMethod"
+      ]
     },
     {
       "id": "oauth-cimd/restrictions/one-key-source",
@@ -1185,9 +1360,16 @@
         "session/client-document/one-key-source"
       ],
       "notCountedConstraints": [],
-      "invariants": [],
+      "invariants": [
+        "session/invariant/document-client-admitted"
+      ],
       "reaches": [],
-      "mutants": []
+      "mutants": [
+        "acceptErrorDocument",
+        "acceptOtherClientDocument",
+        "acceptSecretInDocument",
+        "acceptUnsupportedDocumentMethod"
+      ]
     },
     {
       "id": "oauth-cimd/restrictions/shared-secret-methods",
@@ -1215,9 +1397,16 @@
         "session/client-document/single-auth-method"
       ],
       "notCountedConstraints": [],
-      "invariants": [],
+      "invariants": [
+        "session/invariant/document-client-admitted"
+      ],
       "reaches": [],
-      "mutants": []
+      "mutants": [
+        "acceptErrorDocument",
+        "acceptOtherClientDocument",
+        "acceptSecretInDocument",
+        "acceptUnsupportedDocumentMethod"
+      ]
     },
     {
       "id": "oauth-cimd/server-metadata/support",
@@ -1235,11 +1424,17 @@
       "items": [],
       "checkedByItems": false,
       "notApplied": null,
-      "constraints": [],
+      "constraints": [
+        "session/client-document/enabled"
+      ],
       "notCountedConstraints": [],
-      "invariants": [],
+      "invariants": [
+        "session/invariant/document-support-announced"
+      ],
       "reaches": [],
-      "mutants": []
+      "mutants": [
+        "hideDocumentSupport"
+      ]
     },
     {
       "id": "oauth-cimd/ssrf/no-loopback-in-production",
@@ -1569,9 +1764,16 @@
         "session/client-document/client-id"
       ],
       "notCountedConstraints": [],
-      "invariants": [],
+      "invariants": [
+        "session/invariant/document-client-admitted"
+      ],
       "reaches": [],
-      "mutants": []
+      "mutants": [
+        "acceptErrorDocument",
+        "acceptOtherClientDocument",
+        "acceptSecretInDocument",
+        "acceptUnsupportedDocumentMethod"
+      ]
     },
     {
       "id": "oidc-core/access-token/short-lifetime",
@@ -3075,6 +3277,7 @@
       ],
       "reaches": [],
       "mutants": [
+        "acceptDocumentClientCredentials",
         "ignoreAuthenticationMethod",
         "ignoreClientSecret",
         "skipClientAuthentication"
@@ -4546,6 +4749,7 @@
       ],
       "reaches": [],
       "mutants": [
+        "acceptDocumentClientCredentials",
         "ignoreAuthenticationMethod",
         "ignoreClientSecret",
         "skipClientAuthentication"
@@ -4608,6 +4812,7 @@
       ],
       "reaches": [],
       "mutants": [
+        "acceptDocumentClientCredentials",
         "ignoreAuthenticationMethod",
         "ignoreClientSecret",
         "skipClientAuthentication"
@@ -4737,6 +4942,7 @@
       "mutants": [
         "acceptMissingVerifier",
         "acceptPkceDowngrade",
+        "documentClientTakesOtherCodes",
         "exchangePortDifference",
         "ignoreClientBinding",
         "ignoreExpiry",
@@ -5388,6 +5594,7 @@
       "notApplied": null,
       "constraints": [
         "session/client-auth/basic",
+        "session/client-auth/document-client",
         "session/client-auth/known-client",
         "session/client-auth/post",
         "session/exchange/client-authenticated",
@@ -5662,6 +5869,7 @@
       ],
       "reaches": [],
       "mutants": [
+        "acceptDocumentClientCredentials",
         "ignoreAuthenticationMethod",
         "ignoreClientSecret",
         "skipClientAuthentication"
@@ -5867,6 +6075,7 @@
       "reaches": [],
       "mutants": [
         "acceptAnyGrantType",
+        "acceptDocumentClientCredentials",
         "ignoreAuthenticationMethod",
         "ignoreClientSecret",
         "skipClientAuthentication",
@@ -7534,6 +7743,7 @@
       ],
       "reaches": [],
       "mutants": [
+        "documentClientTakesOtherCodes",
         "stolenCodeOfAnotherClient",
         "stolenCodeWithoutClientAuth",
         "stolenCodeWithoutVerifier"
@@ -7562,6 +7772,7 @@
       ],
       "reaches": [],
       "mutants": [
+        "documentClientTakesOtherCodes",
         "stolenCodeOfAnotherClient",
         "stolenCodeWithoutClientAuth",
         "stolenCodeWithoutVerifier"
@@ -7590,6 +7801,7 @@
       ],
       "reaches": [],
       "mutants": [
+        "documentClientTakesOtherCodes",
         "stolenCodeOfAnotherClient",
         "stolenCodeWithoutClientAuth",
         "stolenCodeWithoutVerifier"
@@ -7696,6 +7908,7 @@
       ],
       "reaches": [],
       "mutants": [
+        "documentClientTakesOtherCodes",
         "stolenCodeOfAnotherClient",
         "stolenCodeWithoutClientAuth",
         "stolenCodeWithoutVerifier"
@@ -7842,6 +8055,7 @@
       "mutants": [
         "acceptMissingVerifier",
         "acceptPkceDowngrade",
+        "documentClientTakesOtherCodes",
         "exchangePortDifference",
         "ignoreClientBinding",
         "ignoreExpiry",
@@ -8303,7 +8517,24 @@
       "constraints": [
         "session/client-document/application-type"
       ],
-      "invariants": []
+      "invariants": [
+        "session/invariant/document-client-admitted"
+      ]
+    },
+    {
+      "id": "saniwa/client-document/at-start",
+      "title": "文書は認可の開始の入力として渡し、コードの交換では取得しない",
+      "reason": "文書を状態に保存すると、認証していないリクエストが、保存する記録を増やせる。saniwa は、文書を開始の入力として検証し、受け入れた結果を、認可リクエストと認可コードが持つ client_id、redirect_uri、code_challenge に残す。文書で登録するクライアントの認可コードは、開始で文書を受け入れたときだけ存在する。交換は、認可コードに束縛した値と照合し、文書を取得しない。この結果、一度も使われていない client_id で交換すると、invalid_client でなく invalid_grant になる。クライアントが文書を変更しても、進行中のリクエストは、開始のときに受け入れた redirect_uri で続く。文書から削除した redirect_uri は、認可リクエストと認可コードの期限までは使われる。文書による登録を使う配備では、認可リクエストの有効期間を600秒程度にする。",
+      "relates": [
+        "oauth-cimd/client-auth/reject-credentials",
+        "oauth-cimd/discovery-error/token-endpoint"
+      ],
+      "constraints": [
+        "session/client-auth/document-client"
+      ],
+      "invariants": [
+        "session/invariant/document-client-code-bound"
+      ]
     },
     {
       "id": "saniwa/client-document/check-order",
@@ -8326,6 +8557,20 @@
       ],
       "constraints": [
         "session/client-identifier/dot-segment"
+      ],
+      "invariants": []
+    },
+    {
+      "id": "saniwa/client-document/fetch-conditions",
+      "title": "文書の取得を安全に行うことは、外側の層の要求とする",
+      "reason": "認可の開始は認証なしで呼べるため、誰でも外側の層に URL を取得させられる。外側の層は、名前を解決した後に実際に接続するアドレスを確認し、特別用途の IP アドレスに接続しない。確認と接続で名前を別々に解決すると、その間に答えを変えられる。IPv4 のアドレスを埋め込んだ IPv6 のアドレスも確認する。外側の層は、要求に Cookie、利用者の情報、Referer を付けず、TLS の証明書を検証し、取得の時間に上限を設ける。外側の層は、送信元と取得先ごとに取得の回数を制限し、同じ URL の同時の取得を1回にまとめ、取得を状態の保存のトランザクションの外で行う。規則は通信しないため、これらの条件を確認していない。",
+      "relates": [
+        "oauth-cimd/discovery/no-redirect-following",
+        "oauth-cimd/ssrf/no-loopback-in-production",
+        "oauth-cimd/ssrf/special-use-addresses"
+      ],
+      "constraints": [
+        "session/client-identifier/parts"
       ],
       "invariants": []
     },
@@ -8358,6 +8603,22 @@
       "invariants": []
     },
     {
+      "id": "saniwa/client-document/presentation",
+      "title": "文書で登録したクライアントのすべての画面に、client_id のホスト名と redirect_uri の宛先を渡す",
+      "reason": "文書の名前とロゴは、クライアントの自己申告である。ホスト名は、文書を公開できる者を示す。saniwa は、画面の応答にホスト名を含め、自己申告の名前を渡さない。同意の画面だけでなく、ログイン、アカウントの選択、新規登録の画面にも渡す。利用者が認証情報を入力する前に、相手を示すためである。redirect_uri がループバックなら、端末の別のアプリが、ほかのクライアントの client_id を使って認可コードを受け取れる。このため saniwa は、ループバックかどうかを渡し、組み込むアプリケーションが警告を表示する。https のループバックも、コードを端末に送るため、対象に含める。国際化ドメイン名は xn-- の表記のまま渡す。登録済みのクライアントの表示名は、組み込むアプリケーションが持つ。",
+      "relates": [
+        "oauth-cimd/display/hostname"
+      ],
+      "constraints": [
+        "session/client-document/loopback-destination",
+        "session/client-document/presented",
+        "session/client-document/presented-parts"
+      ],
+      "invariants": [
+        "session/invariant/discovered-client-presented"
+      ]
+    },
+    {
       "id": "saniwa/client-document/public-client-only",
       "title": "文書で登録するクライアントの認証の方式は none だけとする",
       "reason": "saniwa は、公開鍵によるクライアント認証に対応していない。文書は誰でも読めるため、共有の秘密も使えない。このため saniwa は、none を選べる文書だけを受け入れ、クライアントを公開クライアントとして扱う。private_key_jwt だけを挙げた文書は、対応する方式が無いものとして拒否する。",
@@ -8366,9 +8627,60 @@
         "oauth-cimd/client-auth/select-supported"
       ],
       "constraints": [
+        "session/client-auth/document-client",
         "session/client-document/none-selectable"
       ],
-      "invariants": []
+      "invariants": [
+        "session/invariant/document-client-admitted",
+        "session/invariant/document-client-code-bound"
+      ]
+    },
+    {
+      "id": "saniwa/client-document/registered-first",
+      "title": "登録済みの client_id では、文書より登録内容を優先する",
+      "reason": "事前に登録したクライアントも、https の URL を client_id に使える。文書を優先すると、URL の内容を変えられる者が、登録済みの redirect_uri とクライアント認証を変更できる。このため saniwa は、登録済みの client_id では、渡された文書を見ない。外側の層は、登録済みの client_id の文書を取得しない。",
+      "relates": [],
+      "constraints": [
+        "session/client-auth/known-client",
+        "session/client-document/not-registered",
+        "session/destination/registered-first"
+      ],
+      "invariants": [
+        "session/invariant/registered-destination-kept"
+      ]
+    },
+    {
+      "id": "saniwa/client-document/screens",
+      "title": "文書が無い場合と検証に失敗した場合は、異なる理由の画面を HTTP 400 で返す",
+      "reason": "文書が無い場合は、時間をおいた再試行で成功することがある。検証に失敗した場合は、クライアントの提供元が文書を直すまで成功しない。利用者への案内が異なるため、saniwa は、画面の理由を ClientDocumentUnavailable と ClientDocumentRejected に分ける。設定が Disabled の場合と、client_id が文書の URL として正しくない場合は、UnknownClient とする。どの場合もリダイレクトしない。認可エンドポイントで返す状態コードを、草案は定めない。リクエストが指定した URL の失敗でサーバーのエラーを増やさないよう、saniwa は 400 を返す。検証の失敗の詳細は画面に示さず、外側の層が documentRegistration の結果をログに残す。",
+      "relates": [
+        "oauth-cimd/client-auth/abort-unsupported",
+        "oauth-cimd/discovery-error/abort",
+        "oauth-cimd/discovery-error/no-redirect"
+      ],
+      "constraints": [
+        "session/destination/document-rejected",
+        "session/destination/document-unavailable",
+        "session/http/page-reason"
+      ],
+      "invariants": [
+        "session/invariant/document-failure-screen"
+      ]
+    },
+    {
+      "id": "saniwa/client-document/setting",
+      "title": "文書による登録を使うかは、配備ごとに設定で決める",
+      "reason": "文書による登録を使うと、事前に登録していないクライアントも認可リクエストを始められる。外側の層は、リクエストが指定した URL に接続することになる。この2つを受け入れるかは配備ごとに異なるため、saniwa は、設定 clientIdMetadataDocuments で Disabled か Enabled を選ばせる。Disabled では、文書を渡しても、登録済みでない client_id を拒否する。設定を真偽の値にしないのは、Go の実装が、真偽の値の設定漏れを検出できないためである。saniwa は、設定に従って、対応の有無をメタデータに明示する。",
+      "relates": [
+        "oauth-cimd/server-metadata/support"
+      ],
+      "constraints": [
+        "session/client-document/enabled",
+        "session/config/client-id-metadata-documents"
+      ],
+      "invariants": [
+        "session/invariant/document-support-announced"
+      ]
     },
     {
       "id": "saniwa/client-document/unused-properties",
@@ -8383,7 +8695,7 @@
     {
       "id": "saniwa/client-document/url-check-only",
       "title": "client_id の URL の判定は、登録の有無と設定を見ない",
-      "reason": "isClientIdentifierUrl は、client_id の文字列だけを判定する。事前に登録したクライアントも https の URL を client_id に使えるため、URL として正しいことは、文書を取得してよいことを意味しない。取得してよいかの判定は、認可の操作につなぐ変更で加える。この規則は通信も名前の解決もしないため、ホストが特別用途の IP アドレスを指すかを判定しない。ホストが IP アドレスの client_id も拒否しない。草案は、IP アドレスのホストを禁じていない。この規則は、saniwa が知らない、信頼するほかの認可サーバーとリソースサーバーの識別子とも比べない。この2つの確認は、外側の層が行う。",
+      "reason": "isClientIdentifierUrl は、client_id の文字列だけを判定する。事前に登録したクライアントも https の URL を client_id に使えるため、URL として正しいことは、文書を取得してよいことを意味しない。取得してよいかは、登録の有無と設定も見る usesMetadataDocument が判定する。この規則は通信も名前の解決もしないため、ホストが特別用途の IP アドレスを指すかを判定しない。ホストが IP アドレスの client_id も拒否しない。草案は、IP アドレスのホストを禁じていない。この規則は、saniwa が知らない、信頼するほかの認可サーバーとリソースサーバーの識別子とも比べない。この2つの確認は、外側の層が行う。",
       "relates": [
         "oauth-cimd/ssrf/special-use-addresses",
         "oauth-cimd/url/confusion"
@@ -8567,6 +8879,7 @@
       ],
       "constraints": [
         "session/claim-name/format",
+        "session/client-document/enabled",
         "session/metadata-value/format",
         "session/support/challenge-methods",
         "session/support/grant-types",
@@ -8760,6 +9073,18 @@
         "session/model/token-digest-table"
       ],
       "invariants": []
+    },
+    {
+      "id": "saniwa/model/document-publishers",
+      "title": "検査では、正直なクライアントの client_id を名乗る文書を、正直なクライアントだけが公開する",
+      "reason": "攻撃者は、自分の URL に任意の文書を公開できる。正直なクライアントの URL から攻撃者の文書が返ることは、TLS の検証と、外側の層が取得先の URL を変えないことで防ぐ。検査は、正直なクライアントの client_id と攻撃者の redirect_uri を組み合わせた文書を選ばない。攻撃者の文書が正直なクライアントの URL から返る場合は、文書の client_id が異なるときだけを検査する。",
+      "relates": [
+        "oauth-cimd/document/fetched-url"
+      ],
+      "constraints": [],
+      "invariants": [
+        "session/invariant/document-client-admitted"
+      ]
     },
     {
       "id": "saniwa/model/logical-time",
@@ -9084,6 +9409,7 @@
         "rfc8252/loopback/any-port"
       ],
       "constraints": [
+        "session/client-document/loopback-destination",
         "session/redirect-uri/http-loopback",
         "session/redirect-uri/loopback-hosts"
       ],
@@ -9482,7 +9808,8 @@
         "session/http/page-reason"
       ],
       "invariants": [
-        "session/invariant/authorization-response"
+        "session/invariant/authorization-response",
+        "session/invariant/document-failure-screen"
       ]
     },
     {
@@ -10309,8 +10636,43 @@
       ]
     },
     {
+      "id": "session/client-auth/document-client",
+      "title": "文書で登録するクライアントは、公開クライアントとして扱い、認証情報を付けた交換を拒否する。登録も文書も使えない client_id は、認証に失敗とする",
+      "kind": "condition",
+      "host": "関数 discoveredClientAuthenticated",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "oauth-cimd/client-auth/reject-credentials",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "oauth-cimd/discovery-error/token-endpoint",
+          "treatment": "partial",
+          "reason": "トークンエンドポイントでは文書を取得しないため、取得の失敗は起きない。文書で登録できない client_id に invalid_client を返すことだけを扱う。"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc6749/token-error/invalid-client",
+          "treatment": "partial",
+          "reason": "認証に失敗したことの判定だけを扱う。invalid_client を返すのは exchangeCode である。"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/client-document/public-client-only"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/client-document/at-start"
+        }
+      ]
+    },
+    {
       "id": "session/client-auth/known-client",
-      "title": "登録済みでないクライアントは、認証に失敗とする",
+      "title": "登録済みのクライアントは、文書で登録できる client_id でも、登録内容で認証する",
       "kind": "condition",
       "host": "関数 clientAuthenticated",
       "applied": true,
@@ -10321,6 +10683,10 @@
           "id": "rfc6749/token-error/invalid-client",
           "treatment": "partial",
           "reason": "認証に失敗したことの判定だけを扱う。invalid_client を返すのは exchangeCode である。"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/client-document/registered-first"
         }
       ]
     },
@@ -10499,6 +10865,29 @@
       ]
     },
     {
+      "id": "session/client-document/enabled",
+      "title": "設定が Enabled のときだけ、文書による登録を使い、メタデータで対応を示す",
+      "kind": "condition",
+      "host": "関数 clientDocumentsEnabled",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "oauth-cimd/server-metadata/support",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/client-document/setting"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/discovery/by-rule"
+        }
+      ]
+    },
+    {
       "id": "session/client-document/grant-types",
       "title": "文書の grant_types は、OP が対応する値を1つ以上含む",
       "kind": "condition",
@@ -10516,7 +10905,7 @@
           "kind": "requirement",
           "id": "oauth-cimd/discovery/empty-intersection",
           "treatment": "partial",
-          "reason": "grant_types だけを扱う。文書を拒否することだけを扱う。リクエストへの応答は、認可の操作につなぐ変更で扱う。"
+          "reason": "grant_types だけを扱う。文書を拒否することだけを扱う。認可リクエストの中止は discoveredRegistrationOf が扱う。草案は、認可エンドポイントで invalid_client を返す方法を定めないため、利用者に画面を返す。"
         }
       ]
     },
@@ -10532,6 +10921,24 @@
           "kind": "requirement",
           "id": "rfc7591/metadata/grant-types-default",
           "treatment": "asRequired"
+        }
+      ]
+    },
+    {
+      "id": "session/client-document/loopback-destination",
+      "title": "redirect_uri のホストが 127.0.0.1、[::1]、localhost か、末尾の要素が localhost の名前なら、スキームによらずループバックと示す",
+      "kind": "condition",
+      "host": "関数 presentationOf",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/client-document/presentation"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/redirect-uri/loopback-literal-hosts"
         }
       ]
     },
@@ -10628,11 +11035,25 @@
           "kind": "requirement",
           "id": "oauth-cimd/client-auth/abort-unsupported",
           "treatment": "partial",
-          "reason": "文書を拒否することだけを扱う。リクエストへの応答は、認可の操作につなぐ変更で扱う。"
+          "reason": "文書を拒否することだけを扱う。認可リクエストの中止は discoveredRegistrationOf が扱う。草案は、認可エンドポイントで invalid_client を返す方法を定めないため、利用者に画面を返す。"
         },
         {
           "kind": "decision",
           "id": "saniwa/client-document/public-client-only"
+        }
+      ]
+    },
+    {
+      "id": "session/client-document/not-registered",
+      "title": "登録済みの client_id には、文書を使わない",
+      "kind": "condition",
+      "host": "関数 usesMetadataDocument",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/client-document/registered-first"
         }
       ]
     },
@@ -10648,6 +11069,40 @@
           "kind": "requirement",
           "id": "oauth-cimd/restrictions/one-key-source",
           "treatment": "asRequired"
+        }
+      ]
+    },
+    {
+      "id": "session/client-document/presented",
+      "title": "文書で登録するクライアントには、client_id のホスト名と、redirect_uri のホスト名とスキームを、画面に渡す",
+      "kind": "condition",
+      "host": "関数 clientPresentation",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "oauth-cimd/display/hostname",
+          "treatment": "partial",
+          "reason": "画面に渡すことだけを扱う。表示は外側の層の要求である。"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/client-document/presentation"
+        }
+      ]
+    },
+    {
+      "id": "session/client-document/presented-parts",
+      "title": "画面に渡す値は、client_id と redirect_uri を URL として解釈できるときだけ作る。受け付けた認可リクエストの値は、どちらも解釈できる",
+      "kind": "match",
+      "host": "関数 clientPresentation",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/client-document/presentation"
         }
       ]
     },
@@ -10677,7 +11132,7 @@
           "kind": "requirement",
           "id": "oauth-cimd/redirect/registration-required",
           "treatment": "partial",
-          "reason": "文書が redirect_uri を1つ以上持つことだけを扱う。認可リクエストで登録を求めることは、認可の操作につなぐ変更で扱う。"
+          "reason": "文書が redirect_uri を1つ以上持つことだけを扱う。認可リクエストの redirect_uri と登録内容の照合は checkDestination が扱う。"
         },
         {
           "kind": "decision",
@@ -10703,7 +11158,7 @@
           "kind": "requirement",
           "id": "oauth-cimd/discovery/empty-intersection",
           "treatment": "partial",
-          "reason": "response_types だけを扱う。文書を拒否することだけを扱う。リクエストへの応答は、認可の操作につなぐ変更で扱う。"
+          "reason": "response_types だけを扱う。文書を拒否することだけを扱う。認可リクエストの中止は discoveredRegistrationOf が扱う。草案は、認可エンドポイントで invalid_client を返す方法を定めないため、利用者に画面を返す。"
         }
       ]
     },
@@ -11004,6 +11459,10 @@
         {
           "kind": "decision",
           "id": "saniwa/client-document/url-check-only"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/client-document/fetch-conditions"
         }
       ]
     },
@@ -11285,6 +11744,20 @@
       ]
     },
     {
+      "id": "session/config/client-id-metadata-documents",
+      "title": "クライアントのメタデータ文書による登録を使うかを、配備ごとに決める",
+      "kind": "constant",
+      "host": "定数 clientIdMetadataDocuments",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/client-document/setting"
+        }
+      ]
+    },
+    {
       "id": "session/config/code-lifetime",
       "title": "認可コードの有効期間は、1秒以上10分以下とする",
       "kind": "condition",
@@ -11431,6 +11904,11 @@
         },
         {
           "kind": "requirement",
+          "id": "oauth-cimd/authorization-response/iss",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
           "id": "rfc9207/metadata/issuer-identical",
           "treatment": "asRequired"
         },
@@ -11522,6 +12000,12 @@
       "rule": null,
       "basis": [
         {
+          "kind": "requirement",
+          "id": "oauth-cimd/prior-decision/scope",
+          "treatment": "partial",
+          "reason": "同意をクライアントごとに記録することだけを扱う。resource パラメーターには対応していない。"
+        },
+        {
           "kind": "decision",
           "id": "saniwa/consent/required-without-record"
         }
@@ -11556,10 +12040,64 @@
       ]
     },
     {
+      "id": "session/destination/document-rejected",
+      "title": "文書の検証に失敗したら、認可リクエストを中止し、リダイレクトしない",
+      "kind": "branch",
+      "host": "関数 discoveredRegistrationOf",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "oauth-cimd/discovery-error/abort",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "oauth-cimd/discovery-error/no-redirect",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "oauth-cimd/client-auth/abort-unsupported",
+          "treatment": "partial",
+          "reason": "認可リクエストの中止だけを扱う。"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/client-document/screens"
+        }
+      ]
+    },
+    {
+      "id": "session/destination/document-unavailable",
+      "title": "文書で登録する client_id の文書が無ければ、認可リクエストを中止し、リダイレクトしない",
+      "kind": "branch",
+      "host": "関数 discoveredRegistrationOf",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "oauth-cimd/discovery-error/abort",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "oauth-cimd/discovery-error/no-redirect",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/client-document/screens"
+        }
+      ]
+    },
+    {
       "id": "session/destination/known-client",
-      "title": "client_id が登録済みでなければ、リダイレクトしない",
+      "title": "client_id が登録済みでなく、文書でも登録できなければ、リダイレクトしない",
       "kind": "condition",
-      "host": "関数 registrationOf",
+      "host": "関数 discoveredRegistrationOf",
       "applied": true,
       "rule": null,
       "basis": [
@@ -11574,6 +12112,20 @@
           "id": "oidc-core/auth-request/validate",
           "treatment": "partial",
           "reason": "client_id と redirect_uri だけを検証する。他のパラメーターの検証は未対応。"
+        }
+      ]
+    },
+    {
+      "id": "session/destination/registered-first",
+      "title": "client_id が登録済みなら、渡された文書によらず、登録内容を使う",
+      "kind": "condition",
+      "host": "関数 registrationOf",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/client-document/registered-first"
         }
       ]
     },
@@ -11594,6 +12146,16 @@
         {
           "kind": "requirement",
           "id": "oidc-core/redirect-uri/exact-match",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "oauth-cimd/redirect/exact-match",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "oauth-cimd/redirect/loopback-exception",
           "treatment": "asRequired"
         },
         {
@@ -12346,6 +12908,10 @@
         {
           "kind": "decision",
           "id": "saniwa/response/error-page"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/client-document/screens"
         }
       ]
     },
@@ -16538,6 +17104,7 @@
     "browserIdOf",
     "checkBearerRequest",
     "checkTokenRequest",
+    "clientPresentation",
     "codeDiscardable",
     "codeLifetimeAllowed",
     "documentReadLimit",
@@ -16560,7 +17127,8 @@
     "tokenErrorResponse",
     "tokenIdOf",
     "tokenResponse",
-    "userInfo"
+    "userInfo",
+    "usesMetadataDocument"
   ],
   "uncountedConstraints": [],
   "ruleSets": [
@@ -16729,6 +17297,11 @@
         },
         {
           "kind": "requirement",
+          "id": "oauth-cimd/authorization-response/iss",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
           "id": "rfc9700/redirect/no-307",
           "treatment": "asRequired"
         },
@@ -16875,6 +17448,12 @@
       "title": "必要な同意なしにコードを発行しない。求められた scope のすべてに、発行したアカウントとクライアントの組の同意が記録されている",
       "basis": [
         {
+          "kind": "requirement",
+          "id": "oauth-cimd/prior-decision/scope",
+          "treatment": "partial",
+          "reason": "同意をクライアントごとに記録することだけを扱う。resource パラメーターには対応していない。"
+        },
+        {
           "kind": "decision",
           "id": "saniwa/consent/required-without-record"
         }
@@ -17016,6 +17595,216 @@
         "ignoreTokenRevocation",
         "neverExpiringToken",
         "releaseAllClaims"
+      ]
+    },
+    {
+      "id": "session/invariant/discovered-client-presented",
+      "name": "discoveredClientPresented",
+      "title": "文書で登録するクライアントのリクエストのすべての操作の画面は、client_id のホスト名、redirect_uri のホスト名とスキーム、ループバックかどうかを含む。登録済みのクライアントの画面は、これらを含まない",
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "oauth-cimd/display/hostname",
+          "treatment": "partial",
+          "reason": "画面に渡すことだけを扱う。表示は外側の層の要求である。"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/client-document/presentation"
+        }
+      ],
+      "mutants": [
+        "hideClientHost",
+        "hideLoopbackDestination"
+      ]
+    },
+    {
+      "id": "session/invariant/document-client-admitted",
+      "name": "documentClientAdmitted",
+      "title": "文書で登録するクライアントのリクエストは、文書の条件をすべて満たし、redirect_uri が文書にあるときだけ、操作を求めるか、コードを発行するか、エラーをリダイレクトで返す。ほかの場合は、リダイレクトを伴わない失敗になる",
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "oauth-cimd/url/simple-comparison",
+          "treatment": "partial",
+          "reason": "client_id が文字列として異なる文書を拒否することだけを扱う。"
+        },
+        {
+          "kind": "requirement",
+          "id": "oauth-cimd/document/client-id",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "oauth-cimd/document/status-ok",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "oauth-cimd/discovery/other-status",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "oauth-cimd/restrictions/no-client-secret",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "oauth-cimd/restrictions/shared-secret-methods",
+          "treatment": "partial",
+          "reason": "草案が名前を挙げた3つの方式だけを扱う。"
+        },
+        {
+          "kind": "requirement",
+          "id": "oauth-cimd/restrictions/no-private-key",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "oauth-cimd/restrictions/one-key-source",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "oauth-cimd/redirect/registration-required",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "oauth-cimd/redirect/exact-match",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "oauth-cimd/redirect/loopback-exception",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "oauth-cimd/client-auth/none-assumed",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "oauth-cimd/client-auth/no-registration-default",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "oauth-cimd/client-auth/recognize-list",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "oauth-cimd/client-auth/method-listed",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "oauth-cimd/client-auth/abort-unsupported",
+          "treatment": "partial",
+          "reason": "認可リクエストの中止だけを扱う。認可エンドポイントは invalid_client を返さず、画面を返す。"
+        },
+        {
+          "kind": "requirement",
+          "id": "oauth-cimd/discovery/intersection",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "oauth-cimd/discovery/empty-intersection",
+          "treatment": "partial",
+          "reason": "リクエストの拒否だけを扱う。認可エンドポイントは invalid_client を返さず、画面を返す。"
+        },
+        {
+          "kind": "requirement",
+          "id": "oauth-cimd/discovery-error/abort",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "oauth-cimd/discovery-error/no-redirect",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/client-document/public-client-only"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/client-document/application-type-inferred"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/model/document-publishers"
+        }
+      ],
+      "mutants": [
+        "acceptErrorDocument",
+        "acceptOtherClientDocument",
+        "acceptSecretInDocument",
+        "acceptUnsupportedDocumentMethod"
+      ]
+    },
+    {
+      "id": "session/invariant/document-client-code-bound",
+      "name": "documentClientCodeBound",
+      "title": "文書で登録するクライアントの認可コードは、開始で文書を受け入れたリクエストに発行したものだけである。認可コードは、そのリクエストの client_id、redirect_uri、code_challenge に束縛され、code_challenge を必ず持つ",
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/client-document/at-start"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/client-document/public-client-only"
+        }
+      ],
+      "mutants": [
+        "ignoreDocumentRedirectUri"
+      ]
+    },
+    {
+      "id": "session/invariant/document-failure-screen",
+      "name": "documentFailureScreen",
+      "title": "リダイレクトを伴わない失敗には、HTTP 400 の画面を返す。画面の理由は、文書で登録するクライアントの文書が無い場合、文書の条件を満たさない場合、redirect_uri が一致しない場合、どちらの方法でも登録できない client_id の場合で異なる",
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "oauth-cimd/discovery-error/no-redirect",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/client-document/screens"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/response/error-page"
+        }
+      ],
+      "mutants": [
+        "hideDocumentFailure"
+      ]
+    },
+    {
+      "id": "session/invariant/document-support-announced",
+      "name": "documentSupportAnnounced",
+      "title": "登録済みでないクライアントに、操作を求めるか、コードを発行するか、エラーをリダイレクトで返すなら、メタデータは文書による登録への対応を示す",
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "oauth-cimd/server-metadata/support",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/client-document/setting"
+        }
+      ],
+      "mutants": [
+        "hideDocumentSupport"
       ]
     },
     {
@@ -17179,8 +17968,13 @@
     {
       "id": "session/invariant/grant-authenticated",
       "name": "grantAuthenticated",
-      "title": "登録した方法と client_secret で認証した機密クライアントか、認証情報を付けない公開クライアントだけが、コードを交換できる",
+      "title": "登録した方法と client_secret で認証した機密クライアントか、認証情報を付けない公開クライアントだけが、コードを交換できる。文書で登録するクライアントは、公開クライアントとして扱う",
       "basis": [
+        {
+          "kind": "requirement",
+          "id": "oauth-cimd/client-auth/reject-credentials",
+          "treatment": "asRequired"
+        },
         {
           "kind": "requirement",
           "id": "rfc6749/token-request/require-client-auth",
@@ -17217,6 +18011,7 @@
         }
       ],
       "mutants": [
+        "acceptDocumentClientCredentials",
         "ignoreAuthenticationMethod",
         "ignoreClientSecret",
         "skipClientAuthentication"
@@ -17349,7 +18144,7 @@
     {
       "id": "session/invariant/invalid-destination-not-redirected",
       "name": "invalidDestinationNotRedirected",
-      "title": "client_id か redirect_uri が不正なリクエストは、リダイレクトを伴わない失敗になる",
+      "title": "client_id か redirect_uri が不正なリクエストは、リダイレクトを伴わない失敗になる。文書で登録するクライアントは、別の不変条件が扱う",
       "basis": [
         {
           "kind": "requirement",
@@ -17749,6 +18544,20 @@
       ]
     },
     {
+      "id": "session/invariant/registered-destination-kept",
+      "name": "registeredDestinationKept",
+      "title": "登録済みのクライアントのリクエストは、渡された文書の内容によらず、redirect_uri が登録内容と一致しないときだけ、リダイレクトを伴わない失敗になる",
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/client-document/registered-first"
+        }
+      ],
+      "mutants": [
+        "preferDocument"
+      ]
+    },
+    {
       "id": "session/invariant/renewal-keeps-accounts",
       "name": "renewalKeepsAccounts",
       "title": "ログインと新規登録で Cookie の値を替えると、新しい値は、認証したアカウントと、前の値でログイン済みだったすべてのアカウントを持つ。前の値は空になり、ほかの値は変わらない",
@@ -17977,7 +18786,7 @@
     {
       "id": "session/invariant/stolen-code-useless",
       "name": "stolenCodeUseless",
-      "title": "攻撃者が交換できるのは、攻撃者が選んだ code_challenge の認可リクエストに発行されたコードで、しかも公開クライアントか、攻撃者が運用するクライアントに発行されたものだけである。クライアントが始めたリクエストのコードと、ほかの機密クライアントのコードは、盗んでも交換できない",
+      "title": "攻撃者が交換できるのは、攻撃者が選んだ code_challenge の認可リクエストに発行されたコードで、しかも公開クライアントか、攻撃者が運用するクライアントに発行されたものだけである。クライアントが始めたリクエストのコードと、ほかの機密クライアントのコードは、盗んでも交換できない。文書で登録するクライアントは、公開クライアントとして扱う",
       "basis": [
         {
           "kind": "requirement",
@@ -18021,6 +18830,7 @@
         }
       ],
       "mutants": [
+        "documentClientTakesOtherCodes",
         "stolenCodeOfAnotherClient",
         "stolenCodeWithoutClientAuth",
         "stolenCodeWithoutVerifier"
@@ -18329,6 +19139,18 @@
       "summary": "none や create と他の値の併用を拒否しない"
     },
     {
+      "name": "acceptDocumentClientCredentials",
+      "invariant": "grantAuthenticated",
+      "invariantId": "session/invariant/grant-authenticated",
+      "summary": "文書で登録するクライアントが、認証情報を付けた交換も受け付ける"
+    },
+    {
+      "name": "acceptErrorDocument",
+      "invariant": "documentClientAdmitted",
+      "invariantId": "session/invariant/document-client-admitted",
+      "summary": "状態コードが 200 でない応答の文書を受け入れる"
+    },
+    {
       "name": "acceptForeignBrowser",
       "invariant": "foreignBrowserDenied",
       "invariantId": "session/invariant/foreign-browser-denied",
@@ -18377,6 +19199,12 @@
       "summary": "表示したアカウントと異なる対象の同意を受け付ける"
     },
     {
+      "name": "acceptOtherClientDocument",
+      "invariant": "documentClientAdmitted",
+      "invariantId": "session/invariant/document-client-admitted",
+      "summary": "文書の client_id が、リクエストの client_id と異なっていても受け入れる"
+    },
+    {
       "name": "acceptPkceDowngrade",
       "invariant": "exchangeBound",
       "invariantId": "session/invariant/exchange-bound",
@@ -18395,6 +19223,12 @@
       "summary": "2つ以上の方法や URL で送られたアクセストークンも受け付ける"
     },
     {
+      "name": "acceptSecretInDocument",
+      "invariant": "documentClientAdmitted",
+      "invariantId": "session/invariant/document-client-admitted",
+      "summary": "client_secret を含む文書を受け入れる"
+    },
+    {
       "name": "acceptTwoAuthMethods",
       "invariant": "tokenClientRead",
       "invariantId": "session/invariant/token-client-read",
@@ -18405,6 +19239,12 @@
       "invariant": "unsupportedParametersRejected",
       "invariantId": "session/invariant/unsupported-parameters-rejected",
       "summary": "code 以外の response_type を受け付ける"
+    },
+    {
+      "name": "acceptUnsupportedDocumentMethod",
+      "invariant": "documentClientAdmitted",
+      "invariantId": "session/invariant/document-client-admitted",
+      "summary": "認証の方式に none の無い文書を受け入れる"
     },
     {
       "name": "allowCodeReuse",
@@ -18503,6 +19343,12 @@
       "summary": "発行したアクセストークンの期限を確認せずに、使用済みの認可コードの記録を消してよいと判定する"
     },
     {
+      "name": "documentClientTakesOtherCodes",
+      "invariant": "stolenCodeUseless",
+      "invariantId": "session/invariant/stolen-code-useless",
+      "summary": "攻撃者が文書で登録したクライアントは、ほかのクライアントに発行されたコードも交換できる"
+    },
+    {
       "name": "dropChallenge",
       "invariant": "tokenEndpointResponses",
       "invariantId": "session/invariant/token-endpoint-responses",
@@ -18569,6 +19415,24 @@
       "summary": "アカウントの選択の画面に、選べるアカウントを渡さない"
     },
     {
+      "name": "hideClientHost",
+      "invariant": "discoveredClientPresented",
+      "invariantId": "session/invariant/discovered-client-presented",
+      "summary": "文書で登録するクライアントの画面に、ホスト名を渡さない"
+    },
+    {
+      "name": "hideDocumentFailure",
+      "invariant": "documentFailureScreen",
+      "invariantId": "session/invariant/document-failure-screen",
+      "summary": "文書の検証に失敗したことを、未登録のクライアントとして画面に示す"
+    },
+    {
+      "name": "hideDocumentSupport",
+      "invariant": "documentSupportAnnounced",
+      "invariantId": "session/invariant/document-support-announced",
+      "summary": "文書による登録を使う設定でも、メタデータで対応を否定する"
+    },
+    {
       "name": "hideIssuerSupport",
       "invariant": "metadataConsistent",
       "invariantId": "session/invariant/metadata-consistent",
@@ -18579,6 +19443,12 @@
       "invariant": "loginCookieMatchesSession",
       "invariantId": "session/invariant/login-cookie-matches-session",
       "summary": "ログインと新規登録の応答に、ログイン状態の Cookie の値を含めない"
+    },
+    {
+      "name": "hideLoopbackDestination",
+      "invariant": "discoveredClientPresented",
+      "invariantId": "session/invariant/discovered-client-presented",
+      "summary": "redirect_uri がループバックでも、ループバックでないと示す"
     },
     {
       "name": "hideRequestCookie",
@@ -18603,6 +19473,12 @@
       "invariant": "grantAuthenticated",
       "invariantId": "session/invariant/grant-authenticated",
       "summary": "認証の方法だけを確認し、client_secret の値を照合しない"
+    },
+    {
+      "name": "ignoreDocumentRedirectUri",
+      "invariant": "documentClientCodeBound",
+      "invariantId": "session/invariant/document-client-code-bound",
+      "summary": "redirect_uri を、文書から作った登録内容と照合しない"
     },
     {
       "name": "ignoreExpiry",
@@ -18771,6 +19647,12 @@
       "invariant": "nonePendingNever",
       "invariantId": "session/invariant/none-never-pending",
       "summary": "prompt=none でも操作が必要なら操作待ちにする"
+    },
+    {
+      "name": "preferDocument",
+      "invariant": "registeredDestinationKept",
+      "invariantId": "session/invariant/registered-destination-kept",
+      "summary": "登録済みのクライアントでも、文書の内容を登録内容より優先する。URL の client_id を登録した場合を、どの client_id も URL とみなすことで表す"
     },
     {
       "name": "publicPkceOptional",
@@ -19027,11 +19909,6 @@
   ],
   "unaddressed": [
     {
-      "requirement": "oauth-cimd/authorization-response/iss",
-      "lacks": "制約と不変条件",
-      "reason": "後の変更で扱う。認可応答は、既存の redirectOf が必ず iss を含める。文書で登録したクライアントへの応答は、認可の操作につなぐ変更で加える。"
-    },
-    {
       "requirement": "oauth-cimd/cache/no-errors",
       "lacks": "制約と不変条件",
       "reason": "外側の層は、documentRegistration が登録内容を返した応答だけをキャッシュする。 この処理は外側の層の要求であり、規則では確認していない。"
@@ -19042,54 +19919,9 @@
       "reason": "外側の層は、documentRegistration が登録内容を返した応答だけをキャッシュする。 この処理は外側の層の要求であり、規則では確認していない。"
     },
     {
-      "requirement": "oauth-cimd/client-auth/abort-unsupported",
-      "lacks": "不変条件",
-      "reason": "文書の検証 (documentRegistration) で確認する。この規則を認可の操作から呼ばないため、不変条件は無い。認可の操作につなぐ変更で、不変条件を加える。"
-    },
-    {
-      "requirement": "oauth-cimd/client-auth/method-listed",
-      "lacks": "不変条件",
-      "reason": "文書の検証 (documentRegistration) で確認する。この規則を認可の操作から呼ばないため、不変条件は無い。認可の操作につなぐ変更で、不変条件を加える。"
-    },
-    {
-      "requirement": "oauth-cimd/client-auth/no-registration-default",
-      "lacks": "不変条件",
-      "reason": "文書の検証 (documentRegistration) で確認する。この規則を認可の操作から呼ばないため、不変条件は無い。認可の操作につなぐ変更で、不変条件を加える。"
-    },
-    {
-      "requirement": "oauth-cimd/client-auth/none-assumed",
-      "lacks": "不変条件",
-      "reason": "文書の検証 (documentRegistration) で確認する。この規則を認可の操作から呼ばないため、不変条件は無い。認可の操作につなぐ変更で、不変条件を加える。"
-    },
-    {
-      "requirement": "oauth-cimd/client-auth/recognize-list",
-      "lacks": "不変条件",
-      "reason": "文書の検証 (documentRegistration) で確認する。この規則を認可の操作から呼ばないため、不変条件は無い。認可の操作につなぐ変更で、不変条件を加える。"
-    },
-    {
-      "requirement": "oauth-cimd/client-auth/reject-credentials",
-      "lacks": "制約と不変条件",
-      "reason": "後の変更で扱う。文書で登録したクライアントのトークンリクエストの認証は、認可の操作につなぐ変更で加える。"
-    },
-    {
-      "requirement": "oauth-cimd/discovery-error/no-redirect",
-      "lacks": "制約と不変条件",
-      "reason": "後の変更で扱う。documentRegistration は失敗の理由だけを返す。リダイレクトしない応答は、認可の操作につなぐ変更で加える。"
-    },
-    {
       "requirement": "oauth-cimd/discovery-error/token-endpoint",
-      "lacks": "制約と不変条件",
-      "reason": "後の変更で扱う。認可コードの交換では文書を取得しない設計とする。文書で登録したクライアントの交換の応答は、認可の操作につなぐ変更で決める。"
-    },
-    {
-      "requirement": "oauth-cimd/discovery/empty-intersection",
       "lacks": "不変条件",
-      "reason": "文書の検証 (documentRegistration) で確認する。この規則を認可の操作から呼ばないため、不変条件は無い。認可の操作につなぐ変更で、不変条件を加える。"
-    },
-    {
-      "requirement": "oauth-cimd/discovery/intersection",
-      "lacks": "不変条件",
-      "reason": "文書の検証 (documentRegistration) で確認する。この規則を認可の操作から呼ばないため、不変条件は無い。認可の操作につなぐ変更で、不変条件を加える。"
+      "reason": "認可コードの交換では文書を取得しないため、取得の失敗は起きない。文書で登録できない client_id の交換は、discoveredClientAuthenticated が失敗とし、invalid_client を返す。取得の失敗を表す入力がモデルに無いため、不変条件は無い。"
     },
     {
       "requirement": "oauth-cimd/discovery/no-redirect-following",
@@ -19097,64 +19929,9 @@
       "reason": "規則は、3xx を含む 200 以外の状態コードを拒否する。外側の層は、リダイレクトを追従せず、受け取った状態コードを規則に渡す。 この処理は外側の層の要求であり、規則では確認していない。"
     },
     {
-      "requirement": "oauth-cimd/discovery/other-status",
-      "lacks": "不変条件",
-      "reason": "文書の検証 (documentRegistration) で確認する。この規則を認可の操作から呼ばないため、不変条件は無い。認可の操作につなぐ変更で、不変条件を加える。"
-    },
-    {
-      "requirement": "oauth-cimd/document/client-id",
-      "lacks": "不変条件",
-      "reason": "文書の検証 (documentRegistration) で確認する。この規則を認可の操作から呼ばないため、不変条件は無い。認可の操作につなぐ変更で、不変条件を加える。"
-    },
-    {
       "requirement": "oauth-cimd/document/fetched-url",
       "lacks": "制約と不変条件",
       "reason": "規則は、文書の client_id をリクエストの client_id と比べる。外側の層は、client_id の文字列を変えずに取得先の URL とする。 この処理は外側の層の要求であり、規則では確認していない。"
-    },
-    {
-      "requirement": "oauth-cimd/document/status-ok",
-      "lacks": "不変条件",
-      "reason": "文書の検証 (documentRegistration) で確認する。この規則を認可の操作から呼ばないため、不変条件は無い。認可の操作につなぐ変更で、不変条件を加える。"
-    },
-    {
-      "requirement": "oauth-cimd/prior-decision/scope",
-      "lacks": "制約と不変条件",
-      "reason": "後の変更で扱う。同意は、既存の規則がクライアントごとに記録する。文書で登録したクライアントの同意は、認可の操作につなぐ変更で加える。resource パラメーターには対応していない。"
-    },
-    {
-      "requirement": "oauth-cimd/redirect/exact-match",
-      "lacks": "制約と不変条件",
-      "reason": "後の変更で扱う。文書から作った登録内容を、認可リクエストの redirect_uri と照合する処理は、認可の操作につなぐ変更で加える。照合には、既存の redirectUriMatches を使う。"
-    },
-    {
-      "requirement": "oauth-cimd/redirect/registration-required",
-      "lacks": "不変条件",
-      "reason": "文書の検証 (documentRegistration) で確認する。この規則を認可の操作から呼ばないため、不変条件は無い。認可の操作につなぐ変更で、不変条件を加える。"
-    },
-    {
-      "requirement": "oauth-cimd/restrictions/no-client-secret",
-      "lacks": "不変条件",
-      "reason": "文書の検証 (documentRegistration) で確認する。この規則を認可の操作から呼ばないため、不変条件は無い。認可の操作につなぐ変更で、不変条件を加える。"
-    },
-    {
-      "requirement": "oauth-cimd/restrictions/no-private-key",
-      "lacks": "不変条件",
-      "reason": "文書の検証 (documentRegistration) で確認する。この規則を認可の操作から呼ばないため、不変条件は無い。認可の操作につなぐ変更で、不変条件を加える。"
-    },
-    {
-      "requirement": "oauth-cimd/restrictions/one-key-source",
-      "lacks": "不変条件",
-      "reason": "文書の検証 (documentRegistration) で確認する。この規則を認可の操作から呼ばないため、不変条件は無い。認可の操作につなぐ変更で、不変条件を加える。"
-    },
-    {
-      "requirement": "oauth-cimd/restrictions/shared-secret-methods",
-      "lacks": "不変条件",
-      "reason": "文書の検証 (documentRegistration) で確認する。この規則を認可の操作から呼ばないため、不変条件は無い。認可の操作につなぐ変更で、不変条件を加える。"
-    },
-    {
-      "requirement": "oauth-cimd/server-metadata/support",
-      "lacks": "制約と不変条件",
-      "reason": "後の変更で扱う。文書による登録を認可の操作で使えないため、対応していると示さない。メタデータの項目は、認可の操作につなぐ変更で加える。"
     },
     {
       "requirement": "oauth-cimd/ssrf/no-loopback-in-production",
@@ -19169,37 +19946,32 @@
     {
       "requirement": "oauth-cimd/url/https-scheme",
       "lacks": "不変条件",
-      "reason": "client_id の URL の判定 (isClientIdentifierUrl) で確認する。この規則を認可の操作から呼ばないため、不変条件は無い。認可の操作につなぐ変更で、不変条件を加える。"
+      "reason": "client_id の URL の判定 (isClientIdentifierUrl) で確認し、認可の開始がこの規則を使う。検査用の対応表は正しい URL の代表値だけを持つため、不変条件では確認していない。評価器の単体テストで確認する。"
     },
     {
       "requirement": "oauth-cimd/url/no-dot-segments",
       "lacks": "不変条件",
-      "reason": "client_id の URL の判定 (isClientIdentifierUrl) で確認する。この規則を認可の操作から呼ばないため、不変条件は無い。認可の操作につなぐ変更で、不変条件を加える。"
+      "reason": "client_id の URL の判定 (isClientIdentifierUrl) で確認し、認可の開始がこの規則を使う。検査用の対応表は正しい URL の代表値だけを持つため、不変条件では確認していない。評価器の単体テストで確認する。"
     },
     {
       "requirement": "oauth-cimd/url/no-fragment",
       "lacks": "不変条件",
-      "reason": "client_id の URL の判定 (isClientIdentifierUrl) で確認する。この規則を認可の操作から呼ばないため、不変条件は無い。認可の操作につなぐ変更で、不変条件を加える。"
+      "reason": "client_id の URL の判定 (isClientIdentifierUrl) で確認し、認可の開始がこの規則を使う。検査用の対応表は正しい URL の代表値だけを持つため、不変条件では確認していない。評価器の単体テストで確認する。"
     },
     {
       "requirement": "oauth-cimd/url/no-normalization",
       "lacks": "不変条件",
-      "reason": "文書の検証 (documentRegistration) で確認する。この規則を認可の操作から呼ばないため、不変条件は無い。認可の操作につなぐ変更で、不変条件を加える。"
+      "reason": "規則は、client_id を正規化せずに文字列として比べる。表記だけが異なる client_id は代表値に無いため、不変条件では確認していない。評価器の単体テストで確認する。"
     },
     {
       "requirement": "oauth-cimd/url/no-userinfo",
       "lacks": "不変条件",
-      "reason": "client_id の URL の判定 (isClientIdentifierUrl) で確認する。この規則を認可の操作から呼ばないため、不変条件は無い。認可の操作につなぐ変更で、不変条件を加える。"
+      "reason": "client_id の URL の判定 (isClientIdentifierUrl) で確認し、認可の開始がこの規則を使う。検査用の対応表は正しい URL の代表値だけを持つため、不変条件では確認していない。評価器の単体テストで確認する。"
     },
     {
       "requirement": "oauth-cimd/url/path-required",
       "lacks": "不変条件",
-      "reason": "client_id の URL の判定 (isClientIdentifierUrl) で確認する。この規則を認可の操作から呼ばないため、不変条件は無い。認可の操作につなぐ変更で、不変条件を加える。"
-    },
-    {
-      "requirement": "oauth-cimd/url/simple-comparison",
-      "lacks": "不変条件",
-      "reason": "文書の検証 (documentRegistration) で確認する。この規則を認可の操作から呼ばないため、不変条件は無い。認可の操作につなぐ変更で、不変条件を加える。"
+      "reason": "client_id の URL の判定 (isClientIdentifierUrl) で確認し、認可の開始がこの規則を使う。検査用の対応表は正しい URL の代表値だけを持つため、不変条件では確認していない。評価器の単体テストで確認する。"
     },
     {
       "requirement": "oidc-core/authorization-endpoint/get-and-post",
@@ -19410,10 +20182,6 @@
       "reason": "MAY で OP が主体だが、文書の取得は純粋関数の外側の層の要求であるため、制約が無い。規則では確認していない。"
     },
     {
-      "requirement": "oauth-cimd/discovery-error/abort",
-      "reason": "SHOULD で OP が主体である。後の変更で扱う。認可リクエストの中止は、認可の操作につなぐ変更で加える。"
-    },
-    {
       "requirement": "oauth-cimd/discovery-error/inform-user",
       "reason": "SHOULD で OP が主体だが、利用者にエラーを知らせる画面の表示は、画面を持たないヘッドレスなモデルの範囲外である。"
     },
@@ -19434,16 +20202,8 @@
       "reason": "SHOULD で OP が主体だが、文書の取得は純粋関数の外側の層の要求であるため、制約が無い。規則では確認していない。"
     },
     {
-      "requirement": "oauth-cimd/display/hostname",
-      "reason": "SHOULD で OP が主体である。後の変更で扱う。画面に渡すホスト名は、認可の操作につなぐ変更で応答に加える。表示は外側の層の要求である。"
-    },
-    {
       "requirement": "oauth-cimd/privacy/no-user-information",
       "reason": "SHOULD で OP が主体だが、文書の取得は純粋関数の外側の層の要求であるため、制約が無い。規則では確認していない。"
-    },
-    {
-      "requirement": "oauth-cimd/redirect/loopback-exception",
-      "reason": "ポートの違いを許す例外である。後の変更で扱う。認可リクエストの redirect_uri との照合は、認可の操作につなぐ変更で加え、既存の redirectUriMatches の例外を使う。"
     },
     {
       "requirement": "oauth-cimd/url/client-normalizes",

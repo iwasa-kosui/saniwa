@@ -314,9 +314,14 @@ const reduceFields = (m: Module): Result<Module, FieldError> => {
 
   const abstractions = new Map(m.fnAbstractions.map((a) => [a.fn, a]));
   const init = rewriteBinds(m.init.binds, emptyEnv);
+  const isIntact = (type: TypeName): boolean => {
+    const d = typer.decls.get(type);
+    return d?.kind === "record" && d.fields.every((f) => isLive(type, f.name));
+  };
   const module: Module = {
     ...m,
     types,
+    ruleSets: m.ruleSets.filter((rs) => isIntact(rs.findings)),
     consts: m.consts.map((c) => ({ ...c, value: rewrite(c.value, emptyEnv) })),
     fns: m.fns.map((f) => ({ ...f, body: rewrite(f.body, new Map(f.params.map((p) => [p.name, p.ty]))) })),
     fnAbstractions: m.fnAbstractions.map((a) => ({ ...a, body: rewrite(a.body, new Map((abstractions.get(a.fn) ?? a).params.map((p) => [p.name, p.ty]))) })),

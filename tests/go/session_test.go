@@ -162,6 +162,23 @@ func TestIncompleteInputsPanic(t *testing.T) {
 	})
 }
 
+func TestClientIdMetadataDocumentsSetting(t *testing.T) {
+	document := value.Must(session.ParseClientId("https://client.example/client.json"))
+	for setting, expected := range map[session.ClientIdMetadataDocuments]bool{session.ClientIdMetadataDocumentsEnabled: true, session.ClientIdMetadataDocumentsDisabled: false} {
+		config := session.ModelConfig()
+		config.ClientIdMetadataDocuments = setting
+		p := value.Must(session.New(standard.Externs{}, config))
+		if used, announced := p.UsesMetadataDocument(document), p.ProviderMetadata().ClientIdMetadataDocumentSupported; used != expected || announced != expected {
+			t.Errorf("%s: 文書を使う判定は %v、メタデータは %v です", setting, used, announced)
+		}
+	}
+	mustPanic(t, "宣言に無い値です", func() {
+		config := session.ModelConfig()
+		config.ClientIdMetadataDocuments = ""
+		_, _ = session.New(standard.Externs{}, config)
+	})
+}
+
 // 読み込んでいないトークンを、無いものとして扱うと、有効なトークンを失効させられなくなる
 func TestCodeWithUnloadedTokenIsNotDiscardable(t *testing.T) {
 	p := provider()

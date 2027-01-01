@@ -140,7 +140,7 @@ describe("PKCE の設定", () => {
   });
 
   const start = (client: string, redirectUri: string, codeChallenge: Value, pkce: string): string => {
-    const params = record({ browser: "b1", client, redirectUri, prompt: "none", maxAge: tag("None"), idTokenHint: tag("None"), codeChallenge, nonce: tag("None"), clientState: tag("None"), challengeMethod: "S256", responseType: "code", scope: "openid", requestObject: tag("Absent"), malformed: false });
+    const params = record({ browser: "b1", client, redirectUri, prompt: "none", maxAge: tag("None"), idTokenHint: tag("None"), codeChallenge, nonce: tag("None"), clientState: tag("None"), challengeMethod: "S256", responseType: "code", scope: "openid", requestObject: tag("Absent"), malformed: false, document: tag("None") });
     const ctx = record({
       accounts: { kind: "set", items: ["a1"] },
       session: { kind: "map", entries: [["a1", 0]] },

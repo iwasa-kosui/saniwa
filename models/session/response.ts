@@ -3,6 +3,7 @@ import {
   optionOf, setOf, some,
 } from "../../src/dsl/core.ts";
 import type { FnSpec, P, T } from "../../src/dsl/core.ts";
+import { clientPresentation } from "./client-document.ts";
 import { codeIdOf, requestBindingOf } from "./confidential-values.ts";
 import * as dec from "./decisions.ts";
 import { errorCodeOf, errorPage, pageReasonOf, redirectOf, successStatus } from "./http.ts";
@@ -144,7 +145,7 @@ export const availableRequest = fn2(
 export const authorizationResponse = fn1(
   spec(
     "authorizationResponse",
-    "認可リクエストの状態と、操作したブラウザから、ブラウザに返す応答を決める。request には、識別子に対応するリクエストが無ければ None を渡す。期限を過ぎたリクエストには、存在しないリクエストと同じ応答を返す。presented には、ブラウザが送ったリクエストの Cookie の値のダイジェストを渡し、Cookie が無ければ None を渡す。issued には、この操作で発行した認可コードを渡し、refusal には、この操作を拒否した理由を渡す",
+    "認可リクエストの状態と、操作したブラウザから、ブラウザに返す応答を決める。request には、識別子に対応するリクエストが無ければ None を渡す。期限を過ぎたリクエストには、存在しないリクエストと同じ応答を返す。presented には、ブラウザが送ったリクエストの Cookie の値のダイジェストを渡し、Cookie が無ければ None を渡す。issued には、この操作で発行した認可コードを渡し、refusal には、この操作を拒否した理由を渡す。画面の discovered は、文書で登録したクライアントのときだけ Some になり、その値は clientPresentation が決める",
   ),
   param("input", AuthorizationResponseInput),
   AuthorizationResponse,
@@ -160,6 +161,7 @@ export const authorizationResponse = fn1(
                 InteractionPage.make({
                   status: successStatus,
                   client: req.get("client"),
+                  discovered: clientPresentation.call(req.get("client"), req.get("redirectUri")),
                   screen: interactionScreen.call(needed, req, pending, input.get("context")),
                   refusal: input.get("refusal"),
                 }),

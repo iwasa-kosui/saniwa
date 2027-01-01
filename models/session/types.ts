@@ -234,7 +234,11 @@ export const RedirectError = defineEnum("RedirectError", [
   "RequestNotSupported",
   "RequestUriNotSupported",
 ]);
-export const NoRedirectReason = defineEnum("NoRedirectReason", ["UnknownClient", "MismatchedRedirectUri"], { failureReason: true });
+export const NoRedirectReason = defineEnum(
+  "NoRedirectReason",
+  ["UnknownClient", "MismatchedRedirectUri", "ClientDocumentUnavailable", "ClientDocumentRejected"],
+  { failureReason: true },
+);
 export const PromptError = defineEnum("PromptError", ["UnknownValue"]);
 export const refusalReasons = [
   "WrongBrowser",
@@ -391,6 +395,7 @@ export const DocumentFailure = defineSum(
   { failureReason: true },
 );
 
+export const ClientIdMetadataDocuments = defineEnum("ClientIdMetadataDocuments", ["Disabled", "Enabled"]);
 export const PkceRequirement = defineEnum("PkceRequirement", ["PublicClients", "AllClients"]);
 export const OpSettings = defineRecord("OpSettings", { pkce: PkceRequirement });
 
@@ -436,6 +441,7 @@ export const StartParams = defineRecord("StartParams", {
   scope: ScopeParam,
   requestObject: RequestObjectUse,
   malformed: boolT,
+  document: optionOf(DocumentResponse),
 });
 
 export const Code = defineRecord("Code", {
@@ -536,7 +542,9 @@ export const AuthorizationRedirect = defineRecord("AuthorizationRedirect", {
   clientState: optionOf(ClientState),
   issuer: ServerUri,
 });
-export const PageReason = defineEnum("PageReason", ["UnknownClient", "MismatchedRedirectUri", "AlreadyCompleted", "UnknownRequest"]);
+export const PageReason = defineEnum("PageReason", [
+  "UnknownClient", "MismatchedRedirectUri", "ClientDocumentUnavailable", "ClientDocumentRejected", "AlreadyCompleted", "UnknownRequest",
+]);
 export const ErrorPage = defineRecord("ErrorPage", { status: intT, reason: PageReason });
 export const UnverifiedDestination = defineRecord("UnverifiedDestination", { client: ClientId, redirectUri: RedirectUri });
 export const ConsentScreen = defineRecord("ConsentScreen", { account: optionOf(AccountId), scopes: setOf(ScopeToken) });
@@ -547,7 +555,14 @@ export const Screen = defineSum("Screen", {
   Login: LoginTarget,
   Consent: ConsentScreen,
 });
-export const InteractionPage = defineRecord("InteractionPage", { status: intT, client: ClientId, screen: Screen, refusal: optionOf(Refusal) });
+export const ClientPresentation = defineRecord("ClientPresentation", { host: UriHost, redirectHost: UriHost, redirectScheme: UriScheme, loopback: boolT });
+export const InteractionPage = defineRecord("InteractionPage", {
+  status: intT,
+  client: ClientId,
+  discovered: optionOf(ClientPresentation),
+  screen: Screen,
+  refusal: optionOf(Refusal),
+});
 export const AuthorizationResponse = defineSum("AuthorizationResponse", {
   Interact: InteractionPage,
   Complete: unitT,
@@ -634,6 +649,7 @@ export const ProviderMetadata = defineRecord("ProviderMetadata", {
   requestParameterSupported: boolT,
   requestUriParameterSupported: boolT,
   authorizationResponseIssParameterSupported: boolT,
+  clientIdMetadataDocumentSupported: boolT,
 });
 
 export const allTypes = [
@@ -651,4 +667,5 @@ export const allTypes = [
   AuthorizationCode, AccessToken, BrowserSecret, RequestSecret, SecretDigest, ClaimName, PageReason, ConsentScreen, LoginTarget, Screen, InteractionPage, AuthorizationResponse, RequestCookie, RequestCookieRetention, StartResponse, SignInResponse, AuthorizationResponseInput, BearerError, PresentedToken, BearerParams, UserInfo, BearerErrorResponse, ClientLogin,
   ...registrationKit.types,
   PathSegment, DocumentCredential, DocumentAuthMethod, DocumentGrantType, DocumentResponseType, ClientDocument, DocumentResponse, DocumentFailure,
+  ClientIdMetadataDocuments, ClientPresentation,
 ] as const;

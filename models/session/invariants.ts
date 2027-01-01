@@ -30,6 +30,7 @@ import { effectiveApplicationType, loopbackHosts, parseRedirectUri, registeredCl
 import { checkTokenRequest, providerMetadata, tokenErrorOf, tokenErrorResponse, tokenResponse } from "./http.ts";
 import { idTokenLifetime, issuer } from "./id-token.ts";
 import { clientAuthenticated } from "./client-auth.ts";
+import { discoverable } from "./client-document-samples.ts";
 import { codeDiscardable, requestDiscardable, tokenDiscardable } from "./discardable-records.ts";
 import { requestCookieLimit, retainedRequestCookies } from "./request-cookie-limit.ts";
 import { authorizationResponse, signInResponse, startResponse } from "./response.ts";
@@ -88,7 +89,7 @@ export const consentRequired = invariant(
   {
     id: "session/invariant/consent-required",
     title: "必要な同意なしにコードを発行しない。求められた scope のすべてに、発行したアカウントとクライアントの組の同意が記録されている",
-    basis: [byDecision(dc.consentRequiredDecision)],
+    basis: [partial(rq.cimdDecisionScope, "同意をクライアントごとに記録することだけを扱う。resource パラメーターには対応していない。"), byDecision(dc.consentRequiredDecision)],
   },
   issuances.forall("issuance", (issuance) =>
     requests.at(issuance.get("request")).get("scopes").forall("scope", (scope) =>
@@ -332,14 +333,15 @@ const acceptedByRegistration = (client: ReturnType<typeof ClientId.lit>, credent
           PostCredentials: arm("post", (secret) => secretDigestOf.call(secret).eq(digest)),
         })),
     }),
-  );
+  ).or(discoverable(client).and(credentials.eq(ClientCredentials.of("NoCredentials"))));
 
 export const grantAuthenticated = invariant(
   "grantAuthenticated",
   {
     id: "session/invariant/grant-authenticated",
-    title: "登録した方法と client_secret で認証した機密クライアントか、認証情報を付けない公開クライアントだけが、コードを交換できる",
+    title: "登録した方法と client_secret で認証した機密クライアントか、認証情報を付けない公開クライアントだけが、コードを交換できる。文書で登録するクライアントは、公開クライアントとして扱う",
     basis: [
+      applies(rq.cimdAuthRejectCredentials),
       applies(rq.rfcExchangeRequireClientAuth),
       applies(rq.rfcExchangeAuthenticateClient),
       applies(rq.coreTokenValidationClientAuth),
@@ -543,6 +545,7 @@ export const authorizationResponseBound = invariant(
       applies(rq.rfcErrorCodes),
       applies(rq.rfcRedirectErrorNoRedirect),
       applies(rq.rfc9207Iss),
+      applies(rq.cimdResponseIss),
       applies(rq.rfc9700No307),
       applies(rq.rfc9700Use303),
       byDecision(dc.issuerInResponse),
@@ -1431,14 +1434,14 @@ type ClientX = ReturnType<typeof ClientId.lit>;
 type UriX = ReturnType<typeof RedirectUri.lit>;
 type PartsX = ReturnType<typeof UriParts.make>;
 
-const partsEqualExceptPort = (r: PartsX, u: PartsX) =>
+export const partsEqualExceptPort = (r: PartsX, u: PartsX) =>
   r.get("scheme").eq(u.get("scheme"))
     .and(r.get("hasAuthority").eq(u.get("hasAuthority")))
     .and(r.get("host").eq(u.get("host")))
     .and(r.get("path").eq(u.get("path")))
     .and(r.get("query").eq(u.get("query")));
 
-const withParts = (registered: UriX, requested: UriX, whenParsed: (r: PartsX, u: PartsX) => ReturnType<typeof bool>, otherwise: boolean) =>
+export const withParts = (registered: UriX, requested: UriX, whenParsed: (r: PartsX, u: PartsX) => ReturnType<typeof bool>, otherwise: boolean) =>
   matchResult(parseRedirectUri.call(registered), {
     Ok: arm("registeredParts", (r) =>
       matchResult(parseRedirectUri.call(requested), {
@@ -1448,13 +1451,13 @@ const withParts = (registered: UriX, requested: UriX, whenParsed: (r: PartsX, u:
     Err: () => bool(otherwise),
   });
 
-const isHttpLoopback = (p: PartsX) => p.get("scheme").eq(UriScheme.lit("http")).and(loopbackHosts.contains(p.get("host")));
+export const isHttpLoopback = (p: PartsX) => p.get("scheme").eq(UriScheme.lit("http")).and(loopbackHosts.contains(p.get("host")));
 
 const isNativeClient = (client: ClientX) =>
   registeredClients.keys().contains(client)
     .and(effectiveApplicationType.call(registeredClients.at(client).get("applicationType")).eq(ApplicationType.of("Native")));
 
-const allowedByRegistration = (client: ClientX, uri: UriX) =>
+export const allowedByRegistration = (client: ClientX, uri: UriX) =>
   registeredClients.keys().contains(client).and(
     registeredClients.at(client).get("redirectUris").exists("registered", (registered) =>
       withParts(
@@ -1552,7 +1555,7 @@ export const invalidDestinationNotRedirected = invariant(
   "invalidDestinationNotRedirected",
   {
     id: "session/invariant/invalid-destination-not-redirected",
-    title: "client_id か redirect_uri が不正なリクエストは、リダイレクトを伴わない失敗になる",
+    title: "client_id か redirect_uri が不正なリクエストは、リダイレクトを伴わない失敗になる。文書で登録するクライアントは、別の不変条件が扱う",
     basis: [
       partial(rq.rfcRedirectErrorNoRedirect, "client_id と redirect_uri が登録値と一致しない場合だけを扱う。欠落と、形式が不正な場合は、入力に含まれない。"),
       partial(rq.rfc9700RedirectExact, "例外を含む照合の結果を、登録内容と部品から確認する。"),
@@ -1563,7 +1566,7 @@ export const invalidDestinationNotRedirected = invariant(
     ],
   },
   requests.keys().forall("request", (rid) =>
-    allowedByRegistration(requests.at(rid).get("client"), requests.at(rid).get("redirectUri")).not().implies(
+    discoverable(requests.at(rid).get("client")).or(allowedByRegistration(requests.at(rid).get("client"), requests.at(rid).get("redirectUri"))).not().implies(
       matchSum(requests.at(rid).get("state"), {
         Pending: () => bool(false),
         Issued: () => bool(false),
@@ -1817,13 +1820,14 @@ export const reachLoopbackPortExchange = reach(
   "reachLoopbackPortExchange",
   "ネイティブクライアントのループバックで、登録と異なるポートの redirect_uri を使い、コードの発行から交換まで成功する",
   grants.exists("grant", (grant) =>
-    registeredClients.at(grant.get("client")).get("redirectUris").exists("registered", (registered) =>
-      withParts(
-        registered,
-        grant.get("redirectUri"),
-        (r, u) => partsEqualExceptPort(r, u).and(r.get("port").neq(u.get("port"))),
-        false,
-      ))),
+    registeredClients.keys().contains(grant.get("client")).and(
+      registeredClients.at(grant.get("client")).get("redirectUris").exists("registered", (registered) =>
+        withParts(
+          registered,
+          grant.get("redirectUri"),
+          (r, u) => partsEqualExceptPort(r, u).and(r.get("port").neq(u.get("port"))),
+          false,
+        )))),
 );
 export const reachTwoRequests = reach(
   "reachTwoRequests",

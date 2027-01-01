@@ -202,10 +202,51 @@ const documentSteps: readonly ClientDocumentStep[] = [
   step("読み取れなかった文書でも、client_id の失敗を先に返す", "documentRegistration", ["http://client.example/client.json", record({ status: 200, document: none })], failure("InvalidClientIdentifier")),
 ];
 
+const secureCallback = "https://app.example/callback";
+const presented = (host: string, redirectHost: string, redirectScheme: string, loopback: boolean): Value => some(record({ host, redirectHost, redirectScheme, loopback }));
+const present = (label: string, clientId: string, redirectUri: string, expected: Value): ClientDocumentStep => step(label, "clientPresentation", [clientId, redirectUri], expected);
+
+const register = (label: string, clientId: string, document: Value, expected: Value): ClientDocumentStep => step(label, "discoveredRegistrationOf", [clientId, document], expected);
+const secret = "secret-of-client-1-abcdefghijklmnopqrstuvwx";
+const authenticate = (label: string, clientId: string, credentials: Value, expected: boolean): ClientDocumentStep =>
+  step(label, "discoveredClientAuthenticated", [clientId, credentials], expected);
+
+const discoveredClientScenario: readonly ClientDocumentStep[] = [
+  step("文書の URL として正しく、登録済みでない client_id には、文書を使う", "usesMetadataDocument", [client], true),
+  step("ホストが IP アドレスの client_id にも、文書を使う", "usesMetadataDocument", ["https://127.0.0.1/client.json"], true),
+  step("登録済みの client_id には、文書を使わない", "usesMetadataDocument", ["c1"], false),
+  ...rejectedUrls.map(([what, url]) => step(`${what} client_id には、文書を使わない: ${url}`, "usesMetadataDocument", [url], false)),
+  present("client_id と redirect_uri のホスト名を区別して渡す", client, secureCallback, presented("client.example", "app.example", "https", false)),
+  present("国際化ドメイン名は、xn-- の表記のまま渡す", "https://xn--r8jz45g.example/client.json", secureCallback, presented("xn--r8jz45g.example", "app.example", "https", false)),
+  present("独自スキームの redirect_uri は、空のホスト名とスキームを渡す", client, "com.example.app:/callback", presented("client.example", "", "com.example.app", false)),
+  ...["127.0.0.1", "[::1]", "localhost", "app.localhost"].flatMap((host) =>
+    ["http", "https"].map((scheme) =>
+      present(`${scheme}://${host} の redirect_uri は、ループバックと示す`, client, `${scheme}://${host}:8080/callback`, presented("client.example", host, scheme, true)))),
+  present("localhost で始まる別の名前は、ループバックと示さない", client, "https://localhost.example/callback", presented("client.example", "localhost.example", "https", false)),
+  present("登録済みのクライアントには、値を渡さない", "c1", callback, none),
+  present("どちらの方法でも登録できない client_id には、値を渡さない", "cx", callback, none),
+  register("文書で登録する client_id は、受け入れた文書から登録内容を作る", client, some(responseOf({})), accepted),
+  register("文書で登録する client_id の文書が無ければ、失敗を返す", client, none, failure("ClientDocumentUnavailable")),
+  register("文書の検証に失敗したら、理由の詳細を含めずに失敗を返す", client, some(responseOf({}, 500)), failure("ClientDocumentRejected")),
+  register("文書を使わない client_id は、文書があっても未登録とする", "cx", some(responseOf({ clientId: some("cx") })), failure("UnknownClient")),
+  authenticate("認証情報の無い、文書で登録するクライアントの認証は成功する", client, tag("NoCredentials"), true),
+  authenticate("Basic の認証情報を付けた、文書で登録するクライアントの認証は失敗する", client, tag("BasicCredentials", secret), false),
+  authenticate("本文の認証情報を付けた、文書で登録するクライアントの認証は失敗する", client, tag("PostCredentials", secret), false),
+  authenticate("文書を使わない client_id の認証は失敗する", "cx", tag("NoCredentials"), false),
+  step("文書で登録したクライアントのログインの画面に、ホスト名を含める", "authorizationResponse", [record({
+    request: some(record({
+      binding: "h1", client, redirectUri: callback, scopes: set("openid"), prompts: set(), maxAge: none, idTokenHint: none, codeChallenge: none, nonce: none, clientState: none, expiresAt: 4,
+      state: tag("Pending", record({ selected: none, done: set(), authenticated: none })),
+    })),
+    presented: some("h1"), context: record({ accounts: set("a1"), session: { kind: "map", entries: [] }, consents: set() }), now: 0, issued: none, refusal: none,
+  })], tag("Interact", record({ status: 200, client, discovered: presented("client.example", "client.example", "https", false), screen: tag("Login", tag("AnyAccount")), refusal: none }))),
+];
+
 export const clientDocumentScenario: readonly ClientDocumentStep[] = [
   ...urlSteps,
   step("読み取る文書の上限は、5120バイトとする", "documentReadLimit", [], 5120),
   ...documentSteps,
+  ...discoveredClientScenario,
   ...invalidClientSteps,
   ...unusualNameSteps,
   step("状態コードが 200 の応答から、文書を取り出す", "readDocument", [responseOf({})], tag("Ok", record(document))),

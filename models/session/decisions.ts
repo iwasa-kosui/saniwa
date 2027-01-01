@@ -87,18 +87,25 @@ import {
   rfc9700InjectionLimit,
   rfc9700StolenCode,
   rfc9700MinimumPrivilege,
+  cimdAbortOnFailure,
   cimdAuthIgnoreUnsupported,
   cimdAuthMethodListed,
+  cimdAuthRejectCredentials,
   cimdAuthSelectSupported,
   cimdAuthUnsupported,
   cimdDocumentFetchedUrl,
+  cimdHostnameDisplay,
   cimdIdentifierConfusion,
+  cimdLoopbackFetchProduction,
+  cimdMetadataSupport,
   cimdNoRedirectFollowing,
+  cimdNoRedirectOnFailure,
   cimdOtherStatus,
   cimdSharedSecretMethodsAny,
   cimdSizeLimit,
   cimdSizeRecommended,
   cimdSpecialUseAddresses,
+  cimdTokenEndpointFailure,
   cimdUrlNoDotSegments,
   dcrApplicationTypeDefault,
   rfc7591UnknownIgnored,
@@ -806,7 +813,7 @@ export const clientIdentifierIsNotEnough = defineDecision({
   id: "saniwa/client-document/url-check-only",
   title: "client_id の URL の判定は、登録の有無と設定を見ない",
   reason:
-    "isClientIdentifierUrl は、client_id の文字列だけを判定する。事前に登録したクライアントも https の URL を client_id に使えるため、URL として正しいことは、文書を取得してよいことを意味しない。取得してよいかの判定は、認可の操作につなぐ変更で加える。この規則は通信も名前の解決もしないため、ホストが特別用途の IP アドレスを指すかを判定しない。ホストが IP アドレスの client_id も拒否しない。草案は、IP アドレスのホストを禁じていない。この規則は、saniwa が知らない、信頼するほかの認可サーバーとリソースサーバーの識別子とも比べない。この2つの確認は、外側の層が行う。",
+    "isClientIdentifierUrl は、client_id の文字列だけを判定する。事前に登録したクライアントも https の URL を client_id に使えるため、URL として正しいことは、文書を取得してよいことを意味しない。取得してよいかは、登録の有無と設定も見る usesMetadataDocument が判定する。この規則は通信も名前の解決もしないため、ホストが特別用途の IP アドレスを指すかを判定しない。ホストが IP アドレスの client_id も拒否しない。草案は、IP アドレスのホストを禁じていない。この規則は、saniwa が知らない、信頼するほかの認可サーバーとリソースサーバーの識別子とも比べない。この2つの確認は、外側の層が行う。",
   relates: [cimdSpecialUseAddresses, cimdIdentifierConfusion],
 });
 
@@ -863,6 +870,61 @@ export const documentUnusedProperties = defineDecision({
   reason:
     "草案は、文書の未知の項目の扱いを定めない。RFC 7591 は、登録のリクエストの未知の項目を無視するよう求めるが、草案は、この要求を文書に適用すると書いていない。saniwa は、同じ扱いを選ぶ。拒否すると、ほかの認可サーバー向けの項目を持つ文書を使えないためである。client_name も使わない。DSL の文字列は ASCII に限るため、日本語の名前を表せない。",
   relates: [rfc7591UnknownIgnored],
+});
+
+export const clientDocumentSetting = defineDecision({
+  id: "saniwa/client-document/setting",
+  title: "文書による登録を使うかは、配備ごとに設定で決める",
+  reason:
+    "文書による登録を使うと、事前に登録していないクライアントも認可リクエストを始められる。外側の層は、リクエストが指定した URL に接続することになる。この2つを受け入れるかは配備ごとに異なるため、saniwa は、設定 clientIdMetadataDocuments で Disabled か Enabled を選ばせる。Disabled では、文書を渡しても、登録済みでない client_id を拒否する。設定を真偽の値にしないのは、Go の実装が、真偽の値の設定漏れを検出できないためである。saniwa は、設定に従って、対応の有無をメタデータに明示する。",
+  relates: [cimdMetadataSupport],
+});
+
+export const registeredClientFirst = defineDecision({
+  id: "saniwa/client-document/registered-first",
+  title: "登録済みの client_id では、文書より登録内容を優先する",
+  reason:
+    "事前に登録したクライアントも、https の URL を client_id に使える。文書を優先すると、URL の内容を変えられる者が、登録済みの redirect_uri とクライアント認証を変更できる。このため saniwa は、登録済みの client_id では、渡された文書を見ない。外側の層は、登録済みの client_id の文書を取得しない。",
+});
+
+export const documentAtStart = defineDecision({
+  id: "saniwa/client-document/at-start",
+  title: "文書は認可の開始の入力として渡し、コードの交換では取得しない",
+  reason:
+    "文書を状態に保存すると、認証していないリクエストが、保存する記録を増やせる。saniwa は、文書を開始の入力として検証し、受け入れた結果を、認可リクエストと認可コードが持つ client_id、redirect_uri、code_challenge に残す。文書で登録するクライアントの認可コードは、開始で文書を受け入れたときだけ存在する。交換は、認可コードに束縛した値と照合し、文書を取得しない。この結果、一度も使われていない client_id で交換すると、invalid_client でなく invalid_grant になる。クライアントが文書を変更しても、進行中のリクエストは、開始のときに受け入れた redirect_uri で続く。文書から削除した redirect_uri は、認可リクエストと認可コードの期限までは使われる。文書による登録を使う配備では、認可リクエストの有効期間を600秒程度にする。",
+  relates: [cimdTokenEndpointFailure, cimdAuthRejectCredentials],
+});
+
+export const clientDocumentScreens = defineDecision({
+  id: "saniwa/client-document/screens",
+  title: "文書が無い場合と検証に失敗した場合は、異なる理由の画面を HTTP 400 で返す",
+  reason:
+    "文書が無い場合は、時間をおいた再試行で成功することがある。検証に失敗した場合は、クライアントの提供元が文書を直すまで成功しない。利用者への案内が異なるため、saniwa は、画面の理由を ClientDocumentUnavailable と ClientDocumentRejected に分ける。設定が Disabled の場合と、client_id が文書の URL として正しくない場合は、UnknownClient とする。どの場合もリダイレクトしない。認可エンドポイントで返す状態コードを、草案は定めない。リクエストが指定した URL の失敗でサーバーのエラーを増やさないよう、saniwa は 400 を返す。検証の失敗の詳細は画面に示さず、外側の層が documentRegistration の結果をログに残す。",
+  relates: [cimdAbortOnFailure, cimdNoRedirectOnFailure, cimdAuthUnsupported],
+});
+
+export const discoveredClientPresentation = defineDecision({
+  id: "saniwa/client-document/presentation",
+  title: "文書で登録したクライアントのすべての画面に、client_id のホスト名と redirect_uri の宛先を渡す",
+  reason:
+    "文書の名前とロゴは、クライアントの自己申告である。ホスト名は、文書を公開できる者を示す。saniwa は、画面の応答にホスト名を含め、自己申告の名前を渡さない。同意の画面だけでなく、ログイン、アカウントの選択、新規登録の画面にも渡す。利用者が認証情報を入力する前に、相手を示すためである。redirect_uri がループバックなら、端末の別のアプリが、ほかのクライアントの client_id を使って認可コードを受け取れる。このため saniwa は、ループバックかどうかを渡し、組み込むアプリケーションが警告を表示する。https のループバックも、コードを端末に送るため、対象に含める。国際化ドメイン名は xn-- の表記のまま渡す。登録済みのクライアントの表示名は、組み込むアプリケーションが持つ。",
+  relates: [cimdHostnameDisplay],
+});
+
+export const documentFetchConditions = defineDecision({
+  id: "saniwa/client-document/fetch-conditions",
+  title: "文書の取得を安全に行うことは、外側の層の要求とする",
+  reason:
+    "認可の開始は認証なしで呼べるため、誰でも外側の層に URL を取得させられる。外側の層は、名前を解決した後に実際に接続するアドレスを確認し、特別用途の IP アドレスに接続しない。確認と接続で名前を別々に解決すると、その間に答えを変えられる。IPv4 のアドレスを埋め込んだ IPv6 のアドレスも確認する。外側の層は、要求に Cookie、利用者の情報、Referer を付けず、TLS の証明書を検証し、取得の時間に上限を設ける。外側の層は、送信元と取得先ごとに取得の回数を制限し、同じ URL の同時の取得を1回にまとめ、取得を状態の保存のトランザクションの外で行う。規則は通信しないため、これらの条件を確認していない。",
+  relates: [cimdSpecialUseAddresses, cimdLoopbackFetchProduction, cimdNoRedirectFollowing],
+});
+
+export const documentPublishers = defineDecision({
+  id: "saniwa/model/document-publishers",
+  title: "検査では、正直なクライアントの client_id を名乗る文書を、正直なクライアントだけが公開する",
+  reason:
+    "攻撃者は、自分の URL に任意の文書を公開できる。正直なクライアントの URL から攻撃者の文書が返ることは、TLS の検証と、外側の層が取得先の URL を変えないことで防ぐ。検査は、正直なクライアントの client_id と攻撃者の redirect_uri を組み合わせた文書を選ばない。攻撃者の文書が正直なクライアントの URL から返る場合は、文書の client_id が異なるときだけを検査する。",
+  relates: [cimdDocumentFetchedUrl],
 });
 
 export const distinctEndpoints = defineDecision({
@@ -1119,6 +1181,13 @@ export const decisions = [
   documentApplicationTypeInferred,
   documentSizeBytes,
   documentUnusedProperties,
+  clientDocumentSetting,
+  registeredClientFirst,
+  documentAtStart,
+  clientDocumentScreens,
+  discoveredClientPresentation,
+  documentFetchConditions,
+  documentPublishers,
   distinctEndpoints,
   storedDigests,
   discardableRecords,

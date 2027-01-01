@@ -176,6 +176,15 @@ describe("リクエストの Cookie の本数の上限の設定", () => {
   });
 });
 
+describe("クライアントのメタデータ文書による登録の設定", () => {
+  it("Disabled では、文書の URL として正しい client_id にも、文書を使わない", () => {
+    const requested = [{ fn: "usesMetadataDocument", args: ["https://client.example/client.json"] }];
+    const answered = (variables: Readonly<Record<string, string>>): readonly string[] =>
+      responseKeys(harness.run(externTable(model, requested) + requestLines(requested), 0, false, variables));
+    expect([answered({}), answered({ SANIWA_CLIENT_ID_METADATA_DOCUMENTS: "Disabled" })]).toEqual([[key(true)], [key(false)]]);
+  });
+});
+
 describe("参照の評価器との差分テスト", () => {
   it("すべての依頼に1つずつ答える", () => {
     expect(actual).toHaveLength(cases.length);

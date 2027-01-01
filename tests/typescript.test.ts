@@ -354,6 +354,16 @@ describe("設定値の検証", () => {
     for (const bad of [-1, 0, 1, 50]) expect(start({ requestCookieLimit: runtime.int(bad) }), String(bad)).toThrow("設定 requestCookieLimit が条件に反しています");
   });
 
+  it("文書による登録は、設定が Enabled のときだけ使う", () => {
+    const client = session.ClientId.from("https://client.example/client.json");
+    const answered = (setting: session.ClientIdMetadataDocuments) => {
+      const rules = session.create(standardExterns, { ...session.modelConfig, clientIdMetadataDocuments: setting });
+      return [rules.usesMetadataDocument(client), rules.providerMetadata().clientIdMetadataDocumentSupported];
+    };
+    expect(answered(session.ClientIdMetadataDocuments.Enabled)).toEqual([true, true]);
+    expect(answered(session.ClientIdMetadataDocuments.Disabled)).toEqual([false, false]);
+  });
+
   it("発行者とエンドポイントは、クエリなどを含まない https の URL だけを受け付ける", () => {
     const uri = session.ServerUri.from;
     const at = (changed: Partial<runtime.Fields<session.Endpoints>>) => ({ endpoints: session.Endpoints.of({ ...session.modelConfig.endpoints, ...changed }) });

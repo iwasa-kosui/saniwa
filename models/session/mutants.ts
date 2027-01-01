@@ -8,7 +8,7 @@ import { profileClaims } from "./claims.ts";
 import { supportedScopes } from "./parameters.ts";
 import { recordedRequest, requestCookieCounted } from "./request-cookie-limit.ts";
 import { requestLifetime } from "./rules.ts";
-import { AccountId, AuthorizationRedirect, AuthorizationResponse, AuthorizationResult, BrowserId, BrowserSecret, ClientId, ClientState, ErrorCode, ErrorPage, HeaderValue, LoginTarget, Nonce, Operation, PageReason, RedirectUri, Refusal, RequestBindingId, RequestCookie, RequestId, Screen, ServerUri } from "./types.ts";
+import { AccountId, AuthorizationRedirect, AuthorizationResponse, AuthorizationResult, BrowserId, BrowserSecret, ClientId, ClientPresentation, ClientState, DocumentResponse, ErrorCode, ErrorPage, HeaderValue, LoginTarget, NoRedirectReason, Nonce, Operation, PageReason, RedirectUri, Refusal, RequestBindingId, RequestCookie, RequestId, Screen, ServerUri } from "./types.ts";
 
 const first = (args: readonly Expr[]): Expr => args[0] ?? constantFalse;
 
@@ -87,6 +87,13 @@ const dropConstraint = (name: string, target: string, summary: string, fn: strin
   target,
   summary,
   apply: (m) => rewriteFnBody(m, fn, (e) => (e.kind === "constraint" && e.constraint.id === id ? constantTrue : e)),
+});
+
+const failConstraint = (name: string, target: string, summary: string, fn: string, id: string): Mutation => ({
+  name,
+  target,
+  summary,
+  apply: (m) => rewriteFnBody(m, fn, (e) => (e.kind === "constraint" && e.constraint.id === id ? constantFalse : e)),
 });
 
 const countedCookie = (cookies: Expr, rid: Ident): Expr => ({
@@ -695,5 +702,65 @@ export const mutants: readonly Mutation[] = [
     summary: "code_challenge の無いコードを、code_verifier を付けて交換できる",
     apply: (m) =>
       rewriteFnBody(m, "verifierMatches", (e) => (e.kind === "binary" && e.op === "eq" && e.right.kind === "none" ? constantTrue : e)),
+  },
+  dropConstraint(
+    "acceptOtherClientDocument", "documentClientAdmitted", "文書の client_id が、リクエストの client_id と異なっていても受け入れる",
+    "documentIdentityFailure", "session/client-document/client-id",
+  ),
+  dropConstraint(
+    "acceptErrorDocument", "documentClientAdmitted", "状態コードが 200 でない応答の文書を受け入れる",
+    "readDocument", "session/client-document/status",
+  ),
+  failConstraint(
+    "acceptSecretInDocument", "documentClientAdmitted", "client_secret を含む文書を受け入れる",
+    "documentCredentialFailure", "session/client-document/no-client-secret",
+  ),
+  dropConstraint(
+    "acceptUnsupportedDocumentMethod", "documentClientAdmitted", "認証の方式に none の無い文書を受け入れる",
+    "documentAuthenticationFailure", "session/client-document/none-selectable",
+  ),
+  {
+    name: "preferDocument",
+    target: "registeredDestinationKept",
+    summary: "登録済みのクライアントでも、文書の内容を登録内容より優先する。URL の client_id を登録した場合を、どの client_id も URL とみなすことで表す",
+    apply: (m) =>
+      rewriteFnBody(
+        rewriteFnBody(replaceCalls(m, "isClientIdentifierUrl", () => constantTrue), "usesMetadataDocument", (e) => (e.kind === "constraint" && e.constraint.id === "session/client-document/not-registered" ? constantTrue : e)),
+        "registrationOf",
+        (e) =>
+          e.kind === "constraint" && e.constraint.id === "session/destination/registered-first"
+            ? { kind: "binary", op: "and", left: e, right: { kind: "binary", op: "eq", left: { kind: "ref", name: identOf("document") }, right: none(DocumentResponse).expr } }
+            : e,
+      ),
+  },
+  {
+    name: "hideDocumentFailure",
+    target: "documentFailureScreen",
+    summary: "文書の検証に失敗したことを、未登録のクライアントとして画面に示す",
+    apply: (m) =>
+      rewriteFnBody(m, "pageReasonOf", (e) => (e.kind === "enumLit" && e.member === "ClientDocumentRejected" ? PageReason.of("UnknownClient").expr : e)),
+  },
+  stub("hideClientHost", "discoveredClientPresented", "文書で登録するクライアントの画面に、ホスト名を渡さない", "clientPresentation", () => none(ClientPresentation).expr),
+  failConstraint(
+    "hideLoopbackDestination", "discoveredClientPresented", "redirect_uri がループバックでも、ループバックでないと示す",
+    "presentationOf", "session/client-document/loopback-destination",
+  ),
+  changeField("hideDocumentSupport", "documentSupportAnnounced", "文書による登録を使う設定でも、メタデータで対応を否定する", "providerMetadata", "clientIdMetadataDocumentSupported", constantFalse),
+  stub("ignoreDocumentRedirectUri", "documentClientCodeBound", "redirect_uri を、文書から作った登録内容と照合しない", "checkDestination", () => none(NoRedirectReason).expr),
+  {
+    name: "acceptDocumentClientCredentials",
+    target: "grantAuthenticated",
+    summary: "文書で登録するクライアントが、認証情報を付けた交換も受け付ける",
+    apply: (m) => rewriteFnBody(m, "discoveredClientAuthenticated", (e) => (e.kind === "call" && e.fn === "credentialsMatch" ? constantTrue : e)),
+  },
+  {
+    name: "documentClientTakesOtherCodes",
+    target: "stolenCodeUseless",
+    summary: "攻撃者が文書で登録したクライアントは、ほかのクライアントに発行されたコードも交換できる",
+    apply: (m) =>
+      rewriteFnBody(m, "clientMatches", (e) =>
+        e.kind === "constraint"
+          ? { ...e, body: { kind: "binary", op: "or", left: e.body, right: { kind: "binary", op: "eq", left: { kind: "ref", name: identOf("client") }, right: ClientId.lit("attacker_document").expr } } }
+          : e),
   },
 ];
