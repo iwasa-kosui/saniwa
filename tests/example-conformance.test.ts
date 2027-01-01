@@ -22,7 +22,7 @@ import { none, ValueSet } from "../generated/typescript/runtime.ts";
 import { ClientAuthentication, ClientRegistration } from "../generated/typescript/session.ts";
 import { standardExterns } from "../generated/typescript/standard.ts";
 import { createVisitor } from "./support/example-demo.ts";
-import { formBody, jsonOf, loopback } from "./support/example-op.ts";
+import { formBody, jsonOf, loopback, textIn } from "./support/example-op.ts";
 
 let directory = "";
 let conformance: ConformanceProvider;
@@ -122,6 +122,85 @@ describe("適合試験用の OpenID Provider", () => {
       const { result } = await authorize(provider.value.handler, client);
       expect([result.url.origin, result.url.searchParams.get("error"), result.url.searchParams.has("code")]).toEqual([new URL(redirectUri).origin, "invalid_request", false]);
     }
+  });
+});
+
+describe("適合試験用の利用者のクレーム", () => {
+  const everyScope = "openid profile email address phone";
+
+  const claimsOf = async (scope: string) => {
+    const client = conformance.credentials.clients.basic;
+    const tokens = await jsonOf(await exchange(client, "client_secret_basic", { code: await codeFor(client, { scope }) }));
+    const authorization = `Bearer ${textIn(tokens, "access_token")}`;
+    const response = await conformance.handler(new Request(`${conformanceIssuer}/userinfo`, { headers: { authorization } }), loopback);
+    expect(response.status).toBe(200);
+    const [, payload = ""] = textIn(tokens, "id_token").split(".");
+    const idToken = new Map(Object.entries(JSON.parse(Buffer.from(payload, "base64url").toString("utf8"))));
+    return { info: Object.fromEntries(await jsonOf(response)), idToken };
+  };
+
+  it("すべての scope を要求すると、UserInfo は sub と登録したすべてのクレームを返す", async () => {
+    const { info, idToken } = await claimsOf(everyScope);
+    expect(info).toStrictEqual({
+      sub: idToken.get("sub"),
+      name: "Conformance Example User",
+      given_name: "Conformance",
+      middle_name: "Example",
+      family_name: "User",
+      nickname: "Connie",
+      preferred_username: "conformance",
+      profile: "https://op-user.example.com/profile",
+      picture: "https://op-user.example.com/picture.png",
+      website: "https://op-user.example.com/",
+      gender: "other",
+      birthdate: "1990-01-01",
+      zoneinfo: "Asia/Tokyo",
+      locale: "en-US",
+      updated_at: 1_767_225_600,
+      email: "conformance@example.com",
+      email_verified: true,
+      phone_number: "+12025550100",
+      phone_number_verified: true,
+      address: {
+        formatted: "100 Example Street, Example City, Example State 00000, US",
+        street_address: "100 Example Street",
+        locality: "Example City",
+        region: "Example State",
+        postal_code: "00000",
+        country: "US",
+      },
+    });
+  });
+
+  it("UserInfo の値は null と空文字を含まず、クレームごとの JSON の型を持つ", async () => {
+    const { info } = await claimsOf(everyScope);
+    const { email_verified, phone_number_verified, updated_at, address } = info;
+    expect(Object.values(info).filter((value) => value === null || value === "")).toEqual([]);
+    expect([typeof email_verified, typeof phone_number_verified, typeof updated_at, typeof address, Array.isArray(address)])
+      .toEqual(["boolean", "boolean", "number", "object", false]);
+    const members = Object.values(Object(address));
+    expect(members.length).toBeGreaterThan(0);
+    expect(members.filter((member) => typeof member !== "string" || member === "")).toEqual([]);
+  });
+
+  it("Discovery の claims_supported は UserInfo のすべてのクレームを含み、どこにも現れない名前を持たない", async () => {
+    const { info, idToken } = await claimsOf(everyScope);
+    const metadata = await jsonOf(await conformance.handler(new Request(`${conformanceIssuer}/.well-known/openid-configuration`), loopback));
+    const published = metadata.get("claims_supported");
+    if (!Array.isArray(published)) throw new Error("claims_supported が配列ではありません");
+    const returned = new Set([...Object.keys(info), ...idToken.keys()]);
+    expect(published).toEqual(expect.arrayContaining(Object.keys(info)));
+    expect(published.filter((name) => !returned.has(name))).toEqual([]);
+  });
+
+  it("scope が openid だけなら、UserInfo は sub だけを返す", async () => {
+    const { info, idToken } = await claimsOf("openid");
+    expect(info).toStrictEqual({ sub: idToken.get("sub") });
+  });
+
+  it("ID トークンに name と email を含めない", async () => {
+    const { idToken } = await claimsOf(everyScope);
+    expect([idToken.has("sub"), idToken.has("name"), idToken.has("email")]).toEqual([true, false, false]);
   });
 });
 
