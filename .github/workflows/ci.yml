@@ -32,7 +32,7 @@ jobs:
         run: |
           printf '%s\n' 'module warm {' '  var x: int' "  action init = x' = 0" "  action step = x' = x" '}' > "$RUNNER_TEMP/warm.qnt"
           pnpm exec quint run --max-samples=1 --max-steps=1 "$RUNNER_TEMP/warm.qnt"
-      - run: pnpm test --exclude '**/{go,rust,java}.test.ts'
+      - run: pnpm test --exclude '**/{go,rust,java,blood}.test.ts'
       - run: pnpm gen
       - name: Verify generated files are up to date
         run: |
@@ -88,6 +88,10 @@ jobs:
             setup: |
               rustup toolchain install 1.100.1 --profile minimal --component rustfmt
               rustup default 1.100.1
+          - language: blood
+            setup: |
+              clang --version
+              test "$(clang -dumpversion | cut -d. -f1)" -ge 16
     name: implementation (${{ matrix.language }})
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -98,5 +102,16 @@ jobs:
         with:
           node-version: 24
       - run: ${{ matrix.setup }}
+      - name: Download the Blood toolchain
+        if: matrix.language == 'blood'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          archive=blood-0.0.30-linux-x86_64.tar.gz
+          mkdir -p "$RUNNER_TEMP/blood-download" "$RUNNER_TEMP/blood"
+          gh release download v0.0.30 --repo anomalyco/blood --pattern "$archive" --dir "$RUNNER_TEMP/blood-download"
+          echo "634709a5df3dcea0b6922ad6d48c426cfe92987f1457c4a13e678ab4915cf1ab  $RUNNER_TEMP/blood-download/$archive" | sha256sum --check --strict
+          tar -xzf "$RUNNER_TEMP/blood-download/$archive" -C "$RUNNER_TEMP/blood"
+          echo "SANIWA_BLOOD=$RUNNER_TEMP/blood/blood" >> "$GITHUB_ENV"
       - run: pnpm install --frozen-lockfile
       - run: pnpm test ${{ matrix.language }}.test.ts

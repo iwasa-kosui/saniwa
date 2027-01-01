@@ -6,6 +6,7 @@ import {
   mapOf, matchOption, ok, pick, respond, setLit, setOf, some, stateVar, stepMatchResult, steps, unitT, withoutResponse,
 } from "../src/dsl/core.ts";
 import type { DeclaredBody, IntD, PlainBody, X } from "../src/dsl/core.ts";
+import { emitBlood } from "../src/emit/blood/emit.ts";
 import { emitGo } from "../src/emit/go/emit.ts";
 import { lowerActions } from "../src/emit/implementation/lower.ts";
 import { emitJava } from "../src/emit/java/emit.ts";
@@ -249,7 +250,7 @@ describe("応答の宣言", () => {
     expect(reasonsOf(clash)).toContain("関数 touchResponse: 応答の関数の名前が、ほかの定義と重なっています");
   });
 
-  it.each([["TypeScript", emitTypeScript], ["Go", emitGo], ["Java", emitJava], ["Rust", emitRust]] as const)(
+  it.each([["TypeScript", emitTypeScript], ["Go", emitGo], ["Java", emitJava], ["Rust", emitRust], ["Blood", emitBlood]] as const)(
     "%s の生成は、宣言の無い操作があると失敗する",
     (_language, emit) => {
       const actions = sessionModule.actions.map((a) => {

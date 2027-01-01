@@ -362,6 +362,7 @@ describe("セッションのモデルの要求", () => {
       "oidc-discovery",
       "oidc-prompt-create",
       "owasp-asvs",
+      "rfc10017",
       "rfc3986",
       "rfc6265",
       "rfc6749",
