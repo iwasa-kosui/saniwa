@@ -266,8 +266,21 @@ const extraFns = (): readonly FnDef[] => {
   const listOf = (joined: string): Expr => ({ kind: "split", value: id("UriHost", joined), separator: ".", into: typeName("HostLabel") });
   const accountsOf = (o: Expr): Expr => matchOption(o, account, "chosen", set(account, ref("chosen")), set(account));
   const table = Ty.map(Ty.int, Ty.int);
+  const refusal = named("Refusal");
+  const result = Ty.result(account, refusal);
+  const some = (value: Expr): Expr => ({ kind: "some", value, inner: account });
+  const ok = (value: Expr): Expr => ({ kind: "ok", value, okTy: account, errTy: refusal });
+  const err = (value: Expr): Expr => ({ kind: "err", value, okTy: account, errTy: refusal });
+  const literalEquality = (op: "eq" | "neq", suffix: string): readonly FnDef[] => [
+    fn(`extraSomeSome${suffix}`, { left: account, right: account }, Ty.bool, bin(op, some(ref("left")), some(ref("right")))),
+    fn(`extraSomeVariable${suffix}`, { wanted: account, given: Ty.option(account) }, Ty.bool, bin(op, some(ref("wanted")), ref("given"))),
+    fn(`extraOkVariable${suffix}`, { wanted: account, given: result }, Ty.bool, bin(op, ok(ref("wanted")), ref("given"))),
+    fn(`extraErrVariable${suffix}`, { wanted: refusal, given: result }, Ty.bool, bin(op, err(ref("wanted")), ref("given"))),
+  ];
 
   return [
+    ...literalEquality("eq", "Eq"),
+    ...literalEquality("neq", "Neq"),
     fn("extraFilter", { numbers: Ty.set(Ty.int), limit: Ty.int }, Ty.set(Ty.int), quantify("filter", ref("numbers"), "n", bin("gt", ref("n"), ref("limit")))),
     fn("extraForall", { consents: Ty.set(named("Consent")), client: named("ClientId") }, Ty.bool, quantify("forall", ref("consents"), "c", bin("neq", field(ref("c"), "client"), ref("client")))),
     fn("extraMapSet", { consents: Ty.set(named("Consent")) }, Ty.set(account), quantify("mapSet", ref("consents"), "c", field(ref("c"), "account"))),
@@ -505,6 +518,22 @@ describe("生成できないもの", () => {
   it("集合を含む値を、集合の要素にすれば失敗する", () => {
     const nested = fn("extraNested", { sets: Ty.set(Ty.set(Ty.int)) }, Ty.bool, bool(true));
     expect(reasons(withFns(nested))).toContain("集合か Map を含む値を、集合の要素か Map のキーにしています");
+  });
+
+  it("集合や Map を作る式が、集合を含む値を要素かキーにすれば失敗する", () => {
+    const request = named("AuthRequest");
+    const size = (set: Expr): Expr => ({ kind: "size", set });
+    const mapped: Expr = { kind: "quantify", op: "mapSet", set: ref("numbers"), param: ident("n"), body: ref("req") };
+    const built: readonly (readonly [string, Expr])[] = [
+      ["mapSet", size(mapped)],
+      ["setLit のレコード", size({ kind: "setLit", elem: request, items: [ref("req")] })],
+      ["setLit の集合", size({ kind: "setLit", elem: Ty.set(Ty.int), items: [ref("numbers")] })],
+      ["mapLit", { kind: "mapGet", map: { kind: "mapLit", key: request, value: Ty.int, entries: [] }, key: ref("req") }],
+    ];
+    for (const [label, body] of built) {
+      const made = fn("extraNested", { numbers: Ty.set(Ty.int), req: request }, Ty.int, body);
+      expect(reasons(withFns(made)), label).toContain("集合か Map を含む値を、集合の要素か Map のキーにしています");
+    }
   });
 
   it("型と関数の名前が、生成物の使う名前と重なれば失敗する", () => {

@@ -282,6 +282,7 @@ export const emitBlood = (model: Module, options: BloodOptions): Result<BloodOut
           return owned(method(receiver, memberName(e.fn), ...args));
         }
         case "setLit":
+          hashed(e.elem);
           return owned(e.items.length === 0 ? call(`Set.new<${bloodType(e.elem)}>`) : call(`saniwa.set_of<${bloodType(e.elem)}>`, array(e.items.map((i) => value(i, env)))));
         case "contains":
           return owned(
@@ -298,6 +299,7 @@ export const emitBlood = (model: Module, options: BloodOptions): Result<BloodOut
         case "quantify": {
           const set = borrowed(e.set, env, false);
           const f = closure(e.param, elemOf(e.set, env), e.body, env, false);
+          if (e.op === "mapSet") hashed(elemOf(e, env));
           if (e.op === "filter" || e.op === "mapSet") return owned(call(e.op === "filter" ? "saniwa.set_filter" : "saniwa.set_map", set, f));
           return owned(call(e.op === "exists" ? "saniwa.set_any" : "saniwa.set_all", set, f));
         }
@@ -321,6 +323,7 @@ export const emitBlood = (model: Module, options: BloodOptions): Result<BloodOut
           return owned(call("saniwa.split", method(method(borrowed(e.value, env, false), "as_str"), "to_owned"), text(quote(e.separator)), wrap));
         }
         case "mapLit": {
+          hashed(e.key);
           if (e.entries.length === 0) return owned(call(`Map.new<${bloodType(e.key)}, ${bloodType(e.value)}>`));
           const entries = e.entries.map((en): Node => ({ kind: "tuple", items: [value(en.key, env), value(en.value, env)] }));
           return owned(call(`saniwa.map_of<${bloodType(e.key)}, ${bloodType(e.value)}>`, array(entries)));
@@ -349,8 +352,8 @@ export const emitBlood = (model: Module, options: BloodOptions): Result<BloodOut
     const operand = (n: Node): Node =>
       inside(n, (x) => (isBranching(x) || x.kind === "struct" || x.kind === "is" || (x.kind === "infix" && ["&&", "||"].includes(x.symbol)) ? paren(x) : x));
 
-    const side = (e: Expr, env: Env): Node =>
-      inside(borrowed(e, env), (x) => (x.kind === "infix" || x.kind === "is" || x.kind === "struct" || isBranching(x) ? paren(x) : x));
+    const side = (e: Expr, env: Env, typed = true): Node =>
+      inside(borrowed(e, env, typed), (x) => (x.kind === "infix" || x.kind === "is" || x.kind === "struct" || isBranching(x) ? paren(x) : x));
 
     const equality = (op: "eq" | "neq", left: Expr, right: Expr, env: Env): Node => {
       const isText = (e: Expr): boolean => e.kind === "strLit" || e.kind === "idLit";
@@ -367,7 +370,7 @@ export const emitBlood = (model: Module, options: BloodOptions): Result<BloodOut
       }
       const symbol = comparisons[op] ?? "";
       if (right.kind === "strLit" || right.kind === "idLit") return infix(symbol, method(borrowed(left, env, false), "as_str"), text(quote(right.value)));
-      return infix(symbol, side(left, env), side(right, env));
+      return infix(symbol, side(left, env, false), side(right, env));
     };
 
     const binary = (op: BinaryOp, left: Expr, right: Expr, env: Env): Node => {
