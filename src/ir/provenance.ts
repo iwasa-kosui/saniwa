@@ -33,8 +33,15 @@ const obligations: Readonly<Record<Keyword, Obligation>> = {
   語なし: "記述",
 };
 
+const statedKeywords = new RegExp(
+  `(?<![A-Za-z])(?:${keywords.filter((k) => k !== "語なし").sort((a, b) => b.length - a.length).join("|")})(?![A-Za-z])`,
+  "gu",
+);
+
 export const Keyword = {
   obligationOf: (keyword: Keyword): Obligation => obligations[keyword],
+  appearsIn: (keyword: Keyword, quote: string): boolean =>
+    keyword === "語なし" || Array.from(quote.replace(/\s+/gu, " ").matchAll(statedKeywords), ([found]) => found).includes(keyword),
 };
 
 export type Subject = "OP" | "RP" | "利用者" | "明示なし" | "その他";
@@ -45,7 +52,7 @@ export type KeywordNotice =
       readonly section: SectionRef;
       readonly url: string;
       readonly quote: string;
-      readonly quoteVerified: boolean;
+      readonly verified: boolean;
     }
   | { readonly kind: "none"; readonly url: string; readonly note: string };
 
@@ -57,34 +64,46 @@ export type DocumentDef = {
   readonly keywordNotice: KeywordNotice;
 };
 
-export type RequirementDef = {
-  readonly id: RequirementId;
-  readonly title: string;
+export type SourceDef = {
   readonly document: DocumentId;
   readonly section: SectionRef;
   readonly url: string;
-  readonly keyword: Keyword;
+};
+
+export type StatementDef = {
+  readonly level: Keyword;
   readonly quote: string;
-  readonly quoteVerified: boolean;
+  readonly verified: boolean;
+  readonly leadIn?: RequirementId;
+};
+
+export type ApplicabilityDef = {
   readonly subject: Subject;
   readonly condition: string;
-  readonly leadIn?: RequirementId;
+};
+
+export type RequirementDef = {
+  readonly id: RequirementId;
+  readonly title: string;
+  readonly source: SourceDef;
+  readonly statement: StatementDef;
+  readonly applicability: ApplicabilityDef;
 };
 
 const effectiveKeyword = (all: readonly RequirementDef[], r: RequirementDef): Keyword => {
   const visited = new Set<string>([r.id]);
   let current = r;
-  while (current.leadIn !== undefined) {
-    const next = all.find((x) => x.id === current.leadIn);
-    if (next === undefined || visited.has(next.id)) return current.keyword;
+  while (current.statement.leadIn !== undefined) {
+    const next = all.find((x) => x.id === current.statement.leadIn);
+    if (next === undefined || visited.has(next.id)) return current.statement.level;
     visited.add(next.id);
     current = next;
   }
-  return current.keyword;
+  return current.statement.level;
 };
 
 const isOwnTarget = (all: readonly RequirementDef[], r: RequirementDef): boolean =>
-  (r.subject === "OP" || r.subject === "明示なし") && Keyword.obligationOf(effectiveKeyword(all, r)) === "必須";
+  (r.applicability.subject === "OP" || r.applicability.subject === "明示なし") && Keyword.obligationOf(effectiveKeyword(all, r)) === "必須";
 
 const needsAddressingAmong = (all: readonly RequirementDef[], r: RequirementDef, ancestors: ReadonlySet<string>): boolean =>
   !ancestors.has(r.id) && isOwnTarget(all, r) && !itemsChecked(all, r, new Set([...ancestors, r.id]));
@@ -92,13 +111,13 @@ const needsAddressingAmong = (all: readonly RequirementDef[], r: RequirementDef,
 const itemsChecked = (all: readonly RequirementDef[], r: RequirementDef, ancestors: ReadonlySet<string>): boolean =>
   all.some(
     (x) =>
-      x.leadIn === r.id &&
+      x.statement.leadIn === r.id &&
       !ancestors.has(x.id) &&
       (needsAddressingAmong(all, x, ancestors) || itemsChecked(all, x, new Set([...ancestors, x.id]))),
   );
 
 export const Requirement = {
-  obligationOf: (r: RequirementDef): Obligation => Keyword.obligationOf(r.keyword),
+  obligationOf: (r: RequirementDef): Obligation => Keyword.obligationOf(r.statement.level),
   effectiveKeyword,
   effectiveObligation: (all: readonly RequirementDef[], r: RequirementDef): Obligation =>
     Keyword.obligationOf(effectiveKeyword(all, r)),
