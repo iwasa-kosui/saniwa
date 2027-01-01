@@ -15,7 +15,7 @@ import { hasRepeated, noParameters, read, readOr } from "./parameters.ts";
 import type { RequestParameters, TextParser } from "./parameters.ts";
 import { undecided } from "./undecided.ts";
 
-const maxAgeParser: TextParser<Duration> = {
+export const maxAgeParser: TextParser<Duration> = {
   parse: (input) => (typeof input === "string" && /^[0-9]+$/u.test(input) ? Duration.parse(Number(input)) : err("秒数ではありません")),
 };
 

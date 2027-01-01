@@ -1,4 +1,7 @@
+import { int } from "../../../generated/typescript/runtime.ts";
 import type { ServerUri } from "../../../generated/typescript/session.ts";
+import type { Html } from "../host/html.ts";
+import { browserHeaders, htmlResponse } from "./responses.ts";
 
 const plain = (status: number, message: string, fields: Readonly<Record<string, string>> = {}): Response =>
   new Response(`${message}\n`, {
@@ -9,6 +12,10 @@ const plain = (status: number, message: string, fields: Readonly<Record<string, 
 export const undecided = {
   authorizeByGet: (authorizationEndpoint: ServerUri, encodedForm: string) =>
     new Response(null, { status: 303, headers: { location: `${authorizationEndpoint}?${encodedForm}`, "cache-control": "no-store" } }),
+  seeOther: (location: string, cookies: readonly string[] = []) => new Response(null, { status: 303, headers: browserHeaders(cookies, { location }) }),
+  loginRejected: (body: Html, cookies: readonly string[]) => htmlResponse(int(400), body, cookies),
+  providerUnavailable: (body: Html, cookies: readonly string[]) => htmlResponse(int(502), body, cookies),
+  unreadableRequest: () => plain(400, "リクエストを解釈できません。"),
   notFound: () => plain(404, "ページが見つかりません。"),
   methodNotAllowed: (allowed: readonly string[]) => plain(405, "このメソッドには対応していません。", { allow: allowed.join(", ") }),
   untrustedOrigin: () => plain(403, "送信元を確認できません。"),
