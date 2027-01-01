@@ -275,7 +275,7 @@ describe("検査から外れた内容の一覧", () => {
 
   it("型の抽象ごとに、代表値の数と範囲外の内容を挙げる", () => {
     const uri = unchecked.find((u) => u.category === "型の抽象" && u.target === "RedirectUri");
-    expect(uri?.text).toContain("代表値 11 個");
+    expect(uri?.text).toContain("代表値 12 個");
     expect(uri?.text).toContain("パーセントエンコード");
     const verifier = unchecked.find((u) => u.category === "型の抽象" && u.target === "CodeVerifier");
     expect(verifier?.text).toContain("長さ 43 から 128");

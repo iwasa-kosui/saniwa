@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import * as session from "../generated/typescript/session.ts";
-import { clientIdentifierTable, pathRepresentatives } from "../models/session/abstractions.ts";
+import { clientIdentifierTable, hostRepresentatives, pathRepresentatives } from "../models/session/abstractions.ts";
 import { clientDocumentNotApplied, clientDocumentUnaddressed } from "../models/session/client-document-coverage.ts";
 import { clientDocumentRequirements } from "../models/session/client-document-requirements.ts";
 import { sessionModule } from "../models/session/index.ts";
@@ -116,6 +116,10 @@ describe("検査に使う対応表", () => {
       expect(key(abstracted("parseClientIdentifier", [label])), label).toBe(key(run(sessionModule, "parseClientIdentifier", [url])));
       expect(run(sessionModule, "isClientIdentifierUrl", [url]), url).toBe(true);
     }
+  });
+
+  it("IP アドレスのホストの判定が、ホストのすべての代表値で具体定義と一致する", () => {
+    for (const [, value] of hostRepresentatives) expect(abstracted("isAddressHost", [value]), value).toBe(run(sessionModule, "isAddressHost", [value]));
   });
 
   it("パスのドットの要素の判定が、パスのすべての代表値で具体定義と一致する", () => {

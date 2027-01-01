@@ -61,17 +61,17 @@ const createPart = (element, cross) => {
     step(start);
   };
   const name = (lines) => {
-    const spans = [...value.querySelectorAll("tspan")];
-    if (spans.length === 0) {
+    const { one, two } = value.dataset;
+    if (one === undefined) {
       value.textContent = lines.join("");
       return;
     }
-    const left = spans[0].getAttribute("x");
-    value.setAttribute("y", lines.length > 1 ? "7" : "16");
+    const left = value.getAttribute("x");
+    value.setAttribute("y", lines.length > 1 ? two : one);
     value.replaceChildren(...lines.map((line, i) => {
       const tspan = document.createElementNS(value.namespaceURI, "tspan");
       tspan.setAttribute("x", left);
-      tspan.setAttribute("dy", i === 0 ? "0" : "22");
+      tspan.setAttribute("dy", i === 0 ? "0" : "18");
       tspan.textContent = line;
       return tspan;
     }));
@@ -97,12 +97,18 @@ const setUpSelection = (figure) => {
     parts: [...figure.querySelectorAll(`[data-part="${index}"]`)].map((part) =>
       createPart(part, part.ownerSVGElement.querySelector(`[data-cross="${index}"]`))),
   }));
+  const switches = [...figure.querySelectorAll("[data-switch]")];
+  const open = (index) => {
+    slots.forEach(({ element }, i) => element.classList.toggle("is-open", i === index));
+    switches.forEach((button, i) => button.setAttribute("aria-pressed", String(i === index)));
+  };
   const show = (selection) => {
     const broken = slots.filter(({ options }, index) => options[selection[index]].dataset.valid === "false");
     slots.forEach((slot, index) => {
       const selected = slot.options[selection[index]];
       const isBroken = broken.includes(slot);
       slot.element.classList.toggle("is-broken", isBroken);
+      switches[index].classList.toggle("is-broken", isBroken);
       slot.options.forEach((option) => option.setAttribute("aria-pressed", String(option === selected)));
       const lines = (selected.dataset.lines ?? selected.textContent).split("|");
       for (const part of slot.parts) part.show(lines, isBroken);
@@ -119,10 +125,15 @@ const setUpSelection = (figure) => {
     }));
     for (const part of figure.querySelectorAll(`[data-part="${index}"]`)) {
       part.addEventListener("click", () => {
-        selection = show(selection.with(index, (selection[index] + 1) % options.length));
+        // 狭い画面では部品が選択肢の切り替えを兼ねる
+        if (part.ownerSVGElement.classList.contains("art-narrow")) open(index);
+        else selection = show(selection.with(index, (selection[index] + 1) % options.length));
       });
     }
   });
+  switches.forEach((button, i) => button.addEventListener("click", () => open(i)));
+  open(0);
+  figure.querySelector(".concept-switch").hidden = false;
   result.hidden = false;
 };
 
@@ -146,6 +157,7 @@ const createTimeline = (figure) => {
   }));
   const checks = all(".c-check");
   const pulses = all(".c-pulse");
+  const examples = all(".c-example");
 
   return (t) => {
     const playing = t !== null;
@@ -181,6 +193,7 @@ const createTimeline = (figure) => {
       group.classList.toggle("is-lit", p > 0);
       line(group.querySelector("path"), p);
     }
+    for (const element of examples) element.classList.toggle("is-lit", now >= 3600 && now < 5600);
     for (const group of feeds) {
       const p = span(now, 5900, 6600);
       group.classList.toggle("is-lit", p === 1);

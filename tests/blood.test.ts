@@ -26,6 +26,7 @@ import { clientDocumentScenario, clientIdentifierVectors } from "./support/clien
 import { maxAgeBoundary } from "./support/max-age-boundary.ts";
 import { responseScenarioOf } from "./support/response-scenario.ts";
 import { scenarioOf } from "./support/scenario.ts";
+import { boundariesOf, lengthVectorsOf } from "./support/string-lengths.ts";
 import { casesOf, expectedKeys, failed, responseKeys } from "./support/wire.ts";
 import type { Case } from "./support/wire.ts";
 
@@ -461,17 +462,34 @@ describe("制約つきの型", () => {
     const state: Value = { kind: "variant", tag: "Issued", payload: "k1" };
     const none: Value = { kind: "variant", tag: "None" };
     const empty: Value = { kind: "set", items: [] };
-    const req: Value = { kind: "record", fields: { binding: "h1", client: "c1", redirectUri: "a:", scopes: { kind: "set", items: ["openid"] }, prompts: empty, maxAge: none, idTokenHint: none, codeChallenge: none, nonce: none, clientState: none, expiresAt: 4, state } };
+    const req: Value = { kind: "record", fields: { binding: "h1", client: "c1", source: { kind: "variant", tag: "Preregistered" }, redirectUri: "a:", scopes: { kind: "set", items: ["openid"] }, prompts: empty, maxAge: none, idTokenHint: none, codeChallenge: none, nonce: none, clientState: none, expiresAt: 4, state } };
     const pending: Value = { kind: "record", fields: { selected: { kind: "variant", tag: "Some", payload: "a1" }, done: empty, authenticated: none } };
     const ctx: Value = {
       kind: "record",
-      fields: { accounts: empty, session: { kind: "map", entries: [["a1", 0]] }, consents: { kind: "set", items: [{ kind: "record", fields: { account: "a1", client: "c1", scope: "openid" } }] } },
+      fields: { accounts: empty, session: { kind: "map", entries: [["a1", 0]] }, consents: { kind: "set", items: [{ kind: "record", fields: { account: "a1", client: "c1", source: { kind: "variant", tag: "Preregistered" }, scope: "openid" } }] } },
     };
     const at = (now: number): string => harnessOf(mode).run([{ fn: "authorize", args: [req, pending, ctx, now] }]);
     expect(at(max - 2)).toContain(`"expiresAt":${max}`);
     expect(at(max - 1)).toContain("requires_violation");
     expect(at(max - 1)).toContain("saniwa.Int.new");
   });
+});
+
+describe("文字列の長さ", () => {
+  const literal = (text: string): string => `"${[...text].map((c) => `\\u{${(c.codePointAt(0) ?? 0).toString(16)}}`).join("")}"`;
+
+  it("コードポイント数で数える (Blood の JSON の読み込みは対になっていないサロゲートを U+FFFD に置き換えるので、対象外)", () => {
+    const dir = path.join(workDir, "lengths");
+    const asserts = lengthVectorsOf("blood").flatMap((v) =>
+      boundariesOf(v.length).map((b) => {
+        const limits = b.limit === "minLength" ? `.Some(${b.value}), .None` : `.None, .Some(${b.value})`;
+        return `    std.test.assert_eq(${literal(`${v.name} ${b.limit} ${b.value}`)}, check_length("Probe", ${literal(v.text)}, ${limits}).is_ok(), ${b.accepted})\n`;
+      }));
+    const probe = `\ntest "counts code points" {\n${asserts.join("")}}\n`;
+    fs.mkdirSync(dir, { recursive: true });
+    for (const [name, content] of files) fs.writeFileSync(path.join(dir, name), name === "runtime.blood" ? `${content}${probe}` : content);
+    expect(runBlood(["test"], dir, cache)).toContain("passed=1 failed=0");
+  }, buildTimeout);
 });
 
 describe("生成物の依存と版の固定", () => {

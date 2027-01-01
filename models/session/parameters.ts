@@ -5,6 +5,7 @@ import * as rq from "./requirements.ts";
 import { ChallengeMethodParam, CodeChallenge, RedirectError, RequestObjectUse, ResponseTypeParam, ScopeParam, ScopeToken, StartParams } from "./types.ts";
 
 export const supportedResponseTypeNames = ["code"] as const;
+export const supportedGrantTypeNames = ["authorization_code"] as const;
 
 export const supportedResponseTypes = constant("supportedResponseTypes", setOf(ResponseTypeParam), setLit(ResponseTypeParam, ...supportedResponseTypeNames.map((v) => ResponseTypeParam.lit(v))), {
   id: "session/support/response-types",
@@ -28,6 +29,8 @@ export const supportedScopes = constant(
     basis: [applies(rq.discoveryScopeOpenid), byDecision(dec.standardScopes), byDecision(dec.metadataByRule)],
   },
 );
+
+export const errorToRegisteredClient = "利用者が操作する前の失敗でエラーを redirect_uri へ返すのは、登録済みのクライアントのリクエストだけである。文書で登録するクライアントのリクエストが利用者の操作の前に失敗すると、画面を返す。";
 
 const param = <A>(name: string, t: T<A>): P<A> => [name, t];
 const spec = (name: string, summary: string): FnSpec => ({ name, summary });
@@ -80,14 +83,14 @@ export const challengeMethodSupported = fn1(
       {
         id: "session/pkce/method-supported",
         title: "code_challenge があれば、code_challenge_method は S256 でなければならない。省略は plain を意味するため受け付けない",
-        basis: [applies(rq.pkceUnsupportedTransform), applies(rq.pkceMethodDefault), byDecision(dec.s256Only)],
+        basis: [partial(rq.pkceUnsupportedTransform, errorToRegisteredClient), applies(rq.pkceMethodDefault), byDecision(dec.s256Only)],
       },
       params.get("codeChallenge").eq(none(CodeChallenge)).or(supportedChallengeMethods.contains(params.get("challengeMethod"))),
     ),
 );
 
 export const parameterError = fn1(
-  spec("parameterError", "宛先と prompt 以外のパラメーターを検証し、受け付けられなければ、リダイレクトで返すエラーを返す"),
+  spec("parameterError", "宛先と prompt 以外のパラメーターを検証し、受け付けられなければ、エラーを返す。エラーをリダイレクトで返すかは startFailureOf が決める"),
   param("params", StartParams),
   optionOf(RedirectError),
   (params) =>
@@ -112,7 +115,7 @@ export const parameterError = fn1(
           id: "session/parameter/request-object",
           title: "request パラメーターがあれば、request_not_supported の失敗にする",
           basis: [
-            applies(rq.coreRequestNotSupported),
+            partial(rq.coreRequestNotSupported, errorToRegisteredClient),
           ],
         },
         params.get("requestObject").eq(RequestObjectUse.of("Request")),
@@ -124,7 +127,7 @@ export const parameterError = fn1(
           id: "session/parameter/request-uri",
           title: "request_uri パラメーターがあれば、request_uri_not_supported の失敗にする",
           basis: [
-            applies(rq.coreRequestUriNotSupported),
+            partial(rq.coreRequestUriNotSupported, errorToRegisteredClient),
           ],
         },
         params.get("requestObject").eq(RequestObjectUse.of("RequestUri")),
@@ -136,7 +139,7 @@ export const parameterError = fn1(
           id: "session/parameter/response-type-missing",
           title: "response_type が無ければ、invalid_request の失敗にする",
           basis: [
-            partial(rq.rfcResponseTypeError, "response_type が無い場合だけを扱う。"),
+            partial(rq.rfcResponseTypeError, `response_type が無い場合だけを扱う。${errorToRegisteredClient}`),
             partial(rq.rfcInvalidRequest, "invalid_request の定義のうち、必須のパラメーターの欠落だけを扱う。"),
             partial(rq.rfcParameterEmpty, "response_type の空の値だけを扱う。"),
           ],
@@ -150,7 +153,7 @@ export const parameterError = fn1(
           id: "session/parameter/response-type-code",
           title: "response_type が code でなければ、unsupported_response_type の失敗にする",
           basis: [
-            partial(rq.rfcResponseTypeError, "response_type を理解できない場合だけを扱う。"),
+            partial(rq.rfcResponseTypeError, `response_type を理解できない場合だけを扱う。${errorToRegisteredClient}`),
             applies(rq.rfcUnsupportedResponseType),
           ],
         },
