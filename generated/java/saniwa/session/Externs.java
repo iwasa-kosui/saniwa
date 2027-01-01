@@ -34,4 +34,7 @@ public interface Externs {
 
   /** client_secret のダイジェストを計算する (std.digest) */
   SecretDigest digestClientSecret(ClientSecret text);
+
+  /** client_id を URL として部品に分ける。契約は redirect_uri の解釈と同じである (std.uri.parse) */
+  Result<UriParts, UriError> interpretClientIdentifier(ClientId client);
 }

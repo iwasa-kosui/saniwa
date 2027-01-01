@@ -1,7 +1,9 @@
 import { defineRequirement } from "../../src/dsl/core.ts";
 import { oidcCore, oidcDcr, oidcPromptCreate, rfc3986, rfc6749, rfc7636, rfc8252, rfc9110, rfc9700, oidcDiscovery, rfc8414, rfc9207, owaspAsvs, rfc6265 } from "./documents.ts";
+import { clientDocumentRequirements } from "./client-document-requirements.ts";
 import { tokenRequirements } from "./token-requirements.ts";
 
+export * from "./client-document-requirements.ts";
 export * from "./token-requirements.ts";
 
 export const coreRequestValidation = defineRequirement({
@@ -2705,4 +2707,5 @@ export const requirements = [
   discoveryJson,
   discoverySuccess,
   ...tokenRequirements,
+  ...clientDocumentRequirements,
 ] as const;

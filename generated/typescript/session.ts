@@ -1036,6 +1036,91 @@ export const RegistrationFindings = {
     } as RegistrationFindings),
 };
 
+/** session/uri-parts/path-segment: パスを区切った要素は ASCII の文字列である */
+export type PathSegment = $.Brand<string, "PathSegment">;
+export const PathSegment = $.stringType<PathSegment>("PathSegment", { charset: "ascii" });
+
+export type DocumentCredential = "ClientSecret" | "ClientSecretExpiresAt" | "PrivateKey" | "Jwks" | "JwksUri";
+export const DocumentCredential = {
+  ClientSecret: "ClientSecret",
+  ClientSecretExpiresAt: "ClientSecretExpiresAt",
+  PrivateKey: "PrivateKey",
+  Jwks: "Jwks",
+  JwksUri: "JwksUri"
+} as const;
+
+export type DocumentAuthMethod = $.Brand<string, "DocumentAuthMethod">;
+export const DocumentAuthMethod = $.idType<DocumentAuthMethod>("DocumentAuthMethod");
+
+export type DocumentGrantType = $.Brand<string, "DocumentGrantType">;
+export const DocumentGrantType = $.idType<DocumentGrantType>("DocumentGrantType");
+
+export type DocumentResponseType = $.Brand<string, "DocumentResponseType">;
+export const DocumentResponseType = $.idType<DocumentResponseType>("DocumentResponseType");
+
+export type ClientDocument = $.Brand<{
+  readonly clientId: $.Option<ClientId>;
+  readonly redirectUris: $.ValueSet<RedirectUri>;
+  readonly applicationType: $.Option<ApplicationType>;
+  readonly authMethods: $.Option<$.ValueSet<DocumentAuthMethod>>;
+  readonly authMethod: $.Option<DocumentAuthMethod>;
+  readonly grantTypes: $.Option<$.ValueSet<DocumentGrantType>>;
+  readonly responseTypes: $.Option<$.ValueSet<DocumentResponseType>>;
+  readonly credentials: $.ValueSet<DocumentCredential>;
+}, "ClientDocument">;
+export const ClientDocument = {
+  of: (fields: $.Fields<ClientDocument>): ClientDocument =>
+    ({
+      clientId: fields.clientId,
+      redirectUris: fields.redirectUris,
+      applicationType: fields.applicationType,
+      authMethods: fields.authMethods,
+      authMethod: fields.authMethod,
+      grantTypes: fields.grantTypes,
+      responseTypes: fields.responseTypes,
+      credentials: fields.credentials
+    } as ClientDocument),
+};
+
+export type DocumentResponse = $.Brand<{
+  readonly status: $.Int;
+  readonly document: $.Option<ClientDocument>;
+}, "DocumentResponse">;
+export const DocumentResponse = {
+  of: (fields: $.Fields<DocumentResponse>): DocumentResponse =>
+    ({ status: fields.status, document: fields.document } as DocumentResponse),
+};
+
+export type DocumentFailure =
+  | { readonly kind: "InvalidClientIdentifier" }
+  | { readonly kind: "UnexpectedStatus" }
+  | { readonly kind: "UnreadableDocument" }
+  | { readonly kind: "ClientIdMismatch" }
+  | { readonly kind: "SharedSecretIncluded" }
+  | { readonly kind: "PrivateKeyIncluded" }
+  | { readonly kind: "BothKeySourcesIncluded" }
+  | { readonly kind: "SharedSecretMethod" }
+  | { readonly kind: "MethodNotListed" }
+  | { readonly kind: "NoSupportedMethod" }
+  | { readonly kind: "NoSupportedGrantType" }
+  | { readonly kind: "NoSupportedResponseType" }
+  | { readonly kind: "RegistrationRejected"; readonly value: $.ValueSet<RegistrationRule> };
+export const DocumentFailure = {
+  InvalidClientIdentifier: { kind: "InvalidClientIdentifier" } as DocumentFailure,
+  UnexpectedStatus: { kind: "UnexpectedStatus" } as DocumentFailure,
+  UnreadableDocument: { kind: "UnreadableDocument" } as DocumentFailure,
+  ClientIdMismatch: { kind: "ClientIdMismatch" } as DocumentFailure,
+  SharedSecretIncluded: { kind: "SharedSecretIncluded" } as DocumentFailure,
+  PrivateKeyIncluded: { kind: "PrivateKeyIncluded" } as DocumentFailure,
+  BothKeySourcesIncluded: { kind: "BothKeySourcesIncluded" } as DocumentFailure,
+  SharedSecretMethod: { kind: "SharedSecretMethod" } as DocumentFailure,
+  MethodNotListed: { kind: "MethodNotListed" } as DocumentFailure,
+  NoSupportedMethod: { kind: "NoSupportedMethod" } as DocumentFailure,
+  NoSupportedGrantType: { kind: "NoSupportedGrantType" } as DocumentFailure,
+  NoSupportedResponseType: { kind: "NoSupportedResponseType" } as DocumentFailure,
+  RegistrationRejected: (value: $.ValueSet<RegistrationRule>): DocumentFailure => ({ kind: "RegistrationRejected", value }),
+};
+
 export type SessionState = $.Brand<{
   readonly accounts: $.ValueSet<AccountId>;
   readonly sessions: $.ValueMap<BrowserId, $.ValueMap<AccountId, $.Int>>;
@@ -1613,6 +1698,26 @@ export const issInResponseSupported: boolean = true;
 /** session/support/request-object: request と request_uri に対応しないことを、メタデータで明示する */
 export const requestObjectSupported: boolean = false;
 
+/** session/client-document/maximum-bytes: クライアントのメタデータ文書として読み取る上限を5120バイトとする */
+export const maxDocumentBytes: $.Int = $.int(5120);
+
+/** session/client-document/shared-secret-methods: 共有の秘密を使う認証の方式は、client_secret_basic、client_secret_post、client_secret_jwt とする */
+export const sharedSecretMethods: $.ValueSet<DocumentAuthMethod> = $.ValueSet.of<DocumentAuthMethod>(
+  "client_secret_basic" as DocumentAuthMethod,
+  "client_secret_post" as DocumentAuthMethod,
+  "client_secret_jwt" as DocumentAuthMethod
+);
+
+/** session/client-document/supported-grant-types: 文書の grant_types のうち対応する値は、トークンエンドポイントが対応する grant_type と同じとする */
+export const documentGrantTypes: $.ValueSet<DocumentGrantType> = $.ValueSet.of<DocumentGrantType>(
+  "authorization_code" as DocumentGrantType
+);
+
+/** session/client-document/supported-response-types: 文書の response_types のうち対応する値は、認可リクエストで対応する response_type と同じとする */
+export const documentResponseTypes: $.ValueSet<DocumentResponseType> = $.ValueSet.of<DocumentResponseType>(
+  "code" as DocumentResponseType
+);
+
 /** 配備ごとに実装を渡す外部関数 */
 export type Externs = {
   /** 文字列を ASCII のバイト列に変換する (std.ascii) */
@@ -1635,6 +1740,8 @@ export type Externs = {
   readonly digestRequest: (text: RequestSecret) => RequestBindingId;
   /** client_secret のダイジェストを計算する (std.digest) */
   readonly digestClientSecret: (text: ClientSecret) => SecretDigest;
+  /** client_id を URL として部品に分ける。契約は redirect_uri の解釈と同じである (std.uri.parse) */
+  readonly interpretClientIdentifier: (client: ClientId) => $.Result<UriParts, UriError>;
 };
 
 /** 配備ごとに値を渡す設定 */
@@ -4365,6 +4472,360 @@ export const create = (externs: Externs, config: Config) => {
     }
   };
 
+  /** client_id を URL として部品に分ける。解釈できなければ失敗を返す */
+  const parseClientIdentifier = (client: ClientId): $.Result<UriParts, UriError> => {
+    // session/client-identifier/interpretation: URL として解釈できない client_id は、失敗として返す
+    const $1 = externs.interpretClientIdentifier(client);
+    switch ($1.kind) {
+      case "Ok": {
+        const parts = $1.value;
+        return $.ok<UriParts, UriError>(parts);
+      }
+      case "Err": {
+        const failure = $1.value;
+        return $.err<UriParts, UriError>(failure);
+      }
+    }
+  };
+
+  /** パスを / で区切った要素に、. か .. を表すものがあるか判定する。ドットを %2e か %2E で書いた要素も対象にする */
+  const hasDotSegment = (path: UriPath): boolean => {
+    return $.foldList<boolean, PathSegment>(
+      $.split<PathSegment>(path, "/"),
+      false,
+      (found, segment) => found ||
+        (/* session/client-identifier/dot-segment */ $.ValueSet.of<PathSegment>(
+          "." as PathSegment,
+          "%2e" as PathSegment,
+          "%2E" as PathSegment,
+          ".." as PathSegment,
+          ".%2e" as PathSegment,
+          ".%2E" as PathSegment,
+          "%2e." as PathSegment,
+          "%2e%2e" as PathSegment,
+          "%2e%2E" as PathSegment,
+          "%2E." as PathSegment,
+          "%2E%2e" as PathSegment,
+          "%2E%2E" as PathSegment
+        ).has(segment))
+    );
+  };
+
+  /** client_id の部品が、発行者の識別子の部品と異なるか判定する。部品は元の文字列の部分文字列なので、部品がすべて等しければ文字列も等しい */
+  const differsFromIssuer = (parts: UriParts): boolean => {
+    // session/client-identifier/not-issuer: client_id は、自分の発行者の識別子と異なる
+    const $1 = parseServerUri(issuer);
+    switch ($1.kind) {
+      case "Ok": {
+        const issuerParts = $1.value;
+        return !$.equals(parts, issuerParts);
+      }
+      case "Err": {
+        return false;
+      }
+    }
+  };
+
+  /** client_id の URL の部品が、クライアントのメタデータ文書の URL の条件をすべて満たすか判定する */
+  const clientIdentifierPartsAllowed = (parts: UriParts): boolean => {
+    return ((((((/* session/client-identifier/https */ (parts.scheme === ("https" as UriScheme))) &&
+      (/* session/client-identifier/no-userinfo */ ($.equals(parts.userinfo, $.none<UriUserinfo>())))) &&
+      (/* session/client-identifier/path */ !$.ValueSet.of<UriPath>("" as UriPath, "/" as UriPath).has(parts.path))) &&
+      !hasDotSegment(parts.path)) &&
+      (/* session/client-identifier/no-query */ ($.equals(parts.query, $.none<UriQuery>())))) &&
+      (/* session/client-identifier/no-fragment */ ($.equals(parts.fragment, $.none<UriFragment>())))) &&
+      differsFromIssuer(parts);
+  };
+
+  /** client_id が、クライアントのメタデータ文書の URL として正しいか判定する。外側の層は、リクエストの client_id を正規化せずに渡す。この規則は、client_id が登録済みかどうかと、文書による登録を使う設定かどうかを判定しない。このため、外側の層は、この規則の結果だけで文書を取得しない。この規則は、ホストが IP アドレスの client_id も正しいと判定する。外側の層は、名前を解決した後に実際に接続するアドレスを確認し、特別用途の IP アドレス (RFC 6890) には接続しない。ホストが IP アドレスの client_id でも、同じ確認を行う。この規則は、client_id を saniwa 自身の発行者の識別子とだけ比べる。外側の層は、信頼するほかの認可サーバーかリソースサーバーの識別子と、文字列として等しい client_id の文書を使わない */
+  const isClientIdentifierUrl = (client: ClientId): boolean => {
+    const $1 = parseClientIdentifier(client);
+    switch ($1.kind) {
+      case "Ok": {
+        // session/client-identifier/parts: 解釈できた client_id は、部品ごとの条件で判定する。ポートの有無と値は条件にしない
+        const parts = $1.value;
+        return clientIdentifierPartsAllowed(parts);
+      }
+      case "Err": {
+        // session/client-identifier/uninterpretable: URL として解釈できない client_id は、クライアントのメタデータ文書の URL ではない
+        return false;
+      }
+    }
+  };
+
+  /** クライアントのメタデータ文書として読み取る上限のバイト数を返す。外側の層は、本文がこの大きさを超えたら読み取りを打ち切り、documentRegistration の document に None を渡す */
+  const documentReadLimit = (): $.Int => {
+    return maxDocumentBytes;
+  };
+
+  /** 取得した応答から、検証する文書を取り出す。状態コードが 200 でないか、外側の層が文書を読み取れなかったら、失敗を返す */
+  const readDocument = (response: DocumentResponse): $.Result<ClientDocument, DocumentFailure> => {
+    // session/client-document/status: 文書の応答の状態コードは 200 である
+    if (response.status === $.int(200)) {
+      const $1 = response.document;
+      switch ($1.kind) {
+        case "Some": {
+          const document = $1.value;
+          return $.ok<ClientDocument, DocumentFailure>(document);
+        }
+        case "None": {
+          // session/client-document/readable: 外側の層が読み取れなかった文書は、受け入れない
+          return $.err<ClientDocument, DocumentFailure>(DocumentFailure.UnreadableDocument);
+        }
+      }
+    }
+    return $.err<ClientDocument, DocumentFailure>(DocumentFailure.UnexpectedStatus);
+  };
+
+  /** 文書の client_id が、リクエストの client_id と文字列として一致しなければ、失敗の理由を返す */
+  const documentIdentityFailure = (client: ClientId, document: ClientDocument): $.Option<DocumentFailure> => {
+    // session/client-document/client-id: 文書は client_id を持ち、その値はリクエストの client_id と文字列として一致する
+    if ($.equals(document.clientId, $.some<ClientId>(client))) {
+      return $.none<DocumentFailure>();
+    }
+    return $.some<DocumentFailure>(DocumentFailure.ClientIdMismatch);
+  };
+
+  /** 文書が共有の秘密か秘密鍵を含むか、jwks と jwks_uri をどちらも含めば、失敗の理由を返す */
+  const documentCredentialFailure = (credentials: $.ValueSet<DocumentCredential>): $.Option<DocumentFailure> => {
+    // session/client-document/no-client-secret: 文書に client_secret か client_secret_expires_at があれば、受け入れない
+    if (credentials.has(DocumentCredential.ClientSecret) || credentials.has(DocumentCredential.ClientSecretExpiresAt)) {
+      return $.some<DocumentFailure>(DocumentFailure.SharedSecretIncluded);
+    }
+    // session/client-document/no-private-key: 文書に秘密鍵があれば、受け入れない
+    if (credentials.has(DocumentCredential.PrivateKey)) {
+      return $.some<DocumentFailure>(DocumentFailure.PrivateKeyIncluded);
+    }
+    // session/client-document/one-key-source: 文書に jwks と jwks_uri がどちらもあれば、受け入れない
+    if (credentials.has(DocumentCredential.Jwks) && credentials.has(DocumentCredential.JwksUri)) {
+      return $.some<DocumentFailure>(DocumentFailure.BothKeySourcesIncluded);
+    }
+    return $.none<DocumentFailure>();
+  };
+
+  /** 文書の token_endpoint_auth_method の値を集合にする。項目が無ければ空集合を返す */
+  const singleAuthMethod = (document: ClientDocument): $.ValueSet<DocumentAuthMethod> => {
+    const $1 = document.authMethod;
+    switch ($1.kind) {
+      case "Some": {
+        // session/client-document/single-auth-method: token_endpoint_auth_method があれば、その値を、宣言した認証の方式として扱う
+        const method = $1.value;
+        return $.ValueSet.of<DocumentAuthMethod>(method);
+      }
+      case "None": {
+        return $.ValueSet.of<DocumentAuthMethod>();
+      }
+    }
+  };
+
+  /** 認証の方式を選ぶ候補を返す。token_endpoint_auth_methods_supported があればその値、無ければ token_endpoint_auth_method の値、どちらも無ければ none とする */
+  const declaredAuthMethods = (document: ClientDocument): $.ValueSet<DocumentAuthMethod> => {
+    const $1 = document.authMethods;
+    switch ($1.kind) {
+      case "Some": {
+        // session/client-document/auth-methods-listed: token_endpoint_auth_methods_supported があれば、その値を候補とする
+        const methods = $1.value;
+        return methods;
+      }
+      case "None": {
+        // session/client-document/auth-method-absent: 認証の方式を示す項目がどちらも無ければ、none だけを候補とする
+        if ($.equals(document.authMethod, $.none<DocumentAuthMethod>())) {
+          return $.ValueSet.of<DocumentAuthMethod>("none" as DocumentAuthMethod);
+        }
+        return singleAuthMethod(document);
+      }
+    }
+  };
+
+  /** 認証の方式を示す項目が2つともあるとき、token_endpoint_auth_method の値が token_endpoint_auth_methods_supported に含まれるか判定する */
+  const singleAuthMethodListed = (document: ClientDocument): boolean => {
+    // session/client-document/auth-method-listed: 認証の方式を示す項目が2つともあれば、token_endpoint_auth_method の値は token_endpoint_auth_methods_supported に含まれる
+    const $1 = document.authMethods;
+    switch ($1.kind) {
+      case "Some": {
+        const methods = $1.value;
+        return singleAuthMethod(document).every((method) => methods.has(method));
+      }
+      case "None": {
+        return true;
+      }
+    }
+  };
+
+  /** 文書が共有の秘密を使う認証の方式を宣言するか、2つの項目が食い違うか、none を選べなければ、失敗の理由を返す */
+  const documentAuthenticationFailure = (document: ClientDocument): $.Option<DocumentFailure> => {
+    // session/client-document/no-shared-secret-method: 文書が共有の秘密を使う認証の方式を1つでも宣言すれば、受け入れない
+    if (sharedSecretMethods.some(
+      (method) => declaredAuthMethods(document).union(singleAuthMethod(document)).has(method)
+    )) {
+      return $.some<DocumentFailure>(DocumentFailure.SharedSecretMethod);
+    }
+    if (singleAuthMethodListed(document)) {
+      // session/client-document/none-selectable: 文書の認証の方式の候補に none がある。ほかの方式があっても誤りとしない
+      if (declaredAuthMethods(document).has("none" as DocumentAuthMethod)) {
+        return $.none<DocumentFailure>();
+      }
+      return $.some<DocumentFailure>(DocumentFailure.NoSupportedMethod);
+    }
+    return $.some<DocumentFailure>(DocumentFailure.MethodNotListed);
+  };
+
+  /** 文書の grant_types を返す。項目が無ければ authorization_code だけとする */
+  const declaredGrantTypes = (document: ClientDocument): $.ValueSet<DocumentGrantType> => {
+    const $1 = document.grantTypes;
+    switch ($1.kind) {
+      case "Some": {
+        const declared = $1.value;
+        return declared;
+      }
+      case "None": {
+        // session/client-document/grant-types-default: 文書に grant_types が無ければ、authorization_code だけを使うものとする
+        return $.ValueSet.of<DocumentGrantType>("authorization_code" as DocumentGrantType);
+      }
+    }
+  };
+
+  /** 文書の response_types を返す。項目が無ければ code だけとする */
+  const declaredResponseTypes = (document: ClientDocument): $.ValueSet<DocumentResponseType> => {
+    const $1 = document.responseTypes;
+    switch ($1.kind) {
+      case "Some": {
+        const declared = $1.value;
+        return declared;
+      }
+      case "None": {
+        // session/client-document/response-types-default: 文書に response_types が無ければ、code だけを使うものとする
+        return $.ValueSet.of<DocumentResponseType>("code" as DocumentResponseType);
+      }
+    }
+  };
+
+  /** 文書の grant_types に、OP が対応する値があるか判定する */
+  const supportsDeclaredGrantType = (document: ClientDocument): boolean => {
+    // session/client-document/grant-types: 文書の grant_types は、OP が対応する値を1つ以上含む
+    return declaredGrantTypes(document).some((grantType) => documentGrantTypes.has(grantType));
+  };
+
+  /** 文書の response_types に、OP が対応する値があるか判定する */
+  const supportsDeclaredResponseType = (document: ClientDocument): boolean => {
+    // session/client-document/response-types: 文書の response_types は、OP が対応する値を1つ以上含む
+    return declaredResponseTypes(document).some((responseType) => documentResponseTypes.has(responseType));
+  };
+
+  /** 文書の grant_types か response_types に、OP が対応する値が1つも無ければ、失敗の理由を返す */
+  const documentFlowFailure = (document: ClientDocument): $.Option<DocumentFailure> => {
+    if (supportsDeclaredGrantType(document)) {
+      if (supportsDeclaredResponseType(document)) {
+        return $.none<DocumentFailure>();
+      }
+      return $.some<DocumentFailure>(DocumentFailure.NoSupportedResponseType);
+    }
+    return $.some<DocumentFailure>(DocumentFailure.NoSupportedGrantType);
+  };
+
+  /** 文書の client_id、秘密と鍵、認証の方式、グラントと応答の種類を順に調べ、最初に見つけた失敗の理由を返す */
+  const documentFailureOf = (client: ClientId, document: ClientDocument): $.Option<DocumentFailure> => {
+    // session/client-document/check-order: 文書の検証は順に行い、最初に見つけた失敗を返す
+    const $1 = documentIdentityFailure(client, document);
+    switch ($1.kind) {
+      case "Some": {
+        const identity = $1.value;
+        return $.some<DocumentFailure>(identity);
+      }
+      case "None": {
+        // session/client-document/check-order: 文書の検証は順に行い、最初に見つけた失敗を返す
+        const $2 = documentCredentialFailure(document.credentials);
+        switch ($2.kind) {
+          case "Some": {
+            const credential = $2.value;
+            return $.some<DocumentFailure>(credential);
+          }
+          case "None": {
+            // session/client-document/check-order: 文書の検証は順に行い、最初に見つけた失敗を返す
+            const $3 = documentAuthenticationFailure(document);
+            switch ($3.kind) {
+              case "Some": {
+                const authentication = $3.value;
+                return $.some<DocumentFailure>(authentication);
+              }
+              case "None": {
+                return documentFlowFailure(document);
+              }
+            }
+          }
+        }
+      }
+    }
+  };
+
+  /** 文書で登録するクライアントの種別を決める。application_type があればその値、無ければ redirect_uri から決める */
+  const documentApplicationType = (document: ClientDocument): ApplicationType => {
+    const $1 = document.applicationType;
+    switch ($1.kind) {
+      case "Some": {
+        const declared = $1.value;
+        return declared;
+      }
+      case "None": {
+        // session/client-document/application-type: 文書に application_type が無く、http のループバックの redirect_uri があれば、ネイティブクライアントとする
+        if (document.redirectUris.some((uri) => isHttpLoopbackUri(uri))) {
+          return ApplicationType.Native;
+        }
+        return ApplicationType.Web;
+      }
+    }
+  };
+
+  /** 文書から、公開クライアントの登録内容を作る */
+  const registrationOfDocument = (document: ClientDocument): ClientRegistration => {
+    return ClientRegistration.of({
+      applicationType: $.some<ApplicationType>(documentApplicationType(document)),
+      redirectUris: document.redirectUris,
+      authentication: ClientAuthentication.NoAuthentication
+    });
+  };
+
+  /** 登録内容が登録時の規則に適合すれば返す。反する規則があれば、その規則を失敗の理由に含めて返す */
+  const acceptedRegistration = (registration: ClientRegistration): $.Result<ClientRegistration, DocumentFailure> => {
+    // session/client-document/registration: 文書から作った登録内容は、登録時の規則に適合する
+    if (registrationFindings(registration).violations.size === $.int(0)) {
+      return $.ok<ClientRegistration, DocumentFailure>(registration);
+    }
+    return $.err<ClientRegistration, DocumentFailure>(
+      DocumentFailure.RegistrationRejected(registrationFindings(registration).violations)
+    );
+  };
+
+  /** 取得したクライアントのメタデータ文書を検証し、登録内容を返す。client には、リクエストの client_id を渡す。client が isClientIdentifierUrl の条件を満たさなければ、文書の内容によらず失敗を返す。外側の層は、client_id の文字列を変えずに取得先の URL とし、リダイレクトを追従せず、受け取った状態コードを status に渡す。外側の層は、本文を JSON のオブジェクトとして読めないか、本文が documentReadLimit を超えるか、ClientDocument に写す項目の型か形式が合わなければ、document に None を渡す。形式に合わない項目を、項目が無いものとして渡してはならない。認証の方式、grant_types、response_types の値は、OP が対応しない値、長い値、ASCII でない値も、除かずにそのまま渡す。空の文字列は値の名前にならないため、形式に合わない値とする。文書に無い項目は、None か空集合で渡す。credentials には、文書にある client_secret、client_secret_expires_at、jwks、jwks_uri を、値によらずすべて入れ、jwks の鍵が秘密鍵か共通鍵の成分を含めば PrivateKey も入れる。応答を受け取れなかったときは、この規則を呼ばない。失敗の理由は、ログと調査に使い、利用者の画面に表示しない */
+  const documentRegistration = (
+    client: ClientId,
+    response: DocumentResponse
+  ): $.Result<ClientRegistration, DocumentFailure> => {
+    if (isClientIdentifierUrl(client)) {
+      const $1 = readDocument(response);
+      switch ($1.kind) {
+        case "Ok": {
+          const document = $1.value;
+          const $2 = documentFailureOf(client, document);
+          switch ($2.kind) {
+            case "Some": {
+              const failure = $2.value;
+              return $.err<ClientRegistration, DocumentFailure>(failure);
+            }
+            case "None": {
+              return acceptedRegistration(registrationOfDocument(document));
+            }
+          }
+        }
+        case "Err": {
+          const unusable = $1.value;
+          return $.err<ClientRegistration, DocumentFailure>(unusable);
+        }
+      }
+    }
+    return $.err<ClientRegistration, DocumentFailure>(DocumentFailure.InvalidClientIdentifier);
+  };
+
   /** startRequestAction の後の状態で、ブラウザに返す応答を決める */
   const startRequestActionResponse = (
     state: SessionState,
@@ -5078,6 +5539,29 @@ export const create = (externs: Externs, config: Config) => {
     requestDiscardable,
     tokenDiscardable,
     codeDiscardable,
+    parseClientIdentifier,
+    hasDotSegment,
+    differsFromIssuer,
+    clientIdentifierPartsAllowed,
+    isClientIdentifierUrl,
+    documentReadLimit,
+    readDocument,
+    documentIdentityFailure,
+    documentCredentialFailure,
+    singleAuthMethod,
+    declaredAuthMethods,
+    singleAuthMethodListed,
+    documentAuthenticationFailure,
+    declaredGrantTypes,
+    declaredResponseTypes,
+    supportsDeclaredGrantType,
+    supportsDeclaredResponseType,
+    documentFlowFailure,
+    documentFailureOf,
+    documentApplicationType,
+    registrationOfDocument,
+    acceptedRegistration,
+    documentRegistration,
     startRequestActionResponse,
     startRequestAction,
     selectAccountActionResponse,

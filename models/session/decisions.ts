@@ -87,6 +87,21 @@ import {
   rfc9700InjectionLimit,
   rfc9700StolenCode,
   rfc9700MinimumPrivilege,
+  cimdAuthIgnoreUnsupported,
+  cimdAuthMethodListed,
+  cimdAuthSelectSupported,
+  cimdAuthUnsupported,
+  cimdDocumentFetchedUrl,
+  cimdIdentifierConfusion,
+  cimdNoRedirectFollowing,
+  cimdOtherStatus,
+  cimdSharedSecretMethodsAny,
+  cimdSizeLimit,
+  cimdSizeRecommended,
+  cimdSpecialUseAddresses,
+  cimdUrlNoDotSegments,
+  dcrApplicationTypeDefault,
+  rfc7591UnknownIgnored,
 } from "./requirements.ts";
 
 export const operationOrder = defineDecision({
@@ -772,6 +787,84 @@ export const metadataByRule = defineDecision({
   relates: [discoveryRequestUriDefault],
 });
 
+export const clientIdentifierRepresentatives = defineDecision({
+  id: "saniwa/model/client-identifier-representatives",
+  title: "client_id の URL の解釈と、パスのドットの要素の判定を、代表値の対応表で検査する",
+  reason:
+    "Quint は URL の解釈と文字列の分割を直接表せない。このため、モデル検査は、代表の client_id と部品の対応表を使う。単体テストが、対応表と具体定義の一致を確認する。",
+});
+
+export const encodedDotSegments = defineDecision({
+  id: "saniwa/client-document/encoded-dot-segments",
+  title: "パーセントエンコードしたドットも、パスのドットの要素として拒否する",
+  reason:
+    "草案は . と .. の要素を禁じるが、%2e の表記に触れない。HTTP のライブラリが %2e%2e を .. と解釈すると、外側の層が取得する URL は client_id と異なる URL になる。このため saniwa は、. の全部か一部を %2e か %2E で書いた要素も拒否する。",
+  relates: [cimdUrlNoDotSegments],
+});
+
+export const clientIdentifierIsNotEnough = defineDecision({
+  id: "saniwa/client-document/url-check-only",
+  title: "client_id の URL の判定は、登録の有無と設定を見ない",
+  reason:
+    "isClientIdentifierUrl は、client_id の文字列だけを判定する。事前に登録したクライアントも https の URL を client_id に使えるため、URL として正しいことは、文書を取得してよいことを意味しない。取得してよいかの判定は、認可の操作につなぐ変更で加える。この規則は通信も名前の解決もしないため、ホストが特別用途の IP アドレスを指すかを判定しない。ホストが IP アドレスの client_id も拒否しない。草案は、IP アドレスのホストを禁じていない。この規則は、saniwa が知らない、信頼するほかの認可サーバーとリソースサーバーの識別子とも比べない。この2つの確認は、外側の層が行う。",
+  relates: [cimdSpecialUseAddresses, cimdIdentifierConfusion],
+});
+
+export const documentGivenByHost = defineDecision({
+  id: "saniwa/client-document/given-by-host",
+  title: "外側の層が文書を取得し、規則は応答の状態コードと読み取った項目を検証する",
+  reason:
+    "規則は純粋関数であり、通信できない。外側の層は、client_id の文字列を変えずに取得先の URL とし、リダイレクトを追従せず、受け取った状態コードをそのまま規則に渡す。外側の層は、本文を JSON のオブジェクトとして読めないか、本文が maxDocumentBytes を超えるか、規則が使う項目の型か形式が合わなければ、文書を読み取れなかったと規則に伝える。外側の層が、形式に合わない項目を、項目が無いものとして渡してはならない。規則は、無い認証の方式を none とみなし、無い application_type を redirect_uri から決めるため、誤った文書を受け入れるおそれがある。",
+  relates: [cimdDocumentFetchedUrl, cimdNoRedirectFollowing, cimdOtherStatus],
+});
+
+export const documentCheckOrder = defineDecision({
+  id: "saniwa/client-document/check-order",
+  title: "文書の検証は順に行い、最初に見つけた失敗だけを返す",
+  reason:
+    "documentRegistration は、client_id が文書の URL として正しいか、応答の状態コード、読み取りの可否、文書の client_id との一致、秘密と鍵、認証の方式、グラントと応答の種類、登録時の規則の順に調べる。草案は順序を定めない。client_id の URL を最初に調べるのは、文書の URL になりえない client_id に、文書の内容によらず登録内容を返さないためである。外側の層が isClientIdentifierUrl を呼ばずに文書を取得しても、規則が拒否する。応答と文書の client_id を次に調べるのは、別の URL の文書の内容を理由として返さないためである。失敗の理由は、ログと、クライアントの開発者の調査に使う。組み込むアプリケーションは、失敗の理由を利用者の画面に表示しない。",
+});
+
+export const documentValueNames = defineDecision({
+  id: "saniwa/client-document/value-names",
+  title: "文書の認証の方式、grant_types、response_types の値は、長さと文字の種類を制限せずに受け取る",
+  reason:
+    "RFC 7591 は、認証の方式の名前に絶対 URI を認め、grant_types の値に URN を挙げる。リクエストとメタデータの値の上限を文書にも使うと、対応しない長い名前が1つあるだけで、none を選べる文書を読み取れなくなる。草案は、対応しない方式が残っていても誤りとしないよう求める。規則は文書の値を等価比較するだけなので、空でない文字列をそのまま受け取る。長さは、文書の大きさの上限 (maxDocumentBytes) が制限する。外側の層が対応しない値を除いて渡す形にはしない。規則は、単数形の方式が複数形に含まれるかと、共有の秘密を使う方式があるかを、文書の値そのもので判定する。",
+  relates: [cimdAuthIgnoreUnsupported, cimdAuthMethodListed, cimdSharedSecretMethodsAny],
+});
+
+export const documentPublicClientOnly = defineDecision({
+  id: "saniwa/client-document/public-client-only",
+  title: "文書で登録するクライアントの認証の方式は none だけとする",
+  reason:
+    "saniwa は、公開鍵によるクライアント認証に対応していない。文書は誰でも読めるため、共有の秘密も使えない。このため saniwa は、none を選べる文書だけを受け入れ、クライアントを公開クライアントとして扱う。private_key_jwt だけを挙げた文書は、対応する方式が無いものとして拒否する。",
+  relates: [cimdAuthSelectSupported, cimdAuthUnsupported],
+});
+
+export const documentApplicationTypeInferred = defineDecision({
+  id: "saniwa/client-document/application-type-inferred",
+  title: "文書に application_type が無ければ、redirect_uri から種別を決める",
+  reason:
+    "登録時の規則は、application_type の省略を web とみなし、web のクライアントに http の redirect_uri を許さない。このままでは、http のループバックだけを載せた端末のアプリの文書を拒否する。saniwa は、http のループバックの redirect_uri が1つでもあればネイティブ、無ければ web とする。文書に application_type があれば、saniwa はその値を変えない。この推定は、文書で登録するクライアントだけに使う。",
+  relates: [dcrApplicationTypeDefault],
+});
+
+export const documentSizeBytes = defineDecision({
+  id: "saniwa/client-document/maximum-bytes",
+  title: "読み取る文書の上限の5キロバイトを、5120バイトとする",
+  reason:
+    "草案は5キロバイトを勧めるが、1キロバイトが1000バイトか1024バイトかを定めない。saniwa は、受け入れる文書の多い1024バイトを選ぶ。規則は文書の大きさを測らない。外側の層が上限を読み、超えた文書を読み取れなかったものとして規則に渡す。",
+  relates: [cimdSizeLimit, cimdSizeRecommended],
+});
+
+export const documentUnusedProperties = defineDecision({
+  id: "saniwa/client-document/unused-properties",
+  title: "規則が使わない項目を無視し、client_name も規則に渡さない",
+  reason:
+    "草案は、文書の未知の項目の扱いを定めない。RFC 7591 は、登録のリクエストの未知の項目を無視するよう求めるが、草案は、この要求を文書に適用すると書いていない。saniwa は、同じ扱いを選ぶ。拒否すると、ほかの認可サーバー向けの項目を持つ文書を使えないためである。client_name も使わない。DSL の文字列は ASCII に限るため、日本語の名前を表せない。",
+  relates: [rfc7591UnknownIgnored],
+});
+
 export const distinctEndpoints = defineDecision({
   id: "saniwa/discovery/distinct-endpoints",
   title: "エンドポイントの URL は、互いに異なる",
@@ -1016,6 +1109,16 @@ export const decisions = [
   clientIdMismatch,
   grantedScope,
   metadataByRule,
+  clientIdentifierRepresentatives,
+  encodedDotSegments,
+  clientIdentifierIsNotEnough,
+  documentGivenByHost,
+  documentCheckOrder,
+  documentValueNames,
+  documentPublicClientOnly,
+  documentApplicationTypeInferred,
+  documentSizeBytes,
+  documentUnusedProperties,
   distinctEndpoints,
   storedDigests,
   discardableRecords,

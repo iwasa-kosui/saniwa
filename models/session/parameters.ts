@@ -4,7 +4,9 @@ import * as dec from "./decisions.ts";
 import * as rq from "./requirements.ts";
 import { ChallengeMethodParam, CodeChallenge, RedirectError, RequestObjectUse, ResponseTypeParam, ScopeParam, ScopeToken, StartParams } from "./types.ts";
 
-export const supportedResponseTypes = constant("supportedResponseTypes", setOf(ResponseTypeParam), setLit(ResponseTypeParam, ResponseTypeParam.lit("code")), {
+export const supportedResponseTypeNames = ["code"] as const;
+
+export const supportedResponseTypes = constant("supportedResponseTypes", setOf(ResponseTypeParam), setLit(ResponseTypeParam, ...supportedResponseTypeNames.map((v) => ResponseTypeParam.lit(v))), {
   id: "session/support/response-types",
   title: "対応する response_type を code だけとする",
   basis: [applies(rq.rfcUnsupportedResponseType), byDecision(dec.metadataByRule)],

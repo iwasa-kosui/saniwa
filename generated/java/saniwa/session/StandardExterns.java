@@ -99,4 +99,31 @@ public final class StandardExterns implements Externs {
   public SecretDigest digestClientSecret(ClientSecret text) {
     return SecretDigest.of(StandardFunctions.digest(text.reveal()));
   }
+
+  @Override
+  public Result<UriParts, UriError> interpretClientIdentifier(ClientId client) {
+    return switch (StandardFunctions.parseUri(client.value())) {
+      case Result.Ok(var found) -> Result.ok(
+        new UriParts(
+          UriScheme.of(found.scheme()),
+          found.hasAuthority(),
+          found.userinfo().map(UriUserinfo::of),
+          UriHost.of(found.host()),
+          found.port().map(UriPort::of),
+          UriPath.of(found.path()),
+          found.query().map(UriQuery::of),
+          found.fragment().map(UriFragment::of)
+        )
+      );
+      case Result.Err(var failure) -> Result.err(
+        switch (failure) {
+          case UNPARSEABLE -> UriError.UNPARSEABLE;
+          case PERCENT_ENCODED_HOST -> UriError.PERCENT_ENCODED_HOST;
+          case NOT_LOWERCASE -> UriError.NOT_LOWERCASE;
+          case TRAILING_DOT_HOST -> UriError.TRAILING_DOT_HOST;
+          case MISSING_HOST -> UriError.MISSING_HOST;
+        }
+      );
+    };
+  }
 }

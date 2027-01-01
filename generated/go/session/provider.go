@@ -31,6 +31,8 @@ type Externs interface {
 	DigestRequest(text RequestSecret) RequestBindingId
 	// DigestClientSecret: client_secret のダイジェストを計算する (std.digest)
 	DigestClientSecret(text ClientSecret) SecretDigest
+	// InterpretClientIdentifier: client_id を URL として部品に分ける。契約は redirect_uri の解釈と同じである (std.uri.parse)
+	InterpretClientIdentifier(client ClientId) value.Result[UriParts, UriError]
 }
 
 // Config は、配備ごとに値を渡す設定である。
@@ -2479,6 +2481,282 @@ func (p *Provider) CodeDiscardable(code Code, tokens value.Map[TokenId, Token], 
 	default:
 		panic(value.Unexpected(state))
 	}
+}
+
+// ParseClientIdentifier: client_id を URL として部品に分ける。解釈できなければ失敗を返す
+func (p *Provider) ParseClientIdentifier(client ClientId) value.Result[UriParts, UriError] {
+	// session/client-identifier/interpretation: URL として解釈できない client_id は、失敗として返す
+	parts, failure, ok := p.externs.InterpretClientIdentifier(client).Get()
+	if !ok {
+		return value.Err[UriParts](failure)
+	}
+	return value.Ok[UriError](parts)
+}
+
+// HasDotSegment: パスを / で区切った要素に、. か .. を表すものがあるか判定する。ドットを %2e か %2E で書いた要素も対象にする
+func (p *Provider) HasDotSegment(path UriPath) bool {
+	return value.FoldList(
+		value.Split(path.text, "/", func(text value.Text) PathSegment { return PathSegment{text} }),
+		false,
+		func(found bool, segment PathSegment) bool {
+			return found ||
+				/* session/client-identifier/dot-segment */ value.SetOf(
+					value.Must(ParsePathSegment(".")),
+					value.Must(ParsePathSegment("%2e")),
+					value.Must(ParsePathSegment("%2E")),
+					value.Must(ParsePathSegment("..")),
+					value.Must(ParsePathSegment(".%2e")),
+					value.Must(ParsePathSegment(".%2E")),
+					value.Must(ParsePathSegment("%2e.")),
+					value.Must(ParsePathSegment("%2e%2e")),
+					value.Must(ParsePathSegment("%2e%2E")),
+					value.Must(ParsePathSegment("%2E.")),
+					value.Must(ParsePathSegment("%2E%2e")),
+					value.Must(ParsePathSegment("%2E%2E")),
+				).Has(segment)
+		},
+	)
+}
+
+// DiffersFromIssuer: client_id の部品が、発行者の識別子の部品と異なるか判定する。部品は元の文字列の部分文字列なので、部品がすべて等しければ文字列も等しい
+func (p *Provider) DiffersFromIssuer(parts UriParts) bool {
+	// session/client-identifier/not-issuer: client_id は、自分の発行者の識別子と異なる
+	issuerParts, _, ok := p.ParseServerUri(p.config.Issuer).Get()
+	if !ok {
+		return false
+	}
+	return !value.Equal(parts, issuerParts)
+}
+
+// ClientIdentifierPartsAllowed: client_id の URL の部品が、クライアントのメタデータ文書の URL の条件をすべて満たすか判定する
+func (p *Provider) ClientIdentifierPartsAllowed(parts UriParts) bool {
+	return /* session/client-identifier/https */ value.Equal(parts.Scheme, value.Must(ParseUriScheme("https"))) &&
+		/* session/client-identifier/no-userinfo */ value.Equal(parts.Userinfo, value.None[UriUserinfo]()) &&
+		/* session/client-identifier/path */ !value.SetOf(value.Must(ParseUriPath("")), value.Must(ParseUriPath("/"))).Has(
+			parts.Path,
+		) &&
+		!p.HasDotSegment(parts.Path) &&
+		/* session/client-identifier/no-query */ value.Equal(parts.Query, value.None[UriQuery]()) &&
+		/* session/client-identifier/no-fragment */ value.Equal(parts.Fragment, value.None[UriFragment]()) &&
+		p.DiffersFromIssuer(parts)
+}
+
+// IsClientIdentifierUrl: client_id が、クライアントのメタデータ文書の URL として正しいか判定する。外側の層は、リクエストの client_id を正規化せずに渡す。この規則は、client_id が登録済みかどうかと、文書による登録を使う設定かどうかを判定しない。このため、外側の層は、この規則の結果だけで文書を取得しない。この規則は、ホストが IP アドレスの client_id も正しいと判定する。外側の層は、名前を解決した後に実際に接続するアドレスを確認し、特別用途の IP アドレス (RFC 6890) には接続しない。ホストが IP アドレスの client_id でも、同じ確認を行う。この規則は、client_id を saniwa 自身の発行者の識別子とだけ比べる。外側の層は、信頼するほかの認可サーバーかリソースサーバーの識別子と、文字列として等しい client_id の文書を使わない
+func (p *Provider) IsClientIdentifierUrl(client ClientId) bool {
+	parts, _, ok := p.ParseClientIdentifier(client).Get()
+	if !ok {
+		// session/client-identifier/uninterpretable: URL として解釈できない client_id は、クライアントのメタデータ文書の URL ではない
+		return false
+	}
+	// session/client-identifier/parts: 解釈できた client_id は、部品ごとの条件で判定する。ポートの有無と値は条件にしない
+	return p.ClientIdentifierPartsAllowed(parts)
+}
+
+// DocumentReadLimit: クライアントのメタデータ文書として読み取る上限のバイト数を返す。外側の層は、本文がこの大きさを超えたら読み取りを打ち切り、documentRegistration の document に None を渡す
+func (p *Provider) DocumentReadLimit() value.Int {
+	return maxDocumentBytes
+}
+
+// ReadDocument: 取得した応答から、検証する文書を取り出す。状態コードが 200 でないか、外側の層が文書を読み取れなかったら、失敗を返す
+func (p *Provider) ReadDocument(response DocumentResponse) value.Result[ClientDocument, DocumentFailure] {
+	// session/client-document/status: 文書の応答の状態コードは 200 である
+	if value.Equal(response.Status, value.IntOf(200)) {
+		if document, ok := response.Document.Get(); ok {
+			return value.Ok[DocumentFailure](document)
+		}
+		// session/client-document/readable: 外側の層が読み取れなかった文書は、受け入れない
+		return value.Err[ClientDocument, DocumentFailure](DocumentFailureUnreadableDocument{})
+	}
+	return value.Err[ClientDocument, DocumentFailure](DocumentFailureUnexpectedStatus{})
+}
+
+// DocumentIdentityFailure: 文書の client_id が、リクエストの client_id と文字列として一致しなければ、失敗の理由を返す
+func (p *Provider) DocumentIdentityFailure(client ClientId, document ClientDocument) value.Option[DocumentFailure] {
+	// session/client-document/client-id: 文書は client_id を持ち、その値はリクエストの client_id と文字列として一致する
+	if value.Equal(document.ClientId, value.Some(client)) {
+		return value.None[DocumentFailure]()
+	}
+	return value.Some[DocumentFailure](DocumentFailureClientIdMismatch{})
+}
+
+// DocumentCredentialFailure: 文書が共有の秘密か秘密鍵を含むか、jwks と jwks_uri をどちらも含めば、失敗の理由を返す
+func (p *Provider) DocumentCredentialFailure(credentials value.Set[DocumentCredential]) value.Option[DocumentFailure] {
+	// session/client-document/no-client-secret: 文書に client_secret か client_secret_expires_at があれば、受け入れない
+	if credentials.Has(DocumentCredentialClientSecret) || credentials.Has(DocumentCredentialClientSecretExpiresAt) {
+		return value.Some[DocumentFailure](DocumentFailureSharedSecretIncluded{})
+	}
+	// session/client-document/no-private-key: 文書に秘密鍵があれば、受け入れない
+	if credentials.Has(DocumentCredentialPrivateKey) {
+		return value.Some[DocumentFailure](DocumentFailurePrivateKeyIncluded{})
+	}
+	// session/client-document/one-key-source: 文書に jwks と jwks_uri がどちらもあれば、受け入れない
+	if credentials.Has(DocumentCredentialJwks) && credentials.Has(DocumentCredentialJwksUri) {
+		return value.Some[DocumentFailure](DocumentFailureBothKeySourcesIncluded{})
+	}
+	return value.None[DocumentFailure]()
+}
+
+// SingleAuthMethod: 文書の token_endpoint_auth_method の値を集合にする。項目が無ければ空集合を返す
+func (p *Provider) SingleAuthMethod(document ClientDocument) value.Set[DocumentAuthMethod] {
+	if method, ok := document.AuthMethod.Get(); ok {
+		// session/client-document/single-auth-method: token_endpoint_auth_method があれば、その値を、宣言した認証の方式として扱う
+		return value.SetOf(method)
+	}
+	return value.SetOf[DocumentAuthMethod]()
+}
+
+// DeclaredAuthMethods: 認証の方式を選ぶ候補を返す。token_endpoint_auth_methods_supported があればその値、無ければ token_endpoint_auth_method の値、どちらも無ければ none とする
+func (p *Provider) DeclaredAuthMethods(document ClientDocument) value.Set[DocumentAuthMethod] {
+	if methods, ok := document.AuthMethods.Get(); ok {
+		// session/client-document/auth-methods-listed: token_endpoint_auth_methods_supported があれば、その値を候補とする
+		return methods
+	}
+	// session/client-document/auth-method-absent: 認証の方式を示す項目がどちらも無ければ、none だけを候補とする
+	if value.Equal(document.AuthMethod, value.None[DocumentAuthMethod]()) {
+		return value.SetOf(value.Must(ParseDocumentAuthMethod("none")))
+	}
+	return p.SingleAuthMethod(document)
+}
+
+// SingleAuthMethodListed: 認証の方式を示す項目が2つともあるとき、token_endpoint_auth_method の値が token_endpoint_auth_methods_supported に含まれるか判定する
+func (p *Provider) SingleAuthMethodListed(document ClientDocument) bool {
+	// session/client-document/auth-method-listed: 認証の方式を示す項目が2つともあれば、token_endpoint_auth_method の値は token_endpoint_auth_methods_supported に含まれる
+	if methods, ok := document.AuthMethods.Get(); ok {
+		return p.SingleAuthMethod(document).ForAll(func(method DocumentAuthMethod) bool { return methods.Has(method) })
+	}
+	return true
+}
+
+// DocumentAuthenticationFailure: 文書が共有の秘密を使う認証の方式を宣言するか、2つの項目が食い違うか、none を選べなければ、失敗の理由を返す
+func (p *Provider) DocumentAuthenticationFailure(document ClientDocument) value.Option[DocumentFailure] {
+	// session/client-document/no-shared-secret-method: 文書が共有の秘密を使う認証の方式を1つでも宣言すれば、受け入れない
+	if sharedSecretMethods.Exists(func(method DocumentAuthMethod) bool {
+		return p.DeclaredAuthMethods(document).Union(p.SingleAuthMethod(document)).Has(method)
+	}) {
+		return value.Some[DocumentFailure](DocumentFailureSharedSecretMethod{})
+	}
+	if p.SingleAuthMethodListed(document) {
+		// session/client-document/none-selectable: 文書の認証の方式の候補に none がある。ほかの方式があっても誤りとしない
+		if p.DeclaredAuthMethods(document).Has(value.Must(ParseDocumentAuthMethod("none"))) {
+			return value.None[DocumentFailure]()
+		}
+		return value.Some[DocumentFailure](DocumentFailureNoSupportedMethod{})
+	}
+	return value.Some[DocumentFailure](DocumentFailureMethodNotListed{})
+}
+
+// DeclaredGrantTypes: 文書の grant_types を返す。項目が無ければ authorization_code だけとする
+func (p *Provider) DeclaredGrantTypes(document ClientDocument) value.Set[DocumentGrantType] {
+	if declared, ok := document.GrantTypes.Get(); ok {
+		return declared
+	}
+	// session/client-document/grant-types-default: 文書に grant_types が無ければ、authorization_code だけを使うものとする
+	return value.SetOf(value.Must(ParseDocumentGrantType("authorization_code")))
+}
+
+// DeclaredResponseTypes: 文書の response_types を返す。項目が無ければ code だけとする
+func (p *Provider) DeclaredResponseTypes(document ClientDocument) value.Set[DocumentResponseType] {
+	if declared, ok := document.ResponseTypes.Get(); ok {
+		return declared
+	}
+	// session/client-document/response-types-default: 文書に response_types が無ければ、code だけを使うものとする
+	return value.SetOf(value.Must(ParseDocumentResponseType("code")))
+}
+
+// SupportsDeclaredGrantType: 文書の grant_types に、OP が対応する値があるか判定する
+func (p *Provider) SupportsDeclaredGrantType(document ClientDocument) bool {
+	// session/client-document/grant-types: 文書の grant_types は、OP が対応する値を1つ以上含む
+	return p.DeclaredGrantTypes(document).Exists(
+		func(grantType DocumentGrantType) bool { return documentGrantTypes.Has(grantType) },
+	)
+}
+
+// SupportsDeclaredResponseType: 文書の response_types に、OP が対応する値があるか判定する
+func (p *Provider) SupportsDeclaredResponseType(document ClientDocument) bool {
+	// session/client-document/response-types: 文書の response_types は、OP が対応する値を1つ以上含む
+	return p.DeclaredResponseTypes(document).Exists(func(responseType DocumentResponseType) bool {
+		return documentResponseTypes.Has(responseType)
+	})
+}
+
+// DocumentFlowFailure: 文書の grant_types か response_types に、OP が対応する値が1つも無ければ、失敗の理由を返す
+func (p *Provider) DocumentFlowFailure(document ClientDocument) value.Option[DocumentFailure] {
+	if p.SupportsDeclaredGrantType(document) {
+		if p.SupportsDeclaredResponseType(document) {
+			return value.None[DocumentFailure]()
+		}
+		return value.Some[DocumentFailure](DocumentFailureNoSupportedResponseType{})
+	}
+	return value.Some[DocumentFailure](DocumentFailureNoSupportedGrantType{})
+}
+
+// DocumentFailureOf: 文書の client_id、秘密と鍵、認証の方式、グラントと応答の種類を順に調べ、最初に見つけた失敗の理由を返す
+func (p *Provider) DocumentFailureOf(client ClientId, document ClientDocument) value.Option[DocumentFailure] {
+	// session/client-document/check-order: 文書の検証は順に行い、最初に見つけた失敗を返す
+	if identity, ok := p.DocumentIdentityFailure(client, document).Get(); ok {
+		return value.Some[DocumentFailure](identity)
+	}
+	// session/client-document/check-order: 文書の検証は順に行い、最初に見つけた失敗を返す
+	if credential, ok := p.DocumentCredentialFailure(document.Credentials).Get(); ok {
+		return value.Some[DocumentFailure](credential)
+	}
+	// session/client-document/check-order: 文書の検証は順に行い、最初に見つけた失敗を返す
+	if authentication, ok := p.DocumentAuthenticationFailure(document).Get(); ok {
+		return value.Some[DocumentFailure](authentication)
+	}
+	return p.DocumentFlowFailure(document)
+}
+
+// DocumentApplicationType: 文書で登録するクライアントの種別を決める。application_type があればその値、無ければ redirect_uri から決める
+func (p *Provider) DocumentApplicationType(document ClientDocument) ApplicationType {
+	if declared, ok := document.ApplicationType.Get(); ok {
+		return declared
+	}
+	// session/client-document/application-type: 文書に application_type が無く、http のループバックの redirect_uri があれば、ネイティブクライアントとする
+	if document.RedirectUris.Exists(func(uri RedirectUri) bool { return p.IsHttpLoopbackUri(uri) }) {
+		return ApplicationTypeNative
+	}
+	return ApplicationTypeWeb
+}
+
+// RegistrationOfDocument: 文書から、公開クライアントの登録内容を作る
+func (p *Provider) RegistrationOfDocument(document ClientDocument) ClientRegistration {
+	return ClientRegistration{
+		ApplicationType: value.Some(p.DocumentApplicationType(document)),
+		RedirectUris:    document.RedirectUris,
+		Authentication:  ClientAuthenticationNoAuthentication{},
+	}
+}
+
+// AcceptedRegistration: 登録内容が登録時の規則に適合すれば返す。反する規則があれば、その規則を失敗の理由に含めて返す
+func (p *Provider) AcceptedRegistration(
+	registration ClientRegistration,
+) value.Result[ClientRegistration, DocumentFailure] {
+	// session/client-document/registration: 文書から作った登録内容は、登録時の規則に適合する
+	if value.Equal(p.RegistrationFindings(registration).Violations.Size(), value.IntOf(0)) {
+		return value.Ok[DocumentFailure](registration)
+	}
+	return value.Err[ClientRegistration, DocumentFailure](
+		DocumentFailureRegistrationRejected{p.RegistrationFindings(registration).Violations},
+	)
+}
+
+// DocumentRegistration: 取得したクライアントのメタデータ文書を検証し、登録内容を返す。client には、リクエストの client_id を渡す。client が isClientIdentifierUrl の条件を満たさなければ、文書の内容によらず失敗を返す。外側の層は、client_id の文字列を変えずに取得先の URL とし、リダイレクトを追従せず、受け取った状態コードを status に渡す。外側の層は、本文を JSON のオブジェクトとして読めないか、本文が documentReadLimit を超えるか、ClientDocument に写す項目の型か形式が合わなければ、document に None を渡す。形式に合わない項目を、項目が無いものとして渡してはならない。認証の方式、grant_types、response_types の値は、OP が対応しない値、長い値、ASCII でない値も、除かずにそのまま渡す。空の文字列は値の名前にならないため、形式に合わない値とする。文書に無い項目は、None か空集合で渡す。credentials には、文書にある client_secret、client_secret_expires_at、jwks、jwks_uri を、値によらずすべて入れ、jwks の鍵が秘密鍵か共通鍵の成分を含めば PrivateKey も入れる。応答を受け取れなかったときは、この規則を呼ばない。失敗の理由は、ログと調査に使い、利用者の画面に表示しない
+func (p *Provider) DocumentRegistration(
+	client ClientId,
+	response DocumentResponse,
+) value.Result[ClientRegistration, DocumentFailure] {
+	if p.IsClientIdentifierUrl(client) {
+		document, unusable, ok := p.ReadDocument(response).Get()
+		if !ok {
+			return value.Err[ClientRegistration, DocumentFailure](unusable)
+		}
+		if failure, ok := p.DocumentFailureOf(client, document).Get(); ok {
+			return value.Err[ClientRegistration, DocumentFailure](failure)
+		}
+		return p.AcceptedRegistration(p.RegistrationOfDocument(document))
+	}
+	return value.Err[ClientRegistration, DocumentFailure](DocumentFailureInvalidClientIdentifier{})
 }
 
 // StartRequestActionResponse: startRequestAction の後の状態で、ブラウザに返す応答を決める

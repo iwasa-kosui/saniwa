@@ -218,6 +218,7 @@ export const UriUserinfo = defineString("UriUserinfo", uriPart("session/uri-part
 export const UriPort = defineString("UriPort", uriPart("session/uri-parts/port", "URI のポートは ASCII の文字列である"));
 export const UriFragment = defineString("UriFragment", uriPart("session/uri-parts/fragment", "URI のフラグメントは ASCII の文字列である"));
 export const HostLabel = defineString("HostLabel", uriPart("session/uri-parts/host-label", "ホストを区切った要素は ASCII の文字列である"));
+export const PathSegment = defineString("PathSegment", uriPart("session/uri-parts/path-segment", "パスを区切った要素は ASCII の文字列である"));
 export const SchemeLabel = defineString("SchemeLabel", uriPart("session/uri-parts/scheme-label", "スキームを区切った要素は ASCII の文字列である"));
 
 export const Prompt = defineEnum("Prompt", ["None", "Login", "Consent", "SelectAccount", "Create"]);
@@ -353,6 +354,41 @@ export const registrationKit = defineRuleKit(
     "NativeLocalhostWarned",
   ] as const,
   "RegistrationFindings",
+);
+
+export const DocumentCredential = defineEnum("DocumentCredential", ["ClientSecret", "ClientSecretExpiresAt", "PrivateKey", "Jwks", "JwksUri"]);
+export const DocumentAuthMethod = defineId("DocumentAuthMethod");
+export const DocumentGrantType = defineId("DocumentGrantType");
+export const DocumentResponseType = defineId("DocumentResponseType");
+export const ClientDocument = defineRecord("ClientDocument", {
+  clientId: optionOf(ClientId),
+  redirectUris: setOf(RedirectUri),
+  applicationType: optionOf(ApplicationType),
+  authMethods: optionOf(setOf(DocumentAuthMethod)),
+  authMethod: optionOf(DocumentAuthMethod),
+  grantTypes: optionOf(setOf(DocumentGrantType)),
+  responseTypes: optionOf(setOf(DocumentResponseType)),
+  credentials: setOf(DocumentCredential),
+});
+export const DocumentResponse = defineRecord("DocumentResponse", { status: intT, document: optionOf(ClientDocument) });
+export const DocumentFailure = defineSum(
+  "DocumentFailure",
+  {
+    InvalidClientIdentifier: unitT,
+    UnexpectedStatus: unitT,
+    UnreadableDocument: unitT,
+    ClientIdMismatch: unitT,
+    SharedSecretIncluded: unitT,
+    PrivateKeyIncluded: unitT,
+    BothKeySourcesIncluded: unitT,
+    SharedSecretMethod: unitT,
+    MethodNotListed: unitT,
+    NoSupportedMethod: unitT,
+    NoSupportedGrantType: unitT,
+    NoSupportedResponseType: unitT,
+    RegistrationRejected: setOf(registrationKit.ids),
+  },
+  { failureReason: true },
 );
 
 export const PkceRequirement = defineEnum("PkceRequirement", ["PublicClients", "AllClients"]);
@@ -614,4 +650,5 @@ export const allTypes = [
   TokenParams, TokenRequest, TokenResponse, TokenErrorResponse, Endpoints, ProviderMetadata,
   AuthorizationCode, AccessToken, BrowserSecret, RequestSecret, SecretDigest, ClaimName, PageReason, ConsentScreen, LoginTarget, Screen, InteractionPage, AuthorizationResponse, RequestCookie, RequestCookieRetention, StartResponse, SignInResponse, AuthorizationResponseInput, BearerError, PresentedToken, BearerParams, UserInfo, BearerErrorResponse, ClientLogin,
   ...registrationKit.types,
+  PathSegment, DocumentCredential, DocumentAuthMethod, DocumentGrantType, DocumentResponseType, ClientDocument, DocumentResponse, DocumentFailure,
 ] as const;
