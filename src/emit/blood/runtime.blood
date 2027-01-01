@@ -217,6 +217,24 @@ pub fn split<T: std.Storable>(move text: str, separator: str, wrap: str -> T) ->
     out
 }
 
+pub fn join<T: std.Storable>(items: [T], separator: str, text: T -> str) -> str {
+    let parts: Vec<str> = []
+    for item in items {
+        parts.push(text(item))
+    }
+    std.text.join(parts, separator)
+}
+
+pub fn filter_list<T: std.Clone + std.Storable>(items: [T], keep: T -> bool) -> Vec<T> {
+    let out: Vec<T> = []
+    for item in items {
+        if keep(item) {
+            out.push(item.clone())
+        }
+    }
+    out
+}
+
 pub fn set_of<T: std.Eq + std.Hash + std.Storable>(move items: Vec<T>) -> Set<T> {
     let out: Set<T> = Set.new()
     for x in move items {

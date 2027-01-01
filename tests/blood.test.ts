@@ -15,11 +15,12 @@ import { reachableOf } from "../src/emit/implementation/reachable.ts";
 import { evaluateExpr, key, referenceExterns } from "../src/eval/eval.ts";
 import type { Value } from "../src/eval/eval.ts";
 import { Ty } from "../src/ir/ir.ts";
-import type { BinaryOp, Expr, FnDef, Module, Ty as TyType } from "../src/ir/ir.ts";
+import type { BinaryOp, Expr, FnDef, Module, Ty as TyType, TypeDecl } from "../src/ir/ir.ts";
 import { Ident, TypeName, VariantName } from "../src/ir/name.ts";
 import { testMeta } from "./fixtures/provenance.ts";
 import { buildModules, grouped, identPositions, moduleOf, nameTable, positions } from "./support/blood-names.ts";
 import { buildHarness, conversionsOf, runBlood } from "./support/blood.ts";
+import { listCases, listFns, listTypes } from "./support/lists.ts";
 import type { Harness, Mode, Settings } from "./support/blood.ts";
 import { clientDocumentScenario, clientIdentifierVectors } from "./support/client-document-scenario.ts";
 import { maxAgeBoundary } from "./support/max-age-boundary.ts";
@@ -280,6 +281,7 @@ const extraFns = (): readonly FnDef[] => {
   ];
 
   return [
+    ...listFns,
     ...literalEquality("eq", "Eq"),
     ...literalEquality("neq", "Neq"),
     fn("extraFilter", { numbers: Ty.set(Ty.int), limit: Ty.int }, Ty.set(Ty.int), quantify("filter", ref("numbers"), "n", bin("gt", ref("n"), ref("limit")))),
@@ -344,10 +346,12 @@ const extraFns = (): readonly FnDef[] => {
 
 describe("差分テストの感度", () => {
   const extras = extraFns();
-  const extended: Module = { ...sessionModule, fns: [...sessionModule.fns, ...extras], publicFns: [...sessionModule.publicFns, ...extras.map((f) => f.name)] };
+  const extended: Module = {
+    ...sessionModule, types: [...sessionModule.types, ...listTypes], fns: [...sessionModule.fns, ...extras], publicFns: [...sessionModule.publicFns, ...extras.map((f) => f.name)],
+  };
   const lowered = implementationOf(extended);
   const extraNames = extras.map((f) => f.name as string);
-  const extraCases = casesOf(lowered, extraNames, 300);
+  const extraCases = [...casesOf(lowered, extraNames, 300), ...listCases];
   const all: readonly Case[] = [...casesOf(model, functions, 200), ...scenarioOf(model), ...extraCases, { fn: "extraLiteralText", args: [literalText] }];
   const allExpected = expectedKeys(lowered, all);
   const sources = outputOf(extended).files;
@@ -632,6 +636,73 @@ describe("入れ子の深さ", () => {
   });
 });
 
+describe("型の入れ子の深さ", () => {
+  type Wrap = (inner: TyType, name: string, types: TypeDecl[]) => TyType;
+  const record: Wrap = (inner, name, types) => {
+    types.push({ kind: "record", name: typeName(name), fields: [{ name: ident("inner"), ty: inner }] });
+    return named(name);
+  };
+  const sum: Wrap = (inner, name, types) => {
+    types.push({ kind: "sum", name: typeName(name), variants: [{ name: variantName("Has"), payload: inner }, { name: variantName("Empty") }] });
+    return named(name);
+  };
+  const list: Wrap = (inner) => Ty.list(inner);
+  const codes = Ty.set(named("HeldCode"));
+  const leafTypes: readonly TypeDecl[] = [
+    { kind: "id", name: typeName("HeldCode") },
+    { kind: "string", name: typeName("HeldSecret"), charset: "ascii", secret: true },
+  ];
+  const shapes: Readonly<Record<string, readonly [Wrap, TyType]>> = {
+    list: [list, Ty.bool],
+    option: [(x) => Ty.option(x), Ty.bool],
+    resultOk: [(x) => Ty.result(x, Ty.bool), Ty.bool],
+    resultErr: [(x) => Ty.result(Ty.bool, x), Ty.bool],
+    map: [(x) => Ty.map(Ty.int, x), Ty.bool],
+    record: [record, Ty.bool],
+    sum: [sum, Ty.bool],
+    listOfSet: [list, codes],
+    listOfSecret: [list, named("HeldSecret")],
+    recordOfSet: [record, codes],
+  };
+  const title = (s: string): string => `${s.charAt(0).toUpperCase()}${s.slice(1)}`;
+  const chained = (name: string, depth: number) => {
+    const [wrap, leaf] = shapes[name] ?? [list, Ty.bool];
+    const types: TypeDecl[] = [];
+    const top = Array.from({ length: depth }, (_, i) => i).reduce<TyType>((inner, i) => wrap(inner, `${title(name)}${i}`, types), leaf);
+    const same = fn(`same${title(name)}`, { given: top }, top, ref("given"));
+    const ignores = fn(`ignores${title(name)}`, { given: top }, Ty.int, int(0));
+    const equals = fn(`equals${title(name)}`, { left: top, right: top }, Ty.bool, bin("eq", ref("left"), ref("right")));
+    return { types: [...leafTypes, ...types], fns: name === "listOfSecret" ? [same, ignores] : [same, ignores, equals] };
+  };
+  const largest = (name: string): number => {
+    let [good, bad] = [1, 80];
+    while (bad - good > 1) {
+      const n = Math.floor((good + bad) / 2);
+      if (reasonsAlone(moduleOf("session", [chained(name, n)])) === "") good = n;
+      else bad = n;
+    }
+    return good;
+  };
+  const found = Object.fromEntries(Object.keys(shapes).map((name) => [name, largest(name)]));
+
+  it("型の作り方ごとに、上限を超えれば生成を失敗にする", () => {
+    expect(found).toEqual({ list: 24, option: 24, resultOk: 24, resultErr: 24, map: 24, record: 24, sum: 24, listOfSet: 22, listOfSecret: 23, recordOfSet: 22 });
+    expect(reasonsAlone(moduleOf("session", [chained("record", 25)]))).toContain("型の入れ子が 25 段です。上限は 24 段です");
+  });
+
+  it("受け付ける最大の型は、値を返し、比較し、使わない関数をコンパイルできる", () => {
+    const parts = Object.entries(found).map(([name, depth]) => chained(name, depth));
+    expect(builtAlone("deepest-types", moduleOf("session", parts))).not.toContain("warning");
+  }, buildTimeout);
+
+  it("式の途中にだけ現れる型も、上限を超えれば失敗する", () => {
+    const wrapped = Array.from({ length: 25 }, (_, i) => i).reduce<readonly [Expr, TyType]>(([value, inner]) => [{ kind: "some", value, inner }, Ty.option(inner)], [ref("given"), Ty.bool]);
+    const [value] = wrapped;
+    const parts = { fns: [fn("comparesWrapped", { given: Ty.bool }, Ty.bool, bin("eq", value, value))] };
+    expect(reasonsAlone(moduleOf("session", [parts]))).toContain("型の入れ子が 25 段です");
+  });
+});
+
 describe("生成できないもの", () => {
   const withBody = (name: string, body: Expr): Module => ({ ...sessionModule, fns: sessionModule.fns.map((f) => (f.name === name ? { ...f, body } : f)) });
   const reasons = (m: Module, configurable?: readonly string[]): string => {
@@ -669,6 +740,11 @@ describe("生成できないもの", () => {
     const secret: Expr = { kind: "strLit", type: typeName("ClientSecret"), value: "a b" };
     const split: Expr = { kind: "split", value: secret, separator: " ", into: typeName("HostLabel") };
     expect(reasons(withBody("credentialsMatch", bin("eq", split, split)))).toContain("関数 credentialsMatch: 秘密の文字列を分割しています");
+    const joins: readonly (readonly [string, string])[] = [["ClientSecret", "HostLabel"], ["HostLabel", "ClientSecret"]];
+    for (const [elem, into] of joins) {
+      const joined: Expr = { kind: "join", list: { kind: "listLit", elem: named(elem), items: [] }, separator: " ", into: typeName(into) };
+      expect(reasons(withBody("credentialsMatch", bin("eq", joined, joined))), `${elem} から ${into}`).toContain("関数 credentialsMatch: 秘密の文字列を連結しています");
+    }
   });
 
   it("集合を含む値を、集合の要素にすれば失敗する", () => {

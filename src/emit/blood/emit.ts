@@ -26,9 +26,11 @@ export type BloodOutput = {
 
 export const bloodVersion = "0.0.30";
 
+// v0.0.30 のコンパイラで測った上限に余裕を持たせた値
 const limit = 500;
 const nestingLimit = 48;
 const chainLimit = 505;
+const typeNestingLimit = 24;
 
 const fixedSources = ["runtime.blood"];
 
@@ -127,7 +129,39 @@ export const emitBlood = (model: Module, options: BloodOptions): Result<BloodOut
     if (holdsSecret(t)) fail(`型 ${Ty.show(t)}`, "秘密を含む値を、集合の要素か Map のキーにしています");
     if (holdsCollection(t)) fail(`型 ${Ty.show(t)}`, "集合か Map を含む値を、集合の要素か Map のキーにしています");
   };
-  const bloodType = (t: TyType): string => typeText(t, { hashed });
+  const namedDepths = new Map<TypeName, number>();
+  const typeDepth = (t: TyType): number => {
+    switch (t.kind) {
+      case "bool":
+      case "int":
+        return 0;
+      case "named": {
+        const known = namedDepths.get(t.name);
+        if (known !== undefined) return known;
+        const d = typer.decls.get(t.name);
+        const depth = d === undefined ? 0 : 1 + Math.max(0, ...partsOf(d).map(typeDepth));
+        namedDepths.set(t.name, depth);
+        return depth;
+      }
+      case "set":
+      case "list":
+        return 1 + typeDepth(t.elem);
+      case "map":
+        return 1 + Math.max(typeDepth(t.key), typeDepth(t.value));
+      case "option":
+        return 1 + typeDepth(t.inner);
+      case "result":
+        return 1 + Math.max(typeDepth(t.ok), typeDepth(t.err));
+    }
+  };
+  const bounded = (t: TyType): void => {
+    const depth = typeDepth(t);
+    if (depth > typeNestingLimit) fail(`型 ${Ty.show(t)}`, `型の入れ子が ${depth} 段です。上限は ${typeNestingLimit} 段です`);
+  };
+  const bloodType = (t: TyType): string => {
+    bounded(t);
+    return typeText(t, { hashed });
+  };
 
   const isCopyDecl = (d: TypeDecl | undefined): boolean =>
     d?.kind === "enum" || d?.kind === "duration" || (d?.kind === "sum" && d.variants.every((v) => v.payload === undefined));
@@ -230,6 +264,8 @@ export const emitBlood = (model: Module, options: BloodOptions): Result<BloodOut
     };
 
     const term = (e: Expr, env: Env, typed: boolean): Term => {
+      const inferred = Typer.typeOf(typer, e, env.types);
+      if (inferred !== undefined) bounded(inferred);
       switch (e.kind) {
         case "bool":
           return owned(text(String(e.value)));
@@ -314,6 +350,21 @@ export const emitBlood = (model: Module, options: BloodOptions): Result<BloodOut
         }
         case "listLit":
           return owned(e.items.length === 0 ? call(`Vec.new<${bloodType(e.elem)}>`) : call(`saniwa.list_of<${bloodType(e.elem)}>`, array(e.items.map((i) => value(i, env)))));
+        case "join": {
+          const elem = elemOf(e.list, env);
+          if (isSecret(elem) || isSecret(Ty.named(e.into))) return owned(fail(target, "秘密の文字列を連結しています"));
+          const isText = (t: TyType): boolean => {
+            const d = t.kind === "named" ? typer.decls.get(t.name) : undefined;
+            return d?.kind === "id" || d?.kind === "string" || d?.kind === "uri";
+          };
+          if (!isText(elem) || !isText(Ty.named(e.into))) return owned(fail(target, `文字列を連結して、型 ${e.into} の値を作れません`));
+          const part = method(method(text("item"), "as_str"), "to_owned");
+          const read: Node = { kind: "closure", params: ["item"], body: blockOf(part) };
+          const joined = call("saniwa.join", borrowed(e.list, env, false), text(quote(e.separator)), read);
+          return owned({ kind: "struct", name: e.into, fields: [{ name: "text", value: joined }] });
+        }
+        case "listFilter":
+          return owned(call("saniwa.filter_list", borrowed(e.list, env, false), closure(e.param, elemOf(e.list, env), e.body, env, false)));
         case "split": {
           const source = typeOf(e.value, env);
           if (isSecret(source)) return owned(fail(target, "秘密の文字列を分割しています"));
@@ -639,6 +690,7 @@ export const emitBlood = (model: Module, options: BloodOptions): Result<BloodOut
   const configured = consts.filter((c) => options.configurable.includes(c.name));
   const embedded = consts.filter((c) => !options.configurable.includes(c.name));
   const types = m.types.filter((t) => reachable.types.has(t.name));
+  for (const t of types) bounded(Ty.named(t.name));
 
   const embeddedConst = (c: ConstDef): string => {
     const head = `pub const ${constName(c.name)}: ${bloodType(c.ty)} = `;

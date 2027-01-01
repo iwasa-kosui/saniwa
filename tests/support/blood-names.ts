@@ -20,8 +20,8 @@ const words: readonly string[] = [
     handler import lambda lpt1 com1 macro main bin build deps examples lib src target unitTests vendor memory mod module nul override perform prn raise resume sealed static super switch
     tests typeof unsafe unsized use var virtual void when workspace package yield`),
   ...listed(`bool char str never unit i8 i16 i32 i64 i128 isize u8 u16 u32 u64 u128 usize f32 f64`),
-  ...listed(`add cmp contains copy clone drop eq err get hash insert isNone isSome len map ne none ok option push result set show some sub
-    toOwned vec`),
+  ...listed(`add cmp contains copy clone drop eq err filterList get hash insert isNone isSome join len map ne none ok option push result set show
+    some sub toOwned vec`),
   ...listed(`amount asBytes asStr base bytes config definition e error externs left modelChecking new parse part priv reveal right rule
     rules runtime sameAs saniwa seconds secret session std text value`),
 ];

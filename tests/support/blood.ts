@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { bloodVersion } from "../../src/emit/blood/emit.ts";
@@ -10,7 +11,7 @@ import type { Case } from "./wire.ts";
 
 export type HarnessOptions = { readonly functions: readonly string[]; readonly types: readonly string[]; readonly configurable: readonly string[] };
 
-const mangled = (t: Ty): string => {
+const spelled = (t: Ty): string => {
   switch (t.kind) {
     case "bool":
     case "int":
@@ -27,6 +28,11 @@ const mangled = (t: Ty): string => {
     case "result":
       return `result_${mangled(t.ok)}_${mangled(t.err)}`;
   }
+};
+
+const mangled = (t: Ty): string => {
+  const name = spelled(t);
+  return name.length <= 100 ? name : `nested_${createHash("sha256").update(name).digest("hex").slice(0, 32)}`;
 };
 
 const qualified = (t: Ty): string => {
