@@ -8,6 +8,7 @@ import { Ty } from "../src/ir/ir.ts";
 import type { ActionDef, ActionStep, Expr, FnDef, Module, TypeDecl } from "../src/ir/ir.ts";
 import { Ident, IdValue, RuntimeKey, TypeName } from "../src/ir/name.ts";
 import { textProbesOf, textTypes, textVectors } from "./support/text-types.ts";
+import { formatProbes, formatTypes } from "./support/format-types.ts";
 
 const must = <T>(r: { readonly ok: true; readonly value: T } | { readonly ok: false; readonly error: unknown }): T => {
   if (!r.ok) throw new Error(`名前が不正です: ${JSON.stringify(r.error)}`);
@@ -333,6 +334,7 @@ describe("列の連結と絞り込み", () => {
     string("Free", { charset: "text" }),
     string("FreeLines", { charset: "multilineText" }),
     string("Visible", { notBlank: true }),
+    string("Born", { format: "birthdate" }),
     { kind: "uri", name: typeName("WordUri") },
   ];
   const named = (name: string): Ty => Ty.named(typeName(name));
@@ -434,6 +436,15 @@ describe("列の連結と絞り込み", () => {
 
   it("split の要素型が空白だけの値を拒否すれば検出する", () => {
     expect(splitErrors("Word", "Visible")).toEqual([["typeMismatch", "split の要素型 Visible は空白だけの値を拒否します"]]);
+  });
+
+  it("名前つきの書式を持つ型を、join の結果の型にも split の要素型にもできない", () => {
+    expect(joinErrors(words, "Born", "-")).toEqual([
+      ["typeMismatch", "join の結果の型 Born に書式 birthdate があります"],
+      ["invalidLiteral", "join の区切りが型 Born の制約に反します: 書式 birthdate に合いません"],
+    ]);
+    expect(splitErrors("Word", "Born")).toEqual([["typeMismatch", "split の要素型 Born に書式 birthdate があります"]]);
+    expect(splitErrors("Born", "Word")).toEqual([]);
   });
 
   it("秘密の型を要素型にする split を検出する", () => {
@@ -597,5 +608,59 @@ describe("文字集合 text と multilineText、空白だけの値の指定", ()
     expect(literalErrors("FreeMultilineText", "a\nb")).toEqual([]);
     expect(literalErrors("ShortText", "\u3000")).toEqual([["invalidLiteral", expect.stringContaining("空か、空白だけの文字列です")]]);
     expect(literalErrors("FreeText", "a\nb")).toEqual([["invalidLiteral", expect.stringContaining("文字集合 text に含まれない文字があります")]]);
+  });
+});
+
+describe("名前つきの書式", () => {
+  const declOf = (name: string): TypeDecl => {
+    const d = formatTypes.find((t) => t.name === name);
+    if (d === undefined) throw new Error(`型 ${name} がありません`);
+    return d;
+  };
+
+  it("静的検査の受け付けが、表のとおりである", () => {
+    const probes = formatProbes();
+    expect(probes.map((p) => [p.name, p.type, describeConstraintViolation(declOf(p.type), p.text) === undefined])).toEqual(probes.map((p) => [p.name, p.type, p.accepted]));
+  });
+
+  it("失敗の理由を、文字集合、長さ、空白、書式の順に調べる", () => {
+    const full = declOf("FullBirthDate");
+    expect(describeConstraintViolation(full, "\n")).toBe("文字集合 ascii に含まれない文字があります");
+    expect(describeConstraintViolation(full, "    ")).toBe("長さが下限 10 未満です");
+    expect(describeConstraintViolation(full, "          ")).toBe("空か、空白だけの文字列です");
+    expect(describeConstraintViolation(full, "2023-02-29")).toBe("書式 birthdate に合いません");
+    expect(describeConstraintViolation(declOf("PhoneNumber"), "12025550123")).toBe("書式 e164 に合いません");
+  });
+
+  type StringDecl = Extract<TypeDecl, { readonly kind: "string" }>;
+  const errorsOf = (options: Omit<StringDecl, "kind" | "name">) => {
+    const r = check({ ...sessionModule, types: [...sessionModule.types, { kind: "string", name: typeName("Probe"), ...options }] }, { coverage: false });
+    return r.ok ? [] : r.error.filter((e) => e.location === "型 Probe" && e.kind === "invalidConstraint").map((e) => e.message);
+  };
+
+  it("ascii でない文字集合の型に書式を指定すれば検出する", () => {
+    for (const charset of ["base64url", "unreserved", "text", "multilineText"] as const) {
+      expect(errorsOf({ charset, format: "e164" }), charset).toEqual(["書式 e164 は、文字集合 ascii の型にだけ指定できます"]);
+    }
+    expect(errorsOf({ charset: "ascii", format: "e164" })).toEqual([]);
+  });
+
+  it("秘密の型に書式を指定すれば検出する", () => {
+    expect(errorsOf({ charset: "ascii", secret: true, format: "birthdate" })).toEqual(["秘密の型には書式を指定できません"]);
+  });
+
+  it("長さの指定で、書式に合う値が1つも無くなれば検出する", () => {
+    for (const limits of [{ minLength: 5, maxLength: 9 }, { maxLength: 3 }, { minLength: 11 }]) {
+      expect(errorsOf({ charset: "ascii", format: "birthdate", ...limits }), JSON.stringify(limits)).toEqual(["書式 birthdate に合う長さの値がありません"]);
+    }
+    for (const limits of [{ maxLength: 2 }, { minLength: 17 }]) {
+      expect(errorsOf({ charset: "ascii", format: "e164", ...limits }), JSON.stringify(limits)).toEqual(["書式 e164 に合う長さの値がありません"]);
+    }
+    for (const limits of [{ maxLength: 4 }, { minLength: 10 }, { minLength: 4, maxLength: 9 }]) {
+      expect(errorsOf({ charset: "ascii", format: "birthdate", ...limits }), JSON.stringify(limits)).toEqual([]);
+    }
+    for (const limits of [{ maxLength: 3 }, { minLength: 16 }]) {
+      expect(errorsOf({ charset: "ascii", format: "e164", ...limits }), JSON.stringify(limits)).toEqual([]);
+    }
   });
 });

@@ -26,6 +26,7 @@ import { responseScenarioOf } from "./support/response-scenario.ts";
 import { scenarioOf } from "./support/scenario.ts";
 import { boundariesOf, lengthVectorsOf } from "./support/string-lengths.ts";
 import { textModule, textProbesOf } from "./support/text-types.ts";
+import { formatModule, formatProbes } from "./support/format-types.ts";
 import { casesOf, expectedKeys, failed, requestLines, responseKeys } from "./support/wire.ts";
 import type { Case } from "./support/wire.ts";
 
@@ -520,6 +521,27 @@ describe("文字集合 text と multilineText", () => {
       `        assert_eq!(super::${p.type}::parse(${literal(p.text)}).is_ok(), ${p.accepted}, ${literal(`${p.name} ${p.type}`)});\n`);
     const probe = `\n#[cfg(test)]\nmod text_tests {\n    #[test]\n    fn accepts_listed_texts() {\n${asserts.join("")}    }\n}\n`;
     fs.appendFileSync(path.join(crate, "src", "texts.rs"), probe);
+    expect(runLibraryTests(crate)).toContain("test result: ok. 1 passed");
+  }, buildTimeout);
+});
+
+describe("名前つきの書式", () => {
+  it("型の parse が、表のとおりに受け付ける", () => {
+    const r = emitRust(formatModule, { configurable: [], environment: [] });
+    if (!r.ok) throw new Error(JSON.stringify(r.error));
+    const crate = path.join(workDir, "formats");
+    for (const [name, content] of r.value.files) {
+      const file = path.join(crate, name);
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, content);
+    }
+    fs.appendFileSync(path.join(crate, "Cargo.toml"), "\n[workspace]\n");
+    const format = spawnSync("cargo", ["fmt", "--all", "--check"], { cwd: crate, encoding: "utf8" });
+    expect(`${format.stdout}${format.stderr}`).toBe("");
+    const asserts = formatProbes().map((p) =>
+      `        assert_eq!(super::${p.type}::parse(${literal(p.text)}).is_ok(), ${p.accepted}, ${literal(`${p.name} ${p.type}`)});\n`);
+    const probe = `\n#[cfg(test)]\nmod format_tests {\n    #[test]\n    fn accepts_listed_formats() {\n${asserts.join("")}    }\n}\n`;
+    fs.appendFileSync(path.join(crate, "src", "formats.rs"), probe);
     expect(runLibraryTests(crate)).toContain("test result: ok. 1 passed");
   }, buildTimeout);
 });

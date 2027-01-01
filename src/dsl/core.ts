@@ -7,6 +7,7 @@ import type {
   ActorKind,
   Binding,
   Charset,
+  Format,
   ConfigRule,
   ConstDef,
   Exchange,
@@ -459,6 +460,7 @@ export const defineString = <const N extends string>(
     readonly minLength?: number;
     readonly maxLength?: number;
     readonly notBlank?: true;
+    readonly format?: Format;
     readonly secret?: true;
     readonly constraint: ConstraintSpec;
   },
