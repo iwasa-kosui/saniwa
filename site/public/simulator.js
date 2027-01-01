@@ -51,14 +51,18 @@ export const setUpSimulator = (root) => {
   const table = simulation;
   const panel = root.querySelector(".sim");
   const fallback = root.querySelector(".sim-static");
-  const machines = machineSpecs.map((spec) => {
+  const narrow = window.matchMedia("(max-width: 39.99rem)");
+  const createMachines = () => machineSpecs.map((spec) => {
     const host = panel.querySelector(`[data-machine="${spec.key}"]`);
-    return { key: spec.key, ...createMachine(host, spec, edgesOf(table, spec.key)) };
+    return { key: spec.key, ...createMachine(host, spec, edgesOf(table, spec.key), narrow.matches) };
   });
+  let machines = createMachines();
   const scenarioButtons = [...panel.querySelectorAll("[data-scenario]")];
   const operationButtons = [...panel.querySelectorAll("[data-operation]")];
   const player = (name) => panel.querySelector(`[data-player="${name}"]`);
   const history = panel.querySelector(".sim-history ol");
+  const fold = panel.querySelector(".sim-history");
+  const result = panel.querySelector(".sim-result");
   const live = panel.querySelector("[data-live]");
   const replayNote = fallback.querySelector("#stage-second p").textContent;
   const notes = Object.keys(scenarios).map((name) => {
@@ -92,6 +96,15 @@ export const setUpSimulator = (root) => {
     if (current === turn && done.every(Boolean)) showMachines(state);
   };
 
+  const revealCurrent = () => {
+    const current = history.querySelectorAll("button")[Math.max(run.cursor - 1, 0)];
+    if (current === undefined) return;
+    const frame = history.getBoundingClientRect();
+    const box = current.getBoundingClientRect();
+    if (box.bottom > frame.bottom) history.scrollTop += box.bottom - frame.bottom + 4;
+    else if (box.top < frame.top) history.scrollTop -= frame.top - box.top + 4;
+  };
+
   const renderHistory = () => {
     const focused = [...history.querySelectorAll("button")].indexOf(document.activeElement);
     history.replaceChildren(...run.history.map((step, i) => {
@@ -112,13 +125,16 @@ export const setUpSimulator = (root) => {
     }));
     const buttons = [...history.querySelectorAll("button")];
     if (focused >= 0) buttons[Math.min(focused, buttons.length - 1)]?.focus({ preventScroll: true });
-    const current = buttons[Math.max(run.cursor - 1, 0)];
-    if (current !== undefined) {
-      const frame = history.getBoundingClientRect();
-      const box = current.getBoundingClientRect();
-      if (box.bottom > frame.bottom) history.scrollTop += box.bottom - frame.bottom + 4;
-      else if (box.top < frame.top) history.scrollTop -= frame.top - box.top + 4;
-    }
+    revealCurrent();
+  };
+
+  // 狭い画面では実行できない操作が隠れるので、フォーカスを次の操作か結果欄へ移す
+  const keepFocus = (suggested) => {
+    const focused = document.activeElement;
+    if (!narrow.matches || !operationButtons.includes(focused) || focused.getAttribute("aria-disabled") !== "true") return;
+    const usable = operationButtons.filter((button) => button.getAttribute("aria-disabled") !== "true");
+    const next = usable.find((button) => button.dataset.operation === suggested) ?? usable[0] ?? result;
+    next.focus({ preventScroll: true });
   };
 
   const renderControls = () => {
@@ -131,6 +147,7 @@ export const setUpSimulator = (root) => {
       if (!disabled && button.dataset.operation === suggested) button.setAttribute("aria-current", "step");
       else button.removeAttribute("aria-current");
     }
+    keepFocus(suggested);
     const total = Run.total(run);
     player("play").textContent = run.playing ? "一時停止" : "再生";
     player("play").setAttribute("aria-disabled", String(total === 0));
@@ -166,16 +183,38 @@ export const setUpSimulator = (root) => {
     if (run.playing) timer = window.setTimeout(() => update(Run.forward(table, run)), 1400);
   };
 
-  const on = (button, act) => button.addEventListener("click", () => {
-    if (button.getAttribute("aria-disabled") !== "true") act();
+  const on = (button, act) => button.addEventListener("click", (event) => {
+    if (button.getAttribute("aria-disabled") !== "true") act(event);
   });
   for (const button of scenarioButtons) on(button, () => update(Run.choose(run, button.dataset.scenario)));
-  for (const button of operationButtons) on(button, () => update(Run.perform(table, run, button.dataset.operation)));
+  // 狭い画面では実行した操作が隠れて別の操作に入れ替わるので、長押しと連打で続けて実行しない
+  for (const button of operationButtons) {
+    on(button, (event) => {
+      if (!narrow.matches || event.detail <= 1) update(Run.perform(table, run, button.dataset.operation));
+    });
+    button.addEventListener("keydown", (event) => {
+      if (narrow.matches && event.repeat && event.key === "Enter") event.preventDefault();
+    });
+  }
   on(player("play"), () => update(run.playing ? Run.pause(run) : Run.play(run)));
   on(player("back"), () => update(Run.back(run)));
   on(player("forward"), () => update(Run.forward(table, Run.pause(run))));
   on(player("reset"), () => update(Run.reset(run)));
 
+  const arrange = () => {
+    fold.open = !narrow.matches;
+    fold.querySelector("summary").tabIndex = narrow.matches ? 0 : -1;
+  };
+  narrow.addEventListener("change", () => {
+    arrange();
+    machines = createMachines();
+    showMachines(table.states[Run.stateAt(table, run)]);
+  });
+  arrange();
+  // 閉じている間は位置を測れないので、開いたときに現在の項目まで送る
+  fold.addEventListener("toggle", () => {
+    if (fold.open) revealCurrent();
+  });
   fallback.hidden = true;
   panel.hidden = false;
   root.classList.add("is-enhanced");
