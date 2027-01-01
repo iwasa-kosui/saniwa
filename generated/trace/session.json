@@ -1,7 +1,7 @@
 {
   "format": "saniwa-trace/3",
   "module": "session",
-  "hash": "sha256:ca35ed10409e26351eba0c3971febd5a57aae176bee294fb28c5b3734cebeb86",
+  "hash": "sha256:e7d5b265e538d1d5c3232fae80487c2f069b1ef1f13233a2295e7db2fb6e93e1",
   "documents": [
     {
       "id": "oauth-cimd",
@@ -5950,7 +5950,9 @@
       "items": [],
       "checkedByItems": false,
       "notApplied": null,
-      "constraints": [],
+      "constraints": [
+        "session/token-response/scope"
+      ],
       "notCountedConstraints": [],
       "invariants": [
         "session/invariant/token-endpoint-responses"
@@ -8797,6 +8799,8 @@
         "session/model/client-state-representatives",
         "session/model/error-code-representatives",
         "session/model/grant-type-representatives",
+        "session/model/granted-scope-representatives",
+        "session/model/granted-scope-table",
         "session/model/header-value-representatives",
         "session/model/metadata-value-representatives",
         "session/model/nonce-representatives",
@@ -9620,11 +9624,12 @@
     {
       "id": "saniwa/scope/standard",
       "title": "openid、profile、email、address、phone の scope に対応する",
-      "reason": "Core が UserInfo のクレームに対応づけた scope をすべて扱う。ほかの scope は理解しないため、無視する。claims パラメーターには対応しない。",
+      "reason": "Core が UserInfo のクレームに対応づけた scope をすべて扱う。ほかの scope は理解しないため、無視する。claims パラメーターには対応しない。scope を空白で区切った結果の空の要素も無視する。RFC 6749 の3.3の文法は余分な空白を含まないが、受け付けるか拒否するかを定めていない。無視しても、要求より広い範囲を与えない。同じ値の重複は、集合として1つにまとめる。",
       "relates": [
         "oidc-core/scope/unknown-ignored"
       ],
       "constraints": [
+        "session/scope/token",
         "session/scope/understood",
         "session/support/scopes",
         "session/user-info/released-by-address",
@@ -9825,11 +9830,14 @@
     {
       "id": "saniwa/token-response/scope",
       "title": "トークン応答に、与えた scope をいつも含める",
-      "reason": "理解しない scope を無視するため、与える scope は要求と異なりうる。場合を分けず、いつも応答に含める。",
+      "reason": "理解しない scope を無視するため、与える scope は要求と異なりうる。場合を分けず、いつも応答に含める。値は、要求に現れた順によらず、openid、profile、email、address、phone の順に空白で区切って並べる。",
       "relates": [
         "rfc6749/token-response/scope"
       ],
-      "constraints": [],
+      "constraints": [
+        "session/granted-scope/format",
+        "session/token-response/scope"
+      ],
       "invariants": [
         "session/invariant/token-endpoint-responses"
       ]
@@ -12113,6 +12121,20 @@
       ]
     },
     {
+      "id": "session/granted-scope/format",
+      "title": "トークン応答の scope は ASCII の文字列である",
+      "kind": "type",
+      "host": "型 GrantedScope",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/token-response/scope"
+        }
+      ]
+    },
+    {
       "id": "session/header-value/format",
       "title": "応答のヘッダーの値は1文字以上256文字以下の ASCII の文字列である",
       "kind": "type",
@@ -13119,6 +13141,34 @@
       "title": "grant_type を代表値で検査する",
       "kind": "typeAbstraction",
       "host": "型の抽象 GrantTypeParam",
+      "applied": false,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/model/oidc-representatives"
+        }
+      ]
+    },
+    {
+      "id": "session/model/granted-scope-representatives",
+      "title": "応答の scope を代表値で検査する",
+      "kind": "typeAbstraction",
+      "host": "型の抽象 GrantedScope",
+      "applied": false,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/model/oidc-representatives"
+        }
+      ]
+    },
+    {
+      "id": "session/model/granted-scope-table",
+      "title": "与えた scope の連結を、32通りの対応表に置き換える",
+      "kind": "fnAbstraction",
+      "host": "関数の抽象 grantedScope",
       "applied": false,
       "rule": null,
       "basis": [
@@ -15466,6 +15516,20 @@
       ]
     },
     {
+      "id": "session/scope/token",
+      "title": "scope の値の文字列は openid、profile、email、address、phone とする",
+      "kind": "match",
+      "host": "関数 scopeToken",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/scope/standard"
+        }
+      ]
+    },
+    {
       "id": "session/scope/understood",
       "title": "認可リクエストの scope のうち、理解する値だけを使い、ほかは無視する",
       "kind": "condition",
@@ -16240,6 +16304,25 @@
         {
           "kind": "decision",
           "id": "saniwa/client-auth/unreadable-credentials"
+        }
+      ]
+    },
+    {
+      "id": "session/token-response/scope",
+      "title": "トークン応答の scope は、与えた scope の値をすべて含み、ほかの値を含まない",
+      "kind": "condition",
+      "host": "関数 grantedScope",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "rfc6749/token-response/scope",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/token-response/scope"
         }
       ]
     },
@@ -19419,11 +19502,6 @@
       "requirement": "rfc6749/redirect-uri/query-retained",
       "lacks": "制約と不変条件",
       "reason": "規則は、登録と一致した redirect_uri をそのまま宛先として返す。応答のパラメーターをクエリに加える処理は HTTP の層の要求であるため、制約も不変条件も無い。外側の層は未実装で、DSL から設計し直すため、この要求は確認していない。"
-    },
-    {
-      "requirement": "rfc6749/token-response/scope",
-      "lacks": "制約",
-      "reason": "応答の scope は、トークンが持つ scope の代入で、条件を持たないため、制約は無い。求められた scope との一致を、不変条件 (tokenEndpointResponses) で確認する。"
     },
     {
       "requirement": "rfc6750/token/unguessable",

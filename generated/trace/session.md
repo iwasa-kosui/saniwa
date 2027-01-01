@@ -1,8 +1,8 @@
 # session: 規格の要求と制約の対応
 
 - 形式: saniwa-trace/3
-- ハッシュ: sha256:ca35ed10409e26351eba0c3971febd5a57aae176bee294fb28c5b3734cebeb86
-- 要求 293 件、設計判断 123 件、制約 352 件、不変条件 56 件、変異 122 件
+- ハッシュ: sha256:e7d5b265e538d1d5c3232fae80487c2f069b1ef1f13233a2295e7db2fb6e93e1
+- 要求 293 件、設計判断 123 件、制約 357 件、不変条件 56 件、変異 122 件
 - 引用は、原文を取得して照合した結果を quoteVerified に記録している
 
 ## 要求
@@ -3505,9 +3505,8 @@
 - 条件: 成功したトークン応答
 - 節: 5.1 https://www.rfc-editor.org/rfc/rfc6749.html#section-5.1
 - 引用: OPTIONAL, if identical to the scope requested by the client; otherwise, REQUIRED. (原文を取得して照合した)
-- 未対応: 制約が無い。理由: 応答の scope は、トークンが持つ scope の代入で、条件を持たないため、制約は無い。求められた scope との一致を、不変条件 (tokenEndpointResponses) で確認する。
 - 適用する制約:
-  - なし
+  - session/token-response/scope トークン応答の scope は、与えた scope の値をすべて含み、ほかの値を含まない [条件、関数 grantedScope]。要求どおりに適用する
 - 確認する不変条件:
   - session/invariant/token-endpoint-responses コードを交換できなければ、認証の失敗は HTTP 401 と invalid_client と Basic の WWW-Authenticate で、ほかは HTTP 400 と invalid_grant で返す。成功した応答は、アクセストークンの有効期間と、与えた scope を示す。どの応答もキャッシュさせない [tokenEndpointResponses]。要求どおりに適用する
 - 検出する変異:
@@ -5347,6 +5346,8 @@
   - session/model/client-state-representatives 認可リクエストの state を代表値で検査する
   - session/model/error-code-representatives エラーコードを代表値で検査する
   - session/model/grant-type-representatives grant_type を代表値で検査する
+  - session/model/granted-scope-representatives 応答の scope を代表値で検査する
+  - session/model/granted-scope-table 与えた scope の連結を、32通りの対応表に置き換える
   - session/model/header-value-representatives 応答のヘッダーの値を代表値で検査する
   - session/model/metadata-value-representatives メタデータの値を代表値で検査する
   - session/model/nonce-representatives nonce を代表値で検査する
@@ -5952,9 +5953,10 @@
 
 ### saniwa/scope/standard: openid、profile、email、address、phone の scope に対応する
 
-- 理由: Core が UserInfo のクレームに対応づけた scope をすべて扱う。ほかの scope は理解しないため、無視する。claims パラメーターには対応しない。
+- 理由: Core が UserInfo のクレームに対応づけた scope をすべて扱う。ほかの scope は理解しないため、無視する。claims パラメーターには対応しない。scope を空白で区切った結果の空の要素も無視する。RFC 6749 の3.3の文法は余分な空白を含まないが、受け付けるか拒否するかを定めていない。無視しても、要求より広い範囲を与えない。同じ値の重複は、集合として1つにまとめる。
 - 関係する要求: oidc-core/scope/unknown-ignored
 - 根拠にする制約:
+  - session/scope/token scope の値の文字列は openid、profile、email、address、phone とする
   - session/scope/understood 認可リクエストの scope のうち、理解する値だけを使い、ほかは無視する
   - session/support/scopes 対応する scope を openid、profile、email、address、phone とし、メタデータで公開する
   - session/user-info/released-by-address address の scope があるときだけ、対応するクレームを返す
@@ -6098,10 +6100,11 @@
 
 ### saniwa/token-response/scope: トークン応答に、与えた scope をいつも含める
 
-- 理由: 理解しない scope を無視するため、与える scope は要求と異なりうる。場合を分けず、いつも応答に含める。
+- 理由: 理解しない scope を無視するため、与える scope は要求と異なりうる。場合を分けず、いつも応答に含める。値は、要求に現れた順によらず、openid、profile、email、address、phone の順に空白で区切って並べる。
 - 関係する要求: rfc6749/token-response/scope
 - 根拠にする制約:
-  - なし
+  - session/granted-scope/format トークン応答の scope は ASCII の文字列である
+  - session/token-response/scope トークン応答の scope は、与えた scope の値をすべて含み、ほかの値を含まない
 - 根拠にする不変条件:
   - session/invariant/token-endpoint-responses コードを交換できなければ、認証の失敗は HTTP 401 と invalid_client と Basic の WWW-Authenticate で、ほかは HTTP 400 と invalid_grant で返す。成功した応答は、アクセストークンの有効期間と、与えた scope を示す。どの応答もキャッシュさせない
 
@@ -6266,7 +6269,6 @@ OP が主体か主体が明示されていない必須の要求のうち、適�
 - rfc6749/credentials/probability: 制約と不変条件が無い。認可コードとアクセストークンは、暗号用の乱数から256ビットで作る要求である。乱数の生成は純粋関数の外側に置く。外側の層は未実装で、DSL から設計し直すため、この要求は確認していない。モデルに確率が無いため、制約も不変条件も無い。
 - rfc6749/redirect-endpoint/no-fragment: 不変条件が無い。フラグメントを含まないことは、登録時の規則 (registrationFindings) で確認する。モデルの検査の代表値にフラグメントを含む値は無く、モデル検査の不変条件では確認していない。
 - rfc6749/redirect-uri/query-retained: 制約と不変条件が無い。規則は、登録と一致した redirect_uri をそのまま宛先として返す。応答のパラメーターをクエリに加える処理は HTTP の層の要求であるため、制約も不変条件も無い。外側の層は未実装で、DSL から設計し直すため、この要求は確認していない。
-- rfc6749/token-response/scope: 制約が無い。応答の scope は、トークンが持つ scope の代入で、条件を持たないため、制約は無い。求められた scope との一致を、不変条件 (tokenEndpointResponses) で確認する。
 - rfc6750/token/unguessable: 制約と不変条件が無い。アクセストークンは、暗号用の乱数から256ビットで作る要求である。乱数の生成は純粋関数の外側に置く。外側の層は未実装で、DSL から設計し直すため、この要求は確認していない。攻撃者のアクションは、知っている値だけを使い、推測は扱わない。
 - rfc7591/metadata/unknown-ignored: 制約と不変条件が無い。草案は、この要求を文書に適用すると書いていない。saniwa は、設計判断として同じ扱いを選ぶ。文書の型 (ClientDocument) は規則が使う項目だけを持ち、外側の層がほかの項目を除く。 この処理は外側の層の要求であり、規則では確認していない。
 - rfc7636/code-challenge/bind-to-code: 制約が無い。code_challenge を認可コードに紐づけることは、認可コードの作成時のフィールドの代入で、条件を持たない。紐づけを制約として書けないため、制約は無い。code_challenge_method は保持せず、S256 だけを扱う。交換で照合する不変条件 (exchangeBound) が、code_challenge の紐づけの欠落を間接的に検出する。

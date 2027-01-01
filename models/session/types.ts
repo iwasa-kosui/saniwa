@@ -18,7 +18,7 @@ import {
   unitT,
   applies,
 } from "../../src/dsl/core.ts";
-import { clientSecretBounds, durationRange, parameterBounds, promptBounds, serverUris, uriParts,
+import { clientSecretBounds, durationRange, grantedScope, parameterBounds, promptBounds, serverUris, uriParts,
   metadataByRule,
   responseAsData,
   storedDigests,
@@ -164,6 +164,14 @@ export const ScopeToken = defineString("ScopeToken", {
     basis: [byDecision(parameterBounds)],
   },
 });
+export const GrantedScope = defineString("GrantedScope", {
+  charset: "ascii",
+  constraint: {
+    id: "session/granted-scope/format",
+    title: "トークン応答の scope は ASCII の文字列である",
+    basis: [byDecision(grantedScope)],
+  },
+});
 export const ResponseTypeParam = defineString("ResponseTypeParam", {
   charset: "ascii",
   maxLength: 64,
@@ -222,6 +230,8 @@ export const PathSegment = defineString("PathSegment", uriPart("session/uri-part
 export const SchemeLabel = defineString("SchemeLabel", uriPart("session/uri-parts/scheme-label", "スキームを区切った要素は ASCII の文字列である"));
 
 export const Prompt = defineEnum("Prompt", ["None", "Login", "Consent", "SelectAccount", "Create"]);
+export const scopeMembers = ["Openid", "Profile", "Email", "Address", "Phone"] as const;
+export const Scope = defineEnum("Scope", scopeMembers);
 export const Operation = defineEnum("Operation", ["Create", "SelectAccount", "Login", "Consent"]);
 export const RedirectError = defineEnum("RedirectError", [
   "InvalidRequest",
@@ -404,13 +414,13 @@ export const PendingState = defineRecord("PendingState", {
 
 export const RequestState = defineSum("RequestState", { Pending: PendingState, Issued: CodeId, Failed: Failure }, { failures: ["Failed"] });
 
-export const Consent = defineRecord("Consent", { account: AccountId, client: ClientId, scope: ScopeToken });
+export const Consent = defineRecord("Consent", { account: AccountId, client: ClientId, scope: Scope });
 
 export const AuthRequest = defineRecord("AuthRequest", {
   binding: RequestBindingId,
   client: ClientId,
   redirectUri: RedirectUri,
-  scopes: setOf(ScopeToken),
+  scopes: setOf(Scope),
   prompts: setOf(Prompt),
   maxAge: optionOf(Duration),
   idTokenHint: optionOf(AccountId),
@@ -444,7 +454,7 @@ export const Code = defineRecord("Code", {
   redirectUri: RedirectUri,
   codeChallenge: optionOf(CodeChallenge),
   nonce: optionOf(Nonce),
-  scopes: setOf(ScopeToken),
+  scopes: setOf(Scope),
   authTime: intT,
   expiresAt: intT,
   state: CodeState,
@@ -464,7 +474,7 @@ export const Token = defineRecord("Token", {
   code: CodeId,
   account: AccountId,
   client: ClientId,
-  scopes: setOf(ScopeToken),
+  scopes: setOf(Scope),
   expiresAt: intT,
   idToken: IdTokenClaims,
   state: TokenState,
@@ -539,7 +549,7 @@ export const AuthorizationRedirect = defineRecord("AuthorizationRedirect", {
 export const PageReason = defineEnum("PageReason", ["UnknownClient", "MismatchedRedirectUri", "AlreadyCompleted", "UnknownRequest"]);
 export const ErrorPage = defineRecord("ErrorPage", { status: intT, reason: PageReason });
 export const UnverifiedDestination = defineRecord("UnverifiedDestination", { client: ClientId, redirectUri: RedirectUri });
-export const ConsentScreen = defineRecord("ConsentScreen", { account: optionOf(AccountId), scopes: setOf(ScopeToken) });
+export const ConsentScreen = defineRecord("ConsentScreen", { account: optionOf(AccountId), scopes: setOf(Scope) });
 export const LoginTarget = defineSum("LoginTarget", { AnyAccount: unitT, Suggested: AccountId, Required: AccountId });
 export const Screen = defineSum("Screen", {
   Create: unitT,
@@ -587,7 +597,7 @@ export const TokenResponse = defineRecord("TokenResponse", {
   accessToken: AccessToken,
   tokenType: HeaderValue,
   expiresIn: intT,
-  scope: setOf(ScopeToken),
+  scope: GrantedScope,
   cacheControl: HeaderValue,
   pragma: HeaderValue,
 });
@@ -639,13 +649,13 @@ export const ProviderMetadata = defineRecord("ProviderMetadata", {
 export const allTypes = [
   AccountId, BrowserId, ClientId, RequestId, CodeId, TokenId, RequestBindingId,
   RedirectUri, CodeVerifier, CodeChallenge, PromptParam, PromptToken, AsciiBytes, Digest, Duration,
-  Prompt, Operation, RedirectError, NoRedirectReason, PromptError, Refusal,
+  Prompt, Scope, Operation, RedirectError, NoRedirectReason, PromptError, Refusal,
   Failure, ExchangeError, CodeState, TokenState,
   Authentication, PendingState, RequestState, Consent, AuthRequest, StartParams, Code, Token, Context, Advance, Started, Granted,
   ExchangeInput, Decision, Authorization, Event, Cancellation, FailedOperation, Issuance, Grant, Replay, RenewedCookie,
   ApplicationType, UriError, UriScheme, UriHost, UriPath, UriQuery, UriUserinfo, UriPort, UriFragment, SchemeLabel, HostLabel, UriParts,
   PkceRequirement, OpSettings, ClientSecret, ClientAuthentication, ClientCredentials, BasicCredential, HeaderCredentials, BodySecret, PresentedClient, ClientRegistration,
-  Nonce, ServerUri, IdTokenClaims, ScopeParam, ScopeToken, ResponseTypeParam, ChallengeMethodParam, RequestObjectUse,
+  Nonce, ServerUri, IdTokenClaims, ScopeParam, ScopeToken, GrantedScope, ResponseTypeParam, ChallengeMethodParam, RequestObjectUse,
   ClientState, ErrorCode, HeaderValue, GrantTypeParam, MetadataValue, TokenError, AuthorizationResult, AuthorizationRedirect, ErrorPage, UnverifiedDestination,
   TokenParams, TokenRequest, TokenResponse, TokenErrorResponse, Endpoints, ProviderMetadata,
   AuthorizationCode, AccessToken, BrowserSecret, RequestSecret, SecretDigest, ClaimName, PageReason, ConsentScreen, LoginTarget, Screen, InteractionPage, AuthorizationResponse, RequestCookie, RequestCookieRetention, StartResponse, SignInResponse, AuthorizationResponseInput, BearerError, PresentedToken, BearerParams, UserInfo, BearerErrorResponse, ClientLogin,

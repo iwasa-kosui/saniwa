@@ -777,7 +777,7 @@ export const grantedScope = defineDecision({
   id: "saniwa/token-response/scope",
   title: "トークン応答に、与えた scope をいつも含める",
   reason:
-    "理解しない scope を無視するため、与える scope は要求と異なりうる。場合を分けず、いつも応答に含める。",
+    "理解しない scope を無視するため、与える scope は要求と異なりうる。場合を分けず、いつも応答に含める。値は、要求に現れた順によらず、openid、profile、email、address、phone の順に空白で区切って並べる。",
   relates: [rfcTokenScope],
 });
 
@@ -915,7 +915,7 @@ export const standardScopes = defineDecision({
   id: "saniwa/scope/standard",
   title: "openid、profile、email、address、phone の scope に対応する",
   reason:
-    "Core が UserInfo のクレームに対応づけた scope をすべて扱う。ほかの scope は理解しないため、無視する。claims パラメーターには対応しない。",
+    "Core が UserInfo のクレームに対応づけた scope をすべて扱う。ほかの scope は理解しないため、無視する。claims パラメーターには対応しない。scope を空白で区切った結果の空の要素も無視する。RFC 6749 の3.3の文法は余分な空白を含まないが、受け付けるか拒否するかを定めていない。無視しても、要求より広い範囲を与えない。同じ値の重複は、集合として1つにまとめる。",
   relates: [coreScopeUnknownIgnored],
 });
 

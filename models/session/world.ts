@@ -101,7 +101,7 @@ import {
   RequestSecret,
   ResponseTypeParam,
   ScopeParam,
-  ScopeToken,
+  Scope,
   SignInResponse,
   StartParams,
   StartResponse,
@@ -268,7 +268,7 @@ export const stateVars = [accounts, sessions, consents, requests, codes, tokens,
 const a1 = AccountId.lit("a1");
 const a2 = AccountId.lit("a2");
 const emptySession = mapLit(AccountId, intT, []);
-const consentOf = (account: typeof a1, client: string) => Consent.make({ account, client: ClientId.lit(client), scope: ScopeToken.lit("openid") });
+const consentOf = (account: typeof a1, client: string) => Consent.make({ account, client: ClientId.lit(client), scope: Scope.of("Openid") });
 
 export const initialization = pick("scenario", scenarioChoices, (scenario) =>
   pick("pkce", pkceChoices, (pkce) =>

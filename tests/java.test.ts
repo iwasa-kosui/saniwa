@@ -19,6 +19,7 @@ import type { Expr, FnDef, Module } from "../src/ir/ir.ts";
 import { Ident, TypeName, VariantName } from "../src/ir/name.ts";
 import { clientDocumentScenario, clientIdentifierVectors } from "./support/client-document-scenario.ts";
 import { maxAgeBoundary } from "./support/max-age-boundary.ts";
+import { oauthScopeCases } from "./support/oauth-scope-cases.ts";
 import { responseScenarioOf } from "./support/response-scenario.ts";
 import { scenarioOf } from "./support/scenario.ts";
 import { synthetic, syntheticCases } from "./support/synthetic.ts";
@@ -80,7 +81,7 @@ const written = (root: string, sources: ReadonlyMap<string, string>): readonly s
   });
 
 const samples = 1000;
-const sessionCases: readonly Case[] = [...casesOf(model, functions, samples), ...scenarioOf(model), ...clientDocumentScenario, ...clientIdentifierVectors];
+const sessionCases: readonly Case[] = [...casesOf(model, functions, samples), ...scenarioOf(model), ...clientDocumentScenario, ...clientIdentifierVectors, ...oauthScopeCases];
 const vectors: {
   readonly vectors: readonly { readonly input: string; readonly ok?: Readonly<Record<string, string | boolean | null>>; readonly error?: string }[];
 } = JSON.parse(

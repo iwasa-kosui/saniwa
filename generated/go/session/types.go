@@ -315,6 +315,36 @@ func (v Prompt) WriteKey(key *value.Key) {
 	}
 }
 
+type Scope string
+
+const (
+	ScopeOpenid  Scope = "Openid"
+	ScopeProfile Scope = "Profile"
+	ScopeEmail   Scope = "Email"
+	ScopeAddress Scope = "Address"
+	ScopePhone   Scope = "Phone"
+)
+
+// ParseScope は、宣言に無い名前をエラーにする。
+func ParseScope(input string) (Scope, error) {
+	switch parsed := Scope(input); parsed {
+	case ScopeOpenid, ScopeProfile, ScopeEmail, ScopeAddress, ScopePhone:
+		return parsed, nil
+	default:
+		return "", &value.ParseError{Type: "Scope", Reason: "宣言に無い名前です"}
+	}
+}
+
+// WriteKey は、値の比較に使う表現を書き出す。
+func (v Scope) WriteKey(key *value.Key) {
+	switch v {
+	case ScopeOpenid, ScopeProfile, ScopeEmail, ScopeAddress, ScopePhone:
+		key.Variant(string(v))
+	default:
+		panic(value.Unexpected(v))
+	}
+}
+
 type Operation string
 
 const (
@@ -665,7 +695,7 @@ func (v RequestStateFailed) WriteKey(key *value.Key) {
 type Consent struct {
 	Account AccountId
 	Client  ClientId
-	Scope   ScopeToken
+	Scope   Scope
 }
 
 // WriteKey は、値の比較に使う表現を書き出す。
@@ -677,7 +707,7 @@ type AuthRequest struct {
 	Binding       RequestBindingId
 	Client        ClientId
 	RedirectUri   RedirectUri
-	Scopes        value.Set[ScopeToken]
+	Scopes        value.Set[Scope]
 	Prompts       value.Set[Prompt]
 	MaxAge        value.Option[Duration]
 	IdTokenHint   value.Option[AccountId]
@@ -755,7 +785,7 @@ type Code struct {
 	RedirectUri   RedirectUri
 	CodeChallenge value.Option[CodeChallenge]
 	Nonce         value.Option[Nonce]
-	Scopes        value.Set[ScopeToken]
+	Scopes        value.Set[Scope]
 	AuthTime      value.Int
 	ExpiresAt     value.Int
 	State         CodeState
@@ -776,7 +806,7 @@ type Token struct {
 	Code      CodeId
 	Account   AccountId
 	Client    ClientId
-	Scopes    value.Set[ScopeToken]
+	Scopes    value.Set[Scope]
 	ExpiresAt value.Int
 	IdToken   IdTokenClaims
 	State     TokenState
@@ -1529,6 +1559,25 @@ func (v ScopeToken) WriteKey(key *value.Key) {
 	v.text.WriteKey(key)
 }
 
+// session/granted-scope/format: トークン応答の scope は ASCII の文字列である
+type GrantedScope struct{ text value.Text }
+
+// ParseGrantedScope は、制約に反する文字列をエラーにする。
+func ParseGrantedScope(input string) (GrantedScope, error) {
+	parsed, err := value.ParseText("GrantedScope", input, value.ASCII)
+	return GrantedScope{parsed}, err
+}
+
+// String は、文字列を取り出す。
+func (v GrantedScope) String() string {
+	return v.text.String()
+}
+
+// WriteKey は、値の比較に使う表現を書き出す。
+func (v GrantedScope) WriteKey(key *value.Key) {
+	v.text.WriteKey(key)
+}
+
 // session/response-type/format: response_type は64文字以下の ASCII の文字列である。空文字列は、パラメーターが無いことを表す
 type ResponseTypeParam struct{ text value.Text }
 
@@ -1809,7 +1858,7 @@ type TokenResponse struct {
 	AccessToken  AccessToken
 	TokenType    HeaderValue
 	ExpiresIn    value.Int
-	Scope        value.Set[ScopeToken]
+	Scope        GrantedScope
 	CacheControl HeaderValue
 	Pragma       HeaderValue
 }
@@ -2154,7 +2203,7 @@ func (v PageReason) WriteKey(key *value.Key) {
 
 type ConsentScreen struct {
 	Account value.Option[AccountId]
-	Scopes  value.Set[ScopeToken]
+	Scopes  value.Set[Scope]
 }
 
 // WriteKey は、値の比較に使う表現を書き出す。
@@ -3584,16 +3633,10 @@ func SupportedChallengeMethods() value.Set[ChallengeMethodParam] {
 	return supportedChallengeMethods
 }
 
-var supportedScopes = value.SetOf(
-	value.Must(ParseScopeToken("openid")),
-	value.Must(ParseScopeToken("profile")),
-	value.Must(ParseScopeToken("email")),
-	value.Must(ParseScopeToken("address")),
-	value.Must(ParseScopeToken("phone")),
-)
+var supportedScopes = value.SetOf(ScopeOpenid, ScopeProfile, ScopeEmail, ScopeAddress, ScopePhone)
 
 // session/support/scopes: 対応する scope を openid、profile、email、address、phone とし、メタデータで公開する
-func SupportedScopes() value.Set[ScopeToken] {
+func SupportedScopes() value.Set[Scope] {
 	return supportedScopes
 }
 

@@ -19,6 +19,7 @@ import { buildHarness, constRequest, externRequest, harnessSource, parseRequest,
 import { listCases, listFns, listTypes } from "./support/lists.ts";
 import { clientDocumentScenario, clientIdentifierVectors } from "./support/client-document-scenario.ts";
 import { maxAgeBoundary } from "./support/max-age-boundary.ts";
+import { oauthScopeCases } from "./support/oauth-scope-cases.ts";
 import { responseScenarioOf } from "./support/response-scenario.ts";
 import { scenarioOf } from "./support/scenario.ts";
 import { casesOf, expectedKeys, failed, requestLines, responseKeys } from "./support/wire.ts";
@@ -66,7 +67,7 @@ const vectorCases: readonly Case[] = vectors.vectors
     { fn: "parseRedirectUri", args: [input] },
     ...["Web", "Native"].map((tag): Case => ({ fn: "redirectUriFindings", args: [{ kind: "variant", tag }, input] })),
   ]);
-const cases: readonly Case[] = [...casesOf(model, functions, samples), ...scenarioOf(model), ...clientDocumentScenario, ...clientIdentifierVectors, ...vectorCases];
+const cases: readonly Case[] = [...casesOf(model, functions, samples), ...scenarioOf(model), ...clientDocumentScenario, ...clientIdentifierVectors, ...vectorCases, ...oauthScopeCases];
 const casesByFunction = new Map(functions.map((name) => [name, cases.filter((c) => c.fn === name)]));
 
 const root = path.join(checkOutDir, `go-${process.pid}`);

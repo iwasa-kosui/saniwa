@@ -81,7 +81,7 @@ export const createToken = (operations: ClientOperations, signIdToken: (claims: 
       access_token: response.accessToken.reveal(),
       token_type: response.tokenType,
       expires_in: response.expiresIn,
-      scope: [...response.scope].join(" "),
+      scope: response.scope,
       id_token: signIdToken(idToken),
     }, { "cache-control": response.cacheControl, pragma: response.pragma });
   };

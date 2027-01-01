@@ -21,6 +21,7 @@ import {
   defineModule,
   demonstrates,
   defineRequirement,
+  defineString,
   err,
   fn1,
   ifElse,
@@ -28,11 +29,16 @@ import {
   int,
   intT,
   invariant,
+  listFilter,
+  listLit,
+  listOf,
   ModelDefinitionError,
   ok,
   partial,
   reach,
   resultOf,
+  setLit,
+  setOf,
   stateVar,
   steps,
   stricter,
@@ -221,6 +227,29 @@ describe("静的検査: 補助関数に隠した判断", () => {
     expect(kinds).toContain("hiddenJudgement");
     const reported = analyzeJudgement(probe([isBig("bare"), viaBare])).problems.map((p) => p.fn);
     expect(reported).toContain("pickBare");
+  });
+
+  const Word = defineString("Word", { charset: "ascii", constraint: testConstraint("word-format") });
+  const words = () => listLit(Word, Word.lit("openid"));
+  const withWord = (f: ReturnType<typeof fn1>) => probe([f], { types: [Fail, Word] });
+  const isOpenid = (body: "bare" | "constrained") => (word: ReturnType<typeof Word.lit>) =>
+    body === "bare" ? word.eq(Word.lit("openid")) : constraint(testConstraint("openid"), word.eq(Word.lit("openid")));
+
+  it("列の絞り込みは、述語の全体が制約なら通し、そうでなければ拒否する", () => {
+    const narrowed = (body: "bare" | "constrained") =>
+      fn1(fnSpec("narrow"), ["n", intT], listOf(Word), () => listFilter(words(), "word", isOpenid(body)));
+    expect(kindsOf(withWord(narrowed("bare")))).toContain("hiddenJudgement");
+    expect(kindsOf(withWord(narrowed("constrained")))).toEqual([]);
+    const partly = fn1(fnSpec("narrowPartly"), ["n", intT], listOf(Word), () =>
+      listFilter(words(), "word", (word) => isOpenid("constrained")(word).and(word.neq(Word.lit("profile")))));
+    expect(kindsOf(withWord(partly))).toContain("hiddenJudgement");
+  });
+
+  it("集合の絞り込みは、述語の全体が制約なら通し、そうでなければ拒否する", () => {
+    const narrowed = (body: "bare" | "constrained") =>
+      fn1(fnSpec("narrowSet"), ["n", intT], setOf(Word), () => setLit(Word, Word.lit("openid")).filter("word", isOpenid(body)));
+    expect(kindsOf(withWord(narrowed("bare")))).toContain("hiddenJudgement");
+    expect(kindsOf(withWord(narrowed("constrained")))).toEqual([]);
   });
 
   it("失敗を作る関数を拒否し、制約を持つ分岐の中なら通す", () => {

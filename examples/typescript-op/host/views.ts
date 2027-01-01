@@ -1,6 +1,6 @@
 import type { Option } from "../../../generated/typescript/runtime.ts";
 import type {
-  AccountId, ClientId, ConsentScreen, InteractionPage, LoginTarget, PageReason, Refusal, RequestId, Screen, ScopeToken,
+  AccountId, ClientId, ConsentScreen, InteractionPage, LoginTarget, PageReason, Refusal, RequestId, Scope, Screen,
 } from "../../../generated/typescript/session.ts";
 import type { ClientName } from "../config.ts";
 import type { Continuation } from "../execution/browser.ts";
@@ -35,15 +35,13 @@ const reasonTexts: Readonly<Record<PageReason, string>> = {
   UnknownRequest: "手続きが無効か、有効期限が切れています。サービスの画面から操作をやり直してください。",
 };
 
-const scopeTexts: ReadonlyMap<string, string> = new Map([
-  ["openid", "利用者の識別子"],
-  ["profile", "プロフィール"],
-  ["email", "メールアドレス"],
-  ["address", "住所"],
-  ["phone", "電話番号"],
-]);
-
-const scopeText = (scope: ScopeToken): string => scopeTexts.get(scope) ?? scope;
+const scopeTexts: Readonly<Record<Scope, string>> = {
+  Openid: "利用者の識別子",
+  Profile: "プロフィール",
+  Email: "メールアドレス",
+  Address: "住所",
+  Phone: "電話番号",
+};
 
 export type Names = {
   readonly client: (id: ClientId) => ClientName;
@@ -116,7 +114,7 @@ ${usernameInput(target)}
       html`<dl>
 <dt>サービス</dt><dd>${names.client(client)}</dd>
 <dt>アカウント</dt><dd>${registeredName(account.value)}</dd>
-<dt>提供する情報</dt><dd><ul>${[...scopes].map((scope) => html`<li>${scopeText(scope)}</li>`)}</ul></dd>
+<dt>提供する情報</dt><dd><ul>${[...scopes].map((scope) => html`<li>${scopeTexts[scope]}</li>`)}</ul></dd>
 </dl>`,
       html`<form method="post" action="${pathOf(rid, "consent")}">
 <input type="hidden" name="account" value="${account.value}">

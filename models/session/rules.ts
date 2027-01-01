@@ -79,7 +79,7 @@ import {
   RequestBindingId,
   RequestId,
   RequestState,
-  ScopeToken,
+  Scope,
   StartParams,
   Started,
   Token,
@@ -90,7 +90,8 @@ import { clientAuthenticated, clientAuthFns, pkceRequired } from "./client-auth.
 import * as dec from "./decisions.ts";
 import { effectiveApplicationType, interpretUri, redirectUriFns, redirectUriMatches, registeredClients, uriExactMatch } from "./redirect-uri.ts";
 import { idTokenClaimsOf, idTokenFns, interpretServerUri } from "./id-token.ts";
-import { parameterError, parameterFns, requestedScopes } from "./parameters.ts";
+import { requestedScopes, scopeFns } from "./oauth-scope.ts";
+import { parameterError, parameterFns } from "./parameters.ts";
 import { secretExterns, secretFns } from "./confidential-values.ts";
 import { userInfoFns } from "./user-info.ts";
 import { httpFns } from "./http.ts";
@@ -764,7 +765,7 @@ export const consentMissing = fn4(
   param("consents", setOf(Consent)),
   param("target", optionOf(AccountId)),
   param("client", ClientId),
-  param("scopes", setOf(ScopeToken)),
+  param("scopes", setOf(Scope)),
   boolT,
   (consents, target, client, scopes) =>
     matchOption(target, {
@@ -791,7 +792,7 @@ export const needsConsent = fn6(
   param("consents", setOf(Consent)),
   param("target", optionOf(AccountId)),
   param("client", ClientId),
-  param("scopes", setOf(ScopeToken)),
+  param("scopes", setOf(Scope)),
   boolT,
   (prompts, done, consents, target, client, scopes) =>
     consentPrompted.call(prompts, done).or(consentMissing.call(consents, target, client, scopes)),
@@ -1880,7 +1881,7 @@ export const grantOf = fn4(
 );
 
 export const ruleFns = [
-  s256Challenge, registrationOf, requestLifetimeAllowed, requestExpiryAt, ...secretFns, ...redirectUriFns, ...clientAuthFns, ...idTokenFns, ...parameterFns, checkDestination, promptOfToken, parsePrompt, hasPromptConflict, effectivePrompts,
+  s256Challenge, registrationOf, requestLifetimeAllowed, requestExpiryAt, ...secretFns, ...redirectUriFns, ...clientAuthFns, ...idTokenFns, ...scopeFns, ...parameterFns, checkDestination, promptOfToken, parsePrompt, hasPromptConflict, effectivePrompts,
   hintMismatch, candidates, soleCandidate, selectableAccounts, needsCreate, needsSelect, promptedLogin, sessionMissing, expiredAuth,
   authenticatedInRequest, authStale, requestLoginOutdated, needsLogin, consentPrompted, consentMissing, needsConsent, nextOperation, errorFor, authTimeOf, authorize,
   startRequest, originMatches, requestFresh, acceptOperation, settle, authenticationFor, selectAccount, loginAccount, giveConsent, registerAccount,

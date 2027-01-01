@@ -74,7 +74,7 @@ const responseTo = (outcome: Value): Value => {
 const operation = (changed: Readonly<Record<string, Value>> = {}): Readonly<Record<string, Value>> => ({ rid: "r1", actor: "b1", presented, ...changed });
 const signIn = (account: string): Readonly<Record<string, Value>> => operation({ account, browserSecret });
 const loggedIn = map(["b1", map(["a1", 0])]);
-const consented = set(record({ account: "a1", client: "c1", scope: "openid" }));
+const consented = set(record({ account: "a1", client: "c1", scope: tag("Openid") }));
 
 const stages: readonly (readonly [string, string, () => Value, Readonly<Record<string, Value>>])[] = [
   ["選択", "selectAccountAction", () => applied("startRequestAction", stateWith({ sessions: map(["b1", map(["a1", 0], ["a2", 0])]) }), start()), operation({ account: "a1" })],

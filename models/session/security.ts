@@ -3,13 +3,13 @@ import {
 } from "../../src/dsl/core.ts";
 import { addressClaims, emailClaims, phoneClaims, profileClaims } from "./claims.ts";
 import * as dc from "./decisions.ts";
-import { requestedScopes } from "./parameters.ts";
+import { requestedScopes } from "./oauth-scope.ts";
 import { registeredClients } from "./redirect-uri.ts";
 import * as rq from "./requirements.ts";
 import { accessTokenLifetime } from "./rules.ts";
 import { tokenIdOf } from "./confidential-values.ts";
 import {
-  AccessToken, AccountId, BearerError, BearerParams, BrowserId, ClaimName, ClientAuthentication, ClientId, CodeChallenge, CodeId, Consent, HeaderValue, PresentedToken, RequestId, ScopeToken, Token,
+  AccessToken, AccountId, BearerError, BearerParams, BrowserId, ClaimName, ClientAuthentication, ClientId, CodeChallenge, CodeId, Consent, HeaderValue, PresentedToken, RequestId, Scope, Token,
   TokenState,
 } from "./types.ts";
 import { bearerErrorResponse, checkBearerRequest, releasedClaims, userInfo } from "./user-info.ts";
@@ -21,11 +21,11 @@ type RequestX = ReturnType<typeof RequestId.lit>;
 type ClaimsX = ReturnType<typeof releasedClaims.call>;
 
 const disclosedOnlyWith = (rid: RequestX, released: ClaimsX, account: ReturnType<typeof AccountId.lit>) =>
-  ([["profile", profileClaims], ["email", emailClaims], ["address", addressClaims], ["phone", phoneClaims]] as const)
+  ([["Profile", profileClaims], ["Email", emailClaims], ["Address", addressClaims], ["Phone", phoneClaims]] as const)
     .map(([scope, claims]) =>
       released.exists("claim", (claim) => claims.contains(claim)).implies(
-        requestedScopes.call(submissions.at(rid).get("scope")).contains(ScopeToken.lit(scope))
-          .and(consents.contains(Consent.make({ account, client: submissions.at(rid).get("client"), scope: ScopeToken.lit(scope) }))),
+        requestedScopes.call(submissions.at(rid).get("scope")).contains(Scope.of(scope))
+          .and(consents.contains(Consent.make({ account, client: submissions.at(rid).get("client"), scope: Scope.of(scope) }))),
       ))
     .reduce((all, x) => all.and(x));
 

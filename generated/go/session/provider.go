@@ -578,25 +578,67 @@ func (p *Provider) IdTokenClaimsOf(code Code, now value.Int) IdTokenClaims {
 	}
 }
 
+// ScopeToken: scope の値を、リクエストとメタデータと応答で使う文字列にする
+func (p *Provider) ScopeToken(scope Scope) ScopeToken {
+	// session/scope/token: scope の値の文字列は openid、profile、email、address、phone とする
+	switch scope2 := scope; scope2 {
+	case ScopeOpenid:
+		return value.Must(ParseScopeToken("openid"))
+	case ScopeProfile:
+		return value.Must(ParseScopeToken("profile"))
+	case ScopeEmail:
+		return value.Must(ParseScopeToken("email"))
+	case ScopeAddress:
+		return value.Must(ParseScopeToken("address"))
+	case ScopePhone:
+		return value.Must(ParseScopeToken("phone"))
+	default:
+		panic(value.Unexpected(scope2))
+	}
+}
+
 // RequestedScopes: scope の空白で区切った値のうち、対応するものを集める。大文字小文字を区別し、ほかの値は無視する
-func (p *Provider) RequestedScopes(scope ScopeParam) value.Set[ScopeToken] {
-	return value.FoldList(
+func (p *Provider) RequestedScopes(scope ScopeParam) value.Set[Scope] {
+	requested := value.FoldList(
 		value.Split(scope.text, " ", func(text value.Text) ScopeToken { return ScopeToken{text} }),
 		value.SetOf[ScopeToken](),
-		func(found value.Set[ScopeToken], token ScopeToken) value.Set[ScopeToken] {
-			// session/scope/understood: 認可リクエストの scope のうち、理解する値だけを使い、ほかは無視する
-			if supportedScopes.Has(token) {
-				return found.Union(value.SetOf(token))
-			}
-			return found
+		func(collected value.Set[ScopeToken], token ScopeToken) value.Set[ScopeToken] {
+			return collected.Union(value.SetOf(token))
 		},
+	)
+	return value.FoldSet(supportedScopes, value.SetOf[Scope](), func(found value.Set[Scope], supported Scope) value.Set[Scope] {
+		// session/scope/understood: 認可リクエストの scope のうち、理解する値だけを使い、ほかは無視する
+		if requested.Has(p.ScopeToken(supported)) {
+			return found.Union(value.SetOf(supported))
+		}
+		return found
+	})
+}
+
+// GrantedScope: 与えた scope を、openid、profile、email、address、phone の順に空白で区切った文字列にする
+func (p *Provider) GrantedScope(scopes value.Set[Scope]) GrantedScope {
+	given := value.MapSet(scopes, func(scope Scope) ScopeToken { return p.ScopeToken(scope) })
+	return value.Join(
+		value.ListOf(
+			p.ScopeToken(ScopeOpenid),
+			p.ScopeToken(ScopeProfile),
+			p.ScopeToken(ScopeEmail),
+			p.ScopeToken(ScopeAddress),
+			p.ScopeToken(ScopePhone),
+		).Filter(func(token ScopeToken) bool {
+			// session/token-response/scope: トークン応答の scope は、与えた scope の値をすべて含み、ほかの値を含まない
+			return given.Has(token)
+		}),
+		" ",
+		func(item ScopeToken) value.Text { return item.text },
+		func(text value.Text) GrantedScope { return GrantedScope{text} },
 	)
 }
 
 // IncludesOpenid: 求められた scope に openid があるか判定する
-func (p *Provider) IncludesOpenid(scopes value.Set[ScopeToken]) bool {
+func (p *Provider) IncludesOpenid(scopes value.Set[Scope]) bool {
 	// session/scope/openid: 認可リクエストの scope は openid を含む
-	return scopes.Has(value.Must(ParseScopeToken("openid")))
+	return scopes.Has(ScopeOpenid)
 }
 
 // ChallengeMethodSupported: code_challenge があるとき、変換の方法が S256 か判定する。方法が無ければ plain を意味するため、対応しない
@@ -900,11 +942,11 @@ func (p *Provider) ConsentMissing(
 	consents value.Set[Consent],
 	target value.Option[AccountId],
 	client ClientId,
-	scopes value.Set[ScopeToken],
+	scopes value.Set[Scope],
 ) bool {
 	if account, ok := target.Get(); ok {
 		// session/consent/missing: 求められた scope のどれかに、対象アカウントとクライアントの組の同意が無ければ、prompt が無くても同意を求める
-		return !scopes.ForAll(func(scope ScopeToken) bool {
+		return !scopes.ForAll(func(scope Scope) bool {
 			return consents.Has(Consent{Account: account, Client: client, Scope: scope})
 		})
 	}
@@ -919,7 +961,7 @@ func (p *Provider) NeedsConsent(
 	consents value.Set[Consent],
 	target value.Option[AccountId],
 	client ClientId,
-	scopes value.Set[ScopeToken],
+	scopes value.Set[Scope],
 ) bool {
 	return p.ConsentPrompted(prompts, done) || p.ConsentMissing(consents, target, client, scopes)
 }
@@ -1366,7 +1408,7 @@ func (p *Provider) GiveConsent(
 				req,
 				ctx.WithConsents(
 					ctx.Consents.Union(
-						value.MapSet(req.Scopes, func(scope ScopeToken) Consent {
+						value.MapSet(req.Scopes, func(scope Scope) Consent {
 							return Consent{Account: target, Client: req.Client, Scope: scope}
 						}),
 					),
@@ -1910,7 +1952,7 @@ func (p *Provider) TokenResponse(accessToken AccessToken, token Token, now value
 		AccessToken:  accessToken,
 		TokenType:    bearer,
 		ExpiresIn:    token.ExpiresAt.Sub(now),
-		Scope:        token.Scopes,
+		Scope:        p.GrantedScope(token.Scopes),
 		CacheControl: noStore,
 		Pragma:       noCache,
 	}
@@ -1924,7 +1966,7 @@ func (p *Provider) ProviderMetadata() ProviderMetadata {
 		TokenEndpoint:                    p.config.Endpoints.Token,
 		UserinfoEndpoint:                 p.config.Endpoints.UserInfo,
 		JwksUri:                          p.config.Endpoints.Jwks,
-		ScopesSupported:                  supportedScopes,
+		ScopesSupported:                  value.MapSet(supportedScopes, func(scope Scope) ScopeToken { return p.ScopeToken(scope) }),
 		ClaimsSupported:                  subjectClaims.Union(profileClaims).Union(emailClaims).Union(addressClaims).Union(phoneClaims),
 		ResponseTypesSupported:           supportedResponseTypes,
 		ResponseModesSupported:           value.SetOf(value.Must(ParseMetadataValue("query"))),
@@ -1970,28 +2012,28 @@ func (p *Provider) TokenFresh(token Token, now value.Int) bool {
 }
 
 // ReleasedClaims: 同意した scope から、UserInfo で返してよいクレームの名前を決める。sub は含めない
-func (p *Provider) ReleasedClaims(scopes value.Set[ScopeToken]) value.Set[ClaimName] {
+func (p *Provider) ReleasedClaims(scopes value.Set[Scope]) value.Set[ClaimName] {
 	return func() value.Set[ClaimName] {
 		// session/user-info/released-by-profile: profile の scope があるときだけ、対応するクレームを返す
-		if scopes.Has(value.Must(ParseScopeToken("profile"))) {
+		if scopes.Has(ScopeProfile) {
 			return profileClaims
 		}
 		return value.SetOf[ClaimName]()
 	}().Union(func() value.Set[ClaimName] {
 		// session/user-info/released-by-email: email の scope があるときだけ、対応するクレームを返す
-		if scopes.Has(value.Must(ParseScopeToken("email"))) {
+		if scopes.Has(ScopeEmail) {
 			return emailClaims
 		}
 		return value.SetOf[ClaimName]()
 	}()).Union(func() value.Set[ClaimName] {
 		// session/user-info/released-by-address: address の scope があるときだけ、対応するクレームを返す
-		if scopes.Has(value.Must(ParseScopeToken("address"))) {
+		if scopes.Has(ScopeAddress) {
 			return addressClaims
 		}
 		return value.SetOf[ClaimName]()
 	}()).Union(func() value.Set[ClaimName] {
 		// session/user-info/released-by-phone: phone の scope があるときだけ、対応するクレームを返す
-		if scopes.Has(value.Must(ParseScopeToken("phone"))) {
+		if scopes.Has(ScopePhone) {
 			return phoneClaims
 		}
 		return value.SetOf[ClaimName]()

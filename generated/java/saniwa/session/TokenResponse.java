@@ -3,14 +3,13 @@ package saniwa.session;
 
 import java.util.Objects;
 import saniwa.runtime.Ints;
-import saniwa.runtime.ValueSet;
 
 public record TokenResponse(
   long status,
   AccessToken accessToken,
   HeaderValue tokenType,
   long expiresIn,
-  ValueSet<ScopeToken> scope,
+  GrantedScope scope,
   HeaderValue cacheControl,
   HeaderValue pragma
 ) {
@@ -40,7 +39,7 @@ public record TokenResponse(
     return new TokenResponse(status, accessToken, tokenType, expiresIn, scope, cacheControl, pragma);
   }
 
-  public TokenResponse withScope(ValueSet<ScopeToken> scope) {
+  public TokenResponse withScope(GrantedScope scope) {
     return new TokenResponse(status, accessToken, tokenType, expiresIn, scope, cacheControl, pragma);
   }
 

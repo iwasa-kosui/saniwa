@@ -12,7 +12,7 @@ public record Code(
   RedirectUri redirectUri,
   Option<CodeChallenge> codeChallenge,
   Option<Nonce> nonce,
-  ValueSet<ScopeToken> scopes,
+  ValueSet<Scope> scopes,
   long authTime,
   long expiresAt,
   CodeState state
@@ -49,7 +49,7 @@ public record Code(
     return new Code(account, client, redirectUri, codeChallenge, nonce, scopes, authTime, expiresAt, state);
   }
 
-  public Code withScopes(ValueSet<ScopeToken> scopes) {
+  public Code withScopes(ValueSet<Scope> scopes) {
     return new Code(account, client, redirectUri, codeChallenge, nonce, scopes, authTime, expiresAt, state);
   }
 

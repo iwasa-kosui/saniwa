@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { sessionModule } from "../models/session/index.ts";
-import { AccountId, ClientId, Consent, LoginTarget, Refusal, ScopeToken } from "../models/session/types.ts";
+import { AccountId, ClientId, Consent, LoginTarget, Refusal, Scope } from "../models/session/types.ts";
 import { accounts } from "../models/session/world.ts";
 import { check } from "../src/check/check.ts";
 import {
@@ -68,7 +68,7 @@ describe("キーが重複しうる Map のリテラル", () => {
     ["関数の抽象", { ...sessionModule, fnAbstractions: sessionModule.fnAbstractions.map((a, i) => (i === 0 ? { ...a, body: twice.at(a1).expr } : a)) },
       `関数の抽象 ${sessionModule.fnAbstractions[0]?.fn ?? ""}`],
     ["中身が同じレコードの定数", probeFn(() => {
-      const consent = () => Consent.make({ account: a1, client: ClientId.lit("c1"), scope: ScopeToken.lit("openid") });
+      const consent = () => Consent.make({ account: a1, client: ClientId.lit("c1"), scope: Scope.of("Openid") });
       return mapLit(Consent, intT, [[consent(), int(1)], [consent(), int(2)]]).at(consent());
     }, intT), "関数 probeLookup"],
     ["中身が同じ構成子の定数", probeFn(() => mapLit(optionalAccount, intT, [[some(a1), int(1)], [some(a1), int(2)]]).at(some(a1)), intT), "関数 probeLookup"],
@@ -88,7 +88,7 @@ describe("キーが重複しうる Map のリテラル", () => {
     ["項目が1つ", mapLit(AccountId, intT, [[a1, int(1)]])],
     ["異なる定数だけ", mapLit(AccountId, intT, [[a1, int(1)], [a2, int(2)]])],
     ["異なるレコードの定数だけ", mapLit(Consent, intT, ["c1", "c2"].map((client) =>
-      [Consent.make({ account: a1, client: ClientId.lit(client), scope: ScopeToken.lit("openid") }), int(1)] as const))],
+      [Consent.make({ account: a1, client: ClientId.lit(client), scope: Scope.of("Openid") }), int(1)] as const))],
   ])("%sの mapLit は、モデルの検査を通る", (_label, map) => {
     expect(reported({ ...sessionModule, invariants: [...sessionModule.invariants, invariant("probeInvariant", testConstraint("probe"), map.eq(map))] })).toEqual([]);
   });

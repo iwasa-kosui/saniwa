@@ -10,7 +10,7 @@ public record AuthRequest(
   RequestBindingId binding,
   ClientId client,
   RedirectUri redirectUri,
-  ValueSet<ScopeToken> scopes,
+  ValueSet<Scope> scopes,
   ValueSet<Prompt> prompts,
   Option<Duration> maxAge,
   Option<AccountId> idTokenHint,
@@ -86,7 +86,7 @@ public record AuthRequest(
     );
   }
 
-  public AuthRequest withScopes(ValueSet<ScopeToken> scopes) {
+  public AuthRequest withScopes(ValueSet<Scope> scopes) {
     return new AuthRequest(
       binding,
       client,

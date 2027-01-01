@@ -62,7 +62,7 @@ describe("ログイン状態の Cookie の値の入れ替え", () => {
           binding: digestOf("request-1".padEnd(43, "x")),
           client: "c1",
           redirectUri: "https://client.example/callback",
-          scopes: set("openid"),
+          scopes: set({ kind: "variant", tag: "Openid" }),
           prompts: set({ kind: "variant", tag: "Login" }),
           maxAge: { kind: "variant", tag: "None" },
           idTokenHint: { kind: "variant", tag: "None" },

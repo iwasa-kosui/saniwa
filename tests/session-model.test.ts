@@ -159,7 +159,7 @@ describe("コードの発行の完了", () => {
   const record = (fields: Readonly<Record<string, Value>>): Value => ({ kind: "record", fields });
   const none = variant("None");
   const requestIn = (state: Value): Value =>
-    record({ client: "c1", binding: "h1", prompts: { kind: "set", items: [] }, scopes: { kind: "set", items: ["openid"] }, maxAge: none, idTokenHint: none, state });
+    record({ client: "c1", binding: "h1", prompts: { kind: "set", items: [] }, scopes: { kind: "set", items: [variant("Openid")] }, maxAge: none, idTokenHint: none, state });
   const context = record({ accounts: { kind: "set", items: [] }, session: { kind: "map", entries: [] }, consents: { kind: "set", items: [] } });
 
   it.each([

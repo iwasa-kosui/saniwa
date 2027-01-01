@@ -5,7 +5,7 @@ import { rewriteExpr, rewriteModule } from "../../src/ir/transform.ts";
 import { constantFalse, constantTrue, replaceCalls, rewriteFnBody } from "../../src/mutate/mutate.ts";
 import type { Mutation } from "../../src/mutate/mutate.ts";
 import { profileClaims } from "./claims.ts";
-import { supportedScopes } from "./parameters.ts";
+import { supportedScopes } from "./oauth-scope.ts";
 import { recordedRequest, requestCookieCounted } from "./request-cookie-limit.ts";
 import { requestLifetime } from "./rules.ts";
 import { AccountId, AuthorizationRedirect, AuthorizationResponse, AuthorizationResult, BrowserId, BrowserSecret, ClientId, ClientState, ErrorCode, ErrorPage, HeaderValue, LoginTarget, Nonce, Operation, PageReason, RedirectUri, Refusal, RequestBindingId, RequestCookie, RequestId, Screen, ServerUri } from "./types.ts";

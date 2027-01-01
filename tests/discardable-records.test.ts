@@ -37,14 +37,14 @@ const uri = "https://client.example/callback";
 const pending = tag("Pending", record({ selected: none, done: set(), authenticated: none }));
 const requestIn = (state: Value): Value =>
   record({
-    binding: "h1", client: "c1", redirectUri: uri, scopes: set("openid"), prompts: set(), maxAge: none, idTokenHint: none, codeChallenge: none, nonce: none, clientState: none,
+    binding: "h1", client: "c1", redirectUri: uri, scopes: set(tag("Openid")), prompts: set(), maxAge: none, idTokenHint: none, codeChallenge: none, nonce: none, clientState: none,
     expiresAt: 100, state,
   });
 const codeIn = (state: Value): Value =>
-  record({ account: "a1", client: "c1", redirectUri: uri, codeChallenge: some("E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"), nonce: none, scopes: set("openid"), authTime: 0, expiresAt: 100, state });
+  record({ account: "a1", client: "c1", redirectUri: uri, codeChallenge: some("E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"), nonce: none, scopes: set(tag("Openid")), authTime: 0, expiresAt: 100, state });
 const tokenIn = (state: Value, expiresAt: number): Value =>
   record({
-    code: "k1", account: "a1", client: "c1", scopes: set("openid"), expiresAt, state,
+    code: "k1", account: "a1", client: "c1", scopes: set(tag("Openid")), expiresAt, state,
     idToken: record({ issuer: "https://op.example", subject: "a1", audience: "c1", expiresAt: 200, issuedAt: 0, authTime: 0, nonce: none }),
   });
 const active = tag("Active");
@@ -152,11 +152,11 @@ describe("一部だけを読み込んだトークンの記録", () => {
   const code = (state: session.CodeState) =>
     session.Code.of({
       account: session.AccountId.from("a1"), client: session.ClientId.from("c1"), redirectUri: session.RedirectUri.from(uri), codeChallenge: runtime.none(), nonce: runtime.none(),
-      scopes: runtime.ValueSet.of(session.ScopeToken.from("openid")), authTime: runtime.int(0), expiresAt: runtime.int(100), state,
+      scopes: runtime.ValueSet.of(session.Scope.Openid), authTime: runtime.int(0), expiresAt: runtime.int(100), state,
     });
   const token = (expiresAt: number) =>
     session.Token.of({
-      code: session.CodeId.from("k1"), account: session.AccountId.from("a1"), client: session.ClientId.from("c1"), scopes: runtime.ValueSet.of(session.ScopeToken.from("openid")),
+      code: session.CodeId.from("k1"), account: session.AccountId.from("a1"), client: session.ClientId.from("c1"), scopes: runtime.ValueSet.of(session.Scope.Openid),
       expiresAt: runtime.int(expiresAt), idToken: claims, state: session.TokenState.Active,
     });
   const [issued, other] = [session.TokenId.from("t1"), session.TokenId.from("t9")];

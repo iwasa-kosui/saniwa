@@ -6,7 +6,7 @@
 
 use crate::runtime::{
     Charset, ConfigError, Int, Map, ParseError, RuleDefinition, RuleSeverity, Secret, Set, check_bytes, check_id,
-    check_seconds, check_string, check_uri, literal, split,
+    check_seconds, check_string, check_uri, filter_list, join, literal, split,
 };
 use std::sync::LazyLock;
 
@@ -222,6 +222,15 @@ pub enum Prompt {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Scope {
+    Openid,
+    Profile,
+    Email,
+    Address,
+    Phone,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Operation {
     Create,
     SelectAccount,
@@ -313,7 +322,7 @@ pub enum RequestState {
 pub struct Consent {
     pub account: AccountId,
     pub client: ClientId,
-    pub scope: ScopeToken,
+    pub scope: Scope,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -321,7 +330,7 @@ pub struct AuthRequest {
     pub binding: RequestBindingId,
     pub client: ClientId,
     pub redirect_uri: RedirectUri,
-    pub scopes: Set<ScopeToken>,
+    pub scopes: Set<Scope>,
     pub prompts: Set<Prompt>,
     pub max_age: Option<Duration>,
     pub id_token_hint: Option<AccountId>,
@@ -357,7 +366,7 @@ pub struct Code {
     pub redirect_uri: RedirectUri,
     pub code_challenge: Option<CodeChallenge>,
     pub nonce: Option<Nonce>,
-    pub scopes: Set<ScopeToken>,
+    pub scopes: Set<Scope>,
     pub auth_time: Int,
     pub expires_at: Int,
     pub state: CodeState,
@@ -368,7 +377,7 @@ pub struct Token {
     pub code: CodeId,
     pub account: AccountId,
     pub client: ClientId,
-    pub scopes: Set<ScopeToken>,
+    pub scopes: Set<Scope>,
     pub expires_at: Int,
     pub id_token: IdTokenClaims,
     pub state: TokenState,
@@ -719,6 +728,20 @@ impl ScopeToken {
     }
 }
 
+/// session/granted-scope/format: トークン応答の scope は ASCII の文字列である
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct GrantedScope(String);
+
+impl GrantedScope {
+    pub fn parse(text: impl Into<String>) -> Result<Self, ParseError> {
+        check_string("GrantedScope", text.into(), Charset::Ascii, None, None).map(Self)
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
 /// session/response-type/format: response_type は64文字以下の ASCII の文字列である。空文字列は、パラメーターが無いことを表す
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ResponseTypeParam(String);
@@ -888,7 +911,7 @@ pub struct TokenResponse {
     pub access_token: AccessToken,
     pub token_type: HeaderValue,
     pub expires_in: Int,
-    pub scope: Set<ScopeToken>,
+    pub scope: GrantedScope,
     pub cache_control: HeaderValue,
     pub pragma: HeaderValue,
 }
@@ -1033,7 +1056,7 @@ pub enum PageReason {
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ConsentScreen {
     pub account: Option<AccountId>,
-    pub scopes: Set<ScopeToken>,
+    pub scopes: Set<Scope>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -1627,15 +1650,8 @@ pub static SUPPORTED_CHALLENGE_METHODS: LazyLock<Set<ChallengeMethodParam>> =
 
 /// session/support/scopes: 対応する scope を openid、profile、email、address、phone とし、メタデータで公開する
 #[doc(alias = "supportedScopes")]
-pub static SUPPORTED_SCOPES: LazyLock<Set<ScopeToken>> = LazyLock::new(|| {
-    Set::from([
-        literal(ScopeToken::parse("openid")),
-        literal(ScopeToken::parse("profile")),
-        literal(ScopeToken::parse("email")),
-        literal(ScopeToken::parse("address")),
-        literal(ScopeToken::parse("phone")),
-    ])
-});
+pub static SUPPORTED_SCOPES: LazyLock<Set<Scope>> =
+    LazyLock::new(|| Set::from([Scope::Openid, Scope::Profile, Scope::Email, Scope::Address, Scope::Phone]));
 
 /// session/user-info/profile-claims: profile の scope で返してよいクレームを、Core が定める14個とする
 #[doc(alias = "profileClaims")]
@@ -2349,20 +2365,60 @@ impl<E: Externs> Rules<E> {
         }
     }
 
+    /// scope の値を、リクエストとメタデータと応答で使う文字列にする
+    #[doc(alias = "scopeToken")]
+    pub fn scope_token(&self, scope: Scope) -> ScopeToken {
+        // session/scope/token: scope の値の文字列は openid、profile、email、address、phone とする
+        match scope {
+            Scope::Openid => literal(ScopeToken::parse("openid")),
+            Scope::Profile => literal(ScopeToken::parse("profile")),
+            Scope::Email => literal(ScopeToken::parse("email")),
+            Scope::Address => literal(ScopeToken::parse("address")),
+            Scope::Phone => literal(ScopeToken::parse("phone")),
+        }
+    }
+
     /// scope の空白で区切った値のうち、対応するものを集める。大文字小文字を区別し、ほかの値は無視する
     #[doc(alias = "requestedScopes")]
-    pub fn requested_scopes(&self, scope: &ScopeParam) -> Set<ScopeToken> {
-        split(scope.as_str(), " ", ScopeToken).iter().fold(Set::<ScopeToken>::new(), |found, token| {
+    pub fn requested_scopes(&self, scope: &ScopeParam) -> Set<Scope> {
+        let requested = split(scope.as_str(), " ", ScopeToken)
+            .iter()
+            .fold(Set::<ScopeToken>::new(), |collected, token| collected.union(&Set::from([token.clone()])));
+        SUPPORTED_SCOPES.iter().fold(Set::<Scope>::new(), |found, &supported| {
             // session/scope/understood: 認可リクエストの scope のうち、理解する値だけを使い、ほかは無視する
-            if SUPPORTED_SCOPES.contains(token) { found.union(&Set::from([token.clone()])) } else { found }
+            if requested.contains(&self.scope_token(supported)) { found.union(&Set::from([supported])) } else { found }
         })
+    }
+
+    /// 与えた scope を、openid、profile、email、address、phone の順に空白で区切った文字列にする
+    #[doc(alias = "grantedScope")]
+    pub fn granted_scope(&self, scopes: &Set<Scope>) -> GrantedScope {
+        let given = scopes.map(|&scope| self.scope_token(scope));
+        join(
+            &filter_list(
+                &Vec::from([
+                    self.scope_token(Scope::Openid),
+                    self.scope_token(Scope::Profile),
+                    self.scope_token(Scope::Email),
+                    self.scope_token(Scope::Address),
+                    self.scope_token(Scope::Phone),
+                ]),
+                |token| {
+                    // session/token-response/scope: トークン応答の scope は、与えた scope の値をすべて含み、ほかの値を含まない
+                    given.contains(token)
+                },
+            ),
+            " ",
+            ScopeToken::as_str,
+            GrantedScope,
+        )
     }
 
     /// 求められた scope に openid があるか判定する
     #[doc(alias = "includesOpenid")]
-    pub fn includes_openid(&self, scopes: &Set<ScopeToken>) -> bool {
+    pub fn includes_openid(&self, scopes: &Set<Scope>) -> bool {
         // session/scope/openid: 認可リクエストの scope は openid を含む
-        scopes.contains(&literal(ScopeToken::parse("openid")))
+        scopes.contains(&Scope::Openid)
     }
 
     /// code_challenge があるとき、変換の方法が S256 か判定する。方法が無ければ plain を意味するため、対応しない
@@ -2727,17 +2783,13 @@ impl<E: Externs> Rules<E> {
         consents: &Set<Consent>,
         target: &Option<AccountId>,
         client: &ClientId,
-        scopes: &Set<ScopeToken>,
+        scopes: &Set<Scope>,
     ) -> bool {
         match target {
             Some(account) => {
                 // session/consent/missing: 求められた scope のどれかに、対象アカウントとクライアントの組の同意が無ければ、prompt が無くても同意を求める
-                !scopes.iter().all(|scope| {
-                    consents.contains(&Consent {
-                        account: account.clone(),
-                        client: client.clone(),
-                        scope: scope.clone(),
-                    })
+                !scopes.iter().all(|&scope| {
+                    consents.contains(&Consent { account: account.clone(), client: client.clone(), scope })
                 })
             }
             None => {
@@ -2756,7 +2808,7 @@ impl<E: Externs> Rules<E> {
         consents: &Set<Consent>,
         target: &Option<AccountId>,
         client: &ClientId,
-        scopes: &Set<ScopeToken>,
+        scopes: &Set<Scope>,
     ) -> bool {
         self.consent_prompted(prompts, done) || self.consent_missing(consents, target, client, scopes)
     }
@@ -3227,10 +3279,10 @@ impl<E: Externs> Rules<E> {
                             Ok(self.settle(
                                 req,
                                 &Context {
-                                    consents: ctx.consents.union(&req.scopes.map(|scope| Consent {
+                                    consents: ctx.consents.union(&req.scopes.map(|&scope| Consent {
                                         account: target.clone(),
                                         client: req.client.clone(),
-                                        scope: scope.clone(),
+                                        scope,
                                     })),
                                     ..ctx.clone()
                                 },
@@ -3767,7 +3819,7 @@ impl<E: Externs> Rules<E> {
             access_token: access_token.clone(),
             token_type: BEARER.clone(),
             expires_in: token.expires_at - now,
-            scope: token.scopes.clone(),
+            scope: self.granted_scope(&token.scopes),
             cache_control: NO_STORE.clone(),
             pragma: NO_CACHE.clone(),
         }
@@ -3782,7 +3834,7 @@ impl<E: Externs> Rules<E> {
             token_endpoint: self.config.endpoints.token.clone(),
             userinfo_endpoint: self.config.endpoints.user_info.clone(),
             jwks_uri: self.config.endpoints.jwks.clone(),
-            scopes_supported: SUPPORTED_SCOPES.clone(),
+            scopes_supported: SUPPORTED_SCOPES.map(|&scope| self.scope_token(scope)),
             claims_supported: Set::union_all([
                 SUBJECT_CLAIMS.clone(),
                 PROFILE_CLAIMS.clone(),
@@ -3833,16 +3885,16 @@ impl<E: Externs> Rules<E> {
 
     /// 同意した scope から、UserInfo で返してよいクレームの名前を決める。sub は含めない
     #[doc(alias = "releasedClaims")]
-    pub fn released_claims(&self, scopes: &Set<ScopeToken>) -> Set<ClaimName> {
+    pub fn released_claims(&self, scopes: &Set<Scope>) -> Set<ClaimName> {
         Set::union_all([
             // session/user-info/released-by-profile: profile の scope があるときだけ、対応するクレームを返す
-            if scopes.contains(&literal(ScopeToken::parse("profile"))) { PROFILE_CLAIMS.clone() } else { Set::new() },
+            if scopes.contains(&Scope::Profile) { PROFILE_CLAIMS.clone() } else { Set::new() },
             // session/user-info/released-by-email: email の scope があるときだけ、対応するクレームを返す
-            if scopes.contains(&literal(ScopeToken::parse("email"))) { EMAIL_CLAIMS.clone() } else { Set::new() },
+            if scopes.contains(&Scope::Email) { EMAIL_CLAIMS.clone() } else { Set::new() },
             // session/user-info/released-by-address: address の scope があるときだけ、対応するクレームを返す
-            if scopes.contains(&literal(ScopeToken::parse("address"))) { ADDRESS_CLAIMS.clone() } else { Set::new() },
+            if scopes.contains(&Scope::Address) { ADDRESS_CLAIMS.clone() } else { Set::new() },
             // session/user-info/released-by-phone: phone の scope があるときだけ、対応するクレームを返す
-            if scopes.contains(&literal(ScopeToken::parse("phone"))) { PHONE_CLAIMS.clone() } else { Set::new() },
+            if scopes.contains(&Scope::Phone) { PHONE_CLAIMS.clone() } else { Set::new() },
         ])
     }
 

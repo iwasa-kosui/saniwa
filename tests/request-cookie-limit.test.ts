@@ -37,7 +37,7 @@ const bindingOf = (rid: string): string => `binding-${rid}`;
 const request = (rid: string, expiresAt: number, state: Value = pending): readonly [Value, Value] => [
   rid,
   record({
-    binding: bindingOf(rid), client: "c1", redirectUri: "https://client.example/callback", scopes: set("openid"), prompts: set(), maxAge: none, idTokenHint: none,
+    binding: bindingOf(rid), client: "c1", redirectUri: "https://client.example/callback", scopes: set(tag("Openid")), prompts: set(), maxAge: none, idTokenHint: none,
     codeChallenge: none, nonce: none, clientState: none, expiresAt, state,
   }),
 ];

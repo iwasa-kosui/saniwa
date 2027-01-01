@@ -1,4 +1,5 @@
 import {
+  any,
   applies,
   arm,
   bool,
@@ -36,11 +37,11 @@ import { authorizationResponse, signInResponse, startResponse } from "./response
 import {
   accessTokenLifetime, cancelRequest, completeRequest, exchangeCode, giveConsent, loginAccount, nextOperation, registerAccount, renewable, renewSessions, s256Challenge, selectAccount,
 } from "./rules.ts";
-import { accessTokenRepresentatives, browserRepresentatives, requestSecretRepresentatives, scopeTable, secretRepresentatives } from "./abstractions.ts";
+import { accessTokenRepresentatives, browserRepresentatives, grantedScopeTable, requestSecretRepresentatives, scopeTable, secretRepresentatives } from "./abstractions.ts";
 import { browserIdOf, codeIdOf, requestBindingOf, secretDigestOf } from "./confidential-values.ts";
 import { userInfo } from "./user-info.ts";
 import { securityInvariants, securityReaches } from "./security.ts";
-import { AccessToken, AccountId, Advance, ApplicationType, AuthorizationCode, AuthorizationResponse, AuthorizationResponseInput, AuthRequest, BasicCredential, BodySecret, BrowserId, BrowserSecret, CodeId, Context, Decision, ErrorPage, InteractionPage, Refusal, refusalReasons, ChallengeMethodParam, ClientAuthentication, ClientCredentials, ClientId, ClientSecret, ClientState, CodeChallenge, CodeVerifier, Consent, Duration, ErrorCode, ExchangeInput, Failure, GrantTypeParam, HeaderCredentials, HeaderValue, MetadataValue, NoRedirectReason, Nonce, Operation, PageReason, PkceRequirement, Prompt, RedirectError, RedirectUri, RequestBindingId, RequestCookie, RequestId, RequestObjectUse, RequestSecret, RequestState, ResponseTypeParam, ScopeParam, ScopeToken, SignInResponse, StartResponse, Token, TokenError, TokenId, TokenParams, TokenState, UriParts, UriScheme } from "./types.ts";
+import { AccessToken, AccountId, Advance, ApplicationType, AuthorizationCode, AuthorizationResponse, AuthorizationResponseInput, AuthRequest, BasicCredential, BodySecret, BrowserId, BrowserSecret, CodeId, Context, Decision, ErrorPage, InteractionPage, Refusal, refusalReasons, ChallengeMethodParam, ClientAuthentication, ClientCredentials, ClientId, ClientSecret, ClientState, CodeChallenge, CodeVerifier, Consent, Duration, ErrorCode, ExchangeInput, Failure, GrantTypeParam, HeaderCredentials, HeaderValue, MetadataValue, NoRedirectReason, Nonce, Operation, PageReason, PkceRequirement, Prompt, RedirectError, RedirectUri, RequestBindingId, RequestCookie, RequestId, RequestObjectUse, RequestSecret, RequestState, ResponseTypeParam, GrantedScope, Scope, ScopeParam, ScopeToken, SignInResponse, StartResponse, Token, TokenError, TokenId, TokenParams, TokenState, UriParts, UriScheme } from "./types.ts";
 import {
   accountIds,
   accounts,
@@ -353,7 +354,7 @@ export const grantAuthenticated = invariant(
 );
 
 type RequestX = ReturnType<typeof RequestId.lit>;
-const openidScopes = setLit(ScopeParam, ...scopeTable.filter(([, , understood]) => understood.some((token) => token === "openid")).map(([, value]) => ScopeParam.lit(value)));
+const openidScopes = setLit(ScopeParam, ...scopeTable.filter(([, , understood]) => understood.some((scope) => scope === "Openid")).map(([, value]) => ScopeParam.lit(value)));
 const lacksOpenid = (rid: RequestX) => openidScopes.contains(submissions.at(rid).get("scope")).not();
 const lacksS256 = (rid: RequestX) =>
   submissions.at(rid).get("codeChallenge").neq(none(CodeChallenge)).and(submissions.at(rid).get("challengeMethod").neq(ChallengeMethodParam.lit("S256")));
@@ -1093,7 +1094,8 @@ export const tokenEndpointResponses = invariant(
                   .and(response.get("accessToken").eq(firstToken))
                   .and(response.get("tokenType").eq(HeaderValue.lit("Bearer")))
                   .and(response.get("expiresIn").eq(durationSeconds(accessTokenLifetime)))
-                  .and(response.get("scope").eq(codes.at(code).get("scopes")))
+                  .and(any(...grantedScopeTable.map(([members, value]) =>
+                    codes.at(code).get("scopes").eq(setLit(Scope, ...members.map((m) => Scope.of(m)))).and(response.get("scope").eq(GrantedScope.lit(value))))))
                   .and(uncached(response.get("cacheControl"), response.get("pragma")));
               }),
               Err: arm("failure", (failure) => {

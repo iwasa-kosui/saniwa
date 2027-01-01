@@ -64,6 +64,15 @@ export const Prompt = {
   Create: "Create"
 } as const;
 
+export type Scope = "Openid" | "Profile" | "Email" | "Address" | "Phone";
+export const Scope = {
+  Openid: "Openid",
+  Profile: "Profile",
+  Email: "Email",
+  Address: "Address",
+  Phone: "Phone"
+} as const;
+
 export type Operation = "Create" | "SelectAccount" | "Login" | "Consent";
 export const Operation = {
   Create: "Create",
@@ -187,7 +196,7 @@ export const RequestState = {
 export type Consent = $.Brand<{
   readonly account: AccountId;
   readonly client: ClientId;
-  readonly scope: ScopeToken;
+  readonly scope: Scope;
 }, "Consent">;
 export const Consent = {
   of: (fields: $.Fields<Consent>): Consent =>
@@ -198,7 +207,7 @@ export type AuthRequest = $.Brand<{
   readonly binding: RequestBindingId;
   readonly client: ClientId;
   readonly redirectUri: RedirectUri;
-  readonly scopes: $.ValueSet<ScopeToken>;
+  readonly scopes: $.ValueSet<Scope>;
   readonly prompts: $.ValueSet<Prompt>;
   readonly maxAge: $.Option<Duration>;
   readonly idTokenHint: $.Option<AccountId>;
@@ -268,7 +277,7 @@ export type Code = $.Brand<{
   readonly redirectUri: RedirectUri;
   readonly codeChallenge: $.Option<CodeChallenge>;
   readonly nonce: $.Option<Nonce>;
-  readonly scopes: $.ValueSet<ScopeToken>;
+  readonly scopes: $.ValueSet<Scope>;
   readonly authTime: $.Int;
   readonly expiresAt: $.Int;
   readonly state: CodeState;
@@ -292,7 +301,7 @@ export type Token = $.Brand<{
   readonly code: CodeId;
   readonly account: AccountId;
   readonly client: ClientId;
-  readonly scopes: $.ValueSet<ScopeToken>;
+  readonly scopes: $.ValueSet<Scope>;
   readonly expiresAt: $.Int;
   readonly idToken: IdTokenClaims;
   readonly state: TokenState;
@@ -578,6 +587,10 @@ export const ScopeParam = $.stringType<ScopeParam>("ScopeParam", { charset: "asc
 export type ScopeToken = $.Brand<string, "ScopeToken">;
 export const ScopeToken = $.stringType<ScopeToken>("ScopeToken", { charset: "ascii", maxLength: 1024 });
 
+/** session/granted-scope/format: トークン応答の scope は ASCII の文字列である */
+export type GrantedScope = $.Brand<string, "GrantedScope">;
+export const GrantedScope = $.stringType<GrantedScope>("GrantedScope", { charset: "ascii" });
+
 /** session/response-type/format: response_type は64文字以下の ASCII の文字列である。空文字列は、パラメーターが無いことを表す */
 export type ResponseTypeParam = $.Brand<string, "ResponseTypeParam">;
 export const ResponseTypeParam = $.stringType<ResponseTypeParam>("ResponseTypeParam", { charset: "ascii", maxLength: 64 });
@@ -699,7 +712,7 @@ export type TokenResponse = $.Brand<{
   readonly accessToken: AccessToken;
   readonly tokenType: HeaderValue;
   readonly expiresIn: $.Int;
-  readonly scope: $.ValueSet<ScopeToken>;
+  readonly scope: GrantedScope;
   readonly cacheControl: HeaderValue;
   readonly pragma: HeaderValue;
 }, "TokenResponse">;
@@ -828,7 +841,7 @@ export const PageReason = {
 
 export type ConsentScreen = $.Brand<{
   readonly account: $.Option<AccountId>;
-  readonly scopes: $.ValueSet<ScopeToken>;
+  readonly scopes: $.ValueSet<Scope>;
 }, "ConsentScreen">;
 export const ConsentScreen = {
   of: (fields: $.Fields<ConsentScreen>): ConsentScreen =>
@@ -1616,12 +1629,12 @@ export const supportedChallengeMethods: $.ValueSet<ChallengeMethodParam> = $.Val
 );
 
 /** session/support/scopes: 対応する scope を openid、profile、email、address、phone とし、メタデータで公開する */
-export const supportedScopes: $.ValueSet<ScopeToken> = $.ValueSet.of<ScopeToken>(
-  "openid" as ScopeToken,
-  "profile" as ScopeToken,
-  "email" as ScopeToken,
-  "address" as ScopeToken,
-  "phone" as ScopeToken
+export const supportedScopes: $.ValueSet<Scope> = $.ValueSet.of<Scope>(
+  Scope.Openid,
+  Scope.Profile,
+  Scope.Email,
+  Scope.Address,
+  Scope.Phone
 );
 
 /** session/user-info/profile-claims: profile の scope で返してよいクレームを、Core が定める14個とする */
@@ -2252,21 +2265,65 @@ export const create = (externs: Externs, config: Config) => {
     });
   };
 
+  /** scope の値を、リクエストとメタデータと応答で使う文字列にする */
+  const scopeToken = (scope: Scope): ScopeToken => {
+    // session/scope/token: scope の値の文字列は openid、profile、email、address、phone とする
+    switch (scope) {
+      case "Openid": {
+        return "openid" as ScopeToken;
+      }
+      case "Profile": {
+        return "profile" as ScopeToken;
+      }
+      case "Email": {
+        return "email" as ScopeToken;
+      }
+      case "Address": {
+        return "address" as ScopeToken;
+      }
+      case "Phone": {
+        return "phone" as ScopeToken;
+      }
+    }
+  };
+
   /** scope の空白で区切った値のうち、対応するものを集める。大文字小文字を区別し、ほかの値は無視する */
-  const requestedScopes = (scope: ScopeParam): $.ValueSet<ScopeToken> => {
-    return $.foldList<$.ValueSet<ScopeToken>, ScopeToken>(
+  const requestedScopes = (scope: ScopeParam): $.ValueSet<Scope> => {
+    const requested = $.foldList<$.ValueSet<ScopeToken>, ScopeToken>(
       $.split<ScopeToken>(scope, " "),
       $.ValueSet.of<ScopeToken>(),
-      (found, token) => (/* session/scope/understood */ supportedScopes.has(token))
-        ? found.union($.ValueSet.of<ScopeToken>(token))
+      (collected, token) => collected.union($.ValueSet.of<ScopeToken>(token))
+    );
+    return supportedScopes.fold<$.ValueSet<Scope>>(
+      $.ValueSet.of<Scope>(),
+      (found, supported) => (/* session/scope/understood */ requested.has(scopeToken(supported)))
+        ? found.union($.ValueSet.of<Scope>(supported))
         : found
     );
   };
 
+  /** 与えた scope を、openid、profile、email、address、phone の順に空白で区切った文字列にする */
+  const grantedScope = (scopes: $.ValueSet<Scope>): GrantedScope => {
+    const given = scopes.map((scope) => scopeToken(scope));
+    return $.join<GrantedScope>(
+      $.filterList<ScopeToken>(
+        [
+          scopeToken(Scope.Openid),
+          scopeToken(Scope.Profile),
+          scopeToken(Scope.Email),
+          scopeToken(Scope.Address),
+          scopeToken(Scope.Phone)
+        ],
+        (token) => /* session/token-response/scope */ given.has(token)
+      ),
+      " "
+    );
+  };
+
   /** 求められた scope に openid があるか判定する */
-  const includesOpenid = (scopes: $.ValueSet<ScopeToken>): boolean => {
+  const includesOpenid = (scopes: $.ValueSet<Scope>): boolean => {
     // session/scope/openid: 認可リクエストの scope は openid を含む
-    return scopes.has("openid" as ScopeToken);
+    return scopes.has(Scope.Openid);
   };
 
   /** code_challenge があるとき、変換の方法が S256 か判定する。方法が無ければ plain を意味するため、対応しない */
@@ -2622,7 +2679,7 @@ export const create = (externs: Externs, config: Config) => {
     consents: $.ValueSet<Consent>,
     target: $.Option<AccountId>,
     client: ClientId,
-    scopes: $.ValueSet<ScopeToken>
+    scopes: $.ValueSet<Scope>
   ): boolean => {
     switch (target.kind) {
       case "Some": {
@@ -2644,7 +2701,7 @@ export const create = (externs: Externs, config: Config) => {
     consents: $.ValueSet<Consent>,
     target: $.Option<AccountId>,
     client: ClientId,
-    scopes: $.ValueSet<ScopeToken>
+    scopes: $.ValueSet<Scope>
   ): boolean => {
     return consentPrompted(prompts, done) || consentMissing(consents, target, client, scopes);
   };
@@ -3833,7 +3890,7 @@ export const create = (externs: Externs, config: Config) => {
       accessToken: accessToken,
       tokenType: bearer,
       expiresIn: $.sub(token.expiresAt, now),
-      scope: token.scopes,
+      scope: grantedScope(token.scopes),
       cacheControl: noStore,
       pragma: noCache
     });
@@ -3847,7 +3904,7 @@ export const create = (externs: Externs, config: Config) => {
       tokenEndpoint: endpoints.token,
       userinfoEndpoint: endpoints.userInfo,
       jwksUri: endpoints.jwks,
-      scopesSupported: supportedScopes,
+      scopesSupported: supportedScopes.map((scope) => scopeToken(scope)),
       claimsSupported: subjectClaims.union(profileClaims).union(emailClaims).union(addressClaims).union(phoneClaims),
       responseTypesSupported: supportedResponseTypes,
       responseModesSupported: $.ValueSet.of<MetadataValue>("query" as MetadataValue),
@@ -3894,21 +3951,17 @@ export const create = (externs: Externs, config: Config) => {
   };
 
   /** 同意した scope から、UserInfo で返してよいクレームの名前を決める。sub は含めない */
-  const releasedClaims = (scopes: $.ValueSet<ScopeToken>): $.ValueSet<ClaimName> => {
-    return ((/* session/user-info/released-by-profile */ scopes.has("profile" as ScopeToken))
+  const releasedClaims = (scopes: $.ValueSet<Scope>): $.ValueSet<ClaimName> => {
+    return ((/* session/user-info/released-by-profile */ scopes.has(Scope.Profile))
       ? profileClaims
       : $.ValueSet.of<ClaimName>()).union(
-      (/* session/user-info/released-by-email */ scopes.has("email" as ScopeToken))
-        ? emailClaims
-        : $.ValueSet.of<ClaimName>()
+      (/* session/user-info/released-by-email */ scopes.has(Scope.Email)) ? emailClaims : $.ValueSet.of<ClaimName>()
     ).union(
-      (/* session/user-info/released-by-address */ scopes.has("address" as ScopeToken))
+      (/* session/user-info/released-by-address */ scopes.has(Scope.Address))
         ? addressClaims
         : $.ValueSet.of<ClaimName>()
     ).union(
-      (/* session/user-info/released-by-phone */ scopes.has("phone" as ScopeToken))
-        ? phoneClaims
-        : $.ValueSet.of<ClaimName>()
+      (/* session/user-info/released-by-phone */ scopes.has(Scope.Phone)) ? phoneClaims : $.ValueSet.of<ClaimName>()
     );
   };
 
@@ -5443,7 +5496,9 @@ export const create = (externs: Externs, config: Config) => {
     idTokenLifetimeAllowed,
     nonceClaimOf,
     idTokenClaimsOf,
+    scopeToken,
     requestedScopes,
+    grantedScope,
     includesOpenid,
     challengeMethodSupported,
     parameterError,

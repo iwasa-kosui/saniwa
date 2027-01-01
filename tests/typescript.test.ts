@@ -22,6 +22,7 @@ import { Ident } from "../src/ir/name.ts";
 import { clientDocumentScenario, clientIdentifierVectors } from "./support/client-document-scenario.ts";
 import { listCases, listFns, listTypes } from "./support/lists.ts";
 import { maxAgeBoundary } from "./support/max-age-boundary.ts";
+import { oauthScopeCases } from "./support/oauth-scope-cases.ts";
 import { responseScenarioOf } from "./support/response-scenario.ts";
 import { scenarioOf } from "./support/scenario.ts";
 import { seedOf } from "./support/seed.ts";
@@ -79,7 +80,7 @@ const inputsOf = (name: string, count = samples): readonly (readonly Value[])[] 
   const { params } = fnOf(model, name);
   return Array.from({ length: count }, () => g.tuple(params.map((p) => p.ty)));
 };
-const scenario = [...scenarioOf(model), ...clientDocumentScenario, ...clientIdentifierVectors];
+const scenario = [...scenarioOf(model), ...clientDocumentScenario, ...clientIdentifierVectors, ...oauthScopeCases];
 const inputs = new Map(functions.map((name) => [name, [...inputsOf(name), ...scenario.filter((s) => s.fn === name).map((s) => s.args)]]));
 const results = new Map(functions.map((name) => [name, (inputs.get(name) ?? []).map((args) => actual(runtime, generated, name, args))]));
 
@@ -243,7 +244,7 @@ describe("列の絞り込みと連結の生成", () => {
 
 describe("値の等価性", () => {
   const { ValueMap, ValueSet, int } = runtime;
-  const consent = (account: string) => session.Consent.of({ account: session.AccountId.from(account), client: session.ClientId.from("c1"), scope: session.ScopeToken.from("openid") });
+  const consent = (account: string) => session.Consent.of({ account: session.AccountId.from(account), client: session.ClientId.from("c1"), scope: session.Scope.Openid });
 
   it("レコードを、参照ではなく値で比較する", () => {
     expect(ValueSet.of(consent("a1")).has(consent("a1"))).toBe(true);
@@ -252,7 +253,7 @@ describe("値の等価性", () => {
   });
 
   it("レコードを作るとき、宣言に無いフィールドを落とす", () => {
-    const row = { account: session.AccountId.from("a1"), client: session.ClientId.from("c1"), scope: session.ScopeToken.from("openid"), createdAt: 1 };
+    const row = { account: session.AccountId.from("a1"), client: session.ClientId.from("c1"), scope: session.Scope.Openid, createdAt: 1 };
     expect(ValueSet.of(consent("a1")).has(session.Consent.of(row))).toBe(true);
   });
 
