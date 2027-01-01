@@ -449,6 +449,53 @@ describe("完了の送信の応答", () => {
   });
 });
 
+describe("ログイン中のアカウントの画面へのリンク", () => {
+  const link = '<a href="/account" target="_blank" rel="noopener">ログアウトの画面を新しいタブで開く</a>';
+
+  it("同意の画面、アカウントの選択の画面、続行の確認の画面に表示する", async () => {
+    const provider = createProvider(["alice", "bob"]);
+    const browser = createBrowser(provider);
+    const left = await pageOf(await browser.open(createAuthorization().parameters));
+    const right = await pageOf(await browser.open(createAuthorization().parameters));
+    const consent = await pageOf(await browser.submit(left, "login", { username: "alice", password }));
+    const rightConsent = await pageOf(await browser.submit(right, "login", { username: "alice", password }));
+    await browser.submit(rightConsent, "consent");
+    const confirmation = await pageOf(await browser.submit(consent, "consent"));
+    await authorizeWithLogin(browser, createAuthorization("public", { prompt: "login" }), "bob");
+    const selection = await pageOf(await browser.open(createAuthorization().parameters));
+
+    expect([consent, selection, confirmation].map(({ title, body }) => [title, body.includes(link)]))
+      .toEqual([["情報提供の同意", true], ["アカウントの選択", true], ["続行の確認", true]]);
+  });
+
+  it("ログインの画面とアカウント登録の画面には表示しない", async () => {
+    const provider = createProvider(["alice"]);
+    const browser = createBrowser(provider);
+    await authorizeWithLogin(browser, createAuthorization(), "alice");
+    const login = await pageOf(await browser.open(createAuthorization("public", { prompt: "login" }).parameters));
+    const create = await pageOf(await browser.open(createAuthorization("public", { prompt: "create" }).parameters));
+
+    expect([login, create].map(({ title, body }) => [title, body.includes('href="/account"')]))
+      .toEqual([["ログイン", false], ["アカウント登録", false]]);
+  });
+
+  it("同意の画面のリンク先でログアウトした後は、同意を送信しても認可コードを発行せず、ログインの画面に戻る", async () => {
+    const provider = createProvider(["alice"]);
+    const browser = createBrowser(provider);
+    const login = await pageOf(await browser.open(createAuthorization().parameters));
+    const consent = await pageOf(await browser.submit(login, "login", { username: "alice", password }));
+    const href = /<a href="([^"]*)" target="_blank" rel="noopener">ログアウトの画面を新しいタブで開く<\/a>/u.exec(consent.body)?.[1];
+    expect(href).toBe("/account");
+    await browser.submit(await pageOf(await browser.send(href ?? "")), "account");
+    const issued = provider.state().session.codes.size;
+    const response = await browser.submit(consent, "consent");
+
+    expect(response.headers.get("location")).toBeNull();
+    expect((await pageOf(response)).title).toBe("ログイン");
+    expect(provider.state().session.codes.size).toBe(issued);
+  });
+});
+
 describe("認可リクエストの期限", () => {
   const signedIn = async (usernames: readonly string[]) => {
     const provider = createProvider(["alice", "bob"]);
