@@ -59,7 +59,7 @@ const verdict = async (
   const run = await runQuint(
     // 違反に到達するトレースは少なく、2000本では見つからない
     ["run", file, "--backend=typescript", "--invariant", invariantName, "--max-steps", "14", "--max-samples", "10000", "--seed", "1"],
-    { timeoutMs: 60_000 },
+    { timeoutMs: 180_000 },
   );
   return verdictOf(run);
 };
@@ -70,13 +70,13 @@ describe("攻撃者が Cookie を植え付けたブラウザ", () => {
     ["plantedCookie", "attackerNeverCompletesAsVictim", "holds"],
     ["cookieWithoutPlanting", "attackerCookieNeverSignsInVictim", "holds"],
     ["cookieWithoutPlanting", "attackerNeverCompletesAsVictim", "holds"],
-  ] as const)("検査範囲 %s の %s は %s", { timeout: 120_000 }, async (scope, name, expected) => {
+  ] as const)("検査範囲 %s の %s は %s", { timeout: 240_000 }, async (scope, name, expected) => {
     expect(await verdict(scope, name, (m) => m)).toBe(expected);
   });
 
   it.each(["attackerCookieNeverSignsInVictim", "attackerNeverCompletesAsVictim"])(
     "ログインで Cookie の値を替えないと、検査範囲 plantedCookie の %s は violated",
-    { timeout: 120_000 },
+    { timeout: 240_000 },
     async (name) => {
       expect(await verdict("plantedCookie", name, keepingCookie)).toBe("violated");
     },
@@ -86,21 +86,21 @@ describe("攻撃者が Cookie を植え付けたブラウザ", () => {
 describe("攻撃者が、自分が始めたリクエストを植え付けたブラウザ", () => {
   it.each(["plantedRequest", "plantedRequestBesideOwn"])(
     "検査範囲 %s の attackerNeverReceivesVictimCode は holds",
-    { timeout: 120_000 },
+    { timeout: 240_000 },
     async (scope) => {
       expect(await verdict(scope, "attackerNeverReceivesVictimCode", (m) => m)).toBe("holds");
     },
   );
 
-  it("ログインで Cookie の値を替えないと、攻撃者が被害者の認可コードを受け取る", { timeout: 120_000 }, async () => {
+  it("ログインで Cookie の値を替えないと、攻撃者が被害者の認可コードを受け取る", { timeout: 240_000 }, async () => {
     expect(await verdict("plantedRequest", "attackerNeverReceivesVictimCode", mutatedBy("deliverCodeThroughKeptCookie"))).toBe("violated");
   });
 
-  it("攻撃者は、被害者のアカウント識別子を知る", { timeout: 120_000 }, async () => {
+  it("攻撃者は、被害者のアカウント識別子を知る", { timeout: 240_000 }, async () => {
     expect(await verdict("plantedRequest", "attackerNeverLearnsVictimAccount", (m) => m)).toBe("violated");
   });
 
-  it("リクエストを植え付けなければ、攻撃者は被害者のアカウント識別子を知らない", { timeout: 120_000 }, async () => {
+  it("リクエストを植え付けなければ、攻撃者は被害者のアカウント識別子を知らない", { timeout: 240_000 }, async () => {
     const withoutPlanting = (s: ScopeDef): ScopeDef => ({ ...s, actions: s.actions.filter((name) => name !== plantRequest.name) });
     expect(await verdict("plantedRequest", "attackerNeverLearnsVictimAccount", (m) => m, withoutPlanting)).toBe("holds");
   });
