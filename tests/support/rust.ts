@@ -165,6 +165,12 @@ const cargo = (args: readonly string[], cwd: string, target: string): string => 
   return r.stderr;
 };
 
+export const runLibraryTests = (crate: string): string => {
+  const r = cargoRun(["test", "--offline", "--lib"], crate, path.join(crate, "target"), true);
+  if (r.status !== 0) throw new Error(`cargo test が失敗しました:\n${r.stderr}${r.stdout}`);
+  return r.stdout;
+};
+
 export type Harness = {
   // コンパイラの出力
   readonly log: string;

@@ -25,6 +25,7 @@ import java.util.NoSuchElementException;
 import java.util.Objects;
 import java.util.Set;
 import saniwa.runtime.Bytes;
+import saniwa.runtime.Constraint;
 import saniwa.runtime.EntrySource;
 import saniwa.runtime.Ints;
 import saniwa.runtime.NotLoadedException;
@@ -115,6 +116,8 @@ public final class Harness {
       case "$definition" -> ok(encode(definition((String) args.get(0), args.get(1))));
       case "$accepts" -> ok(accepts(Class.forName((String) args.get(0)), args.get(1)));
       case "$uri" -> ok(encode(StandardFunctions.parseUri((String) args.get(0))));
+      case "$minLength" -> ok(Constraint.minLength(Math.toIntExact((Long) args.get(0))).accepts().test((String) args.get(1)));
+      case "$maxLength" -> ok(Constraint.maxLength(Math.toIntExact((Long) args.get(0))).accepts().test((String) args.get(1)));
       case "$checks" -> ok(list(Checks.failures()));
       default -> invoke(name, args);
     };

@@ -104,10 +104,20 @@ pub fn check_string(
             return .Err(ParseError.new(type_name, "文字集合 ${charset.name()} に含まれない文字があります"))
         }
     }
-    if min_length is .Some(min) && text.len() < min {
+    check_length(type_name, text, min_length, max_length)
+}
+
+priv fn check_length(
+    type_name: str,
+    text: str,
+    min_length: Option<u64>,
+    max_length: Option<u64>,
+) -> Result<(), ParseError> {
+    let length = std.text.char_count(text)
+    if min_length is .Some(min) && length < min {
         return .Err(ParseError.new(type_name, "長さが下限 $min 未満です"))
     }
-    if max_length is .Some(max) && text.len() > max {
+    if max_length is .Some(max) && length > max {
         return .Err(ParseError.new(type_name, "長さが上限 $max を超えています"))
     }
     .Ok(())
