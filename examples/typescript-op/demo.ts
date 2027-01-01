@@ -46,7 +46,8 @@ export type OpenIdProvider = { readonly handler: Handler; readonly sweep: () => 
 
 export type OpenIdProviderFailure = AccountRegistrationFailure | "ClientIdentifierTaken" | InvalidThrottle;
 
-export const createOpenIdProvider = async (
+export const composeOpenIdProvider = async (
+  settings: OpSettings,
   { issuer, users, clients, signingKey, openStore, openThrottleStore, clock, random, reportError, loginThrottle }: OpenIdProviderDependencies,
 ): Promise<Result<OpenIdProvider, OpenIdProviderFailure>> => {
   if (!haveDistinctIds(clients)) return err("ClientIdentifierTaken");
@@ -60,12 +61,15 @@ export const createOpenIdProvider = async (
     directory = registered.value;
   }
 
-  const initial = ProviderState.initial(OpSettings.of({ pkce: PkceRequirement.AllClients }), directory, int(clock()));
+  const initial = ProviderState.initial(settings, directory, int(clock()));
   const store = openStore(initial, (state) => ProviderState.at(state, clock()));
   const throttleStore = openThrottleStore(LoginThrottle.empty(), (state) => state);
   const handler = createHandler({ config: config.value, store, throttleStore, signingKey, clock, random, reportError });
   return ok({ handler, sweep: createSweep(config.value, store, throttleStore, clock) });
 };
+
+export const createOpenIdProvider = (dependencies: OpenIdProviderDependencies) =>
+  composeOpenIdProvider(OpSettings.of({ pkce: PkceRequirement.AllClients }), dependencies);
 
 export type DemoClientDependencies = {
   readonly issuer: ServerUri;
