@@ -33,6 +33,7 @@ const reasonTexts: Readonly<Record<PageReason, string>> = {
   MismatchedRedirectUri: "サービスの戻り先を確認できません。サービスの提供元に問い合わせてください。",
   ClientDocumentUnavailable: "サービスの情報を取得できません。時間をおいて、サービスの画面から操作をやり直してください。",
   ClientDocumentRejected: "サービスの情報が正しくありません。サービスの提供元に問い合わせてください。",
+  UntrustedDestination: "サービスからのリクエストを処理できません。サービスの画面から操作をやり直してください。",
   AlreadyCompleted: "この手続きは完了しています。サービスの画面を確認してください。",
   UnknownRequest: "手続きが無効か、有効期限が切れています。サービスの画面から操作をやり直してください。",
 };

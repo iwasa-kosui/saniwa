@@ -1,7 +1,7 @@
 {
   "format": "saniwa-trace/3",
   "module": "session",
-  "hash": "sha256:b3761cd41e0e40b2c211e4c27fe86467ffda9fd40789364d227c9bd143d365c4",
+  "hash": "sha256:730530fb9fc98015dc87f754bd7f7619247013dfbd296a6cb6c58fbbe698ee92",
   "documents": [
     {
       "id": "oauth-cimd",
@@ -419,6 +419,7 @@
       ],
       "reaches": [],
       "mutants": [
+        "acceptAddressRedirectUri",
         "acceptErrorDocument",
         "acceptOtherClientDocument",
         "acceptSecretInDocument",
@@ -475,6 +476,7 @@
       ],
       "reaches": [],
       "mutants": [
+        "acceptAddressRedirectUri",
         "acceptErrorDocument",
         "acceptOtherClientDocument",
         "acceptSecretInDocument",
@@ -506,6 +508,7 @@
       ],
       "reaches": [],
       "mutants": [
+        "acceptAddressRedirectUri",
         "acceptErrorDocument",
         "acceptOtherClientDocument",
         "acceptSecretInDocument",
@@ -537,6 +540,7 @@
       ],
       "reaches": [],
       "mutants": [
+        "acceptAddressRedirectUri",
         "acceptErrorDocument",
         "acceptOtherClientDocument",
         "acceptSecretInDocument",
@@ -568,6 +572,7 @@
       ],
       "reaches": [],
       "mutants": [
+        "acceptAddressRedirectUri",
         "acceptErrorDocument",
         "acceptOtherClientDocument",
         "acceptSecretInDocument",
@@ -655,6 +660,7 @@
       ],
       "reaches": [],
       "mutants": [
+        "acceptAddressRedirectUri",
         "acceptErrorDocument",
         "acceptOtherClientDocument",
         "acceptSecretInDocument",
@@ -732,6 +738,7 @@
       ],
       "reaches": [],
       "mutants": [
+        "acceptAddressRedirectUri",
         "acceptErrorDocument",
         "acceptOtherClientDocument",
         "acceptSecretInDocument",
@@ -811,6 +818,7 @@
       ],
       "reaches": [],
       "mutants": [
+        "acceptAddressRedirectUri",
         "acceptErrorDocument",
         "acceptOtherClientDocument",
         "acceptSecretInDocument",
@@ -867,6 +875,7 @@
       ],
       "reaches": [],
       "mutants": [
+        "acceptAddressRedirectUri",
         "acceptErrorDocument",
         "acceptOtherClientDocument",
         "acceptSecretInDocument",
@@ -920,6 +929,7 @@
       ],
       "reaches": [],
       "mutants": [
+        "acceptAddressRedirectUri",
         "acceptErrorDocument",
         "acceptOtherClientDocument",
         "acceptSecretInDocument",
@@ -974,6 +984,7 @@
       "reaches": [],
       "mutants": [
         "hideClientHost",
+        "hideCustomSchemeDestination",
         "hideLoopbackDestination"
       ]
     },
@@ -1050,6 +1061,7 @@
       ],
       "reaches": [],
       "mutants": [
+        "acceptAddressRedirectUri",
         "acceptErrorDocument",
         "acceptOtherClientDocument",
         "acceptSecretInDocument",
@@ -1103,6 +1115,7 @@
       ],
       "reaches": [],
       "mutants": [
+        "acceptAddressRedirectUri",
         "acceptErrorDocument",
         "acceptOtherClientDocument",
         "acceptSecretInDocument",
@@ -1186,6 +1199,7 @@
       ],
       "reaches": [],
       "mutants": [
+        "acceptAddressRedirectUri",
         "acceptErrorDocument",
         "acceptOtherClientDocument",
         "acceptSecretInDocument",
@@ -1217,6 +1231,7 @@
       ],
       "reaches": [],
       "mutants": [
+        "acceptAddressRedirectUri",
         "acceptErrorDocument",
         "acceptOtherClientDocument",
         "acceptSecretInDocument",
@@ -1248,6 +1263,7 @@
       ],
       "reaches": [],
       "mutants": [
+        "acceptAddressRedirectUri",
         "acceptErrorDocument",
         "acceptOtherClientDocument",
         "acceptSecretInDocument",
@@ -1303,6 +1319,7 @@
       ],
       "reaches": [],
       "mutants": [
+        "acceptAddressRedirectUri",
         "acceptErrorDocument",
         "acceptOtherClientDocument",
         "acceptSecretInDocument",
@@ -1334,6 +1351,7 @@
       ],
       "reaches": [],
       "mutants": [
+        "acceptAddressRedirectUri",
         "acceptErrorDocument",
         "acceptOtherClientDocument",
         "acceptSecretInDocument",
@@ -1365,6 +1383,7 @@
       ],
       "reaches": [],
       "mutants": [
+        "acceptAddressRedirectUri",
         "acceptErrorDocument",
         "acceptOtherClientDocument",
         "acceptSecretInDocument",
@@ -1402,6 +1421,7 @@
       ],
       "reaches": [],
       "mutants": [
+        "acceptAddressRedirectUri",
         "acceptErrorDocument",
         "acceptOtherClientDocument",
         "acceptSecretInDocument",
@@ -1769,6 +1789,7 @@
       ],
       "reaches": [],
       "mutants": [
+        "acceptAddressRedirectUri",
         "acceptErrorDocument",
         "acceptOtherClientDocument",
         "acceptSecretInDocument",
@@ -4783,7 +4804,9 @@
       "reaches": [],
       "mutants": [
         "acceptClientIdMismatch",
+        "acceptCombinedCredentials",
         "acceptTwoAuthMethods",
+        "ignoreUnsupportedCredentials",
         "ignoreUnusableHeader"
       ]
     },
@@ -5601,6 +5624,7 @@
         "session/http/exchange-error",
         "session/token-request/client-authenticated",
         "session/token-request/client-missing",
+        "session/token-request/presented-body",
         "session/token-request/presented-header"
       ],
       "notCountedConstraints": [],
@@ -5612,7 +5636,9 @@
       "mutants": [
         "acceptAnyGrantType",
         "acceptClientIdMismatch",
+        "acceptCombinedCredentials",
         "acceptTwoAuthMethods",
+        "ignoreUnsupportedCredentials",
         "ignoreUnusableHeader",
         "skipTokenClientAuth"
       ]
@@ -5730,6 +5756,7 @@
       "notApplied": null,
       "constraints": [
         "session/exchange/client-id-match",
+        "session/exchange/document-client-challenge",
         "session/exchange/not-expired",
         "session/exchange/redirect-uri-match",
         "session/http/exchange-error",
@@ -5771,7 +5798,9 @@
       "mutants": [
         "acceptAnyGrantType",
         "acceptClientIdMismatch",
+        "acceptCombinedCredentials",
         "acceptTwoAuthMethods",
+        "ignoreUnsupportedCredentials",
         "ignoreUnusableHeader",
         "skipTokenClientAuth"
       ]
@@ -7941,6 +7970,118 @@
       ]
     },
     {
+      "id": "rfc9700/open-redirector/authenticate-first",
+      "title": "リダイレクトの前に利用者を認証し、silent authentication を除いて必要なら認証情報の入力を求める",
+      "document": "rfc9700",
+      "section": "4.11.2",
+      "url": "https://www.rfc-editor.org/rfc/rfc9700.html#section-4.11.2",
+      "keyword": "MUST",
+      "obligation": "必須",
+      "quote": "The authorization server MUST always authenticate the user first and, with the exception of the silent authentication use case, prompt the user for credentials when needed, before redirecting the user.",
+      "quoteVerified": true,
+      "subject": "OP",
+      "condition": "利用者をリダイレクトするとき",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/start/trusted-destination"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [
+        "session/invariant/untrusted-failure-not-redirected"
+      ],
+      "reaches": [],
+      "mutants": [
+        "redirectFailureToUntrusted"
+      ]
+    },
+    {
+      "id": "rfc9700/open-redirector/inform-user",
+      "title": "信頼しない redirect_uri であることを利用者に知らせ、判断を任せてよい",
+      "document": "rfc9700",
+      "section": "4.11.2",
+      "url": "https://www.rfc-editor.org/rfc/rfc9700.html#section-4.11.2",
+      "keyword": "MAY",
+      "obligation": "任意",
+      "quote": "If the URI is not trusted, the authorization server MAY inform the user and rely on the user to make the correct decision.",
+      "quoteVerified": true,
+      "subject": "OP",
+      "condition": "redirect_uri を信頼しないとき",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/start/trusted-destination"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [
+        "session/invariant/document-failure-screen"
+      ],
+      "reaches": [],
+      "mutants": [
+        "hideDocumentFailure"
+      ]
+    },
+    {
+      "id": "rfc9700/open-redirector/precautions",
+      "title": "攻撃者の宛先へのリダイレクトの脅威に予防策を取る",
+      "document": "rfc9700",
+      "section": "4.11.2",
+      "url": "https://www.rfc-editor.org/rfc/rfc9700.html#section-4.11.2",
+      "keyword": "MUST",
+      "obligation": "必須",
+      "quote": "The authorization server MUST take precautions to prevent these threats.",
+      "quoteVerified": true,
+      "subject": "OP",
+      "condition": "攻撃者が、自分の redirect_uri を登録したクライアントで認可リクエストを送るとき",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/start/trusted-destination"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [
+        "session/invariant/untrusted-failure-not-redirected"
+      ],
+      "reaches": [],
+      "mutants": [
+        "redirectFailureToUntrusted"
+      ]
+    },
+    {
+      "id": "rfc9700/open-redirector/trusted-only",
+      "title": "信頼する redirect_uri にだけ自動でリダイレクトする",
+      "document": "rfc9700",
+      "section": "4.11.2",
+      "url": "https://www.rfc-editor.org/rfc/rfc9700.html#section-4.11.2",
+      "keyword": "SHOULD",
+      "obligation": "推奨",
+      "quote": "The authorization server SHOULD only automatically redirect the user agent if it trusts the redirection URI.",
+      "quoteVerified": true,
+      "subject": "OP",
+      "condition": "利用者の操作なしにリダイレクトするとき",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/start/trusted-destination"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [
+        "session/invariant/untrusted-failure-not-redirected"
+      ],
+      "reaches": [],
+      "mutants": [
+        "redirectFailureToUntrusted"
+      ]
+    },
+    {
       "id": "rfc9700/pkce/confidential-clients",
       "title": "機密クライアントにも PKCE を推奨する",
       "document": "rfc9700",
@@ -8508,6 +8649,22 @@
       ]
     },
     {
+      "id": "saniwa/client-auth/unsupported-credentials",
+      "title": "対応しない方法の認証情報は、クライアントの認証の失敗とする",
+      "reason": "saniwa は、client_assertion を使う JWT の認証に対応しない。client_assertion か client_assertion_type を無視すると、公開クライアントの認証の試みを、認証情報の無いリクエストとして受け付けてしまう。外側の層は、値を検証せず、対応しない方法の認証情報があることを規則に伝える。規則は、登録済みの公開クライアントを含むすべてのクライアントで、invalid_client を返す。Authorization ヘッダーか client_secret を併用したリクエストは、2つの認証の方法の併用として invalid_request にする。",
+      "relates": [
+        "oauth-cimd/client-auth/reject-credentials",
+        "rfc6749/token-error/invalid-client"
+      ],
+      "constraints": [
+        "session/token-request/presented-body",
+        "session/token-request/two-methods"
+      ],
+      "invariants": [
+        "session/invariant/token-client-read"
+      ]
+    },
+    {
       "id": "saniwa/client-document/application-type-inferred",
       "title": "文書に application_type が無ければ、redirect_uri から種別を決める",
       "reason": "登録時の規則は、application_type の省略を web とみなし、web のクライアントに http の redirect_uri を許さない。このままでは、http のループバックだけを載せた端末のアプリの文書を拒否する。saniwa は、http のループバックの redirect_uri が1つでもあればネイティブ、無ければ web とする。文書に application_type があれば、saniwa はその値を変えない。この推定は、文書で登録するクライアントだけに使う。",
@@ -8524,7 +8681,7 @@
     {
       "id": "saniwa/client-document/at-start",
       "title": "文書は認可の開始の入力として渡し、コードの交換では取得しない",
-      "reason": "文書を状態に保存すると、認証していないリクエストが、保存する記録を増やせる。saniwa は、文書を開始の入力として検証し、受け入れた結果を、認可リクエストと認可コードが持つ client_id、redirect_uri、code_challenge に残す。文書で登録するクライアントの認可コードは、開始で文書を受け入れたときだけ存在する。交換は、認可コードに束縛した値と照合し、文書を取得しない。この結果、一度も使われていない client_id で交換すると、invalid_client でなく invalid_grant になる。クライアントが文書を変更しても、進行中のリクエストは、開始のときに受け入れた redirect_uri で続く。文書から削除した redirect_uri は、認可リクエストと認可コードの期限までは使われる。文書による登録を使う配備では、認可リクエストの有効期間を600秒程度にする。",
+      "reason": "文書を状態に保存すると、認証していないリクエストが、保存する記録を増やせる。saniwa は、文書を開始の入力として検証し、受け入れた結果を、認可リクエストと認可コードが持つ client_id、redirect_uri、code_challenge に残す。文書で登録するクライアントとして始めたリクエストの認可コードは、開始で文書を受け入れたときだけ存在する。交換は、認可コードに束縛した値と照合し、文書を取得しない。この結果、一度も使われていない client_id で交換すると、invalid_client でなく invalid_grant になる。クライアントが文書を変更しても、進行中のリクエストは、開始のときに受け入れた redirect_uri で続く。文書から削除した redirect_uri は、認可リクエストと認可コードの期限までは使われる。文書による登録を使う配備では、認可リクエストの有効期間を600秒程度にする。",
       "relates": [
         "oauth-cimd/client-auth/reject-credentials",
         "oauth-cimd/discovery-error/token-endpoint"
@@ -8539,12 +8696,23 @@
     {
       "id": "saniwa/client-document/check-order",
       "title": "文書の検証は順に行い、最初に見つけた失敗だけを返す",
-      "reason": "documentRegistration は、client_id が文書の URL として正しいか、応答の状態コード、読み取りの可否、文書の client_id との一致、秘密と鍵、認証の方式、グラントと応答の種類、登録時の規則の順に調べる。草案は順序を定めない。client_id の URL を最初に調べるのは、文書の URL になりえない client_id に、文書の内容によらず登録内容を返さないためである。外側の層が isClientIdentifierUrl を呼ばずに文書を取得しても、規則が拒否する。応答と文書の client_id を次に調べるのは、別の URL の文書の内容を理由として返さないためである。失敗の理由は、ログと、クライアントの開発者の調査に使う。組み込むアプリケーションは、失敗の理由を利用者の画面に表示しない。",
+      "reason": "documentRegistration は、client_id が文書の URL として正しいか、応答の状態コード、読み取りの可否、文書の client_id との一致、秘密と鍵、認証の方式、グラントと応答の種類、redirect_uri の IP アドレスの表記、登録時の規則の順に調べる。草案は順序を定めない。client_id の URL を最初に調べるのは、文書の URL になりえない client_id に、文書の内容によらず登録内容を返さないためである。外側の層が isClientIdentifierUrl を呼ばずに文書を取得しても、規則が拒否する。応答と文書の client_id を次に調べるのは、別の URL の文書の内容を理由として返さないためである。失敗の理由は、ログと、クライアントの開発者の調査に使う。組み込むアプリケーションは、失敗の理由を利用者の画面に表示しない。",
       "relates": [],
       "constraints": [
         "session/client-document/check-order",
+        "session/client-document/redirect-address-uninterpretable",
         "session/client-document/registration",
         "session/client-document/status"
+      ],
+      "invariants": []
+    },
+    {
+      "id": "saniwa/client-document/deregistered-client-codes",
+      "title": "文書で登録するクライアントとしての交換では、code_challenge の無いコードを拒否する",
+      "reason": "client_id が URL の機密クライアントの登録を取り消すと、その client_id は、文書で登録するクライアントとして扱われる。取り消しの前に発行したコードは、有効期間が過ぎるまで残る。条件を加えなければ、盗んだコードを client_secret なしで交換できる。文書で登録するクライアントのコードは必ず code_challenge を持つため、saniwa は、code_challenge の無いコードを拒否する。取り消した機密クライアントがリクエストに code_challenge を付けていた場合は、交換に code_verifier が必要である。このコードは client_secret なしで交換できるが、盗んだコードだけでは交換できない。",
+      "relates": [],
+      "constraints": [
+        "session/exchange/document-client-challenge"
       ],
       "invariants": []
     },
@@ -8604,13 +8772,14 @@
     },
     {
       "id": "saniwa/client-document/presentation",
-      "title": "文書で登録したクライアントのすべての画面に、client_id のホスト名と redirect_uri の宛先を渡す",
-      "reason": "文書の名前とロゴは、クライアントの自己申告である。ホスト名は、文書を公開できる者を示す。saniwa は、画面の応答にホスト名を含め、自己申告の名前を渡さない。同意の画面だけでなく、ログイン、アカウントの選択、新規登録の画面にも渡す。利用者が認証情報を入力する前に、相手を示すためである。redirect_uri がループバックなら、端末の別のアプリが、ほかのクライアントの client_id を使って認可コードを受け取れる。このため saniwa は、ループバックかどうかを渡し、組み込むアプリケーションが警告を表示する。https のループバックも、コードを端末に送るため、対象に含める。国際化ドメイン名は xn-- の表記のまま渡す。登録済みのクライアントの表示名は、組み込むアプリケーションが持つ。",
+      "title": "文書で登録したクライアントの操作の画面に、client_id のホスト名と redirect_uri の宛先を渡す",
+      "reason": "文書の名前とロゴは、クライアントの自己申告である。ホスト名は、文書を公開できる者を示す。saniwa は、画面の応答にホスト名を含め、自己申告の名前を渡さない。同意の画面だけでなく、ログイン、アカウントの選択、新規登録の画面にも渡す。利用者が認証情報を入力する前に、相手を示すためである。redirect_uri が利用者の端末のアプリに届くなら、端末の別のアプリが、ほかのクライアントの client_id を使って認可コードを受け取れる。このため saniwa は、端末のアプリに届く可能性を渡し、組み込むアプリケーションが警告を表示する。可能性があるとするのは、https 以外のスキームと、ループバックのホストである。独自スキームは端末のアプリを起動し、https のループバックも端末にコードを送る。https の名前がループバックのアドレスに解決されるかと、端末のアプリが https の URL を引き受けるかは、規則では判定できない。必要な操作が無いリクエストでは、画面を出さずに認可コードをリダイレクトで返す。利用者がログイン済みで、同意を記録済みの場合である。この場合、利用者はホスト名も警告も見ない。国際化ドメイン名は xn-- の表記のまま渡す。登録済みのクライアントの表示名は、組み込むアプリケーションが持つ。",
       "relates": [
         "oauth-cimd/display/hostname"
       ],
       "constraints": [
         "session/client-document/loopback-destination",
+        "session/client-document/non-https-destination",
         "session/client-document/presented",
         "session/client-document/presented-parts"
       ],
@@ -8633,6 +8802,22 @@
       "invariants": [
         "session/invariant/document-client-admitted",
         "session/invariant/document-client-code-bound"
+      ]
+    },
+    {
+      "id": "saniwa/client-document/redirect-address-notation",
+      "title": "文書の https の redirect_uri では、127.0.0.1 と [::1] 以外の IP アドレスを受け入れない",
+      "reason": "ブラウザは、127.1、2130706433、0x7f.0.0.1、[0:0:0:0:0:0:0:1]、[::ffff:127.0.0.1] をループバックのアドレスと解釈する。127.0.0.2 のような 127.0.0.0/8 のほかのアドレスも、利用者の端末を指す。表記を1つずつ判定すると、漏れた表記で、端末のアプリに届くことを利用者に示せない。このため saniwa は、表記を判定する代わりに、文書に IP アドレスの redirect_uri があれば文書を拒否する。インターネット上の IP アドレスを使う https の redirect_uri も拒否する。正しい表記の 127.0.0.1 と [::1] は受け入れ、端末のアプリに届く可能性があると示す。IPv4 の表記は、ホストの最後の要素が数字を含むかで見分ける。公開の最上位ドメインの名前で数字を含むのは、xn-- で始まる国際化ドメイン名だけであるため、xn-- を含む要素は除く。この判定は、最後の要素に数字を含むホスト名を、IP アドレスでなくても拒否する。app1 のような1要素のホスト名と、独自の最上位ドメインが該当する。CIMD の文書は公開のホスト名を使う前提のため、saniwa はこの制限を受け入れる。https でない redirect_uri は、表記によらず、端末のアプリに届く可能性があると示す。この条件は、文書で登録するクライアントだけに使う。",
+      "relates": [],
+      "constraints": [
+        "session/client-document/loopback-destination",
+        "session/client-document/redirect-address",
+        "session/client-document/redirect-addresses",
+        "session/redirect-uri/address-host",
+        "session/redirect-uri/digit-in-label"
+      ],
+      "invariants": [
+        "session/invariant/document-client-admitted"
       ]
     },
     {
@@ -8680,6 +8865,25 @@
       ],
       "invariants": [
         "session/invariant/document-support-announced"
+      ]
+    },
+    {
+      "id": "saniwa/client-document/untrusted-destination",
+      "title": "文書で登録するクライアントの redirect_uri を信頼せず、開始の失敗をリダイレクトで返さない",
+      "reason": "文書は誰でも公開できる。開始の失敗をリダイレクトで返すと、攻撃者は、誤ったパラメーターや prompt=none のリンクを利用者に開かせるだけで、利用者を自分のサイトへ移動させられる。RFC 9700 の 4.11.2 は、この攻撃を挙げ、信頼する redirect_uri にだけ自動でリダイレクトするよう求める。saniwa は、文書で登録するクライアントの開始の失敗では、理由を UntrustedDestination とする画面を返す。画面は失敗を知らせるだけで、redirect_uri へ進む選択を設けない。prompt=none が禁じるのは、認証と同意の画面である。失敗を知らせる画面は、利用者に操作を求めない。OpenID Connect Core 1.0 の 3.1.2.6 は、redirect_uri が有効なら、エラーを redirect_uri へ返すことを求める。文書で登録するクライアントには、この要求を適用しない。クライアントは、開始の失敗を受け取れない。受け付けたリクエストを利用者が画面で操作した後の失敗は、ホスト名を画面に渡した後なので、リダイレクトで返す。このため、残る危険がある。利用者がログインの前か後に手続きを取り消すと、OP は信頼しない宛先へエラーをリダイレクトする。RFC 9700 の 4.11.2 は、利用者が拒否したときのリダイレクトも悪用の例に挙げる。saniwa は、この危険を受け入れる。prompt=none で、利用者がログイン済みで同意済みなら、認可コードをリダイレクトで返す。",
+      "relates": [
+        "rfc9700/open-redirector/inform-user",
+        "rfc9700/open-redirector/precautions",
+        "rfc9700/open-redirector/trusted-only"
+      ],
+      "constraints": [
+        "session/http/page-reason",
+        "session/start/failure-kept",
+        "session/start/trusted-destination"
+      ],
+      "invariants": [
+        "session/invariant/document-failure-screen",
+        "session/invariant/untrusted-failure-not-redirected"
       ]
     },
     {
@@ -9146,6 +9350,7 @@
       "reason": "Quint は URI の解釈を直接表せないため、検査には代表の redirect_uri と、その部品 (スキーム、ホスト、ポート、パス、クエリ) の対応表を使う。対応表が参照実装の解釈と一致することは、モデル検査の外で検証する。",
       "relates": [],
       "constraints": [
+        "session/model/address-host-table",
         "session/model/localhost-name-table",
         "session/model/scheme-label-count-table",
         "session/model/uri-fragment-representatives",
@@ -9409,7 +9614,6 @@
         "rfc8252/loopback/any-port"
       ],
       "constraints": [
-        "session/client-document/loopback-destination",
         "session/redirect-uri/http-loopback",
         "session/redirect-uri/loopback-hosts"
       ],
@@ -9911,6 +10115,19 @@
       "invariants": [
         "session/invariant/foreign-response-fixed"
       ]
+    },
+    {
+      "id": "saniwa/response/trusted-registered-destination",
+      "title": "登録済みのクライアントの redirect_uri を信頼し、利用者の認証より前でもエラーをリダイレクトで返す",
+      "reason": "登録済みのクライアントの redirect_uri は、OP の運営者が登録した値である。saniwa は、この値を信頼する宛先とする。RFC 9700 の 4.11.2 は、リダイレクトの前に必ず利用者を認証し、必要なら認証情報の入力を求めるよう要求する。認証情報の入力を求める義務には、silent authentication の例外がある。saniwa は、パラメーターの誤り、prompt=none の失敗、ログインの前の取り消しを、利用者の認証より前にリダイレクトするため、この要求を一部しか満たさない。prompt=none の失敗を不適合に数えるのは、saniwa の厳しい側の読み方である。OpenID Connect Core 1.0 の 3.1.2.6 は、redirect_uri が有効なら、エラーを redirect_uri へ返すことを求め、認証を条件にしない。prompt=none では、未認証の利用者にログインの画面を表示できない。saniwa は、登録済みのクライアントには Core の要求を優先する。運営者は、信頼できない redirect_uri を登録しない。",
+      "relates": [
+        "rfc9700/open-redirector/authenticate-first",
+        "rfc9700/open-redirector/trusted-only"
+      ],
+      "constraints": [
+        "session/start/trusted-destination"
+      ],
+      "invariants": []
     },
     {
       "id": "saniwa/scope/openid-required",
@@ -10926,7 +11143,7 @@
     },
     {
       "id": "session/client-document/loopback-destination",
-      "title": "redirect_uri のホストが 127.0.0.1、[::1]、localhost か、末尾の要素が localhost の名前なら、スキームによらずループバックと示す",
+      "title": "redirect_uri のホストが 127.0.0.1、[::1]、localhost か、末尾の要素が localhost の名前なら、スキームによらず、利用者の端末のアプリに届く可能性があると示す",
       "kind": "condition",
       "host": "関数 presentationOf",
       "applied": true,
@@ -10938,7 +11155,7 @@
         },
         {
           "kind": "decision",
-          "id": "saniwa/redirect-uri/loopback-literal-hosts"
+          "id": "saniwa/client-document/redirect-address-notation"
         }
       ]
     },
@@ -11010,6 +11227,20 @@
           "id": "oauth-cimd/restrictions/shared-secret-methods",
           "treatment": "partial",
           "reason": "草案が名前を挙げた3つの方式だけを扱う。"
+        }
+      ]
+    },
+    {
+      "id": "session/client-document/non-https-destination",
+      "title": "redirect_uri のスキームが https でなければ、利用者の端末のアプリに届く可能性があると示す",
+      "kind": "condition",
+      "host": "関数 presentationOf",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/client-document/presentation"
         }
       ]
     },
@@ -11117,6 +11348,48 @@
         {
           "kind": "decision",
           "id": "saniwa/client-document/given-by-host"
+        }
+      ]
+    },
+    {
+      "id": "session/client-document/redirect-address",
+      "title": "文書の https の redirect_uri のホストは、127.0.0.1 と [::1] を除き、IP アドレスの表記でない",
+      "kind": "condition",
+      "host": "関数 isAmbiguousAddressUri",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/client-document/redirect-address-notation"
+        }
+      ]
+    },
+    {
+      "id": "session/client-document/redirect-address-uninterpretable",
+      "title": "解釈できない redirect_uri は、登録時の規則が拒否する",
+      "kind": "match",
+      "host": "関数 isAmbiguousAddressUri",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/client-document/check-order"
+        }
+      ]
+    },
+    {
+      "id": "session/client-document/redirect-addresses",
+      "title": "文書の redirect_uri に、127.0.0.1 と [::1] 以外の IP アドレスの表記が1つでもあれば、受け入れない",
+      "kind": "condition",
+      "host": "関数 documentAddressFailure",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/client-document/redirect-address-notation"
         }
       ]
     },
@@ -12395,7 +12668,8 @@
         {
           "kind": "requirement",
           "id": "oidc-core/authenticate/prompt-none-error",
-          "treatment": "asRequired"
+          "treatment": "partial",
+          "reason": "利用者が操作する前の失敗でエラーを redirect_uri へ返すのは、登録済みのクライアントのリクエストだけである。文書で登録するクライアントのリクエストが利用者の操作の前に失敗すると、画面を返す。"
         },
         {
           "kind": "requirement",
@@ -12480,6 +12754,26 @@
           "id": "rfc6749/token-error/invalid-grant",
           "treatment": "partial",
           "reason": "invalid_grant を返す場合のうち、この不一致だけを扱う。コードが無効な場合と失効済みの場合は扱わない。"
+        }
+      ]
+    },
+    {
+      "id": "session/exchange/document-client-challenge",
+      "title": "文書で登録するクライアントとしての交換では、code_challenge の無いコードを拒否する",
+      "kind": "condition",
+      "host": "関数 discoveredCodeBound",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "rfc6749/token-error/invalid-grant",
+          "treatment": "partial",
+          "reason": "invalid_grant を返す場合のうち、この不一致だけを扱う。コードが無効な場合と失効済みの場合は扱わない。"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/client-document/deregistered-client-codes"
         }
       ]
     },
@@ -12680,7 +12974,8 @@
         {
           "kind": "requirement",
           "id": "oidc-core/id-token-hint/error-if-other-user",
-          "treatment": "asRequired"
+          "treatment": "partial",
+          "reason": "利用者が操作する前の失敗でエラーを redirect_uri へ返すのは、登録済みのクライアントのリクエストだけである。文書で登録するクライアントのリクエストが利用者の操作の前に失敗すると、画面を返す。"
         },
         {
           "kind": "requirement",
@@ -12746,12 +13041,14 @@
         {
           "kind": "requirement",
           "id": "oidc-core/request-object/request-not-supported",
-          "treatment": "asRequired"
+          "treatment": "partial",
+          "reason": "利用者が操作する前の失敗でエラーを redirect_uri へ返すのは、登録済みのクライアントのリクエストだけである。文書で登録するクライアントのリクエストが利用者の操作の前に失敗すると、画面を返す。"
         },
         {
           "kind": "requirement",
           "id": "oidc-core/request-object/request-uri-not-supported",
-          "treatment": "asRequired"
+          "treatment": "partial",
+          "reason": "利用者が操作する前の失敗でエラーを redirect_uri へ返すのは、登録済みのクライアントのリクエストだけである。文書で登録するクライアントのリクエストが利用者の操作の前に失敗すると、画面を返す。"
         }
       ]
     },
@@ -12912,12 +13209,16 @@
         {
           "kind": "decision",
           "id": "saniwa/client-document/screens"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/client-document/untrusted-destination"
         }
       ]
     },
     {
       "id": "session/http/redirect-error",
-      "title": "宛先を検証した後の失敗は、エラーをリダイレクトで返す",
+      "title": "リダイレクトで返すと決めた失敗は、エラーを redirect_uri へ返す",
       "kind": "branch",
       "host": "関数 failureResponse",
       "applied": true,
@@ -13434,6 +13735,20 @@
       ]
     },
     {
+      "id": "session/model/address-host-table",
+      "title": "IP アドレスのホストの判定を、ホストの代表値の対応表に置き換える",
+      "kind": "fnAbstraction",
+      "host": "関数の抽象 isAddressHost",
+      "applied": false,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/model/uri-parts-representatives"
+        }
+      ]
+    },
+    {
       "id": "session/model/authorization-code-representatives",
       "title": "認可コードを代表値で検査する",
       "kind": "typeAbstraction",
@@ -13747,7 +14062,7 @@
     },
     {
       "id": "session/model/redirect-uri-representatives",
-      "title": "redirect_uri を11個の代表値で検査する",
+      "title": "redirect_uri を12個の代表値で検査する",
       "kind": "typeAbstraction",
       "host": "型の抽象 RedirectUri",
       "applied": false,
@@ -13757,7 +14072,7 @@
           "kind": "requirement",
           "id": "rfc9700/redirect-uri/exact-match",
           "treatment": "partial",
-          "reason": "完全一致と、ポート番号だけを無視する照合の判定を、11個の代表値の同一性と相違で確認する。"
+          "reason": "完全一致と、ポート番号だけを無視する照合の判定を、12個の代表値の同一性と相違で確認する。"
         }
       ]
     },
@@ -14209,7 +14524,8 @@
         {
           "kind": "requirement",
           "id": "oidc-core/request-object/request-not-supported",
-          "treatment": "asRequired"
+          "treatment": "partial",
+          "reason": "利用者が操作する前の失敗でエラーを redirect_uri へ返すのは、登録済みのクライアントのリクエストだけである。文書で登録するクライアントのリクエストが利用者の操作の前に失敗すると、画面を返す。"
         }
       ]
     },
@@ -14224,7 +14540,8 @@
         {
           "kind": "requirement",
           "id": "oidc-core/request-object/request-uri-not-supported",
-          "treatment": "asRequired"
+          "treatment": "partial",
+          "reason": "利用者が操作する前の失敗でエラーを redirect_uri へ返すのは、登録済みのクライアントのリクエストだけである。文書で登録するクライアントのリクエストが利用者の操作の前に失敗すると、画面を返す。"
         }
       ]
     },
@@ -14240,7 +14557,7 @@
           "kind": "requirement",
           "id": "rfc6749/response-type/missing-or-unknown",
           "treatment": "partial",
-          "reason": "response_type を理解できない場合だけを扱う。"
+          "reason": "response_type を理解できない場合だけを扱う。利用者が操作する前の失敗でエラーを redirect_uri へ返すのは、登録済みのクライアントのリクエストだけである。文書で登録するクライアントのリクエストが利用者の操作の前に失敗すると、画面を返す。"
         },
         {
           "kind": "requirement",
@@ -14261,7 +14578,7 @@
           "kind": "requirement",
           "id": "rfc6749/response-type/missing-or-unknown",
           "treatment": "partial",
-          "reason": "response_type が無い場合だけを扱う。"
+          "reason": "response_type が無い場合だけを扱う。利用者が操作する前の失敗でエラーを redirect_uri へ返すのは、登録済みのクライアントのリクエストだけである。文書で登録するクライアントのリクエストが利用者の操作の前に失敗すると、画面を返す。"
         },
         {
           "kind": "requirement",
@@ -14331,7 +14648,8 @@
         {
           "kind": "requirement",
           "id": "rfc7636/code-challenge-method/unsupported-error",
-          "treatment": "asRequired"
+          "treatment": "partial",
+          "reason": "利用者が操作する前の失敗でエラーを redirect_uri へ返すのは、登録済みのクライアントのリクエストだけである。文書で登録するクライアントのリクエストが利用者の操作の前に失敗すると、画面を返す。"
         },
         {
           "kind": "requirement",
@@ -14437,7 +14755,8 @@
         {
           "kind": "requirement",
           "id": "oidc-core/authenticate/prompt-none-error",
-          "treatment": "asRequired"
+          "treatment": "partial",
+          "reason": "利用者が操作する前の失敗でエラーを redirect_uri へ返すのは、登録済みのクライアントのリクエストだけである。文書で登録するクライアントのリクエストが利用者の操作の前に失敗すると、画面を返す。"
         },
         {
           "kind": "requirement",
@@ -14448,7 +14767,7 @@
           "kind": "requirement",
           "id": "oidc-core/prompt-none/error-sentence",
           "treatment": "partial",
-          "reason": "利用者が未認証の場合と、同意が無い場合にエラーを返す。クライアントに事前設定された同意が無い場合と、その他の処理の条件は扱わない。"
+          "reason": "利用者が未認証の場合と、同意が無い場合にエラーを返す。クライアントに事前設定された同意が無い場合と、その他の処理の条件は扱わない。利用者が操作する前の失敗でエラーを redirect_uri へ返すのは、登録済みのクライアントのリクエストだけである。文書で登録するクライアントのリクエストが利用者の操作の前に失敗すると、画面を返す。"
         }
       ]
     },
@@ -14538,7 +14857,7 @@
           "kind": "requirement",
           "id": "oidc-core/auth-request/error-response",
           "treatment": "partial",
-          "reason": "検証で見つけるエラーのうち、prompt の値の併用だけを扱う。"
+          "reason": "検証で見つけるエラーのうち、prompt の値の併用だけを扱う。利用者が操作する前の失敗でエラーを redirect_uri へ返すのは、登録済みのクライアントのリクエストだけである。文書で登録するクライアントのリクエストが利用者の操作の前に失敗すると、画面を返す。"
         }
       ]
     },
@@ -14553,13 +14872,14 @@
         {
           "kind": "requirement",
           "id": "oidc-core/prompt-none/combination-error",
-          "treatment": "asRequired"
+          "treatment": "partial",
+          "reason": "利用者が操作する前の失敗でエラーを redirect_uri へ返すのは、登録済みのクライアントのリクエストだけである。文書で登録するクライアントのリクエストが利用者の操作の前に失敗すると、画面を返す。"
         },
         {
           "kind": "requirement",
           "id": "oidc-core/auth-request/error-response",
           "treatment": "partial",
-          "reason": "検証で見つけるエラーのうち、prompt の値の併用だけを扱う。"
+          "reason": "検証で見つけるエラーのうち、prompt の値の併用だけを扱う。利用者が操作する前の失敗でエラーを redirect_uri へ返すのは、登録済みのクライアントのリクエストだけである。文書で登録するクライアントのリクエストが利用者の操作の前に失敗すると、画面を返す。"
         }
       ]
     },
@@ -14675,6 +14995,34 @@
           "id": "rfc6749/redirect-endpoint/absolute-uri",
           "treatment": "partial",
           "reason": "スキームを持つ URI の構文だけを扱う。フラグメントを含まない点は、登録時の規則が扱う。"
+        }
+      ]
+    },
+    {
+      "id": "session/redirect-uri/address-host",
+      "title": "ホストがコロンを含むか、最後の要素が数字を含み xn-- を含まなければ、IP アドレスとみなす",
+      "kind": "condition",
+      "host": "関数 isAddressHost",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/client-document/redirect-address-notation"
+        }
+      ]
+    },
+    {
+      "id": "session/redirect-uri/digit-in-label",
+      "title": "要素を 0 から 9 のどれかで区切ると、2つ以上に分かれる",
+      "kind": "condition",
+      "host": "関数 hasDigit",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/client-document/redirect-address-notation"
         }
       ]
     },
@@ -16148,8 +16496,22 @@
       ]
     },
     {
+      "id": "session/start/failure-kept",
+      "title": "リダイレクトを伴わない失敗は、理由を変えない",
+      "kind": "match",
+      "host": "関数 startFailureOf",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/client-document/untrusted-destination"
+        }
+      ]
+    },
+    {
       "id": "session/start/parameter-rejected",
-      "title": "宛先が正しく、ほかのパラメーターを受け付けられなければ、そのエラーをリダイレクトで返す失敗にする",
+      "title": "宛先が正しく、ほかのパラメーターを受け付けられなければ、そのエラーの失敗にする",
       "kind": "branch",
       "host": "関数 startRequest",
       "applied": true,
@@ -16159,7 +16521,7 @@
           "kind": "requirement",
           "id": "oidc-core/auth-request/error-response",
           "treatment": "partial",
-          "reason": "検証で見つけるエラーのうち、形式、response_type、scope、request、request_uri、code_challenge_method の誤りだけを扱う。"
+          "reason": "検証で見つけるエラーのうち、形式、response_type、scope、request、request_uri、code_challenge_method の誤りだけを扱う。利用者が操作する前の失敗でエラーを redirect_uri へ返すのは、登録済みのクライアントのリクエストだけである。文書で登録するクライアントのリクエストが利用者の操作の前に失敗すると、画面を返す。"
         },
         {
           "kind": "decision",
@@ -16178,7 +16540,8 @@
         {
           "kind": "requirement",
           "id": "rfc7636/code-challenge/missing-error",
-          "treatment": "asRequired"
+          "treatment": "partial",
+          "reason": "利用者が操作する前の失敗でエラーを redirect_uri へ返すのは、登録済みのクライアントのリクエストだけである。文書で登録するクライアントのリクエストが利用者の操作の前に失敗すると、画面を返す。"
         },
         {
           "kind": "requirement",
@@ -16215,11 +16578,53 @@
           "kind": "requirement",
           "id": "oidc-core/auth-request/error-response",
           "treatment": "partial",
-          "reason": "検証で見つけるエラーのうち、理解できない prompt の値だけを扱う。"
+          "reason": "検証で見つけるエラーのうち、理解できない prompt の値だけを扱う。利用者が操作する前の失敗でエラーを redirect_uri へ返すのは、登録済みのクライアントのリクエストだけである。文書で登録するクライアントのリクエストが利用者の操作の前に失敗すると、画面を返す。"
         },
         {
           "kind": "decision",
           "id": "saniwa/prompt/reject-unknown-value"
+        }
+      ]
+    },
+    {
+      "id": "session/start/trusted-destination",
+      "title": "開始の失敗をリダイレクトで返すのは、宛先が登録済みのクライアントの redirect_uri のときだけである",
+      "kind": "condition",
+      "host": "関数 startFailureOf",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "rfc9700/open-redirector/trusted-only",
+          "treatment": "partial",
+          "reason": "利用者が操作する前の失敗にだけ適用する。ログイン済みで同意済みの利用者には、信頼しない宛先にも、操作なしで認可コードをリダイレクトで返す。"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc9700/open-redirector/precautions",
+          "treatment": "partial",
+          "reason": "文書で登録するクライアントの開始の失敗だけを扱う。"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc9700/open-redirector/authenticate-first",
+          "treatment": "partial",
+          "reason": "文書で登録するクライアントの開始の失敗だけを扱う。登録済みのクライアントでは、prompt=none の失敗を含む開始の失敗を、利用者の認証の前にリダイレクトする。ログインの前の取り消しでは、登録済みのクライアントと文書で登録するクライアントのどちらでも、認証の前にリダイレクトする。"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc9700/open-redirector/inform-user",
+          "treatment": "partial",
+          "reason": "失敗したことを画面で知らせることだけを扱う。画面から redirect_uri へ進む選択は設けない。"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/client-document/untrusted-destination"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/response/trusted-registered-destination"
         }
       ]
     },
@@ -16674,7 +17079,7 @@
     },
     {
       "id": "session/token-request/presented-basic",
-      "title": "Basic の client_id と client_secret は、本文に client_secret が無い場合だけ認証に使う",
+      "title": "Basic の client_id と client_secret は、本文に認証情報が無い場合だけ認証に使う",
       "kind": "match",
       "host": "関数 presentedClientOf",
       "applied": true,
@@ -16690,7 +17095,7 @@
     },
     {
       "id": "session/token-request/presented-body",
-      "title": "Authorization ヘッダーが無ければ、本文の client_secret を認証情報にする。client_secret を読み取れなければ、認証するクライアントを取り出さない",
+      "title": "Authorization ヘッダーが無ければ、本文の client_secret を認証情報にする。client_secret を読み取れないか、対応しない方法の認証情報があれば、認証するクライアントを取り出さない",
       "kind": "match",
       "host": "関数 presentedClientOf",
       "applied": true,
@@ -16702,8 +17107,17 @@
           "treatment": "asRequired"
         },
         {
+          "kind": "requirement",
+          "id": "rfc6749/token-error/invalid-client",
+          "treatment": "asRequired"
+        },
+        {
           "kind": "decision",
           "id": "saniwa/client-auth/unreadable-credentials"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/client-auth/unsupported-credentials"
         }
       ]
     },
@@ -16753,7 +17167,7 @@
     },
     {
       "id": "session/token-request/two-methods",
-      "title": "Authorization ヘッダーでの認証の試みと、本文の client_secret での認証の試みの両方があれば、2つの認証の方法の併用とする",
+      "title": "Authorization ヘッダーでの認証の試みと本文での認証の試みの両方があるか、本文に client_secret と対応しない方法の認証情報の両方があれば、2つの認証の方法の併用とする",
       "kind": "condition",
       "host": "関数 usesTwoMethods",
       "applied": true,
@@ -16773,6 +17187,10 @@
         {
           "kind": "decision",
           "id": "saniwa/client-auth/unreadable-credentials"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/client-auth/unsupported-credentials"
         }
       ]
     },
@@ -17407,13 +17825,14 @@
         {
           "kind": "requirement",
           "id": "oidc-core/prompt-none/combination-error",
-          "treatment": "asRequired"
+          "treatment": "partial",
+          "reason": "利用者が操作する前の失敗でエラーを redirect_uri へ返すのは、登録済みのクライアントのリクエストだけである。文書で登録するクライアントのリクエストが利用者の操作の前に失敗すると、画面を返す。"
         },
         {
           "kind": "requirement",
           "id": "oidc-core/auth-request/error-response",
           "treatment": "partial",
-          "reason": "検証で見つけるエラーのうち、prompt の値の併用だけを扱う。"
+          "reason": "検証で見つけるエラーのうち、prompt の値の併用だけを扱う。利用者が操作する前の失敗でエラーを redirect_uri へ返すのは、登録済みのクライアントのリクエストだけである。文書で登録するクライアントのリクエストが利用者の操作の前に失敗すると、画面を返す。"
         },
         {
           "kind": "requirement",
@@ -17600,7 +18019,7 @@
     {
       "id": "session/invariant/discovered-client-presented",
       "name": "discoveredClientPresented",
-      "title": "文書で登録するクライアントのリクエストのすべての操作の画面は、client_id のホスト名、redirect_uri のホスト名とスキーム、ループバックかどうかを含む。登録済みのクライアントの画面は、これらを含まない",
+      "title": "文書で登録するクライアントのリクエストのすべての操作の画面は、client_id のホスト名、redirect_uri のホスト名とスキーム、利用者の端末のアプリに届く可能性を含む。登録済みのクライアントの画面は、これらを含まない",
       "basis": [
         {
           "kind": "requirement",
@@ -17615,13 +18034,14 @@
       ],
       "mutants": [
         "hideClientHost",
+        "hideCustomSchemeDestination",
         "hideLoopbackDestination"
       ]
     },
     {
       "id": "session/invariant/document-client-admitted",
       "name": "documentClientAdmitted",
-      "title": "文書で登録するクライアントのリクエストは、文書の条件をすべて満たし、redirect_uri が文書にあるときだけ、操作を求めるか、コードを発行するか、エラーをリダイレクトで返す。ほかの場合は、リダイレクトを伴わない失敗になる",
+      "title": "文書で登録するクライアントのリクエストは、文書の条件をすべて満たし、redirect_uri が文書にあるときだけ、操作を求めるか、コードを発行する。この条件を満たし、ほかのパラメーターも正しく、prompt=none なら利用者がログイン済みで同意済みのリクエストは、失敗にならない",
       "basis": [
         {
           "kind": "requirement",
@@ -17738,9 +18158,14 @@
         {
           "kind": "decision",
           "id": "saniwa/model/document-publishers"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/client-document/redirect-address-notation"
         }
       ],
       "mutants": [
+        "acceptAddressRedirectUri",
         "acceptErrorDocument",
         "acceptOtherClientDocument",
         "acceptSecretInDocument",
@@ -17768,7 +18193,7 @@
     {
       "id": "session/invariant/document-failure-screen",
       "name": "documentFailureScreen",
-      "title": "リダイレクトを伴わない失敗には、HTTP 400 の画面を返す。画面の理由は、文書で登録するクライアントの文書が無い場合、文書の条件を満たさない場合、redirect_uri が一致しない場合、どちらの方法でも登録できない client_id の場合で異なる",
+      "title": "リダイレクトを伴わない失敗には、HTTP 400 の画面を返す。画面の理由は、文書で登録するクライアントの文書が無い場合、文書の条件を満たさない場合、redirect_uri が一致しない場合、信頼しない宛先への失敗をリダイレクトで返さない場合、どちらの方法でも登録できない client_id の場合で異なる",
       "basis": [
         {
           "kind": "requirement",
@@ -17776,8 +18201,18 @@
           "treatment": "asRequired"
         },
         {
+          "kind": "requirement",
+          "id": "rfc9700/open-redirector/inform-user",
+          "treatment": "partial",
+          "reason": "失敗したことを画面で知らせることだけを扱う。"
+        },
+        {
           "kind": "decision",
           "id": "saniwa/client-document/screens"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/client-document/untrusted-destination"
         },
         {
           "kind": "decision",
@@ -17791,7 +18226,7 @@
     {
       "id": "session/invariant/document-support-announced",
       "name": "documentSupportAnnounced",
-      "title": "登録済みでないクライアントに、操作を求めるか、コードを発行するか、エラーをリダイレクトで返すなら、メタデータは文書による登録への対応を示す",
+      "title": "登録済みでないクライアントに、操作を求めるか、コードを発行するなら、メタデータは文書による登録への対応を示す",
       "basis": [
         {
           "kind": "requirement",
@@ -18025,7 +18460,8 @@
         {
           "kind": "requirement",
           "id": "oidc-core/id-token-hint/error-if-other-user",
-          "treatment": "asRequired"
+          "treatment": "partial",
+          "reason": "利用者が操作する前の失敗でエラーを redirect_uri へ返すのは、登録済みのクライアントのリクエストだけである。文書で登録するクライアントのリクエストが利用者の操作の前に失敗すると、画面を返す。"
         },
         {
           "kind": "requirement",
@@ -18351,7 +18787,7 @@
           "kind": "requirement",
           "id": "oidc-core/authenticate/prompt-none-error",
           "treatment": "partial",
-          "reason": "失敗するときに、利用者の取り消しの access_denied ではなくエラーコードを返すことまでを確認する。操作が必要だったリクエストが失敗になることは、確認しない。"
+          "reason": "失敗するときに、利用者の取り消しの access_denied ではなくエラーコードを返すことまでを確認する。操作が必要だったリクエストが失敗になることは、確認しない。エラーコードを返すのは、登録済みのクライアントだけである。"
         },
         {
           "kind": "requirement",
@@ -18404,7 +18840,8 @@
         {
           "kind": "requirement",
           "id": "rfc7636/code-challenge/missing-error",
-          "treatment": "asRequired"
+          "treatment": "partial",
+          "reason": "利用者が操作する前の失敗でエラーを redirect_uri へ返すのは、登録済みのクライアントのリクエストだけである。文書で登録するクライアントのリクエストが利用者の操作の前に失敗すると、画面を返す。"
         },
         {
           "kind": "requirement",
@@ -18839,7 +19276,7 @@
     {
       "id": "session/invariant/token-client-read",
       "name": "tokenClientRead",
-      "title": "Authorization ヘッダーと本文の client_secret の併用と、ヘッダーと本文の client_id の食い違いは、invalid_request になる。ほかのトークンリクエストは、1つの方法で読み取れた認証情報が登録内容に一致する場合だけ受け付け、それ以外は invalid_client になる",
+      "title": "Authorization ヘッダーと本文の認証情報の併用、本文の client_secret と対応しない方法の認証情報の併用、ヘッダーと本文の client_id の食い違いは、invalid_request になる。ほかのトークンリクエストは、1つの方法で読み取れた認証情報が登録内容に一致する場合だけ受け付け、それ以外は invalid_client になる",
       "basis": [
         {
           "kind": "requirement",
@@ -18867,6 +19304,10 @@
         },
         {
           "kind": "decision",
+          "id": "saniwa/client-auth/unsupported-credentials"
+        },
+        {
+          "kind": "decision",
           "id": "saniwa/client-auth/public-without-credentials"
         },
         {
@@ -18876,7 +19317,9 @@
       ],
       "mutants": [
         "acceptClientIdMismatch",
+        "acceptCombinedCredentials",
         "acceptTwoAuthMethods",
+        "ignoreUnsupportedCredentials",
         "ignoreUnusableHeader"
       ]
     },
@@ -19001,17 +19444,20 @@
         {
           "kind": "requirement",
           "id": "oidc-core/request-object/request-not-supported",
-          "treatment": "asRequired"
+          "treatment": "partial",
+          "reason": "利用者が操作する前の失敗でエラーを redirect_uri へ返すのは、登録済みのクライアントのリクエストだけである。文書で登録するクライアントのリクエストが利用者の操作の前に失敗すると、画面を返す。"
         },
         {
           "kind": "requirement",
           "id": "oidc-core/request-object/request-uri-not-supported",
-          "treatment": "asRequired"
+          "treatment": "partial",
+          "reason": "利用者が操作する前の失敗でエラーを redirect_uri へ返すのは、登録済みのクライアントのリクエストだけである。文書で登録するクライアントのリクエストが利用者の操作の前に失敗すると、画面を返す。"
         },
         {
           "kind": "requirement",
           "id": "rfc6749/response-type/missing-or-unknown",
-          "treatment": "asRequired"
+          "treatment": "partial",
+          "reason": "利用者が操作する前の失敗でエラーを redirect_uri へ返すのは、登録済みのクライアントのリクエストだけである。文書で登録するクライアントのリクエストが利用者の操作の前に失敗すると、画面を返す。"
         },
         {
           "kind": "requirement",
@@ -19031,7 +19477,8 @@
         {
           "kind": "requirement",
           "id": "rfc7636/code-challenge-method/unsupported-error",
-          "treatment": "asRequired"
+          "treatment": "partial",
+          "reason": "利用者が操作する前の失敗でエラーを redirect_uri へ返すのは、登録済みのクライアントのリクエストだけである。文書で登録するクライアントのリクエストが利用者の操作の前に失敗すると、画面を返す。"
         },
         {
           "kind": "decision",
@@ -19056,6 +19503,38 @@
         "acceptPlain",
         "acceptUnknownResponseType",
         "ignoreRequestObject"
+      ]
+    },
+    {
+      "id": "session/invariant/untrusted-failure-not-redirected",
+      "name": "untrustedFailureNotRedirected",
+      "title": "文書で登録するクライアントのリクエストが、利用者の操作なしに失敗したとき、応答はリダイレクトしない",
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "rfc9700/open-redirector/precautions",
+          "treatment": "partial",
+          "reason": "文書で登録するクライアントの開始の失敗だけを扱う。"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc9700/open-redirector/authenticate-first",
+          "treatment": "partial",
+          "reason": "文書で登録するクライアントの開始の失敗だけを扱う。登録済みのクライアントでは、prompt=none の失敗を含む開始の失敗を、利用者の認証の前にリダイレクトする。ログインの前の取り消しでは、登録済みのクライアントと文書で登録するクライアントのどちらでも、認証の前にリダイレクトする。"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc9700/open-redirector/trusted-only",
+          "treatment": "partial",
+          "reason": "利用者が操作する前の失敗にだけ適用する。ログイン済みで同意済みの利用者には、信頼しない宛先にも、操作なしで認可コードをリダイレクトで返す。"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/client-document/untrusted-destination"
+        }
+      ],
+      "mutants": [
+        "redirectFailureToUntrusted"
       ]
     },
     {
@@ -19115,6 +19594,12 @@
   ],
   "mutants": [
     {
+      "name": "acceptAddressRedirectUri",
+      "invariant": "documentClientAdmitted",
+      "invariantId": "session/invariant/document-client-admitted",
+      "summary": "127.0.0.1 と [::1] 以外の IP アドレスの redirect_uri を持つ文書を受け入れる"
+    },
+    {
       "name": "acceptAnyGrantType",
       "invariant": "tokenRequestChecked",
       "invariantId": "session/invariant/token-request-checked",
@@ -19131,6 +19616,12 @@
       "invariant": "tokenClientRead",
       "invariantId": "session/invariant/token-client-read",
       "summary": "ヘッダーと本文の client_id の食い違いを、invalid_request で拒否しない"
+    },
+    {
+      "name": "acceptCombinedCredentials",
+      "invariant": "tokenClientRead",
+      "invariantId": "session/invariant/token-client-read",
+      "summary": "client_secret と対応しない方法の認証情報の併用を、invalid_request で拒否しない"
     },
     {
       "name": "acceptConflict",
@@ -19421,6 +19912,12 @@
       "summary": "文書で登録するクライアントの画面に、ホスト名を渡さない"
     },
     {
+      "name": "hideCustomSchemeDestination",
+      "invariant": "discoveredClientPresented",
+      "invariantId": "session/invariant/discovered-client-presented",
+      "summary": "独自スキームの redirect_uri を、端末のアプリに届かない宛先と示す"
+    },
+    {
       "name": "hideDocumentFailure",
       "invariant": "documentFailureScreen",
       "invariantId": "session/invariant/document-failure-screen",
@@ -19448,7 +19945,7 @@
       "name": "hideLoopbackDestination",
       "invariant": "discoveredClientPresented",
       "invariantId": "session/invariant/discovered-client-presented",
-      "summary": "redirect_uri がループバックでも、ループバックでないと示す"
+      "summary": "https のループバックの redirect_uri を、端末のアプリに届かない宛先と示す"
     },
     {
       "name": "hideRequestCookie",
@@ -19545,6 +20042,12 @@
       "invariant": "disclosureLimited",
       "invariantId": "session/invariant/disclosure-limited",
       "summary": "失効したアクセストークンでも、UserInfo を返す"
+    },
+    {
+      "name": "ignoreUnsupportedCredentials",
+      "invariant": "tokenClientRead",
+      "invariantId": "session/invariant/token-client-read",
+      "summary": "対応しない方法の認証情報を、認証情報が無いものとして扱う"
     },
     {
       "name": "ignoreUnusableHeader",
@@ -19659,6 +20162,12 @@
       "invariant": "pkceEnforced",
       "invariantId": "session/invariant/pkce-enforced",
       "summary": "公開クライアントの PKCE も、設定によって省略できる"
+    },
+    {
+      "name": "redirectFailureToUntrusted",
+      "invariant": "untrustedFailureNotRedirected",
+      "invariantId": "session/invariant/untrusted-failure-not-redirected",
+      "summary": "文書で登録するクライアントの開始の失敗を、redirect_uri へのリダイレクトで返す"
     },
     {
       "name": "redirectUntrusted",

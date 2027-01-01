@@ -25,6 +25,7 @@ import {
 } from "../../src/dsl/core.ts";
 import type { ConstraintSpec } from "../../src/dsl/core.ts";
 import * as dc from "./decisions.ts";
+import { errorToRegisteredClient } from "./parameters.ts";
 import * as rq from "./requirements.ts";
 import { effectiveApplicationType, loopbackHosts, parseRedirectUri, registeredClients } from "./redirect-uri.ts";
 import { checkTokenRequest, providerMetadata, tokenErrorOf, tokenErrorResponse, tokenResponse } from "./http.ts";
@@ -149,7 +150,7 @@ export const nonePendingNever = invariant(
       applies(rq.corePromptNone),
       partial(
         rq.corePromptNoneError,
-        "失敗するときに、利用者の取り消しの access_denied ではなくエラーコードを返すことまでを確認する。操作が必要だったリクエストが失敗になることは、確認しない。",
+        "失敗するときに、利用者の取り消しの access_denied ではなくエラーコードを返すことまでを確認する。操作が必要だったリクエストが失敗になることは、確認しない。エラーコードを返すのは、登録済みのクライアントだけである。",
       ),
       applies(rq.corePromptNoneNoInteraction),
     ],
@@ -194,7 +195,7 @@ export const hintHonored = invariant(
     id: "session/invariant/hint-honored",
     title: "id_token_hint と異なるアカウントにコードを発行しない",
     basis: [
-      applies(rq.coreHint),
+      partial(rq.coreHint, errorToRegisteredClient),
       partial(rq.coreSubOtherUser, "sub の指定は無く、id_token_hint の利用者を sub が指す利用者として扱う。"),
       partial(rq.coreSubPositiveOnly, "sub の指定は無く、id_token_hint の利用者を sub が指す利用者として扱う。"),
     ],
@@ -368,13 +369,13 @@ export const unsupportedParametersRejected = invariant(
       "形式に合わないか重複したパラメーター、request、request_uri、code 以外の response_type、openid の無い scope、S256 以外の code_challenge_method を含むリクエストは、操作待ちにもコード発行済みにもならず、対応するエラーで失敗する",
     basis: [
       applies(rq.rfcParameterOnce),
-      applies(rq.coreRequestNotSupported),
-      applies(rq.coreRequestUriNotSupported),
-      applies(rq.rfcResponseTypeError),
+      partial(rq.coreRequestNotSupported, errorToRegisteredClient),
+      partial(rq.coreRequestUriNotSupported, errorToRegisteredClient),
+      partial(rq.rfcResponseTypeError, errorToRegisteredClient),
       applies(rq.rfcUnsupportedResponseType),
       applies(rq.rfcInvalidScope),
       applies(rq.coreTokenValidationOidcRequest),
-      applies(rq.pkceUnsupportedTransform),
+      partial(rq.pkceUnsupportedTransform, errorToRegisteredClient),
       byDecision(dc.openidOnly),
       byDecision(dc.s256Only),
       byDecision(dc.malformedParameters),
@@ -1179,13 +1180,14 @@ export const tokenClientRead = invariant(
   {
     id: "session/invariant/token-client-read",
     title:
-      "Authorization ヘッダーと本文の client_secret の併用と、ヘッダーと本文の client_id の食い違いは、invalid_request になる。ほかのトークンリクエストは、1つの方法で読み取れた認証情報が登録内容に一致する場合だけ受け付け、それ以外は invalid_client になる",
+      "Authorization ヘッダーと本文の認証情報の併用、本文の client_secret と対応しない方法の認証情報の併用、ヘッダーと本文の client_id の食い違いは、invalid_request になる。ほかのトークンリクエストは、1つの方法で読み取れた認証情報が登録内容に一致する場合だけ受け付け、それ以外は invalid_client になる",
     basis: [
       applies(rq.rfcTokenInvalidRequest),
       applies(rq.rfcInvalidClient),
       stricter(rq.rfcSingleAuthMethod, "クライアントの義務を、OP が2つの方法を使うリクエストを拒否することで強制する。"),
       byDecision(dc.clientIdMismatch),
       byDecision(dc.unreadableClientCredentials),
+      byDecision(dc.unsupportedCredentials),
       byDecision(dc.publicWithoutCredentials),
       byDecision(dc.tokenRequestOrder),
     ],
@@ -1204,10 +1206,13 @@ export const tokenClientRead = invariant(
           BodySecret.of("NoSecret"),
           BodySecret.of("UnreadableSecret"),
           BodySecret.of("ReadableSecret", ClientSecret.lit(secretRepresentatives[0][1])),
+          BodySecret.of("UnsupportedCredentials"),
+          BodySecret.of("CombinedCredentials"),
         ).forall("bodySecret", (bodySecret) =>
           setLit(optionOf(ClientId), none(ClientId), some(client), some(otherClientThan(client))).forall("bodyClient", (bodyClient) => {
             const basicHeader = header.neq(HeaderCredentials.of("NoHeader")).and(header.neq(HeaderCredentials.of("UnusableHeader")));
             const rejectedAsRequest = header.neq(HeaderCredentials.of("NoHeader")).and(bodySecret.neq(BodySecret.of("NoSecret")))
+              .or(bodySecret.eq(BodySecret.of("CombinedCredentials")))
               .or(basicHeader.and(bodyClient.eq(some(otherClientThan(client)))));
             const authenticated: ReturnType<typeof bool> = matchSum(header, {
               NoHeader: () =>
@@ -1217,6 +1222,8 @@ export const tokenClientRead = invariant(
                       NoSecret: () => acceptedByRegistration(named, ClientCredentials.of("NoCredentials")),
                       UnreadableSecret: () => bool(false),
                       ReadableSecret: arm("sent", (sent) => acceptedByRegistration(named, ClientCredentials.of("PostCredentials", sent))),
+                      UnsupportedCredentials: () => bool(false),
+                      CombinedCredentials: () => bool(false),
                     })),
                   None: () => bool(false),
                 }),
@@ -1341,7 +1348,7 @@ export const pkceEnforced = invariant(
     id: "session/invariant/pkce-enforced",
     title: "PKCE が必須のクライアントに、code_challenge なしで操作を求めず、コードも発行しない",
     basis: [
-      applies(rq.pkceMissingChallenge),
+      partial(rq.pkceMissingChallenge, errorToRegisteredClient),
       partial(rq.rfc9700PublicPkce, "クライアントの義務を、OP が拒否することで強制する。"),
       byDecision(dc.pkceSetting),
     ],
@@ -1412,8 +1419,8 @@ export const conflictRejected = invariant(
     id: "session/invariant/conflict-rejected",
     title: "none または create を他の値と併用したリクエストは、操作待ちにもコード発行済みにもならない",
     basis: [
-      applies(rq.coreNoneCombination),
-      partial(rq.coreRequestValidationError, "検証で見つけるエラーのうち、prompt の値の併用だけを扱う。"),
+      partial(rq.coreNoneCombination, errorToRegisteredClient),
+      partial(rq.coreRequestValidationError, `検証で見つけるエラーのうち、prompt の値の併用だけを扱う。${errorToRegisteredClient}`),
       stricter(rq.registrationCreateCombination, "併用しないことが推奨されるにとどまる要求を必須として扱い、併用を拒否する。"),
     ],
   },

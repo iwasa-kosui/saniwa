@@ -16,7 +16,7 @@ module session {
   type Prompt = | Prompt_None | Prompt_Login | Prompt_Consent | Prompt_SelectAccount | Prompt_Create
   type Operation = | Operation_Create | Operation_SelectAccount | Operation_Login | Operation_Consent
   type RedirectError = | RedirectError_InvalidRequest | RedirectError_LoginRequired | RedirectError_AccountSelectionRequired | RedirectError_ConsentRequired | RedirectError_AccessDenied | RedirectError_UnsupportedResponseType | RedirectError_InvalidScope | RedirectError_RequestNotSupported | RedirectError_RequestUriNotSupported
-  type NoRedirectReason = | NoRedirectReason_UnknownClient | NoRedirectReason_MismatchedRedirectUri | NoRedirectReason_ClientDocumentUnavailable | NoRedirectReason_ClientDocumentRejected
+  type NoRedirectReason = | NoRedirectReason_UnknownClient | NoRedirectReason_MismatchedRedirectUri | NoRedirectReason_ClientDocumentUnavailable | NoRedirectReason_ClientDocumentRejected | NoRedirectReason_UntrustedDestination
   type PromptError = | PromptError_UnknownValue
   type Refusal = | Refusal_WrongBrowser | Refusal_NotPending | Refusal_NotNextOperation | Refusal_NotLoggedIn | Refusal_UnknownAccount | Refusal_AlreadyRegistered | Refusal_AccountMismatch
   type Failure = | Failure_Redirected(RedirectError) | Failure_NotRedirected(NoRedirectReason)
@@ -62,7 +62,7 @@ module session {
   type BrowserSecret = str
   type RequestSecret = str
   type SecretDigest = str
-  type PageReason = | PageReason_UnknownClient | PageReason_MismatchedRedirectUri | PageReason_ClientDocumentUnavailable | PageReason_ClientDocumentRejected | PageReason_AlreadyCompleted | PageReason_UnknownRequest
+  type PageReason = | PageReason_UnknownClient | PageReason_MismatchedRedirectUri | PageReason_ClientDocumentUnavailable | PageReason_ClientDocumentRejected | PageReason_UntrustedDestination | PageReason_AlreadyCompleted | PageReason_UnknownRequest
   type ConsentScreen = { account: Option_AccountId, scopes: Set[ScopeToken] }
   type LoginTarget = | LoginTarget_AnyAccount | LoginTarget_Suggested(AccountId) | LoginTarget_Required(AccountId)
   type Screen = | Screen_Create | Screen_SelectAccount(Set[AccountId]) | Screen_Login(LoginTarget) | Screen_Consent(ConsentScreen)
@@ -77,9 +77,9 @@ module session {
   type DocumentResponseType = str
   type ClientDocument = { clientId: Option_ClientId, redirectUris: Set[RedirectUri], applicationType: Option_ApplicationType, authMethods: Option_Set_DocumentAuthMethod, authMethod: Option_DocumentAuthMethod, grantTypes: Option_Set_DocumentGrantType, responseTypes: Option_Set_DocumentResponseType, credentials: Set[DocumentCredential] }
   type DocumentResponse = { status: int, document: Option_ClientDocument }
-  type DocumentFailure = | DocumentFailure_InvalidClientIdentifier | DocumentFailure_UnexpectedStatus | DocumentFailure_UnreadableDocument | DocumentFailure_ClientIdMismatch | DocumentFailure_SharedSecretIncluded | DocumentFailure_PrivateKeyIncluded | DocumentFailure_BothKeySourcesIncluded | DocumentFailure_SharedSecretMethod | DocumentFailure_MethodNotListed | DocumentFailure_NoSupportedMethod | DocumentFailure_NoSupportedGrantType | DocumentFailure_NoSupportedResponseType | DocumentFailure_RegistrationRejected(Set[RegistrationRule])
+  type DocumentFailure = | DocumentFailure_InvalidClientIdentifier | DocumentFailure_UnexpectedStatus | DocumentFailure_UnreadableDocument | DocumentFailure_ClientIdMismatch | DocumentFailure_SharedSecretIncluded | DocumentFailure_PrivateKeyIncluded | DocumentFailure_BothKeySourcesIncluded | DocumentFailure_SharedSecretMethod | DocumentFailure_MethodNotListed | DocumentFailure_NoSupportedMethod | DocumentFailure_NoSupportedGrantType | DocumentFailure_NoSupportedResponseType | DocumentFailure_AmbiguousRedirectAddress | DocumentFailure_RegistrationRejected(Set[RegistrationRule])
   type ClientIdMetadataDocuments = | ClientIdMetadataDocuments_Disabled | ClientIdMetadataDocuments_Enabled
-  type ClientPresentation = { host: UriHost, redirectHost: UriHost, redirectScheme: UriScheme, loopback: bool }
+  type ClientPresentation = { host: UriHost, redirectHost: UriHost, redirectScheme: UriScheme, mayReachLocalApp: bool }
   type Option_AccountId = | Option_AccountId_Some(AccountId) | Option_AccountId_None
   type Option_ApplicationType = | Option_ApplicationType_Some(ApplicationType) | Option_ApplicationType_None
   type Option_AuthRequest = | Option_AuthRequest_Some(AuthRequest) | Option_AuthRequest_None
@@ -191,7 +191,7 @@ module session {
   // 制約 session/redirect-uri/interpretation: 解釈できない redirect_uri は、失敗として返す
   //   出典: rfc6749/redirect-endpoint/absolute-uri RFC 6749 3.1.2 (MUST)
   //   出典: saniwa/redirect-uri/verbatim-text 設計判断
-  pure def parseRedirectUri(uri: RedirectUri): Result_UriParts_UriError = if ((uri == "uri_callback")) Result_UriParts_UriError_Ok({ scheme: "scheme_https", hasAuthority: true, userinfo: Option_UriUserinfo_None, host: "host_client", port: Option_UriPort_None, path: "path_callback", query: Option_UriQuery_None, fragment: Option_UriFragment_None }) else if ((uri == "uri_callback_slash")) Result_UriParts_UriError_Ok({ scheme: "scheme_https", hasAuthority: true, userinfo: Option_UriUserinfo_None, host: "host_client", port: Option_UriPort_None, path: "path_callback_slash", query: Option_UriQuery_None, fragment: Option_UriFragment_None }) else if ((uri == "uri_attacker")) Result_UriParts_UriError_Ok({ scheme: "scheme_https", hasAuthority: true, userinfo: Option_UriUserinfo_None, host: "host_attacker", port: Option_UriPort_None, path: "path_callback", query: Option_UriQuery_None, fragment: Option_UriFragment_None }) else if ((uri == "uri_http")) Result_UriParts_UriError_Ok({ scheme: "scheme_http", hasAuthority: true, userinfo: Option_UriUserinfo_None, host: "host_client", port: Option_UriPort_None, path: "path_callback", query: Option_UriQuery_None, fragment: Option_UriFragment_None }) else if ((uri == "uri_custom")) Result_UriParts_UriError_Ok({ scheme: "scheme_custom", hasAuthority: false, userinfo: Option_UriUserinfo_None, host: "host_none", port: Option_UriPort_None, path: "path_callback", query: Option_UriQuery_None, fragment: Option_UriFragment_None }) else if ((uri == "uri_loopback")) Result_UriParts_UriError_Ok({ scheme: "scheme_http", hasAuthority: true, userinfo: Option_UriUserinfo_None, host: "host_v4", port: Option_UriPort_Some("port_8080"), path: "path_callback", query: Option_UriQuery_None, fragment: Option_UriFragment_None }) else if ((uri == "uri_loopback_port")) Result_UriParts_UriError_Ok({ scheme: "scheme_http", hasAuthority: true, userinfo: Option_UriUserinfo_None, host: "host_v4", port: Option_UriPort_Some("port_9090"), path: "path_callback", query: Option_UriQuery_None, fragment: Option_UriFragment_None }) else if ((uri == "uri_loopback_path")) Result_UriParts_UriError_Ok({ scheme: "scheme_http", hasAuthority: true, userinfo: Option_UriUserinfo_None, host: "host_v4", port: Option_UriPort_Some("port_8080"), path: "path_other", query: Option_UriQuery_None, fragment: Option_UriFragment_None }) else if ((uri == "uri_loopback_host")) Result_UriParts_UriError_Ok({ scheme: "scheme_http", hasAuthority: true, userinfo: Option_UriUserinfo_None, host: "host_localhost", port: Option_UriPort_Some("port_8080"), path: "path_callback", query: Option_UriQuery_None, fragment: Option_UriFragment_None }) else if ((uri == "uri_web_loopback")) Result_UriParts_UriError_Ok({ scheme: "scheme_https", hasAuthority: true, userinfo: Option_UriUserinfo_None, host: "host_v4", port: Option_UriPort_Some("port_8443"), path: "path_callback", query: Option_UriQuery_None, fragment: Option_UriFragment_None }) else if ((uri == "uri_web_loopback_port")) Result_UriParts_UriError_Ok({ scheme: "scheme_https", hasAuthority: true, userinfo: Option_UriUserinfo_None, host: "host_v4", port: Option_UriPort_Some("port_9443"), path: "path_callback", query: Option_UriQuery_None, fragment: Option_UriFragment_None }) else Result_UriParts_UriError_Err(UriError_Unparseable)
+  pure def parseRedirectUri(uri: RedirectUri): Result_UriParts_UriError = if ((uri == "uri_callback")) Result_UriParts_UriError_Ok({ scheme: "scheme_https", hasAuthority: true, userinfo: Option_UriUserinfo_None, host: "host_client", port: Option_UriPort_None, path: "path_callback", query: Option_UriQuery_None, fragment: Option_UriFragment_None }) else if ((uri == "uri_callback_slash")) Result_UriParts_UriError_Ok({ scheme: "scheme_https", hasAuthority: true, userinfo: Option_UriUserinfo_None, host: "host_client", port: Option_UriPort_None, path: "path_callback_slash", query: Option_UriQuery_None, fragment: Option_UriFragment_None }) else if ((uri == "uri_attacker")) Result_UriParts_UriError_Ok({ scheme: "scheme_https", hasAuthority: true, userinfo: Option_UriUserinfo_None, host: "host_attacker", port: Option_UriPort_None, path: "path_callback", query: Option_UriQuery_None, fragment: Option_UriFragment_None }) else if ((uri == "uri_http")) Result_UriParts_UriError_Ok({ scheme: "scheme_http", hasAuthority: true, userinfo: Option_UriUserinfo_None, host: "host_client", port: Option_UriPort_None, path: "path_callback", query: Option_UriQuery_None, fragment: Option_UriFragment_None }) else if ((uri == "uri_custom")) Result_UriParts_UriError_Ok({ scheme: "scheme_custom", hasAuthority: false, userinfo: Option_UriUserinfo_None, host: "host_none", port: Option_UriPort_None, path: "path_callback", query: Option_UriQuery_None, fragment: Option_UriFragment_None }) else if ((uri == "uri_loopback")) Result_UriParts_UriError_Ok({ scheme: "scheme_http", hasAuthority: true, userinfo: Option_UriUserinfo_None, host: "host_v4", port: Option_UriPort_Some("port_8080"), path: "path_callback", query: Option_UriQuery_None, fragment: Option_UriFragment_None }) else if ((uri == "uri_loopback_port")) Result_UriParts_UriError_Ok({ scheme: "scheme_http", hasAuthority: true, userinfo: Option_UriUserinfo_None, host: "host_v4", port: Option_UriPort_Some("port_9090"), path: "path_callback", query: Option_UriQuery_None, fragment: Option_UriFragment_None }) else if ((uri == "uri_loopback_path")) Result_UriParts_UriError_Ok({ scheme: "scheme_http", hasAuthority: true, userinfo: Option_UriUserinfo_None, host: "host_v4", port: Option_UriPort_Some("port_8080"), path: "path_other", query: Option_UriQuery_None, fragment: Option_UriFragment_None }) else if ((uri == "uri_loopback_host")) Result_UriParts_UriError_Ok({ scheme: "scheme_http", hasAuthority: true, userinfo: Option_UriUserinfo_None, host: "host_localhost", port: Option_UriPort_Some("port_8080"), path: "path_callback", query: Option_UriQuery_None, fragment: Option_UriFragment_None }) else if ((uri == "uri_web_loopback")) Result_UriParts_UriError_Ok({ scheme: "scheme_https", hasAuthority: true, userinfo: Option_UriUserinfo_None, host: "host_v4", port: Option_UriPort_Some("port_8443"), path: "path_callback", query: Option_UriQuery_None, fragment: Option_UriFragment_None }) else if ((uri == "uri_web_loopback_port")) Result_UriParts_UriError_Ok({ scheme: "scheme_https", hasAuthority: true, userinfo: Option_UriUserinfo_None, host: "host_v4", port: Option_UriPort_Some("port_9443"), path: "path_callback", query: Option_UriQuery_None, fragment: Option_UriFragment_None }) else if ((uri == "uri_address")) Result_UriParts_UriError_Ok({ scheme: "scheme_https", hasAuthority: true, userinfo: Option_UriUserinfo_None, host: "host_address", port: Option_UriPort_None, path: "path_callback", query: Option_UriQuery_None, fragment: Option_UriFragment_None }) else Result_UriParts_UriError_Err(UriError_Unparseable)
   
   // スキームをピリオドで区切った要素の数を返す
   // Quint 向けの抽象で置換 (具体定義は DSL に保持)
@@ -203,6 +203,12 @@ module session {
   //   出典: rfc8252/loopback/localhost-discouraged RFC 8252 8.3 (NOT RECOMMENDED)
   //   出典: saniwa/redirect-uri/localhost-names-warned 設計判断
   pure def isLocalhostName(host: UriHost): bool = (host == "host_localhost")
+  
+  // ホストが IP アドレスを表すか判定する。コロンを含むホストは IPv6 の表記、最後の要素が数字を含み xn-- を含まないホストは IPv4 の表記とみなす。0x7f.1 や 2130706433 のような別表記も含む
+  // Quint 向けの抽象で置換 (具体定義は DSL に保持)
+  // 制約 session/redirect-uri/address-host: ホストがコロンを含むか、最後の要素が数字を含み xn-- を含まなければ、IP アドレスとみなす
+  //   出典: saniwa/client-document/redirect-address-notation 設計判断
+  pure def isAddressHost(host: UriHost): bool = (((host == "host_v4") or (host == "host_v6")) or (host == "host_address"))
   
   // 登録内容の application_type を返す。省略されていれば web とする
   // 制約 session/registration/application-type-default: application_type が省略されていれば web とする
@@ -390,12 +396,14 @@ module session {
   pure def usesMetadataDocument(client: ClientId): bool = ((clientDocumentsEnabled and not(registeredClients.keys().contains(client))) and isClientIdentifierUrl(client))
   
   // client_id と redirect_uri の部品から、文書で登録したクライアントの画面に表示する値を作る
-  // 制約 session/client-document/loopback-destination: redirect_uri のホストが 127.0.0.1、[::1]、localhost か、末尾の要素が localhost の名前なら、スキームによらずループバックと示す
+  // 制約 session/client-document/non-https-destination: redirect_uri のスキームが https でなければ、利用者の端末のアプリに届く可能性があると示す
   //   出典: saniwa/client-document/presentation 設計判断
-  //   出典: saniwa/redirect-uri/loopback-literal-hosts 設計判断
-  pure def presentationOf(clientParts: UriParts, redirectParts: UriParts): ClientPresentation = { host: clientParts.host, redirectHost: redirectParts.host, redirectScheme: redirectParts.scheme, loopback: (loopbackHosts.contains(redirectParts.host) or isLocalhostName(redirectParts.host)) }
+  // 制約 session/client-document/loopback-destination: redirect_uri のホストが 127.0.0.1、[::1]、localhost か、末尾の要素が localhost の名前なら、スキームによらず、利用者の端末のアプリに届く可能性があると示す
+  //   出典: saniwa/client-document/presentation 設計判断
+  //   出典: saniwa/client-document/redirect-address-notation 設計判断
+  pure def presentationOf(clientParts: UriParts, redirectParts: UriParts): ClientPresentation = { host: clientParts.host, redirectHost: redirectParts.host, redirectScheme: redirectParts.scheme, mayReachLocalApp: ((redirectParts.scheme != "scheme_https") or (loopbackHosts.contains(redirectParts.host) or isLocalhostName(redirectParts.host))) }
   
-  // 文書で登録するクライアントについて、画面に表示する値を返す。host は client_id のホスト名、redirectHost と redirectScheme は redirect_uri のホスト名とスキームである。loopback は、redirect_uri のホストがループバックのときに真になる。登録済みのクライアントには None を返す。redirect_uri には、受け付けた認可リクエストの値を渡す。組み込むアプリケーションは、host を表示し、loopback が真なら、利用者の端末のアプリに認可コードを送ることを警告する
+  // 文書で登録するクライアントについて、画面に表示する値を返す。host は client_id のホスト名、redirectHost と redirectScheme は redirect_uri のホスト名とスキームである。mayReachLocalApp は、redirect_uri が利用者の端末のアプリに届く可能性があるときに真になる。https 以外のスキームと、ループバックのホストが該当する。名前を解決した結果は調べない。登録済みのクライアントには None を返す。redirect_uri には、受け付けた認可リクエストの値を渡す。組み込むアプリケーションは、host を表示し、mayReachLocalApp が真なら、利用者の端末のアプリに認可コードを送る可能性があることを警告する
   // 制約 session/client-document/presented: 文書で登録するクライアントには、client_id のホスト名と、redirect_uri のホスト名とスキームを、画面に渡す
   //   出典: oauth-cimd/display/hostname OAuth Client ID Metadata Document 10.6 (SHOULD)
   //   出典: saniwa/client-document/presentation 設計判断
@@ -507,7 +515,22 @@ module session {
   // 文書の grant_types か response_types に、OP が対応する値が1つも無ければ、失敗の理由を返す
   pure def documentFlowFailure(document: ClientDocument): Option_DocumentFailure = if (supportsDeclaredGrantType(document)) if (supportsDeclaredResponseType(document)) Option_DocumentFailure_None else Option_DocumentFailure_Some(DocumentFailure_NoSupportedResponseType) else Option_DocumentFailure_Some(DocumentFailure_NoSupportedGrantType)
   
-  // 文書の client_id、秘密と鍵、認証の方式、グラントと応答の種類を順に調べ、最初に見つけた失敗の理由を返す
+  // redirect_uri が https で、ホストが 127.0.0.1 と [::1] 以外の IP アドレスの表記か判定する
+  // 制約 session/client-document/redirect-address-uninterpretable: 解釈できない redirect_uri は、登録時の規則が拒否する
+  //   出典: saniwa/client-document/check-order 設計判断
+  // 制約 session/client-document/redirect-address: 文書の https の redirect_uri のホストは、127.0.0.1 と [::1] を除き、IP アドレスの表記でない
+  //   出典: saniwa/client-document/redirect-address-notation 設計判断
+  pure def isAmbiguousAddressUri(uri: RedirectUri): bool = match parseRedirectUri(uri) {
+    | Result_UriParts_UriError_Ok(parts) => (((parts.scheme == "scheme_https") and isAddressHost(parts.host)) and not(loopbackHosts.contains(parts.host)))
+    | Result_UriParts_UriError_Err(_) => false
+  }
+  
+  // 文書の redirect_uri に、127.0.0.1 と [::1] 以外の IP アドレスの表記があれば、失敗の理由を返す
+  // 制約 session/client-document/redirect-addresses: 文書の redirect_uri に、127.0.0.1 と [::1] 以外の IP アドレスの表記が1つでもあれば、受け入れない
+  //   出典: saniwa/client-document/redirect-address-notation 設計判断
+  pure def documentAddressFailure(document: ClientDocument): Option_DocumentFailure = if (document.redirectUris.exists(uri => isAmbiguousAddressUri(uri))) Option_DocumentFailure_Some(DocumentFailure_AmbiguousRedirectAddress) else Option_DocumentFailure_None
+  
+  // 文書の client_id、秘密と鍵、認証の方式、グラントと応答の種類、redirect_uri の IP アドレスの表記を順に調べ、最初に見つけた失敗の理由を返す
   // 制約 session/client-document/check-order: 文書の検証は順に行い、最初に見つけた失敗を返す
   //   出典: saniwa/client-document/check-order 設計判断
   pure def documentFailureOf(client: ClientId, document: ClientDocument): Option_DocumentFailure = match documentIdentityFailure(client, document) {
@@ -516,7 +539,10 @@ module session {
         | Option_DocumentFailure_Some(credential) => Option_DocumentFailure_Some(credential)
         | Option_DocumentFailure_None => match documentAuthenticationFailure(document) {
             | Option_DocumentFailure_Some(authentication) => Option_DocumentFailure_Some(authentication)
-            | Option_DocumentFailure_None => documentFlowFailure(document)
+            | Option_DocumentFailure_None => match documentFlowFailure(document) {
+                | Option_DocumentFailure_Some(flow) => Option_DocumentFailure_Some(flow)
+                | Option_DocumentFailure_None => documentAddressFailure(document)
+              }
           }
       }
   }
@@ -605,7 +631,7 @@ module session {
   //   出典: saniwa/pkce/s256-only 設計判断
   pure def challengeMethodSupported(params: StartParams): bool = ((params.codeChallenge == Option_CodeChallenge_None) or supportedChallengeMethods.contains(params.challengeMethod))
   
-  // 宛先と prompt 以外のパラメーターを検証し、受け付けられなければ、リダイレクトで返すエラーを返す
+  // 宛先と prompt 以外のパラメーターを検証し、受け付けられなければ、エラーを返す。エラーをリダイレクトで返すかは startFailureOf が決める
   // 制約 session/parameter/malformed: 形式に合わないか重複したパラメーターがあれば、invalid_request の失敗にする
   //   出典: rfc6749/authorization-endpoint/parameter-once RFC 6749 3.1 (MUST NOT)
   //   出典: rfc6749/error-response/invalid-request RFC 6749 4.1.2.1 (語なし)
@@ -856,11 +882,26 @@ module session {
     | Decision_NeedsOperation(operation) => if (req.prompts.contains(Prompt_None)) Authorization_Rejected(Failure_Redirected(errorFor(operation))) else Authorization_Waiting(pending)
   }
   
-  // 認可リクエストを検証して開始する。宛先の誤りと、文書が無いか検証に失敗した場合は、リダイレクトを伴わない失敗にする
+  // 認可の開始の失敗を、利用者の操作なしにリダイレクトで返してよいか判定し、返してはならなければ、リダイレクトを伴わない失敗に変える。登録済みのクライアントの redirect_uri だけを、信頼する宛先とする
+  // 制約 session/start/failure-kept: リダイレクトを伴わない失敗は、理由を変えない
+  //   出典: saniwa/client-document/untrusted-destination 設計判断
+  // 制約 session/start/trusted-destination: 開始の失敗をリダイレクトで返すのは、宛先が登録済みのクライアントの redirect_uri のときだけである
+  //   出典: rfc9700/open-redirector/trusted-only RFC 9700 4.11.2 (SHOULD)
+  //   出典: rfc9700/open-redirector/precautions RFC 9700 4.11.2 (MUST)
+  //   出典: rfc9700/open-redirector/authenticate-first RFC 9700 4.11.2 (MUST)
+  //   出典: rfc9700/open-redirector/inform-user RFC 9700 4.11.2 (MAY)
+  //   出典: saniwa/client-document/untrusted-destination 設計判断
+  //   出典: saniwa/response/trusted-registered-destination 設計判断
+  pure def startFailureOf(client: ClientId, failure: Failure): Failure = match failure {
+    | Failure_Redirected(error) => if (registeredClients.keys().contains(client)) Failure_Redirected(error) else Failure_NotRedirected(NoRedirectReason_UntrustedDestination)
+    | Failure_NotRedirected(reason) => Failure_NotRedirected(reason)
+  }
+  
+  // 認可リクエストを検証して開始する。宛先の誤りと、文書が無いか検証に失敗した場合は、リダイレクトを伴わない失敗にする。文書で登録するクライアントのリクエストは、ほかの理由の失敗でも、リダイレクトを伴わない失敗にする
   // 制約 session/start/destination-rejected: 宛先が不正なリクエストは、リダイレクトを伴わない失敗にする
   //   出典: rfc6749/redirect-error/no-automatic-redirect RFC 6749 4.1.2.1 (MUST NOT)
   //   出典: oidc-core/auth-request/validate OpenID Connect Core 1.0 3.1.2.2 (MUST)
-  // 制約 session/start/parameter-rejected: 宛先が正しく、ほかのパラメーターを受け付けられなければ、そのエラーをリダイレクトで返す失敗にする
+  // 制約 session/start/parameter-rejected: 宛先が正しく、ほかのパラメーターを受け付けられなければ、そのエラーの失敗にする
   //   出典: oidc-core/auth-request/error-response OpenID Connect Core 1.0 3.1.2.2 (MUST)
   //   出典: saniwa/parameter/check-order 設計判断
   // 制約 session/start/prompt-rejected: prompt を分解できなければ、invalid_request の失敗にする
@@ -875,19 +916,19 @@ module session {
   // 制約 session/start/authorization-outcome: 認可の結果を、リクエストの状態に対応づける
   //   出典: saniwa/request/authorization-outcome 設計判断
   pure def startRequest(params: StartParams, ctx: Context, now: int, codeId: CodeId, binding: RequestBindingId, settings: OpSettings): Started = match registrationOf(params.client, params.document) {
-    | Result_ClientRegistration_NoRedirectReason_Err(reason) => { request: { binding: binding, client: params.client, redirectUri: params.redirectUri, scopes: requestedScopes(params.scope), prompts: Set(), maxAge: params.maxAge, idTokenHint: params.idTokenHint, clientState: params.clientState, expiresAt: requestExpiryAt(now), state: RequestState_Failed(Failure_NotRedirected(reason)) }, code: Option_Code_None }
+    | Result_ClientRegistration_NoRedirectReason_Err(reason) => { request: { binding: binding, client: params.client, redirectUri: params.redirectUri, scopes: requestedScopes(params.scope), prompts: Set(), maxAge: params.maxAge, idTokenHint: params.idTokenHint, clientState: params.clientState, expiresAt: requestExpiryAt(now), state: RequestState_Failed(startFailureOf(params.client, Failure_NotRedirected(reason))) }, code: Option_Code_None }
     | Result_ClientRegistration_NoRedirectReason_Ok(registration) => match checkDestination(registration, params.redirectUri) {
-        | Option_NoRedirectReason_Some(reason) => { request: { binding: binding, client: params.client, redirectUri: params.redirectUri, scopes: requestedScopes(params.scope), prompts: Set(), maxAge: params.maxAge, idTokenHint: params.idTokenHint, clientState: params.clientState, expiresAt: requestExpiryAt(now), state: RequestState_Failed(Failure_NotRedirected(reason)) }, code: Option_Code_None }
+        | Option_NoRedirectReason_Some(reason) => { request: { binding: binding, client: params.client, redirectUri: params.redirectUri, scopes: requestedScopes(params.scope), prompts: Set(), maxAge: params.maxAge, idTokenHint: params.idTokenHint, clientState: params.clientState, expiresAt: requestExpiryAt(now), state: RequestState_Failed(startFailureOf(params.client, Failure_NotRedirected(reason))) }, code: Option_Code_None }
         | Option_NoRedirectReason_None => match parameterError(params) {
-            | Option_RedirectError_Some(error) => { request: { binding: binding, client: params.client, redirectUri: params.redirectUri, scopes: requestedScopes(params.scope), prompts: Set(), maxAge: params.maxAge, idTokenHint: params.idTokenHint, clientState: params.clientState, expiresAt: requestExpiryAt(now), state: RequestState_Failed(Failure_Redirected(error)) }, code: Option_Code_None }
+            | Option_RedirectError_Some(error) => { request: { binding: binding, client: params.client, redirectUri: params.redirectUri, scopes: requestedScopes(params.scope), prompts: Set(), maxAge: params.maxAge, idTokenHint: params.idTokenHint, clientState: params.clientState, expiresAt: requestExpiryAt(now), state: RequestState_Failed(startFailureOf(params.client, Failure_Redirected(error))) }, code: Option_Code_None }
             | Option_RedirectError_None => match parsePrompt(params.prompt) {
-                | Result_Set_Prompt_PromptError_Err(_) => { request: { binding: binding, client: params.client, redirectUri: params.redirectUri, scopes: requestedScopes(params.scope), prompts: Set(), maxAge: params.maxAge, idTokenHint: params.idTokenHint, clientState: params.clientState, expiresAt: requestExpiryAt(now), state: RequestState_Failed(Failure_Redirected(RedirectError_InvalidRequest)) }, code: Option_Code_None }
-                | Result_Set_Prompt_PromptError_Ok(prompts) => if (hasPromptConflict(prompts)) { request: { binding: binding, client: params.client, redirectUri: params.redirectUri, scopes: requestedScopes(params.scope), prompts: prompts, maxAge: params.maxAge, idTokenHint: params.idTokenHint, clientState: params.clientState, expiresAt: requestExpiryAt(now), state: RequestState_Failed(Failure_Redirected(RedirectError_InvalidRequest)) }, code: Option_Code_None } else if (((params.codeChallenge == Option_CodeChallenge_None) and pkceRequired(settings, registration.authentication))) { request: { binding: binding, client: params.client, redirectUri: params.redirectUri, scopes: requestedScopes(params.scope), prompts: prompts, maxAge: params.maxAge, idTokenHint: params.idTokenHint, clientState: params.clientState, expiresAt: requestExpiryAt(now), state: RequestState_Failed(Failure_Redirected(RedirectError_InvalidRequest)) }, code: Option_Code_None } else {
+                | Result_Set_Prompt_PromptError_Err(_) => { request: { binding: binding, client: params.client, redirectUri: params.redirectUri, scopes: requestedScopes(params.scope), prompts: Set(), maxAge: params.maxAge, idTokenHint: params.idTokenHint, clientState: params.clientState, expiresAt: requestExpiryAt(now), state: RequestState_Failed(startFailureOf(params.client, Failure_Redirected(RedirectError_InvalidRequest))) }, code: Option_Code_None }
+                | Result_Set_Prompt_PromptError_Ok(prompts) => if (hasPromptConflict(prompts)) { request: { binding: binding, client: params.client, redirectUri: params.redirectUri, scopes: requestedScopes(params.scope), prompts: prompts, maxAge: params.maxAge, idTokenHint: params.idTokenHint, clientState: params.clientState, expiresAt: requestExpiryAt(now), state: RequestState_Failed(startFailureOf(params.client, Failure_Redirected(RedirectError_InvalidRequest))) }, code: Option_Code_None } else if (((params.codeChallenge == Option_CodeChallenge_None) and pkceRequired(settings, registration.authentication))) { request: { binding: binding, client: params.client, redirectUri: params.redirectUri, scopes: requestedScopes(params.scope), prompts: prompts, maxAge: params.maxAge, idTokenHint: params.idTokenHint, clientState: params.clientState, expiresAt: requestExpiryAt(now), state: RequestState_Failed(startFailureOf(params.client, Failure_Redirected(RedirectError_InvalidRequest))) }, code: Option_Code_None } else {
                     val base = { binding: binding, client: params.client, redirectUri: params.redirectUri, scopes: requestedScopes(params.scope), prompts: prompts, maxAge: params.maxAge, idTokenHint: params.idTokenHint, clientState: params.clientState, expiresAt: requestExpiryAt(now), state: RequestState_Pending(initialPending) }
                     match authorize(base, initialPending, ctx, now) {
                       | Authorization_Waiting(pending) => { request: base.with("state", RequestState_Pending(pending)), code: Option_Code_None }
                       | Authorization_Granted(code) => { request: base.with("state", RequestState_Issued(codeId)), code: Option_Code_Some(code) }
-                      | Authorization_Rejected(failure) => { request: base.with("state", RequestState_Failed(failure)), code: Option_Code_None }
+                      | Authorization_Rejected(failure) => { request: base.with("state", RequestState_Failed(startFailureOf(params.client, failure))), code: Option_Code_None }
                     }
                   }
               }
@@ -1043,11 +1084,13 @@ module session {
   // 制約 session/http/page-reason: リダイレクトできない失敗の理由を、そのまま画面に示す
   //   出典: saniwa/response/error-page 設計判断
   //   出典: saniwa/client-document/screens 設計判断
+  //   出典: saniwa/client-document/untrusted-destination 設計判断
   pure def pageReasonOf(reason: NoRedirectReason): PageReason = match reason {
     | NoRedirectReason_UnknownClient => PageReason_UnknownClient
     | NoRedirectReason_MismatchedRedirectUri => PageReason_MismatchedRedirectUri
     | NoRedirectReason_ClientDocumentUnavailable => PageReason_ClientDocumentUnavailable
     | NoRedirectReason_ClientDocumentRejected => PageReason_ClientDocumentRejected
+    | NoRedirectReason_UntrustedDestination => PageReason_UntrustedDestination
   }
   
   // ログインの画面に、認証できるアカウントが決まっていれば必須として、ログイン済みが1つなら候補として渡す
@@ -1079,7 +1122,7 @@ module session {
   }
   
   // 失敗したリクエストの応答を決める
-  // 制約 session/http/redirect-error: 宛先を検証した後の失敗は、エラーをリダイレクトで返す
+  // 制約 session/http/redirect-error: リダイレクトで返すと決めた失敗は、エラーを redirect_uri へ返す
   //   出典: rfc6749/error-response/error-code RFC 6749 4.1.2.1 (REQUIRED)
   //   出典: saniwa/response/as-data 設計判断
   // 制約 session/http/no-redirect: 宛先を信頼できない失敗は、リダイレクトせずに返す

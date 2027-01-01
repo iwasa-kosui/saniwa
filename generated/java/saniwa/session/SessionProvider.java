@@ -249,6 +249,82 @@ public final class SessionProvider {
     );
   }
 
+  /** ホストの1つの要素が、0 から 9 の数字を含むか判定する */
+  public boolean hasDigit(HostLabel label) {
+    Valid.all(label);
+    // session/redirect-uri/digit-in-label: 要素を 0 から 9 のどれかで区切ると、2つ以上に分かれる
+    return ValueList.<HostLabel>split(label.value(), "0", HostLabel::fromSplit).<Long>fold(
+      0L,
+      (count, piece) -> Ints.add(count, 1L)
+    )
+      > 1L
+      || ValueList.<HostLabel>split(label.value(), "1", HostLabel::fromSplit).<Long>fold(
+        0L,
+        (count, piece) -> Ints.add(count, 1L)
+      )
+        > 1L
+      || ValueList.<HostLabel>split(label.value(), "2", HostLabel::fromSplit).<Long>fold(
+        0L,
+        (count, piece) -> Ints.add(count, 1L)
+      )
+        > 1L
+      || ValueList.<HostLabel>split(label.value(), "3", HostLabel::fromSplit).<Long>fold(
+        0L,
+        (count, piece) -> Ints.add(count, 1L)
+      )
+        > 1L
+      || ValueList.<HostLabel>split(label.value(), "4", HostLabel::fromSplit).<Long>fold(
+        0L,
+        (count, piece) -> Ints.add(count, 1L)
+      )
+        > 1L
+      || ValueList.<HostLabel>split(label.value(), "5", HostLabel::fromSplit).<Long>fold(
+        0L,
+        (count, piece) -> Ints.add(count, 1L)
+      )
+        > 1L
+      || ValueList.<HostLabel>split(label.value(), "6", HostLabel::fromSplit).<Long>fold(
+        0L,
+        (count, piece) -> Ints.add(count, 1L)
+      )
+        > 1L
+      || ValueList.<HostLabel>split(label.value(), "7", HostLabel::fromSplit).<Long>fold(
+        0L,
+        (count, piece) -> Ints.add(count, 1L)
+      )
+        > 1L
+      || ValueList.<HostLabel>split(label.value(), "8", HostLabel::fromSplit).<Long>fold(
+        0L,
+        (count, piece) -> Ints.add(count, 1L)
+      )
+        > 1L
+      || ValueList.<HostLabel>split(label.value(), "9", HostLabel::fromSplit).<Long>fold(
+        0L,
+        (count, piece) -> Ints.add(count, 1L)
+      )
+        > 1L;
+  }
+
+  /** ホストが IP アドレスを表すか判定する。コロンを含むホストは IPv6 の表記、最後の要素が数字を含み xn-- を含まないホストは IPv4 の表記とみなす。0x7f.1 や 2130706433 のような別表記も含む */
+  public boolean isAddressHost(UriHost host) {
+    Valid.all(host);
+    // session/redirect-uri/address-host: ホストがコロンを含むか、最後の要素が数字を含み xn-- を含まなければ、IP アドレスとみなす
+    return ValueList.<HostLabel>split(host.value(), ":", HostLabel::fromSplit).<Long>fold(
+      0L,
+      (count, part) -> Ints.add(count, 1L)
+    )
+      > 1L
+      || ValueList.<HostLabel>split(host.value(), ".", HostLabel::fromSplit).<Boolean>fold(
+        false,
+        (found, label) -> hasDigit(label)
+          && ValueList.<HostLabel>split(label.value(), "xn--", HostLabel::fromSplit).<Long>fold(
+            0L,
+            (count, piece) -> Ints.add(count, 1L)
+          )
+            == 1L
+      );
+  }
+
   /** 登録内容の application_type を返す。省略されていれば web とする */
   public ApplicationType effectiveApplicationType(Option<ApplicationType> declared) {
     Valid.all(declared);
@@ -572,12 +648,13 @@ public final class SessionProvider {
       clientParts.host(),
       redirectParts.host(),
       redirectParts.scheme(),
-      /* session/client-document/loopback-destination */ (LOOPBACK_HOSTS.contains(redirectParts.host())
-        || isLocalhostName(redirectParts.host()))
+      /* session/client-document/non-https-destination */ (!redirectParts.scheme().equals(UriScheme.of("https")))
+        || /* session/client-document/loopback-destination */ (LOOPBACK_HOSTS.contains(redirectParts.host())
+          || isLocalhostName(redirectParts.host()))
     );
   }
 
-  /** 文書で登録するクライアントについて、画面に表示する値を返す。host は client_id のホスト名、redirectHost と redirectScheme は redirect_uri のホスト名とスキームである。loopback は、redirect_uri のホストがループバックのときに真になる。登録済みのクライアントには None を返す。redirect_uri には、受け付けた認可リクエストの値を渡す。組み込むアプリケーションは、host を表示し、loopback が真なら、利用者の端末のアプリに認可コードを送ることを警告する */
+  /** 文書で登録するクライアントについて、画面に表示する値を返す。host は client_id のホスト名、redirectHost と redirectScheme は redirect_uri のホスト名とスキームである。mayReachLocalApp は、redirect_uri が利用者の端末のアプリに届く可能性があるときに真になる。https 以外のスキームと、ループバックのホストが該当する。名前を解決した結果は調べない。登録済みのクライアントには None を返す。redirect_uri には、受け付けた認可リクエストの値を渡す。組み込むアプリケーションは、host を表示し、mayReachLocalApp が真なら、利用者の端末のアプリに認可コードを送る可能性があることを警告する */
   public Option<ClientPresentation> clientPresentation(ClientId client, RedirectUri redirectUri) {
     Valid.all(client, redirectUri);
     // session/client-document/presented: 文書で登録するクライアントには、client_id のホスト名と、redirect_uri のホスト名とスキームを、画面に渡す
@@ -744,7 +821,29 @@ public final class SessionProvider {
     return Option.some(new DocumentFailure.NoSupportedGrantType());
   }
 
-  /** 文書の client_id、秘密と鍵、認証の方式、グラントと応答の種類を順に調べ、最初に見つけた失敗の理由を返す */
+  /** redirect_uri が https で、ホストが 127.0.0.1 と [::1] 以外の IP アドレスの表記か判定する */
+  public boolean isAmbiguousAddressUri(RedirectUri uri) {
+    Valid.all(uri);
+    // session/client-document/redirect-address-uninterpretable: 解釈できない redirect_uri は、登録時の規則が拒否する
+    return switch (parseRedirectUri(uri)) {
+      // session/client-document/redirect-address: 文書の https の redirect_uri のホストは、127.0.0.1 と [::1] を除き、IP アドレスの表記でない
+      case Result.Ok(var parts) -> parts.scheme().equals(UriScheme.of("https")) && isAddressHost(parts.host())
+        && !LOOPBACK_HOSTS.contains(parts.host());
+      case Result.Err(var ignored) -> false;
+    };
+  }
+
+  /** 文書の redirect_uri に、127.0.0.1 と [::1] 以外の IP アドレスの表記があれば、失敗の理由を返す */
+  public Option<DocumentFailure> documentAddressFailure(ClientDocument document) {
+    Valid.all(document);
+    // session/client-document/redirect-addresses: 文書の redirect_uri に、127.0.0.1 と [::1] 以外の IP アドレスの表記が1つでもあれば、受け入れない
+    if (document.redirectUris().anyMatch(uri -> isAmbiguousAddressUri(uri))) {
+      return Option.some(new DocumentFailure.AmbiguousRedirectAddress());
+    }
+    return Option.none();
+  }
+
+  /** 文書の client_id、秘密と鍵、認証の方式、グラントと応答の種類、redirect_uri の IP アドレスの表記を順に調べ、最初に見つけた失敗の理由を返す */
   public Option<DocumentFailure> documentFailureOf(ClientId client, ClientDocument document) {
     Valid.all(client, document);
     // session/client-document/check-order: 文書の検証は順に行い、最初に見つけた失敗を返す
@@ -756,7 +855,11 @@ public final class SessionProvider {
         // session/client-document/check-order: 文書の検証は順に行い、最初に見つけた失敗を返す
         case Option.None() -> switch (documentAuthenticationFailure(document)) {
           case Option.Some(var authentication) -> Option.some(authentication);
-          case Option.None() -> documentFlowFailure(document);
+          // session/client-document/check-order: 文書の検証は順に行い、最初に見つけた失敗を返す
+          case Option.None() -> switch (documentFlowFailure(document)) {
+            case Option.Some(var flow) -> Option.some(flow);
+            case Option.None() -> documentAddressFailure(document);
+          };
         };
       };
     };
@@ -924,7 +1027,7 @@ public final class SessionProvider {
       || SUPPORTED_CHALLENGE_METHODS.contains(params.challengeMethod());
   }
 
-  /** 宛先と prompt 以外のパラメーターを検証し、受け付けられなければ、リダイレクトで返すエラーを返す */
+  /** 宛先と prompt 以外のパラメーターを検証し、受け付けられなければ、エラーを返す。エラーをリダイレクトで返すかは startFailureOf が決める */
   public Option<RedirectError> parameterError(StartParams params) {
     Valid.all(params);
     // session/parameter/malformed: 形式に合わないか重複したパラメーターがあれば、invalid_request の失敗にする
@@ -1348,7 +1451,23 @@ public final class SessionProvider {
     };
   }
 
-  /** 認可リクエストを検証して開始する。宛先の誤りと、文書が無いか検証に失敗した場合は、リダイレクトを伴わない失敗にする */
+  /** 認可の開始の失敗を、利用者の操作なしにリダイレクトで返してよいか判定し、返してはならなければ、リダイレクトを伴わない失敗に変える。登録済みのクライアントの redirect_uri だけを、信頼する宛先とする */
+  public Failure startFailureOf(ClientId client, Failure failure) {
+    Valid.all(client, failure);
+    // session/start/failure-kept: リダイレクトを伴わない失敗は、理由を変えない
+    return switch (failure) {
+      case Failure.Redirected(var error) -> {
+        // session/start/trusted-destination: 開始の失敗をリダイレクトで返すのは、宛先が登録済みのクライアントの redirect_uri のときだけである
+        if (config.registeredClients().containsKey(client)) {
+          yield new Failure.Redirected(error);
+        }
+        yield new Failure.NotRedirected(NoRedirectReason.UNTRUSTED_DESTINATION);
+      }
+      case Failure.NotRedirected(var reason) -> new Failure.NotRedirected(reason);
+    };
+  }
+
+  /** 認可リクエストを検証して開始する。宛先の誤りと、文書が無いか検証に失敗した場合は、リダイレクトを伴わない失敗にする。文書で登録するクライアントのリクエストは、ほかの理由の失敗でも、リダイレクトを伴わない失敗にする */
   public Started startRequest(
     StartParams params,
     Context ctx,
@@ -1373,7 +1492,7 @@ public final class SessionProvider {
           params.nonce(),
           params.clientState(),
           requestExpiryAt(now),
-          new RequestState.Failed(new Failure.NotRedirected(reason))
+          new RequestState.Failed(startFailureOf(params.client(), new Failure.NotRedirected(reason)))
         ),
         Option.none()
       );
@@ -1392,12 +1511,12 @@ public final class SessionProvider {
             params.nonce(),
             params.clientState(),
             requestExpiryAt(now),
-            new RequestState.Failed(new Failure.NotRedirected(reason))
+            new RequestState.Failed(startFailureOf(params.client(), new Failure.NotRedirected(reason)))
           ),
           Option.none()
         );
         case Option.None() -> switch (parameterError(params)) {
-          // session/start/parameter-rejected: 宛先が正しく、ほかのパラメーターを受け付けられなければ、そのエラーをリダイレクトで返す失敗にする
+          // session/start/parameter-rejected: 宛先が正しく、ほかのパラメーターを受け付けられなければ、そのエラーの失敗にする
           case Option.Some(var error) -> new Started(
             new AuthRequest(
               binding,
@@ -1411,7 +1530,7 @@ public final class SessionProvider {
               params.nonce(),
               params.clientState(),
               requestExpiryAt(now),
-              new RequestState.Failed(new Failure.Redirected(error))
+              new RequestState.Failed(startFailureOf(params.client(), new Failure.Redirected(error)))
             ),
             Option.none()
           );
@@ -1430,7 +1549,9 @@ public final class SessionProvider {
                 params.nonce(),
                 params.clientState(),
                 requestExpiryAt(now),
-                new RequestState.Failed(new Failure.Redirected(RedirectError.INVALID_REQUEST))
+                new RequestState.Failed(
+                  startFailureOf(params.client(), new Failure.Redirected(RedirectError.INVALID_REQUEST))
+                )
               ),
               Option.none()
             );
@@ -1449,7 +1570,9 @@ public final class SessionProvider {
                     params.nonce(),
                     params.clientState(),
                     requestExpiryAt(now),
-                    new RequestState.Failed(new Failure.Redirected(RedirectError.INVALID_REQUEST))
+                    new RequestState.Failed(
+                      startFailureOf(params.client(), new Failure.Redirected(RedirectError.INVALID_REQUEST))
+                    )
                   ),
                   Option.none()
                 );
@@ -1470,7 +1593,9 @@ public final class SessionProvider {
                     params.nonce(),
                     params.clientState(),
                     requestExpiryAt(now),
-                    new RequestState.Failed(new Failure.Redirected(RedirectError.INVALID_REQUEST))
+                    new RequestState.Failed(
+                      startFailureOf(params.client(), new Failure.Redirected(RedirectError.INVALID_REQUEST))
+                    )
                   ),
                   Option.none()
                 );
@@ -1500,7 +1625,7 @@ public final class SessionProvider {
                   Option.some(code)
                 );
                 case Authorization.Rejected(var failure) -> new Started(
-                  base.withState(new RequestState.Failed(failure)),
+                  base.withState(new RequestState.Failed(startFailureOf(params.client(), failure))),
                   Option.none()
                 );
               };
@@ -1869,6 +1994,13 @@ public final class SessionProvider {
     };
   }
 
+  /** 文書で登録するクライアントのコードが、code_challenge を持つか判定する。登録済みのクライアントのコードは、条件を設けない */
+  public boolean discoveredCodeBound(Code code) {
+    Valid.all(code);
+    // session/exchange/document-client-challenge: 文書で登録するクライアントとしての交換では、code_challenge の無いコードを拒否する
+    return !usesMetadataDocument(code.client()) || !code.codeChallenge().equals(Option.<CodeChallenge>none());
+  }
+
   /** コードが有効期限内か判定する */
   public boolean notExpired(Code code, long now) {
     Valid.all(code, now);
@@ -1893,6 +2025,7 @@ public final class SessionProvider {
           return Result.err(new ExchangeError.CodeReplayed());
         }
         if (redirectMatches(code, input.redirectUri()) && verifierMatches(code, input.verifier())
+          && discoveredCodeBound(code)
           && notExpired(code, now)) {
           return Result.ok(
             new Granted(
@@ -1994,6 +2127,7 @@ public final class SessionProvider {
       case MISMATCHED_REDIRECT_URI -> PageReason.MISMATCHED_REDIRECT_URI;
       case CLIENT_DOCUMENT_UNAVAILABLE -> PageReason.CLIENT_DOCUMENT_UNAVAILABLE;
       case CLIENT_DOCUMENT_REJECTED -> PageReason.CLIENT_DOCUMENT_REJECTED;
+      case UNTRUSTED_DESTINATION -> PageReason.UNTRUSTED_DESTINATION;
     };
   }
 
@@ -2014,21 +2148,25 @@ public final class SessionProvider {
     };
   }
 
-  /** トークンリクエストが、Authorization ヘッダーと本文の client_secret の両方で認証を試みたか判定する。読み取れない値も、認証の試みに数える */
+  /** トークンリクエストが、Authorization ヘッダーと本文の認証情報の両方か、本文の2つの方法で認証を試みたか判定する。読み取れない値と、対応しない方法の認証情報も、認証の試みに数える */
   public boolean usesTwoMethods(TokenParams params) {
     Valid.all(params);
-    // session/token-request/two-methods: Authorization ヘッダーでの認証の試みと、本文の client_secret での認証の試みの両方があれば、2つの認証の方法の併用とする
+    // session/token-request/two-methods: Authorization ヘッダーでの認証の試みと本文での認証の試みの両方があるか、本文に client_secret と対応しない方法の認証情報の両方があれば、2つの認証の方法の併用とする
     return switch (params.header()) {
-      case HeaderCredentials.NoHeader() -> false;
+      case HeaderCredentials.NoHeader() -> params.bodySecret().equals(new BodySecret.CombinedCredentials());
       case HeaderCredentials.UnusableHeader() -> switch (params.bodySecret()) {
         case BodySecret.NoSecret() -> false;
         case BodySecret.UnreadableSecret() -> true;
         case BodySecret.ReadableSecret(var ignored) -> true;
+        case BodySecret.UnsupportedCredentials() -> true;
+        case BodySecret.CombinedCredentials() -> true;
       };
       case HeaderCredentials.BasicHeader(var ignored) -> switch (params.bodySecret()) {
         case BodySecret.NoSecret() -> false;
         case BodySecret.UnreadableSecret() -> true;
         case BodySecret.ReadableSecret(var ignored_2) -> true;
+        case BodySecret.UnsupportedCredentials() -> true;
+        case BodySecret.CombinedCredentials() -> true;
       };
     };
   }
@@ -2047,35 +2185,39 @@ public final class SessionProvider {
     };
   }
 
-  /** トークンリクエストから、認証するクライアントと認証情報を1組にして取り出す。Authorization ヘッダーか本文の client_secret を読み取れない場合、2つの方法を併用した場合、client_id が無い場合は、None を渡す */
+  /** トークンリクエストから、認証するクライアントと認証情報を1組にして取り出す。Authorization ヘッダーか本文の client_secret を読み取れない場合、対応しない方法の認証情報がある場合、2つの方法を併用した場合、client_id が無い場合は、None を渡す */
   public Option<PresentedClient> presentedClientOf(TokenParams params) {
     Valid.all(params);
     // session/token-request/presented-header: Authorization ヘッダーを読み取れなければ、本文の内容によらず、認証するクライアントを取り出さない
     return switch (params.header()) {
       case HeaderCredentials.NoHeader() -> switch (params.client()) {
-        // session/token-request/presented-body: Authorization ヘッダーが無ければ、本文の client_secret を認証情報にする。client_secret を読み取れなければ、認証するクライアントを取り出さない
+        // session/token-request/presented-body: Authorization ヘッダーが無ければ、本文の client_secret を認証情報にする。client_secret を読み取れないか、対応しない方法の認証情報があれば、認証するクライアントを取り出さない
         case Option.Some(var named) -> switch (params.bodySecret()) {
           case BodySecret.NoSecret() -> Option.some(new PresentedClient(named, new ClientCredentials.NoCredentials()));
           case BodySecret.UnreadableSecret() -> Option.none();
           case BodySecret.ReadableSecret(var sent) -> Option.some(
             new PresentedClient(named, new ClientCredentials.PostCredentials(sent))
           );
+          case BodySecret.UnsupportedCredentials() -> Option.none();
+          case BodySecret.CombinedCredentials() -> Option.none();
         };
         case Option.None() -> Option.none();
       };
       case HeaderCredentials.UnusableHeader() -> Option.none();
-      // session/token-request/presented-basic: Basic の client_id と client_secret は、本文に client_secret が無い場合だけ認証に使う
+      // session/token-request/presented-basic: Basic の client_id と client_secret は、本文に認証情報が無い場合だけ認証に使う
       case HeaderCredentials.BasicHeader(var basic) -> switch (params.bodySecret()) {
         case BodySecret.NoSecret() -> Option.some(
           new PresentedClient(basic.client(), new ClientCredentials.BasicCredentials(basic.secret()))
         );
         case BodySecret.UnreadableSecret() -> Option.none();
         case BodySecret.ReadableSecret(var ignored) -> Option.none();
+        case BodySecret.UnsupportedCredentials() -> Option.none();
+        case BodySecret.CombinedCredentials() -> Option.none();
       };
     };
   }
 
-  /** トークンリクエストのパラメーターとクライアントの認証を確かめ、コードの交換の入力にする。外側の層は、値の無いパラメーターを先に除き、client には本文の client_id だけを渡す。外側の層は、header には、Authorization ヘッダーが無ければ NoHeader を、Basic の client_id と client_secret を読み取れれば BasicHeader を渡し、値が無いか、Basic 以外の方式か、復号できないか、client_id か client_secret が形式に合わなければ UnusableHeader を渡す。外側の層は、方式の名前の大文字と小文字を区別しない。外側の層は、bodySecret には、本文の client_secret が無ければ NoSecret を、形式に合えば ReadableSecret を、形式に合わなければ UnreadableSecret を渡す。外側の層は、Authorization ヘッダーが2つ以上あるか、同じ名前のパラメーターが2つ以上あるか、本文の client_id、grant_type、code、redirect_uri、code_verifier のどれかが形式に合わなければ、malformed を true にする。外側の層は、形式に合わない値を、値が無いものとして渡さない */
+  /** トークンリクエストのパラメーターとクライアントの認証を確かめ、コードの交換の入力にする。外側の層は、値の無いパラメーターを先に除き、client には本文の client_id だけを渡す。外側の層は、header には、Authorization ヘッダーが無ければ NoHeader を、Basic の client_id と client_secret を読み取れれば BasicHeader を渡し、値が無いか、Basic 以外の方式か、復号できないか、client_id か client_secret が形式に合わなければ UnusableHeader を渡す。外側の層は、方式の名前の大文字と小文字を区別しない。外側の層は、bodySecret には、本文の client_secret が無ければ NoSecret を、形式に合えば ReadableSecret を、形式に合わなければ UnreadableSecret を渡す。外側の層は、本文に client_assertion か client_assertion_type があれば、値を検証せずに UnsupportedCredentials を渡し、client_secret もあれば CombinedCredentials を渡す。外側の層は、対応しない方法の認証情報を、認証情報が無いものとして渡さない。外側の層は、Authorization ヘッダーが2つ以上あるか、同じ名前のパラメーターが2つ以上あるか、本文の client_id、grant_type、code、redirect_uri、code_verifier のどれかが形式に合わなければ、malformed を true にする。外側の層は、形式に合わない値を、値が無いものとして渡さない */
   public Result<TokenRequest, TokenError> checkTokenRequest(TokenParams params) {
     Valid.all(params);
     // session/token-request/malformed: 形式の誤り、パラメーターの重複、2つの認証の方法の併用、ヘッダーと本文の client_id の食い違いは、invalid_request の失敗にする
@@ -2351,7 +2493,7 @@ public final class SessionProvider {
   public AuthorizationResponse failureResponse(AuthRequest req, Failure failure) {
     Valid.all(req, failure);
     return switch (failure) {
-      // session/http/redirect-error: 宛先を検証した後の失敗は、エラーをリダイレクトで返す
+      // session/http/redirect-error: リダイレクトで返すと決めた失敗は、エラーを redirect_uri へ返す
       case Failure.Redirected(var error) -> new AuthorizationResponse.Redirect(
         redirectOf(req, new AuthorizationResult.ErrorReturned(errorCodeOf(error)))
       );

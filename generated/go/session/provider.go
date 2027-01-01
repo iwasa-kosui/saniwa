@@ -246,6 +246,86 @@ func (p *Provider) IsLocalhostName(host UriHost) bool {
 	)
 }
 
+// HasDigit: ホストの1つの要素が、0 から 9 の数字を含むか判定する
+func (p *Provider) HasDigit(label HostLabel) bool {
+	// session/redirect-uri/digit-in-label: 要素を 0 から 9 のどれかで区切ると、2つ以上に分かれる
+	return value.FoldList(
+		value.Split(label.text, "0", func(text value.Text) HostLabel { return HostLabel{text} }),
+		value.IntOf(0),
+		func(count value.Int, _ HostLabel) value.Int { return count.Add(value.IntOf(1)) },
+	).Greater(value.IntOf(1)) ||
+		value.FoldList(
+			value.Split(label.text, "1", func(text value.Text) HostLabel { return HostLabel{text} }),
+			value.IntOf(0),
+			func(count2 value.Int, _ HostLabel) value.Int { return count2.Add(value.IntOf(1)) },
+		).Greater(value.IntOf(1)) ||
+		value.FoldList(
+			value.Split(label.text, "2", func(text value.Text) HostLabel { return HostLabel{text} }),
+			value.IntOf(0),
+			func(count3 value.Int, _ HostLabel) value.Int { return count3.Add(value.IntOf(1)) },
+		).Greater(value.IntOf(1)) ||
+		value.FoldList(
+			value.Split(label.text, "3", func(text value.Text) HostLabel { return HostLabel{text} }),
+			value.IntOf(0),
+			func(count4 value.Int, _ HostLabel) value.Int { return count4.Add(value.IntOf(1)) },
+		).Greater(value.IntOf(1)) ||
+		value.FoldList(
+			value.Split(label.text, "4", func(text value.Text) HostLabel { return HostLabel{text} }),
+			value.IntOf(0),
+			func(count5 value.Int, _ HostLabel) value.Int { return count5.Add(value.IntOf(1)) },
+		).Greater(value.IntOf(1)) ||
+		value.FoldList(
+			value.Split(label.text, "5", func(text value.Text) HostLabel { return HostLabel{text} }),
+			value.IntOf(0),
+			func(count6 value.Int, _ HostLabel) value.Int { return count6.Add(value.IntOf(1)) },
+		).Greater(value.IntOf(1)) ||
+		value.FoldList(
+			value.Split(label.text, "6", func(text value.Text) HostLabel { return HostLabel{text} }),
+			value.IntOf(0),
+			func(count7 value.Int, _ HostLabel) value.Int { return count7.Add(value.IntOf(1)) },
+		).Greater(value.IntOf(1)) ||
+		value.FoldList(
+			value.Split(label.text, "7", func(text value.Text) HostLabel { return HostLabel{text} }),
+			value.IntOf(0),
+			func(count8 value.Int, _ HostLabel) value.Int { return count8.Add(value.IntOf(1)) },
+		).Greater(value.IntOf(1)) ||
+		value.FoldList(
+			value.Split(label.text, "8", func(text value.Text) HostLabel { return HostLabel{text} }),
+			value.IntOf(0),
+			func(count9 value.Int, _ HostLabel) value.Int { return count9.Add(value.IntOf(1)) },
+		).Greater(value.IntOf(1)) ||
+		value.FoldList(
+			value.Split(label.text, "9", func(text value.Text) HostLabel { return HostLabel{text} }),
+			value.IntOf(0),
+			func(count10 value.Int, _ HostLabel) value.Int { return count10.Add(value.IntOf(1)) },
+		).Greater(value.IntOf(1))
+}
+
+// IsAddressHost: ホストが IP アドレスを表すか判定する。コロンを含むホストは IPv6 の表記、最後の要素が数字を含み xn-- を含まないホストは IPv4 の表記とみなす。0x7f.1 や 2130706433 のような別表記も含む
+func (p *Provider) IsAddressHost(host UriHost) bool {
+	// session/redirect-uri/address-host: ホストがコロンを含むか、最後の要素が数字を含み xn-- を含まなければ、IP アドレスとみなす
+	return value.FoldList(
+		value.Split(host.text, ":", func(text value.Text) HostLabel { return HostLabel{text} }),
+		value.IntOf(0),
+		func(count value.Int, _ HostLabel) value.Int { return count.Add(value.IntOf(1)) },
+	).Greater(value.IntOf(1)) ||
+		value.FoldList(
+			value.Split(host.text, ".", func(text value.Text) HostLabel { return HostLabel{text} }),
+			false,
+			func(_ bool, label HostLabel) bool {
+				return p.HasDigit(label) &&
+					value.Equal(
+						value.FoldList(
+							value.Split(label.text, "xn--", func(text value.Text) HostLabel { return HostLabel{text} }),
+							value.IntOf(0),
+							func(count2 value.Int, _ HostLabel) value.Int { return count2.Add(value.IntOf(1)) },
+						),
+						value.IntOf(1),
+					)
+			},
+		)
+}
+
 // EffectiveApplicationType: 登録内容の application_type を返す。省略されていれば web とする
 func (p *Provider) EffectiveApplicationType(declared value.Option[ApplicationType]) ApplicationType {
 	if declaredType, ok := declared.Get(); ok {
@@ -607,12 +687,16 @@ func (p *Provider) PresentationOf(clientParts UriParts, redirectParts UriParts) 
 		Host:           clientParts.Host,
 		RedirectHost:   redirectParts.Host,
 		RedirectScheme: redirectParts.Scheme,
-		Loopback: /* session/client-document/loopback-destination */ (loopbackHosts.Has(redirectParts.Host) ||
-			p.IsLocalhostName(redirectParts.Host)),
+		MayReachLocalApp: /* session/client-document/non-https-destination */ !value.Equal(
+			redirectParts.Scheme,
+			value.Must(ParseUriScheme("https")),
+		) ||
+			/* session/client-document/loopback-destination */ (loopbackHosts.Has(redirectParts.Host) ||
+				p.IsLocalhostName(redirectParts.Host)),
 	}
 }
 
-// ClientPresentation: 文書で登録するクライアントについて、画面に表示する値を返す。host は client_id のホスト名、redirectHost と redirectScheme は redirect_uri のホスト名とスキームである。loopback は、redirect_uri のホストがループバックのときに真になる。登録済みのクライアントには None を返す。redirect_uri には、受け付けた認可リクエストの値を渡す。組み込むアプリケーションは、host を表示し、loopback が真なら、利用者の端末のアプリに認可コードを送ることを警告する
+// ClientPresentation: 文書で登録するクライアントについて、画面に表示する値を返す。host は client_id のホスト名、redirectHost と redirectScheme は redirect_uri のホスト名とスキームである。mayReachLocalApp は、redirect_uri が利用者の端末のアプリに届く可能性があるときに真になる。https 以外のスキームと、ループバックのホストが該当する。名前を解決した結果は調べない。登録済みのクライアントには None を返す。redirect_uri には、受け付けた認可リクエストの値を渡す。組み込むアプリケーションは、host を表示し、mayReachLocalApp が真なら、利用者の端末のアプリに認可コードを送る可能性があることを警告する
 func (p *Provider) ClientPresentation(client ClientId, redirectUri RedirectUri) value.Option[ClientPresentation] {
 	// session/client-document/presented: 文書で登録するクライアントには、client_id のホスト名と、redirect_uri のホスト名とスキームを、画面に渡す
 	if p.UsesMetadataDocument(client) {
@@ -769,7 +853,29 @@ func (p *Provider) DocumentFlowFailure(document ClientDocument) value.Option[Doc
 	return value.Some[DocumentFailure](DocumentFailureNoSupportedGrantType{})
 }
 
-// DocumentFailureOf: 文書の client_id、秘密と鍵、認証の方式、グラントと応答の種類を順に調べ、最初に見つけた失敗の理由を返す
+// IsAmbiguousAddressUri: redirect_uri が https で、ホストが 127.0.0.1 と [::1] 以外の IP アドレスの表記か判定する
+func (p *Provider) IsAmbiguousAddressUri(uri RedirectUri) bool {
+	// session/client-document/redirect-address-uninterpretable: 解釈できない redirect_uri は、登録時の規則が拒否する
+	parts, _, ok := p.ParseRedirectUri(uri).Get()
+	if !ok {
+		return false
+	}
+	// session/client-document/redirect-address: 文書の https の redirect_uri のホストは、127.0.0.1 と [::1] を除き、IP アドレスの表記でない
+	return value.Equal(parts.Scheme, value.Must(ParseUriScheme("https"))) &&
+		p.IsAddressHost(parts.Host) &&
+		!loopbackHosts.Has(parts.Host)
+}
+
+// DocumentAddressFailure: 文書の redirect_uri に、127.0.0.1 と [::1] 以外の IP アドレスの表記があれば、失敗の理由を返す
+func (p *Provider) DocumentAddressFailure(document ClientDocument) value.Option[DocumentFailure] {
+	// session/client-document/redirect-addresses: 文書の redirect_uri に、127.0.0.1 と [::1] 以外の IP アドレスの表記が1つでもあれば、受け入れない
+	if document.RedirectUris.Exists(func(uri RedirectUri) bool { return p.IsAmbiguousAddressUri(uri) }) {
+		return value.Some[DocumentFailure](DocumentFailureAmbiguousRedirectAddress{})
+	}
+	return value.None[DocumentFailure]()
+}
+
+// DocumentFailureOf: 文書の client_id、秘密と鍵、認証の方式、グラントと応答の種類、redirect_uri の IP アドレスの表記を順に調べ、最初に見つけた失敗の理由を返す
 func (p *Provider) DocumentFailureOf(client ClientId, document ClientDocument) value.Option[DocumentFailure] {
 	// session/client-document/check-order: 文書の検証は順に行い、最初に見つけた失敗を返す
 	if identity, ok := p.DocumentIdentityFailure(client, document).Get(); ok {
@@ -783,7 +889,11 @@ func (p *Provider) DocumentFailureOf(client ClientId, document ClientDocument) v
 	if authentication, ok := p.DocumentAuthenticationFailure(document).Get(); ok {
 		return value.Some[DocumentFailure](authentication)
 	}
-	return p.DocumentFlowFailure(document)
+	// session/client-document/check-order: 文書の検証は順に行い、最初に見つけた失敗を返す
+	if flow, ok := p.DocumentFlowFailure(document).Get(); ok {
+		return value.Some[DocumentFailure](flow)
+	}
+	return p.DocumentAddressFailure(document)
 }
 
 // DocumentApplicationType: 文書で登録するクライアントの種別を決める。application_type があればその値、無ければ redirect_uri から決める
@@ -962,7 +1072,7 @@ func (p *Provider) ChallengeMethodSupported(params StartParams) bool {
 		supportedChallengeMethods.Has(params.ChallengeMethod)
 }
 
-// ParameterError: 宛先と prompt 以外のパラメーターを検証し、受け付けられなければ、リダイレクトで返すエラーを返す
+// ParameterError: 宛先と prompt 以外のパラメーターを検証し、受け付けられなければ、エラーを返す。エラーをリダイレクトで返すかは startFailureOf が決める
 func (p *Provider) ParameterError(params StartParams) value.Option[RedirectError] {
 	// session/parameter/malformed: 形式に合わないか重複したパラメーターがあれば、invalid_request の失敗にする
 	if params.Malformed {
@@ -1367,7 +1477,26 @@ func (p *Provider) Authorize(req AuthRequest, pending PendingState, ctx Context,
 	}
 }
 
-// StartRequest: 認可リクエストを検証して開始する。宛先の誤りと、文書が無いか検証に失敗した場合は、リダイレクトを伴わない失敗にする
+// StartFailureOf: 認可の開始の失敗を、利用者の操作なしにリダイレクトで返してよいか判定し、返してはならなければ、リダイレクトを伴わない失敗に変える。登録済みのクライアントの redirect_uri だけを、信頼する宛先とする
+func (p *Provider) StartFailureOf(client ClientId, failure Failure) Failure {
+	// session/start/failure-kept: リダイレクトを伴わない失敗は、理由を変えない
+	switch failure2 := failure.(type) {
+	case FailureRedirected:
+		error2 := failure2.Value
+		// session/start/trusted-destination: 開始の失敗をリダイレクトで返すのは、宛先が登録済みのクライアントの redirect_uri のときだけである
+		if p.config.RegisteredClients.Has(client) {
+			return FailureRedirected{error2}
+		}
+		return FailureNotRedirected{NoRedirectReasonUntrustedDestination}
+	case FailureNotRedirected:
+		reason := failure2.Value
+		return FailureNotRedirected{reason}
+	default:
+		panic(value.Unexpected(failure2))
+	}
+}
+
+// StartRequest: 認可リクエストを検証して開始する。宛先の誤りと、文書が無いか検証に失敗した場合は、リダイレクトを伴わない失敗にする。文書で登録するクライアントのリクエストは、ほかの理由の失敗でも、リダイレクトを伴わない失敗にする
 func (p *Provider) StartRequest(
 	params StartParams,
 	ctx Context,
@@ -1392,7 +1521,7 @@ func (p *Provider) StartRequest(
 				Nonce:         params.Nonce,
 				ClientState:   params.ClientState,
 				ExpiresAt:     p.RequestExpiryAt(now),
-				State:         RequestStateFailed{FailureNotRedirected{reason}},
+				State:         RequestStateFailed{p.StartFailureOf(params.Client, FailureNotRedirected{reason})},
 			},
 			Code: value.None[Code](),
 		}
@@ -1412,13 +1541,13 @@ func (p *Provider) StartRequest(
 				Nonce:         params.Nonce,
 				ClientState:   params.ClientState,
 				ExpiresAt:     p.RequestExpiryAt(now),
-				State:         RequestStateFailed{FailureNotRedirected{reason2}},
+				State:         RequestStateFailed{p.StartFailureOf(params.Client, FailureNotRedirected{reason2})},
 			},
 			Code: value.None[Code](),
 		}
 	}
 	if error2, ok := p.ParameterError(params).Get(); ok {
-		// session/start/parameter-rejected: 宛先が正しく、ほかのパラメーターを受け付けられなければ、そのエラーをリダイレクトで返す失敗にする
+		// session/start/parameter-rejected: 宛先が正しく、ほかのパラメーターを受け付けられなければ、そのエラーの失敗にする
 		return Started{
 			Request: AuthRequest{
 				Binding:       binding,
@@ -1432,7 +1561,7 @@ func (p *Provider) StartRequest(
 				Nonce:         params.Nonce,
 				ClientState:   params.ClientState,
 				ExpiresAt:     p.RequestExpiryAt(now),
-				State:         RequestStateFailed{FailureRedirected{error2}},
+				State:         RequestStateFailed{p.StartFailureOf(params.Client, FailureRedirected{error2})},
 			},
 			Code: value.None[Code](),
 		}
@@ -1453,7 +1582,7 @@ func (p *Provider) StartRequest(
 				Nonce:         params.Nonce,
 				ClientState:   params.ClientState,
 				ExpiresAt:     p.RequestExpiryAt(now),
-				State:         RequestStateFailed{FailureRedirected{RedirectErrorInvalidRequest}},
+				State:         RequestStateFailed{p.StartFailureOf(params.Client, FailureRedirected{RedirectErrorInvalidRequest})},
 			},
 			Code: value.None[Code](),
 		}
@@ -1472,7 +1601,7 @@ func (p *Provider) StartRequest(
 				Nonce:         params.Nonce,
 				ClientState:   params.ClientState,
 				ExpiresAt:     p.RequestExpiryAt(now),
-				State:         RequestStateFailed{FailureRedirected{RedirectErrorInvalidRequest}},
+				State:         RequestStateFailed{p.StartFailureOf(params.Client, FailureRedirected{RedirectErrorInvalidRequest})},
 			},
 			Code: value.None[Code](),
 		}
@@ -1493,7 +1622,7 @@ func (p *Provider) StartRequest(
 				Nonce:         params.Nonce,
 				ClientState:   params.ClientState,
 				ExpiresAt:     p.RequestExpiryAt(now),
-				State:         RequestStateFailed{FailureRedirected{RedirectErrorInvalidRequest}},
+				State:         RequestStateFailed{p.StartFailureOf(params.Client, FailureRedirected{RedirectErrorInvalidRequest})},
 			},
 			Code: value.None[Code](),
 		}
@@ -1522,7 +1651,10 @@ func (p *Provider) StartRequest(
 		return Started{Request: base.WithState(RequestStateIssued{codeId}), Code: value.Some(code)}
 	case AuthorizationRejected:
 		failure := authorization.Value
-		return Started{Request: base.WithState(RequestStateFailed{failure}), Code: value.None[Code]()}
+		return Started{
+			Request: base.WithState(RequestStateFailed{p.StartFailureOf(params.Client, failure)}),
+			Code:    value.None[Code](),
+		}
 	default:
 		panic(value.Unexpected(authorization))
 	}
@@ -1903,6 +2035,12 @@ func (p *Provider) VerifierMatches(code Code, verifier value.Option[CodeVerifier
 	return value.Equal(verifier, value.None[CodeVerifier]())
 }
 
+// DiscoveredCodeBound: 文書で登録するクライアントのコードが、code_challenge を持つか判定する。登録済みのクライアントのコードは、条件を設けない
+func (p *Provider) DiscoveredCodeBound(code Code) bool {
+	// session/exchange/document-client-challenge: 文書で登録するクライアントとしての交換では、code_challenge の無いコードを拒否する
+	return !p.UsesMetadataDocument(code.Client) || !value.Equal(code.CodeChallenge, value.None[CodeChallenge]())
+}
+
 // NotExpired: コードが有効期限内か判定する
 func (p *Provider) NotExpired(code Code, now value.Int) bool {
 	// session/exchange/not-expired: 有効期限を過ぎた認可コードは交換できない
@@ -1926,6 +2064,7 @@ func (p *Provider) ExchangeCode(
 			}
 			if p.RedirectMatches(code, input.RedirectUri) &&
 				p.VerifierMatches(code, input.Verifier) &&
+				p.DiscoveredCodeBound(code) &&
 				p.NotExpired(code, now) {
 				return value.Ok[ExchangeError](
 					Granted{
@@ -2046,6 +2185,8 @@ func (p *Provider) PageReasonOf(reason NoRedirectReason) PageReason {
 		return PageReasonClientDocumentUnavailable
 	case NoRedirectReasonClientDocumentRejected:
 		return PageReasonClientDocumentRejected
+	case NoRedirectReasonUntrustedDestination:
+		return PageReasonUntrustedDestination
 	default:
 		panic(value.Unexpected(reason2))
 	}
@@ -2067,12 +2208,12 @@ func (p *Provider) ReadDestination(
 	return value.Err[UnverifiedDestination](PageReasonUnknownClient)
 }
 
-// UsesTwoMethods: トークンリクエストが、Authorization ヘッダーと本文の client_secret の両方で認証を試みたか判定する。読み取れない値も、認証の試みに数える
+// UsesTwoMethods: トークンリクエストが、Authorization ヘッダーと本文の認証情報の両方か、本文の2つの方法で認証を試みたか判定する。読み取れない値と、対応しない方法の認証情報も、認証の試みに数える
 func (p *Provider) UsesTwoMethods(params TokenParams) bool {
-	// session/token-request/two-methods: Authorization ヘッダーでの認証の試みと、本文の client_secret での認証の試みの両方があれば、2つの認証の方法の併用とする
+	// session/token-request/two-methods: Authorization ヘッダーでの認証の試みと本文での認証の試みの両方があるか、本文に client_secret と対応しない方法の認証情報の両方があれば、2つの認証の方法の併用とする
 	switch header := params.Header.(type) {
 	case HeaderCredentialsNoHeader:
-		return false
+		return value.Is[BodySecretCombinedCredentials](params.BodySecret)
 	case HeaderCredentialsUnusableHeader:
 		switch bodySecret := params.BodySecret.(type) {
 		case BodySecretNoSecret:
@@ -2080,6 +2221,10 @@ func (p *Provider) UsesTwoMethods(params TokenParams) bool {
 		case BodySecretUnreadableSecret:
 			return true
 		case BodySecretReadableSecret:
+			return true
+		case BodySecretUnsupportedCredentials:
+			return true
+		case BodySecretCombinedCredentials:
 			return true
 		default:
 			panic(value.Unexpected(bodySecret))
@@ -2091,6 +2236,10 @@ func (p *Provider) UsesTwoMethods(params TokenParams) bool {
 		case BodySecretUnreadableSecret:
 			return true
 		case BodySecretReadableSecret:
+			return true
+		case BodySecretUnsupportedCredentials:
+			return true
+		case BodySecretCombinedCredentials:
 			return true
 		default:
 			panic(value.Unexpected(bodySecret2))
@@ -2119,13 +2268,13 @@ func (p *Provider) ClientIdsDiffer(params TokenParams) bool {
 	}
 }
 
-// PresentedClientOf: トークンリクエストから、認証するクライアントと認証情報を1組にして取り出す。Authorization ヘッダーか本文の client_secret を読み取れない場合、2つの方法を併用した場合、client_id が無い場合は、None を渡す
+// PresentedClientOf: トークンリクエストから、認証するクライアントと認証情報を1組にして取り出す。Authorization ヘッダーか本文の client_secret を読み取れない場合、対応しない方法の認証情報がある場合、2つの方法を併用した場合、client_id が無い場合は、None を渡す
 func (p *Provider) PresentedClientOf(params TokenParams) value.Option[PresentedClient] {
 	// session/token-request/presented-header: Authorization ヘッダーを読み取れなければ、本文の内容によらず、認証するクライアントを取り出さない
 	switch header := params.Header.(type) {
 	case HeaderCredentialsNoHeader:
 		if named, ok := params.Client.Get(); ok {
-			// session/token-request/presented-body: Authorization ヘッダーが無ければ、本文の client_secret を認証情報にする。client_secret を読み取れなければ、認証するクライアントを取り出さない
+			// session/token-request/presented-body: Authorization ヘッダーが無ければ、本文の client_secret を認証情報にする。client_secret を読み取れないか、対応しない方法の認証情報があれば、認証するクライアントを取り出さない
 			switch bodySecret := params.BodySecret.(type) {
 			case BodySecretNoSecret:
 				return value.Some(PresentedClient{Client: named, Credentials: ClientCredentialsNoCredentials{}})
@@ -2134,6 +2283,10 @@ func (p *Provider) PresentedClientOf(params TokenParams) value.Option[PresentedC
 			case BodySecretReadableSecret:
 				sent := bodySecret.Value
 				return value.Some(PresentedClient{Client: named, Credentials: ClientCredentialsPostCredentials{sent}})
+			case BodySecretUnsupportedCredentials:
+				return value.None[PresentedClient]()
+			case BodySecretCombinedCredentials:
+				return value.None[PresentedClient]()
 			default:
 				panic(value.Unexpected(bodySecret))
 			}
@@ -2143,7 +2296,7 @@ func (p *Provider) PresentedClientOf(params TokenParams) value.Option[PresentedC
 		return value.None[PresentedClient]()
 	case HeaderCredentialsBasicHeader:
 		basic := header.Value
-		// session/token-request/presented-basic: Basic の client_id と client_secret は、本文に client_secret が無い場合だけ認証に使う
+		// session/token-request/presented-basic: Basic の client_id と client_secret は、本文に認証情報が無い場合だけ認証に使う
 		switch bodySecret2 := params.BodySecret.(type) {
 		case BodySecretNoSecret:
 			return value.Some(
@@ -2153,6 +2306,10 @@ func (p *Provider) PresentedClientOf(params TokenParams) value.Option[PresentedC
 			return value.None[PresentedClient]()
 		case BodySecretReadableSecret:
 			return value.None[PresentedClient]()
+		case BodySecretUnsupportedCredentials:
+			return value.None[PresentedClient]()
+		case BodySecretCombinedCredentials:
+			return value.None[PresentedClient]()
 		default:
 			panic(value.Unexpected(bodySecret2))
 		}
@@ -2161,7 +2318,7 @@ func (p *Provider) PresentedClientOf(params TokenParams) value.Option[PresentedC
 	}
 }
 
-// CheckTokenRequest: トークンリクエストのパラメーターとクライアントの認証を確かめ、コードの交換の入力にする。外側の層は、値の無いパラメーターを先に除き、client には本文の client_id だけを渡す。外側の層は、header には、Authorization ヘッダーが無ければ NoHeader を、Basic の client_id と client_secret を読み取れれば BasicHeader を渡し、値が無いか、Basic 以外の方式か、復号できないか、client_id か client_secret が形式に合わなければ UnusableHeader を渡す。外側の層は、方式の名前の大文字と小文字を区別しない。外側の層は、bodySecret には、本文の client_secret が無ければ NoSecret を、形式に合えば ReadableSecret を、形式に合わなければ UnreadableSecret を渡す。外側の層は、Authorization ヘッダーが2つ以上あるか、同じ名前のパラメーターが2つ以上あるか、本文の client_id、grant_type、code、redirect_uri、code_verifier のどれかが形式に合わなければ、malformed を true にする。外側の層は、形式に合わない値を、値が無いものとして渡さない
+// CheckTokenRequest: トークンリクエストのパラメーターとクライアントの認証を確かめ、コードの交換の入力にする。外側の層は、値の無いパラメーターを先に除き、client には本文の client_id だけを渡す。外側の層は、header には、Authorization ヘッダーが無ければ NoHeader を、Basic の client_id と client_secret を読み取れれば BasicHeader を渡し、値が無いか、Basic 以外の方式か、復号できないか、client_id か client_secret が形式に合わなければ UnusableHeader を渡す。外側の層は、方式の名前の大文字と小文字を区別しない。外側の層は、bodySecret には、本文の client_secret が無ければ NoSecret を、形式に合えば ReadableSecret を、形式に合わなければ UnreadableSecret を渡す。外側の層は、本文に client_assertion か client_assertion_type があれば、値を検証せずに UnsupportedCredentials を渡し、client_secret もあれば CombinedCredentials を渡す。外側の層は、対応しない方法の認証情報を、認証情報が無いものとして渡さない。外側の層は、Authorization ヘッダーが2つ以上あるか、同じ名前のパラメーターが2つ以上あるか、本文の client_id、grant_type、code、redirect_uri、code_verifier のどれかが形式に合わなければ、malformed を true にする。外側の層は、形式に合わない値を、値が無いものとして渡さない
 func (p *Provider) CheckTokenRequest(params TokenParams) value.Result[TokenRequest, TokenError] {
 	// session/token-request/malformed: 形式の誤り、パラメーターの重複、2つの認証の方法の併用、ヘッダーと本文の client_id の食い違いは、invalid_request の失敗にする
 	if params.Malformed ||
@@ -2487,7 +2644,7 @@ func (p *Provider) FailureResponse(req AuthRequest, failure Failure) Authorizati
 	switch failure2 := failure.(type) {
 	case FailureRedirected:
 		error2 := failure2.Value
-		// session/http/redirect-error: 宛先を検証した後の失敗は、エラーをリダイレクトで返す
+		// session/http/redirect-error: リダイレクトで返すと決めた失敗は、エラーを redirect_uri へ返す
 		return AuthorizationResponseRedirect{p.RedirectOf(req, AuthorizationResultErrorReturned{p.ErrorCodeOf(error2)})}
 	case FailureNotRedirected:
 		reason := failure2.Value

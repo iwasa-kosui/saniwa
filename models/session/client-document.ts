@@ -5,7 +5,7 @@ import type { ConstraintSpec, FnSpec, P, T } from "../../src/dsl/core.ts";
 import * as dec from "./decisions.ts";
 import { issuer, parseServerUri } from "./id-token.ts";
 import { supportedGrantTypeNames, supportedResponseTypeNames } from "./parameters.ts";
-import { isHttpLoopbackUri, isLocalhostName, loopbackHosts, parseRedirectUri, registeredClients, registrationFindings } from "./redirect-uri.ts";
+import { isAddressHost, isHttpLoopbackUri, isLocalhostName, loopbackHosts, parseRedirectUri, registeredClients, registrationFindings } from "./redirect-uri.ts";
 import * as rq from "./requirements.ts";
 import {
   ApplicationType, ClientAuthentication, ClientDocument, ClientId, ClientIdMetadataDocuments, ClientPresentation, ClientRegistration, DocumentAuthMethod, DocumentCredential, DocumentFailure, DocumentGrantType, DocumentResponse, DocumentResponseType, PathSegment, RedirectUri,
@@ -214,14 +214,21 @@ export const presentationOf = fn2(
       host: clientParts.get("host"),
       redirectHost: redirectParts.get("host"),
       redirectScheme: redirectParts.get("scheme"),
-      loopback: constraint(
+      mayReachLocalApp: constraint(
+        {
+          id: "session/client-document/non-https-destination",
+          title: "redirect_uri のスキームが https でなければ、利用者の端末のアプリに届く可能性があると示す",
+          basis: [byDecision(dec.discoveredClientPresentation)],
+        },
+        redirectParts.get("scheme").neq(UriScheme.lit("https")),
+      ).or(constraint(
         {
           id: "session/client-document/loopback-destination",
-          title: "redirect_uri のホストが 127.0.0.1、[::1]、localhost か、末尾の要素が localhost の名前なら、スキームによらずループバックと示す",
-          basis: [byDecision(dec.discoveredClientPresentation), byDecision(dec.loopbackLiteralHosts)],
+          title: "redirect_uri のホストが 127.0.0.1、[::1]、localhost か、末尾の要素が localhost の名前なら、スキームによらず、利用者の端末のアプリに届く可能性があると示す",
+          basis: [byDecision(dec.discoveredClientPresentation), byDecision(dec.redirectAddressNotation)],
         },
         loopbackHosts.contains(redirectParts.get("host")).or(isLocalhostName.call(redirectParts.get("host"))),
-      ),
+      )),
     }),
 );
 
@@ -234,7 +241,7 @@ const uninterpretable: ConstraintSpec = {
 export const clientPresentation = fn2(
   spec(
     "clientPresentation",
-    "文書で登録するクライアントについて、画面に表示する値を返す。host は client_id のホスト名、redirectHost と redirectScheme は redirect_uri のホスト名とスキームである。loopback は、redirect_uri のホストがループバックのときに真になる。登録済みのクライアントには None を返す。redirect_uri には、受け付けた認可リクエストの値を渡す。組み込むアプリケーションは、host を表示し、loopback が真なら、利用者の端末のアプリに認可コードを送ることを警告する",
+    "文書で登録するクライアントについて、画面に表示する値を返す。host は client_id のホスト名、redirectHost と redirectScheme は redirect_uri のホスト名とスキームである。mayReachLocalApp は、redirect_uri が利用者の端末のアプリに届く可能性があるときに真になる。https 以外のスキームと、ループバックのホストが該当する。名前を解決した結果は調べない。登録済みのクライアントには None を返す。redirect_uri には、受け付けた認可リクエストの値を渡す。組み込むアプリケーションは、host を表示し、mayReachLocalApp が真なら、利用者の端末のアプリに認可コードを送る可能性があることを警告する",
   ),
   param("client", ClientId),
   param("redirectUri", RedirectUri),
@@ -591,6 +598,54 @@ export const documentFlowFailure = fn1(
     ),
 );
 
+export const isAmbiguousAddressUri = fn1(
+  spec("isAmbiguousAddressUri", "redirect_uri が https で、ホストが 127.0.0.1 と [::1] 以外の IP アドレスの表記か判定する"),
+  param("uri", RedirectUri),
+  boolT,
+  (uri) =>
+    matchResult(
+      parseRedirectUri.call(uri),
+      {
+        Ok: arm("parts", (parts) =>
+          constraint(
+            {
+              id: "session/client-document/redirect-address",
+              title: "文書の https の redirect_uri のホストは、127.0.0.1 と [::1] を除き、IP アドレスの表記でない",
+              basis: [byDecision(dec.redirectAddressNotation)],
+            },
+            parts.get("scheme").eq(UriScheme.lit("https"))
+              .and(isAddressHost.call(parts.get("host")))
+              .and(loopbackHosts.contains(parts.get("host")).not()),
+          )),
+        Err: () => bool(false),
+      },
+      {
+        id: "session/client-document/redirect-address-uninterpretable",
+        title: "解釈できない redirect_uri は、登録時の規則が拒否する",
+        basis: [byDecision(dec.documentCheckOrder)],
+      },
+    ),
+);
+
+export const documentAddressFailure = fn1(
+  spec("documentAddressFailure", "文書の redirect_uri に、127.0.0.1 と [::1] 以外の IP アドレスの表記があれば、失敗の理由を返す"),
+  param("document", ClientDocument),
+  optionOf(DocumentFailure),
+  (document) =>
+    ifElse(
+      constraint(
+        {
+          id: "session/client-document/redirect-addresses",
+          title: "文書の redirect_uri に、127.0.0.1 と [::1] 以外の IP アドレスの表記が1つでもあれば、受け入れない",
+          basis: [byDecision(dec.redirectAddressNotation)],
+        },
+        document.get("redirectUris").exists("uri", (uri) => isAmbiguousAddressUri.call(uri)),
+      ),
+      some(DocumentFailure.of("AmbiguousRedirectAddress")),
+      none(DocumentFailure),
+    ),
+);
+
 const firstFailure: ConstraintSpec = {
   id: "session/client-document/check-order",
   title: "文書の検証は順に行い、最初に見つけた失敗を返す",
@@ -598,7 +653,7 @@ const firstFailure: ConstraintSpec = {
 };
 
 export const documentFailureOf = fn2(
-  spec("documentFailureOf", "文書の client_id、秘密と鍵、認証の方式、グラントと応答の種類を順に調べ、最初に見つけた失敗の理由を返す"),
+  spec("documentFailureOf", "文書の client_id、秘密と鍵、認証の方式、グラントと応答の種類、redirect_uri の IP アドレスの表記を順に調べ、最初に見つけた失敗の理由を返す"),
   param("client", ClientId),
   param("document", ClientDocument),
   optionOf(DocumentFailure),
@@ -611,7 +666,11 @@ export const documentFailureOf = fn2(
           None: () =>
             matchOption(documentAuthenticationFailure.call(document), {
               Some: arm("authentication", (authentication) => some(authentication)),
-              None: () => documentFlowFailure.call(document),
+              None: () =>
+                matchOption(documentFlowFailure.call(document), {
+                  Some: arm("flow", (flow) => some(flow)),
+                  None: () => documentAddressFailure.call(document),
+                }, firstFailure),
             }, firstFailure),
         }, firstFailure),
     }, firstFailure),
@@ -722,6 +781,8 @@ export const clientDocumentFns = [
   supportsDeclaredGrantType,
   supportsDeclaredResponseType,
   documentFlowFailure,
+  isAmbiguousAddressUri,
+  documentAddressFailure,
   documentFailureOf,
   documentApplicationType,
   registrationOfDocument,

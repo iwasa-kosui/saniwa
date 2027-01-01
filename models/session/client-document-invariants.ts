@@ -4,14 +4,14 @@ import { discoverable } from "./client-document-samples.ts";
 import * as dc from "./decisions.ts";
 import { providerMetadata } from "./http.ts";
 import { allowedByRegistration, isHttpLoopback, partsEqualExceptPort, withParts } from "./invariants.ts";
-import { loopbackHosts, parseRedirectUri, registeredClients } from "./redirect-uri.ts";
+import { isAddressHost, loopbackHosts, parseRedirectUri, registeredClients } from "./redirect-uri.ts";
 import * as rq from "./requirements.ts";
 import { authorizationResponse } from "./response.ts";
 import {
-  ApplicationType, AuthorizationCode, AuthorizationResponseInput, ClientDocument, ClientId, ClientPresentation, CodeChallenge, DocumentAuthMethod, DocumentCredential, DocumentGrantType,
-  DocumentResponseType, Failure, NoRedirectReason, PageReason, Refusal, RequestId, RequestState, StartParams, UriHost, UriScheme,
+  ApplicationType, AuthorizationCode, AuthorizationResponseInput, ChallengeMethodParam, ClientDocument, ClientId, ClientPresentation, CodeChallenge, Consent, DocumentAuthMethod, DocumentCredential, DocumentGrantType,
+  DocumentResponseType, Failure, NoRedirectReason, PageReason, PromptParam, Refusal, RequestId, RequestObjectUse, RequestState, ResponseTypeParam, ScopeParam, ScopeToken, StartParams, UriHost, UriScheme,
 } from "./types.ts";
-import { attackerGrants, browserIds, clock, codes, contextOf, grants, issuances, requests, submissions, tokens } from "./world.ts";
+import { attackerGrants, browserIds, cancellations, clock, codes, consents, contextOf, failedOperations, grants, issuances, requests, sessionOf, submissions, tokens } from "./world.ts";
 
 type BoolX = ReturnType<typeof bool>;
 type ClientX = ReturnType<typeof ClientId.lit>;
@@ -69,10 +69,21 @@ const secureRedirectUris = (document: DocumentX): BoolX =>
   document.get("redirectUris").size().gt(int(0)).and(
     document.get("redirectUris").forall("listedUri", (listedUri) =>
       matchResult(parseRedirectUri.call(listedUri), {
-        Ok: arm("listedParts", (listedParts) => listedParts.get("scheme").eq(UriScheme.lit("https")).or(nativeDocument(document).and(isHttpLoopback(listedParts)))),
+        Ok: arm("listedParts", (listedParts) => listedParts.get("scheme").eq(UriScheme.lit("https")).or(nativeDocument(document).and(isHttpLoopback(listedParts).or(listedParts.get("scheme").eq(UriScheme.lit("com.example.app")))))),
         Err: () => bool(false),
       })),
   );
+
+const withoutOtherAddresses = (document: DocumentX): BoolX =>
+  document.get("redirectUris").forall("addressedUri", (addressedUri) =>
+    matchResult(parseRedirectUri.call(addressedUri), {
+      Ok: arm("addressedParts", (addressedParts) =>
+        addressedParts.get("scheme").eq(UriScheme.lit("https"))
+          .and(isAddressHost.call(addressedParts.get("host")))
+          .and(loopbackHosts.contains(addressedParts.get("host")).not())
+          .not()),
+      Err: () => bool(true),
+    }));
 
 const documentAcceptable = (submitted: SubmittedX): BoolX =>
   withDocument(submitted, (document) =>
@@ -81,7 +92,8 @@ const documentAcceptable = (submitted: SubmittedX): BoolX =>
       .and(publicClientSelectable(document))
       .and(withoutSharedSecretMethods(document))
       .and(codeFlowDeclared(document))
-      .and(secureRedirectUris(document)));
+      .and(secureRedirectUris(document))
+      .and(withoutOtherAddresses(document)));
 
 const destinationListed = (submitted: SubmittedX): BoolX =>
   withDocument(submitted, (document) =>
@@ -99,12 +111,31 @@ const notRedirected = (rid: RequestX): BoolX =>
     Failed: arm("failure", (failure) => matchSum(failure, { Redirected: () => bool(false), NotRedirected: () => bool(true) })),
   });
 
+const failed = (rid: RequestX): BoolX =>
+  matchSum(requests.at(rid).get("state"), { Pending: () => bool(false), Issued: () => bool(false), Failed: () => bool(true) });
+
+const silentlyAuthorized = (submitted: SubmittedX): BoolX =>
+  sessionOf(submitted.get("browser")).keys().exists("account", (account) =>
+    consents.contains(Consent.make({ account, client: submitted.get("client"), scope: ScopeToken.lit("openid") })));
+
+const parametersAccepted = (submitted: SubmittedX): BoolX =>
+  submitted.get("malformed").not()
+    .and(submitted.get("requestObject").eq(RequestObjectUse.of("Absent")))
+    .and(submitted.get("responseType").eq(ResponseTypeParam.lit("code")))
+    .and(submitted.get("scope").eq(ScopeParam.lit("openid")))
+    .and(submitted.get("codeChallenge").neq(none(CodeChallenge)))
+    .and(submitted.get("challengeMethod").eq(ChallengeMethodParam.lit("S256")))
+    .and(
+      ["", "create", "select_account"].map((prompt) => submitted.get("prompt").eq(PromptParam.lit(prompt))).reduce((any, x) => any.or(x))
+        .or(submitted.get("prompt").eq(PromptParam.lit("none")).and(silentlyAuthorized(submitted))),
+    );
+
 export const documentClientAdmitted = invariant(
   "documentClientAdmitted",
   {
     id: "session/invariant/document-client-admitted",
     title:
-      "文書で登録するクライアントのリクエストは、文書の条件をすべて満たし、redirect_uri が文書にあるときだけ、操作を求めるか、コードを発行するか、エラーをリダイレクトで返す。ほかの場合は、リダイレクトを伴わない失敗になる",
+      "文書で登録するクライアントのリクエストは、文書の条件をすべて満たし、redirect_uri が文書にあるときだけ、操作を求めるか、コードを発行する。この条件を満たし、ほかのパラメーターも正しく、prompt=none なら利用者がログイン済みで同意済みのリクエストは、失敗にならない",
     basis: [
       partial(rq.cimdUrlComparison, "client_id が文字列として異なる文書を拒否することだけを扱う。"),
       applies(rq.cimdDocumentClientId),
@@ -129,10 +160,47 @@ export const documentClientAdmitted = invariant(
       byDecision(dc.documentPublicClientOnly),
       byDecision(dc.documentApplicationTypeInferred),
       byDecision(dc.documentPublishers),
+      byDecision(dc.redirectAddressNotation),
     ],
   },
   requests.keys().forall("request", (rid) =>
-    discoverable(submissions.at(rid).get("client")).implies(notRedirected(rid).eq(admitted(submissions.at(rid)).not()))),
+    discoverable(submissions.at(rid).get("client")).implies(
+      failed(rid).or(admitted(submissions.at(rid)))
+        .and(failed(rid).not().or(admitted(submissions.at(rid)).and(parametersAccepted(submissions.at(rid))).not())),
+    )),
+);
+
+const responseTo = (rid: RequestX, actor: Parameters<typeof contextOf>[0]) =>
+  authorizationResponse.call(AuthorizationResponseInput.make({
+    request: some(requests.at(rid)), presented: some(requests.at(rid).get("binding")), context: contextOf(actor), now: clock, issued: none(AuthorizationCode), refusal: none(Refusal),
+  }));
+
+const operatedByUser = (rid: RequestX): BoolX =>
+  cancellations.exists("cancellation", (cancellation) => cancellation.get("request").eq(rid))
+    .or(failedOperations.exists("failedOperation", (failure) => failure.get("request").eq(rid)));
+
+export const untrustedFailureNotRedirected = invariant(
+  "untrustedFailureNotRedirected",
+  {
+    id: "session/invariant/untrusted-failure-not-redirected",
+    title: "文書で登録するクライアントのリクエストが、利用者の操作なしに失敗したとき、応答はリダイレクトしない",
+    basis: [
+      partial(rq.rfc9700RedirectPrecautions, "文書で登録するクライアントの開始の失敗だけを扱う。"),
+      partial(rq.rfc9700AuthenticateBeforeRedirect, "文書で登録するクライアントの開始の失敗だけを扱う。登録済みのクライアントでは、prompt=none の失敗を含む開始の失敗を、利用者の認証の前にリダイレクトする。ログインの前の取り消しでは、登録済みのクライアントと文書で登録するクライアントのどちらでも、認証の前にリダイレクトする。"),
+      partial(rq.rfc9700RedirectTrustedOnly, "利用者が操作する前の失敗にだけ適用する。ログイン済みで同意済みの利用者には、信頼しない宛先にも、操作なしで認可コードをリダイレクトで返す。"),
+      byDecision(dc.untrustedDestination),
+    ],
+  },
+  requests.keys().forall("request", (rid) =>
+    discoverable(submissions.at(rid).get("client")).and(failed(rid)).and(operatedByUser(rid).not()).implies(
+      browserIds.forall("actor", (actor) =>
+        matchSum(responseTo(rid, actor), {
+          Interact: () => bool(false),
+          Complete: () => bool(false),
+          Redirect: () => bool(false),
+          ShowError: () => bool(true),
+        })),
+    )),
 );
 
 export const registeredDestinationKept = invariant(
@@ -155,21 +223,23 @@ const expectedReason = (submitted: SubmittedX, reason: ReturnType<typeof PageRea
   return isReason("UnknownClient").eq(registered(submitted.get("client")).or(discovered).not())
     .and(isReason("ClientDocumentUnavailable").eq(discovered.and(unfetched)))
     .and(isReason("ClientDocumentRejected").eq(discovered.and(unfetched.not()).and(documentAcceptable(submitted).not())))
-    .and(isReason("MismatchedRedirectUri").eq(registered(submitted.get("client")).or(discovered.and(documentAcceptable(submitted)))));
+    .and(isReason("UntrustedDestination").eq(discovered.and(admitted(submitted))))
+    .and(isReason("MismatchedRedirectUri").eq(registered(submitted.get("client")).or(discovered.and(documentAcceptable(submitted)).and(destinationListed(submitted).not()))));
 };
-
-const responseTo = (rid: RequestX, actor: Parameters<typeof contextOf>[0]) =>
-  authorizationResponse.call(AuthorizationResponseInput.make({
-    request: some(requests.at(rid)), presented: some(requests.at(rid).get("binding")), context: contextOf(actor), now: clock, issued: none(AuthorizationCode), refusal: none(Refusal),
-  }));
 
 export const documentFailureScreen = invariant(
   "documentFailureScreen",
   {
     id: "session/invariant/document-failure-screen",
     title:
-      "リダイレクトを伴わない失敗には、HTTP 400 の画面を返す。画面の理由は、文書で登録するクライアントの文書が無い場合、文書の条件を満たさない場合、redirect_uri が一致しない場合、どちらの方法でも登録できない client_id の場合で異なる",
-    basis: [applies(rq.cimdNoRedirectOnFailure), byDecision(dc.clientDocumentScreens), byDecision(dc.errorPageStatus)],
+      "リダイレクトを伴わない失敗には、HTTP 400 の画面を返す。画面の理由は、文書で登録するクライアントの文書が無い場合、文書の条件を満たさない場合、redirect_uri が一致しない場合、信頼しない宛先への失敗をリダイレクトで返さない場合、どちらの方法でも登録できない client_id の場合で異なる",
+    basis: [
+      applies(rq.cimdNoRedirectOnFailure),
+      partial(rq.rfc9700InformUntrusted, "失敗したことを画面で知らせることだけを扱う。"),
+      byDecision(dc.clientDocumentScreens),
+      byDecision(dc.untrustedDestination),
+      byDecision(dc.errorPageStatus),
+    ],
   },
   requests.keys().forall("request", (rid) =>
     notRedirected(rid).implies(browserIds.forall("actor", (actor) =>
@@ -189,7 +259,7 @@ const presents = (submitted: SubmittedX, shown: ReturnType<typeof ClientPresenta
       Ok: arm("destination", (destination) =>
         shown.get("redirectHost").eq(destination.get("host"))
           .and(shown.get("redirectScheme").eq(destination.get("scheme")))
-          .and(shown.get("loopback").eq(loopbackHosts.contains(destination.get("host"))))),
+          .and(shown.get("mayReachLocalApp").eq(destination.get("scheme").neq(UriScheme.lit("https")).or(loopbackHosts.contains(destination.get("host")))))),
       Err: () => bool(false),
     }));
 
@@ -198,7 +268,7 @@ export const discoveredClientPresented = invariant(
   {
     id: "session/invariant/discovered-client-presented",
     title:
-      "文書で登録するクライアントのリクエストのすべての操作の画面は、client_id のホスト名、redirect_uri のホスト名とスキーム、ループバックかどうかを含む。登録済みのクライアントの画面は、これらを含まない",
+      "文書で登録するクライアントのリクエストのすべての操作の画面は、client_id のホスト名、redirect_uri のホスト名とスキーム、利用者の端末のアプリに届く可能性を含む。登録済みのクライアントの画面は、これらを含まない",
     basis: [partial(rq.cimdHostnameDisplay, "画面に渡すことだけを扱う。表示は外側の層の要求である。"), byDecision(dc.discoveredClientPresentation)],
   },
   requests.keys().forall("request", (rid) =>
@@ -219,7 +289,7 @@ export const documentSupportAnnounced = invariant(
   "documentSupportAnnounced",
   {
     id: "session/invariant/document-support-announced",
-    title: "登録済みでないクライアントに、操作を求めるか、コードを発行するか、エラーをリダイレクトで返すなら、メタデータは文書による登録への対応を示す",
+    title: "登録済みでないクライアントに、操作を求めるか、コードを発行するなら、メタデータは文書による登録への対応を示す",
     basis: [applies(rq.cimdMetadataSupport), byDecision(dc.clientDocumentSetting)],
   },
   requests.keys().forall("request", (rid) =>
@@ -279,6 +349,6 @@ export const reachAttackerDocumentExchange = reach(
 );
 
 export const clientDocumentInvariants = [
-  documentClientAdmitted, registeredDestinationKept, documentFailureScreen, discoveredClientPresented, documentSupportAnnounced, documentClientCodeBound,
+  documentClientAdmitted, untrustedFailureNotRedirected, registeredDestinationKept, documentFailureScreen, discoveredClientPresented, documentSupportAnnounced, documentClientCodeBound,
 ] as const;
 export const clientDocumentReaches = [reachDocumentRejected, reachDocumentExchange, reachDocumentChangedExchange, reachAttackerDocumentExchange] as const;

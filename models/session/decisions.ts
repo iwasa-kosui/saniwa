@@ -107,6 +107,10 @@ import {
   cimdSpecialUseAddresses,
   cimdTokenEndpointFailure,
   cimdUrlNoDotSegments,
+  rfc9700AuthenticateBeforeRedirect,
+  rfc9700InformUntrusted,
+  rfc9700RedirectPrecautions,
+  rfc9700RedirectTrustedOnly,
   dcrApplicationTypeDefault,
   rfc7591UnknownIgnored,
 } from "./requirements.ts";
@@ -567,6 +571,14 @@ export const unreadableClientCredentials = defineDecision({
   relates: [rfcInvalidClient],
 });
 
+export const unsupportedCredentials = defineDecision({
+  id: "saniwa/client-auth/unsupported-credentials",
+  title: "対応しない方法の認証情報は、クライアントの認証の失敗とする",
+  reason:
+    "saniwa は、client_assertion を使う JWT の認証に対応しない。client_assertion か client_assertion_type を無視すると、公開クライアントの認証の試みを、認証情報の無いリクエストとして受け付けてしまう。外側の層は、値を検証せず、対応しない方法の認証情報があることを規則に伝える。規則は、登録済みの公開クライアントを含むすべてのクライアントで、invalid_client を返す。Authorization ヘッダーか client_secret を併用したリクエストは、2つの認証の方法の併用として invalid_request にする。",
+  relates: [rfcInvalidClient, cimdAuthRejectCredentials],
+});
+
 export const tokenOfCode = defineDecision({
   id: "saniwa/token/of-code",
   title: "コードから発行したトークンは、使用済みのコードに記録した識別子で特定する",
@@ -829,7 +841,7 @@ export const documentCheckOrder = defineDecision({
   id: "saniwa/client-document/check-order",
   title: "文書の検証は順に行い、最初に見つけた失敗だけを返す",
   reason:
-    "documentRegistration は、client_id が文書の URL として正しいか、応答の状態コード、読み取りの可否、文書の client_id との一致、秘密と鍵、認証の方式、グラントと応答の種類、登録時の規則の順に調べる。草案は順序を定めない。client_id の URL を最初に調べるのは、文書の URL になりえない client_id に、文書の内容によらず登録内容を返さないためである。外側の層が isClientIdentifierUrl を呼ばずに文書を取得しても、規則が拒否する。応答と文書の client_id を次に調べるのは、別の URL の文書の内容を理由として返さないためである。失敗の理由は、ログと、クライアントの開発者の調査に使う。組み込むアプリケーションは、失敗の理由を利用者の画面に表示しない。",
+    "documentRegistration は、client_id が文書の URL として正しいか、応答の状態コード、読み取りの可否、文書の client_id との一致、秘密と鍵、認証の方式、グラントと応答の種類、redirect_uri の IP アドレスの表記、登録時の規則の順に調べる。草案は順序を定めない。client_id の URL を最初に調べるのは、文書の URL になりえない client_id に、文書の内容によらず登録内容を返さないためである。外側の層が isClientIdentifierUrl を呼ばずに文書を取得しても、規則が拒否する。応答と文書の client_id を次に調べるのは、別の URL の文書の内容を理由として返さないためである。失敗の理由は、ログと、クライアントの開発者の調査に使う。組み込むアプリケーションは、失敗の理由を利用者の画面に表示しない。",
 });
 
 export const documentValueNames = defineDecision({
@@ -891,7 +903,7 @@ export const documentAtStart = defineDecision({
   id: "saniwa/client-document/at-start",
   title: "文書は認可の開始の入力として渡し、コードの交換では取得しない",
   reason:
-    "文書を状態に保存すると、認証していないリクエストが、保存する記録を増やせる。saniwa は、文書を開始の入力として検証し、受け入れた結果を、認可リクエストと認可コードが持つ client_id、redirect_uri、code_challenge に残す。文書で登録するクライアントの認可コードは、開始で文書を受け入れたときだけ存在する。交換は、認可コードに束縛した値と照合し、文書を取得しない。この結果、一度も使われていない client_id で交換すると、invalid_client でなく invalid_grant になる。クライアントが文書を変更しても、進行中のリクエストは、開始のときに受け入れた redirect_uri で続く。文書から削除した redirect_uri は、認可リクエストと認可コードの期限までは使われる。文書による登録を使う配備では、認可リクエストの有効期間を600秒程度にする。",
+    "文書を状態に保存すると、認証していないリクエストが、保存する記録を増やせる。saniwa は、文書を開始の入力として検証し、受け入れた結果を、認可リクエストと認可コードが持つ client_id、redirect_uri、code_challenge に残す。文書で登録するクライアントとして始めたリクエストの認可コードは、開始で文書を受け入れたときだけ存在する。交換は、認可コードに束縛した値と照合し、文書を取得しない。この結果、一度も使われていない client_id で交換すると、invalid_client でなく invalid_grant になる。クライアントが文書を変更しても、進行中のリクエストは、開始のときに受け入れた redirect_uri で続く。文書から削除した redirect_uri は、認可リクエストと認可コードの期限までは使われる。文書による登録を使う配備では、認可リクエストの有効期間を600秒程度にする。",
   relates: [cimdTokenEndpointFailure, cimdAuthRejectCredentials],
 });
 
@@ -905,10 +917,40 @@ export const clientDocumentScreens = defineDecision({
 
 export const discoveredClientPresentation = defineDecision({
   id: "saniwa/client-document/presentation",
-  title: "文書で登録したクライアントのすべての画面に、client_id のホスト名と redirect_uri の宛先を渡す",
+  title: "文書で登録したクライアントの操作の画面に、client_id のホスト名と redirect_uri の宛先を渡す",
   reason:
-    "文書の名前とロゴは、クライアントの自己申告である。ホスト名は、文書を公開できる者を示す。saniwa は、画面の応答にホスト名を含め、自己申告の名前を渡さない。同意の画面だけでなく、ログイン、アカウントの選択、新規登録の画面にも渡す。利用者が認証情報を入力する前に、相手を示すためである。redirect_uri がループバックなら、端末の別のアプリが、ほかのクライアントの client_id を使って認可コードを受け取れる。このため saniwa は、ループバックかどうかを渡し、組み込むアプリケーションが警告を表示する。https のループバックも、コードを端末に送るため、対象に含める。国際化ドメイン名は xn-- の表記のまま渡す。登録済みのクライアントの表示名は、組み込むアプリケーションが持つ。",
+    "文書の名前とロゴは、クライアントの自己申告である。ホスト名は、文書を公開できる者を示す。saniwa は、画面の応答にホスト名を含め、自己申告の名前を渡さない。同意の画面だけでなく、ログイン、アカウントの選択、新規登録の画面にも渡す。利用者が認証情報を入力する前に、相手を示すためである。redirect_uri が利用者の端末のアプリに届くなら、端末の別のアプリが、ほかのクライアントの client_id を使って認可コードを受け取れる。このため saniwa は、端末のアプリに届く可能性を渡し、組み込むアプリケーションが警告を表示する。可能性があるとするのは、https 以外のスキームと、ループバックのホストである。独自スキームは端末のアプリを起動し、https のループバックも端末にコードを送る。https の名前がループバックのアドレスに解決されるかと、端末のアプリが https の URL を引き受けるかは、規則では判定できない。必要な操作が無いリクエストでは、画面を出さずに認可コードをリダイレクトで返す。利用者がログイン済みで、同意を記録済みの場合である。この場合、利用者はホスト名も警告も見ない。国際化ドメイン名は xn-- の表記のまま渡す。登録済みのクライアントの表示名は、組み込むアプリケーションが持つ。",
   relates: [cimdHostnameDisplay],
+});
+
+export const untrustedDestination = defineDecision({
+  id: "saniwa/client-document/untrusted-destination",
+  title: "文書で登録するクライアントの redirect_uri を信頼せず、開始の失敗をリダイレクトで返さない",
+  reason:
+    "文書は誰でも公開できる。開始の失敗をリダイレクトで返すと、攻撃者は、誤ったパラメーターや prompt=none のリンクを利用者に開かせるだけで、利用者を自分のサイトへ移動させられる。RFC 9700 の 4.11.2 は、この攻撃を挙げ、信頼する redirect_uri にだけ自動でリダイレクトするよう求める。saniwa は、文書で登録するクライアントの開始の失敗では、理由を UntrustedDestination とする画面を返す。画面は失敗を知らせるだけで、redirect_uri へ進む選択を設けない。prompt=none が禁じるのは、認証と同意の画面である。失敗を知らせる画面は、利用者に操作を求めない。OpenID Connect Core 1.0 の 3.1.2.6 は、redirect_uri が有効なら、エラーを redirect_uri へ返すことを求める。文書で登録するクライアントには、この要求を適用しない。クライアントは、開始の失敗を受け取れない。受け付けたリクエストを利用者が画面で操作した後の失敗は、ホスト名を画面に渡した後なので、リダイレクトで返す。このため、残る危険がある。利用者がログインの前か後に手続きを取り消すと、OP は信頼しない宛先へエラーをリダイレクトする。RFC 9700 の 4.11.2 は、利用者が拒否したときのリダイレクトも悪用の例に挙げる。saniwa は、この危険を受け入れる。prompt=none で、利用者がログイン済みで同意済みなら、認可コードをリダイレクトで返す。",
+  relates: [rfc9700RedirectPrecautions, rfc9700RedirectTrustedOnly, rfc9700InformUntrusted],
+});
+
+export const trustedRegisteredDestination = defineDecision({
+  id: "saniwa/response/trusted-registered-destination",
+  title: "登録済みのクライアントの redirect_uri を信頼し、利用者の認証より前でもエラーをリダイレクトで返す",
+  reason:
+    "登録済みのクライアントの redirect_uri は、OP の運営者が登録した値である。saniwa は、この値を信頼する宛先とする。RFC 9700 の 4.11.2 は、リダイレクトの前に必ず利用者を認証し、必要なら認証情報の入力を求めるよう要求する。認証情報の入力を求める義務には、silent authentication の例外がある。saniwa は、パラメーターの誤り、prompt=none の失敗、ログインの前の取り消しを、利用者の認証より前にリダイレクトするため、この要求を一部しか満たさない。prompt=none の失敗を不適合に数えるのは、saniwa の厳しい側の読み方である。OpenID Connect Core 1.0 の 3.1.2.6 は、redirect_uri が有効なら、エラーを redirect_uri へ返すことを求め、認証を条件にしない。prompt=none では、未認証の利用者にログインの画面を表示できない。saniwa は、登録済みのクライアントには Core の要求を優先する。運営者は、信頼できない redirect_uri を登録しない。",
+  relates: [rfc9700AuthenticateBeforeRedirect, rfc9700RedirectTrustedOnly],
+});
+
+export const deregisteredClientCodes = defineDecision({
+  id: "saniwa/client-document/deregistered-client-codes",
+  title: "文書で登録するクライアントとしての交換では、code_challenge の無いコードを拒否する",
+  reason:
+    "client_id が URL の機密クライアントの登録を取り消すと、その client_id は、文書で登録するクライアントとして扱われる。取り消しの前に発行したコードは、有効期間が過ぎるまで残る。条件を加えなければ、盗んだコードを client_secret なしで交換できる。文書で登録するクライアントのコードは必ず code_challenge を持つため、saniwa は、code_challenge の無いコードを拒否する。取り消した機密クライアントがリクエストに code_challenge を付けていた場合は、交換に code_verifier が必要である。このコードは client_secret なしで交換できるが、盗んだコードだけでは交換できない。",
+});
+
+export const redirectAddressNotation = defineDecision({
+  id: "saniwa/client-document/redirect-address-notation",
+  title: "文書の https の redirect_uri では、127.0.0.1 と [::1] 以外の IP アドレスを受け入れない",
+  reason:
+    "ブラウザは、127.1、2130706433、0x7f.0.0.1、[0:0:0:0:0:0:0:1]、[::ffff:127.0.0.1] をループバックのアドレスと解釈する。127.0.0.2 のような 127.0.0.0/8 のほかのアドレスも、利用者の端末を指す。表記を1つずつ判定すると、漏れた表記で、端末のアプリに届くことを利用者に示せない。このため saniwa は、表記を判定する代わりに、文書に IP アドレスの redirect_uri があれば文書を拒否する。インターネット上の IP アドレスを使う https の redirect_uri も拒否する。正しい表記の 127.0.0.1 と [::1] は受け入れ、端末のアプリに届く可能性があると示す。IPv4 の表記は、ホストの最後の要素が数字を含むかで見分ける。公開の最上位ドメインの名前で数字を含むのは、xn-- で始まる国際化ドメイン名だけであるため、xn-- を含む要素は除く。この判定は、最後の要素に数字を含むホスト名を、IP アドレスでなくても拒否する。app1 のような1要素のホスト名と、独自の最上位ドメインが該当する。CIMD の文書は公開のホスト名を使う前提のため、saniwa はこの制限を受け入れる。https でない redirect_uri は、表記によらず、端末のアプリに届く可能性があると示す。この条件は、文書で登録するクライアントだけに使う。",
 });
 
 export const documentFetchConditions = defineDecision({
@@ -1141,6 +1183,7 @@ export const decisions = [
   registeredMethodOnly,
   publicWithoutCredentials,
   unreadableClientCredentials,
+  unsupportedCredentials,
   authenticateBeforeCode,
   issuedClientBeforeReplay,
   tokenOfCode,
@@ -1186,6 +1229,10 @@ export const decisions = [
   documentAtStart,
   clientDocumentScreens,
   discoveredClientPresentation,
+  untrustedDestination,
+  trustedRegisteredDestination,
+  deregisteredClientCodes,
+  redirectAddressNotation,
   documentFetchConditions,
   documentPublishers,
   distinctEndpoints,

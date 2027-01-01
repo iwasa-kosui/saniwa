@@ -102,7 +102,7 @@ export const failureResponse = fn2(
       Redirected: because(
         {
           id: "session/http/redirect-error",
-          title: "宛先を検証した後の失敗は、エラーをリダイレクトで返す",
+          title: "リダイレクトで返すと決めた失敗は、エラーを redirect_uri へ返す",
           basis: [applies(rq.rfcErrorCodes), byDecision(dec.responseAsData)],
         },
         arm("error", (error) => AuthorizationResponse.of("Redirect", redirectOf.call(req, AuthorizationResult.of("ErrorReturned", errorCodeOf.call(error))))),

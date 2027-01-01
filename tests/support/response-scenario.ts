@@ -165,7 +165,7 @@ export const responseScenarioOf = (m: Module): readonly ResponseStep[] => {
   unreadable("client_id だけを読み取れなければ、UnknownClient を返す", none, some(uri), "UnknownClient");
   unreadable("redirect_uri だけを読み取れなければ、MismatchedRedirectUri を返す", some("c1"), none, "MismatchedRedirectUri");
   unreadable("両方とも読み取れなければ、UnknownClient を返す", none, none, "UnknownClient");
-  for (const reason of ["UnknownClient", "MismatchedRedirectUri", "ClientDocumentUnavailable", "ClientDocumentRejected"]) {
+  for (const reason of ["UnknownClient", "MismatchedRedirectUri", "ClientDocumentUnavailable", "ClientDocumentRejected", "UntrustedDestination"]) {
     returns(`読み取れない理由 ${reason} の画面は、HTTP 400 とする`, "errorPage", [tag(reason)], record({ status: 400, reason: tag(reason) }));
   }
   returns("未登録の client_id も、宛先として読み取る", "readDestination", [some("cx"), some(uri)], tag("Ok", record({ client: "cx", redirectUri: uri })));
@@ -199,7 +199,7 @@ export const responseScenarioOf = (m: Module): readonly ResponseStep[] => {
         clientId: some(client), redirectUris: set(redirectUri), applicationType: none, authMethods: none, authMethod: none, grantTypes: none, responseTypes: none, credentials: set(),
       })),
     }));
-  const presentation = (redirectHost: string, redirectScheme: string, loopback: boolean): Value => some(record({ host: "client.example", redirectHost, redirectScheme, loopback }));
+  const presentation = (redirectHost: string, redirectScheme: string, mayReachLocalApp: boolean): Value => some(record({ host: "client.example", redirectHost, redirectScheme, mayReachLocalApp }));
   const interactWith = (discovered: Value, screen: Value): Value => tag("Interact", record({ status: 200, client: discoveredClient, discovered, screen, refusal: none }));
   const ownHost = presentation("client.example", "https", false);
   const documentStart = { ...guest, client: discoveredClient, document: documentResponse(discoveredClient, uri) };
@@ -217,13 +217,26 @@ export const responseScenarioOf = (m: Module): readonly ResponseStep[] => {
     { client: "c1", uri: "https://attacker.example/callback", document: documentResponse("c1", "https://attacker.example/callback") }, "MismatchedRedirectUri");
   step("登録済みの client_id では、渡された文書によらず登録内容で開始し、画面に文書の値を含めない", "startRequestAction",
     { ...guest, rid: "d8", document: documentResponse("c1", "https://attacker.example/callback") }, { tag: "Applied", response: opened(4) });
-  step("ループバックの redirect_uri は、文書とポートが異なっても開始し、ループバックと示す", "startRequestAction",
+  step("ループバックの redirect_uri は、文書とポートが異なっても開始し、端末のアプリに届く可能性があると示す", "startRequestAction",
     { ...documentStart, rid: "d9", uri: "http://127.0.0.1:9090/callback", document: documentResponse(discoveredClient, "http://127.0.0.1:8080/callback") },
     { tag: "Applied", response: started(interactWith(presentation("127.0.0.1", "http", true), login), requestCookie(requestSecret, 4)) });
+  refusedStart("文書で登録するクライアントの未認証の prompt=none は、リダイレクトせず、UntrustedDestination の画面を返す", "u1", { raw: "none" }, "UntrustedDestination");
+  refusedStart("文書で登録するクライアントの誤った scope も、リダイレクトせずに画面を返す", "u2", { scope: "" }, "UntrustedDestination");
+  refusedStart("文書で登録するクライアントの対応しない response_type も、リダイレクトせずに画面を返す", "u3", { responseType: "token" }, "UntrustedDestination");
+  refusedStart("文書で登録するクライアントの理解できない prompt も、リダイレクトせずに画面を返す", "u4", { raw: "bogus" }, "UntrustedDestination");
+  refusedStart("文書で登録するクライアントの併用できない prompt も、リダイレクトせずに画面を返す", "u5", { raw: "none login" }, "UntrustedDestination");
+  refusedStart("文書で登録するクライアントの code_challenge の無いリクエストも、リダイレクトせずに画面を返す", "u6", { challenge: none }, "UntrustedDestination");
+  step("登録済みのクライアントの誤った scope は、エラーをリダイレクトで返す", "startRequestAction", { ...guest, rid: "u7", scope: "" }, { tag: "Applied", response: started(redirectWith(tag("ErrorReturned", "invalid_scope"))) });
+  step("文書で登録するクライアントのリクエストを利用者が取り消すと、エラーをリダイレクトで返す", "cancelAction", { rid: "d9", actor: "b9", presented },
+    { tag: "Applied", response: tag("Redirect", record({ status: 303, destination: "http://127.0.0.1:9090/callback", result: tag("ErrorReturned", "access_denied"), clientState: some("s1"), issuer: "https://op.example" })) });
   const documentBrowser = "browser-9".padEnd(43, "x");
   step("文書で登録したクライアントの同意の画面も、ホスト名を含む", "loginAction", { rid: "d1", actor: "b9", presented, account: "a1", browserSecret: documentBrowser },
     { tag: "Applied", response: signedIn(interactWith(ownHost, consent), some(documentBrowser)) });
   step("文書で登録したクライアントへの同意が済むと、発行の完了を求める", "consentAction", { rid: "d1", actor: digestOf(documentBrowser), presented, account: "a1" }, { tag: "Applied", response: tag("Complete") });
+  const documentSilent = { ...documentStart, browser: digestOf(documentBrowser), raw: "none" };
+  const documentCode = "code-4".padEnd(43, "x");
+  step("文書で登録するクライアントでも、ログイン済みで同意済みの prompt=none は、認可コードをリダイレクトで返す", "startRequestAction", { ...documentSilent, rid: "u8", authorizationCode: documentCode }, { tag: "Applied", response: started(redirect(documentCode)) });
+  refusedStart("文書で登録するクライアントの同意の無い scope の prompt=none は、リダイレクトせずに画面を返す", "u9", { browser: documentSilent.browser, raw: "none", scope: "openid email" }, "UntrustedDestination");
   const basicSecret = "secret-of-client-1-abcdefghijklmnopqrstuvwx";
   const postSecret = "secret-of-client-2-abcdefghijklmnopqrstuvwx";
   const basicHeader = tag("BasicHeader", record({ client: "c1", secret: basicSecret }));
@@ -245,6 +258,15 @@ export const responseScenarioOf = (m: Module): readonly ResponseStep[] => {
   tokenRequest("認証情報の無い、文書で登録するクライアントは、交換の入力にする", some(discoveredClient), noHeader, noSecret, exchangeOf(discoveredClient, tag("NoCredentials")));
   tokenRequest("本文の client_secret を送る、文書で登録するクライアントは、invalid_client にする", some(discoveredClient), noHeader, tag("ReadableSecret", postSecret), tokenError("InvalidClient"));
   tokenRequest("文書の URL として正しくない client_id は、invalid_client にする", some("https://client.example/"), noHeader, noSecret, tokenError("InvalidClient"));
+  const unsupported = tag("UnsupportedCredentials");
+  const combined = tag("CombinedCredentials");
+  tokenRequest("対応しない方法の認証情報を送る公開クライアントは、invalid_client にする", some("c3"), noHeader, unsupported, tokenError("InvalidClient"));
+  tokenRequest("対応しない方法の認証情報を送る機密クライアントは、invalid_client にする", some("c2"), noHeader, unsupported, tokenError("InvalidClient"));
+  tokenRequest("対応しない方法の認証情報を送る、文書で登録するクライアントは、invalid_client にする", some(discoveredClient), noHeader, unsupported, tokenError("InvalidClient"));
+  tokenRequest("client_id の無い、対応しない方法の認証情報は、invalid_client にする", none, noHeader, unsupported, tokenError("InvalidClient"));
+  tokenRequest("Basic と対応しない方法の認証情報の併用は、invalid_request にする", some("c1"), basicHeader, unsupported, tokenError("InvalidRequest"));
+  tokenRequest("読み取れないヘッダーと対応しない方法の認証情報の併用は、invalid_request にする", some("c3"), unusableHeader, unsupported, tokenError("InvalidRequest"));
+  tokenRequest("client_secret と対応しない方法の認証情報の併用は、invalid_request にする", some("c2"), noHeader, combined, tokenError("InvalidRequest"));
   tokenRequest("読み取れないヘッダーを持つ公開クライアントは、invalid_client にする", some("c3"), unusableHeader, noSecret, tokenError("InvalidClient"));
   tokenRequest("読み取れないヘッダーだけのリクエストは、invalid_client にする", none, unusableHeader, noSecret, tokenError("InvalidClient"));
   tokenRequest("読み取れない本文の client_secret は、invalid_client にする", some("c3"), noHeader, unreadableSecret, tokenError("InvalidClient"));

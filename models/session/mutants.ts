@@ -719,6 +719,10 @@ export const mutants: readonly Mutation[] = [
     "acceptUnsupportedDocumentMethod", "documentClientAdmitted", "認証の方式に none の無い文書を受け入れる",
     "documentAuthenticationFailure", "session/client-document/none-selectable",
   ),
+  failConstraint(
+    "acceptAddressRedirectUri", "documentClientAdmitted", "127.0.0.1 と [::1] 以外の IP アドレスの redirect_uri を持つ文書を受け入れる",
+    "documentAddressFailure", "session/client-document/redirect-addresses",
+  ),
   {
     name: "preferDocument",
     target: "registeredDestinationKept",
@@ -742,9 +746,38 @@ export const mutants: readonly Mutation[] = [
   },
   stub("hideClientHost", "discoveredClientPresented", "文書で登録するクライアントの画面に、ホスト名を渡さない", "clientPresentation", () => none(ClientPresentation).expr),
   failConstraint(
-    "hideLoopbackDestination", "discoveredClientPresented", "redirect_uri がループバックでも、ループバックでないと示す",
+    "hideLoopbackDestination", "discoveredClientPresented", "https のループバックの redirect_uri を、端末のアプリに届かない宛先と示す",
     "presentationOf", "session/client-document/loopback-destination",
   ),
+  failConstraint(
+    "hideCustomSchemeDestination", "discoveredClientPresented", "独自スキームの redirect_uri を、端末のアプリに届かない宛先と示す",
+    "presentationOf", "session/client-document/non-https-destination",
+  ),
+  dropConstraint(
+    "redirectFailureToUntrusted", "untrustedFailureNotRedirected", "文書で登録するクライアントの開始の失敗を、redirect_uri へのリダイレクトで返す",
+    "startFailureOf", "session/start/trusted-destination",
+  ),
+  {
+    name: "ignoreUnsupportedCredentials",
+    target: "tokenClientRead",
+    summary: "対応しない方法の認証情報を、認証情報が無いものとして扱う",
+    apply: (m) =>
+      rewriteFnBody(m, "presentedClientOf", (e) => {
+        if (e.kind !== "match") return e;
+        const absent = e.branches.find((b) => b.variant === "NoSecret");
+        return absent === undefined
+          ? e
+          : { ...e, branches: e.branches.map((b) => (b.variant === "UnsupportedCredentials" ? { ...absent, variant: b.variant } : b)) };
+      }),
+  },
+  {
+    name: "acceptCombinedCredentials",
+    target: "tokenClientRead",
+    summary: "client_secret と対応しない方法の認証情報の併用を、invalid_request で拒否しない",
+    apply: (m) =>
+      rewriteFnBody(m, "usesTwoMethods", (e) =>
+        e.kind === "binary" && e.op === "eq" && e.right.kind === "variant" && e.right.name === "CombinedCredentials" ? constantFalse : e),
+  },
   changeField("hideDocumentSupport", "documentSupportAnnounced", "文書による登録を使う設定でも、メタデータで対応を否定する", "providerMetadata", "clientIdMetadataDocumentSupported", constantFalse),
   stub("ignoreDocumentRedirectUri", "documentClientCodeBound", "redirect_uri を、文書から作った登録内容と照合しない", "checkDestination", () => none(NoRedirectReason).expr),
   {

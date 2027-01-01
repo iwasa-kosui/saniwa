@@ -1,7 +1,7 @@
 module session {
   // 検査範囲 clientDocument: クライアントのメタデータ文書による登録と、認可リクエストの開始。正直なクライアント、自分の文書を公開する攻撃者のクライアント、登録済みのクライアント、どちらの方法でも登録できない client_id に、正しい文書、無い文書、検証に失敗する文書を組み合わせる。深さは1とする
-  // 対象: 不変条件 invalidDestinationNotRedirected、pkceEnforced。到達確認 reachDocumentRejected
-  // 影響錐の縮約で除いた状態変数: accounts、tokens、events、cancellations、issuances、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies
+  // 対象: 不変条件 documentClientAdmitted、registeredDestinationKept、documentFailureScreen、discoveredClientPresented、documentSupportAnnounced、documentClientCodeBound、authorizationResponseBound、consentRequired。到達確認 なし
+  // 影響錐の縮約で除いた状態変数: tokens、events、cancellations、grants、replayed、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies
   type AccountId = str
   type BrowserId = str
   type ClientId = str
@@ -16,20 +16,23 @@ module session {
   type Prompt = | Prompt_None | Prompt_Login | Prompt_Consent | Prompt_SelectAccount | Prompt_Create
   type Operation = | Operation_Create | Operation_SelectAccount | Operation_Login | Operation_Consent
   type RedirectError = | RedirectError_InvalidRequest | RedirectError_LoginRequired | RedirectError_AccountSelectionRequired | RedirectError_ConsentRequired | RedirectError_AccessDenied | RedirectError_UnsupportedResponseType | RedirectError_InvalidScope | RedirectError_RequestNotSupported | RedirectError_RequestUriNotSupported
-  type NoRedirectReason = | NoRedirectReason_UnknownClient | NoRedirectReason_MismatchedRedirectUri | NoRedirectReason_ClientDocumentUnavailable | NoRedirectReason_ClientDocumentRejected
+  type NoRedirectReason = | NoRedirectReason_UnknownClient | NoRedirectReason_MismatchedRedirectUri | NoRedirectReason_ClientDocumentUnavailable | NoRedirectReason_ClientDocumentRejected | NoRedirectReason_UntrustedDestination
   type PromptError = | PromptError_UnknownValue
+  type Refusal = | Refusal_WrongBrowser | Refusal_NotPending | Refusal_NotNextOperation | Refusal_NotLoggedIn | Refusal_UnknownAccount | Refusal_AlreadyRegistered | Refusal_AccountMismatch
   type Failure = | Failure_Redirected(RedirectError) | Failure_NotRedirected(NoRedirectReason)
   type Authentication = { account: AccountId, at: int }
   type PendingState = { selected: Option_AccountId, done: Set[Operation], authenticated: Option_Authentication }
   type RequestState = | RequestState_Pending(PendingState) | RequestState_Issued(CodeId) | RequestState_Failed(Failure)
   type Consent = { account: AccountId, client: ClientId, scope: ScopeToken }
-  type AuthRequest = { client: ClientId, redirectUri: RedirectUri, scopes: Set[ScopeToken], prompts: Set[Prompt], maxAge: Option_Duration, idTokenHint: Option_AccountId, codeChallenge: Option_CodeChallenge, state: RequestState }
-  type StartParams = { client: ClientId, redirectUri: RedirectUri, prompt: PromptParam, maxAge: Option_Duration, idTokenHint: Option_AccountId, codeChallenge: Option_CodeChallenge, challengeMethod: ChallengeMethodParam, responseType: ResponseTypeParam, scope: ScopeParam, requestObject: RequestObjectUse, malformed: bool, document: Option_DocumentResponse }
-  type Code = { present: bool }
-  type Context = { session: (AccountId -> int), consents: Set[Consent] }
+  type AuthRequest = { binding: RequestBindingId, client: ClientId, redirectUri: RedirectUri, scopes: Set[ScopeToken], prompts: Set[Prompt], maxAge: Option_Duration, idTokenHint: Option_AccountId, codeChallenge: Option_CodeChallenge, clientState: Option_ClientState, expiresAt: int, state: RequestState }
+  type StartParams = { browser: BrowserId, client: ClientId, redirectUri: RedirectUri, prompt: PromptParam, maxAge: Option_Duration, idTokenHint: Option_AccountId, codeChallenge: Option_CodeChallenge, challengeMethod: ChallengeMethodParam, clientState: Option_ClientState, responseType: ResponseTypeParam, scope: ScopeParam, requestObject: RequestObjectUse, malformed: bool, document: Option_DocumentResponse }
+  type Code = { account: AccountId, client: ClientId, redirectUri: RedirectUri, codeChallenge: Option_CodeChallenge }
+  type Context = { accounts: Set[AccountId], session: (AccountId -> int), consents: Set[Consent] }
+  type Advance = { request: AuthRequest }
   type Started = { request: AuthRequest, code: Option_Code }
   type Decision = | Decision_NeedsOperation(Operation) | Decision_Ready(AccountId)
   type Authorization = | Authorization_Waiting(PendingState) | Authorization_Granted(Code) | Authorization_Rejected(Failure)
+  type Issuance = { request: RequestId, account: AccountId, code: CodeId }
   type ApplicationType = | ApplicationType_Web | ApplicationType_Native
   type UriError = | UriError_Unparseable | UriError_PercentEncodedHost | UriError_NotLowercase | UriError_TrailingDotHost | UriError_MissingHost
   type UriScheme = str
@@ -50,9 +53,22 @@ module session {
   type ResponseTypeParam = str
   type ChallengeMethodParam = str
   type RequestObjectUse = | RequestObjectUse_Absent | RequestObjectUse_Request | RequestObjectUse_RequestUri
+  type ClientState = str
+  type ErrorCode = str
+  type AuthorizationResult = | AuthorizationResult_CodeIssued(AuthorizationCode) | AuthorizationResult_ErrorReturned(ErrorCode)
+  type AuthorizationRedirect = { status: int, destination: RedirectUri, result: AuthorizationResult, clientState: Option_ClientState, issuer: ServerUri }
+  type ErrorPage = { status: int, reason: PageReason }
+  type ProviderMetadata = { clientIdMetadataDocumentSupported: bool }
   type AuthorizationCode = str
   type RequestSecret = str
   type SecretDigest = str
+  type PageReason = | PageReason_UnknownClient | PageReason_MismatchedRedirectUri | PageReason_ClientDocumentUnavailable | PageReason_ClientDocumentRejected | PageReason_UntrustedDestination | PageReason_AlreadyCompleted | PageReason_UnknownRequest
+  type ConsentScreen = { account: Option_AccountId, scopes: Set[ScopeToken] }
+  type LoginTarget = | LoginTarget_AnyAccount | LoginTarget_Suggested(AccountId) | LoginTarget_Required(AccountId)
+  type Screen = | Screen_Create | Screen_SelectAccount(Set[AccountId]) | Screen_Login(LoginTarget) | Screen_Consent(ConsentScreen)
+  type InteractionPage = { status: int, client: ClientId, discovered: Option_ClientPresentation, screen: Screen, refusal: Option_Refusal }
+  type AuthorizationResponse = | AuthorizationResponse_Interact(InteractionPage) | AuthorizationResponse_Complete | AuthorizationResponse_Redirect(AuthorizationRedirect) | AuthorizationResponse_ShowError(ErrorPage)
+  type AuthorizationResponseInput = { request: Option_AuthRequest, presented: Option_RequestBindingId, context: Context, now: int, issued: Option_AuthorizationCode, refusal: Option_Refusal }
   type RegistrationRule = | RegistrationRule_RedirectUrisPresent | RegistrationRule_NativePublicClient | RegistrationRule_UriInterpretable | RegistrationRule_NoFragment | RegistrationRule_NoUserinfo | RegistrationRule_WebNoHttp | RegistrationRule_WebNoCustomScheme | RegistrationRule_NativeHttpLoopbackOnly | RegistrationRule_NativeSchemeHasPeriod | RegistrationRule_NativeLocalhostWarned
   type RegistrationFindings = { violations: Set[RegistrationRule] }
   type DocumentCredential = | DocumentCredential_ClientSecret | DocumentCredential_ClientSecretExpiresAt | DocumentCredential_PrivateKey | DocumentCredential_Jwks | DocumentCredential_JwksUri
@@ -61,13 +77,18 @@ module session {
   type DocumentResponseType = str
   type ClientDocument = { clientId: Option_ClientId, redirectUris: Set[RedirectUri], applicationType: Option_ApplicationType, authMethods: Option_Set_DocumentAuthMethod, authMethod: Option_DocumentAuthMethod, grantTypes: Option_Set_DocumentGrantType, responseTypes: Option_Set_DocumentResponseType, credentials: Set[DocumentCredential] }
   type DocumentResponse = { status: int, document: Option_ClientDocument }
-  type DocumentFailure = | DocumentFailure_InvalidClientIdentifier | DocumentFailure_UnexpectedStatus | DocumentFailure_UnreadableDocument | DocumentFailure_ClientIdMismatch | DocumentFailure_SharedSecretIncluded | DocumentFailure_PrivateKeyIncluded | DocumentFailure_BothKeySourcesIncluded | DocumentFailure_SharedSecretMethod | DocumentFailure_MethodNotListed | DocumentFailure_NoSupportedMethod | DocumentFailure_NoSupportedGrantType | DocumentFailure_NoSupportedResponseType | DocumentFailure_RegistrationRejected(Set[RegistrationRule])
+  type DocumentFailure = | DocumentFailure_InvalidClientIdentifier | DocumentFailure_UnexpectedStatus | DocumentFailure_UnreadableDocument | DocumentFailure_ClientIdMismatch | DocumentFailure_SharedSecretIncluded | DocumentFailure_PrivateKeyIncluded | DocumentFailure_BothKeySourcesIncluded | DocumentFailure_SharedSecretMethod | DocumentFailure_MethodNotListed | DocumentFailure_NoSupportedMethod | DocumentFailure_NoSupportedGrantType | DocumentFailure_NoSupportedResponseType | DocumentFailure_AmbiguousRedirectAddress | DocumentFailure_RegistrationRejected(Set[RegistrationRule])
   type ClientIdMetadataDocuments = | ClientIdMetadataDocuments_Disabled | ClientIdMetadataDocuments_Enabled
+  type ClientPresentation = { host: UriHost, redirectHost: UriHost, redirectScheme: UriScheme, mayReachLocalApp: bool }
   type Option_AccountId = | Option_AccountId_Some(AccountId) | Option_AccountId_None
   type Option_ApplicationType = | Option_ApplicationType_Some(ApplicationType) | Option_ApplicationType_None
+  type Option_AuthRequest = | Option_AuthRequest_Some(AuthRequest) | Option_AuthRequest_None
   type Option_Authentication = | Option_Authentication_Some(Authentication) | Option_Authentication_None
+  type Option_AuthorizationCode = | Option_AuthorizationCode_Some(AuthorizationCode) | Option_AuthorizationCode_None
   type Option_ClientDocument = | Option_ClientDocument_Some(ClientDocument) | Option_ClientDocument_None
   type Option_ClientId = | Option_ClientId_Some(ClientId) | Option_ClientId_None
+  type Option_ClientPresentation = | Option_ClientPresentation_Some(ClientPresentation) | Option_ClientPresentation_None
+  type Option_ClientState = | Option_ClientState_Some(ClientState) | Option_ClientState_None
   type Option_Code = | Option_Code_Some(Code) | Option_Code_None
   type Option_CodeChallenge = | Option_CodeChallenge_Some(CodeChallenge) | Option_CodeChallenge_None
   type Option_CodeVerifier = | Option_CodeVerifier_Some(CodeVerifier) | Option_CodeVerifier_None
@@ -77,6 +98,8 @@ module session {
   type Option_Duration = | Option_Duration_Some(Duration) | Option_Duration_None
   type Option_NoRedirectReason = | Option_NoRedirectReason_Some(NoRedirectReason) | Option_NoRedirectReason_None
   type Option_RedirectError = | Option_RedirectError_Some(RedirectError) | Option_RedirectError_None
+  type Option_Refusal = | Option_Refusal_Some(Refusal) | Option_Refusal_None
+  type Option_RequestBindingId = | Option_RequestBindingId_Some(RequestBindingId) | Option_RequestBindingId_None
   type Option_Set_DocumentAuthMethod = | Option_Set_DocumentAuthMethod_Some(Set[DocumentAuthMethod]) | Option_Set_DocumentAuthMethod_None
   type Option_Set_DocumentGrantType = | Option_Set_DocumentGrantType_Some(Set[DocumentGrantType]) | Option_Set_DocumentGrantType_None
   type Option_Set_DocumentResponseType = | Option_Set_DocumentResponseType_Some(Set[DocumentResponseType]) | Option_Set_DocumentResponseType_None
@@ -84,11 +107,14 @@ module session {
   type Option_UriPort = | Option_UriPort_Some(UriPort) | Option_UriPort_None
   type Option_UriQuery = | Option_UriQuery_Some(UriQuery) | Option_UriQuery_None
   type Option_UriUserinfo = | Option_UriUserinfo_Some(UriUserinfo) | Option_UriUserinfo_None
+  type Result_Advance_Refusal = | Result_Advance_Refusal_Ok(Advance) | Result_Advance_Refusal_Err(Refusal)
   type Result_ClientDocument_DocumentFailure = | Result_ClientDocument_DocumentFailure_Ok(ClientDocument) | Result_ClientDocument_DocumentFailure_Err(DocumentFailure)
   type Result_ClientRegistration_DocumentFailure = | Result_ClientRegistration_DocumentFailure_Ok(ClientRegistration) | Result_ClientRegistration_DocumentFailure_Err(DocumentFailure)
   type Result_ClientRegistration_NoRedirectReason = | Result_ClientRegistration_NoRedirectReason_Ok(ClientRegistration) | Result_ClientRegistration_NoRedirectReason_Err(NoRedirectReason)
+  type Result_PendingState_Refusal = | Result_PendingState_Refusal_Ok(PendingState) | Result_PendingState_Refusal_Err(Refusal)
   type Result_Set_Prompt_PromptError = | Result_Set_Prompt_PromptError_Ok(Set[Prompt]) | Result_Set_Prompt_PromptError_Err(PromptError)
   type Result_UriParts_UriError = | Result_UriParts_UriError_Ok(UriParts) | Result_UriParts_UriError_Err(UriError)
+  pure val requestLifetime: Duration = 4
   pure val issuer: ServerUri = "server_issuer"
   pure val registeredClients: (ClientId -> ClientRegistration) = Map(("c1", { applicationType: Option_ApplicationType_None, redirectUris: Set("uri_callback"), authentication: ClientAuthentication_SecretBasic("digest_1") }), ("c2", { applicationType: Option_ApplicationType_Some(ApplicationType_Web), redirectUris: Set("uri_callback_slash"), authentication: ClientAuthentication_SecretPost("digest_2") }), ("c3", { applicationType: Option_ApplicationType_Some(ApplicationType_Native), redirectUris: Set("uri_custom", "uri_loopback", "uri_web_loopback"), authentication: ClientAuthentication_NoAuthentication }), ("c4", { applicationType: Option_ApplicationType_Some(ApplicationType_Web), redirectUris: Set("uri_web_loopback"), authentication: ClientAuthentication_NoAuthentication }))
   pure val loopbackHosts: Set[UriHost] = Set("host_v4", "host_v6", "host_localhost")
@@ -96,32 +122,42 @@ module session {
   pure val supportedResponseTypes: Set[ResponseTypeParam] = Set("response_type_code")
   pure val supportedChallengeMethods: Set[ChallengeMethodParam] = Set("method_s256")
   pure val supportedScopes: Set[ScopeToken] = Set("scope_token_openid", "scope_token_profile", "scope_token_email", "scope_token_address", "scope_token_phone")
+  pure val redirectStatus: int = 303
+  pure val successStatus: int = 200
+  pure val badRequestStatus: int = 400
   pure val clientIdMetadataDocuments: ClientIdMetadataDocuments = ClientIdMetadataDocuments_Enabled
   pure val sharedSecretMethods: Set[DocumentAuthMethod] = Set("client_secret_basic", "client_secret_post", "client_secret_jwt")
   pure val documentGrantTypes: Set[DocumentGrantType] = Set("authorization_code")
   pure val documentResponseTypes: Set[DocumentResponseType] = Set("code")
+  pure val accountIds: Set[AccountId] = Set("a1", "a2")
   pure val browserIds: Set[BrowserId] = Set("b1", "b2")
   pure val clientCandidates: Set[ClientId] = Set("client_document", "attacker_document", "c1", "cx")
   pure val requestIds: Set[RequestId] = Set("q1")
   pure val codeValues: Set[AuthorizationCode] = Set("code_1")
   pure val requestSecrets: Set[RequestSecret] = Set("request_1")
+  pure val maxTime: int = 0
   pure val maxAgeChoices: Set[Option_Duration] = Set(Option_Duration_None)
   pure val hintChoices: Set[Option_AccountId] = Set(Option_AccountId_None)
-  pure val uriChoices: Set[RedirectUri] = Set("uri_callback", "uri_callback_slash", "uri_attacker", "uri_http", "uri_loopback", "uri_loopback_port", "uri_loopback_path")
+  pure val uriChoices: Set[RedirectUri] = Set("uri_callback", "uri_callback_slash", "uri_attacker", "uri_http", "uri_custom", "uri_loopback", "uri_loopback_port", "uri_loopback_path", "uri_web_loopback", "uri_address")
   pure val promptChoices: Set[PromptParam] = Set("prompt_empty", "prompt_none", "prompt_create", "prompt_select_account")
   pure val verifierChoices: Set[Option_CodeVerifier] = Set(Option_CodeVerifier_None, Option_CodeVerifier_Some("verifier_rfc"))
   pure val pkceChoices: Set[PkceRequirement] = Set(PkceRequirement_PublicClients, PkceRequirement_AllClients)
   pure val scenarioChoices: Set[int] = Set(0, 3, 6)
+  pure val clientStateChoices: Set[Option_ClientState] = Set(Option_ClientState_None)
   pure val responseTypeChoices: Set[ResponseTypeParam] = Set("response_type_code")
   pure val scopeChoices: Set[ScopeParam] = Set("scope_openid")
   pure val challengeMethodChoices: Set[ChallengeMethodParam] = Set("method_s256")
   pure val requestObjectChoices: Set[RequestObjectUse] = Set(RequestObjectUse_Absent)
   pure val malformedChoices: Set[bool] = Set(false)
-  pure val documentChoices: Set[Option_DocumentResponse] = Set(Option_DocumentResponse_None, Option_DocumentResponse_Some({ status: 200, document: Option_ClientDocument_Some({ clientId: Option_ClientId_Some("client_document"), redirectUris: Set("uri_callback"), applicationType: Option_ApplicationType_None, authMethods: Option_Set_DocumentAuthMethod_None, authMethod: Option_DocumentAuthMethod_None, grantTypes: Option_Set_DocumentGrantType_None, responseTypes: Option_Set_DocumentResponseType_None, credentials: Set() }) }), Option_DocumentResponse_Some({ status: 200, document: Option_ClientDocument_Some({ clientId: Option_ClientId_Some("client_document"), redirectUris: Set("uri_callback_slash"), applicationType: Option_ApplicationType_None, authMethods: Option_Set_DocumentAuthMethod_None, authMethod: Option_DocumentAuthMethod_None, grantTypes: Option_Set_DocumentGrantType_None, responseTypes: Option_Set_DocumentResponseType_None, credentials: Set() }) }), Option_DocumentResponse_Some({ status: 200, document: Option_ClientDocument_Some({ clientId: Option_ClientId_Some("client_document"), redirectUris: Set("uri_callback"), applicationType: Option_ApplicationType_None, authMethods: Option_Set_DocumentAuthMethod_Some(Set("none", "private_key_jwt")), authMethod: Option_DocumentAuthMethod_Some("private_key_jwt"), grantTypes: Option_Set_DocumentGrantType_Some(Set("authorization_code", "refresh_token")), responseTypes: Option_Set_DocumentResponseType_Some(Set("code", "token")), credentials: Set() }) }), Option_DocumentResponse_Some({ status: 200, document: Option_ClientDocument_Some({ clientId: Option_ClientId_Some("client_document"), redirectUris: Set("uri_loopback"), applicationType: Option_ApplicationType_None, authMethods: Option_Set_DocumentAuthMethod_None, authMethod: Option_DocumentAuthMethod_None, grantTypes: Option_Set_DocumentGrantType_None, responseTypes: Option_Set_DocumentResponseType_None, credentials: Set() }) }), Option_DocumentResponse_Some({ status: 200, document: Option_ClientDocument_Some({ clientId: Option_ClientId_Some("client_document"), redirectUris: Set("uri_loopback"), applicationType: Option_ApplicationType_Some(ApplicationType_Web), authMethods: Option_Set_DocumentAuthMethod_None, authMethod: Option_DocumentAuthMethod_None, grantTypes: Option_Set_DocumentGrantType_None, responseTypes: Option_Set_DocumentResponseType_None, credentials: Set() }) }), Option_DocumentResponse_Some({ status: 200, document: Option_ClientDocument_Some({ clientId: Option_ClientId_Some("client_document"), redirectUris: Set("uri_http"), applicationType: Option_ApplicationType_None, authMethods: Option_Set_DocumentAuthMethod_None, authMethod: Option_DocumentAuthMethod_None, grantTypes: Option_Set_DocumentGrantType_None, responseTypes: Option_Set_DocumentResponseType_None, credentials: Set() }) }), Option_DocumentResponse_Some({ status: 200, document: Option_ClientDocument_Some({ clientId: Option_ClientId_Some("client_document"), redirectUris: Set(), applicationType: Option_ApplicationType_None, authMethods: Option_Set_DocumentAuthMethod_None, authMethod: Option_DocumentAuthMethod_None, grantTypes: Option_Set_DocumentGrantType_None, responseTypes: Option_Set_DocumentResponseType_None, credentials: Set() }) }), Option_DocumentResponse_Some({ status: 404, document: Option_ClientDocument_Some({ clientId: Option_ClientId_Some("client_document"), redirectUris: Set("uri_callback"), applicationType: Option_ApplicationType_None, authMethods: Option_Set_DocumentAuthMethod_None, authMethod: Option_DocumentAuthMethod_None, grantTypes: Option_Set_DocumentGrantType_None, responseTypes: Option_Set_DocumentResponseType_None, credentials: Set() }) }), Option_DocumentResponse_Some({ status: 200, document: Option_ClientDocument_None }), Option_DocumentResponse_Some({ status: 200, document: Option_ClientDocument_Some({ clientId: Option_ClientId_Some("client_document"), redirectUris: Set("uri_callback"), applicationType: Option_ApplicationType_None, authMethods: Option_Set_DocumentAuthMethod_None, authMethod: Option_DocumentAuthMethod_None, grantTypes: Option_Set_DocumentGrantType_None, responseTypes: Option_Set_DocumentResponseType_None, credentials: Set(DocumentCredential_ClientSecret) }) }), Option_DocumentResponse_Some({ status: 200, document: Option_ClientDocument_Some({ clientId: Option_ClientId_Some("client_document"), redirectUris: Set("uri_callback"), applicationType: Option_ApplicationType_None, authMethods: Option_Set_DocumentAuthMethod_None, authMethod: Option_DocumentAuthMethod_None, grantTypes: Option_Set_DocumentGrantType_None, responseTypes: Option_Set_DocumentResponseType_None, credentials: Set(DocumentCredential_ClientSecretExpiresAt) }) }), Option_DocumentResponse_Some({ status: 200, document: Option_ClientDocument_Some({ clientId: Option_ClientId_Some("client_document"), redirectUris: Set("uri_callback"), applicationType: Option_ApplicationType_None, authMethods: Option_Set_DocumentAuthMethod_None, authMethod: Option_DocumentAuthMethod_None, grantTypes: Option_Set_DocumentGrantType_None, responseTypes: Option_Set_DocumentResponseType_None, credentials: Set(DocumentCredential_Jwks, DocumentCredential_PrivateKey) }) }), Option_DocumentResponse_Some({ status: 200, document: Option_ClientDocument_Some({ clientId: Option_ClientId_Some("client_document"), redirectUris: Set("uri_callback"), applicationType: Option_ApplicationType_None, authMethods: Option_Set_DocumentAuthMethod_None, authMethod: Option_DocumentAuthMethod_None, grantTypes: Option_Set_DocumentGrantType_None, responseTypes: Option_Set_DocumentResponseType_None, credentials: Set(DocumentCredential_Jwks, DocumentCredential_JwksUri) }) }), Option_DocumentResponse_Some({ status: 200, document: Option_ClientDocument_Some({ clientId: Option_ClientId_Some("client_document"), redirectUris: Set("uri_callback"), applicationType: Option_ApplicationType_None, authMethods: Option_Set_DocumentAuthMethod_Some(Set("none", "client_secret_post")), authMethod: Option_DocumentAuthMethod_None, grantTypes: Option_Set_DocumentGrantType_None, responseTypes: Option_Set_DocumentResponseType_None, credentials: Set() }) }), Option_DocumentResponse_Some({ status: 200, document: Option_ClientDocument_Some({ clientId: Option_ClientId_Some("client_document"), redirectUris: Set("uri_callback"), applicationType: Option_ApplicationType_None, authMethods: Option_Set_DocumentAuthMethod_None, authMethod: Option_DocumentAuthMethod_Some("private_key_jwt"), grantTypes: Option_Set_DocumentGrantType_None, responseTypes: Option_Set_DocumentResponseType_None, credentials: Set() }) }), Option_DocumentResponse_Some({ status: 200, document: Option_ClientDocument_Some({ clientId: Option_ClientId_Some("client_document"), redirectUris: Set("uri_callback"), applicationType: Option_ApplicationType_None, authMethods: Option_Set_DocumentAuthMethod_Some(Set("none")), authMethod: Option_DocumentAuthMethod_Some("private_key_jwt"), grantTypes: Option_Set_DocumentGrantType_None, responseTypes: Option_Set_DocumentResponseType_None, credentials: Set() }) }), Option_DocumentResponse_Some({ status: 200, document: Option_ClientDocument_Some({ clientId: Option_ClientId_Some("client_document"), redirectUris: Set("uri_callback"), applicationType: Option_ApplicationType_None, authMethods: Option_Set_DocumentAuthMethod_None, authMethod: Option_DocumentAuthMethod_None, grantTypes: Option_Set_DocumentGrantType_Some(Set("refresh_token")), responseTypes: Option_Set_DocumentResponseType_None, credentials: Set() }) }), Option_DocumentResponse_Some({ status: 200, document: Option_ClientDocument_Some({ clientId: Option_ClientId_Some("client_document"), redirectUris: Set("uri_callback"), applicationType: Option_ApplicationType_None, authMethods: Option_Set_DocumentAuthMethod_None, authMethod: Option_DocumentAuthMethod_None, grantTypes: Option_Set_DocumentGrantType_None, responseTypes: Option_Set_DocumentResponseType_Some(Set("token")), credentials: Set() }) }), Option_DocumentResponse_Some({ status: 200, document: Option_ClientDocument_Some({ clientId: Option_ClientId_Some("attacker_document"), redirectUris: Set("uri_attacker"), applicationType: Option_ApplicationType_None, authMethods: Option_Set_DocumentAuthMethod_None, authMethod: Option_DocumentAuthMethod_None, grantTypes: Option_Set_DocumentGrantType_None, responseTypes: Option_Set_DocumentResponseType_None, credentials: Set() }) }), Option_DocumentResponse_Some({ status: 200, document: Option_ClientDocument_Some({ clientId: Option_ClientId_Some("attacker_document"), redirectUris: Set("uri_callback"), applicationType: Option_ApplicationType_None, authMethods: Option_Set_DocumentAuthMethod_None, authMethod: Option_DocumentAuthMethod_None, grantTypes: Option_Set_DocumentGrantType_None, responseTypes: Option_Set_DocumentResponseType_None, credentials: Set() }) }), Option_DocumentResponse_Some({ status: 200, document: Option_ClientDocument_Some({ clientId: Option_ClientId_Some("c1"), redirectUris: Set("uri_attacker"), applicationType: Option_ApplicationType_None, authMethods: Option_Set_DocumentAuthMethod_None, authMethod: Option_DocumentAuthMethod_None, grantTypes: Option_Set_DocumentGrantType_None, responseTypes: Option_Set_DocumentResponseType_None, credentials: Set() }) }), Option_DocumentResponse_Some({ status: 200, document: Option_ClientDocument_Some({ clientId: Option_ClientId_Some("cx"), redirectUris: Set("uri_callback"), applicationType: Option_ApplicationType_None, authMethods: Option_Set_DocumentAuthMethod_None, authMethod: Option_DocumentAuthMethod_None, grantTypes: Option_Set_DocumentGrantType_None, responseTypes: Option_Set_DocumentResponseType_None, credentials: Set() }) }))
+  pure val documentChoices: Set[Option_DocumentResponse] = Set(Option_DocumentResponse_None, Option_DocumentResponse_Some({ status: 200, document: Option_ClientDocument_Some({ clientId: Option_ClientId_Some("client_document"), redirectUris: Set("uri_callback"), applicationType: Option_ApplicationType_None, authMethods: Option_Set_DocumentAuthMethod_None, authMethod: Option_DocumentAuthMethod_None, grantTypes: Option_Set_DocumentGrantType_None, responseTypes: Option_Set_DocumentResponseType_None, credentials: Set() }) }), Option_DocumentResponse_Some({ status: 200, document: Option_ClientDocument_Some({ clientId: Option_ClientId_Some("client_document"), redirectUris: Set("uri_callback_slash"), applicationType: Option_ApplicationType_None, authMethods: Option_Set_DocumentAuthMethod_None, authMethod: Option_DocumentAuthMethod_None, grantTypes: Option_Set_DocumentGrantType_None, responseTypes: Option_Set_DocumentResponseType_None, credentials: Set() }) }), Option_DocumentResponse_Some({ status: 200, document: Option_ClientDocument_Some({ clientId: Option_ClientId_Some("client_document"), redirectUris: Set("uri_callback"), applicationType: Option_ApplicationType_None, authMethods: Option_Set_DocumentAuthMethod_Some(Set("none", "private_key_jwt")), authMethod: Option_DocumentAuthMethod_Some("private_key_jwt"), grantTypes: Option_Set_DocumentGrantType_Some(Set("authorization_code", "refresh_token")), responseTypes: Option_Set_DocumentResponseType_Some(Set("code", "token")), credentials: Set() }) }), Option_DocumentResponse_Some({ status: 200, document: Option_ClientDocument_Some({ clientId: Option_ClientId_Some("client_document"), redirectUris: Set("uri_loopback"), applicationType: Option_ApplicationType_None, authMethods: Option_Set_DocumentAuthMethod_None, authMethod: Option_DocumentAuthMethod_None, grantTypes: Option_Set_DocumentGrantType_None, responseTypes: Option_Set_DocumentResponseType_None, credentials: Set() }) }), Option_DocumentResponse_Some({ status: 200, document: Option_ClientDocument_Some({ clientId: Option_ClientId_Some("client_document"), redirectUris: Set("uri_web_loopback"), applicationType: Option_ApplicationType_None, authMethods: Option_Set_DocumentAuthMethod_None, authMethod: Option_DocumentAuthMethod_None, grantTypes: Option_Set_DocumentGrantType_None, responseTypes: Option_Set_DocumentResponseType_None, credentials: Set() }) }), Option_DocumentResponse_Some({ status: 200, document: Option_ClientDocument_Some({ clientId: Option_ClientId_Some("client_document"), redirectUris: Set("uri_address"), applicationType: Option_ApplicationType_None, authMethods: Option_Set_DocumentAuthMethod_None, authMethod: Option_DocumentAuthMethod_None, grantTypes: Option_Set_DocumentGrantType_None, responseTypes: Option_Set_DocumentResponseType_None, credentials: Set() }) }), Option_DocumentResponse_Some({ status: 200, document: Option_ClientDocument_Some({ clientId: Option_ClientId_Some("client_document"), redirectUris: Set("uri_custom"), applicationType: Option_ApplicationType_Some(ApplicationType_Native), authMethods: Option_Set_DocumentAuthMethod_None, authMethod: Option_DocumentAuthMethod_None, grantTypes: Option_Set_DocumentGrantType_None, responseTypes: Option_Set_DocumentResponseType_None, credentials: Set() }) }), Option_DocumentResponse_Some({ status: 200, document: Option_ClientDocument_Some({ clientId: Option_ClientId_Some("client_document"), redirectUris: Set("uri_loopback"), applicationType: Option_ApplicationType_Some(ApplicationType_Web), authMethods: Option_Set_DocumentAuthMethod_None, authMethod: Option_DocumentAuthMethod_None, grantTypes: Option_Set_DocumentGrantType_None, responseTypes: Option_Set_DocumentResponseType_None, credentials: Set() }) }), Option_DocumentResponse_Some({ status: 200, document: Option_ClientDocument_Some({ clientId: Option_ClientId_Some("client_document"), redirectUris: Set("uri_http"), applicationType: Option_ApplicationType_None, authMethods: Option_Set_DocumentAuthMethod_None, authMethod: Option_DocumentAuthMethod_None, grantTypes: Option_Set_DocumentGrantType_None, responseTypes: Option_Set_DocumentResponseType_None, credentials: Set() }) }), Option_DocumentResponse_Some({ status: 200, document: Option_ClientDocument_Some({ clientId: Option_ClientId_Some("client_document"), redirectUris: Set(), applicationType: Option_ApplicationType_None, authMethods: Option_Set_DocumentAuthMethod_None, authMethod: Option_DocumentAuthMethod_None, grantTypes: Option_Set_DocumentGrantType_None, responseTypes: Option_Set_DocumentResponseType_None, credentials: Set() }) }), Option_DocumentResponse_Some({ status: 404, document: Option_ClientDocument_Some({ clientId: Option_ClientId_Some("client_document"), redirectUris: Set("uri_callback"), applicationType: Option_ApplicationType_None, authMethods: Option_Set_DocumentAuthMethod_None, authMethod: Option_DocumentAuthMethod_None, grantTypes: Option_Set_DocumentGrantType_None, responseTypes: Option_Set_DocumentResponseType_None, credentials: Set() }) }), Option_DocumentResponse_Some({ status: 200, document: Option_ClientDocument_None }), Option_DocumentResponse_Some({ status: 200, document: Option_ClientDocument_Some({ clientId: Option_ClientId_Some("client_document"), redirectUris: Set("uri_callback"), applicationType: Option_ApplicationType_None, authMethods: Option_Set_DocumentAuthMethod_None, authMethod: Option_DocumentAuthMethod_None, grantTypes: Option_Set_DocumentGrantType_None, responseTypes: Option_Set_DocumentResponseType_None, credentials: Set(DocumentCredential_ClientSecret) }) }), Option_DocumentResponse_Some({ status: 200, document: Option_ClientDocument_Some({ clientId: Option_ClientId_Some("client_document"), redirectUris: Set("uri_callback"), applicationType: Option_ApplicationType_None, authMethods: Option_Set_DocumentAuthMethod_None, authMethod: Option_DocumentAuthMethod_None, grantTypes: Option_Set_DocumentGrantType_None, responseTypes: Option_Set_DocumentResponseType_None, credentials: Set(DocumentCredential_ClientSecretExpiresAt) }) }), Option_DocumentResponse_Some({ status: 200, document: Option_ClientDocument_Some({ clientId: Option_ClientId_Some("client_document"), redirectUris: Set("uri_callback"), applicationType: Option_ApplicationType_None, authMethods: Option_Set_DocumentAuthMethod_None, authMethod: Option_DocumentAuthMethod_None, grantTypes: Option_Set_DocumentGrantType_None, responseTypes: Option_Set_DocumentResponseType_None, credentials: Set(DocumentCredential_Jwks, DocumentCredential_PrivateKey) }) }), Option_DocumentResponse_Some({ status: 200, document: Option_ClientDocument_Some({ clientId: Option_ClientId_Some("client_document"), redirectUris: Set("uri_callback"), applicationType: Option_ApplicationType_None, authMethods: Option_Set_DocumentAuthMethod_None, authMethod: Option_DocumentAuthMethod_None, grantTypes: Option_Set_DocumentGrantType_None, responseTypes: Option_Set_DocumentResponseType_None, credentials: Set(DocumentCredential_Jwks, DocumentCredential_JwksUri) }) }), Option_DocumentResponse_Some({ status: 200, document: Option_ClientDocument_Some({ clientId: Option_ClientId_Some("client_document"), redirectUris: Set("uri_callback"), applicationType: Option_ApplicationType_None, authMethods: Option_Set_DocumentAuthMethod_Some(Set("none", "client_secret_post")), authMethod: Option_DocumentAuthMethod_None, grantTypes: Option_Set_DocumentGrantType_None, responseTypes: Option_Set_DocumentResponseType_None, credentials: Set() }) }), Option_DocumentResponse_Some({ status: 200, document: Option_ClientDocument_Some({ clientId: Option_ClientId_Some("client_document"), redirectUris: Set("uri_callback"), applicationType: Option_ApplicationType_None, authMethods: Option_Set_DocumentAuthMethod_None, authMethod: Option_DocumentAuthMethod_Some("private_key_jwt"), grantTypes: Option_Set_DocumentGrantType_None, responseTypes: Option_Set_DocumentResponseType_None, credentials: Set() }) }), Option_DocumentResponse_Some({ status: 200, document: Option_ClientDocument_Some({ clientId: Option_ClientId_Some("client_document"), redirectUris: Set("uri_callback"), applicationType: Option_ApplicationType_None, authMethods: Option_Set_DocumentAuthMethod_Some(Set("none")), authMethod: Option_DocumentAuthMethod_Some("private_key_jwt"), grantTypes: Option_Set_DocumentGrantType_None, responseTypes: Option_Set_DocumentResponseType_None, credentials: Set() }) }), Option_DocumentResponse_Some({ status: 200, document: Option_ClientDocument_Some({ clientId: Option_ClientId_Some("client_document"), redirectUris: Set("uri_callback"), applicationType: Option_ApplicationType_None, authMethods: Option_Set_DocumentAuthMethod_None, authMethod: Option_DocumentAuthMethod_None, grantTypes: Option_Set_DocumentGrantType_Some(Set("refresh_token")), responseTypes: Option_Set_DocumentResponseType_None, credentials: Set() }) }), Option_DocumentResponse_Some({ status: 200, document: Option_ClientDocument_Some({ clientId: Option_ClientId_Some("client_document"), redirectUris: Set("uri_callback"), applicationType: Option_ApplicationType_None, authMethods: Option_Set_DocumentAuthMethod_None, authMethod: Option_DocumentAuthMethod_None, grantTypes: Option_Set_DocumentGrantType_None, responseTypes: Option_Set_DocumentResponseType_Some(Set("token")), credentials: Set() }) }), Option_DocumentResponse_Some({ status: 200, document: Option_ClientDocument_Some({ clientId: Option_ClientId_Some("attacker_document"), redirectUris: Set("uri_attacker"), applicationType: Option_ApplicationType_None, authMethods: Option_Set_DocumentAuthMethod_None, authMethod: Option_DocumentAuthMethod_None, grantTypes: Option_Set_DocumentGrantType_None, responseTypes: Option_Set_DocumentResponseType_None, credentials: Set() }) }), Option_DocumentResponse_Some({ status: 200, document: Option_ClientDocument_Some({ clientId: Option_ClientId_Some("attacker_document"), redirectUris: Set("uri_callback"), applicationType: Option_ApplicationType_None, authMethods: Option_Set_DocumentAuthMethod_None, authMethod: Option_DocumentAuthMethod_None, grantTypes: Option_Set_DocumentGrantType_None, responseTypes: Option_Set_DocumentResponseType_None, credentials: Set() }) }), Option_DocumentResponse_Some({ status: 200, document: Option_ClientDocument_Some({ clientId: Option_ClientId_Some("c1"), redirectUris: Set("uri_attacker"), applicationType: Option_ApplicationType_None, authMethods: Option_Set_DocumentAuthMethod_None, authMethod: Option_DocumentAuthMethod_None, grantTypes: Option_Set_DocumentGrantType_None, responseTypes: Option_Set_DocumentResponseType_None, credentials: Set() }) }), Option_DocumentResponse_Some({ status: 200, document: Option_ClientDocument_Some({ clientId: Option_ClientId_Some("cx"), redirectUris: Set("uri_callback"), applicationType: Option_ApplicationType_None, authMethods: Option_Set_DocumentAuthMethod_None, authMethod: Option_DocumentAuthMethod_None, grantTypes: Option_Set_DocumentGrantType_None, responseTypes: Option_Set_DocumentResponseType_None, credentials: Set() }) }))
   
   // S256 の code_challenge を code_verifier から計算する
   // Quint 向けの抽象で置換 (具体定義は DSL に保持)
   pure def s256Challenge(verifier: CodeVerifier): CodeChallenge = if ((verifier == "verifier_rfc")) "challenge_rfc" else if ((verifier == "verifier_a")) "challenge_a" else "challenge_b"
+  
+  // 認可リクエストの期限を、開始時刻に設定の有効期間を足して求める
+  // Quint 向けの抽象で置換 (具体定義は DSL に保持)
+  pure def requestExpiryAt(startedAt: int): int = if (((startedAt + requestLifetime) > maxTime)) (maxTime + 1) else (startedAt + requestLifetime)
   
   // 認可コードから、保存に使う識別子を求める
   // Quint 向けの抽象で置換 (具体定義は DSL に保持)
@@ -147,11 +183,24 @@ module session {
   // 制約 session/redirect-uri/interpretation: 解釈できない redirect_uri は、失敗として返す
   //   出典: rfc6749/redirect-endpoint/absolute-uri RFC 6749 3.1.2 (MUST)
   //   出典: saniwa/redirect-uri/verbatim-text 設計判断
-  pure def parseRedirectUri(uri: RedirectUri): Result_UriParts_UriError = if ((uri == "uri_callback")) Result_UriParts_UriError_Ok({ scheme: "scheme_https", hasAuthority: true, userinfo: Option_UriUserinfo_None, host: "host_client", port: Option_UriPort_None, path: "path_callback", query: Option_UriQuery_None, fragment: Option_UriFragment_None }) else if ((uri == "uri_callback_slash")) Result_UriParts_UriError_Ok({ scheme: "scheme_https", hasAuthority: true, userinfo: Option_UriUserinfo_None, host: "host_client", port: Option_UriPort_None, path: "path_callback_slash", query: Option_UriQuery_None, fragment: Option_UriFragment_None }) else if ((uri == "uri_attacker")) Result_UriParts_UriError_Ok({ scheme: "scheme_https", hasAuthority: true, userinfo: Option_UriUserinfo_None, host: "host_attacker", port: Option_UriPort_None, path: "path_callback", query: Option_UriQuery_None, fragment: Option_UriFragment_None }) else if ((uri == "uri_http")) Result_UriParts_UriError_Ok({ scheme: "scheme_http", hasAuthority: true, userinfo: Option_UriUserinfo_None, host: "host_client", port: Option_UriPort_None, path: "path_callback", query: Option_UriQuery_None, fragment: Option_UriFragment_None }) else if ((uri == "uri_custom")) Result_UriParts_UriError_Ok({ scheme: "scheme_custom", hasAuthority: false, userinfo: Option_UriUserinfo_None, host: "host_none", port: Option_UriPort_None, path: "path_callback", query: Option_UriQuery_None, fragment: Option_UriFragment_None }) else if ((uri == "uri_loopback")) Result_UriParts_UriError_Ok({ scheme: "scheme_http", hasAuthority: true, userinfo: Option_UriUserinfo_None, host: "host_v4", port: Option_UriPort_Some("port_8080"), path: "path_callback", query: Option_UriQuery_None, fragment: Option_UriFragment_None }) else if ((uri == "uri_loopback_port")) Result_UriParts_UriError_Ok({ scheme: "scheme_http", hasAuthority: true, userinfo: Option_UriUserinfo_None, host: "host_v4", port: Option_UriPort_Some("port_9090"), path: "path_callback", query: Option_UriQuery_None, fragment: Option_UriFragment_None }) else if ((uri == "uri_loopback_path")) Result_UriParts_UriError_Ok({ scheme: "scheme_http", hasAuthority: true, userinfo: Option_UriUserinfo_None, host: "host_v4", port: Option_UriPort_Some("port_8080"), path: "path_other", query: Option_UriQuery_None, fragment: Option_UriFragment_None }) else if ((uri == "uri_loopback_host")) Result_UriParts_UriError_Ok({ scheme: "scheme_http", hasAuthority: true, userinfo: Option_UriUserinfo_None, host: "host_localhost", port: Option_UriPort_Some("port_8080"), path: "path_callback", query: Option_UriQuery_None, fragment: Option_UriFragment_None }) else if ((uri == "uri_web_loopback")) Result_UriParts_UriError_Ok({ scheme: "scheme_https", hasAuthority: true, userinfo: Option_UriUserinfo_None, host: "host_v4", port: Option_UriPort_Some("port_8443"), path: "path_callback", query: Option_UriQuery_None, fragment: Option_UriFragment_None }) else if ((uri == "uri_web_loopback_port")) Result_UriParts_UriError_Ok({ scheme: "scheme_https", hasAuthority: true, userinfo: Option_UriUserinfo_None, host: "host_v4", port: Option_UriPort_Some("port_9443"), path: "path_callback", query: Option_UriQuery_None, fragment: Option_UriFragment_None }) else Result_UriParts_UriError_Err(UriError_Unparseable)
+  pure def parseRedirectUri(uri: RedirectUri): Result_UriParts_UriError = if ((uri == "uri_callback")) Result_UriParts_UriError_Ok({ scheme: "scheme_https", hasAuthority: true, userinfo: Option_UriUserinfo_None, host: "host_client", port: Option_UriPort_None, path: "path_callback", query: Option_UriQuery_None, fragment: Option_UriFragment_None }) else if ((uri == "uri_callback_slash")) Result_UriParts_UriError_Ok({ scheme: "scheme_https", hasAuthority: true, userinfo: Option_UriUserinfo_None, host: "host_client", port: Option_UriPort_None, path: "path_callback_slash", query: Option_UriQuery_None, fragment: Option_UriFragment_None }) else if ((uri == "uri_attacker")) Result_UriParts_UriError_Ok({ scheme: "scheme_https", hasAuthority: true, userinfo: Option_UriUserinfo_None, host: "host_attacker", port: Option_UriPort_None, path: "path_callback", query: Option_UriQuery_None, fragment: Option_UriFragment_None }) else if ((uri == "uri_http")) Result_UriParts_UriError_Ok({ scheme: "scheme_http", hasAuthority: true, userinfo: Option_UriUserinfo_None, host: "host_client", port: Option_UriPort_None, path: "path_callback", query: Option_UriQuery_None, fragment: Option_UriFragment_None }) else if ((uri == "uri_custom")) Result_UriParts_UriError_Ok({ scheme: "scheme_custom", hasAuthority: false, userinfo: Option_UriUserinfo_None, host: "host_none", port: Option_UriPort_None, path: "path_callback", query: Option_UriQuery_None, fragment: Option_UriFragment_None }) else if ((uri == "uri_loopback")) Result_UriParts_UriError_Ok({ scheme: "scheme_http", hasAuthority: true, userinfo: Option_UriUserinfo_None, host: "host_v4", port: Option_UriPort_Some("port_8080"), path: "path_callback", query: Option_UriQuery_None, fragment: Option_UriFragment_None }) else if ((uri == "uri_loopback_port")) Result_UriParts_UriError_Ok({ scheme: "scheme_http", hasAuthority: true, userinfo: Option_UriUserinfo_None, host: "host_v4", port: Option_UriPort_Some("port_9090"), path: "path_callback", query: Option_UriQuery_None, fragment: Option_UriFragment_None }) else if ((uri == "uri_loopback_path")) Result_UriParts_UriError_Ok({ scheme: "scheme_http", hasAuthority: true, userinfo: Option_UriUserinfo_None, host: "host_v4", port: Option_UriPort_Some("port_8080"), path: "path_other", query: Option_UriQuery_None, fragment: Option_UriFragment_None }) else if ((uri == "uri_loopback_host")) Result_UriParts_UriError_Ok({ scheme: "scheme_http", hasAuthority: true, userinfo: Option_UriUserinfo_None, host: "host_localhost", port: Option_UriPort_Some("port_8080"), path: "path_callback", query: Option_UriQuery_None, fragment: Option_UriFragment_None }) else if ((uri == "uri_web_loopback")) Result_UriParts_UriError_Ok({ scheme: "scheme_https", hasAuthority: true, userinfo: Option_UriUserinfo_None, host: "host_v4", port: Option_UriPort_Some("port_8443"), path: "path_callback", query: Option_UriQuery_None, fragment: Option_UriFragment_None }) else if ((uri == "uri_web_loopback_port")) Result_UriParts_UriError_Ok({ scheme: "scheme_https", hasAuthority: true, userinfo: Option_UriUserinfo_None, host: "host_v4", port: Option_UriPort_Some("port_9443"), path: "path_callback", query: Option_UriQuery_None, fragment: Option_UriFragment_None }) else if ((uri == "uri_address")) Result_UriParts_UriError_Ok({ scheme: "scheme_https", hasAuthority: true, userinfo: Option_UriUserinfo_None, host: "host_address", port: Option_UriPort_None, path: "path_callback", query: Option_UriQuery_None, fragment: Option_UriFragment_None }) else Result_UriParts_UriError_Err(UriError_Unparseable)
   
   // スキームをピリオドで区切った要素の数を返す
   // Quint 向けの抽象で置換 (具体定義は DSL に保持)
   pure def schemeLabelCount(scheme: UriScheme): int = if ((scheme == "scheme_custom")) 3 else if (((scheme == "scheme_https") or (scheme == "scheme_http"))) 1 else 0
+  
+  // ホストをピリオドで区切った最後の要素が localhost か判定する
+  // Quint 向けの抽象で置換 (具体定義は DSL に保持)
+  // 制約 session/redirect-uri/localhost-name: ホストの最後の要素が localhost である
+  //   出典: rfc8252/loopback/localhost-discouraged RFC 8252 8.3 (NOT RECOMMENDED)
+  //   出典: saniwa/redirect-uri/localhost-names-warned 設計判断
+  pure def isLocalhostName(host: UriHost): bool = (host == "host_localhost")
+  
+  // ホストが IP アドレスを表すか判定する。コロンを含むホストは IPv6 の表記、最後の要素が数字を含み xn-- を含まないホストは IPv4 の表記とみなす。0x7f.1 や 2130706433 のような別表記も含む
+  // Quint 向けの抽象で置換 (具体定義は DSL に保持)
+  // 制約 session/redirect-uri/address-host: ホストがコロンを含むか、最後の要素が数字を含み xn-- を含まなければ、IP アドレスとみなす
+  //   出典: saniwa/client-document/redirect-address-notation 設計判断
+  pure def isAddressHost(host: UriHost): bool = (((host == "host_v4") or (host == "host_v6")) or (host == "host_address"))
   
   // 登録内容の application_type を返す。省略されていれば web とする
   // 制約 session/registration/application-type-default: application_type が省略されていれば web とする
@@ -338,6 +387,28 @@ module session {
   //   出典: saniwa/client-document/registered-first 設計判断
   pure def usesMetadataDocument(client: ClientId): bool = ((clientDocumentsEnabled and not(registeredClients.keys().contains(client))) and isClientIdentifierUrl(client))
   
+  // client_id と redirect_uri の部品から、文書で登録したクライアントの画面に表示する値を作る
+  // 制約 session/client-document/non-https-destination: redirect_uri のスキームが https でなければ、利用者の端末のアプリに届く可能性があると示す
+  //   出典: saniwa/client-document/presentation 設計判断
+  // 制約 session/client-document/loopback-destination: redirect_uri のホストが 127.0.0.1、[::1]、localhost か、末尾の要素が localhost の名前なら、スキームによらず、利用者の端末のアプリに届く可能性があると示す
+  //   出典: saniwa/client-document/presentation 設計判断
+  //   出典: saniwa/client-document/redirect-address-notation 設計判断
+  pure def presentationOf(clientParts: UriParts, redirectParts: UriParts): ClientPresentation = { host: clientParts.host, redirectHost: redirectParts.host, redirectScheme: redirectParts.scheme, mayReachLocalApp: ((redirectParts.scheme != "scheme_https") or (loopbackHosts.contains(redirectParts.host) or isLocalhostName(redirectParts.host))) }
+  
+  // 文書で登録するクライアントについて、画面に表示する値を返す。host は client_id のホスト名、redirectHost と redirectScheme は redirect_uri のホスト名とスキームである。mayReachLocalApp は、redirect_uri が利用者の端末のアプリに届く可能性があるときに真になる。https 以外のスキームと、ループバックのホストが該当する。名前を解決した結果は調べない。登録済みのクライアントには None を返す。redirect_uri には、受け付けた認可リクエストの値を渡す。組み込むアプリケーションは、host を表示し、mayReachLocalApp が真なら、利用者の端末のアプリに認可コードを送る可能性があることを警告する
+  // 制約 session/client-document/presented: 文書で登録するクライアントには、client_id のホスト名と、redirect_uri のホスト名とスキームを、画面に渡す
+  //   出典: oauth-cimd/display/hostname OAuth Client ID Metadata Document 10.6 (SHOULD)
+  //   出典: saniwa/client-document/presentation 設計判断
+  // 制約 session/client-document/presented-parts: 画面に渡す値は、client_id と redirect_uri を URL として解釈できるときだけ作る。受け付けた認可リクエストの値は、どちらも解釈できる
+  //   出典: saniwa/client-document/presentation 設計判断
+  pure def clientPresentation(client: ClientId, redirectUri: RedirectUri): Option_ClientPresentation = if (usesMetadataDocument(client)) match parseClientIdentifier(client) {
+    | Result_UriParts_UriError_Ok(clientParts) => match parseRedirectUri(redirectUri) {
+        | Result_UriParts_UriError_Ok(redirectParts) => Option_ClientPresentation_Some(presentationOf(clientParts, redirectParts))
+        | Result_UriParts_UriError_Err(_) => Option_ClientPresentation_None
+      }
+    | Result_UriParts_UriError_Err(_) => Option_ClientPresentation_None
+  } else Option_ClientPresentation_None
+  
   // 取得した応答から、検証する文書を取り出す。状態コードが 200 でないか、外側の層が文書を読み取れなかったら、失敗を返す
   // 制約 session/client-document/status: 文書の応答の状態コードは 200 である
   //   出典: oauth-cimd/document/status-ok OAuth Client ID Metadata Document 4 (MUST)
@@ -436,7 +507,22 @@ module session {
   // 文書の grant_types か response_types に、OP が対応する値が1つも無ければ、失敗の理由を返す
   pure def documentFlowFailure(document: ClientDocument): Option_DocumentFailure = if (supportsDeclaredGrantType(document)) if (supportsDeclaredResponseType(document)) Option_DocumentFailure_None else Option_DocumentFailure_Some(DocumentFailure_NoSupportedResponseType) else Option_DocumentFailure_Some(DocumentFailure_NoSupportedGrantType)
   
-  // 文書の client_id、秘密と鍵、認証の方式、グラントと応答の種類を順に調べ、最初に見つけた失敗の理由を返す
+  // redirect_uri が https で、ホストが 127.0.0.1 と [::1] 以外の IP アドレスの表記か判定する
+  // 制約 session/client-document/redirect-address-uninterpretable: 解釈できない redirect_uri は、登録時の規則が拒否する
+  //   出典: saniwa/client-document/check-order 設計判断
+  // 制約 session/client-document/redirect-address: 文書の https の redirect_uri のホストは、127.0.0.1 と [::1] を除き、IP アドレスの表記でない
+  //   出典: saniwa/client-document/redirect-address-notation 設計判断
+  pure def isAmbiguousAddressUri(uri: RedirectUri): bool = match parseRedirectUri(uri) {
+    | Result_UriParts_UriError_Ok(parts) => (((parts.scheme == "scheme_https") and isAddressHost(parts.host)) and not(loopbackHosts.contains(parts.host)))
+    | Result_UriParts_UriError_Err(_) => false
+  }
+  
+  // 文書の redirect_uri に、127.0.0.1 と [::1] 以外の IP アドレスの表記があれば、失敗の理由を返す
+  // 制約 session/client-document/redirect-addresses: 文書の redirect_uri に、127.0.0.1 と [::1] 以外の IP アドレスの表記が1つでもあれば、受け入れない
+  //   出典: saniwa/client-document/redirect-address-notation 設計判断
+  pure def documentAddressFailure(document: ClientDocument): Option_DocumentFailure = if (document.redirectUris.exists(uri => isAmbiguousAddressUri(uri))) Option_DocumentFailure_Some(DocumentFailure_AmbiguousRedirectAddress) else Option_DocumentFailure_None
+  
+  // 文書の client_id、秘密と鍵、認証の方式、グラントと応答の種類、redirect_uri の IP アドレスの表記を順に調べ、最初に見つけた失敗の理由を返す
   // 制約 session/client-document/check-order: 文書の検証は順に行い、最初に見つけた失敗を返す
   //   出典: saniwa/client-document/check-order 設計判断
   pure def documentFailureOf(client: ClientId, document: ClientDocument): Option_DocumentFailure = match documentIdentityFailure(client, document) {
@@ -445,7 +531,10 @@ module session {
         | Option_DocumentFailure_Some(credential) => Option_DocumentFailure_Some(credential)
         | Option_DocumentFailure_None => match documentAuthenticationFailure(document) {
             | Option_DocumentFailure_Some(authentication) => Option_DocumentFailure_Some(authentication)
-            | Option_DocumentFailure_None => documentFlowFailure(document)
+            | Option_DocumentFailure_None => match documentFlowFailure(document) {
+                | Option_DocumentFailure_Some(flow) => Option_DocumentFailure_Some(flow)
+                | Option_DocumentFailure_None => documentAddressFailure(document)
+              }
           }
       }
   }
@@ -534,7 +623,7 @@ module session {
   //   出典: saniwa/pkce/s256-only 設計判断
   pure def challengeMethodSupported(params: StartParams): bool = ((params.codeChallenge == Option_CodeChallenge_None) or supportedChallengeMethods.contains(params.challengeMethod))
   
-  // 宛先と prompt 以外のパラメーターを検証し、受け付けられなければ、リダイレクトで返すエラーを返す
+  // 宛先と prompt 以外のパラメーターを検証し、受け付けられなければ、エラーを返す。エラーをリダイレクトで返すかは startFailureOf が決める
   // 制約 session/parameter/malformed: 形式に合わないか重複したパラメーターがあれば、invalid_request の失敗にする
   //   出典: rfc6749/authorization-endpoint/parameter-once RFC 6749 3.1 (MUST NOT)
   //   出典: rfc6749/error-response/invalid-request RFC 6749 4.1.2.1 (語なし)
@@ -589,6 +678,19 @@ module session {
   pure def effectivePrompts(prompts: Set[Prompt], maxAge: Option_Duration): Set[Prompt] = match maxAge {
     | Option_Duration_Some(limit) => if ((limit == 0)) prompts.union(Set(Prompt_Login)) else prompts
     | Option_Duration_None => prompts
+  }
+  
+  // id_token_hint のアカウントと異なるか判定する
+  // 制約 session/hint/absent-no-mismatch: id_token_hint が無ければ、不一致としない
+  //   出典: saniwa/parameter/absent-not-applied 設計判断
+  // 制約 session/hint/subject-mismatch: id_token_hint の利用者と異なるアカウントには肯定応答を返さない
+  //   出典: oidc-core/id-token-hint/error-if-other-user OpenID Connect Core 1.0 3.1.2.1 (MUST)
+  //   出典: oidc-core/auth-request/sub-other-user OpenID Connect Core 1.0 3.1.2.2 (MUST NOT)
+  //   出典: oidc-core/auth-request/sub-positive-only OpenID Connect Core 1.0 3.1.2.2 (MUST)
+  //   出典: oidc-core/prompt-login/error-if-cannot OpenID Connect Core 1.0 3.1.2.1 (MUST)
+  pure def hintMismatch(hint: Option_AccountId, account: AccountId): bool = match hint {
+    | Option_AccountId_Some(hinted) => (hinted != account)
+    | Option_AccountId_None => false
   }
   
   // 対象アカウントの候補を、選択済み、id_token_hint、ログイン済みの順に決める
@@ -768,15 +870,30 @@ module session {
   //   出典: oidc-core/authenticate/prompt-none-no-interaction OpenID Connect Core 1.0 3.1.2.3 (MUST NOT)
   //   出典: oidc-core/prompt-none/error-sentence OpenID Connect Core 1.0 3.1.2.1 (語なし)
   pure def authorize(req: AuthRequest, pending: PendingState, ctx: Context, now: int): Authorization = match nextOperation(req, pending, ctx, now) {
-    | Decision_Ready(account) => Authorization_Granted({ present: true })
+    | Decision_Ready(account) => Authorization_Granted({ account: account, client: req.client, redirectUri: req.redirectUri, codeChallenge: req.codeChallenge })
     | Decision_NeedsOperation(operation) => if (req.prompts.contains(Prompt_None)) Authorization_Rejected(Failure_Redirected(errorFor(operation))) else Authorization_Waiting(pending)
   }
   
-  // 認可リクエストを検証して開始する。宛先の誤りと、文書が無いか検証に失敗した場合は、リダイレクトを伴わない失敗にする
+  // 認可の開始の失敗を、利用者の操作なしにリダイレクトで返してよいか判定し、返してはならなければ、リダイレクトを伴わない失敗に変える。登録済みのクライアントの redirect_uri だけを、信頼する宛先とする
+  // 制約 session/start/failure-kept: リダイレクトを伴わない失敗は、理由を変えない
+  //   出典: saniwa/client-document/untrusted-destination 設計判断
+  // 制約 session/start/trusted-destination: 開始の失敗をリダイレクトで返すのは、宛先が登録済みのクライアントの redirect_uri のときだけである
+  //   出典: rfc9700/open-redirector/trusted-only RFC 9700 4.11.2 (SHOULD)
+  //   出典: rfc9700/open-redirector/precautions RFC 9700 4.11.2 (MUST)
+  //   出典: rfc9700/open-redirector/authenticate-first RFC 9700 4.11.2 (MUST)
+  //   出典: rfc9700/open-redirector/inform-user RFC 9700 4.11.2 (MAY)
+  //   出典: saniwa/client-document/untrusted-destination 設計判断
+  //   出典: saniwa/response/trusted-registered-destination 設計判断
+  pure def startFailureOf(client: ClientId, failure: Failure): Failure = match failure {
+    | Failure_Redirected(error) => if (registeredClients.keys().contains(client)) Failure_Redirected(error) else Failure_NotRedirected(NoRedirectReason_UntrustedDestination)
+    | Failure_NotRedirected(reason) => Failure_NotRedirected(reason)
+  }
+  
+  // 認可リクエストを検証して開始する。宛先の誤りと、文書が無いか検証に失敗した場合は、リダイレクトを伴わない失敗にする。文書で登録するクライアントのリクエストは、ほかの理由の失敗でも、リダイレクトを伴わない失敗にする
   // 制約 session/start/destination-rejected: 宛先が不正なリクエストは、リダイレクトを伴わない失敗にする
   //   出典: rfc6749/redirect-error/no-automatic-redirect RFC 6749 4.1.2.1 (MUST NOT)
   //   出典: oidc-core/auth-request/validate OpenID Connect Core 1.0 3.1.2.2 (MUST)
-  // 制約 session/start/parameter-rejected: 宛先が正しく、ほかのパラメーターを受け付けられなければ、そのエラーをリダイレクトで返す失敗にする
+  // 制約 session/start/parameter-rejected: 宛先が正しく、ほかのパラメーターを受け付けられなければ、そのエラーの失敗にする
   //   出典: oidc-core/auth-request/error-response OpenID Connect Core 1.0 3.1.2.2 (MUST)
   //   出典: saniwa/parameter/check-order 設計判断
   // 制約 session/start/prompt-rejected: prompt を分解できなければ、invalid_request の失敗にする
@@ -791,19 +908,19 @@ module session {
   // 制約 session/start/authorization-outcome: 認可の結果を、リクエストの状態に対応づける
   //   出典: saniwa/request/authorization-outcome 設計判断
   pure def startRequest(params: StartParams, ctx: Context, now: int, codeId: CodeId, binding: RequestBindingId, settings: OpSettings): Started = match registrationOf(params.client, params.document) {
-    | Result_ClientRegistration_NoRedirectReason_Err(reason) => { request: { client: params.client, redirectUri: params.redirectUri, scopes: requestedScopes(params.scope), prompts: Set(), maxAge: params.maxAge, idTokenHint: params.idTokenHint, codeChallenge: params.codeChallenge, state: RequestState_Failed(Failure_NotRedirected(reason)) }, code: Option_Code_None }
+    | Result_ClientRegistration_NoRedirectReason_Err(reason) => { request: { binding: binding, client: params.client, redirectUri: params.redirectUri, scopes: requestedScopes(params.scope), prompts: Set(), maxAge: params.maxAge, idTokenHint: params.idTokenHint, codeChallenge: params.codeChallenge, clientState: params.clientState, expiresAt: requestExpiryAt(now), state: RequestState_Failed(startFailureOf(params.client, Failure_NotRedirected(reason))) }, code: Option_Code_None }
     | Result_ClientRegistration_NoRedirectReason_Ok(registration) => match checkDestination(registration, params.redirectUri) {
-        | Option_NoRedirectReason_Some(reason) => { request: { client: params.client, redirectUri: params.redirectUri, scopes: requestedScopes(params.scope), prompts: Set(), maxAge: params.maxAge, idTokenHint: params.idTokenHint, codeChallenge: params.codeChallenge, state: RequestState_Failed(Failure_NotRedirected(reason)) }, code: Option_Code_None }
+        | Option_NoRedirectReason_Some(reason) => { request: { binding: binding, client: params.client, redirectUri: params.redirectUri, scopes: requestedScopes(params.scope), prompts: Set(), maxAge: params.maxAge, idTokenHint: params.idTokenHint, codeChallenge: params.codeChallenge, clientState: params.clientState, expiresAt: requestExpiryAt(now), state: RequestState_Failed(startFailureOf(params.client, Failure_NotRedirected(reason))) }, code: Option_Code_None }
         | Option_NoRedirectReason_None => match parameterError(params) {
-            | Option_RedirectError_Some(error) => { request: { client: params.client, redirectUri: params.redirectUri, scopes: requestedScopes(params.scope), prompts: Set(), maxAge: params.maxAge, idTokenHint: params.idTokenHint, codeChallenge: params.codeChallenge, state: RequestState_Failed(Failure_Redirected(error)) }, code: Option_Code_None }
+            | Option_RedirectError_Some(error) => { request: { binding: binding, client: params.client, redirectUri: params.redirectUri, scopes: requestedScopes(params.scope), prompts: Set(), maxAge: params.maxAge, idTokenHint: params.idTokenHint, codeChallenge: params.codeChallenge, clientState: params.clientState, expiresAt: requestExpiryAt(now), state: RequestState_Failed(startFailureOf(params.client, Failure_Redirected(error))) }, code: Option_Code_None }
             | Option_RedirectError_None => match parsePrompt(params.prompt) {
-                | Result_Set_Prompt_PromptError_Err(_) => { request: { client: params.client, redirectUri: params.redirectUri, scopes: requestedScopes(params.scope), prompts: Set(), maxAge: params.maxAge, idTokenHint: params.idTokenHint, codeChallenge: params.codeChallenge, state: RequestState_Failed(Failure_Redirected(RedirectError_InvalidRequest)) }, code: Option_Code_None }
-                | Result_Set_Prompt_PromptError_Ok(prompts) => if (hasPromptConflict(prompts)) { request: { client: params.client, redirectUri: params.redirectUri, scopes: requestedScopes(params.scope), prompts: prompts, maxAge: params.maxAge, idTokenHint: params.idTokenHint, codeChallenge: params.codeChallenge, state: RequestState_Failed(Failure_Redirected(RedirectError_InvalidRequest)) }, code: Option_Code_None } else if (((params.codeChallenge == Option_CodeChallenge_None) and pkceRequired(settings, registration.authentication))) { request: { client: params.client, redirectUri: params.redirectUri, scopes: requestedScopes(params.scope), prompts: prompts, maxAge: params.maxAge, idTokenHint: params.idTokenHint, codeChallenge: params.codeChallenge, state: RequestState_Failed(Failure_Redirected(RedirectError_InvalidRequest)) }, code: Option_Code_None } else {
-                    val base = { client: params.client, redirectUri: params.redirectUri, scopes: requestedScopes(params.scope), prompts: prompts, maxAge: params.maxAge, idTokenHint: params.idTokenHint, codeChallenge: params.codeChallenge, state: RequestState_Pending(initialPending) }
+                | Result_Set_Prompt_PromptError_Err(_) => { request: { binding: binding, client: params.client, redirectUri: params.redirectUri, scopes: requestedScopes(params.scope), prompts: Set(), maxAge: params.maxAge, idTokenHint: params.idTokenHint, codeChallenge: params.codeChallenge, clientState: params.clientState, expiresAt: requestExpiryAt(now), state: RequestState_Failed(startFailureOf(params.client, Failure_Redirected(RedirectError_InvalidRequest))) }, code: Option_Code_None }
+                | Result_Set_Prompt_PromptError_Ok(prompts) => if (hasPromptConflict(prompts)) { request: { binding: binding, client: params.client, redirectUri: params.redirectUri, scopes: requestedScopes(params.scope), prompts: prompts, maxAge: params.maxAge, idTokenHint: params.idTokenHint, codeChallenge: params.codeChallenge, clientState: params.clientState, expiresAt: requestExpiryAt(now), state: RequestState_Failed(startFailureOf(params.client, Failure_Redirected(RedirectError_InvalidRequest))) }, code: Option_Code_None } else if (((params.codeChallenge == Option_CodeChallenge_None) and pkceRequired(settings, registration.authentication))) { request: { binding: binding, client: params.client, redirectUri: params.redirectUri, scopes: requestedScopes(params.scope), prompts: prompts, maxAge: params.maxAge, idTokenHint: params.idTokenHint, codeChallenge: params.codeChallenge, clientState: params.clientState, expiresAt: requestExpiryAt(now), state: RequestState_Failed(startFailureOf(params.client, Failure_Redirected(RedirectError_InvalidRequest))) }, code: Option_Code_None } else {
+                    val base = { binding: binding, client: params.client, redirectUri: params.redirectUri, scopes: requestedScopes(params.scope), prompts: prompts, maxAge: params.maxAge, idTokenHint: params.idTokenHint, codeChallenge: params.codeChallenge, clientState: params.clientState, expiresAt: requestExpiryAt(now), state: RequestState_Pending(initialPending) }
                     match authorize(base, initialPending, ctx, now) {
                       | Authorization_Waiting(pending) => { request: base.with("state", RequestState_Pending(pending)), code: Option_Code_None }
                       | Authorization_Granted(code) => { request: base.with("state", RequestState_Issued(codeId)), code: Option_Code_Some(code) }
-                      | Authorization_Rejected(failure) => { request: base.with("state", RequestState_Failed(failure)), code: Option_Code_None }
+                      | Authorization_Rejected(failure) => { request: base.with("state", RequestState_Failed(startFailureOf(params.client, failure))), code: Option_Code_None }
                     }
                   }
               }
@@ -811,23 +928,243 @@ module session {
       }
   }
   
+  // 提示した値が、リクエストの開始時に発行した Cookie のダイジェストと一致するか判定する
+  // 制約 session/request/same-browser: 操作は、リクエストの開始時に発行した Cookie の値を示すブラウザからだけ受け付ける
+  //   出典: saniwa/request/same-browser 設計判断
+  //   出典: saniwa/request/cookie 設計判断
+  pure def originMatches(presented: Option_RequestBindingId, req: AuthRequest): bool = (presented == Option_RequestBindingId_Some(req.binding))
+  
+  // 認可リクエストが期限内か判定する
+  // 制約 session/request/not-expired: 認可リクエストは、現在時刻が期限より前の間だけ続けられる
+  //   出典: saniwa/request/lifetime 設計判断
+  //   出典: saniwa/response/expired-request 設計判断
+  pure def requestFresh(req: AuthRequest, now: int): bool = (now < req.expiresAt)
+  
+  // 操作を受け付けられるか判定する。リクエストの Cookie の値が一致し、期限内の操作待ちで、次に必要な操作と一致するときだけ受け付ける
+  // 制約 session/operation/pending-only: 操作は、操作待ちのリクエストだけが受け付ける
+  //   出典: saniwa/request/pending-only 設計判断
+  // 制約 session/operation/none-when-ready: 必要な操作が残っていなければ、操作を受け付けない
+  //   出典: saniwa/operation/order 設計判断
+  // 制約 session/operation/next-only: 次に必要な操作と一致する操作だけを受け付ける
+  //   出典: saniwa/operation/order 設計判断
+  pure def acceptOperation(req: AuthRequest, presented: Option_RequestBindingId, ctx: Context, now: int, operation: Operation): Result_PendingState_Refusal = if (not(originMatches(presented, req))) Result_PendingState_Refusal_Err(Refusal_WrongBrowser) else if (not(requestFresh(req, now))) Result_PendingState_Refusal_Err(Refusal_NotPending) else match req.state {
+    | RequestState_Pending(pending) => match nextOperation(req, pending, ctx, now) {
+        | Decision_NeedsOperation(following) => if ((following == operation)) Result_PendingState_Refusal_Ok(pending) else Result_PendingState_Refusal_Err(Refusal_NotNextOperation)
+        | Decision_Ready(_) => Result_PendingState_Refusal_Err(Refusal_NotNextOperation)
+      }
+    | RequestState_Issued(_) => Result_PendingState_Refusal_Err(Refusal_NotPending)
+    | RequestState_Failed(_) => Result_PendingState_Refusal_Err(Refusal_NotPending)
+  }
+  
+  // 操作の結果を反映する。id_token_hint と異なるアカウントなら login_required で失敗にする
+  pure def settle(req: AuthRequest, ctx: Context, account: AccountId, done: Set[Operation], authenticated: Option_Authentication): Advance = { request: req.with("state", if (hintMismatch(req.idTokenHint, account)) RequestState_Failed(Failure_Redirected(RedirectError_LoginRequired)) else RequestState_Pending({ selected: Option_AccountId_Some(account), done: done, authenticated: authenticated })) }
+  
+  // 認証の記録のうち、指定したアカウントのものだけを残す
+  // 制約 session/max-age/record-of-account: リクエスト内の認証の記録は、対象アカウントのものだけを残す
+  //   出典: saniwa/max-age/reauth-within-request 設計判断
+  pure def authenticationFor(authenticated: Option_Authentication, account: AccountId): Option_Authentication = match authenticated {
+    | Option_Authentication_Some(record) => if ((record.account == account)) Option_Authentication_Some(record) else Option_Authentication_None
+    | Option_Authentication_None => Option_Authentication_None
+  }
+  
+  // ログイン済みのアカウントを選択する。別のアカウントを選び直したら、以前の認証の記録を残さない
+  // 制約 session/select-account/logged-in: 選択できるのは、操作したブラウザにログイン済みのアカウントだけである
+  //   出典: oidc-core/prompt-select-account/ask OpenID Connect Core 1.0 3.1.2.1 (SHOULD)
+  pure def selectAccount(req: AuthRequest, presented: Option_RequestBindingId, account: AccountId, ctx: Context, now: int): Result_Advance_Refusal = match acceptOperation(req, presented, ctx, now, Operation_SelectAccount) {
+    | Result_PendingState_Refusal_Err(refusal) => Result_Advance_Refusal_Err(refusal)
+    | Result_PendingState_Refusal_Ok(pending) => if (ctx.session.keys().contains(account)) Result_Advance_Refusal_Ok(settle(req, ctx, account, pending.done.union(Set(Operation_SelectAccount)), authenticationFor(pending.authenticated, account))) else Result_Advance_Refusal_Err(Refusal_NotLoggedIn)
+  }
+  
+  // リクエスト内で再認証する。選択済みのアカウントがあればそのアカウントだけが認証できる。認証したアカウントと時刻を記録する
+  // 制約 session/login/known-account: 登録済みのアカウントだけが認証できる
+  //   出典: saniwa/login/known-account-only 設計判断
+  // 制約 session/login/no-selection-any-account: 選択済みのアカウントが無ければ、登録済みのどのアカウントも認証できる
+  //   出典: saniwa/login/selected-account-only 設計判断
+  // 制約 session/login/selected-account: 選択済みのアカウントがあれば、そのアカウントだけが認証できる
+  //   出典: saniwa/login/selected-account-only 設計判断
+  // 制約 session/login/selects-account: 選択済みのアカウントが無いままログインしたら、選択も済んだものとする
+  //   出典: saniwa/login/selects-account 設計判断
+  pure def loginAccount(req: AuthRequest, presented: Option_RequestBindingId, account: AccountId, ctx: Context, now: int): Result_Advance_Refusal = match acceptOperation(req, presented, ctx, now, Operation_Login) {
+    | Result_PendingState_Refusal_Err(refusal) => Result_Advance_Refusal_Err(refusal)
+    | Result_PendingState_Refusal_Ok(pending) => if (not(ctx.accounts.contains(account))) Result_Advance_Refusal_Err(Refusal_UnknownAccount) else match pending.selected {
+        | Option_AccountId_Some(chosen) => if ((chosen != account)) Result_Advance_Refusal_Err(Refusal_AccountMismatch) else Result_Advance_Refusal_Ok(settle(req, ctx.with("session", ctx.session.put(account, now)), account, pending.done.union(Set(Operation_Login)).union(match pending.selected {
+            | Option_AccountId_Some(_) => Set()
+            | Option_AccountId_None => Set(Operation_SelectAccount)
+          }), Option_Authentication_Some({ account: account, at: now })))
+        | Option_AccountId_None => Result_Advance_Refusal_Ok(settle(req, ctx.with("session", ctx.session.put(account, now)), account, pending.done.union(Set(Operation_Login)).union(match pending.selected {
+            | Option_AccountId_Some(_) => Set()
+            | Option_AccountId_None => Set(Operation_SelectAccount)
+          }), Option_Authentication_Some({ account: account, at: now })))
+      }
+  }
+  
+  // 対象アカウントが、クライアントが求めた scope のすべてに、このリクエスト内で同意する。account には、同意画面に表示したアカウントを渡す
+  // 制約 session/consent/target-required: 対象アカウントが決まらないうちは、同意を受け付けない
+  //   出典: saniwa/operation/order 設計判断
+  // 制約 session/consent/displayed-account: 同意画面に表示したアカウントが、現在の対象アカウントと異なれば、同意を受け付けない
+  //   出典: saniwa/consent/displayed-account 設計判断
+  pure def giveConsent(req: AuthRequest, presented: Option_RequestBindingId, account: AccountId, ctx: Context, now: int): Result_Advance_Refusal = match acceptOperation(req, presented, ctx, now, Operation_Consent) {
+    | Result_PendingState_Refusal_Err(refusal) => Result_Advance_Refusal_Err(refusal)
+    | Result_PendingState_Refusal_Ok(pending) => match soleCandidate(candidates(req.idTokenHint, pending.selected, ctx.session.keys())) {
+        | Option_AccountId_Some(target) => if ((target != account)) Result_Advance_Refusal_Err(Refusal_AccountMismatch) else Result_Advance_Refusal_Ok(settle(req, ctx.with("consents", ctx.consents.union(req.scopes.map(scope => { account: target, client: req.client, scope: scope }))), target, pending.done.union(Set(Operation_Consent)), pending.authenticated))
+        | Option_AccountId_None => Result_Advance_Refusal_Err(Refusal_NotNextOperation)
+      }
+  }
+  
+  // コードの発行を検査用の履歴として記録する。発行時点のログインの認証時刻と、リクエスト内の認証の時刻も記録する
+  pure def issuanceOf(request: RequestId, actor: BrowserId, presented: Option_RequestBindingId, code: Code, codeId: CodeId, session: (AccountId -> int), now: int, authenticated: Option_Authentication): Issuance = { request: request, account: code.account, code: codeId }
+  
+  // リダイレクトで返すエラーを、error パラメーターの値にする
+  // 制約 session/http/authorization-error-code: 認可応答の error は、規格が定める1つのコードとする
+  //   出典: rfc6749/error-response/error-code RFC 6749 4.1.2.1 (REQUIRED)
+  //   出典: rfc6749/error-response/unsupported-response-type RFC 6749 4.1.2.1 (語なし)
+  //   出典: rfc6749/error-response/invalid-scope RFC 6749 4.1.2.1 (語なし)
+  //   出典: oidc-core/request-object/request-not-supported OpenID Connect Core 1.0 6.1 (MUST)
+  //   出典: oidc-core/request-object/request-uri-not-supported OpenID Connect Core 1.0 6.2 (MUST)
+  pure def errorCodeOf(error: RedirectError): ErrorCode = match error {
+    | RedirectError_InvalidRequest => "error_invalid_request"
+    | RedirectError_LoginRequired => "error_login_required"
+    | RedirectError_AccountSelectionRequired => "error_account_selection_required"
+    | RedirectError_ConsentRequired => "error_consent_required"
+    | RedirectError_AccessDenied => "error_access_denied"
+    | RedirectError_UnsupportedResponseType => "error_unsupported_response_type"
+    | RedirectError_InvalidScope => "error_invalid_scope"
+    | RedirectError_RequestNotSupported => "error_request_not_supported"
+    | RedirectError_RequestUriNotSupported => "error_request_uri_not_supported"
+  }
+  
+  // 認可リクエストの state を、変えずに応答の state とする
+  // 制約 session/http/state-echo: 認可リクエストに state があれば、同じ値を応答に含める
+  //   出典: rfc6749/authorization-response/state RFC 6749 4.1.2 (REQUIRED)
+  pure def echoedState(req: AuthRequest): Option_ClientState = match req.clientState {
+    | Option_ClientState_Some(value) => Option_ClientState_Some(value)
+    | Option_ClientState_None => Option_ClientState_None
+  }
+  
+  // 認可の結果を、検証した宛先へのリダイレクトにする
+  pure def redirectOf(req: AuthRequest, result: AuthorizationResult): AuthorizationRedirect = { status: redirectStatus, destination: req.redirectUri, result: result, clientState: echoedState(req), issuer: issuer }
+  
+  // 宛先を信頼できない認可リクエストへの、リダイレクトを伴わない応答を作る
+  pure def errorPage(reason: PageReason): ErrorPage = { status: badRequestStatus, reason: reason }
+  
+  // リダイレクトできない失敗の理由を、画面に示す理由にする
+  // 制約 session/http/page-reason: リダイレクトできない失敗の理由を、そのまま画面に示す
+  //   出典: saniwa/response/error-page 設計判断
+  //   出典: saniwa/client-document/screens 設計判断
+  //   出典: saniwa/client-document/untrusted-destination 設計判断
+  pure def pageReasonOf(reason: NoRedirectReason): PageReason = match reason {
+    | NoRedirectReason_UnknownClient => PageReason_UnknownClient
+    | NoRedirectReason_MismatchedRedirectUri => PageReason_MismatchedRedirectUri
+    | NoRedirectReason_ClientDocumentUnavailable => PageReason_ClientDocumentUnavailable
+    | NoRedirectReason_ClientDocumentRejected => PageReason_ClientDocumentRejected
+    | NoRedirectReason_UntrustedDestination => PageReason_UntrustedDestination
+  }
+  
+  // OP のメタデータを、設定と、検証に使う定数から作る。組み込むアプリケーションは、このメタデータを返す discovery の成功の応答と、JWK Set の成功の応答に、状態コードとして successStatus を使う
+  pure val providerMetadata: ProviderMetadata = { clientIdMetadataDocumentSupported: clientDocumentsEnabled }
+  
+  // ログインの画面に、認証できるアカウントが決まっていれば必須として、ログイン済みが1つなら候補として渡す
+  // 制約 session/response/login-required-by-selection: 選択済みのアカウントがあれば、そのアカウントを必須とする
+  //   出典: saniwa/login/selected-account-only 設計判断
+  // 制約 session/response/login-required-by-hint: 選択済みが無く id_token_hint があれば、そのアカウントを必須とする
+  //   出典: saniwa/target/candidate-priority 設計判断
+  // 制約 session/response/login-suggested: 必須のアカウントが無ければ、ログイン済みが1つのときはそのアカウントを候補とし、ほかは指定しない
+  //   出典: saniwa/response/next-step 設計判断
+  pure def loginTargetOf(hint: Option_AccountId, selected: Option_AccountId, loggedIn: Set[AccountId]): LoginTarget = match selected {
+    | Option_AccountId_Some(chosen) => LoginTarget_Required(chosen)
+    | Option_AccountId_None => match hint {
+        | Option_AccountId_Some(hinted) => LoginTarget_Required(hinted)
+        | Option_AccountId_None => match soleCandidate(loggedIn) {
+            | Option_AccountId_Some(only) => LoginTarget_Suggested(only)
+            | Option_AccountId_None => LoginTarget_AnyAccount
+          }
+      }
+  }
+  
+  // 次に必要な操作の画面に、表示に必要な値だけを渡す
+  // 制約 session/response/screen-values: 画面には、操作の種類ごとに、表示に必要な値だけを渡す
+  //   出典: saniwa/response/next-step 設計判断
+  pure def interactionScreen(operation: Operation, req: AuthRequest, pending: PendingState, ctx: Context): Screen = match operation {
+    | Operation_Create => Screen_Create
+    | Operation_SelectAccount => Screen_SelectAccount(selectableAccounts(req.idTokenHint, ctx.session.keys()))
+    | Operation_Login => Screen_Login(loginTargetOf(req.idTokenHint, pending.selected, ctx.session.keys()))
+    | Operation_Consent => Screen_Consent({ account: soleCandidate(candidates(req.idTokenHint, pending.selected, ctx.session.keys())), scopes: req.scopes })
+  }
+  
+  // 失敗したリクエストの応答を決める
+  // 制約 session/http/redirect-error: リダイレクトで返すと決めた失敗は、エラーを redirect_uri へ返す
+  //   出典: rfc6749/error-response/error-code RFC 6749 4.1.2.1 (REQUIRED)
+  //   出典: saniwa/response/as-data 設計判断
+  // 制約 session/http/no-redirect: 宛先を信頼できない失敗は、リダイレクトせずに返す
+  //   出典: rfc6749/redirect-error/no-automatic-redirect RFC 6749 4.1.2.1 (MUST NOT)
+  //   出典: saniwa/response/error-page 設計判断
+  pure def failureResponse(req: AuthRequest, failure: Failure): AuthorizationResponse = match failure {
+    | Failure_Redirected(error) => AuthorizationResponse_Redirect(redirectOf(req, AuthorizationResult_ErrorReturned(errorCodeOf(error))))
+    | Failure_NotRedirected(reason) => AuthorizationResponse_ShowError(errorPage(pageReasonOf(reason)))
+  }
+  
+  // 応答を決める対象のリクエストを返す。期限を過ぎたリクエストは、存在しないリクエストとして None にする
+  // 制約 session/response/expired-as-unknown: 期限を過ぎたリクエストへの応答は、リクエストの状態によらず、存在しないリクエストへの応答と同じにする
+  //   出典: saniwa/response/expired-request 設計判断
+  pure def availableRequest(request: Option_AuthRequest, now: int): Option_AuthRequest = match request {
+    | Option_AuthRequest_Some(req) => if (requestFresh(req, now)) Option_AuthRequest_Some(req) else Option_AuthRequest_None
+    | Option_AuthRequest_None => Option_AuthRequest_None
+  }
+  
+  // 認可リクエストの状態と、操作したブラウザから、ブラウザに返す応答を決める。request には、識別子に対応するリクエストが無ければ None を渡す。期限を過ぎたリクエストには、存在しないリクエストと同じ応答を返す。presented には、ブラウザが送ったリクエストの Cookie の値のダイジェストを渡し、Cookie が無ければ None を渡す。issued には、この操作で発行した認可コードを渡し、refusal には、この操作を拒否した理由を渡す。画面の discovered は、文書で登録したクライアントのときだけ Some になり、その値は clientPresentation が決める
+  // 制約 session/response/unknown-request: 存在しないリクエストの識別子には、固定の画面を返す
+  //   出典: saniwa/response/other-browser 設計判断
+  // 制約 session/response/same-browser: リクエストの状態に応じた応答は、開始時に発行した Cookie の値を示すブラウザにだけ返し、ほかのブラウザには固定の画面を返す
+  //   出典: saniwa/request/same-browser 設計判断
+  //   出典: saniwa/response/other-browser 設計判断
+  // 制約 session/http/authorization-response: 操作待ちなら次の手順を求め、コードを発行したか失敗したら、その結果をブラウザに返す
+  //   出典: saniwa/response/as-data 設計判断
+  // 制約 session/response/next-step: 操作待ちなら、次に必要な操作の画面を返し、必要な操作が済んでいれば、発行の完了を求める
+  //   出典: saniwa/response/next-step 設計判断
+  //   出典: saniwa/operation/order 設計判断
+  // 制約 session/http/already-completed: 発行した操作の応答でなければ、認可コードを返さず、完了したことを示す
+  //   出典: saniwa/response/code-once 設計判断
+  //   出典: saniwa/storage/digest-only 設計判断
+  // 制約 session/http/issued-code: 返す認可コードは、このリクエストに発行したものに限る
+  //   出典: saniwa/response/code-once 設計判断
+  pure def authorizationResponse(input: AuthorizationResponseInput): AuthorizationResponse = match availableRequest(input.request, input.now) {
+    | Option_AuthRequest_Some(req) => if (originMatches(input.presented, req)) match req.state {
+        | RequestState_Pending(pending) => match nextOperation(req, pending, input.context, input.now) {
+            | Decision_NeedsOperation(needed) => AuthorizationResponse_Interact({ status: successStatus, client: req.client, discovered: clientPresentation(req.client, req.redirectUri), screen: interactionScreen(needed, req, pending, input.context), refusal: input.refusal })
+            | Decision_Ready(_) => AuthorizationResponse_Complete
+          }
+        | RequestState_Issued(codeId) => match input.issued {
+            | Option_AuthorizationCode_Some(code) => if ((codeIdOf(code) == codeId)) AuthorizationResponse_Redirect(redirectOf(req, AuthorizationResult_CodeIssued(code))) else AuthorizationResponse_ShowError(errorPage(PageReason_AlreadyCompleted))
+            | Option_AuthorizationCode_None => AuthorizationResponse_ShowError(errorPage(PageReason_AlreadyCompleted))
+          }
+        | RequestState_Failed(failure) => failureResponse(req, failure)
+      } else AuthorizationResponse_ShowError(errorPage(PageReason_UnknownRequest))
+    | Option_AuthRequest_None => AuthorizationResponse_ShowError(errorPage(PageReason_UnknownRequest))
+  }
+  
+  var accounts: Set[AccountId]
   var sessions: (BrowserId -> (AccountId -> int))
   var consents: Set[Consent]
   var requests: (RequestId -> AuthRequest)
   var codes: (CodeId -> Code)
   var clock: int
+  var issuances: Set[Issuance]
   var settings: OpSettings
+  var submissions: (RequestId -> StartParams)
   
   action init = {
     nondet scenario = scenarioChoices.oneOf()
     nondet pkce = pkceChoices.oneOf()
     all {
+      accounts' = if ((scenario >= 2)) Set("a1", "a2") else Set("a1"),
       sessions' = browserIds.filter(candidate => (((candidate == "b1") and (scenario >= 1)) or ((candidate == "b2") and (scenario >= 5)))).mapBy(browser => if ((browser == "b2")) Map(("a2", 0)) else if ((scenario == 2)) Map(("a1", 0), ("a2", 0)) else Map(("a1", 0))),
       consents' = if ((scenario == 1)) Set({ account: "a1", client: "c1", scope: "scope_token_openid" }) else if ((scenario == 2)) Set({ account: "a1", client: "c1", scope: "scope_token_openid" }, { account: "a2", client: "c1", scope: "scope_token_openid" }) else if ((scenario == 4)) Set({ account: "a1", client: "c1", scope: "scope_token_openid" }, { account: "a1", client: "c2", scope: "scope_token_openid" }, { account: "a1", client: "c3", scope: "scope_token_openid" }, { account: "a1", client: "c4", scope: "scope_token_openid" }) else if ((scenario == 5)) Set({ account: "a1", client: "c1", scope: "scope_token_openid" }, { account: "a2", client: "c1", scope: "scope_token_openid" }, { account: "a1", client: "c2", scope: "scope_token_openid" }, { account: "a2", client: "c2", scope: "scope_token_openid" }, { account: "a1", client: "c4", scope: "scope_token_openid" }, { account: "a2", client: "c4", scope: "scope_token_openid" }) else if ((scenario == 6)) Set({ account: "a1", client: "c1", scope: "scope_token_openid" }, { account: "a2", client: "c1", scope: "scope_token_openid" }, { account: "a1", client: "client_document", scope: "scope_token_openid" }, { account: "a2", client: "client_document", scope: "scope_token_openid" }, { account: "a2", client: "attacker_document", scope: "scope_token_openid" }) else Set(),
       requests' = Map(),
       codes' = Map(),
       clock' = 0,
+      issuances' = Set(),
       settings' = { pkce: pkce },
+      submissions' = Map(),
     }
   }
   
@@ -844,6 +1181,7 @@ module session {
       | Option_CodeVerifier_Some(value) => Option_CodeChallenge_Some(s256Challenge(value))
       | Option_CodeVerifier_None => Option_CodeChallenge_None
     }).oneOf()
+    nondet clientState = clientStateChoices.oneOf()
     nondet challengeMethod = challengeMethodChoices.oneOf()
     nondet responseType = responseTypeChoices.oneOf()
     nondet scope = scopeChoices.oneOf()
@@ -854,25 +1192,30 @@ module session {
     nondet requestSecret = requestSecrets.oneOf()
     val codeId = codeIdOf(authorizationCode)
     val requestBinding = requestBindingOf(requestSecret)
-    val ctx = { session: if (sessions.keys().contains(browser)) sessions.get(browser) else Map(), consents: consents }
-    val submitted = { client: client, redirectUri: uri, prompt: raw, maxAge: maxAge, idTokenHint: hint, codeChallenge: challenge, challengeMethod: challengeMethod, responseType: responseType, scope: scope, requestObject: requestObject, malformed: malformed, document: document }
+    val ctx = { accounts: accounts, session: if (sessions.keys().contains(browser)) sessions.get(browser) else Map(), consents: consents }
+    val submitted = { browser: browser, client: client, redirectUri: uri, prompt: raw, maxAge: maxAge, idTokenHint: hint, codeChallenge: challenge, challengeMethod: challengeMethod, clientState: clientState, responseType: responseType, scope: scope, requestObject: requestObject, malformed: malformed, document: document }
     val started = startRequest(submitted, ctx, clock, codeId, requestBinding, settings)
     all {
+      submissions' = submissions.put(rid, submitted),
       requests' = requests.put(rid, started.request),
       match started.code {
         | Option_Code_Some(code) => all {
           not(codes.keys().contains(codeId)),
           codes' = codes.put(codeId, code),
+          issuances' = issuances.union(Set(issuanceOf(rid, submitted.browser, Option_RequestBindingId_Some(started.request.binding), code, codeId, if (sessions.keys().contains(submitted.browser)) sessions.get(submitted.browser) else Map(), clock, Option_Authentication_None))),
+          accounts' = accounts,
           sessions' = sessions,
           consents' = consents,
           clock' = clock,
           settings' = settings,
         }
         | Option_Code_None => all {
+          accounts' = accounts,
           sessions' = sessions,
           consents' = consents,
           codes' = codes,
           clock' = clock,
+          issuances' = issuances,
           settings' = settings,
         }
       },
@@ -883,43 +1226,530 @@ module session {
     startRequestAction,
   }
   
-  // 制約 session/invariant/invalid-destination-not-redirected: client_id か redirect_uri が不正なリクエストは、リダイレクトを伴わない失敗になる。文書で登録するクライアントは、別の不変条件が扱う
+  // 制約 session/invariant/consent-required: 必要な同意なしにコードを発行しない。求められた scope のすべてに、発行したアカウントとクライアントの組の同意が記録されている
+  //   出典: oauth-cimd/prior-decision/scope OAuth Client ID Metadata Document 10.12 (MUST)
+  //   出典: saniwa/consent/required-without-record 設計判断
+  val consentRequired = issuances.forall(issuance => requests.get(issuance.request).scopes.forall(scope => consents.contains({ account: issuance.account, client: requests.get(issuance.request).client, scope: scope })))
+  
+  // 制約 session/invariant/authorization-response: 期限内のリクエストについて、開始時に発行した Cookie の値を示すブラウザへの応答は、操作待ちなら次に必要な操作の画面か発行の完了の要求である。操作の画面は HTTP 200 で返す。リダイレクトの応答は、登録と一致した宛先に HTTP 303 で返し、発行者と、リクエストと同じ state と、コードかエラーの一方を持つ。返すコードは、そのリクエストに発行したものである。宛先を信頼できない失敗は、リダイレクトしない
+  //   出典: rfc6749/authorization-response/state RFC 6749 4.1.2 (REQUIRED)
+  //   出典: rfc6749/error-response/error-code RFC 6749 4.1.2.1 (REQUIRED)
   //   出典: rfc6749/redirect-error/no-automatic-redirect RFC 6749 4.1.2.1 (MUST NOT)
-  //   出典: rfc9700/redirect-uri/exact-match RFC 9700 2.1 (MUST)
-  //   出典: rfc9700/redirect-uri/exact-equal RFC 9700 4.1.3 (MUST)
-  //   出典: oidc-core/redirect-uri/exact-match OpenID Connect Core 1.0 3.1.2.1 (MUST)
-  //   出典: rfc6749/redirect-endpoint/registration-required RFC 6749 3.1.2.2 (MUST)
-  //   出典: oidc-core/auth-request/validate OpenID Connect Core 1.0 3.1.2.2 (MUST)
-  val invalidDestinationNotRedirected = requests.keys().forall(request => (not(((((clientIdMetadataDocuments == ClientIdMetadataDocuments_Enabled) and not(registeredClients.keys().contains(requests.get(request).client))) and Set("client_document", "attacker_document").contains(requests.get(request).client)) or (registeredClients.keys().contains(requests.get(request).client) and registeredClients.get(requests.get(request).client).redirectUris.exists(registered => match parseRedirectUri(registered) {
-    | Result_UriParts_UriError_Ok(registeredParts) => match parseRedirectUri(requests.get(request).redirectUri) {
-        | Result_UriParts_UriError_Ok(requestedParts) => ((((((registeredParts.scheme == requestedParts.scheme) and (registeredParts.hasAuthority == requestedParts.hasAuthority)) and (registeredParts.host == requestedParts.host)) and (registeredParts.path == requestedParts.path)) and (registeredParts.query == requestedParts.query)) and ((registeredParts.port == requestedParts.port) or (((registeredClients.keys().contains(requests.get(request).client) and (effectiveApplicationType(registeredClients.get(requests.get(request).client).applicationType) == ApplicationType_Native)) and ((registeredParts.scheme == "scheme_http") and loopbackHosts.contains(registeredParts.host))) and ((requestedParts.scheme == "scheme_http") and loopbackHosts.contains(requestedParts.host)))))
-        | Result_UriParts_UriError_Err(_) => false
+  //   出典: rfc9207/iss/included RFC 9207 2 (MUST)
+  //   出典: oauth-cimd/authorization-response/iss OAuth Client ID Metadata Document 7 (MUST)
+  //   出典: rfc9700/redirect/no-307 RFC 9700 4.12 (MUST NOT)
+  //   出典: rfc9700/redirect/use-303 RFC 9700 4.12 (SHOULD)
+  //   出典: saniwa/response/iss 設計判断
+  //   出典: saniwa/response/error-page 設計判断
+  //   出典: saniwa/response/interaction-page 設計判断
+  //   出典: saniwa/response/as-data 設計判断
+  //   出典: saniwa/response/code-once 設計判断
+  //   出典: saniwa/response/next-step 設計判断
+  val authorizationResponseBound = requests.keys().forall(request => ((clock < requests.get(request).expiresAt) implies browserIds.forall(actor => codeValues.map(issuedValue => Option_AuthorizationCode_Some(issuedValue)).union(Set(Option_AuthorizationCode_None)).forall(issuedCode => Set(Option_Refusal_None, Option_Refusal_Some(Refusal_WrongBrowser), Option_Refusal_Some(Refusal_NotPending), Option_Refusal_Some(Refusal_NotNextOperation), Option_Refusal_Some(Refusal_NotLoggedIn), Option_Refusal_Some(Refusal_UnknownAccount), Option_Refusal_Some(Refusal_AlreadyRegistered), Option_Refusal_Some(Refusal_AccountMismatch)).forall(refused => match authorizationResponse({ request: Option_AuthRequest_Some(requests.get(request)), presented: Option_RequestBindingId_Some(requests.get(request).binding), context: { accounts: accounts, session: if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), consents: consents }, now: clock, issued: issuedCode, refusal: refused }) {
+    | AuthorizationResponse_Interact(page) => ((((page.status == 200) and (page.client == submissions.get(request).client)) and (page.refusal == refused)) and (match requests.get(request).state {
+        | RequestState_Pending(waiting) => match page.screen {
+            | Screen_Create => (nextOperation(requests.get(request), waiting, { accounts: accounts, session: if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), consents: consents }, clock) == Decision_NeedsOperation(Operation_Create))
+            | Screen_SelectAccount(offered) => ((((nextOperation(requests.get(request), waiting, { accounts: accounts, session: if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), consents: consents }, clock) == Decision_NeedsOperation(Operation_SelectAccount)) and (offered.size() > 0)) and offered.forall(account => match selectAccount(requests.get(request), Option_RequestBindingId_Some(requests.get(request).binding), account, { accounts: accounts, session: if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), consents: consents }, clock) {
+                | Result_Advance_Refusal_Ok(advance) => match advance.request.state {
+                    | RequestState_Pending(_) => true
+                    | RequestState_Issued(_) => true
+                    | RequestState_Failed(_) => false
+                  }
+                | Result_Advance_Refusal_Err(_) => false
+              })) and accountIds.forall(account => ((match selectAccount(requests.get(request), Option_RequestBindingId_Some(requests.get(request).binding), account, { accounts: accounts, session: if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), consents: consents }, clock) {
+                | Result_Advance_Refusal_Ok(advance) => match advance.request.state {
+                    | RequestState_Pending(_) => true
+                    | RequestState_Issued(_) => true
+                    | RequestState_Failed(_) => false
+                  }
+                | Result_Advance_Refusal_Err(_) => false
+              }) implies offered.contains(account))))
+            | Screen_Login(target) => ((nextOperation(requests.get(request), waiting, { accounts: accounts, session: if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), consents: consents }, clock) == Decision_NeedsOperation(Operation_Login)) and (match target {
+                | LoginTarget_AnyAccount => accountIds.forall(account => (accounts.contains(account) implies (match loginAccount(requests.get(request), Option_RequestBindingId_Some(requests.get(request).binding), account, { accounts: accounts, session: if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), consents: consents }, clock) {
+                    | Result_Advance_Refusal_Ok(advance) => match advance.request.state {
+                        | RequestState_Pending(_) => true
+                        | RequestState_Issued(_) => true
+                        | RequestState_Failed(_) => false
+                      }
+                    | Result_Advance_Refusal_Err(_) => false
+                  })))
+                | LoginTarget_Suggested(_) => accountIds.forall(account => (accounts.contains(account) implies (match loginAccount(requests.get(request), Option_RequestBindingId_Some(requests.get(request).binding), account, { accounts: accounts, session: if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), consents: consents }, clock) {
+                    | Result_Advance_Refusal_Ok(advance) => match advance.request.state {
+                        | RequestState_Pending(_) => true
+                        | RequestState_Issued(_) => true
+                        | RequestState_Failed(_) => false
+                      }
+                    | Result_Advance_Refusal_Err(_) => false
+                  })))
+                | LoginTarget_Required(required) => ((accounts.contains(required) implies (match loginAccount(requests.get(request), Option_RequestBindingId_Some(requests.get(request).binding), required, { accounts: accounts, session: if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), consents: consents }, clock) {
+                    | Result_Advance_Refusal_Ok(advance) => match advance.request.state {
+                        | RequestState_Pending(_) => true
+                        | RequestState_Issued(_) => true
+                        | RequestState_Failed(_) => false
+                      }
+                    | Result_Advance_Refusal_Err(_) => false
+                  })) and accountIds.forall(account => ((account != required) implies not(match loginAccount(requests.get(request), Option_RequestBindingId_Some(requests.get(request).binding), account, { accounts: accounts, session: if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), consents: consents }, clock) {
+                    | Result_Advance_Refusal_Ok(advance) => match advance.request.state {
+                        | RequestState_Pending(_) => true
+                        | RequestState_Issued(_) => true
+                        | RequestState_Failed(_) => false
+                      }
+                    | Result_Advance_Refusal_Err(_) => false
+                  }))))
+              }))
+            | Screen_Consent(asked) => (((nextOperation(requests.get(request), waiting, { accounts: accounts, session: if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), consents: consents }, clock) == Decision_NeedsOperation(Operation_Consent)) and (asked.scopes == requests.get(request).scopes)) and (match asked.account {
+                | Option_AccountId_Some(shownAccount) => ((match giveConsent(requests.get(request), Option_RequestBindingId_Some(requests.get(request).binding), shownAccount, { accounts: accounts, session: if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), consents: consents }, clock) {
+                    | Result_Advance_Refusal_Ok(advance) => match advance.request.state {
+                        | RequestState_Pending(_) => true
+                        | RequestState_Issued(_) => true
+                        | RequestState_Failed(_) => false
+                      }
+                    | Result_Advance_Refusal_Err(_) => false
+                  }) and accountIds.forall(account => ((account != shownAccount) implies (match giveConsent(requests.get(request), Option_RequestBindingId_Some(requests.get(request).binding), account, { accounts: accounts, session: if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), consents: consents }, clock) {
+                    | Result_Advance_Refusal_Ok(_) => false
+                    | Result_Advance_Refusal_Err(_) => true
+                  }))))
+                | Option_AccountId_None => false
+              }))
+          }
+        | RequestState_Issued(_) => false
+        | RequestState_Failed(_) => false
+      }))
+    | AuthorizationResponse_Complete => match requests.get(request).state {
+        | RequestState_Pending(waiting) => match nextOperation(requests.get(request), waiting, { accounts: accounts, session: if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), consents: consents }, clock) {
+            | Decision_NeedsOperation(_) => false
+            | Decision_Ready(_) => true
+          }
+        | RequestState_Issued(_) => false
+        | RequestState_Failed(_) => false
       }
-    | Result_UriParts_UriError_Err(_) => false
-  })))) implies (match requests.get(request).state {
+    | AuthorizationResponse_Redirect(redirect) => (((((redirect.destination == submissions.get(request).redirectUri) and (redirect.status == 303)) and (redirect.clientState == submissions.get(request).clientState)) and (redirect.issuer == issuer)) and (match redirect.result {
+        | AuthorizationResult_CodeIssued(issued) => (issuances.exists(issuance => ((issuance.request == request) and (issuance.code == codeIdOf(issued)))) and (issuedCode == Option_AuthorizationCode_Some(issued)))
+        | AuthorizationResult_ErrorReturned(returned) => ((((((((((requests.get(request).state == RequestState_Failed(Failure_Redirected(RedirectError_InvalidRequest))) and (returned == "error_invalid_request")) or ((requests.get(request).state == RequestState_Failed(Failure_Redirected(RedirectError_LoginRequired))) and (returned == "error_login_required"))) or ((requests.get(request).state == RequestState_Failed(Failure_Redirected(RedirectError_AccountSelectionRequired))) and (returned == "error_account_selection_required"))) or ((requests.get(request).state == RequestState_Failed(Failure_Redirected(RedirectError_ConsentRequired))) and (returned == "error_consent_required"))) or ((requests.get(request).state == RequestState_Failed(Failure_Redirected(RedirectError_AccessDenied))) and (returned == "error_access_denied"))) or ((requests.get(request).state == RequestState_Failed(Failure_Redirected(RedirectError_UnsupportedResponseType))) and (returned == "error_unsupported_response_type"))) or ((requests.get(request).state == RequestState_Failed(Failure_Redirected(RedirectError_InvalidScope))) and (returned == "error_invalid_scope"))) or ((requests.get(request).state == RequestState_Failed(Failure_Redirected(RedirectError_RequestNotSupported))) and (returned == "error_request_not_supported"))) or ((requests.get(request).state == RequestState_Failed(Failure_Redirected(RedirectError_RequestUriNotSupported))) and (returned == "error_request_uri_not_supported")))
+      }))
+    | AuthorizationResponse_ShowError(page) => ((page.status == 400) and (match requests.get(request).state {
+        | RequestState_Pending(_) => false
+        | RequestState_Issued(codeId) => ((page.reason == PageReason_AlreadyCompleted) and (match issuedCode {
+            | Option_AuthorizationCode_Some(other) => (codeIdOf(other) != codeId)
+            | Option_AuthorizationCode_None => true
+          }))
+        | RequestState_Failed(failure) => match failure {
+            | Failure_Redirected(_) => false
+            | Failure_NotRedirected(reason) => (((page.reason == PageReason_UnknownClient) == (reason == NoRedirectReason_UnknownClient)) and (page.reason != PageReason_AlreadyCompleted))
+          }
+      }))
+  })))))
+  
+  // 制約 session/invariant/document-client-admitted: 文書で登録するクライアントのリクエストは、文書の条件をすべて満たし、redirect_uri が文書にあるときだけ、操作を求めるか、コードを発行する。この条件を満たし、ほかのパラメーターも正しく、prompt=none なら利用者がログイン済みで同意済みのリクエストは、失敗にならない
+  //   出典: oauth-cimd/url/simple-comparison OAuth Client ID Metadata Document 3 (MUST)
+  //   出典: oauth-cimd/document/client-id OAuth Client ID Metadata Document 4 (MUST)
+  //   出典: oauth-cimd/document/status-ok OAuth Client ID Metadata Document 4 (MUST)
+  //   出典: oauth-cimd/discovery/other-status OAuth Client ID Metadata Document 6 (MUST)
+  //   出典: oauth-cimd/restrictions/no-client-secret OAuth Client ID Metadata Document 4.1 (MUST NOT)
+  //   出典: oauth-cimd/restrictions/shared-secret-methods OAuth Client ID Metadata Document 4.1 (語なし)
+  //   出典: oauth-cimd/restrictions/no-private-key OAuth Client ID Metadata Document 4.1 (MUST NOT)
+  //   出典: oauth-cimd/restrictions/one-key-source OAuth Client ID Metadata Document 4.1 (MUST NOT)
+  //   出典: oauth-cimd/redirect/registration-required OAuth Client ID Metadata Document 4.2 (MUST)
+  //   出典: oauth-cimd/redirect/exact-match OAuth Client ID Metadata Document 4.2 (MUST)
+  //   出典: oauth-cimd/redirect/loopback-exception OAuth Client ID Metadata Document 4.2 (語なし)
+  //   出典: oauth-cimd/client-auth/none-assumed OAuth Client ID Metadata Document 5 (MUST)
+  //   出典: oauth-cimd/client-auth/no-registration-default OAuth Client ID Metadata Document 5 (MUST NOT)
+  //   出典: oauth-cimd/client-auth/recognize-list OAuth Client ID Metadata Document 5 (MUST)
+  //   出典: oauth-cimd/client-auth/method-listed OAuth Client ID Metadata Document 5 (MUST)
+  //   出典: oauth-cimd/client-auth/abort-unsupported OAuth Client ID Metadata Document 5 (MUST)
+  //   出典: oauth-cimd/discovery/intersection OAuth Client ID Metadata Document 6 (MUST)
+  //   出典: oauth-cimd/discovery/empty-intersection OAuth Client ID Metadata Document 6 (MUST)
+  //   出典: oauth-cimd/discovery-error/abort OAuth Client ID Metadata Document 6.1 (SHOULD)
+  //   出典: oauth-cimd/discovery-error/no-redirect OAuth Client ID Metadata Document 6.1 (MUST NOT)
+  //   出典: saniwa/client-document/public-client-only 設計判断
+  //   出典: saniwa/client-document/application-type-inferred 設計判断
+  //   出典: saniwa/model/document-publishers 設計判断
+  //   出典: saniwa/client-document/redirect-address-notation 設計判断
+  val documentClientAdmitted = requests.keys().forall(request => ((((clientIdMetadataDocuments == ClientIdMetadataDocuments_Enabled) and not(registeredClients.keys().contains(submissions.get(request).client))) and Set("client_document", "attacker_document").contains(submissions.get(request).client)) implies (((match requests.get(request).state {
+    | RequestState_Pending(_) => false
+    | RequestState_Issued(_) => false
+    | RequestState_Failed(_) => true
+  }) or ((match submissions.get(request).document {
+    | Option_DocumentResponse_Some(fetched) => ((fetched.status == 200) and (match fetched.document {
+        | Option_ClientDocument_Some(published) => (((((((published.clientId == Option_ClientId_Some(submissions.get(request).client)) and not((((published.credentials.contains(DocumentCredential_ClientSecret) or published.credentials.contains(DocumentCredential_ClientSecretExpiresAt)) or published.credentials.contains(DocumentCredential_PrivateKey)) or (published.credentials.contains(DocumentCredential_Jwks) and published.credentials.contains(DocumentCredential_JwksUri))))) and (match published.authMethods {
+            | Option_Set_DocumentAuthMethod_Some(listed) => (listed.contains("none") and (match published.authMethod {
+                | Option_DocumentAuthMethod_Some(chosen) => listed.contains(chosen)
+                | Option_DocumentAuthMethod_None => true
+              }))
+            | Option_Set_DocumentAuthMethod_None => ((published.authMethod == Option_DocumentAuthMethod_None) or (published.authMethod == Option_DocumentAuthMethod_Some("none")))
+          })) and ((((published.authMethod != Option_DocumentAuthMethod_Some("client_secret_basic")) and (match published.authMethods {
+            | Option_Set_DocumentAuthMethod_Some(listed) => not(listed.contains("client_secret_basic"))
+            | Option_Set_DocumentAuthMethod_None => true
+          })) and ((published.authMethod != Option_DocumentAuthMethod_Some("client_secret_post")) and (match published.authMethods {
+            | Option_Set_DocumentAuthMethod_Some(listed) => not(listed.contains("client_secret_post"))
+            | Option_Set_DocumentAuthMethod_None => true
+          }))) and ((published.authMethod != Option_DocumentAuthMethod_Some("client_secret_jwt")) and (match published.authMethods {
+            | Option_Set_DocumentAuthMethod_Some(listed) => not(listed.contains("client_secret_jwt"))
+            | Option_Set_DocumentAuthMethod_None => true
+          })))) and ((match published.grantTypes {
+            | Option_Set_DocumentGrantType_Some(grantTypes) => grantTypes.contains("authorization_code")
+            | Option_Set_DocumentGrantType_None => true
+          }) and (match published.responseTypes {
+            | Option_Set_DocumentResponseType_Some(responseTypes) => responseTypes.contains("code")
+            | Option_Set_DocumentResponseType_None => true
+          }))) and ((published.redirectUris.size() > 0) and published.redirectUris.forall(listedUri => match parseRedirectUri(listedUri) {
+            | Result_UriParts_UriError_Ok(listedParts) => ((listedParts.scheme == "scheme_https") or (((published.applicationType == Option_ApplicationType_Some(ApplicationType_Native)) or ((published.applicationType == Option_ApplicationType_None) and published.redirectUris.exists(loopbackUri => match parseRedirectUri(loopbackUri) {
+                | Result_UriParts_UriError_Ok(loopbackParts) => ((loopbackParts.scheme == "scheme_http") and loopbackHosts.contains(loopbackParts.host))
+                | Result_UriParts_UriError_Err(_) => false
+              }))) and (((listedParts.scheme == "scheme_http") and loopbackHosts.contains(listedParts.host)) or (listedParts.scheme == "scheme_custom"))))
+            | Result_UriParts_UriError_Err(_) => false
+          }))) and published.redirectUris.forall(addressedUri => match parseRedirectUri(addressedUri) {
+            | Result_UriParts_UriError_Ok(addressedParts) => not((((addressedParts.scheme == "scheme_https") and isAddressHost(addressedParts.host)) and not(loopbackHosts.contains(addressedParts.host))))
+            | Result_UriParts_UriError_Err(_) => true
+          }))
+        | Option_ClientDocument_None => false
+      }))
+    | Option_DocumentResponse_None => false
+  }) and (match submissions.get(request).document {
+    | Option_DocumentResponse_Some(fetched) => ((fetched.status == 200) and (match fetched.document {
+        | Option_ClientDocument_Some(published) => published.redirectUris.exists(candidate => ((candidate == submissions.get(request).redirectUri) or (match parseRedirectUri(candidate) {
+            | Result_UriParts_UriError_Ok(registeredParts) => match parseRedirectUri(submissions.get(request).redirectUri) {
+                | Result_UriParts_UriError_Ok(requestedParts) => (((((published.applicationType == Option_ApplicationType_Some(ApplicationType_Native)) or ((published.applicationType == Option_ApplicationType_None) and published.redirectUris.exists(loopbackUri => match parseRedirectUri(loopbackUri) {
+                    | Result_UriParts_UriError_Ok(loopbackParts) => ((loopbackParts.scheme == "scheme_http") and loopbackHosts.contains(loopbackParts.host))
+                    | Result_UriParts_UriError_Err(_) => false
+                  }))) and ((registeredParts.scheme == "scheme_http") and loopbackHosts.contains(registeredParts.host))) and ((requestedParts.scheme == "scheme_http") and loopbackHosts.contains(requestedParts.host))) and (((((registeredParts.scheme == requestedParts.scheme) and (registeredParts.hasAuthority == requestedParts.hasAuthority)) and (registeredParts.host == requestedParts.host)) and (registeredParts.path == requestedParts.path)) and (registeredParts.query == requestedParts.query)))
+                | Result_UriParts_UriError_Err(_) => false
+              }
+            | Result_UriParts_UriError_Err(_) => false
+          })))
+        | Option_ClientDocument_None => false
+      }))
+    | Option_DocumentResponse_None => false
+  }))) and (not(match requests.get(request).state {
+    | RequestState_Pending(_) => false
+    | RequestState_Issued(_) => false
+    | RequestState_Failed(_) => true
+  }) or not((((match submissions.get(request).document {
+    | Option_DocumentResponse_Some(fetched) => ((fetched.status == 200) and (match fetched.document {
+        | Option_ClientDocument_Some(published) => (((((((published.clientId == Option_ClientId_Some(submissions.get(request).client)) and not((((published.credentials.contains(DocumentCredential_ClientSecret) or published.credentials.contains(DocumentCredential_ClientSecretExpiresAt)) or published.credentials.contains(DocumentCredential_PrivateKey)) or (published.credentials.contains(DocumentCredential_Jwks) and published.credentials.contains(DocumentCredential_JwksUri))))) and (match published.authMethods {
+            | Option_Set_DocumentAuthMethod_Some(listed) => (listed.contains("none") and (match published.authMethod {
+                | Option_DocumentAuthMethod_Some(chosen) => listed.contains(chosen)
+                | Option_DocumentAuthMethod_None => true
+              }))
+            | Option_Set_DocumentAuthMethod_None => ((published.authMethod == Option_DocumentAuthMethod_None) or (published.authMethod == Option_DocumentAuthMethod_Some("none")))
+          })) and ((((published.authMethod != Option_DocumentAuthMethod_Some("client_secret_basic")) and (match published.authMethods {
+            | Option_Set_DocumentAuthMethod_Some(listed) => not(listed.contains("client_secret_basic"))
+            | Option_Set_DocumentAuthMethod_None => true
+          })) and ((published.authMethod != Option_DocumentAuthMethod_Some("client_secret_post")) and (match published.authMethods {
+            | Option_Set_DocumentAuthMethod_Some(listed) => not(listed.contains("client_secret_post"))
+            | Option_Set_DocumentAuthMethod_None => true
+          }))) and ((published.authMethod != Option_DocumentAuthMethod_Some("client_secret_jwt")) and (match published.authMethods {
+            | Option_Set_DocumentAuthMethod_Some(listed) => not(listed.contains("client_secret_jwt"))
+            | Option_Set_DocumentAuthMethod_None => true
+          })))) and ((match published.grantTypes {
+            | Option_Set_DocumentGrantType_Some(grantTypes) => grantTypes.contains("authorization_code")
+            | Option_Set_DocumentGrantType_None => true
+          }) and (match published.responseTypes {
+            | Option_Set_DocumentResponseType_Some(responseTypes) => responseTypes.contains("code")
+            | Option_Set_DocumentResponseType_None => true
+          }))) and ((published.redirectUris.size() > 0) and published.redirectUris.forall(listedUri => match parseRedirectUri(listedUri) {
+            | Result_UriParts_UriError_Ok(listedParts) => ((listedParts.scheme == "scheme_https") or (((published.applicationType == Option_ApplicationType_Some(ApplicationType_Native)) or ((published.applicationType == Option_ApplicationType_None) and published.redirectUris.exists(loopbackUri => match parseRedirectUri(loopbackUri) {
+                | Result_UriParts_UriError_Ok(loopbackParts) => ((loopbackParts.scheme == "scheme_http") and loopbackHosts.contains(loopbackParts.host))
+                | Result_UriParts_UriError_Err(_) => false
+              }))) and (((listedParts.scheme == "scheme_http") and loopbackHosts.contains(listedParts.host)) or (listedParts.scheme == "scheme_custom"))))
+            | Result_UriParts_UriError_Err(_) => false
+          }))) and published.redirectUris.forall(addressedUri => match parseRedirectUri(addressedUri) {
+            | Result_UriParts_UriError_Ok(addressedParts) => not((((addressedParts.scheme == "scheme_https") and isAddressHost(addressedParts.host)) and not(loopbackHosts.contains(addressedParts.host))))
+            | Result_UriParts_UriError_Err(_) => true
+          }))
+        | Option_ClientDocument_None => false
+      }))
+    | Option_DocumentResponse_None => false
+  }) and (match submissions.get(request).document {
+    | Option_DocumentResponse_Some(fetched) => ((fetched.status == 200) and (match fetched.document {
+        | Option_ClientDocument_Some(published) => published.redirectUris.exists(candidate => ((candidate == submissions.get(request).redirectUri) or (match parseRedirectUri(candidate) {
+            | Result_UriParts_UriError_Ok(registeredParts) => match parseRedirectUri(submissions.get(request).redirectUri) {
+                | Result_UriParts_UriError_Ok(requestedParts) => (((((published.applicationType == Option_ApplicationType_Some(ApplicationType_Native)) or ((published.applicationType == Option_ApplicationType_None) and published.redirectUris.exists(loopbackUri => match parseRedirectUri(loopbackUri) {
+                    | Result_UriParts_UriError_Ok(loopbackParts) => ((loopbackParts.scheme == "scheme_http") and loopbackHosts.contains(loopbackParts.host))
+                    | Result_UriParts_UriError_Err(_) => false
+                  }))) and ((registeredParts.scheme == "scheme_http") and loopbackHosts.contains(registeredParts.host))) and ((requestedParts.scheme == "scheme_http") and loopbackHosts.contains(requestedParts.host))) and (((((registeredParts.scheme == requestedParts.scheme) and (registeredParts.hasAuthority == requestedParts.hasAuthority)) and (registeredParts.host == requestedParts.host)) and (registeredParts.path == requestedParts.path)) and (registeredParts.query == requestedParts.query)))
+                | Result_UriParts_UriError_Err(_) => false
+              }
+            | Result_UriParts_UriError_Err(_) => false
+          })))
+        | Option_ClientDocument_None => false
+      }))
+    | Option_DocumentResponse_None => false
+  })) and ((((((not(submissions.get(request).malformed) and (submissions.get(request).requestObject == RequestObjectUse_Absent)) and (submissions.get(request).responseType == "response_type_code")) and (submissions.get(request).scope == "scope_openid")) and (submissions.get(request).codeChallenge != Option_CodeChallenge_None)) and (submissions.get(request).challengeMethod == "method_s256")) and ((((submissions.get(request).prompt == "prompt_empty") or (submissions.get(request).prompt == "prompt_create")) or (submissions.get(request).prompt == "prompt_select_account")) or ((submissions.get(request).prompt == "prompt_none") and (if (sessions.keys().contains(submissions.get(request).browser)) sessions.get(submissions.get(request).browser) else Map()).keys().exists(account => consents.contains({ account: account, client: submissions.get(request).client, scope: "scope_token_openid" })))))))))))
+  
+  // 制約 session/invariant/registered-destination-kept: 登録済みのクライアントのリクエストは、渡された文書の内容によらず、redirect_uri が登録内容と一致しないときだけ、リダイレクトを伴わない失敗になる
+  //   出典: saniwa/client-document/registered-first 設計判断
+  val registeredDestinationKept = requests.keys().forall(request => (registeredClients.keys().contains(submissions.get(request).client) implies ((match requests.get(request).state {
     | RequestState_Pending(_) => false
     | RequestState_Issued(_) => false
     | RequestState_Failed(failure) => match failure {
         | Failure_Redirected(_) => false
         | Failure_NotRedirected(_) => true
       }
+  }) == not((registeredClients.keys().contains(submissions.get(request).client) and registeredClients.get(submissions.get(request).client).redirectUris.exists(registered => match parseRedirectUri(registered) {
+    | Result_UriParts_UriError_Ok(registeredParts) => match parseRedirectUri(submissions.get(request).redirectUri) {
+        | Result_UriParts_UriError_Ok(requestedParts) => ((((((registeredParts.scheme == requestedParts.scheme) and (registeredParts.hasAuthority == requestedParts.hasAuthority)) and (registeredParts.host == requestedParts.host)) and (registeredParts.path == requestedParts.path)) and (registeredParts.query == requestedParts.query)) and ((registeredParts.port == requestedParts.port) or (((registeredClients.keys().contains(submissions.get(request).client) and (effectiveApplicationType(registeredClients.get(submissions.get(request).client).applicationType) == ApplicationType_Native)) and ((registeredParts.scheme == "scheme_http") and loopbackHosts.contains(registeredParts.host))) and ((requestedParts.scheme == "scheme_http") and loopbackHosts.contains(requestedParts.host)))))
+        | Result_UriParts_UriError_Err(_) => false
+      }
+    | Result_UriParts_UriError_Err(_) => false
+  }))))))
+  
+  // 制約 session/invariant/document-failure-screen: リダイレクトを伴わない失敗には、HTTP 400 の画面を返す。画面の理由は、文書で登録するクライアントの文書が無い場合、文書の条件を満たさない場合、redirect_uri が一致しない場合、信頼しない宛先への失敗をリダイレクトで返さない場合、どちらの方法でも登録できない client_id の場合で異なる
+  //   出典: oauth-cimd/discovery-error/no-redirect OAuth Client ID Metadata Document 6.1 (MUST NOT)
+  //   出典: rfc9700/open-redirector/inform-user RFC 9700 4.11.2 (MAY)
+  //   出典: saniwa/client-document/screens 設計判断
+  //   出典: saniwa/client-document/untrusted-destination 設計判断
+  //   出典: saniwa/response/error-page 設計判断
+  val documentFailureScreen = requests.keys().forall(request => ((match requests.get(request).state {
+    | RequestState_Pending(_) => false
+    | RequestState_Issued(_) => false
+    | RequestState_Failed(failure) => match failure {
+        | Failure_Redirected(_) => false
+        | Failure_NotRedirected(_) => true
+      }
+  }) implies browserIds.forall(actor => match authorizationResponse({ request: Option_AuthRequest_Some(requests.get(request)), presented: Option_RequestBindingId_Some(requests.get(request).binding), context: { accounts: accounts, session: if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), consents: consents }, now: clock, issued: Option_AuthorizationCode_None, refusal: Option_Refusal_None }) {
+    | AuthorizationResponse_Interact(_) => false
+    | AuthorizationResponse_Complete => false
+    | AuthorizationResponse_Redirect(_) => false
+    | AuthorizationResponse_ShowError(page) => ((page.status == 400) and ((((((page.reason == PageReason_UnknownClient) == not((registeredClients.keys().contains(submissions.get(request).client) or (((clientIdMetadataDocuments == ClientIdMetadataDocuments_Enabled) and not(registeredClients.keys().contains(submissions.get(request).client))) and Set("client_document", "attacker_document").contains(submissions.get(request).client))))) and ((page.reason == PageReason_ClientDocumentUnavailable) == ((((clientIdMetadataDocuments == ClientIdMetadataDocuments_Enabled) and not(registeredClients.keys().contains(submissions.get(request).client))) and Set("client_document", "attacker_document").contains(submissions.get(request).client)) and (match submissions.get(request).document {
+        | Option_DocumentResponse_Some(_) => false
+        | Option_DocumentResponse_None => true
+      })))) and ((page.reason == PageReason_ClientDocumentRejected) == (((((clientIdMetadataDocuments == ClientIdMetadataDocuments_Enabled) and not(registeredClients.keys().contains(submissions.get(request).client))) and Set("client_document", "attacker_document").contains(submissions.get(request).client)) and not(match submissions.get(request).document {
+        | Option_DocumentResponse_Some(_) => false
+        | Option_DocumentResponse_None => true
+      })) and not(match submissions.get(request).document {
+        | Option_DocumentResponse_Some(fetched) => ((fetched.status == 200) and (match fetched.document {
+            | Option_ClientDocument_Some(published) => (((((((published.clientId == Option_ClientId_Some(submissions.get(request).client)) and not((((published.credentials.contains(DocumentCredential_ClientSecret) or published.credentials.contains(DocumentCredential_ClientSecretExpiresAt)) or published.credentials.contains(DocumentCredential_PrivateKey)) or (published.credentials.contains(DocumentCredential_Jwks) and published.credentials.contains(DocumentCredential_JwksUri))))) and (match published.authMethods {
+                | Option_Set_DocumentAuthMethod_Some(listed) => (listed.contains("none") and (match published.authMethod {
+                    | Option_DocumentAuthMethod_Some(chosen) => listed.contains(chosen)
+                    | Option_DocumentAuthMethod_None => true
+                  }))
+                | Option_Set_DocumentAuthMethod_None => ((published.authMethod == Option_DocumentAuthMethod_None) or (published.authMethod == Option_DocumentAuthMethod_Some("none")))
+              })) and ((((published.authMethod != Option_DocumentAuthMethod_Some("client_secret_basic")) and (match published.authMethods {
+                | Option_Set_DocumentAuthMethod_Some(listed) => not(listed.contains("client_secret_basic"))
+                | Option_Set_DocumentAuthMethod_None => true
+              })) and ((published.authMethod != Option_DocumentAuthMethod_Some("client_secret_post")) and (match published.authMethods {
+                | Option_Set_DocumentAuthMethod_Some(listed) => not(listed.contains("client_secret_post"))
+                | Option_Set_DocumentAuthMethod_None => true
+              }))) and ((published.authMethod != Option_DocumentAuthMethod_Some("client_secret_jwt")) and (match published.authMethods {
+                | Option_Set_DocumentAuthMethod_Some(listed) => not(listed.contains("client_secret_jwt"))
+                | Option_Set_DocumentAuthMethod_None => true
+              })))) and ((match published.grantTypes {
+                | Option_Set_DocumentGrantType_Some(grantTypes) => grantTypes.contains("authorization_code")
+                | Option_Set_DocumentGrantType_None => true
+              }) and (match published.responseTypes {
+                | Option_Set_DocumentResponseType_Some(responseTypes) => responseTypes.contains("code")
+                | Option_Set_DocumentResponseType_None => true
+              }))) and ((published.redirectUris.size() > 0) and published.redirectUris.forall(listedUri => match parseRedirectUri(listedUri) {
+                | Result_UriParts_UriError_Ok(listedParts) => ((listedParts.scheme == "scheme_https") or (((published.applicationType == Option_ApplicationType_Some(ApplicationType_Native)) or ((published.applicationType == Option_ApplicationType_None) and published.redirectUris.exists(loopbackUri => match parseRedirectUri(loopbackUri) {
+                    | Result_UriParts_UriError_Ok(loopbackParts) => ((loopbackParts.scheme == "scheme_http") and loopbackHosts.contains(loopbackParts.host))
+                    | Result_UriParts_UriError_Err(_) => false
+                  }))) and (((listedParts.scheme == "scheme_http") and loopbackHosts.contains(listedParts.host)) or (listedParts.scheme == "scheme_custom"))))
+                | Result_UriParts_UriError_Err(_) => false
+              }))) and published.redirectUris.forall(addressedUri => match parseRedirectUri(addressedUri) {
+                | Result_UriParts_UriError_Ok(addressedParts) => not((((addressedParts.scheme == "scheme_https") and isAddressHost(addressedParts.host)) and not(loopbackHosts.contains(addressedParts.host))))
+                | Result_UriParts_UriError_Err(_) => true
+              }))
+            | Option_ClientDocument_None => false
+          }))
+        | Option_DocumentResponse_None => false
+      })))) and ((page.reason == PageReason_UntrustedDestination) == ((((clientIdMetadataDocuments == ClientIdMetadataDocuments_Enabled) and not(registeredClients.keys().contains(submissions.get(request).client))) and Set("client_document", "attacker_document").contains(submissions.get(request).client)) and ((match submissions.get(request).document {
+        | Option_DocumentResponse_Some(fetched) => ((fetched.status == 200) and (match fetched.document {
+            | Option_ClientDocument_Some(published) => (((((((published.clientId == Option_ClientId_Some(submissions.get(request).client)) and not((((published.credentials.contains(DocumentCredential_ClientSecret) or published.credentials.contains(DocumentCredential_ClientSecretExpiresAt)) or published.credentials.contains(DocumentCredential_PrivateKey)) or (published.credentials.contains(DocumentCredential_Jwks) and published.credentials.contains(DocumentCredential_JwksUri))))) and (match published.authMethods {
+                | Option_Set_DocumentAuthMethod_Some(listed) => (listed.contains("none") and (match published.authMethod {
+                    | Option_DocumentAuthMethod_Some(chosen) => listed.contains(chosen)
+                    | Option_DocumentAuthMethod_None => true
+                  }))
+                | Option_Set_DocumentAuthMethod_None => ((published.authMethod == Option_DocumentAuthMethod_None) or (published.authMethod == Option_DocumentAuthMethod_Some("none")))
+              })) and ((((published.authMethod != Option_DocumentAuthMethod_Some("client_secret_basic")) and (match published.authMethods {
+                | Option_Set_DocumentAuthMethod_Some(listed) => not(listed.contains("client_secret_basic"))
+                | Option_Set_DocumentAuthMethod_None => true
+              })) and ((published.authMethod != Option_DocumentAuthMethod_Some("client_secret_post")) and (match published.authMethods {
+                | Option_Set_DocumentAuthMethod_Some(listed) => not(listed.contains("client_secret_post"))
+                | Option_Set_DocumentAuthMethod_None => true
+              }))) and ((published.authMethod != Option_DocumentAuthMethod_Some("client_secret_jwt")) and (match published.authMethods {
+                | Option_Set_DocumentAuthMethod_Some(listed) => not(listed.contains("client_secret_jwt"))
+                | Option_Set_DocumentAuthMethod_None => true
+              })))) and ((match published.grantTypes {
+                | Option_Set_DocumentGrantType_Some(grantTypes) => grantTypes.contains("authorization_code")
+                | Option_Set_DocumentGrantType_None => true
+              }) and (match published.responseTypes {
+                | Option_Set_DocumentResponseType_Some(responseTypes) => responseTypes.contains("code")
+                | Option_Set_DocumentResponseType_None => true
+              }))) and ((published.redirectUris.size() > 0) and published.redirectUris.forall(listedUri => match parseRedirectUri(listedUri) {
+                | Result_UriParts_UriError_Ok(listedParts) => ((listedParts.scheme == "scheme_https") or (((published.applicationType == Option_ApplicationType_Some(ApplicationType_Native)) or ((published.applicationType == Option_ApplicationType_None) and published.redirectUris.exists(loopbackUri => match parseRedirectUri(loopbackUri) {
+                    | Result_UriParts_UriError_Ok(loopbackParts) => ((loopbackParts.scheme == "scheme_http") and loopbackHosts.contains(loopbackParts.host))
+                    | Result_UriParts_UriError_Err(_) => false
+                  }))) and (((listedParts.scheme == "scheme_http") and loopbackHosts.contains(listedParts.host)) or (listedParts.scheme == "scheme_custom"))))
+                | Result_UriParts_UriError_Err(_) => false
+              }))) and published.redirectUris.forall(addressedUri => match parseRedirectUri(addressedUri) {
+                | Result_UriParts_UriError_Ok(addressedParts) => not((((addressedParts.scheme == "scheme_https") and isAddressHost(addressedParts.host)) and not(loopbackHosts.contains(addressedParts.host))))
+                | Result_UriParts_UriError_Err(_) => true
+              }))
+            | Option_ClientDocument_None => false
+          }))
+        | Option_DocumentResponse_None => false
+      }) and (match submissions.get(request).document {
+        | Option_DocumentResponse_Some(fetched) => ((fetched.status == 200) and (match fetched.document {
+            | Option_ClientDocument_Some(published) => published.redirectUris.exists(candidate => ((candidate == submissions.get(request).redirectUri) or (match parseRedirectUri(candidate) {
+                | Result_UriParts_UriError_Ok(registeredParts) => match parseRedirectUri(submissions.get(request).redirectUri) {
+                    | Result_UriParts_UriError_Ok(requestedParts) => (((((published.applicationType == Option_ApplicationType_Some(ApplicationType_Native)) or ((published.applicationType == Option_ApplicationType_None) and published.redirectUris.exists(loopbackUri => match parseRedirectUri(loopbackUri) {
+                        | Result_UriParts_UriError_Ok(loopbackParts) => ((loopbackParts.scheme == "scheme_http") and loopbackHosts.contains(loopbackParts.host))
+                        | Result_UriParts_UriError_Err(_) => false
+                      }))) and ((registeredParts.scheme == "scheme_http") and loopbackHosts.contains(registeredParts.host))) and ((requestedParts.scheme == "scheme_http") and loopbackHosts.contains(requestedParts.host))) and (((((registeredParts.scheme == requestedParts.scheme) and (registeredParts.hasAuthority == requestedParts.hasAuthority)) and (registeredParts.host == requestedParts.host)) and (registeredParts.path == requestedParts.path)) and (registeredParts.query == requestedParts.query)))
+                    | Result_UriParts_UriError_Err(_) => false
+                  }
+                | Result_UriParts_UriError_Err(_) => false
+              })))
+            | Option_ClientDocument_None => false
+          }))
+        | Option_DocumentResponse_None => false
+      }))))) and ((page.reason == PageReason_MismatchedRedirectUri) == (registeredClients.keys().contains(submissions.get(request).client) or (((((clientIdMetadataDocuments == ClientIdMetadataDocuments_Enabled) and not(registeredClients.keys().contains(submissions.get(request).client))) and Set("client_document", "attacker_document").contains(submissions.get(request).client)) and (match submissions.get(request).document {
+        | Option_DocumentResponse_Some(fetched) => ((fetched.status == 200) and (match fetched.document {
+            | Option_ClientDocument_Some(published) => (((((((published.clientId == Option_ClientId_Some(submissions.get(request).client)) and not((((published.credentials.contains(DocumentCredential_ClientSecret) or published.credentials.contains(DocumentCredential_ClientSecretExpiresAt)) or published.credentials.contains(DocumentCredential_PrivateKey)) or (published.credentials.contains(DocumentCredential_Jwks) and published.credentials.contains(DocumentCredential_JwksUri))))) and (match published.authMethods {
+                | Option_Set_DocumentAuthMethod_Some(listed) => (listed.contains("none") and (match published.authMethod {
+                    | Option_DocumentAuthMethod_Some(chosen) => listed.contains(chosen)
+                    | Option_DocumentAuthMethod_None => true
+                  }))
+                | Option_Set_DocumentAuthMethod_None => ((published.authMethod == Option_DocumentAuthMethod_None) or (published.authMethod == Option_DocumentAuthMethod_Some("none")))
+              })) and ((((published.authMethod != Option_DocumentAuthMethod_Some("client_secret_basic")) and (match published.authMethods {
+                | Option_Set_DocumentAuthMethod_Some(listed) => not(listed.contains("client_secret_basic"))
+                | Option_Set_DocumentAuthMethod_None => true
+              })) and ((published.authMethod != Option_DocumentAuthMethod_Some("client_secret_post")) and (match published.authMethods {
+                | Option_Set_DocumentAuthMethod_Some(listed) => not(listed.contains("client_secret_post"))
+                | Option_Set_DocumentAuthMethod_None => true
+              }))) and ((published.authMethod != Option_DocumentAuthMethod_Some("client_secret_jwt")) and (match published.authMethods {
+                | Option_Set_DocumentAuthMethod_Some(listed) => not(listed.contains("client_secret_jwt"))
+                | Option_Set_DocumentAuthMethod_None => true
+              })))) and ((match published.grantTypes {
+                | Option_Set_DocumentGrantType_Some(grantTypes) => grantTypes.contains("authorization_code")
+                | Option_Set_DocumentGrantType_None => true
+              }) and (match published.responseTypes {
+                | Option_Set_DocumentResponseType_Some(responseTypes) => responseTypes.contains("code")
+                | Option_Set_DocumentResponseType_None => true
+              }))) and ((published.redirectUris.size() > 0) and published.redirectUris.forall(listedUri => match parseRedirectUri(listedUri) {
+                | Result_UriParts_UriError_Ok(listedParts) => ((listedParts.scheme == "scheme_https") or (((published.applicationType == Option_ApplicationType_Some(ApplicationType_Native)) or ((published.applicationType == Option_ApplicationType_None) and published.redirectUris.exists(loopbackUri => match parseRedirectUri(loopbackUri) {
+                    | Result_UriParts_UriError_Ok(loopbackParts) => ((loopbackParts.scheme == "scheme_http") and loopbackHosts.contains(loopbackParts.host))
+                    | Result_UriParts_UriError_Err(_) => false
+                  }))) and (((listedParts.scheme == "scheme_http") and loopbackHosts.contains(listedParts.host)) or (listedParts.scheme == "scheme_custom"))))
+                | Result_UriParts_UriError_Err(_) => false
+              }))) and published.redirectUris.forall(addressedUri => match parseRedirectUri(addressedUri) {
+                | Result_UriParts_UriError_Ok(addressedParts) => not((((addressedParts.scheme == "scheme_https") and isAddressHost(addressedParts.host)) and not(loopbackHosts.contains(addressedParts.host))))
+                | Result_UriParts_UriError_Err(_) => true
+              }))
+            | Option_ClientDocument_None => false
+          }))
+        | Option_DocumentResponse_None => false
+      })) and not(match submissions.get(request).document {
+        | Option_DocumentResponse_Some(fetched) => ((fetched.status == 200) and (match fetched.document {
+            | Option_ClientDocument_Some(published) => published.redirectUris.exists(candidate => ((candidate == submissions.get(request).redirectUri) or (match parseRedirectUri(candidate) {
+                | Result_UriParts_UriError_Ok(registeredParts) => match parseRedirectUri(submissions.get(request).redirectUri) {
+                    | Result_UriParts_UriError_Ok(requestedParts) => (((((published.applicationType == Option_ApplicationType_Some(ApplicationType_Native)) or ((published.applicationType == Option_ApplicationType_None) and published.redirectUris.exists(loopbackUri => match parseRedirectUri(loopbackUri) {
+                        | Result_UriParts_UriError_Ok(loopbackParts) => ((loopbackParts.scheme == "scheme_http") and loopbackHosts.contains(loopbackParts.host))
+                        | Result_UriParts_UriError_Err(_) => false
+                      }))) and ((registeredParts.scheme == "scheme_http") and loopbackHosts.contains(registeredParts.host))) and ((requestedParts.scheme == "scheme_http") and loopbackHosts.contains(requestedParts.host))) and (((((registeredParts.scheme == requestedParts.scheme) and (registeredParts.hasAuthority == requestedParts.hasAuthority)) and (registeredParts.host == requestedParts.host)) and (registeredParts.path == requestedParts.path)) and (registeredParts.query == requestedParts.query)))
+                    | Result_UriParts_UriError_Err(_) => false
+                  }
+                | Result_UriParts_UriError_Err(_) => false
+              })))
+            | Option_ClientDocument_None => false
+          }))
+        | Option_DocumentResponse_None => false
+      }))))))
   })))
   
-  // 制約 session/invariant/pkce-enforced: PKCE が必須のクライアントに、code_challenge なしで操作を求めず、コードも発行しない
-  //   出典: rfc7636/code-challenge/missing-error RFC 7636 4.4.1 (MUST)
-  //   出典: rfc9700/pkce/public-clients RFC 9700 2.1.1 (MUST)
-  //   出典: saniwa/settings/pkce-requirement 設計判断
-  val pkceEnforced = requests.keys().forall(request => ((requests.get(request).codeChallenge == Option_CodeChallenge_None) implies (match requests.get(request).state {
-    | RequestState_Pending(_) => ((registeredClients.keys().contains(requests.get(request).client) and (registeredClients.get(requests.get(request).client).authentication != ClientAuthentication_NoAuthentication)) and (settings.pkce == PkceRequirement_PublicClients))
-    | RequestState_Issued(_) => ((registeredClients.keys().contains(requests.get(request).client) and (registeredClients.get(requests.get(request).client).authentication != ClientAuthentication_NoAuthentication)) and (settings.pkce == PkceRequirement_PublicClients))
-    | RequestState_Failed(_) => true
-  })))
+  // 制約 session/invariant/discovered-client-presented: 文書で登録するクライアントのリクエストのすべての操作の画面は、client_id のホスト名、redirect_uri のホスト名とスキーム、利用者の端末のアプリに届く可能性を含む。登録済みのクライアントの画面は、これらを含まない
+  //   出典: oauth-cimd/display/hostname OAuth Client ID Metadata Document 10.6 (SHOULD)
+  //   出典: saniwa/client-document/presentation 設計判断
+  val discoveredClientPresented = requests.keys().forall(request => browserIds.forall(actor => match authorizationResponse({ request: Option_AuthRequest_Some(requests.get(request)), presented: Option_RequestBindingId_Some(requests.get(request).binding), context: { accounts: accounts, session: if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), consents: consents }, now: clock, issued: Option_AuthorizationCode_None, refusal: Option_Refusal_None }) {
+    | AuthorizationResponse_Interact(page) => match page.discovered {
+        | Option_ClientPresentation_Some(shown) => ((((clientIdMetadataDocuments == ClientIdMetadataDocuments_Enabled) and not(registeredClients.keys().contains(submissions.get(request).client))) and Set("client_document", "attacker_document").contains(submissions.get(request).client)) and ((((submissions.get(request).client == "client_document") implies (shown.host == "host_client")) and ((submissions.get(request).client == "attacker_document") implies (shown.host == "host_attacker"))) and (match parseRedirectUri(submissions.get(request).redirectUri) {
+            | Result_UriParts_UriError_Ok(destination) => (((shown.redirectHost == destination.host) and (shown.redirectScheme == destination.scheme)) and (shown.mayReachLocalApp == ((destination.scheme != "scheme_https") or loopbackHosts.contains(destination.host))))
+            | Result_UriParts_UriError_Err(_) => false
+          })))
+        | Option_ClientPresentation_None => registeredClients.keys().contains(submissions.get(request).client)
+      }
+    | AuthorizationResponse_Complete => true
+    | AuthorizationResponse_Redirect(_) => true
+    | AuthorizationResponse_ShowError(_) => true
+  }))
+  
+  // 制約 session/invariant/document-support-announced: 登録済みでないクライアントに、操作を求めるか、コードを発行するなら、メタデータは文書による登録への対応を示す
+  //   出典: oauth-cimd/server-metadata/support OAuth Client ID Metadata Document 8 (MUST)
+  //   出典: saniwa/client-document/setting 設計判断
+  val documentSupportAnnounced = requests.keys().forall(request => ((registeredClients.keys().contains(submissions.get(request).client) or (match requests.get(request).state {
+    | RequestState_Pending(_) => false
+    | RequestState_Issued(_) => false
+    | RequestState_Failed(failure) => match failure {
+        | Failure_Redirected(_) => false
+        | Failure_NotRedirected(_) => true
+      }
+  })) or providerMetadata.clientIdMetadataDocumentSupported))
+  
+  // 制約 session/invariant/document-client-code-bound: 文書で登録するクライアントの認可コードは、開始で文書を受け入れたリクエストに発行したものだけである。認可コードは、そのリクエストの client_id、redirect_uri、code_challenge に束縛され、code_challenge を必ず持つ
+  //   出典: saniwa/client-document/at-start 設計判断
+  //   出典: saniwa/client-document/public-client-only 設計判断
+  val documentClientCodeBound = codes.keys().forall(codeId => (registeredClients.keys().contains(codes.get(codeId).client) or issuances.exists(issuance => (((((((issuance.code == codeId) and (submissions.get(issuance.request).client == codes.get(codeId).client)) and (submissions.get(issuance.request).redirectUri == codes.get(codeId).redirectUri)) and (submissions.get(issuance.request).codeChallenge == codes.get(codeId).codeChallenge)) and (codes.get(codeId).codeChallenge != Option_CodeChallenge_None)) and (((clientIdMetadataDocuments == ClientIdMetadataDocuments_Enabled) and not(registeredClients.keys().contains(submissions.get(issuance.request).client))) and Set("client_document", "attacker_document").contains(submissions.get(issuance.request).client))) and ((match submissions.get(issuance.request).document {
+    | Option_DocumentResponse_Some(fetched) => ((fetched.status == 200) and (match fetched.document {
+        | Option_ClientDocument_Some(published) => (((((((published.clientId == Option_ClientId_Some(submissions.get(issuance.request).client)) and not((((published.credentials.contains(DocumentCredential_ClientSecret) or published.credentials.contains(DocumentCredential_ClientSecretExpiresAt)) or published.credentials.contains(DocumentCredential_PrivateKey)) or (published.credentials.contains(DocumentCredential_Jwks) and published.credentials.contains(DocumentCredential_JwksUri))))) and (match published.authMethods {
+            | Option_Set_DocumentAuthMethod_Some(listed) => (listed.contains("none") and (match published.authMethod {
+                | Option_DocumentAuthMethod_Some(chosen) => listed.contains(chosen)
+                | Option_DocumentAuthMethod_None => true
+              }))
+            | Option_Set_DocumentAuthMethod_None => ((published.authMethod == Option_DocumentAuthMethod_None) or (published.authMethod == Option_DocumentAuthMethod_Some("none")))
+          })) and ((((published.authMethod != Option_DocumentAuthMethod_Some("client_secret_basic")) and (match published.authMethods {
+            | Option_Set_DocumentAuthMethod_Some(listed) => not(listed.contains("client_secret_basic"))
+            | Option_Set_DocumentAuthMethod_None => true
+          })) and ((published.authMethod != Option_DocumentAuthMethod_Some("client_secret_post")) and (match published.authMethods {
+            | Option_Set_DocumentAuthMethod_Some(listed) => not(listed.contains("client_secret_post"))
+            | Option_Set_DocumentAuthMethod_None => true
+          }))) and ((published.authMethod != Option_DocumentAuthMethod_Some("client_secret_jwt")) and (match published.authMethods {
+            | Option_Set_DocumentAuthMethod_Some(listed) => not(listed.contains("client_secret_jwt"))
+            | Option_Set_DocumentAuthMethod_None => true
+          })))) and ((match published.grantTypes {
+            | Option_Set_DocumentGrantType_Some(grantTypes) => grantTypes.contains("authorization_code")
+            | Option_Set_DocumentGrantType_None => true
+          }) and (match published.responseTypes {
+            | Option_Set_DocumentResponseType_Some(responseTypes) => responseTypes.contains("code")
+            | Option_Set_DocumentResponseType_None => true
+          }))) and ((published.redirectUris.size() > 0) and published.redirectUris.forall(listedUri => match parseRedirectUri(listedUri) {
+            | Result_UriParts_UriError_Ok(listedParts) => ((listedParts.scheme == "scheme_https") or (((published.applicationType == Option_ApplicationType_Some(ApplicationType_Native)) or ((published.applicationType == Option_ApplicationType_None) and published.redirectUris.exists(loopbackUri => match parseRedirectUri(loopbackUri) {
+                | Result_UriParts_UriError_Ok(loopbackParts) => ((loopbackParts.scheme == "scheme_http") and loopbackHosts.contains(loopbackParts.host))
+                | Result_UriParts_UriError_Err(_) => false
+              }))) and (((listedParts.scheme == "scheme_http") and loopbackHosts.contains(listedParts.host)) or (listedParts.scheme == "scheme_custom"))))
+            | Result_UriParts_UriError_Err(_) => false
+          }))) and published.redirectUris.forall(addressedUri => match parseRedirectUri(addressedUri) {
+            | Result_UriParts_UriError_Ok(addressedParts) => not((((addressedParts.scheme == "scheme_https") and isAddressHost(addressedParts.host)) and not(loopbackHosts.contains(addressedParts.host))))
+            | Result_UriParts_UriError_Err(_) => true
+          }))
+        | Option_ClientDocument_None => false
+      }))
+    | Option_DocumentResponse_None => false
+  }) and (match submissions.get(issuance.request).document {
+    | Option_DocumentResponse_Some(fetched) => ((fetched.status == 200) and (match fetched.document {
+        | Option_ClientDocument_Some(published) => published.redirectUris.exists(candidate => ((candidate == submissions.get(issuance.request).redirectUri) or (match parseRedirectUri(candidate) {
+            | Result_UriParts_UriError_Ok(registeredParts) => match parseRedirectUri(submissions.get(issuance.request).redirectUri) {
+                | Result_UriParts_UriError_Ok(requestedParts) => (((((published.applicationType == Option_ApplicationType_Some(ApplicationType_Native)) or ((published.applicationType == Option_ApplicationType_None) and published.redirectUris.exists(loopbackUri => match parseRedirectUri(loopbackUri) {
+                    | Result_UriParts_UriError_Ok(loopbackParts) => ((loopbackParts.scheme == "scheme_http") and loopbackHosts.contains(loopbackParts.host))
+                    | Result_UriParts_UriError_Err(_) => false
+                  }))) and ((registeredParts.scheme == "scheme_http") and loopbackHosts.contains(registeredParts.host))) and ((requestedParts.scheme == "scheme_http") and loopbackHosts.contains(requestedParts.host))) and (((((registeredParts.scheme == requestedParts.scheme) and (registeredParts.hasAuthority == requestedParts.hasAuthority)) and (registeredParts.host == requestedParts.host)) and (registeredParts.path == requestedParts.path)) and (registeredParts.query == requestedParts.query)))
+                | Result_UriParts_UriError_Err(_) => false
+              }
+            | Result_UriParts_UriError_Err(_) => false
+          })))
+        | Option_ClientDocument_None => false
+      }))
+    | Option_DocumentResponse_None => false
+  }))))))
   
   val allInvariants = and {
-    invalidDestinationNotRedirected,
-    pkceEnforced,
+    consentRequired,
+    authorizationResponseBound,
+    documentClientAdmitted,
+    registeredDestinationKept,
+    documentFailureScreen,
+    discoveredClientPresented,
+    documentSupportAnnounced,
+    documentClientCodeBound,
   }
-  
-  // 文書の検証に失敗したリクエストが、リダイレクトを伴わない失敗になる
-  val reachDocumentRejected = requests.keys().exists(request => (requests.get(request).state == RequestState_Failed(Failure_NotRedirected(NoRedirectReason_ClientDocumentRejected))))
 }

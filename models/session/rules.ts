@@ -92,7 +92,7 @@ import { clientDocumentFns, documentRegistration, usesMetadataDocument } from ".
 import * as dec from "./decisions.ts";
 import { effectiveApplicationType, interpretUri, redirectUriFns, redirectUriMatches, registeredClients, uriExactMatch } from "./redirect-uri.ts";
 import { idTokenClaimsOf, idTokenFns, interpretServerUri } from "./id-token.ts";
-import { parameterError, parameterFns, requestedScopes } from "./parameters.ts";
+import { errorToRegisteredClient, parameterError, parameterFns, requestedScopes } from "./parameters.ts";
 import { secretExterns, secretFns } from "./confidential-values.ts";
 import { userInfoFns } from "./user-info.ts";
 import { httpFns } from "./http.ts";
@@ -383,7 +383,7 @@ export const parsePrompt = fn1(
       })),
 );
 
-const conflictOnly = "検証で見つけるエラーのうち、prompt の値の併用だけを扱う。";
+const conflictOnly = `検証で見つけるエラーのうち、prompt の値の併用だけを扱う。${errorToRegisteredClient}`;
 
 export const hasPromptConflict = fn1(
   spec("hasPromptConflict", "none または create を他の値と併用していないか判定する"),
@@ -394,7 +394,7 @@ export const hasPromptConflict = fn1(
       {
         id: "session/prompt/none-alone",
         title: "none を他の値と併用したらエラーにする",
-        basis: [applies(rq.coreNoneCombination), partial(rq.coreRequestValidationError, conflictOnly)],
+        basis: [partial(rq.coreNoneCombination, errorToRegisteredClient), partial(rq.coreRequestValidationError, conflictOnly)],
       },
       prompts.contains(Prompt.of("None")).and(prompts.size().gt(int(1))),
     ).or(
@@ -457,7 +457,7 @@ export const hintMismatch = fn2(
             id: "session/hint/subject-mismatch",
             title: "id_token_hint の利用者と異なるアカウントには肯定応答を返さない",
             basis: [
-              applies(rq.coreHint),
+              partial(rq.coreHint, errorToRegisteredClient),
               partial(rq.coreSubOtherUser, hintAsSub),
               partial(rq.coreSubPositiveOnly, hintAsSub),
               partial(
@@ -915,7 +915,7 @@ export const errorFor = fn1(
         {
           id: "session/error-code/login-required",
           title: "prompt=none で認証が必要なときは login_required を返す",
-          basis: [applies(rq.corePromptNoneError), applies(rq.coreErrorsMay)],
+          basis: [partial(rq.corePromptNoneError, errorToRegisteredClient), applies(rq.coreErrorsMay)],
         },
         operation.eq(Operation.of("Login")),
       ),
@@ -993,11 +993,11 @@ export const authorize = fn4(
               title: "prompt=none のときは画面を表示せず、操作が必要ならエラーで拒否する",
               basis: [
                 applies(rq.corePromptNone),
-                applies(rq.corePromptNoneError),
+                partial(rq.corePromptNoneError, errorToRegisteredClient),
                 applies(rq.corePromptNoneNoInteraction),
                 partial(
                   rq.corePromptNoneErrorSentence,
-                  "利用者が未認証の場合と、同意が無い場合にエラーを返す。クライアントに事前設定された同意が無い場合と、その他の処理の条件は扱わない。",
+                  `利用者が未認証の場合と、同意が無い場合にエラーを返す。クライアントに事前設定された同意が無い場合と、その他の処理の条件は扱わない。${errorToRegisteredClient}`,
                 ),
               ],
             },
@@ -1009,6 +1009,9 @@ export const authorize = fn4(
     }),
 );
 
+const registeredBeforeAuthentication =
+  "文書で登録するクライアントの開始の失敗だけを扱う。登録済みのクライアントでは、prompt=none の失敗を含む開始の失敗を、利用者の認証の前にリダイレクトする。ログインの前の取り消しでは、登録済みのクライアントと文書で登録するクライアントのどちらでも、認証の前にリダイレクトする。";
+
 const examplePrompts = setLit(Prompt);
 type PromptsX = typeof examplePrompts;
 const exampleFailure = Failure.of("Redirected", RedirectError.of("InvalidRequest"));
@@ -1018,8 +1021,43 @@ type RequestStateX = typeof exampleState;
 const exampleReason = NoRedirectReason.of("UnknownClient");
 type ReasonX = typeof exampleReason;
 
+export const startFailureOf = fn2(
+  spec("startFailureOf", "認可の開始の失敗を、利用者の操作なしにリダイレクトで返してよいか判定し、返してはならなければ、リダイレクトを伴わない失敗に変える。登録済みのクライアントの redirect_uri だけを、信頼する宛先とする"),
+  param("client", ClientId),
+  param("failure", Failure),
+  Failure,
+  (client, failure) =>
+    matchSum(failure, {
+      Redirected: arm("error", (error) =>
+        ifElse(
+          constraint(
+            {
+              id: "session/start/trusted-destination",
+              title: "開始の失敗をリダイレクトで返すのは、宛先が登録済みのクライアントの redirect_uri のときだけである",
+              basis: [
+                partial(rq.rfc9700RedirectTrustedOnly, "利用者が操作する前の失敗にだけ適用する。ログイン済みで同意済みの利用者には、信頼しない宛先にも、操作なしで認可コードをリダイレクトで返す。"),
+                partial(rq.rfc9700RedirectPrecautions, "文書で登録するクライアントの開始の失敗だけを扱う。"),
+                partial(rq.rfc9700AuthenticateBeforeRedirect, registeredBeforeAuthentication),
+                partial(rq.rfc9700InformUntrusted, "失敗したことを画面で知らせることだけを扱う。画面から redirect_uri へ進む選択は設けない。"),
+                byDecision(dec.untrustedDestination),
+                byDecision(dec.trustedRegisteredDestination),
+              ],
+            },
+            registeredClients.keys().contains(client),
+          ),
+          Failure.of("Redirected", error),
+          Failure.of("NotRedirected", NoRedirectReason.of("UntrustedDestination")),
+        )),
+      NotRedirected: arm("reason", (reason) => Failure.of("NotRedirected", reason)),
+    }, {
+      id: "session/start/failure-kept",
+      title: "リダイレクトを伴わない失敗は、理由を変えない",
+      basis: [byDecision(dec.untrustedDestination)],
+    }),
+);
+
 export const startRequest = fn6(
-  spec("startRequest", "認可リクエストを検証して開始する。宛先の誤りと、文書が無いか検証に失敗した場合は、リダイレクトを伴わない失敗にする"),
+  spec("startRequest", "認可リクエストを検証して開始する。宛先の誤りと、文書が無いか検証に失敗した場合は、リダイレクトを伴わない失敗にする。文書で登録するクライアントのリクエストは、ほかの理由の失敗でも、リダイレクトを伴わない失敗にする"),
   param("params", StartParams),
   param("ctx", Context),
   param("now", intT),
@@ -1044,7 +1082,7 @@ export const startRequest = fn6(
         state,
       });
     const failed = (prompts: PromptsX, failure: FailureX) =>
-      Started.make({ request: requestOf(prompts, RequestState.of("Failed", failure)), code: none(Code) });
+      Started.make({ request: requestOf(prompts, RequestState.of("Failed", startFailureOf.call(params.get("client"), failure))), code: none(Code) });
     const destinationRejected = because(
       {
         id: "session/start/destination-rejected",
@@ -1066,9 +1104,9 @@ export const startRequest = fn6(
         Some: because(
           {
             id: "session/start/parameter-rejected",
-            title: "宛先が正しく、ほかのパラメーターを受け付けられなければ、そのエラーをリダイレクトで返す失敗にする",
+            title: "宛先が正しく、ほかのパラメーターを受け付けられなければ、そのエラーの失敗にする",
             basis: [
-              partial(rq.coreRequestValidationError, "検証で見つけるエラーのうち、形式、response_type、scope、request、request_uri、code_challenge_method の誤りだけを扱う。"),
+              partial(rq.coreRequestValidationError, `検証で見つけるエラーのうち、形式、response_type、scope、request、request_uri、code_challenge_method の誤りだけを扱う。${errorToRegisteredClient}`),
               byDecision(dec.parameterOrder),
             ],
           },
@@ -1083,7 +1121,7 @@ export const startRequest = fn6(
               basis: [
                 applies(rq.corePromptUnknownValue),
                 partial(rq.rfcInvalidRequest, "invalid_request の定義のうち、不正なパラメーターの値だけを扱う。"),
-                partial(rq.coreRequestValidationError, "検証で見つけるエラーのうち、理解できない prompt の値だけを扱う。"),
+                partial(rq.coreRequestValidationError, `検証で見つけるエラーのうち、理解できない prompt の値だけを扱う。${errorToRegisteredClient}`),
                 byDecision(dec.rejectUnknownPrompt),
               ],
             },
@@ -1099,7 +1137,7 @@ export const startRequest = fn6(
                     id: "session/start/pkce-missing",
                     title: "PKCE が必須のクライアントのリクエストに code_challenge が無ければ、invalid_request の失敗にする",
                     basis: [
-                      applies(rq.pkceMissingChallenge),
+                      partial(rq.pkceMissingChallenge, errorToRegisteredClient),
                       partial(rq.rfcInvalidRequest, "invalid_request の定義のうち、必須のパラメーターの欠落だけを扱う。"),
                       byDecision(dec.pkceSetting),
                     ],
@@ -1117,7 +1155,7 @@ export const startRequest = fn6(
                       Granted: arm("code", (code) =>
                         Started.make({ request: base.with({ state: RequestState.of("Issued", codeId) }), code: some(code) })),
                       Rejected: arm("failure", (failure) =>
-                        Started.make({ request: base.with({ state: RequestState.of("Failed", failure) }), code: none(Code) })),
+                        Started.make({ request: base.with({ state: RequestState.of("Failed", startFailureOf.call(params.get("client"), failure)) }), code: none(Code) })),
                     },
                     {
                       id: "session/start/authorization-outcome",
@@ -1788,6 +1826,21 @@ export const verifierMatches = fn2(
     }),
 );
 
+export const discoveredCodeBound = fn1(
+  spec("discoveredCodeBound", "文書で登録するクライアントのコードが、code_challenge を持つか判定する。登録済みのクライアントのコードは、条件を設けない"),
+  param("code", Code),
+  boolT,
+  (code) =>
+    constraint(
+      {
+        id: "session/exchange/document-client-challenge",
+        title: "文書で登録するクライアントとしての交換では、code_challenge の無いコードを拒否する",
+        basis: [partial(rq.rfcInvalidGrant, invalidGrantPartial), byDecision(dec.deregisteredClientCodes)],
+      },
+      usesMetadataDocument.call(code.get("client")).not().or(code.get("codeChallenge").neq(none(CodeChallenge))),
+    ),
+);
+
 export const notExpired = fn2(
   spec("notExpired", "コードが有効期限内か判定する"),
   param("code", Code),
@@ -1850,6 +1903,7 @@ export const exchangeCode = fn5(
           ifElse(
             redirectMatches.call(code, input.get("redirectUri"))
               .and(verifierMatches.call(code, input.get("verifier")))
+              .and(discoveredCodeBound.call(code))
               .and(notExpired.call(code, now)),
             ok(
               Granted.make({
@@ -1929,9 +1983,9 @@ export const ruleFns = [
   s256Challenge, requestLifetimeAllowed, requestExpiryAt, ...secretFns, ...redirectUriFns, ...idTokenFns, ...clientDocumentFns, discoveredRegistrationOf, registrationOf, ...clientAuthFns, ...parameterFns, checkDestination, promptOfToken, parsePrompt, hasPromptConflict, effectivePrompts,
   hintMismatch, candidates, soleCandidate, selectableAccounts, needsCreate, needsSelect, promptedLogin, sessionMissing, expiredAuth,
   authenticatedInRequest, authStale, requestLoginOutdated, needsLogin, consentPrompted, consentMissing, needsConsent, nextOperation, errorFor, authTimeOf, authorize,
-  startRequest, originMatches, requestFresh, acceptOperation, settle, authenticationFor, selectAccount, loginAccount, giveConsent, registerAccount,
+  startFailureOf, startRequest, originMatches, requestFresh, acceptOperation, settle, authenticationFor, selectAccount, loginAccount, giveConsent, registerAccount,
   cancelRequest, completeRequest, logoutAccount, renewable, renewSessions, doneOf, authenticatedOf, eventsOf, issuanceOf, isUsed, replayDetected, clientMatches,
-  redirectMatches, verifierMatches, notExpired, exchangeCode, revokeTokensOf, grantOf, ...httpFns, ...userInfoFns, codeLifetimeAllowed,
+  redirectMatches, verifierMatches, discoveredCodeBound, notExpired, exchangeCode, revokeTokensOf, grantOf, ...httpFns, ...userInfoFns, codeLifetimeAllowed,
 ] as const;
 
 export const externs = [asciiBytes, sha256, base64url, interpretUri, interpretServerUri, ...secretExterns] as const;

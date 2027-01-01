@@ -13,4 +13,8 @@ public sealed interface BodySecret {
       Objects.requireNonNull(value, "value");
     }
   }
+
+  record UnsupportedCredentials() implements BodySecret {}
+
+  record CombinedCredentials() implements BodySecret {}
 }

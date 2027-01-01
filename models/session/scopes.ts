@@ -152,7 +152,7 @@ import {
 } from "./world.ts";
 import type { SentCookies } from "./world.ts";
 import {
-  discoveredClientPresented, documentClientAdmitted, documentClientCodeBound, documentFailureScreen, documentSupportAnnounced, reachAttackerDocumentExchange, reachDocumentChangedExchange,
+  discoveredClientPresented, documentClientAdmitted, documentClientCodeBound, documentFailureScreen, documentSupportAnnounced, untrustedFailureNotRedirected, reachAttackerDocumentExchange, reachDocumentChangedExchange,
   reachDocumentExchange, reachDocumentRejected, registeredDestinationKept,
 } from "./client-document-invariants.ts";
 import { documentSampleNames, documentSet } from "./client-document-samples.ts";
@@ -712,7 +712,7 @@ export const redirectUriMatch = defineScope({
   reaches: [reachCustomScheme],
   mutants: ["webPortException", "loopbackAnyScheme", "ignoreHostDifference", "ignorePathDifference", "registerWebHttp"],
   excluded: [
-    "リクエストの開始の1手だけを探索する。コードの交換は redirectUriExchange で扱う。クライアントは web (c1 と c4) とネイティブ (c3) の3個、リクエストは1個、redirect_uri は11個の代表値のうち9個を選ぶ。クエリ、userinfo、フラグメント、大文字小文字、パーセントエンコード、ホストの接尾辞、IPv6 の別表記を含む URI は代表値に無い。これらの照合は、評価器の単体テストで確認する",
+    "リクエストの開始の1手だけを探索する。コードの交換は redirectUriExchange で扱う。クライアントは web (c1 と c4) とネイティブ (c3) の3個、リクエストは1個、redirect_uri は12個の代表値のうち9個を選ぶ。クエリ、userinfo、フラグメント、大文字小文字、パーセントエンコード、ホストの接尾辞、IPv6 の別表記を含む URI は代表値に無い。これらの照合は、評価器の単体テストで確認する",
   ],
 });
 
@@ -940,7 +940,7 @@ export const requestCookies = defineScope({
 export const tokenResponses = defineScope({
   name: "tokenResponses",
   summary:
-    "トークンエンドポイントの応答。到達するコードの状態ごとに、クライアント、認証情報、code_verifier、grant_type、形式の誤り、パラメーターの欠落をすべて組み合わせて、規則を直接確かめる。認証情報の読み取り結果は、Authorization ヘッダー、本文の client_secret、本文の client_id を組み合わせて確かめる",
+    "トークンエンドポイントの応答。到達するコードの状態ごとに、クライアント、認証情報、code_verifier、grant_type、形式の誤り、パラメーターの欠落をすべて組み合わせて、規則を直接確かめる。認証情報の読み取り結果は、Authorization ヘッダー、本文の認証情報、本文の client_id を組み合わせて確かめる",
   values: valuesOf({
     ...base,
     clients: ["c1", "c3", "cx"],
@@ -953,7 +953,7 @@ export const tokenResponses = defineScope({
   actions: [tick, startRequestAction, exchangeAction],
   invariants: [tokenEndpointResponses, tokenRequestChecked, tokenClientRead, metadataConsistent],
   reaches: [reachPublicExchange, reachBasicExchange],
-  mutants: ["invalidClientAs400", "dropChallenge", "cacheableTokens", "skipTokenClientAuth", "acceptAnyGrantType", "ignoreUnusableHeader", "acceptTwoAuthMethods", "acceptClientIdMismatch", "wrongMetadataIssuer"],
+  mutants: ["invalidClientAs400", "dropChallenge", "cacheableTokens", "skipTokenClientAuth", "acceptAnyGrantType", "ignoreUnusableHeader", "acceptTwoAuthMethods", "ignoreUnsupportedCredentials", "acceptCombinedCredentials", "acceptClientIdMismatch", "wrongMetadataIssuer"],
   excluded: ["該当するコードの無い交換は、評価器の単体テストで確認する。JSON への書き出しと ID Token の署名は扱わない"],
 });
 
@@ -1060,7 +1060,7 @@ export const clientDocument = defineScope({
     accounts: ["a1", "a2"],
     browsers: ["b1", "b2"],
     clients: ["client_document", "attacker_document", "c1", "cx"],
-    uris: ["uri_callback", "uri_callback_slash", "uri_attacker", "uri_http", "uri_loopback", "uri_loopback_port", "uri_loopback_path"],
+    uris: ["uri_callback", "uri_callback_slash", "uri_attacker", "uri_http", "uri_custom", "uri_loopback", "uri_loopback_port", "uri_loopback_path", "uri_web_loopback", "uri_address"],
     prompts: ["", "none", "create", "select_account"],
     verifiers: [undefined, "verifier_rfc"],
     pkce: ["PublicClients", "AllClients"],
@@ -1069,16 +1069,16 @@ export const clientDocument = defineScope({
   }),
   actions: [startRequestAction],
   invariants: [
-    documentClientAdmitted, registeredDestinationKept, documentFailureScreen, discoveredClientPresented, documentSupportAnnounced, documentClientCodeBound,
+    documentClientAdmitted, untrustedFailureNotRedirected, registeredDestinationKept, documentFailureScreen, discoveredClientPresented, documentSupportAnnounced, documentClientCodeBound,
     invalidDestinationNotRedirected, authorizationResponseBound, consentRequired, pkceEnforced,
   ],
   reaches: [reachDocumentRejected],
   mutants: [
     "acceptOtherClientDocument", "acceptErrorDocument", "acceptSecretInDocument", "acceptUnsupportedDocumentMethod", "preferDocument", "hideDocumentFailure", "hideClientHost",
-    "hideLoopbackDestination", "hideDocumentSupport", "ignoreDocumentRedirectUri",
+    "hideLoopbackDestination", "hideCustomSchemeDestination", "redirectFailureToUntrusted", "hideDocumentSupport", "ignoreDocumentRedirectUri", "acceptAddressRedirectUri",
   ],
   excluded: [
-    "リクエストの開始の1手だけを探索する。コードの交換は clientDocumentExchange で扱う。client_id の URL は正しい2個の代表値だけを選ぶ。登録済みの client_id は、URL でない c1 だけを選ぶ。URL の条件、URL の client_id を登録した場合、文書の読み取りの上限、クライアントの種別が独自スキームに与える影響は、評価器の単体テストで確認する。文書の取得、名前の解決、TLS、キャッシュは外側の層の要求であり、確認していない。設定は Enabled だけを選ぶ。Disabled の場合は、評価器の単体テストで確認する。正直なクライアントの client_id を名乗る文書に、攻撃者の redirect_uri は選ばない",
+    "リクエストの開始の1手だけを探索する。コードの交換は clientDocumentExchange で扱う。client_id の URL は正しい2個の代表値だけを選ぶ。登録済みの client_id は、URL でない c1 だけを選ぶ。URL の条件、URL の client_id を登録した場合、文書の読み取りの上限、IP アドレスの別表記は、評価器の単体テストで確認する。文書の取得、名前の解決、TLS、キャッシュは外側の層の要求であり、確認していない。設定は Enabled だけを選ぶ。Disabled の場合は、評価器の単体テストで確認する。正直なクライアントの client_id を名乗る文書に、攻撃者の redirect_uri は選ばない",
   ],
 });
 
@@ -1105,7 +1105,7 @@ export const clientDocumentExchange = defineScope({
   reaches: [reachDocumentExchange, reachDocumentChangedExchange, reachAttackerDocumentExchange],
   mutants: ["ignoreDocumentRedirectUri", "acceptDocumentClientCredentials", "documentClientTakesOtherCodes", "ignoreClientBinding"],
   excluded: [
-    "被害者 (a1、b1) と攻撃者 (a2、b2) はログイン済みである。正直なクライアントと c1 には2人が同意し、攻撃者のクライアントには攻撃者だけが同意している。同意の操作は扱わない。時刻は進めない。ループバックの redirect_uri の交換は redirectUriExchange で扱う。交換の前に、設定を変えるか、クライアントを登録した場合は確認していない",
+    "被害者 (a1、b1) と攻撃者 (a2、b2) はログイン済みである。正直なクライアントと c1 には2人が同意し、攻撃者のクライアントには攻撃者だけが同意している。同意の操作は扱わない。時刻は進めない。ループバックの redirect_uri の交換は redirectUriExchange で扱う。交換の前に設定を変えるか、クライアントを登録した場合は確認していない。登録を取り消した場合は、評価器の単体テストで確認する",
   ],
 });
 

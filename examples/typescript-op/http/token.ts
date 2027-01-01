@@ -40,6 +40,8 @@ const headerCredentialsOf = (header: AuthorizationHeader): HeaderCredentials => 
 
 const bodySecretOf = (form: RequestParameters): BodySecret => {
   const { value, malformed } = read(form, "client_secret", ClientSecret);
+  const presented = malformed || value.kind === "Some";
+  if (form.has("client_assertion") || form.has("client_assertion_type")) return presented ? BodySecret.CombinedCredentials : BodySecret.UnsupportedCredentials;
   if (malformed) return BodySecret.UnreadableSecret;
   return value.kind === "Some" ? BodySecret.ReadableSecret(value.value) : BodySecret.NoSecret;
 };

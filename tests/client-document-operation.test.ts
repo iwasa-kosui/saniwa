@@ -113,7 +113,8 @@ describe("URL の client_id を登録したクライアント", () => {
 
 describe("文書で登録するクライアントの開始", () => {
   it("PKCE の設定によらず、code_challenge を必須とする", () => {
-    for (const pkce of ["PublicClients", "AllClients"]) expect(stateAfter(enabled, { codeChallenge: none }, pkce), pkce).toBe(redirected("InvalidRequest"));
+    for (const pkce of ["PublicClients", "AllClients"]) expect(stateAfter(enabled, { codeChallenge: none }, pkce), pkce).toBe(notRedirected("UntrustedDestination"));
+    expect(stateAfter(enabled, { clientId: "c1", document: none, codeChallenge: none })).toBe(redirected("InvalidRequest"));
   });
 
   it("文書に無い redirect_uri は、文書を受け入れても拒否する", () => {
@@ -127,6 +128,62 @@ describe("文書で登録するクライアントの交換", () => {
     expect(authenticated(enabled, client, tag("BasicCredentials", secret))).toBe(false);
     expect(authenticated(enabled, client, tag("PostCredentials", secret))).toBe(false);
     for (const other of ["http://client.example/client.json", "https://client.example/", "https://op.example"]) expect(authenticated(enabled, other), other).toBe(false);
+  });
+});
+
+describe("登録を取り消した機密クライアントのコード", () => {
+  const verifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
+  const url = session.ClientId.from(client);
+  const uri = session.RedirectUri.from(callback);
+  const account = session.AccountId.from("a1");
+  const codeId = session.CodeId.from("k1");
+  const clientSecret = session.ClientSecret.from(secret);
+  const registeredRules = session.create(standardExterns, {
+    ...session.modelConfig,
+    registeredClients: runtime.ValueMap.from([[url, session.ClientRegistration.of({
+      applicationType: runtime.none(), redirectUris: runtime.ValueSet.of(uri),
+      authentication: session.ClientAuthentication.SecretBasic(session.SecretDigest.from("SEo5Oba9s6cF06CdL5Qqorx0wpXIDpia33J-AUzdFwQ")),
+    })]]),
+  });
+  const deregisteredRules = session.create(standardExterns, { ...session.modelConfig, registeredClients: runtime.ValueMap.from<session.ClientId, session.ClientRegistration>([]) });
+  const codeIssued = (codeChallenge: runtime.Option<session.CodeChallenge>): session.Code => {
+    const openid = session.ScopeToken.from("openid");
+    const { code } = registeredRules.startRequest(
+      session.StartParams.of({
+        browser: session.BrowserId.from("b1"), client: url, redirectUri: uri, prompt: session.PromptParam.from(""), maxAge: runtime.none(), idTokenHint: runtime.none(), codeChallenge,
+        challengeMethod: session.ChallengeMethodParam.from("S256"), nonce: runtime.none(), clientState: runtime.none(), responseType: session.ResponseTypeParam.from("code"),
+        scope: session.ScopeParam.from("openid"), requestObject: session.RequestObjectUse.Absent, malformed: false, document: runtime.none(),
+      }),
+      session.Context.of({
+        accounts: runtime.ValueSet.of(account), session: runtime.ValueMap.from([[account, runtime.int(0)]]), consents: runtime.ValueSet.of(session.Consent.of({ account, client: url, scope: openid })),
+      }),
+      runtime.int(0), codeId, session.RequestBindingId.from("h1"), session.OpSettings.of({ pkce: session.PkceRequirement.PublicClients }),
+    );
+    if (code.kind !== "Some") throw new Error("コードが発行されていません");
+    return code.value;
+  };
+  const exchanged = (rules: typeof registeredRules, code: session.Code, credentials: session.ClientCredentials, presented?: string): string => {
+    const r = rules.exchangeCode(
+      code,
+      session.ExchangeInput.of({ client: url, credentials, redirectUri: uri, verifier: presented === undefined ? runtime.none() : runtime.some(session.CodeVerifier.from(presented)) }),
+      runtime.int(0), session.TokenId.from("t1"), codeId,
+    );
+    return r.kind === "Ok" ? "交換した" : r.value.kind;
+  };
+  const withSecret = session.ClientCredentials.BasicCredentials(clientSecret);
+  const withoutCredentials = session.ClientCredentials.NoCredentials;
+
+  it("code_challenge の無いコードは、登録を取り消した後に、秘密なしで交換できない", () => {
+    const code = codeIssued(runtime.none());
+    expect([exchanged(registeredRules, code, withSecret), exchanged(registeredRules, code, withoutCredentials)]).toEqual(["交換した", "InvalidClient"]);
+    expect([exchanged(deregisteredRules, code, withoutCredentials), exchanged(deregisteredRules, code, withSecret)]).toEqual(["InvalidGrant", "InvalidClient"]);
+  });
+
+  it("code_challenge のあるコードは、code_verifier が無ければ交換できない", () => {
+    const code = codeIssued(runtime.some(session.CodeChallenge.from(challenge)));
+    expect([
+      exchanged(deregisteredRules, code, withoutCredentials), exchanged(deregisteredRules, code, withoutCredentials, "A".repeat(43)), exchanged(deregisteredRules, code, withoutCredentials, verifier),
+    ]).toEqual(["InvalidGrant", "InvalidGrant", "交換した"]);
   });
 });
 

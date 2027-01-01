@@ -248,6 +248,7 @@ pub enum NoRedirectReason {
     MismatchedRedirectUri,
     ClientDocumentUnavailable,
     ClientDocumentRejected,
+    UntrustedDestination,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -639,6 +640,8 @@ pub enum BodySecret {
     NoSecret,
     UnreadableSecret,
     ReadableSecret(ClientSecret),
+    UnsupportedCredentials,
+    CombinedCredentials,
 }
 
 /// 秘密を含むので、順序とハッシュを持たない
@@ -1032,6 +1035,7 @@ pub enum PageReason {
     MismatchedRedirectUri,
     ClientDocumentUnavailable,
     ClientDocumentRejected,
+    UntrustedDestination,
     AlreadyCompleted,
     UnknownRequest,
 }
@@ -1266,6 +1270,7 @@ pub enum DocumentFailure {
     NoSupportedMethod,
     NoSupportedGrantType,
     NoSupportedResponseType,
+    AmbiguousRedirectAddress,
     RegistrationRejected(Set<RegistrationRule>),
 }
 
@@ -1280,7 +1285,7 @@ pub struct ClientPresentation {
     pub host: UriHost,
     pub redirect_host: UriHost,
     pub redirect_scheme: UriScheme,
-    pub loopback: bool,
+    pub may_reach_local_app: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -2028,6 +2033,46 @@ impl<E: Externs> Rules<E> {
         })
     }
 
+    /// ホストの1つの要素が、0 から 9 の数字を含むか判定する
+    #[doc(alias = "hasDigit")]
+    pub fn has_digit(&self, label: &HostLabel) -> bool {
+        // session/redirect-uri/digit-in-label: 要素を 0 から 9 のどれかで区切ると、2つ以上に分かれる
+        split(label.as_str(), "0", HostLabel).iter().fold(Int::new(0), |count, _piece| count + Int::new(1))
+            > Int::new(1)
+            || split(label.as_str(), "1", HostLabel).iter().fold(Int::new(0), |count, _piece| count + Int::new(1))
+                > Int::new(1)
+            || split(label.as_str(), "2", HostLabel).iter().fold(Int::new(0), |count, _piece| count + Int::new(1))
+                > Int::new(1)
+            || split(label.as_str(), "3", HostLabel).iter().fold(Int::new(0), |count, _piece| count + Int::new(1))
+                > Int::new(1)
+            || split(label.as_str(), "4", HostLabel).iter().fold(Int::new(0), |count, _piece| count + Int::new(1))
+                > Int::new(1)
+            || split(label.as_str(), "5", HostLabel).iter().fold(Int::new(0), |count, _piece| count + Int::new(1))
+                > Int::new(1)
+            || split(label.as_str(), "6", HostLabel).iter().fold(Int::new(0), |count, _piece| count + Int::new(1))
+                > Int::new(1)
+            || split(label.as_str(), "7", HostLabel).iter().fold(Int::new(0), |count, _piece| count + Int::new(1))
+                > Int::new(1)
+            || split(label.as_str(), "8", HostLabel).iter().fold(Int::new(0), |count, _piece| count + Int::new(1))
+                > Int::new(1)
+            || split(label.as_str(), "9", HostLabel).iter().fold(Int::new(0), |count, _piece| count + Int::new(1))
+                > Int::new(1)
+    }
+
+    /// ホストが IP アドレスを表すか判定する。コロンを含むホストは IPv6 の表記、最後の要素が数字を含み xn-- を含まないホストは IPv4 の表記とみなす。0x7f.1 や 2130706433 のような別表記も含む
+    #[doc(alias = "isAddressHost")]
+    pub fn is_address_host(&self, host: &UriHost) -> bool {
+        // session/redirect-uri/address-host: ホストがコロンを含むか、最後の要素が数字を含み xn-- を含まなければ、IP アドレスとみなす
+        split(host.as_str(), ":", HostLabel).iter().fold(Int::new(0), |count, _part| count + Int::new(1)) > Int::new(1)
+            || split(host.as_str(), ".", HostLabel).iter().fold(false, |_found, label| {
+                self.has_digit(label)
+                    && split(label.as_str(), "xn--", HostLabel)
+                        .iter()
+                        .fold(Int::new(0), |count, _piece| count + Int::new(1))
+                        == Int::new(1)
+            })
+    }
+
     /// 登録内容の application_type を返す。省略されていれば web とする
     #[doc(alias = "effectiveApplicationType")]
     pub fn effective_application_type(&self, declared: Option<ApplicationType>) -> ApplicationType {
@@ -2415,12 +2460,14 @@ impl<E: Externs> Rules<E> {
             host: client_parts.host.clone(),
             redirect_host: redirect_parts.host.clone(),
             redirect_scheme: redirect_parts.scheme.clone(),
-            // session/client-document/loopback-destination: redirect_uri のホストが 127.0.0.1、[::1]、localhost か、末尾の要素が localhost の名前なら、スキームによらずループバックと示す
-            loopback: LOOPBACK_HOSTS.contains(&redirect_parts.host) || self.is_localhost_name(&redirect_parts.host),
+            // session/client-document/non-https-destination: redirect_uri のスキームが https でなければ、利用者の端末のアプリに届く可能性があると示す
+            may_reach_local_app: redirect_parts.scheme.as_str() != "https"
+                // session/client-document/loopback-destination: redirect_uri のホストが 127.0.0.1、[::1]、localhost か、末尾の要素が localhost の名前なら、スキームによらず、利用者の端末のアプリに届く可能性があると示す
+                || (LOOPBACK_HOSTS.contains(&redirect_parts.host) || self.is_localhost_name(&redirect_parts.host)),
         }
     }
 
-    /// 文書で登録するクライアントについて、画面に表示する値を返す。host は client_id のホスト名、redirectHost と redirectScheme は redirect_uri のホスト名とスキームである。loopback は、redirect_uri のホストがループバックのときに真になる。登録済みのクライアントには None を返す。redirect_uri には、受け付けた認可リクエストの値を渡す。組み込むアプリケーションは、host を表示し、loopback が真なら、利用者の端末のアプリに認可コードを送ることを警告する
+    /// 文書で登録するクライアントについて、画面に表示する値を返す。host は client_id のホスト名、redirectHost と redirectScheme は redirect_uri のホスト名とスキームである。mayReachLocalApp は、redirect_uri が利用者の端末のアプリに届く可能性があるときに真になる。https 以外のスキームと、ループバックのホストが該当する。名前を解決した結果は調べない。登録済みのクライアントには None を返す。redirect_uri には、受け付けた認可リクエストの値を渡す。組み込むアプリケーションは、host を表示し、mayReachLocalApp が真なら、利用者の端末のアプリに認可コードを送る可能性があることを警告する
     #[doc(alias = "clientPresentation")]
     pub fn client_presentation(&self, client: &ClientId, redirect_uri: &RedirectUri) -> Option<ClientPresentation> {
         // session/client-document/presented: 文書で登録するクライアントには、client_id のホスト名と、redirect_uri のホスト名とスキームを、画面に渡す
@@ -2608,7 +2655,33 @@ impl<E: Externs> Rules<E> {
         }
     }
 
-    /// 文書の client_id、秘密と鍵、認証の方式、グラントと応答の種類を順に調べ、最初に見つけた失敗の理由を返す
+    /// redirect_uri が https で、ホストが 127.0.0.1 と \[::1\] 以外の IP アドレスの表記か判定する
+    #[doc(alias = "isAmbiguousAddressUri")]
+    pub fn is_ambiguous_address_uri(&self, uri: &RedirectUri) -> bool {
+        // session/client-document/redirect-address-uninterpretable: 解釈できない redirect_uri は、登録時の規則が拒否する
+        match self.parse_redirect_uri(uri) {
+            Ok(parts) => {
+                // session/client-document/redirect-address: 文書の https の redirect_uri のホストは、127.0.0.1 と [::1] を除き、IP アドレスの表記でない
+                parts.scheme.as_str() == "https"
+                    && self.is_address_host(&parts.host)
+                    && !LOOPBACK_HOSTS.contains(&parts.host)
+            }
+            Err(_) => false,
+        }
+    }
+
+    /// 文書の redirect_uri に、127.0.0.1 と \[::1\] 以外の IP アドレスの表記があれば、失敗の理由を返す
+    #[doc(alias = "documentAddressFailure")]
+    pub fn document_address_failure(&self, document: &ClientDocument) -> Option<DocumentFailure> {
+        // session/client-document/redirect-addresses: 文書の redirect_uri に、127.0.0.1 と [::1] 以外の IP アドレスの表記が1つでもあれば、受け入れない
+        if document.redirect_uris.iter().any(|uri| self.is_ambiguous_address_uri(uri)) {
+            Some(DocumentFailure::AmbiguousRedirectAddress)
+        } else {
+            None
+        }
+    }
+
+    /// 文書の client_id、秘密と鍵、認証の方式、グラントと応答の種類、redirect_uri の IP アドレスの表記を順に調べ、最初に見つけた失敗の理由を返す
     #[doc(alias = "documentFailureOf")]
     pub fn document_failure_of(&self, client: &ClientId, document: &ClientDocument) -> Option<DocumentFailure> {
         // session/client-document/check-order: 文書の検証は順に行い、最初に見つけた失敗を返す
@@ -2622,7 +2695,13 @@ impl<E: Externs> Rules<E> {
                         // session/client-document/check-order: 文書の検証は順に行い、最初に見つけた失敗を返す
                         match self.document_authentication_failure(document) {
                             Some(authentication) => Some(authentication),
-                            None => self.document_flow_failure(document),
+                            None => {
+                                // session/client-document/check-order: 文書の検証は順に行い、最初に見つけた失敗を返す
+                                match self.document_flow_failure(document) {
+                                    Some(flow) => Some(flow),
+                                    None => self.document_address_failure(document),
+                                }
+                            }
                         }
                     }
                 }
@@ -2812,7 +2891,7 @@ impl<E: Externs> Rules<E> {
         params.code_challenge.is_none() || SUPPORTED_CHALLENGE_METHODS.contains(&params.challenge_method)
     }
 
-    /// 宛先と prompt 以外のパラメーターを検証し、受け付けられなければ、リダイレクトで返すエラーを返す
+    /// 宛先と prompt 以外のパラメーターを検証し、受け付けられなければ、エラーを返す。エラーをリダイレクトで返すかは startFailureOf が決める
     #[doc(alias = "parameterError")]
     pub fn parameter_error(&self, params: &StartParams) -> Option<RedirectError> {
         // session/parameter/malformed: 形式に合わないか重複したパラメーターがあれば、invalid_request の失敗にする
@@ -3282,7 +3361,24 @@ impl<E: Externs> Rules<E> {
         }
     }
 
-    /// 認可リクエストを検証して開始する。宛先の誤りと、文書が無いか検証に失敗した場合は、リダイレクトを伴わない失敗にする
+    /// 認可の開始の失敗を、利用者の操作なしにリダイレクトで返してよいか判定し、返してはならなければ、リダイレクトを伴わない失敗に変える。登録済みのクライアントの redirect_uri だけを、信頼する宛先とする
+    #[doc(alias = "startFailureOf")]
+    pub fn start_failure_of(&self, client: &ClientId, failure: &Failure) -> Failure {
+        // session/start/failure-kept: リダイレクトを伴わない失敗は、理由を変えない
+        match failure {
+            Failure::Redirected(error) => {
+                // session/start/trusted-destination: 開始の失敗をリダイレクトで返すのは、宛先が登録済みのクライアントの redirect_uri のときだけである
+                if self.config.registered_clients.contains_key(client) {
+                    Failure::Redirected(*error)
+                } else {
+                    Failure::NotRedirected(NoRedirectReason::UntrustedDestination)
+                }
+            }
+            Failure::NotRedirected(reason) => Failure::NotRedirected(*reason),
+        }
+    }
+
+    /// 認可リクエストを検証して開始する。宛先の誤りと、文書が無いか検証に失敗した場合は、リダイレクトを伴わない失敗にする。文書で登録するクライアントのリクエストは、ほかの理由の失敗でも、リダイレクトを伴わない失敗にする
     #[doc(alias = "startRequest")]
     pub fn start_request(
         &self,
@@ -3309,7 +3405,9 @@ impl<E: Externs> Rules<E> {
                         nonce: params.nonce.clone(),
                         client_state: params.client_state.clone(),
                         expires_at: self.request_expiry_at(now),
-                        state: RequestState::Failed(Failure::NotRedirected(reason)),
+                        state: RequestState::Failed(
+                            self.start_failure_of(&params.client, &Failure::NotRedirected(reason)),
+                        ),
                     },
                     code: None,
                 }
@@ -3330,14 +3428,16 @@ impl<E: Externs> Rules<E> {
                             nonce: params.nonce.clone(),
                             client_state: params.client_state.clone(),
                             expires_at: self.request_expiry_at(now),
-                            state: RequestState::Failed(Failure::NotRedirected(reason)),
+                            state: RequestState::Failed(
+                                self.start_failure_of(&params.client, &Failure::NotRedirected(reason)),
+                            ),
                         },
                         code: None,
                     }
                 }
                 None => match self.parameter_error(params) {
                     Some(error) => {
-                        // session/start/parameter-rejected: 宛先が正しく、ほかのパラメーターを受け付けられなければ、そのエラーをリダイレクトで返す失敗にする
+                        // session/start/parameter-rejected: 宛先が正しく、ほかのパラメーターを受け付けられなければ、そのエラーの失敗にする
                         Started {
                             request: AuthRequest {
                                 binding: binding.clone(),
@@ -3351,7 +3451,9 @@ impl<E: Externs> Rules<E> {
                                 nonce: params.nonce.clone(),
                                 client_state: params.client_state.clone(),
                                 expires_at: self.request_expiry_at(now),
-                                state: RequestState::Failed(Failure::Redirected(error)),
+                                state: RequestState::Failed(
+                                    self.start_failure_of(&params.client, &Failure::Redirected(error)),
+                                ),
                             },
                             code: None,
                         }
@@ -3372,7 +3474,10 @@ impl<E: Externs> Rules<E> {
                                     nonce: params.nonce.clone(),
                                     client_state: params.client_state.clone(),
                                     expires_at: self.request_expiry_at(now),
-                                    state: RequestState::Failed(Failure::Redirected(RedirectError::InvalidRequest)),
+                                    state: RequestState::Failed(self.start_failure_of(
+                                        &params.client,
+                                        &Failure::Redirected(RedirectError::InvalidRequest),
+                                    )),
                                 },
                                 code: None,
                             }
@@ -3392,7 +3497,10 @@ impl<E: Externs> Rules<E> {
                                         nonce: params.nonce.clone(),
                                         client_state: params.client_state.clone(),
                                         expires_at: self.request_expiry_at(now),
-                                        state: RequestState::Failed(Failure::Redirected(RedirectError::InvalidRequest)),
+                                        state: RequestState::Failed(self.start_failure_of(
+                                            &params.client,
+                                            &Failure::Redirected(RedirectError::InvalidRequest),
+                                        )),
                                     },
                                     code: None,
                                 };
@@ -3414,7 +3522,10 @@ impl<E: Externs> Rules<E> {
                                         nonce: params.nonce.clone(),
                                         client_state: params.client_state.clone(),
                                         expires_at: self.request_expiry_at(now),
-                                        state: RequestState::Failed(Failure::Redirected(RedirectError::InvalidRequest)),
+                                        state: RequestState::Failed(self.start_failure_of(
+                                            &params.client,
+                                            &Failure::Redirected(RedirectError::InvalidRequest),
+                                        )),
                                     },
                                     code: None,
                                 };
@@ -3447,7 +3558,10 @@ impl<E: Externs> Rules<E> {
                                     code: Some(code),
                                 },
                                 Authorization::Rejected(failure) => Started {
-                                    request: AuthRequest { state: RequestState::Failed(failure), ..base.clone() },
+                                    request: AuthRequest {
+                                        state: RequestState::Failed(self.start_failure_of(&params.client, &failure)),
+                                        ..base.clone()
+                                    },
                                     code: None,
                                 },
                             }
@@ -3861,6 +3975,13 @@ impl<E: Externs> Rules<E> {
         }
     }
 
+    /// 文書で登録するクライアントのコードが、code_challenge を持つか判定する。登録済みのクライアントのコードは、条件を設けない
+    #[doc(alias = "discoveredCodeBound")]
+    pub fn discovered_code_bound(&self, code: &Code) -> bool {
+        // session/exchange/document-client-challenge: 文書で登録するクライアントとしての交換では、code_challenge の無いコードを拒否する
+        !self.uses_metadata_document(&code.client) || code.code_challenge.is_some()
+    }
+
     /// コードが有効期限内か判定する
     #[doc(alias = "notExpired")]
     pub fn not_expired(&self, code: &Code, now: Int) -> bool {
@@ -3887,6 +4008,7 @@ impl<E: Externs> Rules<E> {
                 }
                 if self.redirect_matches(code, &input.redirect_uri)
                     && self.verifier_matches(code, &input.verifier)
+                    && self.discovered_code_bound(code)
                     && self.not_expired(code, now)
                 {
                     Ok(Granted {
@@ -4003,6 +4125,7 @@ impl<E: Externs> Rules<E> {
             NoRedirectReason::MismatchedRedirectUri => PageReason::MismatchedRedirectUri,
             NoRedirectReason::ClientDocumentUnavailable => PageReason::ClientDocumentUnavailable,
             NoRedirectReason::ClientDocumentRejected => PageReason::ClientDocumentRejected,
+            NoRedirectReason::UntrustedDestination => PageReason::UntrustedDestination,
         }
     }
 
@@ -4026,21 +4149,25 @@ impl<E: Externs> Rules<E> {
         }
     }
 
-    /// トークンリクエストが、Authorization ヘッダーと本文の client_secret の両方で認証を試みたか判定する。読み取れない値も、認証の試みに数える
+    /// トークンリクエストが、Authorization ヘッダーと本文の認証情報の両方か、本文の2つの方法で認証を試みたか判定する。読み取れない値と、対応しない方法の認証情報も、認証の試みに数える
     #[doc(alias = "usesTwoMethods")]
     pub fn uses_two_methods(&self, params: &TokenParams) -> bool {
-        // session/token-request/two-methods: Authorization ヘッダーでの認証の試みと、本文の client_secret での認証の試みの両方があれば、2つの認証の方法の併用とする
+        // session/token-request/two-methods: Authorization ヘッダーでの認証の試みと本文での認証の試みの両方があるか、本文に client_secret と対応しない方法の認証情報の両方があれば、2つの認証の方法の併用とする
         match &params.header {
-            HeaderCredentials::NoHeader => false,
+            HeaderCredentials::NoHeader => matches!(params.body_secret, BodySecret::CombinedCredentials),
             HeaderCredentials::UnusableHeader => match &params.body_secret {
                 BodySecret::NoSecret => false,
                 BodySecret::UnreadableSecret => true,
                 BodySecret::ReadableSecret(_) => true,
+                BodySecret::UnsupportedCredentials => true,
+                BodySecret::CombinedCredentials => true,
             },
             HeaderCredentials::BasicHeader(_) => match &params.body_secret {
                 BodySecret::NoSecret => false,
                 BodySecret::UnreadableSecret => true,
                 BodySecret::ReadableSecret(_) => true,
+                BodySecret::UnsupportedCredentials => true,
+                BodySecret::CombinedCredentials => true,
             },
         }
     }
@@ -4059,14 +4186,14 @@ impl<E: Externs> Rules<E> {
         }
     }
 
-    /// トークンリクエストから、認証するクライアントと認証情報を1組にして取り出す。Authorization ヘッダーか本文の client_secret を読み取れない場合、2つの方法を併用した場合、client_id が無い場合は、None を渡す
+    /// トークンリクエストから、認証するクライアントと認証情報を1組にして取り出す。Authorization ヘッダーか本文の client_secret を読み取れない場合、対応しない方法の認証情報がある場合、2つの方法を併用した場合、client_id が無い場合は、None を渡す
     #[doc(alias = "presentedClientOf")]
     pub fn presented_client_of(&self, params: &TokenParams) -> Option<PresentedClient> {
         // session/token-request/presented-header: Authorization ヘッダーを読み取れなければ、本文の内容によらず、認証するクライアントを取り出さない
         match &params.header {
             HeaderCredentials::NoHeader => match &params.client {
                 Some(named) => {
-                    // session/token-request/presented-body: Authorization ヘッダーが無ければ、本文の client_secret を認証情報にする。client_secret を読み取れなければ、認証するクライアントを取り出さない
+                    // session/token-request/presented-body: Authorization ヘッダーが無ければ、本文の client_secret を認証情報にする。client_secret を読み取れないか、対応しない方法の認証情報があれば、認証するクライアントを取り出さない
                     match &params.body_secret {
                         BodySecret::NoSecret => Some(PresentedClient {
                             client: named.clone(),
@@ -4077,13 +4204,15 @@ impl<E: Externs> Rules<E> {
                             client: named.clone(),
                             credentials: ClientCredentials::PostCredentials(sent.clone()),
                         }),
+                        BodySecret::UnsupportedCredentials => None,
+                        BodySecret::CombinedCredentials => None,
                     }
                 }
                 None => None,
             },
             HeaderCredentials::UnusableHeader => None,
             HeaderCredentials::BasicHeader(basic) => {
-                // session/token-request/presented-basic: Basic の client_id と client_secret は、本文に client_secret が無い場合だけ認証に使う
+                // session/token-request/presented-basic: Basic の client_id と client_secret は、本文に認証情報が無い場合だけ認証に使う
                 match &params.body_secret {
                     BodySecret::NoSecret => Some(PresentedClient {
                         client: basic.client.clone(),
@@ -4091,12 +4220,14 @@ impl<E: Externs> Rules<E> {
                     }),
                     BodySecret::UnreadableSecret => None,
                     BodySecret::ReadableSecret(_) => None,
+                    BodySecret::UnsupportedCredentials => None,
+                    BodySecret::CombinedCredentials => None,
                 }
             }
         }
     }
 
-    /// トークンリクエストのパラメーターとクライアントの認証を確かめ、コードの交換の入力にする。外側の層は、値の無いパラメーターを先に除き、client には本文の client_id だけを渡す。外側の層は、header には、Authorization ヘッダーが無ければ NoHeader を、Basic の client_id と client_secret を読み取れれば BasicHeader を渡し、値が無いか、Basic 以外の方式か、復号できないか、client_id か client_secret が形式に合わなければ UnusableHeader を渡す。外側の層は、方式の名前の大文字と小文字を区別しない。外側の層は、bodySecret には、本文の client_secret が無ければ NoSecret を、形式に合えば ReadableSecret を、形式に合わなければ UnreadableSecret を渡す。外側の層は、Authorization ヘッダーが2つ以上あるか、同じ名前のパラメーターが2つ以上あるか、本文の client_id、grant_type、code、redirect_uri、code_verifier のどれかが形式に合わなければ、malformed を true にする。外側の層は、形式に合わない値を、値が無いものとして渡さない
+    /// トークンリクエストのパラメーターとクライアントの認証を確かめ、コードの交換の入力にする。外側の層は、値の無いパラメーターを先に除き、client には本文の client_id だけを渡す。外側の層は、header には、Authorization ヘッダーが無ければ NoHeader を、Basic の client_id と client_secret を読み取れれば BasicHeader を渡し、値が無いか、Basic 以外の方式か、復号できないか、client_id か client_secret が形式に合わなければ UnusableHeader を渡す。外側の層は、方式の名前の大文字と小文字を区別しない。外側の層は、bodySecret には、本文の client_secret が無ければ NoSecret を、形式に合えば ReadableSecret を、形式に合わなければ UnreadableSecret を渡す。外側の層は、本文に client_assertion か client_assertion_type があれば、値を検証せずに UnsupportedCredentials を渡し、client_secret もあれば CombinedCredentials を渡す。外側の層は、対応しない方法の認証情報を、認証情報が無いものとして渡さない。外側の層は、Authorization ヘッダーが2つ以上あるか、同じ名前のパラメーターが2つ以上あるか、本文の client_id、grant_type、code、redirect_uri、code_verifier のどれかが形式に合わなければ、malformed を true にする。外側の層は、形式に合わない値を、値が無いものとして渡さない
     #[doc(alias = "checkTokenRequest")]
     pub fn check_token_request(&self, params: &TokenParams) -> Result<TokenRequest, TokenError> {
         // session/token-request/malformed: 形式の誤り、パラメーターの重複、2つの認証の方法の併用、ヘッダーと本文の client_id の食い違いは、invalid_request の失敗にする
@@ -4433,7 +4564,7 @@ impl<E: Externs> Rules<E> {
     pub fn failure_response(&self, req: &AuthRequest, failure: &Failure) -> AuthorizationResponse {
         match failure {
             Failure::Redirected(error) => {
-                // session/http/redirect-error: 宛先を検証した後の失敗は、エラーをリダイレクトで返す
+                // session/http/redirect-error: リダイレクトで返すと決めた失敗は、エラーを redirect_uri へ返す
                 AuthorizationResponse::Redirect(
                     self.redirect_of(req, &AuthorizationResult::ErrorReturned(self.error_code_of(*error))),
                 )

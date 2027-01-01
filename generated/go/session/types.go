@@ -401,6 +401,7 @@ const (
 	NoRedirectReasonMismatchedRedirectUri     NoRedirectReason = "MismatchedRedirectUri"
 	NoRedirectReasonClientDocumentUnavailable NoRedirectReason = "ClientDocumentUnavailable"
 	NoRedirectReasonClientDocumentRejected    NoRedirectReason = "ClientDocumentRejected"
+	NoRedirectReasonUntrustedDestination      NoRedirectReason = "UntrustedDestination"
 )
 
 // ParseNoRedirectReason は、宣言に無い名前をエラーにする。
@@ -409,7 +410,8 @@ func ParseNoRedirectReason(input string) (NoRedirectReason, error) {
 	case NoRedirectReasonUnknownClient,
 		NoRedirectReasonMismatchedRedirectUri,
 		NoRedirectReasonClientDocumentUnavailable,
-		NoRedirectReasonClientDocumentRejected:
+		NoRedirectReasonClientDocumentRejected,
+		NoRedirectReasonUntrustedDestination:
 		return parsed, nil
 	default:
 		return "", &value.ParseError{Type: "NoRedirectReason", Reason: "宣言に無い名前です"}
@@ -422,7 +424,8 @@ func (v NoRedirectReason) WriteKey(key *value.Key) {
 	case NoRedirectReasonUnknownClient,
 		NoRedirectReasonMismatchedRedirectUri,
 		NoRedirectReasonClientDocumentUnavailable,
-		NoRedirectReasonClientDocumentRejected:
+		NoRedirectReasonClientDocumentRejected,
+		NoRedirectReasonUntrustedDestination:
 		key.Variant(string(v))
 	default:
 		panic(value.Unexpected(v))
@@ -1391,7 +1394,7 @@ func (v HeaderCredentialsBasicHeader) WriteKey(key *value.Key) {
 	key.Variant("BasicHeader", v.Value)
 }
 
-// BodySecret は、BodySecretNoSecret、BodySecretUnreadableSecret、BodySecretReadableSecret のどれかである。
+// BodySecret は、BodySecretNoSecret、BodySecretUnreadableSecret、BodySecretReadableSecret、BodySecretUnsupportedCredentials、BodySecretCombinedCredentials のどれかである。
 type BodySecret interface {
 	value.Keyed
 	isBodySecret()
@@ -1425,6 +1428,26 @@ func (BodySecretReadableSecret) isBodySecret() {}
 // WriteKey は、値の比較に使う表現を書き出す。
 func (v BodySecretReadableSecret) WriteKey(key *value.Key) {
 	key.Variant("ReadableSecret", v.Value)
+}
+
+// BodySecretUnsupportedCredentials は、BodySecret の構成子である。
+type BodySecretUnsupportedCredentials struct{}
+
+func (BodySecretUnsupportedCredentials) isBodySecret() {}
+
+// WriteKey は、値の比較に使う表現を書き出す。
+func (BodySecretUnsupportedCredentials) WriteKey(key *value.Key) {
+	key.Variant("UnsupportedCredentials")
+}
+
+// BodySecretCombinedCredentials は、BodySecret の構成子である。
+type BodySecretCombinedCredentials struct{}
+
+func (BodySecretCombinedCredentials) isBodySecret() {}
+
+// WriteKey は、値の比較に使う表現を書き出す。
+func (BodySecretCombinedCredentials) WriteKey(key *value.Key) {
+	key.Variant("CombinedCredentials")
 }
 
 type PresentedClient struct {
@@ -2142,6 +2165,7 @@ const (
 	PageReasonMismatchedRedirectUri     PageReason = "MismatchedRedirectUri"
 	PageReasonClientDocumentUnavailable PageReason = "ClientDocumentUnavailable"
 	PageReasonClientDocumentRejected    PageReason = "ClientDocumentRejected"
+	PageReasonUntrustedDestination      PageReason = "UntrustedDestination"
 	PageReasonAlreadyCompleted          PageReason = "AlreadyCompleted"
 	PageReasonUnknownRequest            PageReason = "UnknownRequest"
 )
@@ -2153,6 +2177,7 @@ func ParsePageReason(input string) (PageReason, error) {
 		PageReasonMismatchedRedirectUri,
 		PageReasonClientDocumentUnavailable,
 		PageReasonClientDocumentRejected,
+		PageReasonUntrustedDestination,
 		PageReasonAlreadyCompleted,
 		PageReasonUnknownRequest:
 		return parsed, nil
@@ -2168,6 +2193,7 @@ func (v PageReason) WriteKey(key *value.Key) {
 		PageReasonMismatchedRedirectUri,
 		PageReasonClientDocumentUnavailable,
 		PageReasonClientDocumentRejected,
+		PageReasonUntrustedDestination,
 		PageReasonAlreadyCompleted,
 		PageReasonUnknownRequest:
 		key.Variant(string(v))
@@ -2695,7 +2721,7 @@ func (r DocumentResponse) WriteKey(key *value.Key) {
 	key.Fields(r.Status, r.Document)
 }
 
-// DocumentFailure は、DocumentFailureInvalidClientIdentifier、DocumentFailureUnexpectedStatus、DocumentFailureUnreadableDocument、DocumentFailureClientIdMismatch、DocumentFailureSharedSecretIncluded、DocumentFailurePrivateKeyIncluded、DocumentFailureBothKeySourcesIncluded、DocumentFailureSharedSecretMethod、DocumentFailureMethodNotListed、DocumentFailureNoSupportedMethod、DocumentFailureNoSupportedGrantType、DocumentFailureNoSupportedResponseType、DocumentFailureRegistrationRejected のどれかである。
+// DocumentFailure は、DocumentFailureInvalidClientIdentifier、DocumentFailureUnexpectedStatus、DocumentFailureUnreadableDocument、DocumentFailureClientIdMismatch、DocumentFailureSharedSecretIncluded、DocumentFailurePrivateKeyIncluded、DocumentFailureBothKeySourcesIncluded、DocumentFailureSharedSecretMethod、DocumentFailureMethodNotListed、DocumentFailureNoSupportedMethod、DocumentFailureNoSupportedGrantType、DocumentFailureNoSupportedResponseType、DocumentFailureAmbiguousRedirectAddress、DocumentFailureRegistrationRejected のどれかである。
 type DocumentFailure interface {
 	value.Keyed
 	isDocumentFailure()
@@ -2821,6 +2847,16 @@ func (DocumentFailureNoSupportedResponseType) WriteKey(key *value.Key) {
 	key.Variant("NoSupportedResponseType")
 }
 
+// DocumentFailureAmbiguousRedirectAddress は、DocumentFailure の構成子である。
+type DocumentFailureAmbiguousRedirectAddress struct{}
+
+func (DocumentFailureAmbiguousRedirectAddress) isDocumentFailure() {}
+
+// WriteKey は、値の比較に使う表現を書き出す。
+func (DocumentFailureAmbiguousRedirectAddress) WriteKey(key *value.Key) {
+	key.Variant("AmbiguousRedirectAddress")
+}
+
 // DocumentFailureRegistrationRejected は、DocumentFailure の構成子である。
 type DocumentFailureRegistrationRejected struct{ Value value.Set[RegistrationRule] }
 
@@ -2859,15 +2895,15 @@ func (v ClientIdMetadataDocuments) WriteKey(key *value.Key) {
 }
 
 type ClientPresentation struct {
-	Host           UriHost
-	RedirectHost   UriHost
-	RedirectScheme UriScheme
-	Loopback       bool
+	Host             UriHost
+	RedirectHost     UriHost
+	RedirectScheme   UriScheme
+	MayReachLocalApp bool
 }
 
 // WriteKey は、値の比較に使う表現を書き出す。
 func (r ClientPresentation) WriteKey(key *value.Key) {
-	key.Fields(r.Host, r.RedirectHost, r.RedirectScheme, r.Loopback)
+	key.Fields(r.Host, r.RedirectHost, r.RedirectScheme, r.MayReachLocalApp)
 }
 
 type SessionState struct {

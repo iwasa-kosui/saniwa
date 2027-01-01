@@ -98,12 +98,14 @@ export type NoRedirectReason =
   "UnknownClient"
   | "MismatchedRedirectUri"
   | "ClientDocumentUnavailable"
-  | "ClientDocumentRejected";
+  | "ClientDocumentRejected"
+  | "UntrustedDestination";
 export const NoRedirectReason = {
   UnknownClient: "UnknownClient",
   MismatchedRedirectUri: "MismatchedRedirectUri",
   ClientDocumentUnavailable: "ClientDocumentUnavailable",
-  ClientDocumentRejected: "ClientDocumentRejected"
+  ClientDocumentRejected: "ClientDocumentRejected",
+  UntrustedDestination: "UntrustedDestination"
 } as const;
 
 export type PromptError = "UnknownValue";
@@ -518,11 +520,15 @@ export const HeaderCredentials = {
 export type BodySecret =
   | { readonly kind: "NoSecret" }
   | { readonly kind: "UnreadableSecret" }
-  | { readonly kind: "ReadableSecret"; readonly value: ClientSecret };
+  | { readonly kind: "ReadableSecret"; readonly value: ClientSecret }
+  | { readonly kind: "UnsupportedCredentials" }
+  | { readonly kind: "CombinedCredentials" };
 export const BodySecret = {
   NoSecret: { kind: "NoSecret" } as BodySecret,
   UnreadableSecret: { kind: "UnreadableSecret" } as BodySecret,
   ReadableSecret: (value: ClientSecret): BodySecret => ({ kind: "ReadableSecret", value }),
+  UnsupportedCredentials: { kind: "UnsupportedCredentials" } as BodySecret,
+  CombinedCredentials: { kind: "CombinedCredentials" } as BodySecret,
 };
 
 export type PresentedClient = $.Brand<{
@@ -833,6 +839,7 @@ export type PageReason =
   | "MismatchedRedirectUri"
   | "ClientDocumentUnavailable"
   | "ClientDocumentRejected"
+  | "UntrustedDestination"
   | "AlreadyCompleted"
   | "UnknownRequest";
 export const PageReason = {
@@ -840,6 +847,7 @@ export const PageReason = {
   MismatchedRedirectUri: "MismatchedRedirectUri",
   ClientDocumentUnavailable: "ClientDocumentUnavailable",
   ClientDocumentRejected: "ClientDocumentRejected",
+  UntrustedDestination: "UntrustedDestination",
   AlreadyCompleted: "AlreadyCompleted",
   UnknownRequest: "UnknownRequest"
 } as const;
@@ -1124,6 +1132,7 @@ export type DocumentFailure =
   | { readonly kind: "NoSupportedMethod" }
   | { readonly kind: "NoSupportedGrantType" }
   | { readonly kind: "NoSupportedResponseType" }
+  | { readonly kind: "AmbiguousRedirectAddress" }
   | { readonly kind: "RegistrationRejected"; readonly value: $.ValueSet<RegistrationRule> };
 export const DocumentFailure = {
   InvalidClientIdentifier: { kind: "InvalidClientIdentifier" } as DocumentFailure,
@@ -1138,6 +1147,7 @@ export const DocumentFailure = {
   NoSupportedMethod: { kind: "NoSupportedMethod" } as DocumentFailure,
   NoSupportedGrantType: { kind: "NoSupportedGrantType" } as DocumentFailure,
   NoSupportedResponseType: { kind: "NoSupportedResponseType" } as DocumentFailure,
+  AmbiguousRedirectAddress: { kind: "AmbiguousRedirectAddress" } as DocumentFailure,
   RegistrationRejected: (value: $.ValueSet<RegistrationRule>): DocumentFailure => ({ kind: "RegistrationRejected", value }),
 };
 
@@ -1148,7 +1158,7 @@ export type ClientPresentation = $.Brand<{
   readonly host: UriHost;
   readonly redirectHost: UriHost;
   readonly redirectScheme: UriScheme;
-  readonly loopback: boolean;
+  readonly mayReachLocalApp: boolean;
 }, "ClientPresentation">;
 export const ClientPresentation = {
   of: (fields: $.Fields<ClientPresentation>): ClientPresentation =>
@@ -1156,7 +1166,7 @@ export const ClientPresentation = {
       host: fields.host,
       redirectHost: fields.redirectHost,
       redirectScheme: fields.redirectScheme,
-      loopback: fields.loopback
+      mayReachLocalApp: fields.mayReachLocalApp
     } as ClientPresentation),
 };
 
@@ -1956,6 +1966,93 @@ export const create = (externs: Externs, config: Config) => {
     );
   };
 
+  /** ホストの1つの要素が、0 から 9 の数字を含むか判定する */
+  const hasDigit = (label: HostLabel): boolean => {
+    // session/redirect-uri/digit-in-label: 要素を 0 から 9 のどれかで区切ると、2つ以上に分かれる
+    return ((((((((($.foldList<$.Int, HostLabel>(
+      $.split<HostLabel>(label, "0"),
+      $.int(0),
+      (count, _piece) => $.add(count, $.int(1))
+    ) >
+      $.int(1)) ||
+      ($.foldList<$.Int, HostLabel>(
+        $.split<HostLabel>(label, "1"),
+        $.int(0),
+        (count_2, _piece_2) => $.add(count_2, $.int(1))
+      ) >
+        $.int(1))) ||
+      ($.foldList<$.Int, HostLabel>(
+        $.split<HostLabel>(label, "2"),
+        $.int(0),
+        (count_3, _piece_3) => $.add(count_3, $.int(1))
+      ) >
+        $.int(1))) ||
+      ($.foldList<$.Int, HostLabel>(
+        $.split<HostLabel>(label, "3"),
+        $.int(0),
+        (count_4, _piece_4) => $.add(count_4, $.int(1))
+      ) >
+        $.int(1))) ||
+      ($.foldList<$.Int, HostLabel>(
+        $.split<HostLabel>(label, "4"),
+        $.int(0),
+        (count_5, _piece_5) => $.add(count_5, $.int(1))
+      ) >
+        $.int(1))) ||
+      ($.foldList<$.Int, HostLabel>(
+        $.split<HostLabel>(label, "5"),
+        $.int(0),
+        (count_6, _piece_6) => $.add(count_6, $.int(1))
+      ) >
+        $.int(1))) ||
+      ($.foldList<$.Int, HostLabel>(
+        $.split<HostLabel>(label, "6"),
+        $.int(0),
+        (count_7, _piece_7) => $.add(count_7, $.int(1))
+      ) >
+        $.int(1))) ||
+      ($.foldList<$.Int, HostLabel>(
+        $.split<HostLabel>(label, "7"),
+        $.int(0),
+        (count_8, _piece_8) => $.add(count_8, $.int(1))
+      ) >
+        $.int(1))) ||
+      ($.foldList<$.Int, HostLabel>(
+        $.split<HostLabel>(label, "8"),
+        $.int(0),
+        (count_9, _piece_9) => $.add(count_9, $.int(1))
+      ) >
+        $.int(1))) ||
+      ($.foldList<$.Int, HostLabel>(
+        $.split<HostLabel>(label, "9"),
+        $.int(0),
+        (count_10, _piece_10) => $.add(count_10, $.int(1))
+      ) >
+        $.int(1));
+  };
+
+  /** ホストが IP アドレスを表すか判定する。コロンを含むホストは IPv6 の表記、最後の要素が数字を含み xn-- を含まないホストは IPv4 の表記とみなす。0x7f.1 や 2130706433 のような別表記も含む */
+  const isAddressHost = (host: UriHost): boolean => {
+    // session/redirect-uri/address-host: ホストがコロンを含むか、最後の要素が数字を含み xn-- を含まなければ、IP アドレスとみなす
+    return ($.foldList<$.Int, HostLabel>(
+      $.split<HostLabel>(host, ":"),
+      $.int(0),
+      (count, _part) => $.add(count, $.int(1))
+    ) >
+      $.int(1)) ||
+      $.foldList<boolean, HostLabel>(
+        $.split<HostLabel>(host, "."),
+        false,
+        (_found, label) => hasDigit(label) &&
+          ($.foldList<$.Int, HostLabel>(
+            $.split<HostLabel>(label, "xn--"),
+            $.int(0),
+            (count_2, _piece) => $.add(count_2, $.int(1))
+          ) ===
+            $.int(1))
+      );
+  };
+
   /** 登録内容の application_type を返す。省略されていれば web とする */
   const effectiveApplicationType = (declared: $.Option<ApplicationType>): ApplicationType => {
     switch (declared.kind) {
@@ -2331,12 +2428,14 @@ export const create = (externs: Externs, config: Config) => {
       host: clientParts.host,
       redirectHost: redirectParts.host,
       redirectScheme: redirectParts.scheme,
-      loopback: /* session/client-document/loopback-destination */ (loopbackHosts.has(redirectParts.host) ||
-        isLocalhostName(redirectParts.host))
+      mayReachLocalApp: (/* session/client-document/non-https-destination */ (redirectParts.scheme !==
+        ("https" as UriScheme))) ||
+        (/* session/client-document/loopback-destination */ (loopbackHosts.has(redirectParts.host) ||
+          isLocalhostName(redirectParts.host)))
     });
   };
 
-  /** 文書で登録するクライアントについて、画面に表示する値を返す。host は client_id のホスト名、redirectHost と redirectScheme は redirect_uri のホスト名とスキームである。loopback は、redirect_uri のホストがループバックのときに真になる。登録済みのクライアントには None を返す。redirect_uri には、受け付けた認可リクエストの値を渡す。組み込むアプリケーションは、host を表示し、loopback が真なら、利用者の端末のアプリに認可コードを送ることを警告する */
+  /** 文書で登録するクライアントについて、画面に表示する値を返す。host は client_id のホスト名、redirectHost と redirectScheme は redirect_uri のホスト名とスキームである。mayReachLocalApp は、redirect_uri が利用者の端末のアプリに届く可能性があるときに真になる。https 以外のスキームと、ループバックのホストが該当する。名前を解決した結果は調べない。登録済みのクライアントには None を返す。redirect_uri には、受け付けた認可リクエストの値を渡す。組み込むアプリケーションは、host を表示し、mayReachLocalApp が真なら、利用者の端末のアプリに認可コードを送る可能性があることを警告する */
   const clientPresentation = (client: ClientId, redirectUri: RedirectUri): $.Option<ClientPresentation> => {
     // session/client-document/presented: 文書で登録するクライアントには、client_id のホスト名と、redirect_uri のホスト名とスキームを、画面に渡す
     if (usesMetadataDocument(client)) {
@@ -2535,7 +2634,33 @@ export const create = (externs: Externs, config: Config) => {
     return $.some<DocumentFailure>(DocumentFailure.NoSupportedGrantType);
   };
 
-  /** 文書の client_id、秘密と鍵、認証の方式、グラントと応答の種類を順に調べ、最初に見つけた失敗の理由を返す */
+  /** redirect_uri が https で、ホストが 127.0.0.1 と [::1] 以外の IP アドレスの表記か判定する */
+  const isAmbiguousAddressUri = (uri: RedirectUri): boolean => {
+    // session/client-document/redirect-address-uninterpretable: 解釈できない redirect_uri は、登録時の規則が拒否する
+    const $1 = parseRedirectUri(uri);
+    switch ($1.kind) {
+      case "Ok": {
+        const parts = $1.value;
+        // session/client-document/redirect-address: 文書の https の redirect_uri のホストは、127.0.0.1 と [::1] を除き、IP アドレスの表記でない
+        return ((parts.scheme === ("https" as UriScheme)) && isAddressHost(parts.host)) &&
+          !loopbackHosts.has(parts.host);
+      }
+      case "Err": {
+        return false;
+      }
+    }
+  };
+
+  /** 文書の redirect_uri に、127.0.0.1 と [::1] 以外の IP アドレスの表記があれば、失敗の理由を返す */
+  const documentAddressFailure = (document: ClientDocument): $.Option<DocumentFailure> => {
+    // session/client-document/redirect-addresses: 文書の redirect_uri に、127.0.0.1 と [::1] 以外の IP アドレスの表記が1つでもあれば、受け入れない
+    if (document.redirectUris.some((uri) => isAmbiguousAddressUri(uri))) {
+      return $.some<DocumentFailure>(DocumentFailure.AmbiguousRedirectAddress);
+    }
+    return $.none<DocumentFailure>();
+  };
+
+  /** 文書の client_id、秘密と鍵、認証の方式、グラントと応答の種類、redirect_uri の IP アドレスの表記を順に調べ、最初に見つけた失敗の理由を返す */
   const documentFailureOf = (client: ClientId, document: ClientDocument): $.Option<DocumentFailure> => {
     // session/client-document/check-order: 文書の検証は順に行い、最初に見つけた失敗を返す
     const $1 = documentIdentityFailure(client, document);
@@ -2561,7 +2686,17 @@ export const create = (externs: Externs, config: Config) => {
                 return $.some<DocumentFailure>(authentication);
               }
               case "None": {
-                return documentFlowFailure(document);
+                // session/client-document/check-order: 文書の検証は順に行い、最初に見つけた失敗を返す
+                const $4 = documentFlowFailure(document);
+                switch ($4.kind) {
+                  case "Some": {
+                    const flow = $4.value;
+                    return $.some<DocumentFailure>(flow);
+                  }
+                  case "None": {
+                    return documentAddressFailure(document);
+                  }
+                }
               }
             }
           }
@@ -2771,7 +2906,7 @@ export const create = (externs: Externs, config: Config) => {
       supportedChallengeMethods.has(params.challengeMethod);
   };
 
-  /** 宛先と prompt 以外のパラメーターを検証し、受け付けられなければ、リダイレクトで返すエラーを返す */
+  /** 宛先と prompt 以外のパラメーターを検証し、受け付けられなければ、エラーを返す。エラーをリダイレクトで返すかは startFailureOf が決める */
   const parameterError = (params: StartParams): $.Option<RedirectError> => {
     // session/parameter/malformed: 形式に合わないか重複したパラメーターがあれば、invalid_request の失敗にする
     if (params.malformed) {
@@ -3237,7 +3372,26 @@ export const create = (externs: Externs, config: Config) => {
     }
   };
 
-  /** 認可リクエストを検証して開始する。宛先の誤りと、文書が無いか検証に失敗した場合は、リダイレクトを伴わない失敗にする */
+  /** 認可の開始の失敗を、利用者の操作なしにリダイレクトで返してよいか判定し、返してはならなければ、リダイレクトを伴わない失敗に変える。登録済みのクライアントの redirect_uri だけを、信頼する宛先とする */
+  const startFailureOf = (client: ClientId, failure: Failure): Failure => {
+    // session/start/failure-kept: リダイレクトを伴わない失敗は、理由を変えない
+    switch (failure.kind) {
+      case "Redirected": {
+        const error = failure.value;
+        // session/start/trusted-destination: 開始の失敗をリダイレクトで返すのは、宛先が登録済みのクライアントの redirect_uri のときだけである
+        if (registeredClients.has(client)) {
+          return Failure.Redirected(error);
+        }
+        return Failure.NotRedirected(NoRedirectReason.UntrustedDestination);
+      }
+      case "NotRedirected": {
+        const reason = failure.value;
+        return Failure.NotRedirected(reason);
+      }
+    }
+  };
+
+  /** 認可リクエストを検証して開始する。宛先の誤りと、文書が無いか検証に失敗した場合は、リダイレクトを伴わない失敗にする。文書で登録するクライアントのリクエストは、ほかの理由の失敗でも、リダイレクトを伴わない失敗にする */
   const startRequest = (
     params: StartParams,
     ctx: Context,
@@ -3264,7 +3418,7 @@ export const create = (externs: Externs, config: Config) => {
             nonce: params.nonce,
             clientState: params.clientState,
             expiresAt: requestExpiryAt(now),
-            state: RequestState.Failed(Failure.NotRedirected(reason))
+            state: RequestState.Failed(startFailureOf(params.client, Failure.NotRedirected(reason)))
           }),
           code: $.none<Code>()
         });
@@ -3289,7 +3443,7 @@ export const create = (externs: Externs, config: Config) => {
                 nonce: params.nonce,
                 clientState: params.clientState,
                 expiresAt: requestExpiryAt(now),
-                state: RequestState.Failed(Failure.NotRedirected(reason_2))
+                state: RequestState.Failed(startFailureOf(params.client, Failure.NotRedirected(reason_2)))
               }),
               code: $.none<Code>()
             });
@@ -3298,7 +3452,7 @@ export const create = (externs: Externs, config: Config) => {
             const $3 = parameterError(params);
             switch ($3.kind) {
               case "Some": {
-                // session/start/parameter-rejected: 宛先が正しく、ほかのパラメーターを受け付けられなければ、そのエラーをリダイレクトで返す失敗にする
+                // session/start/parameter-rejected: 宛先が正しく、ほかのパラメーターを受け付けられなければ、そのエラーの失敗にする
                 const error = $3.value;
                 return Started.of({
                   request: AuthRequest.of({
@@ -3313,7 +3467,7 @@ export const create = (externs: Externs, config: Config) => {
                     nonce: params.nonce,
                     clientState: params.clientState,
                     expiresAt: requestExpiryAt(now),
-                    state: RequestState.Failed(Failure.Redirected(error))
+                    state: RequestState.Failed(startFailureOf(params.client, Failure.Redirected(error)))
                   }),
                   code: $.none<Code>()
                 });
@@ -3336,7 +3490,9 @@ export const create = (externs: Externs, config: Config) => {
                         nonce: params.nonce,
                         clientState: params.clientState,
                         expiresAt: requestExpiryAt(now),
-                        state: RequestState.Failed(Failure.Redirected(RedirectError.InvalidRequest))
+                        state: RequestState.Failed(
+                          startFailureOf(params.client, Failure.Redirected(RedirectError.InvalidRequest))
+                        )
                       }),
                       code: $.none<Code>()
                     });
@@ -3357,7 +3513,9 @@ export const create = (externs: Externs, config: Config) => {
                           nonce: params.nonce,
                           clientState: params.clientState,
                           expiresAt: requestExpiryAt(now),
-                          state: RequestState.Failed(Failure.Redirected(RedirectError.InvalidRequest))
+                          state: RequestState.Failed(
+                            startFailureOf(params.client, Failure.Redirected(RedirectError.InvalidRequest))
+                          )
                         }),
                         code: $.none<Code>()
                       });
@@ -3378,7 +3536,9 @@ export const create = (externs: Externs, config: Config) => {
                           nonce: params.nonce,
                           clientState: params.clientState,
                           expiresAt: requestExpiryAt(now),
-                          state: RequestState.Failed(Failure.Redirected(RedirectError.InvalidRequest))
+                          state: RequestState.Failed(
+                            startFailureOf(params.client, Failure.Redirected(RedirectError.InvalidRequest))
+                          )
                         }),
                         code: $.none<Code>()
                       });
@@ -3417,7 +3577,10 @@ export const create = (externs: Externs, config: Config) => {
                       case "Rejected": {
                         const failure = $5.value;
                         return Started.of({
-                          request: AuthRequest.of({ ...base, state: RequestState.Failed(failure) }),
+                          request: AuthRequest.of({
+                            ...base,
+                            state: RequestState.Failed(startFailureOf(params.client, failure))
+                          }),
                           code: $.none<Code>()
                         });
                       }
@@ -3884,6 +4047,12 @@ export const create = (externs: Externs, config: Config) => {
     }
   };
 
+  /** 文書で登録するクライアントのコードが、code_challenge を持つか判定する。登録済みのクライアントのコードは、条件を設けない */
+  const discoveredCodeBound = (code: Code): boolean => {
+    // session/exchange/document-client-challenge: 文書で登録するクライアントとしての交換では、code_challenge の無いコードを拒否する
+    return !usesMetadataDocument(code.client) || (!$.equals(code.codeChallenge, $.none<CodeChallenge>()));
+  };
+
   /** コードが有効期限内か判定する */
   const notExpired = (code: Code, now: $.Int): boolean => {
     // session/exchange/not-expired: 有効期限を過ぎた認可コードは交換できない
@@ -3905,7 +4074,8 @@ export const create = (externs: Externs, config: Config) => {
         if (replayDetected(code)) {
           return $.err<Granted, ExchangeError>(ExchangeError.CodeReplayed);
         }
-        if ((redirectMatches(code, input.redirectUri) && verifierMatches(code, input.verifier)) &&
+        if (((redirectMatches(code, input.redirectUri) && verifierMatches(code, input.verifier)) &&
+          discoveredCodeBound(code)) &&
           notExpired(code, now)) {
           return $.ok<Granted, ExchangeError>(
             Granted.of({
@@ -4043,6 +4213,9 @@ export const create = (externs: Externs, config: Config) => {
       case "ClientDocumentRejected": {
         return PageReason.ClientDocumentRejected;
       }
+      case "UntrustedDestination": {
+        return PageReason.UntrustedDestination;
+      }
     }
   };
 
@@ -4074,13 +4247,13 @@ export const create = (externs: Externs, config: Config) => {
     }
   };
 
-  /** トークンリクエストが、Authorization ヘッダーと本文の client_secret の両方で認証を試みたか判定する。読み取れない値も、認証の試みに数える */
+  /** トークンリクエストが、Authorization ヘッダーと本文の認証情報の両方か、本文の2つの方法で認証を試みたか判定する。読み取れない値と、対応しない方法の認証情報も、認証の試みに数える */
   const usesTwoMethods = (params: TokenParams): boolean => {
-    // session/token-request/two-methods: Authorization ヘッダーでの認証の試みと、本文の client_secret での認証の試みの両方があれば、2つの認証の方法の併用とする
+    // session/token-request/two-methods: Authorization ヘッダーでの認証の試みと本文での認証の試みの両方があるか、本文に client_secret と対応しない方法の認証情報の両方があれば、2つの認証の方法の併用とする
     const $1 = params.header;
     switch ($1.kind) {
       case "NoHeader": {
-        return false;
+        return $.isKind(params.bodySecret, "CombinedCredentials");
       }
       case "UnusableHeader": {
         const $2 = params.bodySecret;
@@ -4092,6 +4265,12 @@ export const create = (externs: Externs, config: Config) => {
             return true;
           }
           case "ReadableSecret": {
+            return true;
+          }
+          case "UnsupportedCredentials": {
+            return true;
+          }
+          case "CombinedCredentials": {
             return true;
           }
         }
@@ -4106,6 +4285,12 @@ export const create = (externs: Externs, config: Config) => {
             return true;
           }
           case "ReadableSecret": {
+            return true;
+          }
+          case "UnsupportedCredentials": {
+            return true;
+          }
+          case "CombinedCredentials": {
             return true;
           }
         }
@@ -4140,7 +4325,7 @@ export const create = (externs: Externs, config: Config) => {
     }
   };
 
-  /** トークンリクエストから、認証するクライアントと認証情報を1組にして取り出す。Authorization ヘッダーか本文の client_secret を読み取れない場合、2つの方法を併用した場合、client_id が無い場合は、None を渡す */
+  /** トークンリクエストから、認証するクライアントと認証情報を1組にして取り出す。Authorization ヘッダーか本文の client_secret を読み取れない場合、対応しない方法の認証情報がある場合、2つの方法を併用した場合、client_id が無い場合は、None を渡す */
   const presentedClientOf = (params: TokenParams): $.Option<PresentedClient> => {
     // session/token-request/presented-header: Authorization ヘッダーを読み取れなければ、本文の内容によらず、認証するクライアントを取り出さない
     const $1 = params.header;
@@ -4150,7 +4335,7 @@ export const create = (externs: Externs, config: Config) => {
         switch ($2.kind) {
           case "Some": {
             const named = $2.value;
-            // session/token-request/presented-body: Authorization ヘッダーが無ければ、本文の client_secret を認証情報にする。client_secret を読み取れなければ、認証するクライアントを取り出さない
+            // session/token-request/presented-body: Authorization ヘッダーが無ければ、本文の client_secret を認証情報にする。client_secret を読み取れないか、対応しない方法の認証情報があれば、認証するクライアントを取り出さない
             const $3 = params.bodySecret;
             switch ($3.kind) {
               case "NoSecret": {
@@ -4167,6 +4352,12 @@ export const create = (externs: Externs, config: Config) => {
                   PresentedClient.of({ client: named, credentials: ClientCredentials.PostCredentials(sent) })
                 );
               }
+              case "UnsupportedCredentials": {
+                return $.none<PresentedClient>();
+              }
+              case "CombinedCredentials": {
+                return $.none<PresentedClient>();
+              }
             }
           }
           case "None": {
@@ -4179,7 +4370,7 @@ export const create = (externs: Externs, config: Config) => {
       }
       case "BasicHeader": {
         const basic = $1.value;
-        // session/token-request/presented-basic: Basic の client_id と client_secret は、本文に client_secret が無い場合だけ認証に使う
+        // session/token-request/presented-basic: Basic の client_id と client_secret は、本文に認証情報が無い場合だけ認証に使う
         const $4 = params.bodySecret;
         switch ($4.kind) {
           case "NoSecret": {
@@ -4196,12 +4387,18 @@ export const create = (externs: Externs, config: Config) => {
           case "ReadableSecret": {
             return $.none<PresentedClient>();
           }
+          case "UnsupportedCredentials": {
+            return $.none<PresentedClient>();
+          }
+          case "CombinedCredentials": {
+            return $.none<PresentedClient>();
+          }
         }
       }
     }
   };
 
-  /** トークンリクエストのパラメーターとクライアントの認証を確かめ、コードの交換の入力にする。外側の層は、値の無いパラメーターを先に除き、client には本文の client_id だけを渡す。外側の層は、header には、Authorization ヘッダーが無ければ NoHeader を、Basic の client_id と client_secret を読み取れれば BasicHeader を渡し、値が無いか、Basic 以外の方式か、復号できないか、client_id か client_secret が形式に合わなければ UnusableHeader を渡す。外側の層は、方式の名前の大文字と小文字を区別しない。外側の層は、bodySecret には、本文の client_secret が無ければ NoSecret を、形式に合えば ReadableSecret を、形式に合わなければ UnreadableSecret を渡す。外側の層は、Authorization ヘッダーが2つ以上あるか、同じ名前のパラメーターが2つ以上あるか、本文の client_id、grant_type、code、redirect_uri、code_verifier のどれかが形式に合わなければ、malformed を true にする。外側の層は、形式に合わない値を、値が無いものとして渡さない */
+  /** トークンリクエストのパラメーターとクライアントの認証を確かめ、コードの交換の入力にする。外側の層は、値の無いパラメーターを先に除き、client には本文の client_id だけを渡す。外側の層は、header には、Authorization ヘッダーが無ければ NoHeader を、Basic の client_id と client_secret を読み取れれば BasicHeader を渡し、値が無いか、Basic 以外の方式か、復号できないか、client_id か client_secret が形式に合わなければ UnusableHeader を渡す。外側の層は、方式の名前の大文字と小文字を区別しない。外側の層は、bodySecret には、本文の client_secret が無ければ NoSecret を、形式に合えば ReadableSecret を、形式に合わなければ UnreadableSecret を渡す。外側の層は、本文に client_assertion か client_assertion_type があれば、値を検証せずに UnsupportedCredentials を渡し、client_secret もあれば CombinedCredentials を渡す。外側の層は、対応しない方法の認証情報を、認証情報が無いものとして渡さない。外側の層は、Authorization ヘッダーが2つ以上あるか、同じ名前のパラメーターが2つ以上あるか、本文の client_id、grant_type、code、redirect_uri、code_verifier のどれかが形式に合わなければ、malformed を true にする。外側の層は、形式に合わない値を、値が無いものとして渡さない */
   const checkTokenRequest = (params: TokenParams): $.Result<TokenRequest, TokenError> => {
     // session/token-request/malformed: 形式の誤り、パラメーターの重複、2つの認証の方法の併用、ヘッダーと本文の client_id の食い違いは、invalid_request の失敗にする
     if (((params.malformed || (params.grantType === ("" as GrantTypeParam))) || usesTwoMethods(params)) ||
@@ -4567,7 +4764,7 @@ export const create = (externs: Externs, config: Config) => {
   const failureResponse = (req: AuthRequest, failure: Failure): AuthorizationResponse => {
     switch (failure.kind) {
       case "Redirected": {
-        // session/http/redirect-error: 宛先を検証した後の失敗は、エラーをリダイレクトで返す
+        // session/http/redirect-error: リダイレクトで返すと決めた失敗は、エラーを redirect_uri へ返す
         const error = failure.value;
         return AuthorizationResponse.Redirect(redirectOf(req, AuthorizationResult.ErrorReturned(errorCodeOf(error))));
       }
@@ -5574,6 +5771,8 @@ export const create = (externs: Externs, config: Config) => {
     parseRedirectUri,
     schemeLabelCount,
     isLocalhostName,
+    hasDigit,
+    isAddressHost,
     effectiveApplicationType,
     isHttpLoopbackUri,
     uriPartsEqualExceptPort,
@@ -5611,6 +5810,8 @@ export const create = (externs: Externs, config: Config) => {
     supportsDeclaredGrantType,
     supportsDeclaredResponseType,
     documentFlowFailure,
+    isAmbiguousAddressUri,
+    documentAddressFailure,
     documentFailureOf,
     documentApplicationType,
     registrationOfDocument,
@@ -5651,6 +5852,7 @@ export const create = (externs: Externs, config: Config) => {
     errorFor,
     authTimeOf,
     authorize,
+    startFailureOf,
     startRequest,
     originMatches,
     requestFresh,
@@ -5671,6 +5873,7 @@ export const create = (externs: Externs, config: Config) => {
     clientMatches,
     redirectMatches,
     verifierMatches,
+    discoveredCodeBound,
     notExpired,
     exchangeCode,
     revokeTokensOf,

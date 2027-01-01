@@ -1,8 +1,8 @@
 # session: 規格の要求と制約の対応
 
 - 形式: saniwa-trace/3
-- ハッシュ: sha256:b3761cd41e0e40b2c211e4c27fe86467ffda9fd40789364d227c9bd143d365c4
-- 要求 293 件、設計判断 129 件、制約 361 件、不変条件 61 件、変異 132 件
+- ハッシュ: sha256:730530fb9fc98015dc87f754bd7f7619247013dfbd296a6cb6c58fbbe698ee92
+- 要求 297 件、設計判断 134 件、制約 371 件、不変条件 62 件、変異 137 件
 - 引用は、原文を取得して照合した結果を quoteVerified に記録している
 
 ## 要求
@@ -141,8 +141,9 @@
   - session/client-document/none-selectable 文書の認証の方式の候補に none がある。ほかの方式があっても誤りとしない [条件、関数 documentAuthenticationFailure]。要求の一部だけを適用する。理由: 文書を拒否することだけを扱う。認可リクエストの中止は discoveredRegistrationOf が扱う。草案は、認可エンドポイントで invalid_client を返す方法を定めないため、利用者に画面を返す。
   - session/destination/document-rejected 文書の検証に失敗したら、認可リクエストを中止し、リダイレクトしない [分岐の腕、関数 discoveredRegistrationOf]。要求の一部だけを適用する。理由: 認可リクエストの中止だけを扱う。
 - 確認する不変条件:
-  - session/invariant/document-client-admitted 文書で登録するクライアントのリクエストは、文書の条件をすべて満たし、redirect_uri が文書にあるときだけ、操作を求めるか、コードを発行するか、エラーをリダイレクトで返す。ほかの場合は、リダイレクトを伴わない失敗になる [documentClientAdmitted]。要求の一部だけを適用する。理由: 認可リクエストの中止だけを扱う。認可エンドポイントは invalid_client を返さず、画面を返す。
+  - session/invariant/document-client-admitted 文書で登録するクライアントのリクエストは、文書の条件をすべて満たし、redirect_uri が文書にあるときだけ、操作を求めるか、コードを発行する。この条件を満たし、ほかのパラメーターも正しく、prompt=none なら利用者がログイン済みで同意済みのリクエストは、失敗にならない [documentClientAdmitted]。要求の一部だけを適用する。理由: 認可リクエストの中止だけを扱う。認可エンドポイントは invalid_client を返さず、画面を返す。
 - 検出する変異:
+  - acceptAddressRedirectUri: 127.0.0.1 と [::1] 以外の IP アドレスの redirect_uri を持つ文書を受け入れる (不変条件 documentClientAdmitted)
   - acceptErrorDocument: 状態コードが 200 でない応答の文書を受け入れる (不変条件 documentClientAdmitted)
   - acceptOtherClientDocument: 文書の client_id が、リクエストの client_id と異なっていても受け入れる (不変条件 documentClientAdmitted)
   - acceptSecretInDocument: client_secret を含む文書を受け入れる (不変条件 documentClientAdmitted)
@@ -173,8 +174,9 @@
   - session/client-document/auth-method-listed 認証の方式を示す項目が2つともあれば、token_endpoint_auth_method の値は token_endpoint_auth_methods_supported に含まれる [条件、関数 singleAuthMethodListed]。要求どおりに適用する
   - session/client-document/single-auth-method token_endpoint_auth_method があれば、その値を、宣言した認証の方式として扱う [分岐の腕、関数 singleAuthMethod]。要求の一部だけを適用する。理由: token_endpoint_auth_method の値を取り出すことだけを扱う。
 - 確認する不変条件:
-  - session/invariant/document-client-admitted 文書で登録するクライアントのリクエストは、文書の条件をすべて満たし、redirect_uri が文書にあるときだけ、操作を求めるか、コードを発行するか、エラーをリダイレクトで返す。ほかの場合は、リダイレクトを伴わない失敗になる [documentClientAdmitted]。要求どおりに適用する
+  - session/invariant/document-client-admitted 文書で登録するクライアントのリクエストは、文書の条件をすべて満たし、redirect_uri が文書にあるときだけ、操作を求めるか、コードを発行する。この条件を満たし、ほかのパラメーターも正しく、prompt=none なら利用者がログイン済みで同意済みのリクエストは、失敗にならない [documentClientAdmitted]。要求どおりに適用する
 - 検出する変異:
+  - acceptAddressRedirectUri: 127.0.0.1 と [::1] 以外の IP アドレスの redirect_uri を持つ文書を受け入れる (不変条件 documentClientAdmitted)
   - acceptErrorDocument: 状態コードが 200 でない応答の文書を受け入れる (不変条件 documentClientAdmitted)
   - acceptOtherClientDocument: 文書の client_id が、リクエストの client_id と異なっていても受け入れる (不変条件 documentClientAdmitted)
   - acceptSecretInDocument: client_secret を含む文書を受け入れる (不変条件 documentClientAdmitted)
@@ -190,8 +192,9 @@
 - 適用する制約:
   - session/client-document/auth-method-absent 認証の方式を示す項目がどちらも無ければ、none だけを候補とする [条件、関数 declaredAuthMethods]。要求どおりに適用する
 - 確認する不変条件:
-  - session/invariant/document-client-admitted 文書で登録するクライアントのリクエストは、文書の条件をすべて満たし、redirect_uri が文書にあるときだけ、操作を求めるか、コードを発行するか、エラーをリダイレクトで返す。ほかの場合は、リダイレクトを伴わない失敗になる [documentClientAdmitted]。要求どおりに適用する
+  - session/invariant/document-client-admitted 文書で登録するクライアントのリクエストは、文書の条件をすべて満たし、redirect_uri が文書にあるときだけ、操作を求めるか、コードを発行する。この条件を満たし、ほかのパラメーターも正しく、prompt=none なら利用者がログイン済みで同意済みのリクエストは、失敗にならない [documentClientAdmitted]。要求どおりに適用する
 - 検出する変異:
+  - acceptAddressRedirectUri: 127.0.0.1 と [::1] 以外の IP アドレスの redirect_uri を持つ文書を受け入れる (不変条件 documentClientAdmitted)
   - acceptErrorDocument: 状態コードが 200 でない応答の文書を受け入れる (不変条件 documentClientAdmitted)
   - acceptOtherClientDocument: 文書の client_id が、リクエストの client_id と異なっていても受け入れる (不変条件 documentClientAdmitted)
   - acceptSecretInDocument: client_secret を含む文書を受け入れる (不変条件 documentClientAdmitted)
@@ -207,8 +210,9 @@
 - 適用する制約:
   - session/client-document/auth-method-absent 認証の方式を示す項目がどちらも無ければ、none だけを候補とする [条件、関数 declaredAuthMethods]。要求どおりに適用する
 - 確認する不変条件:
-  - session/invariant/document-client-admitted 文書で登録するクライアントのリクエストは、文書の条件をすべて満たし、redirect_uri が文書にあるときだけ、操作を求めるか、コードを発行するか、エラーをリダイレクトで返す。ほかの場合は、リダイレクトを伴わない失敗になる [documentClientAdmitted]。要求どおりに適用する
+  - session/invariant/document-client-admitted 文書で登録するクライアントのリクエストは、文書の条件をすべて満たし、redirect_uri が文書にあるときだけ、操作を求めるか、コードを発行する。この条件を満たし、ほかのパラメーターも正しく、prompt=none なら利用者がログイン済みで同意済みのリクエストは、失敗にならない [documentClientAdmitted]。要求どおりに適用する
 - 検出する変異:
+  - acceptAddressRedirectUri: 127.0.0.1 と [::1] 以外の IP アドレスの redirect_uri を持つ文書を受け入れる (不変条件 documentClientAdmitted)
   - acceptErrorDocument: 状態コードが 200 でない応答の文書を受け入れる (不変条件 documentClientAdmitted)
   - acceptOtherClientDocument: 文書の client_id が、リクエストの client_id と異なっていても受け入れる (不変条件 documentClientAdmitted)
   - acceptSecretInDocument: client_secret を含む文書を受け入れる (不変条件 documentClientAdmitted)
@@ -224,8 +228,9 @@
 - 適用する制約:
   - session/client-document/auth-methods-listed token_endpoint_auth_methods_supported があれば、その値を候補とする [分岐の腕、関数 declaredAuthMethods]。要求どおりに適用する
 - 確認する不変条件:
-  - session/invariant/document-client-admitted 文書で登録するクライアントのリクエストは、文書の条件をすべて満たし、redirect_uri が文書にあるときだけ、操作を求めるか、コードを発行するか、エラーをリダイレクトで返す。ほかの場合は、リダイレクトを伴わない失敗になる [documentClientAdmitted]。要求どおりに適用する
+  - session/invariant/document-client-admitted 文書で登録するクライアントのリクエストは、文書の条件をすべて満たし、redirect_uri が文書にあるときだけ、操作を求めるか、コードを発行する。この条件を満たし、ほかのパラメーターも正しく、prompt=none なら利用者がログイン済みで同意済みのリクエストは、失敗にならない [documentClientAdmitted]。要求どおりに適用する
 - 検出する変異:
+  - acceptAddressRedirectUri: 127.0.0.1 と [::1] 以外の IP アドレスの redirect_uri を持つ文書を受け入れる (不変条件 documentClientAdmitted)
   - acceptErrorDocument: 状態コードが 200 でない応答の文書を受け入れる (不変条件 documentClientAdmitted)
   - acceptOtherClientDocument: 文書の client_id が、リクエストの client_id と異なっていても受け入れる (不変条件 documentClientAdmitted)
   - acceptSecretInDocument: client_secret を含む文書を受け入れる (不変条件 documentClientAdmitted)
@@ -273,8 +278,9 @@
   - session/destination/document-rejected 文書の検証に失敗したら、認可リクエストを中止し、リダイレクトしない [分岐の腕、関数 discoveredRegistrationOf]。要求どおりに適用する
   - session/destination/document-unavailable 文書で登録する client_id の文書が無ければ、認可リクエストを中止し、リダイレクトしない [分岐の腕、関数 discoveredRegistrationOf]。要求どおりに適用する
 - 確認する不変条件:
-  - session/invariant/document-client-admitted 文書で登録するクライアントのリクエストは、文書の条件をすべて満たし、redirect_uri が文書にあるときだけ、操作を求めるか、コードを発行するか、エラーをリダイレクトで返す。ほかの場合は、リダイレクトを伴わない失敗になる [documentClientAdmitted]。要求どおりに適用する
+  - session/invariant/document-client-admitted 文書で登録するクライアントのリクエストは、文書の条件をすべて満たし、redirect_uri が文書にあるときだけ、操作を求めるか、コードを発行する。この条件を満たし、ほかのパラメーターも正しく、prompt=none なら利用者がログイン済みで同意済みのリクエストは、失敗にならない [documentClientAdmitted]。要求どおりに適用する
 - 検出する変異:
+  - acceptAddressRedirectUri: 127.0.0.1 と [::1] 以外の IP アドレスの redirect_uri を持つ文書を受け入れる (不変条件 documentClientAdmitted)
   - acceptErrorDocument: 状態コードが 200 でない応答の文書を受け入れる (不変条件 documentClientAdmitted)
   - acceptOtherClientDocument: 文書の client_id が、リクエストの client_id と異なっていても受け入れる (不変条件 documentClientAdmitted)
   - acceptSecretInDocument: client_secret を含む文書を受け入れる (不変条件 documentClientAdmitted)
@@ -321,9 +327,10 @@
   - session/destination/document-rejected 文書の検証に失敗したら、認可リクエストを中止し、リダイレクトしない [分岐の腕、関数 discoveredRegistrationOf]。要求どおりに適用する
   - session/destination/document-unavailable 文書で登録する client_id の文書が無ければ、認可リクエストを中止し、リダイレクトしない [分岐の腕、関数 discoveredRegistrationOf]。要求どおりに適用する
 - 確認する不変条件:
-  - session/invariant/document-client-admitted 文書で登録するクライアントのリクエストは、文書の条件をすべて満たし、redirect_uri が文書にあるときだけ、操作を求めるか、コードを発行するか、エラーをリダイレクトで返す。ほかの場合は、リダイレクトを伴わない失敗になる [documentClientAdmitted]。要求どおりに適用する
-  - session/invariant/document-failure-screen リダイレクトを伴わない失敗には、HTTP 400 の画面を返す。画面の理由は、文書で登録するクライアントの文書が無い場合、文書の条件を満たさない場合、redirect_uri が一致しない場合、どちらの方法でも登録できない client_id の場合で異なる [documentFailureScreen]。要求どおりに適用する
+  - session/invariant/document-client-admitted 文書で登録するクライアントのリクエストは、文書の条件をすべて満たし、redirect_uri が文書にあるときだけ、操作を求めるか、コードを発行する。この条件を満たし、ほかのパラメーターも正しく、prompt=none なら利用者がログイン済みで同意済みのリクエストは、失敗にならない [documentClientAdmitted]。要求どおりに適用する
+  - session/invariant/document-failure-screen リダイレクトを伴わない失敗には、HTTP 400 の画面を返す。画面の理由は、文書で登録するクライアントの文書が無い場合、文書の条件を満たさない場合、redirect_uri が一致しない場合、信頼しない宛先への失敗をリダイレクトで返さない場合、どちらの方法でも登録できない client_id の場合で異なる [documentFailureScreen]。要求どおりに適用する
 - 検出する変異:
+  - acceptAddressRedirectUri: 127.0.0.1 と [::1] 以外の IP アドレスの redirect_uri を持つ文書を受け入れる (不変条件 documentClientAdmitted)
   - acceptErrorDocument: 状態コードが 200 でない応答の文書を受け入れる (不変条件 documentClientAdmitted)
   - acceptOtherClientDocument: 文書の client_id が、リクエストの client_id と異なっていても受け入れる (不変条件 documentClientAdmitted)
   - acceptSecretInDocument: client_secret を含む文書を受け入れる (不変条件 documentClientAdmitted)
@@ -371,8 +378,9 @@
   - session/client-document/grant-types 文書の grant_types は、OP が対応する値を1つ以上含む [条件、関数 supportsDeclaredGrantType]。要求の一部だけを適用する。理由: grant_types だけを扱う。文書を拒否することだけを扱う。認可リクエストの中止は discoveredRegistrationOf が扱う。草案は、認可エンドポイントで invalid_client を返す方法を定めないため、利用者に画面を返す。
   - session/client-document/response-types 文書の response_types は、OP が対応する値を1つ以上含む [条件、関数 supportsDeclaredResponseType]。要求の一部だけを適用する。理由: response_types だけを扱う。文書を拒否することだけを扱う。認可リクエストの中止は discoveredRegistrationOf が扱う。草案は、認可エンドポイントで invalid_client を返す方法を定めないため、利用者に画面を返す。
 - 確認する不変条件:
-  - session/invariant/document-client-admitted 文書で登録するクライアントのリクエストは、文書の条件をすべて満たし、redirect_uri が文書にあるときだけ、操作を求めるか、コードを発行するか、エラーをリダイレクトで返す。ほかの場合は、リダイレクトを伴わない失敗になる [documentClientAdmitted]。要求の一部だけを適用する。理由: リクエストの拒否だけを扱う。認可エンドポイントは invalid_client を返さず、画面を返す。
+  - session/invariant/document-client-admitted 文書で登録するクライアントのリクエストは、文書の条件をすべて満たし、redirect_uri が文書にあるときだけ、操作を求めるか、コードを発行する。この条件を満たし、ほかのパラメーターも正しく、prompt=none なら利用者がログイン済みで同意済みのリクエストは、失敗にならない [documentClientAdmitted]。要求の一部だけを適用する。理由: リクエストの拒否だけを扱う。認可エンドポイントは invalid_client を返さず、画面を返す。
 - 検出する変異:
+  - acceptAddressRedirectUri: 127.0.0.1 と [::1] 以外の IP アドレスの redirect_uri を持つ文書を受け入れる (不変条件 documentClientAdmitted)
   - acceptErrorDocument: 状態コードが 200 でない応答の文書を受け入れる (不変条件 documentClientAdmitted)
   - acceptOtherClientDocument: 文書の client_id が、リクエストの client_id と異なっていても受け入れる (不変条件 documentClientAdmitted)
   - acceptSecretInDocument: client_secret を含む文書を受け入れる (不変条件 documentClientAdmitted)
@@ -406,8 +414,9 @@
   - session/client-document/supported-grant-types 文書の grant_types のうち対応する値は、トークンエンドポイントが対応する grant_type と同じとする [定数、定数 documentGrantTypes]。要求の一部だけを適用する。理由: grant_types の、OP が対応する値だけを決める。
   - session/client-document/supported-response-types 文書の response_types のうち対応する値は、認可リクエストで対応する response_type と同じとする [定数、定数 documentResponseTypes]。要求の一部だけを適用する。理由: response_types の、OP が対応する値だけを決める。
 - 確認する不変条件:
-  - session/invariant/document-client-admitted 文書で登録するクライアントのリクエストは、文書の条件をすべて満たし、redirect_uri が文書にあるときだけ、操作を求めるか、コードを発行するか、エラーをリダイレクトで返す。ほかの場合は、リダイレクトを伴わない失敗になる [documentClientAdmitted]。要求どおりに適用する
+  - session/invariant/document-client-admitted 文書で登録するクライアントのリクエストは、文書の条件をすべて満たし、redirect_uri が文書にあるときだけ、操作を求めるか、コードを発行する。この条件を満たし、ほかのパラメーターも正しく、prompt=none なら利用者がログイン済みで同意済みのリクエストは、失敗にならない [documentClientAdmitted]。要求どおりに適用する
 - 検出する変異:
+  - acceptAddressRedirectUri: 127.0.0.1 と [::1] 以外の IP アドレスの redirect_uri を持つ文書を受け入れる (不変条件 documentClientAdmitted)
   - acceptErrorDocument: 状態コードが 200 でない応答の文書を受け入れる (不変条件 documentClientAdmitted)
   - acceptOtherClientDocument: 文書の client_id が、リクエストの client_id と異なっていても受け入れる (不変条件 documentClientAdmitted)
   - acceptSecretInDocument: client_secret を含む文書を受け入れる (不変条件 documentClientAdmitted)
@@ -438,8 +447,9 @@
 - 適用する制約:
   - session/client-document/status 文書の応答の状態コードは 200 である [条件、関数 readDocument]。要求どおりに適用する
 - 確認する不変条件:
-  - session/invariant/document-client-admitted 文書で登録するクライアントのリクエストは、文書の条件をすべて満たし、redirect_uri が文書にあるときだけ、操作を求めるか、コードを発行するか、エラーをリダイレクトで返す。ほかの場合は、リダイレクトを伴わない失敗になる [documentClientAdmitted]。要求どおりに適用する
+  - session/invariant/document-client-admitted 文書で登録するクライアントのリクエストは、文書の条件をすべて満たし、redirect_uri が文書にあるときだけ、操作を求めるか、コードを発行する。この条件を満たし、ほかのパラメーターも正しく、prompt=none なら利用者がログイン済みで同意済みのリクエストは、失敗にならない [documentClientAdmitted]。要求どおりに適用する
 - 検出する変異:
+  - acceptAddressRedirectUri: 127.0.0.1 と [::1] 以外の IP アドレスの redirect_uri を持つ文書を受け入れる (不変条件 documentClientAdmitted)
   - acceptErrorDocument: 状態コードが 200 でない応答の文書を受け入れる (不変条件 documentClientAdmitted)
   - acceptOtherClientDocument: 文書の client_id が、リクエストの client_id と異なっていても受け入れる (不変条件 documentClientAdmitted)
   - acceptSecretInDocument: client_secret を含む文書を受け入れる (不変条件 documentClientAdmitted)
@@ -470,10 +480,11 @@
 - 適用する制約:
   - session/client-document/presented 文書で登録するクライアントには、client_id のホスト名と、redirect_uri のホスト名とスキームを、画面に渡す [条件、関数 clientPresentation]。要求の一部だけを適用する。理由: 画面に渡すことだけを扱う。表示は外側の層の要求である。
 - 確認する不変条件:
-  - session/invariant/discovered-client-presented 文書で登録するクライアントのリクエストのすべての操作の画面は、client_id のホスト名、redirect_uri のホスト名とスキーム、ループバックかどうかを含む。登録済みのクライアントの画面は、これらを含まない [discoveredClientPresented]。要求の一部だけを適用する。理由: 画面に渡すことだけを扱う。表示は外側の層の要求である。
+  - session/invariant/discovered-client-presented 文書で登録するクライアントのリクエストのすべての操作の画面は、client_id のホスト名、redirect_uri のホスト名とスキーム、利用者の端末のアプリに届く可能性を含む。登録済みのクライアントの画面は、これらを含まない [discoveredClientPresented]。要求の一部だけを適用する。理由: 画面に渡すことだけを扱う。表示は外側の層の要求である。
 - 検出する変異:
   - hideClientHost: 文書で登録するクライアントの画面に、ホスト名を渡さない (不変条件 discoveredClientPresented)
-  - hideLoopbackDestination: redirect_uri がループバックでも、ループバックでないと示す (不変条件 discoveredClientPresented)
+  - hideCustomSchemeDestination: 独自スキームの redirect_uri を、端末のアプリに届かない宛先と示す (不変条件 discoveredClientPresented)
+  - hideLoopbackDestination: https のループバックの redirect_uri を、端末のアプリに届かない宛先と示す (不変条件 discoveredClientPresented)
 
 #### oauth-cimd/document-size/limit: 読み取って処理するデータの量を制限する
 
@@ -513,8 +524,9 @@
 - 適用する制約:
   - session/client-document/client-id 文書は client_id を持ち、その値はリクエストの client_id と文字列として一致する [条件、関数 documentIdentityFailure]。要求どおりに適用する
 - 確認する不変条件:
-  - session/invariant/document-client-admitted 文書で登録するクライアントのリクエストは、文書の条件をすべて満たし、redirect_uri が文書にあるときだけ、操作を求めるか、コードを発行するか、エラーをリダイレクトで返す。ほかの場合は、リダイレクトを伴わない失敗になる [documentClientAdmitted]。要求どおりに適用する
+  - session/invariant/document-client-admitted 文書で登録するクライアントのリクエストは、文書の条件をすべて満たし、redirect_uri が文書にあるときだけ、操作を求めるか、コードを発行する。この条件を満たし、ほかのパラメーターも正しく、prompt=none なら利用者がログイン済みで同意済みのリクエストは、失敗にならない [documentClientAdmitted]。要求どおりに適用する
 - 検出する変異:
+  - acceptAddressRedirectUri: 127.0.0.1 と [::1] 以外の IP アドレスの redirect_uri を持つ文書を受け入れる (不変条件 documentClientAdmitted)
   - acceptErrorDocument: 状態コードが 200 でない応答の文書を受け入れる (不変条件 documentClientAdmitted)
   - acceptOtherClientDocument: 文書の client_id が、リクエストの client_id と異なっていても受け入れる (不変条件 documentClientAdmitted)
   - acceptSecretInDocument: client_secret を含む文書を受け入れる (不変条件 documentClientAdmitted)
@@ -545,8 +557,9 @@
 - 適用する制約:
   - session/client-document/status 文書の応答の状態コードは 200 である [条件、関数 readDocument]。要求どおりに適用する
 - 確認する不変条件:
-  - session/invariant/document-client-admitted 文書で登録するクライアントのリクエストは、文書の条件をすべて満たし、redirect_uri が文書にあるときだけ、操作を求めるか、コードを発行するか、エラーをリダイレクトで返す。ほかの場合は、リダイレクトを伴わない失敗になる [documentClientAdmitted]。要求どおりに適用する
+  - session/invariant/document-client-admitted 文書で登録するクライアントのリクエストは、文書の条件をすべて満たし、redirect_uri が文書にあるときだけ、操作を求めるか、コードを発行する。この条件を満たし、ほかのパラメーターも正しく、prompt=none なら利用者がログイン済みで同意済みのリクエストは、失敗にならない [documentClientAdmitted]。要求どおりに適用する
 - 検出する変異:
+  - acceptAddressRedirectUri: 127.0.0.1 と [::1] 以外の IP アドレスの redirect_uri を持つ文書を受け入れる (不変条件 documentClientAdmitted)
   - acceptErrorDocument: 状態コードが 200 でない応答の文書を受け入れる (不変条件 documentClientAdmitted)
   - acceptOtherClientDocument: 文書の client_id が、リクエストの client_id と異なっていても受け入れる (不変条件 documentClientAdmitted)
   - acceptSecretInDocument: client_secret を含む文書を受け入れる (不変条件 documentClientAdmitted)
@@ -593,8 +606,9 @@
 - 適用する制約:
   - session/destination/registered-uri redirect_uri が登録値のいずれかと一致しなければ、リダイレクトしない [条件、関数 checkDestination]。要求どおりに適用する
 - 確認する不変条件:
-  - session/invariant/document-client-admitted 文書で登録するクライアントのリクエストは、文書の条件をすべて満たし、redirect_uri が文書にあるときだけ、操作を求めるか、コードを発行するか、エラーをリダイレクトで返す。ほかの場合は、リダイレクトを伴わない失敗になる [documentClientAdmitted]。要求どおりに適用する
+  - session/invariant/document-client-admitted 文書で登録するクライアントのリクエストは、文書の条件をすべて満たし、redirect_uri が文書にあるときだけ、操作を求めるか、コードを発行する。この条件を満たし、ほかのパラメーターも正しく、prompt=none なら利用者がログイン済みで同意済みのリクエストは、失敗にならない [documentClientAdmitted]。要求どおりに適用する
 - 検出する変異:
+  - acceptAddressRedirectUri: 127.0.0.1 と [::1] 以外の IP アドレスの redirect_uri を持つ文書を受け入れる (不変条件 documentClientAdmitted)
   - acceptErrorDocument: 状態コードが 200 でない応答の文書を受け入れる (不変条件 documentClientAdmitted)
   - acceptOtherClientDocument: 文書の client_id が、リクエストの client_id と異なっていても受け入れる (不変条件 documentClientAdmitted)
   - acceptSecretInDocument: client_secret を含む文書を受け入れる (不変条件 documentClientAdmitted)
@@ -610,8 +624,9 @@
 - 適用する制約:
   - session/destination/registered-uri redirect_uri が登録値のいずれかと一致しなければ、リダイレクトしない [条件、関数 checkDestination]。要求どおりに適用する
 - 確認する不変条件:
-  - session/invariant/document-client-admitted 文書で登録するクライアントのリクエストは、文書の条件をすべて満たし、redirect_uri が文書にあるときだけ、操作を求めるか、コードを発行するか、エラーをリダイレクトで返す。ほかの場合は、リダイレクトを伴わない失敗になる [documentClientAdmitted]。要求どおりに適用する
+  - session/invariant/document-client-admitted 文書で登録するクライアントのリクエストは、文書の条件をすべて満たし、redirect_uri が文書にあるときだけ、操作を求めるか、コードを発行する。この条件を満たし、ほかのパラメーターも正しく、prompt=none なら利用者がログイン済みで同意済みのリクエストは、失敗にならない [documentClientAdmitted]。要求どおりに適用する
 - 検出する変異:
+  - acceptAddressRedirectUri: 127.0.0.1 と [::1] 以外の IP アドレスの redirect_uri を持つ文書を受け入れる (不変条件 documentClientAdmitted)
   - acceptErrorDocument: 状態コードが 200 でない応答の文書を受け入れる (不変条件 documentClientAdmitted)
   - acceptOtherClientDocument: 文書の client_id が、リクエストの client_id と異なっていても受け入れる (不変条件 documentClientAdmitted)
   - acceptSecretInDocument: client_secret を含む文書を受け入れる (不変条件 documentClientAdmitted)
@@ -627,8 +642,9 @@
 - 適用する制約:
   - session/client-document/registration 文書から作った登録内容は、登録時の規則に適合する [条件、関数 acceptedRegistration]。要求の一部だけを適用する。理由: 文書が redirect_uri を1つ以上持つことだけを扱う。認可リクエストの redirect_uri と登録内容の照合は checkDestination が扱う。
 - 確認する不変条件:
-  - session/invariant/document-client-admitted 文書で登録するクライアントのリクエストは、文書の条件をすべて満たし、redirect_uri が文書にあるときだけ、操作を求めるか、コードを発行するか、エラーをリダイレクトで返す。ほかの場合は、リダイレクトを伴わない失敗になる [documentClientAdmitted]。要求どおりに適用する
+  - session/invariant/document-client-admitted 文書で登録するクライアントのリクエストは、文書の条件をすべて満たし、redirect_uri が文書にあるときだけ、操作を求めるか、コードを発行する。この条件を満たし、ほかのパラメーターも正しく、prompt=none なら利用者がログイン済みで同意済みのリクエストは、失敗にならない [documentClientAdmitted]。要求どおりに適用する
 - 検出する変異:
+  - acceptAddressRedirectUri: 127.0.0.1 と [::1] 以外の IP アドレスの redirect_uri を持つ文書を受け入れる (不変条件 documentClientAdmitted)
   - acceptErrorDocument: 状態コードが 200 でない応答の文書を受け入れる (不変条件 documentClientAdmitted)
   - acceptOtherClientDocument: 文書の client_id が、リクエストの client_id と異なっていても受け入れる (不変条件 documentClientAdmitted)
   - acceptSecretInDocument: client_secret を含む文書を受け入れる (不変条件 documentClientAdmitted)
@@ -659,8 +675,9 @@
 - 適用する制約:
   - session/client-document/no-client-secret 文書に client_secret か client_secret_expires_at があれば、受け入れない [条件、関数 documentCredentialFailure]。要求どおりに適用する
 - 確認する不変条件:
-  - session/invariant/document-client-admitted 文書で登録するクライアントのリクエストは、文書の条件をすべて満たし、redirect_uri が文書にあるときだけ、操作を求めるか、コードを発行するか、エラーをリダイレクトで返す。ほかの場合は、リダイレクトを伴わない失敗になる [documentClientAdmitted]。要求どおりに適用する
+  - session/invariant/document-client-admitted 文書で登録するクライアントのリクエストは、文書の条件をすべて満たし、redirect_uri が文書にあるときだけ、操作を求めるか、コードを発行する。この条件を満たし、ほかのパラメーターも正しく、prompt=none なら利用者がログイン済みで同意済みのリクエストは、失敗にならない [documentClientAdmitted]。要求どおりに適用する
 - 検出する変異:
+  - acceptAddressRedirectUri: 127.0.0.1 と [::1] 以外の IP アドレスの redirect_uri を持つ文書を受け入れる (不変条件 documentClientAdmitted)
   - acceptErrorDocument: 状態コードが 200 でない応答の文書を受け入れる (不変条件 documentClientAdmitted)
   - acceptOtherClientDocument: 文書の client_id が、リクエストの client_id と異なっていても受け入れる (不変条件 documentClientAdmitted)
   - acceptSecretInDocument: client_secret を含む文書を受け入れる (不変条件 documentClientAdmitted)
@@ -676,8 +693,9 @@
 - 適用する制約:
   - session/client-document/no-private-key 文書に秘密鍵があれば、受け入れない [条件、関数 documentCredentialFailure]。要求どおりに適用する
 - 確認する不変条件:
-  - session/invariant/document-client-admitted 文書で登録するクライアントのリクエストは、文書の条件をすべて満たし、redirect_uri が文書にあるときだけ、操作を求めるか、コードを発行するか、エラーをリダイレクトで返す。ほかの場合は、リダイレクトを伴わない失敗になる [documentClientAdmitted]。要求どおりに適用する
+  - session/invariant/document-client-admitted 文書で登録するクライアントのリクエストは、文書の条件をすべて満たし、redirect_uri が文書にあるときだけ、操作を求めるか、コードを発行する。この条件を満たし、ほかのパラメーターも正しく、prompt=none なら利用者がログイン済みで同意済みのリクエストは、失敗にならない [documentClientAdmitted]。要求どおりに適用する
 - 検出する変異:
+  - acceptAddressRedirectUri: 127.0.0.1 と [::1] 以外の IP アドレスの redirect_uri を持つ文書を受け入れる (不変条件 documentClientAdmitted)
   - acceptErrorDocument: 状態コードが 200 でない応答の文書を受け入れる (不変条件 documentClientAdmitted)
   - acceptOtherClientDocument: 文書の client_id が、リクエストの client_id と異なっていても受け入れる (不変条件 documentClientAdmitted)
   - acceptSecretInDocument: client_secret を含む文書を受け入れる (不変条件 documentClientAdmitted)
@@ -693,8 +711,9 @@
 - 適用する制約:
   - session/client-document/one-key-source 文書に jwks と jwks_uri がどちらもあれば、受け入れない [条件、関数 documentCredentialFailure]。要求どおりに適用する
 - 確認する不変条件:
-  - session/invariant/document-client-admitted 文書で登録するクライアントのリクエストは、文書の条件をすべて満たし、redirect_uri が文書にあるときだけ、操作を求めるか、コードを発行するか、エラーをリダイレクトで返す。ほかの場合は、リダイレクトを伴わない失敗になる [documentClientAdmitted]。要求どおりに適用する
+  - session/invariant/document-client-admitted 文書で登録するクライアントのリクエストは、文書の条件をすべて満たし、redirect_uri が文書にあるときだけ、操作を求めるか、コードを発行する。この条件を満たし、ほかのパラメーターも正しく、prompt=none なら利用者がログイン済みで同意済みのリクエストは、失敗にならない [documentClientAdmitted]。要求どおりに適用する
 - 検出する変異:
+  - acceptAddressRedirectUri: 127.0.0.1 と [::1] 以外の IP アドレスの redirect_uri を持つ文書を受け入れる (不変条件 documentClientAdmitted)
   - acceptErrorDocument: 状態コードが 200 でない応答の文書を受け入れる (不変条件 documentClientAdmitted)
   - acceptOtherClientDocument: 文書の client_id が、リクエストの client_id と異なっていても受け入れる (不変条件 documentClientAdmitted)
   - acceptSecretInDocument: client_secret を含む文書を受け入れる (不変条件 documentClientAdmitted)
@@ -714,8 +733,9 @@
   - session/client-document/shared-secret-methods 共有の秘密を使う認証の方式は、client_secret_basic、client_secret_post、client_secret_jwt とする [定数、定数 sharedSecretMethods]。要求の一部だけを適用する。理由: 草案が名前を挙げた3つの方式だけを扱う。ほかの方式が共有の秘密を使うかを、saniwa は名前から判定できない。
   - session/client-document/single-auth-method token_endpoint_auth_method があれば、その値を、宣言した認証の方式として扱う [分岐の腕、関数 singleAuthMethod]。要求の一部だけを適用する。理由: token_endpoint_auth_method の値を、調べる対象に含めることだけを扱う。
 - 確認する不変条件:
-  - session/invariant/document-client-admitted 文書で登録するクライアントのリクエストは、文書の条件をすべて満たし、redirect_uri が文書にあるときだけ、操作を求めるか、コードを発行するか、エラーをリダイレクトで返す。ほかの場合は、リダイレクトを伴わない失敗になる [documentClientAdmitted]。要求の一部だけを適用する。理由: 草案が名前を挙げた3つの方式だけを扱う。
+  - session/invariant/document-client-admitted 文書で登録するクライアントのリクエストは、文書の条件をすべて満たし、redirect_uri が文書にあるときだけ、操作を求めるか、コードを発行する。この条件を満たし、ほかのパラメーターも正しく、prompt=none なら利用者がログイン済みで同意済みのリクエストは、失敗にならない [documentClientAdmitted]。要求の一部だけを適用する。理由: 草案が名前を挙げた3つの方式だけを扱う。
 - 検出する変異:
+  - acceptAddressRedirectUri: 127.0.0.1 と [::1] 以外の IP アドレスの redirect_uri を持つ文書を受け入れる (不変条件 documentClientAdmitted)
   - acceptErrorDocument: 状態コードが 200 でない応答の文書を受け入れる (不変条件 documentClientAdmitted)
   - acceptOtherClientDocument: 文書の client_id が、リクエストの client_id と異なっていても受け入れる (不変条件 documentClientAdmitted)
   - acceptSecretInDocument: client_secret を含む文書を受け入れる (不変条件 documentClientAdmitted)
@@ -731,7 +751,7 @@
 - 適用する制約:
   - session/client-document/enabled 設定が Enabled のときだけ、文書による登録を使い、メタデータで対応を示す [条件、関数 clientDocumentsEnabled]。要求どおりに適用する
 - 確認する不変条件:
-  - session/invariant/document-support-announced 登録済みでないクライアントに、操作を求めるか、コードを発行するか、エラーをリダイレクトで返すなら、メタデータは文書による登録への対応を示す [documentSupportAnnounced]。要求どおりに適用する
+  - session/invariant/document-support-announced 登録済みでないクライアントに、操作を求めるか、コードを発行するなら、メタデータは文書による登録への対応を示す [documentSupportAnnounced]。要求どおりに適用する
 - 検出する変異:
   - hideDocumentSupport: 文書による登録を使う設定でも、メタデータで対応を否定する (不変条件 documentSupportAnnounced)
 
@@ -938,8 +958,9 @@
 - 適用する制約:
   - session/client-document/client-id 文書は client_id を持ち、その値はリクエストの client_id と文字列として一致する [条件、関数 documentIdentityFailure]。要求どおりに適用する
 - 確認する不変条件:
-  - session/invariant/document-client-admitted 文書で登録するクライアントのリクエストは、文書の条件をすべて満たし、redirect_uri が文書にあるときだけ、操作を求めるか、コードを発行するか、エラーをリダイレクトで返す。ほかの場合は、リダイレクトを伴わない失敗になる [documentClientAdmitted]。要求の一部だけを適用する。理由: client_id が文字列として異なる文書を拒否することだけを扱う。
+  - session/invariant/document-client-admitted 文書で登録するクライアントのリクエストは、文書の条件をすべて満たし、redirect_uri が文書にあるときだけ、操作を求めるか、コードを発行する。この条件を満たし、ほかのパラメーターも正しく、prompt=none なら利用者がログイン済みで同意済みのリクエストは、失敗にならない [documentClientAdmitted]。要求の一部だけを適用する。理由: client_id が文字列として異なる文書を拒否することだけを扱う。
 - 検出する変異:
+  - acceptAddressRedirectUri: 127.0.0.1 と [::1] 以外の IP アドレスの redirect_uri を持つ文書を受け入れる (不変条件 documentClientAdmitted)
   - acceptErrorDocument: 状態コードが 200 でない応答の文書を受け入れる (不変条件 documentClientAdmitted)
   - acceptOtherClientDocument: 文書の client_id が、リクエストの client_id と異なっていても受け入れる (不変条件 documentClientAdmitted)
   - acceptSecretInDocument: client_secret を含む文書を受け入れる (不変条件 documentClientAdmitted)
@@ -975,12 +996,12 @@
 - 節: 3.1.2.2 https://openid.net/specs/openid-connect-core-1_0.html#AuthRequestValidation
 - 引用: If the Authorization Server encounters any error, it MUST return an error response (原文を取得して照合した)
 - 適用する制約:
-  - session/prompt/create-alone create を他の値と併用したらエラーにする [条件、関数 hasPromptConflict]。要求の一部だけを適用する。理由: 検証で見つけるエラーのうち、prompt の値の併用だけを扱う。
-  - session/prompt/none-alone none を他の値と併用したらエラーにする [条件、関数 hasPromptConflict]。要求の一部だけを適用する。理由: 検証で見つけるエラーのうち、prompt の値の併用だけを扱う。
-  - session/start/parameter-rejected 宛先が正しく、ほかのパラメーターを受け付けられなければ、そのエラーをリダイレクトで返す失敗にする [分岐の腕、関数 startRequest]。要求の一部だけを適用する。理由: 検証で見つけるエラーのうち、形式、response_type、scope、request、request_uri、code_challenge_method の誤りだけを扱う。
-  - session/start/prompt-rejected prompt を分解できなければ、invalid_request の失敗にする [分岐の腕、関数 startRequest]。要求の一部だけを適用する。理由: 検証で見つけるエラーのうち、理解できない prompt の値だけを扱う。
+  - session/prompt/create-alone create を他の値と併用したらエラーにする [条件、関数 hasPromptConflict]。要求の一部だけを適用する。理由: 検証で見つけるエラーのうち、prompt の値の併用だけを扱う。利用者が操作する前の失敗でエラーを redirect_uri へ返すのは、登録済みのクライアントのリクエストだけである。文書で登録するクライアントのリクエストが利用者の操作の前に失敗すると、画面を返す。
+  - session/prompt/none-alone none を他の値と併用したらエラーにする [条件、関数 hasPromptConflict]。要求の一部だけを適用する。理由: 検証で見つけるエラーのうち、prompt の値の併用だけを扱う。利用者が操作する前の失敗でエラーを redirect_uri へ返すのは、登録済みのクライアントのリクエストだけである。文書で登録するクライアントのリクエストが利用者の操作の前に失敗すると、画面を返す。
+  - session/start/parameter-rejected 宛先が正しく、ほかのパラメーターを受け付けられなければ、そのエラーの失敗にする [分岐の腕、関数 startRequest]。要求の一部だけを適用する。理由: 検証で見つけるエラーのうち、形式、response_type、scope、request、request_uri、code_challenge_method の誤りだけを扱う。利用者が操作する前の失敗でエラーを redirect_uri へ返すのは、登録済みのクライアントのリクエストだけである。文書で登録するクライアントのリクエストが利用者の操作の前に失敗すると、画面を返す。
+  - session/start/prompt-rejected prompt を分解できなければ、invalid_request の失敗にする [分岐の腕、関数 startRequest]。要求の一部だけを適用する。理由: 検証で見つけるエラーのうち、理解できない prompt の値だけを扱う。利用者が操作する前の失敗でエラーを redirect_uri へ返すのは、登録済みのクライアントのリクエストだけである。文書で登録するクライアントのリクエストが利用者の操作の前に失敗すると、画面を返す。
 - 確認する不変条件:
-  - session/invariant/conflict-rejected none または create を他の値と併用したリクエストは、操作待ちにもコード発行済みにもならない [conflictRejected]。要求の一部だけを適用する。理由: 検証で見つけるエラーのうち、prompt の値の併用だけを扱う。
+  - session/invariant/conflict-rejected none または create を他の値と併用したリクエストは、操作待ちにもコード発行済みにもならない [conflictRejected]。要求の一部だけを適用する。理由: 検証で見つけるエラーのうち、prompt の値の併用だけを扱う。利用者が操作する前の失敗でエラーを redirect_uri へ返すのは、登録済みのクライアントのリクエストだけである。文書で登録するクライアントのリクエストが利用者の操作の前に失敗すると、画面を返す。
 - 検出する変異:
   - acceptConflict: none や create と他の値の併用を拒否しない (不変条件 conflictRejected)
 
@@ -1066,10 +1087,10 @@
 - 節: 3.1.2.3 https://openid.net/specs/openid-connect-core-1_0.html#Authenticates
 - 引用: MUST return an error if an End-User is not already Authenticated or could not be silently Authenticated (原文を取得して照合した)
 - 適用する制約:
-  - session/error-code/login-required prompt=none で認証が必要なときは login_required を返す [条件、関数 errorFor]。要求どおりに適用する
-  - session/prompt-none/no-waiting prompt=none のときは画面を表示せず、操作が必要ならエラーで拒否する [条件、関数 authorize]。要求どおりに適用する
+  - session/error-code/login-required prompt=none で認証が必要なときは login_required を返す [条件、関数 errorFor]。要求の一部だけを適用する。理由: 利用者が操作する前の失敗でエラーを redirect_uri へ返すのは、登録済みのクライアントのリクエストだけである。文書で登録するクライアントのリクエストが利用者の操作の前に失敗すると、画面を返す。
+  - session/prompt-none/no-waiting prompt=none のときは画面を表示せず、操作が必要ならエラーで拒否する [条件、関数 authorize]。要求の一部だけを適用する。理由: 利用者が操作する前の失敗でエラーを redirect_uri へ返すのは、登録済みのクライアントのリクエストだけである。文書で登録するクライアントのリクエストが利用者の操作の前に失敗すると、画面を返す。
 - 確認する不変条件:
-  - session/invariant/none-never-pending prompt=none のリクエストは操作待ちにならず、失敗するときは操作の取り消しではなくエラーコードを返す [nonePendingNever]。要求の一部だけを適用する。理由: 失敗するときに、利用者の取り消しの access_denied ではなくエラーコードを返すことまでを確認する。操作が必要だったリクエストが失敗になることは、確認しない。
+  - session/invariant/none-never-pending prompt=none のリクエストは操作待ちにならず、失敗するときは操作の取り消しではなくエラーコードを返す [nonePendingNever]。要求の一部だけを適用する。理由: 失敗するときに、利用者の取り消しの access_denied ではなくエラーコードを返すことまでを確認する。操作が必要だったリクエストが失敗になることは、確認しない。エラーコードを返すのは、登録済みのクライアントだけである。
 - 検出する変異:
   - pendingForNone: prompt=none でも操作が必要なら操作待ちにする (不変条件 nonePendingNever)
 
@@ -1170,9 +1191,9 @@
 - 節: 3.1.2.1 https://openid.net/specs/openid-connect-core-1_0.html#AuthRequest
 - 引用: then the Authorization Server returns a positive response; otherwise, it MUST return an error, such as login_required. (原文を取得して照合した)
 - 適用する制約:
-  - session/hint/subject-mismatch id_token_hint の利用者と異なるアカウントには肯定応答を返さない [条件、関数 hintMismatch]。要求どおりに適用する
+  - session/hint/subject-mismatch id_token_hint の利用者と異なるアカウントには肯定応答を返さない [条件、関数 hintMismatch]。要求の一部だけを適用する。理由: 利用者が操作する前の失敗でエラーを redirect_uri へ返すのは、登録済みのクライアントのリクエストだけである。文書で登録するクライアントのリクエストが利用者の操作の前に失敗すると、画面を返す。
 - 確認する不変条件:
-  - session/invariant/hint-honored id_token_hint と異なるアカウントにコードを発行しない [hintHonored]。要求どおりに適用する
+  - session/invariant/hint-honored id_token_hint と異なるアカウントにコードを発行しない [hintHonored]。要求の一部だけを適用する。理由: 利用者が操作する前の失敗でエラーを redirect_uri へ返すのは、登録済みのクライアントのリクエストだけである。文書で登録するクライアントのリクエストが利用者の操作の前に失敗すると、画面を返す。
 - 検出する変異:
   - ignoreHint: id_token_hint と異なるアカウントを拒否しない (不変条件 hintHonored)
 
@@ -1471,9 +1492,9 @@
 - 節: 3.1.2.1 https://openid.net/specs/openid-connect-core-1_0.html#AuthRequest
 - 引用: If this parameter contains none with any other value, an error is returned (原文を取得して照合した)
 - 適用する制約:
-  - session/prompt/none-alone none を他の値と併用したらエラーにする [条件、関数 hasPromptConflict]。要求どおりに適用する
+  - session/prompt/none-alone none を他の値と併用したらエラーにする [条件、関数 hasPromptConflict]。要求の一部だけを適用する。理由: 利用者が操作する前の失敗でエラーを redirect_uri へ返すのは、登録済みのクライアントのリクエストだけである。文書で登録するクライアントのリクエストが利用者の操作の前に失敗すると、画面を返す。
 - 確認する不変条件:
-  - session/invariant/conflict-rejected none または create を他の値と併用したリクエストは、操作待ちにもコード発行済みにもならない [conflictRejected]。要求どおりに適用する
+  - session/invariant/conflict-rejected none または create を他の値と併用したリクエストは、操作待ちにもコード発行済みにもならない [conflictRejected]。要求の一部だけを適用する。理由: 利用者が操作する前の失敗でエラーを redirect_uri へ返すのは、登録済みのクライアントのリクエストだけである。文書で登録するクライアントのリクエストが利用者の操作の前に失敗すると、画面を返す。
 - 検出する変異:
   - acceptConflict: none や create と他の値の併用を拒否しない (不変条件 conflictRejected)
 
@@ -1485,7 +1506,7 @@
 - 節: 3.1.2.1 https://openid.net/specs/openid-connect-core-1_0.html#AuthRequest
 - 引用: An error is returned if an End-User is not already authenticated or the Client does not have pre-configured (原文を取得して照合した)
 - 適用する制約:
-  - session/prompt-none/no-waiting prompt=none のときは画面を表示せず、操作が必要ならエラーで拒否する [条件、関数 authorize]。要求の一部だけを適用する。理由: 利用者が未認証の場合と、同意が無い場合にエラーを返す。クライアントに事前設定された同意が無い場合と、その他の処理の条件は扱わない。
+  - session/prompt-none/no-waiting prompt=none のときは画面を表示せず、操作が必要ならエラーで拒否する [条件、関数 authorize]。要求の一部だけを適用する。理由: 利用者が未認証の場合と、同意が無い場合にエラーを返す。クライアントに事前設定された同意が無い場合と、その他の処理の条件は扱わない。利用者が操作する前の失敗でエラーを redirect_uri へ返すのは、登録済みのクライアントのリクエストだけである。文書で登録するクライアントのリクエストが利用者の操作の前に失敗すると、画面を返す。
 - 確認する不変条件:
   - なし
 - 検出する変異:
@@ -1652,10 +1673,10 @@
 - 節: 6.1 https://openid.net/specs/openid-connect-core-1_0.html#RequestObject
 - 引用: Should an OP not support this parameter and an RP uses it, the OP MUST return the request_not_supported error. (原文を取得して照合した)
 - 適用する制約:
-  - session/http/authorization-error-code 認可応答の error は、規格が定める1つのコードとする [match 全体、関数 errorCodeOf]。要求どおりに適用する
-  - session/parameter/request-object request パラメーターがあれば、request_not_supported の失敗にする [条件、関数 parameterError]。要求どおりに適用する
+  - session/http/authorization-error-code 認可応答の error は、規格が定める1つのコードとする [match 全体、関数 errorCodeOf]。要求の一部だけを適用する。理由: 利用者が操作する前の失敗でエラーを redirect_uri へ返すのは、登録済みのクライアントのリクエストだけである。文書で登録するクライアントのリクエストが利用者の操作の前に失敗すると、画面を返す。
+  - session/parameter/request-object request パラメーターがあれば、request_not_supported の失敗にする [条件、関数 parameterError]。要求の一部だけを適用する。理由: 利用者が操作する前の失敗でエラーを redirect_uri へ返すのは、登録済みのクライアントのリクエストだけである。文書で登録するクライアントのリクエストが利用者の操作の前に失敗すると、画面を返す。
 - 確認する不変条件:
-  - session/invariant/unsupported-parameters-rejected 形式に合わないか重複したパラメーター、request、request_uri、code 以外の response_type、openid の無い scope、S256 以外の code_challenge_method を含むリクエストは、操作待ちにもコード発行済みにもならず、対応するエラーで失敗する [unsupportedParametersRejected]。要求どおりに適用する
+  - session/invariant/unsupported-parameters-rejected 形式に合わないか重複したパラメーター、request、request_uri、code 以外の response_type、openid の無い scope、S256 以外の code_challenge_method を含むリクエストは、操作待ちにもコード発行済みにもならず、対応するエラーで失敗する [unsupportedParametersRejected]。要求の一部だけを適用する。理由: 利用者が操作する前の失敗でエラーを redirect_uri へ返すのは、登録済みのクライアントのリクエストだけである。文書で登録するクライアントのリクエストが利用者の操作の前に失敗すると、画面を返す。
 - 検出する変異:
   - acceptMalformed: 形式に合わないか重複したパラメーターがあっても、リクエストを受け付ける (不変条件 unsupportedParametersRejected)
   - acceptNonOidc: scope に openid が無くても、リクエストを受け付ける (不変条件 unsupportedParametersRejected)
@@ -1671,10 +1692,10 @@
 - 節: 6.2 https://openid.net/specs/openid-connect-core-1_0.html#RequestUriParameter
 - 引用: Should an OP not support this parameter and an RP uses it, the OP MUST return the request_uri_not_supported error. (原文を取得して照合した)
 - 適用する制約:
-  - session/http/authorization-error-code 認可応答の error は、規格が定める1つのコードとする [match 全体、関数 errorCodeOf]。要求どおりに適用する
-  - session/parameter/request-uri request_uri パラメーターがあれば、request_uri_not_supported の失敗にする [条件、関数 parameterError]。要求どおりに適用する
+  - session/http/authorization-error-code 認可応答の error は、規格が定める1つのコードとする [match 全体、関数 errorCodeOf]。要求の一部だけを適用する。理由: 利用者が操作する前の失敗でエラーを redirect_uri へ返すのは、登録済みのクライアントのリクエストだけである。文書で登録するクライアントのリクエストが利用者の操作の前に失敗すると、画面を返す。
+  - session/parameter/request-uri request_uri パラメーターがあれば、request_uri_not_supported の失敗にする [条件、関数 parameterError]。要求の一部だけを適用する。理由: 利用者が操作する前の失敗でエラーを redirect_uri へ返すのは、登録済みのクライアントのリクエストだけである。文書で登録するクライアントのリクエストが利用者の操作の前に失敗すると、画面を返す。
 - 確認する不変条件:
-  - session/invariant/unsupported-parameters-rejected 形式に合わないか重複したパラメーター、request、request_uri、code 以外の response_type、openid の無い scope、S256 以外の code_challenge_method を含むリクエストは、操作待ちにもコード発行済みにもならず、対応するエラーで失敗する [unsupportedParametersRejected]。要求どおりに適用する
+  - session/invariant/unsupported-parameters-rejected 形式に合わないか重複したパラメーター、request、request_uri、code 以外の response_type、openid の無い scope、S256 以外の code_challenge_method を含むリクエストは、操作待ちにもコード発行済みにもならず、対応するエラーで失敗する [unsupportedParametersRejected]。要求の一部だけを適用する。理由: 利用者が操作する前の失敗でエラーを redirect_uri へ返すのは、登録済みのクライアントのリクエストだけである。文書で登録するクライアントのリクエストが利用者の操作の前に失敗すると、画面を返す。
 - 検出する変異:
   - acceptMalformed: 形式に合わないか重複したパラメーターがあっても、リクエストを受け付ける (不変条件 unsupportedParametersRejected)
   - acceptNonOidc: scope に openid が無くても、リクエストを受け付ける (不変条件 unsupportedParametersRejected)
@@ -2734,13 +2755,15 @@
 - 引用: The client MUST NOT use more than one authentication method in each request. (原文を取得して照合した)
 - 適用する制約:
   - session/token-request/malformed 形式の誤り、パラメーターの重複、2つの認証の方法の併用、ヘッダーと本文の client_id の食い違いは、invalid_request の失敗にする [条件、関数 checkTokenRequest]。要求より厳しくする。理由: クライアントの義務を、OP が2つの方法を使うリクエストを拒否することで強制する。
-  - session/token-request/presented-basic Basic の client_id と client_secret は、本文に client_secret が無い場合だけ認証に使う [match 全体、関数 presentedClientOf]。要求より厳しくする。理由: 2つの方法を使うリクエストでは、どちらの認証情報も使わない。
-  - session/token-request/two-methods Authorization ヘッダーでの認証の試みと、本文の client_secret での認証の試みの両方があれば、2つの認証の方法の併用とする [条件、関数 usesTwoMethods]。要求より厳しくする。理由: クライアントの義務を、OP が2つの方法を使うリクエストを拒否することで強制する。
+  - session/token-request/presented-basic Basic の client_id と client_secret は、本文に認証情報が無い場合だけ認証に使う [match 全体、関数 presentedClientOf]。要求より厳しくする。理由: 2つの方法を使うリクエストでは、どちらの認証情報も使わない。
+  - session/token-request/two-methods Authorization ヘッダーでの認証の試みと本文での認証の試みの両方があるか、本文に client_secret と対応しない方法の認証情報の両方があれば、2つの認証の方法の併用とする [条件、関数 usesTwoMethods]。要求より厳しくする。理由: クライアントの義務を、OP が2つの方法を使うリクエストを拒否することで強制する。
 - 確認する不変条件:
-  - session/invariant/token-client-read Authorization ヘッダーと本文の client_secret の併用と、ヘッダーと本文の client_id の食い違いは、invalid_request になる。ほかのトークンリクエストは、1つの方法で読み取れた認証情報が登録内容に一致する場合だけ受け付け、それ以外は invalid_client になる [tokenClientRead]。要求より厳しくする。理由: クライアントの義務を、OP が2つの方法を使うリクエストを拒否することで強制する。
+  - session/invariant/token-client-read Authorization ヘッダーと本文の認証情報の併用、本文の client_secret と対応しない方法の認証情報の併用、ヘッダーと本文の client_id の食い違いは、invalid_request になる。ほかのトークンリクエストは、1つの方法で読み取れた認証情報が登録内容に一致する場合だけ受け付け、それ以外は invalid_client になる [tokenClientRead]。要求より厳しくする。理由: クライアントの義務を、OP が2つの方法を使うリクエストを拒否することで強制する。
 - 検出する変異:
   - acceptClientIdMismatch: ヘッダーと本文の client_id の食い違いを、invalid_request で拒否しない (不変条件 tokenClientRead)
+  - acceptCombinedCredentials: client_secret と対応しない方法の認証情報の併用を、invalid_request で拒否しない (不変条件 tokenClientRead)
   - acceptTwoAuthMethods: Authorization ヘッダーと本文の client_secret の併用を、invalid_request で拒否しない (不変条件 tokenClientRead)
+  - ignoreUnsupportedCredentials: 対応しない方法の認証情報を、認証情報が無いものとして扱う (不変条件 tokenClientRead)
   - ignoreUnusableHeader: 読み取れない Authorization ヘッダーを、ヘッダーが無いものとして扱う (不変条件 tokenClientRead)
 
 #### rfc6749/client-id/not-alone: client_id だけではクライアント認証としない
@@ -2799,7 +2822,7 @@
 - 引用: the authorization server MAY support including the client credentials in the request-body (原文を取得して照合した)
 - 適用する制約:
   - session/client-auth/post client_secret_post のクライアントは、リクエスト本文で送った client_secret が一致する場合だけ受け付ける [条件、関数 credentialsMatch]。要求どおりに適用する
-  - session/token-request/presented-body Authorization ヘッダーが無ければ、本文の client_secret を認証情報にする。client_secret を読み取れなければ、認証するクライアントを取り出さない [match 全体、関数 presentedClientOf]。要求どおりに適用する
+  - session/token-request/presented-body Authorization ヘッダーが無ければ、本文の client_secret を認証情報にする。client_secret を読み取れないか、対応しない方法の認証情報があれば、認証するクライアントを取り出さない [match 全体、関数 presentedClientOf]。要求どおりに適用する
 - 確認する不変条件:
   - なし
 - 検出する変異:
@@ -2970,7 +2993,7 @@
 - 適用する制約:
   - session/error-code/format エラーコードは1文字以上64文字以下の ASCII の文字列である [型の制約、型 ErrorCode]。要求どおりに適用する
   - session/http/authorization-error-code 認可応答の error は、規格が定める1つのコードとする [match 全体、関数 errorCodeOf]。要求どおりに適用する
-  - session/http/redirect-error 宛先を検証した後の失敗は、エラーをリダイレクトで返す [分岐の腕、関数 failureResponse]。要求どおりに適用する
+  - session/http/redirect-error リダイレクトで返すと決めた失敗は、エラーを redirect_uri へ返す [分岐の腕、関数 failureResponse]。要求どおりに適用する
 - 確認する不変条件:
   - session/invariant/authorization-response 期限内のリクエストについて、開始時に発行した Cookie の値を示すブラウザへの応答は、操作待ちなら次に必要な操作の画面か発行の完了の要求である。操作の画面は HTTP 200 で返す。リダイレクトの応答は、登録と一致した宛先に HTTP 303 で返し、発行者と、リクエストと同じ state と、コードかエラーの一方を持つ。返すコードは、そのリクエストに発行したものである。宛先を信頼できない失敗は、リダイレクトしない [authorizationResponseBound]。要求どおりに適用する
 - 検出する変異:
@@ -3188,10 +3211,10 @@
 - 節: 3.1.1 https://www.rfc-editor.org/rfc/rfc6749.html#section-3.1.1
 - 引用: If an authorization request is missing the "response_type" parameter, or if the response type is not understood, the authorization server MUST return an error response as described in Section 4.1.2.1. (原文を取得して照合した)
 - 適用する制約:
-  - session/parameter/response-type-code response_type が code でなければ、unsupported_response_type の失敗にする [条件、関数 parameterError]。要求の一部だけを適用する。理由: response_type を理解できない場合だけを扱う。
-  - session/parameter/response-type-missing response_type が無ければ、invalid_request の失敗にする [条件、関数 parameterError]。要求の一部だけを適用する。理由: response_type が無い場合だけを扱う。
+  - session/parameter/response-type-code response_type が code でなければ、unsupported_response_type の失敗にする [条件、関数 parameterError]。要求の一部だけを適用する。理由: response_type を理解できない場合だけを扱う。利用者が操作する前の失敗でエラーを redirect_uri へ返すのは、登録済みのクライアントのリクエストだけである。文書で登録するクライアントのリクエストが利用者の操作の前に失敗すると、画面を返す。
+  - session/parameter/response-type-missing response_type が無ければ、invalid_request の失敗にする [条件、関数 parameterError]。要求の一部だけを適用する。理由: response_type が無い場合だけを扱う。利用者が操作する前の失敗でエラーを redirect_uri へ返すのは、登録済みのクライアントのリクエストだけである。文書で登録するクライアントのリクエストが利用者の操作の前に失敗すると、画面を返す。
 - 確認する不変条件:
-  - session/invariant/unsupported-parameters-rejected 形式に合わないか重複したパラメーター、request、request_uri、code 以外の response_type、openid の無い scope、S256 以外の code_challenge_method を含むリクエストは、操作待ちにもコード発行済みにもならず、対応するエラーで失敗する [unsupportedParametersRejected]。要求どおりに適用する
+  - session/invariant/unsupported-parameters-rejected 形式に合わないか重複したパラメーター、request、request_uri、code 以外の response_type、openid の無い scope、S256 以外の code_challenge_method を含むリクエストは、操作待ちにもコード発行済みにもならず、対応するエラーで失敗する [unsupportedParametersRejected]。要求の一部だけを適用する。理由: 利用者が操作する前の失敗でエラーを redirect_uri へ返すのは、登録済みのクライアントのリクエストだけである。文書で登録するクライアントのリクエストが利用者の操作の前に失敗すると、画面を返す。
 - 検出する変異:
   - acceptMalformed: 形式に合わないか重複したパラメーターがあっても、リクエストを受け付ける (不変条件 unsupportedParametersRejected)
   - acceptNonOidc: scope に openid が無くても、リクエストを受け付ける (不変条件 unsupportedParametersRejected)
@@ -3245,14 +3268,17 @@
   - session/http/exchange-error 認証の失敗は invalid_client とし、無効なコードと使用済みのコードは区別せず invalid_grant とする [match 全体、関数 tokenErrorOf]。要求どおりに適用する
   - session/token-request/client-authenticated クライアントを認証できなければ、code を調べる前に invalid_client の失敗にする [条件、関数 checkTokenRequest]。要求どおりに適用する
   - session/token-request/client-missing 認証情報を読み取れないか、クライアントを特定できなければ、invalid_client の失敗にする [分岐の腕、関数 checkTokenRequest]。要求どおりに適用する
+  - session/token-request/presented-body Authorization ヘッダーが無ければ、本文の client_secret を認証情報にする。client_secret を読み取れないか、対応しない方法の認証情報があれば、認証するクライアントを取り出さない [match 全体、関数 presentedClientOf]。要求どおりに適用する
   - session/token-request/presented-header Authorization ヘッダーを読み取れなければ、本文の内容によらず、認証するクライアントを取り出さない [match 全体、関数 presentedClientOf]。要求どおりに適用する
 - 確認する不変条件:
-  - session/invariant/token-client-read Authorization ヘッダーと本文の client_secret の併用と、ヘッダーと本文の client_id の食い違いは、invalid_request になる。ほかのトークンリクエストは、1つの方法で読み取れた認証情報が登録内容に一致する場合だけ受け付け、それ以外は invalid_client になる [tokenClientRead]。要求どおりに適用する
+  - session/invariant/token-client-read Authorization ヘッダーと本文の認証情報の併用、本文の client_secret と対応しない方法の認証情報の併用、ヘッダーと本文の client_id の食い違いは、invalid_request になる。ほかのトークンリクエストは、1つの方法で読み取れた認証情報が登録内容に一致する場合だけ受け付け、それ以外は invalid_client になる [tokenClientRead]。要求どおりに適用する
   - session/invariant/token-request-checked コードを調べるのは、形式が正しく、grant_type が authorization_code で、クライアントを認証でき、code と redirect_uri があるトークンリクエストだけである。認証の失敗は、ほかの誤りが無ければ invalid_client になる [tokenRequestChecked]。要求どおりに適用する
 - 検出する変異:
   - acceptAnyGrantType: authorization_code 以外の grant_type を受け付ける (不変条件 tokenRequestChecked)
   - acceptClientIdMismatch: ヘッダーと本文の client_id の食い違いを、invalid_request で拒否しない (不変条件 tokenClientRead)
+  - acceptCombinedCredentials: client_secret と対応しない方法の認証情報の併用を、invalid_request で拒否しない (不変条件 tokenClientRead)
   - acceptTwoAuthMethods: Authorization ヘッダーと本文の client_secret の併用を、invalid_request で拒否しない (不変条件 tokenClientRead)
+  - ignoreUnsupportedCredentials: 対応しない方法の認証情報を、認証情報が無いものとして扱う (不変条件 tokenClientRead)
   - ignoreUnusableHeader: 読み取れない Authorization ヘッダーを、ヘッダーが無いものとして扱う (不変条件 tokenClientRead)
   - skipTokenClientAuth: トークンリクエストの検証で、クライアントを認証しない (不変条件 tokenRequestChecked)
 
@@ -3318,6 +3344,7 @@
 - 引用: is invalid, expired, revoked, does not match the redirection URI used in the authorization request, (原文を取得して照合した)
 - 適用する制約:
   - session/exchange/client-id-match 交換の client_id は、コードの発行先の値と一致する [条件、関数 clientMatches]。要求の一部だけを適用する。理由: invalid_grant を返す場合のうち、この不一致だけを扱う。コードが無効な場合と失効済みの場合は扱わない。
+  - session/exchange/document-client-challenge 文書で登録するクライアントとしての交換では、code_challenge の無いコードを拒否する [条件、関数 discoveredCodeBound]。要求の一部だけを適用する。理由: invalid_grant を返す場合のうち、この不一致だけを扱う。コードが無効な場合と失効済みの場合は扱わない。
   - session/exchange/not-expired 有効期限を過ぎた認可コードは交換できない [条件、関数 notExpired]。要求の一部だけを適用する。理由: invalid_grant を返す場合のうち、この不一致だけを扱う。コードが無効な場合と失効済みの場合は扱わない。
   - session/exchange/redirect-uri-match 交換の redirect_uri は、認可リクエストの値と一致する [条件、関数 redirectMatches]。要求の一部だけを適用する。理由: invalid_grant を返す場合のうち、この不一致だけを扱う。コードが無効な場合と失効済みの場合は扱わない。
   - session/http/exchange-error 認証の失敗は invalid_client とし、無効なコードと使用済みのコードは区別せず invalid_grant とする [match 全体、関数 tokenErrorOf]。要求どおりに適用する
@@ -3338,14 +3365,16 @@
   - session/token-request/code-missing code が無ければ、invalid_request の失敗にする [match 全体、関数 checkTokenRequest]。要求どおりに適用する
   - session/token-request/malformed 形式の誤り、パラメーターの重複、2つの認証の方法の併用、ヘッダーと本文の client_id の食い違いは、invalid_request の失敗にする [条件、関数 checkTokenRequest]。要求どおりに適用する
   - session/token-request/redirect-uri-missing redirect_uri が無ければ、invalid_request の失敗にする [match 全体、関数 checkTokenRequest]。要求どおりに適用する
-  - session/token-request/two-methods Authorization ヘッダーでの認証の試みと、本文の client_secret での認証の試みの両方があれば、2つの認証の方法の併用とする [条件、関数 usesTwoMethods]。要求どおりに適用する
+  - session/token-request/two-methods Authorization ヘッダーでの認証の試みと本文での認証の試みの両方があるか、本文に client_secret と対応しない方法の認証情報の両方があれば、2つの認証の方法の併用とする [条件、関数 usesTwoMethods]。要求どおりに適用する
 - 確認する不変条件:
-  - session/invariant/token-client-read Authorization ヘッダーと本文の client_secret の併用と、ヘッダーと本文の client_id の食い違いは、invalid_request になる。ほかのトークンリクエストは、1つの方法で読み取れた認証情報が登録内容に一致する場合だけ受け付け、それ以外は invalid_client になる [tokenClientRead]。要求どおりに適用する
+  - session/invariant/token-client-read Authorization ヘッダーと本文の認証情報の併用、本文の client_secret と対応しない方法の認証情報の併用、ヘッダーと本文の client_id の食い違いは、invalid_request になる。ほかのトークンリクエストは、1つの方法で読み取れた認証情報が登録内容に一致する場合だけ受け付け、それ以外は invalid_client になる [tokenClientRead]。要求どおりに適用する
   - session/invariant/token-request-checked コードを調べるのは、形式が正しく、grant_type が authorization_code で、クライアントを認証でき、code と redirect_uri があるトークンリクエストだけである。認証の失敗は、ほかの誤りが無ければ invalid_client になる [tokenRequestChecked]。要求どおりに適用する
 - 検出する変異:
   - acceptAnyGrantType: authorization_code 以外の grant_type を受け付ける (不変条件 tokenRequestChecked)
   - acceptClientIdMismatch: ヘッダーと本文の client_id の食い違いを、invalid_request で拒否しない (不変条件 tokenClientRead)
+  - acceptCombinedCredentials: client_secret と対応しない方法の認証情報の併用を、invalid_request で拒否しない (不変条件 tokenClientRead)
   - acceptTwoAuthMethods: Authorization ヘッダーと本文の client_secret の併用を、invalid_request で拒否しない (不変条件 tokenClientRead)
+  - ignoreUnsupportedCredentials: 対応しない方法の認証情報を、認証情報が無いものとして扱う (不変条件 tokenClientRead)
   - ignoreUnusableHeader: 読み取れない Authorization ヘッダーを、ヘッダーが無いものとして扱う (不変条件 tokenClientRead)
   - skipTokenClientAuth: トークンリクエストの検証で、クライアントを認証しない (不変条件 tokenRequestChecked)
 
@@ -3873,9 +3902,9 @@
 - 節: 4.4.1 https://www.rfc-editor.org/rfc/rfc7636.html#section-4.4.1
 - 引用: the authorization endpoint MUST return the authorization error response with "error" value set to "invalid_request". (原文を取得して照合した)
 - 適用する制約:
-  - session/pkce/method-supported code_challenge があれば、code_challenge_method は S256 でなければならない。省略は plain を意味するため受け付けない [条件、関数 challengeMethodSupported]。要求どおりに適用する
+  - session/pkce/method-supported code_challenge があれば、code_challenge_method は S256 でなければならない。省略は plain を意味するため受け付けない [条件、関数 challengeMethodSupported]。要求の一部だけを適用する。理由: 利用者が操作する前の失敗でエラーを redirect_uri へ返すのは、登録済みのクライアントのリクエストだけである。文書で登録するクライアントのリクエストが利用者の操作の前に失敗すると、画面を返す。
 - 確認する不変条件:
-  - session/invariant/unsupported-parameters-rejected 形式に合わないか重複したパラメーター、request、request_uri、code 以外の response_type、openid の無い scope、S256 以外の code_challenge_method を含むリクエストは、操作待ちにもコード発行済みにもならず、対応するエラーで失敗する [unsupportedParametersRejected]。要求どおりに適用する
+  - session/invariant/unsupported-parameters-rejected 形式に合わないか重複したパラメーター、request、request_uri、code 以外の response_type、openid の無い scope、S256 以外の code_challenge_method を含むリクエストは、操作待ちにもコード発行済みにもならず、対応するエラーで失敗する [unsupportedParametersRejected]。要求の一部だけを適用する。理由: 利用者が操作する前の失敗でエラーを redirect_uri へ返すのは、登録済みのクライアントのリクエストだけである。文書で登録するクライアントのリクエストが利用者の操作の前に失敗すると、画面を返す。
 - 検出する変異:
   - acceptMalformed: 形式に合わないか重複したパラメーターがあっても、リクエストを受け付ける (不変条件 unsupportedParametersRejected)
   - acceptNonOidc: scope に openid が無くても、リクエストを受け付ける (不変条件 unsupportedParametersRejected)
@@ -3912,9 +3941,9 @@
 - 節: 4.4.1 https://www.rfc-editor.org/rfc/rfc7636.html#section-4.4.1
 - 引用: the authorization endpoint MUST return the authorization error response with the "error" value set to "invalid_request". (原文を取得して照合した)
 - 適用する制約:
-  - session/start/pkce-missing PKCE が必須のクライアントのリクエストに code_challenge が無ければ、invalid_request の失敗にする [条件、関数 startRequest]。要求どおりに適用する
+  - session/start/pkce-missing PKCE が必須のクライアントのリクエストに code_challenge が無ければ、invalid_request の失敗にする [条件、関数 startRequest]。要求の一部だけを適用する。理由: 利用者が操作する前の失敗でエラーを redirect_uri へ返すのは、登録済みのクライアントのリクエストだけである。文書で登録するクライアントのリクエストが利用者の操作の前に失敗すると、画面を返す。
 - 確認する不変条件:
-  - session/invariant/pkce-enforced PKCE が必須のクライアントに、code_challenge なしで操作を求めず、コードも発行しない [pkceEnforced]。要求どおりに適用する
+  - session/invariant/pkce-enforced PKCE が必須のクライアントに、code_challenge なしで操作を求めず、コードも発行しない [pkceEnforced]。要求の一部だけを適用する。理由: 利用者が操作する前の失敗でエラーを redirect_uri へ返すのは、登録済みのクライアントのリクエストだけである。文書で登録するクライアントのリクエストが利用者の操作の前に失敗すると、画面を返す。
 - 検出する変異:
   - acceptMissingChallenge: code_challenge が無くても、リクエストを拒否しない (不変条件 pkceEnforced)
   - publicPkceOptional: 公開クライアントの PKCE も、設定によって省略できる (不変条件 pkceEnforced)
@@ -4686,6 +4715,62 @@
 - 検出する変異:
   - injectWithoutVerifier: code_verifier を照合せず、盗んだコードを別のセッションに注入できる (不変条件 injectionPrevented)
 
+#### rfc9700/open-redirector/authenticate-first: リダイレクトの前に利用者を認証し、silent authentication を除いて必要なら認証情報の入力を求める
+
+- 強さ: MUST (必須)
+- 主体: OP
+- 条件: 利用者をリダイレクトするとき
+- 節: 4.11.2 https://www.rfc-editor.org/rfc/rfc9700.html#section-4.11.2
+- 引用: The authorization server MUST always authenticate the user first and, with the exception of the silent authentication use case, prompt the user for credentials when needed, before redirecting the user. (原文を取得して照合した)
+- 適用する制約:
+  - session/start/trusted-destination 開始の失敗をリダイレクトで返すのは、宛先が登録済みのクライアントの redirect_uri のときだけである [条件、関数 startFailureOf]。要求の一部だけを適用する。理由: 文書で登録するクライアントの開始の失敗だけを扱う。登録済みのクライアントでは、prompt=none の失敗を含む開始の失敗を、利用者の認証の前にリダイレクトする。ログインの前の取り消しでは、登録済みのクライアントと文書で登録するクライアントのどちらでも、認証の前にリダイレクトする。
+- 確認する不変条件:
+  - session/invariant/untrusted-failure-not-redirected 文書で登録するクライアントのリクエストが、利用者の操作なしに失敗したとき、応答はリダイレクトしない [untrustedFailureNotRedirected]。要求の一部だけを適用する。理由: 文書で登録するクライアントの開始の失敗だけを扱う。登録済みのクライアントでは、prompt=none の失敗を含む開始の失敗を、利用者の認証の前にリダイレクトする。ログインの前の取り消しでは、登録済みのクライアントと文書で登録するクライアントのどちらでも、認証の前にリダイレクトする。
+- 検出する変異:
+  - redirectFailureToUntrusted: 文書で登録するクライアントの開始の失敗を、redirect_uri へのリダイレクトで返す (不変条件 untrustedFailureNotRedirected)
+
+#### rfc9700/open-redirector/inform-user: 信頼しない redirect_uri であることを利用者に知らせ、判断を任せてよい
+
+- 強さ: MAY (任意)
+- 主体: OP
+- 条件: redirect_uri を信頼しないとき
+- 節: 4.11.2 https://www.rfc-editor.org/rfc/rfc9700.html#section-4.11.2
+- 引用: If the URI is not trusted, the authorization server MAY inform the user and rely on the user to make the correct decision. (原文を取得して照合した)
+- 適用する制約:
+  - session/start/trusted-destination 開始の失敗をリダイレクトで返すのは、宛先が登録済みのクライアントの redirect_uri のときだけである [条件、関数 startFailureOf]。要求の一部だけを適用する。理由: 失敗したことを画面で知らせることだけを扱う。画面から redirect_uri へ進む選択は設けない。
+- 確認する不変条件:
+  - session/invariant/document-failure-screen リダイレクトを伴わない失敗には、HTTP 400 の画面を返す。画面の理由は、文書で登録するクライアントの文書が無い場合、文書の条件を満たさない場合、redirect_uri が一致しない場合、信頼しない宛先への失敗をリダイレクトで返さない場合、どちらの方法でも登録できない client_id の場合で異なる [documentFailureScreen]。要求の一部だけを適用する。理由: 失敗したことを画面で知らせることだけを扱う。
+- 検出する変異:
+  - hideDocumentFailure: 文書の検証に失敗したことを、未登録のクライアントとして画面に示す (不変条件 documentFailureScreen)
+
+#### rfc9700/open-redirector/precautions: 攻撃者の宛先へのリダイレクトの脅威に予防策を取る
+
+- 強さ: MUST (必須)
+- 主体: OP
+- 条件: 攻撃者が、自分の redirect_uri を登録したクライアントで認可リクエストを送るとき
+- 節: 4.11.2 https://www.rfc-editor.org/rfc/rfc9700.html#section-4.11.2
+- 引用: The authorization server MUST take precautions to prevent these threats. (原文を取得して照合した)
+- 適用する制約:
+  - session/start/trusted-destination 開始の失敗をリダイレクトで返すのは、宛先が登録済みのクライアントの redirect_uri のときだけである [条件、関数 startFailureOf]。要求の一部だけを適用する。理由: 文書で登録するクライアントの開始の失敗だけを扱う。
+- 確認する不変条件:
+  - session/invariant/untrusted-failure-not-redirected 文書で登録するクライアントのリクエストが、利用者の操作なしに失敗したとき、応答はリダイレクトしない [untrustedFailureNotRedirected]。要求の一部だけを適用する。理由: 文書で登録するクライアントの開始の失敗だけを扱う。
+- 検出する変異:
+  - redirectFailureToUntrusted: 文書で登録するクライアントの開始の失敗を、redirect_uri へのリダイレクトで返す (不変条件 untrustedFailureNotRedirected)
+
+#### rfc9700/open-redirector/trusted-only: 信頼する redirect_uri にだけ自動でリダイレクトする
+
+- 強さ: SHOULD (推奨)
+- 主体: OP
+- 条件: 利用者の操作なしにリダイレクトするとき
+- 節: 4.11.2 https://www.rfc-editor.org/rfc/rfc9700.html#section-4.11.2
+- 引用: The authorization server SHOULD only automatically redirect the user agent if it trusts the redirection URI. (原文を取得して照合した)
+- 適用する制約:
+  - session/start/trusted-destination 開始の失敗をリダイレクトで返すのは、宛先が登録済みのクライアントの redirect_uri のときだけである [条件、関数 startFailureOf]。要求の一部だけを適用する。理由: 利用者が操作する前の失敗にだけ適用する。ログイン済みで同意済みの利用者には、信頼しない宛先にも、操作なしで認可コードをリダイレクトで返す。
+- 確認する不変条件:
+  - session/invariant/untrusted-failure-not-redirected 文書で登録するクライアントのリクエストが、利用者の操作なしに失敗したとき、応答はリダイレクトしない [untrustedFailureNotRedirected]。要求の一部だけを適用する。理由: 利用者が操作する前の失敗にだけ適用する。ログイン済みで同意済みの利用者には、信頼しない宛先にも、操作なしで認可コードをリダイレクトで返す。
+- 検出する変異:
+  - redirectFailureToUntrusted: 文書で登録するクライアントの開始の失敗を、redirect_uri へのリダイレクトで返す (不変条件 untrustedFailureNotRedirected)
+
 #### rfc9700/pkce/confidential-clients: 機密クライアントにも PKCE を推奨する
 
 - 強さ: RECOMMENDED (推奨)
@@ -4819,7 +4904,7 @@
   - session/redirect-uri/exact-match redirect_uri は文字列として完全に一致する [条件、関数 uriExactMatch]。要求の一部だけを適用する。理由: ポート番号の例外を除く完全一致を扱う。例外は redirectUriMatches が扱う。
   - session/redirect-uri/loopback-port-exception ネイティブクライアントの http のループバックの redirect_uri は、ポート番号だけを無視して一致とする [条件、関数 redirectUriMatches]。要求の一部だけを適用する。理由: 例外の対象だけを扱う。例外を除く完全一致は uriExactMatch が扱う。
 - 適用とみなさない制約 (Quint 用の抽象、不変条件・到達確認・初期状態の式の中の条件、どこからも呼ばれない関数の中の制約):
-  - session/model/redirect-uri-representatives redirect_uri を11個の代表値で検査する [型の抽象 (Quint 向け)、型の抽象 RedirectUri]。要求の一部だけを適用する。理由: 完全一致と、ポート番号だけを無視する照合の判定を、11個の代表値の同一性と相違で確認する。
+  - session/model/redirect-uri-representatives redirect_uri を12個の代表値で検査する [型の抽象 (Quint 向け)、型の抽象 RedirectUri]。要求の一部だけを適用する。理由: 完全一致と、ポート番号だけを無視する照合の判定を、12個の代表値の同一性と相違で確認する。
 - 確認する不変条件:
   - session/invariant/invalid-destination-not-redirected client_id か redirect_uri が不正なリクエストは、リダイレクトを伴わない失敗になる。文書で登録するクライアントは、別の不変条件が扱う [invalidDestinationNotRedirected]。要求の一部だけを適用する。理由: 例外を含む照合の結果を、登録内容と部品から確認する。
   - session/invariant/redirect-uri-allowed 発行したコードの redirect_uri は、クライアントの登録済みの redirect_uri のどれかと、部品がすべて一致する。ポートの違いは、ネイティブクライアントの http のループバックだけが許される [redirectUriAllowed]。要求の一部だけを適用する。理由: 例外を含む照合の結果を、登録内容と部品から確認する。
@@ -5009,7 +5094,7 @@
   - session/token-request/presented-header Authorization ヘッダーを読み取れなければ、本文の内容によらず、認証するクライアントを取り出さない
 - 根拠にする不変条件:
   - session/invariant/grant-authenticated 登録した方法と client_secret で認証した機密クライアントか、認証情報を付けない公開クライアントだけが、コードを交換できる。文書で登録するクライアントは、公開クライアントとして扱う
-  - session/invariant/token-client-read Authorization ヘッダーと本文の client_secret の併用と、ヘッダーと本文の client_id の食い違いは、invalid_request になる。ほかのトークンリクエストは、1つの方法で読み取れた認証情報が登録内容に一致する場合だけ受け付け、それ以外は invalid_client になる
+  - session/invariant/token-client-read Authorization ヘッダーと本文の認証情報の併用、本文の client_secret と対応しない方法の認証情報の併用、ヘッダーと本文の client_id の食い違いは、invalid_request になる。ほかのトークンリクエストは、1つの方法で読み取れた認証情報が登録内容に一致する場合だけ受け付け、それ以外は invalid_client になる
 
 ### saniwa/client-auth/registered-method-only: 登録した認証の方法だけを受け付ける
 
@@ -5027,11 +5112,21 @@
 - 関係する要求: rfc6749/token-error/invalid-client
 - 根拠にする制約:
   - session/token-request/client-missing 認証情報を読み取れないか、クライアントを特定できなければ、invalid_client の失敗にする
-  - session/token-request/presented-body Authorization ヘッダーが無ければ、本文の client_secret を認証情報にする。client_secret を読み取れなければ、認証するクライアントを取り出さない
+  - session/token-request/presented-body Authorization ヘッダーが無ければ、本文の client_secret を認証情報にする。client_secret を読み取れないか、対応しない方法の認証情報があれば、認証するクライアントを取り出さない
   - session/token-request/presented-header Authorization ヘッダーを読み取れなければ、本文の内容によらず、認証するクライアントを取り出さない
-  - session/token-request/two-methods Authorization ヘッダーでの認証の試みと、本文の client_secret での認証の試みの両方があれば、2つの認証の方法の併用とする
+  - session/token-request/two-methods Authorization ヘッダーでの認証の試みと本文での認証の試みの両方があるか、本文に client_secret と対応しない方法の認証情報の両方があれば、2つの認証の方法の併用とする
 - 根拠にする不変条件:
-  - session/invariant/token-client-read Authorization ヘッダーと本文の client_secret の併用と、ヘッダーと本文の client_id の食い違いは、invalid_request になる。ほかのトークンリクエストは、1つの方法で読み取れた認証情報が登録内容に一致する場合だけ受け付け、それ以外は invalid_client になる
+  - session/invariant/token-client-read Authorization ヘッダーと本文の認証情報の併用、本文の client_secret と対応しない方法の認証情報の併用、ヘッダーと本文の client_id の食い違いは、invalid_request になる。ほかのトークンリクエストは、1つの方法で読み取れた認証情報が登録内容に一致する場合だけ受け付け、それ以外は invalid_client になる
+
+### saniwa/client-auth/unsupported-credentials: 対応しない方法の認証情報は、クライアントの認証の失敗とする
+
+- 理由: saniwa は、client_assertion を使う JWT の認証に対応しない。client_assertion か client_assertion_type を無視すると、公開クライアントの認証の試みを、認証情報の無いリクエストとして受け付けてしまう。外側の層は、値を検証せず、対応しない方法の認証情報があることを規則に伝える。規則は、登録済みの公開クライアントを含むすべてのクライアントで、invalid_client を返す。Authorization ヘッダーか client_secret を併用したリクエストは、2つの認証の方法の併用として invalid_request にする。
+- 関係する要求: oauth-cimd/client-auth/reject-credentials、rfc6749/token-error/invalid-client
+- 根拠にする制約:
+  - session/token-request/presented-body Authorization ヘッダーが無ければ、本文の client_secret を認証情報にする。client_secret を読み取れないか、対応しない方法の認証情報があれば、認証するクライアントを取り出さない
+  - session/token-request/two-methods Authorization ヘッダーでの認証の試みと本文での認証の試みの両方があるか、本文に client_secret と対応しない方法の認証情報の両方があれば、2つの認証の方法の併用とする
+- 根拠にする不変条件:
+  - session/invariant/token-client-read Authorization ヘッダーと本文の認証情報の併用、本文の client_secret と対応しない方法の認証情報の併用、ヘッダーと本文の client_id の食い違いは、invalid_request になる。ほかのトークンリクエストは、1つの方法で読み取れた認証情報が登録内容に一致する場合だけ受け付け、それ以外は invalid_client になる
 
 ### saniwa/client-document/application-type-inferred: 文書に application_type が無ければ、redirect_uri から種別を決める
 
@@ -5040,11 +5135,11 @@
 - 根拠にする制約:
   - session/client-document/application-type 文書に application_type が無く、http のループバックの redirect_uri があれば、ネイティブクライアントとする
 - 根拠にする不変条件:
-  - session/invariant/document-client-admitted 文書で登録するクライアントのリクエストは、文書の条件をすべて満たし、redirect_uri が文書にあるときだけ、操作を求めるか、コードを発行するか、エラーをリダイレクトで返す。ほかの場合は、リダイレクトを伴わない失敗になる
+  - session/invariant/document-client-admitted 文書で登録するクライアントのリクエストは、文書の条件をすべて満たし、redirect_uri が文書にあるときだけ、操作を求めるか、コードを発行する。この条件を満たし、ほかのパラメーターも正しく、prompt=none なら利用者がログイン済みで同意済みのリクエストは、失敗にならない
 
 ### saniwa/client-document/at-start: 文書は認可の開始の入力として渡し、コードの交換では取得しない
 
-- 理由: 文書を状態に保存すると、認証していないリクエストが、保存する記録を増やせる。saniwa は、文書を開始の入力として検証し、受け入れた結果を、認可リクエストと認可コードが持つ client_id、redirect_uri、code_challenge に残す。文書で登録するクライアントの認可コードは、開始で文書を受け入れたときだけ存在する。交換は、認可コードに束縛した値と照合し、文書を取得しない。この結果、一度も使われていない client_id で交換すると、invalid_client でなく invalid_grant になる。クライアントが文書を変更しても、進行中のリクエストは、開始のときに受け入れた redirect_uri で続く。文書から削除した redirect_uri は、認可リクエストと認可コードの期限までは使われる。文書による登録を使う配備では、認可リクエストの有効期間を600秒程度にする。
+- 理由: 文書を状態に保存すると、認証していないリクエストが、保存する記録を増やせる。saniwa は、文書を開始の入力として検証し、受け入れた結果を、認可リクエストと認可コードが持つ client_id、redirect_uri、code_challenge に残す。文書で登録するクライアントとして始めたリクエストの認可コードは、開始で文書を受け入れたときだけ存在する。交換は、認可コードに束縛した値と照合し、文書を取得しない。この結果、一度も使われていない client_id で交換すると、invalid_client でなく invalid_grant になる。クライアントが文書を変更しても、進行中のリクエストは、開始のときに受け入れた redirect_uri で続く。文書から削除した redirect_uri は、認可リクエストと認可コードの期限までは使われる。文書による登録を使う配備では、認可リクエストの有効期間を600秒程度にする。
 - 関係する要求: oauth-cimd/client-auth/reject-credentials、oauth-cimd/discovery-error/token-endpoint
 - 根拠にする制約:
   - session/client-auth/document-client 文書で登録するクライアントは、公開クライアントとして扱い、認証情報を付けた交換を拒否する。登録も文書も使えない client_id は、認証に失敗とする
@@ -5053,11 +5148,20 @@
 
 ### saniwa/client-document/check-order: 文書の検証は順に行い、最初に見つけた失敗だけを返す
 
-- 理由: documentRegistration は、client_id が文書の URL として正しいか、応答の状態コード、読み取りの可否、文書の client_id との一致、秘密と鍵、認証の方式、グラントと応答の種類、登録時の規則の順に調べる。草案は順序を定めない。client_id の URL を最初に調べるのは、文書の URL になりえない client_id に、文書の内容によらず登録内容を返さないためである。外側の層が isClientIdentifierUrl を呼ばずに文書を取得しても、規則が拒否する。応答と文書の client_id を次に調べるのは、別の URL の文書の内容を理由として返さないためである。失敗の理由は、ログと、クライアントの開発者の調査に使う。組み込むアプリケーションは、失敗の理由を利用者の画面に表示しない。
+- 理由: documentRegistration は、client_id が文書の URL として正しいか、応答の状態コード、読み取りの可否、文書の client_id との一致、秘密と鍵、認証の方式、グラントと応答の種類、redirect_uri の IP アドレスの表記、登録時の規則の順に調べる。草案は順序を定めない。client_id の URL を最初に調べるのは、文書の URL になりえない client_id に、文書の内容によらず登録内容を返さないためである。外側の層が isClientIdentifierUrl を呼ばずに文書を取得しても、規則が拒否する。応答と文書の client_id を次に調べるのは、別の URL の文書の内容を理由として返さないためである。失敗の理由は、ログと、クライアントの開発者の調査に使う。組み込むアプリケーションは、失敗の理由を利用者の画面に表示しない。
 - 根拠にする制約:
   - session/client-document/check-order 文書の検証は順に行い、最初に見つけた失敗を返す
+  - session/client-document/redirect-address-uninterpretable 解釈できない redirect_uri は、登録時の規則が拒否する
   - session/client-document/registration 文書から作った登録内容は、登録時の規則に適合する
   - session/client-document/status 文書の応答の状態コードは 200 である
+- 根拠にする不変条件:
+  - なし
+
+### saniwa/client-document/deregistered-client-codes: 文書で登録するクライアントとしての交換では、code_challenge の無いコードを拒否する
+
+- 理由: client_id が URL の機密クライアントの登録を取り消すと、その client_id は、文書で登録するクライアントとして扱われる。取り消しの前に発行したコードは、有効期間が過ぎるまで残る。条件を加えなければ、盗んだコードを client_secret なしで交換できる。文書で登録するクライアントのコードは必ず code_challenge を持つため、saniwa は、code_challenge の無いコードを拒否する。取り消した機密クライアントがリクエストに code_challenge を付けていた場合は、交換に code_verifier が必要である。このコードは client_secret なしで交換できるが、盗んだコードだけでは交換できない。
+- 根拠にする制約:
+  - session/exchange/document-client-challenge 文書で登録するクライアントとしての交換では、code_challenge の無いコードを拒否する
 - 根拠にする不変条件:
   - なし
 
@@ -5098,16 +5202,17 @@
 - 根拠にする不変条件:
   - なし
 
-### saniwa/client-document/presentation: 文書で登録したクライアントのすべての画面に、client_id のホスト名と redirect_uri の宛先を渡す
+### saniwa/client-document/presentation: 文書で登録したクライアントの操作の画面に、client_id のホスト名と redirect_uri の宛先を渡す
 
-- 理由: 文書の名前とロゴは、クライアントの自己申告である。ホスト名は、文書を公開できる者を示す。saniwa は、画面の応答にホスト名を含め、自己申告の名前を渡さない。同意の画面だけでなく、ログイン、アカウントの選択、新規登録の画面にも渡す。利用者が認証情報を入力する前に、相手を示すためである。redirect_uri がループバックなら、端末の別のアプリが、ほかのクライアントの client_id を使って認可コードを受け取れる。このため saniwa は、ループバックかどうかを渡し、組み込むアプリケーションが警告を表示する。https のループバックも、コードを端末に送るため、対象に含める。国際化ドメイン名は xn-- の表記のまま渡す。登録済みのクライアントの表示名は、組み込むアプリケーションが持つ。
+- 理由: 文書の名前とロゴは、クライアントの自己申告である。ホスト名は、文書を公開できる者を示す。saniwa は、画面の応答にホスト名を含め、自己申告の名前を渡さない。同意の画面だけでなく、ログイン、アカウントの選択、新規登録の画面にも渡す。利用者が認証情報を入力する前に、相手を示すためである。redirect_uri が利用者の端末のアプリに届くなら、端末の別のアプリが、ほかのクライアントの client_id を使って認可コードを受け取れる。このため saniwa は、端末のアプリに届く可能性を渡し、組み込むアプリケーションが警告を表示する。可能性があるとするのは、https 以外のスキームと、ループバックのホストである。独自スキームは端末のアプリを起動し、https のループバックも端末にコードを送る。https の名前がループバックのアドレスに解決されるかと、端末のアプリが https の URL を引き受けるかは、規則では判定できない。必要な操作が無いリクエストでは、画面を出さずに認可コードをリダイレクトで返す。利用者がログイン済みで、同意を記録済みの場合である。この場合、利用者はホスト名も警告も見ない。国際化ドメイン名は xn-- の表記のまま渡す。登録済みのクライアントの表示名は、組み込むアプリケーションが持つ。
 - 関係する要求: oauth-cimd/display/hostname
 - 根拠にする制約:
-  - session/client-document/loopback-destination redirect_uri のホストが 127.0.0.1、[::1]、localhost か、末尾の要素が localhost の名前なら、スキームによらずループバックと示す
+  - session/client-document/loopback-destination redirect_uri のホストが 127.0.0.1、[::1]、localhost か、末尾の要素が localhost の名前なら、スキームによらず、利用者の端末のアプリに届く可能性があると示す
+  - session/client-document/non-https-destination redirect_uri のスキームが https でなければ、利用者の端末のアプリに届く可能性があると示す
   - session/client-document/presented 文書で登録するクライアントには、client_id のホスト名と、redirect_uri のホスト名とスキームを、画面に渡す
   - session/client-document/presented-parts 画面に渡す値は、client_id と redirect_uri を URL として解釈できるときだけ作る。受け付けた認可リクエストの値は、どちらも解釈できる
 - 根拠にする不変条件:
-  - session/invariant/discovered-client-presented 文書で登録するクライアントのリクエストのすべての操作の画面は、client_id のホスト名、redirect_uri のホスト名とスキーム、ループバックかどうかを含む。登録済みのクライアントの画面は、これらを含まない
+  - session/invariant/discovered-client-presented 文書で登録するクライアントのリクエストのすべての操作の画面は、client_id のホスト名、redirect_uri のホスト名とスキーム、利用者の端末のアプリに届く可能性を含む。登録済みのクライアントの画面は、これらを含まない
 
 ### saniwa/client-document/public-client-only: 文書で登録するクライアントの認証の方式は none だけとする
 
@@ -5117,8 +5222,20 @@
   - session/client-auth/document-client 文書で登録するクライアントは、公開クライアントとして扱い、認証情報を付けた交換を拒否する。登録も文書も使えない client_id は、認証に失敗とする
   - session/client-document/none-selectable 文書の認証の方式の候補に none がある。ほかの方式があっても誤りとしない
 - 根拠にする不変条件:
-  - session/invariant/document-client-admitted 文書で登録するクライアントのリクエストは、文書の条件をすべて満たし、redirect_uri が文書にあるときだけ、操作を求めるか、コードを発行するか、エラーをリダイレクトで返す。ほかの場合は、リダイレクトを伴わない失敗になる
+  - session/invariant/document-client-admitted 文書で登録するクライアントのリクエストは、文書の条件をすべて満たし、redirect_uri が文書にあるときだけ、操作を求めるか、コードを発行する。この条件を満たし、ほかのパラメーターも正しく、prompt=none なら利用者がログイン済みで同意済みのリクエストは、失敗にならない
   - session/invariant/document-client-code-bound 文書で登録するクライアントの認可コードは、開始で文書を受け入れたリクエストに発行したものだけである。認可コードは、そのリクエストの client_id、redirect_uri、code_challenge に束縛され、code_challenge を必ず持つ
+
+### saniwa/client-document/redirect-address-notation: 文書の https の redirect_uri では、127.0.0.1 と [::1] 以外の IP アドレスを受け入れない
+
+- 理由: ブラウザは、127.1、2130706433、0x7f.0.0.1、[0:0:0:0:0:0:0:1]、[::ffff:127.0.0.1] をループバックのアドレスと解釈する。127.0.0.2 のような 127.0.0.0/8 のほかのアドレスも、利用者の端末を指す。表記を1つずつ判定すると、漏れた表記で、端末のアプリに届くことを利用者に示せない。このため saniwa は、表記を判定する代わりに、文書に IP アドレスの redirect_uri があれば文書を拒否する。インターネット上の IP アドレスを使う https の redirect_uri も拒否する。正しい表記の 127.0.0.1 と [::1] は受け入れ、端末のアプリに届く可能性があると示す。IPv4 の表記は、ホストの最後の要素が数字を含むかで見分ける。公開の最上位ドメインの名前で数字を含むのは、xn-- で始まる国際化ドメイン名だけであるため、xn-- を含む要素は除く。この判定は、最後の要素に数字を含むホスト名を、IP アドレスでなくても拒否する。app1 のような1要素のホスト名と、独自の最上位ドメインが該当する。CIMD の文書は公開のホスト名を使う前提のため、saniwa はこの制限を受け入れる。https でない redirect_uri は、表記によらず、端末のアプリに届く可能性があると示す。この条件は、文書で登録するクライアントだけに使う。
+- 根拠にする制約:
+  - session/client-document/loopback-destination redirect_uri のホストが 127.0.0.1、[::1]、localhost か、末尾の要素が localhost の名前なら、スキームによらず、利用者の端末のアプリに届く可能性があると示す
+  - session/client-document/redirect-address 文書の https の redirect_uri のホストは、127.0.0.1 と [::1] を除き、IP アドレスの表記でない
+  - session/client-document/redirect-addresses 文書の redirect_uri に、127.0.0.1 と [::1] 以外の IP アドレスの表記が1つでもあれば、受け入れない
+  - session/redirect-uri/address-host ホストがコロンを含むか、最後の要素が数字を含み xn-- を含まなければ、IP アドレスとみなす
+  - session/redirect-uri/digit-in-label 要素を 0 から 9 のどれかで区切ると、2つ以上に分かれる
+- 根拠にする不変条件:
+  - session/invariant/document-client-admitted 文書で登録するクライアントのリクエストは、文書の条件をすべて満たし、redirect_uri が文書にあるときだけ、操作を求めるか、コードを発行する。この条件を満たし、ほかのパラメーターも正しく、prompt=none なら利用者がログイン済みで同意済みのリクエストは、失敗にならない
 
 ### saniwa/client-document/registered-first: 登録済みの client_id では、文書より登録内容を優先する
 
@@ -5139,7 +5256,7 @@
   - session/destination/document-unavailable 文書で登録する client_id の文書が無ければ、認可リクエストを中止し、リダイレクトしない
   - session/http/page-reason リダイレクトできない失敗の理由を、そのまま画面に示す
 - 根拠にする不変条件:
-  - session/invariant/document-failure-screen リダイレクトを伴わない失敗には、HTTP 400 の画面を返す。画面の理由は、文書で登録するクライアントの文書が無い場合、文書の条件を満たさない場合、redirect_uri が一致しない場合、どちらの方法でも登録できない client_id の場合で異なる
+  - session/invariant/document-failure-screen リダイレクトを伴わない失敗には、HTTP 400 の画面を返す。画面の理由は、文書で登録するクライアントの文書が無い場合、文書の条件を満たさない場合、redirect_uri が一致しない場合、信頼しない宛先への失敗をリダイレクトで返さない場合、どちらの方法でも登録できない client_id の場合で異なる
 
 ### saniwa/client-document/setting: 文書による登録を使うかは、配備ごとに設定で決める
 
@@ -5149,7 +5266,19 @@
   - session/client-document/enabled 設定が Enabled のときだけ、文書による登録を使い、メタデータで対応を示す
   - session/config/client-id-metadata-documents クライアントのメタデータ文書による登録を使うかを、配備ごとに決める
 - 根拠にする不変条件:
-  - session/invariant/document-support-announced 登録済みでないクライアントに、操作を求めるか、コードを発行するか、エラーをリダイレクトで返すなら、メタデータは文書による登録への対応を示す
+  - session/invariant/document-support-announced 登録済みでないクライアントに、操作を求めるか、コードを発行するなら、メタデータは文書による登録への対応を示す
+
+### saniwa/client-document/untrusted-destination: 文書で登録するクライアントの redirect_uri を信頼せず、開始の失敗をリダイレクトで返さない
+
+- 理由: 文書は誰でも公開できる。開始の失敗をリダイレクトで返すと、攻撃者は、誤ったパラメーターや prompt=none のリンクを利用者に開かせるだけで、利用者を自分のサイトへ移動させられる。RFC 9700 の 4.11.2 は、この攻撃を挙げ、信頼する redirect_uri にだけ自動でリダイレクトするよう求める。saniwa は、文書で登録するクライアントの開始の失敗では、理由を UntrustedDestination とする画面を返す。画面は失敗を知らせるだけで、redirect_uri へ進む選択を設けない。prompt=none が禁じるのは、認証と同意の画面である。失敗を知らせる画面は、利用者に操作を求めない。OpenID Connect Core 1.0 の 3.1.2.6 は、redirect_uri が有効なら、エラーを redirect_uri へ返すことを求める。文書で登録するクライアントには、この要求を適用しない。クライアントは、開始の失敗を受け取れない。受け付けたリクエストを利用者が画面で操作した後の失敗は、ホスト名を画面に渡した後なので、リダイレクトで返す。このため、残る危険がある。利用者がログインの前か後に手続きを取り消すと、OP は信頼しない宛先へエラーをリダイレクトする。RFC 9700 の 4.11.2 は、利用者が拒否したときのリダイレクトも悪用の例に挙げる。saniwa は、この危険を受け入れる。prompt=none で、利用者がログイン済みで同意済みなら、認可コードをリダイレクトで返す。
+- 関係する要求: rfc9700/open-redirector/inform-user、rfc9700/open-redirector/precautions、rfc9700/open-redirector/trusted-only
+- 根拠にする制約:
+  - session/http/page-reason リダイレクトできない失敗の理由を、そのまま画面に示す
+  - session/start/failure-kept リダイレクトを伴わない失敗は、理由を変えない
+  - session/start/trusted-destination 開始の失敗をリダイレクトで返すのは、宛先が登録済みのクライアントの redirect_uri のときだけである
+- 根拠にする不変条件:
+  - session/invariant/document-failure-screen リダイレクトを伴わない失敗には、HTTP 400 の画面を返す。画面の理由は、文書で登録するクライアントの文書が無い場合、文書の条件を満たさない場合、redirect_uri が一致しない場合、信頼しない宛先への失敗をリダイレクトで返さない場合、どちらの方法でも登録できない client_id の場合で異なる
+  - session/invariant/untrusted-failure-not-redirected 文書で登録するクライアントのリクエストが、利用者の操作なしに失敗したとき、応答はリダイレクトしない
 
 ### saniwa/client-document/unused-properties: 規則が使わない項目を無視し、client_name も規則に渡さない
 
@@ -5457,7 +5586,7 @@
 - 根拠にする制約:
   - なし
 - 根拠にする不変条件:
-  - session/invariant/document-client-admitted 文書で登録するクライアントのリクエストは、文書の条件をすべて満たし、redirect_uri が文書にあるときだけ、操作を求めるか、コードを発行するか、エラーをリダイレクトで返す。ほかの場合は、リダイレクトを伴わない失敗になる
+  - session/invariant/document-client-admitted 文書で登録するクライアントのリクエストは、文書の条件をすべて満たし、redirect_uri が文書にあるときだけ、操作を求めるか、コードを発行する。この条件を満たし、ほかのパラメーターも正しく、prompt=none なら利用者がログイン済みで同意済みのリクエストは、失敗にならない
 
 ### saniwa/model/logical-time: 期間を論理時刻の目盛りとして扱う
 
@@ -5509,6 +5638,7 @@
 
 - 理由: Quint は URI の解釈を直接表せないため、検査には代表の redirect_uri と、その部品 (スキーム、ホスト、ポート、パス、クエリ) の対応表を使う。対応表が参照実装の解釈と一致することは、モデル検査の外で検証する。
 - 根拠にする制約:
+  - session/model/address-host-table IP アドレスのホストの判定を、ホストの代表値の対応表に置き換える
   - session/model/localhost-name-table localhost の名前の判定を、ホストの代表値の対応表に置き換える
   - session/model/scheme-label-count-table スキームの要素の数を、代表値の対応表に置き換える
   - session/model/uri-fragment-representatives URI のフラグメントを代表値で検査する
@@ -5571,7 +5701,7 @@
 - 理由: 誤りが2つ以上あるとき、どのエラーを返すかを規格は定めない。いつも同じエラーを返すために順序を決める。宛先は、これらより先に確かめる。
 - 根拠にする制約:
   - session/parameter/malformed 形式に合わないか重複したパラメーターがあれば、invalid_request の失敗にする
-  - session/start/parameter-rejected 宛先が正しく、ほかのパラメーターを受け付けられなければ、そのエラーをリダイレクトで返す失敗にする
+  - session/start/parameter-rejected 宛先が正しく、ほかのパラメーターを受け付けられなければ、そのエラーの失敗にする
 - 根拠にする不変条件:
   - session/invariant/unsupported-parameters-rejected 形式に合わないか重複したパラメーター、request、request_uri、code 以外の response_type、openid の無い scope、S256 以外の code_challenge_method を含むリクエストは、操作待ちにもコード発行済みにもならず、対応するエラーで失敗する
 
@@ -5696,7 +5826,6 @@
 - 理由: 127.1、2130706433、0x7f.0.0.1 などの IPv4 の別表記と、0:0:0:0:0:0:0:1 や ::ffff:127.0.0.1 などの IPv6 の別表記は、ブラウザが 127.0.0.1 や ::1 と解釈する場合がある。しかし RFC 3986 の構文では、IPv4 の別表記は登録名で、元の文字列は 127.0.0.1 と異なる。saniwa は正規化しないため、これらをループバックとして扱わず、ポートの例外の対象にしない。ネイティブクライアントが http で登録すると、ループバック以外の http として拒否する。
 - 関係する要求: rfc3986/comparison/simple-string-identical、rfc8252/loopback/any-port
 - 根拠にする制約:
-  - session/client-document/loopback-destination redirect_uri のホストが 127.0.0.1、[::1]、localhost か、末尾の要素が localhost の名前なら、スキームによらずループバックと示す
   - session/redirect-uri/http-loopback redirect_uri のスキームが http で、ホストが、ループバックのホストである
   - session/redirect-uri/loopback-hosts ループバックのホストは 127.0.0.1、[::1]、localhost とする
 - 根拠にする不変条件:
@@ -5972,7 +6101,7 @@
 - 根拠にする制約:
   - session/header-value/format 応答のヘッダーの値は1文字以上256文字以下の ASCII の文字列である
   - session/http/authorization-response 操作待ちなら次の手順を求め、コードを発行したか失敗したら、その結果をブラウザに返す
-  - session/http/redirect-error 宛先を検証した後の失敗は、エラーをリダイレクトで返す
+  - session/http/redirect-error リダイレクトで返すと決めた失敗は、エラーを redirect_uri へ返す
   - session/http/success-status 成功したトークン応答、UserInfo、操作の画面、メタデータ、JWK Set には HTTP 200 を使う
 - 根拠にする不変条件:
   - session/invariant/authorization-response 期限内のリクエストについて、開始時に発行した Cookie の値を示すブラウザへの応答は、操作待ちなら次に必要な操作の画面か発行の完了の要求である。操作の画面は HTTP 200 で返す。リダイレクトの応答は、登録と一致した宛先に HTTP 303 で返し、発行者と、リクエストと同じ state と、コードかエラーの一方を持つ。返すコードは、そのリクエストに発行したものである。宛先を信頼できない失敗は、リダイレクトしない
@@ -5999,7 +6128,7 @@
   - session/http/page-reason リダイレクトできない失敗の理由を、そのまま画面に示す
 - 根拠にする不変条件:
   - session/invariant/authorization-response 期限内のリクエストについて、開始時に発行した Cookie の値を示すブラウザへの応答は、操作待ちなら次に必要な操作の画面か発行の完了の要求である。操作の画面は HTTP 200 で返す。リダイレクトの応答は、登録と一致した宛先に HTTP 303 で返し、発行者と、リクエストと同じ state と、コードかエラーの一方を持つ。返すコードは、そのリクエストに発行したものである。宛先を信頼できない失敗は、リダイレクトしない
-  - session/invariant/document-failure-screen リダイレクトを伴わない失敗には、HTTP 400 の画面を返す。画面の理由は、文書で登録するクライアントの文書が無い場合、文書の条件を満たさない場合、redirect_uri が一致しない場合、どちらの方法でも登録できない client_id の場合で異なる
+  - session/invariant/document-failure-screen リダイレクトを伴わない失敗には、HTTP 400 の画面を返す。画面の理由は、文書で登録するクライアントの文書が無い場合、文書の条件を満たさない場合、redirect_uri が一致しない場合、信頼しない宛先への失敗をリダイレクトで返さない場合、どちらの方法でも登録できない client_id の場合で異なる
 
 ### saniwa/response/expired-request: 期限を過ぎた認可リクエストには、存在しないリクエストと同じ画面を返す
 
@@ -6070,6 +6199,15 @@
   - session/response/unknown-request 存在しないリクエストの識別子には、固定の画面を返す
 - 根拠にする不変条件:
   - session/invariant/foreign-response-fixed 開始時に発行した Cookie の値を示さないブラウザと、存在しないリクエストの識別子には、リクエストの状態を含まない同じ固定の画面を返す
+
+### saniwa/response/trusted-registered-destination: 登録済みのクライアントの redirect_uri を信頼し、利用者の認証より前でもエラーをリダイレクトで返す
+
+- 理由: 登録済みのクライアントの redirect_uri は、OP の運営者が登録した値である。saniwa は、この値を信頼する宛先とする。RFC 9700 の 4.11.2 は、リダイレクトの前に必ず利用者を認証し、必要なら認証情報の入力を求めるよう要求する。認証情報の入力を求める義務には、silent authentication の例外がある。saniwa は、パラメーターの誤り、prompt=none の失敗、ログインの前の取り消しを、利用者の認証より前にリダイレクトするため、この要求を一部しか満たさない。prompt=none の失敗を不適合に数えるのは、saniwa の厳しい側の読み方である。OpenID Connect Core 1.0 の 3.1.2.6 は、redirect_uri が有効なら、エラーを redirect_uri へ返すことを求め、認証を条件にしない。prompt=none では、未認証の利用者にログインの画面を表示できない。saniwa は、登録済みのクライアントには Core の要求を優先する。運営者は、信頼できない redirect_uri を登録しない。
+- 関係する要求: rfc9700/open-redirector/authenticate-first、rfc9700/open-redirector/trusted-only
+- 根拠にする制約:
+  - session/start/trusted-destination 開始の失敗をリダイレクトで返すのは、宛先が登録済みのクライアントの redirect_uri のときだけである
+- 根拠にする不変条件:
+  - なし
 
 ### saniwa/scope/openid-required: openid を含まない認可リクエストは、invalid_scope で拒否する
 
@@ -6195,7 +6333,7 @@
   - session/token-request/client-missing 認証情報を読み取れないか、クライアントを特定できなければ、invalid_client の失敗にする
   - session/token-request/malformed 形式の誤り、パラメーターの重複、2つの認証の方法の併用、ヘッダーと本文の client_id の食い違いは、invalid_request の失敗にする
 - 根拠にする不変条件:
-  - session/invariant/token-client-read Authorization ヘッダーと本文の client_secret の併用と、ヘッダーと本文の client_id の食い違いは、invalid_request になる。ほかのトークンリクエストは、1つの方法で読み取れた認証情報が登録内容に一致する場合だけ受け付け、それ以外は invalid_client になる
+  - session/invariant/token-client-read Authorization ヘッダーと本文の認証情報の併用、本文の client_secret と対応しない方法の認証情報の併用、ヘッダーと本文の client_id の食い違いは、invalid_request になる。ほかのトークンリクエストは、1つの方法で読み取れた認証情報が登録内容に一致する場合だけ受け付け、それ以外は invalid_client になる
   - session/invariant/token-request-checked コードを調べるのは、形式が正しく、grant_type が authorization_code で、クライアントを認証でき、code と redirect_uri があるトークンリクエストだけである。認証の失敗は、ほかの誤りが無ければ invalid_client になる
 
 ### saniwa/token-endpoint/client-id-mismatch: Authorization ヘッダーと本文の client_id が異なるトークンリクエストは、invalid_request で拒否する
@@ -6206,7 +6344,7 @@
   - session/token-request/client-id-mismatch Authorization ヘッダーの Basic の client_id と本文の client_id が両方あって異なれば、食い違いとする
   - session/token-request/malformed 形式の誤り、パラメーターの重複、2つの認証の方法の併用、ヘッダーと本文の client_id の食い違いは、invalid_request の失敗にする
 - 根拠にする不変条件:
-  - session/invariant/token-client-read Authorization ヘッダーと本文の client_secret の併用と、ヘッダーと本文の client_id の食い違いは、invalid_request になる。ほかのトークンリクエストは、1つの方法で読み取れた認証情報が登録内容に一致する場合だけ受け付け、それ以外は invalid_client になる
+  - session/invariant/token-client-read Authorization ヘッダーと本文の認証情報の併用、本文の client_secret と対応しない方法の認証情報の併用、ヘッダーと本文の client_id の食い違いは、invalid_request になる。ほかのトークンリクエストは、1つの方法で読み取れた認証情報が登録内容に一致する場合だけ受け付け、それ以外は invalid_client になる
 
 ### saniwa/token-endpoint/invalid-client-401: invalid_client には、認証の方法によらず HTTP 401 を返す
 

@@ -236,7 +236,7 @@ export const RedirectError = defineEnum("RedirectError", [
 ]);
 export const NoRedirectReason = defineEnum(
   "NoRedirectReason",
-  ["UnknownClient", "MismatchedRedirectUri", "ClientDocumentUnavailable", "ClientDocumentRejected"],
+  ["UnknownClient", "MismatchedRedirectUri", "ClientDocumentUnavailable", "ClientDocumentRejected", "UntrustedDestination"],
   { failureReason: true },
 );
 export const PromptError = defineEnum("PromptError", ["UnknownValue"]);
@@ -334,7 +334,13 @@ export const ClientCredentials = defineSum("ClientCredentials", {
 
 export const BasicCredential = defineRecord("BasicCredential", { client: ClientId, secret: ClientSecret });
 export const HeaderCredentials = defineSum("HeaderCredentials", { NoHeader: unitT, UnusableHeader: unitT, BasicHeader: BasicCredential });
-export const BodySecret = defineSum("BodySecret", { NoSecret: unitT, UnreadableSecret: unitT, ReadableSecret: ClientSecret });
+export const BodySecret = defineSum("BodySecret", {
+  NoSecret: unitT,
+  UnreadableSecret: unitT,
+  ReadableSecret: ClientSecret,
+  UnsupportedCredentials: unitT,
+  CombinedCredentials: unitT,
+});
 export const PresentedClient = defineRecord("PresentedClient", { client: ClientId, credentials: ClientCredentials });
 
 export const ClientRegistration = defineRecord("ClientRegistration", {
@@ -390,6 +396,7 @@ export const DocumentFailure = defineSum(
     NoSupportedMethod: unitT,
     NoSupportedGrantType: unitT,
     NoSupportedResponseType: unitT,
+    AmbiguousRedirectAddress: unitT,
     RegistrationRejected: setOf(registrationKit.ids),
   },
   { failureReason: true },
@@ -543,7 +550,7 @@ export const AuthorizationRedirect = defineRecord("AuthorizationRedirect", {
   issuer: ServerUri,
 });
 export const PageReason = defineEnum("PageReason", [
-  "UnknownClient", "MismatchedRedirectUri", "ClientDocumentUnavailable", "ClientDocumentRejected", "AlreadyCompleted", "UnknownRequest",
+  "UnknownClient", "MismatchedRedirectUri", "ClientDocumentUnavailable", "ClientDocumentRejected", "UntrustedDestination", "AlreadyCompleted", "UnknownRequest",
 ]);
 export const ErrorPage = defineRecord("ErrorPage", { status: intT, reason: PageReason });
 export const UnverifiedDestination = defineRecord("UnverifiedDestination", { client: ClientId, redirectUri: RedirectUri });
@@ -555,7 +562,7 @@ export const Screen = defineSum("Screen", {
   Login: LoginTarget,
   Consent: ConsentScreen,
 });
-export const ClientPresentation = defineRecord("ClientPresentation", { host: UriHost, redirectHost: UriHost, redirectScheme: UriScheme, loopback: boolT });
+export const ClientPresentation = defineRecord("ClientPresentation", { host: UriHost, redirectHost: UriHost, redirectScheme: UriScheme, mayReachLocalApp: boolT });
 export const InteractionPage = defineRecord("InteractionPage", {
   status: intT,
   client: ClientId,
