@@ -1,7 +1,8 @@
-import { err, int, none, ok, ValueSet } from "../../generated/typescript/runtime.ts";
+import { err, int, none, ok, some, ValueSet } from "../../generated/typescript/runtime.ts";
 import type { Result } from "../../generated/typescript/runtime.ts";
 import {
-  AccountId, ClientAuthentication, ClientId, ClientRegistration, ClientSecret, OpSettings, PkceRequirement, RedirectUri,
+  AccountEmail, AccountId, AccountPhone, AddressText, Birthdate, ClientAuthentication, ClientId, ClientRegistration, ClientSecret, DisplayText, EmailAddress, LanguageTag,
+  OpSettings, PhoneNumber, PkceRequirement, PostalAddress, RedirectUri, TimeZoneName, WebUri,
 } from "../../generated/typescript/session.ts";
 import type { ServerUri } from "../../generated/typescript/session.ts";
 import { standardExterns } from "../../generated/typescript/standard.ts";
@@ -18,7 +19,7 @@ import { ProviderState } from "./execution/state.ts";
 import { createSweep } from "./execution/sweep.ts";
 import { createHandler } from "./handler.ts";
 import { Account, AccountDirectory, Password, Username } from "./host/accounts.ts";
-import type { AccountRegistrationFailure } from "./host/accounts.ts";
+import type { AccountAttributes, AccountRegistrationFailure } from "./host/accounts.ts";
 import type { Clock } from "./host/clock.ts";
 import { generateSigningKey } from "./host/keys.ts";
 import type { SigningKey } from "./host/keys.ts";
@@ -31,7 +32,34 @@ import type { OpenStore } from "./store/memory.ts";
 import { createMemoryThrottleStore } from "./store/throttle.ts";
 import type { OpenThrottleStore } from "./store/throttle.ts";
 
-export type User = { readonly id: AccountId; readonly username: Username; readonly password: Password };
+export type User = { readonly id: AccountId; readonly username: Username; readonly password: Password; readonly attributes?: AccountAttributes };
+
+export const demoAttributes: AccountAttributes = {
+  name: some(DisplayText.from("Demo User")),
+  givenName: some(DisplayText.from("Demo")),
+  familyName: some(DisplayText.from("User")),
+  middleName: some(DisplayText.from("Sample")),
+  nickname: some(DisplayText.from("demo-nickname")),
+  preferredUsername: some(DisplayText.from("demo")),
+  profile: some(WebUri.from("https://profile.example.com/demo")),
+  picture: some(WebUri.from("https://images.example.com/demo.png")),
+  website: some(WebUri.from("https://www.example.com/demo")),
+  gender: some(DisplayText.from("unspecified")),
+  birthdate: some(Birthdate.from("2000-01-01")),
+  zoneinfo: some(TimeZoneName.from("Etc/UTC")),
+  locale: some(LanguageTag.from("en-US")),
+  updatedAt: some(int(1_700_000_000)),
+  email: some(AccountEmail.of({ address: EmailAddress.from("demo@example.com"), verified: true })),
+  phone: some(AccountPhone.of({ number: PhoneNumber.from("+12025550101"), verified: false })),
+  address: some(PostalAddress.of({
+    formatted: some(AddressText.from("1 Example Street, Example City, Example Region 00000, Example Country")),
+    streetAddress: some(AddressText.from("1 Example Street")),
+    locality: some(AddressText.from("Example City")),
+    region: some(AddressText.from("Example Region")),
+    postalCode: some(AddressText.from("00000")),
+    country: some(AddressText.from("Example Country")),
+  })),
+};
 
 export type OpenIdProviderDependencies = {
   readonly issuer: ServerUri;
@@ -65,8 +93,8 @@ export const composeOpenIdProvider = async (
   if (config.kind === "Err") return config;
   const issue = createIssuance(random);
   let directory = AccountDirectory.empty();
-  for (const { id, username, password } of users) {
-    const registered = AccountDirectory.register(directory, Account.of(id, username, await hashPassword(password, issue.salt())));
+  for (const { id, username, password, attributes } of users) {
+    const registered = AccountDirectory.register(directory, Account.of(id, username, await hashPassword(password, issue.salt()), attributes));
     if (registered.kind === "Err") return err(registered.value);
     directory = registered.value;
   }
@@ -124,7 +152,7 @@ export type Demo = {
 };
 
 export const createDemo = async ({ issuer, clientOrigin, clock, random, reportError, connect }: DemoDependencies): Promise<Demo> => {
-  const user = { id: AccountId.from("demo-user"), username: Username.from("demo"), password: Password.from(base64url(random(16))) };
+  const user = { id: AccountId.from("demo-user"), username: Username.from("demo"), password: Password.from(base64url(random(16))), attributes: demoAttributes };
   const secret = ClientSecret.from(base64url(random(32)));
   const client = createDemoClient({ issuer, clientOrigin, secret, openStore: createMemoryStore, clock, random, reportError });
   const provider = await createOpenIdProvider({

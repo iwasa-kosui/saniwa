@@ -28,6 +28,7 @@ import { textModule, textVectorsFile } from "./support/text-types.ts";
 import { formatModule, formatVectorsFile } from "./support/format-types.ts";
 import { casesOf, expectedKeys, failed, requestLines, responseKeys } from "./support/wire.ts";
 import type { Case } from "./support/wire.ts";
+import { userInfoCases } from "./support/user-info-cases.ts";
 
 const goDir = implementationDir(implementations.go);
 
@@ -71,7 +72,7 @@ const vectorCases: readonly Case[] = vectors.vectors
     { fn: "parseRedirectUri", args: [input] },
     ...["Web", "Native"].map((tag): Case => ({ fn: "redirectUriFindings", args: [{ kind: "variant", tag }, input] })),
   ]);
-const cases: readonly Case[] = [...casesOf(model, functions, samples), ...scenarioOf(model), ...clientDocumentScenario, ...clientIdentifierVectors, ...vectorCases, ...oauthScopeCases];
+const cases: readonly Case[] = [...casesOf(model, functions, samples), ...scenarioOf(model), ...clientDocumentScenario, ...clientIdentifierVectors, ...vectorCases, ...oauthScopeCases, ...userInfoCases];
 const casesByFunction = new Map(functions.map((name) => [name, cases.filter((c) => c.fn === name)]));
 
 const root = path.join(checkOutDir, `go-${process.pid}`);

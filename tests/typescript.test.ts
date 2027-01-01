@@ -31,6 +31,7 @@ import { formatModule, formatProbes, formatTypeNames, formatTypes } from "./supp
 import { boundariesOf, lengthVectorsOf } from "./support/string-lengths.ts";
 import { adaptExterns, fromTypeScript, generatorOf, toTypeScript } from "./support/typescript.ts";
 import type { Runtime } from "./support/typescript.ts";
+import { userInfoCases } from "./support/user-info-cases.ts";
 import { casesOf, expectedKeys } from "./support/wire.ts";
 
 const emitted = (m: Module, configurable: readonly string[] = implementationOptions.configurable) => emitTypeScript(m, { ...implementationOptions, configurable });
@@ -83,7 +84,7 @@ const inputsOf = (name: string, count = samples): readonly (readonly Value[])[] 
   const { params } = fnOf(model, name);
   return Array.from({ length: count }, () => g.tuple(params.map((p) => p.ty)));
 };
-const scenario = [...scenarioOf(model), ...clientDocumentScenario, ...clientIdentifierVectors, ...oauthScopeCases];
+const scenario = [...scenarioOf(model), ...clientDocumentScenario, ...clientIdentifierVectors, ...oauthScopeCases, ...userInfoCases];
 const inputs = new Map(functions.map((name) => [name, [...inputsOf(name), ...scenario.filter((s) => s.fn === name).map((s) => s.args)]]));
 const results = new Map(functions.map((name) => [name, (inputs.get(name) ?? []).map((args) => actual(runtime, generated, name, args))]));
 

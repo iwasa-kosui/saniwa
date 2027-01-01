@@ -98,6 +98,7 @@ import { idTokenClaimsOf, idTokenFns, interpretServerUri } from "./id-token.ts";
 import { requestedScopes, scopeFns } from "./oauth-scope.ts";
 import { errorToRegisteredClient, parameterError, parameterFns } from "./parameters.ts";
 import { secretExterns, secretFns } from "./confidential-values.ts";
+import { claimFns } from "./claims.ts";
 import { userInfoFns } from "./user-info.ts";
 import { httpFns } from "./http.ts";
 import * as rq from "./requirements.ts";
@@ -2081,7 +2082,7 @@ export const ruleFns = [
   authenticatedInRequest, authStale, requestLoginOutdated, needsLogin, consentPrompted, consentMissing, needsConsent, nextOperation, errorFor, authTimeOf, authorize,
   startFailureOf, startRequest, originMatches, requestFresh, acceptOperation, settle, authenticationFor, selectAccount, loginAccount, giveConsent, registerAccount,
   cancelRequest, completeRequest, logoutAccount, renewable, renewSessions, doneOf, authenticatedOf, eventsOf, issuanceOf, isUsed, replayDetected, clientMatches,
-  redirectMatches, verifierMatches, codeSourceMatches, notExpired, exchangeCode, revokeTokensOf, grantOf, ...httpFns, ...userInfoFns, codeLifetimeAllowed,
+  redirectMatches, verifierMatches, codeSourceMatches, notExpired, exchangeCode, revokeTokensOf, grantOf, ...httpFns, ...claimFns, ...userInfoFns, codeLifetimeAllowed,
 ] as const;
 
 export const externs = [asciiBytes, sha256, base64url, interpretUri, interpretServerUri, ...secretExterns] as const;

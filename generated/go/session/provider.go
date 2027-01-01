@@ -2538,13 +2538,15 @@ func (p *Provider) TokenResponse(accessToken AccessToken, token Token, now value
 // ProviderMetadata: OP のメタデータを、設定と、検証に使う定数から作る。組み込むアプリケーションは、このメタデータを返す discovery の成功の応答と、JWK Set の成功の応答に、状態コードとして successStatus を使う
 func (p *Provider) ProviderMetadata() ProviderMetadata {
 	return ProviderMetadata{
-		Issuer:                           p.config.Issuer,
-		AuthorizationEndpoint:            p.config.Endpoints.Authorization,
-		TokenEndpoint:                    p.config.Endpoints.Token,
-		UserinfoEndpoint:                 p.config.Endpoints.UserInfo,
-		JwksUri:                          p.config.Endpoints.Jwks,
-		ScopesSupported:                  value.MapSet(supportedScopes, func(scope Scope) ScopeToken { return p.ScopeToken(scope) }),
-		ClaimsSupported:                  subjectClaims.Union(profileClaims).Union(emailClaims).Union(addressClaims).Union(phoneClaims),
+		Issuer:                p.config.Issuer,
+		AuthorizationEndpoint: p.config.Endpoints.Authorization,
+		TokenEndpoint:         p.config.Endpoints.Token,
+		UserinfoEndpoint:      p.config.Endpoints.UserInfo,
+		JwksUri:               p.config.Endpoints.Jwks,
+		ScopesSupported:       value.MapSet(supportedScopes, func(scope Scope) ScopeToken { return p.ScopeToken(scope) }),
+		ClaimsSupported: subjectClaims.Union(idTokenClaimNames).Union(profileClaims).Union(emailClaims).Union(
+			addressClaims,
+		).Union(phoneClaims),
 		ResponseTypesSupported:           supportedResponseTypes,
 		ResponseModesSupported:           value.SetOf(value.Must(ParseMetadataValue("query"))),
 		GrantTypesSupported:              supportedGrantTypes,
@@ -2568,6 +2570,268 @@ func (p *Provider) ProviderMetadata() ProviderMetadata {
 		AuthorizationResponseIssParameterSupported: issInResponseSupported,
 		ClientIdMetadataDocumentSupported:          p.ClientDocumentsEnabled(),
 	}
+}
+
+// WithAddressMember: 値がある住所のメンバーを加える
+func (p *Provider) WithAddressMember(
+	members value.Map[AddressMember, AddressText],
+	member AddressMember,
+	text value.Option[AddressText],
+) value.Map[AddressMember, AddressText] {
+	// session/user-info/omit-missing-claim: 値の無いクレームは、応答から省く
+	if held, ok := text.Get(); ok {
+		return members.Put(member, held)
+	}
+	return members
+}
+
+// AddressValueOf: 住所の属性から address のクレームの値を作る。値のあるメンバーが無ければ作らない
+func (p *Provider) AddressValueOf(postal PostalAddress) value.Option[ClaimValue] {
+	members := func() value.Map[AddressMember, AddressText] {
+		members1 := p.WithAddressMember(
+			value.MapOf[AddressMember, AddressText](),
+			value.Must(ParseAddressMember("formatted")),
+			postal.Formatted,
+		)
+		members2 := p.WithAddressMember(members1, value.Must(ParseAddressMember("street_address")), postal.StreetAddress)
+		members3 := p.WithAddressMember(members2, value.Must(ParseAddressMember("locality")), postal.Locality)
+		members4 := p.WithAddressMember(members3, value.Must(ParseAddressMember("region")), postal.Region)
+		members5 := p.WithAddressMember(members4, value.Must(ParseAddressMember("postal_code")), postal.PostalCode)
+		members6 := p.WithAddressMember(members5, value.Must(ParseAddressMember("country")), postal.Country)
+		return members6
+	}()
+	// session/user-info/omit-empty-address: 住所のメンバーがすべて無ければ、address ごと省く
+	if members.Keys().Size().Greater(value.IntOf(0)) {
+		return value.Some[ClaimValue](ClaimValueAddress{members})
+	}
+	return value.None[ClaimValue]()
+}
+
+// WithClaim: 値があるクレームを加える
+func (p *Provider) WithClaim(
+	claims value.Map[ClaimName, ClaimValue],
+	claimName ClaimName,
+	value2 value.Option[ClaimValue],
+) value.Map[ClaimName, ClaimValue] {
+	// session/user-info/omit-missing-claim: 値の無いクレームは、応答から省く
+	if held, ok := value2.Get(); ok {
+		return claims.Put(claimName, held)
+	}
+	return claims
+}
+
+// ClaimValues: 利用者の属性から、値があるクレームをすべて作る。返してよいかは判定しない
+func (p *Provider) ClaimValues(attributes AccountClaims) value.Map[ClaimName, ClaimValue] {
+	claims1 := p.WithClaim(
+		value.MapOf[ClaimName, ClaimValue](),
+		value.Must(ParseClaimName("name")),
+		func() value.Option[ClaimValue] {
+			// session/user-info/omit-missing-claim: 値の無いクレームは、応答から省く
+			if held, ok := attributes.Name.Get(); ok {
+				return value.Some[ClaimValue](ClaimValueText{held})
+			}
+			return value.None[ClaimValue]()
+		}(),
+	)
+	claims2 := p.WithClaim(
+		claims1,
+		value.Must(ParseClaimName("family_name")),
+		func() value.Option[ClaimValue] {
+			// session/user-info/omit-missing-claim: 値の無いクレームは、応答から省く
+			if held2, ok := attributes.FamilyName.Get(); ok {
+				return value.Some[ClaimValue](ClaimValueText{held2})
+			}
+			return value.None[ClaimValue]()
+		}(),
+	)
+	claims3 := p.WithClaim(
+		claims2,
+		value.Must(ParseClaimName("given_name")),
+		func() value.Option[ClaimValue] {
+			// session/user-info/omit-missing-claim: 値の無いクレームは、応答から省く
+			if held3, ok := attributes.GivenName.Get(); ok {
+				return value.Some[ClaimValue](ClaimValueText{held3})
+			}
+			return value.None[ClaimValue]()
+		}(),
+	)
+	claims4 := p.WithClaim(
+		claims3,
+		value.Must(ParseClaimName("middle_name")),
+		func() value.Option[ClaimValue] {
+			// session/user-info/omit-missing-claim: 値の無いクレームは、応答から省く
+			if held4, ok := attributes.MiddleName.Get(); ok {
+				return value.Some[ClaimValue](ClaimValueText{held4})
+			}
+			return value.None[ClaimValue]()
+		}(),
+	)
+	claims5 := p.WithClaim(
+		claims4,
+		value.Must(ParseClaimName("nickname")),
+		func() value.Option[ClaimValue] {
+			// session/user-info/omit-missing-claim: 値の無いクレームは、応答から省く
+			if held5, ok := attributes.Nickname.Get(); ok {
+				return value.Some[ClaimValue](ClaimValueText{held5})
+			}
+			return value.None[ClaimValue]()
+		}(),
+	)
+	claims6 := p.WithClaim(
+		claims5,
+		value.Must(ParseClaimName("preferred_username")),
+		func() value.Option[ClaimValue] {
+			// session/user-info/omit-missing-claim: 値の無いクレームは、応答から省く
+			if held6, ok := attributes.PreferredUsername.Get(); ok {
+				return value.Some[ClaimValue](ClaimValueText{held6})
+			}
+			return value.None[ClaimValue]()
+		}(),
+	)
+	claims7 := p.WithClaim(
+		claims6,
+		value.Must(ParseClaimName("profile")),
+		func() value.Option[ClaimValue] {
+			// session/user-info/omit-missing-claim: 値の無いクレームは、応答から省く
+			if held7, ok := attributes.Profile.Get(); ok {
+				return value.Some[ClaimValue](ClaimValueLink{held7})
+			}
+			return value.None[ClaimValue]()
+		}(),
+	)
+	claims8 := p.WithClaim(
+		claims7,
+		value.Must(ParseClaimName("picture")),
+		func() value.Option[ClaimValue] {
+			// session/user-info/omit-missing-claim: 値の無いクレームは、応答から省く
+			if held8, ok := attributes.Picture.Get(); ok {
+				return value.Some[ClaimValue](ClaimValueLink{held8})
+			}
+			return value.None[ClaimValue]()
+		}(),
+	)
+	claims9 := p.WithClaim(
+		claims8,
+		value.Must(ParseClaimName("website")),
+		func() value.Option[ClaimValue] {
+			// session/user-info/omit-missing-claim: 値の無いクレームは、応答から省く
+			if held9, ok := attributes.Website.Get(); ok {
+				return value.Some[ClaimValue](ClaimValueLink{held9})
+			}
+			return value.None[ClaimValue]()
+		}(),
+	)
+	claims10 := p.WithClaim(
+		claims9,
+		value.Must(ParseClaimName("gender")),
+		func() value.Option[ClaimValue] {
+			// session/user-info/omit-missing-claim: 値の無いクレームは、応答から省く
+			if held10, ok := attributes.Gender.Get(); ok {
+				return value.Some[ClaimValue](ClaimValueText{held10})
+			}
+			return value.None[ClaimValue]()
+		}(),
+	)
+	claims11 := p.WithClaim(
+		claims10,
+		value.Must(ParseClaimName("birthdate")),
+		func() value.Option[ClaimValue] {
+			// session/user-info/omit-missing-claim: 値の無いクレームは、応答から省く
+			if held11, ok := attributes.Birthdate.Get(); ok {
+				return value.Some[ClaimValue](ClaimValueDate{held11})
+			}
+			return value.None[ClaimValue]()
+		}(),
+	)
+	claims12 := p.WithClaim(
+		claims11,
+		value.Must(ParseClaimName("zoneinfo")),
+		func() value.Option[ClaimValue] {
+			// session/user-info/omit-missing-claim: 値の無いクレームは、応答から省く
+			if held12, ok := attributes.Zoneinfo.Get(); ok {
+				return value.Some[ClaimValue](ClaimValueZone{held12})
+			}
+			return value.None[ClaimValue]()
+		}(),
+	)
+	claims13 := p.WithClaim(
+		claims12,
+		value.Must(ParseClaimName("locale")),
+		func() value.Option[ClaimValue] {
+			// session/user-info/omit-missing-claim: 値の無いクレームは、応答から省く
+			if held13, ok := attributes.Locale.Get(); ok {
+				return value.Some[ClaimValue](ClaimValueLanguage{held13})
+			}
+			return value.None[ClaimValue]()
+		}(),
+	)
+	claims14 := p.WithClaim(
+		claims13,
+		value.Must(ParseClaimName("updated_at")),
+		func() value.Option[ClaimValue] {
+			// session/user-info/omit-missing-claim: 値の無いクレームは、応答から省く
+			if held14, ok := attributes.UpdatedAt.Get(); ok {
+				return value.Some[ClaimValue](ClaimValueTimestamp{held14})
+			}
+			return value.None[ClaimValue]()
+		}(),
+	)
+	claims15 := p.WithClaim(
+		claims14,
+		value.Must(ParseClaimName("email")),
+		func() value.Option[ClaimValue] {
+			// session/user-info/omit-missing-claim: 値の無いクレームは、応答から省く
+			if held15, ok := attributes.Email.Get(); ok {
+				return value.Some[ClaimValue](ClaimValueEmail{held15.Address})
+			}
+			return value.None[ClaimValue]()
+		}(),
+	)
+	claims16 := p.WithClaim(
+		claims15,
+		value.Must(ParseClaimName("email_verified")),
+		func() value.Option[ClaimValue] {
+			// session/user-info/omit-missing-claim: 値の無いクレームは、応答から省く
+			if held16, ok := attributes.Email.Get(); ok {
+				return value.Some[ClaimValue](ClaimValueVerified{held16.Verified})
+			}
+			return value.None[ClaimValue]()
+		}(),
+	)
+	claims17 := p.WithClaim(
+		claims16,
+		value.Must(ParseClaimName("address")),
+		func() value.Option[ClaimValue] {
+			// session/user-info/omit-missing-claim: 値の無いクレームは、応答から省く
+			if held17, ok := attributes.Address.Get(); ok {
+				return p.AddressValueOf(held17)
+			}
+			return value.None[ClaimValue]()
+		}(),
+	)
+	claims18 := p.WithClaim(
+		claims17,
+		value.Must(ParseClaimName("phone_number")),
+		func() value.Option[ClaimValue] {
+			// session/user-info/omit-missing-claim: 値の無いクレームは、応答から省く
+			if held18, ok := attributes.Phone.Get(); ok {
+				return value.Some[ClaimValue](ClaimValuePhone{held18.Number})
+			}
+			return value.None[ClaimValue]()
+		}(),
+	)
+	claims19 := p.WithClaim(
+		claims18,
+		value.Must(ParseClaimName("phone_number_verified")),
+		func() value.Option[ClaimValue] {
+			// session/user-info/omit-missing-claim: 値の無いクレームは、応答から省く
+			if held19, ok := attributes.Phone.Get(); ok {
+				return value.Some[ClaimValue](ClaimValueVerified{held19.Verified})
+			}
+			return value.None[ClaimValue]()
+		}(),
+	)
+	return claims19
 }
 
 // TokenActive: アクセストークンが失効していないか判定する
@@ -2618,6 +2882,18 @@ func (p *Provider) ReleasedClaims(scopes value.Set[Scope]) value.Set[ClaimName] 
 	}())
 }
 
+// ReleasedValues: 同意した scope と利用者の属性から、UserInfo で返すクレームの名前と値を決める。sub は含めない
+func (p *Provider) ReleasedValues(scopes value.Set[Scope], attributes AccountClaims) value.Map[ClaimName, ClaimValue] {
+	available := p.ClaimValues(attributes)
+	return value.MapBy(
+		p.ReleasedClaims(scopes).Filter(func(claim ClaimName) bool {
+			// session/user-info/released-with-value: 返してよいクレームのうち、値があるものだけを返す
+			return available.Has(claim)
+		}),
+		func(claim2 ClaimName) ClaimValue { return available.Get(claim2) },
+	)
+}
+
 // CheckBearerRequest: UserInfo のリクエストから、アクセストークンの識別子を求める
 func (p *Provider) CheckBearerRequest(params BearerParams) value.Result[TokenId, BearerError] {
 	// session/bearer/malformed: 2つ以上の方法で送られたアクセストークンと、URL で送られたアクセストークンは、使わずに invalid_request の失敗にする
@@ -2640,23 +2916,35 @@ func (p *Provider) CheckBearerRequest(params BearerParams) value.Result[TokenId,
 	}
 }
 
-// UserInfo: アクセストークンが使えるか確かめ、返してよいクレームを決める。該当するトークンが無ければ None を渡す
-func (p *Provider) UserInfo(found value.Option[Token], now value.Int) value.Result[UserInfo, BearerError] {
+// UserInfo: アクセストークンが使えるか確かめ、返すクレームを決める。該当するトークンが無ければ found に None を、トークンの利用者がいなければ attributes に None を渡す
+func (p *Provider) UserInfo(
+	found value.Option[Token],
+	now value.Int,
+	attributes value.Option[AccountClaims],
+) value.Result[UserInfo, UserInfoError] {
 	if token, ok := found.Get(); ok {
 		if p.TokenActive(token) && p.TokenFresh(token, now) {
-			return value.Ok[BearerError](
-				UserInfo{
-					Status:       successStatus,
-					Subject:      token.Account,
-					Claims:       p.ReleasedClaims(token.Scopes),
-					CacheControl: noStore,
-				},
-			)
+			if known, ok := attributes.Get(); ok {
+				// session/user-info/account-mismatch: アクセストークンの利用者と異なる利用者の属性は返さず、組み込む側の不具合として失敗にする
+				if value.Equal(known.Account, token.Account) {
+					return value.Ok[UserInfoError](
+						UserInfo{
+							Status:       successStatus,
+							Subject:      token.Account,
+							Claims:       p.ReleasedValues(token.Scopes, known),
+							CacheControl: noStore,
+						},
+					)
+				}
+				return value.Err[UserInfo, UserInfoError](UserInfoErrorAccountMismatch{})
+			}
+			// session/user-info/unknown-account: 利用者がいなくなったアクセストークンは、使えないトークンと同じ invalid_token とする
+			return value.Err[UserInfo, UserInfoError](UserInfoErrorRejected{BearerErrorInvalidToken})
 		}
-		return value.Err[UserInfo](BearerErrorInvalidToken)
+		return value.Err[UserInfo, UserInfoError](UserInfoErrorRejected{BearerErrorInvalidToken})
 	}
 	// session/user-info/unknown-token: 発行していないアクセストークンは、使えないトークンと同じ invalid_token とする
-	return value.Err[UserInfo](BearerErrorInvalidToken)
+	return value.Err[UserInfo, UserInfoError](UserInfoErrorRejected{BearerErrorInvalidToken})
 }
 
 // BearerErrorResponse: UserInfo のエラーを、状態コードと WWW-Authenticate を持つ応答にする
@@ -2679,6 +2967,29 @@ func (p *Provider) BearerErrorResponse(error2 BearerError) BearerErrorResponse {
 		return BearerErrorResponse{
 			Status:       unauthorizedStatus,
 			Challenge:    value.Must(ParseHeaderValue("Bearer realm=\"op\", error=\"invalid_token\"")),
+			CacheControl: noStore,
+		}
+	default:
+		panic(value.Unexpected(error3))
+	}
+}
+
+// UserInfoErrorResponse: UserInfo の失敗を、状態コードと、付ける場合は WWW-Authenticate を持つ応答にする
+func (p *Provider) UserInfoErrorResponse(error2 UserInfoError) UserInfoErrorResponse {
+	// session/user-info/error-response: Bearer の認証の失敗は Bearer のエラー応答で返し、別の利用者の属性を渡された失敗は WWW-Authenticate を付けずに HTTP 500 で返す
+	switch error3 := error2.(type) {
+	case UserInfoErrorRejected:
+		failure := error3.Value
+		rejected := p.BearerErrorResponse(failure)
+		return UserInfoErrorResponse{
+			Status:       rejected.Status,
+			Challenge:    value.Some(rejected.Challenge),
+			CacheControl: rejected.CacheControl,
+		}
+	case UserInfoErrorAccountMismatch:
+		return UserInfoErrorResponse{
+			Status:       serverErrorStatus,
+			Challenge:    value.None[HeaderValue](),
 			CacheControl: noStore,
 		}
 	default:
