@@ -5,6 +5,7 @@ import type { ClientId, ClientRegistration } from "../../generated/typescript/se
 import { standardExterns } from "../../generated/typescript/standard.ts";
 import { ThrottlePolicy } from "./domain/login-throttle.ts";
 import type { InvalidThrottle } from "./domain/login-throttle.ts";
+import { BrowserOrigins } from "./browser-origins.ts";
 
 export type Rules = ReturnType<typeof create>;
 
@@ -43,6 +44,7 @@ export type ProviderConfig = {
   readonly requestLifetime: Duration;
   readonly rules: Rules;
   readonly loginThrottle: ThrottlePolicy;
+  readonly browserOrigins: BrowserOrigins;
 };
 
 export const createProviderConfig = (
@@ -69,5 +71,6 @@ export const createProviderConfig = (
     endpoints,
   });
   const clientNames = ValueMap.from(clients.map(({ id, name }) => [id, name] as const));
-  return ok({ issuer, baseUrl, endpoints, clientNames, requestLifetime, rules, loginThrottle: loginThrottle.value });
+  const browserOrigins = BrowserOrigins.of(clients.map(({ registration }) => registration), rules.effectiveApplicationType);
+  return ok({ issuer, baseUrl, endpoints, clientNames, requestLifetime, rules, loginThrottle: loginThrottle.value, browserOrigins });
 };

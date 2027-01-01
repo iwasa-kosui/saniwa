@@ -16,6 +16,7 @@ import type { Random } from "./host/random.ts";
 import { createViews } from "./host/views.ts";
 import { createAccount } from "./http/account.ts";
 import { createAuthorize } from "./http/authorize.ts";
+import { CorsPolicy } from "./http/cors.ts";
 import { createDispatcher } from "./http/dispatch.ts";
 import type { Handler, Methods } from "./http/dispatch.ts";
 import { createInteraction } from "./http/interaction.ts";
@@ -78,14 +79,31 @@ export const createHandler = ({ config, store, throttleStore, signingKey, clock,
   const userInfo = createUserInfo(clientOperations);
   const account = createAccount({ rules, views, issue, origin, path: accountPath, operations: createAccountOperations(rules, store) });
 
+  const tokenPath = new URL(endpoints.token).pathname;
+  const userInfoPath = new URL(endpoints.userInfo).pathname;
+  const jwksPath = new URL(endpoints.jwks).pathname;
+  const discoveryPath = new URL(`${baseUrl}/.well-known/openid-configuration`).pathname;
+
   const routes: ReadonlyMap<string, Methods> = new Map<string, Methods>([
     [new URL(endpoints.authorization).pathname, new Map([["GET", authorize.get], ["POST", authorize.post]])],
-    [new URL(endpoints.token).pathname, new Map([["POST", createToken(clientOperations, signingKey.signIdToken)]])],
-    [new URL(endpoints.userInfo).pathname, new Map([["GET", userInfo], ["POST", userInfo]])],
-    [new URL(endpoints.jwks).pathname, new Map([["GET", createJwks(signingKey.publicJwk)]])],
-    [new URL(`${baseUrl}/.well-known/openid-configuration`).pathname, new Map([["GET", createDiscovery(rules.providerMetadata())]])],
+    [tokenPath, new Map([["POST", createToken(clientOperations, signingKey.signIdToken)]])],
+    [userInfoPath, new Map([["GET", userInfo], ["POST", userInfo]])],
+    [jwksPath, new Map([["GET", createJwks(signingKey.publicJwk)]])],
+    [discoveryPath, new Map([["GET", createDiscovery(rules.providerMetadata())]])],
     [accountPath, new Map([["GET", account.show], ["POST", account.logout]])],
   ]);
+
+  const registeredOrigins = CorsPolicy.RegisteredOrigins(config.browserOrigins);
+  const corsPolicies: ReadonlyMap<string, CorsPolicy> = new Map([
+    [tokenPath, registeredOrigins],
+    [userInfoPath, registeredOrigins],
+    [jwksPath, CorsPolicy.AnyOrigin],
+    [discoveryPath, CorsPolicy.AnyOrigin],
+  ]);
+  const corsAt = (path: string): Option<CorsPolicy> => {
+    const policy = corsPolicies.get(path);
+    return policy === undefined ? none() : some(policy);
+  };
 
   const interactionAt = (path: string): Option<Methods> => {
     if (!path.startsWith(interactionPrefix)) return none();
@@ -100,5 +118,5 @@ export const createHandler = ({ config, store, throttleStore, signingKey, clock,
     return methods === undefined ? interactionAt(path) : some(methods);
   };
 
-  return createDispatcher(methodsAt, reportError);
+  return createDispatcher(methodsAt, reportError, corsAt);
 };
