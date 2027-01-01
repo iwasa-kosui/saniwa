@@ -91,10 +91,7 @@ export const createInteraction = ({ rules, operations, pages, throttle, issue, o
       const account = read(form, "account", AccountId).value;
       return account.kind === "Some" ? answered(operations.consent(action, account.value)) : unchanged(action, notices.consentUnreadable);
     }],
-    ["complete", async (action, form) => {
-      const { value: displayed, malformed } = read(form, "account", AccountId);
-      return answered(operations.complete(action, malformed ? none() : some(displayed)));
-    }],
+    ["complete", async (action, form) => answered(operations.complete(action, read(form, "account", AccountId).value))],
     ["cancel", async (action) => answered(operations.cancel(action))],
   ]);
 

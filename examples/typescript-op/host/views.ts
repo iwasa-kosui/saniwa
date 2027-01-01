@@ -161,10 +161,10 @@ ${usernameInput(target)}
         alert("別の画面で手続きが進んだため、続行の確認が必要です。"),
         html`<dl>
 <dt>サービス</dt><dd>${names.client(client)}</dd>
-${account.kind === "Some" ? html`<dt>アカウント</dt><dd>${registeredName(account.value)}</dd>` : ""}
+<dt>アカウント</dt><dd>${registeredName(account)}</dd>
 </dl>`,
         html`<form method="post" action="${pathOf(rid, "complete")}">
-${account.kind === "Some" ? html`<input type="hidden" name="account" value="${account.value}">` : ""}
+<input type="hidden" name="account" value="${account}">
 <button class="primary">続行</button>
 </form>`,
         cancelForm(rid, html`<button class="quiet">キャンセル</button>`),

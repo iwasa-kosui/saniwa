@@ -19,7 +19,7 @@ import type { BrowserAction } from "./state.ts";
 
 export type AuthorizationQuery = Omit<Fields<StartRequestActionInput>, "rid" | "browser" | "requestCookies" | "authorizationCode" | "requestSecret">;
 export type SentRequestCookies = ValueMap<RequestId, Option<RequestBindingId>>;
-export type Continuation = { readonly client: ClientId; readonly account: Option<AccountId> };
+export type Continuation = { readonly client: ClientId; readonly account: AccountId };
 export type BrowserPage =
   | Exclude<AuthorizationResponse, { readonly kind: "Complete" }>
   | { readonly kind: "ConfirmContinuation"; readonly value: Continuation };
@@ -50,19 +50,17 @@ const attempted = <R>(state: ProviderState, browser: BrowserId, outcome: Outcome
 };
 
 export const createBrowserOperations = (rules: Rules, store: Store<ProviderState>, issue: Issuance, capacity: RequestCapacity) => {
-  const continuationOf = (state: ProviderState, action: BrowserAction): Option<Continuation> => {
-    const { request, context } = ProviderState.inquiry(state, action);
-    return mapOption(request, ({ client, state: progress }) => {
-      const selected = progress.kind === "Pending" ? progress.value.selected : none<AccountId>();
-      return { client, account: selected.kind === "Some" ? selected : rules.soleCandidate(context.session.keys()) };
-    });
+  const continuationOf = (state: ProviderState, action: BrowserAction): Continuation => {
+    const { request, context, now } = ProviderState.inquiry(state, action);
+    if (request.kind === "None" || request.value.state.kind !== "Pending") throw new Error("続行する認可リクエストがありません");
+    const decision = rules.nextOperation(request.value, request.value.state.value, context, now);
+    if (decision.kind !== "Ready") throw new Error("続行するアカウントがありません");
+    return { client: request.value.client, account: decision.value };
   };
 
   const shown = ({ state, value: page }: Step<ProviderState, AuthorizationResponse>, action: BrowserAction): Step<ProviderState, BrowserPage> => {
     if (page.kind !== "Complete") return { state, value: page };
-    const continuation = continuationOf(state, action);
-    if (continuation.kind === "None") throw new Error("続行する認可リクエストがありません");
-    return { state, value: { kind: "ConfirmContinuation", value: continuation.value } };
+    return { state, value: { kind: "ConfirmContinuation", value: continuationOf(state, action) } };
   };
 
   const currentIn = (state: ProviderState, action: BrowserAction): Step<ProviderState, BrowserPage> =>
@@ -115,7 +113,7 @@ export const createBrowserOperations = (rules: Rules, store: Store<ProviderState
       page: store.read((state) => currentIn(state, action).value),
       loginCookie: none(),
     }),
-    complete: (action: BrowserAction, confirmed: Option<Option<AccountId>>): Operated => {
+    complete: (action: BrowserAction, confirmed: Option<AccountId>): Operated => {
       const authorizationCode = issue.authorizationCode();
       const page = store.transact((state) => {
         const current = currentIn(state, action);
