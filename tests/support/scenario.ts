@@ -55,7 +55,7 @@ export const scenarioOf = (m: Module): readonly ScenarioStep[] => {
   const other = some(digestOf("request-2".padEnd(43, "x")));
   const browserSecret = "browser-1".padEnd(43, "x");
   const renewed = digestOf(browserSecret);
-  const start = { browser: "b1", requestCookies: { kind: "map", entries: [] } as const, client: "c1", uri, raw: "", maxAge: none, hint: none, nonce: some("n-0S6_WzA2Mj"), clientState: tag("None"), challengeMethod: "S256", responseType: "code", scope: "openid", requestObject: tag("Absent"), malformed: false, authorizationCode, requestSecret };
+  const start = { browser: "b1", requestCookies: { kind: "map", entries: [] } as const, client: "c1", uri, raw: "", maxAge: none, hint: none, nonce: some("n-0S6_WzA2Mj"), clientState: tag("None"), challengeMethod: "S256", responseType: "code", scope: "openid", requestObject: tag("Absent"), malformed: false, document: none, authorizationCode, requestSecret };
   const exchange = { codeId: digestOf(authorizationCode), client: "c1", credentials: tag("BasicCredentials", "secret-of-client-1-abcdefghijklmnopqrstuvwx"), uri, verifier: some(verifier), accessToken: "token-1".padEnd(43, "x") };
 
   step("認可リクエストを始める", "startRequestAction", { ...start, rid: "r1", challenge: some(challenge) }, "Applied");
@@ -90,5 +90,26 @@ export const scenarioOf = (m: Module): readonly ScenarioStep[] => {
   step("plain の code_challenge_method は、失敗として記録する", "startRequestAction", { ...start, rid: "r3", challenge: some(challenge), challengeMethod: "plain" }, "Applied");
   step("prompt=create の認可リクエストを始める", "startRequestAction", { ...start, rid: "r5", raw: "create", challenge: some(challenge) }, "Applied");
   step("新規登録する", "registerAction", { rid: "r5", actor: "b1", presented: own, account: "a2", browserSecret: "browser-2".padEnd(43, "x") }, "Applied");
+  const client = "https://client.example/client.json";
+  const document = some(record({
+    status: 200,
+    document: some(record({
+      clientId: some(client), redirectUris: { kind: "set", items: [uri] }, applicationType: none, authMethods: none, authMethod: none, grantTypes: none, responseTypes: none,
+      credentials: { kind: "set", items: [] },
+    })),
+  }));
+  const discovered = { ...start, client, document, authorizationCode: "code-2".padEnd(43, "x") };
+  const documentBrowser = "browser-3".padEnd(43, "x");
+  const documentOperation = { rid: "r6", actor: digestOf(documentBrowser), presented: own };
+  const documentExchange = { ...exchange, codeId: digestOf(discovered.authorizationCode), client, credentials: tag("NoCredentials"), accessToken: "token-3".padEnd(43, "x") };
+  step("文書で登録したクライアントの認可リクエストを始める", "startRequestAction", { ...discovered, rid: "r6", challenge: some(challenge) }, "Applied");
+  step("文書の無い認可リクエストは、失敗として記録する", "startRequestAction", { ...discovered, rid: "r7", document: none, challenge: some(challenge) }, "Applied");
+  step("code_challenge の無い、文書で登録したクライアントのリクエストは、失敗として記録する", "startRequestAction", { ...discovered, rid: "r8", challenge: none }, "Applied");
+  step("文書で登録したクライアントのリクエストでログインする", "loginAction", { rid: "r6", actor: "b1", presented: own, account: "a1", browserSecret: documentBrowser }, "Applied");
+  step("文書で登録したクライアントに同意する", "consentAction", { ...documentOperation, account: "a1" }, "Applied");
+  step("文書で登録したクライアントのコードを発行する", "completeAction", { ...documentOperation, authorizationCode: discovered.authorizationCode }, "Applied");
+  step("文書で登録したクライアントは、認証情報を付けると交換できない", "exchangeAction", { ...documentExchange, credentials: exchange.credentials }, "Refused");
+  step("文書で登録した別のクライアントは、コードを交換できない", "exchangeAction", { ...documentExchange, client: "https://attacker.example/client.json" }, "Refused");
+  step("文書で登録したクライアントは、認証情報なしでコードを交換する", "exchangeAction", documentExchange, "Applied");
   return steps;
 };

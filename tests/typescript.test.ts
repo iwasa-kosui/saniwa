@@ -245,7 +245,7 @@ describe("列の絞り込みと連結の生成", () => {
 
 describe("値の等価性", () => {
   const { ValueMap, ValueSet, int } = runtime;
-  const consent = (account: string) => session.Consent.of({ account: session.AccountId.from(account), client: session.ClientId.from("c1"), scope: session.ScopeToken.from("openid") });
+  const consent = (account: string) => session.Consent.of({ account: session.AccountId.from(account), client: session.ClientId.from("c1"), source: session.RegistrationSource.Preregistered, scope: session.ScopeToken.from("openid") });
 
   it("レコードを、参照ではなく値で比較する", () => {
     expect(ValueSet.of(consent("a1")).has(consent("a1"))).toBe(true);
@@ -254,7 +254,7 @@ describe("値の等価性", () => {
   });
 
   it("レコードを作るとき、宣言に無いフィールドを落とす", () => {
-    const row = { account: session.AccountId.from("a1"), client: session.ClientId.from("c1"), scope: session.ScopeToken.from("openid"), createdAt: 1 };
+    const row = { account: session.AccountId.from("a1"), client: session.ClientId.from("c1"), source: session.RegistrationSource.Preregistered, scope: session.ScopeToken.from("openid"), createdAt: 1 };
     expect(ValueSet.of(consent("a1")).has(session.Consent.of(row))).toBe(true);
   });
 
@@ -426,6 +426,16 @@ describe("設定値の検証", () => {
   it("リクエストの Cookie の本数の上限は、2以上49以下だけを受け付ける", () => {
     for (const ok of [2, 49]) expect(start({ requestCookieLimit: runtime.int(ok) }), String(ok)).not.toThrow();
     for (const bad of [-1, 0, 1, 50]) expect(start({ requestCookieLimit: runtime.int(bad) }), String(bad)).toThrow("設定 requestCookieLimit が条件に反しています");
+  });
+
+  it("文書による登録は、設定が Enabled のときだけ使う", () => {
+    const client = session.ClientId.from("https://client.example/client.json");
+    const answered = (setting: session.ClientIdMetadataDocuments) => {
+      const rules = session.create(standardExterns, { ...session.modelConfig, clientIdMetadataDocuments: setting });
+      return [rules.usesMetadataDocument(client), rules.providerMetadata().clientIdMetadataDocumentSupported];
+    };
+    expect(answered(session.ClientIdMetadataDocuments.Enabled)).toEqual([true, true]);
+    expect(answered(session.ClientIdMetadataDocuments.Disabled)).toEqual([false, false]);
   });
 
   it("発行者とエンドポイントは、クエリなどを含まない https の URL だけを受け付ける", () => {

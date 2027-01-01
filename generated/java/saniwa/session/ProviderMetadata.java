@@ -22,7 +22,8 @@ public record ProviderMetadata(
   ValueSet<MetadataValue> promptValuesSupported,
   boolean requestParameterSupported,
   boolean requestUriParameterSupported,
-  boolean authorizationResponseIssParameterSupported
+  boolean authorizationResponseIssParameterSupported,
+  boolean clientIdMetadataDocumentSupported
 ) {
   public ProviderMetadata {
     Objects.requireNonNull(issuer, "issuer");
@@ -61,7 +62,8 @@ public record ProviderMetadata(
       promptValuesSupported,
       requestParameterSupported,
       requestUriParameterSupported,
-      authorizationResponseIssParameterSupported
+      authorizationResponseIssParameterSupported,
+      clientIdMetadataDocumentSupported
     );
   }
 
@@ -84,7 +86,8 @@ public record ProviderMetadata(
       promptValuesSupported,
       requestParameterSupported,
       requestUriParameterSupported,
-      authorizationResponseIssParameterSupported
+      authorizationResponseIssParameterSupported,
+      clientIdMetadataDocumentSupported
     );
   }
 
@@ -107,7 +110,8 @@ public record ProviderMetadata(
       promptValuesSupported,
       requestParameterSupported,
       requestUriParameterSupported,
-      authorizationResponseIssParameterSupported
+      authorizationResponseIssParameterSupported,
+      clientIdMetadataDocumentSupported
     );
   }
 
@@ -130,7 +134,8 @@ public record ProviderMetadata(
       promptValuesSupported,
       requestParameterSupported,
       requestUriParameterSupported,
-      authorizationResponseIssParameterSupported
+      authorizationResponseIssParameterSupported,
+      clientIdMetadataDocumentSupported
     );
   }
 
@@ -153,7 +158,8 @@ public record ProviderMetadata(
       promptValuesSupported,
       requestParameterSupported,
       requestUriParameterSupported,
-      authorizationResponseIssParameterSupported
+      authorizationResponseIssParameterSupported,
+      clientIdMetadataDocumentSupported
     );
   }
 
@@ -176,7 +182,8 @@ public record ProviderMetadata(
       promptValuesSupported,
       requestParameterSupported,
       requestUriParameterSupported,
-      authorizationResponseIssParameterSupported
+      authorizationResponseIssParameterSupported,
+      clientIdMetadataDocumentSupported
     );
   }
 
@@ -199,7 +206,8 @@ public record ProviderMetadata(
       promptValuesSupported,
       requestParameterSupported,
       requestUriParameterSupported,
-      authorizationResponseIssParameterSupported
+      authorizationResponseIssParameterSupported,
+      clientIdMetadataDocumentSupported
     );
   }
 
@@ -222,7 +230,8 @@ public record ProviderMetadata(
       promptValuesSupported,
       requestParameterSupported,
       requestUriParameterSupported,
-      authorizationResponseIssParameterSupported
+      authorizationResponseIssParameterSupported,
+      clientIdMetadataDocumentSupported
     );
   }
 
@@ -245,7 +254,8 @@ public record ProviderMetadata(
       promptValuesSupported,
       requestParameterSupported,
       requestUriParameterSupported,
-      authorizationResponseIssParameterSupported
+      authorizationResponseIssParameterSupported,
+      clientIdMetadataDocumentSupported
     );
   }
 
@@ -268,7 +278,8 @@ public record ProviderMetadata(
       promptValuesSupported,
       requestParameterSupported,
       requestUriParameterSupported,
-      authorizationResponseIssParameterSupported
+      authorizationResponseIssParameterSupported,
+      clientIdMetadataDocumentSupported
     );
   }
 
@@ -291,7 +302,8 @@ public record ProviderMetadata(
       promptValuesSupported,
       requestParameterSupported,
       requestUriParameterSupported,
-      authorizationResponseIssParameterSupported
+      authorizationResponseIssParameterSupported,
+      clientIdMetadataDocumentSupported
     );
   }
 
@@ -314,7 +326,8 @@ public record ProviderMetadata(
       promptValuesSupported,
       requestParameterSupported,
       requestUriParameterSupported,
-      authorizationResponseIssParameterSupported
+      authorizationResponseIssParameterSupported,
+      clientIdMetadataDocumentSupported
     );
   }
 
@@ -337,7 +350,8 @@ public record ProviderMetadata(
       promptValuesSupported,
       requestParameterSupported,
       requestUriParameterSupported,
-      authorizationResponseIssParameterSupported
+      authorizationResponseIssParameterSupported,
+      clientIdMetadataDocumentSupported
     );
   }
 
@@ -360,7 +374,8 @@ public record ProviderMetadata(
       promptValuesSupported,
       requestParameterSupported,
       requestUriParameterSupported,
-      authorizationResponseIssParameterSupported
+      authorizationResponseIssParameterSupported,
+      clientIdMetadataDocumentSupported
     );
   }
 
@@ -383,7 +398,8 @@ public record ProviderMetadata(
       promptValuesSupported,
       requestParameterSupported,
       requestUriParameterSupported,
-      authorizationResponseIssParameterSupported
+      authorizationResponseIssParameterSupported,
+      clientIdMetadataDocumentSupported
     );
   }
 
@@ -406,7 +422,8 @@ public record ProviderMetadata(
       promptValuesSupported,
       requestParameterSupported,
       requestUriParameterSupported,
-      authorizationResponseIssParameterSupported
+      authorizationResponseIssParameterSupported,
+      clientIdMetadataDocumentSupported
     );
   }
 
@@ -429,7 +446,8 @@ public record ProviderMetadata(
       promptValuesSupported,
       requestParameterSupported,
       requestUriParameterSupported,
-      authorizationResponseIssParameterSupported
+      authorizationResponseIssParameterSupported,
+      clientIdMetadataDocumentSupported
     );
   }
 
@@ -452,7 +470,32 @@ public record ProviderMetadata(
       promptValuesSupported,
       requestParameterSupported,
       requestUriParameterSupported,
-      authorizationResponseIssParameterSupported
+      authorizationResponseIssParameterSupported,
+      clientIdMetadataDocumentSupported
+    );
+  }
+
+  public ProviderMetadata withClientIdMetadataDocumentSupported(boolean clientIdMetadataDocumentSupported) {
+    return new ProviderMetadata(
+      issuer,
+      authorizationEndpoint,
+      tokenEndpoint,
+      userinfoEndpoint,
+      jwksUri,
+      scopesSupported,
+      claimsSupported,
+      responseTypesSupported,
+      responseModesSupported,
+      grantTypesSupported,
+      subjectTypesSupported,
+      idTokenSigningAlgValuesSupported,
+      tokenEndpointAuthMethodsSupported,
+      codeChallengeMethodsSupported,
+      promptValuesSupported,
+      requestParameterSupported,
+      requestUriParameterSupported,
+      authorizationResponseIssParameterSupported,
+      clientIdMetadataDocumentSupported
     );
   }
 }

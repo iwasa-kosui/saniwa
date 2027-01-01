@@ -20,7 +20,7 @@ import (
 func account(id string) session.AccountId { return value.Must(session.ParseAccountId(id)) }
 func client(id string) session.ClientId   { return value.Must(session.ParseClientId(id)) }
 func consent(id string) session.Consent {
-	return session.Consent{Account: account(id), Client: client("c1"), Scope: value.Must(session.ParseScopeToken("openid"))}
+	return session.Consent{Account: account(id), Client: client("c1"), Source: session.RegistrationSourcePreregistered, Scope: value.Must(session.ParseScopeToken("openid"))}
 }
 
 func mustPanic(t *testing.T, reason string, run func()) {
@@ -162,12 +162,29 @@ func TestIncompleteInputsPanic(t *testing.T) {
 	})
 }
 
+func TestClientIdMetadataDocumentsSetting(t *testing.T) {
+	document := value.Must(session.ParseClientId("https://client.example/client.json"))
+	for setting, expected := range map[session.ClientIdMetadataDocuments]bool{session.ClientIdMetadataDocumentsEnabled: true, session.ClientIdMetadataDocumentsDisabled: false} {
+		config := session.ModelConfig()
+		config.ClientIdMetadataDocuments = setting
+		p := value.Must(session.New(standard.Externs{}, config))
+		if used, announced := p.UsesMetadataDocument(document), p.ProviderMetadata().ClientIdMetadataDocumentSupported; used != expected || announced != expected {
+			t.Errorf("%s: 文書を使う判定は %v、メタデータは %v です", setting, used, announced)
+		}
+	}
+	mustPanic(t, "宣言に無い値です", func() {
+		config := session.ModelConfig()
+		config.ClientIdMetadataDocuments = ""
+		_, _ = session.New(standard.Externs{}, config)
+	})
+}
+
 // 読み込んでいないトークンを、無いものとして扱うと、有効なトークンを失効させられなくなる
 func TestCodeWithUnloadedTokenIsNotDiscardable(t *testing.T) {
 	p := provider()
 	tokenId := func(id string) session.TokenId { return value.Must(session.ParseTokenId(id)) }
 	expiring := func(at int64) session.Token { return session.Token{ExpiresAt: value.IntOf(at)} }
-	code := session.Code{State: session.CodeStateUsed{Value: tokenId("t1")}}
+	code := session.Code{Source: session.RegistrationSourcePreregistered, State: session.CodeStateUsed{Value: tokenId("t1")}}
 	other := value.EntryOf(tokenId("t9"), expiring(50))
 	discardable := func(present []value.Entry[session.TokenId, session.Token], absent ...session.TokenId) (discardable bool, missing *value.NotLoaded) {
 		missing = value.Attempt(func() {

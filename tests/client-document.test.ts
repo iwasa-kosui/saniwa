@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import * as session from "../generated/typescript/session.ts";
-import { clientIdentifierTable, pathRepresentatives } from "../models/session/abstractions.ts";
+import { clientIdentifierTable, hostRepresentatives, pathRepresentatives } from "../models/session/abstractions.ts";
 import { clientDocumentNotApplied, clientDocumentUnaddressed } from "../models/session/client-document-coverage.ts";
 import { clientDocumentRequirements } from "../models/session/client-document-requirements.ts";
 import { sessionModule } from "../models/session/index.ts";
@@ -118,6 +118,10 @@ describe("検査に使う対応表", () => {
     }
   });
 
+  it("IP アドレスのホストの判定が、ホストのすべての代表値で具体定義と一致する", () => {
+    for (const [, value] of hostRepresentatives) expect(abstracted("isAddressHost", [value]), value).toBe(run(sessionModule, "isAddressHost", [value]));
+  });
+
   it("パスのドットの要素の判定が、パスのすべての代表値で具体定義と一致する", () => {
     for (const [, value] of pathRepresentatives) expect(abstracted("hasDotSegment", [value]), value).toBe(run(sessionModule, "hasDotSegment", [value]));
   });
@@ -128,15 +132,15 @@ describe("草案の要求", () => {
 
   it("草案の版を1つに決め、すべての要求がその版の節を指す", () => {
     expect(draft?.version).toBe("draft-ietf-oauth-client-id-metadata-document-03 (2026-11-02)");
-    for (const { def } of clientDocumentRequirements.filter((r) => r.def.document === "oauth-cimd")) {
-      expect(def.url, def.id).toBe(`https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-${def.section}`);
+    for (const { def } of clientDocumentRequirements.filter((r) => r.def.source.document === "oauth-cimd")) {
+      expect(def.source.url, def.id).toBe(`https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-${def.source.section}`);
     }
   });
 
   it("引用は、強さの語を含み、省略記号を含まない", () => {
     for (const { def } of clientDocumentRequirements) {
-      if (def.keyword !== "語なし") expect(def.quote, def.id).toContain(def.keyword);
-      expect(def.quote, def.id).not.toMatch(/\.\.\.|…/u);
+      if (def.statement.level !== "語なし") expect(def.statement.quote, def.id).toContain(def.statement.level);
+      expect(def.statement.quote, def.id).not.toMatch(/\.\.\.|…/u);
     }
   });
 

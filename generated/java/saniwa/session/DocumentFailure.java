@@ -29,6 +29,8 @@ public sealed interface DocumentFailure {
 
   record NoSupportedResponseType() implements DocumentFailure {}
 
+  record AmbiguousRedirectAddress() implements DocumentFailure {}
+
   record RegistrationRejected(ValueSet<RegistrationRule> value) implements DocumentFailure {
     public RegistrationRejected {
       Objects.requireNonNull(value, "value");

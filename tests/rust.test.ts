@@ -118,7 +118,7 @@ describe("読み込めないトークンの記録", () => {
   const openid: Value = { kind: "set", items: ["openid"] };
   const none = tag("None");
   const code = (state: Value): Value =>
-    record({ account: "a1", client: "c1", redirectUri: "https://client.example/callback", codeChallenge: none, nonce: none, scopes: openid, authTime: 0, expiresAt: 100, state });
+    record({ account: "a1", client: "c1", source: tag("Preregistered"), redirectUri: "https://client.example/callback", codeChallenge: none, nonce: none, scopes: openid, authTime: 0, expiresAt: 100, state });
   const idToken = record({ issuer: "https://op.example", subject: "a1", audience: "c1", expiresAt: 200, issuedAt: 0, authTime: 0, nonce: none });
   const token = (expiresAt: number): Value => record({ code: "k1", account: "a1", client: "c1", scopes: openid, expiresAt, idToken, state: tag("Active") });
   const tokens: Value = { kind: "map", entries: [["t1", token(160)]] };
@@ -176,6 +176,15 @@ describe("リクエストの Cookie の本数の上限の設定", () => {
   it("2以上49以下だけを受け付けて起動する", () => {
     for (const ok of [2, 49]) expect(responseKeys(started(ok)), String(ok)).toEqual([key(true)]);
     for (const bad of [-1, 0, 1, 50]) expect(started(bad), String(bad)).toContain("設定 requestCookieLimit が条件に反しています");
+  });
+});
+
+describe("クライアントのメタデータ文書による登録の設定", () => {
+  it("Disabled では、文書の URL として正しい client_id にも、文書を使わない", () => {
+    const requested = [{ fn: "usesMetadataDocument", args: ["https://client.example/client.json"] }];
+    const answered = (variables: Readonly<Record<string, string>>): readonly string[] =>
+      responseKeys(harness.run(externTable(model, requested) + requestLines(requested), 0, false, variables));
+    expect([answered({}), answered({ SANIWA_CLIENT_ID_METADATA_DOCUMENTS: "Disabled" })]).toEqual([[key(true)], [key(false)]]);
   });
 });
 
@@ -453,11 +462,11 @@ describe("制約つきの型", () => {
     const state: Value = { kind: "variant", tag: "Issued", payload: "k1" };
     const none: Value = { kind: "variant", tag: "None" };
     const empty: Value = { kind: "set", items: [] };
-    const req: Value = { kind: "record", fields: { binding: "h1", client: "c1", redirectUri: "a:", scopes: { kind: "set", items: ["openid"] }, prompts: empty, maxAge: none, idTokenHint: none, codeChallenge: none, nonce: none, clientState: none, expiresAt: 4, state } };
+    const req: Value = { kind: "record", fields: { binding: "h1", client: "c1", source: { kind: "variant", tag: "Preregistered" }, redirectUri: "a:", scopes: { kind: "set", items: ["openid"] }, prompts: empty, maxAge: none, idTokenHint: none, codeChallenge: none, nonce: none, clientState: none, expiresAt: 4, state } };
     const pending: Value = { kind: "record", fields: { selected: { kind: "variant", tag: "Some", payload: "a1" }, done: empty, authenticated: none } };
     const ctx: Value = {
       kind: "record",
-      fields: { accounts: empty, session: { kind: "map", entries: [["a1", 0]] }, consents: { kind: "set", items: [{ kind: "record", fields: { account: "a1", client: "c1", scope: "openid" } }] } },
+      fields: { accounts: empty, session: { kind: "map", entries: [["a1", 0]] }, consents: { kind: "set", items: [{ kind: "record", fields: { account: "a1", client: "c1", source: { kind: "variant", tag: "Preregistered" }, scope: "openid" } }] } },
     };
     // code の有効期限は now に2秒を足した時刻になる
     const at = (now: number): string => harness.run(requestLines([{ fn: "authorize", args: [req, pending, ctx, now] }]));

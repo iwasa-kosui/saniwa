@@ -136,9 +136,16 @@ const broken: readonly (readonly [string, Changed])[] = [
   ["NoSupportedMethod", { authMethods: methods("private_key_jwt") }],
   ["NoSupportedGrantType", { grantTypes: methods("refresh_token") }],
   ["NoSupportedResponseType", { responseTypes: methods("token") }],
+  ["AmbiguousRedirectAddress", { redirectUris: set("https://127.1/callback#a") }],
 ];
 
 const laterBroken = (index: number): Changed => broken.slice(index).toReversed().reduce<Changed>((all, [, changed]) => ({ ...all, ...changed }), { redirectUris: set() });
+
+const ambiguousHosts = [
+  "127.1", "127.0.1", "127.0.0.2", "127.255.255.254", "127.000.000.001", "2130706433", "0x7f.0.0.1", "0x7f000001", "0x7f.1", "0177.0.0.1", "0", "0.0.0.0", "203.0.113.5",
+  "[::]", "[0:0:0:0:0:0:0:1]", "[::0001]", "[::ffff:127.0.0.1]", "[::ffff:7f00:1]", "[2001:db8::1]",
+];
+const namedHosts = ["app1.example", "127.0.0.1.example", "0x7f.example", "xn--r8jz45g.example", "app.xn--p1ai", "xn--p1ai", "localhost1.example"];
 
 const documentSteps: readonly ClientDocumentStep[] = [
   check("最小の文書を受け入れ、web の公開クライアントとして登録内容を返す", {}, accepted),
@@ -183,6 +190,11 @@ const documentSteps: readonly ClientDocumentStep[] = [
   check("対応する response_type を挙げない文書は、受け入れない", { responseTypes: methods("code id_token") }, failure("NoSupportedResponseType")),
   check("response_types が空の文書は、省略とみなさず、受け入れない", { responseTypes: methods() }, failure("NoSupportedResponseType")),
 
+  ...ambiguousHosts.map((host) =>
+    check(`https://${host} の redirect_uri を載せた文書は、受け入れない`, { redirectUris: set(callback, `https://${host}/callback`) }, failure("AmbiguousRedirectAddress"))),
+  ...["127.0.0.1", "[::1]", "localhost", ...namedHosts].map((host) =>
+    check(`https://${host} の redirect_uri を載せた文書は、受け入れる`, { redirectUris: set(`https://${host}:8443/callback`) }, registered("Web", `https://${host}:8443/callback`))),
+  check("独自スキームの redirect_uri のホストは、IP アドレスでも受け入れる", { applicationType: some(tag("Native")), redirectUris: set("com.example.app://127.1/callback") }, registered("Native", "com.example.app://127.1/callback")),
   check("redirect_uri の無い文書は、受け入れない", { redirectUris: set() }, rejectedBy("RedirectUrisPresent")),
   check("application_type が無く、http のループバックだけを載せた文書は、ネイティブとして受け入れる", { redirectUris: set(loopback) }, registered("Native", loopback)),
   check("application_type が無く、http の localhost を載せた文書も、ネイティブとして受け入れる", { redirectUris: set("http://localhost/callback") }, registered("Native", "http://localhost/callback")),
@@ -202,14 +214,111 @@ const documentSteps: readonly ClientDocumentStep[] = [
   step("読み取れなかった文書でも、client_id の失敗を先に返す", "documentRegistration", ["http://client.example/client.json", record({ status: 200, document: none })], failure("InvalidClientIdentifier")),
 ];
 
+const secureCallback = "https://app.example/callback";
+const presented = (host: string, redirectHost: string, redirectScheme: string, mayReachLocalApp: boolean, port: Value = none, redirectPort: Value = none): Value =>
+  some(record({ host, port, redirectHost, redirectPort, redirectScheme, mayReachLocalApp }));
+const present = (label: string, clientId: string, redirectUri: string, expected: Value): ClientDocumentStep => step(label, "clientPresentation", [clientId, redirectUri], expected);
+
+const register = (label: string, clientId: string, document: Value, expected: Value): ClientDocumentStep => step(label, "discoveredRegistrationOf", [clientId, document], expected);
+const secret = "secret-of-client-1-abcdefghijklmnopqrstuvwx";
+const authenticate = (label: string, clientId: string, credentials: Value, expected: boolean): ClientDocumentStep =>
+  step(label, "discoveredClientAuthenticated", [clientId, credentials], expected);
+
+const complete = (label: string, clientId: string, source: "Preregistered" | "Document", redirectUri: string, discovered: Value): ClientDocumentStep =>
+  step(label, "authorizationResponse", [record({
+    request: some(record({
+      binding: "h1", client: clientId, source: tag(source), redirectUri, scopes: set("openid"), prompts: set(), maxAge: none, idTokenHint: none, codeChallenge: none, nonce: none, clientState: none, expiresAt: 4,
+      state: tag("Pending", record({ selected: none, done: set(), authenticated: none })),
+    })),
+    presented: some("h1"), context: record({ accounts: set("a1"), session: { kind: "map", entries: [["a1", 0]] }, consents: set(record({ account: "a1", client: clientId, source: tag(source), scope: "openid" })) }),
+    now: 0, issued: none, refusal: none,
+  })], tag("Complete", record({ discovered })));
+
+const discoveredClientScenario: readonly ClientDocumentStep[] = [
+  step("文書の URL として正しく、登録済みでない client_id には、文書を使う", "usesMetadataDocument", [client], true),
+  step("ホストが IP アドレスの client_id にも、文書を使う", "usesMetadataDocument", ["https://127.0.0.1/client.json"], true),
+  step("登録済みの client_id には、文書を使わない", "usesMetadataDocument", ["c1"], false),
+  ...rejectedUrls.map(([what, url]) => step(`${what} client_id には、文書を使わない: ${url}`, "usesMetadataDocument", [url], false)),
+  present("client_id と redirect_uri のホスト名を区別して渡す", client, secureCallback, presented("client.example", "app.example", "https", false)),
+  present("国際化ドメイン名は、xn-- の表記のまま渡す", "https://xn--r8jz45g.example/client.json", secureCallback, presented("xn--r8jz45g.example", "app.example", "https", false)),
+  present("独自スキームの redirect_uri は、端末のアプリに届く可能性があると示す", client, "com.example.app:/callback", presented("client.example", "", "com.example.app", true)),
+  present("ホストを持つ独自スキームの redirect_uri も、端末のアプリに届く可能性があると示す", client, "com.example.app://client.example/callback", presented("client.example", "client.example", "com.example.app", true)),
+  present("http の redirect_uri は、端末のアプリに届く可能性があると示す", client, "http://127.0.0.2/callback", presented("client.example", "127.0.0.2", "http", true)),
+  ...["127.0.0.1", "[::1]", "localhost", "app.localhost"].flatMap((host) =>
+    ["http", "https"].map((scheme) =>
+      present(`${scheme}://${host} の redirect_uri は、端末のアプリに届く可能性があると示す`, client, `${scheme}://${host}:8080/callback`, presented("client.example", host, scheme, true, none, some("8080"))))),
+  present("localhost で始まる別の名前は、端末のアプリに届く可能性があると示さない", client, "https://localhost.example/callback", presented("client.example", "localhost.example", "https", false)),
+  present("client_id のポートと redirect_uri のポートを区別して渡す", "https://client.example:8443/client.json", "https://app.example:9443/callback",
+    presented("client.example", "app.example", "https", false, some("8443"), some("9443"))),
+  present("URL に書かれた既定のポートは、書かれたとおりに渡す", withPort, "https://app.example:443/callback", presented("client.example", "app.example", "https", false, some("443"), some("443"))),
+  present("登録済みのクライアントには、値を渡さない", "c1", callback, none),
+  present("どちらの方法でも登録できない client_id には、値を渡さない", "cx", callback, none),
+  register("文書で登録する client_id は、受け入れた文書から登録内容を作る", client, some(responseOf({})), accepted),
+  register("文書で登録する client_id の文書が無ければ、失敗を返す", client, none, failure("ClientDocumentUnavailable")),
+  register("文書の検証に失敗したら、理由の詳細を含めずに失敗を返す", client, some(responseOf({}, 404)), failure("ClientDocumentRejected")),
+  ...[408, 429, 500, 503, 599].map((status) => register(`状態コード ${status} の応答は、一時的な失敗とする`, client, some(responseOf({}, status)), failure("ClientDocumentUnavailable"))),
+  ...[204, 302, 404, 410, 499, 600].map((status) => register(`状態コード ${status} の応答は、文書を受け入れない失敗とする`, client, some(responseOf({}, status)), failure("ClientDocumentRejected"))),
+  register("文書を使わない client_id は、文書があっても未登録とする", "cx", some(responseOf({ clientId: some("cx") })), failure("UnknownClient")),
+  authenticate("認証情報の無い、文書で登録するクライアントの認証は成功する", client, tag("NoCredentials"), true),
+  authenticate("Basic の認証情報を付けた、文書で登録するクライアントの認証は失敗する", client, tag("BasicCredentials", secret), false),
+  authenticate("本文の認証情報を付けた、文書で登録するクライアントの認証は失敗する", client, tag("PostCredentials", secret), false),
+  authenticate("文書を使わない client_id の認証は失敗する", "cx", tag("NoCredentials"), false),
+  step("文書で登録したクライアントのログインの画面に、ホスト名を含める", "authorizationResponse", [record({
+    request: some(record({
+      binding: "h1", client, source: tag("Document"), redirectUri: callback, scopes: set("openid"), prompts: set(), maxAge: none, idTokenHint: none, codeChallenge: none, nonce: none, clientState: none, expiresAt: 4,
+      state: tag("Pending", record({ selected: none, done: set(), authenticated: none })),
+    })),
+    presented: some("h1"), context: record({ accounts: set("a1"), session: { kind: "map", entries: [] }, consents: set() }), now: 0, issued: none, refusal: none,
+  })], tag("Interact", record({ status: 200, client, discovered: presented("client.example", "client.example", "https", false), screen: tag("Login", tag("AnyAccount")), refusal: none }))),
+  complete("発行だけが残る、文書で登録したクライアントの応答に、ホスト名、ポート、警告を含める", "https://client.example:8443/client.json", "Document", "http://127.0.0.1:8080/callback",
+    presented("client.example", "127.0.0.1", "http", true, some("8443"), some("8080"))),
+  complete("発行だけが残る、登録済みのクライアントの応答には、値を含めない", "c1", "Preregistered", callback, none),
+];
+
+const exchangedCode = (clientId: string, codeChallenge: Value, source: "Preregistered" | "Document"): Value =>
+  record({ account: "a1", client: clientId, source: tag(source), redirectUri: callback, codeChallenge, nonce: none, scopes: set("openid"), authTime: 0, expiresAt: 2, state: tag("Issued") });
+const exchange = (label: string, code: Value, clientId: string, verifier: Value, error: string, credentials: Value = tag("NoCredentials")): ClientDocumentStep =>
+  step(label, "exchangeCode", [code, record({ client: clientId, credentials, redirectUri: callback, verifier }), 0, "t1", "k1"], tag("Err", tag(error)));
+const usedCode = (clientId: string, source: "Preregistered" | "Document"): Value =>
+  record({ account: "a1", client: clientId, source: tag(source), redirectUri: callback, codeChallenge: challenge, nonce: none, scopes: set("openid"), authTime: 0, expiresAt: 2, state: tag("Used", "t1") });
+const challenge = some("E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM");
+const matchingVerifier = some("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk");
+
+const deregisteredClientScenario: readonly ClientDocumentStep[] = [
+  exchange("登録を取り消す前に発行した、code_challenge の無いコードは交換できない", exchangedCode(client, none, "Preregistered"), client, none, "InvalidGrant"),
+  exchange("登録を取り消す前に発行したコードは、code_verifier が一致しても交換できない", exchangedCode(client, challenge, "Preregistered"), client, matchingVerifier, "InvalidGrant"),
+  exchange("文書で登録するクライアントは、code_challenge のあるコードを、code_verifier なしで交換できない", exchangedCode(client, challenge, "Document"), client, none, "InvalidGrant"),
+  exchange("登録を取り消す前に使用したコードの再提示は、再利用と判定せず、invalid_grant にする", usedCode(client, "Preregistered"), client, matchingVerifier, "InvalidGrant"),
+  exchange("出どころが変わらない使用済みコードの再提示は、再利用と判定する", usedCode(client, "Document"), client, matchingVerifier, "CodeReplayed"),
+  step("登録を取り消す前に発行したコードは、出どころが一致しない", "codeSourceMatches", [exchangedCode(client, challenge, "Preregistered")], false),
+  step("文書で登録するクライアントのコードは、出どころが一致する", "codeSourceMatches", [exchangedCode(client, challenge, "Document")], true),
+  step("登録済みのクライアントのコードは、出どころが一致する", "codeSourceMatches", [exchangedCode("c1", none, "Preregistered")], true),
+  step("文書から登録へ切り替わる前に発行したコードは、出どころが一致しない", "codeSourceMatches", [exchangedCode("c1", challenge, "Document")], false),
+  step("登録済みのクライアントの開始の失敗は、リダイレクトで返す", "startFailureOf", ["c1", tag("Redirected", tag("InvalidRequest"))], tag("Redirected", tag("InvalidRequest"))),
+  step("文書で登録するクライアントの開始の失敗は、リダイレクトで返さない", "startFailureOf", [client, tag("Redirected", tag("InvalidRequest"))], tag("NotRedirected", tag("UntrustedDestination"))),
+  step("文書で登録するクライアントのリダイレクトを伴わない失敗は、理由を変えない", "startFailureOf", [client, tag("NotRedirected", tag("ClientDocumentRejected"))], tag("NotRedirected", tag("ClientDocumentRejected"))),
+  ...ambiguousHosts.map((host) => step(`${host} は、IP アドレスとみなす`, "isAddressHost", [host], true)),
+  ...["localhost", "client.example", ...namedHosts].map((host) => step(`${host} は、IP アドレスとみなさない`, "isAddressHost", [host], false)),
+  step("IP アドレスの https の redirect_uri を見つける", "isAmbiguousAddressUri", ["https://127.1/callback"], true),
+  step("IP アドレスでも、https でない redirect_uri は見つけない", "isAmbiguousAddressUri", ["com.example.app://127.1/callback"], false),
+  step("IP アドレスの redirect_uri を載せた文書は、失敗の理由を返す", "documentAddressFailure", [record({ ...document, redirectUris: set("https://127.1/callback") })], some(tag("AmbiguousRedirectAddress"))),
+  step("IP アドレスの redirect_uri を載せない文書は、失敗の理由を返さない", "documentAddressFailure", [record(document)], none),
+  ...Array.from({ length: 10 }, (_, digit) => step(`${digit} を含む要素を見つける`, "hasDigit", [`a${digit}b`], true)),
+  step("数字を含まない要素は、見つけない", "hasDigit", ["example"], false),
+];
+
 export const clientDocumentScenario: readonly ClientDocumentStep[] = [
   ...urlSteps,
   step("読み取る文書の上限は、5120バイトとする", "documentReadLimit", [], 5120),
   ...documentSteps,
+  ...discoveredClientScenario,
+  ...deregisteredClientScenario,
   ...invalidClientSteps,
   ...unusualNameSteps,
   step("状態コードが 200 の応答から、文書を取り出す", "readDocument", [responseOf({})], tag("Ok", record(document))),
   step("状態コードが 404 の応答からは、文書を取り出さない", "readDocument", [responseOf({}, 404)], failure("UnexpectedStatus")),
+  ...[408, 429, 500, 599].map((status) => step(`状態コード ${status} は、一時的な失敗を示す`, "isTemporaryDocumentStatus", [status], true)),
+  ...[404, 410, 499, 600].map((status) => step(`状態コード ${status} は、一時的な失敗を示さない`, "isTemporaryDocumentStatus", [status], false)),
   step("部品がすべての条件を満たせば、認める", "clientIdentifierPartsAllowed", [record({ ...issuerParts, host: "client.example", path: "/client.json" })], true),
   ...dotSegments.map((segment) => step(`パスの要素 ${segment} を見つける`, "hasDotSegment", [`/a/${segment}/b`], true)),
   step("ドットだけでない要素は、見つけない", "hasDotSegment", ["/.a/b./..."], false),

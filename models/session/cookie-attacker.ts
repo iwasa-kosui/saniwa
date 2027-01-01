@@ -42,6 +42,7 @@ import {
   clientCandidates,
   clientStateChoices,
   consents,
+  expectedSourceOf,
   hintChoices,
   issuances,
   malformedChoices,
@@ -351,7 +352,7 @@ export const reachVictimConsentsToAttackerRequest = reach(
         waiting.get("selected").eq(some(victim))
           .and(waiting.get("done").contains(Operation.of("Consent")))
           .and(requests.at(started).get("scopes").forall("scope", (scope) =>
-            consents.contains(Consent.make({ account: victim, client: requests.at(started).get("client"), scope }))))),
+            consents.contains(Consent.make({ account: victim, client: requests.at(started).get("client"), source: expectedSourceOf(requests.at(started).get("client")), scope }))))),
       Issued: () => bool(false),
       Failed: () => bool(false),
     })),
