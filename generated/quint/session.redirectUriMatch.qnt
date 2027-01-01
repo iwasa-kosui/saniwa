@@ -65,6 +65,7 @@ module session {
   type Option_UriPort = | Option_UriPort_Some(UriPort) | Option_UriPort_None
   type Option_UriQuery = | Option_UriQuery_Some(UriQuery) | Option_UriQuery_None
   type Option_UriUserinfo = | Option_UriUserinfo_Some(UriUserinfo) | Option_UriUserinfo_None
+  type Result_ClientRegistration_NoRedirectReason = | Result_ClientRegistration_NoRedirectReason_Ok(ClientRegistration) | Result_ClientRegistration_NoRedirectReason_Err(NoRedirectReason)
   type Result_Set_Prompt_PromptError = | Result_Set_Prompt_PromptError_Ok(Set[Prompt]) | Result_Set_Prompt_PromptError_Err(PromptError)
   type Result_UriParts_UriError = | Result_UriParts_UriError_Ok(UriParts) | Result_UriParts_UriError_Err(UriError)
   pure val registeredClients: (ClientId -> ClientRegistration) = Map(("c1", { applicationType: Option_ApplicationType_None, redirectUris: Set("uri_callback"), authentication: ClientAuthentication_SecretBasic("digest_1") }), ("c2", { applicationType: Option_ApplicationType_Some(ApplicationType_Web), redirectUris: Set("uri_callback_slash"), authentication: ClientAuthentication_SecretPost("digest_2") }), ("c3", { applicationType: Option_ApplicationType_Some(ApplicationType_Native), redirectUris: Set("uri_custom", "uri_loopback", "uri_web_loopback"), authentication: ClientAuthentication_NoAuthentication }), ("c4", { applicationType: Option_ApplicationType_Some(ApplicationType_Web), redirectUris: Set("uri_web_loopback"), authentication: ClientAuthentication_NoAuthentication }))
@@ -94,6 +95,12 @@ module session {
   // S256 の code_challenge を code_verifier から計算する
   // Quint 向けの抽象で置換 (具体定義は DSL に保持)
   pure def s256Challenge(verifier: CodeVerifier): CodeChallenge = if ((verifier == "verifier_rfc")) "challenge_rfc" else if ((verifier == "verifier_a")) "challenge_a" else "challenge_b"
+  
+  // 認可の開始で、client_id からクライアントの登録内容を求める。登録内容が無ければ、リダイレクトしない失敗の理由を返す
+  // 制約 session/destination/known-client: client_id が登録済みでなければ、リダイレクトしない
+  //   出典: rfc6749/redirect-error/no-automatic-redirect RFC 6749 4.1.2.1 (MUST NOT)
+  //   出典: oidc-core/auth-request/validate OpenID Connect Core 1.0 3.1.2.2 (MUST)
+  pure def registrationOf(client: ClientId): Result_ClientRegistration_NoRedirectReason = if (not(registeredClients.keys().contains(client))) Result_ClientRegistration_NoRedirectReason_Err(NoRedirectReason_UnknownClient) else Result_ClientRegistration_NoRedirectReason_Ok(registeredClients.get(client))
   
   // 認可コードから、保存に使う識別子を求める
   // Quint 向けの抽象で置換 (具体定義は DSL に保持)
@@ -227,15 +234,12 @@ module session {
   //   出典: saniwa/scope/openid-required 設計判断
   pure def parameterError(params: StartParams): Option_RedirectError = if (params.malformed) Option_RedirectError_Some(RedirectError_InvalidRequest) else if ((params.requestObject == RequestObjectUse_Request)) Option_RedirectError_Some(RedirectError_RequestNotSupported) else if ((params.requestObject == RequestObjectUse_RequestUri)) Option_RedirectError_Some(RedirectError_RequestUriNotSupported) else if ((params.responseType == "response_type_empty")) Option_RedirectError_Some(RedirectError_InvalidRequest) else if (not(supportedResponseTypes.contains(params.responseType))) Option_RedirectError_Some(RedirectError_UnsupportedResponseType) else if (not(includesOpenid(requestedScopes(params.scope)))) Option_RedirectError_Some(RedirectError_InvalidScope) else if (challengeMethodSupported(params)) Option_RedirectError_None else Option_RedirectError_Some(RedirectError_InvalidRequest)
   
-  // client_id と redirect_uri が登録済みか検証し、不正ならリダイレクトしない失敗の理由を返す
-  // 制約 session/destination/known-client: client_id が登録済みでなければ、リダイレクトしない
-  //   出典: rfc6749/redirect-error/no-automatic-redirect RFC 6749 4.1.2.1 (MUST NOT)
-  //   出典: oidc-core/auth-request/validate OpenID Connect Core 1.0 3.1.2.2 (MUST)
+  // redirect_uri がクライアントの登録内容と一致するか検証し、一致しなければリダイレクトしない失敗の理由を返す
   // 制約 session/destination/registered-uri: redirect_uri が登録値のいずれかと一致しなければ、リダイレクトしない
   //   出典: rfc6749/redirect-error/no-automatic-redirect RFC 6749 4.1.2.1 (MUST NOT)
   //   出典: oidc-core/redirect-uri/exact-match OpenID Connect Core 1.0 3.1.2.1 (MUST)
   //   出典: oidc-core/auth-request/validate OpenID Connect Core 1.0 3.1.2.2 (MUST)
-  pure def checkDestination(client: ClientId, uri: RedirectUri): Option_NoRedirectReason = if (not(registeredClients.keys().contains(client))) Option_NoRedirectReason_Some(NoRedirectReason_UnknownClient) else if (registeredClients.get(client).redirectUris.exists(registered => redirectUriMatches(effectiveApplicationType(registeredClients.get(client).applicationType), registered, uri))) Option_NoRedirectReason_None else Option_NoRedirectReason_Some(NoRedirectReason_MismatchedRedirectUri)
+  pure def checkDestination(registeredClient: ClientRegistration, uri: RedirectUri): Option_NoRedirectReason = if (registeredClient.redirectUris.exists(registered => redirectUriMatches(effectiveApplicationType(registeredClient.applicationType), registered, uri))) Option_NoRedirectReason_None else Option_NoRedirectReason_Some(NoRedirectReason_MismatchedRedirectUri)
   
   // prompt を空白区切りで分解し、未知の値があれば拒否する
   // Quint 向けの抽象で置換 (具体定義は DSL に保持)
@@ -461,19 +465,22 @@ module session {
   //   出典: saniwa/settings/pkce-requirement 設計判断
   // 制約 session/start/authorization-outcome: 認可の結果を、リクエストの状態に対応づける
   //   出典: saniwa/request/authorization-outcome 設計判断
-  pure def startRequest(params: StartParams, ctx: Context, now: int, codeId: CodeId, binding: RequestBindingId, settings: OpSettings): Started = match checkDestination(params.client, params.redirectUri) {
-    | Option_NoRedirectReason_Some(reason) => { request: { client: params.client, redirectUri: params.redirectUri, scopes: requestedScopes(params.scope), prompts: Set(), maxAge: params.maxAge, idTokenHint: params.idTokenHint, state: RequestState_Failed(Failure_NotRedirected(reason)) }, code: Option_Code_None }
-    | Option_NoRedirectReason_None => match parameterError(params) {
-        | Option_RedirectError_Some(error) => { request: { client: params.client, redirectUri: params.redirectUri, scopes: requestedScopes(params.scope), prompts: Set(), maxAge: params.maxAge, idTokenHint: params.idTokenHint, state: RequestState_Failed(Failure_Redirected(error)) }, code: Option_Code_None }
-        | Option_RedirectError_None => match parsePrompt(params.prompt) {
-            | Result_Set_Prompt_PromptError_Err(_) => { request: { client: params.client, redirectUri: params.redirectUri, scopes: requestedScopes(params.scope), prompts: Set(), maxAge: params.maxAge, idTokenHint: params.idTokenHint, state: RequestState_Failed(Failure_Redirected(RedirectError_InvalidRequest)) }, code: Option_Code_None }
-            | Result_Set_Prompt_PromptError_Ok(prompts) => if (hasPromptConflict(prompts)) { request: { client: params.client, redirectUri: params.redirectUri, scopes: requestedScopes(params.scope), prompts: prompts, maxAge: params.maxAge, idTokenHint: params.idTokenHint, state: RequestState_Failed(Failure_Redirected(RedirectError_InvalidRequest)) }, code: Option_Code_None } else if (((params.codeChallenge == Option_CodeChallenge_None) and pkceRequired(settings, registeredClients.get(params.client).authentication))) { request: { client: params.client, redirectUri: params.redirectUri, scopes: requestedScopes(params.scope), prompts: prompts, maxAge: params.maxAge, idTokenHint: params.idTokenHint, state: RequestState_Failed(Failure_Redirected(RedirectError_InvalidRequest)) }, code: Option_Code_None } else {
-                val base = { client: params.client, redirectUri: params.redirectUri, scopes: requestedScopes(params.scope), prompts: prompts, maxAge: params.maxAge, idTokenHint: params.idTokenHint, state: RequestState_Pending(initialPending) }
-                match authorize(base, initialPending, ctx, now) {
-                  | Authorization_Waiting(pending) => { request: base.with("state", RequestState_Pending(pending)), code: Option_Code_None }
-                  | Authorization_Granted(code) => { request: base.with("state", RequestState_Issued(codeId)), code: Option_Code_Some(code) }
-                  | Authorization_Rejected(failure) => { request: base.with("state", RequestState_Failed(failure)), code: Option_Code_None }
-                }
+  pure def startRequest(params: StartParams, ctx: Context, now: int, codeId: CodeId, binding: RequestBindingId, settings: OpSettings): Started = match registrationOf(params.client) {
+    | Result_ClientRegistration_NoRedirectReason_Err(reason) => { request: { client: params.client, redirectUri: params.redirectUri, scopes: requestedScopes(params.scope), prompts: Set(), maxAge: params.maxAge, idTokenHint: params.idTokenHint, state: RequestState_Failed(Failure_NotRedirected(reason)) }, code: Option_Code_None }
+    | Result_ClientRegistration_NoRedirectReason_Ok(registration) => match checkDestination(registration, params.redirectUri) {
+        | Option_NoRedirectReason_Some(reason) => { request: { client: params.client, redirectUri: params.redirectUri, scopes: requestedScopes(params.scope), prompts: Set(), maxAge: params.maxAge, idTokenHint: params.idTokenHint, state: RequestState_Failed(Failure_NotRedirected(reason)) }, code: Option_Code_None }
+        | Option_NoRedirectReason_None => match parameterError(params) {
+            | Option_RedirectError_Some(error) => { request: { client: params.client, redirectUri: params.redirectUri, scopes: requestedScopes(params.scope), prompts: Set(), maxAge: params.maxAge, idTokenHint: params.idTokenHint, state: RequestState_Failed(Failure_Redirected(error)) }, code: Option_Code_None }
+            | Option_RedirectError_None => match parsePrompt(params.prompt) {
+                | Result_Set_Prompt_PromptError_Err(_) => { request: { client: params.client, redirectUri: params.redirectUri, scopes: requestedScopes(params.scope), prompts: Set(), maxAge: params.maxAge, idTokenHint: params.idTokenHint, state: RequestState_Failed(Failure_Redirected(RedirectError_InvalidRequest)) }, code: Option_Code_None }
+                | Result_Set_Prompt_PromptError_Ok(prompts) => if (hasPromptConflict(prompts)) { request: { client: params.client, redirectUri: params.redirectUri, scopes: requestedScopes(params.scope), prompts: prompts, maxAge: params.maxAge, idTokenHint: params.idTokenHint, state: RequestState_Failed(Failure_Redirected(RedirectError_InvalidRequest)) }, code: Option_Code_None } else if (((params.codeChallenge == Option_CodeChallenge_None) and pkceRequired(settings, registration.authentication))) { request: { client: params.client, redirectUri: params.redirectUri, scopes: requestedScopes(params.scope), prompts: prompts, maxAge: params.maxAge, idTokenHint: params.idTokenHint, state: RequestState_Failed(Failure_Redirected(RedirectError_InvalidRequest)) }, code: Option_Code_None } else {
+                    val base = { client: params.client, redirectUri: params.redirectUri, scopes: requestedScopes(params.scope), prompts: prompts, maxAge: params.maxAge, idTokenHint: params.idTokenHint, state: RequestState_Pending(initialPending) }
+                    match authorize(base, initialPending, ctx, now) {
+                      | Authorization_Waiting(pending) => { request: base.with("state", RequestState_Pending(pending)), code: Option_Code_None }
+                      | Authorization_Granted(code) => { request: base.with("state", RequestState_Issued(codeId)), code: Option_Code_Some(code) }
+                      | Authorization_Rejected(failure) => { request: base.with("state", RequestState_Failed(failure)), code: Option_Code_None }
+                    }
+                  }
               }
           }
       }
@@ -559,7 +566,7 @@ module session {
   //   出典: oidc-core/auth-request/validate OpenID Connect Core 1.0 3.1.2.2 (MUST)
   val invalidDestinationNotRedirected = requests.keys().forall(request => (not((registeredClients.keys().contains(requests.get(request).client) and registeredClients.get(requests.get(request).client).redirectUris.exists(registered => match parseRedirectUri(registered) {
     | Result_UriParts_UriError_Ok(registeredParts) => match parseRedirectUri(requests.get(request).redirectUri) {
-        | Result_UriParts_UriError_Ok(requestedParts) => ((((((registeredParts.scheme == requestedParts.scheme) and (registeredParts.hasAuthority == requestedParts.hasAuthority)) and (registeredParts.host == requestedParts.host)) and (registeredParts.path == requestedParts.path)) and (registeredParts.query == requestedParts.query)) and ((registeredParts.port == requestedParts.port) or (((effectiveApplicationType(registeredClients.get(requests.get(request).client).applicationType) == ApplicationType_Native) and ((registeredParts.scheme == "scheme_http") and loopbackHosts.contains(registeredParts.host))) and ((requestedParts.scheme == "scheme_http") and loopbackHosts.contains(requestedParts.host)))))
+        | Result_UriParts_UriError_Ok(requestedParts) => ((((((registeredParts.scheme == requestedParts.scheme) and (registeredParts.hasAuthority == requestedParts.hasAuthority)) and (registeredParts.host == requestedParts.host)) and (registeredParts.path == requestedParts.path)) and (registeredParts.query == requestedParts.query)) and ((registeredParts.port == requestedParts.port) or (((registeredClients.keys().contains(requests.get(request).client) and (effectiveApplicationType(registeredClients.get(requests.get(request).client).applicationType) == ApplicationType_Native)) and ((registeredParts.scheme == "scheme_http") and loopbackHosts.contains(registeredParts.host))) and ((requestedParts.scheme == "scheme_http") and loopbackHosts.contains(requestedParts.host)))))
         | Result_UriParts_UriError_Err(_) => false
       }
     | Result_UriParts_UriError_Err(_) => false
@@ -586,7 +593,7 @@ module session {
   //   出典: rfc8252/claimed-https/record-client-type RFC 8252 7.2 (REQUIRED)
   val redirectUriAllowed = codes.keys().forall(codeId => (registeredClients.keys().contains(codes.get(codeId).client) and registeredClients.get(codes.get(codeId).client).redirectUris.exists(registered => match parseRedirectUri(registered) {
     | Result_UriParts_UriError_Ok(registeredParts) => match parseRedirectUri(codes.get(codeId).redirectUri) {
-        | Result_UriParts_UriError_Ok(requestedParts) => ((((((registeredParts.scheme == requestedParts.scheme) and (registeredParts.hasAuthority == requestedParts.hasAuthority)) and (registeredParts.host == requestedParts.host)) and (registeredParts.path == requestedParts.path)) and (registeredParts.query == requestedParts.query)) and ((registeredParts.port == requestedParts.port) or (((effectiveApplicationType(registeredClients.get(codes.get(codeId).client).applicationType) == ApplicationType_Native) and ((registeredParts.scheme == "scheme_http") and loopbackHosts.contains(registeredParts.host))) and ((requestedParts.scheme == "scheme_http") and loopbackHosts.contains(requestedParts.host)))))
+        | Result_UriParts_UriError_Ok(requestedParts) => ((((((registeredParts.scheme == requestedParts.scheme) and (registeredParts.hasAuthority == requestedParts.hasAuthority)) and (registeredParts.host == requestedParts.host)) and (registeredParts.path == requestedParts.path)) and (registeredParts.query == requestedParts.query)) and ((registeredParts.port == requestedParts.port) or (((registeredClients.keys().contains(codes.get(codeId).client) and (effectiveApplicationType(registeredClients.get(codes.get(codeId).client).applicationType) == ApplicationType_Native)) and ((registeredParts.scheme == "scheme_http") and loopbackHosts.contains(registeredParts.host))) and ((requestedParts.scheme == "scheme_http") and loopbackHosts.contains(requestedParts.host)))))
         | Result_UriParts_UriError_Err(_) => false
       }
     | Result_UriParts_UriError_Err(_) => false
@@ -611,7 +618,7 @@ module session {
   //   出典: saniwa/redirect-uri/loopback-exception-http-only 設計判断
   val portVariesOnlyForNativeLoopback = codes.keys().forall(codeId => (registeredClients.keys().contains(codes.get(codeId).client) implies registeredClients.get(codes.get(codeId).client).redirectUris.forall(registered => match parseRedirectUri(registered) {
     | Result_UriParts_UriError_Ok(registeredParts) => match parseRedirectUri(codes.get(codeId).redirectUri) {
-        | Result_UriParts_UriError_Ok(requestedParts) => (((((((registeredParts.scheme == requestedParts.scheme) and (registeredParts.hasAuthority == requestedParts.hasAuthority)) and (registeredParts.host == requestedParts.host)) and (registeredParts.path == requestedParts.path)) and (registeredParts.query == requestedParts.query)) and (registeredParts.port != requestedParts.port)) implies (((effectiveApplicationType(registeredClients.get(codes.get(codeId).client).applicationType) == ApplicationType_Native) and ((registeredParts.scheme == "scheme_http") and loopbackHosts.contains(registeredParts.host))) and ((requestedParts.scheme == "scheme_http") and loopbackHosts.contains(requestedParts.host))))
+        | Result_UriParts_UriError_Ok(requestedParts) => (((((((registeredParts.scheme == requestedParts.scheme) and (registeredParts.hasAuthority == requestedParts.hasAuthority)) and (registeredParts.host == requestedParts.host)) and (registeredParts.path == requestedParts.path)) and (registeredParts.query == requestedParts.query)) and (registeredParts.port != requestedParts.port)) implies (((registeredClients.keys().contains(codes.get(codeId).client) and (effectiveApplicationType(registeredClients.get(codes.get(codeId).client).applicationType) == ApplicationType_Native)) and ((registeredParts.scheme == "scheme_http") and loopbackHosts.contains(registeredParts.host))) and ((requestedParts.scheme == "scheme_http") and loopbackHosts.contains(requestedParts.host))))
         | Result_UriParts_UriError_Err(_) => true
       }
     | Result_UriParts_UriError_Err(_) => true

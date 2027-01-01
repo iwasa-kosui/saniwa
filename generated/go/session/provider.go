@@ -167,10 +167,13 @@ func (p *Provider) S256Challenge(verifier CodeVerifier) CodeChallenge {
 	return p.externs.Base64url(p.externs.Sha256(p.externs.AsciiBytes(verifier)))
 }
 
-// CodeLifetimeAllowed: 設定で渡す認可コードの有効期間が、許す範囲にあるか判定する
-func (p *Provider) CodeLifetimeAllowed(lifetime Duration) bool {
-	// session/config/code-lifetime: 認可コードの有効期間は、1秒以上10分以下とする
-	return lifetime.Seconds().Greater(value.IntOf(0)) && lifetime.Seconds().LessOrEqual(value.IntOf(600))
+// RegistrationOf: 認可の開始で、client_id からクライアントの登録内容を求める。登録内容が無ければ、リダイレクトしない失敗の理由を返す
+func (p *Provider) RegistrationOf(client ClientId) value.Result[ClientRegistration, NoRedirectReason] {
+	// session/destination/known-client: client_id が登録済みでなければ、リダイレクトしない
+	if !p.config.RegisteredClients.Has(client) {
+		return value.Err[ClientRegistration](NoRedirectReasonUnknownClient)
+	}
+	return value.Ok[NoRedirectReason](p.config.RegisteredClients.Get(client))
 }
 
 // RequestLifetimeAllowed: 設定で渡す認可リクエストの有効期間が、許す範囲にあるか判定する
@@ -633,19 +636,14 @@ func (p *Provider) ParameterError(params StartParams) value.Option[RedirectError
 	return value.Some(RedirectErrorInvalidRequest)
 }
 
-// CheckDestination: client_id と redirect_uri が登録済みか検証し、不正ならリダイレクトしない失敗の理由を返す
-func (p *Provider) CheckDestination(client ClientId, uri RedirectUri) value.Option[NoRedirectReason] {
-	// session/destination/known-client: client_id が登録済みでなければ、リダイレクトしない
-	if !p.config.RegisteredClients.Has(client) {
-		return value.Some(NoRedirectReasonUnknownClient)
-	}
+// CheckDestination: redirect_uri がクライアントの登録内容と一致するか検証し、一致しなければリダイレクトしない失敗の理由を返す
+func (p *Provider) CheckDestination(
+	registeredClient ClientRegistration,
+	uri RedirectUri,
+) value.Option[NoRedirectReason] {
 	// session/destination/registered-uri: redirect_uri が登録値のいずれかと一致しなければ、リダイレクトしない
-	if p.config.RegisteredClients.Get(client).RedirectUris.Exists(func(registered RedirectUri) bool {
-		return p.RedirectUriMatches(
-			p.EffectiveApplicationType(p.config.RegisteredClients.Get(client).ApplicationType),
-			registered,
-			uri,
-		)
+	if registeredClient.RedirectUris.Exists(func(registered RedirectUri) bool {
+		return p.RedirectUriMatches(p.EffectiveApplicationType(registeredClient.ApplicationType), registered, uri)
 	}) {
 		return value.None[NoRedirectReason]()
 	}
@@ -1020,7 +1018,8 @@ func (p *Provider) StartRequest(
 	binding RequestBindingId,
 	settings OpSettings,
 ) Started {
-	if reason, ok := p.CheckDestination(params.Client, params.RedirectUri).Get(); ok {
+	registration, reason, ok := p.RegistrationOf(params.Client).Get()
+	if !ok {
 		// session/start/destination-rejected: 宛先が不正なリクエストは、リダイレクトを伴わない失敗にする
 		return Started{
 			Request: AuthRequest{
@@ -1036,6 +1035,26 @@ func (p *Provider) StartRequest(
 				ClientState:   params.ClientState,
 				ExpiresAt:     p.RequestExpiryAt(now),
 				State:         RequestStateFailed{FailureNotRedirected{reason}},
+			},
+			Code: value.None[Code](),
+		}
+	}
+	if reason2, ok := p.CheckDestination(registration, params.RedirectUri).Get(); ok {
+		// session/start/destination-rejected: 宛先が不正なリクエストは、リダイレクトを伴わない失敗にする
+		return Started{
+			Request: AuthRequest{
+				Binding:       binding,
+				Client:        params.Client,
+				RedirectUri:   params.RedirectUri,
+				Scopes:        p.RequestedScopes(params.Scope),
+				Prompts:       value.SetOf[Prompt](),
+				MaxAge:        params.MaxAge,
+				IdTokenHint:   params.IdTokenHint,
+				CodeChallenge: params.CodeChallenge,
+				Nonce:         params.Nonce,
+				ClientState:   params.ClientState,
+				ExpiresAt:     p.RequestExpiryAt(now),
+				State:         RequestStateFailed{FailureNotRedirected{reason2}},
 			},
 			Code: value.None[Code](),
 		}
@@ -1102,7 +1121,7 @@ func (p *Provider) StartRequest(
 	}
 	// session/start/pkce-missing: PKCE が必須のクライアントのリクエストに code_challenge が無ければ、invalid_request の失敗にする
 	if value.Equal(params.CodeChallenge, value.None[CodeChallenge]()) &&
-		p.PkceRequired(settings, p.config.RegisteredClients.Get(params.Client).Authentication) {
+		p.PkceRequired(settings, registration.Authentication) {
 		return Started{
 			Request: AuthRequest{
 				Binding:       binding,
@@ -2049,6 +2068,12 @@ func (p *Provider) BearerErrorResponse(error2 BearerError) BearerErrorResponse {
 func (p *Provider) AccessTokenLifetimeAllowed(lifetime Duration) bool {
 	// session/config/access-token-lifetime: アクセストークンの有効期間は、1秒以上1時間以下とする
 	return lifetime.Seconds().Greater(value.IntOf(0)) && lifetime.Seconds().LessOrEqual(value.IntOf(3600))
+}
+
+// CodeLifetimeAllowed: 設定で渡す認可コードの有効期間が、許す範囲にあるか判定する
+func (p *Provider) CodeLifetimeAllowed(lifetime Duration) bool {
+	// session/config/code-lifetime: 認可コードの有効期間は、1秒以上10分以下とする
+	return lifetime.Seconds().Greater(value.IntOf(0)) && lifetime.Seconds().LessOrEqual(value.IntOf(600))
 }
 
 // LoginTargetOf: ログインの画面に、認証できるアカウントが決まっていれば必須として、ログイン済みが1つなら候補として渡す

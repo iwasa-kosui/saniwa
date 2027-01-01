@@ -154,6 +154,7 @@ module session {
   type Option_UriUserinfo = | Option_UriUserinfo_Some(UriUserinfo) | Option_UriUserinfo_None
   type Result_Advance_Refusal = | Result_Advance_Refusal_Ok(Advance) | Result_Advance_Refusal_Err(Refusal)
   type Result_AuthRequest_Refusal = | Result_AuthRequest_Refusal_Ok(AuthRequest) | Result_AuthRequest_Refusal_Err(Refusal)
+  type Result_ClientRegistration_NoRedirectReason = | Result_ClientRegistration_NoRedirectReason_Ok(ClientRegistration) | Result_ClientRegistration_NoRedirectReason_Err(NoRedirectReason)
   type Result_Granted_ExchangeError = | Result_Granted_ExchangeError_Ok(Granted) | Result_Granted_ExchangeError_Err(ExchangeError)
   type Result_PendingState_Refusal = | Result_PendingState_Refusal_Ok(PendingState) | Result_PendingState_Refusal_Err(Refusal)
   type Result_Set_Prompt_PromptError = | Result_Set_Prompt_PromptError_Ok(Set[Prompt]) | Result_Set_Prompt_PromptError_Err(PromptError)
@@ -232,12 +233,11 @@ module session {
   // Quint 向けの抽象で置換 (具体定義は DSL に保持)
   pure def s256Challenge(verifier: CodeVerifier): CodeChallenge = if ((verifier == "verifier_rfc")) "challenge_rfc" else if ((verifier == "verifier_a")) "challenge_a" else "challenge_b"
   
-  // 設定で渡す認可コードの有効期間が、許す範囲にあるか判定する
-  // 制約 session/config/code-lifetime: 認可コードの有効期間は、1秒以上10分以下とする
-  //   出典: rfc6749/code/expire-shortly RFC 6749 4.1.2 (MUST)
-  //   出典: rfc6749/code/max-lifetime RFC 6749 4.1.2 (RECOMMENDED)
-  //   出典: saniwa/config/checked-at-start 設計判断
-  pure def codeLifetimeAllowed(lifetime: Duration): bool = ((lifetime > 0) and (lifetime <= 600))
+  // 認可の開始で、client_id からクライアントの登録内容を求める。登録内容が無ければ、リダイレクトしない失敗の理由を返す
+  // 制約 session/destination/known-client: client_id が登録済みでなければ、リダイレクトしない
+  //   出典: rfc6749/redirect-error/no-automatic-redirect RFC 6749 4.1.2.1 (MUST NOT)
+  //   出典: oidc-core/auth-request/validate OpenID Connect Core 1.0 3.1.2.2 (MUST)
+  pure def registrationOf(client: ClientId): Result_ClientRegistration_NoRedirectReason = if (not(registeredClients.keys().contains(client))) Result_ClientRegistration_NoRedirectReason_Err(NoRedirectReason_UnknownClient) else Result_ClientRegistration_NoRedirectReason_Ok(registeredClients.get(client))
   
   // 設定で渡す認可リクエストの有効期間が、許す範囲にあるか判定する
   // 制約 session/config/request-lifetime: 認可リクエストの有効期間は、1秒以上86400秒以下とする
@@ -554,15 +554,12 @@ module session {
   //   出典: saniwa/scope/openid-required 設計判断
   pure def parameterError(params: StartParams): Option_RedirectError = if (params.malformed) Option_RedirectError_Some(RedirectError_InvalidRequest) else if ((params.requestObject == RequestObjectUse_Request)) Option_RedirectError_Some(RedirectError_RequestNotSupported) else if ((params.requestObject == RequestObjectUse_RequestUri)) Option_RedirectError_Some(RedirectError_RequestUriNotSupported) else if ((params.responseType == "response_type_empty")) Option_RedirectError_Some(RedirectError_InvalidRequest) else if (not(supportedResponseTypes.contains(params.responseType))) Option_RedirectError_Some(RedirectError_UnsupportedResponseType) else if (not(includesOpenid(requestedScopes(params.scope)))) Option_RedirectError_Some(RedirectError_InvalidScope) else if (challengeMethodSupported(params)) Option_RedirectError_None else Option_RedirectError_Some(RedirectError_InvalidRequest)
   
-  // client_id と redirect_uri が登録済みか検証し、不正ならリダイレクトしない失敗の理由を返す
-  // 制約 session/destination/known-client: client_id が登録済みでなければ、リダイレクトしない
-  //   出典: rfc6749/redirect-error/no-automatic-redirect RFC 6749 4.1.2.1 (MUST NOT)
-  //   出典: oidc-core/auth-request/validate OpenID Connect Core 1.0 3.1.2.2 (MUST)
+  // redirect_uri がクライアントの登録内容と一致するか検証し、一致しなければリダイレクトしない失敗の理由を返す
   // 制約 session/destination/registered-uri: redirect_uri が登録値のいずれかと一致しなければ、リダイレクトしない
   //   出典: rfc6749/redirect-error/no-automatic-redirect RFC 6749 4.1.2.1 (MUST NOT)
   //   出典: oidc-core/redirect-uri/exact-match OpenID Connect Core 1.0 3.1.2.1 (MUST)
   //   出典: oidc-core/auth-request/validate OpenID Connect Core 1.0 3.1.2.2 (MUST)
-  pure def checkDestination(client: ClientId, uri: RedirectUri): Option_NoRedirectReason = if (not(registeredClients.keys().contains(client))) Option_NoRedirectReason_Some(NoRedirectReason_UnknownClient) else if (registeredClients.get(client).redirectUris.exists(registered => redirectUriMatches(effectiveApplicationType(registeredClients.get(client).applicationType), registered, uri))) Option_NoRedirectReason_None else Option_NoRedirectReason_Some(NoRedirectReason_MismatchedRedirectUri)
+  pure def checkDestination(registeredClient: ClientRegistration, uri: RedirectUri): Option_NoRedirectReason = if (registeredClient.redirectUris.exists(registered => redirectUriMatches(effectiveApplicationType(registeredClient.applicationType), registered, uri))) Option_NoRedirectReason_None else Option_NoRedirectReason_Some(NoRedirectReason_MismatchedRedirectUri)
   
   // prompt を空白区切りで分解し、未知の値があれば拒否する
   // Quint 向けの抽象で置換 (具体定義は DSL に保持)
@@ -808,19 +805,22 @@ module session {
   //   出典: saniwa/settings/pkce-requirement 設計判断
   // 制約 session/start/authorization-outcome: 認可の結果を、リクエストの状態に対応づける
   //   出典: saniwa/request/authorization-outcome 設計判断
-  pure def startRequest(params: StartParams, ctx: Context, now: int, codeId: CodeId, binding: RequestBindingId, settings: OpSettings): Started = match checkDestination(params.client, params.redirectUri) {
-    | Option_NoRedirectReason_Some(reason) => { request: { binding: binding, client: params.client, redirectUri: params.redirectUri, scopes: requestedScopes(params.scope), prompts: Set(), maxAge: params.maxAge, idTokenHint: params.idTokenHint, codeChallenge: params.codeChallenge, nonce: params.nonce, clientState: params.clientState, expiresAt: requestExpiryAt(now), state: RequestState_Failed(Failure_NotRedirected(reason)) }, code: Option_Code_None }
-    | Option_NoRedirectReason_None => match parameterError(params) {
-        | Option_RedirectError_Some(error) => { request: { binding: binding, client: params.client, redirectUri: params.redirectUri, scopes: requestedScopes(params.scope), prompts: Set(), maxAge: params.maxAge, idTokenHint: params.idTokenHint, codeChallenge: params.codeChallenge, nonce: params.nonce, clientState: params.clientState, expiresAt: requestExpiryAt(now), state: RequestState_Failed(Failure_Redirected(error)) }, code: Option_Code_None }
-        | Option_RedirectError_None => match parsePrompt(params.prompt) {
-            | Result_Set_Prompt_PromptError_Err(_) => { request: { binding: binding, client: params.client, redirectUri: params.redirectUri, scopes: requestedScopes(params.scope), prompts: Set(), maxAge: params.maxAge, idTokenHint: params.idTokenHint, codeChallenge: params.codeChallenge, nonce: params.nonce, clientState: params.clientState, expiresAt: requestExpiryAt(now), state: RequestState_Failed(Failure_Redirected(RedirectError_InvalidRequest)) }, code: Option_Code_None }
-            | Result_Set_Prompt_PromptError_Ok(prompts) => if (hasPromptConflict(prompts)) { request: { binding: binding, client: params.client, redirectUri: params.redirectUri, scopes: requestedScopes(params.scope), prompts: prompts, maxAge: params.maxAge, idTokenHint: params.idTokenHint, codeChallenge: params.codeChallenge, nonce: params.nonce, clientState: params.clientState, expiresAt: requestExpiryAt(now), state: RequestState_Failed(Failure_Redirected(RedirectError_InvalidRequest)) }, code: Option_Code_None } else if (((params.codeChallenge == Option_CodeChallenge_None) and pkceRequired(settings, registeredClients.get(params.client).authentication))) { request: { binding: binding, client: params.client, redirectUri: params.redirectUri, scopes: requestedScopes(params.scope), prompts: prompts, maxAge: params.maxAge, idTokenHint: params.idTokenHint, codeChallenge: params.codeChallenge, nonce: params.nonce, clientState: params.clientState, expiresAt: requestExpiryAt(now), state: RequestState_Failed(Failure_Redirected(RedirectError_InvalidRequest)) }, code: Option_Code_None } else {
-                val base = { binding: binding, client: params.client, redirectUri: params.redirectUri, scopes: requestedScopes(params.scope), prompts: prompts, maxAge: params.maxAge, idTokenHint: params.idTokenHint, codeChallenge: params.codeChallenge, nonce: params.nonce, clientState: params.clientState, expiresAt: requestExpiryAt(now), state: RequestState_Pending(initialPending) }
-                match authorize(base, initialPending, ctx, now) {
-                  | Authorization_Waiting(pending) => { request: base.with("state", RequestState_Pending(pending)), code: Option_Code_None }
-                  | Authorization_Granted(code) => { request: base.with("state", RequestState_Issued(codeId)), code: Option_Code_Some(code) }
-                  | Authorization_Rejected(failure) => { request: base.with("state", RequestState_Failed(failure)), code: Option_Code_None }
-                }
+  pure def startRequest(params: StartParams, ctx: Context, now: int, codeId: CodeId, binding: RequestBindingId, settings: OpSettings): Started = match registrationOf(params.client) {
+    | Result_ClientRegistration_NoRedirectReason_Err(reason) => { request: { binding: binding, client: params.client, redirectUri: params.redirectUri, scopes: requestedScopes(params.scope), prompts: Set(), maxAge: params.maxAge, idTokenHint: params.idTokenHint, codeChallenge: params.codeChallenge, nonce: params.nonce, clientState: params.clientState, expiresAt: requestExpiryAt(now), state: RequestState_Failed(Failure_NotRedirected(reason)) }, code: Option_Code_None }
+    | Result_ClientRegistration_NoRedirectReason_Ok(registration) => match checkDestination(registration, params.redirectUri) {
+        | Option_NoRedirectReason_Some(reason) => { request: { binding: binding, client: params.client, redirectUri: params.redirectUri, scopes: requestedScopes(params.scope), prompts: Set(), maxAge: params.maxAge, idTokenHint: params.idTokenHint, codeChallenge: params.codeChallenge, nonce: params.nonce, clientState: params.clientState, expiresAt: requestExpiryAt(now), state: RequestState_Failed(Failure_NotRedirected(reason)) }, code: Option_Code_None }
+        | Option_NoRedirectReason_None => match parameterError(params) {
+            | Option_RedirectError_Some(error) => { request: { binding: binding, client: params.client, redirectUri: params.redirectUri, scopes: requestedScopes(params.scope), prompts: Set(), maxAge: params.maxAge, idTokenHint: params.idTokenHint, codeChallenge: params.codeChallenge, nonce: params.nonce, clientState: params.clientState, expiresAt: requestExpiryAt(now), state: RequestState_Failed(Failure_Redirected(error)) }, code: Option_Code_None }
+            | Option_RedirectError_None => match parsePrompt(params.prompt) {
+                | Result_Set_Prompt_PromptError_Err(_) => { request: { binding: binding, client: params.client, redirectUri: params.redirectUri, scopes: requestedScopes(params.scope), prompts: Set(), maxAge: params.maxAge, idTokenHint: params.idTokenHint, codeChallenge: params.codeChallenge, nonce: params.nonce, clientState: params.clientState, expiresAt: requestExpiryAt(now), state: RequestState_Failed(Failure_Redirected(RedirectError_InvalidRequest)) }, code: Option_Code_None }
+                | Result_Set_Prompt_PromptError_Ok(prompts) => if (hasPromptConflict(prompts)) { request: { binding: binding, client: params.client, redirectUri: params.redirectUri, scopes: requestedScopes(params.scope), prompts: prompts, maxAge: params.maxAge, idTokenHint: params.idTokenHint, codeChallenge: params.codeChallenge, nonce: params.nonce, clientState: params.clientState, expiresAt: requestExpiryAt(now), state: RequestState_Failed(Failure_Redirected(RedirectError_InvalidRequest)) }, code: Option_Code_None } else if (((params.codeChallenge == Option_CodeChallenge_None) and pkceRequired(settings, registration.authentication))) { request: { binding: binding, client: params.client, redirectUri: params.redirectUri, scopes: requestedScopes(params.scope), prompts: prompts, maxAge: params.maxAge, idTokenHint: params.idTokenHint, codeChallenge: params.codeChallenge, nonce: params.nonce, clientState: params.clientState, expiresAt: requestExpiryAt(now), state: RequestState_Failed(Failure_Redirected(RedirectError_InvalidRequest)) }, code: Option_Code_None } else {
+                    val base = { binding: binding, client: params.client, redirectUri: params.redirectUri, scopes: requestedScopes(params.scope), prompts: prompts, maxAge: params.maxAge, idTokenHint: params.idTokenHint, codeChallenge: params.codeChallenge, nonce: params.nonce, clientState: params.clientState, expiresAt: requestExpiryAt(now), state: RequestState_Pending(initialPending) }
+                    match authorize(base, initialPending, ctx, now) {
+                      | Authorization_Waiting(pending) => { request: base.with("state", RequestState_Pending(pending)), code: Option_Code_None }
+                      | Authorization_Granted(code) => { request: base.with("state", RequestState_Issued(codeId)), code: Option_Code_Some(code) }
+                      | Authorization_Rejected(failure) => { request: base.with("state", RequestState_Failed(failure)), code: Option_Code_None }
+                    }
+                  }
               }
           }
       }
@@ -1354,6 +1354,13 @@ module session {
   //   出典: saniwa/access-token/lifetime 設計判断
   //   出典: saniwa/config/checked-at-start 設計判断
   pure def accessTokenLifetimeAllowed(lifetime: Duration): bool = ((lifetime > 0) and (lifetime <= 3600))
+  
+  // 設定で渡す認可コードの有効期間が、許す範囲にあるか判定する
+  // 制約 session/config/code-lifetime: 認可コードの有効期間は、1秒以上10分以下とする
+  //   出典: rfc6749/code/expire-shortly RFC 6749 4.1.2 (MUST)
+  //   出典: rfc6749/code/max-lifetime RFC 6749 4.1.2 (RECOMMENDED)
+  //   出典: saniwa/config/checked-at-start 設計判断
+  pure def codeLifetimeAllowed(lifetime: Duration): bool = ((lifetime > 0) and (lifetime <= 600))
   
   // ログインの画面に、認証できるアカウントが決まっていれば必須として、ログイン済みが1つなら候補として渡す
   // 制約 session/response/login-required-by-selection: 選択済みのアカウントがあれば、そのアカウントを必須とする
@@ -4147,7 +4154,7 @@ module session {
   //   出典: oidc-core/auth-request/validate OpenID Connect Core 1.0 3.1.2.2 (MUST)
   val invalidDestinationNotRedirected = requests.keys().forall(request => (not((registeredClients.keys().contains(requests.get(request).client) and registeredClients.get(requests.get(request).client).redirectUris.exists(registered => match parseRedirectUri(registered) {
     | Result_UriParts_UriError_Ok(registeredParts) => match parseRedirectUri(requests.get(request).redirectUri) {
-        | Result_UriParts_UriError_Ok(requestedParts) => ((((((registeredParts.scheme == requestedParts.scheme) and (registeredParts.hasAuthority == requestedParts.hasAuthority)) and (registeredParts.host == requestedParts.host)) and (registeredParts.path == requestedParts.path)) and (registeredParts.query == requestedParts.query)) and ((registeredParts.port == requestedParts.port) or (((effectiveApplicationType(registeredClients.get(requests.get(request).client).applicationType) == ApplicationType_Native) and ((registeredParts.scheme == "scheme_http") and loopbackHosts.contains(registeredParts.host))) and ((requestedParts.scheme == "scheme_http") and loopbackHosts.contains(requestedParts.host)))))
+        | Result_UriParts_UriError_Ok(requestedParts) => ((((((registeredParts.scheme == requestedParts.scheme) and (registeredParts.hasAuthority == requestedParts.hasAuthority)) and (registeredParts.host == requestedParts.host)) and (registeredParts.path == requestedParts.path)) and (registeredParts.query == requestedParts.query)) and ((registeredParts.port == requestedParts.port) or (((registeredClients.keys().contains(requests.get(request).client) and (effectiveApplicationType(registeredClients.get(requests.get(request).client).applicationType) == ApplicationType_Native)) and ((registeredParts.scheme == "scheme_http") and loopbackHosts.contains(registeredParts.host))) and ((requestedParts.scheme == "scheme_http") and loopbackHosts.contains(requestedParts.host)))))
         | Result_UriParts_UriError_Err(_) => false
       }
     | Result_UriParts_UriError_Err(_) => false
@@ -4174,7 +4181,7 @@ module session {
   //   出典: rfc8252/claimed-https/record-client-type RFC 8252 7.2 (REQUIRED)
   val redirectUriAllowed = codes.keys().forall(codeId => (registeredClients.keys().contains(codes.get(codeId).client) and registeredClients.get(codes.get(codeId).client).redirectUris.exists(registered => match parseRedirectUri(registered) {
     | Result_UriParts_UriError_Ok(registeredParts) => match parseRedirectUri(codes.get(codeId).redirectUri) {
-        | Result_UriParts_UriError_Ok(requestedParts) => ((((((registeredParts.scheme == requestedParts.scheme) and (registeredParts.hasAuthority == requestedParts.hasAuthority)) and (registeredParts.host == requestedParts.host)) and (registeredParts.path == requestedParts.path)) and (registeredParts.query == requestedParts.query)) and ((registeredParts.port == requestedParts.port) or (((effectiveApplicationType(registeredClients.get(codes.get(codeId).client).applicationType) == ApplicationType_Native) and ((registeredParts.scheme == "scheme_http") and loopbackHosts.contains(registeredParts.host))) and ((requestedParts.scheme == "scheme_http") and loopbackHosts.contains(requestedParts.host)))))
+        | Result_UriParts_UriError_Ok(requestedParts) => ((((((registeredParts.scheme == requestedParts.scheme) and (registeredParts.hasAuthority == requestedParts.hasAuthority)) and (registeredParts.host == requestedParts.host)) and (registeredParts.path == requestedParts.path)) and (registeredParts.query == requestedParts.query)) and ((registeredParts.port == requestedParts.port) or (((registeredClients.keys().contains(codes.get(codeId).client) and (effectiveApplicationType(registeredClients.get(codes.get(codeId).client).applicationType) == ApplicationType_Native)) and ((registeredParts.scheme == "scheme_http") and loopbackHosts.contains(registeredParts.host))) and ((requestedParts.scheme == "scheme_http") and loopbackHosts.contains(requestedParts.host)))))
         | Result_UriParts_UriError_Err(_) => false
       }
     | Result_UriParts_UriError_Err(_) => false
@@ -4199,7 +4206,7 @@ module session {
   //   出典: saniwa/redirect-uri/loopback-exception-http-only 設計判断
   val portVariesOnlyForNativeLoopback = codes.keys().forall(codeId => (registeredClients.keys().contains(codes.get(codeId).client) implies registeredClients.get(codes.get(codeId).client).redirectUris.forall(registered => match parseRedirectUri(registered) {
     | Result_UriParts_UriError_Ok(registeredParts) => match parseRedirectUri(codes.get(codeId).redirectUri) {
-        | Result_UriParts_UriError_Ok(requestedParts) => (((((((registeredParts.scheme == requestedParts.scheme) and (registeredParts.hasAuthority == requestedParts.hasAuthority)) and (registeredParts.host == requestedParts.host)) and (registeredParts.path == requestedParts.path)) and (registeredParts.query == requestedParts.query)) and (registeredParts.port != requestedParts.port)) implies (((effectiveApplicationType(registeredClients.get(codes.get(codeId).client).applicationType) == ApplicationType_Native) and ((registeredParts.scheme == "scheme_http") and loopbackHosts.contains(registeredParts.host))) and ((requestedParts.scheme == "scheme_http") and loopbackHosts.contains(requestedParts.host))))
+        | Result_UriParts_UriError_Ok(requestedParts) => (((((((registeredParts.scheme == requestedParts.scheme) and (registeredParts.hasAuthority == requestedParts.hasAuthority)) and (registeredParts.host == requestedParts.host)) and (registeredParts.path == requestedParts.path)) and (registeredParts.query == requestedParts.query)) and (registeredParts.port != requestedParts.port)) implies (((registeredClients.keys().contains(codes.get(codeId).client) and (effectiveApplicationType(registeredClients.get(codes.get(codeId).client).applicationType) == ApplicationType_Native)) and ((registeredParts.scheme == "scheme_http") and loopbackHosts.contains(registeredParts.host))) and ((requestedParts.scheme == "scheme_http") and loopbackHosts.contains(requestedParts.host))))
         | Result_UriParts_UriError_Err(_) => true
       }
     | Result_UriParts_UriError_Err(_) => true
@@ -4240,8 +4247,8 @@ module session {
   //   出典: rfc9700/pkce/public-clients RFC 9700 2.1.1 (MUST)
   //   出典: saniwa/settings/pkce-requirement 設計判断
   val pkceEnforced = requests.keys().forall(request => ((requests.get(request).codeChallenge == Option_CodeChallenge_None) implies (match requests.get(request).state {
-    | RequestState_Pending(_) => ((registeredClients.get(requests.get(request).client).authentication != ClientAuthentication_NoAuthentication) and (settings.pkce == PkceRequirement_PublicClients))
-    | RequestState_Issued(_) => ((registeredClients.get(requests.get(request).client).authentication != ClientAuthentication_NoAuthentication) and (settings.pkce == PkceRequirement_PublicClients))
+    | RequestState_Pending(_) => ((registeredClients.keys().contains(requests.get(request).client) and (registeredClients.get(requests.get(request).client).authentication != ClientAuthentication_NoAuthentication)) and (settings.pkce == PkceRequirement_PublicClients))
+    | RequestState_Issued(_) => ((registeredClients.keys().contains(requests.get(request).client) and (registeredClients.get(requests.get(request).client).authentication != ClientAuthentication_NoAuthentication)) and (settings.pkce == PkceRequirement_PublicClients))
     | RequestState_Failed(_) => true
   })))
   
@@ -4623,7 +4630,7 @@ module session {
   val stolenCodeUseless = attackerGrants.forall(stolen => issuances.exists(issuance => ((((issuance.code == tokens.get(stolen).code) and attackerVerifiers.exists(own => ((match own {
     | Option_CodeVerifier_Some(value) => Option_CodeChallenge_Some(s256Challenge(value))
     | Option_CodeVerifier_None => Option_CodeChallenge_None
-  }) == submissions.get(issuance.request).codeChallenge))) and (submissions.get(issuance.request).client == tokens.get(stolen).client)) and ((tokens.get(stolen).client == "c2") or (registeredClients.get(tokens.get(stolen).client).authentication == ClientAuthentication_NoAuthentication)))))
+  }) == submissions.get(issuance.request).codeChallenge))) and (submissions.get(issuance.request).client == tokens.get(stolen).client)) and ((tokens.get(stolen).client == "c2") or (registeredClients.keys().contains(tokens.get(stolen).client) and (registeredClients.get(tokens.get(stolen).client).authentication == ClientAuthentication_NoAuthentication))))))
   
   // 制約 session/invariant/injection-prevented: クライアントが、ほかのブラウザに発行されたコードで利用者をログインさせるのは、2つのブラウザの認可リクエストの code_challenge が同じか、どちらにも無いときだけである。リクエストごとに code_verifier を作るクライアントには、コードを注入できない
   //   出典: rfc9700/code-injection/verifier-mismatch RFC 9700 4.5.3.1 (語なし)

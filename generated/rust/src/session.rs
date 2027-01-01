@@ -1803,11 +1803,15 @@ impl<E: Externs> Rules<E> {
         self.externs.base64url(&self.externs.sha256(&self.externs.ascii_bytes(verifier)))
     }
 
-    /// 設定で渡す認可コードの有効期間が、許す範囲にあるか判定する
-    #[doc(alias = "codeLifetimeAllowed")]
-    pub fn code_lifetime_allowed(&self, lifetime: Duration) -> bool {
-        // session/config/code-lifetime: 認可コードの有効期間は、1秒以上10分以下とする
-        lifetime.seconds() > Int::new(0) && lifetime.seconds() <= Int::new(600)
+    /// 認可の開始で、client_id からクライアントの登録内容を求める。登録内容が無ければ、リダイレクトしない失敗の理由を返す
+    #[doc(alias = "registrationOf")]
+    pub fn registration_of(&self, client: &ClientId) -> Result<ClientRegistration, NoRedirectReason> {
+        // session/destination/known-client: client_id が登録済みでなければ、リダイレクトしない
+        if !self.config.registered_clients.contains_key(client) {
+            Err(NoRedirectReason::UnknownClient)
+        } else {
+            Ok(self.config.registered_clients[client].clone())
+        }
     }
 
     /// 設定で渡す認可リクエストの有効期間が、許す範囲にあるか判定する
@@ -2273,17 +2277,17 @@ impl<E: Externs> Rules<E> {
         if self.challenge_method_supported(params) { None } else { Some(RedirectError::InvalidRequest) }
     }
 
-    /// client_id と redirect_uri が登録済みか検証し、不正ならリダイレクトしない失敗の理由を返す
+    /// redirect_uri がクライアントの登録内容と一致するか検証し、一致しなければリダイレクトしない失敗の理由を返す
     #[doc(alias = "checkDestination")]
-    pub fn check_destination(&self, client: &ClientId, uri: &RedirectUri) -> Option<NoRedirectReason> {
-        // session/destination/known-client: client_id が登録済みでなければ、リダイレクトしない
-        if !self.config.registered_clients.contains_key(client) {
-            return Some(NoRedirectReason::UnknownClient);
-        }
+    pub fn check_destination(
+        &self,
+        registered_client: &ClientRegistration,
+        uri: &RedirectUri,
+    ) -> Option<NoRedirectReason> {
         // session/destination/registered-uri: redirect_uri が登録値のいずれかと一致しなければ、リダイレクトしない
-        if self.config.registered_clients[client].redirect_uris.iter().any(|registered| {
+        if registered_client.redirect_uris.iter().any(|registered| {
             self.redirect_uri_matches(
-                self.effective_application_type(self.config.registered_clients[client].application_type),
+                self.effective_application_type(registered_client.application_type),
                 registered,
                 uri,
             )
@@ -2724,8 +2728,8 @@ impl<E: Externs> Rules<E> {
         binding: &RequestBindingId,
         settings: &OpSettings,
     ) -> Started {
-        match self.check_destination(&params.client, &params.redirect_uri) {
-            Some(reason) => {
+        match self.registration_of(&params.client) {
+            Err(reason) => {
                 // session/start/destination-rejected: 宛先が不正なリクエストは、リダイレクトを伴わない失敗にする
                 Started {
                     request: AuthRequest {
@@ -2745,9 +2749,9 @@ impl<E: Externs> Rules<E> {
                     code: None,
                 }
             }
-            None => match self.parameter_error(params) {
-                Some(error) => {
-                    // session/start/parameter-rejected: 宛先が正しく、ほかのパラメーターを受け付けられなければ、そのエラーをリダイレクトで返す失敗にする
+            Ok(registration) => match self.check_destination(&registration, &params.redirect_uri) {
+                Some(reason) => {
+                    // session/start/destination-rejected: 宛先が不正なリクエストは、リダイレクトを伴わない失敗にする
                     Started {
                         request: AuthRequest {
                             binding: binding.clone(),
@@ -2761,14 +2765,14 @@ impl<E: Externs> Rules<E> {
                             nonce: params.nonce.clone(),
                             client_state: params.client_state.clone(),
                             expires_at: self.request_expiry_at(now),
-                            state: RequestState::Failed(Failure::Redirected(error)),
+                            state: RequestState::Failed(Failure::NotRedirected(reason)),
                         },
                         code: None,
                     }
                 }
-                None => match self.parse_prompt(&params.prompt) {
-                    Err(_) => {
-                        // session/start/prompt-rejected: prompt を分解できなければ、invalid_request の失敗にする
+                None => match self.parameter_error(params) {
+                    Some(error) => {
+                        // session/start/parameter-rejected: 宛先が正しく、ほかのパラメーターを受け付けられなければ、そのエラーをリダイレクトで返す失敗にする
                         Started {
                             request: AuthRequest {
                                 binding: binding.clone(),
@@ -2782,20 +2786,21 @@ impl<E: Externs> Rules<E> {
                                 nonce: params.nonce.clone(),
                                 client_state: params.client_state.clone(),
                                 expires_at: self.request_expiry_at(now),
-                                state: RequestState::Failed(Failure::Redirected(RedirectError::InvalidRequest)),
+                                state: RequestState::Failed(Failure::Redirected(error)),
                             },
                             code: None,
                         }
                     }
-                    Ok(prompts) => {
-                        if self.has_prompt_conflict(&prompts) {
-                            return Started {
+                    None => match self.parse_prompt(&params.prompt) {
+                        Err(_) => {
+                            // session/start/prompt-rejected: prompt を分解できなければ、invalid_request の失敗にする
+                            Started {
                                 request: AuthRequest {
                                     binding: binding.clone(),
                                     client: params.client.clone(),
                                     redirect_uri: params.redirect_uri.clone(),
                                     scopes: self.requested_scopes(&params.scope),
-                                    prompts: prompts.clone(),
+                                    prompts: Set::new(),
                                     max_age: params.max_age,
                                     id_token_hint: params.id_token_hint.clone(),
                                     code_challenge: params.code_challenge.clone(),
@@ -2805,61 +2810,84 @@ impl<E: Externs> Rules<E> {
                                     state: RequestState::Failed(Failure::Redirected(RedirectError::InvalidRequest)),
                                 },
                                 code: None,
-                            };
+                            }
                         }
-                        // session/start/pkce-missing: PKCE が必須のクライアントのリクエストに code_challenge が無ければ、invalid_request の失敗にする
-                        if params.code_challenge.is_none()
-                            && self
-                                .pkce_required(settings, &self.config.registered_clients[&params.client].authentication)
-                        {
-                            return Started {
-                                request: AuthRequest {
-                                    binding: binding.clone(),
-                                    client: params.client.clone(),
-                                    redirect_uri: params.redirect_uri.clone(),
-                                    scopes: self.requested_scopes(&params.scope),
-                                    prompts: prompts.clone(),
-                                    max_age: params.max_age,
-                                    id_token_hint: params.id_token_hint.clone(),
-                                    code_challenge: params.code_challenge.clone(),
-                                    nonce: params.nonce.clone(),
-                                    client_state: params.client_state.clone(),
-                                    expires_at: self.request_expiry_at(now),
-                                    state: RequestState::Failed(Failure::Redirected(RedirectError::InvalidRequest)),
+                        Ok(prompts) => {
+                            if self.has_prompt_conflict(&prompts) {
+                                return Started {
+                                    request: AuthRequest {
+                                        binding: binding.clone(),
+                                        client: params.client.clone(),
+                                        redirect_uri: params.redirect_uri.clone(),
+                                        scopes: self.requested_scopes(&params.scope),
+                                        prompts: prompts.clone(),
+                                        max_age: params.max_age,
+                                        id_token_hint: params.id_token_hint.clone(),
+                                        code_challenge: params.code_challenge.clone(),
+                                        nonce: params.nonce.clone(),
+                                        client_state: params.client_state.clone(),
+                                        expires_at: self.request_expiry_at(now),
+                                        state: RequestState::Failed(Failure::Redirected(RedirectError::InvalidRequest)),
+                                    },
+                                    code: None,
+                                };
+                            }
+                            // session/start/pkce-missing: PKCE が必須のクライアントのリクエストに code_challenge が無ければ、invalid_request の失敗にする
+                            if params.code_challenge.is_none()
+                                && self.pkce_required(settings, &registration.authentication)
+                            {
+                                return Started {
+                                    request: AuthRequest {
+                                        binding: binding.clone(),
+                                        client: params.client.clone(),
+                                        redirect_uri: params.redirect_uri.clone(),
+                                        scopes: self.requested_scopes(&params.scope),
+                                        prompts: prompts.clone(),
+                                        max_age: params.max_age,
+                                        id_token_hint: params.id_token_hint.clone(),
+                                        code_challenge: params.code_challenge.clone(),
+                                        nonce: params.nonce.clone(),
+                                        client_state: params.client_state.clone(),
+                                        expires_at: self.request_expiry_at(now),
+                                        state: RequestState::Failed(Failure::Redirected(RedirectError::InvalidRequest)),
+                                    },
+                                    code: None,
+                                };
+                            }
+                            let base = AuthRequest {
+                                binding: binding.clone(),
+                                client: params.client.clone(),
+                                redirect_uri: params.redirect_uri.clone(),
+                                scopes: self.requested_scopes(&params.scope),
+                                prompts: prompts.clone(),
+                                max_age: params.max_age,
+                                id_token_hint: params.id_token_hint.clone(),
+                                code_challenge: params.code_challenge.clone(),
+                                nonce: params.nonce.clone(),
+                                client_state: params.client_state.clone(),
+                                expires_at: self.request_expiry_at(now),
+                                state: RequestState::Pending(INITIAL_PENDING.clone()),
+                            };
+                            // session/start/authorization-outcome: 認可の結果を、リクエストの状態に対応づける
+                            match self.authorize(&base, &INITIAL_PENDING, ctx, now) {
+                                Authorization::Waiting(pending) => Started {
+                                    request: AuthRequest { state: RequestState::Pending(pending), ..base.clone() },
+                                    code: None,
                                 },
-                                code: None,
-                            };
+                                Authorization::Granted(code) => Started {
+                                    request: AuthRequest {
+                                        state: RequestState::Issued(code_id.clone()),
+                                        ..base.clone()
+                                    },
+                                    code: Some(code),
+                                },
+                                Authorization::Rejected(failure) => Started {
+                                    request: AuthRequest { state: RequestState::Failed(failure), ..base.clone() },
+                                    code: None,
+                                },
+                            }
                         }
-                        let base = AuthRequest {
-                            binding: binding.clone(),
-                            client: params.client.clone(),
-                            redirect_uri: params.redirect_uri.clone(),
-                            scopes: self.requested_scopes(&params.scope),
-                            prompts: prompts.clone(),
-                            max_age: params.max_age,
-                            id_token_hint: params.id_token_hint.clone(),
-                            code_challenge: params.code_challenge.clone(),
-                            nonce: params.nonce.clone(),
-                            client_state: params.client_state.clone(),
-                            expires_at: self.request_expiry_at(now),
-                            state: RequestState::Pending(INITIAL_PENDING.clone()),
-                        };
-                        // session/start/authorization-outcome: 認可の結果を、リクエストの状態に対応づける
-                        match self.authorize(&base, &INITIAL_PENDING, ctx, now) {
-                            Authorization::Waiting(pending) => Started {
-                                request: AuthRequest { state: RequestState::Pending(pending), ..base.clone() },
-                                code: None,
-                            },
-                            Authorization::Granted(code) => Started {
-                                request: AuthRequest { state: RequestState::Issued(code_id.clone()), ..base.clone() },
-                                code: Some(code),
-                            },
-                            Authorization::Rejected(failure) => Started {
-                                request: AuthRequest { state: RequestState::Failed(failure), ..base.clone() },
-                                code: None,
-                            },
-                        }
-                    }
+                    },
                 },
             },
         }
@@ -3767,6 +3795,13 @@ impl<E: Externs> Rules<E> {
     pub fn access_token_lifetime_allowed(&self, lifetime: Duration) -> bool {
         // session/config/access-token-lifetime: アクセストークンの有効期間は、1秒以上1時間以下とする
         lifetime.seconds() > Int::new(0) && lifetime.seconds() <= Int::new(3_600)
+    }
+
+    /// 設定で渡す認可コードの有効期間が、許す範囲にあるか判定する
+    #[doc(alias = "codeLifetimeAllowed")]
+    pub fn code_lifetime_allowed(&self, lifetime: Duration) -> bool {
+        // session/config/code-lifetime: 認可コードの有効期間は、1秒以上10分以下とする
+        lifetime.seconds() > Int::new(0) && lifetime.seconds() <= Int::new(600)
     }
 
     /// ログインの画面に、認証できるアカウントが決まっていれば必須として、ログイン済みが1つなら候補として渡す

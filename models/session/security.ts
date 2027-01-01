@@ -143,7 +143,10 @@ export const stolenCodeUseless = invariant(
         .and(attackerVerifiers.exists("own", (own) => challengeOf(own).eq(submitted.get("codeChallenge"))))
         .and(submitted.get("client").eq(token.get("client")))
         .and(token.get("client").eq(attackerClient)
-          .or(registeredClients.at(token.get("client")).get("authentication").eq(ClientAuthentication.of("NoAuthentication"))));
+          .or(
+            registeredClients.keys().contains(token.get("client"))
+              .and(registeredClients.at(token.get("client")).get("authentication").eq(ClientAuthentication.of("NoAuthentication"))),
+          ));
     })),
 );
 

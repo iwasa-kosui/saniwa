@@ -1328,7 +1328,8 @@ export const idTokenBound = invariant(
 );
 
 const pkceOptional = (client: ReturnType<typeof ClientId.lit>) =>
-  registeredClients.at(client).get("authentication").neq(ClientAuthentication.of("NoAuthentication"))
+  registeredClients.keys().contains(client)
+    .and(registeredClients.at(client).get("authentication").neq(ClientAuthentication.of("NoAuthentication")))
     .and(settings.get("pkce").eq(PkceRequirement.of("PublicClients")));
 
 export const pkceEnforced = invariant(
@@ -1450,7 +1451,8 @@ const withParts = (registered: UriX, requested: UriX, whenParsed: (r: PartsX, u:
 const isHttpLoopback = (p: PartsX) => p.get("scheme").eq(UriScheme.lit("http")).and(loopbackHosts.contains(p.get("host")));
 
 const isNativeClient = (client: ClientX) =>
-  effectiveApplicationType.call(registeredClients.at(client).get("applicationType")).eq(ApplicationType.of("Native"));
+  registeredClients.keys().contains(client)
+    .and(effectiveApplicationType.call(registeredClients.at(client).get("applicationType")).eq(ApplicationType.of("Native")));
 
 const allowedByRegistration = (client: ClientX, uri: UriX) =>
   registeredClients.keys().contains(client).and(

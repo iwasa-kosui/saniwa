@@ -1,7 +1,7 @@
 {
   "format": "saniwa-trace/3",
   "module": "session",
-  "hash": "sha256:673d2ca8c25fc9aa8ef4bf8ca13f4094cff524324c0f9bcc6007368096297e88",
+  "hash": "sha256:795a16cbb50e8e5879eb6ef6693c845dc8dd34d031bfb25221b01dbea3a1361b",
   "documents": [
     {
       "id": "oidc-core",
@@ -9329,7 +9329,7 @@
       "id": "session/destination/known-client",
       "title": "client_id が登録済みでなければ、リダイレクトしない",
       "kind": "condition",
-      "host": "関数 checkDestination",
+      "host": "関数 registrationOf",
       "applied": true,
       "rule": null,
       "basis": [
@@ -9386,7 +9386,7 @@
           "kind": "requirement",
           "id": "rfc6749/redirect-error/no-automatic-redirect",
           "treatment": "partial",
-          "reason": "client_id が欠落するか、形式が不正な場合だけを扱う。登録の有無は checkDestination が扱う。"
+          "reason": "client_id が欠落するか、形式が不正な場合だけを扱う。登録の有無は registrationOf が扱う。"
         },
         {
           "kind": "requirement",

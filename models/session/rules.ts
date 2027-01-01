@@ -48,6 +48,7 @@ import {
   BrowserId,
   CodeChallenge,
   ClientId,
+  ClientRegistration,
   Code,
   CodeId,
   CodeState,
@@ -204,12 +205,11 @@ export const s256Challenge = fn1(
 const noRedirectPartial =
   "client_id と redirect_uri が登録値と一致しない場合だけを扱う。欠落と、重複と、形式が不正な場合は、readDestination が扱う。";
 
-export const checkDestination = fn2(
-  spec("checkDestination", "client_id と redirect_uri が登録済みか検証し、不正ならリダイレクトしない失敗の理由を返す"),
+export const registrationOf = fn1(
+  spec("registrationOf", "認可の開始で、client_id からクライアントの登録内容を求める。登録内容が無ければ、リダイレクトしない失敗の理由を返す"),
   param("client", ClientId),
-  param("uri", RedirectUri),
-  optionOf(NoRedirectReason),
-  (client, uri) =>
+  resultOf(ClientRegistration, NoRedirectReason),
+  (client) =>
     ifElse(
       constraint(
         {
@@ -222,24 +222,33 @@ export const checkDestination = fn2(
         },
         registeredClients.keys().contains(client).not(),
       ),
-      some(NoRedirectReason.of("UnknownClient")),
-      ifElse(
-        constraint(
-          {
-            id: "session/destination/registered-uri",
-            title: "redirect_uri が登録値のいずれかと一致しなければ、リダイレクトしない",
-            basis: [
-              partial(rq.rfcRedirectErrorNoRedirect, noRedirectPartial),
-              applies(rq.coreRedirectUriExact),
-              partial(rq.coreRequestValidation, "client_id と redirect_uri だけを検証する。他のパラメーターの検証は未対応。"),
-            ],
-          },
-          registeredClients.at(client).get("redirectUris").exists("registered", (registered) =>
-            redirectUriMatches.call(effectiveApplicationType.call(registeredClients.at(client).get("applicationType")), registered, uri)),
-        ),
-        none(NoRedirectReason),
-        some(NoRedirectReason.of("MismatchedRedirectUri")),
+      err(ClientRegistration, NoRedirectReason.of("UnknownClient")),
+      ok(registeredClients.at(client), NoRedirectReason),
+    ),
+);
+
+export const checkDestination = fn2(
+  spec("checkDestination", "redirect_uri がクライアントの登録内容と一致するか検証し、一致しなければリダイレクトしない失敗の理由を返す"),
+  param("registeredClient", ClientRegistration),
+  param("uri", RedirectUri),
+  optionOf(NoRedirectReason),
+  (registeredClient, uri) =>
+    ifElse(
+      constraint(
+        {
+          id: "session/destination/registered-uri",
+          title: "redirect_uri が登録値のいずれかと一致しなければ、リダイレクトしない",
+          basis: [
+            partial(rq.rfcRedirectErrorNoRedirect, noRedirectPartial),
+            applies(rq.coreRedirectUriExact),
+            partial(rq.coreRequestValidation, "client_id と redirect_uri だけを検証する。他のパラメーターの検証は未対応。"),
+          ],
+        },
+        registeredClient.get("redirectUris").exists("registered", (registered) =>
+          redirectUriMatches.call(effectiveApplicationType.call(registeredClient.get("applicationType")), registered, uri)),
       ),
+      none(NoRedirectReason),
+      some(NoRedirectReason.of("MismatchedRedirectUri")),
     ),
 );
 
@@ -960,6 +969,8 @@ const exampleFailure = Failure.of("Redirected", RedirectError.of("InvalidRequest
 type FailureX = typeof exampleFailure;
 const exampleState = RequestState.of("Failed", exampleFailure);
 type RequestStateX = typeof exampleState;
+const exampleReason = NoRedirectReason.of("UnknownClient");
+type ReasonX = typeof exampleReason;
 
 export const startRequest = fn6(
   spec("startRequest", "認可リクエストを検証して開始する。宛先の誤りはリダイレクトを伴わない失敗にする"),
@@ -988,18 +999,22 @@ export const startRequest = fn6(
       });
     const failed = (prompts: PromptsX, failure: FailureX) =>
       Started.make({ request: requestOf(prompts, RequestState.of("Failed", failure)), code: none(Code) });
-    return matchOption(checkDestination.call(params.get("client"), params.get("redirectUri")), {
-      Some: because(
-        {
-          id: "session/start/destination-rejected",
-          title: "宛先が不正なリクエストは、リダイレクトを伴わない失敗にする",
-          basis: [
-            partial(rq.rfcRedirectErrorNoRedirect, noRedirectPartial),
-            partial(rq.coreRequestValidation, "client_id と redirect_uri だけを検証する。他のパラメーターの検証は未対応。"),
-          ],
-        },
-        arm("reason", (reason) => failed(setLit(Prompt), Failure.of("NotRedirected", reason))),
-      ),
+    const destinationRejected = because(
+      {
+        id: "session/start/destination-rejected",
+        title: "宛先が不正なリクエストは、リダイレクトを伴わない失敗にする",
+        basis: [
+          partial(rq.rfcRedirectErrorNoRedirect, noRedirectPartial),
+          partial(rq.coreRequestValidation, "client_id と redirect_uri だけを検証する。他のパラメーターの検証は未対応。"),
+        ],
+      },
+      arm("reason", (reason: ReasonX) => failed(setLit(Prompt), Failure.of("NotRedirected", reason))),
+    );
+    return matchResult(registrationOf.call(params.get("client")), {
+      Err: destinationRejected,
+      Ok: arm("registration", (registration) =>
+      matchOption(checkDestination.call(registration, params.get("redirectUri")), {
+      Some: destinationRejected,
       None: () =>
         matchOption(parameterError.call(params), {
         Some: because(
@@ -1044,7 +1059,7 @@ export const startRequest = fn6(
                     ],
                   },
                   params.get("codeChallenge").eq(none(CodeChallenge))
-                    .and(pkceRequired.call(settings, registeredClients.at(params.get("client")).get("authentication"))),
+                    .and(pkceRequired.call(settings, registration.get("authentication"))),
                 ),
                 failed(prompts, Failure.of("Redirected", RedirectError.of("InvalidRequest"))),
                 letIn("base", requestOf(prompts, RequestState.of("Pending", initialPending)), (base) =>
@@ -1068,6 +1083,7 @@ export const startRequest = fn6(
             )),
         }),
         }),
+      })),
     });
   },
 );
@@ -1864,12 +1880,12 @@ export const grantOf = fn4(
 );
 
 export const ruleFns = [
-  s256Challenge, codeLifetimeAllowed, requestLifetimeAllowed, requestExpiryAt, ...secretFns, ...redirectUriFns, ...clientAuthFns, ...idTokenFns, ...parameterFns, checkDestination, promptOfToken, parsePrompt, hasPromptConflict, effectivePrompts,
+  s256Challenge, registrationOf, requestLifetimeAllowed, requestExpiryAt, ...secretFns, ...redirectUriFns, ...clientAuthFns, ...idTokenFns, ...parameterFns, checkDestination, promptOfToken, parsePrompt, hasPromptConflict, effectivePrompts,
   hintMismatch, candidates, soleCandidate, selectableAccounts, needsCreate, needsSelect, promptedLogin, sessionMissing, expiredAuth,
   authenticatedInRequest, authStale, requestLoginOutdated, needsLogin, consentPrompted, consentMissing, needsConsent, nextOperation, errorFor, authTimeOf, authorize,
   startRequest, originMatches, requestFresh, acceptOperation, settle, authenticationFor, selectAccount, loginAccount, giveConsent, registerAccount,
   cancelRequest, completeRequest, logoutAccount, renewable, renewSessions, doneOf, authenticatedOf, eventsOf, issuanceOf, isUsed, replayDetected, clientMatches,
-  redirectMatches, verifierMatches, notExpired, exchangeCode, revokeTokensOf, grantOf, ...httpFns, ...userInfoFns,
+  redirectMatches, verifierMatches, notExpired, exchangeCode, revokeTokensOf, grantOf, ...httpFns, ...userInfoFns, codeLifetimeAllowed,
 ] as const;
 
 export const externs = [asciiBytes, sha256, base64url, interpretUri, interpretServerUri, ...secretExterns] as const;
