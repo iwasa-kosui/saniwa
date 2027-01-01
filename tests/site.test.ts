@@ -1,5 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { sessionModule } from "../models/session/index.ts";
+import { figuresOf, render } from "../site/build/render.ts";
 
 const root = new URL("../", import.meta.url);
 const read = (path: string): string => readFileSync(new URL(path, root), "utf8");
@@ -66,5 +68,19 @@ describe("公開ドキュメントページ", () => {
     expect(controlled.length).toBeGreaterThan(0);
     expect(ids.filter((id, index) => ids.indexOf(id) !== index)).toEqual([]);
     expect([...anchors, ...controlled].filter((target) => !ids.includes(target))).toEqual([]);
+  });
+
+  it("件数と日付の差し込み口は、すべて生成物から埋まる", () => {
+    const figures = figuresOf(JSON.parse(read("generated/trace/session.json")), sessionModule.scopes, "2027年1月1日");
+    const rendered = render(page, figures);
+    expect(rendered).not.toMatch(/\{\{|\}\}/u);
+    expect(rendered).toContain(`<dd>${figures.requirements}件</dd>`);
+    expect(Object.values(figures)).not.toContain("0");
+  });
+
+  it("差し込み口と値の過不足は失敗にする", () => {
+    const figures = figuresOf(JSON.parse(read("generated/trace/session.json")), sessionModule.scopes, "2027年1月1日");
+    expect(() => render(`${page}{{unknown}}`, figures)).toThrow("unknown");
+    expect(() => render(page.replaceAll("{{mutants}}", ""), figures)).toThrow("mutants");
   });
 });

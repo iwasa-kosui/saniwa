@@ -4,3 +4,4 @@ _apalache-out
 *.log
 examples/typescript-op/.local
 .wrangler/
+site/dist/
