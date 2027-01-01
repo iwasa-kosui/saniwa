@@ -9,7 +9,7 @@ export const testDocument = defineDocument({
   version: "試験",
   url: "https://example.test/doc",
   sections: numberedAnchors,
-  keywordNotice: { section: "1", url: "https://example.test/doc#notation", quote: "試験用の宣言", quoteVerified: true },
+  keywordNotice: { section: "1", quote: "試験用の宣言", verified: true },
 });
 
 export const testRequirement = defineRequirement({
@@ -18,7 +18,7 @@ export const testRequirement = defineRequirement({
   source: testDocument.section("2"),
   statement: {
     level: "MUST",
-    quote: "試験用の引用",
+    quote: "試験用の引用 MUST",
     verified: true,
   },
   applicability: { subject: "RP", condition: "なし" },

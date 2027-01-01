@@ -91,7 +91,7 @@ const docSpec = {
   version: "試験",
   url: "https://example.test/doc",
   sections: numberedAnchors,
-  keywordNotice: { section: "1", url: "https://example.test/doc#notation", quote: "試験用の宣言", quoteVerified: true },
+  keywordNotice: { section: "1", quote: "試験用の宣言", verified: true },
 } as const;
 const doc = defineDocument(docSpec);
 const idOf = (text: string): RequirementId => {
@@ -105,7 +105,7 @@ type RequirementOverrides = {
   readonly quote?: string;
   readonly leadIn?: RequirementHandle;
 };
-const requirementOf = (id: string, { level = "MUST", subject = "RP", quote = "試験用の引用", leadIn }: RequirementOverrides = {}) =>
+const requirementOf = (id: string, { level = "MUST", subject = "RP", quote = `試験用の引用 ${level}`, leadIn }: RequirementOverrides = {}) =>
   defineRequirement({
     id: `test-doc/${id}`,
     title: "試験用の要求",

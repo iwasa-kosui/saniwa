@@ -6,6 +6,7 @@ export const oidcCore = defineDocument({
   version: "errata set 2 (2023-12-15)",
   url: "https://openid.net/specs/openid-connect-core-1_0.html",
   sections: namedAnchors({
+    "1.1": "rnc",
     "2": "IDToken",
     "3.1.2.1": "AuthRequest",
     "3.1.2.2": "AuthRequestValidation",
@@ -26,9 +27,8 @@ export const oidcCore = defineDocument({
   }),
   keywordNotice: {
     section: "1.1",
-    url: "https://openid.net/specs/openid-connect-core-1_0.html#rnc",
     quote: "in this document are to be interpreted as described in RFC 2119",
-    quoteVerified: true,
+    verified: true,
   },
 });
 
@@ -38,13 +38,13 @@ export const oidcPromptCreate = defineDocument({
   version: "Final (2022-12-02)、版番号の記載なし",
   url: "https://openid.net/specs/openid-connect-prompt-create-1_0.html",
   sections: namedAnchors({
+    "2": "name-requirements-notation-and-c",
     "4": "name-prompt-parameter",
   }),
   keywordNotice: {
     section: "2",
-    url: "https://openid.net/specs/openid-connect-prompt-create-1_0.html#name-requirements-notation-and-c",
     quote: "are to be interpreted as described in RFC 2119.",
-    quoteVerified: true,
+    verified: true,
   },
 });
 
@@ -56,9 +56,8 @@ export const rfc6749 = defineDocument({
   sections: numberedAnchors,
   keywordNotice: {
     section: "1.9",
-    url: "https://www.rfc-editor.org/rfc/rfc6749.html#section-1.9",
     quote: "are to be interpreted as described in [RFC2119]",
-    quoteVerified: true,
+    verified: true,
   },
 });
 
@@ -70,9 +69,8 @@ export const rfc7636 = defineDocument({
   sections: numberedAnchors,
   keywordNotice: {
     section: "2",
-    url: "https://www.rfc-editor.org/rfc/rfc7636.html#section-2",
     quote: "interpreted with their natural language meanings",
-    quoteVerified: true,
+    verified: true,
   },
 });
 
@@ -84,9 +82,8 @@ export const rfc9700 = defineDocument({
   sections: numberedAnchors,
   keywordNotice: {
     section: "1.2",
-    url: "https://www.rfc-editor.org/rfc/rfc9700.html#section-1.2",
     quote: "when, and only when, they appear in all capitals, as shown here.",
-    quoteVerified: true,
+    verified: true,
   },
 });
 
@@ -98,9 +95,8 @@ export const rfc8252 = defineDocument({
   sections: numberedAnchors,
   keywordNotice: {
     section: "2",
-    url: "https://www.rfc-editor.org/rfc/rfc8252.html#section-2",
     quote: "BCP 14 [RFC2119] [RFC8174] when, and only when, they appear in all capitals, as shown here.",
-    quoteVerified: true,
+    verified: true,
   },
 });
 
@@ -110,13 +106,13 @@ export const oidcDcr = defineDocument({
   version: "errata set 2 (2023-12-15)",
   url: "https://openid.net/specs/openid-connect-registration-1_0.html",
   sections: namedAnchors({
+    "1.1": "rnc",
     "2": "ClientMetadata",
   }),
   keywordNotice: {
     section: "1.1",
-    url: "https://openid.net/specs/openid-connect-registration-1_0.html#rnc",
     quote: "in this document are to be interpreted as described in RFC 2119",
-    quoteVerified: true,
+    verified: true,
   },
 });
 
@@ -142,9 +138,8 @@ export const rfc9110 = defineDocument({
   sections: numberedAnchors,
   keywordNotice: {
     section: "2.2",
-    url: "https://www.rfc-editor.org/rfc/rfc9110.html#section-2.2",
     quote: "when, and only when, they appear in all capitals, as shown here.",
-    quoteVerified: true,
+    verified: true,
   },
 });
 
@@ -154,15 +149,15 @@ export const oidcDiscovery = defineDocument({
   version: "errata set 2 (2023-12-15)",
   url: "https://openid.net/specs/openid-connect-discovery-1_0.html",
   sections: namedAnchors({
+    "1.1": "rnc",
     "3": "ProviderMetadata",
     "4": "ProviderConfig",
     "4.2": "ProviderConfigurationResponse",
   }),
   keywordNotice: {
     section: "1.1",
-    url: "https://openid.net/specs/openid-connect-discovery-1_0.html#rnc",
     quote: "document are to be interpreted as described in RFC 2119",
-    quoteVerified: true,
+    verified: true,
   },
 });
 
@@ -174,9 +169,8 @@ export const rfc9207 = defineDocument({
   sections: numberedAnchors,
   keywordNotice: {
     section: "1.1",
-    url: "https://www.rfc-editor.org/rfc/rfc9207.html#section-1.1",
     quote: "when, and only when, they appear in all capitals, as shown here.",
-    quoteVerified: true,
+    verified: true,
   },
 });
 
@@ -188,9 +182,8 @@ export const rfc8414 = defineDocument({
   sections: numberedAnchors,
   keywordNotice: {
     section: "1.1",
-    url: "https://www.rfc-editor.org/rfc/rfc8414.html#section-1.1",
     quote: "when, and only when, they appear in all capitals, as shown here.",
-    quoteVerified: true,
+    verified: true,
   },
 });
 
@@ -202,9 +195,8 @@ export const rfc6750 = defineDocument({
   sections: numberedAnchors,
   keywordNotice: {
     section: "1.1",
-    url: "https://www.rfc-editor.org/rfc/rfc6750.html#section-1.1",
     quote: "in this document are to be interpreted as described in",
-    quoteVerified: true,
+    verified: true,
   },
 });
 
@@ -216,9 +208,8 @@ export const rfc6265 = defineDocument({
   sections: numberedAnchors,
   keywordNotice: {
     section: "2.1",
-    url: "https://www.rfc-editor.org/rfc/rfc6265.html#section-2.1",
     quote: "in this document are to be interpreted as described in [RFC2119].",
-    quoteVerified: true,
+    verified: true,
   },
 });
 
@@ -246,9 +237,8 @@ export const rfc7591 = defineDocument({
   sections: numberedAnchors,
   keywordNotice: {
     section: "1.1",
-    url: "https://www.rfc-editor.org/rfc/rfc7591.html#section-1.1",
     quote: "document are to be interpreted as described in [RFC2119].",
-    quoteVerified: true,
+    verified: true,
   },
 });
 
@@ -261,9 +251,8 @@ export const oauthCimd = defineDocument({
     numberedAnchors("https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03", section),
   keywordNotice: {
     section: "2",
-    url: "https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-2",
     quote: "BCP 14 [RFC2119] [RFC8174] when, and only when, they appear in all capitals, as shown here.",
-    quoteVerified: true,
+    verified: true,
   },
 });
 

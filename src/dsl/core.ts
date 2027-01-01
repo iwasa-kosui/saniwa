@@ -57,6 +57,7 @@ import type {
   StatementDef,
   UnaddressedDef,
 } from "../ir/provenance.ts";
+import { Keyword } from "../ir/provenance.ts";
 import type { Result } from "../result.ts";
 
 export class ModelDefinitionError extends Error {}
@@ -659,14 +660,13 @@ export interface DocumentSpec<S extends string> {
   readonly version: string;
   readonly url: string;
   readonly sections: SectionLocator<S>;
-  readonly keywordNotice: DeclaredNoticeSpec | UndeclaredNoticeSpec;
+  readonly keywordNotice: DeclaredNoticeSpec<NoInfer<S>> | UndeclaredNoticeSpec;
 }
 
-export interface DeclaredNoticeSpec {
-  readonly section: string;
-  readonly url: string;
+export interface DeclaredNoticeSpec<S extends string> {
+  readonly section: S;
   readonly quote: string;
-  readonly quoteVerified: boolean;
+  readonly verified: boolean;
 }
 
 export interface UndeclaredNoticeSpec {
@@ -681,13 +681,14 @@ export interface CitableDocument<S extends string> extends DocumentHandle {
   section(section: S): SourceDef;
 }
 
-const noticeOf = (n: DeclaredNoticeSpec | UndeclaredNoticeSpec): KeywordNotice =>
-  "undeclared" in n
-    ? { kind: "none", url: n.undeclared.url, note: n.undeclared.note }
-    : { kind: "declared", section: unwrap(SectionRef.parse(n.section)), url: n.url, quote: n.quote, quoteVerified: n.quoteVerified };
-
 export const defineDocument = <S extends string>(s: DocumentSpec<S>): CitableDocument<S> => {
   const id = unwrap(DocumentId.parse(s.id));
+  const sourceOf = (section: S): SourceDef => ({ document: id, section: unwrap(SectionRef.parse(section)), url: s.sections(s.url, section) });
+  const noticeOf = (n: DeclaredNoticeSpec<S> | UndeclaredNoticeSpec): KeywordNotice => {
+    if ("undeclared" in n) return { kind: "none", url: n.undeclared.url, note: n.undeclared.note };
+    const { section, url } = sourceOf(n.section);
+    return { kind: "declared", section, url, quote: n.quote, verified: n.verified };
+  };
   return {
     def: {
       id,
@@ -696,7 +697,7 @@ export const defineDocument = <S extends string>(s: DocumentSpec<S>): CitableDoc
       url: s.url,
       keywordNotice: noticeOf(s.keywordNotice),
     },
-    section: (section) => ({ document: id, section: unwrap(SectionRef.parse(section)), url: s.sections(s.url, section) }),
+    section: sourceOf,
   };
 };
 
@@ -717,10 +718,14 @@ export interface RequirementHandle {
 }
 
 export const defineRequirement = (s: RequirementSpec): RequirementHandle => {
+  const id = unwrap(RequirementId.parse(s.id));
   const { leadIn, ...statement } = s.statement;
+  if (!Keyword.appearsIn(statement.level, statement.quote)) {
+    throw new ModelDefinitionError(`要求 ${id} の引用に、強さの語 ${statement.level} がありません`);
+  }
   return {
     def: {
-      id: unwrap(RequirementId.parse(s.id)),
+      id,
       title: s.title,
       source: s.source,
       statement: { ...statement, ...(leadIn === undefined ? {} : { leadIn: leadIn.def.id }) },

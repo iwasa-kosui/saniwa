@@ -1,7 +1,7 @@
 # session: 規格の要求と制約の対応
 
 - 形式: saniwa-trace/3
-- ハッシュ: sha256:a61760f5e0a9139c3aa3f848b89e7eca5cbfd249c96b3747d6982c8dff9bca43
+- ハッシュ: sha256:6108be903a31df91670183532cb7edc4c977fd3484a4a4937718718422daaeff
 - 要求 298 件、設計判断 136 件、制約 381 件、不変条件 63 件、変異 142 件
 - 引用は、原文を取得して照合した結果を quoteVerified に記録している
 
@@ -2329,7 +2329,7 @@
 - 主体: 明示なし
 - 条件: claims_supported
 - 節: 3 https://openid.net/specs/openid-connect-discovery-1_0.html#ProviderMetadata
-- 引用: JSON array containing a list of the Claim Names of the Claims that the OpenID Provider MAY be able to supply values for. (原文を取得して照合した)
+- 引用: RECOMMENDED. JSON array containing a list of the Claim Names of the Claims that the OpenID Provider MAY be able to supply values for. (原文を取得して照合した)
 - 適用する制約:
   - session/user-info/subject-claim scope によらず返すクレームを sub とし、ほかのクレームと合わせてメタデータで公開する [定数、定数 subjectClaims]。要求どおりに適用する
 - 確認する不変条件:
@@ -3343,7 +3343,7 @@
 - 主体: OP
 - 条件: invalid_client で、クライアントが Authorization リクエストヘッダーフィールドで認証を試みたとき
 - 節: 5.2 https://www.rfc-editor.org/rfc/rfc6749.html#section-5.2
-- 引用: include the "WWW-Authenticate" response header field matching the authentication scheme used by the client. (原文を取得して照合した)
+- 引用: the authorization server MUST respond with an HTTP 401 (Unauthorized) status code and include the "WWW-Authenticate" response header field matching the authentication scheme used by the client. (原文を取得して照合した)
 - 適用する制約:
   - session/http/client-challenge 401 の応答に、Basic の WWW-Authenticate を付ける [定数、定数 clientChallenge]。要求の一部だけを適用する。理由: クライアントが Basic で認証を試みた場合だけを満たす。ほかの方式で試みた場合も、saniwa が対応する Basic の WWW-Authenticate を返す。
 - 確認する不変条件:
@@ -4826,7 +4826,7 @@
 - 主体: OP
 - 条件: トークンリクエストが code_verifier を含むとき
 - 節: 2.1.1 https://www.rfc-editor.org/rfc/rfc9700.html#section-2.1.1
-- 引用: accepted only if a code_challenge parameter was present in the authorization request (原文を取得して照合した)
+- 引用: Authorization servers MUST mitigate PKCE downgrade attacks by ensuring that a token request containing a code_verifier parameter is accepted only if a code_challenge parameter was present in the authorization request (原文を取得して照合した)
 - 適用する制約:
   - session/exchange/no-pkce-downgrade code_challenge の無い認可リクエストで発行したコードは、code_verifier を付けた交換を拒否する [条件、関数 verifierMatches]。要求どおりに適用する
 - 確認する不変条件:

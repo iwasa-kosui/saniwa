@@ -22,6 +22,10 @@ export type TraceRule = {
   readonly gated: boolean;
 };
 
+export type TraceKeywordNotice =
+  | { readonly kind: "declared"; readonly section: string; readonly url: string; readonly quote: string; readonly quoteVerified: boolean }
+  | { readonly kind: "none"; readonly url: string; readonly note: string };
+
 export type Trace = {
   readonly format: string;
   readonly module: string;
@@ -31,7 +35,7 @@ export type Trace = {
     readonly title: string;
     readonly version: string;
     readonly url: string;
-    readonly keywordNotice: KeywordNotice;
+    readonly keywordNotice: TraceKeywordNotice;
   }[];
   readonly requirements: readonly {
     readonly id: string;
@@ -125,6 +129,12 @@ const basisOf = (basis: Basis): readonly TraceBasis[] =>
       : { kind: "requirement", id: b.id, treatment: b.treatment.kind, reason: b.treatment.reason };
   });
 
+const traceNoticeOf = (notice: KeywordNotice): TraceKeywordNotice => {
+  if (notice.kind === "none") return { ...notice };
+  const { verified, ...declared } = notice;
+  return { ...declared, quoteVerified: verified };
+};
+
 export const buildTrace = (m: Module, mutants: readonly MutantRef[]): Trace => {
   const uses = collectConstraints(m);
   const entries = constraintEntries(uses);
@@ -157,7 +167,7 @@ export const buildTrace = (m: Module, mutants: readonly MutantRef[]): Trace => {
       title: d.title,
       version: d.version,
       url: d.url,
-      keywordNotice: { ...d.keywordNotice },
+      keywordNotice: traceNoticeOf(d.keywordNotice),
     }))),
     requirements: byId(m.requirements.map((r) => {
       const covered = requirementCoverage(uses, r.id);

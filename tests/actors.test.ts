@@ -456,7 +456,7 @@ describe("既知の違反と要求の網羅", () => {
     source: testDocument.section("3"),
     statement: {
       level: "MUST",
-      quote: "試験用の引用",
+      quote: "試験用の引用 MUST",
       verified: true,
     },
     applicability: { subject: "OP", condition: "なし" },

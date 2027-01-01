@@ -50,7 +50,7 @@ const shouldRequirement = defineRequirement({
   source: testDocument.section("3"),
   statement: {
     level: "SHOULD",
-    quote: "試験用の推奨の引用",
+    quote: "試験用の推奨の引用 SHOULD",
     verified: true,
   },
   applicability: { subject: "RP", condition: "なし" },

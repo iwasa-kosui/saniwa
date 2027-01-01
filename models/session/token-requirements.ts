@@ -319,7 +319,7 @@ export const discoveryClaimsSupported = defineRequirement({
   source: oidcDiscovery.section("3"),
   statement: {
     level: "RECOMMENDED",
-    quote: "JSON array containing a list of the Claim Names of the Claims that the OpenID Provider MAY be able to supply values for.",
+    quote: "RECOMMENDED. JSON array containing a list of the Claim Names of the Claims that the OpenID Provider MAY be able to supply values for.",
     verified: true,
   },
   applicability: { subject: "明示なし", condition: "claims_supported" },

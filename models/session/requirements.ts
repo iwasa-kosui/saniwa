@@ -821,7 +821,7 @@ export const rfcInvalidClientChallenge = defineRequirement({
   source: rfc6749.section("5.2"),
   statement: {
     level: "MUST",
-    quote: 'include the "WWW-Authenticate" response header field matching the authentication scheme used by the client.',
+    quote: 'the authorization server MUST respond with an HTTP 401 (Unauthorized) status code and include the "WWW-Authenticate" response header field matching the authentication scheme used by the client.',
     verified: true,
   },
   applicability: { subject: "OP", condition: "invalid_client で、クライアントが Authorization リクエストヘッダーフィールドで認証を試みたとき" },
@@ -1655,7 +1655,7 @@ export const rfc9700PkceDowngrade = defineRequirement({
   source: rfc9700.section("2.1.1"),
   statement: {
     level: "MUST",
-    quote: "accepted only if a code_challenge parameter was present in the authorization request",
+    quote: "Authorization servers MUST mitigate PKCE downgrade attacks by ensuring that a token request containing a code_verifier parameter is accepted only if a code_challenge parameter was present in the authorization request",
     verified: true,
   },
   applicability: { subject: "OP", condition: "トークンリクエストが code_verifier を含むとき" },

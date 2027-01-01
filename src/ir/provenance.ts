@@ -33,8 +33,15 @@ const obligations: Readonly<Record<Keyword, Obligation>> = {
   語なし: "記述",
 };
 
+const statedKeywords = new RegExp(
+  `(?<![A-Za-z])(?:${keywords.filter((k) => k !== "語なし").sort((a, b) => b.length - a.length).join("|")})(?![A-Za-z])`,
+  "gu",
+);
+
 export const Keyword = {
   obligationOf: (keyword: Keyword): Obligation => obligations[keyword],
+  appearsIn: (keyword: Keyword, quote: string): boolean =>
+    keyword === "語なし" || Array.from(quote.replace(/\s+/gu, " ").matchAll(statedKeywords), ([found]) => found).includes(keyword),
 };
 
 export type Subject = "OP" | "RP" | "利用者" | "明示なし" | "その他";
@@ -45,7 +52,7 @@ export type KeywordNotice =
       readonly section: SectionRef;
       readonly url: string;
       readonly quote: string;
-      readonly quoteVerified: boolean;
+      readonly verified: boolean;
     }
   | { readonly kind: "none"; readonly url: string; readonly note: string };
 

@@ -137,7 +137,7 @@ const docSpec = {
   version: "試験",
   url: "https://example.test/doc",
   sections: numberedAnchors,
-  keywordNotice: { section: "1", url: "https://example.test/doc#notation", quote: "試験用の宣言", quoteVerified: true },
+  keywordNotice: { section: "1", quote: "試験用の宣言", verified: true },
 } as const;
 
 const reqSpec = {
@@ -146,7 +146,7 @@ const reqSpec = {
   source: defineDocument(docSpec).section("2"),
   statement: {
     level: "MUST",
-    quote: "試験用の引用",
+    quote: "試験用の引用 MUST",
     verified: true,
   },
   applicability: { subject: "RP", condition: "なし" },
@@ -266,7 +266,7 @@ describe("静的検査: 未対応の必須の要求", () => {
   const opMust = defineRequirement({
     ...reqSpec,
     id: "test-doc/op/must",
-    statement: { ...reqSpec.statement, level: "MUST NOT" },
+    statement: { ...reqSpec.statement, level: "MUST NOT", quote: "試験用の引用 MUST NOT" },
     applicability: { ...reqSpec.applicability, subject: "OP" },
   });
   const opConstraint = { id: "test/op-constraint", title: "OP の制約", basis: [applies(opMust)] } as const;
@@ -388,7 +388,7 @@ describe("セッションのモデルの要求", () => {
 
   it("強さの語の解釈の宣言を持つ文書は、すべて照合済みで、宣言の無い文書は宣言なしと記録する", () => {
     const declared = sessionModule.documents.flatMap((d) => (d.keywordNotice.kind === "declared" ? [d] : []));
-    expect(declared.filter((d) => d.keywordNotice.kind === "declared" && !d.keywordNotice.quoteVerified)).toEqual([]);
+    expect(declared.filter((d) => d.keywordNotice.kind === "declared" && !d.keywordNotice.verified)).toEqual([]);
     expect(sessionModule.documents.filter((d) => d.keywordNotice.kind === "none").map((d) => d.id)).toEqual(["rfc3986", "owasp-asvs"]);
   });
 

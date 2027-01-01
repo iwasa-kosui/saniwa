@@ -16,7 +16,7 @@ describe("強さの語の解釈の宣言", () => {
       section: "2",
       url: "https://www.rfc-editor.org/rfc/rfc8252.html#section-2",
       quote: "BCP 14 [RFC2119] [RFC8174] when, and only when, they appear in all capitals, as shown here.",
-      quoteVerified: true,
+      verified: true,
     });
   });
 
@@ -26,7 +26,7 @@ describe("強さの語の解釈の宣言", () => {
       section: "1.1",
       url: "https://openid.net/specs/openid-connect-registration-1_0.html#rnc",
       quote: "in this document are to be interpreted as described in RFC 2119",
-      quoteVerified: true,
+      verified: true,
     });
   });
 
@@ -36,7 +36,7 @@ describe("強さの語の解釈の宣言", () => {
       section: "2.2",
       url: "https://www.rfc-editor.org/rfc/rfc9110.html#section-2.2",
       quote: "when, and only when, they appear in all capitals, as shown here.",
-      quoteVerified: true,
+      verified: true,
     });
   });
 
@@ -49,7 +49,7 @@ describe("強さの語の解釈の宣言", () => {
   it("どの文書の宣言も、未確認とは記録しない", () => {
     for (const d of sessionModule.documents) {
       expect(JSON.stringify(d.keywordNotice), d.id).not.toContain("未確認");
-      if (d.keywordNotice.kind === "declared") expect(d.keywordNotice.quoteVerified, d.id).toBe(true);
+      if (d.keywordNotice.kind === "declared") expect(d.keywordNotice.verified, d.id).toBe(true);
     }
     expect(trace.documents.map((d) => d.id)).toContain("rfc3986");
   });
