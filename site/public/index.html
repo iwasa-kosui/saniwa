@@ -20,9 +20,9 @@
       <details open>
         <summary>目次</summary>
         <ol>
-          <li><a href="#overview">概要</a></li>
+          <li><a href="#overview">目的</a></li>
           <li><a href="#basics">OpenID Connect の基礎</a></li>
-          <li><a href="#scope">対応状況</a></li>
+          <li><a href="#scope">標準仕様への対応</a></li>
           <li><a href="#how">仕組み</a></li>
           <li><a href="#trace">仕様からコードまで</a></li>
           <li><a href="#demo">動作例</a></li>
@@ -36,8 +36,8 @@
     <main id="main" tabindex="-1">
       <header class="hero">
         <h1>saniwa</h1>
-        <p class="lead">saniwa は、TypeScript の DSL で記述した OpenID Connect の標準仕様から OpenID Provider のコアロジックを生成するプロジェクトです。同じ DSL から、モデル検査に使う Quint のモデルも生成します。</p>
-        <p class="note">現在開発中のため、本番環境での利用は想定していません。ソースコードは非公開です。記載内容は2027年1月1日時点のものです。</p>
+        <p class="lead">saniwa は、安全な OpenID Provider を自社のサービスに組み込めるようにするためのプロジェクトです。OpenID Connect の標準仕様を TypeScript の DSL で記述し、4つの言語のコアロジックを生成します。</p>
+        <p class="note">現在開発中のため、本番環境での利用は想定していません。ソースコードは非公開です。</p>
         <figure class="pipeline">
           <div class="pipeline-flow" role="group" aria-label="RFC や OpenID Connect Core などの標準仕様をもとに DSL を書き、DSL から Quint のモデルと、TypeScript・Java・Go・Rust のコードを生成する流れの図">
             <div class="node" data-stage="spec"><span class="node-title">標準仕様</span> <span class="node-sub">RFC、OpenID Connect Core など</span></div>
@@ -84,21 +84,17 @@ isUsed.call(code),</code></pre></figure>
       </header>
 
       <section id="overview">
-        <h2>概要</h2>
-        <p>OpenID Connect は、「Google でログイン」のようなシングルサインオンやソーシャルログインに広く使われている認証の標準仕様です。アカウントを管理し、ユーザーを認証するサーバーを OpenID Provider と呼びます。</p>
-        <p>OpenID Provider の開発では、10本を超える RFC と関連仕様への準拠が求められます。実装の不備は、不正ログインや情報漏洩に直結します。saniwa は、次の3つの課題の解決を目的としています。</p>
+        <h2>目的</h2>
+        <p>「Google でログイン」のように、自社のアカウントで外部のアプリケーションにログインできるようにするには、OpenID Provider が必要です。OpenID Provider は、ユーザーを認証し、その結果をアプリケーションに伝えるサーバーです。両者のやり取りは、OpenID Connect という標準仕様で定められています。</p>
+        <p>既製の認証サービスや認証サーバーを導入すると、アカウントの管理方法や画面は製品の仕様に制約されます。一方、自社で開発すると、10本を超える RFC と関連仕様を正しく実装する必要があります。実装の不備は、不正ログインや情報漏洩に直結します。</p>
+        <p>saniwa の目的は、標準仕様に沿った安全な実装と、既存のサービスに合わせた自由な設計を両立することです。リクエストの検証や状態遷移などの判定は、生成コードが担います。データベース、画面、ユーザーの認証方法は、既存のものを利用できます。</p>
+        <p>安全性を確保するために、次の3つの課題に取り組んでいます。</p>
         <h3>仕様と実装のトレーサビリティ</h3>
         <p>開発が進むと、コードが仕様のどの要件に対応しているのかを追跡しにくくなります。saniwa では、DSL のルールに RFC の該当箇所を紐づけて管理します。実装が漏れている要件は、静的チェックで検出します。</p>
         <h3>単体テストでは検出できない脆弱性</h3>
         <p>個々のバリデーションが正しくても、複数タブでの並行操作や攻撃者の介入によって脆弱性が生じることがあります。saniwa では、DSL から生成したモデルでさまざまな操作順序を検証します。</p>
         <h3>言語間の実装差異</h3>
         <p>同じ仕様を複数の言語で個別に実装すると、挙動に差異が生じます。saniwa は、共通の DSL から TypeScript、Java、Go、Rust のコードを生成し、挙動を統一します。</p>
-        <dl class="stats">
-          <div><dt>登録済みの仕様の要件</dt><dd>293件</dd></div>
-          <div><dt>独自の設計判断</dt><dd>123件</dd></div>
-          <div><dt>不変条件</dt><dd>56件</dd></div>
-          <div><dt>生成する言語</dt><dd>4</dd></div>
-        </dl>
       </section>
 
       <section id="basics">
@@ -284,32 +280,246 @@ isUsed.call(code),</code></pre></figure>
       </section>
 
       <section id="scope">
-        <h2>対応状況</h2>
-        <h3>対応機能</h3>
+        <h2>標準仕様への対応</h2>
+        <p>saniwa が対応するのは、認可コードフローによるログインです。標準仕様ごとに、満たす要件とその実現方法、できないことを示します。</p>
+        <div class="tabs standards" data-tabs>
+          <div class="tablist" aria-label="標準仕様" hidden>
+            <button type="button" id="tab-std-core" aria-controls="panel-std-core">OpenID Connect Core</button>
+            <button type="button" id="tab-std-oauth" aria-controls="panel-std-oauth">OAuth 2.0 (RFC 6749)</button>
+            <button type="button" id="tab-std-pkce" aria-controls="panel-std-pkce">PKCE (RFC 7636)</button>
+            <button type="button" id="tab-std-bcp" aria-controls="panel-std-bcp">セキュリティ推奨事項 (RFC 9700)</button>
+            <button type="button" id="tab-std-iss" aria-controls="panel-std-iss">発行者の識別 (RFC 9207)</button>
+            <button type="button" id="tab-std-native" aria-controls="panel-std-native">ネイティブアプリ (RFC 8252)</button>
+            <button type="button" id="tab-std-bearer" aria-controls="panel-std-bearer">アクセストークンの利用 (RFC 6750)</button>
+            <button type="button" id="tab-std-discovery" aria-controls="panel-std-discovery">OpenID Connect Discovery</button>
+          </div>
+          <div class="tabpanel" id="panel-std-core">
+            <h4>OpenID Connect Core</h4>
+            <p>ログインの手順、ID Token、UserInfo を規定する仕様です。</p>
+            <div class="standard">
+              <div>
+                <h5>満たす要件と実現方法</h5>
+                <dl>
+                  <dt>登録済みの宛先にだけ応答する</dt>
+                  <dd>リクエストの <code>redirect_uri</code> を登録値と完全一致で比較します。一致しない場合はリダイレクトせず、エラー画面の内容を返します。</dd>
+                  <dt>再認証やログイン画面の省略の指定に従う</dt>
+                  <dd><code>prompt=login</code> では認証済みでも再認証を求め、<code>prompt=none</code> で操作が必要な場合はエラーを返します。条件を満たすまで、認可コードは発行しません。</dd>
+                  <dt>リクエストと ID Token を対応づける</dt>
+                  <dd>リクエストの <code>nonce</code> を認可コードとともに保存し、ID Token の内容に設定します。</dd>
+                  <dt>指定と異なるユーザーをログインさせない</dt>
+                  <dd><code>id_token_hint</code> が示すユーザーと異なるアカウントには、認可コードを発行しません。</dd>
+                  <dt>ユーザー情報の開示を同意の範囲に限定する</dt>
+                  <dd>アクセストークンの有効性を確認し、同意した scope に対応するクレームだけを開示対象として返します。</dd>
+                </dl>
+              </div>
+              <div class="cannot">
+                <h5>できないこと</h5>
+                <ul>
+                  <li>インプリシットフローとハイブリッドフロー</li>
+                  <li><code>request</code>、<code>request_uri</code>、<code>claims</code> パラメーター</li>
+                  <li>クライアントごとに異なる <code>sub</code> の発行</li>
+                  <li>ID Token の暗号化と、UserInfo の署名</li>
+                  <li>名前やメールアドレスなど、クレームの値の提供。値はアプリケーション側で設定します</li>
+                </ul>
+              </div>
+            </div>
+          </div>
+          <div class="tabpanel" id="panel-std-oauth">
+            <h4>OAuth 2.0 (RFC 6749)</h4>
+            <p>OpenID Connect の土台となる認可の仕様です。</p>
+            <div class="standard">
+              <div>
+                <h5>満たす要件と実現方法</h5>
+                <dl>
+                  <dt>認可コードの使用を1回に制限する</dt>
+                  <dd>使用済みの認可コードにはエラーを返します。同じクライアントからの再送の場合は、発行済みのアクセストークンも無効化します。<a href="#trace">コードの例</a></dd>
+                  <dt>認可コードを短時間で失効させる</dt>
+                  <dd>有効期限の上限は10分です。上限を超える設定は、起動時の検証でエラーになります。</dd>
+                  <dt>クライアントを認証する</dt>
+                  <dd>クライアントごとに登録した認証方式だけを受け付けます。複数の方式を併用したリクエストは拒否します。</dd>
+                  <dt>トークンをキャッシュさせない</dt>
+                  <dd>トークンレスポンスの内容に <code>Cache-Control: no-store</code> を含めます。</dd>
+                </dl>
+              </div>
+              <div class="cannot">
+                <h5>できないこと</h5>
+                <ul>
+                  <li>リフレッシュトークンやクライアントクレデンシャルズなど、認可コード以外のグラントタイプ</li>
+                  <li><code>openid</code> を含まない、OAuth 2.0 単独の認可</li>
+                  <li>API ごとの独自の scope。指定しても無視されます</li>
+                </ul>
+              </div>
+            </div>
+          </div>
+          <div class="tabpanel" id="panel-std-pkce">
+            <h4>PKCE (RFC 7636)</h4>
+            <p>認可コードの漏洩による不正利用を防ぐ仕様です。</p>
+            <div class="standard">
+              <div>
+                <h5>満たす要件と実現方法</h5>
+                <dl>
+                  <dt>安全な方式だけを受け付ける</dt>
+                  <dd>SHA-256 を使う <code>S256</code> だけに対応します。<code>plain</code> と方式の省略はエラーになります。</dd>
+                  <dt>認可リクエストの送信元を確認する</dt>
+                  <dd><code>code_verifier</code> のハッシュ値を <code>code_challenge</code> と比較し、一致しない場合はトークンを発行しません。</dd>
+                  <dt>PKCE の使用を必須にする</dt>
+                  <dd>公開クライアントには常に要求します。設定により、すべてのクライアントを対象にすることもできます。</dd>
+                </dl>
+              </div>
+              <div class="cannot">
+                <h5>できないこと</h5>
+                <ul>
+                  <li><code>plain</code> だけに対応する古いクライアントの接続</li>
+                </ul>
+              </div>
+            </div>
+          </div>
+          <div class="tabpanel" id="panel-std-bcp">
+            <h4>セキュリティ推奨事項 (RFC 9700)</h4>
+            <p>OAuth 2.0 の最新のセキュリティ対策をまとめた文書です。</p>
+            <div class="standard">
+              <div>
+                <h5>満たす要件と実現方法</h5>
+                <dl>
+                  <dt>PKCE の回避を防ぐ</dt>
+                  <dd>PKCE を使用せずに発行した認可コードに対して <code>code_verifier</code> が送信された場合は、リクエストを拒否します。</dd>
+                  <dt>認可コードを暗号化されない通信で送らない</dt>
+                  <dd>Web アプリケーションの <code>redirect_uri</code> に HTTP の URL が含まれる場合は、クライアントの登録内容の検証でエラーになります。</dd>
+                  <dt>リダイレクトでパスワードを転送しない</dt>
+                  <dd>認可レスポンスのステータスコードには 303 を使用します。307 を使用すると、ログインフォームの送信内容が転送されるためです。</dd>
+                  <dt>アクセストークンを平文で保存しない</dt>
+                  <dd>保存する状態には、アクセストークンのハッシュ値だけを含めます。</dd>
+                </dl>
+              </div>
+              <div class="cannot">
+                <h5>できないこと</h5>
+                <ul>
+                  <li>DPoP や mTLS による、アクセストークンの送信者の限定</li>
+                  <li>攻撃者が開始した認可フローをユーザーに操作させる攻撃の完全な防止</li>
+                </ul>
+              </div>
+            </div>
+          </div>
+          <div class="tabpanel" id="panel-std-iss">
+            <h4>発行者の識別 (RFC 9207)</h4>
+            <p>認可レスポンスの送信元を示し、取り違えを防ぐ仕様です。</p>
+            <div class="standard">
+              <div>
+                <h5>満たす要件と実現方法</h5>
+                <dl>
+                  <dt>認可レスポンスに発行者を含める</dt>
+                  <dd>成功とエラーのどちらのレスポンスにも <code>iss</code> を含めます。</dd>
+                  <dt>対応していることを公開する</dt>
+                  <dd>Discovery のメタデータに、対応を示す項目を含めます。</dd>
+                </dl>
+              </div>
+              <div class="cannot">
+                <h5>できないこと</h5>
+                <ul>
+                  <li>受信した <code>iss</code> の検証。クライアント側で実装します</li>
+                </ul>
+              </div>
+            </div>
+          </div>
+          <div class="tabpanel" id="panel-std-native">
+            <h4>ネイティブアプリ (RFC 8252)</h4>
+            <p>スマートフォンやデスクトップのアプリケーション向けの推奨事項です。</p>
+            <div class="standard">
+              <div>
+                <h5>満たす要件と実現方法</h5>
+                <dl>
+                  <dt>端末内への応答でポートの違いを許可する</dt>
+                  <dd>ネイティブアプリの HTTP のループバック宛てに限り、登録値と異なるポート番号を許可します。</dd>
+                  <dt>シークレットを持たせない</dt>
+                  <dd>ネイティブアプリにクライアントシークレットを登録すると、エラーになります。</dd>
+                  <dt>独自スキームの衝突を減らす</dt>
+                  <dd>ピリオドを含まない独自スキームの登録を拒否します。</dd>
+                </dl>
+              </div>
+              <div class="cannot">
+                <h5>できないこと</h5>
+                <ul>
+                  <li>独自スキームが、所有するドメイン名に基づくかどうかの確認</li>
+                </ul>
+              </div>
+            </div>
+          </div>
+          <div class="tabpanel" id="panel-std-bearer">
+            <h4>アクセストークンの利用 (RFC 6750)</h4>
+            <p>アクセストークンを使って API を呼び出す方法の仕様です。</p>
+            <div class="standard">
+              <div>
+                <h5>満たす要件と実現方法</h5>
+                <dl>
+                  <dt>エラーの原因を区別する</dt>
+                  <dd>トークンがない場合、リクエストの形式が誤っている場合、トークンが無効な場合を区別し、対応する <code>WWW-Authenticate</code> の内容を返します。</dd>
+                  <dt>有効期間を制限する</dt>
+                  <dd>アクセストークンの有効期間の上限は1時間です。上限を超える設定は、起動時の検証でエラーになります。</dd>
+                </dl>
+              </div>
+              <div class="cannot">
+                <h5>できないこと</h5>
+                <ul>
+                  <li>scope の不足を示す <code>insufficient_scope</code> エラー</li>
+                </ul>
+              </div>
+            </div>
+          </div>
+          <div class="tabpanel" id="panel-std-discovery">
+            <h4>OpenID Connect Discovery</h4>
+            <p>OpenID Provider の設定をクライアントに公開する仕様です。</p>
+            <div class="standard">
+              <div>
+                <h5>満たす要件と実現方法</h5>
+                <dl>
+                  <dt>公開する設定と実際の動作を一致させる</dt>
+                  <dd>メタデータは、認可やトークンの発行と同じ定義から作成します。</dd>
+                  <dt>エンドポイントを HTTPS に限定する</dt>
+                  <dd>HTTPS 以外の URL を設定すると、起動時の検証でエラーになります。</dd>
+                </dl>
+              </div>
+              <div class="cannot">
+                <h5>できないこと</h5>
+                <ul>
+                  <li>署名鍵の公開。アプリケーション側で実装します</li>
+                </ul>
+              </div>
+            </div>
+          </div>
+        </div>
+        <h3>そのほかにできないこと</h3>
         <ul>
-          <li>認可コードフローと PKCE (S256)</li>
-          <li>ログイン、アカウント登録、アカウント選択、同意</li>
-          <li><code>prompt</code> と <code>max_age</code> による再認証</li>
-          <li>トークンエンドポイントと UserInfo エンドポイント</li>
-          <li>Discovery のメタデータ</li>
-          <li>OpenID Provider 側でのログアウト</li>
-        </ul>
-        <h3>未対応の機能</h3>
-        <ul>
-          <li>リフレッシュトークン</li>
           <li>クライアントを起点とするログアウト</li>
-          <li>動的クライアント登録</li>
-          <li>Client ID Metadata Document</li>
+          <li>ログアウト時の、発行済みアクセストークンの無効化</li>
+          <li>ログインセッションの有効期限の設定</li>
+          <li>トークンの失効とイントロスペクションのエンドポイント</li>
+          <li>動的クライアント登録と Client ID Metadata Document</li>
         </ul>
         <p>Client ID Metadata Document は、メタデータのバリデーションのみ実装済みです。認可フローでは利用できません。</p>
+        <p>画面、HTTP サーバー、データの永続化、ID Token の署名は、生成の対象外です。アプリケーション側で必要な実装は、<a href="#embed">組み込み方</a>で説明します。</p>
+        <h3>対応する値</h3>
+        <dl class="values">
+          <dt><code>response_type</code></dt>
+          <dd><code>code</code></dd>
+          <dt><code>grant_type</code></dt>
+          <dd><code>authorization_code</code></dd>
+          <dt><code>code_challenge_method</code></dt>
+          <dd><code>S256</code></dd>
+          <dt>クライアント認証</dt>
+          <dd><code>client_secret_basic</code> <code>client_secret_post</code> <code>none</code></dd>
+          <dt><code>scope</code></dt>
+          <dd><code>openid</code> <code>profile</code> <code>email</code> <code>address</code> <code>phone</code></dd>
+          <dt><code>prompt</code></dt>
+          <dd><code>none</code> <code>login</code> <code>consent</code> <code>select_account</code> <code>create</code></dd>
+          <dt>ID Token の署名</dt>
+          <dd><code>RS256</code></dd>
+        </dl>
+        <p><code>response_type</code> や <code>grant_type</code> に未対応の値を指定すると、エラーになります。<code>claims</code>、<code>acr_values</code>、<code>ui_locales</code>、<code>display</code>、<code>login_hint</code> は、指定しても無視されます。</p>
+        <h3>対応範囲の考え方</h3>
+        <p>ここに示したのは主な要件で、各仕様のすべての要件を満たすことを示すものではありません。実装または検証が未完了の要件は、理由とともに一覧で管理しています。OpenID Foundation の認定は取得していません。</p>
         <h3>開発予定</h3>
         <p>生成する言語に、<a href="https://github.com/lyren-lang/lyren">Lyren</a> と <a href="https://github.com/anomalyco/blood">Blood</a> を追加する予定です。Lyren は依存型を備え、プログラムの性質を証明できる言語です。実行用のコードに加えて、不変条件の証明の生成を目指しています。Blood では、実行用のコードを生成します。</p>
         <p>どちらの言語も開発初期の段階で、互換性は保証されていません。saniwa の対応は試作の段階で、現時点では利用できません。</p>
-        <h3>生成対象外の機能</h3>
-        <p>saniwa の生成対象は、ビジネスロジックのみです。画面、HTTP サーバー、データの永続化、ID Token の署名は含みません。現在時刻の取得と乱数の生成も、アプリケーション側で実装します。</p>
-        <h3>要件の対応状況</h3>
-        <p>登録済みの要件293件のうち、73件は実装または検証が未完了です。この73件には、TLS や署名など、アプリケーション側で対応する要件も含まれます。また、クライアント側の要件など35件は対象外としています。未完了と対象外の要件は、理由とともに一覧で管理しています。</p>
-        <p>OpenID Foundation の認定は取得していません。</p>
       </section>
 
       <section id="how">
@@ -630,7 +840,7 @@ val singleExchange = grants.forall(first =&gt; grants.forall(second =&gt; ((firs
           <li>生成コードが最新の DSL と一致し、各言語で正常にコンパイルできること</li>
         </ul>
         <h3>手動でのモデル検査</h3>
-        <p>モデル検査は実行時間が長いため、CI には組み込まず手動で実行しています。検証範囲を40個に分割し、モデル検査ツールの TLC で到達可能な状態を探索します。122件のミューテーションテストも、手動で実行します。</p>
+        <p>モデル検査は実行時間が長いため、CI には組み込まず手動で実行しています。検証範囲を分割し、モデル検査ツールの TLC で到達可能な状態を探索します。ミューテーションテストも、手動で実行します。</p>
         <h3>検証の制約</h3>
         <p>モデル検査は、実装の正しさを完全に保証するものではありません。検証対象は、アカウント2件、認可リクエスト3件といった限定的な規模のモデルです。制限時間内に探索が完了しない場合も、違反が検出されなければ合格としています。</p>
         <p>通信の盗聴やサーバーへの不正侵入は、検証の対象外です。HTTP 通信やデータの永続化など、アプリケーション側の実装も対象に含みません。</p>

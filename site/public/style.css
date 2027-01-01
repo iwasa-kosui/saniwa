@@ -242,39 +242,6 @@ footer {
   margin: 0;
 }
 
-.stats {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 1rem;
-  margin: 2.5rem 0 0;
-}
-
-.stats div {
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  padding-top: 0.5rem;
-  border-top: 1px solid var(--line);
-}
-
-.stats dt {
-  color: var(--muted);
-  font-size: 0.85rem;
-  line-height: 1.6;
-}
-
-.stats dd {
-  margin: 0;
-  color: var(--accent);
-  font-size: 1.6rem;
-}
-
-@media (min-width: 40rem) {
-  .stats {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
-}
-
 .transitions {
   padding: 0;
   list-style: none;
@@ -1948,4 +1915,95 @@ button[aria-disabled="true"] {
     margin: 0 auto;
     width: 100%;
   }
+}
+
+.standards > .tabpanel {
+  margin-top: 1rem;
+}
+
+.standard h5 {
+  margin: 0;
+  color: var(--accent);
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.standard dl {
+  margin: 0 0 1rem;
+}
+
+.standard dt {
+  margin-top: 0.9rem;
+  font-weight: 600;
+}
+
+.standard dd {
+  margin: 0;
+}
+
+.standard .cannot {
+  padding: 1rem 1.25rem;
+  border-radius: 6px;
+  background: var(--surface);
+}
+
+.standard .cannot h5 {
+  color: var(--bad);
+}
+
+.standard .cannot ul {
+  margin: 0.5rem 0 0;
+  padding-left: 1.2rem;
+}
+
+.values dt {
+  margin-top: 0.75rem;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.values dd {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  margin: 0;
+}
+
+@media (min-width: 48rem) {
+  .standard {
+    display: grid;
+    grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr);
+    gap: 2rem;
+    align-items: start;
+  }
+
+  .values {
+    display: grid;
+    grid-template-columns: 14rem minmax(0, 1fr);
+  }
+
+  .values dt,
+  .values dd {
+    margin: 0;
+    padding: 0.45rem 0;
+    border-bottom: 1px solid var(--line);
+  }
+}
+
+.standards > .tablist {
+  gap: 0.5rem;
+  border-bottom: 0;
+}
+
+.standards > .tablist button {
+  min-height: 2.5rem;
+  margin: 0;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+.standards > .tablist button[aria-selected="true"] {
+  border-color: var(--accent);
+  background: var(--soft);
+  box-shadow: inset 0 -2px 0 var(--accent);
 }
