@@ -23,6 +23,7 @@ const browserSecret = "browser-1".padEnd(43, "x");
 const otherBrowserSecret = "browser-2".padEnd(43, "x");
 const registrationSecret = "browser-3".padEnd(43, "x");
 
+const complete = (discovered: Value = none): Value => tag("Complete", record({ discovered }));
 const interact = (screen: Value, refusal: Value = none): Value => tag("Interact", record({ status: 200, client: "c1", discovered: none, screen, refusal }));
 const errorPage = (reason: string): Value => tag("ShowError", record({ status: 400, reason: tag(reason) }));
 const login = tag("Login", tag("AnyAccount"));
@@ -103,7 +104,7 @@ export const responseScenarioOf = (m: Module): readonly ResponseStep[] => {
   step("ログインすると、同意の画面と、新しい Cookie の値を返す", "loginAction", signIn, { tag: "Applied", response: signedIn(interact(consent), some(browserSecret)) });
   step("同じ秘密の値でログインを呼び直すと、適用せず、同意の画面と、新しい Cookie の値を返す", "loginAction", signIn, { tag: "NotApplicable", response: signedIn(interact(consent), some(browserSecret)) });
   step("次に必要な操作がログインでなければ、異なる秘密の値で呼んでも、Cookie の値を返さない", "loginAction", { ...signIn, actor: renewed, browserSecret: otherBrowserSecret }, { tag: "Refused", error: "NotNextOperation", response: signedIn(interact(consent, some(tag("NotNextOperation")))) });
-  step("必要な操作が済むと、発行の完了を求める", "consentAction", { ...operation, actor: renewed }, { tag: "Applied", response: tag("Complete") });
+  step("必要な操作が済むと、発行の完了を求める", "consentAction", { ...operation, actor: renewed }, { tag: "Applied", response: complete() });
   step("完了すると、認可コードを含むリダイレクトを返す", "completeAction", completion, { tag: "Applied", response: redirect(authorizationCode) });
   step("もう一度完了すると、認可コードを含まない応答を返す", "completeAction", completion, { tag: "Refused", error: "NotPending", response: errorPage("AlreadyCompleted") });
   const silent = { ...start, browser: renewed, rid: "r2", raw: "none", authorizationCode: silentCode, requestSecret: silentSecret };
@@ -119,7 +120,7 @@ export const responseScenarioOf = (m: Module): readonly ResponseStep[] => {
   const afterLogout = "browser-4".padEnd(43, "x");
   const logoutRetried = { rid: "r4", actor: digestOf(registrationSecret), presented, account: "a1", browserSecret: afterLogout };
   step("prompt=login の開始は、ログインの画面を返す", "startRequestAction", { ...relogin, rid: "r4" }, { tag: "Applied", response: started(interact(login), requestCookie(requestSecret, 4)) });
-  step("prompt=login のログインは、発行の完了の要求と、新しい Cookie の値を返す", "loginAction", logoutRetried, { tag: "Applied", response: signedIn(tag("Complete"), some(afterLogout)) });
+  step("prompt=login のログインは、発行の完了の要求と、新しい Cookie の値を返す", "loginAction", logoutRetried, { tag: "Applied", response: signedIn(complete(), some(afterLogout)) });
   logout("新しい値で1つ目のアカウントがログアウトする", digestOf(afterLogout), "a1");
   logout("新しい値で2つ目のアカウントがログアウトする", digestOf(afterLogout), "a2");
   step("ログアウトの後に届いた同じログインは適用せず、Cookie の値を返さない", "loginAction", logoutRetried, { tag: "NotApplicable", response: signedIn(interact(loginAgain)) });
@@ -127,9 +128,9 @@ export const responseScenarioOf = (m: Module): readonly ResponseStep[] => {
   const second = "browser-6".padEnd(43, "x");
   const firstLogin = { rid: "r5", actor: digestOf(afterLogout), presented, account: "a1", browserSecret: first };
   step("別の prompt=login の開始は、ログインの画面を返す", "startRequestAction", { ...relogin, browser: digestOf(afterLogout), rid: "r5" }, { tag: "Applied", response: started(interact(login), requestCookie(requestSecret, 4)) });
-  step("先のログインは、発行の完了の要求と、新しい Cookie の値を返す", "loginAction", firstLogin, { tag: "Applied", response: signedIn(tag("Complete"), some(first)) });
+  step("先のログインは、発行の完了の要求と、新しい Cookie の値を返す", "loginAction", firstLogin, { tag: "Applied", response: signedIn(complete(), some(first)) });
   step("ログイン済みの値からの prompt=login の開始は、アカウントを候補にしたログインの画面を返す", "startRequestAction", { ...relogin, browser: digestOf(first), rid: "r6" }, { tag: "Applied", response: started(interact(tag("Login", tag("Suggested", "a1"))), requestCookie(requestSecret, 4)) });
-  step("次のログインは、発行の完了の要求と、さらに新しい Cookie の値を返す", "loginAction", { ...firstLogin, rid: "r6", actor: digestOf(first), browserSecret: second }, { tag: "Applied", response: signedIn(tag("Complete"), some(second)) });
+  step("次のログインは、発行の完了の要求と、さらに新しい Cookie の値を返す", "loginAction", { ...firstLogin, rid: "r6", actor: digestOf(first), browserSecret: second }, { tag: "Applied", response: signedIn(complete(), some(second)) });
   step("次のログインの後に届いた先のログインは適用せず、Cookie の値を返さない", "loginAction", firstLogin, { tag: "NotApplicable", response: signedIn(interact(loginAgain)) });
   const clockAt = (now: number): void => {
     if (typeof state !== "object" || !("kind" in state) || state.kind !== "record") throw new Error("状態がレコードではありません");
@@ -199,7 +200,8 @@ export const responseScenarioOf = (m: Module): readonly ResponseStep[] => {
         clientId: some(client), redirectUris: set(redirectUri), applicationType: none, authMethods: none, authMethod: none, grantTypes: none, responseTypes: none, credentials: set(),
       })),
     }));
-  const presentation = (redirectHost: string, redirectScheme: string, mayReachLocalApp: boolean): Value => some(record({ host: "client.example", redirectHost, redirectScheme, mayReachLocalApp }));
+  const presentation = (redirectHost: string, redirectScheme: string, mayReachLocalApp: boolean, redirectPort: Value = none): Value =>
+    some(record({ host: "client.example", port: none, redirectHost, redirectPort, redirectScheme, mayReachLocalApp }));
   const interactWith = (discovered: Value, screen: Value): Value => tag("Interact", record({ status: 200, client: discoveredClient, discovered, screen, refusal: none }));
   const ownHost = presentation("client.example", "https", false);
   const documentStart = { ...guest, client: discoveredClient, document: documentResponse(discoveredClient, uri) };
@@ -219,7 +221,7 @@ export const responseScenarioOf = (m: Module): readonly ResponseStep[] => {
     { ...guest, rid: "d8", document: documentResponse("c1", "https://attacker.example/callback") }, { tag: "Applied", response: opened(4) });
   step("ループバックの redirect_uri は、文書とポートが異なっても開始し、端末のアプリに届く可能性があると示す", "startRequestAction",
     { ...documentStart, rid: "d9", uri: "http://127.0.0.1:9090/callback", document: documentResponse(discoveredClient, "http://127.0.0.1:8080/callback") },
-    { tag: "Applied", response: started(interactWith(presentation("127.0.0.1", "http", true), login), requestCookie(requestSecret, 4)) });
+    { tag: "Applied", response: started(interactWith(presentation("127.0.0.1", "http", true, some("9090")), login), requestCookie(requestSecret, 4)) });
   refusedStart("文書で登録するクライアントの未認証の prompt=none は、リダイレクトせず、UntrustedDestination の画面を返す", "u1", { raw: "none" }, "UntrustedDestination");
   refusedStart("文書で登録するクライアントの誤った scope も、リダイレクトせずに画面を返す", "u2", { scope: "" }, "UntrustedDestination");
   refusedStart("文書で登録するクライアントの対応しない response_type も、リダイレクトせずに画面を返す", "u3", { responseType: "token" }, "UntrustedDestination");
@@ -232,7 +234,7 @@ export const responseScenarioOf = (m: Module): readonly ResponseStep[] => {
   const documentBrowser = "browser-9".padEnd(43, "x");
   step("文書で登録したクライアントの同意の画面も、ホスト名を含む", "loginAction", { rid: "d1", actor: "b9", presented, account: "a1", browserSecret: documentBrowser },
     { tag: "Applied", response: signedIn(interactWith(ownHost, consent), some(documentBrowser)) });
-  step("文書で登録したクライアントへの同意が済むと、発行の完了を求める", "consentAction", { rid: "d1", actor: digestOf(documentBrowser), presented, account: "a1" }, { tag: "Applied", response: tag("Complete") });
+  step("文書で登録したクライアントへの同意が済むと、発行の完了を求める", "consentAction", { rid: "d1", actor: digestOf(documentBrowser), presented, account: "a1" }, { tag: "Applied", response: complete(ownHost) });
   const documentSilent = { ...documentStart, browser: digestOf(documentBrowser), raw: "none" };
   const documentCode = "code-4".padEnd(43, "x");
   step("文書で登録するクライアントでも、ログイン済みで同意済みの prompt=none は、認可コードをリダイレクトで返す", "startRequestAction", { ...documentSilent, rid: "u8", authorizationCode: documentCode }, { tag: "Applied", response: started(redirect(documentCode)) });

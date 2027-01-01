@@ -215,13 +215,24 @@ const documentSteps: readonly ClientDocumentStep[] = [
 ];
 
 const secureCallback = "https://app.example/callback";
-const presented = (host: string, redirectHost: string, redirectScheme: string, mayReachLocalApp: boolean): Value => some(record({ host, redirectHost, redirectScheme, mayReachLocalApp }));
+const presented = (host: string, redirectHost: string, redirectScheme: string, mayReachLocalApp: boolean, port: Value = none, redirectPort: Value = none): Value =>
+  some(record({ host, port, redirectHost, redirectPort, redirectScheme, mayReachLocalApp }));
 const present = (label: string, clientId: string, redirectUri: string, expected: Value): ClientDocumentStep => step(label, "clientPresentation", [clientId, redirectUri], expected);
 
 const register = (label: string, clientId: string, document: Value, expected: Value): ClientDocumentStep => step(label, "discoveredRegistrationOf", [clientId, document], expected);
 const secret = "secret-of-client-1-abcdefghijklmnopqrstuvwx";
 const authenticate = (label: string, clientId: string, credentials: Value, expected: boolean): ClientDocumentStep =>
   step(label, "discoveredClientAuthenticated", [clientId, credentials], expected);
+
+const complete = (label: string, clientId: string, source: "Preregistered" | "Document", redirectUri: string, discovered: Value): ClientDocumentStep =>
+  step(label, "authorizationResponse", [record({
+    request: some(record({
+      binding: "h1", client: clientId, source: tag(source), redirectUri, scopes: set("openid"), prompts: set(), maxAge: none, idTokenHint: none, codeChallenge: none, nonce: none, clientState: none, expiresAt: 4,
+      state: tag("Pending", record({ selected: none, done: set(), authenticated: none })),
+    })),
+    presented: some("h1"), context: record({ accounts: set("a1"), session: { kind: "map", entries: [["a1", 0]] }, consents: set(record({ account: "a1", client: clientId, source: tag(source), scope: "openid" })) }),
+    now: 0, issued: none, refusal: none,
+  })], tag("Complete", record({ discovered })));
 
 const discoveredClientScenario: readonly ClientDocumentStep[] = [
   step("文書の URL として正しく、登録済みでない client_id には、文書を使う", "usesMetadataDocument", [client], true),
@@ -235,8 +246,11 @@ const discoveredClientScenario: readonly ClientDocumentStep[] = [
   present("http の redirect_uri は、端末のアプリに届く可能性があると示す", client, "http://127.0.0.2/callback", presented("client.example", "127.0.0.2", "http", true)),
   ...["127.0.0.1", "[::1]", "localhost", "app.localhost"].flatMap((host) =>
     ["http", "https"].map((scheme) =>
-      present(`${scheme}://${host} の redirect_uri は、端末のアプリに届く可能性があると示す`, client, `${scheme}://${host}:8080/callback`, presented("client.example", host, scheme, true)))),
+      present(`${scheme}://${host} の redirect_uri は、端末のアプリに届く可能性があると示す`, client, `${scheme}://${host}:8080/callback`, presented("client.example", host, scheme, true, none, some("8080"))))),
   present("localhost で始まる別の名前は、端末のアプリに届く可能性があると示さない", client, "https://localhost.example/callback", presented("client.example", "localhost.example", "https", false)),
+  present("client_id のポートと redirect_uri のポートを区別して渡す", "https://client.example:8443/client.json", "https://app.example:9443/callback",
+    presented("client.example", "app.example", "https", false, some("8443"), some("9443"))),
+  present("URL に書かれた既定のポートは、書かれたとおりに渡す", withPort, "https://app.example:443/callback", presented("client.example", "app.example", "https", false, some("443"), some("443"))),
   present("登録済みのクライアントには、値を渡さない", "c1", callback, none),
   present("どちらの方法でも登録できない client_id には、値を渡さない", "cx", callback, none),
   register("文書で登録する client_id は、受け入れた文書から登録内容を作る", client, some(responseOf({})), accepted),
@@ -256,12 +270,17 @@ const discoveredClientScenario: readonly ClientDocumentStep[] = [
     })),
     presented: some("h1"), context: record({ accounts: set("a1"), session: { kind: "map", entries: [] }, consents: set() }), now: 0, issued: none, refusal: none,
   })], tag("Interact", record({ status: 200, client, discovered: presented("client.example", "client.example", "https", false), screen: tag("Login", tag("AnyAccount")), refusal: none }))),
+  complete("発行だけが残る、文書で登録したクライアントの応答に、ホスト名、ポート、警告を含める", "https://client.example:8443/client.json", "Document", "http://127.0.0.1:8080/callback",
+    presented("client.example", "127.0.0.1", "http", true, some("8443"), some("8080"))),
+  complete("発行だけが残る、登録済みのクライアントの応答には、値を含めない", "c1", "Preregistered", callback, none),
 ];
 
 const exchangedCode = (clientId: string, codeChallenge: Value, source: "Preregistered" | "Document"): Value =>
   record({ account: "a1", client: clientId, source: tag(source), redirectUri: callback, codeChallenge, nonce: none, scopes: set("openid"), authTime: 0, expiresAt: 2, state: tag("Issued") });
 const exchange = (label: string, code: Value, clientId: string, verifier: Value, error: string, credentials: Value = tag("NoCredentials")): ClientDocumentStep =>
   step(label, "exchangeCode", [code, record({ client: clientId, credentials, redirectUri: callback, verifier }), 0, "t1", "k1"], tag("Err", tag(error)));
+const usedCode = (clientId: string, source: "Preregistered" | "Document"): Value =>
+  record({ account: "a1", client: clientId, source: tag(source), redirectUri: callback, codeChallenge: challenge, nonce: none, scopes: set("openid"), authTime: 0, expiresAt: 2, state: tag("Used", "t1") });
 const challenge = some("E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM");
 const matchingVerifier = some("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk");
 
@@ -269,6 +288,8 @@ const deregisteredClientScenario: readonly ClientDocumentStep[] = [
   exchange("登録を取り消す前に発行した、code_challenge の無いコードは交換できない", exchangedCode(client, none, "Preregistered"), client, none, "InvalidGrant"),
   exchange("登録を取り消す前に発行したコードは、code_verifier が一致しても交換できない", exchangedCode(client, challenge, "Preregistered"), client, matchingVerifier, "InvalidGrant"),
   exchange("文書で登録するクライアントは、code_challenge のあるコードを、code_verifier なしで交換できない", exchangedCode(client, challenge, "Document"), client, none, "InvalidGrant"),
+  exchange("登録を取り消す前に使用したコードの再提示は、再利用と判定せず、invalid_grant にする", usedCode(client, "Preregistered"), client, matchingVerifier, "InvalidGrant"),
+  exchange("出どころが変わらない使用済みコードの再提示は、再利用と判定する", usedCode(client, "Document"), client, matchingVerifier, "CodeReplayed"),
   step("登録を取り消す前に発行したコードは、出どころが一致しない", "codeSourceMatches", [exchangedCode(client, challenge, "Preregistered")], false),
   step("文書で登録するクライアントのコードは、出どころが一致する", "codeSourceMatches", [exchangedCode(client, challenge, "Document")], true),
   step("登録済みのクライアントのコードは、出どころが一致する", "codeSourceMatches", [exchangedCode("c1", none, "Preregistered")], true),

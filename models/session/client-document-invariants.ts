@@ -1,5 +1,6 @@
 import { applies, arm, bool, byDecision, int, invariant, matchOption, matchResult, matchSum, none, partial, reach, some } from "../../src/dsl/core.ts";
 import { clientIdentifierTable } from "./abstractions.ts";
+import { parseClientIdentifier } from "./client-document.ts";
 import { discoverable } from "./client-document-samples.ts";
 import * as dc from "./decisions.ts";
 import { providerMetadata } from "./http.ts";
@@ -8,7 +9,7 @@ import { isAddressHost, loopbackHosts, parseRedirectUri, registeredClients } fro
 import * as rq from "./requirements.ts";
 import { authorizationResponse } from "./response.ts";
 import {
-  ApplicationType, AuthorizationCode, AuthorizationResponseInput, ChallengeMethodParam, ClientDocument, ClientId, ClientPresentation, CodeChallenge, Consent, DocumentAuthMethod, DocumentCredential, DocumentGrantType,
+  ApplicationType, AuthorizationCode, AuthorizationResponseInput, ChallengeMethodParam, ClientDocument, ClientId, ClientPresentation, CodeChallenge, CompletionPage, Consent, DocumentAuthMethod, DocumentCredential, DocumentGrantType,
   DocumentResponseType, Failure, NoRedirectReason, PageReason, PromptParam, Refusal, RequestId, RequestObjectUse, RequestState, ResponseTypeParam, ScopeParam, ScopeToken, StartParams, UriHost, UriScheme,
 } from "./types.ts";
 import { attackerGrants, browserIds, cancellations, clock, codes, consents, contextOf, expectedSourceOf, failedOperations, grants, issuances, requests, sessionOf, submissions, tokens } from "./world.ts";
@@ -264,31 +265,38 @@ const presents = (submitted: SubmittedX, shown: ReturnType<typeof ClientPresenta
   clientIdentifierTable
     .map(([label, , host]) => submitted.get("client").eq(ClientId.lit(label)).implies(shown.get("host").eq(UriHost.lit(host))))
     .reduce((all, x) => all.and(x))
+    .and(matchResult(parseClientIdentifier.call(submitted.get("client")), {
+      Ok: arm("identifier", (identifier) => shown.get("port").eq(identifier.get("port"))),
+      Err: () => bool(false),
+    }))
     .and(matchResult(parseRedirectUri.call(submitted.get("redirectUri")), {
       Ok: arm("destination", (destination) =>
         shown.get("redirectHost").eq(destination.get("host"))
+          .and(shown.get("redirectPort").eq(destination.get("port")))
           .and(shown.get("redirectScheme").eq(destination.get("scheme")))
           .and(shown.get("mayReachLocalApp").eq(destination.get("scheme").neq(UriScheme.lit("https")).or(loopbackHosts.contains(destination.get("host")))))),
       Err: () => bool(false),
     }));
+
+const presentedFor = (submitted: SubmittedX, discovered: Parameters<typeof CompletionPage.make>[0]["discovered"]): BoolX =>
+  matchOption(discovered, {
+    Some: arm("shown", (shown) => discoverable(submitted.get("client")).and(presents(submitted, shown))),
+    None: () => registered(submitted.get("client")),
+  });
 
 export const discoveredClientPresented = invariant(
   "discoveredClientPresented",
   {
     id: "session/invariant/discovered-client-presented",
     title:
-      "文書で登録するクライアントのリクエストのすべての操作の画面は、client_id のホスト名、redirect_uri のホスト名とスキーム、利用者の端末のアプリに届く可能性を含む。登録済みのクライアントの画面は、これらを含まない",
+      "文書で登録するクライアントのリクエストのすべての操作の画面と発行の完了の要求は、client_id のホスト名とポート、redirect_uri のホスト名、ポート、スキーム、利用者の端末のアプリに届く可能性を含む。登録済みのクライアントの画面と発行の完了の要求は、これらを含まない",
     basis: [partial(rq.cimdHostnameDisplay, "画面に渡すことだけを扱う。表示は外側の層の要求である。"), byDecision(dc.discoveredClientPresentation)],
   },
   requests.keys().forall("request", (rid) =>
     browserIds.forall("actor", (actor) =>
       matchSum(responseTo(rid, actor), {
-        Interact: arm("page", (page) =>
-          matchOption(page.get("discovered"), {
-            Some: arm("shown", (shown) => discoverable(submissions.at(rid).get("client")).and(presents(submissions.at(rid), shown))),
-            None: () => registered(submissions.at(rid).get("client")),
-          })),
-        Complete: () => bool(true),
+        Interact: arm("page", (page) => presentedFor(submissions.at(rid), page.get("discovered"))),
+        Complete: arm("completion", (completion) => presentedFor(submissions.at(rid), completion.get("discovered"))),
         Redirect: () => bool(true),
         ShowError: () => bool(true),
       }))),

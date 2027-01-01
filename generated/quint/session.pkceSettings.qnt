@@ -1008,9 +1008,10 @@ module session {
   //   出典: rfc6749/token-error/invalid-client RFC 6749 5.2 (語なし)
   //   出典: rfc9700/client-auth/enforce RFC 9700 2.5 (SHOULD)
   //   出典: saniwa/exchange/authenticate-before-code 設計判断
-  // 制約 session/exchange/issued-client-before-replay: 使用済みかを調べる前に、コードの発行先のクライアントかを確認し、異なれば invalid_grant を返してコードもトークンも変えない
+  // 制約 session/exchange/issued-client-before-replay: 使用済みかを調べる前に、コードの発行先のクライアントと出どころを確認し、どちらかが異なれば invalid_grant を返してコードもトークンも変えない
   //   出典: saniwa/exchange/issued-client-before-replay 設計判断
-  pure def exchangeCode(code: Code, input: ExchangeInput, now: int, tokenId: TokenId, codeId: CodeId): Result_Granted_ExchangeError = if (clientAuthenticated(input.client, input.credentials)) if (clientMatches(code, input.client)) if (replayDetected(code)) Result_Granted_ExchangeError_Err(ExchangeError_CodeReplayed) else if ((((redirectMatches(code, input.redirectUri) and verifierMatches(code, input.verifier)) and codeSourceMatches(code)) and notExpired(code, now))) Result_Granted_ExchangeError_Ok({ code: code.with("state", CodeState_Used(tokenId)), token: { present: true } }) else Result_Granted_ExchangeError_Err(ExchangeError_InvalidGrant) else Result_Granted_ExchangeError_Err(ExchangeError_InvalidGrant) else Result_Granted_ExchangeError_Err(ExchangeError_InvalidClient)
+  //   出典: saniwa/client-document/deregistered-client-codes 設計判断
+  pure def exchangeCode(code: Code, input: ExchangeInput, now: int, tokenId: TokenId, codeId: CodeId): Result_Granted_ExchangeError = if (clientAuthenticated(input.client, input.credentials)) if ((clientMatches(code, input.client) and codeSourceMatches(code))) if (replayDetected(code)) Result_Granted_ExchangeError_Err(ExchangeError_CodeReplayed) else if (((redirectMatches(code, input.redirectUri) and verifierMatches(code, input.verifier)) and notExpired(code, now))) Result_Granted_ExchangeError_Ok({ code: code.with("state", CodeState_Used(tokenId)), token: { present: true } }) else Result_Granted_ExchangeError_Err(ExchangeError_InvalidGrant) else Result_Granted_ExchangeError_Err(ExchangeError_InvalidGrant) else Result_Granted_ExchangeError_Err(ExchangeError_InvalidClient)
   
   // コードから発行したトークンを失効させる
   // 制約 session/code/no-token-before-use: 使用済みでないコードから発行したトークンは無い
@@ -1018,6 +1019,7 @@ module session {
   // 制約 session/code/revoke-tokens: 再提示されたコードから発行したトークンを失効させる
   //   出典: rfc6749/code/revoke-tokens-on-reuse RFC 6749 4.1.2 (SHOULD)
   //   出典: saniwa/exchange/issued-client-before-replay 設計判断
+  //   出典: saniwa/client-document/deregistered-client-codes 設計判断
   //   出典: saniwa/token/of-code 設計判断
   pure def revokeTokensOf(tokens: (TokenId -> Token), code: Code): (TokenId -> Token) = match code.state {
     | CodeState_Issued => tokens

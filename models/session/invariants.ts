@@ -280,7 +280,7 @@ export const replayRevokesTokens = invariant(
     id: "session/invariant/replay-revokes-tokens",
     title: "認証に成功した発行先のクライアントが再提示したコードのトークンは有効でない",
     basis: [
-      partial(rq.rfcCodeRevoke, "発行先のクライアントが認証に成功して再提示した場合だけを扱い、その場合は必ず失効させる。認証に失敗した再提示と、発行先と異なるクライアントの提示では失効させない。"),
+      partial(rq.rfcCodeRevoke, "出どころの変わらないコードを、発行先のクライアントが認証に成功して再提示した場合だけを扱い、その場合は必ず失効させる。認証に失敗した再提示と、発行先と異なるクライアントの提示では失効させない。"),
       byDecision(dc.authenticateBeforeCode),
       byDecision(dc.issuedClientBeforeReplay),
     ],

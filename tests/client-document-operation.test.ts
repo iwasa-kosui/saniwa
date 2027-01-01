@@ -229,6 +229,19 @@ describe("登録の内容が変わる前に発行したコード", () => {
   };
   const withSecret = session.ClientCredentials.BasicCredentials(clientSecret);
   const withoutCredentials = session.ClientCredentials.NoCredentials;
+  const usedCodeOf = (code: session.Code, presented: string): session.Code => {
+    const r = registeredRules.exchangeCode(
+      code, session.ExchangeInput.of({ client: url, credentials: withSecret, redirectUri: uri, verifier: runtime.some(session.CodeVerifier.from(presented)) }),
+      runtime.int(0), session.TokenId.from("t1"), codeId,
+    );
+    if (r.kind !== "Ok") throw new Error("コードを交換できません");
+    return r.value.code;
+  };
+
+  it("使用済みのコードは、登録を取り消した後に提示しても、再利用と判定せず、交換だけを拒否する", () => {
+    const used = usedCodeOf(codeIssued(runtime.some(session.CodeChallenge.from(challenge))), verifier);
+    expect([exchanged(registeredRules, used, withSecret, verifier), exchanged(deregisteredRules, used, withoutCredentials, verifier)]).toEqual(["CodeReplayed", "InvalidGrant"]);
+  });
 
   it("code_challenge の無いコードは、登録を取り消した後に、秘密なしで交換できない", () => {
     const code = codeIssued(runtime.none());

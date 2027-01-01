@@ -73,7 +73,8 @@ module session {
   type SecretDigest = str
   type PageReason = | PageReason_UnknownClient | PageReason_MismatchedRedirectUri | PageReason_ClientDocumentUnavailable | PageReason_ClientDocumentRejected | PageReason_UntrustedDestination | PageReason_AlreadyCompleted | PageReason_UnknownRequest
   type InteractionPage = { present: bool }
-  type AuthorizationResponse = | AuthorizationResponse_Interact(InteractionPage) | AuthorizationResponse_Complete | AuthorizationResponse_Redirect(AuthorizationRedirect) | AuthorizationResponse_ShowError(ErrorPage)
+  type CompletionPage = { present: bool }
+  type AuthorizationResponse = | AuthorizationResponse_Interact(InteractionPage) | AuthorizationResponse_Complete(CompletionPage) | AuthorizationResponse_Redirect(AuthorizationRedirect) | AuthorizationResponse_ShowError(ErrorPage)
   type AuthorizationResponseInput = { request: Option_AuthRequest, presented: Option_RequestBindingId, context: Context, now: int, issued: Option_AuthorizationCode }
   type RegistrationRule = | RegistrationRule_RedirectUrisPresent | RegistrationRule_NativePublicClient | RegistrationRule_UriInterpretable | RegistrationRule_NoFragment | RegistrationRule_NoUserinfo | RegistrationRule_WebNoHttp | RegistrationRule_WebNoCustomScheme | RegistrationRule_NativeHttpLoopbackOnly | RegistrationRule_NativeSchemeHasPeriod | RegistrationRule_NativeLocalhostWarned
   type RegistrationFindings = { violations: Set[RegistrationRule] }
@@ -1063,9 +1064,10 @@ module session {
   //   出典: rfc6749/token-error/invalid-client RFC 6749 5.2 (語なし)
   //   出典: rfc9700/client-auth/enforce RFC 9700 2.5 (SHOULD)
   //   出典: saniwa/exchange/authenticate-before-code 設計判断
-  // 制約 session/exchange/issued-client-before-replay: 使用済みかを調べる前に、コードの発行先のクライアントかを確認し、異なれば invalid_grant を返してコードもトークンも変えない
+  // 制約 session/exchange/issued-client-before-replay: 使用済みかを調べる前に、コードの発行先のクライアントと出どころを確認し、どちらかが異なれば invalid_grant を返してコードもトークンも変えない
   //   出典: saniwa/exchange/issued-client-before-replay 設計判断
-  pure def exchangeCode(code: Code, input: ExchangeInput, now: int, tokenId: TokenId, codeId: CodeId): Result_Granted_ExchangeError = if (clientAuthenticated(input.client, input.credentials)) if (clientMatches(code, input.client)) if (replayDetected(code)) Result_Granted_ExchangeError_Err(ExchangeError_CodeReplayed) else if ((((redirectMatches(code, input.redirectUri) and verifierMatches(code, input.verifier)) and codeSourceMatches(code)) and notExpired(code, now))) Result_Granted_ExchangeError_Ok({ code: code.with("state", CodeState_Used(tokenId)), token: { idToken: idTokenClaimsOf(code, now) } }) else Result_Granted_ExchangeError_Err(ExchangeError_InvalidGrant) else Result_Granted_ExchangeError_Err(ExchangeError_InvalidGrant) else Result_Granted_ExchangeError_Err(ExchangeError_InvalidClient)
+  //   出典: saniwa/client-document/deregistered-client-codes 設計判断
+  pure def exchangeCode(code: Code, input: ExchangeInput, now: int, tokenId: TokenId, codeId: CodeId): Result_Granted_ExchangeError = if (clientAuthenticated(input.client, input.credentials)) if ((clientMatches(code, input.client) and codeSourceMatches(code))) if (replayDetected(code)) Result_Granted_ExchangeError_Err(ExchangeError_CodeReplayed) else if (((redirectMatches(code, input.redirectUri) and verifierMatches(code, input.verifier)) and notExpired(code, now))) Result_Granted_ExchangeError_Ok({ code: code.with("state", CodeState_Used(tokenId)), token: { idToken: idTokenClaimsOf(code, now) } }) else Result_Granted_ExchangeError_Err(ExchangeError_InvalidGrant) else Result_Granted_ExchangeError_Err(ExchangeError_InvalidGrant) else Result_Granted_ExchangeError_Err(ExchangeError_InvalidClient)
   
   // コードから発行したトークンを失効させる
   // 制約 session/code/no-token-before-use: 使用済みでないコードから発行したトークンは無い
@@ -1073,6 +1075,7 @@ module session {
   // 制約 session/code/revoke-tokens: 再提示されたコードから発行したトークンを失効させる
   //   出典: rfc6749/code/revoke-tokens-on-reuse RFC 6749 4.1.2 (SHOULD)
   //   出典: saniwa/exchange/issued-client-before-replay 設計判断
+  //   出典: saniwa/client-document/deregistered-client-codes 設計判断
   //   出典: saniwa/token/of-code 設計判断
   pure def revokeTokensOf(tokens: (TokenId -> Token), code: Code): (TokenId -> Token) = match code.state {
     | CodeState_Issued => tokens
@@ -1158,7 +1161,7 @@ module session {
       }
   }
   
-  // 認可リクエストの状態と、操作したブラウザから、ブラウザに返す応答を決める。request には、識別子に対応するリクエストが無ければ None を渡す。期限を過ぎたリクエストには、存在しないリクエストと同じ応答を返す。操作待ちか、リダイレクトで返すと決めた失敗のリクエストで、クライアントが開始時の出どころのまま有効でなければ、リダイレクトせずに、理由を UnknownClient とする画面を返す。presented には、ブラウザが送ったリクエストの Cookie の値のダイジェストを渡し、Cookie が無ければ None を渡す。issued には、この操作で発行した認可コードを渡し、refusal には、この操作を拒否した理由を渡す。画面の discovered は、文書で登録したクライアントのときだけ Some になり、その値は clientPresentation が決める
+  // 認可リクエストの状態と、操作したブラウザから、ブラウザに返す応答を決める。request には、識別子に対応するリクエストが無ければ None を渡す。期限を過ぎたリクエストには、存在しないリクエストと同じ応答を返す。操作待ちか、リダイレクトで返すと決めた失敗のリクエストで、クライアントが開始時の出どころのまま有効でなければ、リダイレクトせずに、理由を UnknownClient とする画面を返す。presented には、ブラウザが送ったリクエストの Cookie の値のダイジェストを渡し、Cookie が無ければ None を渡す。issued には、この操作で発行した認可コードを渡し、refusal には、この操作を拒否した理由を渡す。画面と発行の完了の要求の discovered は、文書で登録したクライアントのときだけ Some になる。discovered の値は clientPresentation が決める
   // 制約 session/response/unknown-request: 存在しないリクエストの識別子には、固定の画面を返す
   //   出典: saniwa/response/other-browser 設計判断
   // 制約 session/response/same-browser: リクエストの状態に応じた応答は、開始時に発行した Cookie の値を示すブラウザにだけ返し、ほかのブラウザには固定の画面を返す
@@ -1181,7 +1184,7 @@ module session {
         val answered = match req.state {
           | RequestState_Pending(pending) => match nextOperation(req, pending, input.context, input.now) {
               | Decision_NeedsOperation(needed) => AuthorizationResponse_Interact({ present: true })
-              | Decision_Ready(_) => AuthorizationResponse_Complete
+              | Decision_Ready(_) => AuthorizationResponse_Complete({ present: true })
             }
           | RequestState_Issued(codeId) => match input.issued {
               | Option_AuthorizationCode_Some(code) => if ((codeIdOf(code) == codeId)) AuthorizationResponse_Redirect(redirectOf(req, AuthorizationResult_CodeIssued(code))) else AuthorizationResponse_ShowError(errorPage(PageReason_AlreadyCompleted))
@@ -1374,7 +1377,7 @@ module session {
   //   出典: saniwa/discovery/by-rule 設計判断
   val metadataConsistent = (grants.forall(grant => (tokens.get(grant.token).idToken.issuer == providerMetadata.issuer)) and requests.keys().forall(request => browserIds.forall(actor => codeValues.map(issuedValue => Option_AuthorizationCode_Some(issuedValue)).union(Set(Option_AuthorizationCode_None)).forall(issuedCode => match authorizationResponse({ request: Option_AuthRequest_Some(requests.get(request)), presented: Option_RequestBindingId_Some(requests.get(request).binding), context: { session: if (sessions.keys().contains(actor)) sessions.get(actor) else Map(), consents: consents }, now: clock, issued: issuedCode }) {
     | AuthorizationResponse_Interact(_) => (((providerMetadata.responseTypesSupported.contains(submissions.get(request).responseType) and ((submissions.get(request).codeChallenge == Option_CodeChallenge_None) or providerMetadata.codeChallengeMethodsSupported.contains(submissions.get(request).challengeMethod))) and providerMetadata.scopesSupported.contains("scope_token_openid")) and providerMetadata.idTokenSigningAlgValuesSupported.contains("metadata_rs256"))
-    | AuthorizationResponse_Complete => (((providerMetadata.responseTypesSupported.contains(submissions.get(request).responseType) and ((submissions.get(request).codeChallenge == Option_CodeChallenge_None) or providerMetadata.codeChallengeMethodsSupported.contains(submissions.get(request).challengeMethod))) and providerMetadata.scopesSupported.contains("scope_token_openid")) and providerMetadata.idTokenSigningAlgValuesSupported.contains("metadata_rs256"))
+    | AuthorizationResponse_Complete(_) => (((providerMetadata.responseTypesSupported.contains(submissions.get(request).responseType) and ((submissions.get(request).codeChallenge == Option_CodeChallenge_None) or providerMetadata.codeChallengeMethodsSupported.contains(submissions.get(request).challengeMethod))) and providerMetadata.scopesSupported.contains("scope_token_openid")) and providerMetadata.idTokenSigningAlgValuesSupported.contains("metadata_rs256"))
     | AuthorizationResponse_Redirect(redirect) => (((redirect.issuer == providerMetadata.issuer) and providerMetadata.authorizationResponseIssParameterSupported) and (match redirect.result {
         | AuthorizationResult_CodeIssued(_) => (((providerMetadata.responseTypesSupported.contains(submissions.get(request).responseType) and ((submissions.get(request).codeChallenge == Option_CodeChallenge_None) or providerMetadata.codeChallengeMethodsSupported.contains(submissions.get(request).challengeMethod))) and providerMetadata.scopesSupported.contains("scope_token_openid")) and providerMetadata.idTokenSigningAlgValuesSupported.contains("metadata_rs256"))
         | AuthorizationResult_ErrorReturned(_) => true

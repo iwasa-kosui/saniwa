@@ -2349,6 +2349,15 @@ func (r InteractionPage) WriteKey(key *value.Key) {
 	key.Fields(r.Status, r.Client, r.Discovered, r.Screen, r.Refusal)
 }
 
+type CompletionPage struct {
+	Discovered value.Option[ClientPresentation]
+}
+
+// WriteKey は、値の比較に使う表現を書き出す。
+func (r CompletionPage) WriteKey(key *value.Key) {
+	key.Fields(r.Discovered)
+}
+
 // AuthorizationResponse は、AuthorizationResponseInteract、AuthorizationResponseComplete、AuthorizationResponseRedirect、AuthorizationResponseShowError のどれかである。
 type AuthorizationResponse interface {
 	value.Keyed
@@ -2366,13 +2375,13 @@ func (v AuthorizationResponseInteract) WriteKey(key *value.Key) {
 }
 
 // AuthorizationResponseComplete は、AuthorizationResponse の構成子である。
-type AuthorizationResponseComplete struct{}
+type AuthorizationResponseComplete struct{ Value CompletionPage }
 
 func (AuthorizationResponseComplete) isAuthorizationResponse() {}
 
 // WriteKey は、値の比較に使う表現を書き出す。
-func (AuthorizationResponseComplete) WriteKey(key *value.Key) {
-	key.Variant("Complete")
+func (v AuthorizationResponseComplete) WriteKey(key *value.Key) {
+	key.Variant("Complete", v.Value)
 }
 
 // AuthorizationResponseRedirect は、AuthorizationResponse の構成子である。
@@ -2938,14 +2947,16 @@ func (v ClientIdMetadataDocuments) WriteKey(key *value.Key) {
 
 type ClientPresentation struct {
 	Host             UriHost
+	Port             value.Option[UriPort]
 	RedirectHost     UriHost
+	RedirectPort     value.Option[UriPort]
 	RedirectScheme   UriScheme
 	MayReachLocalApp bool
 }
 
 // WriteKey は、値の比較に使う表現を書き出す。
 func (r ClientPresentation) WriteKey(key *value.Key) {
-	key.Fields(r.Host, r.RedirectHost, r.RedirectScheme, r.MayReachLocalApp)
+	key.Fields(r.Host, r.Port, r.RedirectHost, r.RedirectPort, r.RedirectScheme, r.MayReachLocalApp)
 }
 
 type SessionState struct {

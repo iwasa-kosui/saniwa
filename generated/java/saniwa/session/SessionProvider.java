@@ -646,7 +646,9 @@ public final class SessionProvider {
     Valid.all(clientParts, redirectParts);
     return new ClientPresentation(
       clientParts.host(),
+      clientParts.port(),
       redirectParts.host(),
+      redirectParts.port(),
       redirectParts.scheme(),
       /* session/client-document/non-https-destination */ (!redirectParts.scheme().equals(UriScheme.of("https")))
         || /* session/client-document/loopback-destination */ (LOOPBACK_HOSTS.contains(redirectParts.host())
@@ -654,10 +656,10 @@ public final class SessionProvider {
     );
   }
 
-  /** 文書で登録するクライアントについて、画面に表示する値を返す。host は client_id のホスト名、redirectHost と redirectScheme は redirect_uri のホスト名とスキームである。mayReachLocalApp は、redirect_uri が利用者の端末のアプリに届く可能性があるときに真になる。https 以外のスキームと、ループバックのホストが該当する。名前を解決した結果は調べない。登録済みのクライアントには None を返す。redirect_uri には、受け付けた認可リクエストの値を渡す。組み込むアプリケーションは、host を表示し、mayReachLocalApp が真なら、利用者の端末のアプリに認可コードを送る可能性があることを警告する */
+  /** 文書で登録するクライアントについて、画面に表示する値を返す。host と port は client_id のホスト名とポートである。redirectHost、redirectPort、redirectScheme は redirect_uri のホスト名、ポート、スキームである。port と redirectPort は、URL に書かれたポートを持ち、URL にポートが書かれていなければ None になる。mayReachLocalApp は、redirect_uri が利用者の端末のアプリに届く可能性があるときに真になる。https 以外のスキームと、ループバックのホストが該当する。名前を解決した結果は調べない。登録済みのクライアントには None を返す。redirect_uri には、受け付けた認可リクエストの値を渡す。組み込むアプリケーションは host を表示する。port が Some なら、組み込むアプリケーションはポートも表示する。redirectPort が Some なら、組み込むアプリケーションは redirect_uri のポートも表示する。mayReachLocalApp が真なら、組み込むアプリケーションは、利用者の端末のアプリに認可コードを送る可能性があることを警告する。組み込むアプリケーションは、発行の完了の要求で確認の画面を表示する場合も、同じように表示する */
   public Option<ClientPresentation> clientPresentation(ClientId client, RedirectUri redirectUri) {
     Valid.all(client, redirectUri);
-    // session/client-document/presented: 文書で登録するクライアントには、client_id のホスト名と、redirect_uri のホスト名とスキームを、画面に渡す
+    // session/client-document/presented: 文書で登録するクライアントには、client_id のホスト名とポートと、redirect_uri のホスト名、ポート、スキームを、画面に渡す
     if (usesMetadataDocument(client)) {
       // session/client-document/presented-parts: 画面に渡す値は、client_id と redirect_uri を URL として解釈できるときだけ作る。受け付けた認可リクエストの値は、どちらも解釈できる
       return switch (parseClientIdentifier(client)) {
@@ -2080,13 +2082,12 @@ public final class SessionProvider {
     Valid.all(code, input, now, tokenId, codeId);
     // session/exchange/client-authenticated: 認可コードを調べる前にクライアントを認証し、失敗したら invalid_client を返す
     if (clientAuthenticated(input.client(), input.credentials())) {
-      // session/exchange/issued-client-before-replay: 使用済みかを調べる前に、コードの発行先のクライアントかを確認し、異なれば invalid_grant を返してコードもトークンも変えない
-      if (clientMatches(code, input.client())) {
+      // session/exchange/issued-client-before-replay: 使用済みかを調べる前に、コードの発行先のクライアントと出どころを確認し、どちらかが異なれば invalid_grant を返してコードもトークンも変えない
+      if (clientMatches(code, input.client()) && codeSourceMatches(code)) {
         if (replayDetected(code)) {
           return Result.err(new ExchangeError.CodeReplayed());
         }
         if (redirectMatches(code, input.redirectUri()) && verifierMatches(code, input.verifier())
-          && codeSourceMatches(code)
           && notExpired(code, now)) {
           return Result.ok(
             new Granted(
@@ -2593,7 +2594,7 @@ public final class SessionProvider {
     };
   }
 
-  /** 認可リクエストの状態と、操作したブラウザから、ブラウザに返す応答を決める。request には、識別子に対応するリクエストが無ければ None を渡す。期限を過ぎたリクエストには、存在しないリクエストと同じ応答を返す。操作待ちか、リダイレクトで返すと決めた失敗のリクエストで、クライアントが開始時の出どころのまま有効でなければ、リダイレクトせずに、理由を UnknownClient とする画面を返す。presented には、ブラウザが送ったリクエストの Cookie の値のダイジェストを渡し、Cookie が無ければ None を渡す。issued には、この操作で発行した認可コードを渡し、refusal には、この操作を拒否した理由を渡す。画面の discovered は、文書で登録したクライアントのときだけ Some になり、その値は clientPresentation が決める */
+  /** 認可リクエストの状態と、操作したブラウザから、ブラウザに返す応答を決める。request には、識別子に対応するリクエストが無ければ None を渡す。期限を過ぎたリクエストには、存在しないリクエストと同じ応答を返す。操作待ちか、リダイレクトで返すと決めた失敗のリクエストで、クライアントが開始時の出どころのまま有効でなければ、リダイレクトせずに、理由を UnknownClient とする画面を返す。presented には、ブラウザが送ったリクエストの Cookie の値のダイジェストを渡し、Cookie が無ければ None を渡す。issued には、この操作で発行した認可コードを渡し、refusal には、この操作を拒否した理由を渡す。画面と発行の完了の要求の discovered は、文書で登録したクライアントのときだけ Some になる。discovered の値は clientPresentation が決める */
   public AuthorizationResponse authorizationResponse(AuthorizationResponseInput input) {
     Valid.all(input);
     return switch (availableRequest(input.request(), input.now())) {
@@ -2617,7 +2618,9 @@ public final class SessionProvider {
                   input.refusal()
                 )
               );
-              case Decision.Ready(var ignored) -> new AuthorizationResponse.Complete();
+              case Decision.Ready(var ignored) -> new AuthorizationResponse.Complete(
+                new CompletionPage(clientPresentation(req.client(), req.redirectUri()))
+              );
             };
             case RequestState.Issued(var codeId) -> switch (input.issued()) {
               case Option.Some(var code) -> {

@@ -8,7 +8,7 @@ import { profileClaims } from "./claims.ts";
 import { supportedScopes } from "./parameters.ts";
 import { recordedRequest, requestCookieCounted } from "./request-cookie-limit.ts";
 import { requestLifetime } from "./rules.ts";
-import { AccountId, AuthorizationRedirect, AuthorizationResponse, AuthorizationResult, BrowserId, BrowserSecret, ClientId, ClientPresentation, ClientState, DocumentResponse, ErrorCode, ErrorPage, HeaderValue, LoginTarget, NoRedirectReason, Nonce, Operation, PageReason, RedirectUri, Refusal, RegistrationSource, RequestBindingId, RequestCookie, RequestId, Screen, ServerUri } from "./types.ts";
+import { AccountId, AuthorizationRedirect, AuthorizationResponse, AuthorizationResult, BrowserId, BrowserSecret, ClientId, ClientPresentation, ClientState, CompletionPage, DocumentResponse, ErrorCode, ErrorPage, HeaderValue, LoginTarget, NoRedirectReason, Nonce, Operation, PageReason, RedirectUri, Refusal, RegistrationSource, RequestBindingId, RequestCookie, RequestId, Screen, ServerUri } from "./types.ts";
 
 const first = (args: readonly Expr[]): Expr => args[0] ?? constantFalse;
 
@@ -486,7 +486,7 @@ export const mutants: readonly Mutation[] = [
     summary: "必要な操作が残っていても、発行の完了を求める",
     apply: (m) =>
       rewriteFnBody(m, "authorizationResponse", (e) =>
-        e.kind === "variant" && e.name === "Interact" ? AuthorizationResponse.of("Complete").expr : e),
+        e.kind === "variant" && e.name === "Interact" ? AuthorizationResponse.of("Complete", CompletionPage.make({ discovered: none(ClientPresentation) })).expr : e),
   },
   {
     name: "offerMismatchedAccounts",

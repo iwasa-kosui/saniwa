@@ -566,7 +566,9 @@ export const Screen = defineSum("Screen", {
   Login: LoginTarget,
   Consent: ConsentScreen,
 });
-export const ClientPresentation = defineRecord("ClientPresentation", { host: UriHost, redirectHost: UriHost, redirectScheme: UriScheme, mayReachLocalApp: boolT });
+export const ClientPresentation = defineRecord("ClientPresentation", {
+  host: UriHost, port: optionOf(UriPort), redirectHost: UriHost, redirectPort: optionOf(UriPort), redirectScheme: UriScheme, mayReachLocalApp: boolT,
+});
 export const InteractionPage = defineRecord("InteractionPage", {
   status: intT,
   client: ClientId,
@@ -574,9 +576,10 @@ export const InteractionPage = defineRecord("InteractionPage", {
   screen: Screen,
   refusal: optionOf(Refusal),
 });
+export const CompletionPage = defineRecord("CompletionPage", { discovered: optionOf(ClientPresentation) });
 export const AuthorizationResponse = defineSum("AuthorizationResponse", {
   Interact: InteractionPage,
-  Complete: unitT,
+  Complete: CompletionPage,
   Redirect: AuthorizationRedirect,
   ShowError: ErrorPage,
 });
@@ -675,7 +678,7 @@ export const allTypes = [
   Nonce, ServerUri, IdTokenClaims, ScopeParam, ScopeToken, ResponseTypeParam, ChallengeMethodParam, RequestObjectUse,
   ClientState, ErrorCode, HeaderValue, GrantTypeParam, MetadataValue, TokenError, AuthorizationResult, AuthorizationRedirect, ErrorPage, UnverifiedDestination,
   TokenParams, TokenRequest, TokenResponse, TokenErrorResponse, Endpoints, ProviderMetadata,
-  AuthorizationCode, AccessToken, BrowserSecret, RequestSecret, SecretDigest, ClaimName, PageReason, ConsentScreen, LoginTarget, Screen, InteractionPage, AuthorizationResponse, RequestCookie, RequestCookieRetention, StartResponse, SignInResponse, AuthorizationResponseInput, BearerError, PresentedToken, BearerParams, UserInfo, BearerErrorResponse, ClientLogin,
+  AuthorizationCode, AccessToken, BrowserSecret, RequestSecret, SecretDigest, ClaimName, PageReason, ConsentScreen, LoginTarget, Screen, InteractionPage, CompletionPage, AuthorizationResponse, RequestCookie, RequestCookieRetention, StartResponse, SignInResponse, AuthorizationResponseInput, BearerError, PresentedToken, BearerParams, UserInfo, BearerErrorResponse, ClientLogin,
   ...registrationKit.types,
   PathSegment, DocumentCredential, DocumentAuthMethod, DocumentGrantType, DocumentResponseType, ClientDocument, DocumentResponse, DocumentFailure,
   ClientIdMetadataDocuments, ClientPresentation,

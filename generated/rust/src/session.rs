@@ -1079,11 +1079,16 @@ pub struct InteractionPage {
     pub refusal: Option<Refusal>,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct CompletionPage {
+    pub discovered: Option<ClientPresentation>,
+}
+
 /// 秘密を含むので、順序とハッシュを持たない
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AuthorizationResponse {
     Interact(InteractionPage),
-    Complete,
+    Complete(CompletionPage),
     Redirect(AuthorizationRedirect),
     ShowError(ErrorPage),
 }
@@ -1292,7 +1297,9 @@ pub enum ClientIdMetadataDocuments {
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ClientPresentation {
     pub host: UriHost,
+    pub port: Option<UriPort>,
     pub redirect_host: UriHost,
+    pub redirect_port: Option<UriPort>,
     pub redirect_scheme: UriScheme,
     pub may_reach_local_app: bool,
 }
@@ -2467,7 +2474,9 @@ impl<E: Externs> Rules<E> {
     pub fn presentation_of(&self, client_parts: &UriParts, redirect_parts: &UriParts) -> ClientPresentation {
         ClientPresentation {
             host: client_parts.host.clone(),
+            port: client_parts.port.clone(),
             redirect_host: redirect_parts.host.clone(),
+            redirect_port: redirect_parts.port.clone(),
             redirect_scheme: redirect_parts.scheme.clone(),
             // session/client-document/non-https-destination: redirect_uri のスキームが https でなければ、利用者の端末のアプリに届く可能性があると示す
             may_reach_local_app: redirect_parts.scheme.as_str() != "https"
@@ -2476,10 +2485,10 @@ impl<E: Externs> Rules<E> {
         }
     }
 
-    /// 文書で登録するクライアントについて、画面に表示する値を返す。host は client_id のホスト名、redirectHost と redirectScheme は redirect_uri のホスト名とスキームである。mayReachLocalApp は、redirect_uri が利用者の端末のアプリに届く可能性があるときに真になる。https 以外のスキームと、ループバックのホストが該当する。名前を解決した結果は調べない。登録済みのクライアントには None を返す。redirect_uri には、受け付けた認可リクエストの値を渡す。組み込むアプリケーションは、host を表示し、mayReachLocalApp が真なら、利用者の端末のアプリに認可コードを送る可能性があることを警告する
+    /// 文書で登録するクライアントについて、画面に表示する値を返す。host と port は client_id のホスト名とポートである。redirectHost、redirectPort、redirectScheme は redirect_uri のホスト名、ポート、スキームである。port と redirectPort は、URL に書かれたポートを持ち、URL にポートが書かれていなければ None になる。mayReachLocalApp は、redirect_uri が利用者の端末のアプリに届く可能性があるときに真になる。https 以外のスキームと、ループバックのホストが該当する。名前を解決した結果は調べない。登録済みのクライアントには None を返す。redirect_uri には、受け付けた認可リクエストの値を渡す。組み込むアプリケーションは host を表示する。port が Some なら、組み込むアプリケーションはポートも表示する。redirectPort が Some なら、組み込むアプリケーションは redirect_uri のポートも表示する。mayReachLocalApp が真なら、組み込むアプリケーションは、利用者の端末のアプリに認可コードを送る可能性があることを警告する。組み込むアプリケーションは、発行の完了の要求で確認の画面を表示する場合も、同じように表示する
     #[doc(alias = "clientPresentation")]
     pub fn client_presentation(&self, client: &ClientId, redirect_uri: &RedirectUri) -> Option<ClientPresentation> {
-        // session/client-document/presented: 文書で登録するクライアントには、client_id のホスト名と、redirect_uri のホスト名とスキームを、画面に渡す
+        // session/client-document/presented: 文書で登録するクライアントには、client_id のホスト名とポートと、redirect_uri のホスト名、ポート、スキームを、画面に渡す
         if self.uses_metadata_document(client) {
             // session/client-document/presented-parts: 画面に渡す値は、client_id と redirect_uri を URL として解釈できるときだけ作る。受け付けた認可リクエストの値は、どちらも解釈できる
             match self.parse_client_identifier(client) {
@@ -4077,14 +4086,13 @@ impl<E: Externs> Rules<E> {
     ) -> Result<Granted, ExchangeError> {
         // session/exchange/client-authenticated: 認可コードを調べる前にクライアントを認証し、失敗したら invalid_client を返す
         if self.client_authenticated(&input.client, &input.credentials) {
-            // session/exchange/issued-client-before-replay: 使用済みかを調べる前に、コードの発行先のクライアントかを確認し、異なれば invalid_grant を返してコードもトークンも変えない
-            if self.client_matches(code, &input.client) {
+            // session/exchange/issued-client-before-replay: 使用済みかを調べる前に、コードの発行先のクライアントと出どころを確認し、どちらかが異なれば invalid_grant を返してコードもトークンも変えない
+            if self.client_matches(code, &input.client) && self.code_source_matches(code) {
                 if self.replay_detected(code) {
                     return Err(ExchangeError::CodeReplayed);
                 }
                 if self.redirect_matches(code, &input.redirect_uri)
                     && self.verifier_matches(code, &input.verifier)
-                    && self.code_source_matches(code)
                     && self.not_expired(code, now)
                 {
                     Ok(Granted {
@@ -4681,7 +4689,7 @@ impl<E: Externs> Rules<E> {
         }
     }
 
-    /// 認可リクエストの状態と、操作したブラウザから、ブラウザに返す応答を決める。request には、識別子に対応するリクエストが無ければ None を渡す。期限を過ぎたリクエストには、存在しないリクエストと同じ応答を返す。操作待ちか、リダイレクトで返すと決めた失敗のリクエストで、クライアントが開始時の出どころのまま有効でなければ、リダイレクトせずに、理由を UnknownClient とする画面を返す。presented には、ブラウザが送ったリクエストの Cookie の値のダイジェストを渡し、Cookie が無ければ None を渡す。issued には、この操作で発行した認可コードを渡し、refusal には、この操作を拒否した理由を渡す。画面の discovered は、文書で登録したクライアントのときだけ Some になり、その値は clientPresentation が決める
+    /// 認可リクエストの状態と、操作したブラウザから、ブラウザに返す応答を決める。request には、識別子に対応するリクエストが無ければ None を渡す。期限を過ぎたリクエストには、存在しないリクエストと同じ応答を返す。操作待ちか、リダイレクトで返すと決めた失敗のリクエストで、クライアントが開始時の出どころのまま有効でなければ、リダイレクトせずに、理由を UnknownClient とする画面を返す。presented には、ブラウザが送ったリクエストの Cookie の値のダイジェストを渡し、Cookie が無ければ None を渡す。issued には、この操作で発行した認可コードを渡し、refusal には、この操作を拒否した理由を渡す。画面と発行の完了の要求の discovered は、文書で登録したクライアントのときだけ Some になる。discovered の値は clientPresentation が決める
     #[doc(alias = "authorizationResponse")]
     pub fn authorization_response(&self, input: &AuthorizationResponseInput) -> AuthorizationResponse {
         match self.available_request(&input.request, input.now) {
@@ -4700,7 +4708,9 @@ impl<E: Externs> Rules<E> {
                                     screen: self.interaction_screen(needed, &req, pending, &input.context),
                                     refusal: input.refusal,
                                 }),
-                                Decision::Ready(_) => AuthorizationResponse::Complete,
+                                Decision::Ready(_) => AuthorizationResponse::Complete(CompletionPage {
+                                    discovered: self.client_presentation(&req.client, &req.redirect_uri),
+                                }),
                             }
                         }
                         RequestState::Issued(code_id) => match &input.issued {

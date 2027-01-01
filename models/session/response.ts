@@ -11,7 +11,7 @@ import { recordedRequest, removedRequestCookies, requestCookieLimitFns } from ".
 import * as rq from "./requirements.ts";
 import { candidates, nextOperation, originMatches, registrationStillValid, requestFresh, selectableAccounts, soleCandidate } from "./rules.ts";
 import {
-  AccountId, AuthorizationCode, AuthorizationResponse, AuthorizationResponseInput, AuthorizationResult, AuthRequest, BrowserSecret, ConsentScreen, Context,
+  AccountId, AuthorizationCode, AuthorizationResponse, AuthorizationResponseInput, AuthorizationResult, AuthRequest, BrowserSecret, CompletionPage, ConsentScreen, Context,
   Failure, InteractionPage, LoginTarget, Operation, PageReason, PendingState, Refusal, RequestBindingId, RequestCookie, RequestId, RequestSecret, Screen, SignInResponse, StartResponse,
 } from "./types.ts";
 
@@ -169,7 +169,7 @@ export const registrationWithdrawn = fn1(
 export const authorizationResponse = fn1(
   spec(
     "authorizationResponse",
-    "認可リクエストの状態と、操作したブラウザから、ブラウザに返す応答を決める。request には、識別子に対応するリクエストが無ければ None を渡す。期限を過ぎたリクエストには、存在しないリクエストと同じ応答を返す。操作待ちか、リダイレクトで返すと決めた失敗のリクエストで、クライアントが開始時の出どころのまま有効でなければ、リダイレクトせずに、理由を UnknownClient とする画面を返す。presented には、ブラウザが送ったリクエストの Cookie の値のダイジェストを渡し、Cookie が無ければ None を渡す。issued には、この操作で発行した認可コードを渡し、refusal には、この操作を拒否した理由を渡す。画面の discovered は、文書で登録したクライアントのときだけ Some になり、その値は clientPresentation が決める",
+    "認可リクエストの状態と、操作したブラウザから、ブラウザに返す応答を決める。request には、識別子に対応するリクエストが無ければ None を渡す。期限を過ぎたリクエストには、存在しないリクエストと同じ応答を返す。操作待ちか、リダイレクトで返すと決めた失敗のリクエストで、クライアントが開始時の出どころのまま有効でなければ、リダイレクトせずに、理由を UnknownClient とする画面を返す。presented には、ブラウザが送ったリクエストの Cookie の値のダイジェストを渡し、Cookie が無ければ None を渡す。issued には、この操作で発行した認可コードを渡し、refusal には、この操作を拒否した理由を渡す。画面と発行の完了の要求の discovered は、文書で登録したクライアントのときだけ Some になる。discovered の値は clientPresentation が決める",
   ),
   param("input", AuthorizationResponseInput),
   AuthorizationResponse,
@@ -190,7 +190,8 @@ export const authorizationResponse = fn1(
                   refusal: input.get("refusal"),
                 }),
               )),
-            Ready: () => AuthorizationResponse.of("Complete"),
+            Ready: () =>
+              AuthorizationResponse.of("Complete", CompletionPage.make({ discovered: clientPresentation.call(req.get("client"), req.get("redirectUri")) })),
           }, {
             id: "session/response/next-step",
             title: "操作待ちなら、次に必要な操作の画面を返し、必要な操作が済んでいれば、発行の完了を求める",

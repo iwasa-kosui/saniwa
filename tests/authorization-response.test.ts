@@ -118,8 +118,8 @@ describe("操作待ちのリクエストへの応答", () => {
 
   it("必要な操作が済んでいれば、発行の完了を求める", () => {
     const ready = record({ accounts: set("a1"), session: { kind: "map", entries: [["a1", 0]] }, consents: set(record({ account: "a1", client: "c1", source: tag("Preregistered"), scope: "openid" })) });
-    expect(respond({ context: ready })).toBe(key(tag("Complete")));
-    expect(respond({ context: ready, refusal: some(tag("NotNextOperation")) })).toBe(key(tag("Complete")));
+    expect(respond({ context: ready })).toBe(key(tag("Complete", record({ discovered: none }))));
+    expect(respond({ context: ready, refusal: some(tag("NotNextOperation")) })).toBe(key(tag("Complete", record({ discovered: none }))));
   });
 });
 

@@ -68,7 +68,8 @@ module session {
   type LoginTarget = | LoginTarget_AnyAccount | LoginTarget_Suggested(AccountId) | LoginTarget_Required(AccountId)
   type Screen = | Screen_Create | Screen_SelectAccount(Set[AccountId]) | Screen_Login(LoginTarget) | Screen_Consent(ConsentScreen)
   type InteractionPage = { status: int, client: ClientId, discovered: Option_ClientPresentation, screen: Screen, refusal: Option_Refusal }
-  type AuthorizationResponse = | AuthorizationResponse_Interact(InteractionPage) | AuthorizationResponse_Complete | AuthorizationResponse_Redirect(AuthorizationRedirect) | AuthorizationResponse_ShowError(ErrorPage)
+  type CompletionPage = { present: bool }
+  type AuthorizationResponse = | AuthorizationResponse_Interact(InteractionPage) | AuthorizationResponse_Complete(CompletionPage) | AuthorizationResponse_Redirect(AuthorizationRedirect) | AuthorizationResponse_ShowError(ErrorPage)
   type RequestCookie = { secret: RequestSecret }
   type RequestCookieRetention = { candidates: Set[RequestId], droppedUntil: Option_Int }
   type StartResponse = { page: AuthorizationResponse, requestCookie: Option_RequestCookie, removedCookies: Set[RequestId] }
@@ -84,7 +85,7 @@ module session {
   type DocumentResponse = { status: int, document: Option_ClientDocument }
   type DocumentFailure = | DocumentFailure_InvalidClientIdentifier | DocumentFailure_UnexpectedStatus | DocumentFailure_UnreadableDocument | DocumentFailure_ClientIdMismatch | DocumentFailure_SharedSecretIncluded | DocumentFailure_PrivateKeyIncluded | DocumentFailure_BothKeySourcesIncluded | DocumentFailure_SharedSecretMethod | DocumentFailure_MethodNotListed | DocumentFailure_NoSupportedMethod | DocumentFailure_NoSupportedGrantType | DocumentFailure_NoSupportedResponseType | DocumentFailure_AmbiguousRedirectAddress | DocumentFailure_RegistrationRejected(Set[RegistrationRule])
   type ClientIdMetadataDocuments = | ClientIdMetadataDocuments_Disabled | ClientIdMetadataDocuments_Enabled
-  type ClientPresentation = { host: UriHost, redirectHost: UriHost, redirectScheme: UriScheme, mayReachLocalApp: bool }
+  type ClientPresentation = { host: UriHost, port: Option_UriPort, redirectHost: UriHost, redirectPort: Option_UriPort, redirectScheme: UriScheme, mayReachLocalApp: bool }
   type TabId = str
   type AuthorizationQuery = { client: ClientId, redirectUri: RedirectUri, prompt: PromptParam, maxAge: Option_Duration, idTokenHint: Option_AccountId, codeChallenge: Option_CodeChallenge, challengeMethod: ChallengeMethodParam, responseType: ResponseTypeParam, scope: ScopeParam, requestObject: RequestObjectUse, malformed: bool }
   type TabScreen = { request: RequestId, page: InteractionPage }
@@ -424,10 +425,10 @@ module session {
   // 制約 session/client-document/loopback-destination: redirect_uri のホストが 127.0.0.1、[::1]、localhost か、末尾の要素が localhost の名前なら、スキームによらず、利用者の端末のアプリに届く可能性があると示す
   //   出典: saniwa/client-document/presentation 設計判断
   //   出典: saniwa/client-document/redirect-address-notation 設計判断
-  pure def presentationOf(clientParts: UriParts, redirectParts: UriParts): ClientPresentation = { host: clientParts.host, redirectHost: redirectParts.host, redirectScheme: redirectParts.scheme, mayReachLocalApp: ((redirectParts.scheme != "scheme_https") or (loopbackHosts.contains(redirectParts.host) or isLocalhostName(redirectParts.host))) }
+  pure def presentationOf(clientParts: UriParts, redirectParts: UriParts): ClientPresentation = { host: clientParts.host, port: clientParts.port, redirectHost: redirectParts.host, redirectPort: redirectParts.port, redirectScheme: redirectParts.scheme, mayReachLocalApp: ((redirectParts.scheme != "scheme_https") or (loopbackHosts.contains(redirectParts.host) or isLocalhostName(redirectParts.host))) }
   
-  // 文書で登録するクライアントについて、画面に表示する値を返す。host は client_id のホスト名、redirectHost と redirectScheme は redirect_uri のホスト名とスキームである。mayReachLocalApp は、redirect_uri が利用者の端末のアプリに届く可能性があるときに真になる。https 以外のスキームと、ループバックのホストが該当する。名前を解決した結果は調べない。登録済みのクライアントには None を返す。redirect_uri には、受け付けた認可リクエストの値を渡す。組み込むアプリケーションは、host を表示し、mayReachLocalApp が真なら、利用者の端末のアプリに認可コードを送る可能性があることを警告する
-  // 制約 session/client-document/presented: 文書で登録するクライアントには、client_id のホスト名と、redirect_uri のホスト名とスキームを、画面に渡す
+  // 文書で登録するクライアントについて、画面に表示する値を返す。host と port は client_id のホスト名とポートである。redirectHost、redirectPort、redirectScheme は redirect_uri のホスト名、ポート、スキームである。port と redirectPort は、URL に書かれたポートを持ち、URL にポートが書かれていなければ None になる。mayReachLocalApp は、redirect_uri が利用者の端末のアプリに届く可能性があるときに真になる。https 以外のスキームと、ループバックのホストが該当する。名前を解決した結果は調べない。登録済みのクライアントには None を返す。redirect_uri には、受け付けた認可リクエストの値を渡す。組み込むアプリケーションは host を表示する。port が Some なら、組み込むアプリケーションはポートも表示する。redirectPort が Some なら、組み込むアプリケーションは redirect_uri のポートも表示する。mayReachLocalApp が真なら、組み込むアプリケーションは、利用者の端末のアプリに認可コードを送る可能性があることを警告する。組み込むアプリケーションは、発行の完了の要求で確認の画面を表示する場合も、同じように表示する
+  // 制約 session/client-document/presented: 文書で登録するクライアントには、client_id のホスト名とポートと、redirect_uri のホスト名、ポート、スキームを、画面に渡す
   //   出典: oauth-cimd/display/hostname OAuth Client ID Metadata Document 10.6 (SHOULD)
   //   出典: saniwa/client-document/presentation 設計判断
   // 制約 session/client-document/presented-parts: 画面に渡す値は、client_id と redirect_uri を URL として解釈できるときだけ作る。受け付けた認可リクエストの値は、どちらも解釈できる
@@ -1225,7 +1226,7 @@ module session {
       }
   }
   
-  // 認可リクエストの状態と、操作したブラウザから、ブラウザに返す応答を決める。request には、識別子に対応するリクエストが無ければ None を渡す。期限を過ぎたリクエストには、存在しないリクエストと同じ応答を返す。操作待ちか、リダイレクトで返すと決めた失敗のリクエストで、クライアントが開始時の出どころのまま有効でなければ、リダイレクトせずに、理由を UnknownClient とする画面を返す。presented には、ブラウザが送ったリクエストの Cookie の値のダイジェストを渡し、Cookie が無ければ None を渡す。issued には、この操作で発行した認可コードを渡し、refusal には、この操作を拒否した理由を渡す。画面の discovered は、文書で登録したクライアントのときだけ Some になり、その値は clientPresentation が決める
+  // 認可リクエストの状態と、操作したブラウザから、ブラウザに返す応答を決める。request には、識別子に対応するリクエストが無ければ None を渡す。期限を過ぎたリクエストには、存在しないリクエストと同じ応答を返す。操作待ちか、リダイレクトで返すと決めた失敗のリクエストで、クライアントが開始時の出どころのまま有効でなければ、リダイレクトせずに、理由を UnknownClient とする画面を返す。presented には、ブラウザが送ったリクエストの Cookie の値のダイジェストを渡し、Cookie が無ければ None を渡す。issued には、この操作で発行した認可コードを渡し、refusal には、この操作を拒否した理由を渡す。画面と発行の完了の要求の discovered は、文書で登録したクライアントのときだけ Some になる。discovered の値は clientPresentation が決める
   // 制約 session/response/unknown-request: 存在しないリクエストの識別子には、固定の画面を返す
   //   出典: saniwa/response/other-browser 設計判断
   // 制約 session/response/same-browser: リクエストの状態に応じた応答は、開始時に発行した Cookie の値を示すブラウザにだけ返し、ほかのブラウザには固定の画面を返す
@@ -1248,7 +1249,7 @@ module session {
         val answered = match req.state {
           | RequestState_Pending(pending) => match nextOperation(req, pending, input.context, input.now) {
               | Decision_NeedsOperation(needed) => AuthorizationResponse_Interact({ status: successStatus, client: req.client, discovered: clientPresentation(req.client, req.redirectUri), screen: interactionScreen(needed, req, pending, input.context), refusal: input.refusal })
-              | Decision_Ready(_) => AuthorizationResponse_Complete
+              | Decision_Ready(_) => AuthorizationResponse_Complete({ present: true })
             }
           | RequestState_Issued(codeId) => match input.issued {
               | Option_AuthorizationCode_Some(code) => if ((codeIdOf(code) == codeId)) AuthorizationResponse_Redirect(redirectOf(req, AuthorizationResult_CodeIssued(code))) else AuthorizationResponse_ShowError(errorPage(PageReason_AlreadyCompleted))
@@ -1458,7 +1459,7 @@ module session {
       | Option_RequestCookie_None => Option_RequestBindingId_None
     }, removedCookies: answered.removedCookies, request: rid, display: match answered.page {
       | AuthorizationResponse_Interact(page) => Display_Prompted(page)
-      | AuthorizationResponse_Complete => Display_CompletionAsked
+      | AuthorizationResponse_Complete(_) => Display_CompletionAsked
       | AuthorizationResponse_Redirect(redirect) => match redirect.result {
           | AuthorizationResult_CodeIssued(_) => Display_CodeDelivered
           | AuthorizationResult_ErrorReturned(_) => Display_ErrorDelivered
@@ -1705,7 +1706,7 @@ module session {
       | Option_BrowserSecret_None => Option_BrowserId_None
     }, requestCookie: Option_RequestBindingId_None, removedCookies: Set(), request: request.request, display: match signedIn.page {
       | AuthorizationResponse_Interact(page) => Display_Prompted(page)
-      | AuthorizationResponse_Complete => Display_CompletionAsked
+      | AuthorizationResponse_Complete(_) => Display_CompletionAsked
       | AuthorizationResponse_Redirect(redirect) => match redirect.result {
           | AuthorizationResult_CodeIssued(_) => Display_CodeDelivered
           | AuthorizationResult_ErrorReturned(_) => Display_ErrorDelivered
@@ -1797,7 +1798,7 @@ module session {
     val response = { setCookie: Option_BrowserId_None, requestCookie: Option_RequestBindingId_None, removedCookies: Set(), request: request.request, display: match outcome {
       | Result_Advance_Refusal_Ok(advance) => match authorizationResponse({ request: Option_AuthRequest_Some(advance.request), presented: request.requestCookie, context: advance.context, now: clock, issued: Option_AuthorizationCode_None, refusal: Option_Refusal_None }) {
           | AuthorizationResponse_Interact(page) => Display_Prompted(page)
-          | AuthorizationResponse_Complete => Display_CompletionAsked
+          | AuthorizationResponse_Complete(_) => Display_CompletionAsked
           | AuthorizationResponse_Redirect(redirect) => match redirect.result {
               | AuthorizationResult_CodeIssued(_) => Display_CodeDelivered
               | AuthorizationResult_ErrorReturned(_) => Display_ErrorDelivered
@@ -1806,7 +1807,7 @@ module session {
         }
       | Result_Advance_Refusal_Err(refusal) => match authorizationResponse({ request: Option_AuthRequest_Some(req), presented: request.requestCookie, context: { accounts: accounts, session: if (sessions.keys().contains(request.cookie)) sessions.get(request.cookie) else Map(), consents: consents }, now: clock, issued: Option_AuthorizationCode_None, refusal: Option_Refusal_Some(refusal) }) {
           | AuthorizationResponse_Interact(page) => Display_Prompted(page)
-          | AuthorizationResponse_Complete => Display_CompletionAsked
+          | AuthorizationResponse_Complete(_) => Display_CompletionAsked
           | AuthorizationResponse_Redirect(redirect) => match redirect.result {
               | AuthorizationResult_CodeIssued(_) => Display_CodeDelivered
               | AuthorizationResult_ErrorReturned(_) => Display_ErrorDelivered
@@ -1901,7 +1902,7 @@ module session {
     val response = { setCookie: Option_BrowserId_None, requestCookie: Option_RequestBindingId_None, removedCookies: Set(), request: request.request, display: match outcome {
       | Result_Advance_Refusal_Ok(advance) => match authorizationResponse({ request: Option_AuthRequest_Some(advance.request), presented: request.requestCookie, context: advance.context, now: clock, issued: Option_AuthorizationCode_None, refusal: Option_Refusal_None }) {
           | AuthorizationResponse_Interact(page) => Display_Prompted(page)
-          | AuthorizationResponse_Complete => Display_CompletionAsked
+          | AuthorizationResponse_Complete(_) => Display_CompletionAsked
           | AuthorizationResponse_Redirect(redirect) => match redirect.result {
               | AuthorizationResult_CodeIssued(_) => Display_CodeDelivered
               | AuthorizationResult_ErrorReturned(_) => Display_ErrorDelivered
@@ -1910,7 +1911,7 @@ module session {
         }
       | Result_Advance_Refusal_Err(refusal) => match authorizationResponse({ request: Option_AuthRequest_Some(req), presented: request.requestCookie, context: { accounts: accounts, session: if (sessions.keys().contains(request.cookie)) sessions.get(request.cookie) else Map(), consents: consents }, now: clock, issued: Option_AuthorizationCode_None, refusal: Option_Refusal_Some(refusal) }) {
           | AuthorizationResponse_Interact(page) => Display_Prompted(page)
-          | AuthorizationResponse_Complete => Display_CompletionAsked
+          | AuthorizationResponse_Complete(_) => Display_CompletionAsked
           | AuthorizationResponse_Redirect(redirect) => match redirect.result {
               | AuthorizationResult_CodeIssued(_) => Display_CodeDelivered
               | AuthorizationResult_ErrorReturned(_) => Display_ErrorDelivered
@@ -1996,7 +1997,7 @@ module session {
           | Option_Code_None => Option_AuthorizationCode_None
         }, refusal: Option_Refusal_None }) {
           | AuthorizationResponse_Interact(page) => Display_Prompted(page)
-          | AuthorizationResponse_Complete => Display_CompletionAsked
+          | AuthorizationResponse_Complete(_) => Display_CompletionAsked
           | AuthorizationResponse_Redirect(redirect) => match redirect.result {
               | AuthorizationResult_CodeIssued(_) => Display_CodeDelivered
               | AuthorizationResult_ErrorReturned(_) => Display_ErrorDelivered
@@ -2005,7 +2006,7 @@ module session {
         }
       | Result_Started_Refusal_Err(refusal) => match authorizationResponse({ request: Option_AuthRequest_Some(req), presented: request.requestCookie, context: { accounts: accounts, session: if (sessions.keys().contains(request.cookie)) sessions.get(request.cookie) else Map(), consents: consents }, now: clock, issued: Option_AuthorizationCode_None, refusal: Option_Refusal_Some(refusal) }) {
           | AuthorizationResponse_Interact(page) => Display_Prompted(page)
-          | AuthorizationResponse_Complete => Display_CompletionAsked
+          | AuthorizationResponse_Complete(_) => Display_CompletionAsked
           | AuthorizationResponse_Redirect(redirect) => match redirect.result {
               | AuthorizationResult_CodeIssued(_) => Display_CodeDelivered
               | AuthorizationResult_ErrorReturned(_) => Display_ErrorDelivered
@@ -2125,7 +2126,7 @@ module session {
       | Option_RequestCookie_None => Option_RequestBindingId_None
     }, removedCookies: answered.removedCookies, request: rid, display: match answered.page {
       | AuthorizationResponse_Interact(page) => Display_Prompted(page)
-      | AuthorizationResponse_Complete => Display_CompletionAsked
+      | AuthorizationResponse_Complete(_) => Display_CompletionAsked
       | AuthorizationResponse_Redirect(redirect) => match redirect.result {
           | AuthorizationResult_CodeIssued(_) => Display_CodeDelivered
           | AuthorizationResult_ErrorReturned(_) => Display_ErrorDelivered
@@ -2301,7 +2302,7 @@ module session {
       | Option_RequestCookie_None => Option_RequestBindingId_None
     }, removedCookies: answered.removedCookies, request: rid, display: match answered.page {
       | AuthorizationResponse_Interact(page) => Display_Prompted(page)
-      | AuthorizationResponse_Complete => Display_CompletionAsked
+      | AuthorizationResponse_Complete(_) => Display_CompletionAsked
       | AuthorizationResponse_Redirect(redirect) => match redirect.result {
           | AuthorizationResult_CodeIssued(_) => Display_CodeDelivered
           | AuthorizationResult_ErrorReturned(_) => Display_ErrorDelivered
@@ -2451,7 +2452,7 @@ module session {
       | Option_BrowserSecret_None => Option_BrowserId_None
     }, requestCookie: Option_RequestBindingId_None, removedCookies: Set(), request: request.request, display: match signedIn.page {
       | AuthorizationResponse_Interact(page) => Display_Prompted(page)
-      | AuthorizationResponse_Complete => Display_CompletionAsked
+      | AuthorizationResponse_Complete(_) => Display_CompletionAsked
       | AuthorizationResponse_Redirect(redirect) => match redirect.result {
           | AuthorizationResult_CodeIssued(_) => Display_CodeDelivered
           | AuthorizationResult_ErrorReturned(_) => Display_ErrorDelivered
@@ -2588,7 +2589,7 @@ module session {
     val response = { setCookie: Option_BrowserId_None, requestCookie: Option_RequestBindingId_None, removedCookies: Set(), request: request.request, display: match outcome {
       | Result_Advance_Refusal_Ok(advance) => match authorizationResponse({ request: Option_AuthRequest_Some(advance.request), presented: request.requestCookie, context: advance.context, now: clock, issued: Option_AuthorizationCode_None, refusal: Option_Refusal_None }) {
           | AuthorizationResponse_Interact(page) => Display_Prompted(page)
-          | AuthorizationResponse_Complete => Display_CompletionAsked
+          | AuthorizationResponse_Complete(_) => Display_CompletionAsked
           | AuthorizationResponse_Redirect(redirect) => match redirect.result {
               | AuthorizationResult_CodeIssued(_) => Display_CodeDelivered
               | AuthorizationResult_ErrorReturned(_) => Display_ErrorDelivered
@@ -2597,7 +2598,7 @@ module session {
         }
       | Result_Advance_Refusal_Err(refusal) => match authorizationResponse({ request: Option_AuthRequest_Some(req), presented: request.requestCookie, context: { accounts: accounts, session: if (sessions.keys().contains(request.cookie)) sessions.get(request.cookie) else Map(), consents: consents }, now: clock, issued: Option_AuthorizationCode_None, refusal: Option_Refusal_Some(refusal) }) {
           | AuthorizationResponse_Interact(page) => Display_Prompted(page)
-          | AuthorizationResponse_Complete => Display_CompletionAsked
+          | AuthorizationResponse_Complete(_) => Display_CompletionAsked
           | AuthorizationResponse_Redirect(redirect) => match redirect.result {
               | AuthorizationResult_CodeIssued(_) => Display_CodeDelivered
               | AuthorizationResult_ErrorReturned(_) => Display_ErrorDelivered
@@ -2728,7 +2729,7 @@ module session {
     val response = { setCookie: Option_BrowserId_None, requestCookie: Option_RequestBindingId_None, removedCookies: Set(), request: request.request, display: match outcome {
       | Result_Advance_Refusal_Ok(advance) => match authorizationResponse({ request: Option_AuthRequest_Some(advance.request), presented: request.requestCookie, context: advance.context, now: clock, issued: Option_AuthorizationCode_None, refusal: Option_Refusal_None }) {
           | AuthorizationResponse_Interact(page) => Display_Prompted(page)
-          | AuthorizationResponse_Complete => Display_CompletionAsked
+          | AuthorizationResponse_Complete(_) => Display_CompletionAsked
           | AuthorizationResponse_Redirect(redirect) => match redirect.result {
               | AuthorizationResult_CodeIssued(_) => Display_CodeDelivered
               | AuthorizationResult_ErrorReturned(_) => Display_ErrorDelivered
@@ -2737,7 +2738,7 @@ module session {
         }
       | Result_Advance_Refusal_Err(refusal) => match authorizationResponse({ request: Option_AuthRequest_Some(req), presented: request.requestCookie, context: { accounts: accounts, session: if (sessions.keys().contains(request.cookie)) sessions.get(request.cookie) else Map(), consents: consents }, now: clock, issued: Option_AuthorizationCode_None, refusal: Option_Refusal_Some(refusal) }) {
           | AuthorizationResponse_Interact(page) => Display_Prompted(page)
-          | AuthorizationResponse_Complete => Display_CompletionAsked
+          | AuthorizationResponse_Complete(_) => Display_CompletionAsked
           | AuthorizationResponse_Redirect(redirect) => match redirect.result {
               | AuthorizationResult_CodeIssued(_) => Display_CodeDelivered
               | AuthorizationResult_ErrorReturned(_) => Display_ErrorDelivered
@@ -2872,7 +2873,7 @@ module session {
           | Option_Code_None => Option_AuthorizationCode_None
         }, refusal: Option_Refusal_None }) {
           | AuthorizationResponse_Interact(page) => Display_Prompted(page)
-          | AuthorizationResponse_Complete => Display_CompletionAsked
+          | AuthorizationResponse_Complete(_) => Display_CompletionAsked
           | AuthorizationResponse_Redirect(redirect) => match redirect.result {
               | AuthorizationResult_CodeIssued(_) => Display_CodeDelivered
               | AuthorizationResult_ErrorReturned(_) => Display_ErrorDelivered
@@ -2881,7 +2882,7 @@ module session {
         }
       | Result_Started_Refusal_Err(refusal) => match authorizationResponse({ request: Option_AuthRequest_Some(req), presented: request.requestCookie, context: { accounts: accounts, session: if (sessions.keys().contains(request.cookie)) sessions.get(request.cookie) else Map(), consents: consents }, now: clock, issued: Option_AuthorizationCode_None, refusal: Option_Refusal_Some(refusal) }) {
           | AuthorizationResponse_Interact(page) => Display_Prompted(page)
-          | AuthorizationResponse_Complete => Display_CompletionAsked
+          | AuthorizationResponse_Complete(_) => Display_CompletionAsked
           | AuthorizationResponse_Redirect(redirect) => match redirect.result {
               | AuthorizationResult_CodeIssued(_) => Display_CodeDelivered
               | AuthorizationResult_ErrorReturned(_) => Display_ErrorDelivered
@@ -3061,7 +3062,7 @@ module session {
     val response = { setCookie: Option_BrowserId_None, requestCookie: Option_RequestBindingId_None, removedCookies: Set(), request: request.request, display: match cancelled {
       | Result_AuthRequest_Refusal_Ok(failed) => match authorizationResponse({ request: Option_AuthRequest_Some(failed), presented: request.requestCookie, context: { accounts: accounts, session: if (sessions.keys().contains(request.cookie)) sessions.get(request.cookie) else Map(), consents: consents }, now: clock, issued: Option_AuthorizationCode_None, refusal: Option_Refusal_None }) {
           | AuthorizationResponse_Interact(page) => Display_Prompted(page)
-          | AuthorizationResponse_Complete => Display_CompletionAsked
+          | AuthorizationResponse_Complete(_) => Display_CompletionAsked
           | AuthorizationResponse_Redirect(redirect) => match redirect.result {
               | AuthorizationResult_CodeIssued(_) => Display_CodeDelivered
               | AuthorizationResult_ErrorReturned(_) => Display_ErrorDelivered
@@ -3070,7 +3071,7 @@ module session {
         }
       | Result_AuthRequest_Refusal_Err(refusal) => match authorizationResponse({ request: Option_AuthRequest_Some(req), presented: request.requestCookie, context: { accounts: accounts, session: if (sessions.keys().contains(request.cookie)) sessions.get(request.cookie) else Map(), consents: consents }, now: clock, issued: Option_AuthorizationCode_None, refusal: Option_Refusal_Some(refusal) }) {
           | AuthorizationResponse_Interact(page) => Display_Prompted(page)
-          | AuthorizationResponse_Complete => Display_CompletionAsked
+          | AuthorizationResponse_Complete(_) => Display_CompletionAsked
           | AuthorizationResponse_Redirect(redirect) => match redirect.result {
               | AuthorizationResult_CodeIssued(_) => Display_CodeDelivered
               | AuthorizationResult_ErrorReturned(_) => Display_ErrorDelivered

@@ -1987,10 +1987,10 @@ export const exchangeCode = fn5(
         constraint(
           {
             id: "session/exchange/issued-client-before-replay",
-            title: "使用済みかを調べる前に、コードの発行先のクライアントかを確認し、異なれば invalid_grant を返してコードもトークンも変えない",
-            basis: [byDecision(dec.issuedClientBeforeReplay)],
+            title: "使用済みかを調べる前に、コードの発行先のクライアントと出どころを確認し、どちらかが異なれば invalid_grant を返してコードもトークンも変えない",
+            basis: [byDecision(dec.issuedClientBeforeReplay), byDecision(dec.deregisteredClientCodes)],
           },
-          clientMatches.call(code, input.get("client")),
+          clientMatches.call(code, input.get("client")).and(codeSourceMatches.call(code)),
         ),
         ifElse(
           replayDetected.call(code),
@@ -1998,7 +1998,6 @@ export const exchangeCode = fn5(
           ifElse(
             redirectMatches.call(code, input.get("redirectUri"))
               .and(verifierMatches.call(code, input.get("verifier")))
-              .and(codeSourceMatches.call(code))
               .and(notExpired.call(code, now)),
             ok(
               Granted.make({
@@ -2042,8 +2041,9 @@ export const revokeTokensOf = fn2(
               id: "session/code/revoke-tokens",
               title: "再提示されたコードから発行したトークンを失効させる",
               basis: [
-                partial(rq.rfcCodeRevoke, "SHOULD のうち、発行先のクライアントが再提示したときだけ失効させる。発行先と異なるクライアントの提示で失効させると、攻撃者が別のクライアントのトークンを失効させられるため、適用しない。"),
+                partial(rq.rfcCodeRevoke, "SHOULD のうち、発行先のクライアントが、出どころの変わらないコードを再提示したときだけ失効させる。発行先と異なるクライアントの提示で失効させると、攻撃者が別のクライアントのトークンを失効させられるため、適用しない。出どころが変わったコードの提示で失効させると、認証情報を持たない第三者が正規のトークンを失効させられるため、適用しない。"),
                 byDecision(dec.issuedClientBeforeReplay),
+                byDecision(dec.deregisteredClientCodes),
                 byDecision(dec.tokenOfCode),
               ],
             },
