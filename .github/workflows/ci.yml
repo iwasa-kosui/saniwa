@@ -14,9 +14,9 @@ permissions:
   contents: read
 
 jobs:
-  ci:
+  static:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -28,11 +28,6 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
       - run: pnpm lint
-      - name: Install the Quint evaluator before the tests run in parallel
-        run: |
-          printf '%s\n' 'module warm {' '  var x: int' "  action init = x' = 0" "  action step = x' = x" '}' > "$RUNNER_TEMP/warm.qnt"
-          pnpm exec quint run --max-samples=1 --max-steps=1 "$RUNNER_TEMP/warm.qnt"
-      - run: pnpm test --exclude '**/{go,rust,java,blood}.test.ts'
       - run: pnpm gen
       - name: Verify generated files are up to date
         run: |
@@ -43,6 +38,57 @@ jobs:
             echo "$untracked" >&2
             exit 1
           fi
+
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: pnpm install --frozen-lockfile
+      - name: Install the Quint evaluator before the tests run in parallel
+        run: |
+          printf '%s\n' 'module warm {' '  var x: int' "  action init = x' = 0" "  action step = x' = x" '}' > "$RUNNER_TEMP/warm.qnt"
+          pnpm exec quint run --max-samples=1 --max-steps=1 "$RUNNER_TEMP/warm.qnt"
+      - run: pnpm test --exclude '**/{go,rust,java,blood}.test.ts' --exclude '**/{browser-tabs,cookie-fixation}.test.ts'
+
+  # 1件が1プロセスで数十秒かかるので、ほかのテストと分けて同時に実行する
+  simulation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: pnpm install --frozen-lockfile
+      - name: Install the Quint evaluator before the tests run in parallel
+        run: |
+          printf '%s\n' 'module warm {' '  var x: int' "  action init = x' = 0" "  action step = x' = x" '}' > "$RUNNER_TEMP/warm.qnt"
+          pnpm exec quint run --max-samples=1 --max-steps=1 "$RUNNER_TEMP/warm.qnt"
+      - run: pnpm test browser-tabs.test.ts cookie-fixation.test.ts --no-file-parallelism --maxConcurrency=4
+
+  # 必須のチェック名を保つため、分けたジョブの結果をここに集める
+  ci:
+    if: always()
+    needs: [static, test, simulation]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require every job to succeed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTS"
+          [ "$RESULTS" = 'success success success' ]
 
   specs:
     runs-on: ubuntu-latest
@@ -64,9 +110,7 @@ jobs:
             echo "No .qnt files found in generated/quint" >&2
             exit 1
           fi
-          for f in "${files[@]}"; do
-            pnpm exec quint typecheck "$f"
-          done
+          printf '%s\0' "${files[@]}" | xargs -0 -n 1 -P 4 node_modules/.bin/quint typecheck
 
   # 生成した実装を、その言語のコンパイラーで検査し、参照の評価器と比べる
   implementation:
