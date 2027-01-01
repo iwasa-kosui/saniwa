@@ -242,6 +242,15 @@ pub enum Prompt {
 }
 
 @derive(Copy, std.Eq, std.Hash, std.Show)
+pub enum Scope {
+    Openid,
+    Profile,
+    Email,
+    Address,
+    Phone,
+}
+
+@derive(Copy, std.Eq, std.Hash, std.Show)
 pub enum Operation {
     Create,
     SelectAccount,
@@ -343,7 +352,7 @@ pub struct Consent {
     pub account: AccountId
     pub client: ClientId
     pub source: RegistrationSource
-    pub r#scope: ScopeToken
+    pub r#scope: Scope
 }
 
 @derive(std.Eq)
@@ -352,7 +361,7 @@ pub struct AuthRequest {
     pub client: ClientId
     pub source: RegistrationSource
     pub redirect_uri: RedirectUri
-    pub scopes: Set<ScopeToken>
+    pub scopes: Set<Scope>
     pub prompts: Set<Prompt>
     pub max_age: Option<Duration>
     pub id_token_hint: Option<AccountId>
@@ -390,7 +399,7 @@ pub struct Code {
     pub redirect_uri: RedirectUri
     pub code_challenge: Option<CodeChallenge>
     pub nonce: Option<Nonce>
-    pub scopes: Set<ScopeToken>
+    pub scopes: Set<Scope>
     pub auth_time: saniwa.Int
     pub expires_at: saniwa.Int
     pub state: CodeState
@@ -401,7 +410,7 @@ pub struct Token {
     pub code: CodeId
     pub account: AccountId
     pub client: ClientId
-    pub scopes: Set<ScopeToken>
+    pub scopes: Set<Scope>
     pub expires_at: saniwa.Int
     pub id_token: IdTokenClaims
     pub state: TokenState
@@ -756,6 +765,21 @@ pub fn ScopeToken.parse(text: str) -> Result<ScopeToken, saniwa.ParseError> {
 
 pub fn ScopeToken.as_str(value: ScopeToken) -> view str { value.text }
 
+/// session/granted-scope/format: トークン応答の scope は ASCII の文字列である
+@derive(std.Eq, std.Hash)
+pub struct GrantedScope {
+    priv text: str
+}
+
+pub fn GrantedScope.parse(text: str) -> Result<GrantedScope, saniwa.ParseError> {
+    match saniwa.check_string("GrantedScope", text, .Ascii, .None, .None) {
+        .Ok(_) => .Ok(GrantedScope { text: text.clone() }),
+        .Err(error) => .Err(error.clone()),
+    }
+}
+
+pub fn GrantedScope.as_str(value: GrantedScope) -> view str { value.text }
+
 /// session/response-type/format: response_type は64文字以下の ASCII の文字列である。空文字列は、パラメーターが無いことを表す
 @derive(std.Eq, std.Hash)
 pub struct ResponseTypeParam {
@@ -922,7 +946,7 @@ pub struct TokenResponse {
     pub access_token: AccessToken
     pub token_type: HeaderValue
     pub expires_in: saniwa.Int
-    pub r#scope: Set<ScopeToken>
+    pub r#scope: GrantedScope
     pub cache_control: HeaderValue
     pub pragma: HeaderValue
 }
@@ -1075,7 +1099,7 @@ pub enum PageReason {
 @derive(std.Eq)
 pub struct ConsentScreen {
     pub account: Option<AccountId>
-    pub scopes: Set<ScopeToken>
+    pub scopes: Set<Scope>
 }
 
 @derive(std.Eq, std.Hash)
@@ -1629,12 +1653,12 @@ pub const SUPPORTED_CHALLENGE_METHODS: Set<ChallengeMethodParam> = saniwa.set_of
 ])
 
 /// session/support/scopes: 対応する scope を openid、profile、email、address、phone とし、メタデータで公開する
-pub const SUPPORTED_SCOPES: Set<ScopeToken> = saniwa.set_of<ScopeToken>([
-    ScopeToken { text: "openid" },
-    ScopeToken { text: "profile" },
-    ScopeToken { text: "email" },
-    ScopeToken { text: "address" },
-    ScopeToken { text: "phone" },
+pub const SUPPORTED_SCOPES: Set<Scope> = saniwa.set_of<Scope>([
+    Scope.Openid,
+    Scope.Profile,
+    Scope.Email,
+    Scope.Address,
+    Scope.Phone,
 ])
 
 /// session/user-info/profile-claims: profile の scope で返してよいクレームを、Core が定める14個とする
@@ -2906,26 +2930,59 @@ pub fn Rules.pkce_required<E: Externs>(
         settings.pkce == PkceRequirement.AllClients
 }
 
+/// scope の値を、リクエストとメタデータと応答で使う文字列にする
+pub fn Rules.scope_token<E: Externs>(rules: Rules<E>, r#scope: Scope) -> ScopeToken {
+    // session/scope/token: scope の値の文字列は openid、profile、email、address、phone とする
+    match r#scope {
+        .Openid => ScopeToken { text: "openid" },
+        .Profile => ScopeToken { text: "profile" },
+        .Email => ScopeToken { text: "email" },
+        .Address => ScopeToken { text: "address" },
+        .Phone => ScopeToken { text: "phone" },
+    }
+}
+
 /// scope の空白で区切った値のうち、対応するものを集める。大文字小文字を区別し、ほかの値は無視する
-pub fn Rules.requested_scopes<E: Externs>(rules: Rules<E>, r#scope: ScopeParam) -> Set<ScopeToken> {
-    saniwa.fold(
-        saniwa.split(r#scope.as_str().to_owned(), " ", { part => ScopeToken { text: part.clone() } }),
-        Set.new<ScopeToken>(),
-        { move found: Set<ScopeToken>, token =>
-            // session/scope/understood: 認可リクエストの scope のうち、理解する値だけを使い、ほかは無視する
-            if SUPPORTED_SCOPES.contains(token) {
-                saniwa.set_union(found, saniwa.set_of<ScopeToken>([token.clone()]))
-            } else {
-                found.clone()
-            }
-        },
-    )
+pub fn Rules.requested_scopes<E: Externs>(rules: Rules<E>, r#scope: ScopeParam) -> Set<Scope> {
+    let requested = saniwa.split(r#scope.as_str().to_owned(), " ", { part => ScopeToken { text: part.clone() } })
+    saniwa.set_fold(SUPPORTED_SCOPES, Set.new<Scope>(), { move found: Set<Scope>, supported =>
+        // session/scope/understood: 認可リクエストの scope のうち、理解する値だけを使い、ほかは無視する
+        if saniwa.fold(requested, false, { move seen: bool, token => seen || token == rules.scope_token(supported) }) {
+            saniwa.set_union(found, saniwa.set_of<Scope>([supported]))
+        } else {
+            found.clone()
+        }
+    })
+}
+
+/// 与えた scope を、openid、profile、email、address、phone の順に空白で区切った文字列にする
+pub fn Rules.granted_scope<E: Externs>(rules: Rules<E>, scopes: Set<Scope>) -> GrantedScope {
+    let given = saniwa.set_map(scopes, { r#scope => rules.scope_token(r#scope) })
+    GrantedScope {
+        text: saniwa.join(
+            saniwa.filter_list(
+                saniwa.list_of<ScopeToken>([
+                    rules.scope_token(Scope.Openid),
+                    rules.scope_token(Scope.Profile),
+                    rules.scope_token(Scope.Email),
+                    rules.scope_token(Scope.Address),
+                    rules.scope_token(Scope.Phone),
+                ]),
+                { token =>
+                    // session/token-response/scope: トークン応答の scope は、与えた scope の値をすべて含み、ほかの値を含まない
+                    given.contains(token)
+                },
+            ),
+            " ",
+            { item => item.as_str().to_owned() },
+        ),
+    }
 }
 
 /// 求められた scope に openid があるか判定する
-pub fn Rules.includes_openid<E: Externs>(rules: Rules<E>, scopes: Set<ScopeToken>) -> bool {
+pub fn Rules.includes_openid<E: Externs>(rules: Rules<E>, scopes: Set<Scope>) -> bool {
     // session/scope/openid: 認可リクエストの scope は openid を含む
-    scopes.contains(ScopeToken { text: "openid" })
+    scopes.contains(Scope.Openid)
 }
 
 /// code_challenge があるとき、変換の方法が S256 か判定する。方法が無ければ plain を意味するため、対応しない
@@ -3322,18 +3379,13 @@ pub fn Rules.consent_missing<E: Externs>(
     target: Option<AccountId>,
     client: ClientId,
     source: RegistrationSource,
-    scopes: Set<ScopeToken>,
+    scopes: Set<Scope>,
 ) -> bool {
     match target {
         .Some(account) => {
             // session/consent/missing: 求められた scope のどれかに、対象アカウント、クライアント、登録内容の出どころの組の同意が無ければ、prompt が無くても同意を求める
             !saniwa.set_all(scopes, { r#scope =>
-                consents.contains(Consent {
-                    account: account.clone(),
-                    client: client.clone(),
-                    source,
-                    r#scope: r#scope.clone(),
-                })
+                consents.contains(Consent { account: account.clone(), client: client.clone(), source, r#scope })
             })
         }
         .None => {
@@ -3352,7 +3404,7 @@ pub fn Rules.needs_consent<E: Externs>(
     target: Option<AccountId>,
     client: ClientId,
     source: RegistrationSource,
-    scopes: Set<ScopeToken>,
+    scopes: Set<Scope>,
 ) -> bool {
     rules.consent_prompted(prompts, done) || rules.consent_missing(consents, target, client, source, scopes)
 }
@@ -3951,7 +4003,7 @@ pub fn Rules.give_consent<E: Externs>(
                                                 account: target.clone(),
                                                 client: req.client.clone(),
                                                 source: req.source,
-                                                r#scope: r#scope.clone(),
+                                                r#scope,
                                             }
                                         }),
                                     ),
@@ -4560,7 +4612,7 @@ pub fn Rules.token_response<E: Externs>(
         access_token: access_token.clone(),
         token_type: BEARER.clone(),
         expires_in: token.expires_at.sub(now),
-        r#scope: token.scopes.clone(),
+        r#scope: rules.granted_scope(token.scopes),
         cache_control: NO_STORE.clone(),
         pragma: NO_CACHE.clone(),
     }
@@ -4574,7 +4626,7 @@ pub fn Rules.provider_metadata<E: Externs>(rules: Rules<E>) -> ProviderMetadata 
         token_endpoint: rules.config.endpoints.token.clone(),
         userinfo_endpoint: rules.config.endpoints.user_info.clone(),
         jwks_uri: rules.config.endpoints.jwks.clone(),
-        scopes_supported: SUPPORTED_SCOPES.clone(),
+        scopes_supported: saniwa.set_map(SUPPORTED_SCOPES, { r#scope => rules.scope_token(r#scope) }),
         claims_supported: saniwa.set_union(
             saniwa.set_union(
                 saniwa.set_union(saniwa.set_union(SUBJECT_CLAIMS, PROFILE_CLAIMS), EMAIL_CLAIMS),
@@ -4623,24 +4675,20 @@ pub fn Rules.token_fresh<E: Externs>(rules: Rules<E>, token: Token, now: saniwa.
 }
 
 /// 同意した scope から、UserInfo で返してよいクレームの名前を決める。sub は含めない
-pub fn Rules.released_claims<E: Externs>(rules: Rules<E>, scopes: Set<ScopeToken>) -> Set<ClaimName> {
+pub fn Rules.released_claims<E: Externs>(rules: Rules<E>, scopes: Set<Scope>) -> Set<ClaimName> {
     saniwa.set_union(
         saniwa.set_union(
             saniwa.set_union(
                 // session/user-info/released-by-profile: profile の scope があるときだけ、対応するクレームを返す
-                if scopes.contains(ScopeToken { text: "profile" }) {
-                    PROFILE_CLAIMS.clone()
-                } else {
-                    Set.new<ClaimName>()
-                },
+                if scopes.contains(Scope.Profile) { PROFILE_CLAIMS.clone() } else { Set.new<ClaimName>() },
                 // session/user-info/released-by-email: email の scope があるときだけ、対応するクレームを返す
-                if scopes.contains(ScopeToken { text: "email" }) { EMAIL_CLAIMS.clone() } else { Set.new<ClaimName>() },
+                if scopes.contains(Scope.Email) { EMAIL_CLAIMS.clone() } else { Set.new<ClaimName>() },
             ),
             // session/user-info/released-by-address: address の scope があるときだけ、対応するクレームを返す
-            if scopes.contains(ScopeToken { text: "address" }) { ADDRESS_CLAIMS.clone() } else { Set.new<ClaimName>() },
+            if scopes.contains(Scope.Address) { ADDRESS_CLAIMS.clone() } else { Set.new<ClaimName>() },
         ),
         // session/user-info/released-by-phone: phone の scope があるときだけ、対応するクレームを返す
-        if scopes.contains(ScopeToken { text: "phone" }) { PHONE_CLAIMS.clone() } else { Set.new<ClaimName>() },
+        if scopes.contains(Scope.Phone) { PHONE_CLAIMS.clone() } else { Set.new<ClaimName>() },
     )
 }
 

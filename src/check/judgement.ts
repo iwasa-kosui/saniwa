@@ -18,10 +18,11 @@ const isAtomicJudgement = (e: Expr): boolean => {
     case "binary":
       return atomicOps.has(e.op);
     case "contains":
-    case "listFilter":
       return true;
+    case "listFilter":
+      return e.body.kind !== "constraint";
     case "quantify":
-      return e.op !== "mapSet";
+      return e.op !== "mapSet" && !(e.op === "filter" && e.body.kind === "constraint");
     default:
       return false;
   }

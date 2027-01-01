@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { Typer } from "../../cone/typer.ts";
 import type { TypeEnv } from "../../cone/typer.ts";
-import type { BinaryOp, ConstDef, Expr, ExternDecl, FnDef, MatchBranch, Module, Param, RuleDecl, Ty as TyType, TypeDecl } from "../../ir/ir.ts";
+import type { BinaryOp, ConstDef, Expr, ExternDecl, FnDef, Format, MatchBranch, Module, Param, RuleDecl, Ty as TyType, TypeDecl } from "../../ir/ir.ts";
 import { Ty } from "../../ir/ir.ts";
 import type { Ident } from "../../ir/name.ts";
 import type { ConstraintMeta } from "../../ir/provenance.ts";
@@ -511,8 +511,11 @@ export const emitGo = (model: Module, options: GoOptions): Result<GoOutput, read
         case "id":
           return scalar(d, texts, ["value.NonEmpty"], textAccessor(d));
         case "string": {
-          const charset = { ascii: "ASCII", base64url: "Base64URL", unreserved: "Unreserved" }[d.charset];
-          const rules = [`value.${charset}`, ...limit("MinLength", d.minLength), ...limit("MaxLength", d.maxLength)];
+          const charset = { ascii: "ASCII", base64url: "Base64URL", unreserved: "Unreserved", text: "UnicodeText", multilineText: "MultilineText" }[d.charset];
+          const blank = d.notBlank === true ? ["value.NotBlank"] : [];
+          const formatRules: Readonly<Record<Format, string>> = { birthdate: "value.BirthdateFormat", e164: "value.E164Format" };
+          const format = d.format === undefined ? [] : [formatRules[d.format]];
+          const rules = [`value.${charset}`, ...limit("MinLength", d.minLength), ...limit("MaxLength", d.maxLength), ...blank, ...format];
           return d.secret === true ? scalar(d, secrets, rules, secretAccessors(d)) : scalar(d, texts, rules, textAccessor(d));
         }
         case "uri":

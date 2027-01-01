@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { ClientName } from "../examples/typescript-op/config.ts";
 import { createBrowserOperations } from "../examples/typescript-op/execution/browser.ts";
-import type { AuthorizationQuery, Continuation } from "../examples/typescript-op/execution/browser.ts";
+import type { AuthorizationQuery, Continuation, Started } from "../examples/typescript-op/execution/browser.ts";
+import { RequestCapacity } from "../examples/typescript-op/domain/authorization-limits.ts";
 import { ProviderState } from "../examples/typescript-op/execution/state.ts";
 import { Account, AccountDirectory, Username } from "../examples/typescript-op/host/accounts.ts";
 import { createIssuance, systemRandom } from "../examples/typescript-op/host/random.ts";
@@ -9,10 +10,11 @@ import { createViews } from "../examples/typescript-op/host/views.ts";
 import { createMemoryStore } from "../examples/typescript-op/store/memory.ts";
 import { int, none, some, ValueMap, ValueSet } from "../generated/typescript/runtime.ts";
 import type { Option } from "../generated/typescript/runtime.ts";
+import type { BrowserId } from "../generated/typescript/session.ts";
 import {
   AccountId, ChallengeMethodParam, ClientDocument, ClientId, ClientIdMetadataDocuments, ClientPresentation, CodeChallenge, ConsentScreen, create, DocumentResponse,
   Duration, Endpoints, InteractionPage, LoginTarget, OpSettings, PkceRequirement, PromptParam, RedirectUri, RequestId, RequestObjectUse, ResponseTypeParam,
-  ScopeParam, ScopeToken, Screen, ServerUri, successStatus, UriHost, UriPort, UriScheme,
+  Scope, ScopeParam, Screen, ServerUri, successStatus, UriHost, UriPort, UriScheme,
 } from "../generated/typescript/session.ts";
 import { standardExterns } from "../generated/typescript/standard.ts";
 
@@ -38,11 +40,11 @@ const screens: readonly (readonly [string, Screen])[] = [
   ["新規登録", Screen.Create],
   ["アカウントの選択", Screen.SelectAccount(ValueSet.of(account))],
   ["ログイン", Screen.Login(LoginTarget.AnyAccount)],
-  ["同意", Screen.Consent(ConsentScreen.of({ account: some(account), scopes: ValueSet.of(ScopeToken.from("openid")) }))],
+  ["同意", Screen.Consent(ConsentScreen.of({ account: some(account), scopes: ValueSet.of(Scope.Openid) }))],
 ];
 
 const viewsWith = (nameOf: (id: ClientId) => ClientName) =>
-  createViews({ client: nameOf, account: () => some(Username.from("alice")) }, (id, operation) => `/interaction/${id}/${operation}`);
+  createViews({ client: nameOf, account: () => some(Username.from("alice")) }, (id, operation) => `/interaction/${id}/${operation}`, "/account");
 
 const render = (discovered: Option<ClientPresentation>, nameOf: (id: ClientId) => ClientName) => {
   const views = viewsWith(nameOf);
@@ -161,7 +163,7 @@ describe("登録済みのクライアントの画面", () => {
 
 describe("ユーザー名欄の autofocus", () => {
   const usernameFields = (discovered: Option<ClientPresentation>, nameOf: (id: ClientId) => ClientName) => {
-    const views = createViews({ client: nameOf, account: () => none() }, (id, operation) => `/interaction/${id}/${operation}`);
+    const views = createViews({ client: nameOf, account: () => none() }, (id, operation) => `/interaction/${id}/${operation}`, "/account");
     return [Screen.Create, Screen.Login(LoginTarget.AnyAccount), Screen.Login(LoginTarget.Required(account))].map((screen) => {
       const page = InteractionPage.of({ status: successStatus, client, discovered, screen, refusal: none() });
       return /<input id="username"[^>]*>/u.exec(views.interaction(rid, page, none()).toString())?.[0] ?? "";
@@ -243,15 +245,22 @@ describe("完了の確認に渡す値", () => {
       (state) => state,
     );
     const requestSecret = issuance.requestSecret();
-    const operations = createBrowserOperations(rules, store, { ...issuance, requestSecret: () => requestSecret });
+    const capacity = RequestCapacity.parse(2);
+    if (capacity.kind === "Err") throw new Error(capacity.value);
+    const operations = createBrowserOperations(rules, store, { ...issuance, requestSecret: () => requestSecret }, capacity.value);
+    const startedBy = (browser: BrowserId): Started => {
+      const started = operations.start(browser, ValueMap.of(), documentQuery);
+      if (started.kind === "Err") throw new Error(started.value);
+      return started.value;
+    };
     const presented = some(rules.requestBindingOf(requestSecret));
 
     const guest = rules.browserIdOf(issuance.browserSecret());
-    const first = operations.start(guest, ValueMap.of(), documentQuery);
+    const first = startedBy(guest);
     const signedIn = operations.login({ rid: first.rid, actor: guest, presented }, account);
     if (signedIn.loginCookie.kind === "None") throw new Error("ログインの Cookie がありません");
     const actor = rules.browserIdOf(signedIn.loginCookie.value);
-    const second = operations.start(actor, ValueMap.of(), documentQuery);
+    const second = startedBy(actor);
     expect(operations.consent({ rid: second.rid, actor, presented }, account).page.kind).toBe("Redirect");
 
     const action = { rid: first.rid, actor, presented };

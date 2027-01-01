@@ -21,6 +21,12 @@ export const undecided = {
   notFound: () => plain(404, "ページが見つかりません。"),
   methodNotAllowed: (allowed: readonly string[]) => plain(405, "このメソッドには対応していません。", { allow: allowed.join(", ") }),
   untrustedOrigin: () => plain(403, "送信元を確認できません。"),
+  embeddedAuthorization: () => plain(403, "この方法では認可リクエストを開始できません。"),
   tooLarge: () => plain(413, "リクエストの本文が上限を超えています。"),
+  tooManyAuthorizations: (retryAfter: ThrottlePeriod) =>
+    plain(429, "認可リクエストの回数が上限に達しました。しばらく時間をおいてから、もう一度操作してください。", { "retry-after": String(retryAfter) }),
+  overCapacity: () => plain(503, "サーバーが混雑しています。しばらく時間をおいてから、もう一度操作してください。", { "retry-after": "60" }),
+  queryTooLarge: () => plain(414, "認可リクエストのパラメーターが上限を超えています。"),
+  formTooLarge: () => plain(413, "認可リクエストのパラメーターが上限を超えています。"),
   internalError: () => plain(500, "サーバーでエラーが発生しました。"),
 };

@@ -3,7 +3,7 @@ package saniwa.session;
 
 import java.util.Objects;
 
-public record Consent(AccountId account, ClientId client, RegistrationSource source, ScopeToken scope) {
+public record Consent(AccountId account, ClientId client, RegistrationSource source, Scope scope) {
   public Consent {
     Objects.requireNonNull(account, "account");
     Objects.requireNonNull(client, "client");
@@ -23,7 +23,7 @@ public record Consent(AccountId account, ClientId client, RegistrationSource sou
     return new Consent(account, client, source, scope);
   }
 
-  public Consent withScope(ScopeToken scope) {
+  public Consent withScope(Scope scope) {
     return new Consent(account, client, source, scope);
   }
 }

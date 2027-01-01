@@ -10,6 +10,7 @@ import { createClientApp } from "./client-app/handler.ts";
 import type { Send } from "./client-app/provider.ts";
 import { ClientName, createProviderConfig, haveDistinctIds } from "./config.ts";
 import type { LoginThrottleSettings, RegisteredClient } from "./config.ts";
+import type { InvalidCapacity } from "./domain/authorization-limits.ts";
 import type { InvalidThrottle } from "./domain/login-throttle.ts";
 import { ProviderState } from "./execution/state.ts";
 import { createSweep } from "./execution/sweep.ts";
@@ -41,18 +42,19 @@ export type OpenIdProviderDependencies = {
   readonly random: Random;
   readonly reportError: (error: unknown) => void;
   readonly loginThrottle?: LoginThrottleSettings;
+  readonly requestCapacity?: number;
 };
 
 export type OpenIdProvider = { readonly handler: Handler; readonly sweep: () => void };
 
-export type OpenIdProviderFailure = AccountRegistrationFailure | "ClientIdentifierTaken" | InvalidThrottle;
+export type OpenIdProviderFailure = AccountRegistrationFailure | "ClientIdentifierTaken" | InvalidThrottle | InvalidCapacity;
 
 export const composeOpenIdProvider = async (
   settings: OpSettings,
-  { issuer, users, clients, signingKey, openStore, openThrottleStore, clock, random, reportError, loginThrottle }: OpenIdProviderDependencies,
+  { issuer, users, clients, signingKey, openStore, openThrottleStore, clock, random, reportError, loginThrottle, requestCapacity }: OpenIdProviderDependencies,
 ): Promise<Result<OpenIdProvider, OpenIdProviderFailure>> => {
   if (!haveDistinctIds(clients)) return err("ClientIdentifierTaken");
-  const config = createProviderConfig(issuer, clients, loginThrottle);
+  const config = createProviderConfig(issuer, clients, loginThrottle, requestCapacity);
   if (config.kind === "Err") return config;
   const issue = createIssuance(random);
   let directory = AccountDirectory.empty();

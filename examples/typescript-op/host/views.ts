@@ -1,6 +1,6 @@
 import type { Option } from "../../../generated/typescript/runtime.ts";
 import type {
-  AccountId, ClientId, ClientPresentation, ConsentScreen, InteractionPage, LoginTarget, PageReason, Refusal, RequestId, Screen, ScopeToken, UriHost, UriPort,
+  AccountId, ClientId, ClientPresentation, ConsentScreen, InteractionPage, LoginTarget, PageReason, Refusal, RequestId, Scope, Screen, UriHost, UriPort,
 } from "../../../generated/typescript/session.ts";
 import type { ClientName } from "../config.ts";
 import type { Continuation } from "../execution/browser.ts";
@@ -41,15 +41,13 @@ const reasonTexts: Readonly<Record<PageReason, string>> = {
   UnknownRequest: "手続きが無効か、有効期限が切れています。サービスの画面から操作をやり直してください。",
 };
 
-const scopeTexts: ReadonlyMap<string, string> = new Map([
-  ["openid", "利用者の識別子"],
-  ["profile", "プロフィール"],
-  ["email", "メールアドレス"],
-  ["address", "住所"],
-  ["phone", "電話番号"],
-]);
-
-const scopeText = (scope: ScopeToken): string => scopeTexts.get(scope) ?? scope;
+const scopeTexts: Readonly<Record<Scope, string>> = {
+  Openid: "利用者の識別子",
+  Profile: "プロフィール",
+  Email: "メールアドレス",
+  Address: "住所",
+  Phone: "電話番号",
+};
 
 export type Names = {
   readonly client: (id: ClientId) => ClientName;
@@ -98,7 +96,7 @@ const autofocusOf = (display: ServiceDisplay): Html => {
 const unverifiedOperatorWarning = "このサービスの運営者は確認されていません。ホスト名に心当たりがない場合は、手続きを中止してください。";
 const localAppWarning = "手続きの結果は、この端末のアプリに送られる可能性があります。自分で開始した手続きでない場合は、中止してください。";
 
-export const createViews = (names: Names, pathOf: (rid: RequestId, operation: string) => string) => {
+export const createViews = (names: Names, pathOf: (rid: RequestId, operation: string) => string, accountPath: string) => {
   const cancelForm = (rid: RequestId, button: Html): Html => html`<form method="post" action="${pathOf(rid, "cancel")}">${button}</form>`;
 
   const serviceWarnings = (display: ServiceDisplay): readonly Html[] => {
@@ -111,6 +109,8 @@ export const createViews = (names: Names, pathOf: (rid: RequestId, operation: st
   };
 
   const service = (display: ServiceDisplay): readonly Html[] => [html`<dl>${serviceTerms(display)}</dl>`, ...serviceWarnings(display)];
+
+  const accountsLink = html`<p><a href="${accountPath}" target="_blank" rel="noopener">ログアウトの画面を新しいタブで開く</a></p>`;
 
   const registeredName = (id: AccountId): Username => {
     const name = names.account(id);
@@ -165,6 +165,7 @@ ${usernameInput(display, target)}
       (account) => html`<button name="account" value="${account}">${registeredName(account)}</button>`,
     )}</form>`,
     cancelForm(rid, html`<button class="quiet">キャンセル</button>`),
+    accountsLink,
   ];
 
   const consent = (rid: RequestId, display: ServiceDisplay, { account, scopes }: ConsentScreen): readonly Html[] => {
@@ -173,7 +174,7 @@ ${usernameInput(display, target)}
       html`<dl>
 ${serviceTerms(display)}
 <dt>アカウント</dt><dd>${registeredName(account.value)}</dd>
-<dt>提供する情報</dt><dd><ul>${[...scopes].map((scope) => html`<li>${scopeText(scope)}</li>`)}</ul></dd>
+<dt>提供する情報</dt><dd><ul>${[...scopes].map((scope) => html`<li>${scopeTexts[scope]}</li>`)}</ul></dd>
 </dl>`,
       ...serviceWarnings(display),
       html`<form method="post" action="${pathOf(rid, "consent")}">
@@ -181,6 +182,7 @@ ${serviceTerms(display)}
 <button class="primary">許可</button>
 </form>`,
       cancelForm(rid, html`<button>拒否</button>`),
+      accountsLink,
     ];
   };
 
@@ -224,6 +226,7 @@ ${account.kind === "Some" ? html`<input type="hidden" name="account" value="${ac
 <button class="primary">続行</button>
 </form>`,
         cancelForm(rid, html`<button class="quiet">キャンセル</button>`),
+        accountsLink,
       ]);
     },
     accounts: (action: string, accounts: Iterable<AccountId>, unfinished: boolean): Html => {

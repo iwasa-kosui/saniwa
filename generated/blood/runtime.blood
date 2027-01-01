@@ -62,6 +62,8 @@ pub enum Charset {
     Ascii,
     Base64Url,
     Unreserved,
+    Text,
+    MultilineText,
 }
 
 priv fn Charset.name(c: Charset) -> str {
@@ -69,6 +71,8 @@ priv fn Charset.name(c: Charset) -> str {
         .Ascii => "ascii",
         .Base64Url => "base64url",
         .Unreserved => "unreserved",
+        .Text => "text",
+        .MultilineText => "multilineText",
     }
 }
 
@@ -76,11 +80,37 @@ priv fn is_letter(b: u8) -> bool { (b >= 'A' && b <= 'Z') || (b >= 'a' && b <= '
 
 priv fn is_alphanumeric(b: u8) -> bool { is_letter(b) || (b >= '0' && b <= '9') }
 
-priv fn Charset.allows(c: Charset, b: u8) -> bool {
+priv fn is_text(u: u32) -> bool {
+    (u >= 0x20 && u <= 0x7E) ||
+        (u >= 0xA0 && u <= 0x2027) ||
+        (u >= 0x202F && u <= 0x2065) ||
+        (u >= 0x206A && u <= 0xD7FF) ||
+        (u >= 0xE000 && u <= 0xFDCF) ||
+        (u >= 0xFDF0 && u <= 0xFFFD) ||
+        (u >= 0x10000 && u % 0x10000 <= 0xFFFD)
+}
+
+priv fn is_blank(u: u32) -> bool {
+    (u >= 0x09 && u <= 0x0D) ||
+        u == 0x20 ||
+        u == 0x85 ||
+        u == 0xA0 ||
+        u == 0x1680 ||
+        (u >= 0x2000 && u <= 0x200A) ||
+        u == 0x2028 ||
+        u == 0x2029 ||
+        u == 0x202F ||
+        u == 0x205F ||
+        u == 0x3000
+}
+
+priv fn Charset.allows(c: Charset, u: u32) -> bool {
     match c {
-        .Ascii => b >= ' ' && b <= '~',
-        .Base64Url => is_alphanumeric(b) || b == '_' || b == '-',
-        .Unreserved => is_alphanumeric(b) || b == '-' || b == '.' || b == '_' || b == '~',
+        .Ascii => u >= ' ' && u <= '~',
+        .Base64Url => u < 0x80 && (is_alphanumeric(u.to_u8()) || u == '_' || u == '-'),
+        .Unreserved => u < 0x80 && (is_alphanumeric(u.to_u8()) || u == '-' || u == '.' || u == '_' || u == '~'),
+        .Text => is_text(u),
+        .MultilineText => u == '\n' || is_text(u),
     }
 }
 
@@ -99,12 +129,82 @@ pub fn check_string(
     min_length: Option<u64>,
     max_length: Option<u64>,
 ) -> Result<(), ParseError> {
-    for i in 0..text.len() {
-        if !charset.allows(text.byte(i)) {
+    for ch in text.chars() {
+        let u: u32 = ch
+        if !charset.allows(u) {
             return .Err(ParseError.new(type_name, "文字集合 ${charset.name()} に含まれない文字があります"))
         }
     }
     check_length(type_name, text, min_length, max_length)
+}
+
+pub fn check_non_blank_string(
+    type_name: str,
+    text: str,
+    charset: Charset,
+    min_length: Option<u64>,
+    max_length: Option<u64>,
+) -> Result<(), ParseError> {
+    check_string(type_name, text, charset, min_length, max_length)?
+    for ch in text.chars() {
+        let u: u32 = ch
+        if !is_blank(u) {
+            return .Ok(())
+        }
+    }
+    .Err(ParseError.new(type_name, "空か、空白だけの文字列です"))
+}
+
+priv fn number_of(text: str, from: u64, to: u64) -> Option<u64> {
+    let number: u64 = 0
+    for i in from..to {
+        let b = text.byte(i)
+        if b < '0' || b > '9' { return .None }
+        number = number * 10 + (b - '0').to_u64()
+    }
+    .Some(number)
+}
+
+priv fn days_in(year: u64, month: u64) -> u64 {
+    match month {
+        2 => if year % 4 == 0 && (year % 100 != 0 || year % 400 == 0) { 29 } else { 28 },
+        4 | 6 | 9 | 11 => 30,
+        _ => 31,
+    }
+}
+
+priv fn is_birthdate(text: str) -> bool {
+    if text.len() == 4 {
+        let .Some(year) = number_of(text, 0, 4) else { return false }
+        return year >= 1
+    }
+    if text.len() != 10 || text.byte(4) != '-' || text.byte(7) != '-' { return false }
+    let .Some(year) = number_of(text, 0, 4) else { return false }
+    let .Some(month) = number_of(text, 5, 7) else { return false }
+    let .Some(day) = number_of(text, 8, 10) else { return false }
+    month >= 1 && month <= 12 && day >= 1 && day <= days_in(year, month)
+}
+
+priv fn is_e164(text: str) -> bool {
+    text.len() >= 3 && text.len() <= 16 && text.byte(0) == '+' && text.byte(1) != '0' && number_of(text, 1, text.len()).is_some()
+}
+
+priv fn check_format(type_name: str, format: str, matched: bool) -> Result<(), ParseError> {
+    if matched {
+        .Ok(())
+    } else {
+        .Err(ParseError.new(type_name, "書式 $format に合いません"))
+    }
+}
+
+pub fn check_birthdate(type_name: str, text: str, move checked: Result<(), ParseError>) -> Result<(), ParseError> {
+    checked?
+    check_format(type_name, "birthdate", is_birthdate(text))
+}
+
+pub fn check_e164(type_name: str, text: str, move checked: Result<(), ParseError>) -> Result<(), ParseError> {
+    checked?
+    check_format(type_name, "e164", is_e164(text))
 }
 
 priv fn check_length(

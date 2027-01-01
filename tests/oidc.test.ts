@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { digestOf } from "../generated/typescript/std.ts";
-import { digestRepresentatives, responseTypeRepresentatives, scopeTable, secretRepresentatives, serverUriRepresentatives } from "../models/session/abstractions.ts";
+import { digestRepresentatives, grantedScopeTable, responseTypeRepresentatives, scopeTable, secretRepresentatives, serverUriRepresentatives } from "../models/session/abstractions.ts";
 import { sessionModule } from "../models/session/index.ts";
 import { evaluateFn, key, referenceExterns } from "../src/eval/eval.ts";
 import type { Value } from "../src/eval/eval.ts";
+import { fuzzyScopeParams, scopeSubsets } from "./support/oauth-scope-cases.ts";
 
 const record = (fields: Readonly<Record<string, Value>>): Value => ({ kind: "record", fields });
 const tag = (name: string, payload?: Value): Value => (payload === undefined ? { kind: "variant", tag: name } : { kind: "variant", tag: name, payload });
@@ -26,11 +27,29 @@ const abstracted = (fn: string, ...args: readonly Value[]): Value => {
 describe("検査に使う対応表", () => {
   it("scope の対応表が、具体定義と一致する", () => {
     for (const [, scope, understood] of scopeTable) {
-      const expected = key({ kind: "set", items: [...understood] });
+      const expected = key({ kind: "set", items: understood.map((member) => tag(member)) });
       expect(key(run("requestedScopes", scope)), scope).toBe(expected);
       expect(key(abstracted("requestedScopes", scope)), scope).toBe(expected);
     }
     expect(responseTypeRepresentatives.map(([, v]) => v)).toContain("code");
+  });
+
+  it("与えた scope の32通りを、固定した順の空白区切りの文字列にする", () => {
+    expect(new Set(scopeSubsets.map((s) => s.value)).size).toBe(32);
+    for (const { scopes, value } of scopeSubsets) expect(run("grantedScope", scopes), value).toBe(value);
+  });
+
+  it("与えた scope の対応表が、32通りのすべてで具体定義と一致する", () => {
+    expect(grantedScopeTable).toHaveLength(32);
+    for (const { scopes, value } of scopeSubsets) expect(abstracted("grantedScope", scopes), value).toBe(run("grantedScope", scopes));
+  });
+
+  it("応答の scope を認可リクエストの scope として解釈すると、同じ集合に戻る", () => {
+    for (const { scopes, value } of scopeSubsets) expect(key(run("requestedScopes", run("grantedScope", scopes))), value).toBe(key(scopes));
+  });
+
+  it.each(fuzzyScopeParams)("揺れのある scope %j は、対応する値だけを集める", (scope, expected) => {
+    expect(key(run("requestedScopes", scope))).toBe(key({ kind: "set", items: expected.map((member) => tag(member)) }));
   });
 
   it("発行者とエンドポイントの解釈の対応表が、参照実装の解釈と一致する", () => {
@@ -179,7 +198,7 @@ describe("ダイジェスト", () => {
 describe("アクセストークンと UserInfo の規則", () => {
   const token = (changed: Readonly<Record<string, Value>> = {}): Value =>
     record({
-      account: "a1", client: "c1", code: "k1", state: tag("Active"), scopes: { kind: "set", items: ["openid", "email"] }, expiresAt: 100,
+      account: "a1", client: "c1", code: "k1", state: tag("Active"), scopes: { kind: "set", items: [tag("Openid"), tag("Email")] }, expiresAt: 100,
       idToken: record({ issuer: "https://op.example", subject: "a1", audience: "c1", issuedAt: 0, expiresAt: 100, authTime: 0, nonce: none }), ...changed,
     });
   const invalid = key(tag("Err", tag("InvalidToken")));
@@ -191,14 +210,21 @@ describe("アクセストークンと UserInfo の規則", () => {
 
   it("scope ごとに、OpenID Connect Core 5.4 のクレームだけを返す", () => {
     const names = (...scopes: readonly string[]): readonly Value[] => {
-      const found = run("releasedClaims", { kind: "set", items: [...scopes] });
+      const found = run("releasedClaims", { kind: "set", items: scopes.map((member) => tag(member)) });
       if (typeof found !== "object" || !("kind" in found) || found.kind !== "set") throw new Error("集合ではありません");
       return [...found.items].sort();
     };
-    expect(names("openid")).toEqual([]);
-    expect(names("email")).toEqual(["email", "email_verified"]);
-    expect(names("address", "phone")).toEqual(["address", "phone_number", "phone_number_verified"]);
-    expect(names("profile")).toHaveLength(14);
+    expect(names("Openid")).toEqual([]);
+    expect(names("Email")).toEqual(["email", "email_verified"]);
+    expect(names("Address", "Phone")).toEqual(["address", "phone_number", "phone_number_verified"]);
+    expect(names("Profile")).toHaveLength(14);
+  });
+
+  it("成功したトークン応答は、与えた scope がどれでも scope を返す", () => {
+    for (const { scopes, value } of scopeSubsets) {
+      const response = run("tokenResponse", "a".repeat(43), token({ scopes }), 0);
+      expect(typeof response === "object" && "kind" in response && response.kind === "record" ? response.fields["scope"] : undefined, value).toBe(value);
+    }
   });
 
   it("有効期間は1秒以上1時間以下とする", () => {
@@ -217,6 +243,13 @@ describe("メタデータ", () => {
   it("公開する prompt の値は、prompt の解釈が受け付ける値と一致する", () => {
     const accepted = ["none", "login", "consent", "select_account", "create", "LOGIN", "bogus"].filter((x) => key(run("promptOfToken", x)) !== key(none));
     expect([...itemsOf("promptValuesSupported")].sort()).toEqual([...accepted].sort());
+  });
+
+  it("公開する scope は、対応する scope の値の文字列と一致する", () => {
+    const declared = sessionModule.types.find((t) => t.name === "Scope");
+    const strings = declared?.kind === "enum" ? declared.members.map((member) => run("scopeToken", tag(member))) : [];
+    expect([...itemsOf("scopesSupported")].sort()).toEqual(["address", "email", "openid", "phone", "profile"]);
+    expect([...itemsOf("scopesSupported")].sort()).toEqual([...strings].sort());
   });
 
   it("公開する認証の方法は、登録できる認証の方法と同じ数である", () => {

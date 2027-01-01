@@ -1,8 +1,9 @@
-import { applies, boolT, byDecision, constant, constraint, fn1, ifElse, none, optionOf, partial, setLit, setOf, some, split, stricter } from "../../src/dsl/core.ts";
+import { applies, boolT, byDecision, constant, constraint, fn1, ifElse, none, optionOf, partial, setLit, setOf, some, stricter } from "../../src/dsl/core.ts";
 import type { FnSpec, P, T } from "../../src/dsl/core.ts";
 import * as dec from "./decisions.ts";
+import { requestedScopes } from "./oauth-scope.ts";
 import * as rq from "./requirements.ts";
-import { ChallengeMethodParam, CodeChallenge, RedirectError, RequestObjectUse, ResponseTypeParam, ScopeParam, ScopeToken, StartParams } from "./types.ts";
+import { ChallengeMethodParam, CodeChallenge, RedirectError, RequestObjectUse, ResponseTypeParam, Scope, StartParams } from "./types.ts";
 
 export const supportedResponseTypeNames = ["code"] as const;
 export const supportedGrantTypeNames = ["authorization_code"] as const;
@@ -19,45 +20,14 @@ export const supportedChallengeMethods = constant("supportedChallengeMethods", s
   basis: [applies(rq.rfc9700PkceDetect), applies(rq.rfc8414ChallengeMethods), byDecision(dec.s256Only), byDecision(dec.metadataByRule)],
 });
 
-export const supportedScopes = constant(
-  "supportedScopes",
-  setOf(ScopeToken),
-  setLit(ScopeToken, ...["openid", "profile", "email", "address", "phone"].map((v) => ScopeToken.lit(v))),
-  {
-    id: "session/support/scopes",
-    title: "対応する scope を openid、profile、email、address、phone とし、メタデータで公開する",
-    basis: [applies(rq.discoveryScopeOpenid), byDecision(dec.standardScopes), byDecision(dec.metadataByRule)],
-  },
-);
-
 export const errorToRegisteredClient = "利用者が操作する前の失敗でエラーを redirect_uri へ返すのは、登録済みのクライアントのリクエストだけである。文書で登録するクライアントのリクエストが利用者の操作の前に失敗すると、画面を返す。";
 
 const param = <A>(name: string, t: T<A>): P<A> => [name, t];
 const spec = (name: string, summary: string): FnSpec => ({ name, summary });
 
-export const requestedScopes = fn1(
-  spec("requestedScopes", "scope の空白で区切った値のうち、対応するものを集める。大文字小文字を区別し、ほかの値は無視する"),
-  param("scope", ScopeParam),
-  setOf(ScopeToken),
-  (scope) =>
-    split(scope, " ", ScopeToken).listFold(setLit(ScopeToken), "found", "token", (found, token) =>
-      ifElse(
-        constraint(
-          {
-            id: "session/scope/understood",
-            title: "認可リクエストの scope のうち、理解する値だけを使い、ほかは無視する",
-            basis: [applies(rq.coreScopeUnknownIgnored), byDecision(dec.standardScopes)],
-          },
-          supportedScopes.contains(token),
-        ),
-        found.union(setLit(ScopeToken, token)),
-        found,
-      )),
-);
-
 export const includesOpenid = fn1(
   spec("includesOpenid", "求められた scope に openid があるか判定する"),
-  param("scopes", setOf(ScopeToken)),
+  param("scopes", setOf(Scope)),
   boolT,
   (scopes) =>
     constraint(
@@ -70,7 +40,7 @@ export const includesOpenid = fn1(
           byDecision(dec.openidOnly),
         ],
       },
-      scopes.contains(ScopeToken.lit("openid")),
+      scopes.contains(Scope.of("Openid")),
     ),
 );
 
@@ -180,6 +150,6 @@ export const parameterError = fn1(
     ))))))),
 );
 
-export const parameterConsts = [supportedResponseTypes, supportedChallengeMethods, supportedScopes] as const;
+export const parameterConsts = [supportedResponseTypes, supportedChallengeMethods] as const;
 
-export const parameterFns = [requestedScopes, includesOpenid, challengeMethodSupported, parameterError] as const;
+export const parameterFns = [includesOpenid, challengeMethodSupported, parameterError] as const;
