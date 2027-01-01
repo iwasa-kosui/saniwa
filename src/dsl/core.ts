@@ -44,19 +44,21 @@ import { Ty } from "../ir/ir.ts";
 import { ConstraintId, ContractClauseId, DecisionId, DocumentId, Ident, IdValue, RequirementId, RuntimeKey, SectionRef, TypeName, VariantName, VectorFile } from "../ir/name.ts";
 import type { NameError } from "../ir/name.ts";
 import type {
+  ApplicabilityDef,
   Basis,
   BasisItem,
   ConstraintMeta,
   DecisionDef,
   DocumentDef,
-  Keyword,
   KeywordNotice,
   Lack,
   NotAppliedDef,
   RequirementDef,
-  Subject,
+  SourceDef,
+  StatementDef,
   UnaddressedDef,
 } from "../ir/provenance.ts";
+import { Keyword } from "../ir/provenance.ts";
 import type { Result } from "../result.ts";
 
 export class ModelDefinitionError extends Error {}
@@ -652,19 +654,34 @@ export const matchEnum = <N extends string, M extends string, R>(
   whole?: ConstraintSpec,
 ): X<R> => matchExpr<R>(x.t, x.expr, cases, whole);
 
-export interface DocumentSpec {
+export type SectionLocator<S extends string> = (documentUrl: string, section: S) => string;
+
+const listed = <S extends string>(urls: Readonly<Record<S, string>>, section: S): string => {
+  if (!Object.hasOwn(urls, section)) throw new ModelDefinitionError(`節 ${section} が URL の対応表にありません`);
+  return urls[section];
+};
+
+export const numberedAnchors: SectionLocator<string> = (documentUrl, section) => `${documentUrl}#section-${section}`;
+
+export const namedAnchors = <S extends string>(anchors: Readonly<Record<S, string>>): SectionLocator<S> => (documentUrl, section) =>
+  `${documentUrl}#${listed(anchors, section)}`;
+
+export const listedUrls = <S extends string>(urls: Readonly<Record<S, string>>): SectionLocator<S> => (_, section) =>
+  listed(urls, section);
+
+export interface DocumentSpec<S extends string> {
   readonly id: string;
   readonly title: string;
   readonly version: string;
   readonly url: string;
-  readonly keywordNotice: DeclaredNoticeSpec | UndeclaredNoticeSpec;
+  readonly sections: SectionLocator<S>;
+  readonly keywordNotice: DeclaredNoticeSpec<NoInfer<S>> | UndeclaredNoticeSpec;
 }
 
-export interface DeclaredNoticeSpec {
-  readonly section: string;
-  readonly url: string;
+export interface DeclaredNoticeSpec<S extends string> {
+  readonly section: S;
   readonly quote: string;
-  readonly quoteVerified: boolean;
+  readonly verified: boolean;
 }
 
 export interface UndeclaredNoticeSpec {
@@ -675,54 +692,62 @@ export interface DocumentHandle {
   readonly def: DocumentDef;
 }
 
-const noticeOf = (n: DeclaredNoticeSpec | UndeclaredNoticeSpec): KeywordNotice =>
-  "undeclared" in n
-    ? { kind: "none", url: n.undeclared.url, note: n.undeclared.note }
-    : { kind: "declared", section: unwrap(SectionRef.parse(n.section)), url: n.url, quote: n.quote, quoteVerified: n.quoteVerified };
+export interface CitableDocument<S extends string> extends DocumentHandle {
+  section(section: S): SourceDef;
+}
 
-export const defineDocument = (s: DocumentSpec): DocumentHandle => ({
-  def: {
-    id: unwrap(DocumentId.parse(s.id)),
-    title: s.title,
-    version: s.version,
-    url: s.url,
-    keywordNotice: noticeOf(s.keywordNotice),
-  },
-});
+export const defineDocument = <S extends string>(s: DocumentSpec<S>): CitableDocument<S> => {
+  const id = unwrap(DocumentId.parse(s.id));
+  const sourceOf = (section: S): SourceDef => ({ document: id, section: unwrap(SectionRef.parse(section)), url: s.sections(s.url, section) });
+  const noticeOf = (n: DeclaredNoticeSpec<S> | UndeclaredNoticeSpec): KeywordNotice => {
+    if ("undeclared" in n) return { kind: "none", url: n.undeclared.url, note: n.undeclared.note };
+    const { section, url } = sourceOf(n.section);
+    return { kind: "declared", section, url, quote: n.quote, verified: n.verified };
+  };
+  return {
+    def: {
+      id,
+      title: s.title,
+      version: s.version,
+      url: s.url,
+      keywordNotice: noticeOf(s.keywordNotice),
+    },
+    section: sourceOf,
+  };
+};
+
+export interface StatementSpec extends Omit<StatementDef, "leadIn"> {
+  readonly leadIn?: RequirementHandle;
+}
 
 export interface RequirementSpec {
   readonly id: string;
   readonly title: string;
-  readonly document: DocumentHandle;
-  readonly section: string;
-  readonly url: string;
-  readonly keyword: Keyword;
-  readonly quote: string;
-  readonly quoteVerified: boolean;
-  readonly subject: Subject;
-  readonly condition: string;
-  readonly leadIn?: RequirementHandle;
+  readonly source: SourceDef;
+  readonly statement: StatementSpec;
+  readonly applicability: ApplicabilityDef;
 }
 
 export interface RequirementHandle {
   readonly def: RequirementDef;
 }
 
-export const defineRequirement = (s: RequirementSpec): RequirementHandle => ({
-  def: {
-    id: unwrap(RequirementId.parse(s.id)),
-    title: s.title,
-    document: s.document.def.id,
-    section: unwrap(SectionRef.parse(s.section)),
-    url: s.url,
-    keyword: s.keyword,
-    quote: s.quote,
-    quoteVerified: s.quoteVerified,
-    subject: s.subject,
-    condition: s.condition,
-    ...(s.leadIn === undefined ? {} : { leadIn: s.leadIn.def.id }),
-  },
-});
+export const defineRequirement = (s: RequirementSpec): RequirementHandle => {
+  const id = unwrap(RequirementId.parse(s.id));
+  const { leadIn, ...statement } = s.statement;
+  if (!Keyword.appearsIn(statement.level, statement.quote)) {
+    throw new ModelDefinitionError(`要求 ${id} の引用に、強さの語 ${statement.level} がありません`);
+  }
+  return {
+    def: {
+      id,
+      title: s.title,
+      source: s.source,
+      statement: { ...statement, ...(leadIn === undefined ? {} : { leadIn: leadIn.def.id }) },
+      applicability: s.applicability,
+    },
+  };
+};
 
 export interface DecisionSpec {
   readonly id: string;

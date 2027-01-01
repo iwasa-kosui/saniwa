@@ -9,7 +9,8 @@ import {
 } from "./cookie-attacker.ts";
 import { decisions } from "./decisions.ts";
 import { discardableRecordFns } from "./discardable-records.ts";
-import { clientDocumentConsts, clientDocumentFns, clientDocumentPublicFns, interpretClientIdentifier } from "./client-document.ts";
+import { clientDocumentConsts, clientDocumentPublicFns, interpretClientIdentifier } from "./client-document.ts";
+import { clientDocumentInvariants, clientDocumentReaches } from "./client-document-invariants.ts";
 import { clientDocumentNotApplied, clientDocumentUnaddressed } from "./client-document-coverage.ts";
 import { corsNotApplied, corsUnaddressed } from "./cors-coverage.ts";
 import { documents } from "./documents.ts";
@@ -51,7 +52,7 @@ export const sessionModule = defineModule({
   types: [...allTypes, ...browserTypes],
   externs: [...externs, interpretClientIdentifier],
   consts: [codeLifetime, accessTokenLifetime, requestLifetime, requestCookieLimit, issuer, idTokenLifetime, registeredClients, loopbackHosts, initialPending, ...parameterConsts, ...claimConsts, ...httpConsts, ...clientDocumentConsts, ...universeConsts, ...browserConsts, ...cookieAttackerConsts],
-  fns: [...ruleFns, ...responseFns, ...discardableRecordFns, ...clientDocumentFns],
+  fns: [...ruleFns, ...responseFns, ...discardableRecordFns],
   publicFns: [registrationFindings, ...httpPublicFns, ...responsePublicFns, browserIdOf, requestBindingOf, tokenIdOf, ...userInfoPublicFns, ...discardableRecordFns, ...clientDocumentPublicFns],
   ruleSets: [redirectUriFindings, registrationFindings],
   configRules: [
@@ -74,8 +75,8 @@ export const sessionModule = defineModule({
   operations: browserOperations,
   actorActions: [...browserActions, ...cookieAttackerActions],
   exposures: cookieAttackerExposures,
-  invariants: [...invariants, ...browserInvariants, ...cookieAttackerInvariants],
-  reaches: [...reaches, ...browserReaches, ...cookieAttackerReaches],
+  invariants: [...invariants, ...clientDocumentInvariants, ...browserInvariants, ...cookieAttackerInvariants],
+  reaches: [...reaches, ...clientDocumentReaches, ...browserReaches, ...cookieAttackerReaches],
   typeAbstractions,
   fnAbstractions: [...fnAbstractions, requestExpiryAbstraction],
   scopes,
@@ -100,6 +101,10 @@ export const reachDepths: Readonly<Record<string, number>> = {
   reachNonOidcRejected: 1,
   reachInjectionWithoutPkce: 4,
   reachInjectionWithChosenChallenge: 4,
+  reachDocumentRejected: 1,
+  reachDocumentExchange: 2,
+  reachDocumentChangedExchange: 3,
+  reachAttackerDocumentExchange: 3,
 };
 
 export const reachesWithoutDepth: readonly string[] = [

@@ -19,6 +19,7 @@ import saniwa.runtime.ValueSet;
  * @param idTokenLifetime session/id-token/lifetime: ID Token の有効期間を1時間とする
  * @param registeredClients session/registration/clients: クライアントごとに application_type、登録済みの redirect_uri、認証の方法を固定する
  * @param endpoints session/config/endpoints-value: エンドポイントの URL を、配備ごとに決める
+ * @param clientIdMetadataDocuments session/config/client-id-metadata-documents: クライアントのメタデータ文書による登録を使うかを、配備ごとに決める
  */
 public record Config(
   Duration codeLifetime,
@@ -28,7 +29,8 @@ public record Config(
   ServerUri issuer,
   Duration idTokenLifetime,
   ValueMap<ClientId, ClientRegistration> registeredClients,
-  Endpoints endpoints
+  Endpoints endpoints,
+  ClientIdMetadataDocuments clientIdMetadataDocuments
 ) {
   public Config {
     Objects.requireNonNull(codeLifetime, "codeLifetime");
@@ -39,6 +41,7 @@ public record Config(
     Objects.requireNonNull(idTokenLifetime, "idTokenLifetime");
     Objects.requireNonNull(registeredClients, "registeredClients");
     Objects.requireNonNull(endpoints, "endpoints");
+    Objects.requireNonNull(clientIdMetadataDocuments, "clientIdMetadataDocuments");
   }
 
   /** モデル検査で使う設定。本番では使わない */
@@ -93,7 +96,8 @@ public record Config(
         ServerUri.of("https://op.example/token"),
         ServerUri.of("https://op.example/userinfo"),
         ServerUri.of("https://op.example/jwks")
-      )
+      ),
+      ClientIdMetadataDocuments.ENABLED
     );
   }
 }

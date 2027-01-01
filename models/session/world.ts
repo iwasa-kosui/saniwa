@@ -34,6 +34,7 @@ import type { ActionBody, DeclaredBody, PlainBody } from "../../src/dsl/core.ts"
 import type { ActionStep } from "../../src/ir/ir.ts";
 import { accessTokenRepresentatives, browserRepresentatives, challengeMethodRepresentatives, codeRepresentatives, clientStateRepresentatives, nonceRepresentatives, promptTable, redirectRepresentatives, requestSecretRepresentatives, responseTypeRepresentatives, scopeTable, secretRepresentatives, verifierRepresentatives } from "./abstractions.ts";
 import { clientAuthenticated } from "./client-auth.ts";
+import { documentSampleNames, documentSet } from "./client-document-samples.ts";
 import {
   authenticatedOf,
   cancelRequest,
@@ -56,6 +57,7 @@ import {
   verifierMatches,
 } from "./rules.ts";
 import { browserIdOf, codeIdOf, requestBindingOf, tokenIdOf } from "./confidential-values.ts";
+import { registeredClients } from "./redirect-uri.ts";
 import { authorizationResponse, signInResponse, startResponse } from "./response.ts";
 import {
   AccessToken,
@@ -81,6 +83,7 @@ import {
   CodeVerifier,
   Consent,
   Context,
+  DocumentResponse,
   Duration,
   Event,
   ExchangeInput,
@@ -93,6 +96,7 @@ import {
   PromptParam,
   RedirectUri,
   Refusal,
+  RegistrationSource,
   RenewedCookie,
   Replay,
   RequestBindingId,
@@ -114,7 +118,7 @@ export const browserIds = choice("browserIds", setOf(BrowserId), setLit(BrowserI
 export const clientCandidates = choice(
   "clientCandidates",
   setOf(ClientId),
-  setLit(ClientId, ClientId.lit("c1"), ClientId.lit("c2"), ClientId.lit("cx"), ClientId.lit("c3"), ClientId.lit("c4")),
+  setLit(ClientId, ClientId.lit("c1"), ClientId.lit("c2"), ClientId.lit("cx"), ClientId.lit("c3"), ClientId.lit("c4"), ClientId.lit("client_document"), ClientId.lit("attacker_document")),
 );
 // 攻撃者の Cookie の入手、被害者のログイン、攻撃者の再利用に、3つのリクエストが要る
 export const requestIds = choice("requestIds", setOf(RequestId), setLit(RequestId, RequestId.lit("q1"), RequestId.lit("q2"), RequestId.lit("q3")));
@@ -200,7 +204,7 @@ export const credentialChoices = choice(
 export const scenarioChoices = choice(
   "scenarioChoices",
   setOf(intT),
-  setLit(intT, int(0), int(1), int(2), int(3), int(4), int(5)),
+  setLit(intT, int(0), int(1), int(2), int(3), int(4), int(5), int(6)),
 );
 export const hintChoices = choice(
   "hintChoices",
@@ -228,6 +232,7 @@ export const requestObjectChoices = choice(
   setLit(RequestObjectUse, RequestObjectUse.of("Absent"), RequestObjectUse.of("Request"), RequestObjectUse.of("RequestUri")),
 );
 export const malformedChoices = choice("malformedChoices", setOf(boolT), setLit(boolT, bool(false), bool(true)));
+export const documentChoices = choice("documentChoices", setOf(optionOf(DocumentResponse)), documentSet(documentSampleNames));
 
 // 攻撃者が自分で作った値。盗んで知る値は、攻撃者の知識の状態変数に入る
 export const attackerVerifiers = choice(
@@ -268,7 +273,10 @@ export const stateVars = [accounts, sessions, consents, requests, codes, tokens,
 const a1 = AccountId.lit("a1");
 const a2 = AccountId.lit("a2");
 const emptySession = mapLit(AccountId, intT, []);
-const consentOf = (account: typeof a1, client: string) => Consent.make({ account, client: ClientId.lit(client), scope: ScopeToken.lit("openid") });
+const consentOf = (account: typeof a1, client: string, source: "Preregistered" | "Document" = "Preregistered") =>
+  Consent.make({ account, client: ClientId.lit(client), source: RegistrationSource.of(source), scope: ScopeToken.lit("openid") });
+export const expectedSourceOf = (client: ReturnType<typeof ClientId.lit>) =>
+  ifElse(registeredClients.keys().contains(client), RegistrationSource.of("Preregistered"), RegistrationSource.of("Document"));
 
 export const initialization = pick("scenario", scenarioChoices, (scenario) =>
   pick("pkce", pkceChoices, (pkce) =>
@@ -278,7 +286,7 @@ export const initialization = pick("scenario", scenarioChoices, (scenario) =>
       sessions,
       browserIds
         .filter("candidate", (candidate) =>
-          candidate.eq(BrowserId.lit("b1")).and(scenario.ge(int(1))).or(candidate.eq(BrowserId.lit("b2")).and(scenario.eq(int(5)))))
+          candidate.eq(BrowserId.lit("b1")).and(scenario.ge(int(1))).or(candidate.eq(BrowserId.lit("b2")).and(scenario.ge(int(5)))))
         .mapBy("browser", (browser) =>
           ifElse(
             browser.eq(BrowserId.lit("b2")),
@@ -310,7 +318,19 @@ export const initialization = pick("scenario", scenarioChoices, (scenario) =>
             ifElse(
               scenario.eq(int(5)),
               setLit(Consent, ...["c1", "c2", "c4"].flatMap((client) => [consentOf(a1, client), consentOf(a2, client)])),
-              setLit(Consent),
+              ifElse(
+                scenario.eq(int(6)),
+                setLit(
+                  Consent,
+                  consentOf(a1, "c1"),
+                  consentOf(a2, "c1"),
+                  consentOf(a1, "client_document", "Document"),
+                  consentOf(a2, "client_document", "Document"),
+                  consentOf(a2, "attacker_document", "Document"),
+                  consentOf(a1, "attacker_document"),
+                ),
+                setLit(Consent),
+              ),
             ),
           ),
         ),
@@ -503,7 +523,7 @@ export const challengeOf = (verifier: Parameters<typeof verifierMatches.call>[1]
   matchOption(verifier, { Some: arm("value", (value) => some(s256Challenge.call(value))), None: () => none(CodeChallenge) });
 
 export const pickAuthorizationQuery = <B extends ActionBody>(
-  k: (query: Omit<Parameters<typeof StartParams.make>[0], "browser">) => B,
+  k: (query: Omit<Parameters<typeof StartParams.make>[0], "browser" | "document">) => B,
   verifiers: typeof verifierChoices | typeof attackerVerifiers = verifierChoices,
 ): B =>
   pick("client", clientCandidates, (client) =>
@@ -537,21 +557,22 @@ export const pickAuthorizationQuery = <B extends ActionBody>(
 
 export const startRequestAction = action(
   "startRequestAction",
-  "利用者のブラウザが認可リクエストを開始する。不正な client_id、redirect_uri、prompt を含む。requestCookies には、ブラウザが送ったリクエストの Cookie の識別子と値のダイジェストを渡す。値を読み取れない Cookie には None を渡す。組み込むアプリケーションは、応答の removedCookies の識別子に対応する Cookie を、ブラウザから削除する",
+  "利用者のブラウザが認可リクエストを開始する。不正な client_id、redirect_uri、prompt を含む。requestCookies には、ブラウザが送ったリクエストの Cookie の識別子と値のダイジェストを渡す。値を読み取れない Cookie には None を渡す。組み込むアプリケーションは、応答の removedCookies の識別子に対応する Cookie を、ブラウザから削除する。document には、usesMetadataDocument が client について真を返すときだけ、client の URL から取得した応答を渡す。真を返さないときと、応答を受け取れなかったときは None を渡す",
   generated("rid", requestIds.exclude(requests.keys()), (rid) =>
   pick("browser", browserIds, (browser) =>
   pick("requestCookies", requestCookieChoices, (requestCookies) =>
   pickAuthorizationQuery((query) =>
+  pick("document", documentChoices, (document) =>
   generated("authorizationCode", codeValues, (authorizationCode) =>
   generated("requestSecret", requestSecrets, (requestSecret) =>
   bind("codeId", codeIdOf.call(authorizationCode), (codeId) =>
   bind("requestBinding", requestBindingOf.call(requestSecret), (requestBinding) =>
   bind("ctx", contextOf(browser), (ctx) =>
-  bind("submitted", StartParams.make({ browser, ...query }), (submitted) =>
+  bind("submitted", StartParams.make({ browser, ...query, document }), (submitted) =>
   bind("started", startRequest.call(submitted, ctx, clock, codeId, requestBinding, settings), (started) =>
     respondToStart(rid, browser, requestCookies, requestSecret, authorizationCode,
       steps(...recordStarted(rid, submitted, started, codeId))),
-  ))))))))))),
+  )))))))))))),
 );
 
 export const selectAccountAction = action(
@@ -766,5 +787,5 @@ export const actions = [
 export const consts = [
   accountIds, browserIds, clientCandidates, requestIds, codeValues, tokenValues, requestSecrets, browserSecrets, presentedChoices, requestCookieChoices, maxTime, maxAgeChoices, hintChoices,
   uriChoices, promptChoices, verifierChoices, credentialChoices, pkceChoices, scenarioChoices, nonceChoices, clientStateChoices,
-  responseTypeChoices, scopeChoices, challengeMethodChoices, requestObjectChoices, malformedChoices, attackerVerifiers, attackerCredentials,
+  responseTypeChoices, scopeChoices, challengeMethodChoices, requestObjectChoices, malformedChoices, documentChoices, attackerVerifiers, attackerCredentials,
 ] as const;

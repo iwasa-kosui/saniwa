@@ -451,8 +451,15 @@ describe("検査範囲ごとの既知の違反", () => {
 
 describe("既知の違反と要求の網羅", () => {
   const opRequirement = defineRequirement({
-    id: "test-doc/sample/op", title: "OP の必須の要求", document: testDocument, section: "3",
-    url: "https://example.test/doc#op", keyword: "MUST", quote: "試験用の引用", quoteVerified: true, subject: "OP", condition: "なし",
+    id: "test-doc/sample/op",
+    title: "OP の必須の要求",
+    source: testDocument.section("3"),
+    statement: {
+      level: "MUST",
+      quote: "試験用の引用 MUST",
+      verified: true,
+    },
+    applicability: { subject: "OP", condition: "なし" },
   });
   const basis = (id: string): ConstraintSpec => ({ id, title: id, basis: [applies(opRequirement)] });
   const once = action("register", "OP がセッションを登録する", pick("sid", sessionIds, (sid) =>
