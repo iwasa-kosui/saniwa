@@ -3,8 +3,7 @@ import { systemClock } from "./host/clock.ts";
 import { systemRandom } from "./host/random.ts";
 import { systemRepeat } from "./host/timer.ts";
 import { createCertificate } from "./server/certificate.ts";
-import type { CertificateFailure } from "./server/certificate.ts";
-import type { ListenFailure } from "./server/listen.ts";
+import { certificateFailureTexts, listenFailureText } from "./server/failures.ts";
 import { describeError } from "./server/report.ts";
 import { readPorts } from "./server/settings.ts";
 import type { SettingsFailure } from "./server/settings.ts";
@@ -16,21 +15,11 @@ const settingsFailureTexts: Readonly<Record<SettingsFailure, string>> = {
   SamePort: "OpenID Provider とクライアントには異なるポートを指定してください。",
 };
 
-const certificateFailureTexts: Readonly<Record<CertificateFailure, string>> = {
-  OpensslNotFound: "openssl が見つからないため、TLS の証明書を作成できません。openssl をインストールして PATH に追加してください。",
-  OpensslFailed: "openssl の実行に失敗したため、TLS の証明書を作成できません。",
-};
-
 const reportError = (error: unknown): void => console.error(describeError(error));
 
 const fail = (message: string): void => {
   console.error(message);
   process.exitCode = 1;
-};
-
-const listenFailureText = ({ kind, address, port }: ListenFailure): string => {
-  const endpoint = `${address === "::1" ? "[::1]" : address}:${port}`;
-  return kind === "AddressInUse" ? `${endpoint} は別のプロセスが使用しています。` : `${endpoint} で待ち受けできません。`;
 };
 
 const start = async (): Promise<void> => {

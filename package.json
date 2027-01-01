@@ -13,6 +13,7 @@
     "check": "node src/cli/main.ts check",
     "gen": "node src/cli/main.ts gen",
     "example": "node examples/typescript-op/main.ts",
+    "example:conformance": "node examples/typescript-op/conformance/main.ts",
     "site:simulation": "node site/simulation/main.ts"
   },
   "devDependencies": {
