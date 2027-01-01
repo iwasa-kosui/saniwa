@@ -39,7 +39,18 @@ const takenTypes: readonly string[] = [
   "Result", "RuleDefinition", "RuleSeverity", "Rules", "Secret", "Self", "Set", "Show", "Some", "Storable", "String", "Vec",
 ];
 
-const charsets: Readonly<Record<Charset, string>> = { ascii: "Ascii", base64url: "Base64Url", unreserved: "Unreserved" };
+const charsets: Readonly<Record<Charset, string>> = { ascii: "Ascii", base64url: "Base64Url", unreserved: "Unreserved", text: "Text", multilineText: "MultilineText" };
+
+const handledFields: { readonly [K in TypeDecl["kind"]]: readonly (keyof Extract<TypeDecl, { readonly kind: K }>)[] } = {
+  id: ["kind", "name"],
+  enum: ["kind", "name", "members", "failureReason"],
+  record: ["kind", "name", "fields"],
+  sum: ["kind", "name", "variants", "failures", "failureReason"],
+  string: ["kind", "name", "secret", "charset", "minLength", "maxLength", "notBlank", "constraint"],
+  bytes: ["kind", "name", "length", "constraint"],
+  uri: ["kind", "name", "schemes", "constraint"],
+  duration: ["kind", "name", "unit", "min", "max", "constraint"],
+};
 
 const { text, paren, noted, not: negation, infix, member, inside } = Layout;
 const call = (callee: string, ...args: readonly Node[]): Node => ({ kind: "call", callee, args });
@@ -577,8 +588,10 @@ export const emitBlood = (model: Module, options: BloodOptions): Result<BloodOut
     switch (d.kind) {
       case "id":
         return items(textType(d, `saniwa.check_id(${name}, text)`));
-      case "string":
-        return items(textType(d, `saniwa.check_string(${name}, text, .${charsets[d.charset]}, ${option(d.minLength)}, ${option(d.maxLength)})`));
+      case "string": {
+        const checker = d.notBlank === true ? "check_non_blank_string" : "check_string";
+        return items(textType(d, `saniwa.${checker}(${name}, text, .${charsets[d.charset]}, ${option(d.minLength)}, ${option(d.maxLength)})`));
+      }
       case "uri": {
         const schemes = d.schemes === undefined ? ".None" : `.Some([${d.schemes.map(quote).join(", ")}])`;
         return items(textType(d, `saniwa.check_uri(${name}, text, ${schemes})`));
@@ -691,6 +704,10 @@ export const emitBlood = (model: Module, options: BloodOptions): Result<BloodOut
   const embedded = consts.filter((c) => !options.configurable.includes(c.name));
   const types = m.types.filter((t) => reachable.types.has(t.name));
   for (const t of types) bounded(Ty.named(t.name));
+  for (const t of types) {
+    const handled: readonly string[] = handledFields[t.kind];
+    for (const key of Object.keys(t)) if (!handled.includes(key)) fail(`型 ${t.name}`, `Blood の生成器が扱わない指定 ${key} があります`);
+  }
 
   const embeddedConst = (c: ConstDef): string => {
     const head = `pub const ${constName(c.name)}: ${bloodType(c.ty)} = `;

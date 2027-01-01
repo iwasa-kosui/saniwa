@@ -28,6 +28,7 @@ import { oauthScopeCases } from "./support/oauth-scope-cases.ts";
 import { responseScenarioOf } from "./support/response-scenario.ts";
 import { scenarioOf } from "./support/scenario.ts";
 import { boundariesOf, lengthVectorsOf } from "./support/string-lengths.ts";
+import { textModule, textProbesOf, textTypeNames, textVectors } from "./support/text-types.ts";
 import { casesOf, expectedKeys, failed, responseKeys } from "./support/wire.ts";
 import type { Case } from "./support/wire.ts";
 
@@ -722,6 +723,38 @@ describe("型の入れ子の深さ", () => {
   });
 });
 
+describe.each(modes)("文字集合 text と multilineText (--%s)", (mode) => {
+  const texts: Module = { ...textModule, name: ident("session") };
+  let harness: Harness;
+  beforeAll(() => {
+    const r = emittedAlone({ module: texts, configurable: [] });
+    if (!r.ok) throw new Error(JSON.stringify(r.error));
+    harness = harnessFor(`texts-${mode}`, r.value.files, texts, r.value.functions, mode);
+  }, buildTimeout);
+  const accepted = (inputs: readonly { readonly type: string; readonly text: string }[]): readonly boolean[] =>
+    harness.ask(inputs.map((x) => ({ parse: x.type, input: x.text }))).split("\n").map((l) => {
+      const r: { readonly ok?: boolean } = JSON.parse(l);
+      if (r.ok === undefined) throw new Error(l);
+      return r.ok;
+    });
+
+  it("型の parse が、表のとおりに受け付ける", () => {
+    const probes = textProbesOf("blood");
+    const found = accepted(probes);
+    expect(probes.map((p, i) => [p.name, p.type, found[i]])).toEqual(probes.map((p) => [p.name, p.type, p.accepted]));
+    expect(harness.log).not.toContain("warning");
+  });
+
+  it("対になっていないサロゲートは、Blood の JSON の読み込みが U+FFFD に置き換えるので、JSON を経由した入力では型の検査で拒否できない", () => {
+    const probes = textVectors()
+      .filter((v) => /\p{Surrogate}/u.test(v.text))
+      .flatMap((v) => textTypeNames.map((type) => ({ name: v.name, type, text: v.text })));
+    expect(probes.length).toBeGreaterThan(0);
+    const found = accepted(probes);
+    expect(probes.map((p, i) => [p.name, p.type, found[i]])).toEqual(probes.map((p) => [p.name, p.type, true]));
+  });
+});
+
 describe("生成できないもの", () => {
   const withBody = (name: string, body: Expr): Module => ({ ...sessionModule, fns: sessionModule.fns.map((f) => (f.name === name ? { ...f, body } : f)) });
   const reasons = (m: Module, configurable?: readonly string[]): string => {
@@ -736,6 +769,12 @@ describe("生成できないもの", () => {
     const equalsOne = (name: string): Expr => bin("eq", ref(name), int(1));
     expect(reasons(withBody("uriExactMatch", equalsOne("maxTime")))).toContain("定数 maxTime");
     expect(reasons(withBody("uriExactMatch", equalsOne("clock")))).toContain("名前 clock を参照できません");
+  });
+
+  it("型に、生成器が扱わない指定があれば失敗する", () => {
+    const extra = { kind: "id" as const, name: typeName("HeldId"), unheard: true };
+    const parts = { types: [extra], fns: [fn("sameHeld", { given: named("HeldId") }, Ty.bool, bin("eq", ref("given"), ref("given")))] };
+    expect(reasonsAlone(moduleOf("session", [parts]))).toContain("型 HeldId: Blood の生成器が扱わない指定 unheard があります");
   });
 
   it("モデルに無い設定の名前と、規則の定義の欠落で失敗する", () => {

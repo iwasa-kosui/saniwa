@@ -33,7 +33,7 @@ const takenTypes: readonly string[] = [
   "RuleSeverity", "Rules", "Secret", "Self", "Some", "String", "Vec",
 ];
 
-const charsets: Readonly<Record<Charset, string>> = { ascii: "Ascii", base64url: "Base64Url", unreserved: "Unreserved" };
+const charsets: Readonly<Record<Charset, string>> = { ascii: "Ascii", base64url: "Base64Url", unreserved: "Unreserved", text: "Text", multilineText: "MultilineText" };
 
 const { text, paren, noted, prefix, infix, link, inside } = Layout;
 const call = (callee: string, ...args: readonly Node[]): Node => ({ kind: "call", callee, args });
@@ -529,7 +529,8 @@ export const emitRust = (model: Module, options: RustOptions): Result<RustOutput
         return textType(d, `${rt("check_id")}(${name}, text.into())`);
       case "string": {
         const limits = `${rt("Charset")}::${charsets[d.charset]}, ${option(d.minLength)}, ${option(d.maxLength)}`;
-        return `${note}${textType(d, `${rt("check_string")}(${name}, text.into(), ${limits})`)}`;
+        const checker = d.notBlank === true ? "check_non_blank_string" : "check_string";
+        return `${note}${textType(d, `${rt(checker)}(${name}, text.into(), ${limits})`)}`;
       }
       case "uri": {
         const schemes = d.schemes === undefined ? "None" : `Some(&[${d.schemes.map(quote).join(", ")}])`;

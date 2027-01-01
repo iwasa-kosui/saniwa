@@ -348,7 +348,7 @@ export const emitTypeScript = (model: Module, options: TypeScriptOptions): Resul
     return { expr, statements, params };
   };
 
-  const limitsOf = (entries: readonly (readonly [string, string | number | readonly string[] | undefined])[]): string => {
+  const limitsOf = (entries: readonly (readonly [string, string | number | true | readonly string[] | undefined])[]): string => {
     const present = entries.filter(([, v]) => v !== undefined);
     return present.length === 0 ? "{}" : `{ ${present.map(([k, v]) => `${k}: ${JSON.stringify(v)}`).join(", ")} }`;
   };
@@ -365,8 +365,8 @@ export const emitTypeScript = (model: Module, options: TypeScriptOptions): Resul
       case "id":
         return branded(d, "string", "idType");
       case "string":
-        if (d.secret === true) return [constraint, branded(d, "$.Secret", "secretType", limitsOf([["charset", d.charset], ["minLength", d.minLength], ["maxLength", d.maxLength]]))];
-        return [constraint, branded(d, "string", "stringType", limitsOf([["charset", d.charset], ["minLength", d.minLength], ["maxLength", d.maxLength]]))];
+        if (d.secret === true) return [constraint, branded(d, "$.Secret", "secretType", limitsOf([["charset", d.charset], ["minLength", d.minLength], ["maxLength", d.maxLength], ["notBlank", d.notBlank]]))];
+        return [constraint, branded(d, "string", "stringType", limitsOf([["charset", d.charset], ["minLength", d.minLength], ["maxLength", d.maxLength], ["notBlank", d.notBlank]]))];
       case "uri":
         return [constraint, branded(d, "string", "uriType", limitsOf([["schemes", d.schemes]]))];
       case "bytes":

@@ -34,6 +34,7 @@ const loginThrottle: LoginThrottleSettings = {
   source: { attempts: 1_000, windowSeconds: 900 },
   username: { attempts: 1_000, windowSeconds: 3600 },
   registration: { attempts: 1_000, windowSeconds: 3600 },
+  authorization: { attempts: 1_000, windowSeconds: 600 },
 };
 
 export type ConformanceProvider = OpenIdProvider & { readonly credentials: Credentials };

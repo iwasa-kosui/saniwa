@@ -3,9 +3,11 @@ import * as session from "../generated/typescript/session.ts";
 import { sessionModule } from "../models/session/index.ts";
 import { check, describeConstraintViolation } from "../src/check/check.ts";
 import type { CheckErrorKind } from "../src/check/check.ts";
+import { blankRanges, multilineTextRanges, textRanges } from "../src/ir/charsets.ts";
 import { Ty } from "../src/ir/ir.ts";
 import type { ActionDef, ActionStep, Expr, FnDef, Module, TypeDecl } from "../src/ir/ir.ts";
 import { Ident, IdValue, RuntimeKey, TypeName } from "../src/ir/name.ts";
+import { textProbesOf, textTypes, textVectors } from "./support/text-types.ts";
 
 const must = <T>(r: { readonly ok: true; readonly value: T } | { readonly ok: false; readonly error: unknown }): T => {
   if (!r.ok) throw new Error(`名前が不正です: ${JSON.stringify(r.error)}`);
@@ -328,6 +330,9 @@ describe("列の連結と絞り込み", () => {
     string("Required", { minLength: 1 }),
     string("Encoded", { charset: "base64url" }),
     string("Safe", { charset: "unreserved" }),
+    string("Free", { charset: "text" }),
+    string("FreeLines", { charset: "multilineText" }),
+    string("Visible", { notBlank: true }),
     { kind: "uri", name: typeName("WordUri") },
   ];
   const named = (name: string): Ty => Ty.named(typeName(name));
@@ -390,6 +395,28 @@ describe("列の連結と絞り込み", () => {
     expect(joinErrors(listOf("Encoded"), "Encoded", " ")).toEqual([["invalidLiteral", "join の区切りが型 Encoded の制約に反します: 文字集合 base64url に含まれない文字があります"]]);
   });
 
+  it("ascii の範囲の型は text に、text の型は multilineText に、連結と分割ができる", () => {
+    for (const elem of ["Word", "Encoded", "Safe", "Free"]) expect(joinErrors(listOf(elem), "Free"), elem).toEqual([]);
+    for (const elem of ["Word", "Free", "FreeLines"]) expect(joinErrors(listOf(elem), "FreeLines", "\n"), elem).toEqual([]);
+    for (const from of ["Word", "Encoded", "Safe", "WordUri", "Free"]) {
+      expect(splitErrors(from, "Free"), from).toEqual([]);
+      expect(splitErrors(from, "FreeLines"), from).toEqual([]);
+    }
+    expect(splitErrors("FreeLines", "FreeLines", "\n")).toEqual([]);
+  });
+
+  it("text と multilineText の型を、より狭い文字集合の型に連結も分割もできない", () => {
+    expect(joinErrors(listOf("Free"), "Joined")).toEqual([["typeMismatch", "join の要素型 Free の文字集合 text が、結果の型 Joined の文字集合 ascii に含まれません"]]);
+    expect(joinErrors(listOf("FreeLines"), "Free")).toEqual([["typeMismatch", "join の要素型 FreeLines の文字集合 multilineText が、結果の型 Free の文字集合 text に含まれません"]]);
+    expect(splitErrors("Free", "Word")).toEqual([["typeMismatch", "split の対象の型 Free の文字集合 text が、要素型 Word の文字集合 ascii に含まれません"]]);
+    expect(splitErrors("FreeLines", "Free")).toEqual([["typeMismatch", "split の対象の型 FreeLines の文字集合 multilineText が、要素型 Free の文字集合 text に含まれません"]]);
+    expect(joinErrors(words, "Free", "\n")).toEqual([["invalidLiteral", "join の区切りが型 Free の制約に反します: 文字集合 text に含まれない文字があります"]]);
+  });
+
+  it("join の結果の型が空白だけの値を拒否すれば検出する", () => {
+    expect(joinErrors(words, "Visible", "-")).toEqual([["typeMismatch", "join の結果の型 Visible は空白だけの値を拒否します"]]);
+  });
+
   it("split の対象の文字集合が要素型の文字集合に含まれれば、分割できる", () => {
     expect(splitErrors("Encoded", "Safe")).toEqual([]);
     expect(splitErrors("Safe", "Word")).toEqual([]);
@@ -403,6 +430,10 @@ describe("列の連結と絞り込み", () => {
 
   it("秘密の型を対象にする split を検出する", () => {
     expect(splitErrors("SecretWord", "Word")).toEqual([["typeMismatch", "split の対象の型 SecretWord が秘密です"]]);
+  });
+
+  it("split の要素型が空白だけの値を拒否すれば検出する", () => {
+    expect(splitErrors("Word", "Visible")).toEqual([["typeMismatch", "split の要素型 Visible は空白だけの値を拒否します"]]);
   });
 
   it("秘密の型を要素型にする split を検出する", () => {
@@ -504,5 +535,67 @@ describe("文字列型の長さの境界", () => {
       expect(judged((value) => describeConstraintViolation(d, value) === undefined)).toEqual(utf16);
       expect(judged(parse)).toEqual(utf16);
     }
+  });
+});
+
+describe("文字集合 text と multilineText、空白だけの値の指定", () => {
+  const declOf = (name: string): TypeDecl => {
+    const d = textTypes.find((t) => t.name === name);
+    if (d === undefined) throw new Error(`型 ${name} がありません`);
+    return d;
+  };
+
+  it("静的検査の受け付けが、表のとおりである", () => {
+    const probes = [...textProbesOf("typescript"), ...textProbesOf("java"), ...textProbesOf("go"), ...textProbesOf("rust")];
+    expect(probes.map((p) => [p.name, p.type, describeConstraintViolation(declOf(p.type), p.text) === undefined])).toEqual(probes.map((p) => [p.name, p.type, p.accepted]));
+  });
+
+  it("表が、生成器の定義するすべての範囲の両端と、その隣のコードポイントを含む", () => {
+    const listed = new Set(textVectors().map((v) => v.text));
+    const required = [textRanges, multilineTextRanges, blankRanges]
+      .flatMap((ranges) => ranges.flatMap(([first, last]) => [first - 1, first, last, last + 1]))
+      .filter((code) => code >= 0 && code <= 0x10ffff);
+    expect(required.filter((code) => !listed.has(String.fromCodePoint(code))).map((code) => code.toString(16))).toEqual([]);
+  });
+
+  it("失敗の理由を、文字集合、長さ、空白の順に調べる", () => {
+    const short = declOf("ShortText");
+    expect(describeConstraintViolation(short, "\t\t\t\t\t")).toBe("文字集合 text に含まれない文字があります");
+    expect(describeConstraintViolation(short, "     ")).toBe("長さが上限 4 を超えています");
+    expect(describeConstraintViolation(short, "")).toBe("長さが下限 1 未満です");
+    expect(describeConstraintViolation(short, " ")).toBe("空か、空白だけの文字列です");
+  });
+
+  const errorsAt = (location: string, added: TypeDecl) => {
+    const r = check({ ...sessionModule, types: [...sessionModule.types, added] }, { coverage: false });
+    return r.ok ? [] : r.error.filter((e) => e.location === location && e.kind === "invalidConstraint").map((e) => [e.kind, e.message]);
+  };
+
+  it("秘密の型に text と multilineText を指定すれば検出する", () => {
+    for (const charset of ["text", "multilineText"] as const) {
+      expect(errorsAt("型 Probe", { kind: "string", name: typeName("Probe"), charset, secret: true })).toEqual([["invalidConstraint", `秘密の型には文字集合 ${charset} を指定できません`]]);
+    }
+    for (const charset of ["ascii", "base64url", "unreserved"] as const) {
+      expect(errorsAt("型 Probe", { kind: "string", name: typeName("Probe"), charset, secret: true }), charset).toEqual([]);
+    }
+  });
+
+  it("空白だけの値を拒否する型の長さの上限が 0 であれば検出する", () => {
+    expect(errorsAt("型 Probe", { kind: "string", name: typeName("Probe"), charset: "text", maxLength: 0, notBlank: true }))
+      .toEqual([["invalidConstraint", "空白だけの値を拒否する型の長さの上限が 0 です"]]);
+    expect(errorsAt("型 Probe", { kind: "string", name: typeName("Probe"), charset: "text", maxLength: 0 })).toEqual([]);
+  });
+
+  const literalErrors = (type: string, value: string) => {
+    const fn: FnDef = { name: ident("literalSample"), summary: "確認用", params: [], returns: Ty.named(typeName(type)), body: { kind: "strLit", type: typeName(type), value } };
+    const r = check({ ...sessionModule, types: [...sessionModule.types, ...textTypes], fns: [...sessionModule.fns, fn] }, { coverage: false });
+    return r.ok ? [] : r.error.filter((e) => e.location === "関数 literalSample").map((e) => [e.kind, e.message]);
+  };
+
+  it("リテラルを、文字集合と空白の指定で検査する", () => {
+    expect(literalErrors("ShortText", "山田")).toEqual([]);
+    expect(literalErrors("FreeMultilineText", "a\nb")).toEqual([]);
+    expect(literalErrors("ShortText", "\u3000")).toEqual([["invalidLiteral", expect.stringContaining("空か、空白だけの文字列です")]]);
+    expect(literalErrors("FreeText", "a\nb")).toEqual([["invalidLiteral", expect.stringContaining("文字集合 text に含まれない文字があります")]]);
   });
 });

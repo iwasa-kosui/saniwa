@@ -167,13 +167,14 @@ describe("試行の記録", () => {
   };
   const sweptAt = (current: Saved, now: number) => discardedAt(current, policy, int(now));
 
-  it("既定値は、組が15分で5回、送信元が15分で30回、ユーザー名が1時間で100回、新規登録が1時間で10回である", () => {
+  it("既定値は、組が15分で5回、送信元が15分で30回、ユーザー名が1時間で100回、新規登録が1時間で10回、認可リクエストが10分で300回である", () => {
     const configured = createProviderConfig(ServerUri.from(issuer), []);
     expect(configured.kind === "Ok" ? configured.value.loginThrottle : configured).toEqual({
       usernameAndSource: { limit: 5, window: 900 },
       source: { limit: 30, window: 900 },
       username: { limit: 100, window: 3600 },
       registration: { limit: 10, window: 3600 },
+      authorization: { limit: 300, window: 600 },
     });
   });
 
@@ -308,7 +309,9 @@ describe("乱数で作った操作の列", () => {
   };
   const policyFrom = (below: (n: number) => number) => {
     const rule = () => ({ attempts: 1 + below(4), windowSeconds: 20 + below(60) });
-    const parsed = ThrottlePolicy.parse({ usernameAndSource: rule(), source: rule(), username: rule(), registration: rule() });
+    const parsed = ThrottlePolicy.parse({
+      usernameAndSource: rule(), source: rule(), username: rule(), registration: rule(), authorization: { attempts: 1, windowSeconds: 20 },
+    });
     if (parsed.kind === "Err") throw new Error(parsed.value);
     return parsed.value;
   };
@@ -682,7 +685,7 @@ describe("試行回数の制限の設定", () => {
     ["上限", 10_000, 604_800],
   ])("境界の回数と期間を受け付ける: %s", (_label, attempts, windowSeconds) => {
     const boundary = { attempts, windowSeconds };
-    const accepted = { usernameAndSource: boundary, source: boundary, username: boundary, registration: boundary };
+    const accepted = { usernameAndSource: boundary, source: boundary, username: boundary, registration: boundary, authorization: boundary };
     expect(createProviderConfig(ServerUri.from(issuer), [], accepted).kind).toBe("Ok");
   });
 });
@@ -743,7 +746,7 @@ describe("ログインの試行回数の制限", () => {
     const provider = createProvider(["alice"]);
     const visitor = await visitorAt(provider);
     expect((await times(6, () => visitor.logIn("alice", "short"))).map(answerOf)).toEqual(Array.from({ length: 6 }, () => rejected));
-    expect(provider.throttle.entries()).toEqual([]);
+    expect(provider.throttle.entries().map(({ key }) => key.unit)).toEqual(["authorization"]);
   });
 
   it("登録の無いユーザー名も同じように数え、同じ応答を返す", async () => {
