@@ -2,6 +2,7 @@ import { createHash, createPublicKey, randomBytes, verify } from "node:crypto";
 import { ClientName, createProviderConfig } from "../../examples/typescript-op/config.ts";
 import type { LoginThrottleSettings, RegisteredClient } from "../../examples/typescript-op/config.ts";
 import { RequestSource } from "../../examples/typescript-op/domain/request-source.ts";
+import { TransportSecurity } from "../../examples/typescript-op/domain/response-protection.ts";
 import { createBrowserOperations } from "../../examples/typescript-op/execution/browser.ts";
 import { ProviderState } from "../../examples/typescript-op/execution/state.ts";
 import { createSweep } from "../../examples/typescript-op/execution/sweep.ts";
@@ -38,7 +39,7 @@ const configWith = (loginThrottle?: LoginThrottleSettings, requestCapacity?: num
     clientOf("basic", ClientAuthentication.SecretBasic(digestOf(credentials.basic))),
     clientOf("post", ClientAuthentication.SecretPost(digestOf(credentials.post))),
     clientOf("public", ClientAuthentication.NoAuthentication),
-  ], loginThrottle, requestCapacity);
+  ], TransportSecurity.NotSent, loginThrottle, requestCapacity);
   if (created.kind === "Err") throw new Error(created.value);
   return created.value;
 };

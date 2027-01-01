@@ -52,6 +52,7 @@ export const createHandler = ({ config, store, throttleStore, signingKey, clock,
   const views = createViews(
     { client: (id) => clientNames.get(id), account: (id) => accountOf((directory) => mapOption(AccountDirectory.findById(directory, id), ({ username }) => username)) },
     (rid, operation) => `${interactionPrefix}${rid}/${operation}`,
+    accountPath,
   );
   const pages = createPages(views);
   const browserOperations = createBrowserOperations(rules, store, issue, config.requestCapacity);
@@ -119,5 +120,5 @@ export const createHandler = ({ config, store, throttleStore, signingKey, clock,
     return methods === undefined ? interactionAt(path) : some(methods);
   };
 
-  return createDispatcher(methodsAt, reportError, corsAt);
+  return createDispatcher(methodsAt, reportError, corsAt, config.protection);
 };
