@@ -115,10 +115,10 @@ describe("具体定義の保持", () => {
     expect(noHttp.severity).toBe("violation");
     const required = noHttp.constraint.basis.find((b) => b.id === "rfc9700/redirect-uri/no-http");
     expect(required?.kind === "requirement" && required.treatment.kind).toBe("asRequired");
-    expect(sessionModule.requirements.find((r) => r.id === "rfc9700/redirect-uri/no-http")?.keyword).toBe("MUST NOT");
+    expect(sessionModule.requirements.find((r) => r.id === "rfc9700/redirect-uri/no-http")?.statement.level).toBe("MUST NOT");
     const confidential = noHttp.constraint.basis.find((b) => b.id === "oidc-core/redirect-uri/http-confidential");
     expect(confidential?.kind === "requirement" && confidential.treatment.kind).toBe("stricter");
-    expect(sessionModule.requirements.find((r) => r.id === "oidc-core/redirect-uri/http-confidential")?.keyword).toBe("MAY");
+    expect(sessionModule.requirements.find((r) => r.id === "oidc-core/redirect-uri/http-confidential")?.statement.level).toBe("MAY");
     expect(noHttp.constraint.basis.filter((b) => b.kind === "decision").map((b) => b.id)).toEqual(["saniwa/redirect-uri/http-follow-rfc9700"]);
     const custom = rule("session/registration/web-no-custom-scheme");
     expect(custom.constraint.basis.filter((b) => b.kind === "decision").map((b) => b.id)).toEqual(["saniwa/redirect-uri/no-custom-scheme"]);
@@ -128,14 +128,14 @@ describe("具体定義の保持", () => {
     const period = sessionModule.ruleSets.flatMap((rs) => rs.rules).find((r) => r.constraint.id === "session/registration/native-scheme-has-period");
     const reject = period?.constraint.basis.find((b) => b.id === "rfc8252/registration/reject-scheme-without-period");
     expect(reject?.kind === "requirement" && reject.treatment.kind).toBe("stricter");
-    expect(sessionModule.requirements.find((r) => r.id === "rfc8252/registration/reject-scheme-without-period")?.keyword).toBe("SHOULD");
+    expect(sessionModule.requirements.find((r) => r.id === "rfc8252/registration/reject-scheme-without-period")?.statement.level).toBe("SHOULD");
     expect(period?.severity).toBe("violation");
   });
 
   it("localhost は NOT RECOMMENDED なので、許容して警告にする", () => {
     const localhost = sessionModule.ruleSets.flatMap((rs) => rs.rules).find((r) => r.constraint.id === "session/registration/native-localhost-warned");
     expect(localhost?.severity).toBe("warning");
-    expect(sessionModule.requirements.find((r) => r.id === "rfc8252/loopback/localhost-discouraged")?.keyword).toBe("NOT RECOMMENDED");
+    expect(sessionModule.requirements.find((r) => r.id === "rfc8252/loopback/localhost-discouraged")?.statement.level).toBe("NOT RECOMMENDED");
   });
 
   it("食い違う要求のうち、より厳しいものに従う判断と、食い違いを許す判断を設計判断に記録する", () => {

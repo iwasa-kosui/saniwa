@@ -71,10 +71,10 @@ const mangle = (t: TyType): string => {
 const basisLine = (m: Module, item: BasisItem): string => {
   if (item.kind === "decision") return `${item.id} 設計判断`;
   const requirement = m.requirements.find((r) => r.id === item.id);
-  const document = m.documents.find((d) => d.id === requirement?.document);
+  const document = m.documents.find((d) => d.id === requirement?.source.document);
   return requirement === undefined
     ? item.id
-    : `${item.id} ${document?.title ?? requirement.document} ${requirement.section} (${requirement.keyword})`;
+    : `${item.id} ${document?.title ?? requirement.source.document} ${requirement.source.section} (${requirement.statement.level})`;
 };
 
 const constraintLines = (m: Module, meta: ConstraintMeta): readonly string[] => [

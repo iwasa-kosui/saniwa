@@ -22,6 +22,10 @@ export type TraceRule = {
   readonly gated: boolean;
 };
 
+export type TraceKeywordNotice =
+  | { readonly kind: "declared"; readonly section: string; readonly url: string; readonly quote: string; readonly quoteVerified: boolean }
+  | { readonly kind: "none"; readonly url: string; readonly note: string };
+
 export type Trace = {
   readonly format: string;
   readonly module: string;
@@ -31,7 +35,7 @@ export type Trace = {
     readonly title: string;
     readonly version: string;
     readonly url: string;
-    readonly keywordNotice: KeywordNotice;
+    readonly keywordNotice: TraceKeywordNotice;
   }[];
   readonly requirements: readonly {
     readonly id: string;
@@ -125,6 +129,12 @@ const basisOf = (basis: Basis): readonly TraceBasis[] =>
       : { kind: "requirement", id: b.id, treatment: b.treatment.kind, reason: b.treatment.reason };
   });
 
+const traceNoticeOf = (notice: KeywordNotice): TraceKeywordNotice => {
+  if (notice.kind === "none") return { ...notice };
+  const { verified, ...declared } = notice;
+  return { ...declared, quoteVerified: verified };
+};
+
 export const buildTrace = (m: Module, mutants: readonly MutantRef[]): Trace => {
   const uses = collectConstraints(m);
   const entries = constraintEntries(uses);
@@ -157,26 +167,26 @@ export const buildTrace = (m: Module, mutants: readonly MutantRef[]): Trace => {
       title: d.title,
       version: d.version,
       url: d.url,
-      keywordNotice: { ...d.keywordNotice },
+      keywordNotice: traceNoticeOf(d.keywordNotice),
     }))),
     requirements: byId(m.requirements.map((r) => {
       const covered = requirementCoverage(uses, r.id);
       const invariantIds = covered.invariants.map((u) => u.meta.id);
-      const lead = m.requirements.find((x) => x.id === r.leadIn);
+      const lead = m.requirements.find((x) => x.id === r.statement.leadIn);
       return {
         id: r.id,
         title: r.title,
-        document: r.document,
-        section: r.section,
-        url: r.url,
-        keyword: r.keyword,
+        document: r.source.document,
+        section: r.source.section,
+        url: r.source.url,
+        keyword: r.statement.level,
         obligation: Requirement.effectiveObligation(m.requirements, r),
-        quote: r.quote,
-        quoteVerified: r.quoteVerified,
-        subject: r.subject,
-        condition: r.condition,
-        leadIn: lead === undefined ? null : { id: lead.id as string, keyword: lead.keyword, quote: lead.quote },
-        items: sorted(m.requirements.filter((x) => x.leadIn === r.id).map((x) => x.id)),
+        quote: r.statement.quote,
+        quoteVerified: r.statement.verified,
+        subject: r.applicability.subject,
+        condition: r.applicability.condition,
+        leadIn: lead === undefined ? null : { id: lead.id as string, keyword: lead.statement.level, quote: lead.statement.quote },
+        items: sorted(m.requirements.filter((x) => x.statement.leadIn === r.id).map((x) => x.id)),
         checkedByItems: Requirement.checkedByItems(m.requirements, r),
         notApplied: m.notApplied.find((n) => n.requirement === r.id)?.reason ?? null,
         constraints: sorted(covered.constraints.map((u) => u.meta.id)),
