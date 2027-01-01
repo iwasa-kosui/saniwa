@@ -132,15 +132,15 @@ describe("草案の要求", () => {
 
   it("草案の版を1つに決め、すべての要求がその版の節を指す", () => {
     expect(draft?.version).toBe("draft-ietf-oauth-client-id-metadata-document-03 (2026-11-02)");
-    for (const { def } of clientDocumentRequirements.filter((r) => r.def.document === "oauth-cimd")) {
-      expect(def.url, def.id).toBe(`https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-${def.section}`);
+    for (const { def } of clientDocumentRequirements.filter((r) => r.def.source.document === "oauth-cimd")) {
+      expect(def.source.url, def.id).toBe(`https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-${def.source.section}`);
     }
   });
 
   it("引用は、強さの語を含み、省略記号を含まない", () => {
     for (const { def } of clientDocumentRequirements) {
-      if (def.keyword !== "語なし") expect(def.quote, def.id).toContain(def.keyword);
-      expect(def.quote, def.id).not.toMatch(/\.\.\.|…/u);
+      if (def.statement.level !== "語なし") expect(def.statement.quote, def.id).toContain(def.statement.level);
+      expect(def.statement.quote, def.id).not.toMatch(/\.\.\.|…/u);
     }
   });
 

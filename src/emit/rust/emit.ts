@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import { Typer } from "../../cone/typer.ts";
 import type { TypeEnv } from "../../cone/typer.ts";
-import type { BinaryOp, Charset, ConstDef, Expr, ExternDecl, FieldInit, FnDef, MatchBranch, Module, Param, RuleDecl, Ty as TyType, TypeDecl } from "../../ir/ir.ts";
+import type { BinaryOp, Charset, ConstDef, Expr, ExternDecl, FieldInit, FnDef, Format, MatchBranch, Module, Param, RuleDecl, Ty as TyType, TypeDecl } from "../../ir/ir.ts";
 import { Ty } from "../../ir/ir.ts";
 import type { Ident } from "../../ir/name.ts";
 import type { ConstraintMeta } from "../../ir/provenance.ts";
@@ -29,11 +29,12 @@ const fixedSources = ["collections.rs", "runtime.rs"];
 
 // 生成物が参照する標準ライブラリの型と、生成物が自分で宣言する型
 const takenTypes: readonly string[] = [
-  "Charset", "Clone", "Config", "ConfigError", "Err", "Externs", "Into", "LazyLock", "None", "Ok", "Option", "ParseError", "Result", "RuleDefinition",
+  "Charset", "Clone", "Config", "ConfigError", "Err", "Externs", "Format", "Into", "LazyLock", "None", "Ok", "Option", "ParseError", "Result", "RuleDefinition",
   "RuleSeverity", "Rules", "Secret", "Self", "Some", "String", "Vec",
 ];
 
-const charsets: Readonly<Record<Charset, string>> = { ascii: "Ascii", base64url: "Base64Url", unreserved: "Unreserved" };
+const charsets: Readonly<Record<Charset, string>> = { ascii: "Ascii", base64url: "Base64Url", unreserved: "Unreserved", text: "Text", multilineText: "MultilineText" };
+const formatNames: Readonly<Record<Format, string>> = { birthdate: "Birthdate", e164: "E164" };
 
 const { text, paren, noted, prefix, infix, link, inside } = Layout;
 const call = (callee: string, ...args: readonly Node[]): Node => ({ kind: "call", callee, args });
@@ -529,7 +530,11 @@ export const emitRust = (model: Module, options: RustOptions): Result<RustOutput
         return textType(d, `${rt("check_id")}(${name}, text.into())`);
       case "string": {
         const limits = `${rt("Charset")}::${charsets[d.charset]}, ${option(d.minLength)}, ${option(d.maxLength)}`;
-        return `${note}${textType(d, `${rt("check_string")}(${name}, text.into(), ${limits})`)}`;
+        const checked = ((): string => {
+          if (d.format !== undefined) return `${rt("check_formatted_string")}(${name}, text.into(), ${limits}, ${d.notBlank === true}, ${rt("Format")}::${formatNames[d.format]})`;
+          return `${rt(d.notBlank === true ? "check_non_blank_string" : "check_string")}(${name}, text.into(), ${limits})`;
+        })();
+        return `${note}${textType(d, checked)}`;
       }
       case "uri": {
         const schemes = d.schemes === undefined ? "None" : `Some(&[${d.schemes.map(quote).join(", ")}])`;

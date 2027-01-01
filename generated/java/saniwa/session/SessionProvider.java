@@ -36,14 +36,8 @@ public final class SessionProvider {
     ValueSet.of(ChallengeMethodParam.of("S256"));
 
   /** session/support/scopes: 対応する scope を openid、profile、email、address、phone とし、メタデータで公開する */
-  public static final ValueSet<ScopeToken> SUPPORTED_SCOPES =
-    ValueSet.of(
-      ScopeToken.of("openid"),
-      ScopeToken.of("profile"),
-      ScopeToken.of("email"),
-      ScopeToken.of("address"),
-      ScopeToken.of("phone")
-    );
+  public static final ValueSet<Scope> SUPPORTED_SCOPES =
+    ValueSet.of(Scope.OPENID, Scope.PROFILE, Scope.EMAIL, Scope.ADDRESS, Scope.PHONE);
 
   /** session/user-info/profile-claims: profile の scope で返してよいクレームを、Core が定める14個とする */
   public static final ValueSet<ClaimName> PROFILE_CLAIMS =
@@ -1010,26 +1004,55 @@ public final class SessionProvider {
       || /* session/pkce/all-required */ (settings.pkce() == PkceRequirement.ALL_CLIENTS);
   }
 
-  /** scope の空白で区切った値のうち、対応するものを集める。大文字小文字を区別し、ほかの値は無視する */
-  public ValueSet<ScopeToken> requestedScopes(ScopeParam scope) {
+  /** scope の値を、リクエストとメタデータと応答で使う文字列にする */
+  public ScopeToken scopeToken(Scope scope) {
     Valid.all(scope);
-    return ValueList.<ScopeToken>split(scope.value(), " ", ScopeToken::fromSplit).<ValueSet<ScopeToken>>fold(
+    // session/scope/token: scope の値の文字列は openid、profile、email、address、phone とする
+    return switch (scope) {
+      case OPENID -> ScopeToken.of("openid");
+      case PROFILE -> ScopeToken.of("profile");
+      case EMAIL -> ScopeToken.of("email");
+      case ADDRESS -> ScopeToken.of("address");
+      case PHONE -> ScopeToken.of("phone");
+    };
+  }
+
+  /** scope の空白で区切った値のうち、対応するものを集める。大文字小文字を区別し、ほかの値は無視する */
+  public ValueSet<Scope> requestedScopes(ScopeParam scope) {
+    Valid.all(scope);
+    ValueList<ScopeToken> requested = ValueList.split(scope.value(), " ", ScopeToken::fromSplit);
+    return SUPPORTED_SCOPES.<ValueSet<Scope>>fold(
       ValueSet.of(),
-      (found, token) -> {
+      (found, supported) -> {
         // session/scope/understood: 認可リクエストの scope のうち、理解する値だけを使い、ほかは無視する
-        if (SUPPORTED_SCOPES.contains(token)) {
-          return found.union(ValueSet.of(token));
+        if (requested.<Boolean>fold(false, (seen, token) -> seen || token.equals(scopeToken(supported)))) {
+          return found.union(ValueSet.of(supported));
         }
         return found;
       }
     );
   }
 
+  /** 与えた scope を、openid、profile、email、address、phone の順に空白で区切った文字列にする */
+  public GrantedScope grantedScope(ValueSet<Scope> scopes) {
+    Valid.all(scopes);
+    ValueSet<ScopeToken> given = scopes.map(scope -> scopeToken(scope));
+    return GrantedScope.of(
+      ValueList.<ScopeToken>of(
+        scopeToken(Scope.OPENID),
+        scopeToken(Scope.PROFILE),
+        scopeToken(Scope.EMAIL),
+        scopeToken(Scope.ADDRESS),
+        scopeToken(Scope.PHONE)
+      ).filter(token -> /* session/token-response/scope */ given.contains(token)).join(" ", ScopeToken::value)
+    );
+  }
+
   /** 求められた scope に openid があるか判定する */
-  public boolean includesOpenid(ValueSet<ScopeToken> scopes) {
+  public boolean includesOpenid(ValueSet<Scope> scopes) {
     Valid.all(scopes);
     // session/scope/openid: 認可リクエストの scope は openid を含む
-    return scopes.contains(ScopeToken.of("openid"));
+    return scopes.contains(Scope.OPENID);
   }
 
   /** code_challenge があるとき、変換の方法が S256 か判定する。方法が無ければ plain を意味するため、対応しない */
@@ -1383,7 +1406,7 @@ public final class SessionProvider {
     Option<AccountId> target,
     ClientId client,
     RegistrationSource source,
-    ValueSet<ScopeToken> scopes
+    ValueSet<Scope> scopes
   ) {
     Valid.all(consents, target, client, source, scopes);
     return switch (target) {
@@ -1404,7 +1427,7 @@ public final class SessionProvider {
     Option<AccountId> target,
     ClientId client,
     RegistrationSource source,
-    ValueSet<ScopeToken> scopes
+    ValueSet<Scope> scopes
   ) {
     Valid.all(prompts, done, consents, target, client, source, scopes);
     return consentPrompted(prompts, done) || consentMissing(consents, target, client, source, scopes);
@@ -2376,7 +2399,7 @@ public final class SessionProvider {
       accessToken,
       BEARER,
       Ints.sub(token.expiresAt(), now),
-      token.scopes(),
+      grantedScope(token.scopes()),
       NO_STORE,
       NO_CACHE
     );
@@ -2390,7 +2413,7 @@ public final class SessionProvider {
       config.endpoints().token(),
       config.endpoints().userInfo(),
       config.endpoints().jwks(),
-      SUPPORTED_SCOPES,
+      SUPPORTED_SCOPES.map(scope -> scopeToken(scope)),
       SUBJECT_CLAIMS.union(PROFILE_CLAIMS).union(EMAIL_CLAIMS).union(ADDRESS_CLAIMS).union(PHONE_CLAIMS),
       SUPPORTED_RESPONSE_TYPES,
       ValueSet.of(MetadataValue.of("query")),
@@ -2435,19 +2458,15 @@ public final class SessionProvider {
   }
 
   /** 同意した scope から、UserInfo で返してよいクレームの名前を決める。sub は含めない */
-  public ValueSet<ClaimName> releasedClaims(ValueSet<ScopeToken> scopes) {
+  public ValueSet<ClaimName> releasedClaims(ValueSet<Scope> scopes) {
     Valid.all(scopes);
-    return (/* session/user-info/released-by-profile */ scopes.contains(ScopeToken.of("profile"))
+    return (/* session/user-info/released-by-profile */ scopes.contains(Scope.PROFILE)
       ? PROFILE_CLAIMS
       : ValueSet.<ClaimName>of()).union(
-      /* session/user-info/released-by-email */ scopes.contains(ScopeToken.of("email")) ? EMAIL_CLAIMS : ValueSet.of()
+      /* session/user-info/released-by-email */ scopes.contains(Scope.EMAIL) ? EMAIL_CLAIMS : ValueSet.of()
     ).union(
-      /* session/user-info/released-by-address */ scopes.contains(ScopeToken.of("address"))
-        ? ADDRESS_CLAIMS
-        : ValueSet.of()
-    ).union(
-      /* session/user-info/released-by-phone */ scopes.contains(ScopeToken.of("phone")) ? PHONE_CLAIMS : ValueSet.of()
-    );
+      /* session/user-info/released-by-address */ scopes.contains(Scope.ADDRESS) ? ADDRESS_CLAIMS : ValueSet.of()
+    ).union(/* session/user-info/released-by-phone */ scopes.contains(Scope.PHONE) ? PHONE_CLAIMS : ValueSet.of());
   }
 
   /** UserInfo のリクエストから、アクセストークンの識別子を求める */

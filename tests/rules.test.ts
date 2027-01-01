@@ -47,14 +47,13 @@ const ident = (s: string): Ident => {
 const shouldRequirement = defineRequirement({
   id: "test-doc/sample/should",
   title: "試験用の推奨",
-  document: testDocument,
-  section: "3",
-  url: "https://example.test/doc#should",
-  keyword: "SHOULD",
-  quote: "試験用の推奨の引用",
-  quoteVerified: true,
-  subject: "RP",
-  condition: "なし",
+  source: testDocument.section("3"),
+  statement: {
+    level: "SHOULD",
+    quote: "試験用の推奨の引用 SHOULD",
+    verified: true,
+  },
+  applicability: { subject: "RP", condition: "なし" },
 });
 
 const Bad = defineEnum("Bad", ["Negative"]);

@@ -55,7 +55,7 @@ import saniwa.session.PkceRequirement;
 import saniwa.session.RedirectUri;
 import saniwa.session.RegistrationSource;
 import saniwa.session.ServerUri;
-import saniwa.session.ScopeToken;
+import saniwa.session.Scope;
 import saniwa.session.SessionProvider;
 import saniwa.session.SessionState;
 import saniwa.session.StandardExterns;
@@ -372,7 +372,7 @@ public final class Harness {
       rejects("ValueMap が null の値を拒否する", npe, () -> ValueMap.copyOf(nullValue));
       rejects("ValueMap.put が null を拒否する", npe, () -> ValueMap.<AccountId, Long>ofEntries().put(account, null));
       rejects("ValueSet.map が null を拒否する", npe, () -> ValueSet.of(account).map(x -> null));
-      rejects("レコードが null を拒否する", npe, () -> new Consent(account, null, RegistrationSource.PREREGISTERED, ScopeToken.of("openid")));
+      rejects("レコードが null を拒否する", npe, () -> new Consent(account, null, RegistrationSource.PREREGISTERED, Scope.OPENID));
       rejects("値の型が null を拒否する", IllegalArgumentException.class, () -> AccountId.of(null));
       // 設定の検査が使う URI の解釈だけは、正しく動かす
       Externs standard = new StandardExterns();
@@ -419,8 +419,8 @@ public final class Harness {
 
     private void equality() {
       AccountId account = AccountId.of("a1");
-      Consent consent = new Consent(account, ClientId.of("c1"), RegistrationSource.PREREGISTERED, ScopeToken.of("openid"));
-      check("レコードを値で比較する", ValueSet.of(consent, new Consent(AccountId.of("a1"), ClientId.of("c1"), RegistrationSource.PREREGISTERED, ScopeToken.of("openid"))).size() == 1);
+      Consent consent = new Consent(account, ClientId.of("c1"), RegistrationSource.PREREGISTERED, Scope.OPENID);
+      check("レコードを値で比較する", ValueSet.of(consent, new Consent(AccountId.of("a1"), ClientId.of("c1"), RegistrationSource.PREREGISTERED, Scope.OPENID)).size() == 1);
       check("入れ子の集合を順序によらず比較する", ValueSet.of(ValueSet.of(1L, 2L)).equals(ValueSet.of(ValueSet.of(2L, 1L))));
       check("集合のハッシュが順序によらない", ValueSet.of(1L, 2L).hashCode() == ValueSet.of(2L, 1L).hashCode());
       check("Map を順序によらず比較する", ValueMap.ofEntries(Map.entry(1L, 1L), Map.entry(2L, 2L)).equals(ValueMap.ofEntries(Map.entry(2L, 2L), Map.entry(1L, 1L))));
@@ -624,7 +624,7 @@ public final class Harness {
     private static Token tokenUntil(long expiresAt) {
       ServerUri issuer = ServerUri.of("https://op.example");
       IdTokenClaims claims = new IdTokenClaims(issuer, AccountId.of("a1"), ClientId.of("c1"), 200, 0, 0, Option.none());
-      return new Token(CodeId.of("k1"), AccountId.of("a1"), ClientId.of("c1"), ValueSet.of(ScopeToken.of("openid")), expiresAt, claims, new TokenState.Active());
+      return new Token(CodeId.of("k1"), AccountId.of("a1"), ClientId.of("c1"), ValueSet.of(Scope.OPENID), expiresAt, claims, new TokenState.Active());
     }
 
     private void unloadedToken() {
@@ -632,7 +632,7 @@ public final class Harness {
       TokenId issued = TokenId.of("t1");
       TokenId other = TokenId.of("t9");
       Code used = new Code(
-          AccountId.of("a1"), ClientId.of("c1"), RegistrationSource.PREREGISTERED, RedirectUri.of("https://client.example/callback"), Option.none(), Option.none(), ValueSet.of(ScopeToken.of("openid")), 0, 100,
+          AccountId.of("a1"), ClientId.of("c1"), RegistrationSource.PREREGISTERED, RedirectUri.of("https://client.example/callback"), Option.none(), Option.none(), ValueSet.of(Scope.OPENID), 0, 100,
           new CodeState.Used(issued));
       for (Map<TokenId, Token> loaded : List.of(Map.<TokenId, Token>of(), Map.of(other, tokenUntil(50)))) {
         ValueMap<TokenId, Token> tokens = ValueMap.lazy(new StoredTokens(loaded, Set.of()));
