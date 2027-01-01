@@ -51,14 +51,18 @@ export const setUpSimulator = (root) => {
   const table = simulation;
   const panel = root.querySelector(".sim");
   const fallback = root.querySelector(".sim-static");
-  const machines = machineSpecs.map((spec) => {
+  const narrow = window.matchMedia("(max-width: 39.99rem)");
+  const createMachines = () => machineSpecs.map((spec) => {
     const host = panel.querySelector(`[data-machine="${spec.key}"]`);
-    return { key: spec.key, ...createMachine(host, spec, edgesOf(table, spec.key)) };
+    return { key: spec.key, ...createMachine(host, spec, edgesOf(table, spec.key), narrow.matches) };
   });
+  let machines = createMachines();
   const scenarioButtons = [...panel.querySelectorAll("[data-scenario]")];
   const operationButtons = [...panel.querySelectorAll("[data-operation]")];
   const player = (name) => panel.querySelector(`[data-player="${name}"]`);
   const history = panel.querySelector(".sim-history ol");
+  const fold = panel.querySelector(".sim-history");
+  const result = panel.querySelector(".sim-result");
   const live = panel.querySelector("[data-live]");
   const replayNote = fallback.querySelector("#stage-second p").textContent;
   const notes = Object.keys(scenarios).map((name) => {
@@ -121,6 +125,15 @@ export const setUpSimulator = (root) => {
     }
   };
 
+  // 狭い画面では実行できない操作が隠れるので、フォーカスを次の操作か結果欄へ移す
+  const keepFocus = (suggested) => {
+    const focused = document.activeElement;
+    if (!narrow.matches || !operationButtons.includes(focused) || focused.getAttribute("aria-disabled") !== "true") return;
+    const usable = operationButtons.filter((button) => button.getAttribute("aria-disabled") !== "true");
+    const next = usable.find((button) => button.dataset.operation === suggested) ?? usable[0] ?? result;
+    next.focus({ preventScroll: true });
+  };
+
   const renderControls = () => {
     const suggested = Run.suggested(table, run);
     for (const button of scenarioButtons) button.setAttribute("aria-pressed", String(button.dataset.scenario === run.scenario));
@@ -131,6 +144,7 @@ export const setUpSimulator = (root) => {
       if (!disabled && button.dataset.operation === suggested) button.setAttribute("aria-current", "step");
       else button.removeAttribute("aria-current");
     }
+    keepFocus(suggested);
     const total = Run.total(run);
     player("play").textContent = run.playing ? "一時停止" : "再生";
     player("play").setAttribute("aria-disabled", String(total === 0));
@@ -176,6 +190,16 @@ export const setUpSimulator = (root) => {
   on(player("forward"), () => update(Run.forward(table, Run.pause(run))));
   on(player("reset"), () => update(Run.reset(run)));
 
+  const arrange = () => {
+    fold.open = !narrow.matches;
+    fold.querySelector("summary").tabIndex = narrow.matches ? 0 : -1;
+  };
+  narrow.addEventListener("change", () => {
+    arrange();
+    machines = createMachines();
+    showMachines(table.states[Run.stateAt(table, run)]);
+  });
+  arrange();
   fallback.hidden = true;
   panel.hidden = false;
   root.classList.add("is-enhanced");
