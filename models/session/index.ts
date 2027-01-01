@@ -11,6 +11,7 @@ import { decisions } from "./decisions.ts";
 import { discardableRecordFns } from "./discardable-records.ts";
 import { clientDocumentConsts, clientDocumentFns, clientDocumentPublicFns, interpretClientIdentifier } from "./client-document.ts";
 import { clientDocumentNotApplied, clientDocumentUnaddressed } from "./client-document-coverage.ts";
+import { claimUnaddressed } from "./claim-coverage.ts";
 import { corsNotApplied, corsUnaddressed } from "./cors-coverage.ts";
 import { documents } from "./documents.ts";
 import { claimConsts } from "./claims.ts";
@@ -47,7 +48,7 @@ export const sessionModule = defineModule({
   documents,
   requirements,
   decisions,
-  unaddressed: [...unaddressedRequirements, ...clientDocumentUnaddressed, ...corsUnaddressed],
+  unaddressed: [...unaddressedRequirements, ...clientDocumentUnaddressed, ...corsUnaddressed, ...claimUnaddressed],
   notApplied: [...notAppliedRequirements, ...clientDocumentNotApplied, ...corsNotApplied],
   types: [...allTypes, ...browserTypes],
   externs: [...externs, interpretClientIdentifier],

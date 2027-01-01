@@ -1,7 +1,7 @@
 {
   "format": "saniwa-trace/3",
   "module": "session",
-  "hash": "sha256:795d2763f7df9b931505f77079318f90811fd045924205a3579e415f413470a4",
+  "hash": "sha256:b5f54139b52645f9fd8ab3183f9257a3b59c78f7e0cf517a26ea336b4f702bee",
   "documents": [
     {
       "id": "oauth-cimd",
@@ -1854,6 +1854,72 @@
       "quoteVerified": true,
       "subject": "OP",
       "condition": "認可エンドポイント",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "reaches": [],
+      "mutants": []
+    },
+    {
+      "id": "oidc-core/claims/email-syntax",
+      "title": "email の値は RFC 5322 の addr-spec の構文に従う",
+      "document": "oidc-core",
+      "section": "5.1",
+      "url": "https://openid.net/specs/openid-connect-core-1_0.html#StandardClaims",
+      "keyword": "MUST",
+      "obligation": "必須",
+      "quote": "Its value MUST conform to the RFC 5322 [RFC5322] addr-spec syntax.",
+      "quoteVerified": true,
+      "subject": "OP",
+      "condition": "email のクレームを返すとき",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "reaches": [],
+      "mutants": []
+    },
+    {
+      "id": "oidc-core/claims/picture-image",
+      "title": "picture の URL は画像ファイルを指す",
+      "document": "oidc-core",
+      "section": "5.1",
+      "url": "https://openid.net/specs/openid-connect-core-1_0.html#StandardClaims",
+      "keyword": "MUST",
+      "obligation": "必須",
+      "quote": "This URL MUST refer to an image file (for example, a PNG, JPEG, or GIF image file), rather than to a Web page containing an image.",
+      "quoteVerified": true,
+      "subject": "OP",
+      "condition": "picture のクレームを返すとき",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [],
+      "notCountedConstraints": [],
+      "invariants": [],
+      "reaches": [],
+      "mutants": []
+    },
+    {
+      "id": "oidc-core/claims/verified-phone-format",
+      "title": "確認済みの電話番号は E.164 の形式で表し、内線は RFC 3966 の形式で表す",
+      "document": "oidc-core",
+      "section": "5.1",
+      "url": "https://openid.net/specs/openid-connect-core-1_0.html#StandardClaims",
+      "keyword": "MUST",
+      "obligation": "必須",
+      "quote": "When true, the phone_number Claim MUST be in E.164 format and any extensions MUST be represented in RFC 3966 format.",
+      "quoteVerified": true,
+      "subject": "OP",
+      "condition": "phone_number_verified が true のとき",
       "leadIn": null,
       "items": [],
       "checkedByItems": false,
@@ -10051,7 +10117,7 @@
     {
       "id": "saniwa/userinfo/claim-value-bounds",
       "title": "クレームの値は ASCII の文字列とし、意味ごとに長さの上限を設ける。URI の値は http と https だけを許す",
-      "reason": "空の文字列は、値が無いことと区別できないため受け付けない。長さの上限は、表示用の文字列を256文字、住所の文字列を1024文字、メールアドレスを254文字、電話番号を32文字、生年月日を10文字、タイムゾーンと言語を64文字とする。文字集合は、いまは ASCII だけとし、日本語の値と、メールアドレス、電話番号、生年月日の書式は検査しない。profile、picture、website はクライアントがリンクや画像の参照に使うため、http と https 以外のスキームを受け付けない。",
+      "reason": "空の文字列は、値が無いことと区別できないため受け付けない。長さの上限は、表示用の文字列を256文字、住所の文字列を1024文字、メールアドレスを254文字、電話番号を32文字、生年月日を10文字、タイムゾーンと言語を64文字とする。文字集合は、いまは ASCII だけとし、日本語の値と、メールアドレス、電話番号、生年月日の書式は検査しない。profile、picture、website はクライアントがリンクや画像の参照に使うため、http と https 以外のスキームを受け付けない。ホストの有無、URI に含まれる認証情報、URI の長さは検査しない。値は組み込む側が登録し、クライアントは変えられない。",
       "relates": [
         "oidc-core/scope/profile"
       ],
@@ -20057,6 +20123,21 @@
       "requirement": "oidc-core/authorization-endpoint/get-and-post",
       "lacks": "制約と不変条件",
       "reason": "HTTP のメソッドはモデルに無い。GET と POST を受け付けることは、HTTP の層の要求である。外側の層は未実装で、DSL から設計し直すため、この要求は確認していない。"
+    },
+    {
+      "requirement": "oidc-core/claims/email-syntax",
+      "lacks": "制約と不変条件",
+      "reason": "EmailAddress は文字集合と長さだけを検査し、addr-spec の構文を検査しない。値は組み込む側が登録する。組み込む側は、この要求を満たす値だけを渡す。"
+    },
+    {
+      "requirement": "oidc-core/claims/picture-image",
+      "lacks": "制約と不変条件",
+      "reason": "WebUri はスキームと URI の文字だけを検査し、参照先が画像であるかを検査しない。値は組み込む側が登録する。組み込む側は、この要求を満たす値だけを渡す。"
+    },
+    {
+      "requirement": "oidc-core/claims/verified-phone-format",
+      "lacks": "制約と不変条件",
+      "reason": "PhoneNumber は文字集合と長さだけを検査し、確認済みの場合も E.164 と RFC 3966 の形式を検査しない。値は組み込む側が登録する。組み込む側は、この要求を満たす値だけを渡す。"
     },
     {
       "requirement": "oidc-core/id-token/aud",

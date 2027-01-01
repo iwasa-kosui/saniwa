@@ -1,8 +1,8 @@
 # session: 規格の要求と制約の対応
 
 - 形式: saniwa-trace/3
-- ハッシュ: sha256:795d2763f7df9b931505f77079318f90811fd045924205a3579e415f413470a4
-- 要求 299 件、設計判断 129 件、制約 383 件、不変条件 58 件、変異 124 件
+- ハッシュ: sha256:b5f54139b52645f9fd8ab3183f9257a3b59c78f7e0cf517a26ea336b4f702bee
+- 要求 302 件、設計判断 129 件、制約 383 件、不変条件 58 件、変異 124 件
 - 引用は、原文を取得して照合した結果を quoteVerified に記録している
 
 ## 要求
@@ -1038,6 +1038,51 @@
 - 節: 3.1.2.1 https://openid.net/specs/openid-connect-core-1_0.html#AuthRequest
 - 引用: Authorization Servers MUST support the use of the HTTP GET and POST methods (原文を取得して照合した)
 - 未対応: 制約と不変条件が無い。理由: HTTP のメソッドはモデルに無い。GET と POST を受け付けることは、HTTP の層の要求である。外側の層は未実装で、DSL から設計し直すため、この要求は確認していない。
+- 適用する制約:
+  - なし
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
+
+#### oidc-core/claims/email-syntax: email の値は RFC 5322 の addr-spec の構文に従う
+
+- 強さ: MUST (必須)
+- 主体: OP
+- 条件: email のクレームを返すとき
+- 節: 5.1 https://openid.net/specs/openid-connect-core-1_0.html#StandardClaims
+- 引用: Its value MUST conform to the RFC 5322 [RFC5322] addr-spec syntax. (原文を取得して照合した)
+- 未対応: 制約と不変条件が無い。理由: EmailAddress は文字集合と長さだけを検査し、addr-spec の構文を検査しない。値は組み込む側が登録する。組み込む側は、この要求を満たす値だけを渡す。
+- 適用する制約:
+  - なし
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
+
+#### oidc-core/claims/picture-image: picture の URL は画像ファイルを指す
+
+- 強さ: MUST (必須)
+- 主体: OP
+- 条件: picture のクレームを返すとき
+- 節: 5.1 https://openid.net/specs/openid-connect-core-1_0.html#StandardClaims
+- 引用: This URL MUST refer to an image file (for example, a PNG, JPEG, or GIF image file), rather than to a Web page containing an image. (原文を取得して照合した)
+- 未対応: 制約と不変条件が無い。理由: WebUri はスキームと URI の文字だけを検査し、参照先が画像であるかを検査しない。値は組み込む側が登録する。組み込む側は、この要求を満たす値だけを渡す。
+- 適用する制約:
+  - なし
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
+
+#### oidc-core/claims/verified-phone-format: 確認済みの電話番号は E.164 の形式で表し、内線は RFC 3966 の形式で表す
+
+- 強さ: MUST (必須)
+- 主体: OP
+- 条件: phone_number_verified が true のとき
+- 節: 5.1 https://openid.net/specs/openid-connect-core-1_0.html#StandardClaims
+- 引用: When true, the phone_number Claim MUST be in E.164 format and any extensions MUST be represented in RFC 3966 format. (原文を取得して照合した)
+- 未対応: 制約と不変条件が無い。理由: PhoneNumber は文字集合と長さだけを検査し、確認済みの場合も E.164 と RFC 3966 の形式を検査しない。値は組み込む側が登録する。組み込む側は、この要求を満たす値だけを渡す。
 - 適用する制約:
   - なし
 - 確認する不変条件:
@@ -6250,7 +6295,7 @@
 
 ### saniwa/userinfo/claim-value-bounds: クレームの値は ASCII の文字列とし、意味ごとに長さの上限を設ける。URI の値は http と https だけを許す
 
-- 理由: 空の文字列は、値が無いことと区別できないため受け付けない。長さの上限は、表示用の文字列を256文字、住所の文字列を1024文字、メールアドレスを254文字、電話番号を32文字、生年月日を10文字、タイムゾーンと言語を64文字とする。文字集合は、いまは ASCII だけとし、日本語の値と、メールアドレス、電話番号、生年月日の書式は検査しない。profile、picture、website はクライアントがリンクや画像の参照に使うため、http と https 以外のスキームを受け付けない。
+- 理由: 空の文字列は、値が無いことと区別できないため受け付けない。長さの上限は、表示用の文字列を256文字、住所の文字列を1024文字、メールアドレスを254文字、電話番号を32文字、生年月日を10文字、タイムゾーンと言語を64文字とする。文字集合は、いまは ASCII だけとし、日本語の値と、メールアドレス、電話番号、生年月日の書式は検査しない。profile、picture、website はクライアントがリンクや画像の参照に使うため、http と https 以外のスキームを受け付けない。ホストの有無、URI に含まれる認証情報、URI の長さは検査しない。値は組み込む側が登録し、クライアントは変えられない。
 - 関係する要求: oidc-core/scope/profile
 - 根拠にする制約:
   - session/claim-value/address-member-name 住所のメンバーの名前は1文字以上64文字以下の ASCII の文字列である
@@ -6418,6 +6463,9 @@ OP が主体か主体が明示されていない必須の要求のうち、適�
 - oauth-cimd/url/path-required: 不変条件が無い。client_id の URL の判定 (isClientIdentifierUrl) で確認する。この規則を認可の操作から呼ばないため、不変条件は無い。認可の操作につなぐ変更で、不変条件を加える。
 - oauth-cimd/url/simple-comparison: 不変条件が無い。文書の検証 (documentRegistration) で確認する。この規則を認可の操作から呼ばないため、不変条件は無い。認可の操作につなぐ変更で、不変条件を加える。
 - oidc-core/authorization-endpoint/get-and-post: 制約と不変条件が無い。HTTP のメソッドはモデルに無い。GET と POST を受け付けることは、HTTP の層の要求である。外側の層は未実装で、DSL から設計し直すため、この要求は確認していない。
+- oidc-core/claims/email-syntax: 制約と不変条件が無い。EmailAddress は文字集合と長さだけを検査し、addr-spec の構文を検査しない。値は組み込む側が登録する。組み込む側は、この要求を満たす値だけを渡す。
+- oidc-core/claims/picture-image: 制約と不変条件が無い。WebUri はスキームと URI の文字だけを検査し、参照先が画像であるかを検査しない。値は組み込む側が登録する。組み込む側は、この要求を満たす値だけを渡す。
+- oidc-core/claims/verified-phone-format: 制約と不変条件が無い。PhoneNumber は文字集合と長さだけを検査し、確認済みの場合も E.164 と RFC 3966 の形式を検査しない。値は組み込む側が登録する。組み込む側は、この要求を満たす値だけを渡す。
 - oidc-core/id-token/aud: 制約が無い。aud は、コードが持つ client_id の代入で、条件を持たないため、制約は無い。交換したクライアントとの一致を、不変条件 (idTokenBound) で確認する。
 - oidc-core/id-token/iat: 制約が無い。iat は、交換の時刻の代入で、条件を持たないため、制約は無い。交換の時刻との一致を、不変条件 (idTokenBound) で確認する。
 - oidc-core/id-token/signed: 制約と不変条件が無い。署名は純粋関数の外側の要求である。モデルは ID Token の内容までを扱い、署名した文字列を持たないため、制約も不変条件も無い。外側の層は未実装で、DSL から設計し直すため、この要求は確認していない。
