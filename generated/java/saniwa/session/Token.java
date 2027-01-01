@@ -9,7 +9,7 @@ public record Token(
   CodeId code,
   AccountId account,
   ClientId client,
-  ValueSet<ScopeToken> scopes,
+  ValueSet<Scope> scopes,
   long expiresAt,
   IdTokenClaims idToken,
   TokenState state
@@ -36,7 +36,7 @@ public record Token(
     return new Token(code, account, client, scopes, expiresAt, idToken, state);
   }
 
-  public Token withScopes(ValueSet<ScopeToken> scopes) {
+  public Token withScopes(ValueSet<Scope> scopes) {
     return new Token(code, account, client, scopes, expiresAt, idToken, state);
   }
 

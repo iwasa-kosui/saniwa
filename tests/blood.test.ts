@@ -25,6 +25,7 @@ import type { Harness, Mode, Settings } from "./support/blood.ts";
 import { clientDocumentScenario, clientIdentifierVectors } from "./support/client-document-scenario.ts";
 import { formatModule, formatProbes } from "./support/format-types.ts";
 import { maxAgeBoundary } from "./support/max-age-boundary.ts";
+import { oauthScopeCases } from "./support/oauth-scope-cases.ts";
 import { responseScenarioOf } from "./support/response-scenario.ts";
 import { scenarioOf } from "./support/scenario.ts";
 import { boundariesOf, lengthVectorsOf } from "./support/string-lengths.ts";
@@ -63,7 +64,7 @@ const harnessFor = (name: string, sources: ReadonlyMap<string, string>, m: Modul
   );
 
 const samples = 1000;
-const cases: readonly Case[] = [...casesOf(model, functions, samples), ...scenarioOf(model), ...clientDocumentScenario, ...clientIdentifierVectors];
+const cases: readonly Case[] = [...casesOf(model, functions, samples), ...scenarioOf(model), ...clientDocumentScenario, ...clientIdentifierVectors, ...oauthScopeCases];
 const expected = expectedKeys(model, cases);
 const onlyOf = (name: string, keys: readonly string[], all: readonly Case[] = cases): readonly string[] => keys.filter((_, i) => all[i]?.fn === name);
 
@@ -464,11 +465,11 @@ describe("制約つきの型", () => {
     const state: Value = { kind: "variant", tag: "Issued", payload: "k1" };
     const none: Value = { kind: "variant", tag: "None" };
     const empty: Value = { kind: "set", items: [] };
-    const req: Value = { kind: "record", fields: { binding: "h1", client: "c1", source: { kind: "variant", tag: "Preregistered" }, redirectUri: "a:", scopes: { kind: "set", items: ["openid"] }, prompts: empty, maxAge: none, idTokenHint: none, codeChallenge: none, nonce: none, clientState: none, expiresAt: 4, state } };
+    const req: Value = { kind: "record", fields: { binding: "h1", client: "c1", source: { kind: "variant", tag: "Preregistered" }, redirectUri: "a:", scopes: { kind: "set", items: [{ kind: "variant", tag: "Openid" }] }, prompts: empty, maxAge: none, idTokenHint: none, codeChallenge: none, nonce: none, clientState: none, expiresAt: 4, state } };
     const pending: Value = { kind: "record", fields: { selected: { kind: "variant", tag: "Some", payload: "a1" }, done: empty, authenticated: none } };
     const ctx: Value = {
       kind: "record",
-      fields: { accounts: empty, session: { kind: "map", entries: [["a1", 0]] }, consents: { kind: "set", items: [{ kind: "record", fields: { account: "a1", client: "c1", source: { kind: "variant", tag: "Preregistered" }, scope: "openid" } }] } },
+      fields: { accounts: empty, session: { kind: "map", entries: [["a1", 0]] }, consents: { kind: "set", items: [{ kind: "record", fields: { account: "a1", client: "c1", source: { kind: "variant", tag: "Preregistered" }, scope: { kind: "variant", tag: "Openid" } } }] } },
     };
     const at = (now: number): string => harnessOf(mode).run([{ fn: "authorize", args: [req, pending, ctx, now] }]);
     expect(at(max - 2)).toContain(`"expiresAt":${max}`);

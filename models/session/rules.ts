@@ -83,7 +83,7 @@ import {
   RequestBindingId,
   RequestId,
   RequestState,
-  ScopeToken,
+  Scope,
   StartParams,
   Started,
   Token,
@@ -95,7 +95,8 @@ import { clientDocumentFns, documentRegistration, isTemporaryDocumentStatus, use
 import * as dec from "./decisions.ts";
 import { effectiveApplicationType, interpretUri, redirectUriFns, redirectUriMatches, registeredClients, uriExactMatch } from "./redirect-uri.ts";
 import { idTokenClaimsOf, idTokenFns, interpretServerUri } from "./id-token.ts";
-import { errorToRegisteredClient, parameterError, parameterFns, requestedScopes } from "./parameters.ts";
+import { requestedScopes, scopeFns } from "./oauth-scope.ts";
+import { errorToRegisteredClient, parameterError, parameterFns } from "./parameters.ts";
 import { secretExterns, secretFns } from "./confidential-values.ts";
 import { userInfoFns } from "./user-info.ts";
 import { httpFns } from "./http.ts";
@@ -888,7 +889,7 @@ export const consentMissing = fn5(
   param("target", optionOf(AccountId)),
   param("client", ClientId),
   param("source", RegistrationSource),
-  param("scopes", setOf(ScopeToken)),
+  param("scopes", setOf(Scope)),
   boolT,
   (consents, target, client, source, scopes) =>
     matchOption(target, {
@@ -921,7 +922,7 @@ export const needsConsent = fn7(
   param("target", optionOf(AccountId)),
   param("client", ClientId),
   param("source", RegistrationSource),
-  param("scopes", setOf(ScopeToken)),
+  param("scopes", setOf(Scope)),
   boolT,
   (prompts, done, consents, target, client, source, scopes) =>
     consentPrompted.call(prompts, done).or(consentMissing.call(consents, target, client, source, scopes)),
@@ -2075,7 +2076,7 @@ export const grantOf = fn4(
 );
 
 export const ruleFns = [
-  s256Challenge, requestLifetimeAllowed, requestExpiryAt, ...secretFns, ...redirectUriFns, ...idTokenFns, ...clientDocumentFns, discoveredRegistrationOf, registrationOf, ...clientAuthFns, ...parameterFns, checkDestination, registrationSourceOf, registrationStillValid, promptOfToken, parsePrompt, hasPromptConflict, effectivePrompts,
+  s256Challenge, requestLifetimeAllowed, requestExpiryAt, ...secretFns, ...redirectUriFns, ...idTokenFns, ...clientDocumentFns, discoveredRegistrationOf, registrationOf, ...clientAuthFns, ...scopeFns, ...parameterFns, checkDestination, registrationSourceOf, registrationStillValid, promptOfToken, parsePrompt, hasPromptConflict, effectivePrompts,
   hintMismatch, candidates, soleCandidate, selectableAccounts, needsCreate, needsSelect, promptedLogin, sessionMissing, expiredAuth,
   authenticatedInRequest, authStale, requestLoginOutdated, needsLogin, consentPrompted, consentMissing, needsConsent, nextOperation, errorFor, authTimeOf, authorize,
   startFailureOf, startRequest, originMatches, requestFresh, acceptOperation, settle, authenticationFor, selectAccount, loginAccount, giveConsent, registerAccount,

@@ -52,7 +52,7 @@ const stateAfter = (m: Module, { clientId = client, redirectUri = callback, docu
     browser: "b1", client: clientId, redirectUri, prompt: "", maxAge: none, idTokenHint: none, codeChallenge, challengeMethod: "S256", nonce: none, clientState: none,
     responseType: "code", scope: "openid", requestObject: tag("Absent"), malformed: false, document,
   });
-  const context = record({ accounts: set("a1"), session: { kind: "map", entries: [["a1", 0]] }, consents: set(record({ account: "a1", client: clientId, source: tag(clientId === client ? "Document" : "Preregistered"), scope: "openid" })) });
+  const context = record({ accounts: set("a1"), session: { kind: "map", entries: [["a1", 0]] }, consents: set(record({ account: "a1", client: clientId, source: tag(clientId === client ? "Document" : "Preregistered"), scope: tag("Openid") })) });
   return key(field(field(run(m, "startRequest", params, context, 0, "k1", "h1", record({ pkce: tag(pkce) })), "request"), "state"));
 };
 const issued = key(tag("Issued", "k1"));
@@ -203,7 +203,7 @@ describe("登録の内容が変わる前に発行したコード", () => {
     })),
   }));
   const codeIssued = (codeChallenge: runtime.Option<session.CodeChallenge>, rules: typeof registeredRules = registeredRules): session.Code => {
-    const openid = session.ScopeToken.from("openid");
+    const openid = session.Scope.Openid;
     const source = rules.registrationSourceOf(url);
     const { code } = rules.startRequest(
       session.StartParams.of({
@@ -284,7 +284,7 @@ const registrationsOf = (m: Module, entries: readonly (readonly [string, string]
   });
 };
 
-const sameSourceConsent = (clientId: string, source: "Preregistered" | "Document"): Value => record({ account: "a1", client: clientId, source: tag(source), scope: "openid" });
+const sameSourceConsent = (clientId: string, source: "Preregistered" | "Document"): Value => record({ account: "a1", client: clientId, source: tag(source), scope: tag("Openid") });
 const contextWith = (loggedIn: boolean, ...consents: readonly Value[]): Value =>
   record({ accounts: set("a1"), session: { kind: "map", entries: loggedIn ? [["a1", 0]] : [] }, consents: set(...consents) });
 
@@ -390,7 +390,7 @@ describe("出どころの異なる同意", () => {
     expect(field(context, "consents")).toEqual(set(sameSourceConsent(client, "Preregistered")));
     const request = startedIn(deregistered, attackerDocument, context, "", attackerCallback);
     expect(stateTag(request)).toBe("Pending");
-    expect(field(payloadOf(responseIn(deregistered, request, context)), "screen")).toEqual(tag("Consent", record({ account: some("a1"), scopes: set("openid") })));
+    expect(field(payloadOf(responseIn(deregistered, request, context)), "screen")).toEqual(tag("Consent", record({ account: some("a1"), scopes: set(tag("Openid")) })));
   });
 
   it("文書に対する同意は、同じ URL を登録した後のリクエストに再利用しない", () => {
