@@ -2486,16 +2486,409 @@ func (r BearerParams) WriteKey(key *value.Key) {
 	key.Fields(r.Malformed, r.Token)
 }
 
+// session/claim-value/display-text: 表示用のクレームの値は1文字以上256文字以下の ASCII の文字列である
+type DisplayText struct{ text value.Text }
+
+// ParseDisplayText は、制約に反する文字列をエラーにする。
+func ParseDisplayText(input string) (DisplayText, error) {
+	parsed, err := value.ParseText("DisplayText", input, value.ASCII, value.MinLength(1), value.MaxLength(256))
+	return DisplayText{parsed}, err
+}
+
+// String は、文字列を取り出す。
+func (v DisplayText) String() string {
+	return v.text.String()
+}
+
+// WriteKey は、値の比較に使う表現を書き出す。
+func (v DisplayText) WriteKey(key *value.Key) {
+	v.text.WriteKey(key)
+}
+
+// session/claim-value/email-address: メールアドレスは1文字以上254文字以下の ASCII の文字列である
+type EmailAddress struct{ text value.Text }
+
+// ParseEmailAddress は、制約に反する文字列をエラーにする。
+func ParseEmailAddress(input string) (EmailAddress, error) {
+	parsed, err := value.ParseText("EmailAddress", input, value.ASCII, value.MinLength(1), value.MaxLength(254))
+	return EmailAddress{parsed}, err
+}
+
+// String は、文字列を取り出す。
+func (v EmailAddress) String() string {
+	return v.text.String()
+}
+
+// WriteKey は、値の比較に使う表現を書き出す。
+func (v EmailAddress) WriteKey(key *value.Key) {
+	v.text.WriteKey(key)
+}
+
+// session/claim-value/phone-number: 電話番号は1文字以上32文字以下の ASCII の文字列である
+type PhoneNumber struct{ text value.Text }
+
+// ParsePhoneNumber は、制約に反する文字列をエラーにする。
+func ParsePhoneNumber(input string) (PhoneNumber, error) {
+	parsed, err := value.ParseText("PhoneNumber", input, value.ASCII, value.MinLength(1), value.MaxLength(32))
+	return PhoneNumber{parsed}, err
+}
+
+// String は、文字列を取り出す。
+func (v PhoneNumber) String() string {
+	return v.text.String()
+}
+
+// WriteKey は、値の比較に使う表現を書き出す。
+func (v PhoneNumber) WriteKey(key *value.Key) {
+	v.text.WriteKey(key)
+}
+
+// session/claim-value/birthdate: 生年月日は1文字以上10文字以下の ASCII の文字列である
+type Birthdate struct{ text value.Text }
+
+// ParseBirthdate は、制約に反する文字列をエラーにする。
+func ParseBirthdate(input string) (Birthdate, error) {
+	parsed, err := value.ParseText("Birthdate", input, value.ASCII, value.MinLength(1), value.MaxLength(10))
+	return Birthdate{parsed}, err
+}
+
+// String は、文字列を取り出す。
+func (v Birthdate) String() string {
+	return v.text.String()
+}
+
+// WriteKey は、値の比較に使う表現を書き出す。
+func (v Birthdate) WriteKey(key *value.Key) {
+	v.text.WriteKey(key)
+}
+
+// session/claim-value/time-zone: タイムゾーンは1文字以上64文字以下の ASCII の文字列である
+type TimeZoneName struct{ text value.Text }
+
+// ParseTimeZoneName は、制約に反する文字列をエラーにする。
+func ParseTimeZoneName(input string) (TimeZoneName, error) {
+	parsed, err := value.ParseText("TimeZoneName", input, value.ASCII, value.MinLength(1), value.MaxLength(64))
+	return TimeZoneName{parsed}, err
+}
+
+// String は、文字列を取り出す。
+func (v TimeZoneName) String() string {
+	return v.text.String()
+}
+
+// WriteKey は、値の比較に使う表現を書き出す。
+func (v TimeZoneName) WriteKey(key *value.Key) {
+	v.text.WriteKey(key)
+}
+
+// session/claim-value/language-tag: 言語は1文字以上64文字以下の ASCII の文字列である
+type LanguageTag struct{ text value.Text }
+
+// ParseLanguageTag は、制約に反する文字列をエラーにする。
+func ParseLanguageTag(input string) (LanguageTag, error) {
+	parsed, err := value.ParseText("LanguageTag", input, value.ASCII, value.MinLength(1), value.MaxLength(64))
+	return LanguageTag{parsed}, err
+}
+
+// String は、文字列を取り出す。
+func (v LanguageTag) String() string {
+	return v.text.String()
+}
+
+// WriteKey は、値の比較に使う表現を書き出す。
+func (v LanguageTag) WriteKey(key *value.Key) {
+	v.text.WriteKey(key)
+}
+
+// session/claim-value/address-text: 住所の文字列は1文字以上1024文字以下の ASCII の文字列である
+type AddressText struct{ text value.Text }
+
+// ParseAddressText は、制約に反する文字列をエラーにする。
+func ParseAddressText(input string) (AddressText, error) {
+	parsed, err := value.ParseText("AddressText", input, value.ASCII, value.MinLength(1), value.MaxLength(1024))
+	return AddressText{parsed}, err
+}
+
+// String は、文字列を取り出す。
+func (v AddressText) String() string {
+	return v.text.String()
+}
+
+// WriteKey は、値の比較に使う表現を書き出す。
+func (v AddressText) WriteKey(key *value.Key) {
+	v.text.WriteKey(key)
+}
+
+// session/claim-value/address-member-name: 住所のメンバーの名前は1文字以上64文字以下の ASCII の文字列である
+type AddressMember struct{ text value.Text }
+
+// ParseAddressMember は、制約に反する文字列をエラーにする。
+func ParseAddressMember(input string) (AddressMember, error) {
+	parsed, err := value.ParseText("AddressMember", input, value.ASCII, value.MinLength(1), value.MaxLength(64))
+	return AddressMember{parsed}, err
+}
+
+// String は、文字列を取り出す。
+func (v AddressMember) String() string {
+	return v.text.String()
+}
+
+// WriteKey は、値の比較に使う表現を書き出す。
+func (v AddressMember) WriteKey(key *value.Key) {
+	v.text.WriteKey(key)
+}
+
+// session/claim-value/web-uri: profile、picture、website のクレームの値は、スキームが http か https の絶対 URI である
+type WebUri struct{ text value.Text }
+
+// ParseWebUri は、制約に反する文字列をエラーにする。
+func ParseWebUri(input string) (WebUri, error) {
+	parsed, err := value.ParseText("WebUri", input, value.URI, value.Schemes("http", "https"))
+	return WebUri{parsed}, err
+}
+
+// String は、文字列を取り出す。
+func (v WebUri) String() string {
+	return v.text.String()
+}
+
+// WriteKey は、値の比較に使う表現を書き出す。
+func (v WebUri) WriteKey(key *value.Key) {
+	v.text.WriteKey(key)
+}
+
+// ClaimValue は、ClaimValueText、ClaimValueEmail、ClaimValuePhone、ClaimValueDate、ClaimValueZone、ClaimValueLanguage、ClaimValueLink、ClaimValueVerified、ClaimValueTimestamp、ClaimValueAddress のどれかである。
+type ClaimValue interface {
+	value.Keyed
+	isClaimValue()
+}
+
+// ClaimValueText は、ClaimValue の構成子である。
+type ClaimValueText struct{ Value DisplayText }
+
+func (ClaimValueText) isClaimValue() {}
+
+// WriteKey は、値の比較に使う表現を書き出す。
+func (v ClaimValueText) WriteKey(key *value.Key) {
+	key.Variant("Text", v.Value)
+}
+
+// ClaimValueEmail は、ClaimValue の構成子である。
+type ClaimValueEmail struct{ Value EmailAddress }
+
+func (ClaimValueEmail) isClaimValue() {}
+
+// WriteKey は、値の比較に使う表現を書き出す。
+func (v ClaimValueEmail) WriteKey(key *value.Key) {
+	key.Variant("Email", v.Value)
+}
+
+// ClaimValuePhone は、ClaimValue の構成子である。
+type ClaimValuePhone struct{ Value PhoneNumber }
+
+func (ClaimValuePhone) isClaimValue() {}
+
+// WriteKey は、値の比較に使う表現を書き出す。
+func (v ClaimValuePhone) WriteKey(key *value.Key) {
+	key.Variant("Phone", v.Value)
+}
+
+// ClaimValueDate は、ClaimValue の構成子である。
+type ClaimValueDate struct{ Value Birthdate }
+
+func (ClaimValueDate) isClaimValue() {}
+
+// WriteKey は、値の比較に使う表現を書き出す。
+func (v ClaimValueDate) WriteKey(key *value.Key) {
+	key.Variant("Date", v.Value)
+}
+
+// ClaimValueZone は、ClaimValue の構成子である。
+type ClaimValueZone struct{ Value TimeZoneName }
+
+func (ClaimValueZone) isClaimValue() {}
+
+// WriteKey は、値の比較に使う表現を書き出す。
+func (v ClaimValueZone) WriteKey(key *value.Key) {
+	key.Variant("Zone", v.Value)
+}
+
+// ClaimValueLanguage は、ClaimValue の構成子である。
+type ClaimValueLanguage struct{ Value LanguageTag }
+
+func (ClaimValueLanguage) isClaimValue() {}
+
+// WriteKey は、値の比較に使う表現を書き出す。
+func (v ClaimValueLanguage) WriteKey(key *value.Key) {
+	key.Variant("Language", v.Value)
+}
+
+// ClaimValueLink は、ClaimValue の構成子である。
+type ClaimValueLink struct{ Value WebUri }
+
+func (ClaimValueLink) isClaimValue() {}
+
+// WriteKey は、値の比較に使う表現を書き出す。
+func (v ClaimValueLink) WriteKey(key *value.Key) {
+	key.Variant("Link", v.Value)
+}
+
+// ClaimValueVerified は、ClaimValue の構成子である。
+type ClaimValueVerified struct{ Value bool }
+
+func (ClaimValueVerified) isClaimValue() {}
+
+// WriteKey は、値の比較に使う表現を書き出す。
+func (v ClaimValueVerified) WriteKey(key *value.Key) {
+	key.Variant("Verified", v.Value)
+}
+
+// ClaimValueTimestamp は、ClaimValue の構成子である。
+type ClaimValueTimestamp struct{ Value value.Int }
+
+func (ClaimValueTimestamp) isClaimValue() {}
+
+// WriteKey は、値の比較に使う表現を書き出す。
+func (v ClaimValueTimestamp) WriteKey(key *value.Key) {
+	key.Variant("Timestamp", v.Value)
+}
+
+// ClaimValueAddress は、ClaimValue の構成子である。
+type ClaimValueAddress struct{ Value value.Map[AddressMember, AddressText] }
+
+func (ClaimValueAddress) isClaimValue() {}
+
+// WriteKey は、値の比較に使う表現を書き出す。
+func (v ClaimValueAddress) WriteKey(key *value.Key) {
+	key.Variant("Address", v.Value)
+}
+
+type AccountEmail struct {
+	Address  EmailAddress
+	Verified bool
+}
+
+// WriteKey は、値の比較に使う表現を書き出す。
+func (r AccountEmail) WriteKey(key *value.Key) {
+	key.Fields(r.Address, r.Verified)
+}
+
+type AccountPhone struct {
+	Number   PhoneNumber
+	Verified bool
+}
+
+// WriteKey は、値の比較に使う表現を書き出す。
+func (r AccountPhone) WriteKey(key *value.Key) {
+	key.Fields(r.Number, r.Verified)
+}
+
+type PostalAddress struct {
+	Formatted     value.Option[AddressText]
+	StreetAddress value.Option[AddressText]
+	Locality      value.Option[AddressText]
+	Region        value.Option[AddressText]
+	PostalCode    value.Option[AddressText]
+	Country       value.Option[AddressText]
+}
+
+// WriteKey は、値の比較に使う表現を書き出す。
+func (r PostalAddress) WriteKey(key *value.Key) {
+	key.Fields(r.Formatted, r.StreetAddress, r.Locality, r.Region, r.PostalCode, r.Country)
+}
+
+type AccountClaims struct {
+	Account           AccountId
+	Name              value.Option[DisplayText]
+	GivenName         value.Option[DisplayText]
+	FamilyName        value.Option[DisplayText]
+	MiddleName        value.Option[DisplayText]
+	Nickname          value.Option[DisplayText]
+	PreferredUsername value.Option[DisplayText]
+	Profile           value.Option[WebUri]
+	Picture           value.Option[WebUri]
+	Website           value.Option[WebUri]
+	Gender            value.Option[DisplayText]
+	Birthdate         value.Option[Birthdate]
+	Zoneinfo          value.Option[TimeZoneName]
+	Locale            value.Option[LanguageTag]
+	UpdatedAt         value.Option[value.Int]
+	Email             value.Option[AccountEmail]
+	Phone             value.Option[AccountPhone]
+	Address           value.Option[PostalAddress]
+}
+
+// WriteKey は、値の比較に使う表現を書き出す。
+func (r AccountClaims) WriteKey(key *value.Key) {
+	key.Fields(
+		r.Account,
+		r.Name,
+		r.GivenName,
+		r.FamilyName,
+		r.MiddleName,
+		r.Nickname,
+		r.PreferredUsername,
+		r.Profile,
+		r.Picture,
+		r.Website,
+		r.Gender,
+		r.Birthdate,
+		r.Zoneinfo,
+		r.Locale,
+		r.UpdatedAt,
+		r.Email,
+		r.Phone,
+		r.Address,
+	)
+}
+
 type UserInfo struct {
 	Status       value.Int
 	Subject      AccountId
-	Claims       value.Set[ClaimName]
+	Claims       value.Map[ClaimName, ClaimValue]
 	CacheControl HeaderValue
 }
 
 // WriteKey は、値の比較に使う表現を書き出す。
 func (r UserInfo) WriteKey(key *value.Key) {
 	key.Fields(r.Status, r.Subject, r.Claims, r.CacheControl)
+}
+
+// UserInfoError は、UserInfoErrorRejected、UserInfoErrorAccountMismatch のどれかである。
+type UserInfoError interface {
+	value.Keyed
+	isUserInfoError()
+}
+
+// UserInfoErrorRejected は、UserInfoError の構成子である。
+type UserInfoErrorRejected struct{ Value BearerError }
+
+func (UserInfoErrorRejected) isUserInfoError() {}
+
+// WriteKey は、値の比較に使う表現を書き出す。
+func (v UserInfoErrorRejected) WriteKey(key *value.Key) {
+	key.Variant("Rejected", v.Value)
+}
+
+// UserInfoErrorAccountMismatch は、UserInfoError の構成子である。
+type UserInfoErrorAccountMismatch struct{}
+
+func (UserInfoErrorAccountMismatch) isUserInfoError() {}
+
+// WriteKey は、値の比較に使う表現を書き出す。
+func (UserInfoErrorAccountMismatch) WriteKey(key *value.Key) {
+	key.Variant("AccountMismatch")
+}
+
+type UserInfoErrorResponse struct {
+	Status       value.Int
+	Challenge    value.Option[HeaderValue]
+	CacheControl HeaderValue
+}
+
+// WriteKey は、値の比較に使う表現を書き出す。
+func (r UserInfoErrorResponse) WriteKey(key *value.Key) {
+	key.Fields(r.Status, r.Challenge, r.CacheControl)
 }
 
 type BearerErrorResponse struct {
@@ -3693,6 +4086,21 @@ func SubjectClaims() value.Set[ClaimName] {
 	return subjectClaims
 }
 
+var idTokenClaimNames = value.SetOf(
+	value.Must(ParseClaimName("iss")),
+	value.Must(ParseClaimName("sub")),
+	value.Must(ParseClaimName("aud")),
+	value.Must(ParseClaimName("exp")),
+	value.Must(ParseClaimName("iat")),
+	value.Must(ParseClaimName("auth_time")),
+	value.Must(ParseClaimName("nonce")),
+)
+
+// session/user-info/id-token-claims: ID Token に含めるクレームの名前を、メタデータで公開する
+func IdTokenClaimNames() value.Set[ClaimName] {
+	return idTokenClaimNames
+}
+
 var redirectStatus = value.IntOf(303)
 
 // session/http/redirect-status: 認可応答のリダイレクトには HTTP 303 を使う
@@ -3719,6 +4127,13 @@ var unauthorizedStatus = value.IntOf(401)
 // session/http/unauthorized-status: クライアントの認証の失敗には HTTP 401 を使う
 func UnauthorizedStatus() value.Int {
 	return unauthorizedStatus
+}
+
+var serverErrorStatus = value.IntOf(500)
+
+// session/http/server-error-status: 組み込む側の不具合で応答を作れない UserInfo のリクエストには HTTP 500 を使う
+func ServerErrorStatus() value.Int {
+	return serverErrorStatus
 }
 
 var clientChallenge = value.Must(ParseHeaderValue("Basic realm=\"op\", charset=\"UTF-8\""))

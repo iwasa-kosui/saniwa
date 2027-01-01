@@ -1,13 +1,13 @@
 import {
-  applies, arm, because, bool, boolT, byDecision, constraint, durationSeconds, err, fn1, fn2, ifElse, int, intT, matchEnum, matchOption, matchSum, ok, optionOf, partial, resultOf, setOf, stricter,
+  applies, arm, because, bool, boolT, byDecision, constraint, durationSeconds, err, fn1, fn2, fn3, ifElse, int, intT, letIn, mapOf, matchEnum, matchOption, matchSum, none, ok, optionOf, partial, resultOf, setOf, some, stricter,
 } from "../../src/dsl/core.ts";
 import type { FnSpec, P, T } from "../../src/dsl/core.ts";
-import { addressClaims, claimNames, emailClaims, phoneClaims, profileClaims } from "./claims.ts";
+import { addressClaims, claimNames, claimValues, emailClaims, phoneClaims, profileClaims } from "./claims.ts";
 import * as dec from "./decisions.ts";
-import { badRequestStatus, noStore, successStatus, unauthorizedStatus } from "./http.ts";
+import { badRequestStatus, noStore, serverErrorStatus, successStatus, unauthorizedStatus } from "./http.ts";
 import * as rq from "./requirements.ts";
 import { tokenIdOf } from "./confidential-values.ts";
-import { BearerError, BearerErrorResponse, BearerParams, ClaimName, Duration, HeaderValue, Scope, Token, TokenId, UserInfo } from "./types.ts";
+import { AccountClaims, BearerError, BearerErrorResponse, BearerParams, ClaimName, ClaimValue, Duration, HeaderValue, Scope, Token, TokenId, UserInfo, UserInfoError, UserInfoErrorResponse } from "./types.ts";
 
 const param = <A>(name: string, t: T<A>): P<A> => [name, t];
 const spec = (name: string, summary: string): FnSpec => ({ name, summary });
@@ -105,32 +105,74 @@ export const checkBearerRequest = fn1(
     ),
 );
 
-export const userInfo = fn2(
-  spec("userInfo", "アクセストークンが使えるか確かめ、返してよいクレームを決める。該当するトークンが無ければ None を渡す"),
+export const releasedValues = fn2(
+  spec("releasedValues", "同意した scope と利用者の属性から、UserInfo で返すクレームの名前と値を決める。sub は含めない"),
+  param("scopes", setOf(Scope)),
+  param("attributes", AccountClaims),
+  mapOf(ClaimName, ClaimValue),
+  (scopes, attributes) =>
+    letIn("available", claimValues.call(attributes), (available) =>
+      releasedClaims
+        .call(scopes)
+        .filter("claim", (claim) =>
+          constraint(
+            {
+              id: "session/user-info/released-with-value",
+              title: "返してよいクレームのうち、値があるものだけを返す",
+              basis: [applies(rq.coreUserInfoOmit), byDecision(dec.userInfoByHost)],
+            },
+            available.has(claim),
+          ))
+        .mapBy("claim", (claim) => available.at(claim))),
+);
+
+export const userInfo = fn3(
+  spec("userInfo", "アクセストークンが使えるか確かめ、返すクレームを決める。該当するトークンが無ければ found に None を、トークンの利用者がいなければ attributes に None を渡す"),
   param("found", optionOf(Token)),
   param("now", intT),
-  resultOf(UserInfo, BearerError),
-  (found, now) =>
-    matchOption(found, {
+  param("attributes", optionOf(AccountClaims)),
+  resultOf(UserInfo, UserInfoError),
+  (found, now, attributes) => {
+    const unusable = () => err(UserInfo, UserInfoError.of("Rejected", BearerError.of("InvalidToken")));
+    return matchOption(found, {
       Some: arm("token", (token) =>
         ifElse(
           tokenActive.call(token).and(tokenFresh.call(token, now)),
-          ok(
-            UserInfo.make({
-              status: successStatus,
-              subject: token.get("account"),
-              claims: releasedClaims.call(token.get("scopes")),
-              cacheControl: noStore,
-            }),
-            BearerError,
-          ),
-          err(UserInfo, BearerError.of("InvalidToken")),
+          matchOption(attributes, {
+            Some: arm("known", (known) =>
+              ifElse(
+                constraint(
+                  {
+                    id: "session/user-info/account-mismatch",
+                    title: "アクセストークンの利用者と異なる利用者の属性は返さず、組み込む側の不具合として失敗にする",
+                    basis: [byDecision(dec.accountMismatchFailure)],
+                  },
+                  known.get("account").eq(token.get("account")),
+                ),
+                ok(
+                  UserInfo.make({
+                    status: successStatus,
+                    subject: token.get("account"),
+                    claims: releasedValues.call(token.get("scopes"), known),
+                    cacheControl: noStore,
+                  }),
+                  UserInfoError,
+                ),
+                err(UserInfo, UserInfoError.of("AccountMismatch")),
+              )),
+            None: because(
+              { id: "session/user-info/unknown-account", title: "利用者がいなくなったアクセストークンは、使えないトークンと同じ invalid_token とする", basis: [partial(rq.bearerInvalidToken, "利用者がいないトークンだけを扱う。"), byDecision(dec.userInfoByHost)] },
+              unusable,
+            ),
+          }),
+          unusable(),
         )),
       None: because(
         { id: "session/user-info/unknown-token", title: "発行していないアクセストークンは、使えないトークンと同じ invalid_token とする", basis: [partial(rq.bearerInvalidToken, "発行していない値だけを扱う。")] },
-        () => err(UserInfo, BearerError.of("InvalidToken")),
+        unusable,
       ),
-    }),
+    });
+  },
 );
 
 export const bearerErrorResponse = fn1(
@@ -164,6 +206,31 @@ export const bearerErrorResponse = fn1(
   },
 );
 
+export const userInfoErrorResponse = fn1(
+  spec("userInfoErrorResponse", "UserInfo の失敗を、状態コードと、付ける場合は WWW-Authenticate を持つ応答にする"),
+  param("error", UserInfoError),
+  UserInfoErrorResponse,
+  (error) =>
+    matchSum(
+      error,
+      {
+        Rejected: arm("failure", (failure) =>
+          letIn("rejected", bearerErrorResponse.call(failure), (rejected) =>
+            UserInfoErrorResponse.make({
+              status: rejected.get("status"),
+              challenge: some(rejected.get("challenge")),
+              cacheControl: rejected.get("cacheControl"),
+            }))),
+        AccountMismatch: () => UserInfoErrorResponse.make({ status: serverErrorStatus, challenge: none(HeaderValue), cacheControl: noStore }),
+      },
+      {
+        id: "session/user-info/error-response",
+        title: "Bearer の認証の失敗は Bearer のエラー応答で返し、別の利用者の属性を渡された失敗は WWW-Authenticate を付けずに HTTP 500 で返す",
+        basis: [applies(rq.coreUserInfoError), byDecision(dec.accountMismatchFailure)],
+      },
+    ),
+);
+
 export const accessTokenLifetimeAllowed = fn1(
   spec("accessTokenLifetimeAllowed", "設定で渡すアクセストークンの有効期間が、許す範囲にあるか判定する"),
   param("lifetime", Duration),
@@ -185,6 +252,6 @@ export const accessTokenLifetimeAllowed = fn1(
     ),
 );
 
-export const userInfoFns = [tokenActive, tokenFresh, releasedClaims, checkBearerRequest, userInfo, bearerErrorResponse, accessTokenLifetimeAllowed] as const;
+export const userInfoFns = [tokenActive, tokenFresh, releasedClaims, releasedValues, checkBearerRequest, userInfo, bearerErrorResponse, userInfoErrorResponse, accessTokenLifetimeAllowed] as const;
 /** HTTP の層が呼ぶ規則。HTTP の層は未実装で、DSL から設計し直す */
-export const userInfoPublicFns = [checkBearerRequest, userInfo, bearerErrorResponse] as const;
+export const userInfoPublicFns = [checkBearerRequest, userInfo, bearerErrorResponse, userInfoErrorResponse] as const;

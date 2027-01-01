@@ -25,6 +25,7 @@ import { scenarioOf } from "./support/scenario.ts";
 import { synthetic, syntheticCases } from "./support/synthetic.ts";
 import { casesOf, expectedKeys, failed, requestLines, responseKeys } from "./support/wire.ts";
 import type { Case, Wire } from "./support/wire.ts";
+import { userInfoCases } from "./support/user-info-cases.ts";
 
 // javac と java を起動するので、既定の5秒より長く待つ
 vi.setConfig({ testTimeout: 60_000 });
@@ -81,7 +82,7 @@ const written = (root: string, sources: ReadonlyMap<string, string>): readonly s
   });
 
 const samples = 1000;
-const sessionCases: readonly Case[] = [...casesOf(model, functions, samples), ...scenarioOf(model), ...clientDocumentScenario, ...clientIdentifierVectors, ...oauthScopeCases];
+const sessionCases: readonly Case[] = [...casesOf(model, functions, samples), ...scenarioOf(model), ...clientDocumentScenario, ...clientIdentifierVectors, ...oauthScopeCases, ...userInfoCases];
 const vectors: {
   readonly vectors: readonly { readonly input: string; readonly ok?: Readonly<Record<string, string | boolean | null>>; readonly error?: string }[];
 } = JSON.parse(

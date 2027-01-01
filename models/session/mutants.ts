@@ -4,7 +4,7 @@ import { Ident, VariantName } from "../../src/ir/name.ts";
 import { rewriteExpr, rewriteModule } from "../../src/ir/transform.ts";
 import { constantFalse, constantTrue, replaceCalls, rewriteFnBody } from "../../src/mutate/mutate.ts";
 import type { Mutation } from "../../src/mutate/mutate.ts";
-import { profileClaims } from "./claims.ts";
+import { addressClaims, claimNames, idTokenClaimNames, phoneClaims, profileClaims, subjectClaims } from "./claims.ts";
 import { supportedScopes } from "./oauth-scope.ts";
 import { recordedRequest, requestCookieCounted } from "./request-cookie-limit.ts";
 import { requestLifetime } from "./rules.ts";
@@ -120,6 +120,14 @@ export const mutants: readonly Mutation[] = [
   stub("ignoreTokenExpiry", "disclosureLimited", "有効期限を過ぎたアクセストークンでも、UserInfo を返す", "tokenFresh", () => constantTrue),
   stub("ignoreTokenRevocation", "disclosureLimited", "失効したアクセストークンでも、UserInfo を返す", "tokenActive", () => constantTrue),
   stub("releaseAllClaims", "disclosureLimited", "scope によらず、プロフィールのクレームを UserInfo で返す", "releasedClaims", () => profileClaims.expr),
+  dropConstraint(
+    "answerWithOtherAccount", "foreignAttributesWithheld", "アクセストークンの利用者と異なる利用者の属性でも、クレームを返す",
+    "userInfo", "session/user-info/account-mismatch",
+  ),
+  changeField(
+    "hideSupportedClaim", "userInfoClaimsPublished", "claims_supported から email を外す", "providerMetadata", "claimsSupported",
+    subjectClaims.union(idTokenClaimNames).union(profileClaims).union(addressClaims).union(phoneClaims).exclude(claimNames("email")).expr,
+  ),
   {
     name: "neverExpiringToken",
     target: "disclosureLimited",

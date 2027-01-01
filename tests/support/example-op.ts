@@ -6,6 +6,7 @@ import { ProviderState } from "../../examples/typescript-op/execution/state.ts";
 import { createSweep } from "../../examples/typescript-op/execution/sweep.ts";
 import { createHandler } from "../../examples/typescript-op/handler.ts";
 import { Account, AccountDirectory, Password, Username } from "../../examples/typescript-op/host/accounts.ts";
+import type { AccountAttributes } from "../../examples/typescript-op/host/accounts.ts";
 import { generateSigningKey } from "../../examples/typescript-op/host/keys.ts";
 import { hashPassword } from "../../examples/typescript-op/host/passwords.ts";
 import { createIssuance, systemRandom } from "../../examples/typescript-op/host/random.ts";
@@ -42,18 +43,18 @@ const issuance = createIssuance(systemRandom);
 
 const storedPassword = await hashPassword(Password.from(password), issuance.salt());
 
-const directoryOf = (usernames: readonly string[]): AccountDirectory =>
+const directoryOf = (usernames: readonly string[], attributes?: AccountAttributes): AccountDirectory =>
   usernames.reduce((directory, username) => {
-    const registered = AccountDirectory.register(directory, Account.of(issuance.accountId(), Username.from(username), storedPassword));
+    const registered = AccountDirectory.register(directory, Account.of(issuance.accountId(), Username.from(username), storedPassword, attributes));
     if (registered.kind === "Err") throw new Error(registered.value);
     return registered.value;
   }, AccountDirectory.empty());
 
-export const createProvider = (usernames: readonly string[] = [], pkce: PkceRequirement = PkceRequirement.AllClients) => {
+export const createProvider = (usernames: readonly string[] = [], pkce: PkceRequirement = PkceRequirement.AllClients, attributes?: AccountAttributes) => {
   let now = 1_800_000_000;
   const errors: unknown[] = [];
   const store = createMemoryStore(
-    ProviderState.initial(OpSettings.of({ pkce }), directoryOf(usernames), int(now)),
+    ProviderState.initial(OpSettings.of({ pkce }), directoryOf(usernames, attributes), int(now)),
     (state) => ProviderState.at(state, int(now)),
   );
   const handler = createHandler({ config, store, signingKey, random: systemRandom, reportError: (error) => errors.push(error) });

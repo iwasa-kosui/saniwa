@@ -1,19 +1,18 @@
 import { err, none, ok, some } from "../../../generated/typescript/runtime.ts";
 import type { Option, Result } from "../../../generated/typescript/runtime.ts";
-import { ExchangeActionInput } from "../../../generated/typescript/session.ts";
+import { ExchangeActionInput, UserInfoError } from "../../../generated/typescript/session.ts";
 import type {
-  BearerErrorResponse, BearerParams, ExchangeError, IdTokenClaims, TokenErrorResponse, TokenParams, TokenResponse, UserInfo,
+  BearerParams, ExchangeError, IdTokenClaims, TokenErrorResponse, TokenParams, TokenResponse, UserInfo, UserInfoErrorResponse,
 } from "../../../generated/typescript/session.ts";
 import type { Rules } from "../config.ts";
 import { AccountDirectory } from "../host/accounts.ts";
 import type { Account } from "../host/accounts.ts";
 import type { Issuance } from "../host/random.ts";
-import { lookup } from "../option.ts";
+import { lookup, mapOption } from "../option.ts";
 import type { Store } from "../store/memory.ts";
 import { ProviderState } from "./state.ts";
 
 export type Exchanged = { readonly response: TokenResponse; readonly idToken: IdTokenClaims };
-export type Inquired = { readonly userInfo: UserInfo; readonly account: Account };
 
 export const createClientOperations = (rules: Rules, store: Store<ProviderState>, issue: Issuance) => {
   const rejected = (failure: Option<ExchangeError>) => err<Exchanged, TokenErrorResponse>(rules.tokenErrorResponse(rules.tokenErrorOf(failure)));
@@ -48,14 +47,14 @@ export const createClientOperations = (rules: Rules, store: Store<ProviderState>
         }
       });
     },
-    inquire: (params: BearerParams): Result<Inquired, BearerErrorResponse> => {
+    inquire: (params: BearerParams): Result<UserInfo, UserInfoErrorResponse> => {
       const checked = rules.checkBearerRequest(params);
-      if (checked.kind === "Err") return err(rules.bearerErrorResponse(checked.value));
+      if (checked.kind === "Err") return err(rules.userInfoErrorResponse(UserInfoError.Rejected(checked.value)));
       return store.read(({ session, directory }) => {
-        const found = rules.userInfo(lookup(session.tokens, checked.value), session.clock);
-        return found.kind === "Ok"
-          ? ok({ userInfo: found.value, account: AccountDirectory.get(directory, found.value.subject) })
-          : err(rules.bearerErrorResponse(found.value));
+        const token = lookup(session.tokens, checked.value);
+        const owner = token.kind === "Some" ? AccountDirectory.findById(directory, token.value.account) : none<Account>();
+        const found = rules.userInfo(token, session.clock, mapOption(owner, ({ claims }) => claims));
+        return found.kind === "Ok" ? ok(found.value) : err(rules.userInfoErrorResponse(found.value));
       });
     },
   };

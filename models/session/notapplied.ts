@@ -79,10 +79,6 @@ export const notAppliedRequirements = [
     "モデルにブラウザの HTTP の処理が無いため、制約が無い。UserInfo の応答に Access-Control-Allow-Origin を付けることは、HTTP の層の要求である。外側の層は未実装で、DSL から設計し直すため、この要求は確認していない。",
   ),
   notApplied(
-    rq.coreUserInfoOmit,
-    "モデルにクレームの値が無いため、制約が無い。値の無いクレームを応答から除くことは、HTTP の層の要求である。外側の層は未実装で、DSL から設計し直すため、この要求は確認していない。",
-  ),
-  notApplied(
     rq.rfcGrantTypeCode,
     "RP が主体である。authorization_code 以外の grant_type は、checkTokenRequest が unsupported_grant_type で拒否する。",
   ),

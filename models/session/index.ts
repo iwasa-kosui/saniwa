@@ -128,6 +128,7 @@ export const reachesWithoutDepth: readonly string[] = [
   "reachLoginHint",
   "reachIdTokenNonce",
   "reachUserInfoClaims",
+  "reachAccountMismatch",
   "reachTokenExpired",
   "reachScopeUpgrade",
   "reachStolenToken",

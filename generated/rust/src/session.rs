@@ -1152,11 +1152,208 @@ pub struct BearerParams {
     pub token: PresentedToken,
 }
 
+/// session/claim-value/display-text: 表示用のクレームの値は1文字以上256文字以下の ASCII の文字列である
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct DisplayText(String);
+
+impl DisplayText {
+    pub fn parse(text: impl Into<String>) -> Result<Self, ParseError> {
+        check_string("DisplayText", text.into(), Charset::Ascii, Some(1), Some(256)).map(Self)
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+/// session/claim-value/email-address: メールアドレスは1文字以上254文字以下の ASCII の文字列である
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct EmailAddress(String);
+
+impl EmailAddress {
+    pub fn parse(text: impl Into<String>) -> Result<Self, ParseError> {
+        check_string("EmailAddress", text.into(), Charset::Ascii, Some(1), Some(254)).map(Self)
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+/// session/claim-value/phone-number: 電話番号は1文字以上32文字以下の ASCII の文字列である
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct PhoneNumber(String);
+
+impl PhoneNumber {
+    pub fn parse(text: impl Into<String>) -> Result<Self, ParseError> {
+        check_string("PhoneNumber", text.into(), Charset::Ascii, Some(1), Some(32)).map(Self)
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+/// session/claim-value/birthdate: 生年月日は1文字以上10文字以下の ASCII の文字列である
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Birthdate(String);
+
+impl Birthdate {
+    pub fn parse(text: impl Into<String>) -> Result<Self, ParseError> {
+        check_string("Birthdate", text.into(), Charset::Ascii, Some(1), Some(10)).map(Self)
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+/// session/claim-value/time-zone: タイムゾーンは1文字以上64文字以下の ASCII の文字列である
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct TimeZoneName(String);
+
+impl TimeZoneName {
+    pub fn parse(text: impl Into<String>) -> Result<Self, ParseError> {
+        check_string("TimeZoneName", text.into(), Charset::Ascii, Some(1), Some(64)).map(Self)
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+/// session/claim-value/language-tag: 言語は1文字以上64文字以下の ASCII の文字列である
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct LanguageTag(String);
+
+impl LanguageTag {
+    pub fn parse(text: impl Into<String>) -> Result<Self, ParseError> {
+        check_string("LanguageTag", text.into(), Charset::Ascii, Some(1), Some(64)).map(Self)
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+/// session/claim-value/address-text: 住所の文字列は1文字以上1024文字以下の ASCII の文字列である
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct AddressText(String);
+
+impl AddressText {
+    pub fn parse(text: impl Into<String>) -> Result<Self, ParseError> {
+        check_string("AddressText", text.into(), Charset::Ascii, Some(1), Some(1_024)).map(Self)
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+/// session/claim-value/address-member-name: 住所のメンバーの名前は1文字以上64文字以下の ASCII の文字列である
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct AddressMember(String);
+
+impl AddressMember {
+    pub fn parse(text: impl Into<String>) -> Result<Self, ParseError> {
+        check_string("AddressMember", text.into(), Charset::Ascii, Some(1), Some(64)).map(Self)
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+/// session/claim-value/web-uri: profile、picture、website のクレームの値は、スキームが http か https の絶対 URI である
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct WebUri(String);
+
+impl WebUri {
+    pub fn parse(text: impl Into<String>) -> Result<Self, ParseError> {
+        check_uri("WebUri", text.into(), Some(&["http", "https"])).map(Self)
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum ClaimValue {
+    Text(DisplayText),
+    Email(EmailAddress),
+    Phone(PhoneNumber),
+    Date(Birthdate),
+    Zone(TimeZoneName),
+    Language(LanguageTag),
+    Link(WebUri),
+    Verified(bool),
+    Timestamp(Int),
+    Address(Map<AddressMember, AddressText>),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct AccountEmail {
+    pub address: EmailAddress,
+    pub verified: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct AccountPhone {
+    pub number: PhoneNumber,
+    pub verified: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct PostalAddress {
+    pub formatted: Option<AddressText>,
+    pub street_address: Option<AddressText>,
+    pub locality: Option<AddressText>,
+    pub region: Option<AddressText>,
+    pub postal_code: Option<AddressText>,
+    pub country: Option<AddressText>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct AccountClaims {
+    pub account: AccountId,
+    pub name: Option<DisplayText>,
+    pub given_name: Option<DisplayText>,
+    pub family_name: Option<DisplayText>,
+    pub middle_name: Option<DisplayText>,
+    pub nickname: Option<DisplayText>,
+    pub preferred_username: Option<DisplayText>,
+    pub profile: Option<WebUri>,
+    pub picture: Option<WebUri>,
+    pub website: Option<WebUri>,
+    pub gender: Option<DisplayText>,
+    pub birthdate: Option<Birthdate>,
+    pub zoneinfo: Option<TimeZoneName>,
+    pub locale: Option<LanguageTag>,
+    pub updated_at: Option<Int>,
+    pub email: Option<AccountEmail>,
+    pub phone: Option<AccountPhone>,
+    pub address: Option<PostalAddress>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct UserInfo {
     pub status: Int,
     pub subject: AccountId,
-    pub claims: Set<ClaimName>,
+    pub claims: Map<ClaimName, ClaimValue>,
+    pub cache_control: HeaderValue,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum UserInfoError {
+    Rejected(BearerError),
+    AccountMismatch,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct UserInfoErrorResponse {
+    pub status: Int,
+    pub challenge: Option<HeaderValue>,
     pub cache_control: HeaderValue,
 }
 
@@ -1694,6 +1891,20 @@ pub static PHONE_CLAIMS: LazyLock<Set<ClaimName>> = LazyLock::new(|| {
 #[doc(alias = "subjectClaims")]
 pub static SUBJECT_CLAIMS: LazyLock<Set<ClaimName>> = LazyLock::new(|| Set::from([literal(ClaimName::parse("sub"))]));
 
+/// session/user-info/id-token-claims: ID Token に含めるクレームの名前を、メタデータで公開する
+#[doc(alias = "idTokenClaimNames")]
+pub static ID_TOKEN_CLAIM_NAMES: LazyLock<Set<ClaimName>> = LazyLock::new(|| {
+    Set::from([
+        literal(ClaimName::parse("iss")),
+        literal(ClaimName::parse("sub")),
+        literal(ClaimName::parse("aud")),
+        literal(ClaimName::parse("exp")),
+        literal(ClaimName::parse("iat")),
+        literal(ClaimName::parse("auth_time")),
+        literal(ClaimName::parse("nonce")),
+    ])
+});
+
 /// session/http/redirect-status: 認可応答のリダイレクトには HTTP 303 を使う
 #[doc(alias = "redirectStatus")]
 pub static REDIRECT_STATUS: LazyLock<Int> = LazyLock::new(|| Int::new(303));
@@ -1709,6 +1920,10 @@ pub static BAD_REQUEST_STATUS: LazyLock<Int> = LazyLock::new(|| Int::new(400));
 /// session/http/unauthorized-status: クライアントの認証の失敗には HTTP 401 を使う
 #[doc(alias = "unauthorizedStatus")]
 pub static UNAUTHORIZED_STATUS: LazyLock<Int> = LazyLock::new(|| Int::new(401));
+
+/// session/http/server-error-status: 組み込む側の不具合で応答を作れない UserInfo のリクエストには HTTP 500 を使う
+#[doc(alias = "serverErrorStatus")]
+pub static SERVER_ERROR_STATUS: LazyLock<Int> = LazyLock::new(|| Int::new(500));
 
 /// session/http/client-challenge: 401 の応答に、Basic の WWW-Authenticate を付ける
 #[doc(alias = "clientChallenge")]
@@ -3839,6 +4054,7 @@ impl<E: Externs> Rules<E> {
             scopes_supported: SUPPORTED_SCOPES.map(|&scope| self.scope_token(scope)),
             claims_supported: Set::union_all([
                 SUBJECT_CLAIMS.clone(),
+                ID_TOKEN_CLAIM_NAMES.clone(),
                 PROFILE_CLAIMS.clone(),
                 EMAIL_CLAIMS.clone(),
                 ADDRESS_CLAIMS.clone(),
@@ -3866,6 +4082,238 @@ impl<E: Externs> Rules<E> {
             request_uri_parameter_supported: *REQUEST_OBJECT_SUPPORTED,
             authorization_response_iss_parameter_supported: *ISS_IN_RESPONSE_SUPPORTED,
         }
+    }
+
+    /// 値がある住所のメンバーを加える
+    #[doc(alias = "withAddressMember")]
+    pub fn with_address_member(
+        &self,
+        members: &Map<AddressMember, AddressText>,
+        member: &AddressMember,
+        text: &Option<AddressText>,
+    ) -> Map<AddressMember, AddressText> {
+        // session/user-info/omit-missing-claim: 値の無いクレームは、応答から省く
+        match text {
+            Some(held) => members.put(member.clone(), held.clone()),
+            None => members.clone(),
+        }
+    }
+
+    /// 住所の属性から address のクレームの値を作る。値のあるメンバーが無ければ作らない
+    #[doc(alias = "addressValueOf")]
+    pub fn address_value_of(&self, postal: &PostalAddress) -> Option<ClaimValue> {
+        let members = {
+            let members1 =
+                self.with_address_member(&Map::new(), &literal(AddressMember::parse("formatted")), &postal.formatted);
+            let members2 = self.with_address_member(
+                &members1,
+                &literal(AddressMember::parse("street_address")),
+                &postal.street_address,
+            );
+            let members3 =
+                self.with_address_member(&members2, &literal(AddressMember::parse("locality")), &postal.locality);
+            let members4 =
+                self.with_address_member(&members3, &literal(AddressMember::parse("region")), &postal.region);
+            let members5 =
+                self.with_address_member(&members4, &literal(AddressMember::parse("postal_code")), &postal.postal_code);
+            let members6 =
+                self.with_address_member(&members5, &literal(AddressMember::parse("country")), &postal.country);
+            members6
+        };
+        // session/user-info/omit-empty-address: 住所のメンバーがすべて無ければ、address ごと省く
+        if members.keys().size() > Int::new(0) { Some(ClaimValue::Address(members.clone())) } else { None }
+    }
+
+    /// 値があるクレームを加える
+    #[doc(alias = "withClaim")]
+    pub fn with_claim(
+        &self,
+        claims: &Map<ClaimName, ClaimValue>,
+        claim_name: &ClaimName,
+        value: &Option<ClaimValue>,
+    ) -> Map<ClaimName, ClaimValue> {
+        // session/user-info/omit-missing-claim: 値の無いクレームは、応答から省く
+        match value {
+            Some(held) => claims.put(claim_name.clone(), held.clone()),
+            None => claims.clone(),
+        }
+    }
+
+    /// 利用者の属性から、値があるクレームをすべて作る。返してよいかは判定しない
+    #[doc(alias = "claimValues")]
+    pub fn claim_values(&self, attributes: &AccountClaims) -> Map<ClaimName, ClaimValue> {
+        let claims1 = self.with_claim(
+            &Map::new(),
+            &literal(ClaimName::parse("name")),
+            // session/user-info/omit-missing-claim: 値の無いクレームは、応答から省く
+            &(match &attributes.name {
+                Some(held) => Some(ClaimValue::Text(held.clone())),
+                None => None,
+            }),
+        );
+        let claims2 = self.with_claim(
+            &claims1,
+            &literal(ClaimName::parse("family_name")),
+            // session/user-info/omit-missing-claim: 値の無いクレームは、応答から省く
+            &(match &attributes.family_name {
+                Some(held) => Some(ClaimValue::Text(held.clone())),
+                None => None,
+            }),
+        );
+        let claims3 = self.with_claim(
+            &claims2,
+            &literal(ClaimName::parse("given_name")),
+            // session/user-info/omit-missing-claim: 値の無いクレームは、応答から省く
+            &(match &attributes.given_name {
+                Some(held) => Some(ClaimValue::Text(held.clone())),
+                None => None,
+            }),
+        );
+        let claims4 = self.with_claim(
+            &claims3,
+            &literal(ClaimName::parse("middle_name")),
+            // session/user-info/omit-missing-claim: 値の無いクレームは、応答から省く
+            &(match &attributes.middle_name {
+                Some(held) => Some(ClaimValue::Text(held.clone())),
+                None => None,
+            }),
+        );
+        let claims5 = self.with_claim(
+            &claims4,
+            &literal(ClaimName::parse("nickname")),
+            // session/user-info/omit-missing-claim: 値の無いクレームは、応答から省く
+            &(match &attributes.nickname {
+                Some(held) => Some(ClaimValue::Text(held.clone())),
+                None => None,
+            }),
+        );
+        let claims6 = self.with_claim(
+            &claims5,
+            &literal(ClaimName::parse("preferred_username")),
+            // session/user-info/omit-missing-claim: 値の無いクレームは、応答から省く
+            &(match &attributes.preferred_username {
+                Some(held) => Some(ClaimValue::Text(held.clone())),
+                None => None,
+            }),
+        );
+        let claims7 = self.with_claim(
+            &claims6,
+            &literal(ClaimName::parse("profile")),
+            // session/user-info/omit-missing-claim: 値の無いクレームは、応答から省く
+            &(match &attributes.profile {
+                Some(held) => Some(ClaimValue::Link(held.clone())),
+                None => None,
+            }),
+        );
+        let claims8 = self.with_claim(
+            &claims7,
+            &literal(ClaimName::parse("picture")),
+            // session/user-info/omit-missing-claim: 値の無いクレームは、応答から省く
+            &(match &attributes.picture {
+                Some(held) => Some(ClaimValue::Link(held.clone())),
+                None => None,
+            }),
+        );
+        let claims9 = self.with_claim(
+            &claims8,
+            &literal(ClaimName::parse("website")),
+            // session/user-info/omit-missing-claim: 値の無いクレームは、応答から省く
+            &(match &attributes.website {
+                Some(held) => Some(ClaimValue::Link(held.clone())),
+                None => None,
+            }),
+        );
+        let claims10 = self.with_claim(
+            &claims9,
+            &literal(ClaimName::parse("gender")),
+            // session/user-info/omit-missing-claim: 値の無いクレームは、応答から省く
+            &(match &attributes.gender {
+                Some(held) => Some(ClaimValue::Text(held.clone())),
+                None => None,
+            }),
+        );
+        let claims11 = self.with_claim(
+            &claims10,
+            &literal(ClaimName::parse("birthdate")),
+            // session/user-info/omit-missing-claim: 値の無いクレームは、応答から省く
+            &(match &attributes.birthdate {
+                Some(held) => Some(ClaimValue::Date(held.clone())),
+                None => None,
+            }),
+        );
+        let claims12 = self.with_claim(
+            &claims11,
+            &literal(ClaimName::parse("zoneinfo")),
+            // session/user-info/omit-missing-claim: 値の無いクレームは、応答から省く
+            &(match &attributes.zoneinfo {
+                Some(held) => Some(ClaimValue::Zone(held.clone())),
+                None => None,
+            }),
+        );
+        let claims13 = self.with_claim(
+            &claims12,
+            &literal(ClaimName::parse("locale")),
+            // session/user-info/omit-missing-claim: 値の無いクレームは、応答から省く
+            &(match &attributes.locale {
+                Some(held) => Some(ClaimValue::Language(held.clone())),
+                None => None,
+            }),
+        );
+        let claims14 = self.with_claim(
+            &claims13,
+            &literal(ClaimName::parse("updated_at")),
+            // session/user-info/omit-missing-claim: 値の無いクレームは、応答から省く
+            &(match attributes.updated_at {
+                Some(held) => Some(ClaimValue::Timestamp(held)),
+                None => None,
+            }),
+        );
+        let claims15 = self.with_claim(
+            &claims14,
+            &literal(ClaimName::parse("email")),
+            // session/user-info/omit-missing-claim: 値の無いクレームは、応答から省く
+            &(match &attributes.email {
+                Some(held) => Some(ClaimValue::Email(held.address.clone())),
+                None => None,
+            }),
+        );
+        let claims16 = self.with_claim(
+            &claims15,
+            &literal(ClaimName::parse("email_verified")),
+            // session/user-info/omit-missing-claim: 値の無いクレームは、応答から省く
+            &(match &attributes.email {
+                Some(held) => Some(ClaimValue::Verified(held.verified)),
+                None => None,
+            }),
+        );
+        let claims17 = self.with_claim(
+            &claims16,
+            &literal(ClaimName::parse("address")),
+            // session/user-info/omit-missing-claim: 値の無いクレームは、応答から省く
+            &(match &attributes.address {
+                Some(held) => self.address_value_of(held),
+                None => None,
+            }),
+        );
+        let claims18 = self.with_claim(
+            &claims17,
+            &literal(ClaimName::parse("phone_number")),
+            // session/user-info/omit-missing-claim: 値の無いクレームは、応答から省く
+            &(match &attributes.phone {
+                Some(held) => Some(ClaimValue::Phone(held.number.clone())),
+                None => None,
+            }),
+        );
+        let claims19 = self.with_claim(
+            &claims18,
+            &literal(ClaimName::parse("phone_number_verified")),
+            // session/user-info/omit-missing-claim: 値の無いクレームは、応答から省く
+            &(match &attributes.phone {
+                Some(held) => Some(ClaimValue::Verified(held.verified)),
+                None => None,
+            }),
+        );
+        claims19
     }
 
     /// アクセストークンが失効していないか判定する
@@ -3900,6 +4348,18 @@ impl<E: Externs> Rules<E> {
         ])
     }
 
+    /// 同意した scope と利用者の属性から、UserInfo で返すクレームの名前と値を決める。sub は含めない
+    #[doc(alias = "releasedValues")]
+    pub fn released_values(&self, scopes: &Set<Scope>, attributes: &AccountClaims) -> Map<ClaimName, ClaimValue> {
+        let available = self.claim_values(attributes);
+        self.released_claims(scopes)
+            .filter(|claim| {
+                // session/user-info/released-with-value: 返してよいクレームのうち、値があるものだけを返す
+                available.contains_key(claim)
+            })
+            .to_map(|claim| available[claim].clone())
+    }
+
     /// UserInfo のリクエストから、アクセストークンの識別子を求める
     #[doc(alias = "checkBearerRequest")]
     pub fn check_bearer_request(&self, params: &BearerParams) -> Result<TokenId, BearerError> {
@@ -3923,25 +4383,43 @@ impl<E: Externs> Rules<E> {
         }
     }
 
-    /// アクセストークンが使えるか確かめ、返してよいクレームを決める。該当するトークンが無ければ None を渡す
+    /// アクセストークンが使えるか確かめ、返すクレームを決める。該当するトークンが無ければ found に None を、トークンの利用者がいなければ attributes に None を渡す
     #[doc(alias = "userInfo")]
-    pub fn user_info(&self, found: &Option<Token>, now: Int) -> Result<UserInfo, BearerError> {
+    pub fn user_info(
+        &self,
+        found: &Option<Token>,
+        now: Int,
+        attributes: &Option<AccountClaims>,
+    ) -> Result<UserInfo, UserInfoError> {
         match found {
             Some(token) => {
                 if self.token_active(token) && self.token_fresh(token, now) {
-                    Ok(UserInfo {
-                        status: *SUCCESS_STATUS,
-                        subject: token.account.clone(),
-                        claims: self.released_claims(&token.scopes),
-                        cache_control: NO_STORE.clone(),
-                    })
+                    match attributes {
+                        Some(known) => {
+                            // session/user-info/account-mismatch: アクセストークンの利用者と異なる利用者の属性は返さず、組み込む側の不具合として失敗にする
+                            if known.account == token.account {
+                                Ok(UserInfo {
+                                    status: *SUCCESS_STATUS,
+                                    subject: token.account.clone(),
+                                    claims: self.released_values(&token.scopes, known),
+                                    cache_control: NO_STORE.clone(),
+                                })
+                            } else {
+                                Err(UserInfoError::AccountMismatch)
+                            }
+                        }
+                        None => {
+                            // session/user-info/unknown-account: 利用者がいなくなったアクセストークンは、使えないトークンと同じ invalid_token とする
+                            Err(UserInfoError::Rejected(BearerError::InvalidToken))
+                        }
+                    }
                 } else {
-                    Err(BearerError::InvalidToken)
+                    Err(UserInfoError::Rejected(BearerError::InvalidToken))
                 }
             }
             None => {
                 // session/user-info/unknown-token: 発行していないアクセストークンは、使えないトークンと同じ invalid_token とする
-                Err(BearerError::InvalidToken)
+                Err(UserInfoError::Rejected(BearerError::InvalidToken))
             }
         }
     }
@@ -3966,6 +4444,25 @@ impl<E: Externs> Rules<E> {
                 challenge: literal(HeaderValue::parse("Bearer realm=\"op\", error=\"invalid_token\"")),
                 cache_control: NO_STORE.clone(),
             },
+        }
+    }
+
+    /// UserInfo の失敗を、状態コードと、付ける場合は WWW-Authenticate を持つ応答にする
+    #[doc(alias = "userInfoErrorResponse")]
+    pub fn user_info_error_response(&self, error: &UserInfoError) -> UserInfoErrorResponse {
+        // session/user-info/error-response: Bearer の認証の失敗は Bearer のエラー応答で返し、別の利用者の属性を渡された失敗は WWW-Authenticate を付けずに HTTP 500 で返す
+        match error {
+            UserInfoError::Rejected(failure) => {
+                let rejected = self.bearer_error_response(*failure);
+                UserInfoErrorResponse {
+                    status: rejected.status,
+                    challenge: Some(rejected.challenge),
+                    cache_control: rejected.cache_control,
+                }
+            }
+            UserInfoError::AccountMismatch => {
+                UserInfoErrorResponse { status: *SERVER_ERROR_STATUS, challenge: None, cache_control: NO_STORE.clone() }
+            }
         }
     }
 

@@ -2,7 +2,7 @@ import {
   applies, arm, because, bool, boolT, byDecision, constant, constraint, err, fn0, fn1, fn2, fn3, ifElse, int, intT, matchEnum, matchOption, matchSum, none, ok, optionOf, partial, resultOf, setLit, setOf, some, stricter,
 } from "../../src/dsl/core.ts";
 import type { BoolD, FnSpec, P, T, X } from "../../src/dsl/core.ts";
-import { addressClaims, emailClaims, phoneClaims, profileClaims, subjectClaims } from "./claims.ts";
+import { addressClaims, emailClaims, idTokenClaimNames, phoneClaims, profileClaims, subjectClaims } from "./claims.ts";
 import { clientAuthenticated } from "./client-auth.ts";
 import * as dec from "./decisions.ts";
 import { issuer, plainHttpsUri } from "./id-token.ts";
@@ -44,6 +44,11 @@ export const unauthorizedStatus = constant("unauthorizedStatus", intT, int(401),
   id: "session/http/unauthorized-status",
   title: "クライアントの認証の失敗には HTTP 401 を使う",
   basis: [applies(rq.rfcInvalidClient401Must), applies(rq.rfcInvalidClient401May), byDecision(dec.invalidClientAlways401)],
+});
+export const serverErrorStatus = constant("serverErrorStatus", intT, int(500), {
+  id: "session/http/server-error-status",
+  title: "組み込む側の不具合で応答を作れない UserInfo のリクエストには HTTP 500 を使う",
+  basis: [byDecision(dec.accountMismatchFailure)],
 });
 export const clientChallenge = constant("clientChallenge", HeaderValue, HeaderValue.lit("Basic realm=\"op\", charset=\"UTF-8\""), {
   id: "session/http/client-challenge",
@@ -557,7 +562,7 @@ export const providerMetadata = fn0(
       userinfoEndpoint: endpoints.get("userInfo"),
       jwksUri: endpoints.get("jwks"),
       scopesSupported: supportedScopes.map("scope", (scope) => scopeToken.call(scope)),
-      claimsSupported: subjectClaims.union(profileClaims).union(emailClaims).union(addressClaims).union(phoneClaims),
+      claimsSupported: subjectClaims.union(idTokenClaimNames).union(profileClaims).union(emailClaims).union(addressClaims).union(phoneClaims),
       responseTypesSupported: supportedResponseTypes,
       responseModesSupported: metadataValues("query"),
       grantTypesSupported: supportedGrantTypes,
@@ -573,7 +578,7 @@ export const providerMetadata = fn0(
 );
 
 export const httpConsts = [
-  redirectStatus, successStatus, badRequestStatus, unauthorizedStatus, clientChallenge, noStore, noCache, bearer, supportedGrantTypes, signingAlgorithms,
+  redirectStatus, successStatus, badRequestStatus, unauthorizedStatus, serverErrorStatus, clientChallenge, noStore, noCache, bearer, supportedGrantTypes, signingAlgorithms,
   issInResponseSupported, requestObjectSupported, endpoints,
 ] as const;
 

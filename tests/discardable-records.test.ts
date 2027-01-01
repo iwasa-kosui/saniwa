@@ -10,6 +10,7 @@ import { evaluateFn, key, referenceExterns } from "../src/eval/eval.ts";
 import type { Value } from "../src/eval/eval.ts";
 import type { Module } from "../src/ir/ir.ts";
 import { rewriteFnBody } from "../src/mutate/mutate.ts";
+import { fullAttributes } from "./support/user-info-cases.ts";
 
 const lowered = lowerActions(sessionModule, implementationOptions);
 if (!lowered.ok) throw new Error(JSON.stringify(lowered.error));
@@ -94,8 +95,8 @@ describe("消してよいアクセストークン", () => {
   });
 
   it("消してよい時刻には、UserInfo の結果は記録が無い場合と同じであり、その直前は異なる", () => {
-    const shown = (now: number) => key(evaluate("userInfo", some(tokenIn(active, 100)), now));
-    const unknown = (now: number) => key(evaluate("userInfo", none, now));
+    const shown = (now: number) => key(evaluate("userInfo", some(tokenIn(active, 100)), now, some(fullAttributes())));
+    const unknown = (now: number) => key(evaluate("userInfo", none, now, some(fullAttributes())));
     expect(shown(99)).not.toBe(unknown(99));
     expect([shown(100), shown(101)]).toEqual([unknown(100), unknown(101)]);
   });
