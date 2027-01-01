@@ -28,6 +28,10 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
       - run: pnpm lint
+      - name: Install the Quint evaluator before the tests run in parallel
+        run: |
+          printf '%s\n' 'module warm {' '  var x: int' "  action init = x' = 0" "  action step = x' = x" '}' > "$RUNNER_TEMP/warm.qnt"
+          pnpm exec quint run --max-samples=1 --max-steps=1 "$RUNNER_TEMP/warm.qnt"
       - run: pnpm test --exclude '**/{go,rust,java}.test.ts'
       - run: pnpm gen
       - name: Verify generated files are up to date
