@@ -3,9 +3,14 @@ package saniwa.session;
 
 import java.util.Objects;
 import saniwa.runtime.Ints;
-import saniwa.runtime.ValueSet;
+import saniwa.runtime.ValueMap;
 
-public record UserInfo(long status, AccountId subject, ValueSet<ClaimName> claims, HeaderValue cacheControl) {
+public record UserInfo(
+  long status,
+  AccountId subject,
+  ValueMap<ClaimName, ClaimValue> claims,
+  HeaderValue cacheControl
+) {
   public UserInfo {
     Ints.requireSafe(status, "status");
     Objects.requireNonNull(subject, "subject");
@@ -21,7 +26,7 @@ public record UserInfo(long status, AccountId subject, ValueSet<ClaimName> claim
     return new UserInfo(status, subject, claims, cacheControl);
   }
 
-  public UserInfo withClaims(ValueSet<ClaimName> claims) {
+  public UserInfo withClaims(ValueMap<ClaimName, ClaimValue> claims) {
     return new UserInfo(status, subject, claims, cacheControl);
   }
 

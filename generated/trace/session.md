@@ -1,8 +1,8 @@
 # session: 規格の要求と制約の対応
 
 - 形式: saniwa-trace/3
-- ハッシュ: sha256:af9e1b5b685f9c18b60587662360c5cab7f10261c8367f692cfb49cfabd8a0e2
-- 要求 304 件、設計判断 137 件、制約 386 件、不変条件 63 件、変異 142 件
+- ハッシュ: sha256:a33a081d3ff5dfee228bc2fd6c224c5dd5dd84597d3f6c27f82c972f55e1ef02
+- 要求 307 件、設計判断 142 件、制約 412 件、不変条件 65 件、変異 144 件
 - 引用は、原文を取得して照合した結果を quoteVerified に記録している
 
 ## 要求
@@ -1125,6 +1125,51 @@
 - 検出する変異:
   - なし
 
+#### oidc-core/claims/email-syntax: email の値は RFC 5322 の addr-spec の構文に従う
+
+- 強さ: MUST (必須)
+- 主体: OP
+- 条件: email のクレームを返すとき
+- 節: 5.1 https://openid.net/specs/openid-connect-core-1_0.html#StandardClaims
+- 引用: Its value MUST conform to the RFC 5322 [RFC5322] addr-spec syntax. (原文を取得して照合した)
+- 未対応: 制約と不変条件が無い。理由: EmailAddress は文字集合と長さだけを検査し、addr-spec の構文を検査しない。値は組み込む側が登録する。組み込む側は、この要求を満たす値だけを渡す。
+- 適用する制約:
+  - なし
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
+
+#### oidc-core/claims/picture-image: picture の URL は画像ファイルを指す
+
+- 強さ: MUST (必須)
+- 主体: OP
+- 条件: picture のクレームを返すとき
+- 節: 5.1 https://openid.net/specs/openid-connect-core-1_0.html#StandardClaims
+- 引用: This URL MUST refer to an image file (for example, a PNG, JPEG, or GIF image file), rather than to a Web page containing an image. (原文を取得して照合した)
+- 未対応: 制約と不変条件が無い。理由: WebUri はスキームと URI の文字だけを検査し、参照先が画像であるかを検査しない。値は組み込む側が登録する。組み込む側は、この要求を満たす値だけを渡す。
+- 適用する制約:
+  - なし
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
+
+#### oidc-core/claims/verified-phone-format: 確認済みの電話番号は E.164 の形式で表し、内線は RFC 3966 の形式で表す
+
+- 強さ: MUST (必須)
+- 主体: OP
+- 条件: phone_number_verified が true のとき
+- 節: 5.1 https://openid.net/specs/openid-connect-core-1_0.html#StandardClaims
+- 引用: When true, the phone_number Claim MUST be in E.164 format and any extensions MUST be represented in RFC 3966 format. (原文を取得して照合した)
+- 未対応: 制約と不変条件が無い。理由: PhoneNumber は文字集合と長さだけを検査し、確認済みの場合も E.164 と RFC 3966 の形式を検査しない。値は組み込む側が登録する。組み込む側は、この要求を満たす値だけを渡す。
+- 適用する制約:
+  - なし
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
+
 #### oidc-core/client-auth/default-basic: 認証の方法を登録しなければ client_secret_basic とする
 
 - 強さ: 語なし (記述)
@@ -2079,6 +2124,7 @@
 - 引用: When an error condition occurs, the UserInfo Endpoint returns an Error Response as defined in Section 3 of OAuth 2.0 Bearer Token Usage (原文を取得して照合した)
 - 適用する制約:
   - session/bearer/error-response 形式の誤りは HTTP 400、ほかは HTTP 401 とし、どちらも Bearer の WWW-Authenticate を付ける。認証情報が無ければ、エラーコードを付けない [match 全体、関数 bearerErrorResponse]。要求どおりに適用する
+  - session/user-info/error-response Bearer の認証の失敗は Bearer のエラー応答で返し、別の利用者の属性を渡された失敗は WWW-Authenticate を付けずに HTTP 500 で返す [match 全体、関数 userInfoErrorResponse]。要求どおりに適用する
 - 確認する不変条件:
   - session/invariant/bearer-request-checked UserInfo のアクセストークンを調べるのは、1つの方法で送られたときだけである。形式の誤りは HTTP 400 と invalid_request、使えないトークンは HTTP 401 と invalid_token、認証情報の無いリクエストは HTTP 401 で、エラーコードを付けずに返す [bearerRequestChecked]。要求どおりに適用する
 - 検出する変異:
@@ -2106,13 +2152,14 @@
 - 条件: クレームを返さないとき
 - 節: 5.3.2 https://openid.net/specs/openid-connect-core-1_0.html#UserInfoResponse
 - 引用: If a Claim is not returned, that Claim Name SHOULD be omitted from the JSON object representing the Claims (原文を取得して照合した)
-- 適用しない。理由: モデルにクレームの値が無いため、制約が無い。値の無いクレームを応答から除くことは、HTTP の層の要求である。外側の層は未実装で、DSL から設計し直すため、この要求は確認していない。
 - 適用する制約:
-  - なし
+  - session/user-info/omit-empty-address 住所のメンバーがすべて無ければ、address ごと省く [条件、関数 addressValueOf]。要求どおりに適用する
+  - session/user-info/omit-missing-claim 値の無いクレームは、応答から省く [match 全体、関数 withAddressMember]。要求どおりに適用する
+  - session/user-info/released-with-value 返してよいクレームのうち、値があるものだけを返す [条件、関数 releasedValues]。要求どおりに適用する
 - 確認する不変条件:
-  - なし
+  - session/invariant/user-info-claims-published UserInfo で返すクレームと sub の名前は、メタデータの claims_supported に含まれる。値の無い属性からは、sub のほかにクレームを返さない [userInfoClaimsPublished]。要求どおりに適用する
 - 検出する変異:
-  - なし
+  - hideSupportedClaim: claims_supported から email を外す (不変条件 userInfoClaimsPublished)
 
 #### oidc-core/userinfo/sub: UserInfo の応答に sub を必ず含める
 
@@ -2376,11 +2423,12 @@
 - 節: 3 https://openid.net/specs/openid-connect-discovery-1_0.html#ProviderMetadata
 - 引用: RECOMMENDED. JSON array containing a list of the Claim Names of the Claims that the OpenID Provider MAY be able to supply values for. (原文を取得して照合した)
 - 適用する制約:
+  - session/user-info/id-token-claims ID Token に含めるクレームの名前を、メタデータで公開する [定数、定数 idTokenClaimNames]。要求どおりに適用する
   - session/user-info/subject-claim scope によらず返すクレームを sub とし、ほかのクレームと合わせてメタデータで公開する [定数、定数 subjectClaims]。要求どおりに適用する
 - 確認する不変条件:
-  - なし
+  - session/invariant/user-info-claims-published UserInfo で返すクレームと sub の名前は、メタデータの claims_supported に含まれる。値の無い属性からは、sub のほかにクレームを返さない [userInfoClaimsPublished]。要求どおりに適用する
 - 検出する変異:
-  - なし
+  - hideSupportedClaim: claims_supported から email を外す (不変条件 userInfoClaimsPublished)
 
 #### oidc-discovery/metadata/issuer-identical: メタデータの issuer を、ID Token の iss と同じ値にする
 
@@ -3772,6 +3820,7 @@
   - session/access-token/not-revoked 失効したアクセストークンは使えない [条件、関数 tokenActive]。要求の一部だけを適用する。理由: 失効だけを扱う。期限は tokenFresh が扱う。
   - session/bearer/error-response 形式の誤りは HTTP 400、ほかは HTTP 401 とし、どちらも Bearer の WWW-Authenticate を付ける。認証情報が無ければ、エラーコードを付けない [match 全体、関数 bearerErrorResponse]。要求どおりに適用する
   - session/bearer/unreadable 形式に合わないアクセストークンは、invalid_token の失敗にする [分岐の腕、関数 checkBearerRequest]。要求の一部だけを適用する。理由: 形式の誤りだけを扱う。
+  - session/user-info/unknown-account 利用者がいなくなったアクセストークンは、使えないトークンと同じ invalid_token とする [分岐の腕、関数 userInfo]。要求の一部だけを適用する。理由: 利用者がいないトークンだけを扱う。
   - session/user-info/unknown-token 発行していないアクセストークンは、使えないトークンと同じ invalid_token とする [分岐の腕、関数 userInfo]。要求の一部だけを適用する。理由: 発行していない値だけを扱う。
 - 確認する不変条件:
   - session/invariant/bearer-request-checked UserInfo のアクセストークンを調べるのは、1つの方法で送られたときだけである。形式の誤りは HTTP 400 と invalid_request、使えないトークンは HTTP 401 と invalid_token、認証情報の無いリクエストは HTTP 401 で、エラーコードを付けずに返す [bearerRequestChecked]。要求どおりに適用する
@@ -5759,22 +5808,31 @@
 
 - 理由: 規則は、これらの文字列を等価比較するか、そのまま写すだけである。一致する値と一致しない値があれば、判定の分岐をすべて通る。
 - 根拠にする制約:
+  - session/model/address-member-name-representatives 住所のメンバーの名前を代表値で検査する
+  - session/model/address-text-representatives 住所の文字列を代表値で検査する
+  - session/model/birthdate-representatives 生年月日を代表値で検査する
   - session/model/challenge-method-representatives code_challenge_method を代表値で検査する
   - session/model/claim-name-representatives クレームの名前を代表値で検査する
   - session/model/client-state-representatives 認可リクエストの state を代表値で検査する
+  - session/model/display-text-representatives 表示用の文字列を代表値で検査する
+  - session/model/email-address-representatives メールアドレスを代表値で検査する
   - session/model/error-code-representatives エラーコードを代表値で検査する
   - session/model/grant-type-representatives grant_type を代表値で検査する
   - session/model/granted-scope-representatives 応答の scope を代表値で検査する
   - session/model/granted-scope-table 与えた scope の連結を、32通りの対応表に置き換える
   - session/model/header-value-representatives 応答のヘッダーの値を代表値で検査する
+  - session/model/language-tag-representatives 言語を代表値で検査する
   - session/model/metadata-value-representatives メタデータの値を代表値で検査する
   - session/model/nonce-representatives nonce を代表値で検査する
+  - session/model/phone-number-representatives 電話番号を代表値で検査する
   - session/model/requested-scopes-table scope の分解を、代表値の対応表に置き換える
   - session/model/response-type-representatives response_type を代表値で検査する
   - session/model/scope-param-representatives scope を代表値で検査する
   - session/model/scope-token-representatives scope の1つの値を代表値で検査する
   - session/model/server-uri-parse-table 発行者の識別子とエンドポイントの解釈を、既定の設定の URI と部品の対応表に置き換える
   - session/model/server-uri-representatives 発行者の識別子とエンドポイントを代表値で検査する
+  - session/model/time-zone-representatives タイムゾーンを代表値で検査する
+  - session/model/web-uri-representatives profile、picture、website の URIを代表値で検査する
 - 根拠にする不変条件:
   - なし
 
@@ -6548,6 +6606,44 @@
 - 根拠にする不変条件:
   - なし
 
+### saniwa/userinfo/account-mismatch: 別の利用者の属性を渡された場合は、HTTP 500 の失敗とする
+
+- 理由: アクセストークンの利用者と異なる利用者の属性が渡るのは、組み込むアプリケーションの不具合である。クライアントがトークンを取り直しても解消しないため、利用者の不在や invalid_token と区別し、Bearer の認証エラーとして返さない。属性は返さない。
+- 関係する要求: oidc-core/userinfo/sub
+- 根拠にする制約:
+  - session/http/server-error-status 組み込む側の不具合で応答を作れない UserInfo のリクエストには HTTP 500 を使う
+  - session/user-info/account-mismatch アクセストークンの利用者と異なる利用者の属性は返さず、組み込む側の不具合として失敗にする
+  - session/user-info/error-response Bearer の認証の失敗は Bearer のエラー応答で返し、別の利用者の属性を渡された失敗は WWW-Authenticate を付けずに HTTP 500 で返す
+- 根拠にする不変条件:
+  - session/invariant/foreign-attributes-withheld アクセストークンの利用者と異なる利用者の属性を渡されると、UserInfo は何も返さない。使えるトークンでは、invalid_token と区別できる失敗にする
+
+### saniwa/userinfo/claim-value-bounds: クレームの値は ASCII の文字列とし、意味ごとに長さの上限を設ける。URI の値は http と https だけを許す
+
+- 理由: 空の文字列は、値が無いことと区別できないため受け付けない。長さの上限は、表示用の文字列を256文字、住所の文字列を1024文字、メールアドレスを254文字、電話番号を32文字、生年月日を10文字、タイムゾーンと言語を64文字とする。文字集合は、いまは ASCII だけとし、日本語の値と、メールアドレス、電話番号、生年月日の書式は検査しない。profile、picture、website はクライアントがリンクや画像の参照に使うため、http と https 以外のスキームを受け付けない。ホストの有無、URI に含まれる認証情報、URI の長さは検査しない。値は組み込む側が登録し、クライアントは変えられない。
+- 関係する要求: oidc-core/scope/profile
+- 根拠にする制約:
+  - session/claim-value/address-member-name 住所のメンバーの名前は1文字以上64文字以下の ASCII の文字列である
+  - session/claim-value/address-text 住所の文字列は1文字以上1024文字以下の ASCII の文字列である
+  - session/claim-value/birthdate 生年月日は1文字以上10文字以下の ASCII の文字列である
+  - session/claim-value/display-text 表示用のクレームの値は1文字以上256文字以下の ASCII の文字列である
+  - session/claim-value/email-address メールアドレスは1文字以上254文字以下の ASCII の文字列である
+  - session/claim-value/language-tag 言語は1文字以上64文字以下の ASCII の文字列である
+  - session/claim-value/phone-number 電話番号は1文字以上32文字以下の ASCII の文字列である
+  - session/claim-value/time-zone タイムゾーンは1文字以上64文字以下の ASCII の文字列である
+  - session/claim-value/web-uri profile、picture、website のクレームの値は、スキームが http か https の絶対 URI である
+- 根拠にする不変条件:
+  - なし
+
+### saniwa/userinfo/claims-supported-matches-response: claims_supported は、UserInfo か ID Token で返すことのあるクレームと一致させる
+
+- 理由: OpenID Connect Discovery 1.0 は、claims_supported に、値を返せる可能性のあるクレームを示すことを勧める。saniwa は標準より厳しくし、公開する内容と応答を一致させる。このため、クレームの JSON の名前は DSL の1か所で定義し、UserInfo の値の組み立てとメタデータの両方に使う。
+- 関係する要求: oidc-discovery/metadata/claims-supported
+- 根拠にする制約:
+  - session/user-info/id-token-claims ID Token に含めるクレームの名前を、メタデータで公開する
+  - session/user-info/subject-claim scope によらず返すクレームを sub とし、ほかのクレームと合わせてメタデータで公開する
+- 根拠にする不変条件:
+  - session/invariant/user-info-claims-published UserInfo で返すクレームと sub の名前は、メタデータの claims_supported に含まれる。値の無い属性からは、sub のほかにクレームを返さない
+
 ### saniwa/userinfo/no-query-token: アクセストークンは Authorization ヘッダーか本文で受け取り、URL では受け取らない
 
 - 理由: URL はログや履歴に残る。クエリに access_token があれば、使わずに invalid_request を返す。
@@ -6557,10 +6653,31 @@
 - 根拠にする不変条件:
   - session/invariant/bearer-request-checked UserInfo のアクセストークンを調べるのは、1つの方法で送られたときだけである。形式の誤りは HTTP 400 と invalid_request、使えないトークンは HTTP 401 と invalid_token、認証情報の無いリクエストは HTTP 401 で、エラーコードを付けずに返す
 
-### saniwa/userinfo/values-from-host: クレームの値は、組み込むアプリケーションが渡す
+### saniwa/userinfo/unverified-returned: 確認していないメールアドレスと電話番号も、false を添えて返す
 
-- 理由: 利用者の属性は、アプリケーションが持つ。規則は、どのクレームを返してよいかと、sub を決める。許さないクレームと、値の無いクレームを応答から除くことは、HTTP の層の要求とする。HTTP の層は未実装で、DSL から設計し直す。アカウントが無くなっていれば、invalid_token を返す。
+- 理由: OpenID Connect Core 1.0 の 5.1 の定義は、email_verified と phone_number_verified の値に false を認める。確認していないことは false で伝わるため、値を省かない。値を信頼するかどうかは、クライアントが判断する。
+- 関係する要求: oidc-core/scope/email、oidc-core/scope/phone
+- 根拠にする制約:
+  - なし
+- 根拠にする不変条件:
+  - なし
+
+### saniwa/userinfo/values-from-host: 利用者の属性は組み込むアプリケーションが渡し、返すクレームと値は規則が決める
+
+- 理由: 利用者の属性は、アプリケーションが持つ。アプリケーションは、属性を型の値として渡す。規則は、返すクレームの JSON の名前と値を決め、許さないクレームと値の無いクレームを除く。アカウントが無くなっていれば、invalid_token を返す。
 - 関係する要求: oidc-core/userinfo/omit-missing、oidc-core/userinfo/sub
+- 根拠にする制約:
+  - session/user-info/omit-empty-address 住所のメンバーがすべて無ければ、address ごと省く
+  - session/user-info/omit-missing-claim 値の無いクレームは、応答から省く
+  - session/user-info/released-with-value 返してよいクレームのうち、値があるものだけを返す
+  - session/user-info/unknown-account 利用者がいなくなったアクセストークンは、使えないトークンと同じ invalid_token とする
+- 根拠にする不変条件:
+  - なし
+
+### saniwa/userinfo/verified-with-value: メールアドレスと電話番号は、確認済みかどうかと1組にして受け取る
+
+- 理由: 値と確認の結果を別々に受け取ると、値を替えた後に古い確認の結果が残る組み合わせと、値の無い確認の結果を作れる。1組にして、値がある場合だけ email_verified と phone_number_verified を返す。
+- 関係する要求: oidc-core/scope/email、oidc-core/scope/phone
 - 根拠にする制約:
   - なし
 - 根拠にする不変条件:
@@ -6627,6 +6744,7 @@
   - tokenIdOf
   - tokenResponse
   - userInfo
+  - userInfoErrorResponse
   - usesMetadataDocument
 - 数えなくなった制約:
   - なし
@@ -6649,6 +6767,9 @@ OP が主体か主体が明示されていない必須の要求のうち、適�
 - oauth-cimd/url/no-userinfo: 不変条件が無い。client_id の URL の判定 (isClientIdentifierUrl) で確認し、認可の開始がこの規則を使う。検査用の対応表は正しい URL の代表値だけを持つため、不変条件では確認していない。評価器の単体テストで確認する。
 - oauth-cimd/url/path-required: 不変条件が無い。client_id の URL の判定 (isClientIdentifierUrl) で確認し、認可の開始がこの規則を使う。検査用の対応表は正しい URL の代表値だけを持つため、不変条件では確認していない。評価器の単体テストで確認する。
 - oidc-core/authorization-endpoint/get-and-post: 制約と不変条件が無い。HTTP のメソッドはモデルに無い。GET と POST を受け付けることは、HTTP の層の要求である。外側の層は未実装で、DSL から設計し直すため、この要求は確認していない。
+- oidc-core/claims/email-syntax: 制約と不変条件が無い。EmailAddress は文字集合と長さだけを検査し、addr-spec の構文を検査しない。値は組み込む側が登録する。組み込む側は、この要求を満たす値だけを渡す。
+- oidc-core/claims/picture-image: 制約と不変条件が無い。WebUri はスキームと URI の文字だけを検査し、参照先が画像であるかを検査しない。値は組み込む側が登録する。組み込む側は、この要求を満たす値だけを渡す。
+- oidc-core/claims/verified-phone-format: 制約と不変条件が無い。PhoneNumber は文字集合と長さだけを検査し、確認済みの場合も E.164 と RFC 3966 の形式を検査しない。値は組み込む側が登録する。組み込む側は、この要求を満たす値だけを渡す。
 - oidc-core/id-token/aud: 制約が無い。aud は、コードが持つ client_id の代入で、条件を持たないため、制約は無い。交換したクライアントとの一致を、不変条件 (idTokenBound) で確認する。
 - oidc-core/id-token/iat: 制約が無い。iat は、交換の時刻の代入で、条件を持たないため、制約は無い。交換の時刻との一致を、不変条件 (idTokenBound) で確認する。
 - oidc-core/id-token/signed: 制約と不変条件が無い。署名は純粋関数の外側の要求である。モデルは ID Token の内容までを扱い、署名した文字列を持たないため、制約も不変条件も無い。外側の層は未実装で、DSL から設計し直すため、この要求は確認していない。
@@ -6707,7 +6828,6 @@ OP が主体でない要求と、任意の要求のうち、どの制約も不�
 - oidc-core/redirect-uri/required: RP が主体である。モデルの認可リクエストは redirect_uri を必ず持つ。
 - oidc-core/token-request/redirect-uri-omitted: MAY で、redirect_uri の無い交換を受け付けない。checkTokenRequest が invalid_request で拒否する。
 - oidc-core/userinfo/cors: モデルに HTTP の層が無いため、制約と不変条件が無い。CORS の応答は HTTP の層の処理である。TypeScript の参考実装 (examples/typescript-op/http/cors.ts) は手書きのコードで UserInfo エンドポイントの CORS に対応し、tests/example-cors.test.ts がその動作を確認している。生成するコードは CORS に対応しない。
-- oidc-core/userinfo/omit-missing: モデルにクレームの値が無いため、制約が無い。値の無いクレームを応答から除くことは、HTTP の層の要求である。外側の層は未実装で、DSL から設計し直すため、この要求は確認していない。
 - oidc-dcr/application-type/web-no-localhost: Implicit Grant を使う web クライアントに限る要求で、RP が主体である。モデルにグラント種別が無いため適用しない。web クライアントのホスト名の localhost は、設計判断により制限しない。
 - oidc-discovery/cors/authorization-endpoint: NOT RECOMMENDED で OP が主体である。モデルに HTTP の層が無いため、制約と不変条件が無い。CORS の応答は HTTP の層の処理である。TypeScript の参考実装 (examples/typescript-op/http/cors.ts) の手書きのコードは、認可エンドポイントに CORS のヘッダーを付けない。tests/example-cors.test.ts がその動作を確認している。生成するコードは CORS に対応しない。
 - oidc-discovery/cors/client-accessed-endpoints: SHOULD で OP が主体である。モデルに HTTP の層が無いため、制約と不変条件が無い。CORS の応答は HTTP の層の処理である。TypeScript の参考実装 (examples/typescript-op/http/cors.ts) は手書きのコードで対応し、tests/example-cors.test.ts がその動作を確認している。参考実装が対応するのは、トークンエンドポイント、UserInfo、jwks_uri、openid-configuration である。参考実装に Dynamic Client Registration のエンドポイントは無い。生成するコードは CORS に対応しない。

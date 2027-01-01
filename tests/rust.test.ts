@@ -30,6 +30,7 @@ import { textModule, textProbesOf } from "./support/text-types.ts";
 import { formatModule, formatProbes } from "./support/format-types.ts";
 import { casesOf, expectedKeys, failed, requestLines, responseKeys } from "./support/wire.ts";
 import type { Case } from "./support/wire.ts";
+import { userInfoCases } from "./support/user-info-cases.ts";
 
 const rustDir = path.join(repoRoot, "generated", "rust");
 const workDir = path.join(checkOutDir, `rust-${process.pid}`);
@@ -55,7 +56,7 @@ const harnessFor = (name: string, crate: string, m: Module, fns: readonly string
   buildHarness(path.join(workDir, name), crate, conversionsOf(m, { functions: fns, types: typesOf(m), configurable: implementationOptions.configurable }), externTable(m, []));
 
 const samples = 1000;
-const cases: readonly Case[] = [...casesOf(model, functions, samples), ...scenarioOf(model), ...clientDocumentScenario, ...clientIdentifierVectors, ...oauthScopeCases];
+const cases: readonly Case[] = [...casesOf(model, functions, samples), ...scenarioOf(model), ...clientDocumentScenario, ...clientIdentifierVectors, ...oauthScopeCases, ...userInfoCases];
 const expected = expectedKeys(model, cases);
 const onlyOf = (name: string, keys: readonly string[], all: readonly Case[] = cases): readonly string[] => keys.filter((_, i) => all[i]?.fn === name);
 
