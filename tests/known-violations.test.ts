@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { runMutants } from "../src/cli/check.ts";
 import type { CheckOptions } from "../src/cli/check.ts";
-import { checkKnownViolations, expectationOf, meets, scopeProperties, universeScope } from "../src/cli/scope-check.ts";
+import { checkKnownViolations, meets, scopeProperties, shortfallOf, universeScope } from "../src/cli/scope-check.ts";
 import { defaultTlcSettings } from "../src/cli/tlc.ts";
 import type { ScopeReachRun } from "../src/cli/reach.ts";
 import type { TlcOutcome } from "../src/cli/tlc.ts";
@@ -92,22 +92,21 @@ describe("変異の対象と既知の違反", () => {
   });
 });
 
-describe("対照の検査範囲の判定", () => {
+describe("期待する検査結果の判定", () => {
   const exhausted: TlcOutcome = { kind: "exhausted", generated: 2, distinct: 2, depth: 2 };
   const partial: TlcOutcome = { kind: "partial", generated: 2, distinct: 2, depth: 2 };
-  const names = tiny.invariants.map((i) => i.name);
 
-  it("既知の違反がある不変条件を確かめる検査は、全状態の探索を求める", () => {
-    expect(expectationOf(tiny.scopes, scopeProperties(sealedScope, names).holding)).toBe("proved");
+  it("成立の期待は、全状態の探索だけを満たすとする", () => {
+    expect([meets("holds", exhausted), meets("holds", partial)]).toEqual([true, false]);
   });
 
-  it("既知の違反と関係の無い検査は、途中までの探索を成立とする", () => {
-    expect(expectationOf(tiny.scopes, scopeProperties(leakingScope, names).holding)).toBe("holds");
+  it("到達と違反の期待も、時間切れでは満たすとしない", () => {
+    expect([meets("observed", partial), meets("violated", partial)]).toEqual([false, false]);
   });
 
-  it("時間切れは、全状態の探索を求める検査では成立にしない", () => {
-    expect([meets("proved", exhausted), meets("proved", partial)]).toEqual([true, false]);
-    expect([meets("holds", exhausted), meets("holds", partial)]).toEqual([true, true]);
+  it("時間切れのときだけ、時間の上限を延ばすように案内する", () => {
+    expect(shortfallOf(partial)).toBe("。時間切れのため判定できません。--tlc-timeout で時間の上限を延ばしてください");
+    expect(shortfallOf(exhausted)).toBe("");
   });
 });
 
