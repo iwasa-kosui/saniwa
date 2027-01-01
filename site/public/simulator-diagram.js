@@ -2,8 +2,7 @@ import { prefersStill } from "./ui.js";
 
 const width = 168;
 const nodeWidth = 112;
-const nodeHeight = 38;
-const gap = 26;
+const sizes = { regular: { nodeHeight: 38, gap: 26, idY: 16, jaY: 30 }, compact: { nodeHeight: 29, gap: 12, idY: 12, jaY: 24 } };
 
 const create = (name, attributes, parent) => {
   const element = document.createElementNS("http://www.w3.org/2000/svg", name);
@@ -16,7 +15,9 @@ const write = (parent, y, content, className) => {
   create("text", { x: width / 2, y, class: className }, parent).textContent = content;
 };
 
-export const createMachine = (host, { key, title, states, bad }, edges) => {
+export const createMachine = (host, { key, title, states, bad }, edges, compact) => {
+  const { nodeHeight, gap, idY, jaY } = compact ? sizes.compact : sizes.regular;
+  host.querySelector("svg")?.remove();
   const height = states.length * nodeHeight + (states.length - 1) * gap + 4;
   const svg = create("svg", { viewBox: `0 0 ${width} ${height}`, role: "img" }, host);
   const defs = create("defs", {}, svg);
@@ -51,8 +52,8 @@ export const createMachine = (host, { key, title, states, bad }, edges) => {
     create("rect", { x: center - nodeWidth / 2, y: top(i), width: nodeWidth, height: nodeHeight, rx: 8 }, node);
     if (id === "None") write(node, top(i) + nodeHeight / 2 + 4, ja, "state-ja");
     else {
-      write(node, top(i) + 16, id, "state-id");
-      write(node, top(i) + 30, ja, "state-ja");
+      write(node, top(i) + idY, id, "state-id");
+      write(node, top(i) + jaY, ja, "state-ja");
     }
     return [id, node];
   }));

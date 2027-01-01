@@ -9,6 +9,7 @@ import saniwa.runtime.ValueSet;
 public record Code(
   AccountId account,
   ClientId client,
+  RegistrationSource source,
   RedirectUri redirectUri,
   Option<CodeChallenge> codeChallenge,
   Option<Nonce> nonce,
@@ -20,6 +21,7 @@ public record Code(
   public Code {
     Objects.requireNonNull(account, "account");
     Objects.requireNonNull(client, "client");
+    Objects.requireNonNull(source, "source");
     Objects.requireNonNull(redirectUri, "redirectUri");
     Objects.requireNonNull(codeChallenge, "codeChallenge");
     Objects.requireNonNull(nonce, "nonce");
@@ -30,38 +32,42 @@ public record Code(
   }
 
   public Code withAccount(AccountId account) {
-    return new Code(account, client, redirectUri, codeChallenge, nonce, scopes, authTime, expiresAt, state);
+    return new Code(account, client, source, redirectUri, codeChallenge, nonce, scopes, authTime, expiresAt, state);
   }
 
   public Code withClient(ClientId client) {
-    return new Code(account, client, redirectUri, codeChallenge, nonce, scopes, authTime, expiresAt, state);
+    return new Code(account, client, source, redirectUri, codeChallenge, nonce, scopes, authTime, expiresAt, state);
+  }
+
+  public Code withSource(RegistrationSource source) {
+    return new Code(account, client, source, redirectUri, codeChallenge, nonce, scopes, authTime, expiresAt, state);
   }
 
   public Code withRedirectUri(RedirectUri redirectUri) {
-    return new Code(account, client, redirectUri, codeChallenge, nonce, scopes, authTime, expiresAt, state);
+    return new Code(account, client, source, redirectUri, codeChallenge, nonce, scopes, authTime, expiresAt, state);
   }
 
   public Code withCodeChallenge(Option<CodeChallenge> codeChallenge) {
-    return new Code(account, client, redirectUri, codeChallenge, nonce, scopes, authTime, expiresAt, state);
+    return new Code(account, client, source, redirectUri, codeChallenge, nonce, scopes, authTime, expiresAt, state);
   }
 
   public Code withNonce(Option<Nonce> nonce) {
-    return new Code(account, client, redirectUri, codeChallenge, nonce, scopes, authTime, expiresAt, state);
+    return new Code(account, client, source, redirectUri, codeChallenge, nonce, scopes, authTime, expiresAt, state);
   }
 
   public Code withScopes(ValueSet<Scope> scopes) {
-    return new Code(account, client, redirectUri, codeChallenge, nonce, scopes, authTime, expiresAt, state);
+    return new Code(account, client, source, redirectUri, codeChallenge, nonce, scopes, authTime, expiresAt, state);
   }
 
   public Code withAuthTime(long authTime) {
-    return new Code(account, client, redirectUri, codeChallenge, nonce, scopes, authTime, expiresAt, state);
+    return new Code(account, client, source, redirectUri, codeChallenge, nonce, scopes, authTime, expiresAt, state);
   }
 
   public Code withExpiresAt(long expiresAt) {
-    return new Code(account, client, redirectUri, codeChallenge, nonce, scopes, authTime, expiresAt, state);
+    return new Code(account, client, source, redirectUri, codeChallenge, nonce, scopes, authTime, expiresAt, state);
   }
 
   public Code withState(CodeState state) {
-    return new Code(account, client, redirectUri, codeChallenge, nonce, scopes, authTime, expiresAt, state);
+    return new Code(account, client, source, redirectUri, codeChallenge, nonce, scopes, authTime, expiresAt, state);
   }
 }

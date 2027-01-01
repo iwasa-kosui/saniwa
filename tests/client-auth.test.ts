@@ -53,6 +53,7 @@ describe("コードの交換とクライアント認証の順序", () => {
     record({
       account: "a1",
       client: "c1",
+      source: tag("Preregistered"),
       redirectUri: uri,
       codeChallenge: tag("Some", run("s256Challenge", [verifier])),
       nonce: tag("None"),
@@ -140,11 +141,11 @@ describe("PKCE の設定", () => {
   });
 
   const start = (client: string, redirectUri: string, codeChallenge: Value, pkce: string): string => {
-    const params = record({ browser: "b1", client, redirectUri, prompt: "none", maxAge: tag("None"), idTokenHint: tag("None"), codeChallenge, nonce: tag("None"), clientState: tag("None"), challengeMethod: "S256", responseType: "code", scope: "openid", requestObject: tag("Absent"), malformed: false });
+    const params = record({ browser: "b1", client, redirectUri, prompt: "none", maxAge: tag("None"), idTokenHint: tag("None"), codeChallenge, nonce: tag("None"), clientState: tag("None"), challengeMethod: "S256", responseType: "code", scope: "openid", requestObject: tag("Absent"), malformed: false, document: tag("None") });
     const ctx = record({
       accounts: { kind: "set", items: ["a1"] },
       session: { kind: "map", entries: [["a1", 0]] },
-      consents: { kind: "set", items: [record({ account: "a1", client, scope: tag("Openid") })] },
+      consents: { kind: "set", items: [record({ account: "a1", client, source: tag("Preregistered"), scope: tag("Openid") })] },
     });
     const started = run("startRequest", [params, ctx, 0, "k1", "h1", settings(pkce)]);
     if (typeof started !== "object" || !("kind" in started) || started.kind !== "record") throw new Error("レコードではありません");
@@ -166,7 +167,7 @@ describe("PKCE の設定", () => {
   it("code_challenge と code_verifier は、両方あって一致するか、両方無いときだけ受け付ける", () => {
     const matches = (codeChallenge: Value, presented: Value) =>
       run("verifierMatches", [
-        record({ account: "a1", client: "c1", redirectUri: uri, codeChallenge, nonce: tag("None"), authTime: 0, expiresAt: 2, state: tag("Issued") }),
+        record({ account: "a1", client: "c1", source: tag("Preregistered"), redirectUri: uri, codeChallenge, nonce: tag("None"), authTime: 0, expiresAt: 2, state: tag("Issued") }),
         presented,
       ]);
     expect(matches(challenge, tag("Some", verifier))).toBe(true);

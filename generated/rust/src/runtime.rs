@@ -176,13 +176,24 @@ pub fn check_string(
     if !text.bytes().all(|byte| charset.allows(byte)) {
         return Err(ParseError::new(type_name, format!("文字集合 {} に含まれない文字があります", charset.name())));
     }
-    if let Some(min) = min_length.filter(|min| text.len() < *min) {
+    check_length(type_name, &text, min_length, max_length)?;
+    Ok(text)
+}
+
+fn check_length(
+    type_name: &'static str,
+    text: &str,
+    min_length: Option<usize>,
+    max_length: Option<usize>,
+) -> Result<(), ParseError> {
+    let length = text.chars().count();
+    if let Some(min) = min_length.filter(|min| length < *min) {
         return Err(ParseError::new(type_name, format!("長さが下限 {min} 未満です")));
     }
-    if let Some(max) = max_length.filter(|max| text.len() > *max) {
+    if let Some(max) = max_length.filter(|max| length > *max) {
         return Err(ParseError::new(type_name, format!("長さが上限 {max} を超えています")));
     }
-    Ok(text)
+    Ok(())
 }
 
 /// スキームを持つ URI の構文に合うか検査する。`schemes` が無ければ、どのスキームも許す

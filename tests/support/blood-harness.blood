@@ -1,0 +1,94 @@
+namespace harness
+
+pub struct BadInput {
+    reason: str
+}
+
+pub struct Table {
+    results: Map<str, str>
+}
+
+fn Table.find(table: Table, name: str, argument: str) -> str { saniwa.map_at(table.results, "$name\n$argument") }
+
+fn quoted(text: str) -> str { std.json.encode(text.clone()) }
+
+fn joined(items: Vec<str>) -> str { std.text.join(items.clone(), ",") }
+
+fn tagged(tag: str, value: str) -> str { "{\"tag\":\"$tag\",\"value\":$value}" }
+
+fn bare(tag: str) -> str { "{\"tag\":\"$tag\"}" }
+
+fn hex(bytes: [u8]) -> str { "{\"bytes\":\"${std.enc.hex_str(bytes)}\"}" }
+
+fn unhex(c: std.json.Cursor) -> Vec<u8> fails { std.json.Bad, BadInput } {
+    let text = c.field("bytes")?.as_str()?
+    try { std.enc.hex_decode_vec(text)? } catch { std.Malformed { .. } => fail BadInput { reason: "16進数ではありません" } }
+}
+
+fn tag_of(c: std.json.Cursor) -> str fails { std.json.Bad } { c.field("tag")?.as_str()? }
+
+fn argument_key(c: std.json.Cursor) -> str fails { std.json.Bad } {
+    if c.kind()? is .Str {
+        c.as_str()?
+    } else {
+        c.field("bytes")?.as_str()?
+    }
+}
+
+fn raw_text(c: std.json.Cursor) -> str fails { std.json.Bad, std.Malformed } { std.bytes.to_str(c.raw()?)? }
+
+fn respond(rules: session.Rules<Table>, request: std.json.Cursor) -> str fails { std.json.Bad, BadInput } {
+    let value = if request.get_field("fn")? is .Some(name) {
+        call(rules, name.as_str()?, request.field("args")?)?
+    } else if request.get_field("parse")? is .Some(name) {
+        parses(name.as_str()?, request.field("input")?)?
+    } else if request.get_field("const")? is .Some(name) {
+        constant(rules, name.as_str()?)?
+    } else {
+        definition(request.field("definition")?.as_str()?, request.field("input")?)?
+    }
+    "{\"ok\":$value}"
+}
+
+fn answer(rules: session.Rules<Table>, request: std.json.Cursor) -> str {
+    try {
+        respond(rules, request)?
+    } catch {
+        std.json.Bad { .. } => "{\"fatal\":\"JSON を読めません\"}",
+        BadInput { reason } => "{\"fatal\":${quoted(reason)}}",
+    }
+}
+
+pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.json.Bad, BadInput } {
+    let input = std.sys.Stdio.read_all_bytes(std.u64.MAX)?.to_str()?
+    let results: Map<str, str> = Map.new()
+    let config = session.Config.model_checking()
+    let requests: Vec<str> = []
+    for line in input.lines() {
+        if line.is_empty() {
+            continue
+        }
+        let c = std.json.Cursor.new(std.bytes.of_str(line))
+        if c.get_field("extern")? is .Some(name) {
+            results.insert("${name.as_str()?}\n${argument_key(c.field("argument")?)?}", raw_text(c.field("result")?)?)
+        } else if c.get_field("setting")? is .Some(name) {
+            configure(mut config, name.as_str()?, c.field("value")?.as_i64()?)?
+        } else {
+            requests.push(line.clone())
+        }
+    }
+    match session.Rules.new(Table { results }, move config) {
+        .Ok(rules) => {
+            for line in requests {
+                let response = answer(rules, std.json.Cursor.new(std.bytes.of_str(line)))
+                std.sys.Stdio.write_out("$response\n")?
+            }
+        }
+        .Err(refused) => {
+            let reason = quoted("設定 ${refused.setting} が条件に反しています")
+            for _line in requests {
+                std.sys.Stdio.write_out("{\"error\":$reason}\n")?
+            }
+        }
+    }
+}

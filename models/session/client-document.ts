@@ -3,20 +3,20 @@ import {
 } from "../../src/dsl/core.ts";
 import type { ConstraintSpec, FnSpec, P, T } from "../../src/dsl/core.ts";
 import * as dec from "./decisions.ts";
-import { supportedGrantTypeNames } from "./http.ts";
 import { issuer, parseServerUri } from "./id-token.ts";
-import { supportedResponseTypeNames } from "./parameters.ts";
-import { isHttpLoopbackUri, registrationFindings } from "./redirect-uri.ts";
+import { supportedGrantTypeNames, supportedResponseTypeNames } from "./parameters.ts";
+import { isAddressHost, isHttpLoopbackUri, isLocalhostName, loopbackHosts, parseRedirectUri, registeredClients, registrationFindings } from "./redirect-uri.ts";
 import * as rq from "./requirements.ts";
 import {
-  ApplicationType, ClientAuthentication, ClientDocument, ClientId, ClientRegistration, DocumentAuthMethod, DocumentCredential, DocumentFailure, DocumentGrantType, DocumentResponse, DocumentResponseType, PathSegment,
+  ApplicationType, ClientAuthentication, ClientDocument, ClientId, ClientIdMetadataDocuments, ClientPresentation, ClientRegistration, DocumentAuthMethod, DocumentCredential, DocumentFailure, DocumentGrantType, DocumentResponse, DocumentResponseType, PathSegment, RedirectUri,
   UriError, UriFragment, UriParts, UriPath, UriQuery, UriScheme, UriUserinfo,
 } from "./types.ts";
 
 const param = <A>(name: string, t: T<A>): P<A> => [name, t];
 const spec = (name: string, summary: string): FnSpec => ({ name, summary });
 
-const laterOperation = "文書を拒否することだけを扱う。リクエストへの応答は、認可の操作につなぐ変更で扱う。";
+const rejectionOnly =
+  "文書を拒否することだけを扱う。認可リクエストの中止は discoveredRegistrationOf が扱う。草案は、認可エンドポイントで invalid_client を返す方法を定めないため、利用者に画面を返す。";
 
 export const interpretClientIdentifier = extern1Failing(
   {
@@ -139,7 +139,7 @@ export const clientIdentifierPartsAllowed = fn1(
 export const isClientIdentifierUrl = fn1(
   spec(
     "isClientIdentifierUrl",
-    "client_id が、クライアントのメタデータ文書の URL として正しいか判定する。外側の層は、リクエストの client_id を正規化せずに渡す。この規則は、client_id が登録済みかどうかと、文書による登録を使う設定かどうかを判定しない。このため、外側の層は、この規則の結果だけで文書を取得しない。この規則は、ホストが IP アドレスの client_id も正しいと判定する。外側の層は、名前を解決した後に実際に接続するアドレスを確認し、特別用途の IP アドレス (RFC 6890) には接続しない。ホストが IP アドレスの client_id でも、同じ確認を行う。この規則は、client_id を saniwa 自身の発行者の識別子とだけ比べる。外側の層は、信頼するほかの認可サーバーかリソースサーバーの識別子と、文字列として等しい client_id の文書を使わない",
+    "client_id が、クライアントのメタデータ文書の URL として正しいか判定する。外側の層は、リクエストの client_id を正規化せずに渡す。この規則は、client_id が登録済みかどうかと、文書による登録を使う設定かどうかを判定しない。このため、外側の層は、この規則の結果だけで文書を取得せず、usesMetadataDocument の結果で決める。この規則は、ホストが IP アドレスの client_id も正しいと判定する。外側の層は、名前を解決した後に実際に接続するアドレスを確認し、特別用途の IP アドレス (RFC 6890) には接続しない。ホストが IP アドレスの client_id でも、同じ確認を行う。この規則は、client_id を saniwa 自身の発行者の識別子とだけ比べる。外側の層は、信頼するほかの認可サーバーかリソースサーバーの識別子と、文字列として等しい client_id の文書を使わない",
   ),
   param("client", ClientId),
   boolT,
@@ -149,7 +149,7 @@ export const isClientIdentifierUrl = fn1(
         {
           id: "session/client-identifier/parts",
           title: "解釈できた client_id は、部品ごとの条件で判定する。ポートの有無と値は条件にしない",
-          basis: [applies(rq.cimdUrlPort), byDecision(dec.clientIdentifierIsNotEnough)],
+          basis: [applies(rq.cimdUrlPort), byDecision(dec.clientIdentifierIsNotEnough), byDecision(dec.documentFetchConditions)],
         },
         arm("parts", (parts) => clientIdentifierPartsAllowed.call(parts)),
       ),
@@ -162,6 +162,112 @@ export const isClientIdentifierUrl = fn1(
         () => bool(false),
       ),
     }),
+);
+
+export const clientIdMetadataDocuments = constant("clientIdMetadataDocuments", ClientIdMetadataDocuments, ClientIdMetadataDocuments.of("Enabled"), {
+  id: "session/config/client-id-metadata-documents",
+  title: "クライアントのメタデータ文書による登録を使うかを、配備ごとに決める",
+  basis: [byDecision(dec.clientDocumentSetting)],
+});
+
+export const clientDocumentsEnabled = fn0(
+  spec("clientDocumentsEnabled", "クライアントのメタデータ文書による登録を使う設定か判定する"),
+  boolT,
+  () =>
+    constraint(
+      {
+        id: "session/client-document/enabled",
+        title: "設定が Enabled のときだけ、文書による登録を使い、メタデータで対応を示す",
+        basis: [applies(rq.cimdMetadataSupport), byDecision(dec.clientDocumentSetting), byDecision(dec.metadataByRule)],
+      },
+      clientIdMetadataDocuments.eq(ClientIdMetadataDocuments.of("Enabled")),
+    ),
+);
+
+export const usesMetadataDocument = fn1(
+  spec(
+    "usesMetadataDocument",
+    "クライアントのメタデータ文書で登録内容を決める client_id か判定する。設定 clientIdMetadataDocuments が Enabled で、client_id が登録済みでなく、client_id が文書の URL として正しいときだけ、真を返す。外側の層は、認可リクエストの client_id でこの規則を呼び、真のときだけ、client_id の文字列を変えずに取得先の URL として、文書を取得する。外側の層は、受け取った応答を、認可の開始の操作の document に渡す。この規則が偽のときと、応答を受け取れなかったときは、document に None を渡す。外側の層は、コードの交換では文書を取得しない。取得するときに外側の層が守る条件は、isClientIdentifierUrl、documentReadLimit、documentRegistration の説明に従う",
+  ),
+  param("client", ClientId),
+  boolT,
+  (client) =>
+    clientDocumentsEnabled.call()
+      .and(constraint(
+        {
+          id: "session/client-document/not-registered",
+          title: "登録済みの client_id には、文書を使わない",
+          basis: [byDecision(dec.registeredClientFirst)],
+        },
+        registeredClients.keys().contains(client).not(),
+      ))
+      .and(isClientIdentifierUrl.call(client)),
+);
+
+export const presentationOf = fn2(
+  spec("presentationOf", "client_id と redirect_uri の部品から、文書で登録したクライアントの画面に表示する値を作る"),
+  param("clientParts", UriParts),
+  param("redirectParts", UriParts),
+  ClientPresentation,
+  (clientParts, redirectParts) =>
+    ClientPresentation.make({
+      host: clientParts.get("host"),
+      port: clientParts.get("port"),
+      redirectHost: redirectParts.get("host"),
+      redirectPort: redirectParts.get("port"),
+      redirectScheme: redirectParts.get("scheme"),
+      mayReachLocalApp: constraint(
+        {
+          id: "session/client-document/non-https-destination",
+          title: "redirect_uri のスキームが https でなければ、利用者の端末のアプリに届く可能性があると示す",
+          basis: [byDecision(dec.discoveredClientPresentation)],
+        },
+        redirectParts.get("scheme").neq(UriScheme.lit("https")),
+      ).or(constraint(
+        {
+          id: "session/client-document/loopback-destination",
+          title: "redirect_uri のホストが 127.0.0.1、[::1]、localhost か、末尾の要素が localhost の名前なら、スキームによらず、利用者の端末のアプリに届く可能性があると示す",
+          basis: [byDecision(dec.discoveredClientPresentation), byDecision(dec.redirectAddressNotation)],
+        },
+        loopbackHosts.contains(redirectParts.get("host")).or(isLocalhostName.call(redirectParts.get("host"))),
+      )),
+    }),
+);
+
+const uninterpretable: ConstraintSpec = {
+  id: "session/client-document/presented-parts",
+  title: "画面に渡す値は、client_id と redirect_uri を URL として解釈できるときだけ作る。受け付けた認可リクエストの値は、どちらも解釈できる",
+  basis: [byDecision(dec.discoveredClientPresentation)],
+};
+
+export const clientPresentation = fn2(
+  spec(
+    "clientPresentation",
+    "文書で登録するクライアントについて、画面に表示する値を返す。host と port は client_id のホスト名とポートである。redirectHost、redirectPort、redirectScheme は redirect_uri のホスト名、ポート、スキームである。port と redirectPort は、URL に書かれたポートを持ち、URL にポートが書かれていなければ None になる。mayReachLocalApp は、redirect_uri が利用者の端末のアプリに届く可能性があるときに真になる。https 以外のスキームと、ループバックのホストが該当する。名前を解決した結果は調べない。登録済みのクライアントには None を返す。redirect_uri には、受け付けた認可リクエストの値を渡す。組み込むアプリケーションは host を表示する。port が Some なら、組み込むアプリケーションはポートも表示する。redirectPort が Some なら、組み込むアプリケーションは redirect_uri のポートも表示する。mayReachLocalApp が真なら、組み込むアプリケーションは、利用者の端末のアプリに認可コードを送る可能性があることを警告する。組み込むアプリケーションは、発行の完了の要求で確認の画面を表示する場合も、同じように表示する",
+  ),
+  param("client", ClientId),
+  param("redirectUri", RedirectUri),
+  optionOf(ClientPresentation),
+  (client, redirectUri) =>
+    ifElse(
+      constraint(
+        {
+          id: "session/client-document/presented",
+          title: "文書で登録するクライアントには、client_id のホスト名とポートと、redirect_uri のホスト名、ポート、スキームを、画面に渡す",
+          basis: [partial(rq.cimdHostnameDisplay, "画面に渡すことだけを扱う。表示は外側の層の要求である。"), byDecision(dec.discoveredClientPresentation)],
+        },
+        usesMetadataDocument.call(client),
+      ),
+      matchResult(parseClientIdentifier.call(client), {
+        Ok: arm("clientParts", (clientParts) =>
+          matchResult(parseRedirectUri.call(redirectUri), {
+            Ok: arm("redirectParts", (redirectParts) => some(presentationOf.call(clientParts, redirectParts))),
+            Err: () => none(ClientPresentation),
+          }, uninterpretable)),
+        Err: () => none(ClientPresentation),
+      }, uninterpretable),
+      none(ClientPresentation),
+    ),
 );
 
 export const maxDocumentBytes = constant("maxDocumentBytes", intT, int(5120), {
@@ -244,6 +350,21 @@ export const readDocument = fn1(
         ),
       }),
       err(ClientDocument, DocumentFailure.of("UnexpectedStatus")),
+    ),
+);
+
+export const isTemporaryDocumentStatus = fn1(
+  spec("isTemporaryDocumentStatus", "文書の応答の状態コードが、再試行で成功する場合がある一時的な失敗を示すか判定する"),
+  param("status", intT),
+  boolT,
+  (status) =>
+    constraint(
+      {
+        id: "session/client-document/temporary-status",
+        title: "文書の応答の状態コードが 408、429、500から599のいずれかなら、一時的な失敗とする",
+        basis: [byDecision(dec.clientDocumentScreens)],
+      },
+      status.eq(int(408)).or(status.eq(int(429))).or(status.ge(int(500)).and(status.le(int(599)))),
     ),
 );
 
@@ -403,7 +524,7 @@ export const documentAuthenticationFailure = fn1(
             basis: [
               applies(rq.cimdAuthSelectSupported),
               applies(rq.cimdAuthIgnoreUnsupported),
-              partial(rq.cimdAuthUnsupported, laterOperation),
+              partial(rq.cimdAuthUnsupported, rejectionOnly),
               byDecision(dec.documentPublicClientOnly),
             ],
           },
@@ -457,7 +578,7 @@ export const supportsDeclaredGrantType = fn1(
         title: "文書の grant_types は、OP が対応する値を1つ以上含む",
         basis: [
           partial(rq.cimdIntersection, "grant_types の共通部分が空かどうかだけを扱う。"),
-          partial(rq.cimdEmptyIntersection, `grant_types だけを扱う。${laterOperation}`),
+          partial(rq.cimdEmptyIntersection, `grant_types だけを扱う。${rejectionOnly}`),
         ],
       },
       declaredGrantTypes.call(document).exists("grantType", (grantType) => documentGrantTypes.contains(grantType)),
@@ -475,7 +596,7 @@ export const supportsDeclaredResponseType = fn1(
         title: "文書の response_types は、OP が対応する値を1つ以上含む",
         basis: [
           partial(rq.cimdIntersection, "response_types の共通部分が空かどうかだけを扱う。"),
-          partial(rq.cimdEmptyIntersection, `response_types だけを扱う。${laterOperation}`),
+          partial(rq.cimdEmptyIntersection, `response_types だけを扱う。${rejectionOnly}`),
         ],
       },
       declaredResponseTypes.call(document).exists("responseType", (responseType) => documentResponseTypes.contains(responseType)),
@@ -494,6 +615,54 @@ export const documentFlowFailure = fn1(
     ),
 );
 
+export const isAmbiguousAddressUri = fn1(
+  spec("isAmbiguousAddressUri", "redirect_uri が https で、ホストが 127.0.0.1 と [::1] 以外の IP アドレスの表記か判定する"),
+  param("uri", RedirectUri),
+  boolT,
+  (uri) =>
+    matchResult(
+      parseRedirectUri.call(uri),
+      {
+        Ok: arm("parts", (parts) =>
+          constraint(
+            {
+              id: "session/client-document/redirect-address",
+              title: "文書の https の redirect_uri のホストは、127.0.0.1 と [::1] を除き、IP アドレスの表記でない",
+              basis: [byDecision(dec.redirectAddressNotation)],
+            },
+            parts.get("scheme").eq(UriScheme.lit("https"))
+              .and(isAddressHost.call(parts.get("host")))
+              .and(loopbackHosts.contains(parts.get("host")).not()),
+          )),
+        Err: () => bool(false),
+      },
+      {
+        id: "session/client-document/redirect-address-uninterpretable",
+        title: "解釈できない redirect_uri は、登録時の規則が拒否する",
+        basis: [byDecision(dec.documentCheckOrder)],
+      },
+    ),
+);
+
+export const documentAddressFailure = fn1(
+  spec("documentAddressFailure", "文書の redirect_uri に、127.0.0.1 と [::1] 以外の IP アドレスの表記があれば、失敗の理由を返す"),
+  param("document", ClientDocument),
+  optionOf(DocumentFailure),
+  (document) =>
+    ifElse(
+      constraint(
+        {
+          id: "session/client-document/redirect-addresses",
+          title: "文書の redirect_uri に、127.0.0.1 と [::1] 以外の IP アドレスの表記が1つでもあれば、受け入れない",
+          basis: [byDecision(dec.redirectAddressNotation)],
+        },
+        document.get("redirectUris").exists("uri", (uri) => isAmbiguousAddressUri.call(uri)),
+      ),
+      some(DocumentFailure.of("AmbiguousRedirectAddress")),
+      none(DocumentFailure),
+    ),
+);
+
 const firstFailure: ConstraintSpec = {
   id: "session/client-document/check-order",
   title: "文書の検証は順に行い、最初に見つけた失敗を返す",
@@ -501,7 +670,7 @@ const firstFailure: ConstraintSpec = {
 };
 
 export const documentFailureOf = fn2(
-  spec("documentFailureOf", "文書の client_id、秘密と鍵、認証の方式、グラントと応答の種類を順に調べ、最初に見つけた失敗の理由を返す"),
+  spec("documentFailureOf", "文書の client_id、秘密と鍵、認証の方式、グラントと応答の種類、redirect_uri の IP アドレスの表記を順に調べ、最初に見つけた失敗の理由を返す"),
   param("client", ClientId),
   param("document", ClientDocument),
   optionOf(DocumentFailure),
@@ -514,7 +683,11 @@ export const documentFailureOf = fn2(
           None: () =>
             matchOption(documentAuthenticationFailure.call(document), {
               Some: arm("authentication", (authentication) => some(authentication)),
-              None: () => documentFlowFailure.call(document),
+              None: () =>
+                matchOption(documentFlowFailure.call(document), {
+                  Some: arm("flow", (flow) => some(flow)),
+                  None: () => documentAddressFailure.call(document),
+                }, firstFailure),
             }, firstFailure),
         }, firstFailure),
     }, firstFailure),
@@ -566,7 +739,7 @@ export const acceptedRegistration = fn1(
           id: "session/client-document/registration",
           title: "文書から作った登録内容は、登録時の規則に適合する",
           basis: [
-            partial(rq.cimdRedirectRegistration, "文書が redirect_uri を1つ以上持つことだけを扱う。認可リクエストで登録を求めることは、認可の操作につなぐ変更で扱う。"),
+            partial(rq.cimdRedirectRegistration, "文書が redirect_uri を1つ以上持つことだけを扱う。認可リクエストの redirect_uri と登録内容の照合は checkDestination が扱う。"),
             byDecision(dec.documentCheckOrder),
           ],
         },
@@ -600,7 +773,7 @@ export const documentRegistration = fn2(
     ),
 );
 
-export const clientDocumentConsts = [maxDocumentBytes, sharedSecretMethods, documentGrantTypes, documentResponseTypes] as const;
+export const clientDocumentConsts = [clientIdMetadataDocuments, maxDocumentBytes, sharedSecretMethods, documentGrantTypes, documentResponseTypes] as const;
 
 export const clientDocumentFns = [
   parseClientIdentifier,
@@ -608,8 +781,13 @@ export const clientDocumentFns = [
   differsFromIssuer,
   clientIdentifierPartsAllowed,
   isClientIdentifierUrl,
+  clientDocumentsEnabled,
+  usesMetadataDocument,
+  presentationOf,
+  clientPresentation,
   documentReadLimit,
   readDocument,
+  isTemporaryDocumentStatus,
   documentIdentityFailure,
   documentCredentialFailure,
   singleAuthMethod,
@@ -621,6 +799,8 @@ export const clientDocumentFns = [
   supportsDeclaredGrantType,
   supportsDeclaredResponseType,
   documentFlowFailure,
+  isAmbiguousAddressUri,
+  documentAddressFailure,
   documentFailureOf,
   documentApplicationType,
   registrationOfDocument,
@@ -628,4 +808,4 @@ export const clientDocumentFns = [
   documentRegistration,
 ] as const;
 
-export const clientDocumentPublicFns = [isClientIdentifierUrl, documentReadLimit, documentRegistration] as const;
+export const clientDocumentPublicFns = [isClientIdentifierUrl, usesMetadataDocument, clientPresentation, documentReadLimit, documentRegistration] as const;

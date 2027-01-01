@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { emitBlood } from "../emit/blood/emit.ts";
 import { emitGo } from "../emit/go/emit.ts";
 import { emitJava } from "../emit/java/emit.ts";
 import { emitRust } from "../emit/rust/emit.ts";
@@ -39,6 +40,7 @@ export const implementations = {
   go: { name: "Go", target: "go", emit: filesOf(emitGo), kept: [] },
   java: { name: "Java", target: "java", emit: filesOf(emitJava), kept: [] },
   rust: { name: "Rust", target: "rust", emit: filesOf(emitRust), kept: ["target"] },
+  blood: { name: "Blood", target: "blood", emit: filesOf(emitBlood), kept: [] },
 } as const satisfies Readonly<Record<string, Implementation>>;
 
 export const implementationDir = (x: Implementation): string => path.join(repoRoot, "generated", x.target);

@@ -1,5 +1,6 @@
 import { applies, arm, bool, boolT, byDecision, constraint, fn2, ifElse, matchSum, partial, stricter } from "../../src/dsl/core.ts";
 import type { FnSpec, P, T } from "../../src/dsl/core.ts";
+import { usesMetadataDocument } from "./client-document.ts";
 import * as dec from "./decisions.ts";
 import { registeredClients } from "./redirect-uri.ts";
 import * as rq from "./requirements.ts";
@@ -78,8 +79,34 @@ export const credentialsMatch = fn2(
     }),
 );
 
+export const discoveredClientAuthenticated = fn2(
+  spec("discoveredClientAuthenticated", "登録済みでないクライアントを認証する。文書で登録するクライアントは、認証情報が無いときだけ受け付け、ほかの client_id は、認証に失敗とする"),
+  param("client", ClientId),
+  param("credentials", ClientCredentials),
+  boolT,
+  (client, credentials) =>
+    ifElse(
+      constraint(
+        {
+          id: "session/client-auth/document-client",
+          title: "文書で登録するクライアントは、公開クライアントとして扱い、認証情報を付けた交換を拒否する。登録も文書も使えない client_id は、認証に失敗とする",
+          basis: [
+            applies(rq.cimdAuthRejectCredentials),
+            partial(rq.cimdTokenEndpointFailure, "トークンエンドポイントでは文書を取得しないため、取得の失敗は起きない。文書で登録できない client_id に invalid_client を返すことだけを扱う。"),
+            partial(rq.rfcInvalidClient, failureOnly),
+            byDecision(dec.documentPublicClientOnly),
+            byDecision(dec.documentAtStart),
+          ],
+        },
+        usesMetadataDocument.call(client),
+      ),
+      credentialsMatch.call(ClientAuthentication.of("NoAuthentication"), credentials),
+      bool(false),
+    ),
+);
+
 export const clientAuthenticated = fn2(
-  spec("clientAuthenticated", "トークンエンドポイントのクライアントが登録済みで、認証情報が登録内容に一致するか判定する"),
+  spec("clientAuthenticated", "トークンエンドポイントのクライアントを認証する。登録済みのクライアントは、認証情報が登録内容に一致するか判定する。文書で登録するクライアントは、公開クライアントとして、認証情報が無いことを確認する。ほかの client_id は、認証に失敗とする"),
   param("client", ClientId),
   param("credentials", ClientCredentials),
   boolT,
@@ -88,13 +115,13 @@ export const clientAuthenticated = fn2(
       constraint(
         {
           id: "session/client-auth/known-client",
-          title: "登録済みでないクライアントは、認証に失敗とする",
-          basis: [partial(rq.rfcInvalidClient, failureOnly)],
+          title: "登録済みのクライアントは、文書で登録できる client_id でも、登録内容で認証する",
+          basis: [partial(rq.rfcInvalidClient, failureOnly), byDecision(dec.registeredClientFirst)],
         },
         registeredClients.keys().contains(client),
       ),
       credentialsMatch.call(registeredClients.at(client).get("authentication"), credentials),
-      bool(false),
+      discoveredClientAuthenticated.call(client, credentials),
     ),
 );
 
@@ -131,4 +158,4 @@ export const pkceRequired = fn2(
     ),
 );
 
-export const clientAuthFns = [credentialsMatch, clientAuthenticated, pkceRequired] as const;
+export const clientAuthFns = [credentialsMatch, discoveredClientAuthenticated, clientAuthenticated, pkceRequired] as const;

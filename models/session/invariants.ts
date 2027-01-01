@@ -26,11 +26,13 @@ import {
 } from "../../src/dsl/core.ts";
 import type { ConstraintSpec } from "../../src/dsl/core.ts";
 import * as dc from "./decisions.ts";
+import { errorToRegisteredClient } from "./parameters.ts";
 import * as rq from "./requirements.ts";
 import { effectiveApplicationType, loopbackHosts, parseRedirectUri, registeredClients } from "./redirect-uri.ts";
 import { checkTokenRequest, providerMetadata, tokenErrorOf, tokenErrorResponse, tokenResponse } from "./http.ts";
 import { idTokenLifetime, issuer } from "./id-token.ts";
 import { clientAuthenticated } from "./client-auth.ts";
+import { discoverable } from "./client-document-samples.ts";
 import { codeDiscardable, requestDiscardable, tokenDiscardable } from "./discardable-records.ts";
 import { requestCookieLimit, retainedRequestCookies } from "./request-cookie-limit.ts";
 import { authorizationResponse, signInResponse, startResponse } from "./response.ts";
@@ -52,6 +54,7 @@ import {
   codes,
   codeValues,
   consents,
+  expectedSourceOf,
   contextOf,
   credentialChoices,
   events,
@@ -88,14 +91,20 @@ export const consentRequired = invariant(
   "consentRequired",
   {
     id: "session/invariant/consent-required",
-    title: "必要な同意なしにコードを発行しない。求められた scope のすべてに、発行したアカウントとクライアントの組の同意が記録されている",
-    basis: [byDecision(dc.consentRequiredDecision)],
+    title: "必要な同意なしにコードを発行しない。求められた scope のすべてに、発行したアカウント、クライアント、登録内容の出どころの組の同意が記録されている",
+    basis: [
+      partial(rq.cimdDecisionScope, "同意をクライアントごとに記録することだけを扱う。resource パラメーターには対応していない。"),
+      partial(rq.rfcRepeatedAuthorization, "登録に対する同意を、文書で登録するクライアントのリクエストに使わない。文書で登録するクライアントと、登録済みの公開クライアントは認証しないが、同じ出どころの以前の同意があれば、画面を出さずに認可コードを返す。"),
+      byDecision(dc.consentRequiredDecision),
+      byDecision(dc.registrationSourceRecorded),
+    ],
   },
   issuances.forall("issuance", (issuance) =>
     requests.at(issuance.get("request")).get("scopes").forall("scope", (scope) =>
       consents.contains(Consent.make({
         account: issuance.get("account"),
         client: requests.at(issuance.get("request")).get("client"),
+        source: expectedSourceOf(requests.at(issuance.get("request")).get("client")),
         scope,
       })))),
 );
@@ -149,7 +158,7 @@ export const nonePendingNever = invariant(
       applies(rq.corePromptNone),
       partial(
         rq.corePromptNoneError,
-        "失敗するときに、利用者の取り消しの access_denied ではなくエラーコードを返すことまでを確認する。操作が必要だったリクエストが失敗になることは、確認しない。",
+        "失敗するときに、利用者の取り消しの access_denied ではなくエラーコードを返すことまでを確認する。操作が必要だったリクエストが失敗になることは、確認しない。エラーコードを返すのは、登録済みのクライアントだけである。",
       ),
       applies(rq.corePromptNoneNoInteraction),
     ],
@@ -194,7 +203,7 @@ export const hintHonored = invariant(
     id: "session/invariant/hint-honored",
     title: "id_token_hint と異なるアカウントにコードを発行しない",
     basis: [
-      applies(rq.coreHint),
+      partial(rq.coreHint, errorToRegisteredClient),
       partial(rq.coreSubOtherUser, "sub の指定は無く、id_token_hint の利用者を sub が指す利用者として扱う。"),
       partial(rq.coreSubPositiveOnly, "sub の指定は無く、id_token_hint の利用者を sub が指す利用者として扱う。"),
     ],
@@ -272,7 +281,7 @@ export const replayRevokesTokens = invariant(
     id: "session/invariant/replay-revokes-tokens",
     title: "認証に成功した発行先のクライアントが再提示したコードのトークンは有効でない",
     basis: [
-      partial(rq.rfcCodeRevoke, "発行先のクライアントが認証に成功して再提示した場合だけを扱い、その場合は必ず失効させる。認証に失敗した再提示と、発行先と異なるクライアントの提示では失効させない。"),
+      partial(rq.rfcCodeRevoke, "出どころの変わらないコードを、発行先のクライアントが認証に成功して再提示した場合だけを扱い、その場合は必ず失効させる。認証に失敗した再提示と、発行先と異なるクライアントの提示では失効させない。"),
       byDecision(dc.authenticateBeforeCode),
       byDecision(dc.issuedClientBeforeReplay),
     ],
@@ -333,14 +342,15 @@ const acceptedByRegistration = (client: ReturnType<typeof ClientId.lit>, credent
           PostCredentials: arm("post", (secret) => secretDigestOf.call(secret).eq(digest)),
         })),
     }),
-  );
+  ).or(discoverable(client).and(credentials.eq(ClientCredentials.of("NoCredentials"))));
 
 export const grantAuthenticated = invariant(
   "grantAuthenticated",
   {
     id: "session/invariant/grant-authenticated",
-    title: "登録した方法と client_secret で認証した機密クライアントか、認証情報を付けない公開クライアントだけが、コードを交換できる",
+    title: "登録した方法と client_secret で認証した機密クライアントか、認証情報を付けない公開クライアントだけが、コードを交換できる。文書で登録するクライアントは、公開クライアントとして扱う",
     basis: [
+      applies(rq.cimdAuthRejectCredentials),
       applies(rq.rfcExchangeRequireClientAuth),
       applies(rq.rfcExchangeAuthenticateClient),
       applies(rq.coreTokenValidationClientAuth),
@@ -367,13 +377,13 @@ export const unsupportedParametersRejected = invariant(
       "形式に合わないか重複したパラメーター、request、request_uri、code 以外の response_type、openid の無い scope、S256 以外の code_challenge_method を含むリクエストは、操作待ちにもコード発行済みにもならず、対応するエラーで失敗する",
     basis: [
       applies(rq.rfcParameterOnce),
-      applies(rq.coreRequestNotSupported),
-      applies(rq.coreRequestUriNotSupported),
-      applies(rq.rfcResponseTypeError),
+      partial(rq.coreRequestNotSupported, errorToRegisteredClient),
+      partial(rq.coreRequestUriNotSupported, errorToRegisteredClient),
+      partial(rq.rfcResponseTypeError, errorToRegisteredClient),
       applies(rq.rfcUnsupportedResponseType),
       applies(rq.rfcInvalidScope),
       applies(rq.coreTokenValidationOidcRequest),
-      applies(rq.pkceUnsupportedTransform),
+      partial(rq.pkceUnsupportedTransform, errorToRegisteredClient),
       byDecision(dc.openidOnly),
       byDecision(dc.s256Only),
       byDecision(dc.malformedParameters),
@@ -544,6 +554,7 @@ export const authorizationResponseBound = invariant(
       applies(rq.rfcErrorCodes),
       applies(rq.rfcRedirectErrorNoRedirect),
       applies(rq.rfc9207Iss),
+      applies(rq.cimdResponseIss),
       applies(rq.rfc9700No307),
       applies(rq.rfc9700Use303),
       byDecision(dc.issuerInResponse),
@@ -1180,13 +1191,14 @@ export const tokenClientRead = invariant(
   {
     id: "session/invariant/token-client-read",
     title:
-      "Authorization ヘッダーと本文の client_secret の併用と、ヘッダーと本文の client_id の食い違いは、invalid_request になる。ほかのトークンリクエストは、1つの方法で読み取れた認証情報が登録内容に一致する場合だけ受け付け、それ以外は invalid_client になる",
+      "Authorization ヘッダーと本文の認証情報の併用、本文の client_secret と対応しない方法の認証情報の併用、ヘッダーと本文の client_id の食い違いは、invalid_request になる。ほかのトークンリクエストは、1つの方法で読み取れた認証情報が登録内容に一致する場合だけ受け付け、それ以外は invalid_client になる",
     basis: [
       applies(rq.rfcTokenInvalidRequest),
       applies(rq.rfcInvalidClient),
       stricter(rq.rfcSingleAuthMethod, "クライアントの義務を、OP が2つの方法を使うリクエストを拒否することで強制する。"),
       byDecision(dc.clientIdMismatch),
       byDecision(dc.unreadableClientCredentials),
+      byDecision(dc.unsupportedCredentials),
       byDecision(dc.publicWithoutCredentials),
       byDecision(dc.tokenRequestOrder),
     ],
@@ -1205,10 +1217,13 @@ export const tokenClientRead = invariant(
           BodySecret.of("NoSecret"),
           BodySecret.of("UnreadableSecret"),
           BodySecret.of("ReadableSecret", ClientSecret.lit(secretRepresentatives[0][1])),
+          BodySecret.of("UnsupportedCredentials"),
+          BodySecret.of("CombinedCredentials"),
         ).forall("bodySecret", (bodySecret) =>
           setLit(optionOf(ClientId), none(ClientId), some(client), some(otherClientThan(client))).forall("bodyClient", (bodyClient) => {
             const basicHeader = header.neq(HeaderCredentials.of("NoHeader")).and(header.neq(HeaderCredentials.of("UnusableHeader")));
             const rejectedAsRequest = header.neq(HeaderCredentials.of("NoHeader")).and(bodySecret.neq(BodySecret.of("NoSecret")))
+              .or(bodySecret.eq(BodySecret.of("CombinedCredentials")))
               .or(basicHeader.and(bodyClient.eq(some(otherClientThan(client)))));
             const authenticated: ReturnType<typeof bool> = matchSum(header, {
               NoHeader: () =>
@@ -1218,6 +1233,8 @@ export const tokenClientRead = invariant(
                       NoSecret: () => acceptedByRegistration(named, ClientCredentials.of("NoCredentials")),
                       UnreadableSecret: () => bool(false),
                       ReadableSecret: arm("sent", (sent) => acceptedByRegistration(named, ClientCredentials.of("PostCredentials", sent))),
+                      UnsupportedCredentials: () => bool(false),
+                      CombinedCredentials: () => bool(false),
                     })),
                   None: () => bool(false),
                 }),
@@ -1342,7 +1359,7 @@ export const pkceEnforced = invariant(
     id: "session/invariant/pkce-enforced",
     title: "PKCE が必須のクライアントに、code_challenge なしで操作を求めず、コードも発行しない",
     basis: [
-      applies(rq.pkceMissingChallenge),
+      partial(rq.pkceMissingChallenge, errorToRegisteredClient),
       partial(rq.rfc9700PublicPkce, "クライアントの義務を、OP が拒否することで強制する。"),
       byDecision(dc.pkceSetting),
     ],
@@ -1413,8 +1430,8 @@ export const conflictRejected = invariant(
     id: "session/invariant/conflict-rejected",
     title: "none または create を他の値と併用したリクエストは、操作待ちにもコード発行済みにもならない",
     basis: [
-      applies(rq.coreNoneCombination),
-      partial(rq.coreRequestValidationError, "検証で見つけるエラーのうち、prompt の値の併用だけを扱う。"),
+      partial(rq.coreNoneCombination, errorToRegisteredClient),
+      partial(rq.coreRequestValidationError, `検証で見つけるエラーのうち、prompt の値の併用だけを扱う。${errorToRegisteredClient}`),
       stricter(rq.registrationCreateCombination, "併用しないことが推奨されるにとどまる要求を必須として扱い、併用を拒否する。"),
     ],
   },
@@ -1435,14 +1452,14 @@ type ClientX = ReturnType<typeof ClientId.lit>;
 type UriX = ReturnType<typeof RedirectUri.lit>;
 type PartsX = ReturnType<typeof UriParts.make>;
 
-const partsEqualExceptPort = (r: PartsX, u: PartsX) =>
+export const partsEqualExceptPort = (r: PartsX, u: PartsX) =>
   r.get("scheme").eq(u.get("scheme"))
     .and(r.get("hasAuthority").eq(u.get("hasAuthority")))
     .and(r.get("host").eq(u.get("host")))
     .and(r.get("path").eq(u.get("path")))
     .and(r.get("query").eq(u.get("query")));
 
-const withParts = (registered: UriX, requested: UriX, whenParsed: (r: PartsX, u: PartsX) => ReturnType<typeof bool>, otherwise: boolean) =>
+export const withParts = (registered: UriX, requested: UriX, whenParsed: (r: PartsX, u: PartsX) => ReturnType<typeof bool>, otherwise: boolean) =>
   matchResult(parseRedirectUri.call(registered), {
     Ok: arm("registeredParts", (r) =>
       matchResult(parseRedirectUri.call(requested), {
@@ -1452,13 +1469,13 @@ const withParts = (registered: UriX, requested: UriX, whenParsed: (r: PartsX, u:
     Err: () => bool(otherwise),
   });
 
-const isHttpLoopback = (p: PartsX) => p.get("scheme").eq(UriScheme.lit("http")).and(loopbackHosts.contains(p.get("host")));
+export const isHttpLoopback = (p: PartsX) => p.get("scheme").eq(UriScheme.lit("http")).and(loopbackHosts.contains(p.get("host")));
 
 const isNativeClient = (client: ClientX) =>
   registeredClients.keys().contains(client)
     .and(effectiveApplicationType.call(registeredClients.at(client).get("applicationType")).eq(ApplicationType.of("Native")));
 
-const allowedByRegistration = (client: ClientX, uri: UriX) =>
+export const allowedByRegistration = (client: ClientX, uri: UriX) =>
   registeredClients.keys().contains(client).and(
     registeredClients.at(client).get("redirectUris").exists("registered", (registered) =>
       withParts(
@@ -1556,7 +1573,7 @@ export const invalidDestinationNotRedirected = invariant(
   "invalidDestinationNotRedirected",
   {
     id: "session/invariant/invalid-destination-not-redirected",
-    title: "client_id か redirect_uri が不正なリクエストは、リダイレクトを伴わない失敗になる",
+    title: "client_id か redirect_uri が不正なリクエストは、リダイレクトを伴わない失敗になる。文書で登録するクライアントは、別の不変条件が扱う",
     basis: [
       partial(rq.rfcRedirectErrorNoRedirect, "client_id と redirect_uri が登録値と一致しない場合だけを扱う。欠落と、形式が不正な場合は、入力に含まれない。"),
       partial(rq.rfc9700RedirectExact, "例外を含む照合の結果を、登録内容と部品から確認する。"),
@@ -1567,7 +1584,7 @@ export const invalidDestinationNotRedirected = invariant(
     ],
   },
   requests.keys().forall("request", (rid) =>
-    allowedByRegistration(requests.at(rid).get("client"), requests.at(rid).get("redirectUri")).not().implies(
+    discoverable(requests.at(rid).get("client")).or(allowedByRegistration(requests.at(rid).get("client"), requests.at(rid).get("redirectUri"))).not().implies(
       matchSum(requests.at(rid).get("state"), {
         Pending: () => bool(false),
         Issued: () => bool(false),
@@ -1821,13 +1838,14 @@ export const reachLoopbackPortExchange = reach(
   "reachLoopbackPortExchange",
   "ネイティブクライアントのループバックで、登録と異なるポートの redirect_uri を使い、コードの発行から交換まで成功する",
   grants.exists("grant", (grant) =>
-    registeredClients.at(grant.get("client")).get("redirectUris").exists("registered", (registered) =>
-      withParts(
-        registered,
-        grant.get("redirectUri"),
-        (r, u) => partsEqualExceptPort(r, u).and(r.get("port").neq(u.get("port"))),
-        false,
-      ))),
+    registeredClients.keys().contains(grant.get("client")).and(
+      registeredClients.at(grant.get("client")).get("redirectUris").exists("registered", (registered) =>
+        withParts(
+          registered,
+          grant.get("redirectUri"),
+          (r, u) => partsEqualExceptPort(r, u).and(r.get("port").neq(u.get("port"))),
+          false,
+        )))),
 );
 export const reachTwoRequests = reach(
   "reachTwoRequests",

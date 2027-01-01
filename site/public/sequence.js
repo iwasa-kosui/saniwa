@@ -3,6 +3,35 @@ import { boxIn, clearDots, prefersStill, toButton, travel } from "./ui.js";
 
 const travelTime = 600;
 
+const createFold = (bubble, narrow) => {
+  const title = bubble.querySelector(".bubble-title");
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "bubble-toggle";
+  let pinned = false;
+  const show = (open) => {
+    bubble.classList.toggle("is-open", open);
+    button.setAttribute("aria-expanded", String(open));
+  };
+  const arrange = () => {
+    if (narrow.matches && !button.isConnected) {
+      button.append(...title.childNodes);
+      title.append(button);
+    } else if (!narrow.matches && button.isConnected) {
+      title.append(...button.childNodes);
+      button.remove();
+    }
+  };
+  button.addEventListener("click", () => {
+    pinned = !bubble.classList.contains("is-open");
+    show(pinned);
+  });
+  narrow.addEventListener("change", arrange);
+  arrange();
+  show(false);
+  return { reach: (current) => show(pinned || current) };
+};
+
 export const setUpSequence = (figure) => {
   const board = figure.querySelector(".seq-board");
   const steps = [...board.querySelectorAll(".step")];
@@ -11,6 +40,11 @@ export const setUpSequence = (figure) => {
   const count = controls.querySelector(".seq-count");
   const bar = controls.querySelector(".seq-bar span");
   const live = figure.querySelector("[data-live]");
+  const narrow = window.matchMedia("(max-width: 39.99rem)");
+  const folds = steps.map((step) => {
+    const bubble = step.querySelector(".bubble");
+    return bubble === null ? null : createFold(bubble, narrow);
+  });
   let playback = Playback.overview();
   let following = false;
   let timer;
@@ -69,6 +103,7 @@ export const setUpSequence = (figure) => {
     steps.forEach((step, i) => {
       step.classList.toggle("is-current", i === next.step);
       step.classList.remove("is-arrived");
+      folds[i]?.reach(i === next.step);
       const button = step.querySelector(".msg-label");
       if (i === next.step) button.setAttribute("aria-current", "step");
       else button.removeAttribute("aria-current");
@@ -87,7 +122,10 @@ export const setUpSequence = (figure) => {
     const button = toButton(step.querySelector(".msg-label"));
     step.querySelector(".msg").addEventListener("click", () => {
       following = false;
+      const top = step.getBoundingClientRect().top;
       apply(Playback.jump(i));
+      // 上の吹き出しが閉じても、押した段階が指の位置に残るようにする
+      window.scrollBy({ top: step.getBoundingClientRect().top - top, behavior: "instant" });
     });
     button.setAttribute("aria-describedby", `sequence-route-${i}`);
     step.querySelector(".route").id = `sequence-route-${i}`;
