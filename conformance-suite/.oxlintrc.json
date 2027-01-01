@@ -1,0 +1,9 @@
+{
+  "jsPlugins": ["./lint/domain-rules.js"],
+  "overrides": [
+    {
+      "files": ["domain/**/*.ts"],
+      "rules": { "saniwa-domain/no-primitive-types": "error" }
+    }
+  ]
+}
